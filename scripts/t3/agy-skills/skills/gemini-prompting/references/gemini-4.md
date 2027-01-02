@@ -44,7 +44,7 @@ Match prompt granularity to the Gemini tier instead of reusing one template acro
   long-horizon refactors, and escalation when Neon at `high` or `xhigh` gets stuck. Do not set a
   word or page count: [Google says](https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/guides/gemini-4-carbon)
   Carbon does not follow length targets. Name the content instead.
-  > *Worked brief:* "Audit `scripts/hooks/guard-t3-route.sh` for bypasses against our lane policy in `scripts/lanes/route.mjs` and `scripts/lanes/lanes.json`. Invariant: no child launch may downgrade class or bypass effort floors. Return concrete exploit inputs, line citations, and minimal patches with a failing test for each."
+  > *Worked brief:* "Audit `scripts/lanes/route.mjs` for bypasses of our lane policy in `scripts/lanes/lanes.json`. Invariant: no child launch may downgrade class or bypass effort floors. Return concrete exploit inputs, line citations, and minimal patches with a failing test for each."
 - **Gemini 4 Neon (`gemini-4-neon`) — modular decomposition and orchestration.** Neon balances
   reasoning depth and throughput, making it ideal for multi-file coding, heavy multimodal/data
   synthesis, and orchestrator-worker slicing. Break large jobs into logical modules with explicit

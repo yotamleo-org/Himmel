@@ -87,8 +87,7 @@
 #   CHIEF_DISPATCH_OK=1       deliberate one-session carve-out
 #   CHIEF_DISPATCH_DISABLE=1  emergency kill switch
 # Both are LOUD — warned on stderr and appended to CHIEF_DISPATCH_LOG
-# (default ~/.claude/chief-dispatch-guard/overrides.jsonl), best-effort,
-# mirroring guard-implementor-dispatch.sh's log_override().
+# (default ~/.claude/chief-dispatch-guard/overrides.jsonl), best-effort.
 #
 # This is a WORKFLOW fence (scripts/hooks/CLAUDE.md's fail-open-vs-closed
 # rule), not a security fence: it must never be the reason an unrelated

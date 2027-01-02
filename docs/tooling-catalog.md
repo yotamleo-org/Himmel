@@ -575,7 +575,6 @@ _Generated from `marketplace/plugins/himmel-ops/hooks/hooks.json` by `scripts/do
 | PostToolUseFailure | `Read\|NotebookRead\|Grep\|Glob\|Bash\|Monitor` | `marketplace/plugins/himmel-ops/hooks/phi-read-mark.sh` |  |
 <!-- END GENERATED hooks-himmel-ops -->
 
-**Minerva hook:** `inject-minerva-critic.sh` (the PreToolUse `Skill` hook in the table above) injects the minerva critic loop when `lean-skills:brainstorming`/`lean-skills:writing-plans` fires without `/minerva`, and routes `lean-skills:grilling` into minerva Stage 1a. The match is namespace-agnostic (substring on `brainstorming`/`writing-plans`), so retained `superpowers:` aliases still trigger it. Warn-only, fail-open; kill switch `MINERVA_HOOK_DISABLE=1`.
 **Plugin path:** `marketplace/plugins/himmel-ops/`
 
 ---
@@ -664,11 +663,7 @@ instagram.com, reddit.com, redd.it — the file's one line) go through Scrapling
 author, handle, date, each post's text in order and media URLs; Instagram prints
 the `og:` tags; Reddit prints the thread's rendered text (cookieless). Any other host is a plain GET rendered to text. Exit: 0 ok, 2
 usage, 3 scrapling missing (install hint on stderr), 4 fetch failed (status on
-stderr). Companion PreToolUse hook `scripts/hooks/redirect-webfetch-walled-hosts.sh`
-(matcher `WebFetch`) denies WebFetch on a walled host and prints that exact
-command; fail-open, bypass `HIMMEL_WEBFETCH_WALLED_OK=1` in the launching shell.
-Suite: `scripts/web/test-fetch-url.sh`. Codex has no WebFetch
-tool, so `.codex/hooks.json` carries no twin.
+stderr). Suite: `scripts/web/test-fetch-url.sh`.
 
 ## worker-pr-open (`scripts/lanes/worker-pr-open.sh`)
 

@@ -19,8 +19,8 @@ marker, and a rerun re-marks it. When that marker cannot be written it prints no
 For a spec with pr and head the prompt names the judge's own write-verdict.sh line
 (qid, head, PR, model and the effort of .claude/agents/judge-ro.md filled in), so the judge persists its
 verdict itself; with no head it says the verdict is the reply. The prompt carries a fresh RETASK nonce with the direct-parent authority
-rule and a distinct `JUDGE-BRIEF: <16 hex>` line: declared generator provenance, which
-guard-agent-model.sh only warns about when absent; it is not proof the generator ran. A Claude id
+rule and a distinct `JUDGE-BRIEF: <16 hex>` line: declared generator provenance;
+no check asks for it, and it is not proof the generator ran. A Claude id
 or alias maps to the Agent alias of its line (an unlisted Claude id with an `unregistered-model`
 warning); a non-Claude id cannot run in process (launch a T3 judge thread) and a session-only
 setting such as opus[1m] is refused. A Haiku, Fable or non-delta Sonnet judge needs a model_reason (legacy key
@@ -85,7 +85,7 @@ read the spec is used as given (a first judge keeps Opus).
 
 The model follows the class. A first judge, a trust delta and a declared none delta keep Opus. A
 finding delta is a Sonnet judge: the brief names claude-sonnet-5-6 and opens its prompt with the
-line `ROUTE: judge re-judge finding <head>` that guard-agent-model.sh requires before it allows Sonnet; it needs pr and
+line `ROUTE: judge re-judge finding <head>`; it needs pr and
 head, takes no tier (the Tier gate is for opus and fable), and refuses a model other than Sonnet.
 The last stdout field is `model=<id>`.
 

@@ -1809,7 +1809,7 @@ mkdir -p "$TMP/primary-stub/scripts"
 for e in "$REPO"/scripts/*; do [ "${e##*/}" = hooks ] || ln -s "$e" "$TMP/primary-stub/scripts/${e##*/}"; done
 cp -R "$REPO/scripts/hooks" "$TMP/primary-stub/scripts/hooks"
 mkdir -p "$TMP/primary-stub/.git"
-for h in detect-dirty-primary.sh check-update-available.sh; do
+for h in check-update-available.sh; do
     printf '#!/usr/bin/env bash\nprintf "%%s\\n" %s >> "%s"\nexit 0\n' "$h" "$TMP/dirty-primary.log" > "$TMP/primary-stub/scripts/hooks/$h"
 done
 STUB_ENV=(HIMMEL_ANTIGRAVITY_PROJECT_DIR="$TMP/primary-stub" HIMMEL_HOOK_INTEGRITY_DIR="$TMP/integrity-stub")

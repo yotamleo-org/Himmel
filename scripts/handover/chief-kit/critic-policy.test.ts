@@ -308,7 +308,6 @@ const SKILL = "marketplace/plugins/himmel-ops/skills/minerva/SKILL.md";
 const PANEL = "marketplace/plugins/himmel-ops/skills/minerva/panel-charter.md";
 const PLANCH = "marketplace/plugins/himmel-ops/skills/minerva/plan-charter.md";
 const AGENT = ".claude/agents/judge-ro.md";
-const GUARD = "scripts/hooks/guard-agent-model.sh";
 const POLICY = "scripts/guardrails/agent-model-policy.json";
 const GEN = "scripts/handover/chief-kit/gen-judge-brief.py";
 const SKILL_BASE = "# Minerva\n\nIntake wording.\nSee effort-assess for sizing; tiers and frontier work are elsewhere.\nLast line.\n";
@@ -316,7 +315,7 @@ function routingRepo(skill: string | null = SKILL_BASE): { repo: string; base: s
   const repo = tmp("routing-diff-");
   if (skill !== null) put(join(repo, SKILL), skill);
   put(join(repo, PANEL), "panel charter\n"); put(join(repo, PLANCH), "plan charter\n"); put(join(repo, AGENT), "---\nname: judge-ro\n---\n");
-  put(join(repo, GUARD), "#!/bin/sh\nTIER=1\n"); put(join(repo, POLICY), '{"warn_model_patterns":["b"]}\n');
+  put(join(repo, POLICY), '{"warn_model_patterns":["b"]}\n');
   put(join(repo, GEN), "print('x')\n"); put(join(repo, "README.md"), "readme\n");
   git(repo, "init", "-q"); git(repo, "add", "-A"); git(repo, "commit", "-q", "-m", "base");
   return { repo, base: git(repo, "rev-parse", "HEAD") };
@@ -376,7 +375,6 @@ test("routing_diff_fixtures", async () => {
   }
 
   const whole: Array<[string, (repo: string) => void]> = [
-    [GUARD, repo => put(join(repo, GUARD), "#!/bin/sh\nTIER=2\nESCALATION=3\n")],
     [POLICY, repo => put(join(repo, POLICY), '{"warn_model_patterns":["b","c"]}\n')],
     [GEN, repo => put(join(repo, GEN), "print('y')\n")],
     [AGENT, repo => put(join(repo, AGENT), "---\nname: judge-ro\nmodel: x\n---\n")],
@@ -393,7 +391,7 @@ test("routing_diff_fixtures", async () => {
   }
   const shapes: Array<[string, string, (repo: string) => void]> = [
     ["delete", AGENT, repo => rmSync(join(repo, AGENT))],
-    ["mode", GUARD, repo => chmodSync(join(repo, GUARD), 0o755)],
+    ["mode", GEN, repo => chmodSync(join(repo, GEN), 0o755)],
     ["type", PANEL, repo => { rmSync(join(repo, PANEL)); symlinkSync("plan-charter.md", join(repo, PANEL)); }],
     ["add", ".claude/agents/new-agent.md", repo => put(join(repo, ".claude/agents/new-agent.md"), "new\n")],
   ];
@@ -426,7 +424,7 @@ test("routing_diff_fixtures", async () => {
   put(join(other.repo, "README.md"), "readme, edited\n"); put(join(other.repo, "docs/new.md"), "model: x\n");
   expect(await routingDiffViolations(other.repo, other.base)).toEqual([]);
   const sorted = routingRepo();
-  inLayer(sorted.repo, "committed", () => { put(join(sorted.repo, SKILL), SKILL_BASE.replace("Last line.", "Tier 9.\nMoDeL: HAIKU")); put(join(sorted.repo, GUARD), "#!/bin/sh\n"); });
+  inLayer(sorted.repo, "committed", () => { put(join(sorted.repo, SKILL), SKILL_BASE.replace("Last line.", "Tier 9.\nMoDeL: HAIKU")); put(join(sorted.repo, GEN), "#!/bin/sh\n"); });
   const got = await routingDiffViolations(sorted.repo, sorted.base);
   const key = (x: { path: string; layer: string; line: number | null; rule: string }) => [x.path, x.layer, String(x.line ?? -1).padStart(6, "0"), x.rule].join("|");
   expect(got.map(key)).toEqual(got.map(key).sort());
@@ -507,7 +505,7 @@ test("no_model_or_approval_calls", async () => {
   ] as const;
   for (const [code, r] of exits) expect(r.code).toBe(code);
   const r = routingRepo(); const dirty = routingRepo();
-  put(join(dirty.repo, GUARD), "#!/bin/sh\n");
+  put(join(dirty.repo, GEN), "#!/bin/sh\n");
   expect(run(r.repo, ["routing-diff", "--base", r.base], env).code).toBe(0);
   expect(run(dirty.repo, ["routing-diff", "--base", dirty.base], env).code).toBe(1);
   expect(run(dirty.repo, ["routing-diff"], env).code).toBe(2);

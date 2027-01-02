@@ -369,9 +369,6 @@ scripts/hooks/check-agents-md-fresh.sh	errexit	1
 scripts/hooks/check-agents-md-fresh.sh	mktemp	1
 scripts/hooks/check-artifact-leakage.sh	errexit	1
 scripts/hooks/check-cr-before-push.sh	errexit	1
-scripts/hooks/check-cr-marker-on-pr-create.sh	errexit	1
-scripts/hooks/check-cr-marker-on-pr-create.sh	gnu-flag	1
-scripts/hooks/check-cr-marker-on-pr-create.sh	regex-class	1
 scripts/hooks/check-doc-guard.sh	errexit	1
 scripts/hooks/check-fail-open-lint.sh	errexit	1
 scripts/hooks/check-graph-artifact-branch.sh	errexit	1

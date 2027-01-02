@@ -283,14 +283,10 @@ The chief's helper-subagent table (agent, model, effort per helper kind) lives i
 [`../running-a-chief.md`](../running-a-chief.md#helper-subagents).
 
 Dispatch a helper by its agent name (`subagent_type`) and still pass its
-`model`. The dispatch guards read the call's `model`, not the frontmatter, so
-`edit-runner` without `model: haiku` loses the Haiku exemption in
-`guard-implementor-dispatch.sh`. A named agent's row matches the `model:` and `effort:` lines in its
+`model`. A named agent's row matches the `model:` and `effort:` lines in its
 `.claude/agents/<name>.md` frontmatter.
-Only the hard-call row of this table stays on `general-purpose`. A spec or plan critic round is not a judge call: dispatch it as `general-purpose` on `sonnet` at high, its prompt opening `ROUTE: critic-spec` or `ROUTE: critic-plan` (minerva Stage 2 and Stage 4); `guard-agent-model.sh` denies one sent as `judge` or `judge-ro` on any model. A closure check goes to `closure-critic` (minerva, Closure round recipe). The Fable deny in
-`guard-agent-model.sh` reads the dispatch's `model`, so a `model: fable` agent
-definition would skip the `ESCALATION:` check. Pass `model: fable` and the
-`ESCALATION:` line on each such dispatch.
+Only the hard-call row of this table stays on `general-purpose`. A spec or plan critic round is not a judge call: dispatch it as `general-purpose` on `sonnet` at high, its prompt opening `ROUTE: critic-spec` or `ROUTE: critic-plan` (minerva Stage 2 and Stage 4), never as `judge` or `judge-ro`. A closure check goes to `closure-critic` (minerva, Closure round recipe). Pass `model: fable` and an
+`ESCALATION:` line on each Fable dispatch.
 
 **The reader's family.** Before you write the brief of a thread, helper, critic or judge,
 read the guide of the model that will read it: the table in
@@ -304,27 +300,23 @@ at high, `audit` on `opus` at medium, `docs` on `sonnet` at medium, `critic-spec
 `critic-plan` on `sonnet` at high (while the spec critic's class is open, a `critic-spec`
 call on `opus` under the class ruling below also passes). A call at a higher effort than its
 row needs one step to the row's next rung, written `ROUTE: <kind> +1 <authority>`;
-`guard-subagent-model.sh` denies a call whose model or effort differs from its route. A hard call's first line is `ROUTE: hard-call tier-line:operator-ruling:
+no check compares a call with its route. A hard call's first line is `ROUTE: hard-call tier-line:operator-ruling:
 <reason>`, with its `ESCALATION:` line below. A named agent needs no ROUTE line. The
 `TIER:`, `EFFORT:` and `ESCALATION:` lines described here go below the ROUTE line.
 Set `effort` on every Opus call (an unset effort inherits the session's): `medium` is the default, and a
 higher effort needs its row's next rung by a step line, not an `EFFORT:` line. A call that names
 the effort of its own agent's `effort:` frontmatter, such as `judge` at `medium`, matches that agent's row.
 
-A `general-purpose`, `claude` (the catch-all) or untyped helper defaults to `sonnet` (Sonnet 5.6). Dispatched
-on an Opus model with no escalation line (`TIER: <reason>` or `ESCALATION: <reason>`
-in its prompt), `guard-agent-model.sh` denies it and names `model: sonnet`; the
-reason must pass the same length and placeholder test as `ESCALATION:`. The types
+A `general-purpose`, `claude` (the catch-all) or untyped helper defaults to `sonnet` (Sonnet 5.6). On an Opus model its prompt carries an
+escalation line (`TIER: <reason>` or `ESCALATION: <reason>`) with a real reason. The types
 under this default are the `default_sonnet_agent_types` list in
 `scripts/guardrails/agent-model-policy.json`; it names the helpers `brief-drafter`,
 `ticket-auditor`, `page-reviewer`, `comment-sicko`, `edit-runner` and `haiku-worker`
-too, so an Opus dispatch of any of them with no `TIER:` or `ESCALATION:` line is
-denied. The operator's audit and docs rulings below keep those classes on Opus
+too. The operator's audit and docs rulings below keep those classes on Opus
 through a usable `TIER:` line, not through a default.
 
-Any other helper type (`Explore`, `Plan` and the like) dispatched on an Opus model with no
-`TIER: <reason>` line draws a warning from `guard-agent-model.sh` (warn only, never a deny).
-Opus is for the one hard call: put the reason on that line.
+Any other helper type (`Explore`, `Plan` and the like) dispatched on an Opus model carries a
+`TIER: <reason>` line: Opus is for the one hard call, and the line says why.
 
 **Operator-ruled Opus classes.** The table is not the whole rule.
 Standing operator rulings keep four helper classes on their own routes, and

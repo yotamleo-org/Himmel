@@ -118,10 +118,10 @@ test('a wrapped entry of the phase list is read as today\'s entry', () => {
 });
 
 for (const [name, change] of [
-  ['a name outside the list', (c) => wrap('PostToolUse', 'record-read-clamp', 60, TODAY.replaceAll(PHASED, 'record-read-clamp'))],
+  ['a name outside the list', (c) => wrap('PostToolUse', 'detect-token-in-output', 60, TODAY.replaceAll(PHASED, 'detect-token-in-output'))],
   ['another event', (c) => c.replace(' PostToolUse ', ' Stop ')],
   ['another limit', (c, hook) => wrap('PostToolUse', PHASED, hook.timeout + 1, TODAY)],
-  ['another script inside', (c, hook) => wrap('PostToolUse', PHASED, hook.timeout, TODAY.replaceAll(PHASED, 'read-clamp'))],
+  ['another script inside', (c, hook) => wrap('PostToolUse', PHASED, hook.timeout, TODAY.replaceAll(PHASED, 'block-git-stash'))],
   ['text after the quoted command', (c) => `${c} ; true`],
   ['a second quoted word', (c) => `${c} 'true'`],
 ]) {

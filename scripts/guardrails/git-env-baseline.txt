@@ -50,7 +50,6 @@ SHELL:scripts/hooks/check-artifact-leakage.sh
 SHELL:scripts/hooks/check-commit-msg.sh
 SHELL:scripts/hooks/check-cr-before-push.sh
 SHELL:scripts/hooks/check-cr-best-effort.sh
-SHELL:scripts/hooks/check-cr-marker-on-pr-create.sh
 SHELL:scripts/hooks/check-doc-guard.sh
 SHELL:scripts/hooks/check-doctor-check-ids.sh
 SHELL:scripts/hooks/check-fail-open-lint.sh
@@ -78,7 +77,6 @@ SHELL:scripts/hooks/check-trust-suites.sh
 SHELL:scripts/hooks/check-unchecked-mktemp.sh
 SHELL:scripts/hooks/check-update-available.sh
 SHELL:scripts/hooks/check-uv-lock.sh
-SHELL:scripts/hooks/detect-dirty-primary.sh
 SHELL:scripts/hooks/end-session-wiki.sh
 SHELL:scripts/hooks/inject-doc-freshness.sh
 SHELL:scripts/hooks/inject-initiative.sh

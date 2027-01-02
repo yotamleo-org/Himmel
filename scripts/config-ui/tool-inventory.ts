@@ -8,7 +8,7 @@ type State = "ok" | "absent" | "error";
 type Read = { state: State; v?: any };
 export type Source = { id: string; reads: string; state: State; reason?: string; found: Record<string, number> | null };
 export type InvTool = { kind: string; source: string; name: string; configured_in?: string[]; loads_in_chief?: boolean; off_here?: boolean };
-export type InvHook = { kind: "hook"; source: string; name: string; wired: [string, string][]; runs_twice: boolean; declared_dual?: true };
+export type InvHook = { kind: "hook"; source: string; name: string; wired: [string, string][]; runs_twice: boolean };
 export type Cli = { name: string; path: string | null; version: string | null; state: State };
 export type Inventory = { state: State; scanned_at: string; sources: Source[]; tools: InvTool[]; hooks: InvHook[]; clis: Cli[]; servers: ServerRow[] };
 const asked = new WeakMap<Inventory, Entry[]>();
@@ -23,7 +23,6 @@ const RUNNERS = new Set(["run-hook-with-bash.js", "run-node.sh", "translate-tool
 const SCRIPT = /^[\w.-]+\.(?:sh|bash|js|mjs|cjs|py|ts)$/;
 const NAME = /^[\w.:-]{1,120}$/;
 const SKIPS = /guardrail-skip-in-himmel|translate-tool-call\.sh"? --himmel-skip /;
-const DECLARED_DUALS = new Set(["redirect-webfetch-walled-hosts.sh"]);
 
 function readJson(file: string): Read {
   let text: string;
@@ -208,9 +207,7 @@ export function scanToolInventory(env: Env, now: number, { clis: probe = true }:
   const counts = (h: InvHook) => !(skipping.get(`${h.source}\0${h.name}`) && inProject.has(h.name));
   for (const h of hooks) {
     const peer = hooks.some((x) => x.name === h.name && x.source !== h.source && counts(x));
-    const pair = hooks.filter((x) => x.name === h.name && counts(x)).every((x) => x.source === "project" || x.source.startsWith("himmel-ops@"));
-    if (DECLARED_DUALS.has(h.name) && peer && pair) h.declared_dual = true;
-    else h.runs_twice = counts(h) && peer;
+    h.runs_twice = counts(h) && peer;
   }
   const state: State = sources.some((s) => s.state === "ok") ? "ok" : sources.some((s) => s.state === "error") ? "error" : "absent";
   const inv: Inventory = { state, scanned_at: new Date(now).toISOString(), sources, tools, hooks: hooks.sort((a, b) => a.source.localeCompare(b.source) || a.name.localeCompare(b.name)), clis, servers: serverRows(entries) };

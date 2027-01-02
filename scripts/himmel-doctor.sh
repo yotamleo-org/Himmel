@@ -2569,7 +2569,6 @@ check_c33_alert_delivery() {
 }
 
 check_c34() {
-    local impl_guard="$REPO_ROOT/scripts/hooks/guard-implementor-dispatch.sh"
     local ctx_fill="$REPO_ROOT/scripts/context-fill.sh"
     local lift_lib="$REPO_ROOT/scripts/lib/usage-lift.sh"
     # shellcheck disable=SC1090
@@ -2587,13 +2586,6 @@ check_c34() {
             esac
             emit WARN C34-cost-guards "lift set but INVALID: ${USAGE_LIFT_REASON:-unknown}" "$remedy"
         fi
-    fi
-
-    if [ -r "$impl_guard" ] && grep -q 'seven_day' "$impl_guard" 2>/dev/null; then
-        emit OK C34-cost-guards "guard-implementor-dispatch.sh is weekly (seven_day)-bank-aware"
-    else
-        emit WARN C34-cost-guards "guard-implementor-dispatch.sh does not mention seven_day — the dispatch gate is five-hour-blind" \
-            "update himmel so the guard reads both the five_hour and seven_day bank windows (scripts/hooks/guard-implementor-dispatch.sh)"
     fi
 
     if [ -r "$ctx_fill" ] && grep -q -- '--warn-at' "$ctx_fill" 2>/dev/null; then
@@ -5166,18 +5158,6 @@ check_c81_hook_layers() {
             | (if test("^bash \"[^\"]*translate-tool-call[.]sh\" --himmel-skip ") then "skip:" + $layer else $layer end) as $l
             | [scan("hooks/[A-Za-z0-9_-]+\\.sh") | ltrimstr("hooks/")] | unique[] | [$l, $ev, .] | @tsv' "$2" 2>/dev/null
     }
-    local c81_quiet_plugin_hooks="redirect-webfetch-walled-hosts.sh"
-    _c81_drop_quiet() {
-        local l e s
-        while IFS=$'\t' read -r l e s; do
-            [ -n "$s" ] || continue
-            if [[ " $c81_quiet_plugin_hooks " == *" $s "* ]] \
-                && grep -qxF "project"$'\t'"$e"$'\t'"$s" <<<"$rows"; then
-                continue
-            fi
-            printf '%s\t%s\t%s\n' "$l" "$e" "$s"
-        done
-    }
     local local_file="$REPO_ROOT/.claude/settings.local.json" enabled
     rows="$(_c81_rows user "$SETTINGS"; _c81_rows project "$REPO_ROOT/.claude/settings.json"; _c81_rows local "$local_file")"
     enabled="$(for f in "$SETTINGS" "$REPO_ROOT/.claude/settings.json" "$local_file"; do
@@ -5189,7 +5169,7 @@ check_c81_hook_layers() {
             for c in "$CLAUDE_DIR_R"/plugins/cache/*/"$name"/*/hooks/hooks.json; do [ -f "$c" ] && f="$c"; done
             [ -n "$f" ] || f="$REPO_ROOT/marketplace/plugins/$name/hooks/hooks.json"
             rows="$rows
-$(_c81_rows "plugin:$name" "$f" | _c81_drop_quiet "${f%/hooks.json}")"
+$(_c81_rows "plugin:$name" "$f")"
         done
     fi
     dups="$(printf '%s\n' "$rows" | awk -F'\t' 'NF == 3 { r[++m] = $0; if ($1 == "project" || $1 == "plugin:himmel-ops") other[$2 "\t" $3] = 1 }

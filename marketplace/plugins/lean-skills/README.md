@@ -94,8 +94,7 @@ excluded, the duplicate-plugin rule) belongs in this README, in
 `SKILL.md`.
 
 If a vendored skill needs to behave differently under himmel, the fix is a
-hook or a CLAUDE.md rule that layers on top (see `inject-minerva-critic.sh`'s
-namespace-agnostic `grilling` routing for a worked example), not an edit to
+hook or a CLAUDE.md rule that layers on top, not an edit to
 the copied file.
 
 ### Fork delta: the ROUTE lines
@@ -175,8 +174,8 @@ vendored script is not locally edited to fix this; the fix waits for upstream an
    If the grilling revision includes a newer mattpocock/skills release, also move
    that row's `synced_base` in `scripts/upstreams.json`.
 5. Skim the diff for anything that changes what himmel's own hooks reference
-   by name (e.g. a skill rename) — `inject-minerva-critic.sh`'s `grilling`
-   matcher and `himmel-ops:minerva`'s SKILL.md both name vendored skills.
+   by name (e.g. a skill rename) — `himmel-ops:minerva`'s SKILL.md
+   names vendored skills.
 6. Check the release and commit references as described below.
 
 ## How drift is detected

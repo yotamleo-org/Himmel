@@ -42,7 +42,7 @@ _copies_match() {
 
 row_1() {
   local nm="/pr-check + review-owed gates" p="$P1" f missing=""
-  for f in .claude/commands/pr-check.md scripts/hooks/check-cr-before-push.sh scripts/hooks/check-cr-marker-on-pr-create.sh; do
+  for f in .claude/commands/pr-check.md scripts/hooks/check-cr-before-push.sh; do
     [ -f "$p/$f" ] || missing="$missing $f"
   done
   if [ -n "$missing" ]; then

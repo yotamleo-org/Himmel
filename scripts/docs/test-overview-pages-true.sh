@@ -38,7 +38,7 @@ old_review() { grep -nEi "$OLD_REVIEW" "$1" | cut -c1-120; }
 old_flow() { today "$1" | grep -nEi "$OLD_FLOW" | cut -c1-120; }
 
 idle > "$TMP/idle"
-if [ "$(wc -l < "$TMP/idle")" -ge 20 ] && grep -qx guard-implementor-dispatch "$TMP/idle" && ! grep -qx block-edit-on-main "$TMP/idle"; then
+if [ "$(wc -l < "$TMP/idle")" -ge 20 ] && grep -qx guard-t3-thread-tools "$TMP/idle" && ! grep -qx block-edit-on-main "$TMP/idle"; then
   ok "the list of checks that nothing starts can be read"
 else
   bad "the list of checks that nothing starts can be read" "$(wc -l < "$TMP/idle") names from $ALLOW"

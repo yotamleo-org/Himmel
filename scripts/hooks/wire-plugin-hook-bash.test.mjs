@@ -41,10 +41,6 @@ function unwire(text) {
   )) {
     const command = commandHook.command;
     if (command.includes(' --each ')) continue;
-    if (command.includes('/hooks/inject-minerva-critic.sh')) {
-      commandHook.command = 'bash "${CLAUDE_PLUGIN_ROOT}/hooks/inject-minerva-critic.sh"';
-      continue;
-    }
     if (command.includes('/hooks/block-agent-native-egress.sh')) {
       commandHook.command = 'bash "${CLAUDE_PLUGIN_ROOT}/hooks/block-agent-native-egress.sh"';
       continue;
@@ -55,10 +51,6 @@ function unwire(text) {
     }
     if (command.includes('/hooks/block-vault-sweep.sh')) {
       commandHook.command = 'bash "${CLAUDE_PLUGIN_ROOT}/hooks/block-vault-sweep.sh"';
-      continue;
-    }
-    if (command.includes('/hooks/redirect-webfetch-walled-hosts.sh')) {
-      commandHook.command = 'bash "${CLAUDE_PLUGIN_ROOT}/hooks/redirect-webfetch-walled-hosts.sh"';
       continue;
     }
     if (command.includes('/hooks/steer-t3-tool-calls.sh')) {

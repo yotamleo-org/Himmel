@@ -281,7 +281,7 @@ check "b a hard guard set to off is listed as invalid, without a throw" \
 check "b an unlisted lower-case policy key is unknown, not invalid" "$(inspect_js "$bad" 'i.unknown.join(" ")')" "policy.lower"
 
 check "c protected paths" "$("$node_bin" -e "$protected_js" "$lunacfg" \
-    egress.openrouter_salus_blocked jira.newKey telegram vm.remote.host foo.bar policy.guards.read-clamp bridge.whisper.cli 2>&1)" ""
+    egress.openrouter_salus_blocked jira.newKey telegram vm.remote.host foo.bar policy.guards.block-git-stash bridge.whisper.cli 2>&1)" ""
 open_paths="luna.vaultPath reports.x vm.mode bridge.enabled lanes.x initiative.x commit.x hooks.plugin.x handover.root himmel.repo tracker.teamMode jira.testProject"
 read -r -a open_list <<< "$open_paths"
 check "c agent-settable paths" "$("$node_bin" -e "$protected_js" "$lunacfg" "${open_list[@]}" 2>&1)" "$open_paths"

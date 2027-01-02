@@ -308,7 +308,7 @@ refuses writes no row, so fix the bytes and run the critic again for the same
 round.
 
 Dispatch a fresh subagent (Agent tool, `subagent_type: general-purpose`, `model: sonnet` at high effort, its prompt opening `ROUTE: critic-spec`, with a prompt line `EFFORT: high, a critic round reads the whole artifact`) against
-the written spec file; never as `judge` or `judge-ro` (a critic is not a judge: `guard-agent-model.sh` denies one, on any model, under operator decision 1606), and never let it inherit the parent's tier (CLAUDE.md
+the written spec file; never as `judge` or `judge-ro` (a critic is not a judge, operator decision 1606), and never let it inherit the parent's tier (CLAUDE.md
 subagent policy). Loop
 fix → re-critic until it returns clean, **cap 5 rounds per spec**, then at most
 one closure check. Rounds 1 to 5 read the whole file.

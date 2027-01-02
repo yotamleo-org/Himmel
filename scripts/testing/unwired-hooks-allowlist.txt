@@ -47,7 +47,6 @@ check-agents-md-fresh.sh|taken out of the hook lists on purpose, the program sta
 check-commit-msg.sh|taken out of the hook lists on purpose, the program stays
 check-cr-before-push.sh|taken out of the hook lists on purpose, the program stays
 check-cr-best-effort.sh|taken out of the hook lists on purpose, the program stays
-check-cr-marker-on-pr-create.sh|taken out of the hook lists on purpose, the program stays
 check-doc-guard.sh|taken out of the hook lists on purpose, the program stays
 check-doctor-check-ids.sh|taken out of the hook lists on purpose, the program stays
 check-fail-open-lint.sh|taken out of the hook lists on purpose, the program stays
@@ -81,27 +80,17 @@ check-trust-suites.sh|taken out of the hook lists on purpose, the program stays
 check-unchecked-mktemp.sh|taken out of the hook lists on purpose, the program stays
 check-uv-lock.sh|taken out of the hook lists on purpose, the program stays
 check-write-hold.sh|taken out of the hook lists on purpose, the program stays
-detect-dirty-primary.sh|taken out of the hook lists on purpose, the program stays
-guard-agent-model.sh|taken out of the hook lists on purpose, the program stays
 guard-chief-dispatch.sh|taken out of the hook lists on purpose, the program stays
 guard-chief-kill.sh|taken out of the hook lists on purpose, the program stays
-guard-implementor-dispatch.sh|taken out of the hook lists on purpose, the program stays
 guard-outside-issue-create.sh|taken out of the hook lists on purpose, the program stays
 guard-readiness-tools.sh|taken out of the hook lists on purpose, the program stays
 guard-relay-writes.sh|taken out of the hook lists on purpose, the program stays
 guard-rm-writes.sh|taken out of the hook lists on purpose, the program stays
-guard-subagent-model.sh|taken out of the hook lists on purpose, the program stays
-guard-t3-route.sh|taken out of the hook lists on purpose, the program stays
 guard-t3-thread-tools.sh|taken out of the hook lists on purpose, the program stays
 guard-worker-context-handoff.sh|taken out of the hook lists on purpose, the program stays
 guard-worker-wakeup.sh|taken out of the hook lists on purpose, the program stays
-inject-search-tools-note.sh|taken out of the hook lists on purpose, the program stays
 log-classifier-denial.sh|taken out of the hook lists on purpose, the program stays
 precommit-staged-gate.sh|taken out of the hook lists on purpose, the program stays
-read-clamp-failure.sh|taken out of the hook lists on purpose, the program stays
-read-clamp.sh|taken out of the hook lists on purpose, the program stays
 readiness-session.sh|taken out of the hook lists on purpose, the program stays
-record-read-clamp.sh|taken out of the hook lists on purpose, the program stays
 record-subagent-state.sh|taken out of the hook lists on purpose, the program stays
-redirect-webfetch-walled-hosts.sh|taken out of the hook lists on purpose, the program stays
 graphify-freshness-advisory.sh|stub: a session open during the update still names it, and its start chain refuses a missing file

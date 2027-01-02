@@ -254,16 +254,20 @@ removed_check() {
     block-worker-write-fence.sh|\
     bus-deliver-hook.sh|\
     bus-deliver-sessionstart.sh|\
+    check-cr-marker-on-pr-create.sh|\
     chief-precompact-snapshot.sh|\
     claudex-inbox-hook.sh|\
     claudex-inbox-sessionstart.sh|\
     console-compact-reinject.sh|\
     console-precompact-snapshot.sh|\
+    detect-dirty-primary.sh|\
+    guard-agent-model.sh|\
     guard-bus-store.sh|\
     guard-chief-ctl-role.sh|\
     guard-chief-foreground.sh|\
     guard-decision-number.sh|\
     guard-identical-denied-retry.sh|\
+    guard-implementor-dispatch.sh|\
     guard-judge-write-scope.sh|\
     guard-judge-writes.sh|\
     guard-leg-context-handoff.sh|\
@@ -272,10 +276,18 @@ removed_check() {
     guard-merge-compound.sh|\
     guard-pr-check-literal.sh|\
     guard-retask-channel.sh|\
+    guard-subagent-model.sh|\
+    guard-t3-route.sh|\
     guard-worker-milestone-message.sh|\
+    inject-minerva-critic.sh|\
+    inject-search-tools-note.sh|\
     memory-bash-line-check.sh|\
     memory-index-state-notice.sh|\
     orchestrator-inline-guard.sh|\
+    read-clamp-failure.sh|\
+    read-clamp.sh|\
+    record-read-clamp.sh|\
+    redirect-webfetch-walled-hosts.sh|\
     require-quiet-run.sh|\
     speak-reply.sh|\
     steer-t3-tool-calls.sh|\

@@ -10,7 +10,7 @@ import (
 const (
 	modeReader     = "block-subagent-park.sh"
 	mustModeReader = "guard-worker-wakeup.sh"
-	modeIgnorer    = "read-clamp.sh"
+	modeIgnorer    = "block-git-stash.sh"
 )
 
 func modeFixture(t *testing.T, bodies map[string]string) *fixture {

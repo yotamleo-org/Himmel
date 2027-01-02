@@ -34,11 +34,6 @@
 // The codex dispatch preflight reads this cache too.
 // readCodexBank (sessions rollouts, quota-sources.ts) is a DIFFERENT consumer
 // of ~/.codex and is intentionally untouched here.
-// Do NOT read "mis-route" as "and then it falls through" (still
-// true of the funded verdict): the guard's documented fall-through —
-// guard-implementor-dispatch.sh lane_funded() "skipping it, not refusing
-// toward it" — fires only on `spent`. A `funded` verdict does the OPPOSITE:
-// it refuses the in-process Agent dispatch and names that lane.
 // The codex funded threshold and the dispatch refuse point are now ONE
 // value (funded-max-pct.mjs: environment, station setting, then 100), so no
 // disagreement band remains for codex; other banks keep their 100 default.

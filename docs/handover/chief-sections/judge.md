@@ -115,7 +115,7 @@ Read on demand from `chief-template.md` `## Standing rules`. Moved verbatim from
   stays on the 5-minute cache TTL (prediction table:
   `docs/internals/prompt-cache.md`). After each judge, append its ledger row:
   `bash scripts/eval/judge-cache-row.sh --ledger <ledger> <agent-*.jsonl>`.
-  A spec or plan critic round is not a judge: dispatch it as `general-purpose` on `sonnet` at high, its prompt opening `ROUTE: critic-spec` or `ROUTE: critic-plan` (`guard-agent-model.sh` denies it on a judge agent). A closure check goes to `closure-critic` (minerva, Closure round recipe).
+  A spec or plan critic round is not a judge: dispatch it as `general-purpose` on `sonnet` at high, its prompt opening `ROUTE: critic-spec` or `ROUTE: critic-plan`. A closure check goes to `closure-critic` (minerva, Closure round recipe).
 - **Brief a guard reviewer on what the ticket names**: "does it close what the
   ticket names, with no regression?" Other spellings are LISTED as residual, not
   hunted as findings. A spelling that still does the very operation the ticket
@@ -149,8 +149,7 @@ Read on demand from `chief-template.md` `## Standing rules`. Moved verbatim from
   hooks file, and for a finding re-judge of such a change; everything else, and a lane verdict that names a
   provider or comes from a T3 thread, needs high. A helper judge's record, and any other lane verdict, count at
   medium when the change can be read and touches none of those files. A high Opus judge opens its prompt with `ROUTE: judge first trust [<head>]`
-  or `ROUTE: judge re-judge trust <head>`, which routes row J0; a hand-written `judge` or `judge-ro` call at
-  high with no such line is denied by `guard-subagent-model.sh`. Escalate only
+  or `ROUTE: judge re-judge trust <head>`, which routes row J0. Escalate only
   when a judge returns above-my-tier
   (`bash scripts/handover/chief-kit/judge-ladder.sh next-tier <tier>`; Fable's next
   rung is the operator). Spend each convening with `judge-ladder.sh convene <seat>
@@ -210,12 +209,8 @@ Read on demand from `chief-template.md` `## Standing rules`. Moved verbatim from
   **A delta judge may run on Sonnet**: the re-judge of a LATER push whose
   `delta-class.sh` prints `finding` opens its prompt, as the first line, with
   `ROUTE: judge re-judge finding <the head sha it judges, 7 to 40 lowercase hex>` (row J2), and
-  `guard-agent-model.sh` then allows `model: sonnet` on a `judge` or `judge-ro` dispatch with no
-  `REASON:` line (it echoes `agent-model-delta-judge: …` on stderr). The old `DELTA-JUDGE:` and
-  `ESCALATION:` lines are retired: neither counts, and a call that carries only one is denied with
-  the ROUTE form named. The line rescues Sonnet only: haiku and
-  fable stay denied. The first full judge of a PR keeps Opus, and so does a delta that prints
-  `trust`: the guard only reads the declaration and cannot check the class, so the chief does.
+  runs with `model: sonnet`. Haiku and Fable do not judge. The first full judge of a PR keeps Opus, and so does a delta that prints
+  `trust`: no check reads the class, so the chief does.
   **Do not pick the model by hand**: `gen-judge-brief.py` classifies a re-judge itself. For a spec
   with `pr` and `head` it finds the PR's last real judge record on another head in the harness
   bucket (no-op and chief-go records skipped) and runs
@@ -305,16 +300,13 @@ Read on demand from `chief-template.md` `## Standing rules`. Moved verbatim from
   GO at the current head, or between the two, clears it too. One still open at 60 min is
   `DUTY judge-stale`. The prompt carries a fresh RETASK nonce with the direct-parent rule and
   a distinct `JUDGE-BRIEF: <nonce>` line: declared generator provenance, not proof the generator
-  ran. `guard-agent-model.sh` only warns (additionalContext) on a judge call without it, and the
-  digest counts marked and unmarked judge calls. Without `--dispatch-json` the generator writes
+  ran. The digest counts marked and unmarked judge calls. Without `--dispatch-json` the generator writes
   the headed-session RESUME brief as before (its last stdout field is `model=<id>`).
 - **A judge with no verdict also stops a GO by hand** (`go.sh` exit 13). For a dead judge, send the
   same spec out again with the command `go.sh` prints: a new qid leaves the old marker open. A broken or
   misnamed marker is the chief's to remove, after reading it, by the full path the refusal prints.
-- **Never leave the model out of a judge call**: after an `agent-model-deny`, re-dispatch with
-  the explicit model the deny names (`opus` for a judge, `sonnet` only with a
-  `ROUTE: judge re-judge finding <head>` first line). `guard-subagent-model.sh` denies a dispatch with no model, so omitting it is not a
-  remedy.
+- **Never leave the model out of a judge call**: name `opus`, or `sonnet` only with a
+  `ROUTE: judge re-judge finding <head>` first line.
 - **A deferred Critical or Important finding needs a disposition before GO**:
   past the round cap such a finding is never dropped. `go.sh` runs
   `cr-disposition.sh check <pr> <head>` and refuses (exit 9) while any

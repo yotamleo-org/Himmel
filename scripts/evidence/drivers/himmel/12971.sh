@@ -11,14 +11,14 @@ registry=scripts/guardrails/guards.json
 policy=scripts/lib/policy.mjs
 if [ ! -f "$registry" ] || [ ! -f "$policy" ]; then fail "no registry or validator"; fi
 
-for key in usageCapThreshold apiMaxConcurrent; do
+for key in usageCapThreshold apiMaxConcurrent readClampLines; do
     out="$(node "$policy" validate limit "$key" 1 2>&1)"
     echo "retired $key -> $out"
     case "$out" in *"unknown policy limit"*) ;; *) fail "retired limit $key is still accepted" ;; esac
 done
 
 for key in worktreeCeiling worktreeAlarm fleetCap dispatchMaxConcurrent subagentCaps.spawnDepth \
-    subagentCaps.maxConcurrent readClampLines criticTimeout afk.limit; do
+    subagentCaps.maxConcurrent criticTimeout afk.limit; do
     out="$(node "$policy" validate limit "$key" 1 2>&1)"
     case "$out" in *"unknown policy limit"*) fail "limit $key is missing" ;; esac
     row="$(jq -r --arg k "$key" '.limits[$k] | "\(.knob // "") \(.knobReader // "")"' "$registry")" || fail "unreadable registry"

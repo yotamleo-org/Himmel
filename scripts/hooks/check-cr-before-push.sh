@@ -11,9 +11,6 @@
 # - The actual review is run later, from inside the outer Claude session,
 #   via the /pr-check slash command (which invokes /pr-review-toolkit:review-pr
 #   directly — no nested CLI process).
-# - The gate fires at `gh pr create` time via a Claude Code PreToolUse hook
-#   (scripts/hooks/check-cr-marker-on-pr-create.sh), which blocks PR creation
-#   while a marker exists for the current branch + HEAD.
 # - Before a first push, clear-review-marker.sh --pre-push certifies the reviewed local tip.
 #
 # Bypass:
@@ -59,7 +56,7 @@
 #   scripts/cr/clear-review-marker.sh  : deletes only when ls-remote(E, R) equals
 #                                    the ledger-certified local branch tip —
 #                                    the ENDPOINT, never the mutable alias N
-#   check-cr-marker-on-pr-create.sh: keyed lookup by destination branch name
+#   a keyed lookup by destination branch name
 #                                    (--head or current branch); presence blocks
 # Fail CLOSED whenever any of (N, R, E, B) is unavailable or unrelated.
 # Rule: never add another resolution source — extend the marker

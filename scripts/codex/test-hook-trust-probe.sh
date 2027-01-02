@@ -29,8 +29,8 @@ check() {
 home() { rm -rf "${T:?}/home"; codex_stub_home "$T/home" "$@"; }
 
 tab=$'\t'
-guard="$(codex_stub_hook project - trusted pre_tool_use:0:0 'bash run-hook.sh --sandbox block-git-stash.sh+read-clamp.sh')"
-stale="$(codex_stub_hook project - modified pre_tool_use:0:0 'bash run-hook.sh --sandbox block-git-stash.sh+read-clamp.sh')"
+guard="$(codex_stub_hook project - trusted pre_tool_use:0:0 'bash run-hook.sh --sandbox block-git-stash.sh+block-read-secrets.sh')"
+stale="$(codex_stub_hook project - modified pre_tool_use:0:0 'bash run-hook.sh --sandbox block-git-stash.sh+block-read-secrets.sh')"
 plug="$(codex_stub_hook plugin himmel-ops@himmel trusted stop:0:0 'sh /x/himmel-scope.sh; bash /x/pin.sh')"
 newplug="$(codex_stub_hook plugin himmel-ops@himmel untrusted stop:0:0 'sh /x/himmel-scope.sh; bash /x/pin.sh')"
 foreign="$(codex_stub_hook plugin other@elsewhere modified stop:0:0 'x.sh')"
@@ -42,11 +42,11 @@ home "$(codex_stub_hook project - managed pre_tool_use:0:0 'a.sh')"
 check "a managed entry counts as approved" 0 "^trusted${tab}1\$" "$T/repo"
 home "$stale" "$plug"
 check "a modified project entry is named with its guards" 10 \
-    "^off${tab}project${tab}modified${tab}pre_tool_use:0:0${tab}Bash${tab}block-git-stash.sh read-clamp.sh\$" "$T/repo"
+    "^off${tab}project${tab}modified${tab}pre_tool_use:0:0${tab}Bash${tab}block-git-stash.sh block-read-secrets.sh\$" "$T/repo"
 home "$(codex_stub_hook project - modified pre_tool_use:0:0 'bash run-hook.sh --sandbox chain:before')"
 check "an entry whose chain cannot be read is named with the chain" 10 "${tab}Bash${tab}chain:before\$" "$T/repo"
-printf 'before 60 Bash: block-git-stash.sh read-clamp.sh\n' > "$T/repo/.codex/hook-chains.conf"
-check "an entry that names a chain is named with its guards" 10 "${tab}Bash${tab}block-git-stash.sh read-clamp.sh\$" "$T/repo"
+printf 'before 60 Bash: block-git-stash.sh block-read-secrets.sh\n' > "$T/repo/.codex/hook-chains.conf"
+check "an entry that names a chain is named with its guards" 10 "${tab}Bash${tab}block-git-stash.sh block-read-secrets.sh\$" "$T/repo"
 home "$guard" "$newplug"
 check "an untrusted himmel plugin entry is named" 10 \
     "^off${tab}plugin${tab}untrusted${tab}himmel-ops@himmel stop:0:0${tab}Bash${tab}pin.sh\$" "$T/repo"

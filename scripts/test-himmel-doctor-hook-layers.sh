@@ -90,15 +90,9 @@ user_settings '{}' ',"enabledPlugins":{"himmel-guard@himmel":true}'
 out="$(doctor)"
 has "C81 a non-object local enabledPlugins does not hide the user's duplicate -> WARN" "$out" "WARN C81-hook-layers"
 rm -f "$PROJ/.claude/settings.local.json"
-echo "== C81: himmel-ops walled-host hook goes quiet when the project wires its shim -> OK =="
-jq '.hooks.PreToolUse += [{matcher:"WebFetch",hooks:[{type:"command",command:"bash \"$CLAUDE_PROJECT_DIR/scripts/hooks/redirect-webfetch-walled-hosts.sh\""}]}]' "$PROJ/.claude/settings.json" > "$WORK/proj-wf.json" && cp "$WORK/proj-wf.json" "$PROJ/.claude/settings.json"
 OPS="$WORK/claude/plugins/cache/himmel/himmel-ops/0.0.1/hooks"
 mkdir -p "$OPS"
-cp "$ROOT/marketplace/plugins/himmel-ops/hooks/redirect-webfetch-walled-hosts.sh" "$OPS/"
-jq -e '.hooks.PreToolUse += [{matcher:"WebFetch",hooks:[{type:"command",command:"bash \"${CLAUDE_PLUGIN_ROOT}/hooks/redirect-webfetch-walled-hosts.sh\""}]}]' "$ROOT/marketplace/plugins/himmel-ops/hooks/hooks.json" > "$OPS/hooks.json" || { echo "FAIL: the himmel-ops fixture was not written"; exit 1; }
-user_settings '{}' ',"enabledPlugins":{"himmel-ops@himmel":true}'
-out="$(doctor)"
-has "C81 quiet-marked himmel-ops walled-host hook -> OK" "$out" "OK   C81-hook-layers"
+cp "$ROOT/marketplace/plugins/himmel-ops/hooks/hooks.json" "$OPS/hooks.json" || { echo "FAIL: the himmel-ops fixture was not written"; exit 1; }
 echo "== C81: a himmel-guard copy that skips beside himmel-ops is not a second run -> OK =="
 cp "$ROOT/marketplace/plugins/himmel-guard/hooks/hooks.json" "$PLUG/hooks.json"
 BOTH=',"enabledPlugins":{"himmel-guard@himmel":true,"himmel-ops@himmel":true}'

@@ -132,7 +132,7 @@ func helperParity(t *testing.T, source, root, home string, env []string) {
 		want        string
 	}{
 		{"block-agy-salus-egress", "Bash", map[string]string{"command": "git push"}, false, ""},
-		{"block-himmel-config-writes", "Bash", map[string]string{"command": "himmelctl config set policy.guards.read-clamp off"}, true, "block-himmel-config-writes:"},
+		{"block-himmel-config-writes", "Bash", map[string]string{"command": "himmelctl config set policy.guards.block-git-stash off"}, true, "block-himmel-config-writes:"},
 	} {
 		t.Run(tc.guard, func(t *testing.T) {
 			guard := filepath.Join(root, "scripts", "hooks", tc.guard+".sh")

@@ -65,16 +65,6 @@ printf '%s\t%s\n' "$1" "$2" >> "$SENT_HOME/sent.log"
 EOF
 chmod +x "$TMP/send.sh"
 
-seq 1 3 > "$TMP/read.txt"
-PAYLOAD=$(jq -cn --arg p "$TMP/read.txt" '{tool_name:"Read", session_id:"s1", tool_use_id:"tu1", tool_input:{file_path:$p, offset:1, limit:3}}')
-for home in one two; do
-  mkdir -p "$TMP/record-read-clamp/$home/run"
-  run "$TMP/record-read-clamp/$home" "$TMP/record-read-clamp/before" "$HOOKS/read-clamp.sh"
-done
-PAYLOAD=$(jq -c '. + {tool_response:{type:"text", file:{filePath:.tool_input.file_path, startLine:1, numLines:3, totalLines:3}}}' <<<"$PAYLOAD")
-pending=$(cd "$TMP/record-read-clamp/one" && find . -type d -name pending | head -1)
-twice record-read-clamp "${pending%/pending}/done.tsv" && proven="$proven record-read-clamp"
-
 B62=0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz
 mk_tok() {
   local b0 b1 b2 b3 c sum="" i

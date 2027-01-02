@@ -1,11 +1,11 @@
 {
   "schema_version": 1,
   "updated": "2026-12-14",
-  "doc": "Retained model lists for the helper guards. Helper model and effort selection is checked by scripts/hooks/guard-subagent-model.sh against the route from scripts/lanes/route.mjs and scripts/lanes/routing-table.json; scripts/hooks/guard-agent-model.sh holds the judge and closure recommendations. Documented in docs/internals/enforcement.md.",
+  "doc": "Retained model lists for the helper guards. scripts/lanes/route.mjs and scripts/lanes/routing-table.json give a helper's route; no check compares a call with it. Documented in docs/internals/enforcement.md.",
   "semantics": {
-    "warn_model_patterns": "Retained case-insensitive model regexes; guard-agent-model.sh does not use them to warn or deny helpers. scripts/hooks/guard-subagent-model.sh checks the helper's model against the route selected from its ROUTE line or agent type by scripts/lanes/route.mjs using scripts/lanes/routing-table.json.",
-    "default_sonnet_agent_types": "Retained lowercased subagent_type values (the empty string is an untyped dispatch); this list does not set helper defaults or denials. scripts/lanes/routing-table.json defines the routes, and scripts/hooks/guard-subagent-model.sh checks the call against the route selected from its ROUTE line or agent type.",
-    "opus_high_effort": "Helper effort is checked by scripts/hooks/guard-subagent-model.sh against the route from scripts/lanes/route.mjs and scripts/lanes/routing-table.json where the Agent tool offers effort. This policy does not impose a separate Opus high-effort denial.",
+    "warn_model_patterns": "Retained case-insensitive model regexes; no check reads them.",
+    "default_sonnet_agent_types": "Retained lowercased subagent_type values (the empty string is an untyped dispatch); this list does not set helper defaults or denials. scripts/lanes/routing-table.json defines the routes.",
+    "opus_high_effort": "scripts/lanes/route.mjs and scripts/lanes/routing-table.json name a helper's effort. This policy does not impose a separate Opus high-effort denial.",
     "reason_rules": "The reason grammar's rules (min_reason_chars, placeholder_reasons) live in scripts/lanes/routing-table.json reason_rules, their one home."
   },
   "default_sonnet_agent_types": [
