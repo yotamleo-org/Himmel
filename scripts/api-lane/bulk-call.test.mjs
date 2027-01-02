@@ -1,6 +1,7 @@
 // Bulk-call bridge fixtures.
 import { test as nodeTest } from 'node:test';
 import { shard } from './testlib-shard.mjs';
+import { native } from './testlib-claude-api.mjs';
 const test = shard(nodeTest);
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
@@ -75,7 +76,7 @@ function fixture() {
     CADENCE_USAGE_LEDGER: join(dir, 'bank-ledger'), CADENCE_USAGE_SKIP_REFRESH: '1',
     CADENCE_USAGE_CACHE: join(dir, 'native-cache.json'),
     HIMMEL_API_ALERT_CMD: p.alert, HIMMEL_API_ALERT_DIR: join(dir, 'alerts') };
-  writeFileSync(env.CADENCE_USAGE_CACHE, JSON.stringify({ five_hour: { utilization: 100 }, seven_day: { utilization: 100 } }));
+  native({ dir, env }, 10);
   const args = ['--task-id', id, '--class-file', p.cls, '--paths-file', p.paths,
     '--model', 'claude-haiku-5-5', '--max-budget-usd', '0.05'];
   made.push(join(SCRATCH, `bulk-${id}`), join(SCRATCH, `bulk-${id}.lock`));

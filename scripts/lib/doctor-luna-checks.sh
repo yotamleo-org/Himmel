@@ -81,7 +81,10 @@ luna_check_heartbeats() {
             continue
         fi
         why=""
-        [ "$status:$err" != skipped:bank-at-threshold ] || why="; the last run was skipped because the model allowance was used up, the next run with allowance left does the work"
+        case "$status:$err" in
+            skipped:bank-at-threshold) why="; the last run was skipped because the model allowance was used up, the next run with allowance left does the work" ;;
+            skipped:usage-unreadable) why="; the last run was skipped because the usage could not be read: run bash scripts/lib/usage-preflight.sh, it says why" ;;
+        esac
         case "$ok_ts" in ''|*[!0-9]*) emit WARN C134-luna-job-heartbeats "$job has no successful run on record (last status ${status:-?})$why" "tail -n 40 ~/.claude/pipeline-cadence/$job.log"; continue ;; esac
         age=$((now - ok_ts))
         if [ "$age" -gt $((36 * 3600)) ]; then

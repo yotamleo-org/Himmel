@@ -584,6 +584,19 @@ test('HIMMEL_API_FALLBACK=off still alerts but runs no fallback; a malformed req
   }
 });
 
+test('a second try never starts on the subscription while its usage cannot be read', () => {
+  for (const [what, cache, word] of [['missing', null, 'BANK-UNKNOWN'], ['old', { primaries_refreshed_at: 1 }, 'BANK-STALE']]) {
+    const f = fixture();
+    stationGrant(f.dir);
+    if (cache) writeFileSync(f.env.CADENCE_USAGE_CACHE, JSON.stringify({ ...JSON.parse(readFileSync(f.env.CADENCE_USAGE_CACHE, 'utf8')), ...cache }));
+    else rmSync(f.env.CADENCE_USAGE_CACHE);
+    const r = f.run(f.good, { ...FB_ON, HIMMEL_API_KIND: 'eval', HIMMEL_API_ACCOUNT: 'E', STUB_FB_OUT: FB_OK });
+    assert.notEqual(r.status, 0, what);
+    assert.match(r.stderr, new RegExp(`fallback: skipped: the subscription preflight said ${word}`), what);
+    assert.equal(fbCalls(f), 0, what);
+  }
+});
+
 test('HIMMEL_API_FALLBACK unset or any value but on is off: no fallback, no sub-fallback row; on still runs it', () => {
   for (const [value, want] of [[undefined, /fallback: off \(HIMMEL_API_FALLBACK unset: default off\)/],
     ['', /fallback: off \(HIMMEL_API_FALLBACK unset: default off\)/], ['On', /fallback: off \(HIMMEL_API_FALLBACK=On is not on\)/],

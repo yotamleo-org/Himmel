@@ -647,14 +647,15 @@ emit_runner() {
     fi
     if [ -n "$q_bank_lib" ]; then
         printf '    _bank=$(CADENCE_USAGE_WORKER=%s %s) || _bank=\n' "$q_flow" "$q_bank_lib"
-        printf '    if [ "$_bank" = SKIPPED-BANK ]; then\n'
-        printf '        echo "[%s bank-at-threshold]"\n' "$WORKER_SESSION_SKIPPED_MARKER"
+        printf '    if [ "$_bank" != PROCEED ]; then\n'
+        printf '        _why=usage-unreadable; if [ "$_bank" = SKIPPED-BANK ]; then _why=bank-at-threshold; fi\n'
+        printf '        echo "[%s $_why]"\n' "$WORKER_SESSION_SKIPPED_MARKER"
         if [ -n "$q_alert_lib" ]; then
-            printf '        if grep -qF "[%s bank-at-threshold]" "$log.prev" 2>/dev/null; then %s fail %s bank-skip-2-nights "$log" || true; fi\n' "$WORKER_SESSION_SKIPPED_MARKER" "$q_alert_lib" "$q_flow"
+            printf '        if grep -qF -e "[%s bank-at-threshold]" -e "[%s usage-unreadable]" "$log.prev" 2>/dev/null; then %s fail %s bank-skip-2-nights "$log" || true; fi\n' "$WORKER_SESSION_SKIPPED_MARKER" "$WORKER_SESSION_SKIPPED_MARKER" "$q_alert_lib" "$q_flow"
         fi
         printf '        _sid=$(%s --append-start %s "" "" claude %s %s "$log" "$$" 2>/dev/null) || _sid=\n' "$q_flow_lib" "$q_flow" "$q_model" "$q_task"
-        printf '        test "$_sid" != "" && %s --append-end %s "$_sid" "" 0 skipped 0 bank-at-threshold >/dev/null 2>&1 || true\n' "$q_flow_lib" "$q_flow"
-        printf '        bash %q write %s 0 skipped bank-at-threshold || true\n' "$JOB_STATUS" "$q_flow"
+        printf '        test "$_sid" != "" && %s --append-end %s "$_sid" "" 0 skipped 0 "$_why" >/dev/null 2>&1 || true\n' "$q_flow_lib" "$q_flow"
+        printf '        bash %q write %s 0 skipped "$_why" || true\n' "$JOB_STATUS" "$q_flow"
         if [ "$flow" = pipeline-synthesize ]; then printf '        _nightly_writers\n'; fi
         emit_day_note_refresh "$q_timeline" "$q_vault" '        '
         printf '        exit 0\n'

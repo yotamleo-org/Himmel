@@ -71,7 +71,10 @@ export HIMMEL_POLICY_FOLLOWS_HOME=1
 unset HIMMEL_JOBS_DIR HIMMEL_CLAUDE_TOKEN_FILE CADENCE_ALERT_STREAK_DIR
 export HIMMEL_PROVENANCE_DIR="$TMP_ROOT/provenance"
 export CADENCE_USAGE_SKIP_REFRESH=1
-export CADENCE_USAGE_CACHE="$TMP_ROOT/no-such-usage-cache.json"
+export CADENCE_USAGE_CACHE="$TMP_ROOT/usage-cache.json" CADENCE_USAGE_MAX_AGE=86400 CLAUDE_ACCOUNT_CONFIG="$TMP_ROOT/account.json"
+printf '{"oauthAccount":{"accountUuid":"u-test"}}\n' > "$CLAUDE_ACCOUNT_CONFIG"
+printf '{"account":"%s","primaries_refreshed_at":%s,"five_hour":{"utilization":10},"seven_day":{"utilization":20}}\n' \
+    "$(. "$SCRIPT_DIR/../lib/usage-cache-identity.sh"; current_account_hash)" "$(date +%s)" > "$CADENCE_USAGE_CACHE"
 export CADENCE_USAGE_LEDGER="$TMP_ROOT/cadence-ledger.jsonl"
 export HIMMEL_ROUTE_LEDGER="$TMP_ROOT/route-ledger.jsonl" ROUTE_ASK_LOG="$TMP_ROOT/route-asks"
 
@@ -319,7 +322,7 @@ health_sh=$(cat "$CRON_DIR/pipeline-health.sh" 2>/dev/null || echo MISSING)
 FMT="$CADENCE_RUNNER_FORMAT_VERSION"
 assert_contains "harvest runner writes the ok status through job-status.sh" "job-status.sh write pipeline-harvest 0 ok" "$harvest_sh"
 assert_contains "harvest runner writes the failed status with its error code" "write pipeline-harvest \"\$_jrc\" failed \"\$_fail\"" "$harvest_sh"
-assert_contains "harvest runner records a bank skip as skipped bank-at-threshold" "write pipeline-harvest 0 skipped bank-at-threshold" "$harvest_sh"
+assert_contains "harvest runner records why it was skipped" 'write pipeline-harvest 0 skipped "$_why"' "$harvest_sh"
 assert_contains "synth runner records a no-new-input skip" "write pipeline-synthesize 0 skipped no-new-input" "$synth_sh"
 assert_contains "fetch-health runner stamps the format version" "# himmel-cadence-runner-format: $FMT" "$fetch_health_sh"
 assert_contains "fetch-health runner invokes the plain probe script" "fetch-health.py" "$fetch_health_sh"
@@ -618,7 +621,7 @@ for _worker in harvest:pipeline-harvest synth:pipeline-synthesize health:pipelin
     _body=$(eval "printf '%s' \"\$${_name}_sh\"")
     assert_contains "$_name runner calls bank-preflight" "usage-preflight.sh" "$_body"
     assert_contains "$_name runner sets CADENCE_USAGE_WORKER=$_flow" "CADENCE_USAGE_WORKER=$_flow" "$_body"
-    assert_contains "$_name runner refuses on SKIPPED-BANK" "SKIPPED-BANK" "$_body"
+    assert_contains "$_name runner starts only on PROCEED" '[ "$_bank" != PROCEED ]' "$_body"
     assert_contains "$_name runner pins --permission-mode" "--permission-mode" "$_body"
     assert_not_contains "$_name runner never bypasses permissions" "bypassPermissions" "$_body"
 done
@@ -1222,6 +1225,16 @@ sh "$FIRE_DIR/pipeline-harvest-bankskip.sh" || true
 assert_rc "two bank skips running alert once" 1 "$(count_lines "$CADENCE_ALERT_FILE")"
 assert_contains "the bank alert names its reason" "pipeline-harvest bank-skip-2-nights " "$(cat "$CADENCE_ALERT_FILE")"
 assert_rc "two bank skips running send once" 1 "$(count_lines "$ALERT_SENDS")"
+printf '#!/bin/sh\ncat "%s"\n' "$TMP_ROOT/bank-word" > "$TMP_ROOT/bank-word-stub.sh"
+chmod +x "$TMP_ROOT/bank-word-stub.sh"
+sed "s#[^ ]*usage-preflight\\.sh#$TMP_ROOT/bank-word-stub.sh#" "$FIRE_DIR/pipeline-harvest.sh" > "$FIRE_DIR/pipeline-harvest-unreadable.sh"
+for word in BANK-STALE BANK-UNKNOWN ''; do
+    echo "$word" > "$TMP_ROOT/bank-word"
+    rc=0; sh "$FIRE_DIR/pipeline-harvest-unreadable.sh" || rc=$?
+    assert_rc "usage answer '$word': exits 0" 0 "$rc"
+    assert_not_contains "usage answer '$word': the worker did not run" "claude-stub-ran" "$(cat "$FIRE_DIR/pipeline-harvest.log")"
+    assert_contains "usage answer '$word': the log says why" "usage-unreadable]" "$(cat "$FIRE_DIR/pipeline-harvest.log")"
+done
 reset_alerts
 rc=0; FETCH_HEALTH_STUB_RC=3 sh "$FIRE_DIR/pipeline-fetch-health.sh" || rc=$?
 assert_rc "fetch-health still propagates its rc" 3 "$rc"

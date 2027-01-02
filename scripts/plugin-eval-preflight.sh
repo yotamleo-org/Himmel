@@ -6,14 +6,14 @@ set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 MIN_VERSION="2.1.269"
 
-bank="$(CADENCE_USAGE_WORKER=plugin-eval bash "$SCRIPT_DIR/lib/usage-preflight.sh" 2>/dev/null)"
+bank="$(env -u CADENCE_USAGE_LAUNCH CADENCE_USAGE_WORKER=plugin-eval bash "$SCRIPT_DIR/lib/usage-preflight.sh" 2>/dev/null)"
 bank_rc=$?
 if [ "$bank_rc" -ne 0 ]; then
     echo "plugin-eval-preflight: refused — usage-preflight.sh exited $bank_rc (contract is always-0; treat as a failed bank check)" >&2
     exit 1
 fi
 case "$bank" in
-    PROCEED|SKIPPED-FLEET) ;;
+    PROCEED) ;;
     *) echo "plugin-eval-preflight: refused — the usage is used up or cannot be read: bank preflight returned ${bank:-nothing}" >&2
        exit 1 ;;
 esac

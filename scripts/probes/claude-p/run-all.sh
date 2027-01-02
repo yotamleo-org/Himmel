@@ -19,10 +19,6 @@ if [ "$BANK_BEFORE_RC" -ne 0 ]; then
   echo "ABORT: 06-bank-delta.sh before failed (rc=$BANK_BEFORE_RC) — see $LOG" | tee -a "$LOG"
   exit 1
 fi
-if grep -q 'verdict=SKIPPED-BANK' "$LOG"; then
-  echo "ABORT: bank at/over threshold before any probe ran (SKIPPED-BANK)." | tee -a "$LOG"
-  exit 1
-fi
 
 REPO_ROOT="$(cd "$PROBE_DIR/../../.." && pwd)"
 FAILED_PROBES=""
@@ -35,8 +31,8 @@ for probe in 01-compact-via-resume.sh 01b-compact-via-continue.sh 02-dontask-all
     echo "ABORT: mid-batch usage-preflight.sh failed (rc=$MIDBATCH_RC, before $probe) — see $OUT_DIR/midbatch-preflight.err" | tee -a "$LOG"
     exit 1
   fi
-  if [ "$MIDBATCH_VERDICT" = "SKIPPED-BANK" ]; then
-    echo "ABORT: bank crossed threshold mid-batch (before $probe) — stopping remaining probes." | tee -a "$LOG"
+  if [ "$MIDBATCH_VERDICT" != "PROCEED" ]; then
+    echo "ABORT: the usage check said ${MIDBATCH_VERDICT:-nothing} mid-batch (before $probe) — stopping remaining probes." | tee -a "$LOG"
     exit 1
   fi
   echo "=== $probe ===" | tee -a "$LOG"

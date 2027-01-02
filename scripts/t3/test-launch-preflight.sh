@@ -410,6 +410,12 @@ check "a missing cache refuses" "$rc" 1
 has "a missing cache says why" "PREFLIGHT BANK unreadable reason=\"codex bank cache missing" "$out"
 check "a missing cache prints one BANK line" "$(bank_lines)" 1
 has "and that nothing starts" "nothing starts while the usage cannot be read" "$out"
+mkdir -p "$T/off/.himmel/state"
+jq -n --arg by "$(id -un)" '{window:"seven_day",until:1,standing:true,account:"0123456789abcdef",set_by:$by}' > "$T/off/.himmel/state/usage-lift.json"
+chmod 600 "$T/off/.himmel/state/usage-lift.json"
+HOME="$T/off" bank_run "${CODEX_FLAGS[@]}"
+check "a missing cache starts for a user who switched the limits off" "$rc" 0
+has "and says so" "PREFLIGHT WARN BANK unreadable reason=\"codex bank cache missing" "$out"
 echo '{not json' > "$T/bank.json"
 bank_run "${CODEX_FLAGS[@]}"
 check "an unparseable cache refuses (fail closed)" "$rc" 1

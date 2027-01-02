@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Probe 6: bank utilization snapshot around the probe batch.
-# Usage: 06-bank-delta.sh before   (run FIRST, aborts the caller if SKIPPED-BANK)
+# Usage: 06-bank-delta.sh before   (run FIRST, aborts the caller unless PROCEED)
 #        06-bank-delta.sh after    (run LAST, also prints the delta)
 # shellcheck source=./common.sh
 # shellcheck disable=SC1091
@@ -31,8 +31,8 @@ jq -c '{five_hour: .five_hour.utilization, seven_day: .seven_day.utilization, re
 echo "06: $PHASE snapshot:"
 cat "$OUT_DIR/06-$PHASE.json"
 
-if [ "$PHASE" = "before" ] && [ "$VERDICT" = "SKIPPED-BANK" ]; then
-  echo "06: SKIPPED-BANK — caller must abort the rest of the batch" >&2
+if [ "$PHASE" = "before" ] && [ "$VERDICT" != "PROCEED" ]; then
+  echo "06: ${VERDICT:-no answer} — caller must abort the rest of the batch" >&2
   exit 1
 fi
 

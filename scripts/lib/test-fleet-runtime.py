@@ -760,6 +760,26 @@ class Runtime(unittest.TestCase):
         self.assertEqual(p.returncode, 10, p.stderr)
         self.assertFalse((self.bucket / 'scheduled-spawn').exists())
 
+    def test_a_scheduled_launch_starts_only_on_a_readable_usage(self):
+        self.active()
+        loose = self.bucket / 'loose'
+        loose.mkdir()
+        (loose / 'notes.md').write_text('# personal\n')
+        managed = self.launch_env()
+        plain = {key: value for key, value in managed.items() if not key.startswith('FLEET_LAUNCH_')}
+        for doc, env in ((self.doc, managed), (loose / 'notes.md', plain)):
+            spawned = self.bucket / (doc.stem + '-spawn')
+            command = ['python3', '-I', str(self.anchorless_tree() / 'scripts/lib/fleet_runtime.py'), 'run', '--doc', str(doc),
+                       '--name', doc.stem, '--', 'touch', str(spawned)]
+            blind = dict(env, CADENCE_USAGE_CACHE=str(self.bucket / 'missing-cache'))
+            p = subprocess.run(command, env=blind, capture_output=True, text=True, timeout=30)
+            self.assertEqual(p.returncode, 10, p.stdout + p.stderr)
+            self.assertIn('scheduled launch preflight refused: BANK-UNKNOWN', p.stderr)
+            self.assertFalse(spawned.exists())
+            p = subprocess.run(command, env=env, capture_output=True, text=True, timeout=30)
+            self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+            self.assertTrue(spawned.exists())
+
     def test_scheduled_reservation_pause_race_releases_its_claim(self):
         self.active()
         hook = self.stub('schedule-hook', '''[ "$1" = admission-complete ] || exit 0

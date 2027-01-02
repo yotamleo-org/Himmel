@@ -1499,19 +1499,22 @@ def main():
             args.op = 'begin'
             args.pid = os.getpid()
             args.attempt_id = str(uuid.uuid4())
-            result = run(args)
-            if result.get('managed') is False:
-                return subprocess.call(command)
-            env = dict(os.environ, FLEET_LAUNCH_DOC=args.doc, FLEET_LAUNCH_ATTEMPT=args.attempt_id,
-                       FLEET_LAUNCH_MANIFEST=str(resolve(args.doc, args.manifest)), CADENCE_USAGE_LAUNCH='1',
-                       CADENCE_USAGE_WORKER=args.name, CADENCE_USAGE_CALLER_PID=str(os.getpid()))
+            managed = run(args).get('managed') is not False
+            env = dict(os.environ, CADENCE_USAGE_WORKER=args.name, CADENCE_USAGE_CALLER_PID=str(os.getpid()))
+            env.pop('CADENCE_USAGE_LAUNCH', None)
+            if managed:
+                env.update(FLEET_LAUNCH_DOC=args.doc, FLEET_LAUNCH_ATTEMPT=args.attempt_id,
+                           FLEET_LAUNCH_MANIFEST=str(resolve(args.doc, args.manifest)), CADENCE_USAGE_LAUNCH='1')
             preflight = subprocess.run(['bash', str(LIB / 'usage-preflight.sh')], env=env, capture_output=True, text=True, timeout=PREFLIGHT_TIMEOUT)
             if preflight.returncode or preflight.stdout.strip() != 'PROCEED':
-                args.op, args.phase = 'outcome', 'refused'
-                run(args)
-                args.op = 'release'
-                run(args)
+                if managed:
+                    args.op, args.phase = 'outcome', 'refused'
+                    run(args)
+                    args.op = 'release'
+                    run(args)
                 raise Refused('scheduled launch preflight refused: ' + preflight.stdout.strip())
+            if not managed:
+                return subprocess.call(command)
             args.op = 'commit'
             try:
                 run(args)

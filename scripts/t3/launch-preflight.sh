@@ -15,9 +15,15 @@ REMAINDER="${LAUNCH_PREFLIGHT_REMAINDER:-$ROOT/scripts/lib/pr_remainder.py}"
 . "$ROOT/scripts/lib/prim.sh"
 FAILS=""
 
-BANK_UNREADABLE="nothing starts while the usage cannot be read"
 usage() { echo "usage: launch-preflight.sh check <brief> [--model M] [--effort E] [--instance I] [--kind K] [--profile P] [--repo DIR] | early-exit [--rows] [<threads.json>]" >&2; exit 2; }
 refuse() { FAILS="$FAILS$1"; printf 'PREFLIGHT %s\n' "$2" >&2; }
+bank_unreadable() {
+    if env -u USAGE_LIFT_FILE bash "$ROOT/scripts/lib/usage-lift.sh" opted-out 2>/dev/null; then
+        printf 'PREFLIGHT WARN BANK unreadable %s; the launch goes on because the usage limits are switched off\n' "$1" >&2
+    else
+        refuse B "BANK unreadable $1; nothing starts while the usage cannot be read${2:-}"
+    fi
+}
 
 early_exit() {
     local rows="$1" src="${2:-}" json flagged bad pick='select(.status == "completed" and (.itemCount // 0) <= 6 and (.commitCount // 0) == 0 and ((.pullRequests // []) | length) == 0 and ((.triggerSource // "") | test("chief|nudge"; "i") | not))'
@@ -189,7 +195,7 @@ check_antigravity_bank() {
     local brief="$1" lane="$2" model="$3" kind="$4" ticket verdict target
     [ -n "$model" ] || return 0
     ticket="$(sed -n 's/^# \([A-Z][A-Z0-9]*-[0-9][0-9]*\)\( .*\)\{0,1\}$/\1/p' "$brief" | sed -n 1p)"
-    verdict="$(CADENCE_USAGE_WORKER="${ticket:-launch-preflight}" CADENCE_USAGE_LANE="$lane" CADENCE_USAGE_MODEL="$model" bash "$USAGE_PREFLIGHT" 2>/dev/null | tail -n 1)" || verdict=""
+    verdict="$(env -u CADENCE_USAGE_LAUNCH CADENCE_USAGE_WORKER="${ticket:-launch-preflight}" CADENCE_USAGE_LANE="$lane" CADENCE_USAGE_MODEL="$model" bash "$USAGE_PREFLIGHT" 2>/dev/null | tail -n 1)" || verdict=""
     case "$verdict" in
         PROCEED) return 0 ;;
         SKIPPED-BANK)
@@ -199,7 +205,7 @@ check_antigravity_bank() {
                 refuse B "BANK defer lane=$lane model=$model quota pool spent or unreadable"
             fi
             ;;
-        *) refuse B "BANK unreadable lane=$lane reason=\"antigravity quota verdict ${verdict:-empty}\"; $BANK_UNREADABLE" ;;
+        *) bank_unreadable "lane=$lane reason=\"antigravity quota verdict ${verdict:-empty}\"" ;;
     esac
 }
 
@@ -210,7 +216,7 @@ check_claude_bank() {
     case "$verdict" in
         PROCEED|SKIPPED-FLEET) return 0 ;;
         SKIPPED-BANK) refuse B "BANK defer lane=native model=${model:--} Claude bank spent or unreadable" ;;
-        *) refuse B "BANK unreadable lane=native reason=\"claude bank verdict ${verdict:-empty}\"; $BANK_UNREADABLE: run bash $ROOT/scripts/lib/usage-preflight.sh, it says why" ;;
+        *) bank_unreadable "lane=native reason=\"claude bank verdict ${verdict:-empty}\"" ": run bash $ROOT/scripts/lib/usage-preflight.sh, it says why" ;;
     esac
 }
 
@@ -218,7 +224,7 @@ check_bank() {
     local brief="$1" instance="$2" kind="$3" model="${4:-}" value threshold used until reason target lane over
     [ -n "$instance" ] || return 0
     case "$instance" in claudeAgent_*) check_claude_bank "$brief" "$model"; return 0 ;; esac
-    lane="$(node "$BANK_VALUE" --lane-of "$instance" 2>/dev/null)" || { refuse B "BANK unreadable reason=\"codex bank reader failed\"; $BANK_UNREADABLE"; return 0; }
+    lane="$(node "$BANK_VALUE" --lane-of "$instance" 2>/dev/null)" || { bank_unreadable "reason=\"codex bank reader failed\""; return 0; }
     case "$lane" in antigravity-t3*) check_antigravity_bank "$brief" "$lane" "$model" "$kind"; return 0 ;; esac
     [ "$lane" = codex-t3 ] || return 0
     value="$(node "$BANK_VALUE" 2>/dev/null)" || value=""
@@ -229,7 +235,7 @@ check_bank() {
                 refuse B "BANK unreadable file=${CODEX_USAGE_CACHE:-$HOME/.himmel/cache/codex-bank.json} reason=\"$reason\"; the Codex bank cache exists but cannot be used: fix its permissions or delete it so the next probe rewrites it"
                 return 0 ;;
         esac
-        refuse B "BANK unreadable reason=\"${reason:-codex bank reader printed no value}\"; $BANK_UNREADABLE"
+        bank_unreadable "reason=\"${reason:-codex bank reader printed no value}\""
         return 0
     fi
     threshold="$(node "$BANK_VALUE" --threshold 2>/dev/null)" || threshold=""
@@ -239,7 +245,7 @@ check_bank() {
     case "$over" in
         true) ;;
         false) return 0 ;;
-        *) refuse B "BANK unreadable reason=\"codex bank threshold unreadable\"; $BANK_UNREADABLE"; return 0 ;;
+        *) bank_unreadable "reason=\"codex bank threshold unreadable\""; return 0 ;;
     esac
     if target="$(bank_route "$brief" "$kind")"; then
         refuse B "BANK reroute $target used_percent=$used threshold=$threshold"

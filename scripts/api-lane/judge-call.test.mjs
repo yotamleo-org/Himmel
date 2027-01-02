@@ -1,6 +1,7 @@
 // Judge-call bridge fixtures.
 import { test as nodeTest } from 'node:test';
 import { shard } from './testlib-shard.mjs';
+import { native } from './testlib-claude-api.mjs';
 const test = shard(nodeTest);
 import assert from 'node:assert/strict';
 import { gitClean } from '../lanes/git-clean.mjs';
@@ -82,7 +83,7 @@ function fixture() {
     CADENCE_USAGE_CACHE: join(dir, 'native-cache.json'),
     HIMMEL_API_ALERT_CMD: p.alert, HIMMEL_API_ALERT_DIR: join(dir, 'alerts'),
     HIMMEL_CEILINGS_LEDGER: join(dir, 'no-ceilings-ledger.tsv') };
-  writeFileSync(env.CADENCE_USAGE_CACHE, JSON.stringify({ five_hour: { utilization: 100 }, seven_day: { utilization: 100 } }));
+  native({ dir, env }, 10);
   const args = ['--qid', `q${pr}`, '--pr', String(pr), '--head', HEAD, '--question-file', p.q,
     '--model', 'claude-opus-5-6', '--max-budget-usd', '0.10'];
   const run = (over = args, extra = {}) => {

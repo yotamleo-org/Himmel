@@ -53,6 +53,8 @@ contains "2 RED control: a last success 40h ago must FAIL" "$(doctor C134)" "FAI
 contains "2 and says that the last run was skipped for lack of allowance" "$(doctor C134)" "(limit 36h); the last run was skipped because the model allowance was used up"
 job pipeline-harvest "$(hours 1)" null 0 skipped bank-at-threshold
 contains "2 also before the first run that succeeded" "$(doctor C134)" "no successful run on record (last status skipped); the last run was skipped because the model allowance was used up"
+job pipeline-harvest "$(hours 1)" "$(hours 40)" 0 skipped usage-unreadable
+contains "2 and that the usage could not be read" "$(doctor C134)" "(limit 36h); the last run was skipped because the usage could not be read"
 job pipeline-harvest "$(hours 1)" "$(hours 40)" 0 skipped no-other-reason
 lacks "2 another reason is not called a lack of allowance" "$(doctor C134)" "allowance"
 job pipeline-synthesize "$(hours 1)" "$(hours 1)" 2 failed rc-2

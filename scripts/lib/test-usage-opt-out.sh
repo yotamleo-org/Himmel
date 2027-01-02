@@ -195,6 +195,8 @@ CEILINGS
   check "opt-out $state: a cap of 0 still refuses" SKIPPED-FLEET "$(launch)"
   set_cap 4
   check "opt-out $state: the OpenRouter balance still decides" BANK-UNKNOWN "$(verdict CADENCE_USAGE_LANE=openrouter)"
+  want=BANK-UNKNOWN; [ "$state" != with ] || want=PROCEED
+  check "opt-out $state: the Codex lane without a reading" "$want" "$(verdict CADENCE_USAGE_LANE=claudex CADENCE_USAGE_STATUS_CMD=true)"
   check "opt-out $state: a billed start stays off" SKIPPED-BANK "$(launch CADENCE_USAGE_LANE=api)"
 done
 
