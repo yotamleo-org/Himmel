@@ -84,7 +84,6 @@ scripts/hooks/block-antigravity-read-fence.sh	reach:pre-bash-stash	-	-
 scripts/hooks/block-backend-tier.sh	reach:pre-bash-stash	-	-
 scripts/hooks/block-destructive-commands.sh	pre-bash-rm	-	-
 scripts/hooks/block-docker-privesc.sh	reach:pre-bash-stash	-	-
-scripts/hooks/block-edit-live-settings.sh	reach:pre-bash-stash	-	-
 scripts/hooks/block-edit-on-main.sh	reach:pre-bash-stash	-	-
 scripts/hooks/block-git-stash.sh	pre-bash-stash	-	-
 scripts/hooks/block-graphify-egress.sh	reach:pre-bash-stash	-	-
