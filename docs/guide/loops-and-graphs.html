@@ -260,7 +260,7 @@
       <div class="card layer">
         <span class="where policy">policy</span><span class="soon">new layout</span>
         <h3>Gate policy</h3>
-        <p>Three settings decide how strict the review and merge gates are. They live under <code>policy</code> in <code>~/.himmel/config.json</code>, a file the agent cannot write. The environment cannot override them, so a session cannot loosen its own gates.</p>
+        <p>The settings that decide how strict the gates are live under <code>policy</code> in <code>~/.himmel/config.json</code>, a file the agent cannot write. The environment cannot override them, so a session cannot loosen its own gates.</p>
       </div>
       <div class="card layer">
         <span class="where env">.env</span>
@@ -294,15 +294,14 @@
           <li class="step gated"><span class="dot" aria-hidden="true">2</span><div><div><b>Ticket</b> <span class="sub">start from one</span><span class="who">gate</span></div><p>Every commit subject and pull request title carries its ID; the commit-message gate refuses one without it. Extend an existing ticket before filing a new one.</p></div></li>
           <li class="step auto"><span class="dot" aria-hidden="true">3</span><div><div><b>Plan</b> <span class="sub">from the brief</span><span class="who">on its own</span></div><p>A written plan for the ticket, committed beside the handover.</p></div></li>
           <li class="step manual"><span class="dot" aria-hidden="true">4</span><div><div><b>Implement</b> <span class="sub">agents</span><span class="who">you</span></div><p>HIMMEL_AFK is off: the afk initiative profile is not active.</p></div></li>
-          <li class="step manual"><span class="dot" aria-hidden="true">5</span><div><div><b>Review</b> <span class="sub">/pr-check</span><span class="who">you</span></div><p>The free tier runs; with no free critic configured it falls back to the codex critic where that lane is set up, else a Claude review.</p></div></li>
-          <li class="step auto"><span class="dot" aria-hidden="true">6</span><div><div><b>Fix and re-review</b> <span class="sub">until clean</span><span class="who">on its own</span></div><p>Review rounds repeat until no critical finding is left.</p></div></li>
+          <li class="step manual"><span class="dot" aria-hidden="true">5</span><div><div><b>Review</b> <span class="sub">/pr-check</span><span class="who">you</span></div><p>A reader looks for faults in the change, then a judge checks that it does what the ticket asks. Both only read, and both come from another model family than the author where there is one.</p></div></li>
+          <li class="step auto"><span class="dot" aria-hidden="true">6</span><div><div><b>Fix and re-review</b> <span class="sub">until clean</span><span class="who">on its own</span></div><p>Repeats until the reader and the judge both have no finding left on the same commit.</p></div></li>
           <li class="step manual"><span class="dot" aria-hidden="true">7</span><div><div><b>Pull request</b> <span class="sub">opened</span><span class="who">you</span></div><p>Waits for you.</p></div></li>
           <li class="step gated"><span class="dot" aria-hidden="true">8</span><div><div><b>CodeRabbit</b> <span class="sub">on the pull request</span><span class="who">gate</span></div><p>Reviews the pull request once it opens and posts threads and a commit status. Every thread it posts must be resolved before the merge: fix it, or reply with why and resolve it.</p></div></li>
-          <li class="step gated"><span class="dot" aria-hidden="true">9</span><div><div><b>Review gate</b> <span class="sub">at the head</span><span class="who">gate</span></div><p>Waits until every hard reviewer (codex) passes at the head and every gating finding and review thread is resolved.</p></div></li>
-          <li class="step off"><span class="dot" aria-hidden="true">10</span><div><div><b>CI release</b> <span class="sub">ci:go, opt-in</span><span class="who">not running</span></div><p>Opt-in per repository. Not opted in: CI runs on every push, as today.</p></div></li>
-          <li class="step manual"><span class="dot" aria-hidden="true">11</span><div><div><b>Merge</b> <span class="sub">private repo</span><span class="who">you</span></div><p>Not enabled: the run stops at the pull request. With ARMAUTOMERGE off, merge-on-green refuses, so a merge is a plain squash merge.</p></div></li>
-          <li class="step manual"><span class="dot" aria-hidden="true">12</span><div><div><b>Close ticket</b> <span class="sub">tracker</span><span class="who">you</span></div><p>A merge does not close the ticket by itself: if the pull request finishes it, you move it to Done.</p></div></li>
-          <li class="step manual"><span class="dot" aria-hidden="true">13</span><div><div><b>Handover</b> <span class="sub">next session</span><span class="who">you</span></div><p>Writes the next session’s brief and files follow-up tickets.</p></div></li>
+          <li class="step gated"><span class="dot" aria-hidden="true">9</span><div><div><b>Review gate</b> <span class="sub">at the head</span><span class="who">gate</span></div><p>Every open finding and every open review thread must be settled first. /pr-check leaves a record of its reader and its judge, and the gate reads it for the newest commit. Without that record the gate says so and lets the merge go on, unless your own settings ask for a review.</p></div></li>
+          <li class="step manual"><span class="dot" aria-hidden="true">10</span><div><div><b>Merge</b> <span class="sub">private repo</span><span class="who">you</span></div><p>Not enabled: the run stops at the pull request. With ARMAUTOMERGE off, merge-on-green refuses, so a merge is a plain squash merge.</p></div></li>
+          <li class="step manual"><span class="dot" aria-hidden="true">11</span><div><div><b>Close ticket</b> <span class="sub">tracker</span><span class="who">you</span></div><p>A merge does not close the ticket by itself: if the pull request finishes it, you move it to Done.</p></div></li>
+          <li class="step manual"><span class="dot" aria-hidden="true">12</span><div><div><b>Handover</b> <span class="sub">next session</span><span class="who">you</span></div><p>Writes the next session’s brief and files follow-up tickets.</p></div></li>
         </ol>
       </details>
       <details class="sloop">
@@ -327,16 +326,11 @@
           <dt class="mono">TICKET_ID_REQUIRED</dt><dd>Whether every commit subject must carry a ticket ID. Set it to 0 if you do not track work in a tracker.</dd>
           <dt class="mono">HANDOVER_DIR</dt><dd>Where session handovers are saved. Unset keeps them in the repo’s handovers/ folder; a path points at a separate state repo that outlives any one clone.</dd>
           <dt class="mono">HIMMEL_WORKTREE_NUDGE</dt><dd>A gentle reminder to start a worktree before editing. Editing on main is refused either way.</dd>
-          <dt class="mono">CR_PROFILE</dt><dd>Which critics review your diff in /pr-check. "none" is Claude only and spends nothing outside your plan; "paid" runs the codex panel. A missing critic never means no review: Claude reviews the diff itself.</dd>
-          <dt class="mono">CR_CLAUDE_AGENTS</dt><dd>Adds a fan-out of Claude reviewer agents inside /pr-check.</dd>
-          <dt class="mono">CR_REQUIRE_CROSS_MODEL</dt><dd>Gate policy. When on, the review-owed marker clears only after a critic from a different model family has passed the exact commit, so a Claude-only review is not enough.</dd>
-          <dt class="mono">CR_FLOOR_FALLBACK</dt><dd>Gate policy. With the cross-model rule on, "claude-only" lets a fresh Claude review with no shared context stand in when every other critic is out of quota. It is never counted as cross-model.</dd>
-          <dt class="mono">codex mode</dt><dd>The codex critic’s row in critics.json. As shipped it is hard and required: it must pass at the head, and absent on a machine it still counts, as unavailable, which holds the merge.</dd>
-          <dt class="mono">claude mode</dt><dd>The Claude API critic’s row. As shipped it is advisory: its open findings are recorded and print a NOTE until its precision reaches the configured floor, then it gates as hard. It is absent while the Claude API lane is off, so it leaves the set. Change any mode for one machine in critics.local.json.</dd>
+          <dt class="mono">codex mode</dt><dd>The codex row in critics.json. In your project the record that /pr-check leaves passes the shipped row, whichever models answered, also where codex is absent. A codex row you write yourself needs an answer from a GPT model.</dd>
+          <dt class="mono">claude mode</dt><dd>A Claude row. None ships; the installer adds one as hard when it finds no codex on the machine. Change any mode for one machine in critics.local.json.</dd>
           <dt class="mono">coderabbit mode</dt><dd>The CodeRabbit app’s row. As shipped it is best-effort: an open thread holds the merge, but a missing or rate-limited review is relaxed to a NOTE. Absent means the app is not armed here.</dd>
           <dt class="mono">review</dt><dd>Set "review": "no_code_review" in critics.json to say on purpose that no reviewer gates this repo, so CI alone decides. Without it, a set with no hard reviewer left is a config error and the gate refuses.</dd>
           <dt class="mono">CodeRabbit right now</dt><dd>Not a setting: try what a rate limit does. A best-effort CodeRabbit is relaxed and the head moves on; a hard one holds the merge.</dd>
-          <dt class="mono">CI release</dt><dd>Opt-in per repository. The heavy CI jobs wait for the ci:go label, which the station adds once the review gate passes at the head. Off, CI runs on every push. It never lets anything merge.</dd>
           <dt class="mono">HIMMEL_AFK</dt><dd>Switches sessions to the afk initiative profile, read from HIMMEL_INITIATIVE_AFK instead of HIMMEL_INITIATIVE.</dd>
           <dt class="mono">HIMMEL_INITIATIVE_AFK</dt><dd>The afk step list. "all" adds implementing and merging to the daytime set. It has no effect unless HIMMEL_AFK is on.</dd>
           <dt class="mono">ARMAUTOMERGE</dt><dd>Gate policy. Arms merge-on-green, the one merge path that waits for green CI and confirmed branch protection. Off, merge-on-green refuses.</dd>
@@ -389,28 +383,7 @@
             </div>
           </fieldset>
 
-          <!-- source: docs/configuration.md §4.1 CR rows; scripts/cr/clear-review-marker.sh; scripts/cr/claude-floor-review.sh -->
           <fieldset><legend class="grp">Review gate</legend>
-            <div class="setting" data-key="CR_PROFILE">
-              <div class="setting-row"><label for="s-crp">CR_PROFILE</label>
-                <select id="s-crp" data-set="crProfile"><option value="unset">unset (free tier)</option><option value="paid">paid</option><option value="none">none</option></select></div>
-              <span class="where conf">himmel.conf</span>
-            </div>
-            <div class="setting" data-key="CR_CLAUDE_AGENTS">
-              <div class="setting-row"><label for="s-cra">CR_CLAUDE_AGENTS</label>
-                <span class="switch"><input type="checkbox" id="s-cra" data-set="crAgents" role="switch"><span></span></span></div>
-              <span class="where conf">himmel.conf</span>
-            </div>
-            <div class="setting" data-key="CR_REQUIRE_CROSS_MODEL">
-              <div class="setting-row"><label for="s-crx">CR_REQUIRE_CROSS_MODEL</label>
-                <span class="switch"><input type="checkbox" id="s-crx" data-set="crossModel" role="switch"><span></span></span></div>
-              <span class="where policy">policy</span>
-            </div>
-            <div class="setting" data-key="CR_FLOOR_FALLBACK">
-              <div class="setting-row"><label for="s-crf">CR_FLOOR_FALLBACK</label>
-                <select id="s-crf" data-set="floor"><option value="unset">unset</option><option value="claude-only">claude-only</option></select></div>
-              <span class="where policy">policy</span>
-            </div>
             <!-- source: docs/configuration.md Reviewer modes; scripts/handover/critics.json; docs/daily-loop.md step 7a -->
             <div class="setting">
               <div class="setting-row"><label for="s-mcx">codex mode</label>
@@ -436,12 +409,6 @@
               <div class="setting-row"><label for="s-rl">CodeRabbit right now</label>
                 <select id="s-rl" data-set="rabbit"><option value="available">available</option><option value="rate-limited">rate-limited</option></select></div>
               <span class="where sim">what if</span>
-            </div>
-            <!-- source: docs/daily-loop.md "CI release" (planned); docs/glossary.md CI release -->
-            <div class="setting">
-              <div class="setting-row"><label for="s-rel">CI release<span class="soon">planned</span></label>
-                <span class="switch"><input type="checkbox" id="s-rel" data-set="ciRelease" role="switch"><span></span></span></div>
-              <span class="where sim">repository variable</span>
             </div>
           </fieldset>
 
@@ -519,10 +486,9 @@
 <script>
 (function () {
   'use strict';
-  var defaults = { init: 'off', ticket: '1', handover: 'unset', nudge: false, crProfile: 'unset', crAgents: false,
-    crossModel: false, floor: 'unset', overnight: false, initOvernight: 'off', automerge: false,
+  var defaults = { init: 'off', ticket: '1', handover: 'unset', nudge: false, overnight: false, initOvernight: 'off', automerge: false,
     vault: false, vm: 'local',
-    mCodex: 'hard', mClaude: 'absent', mRabbit: 'best-effort', review: 'unset', rabbit: 'available', ciRelease: false };
+    mCodex: 'hard', mClaude: 'absent', mRabbit: 'best-effort', review: 'unset', rabbit: 'available' };
   var s = {};
   var last = null;
 
@@ -536,29 +502,14 @@
   }
   function has(l) { return workers().indexOf(l) !== -1; }
 
-  function reviewState() {
-    if (s.crossModel && s.crProfile === 'none' && s.floor !== 'claude-only') {
-      return { st: 'blocked', note: 'CR_PROFILE=none skips the cross-model panel, but the policy demands a non-Claude critic. The review-owed marker can never clear.' };
-    }
-    var who = s.crProfile === 'none' ? 'Claude reviews the diff itself; no external critics run and nothing is spent outside your plan.'
-      : s.crProfile === 'paid' ? 'The paid critic panel (codex) reviews the diff, plus a Claude review.'
-      : 'The free tier runs; with no free critic configured it falls back to the codex critic where that lane is set up, else a Claude review.';
-    if (s.crAgents) who += ' Extra Claude reviewer agents fan out across the diff.';
-    if (s.crossModel) who += s.floor === 'claude-only'
-      ? ' The gate wants a non-Claude critic; if every one is out of quota, a fresh Claude review with no shared context counts as the floor.'
-      : ' The gate clears only once a non-Claude critic has passed this exact commit.';
-    return { st: has('prcheck') ? 'auto' : 'manual', note: who };
-  }
+  var REVIEW = 'A reader looks for faults in the change, then a judge checks that it does what the ticket asks. Both only read, and both come from another model family than the author where there is one.';
 
   // Reviewer modes: docs/configuration.md "Reviewer modes"; daily-loop step 7a.
   function gateState() {
-    if (s.review === 'no_code_review' || s.crProfile === 'none') {
-      return { st: 'relaxed', note: 'review: no_code_review (or CR_PROFILE=none) says no reviewer gates this repo. The gate prints a NOTE and CI alone decides.' };
+    if (s.review === 'no_code_review') {
+      return { st: 'relaxed', note: 'review: no_code_review says no reviewer gates this repo. The gate prints a NOTE and CI alone decides.' };
     }
-    if (s.mCodex === 'absent') {
-      return { st: 'blocked', note: 'codex is required: absent on this machine it counts as unavailable, and an unavailable hard reviewer holds the merge, with one ALERT per head.' };
-    }
-    var hard = [['codex', s.mCodex], ['claude', s.mClaude], ['coderabbit', s.mRabbit]]
+    var hard = [['codex', s.mCodex === 'absent' ? 'hard' : s.mCodex], ['claude', s.mClaude], ['coderabbit', s.mRabbit]]
       .filter(function (r) { return r[1] === 'hard'; }).map(function (r) { return r[0]; });
     if (!hard.length) {
       return { st: 'blocked', note: 'No hard reviewer is left and the config does not say review: no_code_review. That is a config error: the gate refuses until a reviewer is hard again or the value is set.' };
@@ -567,12 +518,12 @@
     if (limited && s.mRabbit === 'hard') {
       return { st: 'blocked', note: 'CodeRabbit is a hard reviewer and cannot review this head, so the merge holds until it does.' };
     }
-    return { st: 'gated', note: 'Waits until every hard reviewer (' + hard.join(', ') + ') passes at the head and every gating finding and review thread is resolved.' + (limited ? ' A rate-limited best-effort CodeRabbit is relaxed: a NOTE, not a hold.' : '') };
+    return { st: 'gated', note: 'Every open finding and every open review thread must be settled first. /pr-check leaves a record of its reader and its judge, and the gate reads it for the newest commit. Without that record the gate says so and lets the merge go on, unless your own settings ask for a review.' + (s.mRabbit === 'hard' ? ' CodeRabbit is set to hard, so it must pass at the newest commit too.' : '') + (limited ? ' A rate-limited best-effort CodeRabbit is relaxed: a NOTE, not a hold.' : '') };
   }
 
   function rabbitNode() {
     var nd = { k: 'coderabbit', l: 'CodeRabbit', sub: 'on the pull request' };
-    if (s.review === 'no_code_review' || s.crProfile === 'none') { nd.st = 'relaxed'; nd.n = 'No reviewer gates this repo, so CodeRabbit holds nothing here.'; }
+    if (s.review === 'no_code_review') { nd.st = 'relaxed'; nd.n = 'No reviewer gates this repo, so CodeRabbit holds nothing here.'; }
     else if (s.mRabbit === 'absent') { nd.st = 'off'; nd.n = 'Not in the set: the CodeRabbit app is not armed here, so its gate is a no-op.'; }
     else if (s.rabbit === 'rate-limited' && s.mRabbit === 'hard') { nd.st = 'blocked'; nd.n = 'Hard and rate limited: the head holds, with one ALERT per head, until CodeRabbit reviews it. Restore the lane, or set it to best-effort in critics.local.json for the duration.'; }
     else if (s.rabbit === 'rate-limited') { nd.st = 'relaxed'; nd.n = 'Rate limited and best-effort, so it is relaxed: a NOTE, and the head moves on once the hard reviewers pass. If it posts later, its threads still have to be resolved before the merge.'; }
@@ -590,26 +541,19 @@
       blurb: '/afk-shift fans a fixed list of well-scoped tickets out to agents inside one session while you sleep. HIMMEL_AFK switches which steps run without asking.',
       meta: 'source: afk-mode',
       nodes: function () {
-        var r = reviewState();
         var off = !s.overnight;
-        var rb = r.st === 'blocked';
         var g = gateState();
-        var gb = rb || g.st === 'blocked';
-        var rabbit = rabbitNode();
-        if (rb) rabbit.st = 'off';
+        var gb = g.st === 'blocked';
         return [
           { k: 'lock', l: 'Queue lock', sub: 'one run per queue', st: 'auto', n: 'Taken first, so a second launch on the same queue stops instead of doubling the work.' },
           { k: 'ticket', l: 'Ticket', sub: 'start from one', st: s.ticket === '1' ? 'gated' : 'manual', n: s.ticket === '1' ? 'Every commit subject and pull request title carries its ID; the commit-message gate refuses one without it. Extend an existing ticket before filing a new one.' : 'TICKET_ID_REQUIRED is 0: commit subjects need no ticket ID, so a ticket is up to you.' },
           { k: 'plan', l: 'Plan', sub: 'from the brief', st: 'auto', n: 'A written plan for the ticket, committed beside the handover.' },
           { k: 'impl', l: 'Implement', sub: 'agents', st: off ? 'manual' : (has('execute') ? 'auto' : 'manual'), n: off ? 'HIMMEL_AFK is off: the afk initiative profile is not active.' : (has('execute') ? 'The execute step runs unasked.' : 'Not in the afk step list; it waits for you.') },
-          { k: 'review', l: 'Review', sub: '/pr-check', st: r.st === 'blocked' ? 'blocked' : (off ? 'manual' : (has('prcheck') ? 'auto' : 'manual')), n: r.note },
-          { k: 'fix', l: 'Fix and re-review', sub: 'until clean', st: r.st === 'blocked' ? 'off' : 'auto', n: 'Review rounds repeat until no critical finding is left.' },
-          { k: 'pr', l: 'Pull request', sub: 'opened', st: r.st === 'blocked' ? 'off' : (!off && has('pr') ? 'auto' : 'manual'), n: !off && has('pr') ? 'Opened unasked.' : 'Waits for you.' },
-          rabbit,
-          { k: 'gate', l: 'Review gate', sub: 'at the head', st: rb ? 'off' : g.st, n: g.note },
-          { k: 'release', l: 'CI release', sub: 'ci:go, opt-in', st: s.ciRelease && !gb ? 'auto' : 'off', n: !s.ciRelease ? 'Opt-in per repository. Not opted in: CI runs on every push, as today.'
-            : gb ? 'Opted in. ci:go waits for the review gate, which cannot pass with these settings, so the heavy CI jobs do not start.'
-            : 'Opted in. Once the review gate passes at the head and no cheap check is red, the station adds the ci:go label, which starts the heavy CI jobs. It never merges anything.' },
+          { k: 'review', l: 'Review', sub: '/pr-check', st: !off && has('prcheck') ? 'auto' : 'manual', n: REVIEW },
+          { k: 'fix', l: 'Fix and re-review', sub: 'until clean', st: 'auto', n: 'Repeats until the reader and the judge both have no finding left on the same commit.' },
+          { k: 'pr', l: 'Pull request', sub: 'opened', st: !off && has('pr') ? 'auto' : 'manual', n: !off && has('pr') ? 'Opened unasked.' : 'Waits for you.' },
+          rabbitNode(),
+          { k: 'gate', l: 'Review gate', sub: 'at the head', st: g.st, n: g.note },
           { k: 'merge', l: 'Merge', sub: 'private repo', st: gb ? 'off' : (!off && has('merge') ? 'auto' : 'manual'), n: gb ? 'The review gate cannot pass with these settings, so nothing merges.' : (!off && has('merge') ? 'The merge step authorizes an unattended merge. ' : 'Not enabled: the run stops at the pull request. ') + mergeNote() },
           { k: 'close', l: 'Close ticket', sub: 'tracker', st: gb ? 'off' : (!off && has('ticket') ? 'auto' : 'manual'), n: gb ? 'Nothing merges with these settings, so the ticket stays open.' : !off && has('ticket') ? 'Moved to Done unasked when the pull request finishes the ticket, with the PR number and merge commit noted on it.' : 'A merge does not close the ticket by itself: if the pull request finishes it, you move it to Done.' },
           { k: 'handover', l: 'Handover', sub: 'next session', st: !off && has('handover') ? 'auto' : 'manual', n: 'Writes the next session’s brief and files follow-up tickets.' }
@@ -641,21 +585,16 @@
     ticket: { t: 'TICKET_ID_REQUIRED', d: 'Whether every commit subject must carry a ticket ID. Set it to 0 if you do not track work in a tracker.' },
     handover: { t: 'HANDOVER_DIR', d: 'Where session handovers are saved. Unset keeps them in the repo’s handovers/ folder; a path points at a separate state repo that outlives any one clone.' },
     nudge: { t: 'HIMMEL_WORKTREE_NUDGE', d: 'A gentle reminder to start a worktree before editing. Editing on main is refused either way.' },
-    crProfile: { t: 'CR_PROFILE', d: 'Which critics review your diff in /pr-check. "none" is Claude only and spends nothing outside your plan; "paid" runs the codex panel. A missing critic never means no review: Claude reviews the diff itself.' },
-    crAgents: { t: 'CR_CLAUDE_AGENTS', d: 'Adds a fan-out of Claude reviewer agents inside /pr-check.' },
-    crossModel: { t: 'CR_REQUIRE_CROSS_MODEL', d: 'Gate policy. When on, the review-owed marker clears only after a critic from a different model family has passed the exact commit, so a Claude-only review is not enough.' },
-    floor: { t: 'CR_FLOOR_FALLBACK', d: 'Gate policy. With the cross-model rule on, "claude-only" lets a fresh Claude review with no shared context stand in when every other critic is out of quota. It is never counted as cross-model.' },
     overnight: { t: 'HIMMEL_AFK', d: 'Switches sessions to the afk initiative profile, read from HIMMEL_INITIATIVE_AFK instead of HIMMEL_INITIATIVE.' },
     initOvernight: { t: 'HIMMEL_INITIATIVE_AFK', d: 'The afk step list. "all" adds implementing and merging to the daytime set. It has no effect unless HIMMEL_AFK is on.' },
     automerge: { t: 'ARMAUTOMERGE', d: 'Gate policy. Arms merge-on-green, the one merge path that waits for green CI and confirmed branch protection. Off, merge-on-green refuses.' },
     vault: { t: 'companion vault', d: 'Your installer answer about a second-brain vault. The vault jobs (pipeline, qmd, vault-stall) are offered only with one.' },
     vm: { t: 'vm.mode', d: 'Where steps that need proof on a test VM run: the local VM, a remote one over ssh, or none. With none, arming a VM-gated job needs your explicit pick as an acknowledgement.' },
-    mCodex: { t: 'codex mode', d: 'The codex critic’s row in critics.json. As shipped it is hard and required: it must pass at the head, and absent on a machine it still counts, as unavailable, which holds the merge.' },
-    mClaude: { t: 'claude mode', d: 'The Claude API critic’s row. As shipped it is advisory: its open findings are recorded and print a NOTE until its precision reaches the configured floor, then it gates as hard. It is absent while the Claude API lane is off, so it leaves the set. Change any mode for one machine in critics.local.json.' },
+    mCodex: { t: 'codex mode', d: 'The codex row in critics.json. In your project the record that /pr-check leaves passes the shipped row, whichever models answered, also where codex is absent. A codex row you write yourself needs an answer from a GPT model.' },
+    mClaude: { t: 'claude mode', d: 'A Claude row. None ships; the installer adds one as hard when it finds no codex on the machine. Change any mode for one machine in critics.local.json.' },
     mRabbit: { t: 'coderabbit mode', d: 'The CodeRabbit app’s row. As shipped it is best-effort: an open thread holds the merge, but a missing or rate-limited review is relaxed to a NOTE. Absent means the app is not armed here.' },
     review: { t: 'review', d: 'Set "review": "no_code_review" in critics.json to say on purpose that no reviewer gates this repo, so CI alone decides. Without it, a set with no hard reviewer left is a config error and the gate refuses.' },
-    rabbit: { t: 'CodeRabbit right now', d: 'Not a setting: try what a rate limit does. A best-effort CodeRabbit is relaxed and the head moves on; a hard one holds the merge.' },
-    ciRelease: { t: 'CI release', d: 'Opt-in per repository. The heavy CI jobs wait for the ci:go label, which the station adds once the review gate passes at the head. Off, CI runs on every push. It never lets anything merge.' }
+    rabbit: { t: 'CodeRabbit right now', d: 'Not a setting: try what a rate limit does. A best-effort CodeRabbit is relaxed and the head moves on; a hard one holds the merge.' }
   };
 
   var current = 'overnight';

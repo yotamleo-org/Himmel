@@ -111,8 +111,7 @@ reads `pending=<g>:-`). When that bullet appears, run `worker-token.sh set <doc>
 confirms a reissued generation, because the bullet was already in the doc before the token existed.
 
 **A refused quote.** The chief learns of it from the worker's silence after a quoted
-message; for a GO that is `WAKE silent-go` with its `SILENT-WORKER-MERGE`,
-`SILENT-WORKER-MERGE-FAILED` or `SILENT-WORKER-MERGE-HELD` line. Run
+message. Run
 `worker-token.sh tokens <doc>`, send one direct message per listed generation, each
 quoting one token and carrying no revision, asking for a `LIVE — PROBE <g> ok` bullet
 (`PROBE <g>` in the message), then run `worker-token.sh set <doc> <g>` for the

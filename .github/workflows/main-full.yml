@@ -26,14 +26,14 @@ jobs:
           EVENT: ${{ github.event_name }}
         run: |
           set -euo pipefail
-          need=10 store=use
-          if [ "$EVENT" = schedule ]; then need=1 store=ignore; fi
+          store=use
+          if [ "$EVENT" = schedule ]; then store=ignore; fi
           last=$(gh api "repos/$REPO/actions/workflows/ci.yml/runs?branch=main&per_page=100" \
             --jq '[.workflow_runs[] | select(.event == "workflow_dispatch" and .conclusion != "cancelled" and .conclusion != "startup_failure")] | .[0].head_sha // empty')
-          count=$need
+          count=1
           if [ -n "$last" ]; then count=$(gh api "repos/$REPO/compare/$last...main" --jq .ahead_by); fi
-          if [ "$count" -lt "$need" ]; then
-            echo "$count merged commits since the last full run (${last:0:11}); the next one starts at $need" | tee -a "$GITHUB_STEP_SUMMARY"
+          if [ "$count" -eq 0 ]; then
+            echo "main did not move since the last full run (${last:0:11})" | tee -a "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
           gh workflow run ci.yml --repo "$REPO" --ref main -f "store=$store"

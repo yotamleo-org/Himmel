@@ -163,7 +163,7 @@ report "lanes.json" "$out"
 
 out="$(jq -r --slurpfile sm "$LIST" '
   ($sm[0].models | map({(.id): .}) | add) as $map
-  | (if .claude_floor.model then [{slot: "claude_floor", id: .claude_floor.model, provider: (.claude_floor.provider // "")}] else [] end)
+  | (if .claude_floor.model then [{slot: "claude_floor", id: (.claude_floor.model | $sm[0].family_defaults[.] // .), provider: (.claude_floor.provider // "")}] else [] end)
     + [(.panel // [])[] | select(.model != null and .model != "") | {slot: (.slug // "panel"), id: .model, provider: (.provider // "")}]
   | .[] | . as $ref
   | ($map[$ref.id]) as $hit

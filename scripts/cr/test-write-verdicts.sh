@@ -54,7 +54,7 @@ check "$?" "2" "T4b rc"
 [ ! -e "$tmp/evil" ] || { echo "FAIL: T4b escaped into $tmp/evil"; fail=1; }
 grep -q "'\\.\\.' path segment" "$tmp/err4b.txt" || { echo "FAIL: T4b missing '..'-segment diagnostic"; fail=1; }
 
-( cd "$repo" && printf 'VERDICT [x-1] = disproved\n' | bash "$SCRIPT" prior-blocking --branch "C:/tmp/x" ) 2>"$tmp/err4c.txt"
+( cd "$repo" && printf 'VERDICT [x-1] = disproved\n' | bash "$SCRIPT" prior-blocking --branch "C:/srv/x" ) 2>"$tmp/err4c.txt"
 check "$?" "2" "T4c rc"
 grep -q 'drive-absolute' "$tmp/err4c.txt" || { echo "FAIL: T4c missing drive-absolute diagnostic"; fail=1; }
 

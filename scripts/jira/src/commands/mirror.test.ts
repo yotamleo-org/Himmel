@@ -65,6 +65,13 @@ beforeEach(() => { root = mkdtempSync(join(tmpdir(), 'jira-mirror-')); });
 afterEach(() => { rmSync(root, { recursive: true, force: true }); });
 const mdFiles = () => readdirSync(root).filter((n) => n.endsWith('.md')).sort();
 
+describe('renderIssue', () => {
+  it('writes the category in English for a Jira account in another language', () => {
+    const text = renderIssue(issue(1, { status: { name: 'Erledigt', statusCategory: { key: 'done', name: 'Fertig' } } }), []);
+    expect(text).toContain('status: "Erledigt"\nstatusCategory: "Done"');
+  });
+});
+
 describe('runMirror', () => {
   it('full backfill pages through every issue and matches the Jira total', async () => {
     const stub: Stub = { issues: [1, 2, 3, 4, 5].map((n) => issue(n)), pageSize: 2, calls: [] };

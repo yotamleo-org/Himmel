@@ -17,7 +17,7 @@ command -v node >/dev/null 2>&1 || die "node required"
 work=$(mktemp -d -t seed-wt.XXXXXX) || die "mktemp"
 work=$(cd "$work" && pwd -P)
 trap 'rm -rf "$work"' EXIT
-export HOME="$work/home" CLAUDE_CONFIG_DIR="$work/home/.claude" USERPROFILE="$work/home"
+export HOME="$work/home" CLAUDE_CONFIG_DIR="$work/home/.claude"
 export HIMMEL_PROVENANCE_DIR="$work/prov" HIMMELCTL_CACHE_DIR="$work/home/.claude/himmel"
 mkdir -p "$CLAUDE_CONFIG_DIR"
 export GIT_CONFIG_GLOBAL="$HOME/.gitconfig"

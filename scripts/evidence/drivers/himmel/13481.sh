@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# evidence: Needs you holds only what the operator has to do: an old Jira copy, a missing ledger and an item still being prepared give no line there and stand on the Status view, a ready item is shown, and a list that was not read never says that nothing needs you (https://github.com/yotamleo-org/Himmel).
+# evidence: Needs you holds only what the operator has to do: an old Jira copy and an item still being prepared give no line there and stand on the Status view, a ledger this machine never had is named nowhere, a ready item is shown, and a list that was not read never says that nothing needs you (https://github.com/yotamleo-org/Himmel).
 # verify: fix
-# mutate: scripts/config-ui/public/status-notes.js::line("no-ledger"
+# mutate: scripts/config-ui/public/status-notes.js::words.append(make("span", "", text), under);
 # tools: bun
 # not-shown: the look in a real browser, and the notifications panel, which the config-ui status tests read (https://bun.sh)
 set -u
@@ -42,7 +42,7 @@ const base = { ...fixture.model, sources: { ...fixture.model.sources, jira }, as
 const cases = [["quiet", "needs", {}], ["quiet", "breakdown", {}], ["ready", "needs", { asks: [ready] }], ["unread", "needs", { owed: { state: "failed" } }], ["partly", "needs", { owed: { state: "ok", outsideMissing: true } }]];
 for (const [name, view, change] of cases) {
   globalThis.location = { hash: `#/status?view=${view}`, pathname: "/", search: "" };
-  globalThis.fetch = async (url) => Response.json(String(url).includes("part=closed") ? fixture.closed : { ...base, ...change });
+  globalThis.fetch = async (url) => Response.json(String(url) === "/api/machines" ? { listed: true, machines: [] } : String(url).includes("part=closed") ? fixture.closed : { ...base, ...change });
   const status = statusPage({ token: "t", onNeeds() {} }), unmount = status.mount();
   await status.load();
   const text = host.textContent, says = (words) => (text.includes(words) ? "yes" : "no");
@@ -54,7 +54,7 @@ EOF
 seen="$(bun "$w/page.mjs" "$PWD")" || fail "the Status page did not run"
 echo "$seen"
 [ "$seen" = "quiet needs: copy age no, ledger no, not ready no, card no, nothing needs you yes, unread no
-quiet breakdown: copy age yes, ledger yes, not ready yes, card no, nothing needs you no, unread no
+quiet breakdown: copy age yes, ledger no, not ready yes, card no, nothing needs you no, unread no
 ready needs: copy age no, ledger no, not ready no, card yes, nothing needs you no, unread no
 unread needs: copy age no, ledger no, not ready no, card no, nothing needs you no, unread yes
 partly needs: copy age no, ledger no, not ready no, card no, nothing needs you no, unread yes" ] || fail "Needs you says more than the operator has to do, hides an unread list, or the Status view lost a line"

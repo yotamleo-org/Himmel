@@ -11,8 +11,8 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const DOCS = path.resolve(here, '../docs');
 const BASE = '/Himmel';
 const ALLOW = readAllowlist(path.join(here, 'allowlist.txt'));
-const HTML_PASSTHROUGH = ['adoption-trail.html', 'adoption-trail-levels.html', 'adoption-trail-questions.html','guide/installer-journey.html', 'guide/loops-and-graphs.html', 'guide/dev-graph.html', 'guide/how-a-change-ships.html'];
-const GUIDE_ASSETS = ['guide/dev-graph/dev-graph.js', 'guide/dev-graph/dev-graph.css', 'guide/dev-graph/tokens.css', 'guide/dev-graph/graph.json', 'guide/how-a-change-ships/how-a-change-ships.js', 'guide/how-a-change-ships/how-a-change-ships.css'];
+const HTML_PASSTHROUGH = ['adoption-trail.html', 'adoption-trail-levels.html', 'adoption-trail-questions.html','guide/installer-journey.html', 'guide/loops-and-graphs.html', 'guide/how-a-change-ships.html'];
+const GUIDE_ASSETS = ['guide/how-a-change-ships/tokens.css', 'guide/how-a-change-ships/how-a-change-ships.js', 'guide/how-a-change-ships/how-a-change-ships.css'];
 
 const RAW_FILES = [
   ...ALLOW,
@@ -69,7 +69,7 @@ if (blocks.length) import('pele/lazy').then(({ mountAsync }) => {
 export default defineConfig({
   site: SITE_ORIGIN,
   base: BASE,
-  redirects: { '/adoption-trail': `${BASE}/adoption-trail.html`, '/guide/dev-graph': `${BASE}/guide/dev-graph.html`, '/guide/how-a-change-ships': `${BASE}/guide/how-a-change-ships.html` },
+  redirects: { '/adoption-trail': `${BASE}/adoption-trail.html`, '/guide/dev-graph': `${BASE}/guide/how-a-change-ships.html`, '/guide/how-a-change-ships': `${BASE}/guide/how-a-change-ships.html` },
   markdown: { remarkPlugins: [[remarkDocs, { base: BASE, allow: ALLOW, html: HTML_PASSTHROUGH }]] },
   integrations: [
     starlight({
@@ -77,42 +77,65 @@ export default defineConfig({
       customCss: ['./src/styles/tokens.css', './src/styles/starlight-map.css'],
       sidebar: [
         {
-          label: 'Get started',
+          label: 'Start',
           items: [
             { label: 'What himmel is', slug: 'why-himmel' },
-            { label: 'Quickstart', slug: 'getting-started' },
-            { label: 'The adoption trail', link: '/adoption-trail.html' },
+            { label: 'First steps', slug: 'getting-started' },
             { label: 'Install on your project', slug: 'setup/install' },
+            { label: 'What holds for your agent', slug: 'what-holds-for-your-agent' },
+            { label: 'Update', slug: 'setup/update' },
+            { label: 'Take himmel out', slug: 'setup/uninstall' },
+            { label: 'Something is wrong', slug: 'troubleshooting' },
+          ],
+        },
+        {
+          label: 'Guardrails',
+          items: [
+            { label: 'The daily loop', slug: 'daily-loop' },
+            { label: 'Cross-family code review', slug: 'guide/second-model-review' },
+            { label: 'How a change ships', link: '/guide/how-a-change-ships.html' },
+            { label: 'Every guardrail', slug: 'every-guardrail' },
+            { label: 'When a guardrail stops you', slug: 'internals/stuck-playbook' },
+          ],
+        },
+        {
+          label: 'Many agents in T3 Code',
+          items: [
+            { label: 'Lead agent and workers', slug: 'guide/lead-and-worker' },
+            { label: 'The chief and its workers', slug: 'handover/running-a-chief' },
+            { label: 'Unattended runs', slug: 'handover/afk-mode' },
+            { label: 'Meet the team', slug: 'team' },
+            { label: 'Usage and cost', slug: 'token-economy' },
+            { label: 'The local dashboard', slug: 'ui' },
+            { label: 'Scheduled jobs', slug: 'cadences' },
+          ],
+        },
+        {
+          label: 'Second brain',
+          items: [
+            { label: 'Overview', slug: 'luna' },
+            { label: 'Compounding loop', slug: 'luna/compounding' },
+            { label: 'End-session wiki', slug: 'luna/end-session-wiki' },
+            { label: 'Session note schema', slug: 'luna/end-session-wiki-schema' },
+            { label: 'Google Health connector', slug: 'luna/google-health-connector-setup' },
+            { label: 'PR-lane guard', slug: 'luna/pr-lane-guard' },
+            { label: 'Handover notes', slug: 'internals/handover-system' },
+            { label: 'Telegram bridge', slug: 'telegram-bridge' },
+          ],
+        },
+        {
+          label: 'Look things up',
+          items: [
+            { label: 'Slash commands', slug: 'commands-catalog' },
+            { label: 'The himmelctl command', slug: 'himmelctl' },
+            { label: 'Settings & configuration', slug: 'configuration' },
+            { label: 'Jira integration', slug: 'internals/jira-plugin' },
             { label: 'What changes on your machine', slug: 'setup/footprint' },
             { label: 'Install profiles', slug: 'setup/profiles' },
             { label: 'Updating, or undoing the install', slug: 'setup/updating' },
             { label: 'Moving from an older install', slug: 'setup/migrating' },
-          ],
-        },
-        {
-          label: 'Use it',
-          items: [
-            { label: 'The daily loop', slug: 'daily-loop' },
-            { label: 'How a change ships', link: '/guide/how-a-change-ships.html' },
-            { label: 'Slash commands', slug: 'commands-catalog' },
-            { label: 'The himmelctl command', slug: 'himmelctl' },
-            { label: 'Settings & configuration', slug: 'configuration' },
-            { label: 'Scheduled jobs', slug: 'cadences' },
-            { label: 'The local dashboard', slug: 'ui' },
-            { label: 'Lead agent and workers', slug: 'guide/lead-and-worker' },
-            { label: 'Review by a second model', slug: 'guide/second-model-review' },
-            { label: 'Telegram bridge', slug: 'telegram-bridge' },
-            {
-              label: 'Second brain (notes vault)',
-              items: [
-                { label: 'Overview', slug: 'luna' },
-                { label: 'Compounding loop', slug: 'luna/compounding' },
-                { label: 'End-session wiki', slug: 'luna/end-session-wiki' },
-                { label: 'Session note schema', slug: 'luna/end-session-wiki-schema' },
-                { label: 'Google Health connector', slug: 'luna/google-health-connector-setup' },
-                { label: 'PR-lane guard', slug: 'luna/pr-lane-guard' },
-              ],
-            },
+            { label: 'What data leaves your machine', slug: 'internals/egress-matrix' },
+            { label: 'Running without a terminal', slug: 'internals/headless-modes' },
             {
               label: 'Plugins',
               items: [
@@ -120,29 +143,8 @@ export default defineConfig({
                 { label: 'handover', link: `${REPO_URL}/tree/main/marketplace/plugins/handover` },
               ],
             },
-          ],
-        },
-        {
-          label: 'Run many sessions',
-          items: [
-            { label: 'AFK (unattended) runs', slug: 'handover/afk-mode' },
-            { label: 'The chief and its workers', slug: 'handover/running-a-chief' },
-            { label: 'Meet the team', slug: 'team' },
-            { label: 'Handover notes', slug: 'internals/handover-system' },
-            { label: 'Usage and cost', slug: 'token-economy' },
-          ],
-        },
-        {
-          label: 'Reference',
-          items: [
-            { label: 'Every guardrail and gate', slug: 'internals/enforcement' },
-            { label: 'When a guardrail stops you', slug: 'internals/stuck-playbook' },
-            { label: 'What data leaves your machine', slug: 'internals/egress-matrix' },
-            { label: 'Running without a terminal', slug: 'internals/headless-modes' },
-            { label: 'Using it from Codex', slug: 'internals/harness-compat' },
-            { label: 'Jira integration', slug: 'internals/jira-plugin' },
+            { label: 'The adoption trail', link: '/adoption-trail.html' },
             { label: 'Evals', slug: 'evals' },
-            { label: 'Troubleshooting', slug: 'troubleshooting' },
             { label: 'Glossary', slug: 'glossary' },
           ],
         },
@@ -153,10 +155,11 @@ export default defineConfig({
             { label: 'How himmel is built', slug: 'system-design' },
             { label: 'Security review', slug: 'security-review' },
             { label: 'Testing', slug: 'internals/testing' },
+            { label: 'How the agents compare', slug: 'internals/harness-compat' },
             {
               label: 'Releases & licenses',
               items: [
-                { label: 'v1.1.2 notes', slug: 'release/v1.1.2-notes' },
+                { label: 'v1.1.3-pre.4 notes', slug: 'release/v1.1.3-pre.4-notes' },
                 { label: 'v1.0.0 notes', slug: 'release/v1.0.0-notes' },
                 { label: 'Versioning scheme', slug: 'release/versioning-scheme' },
               ],

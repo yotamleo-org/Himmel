@@ -1395,6 +1395,10 @@ cgrun() {
     GEN_BRIEFS_MIRROR="$CG/mirror" python3 "$SUT" "$CG/$1.json" --base 4ccb59dd6de2eba962c75f136096cd7b721ae312 --chief HIMMEL-nextleg-2026-10-08BZ-roadmap-chief --bucket "$CG/b-$1" --date 2026-10-08 --repo "$REPO" --handover-root "$WORK/handovers" 2>&1
 }
 cg_brief() { ls "$CG/b-$1"/*-N941-cg-2026-10-08.md 2>/dev/null; }
+cg_workers nomirror "$KP-9498" scripts/x/a.sh ''; o="$(cgrun nomirror)"; rc=$?
+{ [ "$rc" = 1 ] && [ -z "$(cg_brief nomirror)" ]; } && has "a key that the Jira mirror lacks gets no brief" "$o" "$KP-9498 is not in the Jira mirror" || fail "a key that the Jira mirror lacks: rc=$rc $o"
+cg_mirror "$KP"-9497 Task Medium '[]'; cg_workers outside "$KP-9497" scripts/../../other/a.sh ''; o="$(cgrun outside)"; rc=$?
+{ [ "$rc" = 1 ] && [ -z "$(cg_brief outside)" ]; } && has "a write path outside the repository gets no brief" "$o" "which is outside the repository" || fail "a write path outside the repository: rc=$rc $o"
 
 CORE_WRITES="scripts/handover/chief-kit/next-dispatchable.sh"
 cg_mirror "$KP"-9411 Task Medium '["core"]'
@@ -2056,10 +2060,14 @@ ms3_build() {
     ms_gen "$1" "$MS3K" "$2"
     { [ "$rc" = 0 ] && [ "$(lk_lines "$(cg_brief "$1")")" = "$LK_BUILD" ]; } && pass "R3 control: $3 makes a build leg" || fail "R3 control $3 rc=$rc: $cgo"
 }
+ms3_refused() {
+    ms_gen "$1" "$MS3K" "$2"
+    { [ "$rc" = 1 ] && [ -z "$(cg_brief "$1")" ] && ms_has "$cgo" "brief-lint refuses the brief"; } && pass "R3 control: $3 is refused" || fail "R3 control $3 rc=$rc: $cgo"
+}
 ms3_build ms3data "$MS3.md $MS_DIR/$MS3K-data.json" "a non-sibling .json beside the spec"
 ms3_build ms3list "$MS_DIR/ ($MS3K-x.md, $MS3K-x.estimate.json)" "the absolute dir/ (a, b) list form"
-ms3_build ms3out "$WORK/outside-ms/specs/designs/$MS3K-x.md $WORK/outside-ms/specs/designs/$MS3K-x.estimate.json" "a spec and estimate outside the handover root"
-ms3_build ms3lnk "$MS_ROOT/lnk-ms/specs/designs/$MS3K-x.md $MS_ROOT/lnk-ms/specs/designs/$MS3K-x.estimate.json" "a spec and estimate reached through a symlink out of the root"
+ms3_refused ms3out "$WORK/outside-ms/specs/designs/$MS3K-x.md $WORK/outside-ms/specs/designs/$MS3K-x.estimate.json" "a spec and estimate outside the handover root"
+ms3_refused ms3lnk "$MS_ROOT/lnk-ms/specs/designs/$MS3K-x.md $MS_ROOT/lnk-ms/specs/designs/$MS3K-x.estimate.json" "a spec and estimate reached through a symlink out of the root"
 ms3_build ms3sym "$MS_DIR/$MS3K-sym.md $MS_DIR/$MS3K-sym.estimate.json" "an estimate that is a symlink to a file outside the root"
 cg_mirror "$KP"-9469 Task Medium '["core"]'
 ms_gen ms3flip "$KP"-9469 "docs/foo.md; grep scripts/ (x.sh, y.sh) -n"

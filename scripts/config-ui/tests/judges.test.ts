@@ -61,7 +61,7 @@ test("each column shows only the latest answers with a more button for the rest"
 });
 
 test("the page says why it has nothing to show", () => {
-  expect(renderJudges({ state: "absent" }, view())).toContain("no paper table yet");
+  expect(renderJudges({ state: "absent" }, view())).toContain("No judge has handed in an answer on this computer yet.");
   expect(renderJudges({ state: "ok", papers: [] }, view())).toContain("No paper is in the database yet.");
   expect(renderJudges(null, view({ err: true }))).toContain("could not be read");
 });
@@ -654,7 +654,7 @@ function mountJudgesApp(onJudges: (headers: Record<string, string>) => MockReply
     renderHealth: () => "", verdict: () => ({ cls: "off", word: "No data" }), parseView: () => ({ mode: "project", project: null, tab: "broken", row: null }), projectVerdict: () => ({ word: "All clear" }), chiefLiveFor: () => undefined,
     renderToolHealth: () => "", toolHealthLoader: () => ({}), toolHealthHref: () => "",
     boardAddress: () => "",
-    renderWorkflow: () => "", parseWorkflowRoute: () => null, renderCost: () => "", renderSoaks: () => "", renderJudges,
+    renderWorkflow: () => "", parseWorkflowRoute: () => null, renderCost: () => "", renderChecks: () => "", renderSoaks: () => "", renderJudges,
     statusPage: () => ({ render: () => "", mount: () => () => {}, load: async () => {} }), newAsks: () => [], loadNeeds: async () => null, bellPanel: () => null, settingsPanel: () => null, sizeBars: () => {}, barControls: () => ({ set() {}, read() {}, stop() {} }), openArea: () => {}, scrollLinks: () => {}, renderAgentSetup: () => "",
     apiRolesDraft: () => null, render: () => "",
     fleetDot: () => ({ cls: "off", title: "" }), healthDot: () => ({ cls: "off", title: "" }), navLinks: () => [], parseLanding: () => null, railMarkup: () => "",

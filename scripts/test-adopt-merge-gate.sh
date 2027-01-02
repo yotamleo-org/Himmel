@@ -107,33 +107,7 @@ test_adopt_merge_gate() (
     '{"kind":"avail","head":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","model":"codex","status":"ok"}' \
     '{"kind":"avail","head":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","model":"claude","status":"ok"}' \
     > "$target/.git/cr-critic-scores.jsonl"
-  cat > "$work/merge-gate-bin/gh" <<'STUB' || exit 1
-#!/usr/bin/env bash
-case "$1 $2" in
-  'pr view') printf '%s\n' '{"number":42,"headRefName":"feature/adopter","headRefOid":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","url":"https://github.com/adopter/project/pull/42"}' ;;
-  'repo view')
-    case "$*" in
-      *defaultBranchRef*) echo main ;;
-      *'json url'*) echo https://github.com/adopter/project ;;
-      *) echo adopter/project ;;
-    esac ;;
-  'api graphql')
-    case "$*" in
-      *reviewThreads*)
-        jq -n --argjson resolved "$(cat .git/fixture-resolved)" '{data:{repository:{pullRequest:{reviewThreads:{pageInfo:{hasNextPage:false},nodes:[{isResolved:$resolved,path:"README.md",line:1,comments:{nodes:[{author:{login:"coderabbitai"}}]}}]}}}}}' ;;
-      *reviews*) echo '{"data":{"repository":{"pullRequest":{"reviews":{"totalCount":0,"nodes":[]}}}}}' ;;
-      *) exit 1 ;;
-    esac ;;
-  'api repos/adopter/project/contents/scripts/ci/ci-trust-paths.txt?ref=main')
-    git show refs/heads/main:scripts/ci/ci-trust-paths.txt 2>/dev/null || { echo 'HTTP 404' >&2; exit 1; } ;;
-  'api repos/adopter/project/pulls/42/reviews'*) echo '[]' ;;
-  'api repos/adopter/project/pulls/42') echo 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa|1' ;;
-  'api repos/adopter/project/pulls/42/files'*) printf 'README.md\t\n' ;;
-  'api repos/adopter/project/commits/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/check-runs'*) echo '{"total_count":1,"check_runs":[{"name":"tests","status":"completed","conclusion":"success"}]}' ;;
-  'api repos/adopter/project/commits/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/statuses'*) echo '[{"context":"ci","state":"success","creator":{"id":1}}]' ;;
-  *) printf 'unexpected gh fixture request: %s\n' "$*" >&2; exit 1 ;;
-esac
-STUB
+  cp "$repo_root/scripts/tests/merge-gate-bin/gh" "$work/merge-gate-bin/gh" || exit 1
   chmod +x "$work/merge-gate-bin/gh" || exit 1
   for f in check-runs statuses; do
     rc=0; out=$("$work/merge-gate-bin/gh" api "repos/adopter/project/commits/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/$f" 2>&1) || rc=$?

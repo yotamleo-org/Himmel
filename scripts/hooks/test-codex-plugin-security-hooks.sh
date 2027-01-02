@@ -37,18 +37,19 @@ if ! command -v jq >/dev/null 2>&1; then
   echo "jq not on PATH — required for this test" >&2; exit 1
 fi
 [ -f "$HOOKS_JSON" ] || { echo ".codex/hooks.json not found: $HOOKS_JSON" >&2; exit 1; }
+HOOKS_FULL="$(node "$REPO_ROOT/scripts/codex/hook-chains.mjs" "$HOOKS_JSON")" || { echo "the checks of .codex/hooks.json cannot be read" >&2; exit 1; }
 [ "$(git -C "$REPO_ROOT" rev-parse --show-toplevel 2>/dev/null)" -ef "$REPO_ROOT" ] \
   || { echo "precondition: $REPO_ROOT is not the top of a git checkout" >&2; exit 1; }
 
 wired_cmd() {
   jq -r --arg g "$1" \
     '.hooks.PreToolUse[]?.hooks[]?.command // empty | select(contains($g))' \
-    "$HOOKS_JSON" 2>/dev/null | head -1
+    <<< "$HOOKS_FULL" 2>/dev/null | head -1
 }
 wired_matchers() {
   jq -r --arg g "$1" \
     '[.hooks.PreToolUse[]? | select(([.hooks[]?.command // ""] | join(" ")) | contains($g)) | .matcher] | join("|")' \
-    "$HOOKS_JSON" 2>/dev/null
+    <<< "$HOOKS_FULL" 2>/dev/null
 }
 
 run_codex_hook() {

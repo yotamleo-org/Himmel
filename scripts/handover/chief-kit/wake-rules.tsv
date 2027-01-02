@@ -11,7 +11,6 @@ hreg	whole-retain-unknown	change	0	key	absent
 workerset	whole!	change	0	key	required
 tracker	class:!ok	enter	30	key	ok;one-stale-reminder
 vault	class:STALL,PUSH-LAG	enter	0	key	other-class
-cloud	class:STALL	enter	0	key	other-class
 orphans-wip	whole	change	0	key	absent
 wt-ceiling	whole	change	0	key	absent
 vmismatch	positive-retain-unknown	positive	0	key	zero

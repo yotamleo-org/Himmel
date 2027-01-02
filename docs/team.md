@@ -31,12 +31,12 @@ You work with one Claude session in your project. When you hand himmel a list of
 <details>
 <summary>The reviewers</summary>
 
-- **Its job:** “Every change is reviewed twice.”
-- **Model tier:** codex: `gpt-6.2-sol` (hard); coderabbit: provider `github-app` (best-effort)
-- **What it may do:** “Critical and Important findings block; a Suggestion is a note.” “A `hard` reviewer must pass at the pull request's head.”
-- **What it never does:** “The marker clears only when a critic actually responded at the branch tip; zero responders is a missing review, not a clean one.”
-- **Where it runs:** “The install copies in the merge gate's reviewer check and the reviewer list, so `gh pr merge` holds there on the same rules.” “The `/pr-check` command ships with the himmel checkout, not your project.”
-- **Defined in:** `docs/guide/second-model-review.md`, `.claude/agents/reader.md`, `scripts/handover/critics.json`
+- **Its job:** “Every change is reviewed twice before its pull request opens.”
+- **Model tier:** The review is a real cross-check when the reader and the judge come from another model family than the one that wrote the change, for example GPT through Codex on a change that Claude wrote.
+- **What it may do:** “A reader looks for faults in the change.” “The review is over when both answer `none` on the same commit.”
+- **What it never does:** “Neither of them wrote the change, and both only read.”
+- **Where it runs:** “The install copies in the merge gate's reviewer check and the reviewer list, and `/himmel-ops:pr-check` from the `himmel-ops` plugin reviews the branch you are on.” “The `/pr-check` command ships with the himmel checkout, not your project.”
+- **Defined in:** `docs/guide/second-model-review.md`, `.claude/agents/reader.md`
 
 </details>
 

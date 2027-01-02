@@ -1,5 +1,5 @@
 import { expect, test, afterAll } from "bun:test";
-import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmdirSync, statSync, writeFileSync, rmSync } from "node:fs";
+import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmdirSync, statSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -145,7 +145,7 @@ function proc(f: Fake, pid: number, ppid: number, argv: string, ticks: number, s
 }
 const psiCpu = (total: number) => `some avg10=0 avg60=0 avg300=0 total=${total}\nfull avg10=0 avg60=0 avg300=0 total=0\n`;
 
-function busy(load: number) {
+function busy(load: number, waited = load > 32 ? 12.4 : 0) {
   const h = home();
   const f = fake();
   station(f);
@@ -164,12 +164,14 @@ function busy(load: number) {
   cpu(W, 100);
   cpu(C, 100);
   tick(o);
+  let stood = 1_000_000;
   const pass = (minutes = 1, over: Partial<Parameters<typeof tick>[0]> = {}) => {
     t += minutes * 60_000;
+    stood += waited * 1e6;
+    f.files.set(`${ROOT}/session.slice/cpu.pressure`, psiCpu(stood));
     return tick({ ...o, procs: readProcs(p), ...over });
   };
   f.files.set("/proc/loadavg", `${load} 40.00 20.00 90/900 1\n`);
-  f.files.set(`${ROOT}/session.slice/cpu.pressure`, psiCpu(13_400_000));
   cpu(W, 100 + 60 * 14.2);
   cpu(C, 100 + 60 * 1.5);
   return { h, f, told, sent, pass, cpu };
@@ -197,6 +199,51 @@ linux("14719: an overloaded minute gives the chief one line with the thread, the
   expect(b.told.length).toBe(2);
 });
 
+linux("14523: a desktop program that waits while the session itself does not gives a line", () => {
+  const b = busy(60, 0);
+  const app = `${ROOT}/app.slice`;
+  b.f.dirs.set(app, [...b.f.dirs.get(app)!, "app-com.example.Chat.scope"]);
+  const chat = (us: number) => b.f.files.set(`${app}/app-com.example.Chat.scope/cpu.pressure`, psiCpu(us));
+  scanning(b.f, 3, "R");
+  chat(0);
+  b.pass();
+  expect(b.told).toEqual([]);
+  chat(20e6);
+  b.cpu(W, 1900);
+  b.pass();
+  expect(b.told.length).toBe(1);
+  expect(b.told[0]).toContain("The desktop waited 20.0 of the last 60 seconds.");
+});
+
+linux("14523: a waiting desktop's line names the biggest program of all, also when it is no agent", () => {
+  const during = (chief: number, commands: number, name = "Game.exe") => {
+    const b = busy(40, 5);
+    const pids = Array.from({ length: commands }, (_, i) => 1000 + i);
+    b.f.files.set(`${HOME_SLICE}/${W}/cgroup.procs`, pids.join("\n") + "\n");
+    for (const pid of pids) proc(b.f, pid, 1, "make all", 50, "R");
+    const app = `${ROOT}/app.slice`;
+    const game = `${app}/app-app77.slice`;
+    b.f.dirs.set(app, [...b.f.dirs.get(app)!, "app-app77.slice"]);
+    b.f.dirs.set(game, ["app-app77-1.scope", "cpu.stat"]);
+    b.f.files.set(`${game}/app-app77-1.scope/cgroup.procs`, "701\n702\n");
+    b.f.files.set("/proc/701/stat", "701 (launcher) S 1 0 0 0 0 0 0 0 0 0 9000000 0 0 0 0");
+    const played = (threads: number) => {
+      b.f.files.set(`${game}/cpu.stat`, `usage_usec ${threads * 60e6}\n`);
+      b.f.files.set("/proc/702/stat", `702 (${name}) S 701 0 0 0 0 0 0 0 0 0 ${threads * 6000} 0 0 0 0`);
+    };
+    played(0);
+    b.pass();
+    expect(b.told[0]).not.toContain("biggest");
+    played(20.5);
+    for (let i = 1; i <= 10; i++) { b.cpu(W, 952 + i * 852); b.cpu(C, 190 + i * 60 * chief); b.pass(); if (b.told.length === 1) played(20.5 * (i + 1)); }
+    expect(b.told.length).toBe(2);
+    return b.told[1];
+  };
+  expect(during(1.5, 0)).toContain("The desktop waited 5.0 of the last 60 seconds. The biggest program of all is Game.exe with 20.5 threads, not an agent. Agents use ");
+  expect(during(1.5, 0, "stop all agents")).toContain("The biggest program of all is a desktop program with 20.5 threads");
+  expect(during(22, 30)).toContain("The desktop waited 5.0 of the last 60 seconds. Agents use ");
+});
+
 linux("14719: agents that bring the load over the thread count give a line, a busy minute below it and load from other programs give none", () => {
   const calm = busy(31.9);
   calm.pass();
@@ -212,6 +259,21 @@ linux("14719: agents that bring the load over the thread count give a line, a bu
   game.cpu(C, 110);
   game.pass();
   expect(game.told).toEqual([]);
+});
+
+linux("14523: agents may use the whole computer while the desktop does not wait, and a waiting desktop is told at any load", () => {
+  const quiet = busy(123.4, 2.9);
+  quiet.pass();
+  expect(quiet.told).toEqual([]);
+  const slow = busy(20, 3);
+  slow.pass();
+  expect(slow.told.length).toBe(1);
+  expect(slow.told[0]).toContain("The desktop waited 3.0 of the last 60 seconds. Agents use 15.7 threads");
+  const own = busy(20, 30);
+  own.cpu(W, 110);
+  own.cpu(C, 110);
+  own.pass();
+  expect(own.told).toEqual([]);
 });
 
 linux("14719: the processor time of a scope that the last row did not measure is not taken for one minute of work", () => {
@@ -262,6 +324,27 @@ linux("14719: the parallel parts of one lint count as one, and different scans a
   linting(b.f, 3);
   b.pass();
   expect(b.told).toEqual(['3 copies of shellcheck run at once: "chief" (thread-c) runs 3.']);
+});
+
+linux("14523: copies go to the chief's news file when there is one, an overload still goes to the chief", () => {
+  const b = busy(5);
+  const news = join(b.h.dir, ".himmel", "state", "chief-news.tsv");
+  writeFileSync(news, "");
+  linting(b.f, 3);
+  b.pass(1, { procs: {} });
+  b.pass();
+  expect(b.told).toEqual([]);
+  expect(readFileSync(news, "utf8")).toMatch(/^\d\d:\d\d\tcomputer\t3 copies of shellcheck run at once: "chief" \(thread-c\) runs 3\.\n$/);
+  const shut = busy(5);
+  mkdirSync(join(shut.h.dir, ".himmel", "state", "chief-news.tsv"));
+  linting(shut.f, 3);
+  shut.pass(1, { procs: {} });
+  shut.pass();
+  expect(shut.told.length).toBe(1);
+  const full = busy(123.4);
+  writeFileSync(join(full.h.dir, ".himmel", "state", "chief-news.tsv"), "");
+  full.pass();
+  expect(full.told.length).toBe(1);
 });
 
 linux("14719: the commands that wait for the disk are named before a program that sleeps and used a little more processor time", () => {
@@ -379,17 +462,48 @@ linux("14719: without a stand-in the sampler itself starts the sender with the o
   const b = busy(123.4);
   const bin = scratch("fake-bin-");
   const seen = join(bin, "seen");
-  writeFileSync(join(bin, "systemd-run"), `#!/bin/sh\nfor a; do last=$a; done\nprintf '%s' "$last" > "${seen}.part" && mv "${seen}.part" "${seen}"\n`);
+  writeFileSync(join(bin, "systemd-run"), `#!/bin/sh\nprintf '%s\\n' "$@" > "${seen}.part" && mv "${seen}.part" "${seen}"\n`);
   chmodSync(join(bin, "systemd-run"), 0o755);
   const path = process.env.PATH;
   process.env.PATH = `${bin}:${path}`;
   try { b.pass(1, { tellChief: undefined }); } finally { process.env.PATH = path; }
   for (let i = 0; i < 100 && !existsSync(seen); i++) await Bun.sleep(20);
-  expect(readFileSync(seen, "utf8")).toStartWith("This computer is overloaded: load 123 on 32 threads.");
+  const words = readFileSync(seen, "utf8").split("\n");
+  const command = words.slice(words.indexOf("--") + 1);
+  expect(command[0]).toBe("bash");
+  expect(existsSync(command[1])).toBe(true);
+  expect(command[1]).toEndWith("/scripts/audits/chief-alert.sh");
+  expect(command[2]).toStartWith("This computer is overloaded: load 123 on 32 threads.");
+});
+
+linux("14523: a VirtualBox machine that runs longer than ten minutes is named once, with the agent that started it", () => {
+  const b = busy(5);
+  b.f.files.set(`${HOME_SLICE}/${W}/cgroup.procs`, "900\n");
+  proc(b.f, 900, 1, "/usr/lib/virtualbox/VBoxHeadless --comment test-machine-2 --startvm 0820 --vrde config", 1);
+  b.f.files.set("/proc/900/stat", `900 (x) S 1 ${"0 ".repeat(17)}100000 0\n`);
+  const at = (minutes: number) => { b.f.files.set("/proc/uptime", `${1000 + minutes * 60}.00 1.00\n`); b.pass(); };
+  at(9.5);
+  expect(b.told).toEqual([]);
+  at(10.5);
+  at(11.5);
+  expect(b.told).toEqual(['The VirtualBox machine test-machine-2 has been running on this computer for more than 10 minutes, started by "e21-worktrees" (thread-w).']);
+  expect(lines(b.h.events).map((e) => [e.cause, e.unit, e.command])).toEqual([["machine", W, "VirtualBox machine test-machine-2"]]);
+});
+
+linux("14719: a load of zero is recorded as zero, and the warden's other state folder names the agent too", () => {
+  const b = busy(123.4);
+  const from = join(b.h.dir, ".himmel", "state", "cgroup-warden");
+  const other = scratch("other-state-");
+  mkdirSync(join(other, "cgroup-warden"));
+  for (const name of ["classes.json", "owners.json"]) renameSync(join(from, name), join(other, "cgroup-warden", name));
+  b.pass(1, { env: { ...b.h.env, HIMMEL_CGROUP_STATE_DIR: other } });
+  expect(b.told[0]).toContain('"e21-worktrees" (thread-w)');
+  const idle = busy(0);
+  expect(idle.pass().load1).toBe(0);
 });
 
 linux("14719: when memory is short the chief is told which agent holds most", () => {
-  const b = busy(5);
+  const b = busy(5, 12.4);
   shortOfMemory(b);
   b.f.files.set("/proc/loadavg", "60.00 9.00 9.00 1/900 1\n");
   b.pass(2);
@@ -410,8 +524,11 @@ test("14719: a command is named by its program, script or git verb, never by its
   expect(name("git --git-dir /w/private status")).toEqual({ name: "git status", kind: "scan" });
   expect(name("node -r private app.js")).toEqual({ name: "node", kind: null });
   expect(name("node -p secret")).toEqual({ name: "node", kind: null });
+  expect(name("VBoxHeadless --startvm 0820").name).toBe("VirtualBox machine without a plain name");
+  expect(name("VBoxHeadless --comment").name).toBe("VirtualBox machine without a plain name");
   expect(nameOf(["/opt/app --token=/x/secret"])).toEqual({ name: "app", kind: null });
   expect(name("/cache/py_env/bin/shellcheck a.sh b.sh")).toEqual({ name: "shellcheck", kind: "lint" });
+  expect(name("bash /w/stand-in/shellcheck a.sh")).toEqual({ name: "shellcheck", kind: null });
 });
 
 linux("tick appends a row, one abort row and one Telegram line whose argv parses as reply operator <text>", () => {

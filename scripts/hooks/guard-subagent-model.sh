@@ -36,6 +36,7 @@
 #
 # Bash 3.2-compatible. Exit codes: 0 allow; 2 deny.
 set -uo pipefail
+if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh"; } 2>/dev/null; then echo "guard-subagent-model.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 
 warn() { echo "guard-subagent-model: $*" >&2; }
 

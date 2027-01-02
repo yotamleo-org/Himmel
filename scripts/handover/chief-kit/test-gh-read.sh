@@ -173,14 +173,14 @@ lacks "B2b the token is not in the stderr" "$READTOK" "$(cat "$W/err")"
 for f in scripts/check-ci.sh scripts/handover/chief-kit/go.sh scripts/handover/chief-kit/ready-check.sh scripts/handover/chief-kit/tick.sh \
         scripts/handover/merge-fork-pr.sh \
         scripts/handover/merge-forward-check.sh scripts/handover/merge-on-green.sh scripts/handover/pr-merge.sh \
-        scripts/handover/chief-kit/auto-go.sh scripts/handover/chief-kit/board.mjs scripts/handover/chief-kit/cancel-runs.sh \
+        scripts/handover/chief-kit/board.mjs scripts/handover/chief-kit/cancel-runs.sh \
         scripts/handover/chief-kit/chain-graph.py scripts/handover/chief-kit/chain-plan-core.sh scripts/handover/chief-kit/chief-wait.sh \
-        scripts/handover/chief-kit/cloud-liveness.mjs scripts/handover/chief-kit/cr-disposition.sh scripts/handover/cut-tag.sh \
+        scripts/handover/chief-kit/cr-disposition.sh scripts/handover/cut-tag.sh \
         scripts/handover/chief-kit/fleet.mjs scripts/handover/chief-kit/focus-refresh.sh scripts/handover/chief-kit/gen-briefs.py \
         scripts/handover/chief-kit/grant-round.sh scripts/handover/chief-kit/handoff-facts.sh scripts/handover/chief-kit/holds.py \
         scripts/handover/chief-kit/model-check-report.sh scripts/handover/orphan-pr-check.sh scripts/handover/chief-kit/pr-stall.sh \
-        scripts/handover/chief-kit/ready-go.sh scripts/handover/chief-kit/series-next.sh scripts/handover/chief-kit/series-publish.sh \
-        scripts/handover/chief-kit/shepherd.sh scripts/handover/station-sync.sh scripts/handover/chief-kit/status-drift.sh \
+        scripts/handover/chief-kit/series-next.sh scripts/handover/chief-kit/series-publish.sh \
+        scripts/handover/station-sync.sh scripts/handover/chief-kit/status-drift.sh \
         scripts/handover/chief-kit/status-sweep.sh scripts/handover/chief-kit/stuck-scan.sh scripts/handover/chief-kit/tracker.py \
         scripts/handover/chief-kit/verdict-retention.sh scripts/handover/chief-kit/wrap-merged.sh; do
     if grep -q 'gh_read\|gh-read.sh\|GH_READ' "$REPO/$f"; then pass "B3 $f routes its reads through the helper"; else fail "B3 $f does not use the helper"; fi

@@ -494,17 +494,16 @@ test("a T3 WAL mtime tick does not respawn fleet.sh", async () => {
   expect(st.count()).toBe(1);
 });
 
-test("fleet.sh walks the handover root once and still lists routes, manifests and console docs", () => {
+test("fleet.sh walks the handover root once and still lists manifests and console docs", () => {
   const d = tmp("fleetsh-"), root = join(d, "h"), bin = join(d, "bin"), log = join(d, "finds");
   mkdirSync(join(root, "a"), { recursive: true });
   mkdirSync(bin);
-  for (const f of ["a/cloud-route.jsonl", "a/y.fleet.json", "a/x-chief.md", "a/z-console.md", "a/other.md"]) writeFileSync(join(root, f), "");
+  for (const f of ["a/y.fleet.json", "a/x-chief.md", "a/z-console.md", "a/other.md"]) writeFileSync(join(root, f), "");
   writeFileSync(join(bin, "find"), `#!/bin/sh\necho x >> '${log}'\nexec '${Bun.which("find")}' "$@"\n`);
   chmodSync(join(bin, "find"), 0o755);
   const r = Bun.spawnSync(["bash", join(import.meta.dir, "..", "fleet.sh")], { env: { PATH: `${bin}:${process.env.PATH}`, HOME: d, HANDOVER_DIR: root }, stdout: "pipe", stderr: "pipe" });
   expect([r.exitCode, r.stderr.toString()]).toEqual([0, expect.any(String)]);
   const out = JSON.parse(r.stdout.toString());
-  expect(out.cloudRoutes).toEqual([join(root, "a/cloud-route.jsonl")]);
   expect(out.manifests).toEqual([join(root, "a/y.fleet.json")]);
   expect(out.consoleDocs.sort()).toEqual([join(root, "a/x-chief.md"), join(root, "a/z-console.md")]);
   expect(readFileSync(log, "utf8").split("\n").filter(Boolean).length).toBe(1);

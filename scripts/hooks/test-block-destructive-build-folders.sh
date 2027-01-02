@@ -57,6 +57,47 @@ mkdir "$q/drafts" "$q/node_modules"
 mkdir "$tmp/bin" "$HOME/himmel_tmp/work"
 printf '%s\n' '#!/bin/sh' "cat '$tmp/mounts'" > "$tmp/bin/mount"
 chmod +x "$tmp/bin/mount"
+
+env_project() {
+    mkdir -p "$1/shop/__pycache__" || return 1
+    echo code > "$1/shop/cart.py"
+    echo '{}' > "$1/package-lock.json"
+    new_project "$1" || return 1
+    mkdir -p "$1/venv/bin" "$1/.venv" "$1/node_modules"
+    echo 'home = /usr/bin' > "$1/venv/pyvenv.cfg"
+    echo 'home = /usr/bin' > "$1/.venv/pyvenv.cfg"
+    echo bytes > "$1/shop/__pycache__/cart.cpython-313.pyc"
+    echo bytes > "$1/shop/cart.pyc"
+}
+py="$tmp/my shop"
+env_project "$py" || { echo "FAIL no Python project"; exit 1; }
+mkdir -p "$py/shop/venv/__pycache__" "$py/work/venv" "$py/kept/venv" "$py/locks/yarn.lock"
+echo mine > "$py/work/venv/plan.md"
+echo 'home = /usr/bin' > "$py/kept/venv/pyvenv.cfg"
+g -C "$py" add kept
+g -C "$py" commit -qm kept || { echo "FAIL no tracked environment"; exit 1; }
+ln -s "$tmp/other-project" "$py/locks/pnpm-lock.yaml"
+echo 'home = /usr/bin' > "$tmp/other-project/pyvenv.cfg"
+ln -s "$tmp/other-project" "$py/locks/.venv"
+py_bad() {
+    local d="$tmp/$1"
+    env_project "$d" || { echo "FAIL no Python project $1"; exit 1; }
+    shift
+    (cd "$d" && "$@") || { echo "FAIL no fixture $d"; exit 1; }
+}
+py_bad own-text sh -c 'echo mine > shop/__pycache__/notes.txt'
+py_bad link-in-cache ln -s ../../package-lock.json shop/__pycache__/cart.pyc
+py_bad no-source rm shop/cart.py
+py_bad branch-name git branch shop/cart.pyc
+py_bad branch-folder git branch __pycache__/x
+py_bad inner git init -q shop/vendor
+py_bad bare git init -q --bare store
+py_bad line-break sh -c 'touch "shop/cart.pyc
+orphan.pyc"; echo code > orphan.py'
+py_bad linked-config sh -c 'mv venv/pyvenv.cfg shop/own.cfg; ln -s ../shop/own.cfg venv/pyvenv.cfg'
+py_bad tracked sh -c 'git add -f shop/cart.pyc shop/__pycache__'
+wipe_cache='find . -name __pycache__ -type d -exec rm -rf {} +'
+wipe_files="find . -name '*.pyc' -delete"
 printf '%s\n' "mount --bind \"\$1\" \"\$2\" && exec bash \"\$3\"" > "$tmp/mounted"
 
 cases=0 failed=0
@@ -99,6 +140,35 @@ for hook in "$@"; do
     may 'rm -rf node_modules && timeout 300 npm ci'
     may 'rm -rf node_modules dist && echo "done"'
     may "rm -rf node_modules && bash -c 'npm ci'"
+
+    for c in 'rm -rf venv && python3 -m venv venv' 'rm -rf .venv' 'rm -rf venv/' 'rm -rf venv/bin' \
+        'rm -rf node_modules package-lock.json && npm install' 'rm -f package-lock.json' \
+        "$wipe_cache" 'find . -type d -name __pycache__ -exec rm -rf {} +' 'find . -type d -name "__pycache__" -exec rm -r {} \;' \
+        "find . -name '__pycache__' -type d -prune -exec rm -rf '{}' + && pytest" \
+        "$wipe_files" 'find . -type f -name "*.py[co]" -delete' "$wipe_files && $wipe_cache"; do
+        may "$c" "$py"
+    done
+    may "$wipe_cache" "$py/shop"
+    for c in 'rm -rf work/venv' 'rm -rf work/venv/plan.md' 'rm -rf kept/venv' 'rm -rf locks/.venv' 'rm -rf locks/yarn.lock' \
+        'rm -rf locks/pnpm-lock.yaml' 'rm -rf package-lock.json shop' 'rm -rf package.json' 'rm -rf package-lock.json/' 'rm -rf .git/yarn.lock' \
+        'rm -rf env' 'rm -rf ../my shop/venv' "$wipe_files && rm -rf shop" "$wipe_cache; rm -rf shop" \
+        'find . -name *.pyc -delete' "find . -name '*.py' -delete" "find . -name '*.py*' -delete" "find . -delete -name '*.pyc'" \
+        "find . -name '*.pyc' -o -delete" "find .. -name '*.pyc' -delete" "find / -name '*.pyc' -delete" "find -L . -name '*.pyc' -delete" \
+        "find . .. -name '*.pyc' -delete" "find shop -name '*.pyc' -delete" \
+        'find . -name __pycache__ -exec rm -rf {} +' 'find . -name shop -type d -exec rm -rf {} +' 'find . -name __pycache__ -type d -exec rm -rf . +' \
+        'find . -name __pycache__ -type d -exec rm -rf {} shop +' 'find -L . -name __pycache__ -type d -exec rm -rf {} +'; do
+        no "$c" "$py"
+    done
+    for c in own-text link-in-cache inner bare branch-folder tracked; do no "$wipe_cache" "$tmp/$c"; done
+    for c in no-source branch-name inner bare tracked; do no "$wipe_files" "$tmp/$c"; done
+    may 'rm -rf shop/venv/__pycache__' "$py"
+    no "$wipe_files" "$tmp/line-break"
+    no 'rm -rf venv' "$tmp/linked-config"
+    no "find . -name \"__pycache__ -type d -exec rm -rf {} + && #\" -o -name cart.py -delete" "$py"
+    no "find . -name '__pycache__ -type d -exec rm -rf {} + && #' -o -name cart.py -delete" "$py"
+    no "find . -name __pycache__' -type d -exec rm -rf {} + && #' -o -name cart.py -delete" "$py"
+    no "$wipe_cache" "$tmp/loose"
+    no "$wipe_files" "$tmp/loose"
 
     for c in 'rm -rf ~' 'rm -rf /' 'rm -rf /*' 'rm -rf .' 'rm -rf ./' 'rm -rf ./*' 'rm -rf *' 'rm -rf ..' 'rm -rf .git' \
         'rm -rf ../other-project' 'rm -rf out/' 'rm -rf out/*' 'rm -rf notes' 'rm -rf packages/web/src' \
@@ -156,6 +226,9 @@ for hook in "$@"; do
     ask 2 "git is pointed elsewhere: $kept" "$(payload "$kept" "$p")" GIT_DIR="$p/packages/inner/.git" GIT_WORK_TREE="$p"
     ask 2 "another index: $kept" "$(payload "$kept" "$p")" GIT_INDEX_FILE="$tmp/none"
     no "rm -rf node_modules && rm -rf $HOME/himmel_tmp/work"
+    no "bash -c 'rm -rf $HOME/himmel_tmp/work'"
+    no "echo ok && bash -c 'rm -rf $HOME/himmel_tmp/work'"
+    no "rm -rf node_modules && bash -c 'rm -rf ~/himmel_tmp/work'"
     fake="PATH=$tmp/bin:$PATH"
     ask 2 "the mount list cannot be read: $line" "$(payload "$line" "$p")" "$fake"
     printf '/dev/d1 on %s (apfs, local)\n' / "$p" "$tmp/node_modules" > "$tmp/mounts"
@@ -163,6 +236,10 @@ for hook in "$@"; do
     printf '/dev/d2 on %s (apfs, local)\n' "$p/packages/Web/Node_modules/a" > "$tmp/mounts"
     for c in packages/web/node_modules packages/web/node_modules/a packages/web/node_modules/a/b; do
         ask 2 "a disk mounted under another spelling: rm -rf $c" "$(payload "rm -rf $c" "$p")" "$fake"
+    done
+    printf '/dev/d2 on %s (apfs, local)\n' "$py/shop/Cache" > "$tmp/mounts"
+    for c in "$wipe_cache" "$wipe_files"; do
+        ask 2 "a disk mounted below the start folder: $c" "$(payload "$c" "$py")" "$fake"
     done
     rm "$tmp/mounts"
     if unshare -rm mount --bind "$tmp/other-project" "$tmp/loose" 2>/dev/null; then

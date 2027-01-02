@@ -76,7 +76,7 @@ function url(page) {
 }
 
 const adhocPath = () => path.join(process.env.HOME || os.homedir(), '.himmel', 'state', 'ui-adhoc.json');
-const LAUNCH_URL = /^http:\/\/127\.0\.0\.1:(\d+)\/(?:agui\/)?#t=([0-9a-f]{16,})\s*$/m;
+const LAUNCH_URL = /^http:\/\/127\.0\.0\.1:(\d+)\/(?:agui\/)?#t=([0-9a-f]{16,})(?:&page=\w+)?\s*$/m;
 const setupLink = (port, token) => `http://127.0.0.1:${port}/#t=${token}&page=setup`;
 
 function portOpen(port) {

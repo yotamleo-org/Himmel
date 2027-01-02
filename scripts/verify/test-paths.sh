@@ -34,7 +34,7 @@ else fail "bad rows:$bad"; fi
 classes() {
   while IFS="$TAB" read -r class ere; do
     [ "$class" = ui-deps ] && continue
-    printf '%s\n' "$1" | grep -qE -- "$ere" && echo "$class"  # pipefail-ok: one line
+    grep -qE -- "$ere" <<< "$1" && echo "$class"  # pipefail-ok: one line
   done < "$TSV" | sort -u | paste -sd' ' -
 }
 is() {

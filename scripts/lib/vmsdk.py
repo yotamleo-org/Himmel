@@ -507,14 +507,12 @@ class VM:
         return client
 
     def _live_test_cmd(self, cmd):
-        value = None if self.os == "windows" else _live_test_value()
+        value = _live_test_value()
         return cmd if value is None else f"export HIMMEL_JIRA_LIVE_TEST={shlex.quote(value)}; {cmd}"
 
     def run(self, cmd, sudo=False, timeout=300, stdin=None):
         if sudo and stdin is not None:
             raise VMError("stdin is not supported with sudo")
-        if sudo and self.os == "windows":
-            raise VMError("sudo is not meaningful on a windows VM")
         cmd = self._live_test_cmd(cmd)
         client = self.ssh()
         if sudo:
@@ -840,8 +838,8 @@ class VM:
             raise VMError(f"invalid ref {ref!r}: branch/tag characters only")
         if self.os != "ubuntu":
             raise VMError(
-                f"clone_himmel on windows guest {self.name} is unsupported: the PAT "
-                "could only reach git on a command line there")
+                f"clone_himmel on {self.os} guest {self.name} is unsupported: "
+                "only ubuntu guests take the token without a command line")
         _load_dotenv_into_env(list(PAT_ENVS))
         token_key = next((k for k in PAT_ENVS if os.environ.get(k)), None)
         token = os.environ[token_key] if token_key else None
@@ -906,10 +904,9 @@ class VM:
         flows through a real OS pipe.
         """
         bash = "bash"
-        local_fwd = str(local_root).replace("\\", "/")
         excludes = tuple(excludes) + tuple(e for e in SECRET_EXCLUDES if e not in excludes)
         exclude_flags = " ".join(shlex.quote(f"--exclude={e}") for e in excludes)
-        key = os.path.expanduser("~/.ssh/id_ed25519").replace("\\", "/")
+        key = os.path.expanduser("~/.ssh/id_ed25519")
         known_hosts = self._known_hosts_file()
         known_hosts.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         os.close(os.open(known_hosts, os.O_CREAT | os.O_WRONLY, 0o600))
@@ -926,7 +923,7 @@ class VM:
             raise EnvironmentError(str(e)) from e
         remote = f"mkdir -p {guest_dest} && tar xzf - -C {guest_dest}"
         pipe = (
-            f"tar czf - {exclude_flags} -C {local_fwd} . "
+            f"tar czf - {exclude_flags} -C {shlex.quote(str(local_root))} . "
             f"| ssh {ssh_target} {shlex.quote(remote)}"
         )
         argv = [bash, "-c", pipe]
@@ -1134,7 +1131,7 @@ class VM:
             raise NotImplementedError(
                 "run_e2e is Ubuntu-only today")
         root = Path(__file__).resolve().parents[2]
-        ident = os.path.expanduser("~/.ssh/id_ed25519").replace("\\", "/")
+        ident = os.path.expanduser("~/.ssh/id_ed25519")
         argv = ["bash", "scripts/test-install-symmetry-vm.sh",
                 f"{self.user}@localhost", str(self.port), ident]
         r = subprocess.run(argv, cwd=str(root), stdin=subprocess.DEVNULL,

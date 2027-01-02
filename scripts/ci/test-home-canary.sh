@@ -112,6 +112,10 @@ else
   echo "ok - SKIP read before the runner: this filesystem does not track atime, so no read of .env can be seen"
 fi
 
+echo 'read() { builtin read "$@"; local rc=$?; [ "$*" != "-r -t 1 _" ] || rc=142; return "$rc"; }' > "$SCRATCH/lost-signal"
+OUT="$(BASH_ENV="$SCRATCH/lost-signal" TMPDIR="$SCRATCH/tmp" timeout 20 bash "$CANARY" --runner "$SCRATCH/fx/clean.sh" 2>&1)"; RC=$?
+{ [ "$RC" -eq 0 ] && grep -qx 'suite ok' <<< "$OUT"; } && ok "the end of the run is seen when the signal for it gets lost" || bad "a lost end signal keeps the canary waiting (rc=$RC): $OUT"
+
 mkfx red 'echo boom; exit 1'
 run_canary red
 [ "$RC" -ne 0 ] && ok "runner failure propagates" || bad "runner failure swallowed"

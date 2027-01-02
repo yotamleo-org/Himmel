@@ -192,7 +192,6 @@ Every message the harness sends to Telegram carries a kind, and `scripts/telegra
 | `afk-grant-expired` | escalate | `scripts/lib/afk-sudo-request` | An AFK grant ask expired unanswered: a worker's blocked command did not run. Blocks: that worker. Do: answer its next ask in time, or tell its chief to take another route |
 | `afk-grant-approved` | silent | `scripts/lib/afk-sudo-request` | An AFK grant ask was approved on the phone: the line names what it was for (the command head and category), the session and its chief, and says that session's next identical call runs once. The chief gets the same line in its bridge inbox. |
 | `afk-grant-denied` | monitor | `scripts/lib/afk-sudo-request` | An AFK grant ask was denied on the phone, or approved and then refused by the helper: the line names what it was for, the session and its chief, and says nothing ran. The chief gets the same line in its bridge inbox. |
-| `silent-go-merge` | monitor | `scripts/handover/silent-go-merge.sh` | A GO'd PR whose worker went silent was merged by the chief's script. |
 | `claude-only-clear` | silent | `scripts/cr/clear-review-marker.sh` | The review marker was cleared on the Claude-only fallback after every other review lane was out. |
 | `version-approval` | escalate | `scripts/handover/version-approval-alert.sh` | An out-of-version approval was signed for a ticket in the current version, for 14 days; 3 approvals are open. Blocks: nothing. Do: check you gave this approval, else revoke it |
 | `codex-reset-ready` | escalate | `scripts/telegram/codex-reset-alert.ts` | Codex weekly bank reached 100% (resets 2026-12-12T09:00:00.000Z) — ready for manual reset. Blocks: nothing. Do: trigger the Codex weekly reset |
@@ -215,6 +214,7 @@ Every message the harness sends to Telegram carries a kind, and `scripts/telegra
 | `cadence:ledger-drift` | monitor | `scripts/handover/chief-kit/ci-cadence.sh` | The ledger-drift scheduled worker reported a failure. |
 | `cadence:daily-suites` | monitor | `scripts/ci/daily-suites.sh` | A suite of the daily run is red or gave no result. |
 | `cadence:daily-suites-missed` | monitor | `scripts/ci/daily-suites.sh` | A day passed without a result for a suite of the daily run. |
+| `cadence:coderabbit-look` | monitor | `scripts/observability/station-state-pulse.sh` | Finished changes waited and CodeRabbit looked at none for a day, or its pass broke. |
 | `cadence:station-pulse` | monitor | `scripts/observability/station-state-pulse.sh` | The station state pulse reported a failure. |
 | `cadence:state-ledger` | monitor | `scripts/state/state-ledger.sh` | The hourly state database backup or export reported a failure. |
 | `cadence:vault-stall` | monitor | `scripts/luna/vault-stall-cadence.sh` | The vault-stall scheduled worker reported a failure. |

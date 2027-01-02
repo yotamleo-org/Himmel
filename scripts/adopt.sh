@@ -372,8 +372,8 @@ say_agent_checks() {
   [[ ! "$TARGET" -ef "$HIMMEL_ROOT" ]] || return 0
   [[ $DRY_RUN -eq 0 ]] || note=" after a real install"
   echo "──── Which agents are checked in this project$note ────"
-  echo "Checked before an agent acts: reading a secrets file, and editing files while the project is on its main branch."
-  echo "Only with Claude Code: open review comments stop a merge, and harmless commands run without a question to you."
+  echo "Checked before an agent acts: reading a secrets file, editing files while the project is on its main branch, and merging a pull request with open review comments."
+  echo "Only with Claude Code: harmless commands run without a question to you."
   if [[ "${CLAUDE_AVAILABLE:-1}" -eq 0 ]]; then
     echo "Claude Code: checks are in place, but Claude Code was not found on this computer."
   else
@@ -386,7 +386,7 @@ say_agent_checks() {
     unreadable) echo "$none, because $CODEX_HOOKS or its folder is a link, or it is not a valid hook file. It was left as it is; fix it and run this install again." ;;
     *) echo "$none, because a step failed (see above). Run this install again." ;;
   esac
-  echo "Antigravity, Grok Build, Copilot: the installer sets up no Himmel checks for them."
+  echo "Gemini (Antigravity), Grok Build, Copilot: the installer sets up no Himmel checks for them; the git hooks still check every commit."
 }
 
 seed_merge_trust_paths() {

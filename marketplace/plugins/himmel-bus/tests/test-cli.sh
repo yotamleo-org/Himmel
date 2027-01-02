@@ -73,7 +73,7 @@ printf 'rule one\n' > "$tmp/body"
 
 echo "== send: identity and stamping =="
 out=$("$BUS" send legA "$tmp/body" 2>&1); rc=$?
-if [ "$rc" -ne 0 ] && printf '%s' "$out" | grep -q 'identity unbound'; then pass "send from an unbound process is refused"; else fail "send from an unbound process (rc=$rc: $out)"; fi
+if [ "$rc" -ne 0 ] && grep -q 'identity unbound' <<< "$out"; then pass "send from an unbound process is refused"; else fail "send from an unbound process (rc=$rc: $out)"; fi
 check "unbound send wrote nothing" test ! -e "$XDG_STATE_HOME/himmel/bus/log/legA.jsonl"
 
 if [ "$HAVE_PROC" = 1 ]; then
@@ -82,12 +82,12 @@ if [ "$rc" -eq 0 ] && [ "$out" = "sent #1 to legA" ]; then pass "console sends t
 rec=$(lib "console.log(JSON.stringify((await store.scan(root, 'legA'))[0]))")
 case "$rec" in *'"f":"con"'*'"c":1'*|*'"c":1'*'"f":"con"'*) pass "record is stamped f=con with c=1" ;; *) fail "record stamping: $rec" ;; esac
 out=$(as con send otherLeg "$tmp/body" 2>&1); rc=$?
-if [ "$rc" -ne 0 ] && printf '%s' "$out" | grep -q 'no edge to otherLeg'; then pass "send to another console's worker is refused"; else fail "edge refusal (rc=$rc: $out)"; fi
+if [ "$rc" -ne 0 ] && grep -q 'no edge to otherLeg' <<< "$out"; then pass "send to another console's worker is refused"; else fail "edge refusal (rc=$rc: $out)"; fi
 out=$(as legA send legB "$tmp/body" 2>&1); rc=$?
 if [ "$rc" -ne 0 ]; then pass "worker to sibling is refused"; else fail "worker to sibling allowed: $out"; fi
 printf 'x%.0s' $(seq 1 1600) > "$tmp/big"
 out=$(as con send legA "$tmp/big" 2>&1); rc=$?
-if [ "$rc" -ne 0 ] && printf '%s' "$out" | grep -q 'needs --summary'; then pass "body over 1500 bytes needs a summary"; else fail "summary rule (rc=$rc: $out)"; fi
+if [ "$rc" -ne 0 ] && grep -q 'needs --summary' <<< "$out"; then pass "body over 1500 bytes needs a summary"; else fail "summary rule (rc=$rc: $out)"; fi
 out=$(as con send legA "$tmp/big" --summary "big one" 2>&1); rc=$?
 if [ "$rc" -eq 0 ]; then pass "body over 1500 bytes with --summary is sent"; else fail "summary send (rc=$rc: $out)"; fi
 
@@ -95,7 +95,7 @@ echo "== send: --re acks =="
 as legA send con "$tmp/body" --re 1 >/dev/null 2>&1; rc=$?
 if [ "$rc" -eq 0 ] && grep -q '"re"' "$XDG_STATE_HOME/himmel/bus/ack/legA.jsonl" 2>/dev/null; then pass "--re writes an ack row under the acker"; else fail "--re ack (rc=$rc)"; fi
 out=$(as legA send con "$tmp/body" --re 9 2>&1); rc=$?
-if [ "$rc" -ne 0 ] && printf '%s' "$out" | grep -q 'no message #9'; then pass "--re of an unknown message is refused"; else fail "--re unknown (rc=$rc: $out)"; fi
+if [ "$rc" -ne 0 ] && grep -q 'no message #9' <<< "$out"; then pass "--re of an unknown message is refused"; else fail "--re unknown (rc=$rc: $out)"; fi
 
 echo "== send --doc: byte-identical to inbox-send.sh --doc =="
 mkdir "$tmp/inbox-ref"
@@ -134,21 +134,21 @@ seg0=$(find "$XDG_STATE_HOME/himmel/bus/log" -name 'legB.0.jsonl.*' | head -1)
 if [ -n "$seg0" ]; then pass "setup: legB log rotated into a closed segment"; else fail "setup: no closed segment"; fi
 touch -t "$(ago 31)" "$XDG_STATE_HOME"/himmel/bus/log/legB.*.jsonl.*
 out=$("$BUS" gc 2>&1)
-if [ -e "$seg0" ] && printf '%s' "$out" | grep -q 'kept legB.0 (undelivered)'; then pass "gc keeps an aged segment the cursor has not passed"; else fail "gc undelivered: $out"; fi
+if [ -e "$seg0" ] && grep -q 'kept legB.0 (undelivered)' <<< "$out"; then pass "gc keeps an aged segment the cursor has not passed"; else fail "gc undelivered: $out"; fi
 lib "const r = await store.read(root, 'legB'); await store.commit(root, 'legB', r.next);"
 touch -t "$(ago 29)" "$seg0"
 out=$("$BUS" gc 2>&1)
-if [ -e "$seg0" ] && ! printf '%s' "$out" | grep -q 'would remove legB.0'; then pass "gc keeps a delivered segment younger than 30 days"; else fail "gc removed a 29-day segment: $out"; fi
+if [ -e "$seg0" ] && ! grep -q 'would remove legB.0' <<< "$out"; then pass "gc keeps a delivered segment younger than 30 days"; else fail "gc removed a 29-day segment: $out"; fi
 touch -t "$(ago 31)" "$seg0"
 out=$("$BUS" gc 2>&1)
-if [ -e "$seg0" ] && printf '%s' "$out" | grep -q 'would remove legB.0' && printf '%s' "$out" | grep -q 'scan must survive a removed segment' && ! printf '%s' "$out" | grep -qE 'HIMMEL-[0-9]+'; then pass "gc is report-only: names a delivered 31-day segment and the reason without internal ticket ids, deletes nothing"; else fail "gc delivered: $out"; fi
+if [ -e "$seg0" ] && grep -q 'would remove legB.0' <<< "$out" && grep -q 'scan must survive a removed segment' <<< "$out" && ! grep -qE 'HIMMEL-[0-9]+' <<< "$out"; then pass "gc is report-only: names a delivered 31-day segment and the reason without internal ticket ids, deletes nothing"; else fail "gc delivered: $out"; fi
 lib "
   for (let i = 0; i < 400; i++) await store.append(root, 'otherLeg', { i: 'h' + i, t: Date.now(), f: 'other', r: 'otherLeg', b: 'z'.repeat(1400) });
 "
 touch -t "$(ago 31)" "$XDG_STATE_HOME"/himmel/bus/log/otherLeg.*.jsonl.*
 printf '{"k":1,"off":0,"n":99,"h":"%064d","halted":5}\n' 0 > "$XDG_STATE_HOME/himmel/bus/cur/otherLeg"
 out=$("$BUS" gc 2>&1)
-if printf '%s' "$out" | grep -q 'kept otherLeg.0 (halted)' && ls "$XDG_STATE_HOME"/himmel/bus/log/otherLeg.0.jsonl.* >/dev/null 2>&1; then pass "gc keeps and reports a halted log"; else fail "gc halted: $out"; fi
+if grep -q 'kept otherLeg.0 (halted)' <<< "$out" && ls "$XDG_STATE_HOME"/himmel/bus/log/otherLeg.0.jsonl.* >/dev/null 2>&1; then pass "gc keeps and reports a halted log"; else fail "gc halted: $out"; fi
 
 before=$(lib "console.log((await store.scan(root, 'legB')).length)")
 rm -f "$seg0"

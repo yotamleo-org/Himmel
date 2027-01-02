@@ -107,7 +107,7 @@ tree, a checkpoint for the current HEAD, and a stable worker generation.
 A worker in a T3 thread reaches the chief through the channel every non-native worker
 already uses: marker bullets written with `append-results.sh` into a handover doc listed
 in the chief's fleet manifest. The waiter wakes the chief on READY, BLOCKED, FINDING and
-request bullets (`WAKE worker-ready`, `worker-blocked`, `worker-finding`,
+request bullets (`WAKE ready`, `worker-blocked`, `worker-finding`,
 `worker-request`). **No relay thread or relay session is needed**: the hand-briefed
 "T3 relay (light)" threads are not part of this path.
 
@@ -130,7 +130,7 @@ request bullets (`WAKE worker-ready`, `worker-blocked`, `worker-finding`,
      block as its first message. Never use Bash `t3 thread start`.
   3. `bash scripts/t3/relay-bind.sh attach --manifest <m> --doc <doc> --thread <threadId>`
      records the threadId the launch returned.
-  The row then wakes like any worker's: `WAKE worker-ready <label> pr=<n> head=<head>`,
+  The row then wakes like any worker's: `WAKE ready <pr> <head> …`,
   `worker-blocked`, `worker-finding`, `worker-request`.
 - **Path B, a thread the operator opens on a "+ chief relay" instance.** The waiter runs
   `relay-bind.sh scan` once per `CHIEF_WAIT_T3_RELAY_SEC` (default 120) and binds an idle
@@ -155,14 +155,13 @@ request bullets (`WAKE worker-ready`, `worker-blocked`, `worker-finding`,
   and prints no such line; a base GitHub does not have yet reads like an outage.
 - **An ask row takes no READY or resolve action.** A `READY` or `BLOCKED resolve` bullet
   on an `ask` row prints `WAKE t3-relay ask-ready <label>` or `ask-resolve <label>` and
-  nothing runs: no ready-check, no worker-event, no auto-go, with auto_go on or off. A
+  nothing runs: no ready-check, no worker-event. A
   question (`LIVE QUESTION`), BLOCKED or FINDING still wakes you as usual.
 - **Reply with `t3-send.sh`.** Answer a thread with
   `bash scripts/t3/t3-send.sh <threadId> <msg-file>`, by threadId; a thread that is still
   working gets `t3_thread_send` with `mode: "steer"`. It is information
   only: never a GO, a RETASK or a token. A halt or a narrowing needs no token and may go
-  this way. You merge a T3 worker's PR yourself, so no GO has to reach the thread (a
-  `t3` READY is escalated by auto-go, never merged).
+  this way. You merge a T3 worker's PR yourself, so no GO has to reach the thread.
 - **When `t3_thread_send` fails, fall back through the policy.** When the MCP call was refused (401) or never
   reached the server, run `bash scripts/t3/t3-send.sh --mcp-fallback none --caller chief --harness <your harness id>
   <threadId> <msg-file>`; pass `unknown` when the message may have landed. Exit 8 means ask the operator, exit 7
@@ -195,7 +194,7 @@ current model (none again until the model changes) and prints a line only for a 
 
 A detached or default-branch worktree is skipped, and the sweep appends nothing for it.
 
-**The chief override.** A cloud-lane session, an operator branch, a Dependabot branch, a hand-authored branch and a
+**The chief override.** An operator branch, a Dependabot branch, a hand-authored branch and a
 thread that settled before any pass have no stamp, and the gate refuses them until a chief stamps them. From the
 branch's worktree: `bash scripts/handover/set-impl-family.sh --model <id> --source <source> --actor chief --worktree <path>`,
 or `--author none --source <source> --actor chief --worktree <path>` for a branch no model wrote. For a T3 thread the

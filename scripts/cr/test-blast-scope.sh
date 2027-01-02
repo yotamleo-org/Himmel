@@ -47,6 +47,7 @@ check scripts/guardrails/egress-matrix.json.bak false false
 check scripts/api-lane-extra/gemini-api.mjs false false
 check scripts/lib/pair-scope.sh true true
 check scripts/cr/critic-pair.cjs true true
+check scripts/cr/critic-model.sh true true
 check scripts/cr/critics.json true true
 check scripts/lib/test-pair-scope.sh false false
 check scripts/cr/test-critic-pair.sh false false

@@ -2,6 +2,7 @@
 # qmd-bounded.sh — run qmd under a deadline that kills its WHOLE process tree
 # Plain `timeout` is not enough: the qmd launcher passes no signal on to its bun child.
 # Platform guard: POSIX bash 3.2+.
+if type -P jq >/dev/null 2>&1; then jq() { HOME=/dev/null command jq "$@"; }; fi
 
 qmd_timeout_secs() {
   printf '%s\n' "${QMD_TIMEOUT_SECS:-3600}"

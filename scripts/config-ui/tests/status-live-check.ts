@@ -61,10 +61,7 @@ try {
     const m = f.endsWith(".md") ? parseIssue(readFileSync(join(dir, f), "utf8"), project) : null;
     if (m) want.set(`${project}-${m.k}`, bucketOf(m));
   }
-  type Board = { versions: { n: string }[]; tickets: { id?: string; k: number; b: string; v: number; noVersion?: true }[] };
-  const board = await (await ask("/api/roadmap")).json() as Board, rest = await (await ask("/api/roadmap?nv=1")).json() as Board;
-  const boardOf = new Map([...board.tickets, ...rest.tickets].map((t) => [t.id ?? `${project}-${t.k}`, t]));
-  let seen = 0, toJira = 0, toBoard = 0, steps = 0;
+  let seen = 0, toJira = 0, steps = 0;
   const stateOf = (step: string) => (step === "done/merged" ? "done" : step === "done/dropped" ? "wont" : "open");
   const plain = (b: string | undefined) => (b === "done" || b === "wont" ? b : "open");
   for (const v of model.versions) {
@@ -74,12 +71,9 @@ try {
     for (const t of all) {
       seen++;
       if (plain(want.get(t.key)) !== stateOf(t.step)) toJira++;
-      const b = boardOf.get(t.key), named = b?.noVersion ? "none" : board.versions[b?.v ?? -1]?.n;
-      if (!b || plain(b.b) !== stateOf(t.step) || named !== v.name) toBoard++;
     }
   }
   row(seen > 0 && toJira === 0, "done and dropped against the one rule", `${toJira} of ${seen} differ`);
-  row(toBoard === 0, "done, dropped and version against the Board", `${toBoard} of ${seen} differ`);
   row(steps === 0, "each version's steps add up", `${steps} of ${model.versions.length} do not`);
   const { same, tries, moved } = await tags;
   row(same >= 4, "the same tag gets a 304 with the source times", `${same} of ${tries}, ${moved} more had a real change, ${model.tickets.reduce((n, t) => n + t.sessions.length, 0)} sessions running`);

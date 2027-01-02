@@ -241,15 +241,15 @@ def coderabbit():
 for name, kind in [('github-code', 'code-scanning'), ('github-dependabot', 'dependabot'), ('github-secret', 'secret-scanning')]:
     collect(name, lambda kind=kind: github(kind))
 
-# The findings that were looked at; snyk-scan.sh reads and checks the same list. One marked fixed counts as open when it comes back.
-def triage():
-    path = Path(os.environ.get('SNYK_SCAN_TRIAGE') or Path(script_dir) / 'snyk-code-triage.tsv')
+# The findings that were looked at; snyk-triage.py says for the scan and for this audit which count. One marked fixed counts as open when it comes back.
+def triage(report):
+    listed = os.environ.get('SNYK_SCAN_TRIAGE') or str(Path(script_dir) / 'snyk-code-triage.tsv')
     try:
-        rows = [line.split('\t') for line in path.read_text().splitlines() if line and not line.startswith('#')]
-    except (OSError, UnicodeDecodeError):
+        said = command([sys.executable, '-I', str(Path(script_dir) / 'snyk-triage.py'), str(report), listed])
+    except (OSError, subprocess.SubprocessError):
         messages.append('WARN snyk-code: the triage list cannot be read, so every finding counts as open')
         return set()
-    return {(r[0], r[2].lower(), r[3]) for r in rows if len(r) > 4 and r[1] in ('false-positive', 'hardened')}
+    return {tuple(r[:3]) for r in (line.split('\t') for line in said.splitlines()) if r[3] == 'settled'}
 
 # A failed/disabled Code component is retained independently of a successful OS report.
 def snyk():
@@ -259,15 +259,8 @@ def snyk():
     data = json.loads(files[-1].read_text())
     if repository(data['repo']) != repo:
         raise Skip('report belongs to a different repository')
-    projects = data['open_source']
-    if not isinstance(projects, list):
-        raise Skip('invalid report')
-    result = []
-    for project in projects:
-        for item in project['vulnerabilities']:
-            result.append(row(project.get('displayTargetFile') or project.get('path'), 0, item['id'], item['severity']))
     if data['code_status'] == 'ok':
-        triaged = triage()
+        triaged = triage(files[-1])
         code_rows, settled = [], 0
         for run in data['code']['runs']:
             for item in run.get('results', []):
@@ -275,7 +268,7 @@ def snyk():
                 code = row(loc['artifactLocation']['uri'], loc.get('region', {}).get('startLine'),
                            item['ruleId'], item.get('level', 'warning'))
                 code['id'] = (item.get('fingerprints') or {}).get('identity')
-                if (code['id'], code['category'], code['file']) in triaged:
+                if (code['id'], item['ruleId'], loc['artifactLocation']['uri']) in triaged:
                     settled += 1
                 else:
                     code_rows.append(code)
@@ -283,6 +276,15 @@ def snyk():
         sources['snyk-code'] = code_rows
     else:
         messages.append('SKIP snyk-code: existing report marks Code off, failed or over quota; baseline retained')
+    projects = data['open_source']
+    if projects is None:
+        raise Skip('the report holds only the code part')
+    if not isinstance(projects, list):
+        raise Skip('invalid report')
+    result = []
+    for project in projects:
+        for item in project['vulnerabilities']:
+            result.append(row(project.get('displayTargetFile') or project.get('path'), 0, item['id'], item['severity']))
     return result
 
 collect('snyk', snyk)
@@ -346,7 +348,8 @@ closed = sorted(k for k in old.keys() - current.keys() if not all_in(old[k], arr
 new = sorted(new)
 # An existing row promoted to High/Critical also deserves an alert.
 escalated = [k for k, was in before.items() if k in worse or (RANK[current[k]['severity']] >= 3 and RANK[was] < RANK[current[k]['severity']])]
-high = [k for k in new + escalated if RANK[current[k]['severity']] >= 3]
+# A code finding that nobody has judged rings from medium on, the lowest level the scan reads: the medium ones piled up unseen.
+high = [k for k in new + escalated if RANK[current[k]['severity']] >= 3 or 'snyk-code' in current[k]['sources']]
 now = datetime.now(timezone.utc).strftime('%Y-%m-%dT%H%M%S.%fZ')
 reports = state_dir / 'reports'
 reports.mkdir(exist_ok=True, mode=0o700)
@@ -369,7 +372,7 @@ alert = str(Path(script_dir).parent / 'luna/cadence-alert.sh')
 if high:
     fingerprint = hashlib.sha256(json.dumps([(k, current[k]['severity'], sorted(current[k]['ids'])) for k in sorted(high)]).encode()).hexdigest()[:16]
     env = dict(os.environ, CADENCE_ALERT_EXIT_ON_SEND_FAIL='1')
-    subprocess.run(['bash', alert, 'fail', 'security-audit', f'{len(high)} new-high-critical-{fingerprint}',
+    subprocess.run(['bash', alert, 'fail', 'security-audit', f'{len(high)} new-findings-{fingerprint}',
                     str(report), 'new or escalated security findings', 'review the dated report'], env=env, check=True)
 else:
     subprocess.run(['bash', alert, 'clear', 'security-audit'], check=True)

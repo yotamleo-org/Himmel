@@ -81,6 +81,9 @@ STUB_PR_TITLE="feat(x): [$KP-100] [$KP-909] one key is mistyped"
 rc=0; out="$(RUN_JIRA_MIRROR="$tmp/mirror-one" run)" || rc=$?
 contains "23 a key the Jira mirror does not hold: fails and names it" "$out" "[FAIL] 23. ticket key: $KP-909 is not in the Jira mirror"
 check "23 a key the Jira mirror does not hold: exit 1" "$rc" "1"
+printf -- '---\nkey: "%s"\n---\n' "$KP-908" > "$tmp/mirror-one/$KP-909.md"
+out="$(RUN_JIRA_MIRROR="$tmp/mirror-one" run)" || true
+contains "23 a ticket file that names another ticket: fails" "$out" "[FAIL] 23. ticket key: $KP-909 is not in the Jira mirror"
 
 reset_stubs
 STUB_AUTHOR=app/dependabot; STUB_FILES="package.json"; STUB_PR_TITLE='chore(deps): bump left-pad from 1.0.0 to 1.0.1'

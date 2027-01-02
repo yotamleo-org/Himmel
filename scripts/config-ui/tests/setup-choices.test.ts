@@ -125,3 +125,10 @@ test("a refused path answers 400 and runs nothing", async () => {
   expect(h.argv()).toEqual([]);
   expect(existsSync(join(h.home, ".himmel", "himmel.conf"))).toBe(false);
 });
+
+test("the ticket rule is off until a tracker is chosen, also one in the project's git config", async () => {
+  expect((await boot("").setup()).commit).toMatchObject({ tracker: null, ticketIdRequired: false });
+  expect((await boot("JIRA_PROJECT_KEY=ACME\n").setup()).commit.ticketIdRequired).toBe(null);
+  const chosen = { GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: "himmel.tracker", GIT_CONFIG_VALUE_0: "local" };
+  expect((await boot("", undefined, chosen).setup()).commit.ticketIdRequired).toBe(null);
+});

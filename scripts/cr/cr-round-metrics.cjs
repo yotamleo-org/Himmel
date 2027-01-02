@@ -170,25 +170,25 @@ function ownerClasses(rows) {
     if (c && c !== "unclassified") { rows[i].cls = c; rows[i].owned = true; }
   });
 }
-function ledgerView(upTo, from) {
-const at = (r) => Date.parse(r.ts);
-const amends = new Map();
-const amendSource = from === undefined ? records : records.filter((r) => at(r) >= from && at(r) <= upTo).sort((x, y) => at(x) - at(y));
-for (const r of amendSource) {
-  if (r.kind !== "amend" || !r.set || typeof r.set !== "object") continue;
-  if (at(r) > upTo) continue;
-  const k = [r.target_head, r.finding_id, r.artifact || "diff", r.perspective || "off"].join(SEP);
-  amends.set(k, Object.assign({}, amends.get(k) || {}, r.set));
+function collectAmends(upTo, from) {
+  const at = (r) => Date.parse(r.ts);
+  const amends = new Map();
+  const amendSource = from === undefined ? records : records.filter((r) => at(r) >= from && at(r) <= upTo).sort((x, y) => at(x) - at(y));
+  for (const r of amendSource) {
+    if (r.kind !== "amend" || !r.set || typeof r.set !== "object") continue;
+    if (at(r) > upTo) continue;
+    const k = [r.target_head, r.finding_id, r.artifact || "diff", r.perspective || "off"].join(SEP);
+    amends.set(k, Object.assign({}, amends.get(k) || {}, r.set));
+  }
+  return amends;
 }
 
-const allRows = [];
-const branches = new Map();
-for (const r of records) {
-  if (r.kind !== "finding" || !r.branch) continue;
+function addFindingRecord(r, upTo, amends, branches, allRows) {
+  if (r.kind !== "finding" || !r.branch) return;
   const k = [r.head, r.finding_id, r.artifact || "diff", r.perspective || "off"].join(SEP);
   const eff = amends.has(k) ? Object.assign({}, r, amends.get(k)) : r;
   const ts = Date.parse(r.ts);
-  if (!Number.isFinite(ts) || ts > upTo) continue;
+  if (!Number.isFinite(ts) || ts > upTo) return;
   let b = branches.get(r.branch);
   if (!b) { b = { name: r.branch, first: ts, heads: new Set(), maxRound: 0, rows: [] }; branches.set(r.branch, b); }
   if (ts < b.first) b.first = ts;
@@ -204,59 +204,76 @@ for (const r of records) {
   b.rows.push(row);
   allRows.push(row);
 }
-for (const r of records) {
-  if (r.kind !== "attempt" || r.status !== "ok" || !r.branch || !r.head) continue;
-  const ts = Date.parse(r.ts);
-  if (!Number.isFinite(ts) || ts > upTo || ts <= PANEL_CUTOFF) continue;
-  let b = branches.get(r.branch);
-  if (!b) { b = { name: r.branch, first: ts, heads: new Set(), maxRound: 0, rows: [], clean: true }; branches.set(r.branch, b); }
-  if (ts < b.first) b.first = ts;
-  if (b.clean) b.heads.add(r.head);
-}
 
-ownerClasses(allRows);
-for (const r of allRows) if (!r.owned) r.cls = keywordClass(r.text);
-
-const ordered = Array.from(branches.values()).sort((a, b) => a.first - b.first);
-for (const b of ordered) {
-  b.byRound = new Map();
-  for (const r of b.rows) if (r.round > 0) {
-    if (!b.byRound.has(r.round)) b.byRound.set(r.round, []);
-    b.byRound.get(r.round).push(r);
+function addCleanAttemptBranches(upTo, branches) {
+  for (const r of records) {
+    if (r.kind !== "attempt" || r.status !== "ok" || !r.branch || !r.head) continue;
+    const ts = Date.parse(r.ts);
+    if (!Number.isFinite(ts) || ts > upTo || ts <= PANEL_CUTOFF) continue;
+    let b = branches.get(r.branch);
+    if (!b) { b = { name: r.branch, first: ts, heads: new Set(), maxRound: 0, rows: [], clean: true }; branches.set(r.branch, b); }
+    if (ts < b.first) b.first = ts;
+    if (b.clean) b.heads.add(r.head);
   }
 }
-const classBranchFirst = new Map();
-for (const b of ordered) for (const row of b.rows) {
-  let m = classBranchFirst.get(row.cls);
-  if (!m) { m = new Map(); classBranchFirst.set(row.cls, m); }
-  if (!(m.get(b.name) <= row.ts)) m.set(b.name, row.ts);
-}
-const raisedElsewhereBefore = (cls, branch, ts) => {
-  for (const [name, first] of classBranchFirst.get(cls)) if (name !== branch && first < ts) return true;
-  return false;
-};
 
-const availOk = new Map();
-for (const r of records) {
-  if (r.kind !== "avail" || r.status !== "ok" || !r.branch || !r.model) continue;
-  const ts = Date.parse(r.ts);
-  if (!Number.isFinite(ts) || ts > upTo) continue;
-  if (!availOk.has(r.branch)) availOk.set(r.branch, []);
-  availOk.get(r.branch).push({ model: r.model, ts });
+function buildRaisedElsewhereBefore(ordered) {
+  const classBranchFirst = new Map();
+  for (const b of ordered) for (const row of b.rows) {
+    let m = classBranchFirst.get(row.cls);
+    if (!m) { m = new Map(); classBranchFirst.set(row.cls, m); }
+    if (!(m.get(b.name) <= row.ts)) m.set(b.name, row.ts);
+  }
+  return (cls, branch, ts) => {
+    for (const [name, first] of classBranchFirst.get(cls)) if (name !== branch && first < ts) return true;
+    return false;
+  };
 }
 
-const heads = new Map();
-for (const r of records) {
-  if (r.kind !== "attempt" || !r.branch) continue;
-  const ts = Date.parse(r.ts);
-  if (!Number.isFinite(ts) || ts > upTo) continue;
-  const k = r.branch + SEP + r.head;
-  let h = heads.get(k);
-  if (!h) { h = { first: ts, secs: 0 }; heads.set(k, h); }
-  if (ts < h.first) h.first = ts;
-  if (Number.isFinite(Number(r.duration_secs)) && r.duration_secs !== null && r.duration_secs !== "") h.secs += Number(r.duration_secs);
+function collectAvailAndHeads(upTo) {
+  const availOk = new Map();
+  for (const r of records) {
+    if (r.kind !== "avail" || r.status !== "ok" || !r.branch || !r.model) continue;
+    const ts = Date.parse(r.ts);
+    if (!Number.isFinite(ts) || ts > upTo) continue;
+    if (!availOk.has(r.branch)) availOk.set(r.branch, []);
+    availOk.get(r.branch).push({ model: r.model, ts });
+  }
+  const heads = new Map();
+  for (const r of records) {
+    if (r.kind !== "attempt" || !r.branch) continue;
+    const ts = Date.parse(r.ts);
+    if (!Number.isFinite(ts) || ts > upTo) continue;
+    const k = r.branch + SEP + r.head;
+    let h = heads.get(k);
+    if (!h) { h = { first: ts, secs: 0 }; heads.set(k, h); }
+    if (ts < h.first) h.first = ts;
+    if (Number.isFinite(Number(r.duration_secs)) && r.duration_secs !== null && r.duration_secs !== "") h.secs += Number(r.duration_secs);
+  }
+  return { availOk, heads };
 }
-return { ordered, raisedElsewhereBefore, availOk, heads };
+
+function ledgerView(upTo, from) {
+  const amends = collectAmends(upTo, from);
+  const allRows = [];
+  const branches = new Map();
+  for (const r of records) addFindingRecord(r, upTo, amends, branches, allRows);
+  addCleanAttemptBranches(upTo, branches);
+
+  ownerClasses(allRows);
+  for (const r of allRows) if (!r.owned) r.cls = keywordClass(r.text);
+
+  const ordered = Array.from(branches.values()).sort((a, b) => a.first - b.first);
+  for (const b of ordered) {
+    b.byRound = new Map();
+    for (const r of b.rows) if (r.round > 0) {
+      if (!b.byRound.has(r.round)) b.byRound.set(r.round, []);
+      b.byRound.get(r.round).push(r);
+    }
+  }
+  const raisedElsewhereBefore = buildRaisedElsewhereBefore(ordered);
+  const { availOk, heads } = collectAvailAndHeads(upTo);
+  return { ordered, raisedElsewhereBefore, availOk, heads };
 }
 const whole = ledgerView(now);
 
@@ -282,9 +299,7 @@ const sevCmp = (a, b) => {
   return a < b ? -1 : a > b ? 1 : 0;
 };
 
-function compute(from, to, view_ = whole) {
-  const { ordered, raisedElsewhereBefore, availOk, heads } = view_;
-  const inWindow = ordered.filter((b) => b.first >= from && b.first <= to);
+function tallyWindowFindings(inWindow, raisedElsewhereBefore) {
   const bySev = Object.create(null), byClass = Object.create(null), byVerdict = Object.create(null);
   const classStats = Object.create(null);
   let total = 0, repeats = 0, knownHit = 0, unowned = 0;
@@ -305,19 +320,10 @@ function compute(from, to, view_ = whole) {
       if (knownRes.some((re) => re.test(row.text))) knownHit++;
     }
   }
-  const vals = inWindow.map(rounds).sort((x, y) => x - y);
-  const capBranches = inWindow.filter((b) => rounds(b) >= 4).map((b) => b.name).sort();
-  const top = Object.keys(classStats).filter((c) => c !== "other").map((c) => ({
-    class: c, findings: classStats[c].findings, rounds_caused: classStats[c].rounds.size,
-    repeats: classStats[c].repeats, score: classStats[c].findings * classStats[c].rounds.size,
-  })).sort((x, y) => y.score - x.score || y.findings - x.findings || (x.class < y.class ? -1 : 1));
+  return { bySev, byClass, byVerdict, classStats, total, repeats, knownHit, unowned };
+}
 
-  const view = (eff) => {
-    const v = inWindow.map(eff);
-    return { one_round_rate: rate(v.filter((x) => x <= 1).length, v.length), cap_hit_rate: rate(v.filter((x) => x >= 4).length, v.length) };
-  };
-  const views = { all: view(rounds), no_cr_only: view((b) => Math.max(1, rounds(b) - crOnlyCount(b))) };
-
+function roundAndCriticStats(inWindow) {
   let judged = 0, good = 0, lateCr = 0, crOnlyRounds = 0;
   for (const b of inWindow) for (const [n, rs] of b.byRound) {
     const graded = rs.filter((r) => r.gating && r.verdict !== "none");
@@ -325,7 +331,6 @@ function compute(from, to, view_ = whole) {
     if (n >= 2 && rs.some((r) => r.gating && isCR(r.model))) lateCr++;
     if (isCrOnly(rs)) crOnlyRounds++;
   }
-
   const crit = Object.create(null);
   for (const b of inWindow) for (const r of b.rows) {
     if (!r.gating) continue;
@@ -336,9 +341,11 @@ function compute(from, to, view_ = whole) {
   }
   const gatingDisproved = {};
   for (const m of Object.keys(crit).sort()) gatingDisproved[m] = Object.assign({}, crit[m], { share: rate(crit[m].disproved, crit[m].graded) });
+  return { judged, good, lateCr, crOnlyRounds, gatingDisproved };
+}
 
+function classRepeatStats(classStats) {
   const rateByClass = {}, b2ByClass = {};
-  let b2Total = 0;
   const b2Rounds = new Set();
   for (const c of Object.keys(classStats).sort()) {
     if (c === "other") continue;
@@ -346,8 +353,10 @@ function compute(from, to, view_ = whole) {
     rateByClass[c] = { findings: s.findings, repeats: s.repeats, rate: rate(s.repeats, s.findings) };
     if (s.repeatRounds.size) { b2ByClass[c] = s.repeatRounds.size; for (const r of s.repeatRounds) b2Rounds.add(r); }
   }
-  b2Total = b2Rounds.size;
+  return { rateByClass, b2ByClass, b2Total: b2Rounds.size };
+}
 
+function laterReviewerCatches(inWindow, availOk) {
   const by = Object.create(null);
   const ent = (m) => by[m] || (by[m] = { missed: 0, caught: 0 });
   let catches = 0, real = 0;
@@ -370,6 +379,28 @@ function compute(from, to, view_ = whole) {
   }
   const byReviewer = {};
   for (const m of Object.keys(by).sort()) byReviewer[m] = by[m];
+  return { total: catches, real_findings: real, by_reviewer: byReviewer };
+}
+
+function compute(from, to, view_ = whole) {
+  const { ordered, raisedElsewhereBefore, availOk, heads } = view_;
+  const inWindow = ordered.filter((b) => b.first >= from && b.first <= to);
+  const { bySev, byClass, byVerdict, classStats, total, repeats, knownHit, unowned } = tallyWindowFindings(inWindow, raisedElsewhereBefore);
+  const vals = inWindow.map(rounds).sort((x, y) => x - y);
+  const capBranches = inWindow.filter((b) => rounds(b) >= 4).map((b) => b.name).sort();
+  const top = Object.keys(classStats).filter((c) => c !== "other").map((c) => ({
+    class: c, findings: classStats[c].findings, rounds_caused: classStats[c].rounds.size,
+    repeats: classStats[c].repeats, score: classStats[c].findings * classStats[c].rounds.size,
+  })).sort((x, y) => y.score - x.score || y.findings - x.findings || (x.class < y.class ? -1 : 1));
+
+  const view = (eff) => {
+    const v = inWindow.map(eff);
+    return { one_round_rate: rate(v.filter((x) => x <= 1).length, v.length), cap_hit_rate: rate(v.filter((x) => x >= 4).length, v.length) };
+  };
+  const views = { all: view(rounds), no_cr_only: view((b) => Math.max(1, rounds(b) - crOnlyCount(b))) };
+  const { judged, good, lateCr, crOnlyRounds, gatingDisproved } = roundAndCriticStats(inWindow);
+  const { rateByClass, b2ByClass, b2Total } = classRepeatStats(classStats);
+  const laterCatches = laterReviewerCatches(inWindow, availOk);
 
   const secs = [];
   for (const h of heads.values()) if (h.first > PANEL_CUTOFF && h.first >= from && h.first <= to) secs.push(h.secs);
@@ -401,7 +432,7 @@ function compute(from, to, view_ = whole) {
     b2_by_class: b2ByClass,
     b2_total: b2Total,
     unclassified_share: rate(unowned, total),
-    later_reviewer_catches: { total: catches, real_findings: real, by_reviewer: byReviewer },
+    later_reviewer_catches: laterCatches,
     panel_secs_per_head: { heads: secs.length, p50: pick(secs, 0.5), p70: pick(secs, 0.7) },
   };
   return { report, inWindow, vals, capBranches, top, total, bySev, knownHit };

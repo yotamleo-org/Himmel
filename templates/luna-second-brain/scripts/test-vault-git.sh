@@ -222,7 +222,7 @@ else
       "gitleaks unavailable — the secret scan never ran"
     ;;
   *)
-    printf '%s\n' "$d8_out" | grep -qE 'leaks found: *[1-9][0-9]*'
+    grep -qE 'leaks found: *[1-9][0-9]*' <<< "$d8_out"
     assert_ok "D8b near-miss block attributable to gitleaks (secret scan)" "$?"
     ;;
   esac

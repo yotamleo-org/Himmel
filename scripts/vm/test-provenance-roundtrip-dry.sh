@@ -478,7 +478,7 @@ fi
 run_rt "$ALL_PASS" f73a62f1 --with-qmd
 qenv='env -i HOME=/home/testuser PATH=/home/testuser/.bun/bin:/home/testuser/.local/bin:/usr/local/bin:/usr/bin:/bin HIMMELCTL_CACHE_DIR=/home/testuser/.claude/himmel'  # leak-allow: home-path fixture guest user testuser, not a real home
 if grep -qxF "[env] $qenv" <<<"$OUT" \
-   && ! grep -qF -- '--without-search' "$LOG" \
+   && grep '^SSH ' "$LOG" | grep -qF -- ' install --scope project --with-search ' && ! grep -qF -- '--without-search' "$LOG" \
    && grep '^SSH ' "$LOG" | grep 'seed-provenance.sh' | grep -qF 'RT_QMD=1 bash /tmp/rt-work/seed-provenance.sh' \
    && grep '^SSH ' "$LOG" | grep 'assert-provenance.sh' | grep -qF 'RT_QMD=1 bash /tmp/rt-work/assert-provenance.sh'; then
     pass "D16h --with-qmd prepends bun to PATH and threads RT_QMD=1 into seed + assert"

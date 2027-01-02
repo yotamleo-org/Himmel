@@ -593,7 +593,6 @@ reject_old_flag scripts/cleanup/steering-cull-cadence.sh --console 64 run --cons
 reject_old_flag scripts/cleanup/steering-cull-cadence.sh --console 1 arm --console
 reject_old_flag scripts/eval/handover-cost.py --legs-after 2 --legs-after 2026-10-28 --dir "$FT/missing"
 reject_old_flag scripts/handover/chief-kit/gen-judge-brief.py --console 2 "$FT/missing.json" --console unused --bucket "$FT/bucket" --handover-root "$FT/root"
-reject_old_flag scripts/handover/chief-kit/verdict-go.sh --leg 2 unused NO-GO unused --leg
 reject_old_flag scripts/eval/worker-digest/worker_ledger.py --leg 2 record --digest "$FT/missing.json" --leg N1
 reject_old_flag scripts/eval/worker-digest/worker_ledger.py --console 2 record --digest "$FT/missing.json" --console unused
 

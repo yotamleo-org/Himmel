@@ -93,11 +93,6 @@ scripts/guardrails/test-graphify-fence.sh	43
 scripts/guardrails/test-hook-probe.sh	12
 scripts/guardrails/test-lesson-write-fence.sh	131
 scripts/handover/chief-kit/test-append-results.sh	43
-scripts/handover/chief-kit/test-auto-go-b.sh	261
-scripts/handover/chief-kit/test-auto-go-c.sh	188
-scripts/handover/chief-kit/test-auto-go-d.sh	153
-scripts/handover/chief-kit/test-auto-go-e.sh	211
-scripts/handover/chief-kit/test-auto-go.sh	406
 scripts/handover/chief-kit/test-board.sh	106
 scripts/handover/chief-kit/test-brief-lint.sh	280
 scripts/handover/chief-kit/test-chief-kit-e2e.sh	35
@@ -122,7 +117,6 @@ scripts/handover/chief-kit/test-ready-check-i.sh	361
 scripts/handover/chief-kit/test-ready-check-j.sh	271
 scripts/handover/chief-kit/test-ready-check-k.sh	320
 scripts/handover/chief-kit/test-ready-check.sh	347
-scripts/handover/chief-kit/test-ready-go.sh	133
 scripts/handover/chief-kit/test-relay-batch.sh	112
 scripts/handover/chief-kit/test-series-next.sh	21
 scripts/handover/chief-kit/test-series-publish.sh	48
