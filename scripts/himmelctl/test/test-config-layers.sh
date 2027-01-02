@@ -98,6 +98,10 @@ has "and the loader says why" "git tracks it" "$(cat "$tmp/load.err")"
 has "the command neither" "CR_PROFILE: none (layer: project.conf)" "$(GIT_LITERAL_PATHSPECS=1 run get CR_PROFILE)"
 run set CR_PROFILE paid --layer project-local > /dev/null
 is "nor written" 2 "$?"
+exclude=$(cat "$tmp/project/.git/info/exclude")
+run reset CR_PROFILE --layer project-local > /dev/null
+is "but reset clears it" "0 0" "$? $(line CR_PROFILE=free "$own")"
+is "and leaves git's own list as it was" "$exclude" "$(cat "$tmp/project/.git/info/exclude")"
 git -C "$tmp/project" rm -q --cached .himmel/project.conf.local
 printf '!/.himmel/project.conf.local\n' > "$tmp/project/.gitignore"
 run set CR_PROFILE paid --layer project-local > /dev/null
