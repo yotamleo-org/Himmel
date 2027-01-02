@@ -43,7 +43,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck disable=SC1091
 . "$HERE/../../lib/git-clean.sh"
 git_env_scrub
-command -v jq >/dev/null 2>&1 || { echo "status-sweep: jq not found (continuing; nothing swept)" >&2; exit 0; }
+command -v jq >/dev/null 2>&1 || { echo "status-sweep: jq not found, nothing swept" >&2; exit 2; }
 # shellcheck source=../../lib/ticket-status.sh
 # shellcheck disable=SC1091
 . "$HERE/../../lib/ticket-status.sh"
@@ -81,7 +81,7 @@ case "$BUDGET" in ''|*[!0-9]*) BUDGET=60 ;; esac
 STATE="$(ts_state_dir)"
 SDIR="$STATE/sweep"
 LOG="$STATE/status-events.jsonl"
-mkdir -p "$SDIR" 2>/dev/null || { echo "status-sweep: cannot create $SDIR (continuing; nothing swept)" >&2; exit 0; }
+mkdir -p "$SDIR" 2>/dev/null || { echo "status-sweep: cannot create $SDIR, nothing swept" >&2; exit 2; }
 
 GRACE="${TICKET_STATUS_SWEEP_GRACE:-60}"
 case "$GRACE" in ''|*[!0-9]*) GRACE=60 ;; esac
@@ -89,13 +89,14 @@ if [ -z "${TICKET_STATUS_SWEEP_IN_BUDGET:-}" ] && [ -n "$_TIMEOUT_BIN" ]; then
     rc=0
     TICKET_STATUS_SWEEP_IN_BUDGET=1 "$_TIMEOUT_BIN" -k 2 $((BUDGET + GRACE)) bash "${BASH_SOURCE[0]}" --repo "$REPO" ${SNAP_OUT:+--snapshot-out "$SNAP_OUT"} || rc=$?
     case "$rc" in
-        2) exit 2 ;;
+        0) ;;
         124|137)
             status_event event=sweep key=- result=miss stage=timeout
             prev=$(cat "$SDIR/wake-sig" 2>/dev/null)
             wake=0
             [ "$prev" = timeout ] || { printf 'timeout\n' > "$SDIR/wake-sig"; wake=1; }
             echo "status-sweep: unknown (timeout after $((BUDGET + GRACE))s) keys=0 sig=timeout wake=$wake" ;;
+        *) exit "$rc" ;;
     esac
     exit 0
 fi
@@ -154,7 +155,7 @@ else
     trap release_mkdir_lock EXIT
 fi
 
-snap="$(tmpdir)" || { echo "status-sweep: mktemp failed (continuing; nothing swept)" >&2; exit 0; }
+snap="$(tmpdir)" || { echo "status-sweep: mktemp failed, nothing swept" >&2; exit 2; }
 SNAP_OK=""
 trap '[ -z "$SNAP_OK" ] || { { [ -d "$SNAP_OUT" ] || mkdir "$SNAP_OUT"; } && cp "$snap"/* "$SNAP_OUT"/; } 2>/dev/null; rm -rf "$snap"; release_mkdir_lock' EXIT
 T0=$SECONDS

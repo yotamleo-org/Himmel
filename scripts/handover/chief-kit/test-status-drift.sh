@@ -1654,6 +1654,12 @@ owned "$KP-901"; printf '{"key":' > "$(rec_of "$KP-100")"
 sweep
 check "3b: a broken worker record hides no other record from the sweep" "$(grep -c "^list .*$KP-901" "$STUB_LOG")" 1
 contains "3b: and the sweep names the record it could not read" "$(cat "$tmp/sout")" "failed=$KP-100.json/sweep/record"
+printf 'a file\n' > "$tmp/nofolder"
+rc=0; TICKET_STATUS_STATE_DIR="$tmp/nofolder/state" bash "$SWEEP" >"$tmp/sout" 2>&1 || rc=$?
+check "3b: a sweep that cannot make its state folder fails" "$rc:$(grep -c 'nothing swept' "$tmp/sout")" "2:1"
+mkdir -p "$tmp/crashbin"; printf '#!/usr/bin/env bash\ncase "$*" in --version) ;; *) exit 139 ;; esac\n' > "$tmp/crashbin/timeout"; chmod +x "$tmp/crashbin/timeout"
+rc=0; PATH="$tmp/crashbin:$PATH" bash "$SWEEP" >"$tmp/sout" 2>&1 || rc=$?
+check "3b: a sweep that crashes under its time limit fails with that code" "$rc" 139
 
 reset "In Progress"; owned "$K"; jl "$K" "In Progress"; pr 7 "[$K] feat" aaa111; checks 7 pass
 rm -rf "$tmp/snap"
