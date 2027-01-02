@@ -69,9 +69,9 @@ Counted in himmel's own repository for 26 December 2026 to 1 January 2027: 1,566
 
 - Luna, the second brain: after a T3 Code session of a minute or more, with any agent, a note with the last summary, the changed files and the end of the conversation lands in a Markdown folder you name. [Luna](https://raw.githubusercontent.com/yotamleo-org/Himmel/main/docs/luna/README.md)
 - A reviewer of your own: an agent file or skill and any model. [How](https://raw.githubusercontent.com/yotamleo-org/Himmel/main/docs/guide/lead-and-worker.md)
-- Quality gate: lint, tests and secret scan per change; it only reports. [How](https://raw.githubusercontent.com/yotamleo-org/Himmel/main/docs/guide/quality-gate.md)
+- Quality gate: lint, tests and secret scan per change; only reports. [How](https://raw.githubusercontent.com/yotamleo-org/Himmel/main/docs/guide/quality-gate.md)
 - CodeRabbit: if switched on, its open findings hold the merge.
-- Local pages: `himmelctl ui` shows settings, status and recorded token use. [The pages](https://raw.githubusercontent.com/yotamleo-org/Himmel/main/docs/ui.md)
+- Local pages: `himmelctl ui` shows settings, status and recorded token use. Also `board.mjs`, `tracker.py`. [The pages](https://raw.githubusercontent.com/yotamleo-org/Himmel/main/docs/ui.md)
 - Control from a phone: coming soon.
 
 ## How it compares
@@ -86,4 +86,4 @@ Counted in himmel's own repository for 26 December 2026 to 1 January 2027: 1,566
 
 [All docs](https://raw.githubusercontent.com/yotamleo-org/Himmel/main/docs/README.md) · [the daily loop](https://raw.githubusercontent.com/yotamleo-org/Himmel/main/docs/daily-loop.md) · [settings](https://raw.githubusercontent.com/yotamleo-org/Himmel/main/docs/configuration.md) · [design](https://raw.githubusercontent.com/yotamleo-org/Himmel/main/docs/system-design.md) · [contributing](https://raw.githubusercontent.com/yotamleo-org/Himmel/main/docs/contributing.md) · [license notices](https://raw.githubusercontent.com/yotamleo-org/Himmel/main/THIRD-PARTY-NOTICES.md)
 
-Written anew on 2 January 2027.
+Written 2 January 2027.
