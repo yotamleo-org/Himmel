@@ -7,7 +7,7 @@ import { FLEET_URL } from "./stream";
 import { startPoll } from "./poll";
 import { FleetFilterBar } from "./FleetMenu";
 import { activeBoardName, boardChiefOf, chainKey, chiefCounts, consoleHash, fleetSections, rowHref, runHash, shortName, t3Board, t3Visible, type Filters, type ProcessOrphan, type Row, type T3Counts, type T3Group, type T3Node, type T3Roll, type T3Thread, type T3Tree } from "./fleet-model";
-import { BoardContext, cardOf, DrawerView, IncomingQueue, Legend, SectionsStrip, StageDots, StateChip, Swatch, Trends, useBoard, useBoardCtx, useDrawerKeys, useRollup, type BoardCtx, type Panel } from "./Board";
+import { BoardContext, cardOf, DrawerView, IncomingQueue, Legend, SectionsStrip, Swatch, Trends, useBoard, useBoardCtx, useDrawerKeys, useRollup, type BoardCtx, type Panel } from "./Board";
 import { joinBoard, needsShown, openAt, parseView, viewHash, type Drawer, type Stage } from "./board-model";
 import { EMPTY_FILTERS, FILTER_KEY, readFilters, type ViewFilters } from "./fleet-filters";
 export { rowHref, orphanReason, consoleGroups, type Row } from "./fleet-model";
@@ -114,7 +114,7 @@ export function FleetPage({ token, state, console: selected = null }: { token: s
   const { board, error: boardError } = useBoard(token, boardChief);
   const rollup = useRollup(token);
   const joined = useMemo(() => (board ? joinBoard(all, board) : []), [all, board]);
-  const needs = needsShown(joined, all, filters).filter((j) => !s.attention.operator.some((a) => a.row.name === j.row?.name));
+  const needs = needsShown(joined, all, filters);
   const [tab, setTab] = useState(() => parseView(location.hash).tab);
   const initial = parseView(location.hash).k;
   const [drawer, setDrawer] = useState<Drawer | null>(initial ? openAt(null, initial.worker, initial.stage) : null);
@@ -140,7 +140,7 @@ export function FleetPage({ token, state, console: selected = null }: { token: s
         {fleet && !unavailable && <span className={`meta${error ? " stale" : ""}`}>
           <Jump to="running">{`${counts.running} running`}</Jump>
           {` · ${counts.waiting} waiting for GO · `}
-          {counts.attention > 0 ? <Jump to={s.attention.operator.length ? "attention" : "attention-chief"} className="fleet-attn-count">{`${counts.attention} need attention`}</Jump> : "0 need attention"}
+          {counts.attention > 0 ? <Jump to="attention-chief" className="fleet-attn-count">{`${counts.attention} need attention`}</Jump> : "0 need attention"}
           {" · "}
           {counts.orphaned > 0 ? <Jump to="orphans" className="fleet-orphan-count">{`${counts.orphaned} orphaned`}</Jump> : "0 orphaned"}
           {" · "}<Jump to="finished">{`${counts.finished} finished`}</Jump>
@@ -172,11 +172,8 @@ export function FleetPage({ token, state, console: selected = null }: { token: s
           <summary>Session state legend</summary>
           <p><span className="state running">running</span>: busy · <span className="state waiting">waiting</span>: background shell · <span className="state waiting">waiting for GO</span>: ready for the chief · <span className="state idle">idle</span>: at the prompt · wrapped: finished · unknown: state unavailable</p>
         </details>
-        {s.attention.operator.length > 0 && <Section id="attention" title="Needs you" count={s.attention.operator.length} initial={true} className="fleet-attention bd-need">
-          <Attention label="Needs you" items={s.attention.operator} needs={[]} now={now} />
-        </Section>}
-        {(s.attention.chief.length > 0 || needs.length > 0) && <Section id="attention-chief" title="Needs the chief" count={s.attention.chief.length + needs.length} initial={true} className="fleet-attention">
-          <Attention label="Needs the chief" items={s.attention.chief} needs={needs} now={now} />
+        {(s.attention.length > 0 || needs.length > 0) && <Section id="attention-chief" title="Needs the chief" count={s.attention.length + needs.length} initial={true} className="fleet-attention">
+          <Attention items={s.attention} needs={needs} now={now} />
         </Section>}
         {fleet && (s.orphans.length > 0 || s.processOrphans.length > 0 || fleet.processOrphans === null) &&
           <Section id="orphans" title="Orphans" count={counts.orphaned} initial={true} className="fleet-orphans">
@@ -269,9 +266,9 @@ function NameLink({ row, className = "" }: { row: Row; className?: string }) {
   return href ? <a className={`fleet-head ${className}`} href={href}>{name}</a> : <span className={`fleet-head ${className}`}>{name}</span>;
 }
 
-function Attention({ label, items, needs, now }: { label: string; items: ReturnType<typeof fleetSections>["attention"]["chief"]; needs: ReturnType<typeof joinBoard>; now: number }) {
+function Attention({ items, needs, now }: { items: ReturnType<typeof fleetSections>["attention"]; needs: ReturnType<typeof joinBoard>; now: number }) {
   const ctx = useBoardCtx();
-  return <ul className="fleet-attn-list" aria-label={label}>
+  return <ul className="fleet-attn-list" aria-label="Needs the chief">
     {needs.map(({ worker, need }) => ctx.board && need && <li key={`need:${worker.worker}`} className="fleet-attn bd-need-row">
       <Swatch board={ctx.board} group="verb" k={need.verb} />
       {" · "}<button type="button" className="bd-link" onClick={() => ctx.open(worker.worker, worker.stage)}>{worker.worker}</button>
@@ -532,8 +529,6 @@ function FleetRow({ row, live, hops, now }: { row: Row; live: Row[]; hops: Row[]
         </span>
         {card && bctx.board && <span className="bd-goalcell">
           <button type="button" className="bd-link" onClick={() => bctx.open(card.worker.worker, card.worker.stage)} title="open the worker's stages">{card.worker.goal || card.worker.ticket}</button>
-          <StageDots worker={card.worker} board={bctx.board} onPick={(s) => bctx.open(card.worker.worker, s)} />
-          <StateChip board={bctx.board} state={card.worker.state} />
         </span>}
         <span className="fleet-act" title={actText}>{actText}</span>
         {row.usage?.fill != null ? <Meter fill={row.usage.fill} /> : <span className="fleet-nometer" />}
