@@ -388,7 +388,7 @@ cp "$fixtureRepo/scripts/install/manifest.json" "$unreadRepo/scripts/install/"; 
 [ "$(jq -r '.redaction.env' "$out")" = ok ] || fail "h3 readable .env not reported ok"
 pass "h3 an unreadable .env is stated in the envelope"
 mkdir -p "$work/unread-home"
-( cd "$target" && unset JIRA_BASE_URL JIRA_EMAIL JIRA_PROJECT_KEY HIMMEL_PROFILE HIMMEL_CONFIG_DIR && HOME="$work/unread-home" \
+( cd "$target" && unset JIRA_BASE_URL JIRA_EMAIL JIRA_PROJECT_KEY JIRA_API_TOKEN HIMMEL_PROFILE HIMMEL_CONFIG_DIR && HOME="$work/unread-home" \
     HIMMELCTL_CACHE_DIR="$cacheDir" HIMMELCTL_REPO_ROOT="$unreadRepo" \
     HIMMEL_LUNA_CONFIG_PATH="$cacheDir-luna-config.json" \
     HIMMEL_REPORT_DOCTOR="$stubDoctor" HIMMEL_REPORT_CADENCE_ROOT="$scriptRoot" \
