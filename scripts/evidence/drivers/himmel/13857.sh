@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: the scratch cleanup lists old test folders and dead codex shims right in the himmel temp root; a folder such as warden-review, files, working shims, entries of a session folder in use and every entry of a T3 shared folder stay.
+# evidence: the scratch cleanup lists old test folders and dead codex shims right in the himmel temp root; a folder such as warden-review, a file of somebody else, working shims, entries of a session folder in use and every entry of a T3 shared folder stay.
 # verify: fix
 # feature: housekeeping
 # mutate: scripts/tmp-reap.sh::worktree_from_outside "$e"::+1
@@ -16,7 +16,7 @@ tmp="$real"
 disk="$tmp/disk"; shared="$disk/session.plain"
 mkdir -p "$shared/prim.aB3xY9" "$disk/prim.aB3xY9" "$disk/warden-review" "$disk/codex-shim-1" "$disk/codex-shim-2" "$tmp/empty" "$tmp/home" "$tmp/bin" || fail "the fixture folders could not be made"
 chmod 700 "$shared/prim.aB3xY9" "$disk/prim.aB3xY9" "$disk/warden-review" || fail "the fixture modes could not be set"
-: > "$disk/gh-read.aB3xY9" || fail "the fixture file could not be made"
+: > "$disk/notes.txt" || fail "the fixture file could not be made"
 ln -s "$tmp/gone" "$disk/codex-shim-1/codex" || fail "the dead link could not be made"
 ln -s "$tmp/bin/ps" "$disk/codex-shim-2/codex" || fail "the working link could not be made"
 mkdir -p "$disk/session.t3-x/prim.aB3xY9" || fail "the shared fixture could not be made"
@@ -32,7 +32,7 @@ out="$(PATH="$tmp/bin:$PATH" HOME="$tmp/home" HIMMEL_TMP_ROOT="$disk" TMP_REAP_P
 printf '%s\n' "$out" | grep -F "$disk/" | sed "s|$tmp|<tmp>|g"
 
 listed() { printf '%s\n' "$out" | grep -qF "REAP temp-root $1 ("; }
-for e in "$shared/prim.aB3xY9" "$disk/warden-review" "$disk/gh-read.aB3xY9" "$disk/codex-shim-2"; do
+for e in "$shared/prim.aB3xY9" "$disk/warden-review" "$disk/notes.txt" "$disk/codex-shim-2"; do
     ! listed "$e" || fail "${e#"$disk"/} is listed for deletion"
 done
 listed "$disk/prim.aB3xY9" || fail "an old test folder is not listed"

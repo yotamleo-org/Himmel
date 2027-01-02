@@ -225,6 +225,8 @@ export function isThinTweetBody(body) {
   return prose.length === 0;
 }
 
+const lacksPost = (body, { justSaved }) => justSaved || isThinTweetBody(body);
+
 function alreadyEnriched(fmRaw) {
   return /^enriched_at:\s*\S/m.test(fmRaw);
 }
@@ -1596,7 +1598,7 @@ async function enrichClip(clipPath, vault, dryRun, opts) {
     });
   }
 
-  const thinBody = isThinTweetBody(body);
+  const thinBody = lacksPost(body, opts);
   const quoteBackfill = !!opts.reenrichQuoteOnly && isQuoteOnlyClip(fmRaw, body);
   if (opts.reenrichQuoteOnly && !quoteBackfill) {
     return { glyph: "o", message: `${rel} -- skipped (reenrich-quote-only: not a quote-only fxtwitter clip)` };

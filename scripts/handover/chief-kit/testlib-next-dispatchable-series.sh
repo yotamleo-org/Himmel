@@ -22,10 +22,11 @@ for fixture_tsv in "$PRS_TSV" "$MERGED_TSV"; do
 done
 fixture_mirror="$WORK/jira-mirror/$KP"
 REAL_HOME=$2
-fails=$3
-M=$4
-M5=$5
-WORKER=$6
+fails=0
+M=$3
+M5=$4
+CGM=$5
+S1FAM=$6
 # shellcheck source=scripts/handover/chief-kit/testlib-next-dispatchable-fixtures.sh
 . "$HERE/testlib-next-dispatchable-fixtures.sh" || exit 1
 
@@ -111,8 +112,6 @@ mk HIMMEL-851 "To Do" High '[]' '["v1.0.1"]' '[]' "wants app.js" "$APP"
 mk HIMMEL-852 "To Do" High '[]' '["v1.0.1"]' '[]' "wants app.js and an open PR file" "Edit scripts/config-ui/app.js and scripts/lib/pr-held.sh."
 mk HIMMEL-853 "To Do" High '[]' '["v1.0.1"]' '[]' "free ticket" "Edit scripts/lib/free-s.sh."
 SM="$M"
-mkdoc "$WORK/HIMMEL-790-N5-series.md" 2 ""
-mkfleet "$WORK/fleet-s.json" "N5:$WORK/HIMMEL-790-N5-series.md"
 st="$(runs "$SM" 1 --workers-from "$WORK/fleet-s.json" --why)"
 has "(8349) a candidate colliding only with a live series worker is STACKABLE" "$st" "STACKABLE HIMMEL-851 $WORK/HIMMEL-790-N5-series.md"
 lacks "(8349) a STACKABLE candidate has no dispatch row" "$st" "LOCAL${TAB}HIMMEL-851${TAB}"
@@ -467,7 +466,6 @@ fam2="$(NEXT_DISPATCH_JIRA_CMD="$WORK/jira-live" LIVE_STATUS="In Progress" runl 
 has "(8529) a sub-task a live worker names still gives its family row (a held file no longer filters it)" "$fam2" "SERIES FAMILY docs/handover HIMMEL-870,HIMMEL-871"
 
 PM_STATE="$WORK/pm"; mkdir -p "$PM_STATE/workers"
-export PR_BODY_DIR="$WORK/prbody"; mkdir -p "$PR_BODY_DIR"
 printf 'Slice one.\n\nRemaining: slice two and the {brace} reader\n' > "$PR_BODY_DIR/5001"
 printf 'Slice one, no tail.\n' > "$PR_BODY_DIR/5002"
 printf 'Remaining: the other half\n' > "$PR_BODY_DIR/5003"
@@ -716,37 +714,7 @@ NEXT_DISPATCH_GIT_DIR="$PMO" NEXT_DISPATCH_MAIN_REF=main NEXT_DISPATCH_MIRROR="$
 pmo=$RESULT_OUT
 lacks "a ref last updated before the 14-day window withholds a candidate with no match (it cannot show absence)" "$pmo" "LOCAL	HIMMEL-82"
 
-CG="$WORK/cg"; mkdir -p "$CG/core" "$CG/spec"
-mkdir -p "$WORK/cg-stub"
-cat > "$WORK/cg-stub/index.js" <<'EOF'
-const fs = require('fs');
-const a = process.argv.slice(2);
-const dir = process.env.CG;
-fs.appendFileSync(dir + '/calls.log', a.join(' ') + ' (cwd ' + process.cwd() + ')\n');
-let mode = '';
-try { mode = fs.readFileSync(dir + '/mode', 'utf8').trim(); } catch (e) { /* no mode: answer normally */ }
-const opt = (n) => { const i = a.indexOf(n); return i < 0 ? null : a[i + 1]; };
-const line = (sub, k) => { try { return fs.readFileSync(dir + '/' + sub + '/' + k, 'utf8').trim(); } catch (e) { return ''; } };
-if (a[0] === 'release' && a[1] === 'core-check') {
-  if (mode === 'exit3') { console.error('boom'); process.exit(3); }
-  if (mode === 'junk') { console.log('this is not a verdict'); process.exit(0); }
-  for (const k of a.slice(a.indexOf('--key') + 1)) console.log(line('core', k) || 'NOT-CORE ' + k);
-} else if (a[0] === 'release' && a[1] === 'spec-check') {
-  if (mode === 'spec3') { console.error('boom'); process.exit(3); }
-  let bad = 0;
-  for (const k of a.slice(a.indexOf('--mirror') + 2)) { const l = line('spec', k); if (!l.startsWith('SPEC ok')) bad = 1; console.log(l || 'NO-SPEC ' + k); }
-  process.exit(bad);
-} else { console.error('stub jira: unknown command ' + a.join(' ')); process.exit(2); }
-EOF
-export CG
-newmir cg
-for n in 901 902 903 904 905 906; do mk "HIMMEL-$n" "To Do" High '[]' '["v1.0.1"]' '[]' "cg $n" "Edit scripts/lib/cg$n.sh please."; done
-printf 'CORE HIMMEL-901 label core\n' > "$CG/core/HIMMEL-901"; printf 'NO-SPEC HIMMEL-901\n' > "$CG/spec/HIMMEL-901"
-printf 'CORE HIMMEL-902 label core\n' > "$CG/core/HIMMEL-902"; printf 'SPEC-STALE HIMMEL-902 core paths changed since the spec\n' > "$CG/spec/HIMMEL-902"
-printf 'CORE HIMMEL-903 label core\n' > "$CG/core/HIMMEL-903"; printf 'SPEC ok HIMMEL-903 specs/designs/x.md abc123\n' > "$CG/spec/HIMMEL-903"
-printf 'BYPASS HIMMEL-904 bug a Bug is not gated\n' > "$CG/core/HIMMEL-904"
-printf 'UNKNOWN HIMMEL-906\n' > "$CG/core/HIMMEL-906"
-CGM="$M"
+M="$CGM"
 cg="$(runcg "$CGM")"
 has "(8591) a core To Do ticket with no signed spec prints DESIGN <KEY> NO-SPEC" "$cg" "DESIGN${TAB}HIMMEL-901${TAB}NO-SPEC${TAB}High${TAB}v1.0.1${TAB}cg 901${TAB}files=scripts/lib/cg901.sh"
 has "(8591) a SPEC-STALE answer prints DESIGN <KEY> SPEC-STALE" "$cg" "DESIGN${TAB}HIMMEL-902${TAB}SPEC-STALE${TAB}"
@@ -845,6 +813,7 @@ rm -f "$CG/mode"
 runcg "$CGM" --resume-only > /dev/null
 [ ! -s "$CG/calls.log" ] && pass "(8591) --resume-only never calls the CLI" || fail "(8591) --resume-only called the CLI: $(cat "$CG/calls.log")"
 
+without_age() { sed -E 's/^# source mirror_age_min=-?[0-9]+$/# source mirror_age_min=N/' <<< "$1"; }
 # shellcheck source=scripts/handover/chief-kit/tests/permanent-core-gate.sh
 . "$HERE/tests/permanent-core-gate.sh" || exit 1
 check_permanent_core_gate "$CGM" || exit 1
@@ -1290,11 +1259,11 @@ searches HIMMEL-9602; n_s9602="$SEARCHED"
 [ "$n_s9602" = 1 ] && pass "9438: the ticket not on local main is searched once" || fail "9438: the ticket not on local main is searched once (got $n_s9602)"
 has "9438: a ticket named only in another commit's body is not called merged by it" "$loc9" "RESUME	HIMMEL-9603"
 gh9="$(run9 "$WORK/no-such-git" main "$WORK/merged9.tsv")"
-printf '%s\n' "$loc9" > "$WORK/loc9.out"; printf '%s\n' "$gh9" > "$WORK/gh9.out"
+without_age "$loc9" > "$WORK/loc9.out"; without_age "$gh9" > "$WORK/gh9.out"
 cmp -s "$WORK/loc9.out" "$WORK/gh9.out" && pass "9438: output with local git is byte-identical to the GitHub-only output" || fail "9438: output with local git is byte-identical to the GitHub-only output"
 printf '4300\tfix(x): [HIMMEL-9602] altered\tfix/himmel-9602-m\n' > "$WORK/merged9-alt.tsv"
 alt9="$(run9 "$WORK/no-such-git" main "$WORK/merged9-alt.tsv")" || exit 1
-printf '%s\n' "$alt9" > "$WORK/alt9.out" || exit 1
+without_age "$alt9" > "$WORK/alt9.out" || exit 1
 cmp_rc=0
 cmp -s "$WORK/loc9.out" "$WORK/alt9.out" || cmp_rc=$?
 case "$cmp_rc" in
@@ -1310,7 +1279,6 @@ lacks "9438: an unknown merge is not called merged" "$unk9" "MERGED-NOT-CLOSED"
 lacks "9438: an unknown merge is not dispatched on a guess" "$unk9" "RESUME	HIMMEL-960"
 
 PM9="$WORK/pm9438"; mkdir -p "$PM9/workers"
-export PR_BODY_DIR="$WORK/prbody"; mkdir -p "$PR_BODY_DIR"
 printf 'Slice.\n\nRemaining: the second half in scripts/lib/g3.sh\n' > "$PR_BODY_DIR/9611"
 printf 'Slice, no tail.\n' > "$PR_BODY_DIR/9612"
 M9B="$WORK/m9438b/HIMMEL"; mkdir -p "$M9B"
@@ -1332,7 +1300,7 @@ CACHE9="$WORK/body-cache9438.json"; rm -f "$CACHE9"; : > "$GH_ARGS"
 b1="$(run9b "$CACHE9" X=1)" || exit 1
 b2="$(run9b "$CACHE9" X=1)" || exit 1
 has "9438: a partial merge with a remainder is a RESUME row" "$b1" "RESUME	HIMMEL-9611"
-printf '%s\n' "$b1" > "$WORK/b1.out"; printf '%s\n' "$b2" > "$WORK/b2.out"
+without_age "$b1" > "$WORK/b1.out"; without_age "$b2" > "$WORK/b2.out"
 cmp -s "$WORK/b1.out" "$WORK/b2.out" && pass "9438: the second run's output is byte-identical to the first" || fail "9438: the second run's output is byte-identical to the first"
 check_views "9438: a merged PR body with a remainder is read once over two runs" 9611 1
 check_views "9438: a body with no remainder is never cached (read on both runs)" 9612 2
@@ -1404,13 +1372,6 @@ has "S1: an unreadable PR files read still lists the To Do rows" "$s1u_out" "HIM
 has "S1: an unreadable PR files read still lists the RESUME row" "$s1u_out" "RESUME	HIMMEL-9701"
 has "S1: an unreadable PR files read prints overlap unknown for that PR" "$s1u_out" "# overlap unknown for PR 5002"
 lacks "S1: an unreadable PR files read does not mark every open PR unknown" "$s1u_out" "open PRs unknown"
-cat > "$WORK/holds-log.py" <<'EOF'
-import os, runpy, sys
-with open(os.environ['HOLDS_LOG'], 'a') as f:
-    f.write(sys.argv[1] + '\n')
-sys.argv = [os.environ['STUB_REAL_HOLDS']] + sys.argv[1:]
-runpy.run_path(os.environ['STUB_REAL_HOLDS'], run_name='__main__')
-EOF
 S1P="$WORK/s1p"; mkdir -p "$S1P"
 printf '5301\tfix(x): three\tfix/three\n' > "$S1P/prs.tsv"
 printf 'scripts/s1/pr-three.sh\n' > "$S1P/files-5301"
@@ -1420,17 +1381,11 @@ has "S1: control: the holds.py shim ran (parse of the live worker's doc)" "$(cat
 lacks "S1: the dispatcher calls no holds.py sync-prs" "$(cat "$HOLDS_LOG")" "sync-prs"
 lacks "S1: the dispatcher calls no holds.py gc" "$(cat "$HOLDS_LOG")" "gc"
 lacks "S1: the dispatcher calls no holds.py read" "$(cat "$HOLDS_LOG")" "read"
-printf '# live\nno scope named here\n' > "$WORK/HIMMEL-795-N10-noscope.md"
-mkfleet "$WORK/fleet-s10.json" "N5:$WORK/HIMMEL-790-N5-series.md" "N10:$WORK/HIMMEL-795-N10-noscope.md"
 sk="$(runs "$SM" 1 --workers-from "$WORK/fleet-s10.json" --why)"
 has "S1: a scope-less live worker no longer removes the STACKABLE note" "$sk" "STACKABLE HIMMEL-851 $WORK/HIMMEL-790-N5-series.md"
 has "S1: and the scope-less worker is named overlap unknown" "$sk" "# overlap unknown for live worker N10"
 has "S1: the header still says live workers unknown (tick reads it)" "$sk" "live workers unknown"
-newmir s1fam
-mk HIMMEL-870 "To Do" High '[]' '["v1.0.1"]' '[]' "a sub-task in docs/handover" "Edit docs/handover/fa-85.md."
-mk HIMMEL-871 "To Do" High '[]' '["v1.0.1"]' '[]' "another sub-task in docs/handover" "Edit docs/handover/sub/fb-85.md."
-for k in 870 871; do retype "$M/HIMMEL-$k.md" "Sub-task"; reparent "$M/HIMMEL-$k.md" HIMMEL-860; done
-S1FAM="$M"
+M="$S1FAM"
 sf1="$(runs "$S1FAM" 1 --workers-from "$WORK/fleet-s10.json" --why)"
 has "S1: a scope-less live worker no longer removes the SERIES FAMILY row" "$sf1" "SERIES FAMILY docs/handover HIMMEL-870,HIMMEL-871"
 has "S1: the family run names the scope-less worker overlap unknown" "$sf1" "# overlap unknown for live worker N10"
@@ -1479,4 +1434,4 @@ NEXT_DISPATCH_NOW="$S1NOW" DD_DIR="$S1Q" NEXT_DISPATCH_MIRROR="$S1QM" NEXT_DISPA
 q8_dis=$RESULT_OUT
 has "10378 X4: the disposition line carries the idle days" "$q8_dis" "# disposition HIMMEL-9710 owned by open PR 5201 (idle 8d)"
 
-exec bash "$HERE/testlib-next-dispatchable-predicates.sh" "$WORK" "$REAL_HOME" "$fails" "$M" "$CGM" "$WORKER" "$sf1"
+finish

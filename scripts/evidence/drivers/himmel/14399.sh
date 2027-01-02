@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: a very large fetch call for a walled page is refused every time; before, the hook launcher sometimes crashed on it and the call went ahead
+# evidence: a very large fetch call whose address holds a token-shaped string is refused every time; before, the hook launcher sometimes crashed on it and the call went ahead
 # verify: fix
 # mutate: marketplace/plugins/himmel-ops/hooks/run-hook-with-bash.js::return fs.readFileSync(0).toString('utf8');
 # not-shown: the skip wrapper scripts/hooks/guardrail-skip-in-himmel.js, whose own suite stands in for the crash
@@ -15,20 +15,18 @@ PLUGIN="marketplace/plugins/himmel-ops"
 w="$(mktemp -d "${TMPDIR:?}/ev-14399.XXXXXX")" || setup "no scratch directory" # prim-ok: the driver runs alone in the sandbox
 trap 'rm -rf "$w"' EXIT
 ulimit -c 0
-unset WALLED_TOOLING_DIR
+unset HIMMEL_REPO WEB_TOKEN_QUERY_OK
 export HOME="$w/home"
 export GIT_CONFIG_NOSYSTEM="1"
 export CLAUDE_PLUGIN_ROOT="$w/plugin" CLAUDE_CONFIG_DIR="$w/cfg" CLAUDE_PROJECT_DIR="$w/repo"
-export WEBFETCH_WALLED_LOG="/dev/null"
-export HIMMEL_WEBFETCH_WALLED_OK="0"
 mkdir -p "$HOME" "$CLAUDE_PLUGIN_ROOT" "$CLAUDE_CONFIG_DIR" || setup "fixture folders"
 cp -R "$PLUGIN/hooks" "$CLAUDE_PLUGIN_ROOT/hooks" || setup "fixture plugin"
 git init -q "$w/repo" || setup "fixture repo"
-cmd="$(jq -r '.hooks.PreToolUse[].hooks[].command | select(contains("redirect-webfetch-walled-hosts.sh"))' "$PLUGIN/hooks/hooks.json")"
-[ -n "$cmd" ] || setup "no wired walled-page command"
+cmd="$(jq -r '.hooks.PreToolUse[].hooks[].command | select(contains("block-token-shaped-web-query.sh"))' "$PLUGIN/hooks/hooks.json")"
+[ -n "$cmd" ] || setup "no wired web-query guard command"
 
 call() { jq -nc --argjson n "$1" --arg u "$2" '{session_id:"s",tool_use_id:("a" * $n),tool_name:"WebFetch",tool_input:{url:$u,prompt:"p"}}'; }
-large="$(call 10100000 'https://x.com/a/status/1')" || setup "no large call"
+large="$(call 10100000 "https://example.com/?t=ghp_$(printf 'a%.0s' $(seq 36))")" || setup "no large call"
 plain="$(call 8 'https://example.com/')" || setup "no plain call"
 
 printf '%s' "$plain" | sh -c "$cmd" >/dev/null 2>&1
@@ -46,9 +44,9 @@ for _ in $(seq 100); do
         *) through=$((through + 1)) ;;
     esac
 done
-echo "a large call for a walled page, 100 times:"
+echo "a large call with a token-shaped string, 100 times:"
 echo "  refused:                   $refused"
 echo "  launcher crashed:          $crashed"
 echo "  let through without crash: $through"
-[ "$refused" -eq 100 ] || fail "the walled page was not refused every time"
+[ "$refused" -eq 100 ] || fail "the call was not refused every time"
 echo "EVIDENCE-CLAIM holds"

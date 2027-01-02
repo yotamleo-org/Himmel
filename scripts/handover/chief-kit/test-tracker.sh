@@ -324,6 +324,9 @@ contains 'the cap text names the cautious-load cap' "$html7" 'cautious load'
 contains 'the drawer words P90 as cautious load' "$html7" '"Cautious load "'
 printf '%s\n' "VERSION_CAP_OVERRIDES = {'v1.0.1': {'tickets': 30, 'bugs': 0.45}, 'v1.0.1b': {'tickets': 5}}" > "$plan/tools/stage3/common.py"
 render >/dev/null
+cp "$plan/stage3/placement.tsv" "$W/placement.keep"; printf '%s\tv1.0.1b\n' "$KP"-8 >> "$plan/stage3/placement.tsv"
+contains 'a plan row with missing columns is refused, not read as empty' "$(render 2>&1)" 'row 3 has 2 columns, not 6'
+mv "$W/placement.keep" "$plan/stage3/placement.tsv"; render >/dev/null
 contains 'a trail named in the overrides takes only its own' "$(cat "$out")" '},{"t":5,"tot":0.6,"l":[0.3,'
 printf '%s\n' "VERSION_CAP_OVERRIDES = {'v1.0.1': {'tickets': 30, 'bugs': 0.45}}" > "$plan/tools/stage3/common.py"
 printf '%s\n' '{"main_sha_at_build":"abcdef123456","effort_model":{"p90_cap":0.8,"bank_per_seq":0.009},"notes":["effort S-eq: XS .44 S 1 M 2.2 L 5 XL 11.1; synthetic","load (bank) = median x exp(sigma^2/2) x 0.009 bank per S-eq (the log-normal MEAN)","a version holds < 18 tickets, layer load within cap, total mean load within 0.55 and P90 within the model cap"]}' \
@@ -672,6 +675,8 @@ if python3 "$HERE/tracker.py" --remaining v1.1.3 --mirror-dir "$rb" --priority-f
 else
     pass 'an explicit priority file that cannot be read fails the render'
 fi
+printf 'priority: 1|2|3|4|5|6|7|8|9|10|71|rest|6100\n' > "$W/many.md"
+contains 'a priority line with more groups than names is refused, no ticket is lost' "$(python3 "$HERE/tracker.py" --remaining v1.1.3 --mirror-dir "$rb" --priority-file "$W/many.md" 2>&1)" 'has 11 priority groups, and only 10 have a name'
 contains 'a ticket on no group line goes to the rest group' "$rbout" '## rest of version (1)'
 contains 'the heading counts the open tickets' "$rbout" '# v1.1.3 remaining board: 3 open'
 rbfile="$W/rb-out.md"
