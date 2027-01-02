@@ -305,12 +305,12 @@ no_machine() {
     said=$(printf '%s\n' "${said:-$(tail -n 1 "$tmp/machine")}" | cut -c1-700)
     case "$1:$said" in
         *"himmel copy in use"* | *"start refused: "*) kind=refuse ;;
+        late:*) kind=refuse said="the rented machine gave no answer within ten minutes" ;;
         *"ask again after the push"* | *"unpublished commits off "* | *"(rule: guard)"*) [ -n "$(git for-each-ref --contains "$tip" refs/remotes/origin)" ] || kind=push ;;
     esac
     [ -n "$kind" ] || case "$1:$said" in
         *"ended with exit"* | *"start unclear"* | *"copy failed"*) kind=refuse ;;
         *wallet-empty* | *starts-used-up* | *included-starts-used* | *included-hours* | *next-start-paid* | *local-day-budget* | *-window-day* | *" hours left, and "*) kind=github spent=1 ;;
-        late:*) kind=refuse said="the rented machine gave no answer within ten minutes" ;;
         76:* | *"only busy"* | *active-cap* | *pool-full* | *-window-*) return 1 ;;
         3:* | *"holds the fenced path"* | *"(rule: "* | *"this change may not go to Boat)"* | *"internal changes off "*) kind=github ;;
         *"ticket can't be told"*) kind=refuse said="$said -> name its ticket in the branch" ;;
@@ -384,7 +384,7 @@ run_tests() {
         esac
     done < "$tmp/out/verdicts"
     [ ! -s "$tmp/nocopy" ] || printf 'NOTE tests: NOT RUN, the rented machine cannot give a writable git copy: %s\n' "$(paste -sd ' ' "$tmp/nocopy")"
-    [ ! -s "$tmp/open" ] || left_to_github "no result there for $(paste -sd ' ' "$tmp/open")" "$(awk 'END { print NR }' "$tmp/open") without a result on the rented machine"
+    [ ! -s "$tmp/open" ] || left_to_github "no result there for $(paste -sd ' ' "$tmp/open")" "$(awk 'END { print NR }' "$tmp/open") the rented machine skipped, cannot run or cut off at its time limit"
     [ ! -s "$tmp/lost" ] || tests_wait "the run broke off for $(paste -sd ' ' "$tmp/lost") -> run this check again"
     [ "$failed" != 0 ] || [ "$tested" = 0 ] || pass "tests ($tested green on a rented machine)"
 }

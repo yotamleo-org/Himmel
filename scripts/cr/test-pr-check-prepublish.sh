@@ -81,7 +81,7 @@ case "$work" in
     starting) echo 'boat-pool: starting fake' >&2; /bin/sleep 3 ;;
     silent)
         trap '' TERM
-        echo 'boat-pool: started fake (slot s1)' >&2
+        echo 'boat-pool: admission refused: wallet-empty' >&2
         exec /bin/sleep 300 ;;
 esac
 echo 'boat-pool: reused fake (1 start)' >&2
@@ -254,7 +254,7 @@ ended notests 0 && told notests 'none for a rented machine' && told notests 'PAS
 ended red 1 && told red 'scripts/x/test-foo.sh is red (exit 1)' && told red 'expected 2, got 3' && ! told red 'of another test'; say $? "a red test is refused and its own output shown, not another test's" red
 ended hang 1 && told hang 'is red (exit 124)'; say $? "a test that hangs is refused" hang
 ended dirty 1 && told dirty 'is red (the checkout'; say $? "a test that writes into the checkout is refused" dirty
-ended nocopy 0 && told nocopy 'NOT RUN, the rented machine cannot give a writable git copy: scripts/x/test-foo.sh' && told nocopy 'UPLOAD ALLOWED, TESTS NOT RUN' && ! told nocopy GREEN && ! told nocopy 'green on'
+ended nocopy 0 && told nocopy 'NOT RUN, the rented machine cannot give a writable git copy: scripts/x/test-foo.sh' && told nocopy 'UPLOAD ALLOWED, TESTS NOT RUN' && ! told nocopy GREEN && ! told nocopy 'green on' && tail -n 1 "$t/nocopy.out" | grep -F 'cut off at its time limit' > /dev/null
 say $? "a test that needs a git copy the machine cannot give is named as not run and left to GitHub" nocopy
 ended nocopynorun 1 && told nocopynorun 'scripts/x/test-foo.sh is red (exit 1)'; say $? "such a test stays red when GitHub does not run it either" nocopynorun
 ended othercopy 1 && told othercopy 'scripts/x/test-foo.sh is red (exit 1)'; say $? "a red test stays red when only another test lacked the git copy" othercopy
@@ -281,7 +281,7 @@ done
 ended unpushed 0 && told unpushed 'UPLOAD ALLOWED FOR THE BRANCH ALONE, TESTS NOT RUN: push it, open no pull request, and run this check again' && ! told spent 'BRANCH ALONE' && last unpushed 'ask again after the push'; say $? "a change the machine takes only after the push is told to push the branch and ask again" unpushed
 told guarded 'BRANCH ALONE' && ended pushed 0 && ! told pushed 'BRANCH ALONE' && told pushed 'UPLOAD ALLOWED, TESTS NOT RUN:'; say $? "so is one the guard policy refuses, but not when it is pushed already" pushed
 told unpushed 'NOTE tests: this change starts scripts/x/test-foo.sh'; say $? "the tests of the change are named before a machine is asked" unpushed
-[ "$#" != 0 ] || { refused silent 'the rented machine gave no answer within ten minutes'; say $? "a machine that never answers refuses the upload" silent; }
+[ "$#" != 0 ] || { refused silent 'the rented machine gave no answer within ten minutes'; say $? "a request that never ends refuses the upload" silent; }
 [ "$#" != 0 ] || { ended busy 0 && told busy 'every rented machine is busy' && last busy GREEN && [ "$(wc -l < "$t/busy.tries")" -eq 2 ]; say $? "a check that finds every machine busy waits and asks again" busy; }
 [ "$#" != 0 ] || { ended starting 0 && told starting '1 green on a rented machine'; say $? "a machine that is being started may take longer than that" starting; }
 
