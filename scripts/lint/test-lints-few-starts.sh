@@ -35,14 +35,15 @@ few() {
     : > "$t/started"
     PATH="$t/bin:$PATH" bash "$root/$name" "${@:3}" > "$t/out" 2>&1 || { echo "FAIL $name is not clean"; sed 's/^/    /' "$t/out"; bad=1; return; }
     n=$(wc -l < "$t/started")
-    if [ "$n" -le "$limit" ]; then echo "PASS $name starts few programs"; else
-        echo "FAIL $name starts $n programs for 90 files and 30 commits, at most $limit"
+    if [ "$n" -gt 0 ] && [ "$n" -le "$limit" ]; then echo "PASS $name starts few programs"; else
+        echo "FAIL $name starts $n programs for 90 files and 30 commits, at least 1 and at most $limit"
         sort "$t/started" | uniq -c
         bad=1
     fi
 }
 changed=()
 while IFS= read -r f; do changed+=("$f"); done < <(git diff --name-only main~30)
+[ "${#changed[@]}" -eq 90 ] || { echo "the sample holds ${#changed[@]} changed files, not 90" >&2; exit 2; }
 few 40 scripts/lint/check-new-ticket-ids.sh --range main~30
 few 40 scripts/lint/check-new-comments.sh --range main~30
 few 40 scripts/lint/skill-lint.sh --changed main~30..HEAD

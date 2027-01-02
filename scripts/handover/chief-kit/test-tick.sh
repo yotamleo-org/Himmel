@@ -149,7 +149,7 @@ idle_held_cases() (
     cat > "$W/idle-wake/tick.sh" <<'STUB'
 #!/usr/bin/env bash
 n="$(cat "$IDLE_WAKE/count")"
-[ "$n" -lt 4 ] || exit 1
+[ "$n" -lt 4 ] || { : > "$IDLE_WAKE/after"; exit 1; }
 n=$((n + 1))
 printf '%s\n' "$n" > "$IDLE_WAKE/count"
 sed -n "${n}p" "$IDLE_WAKE/samples"
@@ -162,13 +162,15 @@ STUB
     export CHIEF_WAIT_DISPATCH="$IDLE_WAKE/missing" CHIEF_WAIT_BUDGET="$IDLE_WAKE/off.sh"
     export WAIT_SWEEP_CMD="$IDLE_WAKE/off.sh" WAIT_FOCUS_CMD="$IDLE_WAKE/off.sh"
     export HOUSEKEEPING_DIGEST_SECS=0
-    timeout -k 1 10 bash "$HERE/chief-wait.sh" "$IDLE_WAKE/consoles/chief.md" --workers N61.md > "$IDLE_WAKE/wake" 2> "$IDLE_WAKE/err"
+    timeout -k 1 30 bash "$HERE/chief-wait.sh" "$IDLE_WAKE/consoles/chief.md" --workers N61.md > "$IDLE_WAKE/wake" 2> "$IDLE_WAKE/err"
     rc=$?
     [ "$rc" -eq 0 ] && pass 'idle transition wakes the waiter' || fail "idle transition did not wake the waiter (rc $rc)"
     contains 'the wake names the worker state change' "$(cat "$IDLE_WAKE/wake")" 'WAKE tick changed=workers usage=PROCEED'
-    timeout -k 1 2 bash "$HERE/chief-wait.sh" "$IDLE_WAKE/consoles/chief.md" --workers N61.md >> "$IDLE_WAKE/wake" 2>> "$IDLE_WAKE/err"
-    rc=$?
-    [ "$rc" -eq 124 ] && pass 'unchanged idle state keeps the re-armed waiter silent' || fail "idle re-arm unexpectedly exited (rc $rc)"
+    bash "$HERE/chief-wait.sh" "$IDLE_WAKE/consoles/chief.md" --workers N61.md >> "$IDLE_WAKE/wake" 2>> "$IDLE_WAKE/err" &
+    rearm=$! i=0
+    while [ "$i" -lt 300 ] && [ ! -e "$IDLE_WAKE/after" ] && kill -0 "$rearm" 2>/dev/null; do sleep 0.1; i=$((i + 1)); done
+    if [ -e "$IDLE_WAKE/after" ] && kill -0 "$rearm" 2>/dev/null; then pass 'unchanged idle state keeps the re-armed waiter silent'; else fail 'the re-armed waiter ended or took no sample after the idle ones'; fi
+    kill "$rearm" 2>/dev/null; wait "$rearm" 2>/dev/null
     wakes="$(grep -c '^WAKE ' "$IDLE_WAKE/wake")"
     [ "$wakes" = 1 ] && [ "$(cat "$IDLE_WAKE/count")" = 4 ] && pass 'one wake over three idle ticks' || fail "expected one wake over three idle ticks, got $wakes wakes"
     rm -f "$TICK_PROJECTS_DIR/p/idle.jsonl"
@@ -336,7 +338,7 @@ STUB
     prune_snap="$state/tick-wt-prs-$(printf '%s' "$(cd "$repo/.git" && pwd -P)" | cksum | cut -d' ' -f1)"
     prune_tick() {
         (cd "$repo" && PATH="$bin:$PATH" FORGE=github bash scripts/worktree.sh pr-cache > "$prune_snap.new" && mv "$prune_snap.new" "$prune_snap") || exit 1
-        PATH="$bin:$PATH" REPO="$repo" TICK_STATE_DIR="$state" TOKEN='' WORKERS='' DOC='' \
+        PATH="$bin:$PATH" REPO="$repo" TICK_STATE_DIR="$state" HIMMEL_QUOTA_DIR="$state/quota" TOKEN='' WORKERS='' DOC='' \
             FORGE=github WORKTREE_ORPHAN_HOURS=0 bash "$SUT" 2>/dev/null
     }
     out="$(prune_tick)"
