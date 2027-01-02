@@ -1141,8 +1141,7 @@ for dly in 0.3 0.6 0.9 1.2; do
     --results "$TMP/pair-t10b.jsonl" --no-ledger --critics codex >"$TMP/pair-t10b.txt" 2>&1 &
   waitfile "$TMP/t10b.pid"
   sleep "$dly"
-  kill -TERM "$(cat "$TMP/t10b.pid")"
-  waitfile "$TMP/t10b.pid.rc" 400
+  stop_run TERM "$TMP/t10b.pid" 400
   sleeps=(); for sf in "$hd"/sleep-*; do [ ! -s "$sf" ] || sleeps+=("$(cat "$sf")"); done
   eq "jobs T10b: TERM $dly s after the paired parent starts leaves no critic sleep, no row and no worktree" \
     "$(cat "$TMP/t10b.pid.rc" 2>/dev/null):$(gone ${sleeps[@]+"${sleeps[@]}"} && echo gone || echo alive):$([ -e "$TMP/pair-t10b.jsonl" ] && echo row || echo none):$(git -C "$RP" worktree list | wc -l | tr -d ' ')" "143:gone:none:1"
@@ -1154,8 +1153,7 @@ STUB_STORM_DIR="$sd" REVIEW_PANEL_ADMIT_BACKOFF_SECS=0 REVIEW_PANEL_CMD='' REVIE
 for sf in base-case-01 base-case-02 head-case-01 head-case-02; do waitfile "$sd/pids-$sf"; done
 waitfile "$TMP/t10s.pid"
 sleep 0.3
-kill -TERM "$(cat "$TMP/t10s.pid")"
-waitfile "$TMP/t10s.pid.rc" 400
+stop_run TERM "$TMP/t10s.pid" 400
 storm=(); for sf in "$sd"/pids-*; do while read -r sp; do [ -z "$sp" ] || storm+=("$sp"); done < "$sf"; done
 eq "jobs T10b: a critic that keeps starting timeout groups leaves none of them behind when the paired parent is TERMed" \
   "$(cat "$TMP/t10s.pid.rc" 2>/dev/null):$(gone ${storm[@]+"${storm[@]}"} && echo gone || echo alive):$([ -e "$TMP/pair-t10s.jsonl" ] && echo row || echo none):$(git -C "$RP" worktree list | wc -l | tr -d ' ')" "143:gone:none:1"
@@ -1192,8 +1190,7 @@ STUB_HANG_DIR="$TMP/hang10" REVIEW_PANEL_ADMIT_BACKOFF_SECS=0 REVIEW_PANEL_CMD='
   --results "$TMP/pair-t10.jsonl" --no-ledger --critics codex >"$TMP/pair-t10.txt" 2>&1 &
 for sf in base-case-01 base-case-02 head-case-01 head-case-02; do waitfile "$TMP/hang10/sleep-$sf"; done
 waitfile "$TMP/t10.pid"
-kill -TERM "$(cat "$TMP/t10.pid")"
-waitfile "$TMP/t10.pid.rc" 400
+stop_run TERM "$TMP/t10.pid" 400
 eq "jobs T10: TERM to the paired parent leaves no critic sleep, no row and no worktree, and exits 143" \
   "$(cat "$TMP/t10.pid.rc" 2>/dev/null):$(gone "$(cat "$TMP/hang10/sleep-base-case-01")" "$(cat "$TMP/hang10/sleep-base-case-02")" "$(cat "$TMP/hang10/sleep-head-case-01")" "$(cat "$TMP/hang10/sleep-head-case-02")" && echo gone || echo alive):$([ -e "$TMP/pair-t10.jsonl" ] && echo row || echo none):$(git -C "$RP" worktree list | wc -l | tr -d ' ')" "143:gone:none:1"
 rp checkout -q "$PH"

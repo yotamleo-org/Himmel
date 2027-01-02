@@ -74,6 +74,15 @@ for k in sys.argv[2].split("/"): v=v.get(k) if isinstance(v,dict) else None
 print(json.dumps(v, sort_keys=True) if isinstance(v,(dict,list,bool)) or v is None else v)' "$1/run-manifest.json" "$2" 2>&1; }
 waitfile() { local i=0; while [ ! -s "$1" ] && [ "$i" -lt "${2:-300}" ]; do sleep 0.1; i=$((i + 1)); done; [ -s "$1" ]; }
 gone() { local i=0 p alive; for p in "$@"; do [ -n "$p" ] || return 1; done; while [ "$i" -lt 150 ]; do alive=0; for p in "$@"; do kill -0 "$p" 2>/dev/null && alive=1; done; [ "$alive" = 0 ] && return 0; sleep 0.1; i=$((i + 1)); done; return 1; }
+stop_run() {
+  local try
+  for try in 1 2; do
+    kill -"$1" "$(cat "$2")"
+    waitfile "$2.rc" "$3" && return 0
+    echo "  $1 number $try: $(basename "$2") has not ended after $(($3 / 10)) s"
+  done
+  return 1
+}
 spawner() {
   cat > "$1" <<'EOF'
 import signal, subprocess, sys

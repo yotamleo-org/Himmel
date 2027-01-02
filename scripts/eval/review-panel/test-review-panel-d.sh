@@ -207,8 +207,7 @@ for sig in TERM INT; do
   n9="t9-$sig"; jstate "$n9" hang
   jspawn "$n9" "$JD/$n9.pid" --only case-01,case-02 --jobs 2
   waitfile "$JD/$n9/sleep-case-01"; waitfile "$JD/$n9/sleep-case-02"; waitfile "$JD/$n9.pid"
-  kill -"$sig" "$(cat "$JD/$n9.pid")"
-  waitfile "$JD/$n9.pid.rc" 300
+  stop_run "$sig" "$JD/$n9.pid" 300
   want=143; [ "$sig" = INT ] && want=130
   eq "jobs T9: $sig to run.sh leaves no critic sleep alive and exits $want" \
     "$(cat "$JD/$n9.pid.rc" 2>/dev/null):$(gone "$(cat "$JD/$n9/sleep-case-01")" "$(cat "$JD/$n9/sleep-case-02")" && echo gone || echo alive)" "$want:gone"
@@ -216,8 +215,7 @@ done
 jstate t9c stubborn
 jspawn t9c "$JD/t9c.pid" --only case-01,case-02 --jobs 2
 waitfile "$JD/t9c/stubborn-case-01"; waitfile "$JD/t9c/stubborn-case-02"; waitfile "$JD/t9c.pid"
-kill -TERM "$(cat "$JD/t9c.pid")"
-waitfile "$JD/t9c.pid.rc" 400
+stop_run TERM "$JD/t9c.pid" 400
 eq "jobs T9c: a child that ignores TERM under a parent that dies is killed too" \
   "$(cat "$JD/t9c.pid.rc" 2>/dev/null):$(gone "$(cat "$JD/t9c/stubborn-case-01")" "$(cat "$JD/t9c/stubborn-case-02")" && echo gone || echo alive)" "143:gone"
 for f in "$JD"/t9c/stubborn-case-0?; do [ ! -s "$f" ] || kill -KILL "$(cat "$f")" 2>/dev/null; done
