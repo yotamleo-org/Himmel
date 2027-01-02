@@ -6,7 +6,7 @@ import { homedir, tmpdir } from "node:os";
 import { currentNs, hostNsFile } from "../jira/src/release/fence-ancestry";
 import { appendLine, appendOutboxLine, atomicWrite, bridgeRoot, chatSession, ensureSession, openChat, settleModes, readMeta, writeMeta, sessionDir, readNewLines, peekNewLines, commitCursorPos, repairCursorBeyondEof, truncateFullyConsumed, rotateConsumedLedger, type Meta, type OnCursorReset } from "./bus";
 import { classify, isTicketKey, type Route } from "./router";
-import { ROUTE_GROUPS, groupChat } from "./routes";
+import { ROUTE_GROUPS, groupChat, readBotProject, type BotProject } from "./routes";
 import { routeToConsole, routeApprove, staleConsoleCommand, consoleReplyTarget, consoleInboxPath, rememberSent, indexOwedReceipt, sentSince, owedSendReceipt, owedReceiptSnapshot, withOwedOutboxLock, makeChiefTap, sendWaiting, noteLockdown, kindChat, readRoutes, loadClassTable, resolveKind, spoolMonitor, type OwedReceipt, type ConsoleRouteGate, type ConsoleReplyFn } from "./chief-route";
 import { dispatchReplyChat, dispatchChiefInbox, dispatchClip, refuseProfile, replyGroupOf, spawnClip, toDefaultChief, type ClipRun, type ReplyChatDeps } from "./reply-chat";
 import { archiveOldContext, capNote, contextBlock, forwardPath, loadProfiles, profileFor, recordTurns, takeForwards, UNPROFILED_TURNS, type Profile, type Turn } from "./profiles";
@@ -1210,7 +1210,7 @@ async function resolveTelegramProfileSettings(cwd: string, lanesDir: string): Pr
   return settings === null ? undefined : JSON.stringify(settings);
 }
 
-export type ProfileRunDeps = { profileOf?: (chat: number | null) => Profile | null; preflight?: () => Promise<string> };
+export type ProfileRunDeps = { profileOf?: (chat: number | null) => Profile | null; preflight?: () => Promise<string>; project?: () => BotProject };
 type ProfileRun = { profile: Profile | null; memory?: boolean; skip: boolean; ctx?: PromptContext; outboxBefore: number; startedAt: number; inTurns: Turn[]; operatorWords: string[] };
 
 async function prepareProfileRun(root: string, sd: string, session: string, chat: number | null, deps: ProfileRunDeps): Promise<ProfileRun> {
@@ -1302,6 +1302,13 @@ function runTarget(session: string, parked: Awaited<ReturnType<typeof readMeta>>
   return { sessionCwd, permissionMode, extraEnv, filingVault, routedCwd };
 }
 
+function privateProject(session: string, chat: number | null, legacy: boolean, access: Access | null | undefined, read?: () => BotProject): BotProject {
+  const found = chat !== null && chat === operatorChatId(access) && !isTicketKey(session) ? read?.() : undefined;
+  const project = found?.path && legacy ? { path: null, problem: "this chat is listed in telegram.bridgeLegacyChats, where nothing keeps the project read-only" } : found;
+  if (project?.problem) logRedacted(`[poller] telegram.project not used for ${session}: ${project.problem}`);
+  return project ?? { path: null, problem: null };
+}
+
 export function makeRunFn(root: string, repoCwd: string, runImpl: (prompt: string, cwd: string, permissionMode?: PermissionMode, lane?: undefined, modelOverride?: string, settings?: string, observe?: RunObserver, extraEnv?: Record<string, string>, mcpConfig?: string, bridgeSpawn?: BridgeSpawn) => Promise<RunResult> = runSession, deadlineMs: number = RUN_DEADLINE_MS, notify?: NotifyFn, maxRetries: number = MAX_RETRIES, vaultFor?: VaultForFn, isHeld: (s: string) => boolean = () => false, cwdFor?: CwdForFn, lanesDir: string = join(REPO_ROOT, "scripts", "lanes"), access?: Access | null, legacyFor: (chat: number | null) => boolean = isLegacyBridgeChat, profileRun: ProfileRunDeps = {}): RunFn {
   const retryAt = () => new Date(Date.now() + RETRY_MS).toISOString();
   const noticed = new Set<string>();
@@ -1347,13 +1354,16 @@ export function makeRunFn(root: string, repoCwd: string, runImpl: (prompt: strin
     if (existsSync(join(sd, "stop"))) { await settleStopped(); return; }
     const isTicket = isTicketKey(session);
     if (isTicket && !(await pendingHasOperatorLine(sd, 0))) return;
-    const { sessionCwd, permissionMode, extraEnv, filingVault, routedCwd } = runTarget(session, parked, repoCwd, vaultFor, cwdFor, access);
+    const chat = parked?.chat_id ?? null;
+    const legacy = legacyFor(chat);
+    const project = privateProject(session, chat, legacy, access, profileRun.project);
+    const { sessionCwd, permissionMode, extraEnv, filingVault, routedCwd } = project.path
+      ? { sessionCwd: project.path, permissionMode: "dontAsk" as const, extraEnv: undefined, filingVault: null, routedCwd: project.path }
+      : runTarget(session, parked, repoCwd, vaultFor, cwdFor, access);
     const paths: BusPaths = { inbox: join(sd, "inbox.pending.jsonl"), outbox: join(sd, "outbox.jsonl"), context: join(sd, "context.md"), cwd: repoCwd, sessionCwd };
     const settings = await resolveTelegramProfileSettings(sessionCwd, lanesDir);
     const mcpConfig = await resolveTelegramMcpConfig(repoCwd, lanesDir);
-    const chat = parked?.chat_id ?? null;
     const pr = await prepareProfileRun(root, sd, session, chat, profileRun);
-    const legacy = legacyFor(chat);
     const spawnMode = legacy && permissionMode === "dontAsk" ? "bypassPermissions" : permissionMode;
     if (lockedNow(root)) return;
     let lockedAtSpawn = false;
@@ -1370,7 +1380,7 @@ export function makeRunFn(root: string, repoCwd: string, runImpl: (prompt: strin
       const releaseWrite = chat !== null && chat === operatorChatId(access) && await pendingAllOperator(sd);
       if (lockedNow(root)) { lockedAtSpawn = true; return { code: 0, capped: false, pid: 0, tail: "locked, reset at the station" }; }
       const bridgeSpawn: BridgeSpawn = { session, chat, routed: !!routedCwd, releaseWrite, legacy, profile: pr.profile ?? undefined };
-      return withDeadline(runImpl(buildPrompt(session, paths, filingVault, !!routedCwd, parked?.chat_id, pr.ctx), sessionCwd, spawnMode, undefined, modelOverride, settings, { cancelReason }, { ...(extraEnv ?? {}), HIMMEL_BRIDGE_CHAT: String(chat ?? ""), ...(legacy ? { HIMMEL_BRIDGE_LEGACY: "1" } : {}) }, mcpConfig, bridgeSpawn), deadlineMs);
+      return withDeadline(runImpl(buildPrompt(session, paths, filingVault, !!routedCwd, parked?.chat_id, pr.ctx, project.problem), sessionCwd, spawnMode, undefined, modelOverride, settings, { cancelReason }, { ...(extraEnv ?? {}), HIMMEL_BRIDGE_CHAT: String(chat ?? ""), ...(legacy ? { HIMMEL_BRIDGE_LEGACY: "1" } : {}) }, mcpConfig, bridgeSpawn), deadlineMs);
     }, undefined, retryAt);
     const logHead = `[${new Date().toISOString()}] session=${session} code=${res.code} capped=${res.capped} blocked=${res.blocked ?? false} pid=${res.pid}\n`;
     await atomicWrite(join(sd, "run.log"), logHead + (res.tail ?? "(no output captured — run hung or was killed at the deadline)") + "\n");
@@ -1880,7 +1890,7 @@ export async function main(): Promise<void> {
   let isHeldRef: (s: string) => boolean = () => false;
   const profiles = loadProfiles();
   const profileOf = (chat: number | null) => profileFor(chat, access, readRoutes(), profiles);
-  const runFn = makeRunFn(root, repoCwd, undefined, undefined, notify, undefined, vaultFor, (s) => isHeldRef(s), cwdFor, undefined, access, undefined, { profileOf, preflight: usagePreflight });
+  const runFn = makeRunFn(root, repoCwd, undefined, undefined, notify, undefined, vaultFor, (s) => isHeldRef(s), cwdFor, undefined, access, undefined, { profileOf, preflight: usagePreflight, project: readBotProject });
   const repeatedFailureAlert = makeRepeatedFailureAlert(root, () => operatorChatId(access), kindChat);
   const dispatch = makeDispatcher(runFn, undefined, repeatedFailureAlert);
   await reconcile(root, isAlive);

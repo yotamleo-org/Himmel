@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """pty-run.py <seconds> <cmd>...: run <cmd> on a terminal, pass on its output and exit code, exit 124 on timeout.
 
-pty.spawn never returns on macOS's own python3 3.9 once the output ends.
+pty.spawn never returns on macOS's own python3 3.9 once the output ends. PTY_INPUT is typed into the terminal first.
 """
 import os
 import pty
@@ -13,6 +13,7 @@ cmd = sys.argv[2:]
 pid, fd = pty.fork()
 if pid == 0:
     os.execvp(cmd[0], cmd)
+os.write(fd, os.environ.get("PTY_INPUT", "").encode())
 
 
 def expired(*_):

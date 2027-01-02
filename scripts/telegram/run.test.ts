@@ -770,6 +770,21 @@ test("T16 (judge item c): a routed spawn gets no release folder and no arm exclu
   } finally { f.cleanup(); }
 });
 
+test("telegram.project: the private chat is told it only reads the project, and the envelope holds it to that without a hook in the project", () => {
+  expect(buildPrompt("__chat__", { inbox: "i", outbox: "o", context: "c", cwd: "/r", sessionCwd: "/shop" }, null, true)).toContain("You can read that folder but not change it");
+  const f = envelopeFixture();
+  try {
+    mkdirSync(f.p("shop/src"), { recursive: true });
+    const s = envOf(buildRunArgs("p", "dontAsk", MODEL, undefined, undefined, { spawn: { ...DM, routed: true }, cwd: f.p("shop"), seams: f.seams }).cmd);
+    for (const w of ["shop/src/a.ts", "shop/CLAUDE.md", "shop/.git/config"]) {
+      expect(editable(s, f.p(w)), `Edit ${w}`).toBe(false);
+      expect(bashWritable(s, f.p(w)), `Bash ${w}`).toBe(false);
+    }
+    expect(s.sandbox.filesystem.denyWrite).toContain(f.p("shop"));
+    expect(editable(s, f.p("bridge/sessions/__chat__/outbox.jsonl"))).toBe(true);
+  } finally { f.cleanup(); }
+});
+
 test("T16: a symlinked root refuses the spawn", () => {
   const f = envelopeFixture();
   try {

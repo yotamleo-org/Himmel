@@ -1555,6 +1555,58 @@ test("T19 (e, f): a legacy chat spawns bypassPermissions with the legacy flag; a
   expect(seen["-61"]).toEqual({ mode: "dontAsk", extraEnv: { HIMMEL_BRIDGE_CHAT: "-61" }, legacy: false });
 });
 
+const projectRun = (r: string, runImpl: any, path: string | null, problem: string | null = null, legacy = false) =>
+  makeRunFn(r, "/repo", runImpl, 5000, undefined, 3, () => "/luna", undefined, () => null, undefined, { allowFrom: ["42", "43"] }, () => legacy, { project: () => ({ path, problem }) });
+test("makeRunFn: the operator's private chat runs in telegram.project, read-only, before the default vault; no other session follows it", async () => {
+  const r = root();
+  const shop = mk("bot-project-");
+  const { seen, runImpl } = spawnSpy();
+  const run = projectRun(r, runImpl, shop);
+  await seedChat(r, "__chat__", 42); await run("__chat__");
+  expect(seen.cwd).toBe(shop);
+  expect(seen.mode).toBe("dontAsk");
+  expect(seen.prompt).toContain("not change it");
+  expect(seen.prompt).not.toContain("into the Obsidian vault");
+  for (const [session, chat] of [["group_-99", -99], ["chat_43", 43], [k(1), 42]] as const) {
+    await seedChat(r, session, chat);
+    await appendLine(join(sessionDir(r, session), "inbox.jsonl"), JSON.stringify({ text: "and?", operator: true }));
+    seen.cwd = "";
+    await run(session);
+    expect(seen.cwd, session).toBe("/luna");
+  }
+});
+
+test("telegram.project: a message from anybody but the operator starts nothing in that folder", async () => {
+  const shop = mk("bot-project-");
+  const access = { allowFrom: ["42", "43"], groups: { "-99": { allowFrom: [] } } };
+  const send = async (from: number, chat: number) => {
+    const r = root();
+    const cwds: string[] = [];
+    let reads = 0;
+    const runImpl = async (_prompt: string, cwd: string) => { cwds.push(cwd); return { code: 0, capped: false, pid: 1 }; };
+    const run = makeRunFn(r, "/repo", runImpl, 5000, undefined, 3, () => null, undefined, () => null, undefined, access, () => false, { project: () => { reads++; return { path: shop, problem: null }; } });
+    await ingestUpdates(r, [{ update_id: 1, message: { message_id: 1, from: { id: from }, chat: { id: chat }, date: 1, text: "what does the shop do?" } }], makeAllow(access));
+    await ingestBatch(r, (rec) => handleInbound(r, rec, async (s) => { await run(s); }, undefined, (f, c, s) => isOperatorIdentity(access, f, c, s)));
+    return { cwds, reads };
+  };
+  expect(await send(42, 42)).toEqual({ cwds: [shop], reads: 1 });
+  expect(await send(99, 99)).toEqual({ cwds: [], reads: 0 });
+  expect(await send(43, 43)).toEqual({ cwds: ["/repo"], reads: 0 });
+  expect(await send(99, -99)).toEqual({ cwds: ["/repo"], reads: 0 });
+  expect(await send(42, -99)).toEqual({ cwds: ["/repo"], reads: 0 });
+});
+
+test("makeRunFn: a telegram.project that cannot be used, and one for a legacy chat, run as before and the answer says so", async () => {
+  for (const [path, problem, legacy, why] of [[null, "/gone is not there", false, "/gone is not there"], [flooredRepo, null, true, "bridgeLegacyChats"]] as const) {
+    const r = root(); await seedChat(r, "__chat__", 42);
+    const { seen, runImpl } = spawnSpy();
+    await projectRun(r, runImpl, path, problem, legacy)("__chat__");
+    expect(seen.cwd).toBe("/luna");
+    expect(seen.prompt).toContain("into the Obsidian vault");
+    expect(seen.prompt).toContain(why);
+  }
+});
+
 test("makeRunFn: an unrouted chat keeps repoCwd, no permission mode, no markers", async () => {
   const r = root(); await seedChat(r, "group_-99", -99);
   const { seen, runImpl } = spawnSpy();

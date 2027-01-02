@@ -1,9 +1,10 @@
 import { expect, test } from "bun:test";
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PROFILE_NAMES } from "./profiles";
-import { CHAT_KEYS, discoverText, getChat, groupChat, matchKey, ping, readRoutes, routeRows, seenIds, showText, type ChatInfo, type Routes } from "./routes";
+import { CHAT_KEYS, discoverText, getChat, groupChat, matchKey, ping, readBotProject, readRoutes, routeRows, seenIds, showText, type ChatInfo, type Routes } from "./routes";
 
 const DM = 7;
 const dir = () => mkdtempSync(join(tmpdir(), "routes-"));
@@ -31,6 +32,46 @@ test("docs/setup/telegram.example.json is the schema readRoutes reads: every cha
     if (e.profile !== undefined) expect(PROFILE_NAMES as readonly unknown[], key).toContain(e.profile);
     expect(routes.chats[key as keyof typeof routes.chats]?.value).toBe(String(e.id));
   }
+});
+
+test("readBotProject: telegram.project names one folder; unset or unreadable is no project, a folder that cannot be used says why", () => {
+  const d = dir();
+  const home = realpathSync(dir());
+  const shop = join(home, "shop");
+  mkdirSync(shop);
+  symlinkSync(shop, join(home, "link"));
+  writeFileSync(join(home, "file"), "");
+  const read = (project: unknown) => { writeFileSync(join(d, "config.json"), JSON.stringify({ telegram: { project } })); return readBotProject(d, home); };
+  expect(readBotProject(d, home)).toEqual({ path: null, problem: null });
+  for (const unset of [undefined, null, ""]) expect(read(unset)).toEqual({ path: null, problem: null });
+  expect(read(shop)).toEqual({ path: shop, problem: null });
+  expect(read(join(home, "link"))).toEqual({ path: shop, problem: null });
+  for (const [bad, why] of [["shop", "full path"], [7, "full path"], [join(home, "gone"), "not there"], [join(home, "file"), "not a folder"], [home, "home folder"], ["/", "home folder"]] as const) {
+    const r = read(bad);
+    expect(r.path, String(bad)).toBeNull();
+    expect(r.problem, String(bad)).toContain(why);
+  }
+  mkdirSync(join(shop, ".claude"));
+  writeFileSync(join(shop, ".claude", "settings.json"), "{ not json");
+  expect(read(shop)).toMatchObject({ path: null, problem: expect.stringContaining("not valid JSON") });
+  const main = join(home, "main");
+  const tree = join(home, "tree");
+  const git = (...a: string[]) => expect(spawnSync("git", ["-C", main, "-c", "user.name=t", "-c", "user.email=t@example.com", ...a]).status, a.join(" ")).toBe(0);
+  mkdirSync(join(main, ".claude"), { recursive: true });
+  git("init", "-q");
+  git("commit", "-q", "--allow-empty", "-m", "start");
+  git("worktree", "add", "-q", tree);
+  expect(read(tree)).toEqual({ path: tree, problem: null });
+  writeFileSync(join(main, ".claude", "settings.local.json"), "{ not json");
+  expect(read(tree)).toMatchObject({ path: null, problem: expect.stringContaining("not valid JSON") });
+  const inner = join(home, "work", "inner");
+  mkdirSync(inner, { recursive: true });
+  expect(read(inner)).toEqual({ path: inner, problem: null });
+  mkdirSync(join(home, "work", ".claude"));
+  writeFileSync(join(home, "work", ".claude", "settings.json"), "{ not json");
+  expect(read(inner)).toMatchObject({ path: null, problem: expect.stringContaining("not valid JSON") });
+  writeFileSync(join(d, "config.json"), "{ not json");
+  expect(readBotProject(d, home)).toEqual({ path: null, problem: null });
 });
 
 test("matchKey names each group from its chat title, and leaves other titles unmatched", () => {

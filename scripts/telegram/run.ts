@@ -2,7 +2,6 @@ import { spawn, spawnSync } from "bun";
 import { randomUUID } from "node:crypto";
 import { killTree, SPAWN_OWN_GROUP } from "../lib/kill-tree.mjs";
 import { isTicketKey } from "./router";
-import { execFileSync } from "node:child_process";
 import { createRequire } from "node:module";
 import { closeSync, constants, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
@@ -13,6 +12,7 @@ import { stationJiraBaseUrl } from "../jira/src/env-file";
 import { hostNsFile } from "../jira/src/release/fence-ancestry";
 import { releaseRoot } from "../jira/src/release/paths";
 import { defaultRoot } from "./bus";
+import { gitDir, projectSettingsFiles } from "./routes";
 import { NOTE_MAX_BYTES, UNPROFILED_TOOLS, type Profile } from "./profiles";
 
 export type PermissionMode = "bypassPermissions" | "dontAsk";
@@ -58,11 +58,6 @@ function canonPath(path: string): string {
 }
 function canonMaybe(path: string): string { try { return canonPath(path); } catch { return path; } }
 
-function gitDir(args: string[], cwd: string): string | null {
-  try {
-    return execFileSync("git", ["-C", cwd, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], env: { ...process.env, GIT_DIR: undefined, GIT_WORK_TREE: undefined } as NodeJS.ProcessEnv }).trim() || null;
-  } catch { return null; }
-}
 function primaryCheckout(): string {
   const common = gitDir(["rev-parse", "--path-format=absolute", "--git-common-dir"], REPO_ROOT);
   if (!common) throw new Error(`bridge envelope: cannot resolve the primary checkout of ${REPO_ROOT}`);
@@ -200,12 +195,8 @@ function sessionWritable(own: string, profile?: Profile): string[] {
 }
 
 function carriedScopes(home: string, configDir: string, cwd: string): any[] {
-  const common = gitDir(["rev-parse", "--path-format=absolute", "--git-common-dir"], cwd);
-  const roots = [cwd, gitDir(["rev-parse", "--show-toplevel"], cwd), common ? dirname(common) : null]
-    .filter((r, i, a): r is string => !!r && a.indexOf(r) === i);
   const userFiles = [join(home, ".claude", "settings.json"), ...(configDir !== join(home, ".claude") ? [join(configDir, "settings.json")] : [])];
-  const projectFiles = roots.flatMap((r) => [join(r, ".claude", "settings.json"), join(r, ".claude", "settings.local.json")]);
-  return [...userFiles, ...projectFiles].map((f) => readJson(f, "the carried scope")).filter(Boolean);
+  return [...userFiles, ...projectSettingsFiles(cwd)].map((f) => readJson(f, "the carried scope")).filter(Boolean);
 }
 
 function mergeCarried(carried: any[], base: any, fileDeny: string[]) {
@@ -306,7 +297,7 @@ export function sessionEnv(extraEnv?: Record<string, string>): Record<string, st
 
 export type BusPaths = { inbox: string; outbox: string; context: string; cwd: string; sessionCwd?: string };
 export type PromptContext = { profile: string; rules: string[]; turns: string; note: string; forward?: string };
-export function buildPrompt(session: string, p: BusPaths, vault?: string | null, cwdRouted = false, chatId?: number, ctx?: PromptContext): string {
+export function buildPrompt(session: string, p: BusPaths, vault?: string | null, cwdRouted = false, chatId?: number, ctx?: PromptContext, projectProblem?: string | null): string {
   const isTicket = isTicketKey(session);
   const isGroup = /^group_-?\d+$/.test(session);
   const job = isTicket
@@ -330,12 +321,14 @@ export function buildPrompt(session: string, p: BusPaths, vault?: string | null,
     ] : [job]),
     ...(cwdRouted ? [
       `When a message carries a "document_path" or an "image_path", READ it and summarize its content in your reply. Do NOT file it anywhere — this is a code-repo session, not a vault.`,
+      ...(isGroup ? [] : [`"The project" or "the code" in a message means the folder you run in. Read its CLAUDE.md or AGENTS.md first if it has one. You can read that folder but not change it; say so when a message asks for a change there.`]),
     ] : vault ? [
       `When a message carries a "document_path" OR an "image_path", and only when that line carries "operator":true, FILE that attachment's content into the Obsidian vault at ${vault} (not just read it): read that vault's _CLAUDE.md first and follow its filing conventions — if the vault has a "medic" skill (or another vault-local filing skill) use it, otherwise use the obsidian-triage plugin's commands. In your reply, confirm what you filed and where.`,
     ] : []),
     ...(isGroup ? [] : [`Acting on Jira tickets for the operator is part of your job: when a "operator":true line asks, run the change yourself rather than offering a command to paste. Use the Jira CLI by its absolute path: \`node ${p.cwd}/scripts/jira/dist/index.js <op>\` (JIRA_PROJECT_KEY comes from the repo .env; --help lists the ops). Creating, editing, commenting, transitioning, assigning, changing priority/labels, attaching, linking and reading tickets is sanctioned, non-destructive work. You may NOT delete tickets (there is no delete op), and do not use \`move\` (it closes the source ticket) or \`project-create\` (admin) unless the operator explicitly asks. When a "operator":true line asks to file a ticket into a version, pass that line's "update_id" as \`--operator-update <update_id>\` and the version as \`--proposed-version <version>\` to \`create\`. When the request spans several messages, name the one line that states the version.`]),
     `Reply to the operator by APPENDING one JSON line {"text":"<your reply>"} per message to ${p.outbox}. That is the only way to reach the operator.${isGroup || (typeof chatId === "number" && chatId < 0) ? "" : ` To send the operator a file (up to 50 MB), put it in ${join(dirname(dirname(dirname(p.outbox))), "outgoing")} and append {"document_path":"<absolute path of that file>","caption":"<optional>"} to the outbox; a path outside that folder is refused. A report goes as .txt, .pdf, .png, .csv or .json, or as plain text; a .html, .htm, .md or .markdown file is refused. A spec or plan page goes only by the chief's send-file (the chief checks its critics first), never by this outbox.`}`,
     ...(ctx ? ctx.rules : []),
+    ...(projectProblem ? [`The project chosen for this chat cannot be used: ${projectProblem}. You run in another folder instead. Begin your reply with one short sentence that says so, and do not answer a question about the project from this folder.`] : []),
     ...(ctx?.forward ? [`The forward file is ${ctx.forward}.`] : []),
     `Do NOT poll Telegram yourself and do NOT open a --channels session.`,
     ctx

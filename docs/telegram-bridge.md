@@ -67,6 +67,29 @@ allowlisted-operator check; see the auto-action docs in
 for what's enabled and how it's authorized. A forwarded message can never
 trigger one of these commands.
 
+### The bot knows your project
+
+By default your private chat with the bot runs in Himmel's own folder, or in the vault you set as
+`defaultVault`. To ask about your own code, name one project:
+
+```bash
+himmelctl config set telegram.project /full/path/to/your/project
+```
+
+Run it in your own terminal: an agent cannot change it. The command says what follows from it and writes
+only after your yes. It counts from the next message, without a restart.
+
+The bot itself only reads. Commands this project starts by itself in Claude Code (hooks) run here too, and its environment settings count.
+Claude Code asks whether you trust a folder when you open it for the first time; the bot has no such
+question, so your yes is the answer. Pick only a project you trust.
+
+- While a project is set, the bot files nothing into your vault from this chat.
+- It is one project for this computer and only for your private chat. Groups do not follow it, and a
+  project's own files cannot set it.
+- If the folder is gone, holds your whole home folder, or has settings that cannot be read, the chat runs
+  as before and the answer says why. The same holds for a chat in `telegram.bridgeLegacyChats`.
+- Back to before: `himmelctl config reset telegram.project`.
+
 <a id="messaging-a-running-chief"></a>
 
 ## Messaging a running chief
