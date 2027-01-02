@@ -2354,7 +2354,10 @@ P66="$T/row66"
 mkdir -p "$P66/scripts/hooks" "$P66/marketplace/plugins/himmel-ops/hooks"
 S66="$P66/scripts/hooks/shim-hook.sh"
 SRC66="$P66/marketplace/plugins/himmel-ops/hooks/shim-hook.sh"
-printf '#!/usr/bin/env bash\n. "${BASH_SOURCE[0]%%/*}/../../marketplace/plugins/himmel-ops/hooks/shim-hook.sh"\n' > "$S66"
+cat > "$S66" <<'SHIM'
+#!/usr/bin/env bash
+. "${BASH_SOURCE[0]%/*}/../../marketplace/plugins/himmel-ops/hooks/shim-hook.sh"
+SHIM
 printf '#!/usr/bin/env bash\nexit 0\n' > "$SRC66"
 chmod +x "$S66" "$SRC66"
 git -C "$P66" init -q

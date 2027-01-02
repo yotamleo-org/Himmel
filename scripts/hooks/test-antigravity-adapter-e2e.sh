@@ -1809,9 +1809,7 @@ mkdir -p "$TMP/primary-stub/scripts"
 for e in "$REPO"/scripts/*; do [ "${e##*/}" = hooks ] || ln -s "$e" "$TMP/primary-stub/scripts/${e##*/}"; done
 cp -R "$REPO/scripts/hooks" "$TMP/primary-stub/scripts/hooks"
 mkdir -p "$TMP/primary-stub/.git"
-for h in check-update-available.sh; do
-    printf '#!/usr/bin/env bash\nprintf "%%s\\n" %s >> "%s"\nexit 0\n' "$h" "$TMP/dirty-primary.log" > "$TMP/primary-stub/scripts/hooks/$h"
-done
+printf '#!/usr/bin/env bash\necho check-update-available.sh >> "%s"\nexit 0\n' "$TMP/dirty-primary.log" > "$TMP/primary-stub/scripts/hooks/check-update-available.sh"
 STUB_ENV=(HIMMEL_ANTIGRAVITY_PROJECT_DIR="$TMP/primary-stub" HIMMEL_HOOK_INTEGRITY_DIR="$TMP/integrity-stub")
 run_adapter "$(jq -c --arg c "$SCRATCH" '.cwd = $c | .workspacePaths = [$c] | .toolCall.id = "call-11b-scratch"' "$FIX/post-run-command.json")" "${STUB_ENV[@]}" >/dev/null
 run_adapter "$(jq -c --arg c "$SCRATCH" '.cwd = $c | .workspacePaths = [$c]' "$FIX/session-start.json")" "${STUB_ENV[@]}" >/dev/null
