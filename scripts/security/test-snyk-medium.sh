@@ -127,6 +127,7 @@ echo '{"verdict":"harmless","reason":"The value is one of two fixed names."}' > 
 for what in "echo x > src/more.js; git add src/more.js" "sed -i.bak /old-1/d scripts/security/snyk-code-triage.tsv; git add scripts/security/snyk-code-triage.tsv" \
     "sed -i.bak s/id-1/id-2/ scripts/security/snyk-code-triage.tsv; git add scripts/security/snyk-code-triage.tsv" "sed -i.bak s/r.Cmd/r_Cmd/ scripts/security/snyk-code-triage.tsv; git add scripts/security/snyk-code-triage.tsv"; do
     fresh
+    mkdir -p .git/hooks
     printf '#!/usr/bin/env bash\n%s\n' "$what" > .git/hooks/pre-commit; chmod +x .git/hooks/pre-commit
     night
     check "a commit that does more is not sent, and it rings: ${what%%;*}" "1 snyk-scan list-change-refused; 0 " "$rc $(alerts) $(count created) $(pushed)"
