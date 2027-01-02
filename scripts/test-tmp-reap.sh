@@ -1003,13 +1003,17 @@ for n in $NEW; do
 done
 exists "26. an old file a process holds open is kept" "$ROOT/status-drift-state.held"
 kill "$HOLD26" 2>/dev/null
-fresh_disk plugin-profiles-cachebust-aB3xYz
+MARK=himmel-inject-initiative-0f8b3c1e-5d2a-4c77-9a10-2b6e4d8f1a35
+fresh_disk plugin-profiles-cachebust-aB3xYz "$MARK"
 chmod 700 "$DK/plugin-profiles-cachebust-aB3xYz"
+mkdir "$DK/himmel-inject-initiative-young"
 for n in jira-nudge-payload telegram-session-end-payload gh-read; do
     printf 'x\n' > "$DK/$n.aB3xYz"; old "$DK/$n.aB3xYz"; printf 'x\n' > "$DK/$n.young1"
 done
 TMP_REAP_REPO="$WR" dreap --apply >/dev/null
 absent "26. disk root: a left-behind copy of the poller is reaped" "$DK/plugin-profiles-cachebust-aB3xYz"
+absent "26. disk root: the marker folder of an old session is reaped" "$DK/$MARK"
+exists "26. disk root: the marker folder of a new session is kept" "$DK/himmel-inject-initiative-young"
 for n in jira-nudge-payload telegram-session-end-payload gh-read; do
     absent "26. disk root: a left-behind $n file is reaped" "$DK/$n.aB3xYz"
     exists "26. disk root: a young $n file is kept" "$DK/$n.young1"

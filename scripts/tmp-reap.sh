@@ -798,7 +798,7 @@ disk_sweep() {
                 if shim_dead "$e"; then disk_family_entry "$e"
                 else KEPT=$((KEPT+1)); printf 'KEEP temp-root %s (its codex link works, or it holds something else)\n' "$e"; fi
                 ;;
-            chief-route.*|chief-route-*|poller.*|poller-*|codex-shim.*|trace-lint.*|HIMMEL-*) disk_family_entry "$e" ;;
+            himmel-inject-initiative-*|chief-route.*|chief-route-*|poller.*|poller-*|codex-shim.*|trace-lint.*|HIMMEL-*) disk_family_entry "$e" ;;
             *)
                 made_by_mktemp "$e" || continue
                 if worktree_from_outside "$e"; then KEPT=$((KEPT+1)); printf 'KEEP temp-root %s (a linked worktree of a repository outside it, or that cannot be read)\n' "$e"; continue; fi
@@ -807,7 +807,7 @@ disk_sweep() {
         esac
     done < <(find -H "$DISK_ROOT" -mindepth 1 -maxdepth 1 -user "$(id -u)" \( -name 'run.*' -o -name 'quiet-run-*.log' -o -name 'session.*' \
              -o -type f \( -name 'gh-read.*' -o -name 'jira-nudge-payload.*' -o -name 'telegram-session-end-payload.*' \) \
-             -o -name 'chief-route.*' -o -name 'chief-route-*' -o -name 'poller.*' -o -name 'poller-*' \
+             -o -type d -name 'himmel-inject-initiative-*' -o -name 'chief-route.*' -o -name 'chief-route-*' -o -name 'poller.*' -o -name 'poller-*' \
              -o -name 'codex-shim.*' -o -name 'codex-shim-*' -o -name 'trace-lint.*' -o -name 'HIMMEL-*' \
              -o -name 'impacted-suites.*' -o -name 'fast-local' -o -name 'tree-logs' \
              -o -type d \( -perm 700 -o -perm 2700 \) \( -false ${DISK_FAMS[@]+"${DISK_FAMS[@]}"} \) \) -print0 2>/dev/null)
