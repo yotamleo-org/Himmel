@@ -10,7 +10,6 @@ const START = [
   { name: 'new', does: 'try', words: 'Does it add something that stands on its own and has never run here before?', help: 'yes: a new screen, a background job, a first connection to a service. no: one more field or option' },
 ];
 
-// Answered in words, and only asked when a program finds that they fit (fits.mjs).
 const ONLY_WHEN = [
   { name: 'often', inWords: true, only: 'runs', words: 'How often does this run, and what does it start each time?', help: 'each piece is fine, together they started 1,300 programs a second. Too much: name the one place that does it once for all' },
   { name: 'nearest', inWords: true, words: 'What does nearly the same today, and why is that one not extended?', help: 'two people empty the same letter box. None: say where you looked' },

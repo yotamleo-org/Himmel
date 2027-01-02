@@ -47,7 +47,6 @@ function options(names) {
   return o;
 }
 
-// "no, read: src/save.js:12" -> the answer and what it rests on; of --basis the ground is the answer
 function answerTo(q, o) {
   const given = o[q.name]?.trim() ?? '';
   const word = /^[a-z]+/i.exec(given)?.[0].toLowerCase();

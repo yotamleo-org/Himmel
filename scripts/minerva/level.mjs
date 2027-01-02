@@ -17,7 +17,6 @@ const PAGE = /\.(html|css|scss|tsx|jsx|vue|svelte)$|(^|\/)(public|site|web|[^/]*
 
 export const isProgram = (path) => !TEST.test(path) && !NO_PROGRAM.test(path);
 
-// raised: the questions answered with yes, each as [the level it can reach, its words]
 export function workLevel({ files, lines, raised = [], limits = LINES }) {
   const program = files.filter(([path]) => isProgram(path));
   const added = program.length && lines !== undefined ? lines : program.reduce((sum, [, n]) => sum + n, 0);
