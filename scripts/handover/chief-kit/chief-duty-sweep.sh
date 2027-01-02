@@ -289,7 +289,7 @@ while IFS=$'\t' read -r label ldoc lane; do
     ask=$(printf '%s\n' "$st" | sed -n 's/^ask //p')
     rd=$(printf '%s\n' "$st" | sed -n 's/^ready //p')
     if [ -n "$ask" ]; then
-        legitems="$legitems$(printf 'DUTY answer-owed %s :: %s is the newest open ask in %s :: next: read %s, then reply by SendMessage, the bus, or t3-send.sh for a t3 lane' "$label" "$ask" "$(basename "$ldoc")" "$(q "$ldoc")")"$'\n'
+        legitems="$legitems$(printf 'DUTY answer-owed %s :: %s is the newest open ask in %s :: next: read %s, then reply by SendMessage, or t3-send.sh for a t3 lane' "$label" "$ask" "$(basename "$ldoc")" "$(q "$ldoc")")"$'\n'
     fi
     [ -n "$rd" ] && [ "$prs_ok" = 1 ] || continue
     pr="${rd%% *}"; head="${rd#* }"
@@ -333,7 +333,7 @@ while IFS=$'\t' read -r label ldoc lane; do
         if [ "$jpage" -lt "$GO_JUDGE_PENDING_STALE_SECS" ]; then
             legitems="$legitems$(printf 'DUTY judge-running %s :: judge %s was dispatched %sm ago :: next: wait for its verdict at this head' "$id" "$jpq" "$((jpage / 60))")"$'\n'
         else
-            legitems="$legitems$(printf 'DUTY judge-stale %s :: judge %s was dispatched %sm ago and has no verdict at %s; auto-go refuses this head until it has one :: next: read the judge'"'"'s return; if it ruled, save that verdict under the id %s (bash %s/verdict-go.sh prints the arguments); else send it out again with one Agent call from: python3 -I %s/gen-judge-brief.py %s --chief %s --dispatch-json' "$id" "$jpq" "$((jpage / 60))" "$(short "$head")" "$jpq" "$(q "$kit")" "$(q "$kit")" "$(q "$jpspec")" "$(q "${CHIEF_SESSION_NAME:-${HIMMEL_BUS_NAME:-chief}}")")"$'\n'
+            legitems="$legitems$(printf 'DUTY judge-stale %s :: judge %s was dispatched %sm ago and has no verdict at %s; auto-go refuses this head until it has one :: next: read the judge'"'"'s return; if it ruled, save that verdict under the id %s (bash %s/verdict-go.sh prints the arguments); else send it out again with one Agent call from: python3 -I %s/gen-judge-brief.py %s --chief %s --dispatch-json' "$id" "$jpq" "$((jpage / 60))" "$(short "$head")" "$jpq" "$(q "$kit")" "$(q "$kit")" "$(q "$jpspec")" "$(q "${CHIEF_SESSION_NAME:-chief}")")"$'\n'
         fi
         continue
     fi

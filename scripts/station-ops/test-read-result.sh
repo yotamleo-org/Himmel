@@ -130,7 +130,7 @@ fresh; head "$NEW"; mkdir -p "$REC"; printf 'reader\tm1\t2\njudge\tm2\tnone\nrea
 printf 'reader\tm1\tjoined from %s; none\njudge\tm2\tjoined from %s; none\n' "${OLD:0:12}" "${OLD:0:12}" > "$T/want"
 is "a pure join carries the answers over, the newest of each" "$(cat "$REC/$NEW")" "$(cat "$T/want")"
 nothing() { is "$1: refused" "$rc" 1; has "$1: the reason" "$out" "$2"; is "$1: nothing is carried over" "$(cat "$REC/$3" 2>/dev/null)" ""; }
-rm "$REC"/*; rr join "$OLD"; nothing "an old version without answers" "has no answer in the record" "$NEW"
+rm "${REC:?}"/*; rr join "$OLD"; nothing "an old version without answers" "has no answer in the record" "$NEW"
 printf 'reader\tm1\tnone\n' > "$REC/$OLD"
 put app.txt $'1\nmine\n3\n4\n5\n6\n7\n8\nmore'; MORE="$(g rev-parse HEAD)"; head "$MORE"; rr join "$OLD"; nothing "one more commit" "is no join with main" "$MORE"
 g checkout -qB hand "$OLD"; g merge -q --no-commit main; echo sneaked > "$W/other.txt"; g add other.txt; g commit -qm join; HAND="$(g rev-parse HEAD)"

@@ -142,6 +142,11 @@ put scripts/other/notes.md "$W"
 lint
 want "LG6 a .md is not scanned" 0
 mkroot
+put scripts/other/ok.sh "echo hi"
+put marketplace/p/LICENSE "MIT License"
+lint
+want "LG6 a plain text file found last does not fail the scan" 0
+mkroot
 put scripts/other/w.sh "$W"
 put scripts/other/ok.sh "echo hi"
 lint "$R/scripts/other/ok.sh"
