@@ -4,9 +4,8 @@
 #
 # WHY: a headed worker parked on the auto-mode dialog keeps a fresh lock heartbeat
 # and reads as busy; the tick's parked= field catches it only on its next poll.
-# This posts ONE line to the owning chief's inbox within seconds, using the
-# existing inbox-send.sh channel (parked-on-prompt.sh / tick parked= stay the
-# poll-side detector; this is the push side).
+# This sends ONE line to the live chief's T3 Code thread within seconds
+# (parked-on-prompt.sh / tick parked= stay the poll-side detector; this is the push side).
 #
 # Fires only for a chief-spawned worker (HIMMEL_CONSOLE_LEG=1 with
 # HIMMEL_CONSOLE_NAME set) on a permission_prompt notification. Debounced per
@@ -16,8 +15,8 @@
 # answer the prompt for the worker (no cross-session approval); it only learns of it.
 #
 # An observability tap: never blocks, always exits 0, fails open.
-# env: HIMMEL_PROMPT_ALERT_DIR (debounce state). The sender is always the
-# inbox-send.sh beside this hook; tests run a copy of the hook next to a stub.
+# env: HIMMEL_PROMPT_ALERT_DIR (debounce state). The sender is always
+# lib/merge-block-alert.sh beside this hook; tests run a copy of the hook next to a stub.
 #
 # PLATFORM GUARD: Linux-only chief-kit worker surface.
 # Bash 3.2-compatible.
@@ -50,11 +49,12 @@ if [ -f "$stamp" ]; then
 fi
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-sender="$here/../handover/inbox-send.sh"
+sender="$here/../lib/merge-block-alert.sh"
 [ -r "$sender" ] || exit 0
 worker="$(basename "${cwd:-unknown}")"
 case "$worker" in ""|*[!0-9A-Za-z._+-]*) worker=unknown ;; esac
-if timeout 8 bash "$sender" "$HIMMEL_CONSOLE_NAME" "PARKED-ON-PROMPT worker=$worker session=${sid%%-*} - stopped on a permission prompt; the operator answers it, the chief never does" >/dev/null 2>&1; then
+# shellcheck source=../lib/merge-block-alert.sh
+if ( . "$sender" && MERGE_BLOCK_ALERT_TIMEOUT_SECS=8 chief_alert_t3 "PARKED-ON-PROMPT worker=$worker session=${sid%%-*} - stopped on a permission prompt; the operator answers it, the chief never does" ) >/dev/null 2>&1; then
     : > "$stamp" 2>/dev/null
 fi
 exit 0

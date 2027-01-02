@@ -57,7 +57,7 @@ export CADENCE_ALERT_FILE="$TMP/alerts.log" CADENCE_ALERT_DEDUPE_DIR="$TMP/alert
   CADENCE_ALERT_SEND_CMD="$BIN/qmd" CADENCE_ALERT_SEND_FAILED_MARK="$TMP/alert-failed"
 export TELEGRAM_ACCESS_PATH="$TMP/no-access.json"
 unset HIMMEL_CONSOLE_LEG HIMMEL_RELEASE_MANAGER HIMMEL_TEST_FIXTURE NODE_ENV HIMMEL_SECRETS_KEYRING CREDENTIALS_DIRECTORY KSTUB_STORE KSTUB_LOG \
-  FAILURE_ROUTE_INBOX_SEND FAILURE_ROUTE_JIRA FAILURE_ROUTE_SWEEP_CMD ROADMAP_QMD_BIN
+  FAILURE_ROUTE_JIRA ROADMAP_QMD_BIN
 
 for tool in secret-tool busctl bun qmd node; do
   [ "$(command -v "$tool")" = "$BIN/$tool" ] || { echo "FAIL - suite guard: $tool does not resolve to the recorder"; exit 1; }
@@ -366,39 +366,12 @@ else
   echo "SKIP - KT8 the two test switches: on a station test-run-guard answers first"
 fi
 
-echo "== inbox door"
-SEND="$root/scripts/handover/inbox-send.sh"
-INBOX="$HANDOVER_DIR/inbox/ACME-1-chief.md"
-rc=0; bash "$SEND" ACME-1-chief "from a test" >"$TMP/i.out" 2>&1 || rc=$?
-eq "I1 a test's send to a real inbox exits 77" "$rc" 77
-if [ -e "$INBOX" ]; then fail "I1 a test's send wrote the real inbox"; else pass "I1 a test's send wrote nothing"; fi
-has "I1 the refusal names the VM command" "$TMP/i.out" "scripts/vm/"
-as_session bash "$SEND" ACME-1-chief "from a session" >/dev/null 2>&1
-if grep -q 'from a session' "$INBOX" 2>/dev/null; then pass "I2 a real session's send arrives"; else fail "I2 a real session's send arrives"; fi
-HANDOVER_DIR="$TMP/hermetic-handovers" bash "$SEND" ACME-1-chief "hermetic" >/dev/null 2>&1
-if grep -q hermetic "$TMP/hermetic-handovers/inbox/ACME-1-chief.md" 2>/dev/null; then pass "I3 a send to a temp root stays local"; else fail "I3 a send to a temp root stays local"; fi
-
 echo "== notifier door"
 NOTIFY="$root/scripts/eval/worker-digest/failure-route-notify.sh"
-SWEEP="$TMP/sweep"
-printf '#!/usr/bin/env bash\nprintf "slug=ACME-2-chief age=5s status=OK\\n"\n' >"$SWEEP"
-chmod +x "$SWEEP"
-INBOX2="$HANDOVER_DIR/inbox/ACME-2-chief.md"
-reset
-rc=0; FAILURE_ROUTE_SWEEP_CMD="$SWEEP" bash "$NOTIFY" chief "from a test" >"$TMP/n.out" 2>&1 || rc=$?
-eq "R1 the notifier's chief line from a test exits 77" "$rc" 77
-if [ -e "$INBOX2" ]; then fail "R1 the notifier wrote a real inbox"; else pass "R1 the notifier wrote nothing"; fi
-eq "R1 the refusal raises no alert" "$(calls qmd)" 0
 reset
 rc=0; bash "$NOTIFY" intake K-1 "from a test" >"$TMP/n.out" 2>&1 || rc=$?
 eq "R2 the notifier's intake from a test exits 77" "$rc" 77
 eq "R2 the intake reaches no Jira CLI" "$(calls node)" 0
-reset
-# shellcheck disable=SC2016
-printf '#!/usr/bin/env bash\nprintf "seam %%s\\n" "$*" >>"$REC"\n' >"$TMP/send-stub"
-chmod +x "$TMP/send-stub"
-FAILURE_ROUTE_SWEEP_CMD="$SWEEP" FAILURE_ROUTE_INBOX_SEND="$TMP/send-stub" bash "$NOTIFY" chief "seam" >/dev/null 2>&1
-eq "R3 a stubbed send keeps working for a hermetic test" "$(calls seam)" 1
 reset
 FAILURE_ROUTE_JIRA="$BIN/node" bash "$NOTIFY" intake K-1 "seam" >/dev/null 2>&1
 if [ "$(calls node)" -ge 1 ]; then pass "R4 a stubbed Jira keeps working for a hermetic test"; else fail "R4 a stubbed Jira keeps working for a hermetic test"; fi

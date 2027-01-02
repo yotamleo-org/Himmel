@@ -16,24 +16,8 @@ refused_as_test() {
     [ "$rc" = 77 ]
 }
 
-live_chief() {
-    local line slug age st best="" best_age=-1
-    while IFS= read -r line; do
-        case "$line" in slug=*) ;; *) continue ;; esac
-        slug="${line#slug=}"; slug="${slug%% *}"
-        age="${line#*age=}"; age="${age%%s *}"
-        st="${line##*status=}"
-        case "$slug" in *-console|*-chief) ;; *) continue ;; esac
-        case "$st" in OK|'IDLE-HELD?') ;; *) continue ;; esac
-        [[ "$age" =~ ^[0-9]+$ ]] || continue
-        if [ "$best_age" -lt 0 ] || [ "$age" -lt "$best_age" ]; then best="${slug##*__}"; best_age="$age"; fi
-    done < <(if [ -n "${FAILURE_ROUTE_SWEEP_CMD:-}" ]; then "$FAILURE_ROUTE_SWEEP_CMD" 2>/dev/null
-             else bash "$ROOT/scripts/handover/queue-lock.sh" status --sweep 2>/dev/null; fi)
-    printf '%s' "$best"
-}
-
 cmd_chief() {
-    local text="${1:-}" chief t3_rc=3
+    local text="${1:-}" t3_rc=3
     [ -n "$text" ] || { echo "ERR failure-route-notify: chief needs a text" >&2; return 64; }
     # shellcheck source=../../lib/merge-block-alert.sh
     if . "$HERE/../../lib/merge-block-alert.sh"; then
@@ -44,23 +28,8 @@ cmd_chief() {
         0) return 0 ;;
         1) alert "no chief was told: $text" "the T3 send could not be confirmed" "read the digest and the router log"; return 1 ;;
     esac
-    if [ -z "${FAILURE_ROUTE_INBOX_SEND:-}" ] && refused_as_test failure-route-notify-chief; then return 77; fi
-    chief="$(live_chief)"
-    if [ -z "$chief" ]; then
-        alert "no chief is live to tell: $text" "no held *-chief or *-console queue lock" "read the digest and the router log"
-        return 1
-    fi
-    if ! bash "${FAILURE_ROUTE_INBOX_SEND:-$ROOT/scripts/handover/inbox-send.sh}" "$chief" "$text"; then
-        alert "the chief line to $chief was not sent: $text" "inbox-send failed" "read the digest"
-        return 1
-    fi
-}
-
-cmd_live_chief() {
-    local chief
-    chief="$(live_chief)"
-    [ -n "$chief" ] || return 1
-    printf '%s\n' "$chief"
+    alert "no chief is live to tell: $text" "no T3 Code thread is registered as the live chief" "read the digest and the router log"
+    return 1
 }
 
 cmd_intake() {
@@ -89,6 +58,5 @@ sub="${1:-}"; [ $# -gt 0 ] && shift
 case "$sub" in
     chief|console) cmd_chief "$@" ;;
     intake) cmd_intake "$@" ;;
-    live-chief) cmd_live_chief ;;
-    *) echo "Usage: failure-route-notify.sh <chief <text> | intake <key> <why> | live-chief>" >&2; exit 64 ;;
+    *) echo "Usage: failure-route-notify.sh <chief <text> | intake <key> <why>>" >&2; exit 64 ;;
 esac
