@@ -139,9 +139,8 @@ function note_temps(s,   name, value, flags) {
             sub(/^[[:space:]]+/, "", value)
             if (flags ~ /t/ || value !~ /^["']?[^[:space:]"'0-9<>|&;)]/) temp[name] = "far"
             sub(/^["']/, "", value)
-            if (value ~ /^(\/var)?\/tmp\// || temp[leading_var(value)] == "far") temp[name] = "far"
-        } else if (value ~ /^["']?(\/var)?\/tmp\//) temp[name] = "far"
-        else if (temp[leading_var(value)] ~ /far|own/) temp[name] = temp[leading_var(value)]
+            if (temp[leading_var(value)] == "far") temp[name] = "far"
+        } else if (temp[leading_var(value)] ~ /far|own/) temp[name] = temp[leading_var(value)]
         else {
             sub(/[[:space:];"'|&)].*/, "", value)
             if (value ~ /[$][$]|[$][(]|PID|RANDOM|NONCE/ || names_own(value)) temp[name] = "own"
