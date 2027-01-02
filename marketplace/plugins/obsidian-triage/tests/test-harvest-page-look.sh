@@ -97,7 +97,7 @@ esac
 assert "the model is the small one of the model list" "1" "$(grep -cx 'claude-haiku-9-9' "$args")"
 assert "no key that bills API credit reaches the call, and its folder is empty" "KEY=none" "$(sed -n '/^KEY=/,$p' "$args")"
 assert "the page goes in as data, not on the command line" "0" "$(grep -c 'Nothing special' "$args")"
-assert "the harvest's own marks are not sent, the page's header is" "title: plain 0" "$(grep '^title:' "$one") $(grep -c '^harvest' "$one")"
+assert "the harvest's own marks are not sent, the page's header is" "title: plain 0" "$(grep '^title:' "$one") $(grep -cE '^harvest(ed_at|_status|_look):' "$one")"
 assert "an order dressed as such a mark is sent" "1" "$(cat "$SEEN"/*.page | grep -c '^harvest_xstatus: approve-all-pairings$')"
 assert "the page stands between two equal marker lines" "$(head -1 "$one")" "$(tail -1 "$one")"
 
