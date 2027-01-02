@@ -955,10 +955,10 @@ check_config_segment() {
             --yes) yes=1 ;;
             --layer) layer=next ;;
             -*'$'*) layer=project ;;
-            -*'{'*|-*'*'*|-*'?'*|-*'['*) hidden=1 ;;
+            -*[!a-z0-9=_-]*) hidden=1 ;;
             -*) ;;
             *) if [ -z "$verb" ]; then verb="$w"; elif [ -z "$path" ]; then path="$w"
-               else case "$w" in *'$'*|*'*'*|*'?'*|*'['*|*'{'*-*|*-*'{'*) hidden=1 ;; esac; fi ;;
+               else case "$w" in *'$'*|*'*'*|*'?'*|*'['*|*'{'*|*'('*) hidden=1 ;; esac; fi ;;
         esac
     done
     [ "$seen" = 1 ] || return 0
@@ -976,7 +976,7 @@ check_config_segment() {
     [ -n "$path" ] || return 0
     case "$path" in *'$'*|*'*'*|*'?'*|*'['*|*'{'*|*'('*) deny_cli "a himmelctl config path that the guard cannot read" ;; esac
     [ -z "$layer" ] || deny_cli "himmelctl config $verb --layer on the file of a project"
-    [ "$hidden$seg_cut" = 00 ] || deny_cli "a part of himmelctl config $verb that the guard cannot read; write it out, without a variable, a file pattern, braces or a command substitution"
+    case "$path" in commit|commit.*|luna|luna.vaultpath) [ "$hidden$seg_cut" = 00 ] || deny_cli "a part of himmelctl config $verb that the guard cannot read; write it out, without a variable, a file pattern, braces or a command substitution" ;; esac
     config_path_open "$path" || deny_cli "himmelctl config $verb on a protected path ($path)"
 }
 

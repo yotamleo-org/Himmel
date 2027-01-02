@@ -1012,6 +1012,17 @@ parity_bash "config reset with the whole flag in braces" block "himmelctl config
 parity_bash "config set with the flag from a command" block "himmelctl config set commit.tracker none \$(printf %s --layer) project"
 parity_bash "config set with the flag from a command in backticks" block "himmelctl config set commit.tracker none \`printf %s --layer\` project"
 parity_bash "config set with the flag from a file name" block "himmelctl config set commit.tracker none ??layer project"
+parity_bash "config set with the flag from an extended file name" block "shopt -s extglob; himmelctl config set commit.tracker none --@(layer) project"
+parity_bash "config set with the whole flag from an extended file name" block "shopt -s extglob; himmelctl config set commit.tracker none @(--layer) project"
+parity_bash "config set with a redirect on the flag" block "himmelctl config set commit.tracker none --layer</dev/null project"
+bash_case "config set of a list, for a setting no project has" allow "himmelctl config set reports.shift_cuts '[\"06:00\",\"18:00\"]' --json"
+bash_case "config set of an object, for a setting no project has" allow "himmelctl config set overlays.lanes '{\"codex-exec\":{}}' --json"
+bash_case "config set with its output in a file" allow "himmelctl config set commit.tracker none > $T/said.txt"
+project_paths=$(HOME="$T/config-set-home" node "$repo_root/scripts/himmelctl/bin.js" config list --json | jq -r '.rows[] | select(.operatorOnly != true and ((.layers // []) | any(startswith("project")))) | .path')
+case "$project_paths" in *commit.tracker*) ok "the settings a project can have are known" ;; *) bad "the settings a project can have are known" ;; esac
+for project_path in $project_paths; do
+    bash_case "a hidden flag for $project_path" block "himmelctl config set $project_path x \$f project"
+done
 bash_case "config set of a plain value" allow "himmelctl config set commit.tracker none"
 bash_case "config reset of a plain path" allow "himmelctl config reset commit.tracker --yes"
 bash_case "config set for this computer" allow "himmelctl config set commit.tracker none --layer local"
