@@ -25,6 +25,7 @@ if [ "$1" = api ]; then
     file="$STAND/answers/${maker//\//_}"
     if [ -e "$file" ]; then cat "$file"; else echo '[[]]'; fi
     [ ! -e "$file.fails" ] || { echo "gh: private words (HTTP 403)" >&2; exit 1; }
+  elif [[ "$words" = *"/git/trees/v0.14.1:skills/hud?recursive=1" ]]; then cat "$STAND/tree"
   elif [[ "$words" = *"/commits/$OLD_COMMIT"* ]]; then echo '[{"commit": {"committer": {"date": "2026-07-01T00:00:00Z"}}}]'
   elif [[ "$words" = *"/commits/"* ]]; then echo '[{"commit": {"committer": {"date": "2026-12-20T00:00:00Z"}}}]'
   else exit 1; fi
@@ -96,9 +97,13 @@ yes "version 0.23.1 lies in none" '[ "$rc" = 0 ] && ! grep -q GHSA "$W/out" && [
 fault GHSA-f7gq-pcm8-rxr4 '0.1 and 0.2 @someone [x](http://y) www.example.com' published 'none yet' | answer
 ask
 yes "a range nobody can compare asks for a reader, mentions nobody and links nowhere" '[ "$rc" = 0 ] && grep -q "GHSA-f7gq-pcm8-rxr4.*please read" "$W/body" && ! grep -Eq "@|\[|\(http" "$W/body" && grep -q "\`[^\`]*www.example.com\`" "$W/body"'
-fault GHSA-f7gq-pcm8-rxr4 '0.1 and 0.2' published '0.15.0 and above' | answer
+fault GHSA-f7gq-pcm8-rxr4 '0.1 and 0.2' published '0.15.0 [Beta] and above' | answer
 ask
 yes "a fault repaired in an older version than ours raises nothing, also with an unreadable range" '[ "$rc" = 0 ] && ! grep -q "^FAULT" "$W/out" && [ ! -s "$W/writes" ]'
+fault GHSA-f7gq-pcm8-rxr4 '0.1 and 0.2' published 'not repaired in 0.15.0' | answer
+ask
+yes "a text that only mentions a version quiets nothing" '[ "$rc" = 0 ] && grep -q "^FAULT.*GHSA-f7gq-pcm8-rxr4" "$W/out"'
+fault GHSA-f7gq-pcm8-rxr4 '0.1 and 0.2' published '0.15.0 and above' | answer
 version v0.14.9
 ask
 yes "and it speaks when we carry a version below the repaired one" '[ "$rc" = 0 ] && grep -q "^FAULT.*GHSA-f7gq-pcm8-rxr4" "$W/out"'
@@ -139,6 +144,19 @@ ask
 yes "a file more from that maker, and the same advisory alerts again" '[ "$rc" = 0 ] && grep -q "read before, but we carry something else now: GHSA-f7gq" "$W/out" && grep -q GHSA-f7gq "$W/body"'
 git -C "$R" rm -q --cached marketplace/plugins/claude-hud/new.js
 rm "$HUD/new.js"
+jq -n '{plugins: [{name: "hud-skill", source: {source: "git-subdir", url: "https://github.com/jarrodwatts/claude-hud.git", path: "skills/hud", ref: "v0.14.1"}}]}' > "$R/marketplace/.claude-plugin/marketplace.json"
+echo '{"truncated": false, "tree": [{"type": "blob", "path": "SKILL.md"}]}' | jq -s . > "$W/tree"
+jq '.reads[0].carried += ["hud-skill: SKILL.md"]' "$R/scripts/upstreams/advisory-reads.json" > "$W/reads"
+mv "$W/reads" "$R/scripts/upstreams/advisory-reads.json"
+ask
+yes "a skill taken from the maker counts with its files" '[ "$rc" = 0 ] && grep -q "read before: GHSA-f7gq" "$W/out" && ! grep -q "^FAULT.*GHSA-f7gq" "$W/out"'
+echo '{"truncated": false, "tree": [{"type": "blob", "path": "SKILL.md"}, {"type": "blob", "path": "run.py"}]}' | jq -s . > "$W/tree"
+ask
+yes "a file more in that skill, and the advisory alerts again" '[ "$rc" = 0 ] && grep -q "^FAULT.*GHSA-f7gq" "$W/out"'
+echo no > "$W/tree"
+ask
+yes "files that GitHub does not list read not checked" '[ "$rc" = 1 ] && grep -q "^not checked: jarrodwatts/claude-hud: GitHub does not list" "$W/out" && ! grep -q "^FAULT.*GHSA-f7gq" "$W/out"'
+echo '{"plugins": []}' > "$R/marketplace/.claude-plugin/marketplace.json"
 echo '{"reads": [{"advisory": "GHSA-f7gq-pcm8-rxr4", "reason": " ", "carried": ["claude-hud"]}]}' > "$R/scripts/upstreams/advisory-reads.json"
 ask
 yes "a row without a reason is an error" '[ "$rc" = 2 ] && [ ! -s "$W/writes" ]'
@@ -166,7 +184,11 @@ rm "$W/list-fails"
 echo 'Copied from somewhere.' > "$HUD/VENDORED.md"
 ask
 yes "a carried folder that names no maker is reported" '[ "$rc" = 1 ] && grep -q "^not checked: marketplace/plugins/claude-hud/VENDORED.md: names no maker" "$W/out"'
-yes "with something not checked and nothing new, the open issue stays as it is" '[ "$rc" = 1 ] && grep -q "^FAULT" "$W/out" && [ ! -s "$W/writes" ]'
+yes "with something not checked and nothing new, the same issue says so" '[ "$rc" = 1 ] && [ "$(writes edit.7)" = 1 ] && [ "$(writes create)" = 0 ] && grep -q "Not checked: marketplace" "$W/writes"'
+jq '.[0].body |= (gsub("GHSA-25hg-g83m-4w35"; "GHSA-aaaa-bbbb-cccc") | gsub("claude-hud[^|]* \\| high \\| https://github.com/jarrodwatts/claude-hud/security/advisories/GHSA-aaaa"; "other | high | https://github.com/some/other/security/advisories/GHSA-aaaa"))' "$W/open" > "$W/open.new"
+mv "$W/open.new" "$W/open"
+ask
+yes "a fresh issue keeps the faults of a maker that was not checked" '[ "$rc" = 1 ] && [ "$(writes create)" = 1 ] && [ "$(writes close.7)" = 1 ] && grep -q "^| other | high | .*GHSA-aaaa-bbbb-cccc" "$W/body" && grep -q GHSA-25hg "$W/body"'
 
 [ "$fails" -eq 0 ] || { echo "$fails check(s) failed"; exit 1; }
 echo "all cases passed"

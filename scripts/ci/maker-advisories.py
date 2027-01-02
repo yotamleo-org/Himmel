@@ -35,6 +35,8 @@ MAKER = re.compile(
 COMMIT = re.compile(r"\b[0-9a-f]{40}\b")
 ADVISORY = re.compile(r"GHSA(?:-[a-z0-9]{4}){3}")
 BOUND = re.compile(r"(<=|>=|<|>|=)\s*v?(\d+(?:\.\d+)*)(?:[\s,]+|$)")
+REPAIRED = re.compile(r"\s*(?:>=\s*)?v?(\d+(?:\.\d+)+)(?: \[Beta\])?(?: and above)?\s*")
+LINK = re.compile(r"\| https://github\.com/\S+/security/advisories/(GHSA(?:-[a-z0-9]{4}){3}) \|")
 ONE = re.compile(r"(?:[A-Za-z-]*v)?(\d+(?:\.\d+)+)")
 
 
@@ -52,9 +54,10 @@ def number(pin):
 
 
 def repaired(version, text):
-    """True when our version is at or above every version the maker names as repaired."""
-    fixed = [tuple(int(part) for part in found.split(".")) for found in re.findall(r"\d+(?:\.\d+)+", text)]
-    return bool(fixed) and all((version[0] >= 2000) == (f[0] >= 2000) and version >= f for f in fixed)
+    """True when the maker names one repaired version and ours is not below it."""
+    found = REPAIRED.fullmatch(text)
+    fixed = tuple(int(part) for part in found[1].split(".")) if found else ()
+    return bool(fixed) and (version[0] >= 2000) == (fixed[0] >= 2000) and version >= fixed
 
 
 def in_range(version, text):
@@ -112,7 +115,7 @@ def carried(root):
                 plugin["name"],
                 github_repo(source.get("url") or source["repo"]),
                 source.get("sha") or source.get("ref"),
-                [f"{plugin['name']}: {source.get('path', 'the whole repository')}"],
+                [(plugin["name"], source.get("path", ""), source.get("sha") or source.get("ref") or "HEAD")],
             )
     listed = subprocess.run(
         ["git", "-C", root, "ls-files"], capture_output=True, text=True, check=True,
@@ -167,6 +170,20 @@ def commit_date(maker, commit):
         return ""
 
 
+def files(maker, parts):
+    """What we carry of one maker, file by file, or None when GitHub does not list a folder of it."""
+    listed = {part for part in parts if isinstance(part, str)}
+    for name, path, ref in parts - listed:
+        try:
+            tree = ask(f"repos/{maker}/git/trees/{ref}{':' + path if path else ''}?recursive=1")[0]
+            if tree["truncated"]:
+                return None
+            listed |= {f"{name}: {file['path']}" for file in tree["tree"] if file["type"] != "tree"}
+        except (ValueError, TypeError, KeyError):
+            return None
+    return sorted(listed)
+
+
 def look(item):
     """The faults of one maker that reach our pin, and what could not be checked."""
     (maker, pin), names = item
@@ -216,6 +233,10 @@ def write(*words):
     return answer.returncode == 0
 
 
+def place(line):
+    return line.split(" | ")[0], LINK.search(line)[1]
+
+
 def keep_issue(lines, failed):
     asked = gh("issue", "list", "--app", "github-actions", "--label", LABEL, "--state", "open",
                "--limit", "1", "--json", "number,body")
@@ -228,6 +249,11 @@ def keep_issue(lines, failed):
         if issue and not failed:
             return write("issue", "close", issue, "--comment", "No published fault reaches what we carry any more.")
         return True
+    before = is_open[0]["body"].replace("\r\n", "\n").strip() if issue else ""
+    told = [line[2:-2] for line in before.split("\n") if LINK.search(line)]
+    if failed:
+        here = {place(line) for line in lines}
+        lines = lines + [line for line in told if place(line) not in here]
     body = "\n".join([
         "| What | Severity | Advisory | We carry | Affected | First fixed | Reaches us |",
         "|---|---|---|---|---|---|---|",
@@ -238,10 +264,10 @@ def keep_issue(lines, failed):
         f"number, the reason and what we carry of that maker to `{READS}`. \"Please read\": our pin is a commit older than the advisory, "
         "or our version and the range cannot be compared. The nightly fork-drift run keeps this issue current and closes it.",
     ])
-    if issue and is_open[0]["body"].replace("\r\n", "\n").strip() == body:
+    if before == body:
         return True
-    if issue and set(ADVISORY.findall(body)) <= set(ADVISORY.findall(is_open[0]["body"])):
-        return True if failed else write("issue", "edit", issue, "--body", body)
+    if issue and {place(line)[1] for line in lines} <= {place(line)[1] for line in told}:
+        return write("issue", "edit", issue, "--body", body)
     made = write("label", "create", LABEL, "--color", "B60205", "--force",
                  "--description", "A maker published a security fault in something Himmel carries")
     made = made and write("issue", "create", "--title", TITLE, "--label", LABEL, "--body", body)
@@ -251,7 +277,7 @@ def keep_issue(lines, failed):
 
 
 def main():
-    if sys.argv[1:] in (["-h"], ["--help"]):
+    if sys.argv[1:] in (["-h"], ["--help"], ["--carried"]):
         print(__doc__.strip())
         return 0
     only = sys.argv[2] if sys.argv[1:2] == ["--carried"] else ""
@@ -259,20 +285,25 @@ def main():
     try:
         pins, parts, silent = carried(root)
         if only:
-            print(json.dumps(sorted(parts[only]), indent=2))
-            return 0
+            listed = files(only, parts[only])
+            print(json.dumps(listed, indent=2))
+            return 0 if listed else 1
         read = {row["advisory"]: row for row in json.loads((root / READS).read_text())["reads"]}
         if not all(row["reason"].strip() and row["carried"] for row in read.values()):
             raise ValueError("a row without a reason or without what we carry")
     except (OSError, ValueError, KeyError, TypeError, subprocess.CalledProcessError) as fault:
         print(f"maker-advisories: our own lists cannot be read: {fault!r}", file=sys.stderr)
         return 2
-    lines, failed = [], silent
+    lines, failed, now = [], silent, {}
     with ThreadPoolExecutor(8) as pool:
         for faults, no_answer in pool.map(look, sorted(pins.items(), key=lambda item: item[0])):
             for fault in faults:
-                row = read.get(fault["advisory"])
-                if row and sorted(row["carried"]) == sorted(parts[fault["maker"]]):
+                row, maker = read.get(fault["advisory"]), fault["maker"]
+                if row and maker not in now:
+                    now[maker] = files(maker, parts[maker])
+                    if now[maker] is None:
+                        failed.append(f"{maker}: GitHub does not list the files we carry")
+                if row and now[maker] in (None, sorted(row["carried"])):
                     print(f"read before: {fault['advisory']}: {row['reason']}")
                     continue
                 if row:
