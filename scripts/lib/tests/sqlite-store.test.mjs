@@ -224,6 +224,8 @@ test('a read-only open reads and verifies but refuses every write', () => {
     assert.equal(verifyStore(db).ok, true);
     assert.equal(tables(db).length, TABLE_COUNT[schema]);
     assert.throws(() => db.exec(`INSERT INTO meta(key, value) VALUES ('x', 'y')`), /readonly|read-only|query_only/i);
+    db.exec('PRAGMA query_only = 0');
+    assert.throws(() => db.exec(`INSERT INTO meta(key, value) VALUES ('x', 'y')`), /readonly|read-only|query_only/i);
     db.close();
   }
 });
