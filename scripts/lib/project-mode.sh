@@ -148,7 +148,7 @@ project_mode_commit_rule() {
     local top f
     git rev-parse --git-dir >/dev/null 2>&1 || return 0
     top=$(git rev-parse --show-toplevel) || return 1
-    for f in "$top"/commitlint.config.* "$top"/.commitlintrc* "$top"/.gitlint "$top"/.czrc "$top"/.cz.* "$top"/cz.*; do
+    for f in "$top"/commitlint.config.* "$top"/.commitlintrc* "$top"/.gitlint "$top"/.cz.* "$top"/cz.*; do
         [ ! -f "$f" ] || { printf '%s\n' "${f##*/}"; return 0; }
     done
     ! grep -Eq '^[[:space:]]*"commitlint"[[:space:]]*:' "$top/package.json" 2>/dev/null || printf 'package.json\n'

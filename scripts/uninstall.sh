@@ -3498,18 +3498,21 @@ remove_if_empty() {
   fi
 }
 
+write_project_rest() { printf '%s\n' "$_project_rest" > "$2"; }
+
 strip_project_tickets() {
-  local f="$1" rest
+  local f="$1"
   [ -f "$f" ] && [ ! -L "$f" ] && [ ! -L "$(dirname -- "$f")" ] || return 0
   grep -Eq '^[[:space:]]*(TRACKER|TICKET_ID_REQUIRED|TICKET_ID_PATTERN|CONVENTIONAL_COMMITS)[[:space:]]*=' "$f" || return 0
   ! keep_for_index "$f" || return 0
-  rest="$(sed -E '/^[[:space:]]*(TRACKER|TICKET_ID_REQUIRED|TICKET_ID_PATTERN|CONVENTIONAL_COMMITS)[[:space:]]*=/d' "$f")"
-  if [ -z "$rest" ]; then
+  if ! _project_rest="$(sed -E '/^[[:space:]]*(TRACKER|TICKET_ID_REQUIRED|TICKET_ID_PATTERN|CONVENTIONAL_COMMITS)[[:space:]]*=/d' "$f")"; then
+    fail_step "[8/8] project tickets: $f could not be read"
+  elif [ -z "$_project_rest" ]; then
     remove_own_file "$f"
     remove_if_empty "$(dirname -- "$f")"
   elif [ "$DRY_RUN" -eq 1 ]; then
     echo "DRY: would take the ticket choice out of $f"
-  elif printf '%s\n' "$rest" > "$f"; then
+  elif guarded write_project_rest -- "$f"; then
     echo "  ticket choice removed: $f"
   else
     fail_step "[8/8] project tickets: $f could not be changed"

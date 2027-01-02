@@ -125,7 +125,7 @@ export function projectModeIdPattern(o) {
 export function projectModeCommitRule(o) {
   const top = git(['rev-parse', '--show-toplevel'], opts(o));
   if (!top) return '';
-  const own = readdirSync(top).sort().find((f) => /^(commitlint\.config\.|\.commitlintrc|\.gitlint$|\.czrc$|\.?cz\.)/.test(f));
+  const own = readdirSync(top).sort().find((f) => /^(commitlint\.config\.|\.commitlintrc|\.gitlint$|\.?cz\.)/.test(f));
   if (own) return own;
   const pkg = join(top, 'package.json');
   return existsSync(pkg) && /^\s*"commitlint"\s*:/m.test(readFileSync(pkg, 'utf8')) ? 'package.json' : '';

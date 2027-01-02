@@ -701,6 +701,7 @@ gate_q8 game 'fix: the player no longer falls through the floor' >/dev/null && f
 in_q8 game reset commit.tracker
 [ "$CFG_RC" -eq 0 ] || fail "caseQ8: reset should exit 0 (got rc=$CFG_RC): $CFG_OUT"
 grep -q '^TRACKER=' "$work/game/.himmel/project.conf" && fail "caseQ8: reset should take the choice out of the project"
+gate_q8 game 'fix: new lock ABC-12' >/dev/null || fail "caseQ8: after the reset the computer's ticket form should count again"
 in_q8 game set commit.tracker local
 [ "$(git -C "$work/game" config himmel.trackerPrefix)" = GAME ] || fail "caseQ8: a local list should be named after the project (got: $CFG_OUT)"
 gate_q8 game 'fix: a softer jump GAME-3' >/dev/null || fail "caseQ8: a commit with GAME-3 should pass"
@@ -724,6 +725,17 @@ gate_q8 game 'a softer jump GAME-3' >/dev/null || fail "caseQ8: a project's own 
 in_q8 game set commit.conventional on
 gate_q8 game 'a softer jump GAME-3' >/dev/null && fail "caseQ8: turned on by hand it should count beside the project's own rule"
 cmp -s "$work/confQ8.before" "$_hQ8/.himmel/himmel.conf" || fail "caseQ8: a project's choice must leave himmel.conf as it was"
+printf 'TRACKER=local\n' > "$_hQ8/.himmel/himmel.conf"
+git init -q "$work/toys" || fail "caseQ8: git init toys"
+git init -q "$work/attic" || fail "caseQ8: git init attic"
+mkdir -p "$work/stateQ8"
+in_q8 toys set commit.tracker local
+[ "$(git -C "$work/toys" config himmel.trackerPrefix)" = TOYS ] || fail "caseQ8: a new list gets its own name, also when the computer keeps local lists (got: $CFG_OUT)"
+(cd "$work/attic" && HOME="$_hQ8" HANDOVER_DIR="$work/stateQ8" USER_SLUG=kim TRACKER=local bash "$repo_root/scripts/ticket.sh" new 'Sweep the floor') > "$work/newQ8" 2>&1 || fail "caseQ8: cannot make a ticket in attic: $(cat "$work/newQ8")"
+HANDOVER_DIR="$work/stateQ8" USER_SLUG=kim in_q8 attic set commit.tracker local
+[ "$CFG_RC" -eq 0 ] || fail "caseQ8: local in attic should exit 0 (got rc=$CFG_RC): $CFG_OUT"
+git -C "$work/attic" config --get himmel.trackerPrefix >/dev/null && fail "caseQ8: a list that holds LOCAL-1 keeps its name (got: $CFG_OUT)"
+gate_q8 attic 'fix: a clean floor LOCAL-1' >/dev/null || fail "caseQ8: LOCAL-1 should still pass in attic"
 echo "ok: caseQ8 a project's ticket system stands in the project, the others keep theirs"
 cd "$_cwdQ" || fail "caseQ: cannot return to $_cwdQ"
 

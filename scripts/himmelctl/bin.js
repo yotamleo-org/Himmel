@@ -1009,9 +1009,11 @@ function commitRulesPatternOk(p) {
 
 function newListPrefix(cr) {
   const project = commitProjectConf();
-  if (!project || cr.tracker !== 'local' || readCommitVar('TRACKER').value === 'local') return '';
+  if (!project || cr.tracker !== 'local') return '';
   const set = spawnSync('git', ['config', '--get', 'himmel.trackerPrefix'], { cwd: projectTargetDir(), encoding: 'utf8' });
   if (set.status === 0) return '';
+  const listed = spawnSync('bash', [path.join(__dirname, '..', 'ticket.sh'), 'list'], { cwd: projectTargetDir(), env: { ...process.env, TRACKER: 'local' }, encoding: 'utf8' });
+  if (listed.status === 0 && listed.stdout.trim() !== '') return '';
   return path.basename(path.dirname(path.dirname(project))).toUpperCase().replace(/[^A-Z0-9]/g, '').replace(/^[0-9]+/, '').slice(0, 8);
 }
 
@@ -5789,7 +5791,7 @@ function cmdConfigReset(keys, args) {
         continue;
       }
       try {
-        behaviourConfigLib.upsertConfEntries(target, [], [key]);
+        behaviourConfigLib.upsertConfEntries(target, [], key === 'TRACKER' && own.layer === 'project.conf' ? [key, 'TICKET_ID_PATTERN'] : [key]);
       } catch (e) {
         console.error(`himmelctl: config reset: could not remove ${key} from ${target}: ${e.message}`);
         return 1;
