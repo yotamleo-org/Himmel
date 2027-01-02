@@ -52,12 +52,19 @@ nlines() { if [ -f "$1" ]; then grep -c . "$1"; else echo 0; fi; }
 gf() { awk -F'\t' -v n="$1" -v f="$2" 'NR == n { print $f }' "$GL"; }
 gl() { awk -F'\t' -v f="$1" 'END { print $f }' "$GL"; }
 glf() { awk -F'\t' 'END { print NF }' "$GL"; }
+gone_group() {
+  local n=0
+  while kill -0 -- "-$1" 2> /dev/null; do
+    [ "$n" -lt 50 ] || return 1
+    sleep 0.1; n=$((n + 1))
+  done
+}
 pgone() {
   local pg ok=0
   case "$1" in "$TOP"/*) ;; *) return 0 ;; esac
   [ -f "$1" ] || return 0
   while read -r pg; do
-    kill -0 -- "-$pg" 2> /dev/null && ok=1
+    gone_group "$pg" || ok=1
   done <<EOF
 $(awk '$1 == "group" { print $3 }' "$1")
 EOF
@@ -66,7 +73,13 @@ EOF
 cnt_glob() { local n=0 f; for f in "$@"; do [ -e "$f" ] && n=$((n + 1)); done; echo "$n"; }
 first_glob() { local f; for f in "$@"; do [ -e "$f" ] && { printf '%s' "$f"; return 0; }; done; return 0; }
 percall_gone() { local d n=0; for d in "$HIMMEL_TMP_ROOT"/ic-call.*; do [ -e "$d" ] && n=$((n + 1)); done; [ "$n" -eq 0 ]; }
-gone_proc() { ! pgrep -f "$1" > /dev/null 2>&1; }
+gone_proc() {
+  local n=0
+  while pgrep -f "$1" > /dev/null 2>&1; do
+    [ "$n" -lt 50 ] || return 1
+    sleep 0.1; n=$((n + 1))
+  done
+}
 
 NOTIMEOUT="$TOP/bin-notimeout"; mkdir -p "$NOTIMEOUT"
 for f in /usr/bin/* /bin/*; do b=${f##*/}; case "$b" in timeout|gtimeout) continue ;; esac; [ -e "$NOTIMEOUT/$b" ] || ln -s "$f" "$NOTIMEOUT/$b" 2> /dev/null; done

@@ -82,9 +82,7 @@ That line is advice: it withholds no row.
   text never reaches the chief as an instruction.
 - Foreground on the chief stays allowed only for runs under about 10 s
   (`append-results.sh`, `write-verdict.sh`, `fleet-manifest.sh`).
-  `guard-chief-foreground.sh` and `long-running.txt` are unchanged: the guard
-  still denies a foreground run of a listed script on the chief, which is what
-  steers the chief to the ops lane.
+  No check denies a longer foreground run; the chief itself keeps to this.
 - A lost ops lane costs latency, never authority (the relay asymmetry).
 
 ## Proof status
