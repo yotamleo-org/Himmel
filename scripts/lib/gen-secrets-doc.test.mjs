@@ -34,8 +34,6 @@ function loadRealSecrets() {
 }
 
 const SECRET_TO_LUNA_SOURCE = {
-  BITBUCKET_API_TOKEN: 'bitbucket',
-  BITBUCKET_EMAIL: 'bitbucket',
   FIRECRAWL_API_KEY: 'firecrawl',
   FIRECRAWL_BASE_URL: 'firecrawl',
 };

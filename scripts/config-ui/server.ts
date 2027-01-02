@@ -21,13 +21,14 @@ import { ActionError, buildTable, loadRegistries, resolveAction, type Resolved }
 import { shellLine } from "./public/render.js";
 import { acquireLock, groupAlive, lockLive, runChild, type Busy, type Lock } from "./lock";
 import { readFreshness, recordUiBuild } from "./freshness";
-import { readBank, readDesk, readLegs, readMode, readMonitoring, readPromptCache, readStateHealth } from "./health-sources";
+import { readBank, readDesk, readMode, readMonitoring, readPromptCache, readStateHealth } from "./health-sources";
 import { readRagEvalRows } from "./rag-eval";
+import { createMask } from "./mask";
 import { readQuota } from "./quota-sources";
 import { givenPaths, isProtected, loadFeed, readProjects, saveFeed, summarize, wholeFeed } from "./projects";
 import { appendAudit } from "./audit";
 import { journalStream, resolveJournal, resolveJournals } from "./agui/sse";
-import { procRootOf, readFleet, t3StoreFile, type Fleet } from "./agui/fleet";
+import { procRootOf, readChiefs, readFleet, t3StoreFile, type Chiefs, type Fleet } from "./agui/fleet";
 import { sessionFiles } from "./agui/journal-merge";
 import { readRollupWithJob } from "./rollup";
 import { readCostAsync } from "./cost";
@@ -43,6 +44,7 @@ import { keptStatus } from "./status-kept";
 import { createStatusReader, noPaths, operatorViewOn } from "./status-reader";
 import { readStartCauses } from "./start-causes";
 import { readStart } from "./status-start";
+import { readFollow } from "./status-follow";
 import type { StatusModel } from "./status-types";
 import { toolHealthRunner } from "./tool-health-runner";
 import { readReviewers } from "./reviewers";
@@ -124,6 +126,8 @@ const STATIC: Record<string, [string, string]> = {
   "/status-live.js": ["status-live.js", "application/javascript; charset=utf-8"],
   "/status-waves.js": ["status-waves.js", "application/javascript; charset=utf-8"],
   "/status-workflow.js": ["status-workflow.js", "application/javascript; charset=utf-8"],
+  "/status-chart.js": ["status-chart.js", "application/javascript; charset=utf-8"],
+  "/status-follow.js": ["status-follow.js", "application/javascript; charset=utf-8"],
   "/status-gates.js": ["status-gates.js", "application/javascript; charset=utf-8"],
   "/status-flow-list.js": ["status-flow-list.js", "application/javascript; charset=utf-8"],
   "/status.css": ["status.css", "text/css; charset=utf-8"],
@@ -138,6 +142,14 @@ const STATIC: Record<string, [string, string]> = {
   "/setup.js": ["setup.js", "application/javascript; charset=utf-8"],
   "/logos.js": ["logos.js", "application/javascript; charset=utf-8"],
   "/settings.js": ["settings.js", "application/javascript; charset=utf-8"],
+  "/settings-page.js": ["settings-page.js", "application/javascript; charset=utf-8"],
+  "/settings-faces.js": ["settings-faces.js", "application/javascript; charset=utf-8"],
+  "/settings-find.js": ["settings-find.js", "application/javascript; charset=utf-8"],
+  "/settings-seek.js": ["settings-seek.js", "application/javascript; charset=utf-8"],
+  "/basecoat.css": ["basecoat.css", "text/css; charset=utf-8"],
+  "/basecoat-core.min.js": ["basecoat-core.min.js", "application/javascript; charset=utf-8"],
+  "/basecoat-select.min.js": ["basecoat-select.min.js", "application/javascript; charset=utf-8"],
+  "/check.svg": ["check.svg", "image/svg+xml"],
   "/setup.css": ["setup.css", "text/css; charset=utf-8"],
   "/login": ["login.html", "text/html; charset=utf-8"],
   "/login.js": ["login.js", "application/javascript; charset=utf-8"],
@@ -280,7 +292,7 @@ export type ServerOpts = {
   root?: string; projectRoot?: string; now?: () => number; actionTimeoutMs?: number; reprobeBudgetMs?: number; feedWaitMs?: number; feedTimeoutMs?: number; verifyTimeoutMs?: number; remoteTimeoutMs?: number;
   noIdle?: boolean; fleetTtlMs?: number; fleetMaxAgeMs?: number;
   readOnly?: boolean; steps?: Step[];
-  legsScript?: string; legsTimeoutMs?: number; fleetScript?: string; aguiPollMs?: number; aguiIdleMs?: number; aguiMaxMs?: number; aguiDist?: string; aguiWeb?: string;
+  fleetScript?: string; aguiPollMs?: number; aguiIdleMs?: number; aguiMaxMs?: number; aguiDist?: string; aguiWeb?: string;
 };
 type Preview = Resolved & { expires: number };
 type Probe = Record<string, { installed: string; health: string }>;
@@ -308,9 +320,15 @@ export function stationRoot(checkout: string): string {
   const common = gitCommonDir(checkout);
   return common && basename(common) === ".git" ? dirname(common) : checkout;
 }
+const commonDirs = new Map<string, string>();
+/** Git is asked once for each checkout: where a checkout belongs does not change while it stands. */
 function gitCommonDir(checkout: string): string {
+  const known = commonDirs.get(checkout);
+  if (known && existsSync(known)) return known;
   try {
-    return execFileSync("git", ["-C", checkout, "rev-parse", "--path-format=absolute", "--git-common-dir"], { encoding: "utf8", timeout: 5000, stdio: ["ignore", "pipe", "ignore"], env: withoutGitEnv(process.env) }).trim();
+    const found = execFileSync("git", ["-C", checkout, "rev-parse", "--path-format=absolute", "--git-common-dir"], { encoding: "utf8", timeout: 5000, stdio: ["ignore", "pipe", "ignore"], env: withoutGitEnv(process.env) }).trim();
+    commonDirs.set(checkout, found);
+    return found;
   } catch { return ""; }
 }
 function withoutGitEnv<T extends Record<string, string | undefined>>(env: T) {
@@ -581,7 +599,12 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
   const settingsChild = (argv: string[], cwd: string, lock?: Lock) => runChild(argv, { cwd, env: stationEnv, timeoutMs: opts.actionTimeoutMs ?? SETTINGS_TIMEOUT_MS, onSpawn: lock?.setGroup });
   const settingsRows = async (cwd: string) => rowsOf(await settingsChild(["node", himmelctl, "config", "list", "--json"], cwd));
   async function settingsHistory(): Promise<Response> {
-    try { return json(redactOut({ rows: historyOf(await settingsChild(["node", himmelctl, "config", "history", "--json"], projectRoot)) })); }
+    try {
+      const { list } = projectsNow(), real = (p: string) => { try { return realpathSync(p); } catch { return p; } };
+      const nameOf = (folder?: string) => folder && (list.find((p) => p.path === folder || real(p.path) === folder)?.name ?? basename(folder));
+      const rows = historyOf(await settingsChild(["node", himmelctl, "config", "history", "--json"], projectRoot));
+      return json(redactOut({ rows: rows.map((r) => ({ ...r, projectName: nameOf(r.project) })) }));
+    }
     catch (e) { if (e instanceof SettingsError) return json(redactOut({ error: e.message }), 400); throw e; }
   }
   const settingsGet = (path: string, project: string | null, session: boolean) => (path === "/api/settings/history" ? settingsHistory() : settingsRoute(project, null, session));
@@ -763,9 +786,9 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
     try { return JSON.stringify(redactDeep(JSON.parse(body), { literals })); } catch { return String(redactDeep(body, { literals })); }
   };
   const feedBody = (body: string) => new Response(maskFeed(body), { headers: { "content-type": "application/json", "cache-control": "no-store" } });
+  const maskedText = createMask(() => seen.size, (v) => redact(v, { literals: secretLiterals(), idKey: true }) as string);
   const maskLiterals = (body: string, stream = false): string => {
-    const o = { literals: secretLiterals(), idKey: true }, done = new Map<string, string>();
-    const text = (v: string) => done.get(v) ?? done.set(v, redact(v, o) as string).get(v)!;
+    const o = { literals: secretLiterals(), idKey: true }, text = stream ? (v: string) => redact(v, o) as string : maskedText;
     const deep = (v: unknown): unknown => typeof v === "string" ? text(v) : Array.isArray(v) ? v.map(deep) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, deep(x)])) : v;
     const one = (s: string): string => { try { return JSON.stringify(deep(JSON.parse(s))); } catch { return redact(s, o); } };
     return stream && /^(data: |: )/.test(body) ? body.split("\n").map((l) => l.startsWith("data: ") ? `data: ${one(l.slice(6))}` : l).join("\n") : one(body);
@@ -819,12 +842,13 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
     if (run.body !== undefined) return feedBody(run.body);
     return json({ state: "error", reason: run.error }, 502);
   }
+  const fleetScript = opts.fleetScript ?? join(CHECKOUT, "scripts/config-ui/fleet.sh");
   let fleetRun: ReturnType<typeof readFleet> | null = null;
   const warmSecretLiterals = (): void => { void freshLiterals(); };
   function fleetOnce(): ReturnType<typeof readFleet> {
     if (fleetRun) return fleetRun;
     fleetRun = readFleet({
-      script: opts.fleetScript ?? join(CHECKOUT, "scripts/config-ui/fleet.sh"), env, home: env.HOME || homedir(), now: now(),
+      script: fleetScript, env, home: env.HOME || homedir(), now: now(),
       redact: (v) => String(redactOut(v)),
     }).finally(() => { fleetRun = null; });
     warmSecretLiterals();
@@ -921,6 +945,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
   const fleetServed = new Map<string, Served>();
   async function fleetRoute(req: Request): Promise<Response> {
     const url = new URL(req.url);
+    if (url.searchParams.get("part") === "chiefs") return json(redactOut(await chiefsOnce()));
     const { fleet, asOf } = await (fleetSnapRun ??= readSnapshot().finally(() => { fleetSnapRun = null; }));
     const key = url.search;
     let hit = fleetServed.get(key);
@@ -932,6 +957,15 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
     const res = cached(req, etag, () => body);
     res.headers.set("x-himmel-age-ms", String(now() - asOf));
     return res;
+  }
+  let chiefsHeld: { at: number; read: Promise<Chiefs> } | null = null;
+  function chiefsOnce(): Promise<Chiefs> {
+    const t = performance.now();
+    if (chiefsHeld && t - chiefsHeld.at < FLEET_MAX_AGE_MS) return chiefsHeld.read;
+    const held = { at: t, read: readChiefs({ script: fleetScript, env }) };
+    chiefsHeld = held;
+    void held.read.then((c) => { if (c.census === "unavailable" && chiefsHeld === held) chiefsHeld = null; });
+    return held.read;
   }
   const boardServed = new Map<string, Served & { stamp: string }>();
   async function boardRoute(req: Request, doc: string): Promise<Response> {
@@ -993,6 +1027,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
     const url = new URL(req.url), part = url.searchParams.get("part"), version = url.searchParams.get("version") ?? undefined;
     try {
       if (part === "needs") return json(redactOut(await status.needs()));
+      if (part === "follow") return json(redactOut(readFollow(env, url.searchParams.get("pr") ?? "")));
       if (part === "start") return json(redactOut(await readStart(env, projectsNow(), await status.read(), (s) => noPaths(String(redactOut(s))))));
       if (part === "ticket") {
         const more = await status.ticket(url.searchParams.get("t") ?? "");
@@ -1193,14 +1228,13 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
       }
       if (path === "/api/health") {
         if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
-        const [bank, workers, monitoring, stateHealth, freshness] = await Promise.all([
+        const [bank, monitoring, stateHealth, freshness] = await Promise.all([
           Promise.resolve(readBank(env)),
-          readLegs(opts.legsScript ?? join(CHECKOUT, "scripts/config-ui/workers.sh"), env, opts.legsTimeoutMs),
           readMonitoring(env),
           readStateHealth(env.HIMMEL_REPO || stationRoot(root), env),
           readFreshness(env.HIMMEL_REPO || stationRoot(root), env),
         ]);
-        return json(redactOut({ bank, workers, monitoring, stateHealth, freshness, promptCache: readPromptCache(env), mode: readMode(root, mergedSettings(root, env)) }));
+        return json(redactOut({ bank, monitoring, stateHealth, freshness, promptCache: readPromptCache(env), mode: readMode(root, mergedSettings(root, env)) }));
       }
       if (path === "/api/bank") {
         if (req.method !== "GET") return new Response("method not allowed", { status: 405 });

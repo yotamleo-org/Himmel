@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # path-check.sh <check.mjs>: runs the models beside some code and drives their bad paths on that code. Needs Java 11+ and tla2tools.jar.
-# exit 0 the code stops every bad path, 1 it does not, 2 or 3 not checked
+# exit 0 the code stops every bad path, 1 it does not, 4 the code has moved and the model is old, 2 or 3 not checked
 set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 JAVA="$(command -v "${JAVA:-java}")" || { echo "path-check.sh: no Java; set JAVA" >&2; exit 2; }

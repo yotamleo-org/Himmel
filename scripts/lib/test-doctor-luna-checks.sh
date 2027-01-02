@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# scripts/lib/test-doctor-luna-checks.sh - suite for job-status.sh and the doctor's five Luna checks (C134-C138).
+# scripts/lib/test-doctor-luna-checks.sh - suite for job-status.sh and the doctor's five Luna checks (C134-C138) and its check of the nightly code scan (C159).
 # Promise: a stale, failed or bank-skipped Luna job FAILs with its remedy, a fresh one is quiet, and a missing watermark is not a failure.
 set -uo pipefail
 
@@ -10,7 +10,7 @@ trap 'rm -rf "$W"' EXIT
 export HOME="$W/home" HIMMEL_STATE_DIR="$W/state" HIMMEL_JOBS_DIR="$W/state/jobs" LUNA_VAULT_PATH="$W/vault"
 mkdir -p "$HOME" "$HIMMEL_JOBS_DIR" "$LUNA_VAULT_PATH/Clippings"
 NOW=1800000000
-export HIMMEL_DOCTOR_NOW=$NOW
+export HIMMEL_DOCTOR_NOW=$NOW LANDED_AT_GH="$W/landed-gh"
 fails=0
 contains() { case "$2" in *"$3"*) echo "ok - $1" ;; *) echo "FAIL - $1: [$2] does not contain [$3]"; fails=$((fails+1)) ;; esac; }
 lacks()    { case "$2" in *"$3"*) echo "FAIL - $1: [$2] contains [$3]"; fails=$((fails+1)) ;; *) echo "ok - $1" ;; esac; }
@@ -309,6 +309,15 @@ if git -C "$ROOT" rev-parse -q --verify origin/main >/dev/null 2>&1 && git -C "$
     contains "6 RED control: a watermark 100 commits behind, 2h after the tip, must FAIL" "$(HIMMEL_DOCTOR_NOW=$((tip + 7200)) doctor C138)" "FAIL C138-himmel-index-freshness: qmd index is"
     git -C "$ROOT" rev-parse origin/main > "$PMR_STATE/qmd_head_sha"
 fi
+git init -q "$W/queue" && ln -s "$ROOT/scripts" "$W/queue/scripts"
+built() { GIT_COMMITTER_DATE="@$1 +0000" git -C "$W/queue" -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m "$2"; }
+built $((NOW - 90000)) base; git -C "$W/queue" rev-parse HEAD > "$PMR_STATE/qmd_head_sha"
+built $((NOW - 4200)) "one (#77)"; built $((NOW - 120)) "two (#78)"; git -C "$W/queue" update-ref refs/remotes/origin/main HEAD
+queue() { bash "$ROOT/scripts/himmel-doctor.sh" --only C138 --no-color --root "$W/queue" 2>&1; }
+contains "6 RED control: GitHub does not answer, the commit's own time counts" "$(queue)" "FAIL C138-himmel-index-freshness: qmd index is 70m behind"
+echo "echo $((NOW - 300))" > "$W/landed-gh"
+contains "6 a commit that waited in the queue counts from its merge" "$(queue)" "OK   C138-himmel-index-freshness: qmd index is 5m behind"
+rm "$W/landed-gh"
 printf '%s\n' 0000000000000000000000000000000000000000 > "$PMR_STATE/qmd_head_sha"
 contains "6 a watermark sha this checkout cannot resolve is INFO, not a fabricated lag" "$(doctor C138)" "INFO C138-himmel-index-freshness: qmd watermark"
 rm -f "$PMR_STATE/qmd_head_sha"
@@ -317,6 +326,14 @@ contains "6 RED control: 3 failures before any head watermark exists must FAIL" 
 printf '2\n' > "$PMR_STATE/keyword.fails"
 lacks "6 two failures do not FAIL" "$(doctor C138)" "refresh failed"
 rm -f "$PMR_STATE/keyword.fails"
+
+contains "8 a computer without the nightly code scan is quiet" "$(doctor C159)" "OK   C159-night-code-scan: the nightly code scan is not switched on here"
+mkdir -p "$HOME/.claude/snyk-scan-cadence"
+printf 'snyk-scan-cadence.sh run --repo x --nightly 1\n' > "$HOME/.claude/snyk-scan-cadence/snyk-scan-cadence.sh"
+job snyk-scan "$(hours 5)" "$(hours 5)" 0 ok
+contains "8 a code scan of this night is OK" "$(doctor C159)" "OK   C159-night-code-scan: the last code scan finished or was switched on 5h ago"
+job snyk-scan "$(hours 5)" "$(hours 50)" 2 failed
+contains "8 two nights without a finished code scan WARN" "$(doctor C159)" "WARN C159-night-code-scan: no code scan has finished for 50h"
 
 unset HIMMEL_JOBS_DIR
 job_status_write defdir 0 ok

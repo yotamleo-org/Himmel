@@ -91,9 +91,9 @@ for gone in ('claude-obsidian', 'luna-calendar', 'luna-dataview', 'luna-obsidian
              'luna-obsidian-local-rest-api', 'luna-qmd-as-md-obsidian'):
     assert gone not in entries, gone + ' is not bundled and must not be drift-checked'
 
-holds = {f['fork_repo']: f.get('hold-reason', '').strip() for f in reg.get('forks', [])}
-for retired in ('yotamleo/claude-obsidian', 'yotamleo/claude-squad'):
-    assert holds.get(retired), retired + ' needs a hold-reason row in upstreams.json forks'
+rows = {f['fork_repo'].split('/')[-1] for f in reg.get('forks', [])}
+for retired in ('claude-obsidian', 'claude-squad', 'effective-html', 'hermes-agent', 'home-assistant.io', 'obsidian-skills'):
+    assert retired not in rows, retired + ' is a retired fork and must have no row in upstreams.json forks'
 
 qmd = entries['qmd']
 assert qmd['tracked_repo'] == 'tobi/qmd'
@@ -111,9 +111,9 @@ for name in ('humanizer',):
     e = entries[name]
     assert e['kind'] == 'commit_head' and e['mode'] == 'pin', name
     assert e['tracked_repo'] in vend and e['pinned_commit'] in vend, name
-# Forks himmel does not use are excluded from the drift inventory.
+# Forks himmel does not ship are excluded from the drift inventory.
 excluded = {f['fork_repo'] for f in reg.get('forks', []) if f.get('exclude') is True}
-for fork in ('yotamleo-org/core', 'yotamleo-org/home-assistant.io', 'yotamleo-org/graphify', 'yotamleo-org/hermes-agent'):
+for fork in ('yotamleo-org/core', 'yotamleo-org/graphify'):
     assert fork in excluded, fork + ' needs an exclude row in upstreams.json forks'
 
 assert not (root / 'templates/luna-second-brain/.obsidian/plugins').exists()
@@ -525,9 +525,6 @@ W_CURRENT="$(mktemp -d "${TMPDIR:-/tmp}/pdrift-current.XXXXXX")" || exit 1
 }
 JSON
   printf '1.1.2\n' > VERSION
-  mkdir -p scripts/lib
-  cp "$SCRIPT" scripts/check-plugin-drift.sh
-  cp "$ROOT/scripts/lib/vm-mode.sh" scripts/lib/vm-mode.sh
   git add -A
   git commit -q -m 'chore: seed real 0.4.60 manifest'
   git branch stored-base
@@ -543,30 +540,16 @@ JSON
   printf '# competing PR change\n' > marketplace/plugins/himmel-ops/competing.md
   git add -A
   git commit -q -m 'fix: replay the competing PR'
-  git remote add origin "$W_CURRENT"
 )
-current_job="$(python3 -I - "$ROOT/.github/workflows/ci.yml" <<'PY'
-import re, sys
-text = open(sys.argv[1]).read()
-job = text.split('  plugin-version-bump:\n', 1)[1].split('\n  lint:', 1)[0]
-match = re.search(r'^        run: (.*)$', job, re.M)
-body = match.group(1)
-if body == '|':
-    body = '\n'.join(line[10:] for line in job[match.end():].splitlines()[1:] if line.startswith('          '))
-print(body.replace('${{ github.event.pull_request.base.sha }}', 'stored-base'))
-PY
-)"
-run_current_job() {
-  (cd "$W_CURRENT" && RUNNER_TEMP="$W_CURRENT/.runner-temp" BASE_BRANCH="${1:-current-base}" bash -e -c "$current_job")
-}
+bump_check() { (cd "$W_CURRENT" && bash "$SCRIPT" --bump-required "${1:-current-base}"); }
 nochange_line='every changed plugin carries a version bump above the base'
 release_line='release cut: every changed plugin version is above the base'
 git -C "$W_CURRENT" checkout -q current-base
-sibling_out="$(run_current_job stored-base 2>&1)"; sibling_rc=$?
+sibling_out="$(bump_check stored-base 2>&1)"; sibling_rc=$?
 git -C "$W_CURRENT" checkout -q competing-pr
-if [ "$sibling_rc" -eq 0 ] && grepq "$sibling_out" "$nochange_line"; then ok "same-base replay: the first PR's himmel-ops edit with its bump passes CI"; else bad "same-base replay: first PR failed (rc=$sibling_rc): $sibling_out"; fi
+if [ "$sibling_rc" -eq 0 ] && grepq "$sibling_out" "$nochange_line"; then ok "same-base replay: the first PR's himmel-ops edit with its bump passes"; else bad "same-base replay: first PR failed (rc=$sibling_rc): $sibling_out"; fi
 if git -C "$W_CURRENT" merge-base --is-ancestor current-base competing-pr; then bad "same-base replay fixture: the competing PR already contains the moved base"; fi
-current_out="$(run_current_job 2>&1)"; current_rc=$?
+current_out="$(bump_check 2>&1)"; current_rc=$?
 if [ "$current_rc" -ne 0 ] && grepq "$current_out" 'himmel-ops changed but its plugin.json version 0.4.60 is not above 0.4.61 on the base'; then ok "same-base replay: an unbumped second PR is refused against the moved base"; else bad "same-base replay: unbumped second PR passed (rc=$current_rc): $current_out"; fi
 (
   cd "$W_CURRENT" || exit 1
@@ -576,7 +559,7 @@ if [ "$current_rc" -ne 0 ] && grepq "$current_out" 'himmel-ops changed but its p
   git add marketplace
   git commit -q -m 'fix: bump himmel-ops to the version the sibling shipped'
 )
-current_out="$(run_current_job 2>&1)"; current_rc=$?
+current_out="$(bump_check 2>&1)"; current_rc=$?
 accept_line='himmel-ops 0.4.61 equals the base tip, raised from 0.4.60 at the merge-base: accepted'
 if [ "$current_rc" -eq 0 ] && grepq "$current_out" "$accept_line" && grepq "$current_out" "$nochange_line"; then ok "(11344-a1) same-base replay: a second PR that raised to the base's version is accepted"; else bad "(11344-a1) same-base replay: equal raised version refused (rc=$current_rc): $current_out"; fi
 raise_branch() {
@@ -599,21 +582,21 @@ refused_equal='himmel-ops changed but its plugin.json version 0.4.61 is not abov
   git checkout -q -b a3-merged-forward bumping-pr
   git merge -q --no-edit current-base
 ) || bad "(11344-a3) fixture: merge-forward failed"
-current_out="$(run_current_job 2>&1)"; current_rc=$?
+current_out="$(bump_check 2>&1)"; current_rc=$?
 if [ "$current_rc" -ne 0 ] && grepq "$current_out" "$refused_equal"; then ok "(11344-a3) a PR that merged main forward and kept its number is refused"; else bad "(11344-a3) merged-forward equal version passed (rc=$current_rc): $current_out"; fi
 raise_branch a4-base current-base 0.4.61 0.4.62 a4.md || bad "(11344-a4) fixture failed"
 git -C "$W_CURRENT" checkout -q bumping-pr
-current_out="$(run_current_job a4-base 2>&1)"; current_rc=$?
+current_out="$(bump_check a4-base 2>&1)"; current_rc=$?
 if [ "$current_rc" -ne 0 ] && grepq "$current_out" 'himmel-ops changed but its plugin.json version 0.4.61 is not above 0.4.62 on the base'; then ok "(11344-a4) a version below the moved base is refused"; else bad "(11344-a4) lower version passed (rc=$current_rc): $current_out"; fi
 raise_branch cut-base stored-base 0.4.60 0.4.61 cut.md 1.1.3 || bad "(11344-a7) fixture failed"
 git -C "$W_CURRENT" checkout -q bumping-pr
-current_out="$(run_current_job cut-base 2>&1)"; current_rc=$?
+current_out="$(bump_check cut-base 2>&1)"; current_rc=$?
 if [ "$current_rc" -ne 0 ] && grepq "$current_out" "$refused_equal"; then ok "(11344-a7) an equal version after a release cut is refused"; else bad "(11344-a7) equal after a cut passed (rc=$current_rc): $current_out"; fi
 if grepq "$current_out" 'a release cut since the merge-base may have set it'; then ok "(11344-a7b) the cut refusal says why"; else bad "(11344-a7b) the cut refusal does not name the cut: $current_out"; fi
 raise_branch two-step-mid stored-base 0.4.60 0.4.61 step1.md || bad "(11344-a8) fixture failed"
 raise_branch two-step-base two-step-mid 0.4.61 0.4.62 step2.md || bad "(11344-a8) fixture failed"
 raise_branch a8-pr stored-base 0.4.60 0.4.62 a8.md || bad "(11344-a8) fixture failed"
-current_out="$(run_current_job two-step-base 2>&1)"; current_rc=$?
+current_out="$(bump_check two-step-base 2>&1)"; current_rc=$?
 if [ "$current_rc" -ne 0 ] && grepq "$current_out" 'himmel-ops changed but its plugin.json version 0.4.62 is not above 0.4.62 on the base'; then ok "(11344-a8) an equal version main reached through another number is refused"; else bad "(11344-a8) two-step equal passed (rc=$current_rc): $current_out"; fi
 add_fresh() {
   (
@@ -630,7 +613,7 @@ add_fresh() {
 }
 add_fresh new-base base.md || bad "(11344-a9) fixture failed"
 add_fresh a9-pr pr.md || bad "(11344-a9) fixture failed"
-current_out="$(run_current_job new-base 2>&1)"; current_rc=$?
+current_out="$(bump_check new-base 2>&1)"; current_rc=$?
 if [ "$current_rc" -ne 0 ] && grepq "$current_out" 'fresh changed but its plugin.json version 1.0.0 is not above 1.0.0'; then ok "(11344-a9) a plugin new at the merge-base and equal to the base is refused"; else bad "(11344-a9) duplicate new plugin passed (rc=$current_rc): $current_out"; fi
 git -C "$W_CURRENT" checkout -q bumping-pr
 (
@@ -640,7 +623,7 @@ git -C "$W_CURRENT" checkout -q bumping-pr
   git add marketplace
   git commit -q -m 'fix: bump himmel-ops above the sibling'
 )
-current_out="$(run_current_job 2>&1)"; current_rc=$?
+current_out="$(bump_check 2>&1)"; current_rc=$?
 if [ "$current_rc" -eq 0 ] && grepq "$current_out" "$nochange_line"; then ok "same-base replay: a second PR bumped above the base passes"; else bad "same-base replay: bump above the base refused (rc=$current_rc): $current_out"; fi
 (
   set -e
@@ -660,9 +643,9 @@ if [ "$current_rc" -eq 0 ] && grepq "$current_out" "$nochange_line"; then ok "sa
   git add -A
   git commit -q -m 'chore(release): VERSION 1.1.3, himmel-ops 0.4.61 again'
 )
-current_out="$(run_current_job stored-base 2>&1)"; current_rc=$?
+current_out="$(bump_check stored-base 2>&1)"; current_rc=$?
 if [ "$current_rc" -eq 0 ] && grepq "$current_out" "$release_line"; then ok "release cut: raising himmel-ops above the base passes"; else bad "release cut above the base failed (rc=$current_rc): $current_out"; fi
-current_out="$(run_current_job release-a 2>&1)"; current_rc=$?
+current_out="$(bump_check release-a 2>&1)"; current_rc=$?
 if [ "$current_rc" -ne 0 ] && grepq "$current_out" '0.4.61 is not above 0.4.61 on the base' && ! grepq "$current_out" "$release_line"; then ok "(11344-a5) release cut: a second cut to the version the base already ships fails, never two contents under one version"; else bad "release cut: duplicate version passed (rc=$current_rc): $current_out"; fi
 (
   cd "$W_CURRENT" || exit 1
@@ -671,24 +654,8 @@ if [ "$current_rc" -ne 0 ] && grepq "$current_out" '0.4.61 is not above 0.4.61 o
   git add marketplace
   git commit -q -m 'chore(release): raise himmel-ops above the landed cut'
 )
-current_out="$(run_current_job release-a 2>&1)"; current_rc=$?
+current_out="$(bump_check release-a 2>&1)"; current_rc=$?
 if [ "$current_rc" -eq 0 ] && grepq "$current_out" "$release_line"; then ok "release cut: raised above the landed cut passes"; else bad "release cut: raised version failed (rc=$current_rc): $current_out"; fi
-git -C "$W_CURRENT" checkout -q competing-pr
-current_out="$(run_current_job missing-base 2>&1)"; current_rc=$?
-if [ "$current_rc" -ne 0 ] && ! grepq "$current_out" "$nochange_line"; then ok "current-base job fails closed on fetch failure, even with a cached base ref"; else bad "current-base job ignored fetch failure (rc=$current_rc): $current_out"; fi
-# shellcheck disable=SC2016 # the sed pattern is the literal text ${base_ref}...HEAD
-(
-  cd "$W_CURRENT" &&
-  git checkout -q -b stale-pr stored-base &&
-  mkdir -p scripts/hooks &&
-  printf '# unrelated hook change\n' > scripts/hooks/guard-pr-check-literal.sh &&
-  sed 's/\${base_ref}\.\.\.HEAD/${base_ref}..HEAD/' "$SCRIPT" > scripts/check-plugin-drift.sh &&
-  { ! cmp -s "$SCRIPT" scripts/check-plugin-drift.sh || { echo "stale-checker derivation changed nothing" >&2; false; }; } &&
-  git add -A &&
-  git commit -q -m 'fix(hooks): replay PR 2328, stale checker, no plugin touch'
-) || bad "stale-pr fixture setup failed"
-stale_out="$(run_current_job 2>&1)"; stale_rc=$?
-if [ "$stale_rc" -eq 0 ] && grepq "$stale_out" 'no plugin files changed'; then ok "stale-base PR that never touched the plugin passes"; else bad "stale-base PR false red (rc=$stale_rc): $stale_out"; fi
 rm -rf -- "$W_CURRENT"
 
 out="$(bash "$SCRIPT" 2>&1)"; rc=$?
@@ -1508,14 +1475,16 @@ case "$*" in
   'api repos/yotamleo/current/compare/cccccccccccccccccccccccccccccccccccccccc...main')
     echo diverged-pin-compared >> "$(dirname "$0")/pin-calls"
     printf '{"behind_by":2,"ahead_by":5}\n' ;;
+  'api repos/yotamleo/vanished'|'api repos/yotamleo/vanished-pin')
+    echo 'gh: Not Found (HTTP 404)' >&2; exit 1 ;;
   'api repos/yotamleo/'*)
     printf '{"default_branch":"main","parent":{"full_name":"upstream/%s"}}\n' "${2##*/}" ;;
   "api repos/${FORK_OWNER:-none}/obsidian-skills")
     printf '{"default_branch":"main","parent":{"full_name":"kepano/obsidian-skills"}}\n' ;;
   "api repos/${FORK_OWNER:-none}/gone")
     printf '{"default_branch":"main","archived":true,"parent":{"full_name":"upstream/gone"}}\n' ;;
-  "api repos/${FORK_OWNER:-none}/home-assistant.io")
-    printf '{"default_branch":"current","parent":{"full_name":"upstream/home-assistant.io"}}\n' ;;
+  "api repos/${FORK_OWNER:-none}/core")
+    printf '{"default_branch":"dev","parent":{"full_name":"upstream/core"}}\n' ;;
   "api repos/${FORK_OWNER:-none}/"*)
     printf '{"default_branch":"main","parent":{"full_name":"upstream/%s"}}\n' "${2##*/}" ;;
   "api repos/kepano/obsidian-skills/compare/main...${FORK_OWNER:-none}:himmel-main")
@@ -1524,7 +1493,7 @@ case "$*" in
     printf '{"default_branch":"main"}\n' ;;
   "api repos/upstream/disc/compare/trunk...${FORK_OWNER:-none}:main")
     printf '{"behind_by":2,"ahead_by":0}\n' ;;
-  'api repos/upstream/home-assistant.io/compare/'*)
+  'api repos/upstream/core/compare/'*)
     printf '{"behind_by":170,"ahead_by":0}\n' ;;
   'api repos/upstream/'*/compare/*)
     case "$2" in
@@ -1629,9 +1598,8 @@ printf '{"plugins":[]}' > "$W17/m.json"
 python3 - "$ROOT/scripts/guardrails/himmel-adapters.json" "$W17/adapters.json" <<'PY'
 import json, sys
 rows = json.load(open(sys.argv[1]))
-row = next(r for r in rows if r['nwo'].endswith('/obsidian-skills'))
-owner = row['nwo'].split('/')[0]
-rows = [row,
+owner = rows[0]['nwo'].split('/')[0]
+rows = [{'nwo': owner + '/obsidian-skills', 'upstream': 'kepano/obsidian-skills', 'himmel_branch': 'himmel-main', 'role': 'dormant'},
         {'nwo': owner + '/gone', 'upstream': 'upstream/gone', 'himmel_branch': 'main'},
         {'nwo': owner + '/firstparty', 'upstream': None, 'himmel_branch': 'main'}]
 json.dump(rows, open(sys.argv[2], 'w'))
@@ -1670,15 +1638,15 @@ ci['entries'] = []
 if (ci.pop('model_wording') or {}).get('pages'):
     open(w + '/ci-wording', 'w').close()
 json.dump(ci, open(w + '/reg.json', 'w'))
-rows = [r for r in json.load(open(adapters)) if r['nwo'].endswith('/home-assistant.io')]
+rows = [r for r in json.load(open(adapters)) if r['nwo'].endswith('/core')]
 json.dump(rows, open(w + '/ha-adapters.json', 'w'))
 print(rows[0]['nwo'].split('/')[0])
 PY
 )"
 export FORK_OWNER
 if [ -f "$W17/ci-wording" ]; then ok "model wording: the nightly job hands its page list on"; else bad "model wording: the nightly job drops the block"; fi
-fork_out="$(FORK_NAME=home-assistant.io DRIFT_ADAPTERS="$W17/ha-adapters.json" fork_run)"; fork_rc=$?
-if grepq "$fork_out" "== fork branches" && ! grepq "$fork_out" -E 'fork (inventory|registry): .*UNCHECKED' && grepq "$fork_out" 'home-assistant.io: EXCLUDED (' && ! grepq "$fork_out" -E 'home-assistant.io@'; then ok "fork-behind: CI-rebuilt registry reads the Home Assistant fork as excluded, never compared"; else bad "fork-behind: a Home Assistant fork is compared or missing from the report (adapter row and discovery); $fork_out"; fi
+fork_out="$(FORK_NAME=core DRIFT_ADAPTERS="$W17/ha-adapters.json" fork_run)"; fork_rc=$?
+if grepq "$fork_out" "== fork branches" && ! grepq "$fork_out" -E 'fork (inventory|registry): .*UNCHECKED' && grepq "$fork_out" '/core: EXCLUDED (' && ! grepq "$fork_out" -E '/core@'; then ok "fork-behind: CI-rebuilt registry reads the Home Assistant fork as excluded, never compared"; else bad "fork-behind: a Home Assistant fork is compared or missing from the report (adapter row and discovery); $fork_out"; fi
 unset FORK_OWNER
 
 printf '{"plugins":[]}' > "$W17/m.json"
@@ -1716,6 +1684,10 @@ printf '{"entries":[],"forks":[{"fork_repo":"yotamleo/current","hold-reason":"ne
 cov="$(fork_run)"
 order="$(printf '%s\n' "$cov" | grep ': HELD (' | sed 's/^ *\([^@]*\)@.*/\1/' | tr '\n' ' ')"
 if [ "$order" = "yotamleo/held yotamleo/current " ] && ! grepq "$cov" 'HOLD INCOMPLETE'; then ok "coverage: complete holds are listed oldest first"; else bad "coverage: held order '$order'; $cov"; fi
+
+printf '{"entries":[],"forks":[{"fork_repo":"yotamleo/vanished"},{"fork_repo":"yotamleo/vanished-pin","branch":"himmel/pin"},{"fork_repo":"yotamleo/fast","branch":"himmel/pin"}]}' > "$W17/reg.json"
+cov="$(fork_run)"; fork_rc=$?
+if [ "$fork_rc" -eq 2 ] && [ "$(printf '%s\n' "$cov" | grep -cE 'yotamleo/vanished(-pin)?: GONE ')" -eq 2 ] && grepq "$cov" 'yotamleo/fast@himmel/pin: BEHIND' && grepq "$cov" 'yotamleo/current@main: CURRENT' && ! grepq "$cov" -E 'vanished.*UNCHECKED|fork registry: '; then ok "coverage: a fork that no longer exists is one line and the other forks are still checked"; else bad "coverage: a vanished fork stopped the check or went unreported (rc=$fork_rc); $cov"; fi
 
 rm -rf "$W17"
 

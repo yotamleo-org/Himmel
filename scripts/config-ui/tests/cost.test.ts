@@ -6,7 +6,7 @@ import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readFile
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Database } from "bun:sqlite";
-import { TOO_HIGH, buildCostModel, buildFableByLogin, buildT3Section, buildLoginWeeks, buildRouteSection, readCost, readRouteCalls, readCostAsync, readPhaseCostRows, readRouteLedger, readRouteLedgerAsync, readT3Turns, readT3TurnsAsync, ledgerReads, t3Reads, storeScans, type LedgerRow, type PhaseCostRow, type RouteCallRow } from "../cost";
+import { TOO_HIGH, buildCostModel, buildFableByLogin, buildT3Section, buildLoginWeeks, buildRouteSection, readCost, readRouteCalls, readCostAsync, readPhaseCostRows, readRouteLedger, readRouteLedgerAsync, readT3Turns, readT3Day, readT3DayAsync, ledgerReads, t3Reads, storeBytes, storeScans, type LedgerRow, type PhaseCostRow, type RouteCallRow } from "../cost";
 import { mountCost, renderCost } from "../public/cost.js";
 
 const cleanups: (() => void)[] = [];
@@ -1190,25 +1190,49 @@ test("cost async: a missing ledger is no rows", async () => {
   expect(await readRouteLedgerAsync(env)).toEqual([]);
 });
 
-test("cost async: T3 turns are read off the event loop, once per change, and match the sync read", async () => {
+test("cost async: a day of T3 turns is read off the event loop, once per change, and match the sync read", async () => {
   const { env, home } = makeT3Home(T3_TURNS, T3_TITLES);
   const before = t3Reads();
-  const first = await readT3TurnsAsync(env);
-  expect(first).toEqual(readT3Turns(env));
-  expect(first!.length).toBeGreaterThan(0);
-  expect(await readT3TurnsAsync(env)).toEqual(first);
+  const first = await readT3DayAsync(env);
+  expect(first).toEqual(readT3Day(env));
+  expect(first!.turns.length).toBeGreaterThan(0);
+  expect(await readT3DayAsync(env)).toEqual(first);
   expect(t3Reads() - before).toBe(1);
   const when = new Date(Date.now() + 5000);
   utimesSync(join(home, "userdata", "statev2.sqlite"), when, when);
-  expect(await readT3TurnsAsync(env)).toEqual(first);
+  expect(await readT3DayAsync(env)).toEqual(first);
   expect(t3Reads() - before).toBe(2);
 });
 
 test("cost async: no T3 database is null and an unreadable one is null", async () => {
   const { env, home } = makeT3Home([], {});
-  expect(await readT3TurnsAsync({ ...env, T3CODE_HOME: join(home, "nowhere") })).toBeNull();
+  expect(await readT3DayAsync({ ...env, T3CODE_HOME: join(home, "nowhere") })).toBeNull();
   writeFileSync(join(home, "userdata", "statev2.sqlite"), "not a database");
-  expect(await readT3TurnsAsync(env)).toBeNull();
+  expect(await readT3DayAsync(env)).toBeNull();
+});
+
+test("cost reads on: a store that grew is read from where the last read ended, and a rewritten one from its start", async () => {
+  const { store, env } = seedStore(ROWS), file = join(store, "records.jsonl"), line = (r: object) => JSON.stringify(row(r)) + "\n";
+  await readCostAsync(env, DAY);
+  const added = line({ session: "w9", phase: "build", usd: 1 }), before = storeBytes();
+  appendFileSync(file, added.slice(0, 20));
+  expect((await readCostAsync(env, DAY)).usd).toBe(53);
+  appendFileSync(file, added.slice(20));
+  expect(await readCostAsync(env, DAY)).toEqual(readCost(env, DAY));
+  expect((await readCostAsync(env, DAY)).usd).toBe(54);
+  expect(storeBytes() - before).toBe(added.length);
+  writeFileSync(file, line({ session: "w1", phase: "build", usd: 2, note: "x".repeat(5000) }));
+  expect((await readCostAsync(env, DAY)).usd).toBe(2);
+});
+
+test("cost reads one day: a broken turn of another day stays unread, and every day is named", () => {
+  const { env, home } = makeT3Home(T3_TURNS, T3_TITLES), all = readT3Turns(env)!, days = [...new Set(all.map((t) => t.day))].sort().reverse();
+  expect(days.length).toBeGreaterThan(1);
+  for (const day of days) expect(readT3Day(env, day)).toEqual({ days, turns: all.filter((t) => t.day === day) });
+  const first = readCost(env), db = new Database(join(home, "userdata", "statev2.sqlite"));
+  db.exec(`UPDATE orchestration_v2_projection_provider_turns SET payload_json = 'broken' WHERE completed_at < '${days[0]}'`);
+  db.close();
+  expect(readCost(env)).toEqual(first);
 });
 
 test("cost async: the async read answers the same as the sync read with a T3 database", async () => {

@@ -31,14 +31,15 @@ ${["theme", "app", "status", "status-flow"].map((f) => `<link rel="stylesheet" h
 let h: Harness, problems: string[] = [];
 test.afterEach(async () => { await h?.stop(); });
 
-async function open(page: Page, view: "Live" | "Waves" | "Workflow", data = model) {
+async function open(page: Page, view: "Live" | "Waves" | "Workflow", data = model, seedState?: (dir: string) => Record<string, string>) {
   problems = [];
   page.on("console", (m) => { if (m.type() === "error") problems.push(`console: ${m.text()}`); });
   page.on("pageerror", (e) => problems.push(`pageerror: ${e.message}`));
-  h = await boot();
+  h = await boot({}, { seedState });
   const { origin } = new URL(h.url);
   await page.route((url) => url.pathname === "/api/status", (route) => {
     const q = new URL(route.request().url()).searchParams, part = q.get("part");
+    if (part === "follow") return route.fallback();
     return route.fulfill({ json: part === "closed" ? closed : part === "ticket" ? more[q.get("t") ?? ""] : part === "needs" ? { notes: model.notes, notReady: model.notReady, asks: model.asks, owed: model.owed } : data });
   });
   if (HOST) {
@@ -124,79 +125,70 @@ test("Waves lays open tickets out by their blockers from wave 0", async ({ page 
   expect(problems).toEqual([]);
 });
 
-test("Workflow draws today's state chart once and opens a state's tickets or pull requests", async ({ page }) => {
+test("Workflow draws the short version with its bridges and the full chart, and a number opens what stands behind it", async ({ page }) => {
+  const { seedStatusDb, HEAD } = await import(join(__dirname, "../../../state/tests/status-fixture.mjs"));
+  const uploaded = new Date(Date.now() - 600_000), red = new Date(uploaded.getTime() + 300_000).toISOString();
   const openPullRequests = [
     { repo: "o/n", number: 7, draft: false, step: "go/green", ci: "green", ticket: null, scope: "unlinked" },
-    { repo: "o/n", number: 8, draft: false, step: "checks/failing", ci: "red", ticket: "PROJ-11", scope: "here" },
+    { repo: "o/n", number: 12, draft: false, step: "checks/failing", ci: "red", ticket: "PROJ-11", scope: "here" },
     { repo: "o/n", number: 9, draft: false, step: "go/queue", ci: "green", ticket: null, scope: "unlinked" },
     { repo: "o/n", number: 10, draft: false, step: "checks/failing", ci: "red", awaitingApproval: true, ticket: null, scope: "unlinked" },
   ];
   await open(page, "Workflow", {
     ...model, prBase: "https://github.com/o/n", openPullRequests,
-    reviewFindings: [{ pr: 8, repo: "o/n", ticket: "PROJ-11", cause: "proof missing" }],
+    reviewFindings: [{ pr: 12, repo: "o/n", ticket: "PROJ-11", cause: "proof missing" }],
     mainCi: { running: [], red: [{ id: "e1", runId: 500, workflow: "ci.yml", commit: "abcdef123", checks: ["unit"] }] },
     shipped: { minutes: 25, changes: 3 }, prChecks: { pushes: 40, failed: 10, minutes: 7, within: 12 },
-  });
+  }, (dir) => seedStatusDb(dir, { now: uploaded, events: [["row.open", "pull-12", { id: "pull-12", type: "pull", data: {
+    repo: "o/n", number: 12, ticket: "PROJ-2", head: HEAD, step: "Checks running", since: red, waits_for: "", hold_reason: "", checks: "failed", conflict: "no", queued: "no", merged_at: "" } }, red]] }).env);
   await expect(page.locator(".w21-gates li")).toHaveCount(7);
-  await expect(page.locator('[data-gate="checks"]')).toContainText("10 of the last 40 pushes");
-  await page.getByRole("button", { name: "GitHub checks", exact: true }).click();
-  await expect(page.locator('.w21-spop[data-detail="checks"]')).toBeInViewport();
-  await page.getByRole("button", { name: "Code review", exact: true }).click();
-  await page.getByRole("button", { name: "Judge", exact: true }).click();
-  await expect(page.locator('.w21-spop[data-detail="review"]')).toBeInViewport();
-  await page.getByRole("button", { name: "Close", exact: true }).click();
-  await expect(page.locator(".w21-kw .pele-node")).toHaveCount(16);
-  await expect(page.locator('.pele-node[data-id="ready"]')).toContainText("4 tickets");
-  await expect(page.locator('.pele-node[data-id="passed"]')).toContainText("1 pull request");
-  await expect(page.locator('.pele-node[data-id="queue"]')).toContainText("1 pull request");
-  await expect(page.locator('.pele-node[data-id="operator"]')).toContainText("1 pull request");
-  await expect(page.locator('.pele-node[data-id="red-check"]')).toContainText("1 pull request");
-  await expect(page.locator('.pele-node[data-id="review"]')).toContainText("1 ticket");
-  await expect(page.locator('.pele-node[data-id="finding"]')).toContainText("1 finding");
-  await expect(page.locator('.pele-node[data-id="full-ci"]')).toContainText("0 runs");
-  await expect(page.locator('.pele-node[data-id="red-main"]')).toContainText("1 run");
-  await expect(page.locator(".w21-workflow .w21-took")).toContainText("typically 25 minutes");
-  await page.locator('.pele-node[data-id="red-check"]').click();
-  await expect(page.locator(".w21-spop")).toBeVisible();
-  await expect(page.locator(".w21-spop")).toContainText("PR #8");
+  await expect(page.locator('.w21-gates [data-gate="checks"]')).toContainText("10 of the last 40 pushes");
+
+  const cards = page.locator(".w21-way-card"), facts = page.locator(".w21-way-facts");
+  await expect(cards).toHaveCount(8);
+  await expect(page.locator(".w21-way-arcs text")).toHaveText(["a finding", "refused", "1 red, 0 clash", "main is red"]);
+  expect(new Set(await cards.evaluateAll((all) => all.map((e) => Math.round(e.getBoundingClientRect().top)))).size).toBe(1);
+  const worker = await box(cards.nth(1)), tips = await page.locator(".w21-way-arcs .w21-way-tip").all();
+  expect(tips).toHaveLength(4);
+  for (const tip of tips) {
+    const t = await box(tip);
+    expect(t.x).toBeGreaterThan(worker.x);
+    expect(t.x + t.width).toBeLessThan(worker.x + worker.width);
+    expect(t.y + t.height).toBeLessThanOrEqual(worker.y + 1);
+  }
+
+  await expect(page.locator(".w21-way-step")).toHaveCount(8);
+  await expect(facts).toHaveCount(0);
+  await page.locator(".w21-gates").getByRole("button", { name: "Judge", exact: true }).click();
+  await expect(page.locator('[data-step="read"] .w21-way-facts')).toBeInViewport();
+  await page.getByRole("button", { name: "Everything", exact: true }).click();
+  await expect(facts).toHaveCount(8);
+  for (const [id, text] of [["ready", "4 tickets"], ["passed", "1 green, not handed in"], ["queue", "1 handed in"], ["operator", "1 now"], ["red-check", "1 now"], ["review", "1 being reviewed"], ["finding", "1 now"], ["full-ci", "0 run now"], ["red-main", "1 now"]]) {
+    await expect(page.locator(`.w21-way-n[data-id="${id}"]`)).toHaveText(text);
+  }
+  await expect(page.locator('[data-step="merge"] .w21-way-facts')).toContainText("half in 25 minutes");
+  const side = (of: string) => page.locator(`[data-step="build"] ${of}`).first().evaluate((e) => Number.parseFloat(getComputedStyle(e).borderLeftWidth));
+  expect(await side(".w21-way-box[data-gate]")).toBeGreaterThan((await side(".w21-way-box:not([data-gate])")) * 2);
+  await page.locator('.w21-way-n[data-id="red-check"]').click();
+  await expect(page.locator(".w21-spop")).toBeInViewport();
+  await expect(page.locator(".w21-spop")).toContainText("PR #12");
   await page.getByRole("button", { name: "Close", exact: true }).click();
   await expect(page.locator(".w21-spop")).toHaveCount(0);
-  await expect(page.locator(".w21-kw .w21-st")).toHaveText([/To do/, /Building/, /Reviewing/, /Pull request/, /PR checks/, /Ready to merge/, /On main/]);
-  for (const gone of ["Whole chain", "Main line", "By short step", "How built"]) await expect(page.getByRole("button", { name: gone, exact: true })).toHaveCount(0);
-  await page.locator('.pele-node[data-id="build"]').click();
-  await expect(page.locator(".w21-spop")).toContainText("Who does it: Worker");
-  await page.getByRole("button", { name: "Close", exact: true }).click();
-  await expect(page.locator(".w21-gcols")).toBeVisible();
+
+  await page.locator(".w21-way-follow select").selectOption("o/n#12");
+  await expect(page.locator('.w21-way-step[data-mark="stuck"]')).toHaveAttribute("data-step", "checks");
+  await expect(page.locator('.w21-way-card[data-mark="stuck"]')).toContainText("stuck here");
+  if (!HOST) {
+    await expect(page.locator(".w21-way-follow li")).toHaveText([/Uploaded, the pull request is open/, /A check is red/, /A repair, then the checks again/]);
+    await expect(page.locator(".w21-way-wrong[data-went]")).toHaveAttribute("data-wrong", "red");
+  }
+
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(page.locator(".w21-gcols")).toBeHidden();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
-  const countMetrics = await page.evaluate(() => {
-    const svg = document.querySelector(".w21-kw svg") as SVGSVGElement;
-    const scale = svg.getBoundingClientRect().width / svg.viewBox.baseVal.width;
-    return [...svg.querySelectorAll(".pele-node")].map((n) => {
-      const rect = n.querySelector("rect")!.getBoundingClientRect();
-      const cnt = n.querySelector(".w21-cnt")!;
-      const tb = cnt.getBoundingClientRect();
-      return {
-        id: (n as HTMLElement).dataset.id,
-        fontPx: Number.parseFloat(getComputedStyle(cnt).fontSize) * scale,
-        heightPx: tb.height,
-        fits: tb.left >= rect.left - 1 && tb.right <= rect.right + 1,
-      };
-    });
-  });
-  expect(countMetrics).toHaveLength(16);
-  for (const m of countMetrics) {
-    expect(m.fontPx, `${m.id} rendered count font size`).toBeGreaterThanOrEqual(11);
-    expect(m.heightPx, `${m.id} rendered count height`).toBeGreaterThanOrEqual(11);
-    expect(m.fits, `${m.id} count fits inside node`).toBe(true);
-  }
-  await page.locator('.pele-node[data-id="backlog"]').click();
+  expect(new Set(await cards.evaluateAll((all) => all.map((e) => Math.round(e.getBoundingClientRect().left)))).size).toBe(1);
+  await page.locator('.w21-way-n[data-id="backlog"]').click();
   await expect(page.locator(".w21-spop")).toBeInViewport();
   await expect(page.locator(".w21-spop")).toBeFocused();
-  if (!HOST) {
-    await page.locator('.w21-st[data-stage="go"]').click();
-    await expect(page.locator(".w21-pr-row")).toHaveCount(3);
-  }
   expect(problems).toEqual([]);
 });

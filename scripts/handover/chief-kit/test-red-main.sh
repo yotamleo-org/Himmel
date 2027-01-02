@@ -124,7 +124,7 @@ WF=main-tree-checks.yml run 5 tree
 listed ci_yml 1 2 3 4
 listed main-tree-checks_yml 5
 red look
-yes "new failures of two runs are one message, without the known one" '[ "$(sends)" = 1 ] && says "red main e1: also failing as of run 5: docs, tree" && ! says lint'
+yes "new failures of two runs are one message, each with its own run, without the known one" '[ "$(sends)" = 1 ] && says "red main e1: also failing: docs (run 4), tree (run 5)" && ! says lint'
 run 6 types
 listed ci_yml 6
 : > "$W/gh/send-fails"
@@ -165,7 +165,7 @@ red event 11
 yes "suites come from the shard log, a shard without one is named itself, gate and result jobs are left out" 'says "Failing: bun-suites (1), lint, scripts/x/test-a.sh, shell-unit-shard (ubuntu-latest, 3)."'
 run 33 docs-result docs-lint
 red event 33
-yes "a result job with no child job of its own stays" 'says "docs-lint, docs-result"'
+yes "a result job with no child job of its own stays" 'says "docs-lint (run 33), docs-result (run 33)"'
 run 44
 printf '{"jobs":[{"conclusion":"cancelled","name":"shell-unit-shard (ubuntu-latest, 1)","id":441},{"conclusion":"cancelled","name":"shell-unit (ubuntu-latest)","id":442}]}\n' > "$W/gh/actions_runs_44_attempts_1_jobs_per_page_30"
 red event 44
@@ -255,7 +255,7 @@ fresh
 printf '{"v":1,"seq":4,"episodes":[{"id":"e4","first":"%s","runs":[{"id":60,"attempt":1,"wf":"ci.yml"}],"checks":["lint"],"state":"open","thread":"w-1","claimed":5,"claim":2,"told":1,"guard":0}],"lines":[],"repo":"o/r","claims":2}\n' "$SHA" > "$W/cp/red-main.json"
 run 61 lint docs
 red event 61
-yes "an episode kept by the program before this one goes on" '[ "$(sends)" = 1 ] && says "red main e4: also failing as of run 61: docs"'
+yes "an episode kept by the program before this one goes on" '[ "$(sends)" = 1 ] && says "red main e4: also failing: docs (run 61)"'
 green 62
 close e4 defect
 yes "and can be closed" '[ "$rc" = 0 ]'

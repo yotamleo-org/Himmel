@@ -144,7 +144,7 @@ text = sut.read_text()
 text = re.sub(r'^HERE=.*$', 'HERE=' + shlex.quote(str(sut.parent)), text, count=1, flags=re.M)
 text = re.sub(r'^REPO=.*$', 'REPO=' + shlex.quote(str(repo)), text, count=1, flags=re.M)
 text = text.replace('bdaaae64c31c8a71f50d76f2168379d728ea6744007b70453e6f8865791b13d6', tree_sha)
-text = text.replace('aef38c1bfb2f9ec88759c73a07ba2fbbdc145843e7ce3542698349f1fd686eee', vendor_sha)
+text = text.replace('eb3e43e2c2f3012aa2637015398cda508a2fe5bc358ea7983c643a1d18f37f83', vendor_sha)
 wrapper = work / 'wrapper.sh'
 wrapper.write_text(text)
 (work / 'bucket').mkdir()

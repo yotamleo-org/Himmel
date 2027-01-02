@@ -395,6 +395,7 @@ echo "== antigravity: a closed database in write-ahead mode is copied without a 
 rm -rf "$ASRC" "$ADEST"; mkdir -p "$ASRC"
 q="$ASRC/closed 100% #1?.db"
 sq "$q" "PRAGMA journal_mode=WAL; CREATE TABLE t (v TEXT); INSERT INTO t VALUES ('a'),('b'),('c');" >/dev/null
+rm -f -- "$q-wal" "$q-shm"
 days_ago 60 "$q"
 abefore="$(snapshot "$ASRC")" || exit 1
 out="$(run --kind antigravity --source "$ASRC" --dest "$ADEST")"; rc=$?

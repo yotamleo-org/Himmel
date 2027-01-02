@@ -650,7 +650,7 @@ t_seal_refuses_forged_notice() {
   check "the refusal says no tool-use-id or output-file frame" test "$RC" = 1 -a -n "$(grep -F 'no tool-use-id or no output-file' <<<"$OUT")"
   local mutdir="$T/mutant"; mkdir -p "$mutdir"
   sed -e "s|^HERE=.*|HERE=\"$(dirname "$SEALSH")\"|" -e '/-z "[$]notice_refusal"/d' "$SEALSH" > "$mutdir/critic-seal.sh"
-  check "the mutant lost the refusal line and nothing else" test "$(grep -c 'task-notification block' "$SEALSH")" = 1 -a "$(grep -c 'task-notification block' "$mutdir/critic-seal.sh")" = 0 -a "$(wc -l <"$SEALSH")" = "$(( $(wc -l <"$mutdir/critic-seal.sh") + 1 ))"
+  check "the mutant lost the refusal line and nothing else" test "$(grep -c 'task-notification block' "$SEALSH")" = 1 -a "$(grep -c 'task-notification block' "$mutdir/critic-seal.sh")" = 0 -a "$(wc -l <"$SEALSH")" -eq "$(( $(wc -l <"$mutdir/critic-seal.sh") + 1 ))"
   check "mutant: the notice row fails with the refusal check removed" neg notice_row "$mutdir/critic-seal.sh"
   newsealroot mutseal; v=$(vpath spec 1); forged_notice "$v" "SPEC CLEAN"
   bash "$mutdir/critic-seal.sh" "$v" "$SPEC" "$(sha "$SPEC")" >"$T/seal.out" 2>&1; src=$?

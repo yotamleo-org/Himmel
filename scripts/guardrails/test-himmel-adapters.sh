@@ -12,8 +12,8 @@ check() {
   if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1: got '$2' want '$3'"; fi
 }
 
-ROWS="yotamleo-org/caveman yotamleo-org/claude-hud yotamleo-org/claude-obsidian yotamleo-org/claude-squad yotamleo-org/claude-statusline yotamleo-org/claude-video yotamleo-org/codex yotamleo-org/codex-plugin-cc yotamleo-org/core yotamleo-org/effective-html yotamleo-org/graphify yotamleo-org/hermes-agent yotamleo-org/himmel-voice yotamleo-org/home-assistant.io yotamleo-org/obsidian-second-brain yotamleo-org/obsidian-skills yotamleo-org/qmd yotamleo-org/twitter-cli"
-MERGE_TRUE="yotamleo-org/himmel-voice yotamleo-org/obsidian-skills yotamleo-org/qmd"
+ROWS="yotamleo-org/core yotamleo-org/graphify yotamleo-org/himmel-voice yotamleo-org/qmd"
+MERGE_TRUE="yotamleo-org/himmel-voice yotamleo-org/qmd"
 CORE_ROWS="yotamleo-org/qmd"
 FORK_LIST="$HERE/fixtures/himmel-adapters/yotamleo-org-forks.json"
 FIRST_PARTY_LIST="$HERE/fixtures/himmel-adapters/yotamleo-org-first-party.json"
@@ -29,7 +29,6 @@ check "every row has the seven fields" "$(jq -r '[.[] | select((keys - ["pin_bra
 check "every role is one of the five" "$(jq -r '[.[] | select(.role | IN("runtime-dependency","upstream-contribution","vendored-source","dormant","first-party") | not)] | length' "$REG" 2>/dev/null)" "0"
 check "every row has a tier of CORE, LIGHT or PARK" "$(jq -r '[.[] | select(.tier | IN("CORE","LIGHT","PARK") | not)] | length' "$REG" 2>/dev/null)" "0"
 check "CORE only for the forks himmel runs on" "$(jq -r '[.[] | select(.tier == "CORE") | .nwo] | sort | join(" ")' "$REG" 2>/dev/null)" "$CORE_ROWS"
-check "obsidian-skills tracks its true upstream obsidianmd/obsidian-skills" "$(jq -r '[.[] | select(.nwo == "yotamleo-org/obsidian-skills") | .upstream] | first' "$REG" 2>/dev/null)" "obsidianmd/obsidian-skills"
 check "role first-party exactly when upstream is null" "$(jq -r '[.[] | select((.role == "first-party") != (.upstream == null))] | length' "$REG" 2>/dev/null)" "0"
 check "merge_allowed is a boolean and himmel_branch a non-empty string" "$(jq -r '[.[] | select((.merge_allowed | type) != "boolean" or (.himmel_branch | type) != "string" or .himmel_branch == "")] | length' "$REG" 2>/dev/null)" "0"
 check "every upstream is an owner/name, or null for a first-party repo" "$(jq -r '[.[] | select(.upstream != null) | select((.upstream | type) != "string" or (.upstream | test("^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$") | not))] | length' "$REG" 2>/dev/null)" "0"
@@ -62,10 +61,10 @@ refused() {
 }
 refused "a dormant row with upstream null is refused" 'map(if .nwo == "yotamleo-org/himmel-voice" then .role = "dormant" else . end)' "role first-party exactly when upstream is null"
 refused "a first-party row with an upstream is refused" 'map(if .nwo == "yotamleo-org/himmel-voice" then .upstream = "x/y" else . end)' "role first-party exactly when upstream is null"
-refused "a row with no tier is refused" 'map(if .nwo == "yotamleo-org/twitter-cli" then del(.tier) else . end)' "every row has a tier of CORE, LIGHT or PARK"
-refused "a row with an unknown tier is refused" 'map(if .nwo == "yotamleo-org/twitter-cli" then .tier = "WARM" else . end)' "every row has a tier of CORE, LIGHT or PARK"
+refused "a row with no tier is refused" 'map(if .nwo == "yotamleo-org/graphify" then del(.tier) else . end)' "every row has a tier of CORE, LIGHT or PARK"
+refused "a row with an unknown tier is refused" 'map(if .nwo == "yotamleo-org/graphify" then .tier = "WARM" else . end)' "every row has a tier of CORE, LIGHT or PARK"
 refused "a pin_branch that is not himmel-main-upstream-<synced_base> is refused" 'map(if .nwo == "yotamleo-org/qmd" then .pin_branch = "himmel-main-upstream-0.0.0" else . end)' "every pin_branch is himmel-main-upstream-<synced_base> of its fork block"
-refused "a pin_branch on a row with no fork block is refused" 'map(if .nwo == "yotamleo-org/obsidian-skills" then .pin_branch = "himmel-main-upstream-1.0.0" else . end)' "every pin_branch row has a fork block in upstreams.json"
+refused "a pin_branch on a row with no fork block is refused" 'map(if .nwo == "yotamleo-org/graphify" then .pin_branch = "himmel-main-upstream-1.0.0" else . end)' "every pin_branch row has a fork block in upstreams.json"
 refused "an unknown extra key is refused" 'map(if .nwo == "yotamleo-org/qmd" then .pin_banch = "x" else . end)' "every row has the seven fields"
 jq '.entries |= map(if .fork and (.fork.fork_repo | sub("\\.git$"; "") | split("/") | last) == "qmd" then del(.synced_base) else . end)' "$HERE/../upstreams.json" > "$TMP/up-no-base.json" || exit 1
 refused "a null pin_branch on a fork block with no usable synced_base is refused" 'map(if .nwo == "yotamleo-org/qmd" then .pin_branch = null else . end)' "every pin_branch is himmel-main-upstream-<synced_base> of its fork block" "" "$TMP/up-no-base.json"
