@@ -463,41 +463,49 @@ printf '{"lastSync":"2026-11-01T00:10:00Z"}\n' > "$M/.cursor.json"
 pl_go 'a mirror sync between two ticks launches the next snapshot' 2
 touch "$pl_doc"
 pl_go 'a changed chief doc launches a snapshot past the floor' 3
-printf '%s\tZZTEST-7\t\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "${pl_doc%/*}/cloud-sessions.tsv"
-pl_go 'a changed owner set (a cloud session now owns a key) launches a snapshot past the floor' 4
 check '10378 T4: control: the snapshot launch logs its --owners' 1 "$(tail -n 1 "$pl_log.args" | grep -c -- '--owners')"
-check '10378 T4: the pool snapshot gets leg keys only, not the cloud key' 0 "$(tail -n 1 "$pl_log.args" | grep -o -- '--owners .*' | grep -c ZZTEST-7)"
 printf 'v1.1.3\ttrue\t\n' > "$WORK/mirror/HIMMEL.versions.tsv"
-pl_go 'a changed versions table launches a snapshot past the floor' 5
+pl_go 'a changed versions table launches a snapshot past the floor' 4
 printf '{"key":"ZZTEST-7"}\n' > "$pl_dir/tss/status-events.jsonl"
-pl_go 'a new status-events row launches a snapshot past the floor' 6
+pl_go 'a new status-events row launches a snapshot past the floor' 5
 printf '{"key":"ZZTEST-7"}\n' > "$pl_dir/ledger.jsonl"
-pl_go 'a new admissions ledger row launches a snapshot past the floor' 7
+pl_go 'a new admissions ledger row launches a snapshot past the floor' 6
 printf '{}\n' > "$pl_dir/tss/workers/w1.json"
-pl_go 'a new worker record launches a snapshot past the floor' 8
+pl_go 'a new worker record launches a snapshot past the floor' 7
 printf '{"schema":1,"workers":[]}\n' > "$pl_dir/fleet.json"; PL_WF="$pl_dir/fleet.json"
-pl_go 'naming a fleet manifest launches a snapshot past the floor' 9
+pl_go 'naming a fleet manifest launches a snapshot past the floor' 8
 portable_touch_ago 3 "$PL_WF"
-pl_go 'a changed fleet manifest mtime launches a snapshot past the floor' 10
-pl_go 'unchanged inputs after that launch no snapshot' 10
+pl_go 'a changed fleet manifest mtime launches a snapshot past the floor' 9
+pl_go 'unchanged inputs after that launch no snapshot' 9
 touch -t 202611010005 "$pl_dir/ledger.jsonl"
-pl_go 'a ledger touched to an older time launches a snapshot' 11
+pl_go 'a ledger touched to an older time launches a snapshot' 10
 printf '{"key":"ZZTEST-8"}\n' >> "$pl_dir/ledger.jsonl"; touch -t 202611010005 "$pl_dir/ledger.jsonl"
-pl_go 'an append that leaves the mtime unchanged but grows the file launches a snapshot' 12
+pl_go 'an append that leaves the mtime unchanged but grows the file launches a snapshot' 11
 pl_age 20; portable_touch_ago 120 "$pl_dir"/state/tick-pool-*.fp
 pl_tick > /dev/null
-check 'unchanged inputs launch a snapshot once the fingerprint is older than TICK_POOL_MAX_SKIP_SECS' 13 "$(pl_n)"
+check 'unchanged inputs launch a snapshot once the fingerprint is older than TICK_POOL_MAX_SKIP_SECS' 12 "$(pl_n)"
 pl_fp_before="$(pl_fp)"
 printf '{"lastSync":"2026-11-01T00:30:00Z"}\n' > "$M/.cursor.json"
 pl_age 20
 PS_FAIL=1 pl_tick > /dev/null
-check 'a changed input launches a snapshot even when that scan will fail' 14 "$(pl_n)"
+check 'a changed input launches a snapshot even when that scan will fail' 13 "$(pl_n)"
 check 'a failed scan records no fingerprint' "$pl_fp_before" "$(pl_fp)"
-pl_go 'the next tick retries after a failed scan' 15
+pl_go 'the next tick retries after a failed scan' 14
 check 'the retried scan records the fingerprint' 1 "$([ "$(pl_fp)" != "$pl_fp_before" ] && echo 1 || echo 0)"
 printf '{"lastSync":"2026-11-01T00:40:00Z"}\n' > "$M/.cursor.json"
 pl_tick > /dev/null
-check 'a changed input inside the floor still launches nothing' 15 "$(pl_n)"
+check 'a changed input inside the floor still launches nothing' 14 "$(pl_n)"
+pl_owner() {
+    printf '# worker\n\n## Results\n- LIVE, at work\n' > "$WORK/ZZTEST-$1-N9-pool.md"
+    printf '{"schema":1,"workers":[{"doc":"%s","label":"N9","lane":"native","lockless":true}]}\n' "$WORK/ZZTEST-$1-N9-pool.md" > "$PL_WF"
+    touch -t 202611010006 "$PL_WF"
+}
+pl_owner 7
+pl_go 'a worker in the fleet manifest launches a snapshot past the floor' 15
+pl_owner 8
+pl_go 'a changed owner set behind a manifest of the same size and time launches a snapshot past the floor' 16
+check 'the snapshot gets the new owner key' 1 "$(tail -n 1 "$pl_log.args" | grep -o -- '--owners .*' | grep -c 'ZZTEST-8 ')"
+pl_go 'the same owner set launches no further snapshot' 16
 pl_nice_want=$(( $(nice) + 10 )); [ "$pl_nice_want" -le 19 ] || pl_nice_want=19
 check 'every launched snapshot runs at nice +10' "$pl_nice_want" "$(sort -u "$pl_nice")"
 

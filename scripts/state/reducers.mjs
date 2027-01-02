@@ -118,6 +118,44 @@ export function clean(v, key, kind) {
   throw new StateDbError('bad-body', `${kind}: ${key} has an unsupported value`);
 }
 
+function hasExpectedType(k, v) {
+  if (INTS.has(k)) return Number.isSafeInteger(v);
+  if (ARRS.has(k)) return Array.isArray(v);
+  if (OBJS.has(k)) return typeof v === 'object' && !Array.isArray(v);
+  if (BOOLS.has(k)) return typeof v === 'boolean';
+  return typeof v === 'string';
+}
+
+function validateGoStepBody(body, out) {
+  if (!GO_STEPS.includes(body.step)) throw new StateDbError('bad-body', 'invalid go step');
+  if (!(out.number > 0 || (out.number === 0 && PRE_PR_STEPS.includes(body.step)))) throw new StateDbError('bad-body', 'invalid pr number');
+  if (!/^[0-9a-f]{40}$/.test(body.head_sha)) throw new StateDbError('bad-body', 'invalid head_sha');
+}
+
+function validateVersionCountBody(out) {
+  if (!out.version.trim()) throw new StateDbError('bad-body', 'invalid version');
+  const at = Date.parse(out.at);
+  if (!Number.isFinite(at) || new Date(at).toISOString() !== out.at) throw new StateDbError('bad-body', 'invalid time');
+  for (const k of ['came_in', 'done', 'open']) if (out[k] < 0) throw new StateDbError('bad-body', `invalid ${k}`);
+}
+
+function validateConfigBody(kind, out) {
+  for (const k of SHA_FIELDS) if (out[k] !== undefined && !/^[0-9a-f]{64}$/.test(out[k])) throw new StateDbError('bad-body', `${kind}: ${k} is not a sha256`);
+  if (kind === 'config.drift' && !DRIFT_REASONS.includes(out.reason)) throw new StateDbError('bad-body', 'invalid drift reason');
+}
+
+function validateKindRules(kind, body, out) {
+  if (kind === 'ticket.proof_meta.set') {
+    if (body.proof_target !== undefined && !PROOF_TARGETS.includes(body.proof_target)) {
+      throw new StateDbError('bad-body', 'invalid proof_target');
+    }
+    out.proof_target ??= 'sandbox';
+  }
+  if (kind === 'pr.go_step') validateGoStepBody(body, out);
+  if (kind === 'version.count') validateVersionCountBody(out);
+  if (kind.startsWith('config.')) validateConfigBody(kind, out);
+}
+
 export function validateBody(kind, body) {
   const sp = BODY_SPECS[kind];
   if (!sp) throw new StateDbError('unknown-kind', `no body allowlist for ${kind}`);
@@ -127,33 +165,11 @@ export function validateBody(kind, body) {
     const v = body[k];
     if (!sp.req.includes(k) && !sp.opt.includes(k)) throw new StateDbError('bad-body', `${kind}: unknown key ${k}`);
     if (v === undefined || v === null) continue;
-    if (INTS.has(k) ? !Number.isSafeInteger(v) : ARRS.has(k) ? !Array.isArray(v) : OBJS.has(k) ? typeof v !== 'object' || Array.isArray(v) : BOOLS.has(k) ? typeof v !== 'boolean' : typeof v !== 'string') {
-      throw new StateDbError('bad-body', `${kind}: ${k} has the wrong type`);
-    }
+    if (!hasExpectedType(k, v)) throw new StateDbError('bad-body', `${kind}: ${k} has the wrong type`);
     out[k] = clean(v, k, kind);
   }
   for (const k of sp.req) if (out[k] === undefined) throw new StateDbError('bad-body', `${kind}: missing ${k}`);
-  if (kind === 'ticket.proof_meta.set') {
-    if (body.proof_target !== undefined && !PROOF_TARGETS.includes(body.proof_target)) {
-      throw new StateDbError('bad-body', 'invalid proof_target');
-    }
-    out.proof_target ??= 'sandbox';
-  }
-  if (kind === 'pr.go_step') {
-    if (!GO_STEPS.includes(body.step)) throw new StateDbError('bad-body', 'invalid go step');
-    if (!(out.number > 0 || (out.number === 0 && PRE_PR_STEPS.includes(body.step)))) throw new StateDbError('bad-body', 'invalid pr number');
-    if (!/^[0-9a-f]{40}$/.test(body.head_sha)) throw new StateDbError('bad-body', 'invalid head_sha');
-  }
-  if (kind === 'version.count') {
-    if (!out.version.trim()) throw new StateDbError('bad-body', 'invalid version');
-    const at = Date.parse(out.at);
-    if (!Number.isFinite(at) || new Date(at).toISOString() !== out.at) throw new StateDbError('bad-body', 'invalid time');
-    for (const k of ['came_in', 'done', 'open']) if (out[k] < 0) throw new StateDbError('bad-body', `invalid ${k}`);
-  }
-  if (kind.startsWith('config.')) {
-    for (const k of SHA_FIELDS) if (out[k] !== undefined && !/^[0-9a-f]{64}$/.test(out[k])) throw new StateDbError('bad-body', `${kind}: ${k} is not a sha256`);
-    if (kind === 'config.drift' && !DRIFT_REASONS.includes(out.reason)) throw new StateDbError('bad-body', 'invalid drift reason');
-  }
+  validateKindRules(kind, body, out);
   return out;
 }
 

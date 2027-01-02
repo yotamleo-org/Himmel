@@ -131,6 +131,9 @@ inside a doc comment; indent the code a doc comment shows, as gofmt does.
   than its base version, or the path it was renamed from; a new file is allowed none.
   There is no baseline file and no exemption marker. `vendor`, `testdata` and
   `node_modules` trees are not read.
+- The same run counts the complexity of each function: 1, and 1 more for each `if`, loop,
+  `case`, `&&` and `||`. A new function may have at most 30. An older one above 30 may stay
+  as it is, but it may not grow.
 - A base version that does not parse allows no findings. `--staged` during a merge judges a
   file only when it differs from both parents, against the parent that holds more findings;
   `--range` always compares with the one base it is given.

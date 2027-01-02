@@ -450,8 +450,7 @@ The worktree limits are not gate policy and read the process environment:
 variable of the same name, then the default. `scripts/lib/worktree-ceiling.sh`
 is the one reader and counts the repo's live worktrees under both
 `.claude/worktrees` and `~/.t3/worktrees`. Every local worktree creator
-(`_new-worktree.sh`, `dispatch-lane.sh`, `series-next.sh`,
-`shepherd.sh`) refuses through it, and the sweep's `CEILING` line uses the same
+(`_new-worktree.sh`, `dispatch-lane.sh`, `series-next.sh`) refuses through it, and the sweep's `CEILING` line uses the same
 count. So do the launch tools: `guard-t3-route.sh` refuses a T3 launch with
 `workspaceStrategy` `worktree`, and a `delegate_task` or native `Agent` call with
 `isolation` `worktree`, at the same ceiling and count, and `ROUTE_GUARD_OK` does
@@ -623,7 +622,7 @@ Rules, enforced by `scripts/ci/check-flags.sh` on every CI event:
 - **Registered and read.** A flag the code reads must be in the registry, and a
   registered flag must have a reader.
 
-The registry holds `stacked_series`, `auto_go` and `agy_design_profile`; each row's `expires`
+The registry holds `stacked_series` and `agy_design_profile`; each row's `expires`
 date applies. Soft edges, the chain render, the merge plan and the push check carry no flag
 and run always.
 

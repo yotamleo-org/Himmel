@@ -54,7 +54,7 @@
       "components": [
         { "id": "worktree-isolation", "name": "Worktree isolation", "status": "shipped", "detail": "<p>Claude may not edit files in your main checkout, whatever branch it is on. The refusal names the command that cuts a worktree: <code>bash scripts/worktree.sh feat/&lt;scope&gt;</code>.</p>" },
         { "id": "secret-file-protection", "name": "Secret-file protection", "status": "shipped", "detail": "<p>Reads of <code>.env</code> files, keys and similar secret files are refused. To read one on purpose, start Claude Code with <code>READ_SECRETS_OK=1</code> for that session.</p>" },
-        { "id": "git-gates-commit-message-push-to-main", "name": "Git gates: commit, message, push to main", "status": "shipped", "detail": "<p>If your project has no <code>.pre-commit-config.yaml</code>, the install places himmel's own git hooks. They refuse a commit on main, a direct push to main, and a commit message without a conventional type and a ticket reference such as <code>#1</code>. No tracker? Put <code>TICKET_ID_REQUIRED=0</code> in <code>~/.himmel/himmel.conf</code>.</p>" },
+        { "id": "git-gates-commit-message-push-to-main", "name": "Git gates: commit, message, push to main", "status": "shipped", "detail": "<p>If your project has no <code>.pre-commit-config.yaml</code>, the install places himmel's own git hooks. They refuse a commit on main, a direct push to main, a commit that holds a secret, and a commit message without a conventional type. The search for secrets needs <code>gitleaks</code>; without it every commit is refused. Once you chose a ticket system, they also refuse a message without a ticket such as <code>#1</code>.</p>" },
         { "id": "destructive-command-guard", "name": "Destructive-command guard", "status": "shipped", "plugin": "himmel-guard@himmel", "detail": "<p>Off until you turn it on: run the installer without <code>--scope</code> and answer yes to the himmel-guard question, or add <code>--with-guard-plugin</code> to <code>adopt.sh</code>. Then it refuses <code>rm -rf</code>, <code>git reset --hard</code>, <code>git clean -f</code>, force pushes and similar before the command runs. To run one on purpose, start Claude Code with <code>DESTRUCTIVE_OK=1</code> for that session.</p>" },
         { "id": "pr-check-review-panel", "name": "<code>/pr-check</code> review panel", "status": "shipped", "plugin": "himmel-ops@himmel", "detail": "<p>Reviews a branch before its pull request opens: Claude reads the diff (and a second model family too, once you turn on the <a href=\"#t-review\">Cross-model review</a> track), you rule on each finding, and a round repeats until nothing blocking is left.</p>" }
       ],
@@ -155,7 +155,7 @@
       "title": "Always-on",
       "summary": "Work continues while you are away, and you read one morning report.",
       "audience": "Anyone who leaves work running overnight.",
-      "turn_on": "<code>bash scripts/handover/set-handover-dir.sh &lt;an existing folder&gt;</code> once in your project. <code>/handover</code> needs a plugin a starter install leaves out: in Claude Code, open <code>/plugin</code> and install <code>handover@himmel</code> for this project. Shifts while you are away: <code>/afk-shift</code>.",
+      "turn_on": "<code>bash scripts/handover/set-handover-dir.sh &lt;an existing folder&gt;</code> once in your project. <code>/handover</code> needs a plugin a starter install leaves out: in Claude Code, open <code>/plugin</code> and install <code>handover@himmel</code> for this project. That changes <code>.claude/settings.json</code>: commit it on a branch and merge it, or your worktrees do not have the plugin. A new project has nothing to save a handover to until you run <code>/handover new-standalone &lt;name&gt;</code> once. Shifts while you are away: <code>/afk-shift</code>.",
       "outcome": "A session that ends leaves a note the next one resumes from, and a shift while you sleep ends in one report you read over coffee.",
       "components": [
         { "id": "session-handover", "name": "Session handover", "status": "shipped", "plugin": "handover@himmel", "detail": "<p><code>/handover</code> at the end of a session saves what you did and where you left off; a fresh session resumes from it.</p>" },
@@ -171,6 +171,7 @@
           { "kind": "p", "html": "This chooses where notes live: a folder in your vault or in a separate git repo." },
           { "kind": "say", "label": "Once, in Claude Code", "text": "/plugin" },
           { "kind": "p", "html": "In the menu that opens, install <code>handover@himmel</code> for this project." },
+          { "kind": "say", "label": "Once, for the work you start", "text": "/handover new-standalone <name>" },
           { "kind": "say", "label": "At the end of each session", "text": "/handover" },
           { "kind": "p", "html": "It writes into an item you already track: what you did and where you left off, and confirms the saved note. A fresh session resumes from it." }
         ]
@@ -192,7 +193,7 @@
       "title": "Command a fleet",
       "summary": "Many workers ship tickets in parallel under one chief, and you watch them live.",
       "audience": "Anyone running many tickets at once; most adopters never turn this track on.",
-      "turn_on": "<code>/chief new</code> starts a chief; <code>himmelctl ui</code> opens the fleet view.",
+      "turn_on": "<code>/chief new</code> starts a chief; <code>himmelctl ui --agui</code> opens the fleet view.",
       "outcome": "You hand the chief a list of tickets, and workers ship them in parallel, each through the same review and merge gate as your own changes.",
       "components": [
         { "id": "written-briefs-for-each-worker", "name": "Written briefs for each worker", "status": "shipped", "plugin": "himmel-ops@himmel", "detail": "<p>A <em>worker</em> is one Claude session that owns one ticket, one worktree and one pull request. The chief writes each worker a brief with its scope and the files it may touch.</p>" },

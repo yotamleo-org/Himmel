@@ -43,7 +43,7 @@ printf '{"profiles":{"design":{"mcpServers":{"a":{"command":"sh"}}},"creative":{
 printf '{"profiles":{"design":{"mcpServers":{"a":{"command":"sh"}}},"creative":{"mcpServers":{"a":{"command":"no-such-mcp-cmd-12709"}}}}}' >"$T/reg-bad.json"
 
 run_e2e() {
-    T3_PE_PLUGIN_PROFILES="$T/plugin.mjs" T3_PE_AGY="$T/agy.sh" T3_PE_CODEX="$T/codex.sh" \
+    T3_PE_MCP_STARTS="$T/plugin.mjs" T3_PE_PLUGIN_PROFILES="$T/plugin.mjs" T3_PE_AGY="$T/agy.sh" T3_PE_CODEX="$T/codex.sh" \
         T3_PE_CODEX_REGISTRY="${REG:-$T/reg-ok.json}" bash "$E2E" "$@" 2>&1
 }
 
@@ -72,6 +72,45 @@ expect_has "the MCP command is named" "$out" "FAIL codex_creative_mcp: MCP comma
 out="$(run_e2e --quiet)"; rc=$?
 expect_eq "--quiet passes" "$rc" 0
 expect_eq "--quiet prints only the summary" "$out" "profile-e2e: 7 passed, 0 failed"
+
+for lanes in "" codex antigravity; do
+    out="$(run_e2e --lanes "$lanes")"; rc=$?
+    expect_eq "--lanes '$lanes' passes" "$rc" 0
+    want=claude_registry; [ -z "$lanes" ] || want="claude_registry $lanes"
+    expect_eq "--lanes '$lanes' runs only the Claude check and those profiles" "$(printf '%s\n' "$out" | sed -nE 's/^PASS (claude_registry|codex|antigravity).*/\1/p' | uniq | paste -sd ' ' -)" "$want"
+done
+out="$(run_e2e --lanes)"; rc=$?
+expect_eq "--lanes without a list is rc 2" "$rc" 2
+out="$(run_e2e --lanes codxe)"; rc=$?
+expect_eq "--lanes with an unknown name is rc 2" "$rc" 2
+
+cat >"$T/server.mjs" <<'STUB'
+if (process.env.NEEDED_13861) process.stdin.once('data', () => console.log(JSON.stringify({ jsonrpc: '2.0', id: 1, result: {} })));
+STUB
+mkdir -p "$T/t3/userdata"
+entry() {
+    printf '%s\n' "$1" >"$T/entry.mcp.json"
+    jq -n --arg f "$T/entry.mcp.json" '{providerInstances: {entry: {config: {launchArgs: "--settings x --mcp-config \($f) --strict-mcp-config"}}}}' >"$T/t3/userdata/settings.json"
+}
+servers() {
+    T3_MCP_WAIT_MS=3000 T3CODE_HOME="$T/t3" T3_PE_PLUGIN_PROFILES="$T/plugin.mjs" T3_PE_CLAUDE_REGISTRY="$T/claude-reg.json" \
+        bash "$E2E" --lanes "" 2>&1
+}
+printf '{"profiles":{"lean":{"mcpServers":[]}}}' >"$T/claude-reg.json"
+entry "{\"mcpServers\":{\"good\":{\"command\":\"node\",\"args\":[\"$T/server.mjs\"],\"env\":{\"NEEDED_13861\":\"1\"}},\"qmd\":{\"url\":\"http://127.0.0.1:1/\"}}}"
+out="$(servers)"; rc=$?
+expect_eq "a server of a T3 entry that answers passes, and the notes search is left to its own check" "$rc $out" "0 PASS claude_registry
+PASS claude_server_good
+profile-e2e: 2 passed, 0 failed"
+entry '{"mcpServers":{"gone":{"command":"node","args":["-e","process.exit(3)"]},"lost":{"command":"no-such-mcp-cmd-13861"},"dead":{"url":"http://127.0.0.1:1/"},"mute":{"command":"sleep","args":["30"]}}}'
+printf '{"profiles":{"lean":{"mcpServers":["nowhere-13861"]}}}' >"$T/claude-reg.json"
+out="$(servers)"; rc=$?
+expect_eq "servers that do not start fail the check" "$rc" 1
+expect_has "a server that ends is named with its entry" "$out" "FAIL claude_server_gone: it ends at once (rc 3) (entry)"
+expect_has "a program that is missing is named" "$out" "FAIL claude_server_lost: its program is not found: no-such-mcp-cmd-13861 (entry)"
+expect_has "an address nobody answers is named" "$out" "FAIL claude_server_dead: nothing answers at its address (entry)"
+expect_has "a server that stays silent is named" "$out" "FAIL claude_server_mute: no answer within 3 s (entry)"
+expect_has "a server a shipped profile names and nobody defines is named" "$out" "FAIL claude_server_nowhere-13861: it is defined nowhere (lean)"
 
 out="$(run_e2e --bogus)"; rc=$?
 expect_eq "unknown flag is rc 2" "$rc" 2

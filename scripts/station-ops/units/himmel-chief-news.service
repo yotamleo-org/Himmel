@@ -1,0 +1,11 @@
+[Unit]
+Description=himmel news for the chief: one round over the inbox, the alarms and the open pull requests
+
+[Service]
+Type=oneshot
+WorkingDirectory=@HIMMEL_ROOT@
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+Environment=LC_ALL=C.UTF-8
+ExecStart=/usr/bin/env python3 -I @HIMMEL_ROOT@/scripts/station-ops/chief-news.py run
+ExecStopPost=/usr/bin/env python3 -I @HIMMEL_ROOT@/scripts/station-ops/chief-news.py ended
+TimeoutStartSec=5min

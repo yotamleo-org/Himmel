@@ -3653,6 +3653,20 @@ out="$(c140_run "$t/bad.sh")"
 if grepq "$out" -F 'WARN C140-profile-e2e: antigravity_creative: rc=2 skillAllow names with no skill on disk: cook'; then pass "C140 a missing declared skill -> WARN naming it"; else fail "C140 missing skill -> $out"; fi
 out="$(c140_run "$t/crash.sh")"
 if grepq "$out" -F 'WARN C140-profile-e2e: profile-e2e.sh exited rc=2: boom'; then pass "C140 a crashed check -> WARN with its rc"; else fail "C140 crash -> $out"; fi
+printf '#!/usr/bin/env bash\necho "FAIL ran: $*"\nexit 1\n' > "$t/args.sh"
+mkdir -p "$t/home2/.claude/himmel"
+c140_args() {
+    printf '%s\n' "$1" > "$t/home2/.claude/himmel/install-profile.json"
+    out="$(c140_run "$t/args.sh")"
+    if grepq "$out" "WARN C140-profile-e2e: ran: $2\$"; then pass "C140 answers '$1' -> the check runs with $2"; else fail "C140 answers '$1' -> $out"; fi
+}
+c140_args '{"lanes":[],"lanesMeaningful":true}' '--quiet --lanes '
+c140_args '{"lanes":["codex"],"lanesMeaningful":true}' '--quiet --lanes codex'
+c140_args '{"lanes":["antigravity","deepseek","codex"]}' '--quiet --lanes codex,antigravity'
+for answers in '{"lanes":[]}' '{}' broken; do c140_args "$answers" --quiet; done
+printf '{"lanes":["codex"]}\n' > "$t/home2/.claude/himmel/install-profile.json"
+out="$(c140_run "$t/ok.sh")"
+if grepq "$out" 'OK   C140-profile-e2e: every profile of Claude and of the tools chosen'; then pass "C140 a choice -> OK says what was checked"; else fail "C140 choice, clean -> $out"; fi
 rm -rf "$t"
 
 echo "== C48: a RAM-disk /tmp warns above 50%, every other or unreadable type at 80% =="
@@ -3677,6 +3691,22 @@ c48_row "RAM disk at 40% is OK" 40 tmpfs "OK   C48-tmp-usage: /tmp is 40% full (
 c48_row "disk at 60% is OK" 60 btrfs "OK   C48-tmp-usage: /tmp is 60% full (warn at 80%)"
 c48_row "disk at 80% warns" 80 btrfs "WARN C48-tmp-usage: /tmp is 80% full (warn at 80%)"
 c48_row "disk at 85% warns" 85 btrfs "WARN C48-tmp-usage"
+c48_own="$t/scratch/claude-$(id -u)"
+printf '#!/bin/sh\necho "x on / type ext4 (rw)"\necho "y on %s type ext4 (rw)"\n' "$c48_own" > "$t/mounts"
+printf '#!/bin/sh\necho "x on / (apfs, local)"\necho "y on %s (apfs, local)"\n' "$c48_own" > "$t/mounts-mac"
+printf '#!/bin/sh\necho "x on / type ext4 (rw)"\necho "y on %s-other type ext4 (rw)"\n' "$c48_own" > "$t/mounts-none"
+chmod +x "$t/mounts" "$t/mounts-mac" "$t/mounts-none"
+c48_scratch() { C48_PCT="$1" C48_TYPE=btrfs HIMMEL_DOCTOR_TMP_MOUNT="$t/$2" HIMMEL_DOCTOR_TMP_DF="$t/df" HIMMEL_DOCTOR_TMP_STAT="$t/stat" HOME="$t/home" bash "$DOC" --only C48 --no-color 2>&1; }
+for c48_case in "85 WARN" "40 OK  "; do
+    out="$(c48_scratch "${c48_case%% *}" mounts)"
+    if grepq "$out" -F "${c48_case#* } C48-tmp-usage: the disk under Claude's scratch folder $c48_own is ${c48_case%% *}% full (warn at 80%)"; then
+        pass "C48 a scratch folder on a disk of its own gets its own line (${c48_case%% *}%)"
+    else fail "C48 own scratch disk ${c48_case%% *}% -> $(printf '%s' "$out" | grep C48)"; fi
+done
+out="$(c48_scratch 85 mounts-mac)"
+if grepq "$out" -F "WARN C48-tmp-usage: the disk under Claude's scratch folder $c48_own is 85% full"; then pass "C48 the mount list as macOS prints it is read too"; else fail "C48 macOS mount list -> $(printf '%s' "$out" | grep C48)"; fi
+out="$(c48_scratch 40 mounts-none)"
+if grepq "$out" -F "OK   C48-tmp-usage" && ! grepq "$out" -F "scratch folder"; then pass "C48 no disk of its own -> no second line"; else fail "C48 no own disk -> $(printf '%s' "$out" | grep C48)"; fi
 c48_row "unreadable type at 60% is OK" 60 "" "OK   C48-tmp-usage: /tmp is 60% full (warn at 80%)"
 c48_row "unreadable type at 85% warns" 85 "" "WARN C48-tmp-usage"
 c48_row "BSD stat at 60% is OK" 60 "" "OK   C48-tmp-usage: /tmp is 60% full (warn at 80%)" bsd-stat

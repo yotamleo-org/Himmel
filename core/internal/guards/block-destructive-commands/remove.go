@@ -94,11 +94,15 @@ func (c *check) scratchPath(p string) bool {
 var buildNames = strings.Fields(`
 	node_modules bower_components .next .nuxt .svelte-kit .turbo .parcel-cache .cache
 	__pycache__ .pytest_cache .mypy_cache .ruff_cache .tox .nyc_output
-	dist build target coverage htmlcov`)
+	dist build target coverage htmlcov venv .venv
+	package-lock.json npm-shrinkwrap.json yarn.lock pnpm-lock.yaml bun.lock bun.lockb`)
 
 // buildFolders reports a removal the script may allow once it has asked the disk and git.
 func buildFolders(cmd string) bool {
 	first, _, _ := strings.Cut(cmd, "&&")
+	if strings.HasPrefix(first, "find .") && (strings.Contains(first, "__pycache__") || strings.Contains(first, "*.py")) {
+		return strings.Contains(first, " -exec rm ") || strings.Contains(first, " -delete")
+	}
 	words, ok := strings.CutPrefix(first, "rm ")
 	if !ok {
 		return false

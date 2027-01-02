@@ -245,7 +245,7 @@ div.tile{cursor:default}.tiles.three{grid-template-columns:repeat(3,minmax(0,1fr
 .tile .ic{grid-row:1/span 4;width:28px;height:28px;border-radius:50%;display:grid;place-items:center;background:var(--surface-2);color:var(--gc);font:700 14px var(--font-mono)}
 .tile .tname{font-size:var(--fs-sm);font-weight:700;line-height:1.25}
 .tile .tval{color:var(--muted);font:11px var(--font-mono);min-height:1em;overflow-wrap:anywhere}
-.tile .m{justify-self:start;font:700 10.5px var(--font-mono);padding:0 6px;border-radius:999px;margin-top:4px}
+.tile .m{justify-self:start;font:700 10.5px var(--font-mono);padding:0 6px;border-radius:999px;margin-top:4px;color:var(--muted)}
 .m.ok{background:var(--ship-soft);color:var(--ship)}.m.diff{background:var(--beta-soft);color:var(--beta)}
 .tile:hover{border-color:var(--gc);border-top-color:var(--gc)}
 .tile:focus-visible{outline:2px solid var(--accent);outline-offset:2px}

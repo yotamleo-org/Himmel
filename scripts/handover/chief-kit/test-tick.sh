@@ -304,7 +304,7 @@ if [ "${1:-}" = --ciq-sampled ]; then
 fi
 
 worktree_prune_cases() (
-    local repo="$W/prune-repo" bin="$W/prune-bin" state="$W/prune-state" stamp out
+    local repo="$W/prune-repo" bin="$W/prune-bin" state="$W/prune-state" out
     mkdir -p "$repo/scripts" "$bin" "$state" || exit 1
     git init -q -b main "$repo" || exit 1
     git -C "$repo" config user.email test@example.com
@@ -330,11 +330,8 @@ exit 1
 STUB
     chmod +x "$bin/gh"
     if "$bin/gh" auth satus >/dev/null 2>&1; then fail 'forge stub accepts an invalid command'; else pass 'forge stub rejects unexpected commands'; fi
-    printf 'CEILING 72/100 worktrees (alarm at 70)\n' > "$state/tick-wt-orphans-$(printf '%s' "$repo" | cksum | cut -d' ' -f1)"
     git -C "$repo" worktree add -qb feat/clean "$W/prune-clean" || exit 1
-    git -C "$repo" worktree add -qb feat/dirty "$W/prune-dirty" || exit 1
-    printf 'user work\n' >> "$W/prune-dirty/README"
-    portable_touch_ago 120 "$repo/.git/worktrees/prune-clean/logs/HEAD" "$repo/.git/worktrees/prune-dirty/logs/HEAD"
+    portable_touch_ago 120 "$repo/.git/worktrees/prune-clean/logs/HEAD"
     git -C "$repo" remote set-url origin https://github.com/owner/repo.git
     prune_snap="$state/tick-wt-prs-$(printf '%s' "$(cd "$repo/.git" && pwd -P)" | cksum | cut -d' ' -f1)"
     prune_tick() {
@@ -343,31 +340,14 @@ STUB
             FORGE=github WORKTREE_ORPHAN_HOURS=0 bash "$SUT" 2>/dev/null
     }
     out="$(prune_tick)"
-    [ ! -d "$W/prune-clean" ] && pass 'cadence reclaims an old merged clean worktree without manual clean' || fail 'cadence did not reclaim an old merged clean worktree'
-    [ -d "$W/prune-dirty" ] && grep -qx 'user work' "$W/prune-dirty/README" && pass 'cadence preserves a dirty worktree and its edits' || fail 'cadence lost dirty user work'
+    [ -d "$W/prune-clean" ] && pass 'a tick removes no worktree, not even a merged clean one' || fail 'a tick removed a worktree'
     contains 'cadence keeps the tick output available' "$out" 'TICK '
-    not_contains 'a successful sweep invalidates the stale ceiling census' "$out" ' wt-ceiling=72/100'
-    stamp="$state/tick-wt-prune-$(printf '%s' "$repo/.git" | cksum | cut -d' ' -f1)"
-    git -C "$repo" worktree add -qb feat/later "$W/prune-later" || exit 1
-    out="$(prune_tick)"
-    [ -d "$W/prune-later" ] && pass 'a second tick inside the hour does not sweep again' || fail 'cadence swept twice inside an hour'
-    portable_touch_ago 61 "$stamp"
-    exec 7>>"$stamp.lock"
-    flock -n 7 || exit 1  # gnu-ok: chief kit is Linux-only
-    out="$(prune_tick 7>&-)"
-    [ -d "$W/prune-later" ] && pass 'a concurrent sweep lock suppresses a due tick' || fail 'cadence ignored a held sweep lock'
-    exec 7>&-
-    not_contains 'a held sweep lock is no failed lock call' "$out" 'lock-failed='
     printf '#!/bin/sh\nexit 65\n' > "$bin/flock"; chmod +x "$bin/flock"
     printf '#!/usr/bin/env bash\necho ciguard=ok\n' > "$W/prune-ciguard.sh"
     out="$(TICK_CIGUARD_PROBE="$W/prune-ciguard.sh" prune_tick)"
     rm -f "$bin/flock"
-    [ -d "$W/prune-later" ] && pass 'a lock call that fails runs no sweep' || fail 'a sweep ran without its lock'
-    contains 'a lock call that fails is named on the tick line' "$out" ' lock-failed=wt-prune:65,ci-guardrail:65'
-    contains 'a lock call that fails gets its ACTION line' "$out" 'ACTION lock-failed=wt-prune:65,ci-guardrail:65: '
-    out="$(prune_tick)"
-    [ ! -d "$W/prune-later" ] && pass 'the next due tick reclaims clean worktrees after the hour' || fail 'cadence did not sweep after the hour'
-    [ -d "$W/prune-dirty" ] && pass 'later sweeps still preserve the dirty worktree' || fail 'later cadence removed the dirty worktree'
+    contains 'a lock call that fails is named on the tick line' "$out" ' lock-failed=ci-guardrail:65'
+    contains 'a lock call that fails gets its ACTION line' "$out" 'ACTION lock-failed=ci-guardrail:65: '
     printf '#!/bin/sh\ncase "$*" in *tick-ciguard-last.alerts*) exit 143 ;; esac\nexec /bin/mv "$@"\n' > "$bin/mv"
     chmod +x "$bin/mv"
     echo ciguard=ok > "$state/tick-ciguard-last"
@@ -376,79 +356,22 @@ STUB
     rm -f "$bin/mv"
     not_contains 'a failed queue move is not a failed lock' "$out" 'lock-failed=ci-guardrail'
     [ -s "$state/tick-ciguard-last.alerts" ] && pass 'failed move leaves alerts queued' || fail 'lost alerts'
-    cat > "$bin/date" <<'STUB'
-#!/usr/bin/env bash
-if [ "$*" = +%s ] && [ -f "$PRUNE_CLOCK" ]; then cat "$PRUNE_CLOCK"; else /bin/date "$@"; fi
-STUB
     cat > "$bin/timeout" <<'STUB'
 #!/usr/bin/env bash
 case "$*" in
     *"$PRUNE_WRAPPER prune --orphans") printf '%s\n' "$3" > "$PRUNE_BUDGET"; exit 0 ;;
-    *"$PRUNE_WRAPPER prune "*) printf '%s\n' "$(( $(cat "$PRUNE_CLOCK") + 60 ))" > "$PRUNE_CLOCK"; exit 0 ;;
 esac
 exec /usr/bin/timeout "$@"
 STUB
-    chmod +x "$bin/date" "$bin/timeout"
-    export PRUNE_CLOCK="$W/prune-clock"
+    chmod +x "$bin/timeout"
     export PRUNE_BUDGET="$W/prune-budget"
     export PRUNE_WRAPPER="$repo/scripts/worktree.sh"
-    /bin/date +%s > "$PRUNE_CLOCK"
-    portable_touch_ago 61 "$stamp"
     rm -f "$state/tick-wt-orphans-$(printf '%s' "$repo" | cksum | cut -d' ' -f1)"
     out="$(prune_tick)"
     if [ -f "$PRUNE_BUDGET" ] && [ "$(cat "$PRUNE_BUDGET")" -eq 90 ]; then pass 'the census runs detached under its own 90 s cap, outside the tick budget'; else fail 'the census did not run detached under its own 90 s cap'; fi
     [ "$fails" -eq 0 ]
 )
 if ! worktree_prune_cases; then fails=$((fails + 1)); fi
-worktree_bounded_cases() (
-    local repo="$W/bound-repo" bin="$W/bound-bin" state="$W/bound-state" snap common sha i
-    mkdir -p "$repo/scripts" "$bin" "$state" || exit 1
-    git init -q -b main "$repo" || exit 1
-    git -C "$repo" config user.email test@example.com
-    git -C "$repo" config user.name test
-    printf 'base\n' > "$repo/README"
-    git -C "$repo" add README
-    git -C "$repo" commit -qm base || exit 1
-    git -C "$repo" remote add origin https://github.com/owner/repo.git
-    printf '#!/usr/bin/env bash\nexec bash %q "$@"\n' "$HERE/../../worktree.sh" > "$repo/scripts/worktree.sh"
-    cat > "$bin/gh" <<'STUB'
-#!/usr/bin/env bash
-case "$*" in
-    *'auth status'*) exit 0 ;;
-    *'repo view'*) echo owner/repo; exit 0 ;;
-esac
-exit 1
-STUB
-    chmod +x "$bin/gh"
-    git -C "$repo" worktree add -qb feat/big "$W/bound-big" || exit 1
-    portable_touch_ago 120 "$repo/.git/worktrees/bound-big/logs/HEAD"
-    sha="$(git -C "$repo" rev-parse feat/big)"
-    common="$(cd "$repo/.git" && pwd -P)"
-    snap="$state/tick-wt-prs-$(printf '%s' "$common" | cksum | cut -d' ' -f1)"
-    {
-        printf '# nwo=owner/repo\n# scope=all\n'
-        for ((i = 0; i < 1000; i++)); do
-            printf 'owner/repo\tfiller/branch-%04d-padding-padding-padding-padding\tclosed\t%040x\n' "$i" "$i"
-        done
-        printf 'owner/repo\tfeat/big\tmerged\t%s\n' "$sha"
-        printf '# complete rows=1001\n'
-    } > "$snap"
-    if [ "$(wc -c < "$snap")" -gt 65536 ]; then pass 'the recorded PR list is over 64 KB'; else fail 'the recorded PR list is under 64 KB'; fi
-    bound_tick() {
-        PATH="$bin:$PATH" REPO="$repo" TICK_STATE_DIR="$state" TICK_DEADLINE_SEC=240 TICK_WT_PRCACHE_TTL=1800 TOKEN='' WORKERS='' DOC='' \
-            FORGE=github WORKTREE_ORPHAN_HOURS=0 bash "$SUT" >/dev/null 2>&1
-    }
-    bound_tick
-    if [ ! -d "$W/bound-big" ]; then pass 'a sweep with a recorded PR list reaches its loop and reclaims a tree inside the bound'; else fail 'the sweep died before its prune loop and reclaimed nothing'; fi
-    git -C "$repo" worktree add -qb feat/stale "$W/bound-stale" || exit 1
-    portable_touch_ago 120 "$repo/.git/worktrees/bound-stale/logs/HEAD"
-    stamp="$state/tick-wt-prune-$(printf '%s' "$common" | cksum | cut -d' ' -f1)"
-    portable_touch_ago 120 "$stamp" "$snap"
-    bound_tick || exit 1
-    if [ -d "$W/bound-stale" ] && [ -e "$stamp" ] && [ "$(find "$stamp" -mmin -60 | wc -l)" -eq 0 ]; then pass 'a stale PR list defers the sweep and keeps the hourly stamp for the next tick'; else fail 'a stale PR list still ran a sweep'; fi
-    [ "$fails" -eq 0 ]
-)
-if ! worktree_bounded_cases; then fails=$((fails + 1)); fi
 if [ "${1:-}" = --worktree-prune-only ]; then
     printf '\n%d failure(s)\n' "$fails"
     [ "$fails" -eq 0 ]; exit $?
@@ -457,7 +380,7 @@ fi
 gql_hm="$(date -d @1790000000 +%H:%M 2>/dev/null || date -r 1790000000 +%H:%M)"
 out="$(HIMMEL_CLASSIFIER_DENIALS_LOG="$W/denials-default-missing.jsonl" bash "$SUT")"; rc=$?
 out="$(printf '%s\n' "$out" | sed 's/ reads=[^ ]*//')"
-expected='TICK 12:34 workers=N61:FRESH,N65:FREE livestate=skip procs=1,unwatched=N9 models=sonnet:1 atq=2 suites=1alive/0dead prs=#2247,#2250 unowned-prs=none usage=5h30/wk28/codex=5h12/wk34 fill=28 tails=N61:LIVE,N65:READY acts=N65:READY#1 inbox=N61:10/4 fleet=1/8 capacity=UNDERFILLED:7 gql=4321/'"$gql_hm"' workerset=skip board=skip tracker=skip vault=skip cloud=skip orphans-wip=skip pool=skip denials=none ciq=unknown ciguard=unknown cired=unknown vmrun=off overdue-proofs=0'
+expected='TICK 12:34 workers=N61:FRESH,N65:FREE livestate=skip procs=1,unwatched=N9 models=sonnet:1 atq=2 suites=1alive/0dead prs=#2247,#2250 unowned-prs=none usage=5h30/wk28/codex=5h12/wk34 fill=28 tails=N61:LIVE,N65:READY acts=N65:READY#1 inbox=N61:10/4 fleet=1/8 capacity=UNDERFILLED:7 gql=4321/'"$gql_hm"' workerset=skip board=skip tracker=skip vault=skip orphans-wip=skip pool=skip denials=none ciq=unknown ciguard=unknown cired=unknown vmrun=off overdue-proofs=0'
 lines="$(printf '%s\n' "$out" | wc -l | tr -d '[:space:]')"
 if [ "$rc" -eq 0 ] && [ "$lines" = 1 ] && [ "$out" = "$expected" ]; then
     pass 'default run emits exactly the expected one batched line'
@@ -466,7 +389,7 @@ else
 fi
 
 for kv in workers=N61:FRESH,N65:FREE livestate=skip prs=#2247,#2250 tails=N61:LIVE,N65:READY \
-    workerset=skip board=skip tracker=skip vault=skip cloud=skip orphans-wip=skip \
+    workerset=skip board=skip tracker=skip vault=skip orphans-wip=skip \
     denials=none vmrun=off unowned-prs=none usage=5h30/wk28/codex=5h12/wk34; do
     contains "reader field stays byte-identical: $kv" " $out " " $kv "
 done
@@ -614,21 +537,6 @@ not_contains 'D9 a project chief gets no dependabot=' "$dep_proj" ' dependabot='
 contains 'D9 a project chief still lists the PR as unowned' "$dep_proj" 'unowned-prs=#3101:20m'
 dep_proj="$(STUB_PR_FAIL=1 TOKEN='' GH_STUB_CWD="$W/project" bash "$SUT" --doc "$W/handover/chief-project.md")"
 not_contains 'D9 a project chief with a failed read gets no dependabot=' "$dep_proj" ' dependabot='
-
-mkdir -p "$W/cloudbucket"
-printf '%s\n' '# chief' > "$W/cloudbucket/chief.md"
-printf '%s\t%s\t%s\t%s\n' "$(date +%Y-%m-%dT%H:%M:%S)" $KP-999 session_x 'claude --teleport session_x' > "$W/cloudbucket/cloud-sessions.tsv"
-cloud_own_out="$(STUB_PR_ROWS="$rows_5542" bash "$SUT" --doc "$W/cloudbucket/chief.md")"
-not_contains 'a PR whose ticket has a live cloud session is not unowned' "$cloud_own_out" '#3002:'
-printf '%s\t%s\t%s\t%s\n' "$(date -d '60 hours ago' +%Y-%m-%dT%H:%M:%S)" $KP-999 session_x 'claude --teleport session_x' > "$W/cloudbucket/cloud-sessions.tsv"  # gnu-ok: Linux-only kit
-out="$(STUB_PR_ROWS="$rows_5542" bash "$SUT" --doc "$W/cloudbucket/chief.md")"
-not_contains '10378 T1: a cloud session 60 hours old still owns its PR' "$out" '#3002:'
-printf '%s\t%s\t%s\t%s\n' garbage $KP-999 session_x 'claude --teleport session_x' > "$W/cloudbucket/cloud-sessions.tsv"
-out="$(STUB_PR_ROWS="$rows_5542" bash "$SUT" --doc "$W/cloudbucket/chief.md")"
-not_contains '10378 T2: a cloud row whose time does not parse still owns its PR' "$out" '#3002:'
-printf '%s\t%s\t%s\t%s\n' "$(date +%Y-%m-%dT%H:%M:%S)" $KP-999-probe session_x 'claude --teleport session_x' > "$W/cloudbucket/cloud-sessions.tsv"
-out="$(STUB_PR_ROWS="$rows_5542" bash "$SUT" --doc "$W/cloudbucket/chief.md")"
-contains '10378 T3: control: a row whose key field is not a key owns nothing' "$out" 'unowned-prs=#3002:'
 
 mkdir -p "$W/heldbucket" "$W/held-mirror"
 held_doc() {

@@ -647,9 +647,10 @@ lg -C "$TL" add -A && lg -C "$TL" commit -q -m list
 TLID="local:$(cd "$TL/.git" && pwd -P)"
 n=0
 for tp in scripts/hooks/block-x.sh scripts/hooks/read-clamp.sh scripts/hooks/check-cr-x.sh scripts/hooks/t3-maintainer-lib.sh \
-    scripts/handover/chief-kit/verdict-go.sh scripts/handover/chief-kit/go.sh scripts/cr/write-verdicts.sh \
-    .codex/hooks.json marketplace/plugins/p/hooks/hooks.json \
-    marketplace/plugins/himmel-ops/hooks/run-hook-with-bash.js marketplace/plugins/himmel-ops/hooks/hook-integrity.js; do
+    scripts/handover/chief-kit/write-verdict.sh scripts/handover/chief-kit/go.sh scripts/cr/write-verdicts.sh \
+    .codex/hooks.json .codex/hook-chains.conf marketplace/plugins/p/hooks/hooks.json \
+    marketplace/plugins/himmel-ops/hooks/run-hook-with-bash.js marketplace/plugins/himmel-ops/hooks/hook-integrity.js \
+    scripts/observability/station-state-pulse.sh scripts/cr/coderabbit-local.mjs scripts/cr/coderabbit-green.mjs scripts/t3/t3-send.sh; do
     n=$((n + 1))
     case "$tp" in marketplace/plugins/himmel-ops/hooks/*.js) [ -f "$HERE/../../$tp" ] || fail "11: $tp is not a file in the repo" ;; esac
     lg -C "$TL" checkout -q -b "feat/tp$n" main
@@ -1089,15 +1090,12 @@ mo_near back; mo_lines back a m; mo_lines back a f; mo_take back "main changing 
 mo_near land; mo checkout -q -b t-land main; mo_lines land a m; mo checkout -q main; mo merge -q --no-ff -m land t-land
 mo_take land "main landing a branch that changed a file of the change"
 
-AUTO_GO_SRC="${AUTO_GO_SRC:-$HERE/../handover/chief-kit/auto-go.sh}"
-for site in "$GO_SCRIPT" "$AUTO_GO_SRC"; do
-    inl=$(grep -vE '^[[:space:]]*#' "$site" | grep -E '(^|[[:space:]])(nogo_after|judged_root)\(\)|delta-judged:')
-    if [ -n "$inl" ]; then
-        fail "12f: $site defines nogo_after()/judged_root() or reads delta-judged: itself - the carry rule lives in go-gate.sh"
-    fi
-    for fn in go_verdict_line go_pr_qids go_noop_chain go_nogo_after go_noop_carry; do
-        grep -q "declare -F $fn " "$site" || fail "12f: $site does not fail closed on a missing $fn"
-    done
+inl=$(grep -vE '^[[:space:]]*#' "$GO_SCRIPT" | grep -E '(^|[[:space:]])(nogo_after|judged_root)\(\)|delta-judged:')
+if [ -n "$inl" ]; then
+    fail "12f: $GO_SCRIPT defines nogo_after()/judged_root() or reads delta-judged: itself - the carry rule lives in go-gate.sh"
+fi
+for fn in go_verdict_line go_pr_qids go_noop_chain go_nogo_after go_noop_carry; do
+    grep -q "declare -F $fn " "$GO_SCRIPT" || fail "12f: $GO_SCRIPT does not fail closed on a missing $fn"
 done
 
 gk() {
@@ -1196,7 +1194,7 @@ got=$(hn14 "$B12"); [ "${got%%|*}" = 1 ] || fail "14: a named defect NO-GO is ne
 rm -rf "$H14"; k14 judge "$B12" "$T2"
 got=$(hn14 "$A12"); [ "${got%%|*}" = 1 ] || fail "14: a NO-GO at a later head stands at the earlier head: $got"
 rm -rf "$H14"; k14 judge "$A12" "$T2"
-got=$(hn14 "$B12"); [ "${got%%|*}" = 0 ] || fail "14: a NO-GO at an earlier head is not this rule's (auto-go's standing_nogo reads it): $got"
+got=$(hn14 "$B12"); [ "${got%%|*}" = 0 ] || fail "14: a NO-GO at an earlier head is not this rule's (go_earlier_nogo reads it): $got"
 rm -rf "$H14"; k14 judge "$B12" "$T2" ci 94
 got=$(hn14 "$B12"); [ "${got%%|*}" = 0 ] || fail "14: a NO-GO for another PR does not hold this PR: $got"
 rm -rf "$H14"; k14 judge "$B12" "$T2"; KS14=$(sha12 "$H14/K/judge.md")
@@ -1612,7 +1610,7 @@ for f in "$GO_SCRIPT" "$MERGE_ON_GREEN_SRC" "$BLOCK_CR_MERGE_SRC"; do
         grep -q -- "$fn" <<<"$(grep -E '^[[:space:]]*unset -f ' "$f")" || fail "agy-purge: $(basename "$f") has no unset -f list naming $fn"
     done
 done
-for s in chief-kit/auto-go.sh chief-kit/go-batch.sh merge-fork-pr.sh chief-kit/cancel-runs.sh chief-kit/worker-token.sh chief-kit/grant-round.sh chief-kit/size-override.sh chief-kit/current-base-interaction.sh; do
+for s in merge-fork-pr.sh chief-kit/cancel-runs.sh chief-kit/worker-token.sh chief-kit/grant-round.sh chief-kit/size-override.sh chief-kit/current-base-interaction.sh; do
     f="$HERE/../handover/$s"
     # shellcheck disable=SC2015  # A && B || C is a pass/fail row here
     grep -q 'go-gate.sh' "$f" && grep -q 'chief_worker' "$f" || fail "agy-static: $s does not load go-gate.sh and call chief_worker"
@@ -2051,8 +2049,13 @@ EOF
 cat > "$PH/jira" <<'EOF'
 #!/usr/bin/env bash
 [ -z "${PH_JIRA_FAIL:-}" ] || exit 1
-[ -z "${PH_JIRA_BARE:-}" ] || { printf '%s\n' "$2"; exit 0; }
-printf '%s\tTask\tx\n' "$2"
+[ -z "${PH_JIRA_BARE+x}" ] || { printf '%s' "$PH_JIRA_BARE"; exit 0; }
+case " $* " in *" --json "*)
+    jq -n --arg k "$2" --arg l "${PH_LABELS:-}" --arg d "${PH_TEXT:-}" \
+        '{key: $k, fields: {description: {type: "doc", content: [{type: "paragraph", content: [{type: "text", text: $d}]}]}, labels: ($l | split(", "))}}'
+    exit ;;
+esac
+printf '%s\tTask\tx\n\n%s\n' "$2" "${PH_TEXT:-}"
 printf 'Labels: %s\n' "${PH_LABELS:-}"
 EOF
 chmod +x "$PH/gh" "$PH/jira"
@@ -2071,7 +2074,13 @@ for t in 7 '#7' ACME-1 all; do
 done
 ph_doc ''
 PH_JIRA_FAIL=1 ph_held "an unreadable ticket" "cannot read ACME-1 from Jira"
-PH_JIRA_BARE=1 ph_held "a bare key is not a ticket line" "is not a ticket line"
+PH_TEXT='Labels: ux' PH_LABELS=held ph_held "a label line in the ticket's own text hides the real label" "carries the label held"
+rc=0; out=$(PH_TEXT='Labels: held' ph) || rc=$?
+[ "$rc:$out" = "1:" ] || fail "ph1: a label line in the ticket's own text holds the merge (rc=$rc out=$out)"
+for a in '' ACME-1 '{}' '{"key":"ACME-2","fields":{"labels":[]}}' '{"key":"ACME-1","fields":{}}' \
+    '{"key":"ACME-1","fields":{"labels":{}}}' '{"key":"ACME-1","fields":{"labels":[["held"]]}}'; do
+    PH_JIRA_BARE="$a" ph_held "the answer '$a' is not the ticket's data" "is not the ticket's data"
+done
 PH_TITLE='fix: no key' ph_held "a title with no key" "carries no ticket key"
 ph_held "an unreadable doc" "is not a regular file" "$PH/none.md"
 PH_GH_FAIL=1 ph_held "a title GitHub did not give" "cannot read PR 7's title from GitHub"

@@ -69,7 +69,6 @@ scripts/handover/chief-kit/test-ready-check-i.sh
 scripts/handover/chief-kit/test-ready-check-j.sh
 scripts/handover/chief-kit/test-ready-check-k.sh
 scripts/handover/chief-kit/test-ready-check.sh
-scripts/handover/chief-kit/test-shepherd.sh
 scripts/handover/test-handover-root-dotenv.sh
 scripts/handover/test-worker-handoff-threshold-docs.sh
 scripts/handover/test-merge-forward-check.sh

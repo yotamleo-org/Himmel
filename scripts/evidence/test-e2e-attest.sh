@@ -58,7 +58,7 @@ check "attest: a spec outside the workspace is refused" test "$? $(wc -c <"$TMP/
 
 WF="$HERE/../../.github/workflows/config-ui-e2e.yml"
 for want in 'ref: ${{ github.event.pull_request.head.sha }}' 'bunx playwright test --reporter=list,json' \
-    'PLAYWRIGHT_JSON_OUTPUT_NAME: ${{ github.workspace }}/report.json' 'working-directory: ${{ github.workspace }}' \
+    'PLAYWRIGHT_JSON_OUTPUT_NAME: ${{ github.workspace }}/report.json' 'pattern: config-ui-e2e-report-*' \
     'node scripts/evidence/e2e-attest.mjs report.json "$(git rev-parse HEAD)" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" > e2e-attest.json' \
     'name: config-ui-e2e-attest' 'path: e2e-attest.json'; do
     check "workflow: $want" grep -qF -- "$want" "$WF"

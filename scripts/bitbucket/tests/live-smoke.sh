@@ -100,7 +100,7 @@ if [ -n "$PR_ID" ]; then ok "pr create (id=$PR_ID)"; else bad "pr create"; exit 
 
 echo "smoke: CLI pr merge $PR_ID"
 MERGE_JSON=$($CLI pr merge "$PR_ID" --squash --delete-branch); echo "$MERGE_JSON"
-if printf '%s' "$MERGE_JSON" | grep -q MERGED; then ok "pr merge → MERGED"; else bad "pr merge" "$MERGE_JSON"; fi
+if grep -q MERGED <<< "$MERGE_JSON"; then ok "pr merge → MERGED"; else bad "pr merge" "$MERGE_JSON"; fi
 
 echo "smoke: CLI pr list --state MERGED"
 LIST_JSON=$($CLI pr list --state MERGED)

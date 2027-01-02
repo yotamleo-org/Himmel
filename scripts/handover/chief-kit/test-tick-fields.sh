@@ -558,58 +558,6 @@ fi
 if _part b; then
 # shellcheck disable=SC2016  # the stub's $1 must reach the stub unexpanded
 printf '#!/bin/sh\necho "leaks $1: none (mirror synced now)"\n' > "$W/lk-probe-0.sh"
-c5163="$W/cloud5163"
-mkdir -p "$c5163"
-cp "$W/handover/chief.md" "$c5163/chief.md" 2>/dev/null || printf '%s\n' '# chief' > "$c5163/chief.md"
-CLOUD_PRS="$c5163/cloud-liveness-prs.json"
-sed -e "s/@@KP@@/$KP/g" -e "s/@@kp@@/$(printf '%s' "$KP" | tr '[:upper:]' '[:lower:]')/g" "$HERE/fixtures/cloud-liveness-prs.json" > "$CLOUD_PRS"
-printf '%s\n' '#!/bin/sh' "cat '$CLOUD_PRS'" > "$c5163/gh"
-printf '%s\n' '#!/bin/sh' "printf '%s\n' 'aaaa	refs/heads/main' 'bbbb	refs/heads/claude/agui-sse-hardening-fwa0t2'" > "$c5163/git"
-printf '%s\n' '#!/bin/sh' 'exit 1' > "$c5163/gh-down"
-chmod +x "$c5163/gh" "$c5163/git" "$c5163/gh-down"
-t5163() {
-    TZ=Europe/Berlin TOKEN='' CLOUD_LIVENESS_NOW='2026-10-10T16:30:00Z' CLOUD_LIVENESS_GH_CMD="$c5163/${GHSTUB5163:-gh}" \
-        CLOUD_LIVENESS_GIT_CMD="$c5163/git" bash "$SUT" --doc "$c5163/chief.md" "$@" 2>/dev/null
-}
-cloud_of() { sed -nE 's/.* cloud=([^ ]*).*/\1/p'; }
-contains 'no cloud-sessions.tsv reads cloud=skip' "$(t5163)" ' cloud=skip'
-printf '%s\t%s\t%s\t%s\n' \
-    '2026-10-10T15:56:20' "$KP"-5077 session_012yMgxSaSskpLb4qrfXBhk1 'claude --teleport session_012yMgxSaSskpLb4qrfXBhk1' \
-    '2026-10-10T15:56:32' "$KP"-4655 session_01JJVL8oEQVV6M19v4kobvRV 'claude --teleport session_01JJVL8oEQVV6M19v4kobvRV' \
-    '2026-10-10T15:56:43' "$KP"-4657 session_01BCqPMDHjUE9Z52yEy3J3Uf 'claude --teleport session_01BCqPMDHjUE9Z52yEy3J3Uf' \
-    '2026-10-10T15:56:54' "$KP"-4686 session_0173H75dC4x9nZ7JdeLqYoMc 'claude --teleport session_0173H75dC4x9nZ7JdeLqYoMc' \
-    > "$c5163/cloud-sessions.tsv"
-equals5163="STALL:${KP}-5077,${KP}-4655,${KP}-4686"
-contains 'no-branch + CLOUD-DONE-without-shepherd sessions read cloud=STALL (merged 4657 is not a stall)' "$(t5163 | cloud_of)" "$equals5163"
-not_contains 'a merged cloud PR is never a stall' "$(t5163 | cloud_of)" ''"$KP"'-4657'
-printf '%s\n' '# '"$KP"'-5077 shepherd' '- 16:00 LIVE — shepherding PR 2314' > "$c5163/${KP}-5077-N9-shepherd-2026-10-10.md"
-contains 'a live worker doc naming the PR clears the unshepherded stall' "$(t5163 | cloud_of)" 'STALL:'"$KP"'-4655,'"$KP"'-4686'
-printf '%s\n' '# '"$KP"'-5077 shepherd' '- 16:00 LIVE — shepherding PR 2314' '- 16:20 WRAPPED — done' > "$c5163/${KP}-5077-N9-shepherd-2026-10-10.md"
-contains 'a WRAPPED worker doc is not a live shepherd' "$(t5163 | cloud_of)" "$equals5163"
-contains 'an unreadable forge reads cloud=skip, never a failed tick' "$(GHSTUB5163=gh-down t5163 | cloud_of)" 'skip'
-contains '--verbose labels the cloud field' "$(t5163 --verbose)" "cloud: $equals5163"
-printf '%s\n' \
-    "const p = JSON.parse(require('fs').readFileSync('$CLOUD_PRS', 'utf8')).filter((x) => x.number === 2314);" \
-    "p[0].comments = p[0].comments.filter((c) => !/^CLOUD-DONE/.test(c.body));" \
-    "p[0].body += '\ncloud-pilot: ${KP}-5077 (chief c)';" \
-    "process.stdout.write(JSON.stringify(p));" > "$c5163/silent.js"
-printf '%s\n' '#!/bin/sh' "node '$c5163/silent.js'" > "$c5163/gh-silent"
-chmod +x "$c5163/gh-silent"
-printf '%s\t%s\t%s\t%s\n' '2026-10-10T15:56:20' "$KP"-5077 session_012yMgxSaSskpLb4qrfXBhk1 'claude --teleport session_012yMgxSaSskpLb4qrfXBhk1' > "$c5163/cloud-sessions.tsv"
-GHSTUB5163=gh-silent
-contains 'an open PR with no CLOUD-DONE and no commit for an hour reads STALL' "$(t5163 | cloud_of)" 'STALL:'"$KP"'-5077'
-contains 'the same PR under a raised quiet threshold is working, not a stall' "$(CLOUD_LIVENESS_PR_MIN=9999 t5163 | cloud_of)" 'ok'
-printf '%s\t%s\t%s\t%s\n' '2026-10-10T18:20:00' "$KP"-5077 session_relaunch 'claude --teleport session_relaunch' > "$c5163/cloud-sessions.tsv"
-contains 'a PR from before the relaunch does not stall the new session' "$(t5163 | cloud_of)" 'ok'
-printf '%s\n' \
-    "const a = [];" \
-    "for (let i = 0; i < 100; i++) a.push({ number: i + 1, title: 'x', body: '', state: 'MERGED', headRefName: 'z', createdAt: '2026-10-10T16:00:00Z', mergedAt: '2026-10-10T16:01:00Z', comments: [], commits: [] });" \
-    "process.stdout.write(JSON.stringify(a));" > "$c5163/full.js"
-printf '%s\n' '#!/bin/sh' "node '$c5163/full.js'" > "$c5163/gh-full"
-chmod +x "$c5163/gh-full"
-printf '%s\t%s\t%s\t%s\n' '2026-10-10T15:56:20' "$KP"-5077 session_012yMgxSaSskpLb4qrfXBhk1 'claude --teleport session_012yMgxSaSskpLb4qrfXBhk1' > "$c5163/cloud-sessions.tsv"
-contains 'a full gh page newer than the session launch reads cloud=skip' "$(GHSTUB5163=gh-full t5163 | cloud_of)" 'skip'
-
 st6049="$W/stall6049"
 mkdir -p "$st6049"
 # shellcheck disable=SC2016  # the stub's own $vars expand when it runs, not here
@@ -1363,17 +1311,15 @@ ct_mk() {
 ct_git() { git -C "$ct_git" -c user.name=t -c user.email=t@e.x -c commit.gpgsign=false -c core.hooksPath=/dev/null "$@"; }
 git init -q -b main "$ct_git" && ct_git commit -q --allow-empty -m init \
     || { fail "the ct12495 fixture repo could not be created"; exit 1; }
-for ct_n in 12001 12002 12004 12005 12006 12007 12008; do ct_git commit -q --allow-empty -m "feat(chief-kit): [HIMMEL-$ct_n] merged work (#$ct_n)"; done
+for ct_n in 12001 12002 12004 12006 12007 12008; do ct_git commit -q --allow-empty -m "feat(chief-kit): [HIMMEL-$ct_n] merged work (#$ct_n)"; done
 ct_mk 12001 "In Progress"
 ct_mk 12002 "In Progress"
 ct_mk 12003 "In Progress"
 ct_mk 12004 "In Progress" Epic
-ct_mk 12005 "In Progress"
 ct_mk 12006 "To Do"
 ct_mk 12007 "Done"
 ct_mk 12008 "In Progress"
 printf 'status: "Done"\ntype: not json\n' >> "$ct_m/$KP-12008.md"
-printf 'cloud\t%s-12005\tx\n' "$KP" >"$ct_b/cloud-sessions.tsv"
 ct_tick() { STUB_PR_ROWS="$ct_pr" NEXT_DISPATCH_MIRROR="$ct_m" NEXT_DISPATCH_GIT_DIR="$ct_git" NEXT_DISPATCH_MAIN_REF="${CT_REF:-main}" TICK_LEAKS_PROBE="$W/lk-probe-0.sh" TOKEN='' bash "$SUT" --doc "$ct_b/chief.md" 2>/dev/null; }
 ct_f() { printf '%s\n' "$1" | tr ' ' '\n' | sed -n "s/^$2=//p"; }
 ct_owe() { bash "$HERE/owe.sh" "$@" --bucket "$ct_b"; }
@@ -1394,7 +1340,7 @@ for ct_tool in gh node jira; do
     chmod +x "$ct_root/bin/$ct_tool"
 done
 ct_out="$(PATH="$ct_root/bin:$PATH" ct_tick)"
-same 'close-tracks= counts the In Progress tickets with a merged commit on main and no owner (open PR, cloud session, Epic, To Do, Done and unmerged left out)' "$(ct_f "$ct_out" close-tracks)" 2
+same 'close-tracks= counts the In Progress tickets with a merged commit on main and no owner (open PR, Epic, To Do, Done and unmerged left out)' "$(ct_f "$ct_out" close-tracks)" 2
 same 'overdue-proofs= counts all open proofs, excluding closed and ticket rows' "$(ct_f "$ct_out" overdue-proofs)" 4
 same '13095: overdue-proofs= ignores a past and a future legacy due' "$(ct_f "$ct_out" overdue-proofs)" 4
 contains 'undated open proofs wake in ledger order' "$ct_out" 'ACTION owed-notify=o1,o2,o3,o6'

@@ -334,7 +334,7 @@ out_rc=0
 if [ "$out_rc" = 2 ]; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "FAIL: no-cwd payload from a salus pwd (want rc=2, got rc=$out_rc)"; fi
 
 matcher=$(jq -r '[.hooks.PreToolUse[] | select(any(.hooks[]; .command | contains("block-agent-native-egress.sh"))) | .matcher] | join("|")' "$HOOKS_JSON" 2>/dev/null)
-if [ -n "$matcher" ] && printf '%s\n' "$TOOL" | grep -Eq "^(${matcher})$" \
+if [ -n "$matcher" ] && grep -Eq "^(${matcher})$" <<< "$TOOL" \
     && ! printf '%s\n' 'mcp__plugin_context7_context7__query-docs' | grep -Eq "^(${matcher})$"; then
     pass=$((pass + 1))
 else
@@ -342,7 +342,7 @@ else
 fi
 for name in 'mcp__Agent-Native__x' 'mcp__plugin_builder-visual_AGENT_NATIVE-dispatch__y' 'mcp__agent_Native__z' \
     'Bash'; do
-    if [ -n "$matcher" ] && printf '%s\n' "$name" | grep -Eq "^(${matcher})$"; then
+    if [ -n "$matcher" ] && grep -Eq "^(${matcher})$" <<< "$name"; then
         pass=$((pass + 1))
     else
         fail=$((fail + 1)); echo "FAIL: hooks.json matcher does not route mixed-case $name (matcher='$matcher')"

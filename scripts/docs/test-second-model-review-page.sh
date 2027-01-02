@@ -45,7 +45,7 @@ page_text() {
 
 has_for_now() { local t; t=$(page_text "$1") || return 0; grep -qi 'for now' <<< "$t"; }
 
-has_adopter_lane() { grep -qE '^[[:space:]]*anchor_lane=adopter[[:space:]]*$' "$1"; }
+reads_trusted_command() { grep -qF "\$HIMMEL_REPO/.claude/commands/pr-check.md" "$1"; }
 
 portable_files() {
   sed -n '/^PORTABLE_FILES=(/,/^)/p' "$ROOT/scripts/adopt.sh" | sed -e 's/^[[:space:]]*//' -e '/^PORTABLE_FILES=(/d' -e '/^)/d' -e '/^#/d' -e '/^$/d'
@@ -84,10 +84,10 @@ else
 fi
 if ! grep -qF 'HIMMEL_REPO' <<< "$text"; then
   bad "REACH: the page names the HIMMEL_REPO anchor"
-elif has_adopter_lane "$ROOT/scripts/cr/pr-check-context.sh"; then
-  ok "REACH: pr-check-context.sh reviews another repo through the anchor"
+elif reads_trusted_command "$ROOT/marketplace/plugins/himmel-ops/skills/pr-check/SKILL.md"; then
+  ok "REACH: the plugin reads the review command from the HIMMEL_REPO checkout"
 else
-  bad "REACH: pr-check-context.sh reviews another repo through the anchor" "no anchor_lane=adopter in scripts/cr/pr-check-context.sh"
+  bad "REACH: the plugin reads the review command from the HIMMEL_REPO checkout" "marketplace/plugins/himmel-ops/skills/pr-check/SKILL.md names another source"
 fi
 
 fx=$(mktemp -d -t smr-page.XXXXXX) || { bad "CONTROL: mktemp"; printf '\n%d passed, %d failed\n' "$pass" "$fail"; exit 1; }
@@ -95,7 +95,7 @@ trap 'rm -rf "$fx"' EXIT
 if ! { printf '## What a finding does\n\n- A rule. <!-- source: scripts/cr/no-such-script.sh -->\n\n## Next\n' >"$fx/cite.md" &&
   printf '## What a finding does\n\n- A rule. <!-- source: %s -->\n\n## Next\n' "$fx/cite.md" >"$fx/outside.md" &&
   printf 'It runs from your himmel clone, for now.\n' >"$fx/now.md" &&
-  printf '#   - NO MATCH -> anchor_lane=adopter.\n    # anchor_lane=adopter\n' >"$fx/lane.sh"; }; then
+  printf 'Read .claude/commands/pr-check.md of this repository.\n' >"$fx/skill.md"; }; then
   bad "CONTROL: write the fixtures" "$fx"
   printf '\n%d passed, %d failed\n' "$pass" "$fail"
   exit 1
@@ -103,7 +103,7 @@ fi
 case "$(cite_problems "$fx/cite.md")" in *"cited file missing: scripts/cr/no-such-script.sh"*) ok "CONTROL: a missing cited script fails CITES" ;; *) bad "CONTROL: a missing cited script fails CITES" ;; esac
 case "$(cite_problems "$fx/outside.md")" in *"cited path outside the tree: $fx/cite.md"*) ok "CONTROL: a cited path outside the tree fails CITES" ;; *) bad "CONTROL: a cited path outside the tree fails CITES" ;; esac
 if has_for_now "$fx/now.md"; then ok "CONTROL: a 'for now' tag fails NOW"; else bad "CONTROL: a 'for now' tag fails NOW"; fi
-if has_adopter_lane "$fx/lane.sh"; then bad "CONTROL: a commented-out adopter lane fails REACH"; else ok "CONTROL: a commented-out adopter lane fails REACH"; fi
+if reads_trusted_command "$fx/skill.md"; then bad "CONTROL: a command read from the reviewed repository fails REACH"; else ok "CONTROL: a command read from the reviewed repository fails REACH"; fi
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

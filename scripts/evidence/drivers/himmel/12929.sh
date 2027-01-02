@@ -12,11 +12,11 @@ w="$(mktemp -d "${TMPDIR:?}/ev-12929.XXXXXX")" || fail "no scratch directory" # 
 trap 'rm -rf "$w"' EXIT
 t="$w/tree"
 mkdir -p "$t/scripts/lanes" "$t/scripts/t3" "$t/scripts/codex" "$t/scripts/docs" "$t/scripts/verify" "$t/scripts/hooks" "$t/scripts/antigravity" "$t/.codex" "$t/.agents" "$t/docs" "$t/scripts/handover/chief-kit" "$w/home" || fail "no scratch tree"
-copy() { cp "$repo/$1" "$t/$1" || fail "cannot copy $1"; }
+copy() { mkdir -p "$t/$(dirname "$1")"; cp "$repo/$1" "$t/$1" || fail "cannot copy $1"; }
 for f in scripts/lanes/plugin-profiles.json scripts/lanes/lanes.json scripts/lanes/profile-matrix.json scripts/lanes/profile-matrix.mjs \
     scripts/lanes/profile-launch-proof.json scripts/t3/antigravity-profiles.json scripts/t3/antigravity-profiles.sh scripts/codex/codex-profiles.json \
-    scripts/verify/t3code-on-vm.sh scripts/docs/gen-profiles-catalog.sh scripts/hooks/antigravity-hook-adapter.sh .codex/hooks.json .codex/run-hook.sh \
-    .codex/codex-hook-adapter.sh scripts/antigravity/install-antigravity-backstop.sh scripts/chokepoints.json docs/profiles-matrix.md docs/profiles-catalog.md .agents/skills.json scripts/handover/chief-kit/salus_marked.py; do
+    scripts/verify/t3code-on-vm.sh scripts/docs/gen-profiles-catalog.sh $(jq -r '.harnesses[].wiringFiles[]' "$repo"/scripts/lanes/profile-matrix.json) \
+    scripts/antigravity/install-antigravity-backstop.sh scripts/chokepoints.json docs/profiles-matrix.md docs/profiles-catalog.md .agents/skills.json scripts/handover/chief-kit/salus_marked.py; do
     copy "$f"
 done
 for d in scripts/lib scripts/t3/agy-skills .agents/skills scripts/hooks scripts/guardrails; do

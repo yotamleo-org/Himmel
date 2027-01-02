@@ -8,7 +8,6 @@ export type Row = {
     calls: number; input: number; output: number; cacheRead: number; cacheCreate: number; costEq: number | null;
     resident: number | null; ceiling: number; ceilingFrom: "autocompact" | "window"; fill: number | null;
   } | null;
-  cloud: { url: string | null; phase: "working" | "done" | "blocked" | "merged" | "closed" | "unknown" } | null;
   runtime?: { startedAt: number; endedAt: number | null } | null;
   console?: string | null; live?: boolean; lock?: "held" | "released" | "unknown"; lane?: string;
   marker?: string | null; lastSeenAt?: number | null; prUrl?: string | null;
@@ -30,7 +29,6 @@ export const chiefName = (r: Row) => r.console === undefined ? r.parent : r.cons
 export const isLive = (r: Row) => r.live !== false && r.state !== "wrapped" && r.lock !== "released";
 export function chiefOf(r: Row, rows: Row[]): string | null {
   const recorded = chiefName(r);
-  if (r.role === "cloud") return recorded;
   const seen = new Set<string>();
   const queue = [recorded];
   for (let name = queue.shift(); name !== undefined; name = queue.shift()) {
@@ -42,23 +40,19 @@ export function chiefOf(r: Row, rows: Row[]): string | null {
   }
   return recorded;
 }
-export const rowHref = (token: string, r: Row) => r.run ? runHash(token, r.run) : r.cloud?.url ?? null;
+export const rowHref = (token: string, r: Row) => r.run ? runHash(token, r.run) : null;
 export function orphanReason(r: Row, rows: Row[]): string | null {
-  if (r.role === "console" || r.role === "cloud" || r.role === "interactive" || r.state === "wrapped") return null;
+  if (r.role === "console" || r.role === "interactive" || r.state === "wrapped") return null;
   const name = chiefOf(r, rows);
   if (!name) return "no chief edge";
   const c = rows.find((s) => s.role === "console" && s.name === name);
   if (c?.state === "wrapped" || c?.lock === "released") return "chief wrapped / lock released";
   return c && isLive(c) ? null : "chief process gone";
 }
-export function visibleRows(rows: Row[]): Row[] {
-  return rows.filter((r) => !(r.cloud?.phase === "merged" && !rows.some((c) => c.role === "console" && c.name === chiefOf(r, rows) && isLive(c))));
-}
 export function consoleGroups(rows: Row[]): { console: Row; rows: Row[] }[] {
-  const shown = visibleRows(rows);
-  return shown.filter((r) => r.role === "console")
+  return rows.filter((r) => r.role === "console")
     .sort((a, b) => Number(isLive(b)) - Number(isLive(a)) || a.name.localeCompare(b.name))
-    .map((c) => ({ console: c, rows: shown.filter((r) => r.role !== "console" && !r.cadence && chiefOf(r, rows) === c.name && !orphanReason(r, rows)) }));
+    .map((c) => ({ console: c, rows: rows.filter((r) => r.role !== "console" && !r.cadence && chiefOf(r, rows) === c.name && !orphanReason(r, rows)) }));
 }
 
 const RANK: Record<Row["state"], number> = { running: 0, "waiting for GO": 1, waiting: 2, idle: 3, unknown: 4, wrapped: 5 };
@@ -75,9 +69,7 @@ type AttentionOwner = "operator" | "chief";
 const ATTENTION_REASONS = {
   BLOCKED: { severity: 0, owner: "chief" },
   FINDING: { severity: 0, owner: "chief" },
-  "CLOUD-BLOCKED": { severity: 0, owner: "operator" },
   context: { severity: 1, owner: "chief" },
-  "CLOUD-DONE": { severity: 2, owner: "chief" },
 } as const;
 const reason = (kind: keyof typeof ATTENTION_REASONS, text: string): [number, string, AttentionOwner] =>
   [ATTENTION_REASONS[kind].severity, text, ATTENTION_REASONS[kind].owner];
@@ -130,6 +122,7 @@ export function t3Board(tree: T3Tree | null): { active: T3Group[]; past: T3Group
   return { active: active.map(group), past: past.map(group), loose: roots.filter((n) => n.role !== "chief"), total: tree.nodes.length };
 }
 export const t3Visible = (f: { lanes: string[] }) => !f.lanes.length || f.lanes.includes("t3");
+const sessionsVisible = (f: { lanes: string[] }) => !f.lanes.length || f.lanes.includes("native");
 export const activeBoardName = (tree: T3Tree | null): string | null => tree?.chief?.doc || tree?.chief?.id || null;
 export function boardChiefOf(rows: Row[], active: string | null, selected: string | null): string | null {
   return selected ?? active ?? rows.filter((r) => r.role === "console" && isLive(r)).sort((a, b) => (b.runtime?.startedAt ?? 0) - (a.runtime?.startedAt ?? 0))[0]?.name ?? null;
@@ -143,42 +136,27 @@ export type FleetSections = {
   counts: { running: number; waiting: number; attention: number; orphaned: number; finished: number; shown: number; live: number; total: number };
 };
 
-export const laneOf = (r: Row) => (r.role === "cloud" || r.lane === "cloud" ? "cloud" : "native");
 export function chainKey(name: string): string | null {
   const m = /^([A-Z][A-Z0-9]+-\d+)-(N\d+)[a-z]?-/.exec(name);
   return m ? `${m[1]}-${m[2]}` : null;
 }
-const shepherded = (r: Row, rows: Row[]) => rows.some((s) => s.parent === r.name && isLive(s));
-export function cloudPhase(r: Row, rows: Row[]): string {
-  switch (r.cloud?.phase) {
-    case "working": return shepherded(r, rows) ? "shepherded" : "working";
-    case "done": return shepherded(r, rows) ? "shepherded" : "CLOUD-DONE";
-    case "blocked": return "CLOUD-BLOCKED";
-    case "merged": case "closed": return r.cloud.phase;
-    default: return "unknown";
-  }
-}
 
-export function fleetSections(all: Row[], selected: string | null = null, filters: Filters = NO_FILTERS, procs: ProcessOrphan[] = [], activeChief: string | null = null): FleetSections {
-  const rows = visibleRows(all);
+export function fleetSections(rows: Row[], selected: string | null = null, filters: Filters = NO_FILTERS, procs: ProcessOrphan[] = [], activeChief: string | null = null): FleetSections {
   const liveConsole = (name: string | null) => !!name && rows.some((c) => c.role === "console" && c.name === name && isLive(c));
-  const finished = (r: Row) => !isLive(r) || (r.role === "cloud" && !liveConsole(chiefOf(r, rows)));
+  const finished = (r: Row) => !isLive(r);
   const mine = (r: Row) => !selected || r.name === selected || chiefOf(r, rows) === selected;
   const orphanOf = (r: Row) => (finished(r) ? null : orphanReason(r, rows));
   const why = (r: Row): [number, string, AttentionOwner] | null => {
     if (finished(r)) return null;
     if (r.marker === "BLOCKED" || r.marker === "FINDING") return reason(r.marker, r.marker);
-    const pr = r.pr !== null ? ` · PR ${r.pr}` : "";
-    if (r.cloud?.phase === "blocked") return reason("CLOUD-BLOCKED", `CLOUD-BLOCKED · a question on the PR${pr}`);
     if (r.usage?.fill != null && r.usage.fill >= CONTEXT_ATTENTION) return reason("context", `context ${Math.round(r.usage.fill)}%`);
-    if (r.cloud?.phase === "done" && !shepherded(r, rows)) return reason("CLOUD-DONE", `CLOUD-DONE · awaiting shepherd${pr}`);
     return null;
   };
   const text = filters.text.trim().toLowerCase();
   const states = (r: Row) => finished(r) ? ["finished"]
     : [r.state === "running" ? "running" : r.state === "waiting" || r.state === "waiting for GO" ? "waiting" : "idle", ...(why(r) ? ["attention"] : []), ...(orphanOf(r) ? ["orphaned"] : [])];
   const shown = (r: Row) => mine(r)
-    && (!filters.lanes.length || filters.lanes.includes(laneOf(r)))
+    && sessionsVisible(filters)
     && (!filters.states.length || states(r).some((s) => filters.states.includes(s)))
     && (!text || [r.name, r.ticket ?? "", shortName(r.name)].some((s) => s.toLowerCase().includes(text)));
   const byUrgency = (a: { r: Row; w: [number, string, AttentionOwner?] }, b: { r: Row; w: [number, string, AttentionOwner?] }) =>
@@ -230,7 +208,7 @@ export function fleetSections(all: Row[], selected: string | null = null, filter
   const owners = new Set(rows.filter(mine).map((r) => r.name));
   const ownerOf = (p: ProcessOrphan) => rows.find((r) => r.name === p.owner);
   const procShown = (p: ProcessOrphan) => (!selected || p.owner === "orphan" || owners.has(p.owner))
-    && (!filters.lanes.length || (!!ownerOf(p) && filters.lanes.includes(laneOf(ownerOf(p)!))))
+    && (!filters.lanes.length || (!!ownerOf(p) && sessionsVisible(filters)))
     && (!text || [p.owner, shortName(p.owner), String(p.pid)].some((s) => s.toLowerCase().includes(text)));
   const processOrphans = procs.filter((p) => p.kind !== "wait" && p.kind !== "t3" && procShown(p) && (!filters.states.length || filters.states.includes("orphaned")));
   const waits = procs.filter((p) => p.kind === "wait" && procShown(p) && !filters.states.length);

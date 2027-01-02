@@ -39,6 +39,16 @@ def mirror_root(key):
     return os.path.abspath(root)
 
 
+def mirror_holds(key):
+    """True when the mirror has a readable file for the ticket that does not name another one."""
+    try:
+        with open(os.path.join(mirror_root(key), key + '.md'), encoding='utf-8', errors='replace') as fh:
+            named = re.search(r'^key: *"?([^"\n]*)', fh.read(), re.M)
+    except OSError:
+        return False
+    return not named or named.group(1).strip() == key
+
+
 def say(msg):
     print('brief-lint: ' + msg, file=sys.stderr, flush=True)
 

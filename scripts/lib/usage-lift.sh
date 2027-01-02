@@ -18,6 +18,7 @@
 #
 # State file: ${USAGE_LIFT_FILE:-$HOME/.himmel/state/usage-lift.json}
 #   {"window":"seven_day","until":<epoch>,"account":"<hash>","set_by":..,"set_at":..}
+if type -P jq >/dev/null 2>&1; then jq() { HOME=/dev/null command jq "$@"; }; fi
 
 _UL_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=usage-cache-identity.sh

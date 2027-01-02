@@ -62,7 +62,7 @@ meta="$(REG="$reg" RR="$rr_canon" node -e '
   let j; try{ j=JSON.parse(fs.readFileSync(e.REG,"utf8")); }catch(err){ console.error("resolve-active-item.sh: registry parse error: "+err.message); process.exit(2); }
   const repos=(j&&j.repos)||{};
   for(const k of Object.keys(repos)){
-    const p=String(repos[k].path||"").replace(/\\/g,"/").replace(/\/+$/,"").toLowerCase();
+    const p=String(repos[k].path||"").replace(/\/+$/,"").toLowerCase();
     if(p===e.RR){ process.stdout.write([repos[k].user||"",k,repos[k].jira_project||""].join("\t")); process.exit(0); }
   }
   process.exit(1);

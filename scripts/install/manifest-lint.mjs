@@ -136,7 +136,7 @@
 //                            | one recognized source, and when
 //                            | EVERY named source is unrecognized.
 //   bridge-persistence       | (no fields) status
-//                            | item S6: logon task (win) / systemd unit +
+//                            | item S6: systemd unit +
 //                            | linger (linux) present when bridge.enabled;
 //                            | reads ~/.himmel/config.json + the pinned
 //                            | artifact names/helpers from

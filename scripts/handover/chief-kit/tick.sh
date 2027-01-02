@@ -340,7 +340,7 @@ close-tracks=<n> and overdue-proofs=<n> follow open= and are advisory: neither i
 (wake-rules.tsv), so a count moving wakes no one. Compact line only;
 --verbose omits them. Both read local data only: no Jira call, no gh call.
 close-tracks counts In Progress tickets (not Epic, not Sub-task) that a main commit subject cites as [KEY] and that
-no live worker, cloud session or open PR branch owns, read from the Jira mirror, the commit subjects of
+no live worker or open PR branch owns, read from the Jira mirror, the commit subjects of
 NEXT_DISPATCH_MAIN_REF (default origin/main) in NEXT_DISPATCH_GIT_DIR (default REPO) and the tick's own PR list. It is a lower bound on
 the close-track total next-dispatchable.sh prints: that script also finds merged work through gh and PR bodies,
 which the tick never reads. Run next-dispatchable.sh for the rows; this count says how many to look at.
@@ -560,15 +560,6 @@ unpushed for <age>. skip = no vault configured (TICK_VAULT_DIR, else the handove
 root's parent). Thresholds: TICK_VAULT_STALL_MIN (20), TICK_VAULT_PUSHLAG_MIN (60).
 Sits between tracker= and denials=; chief-wait.sh wakes on a class change to
 STALL/PUSH-LAG only.
-
-cloud=<ok|STALL:<ticket>[,<ticket>...]|skip> is the liveness of the
-claude.ai cloud sessions in the bucket's cloud-sessions.tsv (next to --doc), from
-cloud-liveness.mjs: STALL = a session with no branch/PR N min after launch, an open
-PR with no CLOUD-DONE and no commit for M min, or a CLOUD-DONE no live leg doc names.
-skip = no tsv, no --doc, or the forge unreadable. ONE `gh pr list` (inside the gql
-budget) and one ls-remote, both timeout-bounded. Thresholds: CLOUD_LIVENESS_BRANCH_MIN
-(30), _PR_MIN (60), _DONE_MIN (15), _WINDOW_H (48). Sits after vault=;
-chief-wait.sh wakes on a class change to STALL only. board.mjs lists each session.
 
 stall=<pr>:<class>[,<pr>:<class>...] is the open PRs pr-stall.sh calls stuck
 (conflict, no-ci, ci-slow, idle), himmel's own repo only. Absent when none is stuck; a failed
@@ -882,14 +873,12 @@ minutes (5) and reads unknown while no reading exists:
 worktrees with no open PR and nothing holding them, and the live worktree count once it
 reaches HIMMEL_WORKTREE_ALARM (70, the hard ceiling is 100). Shown only when non-zero or
 alarming, each with an `ACTION wt-orphans=…` line after the TICK line. TICK_FAST=1 (the board's tick)
-skips this read, the hourly prune below, queue latency (ciq=), the rm queue, leaks=,
+skips this read, queue latency (ciq=), the rm queue, leaks=,
 versionless-done= and vmismatch=, and changes no board-fp input. TICK_NO_SCAN=1 (the station
 pulse's board step) starts neither next-dispatchable scan and serves the last snapshot; the
 two scans otherwise run one at a time. No probe spends more than a
-quarter of what is left of TICK_DEADLINE_SEC; a field past it reads ?/unknown. The tick also
-runs `scripts/worktree.sh prune` at most once an hour under a repository-shared lock;
-it reuses the existing sweep's dirty/locked/in-use gates without new removal logic.
-lock-failed=<job>:<lock call exit>[,...] names the prune (wt-prune) or the alert queue (ci-guardrail)
+quarter of what is left of TICK_DEADLINE_SEC; a field past it reads ?/unknown.
+lock-failed=ci-guardrail:<lock call exit> names the alert queue
 this tick skipped because its lock call failed; a lock another run holds stays silent.
 
 With --doc, compact output also prints `ACTION handoff-over-budget=<bytes>/<limit>`
@@ -1012,7 +1001,7 @@ for line in text.splitlines():
     f = line.split("\t")
     if f[0] == "SERIES" and len(f) > 2 and re.fullmatch(r"[A-Z][A-Z0-9_]*-\d+(?:,[A-Z][A-Z0-9_]*-\d+)*", f[2]):
         dispatchable.update(f[2].split(","))
-    elif f[0] in ("LOCAL", "LOCAL?", "CLOUD", "RESUME") and len(f) > 1 and re.fullmatch(r"[A-Z][A-Z0-9_]*-\d+", f[1]):
+    elif f[0] in ("LOCAL", "LOCAL?", "RESUME") and len(f) > 1 and re.fullmatch(r"[A-Z][A-Z0-9_]*-\d+", f[1]):
         dispatchable.add(f[1])
 for key in sorted(dispatchable):
     print("# pool-dispatchable " + key)
@@ -2365,15 +2354,16 @@ companion_was_read() {
 }
 
 leg_forked() {
-    local dir="${TICK_PROJECTS_DIR:-$HOME/.claude/projects}" cand newest=""
+    local dir="${TICK_PROJECTS_DIR:-$HOME/.claude/projects}" cand newest="" last
     [ -d "$dir" ] || return 1
     for cand in ${1//,/ }; do
         tick_title_newest "$cand" "$dir"
         [ -n "$tick_title_hit" ] || continue
         if [ -z "$newest" ] || [ "$tick_title_hit" -nt "$newest" ]; then newest="$tick_title_hit"; fi
     done
-    [ -n "$newest" ] || return 1
-    grep -av '"type":"cost-state"' "$newest" 2>/dev/null | tail -n 1 | grep -q '"type":"continued-in"'  # pipefail-ok: tail reads its input to EOF and grep -q sees one line, so no SIGPIPE upstream
+    [ -n "$newest" ] && [ -r "$newest" ] || return 1
+    last="$(grep -av '"type":"cost-state"' "$newest" 2>/dev/null | tail -n 1)" || return 1
+    [[ $last == *'"type":"continued-in"'* ]]
 }
 
 leg_cachettl() {
@@ -2499,7 +2489,7 @@ for leg in $WORKERS_SPLIT; do
         hold_age=""
         case "$tail_status" in
             BLOCKED) hold_age=1 ;;
-            FINDING) worker_actionable_bullet "$leg_doc" | grep -qiE 'awaiting (the |a )?(console|chief|ruling)|needs? (a |the )?ruling|(console|chief) owes' && hold_age=1 ;;  # pipefail-ok: one extracted line
+            FINDING) hold_bullet="$(worker_actionable_bullet "$leg_doc")" && grep -qiE 'awaiting (the |a )?(console|chief|ruling)|needs? (a |the )?ruling|(console|chief) owes' <<< "$hold_bullet" && hold_age=1 ;;
         esac
         if [ -n "$hold_age" ]; then
             hold_age=""
@@ -2512,9 +2502,9 @@ for leg in $WORKERS_SPLIT; do
         fi
         if [ "$tail_status" = LIVE ]; then
             newest_bullet="$(worker_status_lines "$leg_doc" 2>/dev/null | sed -nE '/^- /p' | tail -n 1)" || newest_bullet=""  # pipefail-ok: sed reads the doc to EOF
-            if printf '%s\n' "$newest_bullet" | grep -qE '^- ([0-9]{1,2}:[0-9]{2}[[:space:]]+)?(\*\*)?LIVE([^A-Za-z0-9_]|$)' \
-                && printf '%s\n' "$newest_bullet" | grep -qE '[Hh]olding at READY|READY[^0-9a-f]*[0-9]+[[:space:]]+[0-9a-f]{40}'; then  # pipefail-ok: one extracted line
-                if ! printf '%s\n' "$newest_bullet" | grep -qiE "((^|[^[:alnum:]_])(no longer|not|never|without|cannot)([^[:alnum:]_]|$)|n't)[^;.]{0,30}READY"; then  # pipefail-ok: one extracted line
+            if grep -qE '^- ([0-9]{1,2}:[0-9]{2}[[:space:]]+)?(\*\*)?LIVE([^A-Za-z0-9_]|$)' <<< "$newest_bullet" \
+                && grep -qE '[Hh]olding at READY|READY[^0-9a-f]*[0-9]+[[:space:]]+[0-9a-f]{40}' <<< "$newest_bullet"; then
+                if ! grep -qiE "((^|[^[:alnum:]_])(no longer|not|never|without|cannot)([^[:alnum:]_]|$)|n't)[^;.]{0,30}READY" <<< "$newest_bullet"; then
                     tail_status=READY
                 fi
             fi
@@ -2960,14 +2950,6 @@ while IFS=$'\t' read -r o_label o_lock _; do
     o_key="$(ticket_key "${o_doc##*/}")"
     [ -z "$o_key" ] || owner_keys="$owner_keys$o_key "
 done <<< "$leg_candmap"
-leg_owner_keys="$owner_keys"
-cloud_tsv=""
-[ -n "$console_doc" ] && cloud_tsv="${console_doc%/*}/cloud-sessions.tsv"
-if [ -n "$cloud_tsv" ] && [ -f "$cloud_tsv" ]; then
-    while IFS=$'\t' read -r _ c_key _; do
-        [[ "$c_key" =~ ^[A-Z][A-Z0-9]*-[0-9]+$ ]] && owner_keys="$owner_keys$c_key "
-    done < "$cloud_tsv"
-fi
 held_tsv=""
 held_read_failed=""
 if [ -n "$console_doc" ] && [ -f "$console_doc" ]; then
@@ -3229,12 +3211,6 @@ if [ -n "$console_doc" ] && [ -n "$stale_summary" ]; then
                 [ "$unowned_n" -eq 0 ] || unowned_summary="$unowned_n:$unowned_list"
             fi ;;
     esac
-fi
-
-cloud_summary=skip
-if [ -n "$console_doc" ] && [ -f "$console_doc" ] && [ -f "${console_doc%/*}/cloud-sessions.tsv" ] && command -v node >/dev/null 2>&1; then
-    cloud_summary="$(timeout -k 5 "$(tick_bound 60)" node "$HERE/cloud-liveness.mjs" --bucket "${console_doc%/*}" --repo "$pr_repo" 2>/dev/null)" || cloud_summary=skip  # gnu-ok: console kit is Linux-only
-    case "$cloud_summary" in ok|skip|STALL:*) ;; *) cloud_summary=skip ;; esac
 fi
 
 orphans_wip=skip
@@ -3969,7 +3945,7 @@ if [ -n "$console_doc" ] && [ -f "$console_doc" ] && [ -d "$nd_mirror" ]; then
         pd_age=0
     fi
     if [ "$pd_age" -ge "$pd_gap" ] && [ "${TICK_NO_SCAN:-0}" != 1 ] && mkdir -p "$pd_dir" 2>/dev/null; then
-        pd_args=(--dispositions --top 1000 --doc "$console_doc" --owners "$leg_owner_keys" --queue)
+        pd_args=(--dispositions --top 1000 --doc "$console_doc" --owners "$owner_keys" --queue)
         [ -z "$WORKERS_FROM" ] || pd_args+=(--workers-from "$WORKERS_FROM")
         # shellcheck disable=SC2016  # the inner script expands its own positional arguments
         pd_script='cc="${2%.rows}.closecand"; nd=${NEXT_DISPATCH_DEADLINE:-}; case "$nd" in ""|*[!0-9]*) nd=270 ;; *) [ "$nd" -gt 0 ] && [ "$nd" -lt 270 ] || nd=270 ;; esac; NEXT_DISPATCH_DEADLINE=$nd timeout -k 2 300 bash "$1" "${@:7}" >"$2.$$" 2>/dev/null; rc=$?; if [ "$rc" -eq 0 ] && rm -f "$cc" && mv -f "$2.$$" "$2"; then printf "%s\n" "$3" >"${2%.rows}.fp"; timeout -k 2 60 python3 -I -c "$4" "$2" "$5" "$6" >"$cc.$$" 2>/dev/null && mv -f "$cc.$$" "$cc"; rm -f "$cc.$$"; elif [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; then rm -f "$cc"; printf "# pool-timeout POOL-TIMEOUT next-dispatchable ran past cap=300s nothing-was-judged %s\n" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >"$2.$$" && mv -f "$2.$$" "$2" && printf "timeout\n" >"${2%.rows}.fp"; fi; rm -f "$2.$$"'
@@ -4113,40 +4089,6 @@ fi
 
 wto_cache="${TICK_STATE_DIR:-$HOME/.himmel/state}/tick-wt-orphans-$(printf '%s' "$REPO" | cksum | cut -d' ' -f1)"
 lock_failed=""
-if [ "$tick_fast" != 1 ] && [ -f "$REPO/scripts/worktree.sh" ]; then
-    (
-        cd "$REPO" || exit 0
-        # shellcheck source=../../lib/git-clean.sh
-        . "$HERE/../../lib/git-clean.sh" || exit 0
-        git_env_scrub
-        wts_common="$(git rev-parse --git-common-dir)" || exit 0
-        wts_common="$(cd "$wts_common" && pwd -P)" || exit 0
-        wts_dir="${TICK_STATE_DIR:-$HOME/.himmel/state}"
-        mkdir -p "$wts_dir" || exit 0
-        wts_stamp="$wts_dir/tick-wt-prune-$(printf '%s' "$wts_common" | cksum | cut -d' ' -f1)"
-        wts_prs="$wts_dir/tick-wt-prs-$(printf '%s' "$wts_common" | cksum | cut -d' ' -f1)"
-        wts_ttl="${TICK_WT_PRCACHE_TTL:-1800}"
-        case "$wts_ttl" in ''|*[!0-9]*) wts_ttl=1800 ;; esac
-        wts_age="$(tick_cache_age "$wts_prs")"
-        if [ -s "$wts_prs" ] && [ -n "$wts_age" ] && [ "$wts_age" -lt "$wts_ttl" ]; then
-            :
-        else
-            if [ -z "$(find "$wts_prs.tmp" -mmin -15 2>/dev/null)" ]; then
-                tick_detach flock -n "$wts_prs.lock" bash -c "timeout -k 5 900 bash \"\$1\" pr-cache >\"\$2.tmp\" 2>/dev/null && mv \"\$2.tmp\" \"\$2\"" _ "$REPO/scripts/worktree.sh" "$wts_prs" >/dev/null  # prim-ok: Linux-only nonblocking refresh  # gnu-ok: console kit is Linux-only
-            fi
-            exit 0
-        fi
-        exec 8>>"$wts_stamp.lock" || exit 0
-        flock -n 8 || exit "$?"  # prim-ok: Linux-only nonblocking sweep; with_lock would block the snapshot
-        if [ -e "$wts_stamp" ] && [ -n "$(find "$wts_stamp" -mmin -60)" ]; then exit 0; fi
-        touch "$wts_stamp" || exit 0
-        wts_bound="$(tick_bound 60)"
-        wts_budget=$((wts_bound / 2)); [ "$wts_budget" -ge 1 ] || wts_budget=1
-        if timeout -k 2 "$wts_bound" bash "$REPO/scripts/worktree.sh" prune --time-budget "$wts_budget" --pr-cache "$wts_prs" >/dev/null 2>&1; then  # gnu-ok: console kit is Linux-only
-            rm -f "$wto_cache"
-        fi
-    ) 2>/dev/null || { wts_rc=$?; [ "$wts_rc" -eq 1 ] || lock_failed="wt-prune:$wts_rc"; }  # swallow-ok: an unavailable state directory or a held lock (1) skips this attempt
-fi
 
 wto_summary=0
 wtc_summary=""
@@ -5542,7 +5484,6 @@ if [ "$verbose" -eq 1 ]; then
     [ -z "$busedge_tail" ] || printf 'bus edges: %s\n' "${busedge_tail# busedge=}"
     [ -z "$wakerstate_tail" ] || printf 'bus wakers: %s\n' "${wakerstate_tail# wakerstate=}"
     printf 'vault: %s\n' "$vault_summary"
-    printf 'cloud: %s\n' "$cloud_summary"
     printf 'orphans-wip: %s%s\n' "$orphans_wip" "${orphans_wip_age:+ (read $orphans_wip_age ago)}"
     printf 'pool: %s\n' "$pool_summary"
     [ -z "$pool_unheld" ] || printf 'pool-unheld: %s\n' "$pool_unheld"
@@ -5628,7 +5569,6 @@ else
     compact_field board "$board_summary"
     compact_field tracker "$tracker_summary"
     compact_field vault "$vault_summary"
-    compact_field cloud "$cloud_summary"
     compact_field untracked "$untracked_summary"
     compact_field orphans-wip "$orphans_wip"
     compact_field orphans-wip-age "$orphans_wip_age"
@@ -5820,8 +5760,7 @@ if [ -n "${pr_list_rc:-}" ] && [ $((tick_deadline - SECONDS)) -ge 5 ]; then
         [ -f "$a/scripts/state/observe.sh" ] && exec bash "$a/scripts/state/observe.sh" "${@:2}"' _ "$HERE" \
         --repo-dir "$pr_repo" --read-ok "$((pr_list_rc == 0))" --limit 200 --tick-elapsed "$SECONDS" --mono0 "$himmel_state_mono0" \
         --doc "$console_doc" \
-        --grace "$unowned_grace_min" --tick-unowned "$unowned_prs" --owner-keys "$leg_owner_keys" \
-        --cloud-tsv "$cloud_tsv"; } >/dev/null 2>&1
+        --grace "$unowned_grace_min" --tick-unowned "$unowned_prs" --owner-keys "$owner_keys"; } >/dev/null 2>&1
 fi
 tick_part end
 (exit "$tick_rc")

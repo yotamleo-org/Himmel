@@ -9,7 +9,6 @@
     "reason": "historical qmd eval golden query (fixture)",
     "lines": [
       "{\"id\":\"h087\",\"query\":\"wsl.exe from Git Bash mangles mnt path arguments\",\"lex\":\"wsl.exe Git Bash mangles /mnt\",\"collections\":[\"himmel\"],\"expect\":[\"himmel/docs/internals/environment-gotchas.md\"]}",
-      "{\"id\":\"h099\",\"query\":\"traps of the Windows hook runner that uses pwsh -Command\",\"lex\":\"pwsh Command Windows hook runner\",\"collections\":[\"himmel\"],\"expect\":[\"himmel/docs/internals/harness-compat.md\"]}",
       "{\"id\":\"h141\",\"query\":\"how expensive is spawning processes on Windows and how do we reduce it\",\"lex\":\"MSYS spawn economics defork\",\"collections\":[\"himmel\"],\"expect\":[\"himmel/docs/internals/script-runtime-practices.md\"]}"
     ]
   },
@@ -247,13 +246,6 @@
       "selftest \"$EXE_PATTERN\" '      \"command\": \"if [ -f \\\"$X\\\" ]; then tool.exe run; fi\"' 'EXE_PATTERN (escaped-quote crossing)'",
       "if grep -Eq \"$EXE_PATTERN\" <<< '      \"Bash(curl.exe:*)\",'; then",
       "    echo \"  - no .exe/.EXE in a hook command\""
-    ]
-  },
-  "scripts/hooks/end-session-wiki.sh": {
-    "reason": "uname branch that refuses Windows (\"Windows is parked\"/not supported)",
-    "lines": [
-      "# Windows shell (msys/cygwin/Windows_NT).",
-      "    msys*|cygwin*|*Windows_NT*) exit 0 ;;"
     ]
   },
   "scripts/hooks/guard-pr-check-literal.sh": {

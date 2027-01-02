@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # test-wizard-noinstall-guard.sh: the "no new install logic" guard; statically asserts bin.js's only side effects.
+# Who may add a script to the allow-set below: the operator or the chief, each with the reason in the pull request. A builder asks the chief first.
 
 set -euo pipefail
 
@@ -38,6 +39,7 @@ set-lane-override.mjs
 wire-trust-hooks.mjs
 remove-retired-plugin.sh
 plugin-profile.sh
+phase-program.sh
 ensure-workspace-trust.sh
 release-check.sh
 vm-mode.sh

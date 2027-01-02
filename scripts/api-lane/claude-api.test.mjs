@@ -287,8 +287,7 @@ test('a credit-low answer (exit 6) alerts once and falls back; the API row and t
   assert.equal(fbCalls(f), 1);
   assert.match(readFileSync(`${f.paths.env}.fb`, 'utf8'), /^key_present=0$/m);
   assert.equal(alerts(f).length, 1);
-  assert.match(alertText(f), /rejected/);
-  assert.match(alertText(f), /account A/);
+  assert.match(alertText(f), /^msg=Your only API account \(A\) is used up\. .*This call goes on with the subscription\.$/m);
   const [api, fb] = rows(f);
   assert.equal(api.outcome, 'exhausted');
   assert.equal(fb.lane, 'sub-fallback');
@@ -433,13 +432,14 @@ test('a live T3 chief takes a call failure before an armed inbox or the operator
 });
 
 test('an operator-actionable failure (credit gone, key rejected) pages the operator even with a chief inbox', () => {
-  for (const out of [CREDIT_LOW, JSON.stringify({ type: 'result', is_error: true, result: 'Invalid API key' })]) {
+  for (const [out, want] of [[CREDIT_LOW, /type=api-lane credit-out/],
+    [JSON.stringify({ type: 'result', is_error: true, result: 'Invalid API key' }), /account A, rejected/]]) {
     const f = fixture();
     const root = chiefBridge(f, ['test-chief']);
     const r = f.run(f.good, { BRIDGE_ROOT: root, HIMMEL_CONSOLE_NAME: 'test-chief', STUB_OUT: out, STUB_RC: '1' });
     assert.equal(r.status, 6, r.stderr);
     assert.equal(alerts(f).length, 1, out);
-    assert.match(alertText(f), /rejected/);
+    assert.match(alertText(f), want);
     assert.equal(inboxText(root, 'test-chief'), '', 'an operator-actionable alert reached the chief inbox');
   }
 });
@@ -454,7 +454,7 @@ test('every account out of credit still pages the operator, chief inbox present'
   assert.equal(r.status, 6, r.stderr);
   assert.doesNotMatch(r.stderr, /rotating this call/);
   assert.equal(alerts(f).length, 1);
-  assert.match(alertText(f), /rejected/);
+  assert.match(alertText(f), /All API accounts are used up \(A, B\)/);
   assert.equal(inboxText(root, 'test-chief'), '', 'an all-accounts-exhausted alert reached the chief inbox');
 });
 
@@ -475,9 +475,10 @@ test('a call granted Edit, Write or Bash re-runs only after a refusal before any
     assert.equal(alerts(f).length, 1, tools);
     assert.match(alertText(f), /fallback: not run: the call could change files/, tools);
     const g = fixture();
-    assert.equal(g.run(g.good, { ...FB_ON, HIMMEL_API_TOOLS: tools, STUB_OUT: CREDIT_LOW, STUB_RC: '1', STUB_FB_OUT: FB_OK }).status, 6, tools);
+    const late = g.run(g.good, { ...FB_ON, HIMMEL_API_TOOLS: tools, STUB_OUT: CREDIT_LOW, STUB_RC: '1', STUB_FB_OUT: FB_OK });
+    assert.equal(late.status, 6, tools);
     assert.equal(fbCalls(g), 0, `${tools}: a rejection on a later turn could follow an edit, so exit 6 is not replayed`);
-    assert.match(alertText(g), /fallback: not run: the call could change files/, tools);
+    assert.match(late.stderr, /fallback: not run: the call could change files/, tools);
     const h = fixture();
     assert.equal(h.run(h.good, { ...FB_ON, HIMMEL_API_TOOLS: tools, HIMMEL_API_ACCOUNT: 'E', STUB_FB_OUT: FB_OK }).status, 0, tools);
     assert.equal(fbCalls(h), 1, `${tools}: a refusal (exit 2) re-runs`);
@@ -568,7 +569,8 @@ test('HIMMEL_API_FALLBACK=off still alerts but runs no fallback; a malformed req
   assert.equal(r.status, 2);
   assert.equal(fbCalls(f), 0);
   assert.equal(alerts(f).length, 1);
-  assert.match(alertText(f), /fallback: off/);
+  assert.match(r.stderr, /fallback: off/);
+  assert.doesNotMatch(alertText(f), /fallback/);
   const g = fixture();
   assert.equal(g.run([...g.good, '--bogus'], { ...FB_ON, HIMMEL_API_KIND: 'eval' }).status, 2);
   assert.equal(fbCalls(g), 0);
@@ -595,7 +597,8 @@ test('HIMMEL_API_FALLBACK unset or any value but on is off: no fallback, no sub-
     assert.equal(fbCalls(f), 0, `${value}: the subscription ran`);
     assert.ok(!rows(f).some((row) => row.lane === 'sub-fallback'), `${value}: a sub-fallback row was written`);
     assert.equal(alerts(f).length, 1, `${value}: no alert`);
-    assert.match(alertText(f), want);
+    assert.match(r.stderr, want);
+    assert.doesNotMatch(alertText(f), /fallback/);
   }
   const g = fixture();
   native(g, 10);
@@ -649,7 +652,7 @@ test('a stdin prompt whose API call failed is replayed byte for byte on the subs
   assert.deepEqual(seenModes(f), ['600']);
   assert.deepEqual(seenModes(f, '.fb'), ['600']);
   assert.deepEqual(promptFiles(f), []);
-  assert.match(alertText(f), /fallback: running on the subscription/);
+  assert.match(alertText(f), /This call goes on with the subscription/);
   assert.doesNotMatch(alertText(f), /not run: the prompt came on stdin/);
   promptNowhere(f, r);
   keyNowhere(f, r);

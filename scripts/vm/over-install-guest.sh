@@ -198,7 +198,8 @@ elif diff "$WORK/snap-a.txt" "$WORK/snap-b.txt" > "$WORK/snap.diff"; then pass "
 else fail "second install is a no-op"; head -10 "$WORK/snap.diff"; fi
 
 PROJ2="$WORK/proj-fresh"
-mkdir -p "$PROJ2"
+mkdir -p "$PROJ2" "$HOME/.t3"
+{ command -v gitleaks && command -v shfmt; } >/dev/null 2>&1 || { sudo apt-get update && sudo apt-get install -y gitleaks shfmt; } >"$WORK/programs.log" 2>&1
 git -C "$PROJ2" init -q -b main
 git -C "$PROJ2" -c user.email=ovr@example.invalid -c user.name=ovr commit -q --allow-empty -m init
 ( cd "$PROJ2" && env -i HOME="$HOME" PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin" \

@@ -357,8 +357,8 @@ if git -C "$scratch" rev-parse --git-dir >/dev/null 2>&1; then
 fi
 
 roster="$out/critics.run.json"
-python3 -I -c 'import json,sys
-src,dst,critics,tiers,allow,base=sys.argv[1:7]
+python3 -I -c 'import json,subprocess,sys
+src,dst,critics,tiers,allow,base,namer=sys.argv[1:8]
 reg=json.load(open(src)); keep=set(critics.split(","))
 base=json.load(open(base)); floor=base.get("claude_floor")
 local=(reg.get("files") or {}).get("local")
@@ -372,11 +372,13 @@ if slug in keep and floor.get("model") and not any(r.get("slug") == slug for r i
     row.update({k: floor[k] for k in ("effort", "perspective") if floor.get(k)})
     reg["panel"].append(row)
 reg["panel"]=[r for r in reg["panel"] if r["slug"] in keep]
+for r in reg["panel"]:
+    if (r.get("model") or "").isalpha(): r["model"]=subprocess.run(["bash", namer, r["model"]], stdout=subprocess.PIPE, check=True, text=True).stdout.strip()
 claude_like=lambda p: str(p or "").startswith("claude") or p in ("api", "subscription")
 bill=[r["slug"] for r in reg["panel"] if r.get("tier") in set(tiers.split(",")) and (claude_like(r.get("provider")) or claude_like(r.get("route_provider")))]
 if bill and allow != "1":
     sys.exit("run.sh: the roster holds a billed claude-api critic (%s) - pass --allow-claude-api or drop it from --critics - no panel call made" % ",".join(bill))
-json.dump(reg, open(dst, "w"))' "$registry" "$roster" "$critics" "$tiers" "$allow_claude" "$base_json" || exit 2
+json.dump(reg, open(dst, "w"))' "$registry" "$roster" "$critics" "$tiers" "$allow_claude" "$base_json" "$HERE/../../cr/critic-model.sh" || exit 2
 
 requests="$(python3 -I -c 'import json,os,subprocess,sys
 roster,launcher=sys.argv[1:3]

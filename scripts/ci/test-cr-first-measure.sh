@@ -9,7 +9,7 @@ FIXTURE="$ROOT/scripts/ci/fixtures/cr-first-measure-bundle.jsonl"
 fails=0
 ok()  { echo "ok - $1"; }
 bad() { echo "FAIL - $1" >&2; fails=$((fails + 1)); }
-has() { if printf '%s\n' "$3" | grep -qF -- "$2"; then ok "$1"; else bad "$1: want '$2' in: $3"; fi; }
+has() { if grep -qF -- "$2" <<< "$3"; then ok "$1"; else bad "$1: want '$2' in: $3"; fi; }
 
 if bash -n "$SCRIPT"; then ok "syntax (bash -n)"; else bad "syntax"; fi
 
