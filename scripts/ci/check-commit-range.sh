@@ -63,7 +63,8 @@ fi
 # shellcheck source=scripts/lib/load-dotenv.sh
 . "$SCRIPT_DIR/../lib/load-dotenv.sh" && load_dotenv TICKET_ID_REQUIRED TICKET_ID_PATTERN TICKET_ID_EXEMPT_AUTHORS JIRA_PROJECT_KEY TRACKER CONVENTIONAL_COMMITS 2>/dev/null
 # shellcheck source=scripts/lib/project-mode.sh
-. "$SCRIPT_DIR/../lib/project-mode.sh" && mode=$(project_mode_env 2>/dev/null) || mode=""
+. "$SCRIPT_DIR/../lib/project-mode.sh"
+if ! mode=$(project_mode_env 2>/dev/null); then mode=""; fi
 if project_mode_conventional 2>/dev/null; then conventional=1; else conventional=0; fi
 
 fails=0
