@@ -67,30 +67,30 @@ export function fillForm(form, values) {
 /** The words a user sent with a link, without the link. */
 export const whyOf = (sent) => String(sent || "").replace(/https?:\/\/\S+/gi, "").replace(/[ \t]{2,}/g, " ").trim();
 
-/** What the steps after saving added to the note: its text without the title
- * line, the sent words and the closing link. */
-function addedText(body, sent) {
-  let rest = body.replace(/^\s*# .*\n/, "").trimStart();
-  if (sent && rest.startsWith(sent)) rest = rest.slice(sent.length);
-  const end = rest.lastIndexOf("\n## Source\n");
-  return (end < 0 ? rest : rest.slice(0, end)).trim();
+const bodyOf = (note) => note.slice(note.indexOf("\n---\n", 4) + 5);
+
+/** What the steps after saving added to the note: the lines that were not in it when it was saved. */
+function addedText(now, saved) {
+  const a = bodyOf(now).split("\n"), b = bodyOf(saved).split("\n");
+  let top = 0, end = 0;
+  while (top < b.length && a[top] === b[top]) top++;
+  while (end < b.length - top && a.at(-1 - end) === b.at(-1 - end)) end++;
+  return a.slice(top, a.length - end).join("\n").trim();
 }
 
 /** Put the saved note into the user's form. Returns false when the note was
  * changed by somebody else meanwhile; it then stays as it is. */
-export function applyTemplate(path, form, { link, sent, date }) {
+export function applyTemplate(path, form, { title, link, sent, date, saved }) {
   const raw = readFileSync(path);
   const note = raw.toString("utf8");
-  const close = note.indexOf("\n---\n", 4) + 5;
-  const body = note.slice(close);
   const words = String(sent || "").trim();
   const values = {
-    title: (body.match(/^# (.*)$/m) || ["", ""])[1],
+    title,
     link: link || "",
     date,
     why: whyOf(words),
     sent: words,
-    text: addedText(body, words),
+    text: addedText(note, saved),
   };
-  return replaceIfUnchanged(path, raw, insertScalar(`${note.slice(0, close)}\n${fillForm(form, values)}\n`, "clip_form", "own"));
+  return replaceIfUnchanged(path, raw, insertScalar(`${note.slice(0, -bodyOf(note).length)}\n${fillForm(form, values)}\n`, "clip_form", "own"));
 }

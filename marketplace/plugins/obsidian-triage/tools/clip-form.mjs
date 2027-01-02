@@ -37,7 +37,7 @@ try {
     const sent = `Worth a look for the next project ${LINKS[kind]}`;
     const date = new Date().toISOString().slice(0, 10);
     process.stderr.write(`form: ${own ? own.name : "Himmel's"}\n`);
-    process.stdout.write(`${fillForm(own ? own.form : himmelForm(kind), { title: "Worth a look for the next project", link: LINKS[kind], date, sent, why: whyOf(sent), text: "Here stands the text of the page or the post." })}\n`);
+    process.stdout.write(`${fillForm(own ? own.form : himmelForm(kind), { title: "Worth a look for the next project", link: LINKS[kind], date, sent, why: whyOf(sent), text: kind === "x" ? "Here stands the text of the post." : "" })}\n`);
   }
 } catch (e) {
   process.stderr.write(`clip-form: ${e.code === "EEXIST" ? `you already have a form of your own: ${e.path}` : e.message}\n`);

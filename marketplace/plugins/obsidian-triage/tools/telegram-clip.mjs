@@ -292,7 +292,7 @@ async function main() {
   }
   if (own && complete) {
     try {
-      if (!applyTemplate(dest, own.form, { link: source, sent: text, date: TODAY })) throw new Error("the note was changed meanwhile");
+      if (!applyTemplate(dest, own.form, { title, link: source, sent: text, date: TODAY, saved: clip })) throw new Error("the note was changed meanwhile");
       queueClipNote(dest);
     } catch (e) {
       process.stderr.write(`telegram-clip: WARN saved in the usual form: ${e.message}\n`);

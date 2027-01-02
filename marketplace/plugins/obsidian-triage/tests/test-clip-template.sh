@@ -95,8 +95,13 @@ assert "and so does the next note" "mine: Ten" "$(body "$note" | tail -n 1)"
 
 copy="$tmp/tools"; cp -R "$TOOLS" "$copy"; rm -rf "$HOME/.himmel/clip-templates"
 printf 'changed by Himmel: {{title}}\n\n## Source\n{{link}}\n' > "$copy/clip-templates/page.md"
-vault ours
+printf '# {{title}}\n\nA first line by Himmel.\n\n{{sent}}\n\n{{text}}\n\n## Source\n{{link}}\n' > "$copy/clip-templates/x.md"
+vault ours; mkdir "$V/.clip-templates"; printf 'text: {{text}}\n' > "$V/.clip-templates/x.md"
 TOOLS="$copy"
+send 12 'Twelve https://x.com/paylane/status/112'
+text="$(body "$note")"
+assert "the text of a post is only what was read, whatever Himmel's form holds" "yes no no" "$(has "Signed webhooks arrive in March" "$text") $(has "A first line by Himmel" "$text") $(has Twelve "$text")"
+assert "the preview has text only where a note has it" "yes no" "$(has "Here stands the text" "$(form show x --vault "$V")") $(has "Here stands the text" "$(form show page --vault "$V")")"
 send 11 'Eleven https://example.com/eleven'
 assert "Himmel's own file is the one the note is made from" "$(printf '\nchanged by Himmel: Eleven\n\n## Source\nhttps://example.com/eleven')" "$(body "$note")"
 assert "and the one the preview shows" yes "$(has "changed by Himmel: Worth a look" "$(form show page --vault "$V")")"
