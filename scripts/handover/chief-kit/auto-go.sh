@@ -346,8 +346,8 @@ elif [ "$BRIEF" = none ] && [ -z "$BODY_VAL" ]; then
 fi
 RG_RC=0
 RG=$(bash "$HERE/ready-go.sh" --contract "$CONTRACT" "$PR" "$SHA" 2>&1) || RG_RC=$?
-if [ "$RG_RC" -ne 0 ] || ! printf '%s\n' "$RG" | grep -qx 'READY-GO PASS'; then
-    RG_WHY=$(printf '%s\n' "$RG" | grep -m1 -E '^\[FAIL\]|^TRUST: refused') || RG_WHY=""
+if [ "$RG_RC" -ne 0 ] || ! grep -qx 'READY-GO PASS' < <(printf '%s\n' "$RG"); then
+    RG_WHY=$(grep -m1 -E '^\[FAIL\]|^TRUST: refused' < <(printf '%s\n' "$RG")) || RG_WHY=""
     [ -n "$RG_WHY" ] || RG_WHY=$(printf '%s\n' "$RG" | tail -n 1)
     fail 3 "ready-go.sh exit $RG_RC: $RG_WHY${CONTRACT_WHY:+ (contract no: $CONTRACT_WHY)}"
 fi
@@ -372,7 +372,7 @@ esac
 add_check 4 pass
 
 NEED=""; GO_QID=""; CARRY_FROM=""
-TRUST_LINE=$(printf '%s\n' "$RG" | grep -m1 '^TRUST: ') || TRUST_LINE=""
+TRUST_LINE=$(grep -m1 '^TRUST: ' < <(printf '%s\n' "$RG")) || TRUST_LINE=""
 case "$TRUST_LINE" in
     "TRUST: hit "*) NEED="trust-path hit (${TRUST_LINE#TRUST: hit })" ;;
     "TRUST: none"*|"TRUST: not-adopted"*) ;;
@@ -391,7 +391,8 @@ esac
 if [ -z "$NEED" ]; then
     [ "$FILES_ERR" -eq 0 ] || fail 5 "cannot list PR $PR's changed files, so whether it is a docs PR (needing the docs judge) is unknown"
     NONDOCS_RC=0
-    printf '%s\n' "$FILES" | tr '\t' '\n' | awk 'NF' | grep -qvE '^(docs/|.*\.md$)' || NONDOCS_RC=$?
+    PATHS=$(printf '%s\n' "$FILES" | tr '\t' '\n' | awk 'NF') || fail 5 "cannot read PR $PR's changed files"
+    grep -qvE '^(docs/|.*\.md$)' < <(printf '%s' "$PATHS") || NONDOCS_RC=$?
     case "$NONDOCS_RC" in
         0) ;;
         1) NEED="docs PR (every changed file is under docs/ or is a .md file)" ;;
@@ -586,7 +587,7 @@ else
 fi
 
 DISP_TRUST=no
-printf '%s\n' "$RG" | grep -qx 'TRUST-PATH: yes' && DISP_TRUST=yes
+grep -qx 'TRUST-PATH: yes' < <(printf '%s\n' "$RG") && DISP_TRUST=yes
 if ! DISP=$(bash "$HERE/cr-disposition.sh" check "$PR" "$SHA" --trust-path "$DISP_TRUST" 2>&1); then
     fail 6 "cr-disposition.sh check refused: $(printf '%s\n' "$DISP" | head -n 1)"
 fi
@@ -607,12 +608,12 @@ else
 fi
 
 [ "$FILES_ERR" -eq 0 ] || fail 8 "cannot list PR $PR's changed files (or the listing is empty)"
-if printf '%s\n' "$FILES" | tr '\t' '\n' | grep -qx 'VERSION'; then
+if grep -qx 'VERSION' < <(printf '%s\n' "$FILES" | tr '\t' '\n'); then
     fail 8 "PR $PR changes the root VERSION file: a release cut is chief-only"
 fi
 MSGS=$("$GH_BIN" api "repos/$NWO/pulls/$PR/commits" --paginate --jq '.[] | .commit.message' 2>/dev/null) || fail 8 "cannot read PR $PR's commits"  # swallow-ok: an unreadable commit list escalates at check 8
 [ -n "$MSGS" ] || fail 8 "PR $PR's commit list is empty"
-if printf '%s\n' "$MSGS" | tr -d '\r' | grep -q '^Fixes-main-red:'; then
+if grep -q '^Fixes-main-red:' < <(printf '%s\n' "$MSGS" | tr -d '\r'); then
     fail 8 "a commit of PR $PR declares Fixes-main-red: a fix-for-red takes the chief's FIX-GO"
 fi
 add_check 8 pass
@@ -663,15 +664,15 @@ fi
 GO_RC=0
 GO_OUT=$(bash "$HERE/go.sh" --no-deliver --model auto-go --effort script --contract "$CONTRACT" ${GO_QID:+--trust-reviewed "$GO_QID"} "$PR" "$SHA" 2>&1) || GO_RC=$?
 if [ "$GO_RC" -ne 0 ]; then
-    GO_WHY=$(printf '%s\n' "$GO_OUT" | grep -m1 -E '^go: ') || GO_WHY=$(first_line "$GO_OUT")  # swallow-ok: no go: line falls back to the first output line
-    [ "$GO_RC" -ne 12 ] || fail 7 "go.sh exit 12: $(printf '%s\n' "$GO_OUT" | grep -m1 -E '^REFUSE-PAIR ' || printf '%s' "$GO_WHY")"  # swallow-ok: no REFUSE-PAIR line falls back to the go: line
+    GO_WHY=$(grep -m1 -E '^go: ' < <(printf '%s\n' "$GO_OUT")) || GO_WHY=$(first_line "$GO_OUT")  # swallow-ok: no go: line falls back to the first output line
+    [ "$GO_RC" -ne 12 ] || fail 7 "go.sh exit 12: $(grep -m1 -E '^REFUSE-PAIR ' < <(printf '%s\n' "$GO_OUT") || printf '%s' "$GO_WHY")"  # swallow-ok: no REFUSE-PAIR line falls back to the go: line
     fail 9 "go.sh exit $GO_RC: $GO_WHY${CARRY_FROM:+ (the delta no-op record for $GO_QID at ${SHA:0:8}, written before go.sh ran, stays under verdicts/$GO_QID)}"
 fi
 GO_FILE="${GO_OUT##*$'\n'}"
 case "$GO_FILE" in
     */.locks/go/"$PR.$SHA") ;;
     *)
-        GO_SEEN=$(printf '%s\n' "$GO_OUT" | grep -m1 -E "/\.locks/go/${PR}\.${SHA}\$") || GO_SEEN=".locks/go/$PR.$SHA"  # swallow-ok: no such line falls back to the relative path
+        GO_SEEN=$(grep -m1 -E "/\.locks/go/${PR}\.${SHA}\$" < <(printf '%s\n' "$GO_OUT")) || GO_SEEN=".locks/go/$PR.$SHA"  # swallow-ok: no such line falls back to the relative path
         A_GOFILE="$GO_SEEN"
         fail 9 "go.sh exited 0 but its last line is not the GO file path for PR $PR at $SHA; a GO file may exist at .locks/go/$PR.$SHA ($GO_SEEN)" ;;
 esac

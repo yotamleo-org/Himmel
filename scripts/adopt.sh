@@ -258,6 +258,8 @@ PORTABLE_FILES=(
   scripts/handover/code-review.sh
   scripts/handover/record-review.sh
   scripts/handover/reader-models.tsv
+  scripts/handover/measured-models.tsv
+  scripts/handover/own-review.py
   .claude/commands/cr-scores.md
   .claude/commands/cr-tune.md
   .claude/commands/cr-learnings-refresh.md

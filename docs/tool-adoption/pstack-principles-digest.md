@@ -62,8 +62,7 @@ value from the requirement, never from a run of the code under test. The
 contract decides what counts as behavior: a payload a mocked external service
 receives is behavior, a call to an internal helper is not.
 
-Layer: lean-invoke, linked from `test-audit`, the skill that already audits low
-value tests.
+Layer: lean-invoke, linked from [Writing or reviewing a test](../internals/testing.md#writing-or-reviewing-a-test).
 
 ## outcome-oriented-execution
 
