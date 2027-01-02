@@ -18,7 +18,7 @@ const paper = (o: Record<string, unknown> = {}) => ({ id: "/made-up/u/demo/verdi
   points: [{ kind: "why", text: "the list <is> empty", state: "open" }, { kind: "leftover", text: "ACME-12 the second list", state: "filed" }], ...o });
 const view = (o: Record<string, unknown> = {}) => ({ err: false, open: new Set<string>(), texts: new Map<string, string>(), shown: { no: 5, yes: 5 }, ...o });
 
-test("cards split into NO and YES columns newest first, link to Board and Jira, and escape markup", () => {
+test("cards split into NO and YES columns newest first, link to Status and Jira, and escape markup", () => {
   const papers = [
     paper({ id: "no-old", pr: 10, branch: "feat/acme-10-old", verdict: "NO-GO", writtenAt: "2026-01-01T03:00:00Z" }),
     paper({ id: "no-new", pr: 11, branch: "fix/acme-11-new", verdict: "NO-GO", writtenAt: "2026-01-03T03:00:00Z" }),
@@ -61,7 +61,7 @@ test("each column shows only the latest answers with a more button for the rest"
 });
 
 test("the page says why it has nothing to show", () => {
-  expect(renderJudges({ state: "absent" }, view())).toContain("no paper table yet");
+  expect(renderJudges({ state: "absent" }, view())).toContain("No judge has handed in an answer on this computer yet.");
   expect(renderJudges({ state: "ok", papers: [] }, view())).toContain("No paper is in the database yet.");
   expect(renderJudges(null, view({ err: true }))).toContain("could not be read");
 });
@@ -88,7 +88,7 @@ test("the numbers render as visible SVG drawings without tables or inline styles
 });
 
 const TK = "HIMMEL-";
-test("an answer read from a judge session shows no paper, no points, and links its ticket to Board and Jira", () => {
+test("an answer read from a judge session shows no paper, no points, and links its ticket to Status and Jira", () => {
   const row = { id: "t3:thread:made-up#1", repo: "himmel", pr: null, branch: TK + "77", verdict: "NO-GO", cause: null, model: "made-up-model", writtenAt: "2026-01-02T03:04:05Z", points: [] };
   const html = renderJudges({ state: "ok", papers: [row], numbers: null, faults: null, jiraBase: "https://jira.example.test" }, view());
   expect(html).toContain(TK + "77");
@@ -653,8 +653,8 @@ function mountJudgesApp(onJudges: (headers: Record<string, string>) => MockReply
     renderInventory: () => "", renderTriage: () => "", renderHeader: () => "", renderProbe: () => "", reviewGateDraft: () => [],
     renderHealth: () => "", verdict: () => ({ cls: "off", word: "No data" }), parseView: () => ({ mode: "project", project: null, tab: "broken", row: null }), projectVerdict: () => ({ word: "All clear" }), chiefLiveFor: () => undefined,
     renderToolHealth: () => "", toolHealthLoader: () => ({}), toolHealthHref: () => "",
-    boardRefreshDue: () => false, driftSince: () => null, placeRows: () => () => {}, renderBoard: () => "", pinsFromSearch: () => [], searchWithPins: () => "", togglePin: () => ({ pins: [], msg: "" }),
-    renderWorkflow: () => "", parseWorkflowRoute: () => null, renderCost: () => "", renderSoaks: () => "", renderJudges,
+    boardAddress: () => "",
+    renderWorkflow: () => "", parseWorkflowRoute: () => null, renderCost: () => "", renderChecks: () => "", renderSoaks: () => "", renderJudges,
     statusPage: () => ({ render: () => "", mount: () => () => {}, load: async () => {} }), newAsks: () => [], loadNeeds: async () => null, bellPanel: () => null, settingsPanel: () => null, sizeBars: () => {}, barControls: () => ({ set() {}, read() {}, stop() {} }), openArea: () => {}, scrollLinks: () => {}, renderAgentSetup: () => "",
     apiRolesDraft: () => null, render: () => "",
     fleetDot: () => ({ cls: "off", title: "" }), healthDot: () => ({ cls: "off", title: "" }), navLinks: () => [], parseLanding: () => null, railMarkup: () => "",

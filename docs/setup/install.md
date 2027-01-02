@@ -21,7 +21,8 @@ Developing himmel *itself* is a different path:
 
 ## Paste one prompt
 
-The shortest way: open a chat with your agent in your home folder, in T3 Code or in a terminal, paste
+You need [T3 Code](https://t3.codes), [git](https://git-scm.com/downloads) and at least one agent in it: Claude Code, Codex, Gemini or Grok.
+Himmel installs none of them. Open a chat with your agent in your home folder, paste
 this, and answer its questions. It does the steps of this page for each project you name. To type the commands yourself, start at
 [Before you start](#before-you-start).
 
@@ -31,11 +32,11 @@ Install Himmel (https://github.com/yotamleo-org/Himmel) on this computer, in the
 Rules for the whole job:
 - Ask me one question at a time and wait for my answer.
 - Install only for the projects I name, never with --scope user. Do not edit my agent's settings in my home folder yourself.
-- The installer also puts a few things in my home folder: its own state, a command in ~/.local/bin, Bun and the local search. It adds its plugin to Claude Code, or warns that it skips that when Claude Code is not there. It may also write Claude Code's own setting for session history (180 days) in ~/.claude/settings.json. That is expected: tell me, and do not stop for it.
+- The installer also puts a few things in my home folder: its own state and a command in ~/.local/bin, and Bun with the local search only if I ask for the search. With Claude Code there, it adds its plugin to it. It may then also write Claude Code's own setting for session history (180 days) in ~/.claude/settings.json. That is expected: tell me, and do not stop for it.
 - Change nothing inside a notes vault. Never print a password, key or token, and never open a .env file.
 - When a command needs my password, give me the line to run in my own terminal and wait.
 - When a command fails or shows something you did not expect, stop, show me the exact output and wait.
-- The installer needs Claude Code or Codex on this computer. If neither claude nor codex can be started from the command line, tell me and stop.
+- Himmel needs T3 Code, git and at least one agent on this computer, and installs none of them. You are the agent. If git cannot be started from the command line, or T3 Code is not there (no ~/.t3 folder and no t3 command), tell me what to install and where (https://git-scm.com/downloads, https://t3.codes), and stop.
 
 1. Look for an earlier Himmel. Only look: ~/himmel, ~/.himmel, ~/.claude/himmel, and lines that name himmel in ~/.claude/settings.json, ~/.claude/CLAUDE.md and ~/.codex/config.toml.
 Found nothing: go on. Found something: show me what, and ask whether to keep it or to take it out. Keep it: stop here and help me with docs/setup/updating.md of that folder instead.
@@ -47,14 +48,14 @@ Show me what it leaves. Move it to ~/himmel-leftovers only after I agree, and de
 2. Ask me about my projects. Each is a git repository with at least one commit.
 a) Which projects get Himmel?
 b) Only if I have Claude Code, for each one: should a short note of every Claude Code session go into a notes vault (an Obsidian folder)? Which folder, or none? Two projects can have two vaults. Do not guess one.
-c) Once: do I want the local search? It downloads about 3 GB and keeps a small server running on this computer. If not, add --without-search to the install command in step 5.
+c) Only if I named a notes vault in b), once: do I want a local search that can find things in my notes? It downloads about 3 GB and keeps a small server running on this computer. If I say yes, add --with-search to the install command in step 5, and after the install run ~/.local/bin/qmd collection add <the vault> --name <name> once for each vault, with a name of its own, such as notes. It only reads the vault. If I name no vault, leave the search out and tell me that --with-search adds it later.
 Show me the answers as a table and let me confirm them.
 
-3. Get the tools that are missing: git, node, jq, python3, gitleaks. On a Mac, with Homebrew:
-    brew install node git jq python bash uv gitleaks
+3. Get the tools that are missing: node, jq, python3, gitleaks, shfmt. On a Mac, with Homebrew (if it is missing, show me how to install it from https://brew.sh first):
+    brew install node jq python bash uv gitleaks shfmt
 On Debian or Ubuntu:
     sudo apt-get update
-    sudo apt-get install -y nodejs npm git jq python3 curl gitleaks
+    sudo apt-get install -y nodejs npm jq python3 curl gitleaks shfmt
 If git has no user.name or user.email yet, ask me for both and set them.
 
 4. Download Himmel, once, outside my projects:
@@ -71,7 +72,7 @@ Only if this project has a vault:
 Commit it. Use the real name of the main branch, and look at the file list first: nothing private in it.
     git switch -c chore/install-himmel
     git add -A
-    git commit -m "chore: install himmel #1"
+    git commit -m "chore: install himmel"
 No remote: finish with the next two lines. With a remote: push the branch and open a pull request instead; I merge it myself in the browser.
     git switch main
     git merge --ff-only chore/install-himmel
@@ -98,29 +99,28 @@ cd <your-project>
 ```
 
 **Prerequisites**, checked by the installer, which fails fast with install
-hints: `git`, `bash` 3.2+, `node`, `jq` and `python3`. It also wants the Claude Code CLI on
-your `PATH`, version 2.1.295 or newer (an older one stops the install before it writes a file:
-`Claude Code <version> is too old for himmel-ops`; update Claude Code and run the same command again). Without it (and without Codex) it stops and installs nothing. `gh` is optional for the install but used by the PR and
+hints: `git`, `bash` 3.2+, `node` with `npm`, `jq`, `python3`, `gitleaks` and `shfmt`. A new install first looks for [T3 Code](https://t3.codes), [git](https://git-scm.com/downloads) and at least one agent on
+your `PATH`: [Claude Code](https://claude.com/claude-code), [Codex](https://developers.openai.com/codex/cli), [Gemini](https://antigravity.google/product/antigravity-cli) or [Grok](https://docs.x.ai/build/overview).
+Himmel installs none of them, and none of the programs. When something is missing, it names it all in one sentence, with the line to install it, and stops before it changes anything.
+Claude Code must be version 2.1.295 or newer (an older one stops the install before it writes a file:
+`Claude Code <version> is too old for himmel-ops`; update Claude Code and run the same command again). `gh` is optional for the install but used by the PR and
 worktree-prune steps; `bun` is needed for the local UI (`himmelctl ui`) and the optional
 extras (companion vault tooling, qmd search, the Telegram bridge, scheduled resume). No `node` on the
-machine yet? Run `bash ~/himmel/scripts/himmelctl/bootstrap.sh` from your
-project. It installs Node; on a Mac it does that with `brew install node bun`, so Homebrew
-must be there first. It then starts the install wizard in that folder, so do not run the install again. Without a terminal, for example when an assistant runs it, the wizard cannot ask and himmel is not installed: then run the command under [Install](#install).
+machine yet? Run the line for your computer below; `bash ~/himmel/scripts/himmelctl/bootstrap.sh` names what is missing and installs nothing.
 
-You also need [T3 Code](https://t3.codes): a chief and its workers run as T3 Code threads. The
-installer does not check for it, and the guards and commit checks work without it.
+A chief and its workers run as T3 Code threads; the guards and commit checks work in any terminal too.
 
 **On Debian or Ubuntu** (Ubuntu's nodejs package ships without npm):
 
 ```bash
 sudo apt-get update
-sudo apt-get install -y nodejs npm git jq python3 curl gitleaks
+sudo apt-get install -y nodejs npm jq python3 curl gitleaks shfmt
 ```
 
-**On a Mac**, get the tools from Homebrew. Add `gh` and `bun` if you want them:
+**On a Mac**, get the tools from [Homebrew](https://brew.sh); its page has the one command that installs it. Add `gh` and `bun` if you want them:
 
 ```bash
-brew install node git jq python bash uv gitleaks
+brew install node jq python bash uv gitleaks shfmt
 ```
 
 A new Mac leaves three things for you to do:
@@ -189,9 +189,31 @@ while that UI is running and it prints the same link. Without `bun`, or on a
 machine with no browser (an SSH session, or Linux with no display), it asks for
 the secrets in the terminal instead.
 
+## Which agents are checked in your project
+
+The checks look at what an agent is about to do. They refuse a call that reads
+a secrets file, edits your project's own checkout, or merges a pull request
+with open review comments or red tests. At the end, the installer says what
+each agent has in this project:
+
+| Agent | What the install sets up | What you still do |
+|---|---|---|
+| Claude Code | The checks are on | Nothing |
+| Codex | The same checks, when Codex or a `.codex` folder is there and Node.js is installed | Open `codex` in the project once, type `/hooks` and approve them. Until then Codex runs without them |
+| Antigravity, Grok Build, Copilot | No Himmel checks | Nothing to approve; the git hooks still check your commits |
+
+One thing is set up for Claude Code only: harmless commands run without a
+question to you.
+
+For Codex the installer adds its files to the `.codex` folder of your project
+and changes no setting of Codex outside it. What it wrote is noted with the
+other records of the install in `~/.himmel`. If you already have a `.codex/hooks.json`, your entries
+stay. If that file is not valid JSON, or `.codex` is a link, the installer leaves it alone and tells
+you. If you install Codex or Node.js later, run the same install again.
+
 ## Persist: commit it before you branch
 
-A project-scope install writes `.claude/` and `scripts/` into the
+A project-scope install writes `.claude/`, `scripts/` and, for Codex, `.codex/` into the
 working tree and leaves them **untracked**. A worktree is cut from committed
 history, so one created before the install is committed has none of those
 files: no `.claude/settings.json`, no `scripts/hooks/block-edit-on-main.sh`,
@@ -207,17 +229,15 @@ fast-forward either way:
 ```bash
 git switch -c chore/install-himmel
 git add -A
-# the commit-msg gate wants a ticket reference
-git commit -m "chore: install himmel #1"
+git commit -m "chore: install himmel"
 git switch main
 git merge --ff-only chore/install-himmel
 ```
 
-Where those plain hooks run, the commit-msg gate rejects a message with no
-ticket reference. When
-`JIRA_PROJECT_KEY` is unset it accepts `#<number>` (or `LOCAL-<number>`), as
-above. On a repository with no ticket convention, switch the requirement off with
-`TICKET_ID_REQUIRED=0 git commit …` (or set it in `~/.himmel/himmel.conf`, which applies to every project on this machine). On a repository with a branch-protected
+Where those plain hooks run, the commit-msg gate checks the form of the message,
+such as `feat: add a page`. It asks for a ticket only after you chose a ticket
+system: with a Jira key it wants `<KEY>-<number>`, with the local list
+`#<number>` (or `LOCAL-<number>`). On a repository with a branch-protected
 default branch, push the branch and merge it through a PR instead of the
 fast-forward. If the project has an `origin`, the worktree helper cuts new
 worktrees from `origin/main`, so the install commit must reach it first, and
@@ -236,7 +256,7 @@ and its libraries. The install commit adds `scripts/ci/ci-trust-paths.txt`,
 seeded only when absent; your existing trust list is never overwritten. Until
 that list is on your default branch, the gate refuses every merge from a
 session that loads the new settings, including the adoption PR. You merge
-that first adoption PR yourself, outside Claude, in your Git host's web UI
+that first adoption PR yourself, outside your agent, in your Git host's web UI
 (GitHub or Bitbucket) or your own terminal; no agent session merges it.
 
 A **trust path** is a file that decides whether other changes are safe: your
@@ -323,7 +343,8 @@ stops `echo x > a.txt` on `main`, so it reaches Claude Code's normal permission
 flow, and once allowed `a.txt` is written and stays in your working tree until
 you move it to a worktree branch. The installed git hooks run on `git commit`
 and `git push` only. They refuse a commit on `main` or `master` and a direct
-push to either. They do not cover a default branch with another name, a
+push to either, and a commit whose staged changes hold a secret (they need `gitleaks` for that and
+refuse every commit without it). They do not cover a default branch with another name, a
 `git merge` into `main` (a fast-forward makes no commit, and the `commit-msg`
 hook, which does run, lets a clean merge commit through), or the skip-hooks flag
 (`--no-verify`). A project with its own `.pre-commit-config.yaml` gets the
@@ -369,16 +390,16 @@ named once, and every later mention in this guide is qualified.
 |---|---|---|---|
 | **Install profile** | `starter`, `luna`, `operator`, `custom` — resolving to the manifest categories `core`, `luna`, `all` | [`scripts/install/manifest.json`](../../scripts/install/manifest.json) membership | *Which items* the installer wants present |
 | **Saved install-profile file** | any `*.install-profile.json` | [`docs/setup/profiles/`](profiles/README.md), or the wizard's own cache | *Your recorded answers* — scope, install profile, plugin set, release channel — replayable with `--from-profile <file>` |
-| **Plugin profile** | `lean`, `full` | the always-on and on-demand tiers in [`docs/setup/settings-template.json`](settings-template.json), toggled with `/profile` | *Which marketplace plugins* are enabled in your Claude Code sessions |
+| **Plugin profile** | `lean`, `full` | the always-on and on-demand tiers in [`docs/setup/settings-template.json`](settings-template.json), toggled with `himmelctl profile` | *Which marketplace plugins* are enabled in your Claude Code sessions |
 
 They are independent. A `starter` install profile with the `lean` plugin
 profile, recorded in a saved install-profile file, is the ordinary adopter
 setup, and is exactly what `--scope project` gives you.
 
-The plugin profile toggles with `/profile`, which runs
-`scripts/machine-setup/plugin-profile.sh`: `/profile lean` turns every
-on-demand plugin off, `/profile full` turns them all on, and
-`/profile enable <plugin>` or `/profile disable <plugin>` toggles one. Which
+A starter install for one project turns on one plugin, `himmel-ops`. Add another to this project with
+`claude plugin install <name>@himmel --scope project`. Run from your project,
+`himmelctl profile lean` turns the installed on-demand plugins off there and `profile full` turns
+them on; right after this guide none is installed ([more or fewer plugins](profiles/README.md#more-or-fewer-plugins)). Which
 plugins are always on and which are on-demand is the `enabledPlugins` block of
 [`docs/setup/settings-template.json`](settings-template.json). A separate
 file, `scripts/lanes/plugin-profiles.json`, picks the plugins each dispatched
@@ -392,20 +413,20 @@ computer already has himmel installed for every project, see
 [An existing machine-wide install](migrating.md#an-existing-machine-wide-install).
 
 This guide uses project scope; pick one value from each of the other three axes. Nothing here is a package
-deal, and every guard has an off switch (see
+deal, and most guards have an off switch (see
 [configuration.md](../configuration.md) for the full map).
 
 | Axis | Choice | What lands | What it requires | What it costs |
 |---|---|---|---|---|
 | **Scope** | `project` | The harness is wired in **this repo's** `.claude/settings.json` | Nothing extra | Everyone who clones the repo inherits it — commit the file deliberately |
-| **Install profile** | `starter` → `core` | 47 items: hooks, git gates, worktree commands, statusline (claude-hud, cache-expiry line on; legacy bash bar stays opt-in/rollback — [tooling-catalog.md](../tooling-catalog.md#claude-statusline-vendored)), marketplace plugins. A starter install also sets up qmd search with small local models: a download of about 3 GB, the himmel search collection and a qmd server left running on port 8181; `--without-search` leaves it out. Opt-in on top: the Jira CLI build (`--with-jira`) | `git`, `bash`, `node`, `jq`, `python3`; qmd search needs `bun`, which a starter install brings if it is missing | When your project has no `.pre-commit-config.yaml`, the plain git hooks the installer places refuse a commit on `main` or `master` and a commit message with no ticket reference, so commits move to a branch — that is the point, and it is the thing to try on one repo first |
+| **Install profile** | `starter` → `core` | 47 items: hooks, git gates, worktree commands, statusline (claude-hud, cache-expiry line on; legacy bash bar stays opt-in/rollback — [tooling-catalog.md](../tooling-catalog.md#claude-statusline-vendored)), marketplace plugins. Opt-in on top: local search (`--with-search`: qmd with small local models, a download of about 3 GB, the himmel search collection and a qmd server left running on port 8181) and the Jira CLI build (`--with-jira`) | `git`, `bash`, `node`, `jq`, `python3`, and `gitleaks` before the first commit; qmd search needs `bun`, which `--with-search` brings if it is missing | When your project has no `.pre-commit-config.yaml`, the plain git hooks the installer places refuse a commit on `main` or `master` and a commit that holds a secret, so commits move to a branch — that is the point, and it is the thing to try on one repo first |
 | | `luna` | `core` plus the second-brain surface: vault scaffold, qmd index, the clip cadences | `bun`, plus disk for the qmd index | A vault you now have to maintain; the cadences run on a schedule |
 | | `operator` / `custom` | `all` (57 items) / whatever you answer | Everything above | The maintainer's full machine — not an adopter starting point |
 | **Release channel** | unset (no recorded channel) | `git pull --ff-only` on your branch | Nothing | You track the tip, including work in progress — this is the *fallback*, not what a fresh install records |
 | | `stable` | The highest `vX.Y.Z` tag | Nothing | You update only when a release is cut |
 | | `pre` | The highest tag including `-pre.N` | Nothing | Prereleases, so earlier fixes and earlier breakage |
-| **Plugin profile** | `lean` (what the install records) | The everyday plugin set | Nothing | Fewer skills loaded, less context spent per session |
-| | `full` (later, with `/profile full`) | Every marketplace plugin | Nothing | More context per session for surfaces you may never invoke |
+| **Plugin profile** | `lean` (what the install records) | `himmel-ops` in a starter project | Nothing | Fewer skills loaded, less context spent per session |
+| | `full` (`himmelctl profile full`) | Every on-demand plugin that is installed | Such a plugin, installed first | More context per session for surfaces you may never invoke |
 
 Item membership is **data, not prose**. Read
 [`scripts/install/manifest.json`](../../scripts/install/manifest.json) rather
@@ -420,17 +441,18 @@ written tracks the tip.
 ### Minimal config
 
 - **`USER_SLUG`:** your kebab-case handle. Skip it and himmel derives one from
-  `git config user.name`. That is the whole required configuration.
-- **Everything else is opt-in.** The companion vault, Telegram and Jira
-  are all absent until you configure them; the harness runs fully without any of
-  them. A starter install through `himmelctl install` sets up qmd search unless
-  you pass `--without-search`; a re-run on an earlier install keeps what that
-  install chose. A direct `adopt.sh` run sets up neither qmd nor the Jira CLI
+  your login at the Git host, else from `git config user.name`. Nothing else is required.
+- **Everything else is opt-in.** The companion vault, local search, Telegram and
+  Jira are all absent until you configure them; the harness runs fully without any of
+  them. A starter install through `himmelctl install` sets up qmd search only
+  when you pass `--with-search`; a re-run on an earlier install keeps what that
+  install chose, and `--without-search` takes the choice back. A direct `adopt.sh` run sets up neither qmd nor the Jira CLI
   unless asked with `--with-qmd` or `--with-jira`. The wizard also adds
   `--with-qmd` for the `luna` and `operator` presets and `--with-jira` for
-  `operator` or a Jira tracker. Add Jira later by filling the `JIRA_*` values
-  in `.env` (the local CLI needs four values and no cloud ID), then re-running
-  from your project root:
+  `operator` or a Jira tracker. Add Jira later: put
+  `JIRA_BASE_URL`, `JIRA_EMAIL` and `JIRA_PROJECT_KEY` in `~/.himmel/himmel.conf`
+  and the token in the keyring (`~/himmel/scripts/lib/himmel-secrets put --stdin JIRA_API_TOKEN`
+  reads it from standard input), then run this from your project root:
   `bash ~/himmel/scripts/adopt.sh --profile core --scope project --with-jira`.
 - **Handover state:** the install copies the `/handover-resume` command and
   `scripts/handover/set-handover-dir.sh`. Run
@@ -454,32 +476,19 @@ written tracks the tip.
 
 ### Adapting himmel to a repo that is not himmel
 
-himmel's gates encode himmel's own conventions. Six of them will not fit your
+himmel's gates encode himmel's own conventions. Five of them may not fit your
 repo unchanged. Each is *what it assumes → how to change it → how to turn it
 off*.
 
-**1. Ticket IDs in commit messages.** `check-commit-msg.sh` requires every
-commit subject to reference a ticket. It assumes a Jira-style key: with
-`JIRA_PROJECT_KEY` set, the pattern is `<KEY>-<number>`; with no key set it
-falls back to `#<number>`, which is a GitHub issue reference and probably
-already right for you. To use your own convention, set `TICKET_ID_PATTERN` to an
+**1. Ticket IDs in commit messages.** Once you chose a ticket system,
+`check-commit-msg.sh` requires every commit subject to reference a ticket. With
+`JIRA_PROJECT_KEY` set, the pattern is `<KEY>-<number>`; with `TRACKER=local` it
+is `#<number>`. With nothing chosen it asks for none. To use your own convention, set `TICKET_ID_PATTERN` to an
 extended-regex. To switch it off entirely, set `TICKET_ID_REQUIRED=0`. The
 conventional-commit shape is still enforced, only the ticket reference is
 dropped.
 
-**2. Attestation trailers.** Two pre-push gates ask you to *attest*, in the
-commit message, that you did something a machine cannot verify:
-`Platforms tested: <os>` on shell and script diffs
-([`scripts/hooks/check-platforms-tested.sh`](../../scripts/hooks/check-platforms-tested.sh))
-and `Security reviewed: <token>` on non-docs code
-([`scripts/hooks/check-security-reviewed.sh`](../../scripts/hooks/check-security-reviewed.sh)).
-Both belong in the **first** commit of a branch, written after actually testing
-and reviewing: the gate fires at push, far too late to teach the habit. They
-are opt-in for adopters: they run only if you list the `platforms-tested` and
-`security-reviewed` hook ids in your own `.pre-commit-config.yaml`. Omit the ids
-and neither ever fires.
-
-**3. `.single-writer`: the one you will want on day one.** `block-edit-on-main`
+**2. `.single-writer`: the one you will want on day one.** `block-edit-on-main`
 refuses edits in the project's own checkout on any branch (a linked worktree and
 an untracked, gitignored file are free), which is correct for a review-gated team repo and wrong for a personal
 repo you edit in place. A `.single-writer` file at that repo's root allows edits
@@ -502,8 +511,8 @@ only and does not change the git hooks: a commit on `main` or `master` is still 
 commit on a branch and fast-forward as in
 [Persist](#persist-commit-it-before-you-branch).
 
-**4. The worktree workflow, and where the off switch goes.** `/worktree` creates an
-isolated branch and worktree next to your `.claude/` directory; `block-edit-on-main`
+**3. The worktree workflow, and where the off switch goes.** `bash scripts/worktree.sh feat/<name>`
+creates an isolated branch and worktree; `block-edit-on-main`
 keeps edits inside one. For a deliberate one-off, the off switch for that hook is
 `EDIT_ON_MAIN_OK=1`, and it must be set in the shell that **launches**
 Claude Code (`EDIT_ON_MAIN_OK=1 claude`). A per-call prefix inside a session does
@@ -512,12 +521,14 @@ reach the commit check: `check-worktree-isolation` does not read it, and a commi
 on `main` or `master` is still refused. This is the most
 common adopter confusion; it is worth reading twice.
 
-**5. Which guards you may disable, and which you should not.** Disabling is
-per-hook: remove the stanza from the `.claude/settings.json` the installer
-wired, or the hook id from `.pre-commit-config.yaml`.
-- **Reasonable to disable:** the ticket-ID requirement, the attestation
-  trailers, the doc-freshness warn-only hook, and the backend-routing guard
-  (`block-backend-tier.sh`) if you have no Jira.
+**4. Which guards you may disable, and which you should not.** Most guards have a switch of
+their own, listed in [configuration.md](../configuration.md#32-session-gates-claude-code-hooks).
+To take out one that the installer wrote, remove its entry from both `settings.json` and
+`settings.local.json` in the project's `.claude/`: most guards stand in both. If the project
+also has Codex checks, remove it from `.codex/hooks.json` too. The next install puts it back. A guard
+that comes with a plugin has no entry there: use its switch if it has one, or turn the plugin off. A git check listed in your own
+`.pre-commit-config.yaml` goes when you remove its id there.
+- **Reasonable to disable:** the ticket-ID requirement.
 - **Keep:** `block-read-secrets.sh` (stops `.env`, `*.pem`, `id_rsa` and
   friends from reaching the model as tool results). To block destructive commands
   too, turn on the `himmel-guard` plugin (next bullet): its
@@ -534,13 +545,13 @@ wired, or the hook id from `.pre-commit-config.yaml`.
   `himmel-ops` for the busy-loop or web-token guard outside himmel, enable
   `himmel-guard` to keep it.
 
-**6. Optional subsystems: skip these on a first install.** None of them is part of
+**5. Optional subsystems: skip these on a first install.** None of them is part of
 the portable core, and skipping them changes nothing about the hooks or the
 worktree workflow.
 
 | Subsystem | What it is | Skip signal |
 |---|---|---|
-| Jira (`scripts/jira/`) | Local Jira CLI plus the backend-routing guard | Absent without `JIRA_*` credentials; the guard never fires |
+| Jira (`scripts/jira/`) | Local Jira CLI | From a git checkout it is built only when you ask for it with `--with-jira`, or choose Jira or `operator` in the wizard. A release download brings it built; without the `JIRA_*` values it cannot reach Jira |
 | luna / Obsidian (`scripts/luna/`) | Vault management and the clip pipeline | Not in the `core` install profile at all |
 | Telegram (`scripts/telegram/`) | Remote dispatch and chat bridge | Absent without a bot token |
 | AFK (unattended) mode (`scripts/afk/`) | Unattended multi-ticket dispatch | Depends on handover plus Jira |
@@ -568,7 +579,7 @@ machine, run `bash scripts/antigravity/install-antigravity-backstop.sh --enable-
 | See what drifted | `node ~/himmel/scripts/himmelctl/bin.js status` |
 | Fix what drifted | `node ~/himmel/scripts/himmelctl/bin.js ensure` |
 | Update the harness | `bash ~/himmel/scripts/himmel-update.sh` (or `/himmel-ops:himmel-update` once `himmel-ops` is installed), then the install again from your project (Claude Code's own `autoUpdate` does **not** deliver himmel) |
-| Diagnose a sick install | `/himmel-doctor` (`--fix` repairs the node wiring) |
+| Diagnose a sick install | `/himmel-ops:himmel-doctor`. It names the fault and the remedy; to repair the hook entries, run the install again from your project |
 | Preview an offboard | `node ~/himmel/scripts/himmelctl/bin.js uninstall --dry-run` (or `-n`) |
 | Offboard | `node ~/himmel/scripts/himmelctl/bin.js uninstall` (add `--yes` when there is no terminal to confirm) |
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: scripts/docs/check-old-terms.sh, its test, its baseline and all unprotected references to them are gone, the 12 unprotected files with real old-term leftovers are repaired (none remain), the hygiene search catches a planted old name, and check-rename-diff.sh and check-doc-literals.sh still work
+# evidence: scripts/docs/check-old-terms.sh, its test, its baseline and all unprotected references to them are gone, the 11 unprotected files with real old-term leftovers that are still there are repaired (none remain), the hygiene search catches a planted old name, and check-rename-diff.sh and check-doc-literals.sh still work
 # verify: fix
 # mutate: scripts/handover/chief-kit/current-base-interaction.sh::prove is chief-only - a chief-spawned worker or relay
 # not-shown: scripts/config-ui/agui/fleet.ts (left for a page change), protected files (scripts/ci/suite-durations.tsv and trust/core files listed in the PR packet), and live GitHub Actions runs (https://docs.github.com/en/actions)
@@ -21,7 +21,6 @@ import os, re, sys
 root, missing_ok = sys.argv[1], sys.argv[2] == "missing-ok"
 checks = [
     (".claude/agents/brief-drafter.md", r"(?i)\bwave\b", r"(?i)parallel waves?"), # old-term-ok: hygiene search target
-    ("docs/guide/dev-graph/graph.json", r"clear-cr-marker\.sh|worker session|\bwaves, chains\b", None), # old-term-ok: hygiene search target
     ("docs/internals/provider-resilience-playbook.md", r"(?i)\bwaves?\b", r"(?i)parallel waves?"), # old-term-ok: hygiene search target
     ("scripts/eval/chief-wake-classes.py", r"headed-arm-leg\.sh", r"headed-arm-\(\?:leg\|worker\)"), # old-term-ok: hygiene search target
     ("scripts/handover/chief-kit/chief-duty-sweep.sh", r"relaunch the leg", None), # old-term-ok: hygiene search target
@@ -106,11 +105,11 @@ done
 grep -Fq 'prove is chief-only - a chief-spawned worker or relay' "$tree/scripts/handover/chief-kit/current-base-interaction.sh" \
   || fail "current-base-interaction.sh missing repaired chief-only refusal"
 
-mkdir -p "$w/plant/docs/guide/dev-graph"
-printf '{"condition":"marker cleared via %s"}\n' "clear-cr-marker.sh" > "$w/plant/docs/guide/dev-graph/graph.json" # old-term-ok: planted old name control
+mkdir -p "$w/plant/scripts/handover/chief-kit"
+printf '# then relaunch the %s\n' "leg" > "$w/plant/scripts/handover/chief-kit/chief-duty-sweep.sh" # old-term-ok: planted old name control
 planted="$(search_leftovers "$w/plant" missing-ok)"
 [ $? -eq 1 ] || fail "control failed: hygiene search missed planted old name"
-grep -Fq 'clear-cr-marker.sh' <<<"$planted" || fail "control failed: planted output did not name clear-cr-marker.sh" # old-term-ok: planted old name control
+grep -Fq 'relaunch the leg' <<<"$planted" || fail "control failed: planted output did not name the planted line" # old-term-ok: planted old name control
 
 repo="$w/repo"
 g() { git -C "$repo" -c user.name=proof -c user.email=proof -c commit.gpgsign=false "$@"; }
@@ -134,7 +133,7 @@ doc_literals; rc=$?
 { [ "$rc" -eq 1 ] && grep -Fq 'no-such-option' "$w/out"; } || fail "check-doc-literals.sh does not refuse an option that tick.sh lacks"
 
 echo "1. The three files of the removed check are gone, and no other file in the tree names it, apart from the protected duration list and the test of the removal."
-echo "2. All 12 repaired files were found and searched, with 0 old names left."
+echo "2. All 11 repaired files were found and searched, with 0 old names left."
 echo "3. The same search finds a planted old name: $planted"
 echo "4. check-rename-diff.sh passes a clean page and refuses a planted old name."
 echo "5. check-doc-literals.sh passes a real option and refuses an invented one."

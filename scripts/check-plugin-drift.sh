@@ -301,7 +301,7 @@ def model_values(registry):
     for critic in registry.get('panel', []) + registry.get('standby', []) + [registry.get('claude_floor', {})]:
         if 'model' in critic:
             yield critic['model']
-    yield from registry.get('alias', {}).values()
+    yield from registry.get('family_defaults', {}).values()
 
 def model_id(text):
     name = re.sub(r'\[1m\]$', '', text.strip().rsplit('/', 1)[-1])
@@ -857,12 +857,7 @@ import json, os, re, sys
 reg_path, mkt_path, only = sys.argv[1], sys.argv[2], sys.argv[3]
 
 def expand(p):
-    # Cross-platform env expansion ($VAR / ${VAR} / ${VAR:-default} / %VAR%) so
-    # the same registry entry resolves on Git Bash python AND Windows python,
-    # then forward-slash the result so `git -C <path>` is portable.
-    # ${VAR:-default}: a Windows-only var like LOCALAPPDATA is
-    # unset on Linux/macOS, so a bare ${LOCALAPPDATA} resolves to '' there
-    # instead of the platform's real default.
+    # Expands $VAR, ${VAR} and ${VAR:-default}.
     # The default itself may reference another var ($HOME/x); a bare
     # $VAR inside it isn't matched by the outer regex in one pass, so the
     # substitution runs twice — the second pass expands any $VAR the first
@@ -877,8 +872,7 @@ def expand(p):
         return os.environ.get(m.group(3), '')
     p = re.sub(pattern, rep, p)
     p = re.sub(pattern, rep, p)
-    p = re.sub(r'%([A-Za-z_][A-Za-z0-9_]*)%', lambda m: os.environ.get(m.group(1), ''), p)
-    return os.path.expanduser(p).replace('\\', '/')
+    return os.path.expanduser(p)
 
 def line(name, kind, repo, mode, v1, v2, tier, extra='', prefix=''):
     if only and name != only:

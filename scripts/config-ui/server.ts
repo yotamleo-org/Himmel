@@ -7,7 +7,7 @@ import { homedir } from "node:os";
 import { createHash } from "node:crypto";
 import { promisify } from "node:util";
 import { gzip } from "node:zlib";
-import { stat } from "node:fs/promises";
+import { lstat, stat } from "node:fs/promises";
 import { basename, dirname, extname, join, resolve, sep } from "node:path";
 import { scrubProviderKeys } from "./scrub-provider-keys";
 import { redact, redactDeep, envValues } from "../himmelctl/lib/redact.js";
@@ -22,7 +22,7 @@ import { readFreshness } from "./freshness";
 import { readBank, readLegs, readMode, readMonitoring, readPromptCache, readStateHealth } from "./health-sources";
 import { readRagEvalRows } from "./rag-eval";
 import { readQuota } from "./quota-sources";
-import { boardProjects, isProtected, loadFeed, readProjects, saveFeed, summarize } from "./projects";
+import { givenPaths, isProtected, loadFeed, readProjects, saveFeed, summarize } from "./projects";
 import { appendAudit } from "./audit";
 import { journalStream, resolveJournal, resolveJournals } from "./agui/sse";
 import { procRootOf, readFleet, t3StoreFile, type Fleet } from "./agui/fleet";
@@ -30,13 +30,16 @@ import { sessionFiles } from "./agui/journal-merge";
 import { readRollupWithJob } from "./rollup";
 import { readCostAsync } from "./cost";
 import { chiefPresent, layersOf } from "./layers";
+import { readChecks } from "./checks";
 import { readSoaks, spawnStateCli } from "./soaks";
+import { machinesReader } from "./machines";
 import { Database } from "bun:sqlite";
 import { judgesFilesStamp, judgesT3Stamp, readFaults, readJudgePaper, readJudges, spawnJudges, type JudgesRead } from "./judges";
 import { judgesDbFile, stateDbJudgesWatermark } from "../state/verdicts.mjs";
 import { t3File } from "./t3-tool-health";
 import { UnknownVersion } from "./status-model";
-import { createStatusReader } from "./status-reader";
+import { createStatusReader, noPaths } from "./status-reader";
+import { readStart } from "./status-start";
 import { toolHealthRunner } from "./tool-health-runner";
 import { readReviewers } from "./reviewers";
 import { answeredInventory } from "./tool-inventory";
@@ -44,16 +47,14 @@ import { scanAgentSetup } from "./agent-setup-scan";
 import { findDoc, readBoardFile, readSectionsFile, scrub, validName } from "./agui/board";
 import { sectionsPathOf } from "../handover/chief-kit/board-section.mjs";
 import { readOrCreateToken, readPrivateFile } from "./token-file";
-import { DRIFT_REFRESH_MS, driftCheck, driftFile, readBoardExtras, refreshDrift, type DriftRefresh } from "./board";
-import { legSync, readRoadmap, userAreas } from "./roadmap";
-import { ISSUE_LIMIT, jiraMirrorDir, mergedSettings, readGithubIssues, settingsEnv, trackerSetting, trackerSources } from "./tracker-sources";
+import { jiraCopy, mergedSettings, settingsEnv } from "./tracker-sources";
+import { trackerKind } from "./status-tracker";
+import { jiraBin, readHistory } from "./ticket-history";
 import { readVm, writeVm } from "./vm-config";
 import { readGate, writeGate } from "./review-gate";
 import { readRoles, saveRoles } from "./api-roles-settings";
 import { readConfLayers } from "./conf-layers";
 import { envFileOf, readCap, writeCap } from "./fleet-cap";
-import { applyWrite, KEY_RE, parseWrite, projectKeyOf, type WriteResult } from "./jira-write";
-import { applyLocalWrite, parseLocalWrite, readLocalItems } from "./local-tracker";
 import { telegramGroupWrite } from "./telegram-groups";
 import * as operatorGate from "../himmelctl/lib/operator-gate.js";
 import * as secretStore from "../himmelctl/lib/secret-store.js";
@@ -80,7 +81,6 @@ const VERIFY_TIMEOUT_MS = 200_000;
 const REMOTE_TIMEOUT_MS = 15_000;
 export const REPROBE_BUDGET_MS = 60_000;
 const MAX_BODY = 16 * 1024;
-const HISTORY_MS = 30_000;
 const AGUI_POLL_MS = 500;
 const AGUI_IDLE_MS = 2 * 60 * 1000;
 const AGUI_MAX_MS = 4 * 60 * 60 * 1000;
@@ -93,8 +93,8 @@ const STATIC: Record<string, [string, string]> = {
   "/health.js": ["health.js", "application/javascript; charset=utf-8"],
   "/tool-health.js": ["tool-health.js", "application/javascript; charset=utf-8"],
   "/agent-setup.js": ["agent-setup.js", "application/javascript; charset=utf-8"],
-  "/roadmap.js": ["roadmap.js", "application/javascript; charset=utf-8"],
   "/cost.js": ["cost.js", "application/javascript; charset=utf-8"],
+  "/checks.js": ["checks.js", "application/javascript; charset=utf-8"],
   "/soaks.js": ["soaks.js", "application/javascript; charset=utf-8"],
   "/judges.js": ["judges.js", "application/javascript; charset=utf-8"],
   "/status.js": ["status.js", "application/javascript; charset=utf-8"],
@@ -103,12 +103,17 @@ const STATIC: Record<string, [string, string]> = {
   "/status-ticket.js": ["status-ticket.js", "application/javascript; charset=utf-8"],
   "/status-items.js": ["status-items.js", "application/javascript; charset=utf-8"],
   "/status-now.js": ["status-now.js", "application/javascript; charset=utf-8"],
+  "/status-phases.js": ["status-phases.js", "application/javascript; charset=utf-8"],
   "/status-dropped.js": ["status-dropped.js", "application/javascript; charset=utf-8"],
   "/status-alerts.js": ["status-alerts.js", "application/javascript; charset=utf-8"],
+  "/status-start.js": ["status-start.js", "application/javascript; charset=utf-8"],
   "/status-notes.js": ["status-notes.js", "application/javascript; charset=utf-8"],
+  "/status-machines.js": ["status-machines.js", "application/javascript; charset=utf-8"],
   "/status-live.js": ["status-live.js", "application/javascript; charset=utf-8"],
   "/status-waves.js": ["status-waves.js", "application/javascript; charset=utf-8"],
   "/status-workflow.js": ["status-workflow.js", "application/javascript; charset=utf-8"],
+  "/status-gates.js": ["status-gates.js", "application/javascript; charset=utf-8"],
+  "/status-flow-list.js": ["status-flow-list.js", "application/javascript; charset=utf-8"],
   "/status.css": ["status.css", "text/css; charset=utf-8"],
   "/status-flow.css": ["status-flow.css", "text/css; charset=utf-8"],
   "/chain-w21.json": ["chain-w21.json", "application/json; charset=utf-8"],
@@ -261,7 +266,7 @@ function aguiFile(dist: string, path: string, web = AGUI_WEB): Response {
 type Env = Record<string, string | undefined>;
 export type ServerOpts = {
   port?: number; token?: string; tokenFromFile?: boolean; hostname?: string; env?: Env; onIdle?: () => void;
-  root?: string; projectRoot?: string; projects?: string[]; now?: () => number; actionTimeoutMs?: number; reprobeBudgetMs?: number; feedWaitMs?: number; feedTimeoutMs?: number; verifyTimeoutMs?: number; remoteTimeoutMs?: number;
+  root?: string; projectRoot?: string; now?: () => number; actionTimeoutMs?: number; reprobeBudgetMs?: number; feedWaitMs?: number; feedTimeoutMs?: number; verifyTimeoutMs?: number; remoteTimeoutMs?: number;
   noIdle?: boolean; fleetTtlMs?: number; fleetMaxAgeMs?: number;
   readOnly?: boolean;
   legsScript?: string; legsTimeoutMs?: number; fleetScript?: string; aguiPollMs?: number; aguiIdleMs?: number; aguiMaxMs?: number; aguiDist?: string; aguiWeb?: string;
@@ -286,15 +291,6 @@ export const tokenPath = (env: Env) => join(env.HOME || homedir(), ".himmel", "s
 
 function himmelctlBin(env: Env): string {
   return env.CONFIG_UI_HIMMELCTL ?? resolve(import.meta.dir, "../himmelctl/bin.js");
-}
-
-export function jiraBin(env: Env, checkout: string = CHECKOUT): string {
-  if (env.CONFIG_UI_JIRA_CLI) return env.CONFIG_UI_JIRA_CLI;
-  const rel = "scripts/jira/dist/index.js";
-  const own = join(checkout, rel);
-  const i = checkout.indexOf(`${sep}.claude${sep}worktrees${sep}`);
-  const fallbacks = [env.HIMMEL_REPO ? join(env.HIMMEL_REPO, rel) : "", i < 0 ? "" : join(checkout.slice(0, i), rel)];
-  return [own, ...fallbacks].find((p) => p && existsSync(p)) ?? own;
 }
 
 export function stationRoot(checkout: string): string {
@@ -363,6 +359,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
   const projectRoot = opts.projectRoot ?? process.cwd();
   const trackerRoot = opts.projectRoot ?? opts.root ?? process.cwd();
   const senv = () => settingsEnv(stationRoot(trackerRoot), env);
+  const machines = machinesReader(env, root, now);
   const setupOpts = { env, home: env.HOME || homedir(), himmelRoot: root, projectRoot };
   const himmelctl = himmelctlBin(env);
   const stateDir = join(env.HOME || homedir(), ".himmel", "state", "config-ui");
@@ -403,7 +400,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
   const publicRoot = join(import.meta.dir, "public");
   let actionWorst = 0;
   for (const [, spec] of table) actionWorst = Math.max(actionWorst, opts.actionTimeoutMs ?? spec.timeoutMs);
-  const worstRouteMs = Math.max(2 * reprobeMs + actionWorst, DRIFT_REFRESH_MS);
+  const worstRouteMs = 2 * reprobeMs + actionWorst;
   if (IDLE_TIMEOUT_S * 1000 < worstRouteMs + IDLE_MARGIN_S * 1000) {
     throw new Error(`config-ui: idleTimeout ${IDLE_TIMEOUT_S}s does not cover the worst route budget ${worstRouteMs}ms plus ${IDLE_MARGIN_S}s`);
   }
@@ -504,13 +501,6 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
     return literalsMemo;
   };
   const redactOut = <T>(v: T): T => redactDeep(v, { literals: secretLiterals() });
-  const roadmapMask = new Map<string, string>();
-  let roadmapMaskedFor = -1;
-  const redactRoadmap = <T>(v: T): T => {
-    const literals = secretLiterals();
-    if (roadmapMaskedFor !== seen.size) { roadmapMask.clear(); roadmapMaskedFor = seen.size; }
-    return redactDeep(v, { literals, memo: roadmapMask });
-  };
   const stationEnv = env.HIMMELCTL_REPO_ROOT ? env : { ...env, HIMMELCTL_REPO_ROOT: stationRoot(root) };
   const capEnvFile = () => envFileOf(env.HIMMELCTL_REPO_ROOT || stationRoot(root));
   const childOpts = (p: Resolved, lock: Lock) => ({ cwd: p.cwd, env: p.action.startsWith("config.") ? stationEnv : env, timeoutMs: opts.actionTimeoutMs ?? p.timeoutMs, onSpawn: lock.setGroup });
@@ -569,101 +559,6 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
     invalidateLiterals();
     await freshLiterals();
     return json(redactOut({ rc: r.rc, timedOut: r.timedOut, command: shellLine(p.argv), output: r.stdout + r.stderr, before: before.probe, after: after.probe, reprobe: reprobeState, audit }));
-  }
-
-  async function localWriteRoute(b: Record<string, unknown>): Promise<Response> {
-    const req = parseLocalWrite(b);
-    if ("error" in req) return json({ error: req.error }, 400);
-    if (!(await trackerSources(senv(), trackerRoot)).includes("local")) return json({ error: "the local tracker is not this project's tracker" }, 403);
-    const lock = writeLock();
-    if ("busy" in lock) return json({ error: lock.busy }, 409);
-    let res: WriteResult | undefined;
-    try { res = await applyLocalWrite(req, { env, root: trackerRoot, onSpawn: lock.setGroup }); } catch { } finally { lock.release(); }
-    let audit = "ok";
-    try {
-      appendAudit(auditPath, { time: new Date(now()).toISOString(), action: req.action, target: req.key, value: req.value, argv: res?.argv ?? [], rc: res?.rc ?? null,
-        before: res?.before ?? null, after: res?.after ?? null, ...(!res || res.outcome ? { outcome: "error" as const } : {}) });
-    } catch { audit = "failed"; }
-    if (!res) return json({ error: "internal error", audit }, 500);
-    return json(redactOut({ ...res.body, audit }), res.status);
-  }
-
-  async function roadmapWriteRoute(b: Record<string, unknown>): Promise<Response> {
-    if (b.backend === "local") return localWriteRoute(b);
-    if ("backend" in b && b.backend !== "jira") return json({ error: "backend must be jira or local" }, 400);
-    const req = parseWrite(b);
-    if ("error" in req) return json({ error: req.error }, 400);
-    const wenv = senv();
-    const first = (await trackerSources(wenv, trackerRoot))[0], setting = trackerSetting(wenv, trackerRoot);
-    if (first === "github") return json({ error: "GitHub roadmap is read-only" }, 403);
-    if (first === "local" || first === "none" || (setting !== "" && setting !== "jira")) return json({ error: "this project's tracker is not Jira" }, 403);
-    const onBoard = boardProjects(wenv, opts.projects);
-    const project = onBoard.find((p) => p.key === projectKeyOf(req.key, onBoard.map((x) => x.key)));
-    if (!project) return json({ error: "the key's project is not on the Board" }, 400);
-    const lock = writeLock();
-    if ("busy" in lock) return json({ error: lock.busy }, 409);
-    const mirrorDir = project.dir;
-    const childEnv = { ...wenv, JIRA_PROJECT_KEY: project.key };
-    let res: WriteResult | undefined;
-    try {
-      res = await applyWrite(req, { bin: jiraBin(env), mirrorDir,
-        run: (argv, timeoutMs) => runChild(argv, { cwd: root, env: childEnv, timeoutMs, onSpawn: lock.setGroup }) });
-    } catch { } finally { lock.release(); }
-    let audit = "ok";
-    try {
-      appendAudit(auditPath, { time: new Date(now()).toISOString(), action: req.action, target: req.key, value: req.value, argv: res?.argv ?? [], rc: res?.rc ?? null,
-        before: res?.before ?? null, after: res?.after ?? null, ...(!res || res.outcome ? { outcome: "error" as const } : {}) });
-    } catch { audit = "failed"; }
-    if (!res) return json({ error: "internal error", audit }, 500);
-    return json(redactOut({ ...res.body, audit }), res.status);
-  }
-
-  async function roadmapHistoryRoute(url: URL): Promise<Response> {
-    const keys = url.searchParams.getAll("key");
-    const key = keys.length === 1 ? keys[0] : "";
-    if (!KEY_RE.test(key)) return json({ error: "key must match <PROJECT>-<n>" }, 400);
-    const henv = senv();
-    const first = (await trackerSources(henv, trackerRoot))[0], setting = trackerSetting(henv, trackerRoot);
-    if (first === "github" || first === "local" || first === "none" || (setting !== "" && setting !== "jira")) return json({ error: "this project's tracker is not Jira" }, 403);
-    const onBoard = boardProjects(henv, opts.projects);
-    const project = onBoard.find((p) => p.key === projectKeyOf(key, onBoard.map((x) => x.key)));
-    if (!project) return json({ error: "the key's project is not on the Board" }, 400);
-    const unavailable = () => json({ error: "history unavailable" }, 502);
-    let r;
-    try { r = await runChild(["node", jiraBin(env), "history", key, "--json"], { cwd: root, env: { ...henv, JIRA_PROJECT_KEY: project.key }, timeoutMs: HISTORY_MS }); } catch { return unavailable(); }
-    if (r.rc !== 0) return unavailable();
-    let entries: unknown;
-    try { entries = JSON.parse(r.stdout); } catch { return unavailable(); }
-    const isEntry = (e: unknown) => !!e && typeof e === "object" && typeof (e as { created?: unknown }).created === "string" && Array.isArray((e as { items?: unknown }).items)
-      && (e as { items: unknown[] }).items.every((i) => !!i && typeof i === "object");
-    if (!Array.isArray(entries) || !entries.every(isEntry)) return unavailable();
-    const me = String(mergedSettings(stationRoot(trackerRoot), env).JIRA_EMAIL ?? "").trim().toLowerCase();
-    const events = entries.flatMap((e: { created?: unknown; author?: { displayName?: unknown; emailAddress?: unknown }; items?: unknown }) => (Array.isArray(e?.items) ? e.items : [])
-      .filter((i: { field?: unknown }) => typeof i?.field === "string" && i.field.toLowerCase() === "status")
-      .map((i: { fromString?: unknown; toString?: unknown }) => ({ at: String(e.created ?? ""), who: String(e.author?.displayName ?? "?"), from: i.fromString == null ? "" : String(i.fromString), to: i.toString == null ? "" : String(i.toString), ...(me && String(e.author?.emailAddress ?? "").trim().toLowerCase() === me ? { himmel: true } : {}) })));
-    return json(redactOut({ key, events }));
-  }
-
-  const boardNotJira = async (benv: Env) => {
-    const first = (await trackerSources(benv, trackerRoot))[0];
-    return first === "none" || first === "local" || first === "github" || (!first && trackerSetting(benv, trackerRoot) === "local");
-  };
-
-  let driftRefreshing: Promise<DriftRefresh> | null = null;
-  async function driftRefreshRoute(): Promise<Response> {
-    const benv = senv();
-    if (await boardNotJira(benv)) return json({ error: "the active tracker is not Jira" }, 403);
-    driftRefreshing ??= (async () => {
-      const merged = mergedSettings(root, env);
-      const pick = (from: Env, keys: string[]) => Object.fromEntries(keys.filter((k) => from[k]).map((k) => [k, from[k]]));
-      const run = { ...env, ...pick(merged, ["HIMMEL_FOCUS_DRIFT", "TRACKER_HANDOVERS_DIR", "HANDOVER_DIR"]), ...pick(benv, ["HIMMEL_JIRA_MIRROR", "JIRA_PROJECT_KEY"]) };
-      const r = await refreshDrift(run, stationRoot(trackerRoot));
-      try {
-        appendAudit(auditPath, { time: new Date(now()).toISOString(), action: "board.drift-refresh", target: driftFile(run) ?? "", value: null, argv: ["bash", driftCheck(run)], rc: r.state === "ok" ? 0 : 1, before: null, after: null, ...(r.state === "ok" ? {} : { outcome: "error" as const }) });
-      } catch { }
-      return r;
-    })().finally(() => { driftRefreshing = null; });
-    return driftRefreshing.then((body) => json(redactOut(body)), () => json({ state: "failed", reason: "internal error" }, 500));
   }
 
   let remoting: Promise<Record<string, unknown>> | null = null;
@@ -774,7 +669,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
     headers.delete("content-length");
     return new Response(text, { status: res.status, statusText: res.statusText, headers });
   };
-  const guardStream = (inner: ReadableStream<Uint8Array>): ReadableStream<Uint8Array> => {
+  const guardStream = (inner: ReadableStream<Uint8Array>, signedAt: string | null): ReadableStream<Uint8Array> => {
     const openedAt = literalsDirty ? -1 : literalsEpoch;
     const openedSeen = seen.size, openedLocks = storeLocks;
     const reader = inner.getReader();
@@ -792,6 +687,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
           }
           chunk = enc.encode(maskLiterals(dec.decode(chunk), true));
         }
+        if (signedAt === null || loginStamp() !== signedAt) { c.close(); return reader.cancel(); }
         c.enqueue(chunk);
       },
       cancel: (why) => reader.cancel(why),
@@ -926,7 +822,9 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
   const boardServed = new Map<string, Served & { stamp: string }>();
   async function boardRoute(req: Request, doc: string): Promise<Response> {
     const url = new URL(req.url);
-    const stamp = await stampOf([doc, `${doc.replace(/\.md$/, "")}.board.json`, sectionsPathOf(doc)]);
+    const board = `${doc.replace(/\.md$/, "")}.board.json`;
+    const linked = await lstat(board).then((s) => (s.isSymbolicLink() ? ":link" : ""), () => "");
+    const stamp = await stampOf([doc, board, sectionsPathOf(doc)]) + linked;
     const key = `${doc}\0${url.search}`;
     let hit = boardServed.get(key);
     if (!hit || hit.stamp !== stamp || hit.redaction !== redaction()) {
@@ -948,8 +846,15 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
     statusEnvHeld = { at: t, env: { ...senv(), ...Object.fromEntries(STATUS_SETTINGS.filter((k) => merged[k]).map((k) => [k, merged[k]])) } };
     return statusEnvHeld.env;
   };
-  const status = createStatusReader({ env, senv: statusEnv, repo: env.HIMMEL_REPO || stationRoot(root), now, redact: (s) => String(redactOut(s)) });
+  /** The project this page is about: the folder it was started in, unless that is Himmel itself. */
+  const statusRepo = (() => {
+    const own = opts.projectRoot ?? (opts.root ? "" : process.cwd());
+    const top = own && gitCommonDir(own) ? stationRoot(own) : "";
+    return top && gitCommonDir(own) !== gitCommonDir(root) ? top : env.HIMMEL_REPO || stationRoot(root);
+  })();
+  const status = createStatusReader({ env, senv: statusEnv, repo: statusRepo, project: trackerRoot, now, redact: (s) => String(redactOut(s)) });
   const changed = new Map<string, { content: string; at: string }>();
+  const statusServed = new Map<string, Served>();
   const jiraBase = (): string | null => {
     try { const u = new URL(statusEnv().JIRA_BASE_URL ?? ""); return /^https?:$/.test(u.protocol) ? (u.origin + u.pathname).replace(/\/+$/, "") : null; } catch { return null; }
   };
@@ -957,22 +862,34 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
     const url = new URL(req.url), part = url.searchParams.get("part"), version = url.searchParams.get("version") ?? undefined;
     try {
       if (part === "needs") return json(redactOut(await status.needs()));
+      if (part === "start") return json(redactOut(await readStart(env, projectsNow(), await status.read(), (s) => noPaths(String(redactOut(s))))));
       if (part === "ticket") {
         const more = await status.ticket(url.searchParams.get("t") ?? "");
         if (more && !existsSync(join(opts.aguiDist ?? AGUI_DIST, "embed.js"))) delete more.agents;
         return more ? json(redactOut(more)) : json({ error: "no such ticket" }, 404);
       }
+      if (part === "history") {
+        const senv = statusEnv(), copy = jiraCopy(senv, trackerRoot);
+        if (!copy || trackerKind(senv, trackerRoot, true) !== "jira") return json({ error: "this project's tracker is not Jira" }, 403);
+        const got = await readHistory(url.searchParams.get("t") ?? "", { env: senv, project: copy.project, cwd: root, bin: jiraBin(env, [root, env.HIMMEL_REPO || stationRoot(root)]) });
+        return json(redactOut(got.body), got.status);
+      }
       if (part === "closed") { const body = maskLiterals(JSON.stringify(await status.closed(version))); return cached(req, weakEtag(url, body), () => body); }
       if (part !== null) return json({ error: "no such part" }, 400);
-      const model = await status.read(version), { generatedAt, ...rest } = model;
-      const times = Object.fromEntries(Object.entries(model.sources).flatMap(([id, s]) => (s.at ? [[id, s.at]] : [])));
-      const sources = Object.fromEntries(Object.entries(model.sources).map(([id, { at: _at, ...s }]) => [id, s]));
-      const steady = maskLiterals(JSON.stringify({ ...rest, sources })), base = jiraBase();
-      const shown = model.version?.name ?? url.search, content = weakEtag(new URL(url.pathname, url), steady + base);
-      let last = changed.get(shown);
-      if (last?.content !== content) last = remember(changed, shown, { content, at: generatedAt });
-      const etag = weakEtag(url, steady + base + last.at);
-      const res = cached(req, etag, () => JSON.stringify({ ...JSON.parse(steady), generatedAt, changedAt: last.at, sources: model.sources, jiraBase: base }));
+      const model = await status.read(version), base = jiraBase(), held = [redaction(), projectsNow().current, base].join("\0");
+      let hit = statusServed.get(url.search);
+      if (!hit || hit.from !== model || hit.redaction !== held) {
+        const { generatedAt, ...rest } = model;
+        const sources = Object.fromEntries(Object.entries(model.sources).map(([id, { at: _at, ...s }]) => [id, s]));
+        const steady = maskLiterals(JSON.stringify({ ...rest, sources }));
+        const shown = model.version?.name ?? url.search, content = weakEtag(new URL(url.pathname, url), steady + base);
+        let last = changed.get(shown);
+        if (last?.content !== content) last = remember(changed, shown, { content, at: generatedAt });
+        const body = JSON.stringify({ ...JSON.parse(steady), generatedAt, changedAt: last.at, sources: model.sources, jiraBase: base });
+        hit = remember(statusServed, url.search, { from: model, redaction: held, body, etag: weakEtag(url, steady + base + last.at) });
+      }
+      const { etag, body } = hit, times = Object.fromEntries(Object.entries(model.sources).flatMap(([id, s]) => (s.at ? [[id, s.at]] : [])));
+      const res = cached(req, etag, () => body);
       res.headers.set("x-himmel-sources-at", JSON.stringify(times));
       return res;
     } catch (e) {
@@ -1050,7 +967,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
       return new Response(JSON.stringify({ token: newToken() }), { headers: { "content-type": "application/json", "cache-control": "no-store", "referrer-policy": "no-referrer" } });
     }
     if (path.startsWith("/api/")) {
-      const session = auth.session(req.headers.get("cookie")) !== null;
+      const signedAt = loginStamp(), session = auth.session(req.headers.get("cookie")) !== null;
       if (!session && !holds(req.headers.get("x-himmel-token"))) return new Response("unauthorized", { status: 401 });
       signedIn.set(req, false);
       bump();
@@ -1162,6 +1079,14 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
         if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
         return json(layersOf(env));
       }
+      if (path === "/api/machines") {
+        if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
+        return json(redactOut(await machines()));
+      }
+      if (path === "/api/checks") {
+        if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
+        return json(redactOut(await readChecks(env, statusRepo, now())));
+      }
       if (path === "/api/soaks") {
         if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
         const cli = env.CONFIG_UI_STATE_CLI || join(env.HIMMEL_REPO || stationRoot(root), "scripts", "state", "himmel-state.mjs");
@@ -1189,48 +1114,6 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
         const common = env.CR_LEDGER ? "" : gitCommonDir(root);
         return json(redactOut(await readReviewers(env, { crLedger: common ? join(common, "cr-critic-scores.jsonl") : "", now })));
       }
-      if (path === "/api/sources") {
-        if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
-        return json({ sources: await trackerSources(senv(), trackerRoot) });
-      }
-      if (path === "/api/roadmap") {
-        if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
-        const renv = senv();
-        const mirrorDir = jiraMirrorDir(renv);
-        const areas = userAreas(setupOpts.home);
-        const first = (await trackerSources(renv, trackerRoot))[0];
-        if (first === "none") return json(redactOut({ ...readRoadmap({ mirrorDir, none: true, workers: { state: "absent" } }), sync: [] }));
-        if (first === "local" || (!first && trackerSetting(renv, trackerRoot) === "local")) {
-          const items = await readLocalItems(env, trackerRoot);
-          const r = readRoadmap({ mirrorDir, local: items ?? [], workers: { state: "absent" } });
-          return json(redactOut({ ...r, ...(items ? {} : { reason: "the local tracker store could not be read" }), sync: [] }));
-        }
-        if (first === "github") {
-          const issues = await readGithubIssues(env, root);
-          const r = readRoadmap({ mirrorDir, github: issues ?? [], workers: { state: "absent" } });
-          return json(redactOut({ ...r, ...(issues ? {} : { reason: "gh issue list failed" }), truncated: (issues?.length ?? 0) >= ISSUE_LIMIT, sync: [] }));
-        }
-        const workers = await readLegs(opts.legsScript ?? join(CHECKOUT, "scripts/config-ui/workers.sh"), env, opts.legsTimeoutMs);
-        const driftLog = env.HIMMEL_ROADMAP_DRIFT_LOG || (env.TRACKER_HANDOVERS_DIR ? join(env.TRACKER_HANDOVERS_DIR, "roadmap-drift.tsv") : undefined);
-        const nv = new URL(req.url).searchParams.get("nv") === "1";
-        const r = readRoadmap({ mirrorDir, areas, projects: boardProjects(renv, opts.projects), planDir: env.HIMMEL_ROADMAP_PLAN_DIR || undefined, driftLog, workers, noVersion: nv });
-        return json(redactRoadmap({ ...r, sync: nv ? [] : legSync(r.tickets) }));
-      }
-      if (path === "/api/roadmap/history") {
-        if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
-        return roadmapHistoryRoute(new URL(req.url));
-      }
-      if (path === "/api/board") {
-        if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
-        const benv = senv();
-        if (await boardNotJira(benv)) {
-          const why = "the active tracker is not Jira";
-          return json({ drift: { state: "absent", reason: `no saved drift run: ${why}` }, chains: { state: "absent", reason: `no chain registry: ${why}` } });
-        }
-        const { HIMMEL_JIRA_MIRROR: _checkoutMirror, JIRA_PROJECT_KEY: _checkoutKey, ...handover } = mergedSettings(root, env);
-        const mirror = Object.fromEntries(["HIMMEL_JIRA_MIRROR", "JIRA_PROJECT_KEY"].filter((k) => benv[k]).map((k) => [k, benv[k]]));
-        return json(redactOut(await readBoardExtras({ ...handover, ...mirror }, undefined, new URL(req.url).searchParams.get("v") || undefined)));
-      }
       if (path === "/api/agui/fleet") {
         if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
         return fleetRoute(req);
@@ -1255,7 +1138,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
           threadId: run, pollMs: opts.aguiPollMs ?? AGUI_POLL_MS, idleMs: opts.aguiIdleMs ?? AGUI_IDLE_MS, maxMs: opts.aguiMaxMs ?? AGUI_MAX_MS,
           redact: (v) => redactOut(v),
           onClose: () => { active--; if (deferred && active === 0) { deferred = false; bump(); } },
-        }));
+        }), signedAt);
         return new Response(body, { headers: { "content-type": "text/event-stream", "cache-control": "no-store" } });
       }
       if (path === "/api/setup") {
@@ -1273,7 +1156,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
       if (path === "/api/review-gate" && req.method === "GET") { const g = readGate(env); return json(redactOut(g.body), g.status); }
       if (path === "/api/fleet-cap" && req.method === "GET") { const c = readCap(capEnvFile(), env); return json(redactOut(c.body), c.status); }
       if (path === "/api/api-roles" && req.method === "GET") { const r = await readRoles(env); return json(redactOut(r.body), r.status); }
-      if (path !== "/api/board/drift-refresh" && path !== "/api/preview" && path !== "/api/run" && path !== "/api/vm" && path !== "/api/review-gate" && path !== "/api/api-roles" && path !== "/api/fleet-cap" && path !== "/api/roadmap/write" && path !== "/api/setup/secret" && path !== "/api/setup/account" && path !== "/api/setup/telegram-group" && path !== "/api/setup/verify") return new Response("not found", { status: 404 });
+      if (path !== "/api/preview" && path !== "/api/run" && path !== "/api/vm" && path !== "/api/review-gate" && path !== "/api/api-roles" && path !== "/api/fleet-cap" && path !== "/api/setup/secret" && path !== "/api/setup/account" && path !== "/api/setup/telegram-group" && path !== "/api/setup/verify") return new Response("not found", { status: 404 });
       if (req.method !== "POST") return new Response("method not allowed", { status: 405 });
       if (req.headers.get("origin") !== origin) return new Response("bad origin", { status: 403 });
       if ((req.headers.get("content-type") || "").split(";")[0].trim().toLowerCase() !== "application/json") return new Response("json only", { status: 415 });
@@ -1287,12 +1170,10 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
       if (path === "/api/api-roles") return locked(async () => saved(await saveRoles(b as Record<string, unknown>, env)));
       if (path === "/api/fleet-cap") return locked(() => saved(writeCap(capEnvFile(), env, b as Record<string, unknown>)));
       if (path === "/api/vm") return locked(() => saved(writeVm(b as Record<string, unknown>, { session })));
-      if (path === "/api/roadmap/write") return roadmapWriteRoute(b as Record<string, unknown>);
       if (path === "/api/setup/secret") return setupWriteRoute(() => secretWrite(b as Record<string, unknown>, { ...setupOpts, serviceMode: !!opts.noIdle, session }));
       if (path === "/api/setup/telegram-group") return setupWriteRoute(() => telegramGroupWrite(b as Record<string, unknown>, { env, home: setupOpts.home, session }));
       if (path === "/api/setup/account") return setupWriteRoute(() => accountCreate(b as Record<string, unknown>, accountOpts));
       if (path === "/api/setup/verify") return verifyRoute();
-      if (path === "/api/board/drift-refresh") return driftRefreshRoute();
       if (path === "/api/preview") return previewRoute(b as Record<string, unknown>);
       let started = false;
       const res = await runRoute(b as Record<string, unknown>, () => { started = true; });
@@ -1330,10 +1211,11 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
   return { server, port: server.port, token, stop: () => { clearTimeout(idle); server.stop(true); } };
 }
 
-export const LANDING: "fleet" | "config" = "fleet";
-export function launchUrl(base: string, token: string, o: { landing: "fleet" | "config"; built: boolean; agui?: string }): string {
-  if (o.agui && o.agui !== "fleet") return `${base}/agui/#t=${token}&run=${o.agui}`;
-  return o.agui === "fleet" || (o.landing === "fleet" && o.built) ? `${base}/agui/#t=${token}` : `${base}/#t=${token}`;
+/** Status once Himmel is set up for a project (or a chief works here), else the page where the set-up is finished. */
+export const landingOf = (env: Env): "status" | "config" => (chiefPresent(env) || givenPaths(env).length ? "status" : "config");
+export function launchUrl(base: string, token: string, o: { landing: "status" | "config"; agui?: string }): string {
+  if (o.agui) return `${base}/agui/#t=${token}${o.agui === "fleet" ? "" : `&run=${o.agui}`}`;
+  return `${base}/#t=${token}&page=${o.landing}`;
 }
 
 export function rebuildAguiIfStale(log: (m: string) => void, dist = AGUI_DIST, web = AGUI_WEB): void {
@@ -1477,9 +1359,6 @@ if (import.meta.main && process.argv.includes("--set-login")) {
   }
 }
 
-export const projectFlags = (argv: string[]): string[] =>
-  argv.flatMap((x, n, all) => (x === "--project" && all[n + 1] ? [all[n + 1]] : x.startsWith("--project=") ? [x.slice("--project=".length)] : []));
-
 if (import.meta.main) {
   const i = process.argv.indexOf("--port");
   const a = process.argv.indexOf("--agui");
@@ -1497,11 +1376,10 @@ if (import.meta.main) {
     }
   }
   if (process.argv.includes("--build-if-missing")) buildAguiIfMissing((m) => console.error(m), aguiDist, aguiWeb);
-  const only = projectFlags(process.argv);
-  const { port, token } = startServer({ port: i > 0 ? Number(process.argv[i + 1]) : 0, noIdle: service, token: fixed, tokenFromFile: service, readOnly: process.argv.includes("--read-only"), aguiDist, aguiWeb, ...(only.length ? { projects: only } : {}) });
+  const { port, token } = startServer({ port: i > 0 ? Number(process.argv[i + 1]) : 0, noIdle: service, token: fixed, tokenFromFile: service, readOnly: process.argv.includes("--read-only"), aguiDist, aguiWeb });
   const run = a > 0 ? process.argv[a + 1] : undefined;
   const agui = a > 0 ? (run && !run.startsWith("--") ? run : "fleet") : undefined;
-  const url = launchUrl(`http://${LOOPBACK}:${port}`, token, { landing: chiefPresent(process.env) ? LANDING : "config", built: existsSync(join(aguiDist, "index.html")), agui });
+  const url = launchUrl(`http://${LOOPBACK}:${port}`, token, { landing: landingOf(process.env), agui });
   console.log(service ? url.split("#")[0] : url);
   const stale = url.includes("/agui/") ? aguiStaleWarning(aguiDist, aguiWeb) : null;
   if (stale) console.error(stale);

@@ -81,30 +81,35 @@ user="offbox-$(od -An -tx1 -N6 /dev/urandom | tr -d ' \n')" uid="" test_home="" 
 linger="/var/lib/systemd/linger/$user" kept="/var/lib/$user" spool=/var/spool/cron
 shared=()
 for folder in /tmp /var/tmp /dev/shm /run/lock /var/crash /var/spool/cron; do [ ! -d "$folder" ] || shared+=("$folder"); done
-places=()
+places=() held=()
 mounted() {
-    places=()
-    while read -r _ at type options _; do
+    places=() held=()
+    while read -r what at type options _; do
         case "$type" in proc | sysfs | cgroup | cgroup2 | securityfs | debugfs | tracefs | configfs | pstore | efivarfs | bpf | fusectl | devpts | binfmt_misc | autofs | selinuxfs | nsfs | rpc_pipefs) continue ;; esac
         case ",$options," in *,ro,*) continue ;; esac
+        what="$what $type $at"
         printf -v at '%b' "$at"
         case "$at" in /run/user/*) continue ;; esac
-        places+=("$at")
+        places+=("$at") held+=("$what")
     done </proc/self/mounts
     [ "${#places[@]}" != 0 ]
 }
 mounted || unfit "cannot read the mounts of this machine"
 for at in "${places[@]}"; do sudo -n find "$at" -maxdepth 1 >/dev/null 2>&1 || unfit "cannot look at the mounted place $at"; done
-first=("${places[@]}")
-still() { local at all; all=$(printf '%s\n' "${places[@]}"); for at in "${first[@]}"; do grep -qxF -- "$at" <<<"$all" || return 1; done; }
+first=("${held[@]}")
+still() { local at all; all=$(printf '%s\n' "${held[@]}"); for at in "${first[@]}"; do grep -qxF -- "$at" <<<"$all" || return 1; done; }
 no_process() { pgrep -u "$uid" >/dev/null; [ "$?" = 1 ]; }
 no_user() { getent passwd "$user" >/dev/null; [ "$?" = 2 ]; }
 no_file() {
-    local found
-    found=$(sudo -n find "$@" -xdev -ignore_readdir_race -uid "$uid" -print -quit) && [ -z "$found" ]
+    local found rc
+    found=$(sudo -n find "$@" -xdev -ignore_readdir_race -uid "$uid" -print -quit)
+    rc=$?
+    [ -z "$found" ] || return 1
+    [ "$rc" = 0 ] || return 2
 }
 gone() { no_user && no_process && [ ! -e "$test_home" ] && [ ! -e "$linger" ] && [ ! -e "$kept" ] && no_file "${shared[@]}"; }
 clean_up() {
+    local look
     [ -n "$test_home" ] || return 0
     for _ in 1 2 3 4 5 6 7 8 9 10; do
         sudo -n pkill -KILL -u "$uid" >/dev/null 2>&1
@@ -113,7 +118,18 @@ clean_up() {
         sudo -n rm -rf "${kept:?}" >/dev/null 2>&1
         sudo -n userdel -r "$user" >/dev/null 2>&1
         if gone; then
-            if mounted && still && no_file "${places[@]}"; then return 0; else return 1; fi
+            for _ in 1 2 3 4 5; do
+                mounted && still || return 1
+                first=("${held[@]}")
+                no_file "${places[@]}"
+                look=$?
+                [ "$look" != 1 ] && mounted && still || return 1
+                [ "$look" != 0 ] || [ "${held[*]}" != "${first[*]}" ] || return 0
+                first=("${held[@]}")
+                [ -e "$HOME/.offbox-unclean" ] || return 1
+                sleep 1
+            done
+            return 1
         fi
         sleep 1
     done
@@ -180,23 +196,27 @@ drop_guest() {
     clean_up && [ "$stopped" = 0 ]
 }
 # shellcheck disable=SC2329
+unclean() {
+    fresh=""
+    : >"$HOME/.offbox-unclean"
+    if [ -e "$HOME/.offbox-unclean" ]; then echo "offbox-guest: $1, so the machine is marked as not clean" >&2; else echo "offbox-guest: $1, and the machine cannot be marked as not clean" >&2; fi
+    [ "$rc" != 0 ] || rc=91
+}
+# shellcheck disable=SC2329
 finish() {
-    local rc=$?
+    local rc=$? fresh=""
     trap '' HUP INT TERM PIPE
     trap - EXIT
     # shellcheck disable=SC2046
     kill $(jobs -p) 2>/dev/null
     sudo -n rm -rf "${own:?}/measure"
     rm -f "${own:?}/models.tar"
-    if ! drop_guest; then
-        : >"$HOME/.offbox-unclean"
-        echo "offbox-guest: cannot remove the guest, so the machine is marked as not clean" >&2
-        [ "$rc" != 0 ] || rc=91
-    fi
-    [ -z "$tainted" ] || [ "$rc" != 0 ] || rc=91
-    if ! clean_up; then
-        : >"$HOME/.offbox-unclean"
-        echo "offbox-guest: cannot remove everything of $user, so the machine is marked as not clean" >&2
+    (set -C && : >"$HOME/.offbox-unclean") 2>/dev/null && fresh=1
+    drop_guest || unclean "cannot remove the guest"
+    [ -z "$tainted" ] || { fresh="" && [ "$rc" != 0 ]; } || rc=91
+    clean_up || unclean "cannot remove everything of $user"
+    if [ -n "$fresh" ] && ! rm -f "$HOME/.offbox-unclean"; then
+        echo "offbox-guest: cannot take the mark away, so the machine stays marked as not clean" >&2
         [ "$rc" != 0 ] || rc=91
     fi
     exit "$rc"
@@ -233,6 +253,7 @@ as_test() {
 }
 names() { awk -F '\t' -v kind="$1" '$1 == kind {print $2}' "$own/jobs"; }
 names shell >"$own/list" && names daily >"$own/daily" && awk -F '\t' '$1 == "js"' "$own/jobs" >"$own/js" || die "cannot read the jobs"
+[ -f "$own/at-github" ] || : >"$own/at-github" || die "cannot write a list"
 cpus=$(nproc)
 [ "$suite_jobs" -le "$cpus" ] || suite_jobs=$cpus
 [ "$js_jobs" -le "$cpus" ] || js_jobs=$cpus
@@ -390,7 +411,7 @@ sudo -n mkdir -m 755 "$kept/front" && sudo -n ln -s "$kept"/bin/* "$kept"/node/b
 missing=$(as_test bash -c 'for tool in "$@"; do command -v "$tool" >/dev/null || printf " %s" "$tool"; done
 python3 -I -c "import yaml" 2>/dev/null || printf " python3-yaml" # prim-ok: the names of tools, no lock is taken' _ \
     at awk base64 bash bison bun bwrap claude column crontab curl expect ffmpeg file find fish flock gawk gcc getent git gitleaks go gofmt gzip hexdump install ip jq killall less \
-    lsof make mkfifo nc node patch pgrep ping pkill pre-commit ps python python3 rsync sed setsid sha256sum shellcheck shfmt socat sqlite3 ssh ssh-keygen sudo tar timeout tmux tree unzip uv \
+    lsof make mkfifo nc node patch pgrep ping pkill pre-commit ps python python3 rsync ruff sed setsid sha256sum shellcheck shfmt socat sqlite3 ssh ssh-keygen sudo tar timeout tmux tree unzip uv \
     wget xxd xz zip zsh zstd </dev/null) || die "cannot look for the tools"
 [ -z "$missing" ] || unfit "the machine has no$missing"
 
@@ -490,9 +511,10 @@ batch() {
     local kind=$1 name=$2 list=$3 mode=$4 prefix=$5
     [ -s "$own/$list" ] || return 0
     [ "$(as_test bash -c 'ulimit -f 64 && . scripts/lib/suite-bwrap.sh && suite_bwrap_decide /dev/null/offbox' </dev/null 2>>"$own/probe.log")" = bwrap ] || suite_jobs=1
+    { echo 'mode impacted'; cat "$own/$list" "$own/at-github" | sed 's/^/suite /'; } >"$own/beside" && sudo -n install -m 644 "$own/beside" "$kept/bin/keep-floor-list" || die "cannot write the list of the suites that run together"
     jobs=$((jobs + 1))
     job "$jobs" "$kind" "$name" env HOME="$test_home" TMPDIR="$test_home/himmel_tmp" HIMMEL_TMP_ROOT="$test_home/himmel_tmp" \
-        SUITE_TIER_MODE="$mode" SUITE_MANIFEST="$result/${prefix}manifest" FAIL_LOG_DIR="$result/${prefix}fail-logs" \
+        SUITE_TIER_MODE="$mode" KEEP_FLOOR_GROUP2=names KEEP_FLOOR_MANIFEST="$kept/bin/keep-floor-list" SUITE_MANIFEST="$result/${prefix}manifest" FAIL_LOG_DIR="$result/${prefix}fail-logs" \
         SUITE_LOCK_WAIT=60 SUITE_LOCK_DIR="$locks/scan" SUITE_HOST_LOCK="$locks/host" SUITE_CHECKOUT_GUARD="$kept/checkout.sh" \
         HIMMEL_REQUIRE_SHFMT=1 SUITE_RUN_BUDGET="$budget" ${caps[@]+"${caps[@]}"} SUITE_JOBS="$suite_jobs" bash -c '
 bash scripts/ci/run-shell-tests.sh --only-list "$1" . </dev/null && exit 0

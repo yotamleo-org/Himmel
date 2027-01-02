@@ -84,7 +84,7 @@ Bash(rtk git stash drop*)
 Bash(rtk git stash clear*)
 ```
 
-`permissions.allow` has 142 entries; read them in `.claude/settings.json`.
+`permissions.allow` has 141 entries; read them in `.claude/settings.json`.
 <!-- END GENERATED permissions -->
 
 ---
@@ -153,7 +153,7 @@ _Generated from `marketplace/.claude-plugin/marketplace.json`, `scripts/lanes/pl
 | `himmel-ops` | Harness-meta operational skills for himmel. | in this repo: `marketplace/plugins/himmel-ops/` | ALWAYS (floor) | all |
 | `humanizer` | One opt-in skill from blader/humanizer, pinned at a32f24407364c74c812b43c15926d638bee1e072 (/humanizer: rewrite AI-sounding prose). disable-model-invocation; no hooks, agents or scripts. | in this repo: `marketplace/plugins/humanizer/` | ON-DEMAND | none |
 | `impeccable` | Design fluency for frontend work: 1 skill with 23 commands and 4 agents. | `pbakaus/impeccable` tag `skill-v4.13.2`, path `plugin` | ON-DEMAND | `creative`, `design` |
-| `lean-skills` | The subset of upstream skills himmel actually invokes, copied bar the local changes VENDORED.md records, so a session lists 14 skills instead of the 26 that superpowers@claude-plugins-official and mattpocock-skills@claude-plugins-official bring between them. | in this repo: `marketplace/plugins/lean-skills/` | ALWAYS (base), dropped in `chief`, `chief-relay`, `code`, `code-ui`, `console-judge`, `readiness`, `release-manager`, `signer`, `t3-relay`, `worker-eval` | all |
+| `lean-skills` | The subset of upstream skills himmel actually invokes, copied bar the local changes VENDORED.md records, so a session lists 14 skills instead of the 26 that superpowers@claude-plugins-official and mattpocock-skills@claude-plugins-official bring between them. | in this repo: `marketplace/plugins/lean-skills/` | ALWAYS (base), dropped in `chief`, `chief-relay`, `code`, `code-ui`, `console-judge`, `lane-review`, `readiness`, `release-manager`, `signer`, `t3-relay`, `worker-eval` | all |
 | `lottie-motion-design` | LottieFiles motion-design skill. | `lottiefiles/motion-design-skill` sha `d77a9fc8cb` | ON-DEMAND | `creative`, `design-motion` |
 | `luna-correlate` | Offline health-factor correlation MCP (Posture A). | in this repo: `marketplace/plugins/luna-correlate/` | ON-DEMAND | none |
 | `motion-lexicon` | Motion vocabulary skill (feeling to recipe); complements the emil skills. | `Ryan-yang125/motion-lexicon` tag `v6.0.0` | ON-DEMAND | `creative`, `design-motion` |
@@ -540,7 +540,6 @@ _Generated from `marketplace/plugins/himmel-ops/commands/*.md` by `scripts/docs/
 | Command | Arguments | What it does |
 |---------|-----------|--------------|
 | `/chief` | `new\|start\|recover\|next [--doc <path>] [--bucket <slug>] [--name <slug>] [--dry-run] [--model <m>] [--project <dir>]` | Any repo; start or recover a chief from its handover page. Use when asked to run, start, or hand over a chief session. |
-| `/cloud-route` | `HIMMEL-<n> [HIMMEL-<n> ...]` | Pick tickets for the cloud lane. |
 | `/fanout` | `[work items, one per line or a numbered list]` | Fan out work to lanes by type. |
 | `/himmel-doctor` |  | Diagnose the health of a himmel install. Use when hooks, lanes or plugins misbehave. |
 | `/himmel-report` |  | Report a wrong himmel refusal or review point. |
@@ -759,7 +758,7 @@ _Generated from `scripts/lanes/plugin-profiles.json` by `scripts/docs/gen-toolin
 | Profile | Members | Notes (the registry's own comment) |
 |---------|---------|------------------------------------|
 | `code` | `typescript-lsp@claude-plugins-official`, `pyright-lsp@claude-plugins-official`, `code-simplifier@claude-plugins-official` | opt-in code kit (resource-map): language servers (typescript-lsp, pyright-lsp: the server binary must exist on the machine) plus code-simplifier, ~0.2k listing in all. Stacks on base only. Compose per task with `--profile worker-impl,code`. The CLIs of this kit (ast-grep, shfmt, bats) are not plugins: scripts/machine-setup/install-code-kit-clis.sh. No other profile enables these. |
-| `code-ui` | `playwright@claude-plugins-official` | opt-in code kit, UI add-on: the playwright MCP (est 3-5k of tool schemas, unmeasured) is the one meaningful delta of the kit, so it is its own profile rather than part of `code`. Compose with `--profile lane-impl,code-ui` for browser-driven e2e. |
+| `code-ui` | `playwright@claude-plugins-official` | opt-in code kit, UI add-on: the playwright MCP (est 3-5k of tool schemas, unmeasured) is the one meaningful delta of the kit, so it is its own profile rather than part of `code`. For browser-driven e2e use `worker-e2e`: combined with a profile that has its own server list, this one loses its browser server. |
 <!-- END GENERATED kit-profiles -->
 
 CLI tools of the code kit (0 listing tokens, not plugins), installed by
@@ -813,7 +812,7 @@ changing which config dir loads, so hooks are unaffected).
   class).
 - `profiles` — `operator` (`null` sentinel: full `~/.claude`, never injected),
   `user` (adopter set), `lane-impl` (impl workers: floor +
-  `lean-skills`), `lane-review` (automated review-only, same lean set),
+  `lean-skills`), `lane-review` (automated review-only: the floor),
   `lane-content` (impl + `obsidian-triage`), `telegram`
   (the Telegram bridge's lean set + `mcpServers: ["qmd"]`
   allowlist — see [lane-calibration.md](internals/lane-calibration.md#plugin-profiles-lane-impl-is-not-the-chief-profile)),
@@ -1185,6 +1184,10 @@ signalled it. The runner and the scheduler are two scripts.
   concurrency proof — nothing exercised reads racing the writes. It is the
   basis for not fencing today; if a fence is ever needed it belongs in the
   runner, not the scheduler. Hermetic test `test-qmd-reindex.sh` (stubs qmd).
+  It also remembers how many documents each collection had. One that had 20 or
+  more and now has less than half is named in the log, in every search of it, at
+  session start and by `/himmel-doctor`. Bring the files back and refresh, or, if
+  the drop is intended, run `bash scripts/luna/qmd-reindex.sh --accept-sizes`.
 - `scripts/luna/qmd-cadence.sh` — the scheduler that arms it. Deterministic-script
   shape (NOT a pipeline-cadence job): no claude session, no
   NUL stdin, no `--settings` fragment, so the Claude invocation billing rule does not apply at all.

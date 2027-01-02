@@ -110,7 +110,7 @@ out="$(run resolve claudeAgent cheap)"; [ "$?" = 0 ] && [ "$out" = "claude-sonne
 out="$(run resolve claudeAgent_console-judge mid)"; [ "$?" = 0 ] && [ "$out" = "claude-opus-5-6 high" ] && pass "resolve claudeAgent_* mid" || fail "resolve claudeAgent_* mid ($out)"
 out="$(run resolve claudeAgent top)"; [ "$?" = 0 ] && [ "$out" = "claude-fable-5-2 high" ] && pass "resolve claudeAgent top" || fail "resolve claudeAgent top ($out)"
 run resolve codex cheap >/dev/null; [ "$?" = 2 ] && pass "unranked codex cheap refused" || fail "codex cheap not refused"
-out="$(run resolve codex mid)"; [ "$?" = 0 ] && [ "$out" = "gpt-6.3-astra high" ] && pass "resolve codex mid" || fail "resolve codex mid ($out)"
+out="$(run resolve codex mid)"; [ "$?" = 0 ] && [ "$out" = "gpt-6.2-sol high" ] && pass "resolve codex mid" || fail "resolve codex mid ($out)"
 out="$(run resolve codex top)"; [ "$?" = 0 ] && [ "$out" = "gpt-6.3-astra xhigh" ] && pass "resolve codex top" || fail "resolve codex top ($out)"
 out="$(cd "$HERE/../../.." && node --input-type=module -e "import { effectiveJudgeClass } from './scripts/lib/judge-calibration.mjs'; console.log(String(effectiveJudgeClass('codex','gpt-6.2-sol','high')));" 2>&1)"
 [ "$out" = "deep" ] && pass "effectiveJudgeClass(codex, gpt-6.2-sol, high) is deep" || fail "effectiveJudgeClass(codex, gpt-6.2-sol, high) = [$out]"

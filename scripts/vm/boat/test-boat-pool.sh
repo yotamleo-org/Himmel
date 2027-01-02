@@ -592,8 +592,8 @@ no word on the invoice|del(.keepGoing.enabled)|extra-starts-not-wallet
 the provider is on fail|.keepGoing.mode = "fail"|extra-starts-not-wallet
 a balance above the recorded one|.wallet.balanceDollars = 9|wallet-changed
 no balance|del(.wallet)|missing-counter
-an empty wallet and a paid start|. + {nextStartDollars: 0.5, wallet: {balanceDollars: 0}}|wallet-empty
-a price above the balance|.nextStartDollars = 6|wallet-empty
+an empty wallet and a paid start|. + {nextStartDollars: 0.5, wallet: {balanceDollars: 0}}|starts-used-up: the included starts are used, and the wallet does not cover a paid start
+a price above the balance|.nextStartDollars = 6|starts-used-up: the included starts are used, and the wallet does not cover a paid start
 no price|del(.nextStartDollars)|next-start-paid
 no limits with the wallet|del(.startLimitsWithWallet) + {nextStartDollars: 0.5}|missing-counter
 the day of a free start is full|.starts.day.used = 200|remote-window-day
@@ -1550,8 +1550,9 @@ SH
     mkdir "$CASE/gitbin"
     cat >"$CASE/gitbin/git" <<SH
 #!/usr/bin/env bash
-case " \$* " in *" fetch "*) "$(command -v git)" config --get-regexp '^(http|credential)' >>"$CASE/logins"; echo fetch >>"$CASE/logins" ;; esac
-exec "$(command -v git)" "\${@/#https:\/\/github.com\/acme\/widgets.git/$CASE/public}"
+case " \$* " in *" fetch "*) "$(command -v git)" config --get-regexp '^(http|credential)' >>"$CASE/logins"; echo fetch >>"$CASE/logins"
+    exec "$(command -v git)" "\${@/#https:\/\/github.com\/acme\/widgets.git/$CASE/public}" ;; esac
+exec "$(command -v git)" "\$@"
 SH
     chmod +x "$CASE/gitbin/git"
     wrap_boat <<SH
@@ -1567,6 +1568,10 @@ SH
     check "a fresh sandbox: the fetch sees no login the machine holds" test "$(cat "$CASE/logins" 2>/dev/null)" = fetch
     check "a fresh sandbox: only the file that differs is sent" test "$(sent)" = a.txt
     seeded="$(tree_of bx_fake1)"
+    run -- git remote get-url origin
+    check "the copy names the public repository as its origin" printed https://github.com/acme/widgets.git
+    run -- git push origin HEAD:refs/heads/made-up
+    check "a push from the copy goes nowhere" said "'no-push' does not appear to be a git repository"
     jq '.sandboxes[].worktree = ""' "$CASE/pool/shared/pool.json" >"$CASE/pool.tmp" && mv "$CASE/pool.tmp" "$CASE/pool/shared/pool.json"
     rm "$CASE/public"
     : >"$F/pushed.log"
@@ -1581,6 +1586,8 @@ SH
     run -- cat a.txt
     check "an address with more than owner and name: the run passes" printed changed
     check "an address with more than owner and name: it is not sent to the machine" bash -c '! grep -qF made-up "$0"' "$F/calls.log"
+    run -- sh -c 'test -z "$(git remote)"'
+    check "an address with more than owner and name: the copy has no origin" rc_is 0
 
     two_trees "unlike-$1"
     run -- true
@@ -2527,8 +2534,8 @@ SH
     done <<'ROWS'
 the invoice is on|.keepGoing.enabled = true|extra-starts-not-wallet
 the provider is on fail|.keepGoing.mode = "fail"|extra-starts-not-wallet
-an empty wallet|.wallet.balanceDollars = 0|wallet-empty
-a price above the balance|.nextStartDollars = 6|wallet-empty
+an empty wallet|.wallet.balanceDollars = 0|starts-used-up: the included starts are used, and the wallet does not cover a paid start
+a price above the balance|.nextStartDollars = 6|starts-used-up: the included starts are used, and the wallet does not cover a paid start
 a balance above the recorded one|.wallet.balanceDollars = 9|wallet-changed
 no balance|del(.wallet.balanceDollars)|missing-counter
 no price|del(.nextStartDollars)|next-start-paid
@@ -3190,7 +3197,7 @@ warm_rows() {
 }
 
 second_service() {
-    local PATH="$PATH" head why tree commit ticket=123 later=456 unpublished real_git real_tar
+    local PATH="$PATH" head why tree commit ticket=123 later=456 unpublished real_git real_tar uses uses_n
     new_case second
     real_git=$(command -v git)
     real_tar=$(command -v tar)
@@ -3234,13 +3241,13 @@ insta_may() {
 }
 POLICY
     jq -n --arg policy "$CASE/policy" '{kind:"instabox",atOnce:3,startsPerDay:7,org:"demo",snapshot:"clean",
-        repository:"https://github.com/example/project",policyDir:$policy}' >"$CASE/entry"
+        repository:"https://github.com/example/project",policyDir:$policy,maxCredit:50}' >"$CASE/entry"
     places() {
         jq -n --slurpfile e "$CASE/entry" '{vm:{places:[$ARGS.positional[]
             | if . == "instabox" then $e[0] else {kind:., atOnce:12, startsPerDay:60} end]}}' --args "$@" >"$CASE/home/.himmel/config.json"
     }
     places boat instabox
-    jq -n '{org:{id:"demo"}, machines:0, limits:{maxMachines:4}, cost:{autoTopUp:false, allowanceUSD:4, creditsUSD:6, costUSD:1, extraStartsUSD:0, overageUSD:0, starts:{enforced:true, extraMonthUSD:0, nextStartUSD:0, extraStarts:"fail",
+    jq -n '{org:{id:"demo"}, machines:0, limits:{maxMachines:4}, cost:{allowanceUSD:4, creditsUSD:6, creditsUsedUSD:0, costUSD:1, extraStartsUSD:0, overageUSD:0, starts:{enforced:true, extraMonthUSD:0, nextStartUSD:0, extraStarts:"fail",
         windows:[("day","hour","minute") | {window:., used:1, included:8}]}}}' >"$F/usage"
     echo '{"limits":{"spendCapUSD":9}}' >"$F/workspace"
     run -- bash scripts/t/test-ok.sh
@@ -3248,8 +3255,25 @@ POLICY
     check "second service: one result" printed ok-suite
     check "second service: exact head and machine" said "provider=instabox machine=pool-"
     check "second service: exact commit" said "commit=$head exit=0"
+    uses="$CASE/pool/uses.jsonl"
+    used_by() {
+        jq -se --arg head "$head" --arg service "$1" --argjson exit "$2" 'last | .service == $service and .pool == "shared"
+            and (.ticket | endswith("-123")) and (.branch | endswith("-123-test")) and .commit == $head and .exit == $exit
+            and .minutes == 0 and .began == .ended and (.machine | startswith(if $service == "boat" then "bx_fake" else "pool-123-" end))' "$uses"
+    }
+    check "who used it: InstaBox" used_by instabox 0
     check "second service: server expiry and neither kind of secret" grep -qE '^create .*--delete-after [0-9]+[ms] .*--no-vault --secrets none' "$F/second"
     check "second service: deleted" grep -q '^rm ' "$F/second"
+    copy_origin() {
+        check "second service, $1: the copy names the public repository as its origin" \
+            test "$(git -C "$2" config remote.origin.url)" = https://github.com/example/project
+        git -C "$2" push origin HEAD:refs/heads/made-up >"$CASE/push.out" 2>&1
+        check "second service, $1: a push from the copy goes nowhere" grep -q "'no-push' does not appear to be a git repository" "$CASE/push.out"
+    }
+    GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="url.$WT.insteadOf" GIT_CONFIG_VALUE_0=https://github.com/example/project \
+        sh "$F/copy" "$CASE/copy" https://github.com/example/project "$head" >/dev/null 2>&1
+    check "second service, public commit: the copy holds it" test "$(git -C "$CASE/copy" rev-parse HEAD)" = "$head"
+    copy_origin "public commit" "$CASE/copy"
     check "second service: Boat has no start" calls_are new 0
     cp "$F/limits.json" "$CASE/limits.kept"
     cp "$CASE/evidence/gates/oc1.json" "$CASE/oc1.kept"
@@ -3259,10 +3283,10 @@ POLICY
     run --max-starts-per-day place -- true
     check "included starts used: the second service runs it" said "provider=instabox"
     check "included starts used: the refusal is named" said "admission refused: included-starts-used"
-    fake '.nextStartDollars = 6'
+    fake '.nextStartDollars = 6 | .startWindowFull = {window: "day", limit: 924, freesAt: "2027-01-02T04:04:32.830Z"}'
     run -- true
     check "the wallet is empty: the second service runs it" said "provider=instabox"
-    check "the wallet is empty: the refusal is named" said "admission refused: wallet-empty"
+    check "the wallet is empty: the refusal is named" said "admission refused: starts-used-up: all 924 included starts of the last 24 hours are used, the next one frees at 2027-01-02 04:04:32 UTC, and the wallet does not cover a paid start"
     check "the second service: its start is announced before it is there" test "$(grep -oE '^boat-pool: (starting|started) instabox' "$CASE/err" | paste -sd ' ' -)" = "boat-pool: starting instabox boat-pool: started instabox"
     cp "$CASE/oc1.kept" "$CASE/evidence/gates/oc1.json"
     cp "$CASE/limits.kept" "$F/limits.json"
@@ -3333,7 +3357,7 @@ POLICY
         jq "$why" "$F/free" >"$F/usage"
         run -- true
         check "no prepaid money: $why" rc_is 125
-        check "no prepaid money: reason" said "no prepaid money left"
+        check "no prepaid money: reason" said "no money left on the plan"
     done
     jq '.cost.costUSD = 7.5' "$F/free" >"$F/usage"
     cp "$F/second" "$CASE/second.kept"
@@ -3361,20 +3385,43 @@ POLICY
         run -- true
         check "used credit is counted once: $why" said "provider=instabox"
     done
-    for why in '.cost.autoTopUp = true' 'del(.cost.autoTopUp)' '.cost.autoTopUp = "false"'; do
+    jq '.cost.remainingUSD = null' "$F/free" >"$F/usage"
+    run -- true
+    check "no figure for the spend cap: runs" said "provider=instabox"
+    jq '.cost.remainingUSD = 2.5' "$F/free" >"$F/usage"
+    run -- true
+    check "the spend cap leaves enough: runs" said "provider=instabox"
+    for why in '.cost.remainingUSD = 2' '.cost.remainingUSD = "9"' '.cost.remainingUSD = false' '.cost.remainingUSD = 2.1 | .cost.extraStartsUSD = 0 | .cost.starts.extraMonthUSD = 0.15'; do
         jq "$why" "$F/free" >"$F/usage"
         run -- true
-        check "no maxCredit, top-up not off: $why" rc_is 125
-        check "no maxCredit, top-up not off: names the setting" said "set maxCredit"
+        check "the spend cap is near or unreadable: $why" rc_is 125
+        check "the spend cap is near or unreadable: reason" said "under the spend cap"
     done
-    cp "$CASE/entry" "$CASE/entry.plain"
+    jq 'del(.maxCredit)' "$CASE/entry" >"$CASE/entry.plain"
+    cp "$CASE/entry.plain" "$CASE/entry"
+    places boat instabox
+    for why in . '.cost.creditsUSD = 0' "$pay"; do
+        jq "$why" "$F/free" >"$F/usage"
+        run -- true
+        check "no maxCredit, the plan has room: runs: $why" said "provider=instabox"
+    done
+    for why in '.cost.costUSD = 2' '.cost.costUSD = 7.5' "$pay | .cost.costUSD = 6 | .cost.overageUSD = 2" '.cost.costUSD = 4 | .cost.remainingUSD = 9' \
+        '.cost.costUSD = 4 | .cost.creditsUSD = 0' '.cost.costUSD = 4 | .cost.remainingUSD = 1'; do
+        jq "$why" "$F/free" >"$F/usage"
+        run -- true
+        check "no maxCredit, the plan is used up, bought credit is there: $why" rc_is 125
+        check "no maxCredit, the plan is used up: names the setting" said "bought credit is used only when maxCredit is set"
+    done
+    jq 'del(.cost.costUSD)' "$F/free" >"$F/usage"
+    run -- true
+    check "no maxCredit, the cost cannot be read: refused" rc_is 125
     jq '.maxCredit = 10' "$CASE/entry.plain" >"$CASE/entry"
     places boat instabox
-    jq '.cost.autoTopUp = true | .cost.creditsUsedUSD = 7' "$F/free" >"$F/usage"
+    jq '.cost.creditsUsedUSD = 7' "$F/free" >"$F/usage"
     run -- true
     check "credit used under maxCredit: runs" said "provider=instabox"
     for why in '.cost.creditsUsedUSD = 8' 'del(.cost.creditsUsedUSD)' '.cost.creditsUsedUSD = "0"'; do
-        jq ".cost.autoTopUp = false | .cost.creditsUsedUSD = 0 | $why" "$F/free" >"$F/usage"
+        jq ".cost.creditsUsedUSD = 0 | $why" "$F/free" >"$F/usage"
         run -- true
         check "maxCredit reached or unreadable: $why" rc_is 125
         check "maxCredit reached or unreadable: reason" said "reaches maxCredit"
@@ -3388,7 +3435,7 @@ POLICY
     check "the next start would pass maxCredit: reason" said "reaches maxCredit"
     jq '.maxCredit = 50' "$CASE/entry.plain" >"$CASE/entry"
     places boat instabox
-    jq '.cost = {allowanceUSD: 100, costUSD: 0.9, creditRemainingUSD: 99.1, overageUSD: 0, creditsUSD: 0, creditsUsedUSD: 9.86, autoTopUp: true,
+    jq '.cost = {allowanceUSD: 100, costUSD: 0.9, creditRemainingUSD: 99.1, overageUSD: 0, creditsUSD: 0, creditsUsedUSD: 9.86, remainingUSD: 100.1,
         starts: (.cost.starts + {extraStarts: "pay", nextStartUSD: 0, extraStartUSD: 0.05, extraDayCapUSD: 15, extraMonthUSD: 0})}' "$F/free" >"$F/plan"
     cp "$F/plan" "$F/usage"
     run -- true
@@ -3398,7 +3445,7 @@ POLICY
         jq "$why" "$F/plan" >"$F/usage"
         run -- true
         check "on the plan: $why" rc_is 125
-        check "on the plan: reason" said "no prepaid money left"
+        check "on the plan: reason" said "no money left on the plan"
     done
     jq '.cost.starts.windows[1].used = 8' "$F/plan" >"$F/usage"
     run -- true
@@ -3420,21 +3467,45 @@ POLICY
     run -- true
     check "unclear second start: no run" rc_is 125
     check "unclear second start: no retry" said "no retry"
-    check "unclear second start: deleted by name" grep -qE '^rm pool-123-[0-9a-f]{20} --yes$' "$F/second"
+    check "unclear second start: deleted by name" grep -qE '^rm pool-123-[0-9a-f]{20} --yes --json$' "$F/second"
     rm "$F/unclear"
     cp "$F/second" "$CASE/second.kept"
     : >"$F/second"
     touch "$F/starting"
     run -- true
     check "a machine that is not running: no run" rc_is 125
-    check "a machine that is not running: deleted" grep -qx 'rm i_demo --yes' "$F/second"
+    check "a machine that is not running: deleted" grep -qx 'rm i_demo --yes --json' "$F/second"
     rm "$F/starting"
     : >"$F/second"
     touch "$F/failed"
     run -- true
     check "a create that fails: no run" rc_is 125
-    check "a create that fails: its machine is deleted by name" grep -qE '^rm pool-[^ ]+ --yes$' "$F/second"
+    check "a create that fails: its machine is deleted by name" grep -qE '^rm pool-[^ ]+ --yes --json$' "$F/second"
     rm "$F/failed"
+    : >"$F/second"
+    cp "$CASE/clock" "$CASE/clock.kept"
+    touch "$F/refused"
+    echo 2 >"$F/busy"
+    run -- true
+    check "a wait that is refused for long: no run" rc_is 125
+    check "a wait that is refused for long: given up after some time" test "$(grep -c '^wait ' "$F/second")" = 31
+    check "a delete while the start still runs: asked again until it works" test "$(grep -c '^rm i_demo ' "$F/second")" = 3
+    check "a delete that works in the end: no complaint" not_said "cannot delete"
+    : >"$F/second"
+    echo 1000 >"$F/busy"
+    run -- true
+    check "a delete that never works: said" said "cannot delete i_demo; server expiry still applies"
+    rm "$F/refused" "$F/busy"
+    : >"$F/second"
+    echo 2 >"$F/crowd"
+    (LOG=held- run -- true; exit "$rc") &
+    run -- true
+    check "two starts at once: the first runs" rc_is 0
+    wait $!
+    check "two starts at once: the second runs" test "$?" = 0
+    check "two starts at once: neither waits until the other machine runs" test ! -e "$F/alone"
+    rm -f "$F/crowd" "$F/alone"
+    mv "$CASE/clock.kept" "$CASE/clock"
     cp "$CASE/second.kept" "$F/second"
     touch "$F/no-copy"
     run -- true
@@ -3453,6 +3524,7 @@ POLICY
     (cd "$WT" && payload -- bash keeper.sh && exit "$rc")
     rc=$?
     check "public pack: the upload caller gets a result" rc_is 0
+    check "who used it: an upload check" used_by instabox 0
     check "public pack: Boat framing" jq -e '.stdout == "ok-suite\n" and .exitCode == 0' "$CASE/out"
     check "public pack: service in lease" grep -q "^boat-pool: started instabox-pool-$ticket-" "$CASE/err"
     check "public pack: copy arrived" grep -q 'tree.pack' "$F/received"
@@ -3477,6 +3549,17 @@ POLICY
     check "Boat red stays red" rc_is 7
     check "Boat red: actual service" said "provider=boat machine=bx_fake"
     check "Boat red: no second service" test "$(grep -c '^create ' "$F/second")" = 5
+    check "who used it: Boat, a red run" used_by boat 7
+    uses_n=$(wc -l <"$uses")
+    run -- true
+    check "who used it: one line for one run" test "$(wc -l <"$uses")" = $((uses_n + 1))
+    mv "$uses" "$uses.kept"
+    mkdir "$uses"
+    run -- true
+    check "who used it: a file that cannot be written changes nothing" rc_is 0
+    check "who used it: it is said" said "cannot write who used"
+    rmdir "$uses"
+    mv "$uses.kept" "$uses"
     rm "$CASE/payload/tree.pack"
     git -C "$REPO_ROOT" log -1 --format=head=%H >"$CASE/payload/meta"
     cp "$REPO_ROOT/scripts/lib/canon-path.sh" "$REPO_ROOT/scripts/lib/test-canon-path.sh" "$CASE/payload/"
@@ -3630,7 +3713,7 @@ POLICY
         rc=$?
         check "a refused start, the list is $why: no retry" said "no retry"
         check "a refused start, the list is $why: Boat does not run it" not_said "provider=boat"
-        check "a refused start, the list is $why: deleted by name" grep -qE '^rm pool-[^ ]+ --yes$' "$F/second"
+        check "a refused start, the list is $why: deleted by name" grep -qE '^rm pool-[^ ]+ --yes --json$' "$F/second"
     done
     echo gone >"$F/limited"
     for why in "shows a free start again" "cannot be read" "cannot be read, and the refusal names the day"; do
@@ -3644,6 +3727,16 @@ POLICY
         check "a refused start, the usage $why: Boat takes it" said "provider=boat machine=bx_fake"
         check "a refused start, the usage $why: reason" said "$reason"
     done
+    places instabox
+    cp "$F/free" "$F/usage"
+    : >"$F/second"
+    uses_n=$(wc -l <"$CASE/pool/uses.jsonl")
+    (cd "$WT" && payload --pool first -- bash test-canon-path.sh && exit "$rc")
+    rc=$?
+    check "a refused start and no other service: no run" rc_is 125
+    check "a refused start and no other service: InstaBox was asked" test "$(grep -c '^create ' "$F/second")" = 1
+    check "who used it: no line for a run that got no machine" test "$(wc -l <"$CASE/pool/uses.jsonl")" = "$uses_n"
+    places instabox boat
     rm "$F/limited" "$F/after" "$F/message"
     cp "$F/free" "$F/usage"
     : >"$F/second"
@@ -3879,11 +3972,42 @@ SH
     check "InstaBox alone: actual service" said "provider=instabox"
     pool acquire --billed --pool alone
     check "InstaBox alone: no warm-up" rc_is 2
-    : >"$F/received"
+    rm -f "$F/received"
     run --pool alone -- true
     check "InstaBox alone: an unpublished worktree head runs" said "commit=$unpublished exit=0"
-    check "InstaBox alone: its committed tree was sent" grep -qx './a.txt' "$F/received"
+    arrived() {
+        rm -rf "$CASE/sent"
+        sed "s|/data/home/pool-[a-z0-9-]*|$CASE/sent|g" "$F/copy" >"$CASE/copy.sh"
+        GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="url.file://$WT.insteadOf" GIT_CONFIG_VALUE_0=https://github.com/example/project \
+            sh "$CASE/copy.sh" <"$F/received.pack" >/dev/null 2>&1 &&
+            [ "$(git -C "$CASE/sent" rev-parse "HEAD^{tree}")" = "$(git -C "$WT" rev-parse "HEAD^{tree}")" ]
+    }
+    not_sent() { ! git -C "$CASE/sent" cat-file -e "$1" 2>/dev/null; }
+    check "InstaBox alone: its committed tree was sent" arrived
+    copy_origin "sent commit" "$CASE/sent"
+    check "InstaBox alone: the public commit under it comes from GitHub" test "$(git -C "$CASE/sent" rev-parse HEAD^)" = "$(git -C "$WT" merge-base "$head" HEAD)"
+    check "InstaBox alone: only the change was sent, not the whole tree" test ! -e "$F/received"
+    check "InstaBox alone: no commit of its own was sent" not_sent "$unpublished"
+    other_tree() {
+        rm -rf "$CASE/sent"
+        sed "s/--detach [0-9a-f]*/--detach $head/" "$CASE/copy.sh" >"$CASE/other.sh"
+        ! GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="url.file://$WT.insteadOf" GIT_CONFIG_VALUE_0=https://github.com/example/project \
+            sh "$CASE/other.sh" <"$F/received.pack" >/dev/null 2>&1 && [ "$(git -C "$CASE/sent" rev-parse HEAD)" = "$head" ]
+    }
+    check "InstaBox alone: another tree than the scanned one ends the copy" other_tree
+    no_github() {
+        rm -rf "$CASE/sent"
+        [ "$(GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="url.file://$CASE/nowhere.insteadOf" GIT_CONFIG_VALUE_0=https://github.com/example/project \
+            sh "$CASE/copy.sh" <"$F/received.pack" 2>/dev/null)" = no-github ]
+    }
+    check "InstaBox alone: a machine that gets nothing from GitHub says so" no_github
     check "InstaBox alone: two starts" test "$(grep -c '^create ' "$F/second")" = 2
+    touch "$F/no-github"
+    run --pool alone -- true
+    check "InstaBox alone, GitHub does not answer: no result" rc_is 125
+    check "InstaBox alone, GitHub does not answer: the cause is named" said "could not get the public commit $head from GitHub"
+    check "InstaBox alone, GitHub does not answer: the job never started" test "$(grep -c -- --background "$F/second")" = 2
+    rm "$F/no-github"
     git -C "$WT" update-ref refs/remotes/origin/main HEAD
     : >"$CASE/policy/seen"
     run --pool alone -- true
@@ -3997,7 +4121,7 @@ SH
     touch "$F/signal"
     run --pool alone -- true
     check "stopped during the start: the signal's code" rc_is 143
-    check "stopped during the start: the machine is deleted by name" grep -qE '^rm pool-123-[0-9a-f]{20} --yes$' "$F/second"
+    check "stopped during the start: the machine is deleted by name" grep -qE '^rm pool-123-[0-9a-f]{20} --yes --json$' "$F/second"
     rm "$F/signal"
     echo 124 >"$F/exit"
 
@@ -4008,10 +4132,10 @@ SH
     rm "$F/exit"
     echo a.txt:planted:1 >"$WT/.gitleaksignore"
     git -C "$WT" add .gitleaksignore && git -C "$WT" -c user.name=t -c user.email=t@localhost commit -qm ignore || exit 1
-    : >"$F/received"
     run --pool alone -- true
     check "branch ignore file, no finding: sent" rc_is 0
-    check "branch ignore file, no finding: the tree goes whole" grep -qx './.gitleaksignore' "$F/received"
+    check "branch ignore file, no finding: the tree arrives whole" arrived
+    check "branch ignore file, no finding: with the ignore file" git -C "$CASE/sent" cat-file -e HEAD:.gitleaksignore
     rm -r "$CASE/pool/scans"
     echo dir >"$CASE/home/finding"
     run --pool alone -- true
@@ -4042,12 +4166,30 @@ SH
         check "unpublished guard file, word '$why': refused" rc_is 125
         check "unpublished guard file, word '$why': reason" said "unpublished change to guard or trust files"
     done
+    : >"$F/second"
+    pool lint-machine --billed --worktree "$WT"
+    check "unpublished guard file: no machine for ShellCheck" test "$rc:$(cat "$F/second")" = 125:
     git -C "$WT" reset -q --hard "$head"
     echo probe >"$WT/probe.txt"
     git -C "$WT" add -A && git -C "$WT" -c user.name=t -c user.email=t@localhost commit -qm probe || exit 1
     EXTRA_ENV="GUARD_CHANGE=open" run --pool word -- true
     check "an ordinary unpublished change still runs there" said "provider=instabox"
     check "the caller's word reaches the policy" grep -qx open "$CASE/policy/word"
+    : >"$F/second"
+    pool lint-machine --billed --worktree "$WT"
+    check "a machine for ShellCheck: started and named, with the commit that may go there" test "$rc:$(cat "$CASE/out")" = "0:i_demo $(git -C "$WT" rev-parse HEAD)"
+    check "a machine for ShellCheck: it ends by itself" grep -qE '^create .*--delete-after 12m .*--no-vault --secrets none' "$F/second"
+    check "a machine for ShellCheck: it is left running" test "$(grep -c '^rm ' "$F/second")" = 0
+    echo i_demo >"$F/there"
+    : >"$F/second"
+    pool lint-machine --billed --worktree "$WT"
+    check "the next one for ShellCheck: the same machine, and no start" test "$rc:$(cat "$CASE/out"):$(grep -c '^create ' "$F/second")" = "0:i_demo $(git -C "$WT" rev-parse HEAD):0"
+    rm "$F/there"
+    : >"$F/starting"
+    : >"$F/second"
+    pool lint-machine --billed --worktree "$WT"
+    check "a machine for ShellCheck that does not come up: refused and deleted" test "$rc:$(grep -c '^rm shellcheck-' "$F/second")" = 125:1
+    rm "$F/starting"
     git -C "$WT" reset -q --hard "$head"
     mkdir -p "$WT/scripts/ci" && echo '^listed/' >"$WT/scripts/ci/ci-trust-paths.txt"
     git -C "$WT" add -A && git -C "$WT" -c user.name=t -c user.email=t@localhost commit -qm list || exit 1

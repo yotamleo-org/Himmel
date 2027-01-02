@@ -78,9 +78,15 @@ p4bk="$(jq -r '.pre.backup' <<< "$row")"
 row="$(prov_row "$p4led/provenance.jsonl" /scripts/hooks/block-edit-on-main.sh)"
 [ "$(jq -r '[.op,.pre.state,.class]|join(",")' <<< "$row")" = "create,absent,code" ] \
   || fail "S4: a copy into a clean target must be a create row: $row"
-p4rows=126; command -v codex >/dev/null 2>&1 && p4rows=125
+listed() { awk -v list="$1" '$0 == list "=(" { f = 1; next } f && /^\)/ { exit } f { n++ } END { print n + 0 }' "$adopt"; }
+skills=("$repo_root"/templates/project-skills/*/SKILL.md)
+p4rows=$(($(listed PORTABLE_FILES) + 2 * ${#skills[@]} + 2))
+if command -v codex >/dev/null 2>&1; then
+  p4rows=$((p4rows - 1))
+  if command -v node >/dev/null 2>&1; then p4rows=$((p4rows + $(listed CODEX_FILES))); fi
+fi
 [ "$(jq -sr '[.[]|select(.kind=="file" and .manifest_row=="adopter-scripts")]|length' "$p4led/provenance.jsonl")" = "$p4rows" ] \
-  || fail "S4: expected $p4rows file rows (124 portable entries, the trust policy seed, and the Claude-only overlay seed when no codex CLI is on PATH)"
+  || fail "S4: expected $p4rows file rows (the list in adopt.sh, each skill in two places, the trust policy seed, and the Codex files with codex and node on PATH or the Claude-only overlay seed without codex)"
 echo "ok: S4 copy_portable records create + replace rows; the user's bytes and mode are backed up"
 
 p4bk_count="$(find "$p4led/provenance-backups" -type f | wc -l | tr -d ' ')"
@@ -149,6 +155,11 @@ grepq "$out" 'would replace scripts/worktree.sh (backed up to ' \
   || fail "--dry-run must say 'would replace X (backed up to ...)': $out"
 [ "$(prov_sha "$p6proj/scripts/worktree.sh")" = "$p6sha" ] || fail "--dry-run changed the file"
 echo "ok: --dry-run reports would-replace"
+rm "$p6proj/scripts/worktree.sh"
+out=$(HOME="$p6home" HIMMEL_PROVENANCE_DIR="$p6led" bash "$adopt" --profile core --scope project --target "$p6proj" --dry-run 2>&1)
+grepq "$out" 'would add scripts/worktree.sh' || fail "--dry-run must name a copy that is missing: $out"
+[ ! -e "$p6proj/scripts/worktree.sh" ] || fail "--dry-run wrote the missing copy"
+echo "ok: --dry-run reports would-add"
 
 p7home="$work/p7-home"; mkdir -p "$p7home"
 p7led="$work/p7-ledger"

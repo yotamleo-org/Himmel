@@ -6,14 +6,11 @@ what keeps the whole thing safe, and which trade-offs were made on purpose. Each
 of those three structures has a diagram here; the text beside it says why the
 structure is shaped that way.
 
-These diagrams are the overview. The detailed structural diagrams (every hook
-stage, the handover layout, the fleet, the Jira seam, the observability chain)
+These diagrams are the overview. The detailed structural diagrams (the checks
+at every point, the handover layout, the fleet, the Jira seam, the observability chain)
 are in [`architecture.md`](architecture.md); the behavioural chains and every
 knob are in [`configuration.md`](configuration.md); the vocabulary is defined
 once in [`glossary.md`](glossary.md), and this page uses those terms exactly.
-Every repo path a diagram names is checked by
-`scripts/docs/check-diagram-paths.sh`, except the build artifact
-`scripts/jira/dist/index.js`, which exists only after a build.
 
 - [1. Goals and non-goals](#1-goals-and-non-goals)
 - [2. The parts](#2-the-parts)
@@ -26,33 +23,36 @@ Every repo path a diagram names is checked by
 
 ## 1. Goals and non-goals
 
-himmel is a control plane for Claude Code. A solo developer or a small team
-works with Claude every day; himmel makes the safe way of working the only easy
-way, and lets work continue while you are away. This page calls that human
-the **operator**: you describe the goal and make the calls, and the Claude
-sessions run the commands.
+himmel is a control plane for coding agents: Claude Code, Codex and others. A
+solo developer or a small team works with an agent every day; himmel makes the
+safe way of working the easy way, and lets work continue while you are away.
+This page calls that human the **operator**: you describe the goal and make the
+calls, and the agent sessions run the commands. Claude Code gets the most
+checks; what each agent gets is in
+[the install guide](setup/install.md#which-agents-are-checked-in-your-project).
 
 **Goals**
 
-- **Safety is structural.** A rule that matters is a hook, a gate or a script
-  that refuses, not a paragraph a model is asked to remember. Prose in a context
-  window is a probability; an exit code is not.
+- **Safety is structural.** A few rules that protect your data are checks that
+  refuse: secrets, the main branch, destructive commands. They are not a
+  paragraph a model is asked to remember. Everything else is a short written
+  rule, and review catches what it misses.
 - **Work survives sessions.** A session ends and the next one starts cold. The
   state of the work lives in plain markdown on disk, so a successor resumes from
   the recorded stop point instead of re-deriving it.
 - **One writer per artifact.** Several sessions run at once. Each owns one
   ticket, one worktree and one pull request; nobody edits `main`; coordination
   that can be a lock is a lock.
-- **Every change is reviewed before it merges.** Review, CI and an explicit
-  authorisation to merge are separate checks, and the merge script verifies all
-  of them itself.
+- **Every change is reviewed before it merges.** A reader and a judge look at
+  it, and the tests run on a clean machine. In Himmel's own repository GitHub
+  merges only when its required checks are green.
 - **Small always-on context.** What every session must carry is kept short;
   everything else loads on demand.
 
 **Non-goals**
 
 - It is not a general agent SDK or a memory backend: it is a control plane
-  over Claude Code's own harness, not a library for building agents. Handover state is
+  over the agent programs you already use, not a library for building agents. Handover state is
   readable markdown you can edit and diff; the search index over it is a derived
   view, rebuilt on demand.
 - It is not for workflows that commit straight to `main` by design. Most of the
@@ -70,228 +70,193 @@ The case for these goals, with the failure modes behind each, is argued in
 
 ## 2. The parts
 
-Seven things make up the system. The first four are people and sessions; the
-last three are machinery that every one of them works inside.
+Eight things make up the system. The first five are people and sessions; the
+last three are machinery they all work inside.
 
 ```mermaid
 flowchart TD
-    OP["Operator<br/>the one human: rules on open questions,<br/>usually away while the fleet runs"]
+    OP["Operator<br/>the one human: sets the goal, decides,<br/>usually away while the fleet runs"]
 
-    subgraph SESS["Claude sessions"]
-        CH["Chief<br/>owns a shift: writes briefs, dispatches,<br/>verifies reports, writes the GO file<br/>scripts/handover/chief/chief.sh<br/>scripts/handover/chief-kit/"]
-        WK["Worker<br/>one ticket · one worktree · one brief · one PR<br/>started as a T3 thread"]
-        JG["Judge<br/>clean session, one question, one verdict<br/>advisory: holds no GO and no nonce mint<br/>scripts/hooks/guard-judge-writes.sh"]
+    subgraph SESS["agent sessions"]
+        CH["Chief<br/>holds the plan, starts workers,<br/>answers their questions"]
+        WK["Worker<br/>one ticket · one worktree · one pull request<br/>runs as its own T3 Code thread"]
+        RV["Reader and judge<br/>only read the change<br/>answer with findings or none"]
     end
 
     subgraph MACH["machinery every session works inside"]
-        GR["Guardrail layer<br/>hooks before and after every tool call, git gates<br/>.claude/settings.json<br/>marketplace/plugins/himmel-ops/hooks/hooks.json<br/>.pre-commit-config.yaml"]
-        HO["Handover system<br/>plain markdown per worker, queue lock<br/>scripts/lib/handover-path.sh<br/>scripts/handover/queue-lock.sh"]
-        BK["Backends<br/>Jira on the CLI only, MCP for Confluence gaps, delegation lanes, optional Telegram bridge<br/>scripts/backends.json<br/>scripts/lanes/lanes.json"]
+        GR["Checks<br/>before a tool call, at commit,<br/>at push, on GitHub, at merge"]
+        HO["Handover system<br/>plain markdown, one lock per page<br/>scripts/lib/handover-path.sh<br/>scripts/handover/queue-lock.sh"]
+        BK["Backends<br/>Jira through a local CLI, other models for delegated work,<br/>an optional Telegram bridge<br/>scripts/backends.json<br/>scripts/lanes/lanes.json"]
     end
 
-    OP -->|"goal, rulings"| CH
-    CH -->|"brief + dispatch"| WK
-    CH -->|"one question"| JG
-    WK -->|"READY report"| CH
-    JG -->|"verdict"| CH
-    SESS -.->|"every call passes through"| GR
+    OP -->|"goal, decisions"| CH
+    CH -->|"brief"| WK
+    WK -->|"change and proof"| RV
+    RV -->|"findings or none"| WK
+    WK -->|"result, questions"| CH
+    SESS -.->|"passes through"| GR
     SESS -.->|"state read and written here"| HO
     SESS -.->|"external work goes through"| BK
 ```
 
 | Part | What it is | What it deliberately does not do |
 |---|---|---|
-| **Operator** | The one human. Rules on open questions, usually away while the fleet runs. | Does not dispatch workers or merge by hand in the normal flow. |
-| **Chief** | A persistent, operator-facing session that owns a shift. It writes briefs, dispatches workers, verifies reports and writes the GO file (merge approval). | Does no implementation itself. |
-| **Worker** | One working item: one ticket, one worktree, one brief, one PR. A worker has kinds: a work session, a relay session, a judge session. | Never merges on its own word, and never asks the operator directly. |
-| **Judge** | A clean session spawned for one question, often on a deliberately thin brief. It reads, verifies and writes one verdict. | Advisory only: it rules, the chief acts. It holds no GO and no nonce mint. |
-| **Guardrail layer** | Hooks that run before and after every tool call, plus git gates on every commit and push. | It is not a role and cannot be argued with; it is always in the room. |
-| **Handover system** | Plain-markdown state per worker, a queue lock, and a handover file that a new session picks up where the stopped one ended. | It is not a memory store that is queried instead of the source. |
-| **Backends** | A local Jira CLI preferred over an always-loaded MCP server; lanes for delegated work; an optional Telegram bridge. | They do not change who may write or merge. |
+| **Operator** | The one human. Decides open questions, usually away while the fleet runs. | Does not start workers by hand in the normal flow. |
+| **Chief** | A long-running session you talk to. It starts workers, answers their questions and brings you only the calls that need you. | Writes no code itself. |
+| **Worker** | One ticket, one worktree, one pull request. It owns the change until it is on main. | Never pushes to main and never reviews its own change. |
+| **Reader** | A session, of another model family where there is one, that reads the change for faults. | Changes nothing. |
+| **Judge** | A session that says whether the change does what the ticket asks and whether the proof shows it. | Changes nothing and merges nothing. |
+| **Checks** | Programs that refuse: before a tool call, at the commit, at the push, on GitHub and at the merge. | They cannot be talked round. They also do not judge quality; that is the review. |
+| **Handover system** | Plain-markdown state, a lock for one writer, and a page that a new session picks up where the stopped one ended. | It is not a memory store that is queried instead of the source. |
+| **Backends** | A local Jira CLI preferred over an always-loaded MCP server; other models for delegated work; an optional Telegram bridge. | They do not change who may write or merge. |
 
-Two further terms matter for fan-out. A **parallel wave** is a set of workers dispatched
-together, which is the unit that collision checks, the single-writer rule and the
-fleet cap apply to. A **dependency chain** is an ordered sequence of workers that belong
-together. A **scheduled launch** starts a session on a schedule or a signal so that a
-run can start or resume unattended, and **succession** is one chief handing
-over to the next.
+You do not need the fleet. One session in your own project works with the same
+checks, without a chief and without workers.
 
-The definitions, and who holds which authority (queue lock, GO, nonce mint), are
-in [`glossary.md`](glossary.md#who-holds-what). The diagrams of the layers, the
-handover system, the fleet and the backend seam are in
+Two further terms matter when several run. A **parallel wave** is a set of
+workers started together. A **dependency chain** is a set of workers that must
+run in order, because each needs the one before it to merge. A **scheduled
+launch** starts a session on a schedule or a signal, and **succession** is one
+chief handing over to the next.
+
+The definitions are in [`glossary.md`](glossary.md#who-holds-what). The diagrams
+of the checks, the handover system, the fleet and the backend seam are in
 [`architecture.md`](architecture.md).
 
 ---
 
 ## 3. One ticket, from file to merge
 
-This is the path a single piece of work takes. The same path is drawn as a flow
-in [`configuration.md`](configuration.md#21-the-delivery-chain-end-to-end) and
-walked as a hands-on loop in [`daily-loop.md`](daily-loop.md). This version
-names who does what and why each hand-off exists.
+This is the path of one piece of work in Himmel's own repository. What your
+project gets of it is on [How a change ships](guide/how-a-change-ships.html),
+and [`daily-loop.md`](daily-loop.md) walks both as a hands-on loop.
 
 ```mermaid
 flowchart TD
-    F["1 · File — the chief<br/>ticket in the tracker, driven through the Jira CLI<br/>scripts/jira/dist/index.js"]
-    D["2 · Dispatch — the chief<br/>brief, fresh worktree on a type/slug branch, explicit model,<br/>fresh revision token, queue lock on the worker's handover document<br/>scripts/lib/usage-preflight.sh · scripts/handover/queue-lock.sh"]
-    B["3 · Build — the worker<br/>edits on main refused; failing test first;<br/>progress recorded as markers in its handover document<br/>scripts/hooks/block-edit-on-main.sh"]
-    C["4 · Commit and push — the worker<br/>conventional commit + ticket ID; attestation trailers on the first commit;<br/>a push writes the review-owed marker<br/>scripts/hooks/check-commit-msg.sh · scripts/hooks/check-cr-before-push.sh"]
-    R["5 · Review — /pr-check, multi-agent<br/>a clean result clears the marker; only then can the PR open<br/>scripts/cr/clear-review-marker.sh"]
-    RD["6 · Ready — worker reports READY at a named head<br/>the chief re-verifies CI, threads, review ledger, trailers itself"]
-    J{"7 · does the change touch trust?<br/>hook · guard · permission · CI trust path<br/>scripts/ci/ci-trust-paths.txt"}
-    JV["a judge's independent verdict<br/>from a clean session"]
-    G["8 · GO — the chief writes the GO file<br/>signed, on disk, bound to one PR head<br/>scripts/handover/chief-kit/go.sh"]
-    M["merge script checks CI, review state and the GO file itself<br/>then squash-merges the checked head<br/>scripts/handover/merge-on-green.sh"]
-    W["9 · Wrap — the worker<br/>records the merge, releases the queue lock, stops;<br/>the chief verifies the lock is free and closes the window"]
+    F["1 · File<br/>a ticket says what should change and why"]
+    D["2 · Start<br/>one worker gets the ticket, a brief<br/>and a fresh worktree on its own branch"]
+    B["3 · Build<br/>the change, together with a test<br/>that fails before it and passes after it"]
+    S["4 · Show<br/>the worker shows that it really works,<br/>for example a recording from before and after"]
+    R["5 · Review<br/>a reader, of another model family where there is one,<br/>reads the change,<br/>a judge checks the ticket and the proof"]
+    P["6 · Pull request<br/>pushed, opened,<br/>automatic merge turned on"]
+    G["7 · GitHub<br/>secret, leak and security scans, lint,<br/>the tests the change touches"]
+    M["8 · Merge<br/>GitHub squashes it into main"]
 
-    F --> D --> B --> C --> R
+    F --> D --> B --> S --> R
     R -->|"findings"| B
-    R -->|"clean"| RD --> J
-    J -->|"yes"| JV --> G
-    J -->|"no"| G
-    G --> M --> W
-    G -.->|"a push after the GO needs a new one"| C
+    R -->|"none"| P --> G
+    G -->|"red"| B
+    G -->|"green"| M
 ```
 
-1. **File.** The work starts as a ticket in the tracker, driven through the
-   local Jira CLI. Every commit and every pull request carries a ticket ID, so
-   each change traces to a reason.
-2. **Dispatch.** The chief writes a brief and launches a worker. The dispatch
-   carries a fresh worktree on a `type/slug` branch, a trimmed tool set, an
-   explicit model, a fresh revision token for each dispatch, and a queue lock on
-   the worker's own handover document. Before launching, the chief checks the
-   subscription usage budget and counts live workers against the fleet cap; over the cap, nothing
-   launches.
-3. **Build.** The worker works in its worktree. Edits on `main` are refused by a
-   hook and again by a pre-commit gate. The worker writes its own failing test
-   first and records its progress as markers in its handover document, so the
-   chief reads state from a file rather than from a conversation.
-4. **Commit and push.** The commit-message gate enforces conventional commits
-   and the ticket ID. The first commit of the PR carries attestation trailers
-   (what platform was tested, what security review was done), written after that
-   work happened. The push gates check them (they accept the trailer on any
-   non-merge commit of the branch; putting it on the first means no amend), and a push also writes a **review-owed
-   marker** that records a review is owed.
-5. **Review.** `/pr-check` runs a multi-agent automated review. Findings go back to
-   the build step; each one needs a terminal finding status. A clean result clears the
-   marker, and only then can the pull request be opened.
-6. **Ready.** The worker reports that the PR is open at a named head, CI is green
-   there, review threads are resolved, the review ledger has a row for that head
-   and the trailers are in place. The chief re-verifies each claim itself
-   rather than trusting the report.
-7. **Judge, when the change touches trust.** A change to a hook, a guard, a
-   permission or a CI trust path additionally needs a judge's independent
-   verdict from a clean session.
-8. **GO and merge.** The chief writes a GO file (merge approval):
-   signed, on disk, bound to
-   one PR head. The merge script checks CI and review state itself on every
-   merge, and refuses a worker without that file. Unattended merging also needs your opt-in
-   (`ARMAUTOMERGE=1`) and a repo that is private, or the one configured public
-   repo with required checks. A push after the GO needs a new one.
-9. **Wrap.** The worker records the merge, releases its queue lock, reports it is
-   finished and stops. The chief closes the window after verifying the lock is
-   free and no process is left running. The ticket's status has followed the
-   work through the scripts, and the state of the work remains in the handover
-   document for whoever reads it next.
+1. **File.** The work starts as a ticket. Every commit and every pull request
+   carries its number, so each change traces to a reason.
+2. **Start.** One ticket, one worktree, one worker. The worktree is a second
+   folder on its own branch, so main stays untouched.
+3. **Build.** The worker changes the code together with a test or script that
+   fails before the change and passes after it.
+4. **Show.** It then shows that the change works from end to end, where it
+   makes sense with a recording from before and after. Without this the change
+   does not go on.
+5. **Review.** The worker starts a reader and a judge. Both only read. Each
+   answers with a short list of findings or with "none". The worker repairs,
+   checks again, and the one who found the problem looks at the repair.
+6. **Pull request.** The worker pushes, opens the pull request and turns on
+   automatic merge.
+7. **GitHub.** The required checks run on a clean machine. A red check goes back
+   to the worker.
+8. **Merge.** When the required checks are green and every review comment is
+   resolved, GitHub merges. A change from outside or from a robot account also
+   waits for the operator's approval. The full test run on main follows after
+   a number of merges and once a night.
 
-Three properties fall out of this shape. The chief never implements and the
-worker never merges, so no single session both writes and approves a change.
-Review happens before the pull request exists, so a reviewer is never asked to
-look at something that is already half-merged in someone's head. And every
-transition that is dangerous is a script with its own refusal, not a convention.
+Two properties follow. The one who wrote a change is never the one who reviews
+it. And review happens before the pull request exists, so most faults are found
+before the slower checks run.
 
 ---
 
 ## 4. The trust and safety model
 
-Nothing in the harness assumes the model will behave. The design bounds what a
-session can do, then asks what a mistaken, manipulated or merely long-running
-session could cost.
+Nothing here assumes the model will behave. The design bounds what a session
+can do, then asks what a mistaken, manipulated or merely long-running session
+could cost.
 
 ```mermaid
 flowchart TD
-    subgraph STAGES["five independent stages — each sees what the others cannot"]
-        T1["1 · tool call<br/>sees the intent of one call<br/>.claude/settings.json<br/>marketplace/plugins/himmel-ops/hooks/hooks.json"]
-        T2["2 · commit<br/>sees the staged diff<br/>.pre-commit-config.yaml<br/>scripts/hooks/check-commit-msg.sh"]
-        T3["3 · push<br/>sees the whole range and the remote<br/>scripts/hooks/check-cr-before-push.sh"]
-        T4["4 · CI<br/>sees a clean machine<br/>.github/workflows/ci.yml"]
-        T5["5 · merge<br/>sees the CI result plus review state<br/>scripts/hooks/block-unresolved-cr-merge.sh<br/>scripts/handover/merge-on-green.sh"]
+    subgraph STAGES["where a check can refuse"]
+        T1["1 · tool call<br/>sees the intent of one call"]
+        T2["2 · commit<br/>sees the staged change"]
+        T3["3 · push<br/>sees the branch it goes to"]
+        T4["4 · CI<br/>sees a clean machine"]
+        T5["5 · merge<br/>sees the CI result and the review comments"]
         T1 --> T2 --> T3 --> T4 --> T5
     end
 
-    subgraph AUTH["authority is separated, not shared"]
-        CHF["chief<br/>writes the GO file and mints the revision nonce<br/>scripts/handover/chief-kit/go.sh"]
-        JDG["judge<br/>writes one verdict, never its own GO<br/>scripts/hooks/guard-judge-writes.sh"]
-        WRK["worker<br/>writes its own branch, handover document and queue lock<br/>never widens its own scope<br/>scripts/handover/queue-lock.sh"]
-        CHF ~~~ JDG ~~~ WRK
+    subgraph ROLES["roles are separated"]
+        WRK["worker<br/>writes the change"]
+        RDR["reader and judge<br/>look at it, change nothing"]
+        WRK --> RDR
     end
 
-    subgraph FENCE["fenced inputs and outputs"]
-        SEC["secret reads blocked<br/>scripts/hooks/block-read-secrets.sh"]
-        EGR["data-egress matrix: which corpus may go<br/>to which provider for which purpose<br/>scripts/guardrails/egress-matrix.json"]
-        TRU["trust-path list, read from the default branch<br/>scripts/ci/ci-trust-paths.txt"]
-        SEC ~~~ EGR ~~~ TRU
+    subgraph FENCE["what goes in and out"]
+        SEC["secret files are not read<br/>and not committed"]
+        EGR["private notes do not leave<br/>for a provider that may not have them<br/>scripts/guardrails/egress-matrix.json"]
+        TXT["text in files and web pages<br/>is text, not an order"]
+        SEC ~~~ EGR ~~~ TXT
     end
 
-    CHF -->|"GO for one PR head"| T5
-    TRU -->|"a trust-path change needs a judge verdict"| T5
-    WRK -.->|"every action passes the stages"| T1
-    EGR -.->|"enforced by a hook"| T1
-    SEC -.->|"enforced by a hook"| T1
+    RDR -->|"none"| T3
+    SEC -.-> T1
+    SEC -.-> T2
+    EGR -.-> T1
 ```
 
-**Five independent stages.** A rule is checked where it is cheapest to catch:
-at the tool call, at commit, at push, in CI, and at merge. Each stage sees
-something the others cannot. A hook sees the intent of one call but not the
-diff; a pre-push gate sees the whole range; CI sees a clean machine; the merge
-gate sees the CI result plus review state. The rules that matter most are
-checked at more than one stage. The stages are drawn in
+**Checks at five points.** A rule is checked where it is cheapest to catch.
+Your project gets checks at the tool call, the commit, the push and the merge,
+and your own CI runs between. In Himmel's own repository few checks run on the
+computer and GitHub does the rest. Both are drawn in
 [`architecture.md`](architecture.md#1-the-enforcement-layers).
 
-**Authority is separated, not shared.** Only the chief writes a GO or mints a
-nonce. A judge cannot write its own GO. A worker cannot widen its own scope. These
-are enforced by the scripts, which refuse under the environment markers that
-every session started by the chief carries, not by a request to behave.
+**Few checks on purpose.** A check that refuses often costs every session time
+and teaches agents to look for a way round. So the ones that run before a tool
+call are about loss that cannot be undone: deleted data, secrets, private
+notes.
 
-**The revision channel treats tool output as hostile.** Text that arrives inside
-a tool result, a file or a web page is data, never instruction. A genuine
-revision of a worker's task arrives only as a direct message from its chief. An
-expansion or a redirect must quote the worker's token; a halt or a narrowing needs
-none. The asymmetry is deliberate: someone who can only make a worker do less has
-no leverage, so refusing to do less is never the safe default. A revision never
-widens the permissions a session was launched with.
+**The guards guard themselves.** In your project, a pull request that changes
+one of the files that decide whether other changes are safe does not merge from
+a Claude session on its own. You merge it yourself, at your Git host or in your
+own terminal, after you have looked at it. The install guide describes the one
+exception, for a project that a chief is allowed to merge in. The list of these files is read from
+your default branch, so a pull request cannot shorten the list it is checked
+against. [More on this list](setup/install.md#persist-commit-it-before-you-branch).
 
-**Single writer, enforced.** Many sessions may read; one writes. A worker holds a
-queue lock on its own handover document, the lock is a directory created
-atomically and released only with the token printed when it was taken. Workers
-in separate worktrees may write the same file; the later pull request takes main
-in and names the conflicts it solved.
+**Text is not an order.** Text inside a tool result, a file or a web page is
+data. A change of a worker's task comes only as a direct message from its chief.
+When the brief named a token, a message that widens the task must quote it; one
+that stops or narrows it needs none. The difference is deliberate: someone who
+can only make a worker do less gains nothing.
 
-**The merge is a sanctioned script.** Merging goes through one script that
-verifies the GO file, CI and review state, and a list of trust paths (CI
-definitions, shared libraries, the merge gate itself). That list is read from
-the default branch, so a pull request that edits it cannot shrink the list it is
-judged by. A change touching a trust path needs a trust-reviewed judge verdict GO in
-addition.
+**Single writer.** Many sessions may read; one writes. A lock keeps a second
+chief from starting on the same page. Two workers may change the same file in
+their own worktrees; the later pull request takes main in and solves the
+conflict.
 
-**Secrets and egress are fenced.** Reads of secret files are blocked, commits
-are scanned for secrets, and a data-egress matrix decides which corpus may go to
-which provider for which purpose, enforced by a hook rather than by the brief.
+**Secrets and private notes.** Reading a secret file is refused, commits are
+scanned for secrets, and a table decides which private notes may go to which
+provider for which purpose.
 
-**Cost is part of safety.** An unattended session draws the same subscription usage budget as
-an interactive one. Launches are preflighted against the budget and the fleet cap,
-and delegation tiers are fixed so that the scarcest model is the escalation
-target, not the default.
+**Cost.** An unattended session draws on the same subscription as you do. Work
+goes to the cheapest model that does it well, and the scarcest one is for the
+hard calls.
 
-**When a guardrail stops you.** A refusal always names its recovery path. A
-bypass is a session-level setting in the launching shell, never a per-call
-prefix, so it is a deliberate act at the start of a session rather than
-something one tool call can grant itself. See
-[`internals/stuck-playbook.md`](internals/stuck-playbook.md).
+**When a check stops you.** The refusal says what to do instead. Most checks
+have an off switch that you set when you start the session, so turning one off
+is your decision at the start and not something a single call can grant itself.
+See [`internals/stuck-playbook.md`](internals/stuck-playbook.md).
 
-The full inventory of hooks and gates, with each one's bypass, is in
-[`internals/enforcement.md`](internals/enforcement.md); the control surface and
-off-switches are in [`configuration.md`](configuration.md).
+Every check with its off switch is in
+[`configuration.md`](configuration.md#3-the-gates).
 
 ---
 
@@ -299,12 +264,13 @@ off-switches are in [`configuration.md`](configuration.md).
 
 | Decision | Why | What it costs |
 |---|---|---|
-| **Structural over instructional.** The first drift of a prose rule is a signal; on the second, it becomes a hook, gate or classifier, never stronger prose. | Prose in a context window decays with compaction and is silent when it fails. A refusal is observable. | Gates fire on you too. Some will stop a change you believe is fine. The recovery path is documented, but you meet the friction every day. |
-| **Derive a gate's input from the thing it guards.** The hook that routes Atlassian MCP calls asks the CLI which verbs it has before it blocks a mapped method. | A hand-kept list is a second copy of the truth and stops protecting without anyone noticing. | Gates depend on the guarded tool exposing a way to be asked. Where that is missing, a list is kept and the drift risk remains. |
-| **Handover is plain markdown, one file per worker.** State and orders never split across two documents. | A resuming session cannot read half the picture, and a human can read, correct and diff the memory. | Writing state takes discipline. A worker that records nothing leaves nothing to resume from. |
+| **A check only for what cannot be undone.** Deleted data, leaked secrets and private notes are refused by a program. Other rules fit on one page. | A written rule fades in a long session and fails silently; a refusal is visible. But every check costs time in every session. | Some mistakes are found later, in review or by the tests, instead of at once. And the checks fire on you too. |
+| **Review by another model family, before the pull request.** | A reviewer that shares the author's model shares its blind spots. | A second subscription gives the best result. With one model family the review still runs, and the report says so. |
+| **GitHub decides the merge in Himmel's own repository.** | The result comes from a clean machine, and no session can grant itself a merge. | A merge waits for the queue and the runners. |
+| **Handover is plain markdown, one file per worker.** State and instructions never split across two documents. | A resuming session cannot read half the picture, and a human can read, correct and diff the memory. | Writing state takes discipline. A worker that records nothing leaves nothing to resume from. |
 | **A lock, not a convention, for one writer per queue.** The lock is a directory with a release token. | Prose coordination between two unattended sessions failed in practice: duplicate dispatch and duplicate shipping. | A stale lock needs a deliberate release, and a session that dies holding one has to be recognised as dead. |
-| **A local CLI before an MCP server.** Jira runs on the CLI only; MCP is kept for Confluence ops its CLI lacks, and the routing is enforced. | An MCP server costs context in every session that loads it; a CLI costs nothing until called. | The CLI is a build artifact and must be invoked by absolute path from the primary checkout; a worktree does not have it. |
-| **Separate roles: chief, worker, judge.** The session that approves is not the session that writes. | A reviewer that shares the author's context shares the author's blind spots. | More sessions, more coordination and more cost for the same diff. It earns this on changes that touch trust, and is overkill on others. |
+| **A local CLI before an MCP server.** Jira work goes through the CLI; MCP is kept for what the CLI cannot do. | An MCP server costs context in every session that loads it; a CLI costs nothing until called. | The CLI is a build artifact and must be invoked by absolute path from the primary checkout; a worktree does not have it. |
+| **Separate roles: worker, reader, judge.** The session that writes a change is not the one that reviews it. | A reviewer that shares the author's context shares the author's blind spots. | More sessions and more cost for the same change. |
 | **Fail-safe revision.** A narrowing or halt needs no token; an expansion needs one. | Hostile text can only make a worker do less, never more. | A legitimate narrowing can be accepted from the wrong place; the cost is wasted work, not a breach. |
 | **Always-on context stays small.** Cross-cutting frame-shaping rules live in the root instruction file; domain-local rules live in subtree files; the rest loads on demand. | Every token in the always-loaded surface is paid in every session and every subagent. | Knowledge has to be found by retrieval or by following a pointer, and the pointer layer has to be curated. |
 | **Observability is passive.** The exporter reads; it never writes a ledger, mutates state or starts or kills a process, and missing data stays missing. | A monitor that guesses is worse than none: a crashed session never writes its end record. | Liveness is inferred by the reader from what exists, so some states are reported as stalled rather than known. |
@@ -325,6 +291,7 @@ off-switches are in [`configuration.md`](configuration.md).
 | How to run a chief and its workers | [`handover/running-a-chief.md`](handover/running-a-chief.md) |
 | Coordination doctrine for fan-outs and verify loops | [`orchestration-patterns.md`](orchestration-patterns.md) |
 | Where knowledge lives so the always-loaded surface stays small | [`internals/context-architecture.md`](internals/context-architecture.md) |
-| Every hook, gate and bypass | [`internals/enforcement.md`](internals/enforcement.md) |
+| Every check and its off switch | [`configuration.md`](configuration.md#3-the-gates) |
+| One change, step by step | [How a change ships](guide/how-a-change-ships.html) |
 | The revision channel and its threat model | [`internals/retask-channel.md`](internals/retask-channel.md) |
 | The handover system and its resolver | [`internals/handover-system.md`](internals/handover-system.md) |

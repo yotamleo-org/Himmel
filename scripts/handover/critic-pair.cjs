@@ -88,6 +88,15 @@ function roles(row, reg) {
 
 const isGemini = (provider) => provider === "gemini-api";
 
+function exactModel(name) {
+  if (!/^[a-z]+$/.test(name)) return name;
+  try {
+    return execFileSync("bash", [path.join(__dirname, "..", "cr", "critic-model.sh"), name], { encoding: "utf8", env: gitEnv(), stdio: ["ignore", "pipe", "ignore"] }).trim();
+  } catch {
+    throw new ConfigError("the model list names no model for " + name);
+  }
+}
+
 function buildRecord(row, originNwo) {
   const fb = Array.isArray(row.fallback_models) ? row.fallback_models : (row.fallback_model ? [row.fallback_model] : []);
   const first = row.route_provider || row.provider;
@@ -99,7 +108,7 @@ function buildRecord(row, originNwo) {
     effort: isGemini(provider) ? null : (row.effort === undefined ? null : row.effort),
     max_budget_usd: isGemini(provider) ? (typeof row.max_budget_usd === "number" ? row.max_budget_usd : null) : null,
   });
-  const attempts = [attempt(1, row.model, first)];
+  const attempts = [attempt(1, exactModel(row.model), first)];
   fb.forEach((m, i) => attempts.push(attempt(i + 2, m, row.fallback_provider || first)));
   const keep = row.standby_reserve_usd;
   if (attempts.some((a) => isGemini(a.provider))) {

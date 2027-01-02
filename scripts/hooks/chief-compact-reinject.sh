@@ -12,10 +12,10 @@
 #
 # PLATFORM GUARD: session
 # resolution here is via scripts/lib/session-name.sh, which itself reads
-# /proc/<pid>/cmdline (Linux-only). On macOS/Windows session-name.sh
+# /proc/<pid>/cmdline (Linux-only). On macOS session-name.sh
 # resolves to empty, this hook then finds no chief doc, and — same as the
 # "not a chief session" case below — prints nothing. Safe no-op, never a
-# wrong re-injection. This now also means a genuine macOS/Windows chief
+# wrong re-injection. This now also means a genuine macOS chief
 # gets no reinject either: its own identity cannot be proven
 # without /proc, so it fails closed like everything else unresolvable —
 # a missed convenience, never a leak.
@@ -52,6 +52,7 @@
 # to a block — there is no tool call here to deny. No bypass env var: nothing
 # is ever refused, so there is nothing to bypass.
 set -uo pipefail
+if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh"; } 2>/dev/null; then echo "chief-compact-reinject.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO="$(cd "$HERE/../.." && pwd)"

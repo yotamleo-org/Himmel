@@ -42,7 +42,7 @@
 # this hook does — nothing at the filesystem level stops
 # `bash -c 'echo ... > $out_dir/$session_id.json'` from forging a pin to match
 # a tampered guard. block-worker-write-fence.sh's pin-dir write-fence class
-# now denies that Bash/PowerShell shape for EVERY dispatched worker lane (GLM
+# now denies that Bash shape for EVERY dispatched worker lane (GLM
 # or native, keyed on the general HIMMEL_WORKER marker, not just GLM), closing
 # the class of attack this comment used to warn was fully open. It remains a
 # command-TEXT fence, not a filesystem permission boundary: an OS-user-level
@@ -74,6 +74,7 @@ set -uo pipefail
 CLAUDE_PROJECT_DIR="${CLAUDE_PROJECT_DIR:-}"
 [ -n "$CLAUDE_PROJECT_DIR" ] || exit 0
 command -v jq >/dev/null 2>&1 || exit 0
+if type -P jq >/dev/null 2>&1; then jq() { HOME=/dev/null command jq "$@"; }; fi
 command -v git >/dev/null 2>&1 || exit 0
 
 payload="$(cat)"

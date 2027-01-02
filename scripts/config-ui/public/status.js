@@ -51,7 +51,10 @@ export const link = (href, text, cls = "w21-key") => {
   a.rel = "noopener noreferrer";
   return a;
 };
-export const jiraLink = (model, key) => link(model.jiraBase && `${model.jiraBase}/browse/${encodeURIComponent(key)}`, key);
+/** The tracker in the names of its fields: "Jira status", "GitHub status", "Ticket status". */
+export const trackerWord = (model) => ({ github: "GitHub", local: "Ticket", none: "Ticket" })[model.tracker] ?? "Jira";
+export const ticketHref = (model, key) => (model.tracker === "github" ? model.prBase && `${model.prBase}/issues/${key.slice(1)}` : !model.tracker && model.jiraBase && `${model.jiraBase}/browse/${encodeURIComponent(key)}`);
+export const jiraLink = (model, key) => link(ticketHref(model, key), key);
 export const prLink = (model, pr, cls) => {
   const base = model.prBase ?? "", own = !pr.repo || base.endsWith(`/${pr.repo}`);
   const root = !base || own ? base : `${base.split("/").slice(0, 3).join("/")}/${pr.repo.split("/").map(encodeURIComponent).join("/")}`;
@@ -91,6 +94,13 @@ export const tip = (el, text, always) => {
   return el;
 };
 
+/** "feat(ci): [PROJ-1] the page opens" is "The page opens" */
+export const plainTitle = (title) => {
+  const t = title.replace(/^\w+(?:\([^)]*\))?!?:\s*/, "").replace(/\[?\b[A-Z][A-Z0-9]+-\d+\b\]?[:\s]*/g, "").trim();
+  return t.charAt(0).toUpperCase() + t.slice(1);
+};
+export const prKeyOf = (repo, number) => `${String(repo ?? "").toLowerCase()}#${number}`;
+
 const DAY = 86_400_000;
 export const dayOf = (iso, now) => {
   const d = new Date(iso);
@@ -115,7 +125,7 @@ export const daysOld = (iso, now) => {
 export const DROPPED = "done/dropped";
 export const STOP = new Set(["todo/waits", "todo/held", "todo/locked", "todo/sign", "agent/blocked", "checks/parked", "built/vm", "built/held", "review/conflict", "checks/failing"]);
 export const RUNNING = ["agent", "built", "review", "checks", "go"];
-export const isQueuedPr = (p) => Boolean(p.autoMerge || p.inQueue || p.step === "go/queue" || p.note === "Also in the merge queue" || p.note === "Also queued to merge");
+export const isQueuedPr = (p) => Boolean(p.handedIn || p.autoMerge || p.inQueue || p.step === "go/queue" || p.note === "Also in the merge queue" || p.note === "Also queued to merge");
 export const isMergedPr = (p) => Boolean(p && (p.pullStep === "Merged" || p.step === "done" || (typeof p.step === "string" && p.step.startsWith("done/")) || p.merged === true));
 export function prBucket(p) {
   if (isMergedPr(p)) return null;
@@ -175,7 +185,7 @@ export const openBlockers = (model, ticket) => (ticket.blockedBy ?? []).filter((
   const t = indexOf(model).by.get(k);
   return t ? stageOf(t.step) !== "done" : outsideOf(model, k)?.done === false;
 });
-export const meaning = (model, step) => model.chain?.tips?.steps?.[step]?.[1] ?? "";
+export const meaning = (model, step) => model.chain?.tips?.steps?.[step] ?? "";
 export const liveSteps = (stage) => stage.steps.filter((x) => x.live);
 /** The server sends no count for a step that it could not look for; nothing found is then not a zero. */
 export const stepCount = (step, n, say = fmt) => (n || step.count !== null ? say(n) : "–");
@@ -208,7 +218,10 @@ export function float(box, el) {
   box.style.setProperty("top", `${r.bottom + box.offsetHeight + 8 > innerHeight ? Math.max(0, r.top - w.top - box.offsetHeight - 8) : below}px`);
 }
 
-const SOURCE = { jira: "The Jira copy", db: "The state database", git: "The git history", t3: "The live sessions", workers: "The CI records", promises: "The promises", owed: "The owed proofs", github: "The GitHub check results" };
+const SOURCE = { jira: "The Jira copy", db: "The state database", git: "The git history", t3: "The live sessions", workers: "The CI records of the last hour", promises: "The list of what this version promises", owed: "The owed proofs", github: "The GitHub check results" };
+/** Nothing of the record of work is here. What else is missing is then not a fault: the start view offers it. */
+export const fresh = (model) => model.sources.db.state === "absent" && !model.work;
+const sourceName = (model, id) => (id === "jira" && model.tracker ? (model.tracker === "github" ? "The issues on GitHub" : "The ticket list") : SOURCE[id]);
 const why = (s) => (s.reason ? `: ${s.reason.replace(/[.\s]+$/, "")}` : "");
 const STATE = { absent: "not there", disabled: "switched off", error: "could not be read", reading: "still being read" };
 /** What is wrong with the state database, "" when it was read. `shown` = the page still shows what it gave before. */
@@ -216,23 +229,33 @@ export const dbWords = (model, shown) => {
   const s = model.sources.db;
   return s.state === "ok" ? "" : `${SOURCE.db} ${s.state === "error" ? "" : "is "}${STATE[s.state]}${why(s)}.${shown && s.state === "error" ? " This is the last good read." : ""}`;
 };
-/** How old the numbers are, and which source is missing. `at` holds the newest times the server sent. */
+/** How old every source is, which one is missing, and when the server last answered. `at` holds the newest times the server sent. */
 export function sourceLine(model, at, now, failed) {
-  const p = make("p", "w21-src"), word = { live: "are", github: "are", owed: "are", promises: "are", workers: "are", t3: "are" };
+  const p = make("p", "w21-src"), word = { live: "are", github: "are", ...(model.tracker === "github" ? { jira: "are" } : {}), owed: "are", workers: "are", t3: "are" };
   const add = (id, text, warn) => {
     const e = make("span", warn ? "w21-warn" : "", text);
     e.dataset.source = id;
     e.dataset.state = model.sources[id]?.state ?? "error";
     p.append(e);
   };
-  if (failed) p.append(make("span", "w21-stop", `${failed} This is the last good read.`));
-  for (const [id, name] of Object.entries(SOURCE)) {
-    const s = model.sources[id], time = Date.parse(at[id] ?? s.at ?? ""), old = Number.isFinite(time) ? span(now - time) : null, be = word[id] ?? "is";
-    if (s.state !== "ok") add(id, `${name} ${s.state === "error" ? "" : `${be} `}${STATE[s.state]}${why(s)}.${old && s.state === "error" ? ` Shown as read ${old} ago.` : ""}`, true);
-    else if (id === "jira") add(id, old ? `${name} is ${old} old.` : `${name} does not say how old it is.`, s.stale);
+  if (failed) p.append(make("span", "w21-stop", `${failed} This is the last good read.${at.heard ? ` The last good answer came ${span(now - Date.parse(at.heard))} ago.` : ""}`));
+  const ages = new Map();
+  for (const id of Object.keys(SOURCE)) {
+    if (model.sources[id].state === "absent" && fresh(model)) continue;
+    const name = sourceName(model, id), s = model.sources[id], time = Date.parse(at[id] ?? s.at ?? ""), old = Number.isFinite(time) ? span(now - time) : null, be = word[id] ?? "is";
+    if (s.state !== "ok") add(id, `${name} ${s.state === "error" ? "" : `${be} `}${STATE[s.state]}${why(s)}.${old && s.state === "error" ? ` Shown as read ${old} ago.` : ""}`, s.state !== "absent");
+    else if (id === "jira") add(id, old ? `${name} ${be} ${old} old.` : `${name} ${be === "are" ? "do not say how old they are" : "does not say how old it is"}.`, s.stale);
     else if (s.stale) add(id, old ? `${name} ${be} ${old} old.` : `${name} ${be} of unknown age.`, true);
+    else if (old) ages.set(old, [...(ages.get(old) ?? []), [name, be]]);
+    if (s.state === "ok" && id === "jira" && s.reason) add(id, `${s.reason}.`, true);
   }
   if (model.owed?.reading?.includes("questions")) add("questions", "The open questions are still being read.", true);
+  const said = [...ages].map(([old, of]) => {
+    const names = of.map(([name], i) => (i ? name.replace(/^The /, "the ") : name)), last = names.pop();
+    return `${names.length ? `${names.join(", ")} and ${last} are` : `${last} ${of[0][1]}`} ${old} old.`;
+  });
+  if (!failed && at.heard) said.push(`The server last answered ${span(now - Date.parse(at.heard))} ago.`);
+  if (said.length) p.append(make("span", "w21-ages", said.join(" ")));
   return p;
 }
 
@@ -279,7 +302,6 @@ export function pageHead({ ui, go, trail, title, sub, tail, back, over }) {
   views.setAttribute("role", "group");
   views.setAttribute("aria-label", "View");
   for (const [id, label] of STATUS_VIEWS) {
-    if (id === "now" && !ui.hasNow) continue;
     const b = press(btn("", label, () => go({ view: id, t: "", sub: "" })), ui.view === id && !has(ui.t));
     b.dataset.stView = id;
     views.append(b);

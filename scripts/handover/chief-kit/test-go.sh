@@ -127,7 +127,7 @@ n_go() { PATH="$GO_TMP/n-bin:$PATH" HIMMEL_REPO="$N_CO" READY_STUB_HEAD="$2" HAN
 n_lock() { [ -e "$N_ROOT/.locks/go/77.$1" ] && echo go || echo none; }
 mkdir -p "$N_ROOT/$VSCOPE/verdicts/n2q"
 # shellcheck disable=SC2016  # the backticks are the verdict line's literal text
-printf '# VERDICT n2q - judge\n\nwriter-session: s\n\n## Verdict\n\n**GO** for head `%s`.\n\npr: 77\nmodel: claude-sonnet-5-5\neffort: high\n\nreason\n' "$N_S" > "$N_ROOT/$VSCOPE/verdicts/n2q/judge.md"
+printf '# VERDICT n2q - judge\n\nwriter-session: s\n\n## Verdict\n\n**GO** for head `%s`.\n\npr: 77\nmodel: claude-sonnet-5-6\neffort: high\n\nreason\n' "$N_S" > "$N_ROOT/$VSCOPE/verdicts/n2q/judge.md"
 vsign n2q "$N_ROOT/$VSCOPE/verdicts/n2q/judge.md" || exit 1
 printf '{"type":"assistant","message":{"model":"sonnet"}}\n' > "$HOME/.claude/projects/i6/$N_SID_H.jsonl"
 rc=0; out=$(n_go n1 "$N_H" 2>&1) || rc=$?
@@ -164,7 +164,7 @@ m_sonnet() {
   local f="$M_ROOT/$VSCOPE/verdicts/$1/judge.md"
   mkdir -p "$(dirname "$f")"
   # shellcheck disable=SC2016  # the backticks are the verdict line's literal text
-  printf '# VERDICT %s - judge\n\nwriter-session: s\n\n## Verdict\n\n**GO** for head `%s`.\n\npr: 77\nmodel: claude-sonnet-5-5\neffort: high\n\nreason\n' "$1" "$2" > "$f"
+  printf '# VERDICT %s - judge\n\nwriter-session: s\n\n## Verdict\n\n**GO** for head `%s`.\n\npr: 77\nmodel: claude-sonnet-5-6\neffort: high\n\nreason\n' "$1" "$2" > "$f"
   vsign "$1" "$f"
 }
 M_T3="$GO_TMP/m-t3"; mkdir -p "$M_T3"

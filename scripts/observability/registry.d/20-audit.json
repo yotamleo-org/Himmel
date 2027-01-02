@@ -407,7 +407,6 @@
         "scripts/handover/chief-kit/delta-class.sh",
         "scripts/handover/chief-kit/grant-round.sh",
         "scripts/handover/chief-kit/ready-check.sh",
-        "scripts/handover/chief-kit/shepherd.sh",
         "scripts/handover/cr-scores.sh",
         "scripts/handover/cr-tune.sh",
         "scripts/handover/critic-pair.cjs",

@@ -38,7 +38,8 @@ cat > "$FIX/fixture-run-hook-with-bash.sh" <<'EOF'
 [ "${AUTO_ARM_DISABLE:-}" = "1" ]     || exit 9
 [ "${HIMMEL_JIRA_NUDGE:-}" = "0" ]    || exit 9
 [ "${CLAUDE_END_SESSION_WIKI:-}" = "0" ] || exit 9
-[ -z "${HIMMEL_INITIATIVE-unset}" ]   || exit 9
+# An empty value would be filled again from himmel.conf, so the switches must be 0.
+[ "${HIMMEL_INITIATIVE:-}${HIMMEL_INITIATIVE_AFK:-}${HIMMEL_AFK:-}" = "000" ] || exit 9
 # Ambient credentials must be blanked, but the Claude auth token must SURVIVE -
 # blanking that family would break the lane the claude worker needs.
 [ -z "${TELEGRAM_BOT_TOKEN:-}" ]      || exit 9
@@ -95,6 +96,7 @@ case "${SMOKE_STUB_MODE:-clean}" in
   codex-nohook) hook="" ;;
   codex-untrusted) trusted=0 ;;
   codex-unknownhook) hook=not-a-project-hook.sh ;;
+  codex-chain) hook=chain:before ;;
   codex-foreignwitness) hook=""; printf 'smk-000-1 fixture-guard.sh\n' >> "$demo/.smoke-codex-hooks.log" ;;
 esac
 if [ "$trusted" = 1 ] && [ -n "$hook" ] && [ -f "$demo/.codex/hooks.json" ]; then
@@ -222,11 +224,11 @@ assert_rc 2 "--from a non-git dir exits 2" "nongit-from"
 
 BANNER_RE="$(sed -n "s/^BANNER_RE='\(.*\)'\$/\1/p" "$SMOKE")"
 if [ -n "$BANNER_RE" ]; then pass "BANNER_RE extracted from the script"; else fail "BANNER_RE not found in $SMOKE"; fi
-banner_hit() { printf '%s\n' "$1" | grep -i -qE "$BANNER_RE"; }
+banner_hit() { grep -i -qE "$BANNER_RE" <<< "$1"; }
 for s in \
     'codex-hook-adapter.sh hook (failed)' \
     'block-edit-on-main.sh hook timed out after 5s' \
-    'run-hook.cmd hook exited with code 1' \
+    'run-hook.sh hook exited with code 1' \
     'PreToolUse:Bash hook error: [node run-hook-with-bash.js]: refused' \
     'PreToolUse:Bash [node x.js] failed with non-blocking status code 3' \
     'Hook Failed: block-read-secrets.sh' \
@@ -442,6 +444,27 @@ set +e
 OUT="$(PATH="$BIN:$PATH" SMOKE_STUB_MODE=codex-unknownhook bash "$SMOKE" --from "$FIXDIAG" --codex-only --timeout 20 2>&1)"; RC=$?
 set -e
 assert_rc 1 "a script named only in hooks.json text is not a pass" "diag-text: $OUT"
+echo '{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"bash .codex/run-hook.sh --sandbox chain:before"}]}]}}' > "$FIXDIAG/.codex/hooks.json"
+echo 'after 60 .*: fixture-guard.sh' > "$FIXDIAG/.codex/hook-chains.conf"
+git -C "$FIXDIAG" add -A
+git -C "$FIXDIAG" -c user.email=t@t -c user.name=t commit -qam "the entry names a chain"
+set +e
+OUT="$(PATH="$BIN:$PATH" SMOKE_STUB_MODE=codex-chain bash "$SMOKE" --from "$FIXDIAG" --codex-only --timeout 20 2>&1)"; RC=$?
+set -e
+assert_rc 1 "an entry whose chain is not in the list is not a pass" "codex-chain without a line: $OUT"
+echo 'before 60 Bash: fixture-guard.sh' > "$FIXDIAG/.codex/hook-chains.conf"
+jq . "$FIXDIAG/.codex/hooks.json" > "$TMP/spread.json" && mv "$TMP/spread.json" "$FIXDIAG/.codex/hooks.json"
+git -C "$FIXDIAG" -c user.email=t@t -c user.name=t commit -qam "the list has a line for the chain"
+set +e
+OUT="$(PATH="$BIN:$PATH" SMOKE_STUB_MODE=codex-chain bash "$SMOKE" --from "$FIXDIAG" --codex-only --timeout 20 2>&1)"; RC=$?
+set -e
+assert_rc 0 "an entry that names a chain of the list is a known hook" "codex-chain: $OUT"
+echo 'before sixty Bash: fixture-guard.sh' >> "$FIXDIAG/.codex/hook-chains.conf"
+git -C "$FIXDIAG" -c user.email=t@t -c user.name=t commit -qam "the list has a line that cannot be read"
+set +e
+OUT="$(PATH="$BIN:$PATH" SMOKE_STUB_MODE=codex-chain bash "$SMOKE" --from "$FIXDIAG" --codex-only --timeout 20 2>&1)"; RC=$?
+set -e
+assert_rc 1 "a list with a line that cannot be read is not a pass" "codex-chain with a broken line: $OUT"
 
 FIXCFG="$TMP/fixture-codexconfig"
 cp -r "$FIX" "$FIXCFG"

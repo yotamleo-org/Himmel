@@ -124,7 +124,7 @@ test("Waves lays open tickets out by their blockers from wave 0", async ({ page 
   expect(problems).toEqual([]);
 });
 
-test("Workflow draws today's state chart in four looks and opens a state's tickets or pull requests", async ({ page }) => {
+test("Workflow draws today's state chart once and opens a state's tickets or pull requests", async ({ page }) => {
   const openPullRequests = [
     { repo: "o/n", number: 7, draft: false, step: "go/green", ci: "green", ticket: null, scope: "unlinked" },
     { repo: "o/n", number: 8, draft: false, step: "checks/failing", ci: "red", ticket: "PROJ-11", scope: "here" },
@@ -135,9 +135,16 @@ test("Workflow draws today's state chart in four looks and opens a state's ticke
     ...model, prBase: "https://github.com/o/n", openPullRequests,
     reviewFindings: [{ pr: 8, repo: "o/n", ticket: "PROJ-11", cause: "proof missing" }],
     mainCi: { running: [], red: [{ id: "e1", runId: 500, workflow: "ci.yml", commit: "abcdef123", checks: ["unit"] }] },
-    shipped: { minutes: 25, changes: 3 },
+    shipped: { minutes: 25, changes: 3 }, prChecks: { pushes: 40, failed: 10, minutes: 7, within: 12 },
   });
-  const look = (name: string) => page.getByRole("button", { name, exact: true }).click();
+  await expect(page.locator(".w21-gates li")).toHaveCount(7);
+  await expect(page.locator('[data-gate="checks"]')).toContainText("10 of the last 40 pushes");
+  await page.getByRole("button", { name: "GitHub checks", exact: true }).click();
+  await expect(page.locator('.w21-spop[data-detail="checks"]')).toBeInViewport();
+  await page.getByRole("button", { name: "Code review", exact: true }).click();
+  await page.getByRole("button", { name: "Judge", exact: true }).click();
+  await expect(page.locator('.w21-spop[data-detail="review"]')).toBeInViewport();
+  await page.getByRole("button", { name: "Close", exact: true }).click();
   await expect(page.locator(".w21-kw .pele-node")).toHaveCount(16);
   await expect(page.locator('.pele-node[data-id="ready"]')).toContainText("4 tickets");
   await expect(page.locator('.pele-node[data-id="passed"]')).toContainText("1 pull request");
@@ -154,15 +161,14 @@ test("Workflow draws today's state chart in four looks and opens a state's ticke
   await expect(page.locator(".w21-spop")).toContainText("PR #8");
   await page.getByRole("button", { name: "Close", exact: true }).click();
   await expect(page.locator(".w21-spop")).toHaveCount(0);
-  await look("Main line");
-  await expect(page.locator(".w21-kw .pele-node")).toHaveCount(10);
-  await look("By short step");
-  await expect(page.locator(".w21-lnr .w21-kc")).toHaveCount(16);
-  await look("How built");
-  await expect(page.locator(".w21-bdc")).toHaveCount(2);
-  await expect(page.locator(".w21-bd .w21-kc")).toHaveCount(16);
-  await look("Whole chain");
+  await expect(page.locator(".w21-kw .w21-st")).toHaveText([/To do/, /Building/, /Pull request/, /PR checks/, /Reviewing/, /Ready to merge/, /On main/]);
+  for (const gone of ["Whole chain", "Main line", "By short step", "How built"]) await expect(page.getByRole("button", { name: gone, exact: true })).toHaveCount(0);
+  await page.locator('.pele-node[data-id="build"]').click();
+  await expect(page.locator(".w21-spop")).toContainText("Who does it: Worker");
+  await page.getByRole("button", { name: "Close", exact: true }).click();
+  await expect(page.locator(".w21-gcols")).toBeVisible();
   await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.locator(".w21-gcols")).toBeHidden();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   const countMetrics = await page.evaluate(() => {
     const svg = document.querySelector(".w21-kw svg") as SVGSVGElement;

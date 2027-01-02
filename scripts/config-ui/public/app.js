@@ -2,15 +2,15 @@
 import { renderInventory, renderTriage, renderHeader, renderProbe, reviewGateDraft } from "/render.js";
 import { renderHealth, verdict, parseView, projectVerdict, chiefLiveFor } from "/health.js";
 import { renderToolHealth, toolHealthLoader, toolHealthHref } from "/tool-health.js";
-import { boardRefreshDue, driftSince, pinsFromSearch, placeRows, renderBoard, searchWithPins, togglePin } from "/roadmap.js";
 import { renderCost, sizeBars } from "/cost.js";
+import { renderChecks } from "/checks.js";
 import { renderSoaks } from "/soaks.js";
 import { renderJudges } from "/judges.js";
 import { statusPage } from "/status-page.js";
 import { bellPanel, loadNeeds, newAsks, settingsPanel } from "/status-notes.js";
 import { renderAgentSetup } from "/agent-setup.js";
 import { apiRolesDraft, renderConfigure as render } from "/setup.js";
-import { STALE_LINK, applyTheme, barControls, fleetDot, healthDot, landingPage, navLinks, openArea, parseLanding, railMarkup, scrollLinks, storedTheme, themeStorage, toggleTheme } from "/nav.js";
+import { STALE_LINK, applyTheme, barControls, boardAddress, fleetDot, healthDot, landingPage, navLinks, openArea, parseLanding, railMarkup, scrollLinks, storedTheme, themeStorage, toggleTheme } from "/nav.js";
 
 const $ = (s) => document.querySelector(s);
 const plainFetch = typeof window === "undefined" ? null : window.fetch;
@@ -90,18 +90,12 @@ let sawSession = false;
 const NEEDS_LOGIN = "log in to save a secret; what you typed was cleared, type it again after you are back";
 const NEEDS_LOGIN_REMOVE = "log in to remove a secret; nothing was removed";
 let verify = null;
-let roadmap = null, roadmapGen = 0, nvGen = 0;
-let boardExtras = null, boardGen = 0, boardAsked = "";
 let pagebarOpen = false;
-let originsReading = false;
-const savePins = (pins) => history.replaceState(null, "", location.pathname + searchWithPins(location.search, pins) + location.hash);
-const roadmapUi = { version: null, theme: null, ver: null, hideDone: false, writes: true, writeError: null, held: null, drawer: null, tab: null, v: null, at: null, why: null, logOpen: [], chain: null, nv: null, pins: pinsFromSearch(location.search), showAll: false, hidePrev: false, hideFuture: false, pinMsg: "" };
-let sources;
-const noTracker = () => `<div class="nodata">No tracker the UI can read is configured, so there is no board to show. The Board reads the local tracker store (TRACKER=local, once it holds an item), a Jira mirror, or GitHub issues when TRACKER=github and gh is signed in.</div>`;
-const trackerPage = (draw) => () => (sources && sources.length === 0 ? noTracker() : draw());
 let costModel = null, costErr = false, costGen = 0;
 let agentSetup = null, agentSetupErr = false, agentSetupGen = 0;
 const costView = { open: [] };
+let checksModel = null, checksErr = false, checksGen = 0;
+const checksOpen = new Set();
 let soaksModel = null, soaksErr = false, soaksGen = 0;
 let judgesModel = null, judgesGen = 0, judgesEtag = "", judgesReading = false;
 const JUDGES_REFRESH_MS = 10_000;
@@ -113,10 +107,10 @@ const PAGES = [
   { id: "health", label: "Health", needsFeed: false, refreshFeed: true, render: (f) => pageBar() + healthPage(f), onVisit: () => { if (!health) loadHealth(); loadProjects(); } },
   { id: "toolhealth", label: "Tool health", needsFeed: false, render: () => toolHealthPage(), onVisit: () => loadToolHealth(), afterPaint: () => thFocusBack() },
   { id: "agentsetup", label: "Agent setup", needsFeed: false, render: () => (agentSetupErr && !agentSetup ? renderAgentSetup({ state: "error", rows: [], sources: [] }) : (agentSetupErr ? `<p class="sub">The scan could not be read just now; this is the last good read.</p>` : "") + renderAgentSetup(agentSetup)), onVisit: () => loadAgentSetup() },
-  { id: "board", label: "Board", needsFeed: false, render: trackerPage(() => renderBoard(roadmap, roadmapUi, boardExtras)), afterPaint: () => { whyFocus(null); loadDriftOrigins(); return placeRows(); }, onVisit: () => { if (!(sources && !sources.length)) { if (!roadmap) loadRoadmap(); if (!boardExtras) loadBoard(); if (roadmapUi.tab === "nv" && !roadmapUi.nv) loadNoVersion(); } } },
   { id: "cost", label: "Cost", needsFeed: false, render: () => (costErr ? `<p class="sub">The cost could not be read just now${costModel ? "; this is the last good read" : ""}.</p>` : "") + renderCost(costModel, { ...costView, err: costErr }), onVisit: () => loadCost(), afterPaint: () => costMount() },
   { id: "status", label: "Status", needsFeed: false, render: () => statusView().render(), onVisit: () => statusView().load(), afterPaint: () => statusMount() },
   { id: "soaks", label: "Soaks & Rollouts", needsFeed: false, render: () => (soaksErr ? `<p class="sub">The soaks could not be read just now${soaksModel ? "; this is the last good read" : ""}.</p>` : "") + renderSoaks(soaksModel, { err: soaksErr }), onVisit: () => loadSoaks() },
+  { id: "checks", label: "Checks", needsFeed: false, render: () => renderChecks(checksModel, { err: checksErr, open: checksOpen }), onVisit: () => loadChecks(), afterPaint: () => checksMount() },
   { id: "judges", label: "Judges", needsFeed: false, render: () => renderJudges(judgesModel, judgesView), onVisit: () => loadJudges(), afterPaint: () => judgesMount() },
 ];
 let unmountPage = null;
@@ -128,11 +122,9 @@ const TILE_IDS = ["secrets", "review", "tracker", "scope", "remote"];
 
 function route() {
   let hash = location.hash;
-  const alias = /^#\/(roadmap|kanban)(?:\/([^/?#]+))?/.exec(hash);
-  if (alias) {
-    let v = alias[1] === "kanban" ? "all" : null;
-    if (alias[2]) { try { v = decodeURIComponent(alias[2]); } catch (_) { v = alias[2]; } }
-    hash = "#/board" + (v ? "?v=" + encodeURIComponent(v) : "");
+  const board = /^#\/(?:board|roadmap|kanban)(?:\/([^/?#]+))?\/?(?:\?([^#]*))?$/.exec(hash);
+  if (board) {
+    hash = boardAddress(board[2] ?? "", board[1]);
     history.replaceState(null, "", location.pathname + location.search + hash);
   }
   if (/^#\/workflow(?![\w-])|^#s-/.test(hash) || (!hash.startsWith("#/") && new URLSearchParams(location.search).has("phase"))) {
@@ -167,18 +159,12 @@ function route() {
     if (healthView.project !== was) { otherFeed = null; otherGen++; }
   }
   if (old || id !== currentPage.id) history.replaceState(null, "", location.pathname + location.search + "#/" + currentPage.id + (state.tile ? "?tile=" + state.tile : ""));
-  const bq = new URLSearchParams(currentPage.id === "board" ? m[3] || "" : "");
-  roadmapUi.tab = bq.get("tab"); roadmapUi.v = bq.get("v"); roadmapUi.at = bq.get("at"); roadmapUi.drawer = null;
-  if (currentPage.id === "board" && boardExtras && askedVersion() !== boardAsked) loadBoard();
-  const wasWhy = roadmapUi.why;
-  roadmapUi.why = bq.get("why");
   if (unmountPage) { unmountPage(); unmountPage = null; }
   renderPages();
   loadFleet();
   if (currentPage.onVisit) currentPage.onVisit();
   if (feed || currentPage.needsFeed === false) paint();
   else { $("#main").innerHTML = probeStatus(); $("#nav").innerHTML = ""; }
-  whyFocus(wasWhy);
   if (feed && (currentPage.needsFeed !== false || currentPage.refreshFeed)) refreshFeed();
 }
 addEventListener("hashchange", route);
@@ -187,14 +173,13 @@ const bar = barControls({
   icons: $("#w21-icons"), tools: $("#w21-tools"), pop: $("#w21-pop"), storage: themeStore, token: () => token,
   notes: { newAsks, loadNeeds, bellPanel, settingsPanel }, onStatus: () => currentPage.id === "status",
 });
-loadSources();
 loadLayers(landing ? currentPage.id : null);
 
 function renderPages() {
   const dots = { fleet: fleetDot(fleet.data, fleet.error), health: healthDot(verdict(feed, health)) };
   const left = linksOf === currentPage.id ? $("#pages .w21-links")?.scrollLeft : undefined;
   linksOf = currentPage.id;
-  $("#pages").innerHTML = railMarkup({ token, current: currentPage.id, sources, layers, dots, theme });
+  $("#pages").innerHTML = railMarkup({ token, current: currentPage.id, layers, dots, theme });
   scrollLinks($("#pages .w21-links"), left);
 }
 
@@ -238,7 +223,7 @@ function healthPage(f) {
   if (healthView.project && !projects) return probeStatus();
   const cur = projects && projects.current;
   const other = healthView.project && cur && healthView.project !== cur;
-  const fleetLink = navLinks({ here: "console", token, current: "health", sources, layers }).find((l) => l.id === "fleet");
+  const fleetLink = navLinks({ here: "console", token, current: "health", layers }).find((l) => l.id === "fleet");
   const shown = other ? (otherFeed && otherFeed !== "none" ? otherFeed : null) : f;
   const view = { ...healthView, projects, project: healthView.project || cur, foreign: Boolean(other), fleetHref: fleetLink && fleetLink.href, unchecked: Boolean(other) && otherFeed === "none", chief: chiefLive(cur), himmelChief: chiefLive("himmel") };
   const legacy = shown && !other && healthView.mode !== "all" ? renderInventory(shown, state) : "";
@@ -277,15 +262,6 @@ async function loadOther() {
   } catch (_) { if (g === otherGen) { otherFeed = "none"; if (currentPage.id === "health") paint(); } }
 }
 
-async function loadSources() {
-  try {
-    const r = await fetch("/api/sources", { headers: { "X-Himmel-Token": token }, cache: "no-store" });
-    if (r.ok) sources = (await r.json()).sources;
-  } catch (_) { }
-  renderPages();
-  if (currentPage.id === "board") paint();
-}
-
 async function loadFleet() {
   try {
     const r = await fetch("/api/agui/fleet", { headers: { "X-Himmel-Token": token }, cache: "no-store" });
@@ -304,7 +280,6 @@ function paint() {
   const focusRg = document.activeElement && document.activeElement.matches && document.activeElement.matches("[data-rg]") ? { rg: document.activeElement.dataset.rg, slug: document.activeElement.dataset.slug } : null;
   const focusT = document.activeElement && document.activeElement.matches && document.activeElement.matches("button.tile") ? document.activeElement.dataset.tile : null;
   const focusP = document.activeElement && document.activeElement.matches && document.activeElement.matches("button.dr") ? document.activeElement.dataset.phase : null;
-  const focusD = document.activeElement && document.activeElement.closest && document.activeElement.closest(".drawer") ? { act: document.activeElement.dataset.act, cmd: document.activeElement.dataset.cmd } : null;
   const focusJ = currentPage.id === "judges" ? captureJudgesFocus() : null;
   if (currentPage.id === "judges") judgesView.focused = focusJ?.id ?? null;
   const setupOpen = [...document.querySelectorAll("#main details[data-setup][open]")].map((d) => d.dataset.setup);
@@ -326,7 +301,6 @@ function paint() {
   if (focusRg !== null) { for (const c of document.querySelectorAll("[data-rg]")) if (c.dataset.rg === focusRg.rg && c.dataset.slug === focusRg.slug) { c.focus(); break; } }
   if (focusT !== null) { for (const t of document.querySelectorAll("button.tile")) if (t.dataset.tile === focusT) { t.focus(); break; } }
   if (focusP !== null) { for (const b of document.querySelectorAll("button.dr")) if (b.dataset.phase === focusP) { b.focus(); break; } }
-  if (focusD) { const c =[...document.querySelectorAll(".drawer [data-act]")].find((x) => x.dataset.act === focusD.act && x.dataset.cmd === focusD.cmd); if (c) c.focus(); }
   if (focusJ) restoreJudgesFocus(focusJ);
   if (keep !== null) { const q = $("#q"); q.focus(); q.setSelectionRange(keep, keep); }
 }
@@ -343,13 +317,12 @@ function toast(t) {
 let readOnly = false;
 const WRITE_CONTROLS = [
   '[data-act="plan"]', '[data-act="run"]', '[data-act="consent"]', '[data-act="vm-save"]', '[data-act="review-gate-save"]', '[data-act="role-toggle"]', '[data-act="roles-save"]',
-  '[data-act="setup-remove"]', '[data-act="setup-verify"]', '[data-act="drift-refresh"]', '[data-act="rebuild-stale"]',
-  '[data-vm]', '[data-fc]', '[data-rg]', 'select.rm-theme',
+  '[data-act="setup-remove"]', '[data-act="setup-verify"]', '[data-act="rebuild-stale"]',
+  '[data-vm]', '[data-fc]', '[data-rg]',
   'form[data-setup-form] :is(input,button)', 'form[data-path-form] :is(input,button)', 'form[data-account-form] :is(input,button)', 'form[data-tg-form] :is(input,button)',
 ].join(",");
 function lockWrites() {
   for (const el of document.querySelectorAll(WRITE_CONTROLS)) el.disabled = true;
-  for (const el of document.querySelectorAll("[data-rm-card]")) el.draggable = false;
 }
 async function loadMode() {
   let readOnlyNow = false;
@@ -664,6 +637,21 @@ function statusView() {
   return statusPageOf;
 }
 function statusMount() { return statusView().mount(); }
+async function loadChecks() {
+  const gen = ++checksGen;
+  try {
+    const r = await fetch("/api/checks", { headers: { "X-Himmel-Token": token }, cache: "no-store" });
+    if (!r.ok) throw new Error(`the server answered ${r.status}`);
+    const m = await r.json();
+    if (gen !== checksGen) return;
+    checksModel = m; checksErr = false;
+  } catch (_) { if (gen !== checksGen) return; checksErr = true; }
+  if (currentPage.id === "checks") paint();
+}
+/** What is open stays open when the page is drawn again. */
+function checksMount() {
+  for (const d of document.querySelectorAll("details[data-check]")) d.addEventListener("toggle", () => { checksOpen[d.open ? "add" : "delete"](d.dataset.check); });
+}
 async function loadSoaks() {
   const gen = ++soaksGen;
   try {
@@ -825,195 +813,11 @@ function costMount() {
   main.addEventListener("click", onClick);
   return () => main.removeEventListener("click", onClick);
 }
-async function loadRoadmap() {
-  const gen = ++roadmapGen;
-  let data;
-  try {
-    const r = await fetch("/api/roadmap", { headers: { "X-Himmel-Token": token }, cache: "no-store" });
-    data = r.ok ? await r.json() : { state: "error", reason: `roadmap failed (${r.status})` };
-  } catch (_) { data = { state: "error", reason: "server unreachable" }; }
-  if (gen !== roadmapGen) return;
-  roadmap = data;
-  if (data.state === "ok") roadmapUi.readAt = Date.now();
-  roadmapUi.writes = data.source !== "github";
-  if (currentPage.id === "board") paint();
-  if (data.noVersionCount && !roadmapUi.nv && roadmapUi.tab !== "nv") loadNoVersion();
-}
-async function loadNoVersion() {
-  const gen = ++nvGen;
-  let data;
-  try {
-    const r = await fetch("/api/roadmap?nv=1", { headers: { "X-Himmel-Token": token }, cache: "no-store" });
-    data = r.ok ? await r.json() : { state: "error", reason: `roadmap failed (${r.status})` };
-  } catch (_) { data = { state: "error", reason: "server unreachable" }; }
-  if (gen !== nvGen) return;
-  roadmapUi.nv = data;
-  if (currentPage.id === "board") paint();
-}
-function askedVersion() { return roadmapUi.v && roadmapUi.v !== "all" ? roadmapUi.v : ""; }
-async function loadBoard() {
-  const gen = ++boardGen;
-  let data;
-  boardAsked = askedVersion();
-  try {
-    const r = await fetch("/api/board" + (boardAsked ? "?v=" + encodeURIComponent(boardAsked) : ""), { headers: { "X-Himmel-Token": token }, cache: "no-store" });
-    data = r.ok ? await r.json() : null;
-  } catch (_) { data = null; }
-  if (gen !== boardGen) return;
-  boardExtras = data || { drift: { state: "absent", reason: "the board read failed" }, chains: { state: "absent", reason: "the board read failed" } };
-  if (currentPage.id === "board") paint();
-}
-async function loadDriftOrigins() {
-  if (originsReading || roadmapUi.tab !== "tidy") return;
-  const dr = boardExtras && boardExtras.drift, seen = roadmapUi.driftOrigins || (roadmapUi.driftOrigins = {});
-  const next = dr && dr.real ? [...dr.real, ...dr.known, ...dr.transient].map((r) => r.key).find((k) => !seen[k]) : undefined;
-  if (!next) return;
-  originsReading = true;
-  let h;
-  try {
-    const r = await fetch("/api/roadmap/history?key=" + encodeURIComponent(next), { headers: { "X-Himmel-Token": token }, cache: "no-store" });
-    h = r.ok ? await r.json() : { error: "history unavailable" };
-  } catch (_) { h = { error: "history unavailable" }; }
-  originsReading = false;
-  (roadmapUi.driftOrigins || {})[next] = h;
-  if (currentPage.id === "board") paint();
-}
-async function refreshDriftRun() {
-  if (roadmapUi.driftRun && roadmapUi.driftRun.state === "running") return;
-  const before = boardExtras && boardExtras.drift;
-  roadmapUi.driftRun = { state: "running", started: new Date().toTimeString().slice(0, 8) };
-  paint();
-  const { ok, j } = await post("/api/board/drift-refresh", {});
-  if (!ok || j.state !== "ok") { roadmapUi.driftRun = { state: "failed", reason: j.reason || j.error || "the re-run failed" }; if (currentPage.id === "board") paint(); return; }
-  await loadBoard();
-  roadmapUi.driftOrigins = {};
-  roadmapUi.driftRun = { state: "done", since: driftSince(before, boardExtras.drift) };
-  if (currentPage.id === "board") paint();
-}
-let rmWriting = false;
-const rmTicket = (k, project) => (roadmap && roadmap.state === "ok" ? roadmap.tickets.find((x) => x.k === k && (x.project || "") === (project || "")) : undefined)
-  || (roadmapUi.nv && roadmapUi.nv.state === "ok" ? roadmapUi.nv.tickets.find((x) => x.k === k && (x.project || "") === (project || "")) : undefined);
-async function writeRoadmap(t, change) {
-  if (rmWriting || !t || roadmapUi.drawer) return;
-  const local = t.backend === "local";
-  const body = { key: t.id || "HIMMEL-" + t.k, ...(local ? { backend: "local" } : {}), ...change };
-  rmWriting = true; roadmapUi.writeError = null; roadmapUi.held = null;
-  const { ok, j } = await post("/api/roadmap/write", body);
-  rmWriting = false;
-  if (!ok) { roadmapUi.writeError = `${body.key}: ${j.error || "write failed"}${j.output ? " (" + String(j.output).trim().slice(0, 200) + ")" : ""}`; return paint(); }
-  if ("status" in j) { const c = COLS_BY_ID[j.status]; t.b = j.status; t.s = j.name || c || t.s; }
-  else {
-    const src = roadmapUi.nv && roadmapUi.nv.tickets && roadmapUi.nv.tickets.includes(t) ? roadmapUi.nv : roadmap;
-    let i = src.themes.indexOf(j.sector);
-    if (i < 0) { src.themes.push(j.sector); i = src.themes.length - 1; }
-    t.theme = i;
-  }
-  paint();
-  if (j.mirror === "refreshed" || local) { loadRoadmap(); loadBoard(); }
-}
-const COLS_BY_ID = { todo: "To Do", prog: "In Progress", rev: "In Review", ci: "IN CI", done: "Done", wont: "wont do" };
-let rmDrag = null;
-document.addEventListener("dragstart", (e) => {
-  const c = e.target.closest && e.target.closest("[data-rm-card]");
-  if (!c) return;
-  if (readOnly) return void e.preventDefault();
-  rmDrag = { k: Number(c.dataset.rmCard), project: c.dataset.rmProject || "" };
-  try { e.dataTransfer.setData("text/plain", c.dataset.rmId || (rmDrag.project || "HIMMEL") + "-" + rmDrag.k); e.dataTransfer.effectAllowed = "move"; } catch (_) { }
-});
-document.addEventListener("dragover", (e) => { if (rmDrag !== null && e.target.closest && e.target.closest("[data-rm-drop]")) e.preventDefault(); });
-document.addEventListener("drop", (e) => {
-  const col = e.target.closest && e.target.closest("[data-rm-drop]");
-  if (rmDrag === null || !col) return;
-  e.preventDefault();
-  const card = rmDrag; rmDrag = null;
-  const t = rmTicket(card.k, card.project);
-  if (t && EVENT_OWNED.has(col.dataset.rmDrop)) {
-    if (t.b !== col.dataset.rmDrop && !(col.dataset.rmDrop === "rev" && t.b === "ci")) { roadmapUi.held = `${t.id || "HIMMEL-" + t.k}: ${COLS_BY_ID[col.dataset.rmDrop]} is moved by its event, not by a drop. Nothing was written.`; paint(); }
-    return;
-  }
-  if (t && t.b !== col.dataset.rmDrop) writeRoadmap(t, { status: col.dataset.rmDrop });
-});
-const EVENT_OWNED = new Set(["rev", "ci", "done"]);
-const CARD_COLS = ["todo", "prog", "rev", "ci", "done", "wont"];
-
-function whyFocus(was) {
-  if (roadmapUi.why) document.querySelector(".rm-why-close")?.focus();
-  else if (was) document.querySelector(`[data-why-open="${CSS.escape(was)}"]`)?.focus();
-}
-document.addEventListener("toggle", (e) => {
-  const id = e.target.dataset && e.target.dataset.log;
-  if (!id) return;
-  roadmapUi.logOpen = roadmapUi.logOpen.filter((x) => x !== id).concat(e.target.open ? [id] : []);
-}, true);
-
-const cardSel = (k, project) => `[data-rm-open="${k}"]` + (project ? `[data-rm-project="${CSS.escape(project)}"]` : ":not([data-rm-project])");
-function openDrawer(c) {
-  const k = Number(c.dataset.rmOpen), project = c.dataset.rmProject || "", t = rmTicket(k, project);
-  if (!t) return;
-  const dr = { k, project, history: null };
-  roadmapUi.drawer = dr; roadmapUi.held = null;
-  paint();
-  const close = document.querySelector(".drawer [data-act=rm-close]");
-  if (close) close.focus();
-  if (t.backend === "jira") void loadHistory(t, dr);
-}
-async function loadHistory(t, dr) {
-  let h = { error: "history unavailable" };
-  try {
-    const r = await fetch("/api/roadmap/history?key=" + encodeURIComponent(t.id || "HIMMEL-" + t.k), { headers: { "X-Himmel-Token": token }, cache: "no-store" });
-    const j = r.ok ? await r.json().catch(() => null) : null;
-    if (j && Array.isArray(j.events)) h = { events: j.events };
-  } catch (_) { }
-  if (roadmapUi.drawer === dr) { dr.history = h; paint(); }
-}
-function closeDrawer() {
-  const dr = roadmapUi.drawer;
-  if (!dr) return;
-  roadmapUi.drawer = null;
-  paint();
-  const c = document.querySelector(cardSel(dr.k, dr.project));
-  const lane = c && c.closest("details");
-  if (lane) lane.open = true;
-  if (c) c.focus();
-}
-async function moveByKey(c, dir) {
-  const k = Number(c.dataset.rmOpen), project = c.dataset.rmProject || "", t = rmTicket(k, project);
-  let j = CARD_COLS.indexOf(t && t.b) + dir;
-  while (j >= 0 && j < CARD_COLS.length && EVENT_OWNED.has(CARD_COLS[j])) j += dir;
-  if (!t || j < 0 || j >= CARD_COLS.length) return;
-  await writeRoadmap(t, { status: CARD_COLS[j] });
-  const again = document.querySelector(cardSel(k, project));
-  if (again) again.focus();
-}
-document.addEventListener("keydown", (e) => {
-  if (e.key === "Escape" && roadmapUi.drawer) return void closeDrawer();
-  if (e.key === "Escape" && roadmapUi.why) return void document.querySelector(".rm-why-close")?.click();
-  const c = e.target.closest && e.target.closest("[data-rm-open]");
-  if (!c || e.target !== c) return;
-  if (e.key === "Enter" || e.key === " ") { e.preventDefault(); return void openDrawer(c); }
-  if (e.shiftKey && (e.key === "ArrowLeft" || e.key === "ArrowRight") && c.hasAttribute("data-rm-card")) { e.preventDefault(); void moveByKey(c, e.key === "ArrowRight" ? 1 : -1); }
-});
-document.addEventListener("dragend", () => { rmDrag = null; });
-let boardReads = 0;
-setInterval(() => { // t13b-ok: a bounded 10 s tick that lives and dies with the open Board page, no background service
-  if (typeof document === "undefined") return;
-  const a = document.activeElement;
-  if (!boardRefreshDue({ page: currentPage.id, visible: document.visibilityState === "visible", modal: !!(roadmapUi.drawer || roadmapUi.why),
-    editing: !!(a && /^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName)), dragging: rmDrag !== null, busy: boardReads > 0, readAt: roadmapUi.readAt || 0, now: Date.now() })) return;
-  boardReads++;
-  roadmapUi.readAt = Date.now();
-  Promise.all([loadRoadmap(), loadBoard(), roadmapUi.nv || roadmapUi.tab === "nv" ? loadNoVersion() : null]).finally(() => { boardReads--; });
-}, 10_000);
 document.addEventListener("change", (e) => {
   if (e.target.id === "proj") {
     const v = e.target.value;
     location.hash = v === "*" ?"#/health?view=all" : projects && v === projects.current ? "#/health" : "#/health?project=" + encodeURIComponent(v);
     return;
-  }
-  if (e.target.dataset.rmThemeKey) {
-    const t = rmTicket(Number(e.target.dataset.rmThemeKey), e.target.dataset.rmProject), opt = e.target.selectedOptions && e.target.selectedOptions[0];
-    const sector = opt && opt.hasAttribute("data-rm-new") ? (prompt(`New Sector for ${t ? t.id : "this card"}`) || "").trim() : e.target.value;
-    return void (sector ? writeRoadmap(t, { sector }) : paint());
   }
   const rgf = e.target.dataset.rg, rgd = state.reviewGate && state.reviewGate.draft;
   if (rgf && rgd) {
@@ -1026,13 +830,6 @@ document.addEventListener("change", (e) => {
   }
   if (e.target.dataset.fc === "cap" && state.fleetCap && state.fleetCap.data) { state.fleetCap.draft = e.target.value; state.fleetCap.msg = null; return; }
   if (e.target.dataset.vm === "mode" && state.vm && state.vm.draft) { state.vm.draft.mode = e.target.value; state.vm.msg = null; return paint(); }
-  if (e.target.dataset.rmHideDone !== undefined) { roadmapUi.hideDone = e.target.checked; return paint(); }
-  if (e.target.dataset.rmHidePrev !== undefined) { roadmapUi.hidePrev = e.target.checked; return paint(); }
-  if (e.target.dataset.rmHideFuture !== undefined) { roadmapUi.hideFuture = e.target.checked; return paint(); }
-  if (e.target.dataset.rmChain !== undefined) { roadmapUi.chain = e.target.value || null; return paint(); }
-  if (e.target.dataset.rmFind !== undefined) { roadmapUi.find = e.target.value.trim() || null; return paint(); }
-  const f = e.target.dataset.rmFilter;
-  if (f) { roadmapUi[f] = e.target.value === "" ? null : f === "project" ? e.target.value : Number(e.target.value); return paint(); }
   const th = e.target.dataset.th;
   if (th === "src" || th === "sort") { thUi[th] = e.target.value || (th === "sort" ? "failed" : null); return paint(); }
   const name = e.target.dataset.toolFilter;
@@ -1122,22 +919,10 @@ for (const type of ["click", "auxclick"]) document.addEventListener(type, (e) =>
 });
 
 document.addEventListener("click", (e) => {
-  const card = e.target.closest && e.target.closest("[data-rm-open]");
-  if (card && !e.target.closest("a,select,button,input,summary,[data-act]")) return void openDrawer(card);
   const b = e.target.closest("[data-act],[data-f]");
-  if (!b) {
-    const vc = e.target.closest("[data-rm-pin],[data-rm-show-all],[data-rm-clear-pins]");
-    if (!vc) return;
-    if (vc.dataset.rmPin !== undefined) { const r = togglePin(roadmapUi.pins, vc.dataset.rmPin); roadmapUi.pins = r.pins; roadmapUi.pinMsg = r.msg; savePins(r.pins); }
-    else if (vc.dataset.rmClearPins !== undefined) { roadmapUi.pins = []; roadmapUi.pinMsg = ""; savePins([]); }
-    else roadmapUi.showAll = !roadmapUi.showAll;
-    return void paint();
-  }
-  if (b.dataset.act === "rm-close") return void closeDrawer();
+  if (!b) return;
   if (b.dataset.act === "refresh-toolhealth") return void loadToolHealth(true);
   if (b.dataset.act && b.dataset.act.startsWith("th-")) return void toolHealthClick(b);
-  if (b.dataset.act === "refresh-roadmap") { roadmapUi.nv = null; if (roadmapUi.tab === "nv") loadNoVersion(); return void (loadRoadmap(), loadBoard()); }
-  if (b.dataset.act === "drift-refresh") return void refreshDriftRun();
   if (b.dataset.act === "vm-save") return void saveVm();
   if (b.dataset.act === "review-gate-save") return void saveReviewGate();
   if (b.dataset.act === "role-toggle") return void toggleApiRole(b.dataset.role, b.dataset.account);

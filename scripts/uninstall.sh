@@ -135,6 +135,8 @@ Flags:
   --skip-hooks           Keep the repo's pre-commit git hooks.
   --skip-settings        Keep user- and current-project settings.json wiring
                          (statusLine, HIMMEL_REPO, LUNA_VAULT_PATH, hooks).
+                         The current project's Codex checks still go together
+                         with the scripts they run.
   --source-only          Test seam: define the functions, then
                          stop before any action — `. uninstall.sh --source-only`.
 
@@ -300,9 +302,7 @@ m_applies() {
   return 0
 }
 m_what() {
-  local _w="${M_WHAT[$1]}"
-  _w="${_w// + the HimmelTelegramBridge logon task/}"
-  printf '%s\n' "$_w"
+  printf '%s\n' "${M_WHAT[$1]}"
 }
 
 load_manifest || exit 2
@@ -346,6 +346,8 @@ _ix_calocks=$(m_index config-audit-locks) || exit 2
 _ix_htmp=$(m_index himmel-tmp) || exit 2
 _ix_stamps=$(m_index update-built-stamps) || exit 2
 _ix_reap=$(m_index tmp-reap-files) || exit 2
+_ix_phase=$(m_index phase-program) || exit 2
+_ix_phase_log=$(m_index phase-program-logs) || exit 2
 
 CHANNEL_DIR="$(strip_trailing_slash "$(m_path "$_ix_channel")")"
 BRIDGE_ROOT="$(strip_trailing_slash "$(m_path "$_ix_bridge")")"
@@ -1620,10 +1622,21 @@ EOF
   [ "$_unverified" -gt 0 ] && echo "  ($_unverified removed without identity verification — legacy record)"
 }
 
+_SAVED_LIVE=$'\n'
+save_live_next() {
+  local n=2
+  _side="$1.himmel-uninstall-backup"
+  case "$_SAVED_LIVE" in *$'\n'"$1"$'\n'*)
+    while [ -e "$_side" ] || [ -L "$_side" ]; do _side="$1.$n.himmel-uninstall-backup"; n=$((n + 1)); done ;;
+  esac
+  save_live_copy "$1" "$_side" || return 1
+  _SAVED_LIVE="$_SAVED_LIVE$1"$'\n'
+}
+
 save_live_copy() {
-  local live="$1" side="$2" tmp
+  local live="$1" side="$2" half="$1.himmel-uninstall-backup.tmp" tmp
   [ -n "$live" ] && [ -f "$live" ] && [ ! -L "$side" ] || return 1
-  for tmp in "$side".tmp.*; do
+  for tmp in "$half".*; do
     case "${tmp##*.}" in *[!0-9]*) continue ;; esac
     kill -0 "${tmp##*.}" 2>/dev/null || guarded run rm -f -- "$tmp"
   done
@@ -1631,7 +1644,7 @@ save_live_copy() {
     [ ! -L "$live" ] && [ -f "$side" ] && [ ! "$side" -ef "$live" ] && cmp -s -- "$live" "$side"
     return
   fi
-  tmp="$side.tmp.$$"
+  tmp="$half.$$"
   guarded run rm -f -- "$tmp" || return 1
   cp -p -- "$live" "$tmp" 2>/dev/null && cmp -s -- "$live" "$tmp" && guarded run mv -n -- "$tmp" "$side"
   guarded run rm -f -- "$tmp"
@@ -1639,7 +1652,7 @@ save_live_copy() {
 }
 
 ledger_apply_unit() {
-  local u="$1" _step="${2:-[6/8]}" verdict action reason unit backup _ans _apply_args
+  local u="$1" _step="${2:-[6/8]}" verdict action reason unit backup _ans _apply_args _live _side
   if ! verdict=$(prov_read_verdict "$u"); then
     if prov_sha_text probe >/dev/null; then fail_step "$_step ledger verdict: could not read current state for a unit"
     else fail_step "$_step ledger verdict: the checksum program of this computer does not work (sha256sum, or shasum where that is missing), so your files cannot be compared with the install record"; fi
@@ -1696,8 +1709,7 @@ $unit"
             case "$_ans" in
               [rR]*)
                 _live=$(printf '%s' "$u" | jq -r '.path // empty')
-                _side="$_live.himmel-uninstall-backup"
-                if save_live_copy "$_live" "$_side"; then
+                if save_live_next "$_live"; then
                   echo "  saved your current $unit to $_side"
                   if prov_read_apply "$u" restore; then
                     echo "  restored $unit (from $backup)"
@@ -1722,10 +1734,9 @@ $unit"
             case "$_ans" in
               [dD]*)
                 _live=$(printf '%s' "$u" | jq -r '.path // empty')
-                _side="$_live.himmel-uninstall-backup"
-                if save_live_copy "$_live" "$_side"; then
+                if save_live_next "$_live"; then
                   echo "  saved your current $unit to $_side"
-                  if prov_read_apply "$u" remove; then
+                  if prov_read_apply "$u" remove --link; then
                     echo "  removed $unit"
                     prov_read_outcome removed "$u" "user-modified" "$backup"
                   else
@@ -2750,7 +2761,7 @@ drop_created_local_settings() {
   while IFS= read -r u; do
     [ -n "$u" ] || continue
     path=$(printf '%s' "$u" | jq -r '.path // empty')
-    case "$path" in */.claude/settings.local.json) ;; *) continue ;; esac
+    case "$path" in */.claude/settings.local.json|*/.codex/hooks.json) ;; *) continue ;; esac
     [ "$(printf '%s' "$u" | jq -r '.eff_pre.state? // empty')" = absent ] || continue
     [ -f "$path" ] && [ ! -L "$path" ] && [ ! -L "$(dirname -- "$path")" ] || continue
     jq -e '. == {}' "$path" >/dev/null 2>&1 || continue
@@ -2806,6 +2817,48 @@ unwire_recorded_projects() {
     fi
   done <<EOF
 $_targets
+EOF
+}
+
+unwire_codex_project() {
+  local dir="$1" f="$1/.codex/hooks.json" id=0 u
+  grep -q 'codex/run-hook[.]sh' "$f" 2>/dev/null || return 0
+  project_is_himmel_checkout "$dir" || id=$?
+  [ "$id" -ne 0 ] || return 0
+  if [ "$id" -ne 1 ]; then
+    echo "  Codex checks: cannot resolve checkout identity of $dir — refusing to change $f" >&2
+    fail_step "[6/8] Codex checks: checkout identity unresolved for $dir"
+    return 0
+  fi
+  if [ -L "$dir/.codex" ] || [ -L "$f" ] || [ ! -f "$f" ] || ! rh_helper_ok "Codex checks" "$f"; then
+    echo "  Codex checks: refusing non-regular, symlinked or protected target $f" >&2
+    fail_step "[6/8] Codex checks: unsafe target $f"
+    return 0
+  fi
+  if ! bash "$REPO_ROOT/scripts/lib/unwire-pretooluse-hooks.sh" --codex "$f" "$DRY_RUN"; then
+    fail_step "[6/8] Codex checks: himmel's entries are still in $f"
+    return 0
+  fi
+  [ "$DRY_RUN" -eq 0 ] && [ "$LEDGER_OK" -eq 1 ] || return 0
+  while IFS= read -r u; do
+    [ -n "$u" ] || continue
+    prov_read_outcome removed "$u" ours "$(printf '%s' "$u" | jq -r '.eff_pre.backup // empty')"
+  done <<EOF
+$(prov_read_units --path "$f" --kind json-elem)
+EOF
+  drop_empty_block "[6/8]" "$f" hooks
+}
+
+unwire_codex_projects() {
+  local dir
+  unwire_codex_project "$PWD"
+  [ "$SKIP_SETTINGS" -eq 0 ] && [ "$LEDGER_OK" -eq 1 ] || return 0
+  while IFS= read -r dir; do
+    [ "$HALTED" -eq 0 ] || return 0
+    [ -n "$dir" ] && [ ! "$dir" -ef "$PWD" ] || continue
+    unwire_codex_project "$dir"
+  done <<EOF
+$(prov_read_units --row project-settings --kind json-elem | jq -r '.path // empty' | sed -n 's#/[.]codex/hooks[.]json$##p' | sort -u)
 EOF
 }
 
@@ -3065,6 +3118,9 @@ else
     unwire_recorded_projects
   fi
 fi
+if [ "$HALTED" -eq 0 ] && class_removes "$_ix_pset" && { [ "$SKIP_SETTINGS" -eq 0 ] || [ "$LEDGER_OK" -eq 1 ]; }; then
+  unwire_codex_projects
+fi
 if [ "$HALTED" -eq 0 ] && [ "$LEDGER_OK" -eq 1 ]; then
   _adopter_units="$(prov_read_units --row adopter-scripts)"
   _adopter_proj_root="$(canon_path_native "$PWD" 2>/dev/null)" || _adopter_proj_root="$PWD"
@@ -3080,6 +3136,9 @@ if [ "$HALTED" -eq 0 ] && [ "$LEDGER_OK" -eq 1 ]; then
           restore\ *)
             case "$_adopter_path" in
               */.claude/commands/*) _adopter_other="${_adopter_path%/.claude/commands/*}" ;;
+              */.claude/skills/*) _adopter_other="${_adopter_path%/.claude/skills/*}" ;;
+              */.agents/skills/*) _adopter_other="${_adopter_path%/.agents/skills/*}" ;;
+              */.codex/*) _adopter_other="${_adopter_path%/.codex/*}" ;;
               */.gitignore|*/.worktreeinclude) _adopter_other="${_adopter_path%/*}" ;;
               */scripts/*) _adopter_other="${_adopter_path%/scripts/*}" ;;
               *) _adopter_other="${_adopter_path%/*}" ;;
@@ -3439,7 +3498,7 @@ remove_if_empty() {
 }
 
 remove_own_file() {
-  [ -f "$1" ] || [ -L "$1" ] || return 0
+  [ -f "$1" ] || [ -L "$1" ] || [ -p "$1" ] || return 0
   ! keep_for_index "$1" || return 0
   if guarded run rm -f -- "$1"; then
     [ "$DRY_RUN" -eq 1 ] || echo "  removed: $1"
@@ -3493,6 +3552,39 @@ else
   remove_own_file "$_htmp/locks/tmp-reap-cadence.lock"
   remove_if_empty "$_htmp/locks"
   remove_if_empty "$_htmp"
+  _phase="$(m_path "$_ix_phase")"
+  if [ ! -L "$_phase" ] && [ -d "$_phase" ]; then
+    for _own in himmel placed live off .tick; do remove_own_file "$_phase/$_own"; done
+    for _own in "$_phase"/.new.*; do
+      [[ ${_own##*/} =~ ^\.new\.[a-zA-Z0-9]{6}(\.placed|\.live)?$ ]] || continue
+      remove_own_file "$_own"
+    done
+    for _own in "$_phase"/.call.*; do
+      [[ ${_own##*/} =~ ^\.call\.([0-9]+)\.[0-9]+(\.late)?$ ]] || continue
+      ! kill -0 "${BASH_REMATCH[1]}" 2>/dev/null || continue
+      if [ -L "$_own" ] || [ ! -d "$_own" ]; then remove_own_file "$_own"; continue; fi
+      ! keep_for_index "$_own" || continue
+      if guarded run rm -rf -- "$_own"; then
+        [ "$DRY_RUN" -eq 1 ] || echo "  removed: $_own"
+      else
+        fail_step "[8/8] leftovers: $_own could not be removed"
+      fi
+    done
+    remove_if_empty "$_phase/.lock"
+    remove_if_empty "$_phase"
+  fi
+  for _own in "${_phase%/*}"/.program.??????; do
+    [[ ${_own##*/} =~ ^\.program\.[a-zA-Z0-9]{6}$ ]] && [ ! -L "$_own" ] && [ -d "$_own" ] || continue
+    remove_own_file "$_own/pin"
+    remove_own_file "$_own/himmel"
+    remove_if_empty "$_own"
+  done
+  _phase_log="$(m_path "$_ix_phase_log")"
+  _phase_log="${_phase_log%/*}"
+  if [ ! -L "$_phase_log" ] && [ -d "$_phase_log" ]; then
+    for _own in answered.log fallback.log today.log composed-profiles.jsonl; do remove_own_file "$_phase_log/$_own"; done
+    remove_if_empty "$_phase_log"
+  fi
 
   if [ "$SKIP_SETTINGS" -ne 1 ]; then
     if _gitdir="$(git -C "$PWD" rev-parse --absolute-git-dir 2>/dev/null)"; then
@@ -3500,6 +3592,10 @@ else
     fi
     if [ "$LEDGER_OK" -eq 1 ]; then
       _proj="$(canon_path_native "$PWD" 2>/dev/null)" || _proj="$PWD"
+      if [ ! -L "$_proj/.claude" ] && [ ! -L "$_proj/.claude/logs" ] && [ -n "$(prov_read_units --path "$_proj/.codex/codex-hook-adapter.sh" --row adopter-scripts)" ]; then
+        remove_own_file "$_proj/.claude/logs/hook-runs.jsonl"
+        remove_if_empty "$_proj/.claude/logs"
+      fi
       if _made="$(jq -R -r --arg root "$_proj/" '(try fromjson catch null) | select(type == "object") | select(((.path // "") | startswith($root)) and .manifest_row == "adopter-scripts") | .made_dirs[]?' \
         "$(prov_ledger_path)" 2>/dev/null)"; then
         _real="$(cd "$_proj" && pwd -P)"

@@ -9,6 +9,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 TOOL="$SCRIPT_DIR/../tools/triage-mark-processed.py"
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/triage-mark.XXXXXX")" || exit 1
 trap 'rm -rf "$TMP"' EXIT
+export LUNA_STATE_DIR="$TMP/state"
 
 pass=0
 fail=0
@@ -41,6 +42,7 @@ make_vault() {
         printf -- '---\ndate: 2026-05-25\n---\n\n## Actions from clips\n'
         printf -- '- [ ] do thing (from [[Clippings/2026-05/%s]])\n' "$ID"
         printf -- '- see [[Clippings/2026-05/%s.md|alias]]\n' "$ID"
+        printf -- '- bare alias [[Clippings/2026-05/%s|the thread]]\n' "$ID"
         printf -- '- heading [[Clippings/2026-05/%s#Heading]]\n' "$ID"
         printf -- '- plain md [[Clippings/2026-05/%s.md]]\n' "$ID"
         printf -- '- md heading [[Clippings/2026-05/%s.md#Heading]]\n' "$ID"
@@ -97,13 +99,14 @@ assert "evidence_origin cleared at the commit point" "no" "$(grep -q '^evidence_
 DN="$V/50-Journal/Daily/2026-05-25.md"
 assert "plain backref rewritten" "yes" "$(grep -qF "[[Clippings/_evidence/$ID]]" "$DN" && echo yes || echo no)"
 assert ".md alias form rewritten" "yes" "$(grep -qF "[[Clippings/_evidence/$ID.md|alias]]" "$DN" && echo yes || echo no)"
+assert "alias form without an ending rewritten" "yes" "$(grep -qF "[[Clippings/_evidence/$ID|the thread]]" "$DN" && echo yes || echo no)"
 assert "#heading form rewritten" "yes" "$(grep -qF "[[Clippings/_evidence/$ID#Heading]]" "$DN" && echo yes || echo no)"
 assert "plain .md form rewritten" "yes" "$(grep -qF "[[Clippings/_evidence/$ID.md]]" "$DN" && echo yes || echo no)"
 assert ".md#heading form rewritten" "yes" "$(grep -qF "[[Clippings/_evidence/$ID.md#Heading]]" "$DN" && echo yes || echo no)"
 assert "prefix sibling untouched" "yes" "$(grep -qF "[[Clippings/2026-05/$ID-extra]]" "$DN" && echo yes || echo no)"
 assert "self-ref remapped in the moved clip" "yes" "$(grep -qF "[[Clippings/_evidence/$ID]]" "$DEST" && echo yes || echo no)"
-case "$out" in *" 6 links rewritten"*) r=ok ;; *) r="$out" ;; esac
-assert "reports the rewritten-link count (daily x5 + self-ref)" "ok" "$r"
+case "$out" in *" 7 links rewritten"*) r=ok ;; *) r="$out" ;; esac
+assert "reports the rewritten-link count (daily x6 + self-ref)" "ok" "$r"
 fm_end=$(awk 'NR>1 && /^---[[:space:]]*$/ {print NR; exit}' "$DEST")
 tags_line=$(grep -n '^tags:' "$DEST" | cut -d: -f1)
 proc_line=$(grep -n '^processed: true$' "$DEST" | cut -d: -f1)
@@ -135,6 +138,18 @@ python3 "$TOOL" "$V" "$V/Clippings/reel.md" --drain >/dev/null 2>&1; rc=$?
 assert "drain exits 0" "0" "$rc"
 assert "drained clip in _evidence/" "yes" "$([ -f "$V/Clippings/_evidence/reel.md" ] && echo yes || echo no)"
 assert "drained clip debt cleared" "no" "$(grep -q '^evidence_pending:' "$V/Clippings/_evidence/reel.md" && echo yes || echo no)"
+
+echo "Test 8b: the last step takes the note off the waiting list, other stages stay"
+V="$TMP/v8b"; mkdir -p "$V/Clippings"
+for n in ready media; do
+    { printf -- '---\ntitle: %s\ntype: article\nsource: https://example.com/%s\nenriched_at: 2026-12-26\npending_stages: [evidence]\n' "$n" "$n"
+      [ "$n" = ready ] || printf 'x_media_pending: true\n'
+      printf -- '---\nbody\n'; } > "$V/Clippings/$n.md"
+    python3 "$TOOL" "$V" "$V/Clippings/$n.md" --expect-sha "$(sha_of "$V/Clippings/$n.md")" >/dev/null 2>&1; rc=$?
+    assert "$n exits 0" "0" "$rc"
+done
+assert "a finished note waits for nothing" "yes" "$(has_line "$V/Clippings/_evidence/ready.md" "pending_stages: []")"
+assert "a note that waits for media still does" "yes" "$(has_line "$V/Clippings/_evidence/media.md" "pending_stages: [media]")"
 
 echo "Test 9: a collision is reported forward-only, never clobbered"
 V="$TMP/v9"; mkdir -p "$V/Clippings/_evidence"

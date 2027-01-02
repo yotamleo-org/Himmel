@@ -42,14 +42,17 @@ func TestSameAnswerWithoutALibrary(t *testing.T) {
 		"scripts/hooks/lib/hook-jq.sh", "scripts/hooks/lib/guard-unwrap.sh",
 		"scripts/hooks/lib/shell-tokenize.sh", "scripts/guardrails/lib.sh",
 	}
+	home := map[string]string{"HOME": "/srv/u"}
 	calls := map[string]scripttest.Case{
 		"allowed":      {Tool: "Bash", Command: text("ls")},
 		"refused":      {Tool: "Bash", Command: text("git tag -d v1")},
 		"nested":       {Tool: "Bash", Command: text("bash -c 'git tag -d v1'")},
 		"nested twice": {Tool: "Bash", Command: text(`bash -c "bash -c 'git tag -d v1'"`)},
+		"scratch":      {Tool: "Bash", Command: text("rm -rf ~/himmel_tmp/a"), Env: home},
+		"in a shell":   {Tool: "Bash", Command: text("bash -c 'rm -rf ~/himmel_tmp/a'"), Env: home},
+		"behind one":   {Tool: "Bash", Command: text("echo ok && bash -c 'rm -rf ~/himmel_tmp/a'"), Env: home},
 		"test port":    {Tool: "Bash", Command: text("ssh -p 2235 a@b true"), Env: map[string]string{"HIMMEL_CONSOLE_LEG": "1"}},
 		"guest":        {Tool: "Bash", Command: text("bash scripts/vm/guest-exec.sh box -- 'ls'")},
-		"PowerShell":   {Tool: "PowerShell", Command: text("Get-Date")},
 		"other tool":   {Tool: "Read", Command: text("ls")},
 		"no command":   {Tool: "Bash", Command: text("")},
 		"empty":        {Input: ""},
@@ -96,14 +99,14 @@ func TestSameAnswerOnRandomCommands(t *testing.T) {
 	if *random == 0 {
 		t.Skip("asked for with -random")
 	}
-	scripttest.Random(t, suite(t), *random, *seed, "Bash", "Bash", "PowerShell")
+	scripttest.Random(t, suite(t), *random, *seed, "Bash")
 }
 
 func FuzzSameAnswerAsScript(f *testing.F) {
 	if testing.Short() {
 		f.Skip("runs the script")
 	}
-	scripttest.Fuzz(f, suite(f), "Bash", "Bash", "PowerShell")
+	scripttest.Fuzz(f, suite(f), "Bash")
 }
 
 // glibc counts some combining marks as letters; the script answers such a call.
@@ -125,6 +128,41 @@ func TestNoAnswerWithoutTheSwitchNames(t *testing.T) {
 	})
 	if !errors.Is(err, guards.ErrNoAnswer) {
 		t.Errorf("err = %v, want no answer", err)
+	}
+}
+
+func TestNoAnswerForBuildFolders(t *testing.T) {
+	for cmd, handed := range map[string]bool{
+		"rm -rf node_modules":                                true,
+		"rm -rf ./dist/* && npm run build":                   true,
+		"rm -rf /p/target/debug":                             true,
+		"rm -rf notes node_modules":                          true,
+		"rm -rf .venv":                                       true,
+		"rm -rf package-lock.json":                           true,
+		"find . -name '*.pyc' -delete":                       true,
+		"find . -name __pycache__ -type d -exec rm -rf {} +": true,
+		"find . -name '*.log' -delete":                       false,
+		"find notes -name '*.pyc' -delete":                   false,
+		"rm -rf notes":                                       false,
+		"rm -rf notes && rm -rf dist":                        false,
+		"cd notes && rm -rf dist":                            false,
+		"rm -rf distant":                                     false,
+		"echo ok && rm -rf notes && ls dist":                 false,
+	} {
+		for _, cwd := range []string{"", "/p"} {
+			call := map[string]any{"tool_name": "Bash", "tool_input": map[string]string{"command": cmd}}
+			if cwd != "" {
+				call["cwd"] = cwd
+			}
+			payload, err := json.Marshal(call)
+			if err != nil {
+				t.Fatal(err)
+			}
+			d, err := Check(guards.Input{Payload: payload, Env: []string{"PATH=" + os.Getenv("PATH")}, Script: suite(t).Script})
+			if want := handed && cwd != ""; errors.Is(err, guards.ErrNoAnswer) != want || d.Refuse == want {
+				t.Errorf("%q with cwd %q: %+v, %v; handed to the script = %v wanted", cmd, cwd, d, err, want)
+			}
+		}
 	}
 }
 

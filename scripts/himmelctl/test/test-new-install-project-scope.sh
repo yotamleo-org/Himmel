@@ -37,6 +37,10 @@ for h in record wired broken armed hud; do
   rc=0; run_detect "$work/$h" || rc=$?
   [ "$rc" -eq 0 ] || fail "detect $h: want 0 (existing), got $rc"
 done
+rc=0; HOME="$work/wired" HIMMELCTL_CACHE_DIR="$work/new/.claude/himmel" CLAUDE_CONFIG_DIR="$work/new/.claude" bash "$detect" || rc=$?
+[ "$rc" -eq 0 ] || fail "a user-wide install seen from an agent with a settings folder of its own: want 0, got $rc"
+rc=0; HOME="$work/broken" HIMMELCTL_CACHE_DIR="$work/project/.claude/himmel" CLAUDE_CONFIG_DIR="$work/project/.claude" bash "$detect" || rc=$?
+[ "$rc" -eq 1 ] || fail "a project install beside a broken settings file that is not in use: want 1, got $rc"
 echo "ok: detection"
 
 mkdir -p "$work/adopter"
@@ -98,21 +102,98 @@ echo "ok: the himmel clone is not a project target on a new computer"
 
 # shellcheck disable=SC1091
 . "$repo_root/scripts/lib/hermetic-path.sh"
-no_agents=$(scrub_path "$PATH" claude codex)
-mkdir -p "$work/tools" "$work/codex" "$work/noclaude"
-for t in node npm git jq python3; do ln -s "$(command -v "$t")" "$work/tools/$t"; done
-printf '#!/bin/sh\nexit 0\n' >"$work/codex/codex"; chmod +x "$work/codex/codex"
+bare=$work/bare
+mkdir -p "$bare" "$work/tools" "$work/git" "$work/t3" "$work/bare-home"
+for d in /usr/bin /bin /usr/sbin /sbin; do ln -s "$d"/* "$bare/" 2>/dev/null || true; done
+for t in t3 git jq gitleaks shfmt claude codex agy gemini grok; do rm -f "$bare/$t"; done
+for t in node npm jq python3; do ln -s "$(command -v "$t")" "$work/tools/$t"; done
+for t in gitleaks shfmt; do printf '#!/bin/sh\nexit 0\n' >"$work/tools/$t"; chmod +x "$work/tools/$t"; done
+ln -s "$(command -v git)" "$work/git/git"
+mkdir "$work/node"; for t in node npm python3; do ln -s "$(command -v "$t")" "$work/node/$t"; done
+for t in t3 claude codex agy gemini grok; do mkdir -p "$work/$t"; printf '#!/bin/sh\necho "2.1.400 (Claude Code)"\n' >"$work/$t/$t"; chmod +x "$work/$t/$t"; done
+no_agents=$work/t3:$work/git:$(scrub_path "$PATH" claude codex)
+agent_line='an agent: Claude Code (https://claude.com/claude-code), Codex (https://developers.openai.com/codex/cli), Gemini (https://antigravity.google/product/antigravity-cli) or Grok (https://docs.x.ai/build/overview)'
+bare_ctl() { local path="$1"; shift; ( unset T3CODE_HOME; PATH="$path:${TOOLS-$work/tools}:$bare" ctl_in "$work/bare-home" "$work/adopter" "$@" ); }
 
-rc=0; out=$(PATH="$work/tools:$no_agents" ctl_in "$work/noclaude" "$work/adopter" install) || rc=$?
-[ "$rc" -eq 1 ] || fail "claude missing: want 1, got $rc: $out"
-grep -q 'Nothing was installed' <<<"$out" || fail "claude missing: no clear sentence: $out"
-[ ! -e "$work/noclaude/.claude/settings.json" ] && [ ! -e "$work/adopter/.claude" ] || fail "claude missing: something was written"
-echo "ok: claude missing stops before writing"
+stops_without() {
+  local label="$1" path="$2" want="$3"
+  rc=0; out=$(bare_ctl "$path" install --scope project) || rc=$?
+  [ "$rc" -eq 1 ] || fail "$label: want 1, got $rc: $out"
+  grep -qF "Nothing was installed. Install $want; then open a new terminal and run the same command again." <<<"$out" || fail "$label: no clear sentence: $out"
+  ! grep -qE 'preflight OK|missing required tools' <<<"$out" || fail "$label: the stop comes after other steps: $out"
+  [ -z "$(find "$work/bare-home" -type f)" ] && [ -z "$(git -C "$work/adopter" status --porcelain)" ] || fail "$label: something was written"
+  echo "ok: $label stops before writing"
+}
+stops_without "T3 Code missing" "$work/git:$work/claude" "T3 Code (https://t3.codes)"
+stops_without "git missing" "$work/t3:$work/claude" "git (https://git-scm.com/downloads)"
+stops_without "every agent missing" "$work/t3:$work/git" "$agent_line"
+stops_without "all missing" "$work/tools" "T3 Code (https://t3.codes), and git (https://git-scm.com/downloads), and $agent_line"
+if [ "$(uname -s)" = Darwin ]; then line='brew install'; else line='sudo apt-get install -y'; fi
+mkdir "$work/pkg"; for t in brew apt-get; do printf '#!/bin/sh\nexit 9\n' >"$work/pkg/$t"; chmod +x "$work/pkg/$t"; done
+TOOLS=$work/git stops_without "T3 Code and three programs missing" "$work/claude:$work/pkg:$work/node" "T3 Code (https://t3.codes), and jq gitleaks shfmt ($line jq gitleaks shfmt)"
+for t in gitleaks shfmt; do
+  mkdir "$work/no-$t"; cp -P "$work/tools/"* "$work/no-$t/"; rm "$work/no-$t/$t"
+  TOOLS=$work/no-$t stops_without "only $t missing" "$work/t3:$work/git:$work/claude:$work/pkg" "$t ($line $t)"
+done
 
-rc=0; out=$(PATH="$work/codex:$work/tools:$no_agents" ctl_in "$work/noclaude" "$work/adopter" install) || rc=$?
-grep -q 'installing for Codex' <<<"$out" || fail "claude missing with codex: want the note, got rc=$rc: $out"
-grep -q 'requires --from-profile' <<<"$out" || fail "claude missing with codex: the run must get past the check, got rc=$rc: $out"
-echo "ok: claude missing with codex goes on"
+jq '.cadences.graphmap = "armed"' "$repo_root/docs/setup/profiles/adopter-project.install-profile.json" >"$work/own-profile.json" || fail "own profile fixture"
+cp "$work/own-profile.json" "$work/own-profile.before"
+rc=0; out=$(bare_ctl "$work/git:$work/claude" install --from-profile "$work/own-profile.json") || rc=$?
+if [ "$rc" -ne 1 ] || ! grep -qF 'Nothing was installed. Install T3 Code' <<<"$out"; then fail "T3 Code missing, own profile: want the stop, got $rc: $out"; fi
+cmp -s "$work/own-profile.json" "$work/own-profile.before" || fail "T3 Code missing: the user's own profile file was changed"
+echo "ok: the stop leaves the user's own profile file alone"
+
+rc=0; out=$(bare_ctl "$work/git" install --scope project --dry-run) || rc=$?
+[ "$rc" -eq 0 ] || fail "preview with parts missing: want 0, got $rc: $out"
+grep -qF "Install T3 Code (https://t3.codes), and $agent_line;" <<<"$out" || fail "preview with parts missing: no clear sentence: $out"
+echo "ok: the preview says it and shows the plan"
+rc=0; out=$(bare_ctl "$work/t3:$work/claude" install --scope project --dry-run) || rc=$?
+grep -qF 'Install git (https://git-scm.com/downloads);' <<<"$out" || fail "preview without git: no clear sentence: $out"
+grep -q '^derived:' <<<"$out" || fail "preview without git: no plan, rc=$rc: $out"
+echo "ok: the preview without git says it and shows the plan"
+
+goes_on() {
+  rc=0; out=$(bare_ctl "$2" install) || rc=$?
+  grep -q 'requires --from-profile' <<<"$out" || fail "$1: the run must get past the check, got rc=$rc: $out"
+  ! grep -q 'Himmel needs' <<<"$out" || fail "$1: the sentence must not come: $out"
+  echo "ok: $1 is enough"
+}
+for t in claude codex agy gemini grok; do goes_on "T3 Code, git and only $t" "$work/t3:$work/git:$work/$t"; done
+mkdir "$work/bare-home/.t3"
+goes_on "the folder of T3 Code, git and only codex" "$work/git:$work/codex"
+rmdir "$work/bare-home/.t3"
+
+mkdir -p "$work/bare-home/.claude/himmel"
+cp "$repo_root/docs/setup/profiles/adopter-project.install-profile.json" "$work/bare-home/.claude/himmel/install-profile.json"
+rc=0; out=$(TOOLS=$work/git bare_ctl "$work/claude" install) || rc=$?
+if ! grep -q 'missing required tools' <<<"$out" || grep -q 'Himmel needs' <<<"$out"; then fail "an earlier install without jq must not be taken for a new one (rc=$rc): $out"; fi
+echo "ok: an earlier install without jq is asked for jq only"
+rm "$work/bare-home/.claude/himmel/install-profile.json"
+HOME="$work/bare-home" HIMMELCTL_CACHE_DIR="$work/bare-home/.claude/himmel" "$node_bin" "$repo_root/scripts/himmelctl/lib/state.js" add-target "$work/adopter" >/dev/null || fail "cannot record the project"
+goes_on "a project that already has Himmel, without T3 Code," "$work/git:$work/codex"
+printf 'broken' >"$work/bare-home/.claude/himmel/state.json"
+rc=0; out=$(bare_ctl "$work/git:$work/codex" install --scope project) || rc=$?
+if [ "$rc" -ne 1 ] || ! grep -qF 'Nothing was installed. Install T3 Code' <<<"$out"; then fail "an unreadable list of projects: want the stop, got $rc: $out"; fi
+echo "ok: an unreadable list of projects does not hide the sentence"
+
+mkdir -p "$work/onlycodex" "$work/codexproject"
+git -C "$work/codexproject" init -q -b main
+git -C "$work/codexproject" -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m first
+rc=0; out=$(PATH="$work/codex:$work/tools:$no_agents" ctl_in "$work/onlycodex" "$work/codexproject" install --scope project --without-search) || rc=$?
+[ "$rc" -eq 0 ] || fail "an install with codex only: want 0, got $rc: $out"
+for f in .claude/settings.json .claude.json; do
+  [ ! -e "$work/onlycodex/$f" ] || fail "an install with codex only made Claude Code's own file ~/$f: $(cat "$work/onlycodex/$f")"
+done
+rc=0; out=$(PATH="$work/codex:$work/tools:$no_agents" ctl_in "$work/onlycodex" "$work/codexproject" status) || rc=$?
+grep -q '^0 red, 0 degraded' <<<"$out" || fail "status with codex only shows faults (rc=$rc): $(grep -E '^(red|degraded) |red,' <<<"$out")"
+echo "ok: an install with codex only leaves Claude Code's files alone and status shows no fault"
+rc=0; out=$(PATH="$work/codex:$work/tools:$no_agents" HOME="$work/onlycodex" CLAUDE_CONFIG_DIR="" bash "$repo_root/scripts/adopt.sh" --profile luna --scope project --target "$work/codexvault" 2>&1 </dev/null) || rc=$?
+[ "$rc" -eq 0 ] && [ -d "$work/codexvault" ] || fail "a second brain with codex only: want 0 and a vault, got $rc: $out"
+[ ! -e "$work/onlycodex/.claude/settings.json" ] || fail "a second brain with codex only made ~/.claude/settings.json"
+printf '{"left":"over"}\n' >"$work/onlycodex/.claude.json"
+rc=0; out=$(PATH="$work/codex:$work/tools:$no_agents" ctl_in "$work/onlycodex" "$work/codexproject" install --scope project --without-search) || rc=$?
+[ "$rc" -eq 0 ] && [ "$(cat "$work/onlycodex/.claude.json")" = '{"left":"over"}' ] || fail "an install without claude changed a leftover ~/.claude.json (rc=$rc): $(cat "$work/onlycodex/.claude.json")"
+echo "ok: a second brain and a leftover ~/.claude.json stay without Claude Code's files too"
 
 mkdir -p "$work/fakeroot" "$work/status" "$work/qmdcfg"
 printf 'collections:\n  himmel:\n    path: /x\n' >"$work/qmdcfg/index.yml"
@@ -183,8 +264,11 @@ jq '.qmd = false' "$profile" > "$work/disabled.json" || fail "cannot set search 
 cp "$work/disabled.json" "$profile" || fail "cannot record search choice"
 out=$(install_in "$work/seen" --scope project) || fail "repeat install: $out"
 [[ "$out" == *'"qmd": false'* && "$out" != *--with-qmd* && "$out" != *--with-bun* ]] || fail "lost opt-out: $out"
-out=$(install_in "$work/seen" --from-profile "$repo_root/docs/setup/profiles/adopter-project.install-profile.json") || fail "explicit profile: $out"
+out=$(install_in "$work/seen" --scope project --with-search) || fail "explicit search: $out"
 [[ "$out" == *--with-qmd*--with-bun* ]] || fail "explicit search selection ignored: $out"
+jq '.qmd = true' "$work/disabled.json" > "$profile" || fail "cannot record the chosen search"
+out=$(install_in "$work/seen" --scope project) || fail "repeat install with search: $out"
+[[ "$out" == *--with-qmd*--with-bun* ]] || fail "a re-run dropped the search an earlier install chose: $out"
 rc=0
 out=$(ctl_in "$work/seen" "$work/adopter" status --without-search) || rc=$?
 [[ "$rc" = 2 && "$out" == *"--without-search is not valid"* ]] || fail "status accepted install flag: $out"

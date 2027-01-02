@@ -50,6 +50,11 @@ job pipeline-harvest "$(hours 1)" "$(hours 30)" 0 skipped bank-at-threshold
 contains "2 a last success 30h ago is WARN" "$(doctor C134)" "WARN C134-luna-job-heartbeats: pipeline-harvest last succeeded 30h ago"
 job pipeline-harvest "$(hours 1)" "$(hours 40)" 0 skipped bank-at-threshold
 contains "2 RED control: a last success 40h ago must FAIL" "$(doctor C134)" "FAIL C134-luna-job-heartbeats: pipeline-harvest last succeeded 40h ago"
+contains "2 and says that the last run was skipped for lack of allowance" "$(doctor C134)" "(limit 36h); the last run was skipped because the model allowance was used up"
+job pipeline-harvest "$(hours 1)" null 0 skipped bank-at-threshold
+contains "2 also before the first run that succeeded" "$(doctor C134)" "no successful run on record (last status skipped); the last run was skipped because the model allowance was used up"
+job pipeline-harvest "$(hours 1)" "$(hours 40)" 0 skipped no-other-reason
+lacks "2 another reason is not called a lack of allowance" "$(doctor C134)" "allowance"
 job pipeline-synthesize "$(hours 1)" "$(hours 1)" 2 failed rc-2
 contains "2 a non-zero exit is FAIL even when recent" "$(doctor C134)" "FAIL C134-luna-job-heartbeats: pipeline-synthesize last run exited 2"
 
@@ -74,7 +79,7 @@ rm -f "$HIMMEL_JOBS_DIR"/pipeline-*.json
 CRON_RC=2; printf 'crontab: permission denied\n' > "$CRON_OUT"
 contains "7 with an unreadable crontab a missing status is not called installed" "$(doctor C134)" "INFO C134-luna-job-heartbeats: no jobs/pipeline-harvest.json yet"
 : > "$CRON_OUT"; CRON_RC=0
-contains "7 on a platform pipeline-cadence cannot arm nothing is claimed about installing" "$(OSTYPE=msys doctor C134)" "INFO C134-luna-job-heartbeats: no jobs/pipeline-harvest.json yet"
+contains "7 on a platform pipeline-cadence cannot arm nothing is claimed about installing" "$(OSTYPE=freebsd14 doctor C134)" "INFO C134-luna-job-heartbeats: no jobs/pipeline-harvest.json yet"
 job pipeline-harvest "$(hours 1)" "$(hours 1)" 0 ok
 installed; runner pipeline-harvest
 out=$(doctor C134)

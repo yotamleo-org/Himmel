@@ -689,7 +689,7 @@ verdict=$(JG_FIXED_OK="$jg_fixed_ok" IMPL_FAMILY="$impl_family" LEDGER="$ledger"
       // every head that survives it, so an AMBIGUOUS prefix still resolves to
       // null and still matches nothing. Load-bearing because the ledger is
       // append-only and global: ~16k rows / ~3.7k unique historical heads, each
-      // costing a ~100-300ms git spawn on Windows, made every gate run take
+      // costing a git spawn, made every gate run take
       // 8-12 MINUTES. After the filter at most one head per length (7..64) can
       // reach resolve(), so the spawn count is bounded by the sha-length range
       // - not by ledger size - and a full pass is seconds.

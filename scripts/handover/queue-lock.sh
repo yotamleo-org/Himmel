@@ -44,7 +44,7 @@
 # forced release to the queue-level .locks/queue/takeovers.log.
 #
 # LOCK LOCATION: a DIRECTORY (mkdir is atomic -- no TOCTOU race between
-# "check" and "create", works on NTFS/Git-Bash without relying on O_EXCL)
+# "check" and "create", no reliance on O_EXCL)
 # at:
 #   <handover-root>/.locks/queue/<queue-slug>.lock/
 # containing owner.json (current holder), `owner` (the mkdir-CAS arbiter),
@@ -343,16 +343,22 @@ _ql_json_field() {
     printf '%s' "$_HP_FIELD"
 }
 
+_ql_lock_doc() {
+    local raw
+    raw=$(_ql_json_field "$1/owner.json" handover)
+    _hp_json_unescape "$raw"
+    if [ "$_HP_UNESC_OK" -eq 1 ]; then printf '%s' "$_HP_UNESC"; else printf '%s' "$raw"; fi
+}
+
 _ql_json_field_str() {
     _hp_json_field "$1" "$2"
     printf '%s' "$_HP_FIELD"
 }
 
 _ql_slug_for_root() {
-    local p="${1//\\//}" root="${2:-}"
+    local p="$1" root="${2:-}"
     p="${p%.md}"
     if [ -n "$root" ]; then
-        root="${root//\\//}"
         case "$p" in
             "$root"/*) p="${p#"$root"/}" ;;
         esac
@@ -412,7 +418,7 @@ _ql_candidate_roots() {
         | while IFS= read -r repo; do
             _hp_json_unescape "$repo"
             [ "$_HP_UNESC_OK" -eq 1 ] || continue
-            repo="${_HP_UNESC//\\//}"
+            repo="$_HP_UNESC"
             case "$repo" in *$'\n'*) continue ;; esac
             [ -n "$repo" ] || continue
             [ -d "$repo/handovers" ] || continue
@@ -472,8 +478,8 @@ EOF
 
 _QL_DOC=""
 _ql_canon_doc() {
-    local d="${1//\\//}" abs=0 hits n dir base
-    case "$d" in /*|[A-Za-z]:/*) abs=1 ;; esac
+    local d="$1" abs=0 hits n dir base
+    case "$d" in /*) abs=1 ;; esac
     if [ "$abs" -eq 0 ]; then
         if [ -f "$d" ]; then
             d="$PWD/$d"; abs=1
@@ -544,7 +550,7 @@ _ql_enter() {
 }
 
 _ql_doc_matches() {
-    local h="${1//\\//}" d="${2//\\//}"
+    local h="$1" d="$2"
     h="${h%.md}"; d="${d%.md}"
     [ -n "$h" ] && [ -n "$d" ] || return 1
     [ "$h" = "$d" ] && return 0
@@ -564,8 +570,7 @@ _ql_scan_namesakes() {
             name=$(basename "$lk" .lock)
             case "$name" in "$s"|*__"$s") ;; *) continue ;; esac
             if [ -f "$lk/owner.json" ]; then
-                h=$(_ql_json_field "$lk/owner.json" handover)
-                h="${h//\\//}"
+                h=$(_ql_lock_doc "$lk")
                 [ -n "$h" ] && [ -f "$h" ] && continue
             fi
             printf '%s\n' "$lk"
@@ -581,9 +586,9 @@ _ql_scan_locks() {
         [ -n "$root" ] || continue
         for lk in "$root"/.locks/queue/*.lock; do
             [ -f "$lk/owner.json" ] || continue
-            h=$(_ql_json_field "$lk/owner.json" handover)
+            h=$(_ql_lock_doc "$lk")
             _ql_doc_matches "$h" "$doc" || continue
-            if [ "${h//\\//}" = "$doc" ]; then
+            if [ "$h" = "$doc" ]; then
                 exact="$exact$lk"$'\n'
             else
                 loose="$loose$lk"$'\n'
@@ -601,8 +606,8 @@ _ql_find_owned() {
     while IFS= read -r lk; do
         [ -n "$lk" ] || continue
         _ql_owner_matches "$lk" "$token" || continue
-        h=$(_ql_json_field "$lk/owner.json" handover)
-        if [ "${h//\\//}" = "$doc" ]; then
+        h=$(_ql_lock_doc "$lk")
+        if [ "$h" = "$doc" ]; then
             exact="$lk"; ne=$((ne + 1))
         else
             loose="$lk"; nl=$((nl + 1))
@@ -703,7 +708,7 @@ _ql_owner_provably_dead() {
     kill -0 "$pid" 2>/dev/null && return 1
     ps -p "$pid" >/dev/null 2>&1 && return 1
     _ql_holder_live "$lk" "$ttl" && return 1
-    doc=$(_ql_json_field "$lk/owner.json" handover)
+    doc=$(_ql_lock_doc "$lk")
     stem="${doc##*/}"
     stem="${stem%.md}"
     [ -n "$stem" ] || return 1
@@ -807,7 +812,7 @@ _ql_token_dir_ensure() {
 }
 
 _ql_token_digest() {
-    local p="${1//\\//}" scope
+    local p="$1" scope
     scope=$(_ql_session_scope) || return 1
     _ql_digest_of "$scope|$p"
 }
@@ -1954,8 +1959,9 @@ _ql_sweep_one_root() {
             fi
             continue
         fi
-        local o_raw o_session o_host o_heartbeat hb_epoch age
+        local o_raw o_gen o_session o_host o_heartbeat hb_epoch age
         o_raw=$(cat "$lockdir/owner.json" 2>/dev/null) || o_raw=""
+        o_gen=$(_ql_read_gen "$lockdir")
         o_session=$(_ql_json_field_str "$o_raw" session)
         o_host=$(_ql_json_field_str "$o_raw" host)
         o_heartbeat=$(_ql_json_field_str "$o_raw" heartbeat)
@@ -1996,10 +2002,17 @@ _ql_sweep_one_root() {
                     echo "slug=$slug session=${o_session:-unknown} host=${o_host:-unknown} age=${age}s status=STALE-DEAD reap=failed-log-unwritable$sfx"
                     flagged=1
                 else
-                    _ql_halted_marker "$(_ql_json_field_str "$o_raw" handover)" "$o_session" "status --sweep --reap-dead"
-                    rm -rf "$lockdir" 2>/dev/null
+                    local remove_rc=0 skipped=""
+                    _ql_with_queue_mutation bounded _ql_takeover_remove_if_unchanged "$lockdir" "$o_raw" "$o_gen" "$rtoken" || remove_rc=$?
                     _ql_takeover_claim_release "$rclaim" "$rtoken" || true
-                    if [ -d "$lockdir" ]; then
+                    case "$remove_rc" in
+                        2) skipped="skipped-changed" ;;
+                        4) skipped="skipped-busy" ;;
+                    esac
+                    if [ -n "$skipped" ]; then
+                        echo "slug=$slug session=${o_session:-unknown} host=${o_host:-unknown} age=${age}s status=STALE-DEAD reap=$skipped$sfx"
+                        flagged=1
+                    elif [ "$remove_rc" -ne 0 ]; then
                         printf '%s REAP-FAILED STALE-DEAD session=%s host=%s lock=%s age=%ss (status --sweep --reap-dead, by pid=%s)\n' \
                             "$(_ql_now_iso)" "${o_session:-unknown}" "${o_host:-unknown}" "$lockdir" "$age" "$$" \
                             >> "$qdir/takeovers.log" 2>/dev/null || true
@@ -2010,6 +2023,7 @@ _ql_sweep_one_root() {
                             "$(_ql_now_iso)" "${o_session:-unknown}" "${o_host:-unknown}" "$lockdir" "$age" "$$" \
                             >> "$qdir/takeovers.log" 2>/dev/null || true
                         echo "slug=$slug session=${o_session:-unknown} host=${o_host:-unknown} age=${age}s status=STALE-DEAD reap=released$sfx"
+                        _ql_halted_marker "$(_ql_json_field_str "$o_raw" handover)" "$o_session" "status --sweep --reap-dead"
                     fi
                 fi
             else

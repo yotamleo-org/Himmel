@@ -74,6 +74,7 @@ _wa_flag="$_wa_dir/.stale-flag"
 mkdir -p "$_wa_dir" 2>/dev/null || exit 0
 
 _wa_sess="${CLAUDE_PROJECT_DIR:-}"
+if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh"; } 2>/dev/null; then echo "inject-where-are-we.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 if [ -z "$_wa_sess" ] && [ -n "$_wa_payload" ]; then
     if command -v jq >/dev/null 2>&1; then
         _wa_sess="$(printf '%s' "$_wa_payload" | jq -r '.cwd // empty' 2>/dev/null || true)"
@@ -90,7 +91,10 @@ _wa_out="$("$_wa_node" "$_wa_root/scripts/where-are-we/dock.mjs" \
     --stale-flag-file "$_wa_flag" 2>/dev/null || true)"
 
 if [ -n "$_wa_out" ]; then
-    _wa_first_h1="$(printf '%s\n' "$_wa_out" | grep -m1 '^# ' || true)"
+    _wa_first_h1=""
+    while IFS= read -r _wa_line; do
+        case "$_wa_line" in '# '*) _wa_first_h1="$_wa_line"; break ;; esac
+    done <<<"$_wa_out"
     if [ "$_wa_first_h1" = '# Where are we' ]; then
         _wa_latest="$_wa_dir/latest.md"
         _wa_persisted=0
@@ -117,7 +121,7 @@ if [ -f "$_wa_flag" ] && [ "$(cat "$_wa_flag" 2>/dev/null)" = 1 ]; then
 const age=(p)=>{ try { return Date.now()-fs.statSync(p).mtimeMs; } catch (err) { if (err.code !== "ENOENT") throw err; return Infinity; } };
 const take=()=>{ try { fs.mkdirSync(lock); return true; } catch (err) { if (err.code !== "EEXIST") throw err; return false; } };
 let held=take();
-if (!held && age(lock) >= 60000) { try { fs.rmdirSync(lock); } catch (err) { if (err.code !== "ENOENT") throw err; } held=take(); }
+if (!held && age(lock) >= 60000) { const old=lock+"."+process.pid; let free=true; try { fs.renameSync(lock, old); free=age(old) >= 60000; fs.rmdirSync(old); } catch (err) { if (err.code !== "ENOENT") throw err; } held=free && take(); }
 if (!held) { process.stdout.write("0"); } else { try { if (age(a) >= 60000) { fs.closeSync(fs.openSync(a, "w")); process.stdout.write("1"); } else { process.stdout.write("0"); } } finally { try { fs.rmdirSync(lock); } catch (err) { if (err.code !== "ENOENT") throw err; } } }' "$_wa_attempt")" \
         && [ "$_wa_retry" = 1 ]; then
         if [ -n "${HIMMEL_WHERE_ARE_WE_COLLECT_CMD:-}" ]; then

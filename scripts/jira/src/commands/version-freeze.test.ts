@@ -54,34 +54,43 @@ interface World {
   fixVersions?: Record<string, string[]>;
 }
 
+function handleWorldFixVersions(
+  w: World,
+  method: string,
+  fv: RegExpExecArray,
+  body?: { update?: { fixVersions?: Array<Record<string, { name: string }>> } },
+): Record<string, unknown> {
+  const names = (w.fixVersions![fv[1]] ??= []);
+  if (method === 'GET' && fv[2]) return { fields: { fixVersions: names.map((name) => ({ name })) } };
+  for (const op of body?.update?.fixVersions ?? []) {
+    if (op.add) names.push(op.add.name);
+    const at = op.remove ? names.indexOf(op.remove.name) : -1;
+    if (at >= 0) names.splice(at, 1);
+  }
+  return {};
+}
+
+function searchWorldJql(w: World, path: string): { issues: unknown[]; total: number } {
+  const jql = decodeURIComponent(path.split('jql=')[1].split('&')[0]);
+  let issues: unknown[];
+  if (jql === 'project=HIM AND fixVersion="v1.1.3"') issues = w.inVersion ?? w.frozen ?? [];
+  else if (jql.includes('priority = Highest') || jql.includes('priority in (Highest, High)')) issues = w.blockers ?? [];
+  else if (jql.includes('labels = station-adhoc')) issues = (w.open ?? []).filter((i) => i.fields.labels.includes('station-adhoc'));
+  else if (jql.includes('fixVersion != ')) issues = w.unfolded ?? [];
+  else if (jql.includes('key in (') && jql.includes(' AND fixVersion="')) issues = w.owedMembers ?? [];
+  else if (jql.includes('key in (')) issues = w.frozen ?? [];
+  else issues = w.open ?? [];
+  return { issues, total: issues.length };
+}
+
 function world(w: World): void {
   mockRequest.mockImplementation(async (method: string, path: string, body?: { update?: { fixVersions?: Array<Record<string, { name: string }>> } }) => {
     if (method === 'GET' && path === '/project/HIM/versions') {
       return [{ id: '7', name: 'v1.1.3', description: w.description }, { id: '8', name: 'v1.1.4' }];
     }
     const fv = /^\/issue\/([A-Z]+-\d+)(\?fields=fixVersions)?$/.exec(path);
-    if (fv && w.fixVersions) {
-      const names = (w.fixVersions[fv[1]] ??= []);
-      if (method === 'GET' && fv[2]) return { fields: { fixVersions: names.map((name) => ({ name })) } };
-      for (const op of body?.update?.fixVersions ?? []) {
-        if (op.add) names.push(op.add.name);
-        const at = op.remove ? names.indexOf(op.remove.name) : -1;
-        if (at >= 0) names.splice(at, 1);
-      }
-      return {};
-    }
-    if (method === 'GET' && path.startsWith('/search/jql')) {
-      const jql = decodeURIComponent(path.split('jql=')[1].split('&')[0]);
-      let issues: unknown[];
-      if (jql === 'project=HIM AND fixVersion="v1.1.3"') issues = w.inVersion ?? w.frozen ?? [];
-      else if (jql.includes('priority = Highest') || jql.includes('priority in (Highest, High)')) issues = w.blockers ?? [];
-      else if (jql.includes('labels = station-adhoc')) issues = (w.open ?? []).filter((i) => i.fields.labels.includes('station-adhoc'));
-      else if (jql.includes('fixVersion != ')) issues = w.unfolded ?? [];
-      else if (jql.includes('key in (') && jql.includes(' AND fixVersion="')) issues = w.owedMembers ?? [];
-      else if (jql.includes('key in (')) issues = w.frozen ?? [];
-      else issues = w.open ?? [];
-      return { issues, total: issues.length };
-    }
+    if (fv && w.fixVersions) return handleWorldFixVersions(w, method, fv, body);
+    if (method === 'GET' && path.startsWith('/search/jql')) return searchWorldJql(w, path);
     return {};
   });
 }
@@ -562,7 +571,7 @@ describe('version-freeze / version-ready / version-defer', () => {
       process.env.HIMMEL_RELEASE_MANAGER = '';
       process.env.HIMMEL_VERSION_WRITES = '';
       declare({ release: 'R1', dir: join(tmp, 'release', 'R1'), keyPath: join(tmp, 'keys', 'R1.key'), env: {}, now: () => new Date('2026-11-23T10:00:00.000Z'), jira: {} as JiraPort, mirrorRoot: null },
-        { project: 'HIM', versions: ['v1.1.3', 'v1.1.4'], decision: '1', verbatim: 'R1 = v1.1.3 + v1.1.4', mode: 'observe' });
+        { project: 'HIM', versions: ['v1.1.3', 'v1.1.4'], decision: '1', verbatim: 'R1 = v1.1.3 + v1.1.4' });
     };
     const requests = () => {
       const p = join(tmp, 'release', 'R1', 'requests.jsonl');

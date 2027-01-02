@@ -182,10 +182,6 @@ scripts/ci/test-workflow-red-issue.sh	pr	trust-path
 scripts/ci/test-workflow-red-workflow.sh	pr	trust-path
 scripts/cleanup/test-batch-runners.sh	local	behaviour suite, new
 scripts/cleanup/test-steering-cull-cadence.sh	local	behaviour suite, 0 catches in the 400-PR audit window
-scripts/cloud/test-check-env.sh	local	behaviour suite, 0 catches in the 400-PR audit window
-scripts/cloud/test-package-skills.sh	local	behaviour suite, 0 catches in the 400-PR audit window
-scripts/cloud/test-parity-probe.sh	pr	static-gate
-scripts/cloud/test-setup-env.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/codex/test-bump-codex-sessionend-timeout.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/codex/test-codex-arg-filter.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/codex/test-codex-hook-parity.sh	pr	static-gate
@@ -207,6 +203,8 @@ scripts/cr/test-artifact-critic.sh	local	behaviour suite, 0 catches in the 400-P
 scripts/cr/test-class-recurrence.sh	local	behaviour suite, backfilled
 scripts/cr/test-claude-floor-review.sh	pr	trust-path
 scripts/cr/test-clean-main-merge.sh	pr	trust-path
+scripts/cr/test-clear-cr-marker-b.sh	pr	trust-path
+scripts/cr/test-clear-cr-marker-c.sh	pr	trust-path
 scripts/cr/test-clear-cr-marker.sh	pr	trust-path
 scripts/cr/test-cr-guarded-closure.sh	pr	catch:2878
 scripts/cr/test-cr-pending-audit.sh	pr	trust-path
@@ -273,7 +271,6 @@ scripts/docs-site/test-site-build.sh	local	behaviour suite, 0 catches in the 400
 scripts/docs/test-adoption-trail.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/docs/test-check-doc-terms.sh	pr	static-gate
 scripts/docs/test-check-llms-links.sh	pr	static-gate
-scripts/docs/test-dev-graph.sh	local	new since the audit, behaviour suite
 scripts/docs/test-docs-current-version.sh	pr	static-gate
 scripts/docs/test-docs-dropped-terms.sh	pr	static-gate
 scripts/docs/test-footprint-page.sh	pr	static-gate
@@ -403,7 +400,6 @@ scripts/handover/chief-kit/test-inbox-follow.sh	local	behaviour suite, 0 catches
 scripts/handover/chief-kit/test-inbox-send.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/handover/chief-kit/test-json-writers-final-newline.sh	local	behaviour suite, new
 scripts/handover/chief-kit/test-judge-ladder.sh	pr	trust-path
-scripts/handover/chief-kit/test-launch-cloud.sh	pr	trust-path
 scripts/handover/chief-kit/test-worker-budget.sh	pr	static-gate
 scripts/handover/chief-kit/test-worker-doc-lock.sh	pr	trust-path
 scripts/handover/chief-kit/test-worker-event.sh	local	behaviour suite, 0 catches in the 400-PR audit window
@@ -434,7 +430,6 @@ scripts/handover/chief-kit/test-relay-batch.sh	local	behaviour suite, 0 catches 
 scripts/handover/chief-kit/test-run-suite.sh	pr	trust-path
 scripts/handover/chief-kit/test-series-ledger.sh	local	behaviour suite, new (series ledger L0)
 scripts/handover/chief-kit/test-silent-go-merge.sh	pr	trust-path
-scripts/handover/chief-kit/test-shepherd.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/handover/chief-kit/test-station-sync.sh	pr	trust-path
 scripts/handover/chief-kit/test-status-drift-b.sh	pr	trust-path
 scripts/handover/chief-kit/test-status-drift-c.sh	pr	trust-path
@@ -841,6 +836,7 @@ scripts/lint/test-audit-prompt-sentence.sh	pr	static-gate
 scripts/lint/test-check-history-comments.sh	pr	static-gate
 scripts/lint/test-check-mcp-sdk-v1.sh	pr	static-gate
 scripts/lint/test-check-platform-dropped.sh	pr	static-gate
+scripts/lint/test-check-ruff.sh	pr	static-gate
 scripts/lint/test-check-swallowed-errors.sh	pr	catch:2919
 scripts/lint/test-check-test-honesty.sh	pr	static-gate
 scripts/lint/test-exit-parity.sh	pr	static-gate

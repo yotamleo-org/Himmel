@@ -107,9 +107,20 @@ TEXT
 absent=""
 while IFS= read -r text; do case "$part" in *"$text"*) ;; *) absent="$absent [$text]" ;; esac; done < "$fx/wanted"
 if [ -z "$absent" ]; then pass "pr.yml runs every part"; else fail "pr.yml does not run the parts, it lacks:$absent"; fi
+run_step=$(awk '/^      - / { on = ($0 == "      - name: Run them") } on' <<< "$part")
+floor=$repo/scripts/lanes/test-keep-floor.sh
+if grep -qxF '          KEEP_FLOOR_GROUP2: names' <<< "$run_step" && grep -qF 'export KEEP_FLOOR_MANIFEST=' <<< "$run_step"; then pass "the step that runs the tests tells keep-floor which suites run beside it"; else fail "the step that runs the tests lets keep-floor run its suites a second time"; fi
+grep -E '^ *(export KEEP_FLOOR_MANIFEST=|\{ echo .mode impacted.;)' <<< "$run_step" > "$fx/manifest.sh"
+left_to_floor() { RUNNER_TEMP=$fx bash -c '. "$1" && . "$2" && kf_matrix_uncovered_group2 "$KEEP_FLOOR_MANIFEST"' _ "$fx/manifest.sh" "$floor" 2> /dev/null | tr '\n' ' '; }
+bash -c '. "$1" && printf "%s\n" "${KF_G2_SUITES[@]}"' _ "$floor" > "$fx/shell"
+got=$(left_to_floor)
+is "keep-floor starts none of its suites when all are picked" ''
+grep -vxF scripts/hooks/test-hook-rewrite-integrity.sh "$fx/shell" > "$fx/fewer"; mv "$fx/fewer" "$fx/shell"
+got=$(left_to_floor)
+is "and starts the one itself that no part runs" 'scripts/hooks/test-hook-rewrite-integrity.sh '
 if [ "$(job tests | sed -n 's/^    if: //p')" = "\${{ always() }}" ]; then pass "the job tests always runs: GitHub takes a skipped check for a passed one"; else fail "the job tests can be skipped, and GitHub takes that for passed"; fi
 gate=$(job tests | sed -n 's/^          \(\[ .*\)$/\1/p')
-verdict() { PICK=$1 PART=$2 PARTS=$3 GO=${4:-skipped} MODULES=${5:-} ARCH=${6:-skipped} PACKAGE=${7:-} bash -e -c "$gate"; }
+verdict() { PICK=$1 PART=$2 PARTS=$3 GO=${4:-skipped} MODULES=${5:-} ARCH=${6:-skipped} PACKAGE=${7:-} PROGRAM=${8:-skipped} DIGESTS=${9:-} bash -e -c "$gate"; }
 if verdict success success '["1/1"]' && verdict success skipped '[]' && verdict success skipped '[]' success core; then pass "the job tests is green when all parts are, or nothing is picked"; else fail "the job tests is red without a reason"; fi
 for bad in 'failure skipped []' 'cancelled skipped []' 'success failure ["1/1"]' 'success cancelled ["1/1"]' 'success skipped ["1/1"]' 'success skipped [] failure core' 'success skipped [] cancelled core' 'success skipped [] skipped core'; do
     read -r a b c d e <<< "$bad"
@@ -119,18 +130,29 @@ if verdict success skipped '[]' skipped '' success true; then pass "the job test
 for arch in failure cancelled skipped; do
     if verdict success skipped '[]' skipped '' "$arch" true; then fail "the job tests is green with a $arch Arch package job"; else pass "the job tests is red with a $arch Arch package job"; fi
 done
+if verdict success skipped '[]' skipped '' skipped '' success true; then pass "the job tests is green when the program job is"; else fail "the job tests is red with a green program job"; fi
+for program in failure cancelled skipped; do
+    if verdict success skipped '[]' skipped '' skipped '' "$program" true; then fail "the job tests is green with a $program program job"; else pass "the job tests is red with a $program program job"; fi
+done
+# shellcheck disable=SC2016
+case "$(job tests)" in *'PROGRAM: ${{ needs.program.result }}'*'DIGESTS: ${{ needs.pick.outputs.program }}'*) pass "the job tests reads the program job" ;; *) fail "the job tests does not read the program job" ;; esac
+case "$(job program)" in *'os: [ubuntu-24.04, macos-latest]'*'bash scripts/ci/check-phase-program.sh build origin/main'*) pass "the program is built on two kinds of machine" ;; *) fail "the program is not built on two kinds of machine" ;; esac
 case "$(job arch-package)" in *'bash packaging/aur/test-pkgbuild.sh --runtime docker'*) pass "pr.yml has a job that runs the Arch package test" ;; *) fail "pr.yml has no job that runs the Arch package test" ;; esac
 if [ "$(job arch-package | sed -n 's/^    if: //p')" = "\${{ needs.pick.outputs.arch == 'true' }}" ]; then pass "the Arch package job runs only when the pick asks for it"; else fail "the Arch package job does not wait for the pick to ask for it"; fi
 mkdir -p "$fx/step/scripts/ci"
 awk '/^      - name: Choose the tests of the changed files$/ { on = 1; next } on && /^(      - |  [a-z])/ { exit } on && body { print } on && /^        run: \|$/ { body = 1 }' "$wf" | sed 's/^          //' > "$fx/pick-step"
 echo cat > "$fx/step/scripts/ci/pick-tests.sh"
 echo : > "$fx/step/scripts/ci/pick-parts.sh"
+cp "$here/touched.sh" "$fx/step/scripts/ci/"
+cat > "$fx/step/scripts/ci/check-phase-program.sh" <<'STUB'
+[ "$1" = same ]
+STUB
 commit() { git -c user.name=t -c user.email=t@example.invalid -c core.hooksPath=/dev/null commit -q "$@"; }
 arch() {
     (
         cd "$fx/step" && rm -rf .git && git init -q . && commit --allow-empty -m base &&
             mkdir -p "$(dirname "$1")" && echo "$1" > "$1" && git add "$1" && commit -m change &&
-            : > "$fx/output" && RUNNER_TEMP=$fx GITHUB_OUTPUT=$fx/output bash -eo pipefail "$fx/pick-step" > /dev/null 2>&1
+            : > "$fx/output" && GITHUB_BASE_REF=${2:-main} RUNNER_TEMP=$fx GITHUB_OUTPUT=$fx/output bash -eo pipefail "$fx/pick-step" > /dev/null 2>&1
     ) || { echo error; return; }
     cat "$fx/output"
 }
@@ -140,5 +162,13 @@ done
 for path in docs/packaging/aur/note.md scripts/release/build-tarball.sh.md; do
     got=$(arch "$path"); is "a change to $path does not" ''
 done
+got=$(arch docs/a.md staging); is "a pull request to another branch than main starts the program job" 'program=true'
+echo 'exit 1' > "$fx/step/scripts/ci/check-phase-program.sh"
+got=$(arch docs/a.md); is "a pull request to main is not asked whether its branch names the same program" ''
+got=$(arch docs/a.md staging); is "another branch that names another program than the pull request stops the pick" error
+echo 'exit 0' > "$fx/step/scripts/ci/check-phase-program.sh"
+got=$(arch docs/a.md); is "a change to the program's digests starts the program job" 'program=true'
+echo 'exit 2' > "$fx/step/scripts/ci/check-phase-program.sh"
+got=$(arch docs/a.md); is "digests that cannot be compared stop the pick" error
 
 [ "$failures" -eq 0 ] || { echo "FAIL: $failures case(s) failed"; exit 1; }

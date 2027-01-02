@@ -2,7 +2,7 @@
 // STATUS_E2E=own serves the answer here and leaves out what needs the route, the bar or the other three views; STATUS_E2E=no-views
 // leaves out the other three views only. Unset, nothing is left out.
 import { test, expect, type Locator, type Page } from "@playwright/test";
-import { boot, type Harness } from "./fixtures";
+import { boot, noMoves, type Harness } from "./fixtures";
 import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { appendFileSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
@@ -54,6 +54,7 @@ function seedJira(dir: string): Record<string, string> {
 
 const src = (state = "ok", reason?: string) => ({ state, ...(reason ? { reason } : {}), ...(state === "ok" ? { at: new Date().toISOString() } : {}), stale: false });
 const note = (kind: string, text: string, ref: string) => ({ id: kind, kind, tone: "warn", text, n: 1, refs: [ref] });
+const inOrder = (page: Page) => page.getByRole("button", { name: "In order", exact: true }).click();
 function answerFor(list: Spec[], mode: Mode, version: string) {
   const pr = (s: Spec) => (s.prs ?? []).map(([number, draft = false]) => ({ repo: "o/n", number, draft, step: "review/open", ci: "unknown", ticket: s.key }));
   const mine = list.filter((s) => (s.version ?? "v1.9.1") === version), n = (step: string) => mine.filter((s) => s.step === step).length, jira = mode === "jira";
@@ -125,6 +126,7 @@ async function open(page: Page, mode: Mode, tickets: Spec[] = [], merged: string
     return { ...env, ...jira };
   } });
   if (OWN) await serve(page, mode);
+  await noMoves(page);
   await page.goto(`${h.url}&page=status`);
   await expect(page.locator("#w21-status")).toHaveAttribute("data-ready", "true");
 }
@@ -160,6 +162,7 @@ test("Breakdown lists the seeded tickets in UI names, with stage counts that mat
 
 if (!OWN) test("Dropped work pieces join the single ordered Now list with filters and search", async ({ page }) => {
   await open(page, "pieces");
+  await inOrder(page);
   const block = page.locator('[data-block="now-list"]'), rows = block.locator("li[data-work]"), chip = (name: string) => block.getByRole("button", { name, exact: true });
   await expect(block.locator("h2")).toHaveText("Work in order 7");
   for (const name of ["All open · 7", "Runs · 3", "Waits · 2", "Has nobody · 2", "Parked / Let go · 1"]) await expect(chip(name)).toBeVisible();
@@ -183,6 +186,7 @@ if (!OWN) test("the Dropped work filter on Live and Breakdown keeps only that wo
   await open(page, "dropped");
   const block = (id: string) => page.locator(`[data-block="${id}"]`), filter = page.getByRole("button", { name: "Only dropped work · 6", exact: true });
   await view(page, "now");
+  await inOrder(page);
   await expect(block("now-list").locator("h2")).toHaveText("Work in order 14");
   await expect(block("now-list")).not.toContainText("Colour by calendar");
   await view(page, "breakdown");
@@ -255,7 +259,7 @@ test("8621: Breakdown opens on what hangs, since when and on whom, and a ticket 
   await expect(lines).toHaveCount(4);
   await expect(lines.nth(1)).toContainText("PR #22 got new commits");
   await expect(lines.nth(2)).toContainText("PR #22: Go signed");
-  if (process.env.E2E_SHOTS) await page.locator(".w21-record").screenshot({ path: join(process.env.E2E_SHOTS, "status-record.png") });
+  if (process.env.E2E_SHOTS) await page.locator(".w21-record").first().screenshot({ path: join(process.env.E2E_SHOTS, "status-record.png") });
   await page.goBack();
   await way(page).locator('[data-way="o/n#14"] button').click();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Pull request #14");
@@ -297,8 +301,7 @@ test("Live, Waves and Workflow switch cleanly and show the database's items", as
 test("the bell and the rail badge count the unowned pull request, the overdue hold and the chief's decision", async ({ page }) => {
   await open(page, "populated");
   await openHealth(page);
-  await expect(chiefLines(page)).toHaveCount(4);
-  await expect(page.locator('[data-note="no-ledger"]')).toContainText("There is no owed ledger on this machine.");
+  await expect(chiefLines(page)).toHaveCount(3);
   await expect(bell(page).locator("b")).toHaveCount(0);
   await expect(page.locator(".sh-badge")).toHaveCount(0);
   await expect(page.locator('[data-note="unowned-prs"]')).toContainText("o/n#14");
@@ -439,14 +442,17 @@ if (!OWN) test("14259: a view picked while a read is landing is not written over
   expect(problems).toEqual([]);
 });
 
-test("with no state database the page says so, shows no ticket and raises no error", async ({ page }) => {
+test("with no state database and no ticket the page opens on the start view, calls nothing missing and raises no error", async ({ page }) => {
   await open(page, "absent");
-  await expect(page.locator('[data-source="db"]')).toHaveAttribute("data-state", "absent");
-  await expect(page.locator('[data-source="db"]')).toContainText("no state database");
+  await expect(page.locator('[data-block="projects"]')).toBeVisible();
+  await expect(page.locator('[data-block="next"] [data-setup="jira"]')).toBeVisible();
+  await expect(page.locator(".w21-status .w21-warn")).toHaveCount(0);
+  await expect(page.locator('[data-source="db"]')).toHaveCount(0);
+  await view(page, "breakdown");
   await expect(page.locator("[data-ticket]")).toHaveCount(0);
   await expect(page.locator(".w21-sub")).toContainText("0 of 0 tickets");
   await expect(page.locator(".w21-none")).toContainText("No tickets here.");
-  if (!OWN) await expect(way(page)).toHaveText("This page cannot say which pull requests hang. The state database is not there: there is no state database on this machine yet.");
+  await expect(way(page)).toHaveCount(0);
   await view(page, "workflow");
   await expect(status(page)).toHaveAttribute("data-view", "workflow");
   expect(problems).toEqual([]);
@@ -504,9 +510,8 @@ test("tables never break a word mid-letter in Breakdown, Live and Workflow at 14
     }
     await view(page, "workflow");
     if (VIEWS_READY) {
-      await page.getByRole("button", { name: "By short step", exact: true }).click();
-      await expect(page.locator(".w21-workflow .w21-kc").first()).toBeVisible();
-      expect(await brokenWords(page.locator(".w21-workflow .w21-kc"))).toEqual([]);
+      await expect(page.locator(".w21-workflow .w21-rol").first()).toBeVisible();
+      expect(await brokenWords(page.locator(".w21-workflow .w21-rol"))).toEqual([]);
     }
   }
   expect(problems).toEqual([]);
@@ -599,7 +604,7 @@ test("resolving in the bell lowers the count on another page", async ({ page }) 
   await expect(notes(page)).toHaveCount(0);
   await expect(count).toHaveCount(0);
   await bell(page).click();
-  await page.evaluate(() => { location.hash = "#/board"; });
+  await page.evaluate(() => { location.hash = "#/health"; });
   await expect(status(page)).toHaveCount(0);
   await expect(count).toHaveCount(0);
   await page.reload();
@@ -636,6 +641,35 @@ test("the nightly audit line shows its count under Fleet health and nothing from
   const line = page.locator('[data-note="audit-dropped-work"]');
   await expect(line).toContainText("Dropped work — 2 items need review");
   await expect(line).not.toContainText("private-name");
+  expect(problems).toEqual([]);
+});
+
+test("Fleet health says how long both plans for rented machines last, and a broken answer is no zero", async ({ page }) => {
+  problems = [];
+  page.on("pageerror", (e) => problems.push(`pageerror: ${e.message}`));
+  const days = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString();
+  const hours = (left: number | null) => JSON.stringify({ planIncluded: { vmHours: 400, vmHoursRemaining: left, periodEnd: days(15) } });
+  const money = { cost: { allowanceUSD: 100, creditsUSD: 0, costUSD: 10, overageUSD: 0, remainingUSD: null, starts: { extraMonthUSD: 0 }, periodStart: days(-10), periodEnd: days(20) } };
+  for (const [left, line] of [[100, /^Boat: 100 of 400 hours leftLasts until \d+ \w+ at the pace since \d+ \w+, \d+ days before it renews on \d+ \w+\.$/], [null, "Boat: what is left cannot be read just now"]] as const) {
+    await h?.stop();
+    h = await boot({}, { seedState: (dir) => {
+      const himmel = join(dir, "home", ".himmel");
+      mkdirSync(himmel, { recursive: true, mode: 0o700 });
+      writeFileSync(join(himmel, "config.json"), JSON.stringify({ vm: { places: [{ kind: "boat" }, { kind: "instabox", org: "demo", repository: "https://github.com/o/n", policyDir: "/policy", atOnce: 2, startsPerDay: 20 }] } }), { mode: 0o600 });
+      const cli = (name: string, answer: string) => { writeFileSync(join(dir, name), `#!/bin/sh\ncat <<'EOF'\n${answer}\nEOF\n`, { mode: 0o755 }); return join(dir, name); };
+      const { env } = JSON.parse(execFileSync(process.execPath, [FIXTURE, dir, "populated"], { encoding: "utf8" }));
+      return { ...env, CONFIG_UI_BOAT_CLI: cli("boat-answer", hours(left)), CONFIG_UI_INSTABOX_CLI: cli("instabox-answer", JSON.stringify(money)) };
+    } });
+    await page.goto(`${h.url}&page=status`);
+    await expect(status(page)).toHaveAttribute("data-ready", "true");
+    await openHealth(page);
+    const machine = (name: string) => page.locator(`details[data-health] li[data-machine="${name}"]`);
+    await expect(page.locator("details[data-health] h3")).toHaveText("Rented machines");
+    await expect(machine("Boat")).toHaveText(line);
+    await expect(machine("InstaBox")).toHaveText(/^InstaBox: \$90\.00 of \$100\.00 leftLasts past the renewal on \d+ \w+ at the pace since \d+ \w+\.$/);
+    if (left) await expect(page.locator("details[data-health] > summary")).toContainText(/Boat runs out \d+ days before it renews\.$/);
+    else await expect(page.locator("details[data-health] > summary")).not.toContainText("Boat");
+  }
   expect(problems).toEqual([]);
 });
 
@@ -753,6 +787,7 @@ if (!OWN) test("14220: every line says why it waits, was let go or is not known"
   await load("breakdown");
   await shot("lines-breakdown");
   await view(page, "now");
+  await inOrder(page);
   await page.locator('[data-nf="all"]').click();
   await shot("lines-now");
   await expect(now("Read an event file from a phone").locator(".w21-tag")).toHaveText("waits for its ticket to be closed");
@@ -792,6 +827,7 @@ test("a line with a typed wait reads as waiting in the work rows", async ({ page
   run("lines.mjs", "shift", "--front", "Print the report", "--runs", "word:operator", "--by", "chief-t", "--why", "review", "--owner", "mcp:builder-1");
   await page.reload();
   await view(page, "now");
+  await inOrder(page);
   const row = (text: string) => page.locator('[data-block="now-list"] li[data-work]', { hasText: text });
   await expect(row("Print the report").locator(".w21-tag")).toContainText("waits for word from operator");
   await expect(row("Print the report")).toContainText("With mcp:builder-1");
@@ -918,6 +954,7 @@ test("the ticket page shows recorded test runs per ticket and says not proven wh
   page.on("console", (m) => { if (m.type() === "error" && !isSignIn(m.location().url)) problems.push(`console: ${m.text()}`); });
   page.on("pageerror", (e) => problems.push(`pageerror: ${e.message}`));
 
+  await noMoves(page);
   h = await boot({}, {
     seedState: (dir) => {
       const seeded = JSON.parse(execFileSync(process.execPath, [FIXTURE, dir, "populated"], { encoding: "utf8" }));
@@ -1018,6 +1055,7 @@ if (!OWN) test("74 front lines wrap, keep their numbers and fit with all 108 lin
   await page.emulateMedia({ colorScheme: "dark" });
   await open(page, "top");
   await settled(page);
+  await inOrder(page);
   const list = page.locator('[data-block="now-list"]');
   await list.getByRole("button", { name: "In front", exact: true }).click();
   await expect(list.locator('li[data-section="front"]')).toHaveCount(74);
@@ -1081,6 +1119,7 @@ if (!OWN) test("front line notes show plain state and priority labels and Parked
   await page.emulateMedia({ colorScheme: "dark" });
   await open(page, "top");
   await settled(page);
+  await inOrder(page);
   const list = page.locator('[data-block="now-list"]'), rows = list.locator('li[data-section="front"]');
   await expect(rows).toHaveCount(5);
   await expect(rows.nth(0).locator(".w21-tag")).toHaveText("being built");
@@ -1114,13 +1153,16 @@ if (!OWN) test("front line notes show plain state and priority labels and Parked
   expect(problems).toEqual([]);
 });
 
-if (!OWN) test("Now opens with the top drawing, Needs you, named holds, and single ordered list on desktop and phone", async ({ page }) => {
+if (!OWN) test("Now in order has the top drawing, Needs you, named holds, and single ordered list on desktop and phone", async ({ page }) => {
   await open(page, "top");
   await expect(status(page).locator("h1")).toHaveText("Get the calendar onto everybody's phone");
   await expect(status(page)).toContainText("Where we're heading");
   await expect(status(page)).toContainText(/The order last changed at \d\d:\d\d: “phones first”\./);
   await expect(page.locator('[data-now="viz"]')).toBeVisible();
   await expect(page.locator('[data-now="you"]')).toContainText("2 things wait for you now. First: Swap the account.1 more can wait.");
+  await expect(page.locator('[data-now="holds"]')).toHaveCount(0);
+  await expect(page.locator(".w21-phases h2").first()).toContainText("Stuck");
+  await inOrder(page);
   await expect(page.locator('[data-now="holds"]')).toBeVisible();
   await expect(page.locator('[data-block="now-list"] li[data-section="front"] b')).toHaveText(["Import events from a phone", "Draw the month faster", "Mail the weekly report", "Share a month"]);
   await expect(page.locator('[data-block="now-list"] li[data-section="behind"] b')).toHaveText(["Add a dark colour set", "Translate the menu"]);
@@ -1186,6 +1228,7 @@ if (!OWN) test("Waves holds every row of the made-up list in main's cards, with 
   await expect(page.locator('[data-now="viz"] [data-bucket="runs"] b')).toHaveText("3");
   await expect(page.locator('[data-now="viz"] [data-bucket="waits"] b')).toHaveText("8");
   await expect(page.locator('[data-now="viz"] [data-bucket="nobody"] b')).toHaveText("1");
+  await inOrder(page);
   await expect(page.locator('[data-block="now-list"] h2')).toHaveText("Work in order 12");
   expect(problems).toEqual([]);
 });

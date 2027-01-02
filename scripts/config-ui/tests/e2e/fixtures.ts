@@ -4,7 +4,7 @@ import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSy
 import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-export const BOARD_PROJECT = "HIMMEL";
+import type { Page } from "@playwright/test";
 
 const ROOT = resolve(__dirname, "../../../..");
 export const BIN = join(ROOT, "scripts/himmelctl/bin.js");
@@ -59,9 +59,11 @@ export function buildFeed(v: Variant = {}) {
 
 export type Alert = { labels: Record<string, string>; annotations: Record<string, string> };
 export type TrackerKind = "jira" | "local" | "github" | "none";
-export type BootOpts = { ledger?: object[]; handover?: { bullet: string }; prom?: { alerts: Alert[] }; feedDelayMs?: number; tracker?: TrackerKind; board?: boolean;
+export type BootOpts = { ledger?: object[]; handover?: { bullet: string }; prom?: { alerts: Alert[] }; feedDelayMs?: number; tracker?: TrackerKind;
   /** With seedState alone there is no Jira copy, so Status runs on the database. jiraCopy adds the copy and the other local sources. */
-  seedState?: (dir: string) => Record<string, string>; jiraCopy?: boolean; himmelRepo?: string };
+  seedState?: (dir: string) => Record<string, string>; jiraCopy?: boolean; himmelRepo?: string;
+  /** No chief works here: nothing names a handover folder. */
+  noChief?: boolean };
 const STATUS_FIXTURE = join(__dirname, "../../../state/tests/status-fixture.mjs");
 function statusEnv(dir: string, o: BootOpts): Record<string, string | undefined> {
   if (!o.seedState) return {};
@@ -70,45 +72,13 @@ function statusEnv(dir: string, o: BootOpts): Record<string, string | undefined>
   const alone = { HIMMEL_REPO: repo, T3CODE_HOME: join(dir, "no-t3"), HIMMEL_BUCKET_DIR: undefined, GH_REPO: "o/n" };
   return { ...alone, ...o.seedState(dir), ...(o.jiraCopy ? JSON.parse(execFileSync(process.execPath, [STATUS_FIXTURE, dir, "sources"], { encoding: "utf8" })).env : {}) };
 }
-const boardIssue = (n: number, status: string, cat: string, fv: string, title: string, blockedBy: string[] = [], sector = "") =>
-  ["---", `key: "${BOARD_PROJECT}-${n}"`, `type: "Task"`, `status: ${JSON.stringify(status)}`, `statusCategory: ${JSON.stringify(cat)}`, `priority: "Medium"`, `labels: []`,
-    `fixVersions: ${fv ? `[${JSON.stringify(fv)}]` : "[]"}`, `parent: null`, ...(sector ? [`sector: ${JSON.stringify(sector)}`] : []), `created: "2026-10-01T00:00:00.000+0000"`,
-    `updated: "2026-10-0${Math.min(n, 9)}T10:00:00.000+0000"`, `resolution: null`, "links:", "  blocks: []", `  blocked_by: ${JSON.stringify(blockedBy)}`, "  relates: []",
-    "---", "", `# ${BOARD_PROJECT}-${n}: ${title}`, "", "## Description", "", "x", "", "## Comments", "", "_(none)_", ""].join("\n");
-function seedBoard(dir: string, mirror: string): Record<string, string> {
-  const put = (n: number, ...a: [string, string, string, string, string[]?, string?]) => writeFileSync(join(mirror, `${BOARD_PROJECT}-${n}.md`), boardIssue(n, ...a));
-  put(11, "Done", "Done", "v1.1.2", "Old shipped work");
-  put(12, "To Do", "To Do", "v1.1.2", "Left open on a released version");
-  put(1, "Done", "Done", "v1.1.3", "First chain step", [], "Visibility");
-  put(2, "To Do", "To Do", "v1.1.3", "Second chain step", [`${BOARD_PROJECT}-1`], "Visibility");
-  put(3, "In Progress", "In Progress", "v1.1.3", "Work in flight", [], "Safety");
-  put(4, "In Review", "In Progress", "v1.1.3", "Waiting for review", [], "Safety");
-  put(5, "To Do", "To Do", "v1.1.3", "Not in any chain");
-  put(21, "To Do", "To Do", "v1.1.4", "Next version work");
-  put(6, "To Do", "To Do", "v1.1.3", "Linked across chains", [`${BOARD_PROJECT}-2`]);
-  put(7, "To Do", "To Do", "v1.1.3", "Blocked from the next version", [`${BOARD_PROJECT}-21`]);
-  put(31, "In Progress", "In Progress", "", "Standing ticket with no version");
-  writeFileSync(mirror + ".versions.tsv", "v1.1.2\ttrue\t2026-10-19\nv1.1.3\tfalse\t\nv1.1.4\tfalse\t\n");
-  const registry = join(dir, "chain-registry.json"), drift = join(dir, "focus-drift.txt"), known = join(dir, "known-checker-bugs.tsv"), conf = join(dir, "himmel-conf");
-  mkdirSync(conf, { recursive: true });
-  writeFileSync(registry, JSON.stringify({ schema: "himmel.chain-registry/1", chains: [{ id: "memory", goal: "Memory guard rework chain", members: [`${BOARD_PROJECT}-1`, `${BOARD_PROJECT}-2`] }, { id: "ops", goal: "Ops cleanup chain", members: [`${BOARD_PROJECT}-6`, `${BOARD_PROJECT}-7`] }] }));
-  const chainState = join(dir, "chain-state");
-  mkdirSync(chainState, { recursive: true });
-  writeFileSync(join(chainState, "status-events.jsonl"), JSON.stringify({ ts: "2026-10-30T10:00:00Z", event: "merge", key: `${BOARD_PROJECT}-1`, pr: "7", contract: "yes", result: "moved" }) + "\n");
-  writeFileSync(join(chainState, "chain-log.jsonl"), [{ ts: "2026-10-29T10:00:00Z", change: "hold", key: `${BOARD_PROJECT}-6`, kind: "operator", who: "chief", reason: "waiting on the freeze" }, { ts: "2026-10-29T11:00:00Z", change: "release", key: `${BOARD_PROJECT}-6`, who: "chief" }].map((r) => JSON.stringify(r)).join("\n") + "\n");
-  writeFileSync(drift, `VERSION-DRIFT ${BOARD_PROJECT}-12 Open on released v1.1.2 | writer=release-manager | fix=jira release request v1.1.3 --verb INTAKE --key ${BOARD_PROJECT}-12\n`
-    + `WORKER-COMMENT ${BOARD_PROJECT}-3 the record hash differs from its class hash | writer=sweep | fix=none\nsdrift=2:abc\n`);
-  writeFileSync(known, `# checker\tclass\tkey\tedited-at\n${BOARD_PROJECT}-31\tUNOWNED\t${BOARD_PROJECT}-2\t2026-10-30\n`);
-  const check = join(dir, "drift-check.sh");
-  writeFileSync(check, `sleep 1\necho 'UNOWNED ${BOARD_PROJECT}-2 In Progress, no open PR, no live owner | writer=sweep | fix=none'\necho 'VERSION-DRIFT ${BOARD_PROJECT}-12 Open on released v1.1.2 | writer=release-manager | fix=none'\necho 'sdrift=2:newrun'\n`);
-  return { CONFIG_UI_DRIFT_CHECK: check, HIMMEL_FOCUS_DRIFT: drift, HIMMEL_CHAIN_REGISTRY: registry, TICKET_STATUS_STATE_DIR: chainState, DRIFT_SUMMARY_KNOWN: known, HIMMEL_CONFIG_DIR: conf };
-}
 export const GH_ISSUES = [
   { number: 21, title: "Open gh issue", state: "OPEN", stateReason: "", labels: [], milestone: { number: 1, title: "m1" }, updatedAt: "2026-10-01T00:00:00Z" },
   { number: 22, title: "Closed gh issue", state: "CLOSED", stateReason: "COMPLETED", labels: [], milestone: { number: 1, title: "m1" }, updatedAt: "2026-10-02T00:00:00Z" },
 ];
 export type Harness = {
-  url: string; home: string; argv: () => string[]; argvFile: string; stateFiles: () => string[]; stop: () => Promise<void>;
+  /** What himmelctl ui printed; url is the same address without its page. */
+  launch: string; url: string; home: string; argv: () => string[]; argvFile: string; stateFiles: () => string[]; stop: () => Promise<void>;
   ledgerLines: () => number; writeLedger: (rows: object[]) => void; setBullet: (bullet: string) => void; legDoc: string;
   writeFeed: (v: Variant) => void;
 };
@@ -132,6 +102,9 @@ export async function stopChild(child: ChildProcess, dir: string, graceMs = 5_00
   rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 }
 
+/** No test here has a Jira to ask: each ticket answers with a stage history without moves. */
+export const noMoves = (page: Page) => page.route((u) => u.pathname === "/api/status" && u.searchParams.get("part") === "history", (r) => r.fulfill({ json: { events: [] } }));
+
 export async function boot(v: Variant = {}, o: BootOpts = {}): Promise<Harness> {
   const dir = mkdtempSync(join(tmpdir(), "cfgui-e2e-"));
   const feed = join(dir, "feed.json"), argv = join(dir, "argv"), state = join(dir, "state"), cad = join(dir, "cad"), home = join(dir, "home");
@@ -140,7 +113,7 @@ export async function boot(v: Variant = {}, o: BootOpts = {}): Promise<Harness> 
   writeFileSync(argv, "");
   const ledger = join(home, ".himmel", "cadence-ledger.jsonl");
   if (o.ledger) writeRows(ledger, o.ledger);
-  const projectKey = o.board ? BOARD_PROJECT : "ACME";
+  const projectKey = "ACME";
   const hroot = join(dir, "handover"), legDoc = join(hroot, "himmel", `${projectKey}-9999-N1-e2e-worker-RESUME.md`);
   mkdirSync(join(hroot, "himmel"), { recursive: true });
   const setBullet = (b: string) => writeFileSync(legDoc, `# worker\n\n## Results\n- 02:00 LIVE — started\n${b}\n`);
@@ -152,9 +125,8 @@ export async function boot(v: Variant = {}, o: BootOpts = {}): Promise<Harness> 
   mkdirSync(mirror, { recursive: true });
   mkdirSync(ghBin, { recursive: true });
   if (tracker === "jira" && !o.seedState) writeFileSync(join(mirror, `${projectKey}-1.md`), `---\nkey: "${projectKey}-1"\nstatus: "To Do"\nstatusCategory: "To Do"\nlabels: []\nfixVersions: ["v1.1.3"]\nupdated: "2026-10-01T00:00:00.000+0000"\nresolution: null\n---\n\n# ${projectKey}-1: e2e ticket\n`);
-  const boardEnv = o.board ? seedBoard(dir, mirror) : {};
   writeRows(join(home, ".himmel", "eval-runs.jsonl"), []);
-  if (!o.board) writeRows(join(home, ".himmel", "state", "status-events.jsonl"), []);
+  writeRows(join(home, ".himmel", "state", "status-events.jsonl"), []);
   const store = join(dir, "tracker-store");
   if (tracker === "local") mkdirSync(store, { recursive: true });
   const ghStub = [
@@ -190,10 +162,10 @@ export async function boot(v: Variant = {}, o: BootOpts = {}): Promise<Harness> 
     ...process.env, PATH: `${ghBin}:${process.env.PATH ?? ""}`, HOME: home, HIMMEL_POLICY_FOLLOWS_HOME: "1", HIMMEL_LUNA_CONFIG_PATH: join(home, ".himmel", "config.json"), CONFIG_UI_HIMMELCTL: join(__dirname, "e2e-stub.js"), CONFIG_UI_IDLE_MS: "300000",
     HIMMEL_CONFIG_AUDIT_ENV_FILE: join(home, "fixture.env"),
     HIMMEL_REPORT_CADENCE_ROOT: cad, E2E_FEED: feed, STUB_ARGV: argv, STUB_STATE: state,
-    HIMMEL_FOCUS_DRIFT: undefined, TRACKER_HANDOVERS_DIR: undefined, HIMMEL_CHAIN_REGISTRY: undefined, TICKET_STATUS_STATE_DIR: undefined,
-    ...boardEnv, TRACKER: tracker, HIMMEL_JIRA_MIRROR: mirror, JIRA_PROJECT_KEY: projectKey, ...(tracker === "github" ? { GH_CMD: gh } : {}), ...(tracker === "local" ? { TRACKER_STORE: store } : {}),
+    TRACKER_HANDOVERS_DIR: undefined, TICKET_STATUS_STATE_DIR: undefined,
+    TRACKER: tracker, HIMMEL_JIRA_MIRROR: mirror, JIRA_PROJECT_KEY: projectKey, ...(tracker === "github" ? { GH_CMD: gh } : {}), ...(tracker === "local" ? { TRACKER_STORE: store } : {}),
     ...statusEnv(dir, o), ...(o.himmelRepo ? { HIMMEL_REPO: o.himmelRepo } : {}),
-    HANDOVER_DIR: hroot, HIMMEL_PROMETHEUS_URL: promUrl, HIMMEL_FLOW_EXPORTER_PORT: "1", E2E_FEED_DELAY_MS: String(o.feedDelayMs ?? 0),
+    HANDOVER_DIR: o.noChief ? undefined : hroot, HIMMEL_PROMETHEUS_URL: promUrl, HIMMEL_FLOW_EXPORTER_PORT: "1", E2E_FEED_DELAY_MS: String(o.feedDelayMs ?? 0),
   };
   if (!env.KSTUB_STORE) env.HIMMEL_SECRETS_KEYRING = "off";
   delete env.CADENCE_USAGE_LEDGER;
@@ -206,7 +178,7 @@ export async function boot(v: Variant = {}, o: BootOpts = {}): Promise<Harness> 
     child.stderr!.on("data", (d) => (err += d));
     child.stdout!.on("data", (d) => {
       buf += d;
-      const m = /(http:\/\/127\.0\.0\.1:\d+)\/(?:agui\/)?(#t=[0-9a-f]{64})/.exec(buf);
+      const m = /(http:\/\/127\.0\.0\.1:\d+)\/(?:agui\/)?(#t=[0-9a-f]{64}\S*)\s/.exec(buf);
       if (m) ok(`${m[1]}/${m[2]}`);
     });
     child.on("error", fail);
@@ -218,7 +190,7 @@ export async function boot(v: Variant = {}, o: BootOpts = {}): Promise<Harness> 
     throw e;
   }).finally(() => clearTimeout(timer));
   return {
-    url, home,
+    launch: url, url: url.replace(/&.*$/, ""), home,
     argv: () => readFileSync(argv, "utf8").split("\n").filter(Boolean),
     argvFile: argv,
     stateFiles: () => (existsSync(state) ? readdirSync(state) : []),

@@ -2,7 +2,7 @@ name: CI
 
 on:
   # The full run on main. A pull request starts pr.yml instead. Every job here is ubuntu only.
-  # main-full.yml starts it at every tenth merged commit and once a night if main moved. The step
+  # main-full.yml starts it after every merge and once a night if main moved. The step
   # "Merge range since the previous main run" lists the merges it covers, and main-sweep-red.yml names
   # them in the main-red issue.
   # By hand: gh workflow run ci.yml --ref main
@@ -14,6 +14,8 @@ on:
         type: choice
         options: [use, ignore]
         default: use
+  merge_group:
+    types: [checks_requested]
 
 permissions:
   contents: read
@@ -260,7 +262,7 @@ jobs:
           node scripts/qa/qa-test-record.mjs check --diff HEAD^1..HEAD
       - id: commit-lint
         name: Lint commit messages in the PR range
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && github.event_name != 'merge_group' }}
         timeout-minutes: 10
         env:
           TICKET_ID_REQUIRED: '1'
@@ -1384,11 +1386,11 @@ jobs:
         if: matrix.pkg == 'plugins'
         timeout-minutes: 5
         run: |
-          (cd marketplace/plugins/claude-hud && npm ci --ignore-scripts --no-audit --no-fund && npm run build)
+          (cd marketplace/plugins/claude-hud && npm ci --ignore-scripts --no-audit --no-fund && npm run typecheck)
           (cd marketplace/plugins/pstack/skills/statechart/scripts && npm ci --ignore-scripts --no-audit --no-fund)
       - if: ${{ !cancelled() && matrix.pkg == 'plugins' }}
         working-directory: marketplace/plugins/claude-hud
-        run: ls tests/*.test.js && bash "$GITHUB_WORKSPACE/scripts/ci/live-witness.sh" run --label other-js-suites/claude-hud -- node --test --test-reporter="$GITHUB_WORKSPACE/scripts/ci/node-suite-reporter.mjs" --test-reporter-destination="$RUNNER_TEMP/js-suite-report/node-other-hud.jsonl" --test-reporter=spec --test-reporter-destination=stdout tests/*.test.js
+        run: ls tests/*.test.js && bash "$GITHUB_WORKSPACE/scripts/ci/live-witness.sh" run --label other-js-suites/claude-hud -- node --import ./tests/clean-env.js --test --test-reporter="$GITHUB_WORKSPACE/scripts/ci/node-suite-reporter.mjs" --test-reporter-destination="$RUNNER_TEMP/js-suite-report/node-other-hud.jsonl" --test-reporter=spec --test-reporter-destination=stdout tests/*.test.js
       - if: ${{ !cancelled() && matrix.pkg == 'plugins' }}
         working-directory: marketplace/plugins/pstack/skills/statechart/scripts
         run: ls test/*.test.ts && bash "$GITHUB_WORKSPACE/scripts/ci/live-witness.sh" run --label other-js-suites/statechart -- node --test --disable-warning=ExperimentalWarning --test-reporter="$GITHUB_WORKSPACE/scripts/ci/node-suite-reporter.mjs" --test-reporter-destination="$RUNNER_TEMP/js-suite-report/node-other-statechart.jsonl" --test-reporter=spec --test-reporter-destination=stdout test/*.test.ts
@@ -2283,8 +2285,12 @@ jobs:
           if-no-files-found: ignore
           retention-days: 90
 
+  queue-touched:
+    if: ${{ github.event_name == 'merge_group' }}
+    uses: ./.github/workflows/queue-touched.yml
+
   ci-gate:
-    needs: [bun-suites-result, claude-startup, commit-lint, doc-invariants, git-env-scrub, guardrail-matrices, lanes-and-trust-suites, hook-lib-suites, observability-and-himmelctl-suites, leak-classes, lint, node-suites, other-js-suites, secret-scan, security-scan, shell-unit, unchecked-mktemp-range, bwk-awk-mktemp-gate, ci-quick, jira-cli-smoke, plan, plugin-version-bump]
+    needs: [bun-suites-result, claude-startup, commit-lint, doc-invariants, git-env-scrub, guardrail-matrices, lanes-and-trust-suites, hook-lib-suites, observability-and-himmelctl-suites, leak-classes, lint, node-suites, other-js-suites, secret-scan, security-scan, shell-unit, unchecked-mktemp-range, bwk-awk-mktemp-gate, ci-quick, jira-cli-smoke, plan, plugin-version-bump, queue-touched]
     if: ${{ always() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -2294,7 +2300,7 @@ jobs:
         env:
           NEEDS_JSON: ${{ toJSON(needs) }}
           REQUIRED: bun-suites-result claude-startup commit-lint doc-invariants git-env-scrub guardrail-matrices lanes-and-trust-suites hook-lib-suites observability-and-himmelctl-suites leak-classes lint node-suites other-js-suites secret-scan security-scan shell-unit unchecked-mktemp-range
-          OPTIONAL: bwk-awk-mktemp-gate ci-quick jira-cli-smoke plan plugin-version-bump
+          OPTIONAL: bwk-awk-mktemp-gate ci-quick jira-cli-smoke plan plugin-version-bump queue-touched
         run: |
           rc=0
           for job in $REQUIRED $OPTIONAL; do
@@ -2306,6 +2312,19 @@ jobs:
           done
           [ "$rc" != 0 ] || echo "green full run: $GITHUB_SHA" | tee -a "$GITHUB_STEP_SUMMARY"
           exit "$rc"
+
+  tests:
+    name: ${{ github.event_name == 'merge_group' && 'tests' || 'tests (merge queue only)' }}
+    needs: ci-gate
+    if: ${{ always() && github.event_name == 'merge_group' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: The full run is green
+        env:
+          GATE: ${{ needs.ci-gate.result }}
+        run: '[ "$GATE" = success ]'
 
   main-sweep-report:
     needs: ci-gate

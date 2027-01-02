@@ -36,8 +36,7 @@ read correctly (for example what the Git-workflow approval is). It is not preloa
 - Attestation trailers (`Platforms tested: <os>`, `Security reviewed: <token>`)
   belong in a commit of the branch, best the first, written after genuinely
   testing and reviewing. Any commit that isn't a merge counts. A missing one gets
-  a new commit, never a rewritten one (`git commit --amend`); recovery:
-  [`docs/internals/stuck-playbook.md`](stuck-playbook.md). [enforced: security-reviewed]
+  a new commit, never a rewritten one (`git commit --amend`). [enforced: security-reviewed]
 
 ### Jira — prefer plugin over MCP
 Invoke by absolute path from the primary checkout —
@@ -118,8 +117,7 @@ spawn depth **2** (main → child → grandchild; the measured nested-vs-flat
 overhead is 1.63-1.84×, against a harness default of 3) and concurrency **20**
 (the harness default, written out; no measurement supports a lower one). A
 session started any other way runs at the harness defaults unless its own
-environment sets the two variables. A `claude --cloud` session reads only its
-cloud environment's variables, so its caps are set there.
+environment sets the two variables.
 **Prefer a flat fan-out from the parent over a Haiku child that spawns.** Haiku
 5.5 is Anthropic's subagent tier under an Opus/Sonnet lead; orchestration is
 DEFER in the Haiku 5.5 eval, and the built-in Explore a child would call runs on
@@ -304,7 +302,7 @@ stay protected. Required environment:
 [`docs/setup/new-machine.md`](../setup/new-machine.md#1-required-environment).
 
 When a guardrail stops you — a denial, a permission prompt, a silent no-op at
-rc=0, a failed attestation gate, a refused worktree — the recovery lives in
+rc=0, a blocked merge, a refused worktree — the recovery lives in
 `himmel-ops:stuck-playbook` /
 [`docs/internals/stuck-playbook.md`](stuck-playbook.md), which
 also carries the Bash command shapes the native permission matcher refuses.

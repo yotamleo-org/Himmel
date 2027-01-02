@@ -81,5 +81,35 @@ bash "$SCRIPT" --vault "$VAULT" >/dev/null 2>&1
 grep -q 'CURATED PROSE KEEP ME' "$VAULT/sessions/himmel.md" && pass "idempotent: hub still intact" || fail "second run clobbered hub" # leak-allow: hostname idempotency assertion on the same fixture hub file
 grep -q '^count: 5' "$IDX" && pass "idempotent: count stable" || fail "second run changed count"
 
+real_mktemp="$(command -v mktemp)"
+mkdir "$VAULT/bin" "$VAULT/tmp"
+cat > "$VAULT/bin/mktemp" <<EOF
+#!/usr/bin/env bash
+echo >> "$VAULT/bin/calls"
+[ "\$(wc -l < "$VAULT/bin/calls")" -ne "\$FAIL_AT" ] || exit 1
+exec "$real_mktemp" "\$@"
+EOF
+chmod +x "$VAULT/bin/mktemp"
+for at in 1 2 3 4; do
+    bash "$SCRIPT" --vault "$VAULT" >/dev/null 2>&1
+    before="$(cksum "$VAULT/sessions/himmel.md" "$IDX")" # leak-allow: hostname same pre-existing hub fixture
+    : > "$VAULT/bin/calls"
+    FAIL_AT=$at TMPDIR="$VAULT/tmp" PATH="$VAULT/bin:$PATH" bash "$SCRIPT" --vault "$VAULT" >/dev/null 2>&1 && fail "temporary file $at missing: the run says it worked" || pass "temporary file $at missing: the run fails"
+    [ "$(cksum "$VAULT/sessions/himmel.md" "$IDX")" = "$before" ] && pass "temporary file $at missing: hub note and index stay" || fail "temporary file $at missing: hub note or index was overwritten" # leak-allow: hostname same pre-existing hub fixture
+done
+[ -z "$(ls -A "$VAULT/tmp")" ] && pass "the files already made are removed" || fail "the files already made stay behind"
+
+ARC="$VAULT/sessions/_archive/_index.md"
+[ -e "$ARC" ] && fail "an archive index without archived notes" || pass "no archive, no archive index"
+mkdir -p "$VAULT/sessions/_archive/2026-04"
+note "_archive/2026-04/2026-04-01-0800-salus-old.md" session salus 2026-04-01T08:00:00Z
+for run in first second; do
+    bash "$SCRIPT" --vault "$VAULT" >/dev/null 2>&1
+    grep -q '2026-04-01-0800-salus-old' "$IDX" && fail "$run run: archived note in the active index" || pass "$run run: archived note not in the active index"
+    grep -q '^count: 5' "$IDX" && pass "$run run: active count leaves the archive out" || fail "$run run: active count wrong ($(grep '^count:' "$IDX"))"
+    if grep -q '\[\[2026-04-01-0800-salus-old\]\]' "$ARC" && grep -q '^count: 1' "$ARC"; then pass "$run run: archive index lists it"; else fail "$run run: archive index missing or wrong"; fi
+done
+grep -q '\[\[sessions/_archive/_index\]\]' "$IDX" && pass "active index links the archive index" || fail "active index does not link the archive index"
+
 if [ "$FAILED" -eq 0 ]; then echo "ALL PASS"; exit 0; fi
 echo "SOME FAILED"; exit 1

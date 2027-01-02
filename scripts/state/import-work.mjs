@@ -146,6 +146,37 @@ export function auditRows(text, audit) {
 }
 
 const PARTS = { ledger: [ledgerRows, 'ledger:'], needs: [needRows, 'need:'], order: [orderRows, 'order:'] };
+const COUNTED = { 'list:ledger': 'ledger:', 'list:needs': 'need:' };
+
+function readPartList(dir, fileRel, name, rowsOf, orderSource) {
+  const file = path.join(dir, fileRel), at = fs.statSync(file).mtime.toISOString(), text = fs.readFileSync(file, 'utf8').replace(/\r\n?/g, '\n'), got = rowsOf(text), seen = new Set();
+  const ranked = name === 'order' && orderSource === 'file' ? parseOrder(text).lines.filter((l) => ['front', 'behind'].includes(l.place)) : null;
+  if (ranked && got.length !== ranked.length) throw new Error('incomplete ranked list');
+  const words = !got.length && name === 'needs' ? allDone(text) : null;
+  if (!got.length && !ranked && words === null) throw new Error('no row was found in it');
+  for (const r of got) {
+    while (seen.has(r.src)) r.src += '+';
+    seen.add(r.src);
+  }
+  const listRow = { src: `list:${name}`, type: 'list', state: 'open', data: { text: name, written: at, ...(COUNTED[`list:${name}`] ? { lost: String(got.lost ?? 0) } : {}) } };
+  return { got, listRow, words };
+}
+
+function readAuditLists(dir, audits, rows, failed) {
+  let whole = true;
+  for (const name of audits) {
+    let audit;
+    try {
+      const file = path.resolve(dir, name);
+      audit = path.basename(path.dirname(file));
+      const at = fs.statSync(file).mtime.toISOString();
+      const got = auditRows(fs.readFileSync(file, 'utf8').replace(/\r\n?/g, '\n'), audit);
+      if (!got.length) throw new Error('no piece was found in it');
+      rows.push(...got, { src: `list:audit:${audit}`, type: 'list', state: 'open', data: { text: `audit:${audit}`, written: at, count: String(got.length) } });
+    } catch (e) { failed.push(`${audit ? `audit:${audit}: ` : ''}${name}: ${e.message}`); whole = false; }
+  }
+  return whole;
+}
 
 export function wanted(dir, orderSource) {
   const rows = [], read = [], failed = [], partial = [], skipped = [];
@@ -157,33 +188,14 @@ export function wanted(dir, orderSource) {
   for (const [name, [rowsOf, prefix]] of Object.entries(PARTS)) {
     if (!files[name] || (name === 'order' && orderSource && orderSource !== 'file')) continue;
     try {
-      const file = path.join(dir, files[name]), at = fs.statSync(file).mtime.toISOString(), text = fs.readFileSync(file, 'utf8').replace(/\r\n?/g, '\n'), got = rowsOf(text), seen = new Set();
-      const ranked = name === 'order' && orderSource === 'file' ? parseOrder(text).lines.filter((l) => ['front', 'behind'].includes(l.place)) : null;
-      if (ranked && got.length !== ranked.length) throw new Error('incomplete ranked list');
-      const words = !got.length && name === 'needs' ? allDone(text) : null;
-      if (!got.length && !ranked && words === null) throw new Error('no row was found in it');
+      const { got, listRow, words } = readPartList(dir, files[name], name, rowsOf, orderSource);
       if (words) skipped.push(`${name}: ${words} ${words === 1 ? 'line that says' : 'lines that say'} there is nothing`);
-      for (const r of got) {
-        while (seen.has(r.src)) r.src += '+';
-        seen.add(r.src);
-      }
-      rows.push(...got, { src: `list:${name}`, type: 'list', state: 'open', data: { text: name, written: at, ...(name === 'ledger' ? { lost: String(got.lost) } : {}) } });
+      rows.push(...got, listRow);
       if (got.bad) partial.push(`${name}: ${got.bad} lines cannot be read`);
       else read.push(prefix);
     } catch (e) { failed.push(`${name}: ${e.message}`); }
   }
-  let whole = true;
-  for (const name of files.audits ?? []) {
-    let audit;
-    try {
-      const file = path.resolve(dir, name);
-      audit = path.basename(path.dirname(file));
-      const at = fs.statSync(file).mtime.toISOString();
-      const got = auditRows(fs.readFileSync(file, 'utf8').replace(/\r\n?/g, '\n'), audit);
-      if (!got.length) throw new Error('no piece was found in it');
-      rows.push(...got, { src: `list:audit:${audit}`, type: 'list', state: 'open', data: { text: `audit:${audit}`, written: at, count: String(got.length) } });
-    } catch (e) { failed.push(`${audit ? `audit:${audit}: ` : ''}${name}: ${e.message}`); whole = false; }
-  }
+  const whole = readAuditLists(dir, files.audits ?? [], rows, failed);
   if (whole && files.audits) read.push('piece:', 'list:audit:');
   return { rows, read, failed, partial, skipped, unlisted: !files.audits };
 }
@@ -275,13 +287,13 @@ export function main(dir, repo, cache) {
         return 1;
       }
     } else want = wanted(dir, order?.state ?? (fs.existsSync(path.join(R.root, 'chief-order.json')) ? 'pending' : null));
-    const isCount = (r) => r.src === 'list:ledger';
+    const isCount = (r) => Object.hasOwn(COUNTED, r.src);
     const unread = want.failed.map((f) => `list:${f.split(': ')[0]}`), since = new Date().toISOString();
     const stale = have.filter((r) => r.actor === ACTOR && (unread.includes(r.body.src) || (want.damaged && r.body.src?.startsWith('list:audit:'))) && !r.body.failed)
       .map((cur) => ({ cur, kind: 'row.set', state: cur.state, data: { ...cur.body, failed: since } }));
     const list = [...changes(have, want).filter((c) => !isCount(c.data)), ...stale], refused = apply(R, db, list, L.leakCheck, order?.event_id);
-    const absent = new Set(list.filter((c) => (!c.cur || c.cur.state === 'done') && LIVE.includes(c.state) && c.data.src.startsWith('ledger:')).map((c) => c.data.src)), held = refused.filter((s) => absent.has(s)).length;
-    const counts = changes(have, { rows: want.rows.filter(isCount).map((r) => ({ ...r, data: { ...r.data, lost: String(Number(r.data.lost) + held) } })), read: [] });
+    const absent = new Set(list.filter((c) => (!c.cur || c.cur.state === 'done') && LIVE.includes(c.state)).map((c) => c.data.src)), held = (prefix) => refused.filter((s) => s.startsWith(prefix) && (prefix === 'need:' || absent.has(s))).length;
+    const counts = changes(have, { rows: want.rows.filter(isCount).map((r) => ({ ...r, data: { ...r.data, lost: String(Number(r.data.lost) + held(COUNTED[r.src])) } })), read: [] });
     refused.push(...apply(R, db, counts));
     list.push(...counts);
     console.log(`import-work: ${want.rows.length} read, ${list.length - refused.length} written`);

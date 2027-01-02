@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # coderabbit-body-findings.sh — reads CodeRabbit's REVIEW-BODY findings for a head SHA.
 
+if type -P jq >/dev/null 2>&1; then jq() { HOME=/dev/null command jq "$@"; }; fi
 _cbf_gh() { "${GH_CMD:-gh}" "$@"; }
 
 # shellcheck source=scripts/lib/coderabbit-signal.sh

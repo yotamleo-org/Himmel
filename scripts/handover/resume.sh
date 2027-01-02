@@ -68,7 +68,7 @@ meta="$(REG="$reg" RR="$rr_canon" node -e '
   for(const k of Object.keys(repos)){
     let rp=String(repos[k].path||"");
     try{ rp=fs.realpathSync(rp); }catch(err){}
-    const p=rp.replace(/\\/g,"/").replace(/\/+$/,"").toLowerCase();
+    const p=rp.replace(/\/+$/,"").toLowerCase();
     if(p===e.RR){ process.stdout.write([repos[k].user||"",repos[k].bucket_name||k,repos[k].jira_project||""].join("\t")); process.exit(0); }
   }
   process.exit(1);

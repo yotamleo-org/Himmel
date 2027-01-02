@@ -62,7 +62,7 @@ describe("test-nav-layers", () => {
     expect(layers).toEqual(ABSENT);
     const html = n.railMarkup({ token: TOKEN, current: "config", layers });
     expect(areasOf(html)).toEqual(AREA_IDS);
-    expect(idsOf(html)).toEqual(["status", "config", "board", "judges", "health", "agentsetup", "docs"]);
+    expect(idsOf(html)).toEqual(["status", "config", "health", "checks", "judges", "agentsetup", "docs"]);
     expect(idsOf(html)).not.toContain("soaks");
   });
 
@@ -71,22 +71,21 @@ describe("test-nav-layers", () => {
     expect(layers).toEqual(PRESENT);
     const html = n.railMarkup({ token: TOKEN, current: "config", layers });
     expect(areasOf(html)).toEqual(AREA_IDS);
-    expect(idsOf(html)).toEqual(["status", "config", "board", "judges", "fleet", "toolhealth", "cost", "health", "agentsetup", "docs"]);
+    expect(idsOf(html)).toEqual(["status", "config", "fleet", "toolhealth", "cost", "health", "checks", "judges", "agentsetup", "docs"]);
     expect(idsOf(html)).not.toContain("soaks");
   });
 
   test("an entry shows only when present, and no area goes with it", () => {
     const only = (o: Record<string, boolean>) => n.navLinks({ here: "console", token: TOKEN, current: "config", layers: { ...ABSENT, ...o } }).map((l: { id: string }) => l.id);
-    expect(only({ cost: true })).toEqual(["status", "config", "board", "judges", "cost", "health", "agentsetup", "docs"]);
+    expect(only({ cost: true })).toEqual(["status", "config", "cost", "health", "checks", "judges", "agentsetup", "docs"]);
     expect(areasOf(n.railMarkup({ token: TOKEN, current: "config", layers: { ...ABSENT, fleet: true } }))).toEqual(AREA_IDS);
     expect(areasOf(n.railMarkup({ token: TOKEN, current: "config" }))).toEqual(AREA_IDS);
   });
 
-  test("one Board, and no console, config chief or preview label anywhere on the rail", () => {
+  test("no Board, console, config chief or preview label anywhere on the rail", () => {
     for (const here of ["console", "agui"]) {
       const labels = n.navLinks({ here, token: TOKEN, current: "fleet", run: "r1", layers: PRESENT }).map((l: { label: string }) => l.label);
-      expect(labels.filter((l: string) => /board/i.test(l))).toEqual(["Board"]);
-      for (const l of [...labels, ...n.GROUPS.map((g: { label: string }) => g.label)]) expect(l).not.toMatch(/console|config chief|preview/i);
+      for (const l of [...labels, ...n.GROUPS.map((g: { label: string }) => g.label)]) expect(l).not.toMatch(/board|console|config chief|preview/i);
     }
     expect(n.GROUPS.map((g: { label: string }) => g.label)).toEqual(["Project", "Chief", "Maintainer", "System"]);
     expect(readFileSync(join(import.meta.dir, "../public/index.html"), "utf8")).not.toMatch(/config chief/i);
@@ -158,8 +157,8 @@ const APP_IMPORT_STUBS: Record<string, unknown> = {
   renderInventory: () => "", renderTriage: () => "", renderHeader: () => "", renderProbe: () => "", reviewGateDraft: () => [],
   renderHealth: () => "", verdict: () => ({ cls: "off", word: "No data" }), parseView: () => ({ mode: "project", project: null, tab: "broken", row: null }), projectVerdict: () => ({ word: "All clear" }), chiefLiveFor: () => undefined,
   renderToolHealth: () => "", toolHealthLoader: () => ({ state: { data: null, loading: false, error: null }, load: () => {} }), toolHealthHref: () => "",
-  boardRefreshDue: () => false, driftSince: () => null, placeRows: () => () => {}, renderBoard: () => "", pinsFromSearch: () => [], searchWithPins: () => "", togglePin: () => ({ pins: [], msg: "" }),
-  renderCost: () => "", renderSoaks: () => "", statusPage: () => ({ render: () => "", mount: () => () => {}, load: async () => {} }), newAsks: () => [], loadNeeds: async () => null, bellPanel: () => null, settingsPanel: () => null, sizeBars: () => {}, barControls: () => ({ set() {}, read() {}, stop() {} }), openArea: () => {}, scrollLinks: () => {}, renderAgentSetup: () => "",
+  boardAddress: () => "",
+  renderCost: () => "", renderChecks: () => "", renderSoaks: () => "", statusPage: () => ({ render: () => "", mount: () => () => {}, load: async () => {} }), newAsks: () => [], loadNeeds: async () => null, bellPanel: () => null, settingsPanel: () => null, sizeBars: () => {}, barControls: () => ({ set() {}, read() {}, stop() {} }), openArea: () => {}, scrollLinks: () => {}, renderAgentSetup: () => "",
   apiRolesDraft: () => null, render: () => "",
   fleetDot: () => ({ cls: "off", title: "" }), healthDot: () => ({ cls: "off", title: "" }), navLinks: () => [], parseLanding: n.parseLanding, railMarkup: () => "",
   applyTheme: () => "dark", storedTheme: () => "dark", themeStorage: () => null, toggleTheme: () => "dark", landingPage: n.landingPage,

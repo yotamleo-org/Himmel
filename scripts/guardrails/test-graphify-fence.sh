@@ -77,7 +77,7 @@ CLEAN_ENV="-u GRAPHIFY_SALUS_LOCAL_OK -u GRAPHIFY_CLIPPINGS_GLM_OK -u GRAPHIFY_L
 -u OLLAMA_BASE_URL -u OLLAMA_MODEL \
 -u CLAUDE_CODE_USE_BEDROCK -u CLAUDE_CODE_USE_VERTEX -u CLAUDE_CODE_USE_FOUNDRY \
 -u CLAUDE_CODE_USE_GATEWAY -u CLAUDE_CODE_USE_MANTLE -u CLAUDE_CODE_USE_ANTHROPIC_AWS \
--u CLAUDE_CODE_USE_COWORK_PLUGINS -u CLAUDE_CODE_USE_POWERSHELL_TOOL \
+-u CLAUDE_CODE_USE_COWORK_PLUGINS \
 -u DEEPSEEK_API_KEY -u ZAI_API_KEY -u DASHSCOPE_API_KEY -u OPENAI_API_KEY \
 -u ANTHROPIC_API_KEY -u GEMINI_API_KEY -u GOOGLE_API_KEY -u XAI_API_KEY \
 -u OPENROUTER_API_KEY -u NVIDIA_API_KEY -u BASH_ENV"
@@ -335,8 +335,6 @@ run_fence deny no "$HIMMEL" "himmel-code x claude(unknown gateway, no selector) 
     "graphify update $HIMMEL/scripts/thing.sh --backend claude" ANTHROPIC_BASE_URL=https://litellm.internal.example/v1
 run_fence allow no "$HIMMEL" "himmel-code x claude-cli(cowork-plugins flag) -> allow (feature flag, not a reroute)" \
     "graphify update $HIMMEL/scripts/thing.sh --backend claude-cli" CLAUDE_CODE_USE_COWORK_PLUGINS=1
-run_fence allow no "$HIMMEL" "himmel-code x claude-cli(powershell-tool flag) -> allow (feature flag, not a reroute)" \
-    "graphify update $HIMMEL/scripts/thing.sh --backend claude-cli" CLAUDE_CODE_USE_POWERSHELL_TOOL=1
 run_fence allow no "$HIMMEL" "himmel-code x deepseek(bedrock set) -> allow (backend ignores it)" \
     "graphify update $HIMMEL/scripts/thing.sh --backend deepseek" CLAUDE_CODE_USE_BEDROCK=1
 run_fence deny no "$HIMMEL" "salus x claude-cli(bedrock) -> hard deny (invariant)" \
@@ -356,8 +354,8 @@ for reroute in FOUNDRY GATEWAY MANTLE ANTHROPIC_AWS; do
     run_fence deny no "$HIMMEL" "luna x claude-cli, env CLAUDE_CODE_USE_$reroute=1 -> deny" \
         "env CLAUDE_CODE_USE_$reroute=1 graphify update $LUNA/journal-2026.md --backend claude-cli"
 done
-run_fence allow no "$HIMMEL" "luna x claude-cli, command-local CLAUDE_CODE_USE_POWERSHELL_TOOL=1 is no reroute -> allow" \
-    "CLAUDE_CODE_USE_POWERSHELL_TOOL=1 graphify update $LUNA/journal-2026.md --backend claude-cli"
+run_fence allow no "$HIMMEL" "luna x claude-cli, command-local CLAUDE_CODE_USE_COWORK_PLUGINS=1 is no reroute -> allow" \
+    "CLAUDE_CODE_USE_COWORK_PLUGINS=1 graphify update $LUNA/journal-2026.md --backend claude-cli"
 run_fence deny no "$HIMMEL" "luna x claude, command-local ANTHROPIC_API_KEY=x -> deny" \
     "ANTHROPIC_API_KEY=sk-fake graphify update $LUNA/journal-2026.md --backend claude"
 run_fence deny no "$HIMMEL" "luna x claude, command-local ANTHROPIC_AUTH_TOKEN=x -> deny" \
@@ -677,12 +675,12 @@ out=$( cd "$HIMMEL" && env -u HOME -u CLAUDE_GLM_CONFIG_DIR "$BASH_BIN" "$FENCE"
 if [ "$rc" -eq 2 ]; then pass "trap: HOME unset -> rc 2"; else fail "trap: HOME unset expected rc=2 got rc=$rc out=$out"; fi
 
 NONODE_BIN=/usr/bin
-if [ -x /usr/bin/node ] || [ -x /usr/bin/node.exe ]; then
+if [ -x /usr/bin/node ]; then
     NONODE_BIN="$WS/nonode-bin"
     mkdir -p "$NONODE_BIN"
     for _f in /usr/bin/*; do
         _b="${_f##*/}"
-        case "$_b" in node|node.exe|nodejs) continue ;; esac
+        case "$_b" in node|nodejs) continue ;; esac
         ln -s "$_f" "$NONODE_BIN/$_b" 2>/dev/null || true
     done
 fi
@@ -981,24 +979,6 @@ run_fence deny no "$HIMMEL" "845: drive-relative under an undeterminable-drive c
 run_fence allow no "$HIMMEL" "845: drive-ROOTED C:/... is cwd-independent, not cross-drive -> allow" \
     "graphify update C:/fake/himmel/doc.md --backend deepseek" GRAPHIFY_HIMMEL_ROOT="C:/fake/himmel"
 
-HIMMEL_WIN=""
-if HIMMEL_WIN_TRY=$( cd "$HIMMEL" && pwd -W 2>/dev/null ); then
-    HIMMEL_WIN="$HIMMEL_WIN_TRY"
-fi
-case "$HIMMEL_WIN" in
-    [A-Za-z]:/*)
-        CWD_DRIVE="${HIMMEL_WIN%%:*}"
-        run_fence allow no "$HIMMEL" "845: SAME-drive drive-relative still anchors to cwd -> allow" \
-            "graphify update ${CWD_DRIVE}:scripts/thing.sh --backend deepseek" \
-            GRAPHIFY_TOOL_CWD="$HIMMEL_WIN" GRAPHIFY_HIMMEL_ROOT="$HIMMEL_WIN"
-        run_fence deny no "$HIMMEL" "845: genuine cross-drive mismatch vs a drive-lettered cwd -> deny" \
-            "graphify update Z:scripts/thing.sh --backend deepseek" \
-            GRAPHIFY_TOOL_CWD="$HIMMEL_WIN" GRAPHIFY_HIMMEL_ROOT="$HIMMEL_WIN"
-        ;;
-    *)
-        printf '  SKIP  845: same-drive / mismatch pair (no drive-lettered cwd on this host)\n' ;;
-esac
-
 echo "== .graphify-corpus staged-copy declaration =="
 
 STAGED="$WS/staged";        mkdir -p "$STAGED";        : > "$STAGED/copy.md";  printf 'luna-personal\n' > "$STAGED/.graphify-corpus"
@@ -1058,21 +1038,6 @@ run_fence deny no "$HIMMEL" "no luna root configured -> valid marker is inert (d
 
 run_fence deny no "$HIMMEL" "declared + plain allow + unwritable ledger -> deny (audit required)" \
     "graphify update $STAGED_HIM/copy.md --backend ollama" GRAPHIFY_LEDGER="$WS/ledblocker/led.jsonl"
-
-if command -v cygpath >/dev/null 2>&1; then
-    STAGED_MIXED="$(cygpath -m "$STAGED" 2>/dev/null || true)"
-    case "$STAGED_MIXED" in
-        [A-Za-z]:/*)
-            _drv="$(printf '%s' "${STAGED_MIXED%%:*}" | tr '[:upper:]' '[:lower:]')"
-            STAGED_MSYS="/${_drv}${STAGED_MIXED#?:}"
-            run_fence allow yes "$HIMMEL" "MSYS-form staged path still finds its marker (walk on original form)" \
-                "graphify update $STAGED_MSYS/copy.md --backend claude-cli"
-            ;;
-        *) printf '  SKIP  MSYS-form marker walk (no drive-lettered form here)\n' ;;
-    esac
-else
-    printf '  SKIP  MSYS-form marker walk (no cygpath on this platform)\n'
-fi
 
 echo "== CR: declared bit is INVOCATION-WIDE (ordering cannot suppress audit) =="
 

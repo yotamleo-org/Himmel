@@ -174,10 +174,19 @@ test("with work rows in the database the answer has the work, today's merges, an
   expect((await boot().model()).work).toBeNull();
 });
 
-test("what is owed is as old as its ledger, not as the read of it", async () => {
+test("what is owed has the time of its ledger, not of the read of it, and is not called old because nobody changed it", async () => {
   const { model, src } = boot(), file = join(src!.bucket, "owed.jsonl"), old = new Date("2026-01-02T03:04:05.000Z");
   utimesSync(file, old, old);
-  expect((await model()).sources.owed).toMatchObject({ state: "ok", stale: true, at: old.toISOString() });
+  expect((await model()).sources.owed).toMatchObject({ state: "ok", stale: false, at: old.toISOString() });
+});
+
+test("13711: the list of promises has the time of its file, and is not called old because nobody changed it", async () => {
+  for (const hours of [48, 1]) {
+    const { model, src } = boot(), at = new Date(Date.now() - hours * HOUR);
+    utimesSync(join(src!.bucket, "specs/versions/v1.9.1-promise.tsv"), at, at);
+    const { sources } = await model();
+    expect([hours, sources.promises.state, sources.promises.stale, Math.round((Date.now() - Date.parse(sources.promises.at!)) / HOUR)]).toEqual([hours, "ok", false, hours]);
+  }
 });
 
 test("localhost is sent to the address that holds the sign-in, and only for a page", async () => {

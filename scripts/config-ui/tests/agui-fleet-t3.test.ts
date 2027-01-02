@@ -18,7 +18,7 @@ afterEach(() => { while (cleanups.length) cleanups.pop()!(); });
 
 const NOW = Date.now();
 const iso = (minAgo: number) => new Date(NOW - minAgo * 60_000).toISOString();
-type Seed = { id: string; title: string; instance: string; parent?: string; runs: string[]; settled?: boolean; settledAt?: boolean; archived?: boolean; prs?: { number: number; state: string; draft?: boolean; checks?: string | null }[]; model?: string; updated?: number; question?: boolean; task?: string; item?: string; tasks?: unknown; entries?: unknown[] };
+type Seed = { id: string; title: string; instance: string; parent?: string; runs: string[]; settled?: boolean; settledAt?: boolean; archived?: boolean; prs?: { number: number; state: string; draft?: boolean; checks?: string | null }[]; model?: string; updated?: number; question?: boolean; task?: string; item?: string; tasks?: unknown; entries?: unknown[]; list?: unknown };
 const SEEDS: Seed[] = [
   { id: "root-thread", title: "Resume Workflow Chief Operations", instance: "antigravity_chief", runs: ["running"] },
   { id: "sub-1", title: "Sub-Chief 6 · Docs & Catalog", instance: "claudeAgent_claude_chief", parent: "root-thread", runs: ["completed"] },
@@ -53,7 +53,7 @@ function t3Store(dir: string, seeds: Seed[] = SEEDS, waits = true): { home: stri
       lineage: s.parent ? { parentThreadId: s.parent, relationshipToParent: "subagent", rootThreadId: s.parent } : undefined,
       settledOverride: s.settled ? "settled" : null,
       settledAt: s.settledAt ? iso(30) : undefined,
-      pullRequests: [...(s.entries ?? []), ...(s.prs ?? []).map((p) => ({ number: p.number, url: `https://github.com/acme/widgets/pull/${p.number}`, snapshot: { state: p.state, isDraft: p.draft, checksState: p.checks } }))],
+      pullRequests: s.list ?? [...(s.entries ?? []), ...(s.prs ?? []).map((p) => ({ number: p.number, url: `https://github.com/acme/widgets/pull/${p.number}`, snapshot: { state: p.state, isDraft: p.draft, checksState: p.checks } }))],
     };
     db.query("INSERT INTO orchestration_v2_projection_threads VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
       .run(s.id, "p", s.title, "claudeAgent", "full", "default", null, iso(120), iso(s.updated ?? 5), s.archived ? iso(1) : null, null, JSON.stringify(payload), s.instance, null);
@@ -175,6 +175,10 @@ test("13711: a background task list that is no list marks only its own agent as 
   expect(await statesOf([builder("broken", { tasks: { kind: "command" } }), builder("done", {})])).toEqual({ broken: ["waiting", "unknown"], done: ["finished", null] });
 });
 
+test("13711: a pull request list that is torn or no list marks only its own agent as not known", async () => {
+  expect(await statesOf([builder("torn", { list: "[{" }), builder("nolist", { list: { number: 7020 } }), builder("empty", { list: "" }), builder("off", { list: false }), builder("done", { tasks: [] })])).toEqual({ torn: ["waiting", "unknown"], nolist: ["waiting", "unknown"], empty: ["waiting", "unknown"], off: ["waiting", "unknown"], done: ["finished", null] });
+});
+
 test("13711: an empty entry in a pull request list is skipped and the others stay", async () => {
   const { port } = boot({}, [...SEEDS, builder("holes", { entries: [null, 7], prs: open(false, "passing") })]);
   const n = (await fleet(port)).t3Tree.nodes.find((x: any) => x.threadId === "holes");
@@ -292,7 +296,7 @@ test("12527: t3Board with no registered chief treats every chief-role root as ac
 });
 
 const con = (name: string, o: Partial<Row> = {}): Row => ({ name, role: "console", state: "running", live: true, lock: "held", console: name, parent: null, predecessor: null, pid: 1, run: name, model: null, ticket: null, pr: null,
-  activity: null, lastEventAt: null, subagents: { total: 0, running: 0 }, failures: 0, agents: [], usage: null, cloud: null, ...o } as Row);
+  activity: null, lastEventAt: null, subagents: { total: 0, running: 0 }, failures: 0, agents: [], usage: null, ...o } as Row);
 const wk = (name: string, chief: string): Row => ({ ...con(name), role: "worker", console: chief, parent: chief, state: "running" } as Row);
 
 test("12527: a retired console is a Past chief, not a primary one, once the active chief is known; selecting it brings it back", () => {

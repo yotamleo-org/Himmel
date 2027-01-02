@@ -180,6 +180,7 @@
 set -uo pipefail
 case "${BASH_SOURCE[0]}" in */*) _ah_d="${BASH_SOURCE[0]%/*}" ;; *) _ah_d=. ;; esac
 . "$_ah_d/anchor-handoff.sh" || exit 2
+if type -P jq >/dev/null 2>&1; then jq() { HOME=/dev/null command jq "$@"; }; fi
 export GIT_NO_REPLACE_OBJECTS=1
 FAST_LOCAL_MAX_SECS=15
 FAST_LOCAL_FLOOR="
@@ -346,16 +347,16 @@ runner_for() {
         marketplace/plugins/luna-mcp/tests/*.test.ts)
             rel="${path#marketplace/plugins/luna-mcp/tests/}"
             printf 'cd marketplace/plugins/luna-mcp && npm run build && node --test %q\n' "dist/tests/${rel%.ts}.js" ;;
-        scripts/api-lane/*/*|scripts/cr/*/*|scripts/install/*/*|scripts/qa/*/*|scripts/state/tests/*/*|scripts/alibaba/*/*|scripts/handover/chief-kit/*/*|marketplace/plugins/claude-hud/tests/*/*|marketplace/plugins/pstack/skills/statechart/scripts/test/*/*)
+        scripts/api-lane/*/*|scripts/cr/*/*|scripts/install/*/*|scripts/qa/*/*|scripts/state/tests/*/*|scripts/handover/chief-kit/*/*|marketplace/plugins/claude-hud/tests/*/*|marketplace/plugins/pstack/skills/statechart/scripts/test/*/*)
             echo "impacted-suites.sh: --runner: no CI job runs a test below a sub-folder: '${path}' — refusing to guess" >&2
             return 2 ;;
         scripts/api-lane/*.test.mjs|scripts/cr/*.test.mjs|scripts/install/*.test.mjs|scripts/qa/*.test.mjs|scripts/state/tests/*.test.mjs)
             printf 'node --test %q\n' "$path" ;;
-        scripts/alibaba/*.test.ts|scripts/handover/chief-kit/*.test.ts)
+        scripts/handover/chief-kit/*.test.ts)
             printf 'bun test ./%q --dots\n' "$path" ;;
         marketplace/plugins/claude-hud/tests/*.test.js)
             rel="${path#marketplace/plugins/claude-hud/}"
-            printf 'cd marketplace/plugins/claude-hud && npm run build && node --test %q\n' "$rel" ;;
+            printf 'cd marketplace/plugins/claude-hud && node --import ./tests/clean-env.js --test %q\n' "$rel" ;;
         marketplace/plugins/pstack/skills/statechart/scripts/test/*.test.ts)
             rel="${path#marketplace/plugins/pstack/skills/statechart/scripts/}"
             printf 'cd marketplace/plugins/pstack/skills/statechart/scripts && node --test --disable-warning=ExperimentalWarning %q\n' "$rel" ;;
@@ -1247,6 +1248,16 @@ scripts/*test-*.sh scripts/lib/test-red-control-extraction-lint.sh
 scripts/hooks/* scripts/testing/test-unwired-hooks.sh
 .claude/settings.json scripts/testing/test-unwired-hooks.sh
 .codex/hooks.json scripts/testing/test-unwired-hooks.sh
+.codex/hook-chains.conf scripts/codex/test-codex-hook-parity.sh
+.codex/hook-chains.conf scripts/hooks/test-codex-adapter-e2e.sh
+.codex/hook-chains.conf scripts/hooks/test-codex-plugin-security-hooks.sh
+.codex/hook-chains.conf scripts/hooks/test-codex-sessionstart-hooks.sh
+.codex/hook-chains.conf scripts/hooks/test-codex-stop-hooks.sh
+.codex/hook-chains.conf scripts/hooks/test-mcp-policy.sh
+.codex/hook-chains.conf scripts/hooks/test-session-end-timeout-budget.sh
+.codex/hook-chains.conf scripts/hooks/test-wired-hooks-integrity-resolution.sh
+.codex/hook-chains.conf scripts/t3/test-t3-guard-conformance.sh
+.codex/hook-chains.conf scripts/testing/test-unwired-hooks.sh
 .agents/hooks.json scripts/testing/test-unwired-hooks.sh
 .agents/hooks.json scripts/antigravity/test-antigravity-hook-parity.sh
 .agents/skills.json scripts/antigravity/test-antigravity-hook-parity.sh
@@ -1325,7 +1336,7 @@ scripts/himmelctl/* scripts/hooks/run-hook-with-bash.test.mjs
 scripts/hooks/* scripts/hooks/run-hook-with-bash.test.mjs
 scripts/lanes/* scripts/hooks/run-hook-with-bash.test.mjs
 marketplace/plugins/* scripts/hooks/run-hook-with-bash.test.mjs
-marketplace/plugins/claude-hud/dist/* marketplace/plugins/claude-hud/tests/build-output.test.js
+marketplace/plugins/claude-hud/dist/* marketplace/plugins/claude-hud/tests/context-cache.test.js
 scripts/hooks/*.sh scripts/hooks/test-check-hook-file-parse.sh
 scripts/hooks/*.sh scripts/hooks/test-crlf-boundary.sh
 scripts/hooks/*.sh scripts/lint/test-shell-lint.sh
@@ -1615,8 +1626,8 @@ read_comments_apart=0
 grep_narrowed() {
     local pf="$1" lf="$2" out="$3" what="$4" p narrow="$work/narrow.d" src="$work/narrow.src" gflags
     shift 4
-    case "$pf" in /* | [A-Za-z]:[\\/]*) ;; *) pf="$PWD/$pf" ;; esac
-    case "$lf" in /* | [A-Za-z]:[\\/]*) ;; *) lf="$PWD/$lf" ;; esac
+    case "$pf" in /*) ;; *) pf="$PWD/$pf" ;; esac
+    case "$lf" in /*) ;; *) lf="$PWD/$lf" ;; esac
     : > "$out" || io_fail "creating the ${what} hit list"
     if [ "$read_comments_apart" -eq 1 ]; then
         : > "$out.comment" || io_fail "creating the ${what} comment hit list"
@@ -2524,20 +2535,34 @@ fl_head_lock_stale() {
 
 fl_claim_dir() {
     local rc=0
-    mkdir "$1" 2>/dev/null || return 1
-    ( set -C; { printf '%s\n' "$$" || exit 2; } > "$1/pid" ) 2>/dev/null || rc=$?
+    ( trap '' HUP INT TERM; mkdir "$1" ) 2>/dev/null || return 1
+    ( trap '' HUP INT TERM; set -C; { printf '%s\n' "$$" || exit 2; } > "$1/pid" ) 2>/dev/null || rc=$?
     case "$rc" in
-        0) ;;
-        2) rm -rf -- "$1" ;;
-        *) rmdir "$1" 2>/dev/null; rc=1 ;;
+        0) fl_owns "$1" || rc=1 ;;
+        2) ;;
+        *) rc=1 ;;
     esac
     return "$rc"
 }
+
+fl_owns() {
+    local pid=''
+    { IFS= read -r pid < "$1/pid"; } 2>/dev/null || pid=''
+    [ "$pid" = "$$" ]
+}
+
+fl_clear_stale() (
+    trap '' HUP INT TERM
+    if fl_head_lock_stale "$1"; then rm -rf -- "$1"; fi
+    rm -f -- "$1.reclaim/pid"
+    rmdir "$1.reclaim"
+)
 
 fl_head_lock_acquire() {
     local dir="$fl_lock_dir/head-$head_sha.lock" deadline=$((SECONDS + FL_LOCK_WAIT)) rc
     mkdir -p "$fl_lock_dir" || return 2
     while :; do
+        [ -z "${fl_stop:-}" ] || return 75
         rc=0
         fl_claim_dir "$dir" || rc=$?
         case "$rc" in
@@ -2546,11 +2571,12 @@ fl_head_lock_acquire() {
         esac
         if fl_head_lock_stale "$dir"; then
             if fl_claim_dir "$dir.reclaim"; then
-                if fl_head_lock_stale "$dir"; then rm -rf -- "$dir"; fi
-                rm -f -- "$dir.reclaim/pid"
-                rmdir "$dir.reclaim"
+                while :; do
+                    fl_clear_stale "$dir" && break
+                    if [ "$?" -le 128 ] || ! fl_owns "$dir.reclaim"; then break; fi
+                done
                 [ -e "$dir" ] || continue
-            elif [ -n "$(find "$dir.reclaim" -maxdepth 0 -mmin +1)" ]; then
+            elif [ -n "$(find "$dir.reclaim" -maxdepth 0 -mmin +1)" ] && fl_head_lock_stale "$dir.reclaim"; then
                 find "$dir.reclaim/pid" -mmin +1 -delete
                 rmdir "$dir.reclaim"
             fi
@@ -2572,12 +2598,17 @@ fl_mutex_acquire() {
     local HIMMEL_SUITE_SEMAPHORE_DIR="$fl_lock_dir" HIMMEL_SUITE_SLOTS SUITE_LOCK_WAIT="$FL_LOCK_WAIT" rc=0 started=$SECONDS
     HIMMEL_SUITE_SLOTS=$(fl_fast_local_slots)
     export -n HIMMEL_SUITE_SEMAPHORE_DIR HIMMEL_SUITE_SLOTS SUITE_LOCK_WAIT
-    trap 'fl_head_lock_release; own_tree_done "$work" 0 "${work%/*}"' EXIT
+    trap 'fl_mutex_release; own_tree_done "$work" 0 "${work%/*}"' EXIT
+    fl_stop=''
+    trap 'fl_stop=129' HUP
+    trap 'fl_stop=130' INT
+    trap 'fl_stop=143' TERM
+    rc=0
+    fl_head_lock_acquire || rc=$?
     trap 'exit 129' HUP
     trap 'exit 130' INT
     trap 'exit 143' TERM
-    rc=0
-    fl_head_lock_acquire || rc=$?
+    [ -z "$fl_stop" ] || exit "$fl_stop"
     if [ "$rc" -ne 0 ]; then
         trap 'own_tree_done "$work" 0 "${work%/*}"' EXIT
         trap - HUP INT TERM

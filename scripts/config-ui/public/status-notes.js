@@ -6,7 +6,6 @@ export const VIEW_EVENT = "himmel-status-view";
 const DAY = 86_400_000;
 const UNREAD = "This list could not be read.";
 const INCOMPLETE = "Some places could not be read, so this list may be incomplete.";
-const NO_LEDGER = "There is no owed ledger on this machine.";
 const UNSAVED = "This browser could not save that, so the item stays here.";
 const PART = { github: "GitHub is still being read.", questions: "The open questions are still being read." };
 const asking = (needs) => !!needs?.owed.reading?.includes("questions");
@@ -32,7 +31,7 @@ export function newAsks(asks, storage, now = Date.now()) {
 
 const unreadNeeds = () => ({ asks: [], notReady: [], notes: [], owed: { state: "failed" } });
 
-const AGAIN_MS = 2_000, TRIES = 20;
+const AGAIN_MS = 2_000, TRIES = 20, READ_LIMIT_MS = 30_000;
 
 const validNeeds = (v) => !!v && [v.asks, v.notReady, v.notes].every(Array.isArray) && typeof v.owed?.state === "string";
 
@@ -41,7 +40,7 @@ export async function loadNeeds(token, onPartial) {
   for (let i = 0; ; i++) {
     let got;
     try {
-      const r = await fetch("/api/status?part=needs", { headers: { "X-Himmel-Token": token }, cache: "no-store" });
+      const r = await fetch("/api/status?part=needs", { headers: { "X-Himmel-Token": token }, cache: "no-store", signal: AbortSignal.timeout(READ_LIMIT_MS) });
       if (!r.ok) break;
       got = await r.json();
     } catch (_) { break; }
@@ -191,6 +190,7 @@ export function needsLine(needs) {
   if (!needs || needs.owed.state === "failed" || asking(needs) || !needs.asks.length) return "";
   if (needs.asks.some((a) => a.part)) {
     const now = needs.asks.filter((a) => a.now).length, later = needs.asks.length - now;
+    if (!now && needs.owed.outsideMissing) return "";
     return `${now ? `${counted(now, "thing", "things")} you can do now` : "Nothing to do now"}${later ? `, ${later} for later` : ""}.`;
   }
   const n = needs.asks.length;
@@ -297,7 +297,7 @@ const linkOf = (ref) => {
 };
 const refList = (refs) => [...refs.slice(0, SHOWN).flatMap((ref, i) => (i ? [", ", linkOf(ref)] : [linkOf(ref)])), ...(refs.length > SHOWN ? [` and ${refs.length - SHOWN} more`] : [])];
 
-export function fleetHealth(needs) {
+export function fleetHealth(needs, rented = null) {
   const box = make("details"), summary = make("summary"), rows = make("ul");
   box.dataset.health = "1";
   const { notes, notReady, owed } = needs;
@@ -322,11 +322,11 @@ export function fleetHealth(needs) {
   }
   const why = owed.state === "failed" && owed.reason ? `${UNREAD.slice(0, -1)}: ${owed.reason.replace(/[.\s]+$/, "")}.` : unreadWords(owed);
   if (why) line("unread", "warn", why, []);
-  if (owed.state === "absent") line("no-ledger", "info", NO_LEDGER, []);
   const n = rows.children.length;
   const reading = owed.reading ?? [];
-  summary.append(make("b", "", "Fleet health"), " ", make("span", "", reading.length ? reading.map((p) => PART[p]).join(" ") : n ? `${counted(n, "thing", "things")} for the chief. You need to do nothing here.` : "nothing to look at."));
+  summary.append(make("b", "", "Fleet health"), " ", make("span", "", reading.length ? reading.map((p) => PART[p]).join(" ") : n ? `${counted(n, "thing", "things")} for the chief. You need to do nothing here.` : rented?.early || "nothing to look at."));
+  if (n && rented?.early) summary.append(" ", make("span", "", rented.early));
   if (owed.state === "failed" || owed.outsideMissing) summary.append(" ", make("span", "", "The list may be incomplete."));
-  box.append(summary, rows);
+  box.append(summary, rows, ...(rented?.rows ?? []));
   return box;
 }

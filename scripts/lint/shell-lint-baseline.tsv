@@ -221,7 +221,6 @@ scripts/guardrails/test-lib.sh	mktemp	5
 scripts/guardrails/test-lint-fail-open.sh	mktemp	1
 scripts/handover/auto-commit.sh	errexit	1
 scripts/handover/auto-commit.sh	mktemp	1
-scripts/handover/chief-kit/launch-cloud.sh	errexit	1
 scripts/handover/chief-kit/ops-run.sh	gnu-flag	1
 scripts/handover/chief-kit/stop-worker-processes.sh	gnu-flag	1	The worker cleanup enumerates Linux processes only if procfs is available at scripts/handover/chief-kit/stop-worker-processes.sh:87. The alternate branch lists processes with ps at :102.
 scripts/handover/chief-kit/test-chief-kit-e2e.sh	gnu-flag	4	The worker round-trip test observes Linux process liveness and exit state. It skips other hosts at scripts/handover/chief-kit/test-chief-kit-e2e.sh:8.
@@ -489,7 +488,7 @@ scripts/lib/cgroup-run.sh	gnu-flag	2	These Linux interfaces identify the current
 scripts/lib/chokepoint-seam-guard.sh	gnu-flag	1	The guard demands a real procfs mount only on a Linux host whose process files are readable, checked in the line itself at scripts/lib/chokepoint-seam-guard.sh:203.
 scripts/lib/claude-headless.sh	gnu-flag	2	The local test server is allowed only when the Linux interface table shows no other network. The table must be readable at scripts/lib/claude-headless.sh:451; without it the setting is not kept.
 scripts/lib/flow-run-ledger.sh	gnu-flag	2	The ledger reads Linux NUL-separated process arguments when readable at scripts/lib/flow-run-ledger.sh:159. Otherwise it queries ps at :162.
-scripts/lib/go-gate.sh	gnu-flag	1	The caller is looked up in Linux process data when procfs is there, checked at scripts/lib/go-gate.sh:135. Other hosts ask ps at scripts/lib/go-gate.sh:138.
+scripts/lib/go-gate.sh	gnu-flag	1	The caller is looked up in Linux process data when procfs is there, checked at scripts/lib/go-gate.sh:136. Other hosts ask ps at scripts/lib/go-gate.sh:139.
 scripts/lib/handover-path.sh	gnu-flag	1	GNU realpath resolves paths with missing components. If the command fails at scripts/lib/handover-path.sh:144, the next branch tries Python and the Bash walk at :150.
 scripts/lib/native-auth-pin.sh	gnu-flag	2	The local test server is allowed only when the Linux interface table shows no other network. The table must be readable at scripts/lib/native-auth-pin.sh:50; without it the setting is not kept.
 scripts/lib/own-test-run.sh	gnu-flag	1	The line checks that a process still belongs to the run before it is signalled. It runs only for a run that was started in a Linux control group, checked at scripts/lib/own-test-run.sh:114; other runs are matched by process group. A group that cannot be read counts as no match.
@@ -759,7 +758,7 @@ scripts/usage/usage-compute.sh	errexit	1
 scripts/usage/usage-read.sh	errexit	1
 scripts/usage/usage-read.sh	mktemp	1
 scripts/verify/test-t2.sh	gnu-flag	1	The probe lists its open files from Linux process data. When the listing fails it writes that down and the check fails, at scripts/verify/test-t2.sh:179.
-scripts/vm/boat/boat-pool.sh	gnu-flag	1	The cleanup uses Linux directory descriptors when O_PATH is available at scripts/vm/boat/boat-pool.sh:790. Without O_PATH it uses the directory-relative chmod branch at :792.
+scripts/vm/boat/boat-pool.sh	gnu-flag	1	The cleanup uses Linux directory descriptors when O_PATH is available at scripts/vm/boat/boat-pool.sh:791. Without O_PATH it uses the directory-relative chmod branch at :793.
 scripts/vm/boat/test-boat-run.sh	gnu-flag	1	Existing Linux-only fixture inspects child process IDs in procfs
 scripts/vm/ci-runner/egress-refresh.sh	errexit	1
 scripts/vm/ci-runner/guest-provision.sh	errexit	1
@@ -837,7 +836,6 @@ scripts/judge-dir.sh	mkdir-claim	4	existing shell command lists and continuation
 scripts/lane-mirror-seed.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
 scripts/lib/claude-headless.sh	mkdir-claim	2	pre-existing directory creation flagged when adding the lock-claim check
 scripts/lib/gh-ci-cache.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
-scripts/lib/gh-pr-snapshot.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
 scripts/lib/go-gate.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
 scripts/lib/host-caps.sh	mkdir-claim	2	pre-existing directory creation flagged when adding the lock-claim check
 scripts/lib/interaction-call.sh	mkdir-claim	2	pre-existing directory creation flagged when adding the lock-claim check

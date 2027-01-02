@@ -56,6 +56,7 @@ tar -xJf "$root/dl/node" -C "$run/node" --strip-components=1 &&
     unzip -q "$root/dl/bun" -d "$run/unzip" && install -m 755 "$run"/unzip/bun-*/bun "$run/bin/bun" && ln -s bun "$run/bin/bunx" &&
     install -m 755 "$root/dl/shfmt" "$run/bin/shfmt" &&
     unzip -q "$root/dl/shellcheck" -d "$run/unzip" && install -m 755 "$run"/unzip/shellcheck_py-*/scripts/shellcheck "$run/bin/shellcheck" &&
+    unzip -q "$root/dl/ruff" -d "$run/unzip" && install -m 755 "$run"/unzip/ruff-*/scripts/ruff "$run/bin/ruff" &&
     tar -xzf "$root/dl/go" --no-same-owner -C "$run/bin/goroot" --strip-components=1 && ln -s goroot/bin/go "$run/bin/go" && ln -s goroot/bin/gofmt "$run/bin/gofmt" &&
     { [ ! -f "$run/bin/goroot/go.env" ] || sed '/^GOTOOLCHAIN=/d; /^GOMODCACHE=/d' "$run/bin/goroot/go.env"; } >"$run/go.env" &&
     printf '\nGOMODCACHE=%s\nGOTOOLCHAIN=local\n' "$run/bin/gomod" >>"$run/go.env" && cp "$run/go.env" "$run/bin/goroot/go.env" &&
@@ -121,8 +122,9 @@ LAUNCH
     exit 0
 fi
 
+{ echo 'mode impacted'; sed 's/^/suite /' "$payload/list"; } >"$run/bin/keep-floor-list" || die "cannot write the list of the suites that run together"
 suite_env=(env -i PATH="$run/bin:$run/node/bin:$PATH" HOME="$run/home" TMPDIR="$run/tmp" USER="$(id -un)" LANG=C.UTF-8
-    SUITE_TIER_MODE=all SUITE_MANIFEST="$result/manifest" FAIL_LOG_DIR="$result/fail-logs"
+    SUITE_TIER_MODE=all KEEP_FLOOR_GROUP2=names KEEP_FLOOR_MANIFEST="$run/bin/keep-floor-list" SUITE_MANIFEST="$result/manifest" FAIL_LOG_DIR="$result/fail-logs"
     SUITE_LOCK_WAIT=60 SUITE_LOCK_DIR="$locks/scan" SUITE_HOST_LOCK="$locks/host" HIMMEL_SUITE_SEMAPHORE_DIR="$locks/slots"
     HIMMEL_TMP_ROOT="$run/tmp" HIMMEL_REQUIRE_SHFMT=1 GOMODCACHE="$run/bin/gomod" GOTOOLCHAIN=local ${caps[@]+"${caps[@]}"})
 [ "$("${suite_env[@]}" bash -c '. scripts/lib/suite-bwrap.sh && suite_bwrap_decide /dev/null/offbox')" = bwrap ] || jobs=1

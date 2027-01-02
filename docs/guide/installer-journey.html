@@ -165,10 +165,10 @@
 <div class="wrap">
   <div class="topbar">
     <nav aria-label="Site">
-      <a href="../README.md">Docs home</a>
+      <a href="../">Docs home</a>
       <a href="loops-and-graphs.html">Loops and graphs</a>
-      <a href="dev-graph.html">Development graph</a>
-      <a href="../getting-started.md">Getting started</a>
+      <a href="how-a-change-ships.html">How a change ships</a>
+      <a href="../getting-started/">Getting started</a>
     </nav>
     <button class="theme-btn" id="theme" type="button" aria-label="Switch colour theme">Theme: auto</button>
   </div>
@@ -192,10 +192,10 @@
 <span class="in">$ git clone https://github.com/yotamleo-org/Himmel ~/himmel</span>
 <span class="in">$ cd ~/path/to/your-project</span>
 <span class="in">$ node ~/himmel/scripts/himmelctl/bin.js install</span>
-<span class="d"># no Node yet? run this instead: it installs Node and starts the installer</span>
+<span class="d"># no Node yet? this names what is missing and the line to install it</span>
 <span class="in">$ bash ~/himmel/scripts/himmelctl/bootstrap.sh</span></pre></div>
         <div class="means">
-          <div><h3>What you see</h3><ul><li>A hard check for bash, git, jq and python3, plus npm or bun (npm is the one it recommends).</li><li>A missing tool stops the run before the first question, with the command to install it.</li></ul></div>
+          <div><h3>What you see</h3><ul><li>A check for T3 Code, git and at least one agent, then for jq, python3, gitleaks, shfmt and npm or bun.</li><li>A missing tool stops the run before the first question, with the command to install it.</li></ul></div>
           <div><h3>What it does</h3><ul><li>Nothing yet. No question has been answered, and nothing on your machine has changed.</li></ul></div>
         </div>
       </details>
@@ -346,10 +346,10 @@
       <details class="sstep">
         <summary><span class="n">13</span> Commit rules <small>tracker and ticket IDs</small></summary>
         <p class="intro">This question sets how commits name their work: which tracker you use and whether every commit must carry a ticket ID. Nothing is installed until you say yes.</p>
-        <div class="term"><pre aria-label="What the terminal shows"><span class="q">? tracker [jira|local|none] (default: jira)</span>
-<span>  1) jira (recommended — press Enter) — commits name a ticket like ABC-123; the Jira secrets are in the secrets walk-through, which every profile gets</span>
+        <div class="term"><pre aria-label="What the terminal shows"><span class="q">? tracker [jira|local|none] (default: none)</span>
+<span>  1) jira — commits name a ticket like ABC-123; the Jira secrets are in the secrets walk-through, which every profile gets</span>
 <span>  2) local — commits name a ticket from your local ticket files; the secrets walk-through is still offered</span>
-<span>  3) none — no ticket tracker; a commit needs no ticket ID</span>
+<span>  3) none (recommended — press Enter) — no ticket tracker; a commit needs no ticket ID</span>
 <span class="in">&gt; jira</span>
 <span class="q">? ticket ID required [yes|no] (default: yes)</span>
 <span>  1) yes (recommended — press Enter) — the commit-msg gate refuses a commit that names no ticket</span>
@@ -443,10 +443,10 @@
   <footer>
     <div>Every question and line of output here comes from the installer's own code; the page source cites the file beside each step.</div>
     <nav aria-label="Further reading">
-      <a href="../setup/install.md">Full install guide</a>
-      <a href="../himmelctl.md">himmelctl reference</a>
-      <a href="../configuration.md">Configuration</a>
-      <a href="../cadences.md">Scheduled jobs</a>
+      <a href="../setup/install/">Full install guide</a>
+      <a href="../himmelctl/">himmelctl reference</a>
+      <a href="../configuration/">Configuration</a>
+      <a href="../cadences/">Scheduled jobs</a>
       <a href="https://github.com/yotamleo-org/Himmel/blob/main/docs/setup/vm-mode.md">VM mode</a>
     </nav>
   </footer>
@@ -545,8 +545,8 @@
     // source: scripts/himmelctl/bin.js HARD_GATE_TOOLS; docs/getting-started.md §1; docs/setup/new-machine.md
     { id: 'pre', short: 'Prerequisites', sub: 'tools + one command', kind: 'info',
       intro: 'himmel runs on top of Claude Code, so Claude Code comes first. The installer then checks a handful of tools before it asks anything, and stops with an install hint if one is missing.',
-      term: function () { return [['d', '# 1. Claude Code itself (Linux/macOS)'], ['in', '$ curl -fsSL https://claude.ai/install.sh | bash'], ['d', '# 2. clone himmel once, then run the installer from the repo you want it in'], ['in', '$ git clone https://github.com/yotamleo-org/Himmel ~/himmel'], ['in', '$ cd ~/path/to/your-project'], ['in', '$ node ~/himmel/scripts/himmelctl/bin.js install'], ['d', '# no Node yet? run this instead: it installs Node and starts the installer'], ['in', '$ bash ~/himmel/scripts/himmelctl/bootstrap.sh']]; },
-      means: function () { return { see: ['A hard check for bash, git, jq and python3, plus npm or bun (npm is the one it recommends).', 'A missing tool stops the run before the first question, with the command to install it.'], does: ['Nothing yet. No question has been answered, and nothing on your machine has changed.'] }; } },
+      term: function () { return [['d', '# 1. Claude Code itself (Linux/macOS)'], ['in', '$ curl -fsSL https://claude.ai/install.sh | bash'], ['d', '# 2. clone himmel once, then run the installer from the repo you want it in'], ['in', '$ git clone https://github.com/yotamleo-org/Himmel ~/himmel'], ['in', '$ cd ~/path/to/your-project'], ['in', '$ node ~/himmel/scripts/himmelctl/bin.js install'], ['d', '# no Node yet? this names what is missing and the line to install it'], ['in', '$ bash ~/himmel/scripts/himmelctl/bootstrap.sh']]; },
+      means: function () { return { see: ['A check for T3 Code, git and at least one agent, then for jq, python3, gitleaks, shfmt and npm or bun.', 'A missing tool stops the run before the first question, with the command to install it.'], does: ['Nothing yet. No question has been answered, and nothing on your machine has changed.'] }; } },
     { id: 'profile', short: 'Profile', sub: 'how much to set up', kind: 'ask',
       intro: 'The first question picks a starting point. A profile only fills in the default answers for the questions after it. A first install on a computer asks only the main ones; run it with --ask-all to be asked every one.',
       term: function () { return menu('profile', ['starter', 'luna', 'custom'], 'starter', help.profile).concat(answer(p.profile)); },
@@ -649,7 +649,7 @@
     { id: 'commit', short: 'Commit rules', sub: 'tracker and ticket IDs', kind: 'ask',
       intro: 'This question sets how commits name their work: which tracker you use and whether every commit must carry a ticket ID. Nothing is installed until you say yes.',
       term: function () {
-        var t = menu('tracker', ['jira', 'local', 'none'], 'jira', help.tracker).concat(answer('jira'));
+        var t = menu('tracker', ['jira', 'local', 'none'], 'none', help.tracker).concat(answer('jira'));
         t = t.concat(menu('ticket ID required', ['yes', 'no'], 'yes', help.ticketRequired)).concat(answer('yes'));
         t = t.concat([['q', '? ticket ID pattern (regex; blank = the commit gate\'s own default)'], ['in', '> ']]);
         return t.concat([['q', '? write these commit rules to ~/.himmel/himmel.conf now (TRACKER=jira, TICKET_ID_REQUIRED=1; consented, --dry-run shows it) [yes|no] (default: no)'], ['in', '> yes']]);

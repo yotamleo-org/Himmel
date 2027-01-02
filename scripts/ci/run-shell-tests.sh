@@ -327,7 +327,7 @@ _suite_timeout_for() {
       printf '3600' ;;
     scripts/ci/test-suite-concurrency.sh|*/scripts/ci/test-suite-concurrency.sh)
       printf '1500' ;;
-    scripts/cr/test-clear-cr-marker.sh|*/scripts/cr/test-clear-cr-marker.sh)
+    scripts/cr/test-clear-cr-marker.sh|scripts/cr/test-clear-cr-marker-[bc].sh|*/scripts/cr/test-clear-cr-marker.sh|*/scripts/cr/test-clear-cr-marker-[bc].sh)
       printf '1750' ;;
     scripts/lanes/test-keep-floor.sh|*/scripts/lanes/test-keep-floor.sh)
       printf '1800' ;;
@@ -921,7 +921,11 @@ suite_lock_queue_leave() {
 
 _suite_lock_queue_ticket_dead() {
   local dir="$1" o_pid o_host o_started o_seen o_ts o_stale_after now_ns age=-1 dated=0 same_host=0 probe_rc=0
-  _suite_lock_wait_brand "$dir" || return 0
+  if ! _suite_lock_wait_brand "$dir"; then
+    _suite_lock_probe_pid "${dir##*/}" || probe_rc=$?
+    [ "$probe_rc" -eq 1 ] || [ ! -d "$dir" ] || [ -n "$(find "$dir" -maxdepth 0 -mmin +1)" ]
+    return
+  fi
   o_pid=$(_suite_lock_owner_field "$dir/owner" pid)
   case "$o_pid" in *[!0-9]*) o_pid='' ;; esac
   o_host=$(_suite_lock_owner_field "$dir/owner" host)
@@ -3766,6 +3770,7 @@ while IFS= read -r suite <&3; do
   fi
 
   started_nl="${started_nl}${suite}${_shard_nl}"
+  printf 'START %s\n' "$suite"
   if [ "$suite_jobs" -le 1 ] || [ "$suite_alone" -eq 1 ]; then
     lane_suite[0]="$suite" lane_start[0]=$SECONDS
     _suite_attempts
