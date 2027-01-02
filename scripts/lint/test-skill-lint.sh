@@ -867,8 +867,8 @@ m4_scan() {
         }' "$1"
 }
 
-M4_ALL="scripts/luna/pipeline-cadence.sh scripts/upstreams/drift-fix-cadence.sh scripts/hooks/auto-arm-on-cap.sh scripts/hooks/auto-arm-on-subagent-cap.sh scripts/hooks/stop-chief-idle-guard.sh scripts/hooks/block-merged-pr-commit.sh scripts/hooks/inject-worktree-nudge.sh scripts/guardrails/guard-gh.sh .claude/commands/afk-shift.md docs/handover/afk-mode.md docs/handover/chief-template.md docs/handover/running-a-chief.md"
-M4_LINESTART=" docs/handover/chief-template.md docs/handover/running-a-chief.md scripts/hooks/auto-arm-on-cap.sh scripts/hooks/auto-arm-on-subagent-cap.sh scripts/hooks/stop-chief-idle-guard.sh scripts/hooks/block-merged-pr-commit.sh scripts/hooks/inject-worktree-nudge.sh scripts/guardrails/guard-gh.sh "
+M4_ALL="scripts/luna/pipeline-cadence.sh scripts/upstreams/drift-fix-cadence.sh scripts/hooks/auto-arm-on-cap.sh scripts/hooks/stop-chief-idle-guard.sh scripts/hooks/inject-worktree-nudge.sh scripts/guardrails/guard-gh.sh .claude/commands/afk-shift.md docs/handover/afk-mode.md docs/handover/chief-template.md docs/handover/running-a-chief.md"
+M4_LINESTART=" docs/handover/chief-template.md docs/handover/running-a-chief.md scripts/hooks/auto-arm-on-cap.sh scripts/hooks/stop-chief-idle-guard.sh scripts/hooks/inject-worktree-nudge.sh scripts/guardrails/guard-gh.sh "
 
 M4_HITS=""
 M4_MISSING=""

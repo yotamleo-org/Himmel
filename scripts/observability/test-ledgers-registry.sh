@@ -82,8 +82,7 @@ REQUIRED_READERS = {
 }
 WRITER_COPIES = {
     "hook-runs": {"marketplace/plugins/himmel-ops/hooks/run-hook-with-bash.js"},
-    "hook-integrity-bypass": {"scripts/hooks/block-worker-write-fence.sh",
-                              "marketplace/plugins/himmel-ops/hooks/hook-integrity.js"},
+    "hook-integrity-bypass": {"marketplace/plugins/himmel-ops/hooks/hook-integrity.js"},
 }
 
 rows = doc.get("ledgers")
