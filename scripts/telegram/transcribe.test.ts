@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { transcribe, realExec, type ExecFn, type ExecResult } from "./transcribe";
@@ -146,12 +146,24 @@ test("transcribe: an explicit WHISPER_CLI still wins over PATH", async () => {
   expect(await whisperBinFor({ WHISPER_CLI: "/custom/whisper-cli" })).toBe("/custom/whisper-cli");
 });
 
-test("the WHISPER_MODEL wizard text matches the reader: process environment only, no .env read", () => {
-  const source = readFileSync(join(import.meta.dir, "transcribe.ts"), "utf8");
-  expect(source).toContain("process.env.WHISPER_MODEL");
-  expect(source).not.toMatch(/dotenv|["`]\.env["`]|readFile/);
-  const keys = JSON.parse(readFileSync(join(import.meta.dir, "..", "himmelctl", "lib", "config-keys.json"), "utf8")).keys;
-  const effect: string = keys.find((k: { name: string }) => k.name === "WHISPER_MODEL").effect;
-  expect(effect).toMatch(/process environment/);
-  expect(effect).not.toMatch(/Set it in \.env/);
+test("the speech model: the process environment, then himmel.conf, then the one in the whisper folder", () => {
+  const home = mkdtempSync(join(tmpdir(), "whisper-model-"));
+  const conf = join(home, "himmel.conf");
+  const ask = `const { transcribe } = await import(${JSON.stringify(join(import.meta.dir, "transcribe.ts"))});
+    await transcribe("/att/x.oga", async (cmd) => { const i = cmd.indexOf("-m"); if (i > 0) console.log(cmd[i + 1]); return { code: 0, stdout: "x", stderr: "" }; });`;
+  const model = (own: Record<string, string>) =>
+    Bun.spawnSync([process.execPath, "-e", ask], { env: { HOME: home, HIMMEL_CONFIG_DIR: home, WHISPER_DIR: "/whisper", ...own } }).stdout.toString().trim();
+  try {
+    expect(model({})).toBe("/whisper/ggml-small.bin");
+    writeFileSync(conf, "WHISPER_MODEL=/models/from-conf.bin\n");
+    expect(model({})).toBe("/models/from-conf.bin");
+    writeFileSync(conf, 'WHISPER_MODEL="/models/with a space.bin"\n');
+    expect(model({})).toBe("/models/with a space.bin");
+    writeFileSync(`${conf}.local`, "WHISPER_MODEL=/models/from-local.bin\n");
+    expect(model({})).toBe("/models/from-local.bin");
+    expect(model({ WHISPER_MODEL: "/models/from-process.bin" })).toBe("/models/from-process.bin");
+    rmSync(`${conf}.local`);
+    mkdirSync(`${conf}.local`);
+    expect(model({})).toBe("/whisper/ggml-small.bin");
+  } finally { rmSync(home, { recursive: true, force: true }); }
 });

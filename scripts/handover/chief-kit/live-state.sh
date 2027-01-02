@@ -171,7 +171,7 @@ jira() {
     if [ -n "${LIVE_STATE_JIRA_CMD:-}" ]; then
         cmd=("$LIVE_STATE_JIRA_CMD")
     else
-        common="$(. "$HERE/../../lib/git-clean.sh" && git_env_scrub && git -C "$HERE" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || return 2  # swallow-ok: no checkout, no jira CLI: the pair is tried again next render
+        common="$(. "$HERE/../../lib/git-clean.sh" && git_env_scrub && git -C "$HERE" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || return 2
         cmd=(env "JIRA_PROJECT_KEY=${JIRA_PROJECT_KEY:-${2%%-*}}" node "$(dirname "$common")/scripts/jira/dist/index.js")
     fi
     timeout -k 5 "$t" "${cmd[@]}" "$@" < /dev/null
@@ -185,14 +185,15 @@ after_pairs="$(awk '
     }' "$doc")"
 link_after_pairs() {
     local seen_dir seen on key pair links open k st err
-    seen_dir="${TMPDIR:-/tmp}/himmel-chain-links-$UID"
+    seen_dir="${TMPDIR:-$(dirname "$(mktemp -u -t himmel.XXXXXX)")}/himmel-chain-links-$UID"
     # shellcheck disable=SC2174 # only the final, per-user directory is ours
     if ! mkdir -m 700 -p "$seen_dir" 2>/dev/null || [ -L "$seen_dir" ] || [ ! -O "$seen_dir" ]; then
         echo "live-state: no private record dir $seen_dir: no Jira link written" >&2
         return
     fi
     # prim-ok: the record key follows the doc file's own symlink, as doc_lock's does
-    seen="$seen_dir/$(realpath -- "$doc" | sha256sum | cut -d' ' -f1)"
+    seen="$(realpath -- "$doc")" || { echo "live-state: cannot resolve $doc: no Jira link written" >&2; return; }
+    seen="$seen_dir/$(printf '%s\n' "$seen" | sha256sum | cut -d' ' -f1)"
     : >> "$seen" || { echo "live-state: cannot write $seen: no Jira link written" >&2; return; }
     doc_lock "$seen" live-state || { echo "live-state: no lock on $seen: no Jira link written" >&2; return; }
     while read -r on key; do

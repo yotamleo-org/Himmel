@@ -22,7 +22,7 @@ export type Section = { state: "ok" | "absent" | "error"; reason?: string; [k: s
 
 const TAIL_BYTES = 64 * 1024;
 const MONITOR_TIMEOUT_MS = 2000;
-const WORKERS_TIMEOUT_MS = 5000;
+const STATE_TIMEOUT_MS = 5000;
 
 export function readBank(env: Env): Section {
   const file = env.CADENCE_USAGE_LEDGER || join(env.HOME || homedir(), ".himmel", "cadence-ledger.jsonl");
@@ -75,29 +75,6 @@ export function readMode(cwd: string, env: Env): Section {
   }
 }
 
-export function readLegs(script: string, env: Env, timeoutMs = WORKERS_TIMEOUT_MS): Promise<Section> {
-  return new Promise((resolve) => {
-    let out = "", done = false;
-    const child = spawn("bash", [script], { env: env as NodeJS.ProcessEnv, detached: true, stdio: ["ignore", "pipe", "ignore"] });
-    const finish = (s: Section) => { if (!done) { done = true; clearTimeout(timer); resolve(s); } };
-    const timer = setTimeout(() => {
-      try { process.kill(-child.pid!, "SIGKILL"); } catch { }
-      finish({ state: "error", reason: "workers view timed out" });
-    }, timeoutMs);
-    child.stdout.on("data", (d) => { out += d; });
-    child.on("error", () => finish({ state: "error", reason: "workers view failed to start" }));
-    child.on("close", (rc) => {
-      if (rc === 3) return finish({ state: "absent", reason: "no handover root" });
-      if (rc !== 0) return finish({ state: "error", reason: `workers view exited ${rc}` });
-      try {
-        const j = JSON.parse(out);
-        if (!j.manifest) return finish({ state: "absent", reason: "no fleet manifest" });
-        finish({ state: "ok", manifest: j.manifest, workers: j.workers });
-      } catch { finish({ state: "error", reason: "workers view printed no JSON" }); }
-    });
-  });
-}
-
 const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "[::1]", "::1"]);
 const refused = (e: unknown) => { const c = (e as { code?: string })?.code; return c === "ConnectionRefused" || c === "ECONNREFUSED"; };
 
@@ -139,7 +116,7 @@ export async function readMonitoring(env: Env): Promise<Section> {
 
 export type StateFinding = { severity: "CRITICAL" | "WARN"; id: string; reason: string };
 
-export function readStateHealth(repoRoot: string, env: Env, timeoutMs = WORKERS_TIMEOUT_MS): Promise<Section> {
+export function readStateHealth(repoRoot: string, env: Env, timeoutMs = STATE_TIMEOUT_MS): Promise<Section> {
   const registry = env.HIMMEL_STATE_HEALTH_REGISTRY || join(repoRoot, "scripts", "lib", "state-health-registry.tsv");
   const dir = env.HIMMEL_STATE_HEALTH_DIR || join(env.HOME || homedir(), ".himmel", "state", "health");
   let rows: { id: string; class: string }[];

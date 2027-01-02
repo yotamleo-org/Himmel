@@ -37,10 +37,13 @@ compare() {
         bash -c '. "$1"; vexec() { bash -c "$1"; }; seed_settings_kept' _ "$lib" >/dev/null 2>&1
 }
 
+kept=$(HIMMEL_VERIFY_HOME="$w/verify" HOME="$w/guest" bash -c '. "$1"; printf %s "$KEPT"' _ "$lib")
+[ -n "$kept" ] || fail "the harness names no kept settings"
+
 echo "== settings compare"
 echo '{"env":{"A":"1"}}' >"$w/guest/.t3-harness/seed-settings.json"
-echo '{"env":{"A":"1"},"enabledPlugins":{},"extraKnownMarketplaces":{}}' >"$w/guest/.claude/settings.json"
+jq -n "$kept"' + {"env":{"A":"1"},"enabledPlugins":{},"extraKnownMarketplaces":{}}' >"$w/guest/.claude/settings.json"
 compare || fail "empty plugin containers were reported as a settings change"
-echo '{"env":{"A":"1"},"enabledPlugins":{"x@y":true}}' >"$w/guest/.claude/settings.json"
+jq -n "$kept"' + {"env":{"A":"1"},"enabledPlugins":{"x@y":true}}' >"$w/guest/.claude/settings.json"
 ! compare || fail "a leftover plugin entry was not flagged"
 echo "EVIDENCE-CLAIM holds"

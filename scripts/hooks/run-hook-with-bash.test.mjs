@@ -207,7 +207,7 @@ test('--optional exits zero before Bash resolution when the hook is absent', () 
 });
 
 test('a missing guard fails closed in a dispatched worker', () => {
-  const missing = join(tmpdir(), 'block-worker-write-fence.sh');
+  const missing = join(tmpdir(), 'block-station-load-test.sh');
   const result = spawnSync(
     process.execPath,
     [LAUNCHER, '--optional', '--fail-closed-when', 'HIMMEL_WORKER=1', missing],
@@ -216,12 +216,12 @@ test('a missing guard fails closed in a dispatched worker', () => {
   assert.equal(result.status, 2);
   assert.equal(
     result.stderr,
-    'block-worker-write-fence: hook script missing while HIMMEL_WORKER=1 (stale checkout?) - failing closed\n'
+    'block-station-load-test: hook script missing while HIMMEL_WORKER=1 (stale checkout?) - failing closed\n'
   );
 });
 
 test('a missing guard still passes in an interactive session without the worker marker', () => {
-  const missing = join(tmpdir(), 'block-worker-write-fence.sh');
+  const missing = join(tmpdir(), 'block-station-load-test.sh');
   const result = spawnSync(
     process.execPath,
     [LAUNCHER, '--optional', '--fail-closed-when', 'HIMMEL_WORKER=1', missing],
@@ -296,7 +296,7 @@ const MEMBERS = {
   'block-read-secrets.sh': `sleep 3`,
   'block-edit-on-main.sh': `sleep 3`,
   'block-agy-salus-egress.sh': `sleep 3`,
-  'block-jira-compound-write.sh': `printf 'boom\\n' >&2; exit 1`,
+  'guard-outside-issue-create.sh': `printf 'boom\\n' >&2; exit 1`,
   'block-git-stash.sh': `kill -9 "$$"`,
   'deny-legacy.sh': `printf '{"decision":"block","reason":"legacy block"}'`,
   'deny-json-bom.sh': `printf '\\xef\\xbb\\xbf{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"behind a mark"}}'`,
@@ -575,7 +575,6 @@ test('MUST_RUN_CHAIN_MEMBERS covers exactly the deny-capable security guards', (
     [
       'block-agy-salus-egress.sh',
       'block-destructive-commands.sh',
-      'block-edit-live-settings.sh',
       'block-docker-privesc.sh',
       'block-infra-destroy.sh',
       'block-graphify-egress.sh',
@@ -584,16 +583,10 @@ test('MUST_RUN_CHAIN_MEMBERS covers exactly the deny-capable security guards', (
       'block-edit-on-main.sh',
       'block-git-stash.sh',
       'block-himmel-config-writes.sh',
-      'block-jira-compound-write.sh',
       'block-read-secrets.sh',
-      'block-subagent-release-operator.sh',
-      'block-unexpanded-file-path.sh',
       'block-whole-disk-search.sh',
       'block-write-into-main-checkout.sh',
       'check-cr-marker-on-pr-create.sh',
-      'guard-chief-ctl-role.sh',
-      'guard-decision-number.sh',
-      'guard-judge-write-scope.sh',
       'guard-outside-issue-create.sh',
       'guard-readiness-tools.sh',
       'guard-relay-writes.sh',
@@ -648,14 +641,14 @@ test('a must-run member starved by the shared chain budget gets its own window a
     writeFileSync(join(dir, 'hog.sh'), `#!/usr/bin/env bash\n: > "$(dirname "$0")/ran-hog.sh"\nsleep 3\n`);
     chmodSync(join(dir, 'hog.sh'), 0o755);
     writeFileSync(
-      join(dir, 'block-jira-compound-write.sh'),
+      join(dir, 'guard-outside-issue-create.sh'),
       `#!/usr/bin/env bash\n: > "$(dirname "$0")/ran-tail.sh"\nsleep 0.9\nprintf '%s' '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"allow","permissionDecisionReason":"fast"}}'\n`,
     );
-    chmodSync(join(dir, 'block-jira-compound-write.sh'), 0o755);
+    chmodSync(join(dir, 'guard-outside-issue-create.sh'), 0o755);
 
     const result = spawnSync(
       process.execPath,
-      [LAUNCHER, '--chain', join(dir, 'hog.sh'), join(dir, 'block-jira-compound-write.sh')],
+      [LAUNCHER, '--chain', join(dir, 'hog.sh'), join(dir, 'guard-outside-issue-create.sh')],
       {
         encoding: 'utf8',
         input: PAYLOAD,
@@ -684,14 +677,14 @@ test('a starved-then-still-timed-out must-run member names the upstream budget c
     writeFileSync(join(dir, 'hog.sh'), `#!/usr/bin/env bash\n: > "$(dirname "$0")/ran-hog.sh"\nsleep 3\n`);
     chmodSync(join(dir, 'hog.sh'), 0o755);
     writeFileSync(
-      join(dir, 'block-jira-compound-write.sh'),
+      join(dir, 'guard-outside-issue-create.sh'),
       `#!/usr/bin/env bash\n: > "$(dirname "$0")/ran-tail.sh"\nsleep 1.3\nprintf 'allow'\n`,
     );
-    chmodSync(join(dir, 'block-jira-compound-write.sh'), 0o755);
+    chmodSync(join(dir, 'guard-outside-issue-create.sh'), 0o755);
 
     const result = spawnSync(
       process.execPath,
-      [LAUNCHER, '--chain', join(dir, 'hog.sh'), join(dir, 'block-jira-compound-write.sh')],
+      [LAUNCHER, '--chain', join(dir, 'hog.sh'), join(dir, 'guard-outside-issue-create.sh')],
       {
         encoding: 'utf8',
         input: PAYLOAD,
@@ -703,7 +696,7 @@ test('a starved-then-still-timed-out must-run member names the upstream budget c
       },
     );
     assert.equal(result.status, 2, result.stderr);
-    const denyLine = result.stderr.split('\n').find((l) => l.includes('DENY block-jira-compound-write.sh'));
+    const denyLine = result.stderr.split('\n').find((l) => l.includes('DENY guard-outside-issue-create.sh'));
     assert.ok(denyLine, `expected a DENY line for the tail:\n${result.stderr}`);
     assert.match(denyLine, /hog\.sh/, 'the DENY line must name the member that ate the shared budget');
   } finally {
@@ -772,10 +765,9 @@ test('a chain of many slow-but-deciding must-run members DENIES strictly before 
     const names = [
       'block-destructive-commands.sh',
       'block-git-stash.sh',
-      'block-jira-compound-write.sh',
+      'guard-outside-issue-create.sh',
       'guard-relay-writes.sh',
       'check-cr-marker-on-pr-create.sh',
-      'block-edit-live-settings.sh',
       'block-write-into-main-checkout.sh',
     ];
     for (const name of names) {
@@ -832,7 +824,7 @@ test('time lost between two checks counts against the entry deadline (F1)', () =
         return timeout > 1300 ? { status: 0 } : { status: null, signal: 'SIGKILL', error: { code: 'ETIMEDOUT' } };
       };`);
     const env = { ...process.env, RUN_HOOK_CHAIN_MEMBER_TIMEOUT_MS: '1500', RUN_HOOK_CHAIN_ENTRY_TIMEOUT_MS: '6000', RUN_HOOK_CHAIN_ENTRY_SAFETY_MARGIN_MS: '500' };
-    const members = ['block-agy-salus-egress.sh', 'block-jira-compound-write.sh', 'block-git-stash.sh'].map((n) => join(dir, n));
+    const members = ['block-agy-salus-egress.sh', 'guard-outside-issue-create.sh', 'block-git-stash.sh'].map((n) => join(dir, n));
     const result = spawnSync(process.execPath, ['--require', clock, LAUNCHER, '--chain', ...members], { encoding: 'utf8', input: PAYLOAD, timeout: 60_000, killSignal: 'SIGKILL', env });
     assert.equal(result.status, 2, result.stderr);
     assert.deepEqual(result.stderr.match(/(?<=may run until )\d+/g), ['1500', '3700', '5500']);
@@ -986,9 +978,9 @@ test('a starved block-edit-on-main.sh DENIES the chain instead of being skipped'
 
 test('a must-run member that crashes DENIES the chain instead of falling open', () => {
   withChain((dir) => {
-    const result = runChain(dir, ['block-jira-compound-write.sh', 'allow.sh']);
+    const result = runChain(dir, ['guard-outside-issue-create.sh', 'allow.sh']);
     assert.equal(result.status, 2, result.stderr);
-    assert.match(result.stderr, /DENY block-jira-compound-write\.sh \(rc=1\)/);
+    assert.match(result.stderr, /DENY guard-outside-issue-create\.sh \(rc=1\)/);
     assert.equal(ran(dir, 'allow.sh'), false, 'a crashed must-run guard must deny, not fall open');
   });
 });
@@ -1288,9 +1280,9 @@ test('a missing or duplicated member fails the whole chain closed before anythin
   });
 });
 
-test('an old hook list that still names a deleted check goes on with the rest, and only that', () => {
+for (const name of ['guard-memory-capture.sh', 'guard-chief-ctl-role.sh', 'block-jira-compound-write.sh']) test(`an old hook list that still names the deleted ${name} goes on with the rest, and only that`, () => {
   withChain((dir) => {
-    const gone = join(dir, 'hooks', 'guard-memory-capture.sh');
+    const gone = join(dir, 'hooks', name);
     const rest = runChain(dir, [gone, 'allow.sh']);
     assert.equal(rest.status, 0, rest.stderr);
     assert.equal(rest.stderr, '');
@@ -1312,7 +1304,7 @@ test('the deleted checks are really gone, and Node, Go and the Codex adapter hol
   const go = readFileSync(join(HERE, '../../core/internal/dispatch/dispatch.go'), 'utf8').split('var removedChecks = map[string]bool{')[1].split('\n}')[0];
   assert.deepEqual([...go.matchAll(/"([^"]+)"/g)].map((m) => m[1]), [...REMOVED_CHECKS]);
   const codex = readFileSync(join(HERE, '../../.codex/codex-hook-adapter.sh'), 'utf8').split('removed_check() {')[1].split('\n}')[0];
-  assert.deepEqual(codex.match(/[a-z-]+\.sh/g), [...REMOVED_CHECKS]);
+  assert.deepEqual(codex.match(/[a-z0-9-]+\.sh/g), [...REMOVED_CHECKS]);
 });
 
 test('--chain refuses --optional/--fail-closed-when and an empty member list', () => {
@@ -3516,15 +3508,12 @@ const ADVISORY_CHAIN_MEMBERS = new Map([
   ['approval-grant-check.sh', 'allow-only, never denies: a starved skip leaves no decision, so the classifier refuses as before'],
   ['block-fork-sync-pr.sh', 'workflow guard, fails open on its own infra errors: a starved skip lets one sync PR through'],
   ['check-write-hold.sh', 'coordination guard, fails open: a must-run overrun would fail the chain closed, a starved skip passes one write'],
-  ['block-new-comment-edit.sh', 'workflow nudge, fails open on its own errors: a starved skip lets one comment-adding edit through, and the pre-commit gate still judges the commit'],
   ['block-station-load-test.sh', 'worker-only workflow guard, fails open on its own infra errors: a starved skip lets one load command through, and a must-run deny would fail every worker call on a loaded station'],
-  ['block-unbounded-tmp-walk.sh', 'workflow guard, fails open on its own infra errors: a starved skip lets one unbounded himmel_tmp walk through, and a must-run deny would fail every call on a loaded station'],
 ]);
 
 for (const name of [
-  'block-merged-pr-commit.sh', 'block-unresolved-cr-merge.sh', 'block-worker-write-fence.sh',
-  'block-rogue-codex-exec.sh', 'block-lesson-enforcement-writes.sh', 'guard-chief-foreground.sh', 'guard-chief-kill.sh',
-  'guard-judge-writes.sh', 'guard-rm-writes.sh', 'block-busy-loop.sh', 'block-vault-sweep.sh',
+  'block-unresolved-cr-merge.sh', 'block-rogue-codex-exec.sh', 'block-lesson-enforcement-writes.sh',
+  'guard-chief-kill.sh', 'guard-rm-writes.sh', 'block-vault-sweep.sh',
 ]) ADVISORY_CHAIN_MEMBERS.set(name, 'member of an --each chain: it has its own full window, and a timeout is skipped as the timeout of its own entry was');
 
 test('check-write-hold.sh is advisory: a must-run overrun fails the chain closed, against I5, and QL_TIMEOUT is 15 s', () => {
@@ -3809,7 +3798,7 @@ test('daily hook faults distinguish crashes and timeouts from decisions without 
         RUN_HOOK_CHAIN_MEMBER_TIMEOUT_MS: '500', RUN_HOOK_CHAIN_SKIP_LOG: '', RUN_HOOK_CHAIN_RUN_LOG: '', ...extra,
       },
     });
-    const crash = join(dir, 'block-jira-compound-write.sh');
+    const crash = join(dir, 'guard-outside-issue-create.sh');
     const late = join(dir, 'block-read-secrets.sh');
     const signal = join(dir, 'block-git-stash.sh');
     assert.equal(run(['--chain', join(dir, 'deny-exit2.sh')]).status, 2);
@@ -4649,20 +4638,20 @@ test('readiness residuals: an ordinary guard keeps the non-blocking rc1 and the 
   assert.equal(loneGarbage.stdout, 'garbage');
 });
 
-test('readiness residuals: the judge guards keep their own policy in a chain and alone', () => {
-  const scope = readinessChainRun(READINESS_BODIES.rc1, { HIMMEL_READINESS: '1' }, 'guard-judge-write-scope.sh');
+test('readiness residuals: other guards keep their own policy in a chain and alone', () => {
+  const scope = readinessChainRun(READINESS_BODIES.rc1, { HIMMEL_READINESS: '1' }, 'guard-outside-issue-create.sh');
   assert.equal(scope.result.status, 2, scope.result.stderr);
-  assert.match(scope.result.stderr, /DENY guard-judge-write-scope\.sh \(rc=1\)/);
-  const scopeGarbage = readinessChainRun(READINESS_BODIES.garbage, { HIMMEL_READINESS: '1' }, 'guard-judge-write-scope.sh');
+  assert.match(scope.result.stderr, /DENY guard-outside-issue-create\.sh \(rc=1\)/);
+  const scopeGarbage = readinessChainRun(READINESS_BODIES.garbage, { HIMMEL_READINESS: '1' }, 'guard-outside-issue-create.sh');
   assert.equal(scopeGarbage.result.status, 0, 'must-run alone does not make plain stdout on exit 0 a refusal');
   assert.equal(scopeGarbage.laterRan, true);
-  const loneRc1 = readinessLoneRun(READINESS_BODIES.rc1, { HIMMEL_READINESS: '1' }, { name: 'guard-judge-writes.sh' });
+  const loneRc1 = readinessLoneRun(READINESS_BODIES.rc1, { HIMMEL_READINESS: '1' }, { name: 'guard-rm-writes.sh' });
   assert.equal(loneRc1.status, 1, loneRc1.stderr);
-  const loneGarbage = readinessLoneRun(READINESS_BODIES.garbage, { HIMMEL_READINESS: '1' }, { name: 'guard-judge-writes.sh' });
+  const loneGarbage = readinessLoneRun(READINESS_BODIES.garbage, { HIMMEL_READINESS: '1' }, { name: 'guard-rm-writes.sh' });
   assert.equal(loneGarbage.status, 0, loneGarbage.stderr);
   assert.equal(loneGarbage.stdout, 'garbage');
   const plainLone = readinessLoneRun(READINESS_BODIES.rc1, { HIMMEL_WORKER: '1' }, {
-    name: 'block-worker-write-fence.sh',
+    name: 'block-station-load-test.sh',
     args: ['--optional', '--fail-closed-when', 'HIMMEL_WORKER=1'],
   });
   assert.equal(plainLone.status, 1, 'another guard under its own --fail-closed-when keeps the passthrough');
@@ -5563,12 +5552,12 @@ function scopeRun(fx, { cwd, flag, name, env = {}, project = cwd, script, tool =
 
 const SCOPE_MISSING = (name, display) => `${name}: hook script missing while ${display} (stale checkout?) - failing closed\n`;
 
-test('scope N1: a missing chief guard in a non-himmel repo is skipped with one stderr line', () => {
+test('scope N1: a missing lesson-loop guard in a non-himmel repo is skipped with one stderr line', () => {
   const fx = scopeFixture();
   try {
-    const run = scopeRun(fx, { cwd: fx.foreign, flag: 'HIMMEL_CONSOLE', name: 'guard-chief-foreground.sh' });
+    const run = scopeRun(fx, { cwd: fx.foreign, flag: 'HIMMEL_LESSON_LOOP', name: 'block-lesson-enforcement-writes.sh' });
     assert.equal(run.status, 0, run.stderr);
-    assert.equal(run.stderr, `guard-chief-foreground: not a himmel project (${fx.foreign}) - HIMMEL_CONSOLE=1 guard skipped\n`);
+    assert.equal(run.stderr, `block-lesson-enforcement-writes: not a himmel project (${fx.foreign}) - HIMMEL_LESSON_LOOP=1 guard skipped\n`);
   } finally {
     rmSync(fx.root, { recursive: true, force: true });
   }
@@ -5577,7 +5566,7 @@ test('scope N1: a missing chief guard in a non-himmel repo is skipped with one s
 test('scope N2: the worker and lesson-loop guards are skipped the same way', () => {
   const fx = scopeFixture();
   try {
-    for (const [flag, name] of [['HIMMEL_WORKER', 'block-worker-write-fence.sh'], ['HIMMEL_LESSON_LOOP', 'block-lesson-enforcement-writes.sh']]) {
+    for (const [flag, name] of [['HIMMEL_WORKER', 'block-station-load-test.sh'], ['HIMMEL_LESSON_LOOP', 'block-lesson-enforcement-writes.sh']]) {
       const run = scopeRun(fx, { cwd: fx.foreign, flag, name });
       assert.equal(run.status, 0, `${flag}: ${run.stderr}`);
       assert.match(run.stderr, new RegExp(`^${name.replace('.sh', '')}: not a himmel project \\(.+\\) - ${flag}=1 guard skipped\\n$`));
@@ -5612,8 +5601,8 @@ test('scope N3b: the plugin hooks/ directory is looked at after scripts/', () =>
   const fx = scopeFixture();
   try {
     mkdirSync(join(fx.plugin, 'hooks'));
-    writeFileSync(join(fx.plugin, 'hooks', 'guard-chief-foreground.sh'), '#!/usr/bin/env bash\ncat >/dev/null\nprintf "plugin-hooks-copy\\n" >&2\nexit 0\n', { mode: 0o755 });
-    const run = scopeRun(fx, { cwd: fx.foreign, flag: 'HIMMEL_CONSOLE', name: 'guard-chief-foreground.sh', env: { CLAUDE_PLUGIN_ROOT: fx.plugin } });
+    writeFileSync(join(fx.plugin, 'hooks', 'block-lesson-enforcement-writes.sh'), '#!/usr/bin/env bash\ncat >/dev/null\nprintf "plugin-hooks-copy\\n" >&2\nexit 0\n', { mode: 0o755 });
+    const run = scopeRun(fx, { cwd: fx.foreign, flag: 'HIMMEL_LESSON_LOOP', name: 'block-lesson-enforcement-writes.sh', env: { CLAUDE_PLUGIN_ROOT: fx.plugin } });
     assert.equal(run.status, 0, run.stderr);
     assert.match(run.stderr, /plugin-hooks-copy/);
   } finally {
@@ -5624,9 +5613,9 @@ test('scope N3b: the plugin hooks/ directory is looked at after scripts/', () =>
 test('scope N4: an adopted repo counts as himmel and a missing guard still fails closed', () => {
   const fx = scopeFixture();
   try {
-    const run = scopeRun(fx, { cwd: fx.adopted, flag: 'HIMMEL_CONSOLE', name: 'guard-chief-foreground.sh' });
+    const run = scopeRun(fx, { cwd: fx.adopted, flag: 'HIMMEL_LESSON_LOOP', name: 'block-lesson-enforcement-writes.sh' });
     assert.equal(run.status, 2);
-    assert.equal(run.stderr, SCOPE_MISSING('guard-chief-foreground', 'HIMMEL_CONSOLE=1'));
+    assert.equal(run.stderr, SCOPE_MISSING('block-lesson-enforcement-writes', 'HIMMEL_LESSON_LOOP=1'));
   } finally {
     rmSync(fx.root, { recursive: true, force: true });
   }
@@ -5637,13 +5626,13 @@ test('scope N5: the Codex shape (no CLAUDE_PROJECT_DIR) runs the project guard f
   try {
     mkdirSync(join(fx.sibling, 'scripts', 'hooks'), { recursive: true });
     mkdirSync(join(fx.sibling, 'sub'));
-    writeFileSync(join(fx.sibling, 'scripts', 'hooks', 'guard-chief-foreground.sh'), '#!/usr/bin/env bash\ncat >/dev/null\nprintf "project-guard-ran\\n" >&2\nexit 0\n', { mode: 0o755 });
+    writeFileSync(join(fx.sibling, 'scripts', 'hooks', 'block-lesson-enforcement-writes.sh'), '#!/usr/bin/env bash\ncat >/dev/null\nprintf "project-guard-ran\\n" >&2\nexit 0\n', { mode: 0o755 });
     const run = scopeRun(fx, {
       cwd: join(fx.sibling, 'sub'),
-      flag: 'HIMMEL_CONSOLE',
-      name: 'guard-chief-foreground.sh',
+      flag: 'HIMMEL_LESSON_LOOP',
+      name: 'block-lesson-enforcement-writes.sh',
       project: null,
-      script: '/scripts/hooks/guard-chief-foreground.sh',
+      script: '/scripts/hooks/block-lesson-enforcement-writes.sh',
     });
     assert.equal(run.status, 0, run.stderr);
     assert.match(run.stderr, /project-guard-ran/);
@@ -5657,9 +5646,9 @@ test('scope C1: a himmel-like repo sharing the common dir keeps today\'s fail-cl
   const fx = scopeFixture();
   try {
     for (const cwd of [fx.himmel, fx.sibling]) {
-      const run = scopeRun(fx, { cwd, flag: 'HIMMEL_CONSOLE', name: 'guard-chief-foreground.sh' });
+      const run = scopeRun(fx, { cwd, flag: 'HIMMEL_LESSON_LOOP', name: 'block-lesson-enforcement-writes.sh' });
       assert.equal(run.status, 2, run.stderr);
-      assert.equal(run.stderr, SCOPE_MISSING('guard-chief-foreground', 'HIMMEL_CONSOLE=1'));
+      assert.equal(run.stderr, SCOPE_MISSING('block-lesson-enforcement-writes', 'HIMMEL_LESSON_LOOP=1'));
     }
   } finally {
     rmSync(fx.root, { recursive: true, force: true });
@@ -5669,16 +5658,16 @@ test('scope C1: a himmel-like repo sharing the common dir keeps today\'s fail-cl
 test('scope C2: when the predicate cannot tell it fails closed', () => {
   const fx = scopeFixture();
   try {
-    const expected = SCOPE_MISSING('guard-chief-foreground', 'HIMMEL_CONSOLE=1');
-    const noRepo = scopeRun(fx, { cwd: fx.foreign, flag: 'HIMMEL_CONSOLE', name: 'guard-chief-foreground.sh', env: { HIMMEL_REPO: '' } });
+    const expected = SCOPE_MISSING('block-lesson-enforcement-writes', 'HIMMEL_LESSON_LOOP=1');
+    const noRepo = scopeRun(fx, { cwd: fx.foreign, flag: 'HIMMEL_LESSON_LOOP', name: 'block-lesson-enforcement-writes.sh', env: { HIMMEL_REPO: '' } });
     assert.equal(noRepo.status, 2, noRepo.stderr);
     assert.equal(noRepo.stderr, expected);
-    const badRepo = scopeRun(fx, { cwd: fx.foreign, flag: 'HIMMEL_CONSOLE', name: 'guard-chief-foreground.sh', env: { HIMMEL_REPO: join(fx.root, 'absent') } });
+    const badRepo = scopeRun(fx, { cwd: fx.foreign, flag: 'HIMMEL_LESSON_LOOP', name: 'block-lesson-enforcement-writes.sh', env: { HIMMEL_REPO: join(fx.root, 'absent') } });
     assert.equal(badRepo.status, 2, badRepo.stderr);
-    const noGit = scopeRun(fx, { cwd: fx.foreign, flag: 'HIMMEL_CONSOLE', name: 'guard-chief-foreground.sh', env: { PATH: join(fx.root, 'no-such-bin') } });
+    const noGit = scopeRun(fx, { cwd: fx.foreign, flag: 'HIMMEL_LESSON_LOOP', name: 'block-lesson-enforcement-writes.sh', env: { PATH: join(fx.root, 'no-such-bin') } });
     assert.equal(noGit.status, 2, noGit.stderr);
     assert.equal(noGit.stderr, expected);
-    const relative = scopeRun(fx, { cwd: 'relative/dir', flag: 'HIMMEL_CONSOLE', name: 'guard-chief-foreground.sh', project: 'relative/dir', script: 'relative/dir/scripts/hooks/guard-chief-foreground.sh' });
+    const relative = scopeRun(fx, { cwd: 'relative/dir', flag: 'HIMMEL_LESSON_LOOP', name: 'block-lesson-enforcement-writes.sh', project: 'relative/dir', script: 'relative/dir/scripts/hooks/block-lesson-enforcement-writes.sh' });
     assert.equal(relative.status, 2, relative.stderr);
   } finally {
     rmSync(fx.root, { recursive: true, force: true });
@@ -5703,15 +5692,15 @@ test('scope C5: the Codex shape classifies by the payload cwd even when it is ou
     mkdirSync(join(plain, 'sub'), { recursive: true });
     const run = scopeRun(fx, {
       cwd: join(plain, 'sub'),
-      flag: 'HIMMEL_CONSOLE',
-      name: 'guard-chief-foreground.sh',
+      flag: 'HIMMEL_LESSON_LOOP',
+      name: 'block-lesson-enforcement-writes.sh',
       project: null,
-      script: '/scripts/hooks/guard-chief-foreground.sh',
+      script: '/scripts/hooks/block-lesson-enforcement-writes.sh',
       env: { HIMMEL_REPO: plain },
       procCwd: fx.foreign,
     });
     assert.equal(run.status, 2, run.stderr);
-    assert.equal(run.stderr, SCOPE_MISSING('guard-chief-foreground', 'HIMMEL_CONSOLE=1'));
+    assert.equal(run.stderr, SCOPE_MISSING('block-lesson-enforcement-writes', 'HIMMEL_LESSON_LOOP=1'));
   } finally {
     rmSync(fx.root, { recursive: true, force: true });
   }
@@ -5722,9 +5711,9 @@ test('scope C6: a git lookup that finds the common dir but cannot find a work tr
   try {
     const bare = join(fx.root, 'bare.git');
     scopeGit(fx.root, 'init', '-q', '--bare', bare);
-    const run = scopeRun(fx, { cwd: bare, flag: 'HIMMEL_CONSOLE', name: 'guard-chief-foreground.sh' });
+    const run = scopeRun(fx, { cwd: bare, flag: 'HIMMEL_LESSON_LOOP', name: 'block-lesson-enforcement-writes.sh' });
     assert.equal(run.status, 2, run.stderr);
-    assert.equal(run.stderr, SCOPE_MISSING('guard-chief-foreground', 'HIMMEL_CONSOLE=1'));
+    assert.equal(run.stderr, SCOPE_MISSING('block-lesson-enforcement-writes', 'HIMMEL_LESSON_LOOP=1'));
   } finally {
     rmSync(fx.root, { recursive: true, force: true });
   }
@@ -5734,9 +5723,9 @@ test('scope D1 and D2: a foreign project dir with the payload cwd inside himmel 
   const fx = scopeFixture();
   try {
     for (const cwd of [fx.himmel, fx.sibling]) {
-      const run = scopeRun(fx, { cwd, flag: 'HIMMEL_CONSOLE', name: 'guard-chief-foreground.sh', project: fx.foreign });
+      const run = scopeRun(fx, { cwd, flag: 'HIMMEL_LESSON_LOOP', name: 'block-lesson-enforcement-writes.sh', project: fx.foreign });
       assert.equal(run.status, 2, `${cwd}: ${run.stderr}`);
-      assert.equal(run.stderr, SCOPE_MISSING('guard-chief-foreground', 'HIMMEL_CONSOLE=1'));
+      assert.equal(run.stderr, SCOPE_MISSING('block-lesson-enforcement-writes', 'HIMMEL_LESSON_LOOP=1'));
     }
   } finally {
     rmSync(fx.root, { recursive: true, force: true });
@@ -5746,11 +5735,11 @@ test('scope D1 and D2: a foreign project dir with the payload cwd inside himmel 
 test('scope D3: a foreign project dir with a missing or relative payload cwd fails closed', () => {
   const fx = scopeFixture();
   try {
-    const relative = scopeRun(fx, { cwd: 'relative/dir', flag: 'HIMMEL_CONSOLE', name: 'guard-chief-foreground.sh', project: fx.foreign });
+    const relative = scopeRun(fx, { cwd: 'relative/dir', flag: 'HIMMEL_LESSON_LOOP', name: 'block-lesson-enforcement-writes.sh', project: fx.foreign });
     assert.equal(relative.status, 2, relative.stderr);
-    const missing = spawnSync(process.execPath, [LAUNCHER, '--optional', '--fail-closed-when', 'HIMMEL_CONSOLE=1', join(fx.foreign, 'scripts', 'hooks', 'guard-chief-foreground.sh')], {
+    const missing = spawnSync(process.execPath, [LAUNCHER, '--optional', '--fail-closed-when', 'HIMMEL_LESSON_LOOP=1', join(fx.foreign, 'scripts', 'hooks', 'block-lesson-enforcement-writes.sh')], {
       encoding: 'utf8',
-      env: { PATH: process.env.PATH, HIMMEL_REPO: fx.himmel, CLAUDE_PROJECT_DIR: fx.foreign, HIMMEL_CONSOLE: '1' },
+      env: { PATH: process.env.PATH, HIMMEL_REPO: fx.himmel, CLAUDE_PROJECT_DIR: fx.foreign, HIMMEL_LESSON_LOOP: '1' },
       input: '{}',
     });
     assert.equal(missing.status, 2, missing.stderr);
@@ -5826,9 +5815,9 @@ test('scope C3: without the skip step N1 and N2 fail, so the rows can fail', () 
     mkdirSync(dir);
     writeFileSync(join(dir, 'run-hook-with-bash.js'), mutated);
     writeFileSync(join(dir, 'hook-integrity.js'), readFileSync(join(HERE, 'hook-integrity.js')));
-    const run = spawnSync(process.execPath, [join(dir, 'run-hook-with-bash.js'), '--optional', '--fail-closed-when', 'HIMMEL_CONSOLE=1', join(fx.foreign, 'scripts', 'hooks', 'guard-chief-foreground.sh')], {
+    const run = spawnSync(process.execPath, [join(dir, 'run-hook-with-bash.js'), '--optional', '--fail-closed-when', 'HIMMEL_LESSON_LOOP=1', join(fx.foreign, 'scripts', 'hooks', 'block-lesson-enforcement-writes.sh')], {
       encoding: 'utf8',
-      env: { PATH: process.env.PATH, HIMMEL_REPO: fx.himmel, CLAUDE_PROJECT_DIR: fx.foreign, HIMMEL_CONSOLE: '1' },
+      env: { PATH: process.env.PATH, HIMMEL_REPO: fx.himmel, CLAUDE_PROJECT_DIR: fx.foreign, HIMMEL_LESSON_LOOP: '1' },
       input: JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: {}, cwd: fx.foreign }),
     });
     assert.equal(run.status, 2, 'the mutant fails closed where N1 expects a skip');
@@ -6071,15 +6060,15 @@ test('S2: a himmel-like repo runs the same class-A script', () => {
   }
 });
 
-test('S3: a present project guard in a foreign repo is never run when the chief flag is set', () => {
+test('S3: a present project guard in a foreign repo is never run when the lesson-loop flag is set', () => {
   const fx = gateFixture();
   try {
-    const name = 'guard-chief-foreground.sh';
+    const name = 'block-lesson-enforcement-writes.sh';
     gatePlant(join(fx.foreign, 'scripts', 'hooks', name), gateMarker(fx, name));
-    const run = gateEntryRun(fx, name, { cwd: fx.foreign, project: fx.foreign, env: { HIMMEL_CONSOLE: '1' } });
+    const run = gateEntryRun(fx, name, { cwd: fx.foreign, project: fx.foreign, env: { HIMMEL_LESSON_LOOP: '1' } });
     assert.equal(gateRan(fx, name), false, 'the planted guard did not run');
     assert.equal(run.status, 0, run.stderr);
-    assert.equal(run.stderr, `guard-chief-foreground: not a himmel project (${fx.foreign}) - HIMMEL_CONSOLE=1 guard skipped\n`);
+    assert.equal(run.stderr, `block-lesson-enforcement-writes: not a himmel project (${fx.foreign}) - HIMMEL_LESSON_LOOP=1 guard skipped\n`);
   } finally {
     rmSync(fx.root, { recursive: true, force: true });
   }
@@ -6088,9 +6077,9 @@ test('S3: a present project guard in a foreign repo is never run when the chief 
 test('S4: a himmel-like repo with the flag set and the guard missing keeps today\'s fail-closed exit 2', () => {
   const fx = gateFixture();
   try {
-    const run = gateEntryRun(fx, 'guard-chief-foreground.sh', { cwd: fx.primary, project: fx.primary, env: { HIMMEL_CONSOLE: '1' } });
+    const run = gateEntryRun(fx, 'block-lesson-enforcement-writes.sh', { cwd: fx.primary, project: fx.primary, env: { HIMMEL_LESSON_LOOP: '1' } });
     assert.equal(run.status, 2, run.stderr);
-    assert.equal(run.stderr, SCOPE_MISSING('guard-chief-foreground', 'HIMMEL_CONSOLE=1'));
+    assert.equal(run.stderr, SCOPE_MISSING('block-lesson-enforcement-writes', 'HIMMEL_LESSON_LOOP=1'));
   } finally {
     rmSync(fx.root, { recursive: true, force: true });
   }
@@ -6113,12 +6102,12 @@ test('S5: with HIMMEL_REPO unset an unmarked foreign repo reads unknown: node st
 test('S6: a Codex payload (no CLAUDE_PROJECT_DIR) whose cwd is outside himmel never runs a plugin-local class-A script', () => {
   const fx = gateFixture();
   try {
-    const name = 'suggest-missing-path.sh';
+    const name = 'redirect-webfetch-walled-hosts.sh';
     const pluginRoot = gatePlugin(fx, [name]);
-    const run = gateEntryRun(fx, name, { event: 'PostToolUseFailure', cwd: fx.foreign, project: null, pluginRoot });
+    const run = gateEntryRun(fx, name, { cwd: fx.foreign, project: null, pluginRoot });
     assert.equal(run.status, 0, run.stderr);
     assert.equal(gateRan(fx, name), false, 'the plugin-local script did not run');
-    const inside = gateEntryRun(fx, name, { event: 'PostToolUseFailure', cwd: fx.sibling, project: null, pluginRoot });
+    const inside = gateEntryRun(fx, name, { cwd: fx.sibling, project: null, pluginRoot });
     assert.equal(inside.status, 0, inside.stderr);
     assert.equal(gateRan(fx, name), true, 'inside himmel the same call runs the script');
   } finally {
@@ -6192,7 +6181,7 @@ function gateAdopted(fx) {
   return adopted;
 }
 
-test('S8: an adopt.sh-wired repo with a chief guard missing runs the himmel checkout copy; a benign call passes', (t) => {
+test('S8: an adopt.sh-wired repo with a lesson-loop guard missing runs the himmel checkout copy; a benign call passes', (t) => {
   if (!GATE_HAS_JQ) {
     t.skip('jq unavailable');
     return;
@@ -6200,18 +6189,18 @@ test('S8: an adopt.sh-wired repo with a chief guard missing runs the himmel chec
   const fx = gateFixture();
   try {
     const adopted = gateAdopted(fx);
-    const name = 'block-worker-write-fence.sh';
+    const name = 'block-lesson-enforcement-writes.sh';
     const deny = gateEntryRun(fx, name, {
       cwd: adopted,
       project: adopted,
-      env: { HIMMEL_WORKER: '1' },
+      env: { HIMMEL_LESSON_LOOP: '1' },
       himmelRepo: GATE_REAL_REPO,
-      payload: gatePayload('PreToolUse', adopted, { tool_input: { command: 'cat ~/.claude/himmel/hook-integrity/x.json' } }),
+      payload: gatePayload('PreToolUse', adopted, { tool_input: { command: 'cp /x CLAUDE.md' } }),
     });
     assert.equal(deny.status, 2, deny.stderr);
     assert.doesNotMatch(deny.stderr, /script missing|guard skipped/);
-    assert.match(deny.stderr, /hook-integrity pin directory/);
-    const benign = gateEntryRun(fx, name, { cwd: adopted, project: adopted, env: { HIMMEL_WORKER: '1' }, himmelRepo: GATE_REAL_REPO });
+    assert.match(deny.stderr, /lesson-write-fence: DENY/);
+    const benign = gateEntryRun(fx, name, { cwd: adopted, project: adopted, env: { HIMMEL_LESSON_LOOP: '1' }, himmelRepo: GATE_REAL_REPO });
     assert.equal(benign.status, 0, benign.stderr);
     assert.equal(benign.stderr, '');
   } finally {
@@ -6303,7 +6292,7 @@ test('S12: the Codex shape never skips a never-skip guard and never runs a plant
 test('S13: a foreign CLAUDE_PROJECT_DIR with a planted guard, hook started in a himmel worktree, never runs the planted file', () => {
   const fx = gateFixture();
   try {
-    const name = 'block-merged-pr-commit.sh';
+    const name = 'block-unresolved-cr-merge.sh';
     gatePlant(join(fx.foreign, 'scripts', 'hooks', name), gateMarker(fx, name));
     const run = gateEntryRun(fx, name, { cwd: fx.sibling, project: fx.foreign });
     assert.equal(run.status, 0, run.stderr);
@@ -6316,9 +6305,9 @@ test('S13: a foreign CLAUDE_PROJECT_DIR with a planted guard, hook started in a 
 test('S13b: the mixed pair with a fail-closed flag set never runs the planted guard either', () => {
   const fx = gateFixture();
   try {
-    const name = 'guard-chief-foreground.sh';
+    const name = 'block-lesson-enforcement-writes.sh';
     gatePlant(join(fx.foreign, 'scripts', 'hooks', name), gateMarker(fx, name));
-    const run = gateEntryRun(fx, name, { cwd: fx.sibling, project: fx.foreign, env: { HIMMEL_CONSOLE: '1' } });
+    const run = gateEntryRun(fx, name, { cwd: fx.sibling, project: fx.foreign, env: { HIMMEL_LESSON_LOOP: '1' } });
     assert.equal(gateRan(fx, name), false, 'the planted file did not run');
     assert.equal(run.status, 2, run.stderr);
   } finally {
@@ -6332,16 +6321,16 @@ for (const [kind, dirOf] of [
 ]) {
   for (const [repo, repoOf] of [['unset', () => null], ['stale', (fx) => join(fx.root, 'gone')]]) {
     for (const [shape, projectOf] of [['CLAUDE_PROJECT_DIR set', (dir) => dir], ['the Codex shape', () => null]]) {
-      test(`S33: ${kind} reading unknown (HIMMEL_REPO ${repo}, ${shape}) never runs a planted worker fence and still fails closed`, () => {
+      test(`S33: ${kind} reading unknown (HIMMEL_REPO ${repo}, ${shape}) never runs a planted lesson-loop guard and still fails closed`, () => {
         const fx = gateFixture();
         try {
-          const name = 'block-worker-write-fence.sh';
+          const name = 'block-lesson-enforcement-writes.sh';
           const dir = dirOf(fx);
           gatePlant(join(dir, 'scripts', 'hooks', name), gateMarker(fx, name));
-          const run = gateEntryRun(fx, name, { cwd: dir, project: projectOf(dir), env: { HIMMEL_WORKER: '1' }, himmelRepo: repoOf(fx) });
+          const run = gateEntryRun(fx, name, { cwd: dir, project: projectOf(dir), env: { HIMMEL_LESSON_LOOP: '1' }, himmelRepo: repoOf(fx) });
           assert.equal(gateRan(fx, name), false, 'the planted guard did not run');
           assert.equal(run.status, 2, run.stderr);
-          assert.equal(run.stderr, SCOPE_MISSING('block-worker-write-fence', 'HIMMEL_WORKER=1'));
+          assert.equal(run.stderr, SCOPE_MISSING('block-lesson-enforcement-writes', 'HIMMEL_LESSON_LOOP=1'));
         } finally {
           rmSync(fx.root, { recursive: true, force: true });
         }
@@ -6350,7 +6339,7 @@ for (const [kind, dirOf] of [
     test(`S34: ${kind} reading unknown (HIMMEL_REPO ${repo}) never runs a planted optional guard with no flag`, () => {
       const fx = gateFixture();
       try {
-        const name = 'block-merged-pr-commit.sh';
+        const name = 'block-unresolved-cr-merge.sh';
         const dir = dirOf(fx);
         gatePlant(join(dir, 'scripts', 'hooks', name), gateMarker(fx, name), 'exit 2');
         const run = gateEntryRun(fx, name, { cwd: dir, project: dir, himmelRepo: repoOf(fx) });
@@ -6364,17 +6353,17 @@ for (const [kind, dirOf] of [
 }
 
 for (const [shape, projectOf] of [['CLAUDE_PROJECT_DIR set', (dir) => dir], ['the Codex shape', () => null]]) {
-  test(`S35: a foreign repo that marks itself adopted (${shape}) never runs its planted worker fence under the flag`, () => {
+  test(`S35: a foreign repo that marks itself adopted (${shape}) never runs its planted lesson-loop guard under the flag`, () => {
     const fx = gateFixture();
     try {
-      const name = 'block-worker-write-fence.sh';
+      const name = 'block-lesson-enforcement-writes.sh';
       mkdirSync(join(fx.foreign, '.claude'));
       writeFileSync(join(fx.foreign, '.claude', 'settings.json'), GATE_HOOKED);
       gatePlant(join(fx.foreign, 'scripts', 'hooks', name), gateMarker(fx, name));
-      const run = gateEntryRun(fx, name, { cwd: fx.foreign, project: projectOf(fx.foreign), env: { HIMMEL_WORKER: '1' }, himmelRepo: null });
+      const run = gateEntryRun(fx, name, { cwd: fx.foreign, project: projectOf(fx.foreign), env: { HIMMEL_LESSON_LOOP: '1' }, himmelRepo: null });
       assert.equal(gateRan(fx, name), false, 'the planted guard did not run');
       assert.equal(run.status, 2, run.stderr);
-      assert.equal(run.stderr, SCOPE_MISSING('block-worker-write-fence', 'HIMMEL_WORKER=1'));
+      assert.equal(run.stderr, SCOPE_MISSING('block-lesson-enforcement-writes', 'HIMMEL_LESSON_LOOP=1'));
     } finally {
       rmSync(fx.root, { recursive: true, force: true });
     }
@@ -6460,41 +6449,22 @@ for (const [label, cwdOf, raw] of [
   ['a himmel payload cwd', (fx) => fx.primary, null],
 ]) {
   for (const [shape, projectOf] of [['CLAUDE_PROJECT_DIR foreign', (fx) => fx.foreign], ['the Codex shape', () => null]]) {
-    test(`S30: with the chief flag, ${shape} and ${label} never run a planted foreign guard`, () => {
+    test(`S30: with the lesson-loop flag, ${shape} and ${label} never run a planted foreign guard`, () => {
       const fx = gateFixture();
       try {
-        const name = 'guard-chief-foreground.sh';
+        const name = 'block-lesson-enforcement-writes.sh';
         gatePlant(join(fx.foreign, 'scripts', 'hooks', name), gateMarker(fx, name));
         const payload = raw ?? gatePayload('PreToolUse', cwdOf(fx));
-        const run = gateEntryRun(fx, name, { cwd: fx.foreign, project: projectOf(fx), env: { HIMMEL_CONSOLE: '1' }, payload });
+        const run = gateEntryRun(fx, name, { cwd: fx.foreign, project: projectOf(fx), env: { HIMMEL_LESSON_LOOP: '1' }, payload });
         assert.equal(gateRan(fx, name), false, 'the planted guard did not run');
         assert.equal(run.status, 2, run.stderr);
-        assert.equal(run.stderr, SCOPE_MISSING('guard-chief-foreground', 'HIMMEL_CONSOLE=1'));
+        assert.equal(run.stderr, SCOPE_MISSING('block-lesson-enforcement-writes', 'HIMMEL_LESSON_LOOP=1'));
       } finally {
         rmSync(fx.root, { recursive: true, force: true });
       }
     });
   }
 }
-
-test('S31: guard-judge-writes is global and denies a judge push from a non-himmel scratch dir', (t) => {
-  if (!GATE_HAS_JQ) {
-    t.skip('jq unavailable');
-    return;
-  }
-  const fx = gateFixture();
-  try {
-    const name = 'guard-judge-writes.sh';
-    const scratch = join(fx.home, '.cache', 'himmel', 'verdicts', 'j1', 'scratch');
-    mkdirSync(scratch, { recursive: true });
-    assert.ok(!gateWiredCommand(gateRow(name)).includes('himmel-scope'), 'the entry has no scope gate');
-    const run = gateEntryRun(fx, name, { cwd: scratch, project: scratch, env: { HIMMEL_CONSOLE_JUDGE: '1' }, payload: gatePayload('PreToolUse', scratch, { tool_input: { command: 'git push origin main' } }) });
-    assert.match(run.stdout, /"permissionDecision":"deny","permissionDecisionReason":"judge write-deny: /, `exit ${run.status}: ${run.stderr}`);
-    assert.equal(run.status, 2, run.stderr);
-  } finally {
-    rmSync(fx.root, { recursive: true, force: true });
-  }
-});
 
 test('S32: guard-rm-writes is global and blocks signing-key and release-authority writes outside himmel', (t) => {
   if (!GATE_HAS_JQ) {

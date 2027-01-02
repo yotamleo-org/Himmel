@@ -81,7 +81,7 @@ _Generated from `scripts/himmelctl/lib/cadence-registry.json` by `scripts/docs/g
 | `pull-cadence` | Google Health vitals pull | `scripts/luna-vitals/connectors/pull-cadence.sh` | `GOOGLE_HEALTH_REFRESH_TOKEN` is set | Daily Google Health connector pull to a review artifact — no claude session; only offered once GOOGLE_HEALTH_REFRESH_TOKEN is configured (docs/luna/google-health-connector-setup.md). Setup: [luna/google-health-connector-setup.md](luna/google-health-connector-setup.md) |
 | `vault-stall` | vault auto-commit stall watch | `scripts/luna/vault-stall-cadence.sh` | a vault exists | Every 15 min: detect a stalled vault auto-commit, remediate only known-benign pre-commit refusals under handovers/ (shellcheck/check-json exclude, closed-shape gitleaks allowlist), alert on everything else without the secret. Marked VM-proof gated in the registry. Triggers when paths are staged and either the newest commit is older than `VAULT_STALL_MIN` minutes (default 25), or a path that a pass first saw staged that long ago has been in no commit since, so another writer's commit does not hide the stall; the check's own repair commit restarts that wait. Tells the live chief what it repaired. Works alongside the vault sweeper (`vault-sweep-cadence.sh`), which is the vault's committer. `arm --vault <path>` |
 | `t3-notes` | session notes from T3 Code | `scripts/luna/t3-notes-cadence.sh` | a vault exists | Every 5 min: write a session note into the vault for each T3 Code thread that finished a turn, whichever agent did the work. Marked recommended in the registry. Reads only projects Himmel is set up in that have a vault; no model call. One note per thread, updated after each turn; sub-agent threads, private folders and threads from before the job was switched on get none |
-| `state-pulse` | station state pulse | `scripts/observability/station-state-pulse.sh` | always | Every 15 min: sync the station to main, drain the owed spool, refresh usage, chief load, the Jira copy and the board, tell the running T3 chief about unsigned designs, and once a day report wrong ticket states and pull requests without an owner; silent on success, a CRITICAL alert on any failed step. User timer, else a cron line |
+| `state-pulse` | station state pulse | `scripts/observability/station-state-pulse.sh` | always | Every 15 min: sync the station to main, drain the owed spool, refresh usage, chief load, the Jira copy and the board, and once a day report wrong ticket states and pull requests without an owner; silent on success, a CRITICAL alert on any failed step. User timer, else a cron line |
 | `himmel-update` | hourly rebuild after updates | `scripts/himmel-update-cadence.sh` | installed from a git checkout | Hourly: rebuild and restart the built parts a moved checkout left behind; it pulls nothing. systemd user timer, LaunchAgent or cron. Runs `himmel-update.sh --rebuild-stale` (config UI, Jira CLI, marketplace), and rotates `hook-runs.jsonl` daily by rename (8 days plain, gzipped after, 90 days kept; normal updates run the rotation too). A failed run raises `cadence-alert.sh`. Uninstall does not remove it; run `disarm` first |
 <!-- END GENERATED cadence-table -->
 
@@ -138,6 +138,8 @@ An `audits` list adds the pieces of an audit, each a tab-separated file whose fo
 An audit taken out of that list, or a key taken out of an audit, closes its rows with a reason and they leave
 the page; the database keeps their history. While any named audit cannot be read, no row of an audit is closed.
 A file with no `audits` list closes none either, and the run fails while audit rows are open; `"audits": []` closes them all.
+`"ledger": false` says that nobody keeps the list of open work any more: its rows are closed with a reason, and the
+page neither shows nor misses it. A missing `ledger` closes nothing.
 Remove that file to stop the copying. A list that is missing or cannot be read keeps the
 rows it had and fails the run, so the alert names it. It passes no chief document unless you name one
 (`arm --doc <abs path>`), so a retired document is never fed as active. A second
@@ -145,8 +147,9 @@ entry runs hourly at :17 (`run-hourly`): it builds the PR list that
 `worktree.sh prune` needs and prunes merged worktrees, then refreshes the
 `roadmap-plan` search index when it reads stale. A third entry runs every 15
 minutes (`run-checks`, `scripts/state/station-checks.sh`): red main, stuck pull
-requests, VirtualBox machines with no owner and Google machines running 45
-minutes or more. It only reads, and it deletes, stops, merges and closes
+requests, VirtualBox machines with no owner, Google machines running 45
+minutes or more and systemd user services whose last run failed (the Status page
+shows how many). It only reads, and it deletes, stops, merges and closes
 nothing. Each finding goes once to the running chief's T3 thread (the active
 primary T3 chief in `chief-target.sh`'s registry, sent with `t3-send.sh`), again
 only when it changes or comes back, and a second message says when it is over.

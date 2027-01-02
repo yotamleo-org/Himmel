@@ -11,6 +11,8 @@ CRONTAB_BIN="${QMD_LUNA_CRONTAB:-crontab}"
 LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" && pwd)"
 # shellcheck source=../lib/qmd-bin.sh
 . "$LIB_DIR/qmd-bin.sh"
+# shellcheck source=../lib/flock.sh
+. "$LIB_DIR/flock.sh" || exit 1
 
 MODE="${1:-}"
 [ $# -gt 0 ] && shift
@@ -59,7 +61,7 @@ watermark_field() {
 lock_watermark() {
     local rc=0
     exec 7>"$STATE_DIR/qmd-luna-watermark.lock" || return 2
-    flock -w 10 7 || rc=$? # prim-ok: a bounded wait for the other tier's short write
+    himmel_flock -w 10 7 || rc=$?
     [ "$rc" -le 1 ] || { echo "ERR qmd-luna: cannot take the watermark lock (lock call exit $rc)" >&2; return 2; }
     return "$rc"
 }
@@ -76,7 +78,7 @@ write_watermark() {
           queued_paths:$q, newer_paths:$n,
           tier2_backlog:(if $t2b=="" then null else ($t2b|tonumber) end),
           tier2_last_run_ts:(if $t2ts=="" then null else $t2ts end),
-          tier2_max_docs:(if $t2d=="" then 0 else ($t2d|tonumber) end)}' >"$tmp" && mv "$tmp" "$WATERMARK" || wrc=1 # prim-ok: same-directory rename of a checked jq output
+          tier2_max_docs:(if $t2d=="" then 0 else ($t2d|tonumber) end)}' >"$tmp" && mv "$tmp" "$WATERMARK" || wrc=1
     exec 7>&-
     return "$wrc"
 }
@@ -89,12 +91,12 @@ lock_tier() {
     else
         exec 9>"$STATE_DIR/$name.lock" || { echo "ERR qmd-luna-tier1: cannot open $STATE_DIR/$name.lock" >&2; return 2; }
     fi
-    flock -n "$fd" || rc=$? # prim-ok: a non-blocking skip, with_lock would wait for the holder
+    himmel_flock -n "$fd" || rc=$?
     [ "$rc" -le 1 ] || { echo "ERR qmd-luna-tier1: cannot take $STATE_DIR/$name.lock (lock call exit $rc)" >&2; return 2; }
     [ "$rc" -eq 0 ] || { echo "$name: another run holds the lock"; exit 0; }
     mkdir -p "$dir" || return 2
     exec 6>>"$dir/qmd-reindex.log.refresh.lock" || return 2
-    flock -s -n 6 || rc=$? # prim-ok: both tiers can run, the daily writer takes this lock exclusively
+    himmel_flock -s -n 6 || rc=$?
     [ "$rc" -le 1 ] || { echo "ERR $name: cannot take $dir/qmd-reindex.log.refresh.lock (lock call exit $rc)" >&2; return 2; }
     pid=$(cat "$dir/qmd-reindex.log.lock/pid" 2>/dev/null) || pid=""
     if [ "$rc" -eq 1 ] || { [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; }; then
@@ -115,7 +117,7 @@ tier1() {
         [ "$stranded" = "$taken" ] || { cat "$stranded" >>"$QUEUE" && rm -f "$stranded"; }
     done
     if [ -s "$QUEUE" ]; then
-        mv "$QUEUE" "$taken" # prim-ok: claims the queue file by rename
+        mv "$QUEUE" "$taken"
         queued=$(sort -u "$taken" | wc -l)
     fi
 
@@ -162,7 +164,7 @@ tier2() {
     if [ "$lrc" -eq 0 ] && [ -f "$WATERMARK" ]; then
         tmp="$WATERMARK.tmp.$$"
         jq --arg ts "$(iso "$(date +%s)")" --argjson d "$TIER2_MAX_DOCS" \
-            '.tier2_last_run_ts=$ts | .tier2_max_docs=$d' "$WATERMARK" >"$tmp" && mv "$tmp" "$WATERMARK" # prim-ok: same-directory rename of a checked jq output
+            '.tier2_last_run_ts=$ts | .tier2_max_docs=$d' "$WATERMARK" >"$tmp" && mv "$tmp" "$WATERMARK"
         exec 7>&-
     fi
     echo "qmd-luna-tier2: rc=$rc max_docs=$TIER2_MAX_DOCS"
@@ -181,7 +183,7 @@ print_cron() {
 }
 
 cron_path() {
-    local tool dir out="" tools=(bash node jq flock date) # prim-ok: names the tool to find its directory, takes no lock
+    local tool dir out="" tools=(bash node jq flock date)
     case "$(command -v date)" in
         /bin/date|/usr/bin/date) ;;
         *) case "$(command -v node)" in

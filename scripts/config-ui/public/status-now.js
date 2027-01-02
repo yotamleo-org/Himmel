@@ -68,6 +68,8 @@ export function totalLine(work, ui) {
 const canRead = (m) => m.sources?.git?.state === "ok" && !!m.sources.git.at;
 const readToday = (m, now) => canRead(m) && new Date(m.sources.git.at).toDateString() === new Date(now).toDateString();
 const hasList = (work, id) => Number.isFinite(Date.parse(work?.lists?.[id] ?? ""));
+/** The list was taken out because nobody keeps it, so that it is not there is no fault. */
+export const noLedger = (work) => work?.lists?.ledger === "none";
 const defaultRepoOf = (m) => (m.prBase ? m.prBase.split("/").slice(-2).join("/") : "");
 
 function askWords(m) {
@@ -118,7 +120,7 @@ function stuckWords(work, noList, lost, behind) {
 }
 
 export function nowWords(m, now = Date.now()) {
-  const { work } = m, listed = hasList(work, "ledger"), asked = askWords(m), noList = !listed && `${NAMES.ledger} cannot be read here.`;
+  const { work } = m, listed = hasList(work, "ledger"), asked = askWords(m), noList = !listed && !noLedger(work) && `${NAMES.ledger} cannot be read here.`;
   const lost = !noList && lostWords(m), behind = behindWords(m);
   const { running, waiting, merged, unstarted, faster, lost: left } = work;
   const first = faster.find((r) => r.state === "running");
@@ -667,20 +669,31 @@ export function nowItems(m) {
 
 export const doneItems = (m) => (Array.isArray(m.closed) ? m.closed.filter((t) => t.step === "done/merged") : null);
 
-/** Exact counts for the top drawing and filter parity. */
+/** For how much open work a row stands: each open ticket of this version counts once, on the first row that names it, and a row without one counts as one piece. */
+export function weighWork(m) {
+  const mine = new Set((m.tickets ?? []).filter((t) => stageOf(t.step) !== "done").map((t) => t.key)), left = new Set(mine);
+  return (item) => (item.keys.some((k) => mine.has(k)) ? { tickets: item.keys.filter((k) => left.delete(k)).length, pieces: 0 } : { tickets: 0, pieces: 1 });
+}
+
+/** The counts of the top drawing: done and open are tickets, and the pieces of work without one stand beside them. */
 export function nowSummary(m, items = nowItems(m)) {
+  const weigh = weighWork(m);
+  let tickets = 0, pieces = 0;
   const closedDone = doneItems(m);
   const done = closedDone ? closedDone.length : (m.counts?.done ?? 0);
   let runs = 0, waits = 0, nobody = 0, parked = 0;
   for (const item of items) {
-    if (item.bucket === "runs") runs++;
-    else if (item.bucket === "waits") waits++;
-    else if (item.bucket === "nobody") nobody++;
-    else if (item.bucket === "parked") parked++;
+    if (item.bucket === "parked") { parked++; continue; }
+    const of = weigh(item), n = of.tickets + of.pieces;
+    tickets += of.tickets;
+    pieces += of.pieces;
+    if (item.bucket === "runs") runs += n;
+    else if (item.bucket === "waits") waits += n;
+    else if (item.bucket === "nobody") nobody += n;
   }
   const open = runs + waits + nobody;
-  const ledgerUnread = Boolean(m.work && !hasList(m.work, "ledger"));
-  return { done, runs, waits, nobody, parked, open, total: done + open, ledgerUnread };
+  const ledgerUnread = Boolean(m.work && !hasList(m.work, "ledger") && !noLedger(m.work));
+  return { done, runs, waits, nobody, parked, open, tickets, pieces, total: done + open, ledgerUnread };
 }
 
 function matchesSearch(item, q) {
@@ -696,8 +709,8 @@ function matchesPlace(item, np) {
   return String(item.place) === np;
 }
 
-/** Filters the unified list by Now place (np), search query (nq), and state bucket (nf). */
-export function filterNowItems(items, ui = {}) {
+/** Filters the unified list by Now place (np), search query (nq), and state bucket (nf). With a weigher the counts are those of the top drawing, without one they are rows. */
+export function filterNowItems(items, ui = {}, weigh = () => ({ tickets: 0, pieces: 1 })) {
   const q = String(ui.nq ?? "").trim().toLowerCase();
   const np = String(ui.np ?? ui.place ?? "");
   const nf = String(ui.nf ?? "");
@@ -706,8 +719,9 @@ export function filterNowItems(items, ui = {}) {
   for (const item of base) {
     if (item.bucket === "parked") counts.parked++;
     else {
-      counts.all++;
-      counts[item.bucket]++;
+      const of = weigh(item), n = of.tickets + of.pieces;
+      counts.all += n;
+      counts[item.bucket] += n;
     }
   }
   const validNf = ["runs", "waits", "nobody", "parked", "done"].includes(nf) ? nf : "";
@@ -739,20 +753,24 @@ function topDrawingBar(buckets, summary, unreadableOpen, pickBucket) {
 function topDrawingWarnings(m, now) {
   const { work } = m, warns = [];
   const listed = hasList(work, "ledger");
-  if (!listed) warns.push(`${NAMES.ledger} cannot be read here.`);
-  else {
+  if (!listed && !noLedger(work)) warns.push(`${NAMES.ledger} cannot be read here.`);
+  else if (listed) {
     const lost = lostWords(m);
     if (lost) warns.push(lost);
-    else if (now - Date.parse(work.lists.ledger) > OLD.ledger) warns.push(writtenLine(work, "ledger", now).textContent);
+    else if (now - Date.parse(work.lists.ledger) > OLD.ledger) warns.push(`${writtenLine(work, "ledger", now).textContent} The chief writes it by hand.`);
   }
   const behind = behindWords(m);
   if (behind) warns.push(behind);
   if (work?.lost) warns.push(leftOut(work.lost));
+  if (work?.over) warns.push(`${fmt(work.over)} ${work.over === 1 ? "row" : "rows"} of that list ${work.over === 1 ? "names" : "name"} only closed tickets, so ${work.over === 1 ? "it is" : "they are"} not shown.`);
   if (work?.audit?.missing) warns.push(`${fmt(work.audit.missing)} ${work.audit.missing === 1 ? "piece" : "pieces"} of the audit could not be taken in and ${work.audit.missing === 1 ? "is" : "are"} not counted here.`);
   if (m.top?.moved === null) warns.push("What moved back is not recorded while a file owns the order of work.");
   return warns;
 }
 
+/** The share of the tickets, as the choice of the version counts it; work without a ticket belongs to no total. */
+const doneShare = ({ done, tickets, total }) => (tickets ? `${pct(done, done + tickets)} of the tickets done` : total ? `${pct(done, total)} done` : "No work recorded");
+const openWords = ({ open, tickets, pieces }) => (tickets && pieces ? `${fmt(tickets)} open and ${fmt(pieces)} ${pieces === 1 ? "piece" : "pieces"} of work without an open ticket` : `${fmt(open)} open`);
 function topDrawing(m, summary, ui, go, now) {
   const box = make("section", "w21-now-viz");
   box.dataset.now = "viz";
@@ -767,11 +785,11 @@ function topDrawing(m, summary, ui, go, now) {
 
   const head = make("div", "w21-now-viz-head");
   const left = make("div", "w21-now-viz-title");
-  left.append(make("h2", "", verTitle), make("span", "w21-now-pct", unreadableOpen ? "Open work not read" : summary.total ? `${pct(summary.done, summary.total)} done` : "No work recorded"));
+  left.append(make("h2", "", verTitle), make("span", "w21-now-pct", unreadableOpen ? "Open work not read" : doneShare(summary)));
   const right = make("div", "w21-now-viz-tot");
   const doneLink = btn("w21-lnk", `${fmt(summary.done)} done`, () => pickBucket("done"));
   doneLink.dataset.vizLink = "done";
-  const openLink = btn("w21-lnk", unreadableOpen ? "– open" : `${fmt(summary.open)} open`, showAllOpen);
+  const openLink = btn("w21-lnk", unreadableOpen ? "– open" : openWords(summary), showAllOpen);
   openLink.dataset.vizLink = "open";
   right.append(doneLink, " · ", openLink);
   if (summary.parked) {
@@ -1042,7 +1060,7 @@ function openListElement(visible, now, m) {
 }
 
 function unifiedListBlock(m, items, summary, ui, go, now) {
-  const { shown, counts, nf, np } = filterNowItems(items, ui);
+  const { shown, counts, nf, np } = filterNowItems(items, ui, weighWork(m));
   const q = String(ui.nq ?? "").trim().toLowerCase();
   const closedDone = doneItems(m);
   const matchedDone = closedDone
@@ -1055,7 +1073,7 @@ function unifiedListBlock(m, items, summary, ui, go, now) {
   const headTitle = nf === "parked" ? "Parked or let go" : nf === "done" ? "Done" : "Work in order";
   const headCount = nf === "done"
     ? (closedDone === null ? "–" : fmt(doneCount))
-    : (summary.ledgerUnread && shown.length === 0 ? "–" : fmt(shown.length));
+    : (summary.ledgerUnread && shown.length === 0 ? "–" : fmt(shown.length) + (shown.length === counts[nf || "all"] ? "" : shown.length === 1 ? " row" : " rows"));
   const head = make("h2", "", headTitle);
   head.append(" ", make("span", "w21-count", headCount));
   box.append(head);
@@ -1110,7 +1128,7 @@ export function nowView(m, ui, go, now = Date.now()) {
   el.append(
     topDrawing(m, summary, ui, inOrder, now),
     actionCards(m, held, ordered, go, now),
-    ...(m.alerts ? [alertBlock(m.alerts, ui, go, now)] : []),
+    ...(m.alerts ? [alertBlock(m.alerts, ui, go, now, !m.userView)] : []),
     seg("How the open work is shown", [["", "By phase"], ["order", "In order"]], ordered ? "order" : "", (v) => go({ nb: v, nf: "", np: "", nq: "", all: "" })),
     ordered ? unifiedListBlock(m, items, summary, ui, inOrder, now) : phaseView(m, items, held, isActiveVersion(m), ui, go, now),
   );

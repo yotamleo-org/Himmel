@@ -603,6 +603,17 @@ class FailedProofKeep(unittest.TestCase):
         result = self.keep(self.FAIL_ROWS, 'proof')
         self.assertEqual(result.returncode, 0, result.stderr)
 
+    def test_keep_proof_after_a_fix_that_was_built_before_the_fail_asks_when_it_was_merged(self):
+        now = int(time.time())
+        self.commit('fix [' + KP + '-9848] (#77)', '@%d +0000' % (now - 600))
+        gh = self.b / 'landed-gh'
+        self.env['LANDED_AT_GH'] = str(gh)
+        for merged, refused in ((now - 300, True), (now + 600, False)):
+            with self.subTest(refused=refused):
+                gh.write_text('echo %d\n' % merged)
+                result = self.keep(self.FAIL_ROWS, 'proof')
+                self.assertEqual(result.returncode != 0, refused, result.stderr)
+
     def test_keep_worker_or_chief_after_substantive_fail_passes(self):
         for actor in ('worker', 'chief'):
             with self.subTest(actor=actor):
@@ -699,7 +710,7 @@ class ProofValidateMoveAndForwarder(unittest.TestCase):
 
     def test_moved_proof_validate_scans_clean_with_secret_scan(self):
         scan = REPO / 'scripts/evidence/secret-scan.mjs'
-        self.assertIn("KEY = r'", MOVED_VALIDATE.read_text(encoding='utf-8'))
+        self.assertIn("TICKET = r'", MOVED_VALIDATE.read_text(encoding='utf-8'))
         r_clean = subprocess.run(['node', str(scan), str(MOVED_VALIDATE)], capture_output=True, text=True, timeout=15)
         self.assertEqual(r_clean.returncode, 0, r_clean.stdout + r_clean.stderr)
         dirty = self.t / 'dirty-proof-validate.py'

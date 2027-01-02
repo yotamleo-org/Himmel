@@ -281,8 +281,6 @@ _suite_timeout_for() {
         printf '1800'; return 0 ;;
       scripts/cr/test-pr-check-rounds.sh|scripts/cr/test-pr-check-rounds-[bc].sh|*/scripts/cr/test-pr-check-rounds.sh|*/scripts/cr/test-pr-check-rounds-[bc].sh)
         printf '3400'; return 0 ;;
-      scripts/hooks/test-block-edit-live-settings.sh|scripts/hooks/test-block-edit-live-settings-[bc].sh|*/scripts/hooks/test-block-edit-live-settings.sh|*/scripts/hooks/test-block-edit-live-settings-[bc].sh)
-        printf '3600'; return 0 ;;
     esac
     printf '%s' $(( $(_suite_timeout_for "$1" linux) * darwin_cap_mult ))
     return 0
@@ -291,14 +289,12 @@ _suite_timeout_for() {
   case "${1#./}" in
     scripts/ci/test-run-shell-tests.sh|*/scripts/ci/test-run-shell-tests.sh)
       printf '1500' ;;
-    scripts/handover/chief-kit/test-ready-check.sh|scripts/handover/chief-kit/test-ready-check-[b-k].sh|*/scripts/handover/chief-kit/test-ready-check.sh|*/scripts/handover/chief-kit/test-ready-check-[b-k].sh)
+    scripts/handover/chief-kit/test-ready-check.sh|scripts/handover/chief-kit/test-ready-check-[bd-k].sh|*/scripts/handover/chief-kit/test-ready-check.sh|*/scripts/handover/chief-kit/test-ready-check-[bd-k].sh)
       printf '2700' ;;
     scripts/handover/chief-kit/test-chief-wait.sh|scripts/handover/chief-kit/test-chief-wait-[b-e].sh|*/scripts/handover/chief-kit/test-chief-wait.sh|*/scripts/handover/chief-kit/test-chief-wait-[b-e].sh)
       printf '1200' ;;
     scripts/handover/chief-kit/test-chief-wait-pool.sh|scripts/handover/chief-kit/test-chief-wait-pool-b.sh|*/scripts/handover/chief-kit/test-chief-wait-pool.sh|*/scripts/handover/chief-kit/test-chief-wait-pool-b.sh)
       printf '1250' ;;
-    scripts/handover/chief-kit/test-next-dispatchable.sh|*/scripts/handover/chief-kit/test-next-dispatchable.sh)
-      printf '1200' ;;
     scripts/handover/chief-kit/test-go.sh|*/scripts/handover/chief-kit/test-go.sh)
       printf '1200' ;;
     scripts/handover/test-merge-on-green.sh|*/scripts/handover/test-merge-on-green.sh)
@@ -317,12 +313,12 @@ _suite_timeout_for() {
       printf '1200' ;;
     scripts/cr/test-pr-check-rounds.sh|scripts/cr/test-pr-check-rounds-[bc].sh|*/scripts/cr/test-pr-check-rounds.sh|*/scripts/cr/test-pr-check-rounds-[bc].sh)
       printf '1200' ;;
+    scripts/test-check-ci.sh|scripts/test-check-ci-[bc].sh|*/scripts/test-check-ci.sh|*/scripts/test-check-ci-[bc].sh)
+      printf '1200' ;;
     scripts/test-adopt.sh|scripts/test-adopt-[bc].sh|*/scripts/test-adopt.sh|*/scripts/test-adopt-[bc].sh)
       printf '1200' ;;
     scripts/test-adopt-features.sh|scripts/test-adopt-features-b.sh|*/scripts/test-adopt-features.sh|*/scripts/test-adopt-features-b.sh)
       printf '1200' ;;
-    scripts/test-check-ci.sh|*/scripts/test-check-ci.sh)
-      printf '3600' ;;
     scripts/ci/test-suite-concurrency.sh|*/scripts/ci/test-suite-concurrency.sh)
       printf '1500' ;;
     scripts/cr/test-clear-cr-marker.sh|scripts/cr/test-clear-cr-marker-[bc].sh|*/scripts/cr/test-clear-cr-marker.sh|*/scripts/cr/test-clear-cr-marker-[bc].sh)
@@ -496,6 +492,8 @@ SUITE_CONDITIONAL="${SUITE_CONDITIONAL:-$SUITE_CONDITIONAL_DEFAULT}"
 
 SUITE_TIER_DEFAULT="
 scripts/test-check-ci.sh  extended
+scripts/test-check-ci-b.sh  extended
+scripts/test-check-ci-c.sh  extended
 "
 SUITE_TIER="${SUITE_TIER:-$SUITE_TIER_DEFAULT}"
 tier_repo_root=$(pwd -P)
@@ -2571,7 +2569,7 @@ _parallel_deny_load() {
   local _pd_glob _pd_reason
   local _pd_text
   [ -f "$parallel_deny_file" ] || return 1
-  _pd_text=$(cat -- "$parallel_deny_file" 2>/dev/null) || return 1  # swallow-ok: an unreadable deny list returns 1 and the caller refuses the run
+  _pd_text=$(cat -- "$parallel_deny_file" 2>/dev/null) || return 1
   parallel_deny=""
   while read -r _pd_glob _pd_reason || [ -n "$_pd_glob" ]; do
     case "$_pd_glob" in ''|'#'*) continue ;; esac
@@ -2755,7 +2753,7 @@ fi
 live_root=""
 live_hard_standalone=""
 live_hard_standalone=" */scripts/himmelctl/test/test-standalone-bundle.sh"
-live_hard="${SUITE_LIVE_HARD-*/scripts/handover/test-merge-on-green.sh */scripts/handover/test-merge-on-green-b.sh$live_hard_standalone */scripts/ci/test-run-shell-tests*.sh}"
+live_hard="${SUITE_LIVE_HARD-*/scripts/handover/test-merge-on-green.sh */scripts/handover/test-merge-on-green-b.sh */scripts/handover/test-merge-on-green-c.sh */scripts/handover/test-merge-on-green-d.sh$live_hard_standalone */scripts/ci/test-run-shell-tests*.sh}"
 _live_is_hard() {
   local _p _pats
   [ -n "$live_hard" ] || return 1
@@ -3424,6 +3422,10 @@ ${suite_key#"$manifest_root"/}
       if _log_has_skip_line "$log" || { [ -n "$first_log" ] && _log_has_skip_line "$first_log"; }; then
         printf '[RED-SKIP] %s\n' "$suite"
       fi
+      earlier=$(LC_ALL=C awk 'NR == FNR { all = NR; next } FNR > all - 100 || rows == 40 { exit }
+        /(^|[^[:alnum:]_])(FAIL|FAILED|not ok)([^[:alnum:]_]|$)/ { print; rows++; below = 1; next }
+        below && /^[[:space:]]/ { print } { below = 0 }' "$log" "$log")
+      [ -z "$earlier" ] || printf '%s\n' '----- earlier failing lines -----' "$earlier" | sed '2,$s/^/    /'
       echo '----- last 100 lines -----'
     fi
     tail -n 100 "$log" | sed 's/^/    /'

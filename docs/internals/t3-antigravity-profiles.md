@@ -201,8 +201,11 @@ On a new install, Antigravity outside Himmel stays vanilla. A plain `install-ant
 (`antigravity_chief`, `antigravity_worker` and every other registry profile) are always wired: `--apply`
 passes `--home <home>` for exactly that home, and every plain run refreshes the profile homes that exist.
 
-A luna or medical vault and an adopted repo have no Antigravity hooks unless you ran `--enable-global` or
+A luna or medical vault has no Antigravity hooks unless you ran `--enable-global` or
 work in a Himmel Antigravity profile. A medical vault needs one of the two before Antigravity opens it.
+An adopted repo carries its own checks in `.agents/hooks.json`, started by `scripts/harnesses/antigravity-checks.sh`;
+with the global backstop or a Himmel profile both run, and either one can refuse a call. The same holds for a vault
+into which you also installed Himmel as a project; the vault setup itself never writes that file.
 
 | Command | Effect |
 |---|---|
@@ -361,6 +364,8 @@ Higgsfield egress fence yet, and the `higgsfield` CLI is on PATH for both.
 
 - `--dry-run` prints the instance id, home, whether the backstop key is present, any pinned
   fetch it would do, and the `skills.json` it would write. It creates and fetches nothing.
+- `--check --each <folder>` and `--resolve --each <folder>` answer for every profile (or each `--profile`) in one run,
+  each as its own run would: `<profile>.rc`, `.out` and `.err` in that folder. The lists and plugins are read once.
 - `--check` writes and fetches nothing: rc 0 only when the backstop key is present, `skills.json` (and
   `mcp_config.json`, when the profile manages MCP servers) equals what `--apply` would write now with mode
   600, and the login is shared when the bare login exists; otherwise it says why (rc 1).
@@ -368,9 +373,8 @@ Higgsfield egress fence yet, and the `higgsfield` CLI is on PATH for both.
 - `--list` is the one place the profile list is computed; `provider-instances.sh` calls it and
   never reads the registry. It prints nothing else, and exits 2 on a malformed registry or a
   profile named `relay` or ending `_relay` (its relay copy id would collide).
-- Only the operator runs `--apply` on the live home; no guard enforces this (`block-edit-live-settings`
-  matches path text, and `--apply` names none). `himmel-update` runs it for the operator when the
-  `agy_design_profile` flag is on (see "himmel-update").
+- Only the operator runs `--apply` on the live home; no guard enforces this.
+  `himmel-update` runs it for the operator when the `agy_design_profile` flag is on (see "himmel-update").
 - Provision before the instance exists: T3 starts an instance the moment it is in T3's settings,
   and a home that `--check` has not passed has no himmel hooks.
 - The bare `antigravity` instance is not touched; only `antigravity_<profile>` homes are.

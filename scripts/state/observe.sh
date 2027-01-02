@@ -2,6 +2,7 @@
 # usage: observe.sh --repo-dir D --read-ok 0|1 --limit N --tick-elapsed S --mono0 UPTIME --doc DOC --grace MIN --tick-unowned LIST --owner-keys LIST [--ingest-now]
 # Platform guard: Linux only (/proc/uptime, flock, GNU stat).
 set -uo pipefail
+case "$OSTYPE" in linux*) ;; *) echo "observe.sh: runs on Linux only" >&2; exit 2 ;; esac
 export LC_ALL=C TZ=UTC
 umask 077
 
@@ -131,10 +132,10 @@ resolve_root() {
         case "$ov" in /*) ;; *) return 1 ;; esac
         scratch="${HIMMEL_TMP_ROOT:-$home/himmel_tmp}"
         norm_path "$scratch"; scratch="$npath"
-        real="$(realpath -m -- "$scratch" 2>/dev/null)" || return 1  # prim-ok: Linux-only hook; the path may not exist yet, which canon_path refuses
+        real="$(realpath -m -- "$scratch" 2>/dev/null)" || return 1
         [ "$real" = "$scratch" ] || return 1
         norm_path "$ov"; root="$npath"
-        real="$(realpath -m -- "$root" 2>/dev/null)" || return 1  # prim-ok: Linux-only hook; the path may not exist yet, which canon_path refuses
+        real="$(realpath -m -- "$root" 2>/dev/null)" || return 1
         [ "$real" = "$root" ] || return 1
         [ "$root" != "$scratch" ] && within "$root" "$scratch" || return 1
         if within "$root" "$home/.himmel" || within "$home/.himmel" "$root"; then return 1; fi
@@ -142,7 +143,7 @@ resolve_root() {
         envhome="${HOME:-}"
         case "$envhome" in /*) ;; *) return 1 ;; esac
         [ "$envhome" != "$scratch" ] || return 1
-        real="$(realpath -m -- "$envhome" 2>/dev/null)" || return 1  # prim-ok: Linux-only hook; the path may not exist yet, which canon_path refuses
+        real="$(realpath -m -- "$envhome" 2>/dev/null)" || return 1
         within "$real" "$scratch" || return 1
         if within "$scratch" "$home"; then check_chain "$home" "$scratch" || return 1; else check_chain "$scratch" "$scratch" || return 1; fi
         check_chain "$scratch" "$root" "$root" || return 1
@@ -243,7 +244,7 @@ write_drop() {
     done
     json_str "$reason" || jstr='"drop"'
     body="{\"generation\":$generation,\"at\":\"$iso\",\"boot\":\"$boot_now\",\"mono\":$up,\"reason\":$jstr,\"scopes\":[$scopes]}"
-    tmp="$spool/.$stem.drop.tmp"
+    tmp="$spool/.$stem.$$.drop.tmp"
     if printf '%s' "$body" >"$tmp" 2>/dev/null && mv -f -- "$tmp" "$spool/$stem.drop" 2>/dev/null; then :; else rm -f -- "$tmp"; make_overflow; fi
 }
 staged_scopes() {
@@ -270,7 +271,7 @@ expire_tmp() {
     for p in "${olds[@]}"; do
         stem="${p##*/}"
         case "$stem" in
-            .*.drop.tmp) stem="${stem#.}"; stem="${stem%.drop.tmp}"; rm -f -- "$p"; write_drop "$stem" tmp-expired ;;
+            .*.drop.tmp) stem="${stem#.}"; stem="${stem%.*.drop.tmp}"; rm -f -- "$p"; write_drop "$stem" tmp-expired ;;
             *.tmp)
                 stem="${stem%.tmp}"
                 staged_scopes "$p/meta.json"
@@ -441,7 +442,7 @@ main() {
     seam before-tmp
 
     { exec 9<>"$root/spool.lock"; } 2>/dev/null || { make_overflow; epilogue; return 0; }
-    if ! flock -w 1 9; then  # prim-ok: a bounded lock on the state root, not with_lock
+    if ! flock -w 1 9; then
         make_overflow
         epilogue
         return 0

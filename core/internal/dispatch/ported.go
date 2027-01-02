@@ -15,15 +15,18 @@ import (
 	"himmel/core/internal/guards"
 	approvalgrant "himmel/core/internal/guards/approval-grant-check"
 	autoapprove "himmel/core/internal/guards/auto-approve-safe-bash"
+	agentnative "himmel/core/internal/guards/block-agent-native-egress"
 	destructive "himmel/core/internal/guards/block-destructive-commands"
 	dockerprivesc "himmel/core/internal/guards/block-docker-privesc"
 	gitstash "himmel/core/internal/guards/block-git-stash"
+	graphify "himmel/core/internal/guards/block-graphify-egress"
 	infradestroy "himmel/core/internal/guards/block-infra-destroy"
 	readsecrets "himmel/core/internal/guards/block-read-secrets"
 	wholedisk "himmel/core/internal/guards/block-whole-disk-search"
 	maincheckout "himmel/core/internal/guards/block-write-into-main-checkout"
-	livesettings "himmel/core/internal/guards/blockeditlivesettings"
 	tokenoutput "himmel/core/internal/guards/detect-token-in-output"
+	peergate "himmel/core/internal/guards/peer-taint-gate"
+	peermark "himmel/core/internal/guards/peer-taint-mark"
 	phimark "himmel/core/internal/guards/phi-read-mark"
 	"himmel/core/internal/integrity"
 	"himmel/core/internal/shell"
@@ -51,21 +54,19 @@ var ports = portsOf(map[string]func(guards.Input, string) (guards.Decision, erro
 		a, err := autoapprove.Check(in)
 		return guards.Decision{Stdout: a.Stdout}, err
 	},
+	"block-agent-native-egress.sh":  plain(agentnative.Check),
 	"block-destructive-commands.sh": plain(destructive.Check),
 	"block-docker-privesc.sh":       plain(dockerprivesc.Check),
+	"block-graphify-egress.sh":      plain(graphify.Check),
 	"block-git-stash.sh":            plain(gitstash.Check),
 	"block-infra-destroy.sh":        plain(infradestroy.Check),
+	"peer-taint-gate.sh":            plain(peergate.Check),
+	"peer-taint-mark.sh":            plain(peermark.Check),
 	"phi-read-mark.sh":              plain(phimark.Check),
 	"block-read-secrets.sh":         plain(readsecrets.Check),
 	"block-whole-disk-search.sh":    plain(wholedisk.Check),
 	"detect-token-in-output.sh":     plain(tokenoutput.Check),
 
-	"block-edit-live-settings.sh": func(in guards.Input, _ string) (guards.Decision, error) {
-		if shell.LocaleFrom(in.Env).Unsure(string(in.Payload)) {
-			return guards.Decision{}, guards.ErrNoAnswer
-		}
-		return livesettings.Check(in, filepath.Dir(in.Script))
-	},
 	"block-write-into-main-checkout.sh": func(in guards.Input, _ string) (guards.Decision, error) {
 		res, err := maincheckout.Check(maincheckout.Input{JSON: in.Payload, Env: in.Env, Dir: in.Dir, Scripts: filepath.Dir(in.Script), Output: in.Output})
 		return guards.Decision{Refuse: res.Refuse, Message: res.Message}, err
@@ -95,7 +96,7 @@ type inGo struct {
 }
 
 // answerInGo asks the Go check in place of its bash file. It answers false
-// when the bash file has to run: no port, a file that is not the compared one,
+// when the bash file has to run: no port, a file whose code is not the compared one,
 // or guards.ErrNoAnswer. Nothing the check started runs on by then. The
 // member's time also pays for comparing its files.
 func (r *run) answerInGo(m *member, bound time.Duration) (out chain.Result, files []integrity.Identity, answered bool) {
@@ -110,6 +111,9 @@ func (r *run) answerInGo(m *member, bound time.Duration) (out chain.Result, file
 	stop := time.Now().Add(bound)
 	for _, f := range p.files {
 		id, same := r.record.Same(f.Path, f.Blob)
+		if !same {
+			id, same = r.record.SameCode(f.Path, f.Code, shell.CodeSum)
+		}
 		if !same {
 			countPorted(r.opts.Env, m.base, handedToBash)
 			return out, nil, false

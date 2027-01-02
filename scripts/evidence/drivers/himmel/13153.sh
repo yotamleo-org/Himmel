@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# evidence: AGENTS.md states the ROUTE and REASON launch rule without Claude slash syntax, gpt-prompting asks for a result-first report with its proof and a stop condition, and gemini-prompting drops the stale Hydrogen guard note, the dead line number and the retired Flash link while every Gemini claim it adds has a wording-sites row.
+# evidence: gpt-prompting asks for a result-first report with its proof and a stop condition, and gemini-prompting drops the stale Hydrogen guard note, the dead line number and the retired Flash link while every Gemini claim it adds has a wording-sites row.
 # verify: fix
 # mutate: scripts/models/wording-sites.json::"id": "gemini4-prompt-design-malformed-call"
-# not-shown: a live Codex or Antigravity thread reading these files, the subtree AGENTS.md pointers (unchanged), GEMINI.md (unchanged), and whether the vendor guidance itself is right (https://aistudio.google.com/docs/prompting-strategies)
+# not-shown: a live Codex or Antigravity thread reading these files, GEMINI.md (unchanged), and whether the vendor guidance itself is right (https://aistudio.google.com/docs/prompting-strategies)
 set -u
 
 bad=""
@@ -11,7 +11,6 @@ has() { grep -q -F -e "$2" "$1" 2>/dev/null && echo yes || echo no; }
 
 command -v jq >/dev/null 2>&1 || { echo "EVIDENCE-CLAIM fails: jq is missing"; exit 1; }
 
-agents=AGENTS.md
 cdir="scripts/codex/profile-skills"
 gpt="$cdir/skills/gpt-prompting/SKILL.md"
 gdir="scripts/t3/agy-skills/skills"
@@ -22,19 +21,13 @@ img="$gdir/references/antigravity-image-generator.md"
 sites="scripts/models/wording-sites.json"
 tick='`'
 
-echo "== 1. shared AGENTS.md"
-check route-line yes "$(has "$agents" "${tick}ROUTE: <kind>${tick}")"
-check reason-line yes "$(has "$agents" "${tick}REASON: <why>${tick}")"
-check no-slash-pr-check no "$(has "$agents" "${tick}/pr-check${tick}")"
-check local-tests-preapproved yes "$(has "$agents" "tests and read-only checks needs no approval")"
-
-echo "== 2. gpt-prompting"
+echo "== 1. gpt-prompting"
 check result-first yes "$(has "$gpt" "report the result first with its proof")"
 check no-short-output no "$(has "$gpt" "short structured output")"
 check stop-condition yes "$(has "$gpt" "${tick}Done when: ...${tick}")"
 check standalone-answer yes "$(has "$gpt" "stands on")"
 
-echo "== 3. gemini-prompting"
+echo "== 2. gemini-prompting"
 check no-hydrogen-leaf-note no "$(has "$img" "Hydrogen at ${tick}low${tick}")"
 check branch-guard-note yes "$(has "$img" "${tick}Workspace: branch${tick}")"
 check no-dead-line-number no "$(has "$g4" "antigravity-profiles.sh:780")"
@@ -43,7 +36,7 @@ check output-budget yes "$(has "$g4" "share one output budget")"
 check malformed-call yes "$(has "$g4" "MALFORMED_FUNCTION_CALL")"
 check no-cot-ask yes "$(has "$gskill" "Do not ask for step-by-step reasoning")"
 
-echo "== 4. wording-sites rows for the Gemini claims"
+echo "== 3. wording-sites rows for the Gemini claims"
 row() {
     local n file anchor
     n="$(jq --arg id "$1" '[.sites[] | select(.id == $id)] | length' "$sites")" || n=unreadable
@@ -59,7 +52,7 @@ row gemini4-prompt-design-helium-vendor "$g4"
 row gemini4-prompt-design-helium-minimal "$g4"
 row gemini-skill-already-thinks "$gskill"
 
-echo "== 5. model ids the Gemini guide names are current"
+echo "== 4. model ids the Gemini guide names are current"
 current="$(node scripts/lib/supported-models.cjs list --current)" || current=""
 stale=""
 seen=0

@@ -30,7 +30,10 @@ cat > "$work/bin/node" <<EOF
 if [ "\${1:-}" = --test ]; then
     shift
     case "\$*" in
-        *judge-call.test.mjs | *bulk-call.test.mjs) set -- --require "$work/home.cjs" --test --test-reporter=tap --test-name-pattern="a timed-out call is TIMEOUT" "\$@" ;;
+        *judge-call.test.mjs | *bulk-call.test.mjs)
+            set -o pipefail
+            "$real_node" --require "$work/home.cjs" --test --test-reporter=tap --test-reporter-destination=stdout --test-name-pattern="a timed-out call is TIMEOUT" "\$@" | sed '/^✔ .*-call\.test\.mjs /d'
+            exit ;;
         *) exit 0 ;;
     esac
 fi

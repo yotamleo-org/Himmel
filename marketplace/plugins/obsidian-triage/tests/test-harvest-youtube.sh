@@ -3,6 +3,7 @@
 # get its metadata + transcript from the cookieless Scrapling path DURING the
 # harvest batch, not be left as a thin-body partial.
 set -euo pipefail
+export HARVEST_PAGE_LOOK=off
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 tool="$here/../tools/harvest-clip-body-batch.py"
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/harvest-youtube.XXXXXX")" || exit 1; trap 'rm -rf "$tmp"' EXIT

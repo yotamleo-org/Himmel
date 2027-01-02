@@ -132,7 +132,7 @@ records. `scripts/hooks/guard-t3-thread-tools.sh` therefore refuses these three 
 |---|---|---|
 | `pull_request_create` | it pushes the thread's branch and opens the PR in one call, so no review marker is checked | push, `/pr-check`, then from the worktree root `bash scripts/lanes/worker-pr-open.sh <title-file> <body-file>` (a chief's worker) or `gh pr create` (any other session) |
 | `pull_request_review` | it submits a review outside himmel's routes | `gh pr review <pr> ...` |
-| `pull_request_merge` | it merges without the merge gates; `auto` merges at a later head and `stack` merges other PRs | a chief's worker does not merge: it sends READY and its chief merges the PR. A chief runs `bash scripts/handover/merge-on-green.sh <pr> --go <GO file>` from the worktree root. Any other session leaves the merge to the operator |
+| `pull_request_merge` | it merges without the merge gates; `auto` merges at a later head and `stack` merges other PRs | a chief's worker does not merge: it sends READY to its chief. GitHub merges a himmel change once its checks are green (`AGENTS.md`, step 6). Any other session leaves the merge to the operator |
 
 After a shell `gh pr create`, link the PR to the thread with `link_pull_request` and the PR's URL, in any thread.
 `watch_pull_request` also links, but it tells the thread to end its turn, so keep it for T3's own PR monitoring,
@@ -177,16 +177,6 @@ There is no `pull_request_get`, `pull_request_checks` or `pull_request_status` t
 
 `scripts/lint/check-t3-pr-tool-rules.sh` fails when this section is missing, names a PR tool outside the list of
 live T3 tools, or when the three missing names appear anywhere else in the docs or skills.
-
-## The steer hook
-
-`marketplace/plugins/himmel-ops/hooks/steer-t3-tool-calls.sh` (PreToolUse, plugin lane) refuses `t3_background_wait` when a `taskIds` entry is an Agent id (`a`
-plus at least sixteen hex digits), contains `placeholder` in any case, is blank, or is not a string. Any other form
-passes, since only these are known to fail. The deny names the right call: wait for the subagent's result message, or
-start the command with `run_in_background` and pass its id.
-
-It is a workflow nudge, so it fails **open**: no `jq` or input it cannot parse allows the call. It cannot see a
-finished task (rule 1). Bypass for one session: `T3_STEER_BYPASS=1` in the launching shell.
 
 ## Escalation policy
 

@@ -24,7 +24,9 @@ scripts/ci/test-run-shell-tests-retry.sh	long	88	over 5 seconds
 scripts/ci/test-run-shell-tests.sh	long	189	over 5 seconds
 scripts/ci/test-scan-scope.sh	run	2
 scripts/ci/test-suite-tiers.sh	long	88	over 5 seconds
-scripts/ci/test-tier-replay.sh	long	381	over 5 seconds
+scripts/ci/test-tier-replay.sh	long	60	over 5 seconds
+scripts/ci/test-tier-replay-b.sh	long	95	over 5 seconds
+scripts/ci/test-tier-replay-c.sh	long	135	over 5 seconds
 scripts/ci/test-timing-daily.sh	long	11	over 5 seconds
 scripts/cr/test-anchor-handoff.sh	run	1
 scripts/cr/test-cr-guarded-closure.sh	long	20	over 5 seconds
@@ -48,18 +50,25 @@ scripts/evidence/test-verify.sh	long	108	over 5 seconds
 scripts/handover/chief-kit/test-append-results.sh	long	48	over 5 seconds
 scripts/handover/chief-kit/test-chief-doc-one-read.sh	long	63	over 5 seconds
 scripts/handover/chief-kit/test-fleet-fill.sh	long	31	over 5 seconds
-scripts/handover/chief-kit/test-gen-briefs.sh	long	650	over 5 seconds
+scripts/handover/chief-kit/test-gen-briefs.sh	long	125	over 5 seconds
+scripts/handover/chief-kit/test-gen-briefs-b.sh	long	105	over 5 seconds
+scripts/handover/chief-kit/test-gen-briefs-c.sh	long	100	over 5 seconds
+scripts/handover/chief-kit/test-gen-briefs-d.sh	long	85	over 5 seconds
+scripts/handover/chief-kit/test-gen-briefs-e.sh	long	135	over 5 seconds
 scripts/handover/chief-kit/test-gh-read.sh	long	34	over 5 seconds
 scripts/handover/chief-kit/test-go.sh	long	78	over 5 seconds
 scripts/handover/chief-kit/test-go-b.sh	long	92	over 5 seconds
 scripts/handover/chief-kit/test-go-c.sh	long	97	over 5 seconds
 scripts/handover/chief-kit/test-go-d.sh	long	75	over 5 seconds
 scripts/handover/chief-kit/test-holds.sh	long	119	over 5 seconds
-scripts/handover/chief-kit/test-inbox-audit.sh	run	0
-scripts/handover/chief-kit/test-inbox-send.sh	run	2
 scripts/handover/chief-kit/test-judge-request-prep.sh	long	34	over 5 seconds
 scripts/handover/chief-kit/test-model-check-report.sh	long	19	over 5 seconds
-scripts/handover/chief-kit/test-next-dispatchable.sh	long	910	over 5 seconds
+scripts/handover/chief-kit/test-next-dispatchable.sh	long	135	over 5 seconds
+scripts/handover/chief-kit/test-next-dispatchable-b.sh	long	135	over 5 seconds
+scripts/handover/chief-kit/test-next-dispatchable-c.sh	long	165	over 5 seconds
+scripts/handover/chief-kit/test-next-dispatchable-d.sh	long	140	over 5 seconds
+scripts/handover/chief-kit/test-next-dispatchable-e.sh	long	120	over 5 seconds
+scripts/handover/chief-kit/test-next-dispatchable-f.sh	long	165	over 5 seconds
 scripts/handover/chief-kit/test-relay-batch.sh	long	143	over 5 seconds
 scripts/handover/chief-kit/test-status-drift-b.sh	long	67	over 5 seconds
 scripts/handover/chief-kit/test-status-drift.sh	long	78	over 5 seconds
@@ -104,7 +113,6 @@ scripts/lib/test-workflow-guards.sh	run	5
 scripts/lib/test-worktree-ceiling.sh	run	3
 scripts/lib/test-worktree-creators-seed.sh	run	1
 scripts/lint/test-check-state-db-writes.sh	long	173	over 5 seconds
-scripts/lint/test-check-swallowed-errors.sh	run	3
 scripts/lint/test-check-test-honesty.sh	long	46	over 5 seconds
 scripts/lint/test-shell-lint.sh	long	58	over 5 seconds
 scripts/luna/test-clip-relevance-cadence.sh	long	7	over 5 seconds

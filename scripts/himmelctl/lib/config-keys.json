@@ -3,7 +3,7 @@
   "keys": [
     { "name": "HANDOVER_DIR", "class": "config", "explanation": "Directory holding task handover state.", "effect": "Handover commands use this existing directory instead of repo-local handovers/." },
     { "name": "USER_SLUG", "class": "config", "explanation": "Your stable operator identifier.", "effect": "Names handover buckets and scratch directories." },
-    { "name": "LUNA_VAULT_PATH", "class": "config", "explanation": "Absolute path of your luna vault.", "effect": "Vault tools use this directory when no explicit vault is supplied." },
+    { "name": "LUNA_VAULT_PATH", "class": "config", "person": true, "explanation": "Absolute path of your luna vault.", "effect": "Vault tools use this directory when no explicit vault is supplied." },
     { "name": "LUNA_VAULT_AUTOCOMMIT", "class": "config", "explanation": "Local-only luna vault auto-commit switch (1 = on).", "effect": "When 1 and the vault has no git remote and no sync plugin, the vault-stall cadence commits quiet notes locally (hooks run, never pushed); leave unset to keep it off." },
     { "name": "HIMMEL_DOC_FRESHNESS", "class": "config", "project": true, "explanation": "Documentation freshness check switch.", "effect": "Controls whether documentation drift reminders run." },
     { "name": "HIMMEL_INITIATIVE", "class": "config", "explanation": "Comma-separated workflow steps to perform proactively.", "effect": "Enables named initiative steps, without bypassing their safety gates." },
@@ -79,8 +79,8 @@
         "options": [
           {
             "value": "on",
-            "label": "On",
-            "help": "Himmel checks every commit and pull request title."
+            "label": "Commits and pull requests",
+            "help": "Himmel checks every title."
           },
           {
             "value": "pull-requests",
@@ -126,8 +126,8 @@
     { "name": "TELEGRAM_GROUP_CHAT_ID", "class": "config", "explanation": "Telegram group that receives group notifications.", "effect": "Telegram hooks send group messages to this chat." },
     { "name": "TELEGRAM_ALERTS_CHAT_ID", "class": "config", "explanation": "Telegram group for security and station alerts: a negative Telegram group id; anything else goes to your DM.", "effect": "The bridge sends alert lines to this group; unset or invalid, they go to your DM. Routing reads himmel.conf.local and himmel.conf only, never the process environment or .env." },
     { "name": "TELEGRAM_STATUS_CHAT_ID", "class": "config", "explanation": "Telegram group for status reports: a negative Telegram group id; anything else goes to your DM.", "effect": "The bridge sends status lines to this group; unset or invalid, they go to your DM. Routing reads himmel.conf.local and himmel.conf only, never the process environment or .env." },
-    { "name": "FIRECRAWL_BASE_URL", "class": "config", "envOnly": true, "explanation": "Firecrawl server URL.", "effect": "Web fetches use this server; the API key stays in the secret store. Set it in .env or the process environment: no himmel.conf layer is read for it." },
-    { "name": "WHISPER_MODEL", "class": "config", "envOnly": true, "explanation": "Full path of the Whisper model file.", "effect": "Voice-note transcription loads this model instead of the default under ~/.himmel/whisper. Set it in the process environment of the Telegram poller, read once at its start: neither .env nor a himmel.conf layer is read for it." },
+    { "name": "FIRECRAWL_BASE_URL", "class": "config", "envOnly": true, "explanation": "Firecrawl server URL.", "effect": "Web fetches use this server; the API key stays in the secret store. Set it in .env or the process environment: no himmel.conf layer is read for it. egress.firecrawl_base_url in config.json goes before it." },
+    { "name": "WHISPER_MODEL", "class": "config", "explanation": "Full path of the Whisper model file.", "effect": "Voice-note transcription loads this model instead of the default under ~/.himmel/whisper. The Telegram poller reads it once at its start." },
     { "name": "CR_IMPL_FAMILY_SINCE", "class": "policy", "explanation": "UTC cutover date for cross-family review.", "effect": "A YYYY-MM-DD date enables family review for stamped branches and branches cut on or after that date. Operator-only: set the station policy by hand; the wizard never writes it." },
     { "name": "CR_REQUIRE_CROSS_MODEL", "class": "policy", "explanation": "Require a non-Claude reviewer.", "effect": "A true value refuses a Claude-only review panel. Operator-only: edit ~/.himmel/config.json policy by hand; the wizard never writes it." },
     { "name": "CR_FLOOR_FALLBACK", "class": "policy", "explanation": "Fallback when cross-model review cannot run.", "effect": "claude-only permits the Claude-only fallback. Operator-only: edit ~/.himmel/config.json policy by hand; the wizard never writes it." },
@@ -145,13 +145,12 @@
     { "path": "vm.mode", "protected": false, "owner": "scripts/config-ui/vm-config.ts", "kind": "schema", "explanation": "Where test VMs run: local, remote or none." },
     { "path": "vm.places", "protected": true, "owner": "scripts/lib/vm-places.sh", "kind": "schema", "explanation": "Where tests may run, in order: local-vm, ssh, google, boat or instabox. Not set keeps each program's own setting; an empty list rents nothing." },
     { "path": "vm.pool", "protected": true, "owner": "scripts/lib/vm-mode.sh", "kind": "schema", "explanation": "Clone pool: source VM, baseline snapshot, clone name prefix and how many clones." },
+    { "path": "vm.rentedMac", "protected": true, "owner": "scripts/vm/boat/boat-pool.sh", "kind": "schema", "explanation": "Rented Macs at InstaBox: your own Mac image and the most minutes in 24 hours. Not set rents no Mac." },
     { "path": "vm.registry", "protected": true, "owner": "scripts/lib/vmsdk.py", "kind": "schema", "explanation": "Extra test VMs, by name, with their OS and SSH port." },
     { "path": "vm.remote", "protected": true, "owner": "scripts/config-ui/vm-config.ts", "kind": "schema", "explanation": "SSH target, port and key of the remote VM host." },
     { "path": "jira.sectorField", "protected": false, "owner": "scripts/jira/src/commands/sector.ts", "kind": "schema", "explanation": "Jira custom field that holds the sector." },
     { "path": "jira.sectorAreas", "protected": true, "owner": "scripts/jira/src/commands/sector-areas.ts", "kind": "schema", "explanation": "Your own list of areas, once you change the recommended ones." },
     { "path": "reports", "protected": false, "owner": "scripts/himmelctl/lib/config-keys.json", "kind": "schema", "explanation": "Report day zone and shift cut rule." },
-    { "path": "overlays.lanes", "protected": false, "owner": "scripts/lanes/resolve.mjs", "kind": "record", "explanation": "Account-level lane overrides." },
-    { "path": "overlays.critics", "protected": true, "owner": "scripts/cr/critics-config.sh", "kind": "record", "explanation": "Account-level review critic overrides." },
     { "path": "policy", "protected": true, "owner": "scripts/lib/load-dotenv.sh", "kind": "upperScalars", "explanation": "Gate policy scalars." },
     { "path": "policy.FUNDED_MAX_PCT_CODEX", "protected": true, "owner": "scripts/lanes/funded-max-pct.mjs", "kind": "upperScalars", "explanation": "Used percent at which the Codex bank counts as spent, 1 to 100 (default 100)." },
     { "path": "policy.guards", "protected": true, "owner": "scripts/lib/policy.mjs", "kind": "registry", "explanation": "Mode of each registered guard." },
@@ -186,7 +185,7 @@
       "pages": [
         {
           "path": "clips.all",
-          "section": "Luna",
+          "section": "Links and clips",
           "item": "Clips",
           "title": "Save clips",
           "help": "These choices belong to the vault, so they also count for other projects that use the same one.",
@@ -208,7 +207,7 @@
         },
         {
           "path": "clips.browser",
-          "section": "Luna",
+          "section": "Links and clips",
           "item": "Clips",
           "title": "Clips from the browser",
           "options": [
@@ -229,7 +228,7 @@
         },
         {
           "path": "clips.telegram",
-          "section": "Luna",
+          "section": "Links and clips",
           "item": "Clips",
           "title": "Links sent to the bot",
           "options": [
@@ -250,7 +249,7 @@
         },
         {
           "path": "clips.x",
-          "section": "Luna",
+          "section": "Links and clips",
           "item": "Clips",
           "title": "Posts on X",
           "options": [
@@ -271,7 +270,7 @@
         },
         {
           "path": "clips.reddit",
-          "section": "Luna",
+          "section": "Links and clips",
           "item": "Clips",
           "title": "Reddit",
           "options": [
@@ -292,7 +291,7 @@
         },
         {
           "path": "clips.repos",
-          "section": "Luna",
+          "section": "Links and clips",
           "item": "Clips",
           "title": "GitHub",
           "options": [
@@ -313,7 +312,7 @@
         },
         {
           "path": "clips.form.page",
-          "section": "Luna",
+          "section": "Links and clips",
           "item": "Form of a note",
           "title": "A note of a page",
           "explanation": "Your own form for the note of a page that the Telegram bot saves. Unset means Himmel's own form.",
@@ -323,7 +322,7 @@
         },
         {
           "path": "clips.form.x",
-          "section": "Luna",
+          "section": "Links and clips",
           "item": "Form of a note",
           "title": "A note of a post on X",
           "explanation": "Your own form for the note of a post on X that the Telegram bot saves. Unset means Himmel's own form.",
@@ -333,7 +332,7 @@
         },
         {
           "path": "clips.form.reddit",
-          "section": "Luna",
+          "section": "Links and clips",
           "item": "Form of a note",
           "title": "A note of a post on Reddit",
           "explanation": "Your own form for the note of a post on Reddit that the Telegram bot saves. Unset means Himmel's own form.",
@@ -343,7 +342,7 @@
         },
         {
           "path": "clips.form.repos",
-          "section": "Luna",
+          "section": "Links and clips",
           "item": "Form of a note",
           "title": "A note of a code project",
           "explanation": "Your own form for the note of a code project on GitHub that the Telegram bot saves. Unset means Himmel's own form.",

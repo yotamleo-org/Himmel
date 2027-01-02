@@ -16,6 +16,7 @@ setting, but never looser.
 | Layer | File | Owner | Tracked? | Holds |
 |---|---|---|---|---|
 | Project override | `<repo>/.himmel/project.conf` | the repo's maintainers (a hook refuses agent writes) | yes, in the adopted repo | project-scope behaviour keys (never station paths or identity), and gate-policy keys that may only tighten |
+| One person in one project | `<repo>/.himmel/project.conf.local` | you, on this machine (the same hook refuses agent writes) | never; a tracked copy is ignored with a line on stderr | the project-scope behaviour keys and `LUNA_VAULT_PATH`; no gate-policy keys |
 | Secrets | the OS keyring through `scripts/lib/himmel-secrets`, then legacy `<primary checkout>/.env` | operator | never (gitignored, unreadable to agents) | API tokens, passwords, credentials, and the keys not yet classified (below) |
 | Behaviour config | `~/.himmel/himmel.conf` | operator, reviewable | yes on a luna install (a link to `<vault>/.himmel/himmel.conf`); a plain file otherwise | non-secret knobs: `HANDOVER_DIR`, `CR_PROFILE`, `HIMMEL_INITIATIVE`, … |
 | Station profile | `<vault>/.himmel/profiles/<name>.conf`, found beside the link target of `~/.himmel/himmel.conf` | operator, reviewable | yes, in the vault | the same behaviour keys, for one named station; `himmel.conf` is the DEFAULT profile |
@@ -36,12 +37,13 @@ every session (fleet manifest, queue locks, ledgers) is state, not config.
 Behaviour keys, read by `load_dotenv` in `scripts/lib/load-dotenv.sh`:
 
 1. the process environment (a non-empty value)
-2. `<repo>/.himmel/project.conf`, project-scope keys only
-3. `~/.himmel/himmel.conf.local`
-4. the active station profile (next section), when one is named
-5. `~/.himmel/himmel.conf`, the DEFAULT profile
-6. legacy `.env`, with a `DEPRECATED` notice on stderr
-7. the consumer's own default
+2. `<repo>/.himmel/project.conf.local`, project-scope keys and `LUNA_VAULT_PATH`
+3. `<repo>/.himmel/project.conf`, project-scope keys only
+4. `~/.himmel/himmel.conf.local`
+5. the active station profile (next section), when one is named
+6. `~/.himmel/himmel.conf`, the DEFAULT profile
+7. legacy `.env`, with a `DEPRECATED` notice on stderr
+8. the consumer's own default
 
 Gate-policy keys, read by `load_policy` in `scripts/lib/load-dotenv.sh`:
 
@@ -390,8 +392,8 @@ add a new one to `stationSecrets` first. Then:
    that key ahead of the stored item: settle that layer first.
 3. Delete from `.env` exactly the lines import-env printed as `stored`, and
    nothing else. Until you do, each secret is still in plain text on disk.
-   A line it skipped stays: `JIRA_BASE_URL`, `FIRECRAWL_BASE_URL` and
-   `WHISPER_MODEL` stay in `.env` for good (nothing else reads them). The
+   A line it skipped stays: `FIRECRAWL_BASE_URL` stays in `.env` for good
+   (no `himmel.conf` layer serves it). The
    others stay until they move to `~/.himmel`: a config key, or
    `HIMMEL_FLEET_CAP`, which is gate policy and belongs in `config.json`
    `.policy` (see the gate policy list below). A legacy `.env` cap still
@@ -511,8 +513,11 @@ works, remove its legacy `.env` line to clear C74's warning.
 No hook list starts a guard for agent writes to `himmel.conf`, `.local` and
 station profiles today; `block-himmel-config-writes.sh` stays in the repository
 for that. Only trust operator-controlled station config.
-`FIRECRAWL_BASE_URL` and `WHISPER_MODEL` remain env-only: their readers do not
-serve them from config, so migration and the wizard keep them in `.env`.
+`WHISPER_MODEL` is served the same way, without project config.
+`FIRECRAWL_BASE_URL` remains env-only, so migration and the wizard keep it in
+`.env`. The protected `egress.firecrawl_base_url` in `config.json` goes before
+it. When that setting cannot be read or is no `https` address, Firecrawl is not
+asked at all, so the key never goes to another server than the one set.
 
 The registry is `_himmel_key_class` in `scripts/lib/load-dotenv.sh`. A key
 moves from secret to config only by editing that list in a reviewed PR.

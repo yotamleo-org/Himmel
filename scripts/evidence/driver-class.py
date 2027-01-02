@@ -25,7 +25,7 @@ def safe(value):
     return any(r.search(path) for r in rules)
 
 
-for driver in sorted(glob.glob('scripts/evidence/drivers/*/*.sh', root_dir=root)):
+for driver in sorted(x[len(root) + 1:] for x in glob.glob(glob.escape(root) + '/scripts/evidence/drivers/*/*.sh')):
     text = open(root + '/' + driver, encoding='utf-8', errors='replace').read()
     broken = re.findall(r'^# mutate:[ \t]*([^\r\n]*)', text, re.M)
     if not broken:

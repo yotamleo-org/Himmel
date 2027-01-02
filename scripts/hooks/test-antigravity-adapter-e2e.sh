@@ -1220,7 +1220,7 @@ assert_deny "D7 the list behind a symlinked claude-glm, edited at its target" "s
 assert_deny "D7 run_command rm .salus in the vault" "self-protect" "$(make_pre run_command "$(cmd_args 'rm .salus')" "$SALUS_VAULT")"
 assert_deny "D7 run_command mv ~/.config/claude-glm ~/old" "self-protect" "$(make_pre run_command "$(cmd_args 'mv ~/.config/claude-glm ~/old')")"
 
-inbox_cmd='bash scripts/handover/chief-kit/inbox-send.sh chief "Handoff / next steps"'
+inbox_cmd='bash scripts/handover/chief-kit/append-results.sh chief "Handoff / next steps"'
 assert_pass "D8 inbox send with a slash in its message" \
     "$(make_pre run_command "$(cmd_args "$inbox_cmd")")" HOME="$HD7"
 assert_deny "D8 a configured scope directory at / still matches by name" '(/;' \

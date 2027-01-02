@@ -304,7 +304,7 @@ else
     }
     const big = new Set(["crit", "critical", "imp", "important"]);
     if ([...sev].some(([k, s]) => big.has(s) && verdict.get(k) !== "deferred" && verdict.get(k) !== "disproved")) process.stdout.write("standing");
-    ' 2>/dev/null)"  # swallow-ok: a failed ledger read leaves standing empty, which refuses (16)
+    ' 2>/dev/null)"
         [ "$standing" = standing ] || fail 16 "a judge GO record buys no round past 3 unless the previous head ${prev:-?} has a standing Critical or Important finding (a clean or suggestions-only head gets none); a judge NO-GO record or a recorded operator ruling (a record named 'operator') does"
     fi
 

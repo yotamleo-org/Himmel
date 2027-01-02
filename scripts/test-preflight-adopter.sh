@@ -169,6 +169,26 @@ grepq "$out" 'HIMMEL_ROOT not set' || fail "F2: missing HIMMEL_ROOT-unset WARN t
 grepq "$out" 'rc=1' || fail "F2: preflight_check_jira_dist should return 1 when HIMMEL_ROOT unset (got: $out)"
 echo "ok: preflight_check_jira_dist WARNs + returns 1 when HIMMEL_ROOT is unset (F2)"
 
+mac="$work/mac"; mkdir -p "$mac/bin" "$mac/apple/usr/bin"
+printf '#!/bin/sh\necho Darwin\n' > "$mac/bin/uname"
+cat > "$mac/bin/xcode-select" <<'E'
+#!/bin/sh
+[ -n "$APPLE" ] && echo "$APPLE"
+E
+chmod +x "$mac/bin/uname" "$mac/bin/xcode-select"
+for _tool in git python3; do ln -s "/usr/bin/$_tool" "$mac/apple/usr/bin/$_tool"; done
+have() { PATH="$mac/bin:/usr/bin:/bin" APPLE="$1" bash -c '. "$1"; preflight_have "$2"' _ "$lib" "$2"; }
+for _tool in git python3; do
+  for _folder in "" "$mac/gone"; do
+    if have "$_folder" "$_tool"; then fail "a Mac without Apple's tools (folder '$_folder'): $_tool must count as missing"; fi
+  done
+  have "$mac/apple" "$_tool" || fail "a Mac with Apple's tools: $_tool must count as there"
+done
+have "" bash || fail "a Mac without Apple's tools: bash must count as there"
+printf '#!/bin/sh\nexit 0\n' > "$mac/bin/git"; chmod +x "$mac/bin/git"
+have "" git || fail "a Mac with a git of its own: it must count as there"
+echo "ok: Apple's git and python3 count only with Apple's developer tools"
+
 if [ "${PREFLIGHT_SUITE_INNER:-}" != 1 ]; then
   # shellcheck source=lib/git-clean.sh
   # shellcheck disable=SC1091

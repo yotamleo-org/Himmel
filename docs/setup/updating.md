@@ -512,7 +512,9 @@ from a non-`@himmel` marketplace; the report prints the
 standalone with `bash scripts/himmel-update.sh --plugins-check`), a lean
 plugin-set reconcile, a **retired-plugin
 removal** (`scripts/machine-setup/remove-retired-plugin.sh`: `himmel-bus@himmel` goes without a
-question, its message log stays; silent when the retired
+question, its message log stays; the three design guides `popular-web-designs`, `design-md` and
+`hermes-artifact-design` go without a question, unless your user settings switch them on: then it
+asks `Remove now? [y/N]` with the default being keep (a guide switched on for one project only goes too); silent when the retired
 response-compression plugin is absent; on a TTY it asks `Remove now? [Y/n]`
 with the default being remove; a non-interactive run prints the advisory and
 the two manual commands and removes nothing; for the two
@@ -525,7 +527,8 @@ installer-drift pass and the T3 provider sync. The list in
 
 Writing a scheduled job stops after 60 seconds without an answer, so an update
 does not stand still at the macOS permission question; the crontab entry stays as
-it was.
+it was. If that happens to the hourly `HIMMEL-TmpReap` job, the update shows it as
+`skipped`, goes on, and tries again next time.
 
 ### Which plugins an update calls
 
@@ -988,7 +991,8 @@ unconditional rather than drift-driven:
 `fast_checks`, `telegram`, `afk_helper`, `agy_profiles`, `harness_links`, `tmp_reap`) without
 walking the chain, for the one thing that did not land. `t3_providers` makes every launch profile a T3 Code provider
 instance (`docs/internals/t3-provider-instances.md`); it also runs near the end
-of a full update, and skips with one line when T3 is not installed. A profile with a
+of a full update, and skips with one line when T3 is not installed, or when Himmel is
+installed in projects only and T3 Code has none of its entries yet; `--only t3_providers` adds them then. A profile with a
 working T3 session keeps its old entry and the others are written. The row then reads `waiting` and names both groups,
 with the command that applies the rest now.
 

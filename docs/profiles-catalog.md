@@ -36,7 +36,7 @@ A route's model column is its resolved class (leaf, standard, deep, top); severa
 | design-diagram | launch | - | - | enable: diagram-design@himmel, archify@himmel, builder-visual@himmel; deny: - | - | default | `claude --settings "$(bash scripts/lanes/profile-settings.sh design-diagram)"` |
 | design-imagegen | launch | - | - | enable: taste-skill-core@himmel, ai-image-prompts@himmel, higgsfield-skills@himmel, higgsfield-prompting@himmel; deny: - | - | default | `claude --settings "$(bash scripts/lanes/profile-settings.sh design-imagegen)"` |
 | design-motion | launch | - | - | enable: emilkowalski-skills@himmel, animejs-skills@himmel, gsap-skills@himmel, lottie-motion-design@himmel, motion-lexicon@himmel, playground@claude-plugins-official; deny: - | - | default | `claude --settings "$(bash scripts/lanes/profile-settings.sh design-motion)"` |
-| design-reference | launch | - | - | enable: taste-skill-core@himmel, design-dna@himmel, anydesign@himmel, popular-web-designs@himmel, design-md@himmel, hermes-artifact-design@himmel, anthropic-design-skills@himmel; deny: - | - | default | `claude --settings "$(bash scripts/lanes/profile-settings.sh design-reference)"` |
+| design-reference | launch | - | - | enable: taste-skill-core@himmel, design-dna@himmel, anydesign@himmel, anthropic-design-skills@himmel; deny: - | - | default | `claude --settings "$(bash scripts/lanes/profile-settings.sh design-reference)"` |
 | design-slides | launch | - | - | enable: frontend-slides@himmel; deny: - | - | default | `claude --settings "$(bash scripts/lanes/profile-settings.sh design-slides)"` |
 | design-trial | launch | - | - | enable: hallmark@himmel; deny: - | - | default | `claude --settings "$(bash scripts/lanes/profile-settings.sh design-trial)"` |
 | lane-content | launch | - | - | enable: obsidian-triage@himmel; deny: - | - | gate-allow | `claude --settings "$(bash scripts/lanes/profile-settings.sh lane-content)"` |
@@ -140,23 +140,11 @@ UI-only instances are for UI/UX and visual or creative work, not for Minerva spe
 | `codex` | Codex | - | no | Built-in plain Codex default (code builds, Minerva specs/plans, critics & research) |
 | `antigravity` | Antigravity | - | no | Built-in bare Antigravity login seed (use antigravity_worker for builds/Minerva/critics) |
 | `claudeAgent_auditor` | Claude | auditor | no | Read-only codebase and security auditor |
-| `claudeAgent_bare` | Claude | bare | no | Minimal floor-only Claude session |
 | `claudeAgent_chief` | Claude | chief | no | Fleet workflow chief |
-| `claudeAgent_chief-relay` | Claude | chief-relay | no | Headed chief bus relay |
-| `claudeAgent_code` | Claude | code | no | Interactive coding kit add-on |
 | `claudeAgent_code-ui` | Claude | code-ui | no | Playwright browser MCP add-on |
 | `claudeAgent_console-judge` | Claude | console-judge | no | Read-only PR judge & trust reviewer |
 | `claudeAgent_creative` | Claude | creative | yes | Art director: imagery, motion, 3D, diagrams & slides — NOT Minerva specs |
 | `claudeAgent_design` | Claude | design | yes | UI/UX & visual frontend only — NOT Minerva software specs |
-| `claudeAgent_design-3d` | Claude | design-3d | yes | Three.js & React Three Fiber 3D add-on — NOT Minerva specs |
-| `claudeAgent_design-a11y` | Claude | design-a11y | yes | Platform accessibility & UI polish add-on — NOT Minerva specs |
-| `claudeAgent_design-diagram` | Claude | design-diagram | yes | Visual diagramming add-on — NOT Minerva specs |
-| `claudeAgent_design-imagegen` | Claude | design-imagegen | yes | Higgsfield & AI image/video generation add-on — NOT Minerva specs |
-| `claudeAgent_design-motion` | Claude | design-motion | yes | UI motion & animation add-on (GSAP, Lottie, Emil) — NOT Minerva specs |
-| `claudeAgent_design-reference` | Claude | design-reference | yes | UI reference & taste exploration add-on — NOT Minerva specs |
-| `claudeAgent_design-slides` | Claude | design-slides | yes | HTML slide deck add-on — NOT Minerva specs |
-| `claudeAgent_design-trial` | Claude | design-trial | yes | Experimental UI hallmark trial add-on — NOT Minerva specs |
-| `claudeAgent_lane-content` | Claude | lane-content | no | Vault & content lane worker |
 | `claudeAgent_lane-impl` | Claude | lane-impl | no | Dispatched lane implementation worker |
 | `claudeAgent_lane-review` | Claude | lane-review | no | Code review & critic worker |
 | `claudeAgent_maintainer-hooks` | Claude | maintainer-hooks | no | maintainer-hooks, operator only |
@@ -170,13 +158,10 @@ UI-only instances are for UI/UX and visual or creative work, not for Minerva spe
 | `claudeAgent_worker-impl` | Claude | worker-impl | no | Code builds, bugfixes & test suites |
 | `claudeAgent_worker-vm` | Claude | worker-vm | no | Test-VM & infrastructure verification builds |
 | `antigravity_chief` | Antigravity | chief | no | Fleet workflow chief (operator-started only) |
-| `antigravity_code-ui` | Antigravity | code-ui | no | Playwright browser MCP add-on |
 | `antigravity_creative` | Antigravity | creative | yes | Art director: 3D, motion, Remotion video & slides — NOT Minerva specs |
 | `antigravity_design` | Antigravity | design | yes | UI/UX, web, brand & visual design only — NOT Minerva specs |
 | `antigravity_worker` | Antigravity | worker | no | Code builds, Minerva software specs/plans, critics & research |
-| `antigravity_worker-bus` | Antigravity | worker-bus | no | Code builds, an older name for worker-impl |
-| `antigravity_worker-e2e` | Antigravity | worker-e2e | no | Headless browser & E2E verification builds |
 | `codex_creative` | Codex | creative | yes | Art director: 3D, motion, Remotion video & slides — NOT Minerva specs (use plain Codex) |
 | `codex_design` | Codex | design | yes | UI/UX, web, brand & visual design only — NOT Minerva specs (use plain Codex) |
 
-Profiles with no T3 entry of their own: `claudeAgent_operator`, `claudeAgent_worker-bus` (use `claudeAgent_worker-impl`), `claudeAgent_worker-docs` (use `claudeAgent_worker-impl`), `claudeAgent_worker-eval` (use `claudeAgent_worker-impl`), `claudeAgent_worker-gcp` (use `claudeAgent_worker-impl`), `antigravity_design-a11y`, `antigravity_design-reference`, `antigravity_design-trial`, `antigravity_lane-content` (use `antigravity_worker`), `antigravity_lane-impl` (use `antigravity_worker`), `antigravity_worker-docs` (use `antigravity_worker-bus`), `antigravity_worker-eval` (use `antigravity_worker-bus`), `antigravity_worker-gcp` (use `antigravity_worker-bus`), `antigravity_worker-vm` (use `antigravity_worker-bus`), `codex_auditor`, `codex_code-ui`, `codex_design-a11y`, `codex_design-reference`, `codex_design-trial`, `codex_lane-content`, `codex_lane-impl`, `codex_lane-review`, `codex_worker-bus`, `codex_worker-docs`, `codex_worker-e2e`, `codex_worker-eval`, `codex_worker-gcp`, `codex_worker-impl`, `codex_worker-vm`.
+Profiles with no T3 entry of their own: `claudeAgent_bare`, `claudeAgent_chief-relay`, `claudeAgent_code`, `claudeAgent_design-3d`, `claudeAgent_design-a11y`, `claudeAgent_design-diagram`, `claudeAgent_design-imagegen`, `claudeAgent_design-motion`, `claudeAgent_design-reference`, `claudeAgent_design-slides`, `claudeAgent_design-trial`, `claudeAgent_lane-content`, `claudeAgent_operator`, `claudeAgent_worker-bus` (use `claudeAgent_worker-impl`), `claudeAgent_worker-docs` (use `claudeAgent_worker-impl`), `claudeAgent_worker-eval` (use `claudeAgent_worker-impl`), `claudeAgent_worker-gcp` (use `claudeAgent_worker-impl`), `antigravity_code-ui` (use `antigravity_worker`), `antigravity_design-a11y`, `antigravity_design-reference`, `antigravity_design-trial`, `antigravity_lane-content` (use `antigravity_worker`), `antigravity_lane-impl` (use `antigravity_worker`), `antigravity_worker-bus` (use `antigravity_worker`), `antigravity_worker-docs` (use `antigravity_worker`), `antigravity_worker-e2e` (use `antigravity_worker`), `antigravity_worker-eval` (use `antigravity_worker`), `antigravity_worker-gcp` (use `antigravity_worker`), `antigravity_worker-vm` (use `antigravity_worker`), `codex_auditor`, `codex_code-ui`, `codex_design-a11y`, `codex_design-reference`, `codex_design-trial`, `codex_lane-content`, `codex_lane-impl`, `codex_lane-review`, `codex_worker-bus`, `codex_worker-docs`, `codex_worker-e2e`, `codex_worker-eval`, `codex_worker-gcp`, `codex_worker-impl`, `codex_worker-vm`.

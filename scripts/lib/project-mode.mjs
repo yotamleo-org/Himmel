@@ -6,7 +6,6 @@ import { fileURLToPath } from 'node:url';
 
 const PHASES = {
   github: 'LIVE PR-OPEN CI READY GO MERGED WRAPPED',
-  bitbucket: 'LIVE PR-OPEN CI READY GO MERGED WRAPPED',
   'local-git': 'LIVE READY GO MERGED WRAPPED',
   none: 'LIVE READY WRAPPED',
 };
@@ -50,9 +49,8 @@ function detectForge(o, quiet) {
   const origin = git(['remote', 'get-url', 'origin'], o);
   const host = originHost(origin);
   if (host === 'github.com' || host.endsWith('.github.com')) return 'github';
-  if (host === 'bitbucket.org' || host.endsWith('.bitbucket.org')) return 'bitbucket';
   if (origin && !quiet) {
-    process.stderr.write(`project-mode: origin (${origin}) is neither github.com nor bitbucket.org — forge is local-git (set FORGE or git config himmel.forge to choose)\n`);
+    process.stderr.write(`project-mode: origin (${host || 'no host'}) is not on github.com — forge is local-git (set FORGE or git config himmel.forge to choose)\n`);
   }
   return 'local-git';
 }
@@ -77,29 +75,30 @@ export function projectModeTracker(o) {
 
 export function projectModeForge(o = {}) {
   const forGuard = Boolean(o.forGuard);
-  const quiet = Boolean(o.quiet);
+  let quiet = Boolean(o.quiet);
   o = opts(o);
   if (forGuard) return detectForge(o, true);
-  let f = o.env.FORGE || '';
+  const configured = git(['config', '--get', 'himmel.forge'], o);
+  if (!quiet && [o.env.FORGE, configured].includes('bitbucket')) {
+    process.stderr.write('Himmel no longer works with Bitbucket and ignores this setting. To stop this line, remove FORGE=bitbucket or run git config --unset himmel.forge (with --global if it is set for all projects).\n');
+    quiet = true;
+  }
+  let f = o.env.FORGE === 'bitbucket' ? '' : o.env.FORGE || '';
   let src = 'FORGE';
   if (f) {
-    if (!['github', 'bitbucket', 'local-git', 'none'].includes(f)) {
-      throw refuse(`invalid FORGE='${f}' (expected github|bitbucket|local-git|none)`);
+    if (!['github', 'local-git', 'none'].includes(f)) {
+      throw refuse(`invalid FORGE='${f}' (expected github|local-git|none)`);
     }
   } else {
-    f = git(['config', '--get', 'himmel.forge'], o);
+    f = configured;
     src = 'git config himmel.forge';
-    if (!f) return detectForge(o, quiet);
-    if (!['github', 'bitbucket', 'local-git'].includes(f)) {
-      throw refuse(`invalid ${src}='${f}' (expected github|bitbucket|local-git)`);
+    if (!f || f === 'bitbucket') return detectForge(o, quiet);
+    if (!['github', 'local-git'].includes(f)) {
+      throw refuse(`invalid ${src}='${f}' (expected github|local-git)`);
     }
   }
-  if (f === 'local-git') {
-    const detected = detectForge(o, true);
-    if (detected === 'github' || detected === 'bitbucket') {
-      const host = detected === 'github' ? 'github.com' : 'bitbucket.org';
-      throw refuse(`${src}=local-git refused — origin is ${host}; local-git is never selected on a hosted origin (I8)`);
-    }
+  if (f === 'local-git' && detectForge(o, true) === 'github') {
+    throw refuse(`${src}=local-git refused — origin is github.com; local-git is never selected on a hosted origin (I8)`);
   }
   return f;
 }

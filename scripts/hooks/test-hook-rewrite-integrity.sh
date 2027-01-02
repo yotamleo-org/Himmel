@@ -1432,6 +1432,15 @@ const lockDir = `${recordPath}.lock`;
 const ownerFile = path.join(lockDir, 'owner');
 const other = `pid=${process.ppid}\npid_namespace=posix\nstart_time=\n`;
 
+if (['fresh', 'old', 'half', 'signed'].includes(mode)) fs.mkdirSync(lockDir);
+if (mode === 'half') fs.writeFileSync(ownerFile, 'half');
+if (['old', 'half', 'signed'].includes(mode)) fs.utimesSync(lockDir, 1, 1);
+const realRmdir = fs.rmdirSync;
+fs.rmdirSync = (dir, ...rest) => {
+  if (mode === 'signed' && String(dir) === lockDir) fs.writeFileSync(ownerFile, other);
+  return realRmdir(dir, ...rest);
+};
+
 const realMkdir = fs.mkdirSync;
 let met = false;
 fs.mkdirSync = (dir, ...rest) => {
@@ -1456,7 +1465,7 @@ fs.closeSync = (fd) => {
 };
 const got = mod.acquireRecordLock(recordPath);
 const owner = fs.existsSync(ownerFile) ? fs.readFileSync(ownerFile, 'utf8') : '';
-const holder = owner === other ? 'other' : owner.startsWith(`pid=${process.pid}\n`) ? 'me' : fs.existsSync(lockDir) ? 'an empty folder' : 'nobody';
+const holder = owner === other ? 'other' : owner.startsWith(`pid=${process.pid}\n`) ? 'me' : owner || (fs.existsSync(lockDir) ? 'an empty folder' : 'nobody');
 console.log(`met=${met} got=${got !== null} holder=${holder}`);
 DRV30B
 while IFS='|' read -r mode30 want30 label30; do
@@ -1468,6 +1477,10 @@ claimed|met=true got=false holder=other|a caller whose mkdir let two in keeps th
 full|met=true got=false holder=other|a failed open never removes the lock that the other caller signed just then
 unclosed|met=true got=false holder=nobody|a lock whose owner file fails to close is taken down again
 gone|met=true got=true holder=me|a lock folder that the other caller took away again is made anew
+fresh|met=false got=false holder=an empty folder|a lock folder made just now and not signed yet stays
+old|met=true got=true holder=me|an old lock folder without an owner is left over and is taken
+half|met=false got=false holder=half|an old lock folder that is not empty is never taken
+signed|met=false got=false holder=other|a left over folder that the other caller signs just then is the other caller's
 ROWS30B
 
 R31D="$T/r31"

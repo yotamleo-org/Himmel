@@ -261,7 +261,7 @@ judge_call() {
   esac
   schema="$(jq -c ".$kind" "$HERE/judge-claims-schema.json")" || return 1
   case "$lane" in openai-api|gemini-api) judge_call_api "$packet" "$out" "$err" "$model" "$budget" "$effort" "$lane" "$schema"; return ;; esac
-  jdir="$(mktemp -d "$scratch/.lq-judge.XXXXXX")" || return 1  # prim-ok: the dir is made under $scratch (the checkout root for the openrouter lane), but tmpdir roots only at TMPDIR
+  jdir="$(mktemp -d "$scratch/.lq-judge.XXXXXX")" || return 1
   (
     cd "$jdir" || exit 1
     native_auth_pin_env

@@ -165,10 +165,10 @@ Every himmel profile instance is a worker unless its profile is exempt. A worker
 `HIMMEL_CONSOLE_LEG`: `t3` on `claudeAgent` and `codex`, `1` on `antigravity`.
 
 - **What it does.** The GO writer, `merge-on-green.sh`, the merge hook and the grant scripts treat a thread with any
-  `HIMMEL_CONSOLE_LEG` value as a worker. The worker write fence, the station load guard,
+  `HIMMEL_CONSOLE_LEG` value as a worker. The station load guard,
   `jira release operator` and `stop-worker-processes.sh` also read `t3`.
   The value is `t3` and not `1` because about twelve hooks for unattended headed workers read exactly `1`; they stay off.
-- **Not `HIMMEL_WORKER=1`.** The fence is registered to fail closed on it when its script is missing, so a worker thread
+- **Not `HIMMEL_WORKER=1`.** Older hook lists fail closed on it when a check's script is missing, so a worker thread
   in the vault would lose every shell call.
 - **Which instances.** The profile is the settings file named in `launchArgs`, the old folder under `codex-profiles` in
   `homePath`, and the part of the id after `claudeAgent_` or `codex_`; case does not matter. A new profile is a worker by default. Built-in `claudeAgent` and `codex`, ids of other drivers and hand-made
@@ -223,8 +223,7 @@ the Claude entries go ahead.
   workflow guards in any folder, scratch and non-himmel projects included. Bare `antigravity`,
   `antigravity_design` and `antigravity_creative` run them only inside himmel or luna, a worktree of himmel,
   or a repo that wires the himmel hooks. A T3 project's `defaultModelSelection` is null until set, so it
-  inherits the last instance used. Pin a non-himmel project (`No project`, `station-ops`) to `antigravity`,
-  or to `claudeAgent_bare` (the Claude counterpart; this script does not create it).
+  inherits the last instance used. Pin a non-himmel project (`No project`, `station-ops`) to `antigravity`.
 - **`--only <id>`** (repeatable) adds or edits only the named ids and leaves every other entry and key
   byte-identical. The operator uses it to provision `antigravity_chief` before the merge without marking the
   bare `antigravity` instance.
@@ -384,8 +383,8 @@ link path named on stderr, nothing written): the script fails closed rather than
 replace the link, so point `--settings-file` at the real file. `himmel-update`'s
 `t3_providers` step runs the script with `T3_PI_RESOLVER`, `T3_PI_PROFILES` and
 `T3_PI_EMPTY_OK` unset, so those three, exported in the caller's shell, never reach the live sync.
-Every other variable in the table below is refused there when it holds any other value. The live T3 settings file is fenced by `block-edit-live-settings`, so
-an agent applies it only through the update step:
+Every other variable in the table below is refused there when it holds any other value. An agent applies it only
+through the update step:
 
 ```bash
 bash scripts/himmel-update.sh --only t3_providers

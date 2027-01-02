@@ -38,7 +38,7 @@
 # listed series: a join takes no slot).
 #
 # --top and the RESUME rows: the worker-less In Progress / In Review / IN CI rows (RESUME and MERGED-NOT-CLOSED) go
-# first, but at most half of --top (rounded up); the fresh rows (LOCAL, LOCAL?, DESIGN) follow while slots are
+# first, but at most half of --top (rounded up); the fresh rows (LOCAL, LOCAL?) follow while slots are
 # left; the RESUME rows the cap skipped (the backfill) fill what the fresh rows leave, so a listing keeps its row
 # count. The band does not move these build RESUME rows past fresh rows. A proof row (a RESUME row that writes nothing
 # and whose only open item is a dated proof) takes none of those slots: proof rows print after them, in rank order, up
@@ -118,7 +118,7 @@
 # ends exactly one path on main.
 # A path a text only cites holds nothing: a clause of prior work (`Follow-up of`, `PR 5 carries`, `Prior art:`), a `no change`
 # remark, a `Read-only inputs:` clause or a trust-list reason (`is in ci-trust-paths.txt`), unless an edit or defect word sits in it or the
-# clause after it. The core gate still gets the paths the old reading held (core_paths), so a ticket that only cites a core file stays gated.
+# clause after it.
 # A list item headed by a path (`1. scripts/x.sh: install ...`) writes that path, so a later `run x.sh` line does not make it a read.
 # A path a text only runs (`run`, `bash <path>`) holds nothing, unless a line naming it edits it or reports it broken. A ticket with no path and no such statement is listed like any other, with `files=?`
 # (its scope is unknown: no `proof` field, no overlap), and --why prints `# scope <KEY> unknown` for it. --why also prints `# scope <KEY> <source>: <paths> reads=<paths>`
@@ -130,13 +130,6 @@
 # `# overlap <KEY> <file> with <holder>` follows it (`live worker <N>`, `held list`, `open PR <n>`, `series <sid>`, `listed <KEY>`),
 # so the chief sees the shared file and the merge-forward duty covers the conflict.
 # A DISPOSITION ... BLOCKED-BY comment hides nothing here: stuck-scan.sh re-checks it.
-#
-# DESIGN rows (always on):
-# the built jira CLI (`release core-check`, then `release spec-check` for the core keys; NEXT_DISPATCH_JIRA_CLI replaces
-# its path) says which To Do candidates are core. A core one with no signed minerva spec prints
-# `DESIGN<TAB><KEY><TAB>NO-SPEC|SPEC-STALE|BYPASS-NEEDS-SPEC<TAB>prio<TAB>version<TAB>title<TAB>files=...` instead of a dispatch row: it takes a
-# --top slot, holds no files, and is the design leg to dispatch first. A key the mirror lacks is withheld
-# (`# drop <KEY> core-unknown`); a check that cannot run lists no To Do row and prints `# WARN CORE-CHECK-FAILED <reason>`.
 #
 # Chain workers: with --workers-from naming a `<prefix>-nextleg-<date><letter>-<name>.fleet.json`,
 # the other manifests of that chain in the same directory (same prefix and name, any letter) also own their live
@@ -230,7 +223,7 @@
 # The stale pass: after any pause (not under --resume-only, which stays one line; --why-ticket never pauses) the same
 # program runs once more reading no GitHub and no live blocker. Line 2 is then
 # `# stale-gh rows=<n> skipped=open-prs,merged-prs,merge-rows,resume,live-blockers prs=snapshot:<age>s|none`,
-# followed by the To Do and DESIGN rows the mirror can judge, each ending in a `stale-gh` field. It prints no RESUME,
+# followed by the To Do rows the mirror can judge, each ending in a `stale-gh` field. It prints no RESUME,
 # IN CI, OWED, chief-note, series or count line and no POOL-EMPTY. A To Do ticket with a pre-merge status row nothing
 # confirmed is withheld. NEXT_DISPATCH_STALE_BUDGET (seconds, default 40, 0 = no stale pass) is its time: the budget
 # is min(that, max(1, deadline / 2)), the GitHub pass is cut at deadline minus budget (the cut line names that bound),
@@ -308,7 +301,7 @@ case "$top" in ''|*[!0-9]*|0*) echo "next-dispatchable: --top needs a positive n
 ledger="${HIMMEL_ADMISSIONS_LEDGER:-}"
 # shellcheck source=scripts/lib/handover-path.sh
 # shellcheck disable=SC1091
-if [ -z "$ledger" ] && . "$REPO/scripts/lib/load-dotenv.sh" 2>/dev/null; then load_dotenv HANDOVER_DIR 2>/dev/null || true; fi  # swallow-ok: handover_root reads only the live env, so feed it the .env value first; no .env means the inline default
+if [ -z "$ledger" ] && . "$REPO/scripts/lib/load-dotenv.sh" 2>/dev/null; then load_dotenv HANDOVER_DIR 2>/dev/null || true; fi
 if [ -z "$ledger" ] && . "$REPO/scripts/lib/handover-path.sh" 2>/dev/null; then
     root="$(handover_root 2>/dev/null)" && ledger="$root/admissions-ledger.jsonl"  # swallow-ok: no handover root means no ledger, so no residual is admitted by it
 fi
@@ -316,8 +309,8 @@ nd_fo_default=""; nd_fo_none=0
 if [ -z "$fill_order" ]; then
     # shellcheck source=scripts/lib/load-dotenv.sh
     # shellcheck disable=SC1091
-    if . "$REPO/scripts/lib/load-dotenv.sh" 2>/dev/null; then load_dotenv USER_SLUG 2>/dev/null || true; fi  # swallow-ok: no .env means the live USER_SLUG or the git user name answers
-    nd_fo_default="$(GH_CMD=false BITBUCKET_CMD=false bash "$HERE/priority.sh" path 2>/dev/null)" || nd_fo_default=""  # swallow-ok: no path prints `# fill-order absent none`
+    if . "$REPO/scripts/lib/load-dotenv.sh" 2>/dev/null; then load_dotenv USER_SLUG 2>/dev/null || true; fi
+    nd_fo_default="$(GH_CMD=false bash "$HERE/priority.sh" path 2>/dev/null)" || nd_fo_default=""  # swallow-ok: no path prints `# fill-order absent none`
     [ -n "$nd_fo_default" ] || nd_fo_none=1
 fi
 export ND_FO_DEFAULT="$nd_fo_default" ND_FO_NONE="$nd_fo_none"
@@ -325,7 +318,7 @@ export ND_FO_DEFAULT="$nd_fo_default" ND_FO_NONE="$nd_fo_none"
 stacked=0
 # shellcheck source=scripts/lib/flags.sh
 # shellcheck disable=SC1091
-if . "$REPO/scripts/lib/flags.sh" 2>/dev/null && himmel_flag stacked_series 2>/dev/null; then stacked=1; fi  # swallow-ok: an unreadable registry or bad value reads as off, which is today's output
+if . "$REPO/scripts/lib/flags.sh" 2>/dev/null && himmel_flag stacked_series 2>/dev/null; then stacked=1; fi
 export ND_STACKED="$stacked"
 export ND_GIT_DIR="${NEXT_DISPATCH_GIT_DIR:-$REPO}" ND_MAIN_REF="${NEXT_DISPATCH_MAIN_REF:-origin/main}"
 export ND_FILL_ORDER="$fill_order" ND_QUEUE="$queue" ND_OWNERS_SET="$owners_set"
@@ -389,7 +382,7 @@ fi
 export ND_PRED_TMP="$nd_pred_tmp"
 trap '[ -z "$nd_pid" ] || kill -TERM "$nd_pid" 2>/dev/null; exit 143' TERM INT HUP
 _TIMEOUT_BIN=""
-[ "$nd_deadline" -eq 0 ] || . "$REPO/scripts/lib/timeout-bin.sh" 2>/dev/null || _TIMEOUT_BIN=""  # swallow-ok: no timeout binary runs the scan with its per-read bounds only
+[ "$nd_deadline" -eq 0 ] || . "$REPO/scripts/lib/timeout-bin.sh" 2>/dev/null || _TIMEOUT_BIN=""
 export ND_FLAGS="$nd_flags"
 nd_budget=0
 if [ -z "$why_ticket" ] && [ "$resume_only" = 0 ]; then
@@ -453,7 +446,7 @@ def note_flag(kind, bucket, detail, tok=None):
         with open(os.environ['ND_FLAGS'], 'a') as f:
             f.write('%s\t%s\t%s\t%s\n' % (kind, bucket, int(time.time()) if kind == 'rate-limit' else detail, tok or os.environ.get('ND_TOK') or 'main'))
     except (KeyError, OSError):
-        pass  # swallow-ok: with no flag file the run prints its rows with the rate-limit WARN header, as before
+        pass
 
 def ghrun(argv, **kw):
     if gh_stale:
@@ -704,8 +697,6 @@ def scope_of(body):
         scope = {'files': [], 'src': raw['src'], 'reads': [], 'no_scope': True, 'nowrite': False}
     else:
         scope = prose_scope(desc, True)
-    old = (raw or prose_scope(desc, False))['files']
-    scope['core_paths'] = scope['files'] + [f for f in old if f not in scope['files']]
     return scope
 
 MARKER_RE = re.compile(r'^- \d{1,2}:\d{2} (LIVE|FINDING|RESOLVED|READY|BLOCKED|HALTED|WRAPPED|PARKED-BANK|PARKED-USAGE|RESUMED)\b')
@@ -810,7 +801,7 @@ try:
         if len(cols) >= 3 and cols[2] == 'directory' and not rline.startswith('#') and cols[0].strip() and cols[1].strip():
             renames.append((cols[0].strip().rstrip('/'), cols[1].strip().rstrip('/')))
 except OSError:
-    pass  # swallow-ok: no registry means no rename is resolved, so a pre-rename path compares as written
+    pass
 
 def canon(p):
     # a path as the rename registry spells it now: a stale pre-rename path and its new spelling are one path
@@ -921,7 +912,7 @@ except OSError as e:
 try:
     mirror_age_min = int((time.time() - max([os.path.getmtime(os.path.join(mirror, n)) for n in names] or [os.path.getmtime(mirror)])) // 60)
 except OSError:
-    mirror_age_min = -1  # swallow-ok: a file that vanished between the listing and the stat leaves the age unknown, shown as -1
+    mirror_age_min = -1
 print('# source mirror_age_min=%d' % mirror_age_min)  # first on stdout, ahead of every warning
 for n in () if why_key else names:
     issue = read_issue(n)
@@ -945,10 +936,6 @@ if why_key and os.environ.get('ND_BODY_FILE'):
     txt = '---\n' + fm.strip() + '\n---\n' + body
     issue = issue_from_match(re.match(r'^---\n(.*?)\n---\n(.*)$', txt, re.S), txt)
     issues[why_key] = issue
-    body_mirror = os.path.join(os.environ['ND_PRED_TMP'], 'mirror')
-    os.mkdir(body_mirror)
-    with open(os.path.join(body_mirror, why_key + '.md'), 'w', encoding='utf-8') as f:
-        f.write(txt)
 
 try:
     _sspec = importlib.util.spec_from_file_location('proof_staging', os.environ['ND_STAGING'])
@@ -1743,146 +1730,6 @@ next_tier = [i for i in cands if tier_of(i) > 4]
 if pool_only:
     cands = [i for i in cands if tier_of(i) <= 4]
 
-# The core gate (permanent): the built jira CLI says
-# which To Do candidates are core and whether each has a signed minerva spec. A core ticket with no `SPEC ok` lists as a
-# `DESIGN <KEY> NO-SPEC|SPEC-STALE|BYPASS-NEEDS-SPEC` row, not a build row; a gated bypass with no reviewed spec lists as a DESIGN row too.
-# Fail closed: a check that cannot run lists no To Do row, and a key the mirror lacks (UNKNOWN) is withheld.
-design = {}  # KEY -> NO-SPEC | SPEC-STALE | BYPASS-NEEDS-SPEC
-CORE_VERBS = ('CORE', 'NOT-CORE', 'BYPASS', 'BYPASS-NEEDS-SPEC', 'UNKNOWN')
-CORE_FIELDS = {'CORE': 3, 'BYPASS': 4, 'BYPASS-NEEDS-SPEC': 4}  # tokens a core-check line needs: CORE <K> <match>, BYPASS <K> <kind> <reason...>, BYPASS-NEEDS-SPEC <K> <kind> <missing...>
-
-def core_run(args, ok_rc, project):
-    t = os.environ.get('NEXT_DISPATCH_CORE_TIMEOUT', '')
-    timeout = int(t) if t.isascii() and t.isdigit() and 1 <= int(t) <= 120 else 120
-    try:
-        cli = os.environ.get('NEXT_DISPATCH_JIRA_CLI')
-        if not cli:
-            common = subprocess.run(['git', 'rev-parse', '--path-format=absolute', '--git-common-dir'], cwd=repo, capture_output=True, text=True, timeout=20, check=True).stdout.strip()
-            cli = os.path.join(os.path.dirname(common), 'scripts/jira/dist/index.js')
-        if not os.path.isfile(cli):
-            return None, 'no built jira CLI at %s' % cli, 'absent'
-        # cwd inside the CLI's own checkout: it runs `git rev-parse` from its cwd
-        r = subprocess.run(['node', cli] + args, capture_output=True, text=True, timeout=timeout, cwd=os.path.dirname(os.path.abspath(cli)),
-                           env=dict(os.environ, JIRA_PROJECT_KEY=os.environ.get('JIRA_PROJECT_KEY', project)))
-    except subprocess.TimeoutExpired as e:
-        return None, 'the jira CLI could not run (%s)' % e, 'timeout'
-    except (OSError, subprocess.SubprocessError) as e:
-        return None, 'the jira CLI could not run (%s)' % e, 'absent'
-    if r.returncode not in ok_rc:
-        return None, '%s exited %d: %s' % (args[1], r.returncode, (r.stderr or r.stdout).strip()[:200]), 'exit'
-    return r.stdout, '', 'ok'
-
-def core_lines(out, keys, spec=False):
-    # The one line each key got (gen-briefs.py per_key_lines); a key with no line is absent from the result.
-    got = {}
-    for line in out.splitlines():
-        t = line.split()
-        if spec and t[:2] == ['SPEC', 'ok'] and len(t) >= 4:
-            got[t[2]] = line
-        elif t and (t[0] in ('SPEC-STALE', 'NO-SPEC', 'SPEC-NEEDS-OPERATOR', 'SPEC-SIGNER-UNKNOWN') if spec else t[0] in CORE_VERBS) \
-                and len(t) >= ({'SPEC-NEEDS-OPERATOR': 5, 'SPEC-SIGNER-UNKNOWN': 4} if spec else CORE_FIELDS).get(t[0], 2):
-            got[t[1]] = line  # a line shorter than its verb needs is no answer: a truncated BYPASS must never read as a bypass
-    return {k: got[k] for k in keys if k in got}
-
-core_problem = {}
-
-def core_spec_pass(cs):
-    # the candidates that may still list (a DESIGN one is recorded in `design`); core-check takes ONE --paths per call, so
-    # tickets naming the same files share a call (the calls run in parallel), then spec-check asks once for every CORE key
-    mdir = body_mirror if why_key and os.environ.get('ND_BODY_FILE') else os.path.abspath(mirror)
-    project = cs[0]['key'].split('-')[0]
-    def fail(why):
-        print('# WARN CORE-CHECK-FAILED %s' % ' '.join(why.split()))
-        for i in cs:
-            if why_key:
-                core_problem[i['key']] = 'core check could not run: ' + ' '.join(why.split())
-            drop(i, 'core-check failed (a gate that cannot run lists no To Do row)')
-        return []
-    groups = {}
-    for i in cs:
-        groups.setdefault(tuple(i.get('core_paths', i['files'])), []).append(i['key'])
-    items = list(groups.items())
-    texts = None  # one core-check answer per group, in order
-    if os.environ.get('HIMMEL_CORE_CHECK_BATCH') != 'off':
-        import json, tempfile
-        fd, bpath = tempfile.mkstemp(prefix='nd-core-batch.', suffix='.json')
-        try:
-            with os.fdopen(fd, 'w') as fh:
-                json.dump([{'paths': ','.join(g[0]), 'keys': g[1]} for g in items], fh)
-            out, why, kind = core_run(['release', 'core-check-batch', bpath, '--mirror', mdir], (0,), project)
-        finally:
-            try: os.unlink(bpath)
-            except OSError: pass
-        if out is None and kind != 'exit':
-            return fail(why)
-        if out is not None:
-            heads = [l for l in out.splitlines() if re.fullmatch(r'== \d+', l)]
-            if heads == ['== %d' % n for n in range(1, len(items) + 1)]:
-                texts, cur = [], None
-                for l in out.splitlines():
-                    if re.fullmatch(r'== \d+', l):
-                        texts.append([]); cur = texts[-1]
-                    elif cur is not None:
-                        cur.append(l)
-                texts = ['\n'.join(t) for t in texts]
-        if texts is None:
-            print('# WARN CORE-CHECK-BATCH-FALLBACK %s' % ('headers' if out is not None else kind))
-    if texts is None:
-        from concurrent.futures import ThreadPoolExecutor
-        with ThreadPoolExecutor(max_workers=min(8, len(items))) as pool:
-            results = list(pool.map(lambda g: core_run(['release', 'core-check', '--paths', ','.join(g[0]), '--mirror', mdir, '--key'] + g[1], (0,), project), items))
-        texts = []
-        for out, why, _ in results:
-            if out is None:
-                return fail(why)
-            texts.append(out)
-    verdict = {}
-    for (_, ks), out in zip(items, texts):
-        got = core_lines(out, ks)
-        if len(got) != len(ks):
-            return fail('core-check printed no parseable line for %s' % ', '.join(k for k in ks if k not in got))
-        verdict.update(got)
-    keep, core = [], []
-    for i in cs:
-        verb = verdict[i['key']].split()[0]
-        if verb == 'UNKNOWN':
-            if why_key:
-                core_problem[i['key']] = 'core status unknown (not in the mirror)'
-            drop(i, 'core-unknown (not in the mirror: neither core nor a bypass can be proven)')
-            continue
-        keep.append(i)
-        if verb == 'BYPASS-NEEDS-SPEC':
-            design[i['key']] = verb
-        if verb == 'CORE':
-            core.append(i['key'])
-    if core:
-        out, why, _ = core_run(['release', 'spec-check', '--mirror', mdir] + core, (0, 1), project)
-        if out is None:
-            return fail(why)
-        got = core_lines(out, core, spec=True)
-        if len(got) != len(core):
-            return fail('spec-check printed no parseable line for %s' % ', '.join(k for k in core if k not in got))
-        withheld = {}
-        for k in core:
-            t = got[k].split()
-            if t[0] == 'SPEC-NEEDS-OPERATOR':
-                withheld[k] = ('spec-needs-operator ' + t[-1], "needs the operator's own signature (%s)" % t[-1])
-            elif t[0] == 'SPEC-SIGNER-UNKNOWN':
-                u = ' '.join(t[3:])
-                withheld[k] = ('spec-signer-unknown ' + u, 'signer records unreadable: ' + u)
-            elif t[:2] != ['SPEC', 'ok']:
-                design[k] = t[0]
-        for i in keep:
-            if i['key'] in withheld:
-                if why_key:
-                    core_problem[i['key']] = withheld[i['key']][1]
-                drop(i, withheld[i['key']][0])
-        keep = [i for i in keep if i['key'] not in withheld]
-    return keep
-
-if not why_key and cands and os.environ.get('ND_RESUME_ONLY') != '1':  # --resume-only lists no To Do row
-    cands = core_spec_pass(cands)
-
 # held files: live workers, open PRs, --held
 held = []
 series_workers = {}  # label -> {'doc', 'sid', 'ledger', 'count'} for a live worker whose brief carries a Series line (stacked_series only); count is None until known
@@ -1891,7 +1738,7 @@ workers_from = os.environ.get('ND_WORKERS_FROM', '')
 workers_unknown = False
 owners_unknown = False  # only a fleet whose OWNERS are unreadable hides the orphans; a worker whose FILES are unknown still owns the key in its doc name
 named_unknown = False  # a named worker source could not be fully read: nothing it may own is listed
-WITHHELD = 'RESUME, IN CI, STACKABLE, SERIES FAMILY, To Do, DESIGN, NEXT-TIER'
+WITHHELD = 'RESUME, IN CI, STACKABLE, SERIES FAMILY, To Do, NEXT-TIER'
 REMEDY_DOC = "restore the doc, record the worker's end, or fleet-manifest.sh remove <manifest> <label>"
 REMEDY_MANIFEST = 'repair or delete the manifest file (fleet-manifest.sh refuses an invalid one)'
 REMEDY_FLEET = 'restore or pass a readable --workers-from manifest'
@@ -2038,13 +1885,13 @@ if chain_m:
             sdoc_unreadable = False
             try:
                 slines = open(sdoc, encoding='utf-8', errors='replace').read().splitlines()
-            except Exception:  # swallow-ok: an unreadable sibling doc is reported as an owner unknown below, never skipped
+            except Exception:
                 slines = []
                 sdoc_unreadable = True
             smarks = [m.group(1) for m in (MARKER_RE.match(l) for l in slines) if m]
             try:
                 sstate = worker_state(sdoc)
-            except Exception:  # swallow-ok: a state that cannot be asked is unknown, which still owns the doc's keys
+            except Exception:
                 sstate = 'unknown'
             if sstate == 'wrapped':
                 continue
@@ -2160,7 +2007,7 @@ def cached_full(pr, key):
             if a['kind'] != 'none':
                 return a
     except ValueError:
-        pass  # swallow-ok: an entry that fails the check is no entry, and the body is read again
+        pass
     return None
 
 def cached_remainder(pr, key):
@@ -2175,7 +2022,7 @@ def cached_remainder(pr, key):
                 and isinstance(nowrite, bool) and isinstance(chief_owed, list):
             return dict(kind=kind, handed=[str(h) for h in handed], text=text, nowrite=nowrite, chief_owed=[str(t) for t in chief_owed])
     except (KeyError, TypeError, ValueError, OverflowError):
-        pass  # swallow-ok: an entry that cannot be read is no entry
+        pass
     return None
 
 def store_remainder(pr, key, ans):
@@ -2192,7 +2039,7 @@ def store_remainder(pr, key, ans):
             json.dump(d, f)
         os.replace(tmp, body_cache_path)
     except (OSError, ValueError):
-        pass  # swallow-ok: a cache that cannot be written costs the next run one more read
+        pass
 
 def remainder_of(pr, key):
     if (pr, key) in git_answers:
@@ -2231,14 +2078,12 @@ def override_from_parts(i, parts):
     latest = [p for p in i['parts'] if p['kind'] == 'remaining'][-1:]
     proof_parts = [p for p in i['parts'] if p['kind'] == 'owed' and p['handed'][0] == 'proof']
     if proof_parts and not latest:
-        i.pop('core_paths', None)
         i.update(files=[], reads=[], src='remainder of PR #%s' % proof_parts[-1]['pr'], no_scope=False, nowrite=True,
                  proof_only=True, proof_due=proof_parts[-1]['handed'][1])
     if latest:
         files, reads = split_reads(latest[0]['text'], names=False)
         nowrite = not files and latest[0]['nowrite']
         if files or nowrite:
-            i.pop('core_paths', None)
             i.update(files=files, reads=reads, src='remainder of PR #%s' % latest[0]['pr'], no_scope=False, nowrite=nowrite)
 
 def apply_owed_scope(issues, actions, worker_keys, pr_keys):
@@ -2267,7 +2112,6 @@ def apply_owed_scope(issues, actions, worker_keys, pr_keys):
         steps = runnable
         code = [s for s in steps if s['actor'] == 'worker']
         files, reads = split_reads('; '.join(s['text'] for s in code), names=False) if code else ([], [])
-        i.pop('core_paths', None)
         i.update(files=files, reads=reads, src='owed next step ' + ','.join(s['id'] for s in steps),
                  no_scope=bool(code) and not files, nowrite=not code, owed_next=steps)
 
@@ -2285,11 +2129,15 @@ def stamp_epoch(stamp):
     except ValueError:
         return None
 
-def newest_cite_epoch(key):
-    r = subprocess.run(['git', '-C', os.environ['ND_GIT_DIR'], 'log', os.environ['ND_MAIN_REF'], '--fixed-strings', '--grep=[%s]' % key, '--max-count=50', '--format=%ct'],
+def cited_after(key, at):
+    r = subprocess.run(['git', '-C', os.environ['ND_GIT_DIR'], 'log', os.environ['ND_MAIN_REF'], '--fixed-strings', '--grep=[%s]' % key, '--max-count=50', '--format=%ct %H'],
                        capture_output=True, text=True, timeout=60, check=True)
-    times = [int(t) for t in r.stdout.split()]
-    return max(times) if times else 0
+    commits = [line.split() for line in r.stdout.splitlines()]
+    if not commits or any(int(t) > at for t, _ in commits):
+        return bool(commits)
+    landed = subprocess.run(['bash', os.path.join(os.environ['ND_REPO'], 'scripts/lib/landed-at.sh'), os.environ['ND_GIT_DIR'], commits[0][1], str(int(at))],
+                            capture_output=True, text=True, timeout=60, check=True).stdout
+    return int(landed) > at
 
 def proof_verdict_hold(i):
     blocks = re.split(r'^### ', i['comments'], flags=re.M)[1:]
@@ -2304,7 +2152,7 @@ def proof_verdict_hold(i):
         if verdict == 'CLOSE' or n != len(blocks) - 1 or at is None or now_s - at >= proof_hide_secs:
             return None
         try:
-            if newest_cite_epoch(i['key']) > at:
+            if cited_after(i['key'], at):
                 return None
         except (OSError, ValueError, subprocess.SubprocessError):
             return None
@@ -2415,9 +2263,12 @@ def prose_deps(i):
                     found.setdefault(key, ' '.join(match.group(0).split())[:60])
     return [(key, quote) for key, quote in found.items()]
 
+def outside_repo(i):
+    return ['writes outside the repository: ' + f for f in i['files'] if os.path.normpath(f).split('/')[0] == '..'][:1]
+
 def why_ticket(i):
     key = i['key']
-    order = ('drop', 'held-label', 'held-by-person', 'open-blocker', 'blocker-no-version', 'stale-hold', 'prose-dependency', 'no-remainder', 'no-proof', 'core-no-spec', 'fill-order-parked')
+    order = ('drop', 'held-label', 'held-by-person', 'open-blocker', 'blocker-no-version', 'stale-hold', 'prose-dependency', 'no-remainder', 'no-proof', 'fill-order-parked')
     gates = {tag: [] for tag in order}
     role = role_of(i)
     if status_unreadable and role in ('To Do', 'RESUME') and not (role == 'To Do' and merged_on_main(key)):
@@ -2446,7 +2297,7 @@ def why_ticket(i):
             gates['stale-hold'].append('held on %s (%s); release: bash scripts/handover/chief-kit/ticket-hold.sh %s --release' % (on, issues[on]['status'], key))
         for dep, quote in prose_deps(i):
             gates['prose-dependency'].append('%s%s ("%s")' % (dep, ' (not in mirror)' if dep not in issues else '', quote))
-        gates['drop'].extend(i.get('remainder_problems', []))
+        gates['drop'].extend(outside_repo(i) + i.get('remainder_problems', []))
         parts = [] if i.get('owed_next') else i.get('parts', [])
         if i.get('owed_wait'):
             gates['drop'].append('owned next step: ' + i['owed_wait']['actor'])
@@ -2468,10 +2319,6 @@ def why_ticket(i):
             missing = proof_missing(i)
             if missing:
                 gates['no-proof'].append('missing ' + missing)
-            if key in core_problem:
-                gates['core-no-spec'].append(core_problem[key])
-            elif key in design:
-                gates['core-no-spec'].append(design[key])
     if role is not None and key in fo_parked:
         gates['fill-order-parked'].append(fo_reason(key))
     if i['no_scope'] and not i['files'] and not i['reads'] and not i.get('nowrite'):
@@ -2507,7 +2354,6 @@ if why_key:
     except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as e:
         unknown('owed next-step state unreadable: ' + str(e))
     apply_proof_verdict_hold({why_key: issue}, set(), set())
-    core_spec_pass([issue])
     lines, rc = why_ticket(issues[why_key])
     print('\n'.join(lines))
     sys.exit(rc)
@@ -2696,14 +2542,14 @@ def branch_states(branch):
         out = ghrun([gh, 'pr', 'list', '--repo', gh_repo, '--head', branch, '--state', 'all', '--limit', str(BRANCH_PR_LIMIT), '--json', 'state', '--jq', '.[].state'],
                              capture_output=True, text=True, timeout=gh_t(60), check=True).stdout.split()
     except (OSError, subprocess.SubprocessError):
-        return None  # swallow-ok: a PR state that cannot be read keeps the hold
+        return None
     return out if len(out) < BRANCH_PR_LIMIT else None
 
 def has_live_bullet(doc):
     try:
         return any(re.match(r'^- \d{1,2}:\d{2} LIVE\b', l) for l in open(doc, encoding='utf-8', errors='replace'))
     except OSError:
-        return False  # swallow-ok: a doc that cannot be read shows no LIVE marker, so the series is named, never hidden
+        return False
 
 def last_activity(led, path):
     stamps = []
@@ -2711,7 +2557,7 @@ def last_activity(led, path):
         try:
             stamps.append(datetime.datetime.strptime(x['at'], '%Y-%m-%dT%H:%M:%SZ').replace(tzinfo=datetime.timezone.utc).timestamp())
         except (KeyError, TypeError, ValueError):
-            continue  # swallow-ok: a pass with no readable time says nothing about the series' age
+            continue
     return max(stamps) if stamps else os.path.getmtime(path)
 
 if stacked and workers_from:
@@ -2720,7 +2566,7 @@ if stacked and workers_from:
     try:
         ledger_files = sorted(n for n in os.listdir(series_dir) if n.endswith('.json'))
     except FileNotFoundError:
-        ledger_files = []  # swallow-ok: no series directory means no series
+        ledger_files = []
     except OSError:
         ledger_files = []
         workers_unknown = True  # a directory that cannot be listed could be hiding every hold
@@ -2995,26 +2841,22 @@ def stackable_on(i):
 stackable_rows = []
 free = []
 for i in cands:
+    outside = outside_repo(i)
+    if outside:
+        drop(i, outside[0])
+        continue
     if i.get('owed_wait'):
         drop(i, 'owned next step: ' + i['owed_wait']['actor'])
         continue
     if i['key'] in worker_keys or i['key'] in pr_keys:  # a live worker or an open PR already owns the ticket
         drop(i, 'owned by ' + owner.get(i['key'], 'a live worker'))
         continue
-    if i['key'] in fo_parked:  # after the owner check, as in the resume loop, and before the design, stackable and proof branches
+    if i['key'] in fo_parked:  # after the owner check, as in the resume loop, and before the stackable and proof branches
         parked_why[i['key']] = fo_reason(i['key'])
         drop(i, parked_why[i['key']])
         continue
     if gh_stale and i['key'] in stale_withheld:
         drop(i, 'unconfirmed merge (pre-merge row, GitHub unread)')
-        continue
-    if i['key'] in design:  # a design leg writes only its spec in the state repo: it holds no files against the rest of the list
-        if pr_unknown and not gh_stale:  # an unread PR list could hide an open PR that owns the ticket
-            drop(i, 'open PRs unknown (gh failed): ownership cannot be checked')
-        elif named_unknown:
-            drop(i, OWNER_UNKNOWN_DROP_NONE if sourceless else OWNER_UNKNOWN_DROP)
-        else:
-            free.append(i)
         continue
     if named_unknown and (gh_stale or not pr_unknown):
         drop(i, OWNER_UNKNOWN_DROP_NONE if sourceless else OWNER_UNKNOWN_DROP)
@@ -3489,16 +3331,6 @@ def emit_free(rows):
             live_fetch([i['key'] for i in batch])
         for i in batch:
             seen.add(i['key'])
-            if i['key'] in design:  # the design dispatch: no lane, and it holds no files against the rest of the list
-                if row_lane(i) is None:
-                    continue
-                emitted.append(i)
-                lane_of[i['key']] = 'DESIGN'
-                say('\t'.join(['DESIGN', i['key'], design[i['key']], i['prio'] or '-', ','.join(i['ver']) or '-', i['title'], files_col(i)] + stale_field()))
-                n += 1
-                if n >= top:
-                    break
-                continue
             lane = row_lane(i)
             if lane is None:
                 continue
@@ -3514,7 +3346,7 @@ def emit_free(rows):
     while stacked and n >= top:
         # the list is full, but a ticket that joins a listed series takes no slot: still offer it the join. A join widens the
         # series' files, so scan again until a pass joins nobody
-        late = [i for i in rows if i['key'] not in seen and i['key'] not in why and i['key'] not in design and picked_hit(i) and not proof_refuse(i)]
+        late = [i for i in rows if i['key'] not in seen and i['key'] not in why and picked_hit(i) and not proof_refuse(i)]
         joined = False
         for i in late:
             if join_head(i) is None:
@@ -3661,7 +3493,7 @@ if [ -n "$why_ticket" ]; then
     if ! awk -v key="$why_ticket" -v rc="$nd_rc" '
         /^#/ { next }
         $0 == "READY " key { ready++; next }
-        index($0, "GATE " key " ") == 1 && $0 ~ /^GATE [A-Z]+-[0-9]+ (drop|held-label|held-by-person|open-blocker|blocker-no-version|stale-hold|prose-dependency|no-remainder|no-proof|core-no-spec|fill-order-parked): [^ \t][^\t]*$/ { gate++; next }
+        index($0, "GATE " key " ") == 1 && $0 ~ /^GATE [A-Z]+-[0-9]+ (drop|held-label|held-by-person|open-blocker|blocker-no-version|stale-hold|prose-dependency|no-remainder|no-proof|fill-order-parked): [^ \t][^\t]*$/ { gate++; next }
         index($0, "UNKNOWN " key ": ") == 1 && $0 ~ /^UNKNOWN [A-Z]+-[0-9]+: [^ \t].*$/ { unknown++; next }
         { bad++ }
         END { exit !(!bad && ((rc == 0 && ready == 1 && !gate && !unknown) || (rc == 1 && gate && !ready && !unknown) || (rc == 3 && unknown == 1 && !ready && !gate))) }

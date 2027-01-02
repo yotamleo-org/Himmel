@@ -359,8 +359,8 @@ CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT PRIMARY KEY, pr
 INSERT INTO orchestration_v2_projection_threads VALUES ('td', 'p', '$KP-904 worker', NULL, '2026-12-01', NULL, NULL, '{}');
 CREATE TABLE orchestration_v2_projection_runs (run_id TEXT PRIMARY KEY, thread_id TEXT, ordinal INTEGER, status TEXT, completed_at TEXT);
 INSERT INTO orchestration_v2_projection_runs VALUES ('run:td:4', 'td', 4, 'failed', '2026-12-02');
-CREATE TABLE orchestration_v2_projection_turn_items (turn_item_id TEXT PRIMARY KEY, run_id TEXT, type TEXT, payload_json TEXT, updated_at TEXT);
-INSERT INTO orchestration_v2_projection_turn_items VALUES ('i', 'run:td:4', 'error', '{"failure":{"class":"rate_limit","code":"429","message":"x"}}', '2026-12-02');
+CREATE TABLE orchestration_v2_projection_turn_items (turn_item_id TEXT PRIMARY KEY, thread_id TEXT, run_id TEXT, type TEXT, payload_json TEXT, updated_at TEXT);
+INSERT INTO orchestration_v2_projection_turn_items VALUES ('i', 'td', 'run:td:4', 'error', '{"failure":{"class":"rate_limit","code":"429","message":"x"}}', '2026-12-02');
 SQL
 export T3_CTX_DB="$DB" T3_SEND_PROJECT="$PROJ"
 unset CHIEF_WAIT_T3_FAIL

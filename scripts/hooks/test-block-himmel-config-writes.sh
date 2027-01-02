@@ -377,7 +377,7 @@ bsd_patch_case "apply_patch project file without readlink -m -> block" block "**
 { mkdir -p "$T/w/a" && ln -s "$T/w/a" "$T/w/abs" && ln -s ../a "$T/w/a/rel" && ln -s "$T/w/none/deep" "$T/w/dangle"; } || { echo "FAIL: cannot build the walk fixtures" >&2; exit 1; }
 # shellcheck source=lib/resolve-path.sh
 . "$HOOKS/lib/resolve-path.sh"
-if [ "$(readlink -m -- / 2>/dev/null)" = "/" ]; then # swallow-ok: a readlink without -m reads empty and skips the GNU comparison
+if [ "$(readlink -m -- / 2>/dev/null)" = "/" ]; then
     for wp in "$T/w/abs/x" "$T/w/a/rel/f/../g" "$T/w/dangle/z" "$T/w/missing/../a/q" "$T//w///a/./"; do
         if [ "$(_hrp_walk "$wp")" = "$(readlink -m -- "$wp")" ]; then ok "7120 walk equals readlink -m: $wp"; else bad "7120 walk differs from readlink -m: $wp"; fi
     done
@@ -775,6 +775,9 @@ file_case "Write to a project file -> block" block Write "$PROJ"
 file_case "Edit of a project file -> block" block Edit "$PROJ"
 file_case "relative .himmel/project.conf -> block" block Edit ".himmel/project.conf"
 file_case "symlinked dir resolving to a project file -> block" block Write "$T/projlink/project.conf"
+file_case "Write to one person's file of a project -> block" block Write "$PROJ.local"
+file_case "the same through a symlinked dir -> block" block Write "$T/projlink/project.conf.local"
+patch_case "apply_patch on one person's file of a project -> block" block "*** Begin Patch${NL}*** Update File: $PROJ.local${NL}@@${NL}-a${NL}+b${NL}*** End Patch"
 file_case "a project.conf outside .himmel -> allow" allow Write "$T/repo/project.conf"
 patch_case "apply_patch Update File on a project file -> block" block "*** Begin Patch${NL}*** Update File: $PROJ${NL}@@${NL}-a${NL}+b${NL}*** End Patch"
 patch_case "apply_patch symlinked dir to a project file -> block" block "*** Begin Patch${NL}*** Update File: $T/projlink/project.conf${NL}@@${NL}*** End Patch"
@@ -1003,6 +1006,26 @@ parity_bash "config set for a project" block "himmelctl config set commit.tracke
 parity_bash "config set for a project, flag first" block "himmelctl config set --layer project commit.tracker none"
 parity_bash "config set, last place wins" block "himmelctl config set commit.tracker none --layer local --layer project"
 parity_bash "config set with a built flag" block "himmelctl config set commit.tracker none --lay\$x project"
+parity_bash "config set with the flag in a variable" block "f=--layer; himmelctl config set commit.tracker none \$f project"
+parity_bash "config reset with the flag in braces" block "himmelctl config reset commit.tracker --{yes,layer} project"
+parity_bash "config reset with the whole flag in braces" block "himmelctl config reset commit.tracker {--yes,--layer} project"
+parity_bash "config set with the flag from a command" block "himmelctl config set commit.tracker none \$(printf %s --layer) project"
+parity_bash "config set with the flag from a command in backticks" block "himmelctl config set commit.tracker none \`printf %s --layer\` project"
+parity_bash "config set with the flag from a file name" block "himmelctl config set commit.tracker none ??layer project"
+parity_bash "config set with the flag from an extended file name" block "shopt -s extglob; himmelctl config set commit.tracker none --@(layer) project"
+parity_bash "config set with the whole flag from an extended file name" block "shopt -s extglob; himmelctl config set commit.tracker none @(--layer) project"
+parity_bash "config set with a redirect on the flag" block "himmelctl config set commit.tracker none --layer</dev/null project"
+bash_case "config set of a list, for a setting no project has" allow "himmelctl config set reports.shift_cuts '[\"06:00\",\"18:00\"]' --json"
+bash_case "config set of an object, for a setting no project has" allow "himmelctl config set reports '{\"report_day\":\"utc\"}' --json"
+bash_case "config set of the whole luna part" allow "himmelctl config set luna '{\"phi\":false}' --json"
+bash_case "config set with its output in a file" allow "himmelctl config set commit.tracker none > $T/said.txt"
+project_paths=$(HOME="$T/config-set-home" node "$repo_root/scripts/himmelctl/bin.js" config list --json | jq -r '.rows[] | select(.operatorOnly != true and ((.layers // []) | any(startswith("project")))) | .path')
+case "$project_paths" in *commit.tracker*) ok "the settings a project can have are known" ;; *) bad "the settings a project can have are known" ;; esac
+for project_path in $project_paths; do
+    bash_case "a hidden flag for $project_path" block "himmelctl config set $project_path x \$f project"
+done
+bash_case "config set of a plain value" allow "himmelctl config set commit.tracker none"
+bash_case "config reset of a plain path" allow "himmelctl config reset commit.tracker --yes"
 bash_case "config set for this computer" allow "himmelctl config set commit.tracker none --layer local"
 parity_bash "config migration" block "himmelctl config migrate --yes"
 parity_bash "config verb" block "himmelctl config \$verb policy.x on"
@@ -1197,7 +1220,7 @@ B() { bash_case "$1 -> allow" allow "$2"; }
 A "a set a guard" 'himmelctl config set policy.guards.read-clamp off'
 A "b reset through bin.js" 'node scripts/himmelctl/bin.js config reset features.x'
 A "c migrate" 'himmelctl config migrate'
-A "e the critics alias" 'himmelctl config set critics.coderabbit.mode advisory'
+A "e a name that is no setting" 'himmelctl config set critics.coderabbit.mode advisory'
 A "f a quoted path" 'himmelctl config set "policy.guards.read-clamp" off'
 A "g a flag before the path" "himmelctl config set --json policy.limits '{}'"
 A "h an ancestor" "himmelctl config set telegram '{}'"
@@ -1282,10 +1305,9 @@ echo "== parity with isProtectedPath =="
 LUNA_CONFIG_JS="$HOOKS/../himmelctl/lib/luna-config.js"
 protected_js() { node -e 'process.stdout.write(require(process.argv[1]).isProtectedPath(process.argv[2]) ? "block" : "allow")' "$LUNA_CONFIG_JS" "$1"; }
 for row in reports reports.x luna.vaultPath vm vm.mode vm.remote.ssh telegram policy.guards.x jira jira.testProject jira.sectorField foo.bar \
-    overlays.lanes overlays.critics hooks hooks.plugin.x bridge bridge.enabled; do
+    hooks hooks.plugin.x bridge bridge.enabled; do
     bash_case "parity $row" "$(protected_js "$row")" "himmelctl config set $row 1"
 done
-bash_case "parity critics alias" "$(protected_js overlays.critics)" "himmelctl config set critics 1"
 for pair in REPORTS.x=reports.x jira.testproject=jira.testProject POLICY.guards.x=policy.guards.x; do
     bash_case "parity case variant ${pair%=*}" "$(protected_js "${pair#*=}")" "himmelctl config set ${pair%=*} 1"
 done

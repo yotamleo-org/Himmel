@@ -1,16 +1,52 @@
-// settings.js — the settings a project was set up with, and the one way every setup page saves them.
+// settings.js: the settings as the page holds them until Save, and the one way every setup page saves them.
 // The page knows no single setting: names, words and choices come from the server, which reads `himmelctl config list`.
-import { esc } from "./render.js";
-import { logo } from "./logos.js";
-
-const button = (act, label, cls = "", off = false) => `<button class="w21-btn ${cls}" type="button" data-act="${act}"${off ? " disabled" : ""}>${label}</button>`;
-const labelOf = (row, value) => row.page.input === "lines" ? (value !== null && value !== row.page.default ? "Your own" : row.page.from ?? "Himmel's own") : (row.page.options || []).find((o) => o.value === value)?.label ?? value ?? "not set";
+const isForm = (row) => row?.page.input === "lines";
+const formLabel = (row, value) => (value !== null && value !== row.page.default ? "Your own" : row.page.from ?? "Himmel's own");
+export const labelOf = (row, value) => isForm(row) ? formLabel(row, value) : (row.page.options || []).find((o) => o.value === value)?.label ?? value ?? "Not set";
 /** What holds now: the saved value, else the default. */
 export const holds = (row) => row.choice ?? row.page.default ?? null;
+export const AS_ALL = "As for all projects";
+/** A project has its own value for this one. */
+export const isOwn = (row) => row.layer === "project.conf";
 
-/** The changes of a draft: path to value, without what holds already. */
-export function changesOf(rows, draft) {
-  return rows.filter((r) => Object.hasOwn(draft, r.path) && draft[r.path] !== holds(r) && !(draft[r.path] === null && r.choice === null)).map((r) => ({ row: r, value: draft[r.path] }));
+/** One person has an own value in this project. It comes before the project's, so the page shows it and does not change it. */
+const isPersons = (row) => row.layer === "project.conf.local";
+
+const waiting = (changes, project, path) => changes.find((c) => c.project === project && c.path === path);
+
+/** What a row shows with the changes that wait: its value, the value for all projects, and whether the project has its own. project null: all projects. */
+export function shown(row, project, changes) {
+  const all = waiting(changes, null, row.path);
+  const common = all ? all.value ?? row.page.default ?? null : project === null || row.common === undefined ? holds(row) : row.common ?? row.page.default ?? null;
+  if (project === null) return { value: common, common, own: false };
+  if (isPersons(row)) return { value: holds(row), common, own: true, person: true };
+  const one = waiting(changes, project, row.path), own = one ? one.value !== null : isOwn(row);
+  return { value: own ? (one ? one.value : holds(row)) : common, common, own };
+}
+
+/** The changes after one more choice. A choice that brings back what is saved leaves no change; in a project, null and the value of all projects mean "as for all projects". */
+export function choose(changes, row, project, value, title) {
+  const rest = changes.filter((c) => c.project !== project || c.path !== row.path), now = shown(row, project, rest);
+  const next = project !== null && value === now.common ? null : value, was = project === null ? holds(row) : isOwn(row) ? row.choice : null;
+  if (next === was || (next === null && project === null && row.choice === null)) return rest;
+  const say = (v) => (v === null && project !== null ? AS_ALL : labelOf(row, v ?? row.page.default));
+  const ask = (row.page.options || []).find((o) => o.value === next)?.ask;
+  return [...rest, { project, path: row.path, item: row.page.item, title, value: next, back: project === null ? row.choice : was, from: say(was), to: isForm(row) && say(was) === say(next) ? "Changed" : say(next), ...(ask ? { ask } : {}) }];
+}
+
+/** What the text in the field of a form means: empty or Himmel's own text takes the user's form away. */
+export function typedForm(row, text) {
+  const form = text.trim();
+  return !form || form === row.page.default ? null : form === row.choice ? form : text;
+}
+
+/** An old value of the history as a change that waits for Save. view: the project that is shown, which is what the row speaks of; what holds now in another one is not known. */
+export function putBack(changes, line, row, view) {
+  const project = line.projectName ?? null, none = project === null ? "Himmel's default" : AS_ALL;
+  const value = isForm(row) ? line.from : line.fromLabel ? row?.page.options?.find((o) => o.label === line.fromLabel)?.value : null;
+  const now = row && shown(row, view, []), from = now && (project === null ? labelOf(row, now.common) : project !== view ? undefined : now.own ? labelOf(row, now.value) : AS_ALL);
+  return [...changes.filter((c) => c.id !== line.id && (c.project !== project || c.path !== line.path)),
+    { id: line.id, project, ...(line.layer === "project-local" ? { person: true } : {}), path: line.path, item: line.item, title: line.item ?? line.title ?? line.path, value: value ?? null, from, to: line.fromLabel ?? line.from ?? none }];
 }
 
 /** What brings the rows back to how they stood before, also one that changed along with a saved one. A value that came from elsewhere is not written down again. */
@@ -25,70 +61,25 @@ export function undoOf(before, after, results) {
   return undo;
 }
 
-const names = (list) => list.map((c) => esc(c.row.page.title.replace(/\?$/, ""))).join(", ");
+const isOf = (r) => (c) => (c.id ? r.path === c.id : r.path === c.path && r.project === c.project);
 
-function saveBox(ui, changes) {
-  const box = (state, body, go) => `<div class="save" data-state="${state}"${state === "saving" ? ' aria-busy="true"' : ""}>${body}<div class="go">${go}</div></div>`;
-  if (ui.saving) return box("saving", '<p role="status"><b>Saving…</b></p>', button("settings-save", "Saving…", "pri", true));
-  const bad = (ui.results || []).filter((r) => !r.ok);
-  if (ui.error || bad.length) {
-    const some = bad.length && bad.length < ui.results.length;
-    const head = some ? `Saved, except: ${bad.map((r) => esc(ui.titles[r.path])).join(", ")}.` : "Nothing was saved.";
-    return box("failed", `<p role="status"><b>${head}</b> ${esc(ui.error || bad.map((r) => r.error).join(" "))}</p>`, button("settings-save", some ? "Try again" : "Save again", "pri", changes.length === 0) + button("settings-discard", "Discard"));
-  }
-  if (changes.length) {
-    const rows = changes.map((c) => `<li><span>${esc(c.row.page.title)}</span><div>${c.row.page.input === "lines" && c.value !== null ? "changed" : `<s>${esc(labelOf(c.row, holds(c.row)))}</s> → ${esc(labelOf(c.row, c.value))}`}</div></li>`).join("");
-    return box("changed", `<details${ui.open ? " open" : ""}><summary><b>${changes.length} ${changes.length === 1 ? "change" : "changes"}, not saved yet:</b> ${names(changes)}</summary><ul>${rows}</ul></details>`,
-      button("settings-save", "Save", "pri") + button("settings-discard", "Discard"));
-  }
-  if (ui.results) return box("saved", `<p role="status"><b>Saved.</b> ${esc(ui.effect || "")}</p>`, ui.undo ? button("settings-undo", "Undo") : "");
-  return box("clean", "", button("settings-save", "Save", "pri", true) + '<p role="status">Nothing to save.</p>');
+/** Saves the changes and answers in the sight of one project, or of all (null): {model, left, undo, error}. left: what was not saved; undo: changes that bring the old values back. */
+export async function saveChanges(post, model, changes) {
+  const { ok, j } = await post("/api/settings", { project: model.project ?? "*", changes: changes.filter((c) => !c.id).map(({ project, path, value }) => ({ project, path, value })),
+    putBack: changes.flatMap((c) => c.id ?? []), yes: changes.filter((c) => c.ask).map((c) => c.path) });
+  if (!ok) return { model, left: changes, undo: null, error: j.error || "the settings could not be saved" };
+  const done = changes.filter((c) => j.results.some((r) => r.ok && isOf(r)(c))), left = changes.filter((c) => !done.includes(c));
+  const error = j.results.filter((r) => !r.ok).map((r) => r.error).join(" ");
+  return { model: { ...model, ...j }, left, undo: done.length && !done.some((c) => c.id) ? undoneBy(model, j, done) : null, error };
 }
 
-function question(row, ui) {
-  const p = row.page, id = `set-${esc(p.path.replace(/\W/g, "-"))}`;
-  const value = Object.hasOwn(ui.draft, p.path) ? ui.draft[p.path] : holds(row);
-  const head = `<h3 id="${id}">${esc(p.title)}</h3>${p.help ? `<p>${esc(p.help)}</p>` : ""}`;
-  if (row.protected) return `<section class="q">${head}<p>${esc(labelOf(row, value))}. It is changed only in your own terminal.</p></section>`;
-  if (p.input === "lines") return `<section class="q">${head}<div class="fld"><textarea data-setting="${esc(p.path)}" rows="12" aria-labelledby="${id}" spellcheck="false">${esc(value ?? p.default ?? "")}</textarea></div></section>`;
-  if (!p.options) return `<section class="q">${head}<div class="fld"><input type="text" data-setting="${esc(p.path)}" value="${esc(value ?? "")}" aria-labelledby="${id}" spellcheck="false" autocomplete="off"></div></section>`;
-  const options = p.options.map((o) => `<label class="opt${o.blocked ? " no-go" : ""}"><input type="radio" name="${esc(p.path)}" data-setting="${esc(p.path)}" value="${esc(o.value)}"${o.value === value ? " checked" : ""}${o.blocked ? " disabled" : ""}>
-      <span><b>${o.logo ? logo(o.logo) : ""}${esc(o.label)}</b><small>${esc([o.help, o.ask].filter(Boolean).join(" "))}</small>${o.blocked ? `<small>${esc(o.blocked)}</small>` : ""}</span></label>`).join("");
-  return `<section class="q">${head}<div role="radiogroup" aria-labelledby="${id}"${p.options.length === 2 ? ' class="yn"' : ""}>${options}</div></section>`;
-}
-
-export const idOf = (item) => item.toLowerCase().replace(/[^a-z0-9]+/g, "-");
-const GROUPS = ["Luna", "Tickets and commits", "Telegram and links", "Keys and passwords", "Code review"];
-const place = (group) => GROUPS.indexOf(group) >>> 0;
-const first = (rows, item) => rows.find((r) => r.page.item === item);
-const chosen = (row) => (row.page.options || []).find((o) => o.value === holds(row));
-const signOf = (rows, item) => logo(chosen(first(rows, item))?.logo);
-const nowOf = (rows, item) => labelOf(first(rows, item), holds(first(rows, item)));
-const markOf = (changes, item) => (changes.some((c) => c.row.page.item === item) ? '<span class="st" data-s="unsaved">Not saved</span>' : "");
-
-export const newUi = () => ({ project: null, section: null, draft: {}, results: null, error: null, undo: null, saving: false, open: false });
-
-export function renderSettings(model, ui) {
-  if (!model) return '<p class="sub" role="status">loading your settings…</p>';
-  if (model.error) return `<div class="nodata" role="alert">${esc(model.error)}</div>`;
-  const picker = `<label class="proj">Project <select class="w21-pick" data-settings-project>${model.projects.map((p) => `<option${p === model.project ? " selected" : ""}>${esc(p)}</option>`).join("")}</select></label>`;
-  const changes = changesOf(model.rows, ui.draft);
-  const groups = [...new Set(model.rows.map((r) => r.page.section))].sort((a, b) => place(a) - place(b));
-  const itemsOf = (group) => [...new Set(model.rows.filter((r) => r.page.section === group).map((r) => r.page.item))];
-  const items = groups.flatMap(itemsOf);
-  const open = items.find((name) => idOf(name) === ui.section) ?? items[0];
-  const entry = (name) => `<li><a href="#/config?tile=project&amp;set=${idOf(name)}"${name === open ? ' aria-current="true"' : ""}>${signOf(model.rows, name)}<b>${esc(name)}</b>${markOf(changes, name)}<small>${esc(nowOf(model.rows, name))}</small></a></li>`;
-  const list = groups.map((g) => `<h2>${esc(g)}</h2><ul>${itemsOf(g).map(entry).join("")}</ul>`).join("");
-  return `<div class="w21-setup"><div class="w21-status">${picker}<div class="set" data-view="${ui.section ? "detail" : "list"}">
-    <nav class="set-list" aria-label="Settings"><div>${list}</div></nav>
-    <section class="set-detail" aria-labelledby="set-name"><a class="set-back" href="#/config?tile=project">‹ All settings</a><h2 id="set-name" tabindex="-1">${esc(open)}${markOf(changes, open)}</h2>
-      ${model.rows.filter((r) => r.page.item === open).map((r) => question(r, ui)).join("")}${saveBox(ui, changes)}</section></div></div></div>`;
-}
-
-/** Saves settings of one project: {path: value}, null goes back to unset. `yes` names the paths whose question was answered. */
-export async function saveSettings(post, project, set, yes = []) {
-  const { ok, j } = await post("/api/settings", { project, set, yes });
-  return ok ? { results: j.results, rows: j.rows } : { error: j.error || "the settings could not be saved" };
+/** The changes that take a Save back. In the project one looks at, also what changed along with a saved value. */
+function undoneBy(model, after, done) {
+  const here = done.filter((c) => c.project === model.project), elsewhere = new Set(done.filter((c) => c.project !== model.project).map((c) => c.path));
+  const along = undoOf(model.rows.filter((r) => !elsewhere.has(r.path)), after.rows, here.map((c) => ({ path: c.path, ok: true })));
+  const back = new Map(done.map((c) => [`${c.project ?? ""}|${c.path}`, { project: c.project, path: c.path, value: c.back }]));
+  for (const [path, value] of Object.entries(along)) back.set(`${model.project ?? ""}|${path}`, { project: model.project, path, value });
+  return [...back.values()];
 }
 
 /** Puts one key into the keyring. The answer carries its state, never the key. */
