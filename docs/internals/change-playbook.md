@@ -6,6 +6,12 @@ themselves. They had forgotten a place that copies, counts or lists the thing th
 Find your kind of change, put your own words into the command and run it **before you hand in**. Read the hits; most
 need nothing. No program checks that you did.
 
+Before the reviews, run `bash scripts/ci/before-reviews.sh --title-file <file> --body-file <file>` with
+`HIMMEL_REPO` set to your main checkout. It writes all generated pages and lists again, in a commit of its own, and says
+in under a minute what is missing in the title and the text, the before and after too. Add `--recording <folder>` when
+`before-after run` has recorded this version. A new commit by this command makes an older recording too old, so run it
+once before you record.
+
 In the commands, `TESTS` stands for `'*/test-*' '*.test.*' scripts/evidence/drivers`.
 
 | You change | Look there too | Command that finds them | It happened in |
