@@ -96,6 +96,7 @@ rc=0
 out=$(cd "$BUN_ONLY" && OXLINT_STUB_REGRESSION=1 OXLINT_COMPLEXITY_MAX=22 PATH="$BUN_ONLY_BIN" "$BASH_ABS" "$GATE" 2>&1) || rc=$?
 assert_eq "bun without bunx → a regression still blocks (exit 1)" "1" "$rc"
 mkdir -p "$BUN_ONLY/scripts/hooks" "$BUN_ONLY/scripts/lint/landmines"
+rm -f "$BUN_ONLY/record.txt"
 cp "$GATE" "$BUN_ONLY/scripts/hooks/"
 printf '{\n  "dependencies": {\n    "oxlint": "9.8.7"\n  }\n}\n' > "$BUN_ONLY/scripts/lint/landmines/package.json"
 (cd "$BUN_ONLY" && PATH="$BUN_ONLY_BIN" "$BASH_ABS" scripts/hooks/check-oxlint-complexity.sh --files scripts/lint/landmines/package.json > out.txt 2>&1)
