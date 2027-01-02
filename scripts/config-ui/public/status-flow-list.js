@@ -113,6 +113,7 @@ export const WORKFLOWS = {
   "snyk-weekly.yml": { beside: "weekly" },
   "test-record.yml": { beside: "nightly" },
   "timing-daily.yml": { beside: "nightly" },
+  "update-proposals.yml": { beside: "nightly, opens one pull request per outdated skill" },
   "vm-runner-probe.yml": { beside: "by hand" },
 };
 

@@ -1,0 +1,44 @@
+name: One pull request per outdated skill
+
+on:
+  workflow_run:
+    workflows: [fork-drift]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: update-proposals
+  cancel-in-progress: false
+
+jobs:
+  propose:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+    permissions:
+      contents: write
+      issues: read
+      pull-requests: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 50
+
+      - name: Propose each outdated skill of the nightly issue on its own
+        run: |
+          gh issue list --label fork-drift --state open --author 'app/github-actions' --limit 1 --json body --jq '.[0].body // empty' > "$RUNNER_TEMP/issue"
+          bash scripts/upstreams/propose-bump.sh rows < "$RUNNER_TEMP/issue" > "$RUNNER_TEMP/rows"
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          bash scripts/upstreams/propose-bump.sh open "$RUNNER_TEMP" < "$RUNNER_TEMP/rows"

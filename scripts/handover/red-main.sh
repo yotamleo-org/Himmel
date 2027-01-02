@@ -312,6 +312,24 @@ look_robots() {
         | .robots = $now'
 }
 
+look_updates() {
+    local waits stopped now
+    if ! { waits="$("$GH_READ_BIN" api "repos/$REPO/pulls?state=open&per_page=100" --paginate \
+            --jq '.[] | select(.user.login == "github-actions[bot]" and (.head.ref // "" | startswith("chore/update-")) and (.created_at | fromdate) < now - 172800)
+                | "#\(.number) waits for its reader since \(.created_at[:10]): \(.title | gsub("[^A-Za-z0-9 ._/():-]"; "") | .[0:120])"')" &&
+        stopped="$("$GH_READ_BIN" api "repos/$REPO/actions/workflows/update-proposals.yml/runs?branch=main&status=completed&per_page=100" \
+            --jq '[.workflow_runs[] | {conclusion, old: ((.created_at | fromdate) < now - 172800)}]
+                | select(any(.[]; .old) and (any(.[]; .conclusion == "success" and (.old | not)) | not))
+                | "the nightly run that proposes updates has not succeeded for two days (update-proposals.yml)"')"; }; then
+        no 1 "cannot read the proposed updates"
+        return
+    fi
+    now="$(printf '%s\n%s\n' "$waits" "$stopped" | jq -Rsc 'split("\n") | map(select(. != ""))')" || { no 1 "cannot list the proposed updates"; return; }
+    upd --argjson now "$now" --arg k "$(cksum <<< "$now" | cut -d' ' -f1)-$(date +%s)" '($now - (.updates // [])) as $new
+        | if $new != [] then .waiting += [{key: "robot-fault-update-\($k)", line: ("updates of skills that wait for more than two days:\n" + ($new | map("- " + .) | join("\n")))}] else . end
+        | .updates = $now'
+}
+
 do_close() {
     local e="$1" field rc key n note=""
     [ "$(get --arg e "$e" 'any(.episodes[]; .id == $e)')" = true ] || die 2 "no open episode $e"
@@ -360,6 +378,7 @@ run_locked() {
         look_issues || rc=1
         look_alerts || rc=1
         look_robots || rc=1
+        look_updates || rc=1
     fi
     save
     tell || rc=1
