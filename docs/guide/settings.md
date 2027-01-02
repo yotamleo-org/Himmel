@@ -10,7 +10,8 @@ with several projects.
 himmelctl ui
 ```
 
-It prints a link and runs until you close it. Open the link, and choose **Configure**, then **Project settings**.
+The first start takes about a minute. It prints a link and runs until you close
+it. Open the link, and choose **Configure**, then **Project settings**.
 At the top you choose whom a change is for: **All projects**, or one project.
 
 - **Save** writes the change.
