@@ -67,6 +67,7 @@ scripts/setup/dedupe-plugin-installs.sh
 scripts/observability/session-run-hook.ts
 scripts/observability/session-run-ledger.ts
 scripts/codex/dispatch-codex-exec.sh
+scripts/codex/bot-limits.mjs
 scripts/codex/codex-arg-filter.sh
 scripts/codex/companion-liveness.sh
 scripts/codex/reap-mcp-fleet.sh
