@@ -218,7 +218,8 @@ and the Cost page reads only through it, so the totals do not double. The old
 ## Use per ticket (`ticket-use.json`)
 
 `scripts/config-ui/ticket-use.ts` says what the agents of every ticket have used so far. The
-hourly station job runs it. `--ticket KEY-1` prints one ticket.
+hourly station job runs it after its checks, and only when enough of its time is left, so the
+checks never wait for it. `--ticket KEY-1` prints one ticket.
 
 - **Source.** The finished turns in T3 Code's store, read by the reader of the Cost page
   (`readT3Turns` in `scripts/config-ui/cost.ts`). So Claude, Codex, Antigravity and every other provider
