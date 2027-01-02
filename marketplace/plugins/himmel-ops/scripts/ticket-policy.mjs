@@ -281,7 +281,7 @@ export function validateTicketBody(input, context = {}) {
   for (const s of ['Plan', 'DoD', 'Proof']) {
     const sentence = signInSentence(found.get(s));
     if (sentence)
-      out.push(diag('machine.signin', `body.${s}`, 'warning', `"## ${s}" may ask for a sign-in on a test machine: "${sentence}". A model there runs through OpenRouter (scripts/claude-openrouter), never a Claude sign-in`));
+      out.push(diag('machine.signin', `body.${s}`, 'warning', `"## ${s}" may ask for a sign-in on a test machine: "${sentence}". A model there runs through OpenRouter (scripts/vm/launch-guest.sh), never a Claude sign-in`));
   }
   if (isBug(context.issueType) && !oneVerdict(reproLines(found.get('Proof'))))
     out.push(diag('proof.repro', 'body.Repro', severity, `a Bug says in "## Proof" whether it was reproduced: add one line ${REPRO_FORMS}`));
