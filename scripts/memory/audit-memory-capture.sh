@@ -54,11 +54,7 @@ for _v in "$LINE_MAX" "$LINE_CEIL" "$TOPIC_MAX" "$LOAD_LINES" "$BUDGET"; do
     }
 done
 
-secret_named() {
-    local lower
-    lower="$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')"
-    grep -Eq 'secret|token|credential|password|passwd|keyring|private|(^|[-_.])(keys?|env)([-_.]|$)' <<< "$lower"
-}
+. "$HERE/../lib/memory-sensitive-name.sh" || exit 2
 
 note() { printf '%s\n' "$1"; findings=$((findings+1)); }
 warn() { printf '%s\n' "$1"; }
@@ -292,6 +288,7 @@ done < <(grep '\.md$' "$TMP/listing")
 }
 
 TAB="$(printf '\t')"
+unopened=$'\n'"$(cat "$TMP/unopened")"$'\n'
 n_unreach=0; n_deadmd=0; n_md_links=0; n_wiki_links=0
 : > "$TMP/deadwiki"; : > "$TMP/mods"
 while IFS="$TAB" read -r kind a b; do
@@ -299,7 +296,7 @@ while IFS="$TAB" read -r kind a b; do
         UNREACHABLE) n_unreach=$((n_unreach+1)); note "UNREACHABLE: $a" ;;
         DEADLINK) if [ "$MODE" = structure ]; then n_deadmd=$((n_deadmd+1)); note "DEAD LINK: $a -> $b"; fi ;;
         DEADWIKI) printf '%s\t%s\n' "$a" "$b" >> "$TMP/deadwiki" ;;
-        MOD) grep -qxF -- "$a" "$TMP/unopened" || printf '%s\t%s\n' "$a" "$b" >> "$TMP/mods" ;;
+        MOD) case "$unopened" in *$'\n'"$a"$'\n'*) ;; *) printf '%s\t%s\n' "$a" "$b" >> "$TMP/mods" ;; esac ;;
         LINKS) n_md_links="$a"; n_wiki_links="$b" ;;
     esac
 done < "$TMP/scan.out"
@@ -374,10 +371,10 @@ if [ "$MODE" = structure ]; then
     }
     now_days=$((now_s / 86400)); n_unknown=0; unknown_names=""
     while IFS="$TAB" read -r a b; do
-        d10="$(printf '%s' "$b" | cut -c1-10)"
+        d10="${b:0:10}"
         case "$d10" in
             [0-9][0-9][0-9][0-9]-[0-1][0-9]-[0-3][0-9])
-                age=$((now_days - $(days_from_civil "${d10%%-*}" "$(printf '%s' "$d10" | cut -c6-7)" "$(printf '%s' "$d10" | cut -c9-10)")))
+                age=$((now_days - $(days_from_civil "${d10%%-*}" "${d10:5:2}" "${d10:8:2}")))
                 [ "$age" -gt 30 ] && warn "STALE: $a modified $d10 (${age} days old)" ;;
             *) n_unknown=$((n_unknown+1)); [ "$n_unknown" -le 5 ] && unknown_names="$unknown_names $a" ;;
         esac

@@ -1,0 +1,13 @@
+{
+  "plain": {
+    "files": {"work/a.md": "a", "work/sub/b.txt": "b", "other/.gemini/config/x.json": "{}", "house/.gemini/settings.json": "{}"},
+    "links": {"work/link.md": "@ROOT@/work/a.md", "work/away": "@ROOT@/other", "linked": "@ROOT@/work", "broken": "@ROOT@/gone/x"}
+  },
+  "lists": {
+    "files": {"work/a.md": "a", "private/b.md": "b", "house/.config/claude-glm/phi-roots": "@ROOT@/private\n", "house/.config/claude-glm/egress-denylist": "# none\n"}
+  },
+  "listunread": {"dirs": ["house/.config/claude-glm/phi-roots"], "files": {"work/a.md": "a"}},
+  "listlost": {"files": {"work/a.md": "a"}, "links": {"house/.config/claude-glm": "@ROOT@/gone"}},
+  "marked": {"files": {"work/a.md": "a", "work/.graphify-corpus": "no such corpus\n", "good/.graphify-corpus": "himmel-code\n", "good/a.md": "a"}},
+  "salus": {"files": {"work/a.md": "a", "work/.salus": ""}}
+}
