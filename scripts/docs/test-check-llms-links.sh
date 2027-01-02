@@ -41,7 +41,7 @@ setup_repo || exit 1
 printf 'himmel router\n\n- [config](docs/configuration.md)\n' > "$R/llms.txt"
 run_check llms.txt
 expect 0 "green: a tracked link and a doc inside budget"
-expect_says "budget 3/60 lines" "green: budget is reported for llms.txt"
+expect_says "budget 3/110 lines" "green: budget is reported for llms.txt"
 
 setup_repo || exit 1
 i=0
@@ -70,26 +70,35 @@ run_check llms.txt
 expect 0 "links: absolute URLs, mailto and bare anchors are skipped"
 
 setup_repo || exit 1
+raw=https://raw.githubusercontent.com/fixture-org/Himmel/main
+printf '[a](%s/docs/setup/updating.md#x)\n' "$raw" > "$R/llms.txt"
+run_check llms.txt
+expect 0 "links: a raw GitHub address of a tracked page passes"
+printf '[a](%s/docs/never-written.md)\n' "$raw" > "$R/llms.txt"
+run_check llms.txt
+expect 1 "RED links: a raw GitHub address of a page that does not exist"
+
+setup_repo || exit 1
 i=0
 : > "$R/llms.txt"
-while [ "$i" -lt 61 ]; do
+while [ "$i" -lt 111 ]; do
   echo "x" >> "$R/llms.txt"
   i=$((i + 1))
 done
 run_check llms.txt
-expect 1 "RED budget: 61 lines exceeds the 60-line cap"
-expect_says "budget: 61 lines exceeds 60" "RED budget: names the line overrun"
+expect 1 "RED budget: 111 lines exceeds the 110-line cap"
+expect_says "budget: 111 lines exceeds 110" "RED budget: names the line overrun"
 
 setup_repo || exit 1
 : > "$R/llms.txt"
 i=0
-while [ "$i" -lt 43 ]; do
-  echo "alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi" >> "$R/llms.txt"
+while [ "$i" -lt 100 ]; do
+  echo "alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi omicron pi rho sigma" >> "$R/llms.txt"
   i=$((i + 1))
 done
 run_check llms.txt
-expect 1 "RED budget: 602 words exceeds the 600-word cap while inside the line cap"
-expect_says "words exceeds 600" "RED budget: names the word overrun"
+expect 1 "RED budget: 1800 words exceeds the 1700-word cap while inside the line cap"
+expect_says "words exceeds 1700" "RED budget: names the word overrun"
 
 setup_repo || exit 1
 printf 'see handovers/yotamleo/notes.md\n' > "$R/llms.txt"
@@ -343,7 +352,7 @@ RC=0
 OUT=$(bash "$SCRIPT" 2>&1) || RC=$?
 expect 0 "real llms.txt: budget, links, flags, verbs, env vars and paths all hold"
 
-if grep -Fq -- '(docs/README.md)' "$REAL_ROOT/llms.txt"; then ok; else bad "real llms.txt does not link docs/README.md"; fi
+if grep -Fq -- '/main/docs/README.md)' "$REAL_ROOT/llms.txt"; then ok; else bad "real llms.txt does not link docs/README.md"; fi
 if docs_pages=$(git -C "$REAL_ROOT" ls-files ':(glob)docs/*.md') && [ -n "$docs_pages" ]; then ok; else bad "no top-level docs pages enumerated (git ls-files failed or empty)"; fi
 for page in $docs_pages; do
   base=${page#docs/}

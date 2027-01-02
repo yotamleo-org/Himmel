@@ -43,6 +43,11 @@ python3 -I - "$w/db/statev2.sqlite" <<'PY' || fail "cannot write the scratch dat
 import json, sqlite3, sys
 c = sqlite3.connect(sys.argv[1])
 c.execute("CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT, title TEXT, created_at TEXT, updated_at TEXT, archived_at TEXT, deleted_at TEXT, payload_json TEXT)")
+c.executescript("""
+CREATE TABLE orchestration_v2_projection_runs (run_id, thread_id, ordinal, status, payload_json);
+CREATE TABLE orchestration_v2_projection_provider_threads (provider_thread_id, thread_id, payload_json);
+CREATE TABLE orchestration_v2_projection_turn_items (turn_item_id, thread_id, run_id, type, status, payload_json);
+""")
 for tid, settled in (("open", None), ("done", "settled")):
     payload = {"settledOverride": settled, "modelSelection": {"instanceId": "i"}}
     c.execute("INSERT INTO orchestration_v2_projection_threads VALUES (?,?,'1','1',NULL,NULL,?)", (tid, tid, json.dumps(payload)))
