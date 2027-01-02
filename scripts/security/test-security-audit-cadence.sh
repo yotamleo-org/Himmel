@@ -358,6 +358,44 @@ class Audit(unittest.TestCase):
         self.assertIn('2 open rows, 1 already triaged', self.run_once())
         self.assertEqual(self.alerts(), 2)
 
+    # A bound row counts only while the first and the last line of the finding's path and the named check are as they were judged.
+    def test_bound_triage_row(self):
+        repo = self.root / 'code'
+        (repo / 'src').mkdir(parents=True)
+        git = ['git', '-C', str(repo), '-c', 'user.name=t', '-c', 'user.email=t@t']
+        subprocess.run([*git, 'init', '-q'], check=True)
+        subprocess.run([*git, 'remote', 'add', 'origin', 'https://github.com/example/project.git'], check=True)
+        triage = self.root / 'triage.tsv'
+        self.env['SNYK_SCAN_TRIAGE'] = str(triage)
+
+        def scan(day, *lines):
+            (repo / 'src/a.js').write_text('\n'.join(lines) + '\n')
+            subprocess.run([*git, 'add', '-A'], check=True)
+            subprocess.run([*git, 'commit', '-q', '--allow-empty', '-m', day], check=True)
+            self.scan(day, ('id-1', 'src/a.js', 1, 'error'))
+            file = self.root / 'snyk' / f'2026-10-{day}.json'
+            data = json.loads(file.read_text())
+            data.update(repo=str(repo), head=subprocess.check_output([*git, 'rev-parse', 'HEAD'], text=True).strip())
+            steps = [{'location': {'physicalLocation': {'artifactLocation': {'uri': 'src/a.js'}, 'region': {'startLine': n}}}} for n in (1, 2, 4)]
+            data['code']['runs'][0]['results'][0]['codeFlows'] = [{'threadFlows': [{'locations': steps}]}]
+            file.write_text(json.dumps(data))
+            return file
+
+        triage.write_text('')
+        first = scan('10', 'a = ask()', 'b = a', 'check(b)', 'run(b)')
+        said = subprocess.check_output([sys.executable, '-I', str(SCRIPT.parent / 'snyk-triage.py'), str(first), str(triage)], text=True)
+        mark = said.rstrip('\n').split('\t')[5]
+        triage.write_text(f'id-1\tfalse-positive\tjavascript/reDOS\tsrc/a.js\tlooked at\t{mark}\tsrc/a.js: check(b)\n')
+        quiet, open_again = '0 open rows, 1 already triaged', '1 open rows, 0 already triaged'
+        for day, lines, want in (('11', ('a = ask()', 'b = a', 'check(b)', 'run(b)'), quiet),
+                                 ('12', ('a = ask()', 'b = a + 1', 'check(b)', 'run(b)'), quiet),
+                                 ('13', ('a = ask()', 'b = a', 'pass(b)', 'run(b)'), open_again),
+                                 ('14', ('a = ask()', 'b = a', 'check(b)', 'run(b, 1)'), open_again),
+                                 ('15', ('a = ask(1)', 'b = a', 'check(b)', 'run(b)'), open_again)):
+            with self.subTest(day=day):
+                scan(day, *lines)
+                self.assertIn(want, self.run_once())
+
     # Without its triage list every finding counts, and the rest of the report is still read.
     def test_triage_list_missing(self):
         self.env['SNYK_SCAN_TRIAGE'] = str(self.root / 'none.tsv')

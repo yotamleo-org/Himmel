@@ -12,23 +12,32 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {side: before, suite: scripts/handover/chief/test-chief-c.sh, name: test-chief-c}
+          - {side: before, suite: scripts/handover/chief/test-chief-b.sh, name: test-chief-b}
+          - {side: after, suite: scripts/handover/chief/test-chief-b.sh, name: test-chief-b}
+          - {side: before, suite: scripts/handover/chief-kit/test-chief-wait-r0.sh, name: test-chief-wait-r0}
+          - {side: after, suite: scripts/handover/chief-kit/test-chief-wait-r0.sh, name: test-chief-wait-r0}
+          - {side: before, suite: scripts/himmelctl/test/test-wizard-save-profile.sh, name: test-wizard-save-profile}
+          - {side: after, suite: scripts/himmelctl/test/test-wizard-save-profile.sh, name: test-wizard-save-profile}
+          - {side: after, suite: scripts/handover/chief/test-chief-b-b.sh, name: test-chief-b-b}
+          - {side: after, suite: scripts/handover/chief-kit/test-chief-wait-r0-b.sh, name: test-chief-wait-r0-b}
+          - {side: after, suite: scripts/handover/chief-kit/test-chief-wait-r0-c.sh, name: test-chief-wait-r0-c}
+          - {side: after, suite: scripts/handover/chief-kit/test-tick-b-c.sh, name: test-tick-b-c}
+          - {side: after, suite: scripts/handover/chief-kit/test-tick-state-db.sh, name: test-tick-state-db}
           - {side: after, suite: scripts/handover/chief/test-chief-c.sh, name: test-chief-c}
           - {side: after, suite: scripts/handover/chief/test-chief-c-b.sh, name: test-chief-c-b}
           - {side: after, suite: scripts/handover/chief/test-chief-c-c.sh, name: test-chief-c-c}
-          - {side: before, suite: scripts/handover/chief-kit/test-tick-b.sh, name: test-tick-b}
-          - {side: after, suite: scripts/handover/chief-kit/test-tick-b.sh, name: test-tick-b}
-          - {side: after, suite: scripts/handover/chief-kit/test-tick-b-b.sh, name: test-tick-b-b}
-          - {side: after, suite: scripts/handover/chief-kit/test-tick-b-c.sh, name: test-tick-b-c}
-          - {side: before, suite: scripts/handover/chief-kit/test-tick-rmqueue.sh, name: test-tick-rmqueue}
-          - {side: after, suite: scripts/handover/chief-kit/test-tick-rmqueue.sh, name: test-tick-rmqueue}
-          - {side: after, suite: scripts/handover/chief-kit/test-tick-rmqueue-b.sh, name: test-tick-rmqueue-b}
-          - {side: after, suite: scripts/handover/chief-kit/test-tick-rmqueue-c.sh, name: test-tick-rmqueue-c}
-          - {side: before, suite: scripts/handover/chief-kit/test-tick-state-db.sh, name: test-tick-state-db}
-          - {side: after, suite: scripts/handover/chief-kit/test-tick-state-db.sh, name: test-tick-state-db}
-          - {side: after, suite: scripts/handover/chief-kit/test-tick-state-db-b.sh, name: test-tick-state-db-b}
-          - {side: after, suite: scripts/handover/chief-kit/test-tick-state-db-c.sh, name: test-tick-state-db-c}
           - {side: after, suite: scripts/handover/chief/test-chief-c-d.sh, name: test-chief-c-d}
+          - {side: after, suite: scripts/handover/chief/test-chief.sh, name: test-chief}
+          - {side: after, suite: scripts/ci/test-daily-suites.sh, name: test-daily-suites}
+          - {side: after, suite: scripts/ci/test-ledger-drift.sh, name: test-ledger-drift}
+          - {side: after, suite: scripts/ci/test-pick-parts.sh, name: test-pick-parts}
+          - {side: after, suite: scripts/ci/test-pick-tests.sh, name: test-pick-tests}
+          - {side: after, suite: scripts/ci/test-plan-shards.sh, name: test-plan-shards}
+          - {side: after, suite: scripts/ci/test-run-shell-tests-ledger-fresh.sh, name: test-run-shell-tests-ledger-fresh}
+          - {side: after, suite: scripts/ci/test-suite-no-row.sh, name: test-suite-no-row}
+          - {side: after, suite: scripts/ci/test-suite-tiers.sh, name: test-suite-tiers}
+          - {side: after, suite: scripts/ci/test-impacted-selection.sh, name: test-impacted-selection}
+          - {side: after, suite: scripts/handover/chief-kit/test-priority.sh, name: test-priority}
     runs-on: ubuntu-24.04
     container:
       image: ${{ format('ghcr.io/{0}/himmel-ci@sha256:9afdaacda9c8c72b0f422a10a19fe1be4954ec0fcb8d007c01783fc56f082d43', github.repository_owner) }}

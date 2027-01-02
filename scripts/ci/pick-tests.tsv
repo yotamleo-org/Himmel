@@ -11,8 +11,13 @@
 ^scripts/eval/qmd-quality/golden/.*\.jsonl$	scripts/eval/qmd-quality/test-qmd-quality.sh
 ^scripts/state/alerts\.mjs$	scripts/cleanup/test-retire-map-jobs.sh
 ^scripts/lib/provenance-read\.sh$	scripts/test-uninstall-provenance*.sh
-^scripts/lib/go-gate\.sh$	scripts/handover/chief-kit/test-go.sh scripts/handover/chief-kit/test-go-b.sh scripts/handover/chief-kit/test-go-c.sh scripts/handover/chief-kit/test-go-d.sh scripts/handover/test-merge-on-green*.sh
-^scripts/handover/chief-kit/test-go\.sh$	scripts/handover/chief-kit/test-go-b.sh scripts/handover/chief-kit/test-go-c.sh scripts/handover/chief-kit/test-go-d.sh
+^scripts/lib/go-gate\.sh$	scripts/handover/chief-kit/test-go.sh scripts/handover/test-merge-on-green*.sh
+^scripts/handover/chief/test-chief-c\.sh$	scripts/handover/chief/test-chief-c-b.sh scripts/handover/chief/test-chief-c-c.sh scripts/handover/chief/test-chief-c-d.sh
+^scripts/handover/chief/test-chief-b\.sh$	scripts/handover/chief/test-chief-b-b.sh
+^scripts/handover/chief-kit/test-tick-b\.sh$	scripts/handover/chief-kit/test-tick-b-b.sh scripts/handover/chief-kit/test-tick-b-c.sh
+^scripts/handover/chief-kit/test-tick-rmqueue\.sh$	scripts/handover/chief-kit/test-tick-rmqueue-b.sh scripts/handover/chief-kit/test-tick-rmqueue-c.sh
+^scripts/handover/chief-kit/test-tick-state-db\.sh$	scripts/handover/chief-kit/test-tick-state-db-b.sh scripts/handover/chief-kit/test-tick-state-db-c.sh
+^scripts/handover/chief-kit/test-chief-wait-r0\.sh$	scripts/handover/chief-kit/test-chief-wait-r0-b.sh scripts/handover/chief-kit/test-chief-wait-r0-c.sh
 ^scripts/cr/test-impacted-suites\.sh$	scripts/cr/test-impacted-suites-b.sh
 ^scripts/ci/run-shell-tests\.sh$	scripts/ci/test-run-shell-tests*.sh
 ^scripts/ci/pick-tests\.tsv$	scripts/ci/test-pick-tests.sh scripts/cr/test-pr-check-prepublish.sh

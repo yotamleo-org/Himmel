@@ -76,7 +76,7 @@ worker-round-trip	scripts/handover/chief-kit/test-chief-kit-e2e.sh	scripts/hando
 # not caught on 2026-12-25, reported
 worker-round-trip	scripts/handover/chief-kit/test-chief-kit-e2e.sh	scripts/handover/chief-kit/tick.sh::holds_summary="$(csv_add "$holds_summary" "$label:${hold_age}m")"	-	scripts/handover/chief-kit/test-tick-holds.sh#a BLOCKED worker past 20 min and an awaiting FINDING read holds=
 # not caught on 2026-12-25, reported
-worker-round-trip	scripts/handover/chief-kit/test-chief-kit-e2e.sh	scripts/handover/chief-kit/tick.sh::tail_status="READY!stale"	-	scripts/handover/chief-kit/test-tick-b.sh#a READY older than 30 minutes with no GO file reads READY!stale
+worker-round-trip	scripts/handover/chief-kit/test-chief-kit-e2e.sh	scripts/handover/chief-kit/tick.sh::tail_status="READY!stale"	-	scripts/handover/chief-kit/test-tick-b-b.sh#a READY older than 30 minutes with no GO file reads READY!stale
 # not caught on 2026-12-25, reported
 worker-round-trip	scripts/handover/chief-kit/test-chief-kit-e2e.sh	scripts/handover/queue-lock.sh::echo "Work is owned elsewhere. Pick a different queue, or override with QUEUE_LOCK_TAKEOVER=1."::+2	-	scripts/handover/test-queue-lock.sh#T2: second acquire while FRESH rc=2
 # not caught on 2026-12-25, reported

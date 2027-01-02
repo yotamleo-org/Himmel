@@ -309,8 +309,6 @@ scripts/eval/retrieval-eval/test-answer-ab.sh	local	behaviour suite, new eval wi
 scripts/eval/retrieval-eval/test-retrieval-eval.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/eval/review-panel/test-review-panel-b.sh	pr	trust-path
 scripts/eval/review-panel/test-review-panel.sh	pr	trust-path
-scripts/eval/review-panel/test-review-panel-c.sh	pr	trust-path
-scripts/eval/review-panel/test-review-panel-d.sh	pr	trust-path
 scripts/eval/sandbox-poc/test-probe.sh	pr	guard
 scripts/eval/scrape-bench/test-scrape-bench.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/eval/test-autocompact-ab.sh	local	behaviour suite, 0 catches in the 400-PR audit window
@@ -380,6 +378,8 @@ scripts/handover/chief-kit/test-chief-wait-e.sh	daily	timing suite, runs in the 
 scripts/handover/chief-kit/test-chief-wait-pool.sh	daily	timing suite, runs in the timing-daily job: main cap overruns 2026-11-11 to 2026-11-25 (3 reds, run 45534239589 rc 124 rows); was tier local
 scripts/handover/chief-kit/test-chief-wait-pool-b.sh	daily	second part of test-chief-wait-pool.sh, same timing suite and job
 scripts/handover/chief-kit/test-chief-wait-r0.sh	local	behaviour suite, the script relay (R0) of chief-wait.sh; stays local: it runs 162 s of real-time waits, the same cost class as the other chief-wait suites, so it is not moved into the PR gate
+scripts/handover/chief-kit/test-chief-wait-r0-b.sh	local	behaviour suite, the script relay (R0) of chief-wait.sh; stays local: it runs 162 s of real-time waits, the same cost class as the other chief-wait suites, so it is not moved into the PR gate
+scripts/handover/chief-kit/test-chief-wait-r0-c.sh	local	behaviour suite, the script relay (R0) of chief-wait.sh; stays local: it runs 162 s of real-time waits, the same cost class as the other chief-wait suites, so it is not moved into the PR gate
 scripts/handover/chief-kit/test-chief-wait.sh	daily	timing suite, runs in the timing-daily job: main cap overruns 2026-11-11 to 2026-11-25 (3 reds); was tier local
 scripts/handover/chief-kit/test-cr-disposition.sh	pr	trust-path
 scripts/handover/chief-kit/test-cut-tag.sh	local	behaviour suite, 0 catches in the 400-PR audit window
@@ -391,9 +391,6 @@ scripts/handover/chief-kit/test-gen-briefs.sh	pr	catch:2887
 scripts/handover/chief-kit/test-gen-judge-brief.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/handover/chief-kit/test-gh-read.sh	pr	trust-path
 scripts/handover/chief-kit/test-go.sh	pr	trust-path
-scripts/handover/chief-kit/test-go-b.sh	pr	trust-path
-scripts/handover/chief-kit/test-go-c.sh	pr	trust-path
-scripts/handover/chief-kit/test-go-d.sh	pr	trust-path
 scripts/handover/chief-kit/test-grant-round.sh	pr	trust-path
 scripts/handover/chief-kit/test-handoff-facts.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/handover/chief-kit/test-handover-token-grammar.sh	local	new since the audit, behaviour suite
@@ -444,6 +441,8 @@ scripts/handover/chief-kit/test-stuck-scan.sh	local	behaviour suite, backfilled
 scripts/handover/chief-kit/test-model-check-report.sh	local	behaviour suite, new optional prerequisites
 scripts/handover/chief-kit/test-succession-tracker.sh	pr	trust-path
 scripts/handover/chief-kit/test-tick-b.sh	local	behaviour suite, 0 catches in the 400-PR audit window
+scripts/handover/chief-kit/test-tick-b-b.sh	local	behaviour suite, 0 catches in the 400-PR audit window
+scripts/handover/chief-kit/test-tick-b-c.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/handover/chief-kit/test-tick-busedge.sh	local	new since the audit, behaviour suite
 scripts/handover/chief-kit/test-tick-credit.sh	local	new, behaviour suite for the tick api credit lines
 scripts/handover/chief-kit/test-tick-deadwin.sh	local	behaviour suite, 0 catches in the 400-PR audit window
@@ -455,6 +454,8 @@ scripts/handover/chief-kit/test-tick-pool-close.sh	local	behaviour suite split o
 scripts/handover/chief-kit/test-tick-pool-stale.sh	local	new, behaviour suite for tick.sh pool-stale= and residual-unversioned=
 scripts/handover/chief-kit/test-tick-repair.sh	local	new, behaviour suite for tick.sh held=, unfiled=, repair=off: and the auto repair launch
 scripts/handover/chief-kit/test-tick-rmqueue.sh	local	new, behaviour suite for tick.sh rm-queue= and the auto rm-run
+scripts/handover/chief-kit/test-tick-rmqueue-b.sh	local	new, behaviour suite for tick.sh rm-queue= and the auto rm-run
+scripts/handover/chief-kit/test-tick-rmqueue-c.sh	local	new, behaviour suite for tick.sh rm-queue= and the auto rm-run
 scripts/handover/chief-kit/test-tick-rmrun-seen.sh	local	behaviour suite split out of test-tick-rmqueue.sh, a failed detached rm-run is warned of
 scripts/handover/chief-kit/test-tick-vmspend.sh	local	new, behaviour suite for the tick vmspend= field
 scripts/handover/chief-kit/test-tick-workers.sh	local	behaviour suite split out of test-tick.sh, tick.sh gql=, rest and worker-tail fields
@@ -1170,10 +1171,16 @@ scripts/handover/chief-kit/test-tick-mon.sh	local	legacy headed/waiter/tick suit
 scripts/handover/chief-kit/test-tick-parked.sh	local	legacy headed/waiter/tick suite, moved off the PR tier
 scripts/handover/chief-kit/test-tick-queue.sh	local	legacy headed/waiter/tick suite, moved off the PR tier
 scripts/handover/chief-kit/test-tick-state-db.sh	local	legacy headed/waiter/tick suite, moved off the PR tier
+scripts/handover/chief-kit/test-tick-state-db-b.sh	local	legacy headed/waiter/tick suite, moved off the PR tier
+scripts/handover/chief-kit/test-tick-state-db-c.sh	local	legacy headed/waiter/tick suite, moved off the PR tier
 scripts/handover/chief-kit/test-tick-untracked.sh	local	legacy headed/waiter/tick suite, moved off the PR tier
 scripts/handover/chief-kit/test-tick-vmorphan.sh	local	legacy headed/waiter/tick suite, moved off the PR tier
 scripts/handover/chief/test-chief-b.sh	local	legacy headed/waiter/tick suite, moved off the PR tier
+scripts/handover/chief/test-chief-b-b.sh	local	legacy headed/waiter/tick suite, moved off the PR tier
 scripts/handover/chief/test-chief-c.sh	local	legacy headed/waiter/tick suite, moved off the PR tier
+scripts/handover/chief/test-chief-c-b.sh	local	legacy headed/waiter/tick suite, moved off the PR tier
+scripts/handover/chief/test-chief-c-c.sh	local	legacy headed/waiter/tick suite, moved off the PR tier
+scripts/handover/chief/test-chief-c-d.sh	local	legacy headed/waiter/tick suite, moved off the PR tier
 scripts/handover/chief/test-chief-digest.sh	local	legacy headed/waiter/tick suite, moved off the PR tier
 scripts/handover/chief/test-chief-next-seed.sh	local	legacy headed/waiter/tick suite, moved off the PR tier
 scripts/t3/test-relay-launch.sh	local	legacy t3 relay suite moved off PR tier (still runs in sweeps)
