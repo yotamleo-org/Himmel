@@ -2,18 +2,18 @@
 // write path for a secret value. The value is held in a local for the write only: it is never logged, audited,
 // returned, or put in an error.
 import { execFile, execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 import { LOGIN_EXISTS, readLogin, writeLogin } from "./login";
 import { runChild } from "./lock";
 import * as store from "../himmelctl/lib/secret-store.js";
+import { check as operatorCheck } from "../himmelctl/lib/operator-gate.js";
 import { readConfLayers } from "./conf-layers";
 import { telegramGroups } from "./telegram-groups";
-import { keyringState } from "../lib/resolve-secrets.mjs";
+import { keyringState, keyringUnlocked, putSecret, removeSecret } from "../lib/resolve-secrets.mjs";
 import { projectModeForge, projectModeIdRequired } from "../lib/project-mode.mjs";
 import manifest from "../himmelctl/lib/secrets-manifest.json";
+import type { Project } from "./projects";
 import { REDACTED } from "../himmelctl/lib/redact.js";
 
 const execFileAsync = promisify(execFile);
@@ -24,11 +24,11 @@ export type SecretResult = { status: number; body: Record<string, unknown>; audi
 
 type Entry = { name: string; collect: string; feature?: string; required?: string };
 const settings = store.CONFIG_SETTINGS as Entry[];
-const entries: Entry[] = (manifest.secrets as Entry[]).flatMap((e) => e.name === "JIRA_BASE_URL" ? [e, ...settings] : [e]);
+const listed: Entry[] = (manifest.secrets as Entry[]).flatMap((e) => e.name === "JIRA_BASE_URL" ? [e, ...settings] : [e]);
+const entries = listed.map((e) => (e.name === "FIRECRAWL_API_KEY" ? { ...e, collect: "card" } : e));
+const savable: Entry[] = [...listed, ...(manifest.stationSecrets as Entry[]).filter((e) => e.collect)];
 
 const EXAMPLES: Record<string, string> = {
-  BITBUCKET_API_TOKEN: "<app password from Bitbucket settings>",
-  BITBUCKET_EMAIL: "you@example.com",
   TELEGRAM_BOT_TOKEN: "<token from @BotFather, digits:letters>",
   TELEGRAM_MONITOR_BOT_TOKEN: "<token of a second bot from @BotFather, digits:letters>",
   TELEGRAM_MONITOR_CHAT_ID: "-1001234567890",
@@ -44,14 +44,14 @@ const gitCheckIgnore = (file: string): boolean => {
   try { execFileSync("git", ["check-ignore", "-q", file], { cwd: dirname(file), stdio: "ignore", timeout: 10_000 }); return true; }
   catch { return false; }
 };
-const ctxOf = (o: SetupOpts) => ({ home: o.home, himmelRoot: o.himmelRoot, projectRoot: o.projectRoot, env: o.env, gitCheckIgnore });
+export const ctxOf = (o: SetupOpts) => ({ home: o.home, himmelRoot: o.himmelRoot, projectRoot: o.projectRoot, env: o.env, gitCheckIgnore });
 
 function secretState(name: string, ctx: ReturnType<typeof ctxOf>) {
   const { status, source } = store.detect(name, ctx);
   return { status, source: source ?? null, stored: status === "set" };
 }
 
-const confOf = (o: SetupOpts) => readConfLayers({ HOME: o.home, HIMMEL_CONFIG_DIR: o.env?.HIMMEL_CONFIG_DIR, HIMMEL_PROFILE: o.env?.HIMMEL_PROFILE });
+export const confOf = (o: SetupOpts) => readConfLayers({ HOME: o.home, HIMMEL_CONFIG_DIR: o.env?.HIMMEL_CONFIG_DIR, HIMMEL_PROFILE: o.env?.HIMMEL_PROFILE });
 
 function commitRules(o: SetupOpts) {
   const kv = confOf(o);
@@ -164,29 +164,26 @@ export type VerifyOpts = { env: Env; doctor: string; cwd: string; timeoutMs: num
 type Sev = "OK" | "INFO" | "WARN" | "FAIL";
 
 export async function verifyDoctor(o: VerifyOpts): Promise<Record<string, unknown>> {
-  const stateDir = mkdtempSync(join(tmpdir(), "himmel-verify-"));
-  try {
-    const r = await runChild(["bash", o.doctor, "--json", "--no-color"], { cwd: o.cwd, env: { ...o.env, HIMMEL_DOCTOR_STATE_DIR: stateDir }, timeoutMs: o.timeoutMs });
-    if (r.timedOut) return { state: "timeout", error: `the doctor did not finish within ${Math.round(o.timeoutMs / 1000)} s; run it in your terminal: bash scripts/himmel-doctor.sh` };
-    const count = { OK: 0, INFO: 0, WARN: 0, FAIL: 0 };
-    const findings: { sev: Sev; id: string; msg: string; remedy: string }[] = [];
-    let unread = 0;
-    for (const line of r.stdout.split("\n")) {
-      if (!line.trim()) continue;
-      let row: any;
-      try { row = JSON.parse(line); } catch { unread++; continue; }
-      if (!row || typeof row.id !== "string" || !(row.sev in count)) { unread++; continue; }
-      count[row.sev as Sev]++;
-      if (row.sev === "WARN" || row.sev === "FAIL") findings.push({ sev: row.sev, id: row.id, msg: String(row.msg ?? ""), remedy: String(row.remedy ?? "") });
-    }
-    const sum = /^Summary: (\d+) FAIL\s+(\d+) WARN\s+(\d+) INFO/m.exec(r.stderr);
-    const finished = unread === 0 && !!sum && [count.FAIL, count.WARN, count.INFO].every((n, i) => n === Number(sum[i + 1])) && r.rc === (count.FAIL > 0 ? 1 : 0);
-    const needs = /^himmel-doctor: --json (needs .+)$/m.exec(r.stderr);
-    if (needs) return o.redact({ state: "error", error: `the doctor ${needs[1]}` });
-    if (!finished) return { state: "error", error: `the doctor did not finish its report (exit ${r.rc}); run it in your terminal: bash scripts/himmel-doctor.sh` };
-    findings.sort((a, b) => Number(b.sev === "FAIL") - Number(a.sev === "FAIL"));
-    return o.redact({ state: "done", ok: count.OK, info: count.INFO, warn: count.WARN, fail: count.FAIL, findings });
-  } finally { rmSync(stateDir, { recursive: true, force: true }); }
+  const r = await runChild(["bash", o.doctor, "--json", "--no-color"], { cwd: o.cwd, env: { ...o.env }, timeoutMs: o.timeoutMs });
+  if (r.timedOut) return { state: "timeout", error: `the doctor did not finish within ${Math.round(o.timeoutMs / 1000)} s; run it in your terminal: bash scripts/himmel-doctor.sh` };
+  const count = { OK: 0, INFO: 0, WARN: 0, FAIL: 0 };
+  const findings: { sev: Sev; id: string; msg: string; remedy: string }[] = [];
+  let unread = 0;
+  for (const line of r.stdout.split("\n")) {
+    if (!line.trim()) continue;
+    let row: any;
+    try { row = JSON.parse(line); } catch { unread++; continue; }
+    if (!row || typeof row.id !== "string" || !(row.sev in count)) { unread++; continue; }
+    count[row.sev as Sev]++;
+    if (row.sev === "WARN" || row.sev === "FAIL") findings.push({ sev: row.sev, id: row.id, msg: String(row.msg ?? ""), remedy: String(row.remedy ?? "") });
+  }
+  const sum = /^Summary: (\d+) FAIL\s+(\d+) WARN\s+(\d+) INFO/m.exec(r.stderr);
+  const finished = unread === 0 && !!sum && [count.FAIL, count.WARN, count.INFO].every((n, i) => n === Number(sum[i + 1])) && r.rc === (count.FAIL > 0 ? 1 : 0);
+  const needs = /^himmel-doctor: --json (needs .+)$/m.exec(r.stderr);
+  if (needs) return o.redact({ state: "error", error: `the doctor ${needs[1]}` });
+  if (!finished) return { state: "error", error: `the doctor did not finish its report (exit ${r.rc}); run it in your terminal: bash scripts/himmel-doctor.sh` };
+  findings.sort((a, b) => Number(b.sev === "FAIL") - Number(a.sev === "FAIL"));
+  return o.redact({ state: "done", ok: count.OK, info: count.INFO, warn: count.WARN, fail: count.FAIL, findings });
 }
 
 const fail = (status: number, error: string): SecretResult => ({ status, body: { error }, audit: null });
@@ -208,8 +205,8 @@ export function accountCreate(b: Record<string, unknown>, o: AccountOpts): Secre
   return { status: 200, body: { status: "set", user: b.user }, audit: { action: "login.create", target: "ui-login", ok: true } };
 }
 
-export function secretWrite(b: Record<string, unknown>, o: SetupOpts & { serviceMode: boolean; session?: boolean }): SecretResult {
-  const e = entries.find((x) => x.name === b.name);
+export function secretWrite(b: Record<string, unknown>, o: SetupOpts & { serviceMode: boolean; session?: boolean }, list = entries): SecretResult {
+  const e = list.find((x) => x.name === b.name);
   if (!e || e.collect !== "file") return fail(400, "not a secret this page can set");
   if (b.op !== "set" && b.op !== "remove") return fail(400, "op must be set or remove");
   const set = b.op === "set";
@@ -230,4 +227,54 @@ export function secretWrite(b: Record<string, unknown>, o: SetupOpts & { service
     return { status: 500, body: { error: "internal error" }, audit: { action, target: e.name, ok: false } };
   }
   return { status: 200, body: { name: e.name, status: store.detect(e.name, ctx).status }, audit: { action, target: e.name, ok: true } };
+}
+
+const VAULT_TOKEN = "HIMMEL_VAULT_TOKEN";
+const known = new Set([...savable, ...(manifest.stationSecrets as Entry[])].map((e) => e.name));
+/** Names that Himmel, or another program for its own sign-in, takes from the environment. */
+const TAKEN = /^(HIMMEL|TELEGRAM_|ANTHROPIC_|CLAUDE_|CODEX_|OPENAI_|OPENROUTER_|GEMINI_|GOOGLE_|GH_|GITHUB_|AWS_|NPM_|NODE_|HF_|DOCKER_|CLOUDSDK_|JIRA_|CONFLUENCE_|QMD_|BOAT_|SNYK_|SOCKET_|CODERABBIT_|NVIDIA_|OBSIDIAN_|OP_|(SLACK_BOT|HA)_TOKEN$|(LQ|ZAI|DASHSCOPE|OLLAMA)_API_KEY$)/;
+/** A key under a name of the user's own: one that reads like a key, so that no setting of another program is stored as one. */
+export const ownName = (name: string): boolean => /^[A-Z][A-Z0-9_]{0,56}_(KEY|TOKEN|SECRET|PASSWORD)$/.test(name) && !TAKEN.test(name) && !known.has(name);
+
+/** Keys that belong to one address: for a project they are kept with its host in one entry, and the Jira commands send them nowhere else. */
+export const SITE_KEYS = ["JIRA_API_TOKEN", "CONFLUENCE_API_TOKEN"];
+export const projectKeyName = (name: string): boolean => ownName(name) || SITE_KEYS.includes(name);
+
+type Home = Project & { gone?: boolean; site?: string };
+function keyringWrite(name: string, value: unknown, o: SetupOpts, had = false, project?: Home): SecretResult {
+  const root = project?.gone ? "/" : project?.path ?? o.himmelRoot, flags = project ? project.gone ? ["--kept-for", project.path] : ["--project"] : [], target = project ? `${name} (${project.name})` : name;
+  const what = name === VAULT_TOKEN ? "the vault's token" : "this key";
+  if (value !== null && (typeof value !== "string" || !/^\S+$/.test(value) || isRedactedSentinel(value))) return fail(400, `${what} is one word without spaces`);
+  const no = (error: string): SecretResult => ({ status: 409, body: { error }, audit: { action: value === null ? "secret.remove" : "secret.set", target, ok: false } });
+  if (!keyringUnlocked(o.himmelRoot, o.env)) return no(`${what} is kept only in the keyring, and the keyring is not open; unlock it, then try again`);
+  const entry = project?.site && SITE_KEYS.includes(name) ? `${project.site} ${value}` : value as string;
+  const done = value === null ? removeSecret(root, name, o.env, flags) : putSecret(root, name, entry, o.env, flags);
+  if (!done) return no("the key store did not take the change; nothing was changed");
+  return { status: 200, body: { name, ...(project?.gone ? { folder: project.path } : project ? { project: project.name } : {}), stored: value !== null, store: value === null ? null : "keyring", done: value === null ? "removed" : had ? "replaced" : "saved" }, audit: { action: value === null ? "secret.remove" : "secret.set", target, ok: true } };
+}
+
+function siteWrite(name: string, b: Record<string, unknown>, o: SetupOpts, held: string[], project: Home): SecretResult {
+  const { site = "" } = project, save = b.value !== null;
+  if (save && !site) return fail(409, "this project names no Jira of its own yet; save its address and its email first");
+  if (save && b.site !== site) return fail(409, `this project names ${site} now, and the key would belong to it; look at the address again`);
+  const key = keyringWrite(name, b.value, o, held.includes(name), project);
+  return key.status === 200 && save ? { ...key, body: { ...key.body, site } } : key;
+}
+
+/** POST /api/config/key, after the page's password: one key saved (value) or removed (null). The answer says whether a key is stored and where, never its value. */
+export function keyWrite(b: Record<string, unknown>, o: SetupOpts, held: string[], project?: Home): SecretResult {
+  if (typeof b.name !== "string" || b.value === undefined) return fail(400, "name and value are needed");
+  const gate = operatorCheck({ requireTty: false });
+  if (!gate.ok) return fail(403, `a key is operator-only: ${gate.reasons.join("; ")}`);
+  if (project && !projectKeyName(b.name)) return fail(400, "only the key for Jira or Confluence and a key under a name of your own can belong to one project");
+  if (project && SITE_KEYS.includes(b.name)) return siteWrite(b.name, b, o, held, project);
+  if (b.name === VAULT_TOKEN) return keyringWrite(b.name, b.value, o);
+  if (ownName(b.name)) return keyringWrite(b.name, b.value, o, held.includes(b.name), project);
+  if (!savable.some((e) => e.name === b.name)) return fail(400, known.has(b.name) || TAKEN.test(b.name) ? "Himmel or another program uses this name itself; take another one" : "a name has capital letters, digits and _, and ends in _KEY, _TOKEN, _SECRET or _PASSWORD");
+  const change = b.value === null ? { name: b.name, op: "remove" } : { name: b.name, op: "set", value: b.value };
+  const had = secretState(b.name, ctxOf(o)).stored;
+  const r = secretWrite(change, { ...o, serviceMode: false }, savable);
+  if (r.status !== 200) return r;
+  const { stored, source } = secretState(b.name, ctxOf(o));
+  return { ...r, body: { name: b.name, stored, store: source === "store" ? "file" : source, done: b.value === null ? "removed" : had ? "replaced" : "saved" } };
 }

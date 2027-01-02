@@ -129,7 +129,7 @@ is_marked() { [ -f "$1/$SENTINEL" ]; }
 
 seed_bare() {
   local dir="$1" seed
-  seed=$(mktemp -d "$(dirname "$dir")/.test-repo-seed.XXXXXX") || return 1 # prim-ok: the seed must sit beside the target so the move stays on one filesystem
+  seed=$(mktemp -d "$(dirname "$dir")/.test-repo-seed.XXXXXX") || return 1
   printf 'himmel-test-repo\n' > "$dir/$SENTINEL" || { rm -rf "$seed"; return 1; }
   git init -q --bare -b main "$dir" || { rm -rf "$seed"; return 1; }
   (

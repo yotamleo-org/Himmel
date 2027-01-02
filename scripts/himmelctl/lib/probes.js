@@ -12,7 +12,7 @@ const lunaConfig = require('./luna-config.js');
 const bridgePersistence = require('./bridge-persistence.js');
 const botRoles = require('./bot-roles.js');
 
-const REPO_ROOT_FILE_EXISTS_IDS = new Set(['jira-cli-dist-build', 'bitbucket-cli-build']);
+const REPO_ROOT_FILE_EXISTS_IDS = new Set(['jira-cli-dist-build']);
 
 function probeFileExists(item, ctx) {
   const raw = item.probe.path;
@@ -687,16 +687,20 @@ function validateAgainstSchema(schema, value, label, errors) {
   }
 }
 
+function bridgeToken(envFilePath, key, ctx) {
+  const held = botRoles.bridgeKeyring(key, ctx.env);
+  if (held) return { token: held };
+  try {
+    return { token: parseDotEnv(fs.readFileSync(envFilePath, 'utf8'))[key] };
+  } catch (_e) {
+    return { unread: { actual: 'absent', detail: `cannot read ${envFilePath}` } };
+  }
+}
+
 function probeTelegramAccess(item, ctx) {
   const envFilePath = resolveBridgeEnvFilePath(item, ctx).path;
-  let envRaw;
-  try {
-    envRaw = fs.readFileSync(envFilePath, 'utf8');
-  } catch (_e) {
-    return { actual: 'absent', detail: `cannot read ${envFilePath}` };
-  }
-  const env = parseDotEnv(envRaw);
-  const token = env[item.probe.tokenKey];
+  const { token, unread } = bridgeToken(envFilePath, item.probe.tokenKey, ctx);
+  if (unread) return unread;
   if (!nonEmpty(token)) {
     return { actual: 'absent', detail: `missing/empty key '${item.probe.tokenKey}' in ${envFilePath}` };
   }
@@ -1206,13 +1210,8 @@ function redactToken(text, token) {
 
 function probeTelegramGetMe(item, ctx) {
   const envFilePath = resolveBridgeEnvFilePath(item, ctx).path;
-  let envRaw;
-  try {
-    envRaw = fs.readFileSync(envFilePath, 'utf8');
-  } catch (_e) {
-    return { actual: 'absent', detail: `cannot read ${envFilePath}` };
-  }
-  const token = parseDotEnv(envRaw)[item.probe.tokenKey];
+  const { token, unread } = bridgeToken(envFilePath, item.probe.tokenKey, ctx);
+  if (unread) return unread;
   if (!nonEmpty(token)) {
     return { actual: 'absent', detail: `missing/empty key '${item.probe.tokenKey}' in ${envFilePath}` };
   }
@@ -1298,7 +1297,7 @@ function probeWhisperReady(item, ctx) {
   const defaultBin = 'whisper-cli';
   const pinnedCli = env.WHISPER_CLI;
   const cli = pinnedCli || whichExecutable(defaultBin, env) || path.join(dir, defaultBin);
-  const model = env.WHISPER_MODEL || path.join(dir, 'ggml-small.bin');
+  const model = require('./behaviour-config.js').envOrConf('WHISPER_MODEL', { home, env }) || path.join(dir, 'ggml-small.bin');
   const cliCheck = isUsableFile(cli, { execCheck: true });
   if (!cliCheck.ok) {
     return {
@@ -1386,6 +1385,7 @@ function probeDistinctTokens(item, ctx) {
     return { value: parseDotEnv(raw)[tokenKey], filePath };
   };
   const a = readToken(item.probe.envFileA, item.probe.tokenKeyA);
+  a.value = botRoles.bridgeKeyring(item.probe.tokenKeyA, ctx.env) || a.value;
   const b = readToken(item.probe.envFileB, item.probe.tokenKeyB);
   if (nonEmpty(a.value) && nonEmpty(b.value) && a.value === b.value) {
     return {

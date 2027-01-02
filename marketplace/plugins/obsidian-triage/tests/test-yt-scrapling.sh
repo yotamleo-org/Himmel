@@ -3,6 +3,7 @@
 # (metadata from a recorded watch page, transcript from a recorded yt-dlp json3)
 # and its wiring into playwright-crawl-youtube.mjs as the only path.
 set -u -o pipefail
+export HARVEST_PAGE_LOOK=off
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 TOOLS_DIR="$(cd "$SCRIPT_DIR/../tools" && pwd)"

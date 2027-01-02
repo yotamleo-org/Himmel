@@ -1545,6 +1545,7 @@ def write_crawled(path: Path, text: str, fm_raw: str, body: str, section: str,
     if enriched:
         markers["media_enriched_at"] = TODAY
     markers.update(extra or {})
+    fm_raw = re.sub(r"(?m)^harvest_look:[ \t]*clean[ \t]*$", "harvest_look: not-looked-at", fm_raw)
     new_fm_raw = upsert_media_markers(fm_raw, markers)
     if enriched:
         new_fm_raw = drop_x_media_pending(new_fm_raw)
@@ -1921,6 +1922,146 @@ def _release_sound_hold(clip: Path):
         pass
 
 
+def _fetch_clip_subs_or_media(p, x, args, scrapling):
+    text0, _crlf0 = read_clip(p)
+    fm0, _raw0, body0, present0 = parse_frontmatter(text0)
+    fm0 = fm0 or {}
+    try:
+        dur_hint = int(fm0.get("media_video_duration_s", ""))
+    except ValueError:
+        dur_hint = None
+    subs = None
+    if (present0 and not re.search(r"pbs\.twimg\.com/media/", body0)
+            and (_single_twimg_video(body0)
+                 or fm0.get("media_probe_result") == "video")):
+        subs = fetch_subs(x, args.min_sub_coverage, dur_hint)
+    if subs:
+        files, error, backend = [], None, "subs"
+    else:
+        preflight(bool(scrapling))
+        files, error, backend = fetch_media(x, scrapling)
+    return fm0, dur_hint, subs, files, error, backend
+
+
+def _record_fetch_error(p, x, relpath, error, misses):
+    text, has_crlf = read_clip(p)
+    _fm, fm_raw, body, _present = parse_frontmatter(text)
+    permanent = error == "removed"
+    status = "deferred" if error.startswith("scrapling:") else "failed"
+    if write_markers(p, text, fm_raw, body, has_crlf,
+                     status=status, error=error, permanent=permanent):
+        if permanent:
+            drop_kept_segments(x)
+        misses.append((p, error))
+        print(f"x {relpath}: {status} ({error})")
+    else:
+        print(f"marker write REVERTED - failure NOT recorded for "
+              f"{relpath}", file=sys.stderr)
+
+
+def _check_sound_hold(p, relpath, subs, videos, sound_tried):
+    if _sound_hold_file().exists() and (subs or any(_has_audio_stream(f) for _, f in videos)):
+        if _sound_held(str(p.resolve())):
+            text, has_crlf = read_clip(p)
+            _fm, fm_raw, body, _present = parse_frontmatter(text)
+            if not write_markers(p, text, fm_raw, body, has_crlf,
+                                 status="deferred", error="sound_held",
+                                 permanent=False):
+                print(f"marker write REVERTED - hold NOT recorded for "
+                      f"{relpath}", file=sys.stderr)
+            print(f"- {relpath}: video with sound, held for the eye check")
+            return True
+        sound_tried.append(p.resolve())
+    return False
+
+
+def _collect_transcripts(videos, subs, dur_hint, whisper_model):
+    expected_videos = len(videos)
+    transcripts, no_speech, videos_failed = (
+        transcribe_videos(videos, whisper_model) if videos
+        else ([], [], []))
+    if subs:
+        transcripts, no_speech, videos_failed, expected_videos = [subs], [], [], 1
+    elif len(transcripts) == 1:
+        t0 = transcripts[0]
+        t0["duration"] = dur_hint
+        if dur_hint and t0.get("end_s") is not None:
+            t0["coverage"] = min(100, int(round(t0["end_s"] / dur_hint * 100)))
+    for t in transcripts:
+        t["prov"] = prov_line(t)
+    return transcripts, no_speech, videos_failed, expected_videos
+
+
+def _fallback_video_screenshots(files, images, videos, no_speech, videos_failed):
+    screenshot_image_positions = set()
+    screenshots_taken = 0
+    if videos_failed or no_speech:
+        vmap = dict(videos)
+        screenshots = {}
+        still_failed = []
+        for idx in sorted(videos_failed + no_speech):
+            frame = soundless_video_frame(vmap[idx], idx in no_speech)
+            if frame is None:
+                still_failed.append(idx)
+            else:
+                screenshots[idx] = frame
+        videos_failed = still_failed
+        if screenshots:
+            screenshots_taken = len(screenshots)
+            rebuilt_images = []
+            for i, f in enumerate(files, start=1):
+                if i in screenshots:
+                    rebuilt_images.append(screenshots[i])
+                    screenshot_image_positions.add(len(rebuilt_images))
+                elif f.suffix.lower() in IMAGE_EXTS:
+                    rebuilt_images.append(f)
+            images = rebuilt_images
+    return images, videos_failed, screenshot_image_positions, screenshots_taken
+
+
+def _slide_qual_suffix(screenshot_image_positions, cap, recompress_failed, total_images, expected_images):
+    video_frame_slides = sum(
+        1 for pos in screenshot_image_positions
+        if pos <= cap and pos not in recompress_failed)
+    capped_out = total_images - expected_images
+    quals = []
+    if video_frame_slides:
+        quals.append(f"{video_frame_slides} video-frame")
+    if capped_out:
+        quals.append(f"{capped_out} capped")
+    return " ({})".format(", ".join(quals)) if quals else ""
+
+
+def _transcript_meta_and_note(transcripts):
+    extra = {}
+    if transcripts and len({t["source"] for t in transcripts}) == 1:
+        extra["media_transcript_source"] = transcripts[0]["source"]
+    if transcripts:
+        extra["media_transcript_coverage"] = None
+    if len(transcripts) == 1:
+        t1 = transcripts[0]
+        if t1.get("duration"):
+            extra["media_video_duration_s"] = t1["duration"]
+        if t1.get("coverage") is not None:
+            extra["media_transcript_coverage"] = t1["coverage"]
+    src_note = (f" [{transcripts[0]['source']}"
+                + (f" {transcripts[0]['coverage']}%"
+                   if transcripts[0].get("coverage") is not None else "")
+                + "]" if len(transcripts) == 1 else "")
+    return extra, src_note
+
+
+def _finish_holds_and_misses(sound_tried, misses, network_up):
+    for claimed in sound_tried:
+        _release_sound_hold(claimed)
+    for p, error in misses:
+        try:
+            with clip_queue.tracked(p):
+                _count_try(p, error, network_up=network_up)
+        except Exception as e:
+            print(f"FAIL {p.name}: try not counted: {e}", file=sys.stderr)
+
+
 def enrich_batch(args, selected, matched_total, remaining, run):
     """Download media, transcode/transcribe any video items, recompress + copy
     images into the vault, then write ONE ## Crawled content section per clip
@@ -1954,94 +2095,27 @@ def enrich_batch(args, selected, matched_total, remaining, run):
         _note_attempt(p)
         relpath = p.relative_to(args.vault).as_posix()
         try:
-            text0, _crlf0 = read_clip(p)
-            fm0, _raw0, body0, present0 = parse_frontmatter(text0)
-            fm0 = fm0 or {}
-            try:
-                dur_hint = int(fm0.get("media_video_duration_s", ""))
-            except ValueError:
-                dur_hint = None
-            subs = None
-            if (present0 and not re.search(r"pbs\.twimg\.com/media/", body0)
-                    and (_single_twimg_video(body0)
-                         or fm0.get("media_probe_result") == "video")):
-                subs = fetch_subs(x, args.min_sub_coverage, dur_hint)
-            if subs:
-                files, error, backend = [], None, "subs"
-            else:
-                preflight(bool(scrapling))
-                files, error, backend = fetch_media(x, scrapling)
+            fm0, dur_hint, subs, files, error, backend = _fetch_clip_subs_or_media(
+                p, x, args, scrapling)
             if error == "scrapling:download_timeout" and _budget_cut(n_selected + run["shared"]):
                 print(f"- {relpath}: cut by the budget, left for the next run")
                 run["cut"] += 1
                 continue
             if error:
-                text, has_crlf = read_clip(p)
-                fm, fm_raw, body, present = parse_frontmatter(text)
-                permanent = error == "removed"
-                status = "deferred" if error.startswith("scrapling:") else "failed"
-                if write_markers(p, text, fm_raw, body, has_crlf,
-                                 status=status, error=error, permanent=permanent):
-                    if permanent:
-                        drop_kept_segments(x)
-                    misses.append((p, error))
-                    print(f"x {relpath}: {status} ({error})")
-                else:
-                    print(f"marker write REVERTED - failure NOT recorded for "
-                          f"{relpath}", file=sys.stderr)
+                _record_fetch_error(p, x, relpath, error, misses)
                 failed += 1
                 continue
             images = classify(files)["images"]
-            screenshot_image_positions = set()
             videos = [(i, f) for i, f in enumerate(files, start=1)
                       if f.suffix.lower() in VIDEO_EXTS]
-            expected_videos = len(videos)
-            if _sound_hold_file().exists() and (subs or any(_has_audio_stream(f) for _, f in videos)):
-                if _sound_held(str(p.resolve())):
-                    text, has_crlf = read_clip(p)
-                    fm, fm_raw, body, present = parse_frontmatter(text)
-                    if not write_markers(p, text, fm_raw, body, has_crlf,
-                                         status="deferred", error="sound_held",
-                                         permanent=False):
-                        print(f"marker write REVERTED - hold NOT recorded for "
-                              f"{relpath}", file=sys.stderr)
-                    print(f"- {relpath}: video with sound, held for the eye check")
-                    held += 1
-                    continue
-                sound_tried.append(p.resolve())
-            transcripts, no_speech, videos_failed = (
-                transcribe_videos(videos, args.whisper_model) if videos
-                else ([], [], []))
-            if subs:
-                transcripts, no_speech, videos_failed, expected_videos = [subs], [], [], 1
-            elif len(transcripts) == 1:
-                t0 = transcripts[0]
-                t0["duration"] = dur_hint
-                if dur_hint and t0.get("end_s") is not None:
-                    t0["coverage"] = min(100, int(round(t0["end_s"] / dur_hint * 100)))
-            for t in transcripts:
-                t["prov"] = prov_line(t)
-            if videos_failed or no_speech:
-                vmap = dict(videos)
-                screenshots = {}
-                still_failed = []
-                for idx in sorted(videos_failed + no_speech):
-                    frame = soundless_video_frame(vmap[idx], idx in no_speech)
-                    if frame is None:
-                        still_failed.append(idx)
-                    else:
-                        screenshots[idx] = frame
-                videos_failed = still_failed
-                if screenshots:
-                    expected_videos -= len(screenshots)
-                    rebuilt_images = []
-                    for i, f in enumerate(files, start=1):
-                        if i in screenshots:
-                            rebuilt_images.append(screenshots[i])
-                            screenshot_image_positions.add(len(rebuilt_images))
-                        elif f.suffix.lower() in IMAGE_EXTS:
-                            rebuilt_images.append(f)
-                    images = rebuilt_images
+            if _check_sound_hold(p, relpath, subs, videos, sound_tried):
+                held += 1
+                continue
+            transcripts, no_speech, videos_failed, expected_videos = _collect_transcripts(
+                videos, subs, dur_hint, args.whisper_model)
+            images, videos_failed, screenshot_image_positions, screenshots_taken = (
+                _fallback_video_screenshots(files, images, videos, no_speech, videos_failed))
+            expected_videos -= screenshots_taken
             slug = f"{p.stem}-{x['shortcode']}"
             cap = ARTICLE_SLIDE_CAP if _is_article(fm0) else SLIDE_CAP
             expected_images = len(images[:cap])
@@ -2056,16 +2130,8 @@ def enrich_batch(args, selected, matched_total, remaining, run):
                 print(f"- {relpath}: cut by the budget, left for the next run")
                 run["cut"] += 1
                 continue
-            video_frame_slides = sum(
-                1 for pos in screenshot_image_positions
-                if pos <= cap and pos not in recompress_failed)
-            capped_out = len(images) - expected_images
-            quals = []
-            if video_frame_slides:
-                quals.append(f"{video_frame_slides} video-frame")
-            if capped_out:
-                quals.append(f"{capped_out} capped")
-            qual_suffix = " ({})".format(", ".join(quals)) if quals else ""
+            qual_suffix = _slide_qual_suffix(
+                screenshot_image_positions, cap, recompress_failed, len(images), expected_images)
             text, has_crlf = read_clip(p)
             fm, fm_raw, body, present = parse_frontmatter(text)
             if not present:
@@ -2088,21 +2154,7 @@ def enrich_batch(args, selected, matched_total, remaining, run):
                 failed += 1
                 continue
             section = render_crawled(transcripts, slide_embeds, None)
-            extra = {}
-            if transcripts and len({t["source"] for t in transcripts}) == 1:
-                extra["media_transcript_source"] = transcripts[0]["source"]
-            if transcripts:
-                extra["media_transcript_coverage"] = None
-            if len(transcripts) == 1:
-                t1 = transcripts[0]
-                if t1.get("duration"):
-                    extra["media_video_duration_s"] = t1["duration"]
-                if t1.get("coverage") is not None:
-                    extra["media_transcript_coverage"] = t1["coverage"]
-            src_note = (f" [{transcripts[0]['source']}"
-                        + (f" {transcripts[0]['coverage']}%"
-                           if transcripts[0].get("coverage") is not None else "")
-                        + "]" if len(transcripts) == 1 else "")
+            extra, src_note = _transcript_meta_and_note(transcripts)
             is_partial = (len(slide_embeds) < expected_images
                           or len(transcripts) < expected_videos)
             if is_partial:
@@ -2140,14 +2192,7 @@ def enrich_batch(args, selected, matched_total, remaining, run):
             print(f"FAIL {relpath}: unexpected: {e}", file=sys.stderr)
             failed += 1
             continue
-    for claimed in sound_tried:
-        _release_sound_hold(claimed)
-    for p, error in misses:
-        try:
-            with clip_queue.tracked(p):
-                _count_try(p, error, network_up=enriched > 0 or held > 0)
-        except Exception as e:
-            print(f"FAIL {p.name}: try not counted: {e}", file=sys.stderr)
+    _finish_holds_and_misses(sound_tried, misses, enriched > 0 or held > 0)
     if run["probed"]:
         print(f"x-media-fetch: probed {run['probed']}, {n_selected} selected")
     print(f"\nx-media-fetch: {n_selected} selected, {enriched} enriched, "
@@ -2389,8 +2434,7 @@ def run_flag_screen(clip: Path, detail: str) -> int:
     return 0
 
 
-def main():
-    args = parse_args(sys.argv[1:])
+def _dispatch_single_clip_mode(args):
     if args.apply_digest is not None:
         sys.exit(run_apply_digest(args.apply_digest, args.digest_file))
     if args.repair_provenance is not None:
@@ -2403,6 +2447,96 @@ def main():
         print(clean_vtt(args.clean_vtt.read_text(encoding="utf-8",
                                                  errors="replace"))[0])
         sys.exit(0)
+
+
+def _select_candidates(args, sources):
+    clips = find_clips(args.vault, args.include_evidence, args.include_done)
+    cands = []
+    for p in clips:
+        try:
+            text, _has_crlf = read_clip(p)
+        except Exception:
+            continue
+        fm, fm_raw, body, present = parse_frontmatter(text)
+        if not present or (args.backfill_articles and not _is_article(fm)):
+            continue
+        if clip_settings.off_reason(sources, fm):
+            continue
+        if args.limit > 0 and _held(fm):
+            continue
+        x = is_selected(fm, fm_raw, body)
+        probe = False
+        if not x:
+            x = is_probe_candidate(fm, fm_raw, body)
+            probe = True
+        if x:
+            cands.append((p, x, probe, _tried(fm),
+                          str(fm.get("date_clipped", "")).strip().strip('"'),
+                          _helper_miss(fm), _value(fm, "media_attempted_at")))
+    cands.sort(key=lambda c: c[4], reverse=True)
+    cands.sort(key=lambda c: (c[3], c[5], c[2]))
+    cands = _reserve_oldest(cands, args.limit)
+    cands = [c[:3] for c in cands]
+    matched_total = len(cands)
+    cands = cands[: args.limit] if args.limit > 0 else cands
+    remaining = matched_total - len(cands)
+    return cands, matched_total, remaining
+
+
+def _print_dry_run_plan(vault, cands, matched_total, remaining):
+    selected = [(p, x) for p, x, probe in cands if not probe]
+    for p, x in selected:
+        print(f"PLAN {p.relative_to(vault).as_posix()} -- "
+              f"would fetch status/{x['shortcode']} [dry-run]")
+    nprobe = len(cands) - len(selected)
+    if nprobe:
+        print(f"x-media-fetch: {nprobe} clip(s) would be probed via "
+              f"fxtwitter (no probe in --dry-run)")
+    print(f"\nx-media-fetch: {len(selected)} selected, 0 enriched "
+          f"(dry_run=True)")
+    if remaining > 0:
+        print(f"x-media-fetch: {matched_total} matched, {len(selected)} "
+              f"processed, {remaining} remaining (capped by --limit; pass "
+              f"--limit 0 for all)")
+
+
+def _stream_candidates(vault, cands, run):
+    """Each candidate in queue order, probed only when it needs it, so a clip
+    its probe finds is enriched before the next probe spends the budget.
+    After the first, a clip starts only with room for one bounded fetch."""
+    started = 0
+    for i, (p, x, probe) in enumerate(cands):
+        if _budget_spent():
+            run["unstarted"] += len(cands) - i
+            return
+        if probe:
+            if PROBE_DELAY_S > 0:
+                time.sleep(_cap(PROBE_DELAY_S))
+                if _budget_spent():
+                    run["unstarted"] += len(cands) - i
+                    return
+            run["probed"] += 1
+            with clip_queue.tracked(p):
+                probed = probe_clip(p, x, p.relative_to(vault).as_posix())
+            if probed == "error" and _budget_spent():
+                run["unstarted"] += len(cands) - i
+                return
+            if probed not in PROBE_MEDIA:
+                _note_attempt(p)
+                continue
+            if _budget_spent():
+                run["unstarted"] += len(cands) - i
+                return
+        if (started or run["shared"]) and _no_room_for_fetch():
+            run["unstarted"] += len(cands) - i
+            return
+        started += 1
+        yield p, x
+
+
+def main():
+    args = parse_args(sys.argv[1:])
+    _dispatch_single_clip_mode(args)
     if args.vault is None or not args.vault.is_dir():
         print("x-media-fetch: vault path required (or not a dir)", file=sys.stderr)
         sys.exit(1)
@@ -2436,92 +2570,16 @@ def main():
     elif args.reprobe_no_video:
         reprobe_no_video(args)
         sys.exit(0)
-    clips = find_clips(args.vault, args.include_evidence, args.include_done)
-    cands = []
-    for p in clips:
-        try:
-            text, has_crlf = read_clip(p)
-        except Exception:
-            continue
-        fm, fm_raw, body, present = parse_frontmatter(text)
-        if not present or (args.backfill_articles and not _is_article(fm)):
-            continue
-        if clip_settings.off_reason(sources, fm):
-            continue
-        if args.limit > 0 and _held(fm):
-            continue
-        x = is_selected(fm, fm_raw, body)
-        probe = False
-        if not x:
-            x = is_probe_candidate(fm, fm_raw, body)
-            probe = True
-        if x:
-            cands.append((p, x, probe, _tried(fm),
-                          str(fm.get("date_clipped", "")).strip().strip('"'),
-                          _helper_miss(fm), _value(fm, "media_attempted_at")))
-    cands.sort(key=lambda c: c[4], reverse=True)
-    cands.sort(key=lambda c: (c[3], c[5], c[2]))
-    cands = _reserve_oldest(cands, args.limit)
-    cands = [c[:3] for c in cands]
-    matched_total = len(cands)
-    cands = cands[: args.limit] if args.limit > 0 else cands
-    remaining = matched_total - len(cands)
+    cands, matched_total, remaining = _select_candidates(args, sources)
 
     if args.dry_run:
-        selected = [(p, x) for p, x, probe in cands if not probe]
-        for p, x in selected:
-            print(f"PLAN {p.relative_to(args.vault).as_posix()} -- "
-                  f"would fetch status/{x['shortcode']} [dry-run]")
-        nprobe = len(cands) - len(selected)
-        if nprobe:
-            print(f"x-media-fetch: {nprobe} clip(s) would be probed via "
-                  f"fxtwitter (no probe in --dry-run)")
-        print(f"\nx-media-fetch: {len(selected)} selected, 0 enriched "
-              f"(dry_run=True)")
-        if remaining > 0:
-            print(f"x-media-fetch: {matched_total} matched, {len(selected)} "
-                  f"processed, {remaining} remaining (capped by --limit; pass "
-                  f"--limit 0 for all)")
+        _print_dry_run_plan(args.vault, cands, matched_total, remaining)
         sys.exit(0)
 
     if BUDGET_S > 0 and RUN_DEADLINE is None:
         RUN_DEADLINE = time.monotonic() + BUDGET_S
     run = {"probed": 0, "unstarted": 0, "cut": 0, "shared": shared_budget}
-
-    def stream():
-        """Each candidate in queue order, probed only when it needs it, so a clip
-        its probe finds is enriched before the next probe spends the budget.
-        After the first, a clip starts only with room for one bounded fetch."""
-        started = 0
-        for i, (p, x, probe) in enumerate(cands):
-            if _budget_spent():
-                run["unstarted"] += len(cands) - i
-                return
-            if probe:
-                if PROBE_DELAY_S > 0:
-                    time.sleep(_cap(PROBE_DELAY_S))
-                    if _budget_spent():
-                        run["unstarted"] += len(cands) - i
-                        return
-                run["probed"] += 1
-                with clip_queue.tracked(p):
-                    probed = probe_clip(p, x, p.relative_to(args.vault).as_posix())
-                if probed == "error" and _budget_spent():
-                    run["unstarted"] += len(cands) - i
-                    return
-                if probed not in PROBE_MEDIA:
-                    _note_attempt(p)
-                    continue
-                if _budget_spent():
-                    run["unstarted"] += len(cands) - i
-                    return
-            if (started or run["shared"]) and _no_room_for_fetch():
-                run["unstarted"] += len(cands) - i
-                return
-            started += 1
-            yield p, x
-
-    enrich_batch(args, stream(), matched_total, remaining, run)
+    enrich_batch(args, _stream_candidates(args.vault, cands, run), matched_total, remaining, run)
     if recover_rc:
         print("x-media-fetch: article link recovery reported failures",
               file=sys.stderr)

@@ -47,7 +47,7 @@
         "claude": "yes",
         "codex": "yes",
         "antigravity": "yes",
-        "grok": "no"
+        "grok": "with-full-access"
       },
       "needs": [
         "jq"
@@ -370,7 +370,7 @@
         "claude": "yes",
         "codex": "yes",
         "antigravity": "no",
-        "grok": "no"
+        "grok": "with-full-access"
       },
       "needs": [
         "jq",
@@ -1028,6 +1028,59 @@
       ]
     },
     {
+      "id": "no-recorded-session",
+      "name": "No recorded session in the project",
+      "gives": "The record of an agent's session is not saved in the project by accident.",
+      "example": "A session file lies in a folder that you add. The commit is refused and names the file.",
+      "whenStopped": "Move the file out of the project and take it out of the commit with git rm --cached and its name. A made-up session that a test needs gets a line in scripts/hooks/recorded-sessions-allowed.tsv.",
+      "whenOff": "Everything you and the agent wrote to each other can land in public.",
+      "default": "off",
+      "switch": null,
+      "group": "himmel",
+      "where": [
+        "commit",
+        "push",
+        "pull-request"
+      ],
+      "stops": true,
+      "audience": "maintainers",
+      "agents": {
+        "claude": "no",
+        "codex": "no",
+        "antigravity": "no",
+        "grok": "no"
+      },
+      "needs": [
+        "git",
+        "python3"
+      ],
+      "messages": [
+        "recorded sessions don't belong in a commit"
+      ],
+      "members": [],
+      "sources": [
+        {
+          "kind": "git-hook",
+          "path": ".pre-commit-config.yaml",
+          "hook": "recorded-sessions"
+        },
+        {
+          "kind": "git-hook",
+          "path": ".pre-commit-config.yaml",
+          "hook": "recorded-sessions-push"
+        },
+        {
+          "kind": "git-hook",
+          "path": "scripts/hooks/check-recorded-sessions.py"
+        },
+        {
+          "kind": "workflow",
+          "path": ".github/workflows/pr.yml",
+          "job": "leak-classes"
+        }
+      ]
+    },
+    {
       "id": "outside-change-is-seen",
       "name": "A change from outside is looked at",
       "gives": "A change from somebody who may not write to the project is merged only after the owner has said yes.",
@@ -1062,6 +1115,41 @@
         {
           "kind": "library",
           "path": "scripts/ci/codeowner-review-gate.mjs"
+        }
+      ]
+    },
+    {
+      "id": "change-shows-its-proof",
+      "name": "A change shows that it works",
+      "gives": "A change to a page or to code is merged only when its pull request shows it before and after, or says why that makes no sense.",
+      "example": "A change to a page comes without pictures. It waits until they are attached.",
+      "whenStopped": "Attach a before and after of the newest commit, or write the line \"Before/after: not needed, because\" and your reason into the pull request.",
+      "whenOff": "A change can be merged although nobody has seen that it works.",
+      "limits": "It sees that something is attached, not whether that shows the change. A person or another agent still has to look.",
+      "default": "off",
+      "switch": null,
+      "group": "himmel",
+      "where": [
+        "pull-request"
+      ],
+      "stops": true,
+      "audience": "maintainers",
+      "agents": {
+        "claude": "no",
+        "codex": "no",
+        "antigravity": "no",
+        "grok": "no"
+      },
+      "needs": [],
+      "messages": [
+        "before-after"
+      ],
+      "members": [],
+      "sources": [
+        {
+          "kind": "workflow",
+          "path": ".github/workflows/before-after.yml",
+          "job": "before-after"
         }
       ]
     },
@@ -1185,7 +1273,6 @@
     "jobs": {
       "why": "These build and test Himmel itself.",
       "ids": [
-        "before-after.yml:before-after",
         "config-ui-e2e.yml:part",
         "config-ui-e2e.yml:e2e",
         "controlplane.yml:controlplane-test",

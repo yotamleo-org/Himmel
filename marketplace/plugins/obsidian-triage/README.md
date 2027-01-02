@@ -4,7 +4,7 @@ Autonomous triage + synthesis for Obsidian Web Clipper output.
 
 ## What it does
 
-- **`/triage-clips`** — process every unprocessed clip in `<vault>/Clippings/`. Summarize, infer tags from the existing vault tag set, suggest Related Notes via link-graph proximity, extract Action Items to today's daily note (dedup-by-backreference for idempotency under partial failure), annotate a Promotion candidate, mark `processed: true`. Idempotent. No user prompts.
+- **`/triage-clips`** — process every unprocessed clip in `<vault>/Clippings/`. Summarize, infer tags from the existing vault tag set, suggest Related Notes from a word index of the vault, extract Action Items to today's daily note (dedup-by-backreference for idempotency under partial failure), annotate a Promotion candidate, mark `processed: true`. Idempotent. No user prompts.
 - **`/synthesize-clips`** — find cross-clip patterns (concepts hit 3+ times, repeated authors, tag overpopulation, folder pressure) and write synthesis pages to `<vault>/Clippings/_synthesis/` proposing vault restructuring (new MOCs, new folders, missing person notes). Proposals only — never restructures the vault directly.
 - **`/archive-clips`** (Stage 4) — graduate clips that completed the full chain out of the `Clippings/` inbox. A clip is eligible when `harvested_at:` AND `processed: true` AND it is wikilinked from a `Clippings/_synthesis/` page; eligible clips move to `Clippings/_done/<YYYY-MM>/` with every path-qualified `[[Clippings/…]]` inbound link rewritten (literal, boundary-safe — won't clobber a prefix-sibling, preserves `|alias`/`#heading`) so they don't dangle. Basename-only `[[name]]` links resolve by Obsidian's unique-basename lookup and survive the move untouched. Dedups by `harvest_url_canonical:` before moving (never deletes). Also (re)generates `Clippings/_deferred.md` — the running backlog of fan-out refs, tail-skipped refs, and safety-flagged repos the pipeline logged but did not action. Keeps `Clippings/` an inbox: only active/incomplete clips stay visible.
 - **`/contra`** — CONTRA passes over the vault. Default mode **ghost-self**: for topics active in the last 14 days, load same-topic notes older than `--min-age` (default 6 months, frontmatter-`date:` based — never mtime) and append a past-you-reacting-to-current-you entry to today's daily note under `## Thinking`, with reaction prose grounded ONLY in surviving verified quotes (hard quote-guard: every span whitespace-normalize-verified against its source BEFORE drafting; failures dropped, zero-survivor entries not written). `--bridge` mode: force one analogy between a technical-domain and a personal/philosophical-domain note (inferred domains must differ). Reports "vault too young" instead of guessing on thin history. Lean-invoke only — never scheduled.
@@ -70,7 +70,7 @@ The existing `pipeline-cadence` scheduler arms it daily at **03:30** as
 | X media enrichment (`x-scrapling`) | None: the scrapling venv `~/.himmel/scrapling-venv` | `tools/x-scrapling-media.py` against a known tweet |
 | YouTube enrichment (`youtube-scrapling`) | None: the scrapling venv plus `yt-dlp` on PATH | `tools/yt-scrapling-meta.py` for a known video: metadata via Scrapling, transcript via yt-dlp subtitles |
 | GitHub harvest / ingest | Authenticated `gh` CLI | `gh api repos/cli/cli` |
-| Firecrawl article enrichment | `FIRECRAWL_API_KEY` (process env or the primary checkout's `.env`; `FIRECRAWL_BASE_URL` optional) | `POST /v2/scrape` for `https://example.com/` |
+| Firecrawl article enrichment | `FIRECRAWL_API_KEY` (process env, the keyring or the primary checkout's `.env`; a server of your own in `egress.firecrawl_base_url` or `FIRECRAWL_BASE_URL` is optional and gets only a key from the process env) | `POST /v2/scrape` for `https://example.com/` |
 
 Every probe reads the primary checkout's `.env` (keys living only there once read as missing) — the merge
 happens once, at the registry boundary, so the 03:30 cadence run sees the same
@@ -680,8 +680,11 @@ not a vendored fork (no `UPSTREAM_PIN`, no `plugin-upstreams.json` entry).
 
 **Attribution.** `hooks/validate-ai-first.sh` is ported from
 [eugeniughelbur/obsidian-second-brain](https://github.com/eugeniughelbur/obsidian-second-brain)
-v0.18.1 (MIT, Eugeniu Ghelbur) and keeps its MIT licence header. Two added lines
-load `hooks/lib/hook-jq.sh`, so `jq` ignores the user's `~/.jq`. The marketplace
+v0.18.1 (MIT, Eugeniu Ghelbur) and keeps its MIT licence header. From v0.24.2 it
+takes the exemption of the vault's own `logs/` folder, and leaves out the Codex
+and Cursor payloads, the strict command-line mode, the opt-in status check and
+the Python setting. Two added lines load
+`hooks/lib/hook-jq.sh`, so `jq` ignores the user's `~/.jq`. The marketplace
 no longer carries that plugin; this one hook is the only piece himmel still uses.
 
 ## Idempotency
@@ -731,7 +734,7 @@ Run: `bash marketplace/plugins/obsidian-triage/tests/test-triage-invariants.sh`
 Tracked in the operator's private handover repo (the clip-ingest next-session notes). Calibration-on-real-clips will tighten these:
 
 - **Phase 3 tag inference is heuristic.** Conservative ≥80% confidence threshold + "prefer existing vault tags" rule, but real-world false-positive rate unknown until calibration. Tune in command body if needed.
-- **Phase 4 Related Notes proximity is grep-based.** Falls back to a comment when the vault has >1000 notes. Quality depends on vault link-graph density.
+- **Phase 4 Related Notes come from a word index on this computer** (`tools/related-notes.py`): no outside search is asked. The start of each page it finds goes to the model that does the reading, which then picks at most three. It reads `30-Resources/`, `60-Maps/` and the person pages in `20-Areas/`, and leaves out private, medical and archived pages.
 - **Concurrency with Obsidian's auto-save.** Documented at top of `/triage-clips` runbook. There is no cross-platform IPC to detect Obsidian holding a file open — the contract is "don't run while editing Clippings/ or today's daily note in Obsidian." The Phase 7 stale-read guard catches the race after the fact, but the work in Phases 2-6 is wasted if it fires.
 
 ## Follow-list scorer

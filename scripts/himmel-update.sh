@@ -925,7 +925,7 @@ report_drift() {
         DRIFT_PID=""
         json="$(cat "$UPD_FIFO_DIR/drift")" || status_rc=$?
     else
-        json="$(_drift_ctl status --json 2>/dev/null)" || status_rc=$?  # swallow-ok: status_rc keeps the failure and is read right below
+        json="$(_drift_ctl status --json 2>/dev/null)" || status_rc=$?
     fi
     if [ "$status_rc" -eq 0 ] && rows="$(printf '%s' "$json" | _drift_rows)"; then
         [ "$mode" != apply ] || UPD_DRIFT_RAN=1
@@ -1877,7 +1877,7 @@ update_jira_cli() {
     fi
     local rs_pre
     rs_pre=$(_rs_source_stamp jira_cli 2>/dev/null) || rs_pre=""
-    if [ -n "$rs_pre" ] && [ -d "$jira_dir/node_modules" ] && [ -z "$(_rs_dirty jira_cli)" ] && ! _rs_stale_jira_cli; then
+    if [ -n "$rs_pre" ] && [ -d "$jira_dir/node_modules" ] && [ -f "$jira_dir/dist/index.js" ] && [ -z "$(_rs_dirty jira_cli)" ] && ! _rs_stale_jira_cli; then
         STATUS_jira_cli="current"; DETAIL_jira_cli="built from this source"
         return 0
     fi
@@ -4401,7 +4401,7 @@ _rs_behind_stamp() {
 
 _rs_stale_jira_cli() {
     [ -f "$ROOT/scripts/jira/package.json" ] || return 1
-    [ -f "$ROOT/scripts/jira/dist/index.js" ] || return 0
+    [ -f "$ROOT/scripts/jira/dist/index.js" ] || return 1
     _rs_behind_stamp jira_cli
 }
 
@@ -4515,7 +4515,11 @@ rebuild_stale() {
         return 0
     fi
     _rs_step config_ui update_config_ui
-    _rs_step jira_cli update_jira_cli
+    if [ -f "$ROOT/scripts/jira/dist/index.js" ]; then
+        _rs_step jira_cli update_jira_cli
+    else
+        _rs_row jira_cli skipped "never built here"
+    fi
     _rs_step marketplace update_marketplace
     rm -f "$(_rs_state_dir)/config-ui/write.lock"
     return "$RS_RC"
@@ -5505,6 +5509,8 @@ UPD_STEP=6
 for step in "${UPD_TAIL[@]}"; do
     upd_run_step "$step"
 done
+
+rm -f "${HIMMEL_DOCTOR_STATE_DIR:-${HOME:-}/.himmel/state/doctor-cadence}/report.json"
 
 _note_services
 print_status_table

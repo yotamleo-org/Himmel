@@ -17,6 +17,7 @@ no-session scripts/ci/knockout-gate.sh
 no-session scripts/cr/coderabbit-green.mjs
 no-session scripts/cr/coderabbit-local.mjs
 no-session scripts/cr/impacted-suites.sh
+no-session scripts/cr/pr-check-lint-there.py
 no-session scripts/evidence/drivers/himmel/10568.sh
 no-session scripts/evidence/drivers/himmel/10667.sh
 no-session scripts/evidence/drivers/himmel/11096.sh
@@ -46,6 +47,7 @@ no-session scripts/eval/review-panel/run.sh
 no-session scripts/handover/own-review.py
 no-session scripts/himmel/build-phase-program.sh
 no-session scripts/release/changelog-pr.sh
+no-session scripts/security/snyk-medium.py
 no-session scripts/verify/t1.sh
 no-session scripts/vm/microvm/poc.sh
 text-only scripts/worktree.sh

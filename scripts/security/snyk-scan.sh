@@ -79,9 +79,9 @@ TRIAGE_SRC=/dev/null
 if [ -e "$TRIAGE" ]; then
     { [ -f "$TRIAGE" ] && [ -r "$TRIAGE" ]; } || { err "the triage list $TRIAGE is not a readable regular file"; exit 2; }
     TRIAGE_SRC="$TRIAGE"
-    tri_bad="$(awk -F'\t' '$0 !~ /^[[:space:]]*(#|$)/ && ($1 == "" || $2 !~ /^(fixed|hardened|false-positive)$/ || $3 == "" || $4 == "" || $5 == "" || ($1 in seen)) {print "line " NR ": " $0; exit} $0 !~ /^[[:space:]]*(#|$)/ {seen[$1] = 1}' "$TRIAGE")" \
+    tri_bad="$(awk -F'\t' '$0 !~ /^[[:space:]]*(#|$)/ && ($1 == "" || $2 !~ /^(fixed|hardened|false-positive)$/ || $3 == "" || $4 == "" || $5 == "" || (($1, $6) in seen)) {print "line " NR ": " $0; exit} $0 !~ /^[[:space:]]*(#|$)/ {seen[$1, $6] = 1}' "$TRIAGE")" \
         || { err "cannot validate the triage list $TRIAGE"; exit 2; }
-    [ -z "$tri_bad" ] || { err "triage list $TRIAGE has a row without an id, a verdict (fixed, hardened or false-positive), a rule, a file or a reason, or an id that repeats an earlier row: $tri_bad"; exit 2; }
+    [ -z "$tri_bad" ] || { err "triage list $TRIAGE has a row without an id, a verdict (fixed, hardened or false-positive), a rule, a file or a reason, or an id that repeats an earlier row with the same mark: $tri_bad"; exit 2; }
 fi
 
 usage_file="$STATE_DIR/usage-$month.tsv"

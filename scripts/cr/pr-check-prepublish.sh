@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Usage: pr-check-prepublish.sh check --title-file FILE --body-file FILE | verify --branch BRANCH --tip SHA [--title-file FILE --body-file FILE] | active
+# Usage: pr-check-prepublish.sh small|check --title-file FILE --body-file FILE [--recording FOLDER] | verify --branch BRANCH --tip SHA [--title-file FILE --body-file FILE] | active
+# small: what needs no other machine, for scripts/ci/before-reviews.sh. It records nothing.
 # Exit: 0 green and recorded for this head, 1 something named above is red, 2 it could not run, 3 active only: the default branch has no such check.
 # shellcheck disable=SC2015
 set -uo pipefail
@@ -30,12 +31,12 @@ if [ "$*" = active ]; then
     exit 0
 fi
 
-verb=${1:-} title="" body="" branch="" asked=""
+verb=${1:-} title="" body="" branch="" asked="" recording=""
 [ "$#" = 0 ] || shift
 while [ "$#" -gt 0 ]; do
     case "$1" in
         --record-only) shift; continue ;;
-        --title-file | --body-file | --branch | --tip | --base | --tests) [ "$#" -ge 2 ] || die "$1 needs a value" ;;
+        --title-file | --body-file | --branch | --tip | --base | --tests | --recording) [ "$#" -ge 2 ] || die "$1 needs a value" ;;
         *) die "unknown argument $1" ;;
     esac
     case "$1" in
@@ -43,6 +44,7 @@ while [ "$#" -gt 0 ]; do
         --body-file) body=$2 ;;
         --branch) branch=$2 ;;
         --tip) asked=$2 ;;
+        --recording) recording=$(cd "$2" && pwd) || die "no folder $2" ;;
         *) echo "NOTE $1 $2: not needed any more, ignored" ;;
     esac
     shift 2
@@ -76,16 +78,23 @@ verify() {
     exit 1
 }
 if [ "$verb" = verify ]; then verify; fi
-[ "$verb" = check ] || die "expected active, check or verify"
+[ "$verb" = check ] || [ "$verb" = small ] || die "expected active, small, check or verify"
 
-failed=0 tests_at=none tested=0 linted=0 lint_why="" lint_secs="" small_red=0 tests_red=0 before_tests=0 recorded=0 machine_pid="" tail_pid="" push_first=""
+failed=0 tests_at=none tested=0 linted=0 lint_why="" lint_secs="" small_red=0 cause="" tests_red=0 before_tests=0 recorded=0 machine_pid="" tail_pid="" push_first=""
 broke() { printf 'FAIL %s: %s\n' "$1" "$2"; failed=1; }
 fail() {
     broke "$1" "$2"
-    if [ "$1" = tests ]; then tests_red=1; else small_red=1; fi
+    if [ "$1" = tests ]; then tests_red=1; return; fi
+    small_red=1
+    case "$cause $1" in
+        *" secret-scan" | *" leak-scan" | secret\ *) cause=secret ;;
+        *" lint" | lint\ *) cause=lint ;;
+        *) cause=text ;;
+    esac
 }
 pass() { printf 'PASS %s\n' "$1"; }
-tmp=$(tmpdir) || die "no scratch directory"
+tmp=$(tmpdir) && mkfifo "$tmp/tick" || die "no scratch directory"
+rest() { read -r -t 1 <> "$tmp/tick" || :; }
 # shellcheck disable=SC2329
 cleanup() {
     if [ -n "$machine_pid" ]; then kill "$machine_pid" 2> /dev/null; fi
@@ -105,6 +114,19 @@ texts() {
     else fail model-line "no commit and no text has a Co-Authored-By: line with the model"; fi
     if bash "$anchor/ci/check-commit-range.sh" "$mb" > "$tmp/said" 2>&1; then pass commits
     else fail commits "a commit message is not type(scope): [TICKET] text:"; sed 's/^/  /' "$tmp/said"; fi
+}
+on_main() { git cat-file -e "$newest:$1" 2> /dev/null; }
+before_after() {
+    local said rc=0
+    on_main scripts/ci/check-before-after.mjs && on_main .github/workflows/before-after.yml || return 0
+    git show "$newest:scripts/ci/check-before-after.mjs" > "$tmp/before-after.mjs" && git show "$newest:.github/workflows/before-after.yml" > "$tmp/before-after.yml" &&
+        git diff --name-only --no-renames "$mb" "$tip" > "$tmp/touched" || die "cannot read the change"
+    said=$(node "$tmp/before-after.mjs" "$tmp/before-after.yml" "$tmp/touched" "$tmp/body" "$tip" "$recording" 2>&1) || rc=$?
+    case "$rc" in
+        0) pass before-after ;;
+        1) fail before-after "$said" ;;
+        *) broke before-after "$said" ;;
+    esac
 }
 scan_range() {
     local scan=$tmp/scan main=$tmp/main texts=prepublish-texts-$tip found=0 f p out
@@ -198,9 +220,21 @@ join_main() {
 }
 lint_runs() { (cd "$tmp/merged" && bash "$tmp/lint-changed.sh" "$tmp/lint" HEAD^1 HEAD^1 "$@") < /dev/null > "$tmp/linted" 2>&1; }
 light_lints() {
+    local rc=3 address
     join_main || return
     git show "$newest:scripts/ci/lint-changed.sh" > "$tmp/lint-changed.sh" || { broke lint "main has no scripts/ci/lint-changed.sh"; return; }
-    if SHELL_LINT_SKIP_SHELLCHECK=1 lint_runs; then return; fi
+    address=$(git remote get-url origin)
+    if [ "$failed" = 0 ]; then
+        rc=0
+        (cd "$tmp/merged" && bash "$anchor/cr/pr-check-lint-away.sh" "$address") < /dev/null > "$tmp/linted" 2> "$tmp/there.said" || rc=$?
+    fi
+    case "$rc" in
+        0) return ;;
+        1) ;;
+        *)
+            [ "$rc" = 3 ] || echo "NOTE lint: $(tail -n 1 "$tmp/there.said"); they run here"
+            if SHELL_LINT_SKIP_SHELLCHECK=1 lint_runs; then return; fi ;;
+    esac
     if grep -qE '^FAIL [a-z0-9-]+ \(exit 1\):$' "$tmp/linted"; then show_lint "$tmp/linted"
     elif grep -q '^FAIL ' "$tmp/linted"; then broke lint "a lint could not run:"; failed_lints "$tmp/linted"
     else broke lint "it did not run: $(tail -n 1 "$tmp/linted")"; fi
@@ -272,10 +306,15 @@ github_runs() {
 end_machine() {
     local n=0
     kill "$machine_pid" 2> /dev/null
-    while kill -0 "$machine_pid" 2> /dev/null && [ "$n" -lt 10 ]; do sleep 1; n=$((n + 1)); done
+    while kill -0 "$machine_pid" 2> /dev/null && [ "$n" -lt 10 ]; do rest; n=$((n + 1)); done
     kill -KILL "$machine_pid" 2> /dev/null
     wait "$machine_pid" 2> /dev/null
     machine_pid=""
+}
+copy_refused() {
+    local text
+    text=$(sed -n 's/^OFFBOX none: \(the himmel copy in use has changed or staged files: .*\)/\1/p' "$tmp/machine" | tail -n 1)
+    [ -n "$text" ] && broke tests "NOT RUN, and the upload waits for them: $text, and run this check again"
 }
 run_tests() {
     local rc=0 waited=0 name verdict code why=""
@@ -298,16 +337,18 @@ run_tests() {
         elif [ "$waited" = 60 ] && ! grep -qE '^boat-pool: (starting|started|reused) ' "$tmp/machine"; then why="no machine was free within a minute"; fi
         if [ -n "$why" ]; then
             end_machine
+            if copy_refused; then return; fi
             no_answer "$why ($(tail -n 1 "$tmp/machine" | cut -c1-200))"
             return
         fi
-        sleep 1
+        rest
         waited=$((waited + 1))
     done
     wait "$machine_pid" || rc=$?
     machine_pid=""
     if [ "$rc" = 2 ]; then broke tests "the program that asks for a machine did not run: $(tail -n 1 "$tmp/machine")"; return; fi
     if [ "$rc" != 0 ]; then
+        if copy_refused; then return; fi
         if [ "$tests_at" = github ] && grep -qE 'ask again after the push|[(]rule: guard[)]' "$tmp/machine" &&
             [ -z "$(git for-each-ref --contains "$tip" refs/remotes/origin)" ]; then push_first=1; fi
         no_answer "no result from a rented machine ($(tail -n 1 "$tmp/machine" | cut -c1-300))"
@@ -343,7 +384,7 @@ record_answers() {
     if [ "$small_red" = 1 ]; then small=no; fi
     if [ "$tested" = 0 ] || [ -s "$tmp/open" ]; then proof=none; fi
     if [ "$tests_red" = 1 ]; then proof=no; fi
-    set -- "small:$small:${lint_secs:-$SECONDS}"
+    set -- "small:$small:${lint_secs:-$SECONDS}${cause:+:$cause}"
     if [ "$tests_at" != none ]; then set -- "$@" "proof:$proof:$((SECONDS - before_tests))"; fi
     timeout 20 node --no-warnings "$anchor/state/gates.mjs" "$branch" "$tip" "$(git remote get-url origin)" "$@" > /dev/null 2>&1
 }
@@ -361,10 +402,17 @@ for try in 1 2 3; do
 done
 newest=$(git rev-parse --verify "$base^{commit}") && mb=$(git merge-base "$newest" "$tip") || die "no merge base"
 git diff -z --name-only --no-renames --diff-filter=d "$mb" "$tip" > "$tmp/heads" || die "cannot read the change"
-rm -f "$cert" || die "cannot take back the old record"
+[ "$verb" = small ] || rm -f "$cert" || die "cannot take back the old record"
 texts
+before_after
 scan_range
 light_lints
+if [ "$verb" = small ]; then
+    recorded=1
+    if [ "$failed" = 0 ]; then echo "SMALL CHECKS GREEN: $branch at ${tip:0:12} in ${SECONDS}s. Next: the proof and the reviews of this version"
+    else echo "RED $branch at ${tip:0:12} in ${SECONDS}s"; fi
+    exit "$failed"
+fi
 [ "$failed" != 0 ] || shellcheck_away
 before_tests=$SECONDS
 [ "$linted" = 0 ] || lint_secs=$SECONDS

@@ -80,6 +80,9 @@ const WRITE_ROUTES: [string, unknown][] = [
   ["/api/review-gate", { reviewers: [{ slug: "codex", mode: "hard", required: true, enabled: true, model: "gpt-6.2-test" }] }],
   ["/api/fleet-cap", { cap: 9 }],
   ["/api/config/protected", { path: "policy.limits.fleetCap", value: 2, seen: 3, password: "p" }],
+  ["/api/config/key", { name: "JIRA_API_TOKEN", value: "v", password: "p" }],
+  ["/api/keys/test", { name: "JIRA_API_TOKEN" }],
+  ["/api/keys/connect", { password: "p", confirmed: true }],
   ["/api/setup/secret", { name: "X", value: "v" }],
   ["/api/setup/account", { user: "u", password: "p" }],
   ["/api/setup/verify", {}],
@@ -132,7 +135,7 @@ test("--read-only: a GET on every route writes nothing, file bytes and mtimes in
   expect(tree(dir)).toEqual(before);
 });
 
-test("--read-only: a GET on every route completes when /api/feed takes longer than the 5 s default timeout", async () => {
+test("--read-only: a GET on every route completes, and none starts the doctor", async () => {
   const markDir = mkdtempSync(join(tmpdir(), "read-only-feed-"));
   const countFile = join(markDir, "feed-count");
   try {
@@ -140,10 +143,9 @@ test("--read-only: a GET on every route completes when /api/feed takes longer th
     const before = tree(dir);
     const res = await Promise.all(GET_ROUTES.map((r) => get(port, r)));
     const feedRes = res[GET_ROUTES.indexOf("/api/feed")]!;
-    expect(feedRes.status).toBe(202);
-    expect((await feedRes.json()).state).toBe("running");
-    expect(existsSync(countFile)).toBe(true);
-    expect(readFileSync(countFile, "utf8").trim()).toBe("run");
+    expect(feedRes.status).toBe(502);
+    expect((await feedRes.json()).reason).toContain("a read-only page starts no check");
+    expect(existsSync(countFile)).toBe(false);
     expect(tree(dir)).toEqual(before);
   } finally {
     rmSync(markDir, { recursive: true, force: true });

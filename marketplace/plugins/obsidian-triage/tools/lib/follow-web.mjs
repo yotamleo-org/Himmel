@@ -4,10 +4,12 @@
 
 import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { createHash } from "node:crypto";
+import { createRequire } from "node:module";
 import { spawnSync } from "node:child_process";
 import { homedir, hostname } from "node:os";
 import { dirname, join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { firecrawlBaseUrl, ownFirecrawlServer } from "./himmel-config.mjs";
 
 export const WEB_VERIFIABLE_KINDS = new Set(["course", "role", "product", "tool", "url"]);
 
@@ -610,6 +612,16 @@ function scrapeDenyList(env) {
   return names;
 }
 
+/** env plus the Firecrawl key himmel keeps (scripts/lib/himmel-secrets); a key in env wins, and a server of your own gets only that one. */
+export function withSavedKey(env, here = fileURLToPath(new URL("../../../../../", import.meta.url))) {
+  const name = "FIRECRAWL_API_KEY";
+  const root = [here, env.HIMMEL_REPO].find((r) => r && existsSync(join(r, "scripts/lib/himmel-secrets")));
+  if (env[name] || !root || ownFirecrawlServer(env)) return env;
+  const { resolveBash } = createRequire(import.meta.url)(join(root, "scripts/himmelctl/lib/helpers.js"));
+  const r = spawnSync(resolveBash(), [join(root, "scripts/lib/himmel-secrets"), "get", "--root", root, name], { env, encoding: "utf8", timeout: 10_000 });
+  return { ...env, [name]: (r.stdout || "").trim().replace(/^[^=]*=?/, "") };
+}
+
 /**
  * Resolve the webFn the CLI should use, fixture-first, then a FREE-FIRST
  * fallback chain (mirrors follow-list-score.mjs's makeFetchFn precedence):
@@ -629,7 +641,6 @@ export function makeWebFn(env = process.env, { vaultRoot } = {}) {
   if (fixtureRaw != null) return makeFixtureWebFn(fixtureRaw);
 
   const apiKey = (env.FIRECRAWL_API_KEY || "").trim();
-  const baseUrl = (env.FIRECRAWL_BASE_URL || "").trim() || undefined;
   const fcBudget = (env.FOLLOW_WEB_BUDGET || "").trim()
     ? envNonNegInt(env, "FOLLOW_WEB_BUDGET", FIRECRAWL_DEFAULT_BUDGET)
     : envNonNegInt(env, "HARVEST_FIRECRAWL_BUDGET", FIRECRAWL_DEFAULT_BUDGET);
@@ -641,13 +652,22 @@ export function makeWebFn(env = process.env, { vaultRoot } = {}) {
     console.error("follow-web: search unavailable: firecrawl is denied by HARVEST_SCRAPE_DENY");
   }
 
+  let firecrawl = null;
+  if (apiKey && !fcDenied) {
+    try {
+      firecrawl = makeFirecrawlWebFn({ apiKey, baseUrl: firecrawlBaseUrl(env), budget: fcBudget, maxCredits });
+    } catch (e) {
+      console.error(`follow-web: Firecrawl is not asked: ${e.message}`);
+    }
+  }
+
   const allDenied = denied.includes("all");
 
   const chain = [
     makeQmdWebFn(env),
     makeCliWebFn(env),
     allDenied ? null : makeDeepseekWebFn(env, { vaultRoot }),
-    fcDenied ? null : makeFirecrawlWebFn({ apiKey, baseUrl, budget: fcBudget, maxCredits }),
+    firecrawl,
   ].filter(Boolean);
 
   if (chain.length === 0) return null;

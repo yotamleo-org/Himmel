@@ -3,7 +3,7 @@
 // page state, localStorage or the markup, and the server answers with the name and the new status only.
 import { category, copyCommand, esc, pg, planHtml, renderFleetCap, renderReviewGate, renderSettingsGroups, renderVm } from "./render.js";
 import { TILES, docsHref } from "./nav.js";
-import { holds, renderSettings } from "./settings.js";
+import { holds } from "./settings.js";
 
 const SOURCE = { keyring: "from the OS keyring", store: "from the .env file", "live-env": "from the environment", "mcp-store": "from the MCP store" };
 const STATUS = { set: "set", "not-set": "not set", placeholder: "placeholder", probe: "checked in the terminal" };
@@ -81,7 +81,7 @@ function forgeRow(c, plain = false) {
   if (plain) {
     return `<div class="srow"><span class="id">Source code host</span>
     <span class="det">${f.error ? esc(f.error) : `detected: ${esc(f.value)}`}</span>
-    <p class="why">Where your repository lives: GitHub, Bitbucket, local git with no host, or none. Bitbucket sign-in details are entered in the <a href="#/config?tile=secrets">Secrets tab</a>, like every other secret.</p>
+    <p class="why">Where your repository lives: GitHub, local git with no host, or none.</p>
     <span class="ro">Read-only here; <a class="learn" href="${docsHref("/configuration/")}" target="_blank" rel="noopener">learn how to change it</a>.</span></div>`;
   }
   return `<div class="srow"><span class="id">Forge</span>
@@ -150,11 +150,8 @@ const savedHere = (setup) => setup.secrets.filter((s) => s.collect === "file" &&
 const TRACKER_NAME = Object.fromEntries(TRACKERS);
 const REVIEWER_NAME = { codex: "GPT", claude: "Claude", coderabbit: "CodeRabbit" };
 
-const projectPanel = ({ settings, settingsUi }) => renderSettings(settings, settingsUi);
-
-function tileValue(id, { setup, state, remote, settings }) {
+function tileValue(id, { setup, state, remote, tracker: t }) {
   if (id === "project") {
-    const t = settings && settings.rows && settings.rows.find((r) => r.path === "commit.tracker");
     return t ? (t.page.options.find((o) => o.value === holds(t)) || { label: "tickets not chosen yet" }).label : "tickets and commits";
   }
   const ok = setup && !setup.error;
@@ -437,7 +434,7 @@ function remotePanel({ remote }) {
     <p class="foot"><b>Read from</b> <code>${REMOTE_STATUS_CMD} --json</code> · each part's own command in your Terminal sets it up</p>`;
 }
 
-const PANELS = { project: projectPanel, secrets: secretsPanel, review: reviewPanel, tracker: trackerPanel, scope: scopePanel, remote: remotePanel };
+const PANELS = { secrets: secretsPanel, review: reviewPanel, tracker: trackerPanel, scope: scopePanel, remote: remotePanel };
 
 export function renderConfigure(feed, config) {
   const c = { ...config, feed };
@@ -447,7 +444,7 @@ export function renderConfigure(feed, config) {
   return pg(`<h2 id="h-configure">Configure</h2><p class="sub">Change what himmel does, any time.</p>
     <div class="tiles">${tiles}</div>
     ${panel ? "" : checkStrip(c.verify)}
-    ${panel ? `<div${c.tile === "project" ? "" : ' class="cpanel"'} id="tile-${c.tile}" role="region" aria-label="${TILE_NAME[c.tile]}">${panel(c)}</div>` : ""}
+    ${panel ? `<div class="cpanel" id="tile-${c.tile}" role="region" aria-label="${TILE_NAME[c.tile]}">${panel(c)}</div>` : ""}
     <p class="not"><b>Not here, on purpose:</b> the safety hooks. They can't be changed on this page. <b>Moved to Health:</b> Triage and Inventory (<a href="#/health">open Health</a>).</p>`);
 }
 

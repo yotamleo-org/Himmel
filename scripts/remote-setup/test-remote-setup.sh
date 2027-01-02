@@ -85,10 +85,9 @@ mk_root() {
     cp "$HERE/tests/drive.sh" "$ROOT/scripts/remote-setup/tests/"
     cp "$HERE/tests/himmelctl-stub.js" "$ROOT/scripts/himmelctl/bin.js"
     if [ -d "$REPO/scripts/himmelctl/lib" ]; then ln -s "$REPO/scripts/himmelctl/lib" "$ROOT/scripts/himmelctl/lib"; fi
+    ln -s "$REPO/scripts/lib" "$ROOT/scripts/lib"
     printf '// stub: the bun shim answers for onboard.ts\n' > "$ROOT/scripts/telegram/onboard.ts"
     cp "$HERE/tests/restart-bridge-stub.sh" "$ROOT/scripts/telegram/restart-bridge.sh"
-    mkdir -p "$ROOT/scripts/lib"
-    cp "$REPO/scripts/lib/prim.sh" "$ROOT/scripts/lib/prim.sh"
 }
 
 mk_token() {
@@ -811,7 +810,7 @@ case_bot_post_write_check_that_cannot_run_is_a_fix() {
 }
 
 case_bot_post_write_distinct_tokens_failure_restores_previous() {
-    local old new
+    local old new history=$HOME_FIX/.himmel/state/settings-history.jsonl
     old=$(mk_token 111)
     new=$(mk_token 111)
     seed_store "$old"
@@ -824,6 +823,9 @@ case_bot_post_write_distinct_tokens_failure_restores_previous() {
     check "exit 3" eq "$RC" 3
     check "the FIX says the previous token was restored" has "$LAST" "restored"
     check "no pairing after the rollback" eq "$(onboard_calls)" 0
+    check "the history of settings names both writes" eq "$(jq -r .secret "$history" | tr '\n' ' ')" "replaced replaced "
+    check "and holds neither token" eq "$(grep -cF -e "${old#*:}" -e "${new#*:}" "$history")" 0
+    rm "$history" && rmdir "$HOME_FIX/.himmel/state" "$HOME_FIX/.himmel"
     assert_stores_unchanged
     rm -rf "$HOME_FIX/.claude"
     feed "$new"

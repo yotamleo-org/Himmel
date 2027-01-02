@@ -18,14 +18,6 @@
       "remedy": "BRANCH_NAME_OK=1 git push ...   # a per-call prefix reaches the pre-push hook"
     },
     {
-      "name": "BUSY_LOOP_BYPASS",
-      "hooks": [
-        "marketplace/plugins/himmel-ops/hooks/block-busy-loop.sh"
-      ],
-      "bypasses": "Skips the busy-loop guard (marketplace/plugins/himmel-ops/hooks/block-busy-loop.sh).",
-      "remedy": "BUSY_LOOP_BYPASS=1 claude   # set in the launching shell; a per-call prefix does not reach the hook"
-    },
-    {
       "name": "BWIMC_ENGINE",
       "hooks": [
         "scripts/hooks/block-write-into-main-checkout.sh"
@@ -64,14 +56,6 @@
       ],
       "bypasses": "Skips the \"guard chief dispatch\" guard (scripts/hooks/guard-chief-dispatch.sh).",
       "remedy": "CHIEF_DISPATCH_OK=1 claude   # set in the launching shell; a per-call prefix does not reach the hook"
-    },
-    {
-      "name": "CHIEF_FG_OK",
-      "hooks": [
-        "scripts/hooks/guard-chief-foreground.sh"
-      ],
-      "bypasses": "Skips the \"guard chief foreground\" guard (scripts/hooks/guard-chief-foreground.sh).",
-      "remedy": "CHIEF_FG_OK=1 claude   # set in the launching shell; a per-call prefix does not reach the hook"
     },
     {
       "name": "CHIEF_KILL_OK",
@@ -192,10 +176,9 @@
     {
       "name": "HIMMEL_HOOK_INTEGRITY_BYPASS_OK",
       "hooks": [
-        "scripts/hooks/block-worker-write-fence.sh",
         "scripts/hooks/hook-integrity.js"
       ],
-      "bypasses": "Skips the \"block worker write fence\" guard (scripts/hooks/block-worker-write-fence.sh).",
+      "bypasses": "Lets a session in a linked worktree run a check that was changed since the session began (scripts/hooks/hook-integrity.js).",
       "remedy": "HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1 claude   # set in the launching shell; a per-call prefix does not reach the hook"
     },
     {
@@ -263,36 +246,12 @@
       "remedy": "INFRADESTROYOK=1 claude   # set in the launching shell; a per-call prefix does not reach the hook"
     },
     {
-      "name": "INLINE_IMPL_OK",
-      "hooks": [
-        "scripts/hooks/orchestrator-inline-guard.sh"
-      ],
-      "bypasses": "Skips the \"orchestrator inline guard\" guard (scripts/hooks/orchestrator-inline-guard.sh).",
-      "remedy": "INLINE_IMPL_OK=1 claude   # set in the launching shell; a per-call prefix does not reach the hook"
-    },
-    {
       "name": "INPLACE_OK",
       "hooks": [
         "scripts/hooks/lib/shell-tokenize.sh"
       ],
       "bypasses": "Not a bypass: an internal variable of shell-tokenize.sh, listed so the registry covers every name the scan finds.",
       "remedy": "none (internal variable; nothing to set)"
-    },
-    {
-      "name": "JIRA_COMPOUND_WRITE_OK",
-      "hooks": [
-        "scripts/hooks/block-jira-compound-write.sh"
-      ],
-      "bypasses": "Skips the \"block jira compound write\" guard (scripts/hooks/block-jira-compound-write.sh).",
-      "remedy": "JIRA_COMPOUND_WRITE_OK=1 claude   # set in the launching shell; a per-call prefix does not reach the hook"
-    },
-    {
-      "name": "JUDGE_WRITE_SCOPE_OK",
-      "hooks": [
-        "scripts/hooks/guard-judge-write-scope.sh"
-      ],
-      "bypasses": "Lets a judge-ro subagent write anything but a .md/.txt file directly in a judge dir judge-dir.sh made (scripts/hooks/guard-judge-write-scope.sh).",
-      "remedy": "JUDGE_WRITE_SCOPE_OK=1 claude   # set in the launching shell; a per-call prefix does not reach the hook"
     },
     {
       "name": "LANES_GUARD_OK",
@@ -319,14 +278,6 @@
       "remedy": "MCP_ALL_OK=1 claude   # set in the launching shell; a per-call prefix does not reach the hook"
     },
     {
-      "name": "MCP_BITBUCKET_OK",
-      "hooks": [
-        "scripts/hooks/block-backend-tier.sh"
-      ],
-      "bypasses": "Skips the \"block backend tier\" guard (scripts/hooks/block-backend-tier.sh).",
-      "remedy": "MCP_BITBUCKET_OK=1 claude   # set in the launching shell; a per-call prefix does not reach the hook"
-    },
-    {
       "name": "MCP_CONFLUENCE_OK",
       "hooks": [
         "scripts/hooks/block-backend-tier.sh"
@@ -349,22 +300,6 @@
       ],
       "bypasses": "Skips the \"block backend tier\" guard (scripts/hooks/block-backend-tier.sh).",
       "remedy": "MCP_JIRA_OK=1 claude   # set in the launching shell; a per-call prefix does not reach the hook"
-    },
-    {
-      "name": "MERGED_PR_COMMIT_OK",
-      "hooks": [
-        "scripts/hooks/block-merged-pr-commit.sh"
-      ],
-      "bypasses": "Skips the \"block merged pr commit\" guard (scripts/hooks/block-merged-pr-commit.sh).",
-      "remedy": "MERGED_PR_COMMIT_OK=1 claude   # set in the launching shell; a per-call prefix does not reach the hook"
-    },
-    {
-      "name": "ORCH_GUARD_DISABLE",
-      "hooks": [
-        "scripts/hooks/orchestrator-inline-guard.sh"
-      ],
-      "bypasses": "Skips the orchestrator inline guard (scripts/hooks/orchestrator-inline-guard.sh), the same guard as INLINE_IMPL_OK.",
-      "remedy": "ORCH_GUARD_DISABLE=1 claude   # set in the launching shell; a per-call prefix does not reach the hook"
     },
     {
       "name": "OUTSIDE_ISSUE_SEARCH_OK",
@@ -439,14 +374,6 @@
       ],
       "bypasses": "Skips the unnamed-model deny of the \"guard subagent model\" guard, not its route check (scripts/hooks/guard-subagent-model.sh).",
       "remedy": "SUBAGENT_MODEL_OK=1 claude   # set in the launching shell; a per-call prefix does not reach the hook"
-    },
-    {
-      "name": "RETASK_GUARD_OK",
-      "hooks": [
-        "scripts/hooks/guard-retask-channel.sh"
-      ],
-      "bypasses": "Skips the \"guard retask channel\" guard: an Agent or T3 delegate_task call with no RETASK block, or one reusing a nonce, goes through, and no record row is written (scripts/hooks/guard-retask-channel.sh).",
-      "remedy": "RETASK_GUARD_OK=1 claude   # set in the launching shell; a per-call prefix does not reach the hook"
     },
     {
       "name": "ROUTE_GUARD_OK",

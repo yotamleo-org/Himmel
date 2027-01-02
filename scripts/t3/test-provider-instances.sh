@@ -525,11 +525,11 @@ set_cfg '{}'
 settings_of() { launch_args "$1" "$2" | sed -n 's/^--settings \([^ ]*\).*/\1/p'; }
 artifact_of() { jq -r '(.permissions.deny // []) | index("Artifact") | tostring' "$1" 2>/dev/null || echo unreadable; }
 A="$T/artifact.json"; printf '{"providerInstances":{"claudeAgent":{"driver":"claudeAgent","enabled":true,"config":{"binaryPath":"/opt/claude"}}}}' > "$A"
-env T3_PI_PROFILES="user,code,operator" T3_PI_EMPTY_OK=operator bash "$RGEN" --apply --settings-file "$A" >/dev/null 2>&1
+env T3_PI_PROFILES="user,code-ui,operator" T3_PI_EMPTY_OK=operator bash "$RGEN" --apply --settings-file "$A" >/dev/null 2>&1
 expect_eq "default instance denies Artifact" "$(artifact_of "$(settings_of "$A" claudeAgent)")" 0
 expect_eq "default instance keeps its other config" "$(jq -r '.providerInstances.claudeAgent.config.binaryPath' "$A")" /opt/claude
 expect_eq "the null profile has no instance beside the default one" "$(jq -r '.providerInstances | has("claudeAgent_operator")' "$A")" false
-expect_eq "profile without artifact: true denies Artifact" "$(artifact_of "$(settings_of "$A" claudeAgent_code)")" 0
+expect_eq "profile without artifact: true denies Artifact" "$(artifact_of "$(settings_of "$A" claudeAgent_code-ui)")" 0
 expect_eq "artifact: true profile (user) keeps Artifact" "$(artifact_of "$(settings_of "$A" claudeAgent_user)")" null
 printf '{"providerInstances":{}}' > "$A"
 env T3_PI_PROFILES="user" bash "$RGEN" --apply --settings-file "$A" >/dev/null 2>&1
@@ -2091,6 +2091,11 @@ import sqlite3
 import sys
 con = sqlite3.connect(sys.argv[1])
 con.execute("CREATE TABLE orchestration_v2_projection_threads (thread_id, title, created_at, updated_at, payload_json, deleted_at, archived_at)")
+con.executescript("""
+CREATE TABLE orchestration_v2_projection_runs (run_id, thread_id, ordinal, status, payload_json);
+CREATE TABLE orchestration_v2_projection_provider_threads (provider_thread_id, thread_id, payload_json);
+CREATE TABLE orchestration_v2_projection_turn_items (turn_item_id, thread_id, run_id, type, status, payload_json);
+""")
 con.execute("INSERT INTO orchestration_v2_projection_threads VALUES ('t-open', 'still open', '', '', '{\"providerInstanceId\":\"claudeAgent_worker-bus\"}', NULL, NULL)")
 con.execute("INSERT INTO orchestration_v2_projection_threads VALUES ('t-done', 'done', '', '', '{\"providerInstanceId\":\"claudeAgent_worker-gcp\",\"settledOverride\":\"settled\"}', NULL, NULL)")
 con.commit()
@@ -2152,7 +2157,7 @@ out="$(bash "$GEN" --apply --close-working-sessions --settings-file "$RT/setting
 expect_eq "Rt every profile seeded: rc 0" "$rc" 0
 expect_eq "Rt the update removes exactly these" \
     "$(jq -r --slurpfile now "$RT/settings.json" '.providerInstances | keys[] | select($now[0].providerInstances[.] == null)' "$RT/seeded.json" | LC_ALL=C sort | tr '\n' ' ')" \
-    "antigravity_design-a11y antigravity_design-reference antigravity_design-trial antigravity_lane-content antigravity_lane-impl antigravity_worker-docs antigravity_worker-eval antigravity_worker-gcp antigravity_worker-vm claudeAgent_worker-bus claudeAgent_worker-docs claudeAgent_worker-eval claudeAgent_worker-gcp "
+    "antigravity_code-ui antigravity_design-a11y antigravity_design-reference antigravity_design-trial antigravity_lane-content antigravity_lane-impl antigravity_worker-bus antigravity_worker-docs antigravity_worker-e2e antigravity_worker-eval antigravity_worker-gcp antigravity_worker-vm claudeAgent_bare claudeAgent_chief-relay claudeAgent_code claudeAgent_design-3d claudeAgent_design-a11y claudeAgent_design-diagram claudeAgent_design-imagegen claudeAgent_design-motion claudeAgent_design-reference claudeAgent_design-slides claudeAgent_design-trial claudeAgent_lane-content claudeAgent_worker-bus claudeAgent_worker-docs claudeAgent_worker-eval claudeAgent_worker-gcp "
 
 rt_seed
 python3 -I - "$RT/statev2.sqlite" <<'PY'
@@ -2160,6 +2165,11 @@ import sqlite3
 import sys
 con = sqlite3.connect(sys.argv[1])
 con.execute("CREATE TABLE orchestration_v2_projection_threads (thread_id, title, created_at, updated_at, payload_json, deleted_at, archived_at)")
+con.executescript("""
+CREATE TABLE orchestration_v2_projection_runs (run_id, thread_id, ordinal, status, payload_json);
+CREATE TABLE orchestration_v2_projection_provider_threads (provider_thread_id, thread_id, payload_json);
+CREATE TABLE orchestration_v2_projection_turn_items (turn_item_id, thread_id, run_id, type, status, payload_json);
+""")
 con.execute("INSERT INTO orchestration_v2_projection_threads VALUES ('t-open', 'still open', '', '', '{\"providerInstanceId\":\"claudeAgent_worker-bus\"}', NULL, NULL)")
 con.commit()
 PY
@@ -2230,6 +2240,11 @@ import sqlite3
 import sys
 con = sqlite3.connect(sys.argv[1])
 con.execute("CREATE TABLE orchestration_v2_projection_threads (thread_id, title, created_at, updated_at, payload_json, deleted_at, archived_at)")
+con.executescript("""
+CREATE TABLE orchestration_v2_projection_runs (run_id, thread_id, ordinal, status, payload_json);
+CREATE TABLE orchestration_v2_projection_provider_threads (provider_thread_id, thread_id, payload_json);
+CREATE TABLE orchestration_v2_projection_turn_items (turn_item_id, thread_id, run_id, type, status, payload_json);
+""")
 con.execute("INSERT INTO orchestration_v2_projection_threads VALUES ('t-open', 'still open', '', '', '{\"providerInstanceId\":\"codex_studio\"}', NULL, NULL)")
 con.commit()
 PY

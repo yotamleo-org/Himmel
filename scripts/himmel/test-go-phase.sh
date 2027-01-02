@@ -45,7 +45,7 @@ if gen "$TABLE" "$LIST"; then
   if cmp -s "$TMP/out/table.json" "$TABLE"; then bad "no entry was wrapped"; else ok "the listed entries are wrapped"; fi
   if said="$(node "$ROOT/scripts/hooks/wire-hook-bash.mjs" --check "$TMP/out/table.json" 2>&1)" && grep -q 'already wired' <<< "$said"; then ok "the wirer reads the wrapped table as today's"; else bad "the wirer does not read the wrapped table as today's"; fi
   if cmp -s "$TMP/out/hooks.json" "$STORED"; then ok "the stored table is what the generator makes"; else bad "the stored table is stale: run go-phase.mjs"; fi
-  if diff -r -x list -x later -x live -x speaks-once -x chain -x 'shell-chain.*' -x 'read-checks.*' "$TMP/out/idx" "$HERE/phase" > "$TMP/diff" 2>&1; then ok "the stored indexes are what the generator makes"; else bad "stored indexes differ: $(head -5 "$TMP/diff")"; fi
+  if diff -r -x list -x later -x live -x speaks-once -x chain -x plugin -x antigravity -x 'shell-chain.*' -x 'read-checks.*' -x 'himmel-ops-*' -x 'agy-*' "$TMP/out/idx" "$HERE/phase" > "$TMP/diff" 2>&1; then ok "the stored indexes are what the generator makes"; else bad "stored indexes differ: $(head -5 "$TMP/diff")"; fi
 else
   bad "the generator failed on the project table"
 fi
@@ -94,7 +94,7 @@ $idx as $idx | rows(.) as $was | rows($new[0]) as $now | ($list | split("\n") | 
 
 indexes() {
   local f
-  for f in "$1"/*.json; do case "${f##*/}" in shell-chain.json|read-checks.json) continue ;; esac; jq -c --arg n "$(basename "$f" .json)" '{($n): .}' "$f"; done | jq -cs 'add'
+  for f in "$1"/*.json; do case "${f##*/}" in shell-chain.json|read-checks.json|himmel-ops-*|agy-*) continue ;; esac; jq -c --arg n "$(basename "$f" .json)" '{($n): .}' "$f"; done | jq -cs 'add'
 }
 compare() { jq -r --slurpfile new "$2" --argjson idx "$(indexes "$3")" --rawfile list "$4" --rawfile later "$LATER" "$COMPARE" "$1" 2>&1; }
 red() {
@@ -124,6 +124,27 @@ case "$(unmatched_checks "$TMP/i")" in
   *"detect-token-in-output: the list of checks differs"*) ok "a check taken out of a list of checks is named" ;;
   *) bad "a check taken out of a list of checks is named" ;;
 esac
+
+PLUGIN="$ROOT/marketplace/plugins/himmel-ops/hooks/hooks.json"
+from_plugin() { rm -rf "$TMP/p" && node "$HERE/go-phase.mjs" --registry "$REG" --plugin "$1" --index-dir "$TMP/p" --with-chain --hooks-out "$TMP/p.json" 2> "$TMP/p.err"; }
+mkdir "$TMP/stored" && cp "$HERE"/phase/himmel-ops-* "$TMP/stored/"
+if from_plugin "$PLUGIN" && diff -r -x '[!h]*' "$TMP/stored" "$TMP/p" > "$TMP/diff" 2>&1; then ok "the stored indexes of the plugin are what the generator makes"; else bad "the stored indexes of the plugin are stale: $(head -3 "$TMP/p.err" "$TMP/diff")"; fi
+if diff -r "$TMP/stored" "$ROOT/marketplace/plugins/himmel-ops/hooks/phase" > "$TMP/diff" 2>&1; then ok "the plugin carries the same indexes"; else bad "the plugin's own indexes differ; run go-phase.mjs --with-chain --plugin-dir marketplace/plugins/himmel-ops/hooks/phase: $(head -3 "$TMP/diff")"; fi
+if [ "$(jq -r '.groups[].members[] | select(.go_only) | .script' "$TMP"/stored/*.json | xargs -n 1 basename | xargs)" = "phi-read-mark.sh block-agent-native-egress.sh peer-taint-gate.sh" ]; then ok "a check that today's command takes from the plugin never starts the project's file"; else bad "a check of the plugin may start the project's file"; fi
+plugin_refused() {
+  sed "$2" "$PLUGIN" > "$TMP/plugin.json"
+  if cmp -s "$TMP/plugin.json" "$PLUGIN"; then bad "$1: the case changed nothing"
+  elif from_plugin "$TMP/plugin.json"; then bad "$1: accepted"
+  else ok "$1: refused"; fi
+}
+plugin_refused "a plugin entry that names another event" 's/ask-program.sh\\" PreToolUse /ask-program.sh\\" PostToolUse /'
+plugin_refused "a plugin entry that is not on the list" 's/ himmel-ops-before 400 / himmel-ops-other 400 /'
+plugin_refused "a check taken out of today's command in the plugin" 's/block-infra-destroy/block-nothing/g'
+
+stale=""
+rm -rf "$TMP/p" && node "$HERE/go-phase.mjs" --registry "$REG" --index-dir "$TMP/p" --with-chain --hooks-out "$TMP/p.json" 2> "$TMP/p.err" || stale=" $(head -3 "$TMP/p.err")"
+for f in "$HERE"/phase/agy-*.json "$HERE"/phase/agy-*.checks; do cmp -s "$f" "$TMP/p/${f##*/}" || stale="$stale ${f##*/}"; done
+if [ -z "$stale" ]; then ok "the stored indexes of Antigravity are what the generator makes"; else bad "stored indexes of Antigravity are stale:$stale"; fi
 
 if ! grep -Eq 'trigger-cr-on-|PostToolUseFailure' "$LIST"; then ok "the list holds no outward trigger"; else bad "the list holds an entry that sends outward"; fi
 

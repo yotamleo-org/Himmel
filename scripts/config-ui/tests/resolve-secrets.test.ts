@@ -16,7 +16,7 @@ function hangable(k: ReturnType<typeof stubKeyring>) {
   const bin = join(dir, "kbin");
   const delayed = (tool: string, only = "true") => {
     const file = join(bin, tool);
-    writeFileSync(file, readFileSync(file, "utf8").replace("\n", `\nif ${only}; then\n[ -e "$KSTUB_STORE.hang" ] && exec sleep 30\nif [ -e "$KSTUB_STORE.slow" ]; then s="$(cat "$KSTUB_STORE.slow")"; rm -f "$KSTUB_STORE.slow"; sleep "\${s:-2}"; fi\nfi\n`));
+    writeFileSync(file, readFileSync(file, "utf8").replace("\n", `\nif ${only}; then\n[ -e "$KSTUB_STORE.hang" ] && exec sleep 30\nif mv "$KSTUB_STORE.slow" "$KSTUB_STORE.slow.$$" 2>/dev/null; then s="$(cat "$KSTUB_STORE.slow.$$")"; sleep "\${s:-2}"; fi\nfi\n`));
   };
   delayed("secret-tool");
   if (process.platform === "darwin") delayed("security", '[ "$1" = find-generic-password ]');
@@ -139,15 +139,18 @@ test("a page read during a slow re-read waits for it and masks a newly listed va
 
 const WORDED = "made-up-listed-value";
 for (const [where, place] of [
-  ["the .env", (b: ReturnType<typeof boot>) => { writeFileSync(join(dir, "root", ".env"), `BITBUCKET_EMAIL=${WORDED}\n`); }],
-  ["the keyring", (b: ReturnType<typeof boot>) => { b.k.put("BITBUCKET_EMAIL", WORDED); }],
+  ["the .env", (b: ReturnType<typeof boot>) => { writeFileSync(join(dir, "root", ".env"), `CONFLUENCE_EMAIL=${WORDED}\n`); }],
+  ["the keyring", (b: ReturnType<typeof boot>) => { b.k.put("CONFLUENCE_EMAIL", WORDED); }],
+  ["the keyring, under a name of the user's own", (b: ReturnType<typeof boot>) => { b.k.put("SHOP_STATS_KEY", WORDED); }],
+  ["the keyring, for one project, beside its address", (b: ReturnType<typeof boot>) => { b.k.putProject("JIRA_API_TOKEN", `shop.atlassian.net ${WORDED}`, join(dir, "shop")); }],
+  ["the keyring, for one project whose folder is gone", (b: ReturnType<typeof boot>) => { b.k.putProject("SHOP_STATS_KEY", WORDED, join(dir, "shop")); }],
   ["the Telegram bridge's .env", () => { mkdirSync(join(dir, "home", ".claude", "channels", "telegram"), { recursive: true }); writeFileSync(join(dir, "home", ".claude", "channels", "telegram", ".env"), `TELEGRAM_BOT_TOKEN=${WORDED}\n`); }],
-  ["the MCP secret folder", () => { mkdirSync(join(dir, "home", ".config", "himmel", "mcp-secrets", "made-up"), { recursive: true }); writeFileSync(join(dir, "home", ".config", "himmel", "mcp-secrets", "made-up", "BITBUCKET_EMAIL"), `${WORDED}\n`); }],
+  ["the MCP secret folder", () => { mkdirSync(join(dir, "home", ".config", "himmel", "mcp-secrets", "made-up"), { recursive: true }); writeFileSync(join(dir, "home", ".config", "himmel", "mcp-secrets", "made-up", "CONFLUENCE_EMAIL"), `${WORDED}\n`); }],
   ["himmel.conf", () => { mkdirSync(join(dir, "home", ".himmel"), { recursive: true }); writeFileSync(join(dir, "home", ".himmel", "himmel.conf"), `TELEGRAM_CHAT_ID=${WORDED}\n`); }],
 ] as const) {
   test(`a listed secret is masked whatever its name or store: ${where}`, async () => {
     let t = Date.now();
-    const b = boot(() => t, { STUB_LEAK: WORDED, BITBUCKET_EMAIL: "" });
+    const b = boot(() => t, { STUB_LEAK: WORDED, CONFLUENCE_EMAIL: "", SHOP_STATS_KEY: "another-value" });
     expect(await (await b.preview()).text()).toContain(WORDED);
     place(b);
     t += 6_000;
@@ -166,7 +169,7 @@ test("a listed secret held only in the environment is masked whatever its name",
 
 for (const [where, path] of [
   ["the Telegram bridge's .env", [".claude", "channels", "telegram", ".env"]],
-  ["a key in the MCP secret folder", [".config", "himmel", "mcp-secrets", "made-up", "BITBUCKET_EMAIL"]],
+  ["a key in the MCP secret folder", [".config", "himmel", "mcp-secrets", "made-up", "CONFLUENCE_EMAIL"]],
   ["himmel.conf", [".himmel", "himmel.conf"]],
 ] as const) {
   test(`${where} that cannot be read gives no answer`, async () => {

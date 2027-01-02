@@ -86,7 +86,8 @@ edit_pinned_copy_like_tick() {
         -e '2357,2359s/printf [^|]* | \(grep .*["'\'']\)/\1 <<< "$newest_bullet"/' -e '2358,2359s/  # pipefail-ok: .*//' \
         -e '2804,2811d' -e '3075,3080d' -e '3784s/leg_owner_keys/owner_keys/' -e '5175d' -e '5255d' -e 's/; `drift-brief.py [a-z]*` writes the worker brief for those rows//' \
         -e 's/^when the sweep outran its bound (/when a pull request could not be read or the sweep outran its bound (/' \
-        -e '/^    case "\$cf_val" in /s/:,\._#-\]\*) ;;/:,._#-]*) crfirst_tail=" crfirst=?" ;;/' "$1"
+        -e '/^    case "\$cf_val" in /s/:,\._#-\]\*) ;;/:,._#-]*) crfirst_tail=" crfirst=?" ;;/' \
+        -e "/^    re_none='no /s/(none|no)\\\\b|/(none|no)([^[:alnum:]_]|\$)|/" "$1"
 }
 edit_locks_like_tick() {
     cat > "$SCR/tk8-flock-source" <<'LOCK'
@@ -105,14 +106,44 @@ LOCK
         -e 's/^\(        && command -v node >\/dev\/null 2>&1\) \(&& \[ -f "$HERE\/board.mjs" \]\)/\1 \&\& type -P flock setsid >\/dev\/null \2/' "$1" |
         awk -v add="$SCR/tk8-realpath" '/^pool_stale_file\(\) \{$/ { while ((getline l < add) > 0) print l } { print }'
 }
+edit_landed_like_tick() {
+    cat > "$SCR/tk8-landed" <<'LANDED'
+def landed(commit, limit):
+    try:
+        return int(subprocess.run(["bash", landed_at, repo, commit, str(int(limit))], capture_output=True, text=True, timeout=30).stdout)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return 0
+
+LANDED
+    cat > "$SCR/tk8-settled" <<'LANDED'
+        if k and t <= anchor:
+            settled = settled or landed(c, anchor) <= anchor
+        if k and (t > anchor or not settled):
+LANDED
+    sed -e 's/ --pool-stale makes no gh call\. / --pool-stale asks GitHub only for pool-changed=, below. /' \
+        -e 's/^`\[<target>\]`, committed after /`[<target>]`, that reached main (scripts\/lib\/landed-at.sh, which asks GitHub where the commit'"'"'s own time is too early to tell, and keeps the answer) after /' \
+        -e 's/ holds, project = sys.argv\[1:9\]$/ holds, project, landed_at = sys.argv[1:10]/' \
+        -e 's/^log = merges(min(anchors)) /log = merges(min(anchors) - 86400) /' -e 's/^    hits = \[\]$/    hits, settled = [], False/' \
+        -e 's/^    pool_stale "$DOC" .*"$(jira_project_key)"$/& "$HERE\/..\/..\/lib\/landed-at.sh"/' "$1" |
+        awk -v add="$SCR/tk8-landed" -v test="$SCR/tk8-settled" '/^def merges\(since\):$/ { while ((getline l < add) > 0) print l } /^        if t > anchor and k:$/ { while ((getline l < test) > 0) print l; next } { print }'
+}
 BASE_SUT="$BASE/scripts/handover/chief-kit/tick.sh"
 if [ "$HAVE_BASE" = 1 ]; then
     edit_pinned_copy_like_tick "$BASE_SUT" > "$BASE_SUT.edited" && cat "$BASE_SUT.edited" > "$BASE_SUT" || { echo "FAIL - TK8 the pinned copy took no edits"; exit 1; }
     sed -n '/^tick_title_index() {$/,/^}$/p' "$WT/scripts/handover/chief-kit/tick.sh" > "$BASE_SUT.title"
     awk -v repl="$BASE_SUT.title" '/^tick_title_index\(\) \{$/ { while ((getline l < repl) > 0) print l; skip = 1; next } skip { if ($0 == "}") skip = 0; next } { print }' "$BASE_SUT" > "$BASE_SUT.spliced" && [ -s "$BASE_SUT.title" ] && cat "$BASE_SUT.spliced" > "$BASE_SUT" || { echo "FAIL - TK8 base splice found no tick_title_index function"; exit 1; }
+    for range in '/^doctor=<id>/,/^$/' '/^doctor_tail=""$/,/^fi$/'; do
+        sed -n "${range}p" "$SUT" > "$BASE_SUT.doctor"
+        [ -s "$BASE_SUT.doctor" ] && sed -e "${range%%,*}{" -e "r $BASE_SUT.doctor" -e '}' -e "${range}d" "$BASE_SUT" > "$BASE_SUT.spliced" && cat "$BASE_SUT.spliced" > "$BASE_SUT" || { echo "FAIL - TK8 the pinned copy took no doctor part"; exit 1; }
+    done
     { sed -n 1p "$BASE_SUT"; echo "# shellcheck shell=bash extended-analysis=false"; sed -n '2,$p' "$BASE_SUT"; } > "$BASE_SUT.directive" && cat "$BASE_SUT.directive" > "$BASE_SUT"
     edit_locks_like_tick "$BASE_SUT" > "$BASE_SUT.locks" && cat "$BASE_SUT.locks" > "$BASE_SUT" || { echo "FAIL - TK8 the pinned copy took no lock edits"; exit 1; }
+    edit_landed_like_tick "$BASE_SUT" > "$BASE_SUT.landed" && cat "$BASE_SUT.landed" > "$BASE_SUT" || { echo "FAIL - TK8 the pinned copy took no landed-at edits"; exit 1; }
     sed -e '/^busedge_tail=""$/,/^fi$/d' -e '/^    \[ -z "\$busedge_tail" \]/d' -e 's/\$busedge_tail//' "$BASE_SUT" > "$BASE_SUT.nobus" && cat "$BASE_SUT.nobus" > "$BASE_SUT"
+    sed -e '/^wakerstate_tail=""$/,/^fi$/d' -e '/^    \[ -z "\$wakerstate_tail" \]/d' -e 's/\$wakerstate_tail//' \
+        -e '/^        if \[ -f "\$root\/inbox\/\.cursor\/\$inbox_name" \]; then$/,/^        else$/d' \
+        -e '/^            tick_read_text cursor "\$inbox_file\.cursor"/,/^        fi$/{/^        fi$/d;s/^    //;}' \
+        -e 's/"\$((10#\$cursor))"/"$cursor"/' -e 's/\$((10#\$cursor + 1))/$((cursor + 1))/' "$BASE_SUT" > "$BASE_SUT.nohook" && cat "$BASE_SUT.nohook" > "$BASE_SUT"
     awk 'NR == FNR { now[$0] = 1; next }
         $0 in now || !/swallow-ok:/ { print; next }
         {
@@ -320,6 +351,7 @@ the tick runs `$TICK_ORPHAN_CMD --fleet $WORKERS_FROM --self $HIMMEL_CONSOLE_NAM
 tick_bound 30 s, only with --workers-from and only while TICK_DOCTOR_TTL_MIN is above 0. `?` after the count means the scan was incomplete (exit 3 or a timeout): the
 lines shown are what could be read. `untracked=!` means the scan refused (exit 2, a usage or config fault) and printed nothing. Absent when the scan is off or found nothing. chief-wait.sh wakes once
 per new line, clears its saved set when the field is absent and keeps it on `?` and on `!`.
+
 BLK1
     cat > "$SCR/tk8-blk2" <<'BLK2'
 untracked_summary=""
@@ -884,7 +916,7 @@ text = text.replace("\n" + new, "\n" + old, 1)
 sys.stdout.write(text)
 ' <(tk8_unpart "$1") "$SCR/tk8-pool" "$SCR/tk8-bg" "$SCR/tk8-lock/tk8-pool" "$SCR/tk8-livestate"
 }
-TK8_ARMREF_PIN=3df6979a15e0ba77adf6df5edfc46bec5b77c5b505fd4e55e35637b25d2aebd8
+TK8_ARMREF_PIN=d3e33490e69c75bda6ffbbee45cb4e5ca1394630e89b5a48617f38d2b5148b6c
 tk8_armref_sum() {
     sed -n '/^armed-refused=<job>@<fired>/,/^$/p' "$1" > "$2-help"
     sed -n '/^armref_tail=""$/,/^stall_tail=""$/{/^stall_tail=""$/!p;}' "$1" > "$2-scan"
@@ -897,7 +929,7 @@ tk8_armref_caught() {
     if cmp -s "$SUT" "$1" || [ "$(tk8_armref_sum "$1" "$SCR/tk8-armref-m")" = "$TK8_ARMREF_PIN" ]; then echo 0; else echo 1; fi
 }
 tk8_diff() {
-    diff -U0 "$1" <(sed -e 's/,labels,mergeable --jq\(.*\)((\[\.statusCheckRollup\(.*\) + (if \.mergeable == "CONFLICTING" then 1 else 0 end)), (\.headRefOid/,labels --jq\1([.statusCheckRollup\2, (.headRefOid/' -e 's/\$alertfail_tail\$armref_tail\$slotage_tail/$alertfail_tail$slotage_tail/' -e 's/ or reason\.startswith(("held by fill-order ", "held by line "))$/ or reason.startswith("held by fill-order ")/' -e 's/^\( *[a-z_]*="\$(\)worker_status_lines "\$leg_doc" 2>\/dev\/null | \(.*\) | tail -n 1)"/\1\2 "$leg_doc" 2>\/dev\/null | tail -n 1)"/' <(tk8_unpool "$2")) | awk -v dir="$SCR" -v b1="$SCR/tk8-blk1" -v b2="$SCR/tk8-blk2" -v b3="$SCR/tk8-blk3" -v b4="$SCR/tk8-blk4" -v r1=9 -v r2=22 -v r3=0 -v r4=0 '
+    diff -U0 "$1" <(sed -e 's/,labels,mergeable --jq\(.*\)((\[\.statusCheckRollup\(.*\) + (if \.mergeable == "CONFLICTING" then 1 else 0 end)), (\.headRefOid/,labels --jq\1([.statusCheckRollup\2, (.headRefOid/' -e 's/\$alertfail_tail\$armref_tail\$slotage_tail/$alertfail_tail$slotage_tail/' -e 's/ or reason\.startswith(("held by fill-order ", "held by line "))$/ or reason.startswith("held by fill-order ")/' -e 's/^\( *[a-z_]*="\$(\)worker_status_lines "\$leg_doc" 2>\/dev\/null | \(.*\) | tail -n 1)"/\1\2 "$leg_doc" 2>\/dev\/null | tail -n 1)"/' <(tk8_unpool "$2")) | awk -v dir="$SCR" -v b1="$SCR/tk8-blk1" -v b2="$SCR/tk8-blk2" -v b3="$SCR/tk8-blk3" -v b4="$SCR/tk8-blk4" -v r1=0 -v r2=0 -v r3=0 -v r4=0 '
         function load(f, k,   l, s) { s = ""; while ((getline l < f) > 0) { s = s "\n+" l; if (l ~ /untracked/) seen["+" l] = 1 } close(f); blk[k] = s "\n" }
         function flush(   body, k, i, n, a, rem, bad, hit, left) {
             if (h == "") return
@@ -911,7 +943,7 @@ tk8_diff() {
             if (hit == 2 && left != r2) bad = 1
             if (hit == 3 && left != r3) bad = 1
             if (hit == 4 && left != r4) bad = 1
-            if (left > 0 && h !~ /faults|unsigned_lines|ACTION unsigned-design|tick_slack|FLEET_LAUNCH_/ && body != "+    compact_field untracked \"$untracked_summary\"" && body != "+    compact_field close-tracks \"$close_summary\"\n+    compact_field overdue-proofs \"$overdue_summary\"") bad = 1
+            if (left > 0 && h !~ /faults|tick_slack|FLEET_LAUNCH_/ && body != "+    [ -z \"$untracked_lines\" ] || printf \047%s\\n\047 \"$untracked_lines\"" && body != "+    compact_field untracked \"$untracked_summary\"" && body != "+    compact_field close-tracks \"$close_summary\"\n+    compact_field overdue-proofs \"$overdue_summary\"") bad = 1
             if (bad) print h
             h = ""
         }
@@ -1045,7 +1077,7 @@ if want_row TK5; then
     if git -C "$SRC" rev-parse --git-dir >/dev/null 2>&1; then
         grep_out="$(git -C "$SRC" grep -l 'himmel-state' -- scripts marketplace)"; grep_rc=$?
         ok 'TK5 git grep himmel-state finds the state files' "$([ "$grep_rc" -eq 0 ] && [ -n "$grep_out" ] && echo 1 || echo 0)"
-        names="$(printf '%s\n' "$grep_out" | grep -v -e '^scripts/state/' -e '^scripts/lint/' -e '^scripts/handover/chief-kit/tick.sh$' -e '^scripts/handover/chief-kit/test-tick-state-db.sh$' -e '^scripts/handover/chief-kit/test-tick-state-db-[bc]\.sh$' -e '^scripts/upstreams/test-upstream-watch.sh$' -e '^scripts/evidence/drivers/' -e '^scripts/handover/chief-kit/gen-judge-brief\.py$' -e '^scripts/handover/chief-kit/test-line-pass\.sh$' -e '^scripts/handover/chief-kit/test-write-verdict\.sh$' -e '^scripts/lib/go-step-record\.sh$' -e '^scripts/lib/test-go-step-record\.sh$' -e '^scripts/cr/pr-check-context\.sh$' -e '^scripts/lib/review-paths\.tsv$' -e '^scripts/verify/README\.md$' -e '^scripts/verify/live-target\.mjs$' -e '^scripts/verify/test-live-target\.sh$' -e '^scripts/config-ui/soaks\.ts$' -e '^scripts/config-ui/status-way\.ts$' -e '^scripts/config-ui/server\.ts$' -e '^scripts/config-ui/public/soaks\.js$' -e '^scripts/config-ui/tests/soaks\.test\.ts$' -e '^scripts/himmel-doctor\.sh$' -e '^scripts/station-ops/units/himmel-state-ledger\.timer$' -e '^scripts/test-himmel-doctor\.sh$' -e '^scripts/qa/build-sanitized-snapshot\.mjs$' -e '^scripts/qa/qa-world\.mjs$' -e '^scripts/qa/snapshot\.test\.mjs$' -e '^scripts/handover/test-merge-on-green\.sh$' -e '^scripts/handover/chief-kit/status-drift\.sh$' -e '^scripts/handover/chief-kit/test-status-drift\.sh$' -e '^scripts/luna/cadence-alert\.sh$' -e '^scripts/config-ui/tests/status-alerts\.test\.ts$' -e '^scripts/test-doctor-cadence\.sh$' -e '^scripts/handover/chief-kit/test-branch-owners\.sh$' | tr '\n' ' ')"
+        names="$(printf '%s\n' "$grep_out" | grep -v -e '^scripts/state/' -e '^scripts/lint/' -e '^scripts/handover/chief-kit/tick.sh$' -e '^scripts/handover/chief-kit/test-tick-state-db.sh$' -e '^scripts/handover/chief-kit/test-tick-state-db-[bc]\.sh$' -e '^scripts/upstreams/test-upstream-watch.sh$' -e '^scripts/evidence/drivers/' -e '^scripts/handover/chief-kit/gen-judge-brief\.py$' -e '^scripts/handover/chief-kit/test-line-pass\.sh$' -e '^scripts/handover/chief-kit/test-write-verdict\.sh$' -e '^scripts/lib/go-step-record\.sh$' -e '^scripts/lib/test-go-step-record\.sh$' -e '^scripts/cr/pr-check-context\.sh$' -e '^scripts/lib/review-paths\.tsv$' -e '^scripts/verify/README\.md$' -e '^scripts/verify/live-target\.mjs$' -e '^scripts/verify/test-live-target\.sh$' -e '^scripts/config-ui/soaks\.ts$' -e '^scripts/config-ui/status-way\.ts$' -e '^scripts/config-ui/server\.ts$' -e '^scripts/config-ui/public/soaks\.js$' -e '^scripts/config-ui/tests/soaks\.test\.ts$' -e '^scripts/himmel-doctor\.sh$' -e '^scripts/station-ops/units/himmel-state-ledger\.timer$' -e '^scripts/test-himmel-doctor\.sh$' -e '^scripts/qa/build-sanitized-snapshot\.mjs$' -e '^scripts/qa/qa-world\.mjs$' -e '^scripts/qa/snapshot\.test\.mjs$' -e '^scripts/handover/test-merge-on-green\.sh$' -e '^scripts/handover/test-merge-on-green-c\.sh$' -e '^scripts/handover/chief-kit/status-drift\.sh$' -e '^scripts/handover/chief-kit/test-status-drift\.sh$' -e '^scripts/luna/cadence-alert\.sh$' -e '^scripts/config-ui/tests/status-alerts\.test\.ts$' -e '^scripts/test-doctor-cadence\.sh$' -e '^scripts/handover/chief-kit/test-branch-owners\.sh$' | tr '\n' ' ')"
         same 'TK5 git grep himmel-state lists only state, lint, tick.sh and this suite (the unrelated upstream-watch test, the suite of the paper writer, the evidence drivers, the GO step recorder with its suite, the CR guarded-path list and its path table, the live-target router with its suite and README, the read-only soaks feed, its page, route and test, the Status page reader of who noted a step (status-way.ts), himmel-doctor.sh, its suite, the state-ledger timer, the blackbox sandbox builder with its suite, the merge suite that builds an imported list, the drift report with its suite, and the failure sink that keeps alerts as rows, with the tests of their place on the page and of the daily doctor run, and the suite of the branch owners, aside)' "$names" ''
     else
         skip 'TK5 the git grep half needs a git checkout'

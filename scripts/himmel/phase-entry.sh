@@ -28,11 +28,20 @@ bin=${HOME:-}/.himmel/phase/himmel
 pinned_events='PreToolUse PermissionRequest UserPromptSubmit'
 work=${HOME:-}/.himmel/phase/.call.$$.$RANDOM$RANDOM
 entry="${CLAUDE_PROJECT_DIR:-}/scripts/himmel/phase/$name"
+case "$name" in himmel-ops-*) entry=${0%/*}/phase/$name ;; esac
 job='' dog='' status=''
 
 pinned() { case " $pinned_events " in *" $event "*) return 0 ;; esac; return 1; }
-chain() { [ "$name" = shell-chain ]; }
-SHARES='record-subagent-state=1-1 shell-chain=2-10 read-checks=2-10 +before=1-5 +other=2-10'
+chain() { case "$name" in shell-chain|himmel-ops-before|agy-shell|agy-shell-outside|agy-read) ;; *) return 1 ;; esac; }
+has_pin=''
+find_pin() {
+    local line=''
+    while IFS= read -r line; do
+        case "$line" in "export PHASE_PIN_ENTRY='$name "*) has_pin=1 ;; esac
+    done 2>/dev/null < "${CLAUDE_PROJECT_DIR:-}/scripts/hooks/lib/phase-pin.sh"
+}
+by_pin() { pinned || [ -n "$has_pin" ]; }
+SHARES='record-subagent-state=1-1 shell-chain=2-10 read-checks=2-10 himmel-ops-before=2-10 agy-shell=2-10 agy-shell-outside=2-10 agy-read=2-10 +before=1-5 +other=2-10'
 single() { ! chain && case "$event" in PreToolUse|PermissionRequest) ;; *) return 1 ;; esac; }
 
 answered() {
@@ -160,11 +169,14 @@ log_fault() {
 
 [ -e "$bin" ] || today_runs
 listed='' bad_list=''
-if ! chain; then
+chain || pinned || find_pin
+if ! chain && [ -z "$has_pin" ]; then
     live_line
     case $? in 0) ;; 1) today_runs ;; *) bad_list=1 ;; esac
 fi
-if ! mkdir -m 700 "$work" 2>/dev/null || ! (printf '%65536s' '' > "$work/in") 2>/dev/null; then
+made=''
+{ made=$(mktemp -d "$work.XXXXXX"); } 2>/dev/null && work=$made
+if [ -z "$made" ] || ! (printf '%65536s' '' > "$work/in") 2>/dev/null; then
     start 1 log_fault no-room - 3< /dev/null
     today_runs
 fi
@@ -264,7 +276,7 @@ renew_sum() (
 
 noted() {
     local head='' session='' dir pin note first='' kept='' body='' now system
-    chain || return 1
+    chain || [ -n "$has_pin" ] || return 1
     IFS= read -r -n 4096 head 2>/dev/null < "$work/in" || [ -n "$head" ] || return 1
     [[ $head =~ ^\{\"session_id\":\"([A-Za-z0-9_-]{1,128})\" ]] || return 1
     session=${BASH_REMATCH[1]}
@@ -326,7 +338,7 @@ placed_ok() {
 }
 
 prepare() {
-    if pinned; then pinned_ok; else placed_ok || return 6; [ -z "$listed" ] || listed_after_a_call || return 12; fi
+    if by_pin; then pinned_ok; else placed_ok || return 6; [ -z "$listed" ] || listed_after_a_call || return 12; fi
 }
 
 listed_after_a_call() {
@@ -370,6 +382,7 @@ count_answer() {
 
 node_path() (
     case "$0" in */*) lib=${0%/*}/../lib/resolve-node.sh ;; *) lib=../lib/resolve-node.sh ;; esac
+    [ -r "$lib" ] || lib=${0%/*}/resolve-node.sh
     [ -r "$lib" ] || exit 1
     # shellcheck source=../lib/resolve-node.sh
     . "$lib"
@@ -386,7 +399,7 @@ node_path() (
 ask() {
     local status reason
     trap : TERM
-    HIMMEL_ENTRY_WHY=$work/report.why PATH=$check_path "$bin" hook --harness claude --event "$event" --index "$entry.json" --report "$work/report" ${left_ms:+--left-ms "$left_ms"} < "$work/in" > "$work/out" 2> "$work/err"
+    HIMMEL_ENTRY_WHY=$work/report.why GOMAXPROCS=2 PATH=$check_path "$bin" hook --harness claude --event "$event" --index "$entry.json" --report "$work/report" ${left_ms:+--left-ms "$left_ms"} < "$work/in" > "$work/out" 2> "$work/err"
     status=$?
     printf '%s' "$status" > "$work/status"
     case "$status" in
@@ -405,6 +418,7 @@ ask() {
             report_fits deny || return 4
             count_answer
             return 2 ;;
+        45) return 8 ;;
         2|43|44) ;;
         *)
             single && [ "$status" -le 125 ] || return 5
@@ -456,7 +470,7 @@ span=" $SHARES" span=${span#*" $kind="} span=${span%% *}
 
 time_left
 late='time'
-if pinned; then
+if by_pin; then
     late='pin-time'
     [ "$left" -le 3000 ] || left=3000
 fi
@@ -478,7 +492,7 @@ check_path=$(node_path) || fall_back no-node -
 time_left
 [ "$left" -gt 500 ] || fall_back time -
 left_ms=''
-! pinned || left_ms=$left
+! by_pin || left_ms=$left
 start_within ask
 finish
 status=-
@@ -493,5 +507,6 @@ case "$rc" in
         record_end "$status" 2 ;;
     3) fall_back broken-answer "$status" ;;
     4) fall_back report "$status" ;;
+    8) run_today ;;
     *) fall_back status "$status" ;;
 esac

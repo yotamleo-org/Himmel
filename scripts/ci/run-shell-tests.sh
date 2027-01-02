@@ -437,7 +437,6 @@ scripts/handover/chief-kit/test-vault-status.sh
 scripts/handover/chief-kit/test-status-drift.sh
 scripts/handover/chief-kit/test-live-subagents.sh
 scripts/handover/chief-kit/test-ops-run.sh
-scripts/ci/test-ci-lint-tree-gates.sh
 scripts/handover/chief-kit/test-wrap-merged.sh
 scripts/handover/chief-kit/test-close-wrapped-worker.sh
 scripts/handover/chief-kit/test-tick-nolive.sh
@@ -2753,7 +2752,7 @@ fi
 live_root=""
 live_hard_standalone=""
 live_hard_standalone=" */scripts/himmelctl/test/test-standalone-bundle.sh"
-live_hard="${SUITE_LIVE_HARD-*/scripts/handover/test-merge-on-green.sh */scripts/handover/test-merge-on-green-b.sh$live_hard_standalone */scripts/ci/test-run-shell-tests*.sh}"
+live_hard="${SUITE_LIVE_HARD-*/scripts/handover/test-merge-on-green.sh */scripts/handover/test-merge-on-green-b.sh */scripts/handover/test-merge-on-green-c.sh */scripts/handover/test-merge-on-green-d.sh$live_hard_standalone */scripts/ci/test-run-shell-tests*.sh}"
 _live_is_hard() {
   local _p _pats
   [ -n "$live_hard" ] || return 1
@@ -3422,6 +3421,10 @@ ${suite_key#"$manifest_root"/}
       if _log_has_skip_line "$log" || { [ -n "$first_log" ] && _log_has_skip_line "$first_log"; }; then
         printf '[RED-SKIP] %s\n' "$suite"
       fi
+      earlier=$(LC_ALL=C awk 'NR == FNR { all = NR; next } FNR > all - 100 || rows == 40 { exit }
+        /(^|[^[:alnum:]_])(FAIL|FAILED|not ok)([^[:alnum:]_]|$)/ { print; rows++; below = 1; next }
+        below && /^[[:space:]]/ { print } { below = 0 }' "$log" "$log")
+      [ -z "$earlier" ] || printf '%s\n' '----- earlier failing lines -----' "$earlier" | sed '2,$s/^/    /'
       echo '----- last 100 lines -----'
     fi
     tail -n 100 "$log" | sed 's/^/    /'

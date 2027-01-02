@@ -27,7 +27,7 @@ dry-run first, then, once confirmed, runs the `himmelctl` command printed under 
 | Models and tools for handed-out work | the local lane overlay `lanes.local.json`, through `himmelctl config set lanes.<id>` | next time work is handed to a lane |
 | Auto-ship steps | `HIMMEL_INITIATIVE` in `~/.himmel/himmel.conf` (or `himmel.conf.local` when that file sets the key), through `himmelctl config set initiative.<step>` | the next Claude Code or Codex session |
 | Scheduled jobs | the job's crontab entry, through its `*-cadence.sh arm` or `disarm` | at the next scheduled run |
-| Tickets and commits (Configure, Project settings tile) | `.himmel/project.conf` of the chosen project, through `himmelctl config set` or `reset` in its folder; only names and values from the settings list are taken | your next commit |
+| Tickets and commits (Configure, Project settings tile) | `.himmel/project.conf` of the chosen project, or the setting for all projects, through `himmelctl config set` or `reset` in its folder; only names and values from the settings list are taken | your next commit |
 | Folders: handover notes and the luna vault (Configure, Project scope tile) | `HANDOVER_DIR` and `LUNA_VAULT_PATH` in `~/.himmel/himmel.conf`, through `himmelctl config set handover.root` or `luna.vaultPath`; an absolute path with no `.` or `..` part, quote, `#`, `$`, backslash or control character | the next command or session that reads it |
 | Worker limit (Configure, Project scope tile) | The row is read-only. It shows the current and default limits. To change the limit, edit `~/.himmel/config.json` `.policy.HIMMEL_FLEET_CAP`; a legacy `.env` line still applies until that key is set, and a value exported in the shell that launches a worker is ignored | the next worker launch |
 | VM mode (Configure, Project scope tile) | the `vm` section of the himmel config file in `~/.himmel`: `local`, `remote` (ssh target, port, identity) or `none`; validated before the write | the next VM proof run |
@@ -44,9 +44,14 @@ Configure is one page with six group tiles: Project settings, Secrets, Review, T
 the open one rides the address (`#/config?tile=tracker`). Under the tile row, a Check this install strip runs the doctor
 (see below); it hides while a tile is open and shows again when the tile closes. The old Settings and Setup pages are gone: `#/setup` lands here with the Secrets
 tile open, and the install hand-off link below still works. Triage and the inventory moved to the Health page (What is broken, Every item checked).
-**Project settings** holds the choices a project was set up with, such as its ticket system. Pick the project, change what you want
-and press **Save**: the page lists old and new values before the click, says per setting whether it was saved, and **Undo** takes the
-last save back. The list comes from `himmelctl config list`, so a new setting shows up there by itself.
+**Project settings** opens a page of its own: the settings in a list at the left, one of them at the right, with an example that
+follows what you choose. At the head of the list you pick whom a change is for: **All projects**, or one project that gets its own
+value. **Same as all projects again** takes that own value away. Nothing is written until you press **Save**; the button beside it
+lists every change with its old and new value, and each can be discarded. Leaving with changes asks first. **History** shows what was
+saved, in the browser or by a command, and **Put back** brings an old value back as a new change. The **search** above the list (key `/`) looks through all
+these pages at once: names, texts, values and the names in `himmel.conf`. It forgives small typing mistakes; the `.*` button makes it take a
+regular expression. **All other settings** leads back to
+the tiles. The list comes from `himmelctl config list`, so a new setting shows up there by itself.
 Enter your Jira details on the Secrets tile under **Jira · where tickets live**.
 
 The Secrets tile starts with an Account step. On a fresh install it creates the login the always-on UI asks
@@ -81,9 +86,8 @@ one row per setup warning or failure, its remedy, and an Open in Health link to 
 the list are counted on the strip too ("Not setup, so only on the Health page: 1 fail, 2 warn"), so a clean setup never
 sits beside a failure you cannot see. The Health page lists every check, so a worktree or search-index warning shows
 there and not in the rows here. The Git host check and the registry check only ever report information. The strip does not show
-information rows, so they are not on the list. It takes a minute or two and stops at 200 seconds. The run publishes nothing
-(no statusline counts), and any secret value in a row is redacted before the page sees it. The result lives in the
-page only, so press run again any time to re-check. It is `POST /api/setup/verify`, handled by `verifyDoctor` in `scripts/config-ui/setup.ts`.
+information rows, so they are not on the list. It takes a minute or two and stops at 200 seconds. Its answers are kept as the
+last full run, so the Health page and the statusline show them too, and any secret value in a row is redacted before the page sees it. Press run again any time to re-check. It is `POST /api/setup/verify`, handled by `verifyDoctor` in `scripts/config-ui/setup.ts`.
 
 In Project scope, open **Saved answers** to see **Your install answers**. These rows are read-only.
 
@@ -103,6 +107,9 @@ This is the full set of `POST` routes, each mapped to the code that handles it:
 | Review gate reviewers | `/api/review-gate` | `scripts/config-ui/review-gate.ts` |
 | Worker limit (read-only, writes return 405) | `/api/fleet-cap` | `writeCap` in `scripts/config-ui/fleet-cap.ts` |
 | One protected setting of `~/.himmel/config.json`: the setting, its new value, the value the page showed and the page's password, in every request. Refused when the value changed meanwhile, or when an agent's session started the server. A setting marked `confirm` in `config-keys.json` answers 428 with its explanation first and is saved when the request comes again with `confirmed: true` | `/api/config/protected` | `scripts/config-ui/protected-config.ts` |
+| Save or remove one key or password: its name, the new value (`null` removes it) and the page's password, in every request. The answer says whether a key is stored and where, and `done`: saved, replaced or removed, never the value. A name of your own works too, like `SHOP_STATS_KEY`: capital letters, digits and `_`, ending in `_KEY`, `_TOKEN`, `_SECRET` or `_PASSWORD`, and not one that Himmel or the sign-in of a known program uses. Your script gets it with `himmel-secrets exec --keys SHOP_STATS_KEY -- <command>`. With `project` (a name from the list of projects) a key of your own belongs to that project only: a command started in its folder gets it, before the key of the same name for all. `GET /api/keys?project=<name>` lists the key that counts there and says in `project` whether it is its own. The keys for Jira and Confluence can belong to a project too, once it names its own `JIRA_BASE_URL`: `site` then has to be the host of that address, the key is kept with it and is sent nowhere else. When the project's folder is gone, `lost` in `GET /api/keys` names the key and the folder; `folder` instead of `project`, with `null` as the value, removes it | `/api/config/key` | `keyWrite` in `scripts/config-ui/setup.ts` |
+| Test one key: its service is asked a question that costs nothing, at most once a minute for each key. The result goes into `~/.himmel/state/config-ui/key-tests.json` without the key. `GET /api/keys` lists every key: what uses it, whether it is there, where it is kept and its last test | `/api/keys/test` | `scripts/config-ui/keys.ts` |
+| Connect 1Password, or take what was changed there: the page's password, in every request. Save the vault's token first with `/api/config/key` as `HIMMEL_VAULT_TOKEN`; it goes only into the keyring. When keys would be copied there, replaced or copied here, the answer is 428 with their names, and it is done when the request comes again with `confirmed: true` | `/api/keys/connect` | `vaultConnect` in `scripts/config-ui/keys.ts` |
 | VM mode | `/api/vm` | `scripts/config-ui/vm-config.ts` |
 | Role map for the API accounts (Configure, Secrets, Multi accounts) | `/api/api-roles` | `saveRoles` in `scripts/config-ui/api-roles-settings.ts` |
 
@@ -147,7 +154,7 @@ This is the full set of `POST` routes, each mapped to the code that handles it:
   reaches the page within about 5 s; with no such file the route answers HTTP 503 (no board file for this chief).
 - **Top bar**: the same on every page and on the AG-UI run view. A click on an area opens its first
   page; the second row lists only the pages of the open area. Docs and the light theme switch are
-  always there. On the right, **Needs you** counts the items that are ready for you and opens them on
+  on every page. On the right, **Needs you** counts the items that are ready for you and opens them on
   the Status page, the bell counts those you have not marked as seen, and **View settings**
   holds the display choices of the Status page. A count reads `?` when the owed ledger cannot be
   read, never zero. The counts are read again every minute while the tab is visible.
@@ -259,8 +266,8 @@ Fleet say so 30 seconds after the last answer of a server that is silent, with t
 pause, such as a hidden tab, the 30 seconds run from the first question.
 
 Where the state database holds work rows, the page opens on **Now**: how much is done, runs, waits or has nobody, and what
-needs you. Under that stand the alerts of the scheduled jobs, one row per cause with how often and since when, those that
-need you first; what ended within a day is folded ([how alerts are told](cadences.md#when-a-cadence-fails)).
+needs you. Under that stand the alerts of the scheduled jobs that need you, one row per cause with how often and since when;
+what ended within a day is folded. The alerts the chief has stand in Fleet health; a page without Fleet health lists them here too ([how alerts are told](cadences.md#when-a-cadence-fails)).
 
 Then comes the open work **By phase**. On the left is what is stuck, by what holds it: a red check, a clash with main, a
 hold, your approval, an answer or another change, or nobody has it. On the right is what is under way, by the phase it is

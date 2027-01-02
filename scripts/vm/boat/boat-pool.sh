@@ -59,14 +59,6 @@ else
     POOL_ROOT="$HOME/.himmel/vm/boat-pool"
 fi
 
-date -d 1970-01-01T00:00:00Z +%s >/dev/null 2>&1 || boat_epoch() { # gnu-ok: a probe; without GNU date the jq form below replaces it
-    jq -rne --arg d "$1" '$d
-        | capture("^(?<b>[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2})([.][0-9]+)?(?<z>Z|[+-][0-9]{2}:[0-9]{2})$")
-        | ((.b + "Z") | fromdate) as $t
-        | if .z == "Z" then $t else ((.z[1:3] | tonumber) * 3600 + (.z[4:6] | tonumber) * 60) as $o
-            | if .z[0:1] == "+" then $t - $o else $t + $o end end' 2>/dev/null
-}
-
 now() {
     if [ "$TEST" = 1 ] && [ -n "${HIMMEL_BOAT_CLOCK:-}" ]; then NOW="$(cat "$HIMMEL_BOAT_CLOCK")"; else NOW="$(date +%s)"; fi # read-sink-ok: the clock file is read only in test mode
     # shellcheck disable=SC2034
@@ -1038,8 +1030,11 @@ stage_files() (
     [ "$#" -gt 0 ] || { echo "it holds no file"; exit 1; }
     for name in "$@"; do
         ! secret_path "$dir/$name" || { printf 'it holds the fenced name %q' "$name"; exit 1; }
-        { [ -f "$name" ] && [ ! -L "$name" ] && cp -P "./$name" "$stage/" && [ ! -L "$stage/$name" ]; } ||
-            { printf '%q is not a plain file or cannot be copied' "$name"; exit 1; }
+        { [ -f "$name" ] && [ ! -L "$name" ]; } || { printf '%q is not a plain file' "$name"; exit 1; }
+    done
+    cp -P "${@/#/./}" "$stage/" || { echo "its files cannot be copied"; exit 1; }
+    for name in "$@"; do
+        { [ -f "$stage/$name" ] && [ ! -L "$stage/$name" ]; } || { printf '%q is not a plain file' "$name"; exit 1; }
     done
     printf '%s\0' "$@" >"$stage.list" || { echo "its file list cannot be written"; exit 1; }
 )
@@ -1061,7 +1056,7 @@ remote() {
     shift
     now
     until=$((NOW + TIMEOUT + 60))
-    CLI_LONG_SECS=$((TIMEOUT + 60)) boat_cli exec "$id" --json --cwd "$DEST" --timeout "$TIMEOUT" -- "$@" </dev/null >"$frames"
+    CLI_LONG_SECS=$((TIMEOUT + 60)) boat_cli exec "$id" --json --cwd "$DEST" --timeout "$TIMEOUT" -- sh -c 'mkdir -p ../scratch && TMPDIR="$(cd ../scratch && pwd)" && export TMPDIR && exec "$@" || exit 125' sh "$@" </dev/null >"$frames"
     rc=$?
     pid="$(head -n 1 "$frames" | jq -Rr 'fromjson? | objects | select(.type == "attached") | .processId | numbers')"
     while end="$(run_end "$frames")" && [ -z "$end" ] && [ -n "$pid" ]; do
@@ -1333,7 +1328,7 @@ scan_rules() {
 
 scan_run() {
     local out rc=0
-    out=$(gitleaks "$1" --no-color "${@:2}" 2>&1) || rc=$?
+    out=$(GOMAXPROCS=3 gitleaks "$1" --no-color "${@:2}" 2>&1) || rc=$?
     printf '%s\n' "$out"
     [ "$rc" = 0 ] && ! grep -Eq ' ERR | WRN skipping' <<<"$out"
 }
@@ -1659,7 +1654,7 @@ offer_instabox() {
     case "$rc" in
         0) read -r INSTA_ID <"$SCRATCH/id" || exit 125 ;;
         1) ;;
-        *) INSTA_PENDING=""; [ "$MAC" = 0 ] || USED=""; die 125 "instabox start unclear for $machine; no retry" ;;
+        *) [ "$rc" = 2 ] || INSTA_PENDING=""; [ "$MAC" = 0 ] || USED=""; die 125 "instabox start unclear for $machine; no retry" ;;
     esac
     INSTA_PENDING=""
     [ "$rc" = 0 ] || { USED=""; return 1; }
@@ -1694,7 +1689,7 @@ cmd_lint_machine() {
     INSTA_PENDING="shellcheck-$(od -An -tx1 -N10 /dev/urandom | tr -d ' \n')"
     with_lock "$POOL_ROOT/lint-machine.lock" lint_machine "$INSTA_PENDING" "$org" "$config"
     rc=$?
-    [ "$rc" -gt 2 ] || INSTA_PENDING=""
+    [ "$rc" -gt 1 ] || INSTA_PENDING=""
     [ "$rc" = 0 ] || die 125 "no InstaBox machine for ShellCheck"
 }
 

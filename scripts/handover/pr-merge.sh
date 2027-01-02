@@ -111,6 +111,7 @@ case "$current_branch" in
         ;;
 esac
 
+project_mode_dropped >&2
 if ! forge=$(forge_detect); then
     exit 2
 fi
@@ -164,27 +165,6 @@ if [ "$forge" = "github" ]; then
     if [ "$_PM_GATE_VERDICT" = "refuse" ]; then
         echo "pr-merge: CI gate: $_PM_GATE_REASON" >&2
         _pm_alert "CI gate blocks the merge: $_PM_GATE_REASON"
-        exit 6
-    fi
-elif [ "$forge" = "bitbucket" ]; then
-    vetted_head=$(forge_change_view "$pr_num" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{process.stdout.write(String(JSON.parse(s).head||""))})') || vetted_head=""
-    if [ -z "$vetted_head" ]; then
-        echo "ERR pr-merge: cannot read the head of PR #$pr_num — refusing to merge unbound." >&2
-        exit 7
-    fi
-    _gate_reason=""
-    _gate_rc=0
-    _gate_reason=$(bb_forge_cr_gate "$pr_num" "$vetted_head") || _gate_rc=$?
-    if [ "$_gate_rc" = "2" ]; then
-        echo "pr-merge: CR gate: $_gate_reason" >&2
-        exit 5
-    fi
-    _ci_reason=""
-    _ci_rc=0
-    _ci_reason=$(bb_forge_ci_gate "$pr_num") || _ci_rc=$?
-    if [ "$_ci_rc" = "2" ]; then
-        echo "pr-merge: CI gate: $_ci_reason" >&2
-        _pm_alert "CI gate blocks the merge: $_ci_reason"
         exit 6
     fi
 fi
@@ -309,14 +289,14 @@ _pm_url_nwo() {
 _pm_in_scope() {
     local aurl anwo
     [ -d "$_pm_anchor/scripts/handover/chief-kit" ] || return 1
-    aurl=$(git -C "$_pm_anchor" config --local --get remote.origin.url 2>/dev/null) || aurl=""  # swallow-ok: an unreadable origin means not positively another repo
+    aurl=$(git -C "$_pm_anchor" config --local --get remote.origin.url 2>/dev/null) || aurl=""
     anwo=$(_pm_url_nwo "$aurl") || anwo=""
     [ -z "$anwo" ] || [ -z "$PM_NWO" ] || [ "$(printf '%s' "$anwo" | tr '[:upper:]' '[:lower:]')" = "$(printf '%s' "$PM_NWO" | tr '[:upper:]' '[:lower:]')" ]
 }
 # shellcheck disable=SC2329
 _pm_base_check() {
     local now
-    now=$("${GH_CMD:-$GH_READ_BIN}" pr view "$1" --json baseRefName --jq .baseRefName 2>/dev/null) || now=""  # swallow-ok: an empty base refuses below
+    now=$("${GH_CMD:-$GH_READ_BIN}" pr view "$1" --json baseRefName --jq .baseRefName 2>/dev/null) || now=""
     now=${now%% *}
     if [ -z "$PM_BASE" ] || [ -z "$now" ]; then
         echo "PR #$1: the base could not be read; the admin retry did not run. Look at the pull request, then run the merge again if it is still open." >&2
@@ -330,7 +310,7 @@ _pm_base_check() {
 }
 if [ "$forge" = "github" ]; then
     _pm_anchor=$(cd "$SCRIPT_DIR/../.." && pwd -P)
-    _pm_url=$(git remote get-url origin 2>/dev/null) || _pm_url=""  # swallow-ok: an unreadable origin leaves the nwo empty and refuses on a harness anchor
+    _pm_url=$(git remote get-url origin 2>/dev/null) || _pm_url=""
     PM_NWO=$(_pm_url_nwo "$_pm_url") || PM_NWO=""
     # shellcheck source=../lib/interaction-call.sh
     # shellcheck disable=SC1091
@@ -347,7 +327,7 @@ forge_pre_merge_attempt() {
     [ "$PM_IC" = on ] || return 0
     if [ "$att" = 1 ]; then
         what=call
-        PM_BASE=$("${GH_CMD:-$GH_READ_BIN}" pr view "$num" --json baseRefName --jq .baseRefName 2>/dev/null) || PM_BASE=""  # swallow-ok: an empty base reads as unknown in the gate
+        PM_BASE=$("${GH_CMD:-$GH_READ_BIN}" pr view "$num" --json baseRefName --jq .baseRefName 2>/dev/null) || PM_BASE=""
         PM_BASE=${PM_BASE%% *}
         interaction_call pr-merge "$PM_RUN" call "$PM_NWO" "$num" "$head" "$PM_BASE" 300 || rc=$?
         PM_A1=$IC_RESULT PM_TIP=$IC_LIVE
@@ -410,8 +390,7 @@ cat >&2 <<'EOF'
 pr-merge: merge refused. Do NOT retry via another command path — the auto-mode
 classifier flags that as evasion. On GitHub this is usually a branch-protection
 / approval gate: set GH_ADMIN_MERGE_OK=1 in the LAUNCHING shell only if real
-branch protection is in play, else defer the merge to the operator. On Bitbucket
-a conflict (CLI exit 2) means rebase-and-retry. See
+branch protection is in play, else defer the merge to the operator. See
 docs/internals/stuck-playbook.md § "a PR merge was blocked".
 EOF
 exit "$merge_rc"

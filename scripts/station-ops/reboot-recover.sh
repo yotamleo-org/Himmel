@@ -61,7 +61,7 @@ if [ "$action" = disarm ]; then
     exit 0
 fi
 
-[[ $doc =~ ^/[A-Za-z0-9._/-]{1,300}\.md$ ]] || bad doc "an absolute path to a .md handover doc"
+[[ $doc =~ ^/[A-Za-z0-9._/-]+\.md$ ]] && [ "${#doc}" -le 304 ] || bad doc "an absolute path to a .md handover doc"
 [[ $repo =~ ^/[A-Za-z0-9._/-]{1,250}$ ]] || bad repo "an absolute path"
 case "$doc" in *"/../"* | *"/./"* | *"//"*) bad doc "no .. . or // segments" ;; esac
 case "$repo/" in *"/../"* | *"/./"* | *"//"*) bad repo "no .. . or // segments" ;; esac
@@ -99,7 +99,6 @@ if [ $check -eq 1 ]; then say would-change "will arm reboot recovery for $user f
 install -d -m 0755 "$ROOT/var/lib/himmel" "$(dirname "$unit")" "$(dirname "$wants")" || die "cannot create the directories"
 if [ $same_unit -eq 0 ]; then
     tmp=$(mktemp "$(dirname "$unit")/.himmel-recover.XXXXXX") || die "cannot create a temporary unit"
-    # prim-ok: self-contained root-owned op, sources no libs
     if ! { printf '%s\n' "$want_unit" > "$tmp" && chmod 0644 "$tmp" && mv "$tmp" "$unit"; }; then rm -f "$tmp"; die "cannot write $unit"; fi
 fi
 if [ $same_wants -eq 0 ]; then
@@ -107,7 +106,6 @@ if [ $same_wants -eq 0 ]; then
 fi
 if [ $same_marker -eq 0 ]; then
     tmp=$(mktemp "$ROOT/var/lib/himmel/.reboot-recover.XXXXXX") || die "cannot create a temporary marker"
-    # prim-ok: self-contained root-owned op, sources no libs
     if ! { printf '%s, "armed_at": %s}\n' "$want_marker_head" "$(date +%s)" > "$tmp" && chmod 0644 "$tmp" && mv "$tmp" "$marker"; }; then rm -f "$tmp"; die "cannot write $marker"; fi
 fi
 say changed "armed reboot recovery for $user from $doc: marker $marker, unit $unit enabled"

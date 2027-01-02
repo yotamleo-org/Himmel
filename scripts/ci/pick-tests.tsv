@@ -33,7 +33,11 @@
 ^scripts/handover/chief-kit/test-chief-wait-r0\.sh$	scripts/handover/chief-kit/test-chief-wait-r0-b.sh scripts/handover/chief-kit/test-chief-wait-r0-c.sh scripts/handover/chief-kit/test-chief-wait-r0-d.sh
 ^scripts/evidence/test-gate\.sh$	scripts/evidence/test-gate-b.sh
 ^scripts/handover/chief-kit/test-next-dispatchable\.sh$	scripts/handover/chief-kit/test-next-dispatchable-b.sh scripts/handover/chief-kit/test-next-dispatchable-c.sh scripts/handover/chief-kit/test-next-dispatchable-d.sh scripts/handover/chief-kit/test-next-dispatchable-e.sh scripts/handover/chief-kit/test-next-dispatchable-f.sh
+^scripts/setup/test-migrate-env\.sh$	scripts/setup/test-migrate-env-b.sh scripts/setup/test-migrate-env-c.sh
+^scripts/handover/test-merge-on-green\.sh$	scripts/handover/test-merge-on-green-c.sh
+^scripts/handover/test-merge-on-green-b\.sh$	scripts/handover/test-merge-on-green-d.sh
 ^scripts/cr/test-impacted-suites\.sh$	scripts/cr/test-impacted-suites-b.sh scripts/cr/test-impacted-suites-c.sh scripts/cr/test-impacted-suites-d.sh
+^scripts/handover/chief-kit/test-gen-briefs\.sh$	scripts/handover/chief-kit/test-gen-briefs-b.sh scripts/handover/chief-kit/test-gen-briefs-c.sh scripts/handover/chief-kit/test-gen-briefs-d.sh scripts/handover/chief-kit/test-gen-briefs-e.sh
 ^scripts/ci/run-shell-tests\.sh$	scripts/ci/test-run-shell-tests*.sh
 ^scripts/ci/pick-tests\.tsv$	scripts/ci/test-pick-tests.sh scripts/cr/test-pr-check-prepublish.sh
 ^scripts/ci/(check-pr-body-local|dev-contract)\.sh$	scripts/lib/test-dev-receipt.sh
@@ -64,7 +68,8 @@
 ^\.github/workflows/[^/]+\.ya?ml$	scripts/ci/test-ci-container-jobs.sh scripts/ci/test-ci-gate.sh scripts/ci/test-ci-job-timeouts.sh scripts/ci/test-touched.sh scripts/ci/test-ci-main-cron.sh scripts/ci/test-workflow-red-workflow.sh scripts/ci/test-jira-live-workflow.sh scripts/ci/test-model-nightly-workflow.sh scripts/ci/test-check-run-timelines.sh scripts/ci/test-ship-gate-Judge-and-settle.sh scripts/upstreams/test-ci-tool-pins.sh scripts/handover/chief-kit/test-tick-fields-late-holds.sh
 ^\.github/workflows/ci\.yml$	scripts/vm/boat/test-boat-run*.sh
 ^\.github/workflows/pr\.yml$	scripts/ci/test-pr-title-step.sh scripts/ci/test-pick-tests.sh scripts/ci/test-pick-parts.sh scripts/ci/test-ci-container-jobs.sh
-^scripts/config-ui/(status-(github|types)\.ts|tests/test-status-page-flow\.sh)$	scripts/evidence/test-driver-key-store.sh
+^scripts/config-ui/	scripts/evidence/test-driver-key-store.sh	wide
+^(limits|scripts|\.github/workflows)/	scripts/ci/test-protected-limits.sh	wide
 ^scripts/evidence/drivers/.*\.sh$	scripts/evidence/test-driver-key-store.sh	wide
 ^scripts/luna/qmd-staleness\.sh$	scripts/eval/retrieval-eval/test-retrieval-eval.sh	wide
 ^scripts/lib/merge-rows-effective\.py$	scripts/lib/test-ticket-status.sh scripts/handover/chief-kit/test-open-resume-notes.sh
@@ -73,7 +78,7 @@
 ^scripts/telegram/	bun:scripts/telegram
 ^scripts/observability/	bun:scripts/observability
 ^scripts/jira/src/	scripts/handover/chief-kit/test-proof-transition.py
-^(scripts/(jira|bitbucket|himmel-run)|plugins/himmel-(gh|jira)|marketplace/plugins/luna-mcp)/.*([^d]|[^m]d|[^.]md)$	scripts/ci/test-pr-plan.sh	wide
+^(scripts/(jira|himmel-run)|plugins/himmel-(gh|jira)|marketplace/plugins/luna-mcp)/.*([^d]|[^m]d|[^.]md)$	scripts/ci/test-pr-plan.sh	wide
 ^scripts/.*\.(sh|mjs|js|ts|py)$	scripts/cr/test-cr-guarded-closure.sh	wide
 ^\.gitleaks\.toml$	scripts/ci/test-check-packed-files.sh
 ^scripts/lint/shell-lint-baseline\.tsv$	scripts/luna/test-post-merge-refresh.sh	wide

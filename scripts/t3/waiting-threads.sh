@@ -8,7 +8,7 @@ die() { echo "waiting-threads: $2" >&2; exit "$1"; }
 usage() { echo "waiting-threads: usage: waiting-threads.sh --doc <chief doc> [--siblings <TICKET> | --retire <threadId> <runId>]" >&2; exit 64; }
 
 ID_RE='^[A-Za-z0-9][A-Za-z0-9:._-]{0,127}$'
-RUN_RE='^[A-Za-z0-9:%._-]{1,512}$'
+RUN_RE='^[A-Za-z0-9:%._-]+$'
 TAB="$(printf '\t')"
 
 case "${1:-}" in
@@ -41,7 +41,7 @@ case "${1:-}" in
     --retire)
         [ "$#" -eq 3 ] || usage
         MODE=retire; RID="$2"; RRUN="$3"
-        [[ "$RID" =~ $ID_RE ]] && [[ "$RRUN" =~ $RUN_RE ]] || usage ;;
+        [[ "$RID" =~ $ID_RE ]] && [[ "$RRUN" =~ $RUN_RE ]] && [ "${#RRUN}" -le 512 ] || usage ;;
     *) usage ;;
 esac
 
@@ -102,7 +102,6 @@ if [ "$MODE" = retire ]; then
         echo "waiting-threads: refused: the thread's current run is not $RRUN, or it is not waiting on a reply" >&2
         exit 5
     fi
-    # prim-ok: a 5 s bounded flock on fd 9; the append is one short write.
     ( himmel_flock -w 5 9 || exit 2
       grep -qxF "$RID $RRUN" "$RETIRED_FILE" 2>/dev/null || printf '%s %s\n' "$RID" "$RRUN" >> "$RETIRED_FILE"
     ) 9>>"$RETIRED_FILE.lock" || die 2 "cannot write the retired file"

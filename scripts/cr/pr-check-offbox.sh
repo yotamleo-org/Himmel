@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # pr-check-offbox.sh — runs tests of one exact git tree on a test machine and judges the result on the station.
-# Usage: pr-check-offbox.sh enabled | place | left-out | tests-here | run --mode batch --base <sha> --head <sha> --list <file> --jobs <n> --out <new dir> [--cap SUITE_TIMEOUT|SUITE_RUN_BUDGET=<n>]... | run --mode all --order google|boat-google|boat --base <sha> --head <sha> --jobs-file <file, lines: shell|js|fast|commands|lint TAB name> [--main <sha>, which a lint job needs] --jobs <n> --js-jobs <n> --out <new dir> [--at-github <file, lines: a suite that GitHub runs instead>] [--cap SUITE_TIMEOUT=<n>] [--boat-secs <n>] [--google-hostkey "<type> <key>"] | judge --sent <dir> --answer <file> --out <new dir>
+# Usage: pr-check-offbox.sh enabled | place | left-out | lint-at | tests-here | run --mode batch --base <sha> --head <sha> --list <file> --jobs <n> --out <new dir> [--cap SUITE_TIMEOUT|SUITE_RUN_BUDGET=<n>]... | run --mode all --order google|boat-google|boat --base <sha> --head <sha> --jobs-file <file, lines: shell|js|fast|commands|lint TAB name> [--main <sha>, which a lint job needs] --jobs <n> --js-jobs <n> --out <new dir> [--at-github <file, lines: a suite that GitHub runs instead>] [--cap SUITE_TIMEOUT=<n>] [--boat-secs <n>] [--google-hostkey "<type> <key>"] | judge --sent <dir> --answer <file> --out <new dir>
 # Exit: 0 <out> holds one finished run on the head's tree, and <out>/verdicts, where a suite without a row has no verdict; 2 usage, or tests-here cannot tell; 3 the operator's setting is off; 75 no run counts and <out> is empty. With --mode all also 4 a fenced path, so nothing was sent; 76 like 75, and a place was only busy.
 # shellcheck disable=SC2015
 set -uo pipefail
@@ -26,6 +26,11 @@ place() {
 }
 left_out() {
     [ "$(setting_in "${HOME:-}/.himmel/config.json" PREPUBLISH_LEFT_OUT)" != boat ] || [ "$(account_setting PREPUBLISH_LEFT_OUT)" != boat ] || echo boat
+}
+lint_at() {
+    local value
+    value=$(setting_in "${HOME:-}/.himmel/config.json" PREPUBLISH_LINT_AT)
+    [[ ! "$value" =~ ^[A-Za-z0-9_][A-Za-z0-9._-]*$ ]] || [ "$(account_setting PREPUBLISH_LINT_AT)" != "$value" ] || printf '%s\n' "$value"
 }
 policy_tests_here() {
     local at said value
@@ -54,6 +59,7 @@ tests_here() {
 case "$*" in
     place) place; exit 0 ;;
     left-out) left_out; exit 0 ;;
+    lint-at) lint_at; exit 0 ;;
     tests-here | "run --mode all "* | "judge "*) ;;
     *) enabled || exit 3 ;;
 esac
@@ -115,7 +121,7 @@ else
     [ "$mode" = judge ] || common=$(git rev-parse --path-format=absolute --git-common-dir) || exit 2
     tmp=$(umask 077 && mkdir -p "$home/.himmel/state" && TMPDIR="$home/.himmel/state" tmpdir) || die "no scratch directory"
 fi
-mkdir "$tmp/payload" && : >"$tmp/list" && : >"$tmp/verdicts" && : >"$tmp/stderr" || exit 2
+mkdir "$tmp/payload" && mkfifo "$tmp/tick" && : >"$tmp/list" && : >"$tmp/verdicts" && : >"$tmp/stderr" || exit 2
 mkdir "$out" || { rm -rf "$tmp"; die "--out must be a new directory"; }
 
 tree="" reason=interrupted refusal=75 pool_pid="" place="" machine="" address="" about="" last="" unsaved="" begun=""
@@ -466,12 +472,13 @@ done <"$tmp/to-send" || refuse "cannot check the files to send"
 for_google=(/usr/bin/env -i "HOME=$home" "PATH=/usr/local/bin:/usr/bin:/bin" LANG=C)
 for_boat=(/usr/bin/env -i "HOME=$home" "PATH=/usr/local/bin:/usr/bin:/bin:$home/.local/bin:/opt/homebrew/bin" LANG=C ${GUARD_CHANGE:+"GUARD_CHANGE=$GUARD_CHANGE"})
 copy_in_use() {
-    local changed
+    local changed loose
     anchor=$(git -C "$HIMMEL_REPO" rev-parse --verify --quiet 'HEAD^{commit}') || refuse "the commit of the himmel copy in use cannot be read"
     [ -n "$(git -C "$HIMMEL_REPO" for-each-ref --contains "$anchor" --format='%(refname)' refs/remotes/origin)" ] || refuse "the commit ${anchor:0:12} of the himmel copy in use is not public"
-    changed=$(git -C "$HIMMEL_REPO" --no-optional-locks status --porcelain --untracked-files=no &&
-        git -C "$HIMMEL_REPO" ls-files --others --exclude-standard -- scripts/cr scripts/ci scripts/lib scripts/hooks scripts/testing scripts/vm) || refuse "the files of the himmel copy in use cannot be compared"
-    [ -z "$changed" ] || refuse "the himmel copy in use has changed files, first $(printf '%s\n' "$changed" | awk 'NR == 1')"
+    changed=$(git -C "$HIMMEL_REPO" --no-optional-locks status --porcelain --untracked-files=no) &&
+        loose=$(git -C "$HIMMEL_REPO" ls-files --others --exclude-standard -- scripts/cr scripts/ci scripts/lib scripts/hooks scripts/testing scripts/vm) || refuse "the files of the himmel copy in use cannot be compared"
+    [ -z "$changed" ] || refuse "the himmel copy in use has changed or staged files: $(printf '%s\n' "$changed" | awk '!more && NR <= 5 && length(s) + length($0) < 300 { s = s (s == "" ? "" : ", ") $0; next } { more++ } END { print s (!more ? "" : s == "" ? more " with long names" : " and " more " more") }') -> in $HIMMEL_REPO run git restore --staged . (it deletes no file), then git stash if a file is still changed"
+    [ -z "$loose" ] || refuse "the himmel copy in use has loose program files, first $(printf '%s\n' "$loose" | awk 'NR == 1')"
 }
 never_boat() {
     local numbers texts
@@ -657,6 +664,7 @@ write_payload() {
     mkdir "$out/sent" && cp "$tmp/payload/jobs" "$out/sent/jobs" || refuse "cannot write the result"
     sent="$out/sent"
 }
+rest() { read -r -t 1 <>"$tmp/tick" || :; }
 relay() {
     local part="" alive=1 line
     while [ "$alive" = 1 ]; do
@@ -665,7 +673,7 @@ relay() {
             line=$part$line part=""
             case "$line" in "google-pool: "* | "boat-pool: "*) printf '%s\n' "$(printf '%s' "$line" | plain 7<&-)" >&2 ;; esac
         done <&7
-        [ "$alive" = 0 ] || sleep 1 7<&-
+        [ "$alive" = 0 ] || rest
     done 7<"$tmp/stderr"
 }
 boat_open() {

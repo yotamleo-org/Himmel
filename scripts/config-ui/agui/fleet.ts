@@ -596,6 +596,21 @@ export function t3TicketRuns(opts: { script: string; env: Record<string, string 
   return { runs: new Map(bound.flatMap((r) => (r.run ? [[r.id, r.run] as const] : []))), since: ends.length ? Math.max(...ends) : null };
 }
 
+export type T3Result = { id: string; title: string; started: number; ended: number; result: string };
+/** What delegated threads of this project answered that last changed in this time: the start and the end of each answer. */
+export function t3Results(opts: { script: string; env: Record<string, string | undefined> }, from: string, to: string): T3Result[] | null {
+  if (!t3StoreOf(opts)) return null;
+  const db = stores.get(t3StoreFile(opts.env))!.db, scope = projectScope(db, projectOf(opts));
+  if (!scope) return null;
+  const rows = db.query(`SELECT s.subagent_id AS id, t.title AS title, s.started_at AS started, s.completed_at AS ended, json_extract(s.payload_json, '$.result') AS result
+    FROM orchestration_v2_projection_threads t JOIN orchestration_v2_projection_subagents s ON s.child_thread_id = t.thread_id
+    WHERE t.project_id IN (SELECT value FROM json_each(?)) AND t.updated_at > ? AND t.updated_at <= ? AND s.status = 'completed'`).all(scope, from, to) as { id: string; title: string | null; started: string; ended: string; result: string | null }[];
+  return rows.flatMap((r) => {
+    const started = timeOf(r.started), ended = timeOf(r.ended);
+    return started === null || ended === null || !r.result ? [] : [{ id: r.id, title: r.title ?? "", started, ended, result: r.result.length > 900 ? `${r.result.slice(0, 600)}\n${r.result.slice(-300)}` : r.result }];
+  });
+}
+
 export async function t3Owners(opts: { script: string; env: Record<string, string | undefined> } & OwnedSeams, redact: (s: string) => string): Promise<Pick<Fleet, "t3Tree" | "t3Threads">> {
   const store = t3StoreOf(opts);
   const tree = store ? t3TreeOf(store, opts.env, redact) : null;
@@ -1258,6 +1273,28 @@ async function foldOnce(journal: string, seam: TailSeam, limit: number, replayLi
 }
 export const resetFolds = (): void => { folds.clear(); logTails.clear(); };
 
+function queueLockOf(opts: { script: string; env: Record<string, string | undefined> }, file: string, doc: string): Promise<FleetRow["lock"]> {
+  if (!RECORDED_LOCK.some((re) => re.test(doc))) return Promise.resolve("unknown");
+  return new Promise((ok) => {
+    execFile("bash", [join(dirname(opts.script), "../handover/queue-lock.sh"), "status", file],
+      { env: opts.env as NodeJS.ProcessEnv, timeout: 3000, maxBuffer: 64 * 1024 }, (err, stdout) => {
+        if (!err && stdout.trim() === "free") return ok("released");
+        ok(/status: FRESH/.test(stdout) ? "held" : "unknown");
+      });
+  });
+}
+
+export type Chiefs = { census: Fleet["census"]; sessions: Pick<FleetRow, "name" | "role" | "live" | "lock">[] };
+/** What the navigation and Health need of the fleet: whether the sessions could be read, and which chiefs run. It opens no agent's log. */
+export async function readChiefs(opts: { script: string; env: Record<string, string | undefined> }): Promise<Chiefs> {
+  const { census, sessions } = await runScript(opts.script, opts.env);
+  const chiefs = sessions.filter((c) => c.doc && roleOf(c.name, c.doc) === "console");
+  return { census, sessions: await mapLimit(chiefs, CONSOLE_DOC_CONCURRENCY, async (c) => {
+    const lock = await queueLockOf(opts, c.doc, await readFile(c.doc, "utf8").catch(() => ""));
+    return { name: c.name, role: "console" as const, live: lock === "held", lock };
+  }) };
+}
+
 export async function readFleet(opts: { script: string; env: Record<string, string | undefined>; home: string; now: number; redact: (s: string) => string } & OwnedSeams): Promise<Fleet> {
   const store = t3StoreOf(opts);
   const tree = store ? t3TreeOf(store, opts.env, opts.redact) : null;
@@ -1276,16 +1313,7 @@ export async function readFleet(opts: { script: string; env: Record<string, stri
     const t3 = await t3Read(), t3Threads = t3List(t3.read);
     return { census: "unavailable", generatedAt: opts.now, sessions: [], processOrphans: await processOrphansOf(opts, ownerNamesOf(t3Threads, []), undefined, t3.owned), t3Threads, t3Tree: tree, t3Counts: await t3CountsP, banks };
   }
-  const lockOf = (file: string, doc: string): Promise<FleetRow["lock"]> => {
-    if (!RECORDED_LOCK.some((re) => re.test(doc))) return Promise.resolve("unknown");
-    return new Promise((ok) => {
-      execFile("bash", [join(dirname(opts.script), "../handover/queue-lock.sh"), "status", file],
-        { env: opts.env as NodeJS.ProcessEnv, timeout: 3000, maxBuffer: 64 * 1024 }, (err, stdout) => {
-          if (!err && stdout.trim() === "free") return ok("released");
-          ok(/status: FRESH/.test(stdout) ? "held" : "unknown");
-        });
-    });
-  };
+  const lockOf = (file: string, doc: string) => queueLockOf(opts, file, doc);
   const edges = new Map<string, { console: string; at: number | undefined }>();
   for (const file of census.manifests ?? []) {
     const console = plain(basename(file, ".fleet.json"));

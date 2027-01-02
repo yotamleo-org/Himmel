@@ -93,8 +93,8 @@ if proc_has_procfs; then
         read -ra sf <<<"$fields"
         [ -n "${sf[19]:-}" ] && [ "${sf[0]}" != Z ] || continue
         pairs="$pairs $pid:${sf[1]}:${sf[19]}"
-        cmdline=$(tr '\0' ' ' <"$d/cmdline" 2>/dev/null) || continue  # swallow-ok: a process that exited mid-scan has no cmdline and is skipped
-        cwd=$(readlink "$d/cwd" 2>/dev/null) || cwd=""  # swallow-ok: a process with no readable cwd matches on its command line only
+        cmdline=$(tr '\0' ' ' <"$d/cmdline" 2>/dev/null) || continue
+        cwd=$(readlink "$d/cwd" 2>/dev/null) || cwd=""
         consider "$pid" "${sf[19]}" "$cmdline" "$cwd"
     done
 else

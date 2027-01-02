@@ -1452,6 +1452,10 @@ differences() {
     check "an answer in the envelope of the real CLI: exit 0" rc_is 0
     check "an answer in the envelope of the real CLI: no full copy" not_said "copying the whole checkout"
 
+    two_trees "scratch-$1"
+    run -- sh -c '[ "$TMPDIR" = "$(cd ../scratch && pwd)" ] && [ -w "$TMPDIR" ]'
+    check "the command gets a scratch folder of the machine" rc_is 0
+
     two_trees "linked-root-$1"
     run -- sh -c 'cd .. && mv himmel-wt moved && ln -s moved himmel-wt'
     other -- sh -c 'test ! -L ../himmel-wt && cat a.txt'
@@ -1647,6 +1651,17 @@ payloads() {
     (cd "$REPO_ROOT" && EXTRA_ENV="CDPATH=." POOL_SH=scripts/vm/boat/boat-pool.sh pool status --json; exit "$rc")
     rc=$?
     check "the pool finds its libraries when started by relative path with CDPATH" rc_is 0
+
+    payload_case "payload-many-$1"
+    for n in 2 3 4 5; do echo "$n" >"$CASE/payload/$n file.txt"; done
+    printf '#!/usr/bin/env bash\ncase "$*" in *./*) echo x >>%s ;; esac\nexec %s "$@"\n' "$CASE/copies" "$(command -v cp)" >"$CASE/bin/cp"
+    printf '#!/usr/bin/env bash\necho "${GOMAXPROCS:-all}" >>%s\nexec %s "$@"\n' "$CASE/processors" "$(command -v gitleaks)" >"$CASE/bin/gitleaks"
+    chmod +x "$CASE/bin/cp" "$CASE/bin/gitleaks"
+    PATH="$CASE/bin:$PATH" payload -- cat one.txt "2 file.txt" "5 file.txt"
+    rm "$CASE/bin/cp" "$CASE/bin/gitleaks"
+    check "payload-many: every file is sent" test "$(jq -r .stdout "$CASE/out")" = $'one\n2\n5'
+    check "payload-many: one start copies them all" test "$(grep -c . "$CASE/copies")" -eq 1
+    check "payload-many: the secret scan takes three processors, not all" test "$(sort -u "$CASE/processors")" = 3
 
     payload_case "payload-moved-$1"
     (cd "$CASE" && EXTRA_ENV="CDPATH=." pool run --billed --payload payload -- cat one.txt; exit "$rc")
@@ -3394,6 +3409,7 @@ POLICY
     check "second service: one result" printed ok-suite
     check "second service: exact head and machine" said "provider=instabox machine=pool-"
     check "second service: exact commit" said "commit=$head exit=0"
+    check "second service: the command gets a scratch folder" grep -q 'export TMPDIR && exec .* bash scripts/t/test-ok.sh$' "$F/second"
     uses="$CASE/pool/uses.jsonl"
     used_by() {
         jq -se --arg head "$head" --arg service "$1" --argjson exit "$2" 'last | .service == $service and .pool == "shared"
@@ -3643,6 +3659,15 @@ POLICY
     wait $!
     check "two starts at once: the second runs" test "$?" = 0
     check "two starts at once: neither waits until the other machine runs" test ! -e "$F/alone"
+    : >"$F/second"
+    touch "$F/unclear-once"
+    (LOG=held- run -- true; exit "$rc") &
+    run -- true
+    first=$rc
+    wait $!
+    check "two starts at once, one unclear: that one does not run, the other does" test "$((first + $?))" = 125
+    check "two starts at once, one unclear: the other does not wait for its delete" test ! -e "$F/alone"
+    check "two starts at once, one unclear: that one is deleted by name" grep -qE '^rm pool-[^ ]+ --yes --json$' "$F/second"
     rm -f "$F/crowd" "$F/alone"
     mv "$CASE/clock.kept" "$CASE/clock"
     cp "$CASE/second.kept" "$F/second"
@@ -4407,6 +4432,11 @@ SH
     pool lint-machine --billed --worktree "$WT"
     check "a machine for ShellCheck that does not come up: refused and deleted" test "$rc:$(grep -c '^rm shellcheck-' "$F/second")" = 125:1
     rm "$F/starting"
+    touch "$F/unclear"
+    : >"$F/second"
+    pool lint-machine --billed --worktree "$WT"
+    check "a machine for ShellCheck with an unclear start: refused and deleted" test "$rc:$(grep -c '^rm shellcheck-' "$F/second")" = 125:1
+    rm "$F/unclear"
     git -C "$WT" reset -q --hard "$head"
     mkdir -p "$WT/scripts/ci" && echo '^listed/' >"$WT/scripts/ci/ci-trust-paths.txt"
     git -C "$WT" add -A && git -C "$WT" -c user.name=t -c user.email=t@localhost commit -qm list || exit 1

@@ -25,8 +25,9 @@ THREADS = "orchestration_v2_projection_threads"
 PROVIDERS = "orchestration_v2_projection_provider_threads"
 TURNS = "orchestration_v2_projection_provider_turns"
 VISIBLE = "t.deleted_at IS NULL AND t.thread_id NOT LIKE 'import:%'"
+STREAM_INDEX = "idx_orchestration_events_agent_stream_sequence"
 REVISIONS = """pth.updated_at AS provider_revision,
-       (SELECT MAX(sequence) FROM orchestration_events
+       (SELECT MAX(sequence) FROM orchestration_events {by}
         WHERE stream_id = t.thread_id AND aggregate_kind = 'thread'
           AND application_event_version = 2 AND event_type = 'provider-turn.updated')
        AS application_turn_revision"""
@@ -74,8 +75,12 @@ def query(sql):
     return json.loads(result.stdout or "[]")
 
 
-def details(where, *, cache_revisions=False, extras=False):
-    revisions = REVISIONS + "," if cache_revisions else ""
+def revision_cols():
+    found = query(f"SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = '{STREAM_INDEX}'")
+    return REVISIONS.format(by=f"INDEXED BY {STREAM_INDEX}" if found else "") + ","
+
+
+def details(where, *, revisions="", extras=False):
     more = extras_cols("t.active_provider_thread_id") + "," if extras else ""
     return query(f"""
 WITH selected AS (
@@ -176,7 +181,7 @@ SELECT t.thread_id, t.title, r.ordinal AS ordinal,
        CAST(i.payload_json ->> '$.failure.resetAt' AS TEXT) AS reset_at, MAX(i.updated_at)
 FROM {THREADS} t
 JOIN orchestration_v2_projection_runs r ON r.thread_id = t.thread_id AND r.status = 'failed'
-LEFT JOIN orchestration_v2_projection_turn_items i ON i.run_id = r.run_id AND i.type = 'error'
+LEFT JOIN orchestration_v2_projection_turn_items i ON i.thread_id = r.thread_id AND i.run_id = r.run_id AND i.type = 'error'
 WHERE {VISIBLE} AND {scope} AND t.thread_id IN ({ids(sorted(owned))}) AND t.archived_at IS NULL
   AND COALESCE(t.payload_json ->> '$.settledOverride',
                CASE WHEN t.payload_json ->> '$.settledAt' IS NOT NULL THEN 'settled' END, '') <> 'settled'
@@ -283,8 +288,9 @@ def scan_project(scope, cache):
             cached = data["rows"] if data["db"] == str(db.resolve()) else {}
         except (OSError, ValueError, KeyError, TypeError):
             pass
-    catalog = query(f"""SELECT t.thread_id, t.updated_at, t.active_provider_thread_id AS provider_thread_id,
-                               {REVISIONS}
+    revisions = revision_cols()
+    catalog = query(f"""SELECT t.thread_id, t.updated_at, {revisions}
+                               t.active_provider_thread_id AS provider_thread_id
                         FROM {THREADS} t
                         LEFT JOIN {PROVIDERS} pth ON pth.provider_thread_id = t.active_provider_thread_id
                         WHERE {VISIBLE} AND {scope}
@@ -304,7 +310,7 @@ def scan_project(scope, cache):
                 changed.append(key)
                 cached.pop(key, None)
         if changed:
-            batch = details(f"{scope} AND t.thread_id IN ({ids(changed)})", cache_revisions=True)
+            batch = details(f"{scope} AND t.thread_id IN ({ids(changed)})", revisions=revisions)
             cached.update((row["thread_id"], row) for row in batch)
             scanned += len(batch)
             if cache is not None:
@@ -375,7 +381,8 @@ def extras_cols(pid):
         WHERE p2.provider_thread_id = {pid}) AS x_instance,
        {known_col(pid)} AS x_known,
        (SELECT COUNT(*) FROM {ITEMS} i LEFT JOIN {RUNS} r ON r.run_id = i.run_id
-        WHERE i.provider_thread_id = {pid} AND i.type = 'compaction' AND i.status = 'completed'
+        WHERE i.thread_id IN (SELECT p2.thread_id FROM {PROVIDERS} p2 WHERE p2.provider_thread_id = {pid})
+          AND i.provider_thread_id = {pid} AND i.type = 'compaction' AND i.status = 'completed'
           AND COALESCE(r.status, '') <> 'rolled_back') AS x_compactions,
        (SELECT COUNT(*) FROM {RUNS} r WHERE r.provider_thread_id = {pid} AND r.status <> 'queued'
           AND r.payload_json ->> '$.startedAt' IS NOT NULL) AS x_runs"""

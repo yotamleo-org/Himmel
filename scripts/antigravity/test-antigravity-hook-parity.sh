@@ -71,6 +71,7 @@ const postExempt = new Set(process.env.ANTIGRAVITY_POST_EXEMPT.split(/\s+/).filt
 const claudeBashExempt = {
   "auto-approve-safe-bash.sh": "Claude permission auto-approver; Antigravity forbids emitting allow",
   "phase-entry.sh": "The entry that asks the himmel program, with no judgement of its own; the guards behind it are checked here by name",
+  "ask-program.sh": "The plugin entry that starts phase-entry.sh, with no judgement of its own; the guards behind it are checked here by name",
   "block-agent-native-egress.sh": "Plugin-local guard; Antigravity MCP allowlist denies agent-native-dispatch"
 };
 const read = (p) => JSON.parse(fs.readFileSync(p, "utf8"));
@@ -109,7 +110,7 @@ const adapterSrc = fs.readFileSync("scripts/hooks/antigravity-hook-adapter.sh", 
 const agyGuards = new Set();
 for (const m of adapterSrc.matchAll(/\b([a-z][a-z0-9-]*\.sh)\b/g)) {
   const s = m[1];
-  if (s === "antigravity-hook-adapter.sh" || s === "run-node.sh" || s === "hook-jq.sh" || s === "himmel-scope.sh" || s === "workflow-guards.sh") continue;
+  if (s === "antigravity-hook-adapter.sh" || s === "run-node.sh" || s === "phase-entry.sh" || s === "phase-pin.sh" || s === "hook-jq.sh" || s === "himmel-scope.sh" || s === "workflow-guards.sh") continue;
   agyGuards.add(s);
 }
 const runCmdBlock = adapterSrc.match(/^\s*run_command\)([\s\S]*?)^\s*;;/m);
@@ -117,7 +118,7 @@ const agyBashGuards = new Set();
 if (runCmdBlock) {
   for (const m of runCmdBlock[1].matchAll(/\b([a-z][a-z0-9-]*\.sh)\b/g)) {
     const s = m[1];
-    if (s === "antigravity-hook-adapter.sh" || s === "run-node.sh") continue;
+    if (s === "antigravity-hook-adapter.sh" || s === "run-node.sh" || s === "phase-entry.sh" || s === "phase-pin.sh") continue;
     agyBashGuards.add(s);
   }
 }

@@ -568,21 +568,10 @@ TICK_STALL_TTL_MIN minutes (default 5, 0 = off) in TICK_STALL_CACHE. chief-wait.
 per new conflict or no-ci token and keeps its saved set on ?.
 
 doctor=<id>[,<id>...] is the WARN and FAIL check ids of `himmel-doctor.sh --json`,
-sorted. Absent when the doctor is clean, TICK_DOCTOR_TTL_MIN is 0 or the doctor script
-(TICK_DOCTOR_CMD, default $REPO/scripts/himmel-doctor.sh) is missing. The doctor is slow, so the
-ids are cached TICK_DOCTOR_TTL_MIN minutes (default 30) in TICK_DOCTOR_CACHE, a failed run too: it
-reads the last cached ids, else ?. A cold run outlasts the 120 s a tick gets, so it runs detached:
-a tick waits up to TICK_DOCTOR_WAIT_SEC (default 3) for it, else answers from the cache and the
-next tick folds the finished run in. chief-wait.sh wakes once per id new to its marker and keeps its
-saved set on ?.
-
-`ACTION unsigned-design <KEY> (<document>): ...` is one line per design a WARN row of the doctor's
-C119 check names (a design marked READY-TO-SIGN with no sign record); `ACTION unsigned-build <KEY> (...)` is
-the same for C120 (an open core ticket in phase:build with no sign record). Route each to the live
-signing chief, else the main chief. The tick runs `himmel-doctor.sh --only C119,C120 --json` (the
-script TICK_UNSIGNED_CMD, default the doctor above) each wake, bounded by tick_bound 20 s, and
-only while TICK_DOCTOR_TTL_MIN is above 0; a doctor overflow item `+N more` prints as one line, `ACTION unsigned-design: +N more (...)`;
-a doctor that errors, times out or is missing prints nothing. OK and INFO rows print nothing.
+sorted, as the last run saved them (TICK_DOCTOR_REPORT, default
+~/.himmel/state/doctor-cadence/report.json); the tick starts no run of its own. Absent when the doctor
+is clean or TICK_DOCTOR_TTL_MIN is 0; ? when there is no report (an update removes it), it cannot be read
+or its last full run is more than 26 hours old. chief-wait.sh wakes once per id new to its marker and keeps its saved set on ?.
 
 untracked=<n>[?] is the count of `# orphan session|pr|finished <...>` lines of orphan-scan.sh (a live
 session or open PR the fleet manifest does not list, or a live worker whose PR merged), printed one per
@@ -795,7 +784,7 @@ names a ticket key of the mirror's project or `PR <n>`: when every named blocker
 or its PR merged or closed the line is stale, `?` marks an unreadable target (never stale), and
 the waiter wakes once per newly stale key. The PR states come from the prs map of the doc's holds file
 (pool-holds-<stem>.json, the --pool-holds step below; missing or over 30 min old: every PR target and every
-wake= line reads `?`); --pool-stale makes no gh call. A line whose holds row is unchanged is also stale when
+wake= line reads `?`); --pool-stale asks GitHub only for pool-changed=, below. A line whose holds row is unchanged is also stale when
 its pr: or done: wake fired (`wake=<event>=fired`; a date never fires) or it waits on an outside PR with no watch
 row (`outside-PR=unwatched`). A holds file whose mirror_fresh is false makes every key target read `?`.
 An issue number or a number GitHub cannot resolve reads `?`. Another KEY-shaped token (a wave label such as ZA-1) is text. Before
@@ -806,7 +795,7 @@ ruled at: more than TICK_POOL_MAX_MERGES (30) commits behind origin/main (else H
 whatever its blockers say, and an unknown sha prints `?`. The line is never rewritten.
 pool-changed=<n>:<KEY>,... (doc order) names each line that is not stale whose open project-key target
 merged since the line's anchor: a first-parent commit of origin/main (else HEAD) whose subject carries
-`[<target>]`, committed after the later of the line's @sha commit time and its newest
+`[<target>]`, that reached main (scripts/lib/landed-at.sh, which asks GitHub where the commit's own time is too early to tell, and keeps the answer) after the later of the line's @sha commit time and its newest
 `(<LL>[-n] <MM-DD>[ <HH:MM>Z]` stamp. A timed stamp is that UTC minute, a date-only stamp local midnight;
 its year is the reference date's (the first YYYY-MM-DD of the doc's file name, else the doc's mtime, else
 today, as UTC dates), one less when the stamp's month is after the reference month. A line with neither
@@ -1639,7 +1628,7 @@ PY
 pool_stale() {
     python3 -I - "$@" <<'PY'
 import datetime, glob, hashlib, json, os, re, subprocess, sys, time
-doc, mirror, repo, prior, stale_file, mirror_real, holds, project = sys.argv[1:9]
+doc, mirror, repo, prior, stale_file, mirror_real, holds, project, landed_at = sys.argv[1:10]
 if stale_file:
     print("# mirror=" + mirror_real)
     print("# stale-file=" + stale_file)
@@ -1811,6 +1800,12 @@ def committed(sha):
     out = git_out("log", "-1", "--format=%ct", sha, "--")
     return int(out) if out and out.strip().isdigit() else None
 
+def landed(commit, limit):
+    try:
+        return int(subprocess.run(["bash", landed_at, repo, commit, str(int(limit))], capture_output=True, text=True, timeout=30).stdout)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return 0
+
 def merges(since):
     for ref_name in ("origin/main", "HEAD"):
         out = git_out("log", "--first-parent", "--since=" + datetime.datetime.fromtimestamp(since, datetime.timezone.utc).strftime("%Y-%m-%d %H:%M:%S +0000"),
@@ -1839,15 +1834,17 @@ for key, refs, prs, sha, h in lines:
             anchor = max(x for x in (t, st) if x is not None)
     judged.append((key, refs, prs, sha, h, open_keys, tried, anchor))
 anchors = [a for *_, a in judged if a is not None]
-log = merges(min(anchors)) if anchors else None
+log = merges(min(anchors) - 86400) if anchors else None
 
 changed, cunread, cdetails = [], False, []
 for key, refs, prs, sha, h, open_keys, tried, anchor in judged:
     done = anchor is not None and log is not None
-    hits = []
+    hits, settled = [], False
     for t, c, subject in (log if done else []):
         k = next((k for k in open_keys if "[%s]" % k in subject), None)
-        if t > anchor and k:
+        if k and t <= anchor:
+            settled = settled or landed(c, anchor) <= anchor
+        if k and (t > anchor or not settled):
             hits.append((c, subject, k))
     if hits:
         changed.append(key)
@@ -2011,7 +2008,7 @@ if [ "$stale_mode" -eq 1 ]; then
         ps_self="$(pool_stale_file "$DOC" "$ps_mirror")"
         ps_mirror_real="$(realpath_m "$ps_mirror")"  # prim-ok: the mirror need not exist, which canon_path refuses; gnu-ok: chief kit is Linux-only
     fi
-    pool_stale "$DOC" "$ps_mirror" "$REPO" "$ps_prior" "$ps_self" "$ps_mirror_real" "${DOC:+$(pool_holds_file "$DOC")}" "$(jira_project_key)"
+    pool_stale "$DOC" "$ps_mirror" "$REPO" "$ps_prior" "$ps_self" "$ps_mirror_real" "${DOC:+$(pool_holds_file "$DOC")}" "$(jira_project_key)" "$HERE/../../lib/landed-at.sh"
     exit $?
 fi
 
@@ -2111,7 +2108,7 @@ ready_mismatch_scan() {
         v != "" && p != "" && !emitted { print p, h, v; emitted = 1 }' > "$vidx"
     mkdir -p "$cache" 2>/dev/null
     local us=$'\x1f' seen=" " vtext re_ready='^.*READY[^0-9a-f]*([0-9]+)[[:space:]]+([0-9a-f]{40}).*$' re_none
-    re_none='no (ci[- ])?trust[- ]paths?|trust[- ]paths?: (none|no)\b|not a trust path|docs[- ]only|touch(es)? no trust|trust[- ]paths?:? (not touched|untouched)|not touch(es)? (a |any )?(ci[- ])?trust'
+    re_none='no (ci[- ])?trust[- ]paths?|trust[- ]paths?: (none|no)([^[:alnum:]_]|$)|not a trust path|docs[- ]only|touch(es)? no trust|trust[- ]paths?:? (not touched|untouched)|not touch(es)? (a |any )?(ci[- ])?trust'
     vtext="$(<"$vidx")"
     # shellcheck disable=SC2016  # the awk program is single-quoted on purpose
     while IFS="$us" read -r model line; do
@@ -4675,74 +4672,11 @@ if [ "$prs" != none ] && { [ -n "${TICK_STALL_PROBE:-}" ] || [ "$pr_repo" = "$RE
     case "$stall_val" in ""|*[!0-9a-z:,?-]*) ;; *) stall_tail=" stall=$stall_val" ;; esac
 fi
 doctor_tail=""
-doctor_cmd="${TICK_DOCTOR_CMD:-$REPO/scripts/himmel-doctor.sh}"
-doctor_cache="${TICK_DOCTOR_CACHE:-${TICK_STATE_DIR:-${HOME:-/tmp}/.himmel/state}/tick-doctor.cache}"
+doctor_report="${TICK_DOCTOR_REPORT:-${HIMMEL_DOCTOR_STATE_DIR:-${HOME:-}/.himmel/state/doctor-cadence}/report.json}"
 case "${TICK_DOCTOR_TTL_MIN:-30}" in ""|*[!0-9]*) doctor_ttl=30 ;; *) doctor_ttl=$((10#${TICK_DOCTOR_TTL_MIN:-30})) ;; esac
-if [ "$doctor_ttl" -gt 0 ] && [ -f "$doctor_cmd" ] && command -v jq >/dev/null 2>&1; then
-    doctor_val="?"
-    # swallow-ok: an unreadable cache reads as unknown
-    [ -f "$doctor_cache" ] && doctor_val="$(cat "$doctor_cache" 2>/dev/null)"
-    doctor_fresh=""
-    # swallow-ok: an unreadable cache reads as stale and the doctor runs
-    [ -f "$doctor_cache" ] && [ -n "$(find "$doctor_cache" -mmin "-$doctor_ttl" 2>/dev/null)" ] && doctor_fresh=1
-    doctor_harvest() {
-        local doctor_claim="$doctor_cache.rc.$$"
-        mv "$doctor_cache.rc" "$doctor_claim" 2>/dev/null || return 0
-        doctor_rc="$(cat "$doctor_claim" 2>/dev/null)"  # swallow-ok: an unreadable rc reads as a failed run
-        rm -f "$doctor_claim"
-        doctor_rows="$(sed -n '/^{/p' "$doctor_cache.out" 2>/dev/null)"  # swallow-ok: a missing output reads as no rows
-        case "$doctor_rc" in
-            0|1) if [ -n "$doctor_rows" ] && doctor_ids="$(printf '%s\n' "$doctor_rows" | jq -r 'select(type == "object" and (.sev == "WARN" or .sev == "FAIL")) | .id' 2>/dev/null)"; then  # swallow-ok: unparsable rows keep the last cached value
-                     doctor_val="$(printf '%s\n' "$doctor_ids" | sed '/^$/d' | LC_ALL=C sort -u | paste -sd, -)"
-                 fi ;;
-        esac
-        { mkdir -p "${doctor_cache%/*}" && printf '%s' "$doctor_val" > "$doctor_cache.$$" && mv "$doctor_cache.$$" "$doctor_cache"; } 2>/dev/null || true
-        rm -f "$doctor_cache.out"
-        doctor_fresh=1
-    }
-    if [ -z "$doctor_fresh" ]; then
-        doctor_harvest
-    fi
-    if [ -z "$doctor_fresh" ]; then
-        mkdir -p "${doctor_cache%/*}" 2>/dev/null
-        [ -z "$(find "$doctor_cache.run" -maxdepth 0 -mmin +15 2>/dev/null)" ] || rmdir "$doctor_cache.run" 2>/dev/null  # swallow-ok: a run directory that cannot be cleared only keeps the old value
-        if mkdir "$doctor_cache.run" 2>/dev/null; then
-            rm -f "$doctor_cache.rc"
-            # gnu-ok: console kit is Linux-only (setsid, timeout -k)
-            # shellcheck disable=SC2016  # $1 and $2 expand in the inner shell, not here
-            tick_detach setsid bash -c 'timeout -k 5 600 bash "$1" --json --no-color </dev/null >"$2.out" 2>/dev/null; echo $? >"$2.rc"; rmdir "$2.run"' _ "$doctor_cmd" "$doctor_cache" >/dev/null
-        fi
-        case "${TICK_DOCTOR_WAIT_SEC:-3}" in ""|*[!0-9]*) doctor_wait=3 ;; *) doctor_wait=$((10#${TICK_DOCTOR_WAIT_SEC:-3})) ;; esac
-        doctor_polls=0
-        while [ ! -f "$doctor_cache.rc" ] && [ -d "$doctor_cache.run" ] && [ "$doctor_polls" -lt $((doctor_wait * 5)) ]; do
-            sleep 0.2  # gnu-ok: fractional sleep on the Linux-only console kit
-            doctor_polls=$((doctor_polls + 1))
-        done
-        doctor_harvest
-    fi
+if [ "$doctor_ttl" -gt 0 ] && command -v jq >/dev/null 2>&1; then
+    doctor_val="$(jq -r 'if now - (.at | fromdate) > 26 * 3600 then "?" else [.rows[] | select(.sev == "WARN" or .sev == "FAIL") | .id] | unique | join(",") end' "$doctor_report" 2>/dev/null)" || doctor_val="?"
     case "$doctor_val" in ""|*[!0-9A-Za-z_,?.-]*) ;; *) doctor_tail=" doctor=$doctor_val" ;; esac
-fi
-unsigned_lines=""
-unsigned_cmd="${TICK_UNSIGNED_CMD:-$doctor_cmd}"
-if [ "$doctor_ttl" -gt 0 ] && [ -f "$unsigned_cmd" ] && command -v jq >/dev/null 2>&1; then
-    # swallow-ok: a doctor that errors, times out or prints no rows reads as nothing to say
-    unsigned_rows="$(timeout -k 2 "$(tick_bound 20)" bash "$unsigned_cmd" --only C119,C120 --json --no-color </dev/null 2>/dev/null | sed -n '/^{/p')" || unsigned_rows=""  # gnu-ok: console kit is Linux-only
-    # swallow-ok: unparsable rows read as nothing to say
-    unsigned_msgs="$(printf '%s\n' "$unsigned_rows" | jq -r 'select(type == "object" and .sev == "WARN" and (.id == "C119-unsigned-ready" or .id == "C120-build-unsigned")) | "\(.id)\t\(.msg)"' 2>/dev/null)" || unsigned_msgs=""
-    while IFS=$'\t' read -r unsigned_id unsigned_msg; do
-        [ -n "$unsigned_id" ] || continue
-        unsigned_list="$(printf '%s\n' "$unsigned_msg" | sed -e 's/^.*(spec-check NO-SPEC)[^:]*: //' -e 's/; /\n/g')"
-        while IFS= read -r unsigned_item; do
-            [ -n "$unsigned_item" ] || continue
-            case "$unsigned_item" in
-                '+'[0-9]*' more') unsigned_lines+="ACTION unsigned-design: $unsigned_item (bash $unsigned_cmd --only C119,C120 lists them)"$'\n'; continue ;;
-            esac
-            case "$unsigned_id" in
-                C119*) unsigned_lines+="ACTION unsigned-design $unsigned_item: marked READY-TO-SIGN with no sign record: route a SIGN-REQUEST to the live signing chief, else the main chief"$'\n' ;;
-                *) unsigned_lines+="ACTION unsigned-build $unsigned_item: open core ticket in phase:build with no sign record: route a SIGN-REQUEST to the live signing chief, else the main chief"$'\n' ;;
-            esac
-        done <<< "$unsigned_list"
-    done <<< "$unsigned_msgs"
 fi
 untracked_summary=""
 untracked_lines=""
@@ -4779,21 +4713,6 @@ if [ -n "$crfirst_rows" ] && [ -z "${pr_read_failed:-}" ] && [ "$pr_repo" = "$RE
     cf_val="$(printf '%s\n' "$cf_out" | sed -n 's/^crfirst=//p' | head -n 1)"
     case "$cf_val" in "") ;; '?') crfirst_tail=" crfirst=?" ;; *[!0-9A-Za-z:,._#-]*) crfirst_tail=" crfirst=?" ;; *) crfirst_tail=" crfirst=$cf_val" ;; esac
     crfirst_alerts="$(printf '%s\n' "$cf_out" | sed -n 's/^ALERT //p')"
-fi
-wakerstate_tail=""
-bus_waker_dir="${TICK_BUS_WAKER_DIR:-${XDG_STATE_HOME:-${HOME:-/nonexistent}/.local/state}/himmel/bus-waker}"
-if [ -d "$bus_waker_dir" ]; then
-    wakerstate_val=""
-    while IFS=$'\t' read -r ws_label ws_lock ws_cands; do
-        [ -n "$ws_label" ] || continue
-        case "$ws_lock" in FRESH|STALE) ;; *) continue ;; esac
-        for ws_cand in ${ws_cands//,/ }; do
-            [ -f "$bus_waker_dir/$ws_cand" ] || continue
-            ws_state="$(head -n 1 "$bus_waker_dir/$ws_cand" 2>/dev/null)" # swallow-ok: an unreadable state file reads as none
-            case "$ws_state" in rc3|rc4|capped) wakerstate_val="$(csv_add "$wakerstate_val" "$ws_label:$ws_state")"; break ;; esac
-        done
-    done <<< "$leg_candmap"
-    [ -z "$wakerstate_val" ] || wakerstate_tail=" wakerstate=$wakerstate_val"
 fi
 deadwin_tail=""; dw_closed=""
 dw_grace="${TICK_DEADWIN_GRACE:-30}"
@@ -4917,16 +4836,11 @@ if [ -n "$root" ] && [ -d "$root/inbox" ]; then
         inbox_name="${inbox_file##*/}"
         inbox_name="${inbox_name%.md}"
         case "$inbox_size" in ''|*[!0-9]*) continue ;; esac
-        if [ -f "$root/inbox/.cursor/$inbox_name" ]; then
-            tick_read_text cursor "$root/inbox/.cursor/$inbox_name" || cursor=0
-            case "$cursor" in ''|*[!0-9]*|????????????????*) cursor=0 ;; esac
-        else
-            tick_read_text cursor "$inbox_file.cursor" || cursor=0
-            case "$cursor" in ''|*[!0-9]*|0?*|????????????????*) cursor=0 ;; esac
-            [ "$cursor" -le "$inbox_size" ] || cursor=0
-        fi
-        [ "$inbox_size" -gt "$((10#$cursor))" ] || continue
-        inbox_unread="$(tail -c +$((10#$cursor + 1)) "$inbox_file" 2>/dev/null; printf x)"  # swallow-ok: unreadable inboxes are not proven unread and are omitted
+        tick_read_text cursor "$inbox_file.cursor" || cursor=0
+        case "$cursor" in ''|*[!0-9]*|0?*|????????????????*) cursor=0 ;; esac
+        [ "$cursor" -le "$inbox_size" ] || cursor=0
+        [ "$inbox_size" -gt "$cursor" ] || continue
+        inbox_unread="$(tail -c +$((cursor + 1)) "$inbox_file" 2>/dev/null; printf x)"  # swallow-ok: unreadable inboxes are not proven unread and are omitted
         case "$inbox_unread" in *$'\n'*) ;; *) continue ;; esac
         inbox_label="$(worker_label "$inbox_name")"
         inbox_summary="${inbox_summary:+$inbox_summary,}$inbox_label:$inbox_size/$cursor"
@@ -5494,7 +5408,6 @@ if [ "$verbose" -eq 1 ]; then
     [ -z "$closable_tail" ] || printf 'closable windows: %s\n' "${closable_tail# closable=}"
     [ -z "$deadwin_tail" ] || printf 'dead windows: %s\n' "${deadwin_tail# deadwin=}"
     [ -z "$unclosed_tail" ] || printf 'unclosed windows: %s\n' "${unclosed_tail# unclosed=}"
-    [ -z "$wakerstate_tail" ] || printf 'bus wakers: %s\n' "${wakerstate_tail# wakerstate=}"
     printf 'vault: %s\n' "$vault_summary"
     printf 'orphans-wip: %s%s\n' "$orphans_wip" "${orphans_wip_age:+ (read $orphans_wip_age ago)}"
     printf 'pool: %s\n' "$pool_summary"
@@ -5651,7 +5564,7 @@ else
     compact_field vms "$vms_summary"
     compact_field vmorphan "$vmorphan_summary"
     parked_tail="$parked_tail$holdrel_tail"
-    printf '%s\n' "$flakes_tail$ready_tail$parked_tail$closable_tail$wrapped_open_tail$deadwin_tail$unclosed_tail$holdout_tail$wakerstate_tail$stall_tail$doctor_tail$crfirst_tail$station_tail$mon_tail$alertfail_tail$armref_tail$slotage_tail$tmp_tail$spare_tail$drift_tail"
+    printf '%s\n' "$flakes_tail$ready_tail$parked_tail$closable_tail$wrapped_open_tail$deadwin_tail$unclosed_tail$holdout_tail$stall_tail$doctor_tail$crfirst_tail$station_tail$mon_tail$alertfail_tail$armref_tail$slotage_tail$tmp_tail$spare_tail$drift_tail"
     [ -z "$api_credit_lines" ] || printf '%s\n' "$api_credit_lines"
     if [ -n "$drift_wake" ]; then
         drift_dir="${TICK_STATE_DIR:-${HOME:-/tmp}/.himmel/state}"
@@ -5674,7 +5587,6 @@ else
         printf 'ACTION holdout=%s: an idle worker holds on an outside event; have it WRAP with what it owes written down, then bash %q watch %q add <pr> --head <sha> --comments <n> --reviews <n> and close-wrapped-worker.sh --fleet %q <doc> (chief-wait wakes you as WAKE pr-watch)\n' \
             "$holdout_summary" "$HERE/fleet-manifest.sh" "${WORKERS_FROM:-<manifest>}" "${WORKERS_FROM:-<manifest>}"
     fi
-    [ -z "$unsigned_lines" ] || printf '%s' "$unsigned_lines"
     [ -z "$untracked_lines" ] || printf '%s\n' "$untracked_lines"
     while IFS= read -r crfirst_line; do
         [ -n "$crfirst_line" ] || continue

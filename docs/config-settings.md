@@ -49,9 +49,12 @@ himmelctl config reset <path> [--yes] [--layer <l>] [--dry-run]
 - `local`: `~/.himmel/himmel.conf.local`, never shared. It wins over `computer`.
 - `project`: `.himmel/project.conf` of the project you are in. It wins over both,
   and only the settings marked below can stand there.
+- `project-local`: `.himmel/project.conf.local` beside it, for you in this
+  project and never shared. It wins over the other three and takes the settings a
+  project can hold, and your Luna vault path.
 
-Without `--layer` the value goes where your own value stands now, else to
-`computer`. The `commit.*` settings are the exception: in the folder of a project
+Without `--layer` the value goes where it stands on this computer now, else to
+`computer`, never to a file of the project. The `commit.*` settings are the exception: in the folder of a project
 they are set and cleared for that project.
 
 `config list` also says where each value comes from. `--dry-run` shows what would
@@ -85,6 +88,7 @@ except a single step, a lane or a plugin: there, set `on` or `off`.
 | `handover.root` | Directory holding task handover state. | an absolute path with no '.' or '..' part, quote, '#', '$', backslash or control character | `HANDOVER_DIR` | no |
 | `luna.vaultPath` | Absolute path of your luna vault. | an absolute path with no '.' or '..' part, quote, '#', '$', backslash or control character; the folder must exist | `LUNA_VAULT_PATH` | no |
 | `himmel.repo` | Absolute path of the himmel checkout. | an absolute path with no '.' or '..' part, quote, '#', '$', backslash or control character; the folder must exist | `HIMMEL_REPO` | no |
+| `minerva.gate` | Minerva, before the first line of code: on or off (default on). | `on` or `off` | `HIMMEL_MINERVA_GATE` | yes |
 | `tracker.teamMode` | Team mode for the tracker board: on or off (default off). | `on` or `off` | `HIMMEL_TRACKER_TEAM_MODE` | no |
 | `status.operatorView` | Operator view of the Status page: on or off (default off). | `on` or `off` | `HIMMEL_STATUS_OPERATOR_VIEW` | no |
 | `jira.testProject` | The one Jira project the live tests may write to, such as HTEST. | a Jira project key (`^[A-Z][A-Z0-9]+$`) | `JIRA_TEST_PROJECT` | no |
@@ -120,7 +124,7 @@ code 3.
 | `CR_CLAUDE_AGENTS` | Claude reviewer agents for the review panel. | yes |
 | `TICKET_ID_PATTERN` | Regular expression matching a ticket ID. | yes |
 | `TICKET_ID_EXEMPT_AUTHORS` | Authors exempt from the ticket-ID check. | yes |
-| `JIRA_EMAIL` | Atlassian account email paired with your Jira token. | no |
+| `JIRA_EMAIL` | Atlassian account email paired with your Jira token. | yes |
 | `JIRA_PROJECTS` | Jira projects this installation works with. | yes |
 | `JIRA_PROJECT_KEY` | Default Jira project prefix, such as ABC. | yes |
 | `JIRA_CLOUD_ID` | Atlassian cloud site identifier. | no |
@@ -142,11 +146,12 @@ code 3.
 | `CR_PUBLIC_REPO` | Public repository used by review tooling. | no |
 | `CLAUDE_END_SESSION_WIKI` | End-of-session wiki switch. | no |
 | `SKILL_INDEX_DIR` | Directory holding the skill index. | no |
-| `JIRA_BASE_URL` | Your Atlassian site URL. | no |
+| `JIRA_BASE_URL` | Your Atlassian site URL. | yes |
 | `TELEGRAM_CHAT_ID` | Telegram chat that receives notifications. | no |
 | `TELEGRAM_GROUP_CHAT_ID` | Telegram group that receives group notifications. | no |
 | `TELEGRAM_ALERTS_CHAT_ID` | Telegram group for security and station alerts: a negative Telegram group id; anything else goes to your DM. | no |
 | `TELEGRAM_STATUS_CHAT_ID` | Telegram group for status reports: a negative Telegram group id; anything else goes to your DM. | no |
+| `WHISPER_MODEL` | Full path of the Whisper model file. | no |
 
 <!-- config-lines:end -->
 
@@ -158,7 +163,7 @@ means the file holds no value and the program that reads it uses its own.
 
 ### You or an agent can change these
 
-Nothing reads `reports` or `overlays.lanes` today.
+Nothing reads `reports` today.
 
 <!-- config-open:start -->
 
@@ -187,7 +192,6 @@ Nothing reads `reports` or `overlays.lanes` today.
 | `reports.shift_idle_min` | Part of `reports`. | a whole number from 1 to 1440 | not set |
 | `reports.shift_cuts` | Part of `reports`. | a list of two times, the earlier one first, with `--json` | not set |
 | `reports.shift_min_run_h` | Part of `reports`. | a number of hours above 0, up to 24 | not set |
-| `overlays.lanes` | Account-level lane overrides. | an object with `--json`, or one entry as `overlays.lanes.<name>` | not set |
 
 <!-- config-open:end -->
 
@@ -195,9 +199,8 @@ Nothing reads `reports` or `overlays.lanes` today.
 
 These are protected. `config set` and `config reset` refuse them with exit code 3
 when an agent runs them, and also behind a `!` in an agent's chat. The terminal in
-T3 Code that you open and type in yourself counts as your own. `critics` is
-short for `overlays.critics`. Nothing reads `overlays.critics` or
-`egress.firecrawl_base_url` today.
+T3 Code that you open and type in yourself counts as your own.
+`egress.firecrawl_base_url` goes before `FIRECRAWL_BASE_URL`.
 
 <!-- config-protected:start -->
 
@@ -224,7 +227,6 @@ short for `overlays.critics`. Nothing reads `overlays.critics` or
 | `bridge.whisper.model` | Part of `bridge.whisper`. | text | not set |
 | `bridge.whisper.modelPath` | Part of `bridge.whisper`. | text | not set |
 | `jira.sectorAreas` | Your own list of areas, once you change the recommended ones. | a list of texts with `--json` | not set |
-| `overlays.critics` | Account-level review critic overrides. | an object with `--json`, or one entry as `overlays.critics.<name>` | not set |
 | `policy.peer_taint_scope` | Which sessions the peer-taint gate binds. | `off`, `all`, or a list of projects with `--json` | not set |
 | `policy.specSignerPolicy` | Who signs routine specs: chief-default, explicit-only or always-operator. | `chief-default`, `explicit-only`, `always-operator` | not set |
 | `t3` | T3 Code instance settings. | an object with `--json`, or one entry as `t3.<name>` | see its parts |
@@ -242,6 +244,7 @@ short for `overlays.critics`. Nothing reads `overlays.critics` or
 | `telegram` | Telegram chats and routing. | an object with `--json`, or one entry as `telegram.<name>` | not set |
 | `telegram.bots` | Further Telegram bots beside your first one. Each has a name, a key and a list of people of its own. Whoever may write to a bot can have it read the files on this computer, so switch on only bots whose people you trust. | text; `config set` asks you first | not set |
 | `telegram.project` | The one project your private chat with the Telegram bot reads, as a full path. The bot itself only reads. Commands this project starts by itself in Claude Code (hooks) run here too, and its environment settings count, without a further question. Pick only a project you trust. | text; `config set` asks you first | not set |
+| `keys.store` | Where your keys live: keyring (this computer, the default) or 1password. With a vault, this computer's keyring keeps a copy that programs read. | `keyring`, `1password` | not set |
 | `api_lane` | Station owner's API spend grants. | an object with `--json` | see its parts |
 | `api_lane.judge_subscription_fallback_ok` | Part of `api_lane`. | `on` or `off` | not set |
 | `models` | Preferred model per family. | an object with `--json` | see its parts |
@@ -301,7 +304,7 @@ What the guards do for you is on [Every guardrail](every-guardrail.md).
 | `policy.guards.implementor-lane-steering` | `enforce`, `warn`, `off` | `off` | `policy.workflowGuards.implementor_lane_steering` |
 | `policy.guards.rogue-codex-exec` | `enforce`, `warn`, `off` | `off` | `policy.workflowGuards.rogue_codex_exec` |
 
-These take one value only, so there is nothing to change: `policy.guards.block-edit-on-main`, `policy.guards.block-git-stash`, `policy.guards.block-jira-compound-write`, `policy.guards.block-whole-disk-search`, `policy.guards.block-worker-askuserquestion`, `policy.guards.check-write-hold`, `policy.guards.guard-chief-foreground`, `policy.guards.guard-worker-context-handoff`, `policy.guards.orchestrator-inline-guard`, `policy.guards.read-clamp`, `policy.guards.redirect-webfetch-walled-hosts`, `policy.guards.stop-chief-ask-mirror`, `policy.guards.stop-chief-idle-guard`, `policy.guards.stop-chief-telegram-reply`.
+These take one value only, so there is nothing to change: `policy.guards.block-edit-on-main`, `policy.guards.block-git-stash`, `policy.guards.block-whole-disk-search`, `policy.guards.check-write-hold`, `policy.guards.guard-worker-context-handoff`, `policy.guards.read-clamp`, `policy.guards.redirect-webfetch-walled-hosts`, `policy.guards.stop-chief-ask-mirror`, `policy.guards.stop-chief-idle-guard`, `policy.guards.stop-chief-telegram-reply`.
 
 All other guards always enforce. `config list` counts them and does not list them.
 

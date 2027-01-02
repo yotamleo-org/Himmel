@@ -58,6 +58,8 @@ export type Facts = {
   sources: Record<SrcId, Src>;
   tracker?: TrackerKind;
   slug: string | null;
+  /** What reviewers and judges answered, and how changes came back before the merge; null while that is read. */
+  turns?: GateAnswer[] | null;
   /** The answer is for somebody who is not the operator of this install. */
   userView?: boolean;
 };
@@ -250,16 +252,18 @@ function openPrs(f: Facts, known: (key: string) => boolean, merged?: Set<number>
   });
 }
 
+/** A thread that waits for a command or a helper of its own is at work too. */
 function runningSessions(f: Facts, prs: Pr[], known: (key: string) => boolean): Map<string, Session[]> {
   const of = new Map<string, Session[]>(), ownPrs = new Map(prs.filter((p) => same(p.repo, f.slug)).map((p) => [p.number, p]));
   for (const n of f.t3 ?? []) {
-    if (n.state !== "running") continue;
+    if (n.state !== "running" && n.waits !== "command" && n.waits !== "subagent") continue;
     const keys = [n.ticket, ...(n.title.match(/\b[A-Z][A-Z0-9]+-\d+\b/g) ?? [])].filter((k): k is string => !!k && known(k)).slice(0, 1);
     for (const m of n.title.matchAll(/#(\d+)\b/g)) {
       const pr = ownPrs.get(Number(m[1]));
       if (pr?.ticket) keys.push(pr.ticket);
       else if (known(m[0])) keys.push(m[0]);
     }
+    if (!keys.length) keys.push(...n.prs.flatMap((p) => (same(/github\.com\/([^/]+\/[^/]+)\/pull\//.exec(p.url)?.[1] ?? null, f.slug) && ownPrs.get(p.number)?.ticket) || []));
     const s: Session = { threadId: n.threadId, title: n.title, kind: sessionKind(n), role: n.role, model: n.model, since: n.createdAt };
     for (const k of new Set(keys)) of.set(k, [...(of.get(k) ?? []), s]);
   }
@@ -280,10 +284,10 @@ function recordsOf(f: Facts): (key: string, holds: string[]) => Recorded {
   const gone = new Set((f.db?.gone ?? []).filter((g) => same(g.repo, f.slug)).map((g) => g.branch));
   const keys = (r: Read | undefined) => new Set((r?.rows ?? []).filter((x) => !x.branch || !gone.has(x.branch)).map((x) => x.key));
   const blocked = keys(f.waits?.blocked), proofs = keys(f.waits?.proofs);
-  const unsigned = new Set((f.questions ?? []).filter((q) => q.source === "unsigned spec" && q.actor === "operator").map((q) => q.key));
+  const findings = new Set((f.questions ?? []).filter((q) => q.source === "operator-critical finding" && q.actor === "operator").map((q) => q.key));
   const recommended = new Set((f.owed ?? []).filter((r) => r.action === "validate-proof").map((r) => r.key));
   return (key, holds) => ({
-    before: holds.some((k) => CHIEF_HOLDS.has(k)) ? "todo/held" : holds.includes("file-collision") ? "todo/locked" : unsigned.has(key) ? "todo/sign" : undefined,
+    before: holds.some((k) => CHIEF_HOLDS.has(k)) ? "todo/held" : holds.includes("file-collision") ? "todo/locked" : findings.has(key) ? "todo/sign" : undefined,
     building: blocked.has(key) ? "agent/blocked" : undefined,
     blocked: blocked.has(key),
     proof: recommended.has(key) ? "todo/decide" : proofs.has(key) ? "todo/proof" : undefined,
@@ -410,13 +414,21 @@ function findingsOf(f: Facts, prs: Pr[], tickets: Ticket[], plain: (s: string) =
   return out;
 }
 
-function gateRunsOf(answers: GateAnswer[], slug: string | null): Record<string, GateRuns> {
-  const own = answers.filter((a) => slug && a.repo.toLowerCase() === slug.toLowerCase()), out: Record<string, GateRuns> = {};
-  for (const gate of new Set(own.map((a) => a.gate))) {
-    const of = own.filter((a) => a.gate === gate), took = of.map((a) => a.seconds).sort((a, b) => a - b), at = (share: number) => took[Math.ceil(took.length * share) - 1];
-    out[gate] = { runs: of.length, failed: of.filter((a) => a.failed).length, middle: at(0.5), within: at(0.9) };
-  }
-  return out;
+const HOUR_MS = 3_600_000;
+function gateRunsOf({ db, turns, slug }: Facts, now: number): StatusModel["gateRuns"] {
+  const reading = turns === null, own = [...(db?.gates ?? []), ...(turns ?? [])].filter((a) => slug && (a.repo === null || a.repo.toLowerCase() === slug.toLowerCase())), names = new Set(own.map((a) => a.gate));
+  const span = (length: number) => {
+    const out: Record<string, GateRuns> = {};
+    for (const gate of names) {
+      const all = own.filter((a) => a.gate === gate), of = all.filter((a) => now - a.at < length), first = Math.min(...all.map((a) => a.at)), causes: Record<string, number> = {};
+      if (!of.length) continue;
+      const took = of.flatMap((a) => (a.seconds === null ? [] : [a.seconds])).sort((a, b) => a - b), at = (share: number) => took[Math.ceil(took.length * share) - 1] ?? null;
+      for (const a of of) if (a.failed && a.cause) causes[a.cause] = (causes[a.cause] ?? 0) + 1;
+      out[gate] = { runs: of.length, failed: of.filter((a) => a.failed).length, middle: at(0.5), within: at(0.9), ...(now - first < length - HOUR_MS ? { since: new Date(first).toISOString() } : {}), ...(Object.keys(causes).length ? { causes } : {}) };
+    }
+    return out;
+  };
+  return { ...(reading ? { reading } : {}), day: span(24 * HOUR_MS), week: span(7 * 24 * HOUR_MS) };
 }
 
 export function buildStatus(f: Facts, version: string | null, now: number): { model: StatusModel; closed: { tag: string; tickets: Closed[] } } {
@@ -454,7 +466,8 @@ export function buildStatus(f: Facts, version: string | null, now: number): { mo
     const i = k ? issues.get(k) : undefined;
     return i ? versionFor(i) ?? i.fv.at(-1)! : NO_VERSION;
   };
-  const links = { busy: new Set(sessions.keys()), prs: linksPrs, versionOf: rowVersion };
+  const closedTicket = (key: string) => { const i = issues.get(key); return !!i && !isOpen(bucketOf(i)); };
+  const links = { busy: new Set(sessions.keys()), prs: linksPrs, versionOf: rowVersion, closed: closedTicket };
   const work = workOf(db?.rows ?? [], (f.recent ?? []).filter((p) => p.day === today).map((p) => ({ ...p, title: plain(p.title) })), plain, now, links);
   const alerts = alertsOf(db?.rows ?? [], plain);
   for (const p of work?.audit?.pieces ?? []) {
@@ -676,7 +689,7 @@ export function buildStatus(f: Facts, version: string | null, now: number): { mo
     reviewFindings: findingsOf(f, openPullRequests ?? prs, tickets, plain),
     mainCi: f.mainCi === undefined ? { running: [], red: [] } : f.mainCi,
     prChecks: f.prChecks ?? null,
-    gateRuns: gateRunsOf(f.db?.gates ?? [], f.slug),
+    gateRuns: gateRunsOf(f, now),
     ...(f.jira ? { otherLive } : {}),
     shipped: shippedOf(f, now),
     way: db || f.github ? wayOf(db, prs, (key) => issues.get(key)?.title ?? null, { slug: f.slug, github: f.github, ghFresh: f.sources.github.state === "ok", ghAt: f.sources.github.at, merged: mergedPrs, plain }) : null,

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Per-clip partials caused by the source are a deferred class that does not block the harvest.
 set -euo pipefail
+export HARVEST_PAGE_LOOK=off
 export HARVEST_SCRAPE_DENY=all
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 tool="$here/../tools/harvest-clip-body-batch.py"

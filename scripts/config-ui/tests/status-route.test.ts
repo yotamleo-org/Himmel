@@ -75,8 +75,8 @@ function withRecords() {
     ["row.open", "pull-34", { id: "pull-34", type: "pull", data: { repo: "o/n", number: 34, ticket: "PROJ-34", head: HEAD, step: "On hold", since: "2026-01-15T11:00:00Z", waits_for: "chief", hold_reason: "Held for review", checks: "none", conflict: "no", queued: "no", merged_at: "" } }],
     ["pr.go_step", "PROJ-35", { number: 35, head_sha: HEAD, step: "go-signed", note: "not for the page" }],
   ]);
-  put(at.design("PROJ-33-plan.md"), "# Plan\n\nOPERATOR-CRITICAL: spend-grant\n");
-  put(at.design("PROJ-33-plan.md.critic-spec-r1.md"), "# round 1\n\nSPEC CLEAN\n");
+  put(at.design("PROJ-33-plan.md"), "# Plan\n");
+  put(at.design("PROJ-33-plan.md.critic-spec-r1.md"), "# round 1\n\n- **o1** (minor; operator-critical: spend-grant) the step buys a paid seat\n\nSPEC CLEAN\n");
   execFileSync(process.execPath, [join(import.meta.dir, "../../telegram/chief-route.ts"), "round-seed", "--all", join(src.bucket, "specs")], { env: { PATH: process.env.PATH, HOME: b.db.home }, stdio: "ignore" });
   for (const n of [37, 42, 43]) put(at.ack(`feat+proj-${n}-x.page`), page(1000));
   put(at.ack("feat+proj-42-x.ack"), page(1000));
@@ -227,6 +227,12 @@ test("the version is chosen by name, No version is one of them, and an unknown o
   expect(none.sources.promises.state).toBe("absent");
   expect((await model("?version=v1.9.0")).counts).toMatchObject({ total: 1, done: 1 });
   for (const q of ["?version=v7", "?version=", "?version=..%2F..", "?part=closed&version=v7", "?part=wrong"]) expect([q, (await ask(q)).status]).toEqual([q, 400]);
+});
+
+test("part=follow gives what a pull request went through, and no events for one that nobody knows", async () => {
+  const { ask } = boot();
+  expect(await (await ask("?part=follow&pr=o%2Fn%2312")).json()).toMatchObject({ events: [{ step: "upload", text: "Uploaded, the pull request is open" }] });
+  for (const pr of ["o%2Fn%23999", "..%2Fx", ""]) expect(await (await ask(`?part=follow&pr=${pr}`)).json()).toEqual({ events: null });
 });
 
 test("part=ticket gives a ticket of any version, and 404 for a key nobody knows", async () => {
@@ -522,12 +528,12 @@ test("GET /api/status reads active ci.yml runs on main and reconciles red-main w
     v: 1, seq: 2, repo: "o/n",
     episodes: [
       { id: "e1", first: HEAD, runs: [{ id: 8800, attempt: 1, wf: "ci.yml" }], checks: ["old"], state: "past" },
-      { id: "e2", first: HEAD, runs: [{ id: 8810, attempt: 1, wf: "ci.yml" }], checks: [`fail at ${b.dir}/secret.sh`], state: "open" },
+      { id: "e2", first: HEAD, runs: [{ id: 8810, attempt: 1, wf: "ci.yml" }], checks: [`fail at ${b.dir}/secret.sh`, "scripts/calendar/test-month.sh", `${b.dir}/test-week.sh`, "suites (week, ubuntu)"], state: "open" },
     ],
   }));
   const { raw, m } = await waitMainCi(b);
   expect(m.mainCi?.running).toEqual([{ id: 9050, workflow: "ci.yml", status: "in_progress", at: "2026-01-15T11:55:00.000Z" }]);
-  expect(m.mainCi?.red).toEqual([{ id: "e2", runId: 8810, workflow: "ci.yml", commit: HEAD.slice(0, 9), checks: ["fail at (file)"] }]);
+  expect(m.mainCi?.red).toEqual([{ id: "e2", runId: 8810, workflow: "ci.yml", commit: HEAD.slice(0, 9), checks: ["fail at (file)", "test-month.sh", "test-week.sh", "suites (week, ubuntu)"] }]);
   expect(raw).not.toContain(HEAD);
   expect(raw).not.toContain(b.dir);
 

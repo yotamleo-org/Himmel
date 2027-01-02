@@ -766,7 +766,8 @@ including the entry and quoting rules and the keyring-comparison rules of the ba
 - **Jira URL.** `JIRA_BASE_URL` now resolves from non-empty process env, station
   `.local`, the selected profile, then `himmel.conf`; `.env` is a one-release
   fallback. Station config is a trusted credential destination, guarded against
-  agent writes; repository project config cannot choose it. Check the new home
+  agent writes; the config of a project can name an address of its own, and no key
+  saved for the computer goes there. Check the new home
   before you delete anything. Open `~/.himmel/himmel.conf` and confirm it has a
   `JIRA_BASE_URL=` line with your Jira address. If it does not, keep the legacy
   URL line. If it does, run this from your himmel clone:
@@ -991,7 +992,8 @@ unconditional rather than drift-driven:
 `fast_checks`, `telegram`, `afk_helper`, `agy_profiles`, `harness_links`, `tmp_reap`) without
 walking the chain, for the one thing that did not land. `t3_providers` makes every launch profile a T3 Code provider
 instance (`docs/internals/t3-provider-instances.md`); it also runs near the end
-of a full update, and skips with one line when T3 is not installed. A profile with a
+of a full update, and skips with one line when T3 is not installed, or when Himmel is
+installed in projects only and T3 Code has none of its entries yet; `--only t3_providers` adds them then. A profile with a
 working T3 session keeps its old entry and the others are written. The row then reads `waiting` and names both groups,
 with the command that applies the rest now.
 

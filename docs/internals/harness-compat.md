@@ -283,10 +283,8 @@ emits it; a live Codex runtime probe of the auto-relaunch path (does Codex honou
 additionalContext on PostToolUse end-to-end) is still pending. The adapter's
 `emit_context` re-emits such an exit 2 as `additionalContext` with the inbound
 `hookEventName` (unrecognised events normalise to PostToolUse so the
-`hookEventName` const stays valid), exit 0. `auto-arm-on-subagent-cap.sh` (the
-lone PostToolUse guardrail) needs this: it writes a snapshot
-during execution, then exits 2 only to feed its "write a handover now" message
-to the model.
+`hookEventName` const stays valid), exit 0. A PostToolUse check that exits 2 only
+to feed the model a message needs this.
 
 **Warn-only SessionStart/UserPromptSubmit wiring.** Three warn-only
 SessionStart hooks (`inject-initiative`, `inject-where-are-we`,
@@ -392,8 +390,8 @@ bug but **not** the exit-2-vs-JSON one — the adapter translation is required
 regardless of delivery mechanism. Project-file delivery + adapter was chosen as
 the smaller change.
 
-The converse also bit: two SECURITY guards that *do* ship via the `himmel-ops`
-plugin `hooks.json` — `block-docker-privesc.sh` and `block-merged-pr-commit.sh`
+The converse also bit: two SECURITY guards that shipped via the `himmel-ops`
+plugin `hooks.json` — `block-docker-privesc.sh` and a merged-PR commit guard that is gone now
 — resolve their script via `$CLAUDE_PROJECT_DIR`, which Codex injects for
 **neither** plugin nor project hooks (plugin hooks get `CLAUDE_PLUGIN_ROOT`
 instead — see §1), so under Codex the wrapper's `[ -f "$h" ]` was false and the
@@ -529,9 +527,7 @@ from the patch's `*** Add/Update/Delete File:` lines. `Bash`-matched guards *do*
 
 **Claude ↔ Codex hook alignment (2026-08-21 audit):** Claude-side hooks with no
 Codex wiring and why — `shadow-ledger.mjs` ×7 + `session-run-hook.ts` ×4
-(observability, Claude-only events/plumbing), `block-jira-compound-write`,
-`orchestrator-inline-guard` (candidates to mirror through the platform wrappers — each
-needs the tool-name audit above first), `qmd-staleness-notice`
+(observability, Claude-only events/plumbing), `qmd-staleness-notice`
 (warn-only; cheap to mirror), and — the two the
 original audit omitted — `telegram-notification.sh`, which is
 **runtime-impossible** (Codex has no `Notification` event, see the matrix above),
@@ -612,6 +608,13 @@ Today `.codex/hooks.json` has five entries, one per moment, and
   never read as one. `scripts/codex/test-codex-hook-chains.sh` pins the text of
   every entry, and programs read the members through
   `scripts/codex/hook-chains.mjs`.
+- **Antigravity's adapter asks the same program.** `scripts/himmel/phase/antigravity`
+  names its questions and their checks: a shell command, a file read, the new
+  rows of the transcript, and the three checks after a call. The adapter asks
+  only when its own list is the same and `phase-pin.sh` names the entry, which the
+  change that names the next build of the program does. Before a call an allow still prints
+  nothing at all; after a fault of the program the chain runs as before. Its own
+  rules and the reading of the transcript stay in the adapter.
 - **The separator is `+`, never `,`.** A chain cut at a comma would run only
   its first guardrail, with nothing downstream able to detect it, so
   `test-codex-hook-parity.sh` refuses a comma outright.
@@ -906,6 +909,10 @@ port/guard/accept:
   fail-closed posture needs explicit `failClosed:true`. Reuse the guardrail
   scripts; new wiring file. Grok Build injects `CURSOR_PROJECT_DIR` (+ a
   `CLAUDE_PROJECT_DIR` alias) so the project-dir resolution is easier than Codex's.
+- **A user's own project.** In T3 Code threads with full access Grok Build starts
+  the entries of the project's `.claude/settings.json`. `adopt.sh` writes them so that
+  `scripts/hooks/lib/project-check.sh` runs each check: a Claude Code call goes to
+  the check as it came, a Grok Build call in Claude Code's form (needs Node.js).
 - **Marketplace — ACCEPT** (exists, contrary to the earlier "no marketplace" note).
 
 ### Copilot CLI (SOFT-DEFER — no free usage)
@@ -973,8 +980,9 @@ differences (GPT-5 prompting guide + the `everything-codex` migration):
   explicitly**.
 - **Clarity > volume.** Caps/`IMPORTANT` matter less than for Claude; structured
   sections win. XML spec tags help both.
-- **Steerability is param-level** for GPT (`reasoning_effort`, `verbosity`,
-  persistence prompting) — not prose.
+- **Steer GPT with parameters and prose.** Set the default with
+  `reasoning_effort` and `verbosity`; prompt text also steers length, tone,
+  tool use and persistence, and can override `verbosity` for one context.
 - **Migration rule:** "remove Claude-Code-specific references; convert tool
   constraints to behavioral text." References to `.claude/settings.json`, "the
   Skill tool", or "PreToolUse hook" must be reworded as behavior.

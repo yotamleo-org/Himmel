@@ -27,6 +27,17 @@ if grepq "$sub_out" 'Summary:' && [ ! -e "$t/sub/counts" ]; then pass "subset ru
 out="$(RESOLVE_NODE_PROBE_DIRS="$FAKENODE" CLAUDE_DIR="$t/claude" HOME="$t/home" HIMMEL_DOCTOR_STATE_DIR="$t/full" DOCTOR_OBSERVABILITY_SKIP=0 DOCTOR_ORPHAN_SCAN_SKIP=0 bash "$DOC" --no-color 2>&1)"
 want="$(printf '%s\n' "$out" | sed -n -E 's/^Summary: ([0-9]+) FAIL +([0-9]+) WARN.*/fail=\1 warn=\2/p')"
 if [ -n "$want" ] && [ "$(cat "$t/full/counts" 2>/dev/null)" = "$want" ]; then pass "full run writes counts matching its Summary ($want)"; else fail "full run counts '$(cat "$t/full/counts" 2>/dev/null)' != '$want'"; fi
+echo "== report.json: every answer of a full run, and a run of single checks renews only its own =="
+if [ ! -e "$t/sub/report.json" ]; then pass "a subset run (SKIP seams set) saves no answers"; else fail "a subset run saved answers"; fi
+saved_ids() { jq -r '.rows[] | "\(.sev) \(.id)"' "$1" | sort; }
+if [ -n "$want" ] && [ "$(saved_ids "$t/full/report.json")" = "$(printf '%s\n' "$out" | sed -n -E 's/^(OK|INFO|WARN|FAIL) +([^ :]+):.*/\1 \2/p' | sort)" ]; then pass "a full run saves every answer it prints"; else fail "the saved answers are not the printed ones"; fi
+jq '.at = "2020-01-01T00:00:00Z" | .rows |= map(.at = "2020-01-01T00:00:00Z" | .msg = "old" | .remedy = "x" * 9000)' "$t/full/report.json" > "$t/r" && mv "$t/r" "$t/full/report.json"
+before_ids="$(saved_ids "$t/full/report.json")"
+one_check() { RESOLVE_NODE_PROBE_DIRS="$FAKENODE" CLAUDE_DIR="$t/claude" HOME="$t/home" HIMMEL_DOCTOR_STATE_DIR="$1" DOCTOR_OBSERVABILITY_SKIP=0 DOCTOR_ORPHAN_SCAN_SKIP=0 bash "$DOC" --only C39 --no-color >/dev/null 2>&1; }
+one_check "$t/full"
+if [ "$(jq -r '[.rows[] | select(.msg != "old") | .id] | unique | join(" ")' "$t/full/report.json")" = C39-gtimeout-darwin ] && [ "$(jq -r .at "$t/full/report.json")" = 2020-01-01T00:00:00Z ] && [ "$(saved_ids "$t/full/report.json")" = "$before_ids" ]; then pass "--only renews its own answer and leaves the others and the time of the full run"; else fail "--only changed more or less than its own answer"; fi
+one_check "$t/none"
+if [ ! -e "$t/none/report.json" ]; then pass "--only without a full run before it saves nothing"; else fail "--only alone made a report"; fi
 tsv_agrees_with_run() {
     local d="$1" run="$2" nl nd ne wl rows ids
     rows="$(grep '^FAIL \|^WARN ' "$d/last.tsv" | sort)"; nl="$(printf '%s\n' "$rows" | grep -c .)"
@@ -298,16 +309,17 @@ while IFS=$'\t' read -r _c4_want _c4_url; do
     # shellcheck disable=SC2016  # $1 expands in the child shell
     _c4_fd="$(cd "$_c4_repo" && env -u FORGE bash -c '. "$1/scripts/lib/forge.sh"; forge_detect 2>/dev/null' _ "$REPO_ROOT")" || true
     [ -n "$_c4_fd" ] || _c4_fd=none
-    if [ "$_c4_want" = bitbucket ]; then _c4_exp="INFO C4-forge"; else _c4_exp=""; fi
-    if [ "$_c4_got" = "$_c4_exp" ]; then pass "C4 '$_c4_url' ($_c4_want) -> '${_c4_got:-nothing}'"; else fail "C4 '$_c4_url' ($_c4_want) -> expected '${_c4_exp:-nothing}', got '$_c4_got'"; fi
+    if [ -z "$_c4_got" ]; then pass "C4 '$_c4_url' ($_c4_want) -> nothing"; else fail "C4 '$_c4_url' ($_c4_want) -> expected nothing, got '$_c4_got'"; fi
     if [ "$_c4_fd" != "$_c4_want" ]; then fail "C4 '$_c4_url': forge_detect says '$_c4_fd', fixture says '$_c4_want'"; fi
     _c4_n=$((_c4_n+1))
 done < "$_c4_tsv"
 if [ "$_c4_n" -ge 30 ]; then pass "C4 origin table was read ($_c4_n cases)"; else fail "C4 origin table was read: only $_c4_n cases from $_c4_tsv"; fi
+git -C "$_c4_repo" config himmel.forge bitbucket
 _c4_got="$(c4_run 'https://bitbucket.org/t/r.git' github)"
-if [ "$_c4_got" = "INFO C4-forge" ]; then pass "C4 ignores an inherited FORGE (bitbucket origin still reported)"; else fail "C4 ignores an inherited FORGE -> '$_c4_got'"; fi
+git -C "$_c4_repo" config --unset himmel.forge
+if [ "$_c4_got" = "INFO C4-forge" ]; then pass "C4 names a project that is still set to Bitbucket"; else fail "C4 names a project that is still set to Bitbucket -> '$_c4_got'"; fi
 _c4_got="$(c4_run 'https://github.com/o/r.git' bitbucket)"
-if [ -z "$_c4_got" ]; then pass "C4 ignores an inherited FORGE (github origin stays quiet)"; else fail "C4 ignores an inherited FORGE (github origin) -> '$_c4_got'"; fi
+if [ "$_c4_got" = "INFO C4-forge" ]; then pass "C4 names a leftover FORGE=bitbucket"; else fail "C4 names a leftover FORGE=bitbucket -> '$_c4_got'"; fi
 rm -rf "$_c4_repo"
 
 echo "== issue repo: resolve_issue_repo decides on the origin's HOST, not a URL substring =="
@@ -1078,10 +1090,9 @@ if command -v node >/dev/null 2>&1 && command -v jq >/dev/null 2>&1; then
     t="$(mktemp -d)"; mkdir -p "$t/claude"; write_settings "$t/claude" "$WRAPPER"
 
     fixtureRepo="$t/fixture-repo"
-    mkdir -p "$fixtureRepo/scripts/install" "$fixtureRepo/scripts/jira/dist" "$fixtureRepo/scripts/bitbucket/dist" "$fixtureRepo/scripts/lib"
+    mkdir -p "$fixtureRepo/scripts/install" "$fixtureRepo/scripts/jira/dist" "$fixtureRepo/scripts/lib"
     cp "$REPO_ROOT/scripts/install/manifest.json" "$fixtureRepo/scripts/install/manifest.json"
     : > "$fixtureRepo/scripts/jira/dist/index.js"
-    : > "$fixtureRepo/scripts/bitbucket/dist/index.js"
     : > "$fixtureRepo/scripts/lib/doc-guard-map.sh"
 
     targetC16="$t/target"
@@ -2262,6 +2273,24 @@ if grepq "$out" 'OK   C77-bridge-stale' && ! grepq "$out" -F 'started by station
 else
     fail "C77 hand restart -> $(printf '%s' "$out" | grep -A1 C77)"
 fi
+rm -f "$t/home/.himmel/state/bridge-restart.sha"
+printf 'z\n' >> "$t/repo/scripts/lib/a.sh"
+GIT_COMMITTER_DATE='@1793300000 +0000' git -C "$t/repo" -c user.name=t -c user.email=t@t commit -q -am 'fix: queued lib change (#77)'
+fake_systemctl "$t/probe" enabled 424242 0 '@1793300600'
+echo 'echo 1793301200' > "$t/landed-gh"
+out="$(LANDED_AT_GH="$t/landed-gh" c77_run)"
+if grepq "$out" 'WARN C77-bridge-stale' && grepq "$out" -F 'fix: queued lib change'; then
+    pass "C77 -> WARN (poller started after the commit was built and before it was merged)"
+else
+    fail "C77 started between build and merge -> $(printf '%s' "$out" | grep -A1 C77)"
+fi
+echo 'echo 1793300300' > "$t/landed-gh"
+out="$(LANDED_AT_GH="$t/landed-gh" c77_run)"
+if grepq "$out" 'OK   C77-bridge-stale' && ! grepq "$out" 'WARN C77-bridge-stale'; then
+    pass "C77 -> OK (poller started after the merge)"
+else
+    fail "C77 started after the merge -> $(printf '%s' "$out" | grep -A1 C77)"
+fi
 fake_systemctl "$t/probe" notfound
 out="$(HIMMEL_DOCTOR_SYSTEMCTL="$t/probe/systemctl" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --no-color --only C77 --root "$t/repo" 2>&1)"
 if ! grepq "$out" 'WARN C77-bridge-stale' && ! grepq "$out" 'FAIL C77-bridge-stale'; then
@@ -2754,7 +2783,7 @@ t="$(mktemp -d "${TMPDIR:-/tmp}/c101.XXXXXX")" || { echo "FAIL: mktemp -d failed
 mkdir -p "$t/claude" "$t/mirror" "$t/home/.himmel/state"
 c101_row() {
     jq -cn --arg rule "$1" --arg instance "$2" --arg title "${3:-}" \
-        '{v:1, ts:"2026-11-25T10:00:00Z", host:"h", source:"guard-t3-thread-tools", kind:"refusal", guard:"guard-t3-thread-tools", rule:$rule, instance:$instance, title:$title}' >> "$t/rows.jsonl"
+        '{v:1, ts:(now - ($ENV.C101_AGE // "0" | tonumber) * 86400 | todate), host:"h", source:"guard-t3-thread-tools", kind:"refusal", guard:"guard-t3-thread-tools", rule:$rule, instance:$instance, title:$title}' >> "$t/rows.jsonl"
 }
 c101_ticket() {
     printf -- '---\nkey: "ACME-%s"\nstatusCategory: "%s"\n---\n\n%s\n' "$1" "$2" "$3" > "$t/mirror/ACME-$1.md"
@@ -2794,6 +2823,21 @@ if grepq "$out" -F 'rule=bypass-instance,off-narrow instance=codex count=1' && !
 rm -f "$t/rows.jsonl"; c101_row non-string-instance '{"apiKey": "hunter2 value"}'
 out="$(c101_run)"
 if grepq "$out" -F 'rule=non-string-instance instance=non-token count=1' && ! grepq "$out" hunter2; then pass "C101 a field that is not a plain token prints as non-token"; else fail "C101 non-token -> $out"; fi
+C101_AGE=8 c101_row old-rule ''
+out="$(c101_run)"
+if grepq "$out" -F 'rule=non-string-instance instance=non-token count=1 in the last 7 days (1 older kind(s), last seen more than 7 days ago, not judged)' && ! grepq "$out" old-rule; then pass "C101 a kind last seen 8 days ago is left out and counted in the same line"; else fail "C101 old kind -> $out"; fi
+C101_AGE=6 c101_row old-rule ''
+out="$(c101_run)"
+if grepq "$out" -F 'rule=old-rule instance=- count=1 in the last 7 days' && ! grepq "$out" 'older kind'; then pass "C101 the same kind seen again 6 days ago is judged"; else fail "C101 recent again -> $out"; fi
+rm -f "$t/rows.jsonl"; C101_AGE=8 c101_row old-rule ''
+out="$(c101_run)"
+if grepq "$out" -F 'OK   C101-guard-refusals: no guard refusal in the last 7 days (1 older kind(s)'; then pass "C101 only old rows -> OK, and the line says so"; else fail "C101 only old -> $out"; fi
+for c101_ts in '' - 1798848000 "$(date -u +%Y-%m-%d)T00:00:00-05:00"; do
+    jq -cn --arg ts "$c101_ts" '{ts:$ts, kind:"refusal", guard:"guard-t3-thread-tools", rule:"no-date"}' > "$t/rows.jsonl"
+    out="$(c101_run)"
+    if grepq "$out" -F 'WARN C101-guard-refusals: guard refusal class with no owning open ticket: guard=guard-t3-thread-tools rule=no-date'; then pass "C101 a row whose time cannot be read ('$c101_ts') is judged"; else fail "C101 time '$c101_ts' -> $out"; fi
+done
+rm -f "$t/rows.jsonl"; c101_row non-string-instance '{"apiKey": "hunter2 value"}'
 cp "$t/rows.jsonl" "$t/home/.himmel/state/guard-refusals.jsonl"
 out="$(c101_run "")"
 if grepq "$out" -F 'instance=non-token count=1'; then pass "C101 with no override the path comes from the ledger registry"; else fail "C101 default path -> $out"; fi
@@ -3715,10 +3759,10 @@ rm -rf "$t"
 
 echo "== Stage 3: moved scripts/handover helpers run with chief-kit/ and scripts/cr/ absent =="
 t="$(. "$REPO_ROOT/scripts/lib/prim.sh" && tmpdir)" || { fail "Stage 3: tmpdir failed"; exit 1; }
-mkdir -p "$t/root/scripts/handover" "$t/home" "$t/claude" "$t/bucket" "$t/mirror" "$t/conf"
+mkdir -p "$t/root/scripts/handover" "$t/home" "$t/claude" "$t/conf"
 cp "$DOC" "$t/root/scripts/himmel-doctor.sh"
 ln -s "$REPO_ROOT/scripts/lib" "$t/root/scripts/lib"
-for _hf in restart-telegram-bridge.sh fleet-manifest.sh report-fault.sh station-sync.sh drift-summary.mjs sign-launch.sh; do
+for _hf in restart-telegram-bridge.sh fleet-manifest.sh report-fault.sh station-sync.sh drift-summary.mjs; do
     cp "$REPO_ROOT/scripts/handover/$_hf" "$t/root/scripts/handover/$_hf"
 done
 if [ -e "$t/root/scripts/handover/chief-kit" ] || [ -e "$t/root/scripts/cr" ]; then
@@ -3739,16 +3783,6 @@ else
         pass "Stage 3 C80 runs scripts/handover/drift-summary.mjs with chief-kit/ and scripts/cr/ absent"
     else
         fail "Stage 3 C80 -> $(printf '%s' "$out" | head -6)"
-    fi
-
-    printf '#!/usr/bin/env bash\necho "NO-SPEC FIXT-1001"\nexit 1\n' > "$t/spec-probe"
-    chmod +x "$t/spec-probe"
-    printf '# T — a design leg — worker N1\n\n## Results\n\n- 10:00 LIVE — READY-TO-SIGN keys=FIXT-1001\n' > "$t/bucket/FIXT-1001-N1-design-2026-11-28.md"
-    out="$(HIMMEL_BUCKET_DIR="$t/bucket" HIMMEL_JIRA_MIRROR="$t/mirror" HIMMEL_DOCTOR_SPEC_CHECK_PROBE="$t/spec-probe" HOME="$t/home" CLAUDE_DIR="$t/claude" bash "$t/root/scripts/himmel-doctor.sh" --root "$t/root" --only C119 --no-color 2>&1)"
-    if grepq "$out" -F 'WARN C119-unsigned-ready' && grepq "$out" -F 'FIXT-1001' && grepq "$out" -F 'bash scripts/handover/sign-launch.sh list' && ! grepq "$out" -F 'chief-kit/'; then
-        pass "Stage 3 C119 runs scripts/handover/sign-launch.sh with chief-kit/ and scripts/cr/ absent"
-    else
-        fail "Stage 3 C119 -> $(printf '%s' "$out" | head -6)"
     fi
 fi
 rm -rf "$t"

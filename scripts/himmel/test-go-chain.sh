@@ -172,24 +172,27 @@ pin() {
   gen "$TMP/pin" --with-chain --pin-out "$out" --program-sha256 "$program" --wrapper "$wrapper" "$@"
 }
 check_pin() {
-  local program_line_form_only line more=()
+  local program_line_form_only line late more=()
   program_line_form_only=$(sed -n 's/^export PHASE_PIN_PROGRAM=\([0-9a-f]\{64\}\)$/\1/p' "$1")
   while IFS= read -r line; do more+=(--program-line "${line#export PHASE_PIN_PROGRAM_}"); done < <(grep '^export PHASE_PIN_PROGRAM_' "$1")
   if grep -q "^export PHASE_PIN_ENTRY='[A-Za-z]*\." "$1"; then more+=(--single-from "$(printf '0%.0s' {1..40})"); fi
-  if pin "$TMP/pin.want" "$program_line_form_only" "$2" ${more[@]+"${more[@]}"} >/dev/null 2>&1 && cmp -s "$TMP/pin.want" "$1"; then return 0; fi
+  if pin "$TMP/pin.want" "$program_line_form_only" "$2" ${more[@]+"${more[@]}"} >/dev/null 2>&1 && for late in himmel-ops agy; do grep -q "ENTRY='$late-" "$1" || { grep -v "ENTRY='$late-" "$TMP/pin.want" > "$TMP/pin.less" && mv "$TMP/pin.less" "$TMP/pin.want"; }; done && cmp -s "$TMP/pin.want" "$1"; then return 0; fi
   echo "the pin file differs from the files; generate it again (needed whenever scripts/himmel/phase-entry.sh, an index or a list changes): node scripts/himmel/go-phase.mjs --with-chain --pin-out scripts/hooks/lib/phase-pin.sh --program-sha256 <the program's sha256>"
   return 1
 }
 {
   printf '# shellcheck shell=bash\nexport PHASE_PIN_PROGRAM=%s\nexport PHASE_PIN_WRAPPER=%s\n' "$prog" "$(sum "$TMP/wrapper.sh")"
-  for f in "$HERE"/phase/*.json; do
-    jq -e '.groups[0].event != "PostToolUse"' "$f" >/dev/null && basename "$f" .json
-  done | LC_ALL=C sort | while read -r n; do
+  {
+    awk '{ print $2 }' "$HERE/phase/plugin" "$HERE/phase/antigravity"
+    for f in "$HERE"/phase/*.json; do
+      jq -e '.groups[0].event != "PostToolUse"' "$f" >/dev/null && basename "$f" .json
+    done
+  } | LC_ALL=C sort -u | while read -r n; do
     printf "export PHASE_PIN_ENTRY='%s %s %s'\n" "$n" "$(sum "$HERE/phase/$n.json")" "$(sum "$HERE/phase/$n.checks")"
   done
 } > "$TMP/pin.expected"
-if pin "$TMP/pin.sh" "$prog" "$TMP/wrapper.sh" && [ "$(sed -n "s/^export PHASE_PIN_ENTRY='\([^ ]*\) .*/\1/p" "$TMP/pin.sh")" = shell-chain ]; then ok "by default the pin file holds the chain's line alone"; else bad "by default the pin file holds more than the chain's line"; fi
-if pin "$TMP/pin.sh" "$prog" "$TMP/wrapper.sh" --single-from "$(printf 'a%.0s' {1..40})" && cmp -s "$TMP/pin.sh" "$TMP/pin.expected" && [ "$(grep -c '^export PHASE_PIN_ENTRY=' "$TMP/pin.sh")" = 5 ]; then ok "the pin file holds program, wrapper and one line per entry before a command"; else bad "the pin file differs from the form"; fi
+if pin "$TMP/pin.sh" "$prog" "$TMP/wrapper.sh" && [ "$(sed -n "s/^export PHASE_PIN_ENTRY='\([^ ]*\) .*/\1/p" "$TMP/pin.sh")" = "$({ echo shell-chain; awk '{ print $2 }' "$HERE/phase/plugin" "$HERE/phase/antigravity"; } | LC_ALL=C sort)" ]; then ok "by default the pin file holds the lines of the chain, of the plugin and of Antigravity alone"; else bad "by default the pin file holds other lines than those of the chain, of the plugin and of Antigravity"; fi
+if pin "$TMP/pin.sh" "$prog" "$TMP/wrapper.sh" --single-from "$(printf 'a%.0s' {1..40})" && cmp -s "$TMP/pin.sh" "$TMP/pin.expected" && [ "$(grep -c '^export PHASE_PIN_ENTRY=' "$TMP/pin.sh")" = 12 ]; then ok "the pin file holds program, wrapper, the lines of the plugin and of Antigravity and one line per entry before a command"; else bad "the pin file differs from the form"; fi
 eval "$(sed -n '/^pin_program() {/,/^}/p' "$HERE/phase-entry.sh")"
 reads() {
   local got

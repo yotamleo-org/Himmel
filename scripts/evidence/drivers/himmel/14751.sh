@@ -1,14 +1,16 @@
 #!/usr/bin/env bash
-# evidence: a change to a core script with no signed plan is listed as work, gets its brief, starts its worker, opens its pull request and passes the ready check, and nothing asks Jira for a signature; a finished ticket, a worker in the main folder and a title without a ticket key are still refused
+# evidence: a change to a core script with no signed plan is listed as work, gets its brief, starts its worker, opens its pull request and passes the ready check, nothing asks Jira for a signature, and neither the doctor, the station pulse nor the Status page reports a design as unsigned; a finished ticket, a worker in the main folder and a title without a ticket key are still refused
 # verify: fix
-# mutate: scripts/handover/chief-kit/gen-briefs.py::ctline=completes_line(l), seriesline=series_lines(l)
-# mutate-with: ctline=die('a core script needs a signed plan'),
+# mutate: scripts/config-ui/board.ts::else tryRead(ROUND_LEDGER, () => findingItems(
+# mutate-with: else tryRead(ROUND_LEDGER, () => [...open].map(([key, title]) => ({ actor: "chief", source: "handoff", key, title, ctx: "", act: "sign the spec" })), "none");
+# tools: bun
 # not-shown: GitHub, Jira, the model router and the worktree step, which stubs answer; the signing commands, which stay until the next pull request
 set -Euo pipefail
 trap 'echo "fixture error at $LINENO"; exit 2' ERR
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE HIMMEL_JIRA_MIRROR HIMMEL_HOLD_DOC HIMMEL_HOLD_KEY BRIEF_LINT_MIRROR
 repo=$PWD
 KP=HIMMEL
+export HIMMEL_SECRETS_KEYRING=off
 . scripts/lib/prim.sh || exit 2
 w=$(tmpdir) || exit 2
 trap 'rm -rf "$w"' EXIT
@@ -125,6 +127,44 @@ ASKED="$w/asked" HOME="$w/home" HANDOVER_DIR="$w/handovers" USER_SLUG=tester TIC
 grep -q "^LOCAL[^[:space:]]*[[:space:]]$B-31[[:space:]]" "$w/out" || fail "the work list does not offer a core script with no signed plan as work"
 if grep -Eq 'core-check|spec-check' "$w/asked"; then fail "the work list asks Jira for a signature"; fi
 echo "core script on the work list, no signed plan: offered"
+
+mkdir -p "$w/design" "$w/claude" "$w/pulse"
+printf '# T\n\n## Results\n\n- 10:00 LIVE — READY-TO-SIGN keys=%s\n' "$B-41" > "$w/design/$B-41-N1-design.md"
+printf '#!/bin/sh\necho "NO-SPEC %s"\nexit 1\n' "$B-41" > "$w/unsigned"
+printf '#!/bin/sh\nexit 0\n' > "$w/noop"
+chmod +x "$w/unsigned" "$w/noop"
+doctor() {
+    HOME="$w/home" CLAUDE_DIR="$w/claude" HIMMEL_CONFIG_DIR="$w/no-config" HIMMEL_BUCKET_DIR="$w/design" HIMMEL_JIRA_MIRROR="$w/mirror" \
+        HIMMEL_DOCTOR_SPEC_CHECK_PROBE="$w/unsigned" \
+        bash scripts/himmel-doctor.sh --root "$repo" --only "$1" --json --no-color > "$w/out" 2>&1 || true
+}
+doctor C121
+grep -q '"id":"C121-' "$w/out" || fail "the doctor gives no answer"
+for id in C119 C120; do
+    doctor "$id"
+    grep -q "takes known check ids" "$w/out" || fail "the doctor still has the check $id for a design nobody signed"
+done
+echo "doctor, a design nobody signed: no check looks for it"
+HOME="$w/home" PULSE_STATE_DIR="$w/pulse" PULSE_CRONTAB="$w/noop" PULSE_SYSTEMCTL="$w/noop" PULSE_UNIT_DIR="$w/pulse" \
+    bash scripts/observability/station-state-pulse.sh status > "$w/out" 2>&1 || fail "the station pulse does not list its steps"
+grep -q 'ticket_drift: ' "$w/out" || fail "the station pulse does not list its steps"
+if grep -q 'unsigned' "$w/out"; then fail "the station pulse still looks for unsigned designs"; fi
+echo "station pulse: no step looks for unsigned designs"
+
+mkdir -p "$w/owed/specs/designs"
+printf 'SPEC CLEAN\n' > "$w/owed/specs/designs/$B-31-core.md.critic-spec-r1.md"
+printf '## Open operator items\n- approve the held spend\n' > "$w/owed/x-HANDOFF.md"
+bun scripts/telegram/chief-route.ts round-seed --all "$w/owed/specs" > "$w/out" 2>&1 || fail "the design rounds could not be recorded"
+cat > "$w/owed.mjs" <<'JS'
+const { readOwed } = await import(process.argv[2]);
+const o = readOwed(process.env);
+console.log(o.state, JSON.stringify(o.items ?? o.reason));
+JS
+HOME="$w/home" HIMMEL_CONFIG_DIR="$w/no-config" HIMMEL_JIRA_MIRROR="$w/list/$B" HIMMEL_BUCKET_DIR="$w/owed" JIRA_PROJECT_KEY="$B" \
+    bun "$w/owed.mjs" "$repo/scripts/config-ui/board.ts" > "$w/out" 2>&1 || fail "the page cannot read what waits"
+grep -q 'approve the held spend' "$w/out" || fail "the page does not show an open question"
+if grep -q "$B-31" "$w/out"; then fail "the page says that a design waits for a signature"; fi
+echo "page, a design nobody signed: nothing waits"
 
 export HOME="$w/home" JIRA_PROJECT_KEY="ACME" TICKET_STATUS_STATE_DIR="$w/state" GIT_CONFIG_NOSYSTEM="1"
 anchor="$w/anchor"

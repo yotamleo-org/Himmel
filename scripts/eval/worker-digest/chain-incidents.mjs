@@ -107,6 +107,31 @@ export function eachSingleFileLineSync(file, take) {
   try { readFdLines(fd, file.endsWith('.gz'), take); } finally { closeSync(fd); }
 }
 
+function readRunLogPieceSync(piece, liveStat, take, strict, gone) {
+  let fd;
+  try {
+    fd = openSync(piece.path, 'r');
+  } catch (e) {
+    if (e?.code === 'ENOENT') {
+      if (!piece.compressed && !gone.has(piece.path)) { gone.add(piece.path); return 'retry'; }
+      return 'skip';
+    }
+    if (strict) throw e;
+    return 'unreadable';
+  }
+  try {
+    const st = fstatSync(fd);
+    if (liveStat && st.dev === liveStat.dev && st.ino === liveStat.ino) return 'skip';
+    readFdLines(fd, piece.compressed, take);
+    return 'read';
+  } catch (e) {
+    if (strict) throw e;
+    return 'unreadable';
+  } finally {
+    closeSync(fd);
+  }
+}
+
 export function eachRunLogLineSync(livePaths, window, take, opts) {
   const strict = opts?.strict === true;
   const onPhase = opts?.onPhase;
@@ -137,30 +162,13 @@ export function eachRunLogLineSync(livePaths, window, take, opts) {
         onPhase?.('after-list', livePath, gone.size);
         for (const piece of pieces) {
           if (donePaths.has(piece.path) || doneKeys.has(piece.baseKey)) continue;
-          let fd;
-          try {
-            fd = openSync(piece.path, 'r');
-          } catch (e) {
-            if (e?.code === 'ENOENT') {
-              if (!piece.compressed && !gone.has(piece.path)) { gone.add(piece.path); retry = true; break; }
-              continue;
-            }
-            if (strict) throw e;
-            unreadable++;
-            continue;
-          }
-          try {
-            const st = fstatSync(fd);
-            if (liveStat && st.dev === liveStat.dev && st.ino === liveStat.ino) continue;
-            readFdLines(fd, piece.compressed, take);
+          const outcome = readRunLogPieceSync(piece, liveStat, take, strict, gone);
+          if (outcome === 'retry') { retry = true; break; }
+          if (outcome === 'unreadable') { unreadable++; continue; }
+          if (outcome === 'read') {
             readable++;
             donePaths.add(piece.path);
             if (!piece.compressed) doneKeys.add(piece.baseKey);
-          } catch (e) {
-            if (strict) throw e;
-            unreadable++;
-          } finally {
-            closeSync(fd);
           }
         }
       }
@@ -389,13 +397,52 @@ function createTally(firstDay, lastDay) {
   return { add, addCounted, finish };
 }
 
+function normalizeChainSource(raw) {
+  const s = isObject(raw) ? raw : { state: 'absent' };
+  return { state: s.state === 'ok' || s.state === 'error' ? s.state : 'absent', rows: Array.isArray(s.rows) ? s.rows : [], malformed: count(s.malformed) ? s.malformed : 0, truncated: s.truncated === true, files: count(s.files) ? s.files : null, missing: count(s.missing) ? s.missing : 0, stale: count(s.stale) ? s.stale : 0 };
+}
+
+function rollupState(sources, audit, worktreesUnreadable) {
+  const usable = sources.skip.state === 'ok' || sources.run.state === 'ok';
+  if (!usable) return sources.skip.state === 'error' || sources.run.state === 'error' ? 'error' : 'absent';
+  const lost = sources.skip.missing + sources.skip.stale + sources.run.missing + sources.run.stale;
+  const complete = sources.skip.state === 'ok' && sources.run.state === 'ok' && audit.unverified === 0 && audit.malformed === 0 && !sources.skip.truncated && !sources.run.truncated && !worktreesUnreadable && lost === 0;
+  return complete ? 'ok' : 'partial';
+}
+
+function rollupRefusedGaps(refused, list, runStart, runLogStart) {
+  const gaps = {};
+  for (const [name, rows] of refused) {
+    const denies = list.filter((ev) => ev.member === name && ev.outcome === 'deny');
+    const keyOf = (session, id) => `${session}\0${id}`;
+    const kindOf = new Map();
+    for (const ev of denies) { const k = keyOf(ev.session, ev.call_id); if (!kindOf.has(k)) kindOf.set(k, ev.kind); }
+    const used = new Set(), byReason = Object.fromEntries(KINDS.map((k) => [k, 0]));
+    let total = 0, withReason = 0, before = 0, notJoinable = 0;
+    for (const row of rows) {
+      const want = count(row.count) ? row.count : 0, session = typeof row.session === 'string' && row.session ? row.session : null;
+      const ids = session && Array.isArray(row.ids) ? [...new Set(row.ids.filter((id) => typeof id === 'string'))] : [];
+      let reasoned = 0;
+      for (const id of ids) {
+        const k = keyOf(session, id);
+        if (reasoned >= want || used.has(k) || !kindOf.has(k)) continue;
+        used.add(k); reasoned++; byReason[kindOf.get(k)]++;
+      }
+      const rest = want - reasoned;
+      if (runStart !== null && Number.isFinite(row.last) && row.last < runStart) before += rest;
+      else notJoinable += Math.min(rest, Math.max(0, want - ids.length));
+      total += want; withReason += reasoned;
+    }
+    gaps[name] = { refused: total, with_reason: withReason, by_reason: byReason, before_reasons_logged: before, not_joinable: notJoinable,
+      not_established: total - withReason - before - notJoinable,
+      unmatched_chain: denies.filter((ev) => !used.has(keyOf(ev.session, ev.call_id))).length, run_log_start: runLogStart };
+  }
+  return gaps;
+}
+
 export function rollupChain(chain, { firstDay = null, lastDay = null, refused = null, eventCap = EVENT_CAP } = {}) {
   if (!isObject(chain)) return { state: 'not-read' };
-  const sources = {};
-  for (const name of ['skip', 'run']) {
-    const s = isObject(chain[name]) ? chain[name] : { state: 'absent' };
-    sources[name] = { state: s.state === 'ok' || s.state === 'error' ? s.state : 'absent', rows: Array.isArray(s.rows) ? s.rows : [], malformed: count(s.malformed) ? s.malformed : 0, truncated: s.truncated === true, files: count(s.files) ? s.files : null, missing: count(s.missing) ? s.missing : 0, stale: count(s.stale) ? s.stale : 0 };
-  }
+  const sources = { skip: normalizeChainSource(chain.skip), run: normalizeChainSource(chain.run) };
   let tally = chain.tally;
   if (tally && (tally.firstDay !== firstDay || tally.lastDay !== lastDay)) throw new Error('chain tally was built for another day window');
   if (!tally) {
@@ -410,42 +457,12 @@ export function rollupChain(chain, { firstDay = null, lastDay = null, refused = 
 
   const ruleKnown = sources.run.state === 'ok', infraKnown = sources.skip.state === 'ok' || sources.run.state === 'ok';
   const infra = byReason.timeout + byReason.deadline + byReason.buffer + byReason.other;
-  const usable = sources.skip.state === 'ok' || sources.run.state === 'ok';
   const worktreesUnreadable = chain.worktreesUnreadable === true;
-  const lost = sources.skip.missing + sources.skip.stale + sources.run.missing + sources.run.stale;
-  const complete = sources.skip.state === 'ok' && sources.run.state === 'ok' && audit.unverified === 0 && audit.malformed === 0 && !sources.skip.truncated && !sources.run.truncated && !worktreesUnreadable && lost === 0;
-  const state = !usable ? (sources.skip.state === 'error' || sources.run.state === 'error' ? 'error' : 'absent') : complete ? 'ok' : 'partial';
+  const state = rollupState(sources, audit, worktreesUnreadable);
   const unknown = (n, known) => known ? n : null;
   const reasonView = (r) => ({ ...r, rule: unknown(r.rule, ruleKnown), timeout: unknown(r.timeout, infraKnown), deadline: unknown(r.deadline, infraKnown), buffer: unknown(r.buffer, infraKnown), other: unknown(r.other, ruleKnown) });
   const runLogStart = runStart === null ? null : new Date(runStart).toISOString();
-  const gaps = {};
-  if (ruleKnown && refused instanceof Map) {
-    for (const [name, rows] of refused) {
-      const denies = list.filter((ev) => ev.member === name && ev.outcome === 'deny');
-      const keyOf = (session, id) => `${session}\0${id}`;
-      const kindOf = new Map();
-      for (const ev of denies) { const k = keyOf(ev.session, ev.call_id); if (!kindOf.has(k)) kindOf.set(k, ev.kind); }
-      const used = new Set(), byReason = Object.fromEntries(KINDS.map((k) => [k, 0]));
-      let total = 0, withReason = 0, before = 0, notJoinable = 0;
-      for (const row of rows) {
-        const want = count(row.count) ? row.count : 0, session = typeof row.session === 'string' && row.session ? row.session : null;
-        const ids = session && Array.isArray(row.ids) ? [...new Set(row.ids.filter((id) => typeof id === 'string'))] : [];
-        let reasoned = 0;
-        for (const id of ids) {
-          const k = keyOf(session, id);
-          if (reasoned >= want || used.has(k) || !kindOf.has(k)) continue;
-          used.add(k); reasoned++; byReason[kindOf.get(k)]++;
-        }
-        const rest = want - reasoned;
-        if (runStart !== null && Number.isFinite(row.last) && row.last < runStart) before += rest;
-        else notJoinable += Math.min(rest, Math.max(0, want - ids.length));
-        total += want; withReason += reasoned;
-      }
-      gaps[name] = { refused: total, with_reason: withReason, by_reason: byReason, before_reasons_logged: before, not_joinable: notJoinable,
-        not_established: total - withReason - before - notJoinable,
-        unmatched_chain: denies.filter((ev) => !used.has(keyOf(ev.session, ev.call_id))).length, run_log_start: runLogStart };
-    }
-  }
+  const gaps = ruleKnown && refused instanceof Map ? rollupRefusedGaps(refused, list, runStart, runLogStart) : {};
   return {
     state, gaps, run_log_start: runLogStart, hook_ms_by_tool: ruleKnown ? tally.hookByTool : null,
     sources: Object.fromEntries(Object.entries(sources).map(([k, s]) => [k, { state: s.state, files: s.files, malformed: s.malformed, truncated: s.truncated, ...(s.missing ? { missing: s.missing } : {}), ...(s.stale ? { stale: s.stale } : {}) }])),

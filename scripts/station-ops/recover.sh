@@ -24,7 +24,7 @@ if [ ! -f "$marker" ]; then echo "recover: no marker, nothing to do"; exit 0; fi
 mkdir -p "$state_dir" 2>/dev/null && [ -w "$state_dir" ] || { echo "recover: cannot record completion in $state_dir; not recovering" >&2; exit 1; }
 exec 9> "$state_dir/recover.lock"
 lock_rc=0
-flock -n 9 || lock_rc=$? # gnu-ok: Linux only # prim-ok: a user-side Linux unit, sources no libs
+flock -n 9 || lock_rc=$? # gnu-ok: Linux only
 [ "$lock_rc" -ne 1 ] || { echo "recover: already running; nothing to do"; exit 0; }
 [ "$lock_rc" -eq 0 ] || { echo "recover: cannot take $state_dir/recover.lock (lock call exit $lock_rc)" >&2; exit 1; }
 fields=$(python3 -I -c 'import json, sys
@@ -60,7 +60,7 @@ probe() {
         left=$((end - SECONDS))
         [ "$left" -le 10 ] || left=10
         [ "$left" -ge 1 ] || left=1
-        answer=$(timeout -k 2 "$left" "${t3_probe[@]}" "$1" 2>&1) && return 0 # gnu-ok: Linux only # prim-ok: a user-side Linux unit, sources no libs
+        answer=$(timeout -k 2 "$left" "${t3_probe[@]}" "$1" 2>&1) && return 0 # gnu-ok: Linux only
         case $answer in *'no longer available'*) return 2 ;; esac
         left=$((end - SECONDS))
         [ "$left" -gt 0 ] || return 1
@@ -117,10 +117,10 @@ fi
 status="reboot recovery on $(hostname -s): services$svc_report; bridge $bridge; chief $chief"
 echo "recover: $status"
 
-env_file=${TELEGRAM_ENV:-$HOME/.claude/channels/telegram/.env}
 chat=$(python3 -I -c 'import json, sys
 print(int(json.load(open(sys.argv[1])).get("operator_id") or 0) or "")' "$RR/etc/himmel/afk-sudo.json" 2>/dev/null)
-token=$(sed -n 's/^TELEGRAM_BOT_TOKEN[[:space:]]*=[[:space:]]*//p' "$env_file" 2>/dev/null | tr -d '"'"'"' \r' | grep -m1 .)
+token=$(bash "${BASH_SOURCE[0]%"${BASH_SOURCE[0]##*/}"}../lib/himmel-secrets" get --bridge TELEGRAM_BOT_TOKEN)
+token=${token#*=}
 if [ "$rc" -ne 0 ]; then kind=recover-failed; else kind=recover-ok; fi
 sent=0
 bridge_timeout=${HIMMEL_RECOVER_BRIDGE_TIMEOUT:-30}
@@ -128,7 +128,7 @@ case $bridge_timeout in ''|*[!0-9]*) bridge_timeout=30 ;; esac
 if [ "${#bridge_timeout}" -gt 2 ] || [ "$((10#$bridge_timeout))" -lt 1 ] || [ "$((10#$bridge_timeout))" -gt 30 ]; then bridge_timeout=30; fi
 [ -d "$HOME/.bun/bin" ] && case ":$PATH:" in *":$HOME/.bun/bin:"*) ;; *) PATH="$PATH:$HOME/.bun/bin" ;; esac
 if [ -n "$chat" ] && [ "$bridge" = up ] && command -v bun >/dev/null 2>&1 \
-    && timeout -k 5 "$bridge_timeout" bun "$m_repo/scripts/telegram/chief-route.ts" reply --kind "$kind" "$chat" "$status" >/dev/null 2>&1; then # gnu-ok: Linux only # prim-ok: a user-side Linux unit, sources no libs
+    && timeout -k 5 "$bridge_timeout" bun "$m_repo/scripts/telegram/chief-route.ts" reply --kind "$kind" "$chat" "$status" >/dev/null 2>&1; then # gnu-ok: Linux only
     sent=1
 fi
 if [ "$sent" = 1 ]; then :

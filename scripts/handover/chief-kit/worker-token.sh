@@ -76,7 +76,7 @@ esac
 
 command -v jq >/dev/null 2>&1 || die 6 "jq is required"
 command -v python3 >/dev/null 2>&1 || die 6 "python3 is required"
-command -v himmel_flock >/dev/null 2>&1 || die 6 "flock is required"  # prim-ok: presence check for the Linux-only kit's lock below
+command -v himmel_flock >/dev/null 2>&1 || die 6 "flock is required"
 
 stem="${doc##*/}"; stem="${stem%.md}"
 [ -n "$stem" ] || usage
@@ -128,7 +128,7 @@ except OSError as e:
 rec_io() { python3 -I -c "$REC_IO" "$@"; }
 rec_io lock "$rec.lock" || die 6 "cannot open $rec.lock"
 exec 9<"$rec.lock" || die 6 "cannot open $rec.lock"
-himmel_flock -w 60 9 || die 6 "cannot lock $rec.lock"  # prim-ok: one lock spans each read, decide and append
+himmel_flock -w 60 9 || die 6 "cannot lock $rec.lock"
 
 key_id() {
     local h
