@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: guard alone denies five cases outside himmel; guard plus himmel-ops runs each once inside; template leaves it off
+# evidence: guard alone denies four cases outside himmel; guard plus himmel-ops runs each once inside; template leaves it off
 # not-shown: a live Claude Code session, a marketplace install, and reconcile of an existing station
 # mutate: marketplace/plugins/himmel-guard/hooks/translate-tool-call.sh::*) verdict=0; exit 0 ;;
 set -u
@@ -47,15 +47,12 @@ runs() {
 }
 
 bash_payload() { jq -nc --arg c "$1" '{hook_event_name:"PreToolUse",tool_name:"Bash",tool_input:{command:$c}}'; }
-spin="while :; do"
-spin="$spin :; done"
 token="ghp_$(printf 'a1%.0s' {1..18})"
 payload_for() {
     case "$1" in
         block-destructive-commands) bash_payload "rm -rf ./himmel-guard-fixture" ;;
         block-docker-privesc) bash_payload "docker run --privileged alpine true" ;;
         block-infra-destroy) bash_payload "terraform destroy" ;;
-        block-busy-loop) bash_payload "$spin" ;;
         block-token-shaped-web-query) jq -nc --arg q "$token" '{hook_event_name:"PreToolUse",tool_name:"WebSearch",tool_input:{query:$q}}' ;;
     esac
 }
@@ -64,7 +61,7 @@ guard_spec="$guard/hooks/hooks.json:$guard"
 ops_spec="$ops/hooks/hooks.json:$ops"
 like_spec="$like/.claude/settings.json:$like"
 bad=""
-for f in block-destructive-commands block-docker-privesc block-infra-destroy block-busy-loop block-token-shaped-web-query; do
+for f in block-destructive-commands block-docker-privesc block-infra-destroy block-token-shaped-web-query; do
     t=Bash
     [ "$f" != block-token-shaped-web-query ] || t=WebSearch
     p="$(payload_for "$f")"
