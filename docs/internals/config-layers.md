@@ -97,11 +97,11 @@ never the project file. Outside a git repo there is no project file.
 
 - **Behaviour keys**: the project file serves project-scope keys only:
   `CR_PROFILE`, `CR_CLAUDE_AGENTS`, `CODERABBIT`, `TICKET_ID_REQUIRED`, `TICKET_ID_PATTERN`,
-  `TICKET_ID_EXEMPT_AUTHORS`, `TRACKER`, `CONVENTIONAL_COMMITS`, `JIRA_PROJECT_KEY`, `JIRA_PROJECTS`
-  `HIMMEL_MINERVA_GATE` and `HIMMEL_DOC_FRESHNESS`. They beat `himmel.conf.local` and
+  `TICKET_ID_EXEMPT_AUTHORS`, `TRACKER`, `CONVENTIONAL_COMMITS`, `JIRA_PROJECT_KEY`,
+  `JIRA_PROJECTS`, `JIRA_BASE_URL`, `JIRA_EMAIL`, `HIMMEL_MINERVA_GATE` and `HIMMEL_DOC_FRESHNESS`. They beat `himmel.conf.local` and
   `himmel.conf`; the process environment still beats the project file.
   Station-scope keys (`HANDOVER_DIR`, `LUNA_VAULT_PATH`, `USER_SLUG`,
-  `JIRA_EMAIL`, the org and account ids, `HIMMEL_UPDATE_AUTOSTASH`, the
+  the org and account ids, `HIMMEL_UPDATE_AUTOSTASH`, the
   initiative and AFK keys) are never read from it, even when `himmel.conf`
   does not set them, so a committed file cannot move where a station keeps
   its state.
@@ -310,6 +310,7 @@ file whose quoted value does not close on its line is refused) and `export-env <
 (writes the keyring's himmel items to a new 0600 dotenv file), and `restore KEY`
 (brings back the value the last store replaced; a kept value is removed after 7
 days by the next `put`, `put-if-absent`, `import-env`, `restore` or `status`).
+`connect` and `sync` belong to a password vault as the store: [secrets.md](secrets.md#a-password-vault-as-the-home-of-your-keys).
 `block-read-secrets.sh` refuses an agent's direct `get`, `put`, `import-env`,
 `restore` and `export-env` commands and direct keyring reads. That is not a full
 barrier: an agent can still reach `get` by sourcing the script
@@ -506,7 +507,10 @@ station config. A git-tracked `.env` serves neither chat id. `JIRA_BASE_URL`
 is a trusted credential destination: non-empty process env wins, then station
 `himmel.conf.local`, the selected station profile, `himmel.conf`, and the
 legacy `.env` as a one-release fallback. `HIMMEL_CONFIG_DIR`
-overrides the station config directory. Project config cannot choose this URL.
+overrides the station config directory. A project can name an address of its own, but
+it cannot choose where a saved key goes: none of the computer and none of the environment
+is used with it, only a key saved for this project and this address
+([how](jira-plugin.md)).
 Migration and the setup wizard move it into config; after verifying that Jira
 works, remove its legacy `.env` line to clear C74's warning.
 

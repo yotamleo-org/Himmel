@@ -95,14 +95,14 @@ into. What it changes, and what still holds:
 - `HIMMEL_FLEET_CAP` stops no start, managed fleet or not, and a fleet's target may be
   set above it. The fleet's own target, a cap of 0, a paused fleet and every lock hold.
 - 100 percent of the current account refuses, also in an old reading until its reset
-  has passed, and whatever ceiling is set, so no launch starts on extra usage.
+  has passed, and whatever ceiling is set, so no launch starts on extra usage. Claude rounds
+  its figure up: where the exact one is still below 100, the stored reading says 99.
 - `CADENCE_USAGE_MAX_PCT` set by hand below 100 stops no launch, on either window, and
   `LANE_FUNDED_MAX_PCT` below 100 stops no Claude lane and holds no dispatch on the
   board. The launch check, the router and the lane status each say in one output line
   that the opt-out wins.
-- A cooldown in `provider-health.json` holds until its time. It is written by hand when
-  a provider fails and names no account, so a switch cannot tell that it is over;
-  delete the entry to end it.
+- A cooldown in `provider-health.json` that names an account ends at the switch. One that
+  names none holds until its time; delete the entry to end it.
 
 Plain `set` replaces it with a one-window weekly budget override;
 `clear` disables it. Agents must never run either form of `set`.

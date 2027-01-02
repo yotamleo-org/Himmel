@@ -1069,7 +1069,7 @@ cmd_run() {
     exec {fd}>"$(dirname "$BOAT_STATE")/boat-run-$RUN_ID.lock" || die 2 "run lock"
     himmel_flock -n "$fd" || die 2 "run lock"
     RUN="$(jq -cn --arg r "$RUN_ID" --arg p "$PLAN" --arg a "$BOAT_ACCOUNT" --arg k "$KEY_ID" --arg s "$KEY_SHA" --arg o "$opt" \
-        --argjson d $((BOAT_NOW + cap)) --argjson surv "$(boat_gate_latest oc4 "$(boat_plan_filter "$PLAN")" | jq '.cleanup_survives_withdrawal == true')" \
+        --argjson d $((BOAT_NOW + cap)) --argjson surv "$(boat_gate_latest oc4 "of_plan(\"$PLAN\")" | jq '.cleanup_survives_withdrawal == true')" \
         '{run_id: $r, plan: $p, account_id: $a, key_id: $k, cap_deadline: $d, opt_in: $o, entries: [],
           grant: {account_id: $a, run_id: $r, plan: $p, key_sha256: $s, cleanup_survives_withdrawal: $surv}}')"
     save_run

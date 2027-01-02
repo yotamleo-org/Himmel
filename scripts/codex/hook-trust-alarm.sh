@@ -12,7 +12,7 @@ command -v "$bin" >/dev/null 2>&1 || exit 0
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)" || exit 0
 root="${CLAUDE_PROJECT_DIR:-}"
 [ -n "$root" ] || root="$(cd "$here/../.." && pwd)" || exit 0
-common="$(git -C "$root" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || common="" # swallow-ok: a tarball install has no git; its own root is the checkout
+common="$(git -C "$root" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || common=""
 case "$common" in
     */.git) root="${common%/.git}" ;;
     ?*) if top="$(git -C "$root" rev-parse --show-toplevel 2>/dev/null)"; then root="$top"; fi ;;

@@ -33,7 +33,7 @@ done
 
 if [ -z "$base" ]; then
   # shellcheck disable=SC1091  # path resolved from this script's own directory
-  _db="$(. "$HERE/../guardrails/lib.sh" 2>/dev/null && default_branch 2>/dev/null)" || _db=""  # swallow-ok: no resolvable default branch falls back to main, the repo's default
+  _db="$(. "$HERE/../guardrails/lib.sh" 2>/dev/null && default_branch 2>/dev/null)" || _db=""
   base="origin/${_db:-main}"
 fi
 

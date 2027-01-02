@@ -20,6 +20,8 @@ const RAW_FILES = [
   ...fs.readdirSync(path.join(DOCS, 'setup/profiles')).filter((f) => f.endsWith('.json')).map((f) => `setup/profiles/${f}`),
 ];
 
+const PICTURES = fs.readdirSync(path.join(DOCS, 'assets')).filter((f) => /^architecture-.*\.png$/.test(f));
+
 const copyPassthrough = {
   name: 'copy-passthrough',
   hooks: {
@@ -29,6 +31,9 @@ const copyPassthrough = {
         fs.mkdirSync(path.dirname(out), { recursive: true });
         fs.copyFileSync(path.join(DOCS, rel), out);
       }
+      const pictures = path.join(fileURLToPath(dir), 'architecture/assets');
+      fs.mkdirSync(pictures, { recursive: true });
+      for (const f of PICTURES) fs.copyFileSync(path.join(DOCS, 'assets', f), path.join(pictures, f));
     },
   },
 };

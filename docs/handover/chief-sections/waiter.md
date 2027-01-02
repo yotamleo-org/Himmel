@@ -230,15 +230,15 @@ Retained wake rows/blocks still govern replay and `GAP` reconciliation.
     `usage-preflight.sh` verdict word. `board=` is in no key: it never wakes a chief. Heartbeat, procs, fill, fleet, gql and
     orphans never wake (`capacity=` wakes only through `WAKE underfilled`). An idle chief therefore takes **zero** turns.
 
-    **`doctor <new ids>`**: the tick runs `himmel-doctor.sh`
-    about every 30 min (cached; `TICK_DOCTOR_TTL_MIN`, 0 = off) and reports the
+    **`doctor <new ids>`**: the tick reads the answers the last
+    doctor run saved (a full one once a day; `TICK_DOCTOR_TTL_MIN=0` = off) and reports the
     WARN/FAIL check ids as `doctor=<id,id>`. When that set gains an id it has not
     shown you, the waiter queues a `doctor <new ids>` line (just the new ones) that
     shows in the `look-only since last wake:` block of your next wake exit; it does
     not wake you by itself (`HOUSEKEEPING_DIGEST_SECS=0` restores `WAKE doctor`). An
     unchanged or shrinking set queues nothing, an id that leaves and comes back is new
     again, and an id that left `<inbox>.wait.doctor` before the block prints is not shown.
-    `doctor=?` (the doctor failed with nothing cached) keeps the saved set. A WARN
+    `doctor=?` (no full run for 26 hours or since the last update, or unreadable answers) keeps the saved set. A WARN
     usually means a real issue, so work each new id the turn it reaches you: **fix
     it, ticket it, or record a ruling** that it is acceptable. Never leave it
     unread because the next wake will not repeat it. A FAIL waits for your next wake
@@ -669,7 +669,8 @@ Retained wake rows/blocks still govern replay and `GAP` reconciliation.
     means `gen-briefs.py` wrote a brief whose Writes project past a size band (`estimate`) or took a
     `bulk: mechanical` one (`bulk`), or `worker-pr-open.sh` measured a real PR past the hard or CodeRabbit
     band (`real`; `refuse` is an old row). The detail starts `band=<band> ref=<branch>`, and a row for the same
-    kind, key, label, band and branch is written once. Each new row shows once (`<inbox>.wait.size` holds the
+    kind, key, label, band and branch is written once. `rows=unread` means the list itself cannot be read, and it comes
+    once until it can be read again. Each new row shows once (`<inbox>.wait.size` holds the
     total shown, and a waiter's first sample on a new inbox is a silent baseline). Nothing is refused: every
     size case is yours. Split the ticket or the PR, or keep it whole and sign `size-override.sh record`.
 
