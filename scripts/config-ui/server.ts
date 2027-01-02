@@ -23,6 +23,7 @@ import { acquireLock, groupAlive, lockLive, runChild, type Busy, type Lock } fro
 import { readFreshness, recordUiBuild } from "./freshness";
 import { readBank, readDesk, readMode, readMonitoring, readPromptCache, readStateHealth } from "./health-sources";
 import { readRagEvalRows } from "./rag-eval";
+import { createMask } from "./mask";
 import { readQuota } from "./quota-sources";
 import { givenPaths, isProtected, loadFeed, readProjects, saveFeed, summarize, wholeFeed } from "./projects";
 import { appendAudit } from "./audit";
@@ -321,10 +322,19 @@ export function stationRoot(checkout: string): string {
   const common = gitCommonDir(checkout);
   return common && basename(common) === ".git" ? dirname(common) : checkout;
 }
-function gitCommonDir(checkout: string, env: Env = withoutGitEnv(process.env)): string {
+function askCommonDir(checkout: string, env: Env = withoutGitEnv(process.env)): string {
   try {
     return execFileSync("git", ["-C", checkout, "rev-parse", "--path-format=absolute", "--git-common-dir"], { encoding: "utf8", timeout: 5000, stdio: ["ignore", "pipe", "ignore"], env }).trim();
   } catch { return ""; }
+}
+const commonDirs = new Map<string, string>();
+/** Git is asked once for each checkout: where a checkout belongs does not change while it stands. */
+function gitCommonDir(checkout: string): string {
+  const known = commonDirs.get(checkout);
+  if (known && existsSync(known)) return known;
+  const found = askCommonDir(checkout);
+  if (found) commonDirs.set(checkout, found);
+  return found;
 }
 function withoutGitEnv<T extends Record<string, string | undefined>>(env: T) {
   const { GIT_DIR, GIT_WORK_TREE, GIT_INDEX_FILE, GIT_COMMON_DIR, ...rest } = env;
@@ -713,13 +723,13 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
   const projectsNow = () => readProjects(env, here);
   /** The key tool keeps a project's keys under the checkout that git names, so that has to be this folder. */
   const isItself = (path: string): boolean => {
-    try { return realpathSync(path) === path && realpathSync(dirname(gitCommonDir(path, setupOpts.env))) === path; } catch { return false; }
+    try { return realpathSync(path) === path && realpathSync(dirname(askCommonDir(path, setupOpts.env))) === path; } catch { return false; }
   };
   /** Only a certain answer counts: a folder that cannot be read, or a git that fails, makes no key a lost one. */
   const isGone = (path: string): boolean => {
     try { if (realpathSync(path) !== path) return true; lstatSync(join(path, ".git")); }
     catch (e) { return ["ENOENT", "ENOTDIR"].includes((e as NodeJS.ErrnoException).code ?? ""); }
-    const common = gitCommonDir(path, setupOpts.env);
+    const common = askCommonDir(path, setupOpts.env);
     try { return common !== "" && realpathSync(dirname(common)) !== path; } catch { return false; }
   };
   type FeedRun = {
@@ -834,9 +844,9 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
     try { return JSON.stringify(redactDeep(JSON.parse(body), { literals })); } catch { return String(redactDeep(body, { literals })); }
   };
   const feedBody = (body: string) => new Response(maskFeed(body), { headers: { "content-type": "application/json", "cache-control": "no-store" } });
+  const maskedText = createMask(() => seen.size, (v) => redact(v, { literals: secretLiterals(), idKey: true }) as string);
   const maskLiterals = (body: string, stream = false): string => {
-    const o = { literals: secretLiterals(), idKey: true }, done = new Map<string, string>();
-    const text = (v: string) => done.get(v) ?? done.set(v, redact(v, o) as string).get(v)!;
+    const o = { literals: secretLiterals(), idKey: true }, text = stream ? (v: string) => redact(v, o) as string : maskedText;
     const deep = (v: unknown): unknown => typeof v === "string" ? text(v) : Array.isArray(v) ? v.map(deep) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, deep(x)])) : v;
     const one = (s: string): string => { try { return JSON.stringify(deep(JSON.parse(s))); } catch { return redact(s, o); } };
     return stream && /^(data: |: )/.test(body) ? body.split("\n").map((l) => l.startsWith("data: ") ? `data: ${one(l.slice(6))}` : l).join("\n") : one(body);
