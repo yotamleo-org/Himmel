@@ -279,15 +279,21 @@ export function emptyNote(model, ui, go) {
 const WAITS = {
   "todo/design": { text: "A design", said: true }, "agent/building": { text: "The agent", said: true }, "review/open": { text: "A reviewer", said: true },
   "review/conflict": { text: "A fix", said: true }, "checks/running": { text: "CI", said: true }, "checks/failing": { text: "A fix", said: true },
-  "go/green": { text: "The chief’s go" }, "go/queue": { text: "Its turn", said: true },
+  "checks/unknown": { text: "GitHub’s answer", said: true }, "go/green": { text: "The chief’s go" }, "go/queue": { text: "Its turn", said: true },
   "todo/sign": { text: "You", said: true }, "todo/locked": { text: "Another agent", said: true }, "todo/proof": { text: "The proof agent", said: true },
   "todo/decide": { text: "The chief" }, "agent/blocked": { text: "The chief" }, "checks/parked": { text: "The chief" }, "go/signed": { text: "The merge" },
+};
+/** Nobody has the ticket yet: the step says so itself, the column says who or what it takes. */
+const FREE = {
+  "todo/backlog": { text: "A place in the work", said: true }, "todo/signed": { text: "A free agent", said: true }, "todo/ready": { text: "A free agent", said: true },
+  "todo/part": { text: "An agent for the next part", said: true }, "todo/last": { text: "An agent for the last part", said: true },
+  "todo/waits": { text: "Reason not known", note: true }, "todo/held": { text: "Reason not known", note: true },
 };
 function waitOf(model, t) {
   const open = openBlockers(model, t);
   if (open.length && stageOf(t.step) === "todo") return { open };
   if (["todo/waits", "todo/held"].includes(t.step) && t.note) return { text: t.note, note: true };
-  return WAITS[t.step] ?? { text: t.owed > 0 ? "A proof" : "" };
+  return WAITS[t.step] ?? (t.owed > 0 ? { text: "A proof" } : FREE[t.step] ?? { text: "" });
 }
 function waitingOn(model, t, go) {
   const { open, text } = waitOf(model, t), cell = make("span", "w21-won");
@@ -579,7 +585,7 @@ function stepCells(model, ui, go, s, c, unread) {
       col.append(one);
     }
   }
-  if (s.id === "done" && (c.owed || ui.owed)) col.append(cell("done/owed", fmt(c.owed), "Proof still owed", !!ui.owed, () => go({ owed: ui.owed ? "" : "1" }), "A proof is still owed. Each of these tickets is also counted in its own step.", " w21-off"));
+  if (s.id === "done" && (c.owed || ui.owed)) col.append(cell("done/owed", fmt(c.owed), model.owedLabel, !!ui.owed, () => go({ owed: ui.owed ? "" : "1" }), meaning(model, "done/owed"), " w21-off"));
   return col;
 }
 

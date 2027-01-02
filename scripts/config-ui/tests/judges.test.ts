@@ -61,7 +61,7 @@ test("each column shows only the latest answers with a more button for the rest"
 });
 
 test("the page says why it has nothing to show", () => {
-  expect(renderJudges({ state: "absent" }, view())).toContain("no paper table yet");
+  expect(renderJudges({ state: "absent" }, view())).toContain("No judge has handed in an answer on this computer yet.");
   expect(renderJudges({ state: "ok", papers: [] }, view())).toContain("No paper is in the database yet.");
   expect(renderJudges(null, view({ err: true }))).toContain("could not be read");
 });

@@ -32,6 +32,7 @@ import { readCostAsync } from "./cost";
 import { chiefPresent, layersOf } from "./layers";
 import { readChecks } from "./checks";
 import { readSoaks, spawnStateCli } from "./soaks";
+import { machinesReader } from "./machines";
 import { Database } from "bun:sqlite";
 import { judgesFilesStamp, judgesT3Stamp, readFaults, readJudgePaper, readJudges, spawnJudges, type JudgesRead } from "./judges";
 import { judgesDbFile, stateDbJudgesWatermark } from "../state/verdicts.mjs";
@@ -102,13 +103,16 @@ const STATIC: Record<string, [string, string]> = {
   "/status-ticket.js": ["status-ticket.js", "application/javascript; charset=utf-8"],
   "/status-items.js": ["status-items.js", "application/javascript; charset=utf-8"],
   "/status-now.js": ["status-now.js", "application/javascript; charset=utf-8"],
+  "/status-phases.js": ["status-phases.js", "application/javascript; charset=utf-8"],
   "/status-dropped.js": ["status-dropped.js", "application/javascript; charset=utf-8"],
   "/status-alerts.js": ["status-alerts.js", "application/javascript; charset=utf-8"],
   "/status-start.js": ["status-start.js", "application/javascript; charset=utf-8"],
   "/status-notes.js": ["status-notes.js", "application/javascript; charset=utf-8"],
+  "/status-machines.js": ["status-machines.js", "application/javascript; charset=utf-8"],
   "/status-live.js": ["status-live.js", "application/javascript; charset=utf-8"],
   "/status-waves.js": ["status-waves.js", "application/javascript; charset=utf-8"],
   "/status-workflow.js": ["status-workflow.js", "application/javascript; charset=utf-8"],
+  "/status-gates.js": ["status-gates.js", "application/javascript; charset=utf-8"],
   "/status-flow-list.js": ["status-flow-list.js", "application/javascript; charset=utf-8"],
   "/status.css": ["status.css", "text/css; charset=utf-8"],
   "/status-flow.css": ["status-flow.css", "text/css; charset=utf-8"],
@@ -355,6 +359,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
   const projectRoot = opts.projectRoot ?? process.cwd();
   const trackerRoot = opts.projectRoot ?? opts.root ?? process.cwd();
   const senv = () => settingsEnv(stationRoot(trackerRoot), env);
+  const machines = machinesReader(env, root, now);
   const setupOpts = { env, home: env.HOME || homedir(), himmelRoot: root, projectRoot };
   const himmelctl = himmelctlBin(env);
   const stateDir = join(env.HOME || homedir(), ".himmel", "state", "config-ui");
@@ -1073,6 +1078,10 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
       if (path === "/api/layers") {
         if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
         return json(layersOf(env));
+      }
+      if (path === "/api/machines") {
+        if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
+        return json(redactOut(await machines()));
       }
       if (path === "/api/checks") {
         if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
