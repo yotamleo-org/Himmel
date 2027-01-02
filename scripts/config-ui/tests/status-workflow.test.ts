@@ -104,8 +104,8 @@ test("the one chart draws today's 10 main-line states and 6 side ways, and nothi
   const root = draw();
   const ids = svgNodes(root).map((e) => e.dataset.id);
   expect(ids).toEqual([
-    "backlog", "ready", "build", "upload", "checks", "review", "passed", "queue", "merged", "full-ci",
-    "hold", "operator", "red-check", "finding", "conflict", "red-main",
+    "backlog", "ready", "build", "review", "upload", "checks", "passed", "queue", "merged", "full-ci",
+    "hold", "finding", "operator", "red-check", "conflict", "red-main",
   ]);
   expect(root.all().filter((e) => e.tag === "svg")).toHaveLength(1);
   expect(root.textContent).not.toMatch(/\bsignature|signed|go signed|waiting for go|checklist|review limit|limit reached|desk|verdict|paper|critic|merge queue|auto-merge/i);
@@ -118,7 +118,7 @@ test("there is no second row of tabs: the seven short steps stand on the chart, 
   expect(svgNodes(root)).toHaveLength(16);
   expect(root.all().filter((e) => e.tag === "button").map((e) => e.textContent.trim()).filter((t) => /^(Whole chain|Main line|By short step|How built)$/.test(t))).toEqual([]);
   const chart = root.all().find((e) => e.tag === "svg")!;
-  expect(chart.byClass("w21-st").map((e) => e.dataset.stage)).toEqual(["todo", "agent", "review", "checks", "built", "go", "done"]);
+  expect(chart.byClass("w21-st").map((e) => e.dataset.stage)).toEqual(["todo", "agent", "built", "review", "checks", "go", "done"]);
   expect(root.byClass("w21-st")).toHaveLength(7);
   const detail = root.byClass("w21-spop")[0].textContent;
   expect(detail).toContain("Who does it: Worker");
@@ -133,7 +133,7 @@ test("the arrow to a side way leaves the box of the step that the list names for
   const root = draw(), side = STATES.filter((s) => s.col === 1);
   const top = (id: string) => Number(/,([\d.]+)\)/.exec(nodeById(root, id)!.attrs.get("transform")!)![1]);
   const height = Number(nodeById(root, "checks")!.all().find((e) => e.tag === "rect")!.attrs.get("height"));
-  expect(side.map((s) => s.id)).toEqual(["hold", "operator", "red-check", "finding", "conflict", "red-main"]);
+  expect(side.map((s) => s.id)).toEqual(["hold", "finding", "operator", "red-check", "conflict", "red-main"]);
   for (const s of side) {
     const path = root.all().find((e) => e.dataset.way === s.id)!.all().find((e) => e.tag === "path")!, y = Number(/^M[\d.]+,([\d.]+)/.exec(path.attrs.get("d")!)![1]);
     const from = STATES.filter((m) => m.col === 0).find((m) => y >= top(m.id) && y <= top(m.id) + height);
@@ -638,7 +638,7 @@ const gateCells = (root: El, id: string) => gateRow(root, id).byClass("w21-gv").
 test("the seven quality gates stand above the chart, and a number nobody measures is not made up", () => {
   const root = draw();
   expect(root.all().filter((e) => e.dataset.gate).map((e) => e.querySelector("button")!.textContent)).toEqual([
-    "Lint and secret scan", "Proof", "GitHub checks", "Code review", "Judge", "Security review", "Merge",
+    "Lint and secret scan", "Proof", "Code review", "Judge", "Security review", "GitHub checks", "Merge",
   ]);
   for (const id of ["small", "proof", "checks", "review", "judge", "security", "merge"]) {
     expect([id, ...gateCells(root, id).slice(1, 3)]).toEqual([id, "How long no number yet", "Failed no number yet"]);
@@ -649,7 +649,7 @@ test("the seven quality gates stand above the chart, and a number nobody measure
 
 test("the GitHub checks show their measured time and how many pushes failed", () => {
   const root = draw({ prChecks: { pushes: 40, failed: 10, minutes: 7, within: 12 } });
-  expect(gateCells(root, "checks").slice(1, 3)).toEqual(["How long 7 min nine of ten within 12", "Failed 25 of 100 10 of the last 40 pushes"]);
+  expect(gateCells(root, "checks").slice(1, 3)).toEqual(["How long 7 min nine of ten within 12 min", "Failed 25 of 100 10 of the last 40 pushes"]);
   expect(gateRow(root, "checks").byClass("w21-gbar")[0].querySelector("i")!.styles.width).toBe("25%");
   expect(gateCells(root, "merge")[2]).toBe("Failed no number yet");
 });
@@ -660,10 +660,19 @@ test("what waits at a gate is what stands in the chart, and an unread source is 
   ];
   const root = draw({ openPullRequests });
   expect(gateCells(root, "checks")[3]).toBe("Waiting now 2 running, 1 more is red");
-  expect(gateCells(root, "review")[3]).toStartWith("Waiting now 1 green and not handed in.");
+  expect(gateCells(root, "review")[3]).toBe("Waiting now 1 being reviewed");
   expect(gateCells(root, "merge")[3]).toBe("Waiting now 1 handed in");
   const unread = draw({ openPullRequests: null, sources: { ...fixture.model.sources, github: { state: "reading", at: null, stale: false } } });
-  for (const id of ["checks", "review", "merge"]) expect(gateCells(unread, id)[3]).toBe("Waiting now – The open pull requests are still being read.");
+  for (const id of ["checks", "merge"]) expect(gateCells(unread, id)[3]).toBe("Waiting now – The open pull requests are still being read.");
+  const noSessions = draw({ sources: { ...fixture.model.sources, t3: { state: "error", at: null, stale: false } } });
+  expect(gateCells(noSessions, "review")[3]).toBe("Waiting now – Live sessions cannot be read here.");
+});
+
+test("a gate that writes its answers shows its time and how often it failed, and one without an answer shows no number", () => {
+  const root = draw({ gateRuns: { small: { runs: 20, failed: 5, middle: 45, within: 130 }, proof: { runs: 1, failed: 0, middle: 240, within: 240 } } });
+  expect(gateCells(root, "small").slice(1, 3)).toEqual(["How long 45 s nine of ten within 2 min", "Failed 25 of 100 5 of 20 runs in 7 days"]);
+  expect(gateCells(root, "proof").slice(1, 3)).toEqual(["How long 4 min nine of ten within 4 min", "Failed 0 of 100 0 of 1 run in 7 days"]);
+  expect(gateCells(root, "judge").slice(1, 3)).toEqual(["How long no number yet", "Failed no number yet"]);
 });
 
 test("a gate opens its box in the chart, and the box is brought into view", () => {
