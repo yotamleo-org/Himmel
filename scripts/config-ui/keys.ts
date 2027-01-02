@@ -83,7 +83,7 @@ function keep(file: string, name: string, result: Tested | null): void {
 /** After a save the old result says nothing about the new key. */
 export const forgetTest = (o: { results: string }, name: string): void => { if (results(o.results)[name]) keep(o.results, name, null); };
 
-const PLACES: Record<string, string> = { env: "environment", credentials: "environment", "live-env": "environment", dotenv: "file", store: "file" };
+const PLACES: Record<string, string> = { env: "environment", credentials: "environment", "live-env": "environment", dotenv: "file", store: "file", op: "1password" };
 
 export async function keyList(o: KeyOpts): Promise<Record<string, unknown>> {
   const ctx = ctxOf(o), chosen = (inspectFull().raw as { keys?: { store?: string } })?.keys?.store ?? "keyring";
@@ -108,7 +108,8 @@ export async function keyList(o: KeyOpts): Promise<Record<string, unknown>> {
 
 async function askService(k: Key, o: KeyOpts): Promise<Found> {
   if (k.name === "FIRECRAWL_API_KEY" && (await keyLayers(o.himmelRoot, ["FIRECRAWL_BASE_URL"], o.env)).layers.FIRECRAWL_BASE_URL !== "unset") return "server";
-  const held = await (inBridge(k) ? bridgeKeysAsync([k.name], o.env) : resolveSecretsAsync(o.himmelRoot, [k.name, ...(k.with ?? [])], o.env)) as Record<string, string>;
+  const given = o.env[k.name];
+  const held = await (inBridge(k) ? (given ? { [k.name]: given } : bridgeKeysAsync([k.name], o.env)) : resolveSecretsAsync(o.himmelRoot, [k.name, ...(k.with ?? [])], o.env)) as Record<string, string>;
   const key = held[k.name];
   if (!key) return "unread";
   if (!store.validate(k.name, key).ok) return "shape";

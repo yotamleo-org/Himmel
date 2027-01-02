@@ -1,6 +1,6 @@
 // Promise: GET /api/keys and POST /api/keys/test: every key is listed with where it is kept and whether it works, a test asks only the key's own service, and no answer or file holds a value.
 import { test, expect, beforeEach, afterEach, setDefaultTimeout } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { startServer } from "../server";
@@ -70,6 +70,25 @@ test("a key that is kept in the chosen vault is listed there, and a locked keyri
   writeFileSync(join(dir, "keyring.tsv.locked"), "");
   const shut = (await b.list()).doc;
   expect([shut.storeState, row(shut, "OPENAI_API_KEY").there]).toEqual(["locked", null]);
+});
+
+test("a key that is only named here and lies in 1Password is listed there", async () => {
+  const op = join(dir, "op");
+  writeFileSync(op, "#!/bin/sh\nprintf openai-value\n");
+  chmodSync(op, 0o755);
+  stop?.();
+  b = await boot({ HIMMEL_SECRETS_OP: "on", OP_BIN: op, OPENAI_API_KEY: "op://Himmel/openai/key" });
+  expect(row((await b.list()).doc, "OPENAI_API_KEY")).toMatchObject({ there: true, kept: "1password" });
+});
+
+test("the bot's key that the environment gives is the one that is tested", async () => {
+  hold("TELEGRAM_BRIDGE_BOT_TOKEN", BOT);
+  stop?.();
+  const given = `87654321:${"g".repeat(35)}`;
+  b = await boot({ TELEGRAM_BOT_TOKEN: given });
+  expect(row((await b.list()).doc, "TELEGRAM_BOT_TOKEN")).toMatchObject({ kept: "environment", canTest: true });
+  expect((await b.check("TELEGRAM_BOT_TOKEN")).works).toBe("yes");
+  expect(calls.map((c) => c.url)).toEqual([`https://api.telegram.org/bot${given}/getMe`]);
 });
 
 test("a test asks the key's own service once a minute, and the list remembers only the result", async () => {
