@@ -54,9 +54,23 @@ cadence_oauth_token_lines() {
     printf '%s\n' 'fi'
 }
 
+cadence_driftfix_idle() {
+    local tab drift="" resync=""
+    tab="$("${DRIFTFIX_CRONTAB:-crontab}" -l 2>&1)" || case "$tab" in *"no crontab for"*) tab="" ;; *) return 0 ;; esac
+    tab="$(sed '/^[[:space:]]*#/d' <<< "$tab")"
+    case "$tab" in *"# HIMMEL-DriftFix"*) drift=1 ;; esac
+    case "$tab" in *"# HIMMEL-ForkResync"*) resync=1 ;; esac
+    case "$drift:$resync" in
+        1:) printf 'fork-resync' ;;
+        :1) printf 'drift-fix' ;;
+        :) printf 'drift-fix fork-resync' ;;
+    esac
+}
+
 cadence_runner_stamp() {
-    local dir="$1" name f ver min=""
+    local dir="$1" skip="${2:-}" name f ver min=""
     for name in $CADENCE_RUNNER_BASENAMES; do
+        case " $skip " in *" $name "*) continue ;; esac
         f="$dir/$name.sh"
         [ -f "$f" ] || continue
         ver="$(grep -oE "${CADENCE_FORMAT_MARKER}[[:space:]]*[0-9]+" "$f" 2>/dev/null \

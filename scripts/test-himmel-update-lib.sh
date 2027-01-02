@@ -213,9 +213,21 @@ printf '#!/bin/sh\necho "17 * * * * /x/q.sh # HIMMEL-Qmd-Reindex"\n' > "$tmp/rr-
 : > "$rr/arm.log"
 out=$(QMD_CADENCE_CRONTAB="$tmp/rr-crons/crontab-hourly" PIPELINE_BAT_DIR="$tmp/rr-none" HIMMEL_REARM_ROOT="$rr" QMD_CADENCE_BAT_DIR="$tmp/rr-qmd" \
   UPSTREAMWATCH_BAT_DIR="$tmp/rr-none" STEERING_CULL_RUNNER_DIR="$tmp/rr-none" report_cadence_stale apply 2>&1)
-check "qmd armed --hourly falls back to the nudge" "qmd-cadence runners are STALE" "$out"
-check "the nudge for an hourly qmd names the frequency flags" "hourly or --every-hours <N>" "$out"
-if [ ! -s "$rr/arm.log" ]; then echo "ok: hourly qmd is not re-armed at the daily default"; else echo "FAIL: hourly qmd re-armed"; cat "$rr/arm.log"; fail=1; fi
+check "an hourly qmd is re-armed hourly at its own minute" "luna/qmd-cadence arm --force --hourly --time 00:17" "$(cat "$rr/arm.log")"
+# shellcheck disable=SC2016  # the fixture runner's own text stays literal
+printf '#!/bin/sh\n# himmel-cadence-runner-format: 1\n( if [ "$(date +%%H)" = 11 ]; then a; else a --no-cleanup; fi )\n' > "$tmp/rr-qmd/qmd-reindex.sh"
+qmd_rearm() {
+  printf '#!/bin/sh\necho "%s /x/q.sh # HIMMEL-Qmd-Reindex"\n' "$1" > "$tmp/rr-crons/crontab-hourly"
+  : > "$rr/arm.log"
+  out=$(QMD_CADENCE_CRONTAB="$tmp/rr-crons/crontab-hourly" PIPELINE_BAT_DIR="$tmp/rr-none" HIMMEL_REARM_ROOT="$rr" QMD_CADENCE_BAT_DIR="$tmp/rr-qmd" \
+    UPSTREAMWATCH_BAT_DIR="$tmp/rr-none" STEERING_CULL_RUNNER_DIR="$tmp/rr-none" DRIFTFIX_BAT_DIR="$tmp/rr-none" report_cadence_stale apply 2>&1)
+}
+qmd_rearm '20 5-23/6 * * *'
+check "a qmd of every 6 hours is re-armed with its step and its full-run hour" "luna/qmd-cadence arm --force --every-hours 6 --time 11:20" "$(cat "$rr/arm.log")"
+qmd_rearm '20 5,11 * * *'
+check "a qmd schedule of the user's own falls back to the nudge" "qmd-cadence runners are STALE" "$out"
+check "the nudge for it names the frequency flags" "hourly or --every-hours <N>" "$out"
+if [ ! -s "$rr/arm.log" ]; then echo "ok: a schedule of the user's own is not re-armed"; else echo "FAIL: own qmd schedule re-armed"; cat "$rr/arm.log"; fail=1; fi
 printf '#!/bin/sh\ncat <<EOT\n45 01 * * * /x/f.sh # HIMMEL-Pipeline-FetchHealth\n00 09 * * 2 /x/h.sh # HIMMEL-Pipeline-Harvest\n08 08 * * * /x/s.sh # HIMMEL-Pipeline-Synthesize\n30 09 * * 3 /x/l.sh # HIMMEL-Pipeline-Health\nEOT\n' > "$tmp/rr-crons/crontab-weekly"; chmod +x "$tmp/rr-crons/crontab-weekly"
 : > "$rr/arm.log"
 out=$(PIPELINE_CRONTAB="$tmp/rr-crons/crontab-weekly" PIPELINE_BAT_DIR="$rrp" HIMMEL_REARM_ROOT="$rr" QMD_CADENCE_BAT_DIR="$tmp/rr-none" \
@@ -268,13 +280,22 @@ check "drift-fix re-armed with its own times and model" "upstreams/drift-fix-cad
 printf '#!/bin/sh\necho "# 15 06 * * * /x/d.sh # HIMMEL-DriftFix"\necho "09 08 * * * /x/r.sh # HIMMEL-ForkResync"\n' > "$tmp/rr-crons/crontab-drift"
 : > "$rr/arm.log"
 out=$(drift_env report_cadence_stale apply 2>&1)
-check "a commented drift-fix row leaves the stale runner for manual review" "drift-fix-cadence runners are STALE" "$out"
-if [ ! -s "$rr/arm.log" ]; then echo "ok: a disabled drift-fix stays off"; else echo "FAIL: drift-fix was re-armed despite the commented row"; fail=1; fi
+if [ -z "$out" ] && [ ! -s "$rr/arm.log" ]; then echo "ok: the old runner of a switched-off drift-fix is not called stale, and it stays off"; else echo "FAIL: switched-off drift-fix judged or armed: $out"; cat "$rr/arm.log"; fail=1; fi
+printf '#!/bin/sh\n# himmel-cadence-runner-format: 1\n    /bin/claude --model haiku do\\ it < /dev/null\n' > "$tmp/rr-drift/fork-resync.sh"
+cp "$tmp/rr-crons/crontab-drift" "$tmp/rr-crons/resync-only"
+printf '#!/bin/sh\nexit 0\n' > "$tmp/rr-crons/crontab-drift"
+out=$(drift_env report_cadence_stale check 2>&1; drift_env report_cadence_stale apply 2>&1)
+if [ -z "$out" ] && [ ! -s "$rr/arm.log" ]; then echo "ok: with both fork jobs switched off nothing is called stale and nothing is armed"; else echo "FAIL: both fork jobs off, judged or armed: $out"; cat "$rr/arm.log"; fail=1; fi
+cp "$tmp/rr-crons/resync-only" "$tmp/rr-crons/crontab-drift"
+out=$(drift_env report_cadence_stale check 2>&1)
+check "the hint for the one that runs leaves the other off" "drift-fix-cadence.sh arm --force .*--only fork-resync" "$out"
+out=$(drift_env report_cadence_stale apply 2>&1)
+check "only the fork job that is on is re-armed" "upstreams/drift-fix-cadence arm --force --only fork-resync --resync-time 08:09 --model haiku" "$(cat "$rr/arm.log")"
+rm -f "$tmp/rr-drift/fork-resync.sh"
 printf '#!/bin/sh\necho "15 06 * * * /x/d.sh # HIMMEL-DriftFix"\n' > "$tmp/rr-crons/crontab-drift"
 : > "$rr/arm.log"
 out=$(drift_env report_cadence_stale apply 2>&1)
-check "drift-fix with one entry missing falls back to the nudge" "drift-fix-cadence runners are STALE" "$out"
-if [ ! -s "$rr/arm.log" ]; then echo "ok: half-read drift-fix is not re-armed"; else echo "FAIL: drift-fix re-armed without both times"; cat "$rr/arm.log"; fail=1; fi
+check "a drift-fix without its partner is re-armed alone" "upstreams/drift-fix-cadence arm --force --only drift-fix --time 06:15 --model opus" "$(cat "$rr/arm.log")"
 printf '#!/bin/sh\n# himmel-cadence-runner-format: %s\n' "$CADENCE_RUNNER_FORMAT_VERSION" > "$tmp/rr-drift/drift-fix.sh"
 out=$(drift_env report_cadence_stale check 2>&1)
 if [ -z "$out" ]; then echo "ok: current drift-fix cadence → silent"; else echo "FAIL: current drift-fix cadence wrongly nudged"; printf '%s\n' "$out"; fail=1; fi

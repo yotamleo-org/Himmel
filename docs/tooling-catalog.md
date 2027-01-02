@@ -1366,7 +1366,8 @@ repair runs locally, not in CI.
   reads and runner restoration) is the
   part that is hard to get right and must not be copy-pasted. Flags (arm only):
   `--time HH:MM` (drift job, default 05:00), `--resync-time HH:MM` (default
-  05:30), `--model` (default sonnet), `--force`, `--dry-run`. Dedup-guarded;
+  05:30), `--model` (default sonnet), `--only drift-fix|fork-resync` (arm one
+  job and leave the other as it is), `--force`, `--dry-run`. Dedup-guarded;
   hermetic test `test-drift-fix-cadence.sh`. Arming is operator-invoked:
   `bash scripts/upstreams/drift-fix-cadence.sh arm`.
 

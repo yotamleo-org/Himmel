@@ -780,8 +780,37 @@ _time_only_rearm_args() {
     printf '%s\n' --force --time "${e% *}"
 }
 
+_qmd_rearm_args() {
+    local bin="${QMD_CADENCE_CRONTAB:-crontab}" ent m h dom mon dow rest full
+    _time_only_rearm_args "$bin" HIMMEL-Qmd-Reindex && return 0
+    ent=$("$bin" -l 2>/dev/null | grep -F -- "# HIMMEL-Qmd-Reindex" | head -1) || return 1
+    read -r m h dom mon dow rest <<<"$ent"
+    case "$m" in ''|*[!0-9]*) return 1 ;; esac
+    [ "$dom$mon$dow" = "***" ] || return 1
+    m=$(printf '%02d' "$((10#$m))")
+    if [ "$h" = "*" ]; then
+        printf '%s\n' --force --hourly --time "00:$m"
+        return 0
+    fi
+    [[ $h =~ ^[0-9]+-23/([0-9]+)$ ]] || return 1
+    full=$(_runner_flag_value "$1/qmd-reindex.sh" 's/.*date +%H)" = \([0-9][0-9]\) .*/\1/p') || return 1
+    printf '%s\n' --force --every-hours "${BASH_REMATCH[1]}" --time "$full:$m"
+}
+
 _driftfix_rearm_args() {
     local bin="${DRIFTFIX_CRONTAB:-crontab}" d r m
+    case "$(cadence_driftfix_idle)" in
+        drift-fix)
+            r=$(_cron_entry_time "$bin" HIMMEL-ForkResync) && [ "${r#* }" = "*" ] || return 1
+            m=$(_runner_flag_value "$1/fork-resync.sh" 's/.* --model \([^ ]*\) .*/\1/p') || return 1
+            printf '%s\n' --force --only fork-resync --resync-time "${r% *}" --model "$m"
+            return 0 ;;
+        fork-resync)
+            d=$(_cron_entry_time "$bin" HIMMEL-DriftFix) && [ "${d#* }" = "*" ] || return 1
+            m=$(_runner_flag_value "$1/drift-fix.sh" 's/.* --model \([^ ]*\) .*/\1/p') || return 1
+            printf '%s\n' --force --only drift-fix --time "${d% *}" --model "$m"
+            return 0 ;;
+    esac
     d=$(_cron_entry_time "$bin" HIMMEL-DriftFix) || return 1
     r=$(_cron_entry_time "$bin" HIMMEL-ForkResync) || return 1
     [ "${d#* }" = "*" ] && [ "${r#* }" = "*" ] || return 1
@@ -796,7 +825,7 @@ _cadence_rearm_args() {
         clip-relevance-cadence) return 1 ;;
         pipeline-cadence) _pipeline_rearm_args "$bat_dir" ;;
         drift-fix-cadence) _driftfix_rearm_args "$bat_dir" ;;
-        qmd-cadence) _time_only_rearm_args "${QMD_CADENCE_CRONTAB:-crontab}" HIMMEL-Qmd-Reindex ;;
+        qmd-cadence) _qmd_rearm_args "$bat_dir" ;;
         upstream-watch-cadence) _time_only_rearm_args "${UPSTREAMWATCH_CRONTAB:-crontab}" HIMMEL-UpstreamWatch ;;
         *) for f in $flags; do printf '%s\n' "$f"; done ;;
     esac
@@ -816,14 +845,20 @@ _cadence_paused() {
 }
 
 report_cadence_stale() {
-    local mode="${1:-check}" label bat_dir script flags rearm ver uh arm_root out arm_rc steer a
+    local mode="${1:-check}" label bat_dir script flags rearm ver uh arm_root out arm_rc steer a idle
     local -a args
     uh="$(cadence_user_home)"
     arm_root="${HIMMEL_REARM_ROOT:-$ROOT}"
     while IFS='|' read -r label bat_dir script flags; do
         [ -n "$label" ] || continue
-        ver="$(cadence_runner_stamp "$bat_dir")" || continue
+        idle=""
+        [ "$label" != drift-fix-cadence ] || idle="$(cadence_driftfix_idle)"
+        ver="$(cadence_runner_stamp "$bat_dir" "$idle")" || continue
         [ "$ver" -lt "$CADENCE_RUNNER_FORMAT_VERSION" ] || continue
+        case "$idle" in
+            drift-fix) flags="$flags --only fork-resync" ;;
+            fork-resync) flags="$flags --only drift-fix" ;;
+        esac
         rearm="bash $script arm $flags"
         if [ "$mode" = "apply" ]; then
             args=()
@@ -1382,6 +1417,7 @@ run_env_migration() {
 
 sync_agy_profiles() {
     local file="${T3CODE_HOME:-$HOME/.t3}/userdata/settings.json" script="$ROOT/scripts/t3/antigravity-profiles.sh" out rc=0 names ready sep p narrow="" missing=""
+    local -a stale=()
     if [ ! -f "$script" ]; then
         echo "==> Antigravity profiles: skipped (scripts/t3/antigravity-profiles.sh is not in this checkout)"
         STATUS_agy_profiles="skipped"; DETAIL_agy_profiles="script missing"
@@ -1391,8 +1427,25 @@ sync_agy_profiles() {
     case "$rc" in
         0) ;;
         1)
-            echo "==> Antigravity profiles: skipped (flag agy_design_profile is off)"
-            STATUS_agy_profiles="skipped"; DETAIL_agy_profiles="flag agy_design_profile is off"
+            for p in $(bash "$script" --list 2>/dev/null); do
+                out=$(bash "$script" --check --profile "$p" 2>/dev/null) && continue
+                case "$out" in *"; home missing"*) ;; "NOT OK "*) stale+=(--profile "$p") ;; esac
+            done
+            if [ "${#stale[@]}" -eq 0 ]; then
+                echo "==> Antigravity profiles: skipped (flag agy_design_profile is off)"
+                STATUS_agy_profiles="skipped"; DETAIL_agy_profiles="flag agy_design_profile is off"
+                return 0
+            fi
+            rc=0
+            echo ""
+            echo "==> Antigravity profiles: renewing $((${#stale[@]} / 2)) home(s) set up earlier (flag agy_design_profile is off, so no new one is made)"
+            out=$(bash "$script" --apply "${stale[@]}" 2>&1) || rc=$?
+            printf '%s\n' "$out" | sed 's/^/    /'
+            if [ "$rc" -ne 0 ]; then
+                STATUS_agy_profiles="failed"; DETAIL_agy_profiles="a home set up earlier was not renewed; see the report above"
+                return 1
+            fi
+            STATUS_agy_profiles="updated"; DETAIL_agy_profiles="homes set up earlier renewed"
             return 0 ;;
         *)
             echo "==> Antigravity profiles: failed (flag agy_design_profile has a bad value or its reader cannot load; want 1, 0, on or off)"
@@ -5104,7 +5157,11 @@ if [ "${1:-}" = "--only" ]; then
             fi
             PULL_HEAD_BEFORE=$(git rev-parse HEAD 2>/dev/null || echo "")
             update_pull || only_rc=1 ;;
-        marketplace)   update_marketplace apply || only_rc=1 ;;
+        marketplace)
+            chain_rc=0
+            update_marketplace apply || chain_rc=1
+            refresh_drifted_plugin_caches apply
+            only_rc=$chain_rc ;;
         jira_cli)      update_jira_cli apply    || only_rc=1 ;;
         config_ui)     update_config_ui force   || only_rc=1 ;;
         statechart)    update_statechart_renderer apply || only_rc=1 ;;

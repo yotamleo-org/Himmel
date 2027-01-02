@@ -252,6 +252,33 @@ check_has "a config that cannot be read is named, not taken for no list" "config
 check_eq  "a config that cannot be read: no id is offered" 0 "$(grep -c 'add these ids' <<< "$OUT")"
 rm -f "$HOME/.himmel/config.json"
 
+echo "--only agy_profiles: flag off renews a home that exists and is out of date"
+agy_homes() { local d=("$AGY_ROOT"/*/); echo "${#d[@]}"; }
+agy_skills="$(ls "$AGY_ROOT"/*/config/skills.json)"
+agy_reg="$CLONE/scripts/t3/antigravity-profiles.json"
+cp "$agy_reg" "$TMP/agy-registry.keep"
+jq '.profiles += {"current":{"fromProfiles":[]},"missing":{"fromProfiles":[]}}' "$TMP/agy-registry.keep" > "$agy_reg"
+(cd "$CLONE" && bash scripts/t3/antigravity-profiles.sh --apply --profile current >/dev/null 2>&1)
+check_eq  "two homes are there, one current and one to be out of date" 2 "$(agy_homes)"
+printf '{"entries":[]}\n' > "$agy_skills"
+run --only agy_profiles
+check_eq  "exit 0" 0 "$RC"
+check_has "status row reads updated" "agy_profiles *updated" "$OUT"
+check_has "only the home that is out of date is renewed" "renewing 1 home(s)" "$OUT"
+check_has "it is the right one" "antigravity_design" "$OUT"
+check_eq  "the current home is not named" 0 "$(grep -c 'antigravity_current' <<< "$OUT")"
+check_eq  "the missing home is not made" 2 "$(agy_homes)"
+RC=0
+(cd "$CLONE" && bash scripts/t3/antigravity-profiles.sh --check --profile current >/dev/null 2>&1) || RC=$?
+check_eq  "the current home still passes --check" 0 "$RC"
+RC=0
+(cd "$CLONE" && bash scripts/t3/antigravity-profiles.sh --check --profile design >/dev/null 2>&1) || RC=$?
+check_eq  "the renewed home passes --check" 0 "$RC"
+run --only agy_profiles
+check_eq  "a run with nothing to renew exits 0" 0 "$RC"
+check_has "a current home is left alone" "agy_profiles *skipped" "$OUT"
+cp "$TMP/agy-registry.keep" "$agy_reg"
+
 echo "--only agy_profiles: a bad flag value is a failed row, not a silent off"
 RC=0
 OUT="$(cd "$CLONE" && HIMMEL_FLAG_AGY_DESIGN_PROFILE=maybe bash scripts/himmel-update.sh --only agy_profiles 2>&1)" || RC=$?

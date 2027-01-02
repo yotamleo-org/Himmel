@@ -22,7 +22,7 @@ trap 'rm -rf "$TMP"' EXIT
 npm_view_stub "$TMP/npm-view" || exit 1
 printf '#!/bin/sh\nexit 1\n' > "$TMP/no-crontab"
 chmod +x "$TMP/no-crontab"
-export DOCTORCAD_CRONTAB="$TMP/no-crontab"
+export DOCTORCAD_CRONTAB="$TMP/no-crontab" DRIFTFIX_CRONTAB="$TMP/no-crontab"
 
 pass=0
 fail=0

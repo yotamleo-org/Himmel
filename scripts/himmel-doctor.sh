@@ -513,11 +513,17 @@ EOF
 }
 
 check_c8() {
-    local label bat_dir rearm ver saw_any=0 uh
+    local label bat_dir rearm ver saw_any=0 uh idle
     uh="$(cadence_user_home)"
     while IFS='|' read -r label bat_dir rearm; do
         [ -n "$label" ] || continue
-        if ! ver="$(cadence_runner_stamp "$bat_dir")"; then
+        idle=""
+        [ "$label" != drift-fix-cadence ] || idle="$(cadence_driftfix_idle)"
+        case "$idle" in
+            drift-fix) rearm="$rearm --only fork-resync" ;;
+            fork-resync) rearm="$rearm --only drift-fix" ;;
+        esac
+        if ! ver="$(cadence_runner_stamp "$bat_dir" "$idle")"; then
             continue
         fi
         saw_any=1

@@ -789,9 +789,14 @@ rm -rf "$t"
 
 echo "== C8: stale drift-fix runner -> WARN + drift-fix re-arm hint =="
 t="$(mktemp -d -t doctor-c8.XXXXXX)" || exit 1; mkdir -p "$t/claude" "$t/df"; write_settings "$t/claude" "$WRAPPER"
+cat > "$t/crontab" <<'EOF'
+#!/bin/sh
+[ "${1:-}" != -l ] || printf '%s\n' "0 5 * * * bash drift-fix.sh # HIMMEL-DriftFix" "30 5 * * * bash fork-resync.sh # HIMMEL-ForkResync"
+EOF
+chmod +x "$t/crontab"
 printf '#!/bin/sh\n# himmel-cadence-runner-format: %s\necho old drift-fix\n' "$STALE_CADENCE_VER" > "$t/df/drift-fix.sh"
 out="$(RESOLVE_NODE_PROBE_DIRS="$FAKENODE" PIPELINE_BAT_DIR="$t/pipeline-empty" \
-    QMD_CADENCE_BAT_DIR="$t/qmd-empty" DRIFTFIX_BAT_DIR="$t/df" \
+    QMD_CADENCE_BAT_DIR="$t/qmd-empty" DRIFTFIX_BAT_DIR="$t/df" DRIFTFIX_CRONTAB="$t/crontab" \
     DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" \
     bash "$DOC" --only C8 --root "$REPO_ROOT" --no-color 2>&1)"
 if grepq "$out" 'WARN C8-cadence: drift-fix-cadence runners are stale' \
@@ -802,7 +807,7 @@ else
 fi
 printf '#!/bin/sh\n# himmel-cadence-runner-format: %s\necho current drift-fix\n' "$CADENCE_VER" > "$t/df/drift-fix.sh"
 out="$(RESOLVE_NODE_PROBE_DIRS="$FAKENODE" PIPELINE_BAT_DIR="$t/pipeline-empty" \
-    QMD_CADENCE_BAT_DIR="$t/qmd-empty" DRIFTFIX_BAT_DIR="$t/df" \
+    QMD_CADENCE_BAT_DIR="$t/qmd-empty" DRIFTFIX_BAT_DIR="$t/df" DRIFTFIX_CRONTAB="$t/crontab" \
     DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" \
     bash "$DOC" --only C8 --no-color 2>&1)"
 if grepq "$out" 'OK   C8-cadence: drift-fix-cadence runners current' \
@@ -811,6 +816,45 @@ if grepq "$out" 'OK   C8-cadence: drift-fix-cadence runners current' \
 else
     fail "C8 -> $(printf '%s' "$out" | grep C8)"
 fi
+cat > "$t/crontab" <<'EOF'
+#!/bin/sh
+[ "${1:-}" != -l ] || echo "30 5 * * * bash fork-resync.sh # HIMMEL-ForkResync"
+EOF
+chmod +x "$t/crontab"
+c8_resync_only() {
+    printf '#!/bin/sh\n# himmel-cadence-runner-format: %s\n' "$STALE_CADENCE_VER" > "$t/df/drift-fix.sh"
+    printf '#!/bin/sh\n# himmel-cadence-runner-format: %s\n' "$1" > "$t/df/fork-resync.sh"
+    out="$(RESOLVE_NODE_PROBE_DIRS="$FAKENODE" PIPELINE_BAT_DIR="$t/pipeline-empty" \
+        QMD_CADENCE_BAT_DIR="$t/qmd-empty" DRIFTFIX_BAT_DIR="$t/df" DRIFTFIX_CRONTAB="$t/crontab" \
+        DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" \
+        bash "$DOC" --only C8 --root "$REPO_ROOT" --no-color 2>&1)"
+}
+c8_resync_only "$CADENCE_VER"
+if grepq "$out" 'OK   C8-cadence: drift-fix-cadence runners current' \
+    && ! grepq "$out" 'WARN C8-cadence: drift-fix-cadence'; then
+    pass "C8 -> OK (the old runner belongs to the job that is switched off)"
+else
+    fail "C8 -> $(printf '%s' "$out" | grep C8)"
+fi
+c8_resync_only "$STALE_CADENCE_VER"
+if grepq "$out" 'WARN C8-cadence: drift-fix-cadence runners are stale' \
+    && grepq "$out" 'drift-fix-cadence.sh arm --force .*--only fork-resync'; then
+    pass "C8 -> WARN, and the advice renews only the job that runs"
+else
+    fail "C8 -> $(printf '%s' "$out" | grep C8)"
+fi
+for answer in 'exit 0' 'echo "no crontab for user" >&2; exit 1'; do
+    printf '#!/bin/sh\n%s\n' "$answer" > "$t/crontab"
+    c8_resync_only "$STALE_CADENCE_VER"
+    if grepq "$out" 'C8-cadence' && ! grepq "$out" 'WARN C8-cadence' && ! grepq "$out" 'arm --force'; then
+        pass "C8 -> both jobs switched off: no warning and no advice to start them ($answer)"
+    else
+        fail "C8 both off ($answer) -> $(printf '%s' "$out" | grep -A1 C8)"
+    fi
+done
+printf '#!/bin/sh\necho "cannot open the spool" >&2; exit 1\n' > "$t/crontab"
+c8_resync_only "$STALE_CADENCE_VER"
+if grepq "$out" 'WARN C8-cadence: drift-fix-cadence runners are stale'; then pass "C8 -> WARN when the timers cannot be read"; else fail "C8 unreadable timers -> $(printf '%s' "$out" | grep C8)"; fi
 rm -rf "$t"
 
 echo "== C8: pipeline-only current runner -> OK, no false nudges =="
