@@ -37,7 +37,7 @@ test("both stores are read for the shown project, a second read counts nothing t
   const dir = mkdtempSync(join(realpathSync(tmpdir()), "gate-turns-")), now = Date.parse("2026-01-15T12:00:00Z"), at = (minutes: number) => new Date(now - minutes * 60_000).toISOString();
   try {
     const pull = { repo: "o/n", number: 30, ticket: "PROJ-1", head: "a", step: "Checks passed", since: at(50), waits_for: "", hold_reason: "", checks: "passed", conflict: "no", queued: "no", merged_at: "" };
-    const db = seedStatusDb(dir, { events: [["row.open", "pull-30", { id: "pull-30", type: "pull", data: pull }, at(50)]] }), src = seedSources(dir);
+    const db = seedStatusDb(dir, { events: [["row.open", "pull-30", { id: "pull-30", type: "pull", data: pull }, at(50)], ["row.close", "pull-30", { id: "pull-30", state: "merged" }, at(45)]] }), src = seedSources(dir);
     const t3 = new DatabaseSync(src.store);
     t3.exec(`CREATE TABLE projection_projects (project_id TEXT PRIMARY KEY, workspace_root TEXT, deleted_at TEXT);
       CREATE TABLE orchestration_v2_projection_subagents (subagent_id TEXT PRIMARY KEY, child_thread_id TEXT, status TEXT, started_at TEXT, completed_at TEXT, payload_json TEXT);
@@ -53,12 +53,12 @@ test("both stores are read for the shown project, a second read counts nothing t
     review("w", "p", "Write it", 20, "done");
     const env = { PATH: process.env.PATH, HIMMEL_FLEET_T3_DB_TTL_MS: "0", T3_SEND_PROJECT: "/repo", ...db.env, ...src.env }, read = gateTurns(() => ({ script: join(dir, "a", "b", "fleet.sh"), env }), () => now);
     const reviews = [{ gate: "review", repo: null, at: now - 40 * 60_000, seconds: 120, failed: false }, { gate: "judge", repo: null, at: now - 3000 * 60_000, seconds: 120, failed: true }];
-    expect(await read()).toEqual(reviews);
+    expect(await read()).toEqual([...reviews, { gate: "merge", repo: "o/n", at: now - 45 * 60_000, seconds: 300, failed: false }]);
     review("g1", "p", "Guard reader #30", 0, "none");
-    expect((await read()).map((a) => a.gate)).toEqual(["review", "judge", "security"]);
+    expect((await read()).map((a) => a.gate)).toEqual(["review", "judge", "security", "merge"]);
     t3.close();
     const alone = gateTurns(() => ({ script: join(dir, "a", "b", "fleet.sh"), env: { ...env, HIMMEL_STATE_DB_DIR: join(dir, "none") } }), () => now);
-    expect((await alone()).map((a) => a.gate)).toEqual(["review", "judge", "security"]);
+    expect((await alone()).map((a) => a.gate).sort()).toEqual(["judge", "review", "security"]);
   } finally {
     closeT3Stores();
     rmSync(dir, { recursive: true, force: true });

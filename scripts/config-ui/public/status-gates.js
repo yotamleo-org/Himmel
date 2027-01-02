@@ -1,6 +1,6 @@
 // The quality gates of the Workflow view: what each one checks, who does it, and the numbers that are measured. A number nobody measures says so.
 import { make } from "./status.js";
-import { btn, press, tint } from "./status-live.js";
+import { btn, fmt, press, tint } from "./status-live.js";
 import { GATES, REQUIRED, STEPS } from "./status-flow-list.js";
 
 const WORDS = ["No", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten"];
@@ -26,7 +26,7 @@ const sinceWords = (iso) => {
 
 function causesOf({ causes = {}, failed: n }) {
   const named = Object.entries(causes).sort(([, a], [, b]) => b - a), rest = n - named.reduce((sum, [, k]) => sum + k, 0);
-  return named.length ? [...named.map(([id, k]) => `${k} ${CAUSES[id] ?? id}`), ...(rest ? [`${rest} without a written cause`] : [])].join(", ") : "";
+  return named.length ? [...named.map(([id, k]) => `${fmt(k)} ${CAUSES[id] ?? id}`), ...(rest ? [`${rest} without a written cause`] : [])].join(", ") : "";
 }
 
 function failed(c, name) {
@@ -50,7 +50,7 @@ export function gates(checks, runs, read, open) {
     const c = runs?.[span]?.[id];
     if (!c) return null;
     const when = c.since ? sinceWords(c.since) : SPANS[span][1], back = id === "merge";
-    return { ...c, why: causesOf(c), text: `${c.failed} of ${c.runs} ${back ? `ready ${c.runs === 1 ? "change" : "changes"} came back` : c.runs === 1 ? "run" : "runs"} ${when}` };
+    return { ...c, why: causesOf(c), text: `${fmt(c.failed)} of ${fmt(c.runs)} ${back ? `ready ${c.runs === 1 ? "change" : "changes"} came back` : c.runs === 1 ? "run" : "runs"} ${when}` };
   };
   const nothing = (id) => (id === "checks" ? "the newest pushes are not read" : runs?.reading && id !== "small" && id !== "proof" ? "still being counted" : `no run ${SPANS[span][1]}`);
   const cols = make("div", "w21-gcols"), list = make("ol", "w21-gates");
