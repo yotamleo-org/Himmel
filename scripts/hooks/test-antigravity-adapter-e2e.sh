@@ -90,7 +90,7 @@ ln -s "$T3CODE_HOME/userdata/providers/antigravity/$BARE_HEX/config" "$WT_REPO/l
 ARTIFACT_DIR="$T3CODE_HOME/userdata/providers/antigravity/$BARE_HEX/antigravity-acp/brain/conv-1"
 WG_ON_CFG="$TMP/wg-on"
 mkdir -p "$WG_ON_CFG"
-printf '{"policy":{"workflowGuards":{"antigravity_orchestration":true,"rogue_claude_schedule":true,"rogue_codex_exec":true}}}\n' > "$WG_ON_CFG/config.json"
+printf '{"policy":{"workflowGuards":{"antigravity_orchestration":true,"rogue_codex_exec":true}}}\n' > "$WG_ON_CFG/config.json"
 
 pass=0; fail=0
 ok()  { pass=$((pass+1)); printf '  ok   %s\n' "$1"; }

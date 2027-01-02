@@ -71,21 +71,6 @@
       "        find|find.exe)    sw_find_walks_unproven_cwd; return ;;"
     ]
   },
-  "scripts/hooks/block-bare-qmd-query.sh": {
-    "reason": "guard detector: matches a Windows spelling (.exe / pwsh / PowerShell tool) so the guard stays closed",
-    "lines": [
-      "RUNTIME='((bun|node|bunx|npx|deno)(\\.exe)?[\"'\\'']?'\"$OPTV\"'[[:space:]]+((run|x)[[:space:]]+)?'\"$EXEPFX\"')?'",
-      "    case \"${1%.exe}\" in",
-      "        case \"${t%.exe}\" in",
-      "    b=${b%.exe}"
-    ]
-  },
-  "scripts/hooks/block-chokepoint-env-prefix.sh": {
-    "reason": "guard detector: matches a Windows spelling (.exe / pwsh / PowerShell tool) so the guard stays closed",
-    "lines": [
-      "            bash|sh|*/bash|*/sh|bash.exe|*/bash.exe|sh.exe|*/sh.exe|.|source)"
-    ]
-  },
   "scripts/hooks/block-destructive-commands.sh": {
     "reason": "guard detector: matches a Windows spelling (.exe / pwsh / PowerShell tool) so the guard stays closed",
     "lines": [
@@ -161,12 +146,6 @@
     "reason": "guard detector: matches a Windows spelling (.exe / pwsh / PowerShell tool) so the guard stays closed",
     "lines": [
       "            cmd=\"${d##*/}\"; cmd=\"${cmd%.exe}\""
-    ]
-  },
-  "scripts/hooks/block-rogue-claude-schedule.sh": {
-    "reason": "guard detector: matches a Windows spelling (.exe / pwsh / PowerShell tool) so the guard stays closed",
-    "lines": [
-      "# where the .bat was just `\"claude.exe\" \"load <handover> overnight mode\"` — no"
     ]
   },
   "scripts/hooks/block-rogue-codex-exec.sh": {
@@ -246,14 +225,6 @@
       "selftest \"$EXE_PATTERN\" '      \"command\": \"if [ -f \\\"$X\\\" ]; then tool.exe run; fi\"' 'EXE_PATTERN (escaped-quote crossing)'",
       "if grep -Eq \"$EXE_PATTERN\" <<< '      \"Bash(curl.exe:*)\",'; then",
       "    echo \"  - no .exe/.EXE in a hook command\""
-    ]
-  },
-  "scripts/hooks/guard-pr-check-literal.sh": {
-    "reason": "guard detector: matches a Windows spelling (.exe / pwsh / PowerShell tool) so the guard stays closed",
-    "lines": [
-      "                case \"${x%.exe}\" in",
-      "| (\"(?:^|[\\\\s;&|(\\\"'=])(?:[^\\\\s;&|(\\\"'=]*/)?(?:(?:\" + ($SHELLS | join(\"|\")) + \")(?:\\\\.exe)?|source|\\\\.|exec|eval)\\\\s+(?:-\\\\S+\\\\s+)*\\\\S*(?:\" + $names_re + \")\\\\.sh\") as $RUNGATE",
-      "  def pname: bname | sub(\"\\\\A=+\"; \"\") as $b | ($b | ascii_downcase | sub(\"\\\\.exe\\\\z\"; \"\")) as $c | if $c | isin($SHELLS) then $c else $b end;"
     ]
   },
   "scripts/hooks/infra-destroy-verbs.json": {
