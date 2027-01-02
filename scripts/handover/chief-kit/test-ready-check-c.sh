@@ -2,6 +2,19 @@
 # shellcheck disable=SC2015,SC2034,SC2153,SC2154
 KP=HIMMEL
 set -uo pipefail
+part=a
+case "${1:-}" in
+    --part)
+        case "${2:-}" in
+            a|b|c|d) part="$2"; shift 2 ;;
+            *) echo "test-ready-check-c.sh: --part takes a, b, c or d" >&2; exit 1 ;;
+        esac ;;
+    --part=*)
+        case "${1#--part=}" in
+            a|b|c|d) part="${1#--part=}"; shift ;;
+            *) echo "test-ready-check-c.sh: --part takes a, b, c or d" >&2; exit 1 ;;
+        esac ;;
+esac
 # shellcheck source=tests/testlib-ready-check.sh
 . "$(cd "$(dirname "$0")" && pwd)/tests/testlib-ready-check.sh"
 
@@ -22,6 +35,7 @@ wf_run() {
     rc=0; out="$(run)" || rc=$?
 }
 
+if [ "$part" = a ]; then
 wf_run ".github/workflows/ci.yml"
 check "workflow PR, no dispatch run: exit 1" "$rc" "1"
 contains "workflow PR, no dispatch run: check 10 fails" "$out" "[FAIL] 10."
@@ -41,6 +55,7 @@ real_run completed failure "$SHA" > "$RUNDIR/ci.yml.json"
 wf_run ".github/workflows/ci.yml"
 check "workflow PR, failed dispatch at head: exit 1" "$rc" "1"
 contains "workflow PR, failed dispatch at head: check 10 fails" "$out" "[FAIL] 10."
+fi
 
 # shellcheck disable=SC2016  # the step name is the literal script line, $SUITES unexpanded
 SUITE_STEP='Run if [ -n "$SUITES" ]; then'
@@ -75,6 +90,7 @@ J4="macos-cadence / shell (macos-latest, 4)"; J5="macos-cadence / shell (macos-l
 J6="macos-cadence / shell (macos-latest, 6)"; J8="macos-cadence / shell (macos-latest, 8)"
 JS="macos-cadence / summary"; JS_STEP="macOS jobs must have passed"
 SA=scripts/lib/test-a.sh; SB=scripts/lib/test-b.sh; SC=scripts/lib/test-c.sh; SD=scripts/lib/test-d.sh
+if [ "$part" = a ]; then
 printf '[{"conclusion":"failure","databaseId":111,"event":"workflow_dispatch","headSha":"%s","status":"completed"}]' "$SHA" > "$RUNDIR/macos-cadence.yml.json"
 jobs_json "$J4" "$J5" > "$RUNDIR/jobs-111.json"
 main_run schedule failure 222 > "$RUNDIR/macos-cadence.yml.main.json"
@@ -308,7 +324,9 @@ wf_run "$MC"
 check "A-R14 a summary job with no failed step: exit 1" "$rc" "1"
 contains "A-R14 a summary job with no failed step: UNRESOLVED" "$out" "$JS (no failed step)"
 rm -f "$RUNDIR/macos-cadence.yml.main.json" "$RUNDIR/macos-cadence.yml.json" "$RUNDIR"/jobs-*.json "$RUNDIR"/log-111.txt "$RUNDIR"/log-222.txt
+fi
 
+if [ "$part" = b ]; then
 ANC_WF=.github/workflows/macos-cadence.yml
 ANC_PRFILE=scripts/pr-file.sh
 ANC_OLD=scripts/old-name.sh
@@ -790,7 +808,9 @@ wf_run ".github/workflows/brand-new.yml" "renamed .github/workflows/brand-new.ym
 contains "workflow renamed by the PR: check 10 passes" "$out" "[PASS] 10."
 wf_run ".github/workflows/brand-new.yml" "modified .github/workflows/brand-new.yml"
 check "workflow modified (not added) still needs a dispatch run: exit 1" "$rc" "1"
+fi
 
+if [ "$part" = c ] || [ "$part" = d ]; then
 UNW_REAL_SHA="$SHA"
 mkdir -p "$REPO/scripts/testing" "$REPO/scripts/hooks" "$REPO/.claude" "$REPO/.github/workflows"
 cp "$HERE/../../testing/check-unwired-hooks.sh" "$REPO/scripts/testing/"
@@ -818,7 +838,9 @@ unw_run() {
     rc=0; out="$(run)" || rc=$?
     SHA="$UNW_REAL_SHA"
 }
+fi
 
+if [ "$part" = c ]; then
 UNW_EXTRA=''
 unw_run scripts/hooks/new-hook.sh
 check "unwired hook: exit 1" "$rc" "1"
@@ -957,7 +979,9 @@ contains "test helper utils.ts imported as ./utils by its test: check 11 passes"
 UNW_EXTRA="mkdir -p \"\$REPO/scripts/cfg/a.b\";printf \"import x from './aXb/index'\\n\" > \"\$REPO/scripts/cfg/other.ts\""
 unw_run scripts/cfg/a.b/index.ts
 contains "directory dot is literal: aXb/index does not wire a.b/index.ts" "$out" "[FAIL] 11."
+fi
 
+if [ "$part" = d ]; then
 UNW_EXTRA="printf 'run: cd scripts/cfg && node build.js\n' > \"\$REPO/.github/workflows/ci.yml\""
 unw_run scripts/cfg/a.test.ts
 contains "cd dir then node build.js is not a test runner: check 11 fails" "$out" "[FAIL] 11."
@@ -1087,6 +1111,7 @@ rc=0; out="$(run)" || rc=$?
 SHA="$UNW_REAL_SHA"
 contains "modified (not added) unwired hook is not judged: check 11 passes" "$out" "[PASS] 11."
 reset_stubs
+fi
 
 
 echo "---"
