@@ -1,10 +1,8 @@
 # Harness compatibility — running himmel under Codex (and beyond)
 
-> **Platform tier:** Windows is dropped and its PowerShell twins are
-> removed. Linux is **Supported** and macOS is **Beta**, see the
+> **Platform tier:** Linux is **Supported** and macOS is **Beta**, see the
 > [README support matrix](../../README.md#support-matrix). New scripts
-> target bash (still bash 3.2-safe, for macOS). Windows
-> content below is kept as history.
+> target bash (still bash 3.2-safe, for macOS).
 
 himmel is built end-to-end around **Claude Code's** contract: PreToolUse
 guardrail hooks, a plugin/marketplace system, skills, slash commands, and
@@ -155,7 +153,7 @@ which is what is under test.
 Exit 0 = all ran checks clean, 1 = a check failed, 2 = nothing ran, `claude-print`
 ran without `claude-replay` (both vacuous-pass guards), or a usage or setup error.
 `scripts/codex/test-hook-smoke-demo.sh` pins the runner's own contract with
-stubbed `claude`/`codex`/`pwsh` — it never spends a token.
+stubbed `claude` and `codex` — it never spends a token.
 
 Three non-obvious things the runner depends on, in both directions:
 
@@ -227,9 +225,7 @@ PreToolUse contract mirrors Claude Code's:
 - **env vars:** Codex injects `CLAUDE_PLUGIN_ROOT` **and** `PLUGIN_ROOT` for
   **plugin** hooks ("for OOTB compat with existing plugins"). It does **not**
   inject a project-dir var for project hooks — `cwd` arrives via stdin JSON.
-- **execution:** Codex falls back to `$SHELL -lc` (Unix) when no shell is configured; on Windows (dropped) every hook was observed running as `pwsh -Command`, so see the
-  Windows-runner subsection below for the two traps that follow. A hook entry may
-  carry `commandWindows` (alias `command_windows`) as a per-platform override.
+- **execution:** Codex falls back to `$SHELL -lc` (Unix) when no shell is configured.
 
 <!-- mem:ee5e4645b352 -->
 **Why an adapter exists.** himmel's guardrails signal a block by **exiting 2**
@@ -507,50 +503,9 @@ Side effects need a `workspace-write` sandbox (Codex suppresses hook writes unde
 end of the exec turn, followed by `SessionEnd` — see the event matrix below. Keep
 the Stop wiring (SessionEnd's 1–3s cap cannot carry `end-session-wiki`).
 
-#### Windows hook runner = `pwsh -Command` — the two traps
+#### The events and tool names Codex sends
 
-**Live finding (2026-08-21, codex-cli 0.149.0, native Windows, no WSL).** A
-himmel Codex session stalled ~10 min per hook (`UserPromptSubmit hook timed out
-after 600s`, `SessionStart … 180s`, plus a stream of `exit code 1`). The process
-tree under `codex.exe` showed every hook running as
-`pwsh.exe -NoProfile -Command "<hook command>"`. Two consequences:
-
-1. **Bare `bash` = the WSL launcher.** PATH lookup from that pwsh resolves
-   `bash` to `C:\Windows\System32\bash.exe` — the *machine* PATH lists System32
-   before any Git dir, and `Git\usr\bin` lives only in the *user* PATH (appended
-   after). With WSL wedged on the box (`wsl -l -v` itself hung) every bare-`bash`
-   hook blocked until Codex's **600s default** (180s where the plugin set one).
-   Culprits were not himmel's: the global `~/.codex/hooks.json` `rtk-hook-guard`
-   (fires on **every** Bash tool call) and the `security-guidance` plugin (4
-   events). Codex kills the `pwsh` tree on timeout, but immediately spawns the
-   next hook — the session never recovers.
-2. **A command that STARTS with a quoted path is a pwsh string expression.**
-   `"C:\Program Files\nodejs\node.exe" "x.js"` and superpowers'
-   `"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook.cmd" session-start` yield
-   `ParserError` → **rc=1 in 0.4s** (the "exit code 1" spam). Fix shape: a
-   leading `& ` (`& "C:\…\bash.exe" "…"`), or Codex's `commandWindows` field.
-
-himmel's own `.codex/hooks.json` entries were immune to both: a per-platform
-override selected an unquoted relative wrapper that pinned its shell. **A/B replay
-(same stdin per event; arm A = registry Machine+User
-PATH as Codex inherits it, arm B = `Git\bin` prepended):** all 18 project hooks
-ok (<1.4s) on both arms; arm A → `rtk-hook-guard` + 4× security-guidance
-**TIMEOUT**, the response-compression plugin's 2 hooks + superpowers **rc=1**; arm B → every bash hook ok, the
-quoted-path ones still rc=1 (PATH-independent). `& "C:\Program Files\Git\bin\bash.exe" …`
-→ rc 0 / 0.45s on arm A. Operator-side fix applied the same night: global
-hooks.json = rtk-hook-guard via `& "…Git\bin\bash.exe"` only (the
-response-compression hooks dropped — they were OFF in Claude too, and the plugin
-was removed outright); `security-guidance` + `hookify` `enabled = false` for
-Codex (hookify is OFF in Claude; security-guidance is fatal under this runner);
-`codex exec` in himmel went from 180s+600s of stalls to **13s** wall.
-
-**Tooling (this ticket):** a Windows-only probe (removed with Windows)
-enumerated the *effective* Codex hook set (global + project + enabled plugins,
-with `${CLAUDE_PLUGIN_ROOT}` substituted), statically flagged `bare-bash` /
-`quoted-path-start` / bash-without-timeout, and in replay mode re-ran each hook
-exactly like Codex (per-event stdin, timeout) and printed the A/B table.
-
-**Empirical event / tool-name matrix (codex-cli 0.149.0, Windows, `codex exec`
+**Empirical event / tool-name matrix (measured 2026-08-21 with codex-cli 0.149.0, `codex exec`
 `--sandbox danger-full-access`, a recorder hook on every event, prompt = shell +
 read + create + edit + search):**
 
@@ -558,7 +513,7 @@ read + create + edit + search):**
 |---|---|---|---|
 | ✅ | SessionStart | — | `source`, `model`, `permission_mode`, `cwd`, `transcript_path` |
 | ✅ | UserPromptSubmit | — | `prompt`, `turn_id` |
-| ✅ | PreToolUse / PostToolUse | **`Bash`** for *every* shell-shaped call — incl. file reads (`Get-Content -Raw -LiteralPath …`) and search (`rg -l …`); **`apply_patch`** for create/edit (`tool_input.command` = the patch text) | `tool_use_id`, `tool_response` (Post) |
+| ✅ | PreToolUse / PostToolUse | **`Bash`** for *every* shell-shaped call — incl. file reads and search (`rg -l …`); **`apply_patch`** for create/edit (`tool_input.command` = the patch text) | `tool_use_id`, `tool_response` (Post) |
 | ✅ | Stop | — | `last_assistant_message`, `stop_hook_active` |
 | ✅ | SessionEnd | — | `reason` |
 | ⚪ not exercised | PermissionRequest, PreCompact/PostCompact, SubagentStart/Stop | — | no approvals / compaction / subagents in the probe run — not evidence of absence |
@@ -569,21 +524,8 @@ Consequences for himmel's `.codex/hooks.json` matchers: **there is no
 `Edit|Write|MultiEdit|NotebookEdit|apply_patch`, and the edit guards
 (`block-edit-on-main`, `block-lesson-enforcement-writes`,
 `block-bank-lift-writes`, `block-himmel-config-writes`) read the target paths
-from the patch's `*** Add/Update/Delete File:` lines. `Bash`-matched guards *do* fire, but the
-command text is **PowerShell** (`Get-Content`, `Remove-Item`, …), so reader/
-destructive token lists tuned for bash shapes under-match. The `Bash` tool name
-is itself a Codex compat alias (Claude-engine), which is why the `PowerShell`
-half of the project matchers of the time never matched.
-
-**Same benchmark on Claude Code (2026-08-21, no finding):** Claude Code
-runs hooks through Git Bash (`bash -c`) with `CLAUDE_PROJECT_DIR`/`CLAUDE_PLUGIN_ROOT`
-set, so neither trap applies — replaying all 75 effective Claude hooks (user 7,
-himmel project 24, enabled plugins 26 across superpowers / security-guidance /
-himmel-ops / codex / qmd) on this Windows box: 51 replayed, **every one ≤1.0s**,
-the only non-zero being `block-edit-on-main` rc=2 on a synthetic primary-checkout
-Edit (= the guard working); 24 skipped as side-effecting (Stop/SessionEnd/
-Notification, telegram, end-session-wiki, CR triggers, shadow-ledger,
-session-run-hook).
+from the patch's `*** Add/Update/Delete File:` lines. `Bash`-matched guards *do* fire: the
+`Bash` tool name is itself a Codex compat alias (Claude-engine).
 
 **Claude ↔ Codex hook alignment (2026-08-21 audit):** Claude-side hooks with no
 Codex wiring and why — `shadow-ledger.mjs` ×7 + `session-run-hook.ts` ×4
@@ -600,7 +542,7 @@ and `telegram-session-end.sh`, which was the gap and is now **mirrored** onto
 Codex `SessionEnd` (not `Stop` — see the paragraph above). Plugins: the
 response-compression plugin was OFF both sides (Codex global file had stale
 entries — removed) and is gone entirely; hookify ON only in
-Codex (now off); security-guidance ON both, Codex side now off (runner-fatal);
+Codex (now off); security-guidance ON both, Codex side now off;
 superpowers ON both; himmel-ops ON both (Codex side inert by design, mirrored into the project file).
 
 **Shell-surface guards mirrored.** `block-git-stash`,
@@ -626,26 +568,18 @@ follow-up symptom — 5 SessionStart timeouts (5/10/15s) and 2 UserPromptSubmit
   carries 4 of Claude's 9, and PreToolUse mirrors 12 of ~26. The one genuine
   drift was `improve-on-submit` — an earlier change un-wired that no-op hook from
   `.claude/settings.json` (#899) and the Codex copy stayed, so every prompt paid
-  a pwsh→cmd→bash chain for a guaranteed `exit 0`. Now removed, and
+  several processes for a guaranteed `exit 0`. Now removed, and
   `scripts/codex/test-codex-hook-parity.sh` gates the inventory: every guardrail
   `.codex/hooks.json` wires must also be wired for Claude or sit on a short
   declared `CODEX_ONLY` allowlist (such as `end-session-wiki`), every referenced script must exist, and every lifecycle
   entry must carry an explicit `timeout` (Codex's default is 600s).
 - **`check-update-available` is NOT Claude-only** and stays wired: since its fix
   it reads local remote-tracking refs and detaches the fetch, replaying in 0.81s.
-- **The timeouts were load, amplified by the wrapper chain.** Replayed on a
-  healthy box (the hook-replay probe), every himmel-owned hook (project
-  + plugin) runs **0.36–1.26s**; the only rc≠0 in the effective set is superpowers' quoted-path
-  ParserError above. But sandbox-mode `run-hook.cmd` used to spawn a *separate*
-  `bash -c "exit 0"` startup smoke test before the adapter — pwsh → cmd →
-  bash(smoke) → bash(adapter) → bash(guardrail), five processes per hook, and
-  under fork pressure the smoke spawn is itself what fails. It now runs the
-  adapter directly and checks its code afterwards: the adapter exits 0 on every
-  normal path (a block lives in its stdout JSON), so a nonzero code
-  in sandbox mode means the adapter never ran → emit the fail-closed deny and
-  `exit /b 0`. Propagating that code was strictly worse: Codex rendered
-  "hook exited with code 1" *and* failed open. `--no-sandbox` surfaced the
-  raw child rc for diagnostics. A **no-permission-gate** hook (SessionStart /
+- **The timeouts were load, amplified by the wrapper chain.** Replayed without
+  load, on a host that is no longer supported, every himmel-owned hook (project
+  + plugin) ran **0.36–1.26s**. The wrapper of that time
+  spawned one more shell before the adapter, and under load that spawn was what
+  failed. `.codex/run-hook.sh` starts the adapter directly. A **no-permission-gate** hook (SessionStart /
   Stop) instead carries `--lifecycle`: there is nothing to deny there and the
   event's own output schema rejects a PreToolUse deny envelope, so an adapter
   failure reports honestly (stderr + rc 1) rather than emitting a payload shaped
@@ -655,13 +589,10 @@ follow-up symptom — 5 SessionStart timeouts (5/10/15s) and 2 UserPromptSubmit
   before stdin is read — so the inbound event is unknown there too. Only the
   adapter's `fail_precondition` consults that flag, never `emit_deny`: a real
   guardrail BLOCK on a permission-gate event must not be downgradeable by a stray
-  env var — and for the same reason both wrappers CLEAR any inherited value
+  env var — and for the same reason the wrapper CLEARS any inherited value
   before parsing flags: the wrapper is the only authority on it. The parity gate requires the flag on every SessionStart/Stop entry
   **and forbids it on every permission-gate entry** — the direction that matters,
   since a mis-flagged gate hook would fail open.
-  Batch trap found doing this: `exit /b <code>` from a **doubly nested**
-  `if (…)` block returns 0 under cmd.exe — same family as the bare-`exit /b`
-  trap — so the branches are flat.
 - **Plugin-sourced copies stay inert under Codex** (confirmed, not assumed):
   Codex substitutes `${CLAUDE_PLUGIN_ROOT}` but **not** `$CLAUDE_PROJECT_DIR`, so
   himmel-ops' `--optional "$CLAUDE_PROJECT_DIR/scripts/hooks/x.sh"` resolves to
@@ -670,9 +601,9 @@ follow-up symptom — 5 SessionStart timeouts (5/10/15s) and 2 UserPromptSubmit
   therefore the *only* working copies — do not "de-duplicate" them.
 
 **PreToolUse dispatcher (RAM program P0-2).** Codex launched a full
-`pwsh → cmd.exe → Git Bash → adapter` stack **per hook entry**, so the nine
+stack of shells and the adapter **per hook entry**, so the nine
 PreToolUse entries a Bash tool call matched cost nine of them (parallel
-diagnostic batches peaked at 119–120 Git Bash processes). A `.codex/run-hook.sh`
+diagnostic batches peaked at 119–120 bash processes, on a host that is no longer supported). A `.codex/run-hook.sh`
 argument may now be a **chain** — `a.sh+b.sh+c.sh` — that one adapter runs in
 order. The guardrail set and order stayed the same; only the number of adapter
 launches dropped. The table is a snapshot from when the dispatcher shipped:
@@ -698,11 +629,9 @@ Today `.codex/hooks.json` has five entries, one per moment, and
   never read as one. `scripts/codex/test-codex-hook-chains.sh` pins the text of
   every entry, and programs read the members through
   `scripts/codex/hook-chains.mjs`.
-- **The separator is `+`, never `,`.** cmd.exe treated `,` (like space, tab, `;`,
-  `=`) as an argument delimiter, so `--sandbox a.sh,b.sh` arrived as `%2=a.sh`
-  and the chain silently truncated to its first guardrail — every later guard
-  quietly not running, with nothing downstream able to detect it. Measured on
-  cmd.exe 10.0.26200; `test-codex-hook-parity.sh` refuses a comma outright.
+- **The separator is `+`, never `,`.** A chain cut at a comma would run only
+  its first guardrail, with nothing downstream able to detect it, so
+  `test-codex-hook-parity.sh` refuses a comma outright.
 - **First deny wins and short-circuits.** Codex ran every matched hook and then
   honoured the deny; the chain stops at the first. Safe because every himmel
   PreToolUse guardrail is a pure check — the one side-effecting hook,
@@ -738,9 +667,7 @@ in `.codex/hook-chains.conf`; that leaves every entry and its trust as they are.
 **codex-cli 0.153's clamp is loud, not silent.** Beyond capping
 SessionEnd hook timeouts to 3s, it now prints `⚠ clamping SessionEnd hook
 timeout to 3s in <file>` once per over-declared entry at startup — an
-over-declaration is both noise AND a hook killed mid-flight: on Windows the
-launch chain alone measures 0.6-3s under load, the same
-silent-no-run class as earlier timeout incidents. himmel-ops therefore declares `timeout: 3`
+over-declaration is both noise AND a hook killed mid-flight. himmel-ops therefore declares `timeout: 3`
 on every SessionEnd entry, and every SessionEnd hook full-body detaches
 so the parent returns well inside the clamp — gate:
 `scripts/hooks/test-session-end-timeout-budget.sh`. A changed `hooks.json`
