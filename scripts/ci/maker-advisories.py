@@ -28,8 +28,8 @@ MAKER = re.compile(
 )
 COMMIT = re.compile(r"\b[0-9a-f]{40}\b")
 ADVISORY = re.compile(r"GHSA(?:-[a-z0-9]{4}){3}")
-BOUND = re.compile(r"(<=|>=|<|>|=)\s*v?(\d+(?:\.\d+)*)[^\s,]*[\s,]*")
-ONE = re.compile(r"\d+(?:\.\d+)+")
+BOUND = re.compile(r"(<=|>=|<|>|=)\s*v?(\d+(?:\.\d+)*)(?:[\s,]+|$)")
+ONE = re.compile(r"(?:[A-Za-z-]*v)?(\d+(?:\.\d+)+)")
 
 
 def gh(*words):
@@ -41,20 +41,22 @@ def plain(text):
 
 
 def number(pin):
-    found = None if COMMIT.fullmatch(pin) else re.search(r"\d+(?:\.\d+)+", pin)
-    return tuple(int(part) for part in found[0].split(".")) if found else None
+    found = ONE.fullmatch(pin)
+    return tuple(int(part) for part in found[1].split(".")) if found else None
 
 
 def in_range(version, text):
-    """True or False, or None when the range is not written in a way we can read."""
+    """True or False, or None when the two cannot be compared (a date like 2026.9.24 against 0.23.4 as well)."""
     text = text.strip()
-    if ONE.fullmatch(text):
+    if number(text):
         text = f"= {text}"
     bounds = list(BOUND.finditer(text))
     if not text or "".join(bound[0] for bound in bounds) != text:
         return None
     for sign, limit in (bound.groups() for bound in bounds):
         other = tuple(int(part) for part in limit.split("."))
+        if (version[0] >= 2000) != (other[0] >= 2000):
+            return None
         size = max(len(version), len(other))
         mine, theirs = (v + (0,) * (size - len(v)) for v in (version, other))
         order = (mine > theirs) - (mine < theirs)
@@ -130,23 +132,22 @@ def look(item):
     name = ", ".join(sorted(names))
     rows = published(maker)
     if rows is None:
-        return [], [], [f"{name} ({maker}): GitHub gave no usable answer"]
+        return [], [f"{name} ({maker}): GitHub gave no usable answer"]
     version = number(pin)
-    if rows and version is None and not COMMIT.fullmatch(pin):
-        return [], [f"{name} ({maker}): {len(rows)} published, but we record no version"], []
-    since = commit_date(maker, pin) if rows and version is None else ""
-    if rows and version is None and not since:
-        return [], [], [f"{name} ({maker}): the date of our commit cannot be read"]
+    dated = bool(rows and COMMIT.fullmatch(pin))
+    since = commit_date(maker, pin) if dated else ""
+    if dated and not since:
+        return [], [f"{name} ({maker}): the date of our commit cannot be read"]
     faults = []
     for row in rows:
         ranges = [v.get("vulnerable_version_range") or "" for v in row.get("vulnerabilities") or []]
         reach = [in_range(version, r) for r in ranges] if version else []
         if version and ranges and not any(hit is not False for hit in reach):
             continue
-        if version is None and row["published_at"] < since:
+        if dated and row["published_at"] < since:
             continue
         if not ADVISORY.fullmatch(row["ghsa_id"]):
-            return [], [], [f"{name} ({maker}): an advisory without a number"]
+            return [], [f"{name} ({maker}): an advisory without a number"]
         fixed = [v.get("patched_versions") or "none yet" for v in row.get("vulnerabilities") or []]
         faults.append({
             "advisory": row["ghsa_id"],
@@ -154,13 +155,13 @@ def look(item):
                 name,
                 plain(row.get("severity") or "unknown"),
                 f"https://github.com/{maker}/security/advisories/{row['ghsa_id']}",
-                pin[:10] if version is None else plain(pin),
-                plain("; ".join(ranges) or "not said"),
-                plain("; ".join(fixed) or "not said"),
+                pin[:10] if dated else plain(pin) or "not recorded",
+                f"`{plain('; '.join(ranges)) or 'not said'}`",
+                f"`{plain('; '.join(fixed)) or 'not said'}`",
                 "yes" if any(reach) else "please read",
             ]),
         })
-    return faults, [], []
+    return faults, []
 
 
 def write(*words):
@@ -173,7 +174,7 @@ def write(*words):
     return answer.returncode == 0
 
 
-def keep_issue(lines, unknown, failed):
+def keep_issue(lines, failed):
     asked = gh("issue", "list", "--app", "github-actions", "--label", LABEL, "--state", "open",
                "--limit", "1", "--json", "number,body")
     if asked.returncode:
@@ -190,10 +191,10 @@ def keep_issue(lines, unknown, failed):
         "|---|---|---|---|---|---|---|",
         *(f"| {line} |" for line in lines),
         "",
-        *(f"Not checked: {line}\n" for line in unknown + failed),
+        *(f"Not checked: {line}\n" for line in failed),
         "To repair: take the fixed version. If a fault does not reach what we carry, add a row with its "
         f"number and the reason to `{READS}`. \"Please read\": our pin is a commit older than the advisory, "
-        "or the range cannot be read. The nightly fork-drift run keeps this issue current and closes it.",
+        "or our version and the range cannot be compared. The nightly fork-drift run keeps this issue current and closes it.",
     ])
     if issue and is_open[0]["body"].replace("\r\n", "\n").strip() == body:
         return True
@@ -217,22 +218,21 @@ def main():
     except (OSError, ValueError, KeyError, TypeError, subprocess.CalledProcessError) as fault:
         print(f"maker-advisories: our own lists cannot be read: {fault!r}", file=sys.stderr)
         return 2
-    lines, unknown, failed = [], [], silent
+    lines, failed = [], silent
     with ThreadPoolExecutor(8) as pool:
-        for faults, no_version, no_answer in pool.map(look, sorted(pins.items(), key=lambda item: item[0])):
+        for faults, no_answer in pool.map(look, sorted(pins.items(), key=lambda item: item[0])):
             for fault in faults:
                 if fault["advisory"] in read:
                     print(f"read before: {fault['advisory']}: {read[fault['advisory']]}")
                 else:
                     lines.append(fault["line"])
-            unknown += no_version
             failed += no_answer
     print(f"{len({maker for maker, _ in pins})} makers asked, {len(lines)} published fault(s) reach us")
     for line in lines:
         print(f"FAULT: {line}")
-    for line in unknown + failed:
+    for line in failed:
         print(f"not checked: {line}")
-    wrote = keep_issue(lines, unknown, failed)
+    wrote = keep_issue(lines, failed)
     return 0 if wrote and not failed else 1
 
 

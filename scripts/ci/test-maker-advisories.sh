@@ -83,9 +83,16 @@ yes "version 0.14.1 lies in both ranges" '[ "$rc" = 0 ] && [ "$(grep -c "^FAULT.
 version v0.23.1
 ask
 yes "version 0.23.1 lies in none" '[ "$rc" = 0 ] && ! grep -q GHSA "$W/out" && [ ! -s "$W/writes" ]'
-fault GHSA-f7gq-pcm8-rxr4 '0.1 and 0.2 @someone [x](http://y)' | answer
+fault GHSA-f7gq-pcm8-rxr4 '0.1 and 0.2 @someone [x](http://y) www.example.com' | answer
 ask
-yes "a range nobody can compare asks for a reader, mentions nobody and links nowhere" '[ "$rc" = 0 ] && grep -q "GHSA-f7gq-pcm8-rxr4.*please read" "$W/body" && ! grep -Eq "@|\[|\(http" "$W/body"'
+yes "a range nobody can compare asks for a reader, mentions nobody and links nowhere" '[ "$rc" = 0 ] && grep -q "GHSA-f7gq-pcm8-rxr4.*please read" "$W/body" && ! grep -Eq "@|\[|\(http" "$W/body" && grep -q "\`[^\`]*www.example.com\`" "$W/body"'
+for pair in 'v2026.9.24|<= 0.23.3' 'v0.14.5|<= 0.14.x' 'v0.15.0-beta.1|< 0.15.0' '|< 0.15.0'; do
+  version "${pair%%|*}"
+  fault GHSA-f7gq-pcm8-rxr4 "${pair#*|}" | answer
+  ask
+  yes "version '${pair%%|*}' against '${pair#*|}' asks for a reader" '[ "$rc" = 0 ] && grep -q "^FAULT.*GHSA-f7gq-pcm8-rxr4.*please read$" "$W/out" && [ "$(writes create)" = 1 ]'
+done
+version v0.23.1
 fault GHSA-f7gq-pcm8-rxr4 '< 99' draft | answer
 ask
 yes "an unpublished report is never named" '[ "$rc" = 0 ] && ! grep -q GHSA "$W/out" "$W/writes"'
