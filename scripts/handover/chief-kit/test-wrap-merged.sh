@@ -83,7 +83,7 @@ echo "pk=${JIRA_PROJECT_KEY:-} $1" >> "$WM_CALLS.pk"
 [ "$1" != mirror ] || exit "${WM_MIRROR_RC:-0}"
 printf '@@KP@@-5594\tTask\tIn Review\ttitle\n'
 EOF
-sed -i.kpbak "s/@@KP@@/$KP/g" "$W/bin/jira"; rm -f "$W/bin/jira".kpbak  # prim-ok: test fixture placeholder fill
+sed -i.kpbak "s/@@KP@@/$KP/g" "$W/bin/jira"; rm -f "$W/bin/jira".kpbak
 chmod +x "$W"/bin/*
 
 export WM_GH="$W/bin/gh" WM_CLOSE="$W/bin/close" WM_GIT="$W/bin/git" WM_BOARD="$W/bin/board" WM_JIRA="$W/bin/jira"

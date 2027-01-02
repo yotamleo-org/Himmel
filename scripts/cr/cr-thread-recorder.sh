@@ -56,7 +56,7 @@ if [ -n "${CR_LEDGER:-}" ]; then LEDGER="$CR_LEDGER"; else
   LEDGER="$_gcd/cr-critic-scores.jsonl"
 fi
 touch "$LEDGER" || { echo "cr-thread-recorder: cannot write $LEDGER" >&2; exit 2; }
-WORK="$(mktemp -d -t cr-recorder.XXXXXX)" || exit 2 # prim-ok: standalone script, the template form is portable
+WORK="$(mktemp -d -t cr-recorder.XXXXXX)" || exit 2
 trap 'rm -rf "$WORK"' EXIT
 
 TOKS=(""); LOW=(0)

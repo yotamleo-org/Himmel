@@ -340,11 +340,14 @@ python3 "$LIB_DIR/tool.py"
 TEXT
 cat > "$reads/scripts/lib/pages.sh" << 'TEXT'
 PAGES="$START/../../docs"
+copy=$(sed 's,a,a,' <<< "$START")
 TEXT
 cat > "$reads/scripts/t/test-handed-over.sh" << 'TEXT'
 START="$(cd "$(dirname "$0")" && pwd)"
 . "$START/../lib/pages.sh"
 cat "$PAGES/handed.md"
+copy=$(mktemp -d -t copy.XXXXXX) || exit 1
+echo > "$copy/three.md"
 TEXT
 cat > "$reads/scripts/t/test-beside.sh" << 'TEXT'
 TOOL="$(cd "$(dirname "$0")/.." && pwd)/lib/where.sh"
