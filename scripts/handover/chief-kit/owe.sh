@@ -136,7 +136,7 @@ fix_newer_on_main() {
     [[ $1 =~ ^[0-9a-fA-F]{7,40}$ ]] || return 1
     [ "$(git_clean -C "$repo" cat-file -t "$1" 2>/dev/null)" = commit ] || return 1
     git_clean -C "$repo" merge-base --is-ancestor "$1" "$ref" 2>/dev/null || return 1
-    ct="$(git_clean -C "$repo" show -s --format=%ct "$1" 2>/dev/null)" || return 1
+    ct="$(bash "$KIT/../../lib/landed-at.sh" "$repo" "$1" "$2")" || return 1
     [ "$ct" -gt "$2" ]
 }
 append_close() {

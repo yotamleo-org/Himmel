@@ -3,7 +3,7 @@
 # worker-silent line is never the only thing that happens.
 #
 # Usage: silent-worker-act.sh --doc <chief doc> --fleet <manifest> --bucket <dir> --chief <name>
-#                             [--signal <capped-waker|succession-partial>] <label> <silent-minutes>
+#                             [--signal succession-partial] <label> <silent-minutes>
 #
 # Output, one line, rc 0:
 #   SILENT-ACT <label> none|fresh|done
@@ -17,7 +17,7 @@ set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 usage() { echo "usage: silent-worker-act.sh --doc <chief doc> --fleet <manifest> --bucket <dir> --chief <name> [--signal <signal>] <label> <silent-minutes>" >&2; exit 2; }
 
-doc=""; manifest=""; bucket=""; chief=""; signal="capped-waker"
+doc=""; manifest=""; bucket=""; chief=""; signal="succession-partial"
 while [ "$#" -gt 0 ]; do
     case "$1" in
         --doc) [ "$#" -ge 2 ] || usage; doc="$2"; shift 2 ;;

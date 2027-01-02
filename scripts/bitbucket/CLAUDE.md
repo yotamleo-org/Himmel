@@ -1,1 +1,0 @@
-- `dist/` is not in git: after an edit in `src/` run `npm run build`, then `npm run test`. `tests/live-smoke.sh` creates and deletes a real repository: by hand only.

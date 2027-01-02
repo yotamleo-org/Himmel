@@ -909,7 +909,6 @@ open_paths_load() {
 }
 config_path_open() {
     local path="$1" entry
-    case "$path" in critics|critics.*) path="overlays.$path" ;; esac
     for entry in $OPEN_PATHS; do
         case "$path" in "$entry"|"$entry".*) return 0 ;; esac
     done
@@ -975,7 +974,7 @@ check_config_segment() {
     [ -n "$path" ] || return 0
     case "$path" in *'$'*|*'*'*|*'?'*|*'['*|*'{'*|*'('*) deny_cli "a himmelctl config path that the guard cannot read" ;; esac
     [ -z "$layer" ] || deny_cli "himmelctl config $verb --layer on the file of a project"
-    case "$path" in commit|commit.*|luna.vaultpath) [ "$hidden$seg_cut" = 00 ] || deny_cli "a part of himmelctl config $verb that the guard cannot read; write it out, without a variable, a file pattern, braces or a command substitution" ;; esac
+    case "$path" in commit|commit.*|minerva|minerva.*|luna.vaultpath) [ "$hidden$seg_cut" = 00 ] || deny_cli "a part of himmelctl config $verb that the guard cannot read; write it out, without a variable, a file pattern, braces or a command substitution" ;; esac
     config_path_open "$path" || deny_cli "himmelctl config $verb on a protected path ($path)"
 }
 

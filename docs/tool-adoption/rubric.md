@@ -164,10 +164,9 @@ not the surprise margin.
 
 1. **Upstream alive?** Last push, open issues, licence. A "dead upstream"
    reason expires when upstream resumes.
-2. **Scanner trip still applies?** Re-run `skills_guard`
-   (`scan_skill`, source `community`) at the current pin, and read every
-   critical hit at its cited line before calling it real or a false
-   positive.
+2. **Still safe to run?** Read the tool at the current pin for orders to an
+   agent, for secrets it reads and for what it sends out. Name the line
+   behind every finding.
 3. **Still saves tokens on today's models?** Measure, never take the
    claim: a before/after token count on a fixed task set (the same prompts
    in both arms), from `claude -p --output-format json` usage and

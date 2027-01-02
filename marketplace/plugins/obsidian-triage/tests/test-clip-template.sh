@@ -2,6 +2,7 @@
 # Promise: a link sent to the bot is saved in the form the user has for its kind of page, in this vault or in all, a broken form is refused, and without the file the note is the same as before
 # Tests: marketplace/plugins/obsidian-triage/tools/lib/clip-template.mjs
 set -u -o pipefail
+export HARVEST_PAGE_LOOK=off
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 TOOLS="$(cd "$SCRIPT_DIR/../tools" && pwd)"

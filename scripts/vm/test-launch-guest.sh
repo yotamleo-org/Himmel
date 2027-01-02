@@ -27,9 +27,16 @@ cat > "$tmp/vms.json" <<'J'
 J
 P="$tmp/repo/prompt.txt"
 export LAUNCH_GUEST_COST_LEDGER="$tmp/default-ledger.jsonl"
-printf '#!/bin/sh\necho 10\n' > "$tmp/usage-default.sh"; chmod +x "$tmp/usage-default.sh"
-export LAUNCH_GUEST_USAGE="$tmp/usage-default.sh"
-unset LAUNCH_GUEST_TICKET LAUNCH_GUEST_ACCOUNT HIMMEL_GUEST_REPO LAUNCH_GUEST_WARN_PCT
+cat > "$tmp/secrets" <<'S'
+#!/usr/bin/env bash
+[ "$1 $2 $3 $4" = "exec --require --keys OPENROUTER_TEST_API_KEY" ] || exit 2
+while [ "$1" != -- ]; do shift; done; shift
+[ -z "${NO_KEY:-}" ] || exit 3
+OPENROUTER_TEST_API_KEY=key-for-the-test exec "$@"
+S
+chmod +x "$tmp/secrets"
+export LAUNCH_GUEST_SECRETS="$tmp/secrets"
+unset LAUNCH_GUEST_TICKET LAUNCH_GUEST_ACCOUNT HIMMEL_GUEST_REPO OPENROUTER_TEST_API_KEY NO_KEY
 export HOME="$tmp/home" VBOXMANAGE_PATH="$tmp/no-vboxmanage"
 mkdir -p "$HOME"
 run() { (cd "$tmp/repo" && LAUNCH_GUEST_VMS_JSON="$tmp/vms.json" bash "$SCRIPT" "$@" 2>&1); }
@@ -111,7 +118,10 @@ export SSH_LOG="$tmp/ssh.log" BANK_LOG="$tmp/bank.log"
 unset GUEST_PF_RC CLAUDE_V CADENCE_USAGE_LANE WORKER_SESSION_LANE
 fresh() { rm -f "$SSH_LOG" "$BANK_LOG"; }
 runv() { PATH="$tmp/bin:$PATH" LAUNCH_GUEST_PREFLIGHT="$tmp/pre-lane.sh" run "$@"; }
-NATIVE_WANT="-p 2222 -o BatchMode=yes -o ConnectTimeout=15 -o UserKnownHostsFile=~/.himmel/vm/known_hosts/ubuntu_new -o StrictHostKeyChecking=accept-new himmel@127.0.0.1 bash -lc \"cd ~/himmel && timeout --signal=KILL 1800 claude -p --permission-mode acceptEdits --allowedTools 'Read,Grep,Glob,Edit,Write,Bash(git:*),Bash(bash scripts/*:*)' --output-format json\""
+M=anthropic/claude-haiku-5.5
+INNER_WANT='IFS= read -r ANTHROPIC_AUTH_TOKEN; if [ -e ~/.claude/.credentials.json ]; then echo "a Claude login is stored on this test machine; remove it there: claude auth logout" >&2; exit 4; fi; '
+INNER_WANT="${INNER_WANT}export ANTHROPIC_AUTH_TOKEN ANTHROPIC_BASE_URL=https://openrouter.ai/api ANTHROPIC_API_KEY= ANTHROPIC_MODEL=$M ANTHROPIC_DEFAULT_OPUS_MODEL=$M ANTHROPIC_DEFAULT_SONNET_MODEL=$M ANTHROPIC_DEFAULT_HAIKU_MODEL=$M CLAUDE_CODE_SUBAGENT_MODEL=$M; cd ~/himmel && timeout --signal=KILL 1800 claude -p --permission-mode acceptEdits --allowedTools 'Read,Grep,Glob,Edit,Write,Bash(git:*),Bash(bash scripts/*:*)' --output-format json"
+NATIVE_WANT="-p 2222 -o BatchMode=yes -o ConnectTimeout=15 -o UserKnownHostsFile=~/.himmel/vm/known_hosts/ubuntu_new -o StrictHostKeyChecking=accept-new himmel@127.0.0.1 bash -lc $(printf %q "$INNER_WANT")"
 fresh; rc=0; out="$(runv ubuntu_new "$P")" || rc=$?
 check "R10 native: exact ssh argv" "$(cat "$SSH_LOG")" "$NATIVE_WANT"
 check "R10 native lane asks the default bank only" "$(cat "$BANK_LOG")" "lane=none"
@@ -235,65 +245,52 @@ check "C8 unwritable ledger: stdout is exactly the guest answer" "$out" '{"total
 contains "C8 unwritable ledger: says the row was not written" "$(cat "$tmp/c8.err")" "could not write the cost ledger row"
 
 GOOD='{"type":"result","total_cost_usd":1.25,"usage":{"input_tokens":120,"output_tokens":45,"cache_creation_input_tokens":300,"cache_read_input_tokens":4000},"modelUsage":{"claude-haiku-5-5":{"costUSD":0.05},"claude-sonnet-5-5":{"costUSD":1.2}}}'
-printf '#!/bin/sh\nprintf "%%s\\n" "$*" >> "$USAGE_LOG"\necho "${USAGE_ANS:-10}"\n' > "$tmp/usage-stub.sh"; chmod +x "$tmp/usage-stub.sh"
 printf '#!/bin/sh\nprintf "%%s\\n" "$*" >> "$SSH_LOG"\nprintf "%%s\\n" "$GOOD_JSON"\n' > "$tmp/bin/ssh"; chmod +x "$tmp/bin/ssh"
-export USAGE_LOG="$tmp/usage.log" GOOD_JSON="$GOOD"
-unset USAGE_ANS LAUNCH_GUEST_WARN_PCT
-usage_run() { _a="$1"; shift; rm -f "$USAGE_LOG"; LAUNCH_GUEST_USAGE="$tmp/usage-stub.sh" USAGE_ANS="$_a" LAUNCH_GUEST_ACCOUNT=acct-x runo "$LEDGER" "$@"; }
+export GOOD_JSON="$GOOD"
+acct_run() { LAUNCH_GUEST_ACCOUNT=acct-x runo "$LEDGER" "$@"; }
 
 fresh; rm -f "$LEDGER"
-rc=0; out="$(usage_run 100 ubuntu_new "$P" 2>"$tmp/e1.err")" || rc=$?
-check "E1 exhausted guest account: exit 2" "$rc" "2"
-contains "E1 exhausted guest account: the message names the account label" "$(cat "$tmp/e1.err")" "acct-x"
-contains "E1 exhausted guest account: the message says exhausted" "$(cat "$tmp/e1.err")" "exhausted"
-check "E1 exhausted guest account: no ssh session" "$([ -e "$SSH_LOG" ] && echo ran || echo none)" "none"
-check "E1 exhausted guest account: nothing on stdout" "$out" ""
-check "E1 exhausted guest account: no ledger row" "$(rows)" "0"
-check "E1 the usage check was asked about this vm" "$(cat "$USAGE_LOG" 2>/dev/null)" "ubuntu_new usage"
+rc=0; out="$(NO_KEY=1 acct_run ubuntu_new "$P" 2>"$tmp/k1.err")" || rc=$?
+check "K1 no key on this computer: exit 2" "$rc" "2"
+contains "K1 no key: the message names it" "$(cat "$tmp/k1.err")" "himmel-secrets put OPENROUTER_TEST_API_KEY"
+check "K1 no key: no ssh and no row" "$([ -e "$SSH_LOG" ] && echo ran || echo none)$(rows)" "none0"
+
+mkdir -p "$tmp/guest/himmel" "$tmp/guest/.claude" "$tmp/guest-bin"
+cat > "$tmp/guest-bin/claude" <<'C'
+#!/bin/sh
+echo "args $*"; echo "url $ANTHROPIC_BASE_URL"; echo "token $ANTHROPIC_AUTH_TOKEN"
+echo "models $ANTHROPIC_MODEL $ANTHROPIC_DEFAULT_OPUS_MODEL $ANTHROPIC_DEFAULT_SONNET_MODEL $ANTHROPIC_DEFAULT_HAIKU_MODEL $CLAUDE_CODE_SUBAGENT_MODEL"
+echo "prompt $(cat)"
+C
+cat > "$tmp/bin/ssh" <<'C'
+#!/usr/bin/env bash
+printf "%s\n" "$*" >> "$SSH_LOG"
+[ -z "${OPENROUTER_TEST_API_KEY:-}" ] || echo "the key is in the environment of ssh"
+eval "set -- ${!#}"
+HOME="$GUEST_HOME" PATH="$GUEST_BIN:$PATH" exec bash -c "$3"
+C
+chmod +x "$tmp/bin/ssh" "$tmp/guest-bin/claude"
+command -v timeout >/dev/null || { printf '#!/bin/sh\nshift 2\nexec "$@"\n' > "$tmp/guest-bin/timeout"; chmod +x "$tmp/guest-bin/timeout"; }
+export GUEST_HOME="$tmp/guest" GUEST_BIN="$tmp/guest-bin"
+fresh; rm -f "$LEDGER"
+rc=0; out="$(acct_run ubuntu_new "$P" 2>&1)" || rc=$?
+check "K2 the guest's session starts: exit 0" "$rc" "0"
+contains "K2 it goes to OpenRouter" "$out" "url https://openrouter.ai/api"
+contains "K2 it has the key" "$out" "token key-for-the-test"
+contains "K2 every model name is OpenRouter's" "$out" "models $M $M $M $M $M"
+contains "K2 the prompt arrives without the key" "$out" "prompt do the thing"
+lacks "K2 ssh does not carry the key in its environment" "$out" "in the environment of ssh"
+lacks "K2 the key is no argument of ssh" "$(cat "$SSH_LOG")" "key-for-the-test"
+lacks "K2 the key is no argument of claude" "$(printf '%s\n' "$out" | grep '^args')" "key-for-the-test"
+: > "$tmp/guest/.claude/.credentials.json"
+rc=0; out="$(acct_run ubuntu_new "$P" 2>&1)" || rc=$?
+check "K3 a stored Claude login stops the start: exit 4" "$rc" "4"
+contains "K3 it names the way out" "$out" "claude auth logout"
+lacks "K3 no session ran" "$out" "prompt do the thing"
+printf '#!/bin/sh\nprintf "%%s\\n" "$*" >> "$SSH_LOG"\nprintf "%%s\\n" "$GOOD_JSON"\n' > "$tmp/bin/ssh"
 
 fresh; rm -f "$LEDGER"
-rc=0; out="$(usage_run 30 ubuntu_new "$P" 2>"$tmp/e2.err")" || rc=$?
-check "E2 healthy guest account: exit 0" "$rc" "0"
-check "E2 healthy guest account: the ssh session ran" "$([ -e "$SSH_LOG" ] && echo ran || echo none)" "ran"
-check "E2 healthy guest account: one ledger row" "$(rows)" "1"
-lacks "E2 healthy guest account: no WARN" "$(cat "$tmp/e2.err")" "WARN"
-
-fresh; rm -f "$LEDGER"
-rc=0; out="$(usage_run 85 ubuntu_new "$P" 2>"$tmp/e3.err")" || rc=$?
-check "E3 near-limit guest account: still launches" "$rc" "0"
-contains "E3 near-limit: WARN names the account" "$(cat "$tmp/e3.err")" "WARN"
-contains "E3 near-limit: WARN names the account label" "$(cat "$tmp/e3.err")" "acct-x"
-contains "E3 near-limit: WARN carries the percent" "$(cat "$tmp/e3.err")" "85%"
-check "E3 near-limit: one ledger row" "$(rows)" "1"
-check "E3 near-limit: stdout is exactly the guest result" "$out" "$GOOD"
-
-for ans in unknown garbage; do
-    fresh; rm -f "$LEDGER"
-    rc=0; out="$(usage_run "$ans" ubuntu_new "$P" 2>"$tmp/e4.err")" || rc=$?
-    check "E4 [$ans] guest account: still launches" "$rc" "0"
-    contains "E4 [$ans]: WARN names the account label" "$(cat "$tmp/e4.err")" "acct-x"
-    contains "E4 [$ans]: WARN says unknown" "$(cat "$tmp/e4.err")" "unknown"
-    check "E4 [$ans]: one ledger row" "$(rows)" "1"
-done
-
-fresh; rm -f "$LEDGER"
-rc=0; out="$(LAUNCH_GUEST_WARN_PCT=90 usage_run 85 ubuntu_new "$P" 2>"$tmp/e5.err")" || rc=$?
-lacks "E5 warn knob 90: 85% does not warn" "$(cat "$tmp/e5.err")" "WARN"
-fresh; rm -f "$LEDGER"
-rc=0; out="$(LAUNCH_GUEST_WARN_PCT=50 usage_run 60 ubuntu_new "$P" 2>"$tmp/e5.err")" || rc=$?
-contains "E5 warn knob 50: 60% warns" "$(cat "$tmp/e5.err")" "60%"
-fresh; rm -f "$LEDGER"
-rc=0; out="$(LAUNCH_GUEST_WARN_PCT=lots usage_run 10 ubuntu_new "$P" 2>"$tmp/e5.err")" || rc=$?
-check "E5 bad warn knob: exit 2" "$rc" "2"
-check "E5 bad warn knob: no ssh" "$([ -e "$SSH_LOG" ] && echo ran || echo none)" "none"
-
-fresh; rm -f "$LEDGER"
-rc=0; out="$(usage_run 100 --dry-run ubuntu_new "$P" 2>&1)" || rc=$?
-check "E6 dry-run on an exhausted account: exit 0" "$rc" "0"
-check "E6 dry-run: the guest account was not asked" "$([ -e "$USAGE_LOG" ] && echo asked || echo none)" "none"
-
-fresh; rm -f "$LEDGER"
-rc=0; out="$(usage_run 10 ubuntu_new "$P" 2>/dev/null)" || rc=$?
+rc=0; out="$(acct_run ubuntu_new "$P" 2>/dev/null)" || rc=$?
 row="$(cat "$LEDGER" 2>/dev/null)"
 check "E7 row: the model that cost the most" "$(printf '%s' "$row" | jq -r .model 2>/dev/null)" "claude-sonnet-5-5"
 check "E7 row: input tokens" "$(printf '%s' "$row" | jq -r .tokens_in 2>/dev/null)" "120"
@@ -306,7 +303,7 @@ check "E7 vm-cost.sh still sums a row with the new fields" "$sum" "$(printf 'tic
 
 printf '#!/bin/sh\nprintf "%%s\\n" "$*" >> "$SSH_LOG"\necho "{\\"type\\":\\"result\\",\\"total_cost_usd\\":1.25}"\n' > "$tmp/bin/ssh"
 fresh; rm -f "$LEDGER"
-rc=0; out="$(usage_run 10 ubuntu_new "$P" 2>/dev/null)" || rc=$?
+rc=0; out="$(acct_run ubuntu_new "$P" 2>/dev/null)" || rc=$?
 row="$(cat "$LEDGER" 2>/dev/null)"
 check "E8 no detail: one row" "$(rows)" "1"
 check "E8 no detail: model null" "$(printf '%s' "$row" | jq -r '.model | type' 2>/dev/null)" "null"
@@ -314,7 +311,7 @@ check "E8 no detail: all three token counts null" "$(printf '%s' "$row" | jq -r 
 check "E8 no detail: usd is still read" "$(printf '%s' "$row" | jq -r .usd 2>/dev/null)" "1.25"
 printf '#!/bin/sh\necho NOT-JSON\n' > "$tmp/bin/ssh"
 fresh; rm -f "$LEDGER"
-rc=0; out="$(usage_run 10 ubuntu_new "$P" 2>/dev/null)" || rc=$?
+rc=0; out="$(acct_run ubuntu_new "$P" 2>/dev/null)" || rc=$?
 check "E8 non-json answer: still one row, model null" "$(rows)$(jq -r '.model | type' "$LEDGER" 2>/dev/null)" "1null"
 
 rc=0; out="$(run --dry-run ubuntu_new "$P")" || rc=$?
@@ -339,14 +336,14 @@ qstub() {
         || { echo "FAIL - qstub setup for rc $1"; fails=$((fails+1)); }
 }
 qin() {
-    check "$1: the guest received the prompt on stdin" "$(cat "$SSH_IN" 2>/dev/null)" "do the thing"
+    check "$1: the guest received the key, then the prompt, on stdin" "$(cat "$SSH_IN" 2>/dev/null)" "$(printf 'key-for-the-test\ndo the thing')"
     check "$1: the one ssh call is the exact native claude -p argv" "$(cat "$SSH_LOG" 2>/dev/null)" "$NATIVE_WANT"
 }
-for qerr in "Claude AI usage limit reached|1762099200" "Not logged in - Please run /login" "OAuth session expired"; do
+for qerr in "Claude AI usage limit reached|1762099200" "Not logged in - Please run /login" "API Error: 401 User not found." "API Error: 402 Insufficient credits"; do
     qstub 7
     export QSTUB_JSON="{\"type\":\"result\",\"is_error\":true,\"result\":\"$qerr\",\"total_cost_usd\":0}"
     fresh; rm -f "$LEDGER" "$SSH_IN"
-    rc=0; out="$(usage_run 10 ubuntu_new "$P" 2>"$tmp/q1.err")" || rc=$?
+    rc=0; out="$(acct_run ubuntu_new "$P" 2>"$tmp/q1.err")" || rc=$?
     check "Q1 [$qerr]: the guest's own non-zero exit (7) is kept" "$rc" "7"
     contains "Q1 [$qerr]: the message names the account label" "$(cat "$tmp/q1.err")" "acct-x"
     contains "Q1 [$qerr]: the message says quota, not retried" "$(cat "$tmp/q1.err")" "quota, not retried"
@@ -358,7 +355,7 @@ done
 qstub 0
 export QSTUB_JSON="{\"type\":\"result\",\"is_error\":true,\"result\":\"Claude AI usage limit reached|1762099200\",\"total_cost_usd\":0}"
 fresh; rm -f "$LEDGER" "$SSH_IN"
-rc=0; out="$(usage_run 10 ubuntu_new "$P" 2>"$tmp/q2.err")" || rc=$?
+rc=0; out="$(acct_run ubuntu_new "$P" 2>"$tmp/q2.err")" || rc=$?
 check "Q2 quota error with guest rc 0: exit 1" "$rc" "1"
 contains "Q2 quota error with guest rc 0: says quota, not retried" "$(cat "$tmp/q2.err")" "quota, not retried"
 qin "Q2"
@@ -366,7 +363,7 @@ qin "Q2"
 qstub 0
 export QSTUB_JSON="$GOOD_JSON"
 fresh; rm -f "$LEDGER" "$SSH_IN"
-rc=0; out="$(usage_run 10 ubuntu_new "$P" 2>"$tmp/q3.err")" || rc=$?
+rc=0; out="$(acct_run ubuntu_new "$P" 2>"$tmp/q3.err")" || rc=$?
 check "Q3 healthy guest: exit 0" "$rc" "0"
 lacks "Q3 healthy guest: no quota message" "$(cat "$tmp/q3.err")" "quota, not retried"
 check "Q3 healthy guest: one ssh attempt and one row" "$(wc -l < "$SSH_LOG" | tr -d ' ')$(rows)" "11"
@@ -374,21 +371,21 @@ qin "Q3"
 qstub 7
 export QSTUB_JSON='{"type":"result","is_error":true,"result":"Prompt is too long"}'
 fresh; rm -f "$LEDGER" "$SSH_IN"
-rc=0; out="$(usage_run 10 ubuntu_new "$P" 2>"$tmp/q4.err")" || rc=$?
+rc=0; out="$(acct_run ubuntu_new "$P" 2>"$tmp/q4.err")" || rc=$?
 check "Q4 other guest error: the guest's exit (7) passes through" "$rc" "7"
 lacks "Q4 other guest error: no quota message" "$(cat "$tmp/q4.err")" "quota, not retried"
 qin "Q4"
 qstub 0
 export QSTUB_JSON='{"type":"result","is_error":false,"result":"I read about the usage limit and quota handling","total_cost_usd":0.5}'
 fresh; rm -f "$LEDGER" "$SSH_IN"
-rc=0; out="$(usage_run 10 ubuntu_new "$P" 2>"$tmp/q5.err")" || rc=$?
+rc=0; out="$(acct_run ubuntu_new "$P" 2>"$tmp/q5.err")" || rc=$?
 check "Q5 is_error false mentioning quota: exit 0" "$rc" "0"
 lacks "Q5 is_error false mentioning quota: no quota message" "$(cat "$tmp/q5.err")" "quota, not retried"
 qin "Q5"
 
 if [ "$(uname -s)" = Linux ]; then
     lb="$tmp/lease-bin"; mkdir -p "$lb" "$tmp/vb/Logs"
-    printf '#!/bin/sh\n[ "$1" = -p ] || exit 9\ncase "$*" in *@127.0.0.1\\ bash\\ -lc\\ *claude\\ -p\\ *) echo STUB-LEASE-SESSION ;; *) exit 9 ;; esac\n' > "$lb/ssh"
+    printf '#!/bin/sh\n[ "$1" = -p ] || exit 9\ncase "$*" in *@127.0.0.1\\ bash\\ -lc\\ *claude*-p*--permission-mode*) echo STUB-LEASE-SESSION ;; *) exit 9 ;; esac\n' > "$lb/ssh"
     sleep 3000 > /dev/null 2>&1 &
     LVM=$!
     printf '00:00:00.016987 Process ID: %s\n' "$LVM" > "$tmp/vb/Logs/VBox.log"
@@ -413,7 +410,7 @@ if [ "$(uname -s)" = Linux ]; then
     check "L3 an unwritable HOME/.himmel: the launch still exits 0" "$rc" "0"
     contains "L3 an unwritable HOME/.himmel: the take was attempted and warned" "$out" "launch-guest: WARN vm-lease take ubuntu_new exited 1"
     contains "L3 an unwritable HOME/.himmel: the session still ran" "$out" "STUB-LEASE-SESSION"
-    mkdir -p "$tmp/nolease"; cp "$SCRIPT" "$tmp/nolease/launch-guest.sh"
+    mkdir -p "$tmp/nolease"; ln -s "$HERE/../lib" "$tmp/lib"; cp "$SCRIPT" "$tmp/nolease/launch-guest.sh"
     rc=0; out="$(cd "$tmp/repo" && PATH="$lb:$PATH" VBOXMANAGE_PATH="$tmp/vbox-stub" LAUNCH_GUEST_PREFLIGHT="$tmp/pre-ok.sh" LAUNCH_GUEST_VMS_JSON="$tmp/vms.json" bash "$tmp/nolease/launch-guest.sh" ubuntu_new "$P" 2>&1)" || rc=$?
     check "L4 no vm-lease.sh beside the script: the launch still exits 0" "$rc" "0"
     contains "L4 no vm-lease.sh: the take was attempted and warned" "$out" "launch-guest: WARN vm-lease take ubuntu_new exited 127"

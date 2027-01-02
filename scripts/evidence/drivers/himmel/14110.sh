@@ -28,7 +28,7 @@ chmod +x "$w/reader" || fail "cannot mark the stand-in"
 export OP_BIN="$w/reader"
 export READER_BROKEN="$w/broken"
 export HIMMEL_SECRETS_OP="on"
-export BITBUCKET_EMAIL="op://made/up/item"
+export CONFLUENCE_EMAIL="op://made/up/item"
 
 cat > "$w/probe.ts" <<'PROBE' || fail "cannot write the probe"
 import { writeFileSync } from "node:fs";

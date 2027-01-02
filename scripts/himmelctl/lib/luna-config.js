@@ -310,7 +310,6 @@ const SCHEMA = {
       shift_cuts: { type: 'cuts' },
       shift_min_run_h: { type: 'hours' },
     })),
-    overlays: section(optionalObject({ lanes: RECORD, critics: RECORD })),
     policy: section(optionalObject({
       guards: REGISTRY,
       limits: REGISTRY,

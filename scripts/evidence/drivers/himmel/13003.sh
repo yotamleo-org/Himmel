@@ -55,11 +55,15 @@ Object.assign(globalThis, {
   },
 });
 
+const page = readFileSync(app, "utf8");
+const other = new Proxy(() => other, { get: (_, k) => (k === "then" ? undefined : k === Symbol.toPrimitive ? () => "" : other) });
+for (const [, names] of page.matchAll(/^import \{([^}]*)\}/gm)) for (const n of names.split(",")) globalThis[n.trim().split(" as ").pop()] ??= other;
+
 const settle = () => new Promise((r) => setTimeout(r, 50));
 const rail = () => [...el("#pages").innerHTML.matchAll(/data-page="([^"]+)"/g)].map((m) => m[1]);
 const watched = () => ["fleet", "cost", "toolhealth"].map((id) => `${id}=${rail().includes(id) ? "on" : "off"}`).join(" ");
 
-new Function(timer, readFileSync(app, "utf8").replace(/^import .*$/gm, ""))(() => 0);
+new Function(timer, page.replace(/^import .*$/gm, ""))(() => 0);
 await settle();
 console.log(`1. signed out -> rail: ${watched()} (layers asked ${asked})`);
 if (!rail().includes("fleet")) fail("Fleet left the rail of a signed-out tab");

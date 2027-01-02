@@ -417,7 +417,7 @@ function captureBridge() {
     enabled = m ? normalizeDotenvValue(m[1]).length > 0 : false;
   }
   const whisperDir = process.env.WHISPER_DIR || join(homedir(), '.himmel', 'whisper');
-  const modelFile = process.env.WHISPER_MODEL || join(whisperDir, 'ggml-small.bin');
+  const modelFile = require('../himmelctl/lib/behaviour-config.js').envOrConf('WHISPER_MODEL') || join(whisperDir, 'ggml-small.bin');
   const modelPresent = existsSync(modelFile);
   const cliFile = join(whisperDir, 'whisper-cli');
   const cliPresent = existsSync(cliFile);

@@ -138,6 +138,8 @@ An `audits` list adds the pieces of an audit, each a tab-separated file whose fo
 An audit taken out of that list, or a key taken out of an audit, closes its rows with a reason and they leave
 the page; the database keeps their history. While any named audit cannot be read, no row of an audit is closed.
 A file with no `audits` list closes none either, and the run fails while audit rows are open; `"audits": []` closes them all.
+`"ledger": false` says that nobody keeps the list of open work any more: its rows are closed with a reason, and the
+page neither shows nor misses it. A missing `ledger` closes nothing.
 Remove that file to stop the copying. A list that is missing or cannot be read keeps the
 rows it had and fails the run, so the alert names it. It passes no chief document unless you name one
 (`arm --doc <abs path>`), so a retired document is never fed as active. A second
@@ -145,8 +147,9 @@ entry runs hourly at :17 (`run-hourly`): it builds the PR list that
 `worktree.sh prune` needs and prunes merged worktrees, then refreshes the
 `roadmap-plan` search index when it reads stale. A third entry runs every 15
 minutes (`run-checks`, `scripts/state/station-checks.sh`): red main, stuck pull
-requests, VirtualBox machines with no owner and Google machines running 45
-minutes or more. It only reads, and it deletes, stops, merges and closes
+requests, VirtualBox machines with no owner, Google machines running 45
+minutes or more and systemd user services whose last run failed (the Status page
+shows how many). It only reads, and it deletes, stops, merges and closes
 nothing. Each finding goes once to the running chief's T3 thread (the active
 primary T3 chief in `chief-target.sh`'s registry, sent with `t3-send.sh`), again
 only when it changes or comes back, and a second message says when it is over.

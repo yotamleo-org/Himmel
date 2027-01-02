@@ -230,15 +230,15 @@ Retained wake rows/blocks still govern replay and `GAP` reconciliation.
     `usage-preflight.sh` verdict word. `board=` is in no key: it never wakes a chief. Heartbeat, procs, fill, fleet, gql and
     orphans never wake (`capacity=` wakes only through `WAKE underfilled`). An idle chief therefore takes **zero** turns.
 
-    **`doctor <new ids>`**: the tick runs `himmel-doctor.sh`
-    about every 30 min (cached; `TICK_DOCTOR_TTL_MIN`, 0 = off) and reports the
+    **`doctor <new ids>`**: the tick reads the answers the last
+    doctor run saved (a full one once a day; `TICK_DOCTOR_TTL_MIN=0` = off) and reports the
     WARN/FAIL check ids as `doctor=<id,id>`. When that set gains an id it has not
     shown you, the waiter queues a `doctor <new ids>` line (just the new ones) that
     shows in the `look-only since last wake:` block of your next wake exit; it does
     not wake you by itself (`HOUSEKEEPING_DIGEST_SECS=0` restores `WAKE doctor`). An
     unchanged or shrinking set queues nothing, an id that leaves and comes back is new
     again, and an id that left `<inbox>.wait.doctor` before the block prints is not shown.
-    `doctor=?` (the doctor failed with nothing cached) keeps the saved set. A WARN
+    `doctor=?` (no full run for 26 hours or since the last update, or unreadable answers) keeps the saved set. A WARN
     usually means a real issue, so work each new id the turn it reaches you: **fix
     it, ticket it, or record a ruling** that it is acceptable. Never leave it
     unread because the next wake will not repeat it. A FAIL waits for your next wake
@@ -719,10 +719,8 @@ recorded included. An ask on settings or `.github/`
     The line formats, the once-per-run rule, the repeat suppression (`repeats_suppressed=<k>`) and `HIMMEL_T3_FAIL_WAVE_OFF` are in that header too. Your action: read each named thread (`t3 thread show <id> --messages 10`) and decide whether to resume it, wait for the reset, or report the outage.
 
     **A silent worker wakes you once, and the operator is already told** (a later helper result for the same write time can wake you again, as below).
-    `WAKE worker-silent <worker> signal=<capped-waker|succession-partial> [silent=<n>m]`
-    means no turn is coming from that worker: the tick still lists `wakerstate=<worker>:capped`
-    from a state file an earlier version left and, with `--workers-from`, its doc has had no write for
-    `CHIEF_WAIT_WORKER_SILENT_MIN` minutes, or a `--succession` tally still waits on it (the line follows
+    `WAKE worker-silent <worker> signal=succession-partial [silent=<n>m]`
+    means no turn is coming from that worker: a `--succession` tally still waits on it (the line follows
     the partial block). The waiter already appended a `WORKER-SILENT` bullet to your doc and
     sent the operator one page naming the worker, the signal and the action; it repeats
     neither while the worker's doc is unchanged (`<inbox>.wait.silent`). The waiter also runs

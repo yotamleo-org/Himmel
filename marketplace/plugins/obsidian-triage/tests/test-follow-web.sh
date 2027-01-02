@@ -9,6 +9,8 @@ LIB="$TOOLS_DIR/lib/follow-web.mjs"
 
 tmpdir="$(mktemp -d)"
 trap 'rm -rf "$tmpdir"' EXIT
+export HOME="$tmpdir/own-home" HIMMEL_POLICY_FOLLOWS_HOME=1
+mkdir -p "$HOME"
 
 pass=0
 fail=0

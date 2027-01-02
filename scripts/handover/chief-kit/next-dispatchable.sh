@@ -2129,11 +2129,15 @@ def stamp_epoch(stamp):
     except ValueError:
         return None
 
-def newest_cite_epoch(key):
-    r = subprocess.run(['git', '-C', os.environ['ND_GIT_DIR'], 'log', os.environ['ND_MAIN_REF'], '--fixed-strings', '--grep=[%s]' % key, '--max-count=50', '--format=%ct'],
+def cited_after(key, at):
+    r = subprocess.run(['git', '-C', os.environ['ND_GIT_DIR'], 'log', os.environ['ND_MAIN_REF'], '--fixed-strings', '--grep=[%s]' % key, '--max-count=50', '--format=%ct %H'],
                        capture_output=True, text=True, timeout=60, check=True)
-    times = [int(t) for t in r.stdout.split()]
-    return max(times) if times else 0
+    commits = [line.split() for line in r.stdout.splitlines()]
+    if not commits or any(int(t) > at for t, _ in commits):
+        return bool(commits)
+    landed = subprocess.run(['bash', os.path.join(os.environ['ND_REPO'], 'scripts/lib/landed-at.sh'), os.environ['ND_GIT_DIR'], commits[0][1], str(int(at))],
+                            capture_output=True, text=True, timeout=60, check=True).stdout
+    return int(landed) > at
 
 def proof_verdict_hold(i):
     blocks = re.split(r'^### ', i['comments'], flags=re.M)[1:]
@@ -2148,7 +2152,7 @@ def proof_verdict_hold(i):
         if verdict == 'CLOSE' or n != len(blocks) - 1 or at is None or now_s - at >= proof_hide_secs:
             return None
         try:
-            if newest_cite_epoch(i['key']) > at:
+            if cited_after(i['key'], at):
                 return None
         except (OSError, ValueError, subprocess.SubprocessError):
             return None

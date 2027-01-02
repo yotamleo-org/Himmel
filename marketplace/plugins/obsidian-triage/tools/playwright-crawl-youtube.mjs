@@ -366,7 +366,8 @@ async function processClip(crawler, clipPath, vault, dryRun) {
     crawl_status: status,
     last_error: lastError,
   };
-  const newFm = upsertCrawlMarkers(fmRaw, markers);
+  const fmNow = section ? fmRaw.replace(/^harvest_look:[ \t]*clean[ \t]*$/m, "harvest_look: not-looked-at") : fmRaw;
+  const newFm = upsertCrawlMarkers(fmNow, markers);
   const newText = `---\n${newFm}\n---\n${newBody}`;
 
   try {
