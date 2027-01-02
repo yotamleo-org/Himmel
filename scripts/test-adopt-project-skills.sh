@@ -41,6 +41,8 @@ if ! { jq -c '., (select((.path // "") | endswith("/.claude/skills/chief/SKILL.m
   && cp "$X/ledger" "$ledger"; }; then fail "fixture record of the older install"; fi
 echo 'a line of the user' >> "$P/.claude/skills/reader/SKILL.md"
 cp "$P/.claude/skills/reader/SKILL.md" "$X/old-edited"
+install_it --dry-run
+if [ -e "$P/.claude/skills/lead/SKILL.md" ] && grep -q 'would take out .claude/skills/lead/SKILL.md' "$X/adopt.out" && ! grep -q '  took out' "$X/adopt.out"; then ok "a dry run only says what would go"; else bad "a dry run says that an older skill is gone, or takes it out"; fi
 install_it --commit-install
 if [ ! -e "$P/.claude/skills/lead" ] && [ ! -e "$P/.agents/skills/worker" ]; then ok "the older skills of ours are gone"; else bad "an older skill of ours is still there"; fi
 if grep -q 'took out .claude/skills/lead/SKILL.md' "$X/adopt.out"; then ok "the install says what it took out"; else bad "the install is silent about the older skill"; fi

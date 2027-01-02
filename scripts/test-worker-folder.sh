@@ -58,13 +58,11 @@ check "its folder is clean" "$(git -C "$d" status --porcelain)" ""
 d="$(make feat/other other)" || fail "no folder for another agent"
 check "another agent gets a plain folder" "$([ -e "$d/.claude/agents" ] || grep -q deny "$d/.claude/settings.local.json" 2>/dev/null || [ -e "$d/.codex/config.toml" ] || echo plain)" plain
 
-for broken in ' ' '[]' '{"a":'; do
-  printf '%s\n' "$broken" > "$P/.claude/settings.local.json"
-  if ! { git -C "$P" add -f .claude/settings.local.json && git -C "$P" commit -q -m broken; }; then fail "fixture settings"; fi
-  name="feat/broken${#broken}"
-  if d="$(make "$name" claude --tools "Read, Bash")"; then limits="$(jq -r .agent "$d/.claude/settings.local.json" 2>&1)"; else limits="error said"; fi
-  case "$limits" in himmel-worker|"error said") limits=ok ;; esac
-  check "broken settings of the project [$broken] never give a folder that only looks limited" "$limits" ok
+printf ' \n' > "$P/.claude/settings.local.json"
+if ! { git -C "$P" add -f .claude/settings.local.json && git -C "$P" commit -q -m settings; }; then fail "fixture settings"; fi
+for agent in claude cursor; do
+  make "feat/kept-$agent" "$agent" --tools "Read, Edit"
+  check "$agent: settings that the project keeps in Git stay, and the program says so" "$? $(git -C "$P/.claude/worktrees/feat+kept-$agent" diff --name-only)$(grep -c 'without limits on tools' "$T/err")" "1 1"
 done
 if ! { git -C "$P" rm -q -f .claude/settings.local.json && git -C "$P" commit -q -m mended; }; then fail "fixture settings"; fi
 make feat/none claude

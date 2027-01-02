@@ -63,8 +63,11 @@ file_git_ignores_here() {
 settings="$folder/.claude/settings.local.json"
 change_settings() {
   local now='{}'
+  if [ -L "$folder/.claude" ] || [ -L "$settings" ] || [ -n "$(git -C "$folder" ls-files -- .claude/settings.local.json)" ]; then
+    no_limits "the project keeps .claude/settings.local.json in Git or behind a link"
+  fi
   [ ! -s "$settings" ] || now="$(cat "$settings")"
-  if ! now="$(jq -e "$@" <<< "$now")" || [ -z "$now" ] || ! mkdir -p "$folder/.claude" || ! printf '%s\n' "$now" > "$settings"; then
+  if ! now="$(jq "$@" <<< "$now")" || ! mkdir -p "$folder/.claude" || ! printf '%s\n' "$now" > "$settings"; then
     no_limits "$settings could not be changed"
   fi
 }
