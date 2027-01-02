@@ -167,7 +167,7 @@ done << 'ROWS'
 .claude/settings.json scripts/guardrails/test-hook-probe.sh
 .claude/settings.json go:core
 scripts/hooks/run-hook-with-bash.js go:core
-scripts/lint/staticcheck/go.mod go:controlplane
+scripts/lint/staticcheck/go.mod go:core
 scripts/lint/gohygiene/main.go go:core
 .claude/agents/auditor.md scripts/test-agent-web-tools.sh
 scripts/himmel/phase/live scripts/himmel/test-phase-twice.sh
@@ -518,7 +518,7 @@ for broken in run-shell-tests.sh gen-commands-catalog.mjs gen-secrets-doc.mjs ge
     elif [ "$(grep -c '^FAIL ' "$fx/log")" = 1 ] && grep '^FAIL ' "$fx/log" | grep -F "$named" > /dev/null; then pass "red when $broken is, and only for it"
     else fail "red, but not for $broken alone: $(grep '^FAIL ' "$fx/log")"; fi
 done
-for module in core controlplane; do
+for module in core; do
     if awk '/^[a-z]/ { on = 0 } /^on:/ { on = 1 } on && /^  [a-z_]+:/ { pr = ($1 == "pull_request:") } on && pr && $0 == "      - \047" m "/**\047" { found = 1 } END { exit !found }' m="$module" "$repo/.github/workflows/$module.yml" \
         && grep -q 'go test' "$repo/.github/workflows/$module.yml"; then
         pass "$module.yml runs go test for a pull request that changes $module/"

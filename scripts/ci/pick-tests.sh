@@ -109,7 +109,7 @@ picked=$(NO_TESTS=$no_tests awk -v tree="${PICK_TREE:-}" '
         path = $0; hit = 0; name = base(path)
         if (!reader(path)) { paths[++count] = path; names[count] = name; dirs[count] = dir(path) }
         pkg = (path ~ /(^|\/)fixtures\// || path ~ /\.md$/) ? "" : package_of(path)
-        if (path ~ /^(core|controlplane)\//) { split(path, part, "/"); pick("go:" part[1], "go code changed: " path) }
+        if (path ~ /^core\//) pick("go:core", "go code changed: " path)
         if (pkg != "") pick("package:" pkg, "in this package: " path)
         if (is_test(path)) {
             if (path in in_tree) { if (pkg == "" || name ~ /\.(sh|py)$/) pick(path, "changed test") }

@@ -7,7 +7,7 @@ case "${1:-}" in
   cat <<'EOF'
 touched.sh: name each of the given checks that the change <base>..HEAD touches, as <check>=true.
 Usage: touched.sh <base> <check>...
-Checks: core, controlplane, config-ui-e2e (the paths in the workflow of that name), arch, program,
+Checks: core, config-ui-e2e (the paths in the workflow of that name), arch, program,
   lint-tools (what decides which lint program runs over the whole tree, and with which rules).
 Exit: 0 answered, 2 usage, or the base or a list cannot be read.
 EOF
@@ -34,7 +34,7 @@ say() {
 
 for check in "$@"; do
   case "$check" in
-    core | controlplane | config-ui-e2e)
+    core | config-ui-e2e)
       files=()
       while IFS= read -r f; do files+=("$f"); done < <(listed "$check")
       say "$check" ${files[@]+"${files[@]}"} ;;

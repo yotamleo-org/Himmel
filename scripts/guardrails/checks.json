@@ -1222,7 +1222,6 @@
       "ids": [
         "config-ui-e2e.yml:part",
         "config-ui-e2e.yml:e2e",
-        "controlplane.yml:controlplane-test",
         "core.yml:plan",
         "core.yml:race",
         "core.yml:test",

@@ -85,5 +85,5 @@
 ^scripts/hooks/test-block-read-secrets(-[bc])?\.sh$	scripts/hooks/test-block-read-secrets*.sh
 ^scripts/hooks/test-block-destructive-commands-[a-d]\.sh$	scripts/ci/test-corpus-sandbox.sh	wide
 ^scripts/hooks/run-hook-with-bash\.js$	go:core
-^scripts/lint/staticcheck/	go:core go:controlplane
+^scripts/lint/staticcheck/	go:core
 ^scripts/lint/gohygiene/	go:core
