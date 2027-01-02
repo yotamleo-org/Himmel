@@ -727,7 +727,7 @@
     },
     {
       "spec": "specs/designs/HIMMEL_10488_every_merge_go.tla",
-      "reason": "taken out of the register on 2 January 2027: the signed yes before a merge was taken out (HIMMEL-14751, HIMMEL-14752)"
+      "reason": "taken out of the register on 2 January 2027: the signed yes before a merge was taken out"
     },
     {
       "spec": "specs/designs/HIMMEL_10557_live_family_hold.tla",
@@ -735,7 +735,7 @@
     },
     {
       "spec": "specs/designs/HIMMEL_10561_gen_briefs_file_gates.tla",
-      "reason": "taken out of the register on 2 January 2027: the file holds are switched off and go (HIMMEL-10561)"
+      "reason": "taken out of the register on 2 January 2027: the file holds are switched off and go"
     },
     {
       "spec": "specs/designs/HIMMEL_10314_given_scopes.tla",
@@ -751,7 +751,7 @@
     },
     {
       "spec": "specs/models/every-merge-go/EveryMergeGo.tla",
-      "reason": "taken out of the register on 2 January 2027: the signed yes before a merge was taken out (HIMMEL-14751, HIMMEL-14752)"
+      "reason": "taken out of the register on 2 January 2027: the signed yes before a merge was taken out"
     },
     {
       "spec": "specs/audits/2026-11-18-recovery-statechart/LaunchAttempt093.tla",
