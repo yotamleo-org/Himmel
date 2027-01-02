@@ -333,7 +333,7 @@ contains 'waiter section: the succession wake is informational' "$waiter_doc" 'i
 # shellcheck disable=SC2016  # literal backticks in the needle, nothing to expand
 contains 'waiter section: the relay-on-live wake carries the RELAYED line' "$(flat "$waiter_doc")" '`RELAYED <n> of <m>`'
 # shellcheck disable=SC2016  # literal backticks in the needle, nothing to expand
-contains 'Handing over step 4: UNRESOLVED and UNRESOLVED-LANE are relayed by hand too' "$(flat "$step4")" '`UNRESOLVED` and `UNRESOLVED-LANE` (lane unknown) too, a claudex worker needs none'
+contains 'Handing over step 4: UNRESOLVED and UNRESOLVED-LANE are relayed by hand too' "$(flat "$step4")" '`UNRESOLVED` and `UNRESOLVED-LANE` (lane unknown) too, a claudex, openrouter or deepseek worker needs none'
 before 'Handing over: the last relay precedes the wrap' "$(flat "$handing")" 'your last relay' 'Wrap at once'
 succ_start="$(flat "$(cat "$DOCS/handover/chief-sections/successor-start.md")")"
 contains 'successor-start: n below m alone names no worker' "$succ_start" 'n below m names nobody'
