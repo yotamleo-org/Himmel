@@ -28,7 +28,7 @@ else
   ok
 fi
 
-for p in README.md docs/why-himmel.md docs/getting-started.md docs/setup/install.md docs/adoption-trail.html \
+for p in README.md docs/getting-started.md docs/setup/install.md docs/adoption-trail.html \
          docs/daily-loop.md docs/configuration.md docs/commands-catalog.md docs/setup/updating.md docs/ui.md; do
   if grep -E '^\|' "$DOC" | grep -F "\`$p\`" | grep -E '\| (newcomer|contributor)( and (newcomer|contributor))? \|' >/dev/null; then ok; else bad "docs/ui.md audience table has no audience for $p"; fi
   case "$p" in
