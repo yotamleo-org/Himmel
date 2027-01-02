@@ -62,8 +62,8 @@ scripts/handover/chief-kit/test-model-check-report.sh	long	19	over 5 seconds
 scripts/handover/chief-kit/test-next-dispatchable.sh	long	135	over 5 seconds
 scripts/handover/chief-kit/test-next-dispatchable-b.sh	long	135	over 5 seconds
 scripts/handover/chief-kit/test-next-dispatchable-c.sh	long	165	over 5 seconds
-scripts/handover/chief-kit/test-next-dispatchable-d.sh	long	125	over 5 seconds
-scripts/handover/chief-kit/test-next-dispatchable-e.sh	long	160	over 5 seconds
+scripts/handover/chief-kit/test-next-dispatchable-d.sh	long	140	over 5 seconds
+scripts/handover/chief-kit/test-next-dispatchable-e.sh	long	120	over 5 seconds
 scripts/handover/chief-kit/test-next-dispatchable-f.sh	long	165	over 5 seconds
 scripts/handover/chief-kit/test-relay-batch.sh	long	143	over 5 seconds
 scripts/handover/chief-kit/test-status-drift-b.sh	long	67	over 5 seconds
