@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Promise: the check before the upload lets a clean change through and refuses a secret, private text, a red test, a red lint and a missing pull request text.
+# Promise: the check before the upload lets a clean change through and refuses a secret, private text, a red test, a red lint, a unit test or a weaker test without a reason and a missing pull request text.
 # Usage: bash scripts/cr/test-pr-check-prepublish.sh [<himmel copy whose scripts are tried>]
 # shellcheck disable=SC2015
 set -uo pipefail
@@ -106,7 +106,7 @@ mkdir "$t/seed" && cd "$t/seed" && git init -q && mkdir -p scripts/ci scripts/cr
     cp -R "$root/scripts/guardrails" "$root/scripts/lib" scripts/ && rm -rf scripts/lib/__pycache__ scripts/lib/test-* &&
     cp "$root/scripts/handover/chief-kit/bucket-gitleaks.sh" scripts/handover/chief-kit/ &&
     cp "$root/scripts/ci/suite-durations.tsv" scripts/ci/ && printf 'scripts/x/test-bar.sh\t61\n' >> scripts/ci/suite-durations.tsv &&
-    printf '#!/usr/bin/env bash\necho 1\n' | tee scripts/x/bar.sh > scripts/x/test-bar.sh && mkdir -p scripts/vm/boat && cp scripts/x/bar.sh scripts/vm/boat/boat-run.sh && cp scripts/x/bar.sh scripts/vm/boat/test-boat-run.sh && cp "$root/.gitleaks.toml" "$root/.leak-classes-ignore" . &&
+    printf '#!/usr/bin/env bash\necho 1\n' | tee scripts/x/bar.sh > scripts/x/test-bar.sh && printf 'check one\ncheck two\n' > scripts/x/test-sum.sh && mkdir -p scripts/vm/boat && cp scripts/x/bar.sh scripts/vm/boat/boat-run.sh && cp scripts/x/bar.sh scripts/vm/boat/test-boat-run.sh && cp "$root/.gitleaks.toml" "$root/.leak-classes-ignore" . &&
     cat > scripts/ci/run-shell-tests.sh <<'FAKE' &&
 #!/usr/bin/env bash
 [ "$*" = "--list ." ] && [ "$SUITE_TIER_MODE" = impacted ] && [ -n "$SUITE_CHANGED_SINCE" ] && [ "$SUITE_IMPACTED_FROM_BASE" = "$SUITE_CHANGED_SINCE" ] || exit 2
@@ -156,6 +156,16 @@ make lintlate
 make lintkilled
 for w in lintbroke lintclash lintcut lintslow lintother light tool heavy alone alonebad alonebroke alonered farclean farred fargone; do make "$w"; done
 git clone -q "$t/origin.git" "$t/notests" && cd "$t/notests" && git checkout -q -b fix/count && echo more > notes.md && git add -A && git commit -qm "docs(x): $id more notes" -m "$model" || exit 2
+for w in unit unitwhy weak weakwhy; do
+    why=""
+    case "$w" in unitwhy) why="Unit test, because no command reaches it" ;; weakwhy) why="Weaker test, because the second sum is gone" ;; esac
+    make "$w"
+    case "$w" in
+        unit*) echo 'export const one = 1;' > scripts/x/one.mjs && printf 'import { one } from "./one.mjs";\ntest("one", () => one);\n' > scripts/x/one.test.mjs ;;
+        *) echo 'check one' > scripts/x/test-sum.sh ;;
+    esac
+    git add -A && git commit -qm "test(x): $id the sum" -m "$why" -m "$model" || exit 2
+done
 make red
 make hang
 make dirty
@@ -184,7 +194,7 @@ mkdir "$t/unlock" && printf '#!/bin/sh\nrm -f "%s"\nexec /bin/sleep "$@"\n' "$t/
 make long
 echo 'echo 2' | tee -a scripts/vm/boat/boat-run.sh >> scripts/x/bar.sh && git commit -qam "fix(x): $id the other count" -m "$model" || exit 2
 newer=$(git -C "$t/origin.git" commit-tree "main^{tree}" -p main -m newer) && git -C "$t/origin.git" update-ref refs/heads/main "$newer" || exit 2
-runs="long clean secret private lint lintlate lintkilled lintbroke lintclash lintcut lintslow lintother light tool heavy alone alonebad alonebroke alonered farclean farred fargone notests red hang dirty nocopy nocopynorun othercopy nomachine unpushed guarded pushed nochoice norun stopped partly"
+runs="long clean secret private lint lintlate lintkilled lintbroke lintclash lintcut lintslow lintother light tool heavy alone alonebad alonebroke alonered farclean farred fargone notests unit unitwhy weak weakwhy red hang dirty nocopy nocopynorun othercopy nomachine unpushed guarded pushed nochoice norun stopped partly"
 [ "$#" != 0 ] || { make busy; runs="$runs busy"; }
 for w in $runs; do run "$w" & done
 run text "$t/badtitle" "$t/badbody" &
@@ -202,6 +212,9 @@ ended locked 0 && told locked GREEN; say $? "a fetch that another worktree block
 ended held 2 && told held 'cannot fetch main' && ! told held ALLOWED && ! told held GREEN; say $? "a main that cannot be fetched gives no permission" held
 ended secret 1 && told secret 'FAIL secret-scan'; say $? "a change with a made-up secret is refused" secret
 ended private 1 && told private 'FAIL leak-scan'; say $? "a change with a private folder name is refused" private
+ended unit 1 && told unit 'no reason given: scripts/x/one.test.mjs:2' && grep -qxF '  Unit test, because <reason>' "$t/unit.out" && [ ! -e "$t/unit.asked" ]; say $? "a new unit test without a reason is refused, with the line to add" unit
+ended weak 1 && told weak 'no reason given: scripts/x/test-sum.sh: ' && grep -qxF '  Weaker test, because <reason>' "$t/weak.out" && [ ! -e "$t/weak.asked" ]; say $? "so is a test that lost a check" weak
+ended unitwhy 0 && ended weakwhy 0 && told weakwhy 'PASS test-reasons'; say $? "with the line both pass" weakwhy
 ended lint 1 && told lint 'FAIL lint: GitHub will refuse' && told lint 'foo.sh:2: a finding' && ! told lint 'PASS one' && ! told lint 'PASS three' && ! told lint ALLOWED; say $? "a red lint is refused and its finding shown" lint
 for w in lintlate lintkilled; do
     ended "$w" 1 && told "$w" 'FAIL lint: GitHub will refuse' && told "$w" 'foo.sh:2: a finding' && ! told "$w" ALLOWED; say $? "a finding counts also when a later lint hangs ($w)" "$w"

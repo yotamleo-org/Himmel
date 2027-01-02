@@ -9,14 +9,22 @@ summary of its run. It says "shown" or "not shown" with the reason, and names th
 judge decides about those; `testproof.py lines --base <commit> --head <commit>` lists them without starting a test.
 `run-one-test.sh` is how it starts one test file of Himmel.
 
-The same command, run before the reviews, says "new unit test, no reason given" for a new case in a test file that loads
+**Two lines the check before the upload wants.** `scripts/cr/pr-check-prepublish.sh` runs `testproof.py lines --refuse` and
+refuses a change whose commit messages lack a line that it needs. Run it yourself before the reviews.
+
+`Unit test, because <reason>` is for a new case in a test file that loads
 the project's code and nowhere starts a program or a server, asks an address or opens a page. Show the thing with the real
-command, hook or page instead. Where nothing else can, put the line `Unit test, because <reason>` in a commit message; the
-chief approves it, or the user where there is no chief. Three things it does not see:
+command, hook or page instead. Where nothing else can, write the line; the chief approves it, or the user where there is no
+chief. Three things it does not see:
 
 - a unit case in a file that also has real tests;
 - a unit test written in shell, because Himmel's shell tests nearly always run the real script;
 - a unit test in a language other than JavaScript, TypeScript, Python and Go.
+
+`Weaker test, because <reason>` is for a change whose tests have fewer lines with a check than before, or that skips an
+older test. A change that also removes a file of the product needs no such line. On 160 merged changes this rule stopped 10:
+three had weakened a test, seven (4 %) had not. It does not see a check that is only looser, a check that went while another
+one came, or a shell test that skips itself; the judge reads the list for those.
 
 ---
 

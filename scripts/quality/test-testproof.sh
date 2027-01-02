@@ -125,6 +125,45 @@ commit renamed
 proof lines --base HEAD~1 --head HEAD
 silent "a case with a new name is not new" "no reason given"
 
+refused() { if [ "$rc" = 1 ]; then pass "$1"; else fail "$1: exit $rc: $(cat "$t/out")"; fi; }
+passed() { if [ "$rc" = 0 ]; then pass "$1"; else fail "$1: exit $rc: $(cat "$t/out")"; fi; }
+refuse() { rc=0; python3 "$here/testproof.py" lines --refuse --base "$1" --head HEAD > "$t/out" 2>&1 || rc=$?; }
+says_why() { git -c user.name=t -c user.email=t@invalid -c commit.gpgsign=false commit -q --allow-empty -m "a reason" -m "$1" || exit 1; }
+refuse HEAD~2
+refused "--refuse ends with 1 for a unit test without a reason"
+says "and names the line to add" "Unit test, because <reason>"
+says_why "Unit test, because <reason>"
+refuse HEAD~3
+refused "the line with nothing filled in is no reason"
+printf 'check() { [ "$1" = "$2" ] || exit 1; }\ncheck a a\ncheck b b\n' > test-pair.sh
+commit pair
+refuse HEAD~1
+passed "a new test in shell is let through"
+printf 'check() { [ "$1" = "$2" ] || exit 1; }\ncheck a a\n' > test-pair.sh
+commit weaker
+refuse HEAD~1
+refused "a test that lost a check is refused"
+says "with its file" "weaker test, no reason given: test-pair.sh: 1 lines with a check went, 0 came"
+says "and the line to add" "Weaker test, because <reason>"
+echo 'check b b' > test-other.sh
+commit moved-check
+refuse HEAD~2
+passed "a check that stands in another test now is not missed"
+git rm -q test-other.sh
+commit gone-again
+says_why "Weaker test, because b is no longer there"
+refuse HEAD~4
+passed "a reason is enough"
+git rm -q test-pair.sh fresh.sh
+commit gone-with-product
+refuse HEAD~1
+passed "tests that go with a file of the product need no reason"
+sed -i.old 's/^test(/test.skip(/' real.test.mjs && rm real.test.mjs.old
+commit skipped
+refuse HEAD~1
+refused "a test that is skipped now is refused"
+says "with the line" "real.test.mjs: now skipped: test.skip("
+
 echo 'echo 5' > add.sh
 cat > test-hang.sh <<S
 echo \$\$ >> "$t/pids"

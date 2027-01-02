@@ -40,9 +40,10 @@ It names everything that is red in one go:
 1. the text: the title with its ticket, the user summary, a filled `## Proof` part
    for a change of code, a `## Release note` block when a user can notice the change, and a `Co-Authored-By:` line with the model in a commit or the text;
 2. the form of the commit messages;
-3. the secret scan and the scan for private text, over the files, the messages, the title
+3. the tests: a new unit test or a weaker test needs its line with the reason in a commit message (`scripts/ci/README.md`);
+4. the secret scan and the scan for private text, over the files, the messages, the title
    and the text;
-4. the light lints of the changed lines (`scripts/ci/lint-changed.sh`), on the change joined with the newest main. A missing tool is red too, and named.
+5. the light lints of the changed lines (`scripts/ci/lint-changed.sh`), on the change joined with the newest main. A missing tool is red too, and named.
 
 These run on your computer and take seconds; when `PREPUBLISH_LINT_AT` names a machine of your own, the light lints run there
 (`pr-check-lint-away.sh`), and here when it gives no answer. Only when they are green ShellCheck follows, in the

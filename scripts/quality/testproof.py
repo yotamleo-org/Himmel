@@ -2,21 +2,26 @@
 """testproof.py: do the new and changed tests of a change show anything, and did an older test get weaker?
 
 Usage: testproof.py run   --base <commit> --head <commit> --test '<command>' [--setup '<command>'] [--seconds <n>] [--jobs <n>] [--json <file>]
-       testproof.py lines --base <commit> --head <commit> [--json <file>]
+       testproof.py lines --base <commit> --head <commit> [--refuse] [--json <file>]
 
 run    Each new or changed test must be green on the new code and red on the code from before. The older version of each
        changed or removed test runs on the new code. In <command>, {files} stands for one test file and {base} for the
        base commit; without {files} the command runs once for all tests together. --setup runs first in each copy.
-lines  Starts nothing. Names each new unit test without a reason, and lists the checks that went out of older tests. Run
-       it before the reviews; run prints the same at its end.
+lines  Starts nothing. Names each new unit test and each weaker test without a reason, and lists the checks that went out
+       of older tests. Run it before the reviews; run prints the same at its end. With --refuse it ends with 1 when a
+       reason is missing.
 
 A new unit test is a new case in a test file that loads the project's code and nowhere starts a program or a server, asks
 an address or opens a page. It needs a line "Unit test, because <reason>" in a commit message of the change, and the
 approval of the chief, or of the user where there is no chief. Not seen: a unit case in a file that also has real tests;
 a shell test; a language other than JavaScript, TypeScript, Python and Go.
 
-It reports and never says "good": a test is "shown" or "not shown" with the reason.
-Exit: 0 it could look, whatever it found; 2 it could not.
+A test got weaker when the tests of the change have fewer lines with a check than before, or an older test is now skipped.
+It needs a line "Weaker test, because <reason>". A change that also removes a file of the product needs none. Not seen: a
+check that is only looser; a check that went while another one came; a shell test that skips itself.
+
+It never says "good": a test is "shown" or "not shown" with the reason.
+Exit: 0 it could look, whatever it found; 1 only with --refuse, a reason is missing; 2 it could not look.
 """
 import argparse
 import difflib
@@ -50,7 +55,7 @@ SCRIPT = (r"(?<![.\w])(spawn|spawnSync|exec|execSync|execFile|execFileSync|fork)
 PYTHON = (r"subprocess\.|os\.system|Popen|urlopen|http\.client|requests\.|\bmain\(|TestClient|test_client|runpy|playwright", r"^\s*(async )?def test", r"^\s*(import|from)\s")
 GO = (r"exec\.Command|httptest\.|http\.(Get|Post)\b|\bmain\(\)|\brun\(", r"^func Test", r"^package ")
 UNIT = {end: [re.compile(x, re.M) for x in rules] for ends, rules in (("js mjs cjs jsx ts mts cts tsx", SCRIPT), ("py", PYTHON), ("go", GO)) for end in ends.split()}
-REASON = re.compile(r"^Unit test, because\s+\S", re.M)
+SKIP = re.compile(r"\b(it|test|describe|suite)\.(skip|todo|only)\b|\bx(it|describe)\(|mark\.(skip|xfail)|unittest\.skip|\bt\.Skip(f|Now)?\(")
 
 
 def stop(why):
@@ -155,9 +160,39 @@ def gone_lines(change):
     return out
 
 
+def has_reason(change, what):
+    told = git("log", "--format=%B", f"{change.base}..{change.head}")
+    return bool(re.search(rf"^[ \t]*{what}, because[ \t]+[^\s<]", told, re.M))
+
+
+def is_check(line):
+    return len(bare(line)) > 3 and bool(CHECK.search(line)) and not COMMENT.match(line)
+
+
+def weaker_tests(change):
+    """Fewer checks in the tests of the change, or an older test that is now skipped; nothing when a reason is given."""
+    if has_reason(change, "Weaker test") or any(new is None and not test_side(old) for old, new in change.pairs.items()):
+        return []
+    older, count, skipped = set(change.old_tests()), {}, []
+    for block in blocks_of(change)[0]:
+        if block["file"] not in older:
+            continue
+        was = [text for _, text in block["old"]]
+        both = count.setdefault(block["file"], [0, 0])
+        both[0] += sum(map(is_check, was))
+        both[1] += sum(map(is_check, block["new"]))
+        if not any(map(SKIP.search, was)):
+            skipped += [{"file": block["file"], "why": f"now skipped: {x.strip()[:200]}"} for x in block["new"] if SKIP.search(x)]
+    moved = set(change.pairs.values())
+    came = sum(is_check(x) for p in change.new_tests() if p not in moved for x in git("show", f"{change.head}:{p}").split("\n"))
+    if sum(a for a, _ in count.values()) <= sum(b for _, b in count.values()) + came:
+        return skipped
+    return skipped + [{"file": p, "why": f"{a} lines with a check went, {b} came"} for p, (a, b) in sorted(count.items()) if a > b]
+
+
 def unit_tests(change):
     """The new cases of test files that only call the project's own functions; none when a commit message gives a reason."""
-    if REASON.search(git("log", "--format=%B", f"{change.base}..{change.head}")):
+    if has_reason(change, "Unit test"):
         return []
     gone = {bare(text) for block in blocks_of(change)[0] for _, text in block["old"]}
     was = {new: old for old, new in change.pairs.items() if new}
@@ -347,7 +382,7 @@ def run(change, args):
     rows = [(f, *answer(new[f], old[f])) for f in fresh]
     old_rows = [(f, *answer_old(now[f], before.get(f, (None,))[0], went[f], change.pairs[f] is None)) for f in older]
     named = [[dict(zip(("file", "answer", "why"), row)) for row in some] for some in (rows, old_rows)]
-    return {"tests": named[0], "old": named[1], "gone": gone, "unit": unit_tests(change), "seconds": round(time.monotonic() - began, 1)}
+    return {"tests": named[0], "old": named[1], "gone": gone, "unit": unit_tests(change), "weaker": weaker_tests(change), "seconds": round(time.monotonic() - began, 1)}
 
 
 def say(found):
@@ -357,8 +392,14 @@ def say(found):
     for u in found["unit"]:
         print(f"new unit test, no reason given: {u['file']}:{u['line']} ({u['cases']} new cases)")
     if found["unit"]:
-        print('  Show the thing with the real command, hook or page instead. Where nothing else can show it, write "Unit test, because <reason>"\n'
-              "  in a commit message and ask for approval: the chief approves, or the user where there is no chief.")
+        print("  Show the thing with the real command, hook or page instead. Where nothing else can show it, add this line to a commit\n"
+              "  message of the change (git commit --amend) and ask for approval: the chief approves, or the user where there is no chief.\n"
+              "Unit test, because <reason>")
+    for w in found["weaker"]:
+        print(f"weaker test, no reason given: {w['file']}: {w['why']}")
+    if found["weaker"]:
+        print("  Put the checks back. Where they had to go, add this line to a commit message of the change (git commit --amend):\n"
+              "Weaker test, because <reason>")
     by_file = {}
     for g in found["gone"]:
         by_file.setdefault(g["file"], []).append(g)
@@ -383,6 +424,7 @@ def main():
     parser.add_argument("--test")
     parser.add_argument("--setup")
     parser.add_argument("--json")
+    parser.add_argument("--refuse", action="store_true", help="lines only: end with 1 when a reason is missing")
     parser.add_argument("--seconds", type=int, default=170)
     parser.add_argument("--jobs", type=int, default=1, help="tests at once in each copy")
     args = parser.parse_args()
@@ -391,10 +433,12 @@ def main():
     kept = Path(args.json).absolute() if args.json else None
     os.chdir(git("rev-parse", "--show-toplevel").strip())
     change = Change(args.base, args.head)
-    found = run(change, args) if args.what == "run" else {"gone": gone_lines(change), "unit": unit_tests(change)}
+    found = run(change, args) if args.what == "run" else {"gone": gone_lines(change), "unit": unit_tests(change), "weaker": weaker_tests(change)}
     if kept:
         kept.write_text(json.dumps(found, indent=1) + "\n", encoding="utf-8")
     say(found)
+    if args.what == "lines" and args.refuse and (found["unit"] or found["weaker"]):
+        sys.exit(1)
 
 
 main()
