@@ -5,7 +5,7 @@ import { test, expect, afterEach } from "bun:test";
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { readFleet } from "../agui/fleet.ts";
+import { foldStats, readFleet } from "../agui/fleet.ts";
 import { startServer } from "../server";
 import secretsManifest from "../../himmelctl/lib/secrets-manifest.json";
 
@@ -84,4 +84,24 @@ test("requests that arrive while a fleet read is running share it: one census ru
   expect(t.runs()).toBe(1);
   expect((await get()).status).toBe(200);
   expect(t.runs()).toBe(1);
+});
+
+// Promise: a page that only says whether the sessions could be read and which chief runs opens no agent's log.
+test("the navigation's answer names the running chief and reads no log; the fleet page's answer reads it", async () => {
+  const t = tree(0, "0"), run = "0f0e0d0c-1111-4222-8333-444455556666";
+  const sessions = ["HIMMEL-1-chief", "OTHER-1-chief"].map((name, i) => ({ pid: String(4242 + i), name, model: "opus", doc: join(t.dir, name + ".md"), status: "" }));
+  for (const s of sessions) writeFileSync(s.doc, "## Results\n\n- 09:00 LIVE — lock `tok`\n");
+  writeFileSync(t.script, "#!/bin/sh\ncat <<'EOF'\n" + JSON.stringify({ census: "ok", sessions: [...sessions, { pid: "77", name: "builder", model: "opus", doc: "", status: "" }] }) + "\nEOF\n");
+  writeFileSync(join(t.dir, "handover", "queue-lock.sh"), '#!/bin/sh\ncase "$2" in *HIMMEL-1*) echo "status: FRESH" ;; *) echo free ;; esac\n');
+  for (const d of ["sessions", "projects/p"]) mkdirSync(join(t.dir, ".claude", d), { recursive: true });
+  writeFileSync(join(t.dir, ".claude/sessions/4242.json"), JSON.stringify({ sessionId: run }));
+  writeFileSync(join(t.dir, ".claude/projects/p", run + ".jsonl"), JSON.stringify({ type: "user", uuid: "u1", timestamp: new Date().toISOString(), message: { role: "user", content: "hello" } }) + "\n");
+  const s = startServer({ onIdle: () => {}, port: 0, token: TOKEN, fleetScript: t.script, env: { PATH: process.env.PATH, HOME: t.dir, CLAUDE_SESSIONS_PROC: join(t.dir, "proc"), CONFIG_UI_IDLE_MS: "60000" } });
+  cleanups.push(() => s.stop());
+  const get = async (query: string) => (await fetch("http://127.0.0.1:" + s.port + "/api/agui/fleet" + query, { headers: { "X-Himmel-Token": TOKEN } })).json();
+  const before = foldStats.bytes;
+  expect(await get("?part=chiefs")).toEqual({ census: "ok", sessions: [{ name: "HIMMEL-1-chief", role: "console", live: true, lock: "held" }, { name: "OTHER-1-chief", role: "console", live: false, lock: "released" }] });
+  expect(foldStats.bytes).toBe(before);
+  await get("");
+  expect(foldStats.bytes).toBeGreaterThan(before);
 });
