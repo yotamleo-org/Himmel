@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # scripts/ci/test-check-started-head.sh - started checks count only for a head that shows its whole change, and the robot starts them.
-# Promise: checks started by hand would turn a branch green although they read its last commit only, or the robot's proposal would wait for somebody to press.
+# Promise: checks started by hand would turn a branch green although they read its last commit only, the robot's proposal would wait for somebody to press, or a red check would be written as green.
 # Platform guard: Linux/macOS bash 3.2+, git. The project and GitHub's answer are made up.
 set -uo pipefail
 
@@ -94,6 +94,29 @@ done
 check "the robot proposes on the newest main" "$(grep -A1 'git fetch -q origin main$' "$ROOT/.github/workflows/phase-program.yml" | grep -c 'git switch -q -C "[$]BRANCH" FETCH_HEAD$')" "1"
 check "the robot proposes again after a newer check" "$(grep -c 'git diff --quiet "[$]tip^1" HEAD -- .github/workflows/pr.yml scripts/ci/check-phase-program.sh scripts/ci/check-started-head.sh scripts/himmel/build-phase-program.sh || rc=0' "$ROOT/.github/workflows/phase-program.yml")" "1"
 check "the robot may start workflows" "$(grep -c '^      actions: write$' "$ROOT/.github/workflows/phase-program.yml")" "1"
+
+cat > "$tmp/bin/gh" <<'GH'
+#!/bin/sh
+case "$*" in *context=lint*) [ -z "${DOWN:-}" ] || exit 1 ;; esac
+echo "$*" >> "$0.written"
+GH
+tell() { : > "$tmp/bin/gh.written"; PATH="$tmp/bin:$PATH" GITHUB_REPOSITORY=o/r GITHUB_SHA=abc GITHUB_RUN_ID=7 RESULTS="$1" bash "$HERE/report-started-checks.sh" > "$tmp/said" 2>&1; echo $?; }
+wrote() { sed -nE 's|^api repos/o/r/statuses/abc -f context=([a-z-]+) -f state=([a-z]+) .*|\1 \2|p' "$tmp/bin/gh.written" | tr '\n' ','; }
+four='{"lint":{"result":"success"},"tests":{"result":"failure"},"secret-scan":{"result":"cancelled"},"leak-classes":{"result":"skipped"}}'
+check "a started run writes its results" "$(tell "$four")" "0"
+check "only a green check is written as a success" "$(wrote)" "lint success,tests failure,secret-scan failure,leak-classes failure,"
+check "GitHub does not take a result: the run turns red" "$(DOWN=yes tell "$four")" "1"
+check "the other results are written all the same" "$(wrote)" "tests failure,secret-scan failure,leak-classes failure,"
+check "no results: the run turns red" "$(tell '{}')" "1"
+check "no answer about the jobs: the run turns red" "$(tell '')" "1"
+only="    if: \${{ always() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/chore/phase-program' }}"
+for row in 'pr.yml|secret-scan, leak-classes, security-scan, lint, tests' 'lockfile-release-age.yml|lockfile-release-age'; do
+    file=$ROOT/.github/workflows/${row%%|*}
+    awk '/^  [a-z-]+:$/ { on = ($1 == "started-results:") } on' "$file" > "$tmp/job"
+    check "${row%%|*} writes the results of its required checks" "$(grep -cxF "    needs: [${row#*|}]" "$tmp/job")" "1"
+    check "${row%%|*} writes them for the robot's branch alone" "$(grep '^    if:' "$tmp/job")" "$only"
+    check "${row%%|*} gives the right to write them to that job alone" "$(grep -c 'statuses: write' "$file") $(grep -c '^      statuses: write$' "$tmp/job")" "1 1"
+done
 
 [ "$fails" -eq 0 ] || { echo "$fails failed"; exit 1; }
 echo "all passed"
