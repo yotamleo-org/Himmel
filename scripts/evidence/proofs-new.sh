@@ -2,7 +2,6 @@
 # proofs-new.sh <failing.tsv> - open one issue for the proofs that fail tonight and did not fail in
 # the last good night run on main, and close each issue whose proofs all hold again or are gone.
 # Needs GH_TOKEN (actions: read, issues: write), GITHUB_REPOSITORY and GITHUB_RUN_ID.
-# Exit 1 when GitHub cannot be read or written, 2 for usage.
 set -uo pipefail
 export LC_ALL=C
 
