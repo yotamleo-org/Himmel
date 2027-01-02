@@ -54,6 +54,12 @@ jobs:
         run: |
           git ls-files > "$RUNNER_TEMP/shellcheck-all.txt"
           bash scripts/ci/shellcheck-pr-range.sh --sweep "$RUNNER_TEMP/shellcheck-all.txt"
+      - name: Save shellcheck result cache
+        if: github.ref == 'refs/heads/main'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/shellcheck-result-cache
+          key: shellcheck-result-${{ runner.os }}-${{ job.container.id && 'image' || 'host' }}-${{ github.run_id }}-${{ github.run_attempt }}
       - name: oxlint and ruff (all files)
         if: ${{ !cancelled() && github.event_name != 'push' }}
         run: |
@@ -62,9 +68,3 @@ jobs:
           node scripts/lint/check-oxlint.mjs --all || rc=1
           PATH="$RUNNER_TEMP/ruff-pinned/bin:$PATH" node scripts/lint/check-ruff.mjs --all || rc=1
           exit "$rc"
-      - name: Save shellcheck result cache
-        if: github.ref == 'refs/heads/main'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/shellcheck-result-cache
-          key: shellcheck-result-${{ runner.os }}-${{ job.container.id && 'image' || 'host' }}-${{ github.run_id }}-${{ github.run_attempt }}
