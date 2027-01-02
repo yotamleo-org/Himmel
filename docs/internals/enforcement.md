@@ -3287,6 +3287,8 @@ The hook also asks for a valid chief GO at the head of a himmel pull request, in
 
 Every GitHub read the hook makes goes through its shadow `gh` function (`scripts/hooks/block-unresolved-cr-merge.sh`), which calls `gh_read` (`scripts/lib/gh-read.sh`): bounded 10 s inside a 45 s hook budget, a timeout kills the process tree and refuses the merge.
 
+**The title.** The hook checks the form of the pull request's title with `scripts/lib/check-pr-title.sh`, because a squash merge makes it the commit. `CONVENTIONAL_COMMITS` decides: `1` and `pull-requests` ask for the form, `0` or a commit rule of the project's own does not. The ticket id is not asked for here.
+
 **Your own forks.** The hook refuses a merge into any repository other than the project's own. `HIMMEL_MERGE_OWN_FORKS` lists the exceptions as `owner/name` entries, separated by commas, under `"policy"` in `~/.himmel/config.json`. It is empty by default, so every other repository stays refused. A missing key, a wildcard, a JSON array or a file that cannot be read counts as an empty list. A listed fork passes this one check only. Its pull request still needs green CI, no review that requests changes, and a command that pins the head with `--match-head-commit`. A worker still needs its chief's GO, and a change to a CI trust path still needs a trust-reviewed GO. Do not count on the hook for the code review of a fork: read the open review threads and the critics' results yourself before you merge. `block-himmel-config-writes.sh` refuses an agent's write to that file: you add the entry yourself.
 
 <!-- mem:9d6b22f2b7eb -->
