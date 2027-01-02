@@ -52,7 +52,7 @@ import { trackerKind } from "./status-tracker";
 import { jiraBin, readHistory } from "./ticket-history";
 import { readVm, writeVm } from "./vm-config";
 import { writeProtected } from "./protected-config";
-import { forgetTest, keyList, keyTest, vaultConnect } from "./keys";
+import { forgetTest, keyList, keyTest, lostKeys, vaultConnect } from "./keys";
 import { readGate, writeGate } from "./review-gate";
 import { readRoles, saveRoles } from "./api-roles-settings";
 import { readConfLayers } from "./conf-layers";
@@ -1172,7 +1172,8 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
         const asked = new URL(req.url).searchParams.get("project"), project = projectsNow().list.find((p) => p.name === asked);
         if (asked !== null && !project) return json({ error: "unknown project" }, 400);
         if (project && !isItself(project.path)) return json({ error: "the folder of this project is gone, has no Git or leads to another place; set the project up again" }, 409);
-        return json(redactOut(await keyList(keyOpts, project)));
+        const [list, lost] = await Promise.all([keyList(keyOpts, project), lostKeys(setupOpts.env, isItself)]);
+        return json(redactOut({ ...list, lost }));
       }
       if (path === "/api/vm" && req.method === "GET") { const v = readVm(); return json(redactOut(v.body), v.status); }
       if (path === "/api/review-gate" && req.method === "GET") { const g = readGate(env); return json(redactOut(g.body), g.status); }
@@ -1201,8 +1202,13 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
         }
         if (path === "/api/keys/connect") return locked(async () => saved(await vaultConnect(b as Record<string, unknown>, keyOpts)));
         if (path === "/api/config/key") {
-          const asked = (b as Record<string, unknown>).project, project = projectsNow().list.find((p) => p.name === asked);
-          if (asked !== undefined && !project) return json({ error: "unknown project" }, 400);
+          const { project: asked, folder, name, value } = b as Record<string, unknown>, project = projectsNow().list.find((p) => p.name === asked);
+          if (folder !== undefined) {
+            const lost = value === null && asked == null && (await lostKeys(setupOpts.env, isItself)).find((k) => k.name === name && k.folder === folder);
+            if (!lost) return json({ error: "no key of this name is kept for a folder that is gone" }, 400);
+            return setupWriteRoute(() => keyWrite({ name, value }, setupOpts, [], { name: basename(lost.folder), path: lost.folder, gone: true }));
+          }
+          if (asked != null && !project) return json({ error: "unknown project" }, 400);
           if (project && !isItself(project.path)) return json({ error: "the folder of this project is gone, has no Git or leads to another place; set the project up again" }, 409);
           const held = project ? await keyringNames(project.path, setupOpts.env, undefined, ["--project"]) : await keyringNames(setupOpts.himmelRoot, setupOpts.env);
           return setupWriteRoute(() => {

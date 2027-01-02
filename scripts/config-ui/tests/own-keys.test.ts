@@ -46,8 +46,8 @@ afterEach(() => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-const save = async (name: string, value: unknown, pass = password, project?: string) => {
-  const r = await fetch(`${base}/api/config/key`, { method: "POST", headers: { "x-himmel-token": PAGE, "content-type": "application/json", origin: base }, body: JSON.stringify({ name, value, password: pass, project }) });
+const save = async (name: string, value: unknown, pass = password, project?: string | null, folder?: string) => {
+  const r = await fetch(`${base}/api/config/key`, { method: "POST", headers: { "x-himmel-token": PAGE, "content-type": "application/json", origin: base }, body: JSON.stringify({ name, value, password: pass, project, folder }) });
   const text = await r.text();
   return { status: r.status, text, body: JSON.parse(text) };
 };
@@ -76,7 +76,7 @@ test("a key of one project goes before the one for all, and no other project get
   const first = await save("SHOP_STATS_KEY", "shop-value-own", password, "shop");
   expect({ status: first.status, body: first.body }).toEqual({ status: 200, body: { name: "SHOP_STATS_KEY", project: "shop", stored: true, store: "keyring", done: "saved" } });
   expect([given(shop), given(blog)]).toEqual(["shop-value-own", "none"]);
-  await save("SHOP_STATS_KEY", "shop-value-all");
+  await save("SHOP_STATS_KEY", "shop-value-all", password, null);
   expect([given(shop), given(blog)]).toEqual(["shop-value-own", "shop-value-all"]);
   const counts = async (project: string) => {
     const doc = await (await fetch(`${base}/api/keys?project=${project}`, { headers: { "x-himmel-token": PAGE } })).json();
@@ -98,6 +98,25 @@ test("a key of one project goes before the one for all, and no other project get
   expect((await save("SHOP_STATS_KEY", "shop-value", password, "shop")).status).toBe(409);
   expect((await fetch(`${base}/api/keys?project=shop`, { headers: { "x-himmel-token": PAGE } })).status).toBe(409);
   expect(ring()).toBe(start);
+});
+
+test("the key of a project whose folder moved is shown as lost, and can be removed", async () => {
+  const lost = async () => {
+    const text = await (await fetch(`${base}/api/keys`, { headers: { "x-himmel-token": PAGE } })).text();
+    expect(text).not.toContain("shop-value");
+    return JSON.parse(text).lost;
+  };
+  await save("SHOP_STATS_KEY", "shop-value-all");
+  const start = ring();
+  await save("SHOP_STATS_KEY", "shop-value-own", password, "shop");
+  expect(await lost()).toEqual([]);
+  expect((await save("SHOP_STATS_KEY", null, password, undefined, shop)).status).toBe(400);
+  renameSync(shop, `${shop}-moved`);
+  expect(await lost()).toEqual([{ name: "SHOP_STATS_KEY", folder: shop }]);
+  for (const [value, folder] of [["shop-value", shop], [null, blog]]) expect((await save("SHOP_STATS_KEY", value, password, undefined, folder!)).status).toBe(400);
+  expect((await save("SHOP_STATS_KEY", null, "guess", undefined, shop)).status).toBe(401);
+  expect((await save("SHOP_STATS_KEY", null, password, undefined, shop)).body).toMatchObject({ folder: shop, stored: false, done: "removed" });
+  expect([await lost(), ring()]).toEqual([[], start]);
 });
 
 test("a name that Himmel uses, or that does not read like a key, is refused", async () => {

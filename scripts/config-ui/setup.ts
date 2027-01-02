@@ -240,22 +240,23 @@ const VAULT_TOKEN = "HIMMEL_VAULT_TOKEN";
 const known = new Set([...savable, ...(manifest.stationSecrets as Entry[])].map((e) => e.name));
 /** Names that Himmel, or another program for its own sign-in, takes from the environment. */
 const TAKEN = /^(HIMMEL|TELEGRAM_|ANTHROPIC_|CLAUDE_|CODEX_|OPENAI_|OPENROUTER_|GEMINI_|GOOGLE_|GH_|GITHUB_|AWS_|NPM_|NODE_|HF_|DOCKER_|SLACK_BOT_TOKEN$)/;
+type Home = Project & { gone?: boolean };
 /** A key under a name of the user's own: one that reads like a key, so that no setting of another program is stored as one. */
 export const ownName = (name: string): boolean => /^[A-Z][A-Z0-9_]{0,56}_(KEY|TOKEN|SECRET|PASSWORD)$/.test(name) && !TAKEN.test(name) && !known.has(name);
 
-function keyringWrite(name: string, value: unknown, o: SetupOpts, had = false, project?: Project): SecretResult {
-  const root = project?.path ?? o.himmelRoot, flags = project ? ["--project"] : [], target = project ? `${name} (${project.name})` : name;
+function keyringWrite(name: string, value: unknown, o: SetupOpts, had = false, project?: Home): SecretResult {
+  const root = project?.gone ? "/" : project?.path ?? o.himmelRoot, flags = project ? project.gone ? ["--kept-for", project.path] : ["--project"] : [], target = project ? `${name} (${project.name})` : name;
   const what = name === VAULT_TOKEN ? "the vault's token" : "this key";
   if (value !== null && (typeof value !== "string" || !/^\S+$/.test(value) || isRedactedSentinel(value))) return fail(400, `${what} is one word without spaces`);
   const no = (error: string): SecretResult => ({ status: 409, body: { error }, audit: { action: value === null ? "secret.remove" : "secret.set", target, ok: false } });
   if (!keyringUnlocked(o.himmelRoot, o.env)) return no(`${what} is kept only in the keyring, and the keyring is not open; unlock it, then try again`);
   const done = value === null ? removeSecret(root, name, o.env, flags) : putSecret(root, name, value as string, o.env, flags);
   if (!done) return no("the key store did not take the change; nothing was changed");
-  return { status: 200, body: { name, ...(project ? { project: project.name } : {}), stored: value !== null, store: value === null ? null : "keyring", done: value === null ? "removed" : had ? "replaced" : "saved" }, audit: { action: value === null ? "secret.remove" : "secret.set", target, ok: true } };
+  return { status: 200, body: { name, ...(project?.gone ? { folder: project.path } : project ? { project: project.name } : {}), stored: value !== null, store: value === null ? null : "keyring", done: value === null ? "removed" : had ? "replaced" : "saved" }, audit: { action: value === null ? "secret.remove" : "secret.set", target, ok: true } };
 }
 
 /** POST /api/config/key, after the page's password: one key saved (value) or removed (null). The answer says whether a key is stored and where, never its value. */
-export function keyWrite(b: Record<string, unknown>, o: SetupOpts, held: string[], project?: Project): SecretResult {
+export function keyWrite(b: Record<string, unknown>, o: SetupOpts, held: string[], project?: Home): SecretResult {
   if (typeof b.name !== "string" || b.value === undefined) return fail(400, "name and value are needed");
   const gate = operatorCheck({ requireTty: false });
   if (!gate.ok) return fail(403, `a key is operator-only: ${gate.reasons.join("; ")}`);

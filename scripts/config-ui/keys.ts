@@ -4,7 +4,7 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import * as store from "../himmelctl/lib/secret-store.js";
 import { inspectFull } from "../himmelctl/lib/luna-config.js";
-import { bridgeKeysAsync, keyLayers, keyringNames, resolveSecretsAsync } from "../lib/resolve-secrets.mjs";
+import { bridgeKeysAsync, keyLayers, keyringNames, keyringProjects, resolveSecretsAsync } from "../lib/resolve-secrets.mjs";
 import { check as operatorCheck } from "../himmelctl/lib/operator-gate.js";
 import { readRoles } from "./api-roles-settings";
 import { runChild } from "./lock";
@@ -126,6 +126,12 @@ export async function keyList(o: KeyOpts, project?: Project): Promise<Record<str
   });
   const own = [...mine.map((name) => entry(name, "keyring", project!.name)), ...all.filter((name) => !mine.includes(name)).map((name) => entry(name, chosen, null))];
   return { project: project?.name ?? null, store: chosen, storeState: state === "unlocked" ? "open" : state === "locked" ? "locked" : "absent", keys: [...[...keys, ...accounts].map((k) => ({ ...k, project: null, perProject: false })), ...own] };
+}
+
+/** Keys of a project whose folder is gone or moved: nothing gets them any more, until they are saved again for the new folder. */
+export async function lostKeys(env: KeyOpts["env"], stands: (folder: string) => boolean): Promise<{ name: string; folder: string }[]> {
+  const gone = (await keyringProjects(env)).filter((folder) => !stands(folder));
+  return (await Promise.all(gone.map(async (folder) => (await keyringNames("/", env, undefined, ["--kept-for", folder])).filter(ownName).map((name) => ({ name, folder }))))).flat();
 }
 
 async function askService(k: Key, o: KeyOpts): Promise<Found> {

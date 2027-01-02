@@ -295,6 +295,9 @@ kreset
 assert_eq "S4 projects names the folders that have keys of their own" "$PROJ" "$("$HS" projects)"
 assert_eq "S4 a key is found by its folder alone, from anywhere" "TEST_HS_P=fake-proj|keyring item: TEST_HS_P" "$(cd / && "$HS" get --no-dotenv --kept-for "$PROJ" TEST_HS_P)|$(cd / && "$HS" status --kept-for "$PROJ" | grep item)"
 assert_eq "S4 put --project stores a project override" "service=himmel key=TEST_HS_P project=$PROJ	fake-proj" "$(cat "$KSTUB_STORE")"
+got=$(cd / && printf x | "$HS" put --stdin --kept-for "$PROJ" TEST_HS_P 2>/dev/null; echo "rc=$?")
+(cd / && "$HS" put --remove --kept-for "$PROJ" TEST_HS_P >/dev/null)
+assert_eq "S4 by its folder alone a key can be removed, not saved" "rc=2|" "${got##*$'\n'}|$(cat "$KSTUB_STORE")"
 
 kreset
 printf 'FIRECRAWL_API_KEY=fake-first\nfake frag ment=fake-tail\n' >"$TMP/in-ml.env"
