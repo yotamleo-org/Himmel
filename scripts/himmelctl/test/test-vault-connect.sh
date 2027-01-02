@@ -379,6 +379,14 @@ mkdir -p "$work/stranger" && git config --global himmel.trackerStore "$work/stra
 ( cd "$work/two/alone" && TRACKER=local USER_SLUG=kim bash "$repo_root/scripts/ticket.sh" new "Not elsewhere" ) > "$work/out" 2>&1 || { cat "$work/out" >&2; fail "s: no ticket was made without a vault"; }
 [ -z "$(ls -A "$work/stranger")" ] || fail "s: a folder from outside the project was taken"
 git config --global --unset himmel.trackerStore
+cat > "$core_bin/claude" <<'STUB' || fail "s: cannot write the claude stub"
+#!/usr/bin/env bash
+case "$*" in
+  --version) echo "2.1.357 (Claude Code)" ;;
+  "plugin install"*) echo "$3" >> "${0%/*}/plugins" ;;
+  "plugin list"*) echo "himmel-ops@himmel"; cat "${0%/*}/plugins" 2>/dev/null ;;
+esac
+STUB
 new_repo "$work/two/planned"
 jq --arg p "$work/Made" '.vault = {mode: "default-template", path: $p} | .commitRules = {tracker: "local", ticketIdRequired: true}' \
   "$repo_root/docs/setup/profiles/adopter-project.install-profile.json" > "$work/made.json" || fail "s: cannot write the profile"
