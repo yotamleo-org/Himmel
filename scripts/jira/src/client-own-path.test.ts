@@ -47,7 +47,12 @@ describe('CLI .env resolution from an unrelated cwd', () => {
 
   it('finds the install .env when the cwd is not the repo and no JIRA_* is exported', () => {
     expect(existsSync(join(jiraDir, 'dist', 'index.js'))).toBe(true);
-    const run = spawnSync(process.execPath, [join(root, 'scripts', 'jira', 'dist', 'index.js'), 'get', 'DUMMY-1'], {
+    const preload = join(home, 'refuse.mjs');
+    writeFileSync(preload, 'globalThis.fetch = async () => { throw Object.assign(new TypeError("refused"), { code: "STAND_IN" }); };\n');
+    const run = spawnSync(process.execPath, [
+      '--import', pathToFileURL(preload).href,
+      join(root, 'scripts', 'jira', 'dist', 'index.js'), 'get', 'DUMMY-1',
+    ], {
       cwd,
       env: { PATH: process.env.PATH, HOME: home, JIRA_ALLOW_HOST: 'fixture.invalid' },
       encoding: 'utf8',
@@ -55,7 +60,7 @@ describe('CLI .env resolution from an unrelated cwd', () => {
     });
     expect(run.error).toBeUndefined();
     const output = `${run.stdout}${run.stderr}`;
-    expect(output).toMatch(/jira: get DUMMY-1 failed: .*(fetch failed|ENOTFOUND|fixture\.invalid)/);
+    expect(output).toMatch(/jira: get DUMMY-1 failed: cannot reach fixture\.invalid: network error \(STAND_IN\)/);
     expect(output).not.toContain('JIRA_BASE_URL is not set');
     expect(output).not.toContain('falling back ' + 'to cwd');
   });

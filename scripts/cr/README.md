@@ -66,7 +66,8 @@ version GitHub is pinned to, over the changed files and the ones that load them:
 Without an answer of ShellCheck there is no upload, and the check says what it waits for.
 
 Then it asks for a rented machine for the tests of the touched piece.
-`scripts/ci/pick-tests.sh` chooses them. When they do not run there, the reason decides, and the last line names it:
+`scripts/ci/pick-tests.sh` chooses them. Tests that the change touches start first, then the shortest, so the end of the time leaves out as few as possible.
+When they do not run there, the reason decides, and the last line names it:
 
 - GitHub runs them, and the upload passes: a suite that takes longer than 60 seconds and is not
   itself changed, a change no rented machine may take, no start or no money left, or no rented

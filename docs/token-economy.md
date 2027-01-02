@@ -14,6 +14,13 @@ much of each you have used:
 Each one resets on its own clock, and the status line counts down to the
 reset.
 
+The status line can disappear without an error: that happens when the program it
+starts was moved or removed. This puts it back:
+
+```bash
+bash ~/himmel/scripts/lib/wire-statusline.sh ~/.claude/settings.json ~/himmel
+```
+
 Every Claude session counts against both: the one you type in, a chief, its
 workers, their subagents, and headless `claude -p` runs. A long AFK shift or a
 wide parallel wave can fill the 5-hour window in a few hours. Extra usage, the

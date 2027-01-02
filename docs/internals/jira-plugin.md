@@ -181,6 +181,16 @@ A `JIRA_PROJECT_KEY` *unset in your shell* is irrelevant and is **not**
 the cause of a `projectKey()` error; check the repo-root `.env` instead.
 Only pass `--project FOO` for a one-off call against a different project.
 
+**A project can have a Jira of its own.** When `.himmel/project.conf.local` or `.himmel/project.conf`
+of the project names `JIRA_BASE_URL` or `JIRA_EMAIL`, address, email and key all come from that
+project, never from the settings of the computer. The key is saved for the project on the keys page,
+in one entry with the host of the address (`<host> <key>`), and goes only to that host: when the file names another
+address later, nothing is sent until a key is saved for it. With one of the three missing the
+command stops and says which. `jira config` in the project's folder shows what it uses. The
+environment goes first only when it has address, email and key together. A shell script that loads
+its settings with `load_dotenv` gets the address and the email of such a project, but no Jira key:
+only the jira command uses it.
+
 ## Optional deterministic ticket-body normalization
 
 Before `create --desc-file`, ticket-standard offers a local punctuation pass,
@@ -551,9 +561,9 @@ default; two ops have no v2 equivalent and stay on **v1**
 
 **Auth:** a *scoped* Jira API token returns `401` against
 Confluence (`/wiki`). The confluence CLI
-uses `CONFLUENCE_EMAIL` / `CONFLUENCE_API_TOKEN` when **both** are set
-(point them at a Confluence-capable, i.e. scopeless/full-account, Atlassian
-token); otherwise it falls back to `JIRA_EMAIL` / `JIRA_API_TOKEN` (which
+uses `CONFLUENCE_API_TOKEN` when it is set, from the keyring too, with
+`CONFLUENCE_EMAIL` or else `JIRA_EMAIL` (point it at a Confluence-capable,
+i.e. scopeless/full-account, Atlassian token); otherwise it falls back to `JIRA_EMAIL` / `JIRA_API_TOKEN` (which
 works only if that token covers Confluence too).
 
 | Op            | Plugin (`node scripts/jira/dist/confluence.js …`)                    | MCP                                  |

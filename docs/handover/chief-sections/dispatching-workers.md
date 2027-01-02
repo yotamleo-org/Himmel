@@ -20,7 +20,7 @@ repeated revisions as a workaround; see
 
 **Addresses.** Take a thread's address from the current list of threads
 (T3's tool `t3_thread_list`), never from an older brief. A message to an
-archived or dormant thread, or to one of an earlier epoch, is refused and the
+archived or dormant thread, or to one of an earlier chief, is refused and the
 refusal names the thread to write to; add a line `REASON: <why>` only if you
 really mean the old one
 ([rules](../../internals/enforcement.md#guard-t3-thread-toolssh--t3-instances-and-chief-titles-stay-operator-choices)).

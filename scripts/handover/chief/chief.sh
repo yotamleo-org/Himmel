@@ -157,7 +157,7 @@ next appends the outgoing shift's load row to the bucket's load record
 chief-kit/chief-load-report.py <bucket> prints tokens per live worker-hour and T(N) from it.
 --name on next selects which chief succession to continue; defaults to the name
 implied by --doc's own basename when --doc is given and --name is not,
-else "chief". A name must be "chief" or end in "-chief".
+else "chief". Any name will do: "--name anna" starts "anna-chief".
 --date on next overrides the day used for the successor's own name and
 starts that day's succession at letter A; without --date the successor
 continues the predecessor's own bijective letter sequence (rolling past Z
@@ -618,6 +618,13 @@ while [ "$#" -gt 0 ]; do
     esac
 done
 
+if [ "$NAME_GIVEN" -eq 1 ] && [ "$CMD" != start ]; then
+    case "$(slugify "$NAME")" in
+        ''|chief|*-chief) ;;
+        *) NAME="$NAME-chief" ;;
+    esac
+fi
+
 [ "$DRY_RUN" -ne 1 ] || export SUBAGENT_CAPS_LAZY=1
 # shellcheck source=../../lib/subagent-caps.sh
 . "$HERE/../../lib/subagent-caps.sh"
@@ -887,7 +894,7 @@ fi
 case "$name" in
     chief|*-chief) ;;
     *)
-        err "--name '$NAME' (slug '$name') must be 'chief' or end in '-chief' (the chief guards key on that suffix)"
+        err "the page's name '$name' is not a chief's: it must be 'chief' or end in '-chief'"
         exit 1 ;;
 esac
 date="$(date +%F)"
