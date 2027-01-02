@@ -231,6 +231,7 @@ short for `overlays.critics`. Nothing reads `overlays.critics` or
 | `egress.google_private_corpora_ok` | Part of `egress`. | `on` or `off` | not set |
 | `egress.openrouter_salus_blocked` | Model vendors, or full vendor/model names, that never see salus content through OpenRouter. Empty by default. | a list of names with `--json` | not set |
 | `egress.firecrawl_base_url` | Part of `egress`. | an `https` address | not set |
+| `egress.x_api_posts_per_month` | Part of `egress`. | a whole number from 1 to 10000 | not set |
 | `graphify` | Consents and repos the graphify egress fence reads. | an object with `--json` | see its parts |
 | `graphify.salus_ollama_cloud_ok` | Part of `graphify`. | `on` or `off` | not set |
 | `graphify.semantic_api_ok` | Part of `graphify`. | `on` or `off` | not set |
