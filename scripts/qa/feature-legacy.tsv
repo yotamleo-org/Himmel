@@ -110,7 +110,6 @@ scripts/evidence/drivers/himmel/12789.sh	review
 scripts/evidence/drivers/himmel/12791.sh	lanes
 scripts/evidence/drivers/himmel/12793.sh	t3
 scripts/evidence/drivers/himmel/12799.sh	ci
-scripts/evidence/drivers/himmel/12800.sh	evals
 scripts/evidence/drivers/himmel/12818.sh	shell-lib
 scripts/evidence/drivers/himmel/12822.sh	docs
 scripts/evidence/drivers/himmel/12823.sh	shell-lib
