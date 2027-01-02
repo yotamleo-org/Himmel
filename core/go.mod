@@ -3,7 +3,7 @@ module himmel/core
 go 1.27.5
 
 require (
-	github.com/santhosh-tekuri/jsonschema/v6 v6.0.2
+	github.com/santhosh-tekuri/jsonschema/v6 v6.0.3
 	modernc.org/sqlite v1.64.0
 	mvdan.cc/sh/v3 v3.15.0
 )
