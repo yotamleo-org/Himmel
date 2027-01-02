@@ -232,7 +232,7 @@ assert_deny "READ_SECRETS_OK=1 opens no write to the hook list" "self-protect" \
 mkdir -p "$TMP/count-bin"
 cnt_progs=(realpath python3 jq)
 # shellcheck disable=SC2016
-[ "$(bash -c 'echo "${BASH_VERSINFO[0]}"')" -lt 4 ] || cnt_progs+=(tr)
+[ "$(bash -c 'echo "${BASH_VERSINFO[0]}"')" -lt 4 ] || cnt_progs+=(tr wc sha256sum)
 for cnt_p in "${cnt_progs[@]}"; do
     cnt_real="$(type -P "$cnt_p")" || continue
     printf '#!/bin/sh\necho %s >> "%s"\nexec "%s" "$@"\n' "$cnt_p" "$TMP/count" "$cnt_real" > "$TMP/count-bin/$cnt_p"
@@ -246,6 +246,12 @@ cnt_words() {
 }
 cnt_few="$(cnt_words 'a b')"; cnt_many="$(cnt_words "$(printf 'w%s ' {1..60})")"
 if [ "$cnt_few" = "$cnt_many" ] && [[ "$cnt_few" =~ ^[0-9]+$ ]]; then ok "a command of 60 words starts as many programs as one of 2, and a protected last word is refused"; else bad "a command of 2 words started $cnt_few programs, one of 60 words $cnt_many"; fi
+if [ -x "$TMP/count-bin/tr" ]; then
+    : > "$TMP/count"
+    run_adapter "$(make_pre read_file "$(jq -cn --arg p "$WT_REPO/work.txt" '{Path: $p}')")" PATH="$TMP/count-bin:$PATH" > "$TMP/last.out"
+    cnt_text="$(grep -cE '^(tr|wc|sha256sum)$' "$TMP/count")"; cnt_paths="$(grep -c '^realpath$' "$TMP/count")"
+    if [ ! -s "$TMP/last.out" ] && [ "$cnt_text" -eq 0 ] && [ "$cnt_paths" -ge 1 ] && [ "$cnt_paths" -le 20 ]; then ok "a read starts no tr, wc or sha256sum and at most 20 realpath"; else bad "a read started $cnt_text tr, wc and sha256sum and $cnt_paths realpath"; fi
+fi
 
 echo "== 5. Both-home and .agents/** self-protect =="
 assert_deny "edit_file on worktree .agents/hooks.json denied" "self-protect" \
