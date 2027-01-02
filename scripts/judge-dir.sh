@@ -117,12 +117,12 @@ start="$(pstart "$holder")" || start="-"
 if [ ! -e "$SCRATCH_ROOT" ] && [ ! -L "$SCRATCH_ROOT" ]; then
     { (umask 077; mkdir -p "${SCRATCH_ROOT%/*}") && { { mkdir -m 700 "$SCRATCH_ROOT" && chmod g-s "$SCRATCH_ROOT"; } || [ -d "$SCRATCH_ROOT" ]; }; } 2>/dev/null || die "cannot create $SCRATCH_ROOT"
 fi
-root_mode="$(stat -c %a "$SCRATCH_ROOT" 2>/dev/null || stat -f %Lp "$SCRATCH_ROOT" 2>/dev/null)" || root_mode=""  # swallow-ok: an unread mode is not 700, so the root is refused below
+root_mode="$(stat -c %a "$SCRATCH_ROOT" 2>/dev/null || stat -f %Lp "$SCRATCH_ROOT" 2>/dev/null)" || root_mode=""
 [ -d "$SCRATCH_ROOT" ] && [ ! -L "$SCRATCH_ROOT" ] && [ -O "$SCRATCH_ROOT" ] && [ "$root_mode" = 700 ] || die "refusing $SCRATCH_ROOT: not a 0700 directory this uid owns"
 if [ ! -e "$DIR" ] && [ ! -L "$DIR" ]; then
     { (umask 077; mkdir -m 700 "$DIR") && { ! command -v chmod >/dev/null 2>&1 || chmod g-s "$DIR"; }; } 2>/dev/null || [ -d "$DIR" ] || die "cannot create $DIR"
 fi
-dir_mode="$(stat -c %a "$DIR" 2>/dev/null || stat -f %Lp "$DIR" 2>/dev/null)" || dir_mode=""  # swallow-ok: an unread mode is not 700, so the dir is refused below
+dir_mode="$(stat -c %a "$DIR" 2>/dev/null || stat -f %Lp "$DIR" 2>/dev/null)" || dir_mode=""
 [ -d "$DIR" ] && [ -O "$DIR" ] && [ ! -L "$DIR" ] && [ ! -L "$DIR/.holder" ] || die "refusing $DIR: not ours or a symlink"
 if [ -n "$DIR_ID" ]; then
     [ "$dir_mode" = 700 ] || die "refusing $DIR: not a 0700 directory this uid owns"
