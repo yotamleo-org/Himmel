@@ -102,7 +102,7 @@ approve
 echo "--- files that are refused"
 limits "$WORK" "\"$T/bridge\"" "\"$OUTBOX\"" ''; run --stdin-brief
 refused "a path closed and writable at once" "closed and writable at once"
-limits "$WORK" '' "\"$T\"" ''; run --stdin-brief
+mkdir -p "$T/above/work"; limits "$T/above/work" '' "\"$T/above\"" ''; run --stdin-brief
 refused "a writable folder above the bot's" "would be writable"
 limits "$WORK" "\"$T/missing\"" '' ''; run --stdin-brief
 refused "a closed path that is not there" "does not exist"
