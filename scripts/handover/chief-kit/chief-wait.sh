@@ -2925,7 +2925,7 @@ sweep_wake() {
         *)  out=""
             if [ ! -e "$sweep_file.failed" ]; then
                 : > "$sweep_file.failed"
-                out="status-sweep: stopped with exit $src before it looked at a ticket wake=1"
+                out="status-sweep: stopped with exit $src, tickets may be unread wake=1"
             fi ;;
     esac
     out="$(printf '%s\n' "$out" | tail -n 1)"
