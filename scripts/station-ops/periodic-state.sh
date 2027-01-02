@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # scripts/station-ops/periodic-state.sh - the station's periodic state run, one pass.
 # standalone-cli: operator — invoked by systemd user timer himmel-station-periodic.service and launchd plist com.himmel.station-periodic.plist
-# Usage: periodic-state.sh [run] | arm [--unit merge-runner|chief-news] [--dry-run] | disarm [--unit merge-runner|chief-news] [--dry-run]
+# Usage: periodic-state.sh [run] | arm [--unit chief-news] [--dry-run] | disarm [--unit chief-news] [--dry-run]
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -52,7 +52,7 @@ cmd_arm_disarm() {
         case "$1" in
             --dry-run) dry=1; shift ;;
             --unit)
-                case "${2:-}" in merge-runner|chief-news) ;; *) echo "periodic-state: unknown unit: ${2:-}" >&2; return 1 ;; esac
+                case "${2:-}" in chief-news) ;; *) echo "periodic-state: unknown unit: ${2:-}" >&2; return 1 ;; esac
                 unit="$2" UNIT_BASE="himmel-$2"; shift 2 ;;
             *) echo "periodic-state: unknown arg: $1" >&2; return 1 ;;
         esac
