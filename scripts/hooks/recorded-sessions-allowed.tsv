@@ -1,0 +1,2 @@
+# Made-up sessions that a test needs. One line each: the path, a tab, the reason. No folders, no patterns.
+# A real recorded session never gets a line. scripts/hooks/check-recorded-sessions.py reads this list.
