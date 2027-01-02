@@ -73,6 +73,24 @@ WIRE_CODEX_SPECS_JQ='
         stanza: { matcher: codexmatcher($e.matcher), hooks: [ { type: "command", command: $cmd, timeout: (if $e.name == $gate then 120 else 60 end) } ] } } ]
 '
 
+WIRE_ANTIGRAVITY_KEY=himmel-project-checks
+# shellcheck disable=SC2016  # a jq program: $spec/$cmd/$head/$own are jq bindings
+WIRE_ANTIGRAVITY_OURS_JQ='
+  def ours($spec): ($spec.PreToolUse[0].hooks[0].command) as $cmd
+    | ($cmd | sub("( \u0027[^\u0027]*\u0027)+\\z"; "")) as $head
+    | (.PreToolUse?[0]?.hooks?[0]?.command? // "") as $own
+    | ($own | type == "string" and startswith($head) and (.[($head | length):] | test("\\A( \u0027[^\u0027]*\u0027)+\\z")))
+      and ((try (.PreToolUse[0].hooks[0].command = $cmd) catch null) == $spec);
+'
+# shellcheck disable=SC2016  # a jq program: $set/$gate are jq bindings, the rest is text for sh
+WIRE_ANTIGRAVITY_SPEC_JQ='
+  "sh -c \u0027{ g=\"$(git rev-parse --path-format=absolute --git-common-dir)\"; for r in \"$(git rev-parse --show-toplevel)\" \"$g/..\"; do [ -n \"$g\" ] && [ -f \"$r/scripts/harnesses/antigravity-checks.sh\" ] && [ \"$(git -C \"$r\" rev-parse --path-format=absolute --git-common-dir)\" = \"$g\" ] && break; r=; done; } 2>/dev/null; "
+  + "bash \"$r/scripts/harnesses/antigravity-checks.sh\" \"$@\" || printf \"%s\\n\" \"{\\\"decision\\\":\\\"deny\\\",\\\"reason\\\":\\\"himmel: the checks of this project could not run here, so the call was refused. Run the himmel install for this project again.\\\"}\"\u0027"
+  + " antigravity-checks.sh"
+  + ([ $set[] | select(.name != $gate) | " \u0027\(.matcher)=\(.script | sub("^.*/"; ""))\u0027" ] | add)
+  | { PreToolUse: [ { matcher: "*", hooks: [ { type: "command", command: ., timeout: 60 } ] } ] }
+'
+
 wire_chain_specs() {
   # shellcheck disable=SC1003
   local pfx="${1//'\'//}"
@@ -89,6 +107,10 @@ wire_trio_specs() {
 wire_codex_specs() {
   jq -n --argjson set "$WIRE_HOOK_SET_JSON" --arg gate "$WIRE_MERGE_GATE_NAME" \
     --slurpfile codex "$(dirname "${BASH_SOURCE[0]}")/../harnesses/codex.json" "$WIRE_CODEX_SPECS_JQ"
+}
+
+wire_antigravity_spec() {
+  jq -nc --argjson set "$WIRE_HOOK_SET_JSON" --arg gate "$WIRE_MERGE_GATE_NAME" "$WIRE_ANTIGRAVITY_SPEC_JQ"
 }
 
 # shellcheck disable=SC2016  # a jq program: $spec/$st/$h/$r/$acc/$m/$specs are jq bindings, not shell expansions
@@ -232,6 +254,39 @@ wire_codex_hooks() {
   specs=$(wire_codex_specs) || return 1
   repair_pretooluse_matchers "$settings" "$specs" "$dry_run" >/dev/null || return 1
   _wire_pretooluse_specs "$settings" "$specs" "$dry_run" "DRY: merge the Codex checks into $settings"
+}
+
+wire_antigravity_hooks() {
+  local settings="$1" dry_run="${2:-0}" spec base="" old op=insert
+  local -a pre=(--pre-absent)
+  spec=$(wire_antigravity_spec) || return 1
+  settings_link_refused "$settings" && return 1
+  if [[ -e "$settings" ]]; then base=$(cat "$settings") || return 1; fi
+  base=$(jq -cs '.[0] // {}' <<<"$base") || return 1
+  # shellcheck disable=SC2016  # a jq program: $k is a jq binding
+  old=$(jq -c --arg k "$WIRE_ANTIGRAVITY_KEY" '.[$k] // empty' <<<"$base") || return 1
+  # shellcheck disable=SC2016  # a jq program: $spec is a jq binding
+  if [[ -n "$old" ]] && jq -e --argjson spec "$spec" '. == $spec' <<<"$old" >/dev/null; then
+    echo "  the Antigravity checks are already in $settings"
+    return 0
+  fi
+  if [[ -n "$old" ]] && ! jq -e --argjson spec "$spec" "$WIRE_ANTIGRAVITY_OURS_JQ"' ours($spec)' <<<"$old" >/dev/null; then
+    echo "wire-pretooluse-hooks: $settings has an entry of your own named $WIRE_ANTIGRAVITY_KEY -- give it another name, then install again" >&2
+    return 1
+  fi
+  if [[ "$dry_run" -eq 1 ]]; then
+    echo "DRY: merge the Antigravity checks into $settings"
+    return 0
+  fi
+  if [[ -n "$old" ]]; then op=replace; pre=(--pre-json "$old" --backup); fi
+  mkdir -p "$(dirname "$settings")" || return 1
+  # shellcheck disable=SC2016  # a jq program: $k/$spec are jq bindings
+  jq --arg k "$WIRE_ANTIGRAVITY_KEY" --argjson spec "$spec" '.[$k] = $spec' <<<"$base" \
+    | atomic_settings_write "$settings" || return 1
+  prov_record "$op" json-key "$settings" --unit "/$WIRE_ANTIGRAVITY_KEY" --scope project --class code \
+    --row project-settings --writer wire-pretooluse-hooks.sh "${pre[@]}" --post-json "$spec" \
+    || echo "wire-pretooluse-hooks: warning: provenance record failed (the Antigravity checks are wired)" >&2
+  echo "  wired the Antigravity checks -> $settings"
 }
 
 _wire_pretooluse_specs() {

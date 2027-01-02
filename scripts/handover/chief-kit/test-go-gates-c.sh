@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# Promise: a partial change needs its contract named, and a helper that fails or a cut before the write leaves no GO (a part of test-go-gates.sh).
+# feature: handover
+# selector: names test-go-gates.sh testlib-go.sh scripts/handover/chief-kit/test-go-gates.sh scripts/handover/chief-kit/testlib-go.sh ci-trust-paths.txt go-gate.sh judge.md go.sh himmel-tmp.sh write-verdict.sh set-impl-family.sh route.mjs launch-record.sh verify-judge-route.mjs delta-class.sh reply-readback.sh anchor-handoff.sh ready-check.sh cr-disposition.sh chain-plan-core.sh scripts/ci/ci-trust-paths.txt scripts/lib/go-gate.sh .claude/agents/judge.md docs/handover/chief-sections/judge.md scripts/handover/chief-kit/go.sh scripts/lib/himmel-tmp.sh scripts/handover/chief-kit/write-verdict.sh scripts/handover/write-verdict.sh scripts/cr/set-impl-family.sh scripts/handover/set-impl-family.sh scripts/lanes/route.mjs scripts/handover/launch-record.sh scripts/lib/verify-judge-route.mjs scripts/handover/chief-kit/delta-class.sh scripts/handover/chief-kit/reply-readback.sh scripts/handover/reply-readback.sh scripts/cr/anchor-handoff.sh scripts/handover/chief-kit/ready-check.sh scripts/handover/chief-kit/cr-disposition.sh scripts/handover/chief-kit/chain-plan-core.sh
+set -uo pipefail
+exec bash "$(dirname "$0")/test-go-gates.sh" --part c
