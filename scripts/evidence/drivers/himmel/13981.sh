@@ -4,6 +4,7 @@
 # mutate: marketplace/plugins/obsidian-triage/tools/harvest-clip-body-batch.py::                _atomic_write(backup, text)
 # not-shown: the operator's vault and macOS: made-up notes stand in (https://help.obsidian.md/data-storage)
 set -uo pipefail
+export HARVEST_PAGE_LOOK=off
 
 tool="$PWD/marketplace/plugins/obsidian-triage/tools/harvest-clip-body-batch.py"
 w="$(mktemp -d "${TMPDIR:?}/ev-13981.XXXXXX")" || { echo "EVIDENCE-CLAIM fails: no scratch directory"; exit 1; } # prim-ok: the driver runs alone in the sandbox

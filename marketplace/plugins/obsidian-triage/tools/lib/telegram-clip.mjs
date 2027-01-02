@@ -116,6 +116,16 @@ export function clipFilename({ msgId, title }) {
   return `telegram-${id}-${slugify(title)}.md`;
 }
 
+/** The first 80 places of a title, without a half emoji at the end. */
+export function cutTitle(title) {
+  let cut = "";
+  for (const { segment } of new Intl.Segmenter().segment(title)) {
+    if (cut.length + segment.length > 80) break;
+    cut += segment;
+  }
+  return cut;
+}
+
 /**
  * Title for the clip: first non-empty line of the message (URLs stripped),
  * capped at 80 chars. If the message is only a URL, derive from host + path.
@@ -127,7 +137,7 @@ export function deriveTitle({ text, type, source }) {
     .find(Boolean) || "";
   const stripped = firstLine.replace(/https?:\/\/\S+/gi, "").replace(/\s{2,}/g, " ").trim();
   if (stripped) {
-    return stripped.length > 80 ? stripped.slice(0, 80).trim() : stripped;
+    return cutTitle(stripped).trim();
   }
   if (source) {
     try {
