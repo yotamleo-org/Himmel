@@ -149,11 +149,11 @@ remove_own() {
     echo ""
     echo "==> retired plugin: $spec is no longer part of himmel, and nothing uses it"
     if [ "$ADVISORY_ONLY" -eq 1 ]; then
-        echo "    the next 'himmel update' removes it. To remove it yourself: claude plugin uninstall --scope user $spec"
+        echo "    the next 'himmel update' removes it. To remove it yourself: claude plugin uninstall --scope user --keep-data $spec"
         return 0
     fi
-    if [ "$installed" = 1 ] && ! "$CLAUDE_BIN" plugin uninstall --scope user "$spec" </dev/null >/dev/null 2>&1; then
-        echo "    warn: 'claude plugin uninstall --scope user $spec' failed (non-fatal); the next update tries again." >&2
+    if [ "$installed" = 1 ] && ! "$CLAUDE_BIN" plugin uninstall --scope user --keep-data "$spec" </dev/null >/dev/null 2>&1; then
+        echo "    warn: 'claude plugin uninstall --scope user --keep-data $spec' failed (non-fatal); the next update tries again." >&2
         return 0
     fi
     if [ -f "$SETTINGS" ] && ! jq -e . "$SETTINGS" >/dev/null 2>&1; then

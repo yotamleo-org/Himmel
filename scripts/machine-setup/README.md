@@ -94,8 +94,9 @@ install (`--obsidian-only`: all but caveman), and from the `himmelctl install` p
 
 The three design guides that left the himmel marketplace (`popular-web-designs@himmel`,
 `design-md@himmel` and `hermes-artifact-design@himmel`) are removed without a question
-as long as they are switched off, as himmel installed them. Whoever switched one on is
-asked, and keeps it unless the answer is yes.
+as long as the user settings have them switched off, as himmel installed them; a guide
+switched on for one project only goes as well. Whoever switched one on for the user is
+asked, and keeps it unless the answer is yes. The plugin's saved data stays.
 
 `himmel-bus@himmel` is removed without a question, with or without a terminal:
 the user-scope install and its `enabledPlugins` row in the user's
