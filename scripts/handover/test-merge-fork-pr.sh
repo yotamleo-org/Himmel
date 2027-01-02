@@ -138,8 +138,8 @@ check "a NO-GO at an older head does not stop it -> exit 0" "$rc:$(merged)" "0:1
 rm -r "$VD"; : > "$STUB_LOG"; prview
 VD="${VD%/*}"
 if [ "$(id -u)" -ne 0 ]; then
-  for d in "$VD" "${VD%/*}" "$HANDOVER_DIR/u"; do
-    chmod 000 "$d"; refused "no rights on ${d#"$HANDOVER_DIR/"}, so the records cannot be listed"; chmod 755 "$d"
+  for d in "$VD" "${VD%/*}" "$HANDOVER_DIR/u" "$HANDOVER_DIR"; do
+    chmod 000 "$d"; refused "no rights on ${d#"$tmp/"}, so the records cannot be listed"; chmod 755 "$d"
   done
 fi
 rmdir "$VD"; : > "$VD"; refused "a file where the folder of records belongs"
