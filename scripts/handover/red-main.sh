@@ -276,7 +276,7 @@ robot_changes() {
 
 robot_runs() {
     local named
-    named="$(grep -oE '"/[A-Za-z0-9._/-]*"' "$ROBOTS" | tr '\n' ',')" && [ -n "$named" ] || return 1
+    named="$(sed -nE 's#^[[:space:]]*(-|directory:)[[:space:]]*["'"'"']?(/[A-Za-z0-9._/-]*).*#"\2"#p' "$ROBOTS" | tr '\n' ',')" && [ -n "$named" ] || return 1
     "$GH_READ_BIN" api "repos/$REPO/actions/runs?event=dynamic&per_page=100" --jq '[.workflow_runs[]
         | select(.path == "dynamic/dependabot/dependabot-updates" and .status == "completed")
         | select((.created_at | fromdate) > now - 8 * 86400)

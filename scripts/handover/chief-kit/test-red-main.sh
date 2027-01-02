@@ -40,7 +40,7 @@ chmod +x "$W/bin/gh"
 : > "$W/.env"
 export GH_READ_ENV_ROOT="$W" GH_READ_QUIET=1 HIMMEL_QUOTA_DIR="$W/quota"
 export GH_STAND="$W/gh" PATH="$W/bin:$PATH" CP_STATE_DIR="$W/cp" RED_MAIN_SLUG=o/r RED_MAIN_SEND="$W/bin/send" RED_MAIN_ROBOTS="$W/dependabot.yml"
-printf '      - "%s"\n' /a /b/c /d /x / > "$RED_MAIN_ROBOTS"
+printf '%s\n' '# not "/gone"' '      - "/a"' "      - '/b/c'" '      - /d' '    directory: "/x"' '    directory: "/"' > "$RED_MAIN_ROBOTS"
 
 SHA=1111111111111111111111111111111111111111
 GOOD=2222222222222222222222222222222222222222
@@ -417,10 +417,10 @@ yes "a failed security run of a folder that is still named is told" '[ "$(faults
 dynamic "$(robot_run 35 failure "bun in /gone - Update #4")" "$(robot_run 36 failure "github_actions in /. - Update #4")"
 red look
 yes "a failed run of a folder Dependabot no longer looks after is not told, one of the top folder is" '[ "$(faults)" = 1 ] && says "github_actions in /.: run 36" && ! says /gone'
-dynamic "$(robot_run 34 failure "npm_and_yarn in /b/c for left-pad - Update #4" 2)"
+dynamic "$(robot_run 37 failure "npm_and_yarn in /b/c for left-pad - Update #5" 2)"
 rm "$W/cp/updates-thread"
 red look
-yes "a failed security run stays one, and without a builder on record it goes to the chief" '[ "$(sends)" = 1 ] && says "chief-1 - | package updates from Dependabot that need a repair" && says "npm_and_yarn in /b/c for left-pad: run 34"'
+yes "a failed security run stays one, and without a builder on record it goes to the chief" '[ "$(sends)" = 1 ] && says "chief-1 - | package updates from Dependabot that need a repair" && says "npm_and_yarn in /b/c for left-pad: run 37"'
 echo updates-1 > "$W/cp/updates-thread"
 mv "$PULLS" "$W/pulls"
 issues "$(issue 41 "beside it")"
