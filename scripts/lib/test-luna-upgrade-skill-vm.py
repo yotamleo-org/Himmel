@@ -275,7 +275,6 @@ class TestCrashClassification(unittest.TestCase):
                 return (drive_rc, drive_out)
 
         with _mock.patch.dict(_sys.modules, {}):
-            import importlib
             import vmsdk as _vmsdk_mod
             original_vm = _vmsdk_mod.VM
             _vmsdk_mod.VM = _FakeVM

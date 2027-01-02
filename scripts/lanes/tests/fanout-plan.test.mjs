@@ -9,8 +9,6 @@ import { makeTmpDir } from '../../lib/test-tmpdir.mjs';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { buildFanoutPlan } from '../fanout-plan.mjs';
 
-const REG = JSON.parse(readFileSync(new URL('../lanes.json', import.meta.url), 'utf8'));
-
 const LIVE = [
   { id: 'haiku', label: 'Haiku', class: 'claude-tier' },
   { id: 'sonnet', label: 'Sonnet 5', class: 'claude-tier' },
