@@ -1339,7 +1339,8 @@ scripts/t3/test-t3-send.sh	40
 scripts/t3/test-thread-list.sh	19
 scripts/telegram/test-bridge-words-seams.sh	1
 scripts/telegram/test-message-classes-doc.sh	1
-scripts/test-adopt-claude-only-gate.sh	376
+scripts/test-adopt-claude-only-gate.sh	130
+scripts/test-adopt-claude-only-gate-b.sh	170
 scripts/test-himmel-update-t3-providers.sh	21
 scripts/test-new-worktree-jira-reuse.sh	1
 scripts/test-worktree-resume.sh	14

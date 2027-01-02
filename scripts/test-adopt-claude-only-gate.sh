@@ -1,5 +1,12 @@
 #!/usr/bin/env bash
 set -uo pipefail
+PART=a
+if [ "${1:-}" = --part ]; then
+  case "${2:-}" in
+    a|b) PART="$2" ;;
+    *) echo "test-adopt-claude-only-gate.sh: --part takes a or b" >&2; exit 1 ;;
+  esac
+fi
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)" || exit 1
 adopt="$repo_root/scripts/adopt.sh"
@@ -121,6 +128,9 @@ claude_ok="{\"kind\":\"avail\",\"head\":\"$HEAD40\",\"model\":\"claude\",\"statu
 codex_ok="{\"kind\":\"avail\",\"head\":\"$HEAD40\",\"model\":\"codex\",\"status\":\"ok\"}"
 
 adopt_project claude-only "$hermetic_path" || fail "C1: adopting the Claude-only project failed"
+overlay="$work/claude-only/scripts/cr/critics.local.json"
+
+if [ "$PART" = a ]; then
 rc=0; out=$(gate_run claude-only "$claude_ok" 2>&1) || rc=$?
 [ "$rc" -eq 0 ] || fail "C1: a Claude-only adopter with a Claude review at the head is held (rc=$rc): $out"
 echo "ok: C1 a Claude-only adopter merges after its Claude review"
@@ -129,7 +139,6 @@ rc=0; out=$(gate_run claude-only 2>&1) || rc=$?
 { [ "$rc" -eq 0 ] && grepq "$out" -F 'no finished /pr-check'; } || fail "C2: a Claude-only adopter with no review at the head gets a note (rc=$rc): $out"
 echo "ok: C2 a Claude-only adopter with no review at the head gets a note"
 
-overlay="$work/claude-only/scripts/cr/critics.local.json"
 [ -f "$overlay" ] || fail "C3: no Claude-only overlay seeded"
 jq -e '[.panel[] | select(.slug == "codex")][0] | .mode == "best-effort" and .required == false' "$overlay" >/dev/null \
   || fail "C3: the seeded overlay does not relax the codex row"
@@ -299,6 +308,8 @@ printf 'not a record\n' > "$work/codex-station/.git/cr-critic-scores.jsonl"
 expect U9 2 codex-station
 says U9 'cannot be read'
 echo "ok: U9 a damaged record still holds an armed project"
+exit 0
+fi
 
 mkdir -p "$work/owned/scripts/cr"
 printf '{"panel":[{"slug":"coderabbit","mode":"hard"}]}\n' > "$work/owned/scripts/cr/critics.local.json"
