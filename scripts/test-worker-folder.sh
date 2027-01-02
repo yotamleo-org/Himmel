@@ -58,7 +58,7 @@ check "its folder is clean" "$(git -C "$d" status --porcelain)" ""
 d="$(make feat/other other)" || fail "no folder for another agent"
 check "another agent gets a plain folder" "$([ -e "$d/.claude/agents" ] || grep -q deny "$d/.claude/settings.local.json" 2>/dev/null || [ -e "$d/.codex/config.toml" ] || echo plain)" plain
 
-printf ' \n' > "$P/.claude/settings.local.json"
+echo '{}' > "$P/.claude/settings.local.json"
 if ! { git -C "$P" add -f .claude/settings.local.json && git -C "$P" commit -q -m settings; }; then fail "fixture settings"; fi
 for agent in claude cursor; do
   make "feat/kept-$agent" "$agent" --tools "Read, Edit"
