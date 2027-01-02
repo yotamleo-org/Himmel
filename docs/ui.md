@@ -48,7 +48,9 @@ tile open, and the install hand-off link below still works. Triage and the inven
 follows what you choose. At the head of the list you pick whom a change is for: **All projects**, or one project that gets its own
 value. **Same as all projects again** takes that own value away. Nothing is written until you press **Save**; the button beside it
 lists every change with its old and new value, and each can be discarded. Leaving with changes asks first. **History** shows what was
-saved, in the browser or by a command, and **Put back** brings an old value back as a new change. **All other settings** leads back to
+saved, in the browser or by a command, and **Put back** brings an old value back as a new change. The **search** above the list (key `/`) looks through all
+these pages at once: names, texts, values and the names in `himmel.conf`. It forgives small typing mistakes; the `.*` button makes it take a
+regular expression. **All other settings** leads back to
 the tiles. The list comes from `himmelctl config list`, so a new setting shows up there by itself.
 Enter your Jira details on the Secrets tile under **Jira · where tickets live**.
 

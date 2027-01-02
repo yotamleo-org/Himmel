@@ -116,7 +116,7 @@ main:has(.w21-setup){padding:0}:root:has(.w21-setup){scroll-padding:81px 0 97px}
 .set-list .n{justify-self:end;color:var(--muted);font-size:var(--small);line-height:22px}
 .here{border-radius:4px;background:color-mix(in srgb,var(--accent) 26%,transparent);box-shadow:-12px 0 color-mix(in srgb,var(--accent) 26%,transparent),12px 0 color-mix(in srgb,var(--accent) 26%,transparent)}
 @media (max-width:1199px){.hit{gap:0 24px}}
-@media (max-width:820px){.set[data-view=find] .set-list{grid-area:1/c/2/d}.find{margin:2px var(--g) 12px}.set[data-view=find] .find{margin-inline:0}.set[data-view=find] .set-list>:not(.find){display:none}.find kbd,.set .keys{display:none}
+@media (max-width:820px){.set[data-view=find] .set-list{grid-area:1/c/2/d;padding-bottom:20px}.find{margin:2px var(--g) 12px}.set[data-view=find] .find{margin-inline:0}.set[data-view=find] .set-list>:not(.find){display:none}.find kbd,.set .keys{display:none}
   .hit{grid-template-columns:minmax(0,1fr)}.hit .way{margin-top:4px}.finds .ask>header{flex-wrap:wrap;gap:0 16px}.set[data-view=find] .set-lead{padding:8px 0 24px}
   .set[data-view=detail] .find-go{display:grid;grid-area:1/c/2/d;justify-self:end;margin:-8px -10px}}
 }
