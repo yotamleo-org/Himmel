@@ -477,6 +477,7 @@ function phiChecklistLines() {
 function bridgePersistenceArtifact(platform) {
   const p = platform || process.platform;
   if (p === 'linux') return 'a systemd --user unit (telegram-bridge.service) + linger';
+  if (p === 'darwin') return 'a LaunchAgent (com.himmel.telegram-bridge)';
   return null;
 }
 
