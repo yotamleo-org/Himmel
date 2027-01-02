@@ -966,7 +966,7 @@ if [ -n "$REVIEW_SCRATCH$BOT_LIMITS" ]; then
         [ ! -e "$_deny" ] || REVIEW_DENY[${#REVIEW_DENY[@]}]="$_deny"
     done
     if [ -n "$BOT_LIMITS" ]; then
-        BOT_CLOSED="$(node "$SCRIPT_DIR/bot-limits.mjs" home "$BOT_LIMITS" "${CODEX_HOME:-$HOME/.codex}" "$REVIEW_HOME" ${REVIEW_DENY[@]+"${REVIEW_DENY[@]}"})" || exit 2
+        BOT_CLOSED="$(node "$SCRIPT_DIR/bot-limits.mjs" home "$BOT_LIMITS" "${CODEX_HOME:-$HOME/.codex}" "$REVIEW_HOME" "$REVIEW_NATIVE_DIR" ${REVIEW_DENY[@]+"${REVIEW_DENY[@]}"})" || exit 2
         REVIEW_DENY=()
         while IFS= read -r _deny; do REVIEW_DENY[${#REVIEW_DENY[@]}]="$_deny"; done <<<"$BOT_CLOSED"
     else

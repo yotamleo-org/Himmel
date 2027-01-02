@@ -42,12 +42,13 @@ esac
 EOF
 printf '#!/usr/bin/env bash\nexit 0\n' > "$T/reap"
 chmod +x "$T/codex" "$T/reap"
+mkdir -p "$USER_HOME/packages/bin"; cp "$T/codex" "$USER_HOME/packages/bin/codex"
 
 limits() { printf '{"cwd":"%s","closed":[%s],"write":[%s],"hosts":[%s]}\n' "$1" "$2" "$3" "$4" > "$T/limits.json"; }
 good() { limits "$WORK" "\"$CLOSED\"" "\"$OUTBOX\"" '"github.com","api.github.com"'; }
 run() {
   rm -f "$SEEN"/*
-  OUT="$(printf 'the question\n' | CODEX_HOME="$USER_HOME" CODEX_BIN="$T/codex" CODEX_JOBS_DIR="$T/jobs" CODEX_REAP_HELPER="$T/reap" \
+  OUT="$(printf 'the question\n' | CODEX_HOME="$USER_HOME" CODEX_BIN="${PROGRAM:-$T/codex}" CODEX_JOBS_DIR="$T/jobs" CODEX_REAP_HELPER="$T/reap" \
     HIMMEL_FLOW_RUNS_LEDGER="$T/ledger.jsonl" LEAK="${LEAK:-}" bash "$DISPATCH" --bot-limits "$T/limits.json" "$@" 2>&1)"
   RC=$?
 }
@@ -82,6 +83,10 @@ has "for the place they stand at now" "[hooks.state.\"$H/hooks.json:pre_tool_use
 has "the closed folder is tried before the start" "$CLOSED" "$SEEN/probed"
 if [ -n "$H" ] && [ "$H" != "$USER_HOME" ] && [ ! -e "$H" ]; then pass "the folder made for the run is gone"; else fail "the folder made for the run is gone: $H"; fi
 if cmp -s "$USER_HOME/config.toml" "$T/config.before"; then pass "the user's own settings are untouched"; else fail "the user's own settings are untouched"; fi
+
+good; PROGRAM="$USER_HOME/packages/bin/codex" run --stdin-brief
+has "a Codex that lives in the user's Codex folder can still start" "\"$USER_HOME/packages/bin\" = \"read\"" "$SEEN/config"
+has "and the folder around it stays closed" "\"$USER_HOME\" = \"deny\"" "$SEEN/config"
 
 echo "--- no hosts"
 limits "$WORK" "\"$CLOSED\"" "\"$OUTBOX\"" ''; run --stdin-brief

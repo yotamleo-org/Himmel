@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Turns the limits of one Telegram bot run into a Codex home of its own, for dispatch-codex-exec.sh --bot-limits.
-// Usage: bot-limits.mjs cwd <limits.json> | home <limits.json> <the user's Codex home> <new empty home> [<more closed path>]...
+// Usage: bot-limits.mjs cwd <limits.json> | home <limits.json> <the user's Codex home> <new empty home> <Codex's program folder> [<more closed path>]...
 // limits.json: {"cwd": folder, "closed": [paths], "write": [paths], "hosts": [names]}. "home" prints each closed path.
 import { existsSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -91,21 +91,22 @@ function carryChecks(userHome, home) {
   return lines;
 }
 
-const [verb, file, userHome, home, ...more] = process.argv.slice(2);
-if (!file || !(verb === 'cwd' || (verb === 'home' && home))) refuse('usage: bot-limits.mjs cwd <limits.json> | home <limits.json> <user home> <new home> [<closed path>]...');
+const [verb, file, userHome, home, program, ...more] = process.argv.slice(2);
+if (!file || !(verb === 'cwd' || (verb === 'home' && program))) refuse('usage: bot-limits.mjs cwd <limits.json> | home <limits.json> <user home> <new home> <program folder> [<closed path>]...');
 const limits = readLimits(file);
 if (verb === 'cwd') {
   console.log(limits.cwd);
 } else {
   limits.closed = [...new Set([...limits.closed, ...[userHome, home, ...more].filter((p) => existsSync(p)).map(real)])];
   refuseOverlap(limits);
+  const programs = real(program);
   const net = limits.hosts.length > 0;
   const lines = [
     'approval_policy = "never"', 'web_search = "disabled"', 'default_permissions = "himmel-bot"', '',
     '[features]', 'hooks = true', `network_proxy = ${net}`, ...OFF.map((f) => `${f} = false`), '',
     `[projects.${q(limits.cwd)}]`, 'trust_level = "untrusted"', '',
     '[shell_environment_policy]', 'inherit = "core"', '',
-    '[permissions.himmel-bot.filesystem]', '":root" = "read"', ...limits.closed.map((p) => `${q(p)} = "deny"`), ...limits.write.map((p) => `${q(p)} = "write"`), '',
+    '[permissions.himmel-bot.filesystem]', '":root" = "read"', ...limits.closed.map((p) => `${q(p)} = "deny"`), ...limits.write.map((p) => `${q(p)} = "write"`), ...(limits.closed.some((c) => inside(programs, c)) ? [`${q(programs)} = "read"`] : []), '',
     '[permissions.himmel-bot.network]', `enabled = ${net}`,
     ...(net ? ['', '[permissions.himmel-bot.network.domains]', ...limits.hosts.map((h) => `${q(h)} = "allow"`)] : []),
     ...carryChecks(userHome, home),
