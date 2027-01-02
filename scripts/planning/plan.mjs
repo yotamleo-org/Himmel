@@ -58,8 +58,7 @@ function openChangesOn(files) {
     const open = JSON.parse(read(process.env.GH_CMD || 'gh', 'pr', 'list', '--state', 'open', '--limit', '100', '--json', 'number,title,headRefName,files'));
     return open.filter((c) => c.headRefName !== own && c.files.some((f) => files.includes(f.path)));
   } catch {
-    console.log('GitHub gave no list of the open changes: look yourself whether one touches the same files.');
-    return [];
+    return null;
   }
 }
 
@@ -84,7 +83,9 @@ function missingOf(o, level, tried) {
   const page = o.page ? readFileSync(o.page, 'utf8') : '';
   const reading = o.reading ? readFileSync(o.reading, 'utf8').trim() : '';
   const missing = [...(tried ? [TRIED] : []), ...PARTS].filter((t) => !part(page, t)).map((t) => `the part "${t}" of the plan`);
-  for (const c of openChangesOn(o.files)) {
+  const open = openChangesOn(o.files);
+  if (!open) console.log('GitHub gave no list of the open changes: look yourself whether one touches the same files.');
+  for (const c of open ?? []) {
     if (!part(page, STOPS).match(/#\d+/g)?.includes(`#${c.number}`)) missing.push(`under "${STOPS}": the open change #${c.number} (${c.title}) touches the same files; who goes first?`);
   }
   if (!reading || !o.reader) missing.push('the answer of another model that read the plan once (--reading <file> --reader <model>)');

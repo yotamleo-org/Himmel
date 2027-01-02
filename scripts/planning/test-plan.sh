@@ -85,6 +85,9 @@ c=$(new 'A large change')
 large=(--lines 400 --two-writers no --undo no --sure read --new no "${said[@]}" src/store.js)
 eq "large and it cannot be undone, no plan: stopped" 3 "$(plan start "$c" "${large[@]}")"
 has "level 3" 'Level 3' "$(cat "$T/out")"
+rm "$T/open.json"
+plan start "$c" "${large[@]}" > /dev/null
+has "without an answer of GitHub it says so" 'GitHub gave no list' "$(cat "$T/out")"
 eq "lower without a reason: refused" 2 "$(plan start "$c" "${large[@]}" --level 1)"
 eq "lower with a reason: goes on" 0 "$(plan start "$c" "${large[@]}" --level 1 --because 'the lines are a moved table')"
 has "the reason is on the ticket" 'the lines are a moved table' "$(comments "$c")"
