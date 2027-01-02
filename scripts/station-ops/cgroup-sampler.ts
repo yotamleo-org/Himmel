@@ -151,6 +151,14 @@ function startsSince(p: Probes, prev: Row | undefined, boot_id: string | null): 
   return { started_total, starts_per_s: ms > 0 && typeof prev?.started_total === "number" ? Math.round(((started_total - prev.started_total) * 1000) / ms) : null };
 }
 
+const OTHER_UNIT = "another program";
+function unitOf(cgroupText: string): string {
+  const path = (/^0::(\/.*)$/m.exec(cgroupText)?.[1] ?? "").replace(/^\/user\.slice\/user-\d+\.slice\/user@\d+\.service(?=\/)/, "");
+  const unit = path.split("/").find((part) => /\.(scope|service)$/.test(part)) ?? "";
+  const agent = unit.startsWith("t3code-");
+  return /^[\w@:.-]{1,80}$/.test(unit) && agent === /\/app-t3code-agents-[\w-]+\.slice\/t3code-[\w.-]+\.scope(\/|$)/.test(path) ? unit : OTHER_UNIT;
+}
+
 export async function watchStarts(p: Probes, ms: number, rest: () => Promise<void> = () => Bun.sleep(1)): Promise<Starts> {
   const newest = () => Number((p.readText("/proc/loadavg") ?? "").trim().split(" ")[4]) || 0;
   const by = new Map<string, Map<string, number>>();
@@ -160,8 +168,9 @@ export async function watchStarts(p: Probes, ms: number, rest: () => Promise<voi
     const to = newest();
     for (let pid = Math.min(at, to) + 1; pid <= to; pid++) {
       const stat = p.readText(`/proc/${pid}/stat`);
-      const unit = /([^/\n]+\.(?:scope|service))$/m.exec(p.readText(`/proc/${pid}/cgroup`) ?? "")?.[1];
-      if (!stat || !unit) continue;
+      const cgroupText = p.readText(`/proc/${pid}/cgroup`);
+      if (!stat || !cgroupText) continue;
+      const unit = unitOf(cgroupText);
       const argv = (p.readText(`/proc/${stat.slice(stat.lastIndexOf(") ") + 2).split(" ")[1]}/cmdline`) ?? "").split("\0").filter(Boolean);
       const name = argv.length ? nameOf(argv).name : "";
       const names = by.get(unit) ?? new Map<string, number>();
@@ -262,12 +271,21 @@ const pidsBelow = (p: Probes, dir: string): string[] => [
   ...(p.listDir(dir) ?? []).filter((n) => /\.(slice|scope|service)$/.test(n)).flatMap((n) => pidsBelow(p, `${dir}/${n}`)),
 ];
 
+const programOf = (unit: string): string => {
+  if (/google.*chrome/i.test(unit)) return "Chrome";
+  const plain = unit.replace(/\\x([0-9a-f]{2})/g, (_, hex) => String.fromCharCode(Number.parseInt(hex, 16)));
+  const words = plain.replace(/\.(slice|scope|service)$/, "").replace(/@.*$|-\d+$/, "").replace(/^app-(dbus-:[\d.]+-)?/, "").replace(/\.desktop$/, "").split(".");
+  const name = words[words.length - 1];
+  return /^[\w-]+$/.test(name) ? name : "a desktop program";
+};
+
 function pushedOut(p: Probes, dirs: string[]): { name: string; mb: number; back_ms: number } | null {
-  const out = Object.entries(perUnit(dirs, (dir) => readGroupDetail(p, dir)?.swap)).sort((a, b) => b[1] - a[1])[0];
-  if (!out) return null;
-  const name = out[0].replace(/\.(slice|scope|service)$/, "").replace(/@.*$|-\d+$/, "").replace(/^app-/, "").split(".").pop()!;
-  const mb = Math.round(out[1] / 1024 ** 2);
-  return { name: /^[\w-]+$/.test(name) ? name : "a desktop program", mb, back_ms: Math.round(mb * MS_BACK_PER_MB) };
+  const by = new Map<string, number>();
+  for (const [unit, bytes] of Object.entries(perUnit(dirs, (dir) => readGroupDetail(p, dir)?.swap))) by.set(programOf(unit), (by.get(programOf(unit)) ?? 0) + bytes);
+  const most = [...by].sort((a, b) => b[1] - a[1])[0];
+  if (!most) return null;
+  const mb = Math.round(most[1] / 1024 ** 2);
+  return { name: most[0], mb, back_ms: Math.round(mb * MS_BACK_PER_MB) };
 }
 
 let desktopTicks = new Map<string, number>();
@@ -502,7 +520,7 @@ function manyStarts(history: Row[], cur: Row, owners: Owners): Alert[] {
   if (!steady) return [];
   const by = (cur.starts ?? []) as Starts;
   const top = by.slice(0, 3).map((s) => `${s.unit.startsWith("t3code-") ? ownerOf(owners, s.unit) : s.unit} with ${Math.round(s.share * 100)} %, mostly from ${s.name}`);
-  return [{ cause: "starts", unit: by[0]?.unit ?? "station", text: `This computer starts ${cur.starts_per_s} programs a second, for ${STARTS_MINUTES} minutes now; over ${STARTS_MANY} can make it slow while processor and memory look fine. Most of those seen: ${top.join("; ") || "not known"}.` }];
+  return [{ cause: "starts", unit: by[0]?.unit ?? "station", text: `This computer starts ${cur.starts_per_s} programs and threads a second, for ${STARTS_MINUTES} minutes now; over ${STARTS_MANY} can make it slow while processor and memory look fine. Most of those seen: ${top.join("; ") || "not known"}.` }];
 }
 
 export const loadAlerts =(prev: Row | undefined, cur: Row, before: Procs, now: Procs, owners: Owners, threads: number): Alert[] =>

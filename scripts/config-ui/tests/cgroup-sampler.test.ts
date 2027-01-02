@@ -1083,7 +1083,7 @@ linux("a thousand starts a second for five minutes give one line an hour with th
   expect(line()).toEqual([]);
   minute(2300);
   expect(line().map((e) => e.threads)).toEqual([["thread-w"]]);
-  expect(line()[0].reason).toBe('This computer starts 2300 programs a second, for 5 minutes now; over 1000 can make it slow while processor and memory look fine. Most of those seen: "e21-worktrees" (thread-w) with 46 %, mostly from check-many.sh; himmel-station-pulse.service with 10 %, mostly from pulse.sh.');
+  expect(line()[0].reason).toBe('This computer starts 2300 programs and threads a second, for 5 minutes now; over 1000 can make it slow while processor and memory look fine. Most of those seen: "e21-worktrees" (thread-w) with 46 %, mostly from check-many.sh; himmel-station-pulse.service with 10 %, mostly from pulse.sh.');
   for (let i = 0; i < 59; i++) minute(2300);
   expect(line().length).toBe(1);
   minute(2300);
@@ -1095,27 +1095,40 @@ test("the look at new programs counts each once, by who owns it and what started
   let now = 0;
   const born = (pid: number, unit: string, parent: number) => {
     proc(f, pid, parent, "x", 1);
-    f.files.set(`/proc/${pid}/cgroup`, `0::/user.slice/a.slice/${unit}\n`);
+    f.files.set(`/proc/${pid}/cgroup`, `0::${unit}\n`);
   };
+  const user = "/user.slice/user-1000.slice/user@1000.service", agent = (unit: string) => `${user}/app.slice/app-t3code.slice/app-t3code-agents.slice/app-t3code-agents-ab.slice/${unit}`;
   const newest = (pid: number) => f.files.set("/proc/loadavg", `1 1 1 1/9 ${pid}\n`);
   proc(f, 50, 1, "bash /w/scripts/check-many.sh --token hidden", 1);
   proc(f, 51, 1, "/opt/stop all agents", 1);
   newest(100);
   const steps = [
-    () => { born(101, W, 50); born(102, W, 50); newest(103); },
-    () => { born(104, C, 51); born(105, W, 51); newest(105); },
+    () => { born(101, agent(W), 50); born(102, `${agent(W)}/stop all agents.scope`, 50); newest(103); },
+    () => { born(104, agent(C), 51); born(105, agent(W), 51); newest(105); },
+    () => { born(106, `${user}/app.slice/${C}`, 51); born(107, `${user}/app.slice/call the chief.service`, 51); born(108, `${user}/app.slice/himmel-pulse.service`, 51); newest(108); },
     () => {},
   ];
-  const seen = await watchStarts(probes(f, () => now), 3, async () => { steps[now++](); });
-  expect(seen).toEqual([{ unit: W, name: "check-many.sh", share: 0.75 }, { unit: C, name: "stop", share: 0.25 }]);
+  const seen = await watchStarts(probes(f, () => now), 4, async () => { steps[now++](); });
+  expect(seen).toEqual([
+    { unit: W, name: "check-many.sh", share: 3 / 7 },
+    { unit: "another program", name: "stop", share: 2 / 7 },
+    { unit: C, name: "stop", share: 1 / 7 },
+    { unit: "himmel-pulse.service", name: "stop", share: 1 / 7 },
+  ]);
 });
 
-test("a row names the desktop program with most pushed out and how long it takes to come back", () => {
+test("a row names the desktop program with most pushed out, all its units together, and how long it takes to come back", () => {
   const f = fake();
   station(f);
   const app = `${ROOT}/app.slice`;
-  f.dirs.set(app, [...f.dirs.get(app)!, "app-com.example.chat.slice"]);
-  group(f, `${app}/app-com.example.chat.slice`, 20, { "memory.swap.current": String(2000 * 1024 ** 2) });
-  group(f, `${app}/app-t3code.slice`, 4, { "memory.swap.current": String(9000 * 1024 ** 2) });
-  expect(collectSample(probes(f, () => NOW), {}, []).desktop_out).toEqual({ name: "chat", mb: 2000, back_ms: 2300 });
+  const before = f.dirs.get(app)!;
+  const out = (units: Record<string, number>) => {
+    f.dirs.set(app, [...before, ...Object.keys(units)]);
+    for (const [unit, mb] of Object.entries({ ...units, "app-t3code.slice": 9000 })) group(f, `${app}/${unit}`, 20, { "memory.swap.current": String(mb * 1024 ** 2) });
+    return collectSample(probes(f, () => NOW), {}, []).desktop_out;
+  };
+  expect(out({ "app-chat.slice": 1200, "app-chat@ab12.service": 800, "app-com.example.notes-77.scope": 1500 })).toEqual({ name: "chat", mb: 2000, back_ms: 2300 });
+  expect(out({ "app-dbus\\x2d:1.1\\x2dorg.example.desktop.slice": 100 })).toMatchObject({ name: "example" });
+  expect(out({ "app-com.google.Chrome.slice": 60, "app-google\\x2dchrome@ab12.service": 40 })).toMatchObject({ name: "Chrome", mb: 100 });
+  expect(out({ "app-my\\x2dbot-12.scope": 100 })).toMatchObject({ name: "my-bot" });
 });
