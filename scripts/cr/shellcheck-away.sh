@@ -8,7 +8,7 @@ case "$verb:$folder" in
         echo "usage: shellcheck-away.sh open|close </absolute/folder> [<worktree>]
 open copies the committed shell files of the checkout to another machine, puts a shellcheck into the folder that runs there in the version
 the checkout is pinned to, and prints the machine. With a worktree it takes the InstaBox machine that all checks share, when the change in
-that worktree may go to a rented machine; else the first other machine in ~/.himmel/machines.json. close removes the copy." >&2
+that worktree may go to a rented machine; else the first other machine in ~/.himmel/machines.json, which reads only the files the change touches. close removes the copy." >&2
         exit 2 ;;
 esac
 far=away/scripts/cr/shellcheck-away-there.sh
@@ -58,6 +58,7 @@ named_machine() {
         { echo "$registry cannot be read" >&2; return 1; }
     [ -n "$host" ] || return 3
     [[ "$host" =~ ^[A-Za-z0-9_][A-Za-z0-9._-]*$ ]] || { echo "the machine name in $registry is not a plain ssh name" >&2; return 1; }
+    if [ -n "$joined" ]; then git diff --name-only --no-renames "$packed^1" "$packed" > "$folder/touched" || return 1; fi
     copy_to ssh "$host" 2
 }
 rented_machine() {
@@ -74,6 +75,11 @@ cat > "$folder/shellcheck" <<SHIM
 #!/usr/bin/env bash
 set -uo pipefail
 folder=\$(cd "\$(dirname "\$0")" && pwd) && root=\$(cat "\$folder/root") && copy=\$(cat "\$folder/copy") && places=\$(cat "\$folder/places") || exit 2
+if [ -s "\$folder/touched" ]; then
+    touched=""
+    for one; do ! grep -qxF -- "\${one#"\$root"/}" "\$folder/touched" || touched=1; done
+    if [ -z "\$touched" ]; then echo left >> "\$folder/left"; echo '[]'; exit 0; fi
+fi
 $(declare -f there)
 for try in 1 2; do
     said=\$(for one; do printf '%s\\0' "\${one#"\$root"/}"; done | there "bash '\$copy/$far' run '\$copy' \$places")

@@ -51,7 +51,7 @@ version GitHub is pinned to, over the changed files and the ones that load them:
   InstaBox and the change may go to one: the first check starts it, each use moves its end to twelve minutes later, and eight run there at once.
   A guard or trust file that is not on GitHub yet never goes there;
 - else on the first other machine in `~/.himmel/machines.json` that is enabled, has an `sshAlias` and the capability
-  `shell`, two at once. `scripts/cr/shellcheck-away.sh` copies the committed shell files to either one and removes them afterwards;
+  `shell`, two at once and only the files the change touches; the files that load them are read on GitHub. `scripts/cr/shellcheck-away.sh` copies the committed shell files to either one and removes them afterwards;
 - when there is neither, on your computer, one ShellCheck at a time;
 - when neither gives an answer, on the rented machine, with the tests.
 

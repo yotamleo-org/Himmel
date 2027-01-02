@@ -210,7 +210,9 @@ shellcheck_away() {
     [ "$(bash "$anchor/cr/pr-check-offbox.sh" left-out)" != boat ] || worktree=$PWD
     host=$(cd "$tmp/merged" && bash "$anchor/cr/shellcheck-away.sh" open "$tmp/away" "$worktree" 2> "$tmp/away.said") || rc=$?
     case "$rc" in
-        0) SHELL_LINT_JOBS=$(cat "$tmp/away/places") shellcheck_with "$tmp/away" "on $host"; bash "$anchor/cr/shellcheck-away.sh" close "$tmp/away" ;;
+        0) SHELL_LINT_JOBS=$(cat "$tmp/away/places") shellcheck_with "$tmp/away" "on $host"
+            [ ! -s "$tmp/away/left" ] || echo "NOTE lint: ShellCheck read the files of this change; the files that load them are read on GitHub"
+            bash "$anchor/cr/shellcheck-away.sh" close "$tmp/away" ;;
         3) shellcheck_here ;;
         *) lint_open "$(tail -n 1 "$tmp/away.said")" ;;
     esac

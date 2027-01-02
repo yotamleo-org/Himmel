@@ -19,8 +19,8 @@ import fcntl, os, shutil, subprocess, sys, time
 places, slot, *run = sys.argv[1:]
 def room():
     return not shutil.which("free") or int(subprocess.check_output(["free", "-g"]).split()[12]) >= 4
-end = time.monotonic() + 570
-while time.monotonic() < end:
+start = time.monotonic()
+while time.monotonic() < start + 570:
     for n in range(int(places)):
         f = os.open(f"{slot}.{n}", os.O_CREAT | os.O_WRONLY, 0o600)
         try:
@@ -32,7 +32,7 @@ while time.monotonic() < end:
             os.set_inheritable(f, True)
             os.execv(run[0], run)
         os.close(f)
-    time.sleep(0.5)
+    time.sleep(0.5 if time.monotonic() < start + 30 else 0.05)
 sys.exit(75)
 ' "$places" "${XDG_CACHE_HOME:-$HOME/.cache}/himmel/shellcheck-slot" "$bin/shellcheck" "$@" < /dev/null ;;
 esac
