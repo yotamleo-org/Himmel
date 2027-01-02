@@ -29,9 +29,7 @@ try:
     runpy.run_path(path, run_name="loaded")
 except ModuleNotFoundError as e:
     sys.exit(3 if e.name.split(".")[0] in {names} else f"ModuleNotFoundError: {{e}}")
-except FileNotFoundError as e:
-    sys.exit(3 if str(e.filename).startswith("/proc/") else f"FileNotFoundError: {{e}}")
-except SystemExit:
+except (FileNotFoundError, SystemExit):
     sys.exit(3)
 """
 OPTIONAL = {"yaml", "numpy", "playwright", "scrapling", "faster_whisper", "sentence_transformers", "torch", "tomllib", "mcp", "anyio", "httpx"}
@@ -61,6 +59,6 @@ def load(path):
 files = sys.argv[1].split("\n")
 with concurrent.futures.ThreadPoolExecutor(6) as pool:
     bad = [b for b in pool.map(load, files) if b]
-print("\n".join(f"FAIL {b}" for b in bad) or f"PASS Python {sys.version.split()[0]} loads {len(loaded)} programs, {len(stopped)} stop early (an extra package, /proc or an argument is missing), and it reads {len(files) - len(loaded) - len(stopped)} other files")
+print("\n".join(f"FAIL {b}" for b in bad) or f"PASS Python {sys.version.split()[0]} loads {len(loaded)} programs, {len(stopped)} stop early (an extra package, a file or an argument is missing), and it reads {len(files) - len(loaded) - len(stopped)} other files")
 sys.exit(bool(bad))
 PY

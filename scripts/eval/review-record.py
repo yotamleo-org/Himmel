@@ -66,9 +66,9 @@ class Commits:
                              input="".join(w + "\n" for w in ask), capture_output=True, text=True, timeout=120, check=True).stdout.splitlines()
         if len(out) != len(ask):
             raise ValueError(f"git cat-file answered {len(out)} of {len(ask)} names")
-        for word, line in zip(ask, out):
+        for number, line in enumerate(out):
             name, _, kind = line.partition(" ")
-            self.known[word] = name if kind == "commit" else None
+            self.known[ask[number]] = name if kind == "commit" else None
 
     def connect(self, names):
         """Learn the parents of all commits since START that these names reach."""
