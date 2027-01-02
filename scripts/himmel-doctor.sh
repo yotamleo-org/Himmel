@@ -4925,11 +4925,7 @@ check_c79_plugin_cache_drift() {
         compared=$'\n'
         while IFS='|' read -r scope have path proj; do
             [ -n "$have" ] && [ -n "$path" ] && [ -d "$path" ] || continue
-            if [ "$scope" = user ]; then
-                [ "$(jq -r --arg k "$name@himmel" '.enabledPlugins[$k] // false' "$SETTINGS" 2>/dev/null)" = "true" ] || continue
-            else
-                [ -n "$proj" ] && [ -d "$proj" ] || continue
-            fi
+            [ "$scope" = user ] || { [ -n "$proj" ] && [ -d "$proj" ]; } || continue
             if [ "$want" != "$have" ]; then
                 behind="$behind${behind:+; }$name@himmel $have (checkout $want, $scope${proj:+ $proj})"
                 continue
@@ -4951,11 +4947,11 @@ $(jq -r '.plugins[]? | select(.source | type == "string") | "\(.name) \(.source)
 EOF_PLUGINS
     if [ -n "$behind" ]; then
         emit WARN C79-plugin-cache-drift "installed @himmel plugin(s) behind the checkout's plugin.json version — $behind" \
-            "bash scripts/himmel-update.sh --only plugin-refresh (reinstalls the cache), then restart Claude sessions"
+            "bash scripts/himmel-update.sh --only plugin-refresh (updates them), then restart Claude sessions"
     fi
     if [ -n "$drifted" ]; then
-        emit WARN C79-plugin-cache-drift "installed plugin cache differs from the checkout at the same version, so the merged plugin files are not the ones running — $drifted" \
-            "bash scripts/himmel-update.sh --only plugin-refresh (reinstalls the cache), then restart Claude sessions"
+        emit WARN C79-plugin-cache-drift "installed plugin cache differs from the checkout at the same version, so the merged hooks, skills and commands are not the ones running — $drifted" \
+            "bash scripts/himmel-update.sh --only plugin-refresh (renews the installed copies), then restart Claude sessions"
         return 0
     fi
     [ -z "$behind" ] || return 0

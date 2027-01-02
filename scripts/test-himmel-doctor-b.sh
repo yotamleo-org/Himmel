@@ -1104,18 +1104,22 @@ else
 fi
 rm -rf "$c79_t"
 
-echo "== C79: a disabled plugin is skipped, since the repair leaves it alone (RED) =="
-c79_setup "$c79_cache"
-printf '{"enabledPlugins":{"p1@himmel":false}}\n' > "$c79_t/claude/settings.json"
-out="$(CLAUDE_DIR="$c79_t/claude" HOME="$c79_t/home" bash "$DOC" --only C79 --no-color --root "$c79_t/repo" 2>&1)"
-printf '{"enabledPlugins":{"p1@himmel":true}}\n' > "$c79_t/claude/settings.json"
-out_on="$(CLAUDE_DIR="$c79_t/claude" HOME="$c79_t/home" bash "$DOC" --only C79 --no-color --root "$c79_t/repo" 2>&1)"
-if ! grepq "$out" 'C79-plugin-cache-drift' && grepq "$out_on" 'WARN C79-plugin-cache-drift'; then
-    pass "C79 disabled plugin -> no drift finding (the same fixture enabled WARNs)"
-else
-    fail "C79 disabled plugin -> $(printf '%s' "$out" | grep -A1 C79) / enabled: $(printf '%s' "$out_on" | grep -A1 C79)"
-fi
-rm -rf "$c79_t"
+echo "== C79: a plugin that is off for the user, or has no user settings, is compared too (a profile, a project or a job can have it on) =="
+for c79_state in off nofile; do
+    c79_setup "$c79_cache"
+    if [ "$c79_state" = off ]; then
+        printf '{"enabledPlugins":{"p1@himmel":false}}\n' > "$c79_t/claude/settings.json"
+    else
+        rm -f "$c79_t/claude/settings.json"
+    fi
+    out="$(CLAUDE_DIR="$c79_t/claude" HOME="$c79_t/home" bash "$DOC" --only C79 --no-color --root "$c79_t/repo" 2>&1)"
+    if grepq "$out" 'WARN C79-plugin-cache-drift' && grepq "$out" 'hooks, skills and commands'; then
+        pass "C79 user settings $c79_state -> WARN"
+    else
+        fail "C79 user settings $c79_state -> $(printf '%s' "$out" | grep -A1 C79)"
+    fi
+    rm -rf "$c79_t"
+done
 
 echo "== C79: a skills-only drift (hooks identical) -> WARN naming the skill file (RED) =="
 c79_setup "$c79_main"

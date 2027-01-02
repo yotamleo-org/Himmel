@@ -513,6 +513,13 @@ it was.
 
 ### Which plugins an update calls
 
+When the installed files of a himmel plugin differ from the checkout at the same
+version, the update writes the changed files into the installed copy. It does so
+for every copy, whether the plugin is switched on for you, in one project only, for a
+scheduled job or not at all. Nothing is uninstalled, and what you switched off
+stays off. An update started in a linked worktree leaves the copies alone.
+Restart open sessions to use the new files.
+
 `claude plugin update` starts the Claude CLI once per call, so the update step
 calls it only for a plugin that is behind or due:
 
@@ -1084,8 +1091,7 @@ Some plugins that himmel did install are left alone too:
 - Claude Code can give a plugin a new install time when it is installed again
   while it is already there. That is what a second installer run does with
   every plugin it lists, and what `/himmel-ops:himmel-update` does when it
-  reinstalls a plugin that its update did not move to the new version, or an
-  `@himmel` plugin whose cached files differ from the checkout.
+  reinstalls a plugin that its update did not move to the new version.
   Such a plugin counts as installed again and is left alone. The installer
   lists the plugins the floor has on and the on-demand ones; a plugin the
   floor had already dropped at the time of that run is not installed again and
