@@ -598,6 +598,20 @@
         "scripts/qa/path-check.sh",
         "scripts/handover/queue-lock-model/check.mjs"
       ]
+    },
+    {
+      "id": "merge-service",
+      "sources": [
+        "scripts/station-ops/merge-green.sh",
+        "scripts/station-ops/merge-green-model/",
+        "scripts/qa/path-check.mjs",
+        "scripts/qa/path-check.sh"
+      ],
+      "cmd": [
+        "bash",
+        "scripts/qa/path-check.sh",
+        "scripts/station-ops/merge-green-model/check.mjs"
+      ]
     }
   ],
   "not_registered": [
