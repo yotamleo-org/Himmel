@@ -17,9 +17,11 @@ from urllib.parse import unquote
 GONE = '(folder left out)'
 SAID = 'This session also worked in a private folder. Its name is left out here on purpose.'
 PREFIX = re.compile(r'(?:> |- )*(?:(?:date|repo|branch|worktree|session_id|source): )?')
-IN_EVERY_NOTE = {'## ' + t for t in ('Summary', 'Decisions', 'Files Touched', 'Commands', 'Follow-ups', 'Raw Conversation')} | {
-    '_None._', 'type: session', 'tags:', '  - session', '  - autocapture', '```bash', '> [!note]- Raw conversation',
-    '> _Transcript unavailable._'}
+IN_EVERY_NOTE = re.compile(
+    r'## (?:Summary|Decisions|Files Touched|Commands|Follow-ups|Raw Conversation|Lessons)|_None\._|```(?:bash|jsonl)'
+    r'|type: session|tags:|  - (?:session|autocapture)|> \[!note\]- Raw conversation|> _Transcript unavailable\._'
+    r'|(?:ai-first|crystallized|crystallized_at|duration_minutes|files_touched): ?(?:true|false|[0-9TZ:.-]*)|'
+    + re.escape(SAID))
 HOME = os.path.expanduser('~')
 BEFORE = r'(?<![^\W_])(?<![^\W_][-_])'
 AFTER = r'(?![^\W_]|[-_.][^\W_])'
@@ -31,6 +33,7 @@ SAME = {ord(a): b for group, b in (('\u2044\u2215', '/'), ('\u2010\u2011\u2012\u
 
 def plain(text):
     """One spelling for what looks the same: letters, dashes, quotes, spaces, large and small."""
+    text = re.sub('[\0\ud800-\udfff]', '\ufffd', text)
     if not text.isascii():
         text = unicodedata.normalize('NFKC', text.translate(SAME))
     return re.sub(r'\s+', ' ', text).casefold()
@@ -38,6 +41,11 @@ def plain(text):
 
 def from_bytes(found):
     return bytes(int(n, 8) for n in re.findall(r'[0-7]{3}', found[0])).decode('utf-8', 'replace')
+
+
+def at_home(text):
+    text = text.replace('${HOME}', HOME).replace('$HOME', HOME)
+    return re.sub(r'(?<![\w/])~(?=/)', lambda _: HOME, text)
 
 
 def readings(line):
@@ -50,12 +58,13 @@ def readings(line):
             found.add(re.sub(r'\\+', '/', text))
             text = re.sub(r'(?:\\+[0-3][0-7]{2})+', from_bytes, text)
             text = re.sub(r'\\+u([0-9a-fA-F]{4})', lambda c: chr(int(c[1], 16)), text)
+            text = text.encode('utf-16', 'surrogatepass').decode('utf-16', 'replace')
             text = re.sub(r'\\+[nrt]', ' ', text)
             found.update((re.sub(r'\\+', '/', text), re.sub(r'\\+', '', text)))
     for text in list(found):
         if '*' in text or '`' in text:
             found.add(re.sub(r'[*`]+', '', text))
-    return {plain(text) for text in found}
+    return {plain(at_home(text)) for text in found}
 
 
 def one_of(names):
@@ -169,8 +178,6 @@ class Folders:
                 return False
 
     def in_line(self, line):
-        line = line.replace('${HOME}', HOME).replace('$HOME', HOME)
-        line = re.sub(r'(?<![\w/])~(?=/)', lambda _: HOME, line)
         for text in readings(line):
             if not self.known and LIKE_A_PATH.search(text):
                 return True
@@ -179,7 +186,7 @@ class Folders:
             if any(self.leads_to_one(text, m.start(), base) for base, start in self.starts for m in start.finditer(text)):
                 return True
             if any(self.leads_to_one(text, m.start(), base) for base in self.bases
-                   for m in re.finditer(r'(?<![^\W_/.])\.\./', text)):
+                   for m in re.finditer(r'(?<![^\W_])\.\./', text)):
                 return True
         return False
 
@@ -194,17 +201,19 @@ def main():
         stream.reconfigure(encoding='utf-8', errors='surrogateescape', newline='')
     last = ''
     lines = []
+    hidden = sys.argv[5:] == ['1']
     for line in sys.stdin:
-        if line.rstrip('\r\n') not in IN_EVERY_NOTE | {SAID} and folders.in_line(line):
+        start = PREFIX.match(line)[0]
+        if not IN_EVERY_NOTE.fullmatch(line.rstrip('\r\n')) and folders.in_line(line[len(start):]):
+            hidden = True
             if drop:
                 continue
-            line = PREFIX.match(line)[0] + GONE + '\n'
+            line = start + GONE + '\n'
             if line == last:
                 continue
         last = line
         lines.append(line)
-    if sys.argv[4:5] == ['note'] and folders.known and SAID + '\n' not in lines and '## Summary\n' in lines and (
-            sys.argv[5:] == ['1'] or any(GONE in line for line in lines)):
+    if sys.argv[4:5] == ['note'] and hidden and folders.known and SAID + '\n' not in lines and '## Summary\n' in lines:
         at = lines.index('## Summary\n')
         lines[at:at] = [SAID + '\n', '\n']
     sys.stdout.writelines(lines)

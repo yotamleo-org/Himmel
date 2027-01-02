@@ -1301,12 +1301,13 @@ fi
 rm -rf "$SB"
 
 SB="$(make_repo_sandbox)"
-for folder in health 'R&D' 'patient(2024)' 'Smith,John' 'Befunde-Ärzte' "Mum's letters" open/deep/inner; do
+for folder in health 'R&D' 'patient(2024)' 'Smith,John' 'Befunde-Ärzte' "Mum's letters" open/deep/inner worktree lessons crystallized; do
     mkdir -p "$SB/proj/$folder" && : > "$SB/proj/$folder/.salus"
 done
 mkdir -p "$SB/proj/open/health-check" "$SB/far/away/Listed One"
 filtered() {
-    python3 -I -B "$(dirname "$HOOK")/../lib/left_out_paths.py" 1 "$SB/far/away/Listed One" "$SB/proj"
+    python3 -I -B "$(dirname "$HOOK")/../lib/left_out_paths.py" 1 "$SB/far/away/Listed One
+$HOME/at home" "$SB/proj" "$@"
 }
 while IFS= read -r line; do
     if [ "$(printf '%s\n' "$line" | filtered)" = "(folder left out)" ]; then
@@ -1351,6 +1352,10 @@ wrote $SB/proj/health/x.md
 wrote $SB/far/away/Listed One/x.md
 wrote away/listed one
 wrote hea$(printf '\342\200\213')lth/x.md
+{"text":"fine \\ud83d\\ude00\\u0000\\nhealth/x.md"}
+{"text":"done\\n~/at home/x.md"}
+wrote ~/at%20home
+wrote lessons/x.md
 EOF
 while IFS= read -r line; do
     if [ "$(printf '%s\n' "$line" | filtered)" = "$line" ]; then
@@ -1366,7 +1371,18 @@ cat "open/deep/x.md" && git status --short
 wrote my-health/x.md and health.md
 > [!note]- Raw conversation
 type: session
+worktree: $SB/proj
+crystallized: false
+duration_minutes: 12
+## Lessons
+fine %00 and \\ud83d\\ude00 and \\000/x
 EOF
+talk="$(printf '## Summary\n\nThe filter writes (folder left out).\n')"
+if [ "$(printf '%s\n' "$talk" | filtered note)" = "$talk" ]; then
+    pass "a note that only talks about the filter does not say that a private folder was left out"
+else
+    fail "a note that only talks about the filter says that a private folder was left out"
+fi
 if [ "$(printf 'see /tmp\nwrote %s/x.md\n' "$SB/far/away/Listed One" | python3 -I -B "$(dirname "$HOOK")/../lib/left_out_paths.py" 1 "$SB/far/away/Listed One" "")" = "see /tmp
 (folder left out)" ]; then
     pass "without a session folder the listed folders are still left out"
