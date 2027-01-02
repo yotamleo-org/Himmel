@@ -25,13 +25,16 @@ function tailOf(file: string): string[] {
   } finally { closeSync(fd); }
 }
 
-/** Starts a second for each cause, on average over the lines; a cause that a line does not name had none then. */
+/** Starts a second for each cause, on average over the lines; a cause that a line does not name had none then. A script may stand behind the unit it ran in, "cronie.service: feed.sh". */
 function average(lines: Line[]): Map<string, { perS: number; most: Map<string, number> }> {
   const of = new Map<string, { perS: number; most: Map<string, number> }>();
   for (const { causes } of lines) for (const c of causes) {
     const was = of.get(c.cause) ?? { perS: 0, most: new Map<string, number>() };
     was.perS += c.starts_per_s / lines.length;
-    for (const [name, n] of Object.entries(c.most ?? {})) was.most.set(name, (was.most.get(name) ?? 0) + n);
+    for (const [name, n] of Object.entries(c.most ?? {})) {
+      const script = name.slice(name.lastIndexOf(" ") + 1);
+      was.most.set(script, (was.most.get(script) ?? 0) + n);
+    }
     of.set(c.cause, was);
   }
   return of;

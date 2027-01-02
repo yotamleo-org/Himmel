@@ -51,6 +51,12 @@ test("at the goal the total is marked, and without a record of yesterday nothing
   expect(words(read(line(4, [["doctor", 300]])))).toEqual([["warn", "300 a second on average in the last hour", "The goal is under 300."], ["", "doctor · 300 a second · 100%"]]);
 });
 
+test("a small cause has no bar, and its scripts stand without the unit they ran in", () => {
+  const got = read(line(4, [["doctor", 995], ["everything else", 3, { "cronie.service: feed.sh": 2, "app.scope: feed.sh": 1, "app.scope: bin.mjs": 2 }]]));
+  expect(words(got)[2]).toEqual(["", "everything else · 3 a second · less than 1%", "Mostly feed.sh, bin.mjs."]);
+  expect(shown(got)[1].all("i")).toHaveLength(1);
+});
+
 test("an old record is said to be old, and a computer without one shows nothing", () => {
   const old = read(line(61, [["doctor", 300]]));
   expect(old).toMatchObject({ at: "2027-01-08T10:59:00.000Z", rows: [] });

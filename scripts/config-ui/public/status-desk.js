@@ -24,7 +24,9 @@ function causeList({ at, perS, goal, rows }) {
     return [title, list];
   }
   list.append(row("causes", perS >= goal, `${whole(perS)} a second on average in the last hour`, `The goal is under ${whole(goal)}.`), ...rows.map((c) => {
-    const li = row("cause", false, `${c.cause} · ${whole(c.perS)} a second · ${c.share}%`, `${than(c)}${c.most.length ? `Mostly ${c.most.join(", ")}.` : ""}`), bar = make("span", "w21-gbar"), fill = make("i");
+    const li = row("cause", false, `${c.cause} · ${whole(c.perS)} a second · ${c.share ? `${c.share}%` : "less than 1%"}`, `${than(c)}${c.most.length ? `Mostly ${c.most.join(", ")}.` : ""}`);
+    if (!c.share) return li;
+    const bar = make("span", "w21-gbar"), fill = make("i");
     fill.style.setProperty("width", `${c.share}%`);
     bar.append(fill);
     li.append(bar);
