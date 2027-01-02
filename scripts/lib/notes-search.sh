@@ -1,10 +1,6 @@
 #!/usr/bin/env bash
 # notes-search.sh -- the local search over the notes of one project, and over nothing else.
-# Usage: notes-search.sh add <settings> <name> <folder>          give a folder to the search
-#        notes-search.sh drop <settings> <name>                   take it out again
-#        notes-search.sh refresh <settings>                     read new and changed notes
-#        notes-search.sh ask <settings> <question>              search by meaning
-# <settings> is the .himmel file of the project's notes folder. Exit 2: wrong call; 3: no folder is in the search; else the search's own exit code.
+# Usage: notes-search.sh add <settings> <name> <folder> | drop <settings> <name> | refresh <settings> | ask <settings> <question>; <settings> is the .himmel file of the project's notes folder. Exit 2: wrong call; 3: no folder is in the search; else the search's own exit code.
 set -uo pipefail
 
 lib="${BASH_SOURCE[0]%/*}"
@@ -14,7 +10,7 @@ git_env_scrub
 # shellcheck source=scripts/lib/qmd-bin.sh
 . "$lib/qmd-bin.sh" || exit 2
 
-usage() { sed -n '3,7s/^# //p' "${BASH_SOURCE[0]}" >&2; exit 2; }
+usage() { echo "usage: notes-search.sh add <settings> <name> <folder> | drop <settings> <name> | refresh <settings> | ask <settings> <question>" >&2; exit 2; }
 [ "$#" -ge 2 ] && [ -f "$2" ] || usage
 
 names=()
