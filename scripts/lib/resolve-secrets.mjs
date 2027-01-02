@@ -60,9 +60,9 @@ function parseServed(stdout, names, end = '\n') {
 const getArgs = (root, names) => ['get', '--root', root, '--no-dotenv', ...names];
 
 /** @returns {Record<string, string>} the names the resolver serves; a name nobody holds is absent. */
-export function resolveSecrets(root, names, env) {
+export function resolveSecrets(root, names, env, flags = []) {
   if (names.length === 0) return {};
-  return parseServed(run(getArgs(root, names), undefined, env).stdout, names);
+  return parseServed(run(getArgs(root, [...flags, ...names]), undefined, env).stdout, names);
 }
 
 /** resolveSecrets off the event loop: a wedged Secret Service holds the promise, never the process. Never rejects; a timeout or failure gives what was served so far and calls onFail (exit 1 only says no name is held; exit 3, asked for here, that a value could not be read, exit 4 that the key store is locked or its check failed). */

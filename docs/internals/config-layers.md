@@ -97,11 +97,11 @@ never the project file. Outside a git repo there is no project file.
 
 - **Behaviour keys**: the project file serves project-scope keys only:
   `CR_PROFILE`, `CR_CLAUDE_AGENTS`, `TICKET_ID_REQUIRED`, `TICKET_ID_PATTERN`,
-  `TICKET_ID_EXEMPT_AUTHORS`, `TRACKER`, `JIRA_PROJECT_KEY`, `JIRA_PROJECTS`
-  and `HIMMEL_DOC_FRESHNESS`. They beat `himmel.conf.local` and
+  `TICKET_ID_EXEMPT_AUTHORS`, `TRACKER`, `JIRA_PROJECT_KEY`, `JIRA_PROJECTS`,
+  `JIRA_BASE_URL`, `JIRA_EMAIL` and `HIMMEL_DOC_FRESHNESS`. They beat `himmel.conf.local` and
   `himmel.conf`; the process environment still beats the project file.
   Station-scope keys (`HANDOVER_DIR`, `LUNA_VAULT_PATH`, `USER_SLUG`,
-  `JIRA_EMAIL`, the org and account ids, `HIMMEL_UPDATE_AUTOSTASH`, the
+  the org and account ids, `HIMMEL_UPDATE_AUTOSTASH`, the
   initiative and AFK keys) are never read from it, even when `himmel.conf`
   does not set them, so a committed file cannot move where a station keeps
   its state.

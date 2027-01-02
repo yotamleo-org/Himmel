@@ -773,7 +773,7 @@ for the future API lane and is not exported by these loaders.
 | `USER_SLUG` | Git host login, else `git config user.name`, slugified | `himmel.conf` | names your folder of handover files; worktrees do not use it (`scripts/lib/user-slug.sh`) |
 | `HANDOVER_DIR` | inline `<repo>/handovers/`, once that folder exists | `himmel.conf` | `scripts/lib/handover-path.sh` — external handover state repo (Mode B) |
 | `HANDOVER_DIRECT_MAIN` / `HANDOVER_PR_AUTO` / `HANDOVER_PR_BASE` | branched-PR flow ON | env | handover PR flow (`.claude/commands/handover-pr-open.md`) |
-| `JIRA_BASE_URL` | — | `himmel.conf` (or active station profile / `.local`; `.env` fallback for one release) | the Jira / Confluence CLI's destination; only set operator-trusted URLs, since requests send credentials there |
+| `JIRA_BASE_URL` | — | `himmel.conf` (or active station profile / `.local`; `.env` fallback for one release) | the Jira / Confluence CLI's destination; only set operator-trusted URLs, since requests send credentials there. A project can name its own in `.himmel/project.conf` or `.himmel/project.conf.local`, with its own email and a key saved for it ([how](internals/jira-plugin.md)) |
 | `JIRA_API_TOKEN` | — | OS keyring or legacy `.env` | the Jira CLI (`scripts/jira/`); with the URL and two identifiers below, these four are all it needs — no cloud ID |
 | `JIRA_EMAIL` / `JIRA_PROJECT_KEY` | — | `himmel.conf` | the Jira CLI's non-secret identifiers |
 | `JIRA_PROJECTS`, `JIRA_CLOUD_ID` | optional | `himmel.conf` | Jira CLI extras; `JIRA_CLOUD_ID` only for the optional Atlassian MCP |

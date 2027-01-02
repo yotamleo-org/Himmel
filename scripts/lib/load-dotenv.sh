@@ -306,7 +306,7 @@ _himmel_project_scope() {
     case "$1" in
         CR_PROFILE|CR_CLAUDE_AGENTS|TICKET_ID_REQUIRED|TICKET_ID_PATTERN|\
         TICKET_ID_EXEMPT_AUTHORS|TRACKER|JIRA_PROJECT_KEY|JIRA_PROJECTS|\
-        HIMMEL_DOC_FRESHNESS)
+        JIRA_BASE_URL|JIRA_EMAIL|HIMMEL_DOC_FRESHNESS)
             return 0 ;;
     esac
     return 1

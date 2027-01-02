@@ -9,7 +9,8 @@ import { check as operatorCheck } from "../himmelctl/lib/operator-gate.js";
 import { readRoles } from "./api-roles-settings";
 import { runChild } from "./lock";
 import type { Project } from "./projects";
-import { confOf, ctxOf, ownName, type SetupOpts } from "./setup";
+import { projectJira, siteOf } from "../jira/src/project-jira";
+import { confOf, ctxOf, ownName, projectKeyName, SITE_KEYS, type SetupOpts } from "./setup";
 
 type Use = { kind: string; id: string; label: string };
 type Ask = { url: string; headers?: Record<string, string>; no?: number[] } | Found;
@@ -58,7 +59,7 @@ const KEYS: Key[] = [
   { name: "TELEGRAM_BOT_TOKEN", service: "Telegram", label: "Key of your bot", usedBy: [{ kind: "bot", id: "telegram", label: "Your Telegram bot" }], getFrom: "https://t.me/BotFather", how: "Write /newbot to BotFather, answer its two questions, copy the key it sends.", ask: bot },
   { name: "TELEGRAM_MONITOR_BOT_TOKEN", service: "Telegram", label: "Key of the second bot", usedBy: [{ kind: "bot", id: "telegram-monitor", label: "The second bot for reports" }], getFrom: "https://t.me/BotFather", how: "Write /newbot to BotFather once more: this is never the key of your first bot.", ask: bot },
   { name: "JIRA_API_TOKEN", service: "Atlassian Jira", label: "API token for Jira", usedBy: [{ kind: "service", id: "jira", label: "Tickets in Jira" }], getFrom: ATLASSIAN, how: ATLASSIAN_HOW, ask: site("/rest/api/3/myself") },
-  { name: "CONFLUENCE_API_TOKEN", service: "Atlassian Confluence", label: "API token for Confluence", usedBy: [{ kind: "service", id: "confluence", label: "Pages in Confluence" }], getFrom: ATLASSIAN, how: ATLASSIAN_HOW, with: ["CONFLUENCE_EMAIL"], ask: site("/wiki/rest/api/user/current", "CONFLUENCE_EMAIL"), where: "For now this key is read only from the file .env of Himmel. Without one the key for Jira is used." },
+  { name: "CONFLUENCE_API_TOKEN", service: "Atlassian Confluence", label: "API token for Confluence", usedBy: [{ kind: "service", id: "confluence", label: "Pages in Confluence" }], getFrom: ATLASSIAN, how: ATLASSIAN_HOW, with: ["CONFLUENCE_EMAIL"], ask: site("/wiki/rest/api/user/current", "CONFLUENCE_EMAIL") },
   { name: "FIRECRAWL_API_KEY", service: "Firecrawl", label: "Key for Firecrawl", usedBy: [{ kind: "reader", id: "firecrawl", label: "Web pages that other readers cannot open" }], getFrom: "https://www.firecrawl.dev/app/api-keys", how: CREATE_HOW, ask: bearer("https://api.firecrawl.dev/v1/team/credit-usage") },
   { name: "OPENROUTER_API_KEY", service: "OpenRouter", label: "Key for OpenRouter", usedBy: [{ kind: "model", id: "openrouter", label: "Models over OpenRouter" }], getFrom: "https://openrouter.ai/settings/keys", how: CREATE_HOW, ask: bearer("https://openrouter.ai/api/v1/key") },
   { name: "DEEPSEEK_API_KEY", service: "DeepSeek", label: "Key for DeepSeek", usedBy: [{ kind: "model", id: "deepseek", label: "DeepSeek in the terminal" }, NOTES], getFrom: "https://platform.deepseek.com/api_keys", how: CREATE_HOW, ask: bearer("https://api.deepseek.com/models") },
@@ -104,6 +105,8 @@ const PLACES: Record<string, string> = { env: "environment", credentials: "envir
 export async function keyList(o: KeyOpts, project?: Project): Promise<Record<string, unknown>> {
   const ctx = ctxOf(o), chosen = chosenStore();
   const [names, projectNames, { state, layers }, roles] = await Promise.all([keyringNames(o.himmelRoot, o.env), project ? keyringNames(project.path, o.env, undefined, ["--project"]) : [], keyLayers(o.himmelRoot, KEYS.filter((k) => !inBridge(k)).map((k) => k.name), o.env), readRoles(o.env)]);
+  const site = project ? siteOf(projectJira(project.path)?.url ?? "") : "";
+  const sites = project ? await resolveSecretsAsync(project.path, SITE_KEYS.filter((n) => projectNames.includes(n)).map((n) => `${n}_SITE`), o.env, undefined, ["--project"]) : {};
   const before = results(o.results);
   const keys = KEYS.map(({ name, service, label, usedBy, getFrom, how, ask, where }) => {
     const held = inBridge({ name }) ? store.detect(name, ctx) : null;
@@ -116,6 +119,16 @@ export async function keyList(o: KeyOpts, project?: Project): Promise<Record<str
       where: where ?? (kept === "environment" ? "The program that started this page has set it, and that one wins over a saved key." : ""), getFrom, how,
     };
   });
+  const perProject = keys.map((k) => {
+    if (!SITE_KEYS.includes(k.name)) return { ...k, project: null, perProject: false };
+    const there = projectNames.includes(k.name), savedFor = sites[`${k.name}_SITE`] ?? "", more = { perProject: true, forAll: k.there === true, ...(project ? { site: site || null } : {}) };
+    if (!project || (!site && !there)) return { ...k, ...more, project: null };
+    const moved = there && savedFor !== site;
+    return {
+      ...k, ...more, project: project.name, there, kept: there ? "keyring" : null, works: moved ? "no" : "unknown", tested: null, canTest: false, canSave: true, where: "",
+      why: moved ? `It was saved for ${savedFor || "no address"}, and this project names ${site || "no address"} now. It is sent nowhere until you save it again.` : "",
+    };
+  });
   const accounts = ((roles.body.rows ?? []) as { account: string; configured: boolean | null }[]).filter((r) => r.configured).map(({ account }) => ({
     name: `account:${account.toLowerCase()}`, service: "Anthropic", label: `Key of paid account ${account}`, usedBy: [{ kind: "model", id: `api:${account}`, label: `Paid account ${account}` }],
     there: true, kept: "file", works: "unknown", tested: null, why: "", canTest: false, canSave: false, where: "A paid account keeps its key in a file of its own for now.", getFrom: "https://console.anthropic.com/settings/keys", how: CREATE_HOW,
@@ -125,13 +138,13 @@ export async function keyList(o: KeyOpts, project?: Project): Promise<Record<str
     name, custom: true, project: of, perProject: true, forAll: all.includes(name), service: "", label: name, usedBy: [], there: true, kept, works: "unknown", tested: null, why: "", canTest: false, canSave: true, where: "", getFrom: "", how: "",
   });
   const own = [...mine.map((name) => entry(name, "keyring", project!.name)), ...all.filter((name) => !mine.includes(name)).map((name) => entry(name, chosen, null))];
-  return { project: project?.name ?? null, store: chosen, storeState: state === "unlocked" ? "open" : state === "locked" ? "locked" : "absent", keys: [...[...keys, ...accounts].map((k) => ({ ...k, project: null, perProject: false })), ...own] };
+  return { project: project?.name ?? null, store: chosen, storeState: state === "unlocked" ? "open" : state === "locked" ? "locked" : "absent", keys: [...perProject, ...accounts.map((k) => ({ ...k, project: null, perProject: false })), ...own] };
 }
 
 /** Keys of a project whose folder is gone or moved: nothing gets them any more, until they are saved again for the new folder. */
 export async function lostKeys(env: KeyOpts["env"], isGone: (folder: string) => boolean): Promise<{ name: string; folder: string }[]> {
   const gone = (await keyringProjects(env)).filter(isGone);
-  return (await Promise.all(gone.map(async (folder) => (await keyringNames("/", env, undefined, ["--kept-for", folder])).filter(ownName).map((name) => ({ name, folder }))))).flat();
+  return (await Promise.all(gone.map(async (folder) => (await keyringNames("/", env, undefined, ["--kept-for", folder])).filter(projectKeyName).map((name) => ({ name, folder }))))).flat();
 }
 
 async function askService(k: Key, o: KeyOpts): Promise<Found> {

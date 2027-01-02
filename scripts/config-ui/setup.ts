@@ -243,7 +243,11 @@ const TAKEN = /^(HIMMEL|TELEGRAM_|ANTHROPIC_|CLAUDE_|CODEX_|OPENAI_|OPENROUTER_|
 /** A key under a name of the user's own: one that reads like a key, so that no setting of another program is stored as one. */
 export const ownName = (name: string): boolean => /^[A-Z][A-Z0-9_]{0,56}_(KEY|TOKEN|SECRET|PASSWORD)$/.test(name) && !TAKEN.test(name) && !known.has(name);
 
-type Home = Project & { gone?: boolean };
+/** Keys that belong to one address: for a project they are kept with its host, and the Jira commands send them nowhere else. */
+export const SITE_KEYS = ["JIRA_API_TOKEN", "CONFLUENCE_API_TOKEN"];
+export const projectKeyName = (name: string): boolean => ownName(name) || SITE_KEYS.includes(name);
+
+type Home = Project & { gone?: boolean; site?: string };
 function keyringWrite(name: string, value: unknown, o: SetupOpts, had = false, project?: Home): SecretResult {
   const root = project?.gone ? "/" : project?.path ?? o.himmelRoot, flags = project ? project.gone ? ["--kept-for", project.path] : ["--project"] : [], target = project ? `${name} (${project.name})` : name;
   const what = name === VAULT_TOKEN ? "the vault's token" : "this key";
@@ -255,12 +259,27 @@ function keyringWrite(name: string, value: unknown, o: SetupOpts, had = false, p
   return { status: 200, body: { name, ...(project?.gone ? { folder: project.path } : project ? { project: project.name } : {}), stored: value !== null, store: value === null ? null : "keyring", done: value === null ? "removed" : had ? "replaced" : "saved" }, audit: { action: value === null ? "secret.remove" : "secret.set", target, ok: true } };
 }
 
+function siteWrite(name: string, b: Record<string, unknown>, o: SetupOpts, held: string[], project: Home): SecretResult {
+  const { site = "" } = project, save = b.value !== null;
+  if (save && !site) return fail(409, "this project names no Jira of its own yet; save its address and its email first");
+  if (save && b.site !== site) return fail(409, `this project names ${site} now, and the key would belong to it; look at the address again`);
+  const key = keyringWrite(name, b.value, o, held.includes(name), project);
+  if (key.status !== 200) return key;
+  const at = keyringWrite(`${name}_SITE`, save ? site : null, o, false, project);
+  if (at.status !== 200) {
+    if (save) keyringWrite(name, null, o, false, project);
+    return at;
+  }
+  return { ...key, body: { ...key.body, ...(save ? { site } : {}) } };
+}
+
 /** POST /api/config/key, after the page's password: one key saved (value) or removed (null). The answer says whether a key is stored and where, never its value. */
 export function keyWrite(b: Record<string, unknown>, o: SetupOpts, held: string[], project?: Home): SecretResult {
   if (typeof b.name !== "string" || b.value === undefined) return fail(400, "name and value are needed");
   const gate = operatorCheck({ requireTty: false });
   if (!gate.ok) return fail(403, `a key is operator-only: ${gate.reasons.join("; ")}`);
-  if (project && !ownName(b.name)) return fail(400, "only a key under a name of your own can belong to one project");
+  if (project && !projectKeyName(b.name)) return fail(400, "only the key for Jira or Confluence and a key under a name of your own can belong to one project");
+  if (project && SITE_KEYS.includes(b.name)) return siteWrite(b.name, b, o, held, project);
   if (b.name === VAULT_TOKEN) return keyringWrite(b.name, b.value, o);
   if (ownName(b.name)) return keyringWrite(b.name, b.value, o, held.includes(b.name), project);
   if (!savable.some((e) => e.name === b.name)) return fail(400, known.has(b.name) || TAKEN.test(b.name) ? "Himmel or another program uses this name itself; take another one" : "a name has capital letters, digits and _, and ends in _KEY, _TOKEN, _SECRET or _PASSWORD");

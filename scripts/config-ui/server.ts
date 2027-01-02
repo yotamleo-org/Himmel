@@ -61,7 +61,8 @@ import { telegramGroupWrite } from "./telegram-groups";
 import * as operatorGate from "../himmelctl/lib/operator-gate.js";
 import * as secretStore from "../himmelctl/lib/secret-store.js";
 import * as behaviourConfig from "../himmelctl/lib/behaviour-config.js";
-import { accountCreate, ownName, remoteSetup, secretWrite, keyWrite, setupState, verifyDoctor, type SecretResult } from "./setup";
+import { projectJira, siteOf } from "../jira/src/project-jira";
+import { accountCreate, projectKeyName, remoteSetup, secretWrite, keyWrite, setupState, verifyDoctor, type SecretResult } from "./setup";
 import { clearedCookie, createAuth, sessionCookie, writeLogin } from "./login";
 
 const LOOPBACK = "127.0.0.1";
@@ -462,7 +463,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
     for (const file of held(() => behaviourConfig.configFiles(setupOpts, "JIRA_BASE_URL"), [])) text(file);
     absorb(listed(readConfLayers(env)));
     const notRead = (status: number): void => { if (status === 4) unread = true; else failed = true; };
-    const stored = (names: string[], at = "/", flags: string[] = []) => resolveSecretsAsync(at, names.filter(ownName), { ...env, CREDENTIALS_DIRECTORY: "", ...Object.fromEntries(names.filter(ownName).map((n) => [n, ""])) }, notRead, flags);
+    const stored = (names: string[], at = "/", flags: string[] = []) => resolveSecretsAsync(at, names.filter(projectKeyName), { ...env, CREDENTIALS_DIRECTORY: "", ...Object.fromEntries(names.filter(projectKeyName).map((n) => [n, ""])) }, notRead, flags);
     const [served, own] = await Promise.all([resolveSecretsAsync(root, SECRET_NAMES, env, notRead), keyringNames(root, env, notRead).then((names) => stored(names))]);
     const ofProjects = await Promise.all((await keyringProjects(env, notRead)).map(async (path) => stored(await keyringNames("/", env, notRead, ["--kept-for", path]), "/", ["--kept-for", path])));
     absorb([own, ...ofProjects].flatMap((m) => Object.values(m)).flatMap((v) => [v, keychainText(v)]).filter(Boolean));
@@ -1219,7 +1220,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
           if (project && !isItself(project.path)) return json({ error: "the folder of this project is gone, has no Git or leads to another place; set the project up again" }, 409);
           const held = project ? await keyringNames(project.path, setupOpts.env, undefined, ["--project"]) : await keyringNames(setupOpts.himmelRoot, setupOpts.env);
           return setupWriteRoute(() => {
-            const r = keyWrite(b as Record<string, unknown>, setupOpts, held, project);
+            const r = keyWrite(b as Record<string, unknown>, setupOpts, held, project && { ...project, site: siteOf(projectJira(project.path)?.url ?? "") });
             if (r.status === 200 && !project) forgetTest(keyOpts, String(r.body.name));
             return r;
           });

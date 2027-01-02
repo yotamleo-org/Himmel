@@ -46,8 +46,8 @@ afterEach(() => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-const save = async (name: string, value: unknown, pass = password, project?: string | null, folder?: string) => {
-  const r = await fetch(`${base}/api/config/key`, { method: "POST", headers: { "x-himmel-token": PAGE, "content-type": "application/json", origin: base }, body: JSON.stringify({ name, value, password: pass, project, folder }) });
+const save = async (name: string, value: unknown, pass = password, project?: string | null, folder?: string, site?: string) => {
+  const r = await fetch(`${base}/api/config/key`, { method: "POST", headers: { "x-himmel-token": PAGE, "content-type": "application/json", origin: base }, body: JSON.stringify({ name, value, password: pass, project, folder, site }) });
   const text = await r.text();
   return { status: r.status, text, body: JSON.parse(text) };
 };
@@ -99,6 +99,30 @@ test("a key of one project goes before the one for all, and no other project get
   expect((await save("SHOP_STATS_KEY", "shop-value", password, "shop")).status).toBe(409);
   expect((await fetch(`${base}/api/keys?project=shop`, { headers: { "x-himmel-token": PAGE } })).status).toBe(409);
   expect(ring()).toBe(start);
+});
+
+test("the Jira key of a project is kept for the address the project names, and a new address does not get it", async () => {
+  const jira = async () => {
+    const text = await (await fetch(`${base}/api/keys?project=shop`, { headers: { "x-himmel-token": PAGE } })).text();
+    expect(text).not.toContain("shop-value");
+    return JSON.parse(text).keys.find((k: { name: string }) => k.name === "JIRA_API_TOKEN");
+  };
+  const keep = (site?: string) => save("JIRA_API_TOKEN", "shop-value", password, "shop", undefined, site);
+  expect(await jira()).toMatchObject({ project: null, perProject: true, there: false, site: null });
+  expect((await keep("shop.atlassian.net")).status).toBe(409);
+  const conf = join(shop, ".himmel", "project.conf");
+  mkdirSync(join(shop, ".himmel"));
+  writeFileSync(conf, "JIRA_BASE_URL=https://shop.atlassian.net\nJIRA_EMAIL=me@example.invalid\n");
+  expect(await jira()).toMatchObject({ project: "shop", there: false, kept: null, site: "shop.atlassian.net" });
+  for (const site of [undefined, "other.atlassian.net"]) expect((await keep(site)).status).toBe(409);
+  expect(ring()).not.toContain("shop-value");
+  expect((await keep("shop.atlassian.net")).body).toMatchObject({ project: "shop", site: "shop.atlassian.net", done: "saved" });
+  expect(ring()).toContain(`key=JIRA_API_TOKEN_SITE project=${shop}\tshop.atlassian.net`);
+  expect(await jira()).toMatchObject({ project: "shop", there: true, kept: "keyring", works: "unknown" });
+  writeFileSync(conf, "JIRA_BASE_URL=https://other.atlassian.net\nJIRA_EMAIL=me@example.invalid\n");
+  expect(await jira()).toMatchObject({ there: true, works: "no", site: "other.atlassian.net" });
+  expect((await save("JIRA_API_TOKEN", null, password, "shop")).body.done).toBe("removed");
+  expect(ring()).not.toContain("JIRA_API_TOKEN");
 });
 
 test("the key of a project whose folder moved is shown as lost, and can be removed", async () => {

@@ -149,7 +149,7 @@ test("the Atlassian key goes to atlassian.net only, whatever address is set", as
   t += 60_001;
   expect((await b.check("JIRA_API_TOKEN")).works).toBe("yes");
   hold("CONFLUENCE_API_TOKEN", "pages-value");
-  expect(row((await b.list()).doc, "CONFLUENCE_API_TOKEN")).toMatchObject({ there: true, canTest: true, canSave: false });
+  expect(row((await b.list()).doc, "CONFLUENCE_API_TOKEN")).toMatchObject({ there: true, canTest: true, canSave: true });
   expect((await b.check("CONFLUENCE_API_TOKEN")).works).toBe("yes");
   expect(calls.map((c) => c.url)).toEqual(["https://team.atlassian.net/rest/api/3/myself", "https://team.atlassian.net/wiki/rest/api/user/current"]);
 });
