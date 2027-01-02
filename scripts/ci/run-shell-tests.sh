@@ -313,15 +313,15 @@ _suite_timeout_for() {
       printf '1200' ;;
     scripts/test-uninstall.sh|scripts/test-uninstall-b.sh|*/scripts/test-uninstall.sh|*/scripts/test-uninstall-b.sh)
       printf '1200' ;;
-    scripts/test-uninstall-provenance.sh|scripts/test-uninstall-provenance-qmd-ask.sh|*/scripts/test-uninstall-provenance.sh|*/scripts/test-uninstall-provenance-qmd-ask.sh)
+    scripts/test-uninstall-provenance.sh|scripts/test-uninstall-provenance-b.sh|scripts/test-uninstall-provenance-qmd-ask.sh|*/scripts/test-uninstall-provenance.sh|*/scripts/test-uninstall-provenance-b.sh|*/scripts/test-uninstall-provenance-qmd-ask.sh)
       printf '1200' ;;
     scripts/test-himmel-doctor.sh|scripts/test-himmel-doctor-[bc].sh|*/scripts/test-himmel-doctor.sh|*/scripts/test-himmel-doctor-[bc].sh)
       printf '1200' ;;
     scripts/cr/test-pr-check-rounds.sh|scripts/cr/test-pr-check-rounds-[bc].sh|*/scripts/cr/test-pr-check-rounds.sh|*/scripts/cr/test-pr-check-rounds-[bc].sh)
       printf '1200' ;;
-    scripts/test-adopt.sh|*/scripts/test-adopt.sh)
+    scripts/test-adopt.sh|scripts/test-adopt-[bc].sh|*/scripts/test-adopt.sh|*/scripts/test-adopt-[bc].sh)
       printf '1200' ;;
-    scripts/test-adopt-features.sh|*/scripts/test-adopt-features.sh)
+    scripts/test-adopt-features.sh|scripts/test-adopt-features-b.sh|*/scripts/test-adopt-features.sh|*/scripts/test-adopt-features-b.sh)
       printf '1200' ;;
     scripts/test-check-ci.sh|*/scripts/test-check-ci.sh)
       printf '3600' ;;
