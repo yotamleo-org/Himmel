@@ -80,7 +80,7 @@ PLUGINS
   fi
 }
 
-LANE_TOOLS=(ollama copilot codex hermes)
+LANE_TOOLS=(ollama copilot codex hermes claude)
 
 plant_cli() {
   local _dir="$1" _name="$2"
@@ -296,7 +296,7 @@ cat > "$profD2" <<'JSON'
   "alwaysOn": false
 }
 JSON
-pD2=$(build_path "$sD2" bash jq python3 npm -- "${LANE_TOOLS[@]}" claude)
+pD2=$(build_path "$sD2" bash jq python3 npm -- "${LANE_TOOLS[@]}")
 make_git_stub "$sD2" "https://github.com/someone/other-repo.git"
 set +e
 out=$(PATH="$pD2" HOME="$hD2" HIMMELCTL_CACHE_DIR="$hD2.himmelctl-cache" HIMMEL_LUNA_CONFIG_PATH="$hD2.himmelctl-cache/luna-config.json" HIMMELCTL_INTERACTIVE=0 \
@@ -671,7 +671,7 @@ cat > "$profL" <<'JSON'
   "alwaysOn": false
 }
 JSON
-pL=$(build_path "$sL" bash jq python3 npm -- "${LANE_TOOLS[@]}" claude)
+pL=$(build_path "$sL" bash jq python3 npm -- "${LANE_TOOLS[@]}")
 make_git_stub "$sL" "https://github.com/someone/other-repo.git"
 set +e
 out=$(PATH="$pL" HOME="$hL" HIMMELCTL_CACHE_DIR="$hL.himmelctl-cache" HIMMEL_LUNA_CONFIG_PATH="$hL.himmelctl-cache/luna-config.json" HIMMELCTL_INTERACTIVE=0 \
@@ -690,7 +690,7 @@ grepq "$out" 'was retired' \
 echo "ok: caseL a legacy pluginSet=full profile -> retired, never reported as enabled or failed"
 
 sL2="$work/l2"; mkdir -p "$sL2"; hL2="$work/l2-home"; mkdir -p "$hL2"
-pL2=$(build_path "$sL2" bash jq python3 npm -- "${LANE_TOOLS[@]}" claude)
+pL2=$(build_path "$sL2" bash jq python3 npm -- "${LANE_TOOLS[@]}")
 make_git_stub "$sL2" "https://github.com/someone/other-repo.git"
 set +e
 out=$(PATH="$pL2" HOME="$hL2" HIMMELCTL_CACHE_DIR="$hL2.himmelctl-cache" HIMMEL_LUNA_CONFIG_PATH="$hL2.himmelctl-cache/luna-config.json" HIMMELCTL_INTERACTIVE=0 \
