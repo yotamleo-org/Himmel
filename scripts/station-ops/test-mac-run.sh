@@ -17,7 +17,7 @@ cat > "$W/sys/top" <<'SH'
 echo "CPU usage: 1.0% user, 0.0% sys, 99.0% idle"
 look() { echo "CPU usage: 44.0% user, $(cat "$ROOM/system")% sys, $(cat "$ROOM/idle")% idle" && echo >> "$ROOM/looks.$$"; }
 look
-[ "$2" = 0 ] || { printf 'PID    MEM\n990004 9G\n'; look; printf 'PID    MEM\n990004 6117M+\n990005 4813M\n990006 1024M-\n990007 512M\n'; exit 0; }
+[ "$2" = 0 ] || { printf 'PID    MEM\n990004 9G\n'; look; printf 'PID    MEM\n990004 6117M+\n990005 4813M\n990006 1024M-\n990007 512M\n990008 512M\n990010 512M\n'; exit 0; }
 while look; do sleep 0.1; done
 SH
 cat > "$W/sys/sysctl" <<'SH'
@@ -184,8 +184,8 @@ cat > "$W/bin/ps" <<'SH'
 #!/bin/sh
 PATH=/bin:/usr/bin ps "$@"
 case "$*" in *pcpu*) echo "990001 1 ${OUT_IDLE:-150}.0 /bin/git"; echo "990002 1 3.0 /bin/sleep"; echo "990003 $(cat "$IN_PID") 80.0 /bin/bun" ;;
-*comm=*990004*) printf '990004 /S/VirtualMachine\n990005 /b c/shellcheck\n990006 node\n990007 /A/T3 Code\n' ;;
-*args=*990004*) printf '990004 /S/VirtualMachine\n990005 /b c/shellcheck --format=json -- lib/a.sh lib/b.sh\n990006 node x/y.js\n990007 /A/T3 Code --type=gpu\n' ;; esac
+*comm=*990004*) printf '990004 /S/VirtualMachine\n990005 /b c/shellcheck\n990006 node\n990007 /A/T3 Code\n990008 python3\n990010 python3\n' ;;
+*args=*990004*) printf '990004 /S/VirtualMachine\n990005 /b c/shellcheck --format=json -- lib/a.sh lib/b.sh\n990006 node x/y.js\n990007 /A/T3 Code --type=gpu\n990008 python3 -I /x/tool.py\n990010 python3 install.py\n' ;; esac
 SH
 cat > "$W/bin/lsof" <<'SH'
 #!/bin/sh
@@ -211,7 +211,7 @@ ten_minutes_idle_and_outside 27 30
 check "a busy Mac with processors free is not overloaded, at any load and any wait" "$(seen)" ""
 ten_minutes_idle_and_outside 0.5 30
 check "no free processor for ten minutes while one waits long is" "$(seen | sed 's/ Turns.*//')" \
-    "The Mac is overloaded: no processor was free for ten minutes and a run has waited 16 minutes for its turn. Right now 44 % of the processors work for programs, 50 % for the system (starting and ending programs, files), 0 % do nothing. Most memory: VirtualMachine 6.0 GB (guest-1), shellcheck 4.7 GB (lib/a.sh), node 1.0 GB (MEM-1), T3 Code 0.5 GB (process 990007). Outside the waiting line: OUT-1 (30 % of a processor, 1 processes). In it: IN-1 (80 % of a processor, 1 processes)."
+    "The Mac is overloaded: no processor was free for ten minutes and a run has waited 16 minutes for its turn. Right now 44 % of the processors work for programs, 50 % for the system (starting and ending programs, files), 0 % do nothing. Most memory: VirtualMachine 6.0 GB (guest-1), shellcheck 4.7 GB (lib/a.sh), node 1.0 GB (MEM-1), T3 Code 0.5 GB (process 990007), python3 0.5 GB (/x/tool.py), python3 0.5 GB (install.py). Outside the waiting line: OUT-1 (30 % of a processor, 1 processes). In it: IN-1 (80 % of a processor, 1 processes)."
 check "the same again gives no line" "$(seen)" ""
 mr --load-unsaid
 check "unless the chief did not get it" "$(seen | grep -c 'has waited')" 1

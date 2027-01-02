@@ -357,7 +357,7 @@ def most_memory(top):
     pids = ",".join(map(str, held))
 
     def told(*argv):
-        return subprocess.run(argv, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, universal_newlines=True).stdout.splitlines()
+        return subprocess.run(argv, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, universal_newlines=True, errors="replace").stdout.splitlines()
 
     path, args = (dict(x.split(None, 1) for x in told("ps", "-wwo", "pid=,%s=" % what, "-p", pids)) for what in ("comm", "args"))
     opened = collections.defaultdict(str)
@@ -370,7 +370,7 @@ def most_memory(top):
     def whose(pid):
         given = args.get(pid, "")[len(path[pid]):].split()
         owner = GUEST.search(opened[pid]) or FOLDER.search(opened[pid])
-        return owner.group(1) if owner else next((a for a in given if re.fullmatch(r"[\w.][\w.-]*/[\w./-]+", a)), "process " + pid)
+        return owner.group(1) if owner else next((a for a in given if re.fullmatch(r"(?=.*[./])/?[\w.][\w.-]*(/[\w.-]+)*", a)), "process " + pid)
 
     return ", ".join("%s %.1f GB (%s)" % (os.path.basename(path[p]), gb, whose(p)) for p, gb in ((str(p), gb) for p, gb in held.items()) if p in path) or "unknown"
 
