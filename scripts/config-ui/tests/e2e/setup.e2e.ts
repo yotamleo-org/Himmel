@@ -423,7 +423,7 @@ test("J7. Settings: the search is used by keyboard, opens the page and marks wha
   await seen(page.locator(".set-list details[open]")).toHaveCount(0);
   await seek(page, "commit");
   await page.locator('[data-do^="more:"]').first().press("Enter");
-  await seen(hits(page).nth(4)).toBeFocused();
+  await seen(page.locator(".finds .ask li:nth-child(5) .hit")).toBeFocused();
   await page.keyboard.press("Escape");
   await seen(page.locator("#set-name")).toHaveText("History");
   await seen(page.locator(".set-list details[open]")).toHaveCount(0);
