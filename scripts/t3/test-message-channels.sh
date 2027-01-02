@@ -4,7 +4,7 @@
 # Usage: test-message-channels.sh [--count | --list [rows]]
 set -u
 
-ACTIVE_ROWS=""
+ACTIVE_ROWS="M11"
 
 ROW_IDS=()
 ROW_ERES=()
@@ -15,7 +15,7 @@ row M5a 'relay-bind|relay-launch|relay_instances|t3-relay|t3 set|\.t3_thread([^_
 row M5b 'HIMMEL_CONSOLE_RELAY|guard-relay-writes|chief-relay'
 row M6 'cp-events|native-waiter'
 row M8 'sendText|bus-idle-waker'
-row M11 'inbox-send\.sh|claudex-inbox|inbox-audit\.sh|notify-chief-on-prompt'
+row M11 'inbox-send\.sh|inbox-audit\.sh'
 row M12 'SENDMESSAGE to='
 
 excluded() {
@@ -25,6 +25,7 @@ excluded() {
         fixture/*|fixtures/*|testdata/*|*/fixture/*|*/fixtures/*|*/testdata/*|*-fixtures/*) return 0 ;;
         scripts/eval/*/results/*|scripts/eval/*/tasks/*|scripts/eval/prose-ablation/marks/*) return 0 ;;
         scripts/evidence/drivers/*) return 0 ;;
+        scripts/qa/benchmark-manifest.json|scripts/jira/reconcile-lib.test.mjs) return 0 ;;
         *.patch|*.jsonl|*.golden) return 0 ;;
         scripts/ci/suite-durations.tsv|scripts/lint/*baseline*) return 0 ;;
         scripts/t3/test-message-channels.sh|scripts/t3/test-test-message-channels.sh) return 0 ;;

@@ -851,8 +851,9 @@ rr_stop_run() {
         for d in "$RRTMP"/review-round-start.*; do [ -d "$d" ] && break; done
         i=0
         while [ "$i" -lt 1200 ]; do
-            if [ -s "$d/$f" ] && ps -A -o ppid=,stat= | awk -v o="$o" '$1 == o && $2 ~ /^Z/ { z = 1 } END { exit !z }'; then : > "$RR_GATE"; fi
-            [ ! -e "$d/flag" ] || break
+            pair="$(ps -A -o pid=,ppid=,pgid=,stat= | awk -v o="$o" '$2 == o && $1 == $3 && $4 !~ /^Z/ { n++ } END { print n + 0 }')"
+            if [ -s "$d/$f" ] && [ "$pair" -lt 2 ]; then : > "$RR_GATE"; fi
+            [ ! -e "$d/flag" ] || [ "$pair" -gt 0 ] || break
             i=$((i + 1)); sleep 0.1
         done
         kill -CONT "$o"

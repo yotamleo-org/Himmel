@@ -205,8 +205,9 @@ each agent has in this project:
 |---|---|---|
 | Claude Code | The checks are on | Nothing |
 | Codex | The same checks, when Codex or a `.codex` folder is there and Node.js is installed | Open `codex` in the project once, type `/hooks` and approve them. Until then Codex runs without them |
+| Antigravity | The same checks, except the one before a merge | Nothing |
 | Grok Build | Nothing of its own. In T3 Code threads with full access it runs the checks of Claude Code: an edit on your main branch is refused, but reading a secrets file and merging are not | Nothing to approve; the git hooks still check your commits |
-| Antigravity, Copilot | No Himmel checks | Nothing to approve; the git hooks still check your commits |
+| Copilot | No Himmel checks | Nothing to approve; the git hooks still check your commits |
 
 One thing is set up for Claude Code only: harmless commands run without a
 question to you.
@@ -576,9 +577,10 @@ Only an install for every project on a computer can wire a guard twice. See
 
 A fresh install and `himmel-update` do not wire himmel's safety hooks into a bare Antigravity (`~/.gemini/config/hooks.json`
 or the bare T3 `antigravity` provider home). Only the homes of himmel's own T3 instances (`antigravity_chief`,
-`antigravity_worker` and the others himmel registers) carry the hooks. A luna or medical vault and an adopted repo have
+`antigravity_worker` and the others himmel registers) carry the hooks. A luna or medical vault has
 no Antigravity hooks unless you ran `--enable-global` or work in one of those himmel instances; a medical vault needs one
-of the two before Antigravity opens it. `himmel-update` refreshes a global entry that is already in `~/.gemini` or in a
+of the two before Antigravity opens it. A project into which you installed Himmel carries its own checks in
+`.agents/hooks.json`, for that project only. `himmel-update` refreshes a global entry that is already in `~/.gemini` or in a
 T3 account folder, until you opt out. To opt in for every Antigravity session on the
 machine, run `bash ~/himmel/scripts/antigravity/install-antigravity-backstop.sh --enable-global`; to opt out again, run it with
 `--disable-global`, which removes only himmel's entry and leaves your own hooks.

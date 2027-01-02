@@ -311,12 +311,12 @@ _suite_timeout_for() {
       printf '1200' ;;
     scripts/cr/test-pr-check-rounds.sh|scripts/cr/test-pr-check-rounds-[bc].sh|*/scripts/cr/test-pr-check-rounds.sh|*/scripts/cr/test-pr-check-rounds-[bc].sh)
       printf '1200' ;;
+    scripts/test-check-ci.sh|scripts/test-check-ci-[bc].sh|*/scripts/test-check-ci.sh|*/scripts/test-check-ci-[bc].sh)
+      printf '1200' ;;
     scripts/test-adopt.sh|scripts/test-adopt-[bc].sh|*/scripts/test-adopt.sh|*/scripts/test-adopt-[bc].sh)
       printf '1200' ;;
     scripts/test-adopt-features.sh|scripts/test-adopt-features-b.sh|*/scripts/test-adopt-features.sh|*/scripts/test-adopt-features-b.sh)
       printf '1200' ;;
-    scripts/test-check-ci.sh|*/scripts/test-check-ci.sh)
-      printf '3600' ;;
     scripts/ci/test-suite-concurrency.sh|*/scripts/ci/test-suite-concurrency.sh)
       printf '1500' ;;
     scripts/cr/test-clear-cr-marker.sh|scripts/cr/test-clear-cr-marker-[bc].sh|*/scripts/cr/test-clear-cr-marker.sh|*/scripts/cr/test-clear-cr-marker-[bc].sh)
@@ -490,6 +490,8 @@ SUITE_CONDITIONAL="${SUITE_CONDITIONAL:-$SUITE_CONDITIONAL_DEFAULT}"
 
 SUITE_TIER_DEFAULT="
 scripts/test-check-ci.sh  extended
+scripts/test-check-ci-b.sh  extended
+scripts/test-check-ci-c.sh  extended
 "
 SUITE_TIER="${SUITE_TIER:-$SUITE_TIER_DEFAULT}"
 tier_repo_root=$(pwd -P)

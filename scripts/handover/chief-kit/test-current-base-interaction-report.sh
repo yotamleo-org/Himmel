@@ -193,7 +193,7 @@ check "CB21 no lock or next file remains" "$([ -e "$ILOG/status.log.lock" ] || [
 slog_reset; mkdir -p "$ILOG"
 yes 'filler line for rotation' | head -c 5242881 > "$ILOG/status.log"
 PRE_SHA=$(sha_in < "$ILOG/status.log"); PRE_LINES=$(wc -l < "$ILOG/status.log" | tr -d ' ')
-for i in $(seq 1 20); do HIMMEL_INTERACTION_ANCHOR="$ANCHOR" bash "$HELPER" status 1 "$H" > /dev/null 2> "$TOP/conc.$i" & done
+for i in $(seq 1 20); do HIMMEL_INTERACTION_ANCHOR="$ANCHOR" HIMMEL_TEST=1 INTERACTION_TEST_LOG_BUDGET=120 bash "$HELPER" status 1 "$H" > /dev/null 2> "$TOP/conc.$i" & done
 wait
 GEN=$(firstgen)
 check "CB21 twenty concurrent calls rotate once" "$(ngens)" 1
@@ -221,6 +221,7 @@ hx status 1 "$H"
 check "CB21 a held lock leaves the exit" "$RC" 0
 contains "CB21 a held lock leaves stdout" "$OUT" "INTERACTION-DISPOSITION unrelated"
 check "CB21 a held lock warns once" "$(grep -c warning <<< "$ERR")" 1
+contains "CB21 a held lock is named in the warning" "$ERR" "(log lock busy)"
 check "CB21 a held lock appends nothing" "$(nlines "$ILOG/status.log")" 0
 check "CB21 a held lock is not removed while young" "$([ -d "$ILOG/status.log.lock" ] && echo held)" held
 HIMMEL_TEST=1 INTERACTION_TEST_NOW=$(( $(date +%s) + 400 )) hx status 1 "$H"

@@ -279,8 +279,8 @@ instead of idle-waiting.
 prefacing every worker brief with how rulings actually reach it — as a direct
 message in the worker's own session, and from a file only a narrowing or a halt — so the doc's own
 `## Chief Rulings` section is what a worker checks, not something it idle-waits
-or gets pasted. See [`retask-channel.md`](retask-channel.md)'s file inbox note
-for what a line in a file is worth.
+or gets pasted. See [`retask-channel.md`](retask-channel.md) for what
+a line in a file is worth.
 
 `scripts/handover/worker-resume-brief.sh <worker-doc> [--branch <name>] [--repo <path>] [--dry-run]`
 is the chief-side half of that clause: it reconstructs everything about a

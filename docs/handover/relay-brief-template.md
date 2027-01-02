@@ -32,11 +32,10 @@ full shape.
 >   in your OWN relay doc (the bullet token keeps its historical name), and
 >   forward nothing else that needs the chief until the chief replies.
 <!-- -->
-> **Delivery channels — relay → worker.** SendMessage for native workers;
-> `inbox-send.sh` **without** `--token` for file-inbox workers — running
-> `inbox-send.sh` is your only sanctioned inbox write, and Guard D denies
-> every direct write to the inbox dir, to any worker doc (`*-legN*-RESUME.md`),
-> and to the sent-record directory. You never run `inbox-send.sh --token`;
+> **Delivery channels — relay → worker.** SendMessage for native workers. An
+> openrouter or deepseek worker gets no message: escalate, the chief stops it and
+> starts one with a new brief. Guard D denies every write to the inbox dir, to any
+> worker doc (`*-legN*-RESUME.md`), and to the sent-record directory.
 > EXPANSION/REDIRECT go chief → worker directly, not through you.
 <!-- -->
 > **RUN notes belong to the chief, not the relay.** A RUN note inserted into
@@ -51,7 +50,7 @@ full shape.
 > authority and mints every nonce; a judge holds nothing and is advisory). A
 > judge session holds only its own judge-doc lock, same as any worker.
 <!-- -->
-> **Do not:** run `inbox-send.sh --token`; write a worker doc, the inbox dir, or
+> **Do not:** write a worker doc, the inbox dir, or
 > the sent-record directory directly; assign `HIMMEL_CONSOLE_RELAY`,
 > `HIMMEL_CONSOLE_LEG`, `CLAUDE_PID`, `SESSION_NAME_CMDLINE_FILE` or
 > `CHIEF_SESSION_NAME` in a Bash prefix; rename your chief without a
