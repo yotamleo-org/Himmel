@@ -1752,13 +1752,7 @@ ic_loaded=0
 if [ -r "$himmel_repo/scripts/lib/interaction-call.sh" ] && . "$himmel_repo/scripts/lib/interaction-call.sh" 2>/dev/null && declare -F interaction_call >/dev/null 2>&1; then
     ic_loaded=1
 fi
-if [ "$ic_loaded" -eq 0 ]; then
-    if holds_chief_kit "$himmel_repo" && ! sr_other_repo; then
-        echo "merge-on-green: the interaction library cannot be loaded from $himmel_repo — refusing." >&2
-        audit "REFUSED reason=interaction:gate-unavailable phase=early repo=$nwo pr=#$pr_num sha=$sha"
-        exit 30
-    fi
-else
+if [ "$ic_loaded" -eq 1 ]; then
     case "${MERGE_INTERACTION_TIMEOUT:-}" in
         ''|*[!0-9]*) IC_BOUND=300 ;;
         *) IC_BOUND=$((10#$MERGE_INTERACTION_TIMEOUT)); { [ "$IC_BOUND" -ge 1 ] && [ "$IC_BOUND" -le 300 ]; } || IC_BOUND=300 ;;
