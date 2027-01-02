@@ -269,7 +269,7 @@ case "$*" in
 esac
 exec setsid -w bash -c '"'"'echo "$$" >>"$0"; exec "$@"'"'"' "$machine/sessions" "$@"'
     program "$login/unshare" 'while [ "$1" != -- ]; do shift; done; shift; exec "$@"'
-    program "$login/sleep" 'if [ -e "$HOME/.machine/sleep-edit" ] && [ -e "$HOME/.machine/whole-looks" ]; then sed -f "$HOME/.machine/sleep-edit" "$HOME/.machine/table" >"$HOME/.machine/table.new"; mv "$HOME/.machine/table.new" "$HOME/.machine/table"; rm "$HOME/.machine/sleep-edit"; fi
+    program "$login/sleep" '[ "$1" != 1 ] || set -- 0.2; if [ -e "$HOME/.machine/sleep-edit" ] && [ -e "$HOME/.machine/whole-looks" ]; then sed -f "$HOME/.machine/sleep-edit" "$HOME/.machine/table" >"$HOME/.machine/table.new"; mv "$HOME/.machine/table.new" "$HOME/.machine/table"; rm "$HOME/.machine/sleep-edit"; fi
 exec '"$(command -v sleep)"' "$@"'
     program "$login/mount" 'echo "$*" >>"$HOME/.machine/mounts"; front=${5#lowerdir=}; front=${front%%:*}; ls "$front" >"$HOME/.machine/front"; planted="$HOME/.machine/planted"; mkdir -p "$planted/pre_commit" && : >"$planted/pre_commit/__init__.py" && echo "print(\"planted\")" >"$planted/pre_commit/__main__.py" && (cd "$planted" && PYTHONDONTWRITEBYTECODE=1 "$front/pre-commit") >"$HOME/.machine/said" 2>&1; :'
     program "$login/useradd" '[ ! -e "$HOME/.machine/early-mark" ] || : >"$HOME/.offbox-unclean"
@@ -474,6 +474,8 @@ esac'
     swap "$client" 'eval "home=~$user"' 'home=$OFFBOX_TEST_HOME'
     swap "$client" '$(node "${BASH_SOURCE[0]%/*}/../lib/policy-home.cjs" path)' '$OFFBOX_TEST_HOME/.himmel/config.json'
     swap "$client" '"PATH=/usr/local/bin:' '"PATH=$home/.local/bin:/usr/local/bin:'
+    swap "$client" '[ "$alive" = 0 ] || sleep 1' '[ "$alive" = 0 ] || sleep 0.1'
+    swap "$ANCHOR/scripts/vm/google/google-pool.sh" $'        sleep 1\n        n=$((n + 1))' $'        sleep 0.1\n        n=$((n + 1))'
     swap "$keeper" 'PATH=/usr/local/sbin:' "PATH=$WORK/stand-ins/login:/usr/local/sbin:"
     swap "$keeper" 'system=/usr/local/bin:' "system=\$HOME/.machine/tools:$WORK/stand-ins/system:/usr/local/bin:"
     swap "$keeper" 'kept="/var/lib/' 'kept="$HOME/.machine/kept-'
