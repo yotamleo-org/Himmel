@@ -84,6 +84,8 @@ run_case "own address in llms.txt" 0 llms.txt "$OWN_LINE"
 run_case "own address on the site" 0 site/src/page.html "$OWN_LINE"
 run_case "own address in a script" 1 scripts/own.sh "$OWN_LINE"
 run_case "another repository in llms.txt" 1 llms.txt "https://github.com/yotamleo-org/Himmel-private"
+run_case "own clone address in llms.txt" 0 llms.txt "git clone https://github.com/yotamleo-org/Himmel.git himmel"
+run_case "another repository whose name goes on after .git" 1 llms.txt "https://github.com/yotamleo-org/Himmel.github.io"
 run_case "another owner's pages address in llms.txt" 1 llms.txt "https://someone.github.io/Himmel/"
 
 echo "== marker without a reason is refused =="
