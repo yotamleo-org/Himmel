@@ -43,6 +43,22 @@ without_cut_keys() {
         | (.out + [.text + [.last] | part($opened; false)]) | join("")' --arg gone "(removed by the secret scan)"
 }
 
+_scan_report() (
+    if gitleaks stdin --help >/dev/null 2>&1 </dev/null; then
+        gitleaks stdin --no-banner --log-level fatal "$@" --report-format json --report-path -
+        exit
+    fi
+    # shellcheck source=scripts/lib/prim.sh
+    . "$(dirname "${BASH_SOURCE[0]}")/prim.sh" && dir="$(tmpdir)" || exit 3
+    trap 'rm -rf "$dir"' EXIT
+    trap 'exit 3' HUP INT TERM
+    cat > "$dir/note" || exit 3
+    gitleaks detect --no-git --source "$dir/note" --no-banner --log-level fatal "$@" --report-format json --report-path "$dir/report"
+    rc=$?
+    [ ! -s "$dir/report" ] || cat "$dir/report" || exit 3
+    exit "$rc"
+)
+
 without_secrets() {
     local dir="$1" text found next _
     text="$(cat; printf x)"; text="${text%x}"
@@ -55,7 +71,7 @@ without_secrets() {
         case "$dir" in */*) dir="${dir%/*}" ;; *) dir="" ;; esac
     done
     for _ in 1 2 3 4 5 6 7 8 9; do
-        if found="$(printf '%s' "$text" | gitleaks stdin --no-banner --log-level fatal ${dir:+--config "$dir/.gitleaks.toml"} --report-format json --report-path -)"; then
+        if found="$(printf '%s' "$text" | _scan_report ${dir:+--config "$dir/.gitleaks.toml"})"; then
             printf '%s' "$text"
             return 0
         fi
@@ -123,7 +139,7 @@ render_session_note() {
     fi
 
     local preamble
-    preamble="Auto-captured Claude Code session in repo [[${REPO_NAME}]] on branch \`${BRANCH}\`. Filed by the end-session-wiki hook (epic #7 / task #26)."
+    preamble="Auto-captured session in repo [[${REPO_NAME}]] on branch \`${BRANCH}\`. Filed by the end-session-wiki hook (epic #7 / task #26)."
 
     local files_raw="${FILES_RAW:-}" files_count="${FILES_COUNT:-0}"
     if [ -z "$files_raw" ] && [ -n "${EDITED_PATHS:-}" ]; then
