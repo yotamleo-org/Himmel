@@ -216,6 +216,7 @@ scripts/guardrails/egress-matrix.json scripts/hooks/test-hook-jq-no-user-library
 marketplace/plugins/obsidian-triage/tools/requirements-scrapling.txt marketplace/plugins/obsidian-triage/tests/test-requirements-resolve.sh
 marketplace/plugins/obsidian-triage/tools/requirements-whisper-cuda.txt marketplace/plugins/obsidian-triage/tests/test-requirements-resolve.sh
 scripts/eval/qmd-quality/golden/himmel.jsonl scripts/eval/qmd-quality/test-qmd-quality.sh
+docs/internals/zz-removed-page.md scripts/eval/qmd-quality/test-qmd-quality.sh
 scripts/state/alerts.mjs scripts/cleanup/test-retire-map-jobs.sh
 docs/internals/lane-calibration.md scripts/models/test-wording-sites.sh scripts/models/test-check-wording-sites.sh
 docs/launchers.md scripts/models/test-wording-sites.sh
