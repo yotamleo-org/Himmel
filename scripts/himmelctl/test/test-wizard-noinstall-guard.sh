@@ -23,8 +23,6 @@ work=$(mktemp -d)
 cleanup() { rm -rf "$work"; }
 trap cleanup EXIT
 
-# project-mode.mjs: reads only; says whether the project is on GitHub, which ticket numbers fit and whether the project has its own commit rule (caseE names its calls).
-# ticket.sh: reads only; called with "list" and nothing else, to see whether the local list already holds tickets (caseE).
 allow_full="$work/allow-full.txt"
 cat > "$allow_full" <<'NAMES'
 check-user-slug.sh
@@ -135,6 +133,6 @@ asked=$(grep -hoE 'projectMode\([^,)]*' "${script_exec_files[@]}" | sed 's/.*(//
   || fail "caseE: project-mode.mjs may only be asked commit-rule, forge and pattern -- got: $asked"
 [ "$(started project-mode.mjs)" -eq 1 ] \
   || fail "caseE: bin.js may start project-mode.mjs only through projectMode()"
-echo "ok: caseE ticket.sh and project-mode.mjs are started only to read"
+echo "ok: caseE both are started only to read: 'ticket.sh list' shows whether the local list already holds tickets, project-mode.mjs says whether the project is on GitHub, which ticket numbers fit and whether it has its own commit rule"
 
 echo "PASS"
