@@ -264,9 +264,9 @@ def _collect_lock(path, wait_s=10.0):
             try:
                 fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
                 held = True
-            except BlockingIOError:
+            except BlockingIOError as err:
                 if time.monotonic() >= deadline:
-                    raise OSError("ledger lock busy: %s.collect.lock" % canonical)
+                    raise OSError("ledger lock busy: %s.collect.lock" % canonical) from err
                 time.sleep(0.05)
         yield
     finally:
@@ -301,7 +301,7 @@ def _logical_lines(path):
         os.path.dirname(os.path.abspath(__file__)), "..", "..", "observability", "ledgers.json")
     cli = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "observability", "compact-ledgers.mjs")
     env = dict(os.environ, **{LEDGER_ENV: os.path.abspath(path)})
-    for attempt in range(40):
+    for _attempt in range(40):
         out = subprocess.run([node, cli, "--registry", registry, "--id", "eval-runs", "--read"],
                              capture_output=True, text=True, encoding="utf-8", env=env)
         if out.returncode == 0:
@@ -538,7 +538,7 @@ def lane_quality_row(run_dir, run_id, judge_model=None, status="ok"):
         "scope_ok_rate": lambda rs: _finite_mean([1.0 if t.get("scope_ok") else 0.0 for t in rs]),
     }
     for c in LQ_CRITERIA:
-        run_stats["judge_" + c] = (lambda c: lambda rs: _finite_mean([_lq_judge(t, c) for t in rs]))(c)
+        run_stats["judge_" + c] = lambda rs, c=c: _finite_mean([_lq_judge(t, c) for t in rs])
     metrics, ci = {}, {}
     for k, f in run_stats.items():
         metrics[k] = f(tasks)
