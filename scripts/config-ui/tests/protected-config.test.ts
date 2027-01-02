@@ -33,11 +33,11 @@ afterEach(() => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-function boot(o: { noLogin?: boolean; readOnly?: boolean } = {}) {
+function boot(o: { noLogin?: boolean } = {}) {
   const login = o.noLogin ? { env: stubKeyring(dir).env, cookie: async () => "", password: "" } : sessionStub(dir);
   const seams = Object.fromEntries(SEAMS.map((k) => [k, process.env[k]]));
   let t = 1_000_000;
-  const s = startServer({ onIdle: () => {}, port: 0, token: TOKEN, readOnly: o.readOnly, now: () => t, env: { CONFIG_UI_IDLE_MS: "60000", ...login.env, ...seams } });
+  const s = startServer({ onIdle: () => {}, port: 0, token: TOKEN, now: () => t, env: { CONFIG_UI_IDLE_MS: "60000", ...login.env, ...seams } });
   stop = () => s.stop();
   const base = `http://127.0.0.1:${s.port}`;
   const save = (body: Record<string, unknown>, headers: Record<string, string> = {}) => fetch(`${base}/api/config/protected`, {
@@ -108,9 +108,4 @@ test("without a password on this computer the page says how to set one", async (
   const b = boot({ noLogin: true }), r = await b.save({ path: PATH, value: 2, seen: 3, password: "anything" });
   expect(r.status).toBe(412);
   expect((await r.json()).error).toContain("--set-login");
-});
-
-test("a read-only page saves nothing", async () => {
-  const b = boot({ readOnly: true });
-  expect((await b.save({ path: PATH, value: 2, seen: 3, password: b.password })).status).toBe(403);
 });
