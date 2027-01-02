@@ -4,6 +4,7 @@
 HIMMEL_RELEASES_API="https://api.github.com/repos/yotamleo-org/Himmel/releases/latest"  # env-literal-ok: local settings must not redirect update checks
 # shellcheck disable=SC2034  # read by the callers that source this file
 HIMMEL_RELEASES_PAGE="https://github.com/yotamleo-org/Himmel/releases"  # env-literal-ok: direct users only to official Himmel downloads
+if type -P jq >/dev/null 2>&1; then jq() { HOME=/dev/null command jq "$@"; }; fi
 
 release_tag_parts() {
     local v="${1#v}"

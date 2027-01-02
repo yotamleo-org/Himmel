@@ -85,6 +85,7 @@ jobs into one result.
 | `unchecked-mktemp-range` (read sinks) | The `ci-quick` group also runs `scripts/ci/check-host-file-read-sinks.sh`, which flags newly added shell that reads an argv/env-named file with no allowlist (escape: `# read-sink-ok: <why>`). |
 | `lint` (test ratchet) | `scripts/ci/lint-changed.sh` also runs `scripts/ci/check-test-ratchet.sh`: a PR that adds a test file, or raises the total in `suite-durations.tsv` (read, never edited), needs a `Promise:` line of three or more words in the new file's first 20 lines or in a commit message. A move or a delete never trips it. |
 | `lint` (swallowed errors) | `scripts/ci/lint-changed.sh` also runs `scripts/lint/check-swallowed-errors.sh --range` with the copy of the rule on main: a `.sh` or `.mjs` program under `scripts/` that the PR touches may not hold a swallowed error on a line that was not there before, and no count in `scripts/lint/swallowed-errors-baseline.txt` may grow. A line that is right as it stands carries `swallow-ok: <reason>`. Tests and fixtures are not judged. |
+| `lint` (quiet grep behind a pipe) | `scripts/ci/lint-changed.sh` also runs `scripts/lint/check-quiet-grep-pipe.py --range` with the copy of the rule on main: a new line in a shell script with `pipefail` may not pipe a text into `grep -q`, `grep -m1` or the like. `grep` stops at the first hit, the writer gets a broken pipe, and a hit counts as "not found" by chance. Write `grep -q word <<< "$text"` or `grep -q word < <(program)`. A fixed text in front of the pipe is fine. There is no exception by comment. |
 
 ---
 

@@ -48,13 +48,6 @@ if ! PROBE_ERR="$(ssh_vm 'echo connected' 2>&1 >/dev/null)"; then
   exit 3
 fi
 
-GUEST_OS="$(ssh_vm 'echo %OS%' 2>/dev/null || true)"
-case "$GUEST_OS" in
-  Windows_NT*) GUEST_WIN=1 ;;
-  *)           GUEST_WIN=0 ;;
-esac
-echo "[detect] guest OS probe='$GUEST_OS' -> GUEST_WIN=$GUEST_WIN"
-
 # shellcheck source=lib/vm-guest-excludes.sh
 . "$REPO/scripts/lib/vm-guest-excludes.sh" \
   || { echo "==> REFUSING: cannot load scripts/lib/vm-guest-excludes.sh; nothing was copied" >&2; exit 1; }
@@ -74,26 +67,19 @@ stage_tar() {
   fi
 }
 stage_failed() { echo "==> STAGE FAILED ($1): the copy to the guest did not complete; refusing to run on a partial tree" >&2; exit 1; }
-win_bash() { ssh_vm "bash -lc \"$1\""; }
 
 echo "[stage] copying $TEMPLATE to $REMOTE_DIR ..."
-if [ "$GUEST_WIN" -eq 1 ]; then
-  win_bash "rm -rf $REMOTE_DIR && mkdir -p $REMOTE_DIR"
-  stage_tar win_bash || stage_failed tar
-  vm_guest_assert_clean win_bash "$REMOTE_DIR" full || exit 1
+ssh_vm "rm -rf $REMOTE_DIR && mkdir -p $REMOTE_DIR"
+if command -v rsync >/dev/null 2>&1 && ssh_vm 'command -v rsync >/dev/null 2>&1'; then
+  rsync -az -e "ssh $SSH_OPTS" --exclude '.git' --exclude 'node_modules' \
+    "${RSYNC_SECRET_EXCL[@]}" "$TEMPLATE" "$HOSTSPEC:$REMOTE_DIR/" || stage_failed rsync
 else
-  ssh_vm "rm -rf $REMOTE_DIR && mkdir -p $REMOTE_DIR"
-  if command -v rsync >/dev/null 2>&1 && ssh_vm 'command -v rsync >/dev/null 2>&1'; then
-    rsync -az -e "ssh $SSH_OPTS" --exclude '.git' --exclude 'node_modules' \
-      "${RSYNC_SECRET_EXCL[@]}" "$TEMPLATE" "$HOSTSPEC:$REMOTE_DIR/" || stage_failed rsync
-  else
-    stage_tar ssh_vm || stage_failed tar
-  fi
-  vm_guest_assert_clean ssh_vm "$REMOTE_DIR" full || exit 1
+  stage_tar ssh_vm || stage_failed tar
 fi
+vm_guest_assert_clean ssh_vm "$REMOTE_DIR" full || exit 1
 
 {
-printf 'REMOTE_DIR=%s\nWIN=%s\n' "$REMOTE_DIR" "$GUEST_WIN"
+printf 'REMOTE_DIR=%s\n' "$REMOTE_DIR"
 cat <<'REMOTE'
 set -uo pipefail
 TMPL="$REMOTE_DIR/luna-second-brain"
@@ -115,7 +101,7 @@ fi
 # a working python + git + sha256sum -- NOT node (it is never invoked; the prior
 # node gate was vestigial).
 _have_py() {
-  for c in python3 python py; do
+  for c in python3 python; do
     command -v "$c" >/dev/null 2>&1 && [ "$("$c" -c 'print(1)' 2>/dev/null)" = "1" ] && { printf '%s\n' "$c"; return 0; }
   done
   return 1
@@ -133,7 +119,7 @@ if [ "$HAVE_PY" -ne 1 ]; then
 fi
 
 # GAP scan for the engine's actual hard deps.
-[ "$HAVE_PY" -eq 1 ] || echo "GAP:  no working python on VM -- the upgrade engine needs python3/python/py" >&2
+[ "$HAVE_PY" -eq 1 ] || echo "GAP:  no working python on VM -- the upgrade engine needs python3/python" >&2
 for t in git sha256sum; do
   command -v "$t" >/dev/null 2>&1 || echo "GAP:  '$t' missing on VM -- the upgrade engine needs it" >&2
 done

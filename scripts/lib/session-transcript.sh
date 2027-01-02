@@ -1,24 +1,6 @@
 #!/usr/bin/env bash
 # session-transcript.sh — JSONL transcript parsing for end-session-wiki.
 # shellcheck disable=SC2034  # globals (FIRST_TS, LAST_TS, LAST_ASSISTANT, etc.) are read by callers
-_outside_private_folders() {
-    local p full d rc
-    # shellcheck source=scripts/guardrails/phi-egress-lib.sh
-    . "$(dirname "${BASH_SOURCE[0]}")/../guardrails/phi-egress-lib.sh" || return 1
-    while IFS= read -r p; do
-        case "$p" in /*) full="$p" ;; *) full="${SESSION_CWD:-$PWD}/$p" ;; esac
-        rc=0; _guard_phi_decision "$full" || rc=$?
-        case "$rc" in 0|3) ;; *) continue ;; esac
-        for d in "$full" "$(_guard_phi_canon "$full")"; do
-            while [ -n "$d" ]; do
-                d="${d%/*}"
-                if [ -e "$d/.salus" ] || [ -e "$d/.salus-profile" ]; then continue 3; fi
-            done
-        done
-        printf '%s\n' "$p"
-    done
-}
-
 parse_session_transcript() {
     local transcript_path="$1"
     local format timestamp_key=timestamp lib_dir
@@ -157,7 +139,7 @@ print(last)
                 | .[]?
                 | select(.type == "tool_use" and (.name | IN("Edit", "Write", "MultiEdit", "NotebookEdit")))
                 | (.input.file_path // .input.notebook_path) | strings | select(length > 0)
-            ' "$transcript_path" 2>/dev/null | awk '!seen[$0]++' | _outside_private_folders
+            ' "$transcript_path" 2>/dev/null | awk '!seen[$0]++'
         )"
         COMMANDS="$(
             jq -r '

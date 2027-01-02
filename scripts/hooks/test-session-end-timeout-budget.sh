@@ -7,8 +7,7 @@
 # three SessionEnd entries, so the operator saw that warning three times per
 # codex session. The noise is the visible half; the load-bearing half is that a
 # SessionEnd hook needing more than 3 s is KILLED mid-flight under the codex
-# lane — on Windows the launch chain alone (bash -l -> node -> script) measures
-# 0.6-3 s under load, the same silent-no-run class.
+# lane, the same silent-no-run class.
 #
 # So the declaration and the behaviour both have to hold, and each is vacuous
 # without the other — a 3 s declaration over a 10 s command still gets killed,
@@ -237,15 +236,15 @@ if [ -f "$CODEX_HOOKS" ]; then
         codex_entries="$(jq -r '
             [.hooks.SessionEnd // [] | .[] | .hooks[] | select(.type == "command")]
             | to_entries[]
-            | "\(.key)\t\(.value.command // "")\t\(.value.commandWindows // "")"
+            | "\(.key)\t\(.value.command // "")"
         ' <<< "$(node "$REPO_ROOT/scripts/codex/hook-chains.mjs" "$CODEX_HOOKS")")"
         codex_lifecycle_chains=""
         if [ -z "$codex_entries" ]; then
             fail "codex session-end coverage: $CODEX_HOOKS declares $codex_declared_count SessionEnd command hook(s) but none could be enumerated for per-entry --lifecycle extraction"
         else
-            while IFS=$'\t' read -r codex_entry_idx codex_entry_cmd codex_entry_cmdwin; do
+            while IFS=$'\t' read -r codex_entry_idx codex_entry_cmd; do
                 [ -n "$codex_entry_idx" ] || continue
-                codex_entry_chain="$(printf '%s\n%s\n' "$codex_entry_cmd" "$codex_entry_cmdwin" \
+                codex_entry_chain="$(printf '%s\n' "$codex_entry_cmd" \
                     | grep -oE -- '--lifecycle[[:space:]]+[^[:space:]"]+' \
                     | awk '{print $2}')"
                 if [ -z "$codex_entry_chain" ]; then

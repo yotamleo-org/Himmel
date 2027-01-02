@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # scripts/lib/attest-trailers.sh - the one reader of the attestation-trailer rule.
 # Exit: 0 pass, 1 a needed trailer is missing, 2 cannot evaluate.
+if type -P jq >/dev/null 2>&1; then jq() { HOME=/dev/null command jq "$@"; }; fi
 
 ATTEST_PLATFORM_RE='(linux|windows|macos|ubuntu|debian|fedora|arch|mac|darwin|wsl|posix|gitbash|git-bash|powershell|pwsh)'
 ATTEST_PLATFORMS_RE="^[[:space:]]*Platforms tested:[[:space:]]*${ATTEST_PLATFORM_RE}([^[:alnum:]]|$)"

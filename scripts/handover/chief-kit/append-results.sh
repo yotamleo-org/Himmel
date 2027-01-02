@@ -63,6 +63,7 @@
 #
 # Platform guard: POSIX bash 3.2+, no GNU-only flags.
 set -u
+if ! { [ -r "${BASH_SOURCE[0]%/*}/../../hooks/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/../../hooks/lib/hook-jq.sh"; } 2>/dev/null; then echo "append-results: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 
 if [ "$#" -ne 2 ]; then
     echo "usage: append-results.sh <doc> <text>" >&2

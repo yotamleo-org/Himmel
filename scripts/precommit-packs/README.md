@@ -21,7 +21,7 @@ it with your hooks, so that other clones can run them.
 | `privacy` | pre-commit | bash, git, perl (merge commits) | `scripts/guardrails/leak-classes.sh` (flags RFC-1918 addresses) |
 
 With native hooks, Himmel's `commit-msg` gate runs before the pack and asks for a ticket (`#N`,
-or a project key) by default, whatever `ticketRequired` says; the environment variable
+or a project key) once a tracker is chosen, whatever `ticketRequired` says; the environment variable
 `TICKET_ID_REQUIRED=0` turns that off.
 
 No python3 anywhere in `core`. `gitleaks` missing is a refusal with an install line. The
