@@ -1354,7 +1354,10 @@ scripts/handover/chief-kit/test-tick-state-db.sh	33
 scripts/handover/chief-kit/test-tick-state-db-b.sh	50
 scripts/handover/chief-kit/test-tick-state-db-c.sh	141
 scripts/hooks/test-harness-tool-translation.sh	53
-scripts/lib/test-interaction-call.sh	355
+scripts/lib/test-interaction-call.sh	130
+scripts/lib/test-interaction-call-b.sh	70
+scripts/lib/test-interaction-call-c.sh	175
+scripts/lib/test-interaction-call-d.sh	175
 scripts/models/test-prompt-targets.sh	4
 scripts/models/test-check-wording-sites.sh	3
 marketplace/plugins/obsidian-triage/tests/test-visual-digest.sh	31

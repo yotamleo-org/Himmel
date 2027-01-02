@@ -19,6 +19,7 @@
 ^scripts/test-adopt-features\.sh$	scripts/test-adopt-features-b.sh
 ^scripts/test-uninstall-leftovers\.sh$	scripts/test-uninstall-leftovers-b.sh
 ^scripts/test-uninstall-provenance\.sh$	scripts/test-uninstall-provenance-b.sh
+^scripts/lib/test-interaction-call\.sh$	scripts/lib/test-interaction-call-b.sh scripts/lib/test-interaction-call-c.sh scripts/lib/test-interaction-call-d.sh
 ^scripts/handover/chief/test-chief-c\.sh$	scripts/handover/chief/test-chief-c-b.sh scripts/handover/chief/test-chief-c-c.sh scripts/handover/chief/test-chief-c-d.sh
 ^scripts/handover/chief/test-chief-b\.sh$	scripts/handover/chief/test-chief-b-b.sh
 ^scripts/handover/chief-kit/test-tick-b\.sh$	scripts/handover/chief-kit/test-tick-b-b.sh scripts/handover/chief-kit/test-tick-b-c.sh
