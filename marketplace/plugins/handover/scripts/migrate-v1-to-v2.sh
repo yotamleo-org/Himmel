@@ -64,23 +64,23 @@ now_utc() {
 
 ensure_template_version() {
   local file="$1"
-  if head -3 "$file" | grep -q '^template_version: 2$'; then
+  if grep -q '^template_version: 2$' < <(head -3 "$file"); then
     return 0
   fi
-  if head -3 "$file" | grep -q '^template_version: 1$'; then
+  if grep -q '^template_version: 1$' < <(head -3 "$file"); then
     if [ "$DRY_RUN" -eq 0 ]; then
       local tmp
-      tmp="$(mktemp)"
+      tmp="$(mktemp "$file.XXXXXX")"
       sed 's/^template_version: 1$/template_version: 2/' "$file" > "$tmp"
       # prim-ok: the plugin installs without scripts/lib, so prim.sh is absent; a one-off migration of a user's own file
       mv "$tmp" "$file"
     fi
     return 0
   fi
-  if ! head -1 "$file" | grep -q '^---$'; then
+  if ! grep -q '^---$' < <(head -1 "$file"); then
     if [ "$DRY_RUN" -eq 0 ]; then
       local tmp
-      tmp="$(mktemp)"
+      tmp="$(mktemp "$file.XXXXXX")"
       printf -- '---\ntemplate_version: 2\n---\n' > "$tmp"
       cat "$file" >> "$tmp"
       # prim-ok: the plugin installs without scripts/lib, so prim.sh is absent; a one-off migration of a user's own file
@@ -133,7 +133,7 @@ PY
   if [ "$jira" != "—" ]; then
     if grep -q '^\*\*Jira:\*\*' "$file"; then
       local tmp
-      tmp="$(mktemp)"
+      tmp="$(mktemp "$file.XXXXXX")"
       awk -v k="$jira" '/^\*\*Jira:\*\*/ {print "**Jira:** " k; next} {print}' "$file" > "$tmp"
       # prim-ok: the plugin installs without scripts/lib, so prim.sh is absent; a one-off migration of a user's own file
       mv "$tmp" "$file"

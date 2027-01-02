@@ -78,7 +78,7 @@ verify() {
 if [ "$verb" = verify ]; then verify; fi
 [ "$verb" = check ] || die "expected active, check or verify"
 
-failed=0 tests_at=none tested=0 linted=0 lint_why="" lint_secs="" small_red=0 tests_red=0 before_tests=0 recorded=0 machine_pid=""
+failed=0 tests_at=none tested=0 linted=0 lint_why="" lint_secs="" small_red=0 tests_red=0 before_tests=0 recorded=0 machine_pid="" tail_pid="" push_first=""
 broke() { printf 'FAIL %s: %s\n' "$1" "$2"; failed=1; }
 fail() {
     broke "$1" "$2"
@@ -89,6 +89,7 @@ tmp=$(tmpdir) || die "no scratch directory"
 # shellcheck disable=SC2329
 cleanup() {
     if [ -n "$machine_pid" ]; then kill "$machine_pid" 2> /dev/null; fi
+    if [ -n "$tail_pid" ]; then kill "$tail_pid" 2> /dev/null; fi
     if [ -f "$tmp/away/copy" ]; then bash "$anchor/cr/shellcheck-away.sh" close "$tmp/away"; fi
     rm -rf "$tmp"
 }
@@ -162,7 +163,7 @@ choose_tests() {
         function stem(p) { sub(/.*\//, "", p); sub(/\.(test|spec)\..*/, "", p); sub(/\.[^.]*$/, "", p); return p }
         function job(name) { if (!done[name]++) print (name ~ /\.sh$/ ? "shell" : "js") "\t" name > jobs }
         FILENAME == ARGV[1] { named[stem($0)]; changed[$0]; next }
-        FILENAME == ARGV[2] { if (($2 > 90 || $1 == long_when_rented) && !($1 in changed)) long[$1]; next }
+        FILENAME == ARGV[2] { if (($2 > 60 || $1 == long_when_rented) && !($1 in changed)) long[$1]; next }
         FILENAME == ARGV[3] {
             if ($1 in long) print $1 " (long)" > rest
             else if ($1 ~ /^package:/) package[substr($1, 9) "/"]
@@ -219,7 +220,12 @@ shellcheck_away() {
     [ "$(bash "$anchor/cr/pr-check-offbox.sh" left-out)" != boat ] || worktree=$PWD
     host=$(cd "$tmp/merged" && bash "$anchor/cr/shellcheck-away.sh" open "$tmp/away" "$worktree" 2> "$tmp/away.said") || rc=$?
     case "$rc" in
-        0) SHELL_LINT_JOBS=$(cat "$tmp/away/places") shellcheck_with "$tmp/away" "on $host"
+        0) echo "NOTE lint: ShellCheck runs on $host now"
+            : > "$tmp/away/waits"
+            tail -f "$tmp/away/waits" > >(while IFS= read -r one; do echo "NOTE lint: $one"; done) 2> /dev/null &
+            tail_pid=$!
+            SHELL_LINT_JOBS=$(cat "$tmp/away/places") shellcheck_with "$tmp/away" "on $host"
+            kill "$tail_pid" 2> /dev/null; tail_pid=""
             [ ! -s "$tmp/away/left" ] || echo "NOTE lint: ShellCheck read the files of this change; the files that load them are read on GitHub"
             bash "$anchor/cr/shellcheck-away.sh" close "$tmp/away" ;;
         3) shellcheck_here ;;
@@ -251,8 +257,9 @@ judge_lint() {
 }
 show_red() {
     local log=${1//\//_}.log
-    if [ -f "$tmp/out/logs/$log" ]; then tail -n 40 "$tmp/out/logs/$log"
-    else awk -v s="$1" 'FNR == 1 { show = 0 } /^(\[|== )/ { show = $1 == "[FAIL]" && $2 == s } /^    \| [^ ]+ \(.*log\)$/ { show = $2 == s } show' "$tmp/out"/logs/*.log | tail -n 40; fi | sed 's/^/    /'
+    if [ -f "$tmp/out/logs/$log" ]; then cat "$tmp/out/logs/$log"
+    else awk -v s="$1" 'FNR == 1 { show = 0 } /^(\[|== )/ { show = $1 == "[FAIL]" && $2 == s } /^    \| [^ ]+ \(.*log\)$/ { show = $2 == s } show' "$tmp/out"/logs/*.log; fi |
+        awk '{ line[NR] = $0 } END { for (i = 1; i <= NR; i++) if (i > NR - 40 || (line[i] ~ /(^|[| ])(FAIL|not ok)([: ]|$)/ && ++shown <= 10)) print "    " line[i] }'
 }
 no_git_copy() {
     grep -qF -- "/$1 asks for a writable git copy (suite-sandbox: git-overlay), but bubblewrap cannot mount a writable git copy" "$tmp/out"/logs/*.log
@@ -275,7 +282,11 @@ run_tests() {
     : > "$tmp/jobs" && : > "$tmp/rest" && : > "$tmp/open" && : > "$tmp/nocopy" && choose_tests || { tests_at=github; broke tests "the tests of this change cannot be chosen"; return; }
     [ ! -s "$tmp/untested" ] || printf 'NOTE tests: %s changed files have no test of their own\n' "$(awk 'END { print NR }' "$tmp/untested")"
     [ ! -s "$tmp/rest" ] || left_to_github "not on a rented machine: $(paste -sd ' ' "$tmp/rest")"
-    if [ -s "$tmp/jobs" ]; then tests_at=github; else pass "tests (none for a rented machine)"; fi
+    if [ -s "$tmp/jobs" ]; then
+        tests_at=github
+        printf 'NOTE tests: this change starts %s\n' "$(cut -f2 "$tmp/jobs" | paste -sd ' ' -)"
+    else pass "tests (none for a rented machine)"
+    fi
     sed -n 's/^\([^ ]*[.]sh\) (long)$/\1/p' "$tmp/rest" > "$tmp/at-github" || { broke tests "cannot list what is left to GitHub"; return; }
     if [ "$linted" = 0 ]; then printf 'lint\tchanged-lines\n' >> "$tmp/jobs" || { broke lint "cannot ask for it"; return; }; fi
     [ -s "$tmp/jobs" ] || return 0
@@ -297,6 +308,8 @@ run_tests() {
     machine_pid=""
     if [ "$rc" = 2 ]; then broke tests "the program that asks for a machine did not run: $(tail -n 1 "$tmp/machine")"; return; fi
     if [ "$rc" != 0 ]; then
+        if [ "$tests_at" = github ] && grep -qE 'ask again after the push|[(]rule: guard[)]' "$tmp/machine" &&
+            [ -z "$(git for-each-ref --contains "$tip" refs/remotes/origin)" ]; then push_first=1; fi
         no_answer "no result from a rented machine ($(tail -n 1 "$tmp/machine" | cut -c1-300))"
         return
     fi
@@ -341,7 +354,11 @@ if [ ! -f "$title" ] || [ ! -f "$body" ]; then die "supply --title-file and --bo
 cp -- "$title" "$tmp/title" && cp -- "$body" "$tmp/body" || die "cannot read the title or the text"
 title_sum=$(sha256_hex "$tmp/title") && body_sum=$(sha256_hex "$tmp/body") && [ -n "$title_sum" ] && [ -n "$body_sum" ] || die "cannot hash the title and the text"
 cd "$(git rev-parse --show-toplevel)" || exit 2
-timeout 30 git fetch -q origin "+refs/heads/$db:refs/remotes/origin/$db" || die "cannot fetch $db"
+for try in 1 2 3; do
+    if timeout 30 git fetch -q origin "+refs/heads/$db:refs/remotes/origin/$db"; then break; fi
+    [ "$try" != 3 ] || die "cannot fetch $db"
+    sleep "$try"
+done
 newest=$(git rev-parse --verify "$base^{commit}") && mb=$(git merge-base "$newest" "$tip") || die "no merge base"
 git diff -z --name-only --no-renames --diff-filter=d "$mb" "$tip" > "$tmp/heads" || die "cannot read the change"
 rm -f "$cert" || die "cannot take back the old record"
@@ -363,6 +380,7 @@ if [ "$failed" = 0 ]; then
         word="UPLOAD ALLOWED, TESTS NOT RUN:"
         [ "$tested" = 0 ] || word="UPLOAD ALLOWED, SOME TESTS NOT RUN:"
     fi
+    [ -z "$push_first" ] || word="UPLOAD ALLOWED FOR THE BRANCH ALONE, TESTS NOT RUN: push it, open no pull request, and run this check again, then a rented machine takes the tests:"
     echo "$word $branch at ${tip:0:12} in ${SECONDS}s"
 else
     echo "RED $branch at ${tip:0:12} in ${SECONDS}s"

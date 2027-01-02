@@ -19,12 +19,12 @@ parts package:scripts/jira go:core
 is "a package goes apart, Go to its own job" 'picked=["package:scripts/jira"] parts=["others 1/1"] go=core '
 parts test-short.py
 is "one short Python test takes one runner" 'picked=["test-short.py"] parts=["others 1/1"] go= '
-nine=(bun:scripts/telegram scripts/lib/test-fleet-runtime.py scripts/telegram/chief-route.test.ts
+eight=(bun:scripts/telegram scripts/lib/test-fleet-runtime.py scripts/telegram/chief-route.test.ts
     bun:scripts/config-ui package:scripts/jira scripts/handover/chief-kit/test-chief-wait-stream.py
-    scripts/hooks/run-hook-with-bash.test.mjs package:marketplace/plugins/himmel-bus scripts/handover/chief-kit/test-owed-events.py)
-parts "${nine[@]}"
+    scripts/hooks/run-hook-with-bash.test.mjs scripts/handover/chief-kit/test-owed-events.py)
+parts "${eight[@]}"
 labels='["others 1/6","others 2/6","others 3/6","others 4/6","others 5/6","others 6/6"]'
-if [[ "$got" == *" parts=$labels "* ]]; then pass "six runners fit the nine entries"; else fail "wrong split: $got"; fi
+if [[ "$got" == *" parts=$labels "* ]]; then pass "six runners fit the eight entries"; else fail "wrong split: $got"; fi
 : > "$fx/all"
 for k in 1 2 3 4 5 6; do
     if bash "$here/pick-parts.sh" --others "$k/6" "$fx/picked" > "$fx/part" &&
@@ -36,7 +36,7 @@ for k in 1 2 3 4 5 6; do
     cat "$fx/part" >> "$fx/all"
 done
 if diff -u <(sort "$fx/picked") <(sort "$fx/all"); then pass "every entry runs exactly once"; else fail "lost or repeated entries"; fi
-CI_MAX_SHARDS=2 parts "${nine[@]}"
+CI_MAX_SHARDS=2 parts "${eight[@]}"
 if [[ "$got" == *' parts=["others 1/2","others 2/2"] '* ]]; then pass "the runner cap wins"; else fail "ignored cap: $got"; fi
 parts test-{1..12}.py
 if [[ "$got" == *' parts=["others 1/1"] '* ]]; then pass "twelve unlisted tests fit"; else fail "too many parts: $got"; fi
@@ -120,7 +120,7 @@ got=$(left_to_floor)
 is "and starts the one itself that no part runs" 'scripts/hooks/test-hook-rewrite-integrity.sh '
 if [ "$(job tests | sed -n 's/^    if: //p')" = "\${{ always() }}" ]; then pass "the job tests always runs: GitHub takes a skipped check for a passed one"; else fail "the job tests can be skipped, and GitHub takes that for passed"; fi
 gate=$(job tests | sed -n 's/^          \(\[ .*\)$/\1/p')
-verdict() { PICK=$1 PART=$2 PARTS=$3 GO=${4:-skipped} MODULES=${5:-} ARCH=${6:-skipped} PACKAGE=${7:-} PROGRAM=${8:-skipped} DIGESTS=${9:-} bash -e -c "$gate"; }
+verdict() { PICK=$1 PART=$2 PARTS=$3 GO=${4:-skipped} MODULES=${5:-} ARCH=${6:-skipped} PACKAGE=${7:-} PROGRAM=${8:-skipped} DIGESTS=${9:-} LINT=${10:-skipped} LINT_TOOLS=${11:-} bash -e -c "$gate"; }
 if verdict success success '["1/1"]' && verdict success skipped '[]' && verdict success skipped '[]' success core; then pass "the job tests is green when all parts are, or nothing is picked"; else fail "the job tests is red without a reason"; fi
 for bad in 'failure skipped []' 'cancelled skipped []' 'success failure ["1/1"]' 'success cancelled ["1/1"]' 'success skipped ["1/1"]' 'success skipped [] failure core' 'success skipped [] cancelled core' 'success skipped [] skipped core'; do
     read -r a b c d e <<< "$bad"
@@ -134,6 +134,13 @@ if verdict success skipped '[]' skipped '' skipped '' success true; then pass "t
 for program in failure cancelled skipped; do
     if verdict success skipped '[]' skipped '' skipped '' "$program" true; then fail "the job tests is green with a $program program job"; else pass "the job tests is red with a $program program job"; fi
 done
+if verdict success skipped '[]' skipped '' skipped '' skipped '' success true; then pass "the job tests is green when the whole lint is"; else fail "the job tests is red with a green whole lint"; fi
+for lint in failure cancelled skipped; do
+    if verdict success skipped '[]' skipped '' skipped '' skipped '' "$lint" true; then fail "the job tests is green with a $lint whole lint"; else pass "the job tests is red with a $lint whole lint"; fi
+done
+# shellcheck disable=SC2016
+case "$(job tests)" in *'LINT: ${{ needs.whole-lint.result }}'*'LINT_TOOLS: ${{ needs.pick.outputs.lint-tools }}'*) pass "the job tests reads the whole lint" ;; *) fail "the job tests does not read the whole lint" ;; esac
+case "$(job whole-lint)" in *"if: \${{ needs.pick.outputs.lint-tools == 'true' }}"*'uses: ./.github/workflows/lint-results.yml'*) pass "a raised lint program starts the whole lint" ;; *) fail "a raised lint program does not start the whole lint" ;; esac
 # shellcheck disable=SC2016
 case "$(job tests)" in *'PROGRAM: ${{ needs.program.result }}'*'DIGESTS: ${{ needs.pick.outputs.program }}'*) pass "the job tests reads the program job" ;; *) fail "the job tests does not read the program job" ;; esac
 case "$(job program)" in *'os: [ubuntu-24.04, macos-latest]'*'bash scripts/ci/check-phase-program.sh build origin/main'*) pass "the program is built on two kinds of machine" ;; *) fail "the program is not built on two kinds of machine" ;; esac
@@ -162,6 +169,7 @@ done
 for path in docs/packaging/aur/note.md scripts/release/build-tarball.sh.md; do
     got=$(arch "$path"); is "a change to $path does not" ''
 done
+got=$(arch .pre-commit-config.yaml); is "a raised ShellCheck asks for the whole lint" 'lint-tools=true'
 got=$(arch docs/a.md staging); is "a pull request to another branch than main starts the program job" 'program=true'
 echo 'exit 1' > "$fx/step/scripts/ci/check-phase-program.sh"
 got=$(arch docs/a.md); is "a pull request to main is not asked whether its branch names the same program" ''

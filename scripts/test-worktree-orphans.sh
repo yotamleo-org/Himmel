@@ -49,8 +49,8 @@ TMP_ROOT=$(mktemp -d "${TMPDIR:-/tmp}/himmel-wt-orphans.XXXXXX") || exit 1
 TMP_ROOT=$(canon_path "$TMP_ROOT") || { echo "setup: canon_path failed" >&2; exit 1; }
 cd "$TMP_ROOT" || exit 1
 export HOME="$TMP_ROOT/home" TMPDIR="$TMP_ROOT"
-export HIMMEL_WORKTREE_LOG_DIR="$TMP_ROOT/wtlogs" FRG_CHECK_HOME=1
-mkdir -p "$HOME"
+export HIMMEL_WORKTREE_LOG_DIR="$TMP_ROOT/wtlogs" FRG_CHECK_HOME=1 HIMMEL_TMP_ROOT="$TMP_ROOT/scratch"
+mkdir -p "$HOME" "$HIMMEL_TMP_ROOT"
 unset T3CODE_HOME T3_USERDATA CLAUDE_CONFIG_DIR HIMMEL_INSTALLED_PLUGINS_JSON
 case "$(canon_path "$HOME")" in "$TMP_ROOT"/*) ;; *) echo "setup: HOME is not under the fixture root" >&2; exit 1 ;; esac
 
@@ -461,6 +461,69 @@ expect "10b: the flag is refused with --only" "$out" grepq "$out" -F -- "--merge
 out=$(run_wt prune --merged-idle-hours soon)
 expect "10b: a value that is no number is refused" "$out" grepq "$out" -F -- "--merged-idle-hours: needs whole hours"
 
+echo "CASE 10c: a folder that plainly stays costs no git call of its own"
+COUNT_BIN="$TMP_ROOT/count-bin"; GIT_CALLS="$TMP_ROOT/git-calls"
+mkdir -p "$COUNT_BIN" "$TMP_ROOT/plain"
+cat > "$COUNT_BIN/git" <<STUB
+#!/bin/sh
+echo x >> "$GIT_CALLS"
+exec "$(command -v git)" "\$@"
+STUB
+cat > "$COUNT_BIN/sleep" <<STUB
+#!/bin/sh
+echo "\$1" >> "$TMP_ROOT/pauses"
+STUB
+chmod +x "$COUNT_BIN/git" "$COUNT_BIN/sleep"
+git_calls() {
+    : > "$GIT_CALLS"
+    out=$(RACE_PATH="$COUNT_BIN" WORKTREE_ORPHAN_HOURS=6 run_wt prune --dry-run --no-accounting --merged-idle-hours 24)
+    wc -l < "$GIT_CALLS"
+}
+would_go() { grep -oE 'would (prune|reclaim) .*' <<<"$1" | sort; }
+calls_few=$(git_calls)
+for n in 1 2 3 4; do
+    mk_wt "fresh$n" "feat/fresh$n" 1 > /dev/null || exit 1
+    mk_wt "busy$n" "open/busy$n" 1 > /dev/null || exit 1
+    mk_wt "young$n" "wip/young$n" 1 > /dev/null || exit 1
+    git -C "$REPO" worktree add -q "$TMP_ROOT/plain/p$n" -b "wip/plain$n" || exit 1
+done
+calls_many=$(git_calls)
+out=$(WORKTREE_ORPHAN_HOURS=6 run_wt prune --dry-run --no-accounting --merged-idle-hours 24)
+expect "10c: git was counted" "$out" test "$calls_few" -gt 0
+expect "10c: 16 more folders that stay, no more git calls ($calls_few, then $calls_many)" "$out" test "$calls_many" -le "$calls_few"
+expect "10c: a fresh merged one still says why it stays" "$out" grepq "$out" -F "KEEP clean-garden: feat/fresh3 ($WT_HOME/fresh3): merged, but it had git activity within 24 hours"
+full=$(WORKTREE_ORPHAN_HOURS=6 run_wt prune --dry-run --no-accounting --merged-idle-hours 24 --verbose)
+expect "10c: the folder-by-folder look names the same folders to remove" "$out" test "$(would_go "$out")" = "$(would_go "$full")"
+: > "$TMP_ROOT/pauses"
+out=$(RACE_PATH="$COUNT_BIN" WORKTREE_ORPHAN_HOURS=6 run_wt prune --dry-run --no-accounting --merged-idle-hours 24 --pause 7)
+looked=$(grep -cx 7 "$TMP_ROOT/pauses")
+trees=$(git -C "$REPO" worktree list | wc -l)
+expect "10c: --pause waits before the closer looks, not before the 16 folders that plainly stay ($looked of $trees)" "$out" test "$looked" -gt 0 -a "$looked" -le $((trees - 17))
+expect "10c: a project that gets the clean-up gets its look ahead too" "" grep -qx "  scripts/lib/worktree-lookahead.py" "$SCRIPT_DIR/adopt.sh"
+if [ "$(uname -s)" = Linux ]; then
+    SLOW_BIN="$TMP_ROOT/slow-bin"; mkdir -p "$SLOW_BIN"
+    cat > "$SLOW_BIN/sleep" <<STUB
+#!/bin/sh
+: > "$TMP_ROOT/pausing"
+while [ ! -e "$TMP_ROOT/entered" ]; do /bin/sleep 0.1; done
+STUB
+    chmod +x "$SLOW_BIN/sleep"
+    (
+        RACE_PATH="$SLOW_BIN" run_wt prune --dry-run --no-accounting --pause 1 > "$TMP_ROOT/entered.log" 2>&1 & p=$!
+        while [ ! -e "$TMP_ROOT/pausing" ] && kill -0 "$p" 2>/dev/null; do sleep 0.1; done
+        cd "$WT_HOME/fresh1" || echo "could not enter"; : > "$TMP_ROOT/entered"
+        wait "$p"
+    )
+    out=$(cat "$TMP_ROOT/entered.log")
+    expect "10c: a folder that a parent process enters during the run stays" "$out" grepq "$out" -F "KEEP clean-garden: feat/fresh1 ($WT_HOME/fresh1): the caller's own working directory, or one of its parent processes"
+    expect "10c: another merged one goes in that run" "$out" grepq "$out" -F "would prune feat/fresh2"
+fi
+out=$(run_wt prune --pause soon)
+expect "10c: --pause wants a number" "$out" grepq "$out" -F -- "--pause: needs whole seconds"
+for n in 1 2 3 4; do
+    for w in "$WT_HOME/fresh$n" "$WT_HOME/busy$n" "$WT_HOME/young$n" "$TMP_ROOT/plain/p$n"; do git -C "$REPO" worktree remove --force "$w" || exit 1; done
+done
+
 echo "CASE 11: a prune stopped by its time bound stops between trees and keeps unvisited stuck rows"
 STUCK_TSV="$REPO/.git/sweep-health/stuck.tsv"
 mkdir -p "$(dirname "$STUCK_TSV")"
@@ -647,6 +710,9 @@ printf 's-land\n' > "$R14/s-land.txt"
 out=$(run14 --include-landed)
 expect "14712: a landed tree no T3 thread names stays" "$out" is_dir "$T14_LAND"
 expect "14712: and the reason is named" "$out" grepq "$out" -E "s-land.*no finished T3 thread names it"
+out=$(run14)
+expect "14712: the reason is named too for a quiet tree with commits on no remote" "$out" grepq "$out" -E "s-land.*no finished T3 thread names it"
+expect "14712: and the tree stays on the list of stuck ones" "$out" grep -q "/s-land	.*no finished T3 thread names it" "$R14/.git/sweep-health/stuck.tsv"
 RP=$(mk_fix_repo repoPacket) || exit 1
 printf 'review-packet.md\nown-notes.txt\n' >> "$RP/.git/info/exclude"
 WT_PK=$(mkw "$RP" pk feat/pk 1) || exit 1
@@ -1491,6 +1557,53 @@ for mode in fleet only; do
     expect "11433v $mode: one WARN names the code" "$out" test "$(grep -c "WARN clean-garden: the lock tool exited 71" <<<"$out")" = 1
     expect_not "11433v $mode: no other prune is claimed" "$out" grepq "$out" -F "another prune"
 done
+
+echo "CASE 18: a tree in the scratch folder goes after a day without use, unless something in it is only there"
+R18=$(mk_fix_repo repo18) || exit 1
+S18="$HIMMEL_TMP_ROOT/t18"
+age_18() {
+    local gd
+    gd=$(git -C "$1" rev-parse --absolute-git-dir) || exit 1
+    touch -t "$ts_25h" "$1" "$gd/index" "$gd/HEAD" "$gd/logs/HEAD" || exit 1
+}
+S18_DET=$(mkw_detached "$R18" det "$S18/det") || exit 1
+S18_LOG=$(mkw_detached "$R18" log "$S18/log") || exit 1
+S18_NEW=$(mkw_detached "$R18" new "$S18/new") || exit 1
+S18_OUT=$(mkw_detached "$R18" out "$TMP_ROOT/elsewhere18/out") || exit 1
+S18_MAIN=$(mkw "$R18" onmain s18/onmain 0 "$S18/onmain") || exit 1
+S18_PUSHED=$(mkw "$R18" pushed s18/pushed 1 "$S18/pushed") || exit 1
+S18_LOCAL=$(mkw "$R18" local s18/local 1 "$S18/local") || exit 1
+S18_DIRTY=$(mkw "$R18" dirty s18/dirty 1 "$S18/dirty") || exit 1
+S18_PR=$(mkw "$R18" pr open/s18-pr 1 "$S18/pr") || exit 1
+S18_LOCK=$(mkw "$R18" lock s18/lock 1 "$S18/lock") || exit 1
+S18_T3=$(mkw "$R18" t3 s18/t3 1 "$S18/t3") || exit 1
+for b in s18/pushed s18/dirty open/s18-pr s18/lock s18/t3; do push_to "$R18" "$b"; done
+git -C "$R18" fetch -q origin || exit 1
+printf 'x\n' > "$S18_DIRTY/notes.txt"
+git -C "$R18" worktree lock --reason "by hand" "$S18_LOCK" || exit 1
+t3_table "$TMP_ROOT/t3s18/userdata" "$S18_T3" || exit 1
+for t in "$S18_DET" "$S18_LOG" "$S18_OUT" "$S18_MAIN" "$S18_PUSHED" "$S18_LOCAL" "$S18_DIRTY" "$S18_PR" "$S18_LOCK" "$S18_T3"; do age_18 "$t"; done
+S18_GD=$(git -C "$S18_LOG" rev-parse --absolute-git-dir) || exit 1
+awk -F'\t' -v OFS='\t' -v old="$(($(date +%s) - 90000))" '{ n = split($1, a, " "); a[n - 1] = old; $1 = a[1]; for (i = 2; i <= n; i++) $1 = $1 " " a[i]; print }' "$S18_GD/logs/HEAD" > "$TMP_ROOT/log18" || exit 1
+cat "$TMP_ROOT/log18" > "$S18_GD/logs/HEAD" || exit 1
+S18_TIP=$(git -C "$R18" rev-parse s18/pushed)
+out=$(T3CODE_HOME="$TMP_ROOT/t3s18" RUN_REPO="$R18" run_wt prune --dry-run)
+expect_not "18: a prune without --merged-idle-hours leaves them alone" "$out" grepq "$out" -E "DRY clean-garden: would reclaim"
+out=$(T3CODE_HOME="$TMP_ROOT/t3s18" RUN_REPO="$R18" run_wt prune --dry-run --merged-idle-hours 48)
+expect_not "18: 25 hours are not enough when 48 are asked for" "$out" grepq "$out" -E "DRY clean-garden: would reclaim"
+out=$(T3CODE_HOME="$TMP_ROOT/t3s18" RUN_REPO="$R18" run_wt prune --merged-idle-hours 1)
+expect "18: a detached tree with its tip on main goes" "$out" is_gone "$S18_DET"
+expect "18: a log file that only git's maintenance wrote again is no use" "$out" is_gone "$S18_LOG"
+expect "18: a tree whose branch is on main goes" "$out" is_gone "$S18_MAIN"
+expect "18: a tree whose branch is pushed goes" "$out" is_gone "$S18_PUSHED"
+expect "18: both branches stay" "$out" test "$(git -C "$R18" for-each-ref --format=x refs/heads/s18/onmain refs/heads/s18/pushed | grep -c x):$(git -C "$R18" rev-parse s18/pushed)" = "2:$S18_TIP"
+expect "18: a tree used within the day stays" "$out" is_dir "$S18_NEW"
+expect "18: a tree in any other folder stays" "$out" is_dir "$S18_OUT"
+expect "18: a tree with a commit that is only here stays" "$out" is_dir "$S18_LOCAL"
+expect "18: a tree with a new file stays" "$out" is_file "$S18_DIRTY/notes.txt"
+expect "18: a tree with an open pull request stays" "$out" is_dir "$S18_PR"
+expect "18: a locked tree stays" "$out" is_dir "$S18_LOCK"
+expect "18: a tree of an open T3 thread stays" "$out" is_dir "$S18_T3"
 
 expect_not "17: portability: suite uses portable touch -t instead of GNU relative timestamps" "" grep -qE 'touch[[:space:]]+-d' "$SCRIPT_DIR/test-worktree-orphans.sh"
 echo

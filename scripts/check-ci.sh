@@ -175,7 +175,7 @@ _quota_report() {
 _check_ci_exit() {
     [ "${1:-0}" -ne 2 ] || _quota_report
     [ -n "${CHECK_CI_REFUSED:-}" ] || return 0
-    if [ -n "$CHECK_CI_REFUSED_OUTER" ] && [ -s "$CHECK_CI_REFUSED" ]; then cat "$CHECK_CI_REFUSED" >> "$CHECK_CI_REFUSED_OUTER" 2>/dev/null; fi  # read-sink-ok: our own mktemp refused file; swallow-ok: an unwritable outer file loses only the caller's extra row
+    if [ -n "$CHECK_CI_REFUSED_OUTER" ] && [ -s "$CHECK_CI_REFUSED" ]; then cat "$CHECK_CI_REFUSED" >> "$CHECK_CI_REFUSED_OUTER" 2>/dev/null; fi  # read-sink-ok: our own mktemp refused file
     rm -f "$CHECK_CI_REFUSED"
     return 0
 }

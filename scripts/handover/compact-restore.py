@@ -61,8 +61,8 @@ def run_hop(args, end):
     try:
         r = subprocess.run([sys.executable, "-I", HOP_BRIEF] + args + ["--deadline", "%.1f" % left],
                            capture_output=True, text=True, timeout=left + 1)
-    except subprocess.TimeoutExpired:
-        raise Refused("deadline")
+    except subprocess.TimeoutExpired as err:
+        raise Refused("deadline") from err
     if r.returncode == 4:
         raise Refused("deadline")
     return r.returncode
@@ -80,8 +80,8 @@ def restore(doc, hook, end, gate):
     try:
         transcript = hook.get("transcript_path") or ""
         upto = rows_on_disk(transcript)
-    except (OSError, TypeError):
-        raise Refused("pack", state)
+    except (OSError, TypeError) as err:
+        raise Refused("pack", state) from err
     if time.monotonic() >= end:
         raise Refused("deadline", state)
     if not contract or not want or not os.path.isfile(contract):
@@ -124,8 +124,8 @@ def restore(doc, hook, end, gate):
                   "> Below is your contract as launched (sha256 %s), unchanged but for long lines folded with ↪." % want]
         try:
             text = hb.fold_and_cap("\n".join(banner) + "\n" + contract_text)
-        except hb.Stop:
-            raise Refused("cap", state)
+        except hb.Stop as err:
+            raise Refused("cap", state) from err
         if time.monotonic() >= end:
             raise Refused("deadline", state)
         hb.write_private(copy, text)
@@ -133,7 +133,7 @@ def restore(doc, hook, end, gate):
         for p in (pack, copy):
             if os.path.exists(p):
                 os.unlink(p)
-        raise Refused(e.args[0] if isinstance(e, Refused) else "pack", state)
+        raise Refused(e.args[0] if isinstance(e, Refused) else "pack", state) from e
     lines = ["HIMMEL-RESTORE v1 n=%d%s" % (n, " unresolved" if unresolved else ""),
              "contract: %s" % copy,
              "pack: %s" % pack]

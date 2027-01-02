@@ -40,7 +40,7 @@ while [ "$#" -gt 0 ]; do
         --judge)   shift; SCOPE_JUDGE="${1:-}"
                    case "$SCOPE_JUDGE" in ''|*[!0-9]*) usage >&2; exit 2 ;; esac ;;
         --session) shift; SCOPE_SESSION="${1:-}"
-                   printf '%s\n' "$SCOPE_SESSION" | grep -qE '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' || { usage >&2; exit 2; } ;;
+                   grep -qE '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' <<< "$SCOPE_SESSION" || { usage >&2; exit 2; } ;;
         *) usage >&2; exit 2 ;;
     esac
     shift
@@ -276,7 +276,7 @@ census_darwin_raw() {
     printf '%s\n' "$psout" | tr ' ' '\n' | grep -E "$ENV_GREP" | sed 's/^[^=]*=/@@env /'
 }
 census() {
-    local proc="${TMP_REAP_PROC:-/proc}" me="${TMP_REAP_UID:-$(id -u)}" raw same other det o st
+    local proc="${TMP_REAP_PROC:-/proc}" me="${TMP_REAP_UID:-$(id -u)}" raw same other det o st fl
     if [ "$DARWIN" = 1 ]; then
         raw="$(census_darwin_raw)" || exit 2
         census_finish "$raw"
@@ -297,6 +297,8 @@ census() {
                 [ -d "$p" ] || continue
                 st="$(cat "$p/stat" 2>/dev/null)"; st="${st##*) }"
                 case "$st" in ("Z "*) continue ;; esac
+                read -r _ _ _ _ _ _ fl _ <<< "$st"
+                case "$fl" in (''|*[!0-9]*) ;; (*) [ $((fl & 4)) -eq 0 ] || continue ;; esac
                 o="$(owner "$p")"
                 [ -n "$o" ] || [ -d "$p" ] || continue
                 case "$o" in (''|*[!0-9]*) o="$me" ;; esac
@@ -566,7 +568,7 @@ if [ -d "$CLAUDE_ROOT" ]; then
     for d in "$CLAUDE_ROOT"/-*/*; do
         [ -d "$d" ] || continue
         id="${d##*/}"
-        printf '%s\n' "$id" | grep -qE '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' || continue
+        grep -qE '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' <<< "$id" || continue
         [ "$SCOPED" = 0 ] || [ "$id" = "$SCOPE_SESSION" ] || continue
         live=0
         if session_live "$id"; then live=1; elif session_unread "$id" "$d"; then live=3; fi

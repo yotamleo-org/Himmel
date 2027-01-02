@@ -126,7 +126,7 @@ ws_fleet() {
 }
 ws_tick() {
     tick_line "N1:FRESH" "ok"
-    sed -i "s/ denials=none/ busedge=MISSING:N1${1:+ wakerstate=$1} denials=none/" "$STUB/tick.line"  # gnu-ok: Linux-only kit
+    sed -i "s/ denials=none/${1:+ wakerstate=$1} denials=none/" "$STUB/tick.line"  # gnu-ok: Linux-only kit
 }
 ws_pages() { cat "$STUB/pages" 2>/dev/null | grep -c . || true; }  # pipefail-ok: none set; a missing file counts 0
 ws_bullets() { grep -c '^- [0-9:]* WORKER-SILENT N1 signal=capped-waker' "$WD" 2>/dev/null || true; }
@@ -137,7 +137,7 @@ tl_line() {
     CHIEF_WAIT_INTERVAL=3600 start "$inbox" "$WORK/tl.out" "$@"
     while [ $((SECONDS - t0)) -lt "$HANG_SEC" ] && ! grep -q . "$inbox.wait.ticklog" 2>/dev/null; do sleep 0.1; done
     stop_waiter "$WPID"
-    head -n 1 "$inbox.wait.ticklog" 2>/dev/null || true  # swallow-ok: no log file is the RED reading, shown by the row's check
+    head -n 1 "$inbox.wait.ticklog" 2>/dev/null || true
 }
 TL_RE='^start=[0-9]+ wall=[0-9]+\.[0-9]+ cpu=[0-9]+\.[0-9]+ rc=%s timedout=%s$'
 tl_match() {

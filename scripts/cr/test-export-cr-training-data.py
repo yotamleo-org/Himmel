@@ -6,7 +6,6 @@ import importlib.util
 import io
 import json
 import os
-import re
 import shlex
 import shutil
 import subprocess
@@ -436,7 +435,7 @@ class TestExportCrTrainingData(unittest.TestCase):
                 out_dir = os.path.join(self.root, f"private-claims-out-{scan}")
                 remote_artifacts = []
 
-                def scan_staging(directory):
+                def scan_staging(directory, remote_artifacts=remote_artifacts):
                     for filename in os.listdir(directory):
                         with open(os.path.join(directory, filename), encoding="utf-8") as fh:
                             remote_artifacts.append(fh.read())
@@ -814,6 +813,10 @@ class TestExportCrTrainingData(unittest.TestCase):
         self.assertEqual(self.mod.batch_resolve_commits(self.repo, ["HEAD"]).get("HEAD"), head)
         with self.assertRaises(self.mod.ExportError):
             self.mod.batch_resolve_commits(os.path.join(self.root, "no-such-repo"), ["HEAD"])
+        short = subprocess.CompletedProcess([], 0, stdout=f"{head} commit\n", stderr="")
+        with mock.patch.object(self.mod.subprocess, "run", return_value=short), \
+                self.assertRaisesRegex(self.mod.ExportError, "answered 1 of 2 names"):
+            self.mod.batch_resolve_commits(self.repo, ["HEAD", "main"])
 
 
     def _write_ledger(self, name, rows):

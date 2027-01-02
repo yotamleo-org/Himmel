@@ -68,13 +68,22 @@ Checks:
                 It reads one line at a time: a function or builtin called in
                 `$( )`, a `( )` group and `local LC_ALL=` are not seen, and
                 the inner lines of a quoted text over several lines are.
-  [prim-tmpdir] `mktemp -d` in a non-test script: use `tmpdir` from scripts/lib/prim.sh.
-  [prim-lock]   a `mkdir` lock directory or a raw `flock`: use `with_lock`.
-  [prim-atomic] `mv` of a tmp variable into place or `sed -i`: use `atomic_write`.
-  [prim-canon]  `readlink -f` / `realpath`: use `canon_path`.
-                The four [prim-*] tags skip test-* files, tests/ and fixtures/ paths and
-                prim.sh / canon-path.sh themselves; exempt a line (or the one above) with
-                `# prim-ok: <reason>`.
+  [prim-tmpdir] a `mktemp -d` that breaks on Linux or on a Mac, in a non-test script:
+                `--suffix`, `-p`, `-u` and long options, text after the X's, fewer than
+                three X's, two patterns, a folder after `-t`. A plain folder with a
+                name pattern (`mktemp -d "$dir/x.XXXXXX"`) is fine.
+  [prim-lock]   `flock` in a script that neither asks whether it is there nor says it
+                is for Linux only (a Mac has none): use `with_lock` or `himmel_flock`
+                from scripts/lib/flock.sh.
+  [prim-atomic] a `mv` into place from a temporary file that lies in TMPDIR (another
+                disk copies it, and a reader can see half) or whose name two runs
+                share, and `sed -i ''`: use `atomic_write`, or make the file with
+                `mktemp "$file.XXXXXX"`.
+  [prim-canon]  `readlink -f` or `realpath` whose failure nobody looks at, in a script
+                for both systems: a Mac refuses a missing path and every option but
+                `-q`. Use `canon_path`, or handle the failure.
+                The four [prim-*] tags skip test-* files, tests/, fixtures/ and testdata/
+                paths and prim.sh / canon-path.sh themselves. No comment quiets them.
   [octal-arith] a variable assigned from `date +%m|%d|%H|%M|%S|%j|%U|%V|%W`
                 (or a `cut` of such a value) that later appears inside
                 $(( )), (( )) or `let` without 10# normalization — a leading
@@ -127,9 +136,7 @@ ECHO_FLAG='(^|[^[:alnum:]_-])echo[[:space:]]+-[A-Za-z]*[en][A-Za-z]*'
 LANG_FORK='^\$\([[:space:]]*([^()|]*[;&{][[:space:]]*)?([A-Za-z_][A-Za-z0-9_]*=[^[:space:];|&()]*[[:space:]]+)*(LC_[A-Z]+|LANG)=[^[:space:];|&()]*[[:space:]]+[^()|;&[:space:]][^()|]*(\|\||&&|;|[<>][^()|]*(\)|$))'
 
 PRIM_TMPDIR='(^|[^[:alnum:]_-])mktemp[[:space:]]+(-[A-Za-z]*d|-[A-Za-z]+[[:space:]]+-d)'
-PRIM_LOCK='(^|[^[:alnum:]_-])mkdir[[:space:]]+["'"'"']?[^-"'"'"'|;&[:space:]][^|;&[:space:]]*[Ll][Oo][Cc][Kk]|(^|[^[:alnum:]_./-])flock[[:space:]]'
-PRIM_ATOMIC='(^|[^[:alnum:]_-])(mv[[:space:]]+(-[A-Za-z]+[[:space:]]+)*["'"'"']?\$[{]?[A-Za-z_]*([Tt][Mm][Pp]|[Tt][Ee][Mm][Pp])|sed[[:space:]]+-i)'
-PRIM_CANON='(^|[^[:alnum:]_-])(readlink[[:space:]]+-f|realpath)([[:space:]]|$)'
+PLAIN_TMPDIR='(^|[^[:alnum:]_-])mktemp([[:space:]]+-[dqt]+)+[[:space:]]+("[^"]*"|'"'"'[^'"'"']*'"'"'|[^][:space:]"'"'"';|&()<>])*("[^"]*XXX+\\?"|'"'"'[^'"'"']*XXX+'"'"'|XXX+)([[:space:]]*[0-9]*[<>]+&?[[:space:]]*("[^"]*"|[^[:space:]"<>;|&()]+))*(["'"'"']([[:space:];|&<>)`]|$)|'\`'([[:space:];|&<>)"'"'"']|$)|[[:space:]]+#|[[:space:]]*([;|)]|&([^>]|$)|$))'
 PRIM_PROBE='(^|[^[:alnum:]_./-])(command[[:space:]]+-v|type|which)[[:space:]]+(flock|realpath|mktemp)($|[[:space:];&|()<>])'
 
 STAGED=0
@@ -304,8 +311,7 @@ if [ -z "$FILES$STAGED_FILES$WITH_SOURCES" ] && [ "$WRITE_BASELINE" -eq 0 ]; the
 fi
 
 export REGEX_CLASS_CMD PCRE_CLASS MKTEMP_NOARG BASH32 GNU_FLAG_PAT GNU_SHEBANG_BASH_PAT ECHO_FLAG LANG_FORK
-export PRIM_TMPDIR PRIM_ATOMIC PRIM_CANON PRIM_PROBE
-export PRIM_LOCK
+export PRIM_TMPDIR PLAIN_TMPDIR PRIM_PROBE
 export COPIED_PROGRAM
 python3 -I "$LINT_DIR/shell-lint-batch.py" "${_root:-}" "$BASELINE" "$WRITE_BASELINE" "$HAVE_SHELLCHECK" "$EXPLICIT" "${WITH_SOURCES:+$CHANGED}" \
     <<< "$FILES" 3<<< "$BASE_TEXT" 4<<< "$STAGED_FILES" || exit "$?"

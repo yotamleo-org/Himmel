@@ -47,7 +47,7 @@ fleet_lock_slug_for_root() {
     "$_fls_root"/*) _fls_p="${_fls_p#"$_fls_root"/}" ;;
   esac
   _fls_p="$(printf '%s' "$_fls_p" | sed 's#/#__#g')"
-  printf '%s' "$_fls_p" | tr -c 'A-Za-z0-9_-' '-'
+  printf '%s' "$_fls_p" | LC_ALL=C tr -c 'A-Za-z0-9_-' '-'
 }
 
 fleet_lock_dir_for_doc() {

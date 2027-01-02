@@ -99,15 +99,15 @@ rc="$(run up 1)"; if [ "$rc" -eq 0 ] && [ "$(creates)" -eq 1 ]; then ok "up 1 cr
 rc="$(run up)";   if [ "$rc" -eq 0 ] && [ "$(creates)" -eq 1 ]; then ok "up defaults to 1"; else bad "up default: rc=$rc creates=$(creates)"; fi
 unset GCP_RUNNERS_IMAGE_FAMILY GCP_RUNNERS_IMAGE_PROJECT
 rc="$(run up)"
-if [ "$rc" -eq 0 ] && grep 'instances create' "$STUB_LOG" | grep -qF -- '--image-family=himmel-ci-runner --image-project=himmel-ci '; then ok "a default up boots the baked himmel-ci-runner image of the pool project"; else bad "default image: rc=$rc $(grep -o -- '--image-[a-z]*=[^ ]*' "$STUB_LOG" | tr '\n' ' ')"; fi
+if [ "$rc" -eq 0 ] && grep -qF -- '--image-family=himmel-ci-runner --image-project=himmel-ci ' < <(grep 'instances create' "$STUB_LOG"); then ok "a default up boots the baked himmel-ci-runner image of the pool project"; else bad "default image: rc=$rc $(grep -o -- '--image-[a-z]*=[^ ]*' "$STUB_LOG" | tr '\n' ' ')"; fi
 if grep -qF 'compute images describe-from-family himmel-ci-runner --project=himmel-ci ' "$STUB_LOG"; then ok "a default up probes the himmel-ci-runner family of the pool project"; else bad "no image family probe"; fi
 export STUB_FAIL=noimage
 rc="$(run up)"
-if [ "$rc" -eq 0 ] && grep 'instances create' "$STUB_LOG" | grep -qF -- '--image-family=ubuntu-2404-lts-amd64 --image-project=ubuntu-os-cloud ' && grep -q 'gcp-image.sh bake' "$T/out"; then ok "with no baked image, up warns and boots stock ubuntu"; else bad "fallback: rc=$rc $(grep -o -- '--image-[a-z]*=[^ ]*' "$STUB_LOG" | tr '\n' ' ')"; fi
+if [ "$rc" -eq 0 ] && grep -qF -- '--image-family=ubuntu-2404-lts-amd64 --image-project=ubuntu-os-cloud ' < <(grep 'instances create' "$STUB_LOG") && grep -q 'gcp-image.sh bake' "$T/out"; then ok "with no baked image, up warns and boots stock ubuntu"; else bad "fallback: rc=$rc $(grep -o -- '--image-[a-z]*=[^ ]*' "$STUB_LOG" | tr '\n' ' ')"; fi
 for o in 'FAMILY my-fam my-fam himmel-ci' 'PROJECT my-proj himmel-ci-runner my-proj'; do
     read -r key val fam proj <<< "$o"
     rc="$(export "GCP_RUNNERS_IMAGE_${key}=$val"; run up)"
-    if [ "$rc" -eq 0 ] && grep 'instances create' "$STUB_LOG" | grep -qF -- "--image-family=$fam --image-project=$proj " && ! grep -q 'describe-from-family' "$STUB_LOG"; then ok "an explicit GCP_RUNNERS_IMAGE_$key is honored with no probe or fallback"; else bad "override $key: rc=$rc $(grep -o -- '--image-[a-z]*=[^ ]*' "$STUB_LOG" | tr '\n' ' ')"; fi
+    if [ "$rc" -eq 0 ] && grep -qF -- "--image-family=$fam --image-project=$proj " < <(grep 'instances create' "$STUB_LOG") && ! grep -q 'describe-from-family' "$STUB_LOG"; then ok "an explicit GCP_RUNNERS_IMAGE_$key is honored with no probe or fallback"; else bad "override $key: rc=$rc $(grep -o -- '--image-[a-z]*=[^ ]*' "$STUB_LOG" | tr '\n' ' ')"; fi
 done
 unset STUB_FAIL
 
@@ -122,11 +122,11 @@ total="$(grep -c '^GCLOUD ' "$STUB_LOG")"
 imp="$(grep '^GCLOUD ' "$STUB_LOG" | grep -c -- '--impersonate-service-account=himmel-ci-runner@himmel-ci.iam.gserviceaccount.com')"
 if [ "$total" -gt 0 ] && [ "$total" -eq "$imp" ]; then ok "all $total gcloud calls impersonate the runner SA"; else bad "impersonated $imp of $total gcloud calls"; fi
 
-if grep '^GCLOUD ' "$STUB_LOG" | grep -q 'JITCFG-abc123'; then bad "JIT config leaked into a gcloud argv"; else ok "JIT config is not in any gcloud argv"; fi
+if grep -q 'JITCFG-abc123' < <(grep '^GCLOUD ' "$STUB_LOG"); then bad "JIT config leaked into a gcloud argv"; else ok "JIT config is not in any gcloud argv"; fi
 if grep -q '^FILE jit-config <<' "$STUB_LOG" && grep -q 'JITCFG-abc123' "$STUB_LOG"; then ok "JIT config is passed as a metadata file"; else bad "JIT config metadata file missing"; fi
 if ! grep -q 'registration-token' "$STUB_LOG"; then ok "no shared registration token is requested"; else bad "registration token still requested"; fi
 n="$(grep -c 'generate-jitconfig' "$STUB_LOG")"; if [ "$n" -eq 1 ]; then ok "one JIT config per VM"; else bad "JIT configs requested: $n of 1"; fi
-if grep 'generate-jitconfig' "$STUB_LOG" | grep -qF 'labels[]=gcp' && grep 'generate-jitconfig' "$STUB_LOG" | grep -qF 'labels[]=self-hosted' && grep 'generate-jitconfig' "$STUB_LOG" | grep -q 'name=himmel-ci-'; then ok "JIT config carries the self-hosted and gcp labels and a unique name"; else bad "JIT config lacks labels / name"; fi
+if grep -qF 'labels[]=gcp' < <(grep 'generate-jitconfig' "$STUB_LOG") && grep -qF 'labels[]=self-hosted' < <(grep 'generate-jitconfig' "$STUB_LOG") && grep -q 'name=himmel-ci-' < <(grep 'generate-jitconfig' "$STUB_LOG"); then ok "JIT config carries the self-hosted and gcp labels and a unique name"; else bad "JIT config lacks labels / name"; fi
 # shellcheck disable=SC2016  # the literal startup-script line, not an expansion
 if grep -q '^FILE startup-script <<' "$STUB_LOG" && grep -q '^export ACTIONS_RUNNER_INPUT_JITCONFIG="$jit"' "$STUB_LOG" && ! grep -q -- '--jitconfig' "$STUB_LOG"; then ok "startup script hands the JIT config to run.sh through the environment, never argv"; else bad "startup script passes the JIT config on argv or not at all"; fi
 
@@ -170,7 +170,7 @@ rc="$(run up 1)"; if [ "$rc" -eq 0 ] && [ "$(creates)" -eq 0 ]; then ok "up 1 wi
 printf 'vm-a\nvm-b\n' > "$STUB_INSTANCES"
 rc="$(run down)"
 if [ "$rc" -eq 0 ] && [ "$(creates)" -eq 0 ]; then ok "down exits 0 and creates nothing"; else bad "down: rc=$rc creates=$(creates)"; fi
-if grep 'instances delete' "$STUB_LOG" | grep -q 'vm-a' && grep 'instances delete' "$STUB_LOG" | grep -q 'vm-b'; then ok "down deletes every pool VM"; else bad "down did not delete vm-a and vm-b"; fi
+if grep -q 'vm-a' < <(grep 'instances delete' "$STUB_LOG") && grep -q 'vm-b' < <(grep 'instances delete' "$STUB_LOG"); then ok "down deletes every pool VM"; else bad "down did not delete vm-a and vm-b"; fi
 if grep -q 'GH api -X DELETE repos/yotamleo-org/Himmel/actions/runners/4242' "$STUB_LOG"; then ok "down deregisters the offline gcp runner"; else bad "down did not deregister the offline runner"; fi
 
 export STUB_FAIL=list
@@ -278,14 +278,14 @@ if grep -qF 'pending=(${left[@]+"${left[@]}"})' "$SUT" && ! grep -qF 'pending=("
 
 SS="$ROOT/scripts/ci/gcp-runner-startup.sh"
 if grep -q '^chown root:root /usr/local/lib/himmel/job-started-hook.sh || exit 1$' "$SS" && grep -q '^chmod 755 /usr/local/lib/himmel/job-started-hook.sh || exit 1$' "$SS"; then ok "fork guard hook chown/chmod fail closed"; else bad "hook chown/chmod can fail silently"; fi
-if grep -q '^systemctl enable --now atd' "$SS" && ! grep '^systemctl enable --now atd' "$SS" | grep -q '|| true' && grep -q '^systemctl is-active --quiet atd || exit 1$' "$SS"; then ok "a failed atd start fails the startup"; else bad "atd start failure is swallowed"; fi
+if grep -q '^systemctl enable --now atd' "$SS" && ! grep -q '|| true' < <(grep '^systemctl enable --now atd' "$SS") && grep -q '^systemctl is-active --quiet atd || exit 1$' "$SS"; then ok "a failed atd start fails the startup"; else bad "atd start failure is swallowed"; fi
 fixture='- actions-runner-linux-x64-2.339.1.tar.gz <!-- BEGIN SHA linux-x64 -->54f810059f43463d2caf9d57fec2fc04fab8f57fd207c6d77be57ff7f07ba11f<!-- END SHA linux-x64 -->'
 fix_sha="$(sed -n 's/.*BEGIN SHA linux-x64 -->\([0-9a-f]\{64\}\)<!--.*/\1/p' <<< "$fixture")"
 pin_ver="$(sed -n 's/^RUNNER_VERSION=\([0-9.]*\)$/\1/p' "$SS")"; pin_sha="$(sed -n 's/^RUNNER_SHA256=\([0-9a-f]\{64\}\)$/\1/p' "$SS")"
 if [ "$pin_ver" = 2.339.1 ] && [ -n "$pin_sha" ] && [ "$pin_sha" = "$fix_sha" ]; then ok "startup script pins the runner version and the release's sha256"; else bad "runner pin: ver='$pin_ver' sha='$pin_sha'"; fi
 if ! grep -q 'releases/latest' "$SS"; then ok "startup script no longer resolves the latest runner release"; else bad "startup script still resolves releases/latest"; fi
 ck="$(grep -n 'sha256sum -c' "$SS" | head -1 | cut -d: -f1)"; tx="$(grep -n 'tar -xz' "$SS" | head -1 | cut -d: -f1)"
-if [ -n "$ck" ] && [ -n "$tx" ] && [ "$ck" -lt "$tx" ] && grep 'sha256sum -c' "$SS" | grep -q '|| exit 1$'; then ok "the tarball checksum is verified, fail closed, before extract"; else bad "checksum check missing or after extract (ck=$ck tx=$tx)"; fi
+if [ -n "$ck" ] && [ -n "$tx" ] && [ "$ck" -lt "$tx" ] && grep -q '|| exit 1$' < <(grep 'sha256sum -c' "$SS"); then ok "the tarball checksum is verified, fail closed, before extract"; else bad "checksum check missing or after extract (ck=$ck tx=$tx)"; fi
 
 export STUB_FAIL=subnet
 : > "$STUB_INSTANCES"
@@ -308,7 +308,7 @@ if [ "$rc" -eq 0 ] && grep -q 'instances delete vm-old ' "$STUB_LOG" && grep -q 
 if ! grep -q 'instances delete vm-fresh ' "$STUB_LOG"; then ok "reap keeps a fresh RUNNING VM"; else bad "reap deleted the fresh VM"; fi
 if grep -q 'disks delete himmel-ci-orphan --zone=us-central1-a' "$STUB_LOG"; then ok "reap deletes an unattached himmel-ci disk"; else bad "reap left the orphan disk"; fi
 if grep -q 'GH api -X DELETE repos/yotamleo-org/Himmel/actions/runners/4242' "$STUB_LOG"; then ok "reap deregisters the offline gcp runner"; else bad "reap kept the offline runner"; fi
-if grep '^GCLOUD ' "$STUB_LOG" | grep -v -q -- '--impersonate-service-account=himmel-ci-runner@'; then bad "a reap gcloud call did not impersonate the runner SA"; else ok "every reap gcloud call impersonates the runner SA"; fi
+if grep -v -q -- '--impersonate-service-account=himmel-ci-runner@' < <(grep '^GCLOUD ' "$STUB_LOG"); then bad "a reap gcloud call did not impersonate the runner SA"; else ok "every reap gcloud call impersonates the runner SA"; fi
 printf '5001 vm-fresh\n5002 vm-gone\n' > "$T/runners"
 export STUB_RUNNERS="$T/runners"; rc="$(run reap)"; unset STUB_RUNNERS
 if [ "$rc" -eq 0 ] && ! grep -q 'runners/5001' "$STUB_LOG" && grep -q 'DELETE repos/yotamleo-org/Himmel/actions/runners/5002' "$STUB_LOG"; then ok "reap keeps an offline gcp runner whose VM is still booting, deregisters one with no live VM"; else bad "reap runner/VM matching: rc=$rc"; fi
