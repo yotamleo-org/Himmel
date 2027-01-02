@@ -2,7 +2,7 @@
 import { execFileSync } from 'node:child_process';
 import { appendFileSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join, posix } from 'node:path';
-import { changedFiles, fitting, namedFiles } from './fits.mjs';
+import { newPartIn, newPartNamed } from './fits.mjs';
 import { diffFiles, workLevel } from './level.mjs';
 import { limitsOf, questionsOf } from './questions.mjs';
 
@@ -132,8 +132,8 @@ function start() {
   };
   const before = readRecord();
   const inWords = { ...before?.inWords, ...Object.fromEntries(onlyWhen.filter((q) => o[q.name]?.trim()).map((q) => [q.name, o[q.name].trim()])) };
-  const open = fitting(onlyWhen, namedFiles(o.files)).filter((q) => !inWords[q.name]);
-  if (open.length) throw new Wrong(`this ticket adds something that runs again and again or stands on its own, so answer these too, in words:\n${needed(open)}`);
+  const open = onlyWhen.filter((q) => !inWords[q.name] && newPartNamed(o.files));
+  if (open.length) throw new Wrong(`this ticket adds a part of its own, so answer these too, in words:\n${needed(open)}`);
   const alarms = (does) => questions.filter((q) => q.does === does && answers[q.name] === q.alarm);
   const stops = alarms('stop');
   const guessed = questions.filter((q) => GUESS.test(grounds[q.name]) && !stops.includes(q));
@@ -173,14 +173,14 @@ function check() {
   let open;
   try {
     files = diffFiles(o.base ?? 'origin/HEAD');
-    open = fitting(onlyWhen, changedFiles(o.base ?? 'origin/HEAD')).filter((q) => !record?.inWords?.[q.name]);
+    open = newPartIn(o.base ?? 'origin/HEAD') ? onlyWhen.filter((q) => !record?.inWords?.[q.name]) : [];
   } catch {
     throw new Wrong(`git does not know ${o.base ?? 'origin/HEAD'} here; name the main branch with --base`);
   }
   const real = workLevel({ files, raised: raisedBy(record?.answers ?? {}), limits });
   console.log(`The change is level ${real.level}: ${real.why}.`);
   if (open.length) {
-    console.error(`The finished change runs something again and again or adds a part of its own. Run "himmelctl minerva start" once more with:\n${needed(open)}`);
+    console.error(`The finished change adds a part of its own. Run "himmelctl minerva start" once more with:\n${needed(open)}`);
     return NEEDS_PLAN;
   }
   if (record && !record.missing && real.level <= Math.max(record.level, record.programSaid)) return 0;
@@ -199,7 +199,7 @@ function started() {
 function ask() {
   const list = questions.map((q) => `  --${q.name} "${q.answers.includes('assumed') ? '<seen or read>: <place>' : `${q.answers.join('|')}, <seen or read>: <place>`}"\n      ${q.words}${q.help ? `\n      (${q.help})` : ''}`);
   console.log(`The questions. Each answer says what it rests on: a file with its line, a command and what it showed, a page. A guess does not start; look it up or try it first:\n${list.join('\n')}`);
-  if (onlyWhen.length) console.log(`Asked only when it fits, answered in words (a program decides it from the files and the finished change):\n${needed(onlyWhen)}`);
+  if (onlyWhen.length) console.log(`Asked only when it fits, answered in words (a program decides it from the new files):\n${needed(onlyWhen)}`);
   return 0;
 }
 

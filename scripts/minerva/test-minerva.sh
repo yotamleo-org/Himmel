@@ -138,36 +138,29 @@ eq "check: lowered by hand with a reason stays" 0 "$(minerva check "$c" --base m
 eq "check: without a main branch it asks for it" 2 "$(minerva check "$a")"
 
 git checkout -q main
-git checkout -qb again
+git checkout -qb part
 k=$(new 'A reminder at every save')
-hook=(--lines 20 --same-time "no, read: src/a.js:1" --stays "no, read: src/a.js:1" --others "no, read: src/a.js:1" --basis "seen: src/a.js:1" --new "no, read: src/a.js:1" "${said[@]}" hooks/after-save.sh)
-four=(--often 'at each save, about 20 an hour, starts one program' --nearest 'none, looked in hooks' --leaves 'nothing' --switched-on 'on with this change')
+hook=("${small[@]:0:${#small[@]}-1}" scripts/hooks/after-save.sh)
+three=(--nearest 'none, looked in scripts/hooks' --leaves 'nothing' --switched-on 'on with this change')
 eq "a new hook: the questions that fit are asked" 2 "$(minerva start "$k" "${hook[@]}")"
-has "and it names them" '--often' "$(cat "$T/out")"
-eq "one of them left out is asked" 2 "$(minerva start "$k" "${hook[@]}" --often 'at each save')"
-eq "answered in words: goes on" 0 "$(minerva start "$k" "${hook[@]}" "${four[@]}")"
-has "the answer is on the ticket" 'about 20 an hour, starts one program' "$(comments "$k")"
-mkdir -p hooks src
-printf 'echo saved\n' > hooks/after-save.sh
-echo 'save();' > src/save.js
+has "and it names them" '--nearest' "$(cat "$T/out")"
+eq "one of them left out is asked" 2 "$(minerva start "$k" "${hook[@]}" --nearest none)"
+eq "answered in words: goes on" 0 "$(minerva start "$k" "${hook[@]}" "${three[@]}")"
+has "the answer is on the ticket" 'none, looked in scripts/hooks' "$(comments "$k")"
+l=$(new 'A reminder nobody named')
+eq "a file that is no part of its own: not asked" 0 "$(minerva start "$l" "${small[@]}")"
+mkdir -p scripts/hooks src/hooks
+echo 'echo saved' > scripts/hooks/after-save.sh
 git add -A; git commit -qm hook
 eq "check: the answered questions are not asked again" 0 "$(minerva check "$k" --base main)"
-git checkout -qb starts
-l=$(new 'Say the time at every save')
-eq "a hook that is there: not asked at the start" 0 "$(minerva start "$l" "${hook[@]}")"
-echo "echo \"saved at \$(date +%H)\"" > hooks/after-save.sh
-git commit -qam time
-eq "check: it starts one program more, so it is asked" 3 "$(minerva check "$l" --base again)"
-eq "and only that question" 1 "$(grep -c '^- --' "$T/out")"
-minerva start "$l" "${hook[@]}" --often 'at each save, starts date' > /dev/null
-eq "check: answered, it goes" 0 "$(minerva check "$l" --base again)"
-git checkout -qb quiet
-m=$(new 'The same without a program')
-minerva start "$m" "${hook[@]}" > /dev/null
-echo 'echo saved, thank you' > hooks/after-save.sh
-git mv src/save.js src/store.js
-git commit -qam words
-eq "check: fewer programs and a moved file ask nothing" 0 "$(minerva check "$m" --base starts)"
+eq "check: a new part that nobody named is asked" 3 "$(minerva check "$l" --base main)"
+eq "and all three questions" 3 "$(grep -c '^- --' "$T/out")"
+git checkout -qb moved
+git mv scripts/hooks/after-save.sh scripts/after-save.sh
+echo 'save();' > src/hooks/use-save.js
+git add -A; git commit -qm moved
+mkdir -p scripts/hooks; git mv scripts/after-save.sh scripts/hooks/after-save.sh; git commit -qm back
+eq "check: a moved file and a folder of another kind ask nothing" 0 "$(minerva check "$l" --base part)"
 git checkout -q work
 
 conf() { printf 'TRACKER=local\n%s\n' "$1" > .himmel/project.conf; }
@@ -185,7 +178,7 @@ eq "own numbers of lines: 60 is large here" 3 "$(minerva start "$g" "${mid[@]}" 
 conf 'HIMMEL_MINERVA_LINES=20 40'
 eq "numbers the wrong way round: the start values count" 0 "$(minerva start "$g" "${mid[@]}" --others "no, read: src/a.js:1")"
 has "and it is said" 'HIMMEL_MINERVA_LINES: "20 40" is not two numbers' "$(cat "$T/out")"
-conf 'HIMMEL_MINERVA_QUESTIONS=often=off; nearest=off; leaves=off; switched-on=off'
+conf 'HIMMEL_MINERVA_QUESTIONS=nearest=off; leaves=off; switched-on=off'
 eq "switched off: a new hook is not asked" 0 "$(minerva start "$(new 'Another hook')" "${hook[@]/after-save/before-save}")"
 conf 'HIMMEL_MINERVA_QUESTIONS=stays=maybe; new=off'
 eq "a wrong entry is left out, the others count" 0 "$(minerva start "$g" --lines 9 --same-time "no, read: src/a.js:1" --stays "no, read: src/a.js:1" --others "no, read: src/a.js:1" --basis "read: src/a.js:1" "${said[@]}" src/shop.js)"
