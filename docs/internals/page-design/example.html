@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>An example page</title>
+<link rel="stylesheet" href="../../../scripts/config-ui/public/tokens.css">
+<link rel="stylesheet" href="../../../scripts/config-ui/public/theme.css">
+<link rel="stylesheet" href="page.css">
+<script src="page.js" defer></script>
+</head>
+<body>
+<main>
+<button type="button" class="theme">Light theme</button>
+<h1>How a change is checked</h1>
+<p class="lead">One or two sentences: what this is, and what the reader gets from it. No history and no reasons here.</p>
+<p class="now"><b>Where we are:</b> what works today and what does not, in one sentence.</p>
+<div class="marks"><span class="mk">Built</span><span class="mk tried">Tried</span><span class="mk none">Not there yet</span></div>
+
+<h2>The way, from start to end</h2>
+<div class="steps"><svg aria-hidden="true"></svg>
+<section class="bx"><h3>1. Say what must work</h3><p>A step has a name that says what happens, and one or two sentences.</p><span class="mk">Built</span></section>
+<section class="bx"><h3>2. See it fail</h3><p>What must come out stands in the box, in colour and as a word.</p><span class="res red">must be red</span></section>
+<section class="bx"><h3>3. Build</h3><p>An easy step stays short.</p></section>
+<section class="bx"><h3>4. See it work</h3><p>The blue line says that two steps belong together.</p><span class="res green">must be green</span><span class="mk tried">Tried</span></section>
+<section class="bx some wide"><h3>A model of all orders</h3><p>A dashed box is a step that only some changes have. It always says when.</p><p>Only when two programs can change one record at the same time.</p><span class="mk none">Not there yet</span></section>
+<span class="say">the same check, twice</span></div>
+
+<h2>A real example</h2>
+<p>What was asked, in one sentence. Then before and after, side by side.</p>
+<div class="pair">
+<section class="bx"><h3>Before</h3><p>The lock of somebody else is gone, and the program says “all good”.</p><span class="res red">red</span></section>
+<section class="bx"><h3>After</h3><p>The lock stays. It is the same check.</p><span class="res green">green</span></section>
+</div>
+
+<h2>How sure is it?</h2>
+<div class="nums">
+<div><b>4 of 4</b><i style="--w:100%"></i><p>changes with a hidden fault were caught</p></div>
+<div><b>1 of 5</b><i style="--w:20%"></i><p>good changes were called bad</p></div>
+<div><b>5 min</b><p>for one change</p></div>
+</div>
+<p class="foot">Under the numbers: where they come from and what they do not show. These here are made up.</p>
+
+<h2>What stops a change</h2>
+<table>
+<thead><tr><th>What happened</th><th>Today</th><th>When it is finished</th></tr></thead>
+<tbody>
+<tr><td>The tests are red</td><td data-h="Today">Is reported</td><td data-h="Finished"><b class="red">Stops</b> the change</td></tr>
+<tr><td>Nobody has seen it work</td><td data-h="Today">Nobody notices</td><td data-h="Finished">Is reported</td></tr>
+</tbody>
+</table>
+</main>
+</body>
+</html>

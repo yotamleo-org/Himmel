@@ -1,0 +1,73 @@
+/* The look of the pages that explain something, see ../page-design.md. Colours come only from tokens.css and theme.css. */
+@font-face{font-family:"Familjen Grotesk";src:url("../../../scripts/config-ui/public/fonts/familjen-normal-400-700.woff2") format("woff2");font-weight:400 700}
+@font-face{font-family:"Himmel Mono";src:url("../../../scripts/config-ui/public/fonts/plexmono-normal-400.woff2") format("woff2");font-weight:400}
+
+body{margin:0;background:var(--bg);color:var(--ink);font:18px/27px var(--font-ui)}
+main{max-width:1376px;margin:auto;padding:40px 32px 96px}
+h1,h2,h3,p{margin:0;text-wrap:pretty}
+h1{font-size:36px;line-height:44px;font-weight:600;letter-spacing:-.02em}
+h2{margin:72px 0 4px;font-size:25px;line-height:34px;font-weight:600;letter-spacing:-.01em}
+h3{font-size:20px;line-height:27px;font-weight:600}
+code{font-family:var(--font-mono);font-size:16px}
+main>p{max-width:78ch}
+.lead{margin-top:10px;color:var(--muted)}
+.now{margin-top:20px}
+.foot{margin-top:28px;color:var(--muted);font-size:16px;line-height:24px}
+:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+.theme{float:right;border:1px solid var(--rule-strong);border-radius:8px;padding:6px 14px;background:none;color:inherit;font:inherit;font-size:17px;cursor:pointer}
+
+/* built, tried, not there yet: always with the word, never the dot alone */
+.marks{display:flex;flex-wrap:wrap;gap:8px 32px;margin-top:24px}
+.mk{display:inline-flex;align-items:baseline;gap:9px;color:var(--muted);font-size:16px;line-height:22px}
+.mk::before{content:"";flex:none;width:10px;height:10px;border:2px solid var(--ship);border-radius:50%;box-sizing:border-box;background:var(--ship)}
+.mk.tried::before{border-color:var(--accent);background:linear-gradient(90deg,var(--accent) 50%,transparent 50%)}
+.mk.none::before{border:2px dashed var(--muted);background:none}
+
+/* a box, and a result inside it */
+.bx{display:flex;flex-direction:column;box-sizing:border-box;border:1.5px solid var(--rule-strong);border-radius:12px;padding:16px 18px;background:var(--surface)}
+.bx.some{border-style:dashed}
+.bx p{margin-top:5px;color:var(--muted);font-size:17px;line-height:25px}
+.bx .mk{margin-top:auto;padding-top:14px}
+.res{align-self:flex-start;margin-top:12px;border:1.5px solid;border-radius:7px;padding:1px 10px;font-size:16px;line-height:24px;font-weight:600}
+.red{color:var(--crit)}.green{color:var(--ship)}.look{color:var(--beta)}
+
+/* steps in a row; page.js draws the lines */
+.steps{position:relative;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:64px 40px;margin-top:20px;padding-top:58px}
+.steps>svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none}
+.steps path{fill:none;stroke:var(--rule-strong);stroke-width:2}
+.steps path.some{stroke-dasharray:6 6}
+.steps path.same{stroke:var(--accent);stroke-width:2.5}
+.wide{grid-column:1/4}
+.say{position:absolute;padding:0 12px;background:var(--bg);font-size:16px;line-height:24px;font-weight:600;white-space:nowrap}
+
+/* before and after */
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:28px 34px;margin-top:24px}
+.pair img{display:block;width:100%;border:1px solid var(--rule-strong);border-radius:10px;box-sizing:border-box}
+
+/* large numbers */
+.nums{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px 44px;margin-top:22px}
+.nums b{display:block;font-size:46px;line-height:54px;font-weight:600;letter-spacing:-.02em}
+.nums i{display:block;height:8px;margin:10px 0 12px;border-radius:4px;background:linear-gradient(90deg,var(--accent) var(--w),var(--surface-2) var(--w))}
+.nums p{color:var(--muted);font-size:17px;line-height:25px}
+
+table{width:100%;margin-top:16px;border-collapse:collapse;font-size:17px;line-height:25px}
+th{padding:8px 24px 8px 0;color:var(--muted);font-size:16px;font-weight:400;text-align:left}
+td{padding:12px 24px 12px 0;border-top:1px solid var(--rule);vertical-align:top}
+td:first-child{width:28%;font-weight:600}
+
+@media (max-width:1180px){
+  .steps{grid-template-columns:1fr 1fr;gap:28px;padding-top:0}
+  .steps>svg,.say{display:none}
+  .wide{grid-column:1/-1}
+}
+@media (max-width:760px){
+  body{font-size:17px;line-height:26px}
+  main{padding:28px 16px 64px}
+  h1{font-size:29px;line-height:36px}
+  h2{margin-top:56px;font-size:23px}
+  .steps,.pair,.nums{grid-template-columns:minmax(0,1fr)}
+  thead{display:none}
+  tr{display:block;border-top:1px solid var(--rule);padding:12px 0}
+  td,td:first-child{display:block;width:auto;border:0;padding:2px 0}
+  td[data-h]::before{content:attr(data-h) ": ";color:var(--muted)}
+}
