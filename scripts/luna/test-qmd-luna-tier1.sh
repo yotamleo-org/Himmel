@@ -109,9 +109,19 @@ want_nice=$(( $(nice) + 15 )); [ "$want_nice" -le 19 ] || want_nice=19
 case "$line" in *"nice=$want_nice") ok "runs 15 niceness above the caller" ;; *) bad "nice" "$line" ;; esac
 check "cap recorded" "$(jq .tier2_max_docs "$STATE/qmd-luna-watermark.json")" 50
 
+echo "- tier-2 starts qmd only when a refresh came after its last full run"
+rm -f "$CALLS"
+run tier2 >/dev/null
+check "nothing new, no qmd" "$([ -f "$CALLS" ] && echo called || echo none)" none
+
 echo "- watermark keeps its tier-2 fields across a tier-1 run"
 bash "$SCRIPT" enqueue "$VAULT/Clippings/c.md" --state-dir "$STATE"
 run tier1 >/dev/null
+rm -f "$CALLS"
+touch "$TMP/fail"; run tier2 >/dev/null; rm -f "$TMP/fail"
+run tier2 >/dev/null
+run tier2 >/dev/null
+check "after a refresh it runs until one run succeeds" "$(calls | tr -d ' ')" 2
 check "tier2_max_docs survives" "$(jq .tier2_max_docs "$STATE/qmd-luna-watermark.json")" 50
 
 echo "- a queue claimed by a killed run is picked up again"
@@ -267,6 +277,7 @@ for rel in --vault=rel-vault --state-dir=rel-state --qmd-js=rel.js; do
 done
 printf '#!/bin/sh\nexec %s "$@"\n' "$(command -v date)" > "$TMP/gnubin/date"; chmod +x "$TMP/gnubin/date"
 out=$(PATH="$TMP/gnubin:$PATH" run arm --dry-run)
+check "the armed PATH holds only folders" "$(printf '%s\n' "$out" | sed -n 's/.* PATH=\([^ ]*\) .*/\1/p' | tr ':' '\n' | grep -vc '^/')" 0
 first=$(printf '%s\n' "$out" | sed -n 's/.* PATH=\([^ ]*\) .*/\1/p' | head -n 1 | tr ':' '\n' | grep -xE "$TMP/gnubin|/usr/bin|/bin" | head -n 1)
 check "the armed PATH puts a non-system date ahead of the system directories" "$first" "$TMP/gnubin"
 mkdir -p "$TMP/toolbin"

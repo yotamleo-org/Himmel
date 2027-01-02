@@ -1204,7 +1204,8 @@ signalled it. The runner and the scheduler are two scripts.
 - `scripts/luna/qmd-luna-tier1.sh` — the daytime refresh of the `luna` collection
   between two daily reindexes, with no claude session. `tier1` runs
   `qmd update -c luna` only when a clip was queued or changed; `tier2` runs a
-  bounded, niced `qmd embed -c luna`. Both pass the qmd egress gate first and skip
+  bounded, niced `qmd embed -c luna`, only when a refresh came after its last full
+  run. Both pass the qmd egress gate first and skip
   while the daily reindex holds its lock. `arm [--every-minutes N]` writes two
   crontab entries, `HIMMEL-LunaQmd-Tier1` (default every 2 minutes, at most 15,
   because doctor C137 warns at 15 minutes of lag) and `HIMMEL-LunaQmd-Tier2`

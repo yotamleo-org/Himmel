@@ -31,7 +31,8 @@
  *     last_run_status: "ok" | "failed", last_run_rc: int,
  *     queued_paths: int, newer_paths: int,
  *     tier2_backlog: int | null, tier2_last_run_ts: ISO | null,
- *     tier2_max_docs: int, the per-run cap and not a measured count
+ *     tier2_max_docs: int, the per-run cap and not a measured count,
+ *     tier2_covers: the watermark_ts of the last full Tier-2 run, else ""
  *   }
  */
 import { appendFileSync, mkdirSync, readFileSync } from "node:fs";
