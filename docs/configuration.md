@@ -554,8 +554,8 @@ loop; run a long wait with `run_in_background`.
 
 `himmelctl config list` shows every setting with its value and where the value
 comes from, and what each setting of `himmel.conf` does; `config get`, `config set` and `config reset` work on one path.
-`himmelctl config help` explains the ticket system and the commit rules of the
-project you are in. A
+`himmelctl config help` lists every choice of the project you are in, with its
+values. The Configure page saves the same choices under **Project settings**. A
 path marked protected is changed only from your own terminal, T3 Code's included: a command run by
 an agent session is refused, and so is one typed behind a `!` prefix. Anything
 not under an unprotected path below is protected.
@@ -812,13 +812,12 @@ commit names one like `#12`. Himmel uses the sign-in of GitHub's own tool
 its issues. Work with them in the folder of the project:
 
 ```bash
-T="$HIMMEL_REPO/scripts/ticket.sh"
-bash "$T" new "The player falls through the floor"
-bash "$T" list
-bash "$T" get 12
-bash "$T" comment 12 "The floor has an edge now"
-bash "$T" status 12 "In Progress"
-bash "$T" status 12 Done
+himmelctl ticket new "The player falls through the floor"
+himmelctl ticket list
+himmelctl ticket get 12
+himmelctl ticket comment 12 note.md
+himmelctl ticket status 12 "In Progress"
+himmelctl ticket status 12 Done
 ```
 
 An issue in work carries the label `in progress`, one that waits for a look the
