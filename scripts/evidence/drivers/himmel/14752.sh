@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # evidence: the programs that approved or merged by themselves, their timer and their switch are gone and no live program or page names them; a worker's READY goes to the chief, and no program answers it with an approval of its own; the chief's duty list names the ready check as the next step; a pull request on one of our forks merges only when the chief's file says that its reader and its judge both answered none at exactly that head; the merge program takes no approval file any more; a copy of Himmel that lost one program of its chief folder is still known as Himmel: the merge program refuses when the check against the present main cannot be loaded, and that check still applies to the copy; a folder without the chief folder is no Himmel, and its merge goes on as before
 # verify: fix
-# mutate: scripts/hooks/block-unresolved-cr-merge.sh::if for_himmel; then
-# mutate-with: if false; then
+# mutate: scripts/hooks/block-unresolved-cr-merge.sh::is a himmel change: GitHub merges it once its checks are green
+# mutate-with: exit 0
 # not-shown: the waiter that hands the line on, which its own tests drive; GitHub, the review gate and the checks gate, which stubs answer; the other four programs that ask the same question, which their own tests drive
 set -Euo pipefail
 KP=HIMMEL
