@@ -102,6 +102,8 @@ Flags:
                         was not merged goes too, after <n> hours and never
                         before 24, when its tip is on main or pushed; its
                         branch stays.
+  --pause <secs>        (prune) Wait <secs> before each tree that needs the closer
+                        look, so that a long run leaves the computer to others.
   --lock-wait <secs>    (prune) Wait up to <secs> for another prune to finish
                         instead of skipping at once. Not with --only.
   --no-accounting      (prune) Only clean: the removals and the marker and
@@ -220,6 +222,7 @@ INCLUDE_LANDED=0
 MAX_REMOVALS=""
 LOCK_WAIT=""
 MERGED_IDLE_HOURS=""
+PAUSE_SECS=""
 VERBOSE=0
 HEALTH=0
 ORPHANS=0
@@ -266,6 +269,11 @@ while [ $# -gt 0 ]; do
                 ''|*[!0-9]*|??????*) echo "ERR worktree: --merged-idle-hours: needs whole hours (at most 5 digits)" >&2; exit 2 ;;
             esac
             MERGED_IDLE_HOURS="$((10#$2))"; shift 2 ;;
+        --pause)
+            case "${2:-}" in
+                ''|*[!0-9]*|???*) echo "ERR worktree: --pause: needs whole seconds (at most 2 digits)" >&2; exit 2 ;;
+            esac
+            PAUSE_SECS="$((10#$2))"; shift 2 ;;
         --lock-wait)
             case "${2:-}" in
                 ''|*[!0-9]*|??????????*) echo "ERR worktree: --lock-wait: needs whole seconds (at most 9 digits)" >&2; exit 2 ;;
@@ -339,6 +347,10 @@ if { [ "$HEALTH" -eq 1 ] || [ "$ORPHANS" -eq 1 ]; } && { [ "$APPLY" -eq 1 ] || [
 fi
 if [ -n "$LOCK_WAIT" ] && { [ "$SUBCMD" != "prune" ] || [ -n "$ONLY_TARGET" ] || [ "$HEALTH" -eq 1 ] || [ "$ORPHANS" -eq 1 ]; }; then
     echo "ERR worktree: --lock-wait belongs to a fleet prune (worktree.sh prune ...)" >&2
+    exit 2
+fi
+if [ -n "$PAUSE_SECS" ] && { [ "$SUBCMD" != "prune" ] || [ -n "$ONLY_TARGET" ] || [ "$HEALTH" -eq 1 ] || [ "$ORPHANS" -eq 1 ] || [ "$ACCOUNTING_ONLY" -eq 1 ]; }; then
+    echo "ERR worktree: --pause belongs to a fleet prune (worktree.sh prune ...)" >&2
     exit 2
 fi
 if [ -n "$MERGED_IDLE_HOURS" ] && { [ "$SUBCMD" != "prune" ] || [ -n "$ONLY_TARGET" ] || [ "$HEALTH" -eq 1 ] || [ "$ORPHANS" -eq 1 ] || [ "$ACCOUNTING_ONLY" -eq 1 ]; }; then
@@ -2163,15 +2175,58 @@ if [ "$ORPHANS" -eq 1 ]; then
 fi
 
 CALLER_CWD=$(pwd -P)
-ancestor_inside() {
+ANCESTOR_CWDS=()
+load_ancestor_cwds() {
     local pid=$$ dir
-    [ -d /proc/self ] || return 1
+    ANCESTOR_CWDS=()
+    [ -d /proc/self ] || return 0
     while [ -n "$pid" ] && [ "$pid" -gt 1 ] 2>/dev/null; do
         dir=$(readlink "/proc/$pid/cwd" 2>/dev/null) || dir=""
-        case "$dir/" in "$1"/*) return 0 ;; esac
+        ANCESTOR_CWDS+=("$dir")
         pid=$(awk '{ sub(/^.*\) /, ""); print $2 }' "/proc/$pid/stat" 2>/dev/null) || pid=""
     done
+}
+caller_inside() {
+    local dir
+    for dir in "$CALLER_CWD" ${ANCESTOR_CWDS[@]+"${ANCESTOR_CWDS[@]}"}; do
+        case "$dir/" in "$1"/*) return 0 ;; esac
+    done
     return 1
+}
+WT_AHEAD=()
+WT_AHEAD_PR=()
+look_ahead() {
+    local i why state t3_folders
+    [ -z "$ONLY_TARGET" ] && [ "$VERBOSE" -eq 0 ] && [ "$INCLUDE_LANDED" -eq 0 ] || return 0
+    [ "$HAVE_FORGE" -eq 1 ] && [ "$FORGE_KIND" = "github" ] && [ "$ORIGIN_PR_CACHE_OK" -eq 1 ] || return 0
+    t3_folders=("${HOME:-}/.t3/worktrees")
+    [ -z "${T3CODE_HOME:-}" ] || t3_folders+=("${T3CODE_HOME%/}/worktrees")
+    while IFS=$'\t' read -r i why state; do
+        WT_AHEAD[i]="$why"
+        WT_AHEAD_PR[i]="$state"
+    done < <({
+        printf '%s\n.\n' "$ORIGIN_PR_CACHE"
+        for i in "${!WT_PATHS[@]}"; do
+            printf '%s\t%s\t%s\t%s\t%s\n' "$i" "${WT_PATHS[$i]}" "${WT_BRANCHES[$i]}" "${WT_HEADS[$i]}" "${WT_LOCKED[$i]}"
+        done
+    } | python3 -I "$SCRIPT_DIR/lib/worktree-lookahead.py" "$PRIMARY_WORKTREE" "$ORIGIN_NWO" "$MAIN_REF" "$ORPHAN_SECS" "$SUPERSEDED_MIN_AGE_SECS" \
+        "$MERGED_IDLE_HOURS" "$SCRATCH_ROOT" "${t3_folders[@]}")
+}
+kept_ahead() {
+    local wt="$1" br="$2"
+    case "$3" in
+        outside) keep_class "$wt" outside ;;
+        quiet) [ "$4" = open ] || keep_class "$wt" live ;;
+        t3)
+            [ "$4" = open ] || keep_class "$wt" live
+            echo "KEEP clean-garden: $br ($wt): T3 worktree, PR is $4 / not merged at this head"
+            SKIPPED=$((SKIPPED+1)) ;;
+        fresh)
+            keep_class "$wt" live
+            echo "KEEP clean-garden: $br ($wt): merged, but it had git activity within $MERGED_IDLE_HOURS hours" >&2
+            SKIPPED=$((SKIPPED+1)) ;;
+        *) return 1 ;;
+    esac
 }
 PRUNED=0
 PARTIAL=0
@@ -2200,6 +2255,8 @@ fi
 if [ "$NO_PRUNE" -eq 0 ]; then
 if [ "$ACCOUNTING_ONLY" -eq 0 ]; then
     log "clean-garden: prune phase — scanning ${#WT_PATHS[@]} worktrees"
+    load_ancestor_cwds
+    look_ahead
     for i in "${!WT_PATHS[@]}"; do
         wt="${WT_PATHS[$i]}"
         br="${WT_BRANCHES[$i]}"
@@ -2215,6 +2272,10 @@ if [ "$ACCOUNTING_ONLY" -eq 0 ]; then
             break
         fi
         [ -n "$ONLY_TARGET" ] || [ "$wt" = "$PRIMARY_WORKTREE" ] || VISITED_KEYS="${VISITED_KEYS}${wt}"$'\n'"${br}"$'\n'
+        if [ -n "${WT_AHEAD[$i]:-}" ] && ! caller_inside "$wt"; then
+            kept_ahead "$wt" "$br" "${WT_AHEAD[$i]}" "${WT_AHEAD_PR[$i]}" && continue
+        fi
+        [ -z "$PAUSE_SECS" ] || [ "$wt" = "$PRIMARY_WORKTREE" ] || sleep "$PAUSE_SECS"
 
         wt_norm=$(cd "$wt" 2>/dev/null && pwd || echo "$wt")
         if [ -n "$ONLY_TARGET" ]; then
@@ -2229,7 +2290,8 @@ if [ "$ACCOUNTING_ONLY" -eq 0 ]; then
             log "  skip primary: $wt"
             continue
         fi
-        if case "$CALLER_CWD/" in "$wt_norm"/*) true ;; *) ancestor_inside "$wt_norm" ;; esac; then
+        load_ancestor_cwds
+        if caller_inside "$wt_norm"; then
             keep_class "$wt" live
             echo "KEEP clean-garden: ${br:-detached} ($wt): the caller's own working directory, or one of its parent processes, is inside it"
             SKIPPED=$((SKIPPED+1))
