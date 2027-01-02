@@ -25,7 +25,7 @@ const searches = [
 ];
 const failures = [
   ["HTTP 400", () => new Response("bad jql", { status: 400 })],
-  ["socket closed", () => { throw new TypeError("socket closed"); }],
+  ["network error", () => { throw new TypeError("socket closed"); }],
 ];
 let ok = true;
 for (const [search, title, options] of searches) {

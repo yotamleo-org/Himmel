@@ -15,19 +15,14 @@ git_env_scrub
 WORK=$1
 fixture_mirror="$WORK/jira-mirror/$KP"
 REAL_HOME=$2
-fails=0
-M=$3
-CGM=$4
-WORKER=$5
-S1FAM=$6
-PART=$7
+fails=$3
+M=$4
+CGM=$5
+WORKER=$6
+sf1=$7
 TAB=$'\t'
 # shellcheck source=scripts/handover/chief-kit/testlib-next-dispatchable-fixtures.sh
 . "$HERE/testlib-next-dispatchable-fixtures.sh" || exit 1
-
-export HIMMEL_CONFIG_DIR="$WORK/no-conf"
-: > "$PRS_TSV"
-APP='Edit scripts/config-ui/app.js please.'
 
 Q6="$WORK/q6"; mkdir -p "$Q6/realbin" "$Q6/envroot"
 printf '{"schema":1,"workers":[]}\n' > "$Q6/fleet.json"
@@ -77,8 +72,8 @@ EOF
 chmod +x "$WORK/gh-q" "$Q6/realbin/gh" || exit 1
 Q6M="$WORK/q6m/HIMMEL"; mkdir -p "$Q6M"
 M_SAVE="$M"; M="$Q6M"
-mk "$KP-9801" "To Do" High '[]' '["v1.0.1"]' '[]' "a free pool ticket" "Edit scripts/q6/free-a.sh only."
-mk "$KP-9802" "In Progress" High '[]' '["v1.0.1"]' '[]' "in work, nobody holds it" "Edit scripts/q6/resume-b.sh only."
+mk HIMMEL-9801 "To Do" High '[]' '["v1.0.1"]' '[]' "a free pool ticket" "Edit scripts/q6/free-a.sh only."
+mk HIMMEL-9802 "In Progress" High '[]' '["v1.0.1"]' '[]' "in work, nobody holds it" "Edit scripts/q6/resume-b.sh only."
 M="$M_SAVE"
 cp "$fixture_mirror.versions.tsv" "$WORK/q6m/HIMMEL.versions.tsv"
 q6run() {
@@ -97,119 +92,9 @@ q6_paused() {
     [ "$Q6_RC" = 0 ] && pass "T6 $1: rc 0" || fail "T6 $1: rc 0 (got $Q6_RC after ${Q6_SECS}s)"
     has "T6 $1: line 1 is # $2" "$(printf '%s\n' "$Q6_OUT" | sed -n 1p)" "# $2 "
     lacks "T6 $1: no POOL-EMPTY" "$Q6_OUT" "POOL-EMPTY"
-    lacks "T6 $1: no RESUME row" "$Q6_OUT" "$KP-9802"
+    lacks "T6 $1: no RESUME row" "$Q6_OUT" "HIMMEL-9802"
     [ ! -e "$Q6/real-gh-reached" ] && pass "T6 $1: no real gh on PATH was reached" || fail "T6 $1: a gh on PATH was reached"
 }
-Q7="$WORK/q7"; Q7M="$WORK/q7m/HIMMEL"; mkdir -p "$Q7" "$Q7M"
-M_SAVE="$M"; M="$Q7M"
-mk "$KP-9811" "To Do" High '[]' '["v1.0.1"]' '[]' "stale a" "Edit scripts/q7/a.sh only."
-mk "$KP-9812" "To Do" High '[]' '["v1.0.1"]' '[]' "stale b" "Edit scripts/q7/b.sh only."
-mk "$KP-9813" "To Do" High '[]' '["v1.0.1"]' '[]' "stale c" "Edit scripts/q7/c.sh only."
-mk "$KP-9814" "To Do" High '[]' '["v1.0.1"]' '[]' "no scope" "Do something nice."
-mk "$KP-9815" "In Progress" High '[]' '["v1.0.1"]' '[]' "in work" "Edit scripts/q7/d.sh only."
-mk "$KP-9816" "IN CI" High '[]' '["v1.0.1"]' '[]' "in ci" "Edit scripts/q7/e.sh only."
-mk "$KP-9817" "To Do" High '[]' '["v1.0.1"]' '["blocked by '"$KP"'-9815"]' "blocked in the mirror" "Edit scripts/q7/f.sh only."
-M="$M_SAVE"
-cp "$fixture_mirror.versions.tsv" "$WORK/q7m/HIMMEL.versions.tsv"
-q7run() { local mode="$1"; shift; q6run "$mode" NEXT_DISPATCH_MIRROR="$Q7M" "$@"; }
-q7line() { printf '%s\n' "$Q6_OUT" | sed -n "$1p"; }
-q7rows() { printf '%s\n' "$Q6_OUT" | grep -c "$(printf '\tstale-gh$')"; }
-q7keys() { printf '%s\n' "$Q6_OUT" | grep "$(printf '\tstale-gh$')" | cut -f2 | sort | tr '\n' ' '; }
-Q7_THREE="$KP-9811 $KP-9812 $KP-9813 $KP-9814 "
-Q7_SKIPPED='# stale-gh rows=4 skipped=open-prs,merged-prs,merge-rows,resume,live-blockers prs=none'
-q7_three() {
-    check "10222 $1: rc 0" 0 "$Q6_RC"
-    check "10222 $1: line 2 names the stale pass" "$Q7_SKIPPED" "$(q7line 2)"
-    check "10222 $1: exactly the four startable tickets" "$Q7_THREE" "$(q7keys)"
-}
-q7_one() {
-    check "10222 $1: rc 0" 0 "$Q6_RC"
-    check "10222 $1: one line" "$2" "$Q6_OUT"
-}
-q7_never() {
-    local w body
-    body="$(printf '%s\n' "$Q6_OUT" | sed 1d | grep -v '^# stale-gh ')"
-    for w in RESUME MERGED-NOT-CLOSED RESUME-HELD HANDED-OFF OWED NEEDS-CHIEF-NOTE SERIES-ORPHAN STACKABLE 'SERIES ' POOL-EMPTY NEXT-TIER '# next-dispatchable:' '# pool=' '# resume=' '# intake' '# dropped from' '# disposition' 'open PRs unknown' '# overdue-proof' '# close-track' LOST-DEFERRAL MERGED-PROOF-OWED PROOF-FAILED-ON-DONE; do
-        lacks "10222 $1: no $w" "$body" "$w"
-    done
-}
-
-q7_stall_line='# gh-stall GH-STALL github read timed out after 2s token=main caller=next-dispatchable nothing-was-judged'
-q7_quota_line='# quota-pause QUOTA-PAUSE github graphql token=main remaining=0 floor=500 reset=unknown caller=next-dispatchable nothing-was-judged'
-
-fixture_repo=$(jq -ser 'map(.repo // empty) | unique | if length == 1 then .[0] else error("expected one fixture repository") end' \
-    "$HERE/fixtures/wave2-2026-11-09/status-events.jsonl") || exit 1
-P="$WORK/predicate"; mkdir -p "$P/mirror" "$P/state/workers" "$P/bucket" "$P/bin"
-P_MAIN_KEY="HIMMEL-$((11000 + 1))"
-M="$P/mirror"
-printf 'v1.0.1\tfalse\t\nv1.0.2\tfalse\t\nv1.0.0\ttrue\t2026-01-01\n' > "$P/mirror.versions.tsv"
-printf '# chief\n\n## Live state\npriority: %s-11001\n' "$KP" > "$P/bucket/chief.md"
-cat > "$P/bin/gh" <<'EOF'
-#!/usr/bin/env bash
-printf '%s\n' "$*" >> "$P_GH_LOG"
-case "$1 $2" in
-    'pr list') exit 0 ;;
-    'pr view') cat "$P_BODIES/$3" 2>/dev/null; exit $? ;;
-esac
-exit 1
-EOF
-chmod +x "$P/bin/gh"
-export P_GH_LOG="$P/gh.log" P_BODIES="$P/bodies"
-mkdir -p "$P_BODIES"; : > "$P_GH_LOG"
-P_CLI="$WORK/notcore-stub/index.js"
-p_reset() {
-    rm -f "$M"/*.md "$P/state/workers"/*.json "$P/bucket/owed.jsonl" "$P/bucket/owed.jsonl.lock" "$P/cache.json"
-    : > "$P/state/status-events.jsonl"
-    : > "$P_GH_LOG"
-    P_CLI="$WORK/notcore-stub/index.js"
-    P_SUT="$SUT"; P_JIRA=""; P_LIMIT=400; P_PATH="$PATH"; P_LIVE=0; P_GH="$P/bin/gh"; P_READER=""
-}
-p_mk() { mk "$1" "${2:-To Do}" Medium '[]' '["v1.0.1"]' '[]' 'predicate fixture' "${3:-Writes: scripts/lib/alpha.sh}"; }
-p_part() {
-    printf '{"event":"merge","result":"moved","key":"%s","pr":"%s","contract":"no","remainder":"%s","owed":"%s","owed_due":"2026-11-30"}\n' "$1" "$2" "$3" "${4:-}" >> "$P/state/status-events.jsonl"
-    case "$3" in
-        remaining) printf 'Remaining: edit scripts/lib/rem.sh\n' > "$P_BODIES/$2" ;;
-        owed) printf '## Ticket coverage\n- check: owed -> %s by 2026-11-30\n' "${4:-chief}" > "$P_BODIES/$2" ;;
-    esac
-}
-p_run() {
-    local offline=--no-classify
-    [ "$P_LIVE" = 0 ] || offline=""
-    P_OUT="$(PATH="$P_PATH" NEXT_DISPATCH_DEADLINE="$P_LIMIT" NEXT_DISPATCH_JIRA_CLI="$P_CLI" NEXT_DISPATCH_MIRROR="$M" NEXT_DISPATCH_BODY_CACHE="${P_CACHE:-$P/cache.json}" NEXT_DISPATCH_READER="$P_READER" NEXT_DISPATCH_GH_CMD="$P_GH" NEXT_DISPATCH_JIRA_CMD="$P_JIRA" \
-        bash "$P_SUT" ${offline:+"$offline"} --workers-dir "$P/state/workers" "$@" 2> "$P/stderr")"; P_RC=$?
-}
-p_list() { p_run --why --dispositions --top 100 --doc "$P/bucket/chief.md"; }
-p_owed() { bash "$HERE/owe.sh" "$@" --bucket "$P/bucket"; }
-p_validation() { p_owed add --chief fixture --kind proof --key "$1" --text validate --metadata '{"actor":"chief","action":"validate-proof"}'; }
-p_step() {
-    p_owed add --chief fixture --kind step --key "$1" --text "${4:-Fix scripts/lib/next.sh}" \
-        --metadata "{\"actor\":\"$3\",\"action\":\"next-step\",\"source_id\":\"$2\",\"due\":\"2026-11-30\",\"wake\":\"fixture\",\"capability\":\"fixture\"}" >/dev/null
-}
-p_unknown() {
-    [ "$P_RC" = 3 ] && pass "$1 rc3" || fail "$1 rc=$P_RC: $P_OUT"
-    [ "$(printf '%s\n' "$P_OUT" | grep -c "^UNKNOWN $P_MAIN_KEY:")" = 1 ] && pass "$1 one UNKNOWN" || fail "$1 UNKNOWN: $P_OUT"
-    if printf '%s\n' "$P_OUT" | grep -Eq '^(READY|GATE) '; then fail "$1 partial verdict: $P_OUT"; else pass "$1 no partial verdict"; fi
-    lacks "$1 no traceback" "$(cat "$P/stderr")" Traceback
-}
-p_tree() {
-    PT="$P/tree-$1"; mkdir -p "$PT/scripts/handover" "$PT/marketplace/plugins/himmel-ops"
-    cp -R "$HERE" "$PT/scripts/handover/chief-kit"
-    cp "$HERE/../proof_staging.py" "$PT/scripts/handover/proof_staging.py"
-    cp "$HERE/../platform-dropped.re" "$PT/scripts/handover/platform-dropped.re"
-    cp -R "$HERE/../../lib" "$PT/scripts/lib"
-    cp -R "$HERE/../../../marketplace/plugins/himmel-ops/scripts" "$PT/marketplace/plugins/himmel-ops/scripts"
-    P_SUT="$PT/scripts/handover/chief-kit/next-dispatchable.sh"
-}
-p_verdict() {
-    [ "$P_RC" = "$2" ] && pass "$1 rc$2" || fail "$1 rc=$P_RC expected $2: $P_OUT"
-    if [ "$2" = 0 ]; then has "$1 READY" "$P_OUT" 'READY '"$KP"'-11001'; else lacks "$1 no READY" "$P_OUT" 'READY '; fi
-    lacks "$1 no UNKNOWN" "$P_OUT" 'UNKNOWN '
-}
-p_comment() { printf '\n## Comments\n\n### chief — 2026-11-17T00:00:00Z\n%s\n' "$1" >> "$M/$KP-11001.md"; }
-p_breadcrumb() { p_comment "PR #$1 ($fixture_repo) merged @ abc as a partial merge; the ticket is not complete. Remaining: $2"; }
-
-if [ "$PART" = c ]; then
-
 q6run rest-out -- --priority-pool-only
 q6_paused "rest-out (core probe at 0)" quota-pause
 has "T6 rest-out: the line names the core bucket" "$Q6_OUT" "QUOTA-PAUSE github core token=main"
@@ -304,6 +189,42 @@ q6_healthy="$Q6_OUT"
 q6run healthy -- --priority-pool-only
 [ "$Q6_OUT" = "$q6_healthy" ] && pass "T6 RED control: two healthy runs print the same bytes" || fail "T6 RED control: two healthy runs print the same bytes"
 
+Q7="$WORK/q7"; Q7M="$WORK/q7m/HIMMEL"; mkdir -p "$Q7" "$Q7M"
+M_SAVE="$M"; M="$Q7M"
+mk HIMMEL-9811 "To Do" High '[]' '["v1.0.1"]' '[]' "stale a" "Edit scripts/q7/a.sh only."
+mk HIMMEL-9812 "To Do" High '[]' '["v1.0.1"]' '[]' "stale b" "Edit scripts/q7/b.sh only."
+mk HIMMEL-9813 "To Do" High '[]' '["v1.0.1"]' '[]' "stale c" "Edit scripts/q7/c.sh only."
+mk HIMMEL-9814 "To Do" High '[]' '["v1.0.1"]' '[]' "no scope" "Do something nice."
+mk HIMMEL-9815 "In Progress" High '[]' '["v1.0.1"]' '[]' "in work" "Edit scripts/q7/d.sh only."
+mk HIMMEL-9816 "IN CI" High '[]' '["v1.0.1"]' '[]' "in ci" "Edit scripts/q7/e.sh only."
+mk HIMMEL-9817 "To Do" High '[]' '["v1.0.1"]' '["blocked by HIMMEL-9815"]' "blocked in the mirror" "Edit scripts/q7/f.sh only."
+M="$M_SAVE"
+cp "$fixture_mirror.versions.tsv" "$WORK/q7m/HIMMEL.versions.tsv"
+q7run() { local mode="$1"; shift; q6run "$mode" NEXT_DISPATCH_MIRROR="$Q7M" "$@"; }
+q7line() { printf '%s\n' "$Q6_OUT" | sed -n "$1p"; }
+q7rows() { printf '%s\n' "$Q6_OUT" | grep -c "$(printf '\tstale-gh$')"; }
+q7keys() { printf '%s\n' "$Q6_OUT" | grep "$(printf '\tstale-gh$')" | cut -f2 | sort | tr '\n' ' '; }
+Q7_THREE="$KP-9811 $KP-9812 $KP-9813 $KP-9814 "
+Q7_SKIPPED='# stale-gh rows=4 skipped=open-prs,merged-prs,merge-rows,resume,live-blockers prs=none'
+q7_three() {
+    check "10222 $1: rc 0" 0 "$Q6_RC"
+    check "10222 $1: line 2 names the stale pass" "$Q7_SKIPPED" "$(q7line 2)"
+    check "10222 $1: exactly the four startable tickets" "$Q7_THREE" "$(q7keys)"
+}
+q7_one() {
+    check "10222 $1: rc 0" 0 "$Q6_RC"
+    check "10222 $1: one line" "$2" "$Q6_OUT"
+}
+q7_never() {
+    local w body
+    body="$(printf '%s\n' "$Q6_OUT" | sed 1d | grep -v '^# stale-gh ')"
+    for w in RESUME MERGED-NOT-CLOSED RESUME-HELD HANDED-OFF OWED NEEDS-CHIEF-NOTE SERIES-ORPHAN STACKABLE 'SERIES ' POOL-EMPTY NEXT-TIER '# next-dispatchable:' '# pool=' '# resume=' '# intake' '# dropped from' '# disposition' 'open PRs unknown' '# overdue-proof' '# close-track' LOST-DEFERRAL MERGED-PROOF-OWED PROOF-FAILED-ON-DONE; do
+        lacks "10222 $1: no $w" "$body" "$w"
+    done
+}
+
+q7_stall_line='# gh-stall GH-STALL github read timed out after 2s token=main caller=next-dispatchable nothing-was-judged'
+q7_quota_line='# quota-pause QUOTA-PAUSE github graphql token=main remaining=0 floor=500 reset=unknown caller=next-dispatchable nothing-was-judged'
 q7run hung-after-probe NEXT_DISPATCH_GH_TIMEOUT=2 NEXT_DISPATCH_STALE_BUDGET=0 -- --priority-pool-only
 check "10222 stale-off: budget 0 prints exactly today's one line" "$q7_stall_line" "$Q6_OUT"
 q7run hung-after-probe NEXT_DISPATCH_GH_TIMEOUT=2 -- --priority-pool-only
@@ -451,6 +372,8 @@ SNAP="$Q7/open-prs.json"
 snapget() { python3 -I -c 'import json, sys, time
 d = json.load(open(sys.argv[1]))
 print(eval(sys.argv[2], {"d": d, "p": {str(x["number"]): x for x in d["prs"]}, "time": time}))' "$SNAP" "$1" 2>/dev/null; }
+fixture_repo=$(jq -ser 'map(.repo // empty) | unique | if length == 1 then .[0] else error("expected one fixture repository") end' \
+    "$HERE/fixtures/wave2-2026-11-09/status-events.jsonl") || exit 1
 snapput() {
     python3 -I -c 'import json, sys, time
 def pr(n, title, files):
@@ -570,9 +493,6 @@ t11run "$WORK/t11root" healthy T11_MAIN_LOW=1 NEXT_DISPATCH_JIRA_CMD=false
 has "11797: a plain run with main under the floor still lists" "$T11_OUT" "LOCAL?	$KP-9801"
 lacks "11797: and does not pause the list on main's row" "$T11_OUT" "# quota-pause QUOTA-PAUSE github graphql token=main"
 
-fi
-
-if [ "$PART" = d ]; then
 RK="$WORK/rk"; mkdir -p "$RK/conf" "$RK/cache" "$HOME/.himmel/state/jira-mirror/CONFKEY"
 printf 'JIRA_PROJECT_KEY=CONFKEY\n' > "$RK/conf/himmel.conf"
 : > "$RK/cache/.env"
@@ -591,6 +511,52 @@ out="$(rkrun NEXT_DISPATCH_MIRROR="$RK/ovr/OVR")"
 lacks "NEXT_DISPATCH_MIRROR still wins over the resolver" "$out" "CONFKEY-1	"
 has "NEXT_DISPATCH_MIRROR still wins: its own rows list" "$out" "OVR-1	"
 
+P="$WORK/predicate"; mkdir -p "$P/mirror" "$P/state/workers" "$P/bucket" "$P/bin"
+P_MAIN_KEY="HIMMEL-$((11000 + 1))"
+M="$P/mirror"
+printf 'v1.0.1\tfalse\t\nv1.0.2\tfalse\t\nv1.0.0\ttrue\t2026-01-01\n' > "$P/mirror.versions.tsv"
+printf '# chief\n\n## Live state\npriority: HIMMEL-11001\n' > "$P/bucket/chief.md"
+cat > "$P/bin/gh" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "$P_GH_LOG"
+case "$1 $2" in
+    'pr list') exit 0 ;;
+    'pr view') cat "$P_BODIES/$3" 2>/dev/null; exit $? ;;
+esac
+exit 1
+EOF
+chmod +x "$P/bin/gh"
+export P_GH_LOG="$P/gh.log" P_BODIES="$P/bodies"
+mkdir -p "$P_BODIES"; : > "$P_GH_LOG"
+P_CLI="$WORK/notcore-stub/index.js"
+p_reset() {
+    rm -f "$M"/*.md "$P/state/workers"/*.json "$P/bucket/owed.jsonl" "$P/bucket/owed.jsonl.lock" "$P/cache.json"
+    : > "$P/state/status-events.jsonl"
+    : > "$P_GH_LOG"
+    P_CLI="$WORK/notcore-stub/index.js"
+    P_SUT="$SUT"; P_JIRA=""; P_LIMIT=400; P_PATH="$PATH"; P_LIVE=0; P_GH="$P/bin/gh"; P_READER=""
+}
+p_mk() { mk "$1" "${2:-To Do}" Medium '[]' '["v1.0.1"]' '[]' 'predicate fixture' "${3:-Writes: scripts/lib/alpha.sh}"; }
+p_part() {
+    printf '{"event":"merge","result":"moved","key":"%s","pr":"%s","contract":"no","remainder":"%s","owed":"%s","owed_due":"2026-11-30"}\n' "$1" "$2" "$3" "${4:-}" >> "$P/state/status-events.jsonl"
+    case "$3" in
+        remaining) printf 'Remaining: edit scripts/lib/rem.sh\n' > "$P_BODIES/$2" ;;
+        owed) printf '## Ticket coverage\n- check: owed -> %s by 2026-11-30\n' "${4:-chief}" > "$P_BODIES/$2" ;;
+    esac
+}
+p_run() {
+    local offline=--no-classify
+    [ "$P_LIVE" = 0 ] || offline=""
+    P_OUT="$(PATH="$P_PATH" NEXT_DISPATCH_DEADLINE="$P_LIMIT" NEXT_DISPATCH_JIRA_CLI="$P_CLI" NEXT_DISPATCH_MIRROR="$M" NEXT_DISPATCH_BODY_CACHE="${P_CACHE:-$P/cache.json}" NEXT_DISPATCH_READER="$P_READER" NEXT_DISPATCH_GH_CMD="$P_GH" NEXT_DISPATCH_JIRA_CMD="$P_JIRA" \
+        bash "$P_SUT" ${offline:+"$offline"} --workers-dir "$P/state/workers" "$@" 2> "$P/stderr")"; P_RC=$?
+}
+p_list() { p_run --why --dispositions --top 100 --doc "$P/bucket/chief.md"; }
+p_owed() { bash "$HERE/owe.sh" "$@" --bucket "$P/bucket"; }
+p_validation() { p_owed add --chief fixture --kind proof --key "$1" --text validate --metadata '{"actor":"chief","action":"validate-proof"}'; }
+p_step() {
+    p_owed add --chief fixture --kind step --key "$1" --text "${4:-Fix scripts/lib/next.sh}" \
+        --metadata "{\"actor\":\"$3\",\"action\":\"next-step\",\"source_id\":\"$2\",\"due\":\"2026-11-30\",\"wake\":\"fixture\",\"capability\":\"fixture\"}" >/dev/null
+}
 p_reset
 p_mk HIMMEL-11001
 p_mk HIMMEL-11002 'To Do' 'No readable scope'
@@ -619,6 +585,21 @@ p_list
 lacks 'P21(a) pending validation suppresses proof-only executable membership' "$P_OUT" $'RESUME\tHIMMEL-11009'
 has 'P21(a) pending proof validation names chief' "$P_OUT" "OWED HIMMEL-11009: owed action $pv owes chief"
 
+p_unknown() {
+    [ "$P_RC" = 3 ] && pass "$1 rc3" || fail "$1 rc=$P_RC: $P_OUT"
+    [ "$(printf '%s\n' "$P_OUT" | grep -c "^UNKNOWN $P_MAIN_KEY:")" = 1 ] && pass "$1 one UNKNOWN" || fail "$1 UNKNOWN: $P_OUT"
+    if printf '%s\n' "$P_OUT" | grep -Eq '^(READY|GATE) '; then fail "$1 partial verdict: $P_OUT"; else pass "$1 no partial verdict"; fi
+    lacks "$1 no traceback" "$(cat "$P/stderr")" Traceback
+}
+p_tree() {
+    PT="$P/tree-$1"; mkdir -p "$PT/scripts/handover" "$PT/marketplace/plugins/himmel-ops"
+    cp -R "$HERE" "$PT/scripts/handover/chief-kit"
+    cp "$HERE/../proof_staging.py" "$PT/scripts/handover/proof_staging.py"
+    cp "$HERE/../platform-dropped.re" "$PT/scripts/handover/platform-dropped.re"
+    cp -R "$HERE/../../lib" "$PT/scripts/lib"
+    cp -R "$HERE/../../../marketplace/plugins/himmel-ops/scripts" "$PT/marketplace/plugins/himmel-ops/scripts"
+    P_SUT="$PT/scripts/handover/chief-kit/next-dispatchable.sh"
+}
 p_reset; p_mk HIMMEL-11001
 p_run --why-ticket HIMMEL-11099
 [ "$P_RC" = 3 ] && has 'P8(b) absent key reason' "$P_OUT" 'not in the mirror or the body file' || fail "P8(b) rc=$P_RC: $P_OUT"
@@ -675,6 +656,11 @@ done
 for key in bad-key AB2-5; do p_run --why-ticket "$key"; [ "$P_RC" = 2 ] && pass "P12 bad key $key" || fail "P12 key $key rc=$P_RC"; done
 p_run --body-file "$P/body"; [ "$P_RC" = 2 ] && pass 'P12 body-file requires predicate' || fail "P12 body alone rc=$P_RC"
 
+p_verdict() {
+    [ "$P_RC" = "$2" ] && pass "$1 rc$2" || fail "$1 rc=$P_RC expected $2: $P_OUT"
+    if [ "$2" = 0 ]; then has "$1 READY" "$P_OUT" 'READY HIMMEL-11001'; else lacks "$1 no READY" "$P_OUT" 'READY '; fi
+    lacks "$1 no UNKNOWN" "$P_OUT" 'UNKNOWN '
+}
 if [ "$(id -u)" = 0 ]; then pass 'P8(f) unreadable blocker SKIP root'; else
     p_reset; p_mk "$P_MAIN_KEY"; p_mk "$KP-11002"; chmod 000 "$M/$KP-11002.md"
     p_run --why-ticket "$P_MAIN_KEY"; p_verdict 'P8(f) an unreadable ticket the answer does not need' 0
@@ -832,6 +818,8 @@ mk HIMMEL-11001 'To Do' Medium '[]' '[]' '["HIMMEL-11002"]' fixture 'Writes: scr
 p_mk HIMMEL-11002 Done; P_JIRA="$P/live-jira"
 p_run --why-ticket HIMMEL-11001; p_verdict 'P13e no-classify uses mirror despite configured Jira reader' 0
 
+p_comment() { printf '\n## Comments\n\n### chief — 2026-11-17T00:00:00Z\n%s\n' "$1" >> "$M/HIMMEL-11001.md"; }
+p_breadcrumb() { p_comment "PR #$1 ($fixture_repo) merged @ abc as a partial merge; the ticket is not complete. Remaining: $2"; }
 p_reset; p_mk HIMMEL-11001 'To Do' 'Scope needs a ruling'
 p_comment $'readiness: scoped by chief\nWrites: scripts/lib/rd.sh'
 p_run --why-ticket HIMMEL-11001; p_verdict P3 0; has 'P3 predicate readiness scope' "$P_OUT" 'readiness comment'; has 'P3 predicate path' "$P_OUT" 'scripts/lib/rd.sh'
@@ -1375,10 +1363,6 @@ lacks "(U8) two docs with one basename keep their own states: the live one holds
 has "(U8) two docs with one basename: a ticket no worker holds is still offered" "$u8_same" "${TAB}HIMMEL-120${TAB}"
 u8_eq "(U8) two docs with one basename are each evaluated once" "$(awk -F'\t' '$1 == "worker_state" { c[$2]++ } END { n = 0; for (d in c) n++; print n }' "$U8/count.samebase")" 2
 
-fi
-
-if [ "$PART" = e ]; then
-sf1="$(runs "$S1FAM" 1 --workers-from "$WORK/fleet-s10.json" --why)"
 OW="$WORK/ow9335"; mkdir -p "$OW"
 ow_mirror() {
     OW_M="$OW/$1/HIMMEL"; mkdir -p "$OW_M"
@@ -2441,9 +2425,6 @@ z8="$(z_run --workers-from "$Z_DIR/HIMMEL-nextleg-2026-11-22ZA-own-chief.fleet.j
 has "10557 Z8.lim: another chain's scope-less worker does not hold its Ticket-line key here" "$z8" "RESUME${TAB}HIMMEL-96"
 z_orphan Z8.lim "$z8"
 
-fi
-
-if [ "$PART" = f ]; then
 PD="$WORK/nd10257"; PDM="$PD/m/HIMMEL"; PDB="$PD/b"; mkdir -p "$PDM" "$PDB" "$PD/rel"
 printf 'v1.0.1\tfalse\t\n' > "$PD/m/HIMMEL.versions.tsv"
 (
@@ -3465,6 +3446,9 @@ check "11191 Q10: the tick's and focus-refresh's reads name the same version, do
 check "11191 Q10: the tick's and focus-refresh's reads print the same (n, key, priority)" "$(printf '%s\n' "$q10t" | grep "^# queue${TAB}" | cut -f2-4)" "$(printf '%s\n' "$q10f" | grep "^# queue${TAB}" | cut -f2-4)"
 check "11191 Q10: the tick's read covers all ten numbered tickets" "$Q_ORDER" "$(qkeys "$q10t")"
 
-fi
+require_ok real_hits hold_file_count "$REAL_HOME/.himmel/state/holds" "$WORK" || exit 1
+real_hits=$RESULT_OUT
+[ "$real_hits" = 0 ] && pass "no row of this run reached the real ~/.himmel/state/holds" || fail "$real_hits file(s) of the real ~/.himmel/state/holds name this run's temp path"
 
-finish
+printf '\n%d failure(s)\n' "$fails"
+[ "$fails" -eq 0 ]

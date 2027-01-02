@@ -168,36 +168,6 @@
         {
           "cmd": [
             "bash",
-            "scripts/handover/chief-kit/test-next-dispatchable-b.sh"
-          ]
-        },
-        {
-          "cmd": [
-            "bash",
-            "scripts/handover/chief-kit/test-next-dispatchable-c.sh"
-          ]
-        },
-        {
-          "cmd": [
-            "bash",
-            "scripts/handover/chief-kit/test-next-dispatchable-d.sh"
-          ]
-        },
-        {
-          "cmd": [
-            "bash",
-            "scripts/handover/chief-kit/test-next-dispatchable-e.sh"
-          ]
-        },
-        {
-          "cmd": [
-            "bash",
-            "scripts/handover/chief-kit/test-next-dispatchable-f.sh"
-          ]
-        },
-        {
-          "cmd": [
-            "bash",
             "scripts/lib/test-go-gate.sh"
           ]
         }
@@ -877,36 +847,6 @@
           "cmd": [
             "bash",
             "scripts/handover/chief-kit/test-next-dispatchable.sh"
-          ]
-        },
-        {
-          "cmd": [
-            "bash",
-            "scripts/handover/chief-kit/test-next-dispatchable-b.sh"
-          ]
-        },
-        {
-          "cmd": [
-            "bash",
-            "scripts/handover/chief-kit/test-next-dispatchable-c.sh"
-          ]
-        },
-        {
-          "cmd": [
-            "bash",
-            "scripts/handover/chief-kit/test-next-dispatchable-d.sh"
-          ]
-        },
-        {
-          "cmd": [
-            "bash",
-            "scripts/handover/chief-kit/test-next-dispatchable-e.sh"
-          ]
-        },
-        {
-          "cmd": [
-            "bash",
-            "scripts/handover/chief-kit/test-next-dispatchable-f.sh"
           ]
         }
       ]

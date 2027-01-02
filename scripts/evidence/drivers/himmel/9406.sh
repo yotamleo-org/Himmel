@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: the new suite part is planned on a PR, its parent suite refuses an unknown part, and the shard ledger carries a row for each of the six parts of the next-dispatchable suite, at least 500 s together.
+# evidence: the new suite part is planned on a PR, its parent suite refuses an unknown part, and the shard ledger carries at least 500 s for the next-dispatchable suite.
 # verify: fix
 # mutate: scripts/ci/suite-durations.tsv::scripts/handover/chief-kit/test-next-dispatchable.sh
 # not-shown: the suites' own rows, which take minutes and run under quiet-run in the PR proof, and the shard wall times, which only a CI run measures (https://docs.github.com/en/actions)
@@ -7,7 +7,7 @@ set -u
 
 kit=scripts/handover/chief-kit
 b=scripts/cr/test-impacted-suites-b.sh
-row=$(awk -F'\t' -v s="$kit/test-next-dispatchable" '$1 == s ".sh" || (index($1, s "-") == 1 && substr($1, length(s) + 2) ~ /^[b-f]\.sh$/) { n += $2; c++ } END { if (c == 6) print n }' scripts/ci/suite-durations.tsv)
+row=$(awk -F'\t' -v s="$kit/test-next-dispatchable.sh" '$1 == s { print $2 }' scripts/ci/suite-durations.tsv)
 if [ ! -f "$b" ]; then
     echo "EVIDENCE-CLAIM fails: split-suite-absent"
     exit 1
@@ -37,7 +37,7 @@ rc=$?
 if [ "$rc" -eq 2 ]; then echo "   $suite exit 2"; else bad="$bad part-z-rc$rc:$suite"; fi
 
 echo "== the shard ledger row"
-echo "   test-next-dispatchable.sh and its parts ${row:-none}"
+echo "   test-next-dispatchable.sh ${row:-none}"
 [ "${row:-0}" -ge 500 ] || bad="$bad ledger-row-${row:-none}"
 
 if [ -z "$bad" ]; then

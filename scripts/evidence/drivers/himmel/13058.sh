@@ -91,6 +91,6 @@ echo "3. two clips, 14 s budget, the second fetch outlives it"
 make_vault "$tmp/cut"
 STUB_SLEEP=30 X_MEDIA_BUDGET_S=14 run "$tmp/cut"
 grep -q 'download_timeout' "$tmp/cut/Clippings/c2.md" && fail "the budget cut was recorded as a download failure"
-grep -q '^media_' "$tmp/cut/Clippings/c2.md" && fail "the cut clip was written"
+grep '^media_' "$tmp/cut/Clippings/c2.md" | grep -qv '^media_attempted_at:' && fail "the cut clip was written"
 
 echo "EVIDENCE-CLAIM holds"

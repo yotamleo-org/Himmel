@@ -35,11 +35,6 @@ jobs:
         env:
           TREE_SUITE_SKIP: >-
             scripts/handover/chief-kit/test-next-dispatchable.sh
-            scripts/handover/chief-kit/test-next-dispatchable-b.sh
-            scripts/handover/chief-kit/test-next-dispatchable-c.sh
-            scripts/handover/chief-kit/test-next-dispatchable-d.sh
-            scripts/handover/chief-kit/test-next-dispatchable-e.sh
-            scripts/handover/chief-kit/test-next-dispatchable-f.sh
             scripts/cr/test-impacted-suites.sh
             scripts/handover/chief-kit/test-gen-briefs.sh
             scripts/handover/chief-kit/test-append-results.sh

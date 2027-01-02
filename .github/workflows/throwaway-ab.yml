@@ -12,28 +12,19 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {side: before, suite: 'scripts/handover/chief-kit/test-next-dispatchable.sh', name: 'test-next-dispatchable'}
-          - {side: after, suite: 'scripts/handover/chief-kit/test-next-dispatchable.sh', name: 'test-next-dispatchable'}
-          - {side: after, suite: 'scripts/handover/chief-kit/test-next-dispatchable-b.sh', name: 'test-next-dispatchable-b'}
-          - {side: after, suite: 'scripts/handover/chief-kit/test-next-dispatchable-c.sh', name: 'test-next-dispatchable-c'}
-          - {side: after, suite: 'scripts/handover/chief-kit/test-next-dispatchable-d.sh', name: 'test-next-dispatchable-d'}
-          - {side: after, suite: 'scripts/handover/chief-kit/test-next-dispatchable-e.sh', name: 'test-next-dispatchable-e'}
-          - {side: after, suite: 'scripts/handover/chief-kit/test-next-dispatchable-f.sh', name: 'test-next-dispatchable-f'}
-          - {side: after, suite: 'scripts/handover/chief-kit/test-priority.sh', name: 'test-priority'}
-          - {side: after, suite: 'scripts/evidence/drivers/himmel/9406.sh', name: '9406'}
-          - {side: after, suite: 'scripts/lib/model-suites.test.mjs', name: 'model-suites.test.'}
-          - {side: after, suite: 'scripts/qa/report-registry.test.mjs', name: 'report-registry.test.'}
-          - {side: after, suite: 'scripts/qa/pr-models.test.mjs', name: 'pr-models.test.'}
+          - {side: before, suite: 'scripts/test-adopt-commit-repeat.sh', name: 'test-adopt-commit-repeat'}
+          - {side: after, suite: 'scripts/test-adopt-commit-repeat.sh', name: 'test-adopt-commit-repeat'}
+          - {side: after, suite: 'scripts/test-adopt-commit-repeat-b.sh', name: 'test-adopt-commit-repeat-b'}
+          - {side: after, suite: 'scripts/test-adopt-commit-repeat-c.sh', name: 'test-adopt-commit-repeat-c'}
+          - {side: red, suite: 'scripts/test-adopt-commit-repeat.sh', name: 'test-adopt-commit-repeat'}
+          - {side: red, suite: 'scripts/test-adopt-commit-repeat-b.sh', name: 'test-adopt-commit-repeat-b'}
+          - {side: red, suite: 'scripts/test-adopt-commit-repeat-c.sh', name: 'test-adopt-commit-repeat-c'}
           - {side: after, suite: 'scripts/ci/test-ledger-drift.sh', name: 'test-ledger-drift'}
           - {side: after, suite: 'scripts/ci/test-pick-parts.sh', name: 'test-pick-parts'}
           - {side: after, suite: 'scripts/ci/test-pick-tests.sh', name: 'test-pick-tests'}
           - {side: after, suite: 'scripts/ci/test-run-shell-tests-ledger-fresh.sh', name: 'test-run-shell-tests-ledger-fresh'}
           - {side: after, suite: 'scripts/ci/test-suite-no-row.sh', name: 'test-suite-no-row'}
           - {side: after, suite: 'scripts/ci/test-suite-tiers.sh', name: 'test-suite-tiers'}
-          - {side: after, suite: 'scripts/ci/test-daily-suites.sh', name: 'test-daily-suites'}
-          - {side: after, suite: 'scripts/ci/test-run-shell-tests.sh', name: 'test-run-shell-tests'}
-          - {side: red, suite: 'scripts/handover/chief-kit/test-next-dispatchable-b.sh', name: 'test-next-dispatchable-b'}
-          - {side: slow, suite: 'scripts/handover/chief-kit/test-next-dispatchable-b.sh', name: 'test-next-dispatchable-b'}
     runs-on: ubuntu-24.04
     container:
       image: ${{ format('ghcr.io/{0}/himmel-ci@sha256:9afdaacda9c8c72b0f422a10a19fe1be4954ec0fcb8d007c01783fc56f082d43', github.repository_owner) }}
@@ -48,7 +39,7 @@ jobs:
       SUITE: ${{ matrix.suite }}
       SIDE: ${{ matrix.side }}
       NAME: ${{ matrix.name }}
-      BEFORE: 0afb10d8812b1fc0166e0cf4537db2a34defe85f
+      BEFORE: 6c578e1e63a6dbf82a127fab53c3245bd5cef37c
     defaults:
       run:
         shell: bash {0}
