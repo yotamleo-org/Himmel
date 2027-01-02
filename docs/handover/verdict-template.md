@@ -15,7 +15,7 @@ is the judge's session name (`HIMMEL-<ticket>-judge-<qid>` for a session,
 or the dispatching chief's own session name for an in-process judge subagent).
 The chief reads this path — never a message — to learn the verdict.
 
-A judge writes a merge-question verdict with `bash <primary checkout>/scripts/handover/chief-kit/write-verdict.sh <qid> <GO|NO-GO> <head> --pr <n> --evidence-file <path> --model <id> --effort <level> [--judge <name>] [--branch <name>]`. Its header states where it writes, the evidence file it accepts, the class a NO-GO must carry, the `pr:` line and every refusal. Keep the earlier class of a repeated finding rather than relabeling it to buy another round. A judge-ro call may use Write only for its one evidence file in a judge directory (`guard-judge-write-scope.sh`), and the Bash guards refuse the verdict line typed by hand, so the writer is its only path to a verdict.
+A judge writes a merge-question verdict with `bash <primary checkout>/scripts/handover/chief-kit/write-verdict.sh <qid> <GO|NO-GO> <head> --pr <n> --evidence-file <path> --model <id> --effort <level> [--judge <name>] [--branch <name>]`. Its header states where it writes, the evidence file it accepts, the class a NO-GO must carry, the `pr:` line and every refusal. Keep the earlier class of a repeated finding rather than relabeling it to buy another round. A judge-ro call uses Write only for its one evidence file in a judge directory, and the writer for the verdict; no check enforces that.
 
 ---
 
