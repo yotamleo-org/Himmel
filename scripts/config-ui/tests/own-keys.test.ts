@@ -46,7 +46,8 @@ const save = async (name: string, value: unknown, pass = password) => {
   const text = await r.text();
   return { status: r.status, text, body: JSON.parse(text) };
 };
-const ring = () => readFileSync(join(dir, "keyring.tsv"), "utf8");
+/** Without the old values that the key tool keeps for 7 days. */
+const ring = () => readFileSync(join(dir, "keyring.tsv"), "utf8").split("\n").filter((l) => !l.startsWith("service=himmel-previous ")).join("\n");
 const own = async () => {
   const text = await (await fetch(`${base}/api/keys`, { headers: { "x-himmel-token": PAGE } })).text();
   expect(text).not.toContain("shop-value");
