@@ -588,6 +588,12 @@ code, out = run_main(v, "--firecrawl-thin", env={"FIRECRAWL_API_KEY": "k"})
 check("--firecrawl-thin: paid rung runs after the free rungs fail", [n for n, _ in log] == ["local-headless", "firecrawl"])
 log = []
 install_backends(log, headless_exc=RuntimeError("headless: down"))
+v = vault_of(inbox=[(f"c{i}.md", triaged_clip(f"https://example.com/docs/c{i}")) for i in range(3)])
+code, out = run_main(v, "--firecrawl-thin", "--firecrawl-budget", "2", env={"FIRECRAWL_API_KEY": "k"})
+filled = [p for p in (v / "Clippings").glob("c*.md") if fm_value(p, "harvest_status") == "ok"]
+check("--firecrawl-budget 2: one unit per clip, however many rungs it takes", len(filled) == 2 and [n for n, _ in log] == ["local-headless", "firecrawl"] * 2)
+log = []
+install_backends(log, headless_exc=RuntimeError("headless: down"))
 v = vault_of(inbox=[("p.md", triaged_clip("https://example.com/docs/p"))])
 code, out = run_main(v, env={"FIRECRAWL_API_KEY": "k"})
 check("default run with a key set: paid rung still not called", [n for n, _ in log] == ["local-headless"])

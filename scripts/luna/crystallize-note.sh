@@ -278,7 +278,6 @@ if [ -n "$HASH_BEFORE" ] && [ -n "$HASH_AFTER" ] && [ "$HASH_BEFORE" != "$HASH_A
             fmc==1 && /^crystallized_at:/ { print "crystallized_at: " now; next }
             { print }
         ' "$EDIT_DIR/scanned" > "$STAMP_TMP" 2>/dev/null && grep -q '^---$' "$STAMP_TMP" && [ "$(_hash "$VAULT_NOTE")" = "$VAULT_HASH" ]; then
-            # prim-ok: publish the completed stamp without another allocation and retain its umask-derived mode.
             mv -f "$STAMP_TMP" "$VAULT_NOTE" 2>/dev/null || rm -f "$STAMP_TMP" 2>/dev/null || true
         else
             rm -f "$STAMP_TMP" 2>/dev/null || true

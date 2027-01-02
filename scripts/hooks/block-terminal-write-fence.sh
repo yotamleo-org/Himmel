@@ -6,8 +6,7 @@
 # Edit|Write|MultiEdit matcher — so the PATCH path (Edit/Write tools) is fenced
 # while the TERMINAL path (a shell command that writes a file, pushes, or hits
 # the network) is not. On the Claude lane the auto-mode classifier covers that
-# terminal surface (block-worker-write-fence.sh fences only the pin dir and the
-# origin/<default> anchor); codex has
+# terminal surface; codex has
 # NO classifier layer (ratified deterministic-guards-only for codex),
 # so this hook is the codex-lane classifier SUBSTITUTE for the terminal write
 # surface, wired ONLY in .codex/hooks.json.
@@ -41,8 +40,7 @@
 #       byte-identically by the Claude Bash PreToolUse chain instead of a
 #       second copy drifting.
 #
-# Known limitations (accidental-shape guard, like block-worker-write-fence /
-# block-read-secrets): a write verb displaced from command position (env-prefix
+# Known limitations (accidental-shape guard, like block-read-secrets): a write verb displaced from command position (env-prefix
 # `FOO=1 git push`, sudo/xargs/timeout wrappers, hyphenated aliases) is missed
 # (under-block); command-text scanning shares those wrapper/quoting gaps.
 #

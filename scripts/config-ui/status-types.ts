@@ -14,8 +14,8 @@ export type MainCiRun = { id: number; workflow: string; status: string; conclusi
 export type RedMainItem = { id: string; runId: number | null; workflow: string; commit: string; checks: string[] };
 /** What the checks of the newest pushes to pull requests did: how many failed, the middle time and what nine of ten stayed under. */
 export type PrChecks = { pushes: number; failed: number; minutes: number; within: number };
-/** What a gate that writes its own answers said in the last seven days. The times are seconds. */
-export type GateRuns = { runs: number; failed: number; middle: number; within: number };
+/** What a gate said in one span of time. The times are seconds, null where none is known. since: the first answer, where the span is longer than what was written down. causes: how often each cause made it fail. */
+export type GateRuns = { runs: number; failed: number; middle: number | null; within: number | null; since?: string; causes?: Record<string, number> };
 export type MainCi = { running: MainCiRun[]; red: RedMainItem[]; last?: MainCiRun };
 export type MergedPr = { number: number; day: string; title: string; at?: number };
 export type Session = { threadId: string; title: string; kind: "chief" | "build" | "review" | "design" | "other"; role: string; model: string | null; since: number | null };
@@ -63,7 +63,7 @@ export type PieceState = "nobody" | "working" | "waits" | "part" | "main" | "let
 /** A piece of an audit. note names the change that is on main, the reason it was let go, or why its closed row leaves it open. rowId links to its live work row when one exists. */
 export type Piece = { ticket: string | null; version: string | null; id: string; audit: string; key: string; text: string; worth: number | null; state: PieceState; who: string; waits: string; next: string; note: string; rowId?: string };
 /** lists: each source of the rows and when it was last written. failed: since when a source could not be read. lost and needsLost: what could not be taken in from the list of open work and from the operator's own list. audit is absent where none was read; missing counts its pieces that did not arrive. */
-export type Work = { total: number; offRows: number[] | null; prState?: Record<number, string>; lists: Record<string, string>; failed?: Record<string, string>; lost: number; needsLost?: number; unstarted: WorkRow[]; dropped: WorkRow[]; running: WorkRow[]; waiting: WorkRow[]; faster: WorkRow[]; merged: MergedPr[]; audit?: { pieces: Piece[]; missing: number } };
+export type Work = { total: number; offRows: number[] | null; prState?: Record<number, string>; lists: Record<string, string>; failed?: Record<string, string>; lost: number; /** Rows left out because every ticket they name is closed. */ over?: number; needsLost?: number; unstarted: WorkRow[]; dropped: WorkRow[]; running: WorkRow[]; waiting: WorkRow[]; faster: WorkRow[]; merged: MergedPr[]; audit?: { pieces: Piece[]; missing: number } };
 /** The overlay of the fill-order record: its buckets in their order. unread = the record is there and cannot be read. */
 export type OrderState = "waits" | "being built" | "in review" | "merged" | "part on main" | "part on main, rest not found" | "let go" | "not known";
 export type OrderPlace = "front" | "behind" | "parked";
@@ -110,8 +110,8 @@ export type StatusModel = {
   mainCi?: MainCi | null;
   /** null = not read, or too few pushes for a number. */
   prChecks: PrChecks | null;
-  /** By the id of the gate. A gate without an answer is not in it. */
-  gateRuns?: Record<string, GateRuns>;
+  /** The last 24 hours and the last seven days, by the id of the gate. A gate without an answer is not in it. While the reviews and merges are not counted yet, reading is true. */
+  gateRuns?: { reading?: true; day: Record<string, GateRuns>; week: Record<string, GateRuns> };
   otherLive?: OtherLive[];
   promises: { n: number; part: string; text: string; shown: boolean }[];
   offTrackBlockers?: OffTrackBlocker[];
