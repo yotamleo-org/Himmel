@@ -461,6 +461,50 @@ expect "10b: the flag is refused with --only" "$out" grepq "$out" -F -- "--merge
 out=$(run_wt prune --merged-idle-hours soon)
 expect "10b: a value that is no number is refused" "$out" grepq "$out" -F -- "--merged-idle-hours: needs whole hours"
 
+echo "CASE 10c: a folder that plainly stays costs no git call of its own"
+COUNT_BIN="$TMP_ROOT/count-bin"; GIT_CALLS="$TMP_ROOT/git-calls"
+mkdir -p "$COUNT_BIN" "$TMP_ROOT/plain"
+cat > "$COUNT_BIN/git" <<STUB
+#!/bin/sh
+echo x >> "$GIT_CALLS"
+exec "$(command -v git)" "\$@"
+STUB
+cat > "$COUNT_BIN/sleep" <<STUB
+#!/bin/sh
+echo "\$1" >> "$TMP_ROOT/pauses"
+STUB
+chmod +x "$COUNT_BIN/git" "$COUNT_BIN/sleep"
+git_calls() {
+    : > "$GIT_CALLS"
+    out=$(RACE_PATH="$COUNT_BIN" WORKTREE_ORPHAN_HOURS=6 run_wt prune --dry-run --no-accounting --merged-idle-hours 24)
+    wc -l < "$GIT_CALLS"
+}
+would_go() { grep -oE 'would (prune|reclaim) .*' <<<"$1" | sort; }
+calls_few=$(git_calls)
+for n in 1 2 3 4; do
+    mk_wt "fresh$n" "feat/fresh$n" 1 > /dev/null || exit 1
+    mk_wt "busy$n" "open/busy$n" 1 > /dev/null || exit 1
+    mk_wt "young$n" "wip/young$n" 1 > /dev/null || exit 1
+    git -C "$REPO" worktree add -q "$TMP_ROOT/plain/p$n" -b "wip/plain$n" || exit 1
+done
+calls_many=$(git_calls)
+out=$(WORKTREE_ORPHAN_HOURS=6 run_wt prune --dry-run --no-accounting --merged-idle-hours 24)
+expect "10c: git was counted" "$out" test "$calls_few" -gt 0
+expect "10c: 16 more folders that stay, no more git calls ($calls_few, then $calls_many)" "$out" test "$calls_many" -le "$calls_few"
+expect "10c: a fresh merged one still says why it stays" "$out" grepq "$out" -F "KEEP clean-garden: feat/fresh3 ($WT_HOME/fresh3): merged, but it had git activity within 24 hours"
+full=$(WORKTREE_ORPHAN_HOURS=6 run_wt prune --dry-run --no-accounting --merged-idle-hours 24 --verbose)
+expect "10c: the folder-by-folder look names the same folders to remove" "$out" test "$(would_go "$out")" = "$(would_go "$full")"
+: > "$TMP_ROOT/pauses"
+out=$(RACE_PATH="$COUNT_BIN" WORKTREE_ORPHAN_HOURS=6 run_wt prune --dry-run --no-accounting --merged-idle-hours 24 --pause 7)
+looked=$(grep -cx 7 "$TMP_ROOT/pauses")
+trees=$(git -C "$REPO" worktree list | wc -l)
+expect "10c: --pause waits before the closer looks, not before the 16 folders that plainly stay ($looked of $trees)" "$out" test "$looked" -gt 0 -a "$looked" -le $((trees - 17))
+out=$(run_wt prune --pause soon)
+expect "10c: --pause wants a number" "$out" grepq "$out" -F -- "--pause: needs whole seconds"
+for n in 1 2 3 4; do
+    for w in "$WT_HOME/fresh$n" "$WT_HOME/busy$n" "$WT_HOME/young$n" "$TMP_ROOT/plain/p$n"; do git -C "$REPO" worktree remove --force "$w" || exit 1; done
+done
+
 echo "CASE 11: a prune stopped by its time bound stops between trees and keeps unvisited stuck rows"
 STUCK_TSV="$REPO/.git/sweep-health/stuck.tsv"
 mkdir -p "$(dirname "$STUCK_TSV")"
