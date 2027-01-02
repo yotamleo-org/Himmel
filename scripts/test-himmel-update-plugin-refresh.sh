@@ -205,6 +205,15 @@ if [ "$rc" -eq 0 ]; then assert_pass "--only plugin-refresh succeeds (rc=$rc)"; 
 if cmp -s "$CHECKOUT_DIR/marketplace/plugins/p1/hooks/hooks.json" "$(copy_of p1)"; then assert_pass "--only plugin-refresh renews the drifted copy"; else assert_fail "--only plugin-refresh left the old copy — out: $out_only"; fi
 if [ -z "$log_only" ]; then assert_pass "--only plugin-refresh needs no claude call for it"; else assert_fail "--only plugin-refresh called claude: $log_only"; fi
 
+echo "Test: --only marketplace, the step that runs after a merge, renews the drifted copy too"
+make_drift_scenario onlymarket
+rc=0
+out_market=$(HOME="$DRIFT_HOME" HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub_drift" \
+      CLAUDE_USER_SETTINGS="$DRIFT_HOME/.claude/settings.json" \
+      bash "$CHECKOUT_DIR/scripts/himmel-update.sh" --only marketplace 2>&1) || rc=$?
+if [ "$rc" -eq 0 ]; then assert_pass "--only marketplace succeeds (rc=$rc)"; else assert_fail "--only marketplace rc=$rc — out: $out_market"; fi
+if cmp -s "$CHECKOUT_DIR/marketplace/plugins/p1/hooks/hooks.json" "$(copy_of p1)"; then assert_pass "--only marketplace renews the drifted copy"; else assert_fail "--only marketplace left the old copy — out: $out_market"; fi
+
 make_drift_scenario lag
 printf '{"name":"p1","version":"1.0.1"}\n' > "$CHECKOUT_DIR/marketplace/plugins/p1/.claude-plugin/plugin.json"
 log_lag_file="$TMP/claude-invocations-lag.log"

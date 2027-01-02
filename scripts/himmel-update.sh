@@ -5084,7 +5084,11 @@ if [ "${1:-}" = "--only" ]; then
             fi
             PULL_HEAD_BEFORE=$(git rev-parse HEAD 2>/dev/null || echo "")
             update_pull || only_rc=1 ;;
-        marketplace)   update_marketplace apply || only_rc=1 ;;
+        marketplace)
+            chain_rc=0
+            update_marketplace apply || chain_rc=1
+            refresh_drifted_plugin_caches apply
+            only_rc=$chain_rc ;;
         jira_cli)      update_jira_cli apply    || only_rc=1 ;;
         config_ui)     update_config_ui force   || only_rc=1 ;;
         statechart)    update_statechart_renderer apply || only_rc=1 ;;
