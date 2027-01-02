@@ -72,6 +72,9 @@ def proposal(name):
         if command is not None and (not isinstance(command, str) or not command.strip() or "\n" in command):
             stop(f'"{part}" in {name} is neither one line of text nor null')
     wanted = {part: command.strip() for part, command in wanted.items() if command}
+    for part, command in wanted.items():
+        if " #" in command or command[0] in "\"'#":
+            stop(f'"{part}" in {name} cannot be kept as a setting: leave out " #", and start it with a word')
     if not set(wanted) - {"setup"}:
         stop(f"{name} proposes no lint and no tests")
     return wanted

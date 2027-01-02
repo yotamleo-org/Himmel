@@ -47,8 +47,8 @@ says() {
   if [ "$rc" = "$want" ] && grep -qF -- "$text" "$X/out"; then ok "$what"; else bad "$what (exit $rc): $(tail -n 4 "$X/out")"; fi
 }
 accept_in_terminal() {
-  ( cd "$P" && echo "$1" | python3 -c 'import os, pty, sys; s = pty.spawn(sys.argv[1:]); sys.exit(os.WEXITSTATUS(s) if os.WIFEXITED(s) else 1)' \
-    python3 scripts/quality/gate.py accept "$X/settings.json" ) > "$X/out" 2>&1
+  ( cd "$P" && PTY_INPUT="$1
+" python3 "$R/scripts/himmelctl/test/pty-run.py" 120 python3 scripts/quality/gate.py accept "$X/settings.json" ) > "$X/out" 2>&1
 }
 change_on_top_of_good() {
   if ! { git -C "$P" checkout -q -b "$1" good && printf '%s\n' "$2" >> "$P/app.txt" && git -C "$P" commit -qam "$1"; }; then fail "fixture change $1"; fi
@@ -56,15 +56,17 @@ change_on_top_of_good() {
 
 says "without a choice there are no commands" 0 '{}' settings
 cat > "$X/settings.json" <<'J'
-{"setup": "touch installed", "lint": "sh lint.sh \"two words\" # lint", "tests": "test -f not-there", "change_tests": "sh some.sh {files}"}
+{"setup": "touch installed", "lint": "sh lint.sh \"two words\"", "tests": "test -f not-there", "change_tests": "sh some.sh {files}"}
 J
+echo '{"lint": "sh lint.sh # all"}' > "$X/odd.json"
+says "a command that the settings cannot hold is refused at once" 2 'cannot be kept as a setting' try "$X/odd.json"
 says "what is red on the main branch is named" 0 'tests: RED' try "$X/settings.json"
 says "outside a terminal nothing is kept" 3 'only the user keeps these commands' accept "$X/settings.json"
 says "and no command is set" 0 '{}' settings
 if accept_in_terminal n; then bad "a no ends like a yes"; fi
 says "after a no there is no command" 0 '{}' settings
 accept_in_terminal y || bad "a yes keeps the commands: $(tail -n 5 "$X/out")"
-says "the commands are kept word for word, without the red one" 0 '{"setup": "touch installed", "lint": "sh lint.sh \"two words\" # lint", "change_tests": "sh some.sh {files}"}' settings
+says "the commands are kept word for word, without the red one" 0 '{"setup": "touch installed", "lint": "sh lint.sh \"two words\"", "change_tests": "sh some.sh {files}"}' settings
 if [ "$(git -C "$P" worktree list | wc -l | tr -d ' ')" = 1 ]; then ok "the try leaves no worktree behind"; else bad "left: $(git -C "$P" worktree list)"; fi
 if ! { git -C "$P" add -A && git -C "$P" commit -q -m settings; }; then fail "fixture settings commit"; fi
 
