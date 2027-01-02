@@ -89,7 +89,7 @@ export function ownOf(path: string): string[] {
 /** What the command said was wrong, without its own name in front. */
 export const reasonOf = (r: ChildResult): string => {
   if (r.timedOut) return "It took too long and was stopped.";
-  const line = r.stderr.split("\n").find((l) => l.trim()) ?? "";
+  const line = r.stderr.split("\n").find((l) => l.trim() && !l.startsWith("himmelctl: WARN: ")) ?? "";
   return line.replace(/^himmelctl: (config (set|reset|put-back): )?/, "") || `The command ended with ${r.rc}.`;
 };
 
