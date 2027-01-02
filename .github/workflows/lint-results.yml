@@ -1,0 +1,61 @@
+name: lint-results
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: read
+
+concurrency:
+  group: lint-results-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  refill:
+    name: keep the ShellCheck results of main
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    container:
+      image: ${{ vars.CI_IMAGE || 'ghcr.io/yotamleo-org/himmel-ci@sha256:9afdaacda9c8c72b0f422a10a19fe1be4954ec0fcb8d007c01783fc56f082d43' }} # env-literal-ok: the CI image's own GHCR path, pinned by digest
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ github.token }}
+      options: --init --user 1001
+    env:
+      LANG: C.UTF-8
+      LC_ALL: C.UTF-8
+    defaults:
+      run:
+        shell: bash -e {0}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: precommit-cache
+        name: Cache pre-commit environments
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/pre-commit
+          key: pre-commit-${{ runner.os }}-${{ job.container.id && 'image' || 'host' }}-${{ hashFiles('.pre-commit-config.yaml') }}
+      - name: Restore shellcheck result cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/shellcheck-result-cache
+          key: shellcheck-result-${{ runner.os }}-${{ job.container.id && 'image' || 'host' }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            shellcheck-result-${{ runner.os }}-${{ job.container.id && 'image' || 'host' }}-
+      - name: shellcheck (all files)
+        env:
+          SHELLCHECK_RESULT_CACHE: ${{ runner.temp }}/shellcheck-result-cache
+        run: |
+          git ls-files > "$RUNNER_TEMP/shellcheck-all.txt"
+          bash scripts/ci/shellcheck-pr-range.sh --sweep "$RUNNER_TEMP/shellcheck-all.txt"
+      - name: Save shellcheck result cache
+        if: github.ref == 'refs/heads/main'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/shellcheck-result-cache
+          key: shellcheck-result-${{ runner.os }}-${{ job.container.id && 'image' || 'host' }}-${{ github.run_id }}-${{ github.run_attempt }}
