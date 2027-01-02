@@ -448,10 +448,12 @@ line (`update_id`, `from`, `chat_id`, `ts`, `message_id`, `text`, and `reply_to_
 when the log has it, the `text` unchanged) and exits 0, or prints one reason line
 on stderr and exits 1. It refuses an id below 1 000 000, an id not in the log, an
 id logged twice with different text or `ts`, DMs not limited to exactly one
-`allowFrom` id, a line whose `from` or `chat_id` is not that id, a forwarded line,
-a caption or voice transcript, and an empty text. Run it with an allow-listed env
-(`PATH`, `HOME`, `LANG`, `TZ`) so `BRIDGE_ROOT`, `TELEGRAM_ACCESS_PATH` and `BUN_*`
-cannot reach it; `test-bridge-words-seams.sh` shows that spawn.
+`allowFrom` id (a missing `dmPolicy` counts as `allowlist`, any other value refuses),
+a line whose `from` or `chat_id` is not that id, a forwarded line, a caption or voice
+transcript, and an empty text. Run it with an allow-listed env
+(`PATH`, `HOME`, `LANG`, `TZ`) so `BUN_*` cannot reach it; it drops `BRIDGE_ROOT` and
+`TELEGRAM_ACCESS_PATH` itself, also when a `.env` in the start folder sets them.
+`test-bridge-words-seams.sh` shows that spawn.
 
 `jira release operator bridge-words <R>` (the chief's act) records that line for
 each ticket the bridge filed with `create --operator-update`: an `O-` words record
@@ -612,13 +614,12 @@ the TRUSTED bridge itself rather than by a spawned Claude session (`/arm` and
 [`poller.ts`](poller.ts)). The agent is never in the trust path.
 
 **All ship disabled.** Enable per-op with `TELEGRAM_AUTO_ACTIONS`, read from the
-bridge's own `~/.claude/channels/telegram/.env` (the file that already holds
-`TELEGRAM_BOT_TOKEN`) **or** the poller's process env, a process env var wins.
+bridge's own `~/.claude/channels/telegram/.env` **or** the poller's process env, a process env var wins.
 Restart the bridge to apply.
 
 `TELEGRAM_AUTO_ACTIONS` is the *only* key that takes a process override.
-`TELEGRAM_BOT_TOKEN` is read from that file and nowhere else, because the repo
-`.env` holds a different bot's token for the jira-nudge relay.
+`TELEGRAM_BOT_TOKEN` is read from the keyring (as `TELEGRAM_BRIDGE_BOT_TOKEN`),
+then from that file, and nowhere else, because the repo `.env` holds a different bot's token for the jira-nudge relay.
 
 ```ini
 # ~/.claude/channels/telegram/.env
@@ -891,7 +892,7 @@ set, and `bun scripts/telegram/onboard.ts` prints `chat.id` / `from.id` values
 for `access.json` without writing the file (and refuses to run while the bridge
 is armed).
 
-Bot: `@<your-bot-username>`. Token: `~/.claude/channels/telegram/.env`
+Bot: `@<your-bot-username>`. Token: the keyring, else `~/.claude/channels/telegram/.env`
 (`TELEGRAM_BOT_TOKEN=`). Logs + pidfile: `~/.claude/channels/telegram/`.
 Bus (sessions, inbound.jsonl, offset): `~/.claude/handover/bridge/`
 (`BRIDGE_ROOT` to override).

@@ -3,7 +3,6 @@
 # (see RAW_FILES in astro.config.mjs). Repo-only material (handover templates,
 # prefaces and sections, patches/, operator ledgers) is deliberately absent.
 README.md
-why-himmel.md
 getting-started.md
 setup/install.md
 setup/footprint.md
@@ -32,7 +31,6 @@ luna/end-session-wiki.md
 luna/end-session-wiki-schema.md
 luna/google-health-connector-setup.md
 luna/pr-lane-guard.md
-jarvis-subsystems.md
 handover/afk-mode.md
 handover/running-a-chief.md
 team.md

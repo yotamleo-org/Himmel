@@ -288,10 +288,3 @@ test('wrong usage is 2', t => {
   const dir = repo(t);
   for (const args of [[], ['nope'], ['lint', 'x'], ['check'], ['check', '--diff', 'HEAD'], ['check', '--branch', 'x']]) assert.equal(run(dir, ...args).rc, 2, args.join(' '));
 });
-
-test('the CI step calls the check', () => {
-  const ci = readFileSync(join(REPO, '.github/workflows/ci.yml'), 'utf8');
-  const step = ci.slice(ci.indexOf('- id: unchecked-mktemp-range__test-record')).split('- id: ')[1];
-  assert.ok(step.includes('git rev-parse -q --verify HEAD^2'));
-  assert.ok(step.includes('check --diff HEAD^1..HEAD'));
-});

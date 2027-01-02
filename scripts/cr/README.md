@@ -68,7 +68,7 @@ Without an answer of ShellCheck there is no upload, and the check says what it w
 Then it asks for a rented machine for the tests of the touched piece.
 `scripts/ci/pick-tests.sh` chooses them. Without a free machine within a minute, and for a
 suite that takes longer than 60 seconds and is not itself changed, it says so and leaves the tests to GitHub, where
-they run on the pull request.
+they run on the pull request. Tests that the change touches start first, then the shortest, so the end of the time leaves out as few as possible.
 
 The last line says `GREEN` when every chosen test ran and passed, and `UPLOAD
 ALLOWED, TESTS NOT RUN` or `SOME TESTS NOT RUN` when GitHub has to run them.

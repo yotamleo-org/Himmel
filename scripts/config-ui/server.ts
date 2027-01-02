@@ -12,7 +12,7 @@ import { basename, dirname, extname, join, resolve } from "node:path";
 import { scrubProviderKeys } from "./scrub-provider-keys";
 import { redact, redactDeep, envValues } from "../himmelctl/lib/redact.js";
 import { parseDotEnv } from "../himmelctl/lib/probes.js";
-import { resolveSecretsAsync } from "../lib/resolve-secrets.mjs";
+import { keyringNames, keyringProjects, resolveSecretsAsync } from "../lib/resolve-secrets.mjs";
 import secretsManifest from "../himmelctl/lib/secrets-manifest.json";
 import { STEPS, createSteps, type Step } from "./steps";
 import { SettingsError, historyOf, ownFile, ownOf, readPlaces, reasonOf, rowsOf, type Saved } from "./settings";
@@ -60,6 +60,7 @@ import { trackerKind } from "./status-tracker";
 import { jiraBin, readHistory } from "./ticket-history";
 import { readVm, writeVm } from "./vm-config";
 import { writeProtected } from "./protected-config";
+import { forgetTest, keyList, keyTest, lostKeys, vaultConnect } from "./keys";
 import { readGate, writeGate } from "./review-gate";
 import { readRoles, saveRoles } from "./api-roles-settings";
 import { readConfLayers } from "./conf-layers";
@@ -68,7 +69,8 @@ import { telegramGroupWrite } from "./telegram-groups";
 import * as operatorGate from "../himmelctl/lib/operator-gate.js";
 import * as secretStore from "../himmelctl/lib/secret-store.js";
 import * as behaviourConfig from "../himmelctl/lib/behaviour-config.js";
-import { accountCreate, remoteSetup, secretWrite, setupState, verifyDoctor, type SecretResult } from "./setup";
+import { keptKey, projectJira, siteOf } from "../jira/src/project-jira";
+import { accountCreate, projectKeyName, remoteSetup, secretWrite, keyWrite, setupState, verifyDoctor, type SecretResult } from "./setup";
 import { clearedCookie, createAuth, sessionCookie, writeLogin } from "./login";
 
 const LOOPBACK = "127.0.0.1";
@@ -79,10 +81,12 @@ const FEED_CACHE_MS = 900_000, FEED_RETRY_MS = 300_000, FEED_TURN_MS = 1_000;
 const FLEET_TTL_MS = 3_000, FLEET_MAX_AGE_MS = 30_000, FLEET_REST_PER_BUILD = 4, SNAPSHOTS_KEPT = 16, LOOKUP_TTL_MS = 5 * 60_000, LOOKUPS_KEPT = 2_000;
 const LITERALS_TTL_MS = 5_000;
 const SETTINGS_TIMEOUT_MS = 60_000;
-const POSTS = new Set(["/api/settings", "/api/step/preview", "/api/step/run", "/api/preview", "/api/run", "/api/vm", "/api/config/protected", "/api/review-gate", "/api/api-roles", "/api/fleet-cap", "/api/setup/secret", "/api/setup/account", "/api/setup/telegram-group", "/api/setup/verify"]);
+const POSTS = new Set(["/api/settings", "/api/step/preview", "/api/step/run", "/api/preview", "/api/run", "/api/vm", "/api/config/protected", "/api/config/key", "/api/keys/test", "/api/keys/connect", "/api/review-gate", "/api/api-roles", "/api/fleet-cap", "/api/setup/secret", "/api/setup/account", "/api/setup/telegram-group", "/api/setup/verify"]);
 const LITERALS_WAIT_MS = 1_500;
 /** So long a page without content waits for the fresh Status before it gets the last known one. */
 const LAST_KNOWN_AFTER_MS = 300;
+/** No source of Cost or Tool health failed or is only partly read. */
+const isWhole = (b: any): boolean => ![b.state, b.t3?.state, b.chain?.state, b.guard_fp?.state, b.coverage?.t3?.state, b.coverage?.rtk?.state].some((s) => s === "error" || s === "incomplete");
 /** A Status that took so long the last time is not even begun before the last known one is out. */
 const SLOW_STATUS_MS = 1_000;
 const SECRET_NAMES = [...secretsManifest.secrets, ...secretsManifest.stationSecrets].map((s: { name: string }) => s.name);
@@ -290,7 +294,7 @@ async function aguiFile(dist: string, path: string, web = AGUI_WEB): Promise<Res
 type Env = Record<string, string | undefined>;
 export type ServerOpts = {
   port?: number; token?: string; tokenFromFile?: boolean; hostname?: string; env?: Env; onIdle?: () => void;
-  root?: string; projectRoot?: string; now?: () => number; actionTimeoutMs?: number; reprobeBudgetMs?: number; feedWaitMs?: number; feedTimeoutMs?: number; verifyTimeoutMs?: number; remoteTimeoutMs?: number;
+  root?: string; projectRoot?: string; now?: () => number; actionTimeoutMs?: number; reprobeBudgetMs?: number; feedWaitMs?: number; feedTimeoutMs?: number; verifyTimeoutMs?: number; remoteTimeoutMs?: number; keyFetch?: typeof fetch; keyTool?: string;
   noIdle?: boolean; fleetTtlMs?: number; fleetMaxAgeMs?: number;
   readOnly?: boolean; lookOn?: () => boolean; steps?: Step[];
   fleetScript?: string; aguiPollMs?: number; aguiIdleMs?: number; aguiMaxMs?: number; aguiDist?: string; aguiWeb?: string;
@@ -321,16 +325,19 @@ export function stationRoot(checkout: string): string {
   const common = gitCommonDir(checkout);
   return common && basename(common) === ".git" ? dirname(common) : checkout;
 }
+function askCommonDir(checkout: string, env: Env = withoutGitEnv(process.env)): string {
+  try {
+    return execFileSync("git", ["-C", checkout, "rev-parse", "--path-format=absolute", "--git-common-dir"], { encoding: "utf8", timeout: 5000, stdio: ["ignore", "pipe", "ignore"], env }).trim();
+  } catch { return ""; }
+}
 const commonDirs = new Map<string, string>();
 /** Git is asked once for each checkout: where a checkout belongs does not change while it stands. */
 function gitCommonDir(checkout: string): string {
   const known = commonDirs.get(checkout);
   if (known && existsSync(known)) return known;
-  try {
-    const found = execFileSync("git", ["-C", checkout, "rev-parse", "--path-format=absolute", "--git-common-dir"], { encoding: "utf8", timeout: 5000, stdio: ["ignore", "pipe", "ignore"], env: withoutGitEnv(process.env) }).trim();
-    commonDirs.set(checkout, found);
-    return found;
-  } catch { return ""; }
+  const found = askCommonDir(checkout);
+  if (found) commonDirs.set(checkout, found);
+  return found;
 }
 function withoutGitEnv<T extends Record<string, string | undefined>>(env: T) {
   const { GIT_DIR, GIT_WORK_TREE, GIT_INDEX_FILE, GIT_COMMON_DIR, ...rest } = env;
@@ -396,6 +403,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
   const lockPath = join(stateDir, "write.lock");
   const auditPath = join(stateDir, "actions.jsonl");
   const rebuildLockPath = join(stateDir, "rebuild.lock");
+  const keyOpts = { ...setupOpts, results: join(stateDir, "key-tests.json"), fetch: opts.keyFetch ?? fetch, now, keyTool: opts.keyTool ?? join(import.meta.dir, "../lib/himmel-secrets") };
   const locked = async (write: () => Response | Promise<Response>): Promise<Response> => {
     const lock = writeLock();
     if ("busy" in lock) return json({ error: lock.busy }, 409);
@@ -488,7 +496,11 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
     }
     for (const file of held(() => behaviourConfig.configFiles(setupOpts, "JIRA_BASE_URL"), [])) text(file);
     absorb(listed(readConfLayers(env)));
-    const served = await resolveSecretsAsync(root, SECRET_NAMES, env, (status: number) => { if (status === 4) unread = true; else failed = true; });
+    const notRead = (status: number): void => { if (status === 4) unread = true; else failed = true; };
+    const stored = (names: string[], at = "/", flags: string[] = []) => resolveSecretsAsync(at, names.filter(projectKeyName), { ...env, CREDENTIALS_DIRECTORY: "", ...Object.fromEntries(names.filter(projectKeyName).map((n) => [n, ""])) }, notRead, flags);
+    const [served, own, projects] = await Promise.all([resolveSecretsAsync(root, SECRET_NAMES, env, notRead), keyringNames(root, env, notRead).then((names) => stored(names)), keyringProjects(env, notRead)]);
+    const ofProjects = await Promise.all(projects.map(async (path) => stored(await keyringNames("/", env, notRead, ["--kept-for", path]), "/", ["--kept-for", path])));
+    absorb([own, ...ofProjects].flatMap((m) => Object.values(m)).flatMap((v) => [v, keptKey(v).key, keychainText(v)]).filter(Boolean));
     const decoded = Object.fromEntries(Object.entries(served).map(([k, v]) => [k, keychainText(v)]));
     for (const values of [served, decoded]) {
       absorb(envValues("", parseDotEnv, values));
@@ -712,6 +724,17 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
 
   const here = stationRoot(projectRoot);
   const projectsNow = () => readProjects(env, here);
+  /** The key tool keeps a project's keys under the checkout that git names, so that has to be this folder. */
+  const isItself = (path: string): boolean => {
+    try { return realpathSync(path) === path && realpathSync(dirname(askCommonDir(path, setupOpts.env))) === path; } catch { return false; }
+  };
+  /** Only a certain answer counts: a folder that cannot be read, or a git that fails, makes no key a lost one. */
+  const isGone = (path: string): boolean => {
+    try { if (realpathSync(path) !== path) return true; lstatSync(join(path, ".git")); }
+    catch (e) { return ["ENOENT", "ENOTDIR"].includes((e as NodeJS.ErrnoException).code ?? ""); }
+    const common = askCommonDir(path, setupOpts.env);
+    try { return common !== "" && realpathSync(dirname(common)) !== path; } catch { return false; }
+  };
   type FeedRun = {
     startedAt: number; done: boolean; body?: string; error?: string; at: number; promise: Promise<void>;
     epoch: number; progress: Progress | null; waiters: (() => void)[];
@@ -721,18 +744,55 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
   let feedEpoch = 0;
   const dropFeed = (): void => { if (readOnly) return; feedRun = null; feedLast = null; feedEpoch++; ownReportOnly = true; };
   const saved = (r: { status: number; body: unknown }): Response => { if (r.status === 200) dropFeed(); return json(redactOut(r.body), r.status); };
+  function afterPassword(password: unknown, write: () => Response | Promise<Response>): Response | Promise<Response> {
+    const no = auth.confirm(password);
+    if (!no) return write();
+    const r = json({ error: no.error }, no.status === 404 ? 412 : no.status);
+    if (no.status === 429) r.headers.set("retry-after", String(no.retryAfterS));
+    return r;
+  }
+  function testForgotten(r: SecretResult): SecretResult {
+    if (r.status === 200) forgetTest(keyOpts, String(r.body.name));
+    return r;
+  }
+  const PROJECT_GONE = "the folder of this project is gone, has no Git or leads to another place; set the project up again";
+  async function keysGet(asked: string | null): Promise<Response> {
+    const project = projectsNow().list.find((p) => p.name === asked);
+    if (asked !== null && !project) return json({ error: "unknown project" }, 400);
+    if (project && !isItself(project.path)) return json({ error: PROJECT_GONE }, 409);
+    const [list, lost] = await Promise.all([keyList(keyOpts, project), lostKeys(setupOpts.env, isGone)]);
+    return json(redactOut({ ...list, lost }));
+  }
+  async function keyRoute(b: Record<string, unknown>): Promise<Response> {
+    const { project: asked, folder, name, value } = b, project = projectsNow().list.find((p) => p.name === asked);
+    if (folder !== undefined) {
+      const lost = value === null && asked == null && (await lostKeys(setupOpts.env, isGone)).find((k) => k.name === name && k.folder === folder);
+      if (!lost) return json({ error: "no key of this name is kept for a folder that is gone" }, 400);
+      return setupWriteRoute(() => keyWrite({ name, value }, setupOpts, [], { name: basename(lost.folder), path: lost.folder, gone: true }));
+    }
+    if (asked != null && !project) return json({ error: "unknown project" }, 400);
+    if (project && !isItself(project.path)) return json({ error: PROJECT_GONE }, 409);
+    const held = project ? await keyringNames(project.path, setupOpts.env, undefined, ["--project"]) : await keyringNames(setupOpts.himmelRoot, setupOpts.env);
+    return setupWriteRoute(() => {
+      const r = keyWrite(b, setupOpts, held, project && { ...project, site: siteOf(projectJira(project.path)?.url ?? "") });
+      return project ? r : testForgotten(r);
+    });
+  }
+  const settingReads: Record<string, () => { status: number; body: unknown } | Promise<{ status: number; body: unknown }>> = {
+    "/api/vm": () => readVm(),
+    "/api/review-gate": () => readGate(env),
+    "/api/fleet-cap": () => readCap(capEnvFile(), env),
+    "/api/api-roles": () => readRoles(env),
+  };
   const settingWrites: Record<string, (b: Record<string, unknown>, session: boolean) => Response | Promise<Response>> = {
     "/api/review-gate": (b) => locked(() => saved(writeGate(env, b))),
     "/api/api-roles": (b) => locked(async () => saved(await saveRoles(b, env))),
     "/api/fleet-cap": (b) => locked(() => saved(writeCap(capEnvFile(), env, b))),
     "/api/vm": (b, session) => locked(() => saved(writeVm(b, { session }))),
-    "/api/config/protected": (b) => {
-      const no = auth.confirm(b.password);
-      if (!no) return locked(async () => saved(await writeProtected(b, configRows)));
-      const r = json({ error: no.error }, no.status === 404 ? 412 : no.status);
-      if (no.status === 429) r.headers.set("retry-after", String(no.retryAfterS));
-      return r;
-    },
+    "/api/config/protected": (b) => afterPassword(b.password, () => locked(async () => saved(await writeProtected(b, configRows)))),
+    "/api/config/key": (b) => afterPassword(b.password, () => keyRoute(b)),
+    "/api/keys/connect": (b) => afterPassword(b.password, () => locked(async () => saved(await vaultConnect(b, keyOpts)))),
+    "/api/keys/test": async (b) => { const r = await keyTest(b, keyOpts); return json(redactOut(r.body), r.status); },
   };
   const wake = (run: FeedRun) => { for (const w of run.waiters.splice(0)) w(); };
   /** After a change here only a run that began later counts, so a saved report of another server does not. */
@@ -1020,6 +1080,22 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
     }
     return new Response(old.body, { headers: { "content-type": "application/json", "cache-control": "no-store", "x-himmel-last-known": old.at, "x-himmel-sources-at": JSON.stringify(old.times) } });
   }
+  const lastOf = new Map(["toolhealth", "cost", "judges"].map((view) => [view, keptStatus(env.HOME, now, secretLiterals, !readOnly, view)]));
+  /** Answers of Judges for which one of the readings failed; the body does not say so. */
+  const partial = new WeakSet<Response>();
+  /** The whole view without a choice of its own: the last known answer for a page without content when the fresh one is slow. The fresh one goes on, and the page's next question gets it. */
+  async function lastOrFresh(req: Request, view: string, answer: () => Promise<Response>): Promise<Response> {
+    if (new URL(req.url).search) return answer();
+    const kept = lastOf.get(view)!, about = JSON.stringify([projectsNow().current, trackerRoot, operatorViewOn(statusEnv()), jiraBase()]), from = now();
+    const old = req.headers.has("x-himmel-last-known") ? kept.read(about, undefined) : null;
+    const fresh = answer().then(async (r) => {
+      const body = r.status === 200 ? await r.clone().text() : "";
+      if (body && !partial.has(r) && isWhole(JSON.parse(body))) kept.write({ of: about, version: "", at: new Date(now()).toISOString(), times: {}, took: now() - from, body });
+      return r;
+    });
+    if (!old || await Promise.race([fresh.then(() => true, () => true), new Promise<boolean>((r) => { setTimeout(() => r(false), LAST_KNOWN_AFTER_MS); })])) return fresh;
+    return new Response(old.body, { headers: { "content-type": "application/json", "cache-control": "no-store", "x-himmel-last-known": old.at } });
+  }
   /** Only a whole answer about the running version is kept. */
   function keepStatus(of: string, model: StatusModel, times: Record<string, string>, body: string): void {
     const version = model.version?.name ?? "";
@@ -1070,7 +1146,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
       throw e;
     }
   }
-  let judgesInFlight: Promise<{ body: string; etag: string }> | null = null;
+  let judgesInFlight: Promise<{ body: string; etag: string; clean: boolean }> | null = null;
   let judgesServed: { stamp: string; key: string; body: string; etag: string } | null = null;
   const judgesDbStamp = async (file: string): Promise<string> =>
     stateDbJudgesWatermark(Database, file) ?? `db:raw:${await judgesFilesStamp([file, `${file}-wal`])}`;
@@ -1115,10 +1191,12 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
       judgesServed = clean && fpBefore.t3 === fpAfter.t3 && dbBeforeRead === fpAfter.db && fpBefore.files === fpAfter.files && keyBefore === keyAfter
         ? { stamp: fpAfter.full, key: keyAfter, body, etag }
         : null;
-      return { body, etag };
+      return { body, etag, clean };
     };
-    const { body, etag } = await (judgesInFlight ??= read().finally(() => { judgesInFlight = null; }));
-    return cached(req, etag, () => body);
+    const { body, etag, clean } = await (judgesInFlight ??= read().finally(() => { judgesInFlight = null; }));
+    const res = cached(req, etag, () => body);
+    if (!clean) partial.add(res);
+    return res;
   }
   const gated = new WeakSet<Request>();
   /** Who asks: the operator, or somebody with the sign-in that may only look. Nobody else gets in. */
@@ -1178,8 +1256,10 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
       }
       if (path === "/api/tool-health") {
         if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
-        const { status, body } = await toolHealthRunner.read(env, env.HIMMEL_REPO || stationRoot(root), new URL(req.url).searchParams, now());
-        return json(redactOut(body), status);
+        return lastOrFresh(req, "toolhealth", async () => {
+          const { status, body } = await toolHealthRunner.read(env, env.HIMMEL_REPO || stationRoot(root), new URL(req.url).searchParams, now());
+          return json(redactOut(body), status);
+        });
       }
       if (path === "/api/agent-setup") {
         if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
@@ -1269,7 +1349,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
       }
       if (path === "/api/judges" || path === "/api/judges/paper") {
         if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
-        if (path === "/api/judges") return judgesRoute(req);
+        if (path === "/api/judges") return lastOrFresh(req, "judges", () => judgesRoute(req));
         const run = spawnJudges(env.CONFIG_UI_JUDGES_CLI || join(env.HIMMEL_REPO || stationRoot(root), "scripts", "state", "verdicts.mjs"), env);
         const paper = await readJudgePaper(run, new URL(req.url).searchParams.get("id") ?? "");
         return paper ? json(redactOut(paper)) : json({ error: "no such paper" }, 404);
@@ -1282,7 +1362,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
         if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
         const day = new URL(req.url).searchParams.get("day") || undefined;
         if (day && !/^\d{4}-\d{2}-\d{2}$/.test(day)) return new Response("bad day", { status: 400 });
-        return json(redactOut(await readCostAsync(env, day)));
+        return lastOrFresh(req, "cost", async () => json(redactOut(await readCostAsync(env, day))));
       }
       if (path === "/api/reviewers") {
         if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
@@ -1328,12 +1408,11 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
           .finally(() => { remoting = null; });
         return remoting.then((b) => json(b), () => json({ unavailable: { kind: "spawn" } }));
       }
+      if (path === "/api/keys" && req.method === "GET") return keysGet(new URL(req.url).searchParams.get("project"));
       if (path === "/api/step" && req.method === "GET") { const r = steps.read(new URL(req.url).searchParams.get("run")); return json(redactOut(r.body), r.status); }
       if (/^\/api\/settings(\/history)?$/.test(path) && req.method === "GET") return settingsGet(path, new URL(req.url).searchParams.get("project"), session);
-      if (path === "/api/vm" && req.method === "GET") { const v = readVm(); return json(redactOut(v.body), v.status); }
-      if (path === "/api/review-gate" && req.method === "GET") { const g = readGate(env); return json(redactOut(g.body), g.status); }
-      if (path === "/api/fleet-cap" && req.method === "GET") { const c = readCap(capEnvFile(), env); return json(redactOut(c.body), c.status); }
-      if (path === "/api/api-roles" && req.method === "GET") { const r = await readRoles(env); return json(redactOut(r.body), r.status); }
+      const read = req.method === "GET" && settingReads[path];
+      if (read) { const r = await read(); return json(redactOut(r.body), r.status); }
       if (!POSTS.has(path)) return new Response("not found", { status: 404 });
       if (req.method !== "POST") return new Response("method not allowed", { status: 405 });
       if (req.headers.get("origin") !== origin) return new Response("bad origin", { status: 403 });
@@ -1348,7 +1427,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
       if (path === "/api/settings") return settingsRoute((b as Record<string, unknown>).project, b as Record<string, unknown>, session);
       const write = settingWrites[path];
       if (write) return write(b as Record<string, unknown>, session);
-      if (path === "/api/setup/secret") return setupWriteRoute(() => secretWrite(b as Record<string, unknown>, { ...setupOpts, serviceMode: !!opts.noIdle, session }));
+      if (path === "/api/setup/secret") return setupWriteRoute(() => testForgotten(secretWrite(b as Record<string, unknown>, { ...setupOpts, serviceMode: !!opts.noIdle, session })));
       if (path === "/api/setup/telegram-group") return setupWriteRoute(() => telegramGroupWrite(b as Record<string, unknown>, { env, home: setupOpts.home }, session));
       if (path === "/api/setup/account") return setupWriteRoute(() => accountCreate(b as Record<string, unknown>, accountOpts));
       if (path === "/api/setup/verify") return verifyRoute();

@@ -107,6 +107,9 @@ This is the full set of `POST` routes, each mapped to the code that handles it:
 | Review gate reviewers | `/api/review-gate` | `scripts/config-ui/review-gate.ts` |
 | Worker limit (read-only, writes return 405) | `/api/fleet-cap` | `writeCap` in `scripts/config-ui/fleet-cap.ts` |
 | One protected setting of `~/.himmel/config.json`: the setting, its new value, the value the page showed and the page's password, in every request. Refused when the value changed meanwhile, or when an agent's session started the server. A setting marked `confirm` in `config-keys.json` answers 428 with its explanation first and is saved when the request comes again with `confirmed: true` | `/api/config/protected` | `scripts/config-ui/protected-config.ts` |
+| Save or remove one key or password: its name, the new value (`null` removes it) and the page's password, in every request. The answer says whether a key is stored and where, and `done`: saved, replaced or removed, never the value. A name of your own works too, like `SHOP_STATS_KEY`: capital letters, digits and `_`, ending in `_KEY`, `_TOKEN`, `_SECRET` or `_PASSWORD`, and not one that Himmel or the sign-in of a known program uses. Your script gets it with `himmel-secrets exec --keys SHOP_STATS_KEY -- <command>`. With `project` (a name from the list of projects) a key of your own belongs to that project only: a command started in its folder gets it, before the key of the same name for all. `GET /api/keys?project=<name>` lists the key that counts there and says in `project` whether it is its own. The keys for Jira and Confluence can belong to a project too, once it names its own `JIRA_BASE_URL`: `site` then has to be the host of that address, the key is kept with it and is sent nowhere else. When the project's folder is gone, `lost` in `GET /api/keys` names the key and the folder; `folder` instead of `project`, with `null` as the value, removes it | `/api/config/key` | `keyWrite` in `scripts/config-ui/setup.ts` |
+| Test one key: its service is asked a question that costs nothing, at most once a minute for each key. The result goes into `~/.himmel/state/config-ui/key-tests.json` without the key. `GET /api/keys` lists every key: what uses it, whether it is there, where it is kept and its last test | `/api/keys/test` | `scripts/config-ui/keys.ts` |
+| Connect 1Password, or take what was changed there: the page's password, in every request. Save the vault's token first with `/api/config/key` as `HIMMEL_VAULT_TOKEN`; it goes only into the keyring. When keys would be copied there, replaced or copied here, the answer is 428 with their names, and it is done when the request comes again with `confirmed: true` | `/api/keys/connect` | `vaultConnect` in `scripts/config-ui/keys.ts` |
 | VM mode | `/api/vm` | `scripts/config-ui/vm-config.ts` |
 | Role map for the API accounts (Configure, Secrets, Multi accounts) | `/api/api-roles` | `saveRoles` in `scripts/config-ui/api-roles-settings.ts` |
 
@@ -391,12 +394,11 @@ have them in use.
 
 ## Entry pages: audience
 
-Who each of the ten user entry pages is written for.
+Who each of the nine user entry pages is written for.
 
 | Page | Audience |
 |---|---|
 | `README.md` | newcomer |
-| `docs/why-himmel.md` | newcomer |
 | `docs/getting-started.md` | newcomer |
 | `docs/setup/install.md` | newcomer |
 | `docs/adoption-trail.html` | newcomer |
