@@ -34,10 +34,11 @@ printf '{"ts":"%s"}\n{"ts":"%s"}\n{"ts":"2020-01-01T00:00:00Z"}\n' \
   "$(iso_of $((now-3600)))" "$(iso_of $((now-7200)))" >"$td/den.jsonl"
 
 export SCORECARD_FIX="$td" SCORECARD_CI_METRICS_CMD="bash $td/ci.sh" SCORECARD_RED_MAIN_CMD="bash $td/redmain.sh" \
-  SCORECARD_JIRA_CMD="bash $td/jira.sh" SCORECARD_MAIN_KEYS_CMD="bash $td/mainkeys.sh" SCORECARD_DENIALS_FILE="$td/den.jsonl" SCORECARD_TSV="$td/s.tsv"
+  SCORECARD_JIRA_CMD="bash $td/jira.sh" SCORECARD_MAIN_KEYS_CMD="bash $td/mainkeys.sh" SCORECARD_DENIALS_FILE="$td/den.jsonl" SCORECARD_TSV="$td/s.tsv" HOME="$td/home" T3CODE_HOME="$td/t3"
 
-bash "$tool" run --date 2026-10-18; rc=$?
+out="$(bash "$tool" run --date 2026-10-18)"; rc=$?
 check "run exits 0" "$rc" 0
+case "$out" in *"no T3 Code record"*) ok "run updates the record of review findings first" ;; *) bad "run updates the record of review findings first: $out" ;; esac
 check "header + one row" "$(wc -l <"$td/s.tsv" | tr -d ' ')" 2
 row="$(sed -n 2p "$td/s.tsv")"
 check "row cells" "$(printf '%s' "$row" | cut -f1,3-11)" "$(printf '2026-10-18\t978\t3240\t1.00\t2\t2\tn/a\t3\t1\t10.5')"

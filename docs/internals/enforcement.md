@@ -81,6 +81,14 @@ Stages wired (a selection; `.pre-commit-config.yaml` holds the full set):
   touched file did not have; an older function above 30 may not grow. The full run on main (`--all`) refuses the rules
   of severity `error` anywhere. The pinned version is the one in
   `scripts/lint/landmines/package.json`; a run that cannot be read is red.
+- **Ruff:** `scripts/lint/check-ruff.mjs` with the rules in `scripts/lint/ruff.toml`
+  (pyflakes, syntax errors, bugbear, pylint errors, a complexity of at most 30), in
+  every Python file and every Python program without an ending, fixtures too;
+  otherwise it works like Oxlint, with the same full run on main. Two differences: what a
+  change brings into a folder with a `VENDORED.md` is refused too, and the full run leaves
+  out an older `zip()` without `strict=` (B905); a new one is refused. Both share
+  `scripts/lint/brought.mjs`. The pinned version is the one in
+  `.github/ci-image/requirements-ruff.txt`.
 - **Test honesty:** test-honesty-ratchet (`scripts/lint/check-test-honesty.sh` — refuses a
   NEW inline fixed sleep, raised test timeout or unsignaled poll in a JS/TS
   test file, a disable directive aimed at those rules, and a config change
@@ -254,7 +262,7 @@ runs it; the check before the upload does not.
 
 The working-tree caveat above is sharper at **pre-push** time, because the
 pusher's working tree and the pushed content are routinely different trees.
-pre-commit's pre-push hooks (shellcheck, gitleaks, the attestation gates) lint
+pre-commit's pre-push hooks (gitleaks, the attestation gates) lint
 the tree at the pusher's cwd, never the commits on the wire — so pushing a
 worktree branch from the primary checkout, which sits on `main` by design for
 the whole lane workflow, lints **main's** copy of every file the branch touched.
@@ -1410,6 +1418,15 @@ stay unstamped and local.
 (`~/.himmel/cr-floor-key`), which the operator copies there from that
 station's `signing.pub`. A v2 stamp verifies only against the local key.
 `floor-provenance.sh --stamp-line` prints which station and key verified.
+
+**Floor trust boundary.** The headless reviewer has the tools Read, Grep, Glob
+and Write and no Bash, and its working directory is the snapshot. The signer
+signs only after it read its own completed dispatch row, and the signature
+covers the dispatch id and the session id of that row. The verifier needs the
+public key only. The snapshot holds the raw bytes of every tracked file, with
+no filter and no line-end conversion, and a symlink becomes a plain file that
+holds its target. `claude-floor.mjs init-key` creates the key directory once
+and never overwrites a key.
 
 **Station bundles.** `claude-floor.mjs bundle-export <head> <branch> <ledger>
 <out>` writes the in-scope ledger rows and the floor artifact, signed by this
@@ -3274,6 +3291,8 @@ real `gh pr merge` failure's code 4).
 The hook also asks for a valid chief GO at the head of a himmel pull request, in every session, and the merge must pin that head. `for_himmel`, the same rule as in `merge-on-green.sh`, decides what counts as himmel; the refusal names `go.sh` and `merge-on-green.sh`. A pull request of another repository needs a GO only from a chief-spawned worker.
 
 Every GitHub read the hook makes goes through its shadow `gh` function (`scripts/hooks/block-unresolved-cr-merge.sh`), which calls `gh_read` (`scripts/lib/gh-read.sh`): bounded 10 s inside a 45 s hook budget, a timeout kills the process tree and refuses the merge.
+
+**The title.** The hook checks the form of the pull request's title with `scripts/lib/check-pr-title.sh`, because a squash merge makes it the commit. `CONVENTIONAL_COMMITS` decides: `1` and `pull-requests` ask for the form, `0` or a commit rule of the project's own does not. The ticket id is not asked for here.
 
 **Your own forks.** The hook refuses a merge into any repository other than the project's own. `HIMMEL_MERGE_OWN_FORKS` lists the exceptions as `owner/name` entries, separated by commas, under `"policy"` in `~/.himmel/config.json`. It is empty by default, so every other repository stays refused. A missing key, a wildcard, a JSON array or a file that cannot be read counts as an empty list. A listed fork passes this one check only. Its pull request still needs green CI, no review that requests changes, and a command that pins the head with `--match-head-commit`. A worker still needs its chief's GO, and a change to a CI trust path still needs a trust-reviewed GO. Do not count on the hook for the code review of a fork: read the open review threads and the critics' results yourself before you merge. `block-himmel-config-writes.sh` refuses an agent's write to that file: you add the entry yourself.
 

@@ -9,8 +9,7 @@ import {
   type Ctx, type JiraPort, type Judge,
 } from './engine.js';
 import { doorJudge } from './door.js';
-import { execFileSync, spawnSync } from 'node:child_process';
-import * as pinned from './pinned.js';
+import { spawnSync } from 'node:child_process';
 import * as ledger from './ledger.js';
 import { FENCE_MARKERS } from './fence-ancestry.js';
 

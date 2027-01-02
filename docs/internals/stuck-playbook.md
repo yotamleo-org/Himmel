@@ -306,6 +306,8 @@ while the session ran.
 
 Stop. If the refusal offers an in-session repair, run exactly one of its commands
 on its own. Otherwise preserve your changes and tell the chief which files changed.
+If every call is refused, a message too, end your turn with the line the refusal gives
+(`BLOCKED hook-integrity: ...`): T3 Code hands a worker's last text to whoever started it.
 For signed work the registered chief can start a separate hook-editing thread or
 request the operator's approval by phone. See "Maintainer threads" in
 [enforcement](enforcement.md#guard-t3-thread-toolssh--t3-instances-and-chief-titles-stay-operator-choices).

@@ -1,7 +1,7 @@
 // Promise: two feed runs and a handover cannot turn one chief digest into repeated operator messages.
 import { expect, test } from "bun:test";
 import { execFileSync } from "node:child_process";
-import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { needRows } from "../state/import-work.mjs";
@@ -175,6 +175,91 @@ test("replacing a delivered step does not send its new wording", async () => {
   f.run();
   await f.flush();
   expect(f.seen).toEqual([[555, "Needs you\n1. Choose a date"]]);
+});
+
+const later = (f: ReturnType<typeof fixture>, days: number) => {
+  const dir = join(f.d, "consoles"), name = readdirSync(dir).find((n) => /^operator-digest-\w+\.json$/.test(n))!;
+  const state = JSON.parse(readFileSync(join(dir, name), "utf8"));
+  for (const s of Object.values(state.sent) as { last: number }[]) s.last -= days * 86_400_000;
+  writeFileSync(join(dir, name), JSON.stringify(state));
+};
+
+test("a question that is not answered comes again after 1, 2, 4 and then every 7 days, and stops when it is closed", async () => {
+  using f = fixture();
+  f.target(first);
+  f.step("o1", "Choose a date");
+  f.run();
+  await f.flush();
+  f.run();
+  for (const days of [1, 2, 4, 7, 7, 7, 7]) {
+    const before = f.seen.length;
+    later(f, days - 0.1);
+    f.run();
+    await f.flush();
+    expect(f.seen).toHaveLength(before);
+    later(f, 0.1);
+    f.run();
+    f.run();
+    await f.flush();
+    f.run();
+    await f.flush();
+    expect(f.seen.slice(before)).toEqual([[555, "Needs you\nStill open\n1. Choose a date"]]);
+  }
+  f.step("o2", "Approve access");
+  later(f, 7);
+  f.run();
+  await f.flush();
+  expect(f.seen.at(-1)).toEqual([555, "Needs you\n1. Approve access\nStill open\n2. Choose a date"]);
+  const sent = f.seen.length;
+  f.add({ op: "close", ref: "o1" });
+  f.add({ op: "close", ref: "o2" });
+  later(f, 30);
+  f.run();
+  await f.flush();
+  expect(f.seen).toHaveLength(sent);
+});
+
+test("a question that left the list and came back is repeated again", async () => {
+  using f = fixture();
+  f.target(first);
+  f.step("o1", "Choose a date");
+  f.run();
+  await f.flush();
+  f.run();
+  later(f, 1);
+  f.run();
+  await f.flush();
+  const ticket = (category: string) => writeFileSync(join(f.home, "ACME-1.md"), `---\nkey: "ACME-1"\nstatus: "${category}"\nstatusCategory: "${category}"\n---\n`);
+  ticket("Done");
+  f.run();
+  f.run();
+  ticket("To Do");
+  f.run();
+  await f.flush();
+  expect(f.seen).toHaveLength(2);
+  later(f, 1);
+  f.run();
+  await f.flush();
+  expect(f.seen).toHaveLength(3);
+});
+
+test("a question delivered before the repeats existed waits a day from the first run", async () => {
+  using f = fixture();
+  f.target(first);
+  f.step("o1", "Choose a date");
+  f.run();
+  await f.flush();
+  f.run();
+  const dir = join(f.d, "consoles"), file = join(dir, readdirSync(dir).find((n) => /^operator-digest-\w+\.json$/.test(n))!);
+  const { delivered } = JSON.parse(readFileSync(file, "utf8"));
+  writeFileSync(file, JSON.stringify({ delivered }));
+  f.run();
+  await f.flush();
+  expect(f.seen).toHaveLength(1);
+  later(f, 1);
+  f.run();
+  await f.flush();
+  expect(f.seen.at(1)).toEqual([555, "Needs you\nStill open\n1. Choose a date"]);
 });
 
 test("the digest keeps a time offset and drops the project ticket", async () => {

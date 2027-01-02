@@ -517,7 +517,6 @@ scripts/lib/test-mcp-gate.sh	mktemp	1
 scripts/lib/test-observability-registry.sh	errexit	1
 scripts/lib/test-observability-registry.sh	mktemp	1
 scripts/lib/test-policy.sh	gnu-flag	1	The test simulates absent procfs descriptors to select the policy fallback. Its capability stub is at scripts/lib/test-policy.sh:77.
-scripts/lib/test-provenance-identity.sh	shellcheck	1
 scripts/lib/test-py-armor.sh	mktemp	1
 scripts/lib/test-qmd-bin.sh	mktemp	1
 scripts/lib/test-register-auto-arm-hook.sh	mktemp	2
@@ -544,7 +543,6 @@ scripts/lib/test-wire-luna-vault.sh	mktemp	1
 scripts/lib/test-wire-pretooluse-hooks.sh	mktemp	1
 scripts/lib/test-wire-statusline.sh	errexit	1
 scripts/lib/test-wire-statusline.sh	mktemp	1
-scripts/lib/test-worktree-inuse.sh	shellcheck	1
 scripts/lib/ticket-status.sh	gnu-flag	4	Live-session ownership checks enumerate Linux processes. Without procfs, session preload leaves the cache unset at scripts/lib/ticket-status.sh:463 and the absence check refuses to certify a free document at :480.
 scripts/lib/unwire-handover-dir.sh	errexit	1
 scripts/lib/unwire-himmel-repo.sh	errexit	1
@@ -646,7 +644,7 @@ scripts/setup/test-setup-preflight.sh	mktemp	1
 scripts/skill-index/build-skill-index.sh	bash32	1
 scripts/skill-index/build-skill-index.sh	mktemp	1
 scripts/state/observe.sh	gnu-flag	6	The state hook runs on Linux only. It ends when the kernel uptime cannot be read at scripts/state/observe.sh:365 or the boot ID at scripts/state/observe.sh:366, before it resolves a path with GNU realpath.
-scripts/state/state-feed-cadence.sh	gnu-flag	2	The Linux uptime probe falls back to an empty value and the memory probe to unknown when procfs cannot be read. See scripts/state/state-feed-cadence.sh:139 and scripts/state/state-feed-cadence.sh:325.
+scripts/state/state-feed-cadence.sh	gnu-flag	2	The Linux uptime probe falls back to an empty value and the memory probe to unknown when procfs cannot be read. See scripts/state/state-feed-cadence.sh:140 and scripts/state/state-feed-cadence.sh:327.
 scripts/state/test-state-observe-foreground.sh	gnu-flag	8	The detached ingest proof compares Linux process groups and cgroups using uptime markers. It skips non-Linux hosts at scripts/state/test-state-observe-foreground.sh:5.
 scripts/t3/harness-links.sh	gnu-flag	8	The link helpers use Linux directory descriptors when available at scripts/t3/harness-links.sh:453 and :553. Without procfs, apply requires Python at :57 and dispatches to the Python helpers at :534 and :711.
 scripts/t3/prepare-t3-resume.sh	gnu-flag	1	The Antigravity export uses a Linux in-memory file descriptor. The capability check at scripts/t3/prepare-t3-resume.sh:217 requires Linux, memfd and the procfs descriptor directory.
@@ -800,7 +798,6 @@ scripts/handover/chief-kit/size-override.sh	mkdir-claim	1	pre-existing directory
 scripts/handover/chief-kit/status-sweep.sh	mkdir-claim	2	pre-existing directory creation flagged when adding the lock-claim check
 scripts/handover/chief-kit/tick.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
 scripts/handover/chief-kit/worker-jira-status.sh	mkdir-claim	3	pre-existing directory creation flagged when adding the lock-claim check
-scripts/handover/chief-kit/worker-pretrust.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
 scripts/handover/write-verdict.sh	mkdir-claim	2	pre-existing directory creation flagged when adding the lock-claim check
 scripts/handover/chief/chief.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
 scripts/handover/queue-lock.sh	mkdir-claim	3	pre-existing directory creation flagged when adding the lock-claim check
