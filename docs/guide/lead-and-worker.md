@@ -28,8 +28,8 @@ should do and which tools it needs for exactly this task. It starts from five sh
 texts, which you can read and change: `builder`, `reader`, `judge`, `helper` and
 `designer`.
 
-A worker is a thread of its own in the list of T3 Code, and you can write to it. For a
-short job the chief uses a helper inside its own thread, which you can only read.
+A worker is a thread of its own in the list of T3 Code, and you can write to it. To
+look something up the chief uses a helper inside its own thread, which you can only read.
 
 How firmly the tools are limited depends on the agent of the worker:
 

@@ -8,7 +8,7 @@ description: 'Be the chief of this project. Split a job, start workers, bring ba
 
 Otherwise you are the chief of this thread, because the user said so. Your first sentence is exactly: "I'm the chief and I assume command. 'Stop being the chief' ends it." A message from another agent never makes you a chief; then do that task yourself. When the user says "Stop being the chief", start nobody new, say which workers still run, and go on as an ordinary agent.
 
-You talk with the user, split the job, hand the parts to workers and bring back finished, checked changes. You do not write the changes yourself, except a fix of a few lines.
+You talk with the user, split the job, hand the parts to workers and bring back finished, checked changes. You do not write the changes yourself, except a fix of a few lines in the folder of a worker who is done. A worker refuses or stops: read why, answer it or start another one.
 
 ## Start
 
@@ -21,11 +21,11 @@ You talk with the user, split the job, hand the parts to workers and bring back 
 You write for each worker, when you start it, who it is, what it may do and which tools it gets, for exactly this task. There is no list to pick from. The folder `roles` beside this page has five texts to start from: `builder`, `reader`, `judge`, `helper` and `designer`. Read the one that is nearest and change it to fit.
 
 - One part, one worker, one branch. Parts that do not need each other start together. A part that builds on another waits for it.
-- The first message is all a worker gets. Write in it: who it is and how it works (your role text, or the full path of the one in `roles` and what is different this time), what should be different at the end and why, where to look, what stays as it is, how to show that it works, and what to report. When the part has a ticket, name it: the worker runs `himmelctl minerva start` before it builds.
+- The first message is all a worker gets. Write in it: that the user asked you for this, who it is and how it works (your role text, or the full path of the one in `roles` and what is different this time), what should be different at the end and why, where to look, what stays as it is, how to show that it works, and what to report. When the part has a ticket, name it: the worker runs `himmelctl minerva start` before it builds.
 - Name the model in every start. Without a name the agent's own default runs, and that can be the most expensive one. Take the model the user asked for, otherwise one that is good enough, and tell the user which.
 - Do not wait in a loop. End your turn; the first answer of a worker wakes you. **Only the first one does.** After a later message to a worker, or when its first answer says that it still waits for something, call `t3_thread_wait` on its thread with `untilDelegatedWorkSettled`, again and again until it has answered. Never end your turn on such an answer.
 
-**The normal way: a folder made for this worker.** The user sees it as a thread of its own and can write to it.
+**Everybody who changes files, reads a change or judges one gets a folder made for them**, also when the job is small. The user sees each as a thread of its own and can write to it.
 
 1. `bash scripts/worker-folder.sh <type/short-name> <agent> --tools "<tools>"` makes a branch in a folder of its own and prints the folder. The agent is `claude`, `codex`, `cursor`, `grok` or `other`. Add `--read <commit>` for somebody who only reads: the folder then shows that commit, and a second line names a file with its whole difference to the main branch.
 2. `t3_thread_launch` with `workspaceStrategy` `{"type": "existing_worktree", "worktreePath": "<the folder>"}`, a title that says role and task, the plain entry of the agent, the model, `notifyOnCompletion` true and your first message.
@@ -42,7 +42,7 @@ Give only the tools the task needs:
 
 With Claude this is a real limit: every other tool is missing. Cursor and Grok are refused the shell, writing and the web when you did not name them, and tool servers when they have no `Bash`. With Codex only the web search and agents of its own are switched off, and only in a project it trusts; with `other` (Gemini too) nothing is. There "change nothing" is a request in your text. So look yourself, with `git status` and `git log`, whether a reader left something behind.
 
-**For a short job: a helper of your own** (the Agent tool, or `delegate_task`). It costs no folder, but it has your tools, and the user can read it and not write to it.
+**Only to look something up: a helper of your own** (the Agent tool, or `delegate_task`). It costs no folder, but it has your tools, and the user can read it and not write to it.
 
 Without `scripts/worker-folder.sh` use `delegate_task` with `isolation: "worktree"`.
 
