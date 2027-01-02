@@ -419,14 +419,18 @@ while :; do sleep 1; done
 EOF
 chmod +x "$fake_daemon"
 
+await_alive() {
+  local i=0
+  while [ ! -f "$state/alive" ] && kill -0 "$1" 2>/dev/null && [ "$i" -lt 600 ]; do i=$((i + 1)); sleep 0.1; done
+  [ -f "$state/alive" ] || fail "precondition: fake daemon never came alive"
+}
+
 start_fake_daemon() {
   UNWIND="$1" QMD_MOCK_STATE="$state" bash "$fake_daemon" &
   fake_pid=$!
   STUB_PIDS+=("$fake_pid")
   echo "$fake_pid" > "$xdg/qmd/mcp.pid"
-  local i=0
-  while [ ! -f "$state/alive" ] && [ "$i" -lt 50 ]; do i=$((i + 1)); sleep 0.1; done
-  [ -f "$state/alive" ] || fail "precondition: fake daemon never came alive"
+  await_alive "$fake_pid"
   [ "$QMD_TEST_FORCE_FAIL_AFTER" != "start_fake_daemon" ] || \
     fail "forced failure after start_fake_daemon (leak-test hook)"
 }
@@ -822,10 +826,9 @@ if [ "$*" = "mcp --http --daemon" ] && [ "${QMD_MOCK_NOSTART:-0}" != 1 ]; then
   else
     UNWIND=0 QMD_MOCK_STATE="$QMD_MOCK_STATE" sd bash "$QMD_MOCK_FAKE" </dev/null >/dev/null 2>&1 &
   fi
-  echo $! > "$XDG_CACHE_HOME/qmd/mcp.pid"
+  p=$!; echo "$p" > "$XDG_CACHE_HOME/qmd/mcp.pid"
   disown
-  i=0
-  while [ ! -f "$QMD_MOCK_STATE/alive" ] && [ "$i" -lt 50 ]; do i=$((i + 1)); sleep 0.1; done
+  while [ "${QMD_MOCK_NOANSWER:-0}" != 1 ] && [ ! -f "$QMD_MOCK_STATE/alive" ] && kill -0 "$p" 2>/dev/null; do sleep 0.1; done
 fi
 exit 0
 EOF
@@ -1020,7 +1023,7 @@ QMD_MOCK_STATE="$state" bash "$work/stubborn.sh" &
 old_pid=$!
 STUB_PIDS+=("$old_pid")
 echo "$old_pid" > "$stale_pf"; touch_ago "$stale_pf" 18000
-i=0; while [ ! -f "$state/alive" ] && [ "$i" -lt 50 ]; do i=$((i + 1)); sleep 0.1; done
+await_alive "$old_pid"
 run_stale QMD_STALE_TERM_WAIT=2
 [ "$rc" -eq 0 ] || fail "(z10) stubborn: expected rc 0, got $rc ($out)"
 [ -f "$state/term-seen" ] || fail "(z10) stubborn: SIGTERM was never sent first"
@@ -1037,7 +1040,7 @@ QMD_MOCK_STATE="$state" bash "$work/handoff.sh" &
 old_pid=$!
 STUB_PIDS+=("$old_pid")
 echo "$old_pid" > "$stale_pf"; touch_ago "$stale_pf" 18000
-i=0; while [ ! -f "$state/alive" ] && [ "$i" -lt 50 ]; do i=$((i + 1)); sleep 0.1; done
+await_alive "$old_pid"
 run_stale QMD_STALE_TERM_WAIT=2
 kill -0 "$old_pid" 2>/dev/null || fail "(z10) handed-off pid: SIGKILL went to a pid that no longer passes the identity check"
 [ "$rc" -eq 0 ] || fail "(z10) handed-off pid: expected the restart to succeed, got rc $rc ($out)"
@@ -1244,7 +1247,7 @@ gm_pid=$!
 STUB_PIDS+=("$gm_pid")
 echo "$gm_pid" > "$xdg3/qmd/mcp-gmail.pid"
 set_proc "$gm_pid" 7340032 "$gmail_argv"
-i=0; while [ ! -f "$state/alive" ] && [ "$i" -lt 50 ]; do i=$((i + 1)); sleep 0.1; done
+await_alive "$gm_pid"
 mkdir -p "$ps3/bin5"
 cat > "$ps3/bin5/qmd" <<'EOF'
 #!/usr/bin/env bash
@@ -1257,7 +1260,7 @@ case " $* " in
     echo 1048576 > "$QMD_MOCK_STATE/ps3-rss-$p"
     echo "bun /x/dist/cli/qmd.js $*" > "$QMD_MOCK_STATE/ps3-args-$p"
     disown
-    i=0; while [ ! -f "$QMD_MOCK_STATE/alive" ] && [ "$i" -lt 50 ]; do i=$((i + 1)); sleep 0.1; done ;;
+    while [ ! -f "$QMD_MOCK_STATE/alive" ] && kill -0 "$p" 2>/dev/null; do sleep 0.1; done ;;
 esac
 exit 0
 EOF
