@@ -31,7 +31,9 @@
 ^scripts/handover/chief-kit/test-chief-wait-r0\.sh$	scripts/handover/chief-kit/test-chief-wait-r0-b.sh scripts/handover/chief-kit/test-chief-wait-r0-c.sh scripts/handover/chief-kit/test-chief-wait-r0-d.sh
 ^scripts/evidence/test-gate\.sh$	scripts/evidence/test-gate-b.sh
 ^scripts/handover/chief-kit/test-next-dispatchable\.sh$	scripts/handover/chief-kit/test-next-dispatchable-b.sh scripts/handover/chief-kit/test-next-dispatchable-c.sh scripts/handover/chief-kit/test-next-dispatchable-d.sh scripts/handover/chief-kit/test-next-dispatchable-e.sh scripts/handover/chief-kit/test-next-dispatchable-f.sh
+^scripts/setup/test-migrate-env\.sh$	scripts/setup/test-migrate-env-b.sh scripts/setup/test-migrate-env-c.sh
 ^scripts/cr/test-impacted-suites\.sh$	scripts/cr/test-impacted-suites-b.sh scripts/cr/test-impacted-suites-c.sh scripts/cr/test-impacted-suites-d.sh
+^scripts/handover/chief-kit/test-gen-briefs\.sh$	scripts/handover/chief-kit/test-gen-briefs-b.sh scripts/handover/chief-kit/test-gen-briefs-c.sh scripts/handover/chief-kit/test-gen-briefs-d.sh scripts/handover/chief-kit/test-gen-briefs-e.sh
 ^scripts/ci/run-shell-tests\.sh$	scripts/ci/test-run-shell-tests*.sh
 ^scripts/ci/pick-tests\.tsv$	scripts/ci/test-pick-tests.sh scripts/cr/test-pr-check-prepublish.sh
 ^scripts/ci/(check-pr-body-local|dev-contract)\.sh$	scripts/lib/test-dev-receipt.sh

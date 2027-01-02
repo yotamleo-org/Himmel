@@ -1693,6 +1693,22 @@ case_left_out_setting() {
     rm "$account" "$used"
     check "left-out-setting: no file: off" left_out_says ""
 }
+lint_at_says() { (cd "$WT" && in_env env HOME="$CASE/moved" "$CLIENT_BASH" "$CLIENT" lint-at) >"$CASE/stdout" 2>"$CASE/err" && [ "$(cat "$CASE/stdout")" = "$1" ] && [ ! -s "$CASE/err" ]; }
+case_lint_at_setting() {
+    local on='{"policy":{"PREPUBLISH_LINT_AT":"my-mac.local"}}' value
+    local account="$CASE/home/.himmel/config.json" used="$CASE/moved/.himmel/config.json"
+    mkdir -p "$CASE/moved/.himmel"
+    echo "$on" | tee "$account" >"$used"
+    check "lint-at-setting: a machine in both files is named" lint_at_says my-mac.local
+    echo '{"policy":{}}' >"$account"
+    check "lint-at-setting: only in the file in use: off" lint_at_says ""
+    echo "$on" >"$account" && echo '{"policy":{"PREPUBLISH_LINT_AT":"other"}}' >"$used"
+    check "lint-at-setting: two different machines: off" lint_at_says ""
+    for value in -oProxyCommand=x 'mac other' 'mac;x' ''; do
+        printf '{"policy":{"PREPUBLISH_LINT_AT":"%s"}}\n' "$value" | tee "$account" >"$used"
+        check "lint-at-setting: '$value' is no machine: off" lint_at_says ""
+    done
+}
 tests_here_says() {
     (cd "$WT" && in_env env HOME="$CASE/moved" "$CLIENT_BASH" "$CLIENT" tests-here) >"$CASE/stdout" 2>"$CASE/err"
     rc=$?
@@ -3514,7 +3530,7 @@ case_real_boat_program() {
 STATION_CASES="relay-starts-nothing raw-kept all-busy list-broken raw-kept-patched listed change-over left-out-no-start replay-job shipped-rows-are-sent recorded-session broken-logs start-refused test-variable-refused order code-against-log boat-hours
 left-out-boat-only foreign-code deny-list left-out-answers result-argument-refused raw-key-named rows-are-sound suite-missing plain-script-sign stopped-early-signs js-logs commands-end log-too-large skips fast-record limit-cut late-loss
 boat-not-measured tests-here nothing-leaves off-is-silent batch-named-second env-does-not-enable symlinked-config-is-off login-in-origin branch-row-ignored fenced-quoted-name diff-fails place account-setting second-try
-left-out-setting"
+left-out-setting lint-at-setting"
 STATION_ALONE_CASES="real-account-setting"
 GUEST_CASES="plugin-packages-limit lint-job guest-limit vanishing-folder js-writes timed-jobs unclean-machine setup-git install-guest plugin-packages-guest plugin-packages js-again-limit left-repository js-wave-limit
 js-clean-limit js-wave-cut old-runner-cut js-setup-limit js-restore-limit next-machine plugin-packages-mark shell-look-limit plugin-packages-output programs-way mounted-places machine-tools js-claim machine-refused google-run red-jobs programs-apart programs-copy

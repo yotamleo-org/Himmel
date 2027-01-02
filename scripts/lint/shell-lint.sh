@@ -57,6 +57,10 @@ Checks:
                 readlink -f, grep -P, stat -c, touch -d, seq -s, \b in sed,
                 realpath -m, /proc/ paths, hard-coded /usr/bin/bash) without a
                 same-line BSD fallback; exempt via `# gnu-ok: <reason>`.
+  [cd-temp]     a `cd` straight into the result of `mktemp` or `tmpdir`. When no folder
+                can be made, `cd ""` stays in the current one before bash 5.3, and
+                the cleanup then removes that. Take the folder first:
+                `t=$(mktemp -d ...) && t=$(cd "$t" && pwd -P) || exit 1`.
   [echo-e]      `echo -e` / `echo -n` — non-portable; use printf.
   [lang-fork]   `$(LC_ALL=C tool ... 2>&1)`: a language set for one command in a
                 command substitution, where the command has a redirection of its

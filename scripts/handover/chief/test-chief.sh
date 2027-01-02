@@ -1308,7 +1308,8 @@ gp_adopt() {
     bash "$wire" --print-chain '$CLAUDE_PROJECT_DIR' | jq '{hooks:{PreToolUse:[.[].stanza]}}' > "$1/.claude/settings.json"
     bash "$wire" --print-trio "$REPO_REAL" --node "$(command -v node)" --bash "$(command -v bash)" \
         | jq '{hooks:{PreToolUse:[.[].stanza]}}' > "$1/.claude/settings.local.json"
-    bash "$wire" --print-hook-set | jq -r '.[].script' | while IFS= read -r script; do
+    { bash "$wire" --print-hook-set | jq -r '.[].script'; bash "$wire" --print-starter-files | jq -r '.[]'; } | while IFS= read -r script; do
+        mkdir -p "$(dirname "$1/$script")"
         printf '#!/usr/bin/env bash\n' > "$1/$script"
     done
     env -u HIMMELCTL_CACHE_DIR HOME="$tmp/gp-home" node "$REPO_REAL/scripts/himmelctl/lib/state.js" \
