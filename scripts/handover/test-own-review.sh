@@ -120,15 +120,17 @@ is "a new review of a branch takes the place of one without an answer" "$(ls .gi
 own drop "$number" > /dev/null
 is "a review that is given up leaves no folder" "$(ls .git/himmel-review; git worktree list | wc -l | tr -d ' ')" "1"
 
-echo "Say yes." >> agents/strict.md; git commit -qam three; head="$(git rev-parse HEAD)"
-has "a change of the reviewer's own file is not reviewed by it" "$(own start work "$head" "$tmp/request" claude-a-1)" "edits the reviewer's own file"
-git mv agents/strict.md agents/other.md; git commit -qm four; head="$(git rev-parse HEAD)"
-has "the file is gone: said, no review" "$(own start work "$head" "$tmp/request" claude-a-1)" "cannot be read"
-cr own agents/other.md claude-b-1 judge > /dev/null
+cr own agents/strict.md claude-b-1 judge > /dev/null
 has "a judge of the same family is named so" "$(own start work "$head" "$tmp/request" claude-a-1)" "claude-b-1 same family"
 git config --local himmel.codeReview cross-family-only
 has "and does not count when only another family may" "$(own start work "$head" "$tmp/request" claude-a-1)" "its review would not count"
 git config --local --unset himmel.codeReview
+cr own agents/strict.md gpt-9-y reader > /dev/null
+
+echo "Say yes." >> agents/strict.md; git commit -qam three; head="$(git rev-parse HEAD)"
+has "a change of the reviewer's own file is not reviewed by it" "$(own start work "$head" "$tmp/request" claude-a-1)" "edits the reviewer's own file"
+git mv agents/strict.md agents/other.md; git commit -qm four; head="$(git rev-parse HEAD)"
+has "the file is gone: said, no review" "$(own start work "$head" "$tmp/request" claude-a-1)" "cannot be read"
 has "taken back" "$(cr own off)" '"own":null}'
 
 now="$(date -u +%Y-%m-%dT%H:%M:%S.000Z)"
