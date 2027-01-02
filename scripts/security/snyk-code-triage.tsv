@@ -1,6 +1,8 @@
-# Snyk Code High findings that have been looked at. Read by snyk-scan.sh.
+# Snyk Code High findings that have been looked at. Read by snyk-triage.py.
 # Columns, tab separated: SARIF fingerprints.identity, verdict (fixed, hardened or false-positive), rule, file, reason.
 # A row counts only when the finding's id, rule and file all match it: Snyk moves an id to another finding.
+# Two more columns may bind a row to the code it was judged by: the mark snyk-triage.py prints for the finding, and the
+# check the reason leans on as "file: its line". When that code changes, the finding counts as open again.
 # The reason names what the flagged line actually holds and why it cannot be exploited. Snyk Code reads no .snyk
 # ignore block, so this list is the record; the raw SARIF still reports every finding.
 # File:line in a reason is the line at the scan of 523329f23 (2026-11-02); in the 4006e4ce row and in the rows
