@@ -18,7 +18,7 @@
 #   shell punctuation character. Both run on the text as given and with every
 #   backslash-newline removed. A command holding $'...' or $"..." quoting marks.
 # A path is PHI when a .salus or .salus-profile marker sits at or above its raw or
-# canonical form, or _guard_phi_decision returns 1 (listed) or 2 (unreadable).
+# canonical form, or it is under or above a listed root, or a list is unreadable.
 #
 # Fail direction: toward the mark. It never denies a call (PostToolUse). No lib
 # beside it, or more than 256 path words, marks. A session_id outside
@@ -29,14 +29,15 @@
 
 [ -n "${LC_ALL:-}${LANG:-}" ] || export LANG=C
 if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh"; } 2>/dev/null; then echo "phi-read-mark.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
-input=$(cat && printf x) || { echo "phi-read-mark: unreadable hook input" >&2; exit 2; }
-input=${input%x}
-str() { jq -r "$1 | if type == \"string\" then . else \"\" end" <<<"$input" 2>/dev/null; }
+tool='' sid='' cwd='' file='' book='' path='' pattern='' cmd=''
+fields=$(jq -r 'def s: if type == "string" then until(endswith("\n") | not; .[:-1]) else "" end;
+    (.tool_input | if type == "object" then . else {} end) as $i
+    | @sh "tool=\(.tool_name | s) sid=\(.session_id | s) cwd=\(.cwd | s) file=\($i.file_path | s) book=\($i.notebook_path | s) path=\($i.path | s) pattern=\($i.pattern | s) cmd=\($i.command | s)"' 2>/dev/null) \
+    || { echo "phi-read-mark: unreadable hook input" >&2; exit 2; }
+eval "$fields"
 
-tool=$(str '.tool_name // ""') || { echo "phi-read-mark: unreadable hook input" >&2; exit 2; }
 case "$tool" in Read | NotebookRead | Grep | Glob | Bash | Monitor) ;; *) exit 0 ;; esac
 
-sid=$(str '.session_id // ""') || { echo "phi-read-mark: unreadable hook input" >&2; exit 2; }
 case "$sid" in "" | *[!A-Za-z0-9-]*) echo "phi-read-mark: invalid session_id" >&2; exit 2 ;; esac
 [ "${#sid}" -le 64 ] || { echo "phi-read-mark: invalid session_id" >&2; exit 2; }
 
@@ -47,7 +48,6 @@ mark() {
     exit 0
 }
 
-cwd=$(str '.cwd // ""')
 case "$cwd" in /*) ;; *) cwd=$PWD ;; esac
 paths=()
 add() { case "$1" in "") ;; /*) paths+=("$1") ;; *) paths+=("$cwd/$1") ;; esac; }
@@ -68,6 +68,7 @@ relative() {
     else case "$1" in */*) if [ -d "$root/${rest%%/*}" ]; then add "$p"; fi ;; esac
     fi
     case "$rest" in
+        '[' | '[[') ;;
         *[*?[]*)
             while IFS= read -r f; do add "$f"; done < <(cd -P "$root" 2>/dev/null && matches "$rest" | while IFS= read -r f; do
                 f="$root/$f"
@@ -77,24 +78,23 @@ relative() {
     esac
 }
 case "$tool" in
-    Read) add "$(str '.tool_input.file_path // ""')" ;;
-    NotebookRead) add "$(str '.tool_input.notebook_path // ""')" ;;
+    Read) add "$file" ;;
+    NotebookRead) add "$book" ;;
     Grep | Glob)
-        p=$(str '.tool_input.path // ""')
-        add "${p:-$cwd}"
+        add "${path:-$cwd}"
         if [ "$tool" = Glob ]; then
-            p=$(str '.tool_input.pattern // ""')
-            case "$p" in /*) add "${p%%[*?[{]*}" ;; esac
+            case "$pattern" in /*) add "${pattern%%[*?[{]*}" ;; esac
         fi
         ;;
     Bash | Monitor)
-        cmd=$(str '.tool_input.command // ""')
         joined=${cmd//$'\\\n'/}
         case "$cmd$joined" in *"\$'"* | *'$"'*) mark ;; esac
-        plain=$(printf '%s\n%s\n' "$cmd" "$joined" | tr -s " \t\r;|&<>()'\"\`=:,{}" '\n')
         # shellcheck disable=SC2016 # an awk program, not shell text
-        shell='BEGIN { sep = " \t\r;|&<>()`=:,{}" }
+        split='BEGIN { sep = " \t\r;|&<>()`=:,{}"; any = "[" sep "\047\"]+" }
+        function out(x) { if (x != "" && !seen[x]++) print x }
         {
+            n = split($0, part, any)
+            for (i = 1; i <= n; i++) out(part[i])
             n = length($0)
             for (i = 1; i <= n; i++) {
                 c = substr($0, i, 1)
@@ -102,18 +102,19 @@ case "$tool" in
                 if (c == "\\" && i < n) { i++; w = w substr($0, i, 1); continue }
                 if (q == "\"") { if (c == q) q = ""; else w = w c; continue }
                 if (c == "\047" || c == "\"") { q = c; continue }
-                if (index(sep, c)) { if (w != "") print w; w = ""; continue }
+                if (index(sep, c)) { out(w); w = ""; continue }
                 w = w c
             }
-            if (q == "") { if (w != "") print w; w = "" } else w = w " "
+            if (q == "") { out(w); w = "" } else w = w " "
         }
-        END { if (w != "") print w }'
-        words=$(printf '%s\n' "$cmd" | awk "$shell"; printf '%s\n' "$joined" | awk "$shell")
-        words=$(printf '%s\n%s\n' "$plain" "$words" | LC_ALL=C sort -u)
+        END { out(w) }'
+        if [ "$joined" = "$cmd" ]; then words=$(awk "$split" <<<"$cmd")
+        else words=$(set -o pipefail; { awk "$split" <<<"$cmd" && awk "$split" <<<"$joined"; } | LC_ALL=C sort -u)
+        fi || mark
         while IFS= read -r w; do
             case "$w" in /*) add "$w" ;; esac
+            case "$w" in rm | mv | unlink | shred | */rm | */mv | */unlink | */shred | -delete) removes=1 ;; esac
         done <<<"$words"
-        if grep -qxE -e '(.*/)?(rm|mv|unlink|shred)|-delete' <<<"$words"; then removes=1; fi
         while IFS= read -r w; do
             case "$w" in /* | "") ;; *) relative "$w" ;; esac
         done <<<"$words"
@@ -138,11 +139,31 @@ salus_above() {
     return 1
 }
 
+roots=() reals=()
+for name in phi-roots egress-denylist; do
+    rc=0
+    lists=$(_guard_phi_list_paths "$name") || rc=$?
+    [ "$rc" -ne 2 ] || mark
+    [ "$rc" -eq 0 ] || continue
+    while IFS= read -r f; do
+        entries=$(_guard_phi_list_entries "$f") || mark
+        while IFS= read -r root; do
+            [ -n "$root" ] || continue
+            roots+=("$root")
+            reals+=("$(_guard_phi_canon "$root")")
+        done <<<"$entries"
+    done <<<"$lists"
+done
+
 for p in "${paths[@]}"; do
     salus_above "$p" && mark
-    salus_above "$(_guard_phi_canon "$p")" && mark
-    rc=0
-    _guard_phi_decision "$p" || rc=$?
-    case "$rc" in 1 | 2) mark ;; esac
+    canon=$(_guard_phi_canon "$p")
+    salus_above "$canon" && mark
+    for ((i = 0; i < ${#roots[@]}; i++)); do
+        root=${roots[i]} real=${reals[i]}
+        if _guard_phi_under "$p" "$root" || _guard_phi_under "$canon" "$root" \
+            || _guard_phi_under "$p" "$real" || _guard_phi_under "$canon" "$real" \
+            || _guard_phi_under "$root" "$p" || _guard_phi_under "$real" "$canon"; then mark; fi
+    done
 done
 exit 0

@@ -203,6 +203,17 @@ expect_none sWrite "a tool outside Read, Grep, Glob, NotebookRead, Bash and Moni
 run "$HOOK" "$(post sVar Bash '{"command":"cat \"$V/notes/visit.md\""}')" V="$VAULT"
 expect_none sVar "residual: a path built from a variable is not seen (a narrowing, not a boundary)"
 
+echo "== few programs per call =="
+mkdir -p "$tmp/count"
+for prog in jq awk tr sort grep; do
+    printf '#!/bin/sh\necho %s >> "%s"\nexec "%s" "$@"\n' "$prog" "$tmp/started" "$(type -P "$prog")" > "$tmp/count/$prog"
+    chmod +x "$tmp/count/$prog"
+done
+: > "$tmp/started"
+run "$HOOK" "$(post sFew Bash "$(bash_in "ls scripts")")" PATH="$tmp/count:$PATH"
+started=$(LC_ALL=C sort "$tmp/started" | tr '\n' ' ')
+if [ "$RC" = 0 ] && [ "$started" = "awk jq " ]; then pass "a harmless command starts jq once and awk once"; else fail "a harmless command starts jq once and awk once" "rc=$RC $started"; fi
+
 echo "== fail direction =="
 run "$HOOK" "$(post '../x' Read "$(jq -cn --arg p "$VAULT/notes/visit.md" '{file_path:$p}')")"
 if [ "$RC" = 2 ] && [ ! -e "$H/.himmel/x" ]; then pass "an invalid session_id exits 2 and writes nothing"; else fail "an invalid session_id exits 2 and writes nothing" "rc=$RC"; fi
