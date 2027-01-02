@@ -24,7 +24,6 @@ send_lock() {
     mkdir -p "$dedupe_dir.locks" 2>/dev/null
     { exec 8>> "$dedupe_dir.locks/$(_slug "$1")"; } 2>/dev/null || return 1
     if command -v flock >/dev/null 2>&1; then
-        # prim-ok: with_lock without flock refuses after a killed owner; this lock is the kernel's, so it ends with the run that holds it
         flock -x 8
     else
         perl -MFcntl=LOCK_EX -e 'open(my $lock, ">&=8") or exit 2; flock($lock, LOCK_EX) or exit 2;'

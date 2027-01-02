@@ -6,7 +6,7 @@ root=$(cd "$(dirname "$0")/../.." && pwd)
 # shellcheck source=scripts/lib/prim.sh
 . "$root/scripts/lib/prim.sh" || exit 2
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR XDG_CACHE_HOME
-t=$(cd "$(tmpdir)" && pwd -P) || exit 2
+t=$(tmpdir) && t=$(cd "$t" && pwd -P) || exit 2
 trap 'rm -rf "$t"' EXIT
 export HOME="$t/home" FAR="$t/far" RENTED="$t/rented" HIMMEL_REPO="$t/tool" HIMMEL_MACHINES_CONFIG="$t/machines.json"
 mkdir -p "$HOME" "$t/bin" "$t/work/lib" || exit 2
