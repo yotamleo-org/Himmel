@@ -77,12 +77,12 @@ NOW_ISO="$(jq -rn --argjson n "$NOW" '$n | todate')"
 . "$HERE/../../lib/git-clean.sh" || unknown
 # shellcheck source=../../lib/timeout-bin.sh
 # shellcheck disable=SC1091
-. "$HERE/../../lib/timeout-bin.sh" 2>/dev/null  # swallow-ok: no timeout binary leaves _TIMEOUT_BIN empty, the slice read then runs unbounded
+. "$HERE/../../lib/timeout-bin.sh" 2>/dev/null
 
 WORK="$(tmpdir)" || unknown
 trap 'rm -rf "$WORK"' EXIT
 [ -z "$RUNS" ] || [ "$STATE_GIVEN" = 1 ] || STATE_DIR="$WORK/state"
-mkdir -p "$STATE_DIR" 2>/dev/null || true  # swallow-ok: an unwritable state dir only costs the once-per-crossing memory
+mkdir -p "$STATE_DIR" 2>/dev/null || true
 
 fetch_runs() {
   local out="$1" jobs_out="$2" remaining slug url i a b c
@@ -91,7 +91,7 @@ fetch_runs() {
   [ "$remaining" -ge "$MIN_REMAINING" ] || return 1
   slug="${CIGUARD_REPO:-}"
   if [ -z "$slug" ]; then
-    url="$(git_clean -C "$ROOT" remote get-url origin 2>/dev/null)" || return 1  # swallow-ok: a failed lookup returns 1, the read is unknown
+    url="$(git_clean -C "$ROOT" remote get-url origin 2>/dev/null)" || return 1
     slug="$(printf '%s' "$url" | sed -E 's#^.*[:/]([^/:]+/[^/]+)$#\1#; s#\.git$##')"
   fi
   [ -n "$slug" ] || return 1
@@ -124,7 +124,7 @@ if [ -z "$RUNS" ]; then
     RUNS="$cache"; JOBS="$jcache"
   else
     fetch_runs "$WORK/runs.json" "$WORK/jobs.json" && [ -s "$WORK/runs.json" ] && [ -s "$WORK/jobs.json" ] || unknown
-    { cp "$WORK/jobs.json" "$jcache" && cp "$WORK/runs.json" "$cache"; } 2>/dev/null || rm -f "$cache" "$jcache" 2>/dev/null || true  # swallow-ok: a failed cache write drops both files, so the next read refetches instead of pairing fresh runs with stale jobs
+    { cp "$WORK/jobs.json" "$jcache" && cp "$WORK/runs.json" "$cache"; } 2>/dev/null || rm -f "$cache" "$jcache" 2>/dev/null || true
     RUNS="$WORK/runs.json"; JOBS="$WORK/jobs.json"
   fi
 fi

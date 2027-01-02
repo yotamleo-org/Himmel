@@ -174,10 +174,9 @@ LWEX
 
 _lw_passwd_home() {
   local _line _h=""
-  # swallow-ok: a failed lookup falls to the next form, and no home at all turns the watch off with a NOTE
-  if _line=$(command -p getent passwd "${UID:-$(command -p id -u)}" 2>/dev/null); then # swallow-ok: see above
+  if _line=$(command -p getent passwd "${UID:-$(command -p id -u)}" 2>/dev/null); then
     IFS=: read -r _ _ _ _ _ _h _ <<< "$_line"
-  elif _line=$(command -p dscl . -read "/Users/$(command -p id -un 2>/dev/null)" NFSHomeDirectory 2>/dev/null); then # swallow-ok: see above
+  elif _line=$(command -p dscl . -read "/Users/$(command -p id -un 2>/dev/null)" NFSHomeDirectory 2>/dev/null); then
     _h=${_line#NFSHomeDirectory:}
     _h=${_h#"${_h%%[![:space:]]*}"}
   fi
