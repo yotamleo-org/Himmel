@@ -130,7 +130,7 @@ only_names new.sh '    /tmp|/tmp/*|/var/tmp/*) return 0 ;;'
 only_names new.mjs ' * scratch never goes to /tmp'
 only_names new.sh 'echo "refusing rather than using /tmp" >&2'
 only_names test-new.sh 'run_hook deny "14: git config core.hooksPath /tmp/x"'
-only_names new.test.ts "  '--hygiene-doc', '/tmp/h.md',"
+only_names new.test.ts "  'the note in /tmp/h.md stays',"
 could_write new.sh 'd=/tmp/x # never /tmp'
 could_write new.sh '    /tmp/*) out=/tmp/x ;;'
 could_write new.sh '    *) out=/tmp/x ;;'
@@ -146,6 +146,13 @@ could_write test-new.sh 'git clone "$u" "/tmp/x"'
 could_write test-new.sh 'rsync -a src/ "/tmp/x/"'
 could_write test-new.sh 'bash tool.sh --out "/tmp/x"'
 could_write test-new.sh 'rm -rf "/tmp/x"'
+could_write test-new.sh 'T="${TMPDIR-/tmp}/x"'
+could_write test-new.sh 'mkfifo "/tmp/x.pipe"'
+could_write test-new.sh 'git -C "/tmp/repo" commit -q -m x'
+could_write test-new.py "os.makedirs('/tmp/x', exist_ok=True)"
+could_write test-new.py "subprocess.run('git init /tmp/x', shell=True)"
+could_write new.test.ts "fs.createWriteStream('/tmp/x.log');"
+could_write new.test.ts "  cwd: '/tmp',"
 could_write new.sh 'echo "a line" > /tmp/out'
 could_write new.sh 'echo "a line" | tee "/tmp/out"'
 could_write new.sh 'echo "$(run "/tmp/x y")"'

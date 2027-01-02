@@ -11,7 +11,7 @@ case "${1:-}" in
 check-no-tmp-literal.sh - refuses an added line under scripts/ that names /tmp,
 /var/tmp or /dev/shm in a place that could write there. Markdown files are not judged,
 nor is a comment line, a case pattern, a message in quotes, or a quoted text in a test that
-is no folder, no redirect and no argument of a command that creates or deletes.
+names the folder inside a longer text, with no redirect and no command that creates.
 
 Usage:
   check-no-tmp-literal.sh --range <base> [--tip <ref>]
@@ -101,11 +101,10 @@ awk -F'\t' -v allowfile="$allow" -v pathre="$PATH_RE" -v list="$list" '
             t = substr(t, RSTART + RLENGTH)
             if (t !~ tmp) return 1
         }
-        if (t ~ ("(>[|]?|=|:-)[ \t]*[\"\x27]?" tmp) || t ~ ("(TMP|TEMP|HOME|[Dd]ir|DIR|[Rr]oot|ROOT)[A-Za-z_]*[\"\x27]?[ \t]*[:,][ \t]*[\"\x27]?" tmp)) return 0
+        if (t ~ ("(>[|]?|=|[A-Za-z0-9_]:?-)[ \t]*[\"\x27]?" tmp) || t ~ ("[\"\x27]" tmp) || t ~ ("(TMP|TEMP|HOME|[Dd]ir|DIR|[Rr]oot|ROOT)[A-Za-z_]*[\"\x27]?[ \t]*[:,][ \t]*[\"\x27]?" tmp)) return 0
         if (t ~ /(mkd?temp|mkdir|touch|tee|cp|mv|ln|install|cd|pushd|write[A-Za-z]*|append[A-Za-z]*|join|resolve|open)[A-Za-z]*[ \t(]/) return 0
         said = t; gsub(/"[^"]*"|\x27[^\x27]*\x27/, "\"\"", said)
-        if (said ~ /(^|[^A-Za-z0-9_.-])(rm|rmdir|unlink|trap|eval|curl|wget|rsync|scp|tar|unzip|dd|sh -c|bash -c|git[^;|&]* (clone|worktree|init))[ \t]/) return 0
-        if (said ~ /(rm|rmdir|unlink|exec|spawn)[A-Za-z]*\(/ || said ~ /(^|[ \t])(-o|--[a-z-]*(out|output|dir|root|dest|target|prefix|file))[= \t]+""/) return 0
+        if (said ~ /(^|[^A-Za-z0-9_.-])(trap|eval|sh -c|bash -c)[ \t]|(exec|spawn|subprocess|system)[A-Za-z.]*[(]|subprocess[.]/) return 0
         if (said ~ tmp || t ~ /[$][(]|`/ && p !~ testre) return 0
         return p ~ testre || t ~ /^[ \t]*(echo|fail|pass|die|warn|log)[ \t]+("[^"]* [^"]*"|\x27[^\x27]* [^\x27]*\x27)([ \t]*>&2)?(;[ \t]*(exit|return)[ \t]+[0-9]+)?[ \t]*;?[ \t]*(;;|[}])?[ \t]*$/
     }
