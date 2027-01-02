@@ -173,10 +173,12 @@ judge_range() {
         esac
         case "$old$path" in *[$'\t\n\\']*) die "a changed path holds a tab, a line break or a backslash" ;; esac
         case "$path" in */test-*.sh | */test-*.mjs | */testlib-*.sh | */testlib-*.mjs | *.test.mjs | */fixtures/* | */testdata/*) continue ;; *.sh | *.mjs) ;; *) continue ;; esac
+        { git show "HEAD:$path" > "$WORK/is" && scan "$path" < "$WORK/is" > "$WORK/is.hits"; } || die "cannot read $path"
+        [ -s "$WORK/is.hits" ] || continue
         : > "$WORK/left"
         { [ -z "$old" ] || [ "$old" = "$path" ] || at HEAD "$old" "$WORK/left"; } || die "cannot read $old"
-        { at "$before" "$old" "$WORK/was" && at HEAD "$path" "$WORK/is"; } || die "cannot read $path"
-        { scan "$path" < "$WORK/was" > "$WORK/was.hits" && scan "$path" < "$WORK/left" > "$WORK/left.hits" && scan "$path" < "$WORK/is" > "$WORK/is.hits"; } || die "scan of $path failed"
+        at "$before" "$old" "$WORK/was" || die "cannot read $path"
+        { scan "$path" < "$WORK/was" > "$WORK/was.hits" && scan "$path" < "$WORK/left" > "$WORK/left.hits"; } || die "scan of $path failed"
         awk -F'\t' -v old="$old" -v spent="$WORK/spent.new" '
         BEGIN { printf "" > spent }
         FILENAME == ARGV[1] { was[$2 "\t" $4]++; next }
