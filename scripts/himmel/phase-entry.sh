@@ -276,6 +276,7 @@ noted() {
     [ -n "$body" ] && [ "$kept" = "$body" ] || return 1
     system=$(command -p uname -sm) && [ -n "$system" ] && [ "${first#* * }" = "$system" ] || return 1
     want=${first#* } want=${want%% *}
+    case "${body%%export PHASE_PIN_WRAPPER=*}" in *"=$want"$'\n'*) ;; *) return 1 ;; esac
 }
 
 pinned_ok() {

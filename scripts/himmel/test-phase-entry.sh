@@ -372,6 +372,10 @@ cat "$NOTE.other" > "$NOTE"
 run allow PreToolUse
 today_not_run "a note for another system and digest"
 check "a note for another system and digest: it is written anew" "$(head -n 1 "$NOTE" | cut -d' ' -f2)" "$(sha_of "$BIN")"
+sed "1s/ [0-9a-f]\{64\} / $ZEROS /" "$NOTE" > "$NOTE.new" && mv -f "$NOTE.new" "$NOTE"
+run allow PreToolUse
+today_not_run "a note with a digest the pin does not hold"
+check "a note with a digest the pin does not hold: it is written anew" "$(sed -n '1s/^[^ ]* \([^ ]*\) .*/\1/p' "$NOTE")" "$(sha_of "$BIN")"
 run allow PreToolUse
 today_not_run "a later call of the same program"
 sleep 0.1
@@ -758,20 +762,22 @@ ONE=PreToolUse.one
 rm -f "$LIVE"
 install_fake
 
+copies() { find "$HOME/.himmel/phase" -path '*/.call.*/himmel' | wc -l | tr -d ' '; }
 stopped() {
     printf '%s' "$PAYLOAD" | FAKE=hang bash -p "$WRAP" "$1" shell-chain 30 'true' > /dev/null 2>&1 &
     local wrapper=$!
     sleep 2
+    copied=$(copies)
     kill -TERM "$wrapper"
     wait "$wrapper"
     rc=$?
 }
 stopped PreToolUse
 check "wrapper told to stop on a blocking event: exit 2" "$rc" "2"
+check "wrapper told to stop on a blocking event: its copy was there until then" "$copied" "1"
 stopped PostToolUse
 check "wrapper told to stop elsewhere: exit 0" "$rc" "0"
 
-copies() { find "$HOME/.himmel/phase" -path '*/.call.*/himmel' | wc -l | tr -d ' '; }
 no_copy() {
     local i=0
     while [ "$(copies)" != 0 ] && [ "$i" -lt 50 ]; do sleep 0.1; i=$((i + 1)); done
