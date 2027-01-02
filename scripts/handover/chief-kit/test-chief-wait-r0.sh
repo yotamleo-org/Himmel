@@ -6,8 +6,8 @@ KP=HIMMEL
 r0_part=a
 if [ "${1:-}" = --part ]; then
     case "${2:-}" in
-        a|b|c) r0_part="$2" ;;
-        *) echo "test-chief-wait-r0.sh: --part takes a, b or c" >&2; exit 2 ;;
+        a|b|c|d) r0_part="$2" ;;
+        *) echo "test-chief-wait-r0.sh: --part takes a, b, c or d" >&2; exit 2 ;;
     esac
     shift 2
 fi
@@ -815,7 +815,9 @@ wait_wake "$WPID"
 check "(r0e) the tick change wakes as before" "WAKE tick changed=tails usage=PROCEED" "$(head -n 1 "$WORK/r0e.out")"
 check "(r0e) worker-event never ran" "" "$(cat "$STUB/le.calls" 2>/dev/null)"
 stop_waiter
+fi
 
+if _part d; then
 reset_stub
 fleet2 r0f
 tick_line "N1:LIVE,N2:LIVE"

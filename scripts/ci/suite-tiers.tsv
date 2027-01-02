@@ -380,6 +380,7 @@ scripts/handover/chief-kit/test-chief-wait-pool-b.sh	daily	second part of test-c
 scripts/handover/chief-kit/test-chief-wait-r0.sh	local	behaviour suite, the script relay (R0) of chief-wait.sh; stays local: it runs 162 s of real-time waits, the same cost class as the other chief-wait suites, so it is not moved into the PR gate
 scripts/handover/chief-kit/test-chief-wait-r0-b.sh	local	behaviour suite, the script relay (R0) of chief-wait.sh; stays local: it runs 162 s of real-time waits, the same cost class as the other chief-wait suites, so it is not moved into the PR gate
 scripts/handover/chief-kit/test-chief-wait-r0-c.sh	local	behaviour suite, the script relay (R0) of chief-wait.sh; stays local: it runs 162 s of real-time waits, the same cost class as the other chief-wait suites, so it is not moved into the PR gate
+scripts/handover/chief-kit/test-chief-wait-r0-d.sh	local	behaviour suite, the script relay (R0) of chief-wait.sh; stays local: it runs 162 s of real-time waits, the same cost class as the other chief-wait suites, so it is not moved into the PR gate
 scripts/handover/chief-kit/test-chief-wait.sh	daily	timing suite, runs in the timing-daily job: main cap overruns 2026-11-11 to 2026-11-25 (3 reds); was tier local
 scripts/handover/chief-kit/test-cr-disposition.sh	pr	trust-path
 scripts/handover/chief-kit/test-cut-tag.sh	local	behaviour suite, 0 catches in the 400-PR audit window

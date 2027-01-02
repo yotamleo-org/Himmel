@@ -438,6 +438,7 @@ scripts/handover/chief-kit/test-tick-b-c.sh
 scripts/handover/chief-kit/test-chief-wait-r0.sh
 scripts/handover/chief-kit/test-chief-wait-r0-b.sh
 scripts/handover/chief-kit/test-chief-wait-r0-c.sh
+scripts/handover/chief-kit/test-chief-wait-r0-d.sh
 scripts/handover/chief-kit/test-vault-status.sh
 scripts/handover/chief-kit/test-status-drift.sh
 scripts/handover/chief-kit/test-live-subagents.sh
