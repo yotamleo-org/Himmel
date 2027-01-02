@@ -233,7 +233,7 @@ slow_factor() {
 }
 
 RATE_HANG_LIMIT=300
-asked_wait() { awk '{ for (i = 1; i <= NF; i++) if ($i + 0 > 1) t += $i } END { print int(t + 0.999) }' "$ROW_DIR/sleeps"; }
+asked_wait() { awk 'BEGIN { u["m"] = 60; u["h"] = 3600; u["d"] = 86400 } { for (i = 1; i <= NF; i++) { k = substr($i, length($i)); w = $i * (k in u ? u[k] : 1); if (w > 1) t += w } } END { print int(t + 0.999) }' "$ROW_DIR/sleeps"; }
 
 exec_row() {
     local bound="$1"
@@ -853,7 +853,7 @@ suite_rows() {
         PASS*) if [ "$ROW_SECS" -gt 1 ]; then emit "PASS suite waits-slow-work-control $line"; else emit "FAIL suite waits-slow-work-control the row was not over its bound: $line"; fi ;;
         *) emit "FAIL suite waits-slow-work-control slow work without a wait was failed: $line" ;;
     esac
-    exec_row 3 bash -c 'sleep 2; sleep 2'
+    exec_row 3 bash -c 'sleep 2; sleep 0.05m'
     line=$(bound_line suite waits 3)
     case "$line" in
         FAIL*UNBOUNDED*) emit "FAIL suite waits-too-long-control the row was killed, not judged by its waits: $line" ;;
