@@ -234,7 +234,7 @@ ncalls() { if [ -s "$GH/calls.jsonl" ]; then wc -l < "$GH/calls.jsonl"; else ech
 opcount() { local c; c="$(grep -c "\"op\":\"$1\"" "$GH/calls.jsonl" 2>/dev/null)"; printf '%s' "${c:-0}"; }
 gate_runs() { if [ -f "$SUITE/gate-calls.log" ]; then wc -l < "$SUITE/gate-calls.log"; else echo 0; fi; }
 refused() {
-    if [ "$RC" -eq "$2" ] && printf '%s\n' "$OUT" | grep -q "^EVIDENCE-REFUSED $3"; then pass "$1"; else bad "$1 (rc=$RC, wanted $2 $3; got: $(printf '%s' "$OUT" | head -3 | tr '\n' '|'))"; fi
+    if [ "$RC" -eq "$2" ] && grep -q "^EVIDENCE-REFUSED $3" <<< "$OUT"; then pass "$1"; else bad "$1 (rc=$RC, wanted $2 $3; got: $(printf '%s' "$OUT" | head -3 | tr '\n' '|'))"; fi
 }
 new_real_runs() {
     local now=""
@@ -393,7 +393,7 @@ nogate "(f1) invalid"; clean "(f1)"
 reset; mkgh g1; mkb g1
 runpub env CODEX_THREAD_ID=x bash "$PUB" --bundle "$B" --test-gh "$GH" --pin-ref HEAD
 refused "(g1) CODEX_THREAD_ID without CODEX_EXTERNAL_WRITES_OK refuses with lane" 2 lane
-printf '%s\n' "$OUT" | grep -q '^EVIDENCE-ENV' && bad "(g1) printed EVIDENCE-ENV before the lane refusal" || pass "(g1) no re-exec happened: no EVIDENCE-ENV line"
+grep -q '^EVIDENCE-ENV' <<< "$OUT" && bad "(g1) printed EVIDENCE-ENV before the lane refusal" || pass "(g1) no re-exec happened: no EVIDENCE-ENV line"
 nocalls "(g1)"
 
 reset; mkgh p; mkb p
@@ -406,7 +406,7 @@ nogate "(p)"; nocalls "(p)"
 MEDIA_OK=1
 encoders=""
 command -v ffmpeg >/dev/null 2>&1 && encoders="$(ffmpeg -hide_banner -encoders 2>/dev/null)"
-if command -v ffprobe >/dev/null 2>&1 && printf '%s\n' "$encoders" | grep -q libx264; then :; else MEDIA_OK=0; skip "media-tool-missing"; fi
+if command -v ffprobe >/dev/null 2>&1 && grep -q libx264 <<< "$encoders"; then :; else MEDIA_OK=0; skip "media-tool-missing"; fi
 command -v gitleaks >/dev/null 2>&1 || { MEDIA_OK=0; skip "scanner-tool-missing"; }
 
 if [ "$MEDIA_OK" -eq 1 ]; then
@@ -453,7 +453,7 @@ for variant in run norun; do
     reset; mkgh a
     mt "a$variant" '"transcript":"step one done\n/home/canaryuser/x\nEVIDENCE-CLAIM holds\n"' # leak-allow: home-path
     if [ "$variant" = run ]; then tgh; else tgh_nr; fi
-    if [ "$RC" -eq 1 ] && printf '%s\n' "$OUT" | grep -q '^EVIDENCE-GATE FINDING home-path after/transcript.txt'; then pass "(a) $variant: a gate finding exits 1"; else bad "(a) $variant (rc=$RC; got: $(printf '%s' "$OUT" | head -4 | tr '\n' '|'))"; fi
+    if [ "$RC" -eq 1 ] && grep -q '^EVIDENCE-GATE FINDING home-path after/transcript.txt' <<< "$OUT"; then pass "(a) $variant: a gate finding exits 1"; else bad "(a) $variant (rc=$RC; got: $(printf '%s' "$OUT" | head -4 | tr '\n' '|'))"; fi
     [ "$(opcount release_create)" -eq 0 ] && [ "$(opcount release_upload)" -eq 0 ] && [ "$(opcount comment_post)" -eq 0 ] && [ "$(opcount comment_patch)" -eq 0 ] && pass "(a) $variant: no release call and no comment call" || bad "(a) $variant made a write call"
     clean "(a) $variant"
 done
@@ -479,7 +479,7 @@ KEY="shpat_$(printf '0a1b2c3d%.0s' 1 2 3 4)" # gitleaks:allow
 mbuild areal yotamleo-org/Himmel "$RKEY" "$RV" "\"transcript\":\"step one done\\n$KEY\\nEVIDENCE-CLAIM holds\\n\"" # gitleaks:allow
 : > "$FX/gitleaks-tmpdir.log"
 real
-if [ "$RC" -eq 1 ] && printf '%s\n' "$OUT" | grep -q 'EVIDENCE-GATE FINDING gitleaks:shopify-access-token'; then pass "(a) real mode: the gitleaks-only key exits 1 with its rule id"; else bad "(a) real gitleaks (rc=$RC; got: $(printf '%s' "$OUT" | head -4 | tr '\n' '|'))"; fi
+if [ "$RC" -eq 1 ] && grep -q 'EVIDENCE-GATE FINDING gitleaks:shopify-access-token' <<< "$OUT"; then pass "(a) real mode: the gitleaks-only key exits 1 with its rule id"; else bad "(a) real gitleaks (rc=$RC; got: $(printf '%s' "$OUT" | head -4 | tr '\n' '|'))"; fi
 logged_run=""
 ok=1
 while IFS= read -r t; do
@@ -490,7 +490,7 @@ while IFS= read -r t; do
 done < "$FX/gitleaks-tmpdir.log"
 [ "$ok" -eq 1 ] && [ -n "$logged_run" ] && pass "(a) real mode: gitleaks ran with TMPDIR on disk inside <passwd home>/himmel_tmp/himmel-evidence.<id>/scratch" || bad "(a) real-mode gitleaks TMPDIR (log: $(head -2 "$FX/gitleaks-tmpdir.log" | tr '\n' '|'))"
 [ -n "$logged_run" ] && [ ! -e "$logged_run" ] && pass "(a) real mode: the logged run dir was deleted on EXIT" || bad "(a) logged run dir survives"
-printf '%s\n' "$OUT" | grep -Eq 'EVIDENCE-REFUSED (stale-head|fork-pr|transport-error|tool-missing)' && bad "(a) real mode reached the transport" || pass "(a) real mode: the gate refused before any PR metadata read"
+grep -Eq 'EVIDENCE-REFUSED (stale-head|fork-pr|transport-error|tool-missing)' <<< "$OUT" && bad "(a) real mode reached the transport" || pass "(a) real mode: the gate refused before any PR metadata read"
 clean "(a) real"
 
 reset; mkgh b; mt_ok b
@@ -778,7 +778,7 @@ tgh
 [ "$RC" -eq 0 ] && [ "$(opcount comment_post)" -eq 1 ] && [ "$(opcount comment_patch)" -eq 0 ] && pass "(l) with no own comment a POST happens" || bad "(l) post (rc=$RC; $(printf '%s' "$OUT" | head -3 | tr '\n' '|'))"
 if grep '"op":"comment_post"' "$GH/calls.jsonl" | grep -q '"input":"comment.json"' && ! grep '"op":"comment_post"' "$GH/calls.jsonl" | grep -q 'MEMBER\|Evidence\|body'; then pass "(m) the comment goes in by --input file, never inline in argv"; else bad "(m) input file"; fi
 [ "$(fxj comment-body "$GH" 1003)" = "$(cat "$B/EVIDENCE.final.md")" ] && pass "(m) the posted body equals the installed EVIDENCE.final.md bytes" || bad "(m) body differs from EVIDENCE.final.md"
-[ -f "$B/gate.json" ] && [ -f "$B/published.json" ] && ! printf '%s\n' "$OUT" | grep -q stray && pass "(m) the sidecars are installed in the bundle" || bad "(m) sidecars"
+[ -f "$B/gate.json" ] && [ -f "$B/published.json" ] && ! grep -q stray <<< "$OUT" && pass "(m) the sidecars are installed in the bundle" || bad "(m) sidecars"
 awk -F'\t' '$1=="1003" && $3=="evidence-publish" && $4=="12" {ok=1} END {exit !ok}' "$LEDGER" 2>/dev/null && pass "(l-ledger) a POSTed evidence comment id is recorded in the own-comment ledger" || bad "(l-ledger) post id missing; ledger='$(cat "$LEDGER" 2>/dev/null)'"
 reset; mkgh l3; mt_ok l3
 rm -rf "${HOME:?}/.himmel"; mkdir -p "$SUITE/ledger-target" "$HOME/.himmel/state"; ln -s "$SUITE/ledger-target" "$HOME/.himmel/state/pr-poll"
@@ -801,7 +801,7 @@ rm -f "$SUITE/gate-replay"
 reset; mkgh q; mt_ok q
 printf 'canary-operator-name\ncanary-host\nreleases/download\n' > "$SUITE/identity-q"
 runpub env EVIDENCE_IDENTITY_EXTRA="$SUITE/identity-q" bash "$PUB" --bundle "$B" --test-gh "$GH" --pin-ref HEAD
-if [ "$RC" -eq 1 ] && printf '%s\n' "$OUT" | grep -q '^EVIDENCE-GATE FINDING identity' && [ "$(gate_runs)" -eq 2 ] && [ "$(opcount release_upload)" -eq 1 ] && [ "$(opcount comment_post)" -eq 0 ] && [ ! -e "$B/published.json" ]; then pass "(q) the second gate on EVIDENCE.final.md fails with identity after the upload and before any comment"; else bad "(q) second gate (rc=$RC, gates=$(gate_runs); $(printf '%s' "$OUT" | head -4 | tr '\n' '|'))"; fi
+if [ "$RC" -eq 1 ] && grep -q '^EVIDENCE-GATE FINDING identity' <<< "$OUT" && [ "$(gate_runs)" -eq 2 ] && [ "$(opcount release_upload)" -eq 1 ] && [ "$(opcount comment_post)" -eq 0 ] && [ ! -e "$B/published.json" ]; then pass "(q) the second gate on EVIDENCE.final.md fails with identity after the upload and before any comment"; else bad "(q) second gate (rc=$RC, gates=$(gate_runs); $(printf '%s' "$OUT" | head -4 | tr '\n' '|'))"; fi
 clean "(q)"
 
 cap_ok=0; sb_ok=0
@@ -831,11 +831,11 @@ if [ "$cap_ok" -eq 1 ]; then
         reset; mkgh o1
         if E2E_BUILD="" e2e sb; then
             tgh
-            if [ "$RC" -eq 0 ] && printf '%s\n' "$OUT" | grep -q '^EVIDENCE-PUBLISHED ' && grep -q '"test": true' "$B/published.json"; then pass "(o) the sandbox chain record -> build -> publish prints EVIDENCE-PUBLISHED with test true"; else bad "(o) sandbox publish (rc=$RC; $(printf '%s' "$OUT" | head -4 | tr '\n' '|'))"; fi
+            if [ "$RC" -eq 0 ] && grep -q '^EVIDENCE-PUBLISHED ' <<< "$OUT" && grep -q '"test": true' "$B/published.json"; then pass "(o) the sandbox chain record -> build -> publish prints EVIDENCE-PUBLISHED with test true"; else bad "(o) sandbox publish (rc=$RC; $(printf '%s' "$OUT" | head -4 | tr '\n' '|'))"; fi
             clean "(o) initial"
             OUTG="$(bash "$FX/scripts/evidence/gate.sh" "$B" 2>&1)"; RCG=$?
             tgh
-            if [ "$RCG" -eq 0 ] && [ "$RC" -eq 0 ] && printf '%s\n' "$OUT" | grep -q '^EVIDENCE-PUBLISHED ' && ! printf '%s\n' "$OUT$OUTG" | grep -q 'stray-file\|Permission denied' && [ -f "$B/EVIDENCE.final.md" ] && [ -f "$B/gate.json" ] && [ -f "$B/published.json" ]; then pass "(o) re-running the gate and publish on a published bundle replaces the sidecars without stray-file"; else bad "(o) repeat (rc=$RCG/$RC; $(printf '%s' "$OUTG$OUT" | head -4 | tr '\n' '|'))"; fi
+            if [ "$RCG" -eq 0 ] && [ "$RC" -eq 0 ] && grep -q '^EVIDENCE-PUBLISHED ' <<< "$OUT" && ! grep -q 'stray-file\|Permission denied' <<< "$OUT$OUTG" && [ -f "$B/EVIDENCE.final.md" ] && [ -f "$B/gate.json" ] && [ -f "$B/published.json" ]; then pass "(o) re-running the gate and publish on a published bundle replaces the sidecars without stray-file"; else bad "(o) repeat (rc=$RCG/$RC; $(printf '%s' "$OUTG$OUT" | head -4 | tr '\n' '|'))"; fi
             clean "(o) repeat"
         else
             bad "(o) sandbox chain could not record/build (rc=$RC; $(printf '%s' "$OUT" | head -4 | tr '\n' '|'))"

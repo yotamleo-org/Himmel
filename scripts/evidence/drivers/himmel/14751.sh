@@ -113,16 +113,14 @@ git -C "$w/git" -c user.name=t -c user.email=t -c commit.gpgsign=false -c core.h
 printf '{"schema":1,"workers":[]}\n' > "$w/fleet/fleet.json"
 # shellcheck disable=SC2016
 printf '#!/bin/sh\ncase "$1 $2" in "pr list") exit 0 ;; esac\nexit 1\n' > "$w/gh-none"
-# shellcheck disable=SC2016
-printf '#!/bin/sh\nfor k in "$@"; do printf "%%s\\tLOCAL-NATIVE\\tstub\\n" "$k"; done\n' > "$w/classify"
-chmod +x "$w/gh-none" "$w/classify"
+chmod +x "$w/gh-none"
 : > "$w/asked"
 rc=0
 ASKED="$w/asked" HOME="$w/home" HANDOVER_DIR="$w/handovers" USER_SLUG=tester TICKET_STATUS_STATE_DIR="$w/state" \
     HIMMEL_ADMISSIONS_LEDGER="$w/no-ledger" NEXT_DISPATCH_BODY_CACHE=off NEXT_DISPATCH_NOW=1796000000 \
     NEXT_DISPATCH_GIT_DIR="$w/git" NEXT_DISPATCH_MAIN_REF='main' NEXT_DISPATCH_MIRROR="$w/list/$B" \
-    NEXT_DISPATCH_GH_CMD="$w/gh-none" NEXT_DISPATCH_CLASSIFY_CMD="$w/classify" NEXT_DISPATCH_JIRA_CLI="$w/jira/index.js" \
-    bash "$kit/next-dispatchable.sh" --workers-from "$w/fleet/fleet.json" --top 5 > "$w/out" 2> "$w/err" || rc=$?
+    NEXT_DISPATCH_GH_CMD="$w/gh-none" NEXT_DISPATCH_JIRA_CLI="$w/jira/index.js" \
+    bash "$kit/next-dispatchable.sh" --no-classify --workers-from "$w/fleet/fleet.json" --top 5 > "$w/out" 2> "$w/err" || rc=$?
 [ "$rc" = 0 ] || fail "the work list ended with exit $rc"
 grep -q "^LOCAL[^[:space:]]*[[:space:]]$B-31[[:space:]]" "$w/out" || fail "the work list does not offer a core script with no signed plan as work"
 if grep -Eq 'core-check|spec-check' "$w/asked"; then fail "the work list asks Jira for a signature"; fi
