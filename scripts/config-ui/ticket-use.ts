@@ -11,12 +11,12 @@ import { settingsEnv } from "./tracker-sources";
 
 type Env = Record<string, string | undefined>;
 export const NO_TICKET = "no ticket";
-const HOUR = 3_600_000, BLOCK = 300_000, OPEN_HOURS = 3, FIRST_DAYS = 35;
+const HOUR = 3_600_000, BLOCK = 300_000, OPEN = HOUR / 4, FIRST_DAYS = 35;
 
 /** silent: turns whose provider reported no use; unpriced: turns whose model has no price. Neither is 0 dollars. */
 export type UseRow = { day: string; ticket: string; provider: string; usd: number; tokens: number; turns: number; unpriced: number; silent: number };
 type Sums = { rows: Record<string, UseRow>; blocks: Record<string, number[]> };
-/** closed holds every turn up to until and is never read again; open holds the last hours and is counted anew at each run, so a late turn is not lost. */
+/** closed holds every turn up to until and is never read again; open holds the last quarter of an hour and is counted anew at each run, so a late turn is not lost. */
 type Store = { until: string; named: Record<string, string>; closed: Sums; open: Sums };
 
 const empty = (): Sums => ({ rows: {}, blocks: {} });
@@ -95,7 +95,7 @@ export function collectTicketUse(env: Env, budgetMs = Infinity, now = Date.now()
   turns.sort((a, b) => (a.ended < b.ended ? -1 : a.ended > b.ended ? 1 : 0));
   const keys = [...new Set([...mirroredProjects(env).map((p) => p.key), ...(env.JIRA_PROJECT_KEY ? [env.JIRA_PROJECT_KEY] : [])])];
   const name = ticketNamer(keys), prices = loadPrices();
-  const closeUntil = new Date(now - OPEN_HOURS * HOUR).toISOString();
+  const closeUntil = new Date(now - OPEN).toISOString();
   const named = { ...store.named };
   const open = empty();
   const db = openReadOnly(Database, t3File(env)) as Database;
@@ -137,7 +137,8 @@ if (import.meta.main) {
   const env = settingsEnv(join(import.meta.dir, "..", ".."), process.env), ticket = arg("--ticket");
   if (ticket) {
     const t = readTicketUse(env)?.tickets.get(ticket);
-    console.log(t ? `${ticket}: ${t.usd.toFixed(2)} dollars at list prices (not a bill), ${t.hours.toFixed(1)} hours with work, ${t.unpriced} turns without a price, ${t.silent} turns without use reported` : `${ticket}: nothing recorded`);
+    const dollars = t && (t.usd || !(t.unpriced + t.silent) ? `${t.usd.toFixed(2)} dollars at list prices (not a bill)` : "dollars not known");
+    console.log(t ? `${ticket}: ${dollars}, ${t.hours.toFixed(1)} hours with work, ${t.unpriced} turns without a price, ${t.silent} turns without use reported` : `${ticket}: nothing recorded`);
   } else {
     const r = collectTicketUse(env, Number(arg("--budget-seconds") ?? Infinity) * 1000);
     console.log(r.state === "nostore" ? "no T3 Code store on this computer" : `${r.state}, closed up to ${r.until}, ${readTicketUse(env)?.tickets.size ?? 0} tickets`);

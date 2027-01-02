@@ -71,12 +71,12 @@ test("a further run adds nothing twice, and a turn that is written late still co
   const { add, env } = station({ t: "ACME-5" });
   const turn = (id: string, time: string): Turn => ({ id, thread: "t", driver: "codex", model: "gpt-6.2-sol", at: at(time), tokens: 1000, acts: [run("ls"), run("ls", at("10:00"))] });
   const sum = () => readTicketUse(env)!.tickets.get("ACME-5")!;
-  add(turn("old", "12:00")); add(turn("new", "19:30"));
+  add(turn("old", "12:00")); add(turn("new", "19:55"));
   collectTicketUse(env, Infinity, NOW);
   collectTicketUse(env, Infinity, NOW);
   expect(sum().tokens).toBe(2000);
   expect(sum().hours).toBeCloseTo(3 / 12);
-  add(turn("late", "19:00"));
+  add(turn("late", "19:50"));
   collectTicketUse(env, Infinity, NOW + 3_600_000);
   expect(sum().tokens).toBe(3000);
   collectTicketUse(env, Infinity, NOW + 9 * 3_600_000);

@@ -233,8 +233,8 @@ hourly station job runs it. `--ticket KEY-1` prints one ticket.
 - **Dollars** are list prices, not a bill. A turn whose model has no price counts in
   `unpriced`, one whose provider reports no use in `silent`, never as 0 dollars.
 - **Hours with work** are the five-minute blocks in which a command of the ticket started.
-- **Store.** Sums only, no text, in `<store>/ticket-use.json`. The last three hours are
-  counted anew at each run, so a turn that is written late still counts; older hours are never read again. The first
+- **Store.** Sums only, no text, in `<store>/ticket-use.json`. The last quarter of an
+  hour is counted anew at each run, so a turn that is written late still counts; older turns are never read again. The first
   run reads 35 days back, in several runs if its time does not suffice (`filling`).
 - **Limits.** A turn counts when it is finished. Sessions that T3 Code did not start are missing.
 
