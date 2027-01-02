@@ -88,7 +88,6 @@ export const WORKFLOWS = {
   "config-ui-e2e.yml": { at: "checks", starts: "pull_request workflow_call workflow_dispatch schedule", jobs: "part e2e<part" },
   "socket-scan.yml": { at: "checks", starts: "pull_request workflow_dispatch", jobs: "scan" },
   "core.yml": { at: "checks", starts: "pull_request workflow_call workflow_dispatch schedule", jobs: "plan race<plan test<plan packages<plan,race build" },
-  "controlplane.yml": { at: "checks", starts: "pull_request workflow_call workflow_dispatch schedule", jobs: "controlplane-test" },
   "main-full.yml": { at: "full", starts: "push:main schedule", jobs: "count" },
   "ci.yml": { at: "full", starts: "workflow_dispatch merge_group" },
   "main-tree-checks.yml": { at: "full", starts: "push:main workflow_dispatch", jobs: "tree-checks" },

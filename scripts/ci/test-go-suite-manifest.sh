@@ -14,9 +14,7 @@ keeps_list() {
 # shellcheck disable=SC2016
 keeps_list core 'go test -race -count=1 -json "${packages[@]}"' 'go list -race -json "${packages[@]}"' \
   'manifest-go-core-${{ matrix.part }}.txt' 'name: go-suite-manifest-core-${{ matrix.part }}'
-keeps_list controlplane 'go test -race -count=1 -json ./...' 'go list -race -json ./...' \
-  manifest-go-controlplane.txt 'name: go-suite-manifest-controlplane'
-echo "ok - core and controlplane keep their Go lists and run at night"
+echo "ok - core keeps its Go lists and runs at night"
 # shellcheck source=../lib/himmel-tmp.sh
 # shellcheck disable=SC1091
 . "$here/../lib/himmel-tmp.sh" || exit 1
