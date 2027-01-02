@@ -563,7 +563,7 @@ that comes with a plugin has no entry there: use its switch if it has one, or tu
   `.claude/`. The
   [plugin README](../../marketplace/plugins/himmel-guard/README.md#optional-how-to-turn-it-on)
   lists the guards and how to keep it on across a reconcile. If you relied on
-  `himmel-ops` for the busy-loop or web-token guard outside himmel, enable
+  `himmel-ops` for the web-token guard outside himmel, enable
   `himmel-guard` to keep it.
 
 **5. Optional subsystems: skip these on a first install.** None of them is part of

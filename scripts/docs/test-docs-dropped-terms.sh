@@ -116,7 +116,6 @@ docs/tooling-catalog.md	- `scripts/cr/critic-panel.sh` + `scripts/handover/criti
 docs/tooling-catalog.md	<a id="claude-glm-scriptsclaude-glm"></a>
 docs/tooling-catalog.md	<a id="spawn-glm"></a>
 docs/tooling-catalog.md	<a id="spawn-glm-scriptstelegramspawn-glmts"></a>
-docs/internals/lane-parity.md	`block-worker-write-fence.sh` is not one of the six deny-guards above. Its GLM
 docs/configuration.md	dormant lane's opt-in). The GLM lane was removed, registry row included
 docs/evals/README.md	| `codex:gpt-6.1-sol` | 2026-09-29 to 2026-11-26 | **80.3%** | 79.5 to 81.2 | 79.0 to 81.6 | as of 2026-12-06, n = 7,972 ruled findings over 2,465 PRs |
 docs/evals/README.md	| How far can the lane-quality judge be trusted? (arms `gpt-6.1-sol`) | **kappa 0.00**: graders agreed on 5 of 7 runs, model-graded (no human label) by Anthropic and Google, tie-breaker DeepSeek sided with grader 1 in 0 and grader 2 in 2 of 2 disagreements; the stored judge flipped its verdict on 3 of 7 runs judged twice | no interval | as of 2026-10-27, n = 7 runs |

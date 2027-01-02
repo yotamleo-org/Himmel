@@ -122,8 +122,6 @@ scripts/hooks/auto-approve-safe-bash.sh	true-after-read	1
 scripts/hooks/auto-arm-on-cap.sh	cmdsub-devnull	9
 scripts/hooks/auto-arm-on-cap.sh	default-zero	1
 scripts/hooks/auto-arm-on-cap.sh	true-after-read	2
-scripts/hooks/auto-arm-on-subagent-cap.sh	cmdsub-devnull	5
-scripts/hooks/auto-arm-on-subagent-cap.sh	true-after-read	1
 scripts/hooks/block-backend-tier.sh	cmdsub-devnull	5
 scripts/hooks/block-backend-tier.sh	true-after-read	4
 scripts/hooks/block-destructive-commands.sh	true-after-read	1
@@ -134,12 +132,8 @@ scripts/hooks/block-git-stash.sh	true-after-read	1
 scripts/hooks/block-graphify-egress.sh	cmdsub-devnull	2
 scripts/hooks/block-graphify-egress.sh	true-after-read	2
 scripts/hooks/block-himmel-config-writes.sh	cmdsub-devnull	5
-scripts/hooks/block-jira-compound-write.sh	cmdsub-devnull	3
-scripts/hooks/block-jira-compound-write.sh	true-after-read	1
 scripts/hooks/block-lesson-enforcement-writes.sh	cmdsub-devnull	1
 scripts/hooks/block-lesson-enforcement-writes.sh	true-after-read	1
-scripts/hooks/block-merged-pr-commit.sh	cmdsub-devnull	4
-scripts/hooks/block-merged-pr-commit.sh	true-after-read	2
 scripts/hooks/block-read-secrets.sh	true-after-read	1
 scripts/hooks/block-rogue-codex-exec.sh	cmdsub-devnull	2
 scripts/hooks/block-rogue-codex-exec.sh	true-after-read	1
@@ -149,9 +143,6 @@ scripts/hooks/block-terminal-write-fence.sh	cmdsub-devnull	2
 scripts/hooks/block-terminal-write-fence.sh	true-after-read	3
 scripts/hooks/block-unresolved-cr-merge.sh	cmdsub-devnull	22
 scripts/hooks/block-unresolved-cr-merge.sh	true-after-read	8
-scripts/hooks/block-worker-askuserquestion.sh	cmdsub-devnull	2
-scripts/hooks/block-worker-write-fence.sh	cmdsub-devnull	9
-scripts/hooks/block-worker-write-fence.sh	true-after-read	5
 scripts/hooks/block-write-into-main-checkout.sh	cmdsub-devnull	17
 scripts/hooks/block-write-into-main-checkout.sh	true-after-read	3
 scripts/hooks/cadence-approve-engines.sh	cmdsub-devnull	11
@@ -215,13 +206,9 @@ scripts/hooks/end-session-wiki.sh	cmdsub-devnull	3
 scripts/hooks/guard-agent-model.sh	cmdsub-devnull	2
 scripts/hooks/guard-chief-dispatch.sh	cmdsub-devnull	11
 scripts/hooks/guard-chief-dispatch.sh	true-after-read	9
-scripts/hooks/guard-chief-foreground.sh	cmdsub-devnull	6
-scripts/hooks/guard-chief-foreground.sh	true-after-read	1
 scripts/hooks/guard-implementor-dispatch.sh	cmdsub-devnull	15
 scripts/hooks/guard-implementor-dispatch.sh	default-zero	1
 scripts/hooks/guard-implementor-dispatch.sh	true-after-read	9
-scripts/hooks/guard-judge-writes.sh	cmdsub-devnull	7
-scripts/hooks/guard-judge-writes.sh	true-after-read	1
 scripts/hooks/guard-relay-writes.sh	cmdsub-devnull	13
 scripts/hooks/guard-relay-writes.sh	true-after-read	1
 scripts/hooks/guard-subagent-model.sh	cmdsub-devnull	6
@@ -246,8 +233,6 @@ scripts/hooks/mcp-policy.sh	cmdsub-devnull	3
 scripts/hooks/notify-chief-on-prompt.sh	cmdsub-devnull	4
 scripts/hooks/notify-chief-on-prompt.sh	default-zero	1
 scripts/hooks/notify-chief-on-prompt.sh	true-after-read	1
-scripts/hooks/orchestrator-inline-guard.sh	cmdsub-devnull	18
-scripts/hooks/orchestrator-inline-guard.sh	true-after-read	16
 scripts/hooks/permission-allow-gate-shapes.sh	cmdsub-devnull	9
 scripts/hooks/permission-allow-gate-shapes.sh	true-after-read	1
 scripts/hooks/qmd-staleness-notice.sh	cmdsub-devnull	7

@@ -8,7 +8,7 @@
 #
 # READINESS CONTEXT: the environment variable HIMMEL_READINESS is exactly 1 (the value the signed supervisor/delivery
 # protocol uses). Anything else - unset, empty, 0, yes, "1 ", 01 - is the GENERIC context: this hook exits 0 at once,
-# reads nothing, prints nothing and has no effect, the existing protocol for a marker-gated guard (guard-judge-writes.sh).
+# reads nothing, prints nothing and has no effect, the existing protocol for a marker-gated guard.
 # WIRING: the himmel-ops plugin's hooks.json runs this project copy through the runner's lone `--optional
 # --fail-closed-when HIMMEL_READINESS=1` protocol: with the marker a missing script fails closed, without it the hook is
 # silent.
@@ -17,7 +17,7 @@
 # JSON document, so ActRequest semantics stay the adapter's job and no new tool is granted here. No credential, lease
 # token, config or file is read or written; the only external program is jq.
 #
-# PROTOCOL (the existing PreToolUse hook protocol, as guard-judge-writes.sh):
+# PROTOCOL (the existing PreToolUse hook protocol):
 #   allow : exit 0, no output.
 #   deny  : exit 2; stdout is one JSON line {"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":
 #           "deny","permissionDecisionReason":"readiness tool-deny: <code> (<detail>) - ..."}}; stderr stays empty. The

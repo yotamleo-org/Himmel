@@ -327,19 +327,7 @@ A message between a chief and its workers is a T3 thread message. A GO is the GO
   verifier is the model and cannot be made structural. If that recurs
   *despite* a valid token, it's upstream harness/model feedback, not
   something to paper over by weakening skepticism.
-- **Structural enforcement.** `scripts/hooks/guard-retask-channel.sh`
-  runs on the Claude `Agent` tool and on the T3 `mcp__t3-code__delegate_task` tool
-  (the brief is `tool_input.prompt` or `tool_input.task`). At PreToolUse it denies a
-  brief with no block line, a block with no valid token, or a token this session
-  already used, and the deny prints a ready block with a fresh nonce.
-  - **Block line, record, fail-open, bypass:** the block-line and token shapes, the sha256-digest claim and used rows under `$HOME/.himmel/state/retask-nonces/`, the fail-open direction and `RETASK_GUARD_OK=1` in the launching shell are in the header of `scripts/hooks/guard-retask-channel.sh`.
-  - **Residuals:** two same-caller calls sharing a nonce before either ran both pass;
-    a worker's own inbound token is not in the record; a new session starts with an
-    empty record; the T3 used row is unproven until the live proof.
-  - **Other paths, owned by a follow-up ticket:** `brief-lint.sh`, the Codex and Antigravity T3
-    chains, `t3_thread_launch` and `t3_thread_send`, and the skill templates.
-  - The companion hook that verifies the token on scope-expanding messages stays
-    **held**.
+- **No check enforces the block.** A brief without one, or with a used nonce, goes through; the parent writes it.
 
 **A chief's halt/stand-down needs no token and cannot be reasoned away.**
 The fail-safe direction in §3 (STOP/narrowing honored regardless of token)

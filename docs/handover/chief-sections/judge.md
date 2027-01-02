@@ -22,9 +22,8 @@ Read on demand from `chief-template.md` `## Standing rules`. Moved verbatim from
   prompt for a PR head names the judge's own `write-verdict.sh` line (qid,
   head, PR, model and effort filled in). judge-ro writes its evidence with the
   Write tool into the dir `scripts/judge-dir.sh <PR>` makes, then runs that
-  line through Bash. Its tools line is `Read, Bash, Write, WebFetch, WebSearch`:
-  `guard-judge-write-scope.sh` refuses any judge-ro write but one `.md`/`.txt`
-  file directly in a judge dir that `judge-dir.sh` made, and the two dispatch
+  line through Bash. Its tools line is `Read, Bash, Write, WebFetch, WebSearch`; nothing confines
+  its Write to that dir. The two dispatch
   guards give the read-only lane to that line, to `Read, Bash, Write` and
   `Read, Bash`, and to the same lines with `Grep, Glob` after `Read`. You write the file by hand only when the judge's reply reports a
   refused write.

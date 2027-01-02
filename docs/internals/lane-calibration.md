@@ -1259,8 +1259,7 @@ in the state repo: `specs/research/*-fold-subagents-audit-2026-10-24.md`.
 **Why the worker fleet is not subagent sprawl.** The fleet is split by context,
 not by problem type: one ticket is one worker, one worktree, one PR, and
 each worker is a single main loop that implements its own ticket
-inline. The orchestrator-inline-guard's worker exemption keeps it that way; the
-guard only stops a top-tier parent from doing a worker's job.
+inline.
 
 **Measured mix (himmel sessions, 3 days to 2026-10-24).** 408 subagents across
 434 sessions; judges were 343 (84 %) at ~44M input-token-equivalent, general-purpose

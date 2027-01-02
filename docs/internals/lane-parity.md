@@ -42,38 +42,34 @@ The non-deny hooks are EXCLUDED from the per-lane map, because enumerating them
 per lane produces spurious `GAP`s (e.g. "codex lacks `auto-arm-on-cap`") that
 swamp the real gaps.
 
-**Deny-guards a non-native lane must replicate** (6 PreToolUse hooks + the
+**Deny-guards a non-native lane must replicate** (4 PreToolUse hooks + the
 git-hook gates):
 
 - `block-edit-on-main`
 - `block-read-secrets`
 - `block-backend-tier`
 - `block-docker-privesc`
-- `block-merged-pr-commit`
 - the pre-commit / pre-push git gates (harness-independent -- git runs them on
   every lane that commits): `agents-md-fresh`, `agents-skills-fresh`,
   `platforms-tested`, `security-reviewed`, `doc-guard`, `gitleaks`, and the rest
   of the `.pre-commit-config.yaml` gate set.
 
 Only `block-read-secrets` and `block-docker-privesc` are on the lists of the lanes today.
-The programs of the other four stay in the repository with their suites, and no lane starts
+The programs of the other two stay in the repository with their suites, and no lane starts
 them. A `tested:` cell below shows that the program works in that lane, not that it runs.
 
-**Non-deny hooks -- NOT mapped per-lane.** The four below are the ones most
+**Non-deny hooks -- NOT mapped per-lane.** The three below are the ones most
 often mistaken for deny-guards:
 
 - `auto-approve-safe-bash` -- an auto-APPROVER (a fail-open permission helper),
   not a deny-guard.
 - `auto-arm-on-cap` -- a fail-open cap watchdog; no non-native analog.
 - `check-cr-marker-on-pr-create` -- a PR-time marker check, not a runtime deny.
-- `auto-arm-on-subagent-cap` (PostToolUse) -- a cap detector, not a deny-guard.
 
 ### Write-authority / external-write fence (a cross-lane dimension, not a deny-guard hook)
 
-Write-authority is the load-bearing parity dimension, but
-`block-worker-write-fence.sh` is not one of the six deny-guards above. Its GLM
-push / network / `mcp__*` classifier tail was deleted; it now
-holds only the pin-dir and anchor-tamper fences. It is recorded here as its own
+Write-authority is the load-bearing parity dimension, but none of the deny-guards above
+holds it. It is recorded here as its own
 dimension row so every write-fence cell sits in a real row (no home-less cell).
 
 | Lane | Write-authority / external-write fence |
@@ -150,7 +146,6 @@ also tested.
 | block-read-secrets | `tested:scripts/hooks/test-codex-run-hook.sh` `tested:scripts/hooks/test-block-read-secrets.sh` `tested:scripts/hooks/test-codex-adapter-e2e.sh` | `tested:scripts/hooks/test-antigravity-adapter-e2e.sh` `tested:scripts/hooks/test-block-read-secrets.sh` |
 | block-backend-tier | `n/a` | `n/a` |
 | block-docker-privesc | `tested:scripts/hooks/test-codex-run-hook.sh` `tested:scripts/hooks/test-block-docker-privesc.sh` | `tested:scripts/hooks/test-antigravity-adapter-e2e.sh` `tested:scripts/hooks/test-block-docker-privesc.sh` |
-| block-merged-pr-commit | `n/a` | `n/a` |
 | write-authority / external-write-fence (cross-lane dimension, NOT a CC PreToolUse hook) | `n/a` | `n/a` |
 
 <!-- END guard-lane-conformance -->
@@ -287,7 +282,7 @@ record never taints them.
 | tool: shell | has: Bash | has: Bash matcher | has: run_command, with a self-protect check over .agents, the gemini config and the T3 provider home |
 | tool: file read | has: Read and Grep | has: Read and Grep matcher | has: read_file |
 | tool: file write | has: Edit, Write, MultiEdit, NotebookEdit | has: Edit, Write, MultiEdit, NotebookEdit, apply_patch | has: edit_file and write_file, with a self-protect check on the path |
-| tool: subagent | has: the Agent tool behind the dispatch guards (haiku-worker disallows Agent and the three T3 launch tools; edit-runner, ticket-auditor and comment-review omit both in their tools allowlists) | has: an Agent and spawn_agent PreToolUse hook (guard-t3-route.sh leaf block) and an Agent PostToolUse hook (auto-arm-on-subagent-cap) | has: invoke_subagent behind guard-t3-route.sh and peer-taint-gate, with Workspace share, branch or inherit (absent, null or empty reads as the parent's folder; any other value is refused), TypeName research or image-generator in any Workspace, any other TypeName only with Workspace branch, and Workspace branch of any TypeName only when the session folder is a git checkout holding every workspace path, and the target Model not inspected; manage_task behind peer-taint-gate for Action list, status and kill only (any other Action is refused); swarm, run_workflow, define_subagent and manage_subagents are denied |
+| tool: subagent | has: the Agent tool behind the dispatch guards (haiku-worker disallows Agent and the three T3 launch tools; edit-runner, ticket-auditor and comment-review omit both in their tools allowlists) | has: an Agent and spawn_agent PreToolUse hook (guard-t3-route.sh leaf block) | has: invoke_subagent behind guard-t3-route.sh and peer-taint-gate, with Workspace share, branch or inherit (absent, null or empty reads as the parent's folder; any other value is refused), TypeName research or image-generator in any Workspace, any other TypeName only with Workspace branch, and Workspace branch of any TypeName only when the session folder is a git checkout holding every workspace path, and the target Model not inspected; manage_task behind peer-taint-gate for Action list, status and kill only (any other Action is refused); swarm, run_workflow, define_subagent and manage_subagents are denied |
 | mcp: allowlist | has: a per-profile mcpAllow, strict MCP config | has: servers in the user config behind the mcp__.* guard chain | has: the adapter admits the laneMcpServers of scripts/t3/antigravity-profiles.json on every thread, and a profile's declared servers on that profile's threads, a declared server's tool only when mcp-policy.json classes it read or write, by mcp_* name or call_mcp_tool; every other server is denied |
 | mcp: qmd | has: the qmd MCP server | has: the shared qmd daemon, added by the codex installer | gap-ticketed: scripts/hooks/antigravity-hook-adapter.sh: the MCP allowlist refuses qmd (it would be admitted through laneMcpServers in scripts/t3/antigravity-profiles.json); the run_command route scripts/lib/qmd-bounded.sh still works |
 | web: search | has: WebSearch | has: hosted web_search, cached by default | has: search_web |

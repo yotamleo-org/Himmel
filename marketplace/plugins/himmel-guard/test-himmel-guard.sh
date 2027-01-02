@@ -24,7 +24,6 @@ for pair in \
     scripts/hooks/block-docker-privesc.sh:fences/hooks/block-docker-privesc.sh \
     scripts/hooks/block-infra-destroy.sh:fences/hooks/block-infra-destroy.sh \
     scripts/hooks/infra-destroy-verbs.json:fences/hooks/infra-destroy-verbs.json \
-    marketplace/plugins/himmel-ops/hooks/block-busy-loop.sh:fences/hooks/block-busy-loop.sh \
     marketplace/plugins/himmel-ops/hooks/block-token-shaped-web-query.sh:fences/hooks/block-token-shaped-web-query.sh \
     scripts/hooks/lib/hook-jq.sh:fences/hooks/lib/hook-jq.sh \
     scripts/hooks/lib/hook-jq.sh:lib/hook-jq.sh \
@@ -200,7 +199,6 @@ fence_rc() {
 printf '%s\n' 'def join(s): "x";' > "$tmp/jq-home/.jq"
 want 2 "$(fence_rc block-infra-destroy '{"tool_name":"Bash","tool_input":{"command":"terraform destroy"}}')" "12116 a jq library in the home folder that redefines join: terraform destroy is still refused"
 printf '%s\n' 'def broken' > "$tmp/jq-home/.jq"
-want 2 "$(fence_rc block-busy-loop '{"tool_name":"Bash","tool_input":{"command":"while true; do :; done"}}')" "12116 a jq library in the home folder that does not parse: a sleepless loop is still refused"
 want 2 "$(fence_rc block-docker-privesc "$privileged")" "12116 a jq library in the home folder that does not parse: docker run --privileged is still refused"
 hidden=$(printf '{"tool_name":"WebSearch","tool_input":{"query":"\\u0067hp_%s"}}' "$(printf 'a%.0s' {1..36})")
 want 2 "$(fence_rc block-token-shaped-web-query "$hidden")" "12116 a jq library in the home folder that does not parse: a web query with an escaped token shape is still refused"

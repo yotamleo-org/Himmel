@@ -45,8 +45,7 @@
 # spoofable by the dispatch's own prompt text:
 #   * subagent_type: Explore, or judge-ro (a
 #     repo agent whose frontmatter pins tools Read, Bash (Grep, Glob optional), or that
-#     line plus Write, checked at dispatch; guard-judge-write-scope.sh confines
-#     that Write to a judge dir judge-dir.sh made), or
+#     line plus Write, checked at dispatch), or
 #     brief-drafter (a repo agent whose frontmatter pins tools
 #     Read, Write, Edit, Bash; its job is writing brief files for the chief,
 #     and its prompt forbids launch, commit, push and PR. Each such dispatch
