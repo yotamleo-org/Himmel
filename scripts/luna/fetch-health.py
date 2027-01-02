@@ -27,6 +27,7 @@ try:
     import ig_throttle
 except ImportError:
     ig_throttle = None
+import clip_settings
 
 STATUSES = (
     "ok",
@@ -317,7 +318,10 @@ def probe_firecrawl(env: dict[str, str], http: Callable[..., HttpResult]) -> Pro
     api_key = env.get("FIRECRAWL_API_KEY", "").strip()
     if not api_key:
         return ProbeResult("auth-or-cookie-expired", "Firecrawl API key missing")
-    base_url = re.sub(r"/v2$", "", env.get("FIRECRAWL_BASE_URL", "").strip().rstrip("/")) or "https://api.firecrawl.dev"
+    try:
+        base_url = re.sub(r"/v2$", "", (clip_settings.firecrawl_base_url(env) or "").rstrip("/")) or "https://api.firecrawl.dev"
+    except ValueError as error:
+        return ProbeResult("transport-fail", f"Firecrawl not asked: {error}")
     api_host = (urllib.parse.urlparse(base_url).hostname or "").lower()
     endpoint = "/v2/team/credit-usage"
     try:

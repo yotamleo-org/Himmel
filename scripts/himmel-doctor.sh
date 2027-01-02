@@ -1061,7 +1061,7 @@ check_c23() {
     local scan_dir="${DOCTOR_UNLANDED_DIR:-$REPO_ROOT}"
     local stderr_tmp; stderr_tmp="$(mktemp)"
     local tsv sub_rc
-    tsv="$(cd "$scan_dir" 2>/dev/null && bash "$script" --tsv 2>"$stderr_tmp")"; sub_rc=$?
+    tsv="$(cd "$scan_dir" 2>/dev/null && UNLANDED_REMEMBER=1 bash "$script" --tsv 2>"$stderr_tmp")"; sub_rc=$?
     local scan_stderr; scan_stderr="$(cat "$stderr_tmp" 2>/dev/null)"; rm -f "$stderr_tmp"
     if [ -z "$tsv" ] && { [ -n "$scan_stderr" ] || [ "$sub_rc" -ne 0 ]; }; then
         emit INFO C23-unlanded "unlanded-work scan produced no data: $(printf '%s' "${scan_stderr:-cd into $scan_dir failed (rc=$sub_rc)}" | head -1)" "bash scripts/unlanded-work.sh   # investigate directly"
@@ -4038,7 +4038,7 @@ check_c42_sweep_health() {
     local script="${DOCTOR_SWEEP_HEALTH_SCRIPT:-$REPO_ROOT/scripts/worktree.sh}"
     [ -f "$script" ] || { emit OK C42-sweep-health "sweep-health script not found (skipped)"; return; }
     local out rc n=0 line remedy kc_noted=0
-    out="$(cd "$REPO_ROOT" 2>/dev/null && bash "$script" prune --health 2>/dev/null)"; rc=$?
+    out="$(cd "$REPO_ROOT" 2>/dev/null && UNLANDED_REMEMBER=1 bash "$script" prune --health 2>/dev/null)"; rc=$?
     if [ "$rc" -ne 0 ] && [ "$rc" -ne 1 ]; then
         emit INFO C42-sweep-health "sweep health check could not run (exit $rc)" "bash scripts/worktree.sh prune --health   # investigate directly"
         return
