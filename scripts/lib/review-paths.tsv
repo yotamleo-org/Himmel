@@ -120,6 +120,7 @@ scripts/telegram/gate.ts
 scripts/telegram/afk-sudo-route.ts
 scripts/telegram/run.ts
 scripts/telegram/routes.ts
+scripts/telegram/seen.ts
 scripts/telegram/reply-chat.ts
 scripts/telegram/profiles.ts
 scripts/telegram/profiles.json
