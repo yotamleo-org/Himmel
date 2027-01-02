@@ -1586,7 +1586,6 @@ scripts/handover/chief-kit/test-fresh-ci.sh	18
 scripts/handover/chief-kit/test-go-carry.sh	35
 scripts/handover/chief-kit/test-go-refusals.sh	243
 scripts/handover/chief-kit/test-judge-queue.sh	3
-scripts/handover/chief-kit/test-launch-cloud.sh	2
 scripts/handover/chief-kit/test-line-board.sh	260
 scripts/handover/chief-kit/test-line-pass.sh	6
 scripts/handover/chief-kit/test-next-dispatchable-pool-budget.sh	5
@@ -1602,7 +1601,6 @@ scripts/handover/chief-kit/test-reply-readback.sh	2
 scripts/handover/chief-kit/test-report-fault.sh	1
 scripts/handover/chief-kit/test-restart-telegram-bridge.sh	10
 scripts/handover/chief-kit/test-session-pid.sh	0
-scripts/handover/chief-kit/test-shepherd.sh	7
 scripts/handover/chief-kit/test-stop.sh	55
 scripts/handover/chief-kit/test-thread-doc.sh	2
 scripts/handover/chief-kit/test-ticket-hold.sh	5
