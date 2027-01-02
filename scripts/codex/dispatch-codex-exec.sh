@@ -42,8 +42,10 @@ Modes and options (leading wrapper flags must appear in the order shown):
                                the limits the file names (bot-limits.mjs):
                                closed paths, writable paths, hosts. Isolated
                                CODEX_HOME with the user's approved hooks; the
-                               closed paths are probed before launch. Exclusive
-                               with --shared-branch and caller --sandbox/-s.
+                               closed paths are probed before launch. Only the
+                               Telegram bridge may use it, no session of an
+                               agent. Exclusive with --shared-branch and caller
+                               --sandbox/-s.
   --shared-branch <branch>     Opt-in shared-branch mode (--worktree only;
                                refuses main/master, branch mismatch, or
                                uncommitted changes). Holds the single-writer
@@ -266,12 +268,36 @@ if [ "${#EXEC_TIMEOUT}" -gt 6 ] || [ "$EXEC_TIMEOUT" -gt 86400 ]; then
     exit 2
 fi
 
+# --bot-limits takes its limits from its caller, so only the Telegram bridge may call it: an agent could name wider limits than its own.
+_refuse_agent_session() {
+    local found
+    if [ "${HIMMEL_BRIDGE_SESSION:-}" != 1 ] || [ -n "${CLAUDECODE:-}${CLAUDE_CODE_SESSION_ID:-}${CODEX_THREAD_ID:-}${HIMMEL_CONSOLE_LEG:-}" ]; then
+        echo "dispatch-codex-exec.sh: --bot-limits is only for the Telegram bridge, not for a session of an agent" >&2
+        exit 2
+    fi
+    found="$(/bin/ps -A -o pid=,ppid=,args= | awk -v pid="$$" '
+        { up[$1] = $2; line = $0; sub(/^[ \t]*[0-9]+[ \t]+[0-9]+[ \t]+/, "", line); args[$1] = line }
+        END {
+            while (pid + 0 > 1) {
+                if (!(pid in up) || ++steps > 4096) { print "an unknown program"; exit }
+                if (args[pid] ~ /(^|\/)(claude|codex|agy|gemini|cursor-agent)( |$)|\/claude\/versions\/|\/claude-code\/cli\.m?js/) { print "an agent"; exit }
+                pid = up[pid]
+            }
+            print "nobody"
+        }')"
+    if [ "$found" != nobody ]; then
+        echo "dispatch-codex-exec.sh: --bot-limits is only for the Telegram bridge; this start comes from ${found:-a place that cannot be read}" >&2
+        exit 2
+    fi
+}
+
 if [ "${1:-}" = "--review-scratch" ]; then
     [ -n "${2:-}" ] || usage
     REVIEW_SCRATCH="$2"
     WORKTREE="$2"
     shift 2
 elif [ "${1:-}" = "--bot-limits" ]; then
+    _refuse_agent_session
     case "${2:-}" in
         /*) BOT_LIMITS="$2" ;;
         *) echo "dispatch-codex-exec.sh: --bot-limits needs the full path of the limits file" >&2; exit 2 ;;
@@ -371,10 +397,18 @@ _hook_trust_check() {
             return 1
         fi
     fi
+    _hooks_trusted "$hooks_json" "$cfg" "$primary"
+}
+
+# _hooks_trusted <hooks.json> <config.toml> <prefix>...: 0 when every check is approved and unchanged. A prefix is a
+# checkout, or "file:<path>" for a hooks.json outside one; then each check and its approval is printed.
+_hooks_trusted() {
     # shellcheck disable=SC2016 # JS source, no shell expansion intended
     node -e '
 const fs = require("fs");
 const [hooksFile, cfgFile, ...prefixes] = process.argv.slice(1);
+const ownFile = prefixes[0].startsWith("file:");
+const approved = [];
 // codex (hooks/src config: HooksFile is deny_unknown_fields, serde rejects wrong
 // types and duplicate fields) loads ZERO hooks from a file that fails to parse,
 // so this parse is strict in the same directions: duplicate keys, unknown
@@ -704,21 +738,23 @@ for (const event of Object.keys(events)) {
         const winSuffix = "\\.codex\\hooks.json:" + id;
         let found, hit = false;
         for (const p of prefixes) {
-            for (const k of [p + suffix, p + winSuffix]) {
+            for (const k of ownFile ? [p.slice(5) + ":" + id] : [p + suffix, p + winSuffix]) {
                 if (trusted.has(k)) { hit = true; found = trusted.get(k); }
             }
         }
         if (!hit) { missing.push(id); return; }
         if (hook.type !== "command" || typeof hook.command !== "string") { missing.push(id + " (non-command hook, cannot verify its hash)"); return; }
         if (found !== expectedHash(event, group, hook)) missing.push(id + " (stale trusted_hash: hooks.json changed since it was trusted)");
+        approved.push(id + " " + found);
     }));
 }
-if (preCount === 0) missing.push("pre_tool_use (hooks.json declares no PreToolUse hooks)");
+if (preCount === 0 && !ownFile) missing.push("pre_tool_use (hooks.json declares no PreToolUse hooks)");
 if (missing.length) {
     console.error(missing.join(", "));
     process.exit(1);
 }
-' "$hooks_json" "$cfg" "$primary"
+if (ownFile) console.log(approved.join("\n"));
+' "$@"
 }
 if [ -n "$REVIEW_SCRATCH$BOT_LIMITS" ]; then
     TRUST_RC=0
@@ -966,7 +1002,17 @@ if [ -n "$REVIEW_SCRATCH$BOT_LIMITS" ]; then
         [ ! -e "$_deny" ] || REVIEW_DENY[${#REVIEW_DENY[@]}]="$_deny"
     done
     if [ -n "$BOT_LIMITS" ]; then
-        BOT_CLOSED="$(node "$SCRIPT_DIR/bot-limits.mjs" home "$BOT_LIMITS" "${CODEX_HOME:-$HOME/.codex}" "$REVIEW_HOME" "$REVIEW_NATIVE_DIR" ${REVIEW_DENY[@]+"${REVIEW_DENY[@]}"})" || exit 2
+        BOT_USER_HOME="${CODEX_HOME:-$HOME/.codex}"
+        BOT_CHECKS=""
+        if [ -e "$BOT_USER_HOME/hooks.json" ]; then
+            cp "$BOT_USER_HOME/hooks.json" "$REVIEW_HOME/hooks.json" || exit 2
+            if ! BOT_CHECKS="$(_hooks_trusted "$REVIEW_HOME/hooks.json" "$BOT_USER_HOME/config.toml" "file:$BOT_USER_HOME/hooks.json" "file:$(cd "$BOT_USER_HOME" && pwd -P)/hooks.json")"; then
+                echo "dispatch-codex-exec.sh: a check of your Codex is not approved, or it changed since; open Codex once and approve it" >&2
+                exit 2
+            fi
+        fi
+        BOT_CLOSED="$(node "$SCRIPT_DIR/bot-limits.mjs" home "$BOT_LIMITS" "$BOT_USER_HOME" "$REVIEW_HOME" "$REVIEW_NATIVE_DIR" ${REVIEW_DENY[@]+"${REVIEW_DENY[@]}"} <<<"$BOT_CHECKS")" || exit 2
+        unset CODEX_SQLITE_HOME
         REVIEW_DENY=()
         while IFS= read -r _deny; do REVIEW_DENY[${#REVIEW_DENY[@]}]="$_deny"; done <<<"$BOT_CLOSED"
     else

@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Turns the limits of one Telegram bot run into a Codex home of its own, for dispatch-codex-exec.sh --bot-limits.
 // Usage: bot-limits.mjs cwd <limits.json> | home <limits.json> <the user's Codex home> <new empty home> <Codex's program folder> [<more closed path>]...
-// limits.json: {"cwd": folder, "closed": [paths], "write": [paths], "hosts": [names]}. "home" prints each closed path.
+// limits.json: {"cwd": folder, "closed": [paths], "write": [paths], "hosts": [names]}. "home" prints each closed path
+// and reads the approved checks ("<check> <hash>" per line) from its input.
 import { existsSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -17,10 +18,16 @@ const refuse = (why) => {
 };
 const inside = (path, folder) => path === folder || path.startsWith(`${folder}/`);
 
-function real(path) {
+function plain(path) {
   if (typeof path !== 'string' || !/^\/[^"\\*?[\]{}\p{Cc}]+$/u.test(path) || path.split('/').includes('..')) refuse('a path of the limits is not a plain full path');
-  if (!existsSync(path)) refuse(`a path of the limits does not exist: ${path}`);
-  return realpathSync(path);
+  return path;
+}
+
+function real(path) {
+  if (!existsSync(plain(path))) refuse(`a path of the limits does not exist: ${path}`);
+  const target = realpathSync(path);
+  if (target === '/') refuse('a path of the limits is the whole disk');
+  return plain(target);
 }
 
 function readLimits(file) {
@@ -35,7 +42,7 @@ function readLimits(file) {
   if (!limits.hosts.every((h) => typeof h === 'string' && HOST.test(h))) refuse('a host is not a plain name');
   const cwd = real(limits.cwd);
   if (!statSync(cwd).isDirectory()) refuse('cwd is not a folder');
-  return { cwd, closed: limits.closed.map(real), write: limits.write.map(real), hosts: [...new Set(limits.hosts)] };
+  return { cwd, closed: limits.closed.map(real), write: [...new Set(limits.write.map(real))], hosts: [...new Set(limits.hosts)] };
 }
 
 function refuseOverlap({ cwd, closed, write }) {
@@ -46,49 +53,17 @@ function refuseOverlap({ cwd, closed, write }) {
   if (closed.some((c) => inside(cwd, c))) refuse('the folder the bot runs in is closed');
 }
 
-function approvals(config) {
-  const states = new Map();
-  let at = null;
-  for (const line of config.split(/\r?\n/)) {
-    if (/^\s*\[/.test(line)) {
-      const m = /^\s*\[hooks\.state\.(?:("(?:[^"\\]|\\.)*")|'([^']*)')\]\s*(?:#.*)?$/.exec(line);
-      at = m ? (m[2] ?? JSON.parse(m[1])) : null;
-      if (at !== null) states.set(at, {});
-    } else if (at !== null) {
-      const hash = /^\s*trusted_hash\s*=\s*"(sha256:[0-9a-f]{64})"/.exec(line);
-      if (hash) states.get(at).hash = hash[1];
-      if (/^\s*enabled\s*=\s*false\b/.test(line)) states.get(at).off = true;
-    }
-  }
-  return states;
-}
-
-/** The user's own checks, with exactly the approvals the user gave; Codex compares each hash again. */
+/** The approvals of the user's checks, which dispatch-codex-exec.sh compared with the checks, for the place the copy stands at. */
 function carryChecks(userHome, home) {
-  const own = join(userHome, 'hooks.json');
   const config = existsSync(join(userHome, 'config.toml')) ? readFileSync(join(userHome, 'config.toml'), 'utf8') : '';
-  if (/^\s*\[\[?\s*hooks\s*(?:\.\s*(?!state\b)|\])/m.test(config)) refuse('your Codex has checks in config.toml, which the bot cannot take over; move them to hooks.json in the same folder');
-  if (!existsSync(own)) return [];
-  const text = readFileSync(own, 'utf8');
-  let events;
-  try {
-    events = Object.entries(JSON.parse(text).hooks ?? {});
-  } catch {
-    refuse('the checks of your Codex (hooks.json) cannot be read');
+  if (/^\s*(?:\[\[?\s*["']?hooks["']?\s*(?:\.\s*(?!["']?state\b)|\])|["']?hooks["']?\s*(?:\.|=\s*\{))/m.test(config)) {
+    refuse('your Codex has checks in config.toml, which the bot cannot take over; move them to hooks.json in the same folder');
   }
-  const states = approvals(config);
-  const names = [own, join(realpathSync(userHome), 'hooks.json')];
-  const lines = [];
-  for (const [event, groups] of events) {
-    const label = event.replace(/([a-z])([A-Z])/g, '$1_$2').toLowerCase();
-    groups.forEach((group, g) => (group.hooks ?? []).forEach((_, h) => {
-      const state = names.map((n) => states.get(`${n}:${label}:${g}:${h}`)).find(Boolean) ?? {};
-      if (!state.hash && !state.off) refuse('a check of your Codex is not approved yet; open Codex once and approve it');
-      lines.push('', `[hooks.state.${q(`${join(home, 'hooks.json')}:${label}:${g}:${h}`)}]`, ...(state.hash ? [`trusted_hash = ${q(state.hash)}`] : []), ...(state.off ? ['enabled = false'] : []));
-    }));
-  }
-  writeFileSync(join(home, 'hooks.json'), text, { mode: 0o600 });
-  return lines;
+  const own = join(realpathSync(home), 'hooks.json');
+  return readFileSync(0, 'utf8').split('\n').filter(Boolean).flatMap((line) => {
+    const [id, hash] = line.split(' ');
+    return ['', `[hooks.state.${q(`${own}:${id}`)}]`, `trusted_hash = ${q(hash)}`];
+  });
 }
 
 const [verb, file, userHome, home, program, ...more] = process.argv.slice(2);
@@ -97,16 +72,18 @@ const limits = readLimits(file);
 if (verb === 'cwd') {
   console.log(limits.cwd);
 } else {
+  const programs = real(program);
+  const userFolder = existsSync(userHome) ? realpathSync(userHome) : userHome;
+  if (programs === userFolder || limits.closed.some((c) => c !== userFolder && inside(programs, c))) refuse('the program of Codex lies in a closed folder');
   limits.closed = [...new Set([...limits.closed, ...[userHome, home, ...more].filter((p) => existsSync(p)).map(real)])];
   refuseOverlap(limits);
-  const programs = real(program);
   const net = limits.hosts.length > 0;
   const lines = [
     'approval_policy = "never"', 'web_search = "disabled"', 'default_permissions = "himmel-bot"', '',
     '[features]', 'hooks = true', `network_proxy = ${net}`, ...OFF.map((f) => `${f} = false`), '',
     `[projects.${q(limits.cwd)}]`, 'trust_level = "untrusted"', '',
     '[shell_environment_policy]', 'inherit = "core"', '',
-    '[permissions.himmel-bot.filesystem]', '":root" = "read"', ...limits.closed.map((p) => `${q(p)} = "deny"`), ...limits.write.map((p) => `${q(p)} = "write"`), ...(limits.closed.some((c) => inside(programs, c)) ? [`${q(programs)} = "read"`] : []), '',
+    '[permissions.himmel-bot.filesystem]', '":root" = "read"', ...limits.closed.map((p) => `${q(p)} = "deny"`), ...limits.write.map((p) => `${q(p)} = "write"`), ...(inside(programs, userFolder) ? [`${q(programs)} = "read"`] : []), '',
     '[permissions.himmel-bot.network]', `enabled = ${net}`,
     ...(net ? ['', '[permissions.himmel-bot.network.domains]', ...limits.hosts.map((h) => `${q(h)} = "allow"`)] : []),
     ...carryChecks(userHome, home),
