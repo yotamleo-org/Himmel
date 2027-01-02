@@ -24,8 +24,7 @@ luna runs one loop: capture, ingest, link, recall.
    to see how many there are, then `/luna-backfill`. A backfill can
    cost many tokens, so run a large one in batches.
 2. **Ingest.** `/luna-ingest <github-url>` saves a GitHub repo or
-   issue, or a bitbucket.org repo, issue or pull request, as a
-   structured note. Add `--dry-run` to see the note before it is
+   issue as a structured note. Add `--dry-run` to see the note before it is
    written. Pages you clip in the browser or send from Telegram land in
    the inbox, and the [clip pipeline](compounding.md) files them as
    notes too.
