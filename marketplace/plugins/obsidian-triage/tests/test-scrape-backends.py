@@ -640,6 +640,7 @@ for k, v in real_scrapling.items():
         del sys.modules[k]
     else:
         sys.modules[k] = v
+uninstall_local()
 
 
 class FakeChain:
