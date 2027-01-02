@@ -1,3 +1,5 @@
-# The models a user can pick by name: those with 30 or more judged findings. Columns: model, percent that were right, judged findings, last day counted.
+# The models a user can pick by name: those with 30 or more judged findings, from real reviews or from the test changes in scripts/eval/review-panel. Columns: model, percent that were right, judged findings, last day counted.
 gpt-6.2-sol	67	19196	2026-12-30
 claude-opus-5-6	83	127	2026-12-30
+claude-sonnet-5-6	81	321	2027-01-02
+claude-fable-5-2	69	406	2027-01-02

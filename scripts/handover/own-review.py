@@ -2,8 +2,9 @@
 """own-review.py: a review by the user's own reviewer file. Page: docs/guide/lead-and-worker.md
 
 Usage: own-review.py check <file> [<model>]                            the model that file would run on
-       own-review.py start <branch> <full commit> <request file>       prepares a review, prints its number, model and task file
-       own-review.py answer <number> <thread> <model that wrote it>    reads the answer from T3 Code's record and notes a "none"
+       own-review.py start <branch> <full commit> <request file> <model that wrote it>   prepares a review, prints number, model, other|same family, task file
+       own-review.py answer <number> <thread>                          reads the answer from T3 Code's record and notes a "none"
+       own-review.py drop <number>                                     gives up a review that got no answer, and removes its folder
        own-review.py models                                            order (read from stdin), measured models, those T3 Code offers, one JSON line
 
 Only the text and the model of the file are used. It is never changed or copied.
@@ -18,6 +19,7 @@ import shutil
 import sqlite3
 import subprocess
 import sys
+import time
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -93,7 +95,23 @@ def main_branch():
     stop("no main branch was found to compare with")
 
 
-def start(branch, commit, request):
+def clear(room):
+    git("worktree", "remove", "--force", str(room / "tree"), ok=(0, 128))
+    shutil.rmtree(room)
+
+
+def room_of(number):
+    room = common() / "himmel-review" / number
+    if not re.fullmatch(r"[0-9a-f]{8}", number) or not (room / "state.json").is_file():
+        stop(f"there is no open review {number}")
+    return room
+
+
+def drop(number):
+    clear(room_of(number))
+
+
+def start(branch, commit, request, writer):
     name = config("himmel.reviewerFile")
     if not name:
         stop("no reviewer of your own is set")
@@ -101,20 +119,29 @@ def start(branch, commit, request):
         stop(f"{commit} is not the last full commit of the branch {branch}")
     path = find(name)
     text, model = read_file(path, config("himmel.reviewerModel"))
+    family = "same" if model.split("-")[0] == writer.split("-")[0] else "other"
+    rule = subprocess.run(["bash", str(HERE / "code-review.sh"), "setting"], capture_output=True, text=True, check=False)
+    if rule.returncode:
+        stop(rule.stderr.strip())
+    if family == "same" and rule.stdout.strip() == "cross-family-only":
+        stop(f"{model} is of the same family as {writer}, and himmel.codeReview is cross-family-only, so its review would not count")
     base = git("merge-base", main_branch(), commit)
     changed = [(common().parent / p).resolve() for p in git("diff", "--name-only", "--no-renames", "-z", base, commit).split("\0") if p]
     if path in changed:
         stop("this change edits the reviewer's own file, so that reviewer cannot review it. Take the next model of Himmel's list")
     asked = Path(request).read_text(encoding="utf-8").strip()
+    for old in (common() / "himmel-review").glob("*/state.json"):
+        if json.loads(old.read_text())["branch"] == branch or time.time() - old.stat().st_mtime > 86400:
+            clear(old.parent)
     number = secrets.token_hex(4)
     room = common() / "himmel-review" / number
     room.mkdir(parents=True)
     git("worktree", "add", "-q", "--detach", str(room / "tree"), commit)
-    (room / "state.json").write_text(json.dumps({"branch": branch, "commit": commit, "model": model, "role": config("himmel.reviewerFor") or "reader"}))
+    (room / "state.json").write_text(json.dumps({"branch": branch, "commit": commit, "model": model, "writer": writer, "role": config("himmel.reviewerFor") or "reader"}))
     (room / "task.md").write_text(f"""{text}
 
 ---
-The change to review: commit {commit}, in the folder {room / 'tree'}. It is shown by `git diff {base} {commit}`.
+The change to review: commit {commit} of the branch {branch}, in the folder {room / 'tree'}. It is shown by `git diff {base} {commit}`.
 
 The request it was made for:
 
@@ -124,24 +151,25 @@ You only read: change no file, commit nothing, send nothing, start no other agen
 Answer with one line for each finding, the worst first: `<file>:<line>: <what goes wrong, and when>`. If you find nothing, answer `none`.
 Write nothing else, except this last line: {commit}
 """, encoding="utf-8")
-    print(f"{number} {model} {room / 'task.md'}")
+    print(f"{number} {model} {family} family {room / 'task.md'}")
 
 
-def answer_of(thread):
+def answer_of(thread, task):
     store = T3 / "userdata/statev2.sqlite"
     if not store.is_file():
         stop("T3 Code's record is not on this computer, so the answer cannot be read")
     db = sqlite3.connect(f"{store.as_uri()}?mode=ro", uri=True, timeout=20)
-    row = db.execute("SELECT json_extract(payload_json, '$.modelSelection.model') FROM orchestration_v2_projection_threads WHERE thread_id = ?", (thread,)).fetchone()
-    run = db.execute("SELECT run_id, completed_at FROM orchestration_v2_projection_runs WHERE thread_id = ? ORDER BY ordinal DESC LIMIT 1", (thread,)).fetchone()
+    asked = db.execute("SELECT 1 FROM orchestration_v2_projection_messages WHERE thread_id = ? AND role = 'user'"
+                       " AND instr(json_extract(payload_json, '$.text'), ?) LIMIT 1", (thread, task)).fetchone()
+    run = db.execute("SELECT run_id, completed_at, json_extract(payload_json, '$.modelSelection.model') FROM orchestration_v2_projection_runs WHERE thread_id = ? ORDER BY ordinal DESC LIMIT 1", (thread,)).fetchone()
     said = run and db.execute("SELECT json_extract(payload_json, '$.text') FROM orchestration_v2_projection_messages WHERE thread_id = ? AND run_id = ?"
                               " AND role = 'assistant' AND streaming = 0 ORDER BY created_at DESC LIMIT 1", (thread, run[0])).fetchone()
     db.close()
-    if not row:
-        stop(f"T3 Code has no thread {thread}")
+    if not asked:
+        stop(f"T3 Code has no thread {thread} that was given this review")
     if not run or not run[1]:
         stop("the reviewer is still working, ask again when it has answered", 4)
-    return row[0], run[0], (said and said[0]) or ""
+    return run[2], run[0], (said and said[0]) or ""
 
 
 def findings(text, commit):
@@ -154,13 +182,11 @@ def findings(text, commit):
     return lines[:-1] if all(FINDING.fullmatch(x) for x in lines[:-1]) else None
 
 
-def answer(number, thread, writer):
-    room = common() / "himmel-review" / number
-    if not re.fullmatch(r"[0-9a-f]{8}", number) or not (room / "state.json").is_file():
-        stop(f"there is no open review {number}")
+def answer(number, thread):
+    room = room_of(number)
     state = json.loads((room / "state.json").read_text())
     tree, commit = room / "tree", state["commit"]
-    model, run, text = answer_of(thread)
+    model, run, text = answer_of(thread, f"himmel-review/{number}/task.md")
     if model != state["model"]:
         stop(f"that thread runs on {model}, not on {state['model']}")
     if run == state.get("run"):
@@ -170,8 +196,7 @@ def answer(number, thread, writer):
     if not touched and found is None and "run" not in state:
         (room / "state.json").write_text(json.dumps(dict(state, run=run)))
         stop(f"the answer cannot be read. Ask the same agent once more: only lines `<file>:<line>: <what goes wrong>` or `none`, and as last line {commit}", 3)
-    git("worktree", "remove", "--force", str(tree), ok=(0, 128))
-    shutil.rmtree(room)
+    clear(room)
     if touched:
         stop("the reviewer changed the commit or the files of its folder, so this is no review")
     if found is None:
@@ -179,7 +204,7 @@ def answer(number, thread, writer):
     if found:
         print("\n".join(found))
         sys.exit(1)
-    subprocess.run(["bash", str(HERE / "record-review.sh"), state["role"], state["branch"], commit, model, writer], check=True)
+    subprocess.run(["bash", str(HERE / "record-review.sh"), state["role"], state["branch"], commit, model, state["writer"]], check=True)
 
 
 def models():
@@ -217,7 +242,7 @@ def check(name, model=""):
 
 
 if __name__ == "__main__":
-    use = {"check": (check, (1, 2)), "start": (start, (3,)), "answer": (answer, (3,)), "models": (models, (0,))}
+    use = {"check": (check, (1, 2)), "start": (start, (4,)), "answer": (answer, (2,)), "drop": (drop, (1,)), "models": (models, (0,))}
     run, count = use.get(sys.argv[1] if len(sys.argv) > 1 else "", (None, ()))
     if not run or len(sys.argv) - 2 not in count:
         stop(__doc__)

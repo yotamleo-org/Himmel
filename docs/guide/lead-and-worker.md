@@ -45,7 +45,7 @@ reviewing agent. You configure it per project with `git config --local`:
 |---|---|---|
 | `himmel.codeReview` | `cross-family` (default) | another family if one is installed and has quota, otherwise the same family, and the report says so |
 | | `cross-family-only` | no fallback: if no other family can review, the agent says so at once and does not merge |
-| | a measured model | this model first, then the default order. `code-review.sh models` lists them with their numbers; another name is refused |
+| | a measured model | this model first, then the default order. `code-review.sh models` lists them; another name is refused |
 | | `off` | no code review |
 | `himmel.codeReviewJudge` | `auto` (default) | for a large or risky change a second agent also checks the change against the request |
 | | `always`, `never` | for every change, or for none |
