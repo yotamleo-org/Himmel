@@ -265,7 +265,8 @@ wire_antigravity_hooks() {
   base=$(jq -cs '.[0] // {}' <<<"$base") || return 1
   # shellcheck disable=SC2016  # a jq program: $k is a jq binding
   old=$(jq -c --arg k "$WIRE_ANTIGRAVITY_KEY" '.[$k] // empty' <<<"$base") || return 1
-  if [[ "$(jq -cS . <<<"$old")" == "$(jq -cS . <<<"$spec")" ]]; then
+  # shellcheck disable=SC2016  # a jq program: $spec is a jq binding
+  if [[ -n "$old" ]] && jq -e --argjson spec "$spec" '. == $spec' <<<"$old" >/dev/null; then
     echo "  the Antigravity checks are already in $settings"
     return 0
   fi
