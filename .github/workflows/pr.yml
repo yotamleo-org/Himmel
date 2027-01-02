@@ -3,12 +3,13 @@ name: Pull request
 on:
   pull_request:
     types: [opened, synchronize, reopened]
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: pr-${{ github.event.pull_request.number }}
+  group: pr-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -36,6 +37,11 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 2
+      - name: A started run shows the whole change
+        if: ${{ github.event_name == 'workflow_dispatch' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/ci/check-started-head.sh
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         if: ${{ !job.container.id }}
         with:
@@ -88,6 +94,11 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 2
+      - name: A started run shows the whole change
+        if: ${{ github.event_name == 'workflow_dispatch' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/ci/check-started-head.sh
       - name: leak-classes (PR changed files)
         run: |
           scope=all
@@ -133,6 +144,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 2
+      - name: A started run shows the whole change
+        if: ${{ github.event_name == 'workflow_dispatch' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/ci/check-started-head.sh
       - name: What this change touches
         id: scope
         run: bash scripts/ci/scan-scope.sh "$RUNNER_TEMP/scope" | tee -a "$GITHUB_OUTPUT"
@@ -231,6 +247,11 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - name: A started run shows the whole change
+        if: ${{ github.event_name == 'workflow_dispatch' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/ci/check-started-head.sh
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         if: ${{ !job.container.id }}
         with:
@@ -318,6 +339,11 @@ jobs:
         with:
           fetch-depth: 2
           persist-credentials: false
+      - name: A started run shows the whole change
+        if: ${{ github.event_name == 'workflow_dispatch' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/ci/check-started-head.sh
       - name: Choose the tests of the changed files
         id: pick
         env:
@@ -568,6 +594,11 @@ jobs:
         with:
           fetch-depth: 2
           persist-credentials: false
+      - name: A started run shows the whole change
+        if: ${{ github.event_name == 'workflow_dispatch' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/ci/check-started-head.sh
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '26.15.1'

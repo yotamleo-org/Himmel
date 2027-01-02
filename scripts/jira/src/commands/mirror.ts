@@ -267,6 +267,105 @@ const localKeys = (root: string, project?: string): string[] =>
 const COUNT_TOLERANCE = 0.98;
 export const FILL_MAX = 50;
 
+function incrementalRefusal(state: ReturnType<typeof mirrorState>, root: string, project: string): string | null {
+  if (state.complete === 'none') return `no cursor at ${root}; a full backfill is needed`;
+  if (state.project !== null && state.project !== project) return `the cursor is for ${state.project}`;
+  if (state.complete === 'yes') return 'not needed';
+  if (!state.repairable) return 'a full backfill is needed';
+  return null;
+}
+
+async function fetchApproximateTotal(project: string, req: Req): Promise<number | null> {
+  try {
+    const { count } = await req<{ count: number }>('POST', '/search/approximate-count', { jql: `project = ${project}` });
+    return typeof count === 'number' ? count : null;
+  } catch {
+    return null;
+  }
+}
+
+async function reconcileDeletes(
+  root: string,
+  project: string,
+  fullKeys: Set<string>,
+  res: MirrorResult,
+  req: Req,
+): Promise<{ live: Set<string> | null; listing: Set<string> | null }> {
+  const local = localKeys(root, project);
+  res.jiraTotal = await fetchApproximateTotal(project, req);
+  let live: Set<string> | null = null;
+  let listing: Set<string> | null = null;
+  if (res.mode === 'full') live = listing = fullKeys;
+  else {
+    try {
+      const keys = new Set<string>();
+      await searchPages(`project = ${project} ORDER BY key ASC`, 'key', req, (is) => {
+        for (const i of is) keys.add(i.key);
+      });
+      live = listing = keys;
+    } catch (err) {
+      res.deleteSkipped = `key listing failed: ${err instanceof Error ? err.message : String(err)}`;
+    }
+  }
+  if (live && local.length > 0 && live.size < local.length * DELETE_SAFETY_RATIO) {
+    res.deleteSkipped = `key listing returned ${live.size} of ${local.length} local files (< ${DELETE_SAFETY_RATIO * 100}%)`;
+    live = null;
+  }
+  if (live && (res.jiraTotal === null || live.size < res.jiraTotal * COUNT_TOLERANCE)) {
+    res.deleteSkipped = res.jiraTotal === null ? 'Jira count unavailable' : `key listing returned ${live.size} but Jira counts ${res.jiraTotal}`;
+    live = null;
+  }
+  if (live) {
+    for (const k of local) {
+      if (!live.has(k)) {
+        unlinkSync(join(root, `${k}.md`));
+        res.deleted++;
+      }
+    }
+  }
+  return { live, listing };
+}
+
+async function fillMissingKeys(
+  residual: string[],
+  chunk: number,
+  req: Req,
+  writeIssue: (issue: MirrorIssue) => Promise<void>,
+  warn: (msg: string) => void,
+): Promise<string[]> {
+  if (residual.length === 0 || residual.length > FILL_MAX) return residual;
+  const filled: string[] = [];
+  await inChunks(residual, chunk, async (key) => {
+    let got: MirrorIssue;
+    try {
+      got = await req<MirrorIssue>('GET', `/issue/${key}?fields=${fieldList()}`);
+    } catch {
+      return;
+    }
+    if (got.key !== key) {
+      warn(`fill: ${key} answered as ${got.key}; left missing`);
+      return;
+    }
+    await writeIssue(got);
+    filled.push(key);
+  });
+  if (filled.length > 0) warn(`filled ${filled.length} live key(s) missing locally: ${filled.sort().join(', ')}`);
+  return residual.filter((k) => !filled.includes(k));
+}
+
+function chooseRepairMode(
+  res: MirrorResult,
+  fullCount: number,
+  hasListing: boolean,
+  residualCount: number,
+): 'full' | 'incremental' {
+  const total = res.jiraTotal;
+  if (res.mode === 'full' && total !== null && fullCount < total * COUNT_TOLERANCE) return 'full';
+  if (hasListing) return residualCount > FILL_MAX ? 'full' : 'incremental';
+  const gap = total === null ? 0 : total - res.mirrorCount;
+  return gap > Math.max(FILL_MAX, Math.ceil((total ?? 0) * (1 - COUNT_TOLERANCE))) ? 'full' : 'incremental';
+}
+
 export async function runMirror(opts: MirrorOptions, req: Req): Promise<MirrorResult> {
   const { root, project } = opts;
   const now = opts.now ?? (() => new Date());
@@ -276,12 +375,7 @@ export async function runMirror(opts: MirrorOptions, req: Req): Promise<MirrorRe
 
   const state = mirrorState(root, project);
   if (opts.incrementalOnly) {
-    const why =
-      state.complete === 'none' ? `no cursor at ${root}; a full backfill is needed`
-      : state.project !== null && state.project !== project ? `the cursor is for ${state.project}`
-      : state.complete === 'yes' ? 'not needed'
-      : !state.repairable ? 'a full backfill is needed'
-      : null;
+    const why = incrementalRefusal(state, root, project);
     if (why) {
       return { mode: 'incremental', fetched: 0, written: 0, unchanged: 0, deleted: 0, deleteSkipped: null, mirrorCount: 0, jiraTotal: null, refused: why };
     }
@@ -318,75 +412,16 @@ export async function runMirror(opts: MirrorOptions, req: Req): Promise<MirrorRe
     });
   });
 
-  const local = localKeys(root, project);
-  try {
-    const { count } = await req<{ count: number }>('POST', '/search/approximate-count', { jql: `project = ${project}` });
-    res.jiraTotal = typeof count === 'number' ? count : null;
-  } catch {
-    res.jiraTotal = null;
-  }
-  let live: Set<string> | null = null;
-  let listing: Set<string> | null = null;
-  if (mode === 'full') live = listing = fullKeys;
-  else {
-    try {
-      const keys = new Set<string>();
-      await searchPages(`project = ${project} ORDER BY key ASC`, 'key', req, (is) => {
-        for (const i of is) keys.add(i.key);
-      });
-      live = listing = keys;
-    } catch (err) {
-      res.deleteSkipped = `key listing failed: ${err instanceof Error ? err.message : String(err)}`;
-    }
-  }
-  if (live && local.length > 0 && live.size < local.length * DELETE_SAFETY_RATIO) {
-    res.deleteSkipped = `key listing returned ${live.size} of ${local.length} local files (< ${DELETE_SAFETY_RATIO * 100}%)`;
-    live = null;
-  }
-  if (live && (res.jiraTotal === null || live.size < res.jiraTotal * COUNT_TOLERANCE)) {
-    res.deleteSkipped = res.jiraTotal === null ? 'Jira count unavailable' : `key listing returned ${live.size} but Jira counts ${res.jiraTotal}`;
-    live = null;
-  }
+  const { live, listing } = await reconcileDeletes(root, project, fullKeys, res, req);
   if (res.deleteSkipped) warn(`delete pass skipped — ${res.deleteSkipped}`);
-  if (live) {
-    for (const k of local) {
-      if (!live.has(k)) {
-        unlinkSync(join(root, `${k}.md`));
-        res.deleted++;
-      }
-    }
-  }
 
   const localNow = new Set(localKeys(root, project));
   let residual = listing ? [...listing].filter((k) => !localNow.has(k)).sort() : [];
-  if (residual.length > 0 && residual.length <= FILL_MAX) {
-    const filled: string[] = [];
-    await inChunks(residual, chunk, async (key) => {
-      let got: MirrorIssue;
-      try {
-        got = await req<MirrorIssue>('GET', `/issue/${key}?fields=${fieldList()}`);
-      } catch {
-        return;
-      }
-      if (got.key !== key) {
-        warn(`fill: ${key} answered as ${got.key}; left missing`);
-        return;
-      }
-      await writeIssue(got);
-      filled.push(key);
-    });
-    if (filled.length > 0) warn(`filled ${filled.length} live key(s) missing locally: ${filled.sort().join(', ')}`);
-    residual = residual.filter((k) => !filled.includes(k));
-  }
+  residual = await fillMissingKeys(residual, chunk, req, writeIssue, warn);
   res.mirrorCount = localKeys(root, project).length;
   if (!res.deleteSkipped && live && residual.length > 0) res.deleteSkipped = 'live keys missing locally';
   if (res.deleteSkipped || (res.jiraTotal !== null && res.mirrorCount < res.jiraTotal * COUNT_TOLERANCE)) {
-    const total = res.jiraTotal;
-    const gap = total === null ? 0 : total - res.mirrorCount;
-    const repair: 'full' | 'incremental' =
-      mode === 'full' && total !== null && fullKeys.size < total * COUNT_TOLERANCE ? 'full'
-      : listing ? (residual.length > FILL_MAX ? 'full' : 'incremental')
-      : gap > Math.max(FILL_MAX, Math.ceil((total ?? 0) * (1 - COUNT_TOLERANCE))) ? 'full' : 'incremental';
+    const repair = chooseRepairMode(res, fullKeys.size, listing !== null, residual.length);
     warn(`mirror not verified complete (${res.deleteSkipped ?? `holds ${res.mirrorCount}, Jira counts ${res.jiraTotal}`}); next sync runs ${repair === 'full' ? 'full' : 'an incremental repair'}`);
     writeFileAtomic(
       join(root, CURSOR_FILE),

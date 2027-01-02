@@ -149,12 +149,14 @@ test("100% means that every ticket is done", () => {
   expect([pctDone(3992, 4711), pctDone(4710, 4711), pctDone(4711, 4711), pctDone(0, 0)]).toEqual(["84.7%", "99.9%", "100%", "0%"]);
 });
 
-test("the line under the heading gives the age of the Jira copy and names each source that is missing or old", () => {
+test("13711: the line under the heading gives the age of every source, and names each one that is missing or old", () => {
   const now = Date.parse("2026-01-15T15:00:00.000Z");
   const said = (sources: object, at = {}, failed = "") => (sourceLine({ ...model, sources: { ...model.sources, ...sources } }, at, now, failed) as unknown as El).textContent;
-  expect(said({})).toBe("The Jira copy is 3 hours old.");
-  expect(said({}, { jira: "2026-01-15T14:50:00.000Z" })).toBe("The Jira copy is 10 minutes old.");
-  expect(said({ jira: { state: "ok", stale: true } })).toBe("The Jira copy does not say how old it is.");
+  const rest = "the live sessions, the CI records of the last hour, the list of what this version promises, the owed proofs and the GitHub check results are 3 hours old.";
+  expect(said({})).toBe(`The Jira copy is 3 hours old.The state database, the git history, ${rest}`);
+  const at = { jira: "2026-01-15T14:50:00.000Z", db: "2026-01-15T14:59:50.000Z", heard: "2026-01-15T14:59:55.000Z" };
+  expect(said({}, at)).toBe(`The Jira copy is 10 minutes old.The state database is less than a minute old. The git history, ${rest} The server last answered less than a minute ago.`);
+  expect(said({ jira: { state: "ok", stale: true } })).toStartWith("The Jira copy does not say how old it is.");
   expect(said({ db: { state: "disabled", reason: "switched off here.", stale: false } })).toContain("The state database is switched off: switched off here.");
   expect(said({ owed: { state: "error", reason: "bad line", at: "2026-01-15T14:00:00.000Z", stale: false } })).toContain("The owed proofs could not be read: bad line. Shown as read 60 minutes ago.");
   expect(said({ promises: { state: "ok", at: "2026-01-07T15:00:00.000Z", stale: true } })).toContain("The list of what this version promises is 8 days old.");
@@ -323,8 +325,16 @@ test("13711: a read that gets no answer ends after half a minute, the page says 
       await status.load();
       AbortSignal.timeout = (ms) => { limits.push(ms); return stop.signal; };
       world.fetch = (_, init) => new Promise((_, no) => init?.signal?.addEventListener("abort", () => no(init.signal!.reason)));
+      const wait = globalThis.setTimeout, timers: { run: () => void; ms: number }[] = [];
+      globalThis.setTimeout = ((run: () => void, ms: number) => { timers.push({ run, ms }); return 0; }) as unknown as typeof setTimeout;
       const hung = status.load();
+      globalThis.setTimeout = wait;
       expect(limits).toEqual([30_000]);
+      expect(host.textContent).not.toContain("The server does not answer.");
+      const silent = timers.find((t) => t.ms > 20_000)!;
+      expect(silent.ms).toBeLessThanOrEqual(30_000);
+      silent.run();
+      expect(host.textContent).toContain("The server does not answer. This is the last good read.");
       stop.abort(new Error("no answer"));
       await hung;
       expect(host.textContent).toContain("The server does not answer. This is the last good read. The last good answer came less than a minute ago.");
@@ -619,6 +629,25 @@ test("the top of the first view never reads as good news when something was not 
   expect(lost).toContain("2 pieces of work of the list could not be taken in and are not on this page.");
   expect(drawTop({}, [], {}, { lists: { ...WORK.lists, needs: ago(216) } }).part("you").textContent).toContain("It is old, so this may not be true any more.");
   expect(drawTop().part("you").textContent).not.toContain("last written");
+});
+
+test("the list of done work says when it is still being read and when nothing matches", () => {
+  const doneList = (closed: object[] | null, nq = "") => drawTop({}, [], { closed }, {}, { nf: "done", nq }).list().textContent;
+  const one = { ...fixture.model.tickets[0], key: "PROJ-80", title: "Done item", step: "done/merged", merged: [200] };
+  expect(doneList(null)).toContain("Reading done tickets…");
+  expect(doneList([one])).toContain("Done item");
+  expect(doneList([one], "something else")).toContain("No done ticket matches.");
+});
+
+test("the bar of the top drawing names each state that has work, and only those", () => {
+  const bar = drawTop({}, [], { closed: null, counts: { ...model.counts, done: 3 } }, {}, { nf: "done" }).part("viz").find((e) => e.className === "w21-now-bar")[0];
+  const parts = bar.find((e) => !!e.dataset.seg), done = parts.find((e) => e.dataset.seg === "done")!;
+  expect(done.attrs["aria-label"]).toMatch(/^Done: 3 \(/);
+  expect(bar.find((e) => e.className === "w21-now-bar-empty")).toEqual([]);
+  const noWork = { dropped: [], running: [], waiting: [], faster: [] };
+  const empty = drawTop({ front: [], parked: [] }, [], { closed: [], tickets: [] }, noWork).part("viz");
+  expect(empty.find((e) => e.className === "w21-now-bar-empty")).toHaveLength(1);
+  expect(empty.find((e) => !!e.dataset.seg)).toEqual([]);
 });
 
 test("text from outside is text in the top of the first view", () => {

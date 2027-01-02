@@ -2,7 +2,7 @@
 # evidence: with a stub in place of snyk, a mark counts only when the finding's id, rule and file all match it, so an id that moved to another finding is untriaged and the summary names what the row holds.
 # verify: fix
 # not-shown: a live Snyk scan
-# mutate: scripts/security/snyk-scan.sh::if (r[$5] == $2 && w[$5] == f)
+# mutate: scripts/security/snyk-triage.py::if (row[2], row[3]) != (rule, path):
 set -uo pipefail
 unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE
 

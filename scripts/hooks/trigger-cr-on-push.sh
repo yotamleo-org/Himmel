@@ -93,7 +93,7 @@ cmd=${cmd//\\$'\n'/ }
 if _rtk_out=$(printf '%s\n' "$cmd" | sed -E 's/(^|[;&|`$(])([[:space:]]*)rtk[[:space:]]+(proxy[[:space:]]+)?/\1\2/g'); then cmd=$_rtk_out; fi
 
 # shellcheck disable=SC2016  # literal $ inside the character class — intentional
-if ! echo "$cmd" | grep -qE '(^|[;&|`$(])[[:space:]]*git[[:space:]]+push([[:space:]]|$)'; then
+if ! grep -qE '(^|[;&|`$(])[[:space:]]*git[[:space:]]+push([[:space:]]|$)' <<< "$cmd"; then
     exit 0
 fi
 
