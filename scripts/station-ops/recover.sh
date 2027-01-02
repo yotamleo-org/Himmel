@@ -14,6 +14,7 @@ out), or a step failed (the status is still tried). A status that cannot be sent
 EOF
   exit 0 ;;
 esac
+case "$OSTYPE" in linux*) ;; *) echo "recover: runs on Linux only" >&2; exit 1 ;; esac
 RR=${HIMMEL_RECOVER_ROOT:-}
 marker="$RR/var/lib/himmel/reboot-recover.json"
 state_dir=${HIMMEL_RECOVER_STATE:-${XDG_STATE_HOME:-$HOME/.local/state}/himmel}

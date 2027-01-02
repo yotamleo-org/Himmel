@@ -192,7 +192,8 @@ link_after_pairs() {
         return
     fi
     # prim-ok: the record key follows the doc file's own symlink, as doc_lock's does
-    seen="$seen_dir/$(realpath -- "$doc" | sha256sum | cut -d' ' -f1)"
+    seen="$(realpath -- "$doc")" || { echo "live-state: cannot resolve $doc: no Jira link written" >&2; return; }
+    seen="$seen_dir/$(printf '%s\n' "$seen" | sha256sum | cut -d' ' -f1)"
     : >> "$seen" || { echo "live-state: cannot write $seen: no Jira link written" >&2; return; }
     doc_lock "$seen" live-state || { echo "live-state: no lock on $seen: no Jira link written" >&2; return; }
     while read -r on key; do
