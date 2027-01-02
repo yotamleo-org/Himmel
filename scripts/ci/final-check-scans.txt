@@ -24,7 +24,9 @@ scripts/ci/test-run-shell-tests-retry.sh	long	88	over 5 seconds
 scripts/ci/test-run-shell-tests.sh	long	189	over 5 seconds
 scripts/ci/test-scan-scope.sh	run	2
 scripts/ci/test-suite-tiers.sh	long	88	over 5 seconds
-scripts/ci/test-tier-replay.sh	long	381	over 5 seconds
+scripts/ci/test-tier-replay.sh	long	90	over 5 seconds
+scripts/ci/test-tier-replay-b.sh	long	130	over 5 seconds
+scripts/ci/test-tier-replay-c.sh	long	160	over 5 seconds
 scripts/ci/test-timing-daily.sh	long	11	over 5 seconds
 scripts/cr/test-anchor-handoff.sh	run	1
 scripts/cr/test-cr-guarded-closure.sh	long	20	over 5 seconds
