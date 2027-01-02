@@ -40,6 +40,24 @@ luna runs one loop: capture, ingest, link, recall.
    re-indexes it every day. Claude Code calls it as a tool; any other agent
    can run it as a command.
 
+## What a note holds, and how to keep a session out
+
+A session note says what the session did, what it decided, which files it
+touched and what comes next. It is scanned for secrets before it is written,
+and no model is called.
+
+- **Choose the vault.** Each project can have its own:
+  [A notes vault for this project](../setup/install.md#a-notes-vault-for-this-project-optional).
+- **No notes for one project.** Write `{"enabled": false}` into
+  `.claude/end-session-wiki.json` in the project.
+- **No note for one session.** Start it with `CLAUDE_END_SESSION_WIKI=0 claude`
+  in a terminal.
+- **No notes at all.** Write `CLAUDE_END_SESSION_WIKI=0` into
+  `~/.himmel/himmel.conf`. Notes that are already there stay.
+- **No note appeared?** [What to look at](../troubleshooting.md#no-session-note-appears).
+
+Every switch is in [End-session notes in detail](end-session-wiki.md).
+
 ## See how your notes connect
 
 <img src="star-map.svg" alt="A star map of a 50-note sample vault: five named clusters (Release, CI, Accounts, User profile, Search) joined in a chain by linking notes" width="100%">
@@ -104,13 +122,12 @@ this page against its skill's frontmatter and `qmd --help`.
 
 ### Contents
 
-- [`end-session-wiki.md`](end-session-wiki.md): user guide for the
-  `SessionEnd` hook that auto-captures every Claude Code session as
-  a structured note in the Luna vault. Opt-out, dry-run, repo-config.
+- [`end-session-wiki.md`](end-session-wiki.md): who writes a
+  session note, every switch, and how the vault is chosen.
 - [`end-session-wiki-schema.md`](end-session-wiki-schema.md):
   on-disk schema for session notes the hook writes.
-- [`compounding.md`](compounding.md): how auto-memory + the clipper
-  pipeline compound into vault substrate (the capture map).
+- [`compounding.md`](compounding.md): what fills the vault by itself and
+  what you start: the clip pipeline, old sessions, the agent's memory.
 - [`pr-lane-guard.md`](pr-lane-guard.md): the luna PR-lane isolation
   guard and its `SKIP=pr-lane-isolation` bypass.
 
