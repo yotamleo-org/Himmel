@@ -53,7 +53,7 @@ _verdict() {
 bwimc_replay_row() {
     local suite="$1" label="$2" script="$3" json="$4" kind=direct t0 t1 t2 rv av c
     case "$script" in *block-write-into-main-checkout.sh) ;; *) kind=sourced ;; esac
-    c=$(printf '%s' "$json" | jq -r '.tool_input.command // ""' 2>/dev/null | head -c 400 | tr '\t\n' '  ') # swallow-ok: display text for the table only
+    c=$(printf '%s' "$json" | jq -r '.tool_input.command // ""' 2>/dev/null | head -c 400 | tr '\t\n' '  ')
     t0=$(_now); rv=$(_verdict "$script" "$json" regex); t1=$(_now)
     if [ "$kind" = direct ]; then
         av=$(_verdict "$script" "$json" ast); t2=$(_now)

@@ -57,7 +57,7 @@ agent_pins_cheap_model() {
 
 emit_deny() {
     local reason_json
-    reason_json=$(printf '%s' "$1" | jq -Rs . 2>/dev/null) || reason_json="\"$2\""  # swallow-ok: a failed encode falls back to the short message
+    reason_json=$(printf '%s' "$1" | jq -Rs . 2>/dev/null) || reason_json="\"$2\""
     printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":%s}}\n' "$reason_json"
     printf '%s\n' "$1" >&2
     exit 2
@@ -95,11 +95,11 @@ run_bounded() {
     errf=$(mktemp -t guard-subagent-route.XXXXXX) || { rm -f "$outf"; return 1; }
     "$@" <&0 >"$outf" 2>"$errf" &
     pid=$!
-    ( n=0; while [ "$n" -lt "$limit" ] && kill -0 "$pid" 2>/dev/null; do sleep 0.1; n=$((n + 1)); done; kill "$pid" 2>/dev/null ) >/dev/null 2>&1 &  # swallow-ok: the watchdog only stops a hung child
+    ( n=0; while [ "$n" -lt "$limit" ] && kill -0 "$pid" 2>/dev/null; do sleep 0.1; n=$((n + 1)); done; kill "$pid" 2>/dev/null ) >/dev/null 2>&1 &
     dog=$!
     wait "$pid" 2>/dev/null; bounded_rc=$?
     kill "$dog" 2>/dev/null; wait "$dog" 2>/dev/null
-    bounded_out=$(cat "$outf" 2>/dev/null); bounded_err=$(cat "$errf" 2>/dev/null); rm -f "$outf" "$errf"  # swallow-ok: an unreadable answer is read as no answer
+    bounded_out=$(cat "$outf" 2>/dev/null); bounded_err=$(cat "$errf" 2>/dev/null); rm -f "$outf" "$errf"
     return 0
 }
 
@@ -117,7 +117,7 @@ keep_unchecked() {
         run_bounded 50 bash "$repo/scripts/guardrails/graphify-fence.sh" --classify-walkup "$cwd" \
             && [ "$bounded_rc" = "0" ] && class=${bounded_out%%$'\n'*}
     fi
-    verdict=$(jq -r --arg c "$class" 'first(.rules[] | select(.corpus == $c and .provider == "*" and (.purpose == "*" or .purpose == "inference"))) | .verdict' "$repo/scripts/guardrails/egress-matrix.json" 2>/dev/null)  # swallow-ok: an unreadable matrix is no allow, so the call is denied
+    verdict=$(jq -r --arg c "$class" 'first(.rules[] | select(.corpus == $c and .provider == "*" and (.purpose == "*" or .purpose == "inference"))) | .verdict' "$repo/scripts/guardrails/egress-matrix.json" 2>/dev/null)
     case "$verdict" in
         allow|allow+log) note_unchecked "$1"; return 0 ;;
     esac
@@ -135,10 +135,10 @@ route_check() {
     local prompt first_line route_line effort mark why keep_line json detail
     local -a args
     route_js="$repo/scripts/lanes/route.mjs"
-    session_id=$(printf '%s' "$input" | jq -r '.session_id | strings' 2>/dev/null)  # swallow-ok: an unreadable id is an empty id; the row only loses a key
-    tool_use_id=$(printf '%s' "$input" | jq -r '.tool_use_id | strings' 2>/dev/null)  # swallow-ok: an unreadable id is an empty id; the row only loses a key
-    cwd=$(printf '%s' "$input" | jq -r '.cwd | strings' 2>/dev/null)  # swallow-ok: an unreadable cwd is no cwd, so no walk-up class is asked for
-    prompt=$(printf '%s' "$input" | jq -r '.tool_input.prompt | strings' 2>/dev/null)  # swallow-ok: an unreadable prompt is no ROUTE line, which the router refuses or allows by its own rule
+    session_id=$(printf '%s' "$input" | jq -r '.session_id | strings' 2>/dev/null)
+    tool_use_id=$(printf '%s' "$input" | jq -r '.tool_use_id | strings' 2>/dev/null)
+    cwd=$(printf '%s' "$input" | jq -r '.cwd | strings' 2>/dev/null)
+    prompt=$(printf '%s' "$input" | jq -r '.tool_input.prompt | strings' 2>/dev/null)
     first_line=${prompt%%$'\n'*}
     first_line=${first_line%$'\r'}
     route_line=""
@@ -163,7 +163,7 @@ route_check() {
     [ -z "$subagent_type" ] || args+=(--agent-type "$subagent_type")
     [ -z "$route_line" ] || args+=(--route-line "$route_line")
     if [ -n "$model_trimmed" ]; then args+=(--model "$model_trimmed"); else args+=(--inherit-claude); fi
-    effort=$(printf '%s' "$input" | jq -r '.tool_input.effort | strings' 2>/dev/null)  # swallow-ok: an unreadable effort is no effort; the router decides whether that is allowed
+    effort=$(printf '%s' "$input" | jq -r '.tool_input.effort | strings' 2>/dev/null)
     [ -z "$effort" ] || args+=(--effort "$effort")
     if [ "${HIMMEL_ROUTE_EFFORT_FIELD:-}" = "1" ] && [ -z "${CLAUDE_CODE_EFFORT_LEVEL:-}" ]; then args+=(--need-effort); fi
     [ -z "$session_id" ] || args+=(--session "$session_id")
@@ -186,7 +186,7 @@ route_check() {
     case "$keep_line:$route_rc" in
         'keep: refuse '*:*|*:3)
             detail=${keep_line#keep: refuse }
-            [ -n "$detail" ] || detail=$(printf '%s' "$json" | jq -r '.route.refusal + " " + .route.next' 2>/dev/null)  # swallow-ok: the deny stands without its detail
+            [ -n "$detail" ] || detail=$(printf '%s' "$json" | jq -r '.route.refusal + " " + .route.next' 2>/dev/null)
             emit_deny "guard-subagent-model: helper call DENIED by a KEEP rule ($detail). A reason does not lift a budget or egress block." \
                 "guard-subagent-model: helper call DENIED by a budget or egress rule" ;;
     esac
@@ -263,8 +263,8 @@ subagent_type=$(printf '%s' "$input" | jq -r '.tool_input.subagent_type // empty
 
 model_trimmed=$(printf '%s' "$model" | tr -d '[:space:]')
 
-repo="$(cd "$(dirname "$0")/../.." 2>/dev/null && pwd)"  # swallow-ok: a missing repo path makes the router missing, which keep_unchecked judges
-reason_text=$(printf '%s' "$input" | jq -r '[.tool_input.prompt | strings | split("\n")[] | select(test("^[ \\t]*(>[ \\t]*)*(```|~~~|REASON:|\\*\\*(Reason:|Tier:|Effort exception:)\\*\\*)")) | .[0:1000]] | .[0:200][]' 2>/dev/null)  # swallow-ok: unreadable lines are no reason, which only ever tightens
+repo="$(cd "$(dirname "$0")/../.." 2>/dev/null && pwd)"
+reason_text=$(printf '%s' "$input" | jq -r '[.tool_input.prompt | strings | split("\n")[] | select(test("^[ \\t]*(>[ \\t]*)*(```|~~~|REASON:|\\*\\*(Reason:|Tier:|Effort exception:)\\*\\*)")) | .[0:1000]] | .[0:200][]' 2>/dev/null)
 need_reason=0
 if [ -z "$model_trimmed" ] && [ "$subagent_type" != "fork" ] && ! agent_pins_cheap_model "$subagent_type"; then
     if [ "${SUBAGENT_MODEL_OK:-0}" = "1" ]; then

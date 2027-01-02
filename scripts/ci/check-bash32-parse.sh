@@ -111,7 +111,6 @@ else
     [ -f "$bash32" ] && [ -x "$bash32" ] || refuse "cannot find $2"
 fi
 
-# swallow-ok: a parser that cannot run the probe is refused on the next two lines
 version="$("$bash32" -c 'echo "${BASH_VERSINFO[0]}.${BASH_VERSINFO[1]}"' </dev/null 2>/dev/null)"
 rc=$?
 [ "$rc" -eq 0 ] || refuse "not bash 3.2: rc=$rc"

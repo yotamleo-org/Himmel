@@ -60,7 +60,7 @@ unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_OBJECT_DIRECTORY G
 
 deny() {
     local reason
-    reason=$(printf '%s' "$1" | jq -Rs . 2>/dev/null) || reason='"write-hold: this file is held by another worker"' # swallow-ok: the deny still names the refusal, stderr carries the full text
+    reason=$(printf '%s' "$1" | jq -Rs . 2>/dev/null) || reason='"write-hold: this file is held by another worker"'
     printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":%s}}\n' "$reason"
     printf '%s\n' "$1" >&3
     denied=1
@@ -69,7 +69,7 @@ deny() {
 
 holds_real() {
     local home real
-    home=$(git -C "$HERE" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || home=""  # swallow-ok: no git answer falls back to the hook's sibling below
+    home=$(git -C "$HERE" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || home=""
     real="${home%/.git}/scripts/handover/chief-kit/holds.py"
     [ -n "$home" ] && [ -f "$real" ] || real="$(cd -P "${HOLDS%/*}" && printf '%s' "$PWD")/holds.py"
     printf '%q' "$real"
@@ -159,7 +159,7 @@ case "$target/" in
         ;;
 esac
 
-ids=$(git rev-parse --path-format=absolute --show-toplevel --git-common-dir 2>/dev/null) || exit 0 # swallow-ok: outside a repo or git fault, the hook fails open by design
+ids=$(git rev-parse --path-format=absolute --show-toplevel --git-common-dir 2>/dev/null) || exit 0
 top=${ids%%$'\n'*}
 common=${ids#*$'\n'}
 case "$top" in /*) ;; *) exit 0 ;; esac

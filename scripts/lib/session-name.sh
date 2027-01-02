@@ -18,7 +18,7 @@ _session_name_registry() {
     local reg="${SESSION_NAME_REGISTRY_FILE:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}/sessions/$pid.json}"
     [ -f "$reg" ] && [ -r "$reg" ] || return 1
     local body=""
-    IFS= read -r -d '' body < "$reg" 2>/dev/null || true  # swallow-ok: read -d '' returns 1 at EOF by design
+    IFS= read -r -d '' body < "$reg" 2>/dev/null || true
     case "$body" in *t3-code*) ;; *) return 1 ;; esac
 
     local out

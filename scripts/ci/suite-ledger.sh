@@ -11,8 +11,8 @@ suite_ledger_append() {
   case "$rc$sec" in *[!0-9]*|'') return 0 ;; esac
   {
     case "$ledger" in */*) mkdir -p "${ledger%/*}" || return 0 ;; esac
-    head=$(git rev-parse HEAD 2>/dev/null) || head='' # swallow-ok: the ledger must never fail a suite; an empty head is a row without a sha
-    station=$(hostname 2>/dev/null) || station='' # swallow-ok: the ledger must never fail a suite; falls back to "unknown" below
+    head=$(git rev-parse HEAD 2>/dev/null) || head=''
+    station=$(hostname 2>/dev/null) || station=''
     [ -n "$station" ] || station=unknown
     ts=$(date -u +%Y-%m-%dT%H:%M:%SZ)
     esc=$(printf '%s' "$suite" | tr -d '\000-\037' | sed 's/\\/\\\\/g; s/"/\\"/g')

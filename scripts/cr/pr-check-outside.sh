@@ -44,7 +44,7 @@ if [ "${1:-}" = "--pr" ]; then
     [ ! -f "$lib/gh-read.sh" ] || pc_gh=(bash "$lib/gh-read.sh")
     unset GH_REPO
     if ! pc_repo="$("$_TIMEOUT_BIN" -k 5 20 "${pc_gh[@]}" repo view --json owner,name 2>/dev/null)" \
-        || ! pc_slug="$(printf '%s' "$pc_repo" | jq -er '[.owner.login, .name] | select(all(.[]; type == "string" and test("^[A-Za-z0-9._-]+$"))) | join("/")' 2>/dev/null)"; then  # swallow-ok: a malformed slug is refused by this branch (exit 2)
+        || ! pc_slug="$(printf '%s' "$pc_repo" | jq -er '[.owner.login, .name] | select(all(.[]; type == "string" and test("^[A-Za-z0-9._-]+$"))) | join("/")' 2>/dev/null)"; then
         echo "pr-check-outside: cannot resolve the target's owner/repo (gh repo view in $pc_top). Nothing was fetched or reviewed." >&2
         exit 2
     fi
@@ -71,7 +71,6 @@ if [ "${1:-}" = "--pr" ]; then
     fi
     pc_rc=0
     pc_auth="authorized fetch-only"
-    # swallow-ok: the exit code is kept in pc_rc and decides below (5 refuses, any other non-zero is exit 2)
     [ "$fetch_only" -eq 1 ] || pc_auth="$(bash "$here/review-round.sh" check --pr "$PR" --head "$HEAD" 2>/dev/null)" || pc_rc=$?
     if [ "$pc_rc" -eq 5 ]; then
         pc_ap="${HOME:-/nonexistent}/.himmel/outside-pr-approvals.jsonl"
@@ -126,13 +125,13 @@ fi
 command -v "$GH" >/dev/null 2>&1 || { echo "pr-check-outside: gh not found on PATH" >&2; exit 2; }
 command -v jq >/dev/null 2>&1 || { echo "pr-check-outside: jq not found on PATH" >&2; exit 2; }
 
-nwo=$("$GH" repo view --json owner,name,defaultBranchRef --jq '"\(.owner.login)/\(.name) \(.defaultBranchRef.name // "")"' 2>/dev/null)  # swallow-ok: an empty result is reported just below (exit 2)
+nwo=$("$GH" repo view --json owner,name,defaultBranchRef --jq '"\(.owner.login)/\(.name) \(.defaultBranchRef.name // "")"' 2>/dev/null)
 nwo="${nwo%% *}"
 if [ -z "$nwo" ]; then
     echo "pr-check-outside: cannot resolve owner/repo (gh repo view failed)" >&2
     exit 2
 fi
-snapshot=$(GH_CMD="$GH" bash "$lib/gh-pr-snapshot.sh" "$nwo" 0 "$PR" 2>/dev/null) || snapshot=""  # swallow-ok: an empty snapshot makes outside_pr_of fail, reported below (exit 2)
+snapshot=$(GH_CMD="$GH" bash "$lib/gh-pr-snapshot.sh" "$nwo" 0 "$PR" 2>/dev/null) || snapshot=""
 
 # shellcheck source=../lib/outside-contributors.sh
 . "$lib/outside-contributors.sh" || { echo "pr-check-outside: cannot load scripts/lib/outside-contributors.sh" >&2; exit 2; }
