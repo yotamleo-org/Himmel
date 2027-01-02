@@ -290,8 +290,13 @@ function findProductsBlock(lines) {
   return { headingIdx, blockEnd: i };
 }
 
-function escapeRegex(s) {
-  return String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+function holdsMessage(content, msgId, mode) {
+  for (const mark of content.matchAll(/<!--\s+tg:/g)) {
+    const at = mark.index + mark[0].length;
+    const said = content.startsWith(msgId, at) && /^\s+(feed|product)\s/.exec(content.slice(at + msgId.length));
+    if (said && said[1] === mode) return true;
+  }
+  return false;
 }
 
 /** True iff a `### <product>` heading already exists — scoped to the
@@ -300,9 +305,9 @@ function escapeRegex(s) {
 function productHeadingExists(lines, product) {
   const block = findProductsBlock(lines);
   if (!block) return false;
-  const re = new RegExp(`^###\\s+${escapeRegex(product)}\\s*$`);
   for (let i = block.headingIdx + 1; i < block.blockEnd; i++) {
-    if (re.test(stripCR(lines[i]))) return true;
+    const said = /^###\s+([\s\S]*)$/.exec(stripCR(lines[i]));
+    if (said && said[1].trimEnd() === product) return true;
   }
   return false;
 }
@@ -428,7 +433,7 @@ async function main() {
 
   const prov = `<!-- tg:${args.msgId} ${args.mode} from:${sanitizeCell(args.sender)} at:${sanitizeCell(args.ts || "")} -->`;
   const msgKeyDisplay = `tg:${args.msgId}`;
-  const msgKeyRe = new RegExp(`<!--\\s+tg:${escapeRegex(args.msgId)}\\s+${args.mode}(?=\\s)`);
+  const holdsIt = (content) => holdsMessage(content, args.msgId, args.mode);
 
   const MAX_ATTEMPTS = 2;
   let simulatedLossRemaining = Number(process.env.GROW_FEED_LOG_SIMULATE_LOST_WRITE || 0);
@@ -441,7 +446,7 @@ async function main() {
       die(2, `failed to read ${TARGET_REL}: ${e.code || e.message}`);
     }
 
-    if (msgKeyRe.test(content)) {
+    if (holdsIt(content)) {
       process.stdout.write(`⊘ grow-feed-log: skipped (already-logged): ${msgKeyDisplay}\n`);
       return;
     }
@@ -533,7 +538,7 @@ async function main() {
     } catch (e) {
       die(2, `failed to verify write to ${TARGET_REL}: ${e.code || e.message}`);
     }
-    const landed = msgKeyRe.test(verifyContent);
+    const landed = holdsIt(verifyContent);
 
     if (landed) {
       process.stdout.write(`✓ grow-feed-log: appended ${kind} to ${TARGET_REL} (tg:${args.msgId})\n`);

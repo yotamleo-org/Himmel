@@ -46,11 +46,10 @@ export HIMMEL_DENIAL_ACK_DIR="$WORK/acks" HIMMEL_CONFIG_DIR="$WORK/no-conf"
 export HIMMEL_TEST_FIXTURE=1 CHIEF_WAIT_NOW_FILE="$STUB/now"
 export CHIEF_WAIT_T3_FAIL="$STUB/tf.sh" CHIEF_WAIT_T3_FAIL_TIMEOUT=2
 export CHIEF_WAIT_T3_FAIL_WAVE_SEC=20 CHIEF_WAIT_T3_FAIL_WAVE_MAX_SEC=120 CHIEF_WAIT_T3_REPEAT_SUPPRESS_SEC=3600
-unset HIMMEL_FLAG_AUTO_GO HIMMEL_T3_FAIL_WAVE_OFF
+unset HIMMEL_T3_FAIL_WAVE_OFF
 
 printf 'TICK 03:00 hb=1m workers=N1:LIVE livestate=ok procs=2 models=x ceiling=ok atq=0 suites=0alive/0dead prs=#10 bank=5h8/wk15/codex=? fill=40 tails=N1:LIVE inbox=none tick=UNKNOWN fleet=3/15 capacity=ok gql=4000/04:00 orphans=none nonces=ok legset=ok board=ok denials=none or=skip fails=none\n' > "$STUB/tick.line"
 printf 'PROCEED\n' > "$STUB/bank"
-printf 'auto_go\toff\tfeature\tA-1\tA-2\t2099-01-01\tfixture\n' > "$WORK/flags.tsv"; export HIMMEL_FLAGS_TSV="$WORK/flags.tsv"
 
 T0=1000000
 set_now() { printf '%s\n' "$1" > "$STUB/now.new" && mv -f "$STUB/now.new" "$STUB/now"; }

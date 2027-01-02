@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: worker-pr-open.sh refuses to update an open pull request with a body whose coverage line has no marker, names the line, and still updates it with a sound body.
+# evidence: worker-pr-open.sh refuses to update an open pull request with a body that still holds a template placeholder, says why, and still updates it with a sound body.
 # verify: fix
 # mutate: scripts/lanes/worker-pr-open.sh::update_body_check || exit 1
 # not-shown: GitHub (https://cli.github.com/); gh is a stand-in that records its arguments, and no pull request is changed.
@@ -44,8 +44,8 @@ update() {
 update '- the ask: done'
 [ "$rc:$edits" = 0:1 ] || setup "a sound body was not published (exit $rc, edits $edits): $(tail -n 1 "$w/out")"
 echo "sound body: updated"
-update '- the ask, with no marker'
-echo "body with an unmarked coverage line: exit $rc, edits $edits"
-[ "$rc:$edits" = 1:0 ] || fail "the body with an unmarked coverage line was published"
-grep -Fx 'Invalid Ticket coverage line: - the ask, with no marker' "$w/out" || fail "the refusal does not name the line"
+update '- the ask: TODO'
+echo "body with a template placeholder: exit $rc, edits $edits"
+[ "$rc:$edits" = 1:0 ] || fail "the body with a template placeholder was published"
+grep -Fx 'the body still holds a placeholder of the template' "$w/out" || fail "the refusal does not say what is wrong"
 echo "EVIDENCE-CLAIM holds"

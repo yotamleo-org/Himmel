@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: the re-run command that a halted uninstall prints keeps --keep-backups
 # verify: fix
-# mutate: scripts/uninstall.sh::[ "$KEEP_BACKUPS" -eq 1 ] && cmd="$cmd --keep-backups"
+# mutate: scripts/uninstall.sh::[ "$KEEP_BACKUPS" -eq 1 ] && [ "$ONLY_PROJECT" -eq 0 ] && cmd="$cmd --keep-backups"
 # not-shown: a whole halted uninstall, which scripts/test-uninstall.sh runs (https://github.com/yotamleo-org/Himmel)
 set -u
 

@@ -13,8 +13,10 @@ d="$(mktemp -d "${TMPDIR:?}/ev-14558.XXXXXX")" || fail "no scratch directory" # 
 trap 'rm -rf "$d"' EXIT
 r="$d/repo"
 export HOME="$d/home" D="$d"
-mkdir -p "$HOME" "$d/bin" "$r/scripts/evidence" "$r/scripts/vm/google" "$r/scripts/vm/ci-runner" "$r/.github/ci-image" || fail setup
-cp "$tree/scripts/evidence/record-on-boat.sh" "$tree/scripts/evidence/compose.mjs" "$r/scripts/evidence/" || fail copy
+mkdir -p "$HOME" "$d/bin" "$r/scripts/evidence" "$r/scripts/lib" "$r/scripts/vm/boat" "$r/scripts/vm/google" "$r/scripts/vm/ci-runner" "$r/.github/ci-image" || fail setup
+cp "$tree/scripts/evidence/record-on-boat.sh" "$tree/scripts/evidence/compose.mjs" "$tree/scripts/evidence/instabox-usage.jq" "$r/scripts/evidence/" || fail copy
+cp "$tree/scripts/lib/prim.sh" "$r/scripts/lib/" || fail copy
+printf 'exit 0\n' >"$r/scripts/vm/boat/boat-pool.sh"
 printf '#!/bin/sh\necho 999\n' >"$r/scripts/vm/google/google-pool.sh"
 sum="$(printf 'a%.0s' $(seq 64))"
 printf 'GITLEAKS_VERSION=9.9.9\nGITLEAKS_SHA256=%s\nNODE_VERSION=7.7.7\nNODE_SHA256=%s\nBUN_VERSION=8.8.8\nBUN_SHA256=%s\n' "$sum" "$sum" "$sum" >"$r/scripts/vm/ci-runner/check25-tools.sh"

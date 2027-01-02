@@ -52,20 +52,20 @@ while [ "$#" -gt 0 ]; do
             val="$2"; shift 2
             case "$flag" in
                 --repo)
-                    printf '%s' "$val" | grep -Eq '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$' \
+                    grep -Eq '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$' < <(printf '%s' "$val") \
                         || { usage; echo "cancel-runs: --repo needs owner/repo (got '$val')" >&2; exit 2; }
                     REPO_ARG="$val" ;;
                 --keep-pr)
-                    printf '%s' "$val" | grep -Eq '^[0-9]+$' \
+                    grep -Eq '^[0-9]+$' < <(printf '%s' "$val") \
                         || { usage; echo "cancel-runs: --keep-pr needs a number (got '$val')" >&2; exit 2; }
                     prs="$prs $val" ;;
                 --keep-sha)
-                    printf '%s' "$val" | grep -Eq '^[0-9a-f]{40}$' \
+                    grep -Eq '^[0-9a-f]{40}$' < <(printf '%s' "$val") \
                         || { usage; echo "cancel-runs: --keep-sha needs a full 40-hex sha (got '$val')" >&2; exit 2; }
                     KEEPS="$KEEPS$val
 " ;;
                 --max-cancels)
-                    if ! printf '%s' "$val" | grep -Eq '^[0-9]{1,3}$' || [ "$val" -lt 1 ] || [ "$val" -gt 500 ]; then
+                    if ! grep -Eq '^[0-9]{1,3}$' < <(printf '%s' "$val") || [ "$val" -lt 1 ] || [ "$val" -gt 500 ]; then
                         usage; echo "cancel-runs: --max-cancels needs a number from 1 to 500 (got '$val')" >&2; exit 2
                     fi
                     MAX_CANCELS="$val" ;;
@@ -97,7 +97,7 @@ if [ "$ohost" != "github.com" ]; then
     echo "cancel-runs: origin host '${ohost:-none}' is not github.com; the repo is pinned to a github.com origin" >&2; exit 2
 fi
 REPO="$(printf '%s\n' "$url" | sed -E 's#^.*[:/]([^/:]+/[^/]+)$#\1#; s#\.git$##')"
-printf '%s' "$REPO" | grep -Eq '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$' \
+grep -Eq '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$' < <(printf '%s' "$REPO") \
     || { echo "cancel-runs: cannot read owner/repo from origin '$url'" >&2; exit 2; }
 GHREPO="github.com/$REPO"
 if [ -n "$REPO_ARG" ] && [ "$REPO_ARG" != "$REPO" ]; then
@@ -115,7 +115,7 @@ fi
 
 for n in $prs; do
     sha="$("$GH_READ_BIN" pr view "$n" -R "$GHREPO" --json headRefOid -q .headRefOid)"
-    if ! printf '%s' "$sha" | grep -Eq '^[0-9a-f]{40}$'; then
+    if ! grep -Eq '^[0-9a-f]{40}$' < <(printf '%s' "$sha"); then
         echo "cancel-runs: cannot resolve the head of PR $n on $REPO; nothing cancelled" >&2; exit 1
     fi
     KEEPS="$KEEPS$sha
@@ -123,7 +123,7 @@ for n in $prs; do
 done
 
 LIMIT="${CANCEL_RUNS_LIMIT:-500}"
-printf '%s' "$LIMIT" | grep -Eq '^[0-9]{1,4}$' && [ "$LIMIT" -ge 1 ] \
+grep -Eq '^[0-9]{1,4}$' < <(printf '%s' "$LIMIT") && [ "$LIMIT" -ge 1 ] \
     || { echo "cancel-runs: CANCEL_RUNS_LIMIT needs a number from 1 to 9999 (got '$LIMIT')" >&2; exit 2; }
 runs=""
 truncated=0
@@ -155,7 +155,7 @@ if [ -n "${CANCEL_RUNS_FAKE_CLOCK:-}" ]; then
     fake_now=""
     # read-sink-ok: the fake-clock seam reads one integer from the file the test suite names
     [ ! -r "$CANCEL_RUNS_FAKE_CLOCK" ] || IFS= read -r fake_now < "$CANCEL_RUNS_FAKE_CLOCK"
-    printf '%s' "$fake_now" | grep -Eq '^[0-9]+$' \
+    grep -Eq '^[0-9]+$' < <(printf '%s' "$fake_now") \
         || { echo "cancel-runs: CANCEL_RUNS_FAKE_CLOCK must name a file holding an integer" >&2; exit 2; }
     echo "cancel-runs: CANCEL_RUNS_FAKE_CLOCK is set - the pacing clock is faked, nothing really waits" >&2
 fi

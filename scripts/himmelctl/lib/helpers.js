@@ -5,7 +5,7 @@ const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
 
-function which(tool, env) {
+function firstOnPath(tool, env) {
   const e = env || process.env;
   const dirs = String(e.PATH || '').split(path.delimiter);
   for (const dir of dirs) {
@@ -15,6 +15,22 @@ function which(tool, env) {
     } catch (_e) { }
   }
   return null;
+}
+
+// https://keith.github.io/xcode-man-pages/xcode-select.1.html: without the developer tools, /usr/bin/git and /usr/bin/python3 only open an install window; -p opens none.
+function isMacStandIn(file, env) {
+  if (process.platform !== 'darwin' || !['/usr/bin/git', '/usr/bin/python3'].includes(file)) return false;
+  const r = spawnSync('xcode-select', ['-p'], { env: env || process.env, encoding: 'utf8' });
+  return r.status !== 0 || !fs.existsSync(path.join(r.stdout.trim(), file));
+}
+
+function onlyMacStandIns() {
+  return ['git', 'python3'].some((tool) => isMacStandIn(firstOnPath(tool)));
+}
+
+function which(tool, env) {
+  const file = firstOnPath(tool, env);
+  return isMacStandIn(file, env) ? null : file;
 }
 
 function cacheDir() {
@@ -85,6 +101,7 @@ function resolveBash() {
 }
 
 function primaryCheckoutRoot(dir) {
+  if (isMacStandIn(firstOnPath('git'))) return dir;
   const r = spawnSync(resolveBash(),
     ['-c', 'd=$(git rev-parse --git-common-dir 2>/dev/null) && cd "$d/.." && pwd'],
     { cwd: dir, encoding: 'utf8' });
@@ -97,4 +114,4 @@ function inClaudeSession(env = process.env) {
   return Object.keys(env).some((k) => (k === 'CLAUDECODE' || k.startsWith('CLAUDE_CODE_')) && env[k]);
 }
 
-module.exports = { himmelIdentity, cacheDir, profileForVault, optInFlags, which, displayPath, shellQuote, nodeScriptCmd, resolveBash, primaryCheckoutRoot, inClaudeSession };
+module.exports = { himmelIdentity, cacheDir, profileForVault, optInFlags, which, onlyMacStandIns, displayPath, shellQuote, nodeScriptCmd, resolveBash, primaryCheckoutRoot, inClaudeSession };
