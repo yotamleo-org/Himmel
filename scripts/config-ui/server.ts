@@ -1168,7 +1168,8 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
         return remoting.then((b) => json(b), () => json({ unavailable: { kind: "spawn" } }));
       }
       if (path === "/api/folders" || path === "/api/vault") return vaultRoute(req, path);
-      if (req.method === "GET" && (path === "/api/vm" || path === "/api/review-gate")) { const v = path === "/api/vm" ? readVm() : readGate(env); return json(redactOut(v.body), v.status); }
+      const read = req.method === "GET" && { "/api/vm": readVm, "/api/review-gate": () => readGate(env) }[path];
+      if (read) { const r = read(); return json(redactOut(r.body), r.status); }
       if (path === "/api/fleet-cap" && req.method === "GET") { const c = readCap(capEnvFile(), env); return json(redactOut(c.body), c.status); }
       if (path === "/api/api-roles" && req.method === "GET") { const r = await readRoles(env); return json(redactOut(r.body), r.status); }
       if (path !== "/api/preview" && path !== "/api/run" && path !== "/api/vm" && path !== "/api/review-gate" && path !== "/api/api-roles" && path !== "/api/fleet-cap" && path !== "/api/setup/secret" && path !== "/api/setup/account" && path !== "/api/setup/telegram-group" && path !== "/api/setup/verify") return new Response("not found", { status: 404 });
