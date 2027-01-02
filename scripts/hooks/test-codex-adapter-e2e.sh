@@ -41,6 +41,11 @@ case "$out" in
   *'"permissionDecision":"deny"'*) ok "secret read -> JSON deny";;
   *) bad "secret read -> JSON deny ($out)";;
 esac
+ln -s store "$TMP/.env" && ln -s .env "$TMP/start" || exit 1
+case "$(run block-read-secrets.sh "$(jq -cn --arg p "$TMP/start" '{hook_event_name:"PreToolUse",tool_name:"Read",tool_input:{file_path:$p}}')")" in
+  *'"permissionDecision":"deny"'*) ok "a link that passes a secret name -> JSON deny";;
+  *) bad "a link that passes a secret name -> JSON deny";;
+esac
 case "$out" in
   *'"hookEventName":"PreToolUse"'*) ok "secret read -> hookEventName PreToolUse";;
   *) bad "secret read -> hookEventName PreToolUse ($out)";;

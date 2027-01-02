@@ -512,6 +512,19 @@ floor_key_dir_path() {
     return 1
 }
 
+g4_link_names_secret() {
+    local at="$1" to hops=0
+    while [ -L "$at" ]; do
+        hops=$((hops + 1))
+        [ "$hops" -le 40 ] || return 0
+        to=$(readlink -- "$at") && [ -n "$to" ] || return 0
+        case "$to" in /*) ;; *) case "$at" in */*) to="${at%/*}/$to" ;; esac ;; esac
+        if is_secret_basename "$to" || g4_secret_path "$to" resolved; then return 0; fi
+        at="$to"
+    done
+    return 1
+}
+
 g4_secret_path() {
     local p="${1//[\'\"]/}" b
     case "$p" in /*) ;; *) p="/$p" ;; esac
@@ -546,6 +559,7 @@ g4_secret_path() {
     case "$raw" in \~/*) raw="$HOME/${raw#\~/}" ;; esac
     if [[ $raw == */*[!/]/ && $raw != *$'\n'* ]]; then raw="${raw%/}"; fi
     if [ -e "$raw" ] || [ -L "$raw" ]; then
+        if [ -L "$raw" ] && g4_link_names_secret "$raw"; then return 0; fi
         if { [ -f "$raw" ] || { [ -d "$raw" ] && case "${raw##*/}" in ''|.|..) false ;; esac; }; } && [ ! -L "$raw" ]; then
             case "$raw" in */*) d="${raw%/*}"; [ -n "$d" ] || d=/ ;; *) d=. ;; esac
             if [ "${_G4_CANON_DIR-}" != "$PWD|$d" ] || [ -z "${_G4_CANON_REAL-}" ]; then

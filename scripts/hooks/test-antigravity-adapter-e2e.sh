@@ -182,6 +182,13 @@ done
 assert_deny "a part of a secret file stays refused" "secret" \
     "$(make_pre read_file '{"Path":"/srv/project/.env","StartLine":1,"EndLine":5}')"
 
+echo "== 1c. A link is judged by every name on its way =="
+ln -s work.txt "$WT_REPO/.env" && ln -s .env "$WT_REPO/start" && ln -s work.txt "$WT_REPO/easy" || exit 1
+assert_deny "a link that passes a secret name is refused" "secret" \
+    "$(make_pre read_file "$(jq -cn --arg p "$WT_REPO/start" '{Path:$p}')")"
+assert_pass "a link to an ordinary file is read" "$(make_pre read_file "$(jq -cn --arg p "$WT_REPO/easy" '{Path:$p}')")"
+rm -f "$WT_REPO/.env" "$WT_REPO/start" "$WT_REPO/easy"
+
 echo "== 2. Core invariant deny-guards through adapter =="
 assert_deny "block-read-secrets denies read_file on .env" "secret" \
     "$(make_pre read_file '{"Path":"/tmp/project/.env"}')"
