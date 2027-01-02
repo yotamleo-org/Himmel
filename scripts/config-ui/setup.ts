@@ -239,11 +239,11 @@ export function secretWrite(b: Record<string, unknown>, o: SetupOpts & { service
 const VAULT_TOKEN = "HIMMEL_VAULT_TOKEN";
 const known = new Set([...savable, ...(manifest.stationSecrets as Entry[])].map((e) => e.name));
 /** Names that Himmel, or another program for its own sign-in, takes from the environment. */
-type Home = Project & { gone?: boolean };
 const TAKEN = /^(HIMMEL|TELEGRAM_|ANTHROPIC_|CLAUDE_|CODEX_|OPENAI_|OPENROUTER_|GEMINI_|GOOGLE_|GH_|GITHUB_|AWS_|NPM_|NODE_|HF_|DOCKER_|JIRA_|CONFLUENCE_|QMD_|BOAT_|SNYK_|SOCKET_|CODERABBIT_|NVIDIA_|OBSIDIAN_|OP_|(SLACK_BOT|HA)_TOKEN$|(LQ|ZAI|DASHSCOPE|OLLAMA)_API_KEY$)/;
 /** A key under a name of the user's own: one that reads like a key, so that no setting of another program is stored as one. */
 export const ownName = (name: string): boolean => /^[A-Z][A-Z0-9_]{0,56}_(KEY|TOKEN|SECRET|PASSWORD)$/.test(name) && !TAKEN.test(name) && !known.has(name);
 
+type Home = Project & { gone?: boolean };
 function keyringWrite(name: string, value: unknown, o: SetupOpts, had = false, project?: Home): SecretResult {
   const root = project?.gone ? "/" : project?.path ?? o.himmelRoot, flags = project ? project.gone ? ["--kept-for", project.path] : ["--project"] : [], target = project ? `${name} (${project.name})` : name;
   const what = name === VAULT_TOKEN ? "the vault's token" : "this key";
