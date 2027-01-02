@@ -595,6 +595,8 @@ for c_f in himmel.conf himmel.conf.local config.json; do
 done
 for c_f in settings-history.jsonl settings-history.jsonl.1; do
     assert_absent "C3 --purge-state removes $c_f" "$FX_HOME/.himmel/state/$c_f"
+    if grep -qxF "  verified: absent $FX_HOME/.himmel/state/$c_f" <<< "$out"; then pass "C3 read-back reports $c_f absent"
+    else fail "C3 read-back reports $c_f absent"; fi
 done
 
 fixture c4
