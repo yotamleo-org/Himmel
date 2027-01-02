@@ -9,7 +9,7 @@ import { bellPanel, fleetHealth, needsPage } from "../public/status-notes.js";
 import { statusPage } from "../public/status-page.js";
 import { droppedRows } from "../public/status-dropped.js";
 import { STALE_LINK } from "../public/nav.js";
-import { ageWords, filterNowItems, heldPullRequests, listCounts, nowItems, nowSummary, nowView, nowWords, orderChanged, parseFrontNote, plainTitle, writtenLine } from "../public/status-now.js";
+import { ageWords, filterNowItems, heldPullRequests, listCounts, nowItems, nowSummary, nowView, nowWords, orderChanged, parseFrontNote, plainTitle, weighWork, writtenLine } from "../public/status-now.js";
 import { droppedBlock } from "../public/status-dropped.js";
 import { userAnswer } from "../status-model";
 import fixture from "./fixtures/status-model.json";
@@ -1549,6 +1549,28 @@ test("Now names every pull request on hold across repos, running CI, otherLive, 
   const unreadHolds = (nowView(unreadDb, { all: "", nb: "order" }, () => {}, NOW) as unknown as El).marked("now", "holds")[0];
   expect(unreadHolds.tags("h2")[0].textContent).toBe("Pull requests on hold –");
   expect(unreadHolds.textContent).not.toContain("No pull requests on hold.");
+});
+
+test("14991: done and open are counted in tickets, so they add up to the version, and the work without a ticket stands beside them", () => {
+  const ticket = fixture.model.tickets[0], of = (key: string) => ({ ...ticket, key, prs: [] });
+  const m = {
+    ...withWork({ running: [], waiting: [], dropped: [], faster: [], over: 511, lists: { ledger: ago(50) }, unstarted: [piece("a", { key: "PROJ-1", state: "open" }), piece("b", { state: "open" })] }),
+    version: model.version, tickets: ["PROJ-1", "PROJ-2", "PROJ-3"].map(of), order: { title: "The order of work", rows: [{ title: "One line, two tickets", keys: ["PROJ-1", "PROJ-2"], place: "front", state: "waiting" }] },
+    counts: { ...model.counts, done: 6, open: 3, total: 9 }, closed: null,
+  };
+  const s = nowSummary(m);
+  expect([s.done + s.tickets, s.tickets, s.pieces]).toEqual([9, 3, 1]);
+  expect(s.runs + s.waits + s.nobody).toBe(4);
+  const viz = (nowView(m, { all: "", nb: "order" }, () => {}, NOW) as unknown as El).marked("now", "viz")[0];
+  expect(viz.marked("vizLink", "open")[0].textContent).toBe("3 open and 1 piece of work without an open ticket");
+  expect(viz.textContent).toContain("67% of the tickets done");
+  expect(viz.textContent).toContain("The list of open work was last written 2 days ago. It is old, so this may not be true any more. The chief writes it by hand.");
+  expect(viz.textContent).toContain("511 rows of that list name only closed tickets, so they are not shown.");
+  const counted = filterNowItems(nowItems(m), {}, weighWork(m)).counts;
+  expect([counted.all, counted.runs, counted.waits, counted.nobody]).toEqual([s.open, s.runs, s.waits, s.nobody]);
+  expect((nowView(m, { all: "", nb: "order" }, () => {}, NOW) as unknown as El).marked("block", "now-list")[0].tags("h2")[0].textContent).toBe("Work in order 3 rows");
+  const parkedToo = { ...m, order: { title: "The order of work", rows: [{ title: "Later", keys: ["PROJ-3"], place: "parked", state: "waiting" }, ...m.order.rows] } }, p = nowSummary(parkedToo);
+  expect([p.done + p.tickets, p.parked]).toEqual([9, 1]);
 });
 
 test("every count in the top drawing and filter bar opens the exact number of matching rows and keeps Now place separate from Live", () => {

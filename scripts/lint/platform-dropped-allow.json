@@ -124,12 +124,6 @@
       "        _b=${_b%.exe}"
     ]
   },
-  "scripts/hooks/block-jira-compound-write.sh": {
-    "reason": "guard detector: matches a Windows spelling (.exe / pwsh / PowerShell tool) so the guard stays closed",
-    "lines": [
-      "        node|node.exe|*/node|*/node.exe) ;;"
-    ]
-  },
   "scripts/hooks/block-read-secrets.sh": {
     "reason": "guard detector: matches a Windows spelling (.exe / pwsh / PowerShell tool) so the guard stays closed",
     "lines": [

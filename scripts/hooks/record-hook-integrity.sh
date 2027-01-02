@@ -41,16 +41,8 @@
 # Bash (Bash(node *)/Bash(bash *), WORKER_BASH_ALLOW) runs as the SAME OS user
 # this hook does — nothing at the filesystem level stops
 # `bash -c 'echo ... > $out_dir/$session_id.json'` from forging a pin to match
-# a tampered guard. block-worker-write-fence.sh's pin-dir write-fence class
-# now denies that Bash shape for EVERY dispatched worker lane (GLM
-# or native, keyed on the general HIMMEL_WORKER marker, not just GLM), closing
-# the class of attack this comment used to warn was fully open. It remains a
-# command-TEXT fence, not a filesystem permission boundary: an OS-user-level
-# attacker (chmod the pin file writable first, a second process, a path built
-# from characters/bytes never spelled out as the pin-dir string) is still out
-# of scope — see that hook's own header for the full residual. The chmod/attrib
-# read-only step below stays a cheap deterrent against ACCIDENTAL overwrite on
-# top of that fence, not a substitute for it.
+# a tampered guard. No check denies that shape. The chmod/attrib read-only
+# step below is a cheap deterrent against ACCIDENTAL overwrite, no more.
 #
 # Best-effort and ADVISORY like every SessionStart hook: every early exit below
 # is `exit 0` with no pin file written (or left as-is, once a record already
