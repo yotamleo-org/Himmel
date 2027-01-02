@@ -10,13 +10,18 @@ function gh(args, cwd) {
   try { return JSON.parse(r.stdout); } catch { throw new GhError('gh gave no JSON'); }
 }
 
-const onGitHub = (cwd) => /github\.com[:/]/.test(spawnSync('git', ['remote', 'get-url', 'origin'], { cwd, encoding: 'utf8' }).stdout || '');
+function originAt(cwd) {
+  const url = (spawnSync('git', ['remote', 'get-url', 'origin'], { cwd, encoding: 'utf8' }).stdout || '').trim();
+  const m = /github\.com(?::\d+)?[:/]+([^/]+\/[^/]+?)(?:\.git)?\/?$/.exec(url);
+  return m && m[1];
+}
 
 /** What a user should know about the main branch at GitHub. It only reads. null: not on GitHub. */
 function look(cwd) {
-  if (!onGitHub(cwd)) return null;
+  const origin = originAt(cwd);
+  if (!origin) return null;
   try {
-    const repo = gh(['repo', 'view', '--json', 'nameWithOwner,defaultBranchRef'], cwd);
+    const repo = gh(['repo', 'view', origin, '--json', 'nameWithOwner,defaultBranchRef'], cwd);
     const branch = repo.defaultBranchRef && repo.defaultBranchRef.name;
     if (!branch) return { unread: 'the repository has no branch yet' };
     const at = `repos/${repo.nameWithOwner}`;
@@ -32,7 +37,7 @@ function look(cwd) {
       if (/upgrade to github/i.test(e.message)) return { notice: `${open} GitHub offers this for private projects only with a paid plan.` };
       throw e;
     }
-    if (rules.some((r) => r.type === 'required_status_checks' && r.parameters.required_status_checks.length > 0)) return { ok: true };
+    if (rules.some((r) => r.type === 'workflows' || r.type === 'required_status_checks' && r.parameters.required_status_checks.length > 0)) return { ok: true };
     if (!own.enabled && rules.length === 0) return { notice: open + change };
     return { notice: `No check is required on your main branch (${branch}): a change with a red test can be merged.${change}` };
   } catch (e) {

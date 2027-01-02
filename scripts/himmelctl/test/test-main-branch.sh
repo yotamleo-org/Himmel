@@ -15,7 +15,7 @@ ok() { echo "  PASS  $1"; }
 bad() { echo "  FAIL  $1: $(head -c 400 "$work/out")"; fails=$((fails+1)); }
 
 mkdir -p "$work/bin" "$work/github" "$work/project" "$work/local"
-git init -q -b main "$work/project" && git -C "$work/project" remote add origin https://github.com/someone/thing.git || exit 1
+git init -q -b main "$work/project" && git -C "$work/project" remote add origin https://github.com/someone/thing.git && git -C "$work/project" remote add upstream https://github.com/parent/thing.git || exit 1
 git init -q -b main "$work/local" || exit 1
 cat > "$work/bin/gh" <<'S'
 #!/usr/bin/env bash
@@ -23,7 +23,7 @@ at="$GITHUB_STANDIN"
 echo "$*" >> "$at/../asked"
 [ ! -f "$at/signed-out" ] || { echo "To get started with GitHub CLI, please run:  gh auth login" >&2; exit 4; }
 case "$*" in
-  "repo view --json "*) echo '{"nameWithOwner":"someone/thing","defaultBranchRef":{"name":"main"}}' ;;
+  "repo view someone/thing --json "*) echo '{"nameWithOwner":"someone/thing","defaultBranchRef":{"name":"main"}}' ;;
   "api repos/someone/thing/branches/main") cat "$at/branch" ;;
   "api repos/someone/thing/rules/branches/main?per_page=100")
     [ ! -f "$at/free" ] || { echo "gh: Upgrade to GitHub Pro or make this repository public to enable this feature. (HTTP 403)" >&2; exit 1; }
@@ -67,13 +67,15 @@ fresh
 doctor; says "the doctor names the project that is not protected, and the page" "INFO C158-project-main: project: $open $page"
 echo '[{"type":"pull_request"}]' > "$work/github/rules"
 doctor; says "a rule that waits for no check is told apart" "project: No check is required on your main branch (main): a change with a red test can be merged. $page"
+echo '[{"type":"workflows","parameters":{}}]' > "$work/github/rules"
+doctor; says "a required workflow counts as a check" "OK   C158-project-main: in 1 of your projects"
 fresh; echo '{"protection":{"enabled":true,"required_status_checks":{"contexts":["tests"]}}}' > "$work/github/branch"
 doctor; says "the older kind of protection counts too" "OK   C158-project-main: in 1 of your projects"
 fresh; : > "$work/github/free"
 doctor; says "a private project without a paid plan is told why" "$open GitHub offers this for private projects only with a paid plan."
 fresh; : > "$work/github/signed-out"
 doctor; says "without a sign-in it says that it could not ask, not that all is well" "GitHub could not be asked about the main branch"
-if grep -vE '^(repo view --json |api repos/)' "$work/asked" || grep -qE ' (-X|--method|-f|-F|--field|--raw-field|--input)' "$work/asked"; then bad "something else than a reading call went to GitHub"; else ok "GitHub was only read"; fi
+if grep -vE '^(repo view someone/thing --json |api repos/)' "$work/asked" || grep -qE ' (-X|--method|-f|-F|--field|--raw-field|--input)' "$work/asked"; then bad "something else than a reading call went to GitHub"; else ok "GitHub was only read"; fi
 
 [ "$fails" -eq 0 ] || { echo "$fails failed"; exit 1; }
 echo "ALL PASS"
