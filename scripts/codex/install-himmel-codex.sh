@@ -189,7 +189,8 @@ chain_floor_check codex "$CODEX" || ops_floor_rc=$?
 refused=0
 same_number=0
 
-plugin_list="$("$CODEX" plugin list 2>/dev/null || true)"
+# Without its online list, which can leave the call waiting for good. An older Codex refuses the switch.
+plugin_list="$("$CODEX" plugin list --disable remote_plugin 2>/dev/null || "$CODEX" plugin list 2>/dev/null || true)"
 for p in $PLUGINS; do
   sel="$p@$MARKET"
   if [ "$p" = himmel-ops ] && [ "$ops_floor_rc" -ne 0 ]; then
