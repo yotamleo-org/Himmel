@@ -159,6 +159,24 @@ function setWal(db) {
   }
 }
 
+function openReadOnlyApple(path, busyMs) {
+  const first = new DatabaseSync(path);
+  try {
+    first.exec(`PRAGMA busy_timeout = ${busyMs}`);
+    hasMeta(first);
+    const db = new DatabaseSync(path, { readOnly: true });
+    try {
+      hasMeta(db);
+      return db;
+    } catch (error) {
+      db.close();
+      throw error;
+    }
+  } finally {
+    first.close();
+  }
+}
+
 /**
  * Open one database. mode: 'create' (create and migrate), 'write' or 'read' (read-only, query_only).
  * dirs overrides the canonical schema directories (relative to scripts/); no live caller passes it.
@@ -170,8 +188,9 @@ export function openStore(path, { schema: name, mode = 'read', dirs } = {}) {
   for (const side of [`${path}-wal`, `${path}-shm`]) checkFile(side);
   if (fresh && mode !== 'create') throw new StoreError('unavailable', `${path} does not exist`);
   if (fresh) createFile(path);
-  const appleSqlite = process.platform === 'darwin' && Boolean(process.versions.bun);
-  const db = new DatabaseSync(path, { readOnly: mode === 'read' && !appleSqlite });
+  const db = mode === 'read' && process.platform === 'darwin' && process.versions.bun
+    ? openReadOnlyApple(path, schema.busyMs)
+    : new DatabaseSync(path, { readOnly: mode === 'read' });
   try {
     db.exec(`PRAGMA busy_timeout = ${schema.busyMs}`);
     db.exec('PRAGMA foreign_keys = ON');
