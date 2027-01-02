@@ -391,7 +391,7 @@ function featureGroup(feature) {
 }
 
 const PRESENCE_SOURCES = {
-  FIRECRAWL_API_KEY: { kind: 'process-env' },
+  FIRECRAWL_API_KEY: { kind: 'repo-env' },
   FIRECRAWL_BASE_URL: { kind: 'process-env' },
   GEMINI_API_KEY: { kind: 'process-env' },
   JIRA_API_TOKEN: { kind: 'repo-env' },
@@ -444,7 +444,7 @@ function secretPresent(name) {
   }
   if (src.kind === 'repo-env') return envFileHasKey(path.join(repoRoot(), '.env'), name) || keyringHas(name);
   if (src.kind === 'process-env') return Boolean(env[name]);
-  if (src.kind === 'bridge-env') return envFileHasKey(bridgeEnvFile(), name);
+  if (src.kind === 'bridge-env') return envFileHasKey(bridgeEnvFile(), name) || Boolean(require('./bot-roles.js').bridgeKeyring(name, env));
   if (src.kind === 'file') {
     const set = behaviourConfigLib.envOrConf(src.override);
     let p;
