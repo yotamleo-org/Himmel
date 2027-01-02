@@ -81,7 +81,6 @@ PAYLOAD="$(printf '{"transcript_path":"%s","cwd":"%s","session_id":"test-session
 
 printf '%s' "$PAYLOAD" | \
     env PATH="${STUBS}:${PATH}" \
-        OSTYPE="linux-gnu" OS="" \
         LUNA_VAULT_PATH="${SB}/vault" \
         CLAUDE_PROJECT_DIR="${SB}/proj" \
     bash "$HOOK"
@@ -103,7 +102,6 @@ mkdir -p "${SB2}/vault" "${SB2}/proj/.claude"
 
 printf '%s' "$PAYLOAD" | \
     env PATH="${STUBS}:${PATH}" \
-        OSTYPE="linux-gnu" OS="" \
         LUNA_VAULT_PATH="${SB2}/vault" \
         CLAUDE_PROJECT_DIR="${SB2}/proj" \
     bash "$HOOK"

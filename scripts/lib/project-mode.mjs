@@ -1,5 +1,7 @@
 // project-mode.mjs — JS twin of scripts/lib/project-mode.sh (spec section 1).
 import { execFileSync } from 'node:child_process';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const PHASES = {
@@ -66,9 +68,9 @@ export function projectModeTracker(o) {
   }
   if (!t) return key ? 'jira' : 'local';
   if (t === 'jira') {
-    if (!key) throw refuse(`${src}=jira but JIRA_PROJECT_KEY is not set — set it, or choose TRACKER=local|none`);
-  } else if (t !== 'local' && t !== 'none') {
-    throw refuse(`invalid ${src}='${t}' (expected jira|local|none)`);
+    if (!key) throw refuse(`${src}=jira but JIRA_PROJECT_KEY is not set — set it, or choose TRACKER=github|local|none`);
+  } else if (!['github', 'local', 'none'].includes(t)) {
+    throw refuse(`invalid ${src}='${t}' (expected jira|github|local|none)`);
   }
   return t;
 }
@@ -111,11 +113,22 @@ export function projectModeIdPattern(o) {
   const t = projectModeTracker(o);
   if (t === 'jira') return `${o.env.JIRA_PROJECT_KEY.replace(/[\][\\.^$*+?(){}|]/g, '\\$&')}-[0-9]+`;
   if (t === 'none') return '';
-  const prefix = git(['config', '--get', 'himmel.trackerPrefix'], o) || 'LOCAL';
+  if (t === 'github') return '(^|[^0-9A-Za-z_])#[0-9]+([^0-9A-Za-z_]|$)';
+  const prefix = git(['config', '--get', 'himmel.trackerPrefix'], o);
+  if (!prefix) return '(^|[^0-9A-Za-z_])(#|LOCAL-)[0-9]+([^0-9A-Za-z_]|$)';
   if (!/^[A-Z][A-Z0-9]*$/.test(prefix)) {
     throw refuse('invalid git config himmel.trackerPrefix (expected an uppercase letter, then A-Z/0-9)');
   }
-  return `(^|[^0-9A-Za-z_])(#|${prefix}-)[0-9]+([^0-9A-Za-z_]|$)`;
+  return `(^|[^0-9A-Za-z_])${prefix}-[0-9]+([^0-9A-Za-z_]|$)`;
+}
+
+export function projectModeCommitRule(o) {
+  const top = git(['rev-parse', '--show-toplevel'], opts(o));
+  if (!top) return '';
+  const own = readdirSync(top).sort().find((f) => /^(commitlint\.config\.|\.commitlintrc|\.gitlint$)/.test(f));
+  if (own) return own;
+  const pkg = join(top, 'package.json');
+  return existsSync(pkg) && /^\s*"commitlint"\s*:/m.test(readFileSync(pkg, 'utf8')) ? 'package.json' : '';
 }
 
 export function projectModeIdRequired(o) {
@@ -124,7 +137,9 @@ export function projectModeIdRequired(o) {
     if (/[\n\t]/.test(o.env.TICKET_ID_REQUIRED)) throw refuse('TICKET_ID_REQUIRED carries a newline or TAB (expected 1|0)');
     return o.env.TICKET_ID_REQUIRED;
   }
-  return projectModeTracker(o) === 'none' ? '0' : '1';
+  if (projectModeTracker(o) === 'none') return '0';
+  const chosen = o.env.TRACKER || o.env.JIRA_PROJECT_KEY || o.env.TICKET_ID_PATTERN || git(['config', '--get', 'himmel.tracker'], o) || git(['config', '--get', 'himmel.trackerPrefix'], o);
+  return chosen ? '1' : '0';
 }
 
 export function projectModePhases(o) {
@@ -145,6 +160,7 @@ const CLI = {
   forge: projectModeForge,
   pattern: projectModeIdPattern,
   required: projectModeIdRequired,
+  'commit-rule': projectModeCommitRule,
   phases: projectModePhases,
   env: projectModeEnv,
 };

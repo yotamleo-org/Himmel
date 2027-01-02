@@ -2,6 +2,7 @@
 # scripts/t3/thread-list.sh - read-only inventory of the T3 Code threads and the processes they own, as one JSON object.
 # Platform: bash 3.2+, jq, python3 for the database (sqlite3 also works for process matches). The process half reads /proc (Linux) and is empty elsewhere.
 set -u
+if type -P jq >/dev/null 2>&1; then jq() { HOME=/dev/null command jq "$@"; }; fi
 NOPROCS=0; PRINT_PROJECT=0; CENSUS=0; ALSO=""; WORKING=""; GUARD=0; OPEN=0; RECORD=""
 case "${1:-}" in
     "") ;;

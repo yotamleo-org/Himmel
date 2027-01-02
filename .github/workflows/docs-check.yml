@@ -20,7 +20,7 @@ jobs:
       max-parallel: 8
       matrix:
         include:
-          - { name: test-check-doc-literals.sh, path: scripts/ci/test-check-doc-literals.sh, page: docs/himmel-bus.md }
+          - { name: test-check-doc-literals.sh, path: scripts/ci/test-check-doc-literals.sh, page: docs/handover/worker-preface.md }
           - { name: test-check-taught-search-forms.sh, path: scripts/ci/test-check-taught-search-forms.sh, page: 2 pages }
           - { name: test-adoption-trail.sh, path: scripts/docs/test-adoption-trail.sh, page: 7 pages }
           - { name: test-check-diagram-paths.sh, path: scripts/docs/test-check-diagram-paths.sh, page: 2 pages }
@@ -40,7 +40,7 @@ jobs:
           - { name: test-ui-doc-actions.sh, path: scripts/docs/test-ui-doc-actions.sh, page: 12 pages }
           - { name: test-workflow-page-drift.sh, path: scripts/docs/test-workflow-page-drift.sh, page: 3 pages }
           - { name: test-one-rule-per-gate-docs.sh, path: scripts/handover/test-one-rule-per-gate-docs.sh, page: 4 pages }
-          - { name: test-retask-doc-bus.sh, path: scripts/handover/test-retask-doc-bus.sh, page: docs/glossary.md }
+          - { name: test-retask-doc-bus.sh, path: scripts/handover/test-retask-doc-bus.sh, page: docs/internals/retask-channel.md }
           - { name: test-remote-setup-guide.sh, path: scripts/remote-setup/test-remote-setup-guide.sh, page: docs/setup/remote-setup.md }
           - { name: test-message-classes-doc.sh, path: scripts/telegram/test-message-classes-doc.sh, page: 3 pages }
           - { name: test-documented-commands.sh, path: scripts/testing/test-documented-commands.sh, page: docs/internals/enforcement.md }

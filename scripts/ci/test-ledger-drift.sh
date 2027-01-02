@@ -424,12 +424,13 @@ else
 fi
 
 echo "== LD19: the Case 22w table keeps its rows when the new list would break its bound =="
-rn_logs "$RN/w" "$LD7_PANEL_SUITE" 10 10 10
+ld19_suite=$(awk -F'\t' '$2 + 0 > most { most = $2 + 0; suite = $1 } END { print suite }' "$RN/table.tsv")
+rn_logs "$RN/w" "$ld19_suite" 10 10 10
 rn_logs "$RN/w" scripts/x/test-low.sh 300 300 300
 out=$(renew "$RN/w.tsv" "$RN/w" "$RN/table.tsv"); rc=$?
-if [ "$rc" -eq 0 ] && [ "$(row_of "$RN/w.tsv" "$LD7_PANEL_SUITE")" = "$(row_of "$RN/table.tsv" "$LD7_PANEL_SUITE")" ] \
+if [ "$rc" -eq 0 ] && [ "$(row_of "$RN/w.tsv" "$ld19_suite")" = "$(row_of "$RN/table.tsv" "$ld19_suite")" ] \
    && [ "$(row_of "$RN/w.tsv" scripts/x/test-low.sh)" = 300 ] \
-   && grepq "$out" -x "ledger-drift: renew kept-case22w $LD7_PANEL_SUITE row=$(row_of "$RN/table.tsv" "$LD7_PANEL_SUITE") median=10"; then
+   && grepq "$out" -x "ledger-drift: renew kept-case22w $ld19_suite row=$(row_of "$RN/table.tsv" "$ld19_suite") median=10"; then
   pass "LD19: the table suite keeps its row and is named with both numbers; a suite outside the table still changes"
 else
   fail "LD19: rc=$rc out: $out"
@@ -455,7 +456,7 @@ cat >"$RN/ghbin/gh" <<'STUB'
 #!/usr/bin/env bash
 if [ "$2" = list ]; then
   while [ $# -gt 1 ] && [ "$1" != --jq ]; do [ "$1" != --limit ] || limit=$2; shift; done
-  printf '%s' '[{"databaseId":222,"event":"pull_request"},{"databaseId":111,"event":"push"},{"databaseId":333,"event":"push"}]' | jq ".[:$limit]" | jq -r "$2"
+  printf '%s' '[{"databaseId":222,"event":"pull_request","headBranch":"main"},{"databaseId":444,"event":"workflow_dispatch","headBranch":"fix/x"},{"databaseId":111,"event":"merge_group","headBranch":"gh-readonly-queue/main/pr-1-a"},{"databaseId":333,"event":"push","headBranch":"main"}]' | jq ".[:$limit]" | jq -r "$2"
   exit
 fi
 id=${2#*/actions/runs/}
@@ -508,7 +509,7 @@ cat >"$RN/ghbin/gh" <<'STUB'
 case "$*" in
   "run list "*)
     while [ "$1" != --jq ]; do shift; done
-    echo '[{"databaseId":111,"event":"push"}]' | jq -r "$2" ;;
+    echo '[{"databaseId":111,"event":"push","headBranch":"main"}]' | jq -r "$2" ;;
   "api repos/$GH_WANT_REPO/actions/runs/111/jobs?per_page=30 --paginate --jq "*)
     jq -r --arg only "$GH_ONLY" "{jobs: [.jobs[] | select(.name | startswith(\$only))]} | $5" <<'JOBS'
 {"jobs":[

@@ -3,6 +3,7 @@
 #
 # Output lines include CR-FIRST RELEASE <reason>, or CR-FIRST HOLD <reason> <age>.
 
+if type -P jq >/dev/null 2>&1; then jq() { HOME=/dev/null command jq "$@"; }; fi
 _CRF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=flock.sh
 . "$_CRF_DIR/flock.sh" || return 1

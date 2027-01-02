@@ -30,7 +30,8 @@ Optional registry fields per profile:
   `mcpServers` nor `optionalMcpServers` leaves `mcp_config.json` alone; a profile that names either key
   (even an empty one) owns the file, so a removed server leaves it. `--check` also needs mode 600, and
   `--apply` sets it. A non-object `mcpServers`, a non-object server entry, a non-list
-  `optionalMcpServers`, a non-list `excludePlugins` or a server name outside letters, digits, `.`, `_`, `-` exits 2.
+  `optionalMcpServers`, a non-list `excludePlugins` or a server name outside letters, digits, `.`, `-` exits 2
+  (the hook adapter refuses every call to a server with another name).
 - `optionalMcpServers`: names resolved from `mcpCatalog` in `scripts/lanes/plugin-profiles.json` and
   added to the same file. A name missing from the catalog, or whose definition needs a checkout path
   (`${...}`), is skipped with a note on stderr, not an error. An own `mcpServers` entry wins over a
@@ -391,8 +392,7 @@ The five seams above are registered in scripts/chokepoints.json, and so is the b
 the installer on its own). Both scripts, `provider-instances.sh`, and `harness-links.sh` source
 `scripts/lib/chokepoint-seam-guard.sh` before any seam read: on the anchor checkout, in a session with a
 Claude ancestor or a Claude Code marker, a seam that differs from the session's launch environment exits
-96, however it is spelled, and a copy without the lib exits 96 too. The hook layer
-(`block-chokepoint-env-prefix.sh`) also denies the typed `T3_AP_BACKSTOP=x bash scripts/t3/…` form.
+96, however it is spelled, and a copy without the lib exits 96 too.
 `scripts/t3/harness-links.sh` registers `T3_HL_REGISTRY`, `T3_HL_MANIFEST`, `T3_HL_APPROVED_SCOPE` and
 `HIMMEL_PRIMARY_ROOT`.
 
@@ -424,8 +424,8 @@ off; a follow-up ticket removes it at publish, and it expires 2026-12-10). Turn 
 - Off: one line, `Antigravity profiles: skipped (flag agy_design_profile is off)`; nothing is written.
   A bad flag value is a `failed` row, not a silent off.
 - On: `antigravity-profiles.sh --apply` for every registry profile (so each home passes `--check` before
-  `t3_providers` adds its instance), then the `.t3.instance_narrow` lines to paste into
-  `~/.himmel/config.json`, for the profiles whose `--check` passes. The step never writes T3's settings
+  `t3_providers` adds its instance), then, only if `~/.himmel/config.json` has a
+  `.t3.instance_narrow` list, the lines missing from it, for the profiles whose `--check` passes. The step never writes T3's settings
   or `~/.himmel/config.json`; skipped without T3's settings file or `jq`. A failed apply is a `failed` row.
 - The flag is read through `antigravity-profiles.sh --flag-on`, because a gate script reaches
   `himmel-update.sh` by path and a flag never wraps a gate (`scripts/ci/check-flags.sh`).
@@ -503,7 +503,6 @@ link a thread needs and exits 0 only when every line is `PASS`:
 | `skills` | every `skills.json` entry's skill has a `SKILL.md` |
 | `mcp` | every server in `config/mcp_config.json` has its command on PATH, or its URL answers (none configured is a pass: T3 serves its own `t3-code` server to each thread) |
 | `instance` | T3's settings has an enabled `antigravity_<profile>` |
-| `allowlist` | `.t3.instance_narrow` in `~/.himmel/config.json` names it |
 
 A server from `optionalMcpServers` whose command is not on PATH (or whose URL does not answer) is an `INFO mcp` line, not a `FAIL`; a server from `mcpServers` still fails.
 With registry MCP servers, `mcp` also fails when `config/mcp_config.json` is missing or differs from the

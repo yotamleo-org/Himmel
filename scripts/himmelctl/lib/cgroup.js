@@ -110,80 +110,110 @@ function expandUid(s, uid) {
   return s.split('{uid}').join(String(uid));
 }
 
-function planStep(step, profile, uid, ctx) {
-  const user = step.scope === 'user';
+function systemctlCmd(scope, rest) {
+  const sudo = scope === 'system' ? 'sudo ' : '';
+  return `${sudo}systemctl ${scope === 'user' ? '--user ' : ''}${rest}`;
+}
+
+function stepChecks(step, ctx) {
+  const gateCmd = step.gate && !ctx.profileFlag ? [`${ctx.himmelctl} cgroup gate --stage ${step.gate}`] : [];
+  const precheckCmds = (step.precheck || []).map((u) => `${ctx.valuesEnv}${ctx.himmelctl} cgroup precheck --stage ${ctx.stage}${ctx.profileFlag} ${u}`);
+  return [...gateCmd, ...precheckCmds];
+}
+
+function planSetPropertyStep(step, units, props, ctx) {
   const sudo = step.scope === 'system' ? 'sudo ' : '';
-  const sc = (rest) => `${sudo}systemctl ${user ? '--user ' : ''}${rest}`;
-  const ctlDir = user ? '$HOME/.config/systemd/user.control' : '/etc/systemd/system.control';
+  const ctlDir = step.scope === 'user' ? '$HOME/.config/systemd/user.control' : '/etc/systemd/system.control';
+  const unitsSh = `${ctx.unitsEnv}bash ${ctx.root}/scripts/station-ops/cgroup-units.sh`;
+  const sets = [];
+  const files = [];
+  const rollback = [];
+  const abandon = [];
+  const changes = {};
+  for (const u of units) {
+    if (!props[u]) throw new Error(`profile has no values for ${step.op} ${u}`);
+    sets.push(systemctlCmd(step.scope, `set-property ${u} ${Object.entries(props[u]).map(([k, v]) => `${k}=${v}`).join(' ')}`));
+    for (const k of Object.keys(props[u])) files.push(`${ctlDir}/${u}.d/50-${k}.conf`);
+  }
+  const guard = files.map((f) => `test ! -e ${f}`).join(' && ');
+  const before = [];
+  if (step.service) {
+    before.push(`rm -f ${OFF_FILE}`, `test -r ${ctx.root}/scripts/station-ops/cgroup-sampler.ts`, `${unitsSh} arm`, `systemctl --user enable --now ${step.service}`, `systemctl --user is-active ${step.service}`); // t13b-ok: prints the operator's own command; nothing is started here
+    rollback.push(`touch ${OFF_FILE}`);
+    abandon.push(`systemctl --user disable --now ${step.service}`, `${unitsSh} disarm`, `rm -f ${OFF_FILE}`, 'test -s "$HOME/.himmel/cgroup-samples.jsonl"');
+  }
+  const forward = [[guard, ...stepChecks(step, ctx), ...before, ...sets].join(' && ')];
+  for (const u of units) changes[u] = Object.keys(props[u]);
+  rollback.push(`${sudo}rm -f ${files.join(' ')}`, systemctlCmd(step.scope, 'daemon-reload')); // t13b-ok: prints systemctl daemon-reload command; no daemon started
+  return { changes, guard, forward, rollback, abandon, files };
+}
+
+function planDropinStep(step, units, ctx) {
+  const sudo = step.scope === 'system' ? 'sudo ' : '';
+  const d = step.dropin;
+  if (!d || /['%]/.test(d.content)) throw new Error(`${step.op}: dropin content must be set and free of ' and %`);
+  const files = [d.path];
+  if (!Array.isArray(step.changes) || !step.changes.length) throw new Error(`${step.op}: a dropin step names the properties it changes`);
+  const guard = `test ! -e ${d.path}`;
+  const changes = {};
+  for (const u of units) changes[u] = step.changes;
+  const forward = [
+    [guard, ...stepChecks(step, ctx), `printf '${d.content.replace(/\n/g, '\\n')}' | ${sudo}install -D -m 0644 /dev/stdin ${d.path}`].join(' && '),
+    systemctlCmd(step.scope, 'daemon-reload'), // t13b-ok: prints systemctl daemon-reload command; no daemon started
+  ];
+  const rollback = [`${sudo}rm -f ${d.path}`, systemctlCmd(step.scope, 'daemon-reload')]; // t13b-ok: prints systemctl daemon-reload command; no daemon started
+  return { changes, guard, forward, rollback, abandon: [], files };
+}
+
+function stepShowCmd(step, units, props) {
+  if (step.kind === 'warden-enforce') {
+    return `systemctl --user show '${units.join("' '")}' -p Id${WARDEN_PROPS.map((n) => ` -p ${n}`).join('')}; echo; ${CLASSES_SHELL}`;
+  }
+  const names = [];
+  for (const u of units) for (const k of Object.keys(props[u] || {})) if (!names.includes(k)) names.push(k);
+  const withService = units.some((u) => u.endsWith('.service')) && step.kind !== 'warden-enable';
+  return `systemctl ${step.scope === 'user' ? '--user ' : ''}show ${units.join(' ')} -p Id${names.concat(withService ? SERVICE_PROPS : []).map((n) => ` -p ${n}`).join('')}`;
+}
+
+function planStep(step, profile, uid, ctx) {
   const units = step.units.map((u) => expandUid(u, uid));
   const props = {};
   for (const [u, p] of Object.entries((profile.values && profile.values[step.op]) || {})) props[expandUid(u, uid)] = p;
   const unitsSh = `${ctx.unitsEnv}bash ${ctx.root}/scripts/station-ops/cgroup-units.sh`;
-  const forward = [];
-  const rollback = [];
-  const abandon = [];
-  const changes = {};
-  let files = [];
-  let guard = '';
-  const gateCmd = step.gate && !ctx.profileFlag ? [`${ctx.himmelctl} cgroup gate --stage ${step.gate}`] : [];
-  const precheckCmds = (step.precheck || []).map((u) => `${ctx.valuesEnv}${ctx.himmelctl} cgroup precheck --stage ${ctx.stage}${ctx.profileFlag} ${u}`);
+  let detail;
   if (step.kind === 'set-property') {
-    const sets = [];
-    for (const u of units) {
-      if (!props[u]) throw new Error(`profile has no values for ${step.op} ${u}`);
-      sets.push(sc(`set-property ${u} ${Object.entries(props[u]).map(([k, v]) => `${k}=${v}`).join(' ')}`));
-      for (const k of Object.keys(props[u])) files.push(`${ctlDir}/${u}.d/50-${k}.conf`);
-    }
-    guard = files.map((f) => `test ! -e ${f}`).join(' && ');
-    const before = [];
-    if (step.service) {
-      before.push(`rm -f ${OFF_FILE}`, `test -r ${ctx.root}/scripts/station-ops/cgroup-sampler.ts`, `${unitsSh} arm`, `systemctl --user enable --now ${step.service}`, `systemctl --user is-active ${step.service}`); // t13b-ok: prints the operator's own command; nothing is started here
-      rollback.push(`touch ${OFF_FILE}`);
-      abandon.push(`systemctl --user disable --now ${step.service}`, `${unitsSh} disarm`, `rm -f ${OFF_FILE}`, 'test -s "$HOME/.himmel/cgroup-samples.jsonl"');
-    }
-    forward.push([guard, ...gateCmd, ...precheckCmds, ...before, ...sets].join(' && '));
-    for (const u of units) changes[u] = Object.keys(props[u]);
-    rollback.push(`${sudo}rm -f ${files.join(' ')}`, sc('daemon-reload')); // t13b-ok: prints systemctl daemon-reload command; no daemon started
+    detail = planSetPropertyStep(step, units, props, ctx);
   } else if (step.kind === 'warden-enable') {
+    const changes = {};
     for (const u of units) {
       props[u] = step.want;
       changes[u] = Object.keys(step.want);
     }
-    guard = `test ! -L ${WARDEN_WANTS}`;
+    const guard = `test ! -L ${WARDEN_WANTS}`;
     const station = !ctx.profileFlag;
-    forward.push([guard, ...(station ? [] : [`${unitsSh} arm`]), `test -r ${ctx.root}/scripts/station-ops/cgroup-warden.ts`, 'mkdir -p "$HOME/.himmel/state"', `touch ${WARDEN_FLAG}`, `systemctl --user enable --now ${WARDEN_UNIT}`, `systemctl --user is-active ${WARDEN_UNIT}`, 'sleep 10'].join(' && ')); // t13b-ok: prints the operator's own command; nothing is started here
-    rollback.push(`systemctl --user disable --now ${WARDEN_UNIT}`, `${ctx.himmelctl} cgroup reset`, `rm -f ${WARDEN_FLAG}`, ...(station ? [] : [`${unitsSh} disarm`]));
+    const forward = [[guard, ...(station ? [] : [`${unitsSh} arm`]), `test -r ${ctx.root}/scripts/station-ops/cgroup-warden.ts`, 'mkdir -p "$HOME/.himmel/state"', `touch ${WARDEN_FLAG}`, `systemctl --user enable --now ${WARDEN_UNIT}`, `systemctl --user is-active ${WARDEN_UNIT}`, 'sleep 10'].join(' && ')]; // t13b-ok: prints the operator's own command; nothing is started here
+    const rollback = [`systemctl --user disable --now ${WARDEN_UNIT}`, `${ctx.himmelctl} cgroup reset`, `rm -f ${WARDEN_FLAG}`, ...(station ? [] : [`${unitsSh} disarm`])];
+    detail = { changes, guard, forward, rollback, abandon: [], files: [] };
   } else if (step.kind === 'warden-enforce') {
-    guard = `test -e ${WARDEN_FLAG}`;
+    const guard = `test -e ${WARDEN_FLAG}`;
     const pre = step.gate && !ctx.profileFlag ? [`${ctx.himmelctl} cgroup gate --stage ${step.gate}`] : [];
-    forward.push([guard, ...pre, `rm ${WARDEN_FLAG}`, 'sleep 30'].join(' && '));
-    rollback.push(`touch ${WARDEN_FLAG}`, `systemctl --user stop ${WARDEN_UNIT}`, `${ctx.himmelctl} cgroup reset`, `systemctl --user start ${WARDEN_UNIT}`, 'sleep 30'); // t13b-ok: prints the operator's own command; nothing is started here
+    const forward = [[guard, ...pre, `rm ${WARDEN_FLAG}`, 'sleep 30'].join(' && ')];
+    const rollback = [`touch ${WARDEN_FLAG}`, `systemctl --user stop ${WARDEN_UNIT}`, `${ctx.himmelctl} cgroup reset`, `systemctl --user start ${WARDEN_UNIT}`, 'sleep 30']; // t13b-ok: prints the operator's own command; nothing is started here
+    detail = { changes: {}, guard, forward, rollback, abandon: [], files: [] };
   } else if (step.kind === 'arm-enforce') {
-    guard = OBSERVE_GUARD;
-    const pre = (step.precheck || []).map((u) => `${ctx.valuesEnv}${ctx.himmelctl} cgroup precheck --stage ${ctx.stage}${ctx.profileFlag} ${u}`);
-    if (step.gate && !ctx.profileFlag) pre.unshift(`${ctx.himmelctl} cgroup gate --stage ${step.gate}`);
-    forward.push([guard, ...pre, `${ctx.profileFlag ? '' : 'CGROUP_UNITS_VALUES= '}${unitsSh} arm --enforce`].join(' && '));
-    rollback.push(`${unitsSh} arm`);
+    const guard = OBSERVE_GUARD;
+    const forward = [[guard, ...stepChecks(step, ctx), `${ctx.profileFlag ? '' : 'CGROUP_UNITS_VALUES= '}${unitsSh} arm --enforce`].join(' && ')];
+    const rollback = [`${unitsSh} arm`];
+    const changes = {};
     for (const u of units) changes[u] = Object.keys(props[u] || {});
+    detail = { changes, guard, forward, rollback, abandon: [], files: [] };
   } else if (step.kind === 'dropin') {
-    const d = step.dropin;
-    if (!d || /['%]/.test(d.content)) throw new Error(`${step.op}: dropin content must be set and free of ' and %`);
-    files = [d.path];
-    if (!Array.isArray(step.changes) || !step.changes.length) throw new Error(`${step.op}: a dropin step names the properties it changes`);
-    guard = `test ! -e ${d.path}`;
-    for (const u of units) changes[u] = step.changes;
-    forward.push([guard, ...gateCmd, ...precheckCmds, `printf '${d.content.replace(/\n/g, '\\n')}' | ${sudo}install -D -m 0644 /dev/stdin ${d.path}`].join(' && '), sc('daemon-reload')); // t13b-ok: prints systemctl daemon-reload command; no daemon started
-    rollback.push(`${sudo}rm -f ${d.path}`, sc('daemon-reload')); // t13b-ok: prints systemctl daemon-reload command; no daemon started
+    detail = planDropinStep(step, units, ctx);
   } else {
     throw new Error(`${step.op}: unknown kind ${step.kind}`);
   }
-  const names = [];
-  for (const u of units) for (const k of Object.keys(props[u] || {})) if (!names.includes(k)) names.push(k);
-  const hasService = units.some((u) => u.endsWith('.service'));
-  const withService = hasService && step.kind !== 'warden-enable';
-  let show = `systemctl ${user ? '--user ' : ''}show ${units.join(' ')} -p Id${names.concat(withService ? SERVICE_PROPS : []).map((n) => ` -p ${n}`).join('')}`;
-  if (step.kind === 'warden-enforce') show = `systemctl --user show '${units.join("' '")}' -p Id${WARDEN_PROPS.map((n) => ` -p ${n}`).join('')}; echo; ${CLASSES_SHELL}`;
-  return { op: step.op, kind: step.kind, scope: step.scope, sudo: sudo !== '', gate: step.gate || null, needs: step.needs || null, units, props, changes, guard, forward, rollback, abandon, files, show };
+  const show = stepShowCmd(step, units, props);
+  return { op: step.op, kind: step.kind, scope: step.scope, sudo: step.scope === 'system', gate: step.gate || null, needs: step.needs || null, units, props, ...detail, show };
 }
 
 function plan(stage, opts) {

@@ -204,7 +204,7 @@ mkdir -p "$VR/Clippings/_done/2026-05" "$VR/Clippings/_done/2026-06"
 printf -- '---\nsource: "https://skillsmp.com/search"\nharvested_at: 2026-05-26\nharvest_skill: clip-body\nharvest_status: ok\n---\n# T\n\n## Core Argument\n*(claim?)*\n\n## Key Evidence\n-\n-\n\n## Source\n[Read here](https://skillsmp.com/search)\n' > "$VR/Clippings/_done/2026-05/tpl.md"
 printf -- '---\nsource: "https://www.youtube.com/watch?v=rmvDxxNubIg"\nharvested_at: 2026-06-01\nharvest_skill: youtube-scrapling\nharvest_status: ok\n---\n## Harvested content\n\n### Transcript\n\n_Transcript unavailable: transcript_empty_\n\n## Source\nx\n' > "$VR/Clippings/_done/2026-06/yt.md"
 printf -- '---\nsource: "https://x.com/a/status/1"\nenriched_at: 2026-06-02\nenrichment_status: ok\nneeds_thread: true\nharvested_at: 2026-06-02\nharvest_skill: clip-body\nharvest_status: ok\n---\n## The Idea\n\n1/3 first\n\n## Source\nx\n' > "$VR/Clippings/_done/2026-06/x.md"
-cp -r "$VR" "$tmp/vault-reflag-before"
+cp -R "$VR" "$tmp/vault-reflag-before"
 dry="$(python3 "$tool" "$VR" --reflag-silent-partials --dry-run 2>&1)" || { echo "FAIL (A): --reflag-silent-partials --dry-run failed: $dry"; exit 1; }
 grep -q "3 silent partial" <<< "$dry" || { echo "FAIL (A): dry-run count: $dry"; exit 1; }
 diff -r "$VR" "$tmp/vault-reflag-before" >/dev/null || { echo "FAIL (A): dry-run wrote files"; exit 1; }
@@ -216,7 +216,7 @@ grep -q "enrichment_status: partial" "$VR/Clippings/_done/2026-06/x.md" || { ech
 for f in 2026-05/tpl 2026-06/yt 2026-06/x; do
     [ "$(awk 'c>=2{print} /^---$/{c++}' "$VR/Clippings/_done/$f.md")" = "$(awk 'c>=2{print} /^---$/{c++}' "$tmp/vault-reflag-before/Clippings/_done/$f.md")" ] || { echo "FAIL: reflag altered body of $f"; exit 1; }
 done
-python3 "$tool" "$VR" --reflag-silent-partials 2>&1 | grep -q "0 silent partial" || { echo "FAIL: reflag not idempotent"; exit 1; }
+{ again="$(python3 "$tool" "$VR" --reflag-silent-partials 2>&1)" && grep -q "0 silent partial" <<< "$again"; } || { echo "FAIL: reflag not idempotent"; exit 1; }
 echo "OK --reflag-silent-partials: dry-run counts, marks A/C/E, bodies identical, idempotent"
 
 VC="$tmp/vault-crlf"
@@ -332,7 +332,7 @@ mk_partial "$VE/Clippings/_evidence/attention.md" "https://example.com/docs/att"
 mk_partial "$VE/Clippings/_evidence/ig.md" "https://www.instagram.com/p/BBBB222/" 1 ""
 mk_partial "$VE/Clippings/_evidence/x.md" "https://x.com/someone/article/1" 1 ""
 mk_partial "$VE/Clippings/_evidence/_rejected/rej.md" "https://example.com/docs/rej" 1 ""
-cp -r "$VE" "$tmp/vault-evidence-retry-before"
+cp -R "$VE" "$tmp/vault-evidence-retry-before"
 HARVEST_SCRAPE_DENY=all python3 "$tool" "$VE" --date 2026-11-21 >"$tmp/ev.out" 2>&1 || { echo "FAIL (E): run failed"; cat "$tmp/ev.out"; exit 1; }
 grep -q "^harvest_defer_count: 2" "$VE/Clippings/_evidence/art.md" || { echo "FAIL (E): an _evidence/ partial was not retried"; cat "$tmp/ev.out"; exit 1; }
 for f in attention ig x _rejected/rej; do

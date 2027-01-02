@@ -304,15 +304,59 @@ function installLaunchAgent({ repoRoot, dryRun } = {}) {
   }
 }
 
-function loadAgent({ plistPath, rendered, tmp, backup, domain, actions }) {
-  let existing = null;
+function readExistingPlist(plistPath) {
   try {
     const prior = fs.lstatSync(plistPath, { throwIfNoEntry: false });
-    if (prior && !prior.isFile()) return { ok: false, actions: [], detail: `Refusing to replace a non-file at ${plistPath}` };
-    if (prior) existing = fs.readFileSync(plistPath);
+    if (prior && !prior.isFile()) {
+      return { ok: false, failure: { ok: false, actions: [], detail: `Refusing to replace a non-file at ${plistPath}` } };
+    }
+    return { ok: true, existing: prior ? fs.readFileSync(plistPath) : null };
   } catch (e) {
-    return { ok: false, actions: [], detail: `Cannot read ${plistPath} for rollback: ${e.message}` };
+    return { ok: false, failure: { ok: false, actions: [], detail: `Cannot read ${plistPath} for rollback: ${e.message}` } };
   }
+}
+
+function stagePlistCandidate(plistPath, rendered, tmp, backup, existing) {
+  try {
+    fs.writeFileSync(tmp, rendered, 'utf8');
+    const lint = lintPlist(tmp);
+    if (!lint.ok) {
+      return { ok: false, actions: [], detail: `plutil -lint rejected the rendered plist: ${lint.out} — nothing was written to ${plistPath}` };
+    }
+    if (existing !== null) fs.linkSync(plistPath, backup);
+    return null;
+  } catch (e) {
+    return { ok: false, actions: [], detail: `failed to stage ${plistPath}: ${e.message}` };
+  }
+}
+
+function restoreOldAgent(plistPath, backup, domain, replaced) {
+  const down = 'the old job could not be reloaded';
+  try {
+    if (replaced) fs.renameSync(backup, plistPath);
+  } catch (e) {
+    return `${down}, original saved at ${backup} (${e.message})`;
+  }
+  const again = spawnSync('launchctl', ['bootstrap', domain, plistPath], { encoding: 'utf8' });
+  return again.status === 0 ? 'the old job was reloaded' : down;
+}
+
+function recordLaunchAgentProvenance(plistPath, rendered, backup, existing) {
+  const pre = existing === null ? ['--pre-absent'] : ['--pre-file', backup, '--backup'];
+  try {
+    provLib.provRecord([existing === null ? 'create' : 'replace', 'file', plistPath, ...pre,
+      '--post-text', rendered, '--scope', 'user', '--class', 'code', '--row', 'bridge-launchagent']);
+    if (existing !== null) fs.unlinkSync(backup);
+    return null;
+  } catch (e) {
+    return `Wrote ${plistPath} but could not finish recording the installation: ${e.message}`;
+  }
+}
+
+function loadAgent({ plistPath, rendered, tmp, backup, domain, actions }) {
+  const priorRead = readExistingPlist(plistPath);
+  if (!priorRead.ok) return priorRead.failure;
+  const existing = priorRead.existing;
   const unchanged = existing?.equals(Buffer.from(rendered));
   const loaded = launchAgentLoaded();
   if (loaded === true && existing === null) {
@@ -322,16 +366,8 @@ function loadAgent({ plistPath, rendered, tmp, backup, domain, actions }) {
     return { ok: true, actions: [], detail: `${LAUNCHD_LABEL} already installed at ${plistPath} and loaded` };
   }
   if (!unchanged) {
-    try {
-      fs.writeFileSync(tmp, rendered, 'utf8');
-      const lint = lintPlist(tmp);
-      if (!lint.ok) {
-        return { ok: false, actions: [], detail: `plutil -lint rejected the rendered plist: ${lint.out} — nothing was written to ${plistPath}` };
-      }
-      if (existing !== null) fs.linkSync(plistPath, backup);
-    } catch (e) {
-      return { ok: false, actions: [], detail: `failed to stage ${plistPath}: ${e.message}` };
-    }
+    const stageErr = stagePlistCandidate(plistPath, rendered, tmp, backup, existing);
+    if (stageErr) return stageErr;
   }
   let bootedOut = false;
   if (!unchanged && loaded === true) {
@@ -341,44 +377,27 @@ function loadAgent({ plistPath, rendered, tmp, backup, domain, actions }) {
     }
     bootedOut = true;
   }
-  const restoreOld = (replaced) => {
-    const down = 'the old job could not be reloaded';
-    try {
-      if (replaced) fs.renameSync(backup, plistPath);
-    } catch (e) {
-      return `${down}, original saved at ${backup} (${e.message})`;
-    }
-    const again = spawnSync('launchctl', ['bootstrap', domain, plistPath], { encoding: 'utf8' });
-    return again.status === 0 ? 'the old job was reloaded' : down;
-  };
   if (!unchanged) {
     try {
       fs.renameSync(tmp, plistPath);
     } catch (e) {
       const detail = `failed to write ${plistPath}: ${e.message}`;
       return bootedOut
-        ? partialFail([`launchctl bootout ${domain}/${LAUNCHD_LABEL}`], `${detail} — ${restoreOld(false)}. Remediation: fix the error and re-run.`)
+        ? partialFail([`launchctl bootout ${domain}/${LAUNCHD_LABEL}`], `${detail} — ${restoreOldAgent(plistPath, backup, domain, false)}. Remediation: fix the error and re-run.`)
         : { ok: false, actions: [], detail };
     }
   }
   const boot = spawnSync('launchctl', ['bootstrap', domain, plistPath], { encoding: 'utf8' });
   const willRollBack = boot.status !== 0 && bootedOut;
   if (!unchanged && !willRollBack) {
-    const pre = existing === null ? ['--pre-absent'] : ['--pre-file', backup, '--backup'];
-    try {
-      provLib.provRecord([existing === null ? 'create' : 'replace', 'file', plistPath, ...pre,
-        '--post-text', rendered, '--scope', 'user', '--class', 'code', '--row', 'bridge-launchagent']);
-      if (existing !== null) fs.unlinkSync(backup);
-    } catch (e) {
-      return partialFail(boot.status === 0 ? actions : actions.slice(0, 1),
-        `Wrote ${plistPath} but could not finish recording the installation: ${e.message}`);
-    }
+    const provErr = recordLaunchAgentProvenance(plistPath, rendered, backup, existing);
+    if (provErr) return partialFail(boot.status === 0 ? actions : actions.slice(0, 1), provErr);
   }
   if (boot.status !== 0) {
     if (bootedOut) {
       return partialFail(
         [`launchctl bootout ${domain}/${LAUNCHD_LABEL}`],
-        `the new plist did not load into ${domain} (rc=${boot.status}): ${(boot.stderr || '').trim()} — ${restoreOld(true)}. Remediation: fix the error and re-run.`,
+        `the new plist did not load into ${domain} (rc=${boot.status}): ${(boot.stderr || '').trim()} — ${restoreOldAgent(plistPath, backup, domain, true)}. Remediation: fix the error and re-run.`,
       );
     }
     return partialFail(

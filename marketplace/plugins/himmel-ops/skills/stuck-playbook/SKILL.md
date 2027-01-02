@@ -3,74 +3,43 @@ name: stuck-playbook
 description: Use when a himmel guardrail blocks you.
 ---
 
-# stuck-playbook — guardrail-recovery escape-hatches
+# stuck-playbook: when a guardrail stops you
 
-You hit a himmel guardrail and need the recovery rule. The full symptom→action
-playbook lives in the repo at **`docs/internals/stuck-playbook.md`** — read it
-now and apply the section matching your symptom.
-
-```
-Read docs/internals/stuck-playbook.md
-```
-
-(In a worktree, the repo root is the worktree dir; the path is the same.)
+Find your symptom in the list below. The full answer stands under the same words in
+**`docs/internals/stuck-playbook.md`** of the himmel checkout (in a worktree the path is
+the same); read that section before you act. Without a checkout:
+<https://yotamleo-org.github.io/Himmel/internals/stuck-playbook/>.
 
 ## The one rule that overrides every workaround
 
-**Never reshape a command to dodge a guardrail.** The guardrails are structural
-on purpose (structural > instructional). If a write is still denied
-after applying the matching playbook section, that denial is *correct* — **defer
-to the operator**. Prefer a structural fix (a new `auto-approve-safe-bash` case,
-a CLI flag) over a cleverer command.
+**Never reshape a command to dodge a guardrail.** Do what the refusal names. Refused a
+second time, stop: send `BLOCKED` with the exact text to the chief, or tell the operator
+when there is no chief. A review-thread resolve or reply always goes to the chief. If a
+shape that should be fine keeps being refused, the fix is a change to the hook or the
+command-line tool, not a cleverer command.
 
-## Symptom index (detail in the playbook doc)
+## Symptoms
 
-- **Bash command stopped by a permission prompt** (interactively it waits;
-  headless/auto it denies at rc=0 and continues — a silent no-op) → the native
-  matcher bails on `$var` / `$(…)` / backticks / compound operators. Prefer
-  literal single commands.
-- **Jira write fell through to the classifier and was denied** → command-SHAPE
-  problem, not a write-permission problem. Prefer literal `node …/jira …` (bare
-  or `cd`-prefixed); multi-line bodies via `--comment-file` / `--desc-file`.
-- **Pre-push gate failed on a missing attestation trailer** → put the trailer in
-  the first commit; never reactive `--amend` (HARD-blocked in auto-mode). If
-  already pushed, add it to the PR body.
-- **`/worktree` refused the branch ("PR already MERGED")** → deliberate reuse
-  bypasses with `REUSE_MERGED_BRANCH_OK=1` set in the launching shell; prefer a
-  fresh `type/slug` branch. Lingering merged-PR worktrees are flagged read-only
-  by `/himmel-doctor` C7 → ask the operator to run `/clean`.
-- **Every Write/Edit under `/tmp` refused: "cannot determine branch for
-  '/tmp'"** → a stray `.git` in an ancestor of the edited path (not the file
-  itself) makes `block-edit-on-main` treat that ancestor as a repo root.
-  `/himmel-doctor` C36-stray-tmp-git catches it; `rmdir` it if empty, stop and
-  name it (never delete contents) if not.
-- **An ad-hoc Bash line containing the literal word "enable" is refused in a
-  worktree-pinned session** → the harness's own worktree-isolation guard, not
-  a himmel script; independent of `git` involvement. Do not reshape the
-  command to dodge it (the rule above still applies) — rephrase to avoid the
-  word where possible, or defer to the operator.
-- **A late fix after plain `pre-commit run` is gated against stale content**
-  → it stashes every unstaged file repo-wide and lints the staged index;
-  `--all-files` does not stash. `git add` the fix again before re-running.
-- **An outward-facing command (`gh pr create` / `gh pr comment` / `git push`)
-  is denied with `Stage 2 classifier error`** → do not retry verbatim
-  back-to-back; end the turn or do one unrelated read, then retry once,
-  delayed, with the same head: `gh pr create`/`gh pr comment` via
-  `--body-file` instead of inline; `git push` has no body flag, so retry the
-  exact same command once — the delay and intervening read are themselves
-  what make it non-identical, not a contrived alternate spelling. Any denial
-  after that one retry → stop, `BLOCKED` to the chief with the exact text;
-  the chief never runs it (laundering). **`[Out-of-Place Publication]` gets
-  no retry at all**, first time seen or not — escalate immediately the same
-  way.
-- **A test you started hangs or left processes behind, and ending them is
-  refused** → a run started with this tool can be ended by its number, and only by your own session; a run started without it is the chief's to end.
+- **a Bash command is stopped by a permission prompt** → one plain command with the values typed out. Without a person at the screen the question is a silent refusal at exit 0, so check the result itself.
+- **a command that has an allow rule is denied** → type it once exactly as the rule spells it, from the top folder; no quotes, variable, `cd … &&` or pipe.
+- **a Jira write fell through to the classifier and was DENIED** → one plain `node …/jira …` per write, long text via `--comment-file` / `--desc-file`, one try.
+- **a command that only quotes a dangerous one is refused** → write the text to a file with the Write tool and pass the path.
+- **a tracked file must go back to HEAD and `git checkout -- <path>` is denied** → `bash scripts/git/restore-to-head.sh <path>`; it keeps a copy.
+- **a PR merge was blocked** → see what GitHub still waits for (red check, open thread, conflict, approval of an outside change). Never `--admin`, never another command for the same merge.
+- **`merge-on-green.sh` prints `MAIN-RED advisory:`** → it does not block your pull request; report the cause to the chief.
+- **`/worktree` refuses the branch, or a stale worktree lingers** → take a fresh `type/slug` name; for worktrees that stay, look at each, then `/clean`.
+- **`git commit` to main is refused even with `--no-verify`** → commit on a branch of your own and open a pull request.
+- **every edit in a folder is refused with "cannot determine branch for"** → a stray `.git` in a folder above; `rmdir` it if it is empty, else report it.
+- **"This session is isolated in the worktree" refuses a command** → the session called `EnterWorktree`; stop at the first refusal and send `BLOCKED`. Work by `cd` instead.
+- **a fix after `pre-commit run` is checked against the old content** → `git add` the fix, then run it again.
+- **a commit failed and files I never touched came back changed** → do not repeat it; get the changes back from the patch under `~/.cache/pre-commit/`.
+- **an outward-facing command is denied with `Stage 2 classifier error`** → do something else first, then one more try with the text in a file; after that `BLOCKED`.
+- **`[Out-of-Place Publication]` denial on a publish step** → no retry at all; `BLOCKED` with the exact text.
+- **a Bash command is refused with `failed; blocking because onFailure is "block"` or `PreToolUse hook failed. This hook is configured to block continuation on failure.`** → nothing ran and no guard refused it; try once more, then tell the chief.
+- **a hook you changed is refused in your own session** → stop, keep your changes, tell the chief which files changed.
+- **a test you started hangs, and ending it is refused** → start it with `bash scripts/lib/own-test-run.sh start <script>` and end it with `bash scripts/lib/own-test-run.sh end <number>`; a run started without it is the chief's to end.
+- **`check-ci.sh --pr N` prints usage and stops** → nothing was checked; `bash scripts/check-ci.sh <pr>`.
+- **`wrap-subtree-check.sh` prints `WITHHELD:` although every task is stopped** → the harness's own MCP servers do not hold the wrap-up; run it again.
+- **a background task "stopped because the system is running low on memory"** → run it in the foreground; if that fails too, `BLOCKED` with the numbers.
 
-  ```bash
-  bash scripts/lib/own-test-run.sh start <script>
-  bash scripts/lib/own-test-run.sh end <number>
-  ```
-
-Why these are a load-on-trigger playbook and not CLAUDE.md rules:
-`docs/internals/stuck-playbook.md` § Why this is a playbook, and memory
-`feedback_no_operational_rules_in_claudemd`.
+Why this is not in `CLAUDE.md`: `docs/internals/stuck-playbook.md` § Why this is a playbook.

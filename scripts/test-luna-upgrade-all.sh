@@ -63,7 +63,7 @@ stamp_vault() {
 make_luna_vault() {
     local d="$1" ver="$2" tmpl="$3"
     mkdir -p "$d"
-    cp -r "$tmpl/." "$d/"
+    cp -R "$tmpl/." "$d/"
     if [ -n "$ver" ]; then
         stamp_vault "$d" "$ver"
     else

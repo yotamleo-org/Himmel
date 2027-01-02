@@ -28,6 +28,7 @@
 # never write into the integrity pin directory, which a separate ticket
 #  owns exclusively.
 set -uo pipefail
+if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh"; } 2>/dev/null; then echo "record-primary-baseline.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 
 CLAUDE_PROJECT_DIR="${CLAUDE_PROJECT_DIR:-}"
 [ -n "$CLAUDE_PROJECT_DIR" ] || exit 0

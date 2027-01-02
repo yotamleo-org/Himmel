@@ -80,7 +80,7 @@ PLUGINS
   fi
 }
 
-LANE_TOOLS=(ollama copilot codex hermes)
+LANE_TOOLS=(ollama copilot codex hermes claude)
 
 plant_cli() {
   local _dir="$1" _name="$2"
@@ -671,7 +671,7 @@ cat > "$profL" <<'JSON'
   "alwaysOn": false
 }
 JSON
-pL=$(build_path "$sL" bash jq python3 npm -- "${LANE_TOOLS[@]}" claude)
+pL=$(build_path "$sL" bash jq python3 npm -- "${LANE_TOOLS[@]}")
 make_git_stub "$sL" "https://github.com/someone/other-repo.git"
 set +e
 out=$(PATH="$pL" HOME="$hL" HIMMELCTL_CACHE_DIR="$hL.himmelctl-cache" HIMMEL_LUNA_CONFIG_PATH="$hL.himmelctl-cache/luna-config.json" HIMMELCTL_INTERACTIVE=0 \
@@ -690,7 +690,7 @@ grepq "$out" 'was retired' \
 echo "ok: caseL a legacy pluginSet=full profile -> retired, never reported as enabled or failed"
 
 sL2="$work/l2"; mkdir -p "$sL2"; hL2="$work/l2-home"; mkdir -p "$hL2"
-pL2=$(build_path "$sL2" bash jq python3 npm -- "${LANE_TOOLS[@]}" claude)
+pL2=$(build_path "$sL2" bash jq python3 npm -- "${LANE_TOOLS[@]}")
 make_git_stub "$sL2" "https://github.com/someone/other-repo.git"
 set +e
 out=$(PATH="$pL2" HOME="$hL2" HIMMELCTL_CACHE_DIR="$hL2.himmelctl-cache" HIMMEL_LUNA_CONFIG_PATH="$hL2.himmelctl-cache/luna-config.json" HIMMELCTL_INTERACTIVE=0 \
@@ -786,6 +786,8 @@ grepq "$ep" -E '(ok|~) +codex' \
   && fail "caseP1: an always-overlay must NOT make an uninstalled lane read present: $ep"
 grepq "$ep" -E 'XX +codex +MISCONFIGURED' \
   || fail "caseP1: forced-on-but-absent should read MISCONFIGURED: $ep"
+grepq "$ep" 'forced ON by scripts/lanes/lanes.local.json' \
+  || fail "caseP1: the row should say the overlay forces the lane on: $ep"
 grepq "$ep" -F "$CODEX_INSTALL_HINT" \
   || fail "caseP1: the install command must survive a bogus override: $ep"
 grepq "$ep" -F "$(nodehint "$wizard") config set lanes.codex-exec off" \
@@ -964,6 +966,12 @@ for _probe in 'null' '{}' '{"kind":""}' '{"kind":"future-thing"}'; do
     && fail "caseT[$_probe]: a degenerate overlay probe must NOT read present: $ep"
   grepq "$ep" 'lanes.local.json' \
     || fail "caseT[$_probe]: the reason should name the overlay: $ep"
+  grepq "$ep" 'but NOT usable' \
+    || fail "caseT[$_probe]: an installed lane with a broken overlay entry should read NOT usable: $ep"
+  rm "$sT/codex"
+  capture "$sT" "$hT" "$fT" --with-codex
+  grepq "$(epilogue "$out")" 'repair or remove that entry in scripts/lanes/lanes.local.json' \
+    || fail "caseT[$_probe]: an absent lane with a broken overlay entry should name the overlay repair: $(epilogue "$out")"
 done
 
 # shellcheck disable=SC2016

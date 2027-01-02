@@ -62,10 +62,10 @@
 {"id":"h068","query":"why is the ops lane the relay and what moves there","lex":"chief ops lane relay","collections":["himmel"],"expect":["himmel/docs/internals/chief-ops-lane.md"]}
 {"id":"h069","query":"what fields does a chief handoff state carry","lex":"handoff state rulings in flight","collections":["himmel"],"expect":["himmel/docs/handover/chief-handoff-template.md","himmel/docs/handover/chief-template.md"]}
 {"id":"h071","query":"a bash command is stopped by a permission prompt, what now","lex":"Symptom permission prompt Bash","collections":["himmel"],"expect":["himmel/docs/internals/stuck-playbook.md"]}
-{"id":"h072","query":"merge-on-green exits 22 with a main-red gate message","lex":"merge-on-green exit 22 main-red","collections":["himmel"],"expect":["himmel/docs/internals/stuck-playbook.md"]}
+{"id":"h072","query":"merge-on-green prints a MAIN-RED advisory, does it block my pull request","lex":"merge-on-green MAIN-RED advisory","collections":["himmel"],"expect":["himmel/docs/internals/stuck-playbook.md"]}
 {"id":"h073","query":"wrap-subtree-check prints WITHHELD although all tasks are stopped","lex":"wrap-subtree-check WITHHELD","collections":["himmel"],"expect":["himmel/docs/internals/stuck-playbook.md"]}
-{"id":"h074","query":"pre-push gate failed because an attestation trailer is missing","lex":"pre-push attestation trailer missing","collections":["himmel"],"expect":["himmel/docs/internals/stuck-playbook.md"]}
-{"id":"h075","query":"worker-burn was denied as session transcript tampering","lex":"worker-burn Session Transcript Tampering","collections":["himmel"],"expect":["himmel/docs/internals/stuck-playbook.md"]}
+{"id":"h074","query":"a pull request merge was blocked, what is GitHub waiting for","lex":"PR merge was blocked","collections":["himmel"],"expect":["himmel/docs/internals/stuck-playbook.md"]}
+{"id":"h075","query":"a command is denied although it has an allow rule","lex":"command allow rule denied","collections":["himmel"],"expect":["himmel/docs/internals/stuck-playbook.md"]}
 {"id":"h076","query":"a background task was killed for running low on memory","lex":"running low on memory background task","collections":["himmel"],"expect":["himmel/docs/internals/stuck-playbook.md"]}
 {"id":"h077","query":"check-ci with --pr prints usage and no gate runs","lex":"check-ci pr usage gate","collections":["himmel"],"expect":["himmel/docs/internals/stuck-playbook.md"]}
 {"id":"h078","query":"which hook auto-approves safe bash commands","lex":"auto-approve-safe-bash pre-Bash gateway","collections":["himmel"],"expect":["himmel/docs/internals/enforcement.md"]}
@@ -166,8 +166,6 @@
 {"id":"h183","query":"how do I use the dermatology visit prep template","lex":"derm visit prep salus","collections":["himmel"],"expect":["himmel/templates/luna-second-brain/_profiles/salus/_derm-visit-prep.template.md"]}
 {"id":"h184","query":"how does the bitbucket CLI authenticate and what verbs does it have","lex":"bitbucket-cli auth verbs","collections":["himmel"],"expect":["himmel/scripts/bitbucket/README.md"]}
 {"id":"h185","query":"which hooks does the telegram bridge use to deliver messages to a running chief","lex":"telegram bridge messaging running chief","collections":["himmel"],"expect":["himmel/docs/telegram-bridge.md","himmel/docs/internals/telegram-bridge.md"]}
-{"id":"h186","query":"what is the himmel-bus delivery guarantee and where does its state live","lex":"himmel-bus delivery guarantees state","collections":["himmel"],"expect":["himmel/docs/himmel-bus.md"]}
-{"id":"h187","query":"can an agent-to-agent message carry authority","lex":"A2A authority decision record","collections":["himmel"],"expect":["himmel/docs/internals/himmel-bus-a2a.md"]}
 {"id":"h188","query":"which himmelctl verbs exist and what does ensure do","lex":"himmelctl ensure verbs","collections":["himmel"],"expect":["himmel/docs/himmelctl.md"]}
 {"id":"h190","query":"which tool versions are pinned in the prebuilt CI image","lex":"CI image prebuilt tooling pinning","collections":["himmel"],"expect":["himmel/docs/internals/ci-image.md"]}
 {"id":"h191","query":"when may a ticket be moved to Done","lex":"live-proof test Done","collections":["himmel"],"expect":["himmel/docs/internals/live-proof-test.md"]}

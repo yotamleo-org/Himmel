@@ -341,3 +341,35 @@ describe("tool call outcome partition", () => {
   test("a call with no result gets no result event here", () => expect(results.has("c_missing")).toBe(false));
   test("the mapper meaning version moved", () => expect(MAPPER_SCHEMA).toBe(2));
 });
+
+describe("aguiViolations", () => {
+  test("flags unknown types, bad required and optional fields, roles, outcomes, delta ops and metadata", () => {
+    expect(aguiViolations({ type: "NOPE" })).toEqual(["unknown event type NOPE"]);
+    expect(aguiViolations({ type: "RUN_ERROR" })).toEqual(["RUN_ERROR.message must be a string"]);
+    expect(aguiViolations({ type: "STATE_SNAPSHOT" })).toEqual(["STATE_SNAPSHOT.snapshot is required"]);
+    expect(aguiViolations({ type: "STATE_SNAPSHOT", snapshot: null })).toEqual([]);
+    expect(aguiViolations({ type: "STATE_DELTA", delta: "bad" })).toEqual(["STATE_DELTA.delta must be an array"]);
+    expect(aguiViolations({ type: "RUN_ERROR", message: "boom", timestamp: 1.5, code: 404, metadata: [] })).toEqual([
+      "RUN_ERROR.timestamp must be an integer",
+      "RUN_ERROR.code must be a string",
+      "RUN_ERROR.metadata must be an object",
+    ]);
+    expect(aguiViolations({ type: "TEXT_MESSAGE_START", messageId: "m1", role: "tool" })).toEqual([
+      "TEXT_MESSAGE_START.role is not a text role",
+    ]);
+    expect(aguiViolations({ type: "TOOL_CALL_RESULT", messageId: "m1", toolCallId: "t1", content: "ok", role: "assistant" })).toEqual([
+      "TOOL_CALL_RESULT.role must be tool",
+    ]);
+    expect(aguiViolations({ type: "RUN_FINISHED", threadId: "th", runId: "r", outcome: { type: "failed" } })).toEqual([
+      "RUN_FINISHED.outcome.type is invalid",
+    ]);
+    expect(aguiViolations({
+      type: "STATE_DELTA",
+      delta: [{ op: "poke", path: "bad" }, { op: "add", path: "/a" }, { op: "remove", path: "/a" }],
+    })).toEqual([
+      "STATE_DELTA op poke is not RFC 6902",
+      "STATE_DELTA path bad is not a JSON Pointer",
+      "STATE_DELTA add needs a value",
+    ]);
+  });
+});

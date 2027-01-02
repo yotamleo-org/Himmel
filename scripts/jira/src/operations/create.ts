@@ -353,15 +353,7 @@ function filesToBacklog(fields: Record<string, unknown>, options: CreateOptions,
 
 const checkedResult = (backlog: boolean): CreateResult => (backlog ? { disposition: 'checked', backlog: true } : { disposition: 'checked' });
 
-export async function runCreate(options: CreateOptions, run: { check?: boolean } = {}): Promise<CreateResult> {
-  if (!run.check) refuseTestJiraPost('create');
-  checkFlagCombinations(options);
-  const sizeGate = sizeGateOf(options.size);
-  const overrideReason = checkPlacementFlags(options);
-  await assertProposedVersion(options);
-  const project = options.project ?? projectKey();
-  const testProject = isTestProject(project);
-  const title = resolveTitle(options);
+function prepareInitialFields(options: CreateOptions, project: string, title: string) {
   const fields: Record<string, unknown> = { project: { key: project }, summary: title, issuetype: { name: options.type } };
   if (options.priority !== undefined) fields['priority'] = { name: options.priority };
   const body = bodyOf(options);
@@ -371,7 +363,10 @@ export async function runCreate(options: CreateOptions, run: { check?: boolean }
   }
   const given = options.labels !== undefined ? parseLabels(options.labels).filter((label) => label !== 'backlog') : undefined;
   checkBody(options.type, body.input, given ?? [], true);
+  return { fields, body, given };
+}
 
+async function resolveCreateSector(options: CreateOptions, title: string, testProject: boolean) {
   const sectorId = sectorField();
   const sectors = sectorId && !testProject ? await sectorOptions() : undefined;
   const titleCheck = titleVerdict(options.type, title, sectors);
@@ -380,7 +375,17 @@ export async function runCreate(options: CreateOptions, run: { check?: boolean }
     console.error('jira: warning: --sector ignored, Sector is not configured (run `jira sector setup`)');
   }
   const sector = sectorForCreate(options.type, title, options.sector, sectors);
+  return { sectorId, sectors, sector };
+}
 
+async function resolveLabelsAndResidual(
+  project: string,
+  options: CreateOptions,
+  fields: Record<string, unknown>,
+  given: string[] | undefined,
+  detail: string,
+) {
+  const testProject = isTestProject(project);
   let labels = given;
   let residual: ResidualPlan | undefined;
   if (options.residualOf !== undefined) {
@@ -390,32 +395,95 @@ export async function runCreate(options: CreateOptions, run: { check?: boolean }
   const stamped = followUpLabel(options);
   if (stamped !== undefined) labels = [...new Set([...(labels ?? []), stamped])];
   const duplicateOf = residual?.duplicateOf;
-  const place = duplicateOf === undefined ? await placement(options, fields, residual, labels, body.detail, testProject) : undefined;
+  const place = duplicateOf === undefined ? await placement(options, fields, residual, labels, detail, testProject) : undefined;
   if (place) labels = place.labels;
-  const { inherited, bugDefault = false, coreVerdict } = place ?? {};
-  checkBody(options.type, body.input, labels ?? [], false);
+  return { labels, residual, duplicateOf, inherited: place?.inherited, bugDefault: place?.bugDefault ?? false, coreVerdict: place?.coreVerdict };
+}
+
+function checkCreateHome(
+  options: CreateOptions,
+  sector: string | undefined,
+  labels: string[] | undefined,
+  sectors: readonly string[] | undefined,
+  testProject: boolean,
+): void {
   const home = testProject ? { action: 'ok' as const, message: '' } : homeVerdict(options.type, { sector, parent: options.parent, labels }, sectors);
   if (home.action === 'refuse') throw new CreateRefused(home.message);
   if (home.action === 'warn') console.error(home.message);
+}
+
+async function recordResidualDuplicate(
+  duplicateOf: string,
+  residualOf: string,
+  title: string,
+  fields: Record<string, unknown>,
+  check: boolean | undefined,
+): Promise<CreateResult> {
+  if (check) return { disposition: 'checked' };
+  const head = markdownToAdf(`Re-raised as a residual of ${residualOf}: ${title}`);
+  const detail = (fields['description'] as { content?: unknown[] } | undefined)?.content ?? [];
+  await request('POST', `/issue/${duplicateOf}/comment`, { body: { ...head, content: [...head.content, ...detail] } });
+  await createIssueLink(duplicateOf, residualOf, { name: 'Relates', inward: 'relates to' });
+  console.log(`Duplicate ${duplicateOf}`);
+  return { disposition: 'duplicate', key: duplicateOf };
+}
+
+function applyDecidedFields(
+  options: CreateOptions,
+  fields: Record<string, unknown>,
+  decided: Decided,
+  extraLabels: string[],
+  baseLabels: string[] | undefined,
+): void {
+  if (decided.closedParent?.priority !== undefined && options.priority === undefined) {
+    fields['priority'] = { name: decided.closedParent.priority };
+  }
+  const labels = [...new Set([...(baseLabels ?? []), ...(decided.rules?.labels ?? []), ...extraLabels])];
+  if (labels.length > 0) fields['labels'] = labels;
+}
+
+function reportCreatedIssue(
+  key: string,
+  sizeGate: ReturnType<typeof sizeGateOf>,
+  coreVerdict: ReturnType<typeof markCore>['verdict'],
+  rules: RulesPlacement | undefined,
+): void {
+  writeJiraBreadcrumb(key);
+  console.log(`Created ${key}`);
+  sizeGate.afterCreated(key);
+  const browse = browseLine(key);
+  if (browse) console.log(browse);
+  printCore(coreVerdict);
+  sizeGate.afterCore();
+  if (rules) console.error(placementLine(key, rules));
+}
+
+export async function runCreate(options: CreateOptions, run: { check?: boolean } = {}): Promise<CreateResult> {
+  if (!run.check) refuseTestJiraPost('create');
+  checkFlagCombinations(options);
+  const sizeGate = sizeGateOf(options.size);
+  const overrideReason = checkPlacementFlags(options);
+  await assertProposedVersion(options);
+  const project = options.project ?? projectKey();
+  const testProject = isTestProject(project);
+  const title = resolveTitle(options);
+  const { fields, body, given } = prepareInitialFields(options, project, title);
+  const { sectorId, sectors, sector } = await resolveCreateSector(options, title, testProject);
+  const { labels, residual, duplicateOf, inherited, bugDefault, coreVerdict } = await resolveLabelsAndResidual(project, options, fields, given, body.detail);
+  checkBody(options.type, body.input, labels ?? [], false);
+  checkCreateHome(options, sector, labels, sectors, testProject);
 
   if (duplicateOf !== undefined) {
-    if (run.check) return { disposition: 'checked' };
-    const head = markdownToAdf(`Re-raised as a residual of ${options.residualOf}: ${title}`);
-    const detail = (fields['description'] as { content?: unknown[] } | undefined)?.content ?? [];
-    await request('POST', `/issue/${duplicateOf}/comment`, { body: { ...head, content: [...head.content, ...detail] } });
-    await createIssueLink(duplicateOf, options.residualOf!, { name: 'Relates', inward: 'relates to' });
-    console.log(`Duplicate ${duplicateOf}`);
-    return { disposition: 'duplicate', key: duplicateOf };
+    return recordResidualDuplicate(duplicateOf, options.residualOf!, title, fields, run.check);
   }
 
   if (options.parent) fields['parent'] = { key: options.parent };
   if (sector && sectorId) fields[sectorId] = { value: sector };
   if (residual) applyResidual(fields, residual, inherited);
 
-  const { parentFacts, closedParent, explicitVersion, words, rules } = await decidePlacement(project, options, { testProject, inherited, residual, bugDefault, labels: labels ?? [] });
-  if (closedParent?.priority !== undefined && options.priority === undefined) fields['priority'] = { name: closedParent.priority };
-  labels = [...new Set([...(labels ?? []), ...(rules?.labels ?? []), ...sizeGate.labels, ...reproLabels(options.type, body.input)])];
-  if (labels.length > 0) fields['labels'] = labels;
+  const decided = await decidePlacement(project, options, { testProject, inherited, residual, bugDefault, labels: labels ?? [] });
+  const { parentFacts, closedParent, explicitVersion, words, rules } = decided;
+  applyDecidedFields(options, fields, decided, [...sizeGate.labels, ...reproLabels(options.type, body.input)], labels);
   const versionOptions = { ...options, fixVersion: explicitVersion ?? rules?.target };
   await applyVersions(project, versionOptions, fields, { bugDefault });
   const admission = await versionGate(project, options, fields, { testProject, overrideReason, rules });
@@ -430,14 +498,7 @@ export async function runCreate(options: CreateOptions, run: { check?: boolean }
   const writer = createWriterOf(options, { placed: fields['fixVersions'] !== undefined, inherited: inherited ?? closedParent?.fixVersion, residual, bugDefault, rules: rules?.target !== undefined });
   const result = await postIssue(fields, writer);
   const key = result.key;
-  writeJiraBreadcrumb(key);
-  console.log(`Created ${key}`);
-  sizeGate.afterCreated(key);
-  const browse = browseLine(key);
-  if (browse) console.log(browse);
-  printCore(coreVerdict);
-  sizeGate.afterCore();
-  if (rules) console.error(placementLine(key, rules));
+  reportCreatedIssue(key, sizeGate, coreVerdict, rules);
   queueIntakeIfUnversioned(key, fields, title, intake, testProject);
 
   const filedAll = (fields['fixVersions'] as Array<{ name: string }> | undefined)?.map((v) => v.name) ?? [];

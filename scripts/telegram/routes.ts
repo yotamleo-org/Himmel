@@ -1,11 +1,13 @@
 //   bun scripts/telegram/routes.ts show [--json]   each group, its chat, state and source
 //   bun scripts/telegram/routes.ts discover        names the chats the bot has seen; writes nothing
 //   bun scripts/telegram/routes.ts ping            one test line to each configured group
-import { lstatSync, readFileSync, readdirSync } from "node:fs";
-import { spawnSync } from "node:child_process";
+import { lstatSync, readFileSync, readdirSync, realpathSync, statSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { dirname, isAbsolute, join } from "node:path";
 import type { Access } from "./gate";
+import { BOT_NAME, botEnv, botName, botSection } from "./bots";
+import { readSeen, seenRows, seenText } from "./seen";
 
 export const ROUTE_GROUPS = ["needs-you", "errors", "go-grants", "sign-in", "spec-copy"] as const;
 export type RouteGroup = (typeof ROUTE_GROUPS)[number];
@@ -49,22 +51,9 @@ export function readKindGroupKeys(dir = configDir()): KindGroupKeys {
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
-export function readRoutes(dir = configDir()): Routes {
-  const none = (problem: string): Routes => {
-    console.error(`[routes] ${problem}, so no group is set and every line goes to the DM`);
-    return { chats: {}, defaultChief: null, problem };
-  };
-  const file = join(dir, "config.json");
-  let section: unknown;
-  try { section = JSON.parse(readFileSync(file, "utf8"))?.telegram; }
-  catch (e) {
-    if (!missing(file, e)) return none(`config.json not read: ${e instanceof Error ? e.message : e}`);
-  }
-  if (section !== undefined && !isObject(section)) return none("config.json: telegram is not an object");
-  const listed = isObject(section) ? section.chats : undefined;
-  if (listed !== undefined && !isObject(listed)) return none("config.json: telegram.chats is not an object");
+function listedChats(listed: Record<string, unknown> | undefined): Routes["chats"] {
   const chats: Routes["chats"] = {};
-  for (const key of CHAT_KEYS) {
+  for (const key of botName() ? (["clippings"] as const) : CHAT_KEYS) {
     const e = listed?.[key];
     if (e === undefined || e === null) continue;
     if (!isObject(e)) { chats[key] = { value: `not an object: ${JSON.stringify(e)}`, from: "config.json" }; continue; }
@@ -76,12 +65,66 @@ export function readRoutes(dir = configDir()): Routes {
       from: "config.json",
     };
   }
-  const old = readKindGroupKeys(dir);
+  return chats;
+}
+
+export function readRoutes(dir = configDir()): Routes {
+  const none = (problem: string): Routes => {
+    console.error(`[routes] ${problem}, so no group is set and every line goes to the DM`);
+    return { chats: {}, defaultChief: null, problem };
+  };
+  const file = join(dir, "config.json");
+  let section: unknown;
+  try { section = botSection(JSON.parse(readFileSync(file, "utf8"))); }
+  catch (e) {
+    if (!missing(file, e)) return none(`config.json not read: ${e instanceof Error ? e.message : e}`);
+  }
+  if (section !== undefined && !isObject(section)) return none("config.json: telegram is not an object");
+  const listed = isObject(section) ? section.chats : undefined;
+  if (listed !== undefined && !isObject(listed)) return none("config.json: telegram.chats is not an object");
+  const chats = listedChats(listed);
+  const old = botName() ? {} : readKindGroupKeys(dir);
   for (const [group, key] of Object.entries(OLD_KEYS) as [RouteGroup, OldKey][]) {
     if (!chats[group] && old[key]) chats[group] = { value: old[key]!, from: key };
   }
-  const chief = isObject(section) ? section.default_chief : undefined;
+  const chief = isObject(section) && !botName() ? section.default_chief : undefined;
   return { chats, defaultChief: typeof chief === "string" && chief ? chief : null, problem: null };
+}
+
+export function gitDir(args: string[], cwd: string): string | null {
+  try {
+    return execFileSync("git", ["-C", cwd, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], env: { ...process.env, GIT_DIR: undefined, GIT_WORK_TREE: undefined } as NodeJS.ProcessEnv }).trim() || null;
+  } catch { return null; }
+}
+export function projectSettingsFiles(cwd: string): string[] {
+  const common = gitDir(["rev-parse", "--path-format=absolute", "--git-common-dir"], cwd);
+  return [cwd, gitDir(["rev-parse", "--show-toplevel"], cwd), common ? dirname(common) : null]
+    .filter((r, i, a): r is string => !!r && a.indexOf(r) === i)
+    .flatMap((r) => [join(r, ".claude", "settings.json"), join(r, ".claude", "settings.local.json")]);
+}
+
+export type BotProject = { path: string | null; problem: string | null };
+export function readBotProject(dir = configDir(), home = homedir()): BotProject {
+  const file = join(dir, "config.json");
+  let set: unknown;
+  try { set = (botSection(JSON.parse(readFileSync(file, "utf8"))) as Record<string, unknown> | undefined)?.project; }
+  catch (e) { if (!missing(file, e)) console.error(`[routes] config.json not read, so the private chat knows no project: ${e instanceof Error ? e.message : e}`); }
+  if (set === undefined || set === null || set === "") return { path: null, problem: null };
+  const bad = (why: string): BotProject => ({ path: null, problem: `${typeof set === "string" ? set : JSON.stringify(set)} ${why}` });
+  if (typeof set !== "string" || !isAbsolute(set)) return bad("is not a full path");
+  try {
+    const path = realpathSync(set);
+    if (!statSync(path).isDirectory()) return bad("is not a folder");
+    if (`${realpathSync(home)}/`.startsWith(path === "/" ? path : `${path}/`)) return bad("holds the whole home folder, not one project");
+    const files = projectSettingsFiles(path);
+    for (let d = dirname(path); d !== dirname(d); d = dirname(d)) files.push(join(d, ".claude", "settings.json"), join(d, ".claude", "settings.local.json"));
+    for (const f of files) {
+      if (!statSync(f, { throwIfNoEntry: false })) continue;
+      try { if (!isObject(JSON.parse(readFileSync(f, "utf8")))) return bad(`cannot be opened: ${f} holds no settings`); }
+      catch { return bad(`cannot be opened: ${f} is not valid JSON or cannot be read`); }
+    }
+    return { path, problem: null };
+  } catch { return bad("is not there or cannot be opened"); }
 }
 
 const GROUP_ID = /^-[1-9][0-9]{0,15}$/;
@@ -209,6 +252,13 @@ export async function ping(root: string, access: Access | null, routes: Routes, 
 
 if (import.meta.main) {
   const [verb, ...args] = process.argv.slice(2);
+  const usage = "usage: bun scripts/telegram/routes.ts show [--json] | discover | seen [--json] | ping   (--bot <name> for a further bot)";
+  const at = args.indexOf("--bot");
+  if (at >= 0) {
+    const [, name = ""] = args.splice(at, 2);
+    if (!BOT_NAME.test(name)) { console.error(usage); process.exit(2); }
+    Object.assign(process.env, botEnv(name));
+  }
   const { loadAccess, operatorChatId } = await import("./gate");
   const { defaultRoot } = await import("./bus");
   const access = await loadAccess();
@@ -217,6 +267,9 @@ if (import.meta.main) {
   if (verb === "show" && (args.length === 0 || (args.length === 1 && args[0] === "--json"))) {
     const rows = routeRows(access, routes, dm);
     console.log(args.length ? JSON.stringify(rows) : showText(rows, routes));
+  } else if (verb === "seen" && (args.length === 0 || (args.length === 1 && args[0] === "--json"))) {
+    const rows = seenRows(readSeen(defaultRoot()), access);
+    console.log(args.length ? JSON.stringify(rows) : seenText(rows));
   } else if (verb === "discover" && args.length === 0) {
     const journal = spawnSync("journalctl", ["--user", "-o", "cat", "--no-pager", "-n", "100000"], { encoding: "utf8", maxBuffer: 1 << 28 }).stdout ?? "";
     let names: string[] = [];
@@ -232,7 +285,7 @@ if (import.meta.main) {
     try { for (const l of await ping(defaultRoot(), access, routes, dm)) console.log(l); }
     catch (e) { console.error(`routes: ${e instanceof Error ? e.message : e}`); process.exit(1); }
   } else {
-    console.error("usage: bun scripts/telegram/routes.ts show [--json] | discover | ping");
+    console.error(usage);
     process.exit(2);
   }
 }

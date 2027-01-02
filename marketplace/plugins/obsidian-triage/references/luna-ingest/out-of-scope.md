@@ -4,10 +4,7 @@ Moved verbatim out of `SKILL.md`.
 
 - Twitter URL input via `/x-read`
 - Article URL input via `/defuddle` + `/research`
-- github PR (`/pull/<n>`) + discussion URL ingestion (github issue URLs and bitbucket repo/PR/issue URLs are already supported)
-- bitbucket-source → bitbucket-ref 1-hop following (the MVP follows only github refs from a bitbucket README)
-- bitbucket PR comment-thread + issue comment ingestion (the MVP bitbucket PR/issue notes carry no comment thread)
-- `--deep` component scan of a bitbucket SOURCE repo (component-scan is `gh`-API-only)
+- github PR (`/pull/<n>`) + discussion URL ingestion (github issue URLs are already supported)
 - Dynamic destination routing based on verdict mix
 - Daily-note backref (Phase 5)
 - Promotion candidate (Phase 6)

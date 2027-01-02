@@ -60,8 +60,6 @@
 ^scripts/handover/chief-kit/go-deliver\.sh$
 ^scripts/lanes/lib/claude-sessions\.sh$
 ^scripts/telegram/chief-census\.sh$
-^marketplace/plugins/himmel-bus/bin/bus$
-^marketplace/plugins/himmel-bus/lib/
 # The scripted GO: auto-go.sh repeats the chief's GO checks and, from slice A1b, writes the GO.
 ^scripts/handover/chief-kit/auto-go\.sh$
 # The silent-worker merge: silent-go-merge.sh runs merge-on-green.sh on a GO'd PR whose worker went silent.
@@ -105,7 +103,7 @@
 ^scripts/hooks/t3-maintainer-lib\.sh$
 # The AFK approval hooks: they send a refused command toward the operator's code request.
 ^scripts/hooks/(afk-|approval-grant-)
-^scripts/hooks/(auto-approve-safe-bash|permission-allow-gate-shapes|narrow-allow|cadence-approve-engines|require-quiet-run|read-clamp|orchestrator-inline-guard|rtk-hook-guard|hook-integrity|record-hook-integrity|guardrail-|run-hook-with-bash|wire-|mcp-policy|redirect-webfetch-walled-hosts|detect-token-in-output|infra-destroy-verbs)
+^scripts/hooks/(auto-approve-safe-bash|permission-allow-gate-shapes|narrow-allow|cadence-approve-engines|read-clamp|orchestrator-inline-guard|rtk-hook-guard|hook-integrity|record-hook-integrity|guardrail-|run-hook-with-bash|wire-|mcp-policy|redirect-webfetch-walled-hosts|detect-token-in-output|infra-destroy-verbs)
 ^marketplace/plugins/himmel-ops/hooks/redirect-webfetch-walled-hosts\.sh$
 # The plugin's vendored launcher twins (byte-identical to run-hook-with-bash and hook-integrity above; test-plugin-hook-bash-wiring.sh).
 ^marketplace/plugins/himmel-ops/hooks/(run-hook-with-bash|hook-integrity)\.js$
@@ -117,12 +115,12 @@
 ^scripts/hooks/(check-(cr-|security-reviewed|platforms-tested|push-target|no-force-push|main-ref|merged-branch|pr-mergeable|single-writer|pr-lane|worktree-isolation|hookspath|lockfile|settings-portability|fail-open|trust-suites|guardrail)|trigger-cr-on-|install-(single-writer-floor|main-ref-transaction|cr-pre-push-legacy|worktree-owner-hook))
 # RED suites for the trust-path hook denials, allow logic and commit/push gates.
 ^scripts/hooks/test-(block|guard|cadence-deny)-.*\.sh$
-^scripts/hooks/test-(auto-approve-safe-bash|permission-allow-gate-shapes|narrow-allow|cadence-approve-engines|require-quiet-run|read-clamp|orchestrator-inline-guard|rtk-hook-guard|hook-integrity|record-hook-integrity|guardrail-|run-hook-with-bash|wire-|mcp-policy|redirect-webfetch-walled-hosts|detect-token-in-output|infra-destroy-verbs).*\.sh$
+^scripts/hooks/test-(auto-approve-safe-bash|permission-allow-gate-shapes|narrow-allow|cadence-approve-engines|read-clamp|orchestrator-inline-guard|rtk-hook-guard|hook-integrity|record-hook-integrity|guardrail-|run-hook-with-bash|wire-|mcp-policy|redirect-webfetch-walled-hosts|detect-token-in-output|infra-destroy-verbs).*\.sh$
 ^scripts/hooks/test-(check-(commit-msg|cr-|security-reviewed|platforms-tested|push-target|no-force-push|main-ref|merged-branch|pr-mergeable|single-writer|pr-lane|worktree-isolation|hookspath|lockfile|settings-portability|fail-open|trust-suites|guardrail)|trigger-cr-on-|install-(single-writer-floor|main-ref-transaction|cr-pre-push-legacy)).*\.sh$
 # RED suites for the integrity launcher and its canonical/plugin wiring.
 ^scripts/hooks/test-(hook-rewrite-integrity|launcher-lifecycle-integrity|plugin-hook-bash-wiring|wired-hooks-integrity-resolution)\.sh$
 # Verdict, GO and worker-launch authority in the kit.
-^scripts/handover/(console|chief)-kit/(verdict-go|write-verdict|delta-class|ready-check|ready-go|judge-ladder|himmel-gate|grant-round|grant-delta|go-batch|leg-pretrust|worker-pretrust|close-wrapped-leg|close-wrapped-worker|wrap-merged|bucket-gitleaks|leg-doc-lock|worker-doc-lock|leg-jira-status|worker-jira-status|run-suite|succession-tracker|compacted-check|consult-relay|brief-lint|salus_marked|minerva_siblings|mirror_heal|ack-denial|denial-ack-lib|cr-disposition)\.
+^scripts/handover/(console|chief)-kit/(verdict-go|write-verdict|delta-class|ready-check|ready-go|judge-ladder|himmel-gate|grant-round|grant-delta|go-batch|close-wrapped-leg|close-wrapped-worker|wrap-merged|bucket-gitleaks|leg-doc-lock|worker-doc-lock|leg-jira-status|worker-jira-status|run-suite|succession-tracker|compacted-check|consult-relay|brief-lint|salus_marked|minerva_siblings|mirror_heal|ack-denial|denial-ack-lib|cr-disposition)\.
 ^scripts/handover/write-verdict\.sh$
 ^scripts/handover/chief-kit/session-pid\.sh$
 ^scripts/handover/close-wrapped-worker\.sh$

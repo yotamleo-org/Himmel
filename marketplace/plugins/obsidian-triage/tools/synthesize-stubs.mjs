@@ -31,7 +31,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { canonicalize } from "./lib/url-canonical.mjs";
 import {
-  parse, fmScalar, fmList, hasKey, insertScalar, removeScalar, sha256, stripCR,
+  parse, fmScalar, fmList, hasKey, insertScalar, removeScalar, sha256,
 } from "./lib/frontmatter.mjs";
 import { planStubs, subjectKey } from "./lib/stub-synthesis.mjs";
 import { repoSlugFromCanonical, claimTailSkippedRow } from "./lib/deferred-reconcile.mjs";

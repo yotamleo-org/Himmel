@@ -75,7 +75,7 @@ describe('edit flags', () => {
   it('fails when the read-back does not carry the requested value', async () => {
     const stale = markdownToAdf('Body');
     mockRequest.mockImplementation(async (method: string) => (method === 'PUT' ? {} : { fields: { description: stale, labels: ['standalone'], issuetype: { name: 'Task' } } }));
-    await expect(run(registerEdit, 'edit', 'ACME-1', '--needs-model-call', 'no')).rejects.toThrow(/needs_model_call/);
+    await expect(run(registerEdit, 'edit', 'ACME-1', '--needs-model-call', 'no')).rejects.toThrow(/needs_model_call was not changed/);
   });
 
   it('fails --proof-target sandbox when the read-back has no proof_target line', async () => {

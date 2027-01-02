@@ -206,7 +206,7 @@ const profileOf = (...candidates) => {
   return c ?? 'unknown';
 };
 
-export function rollupToolHealth(evals, failures, query = new URLSearchParams(), now = Date.now(), listing = {}, { rtk, eligible, chain, launches, t3, guardFp } = {}) {
+function parseRollupWindow(query, now) {
   const days = query.get('days') === '30' ? 30 : 7;
   const since = query.get('since');
   const lastDay = dayOf(now), firstDay = since ? dayOf(Date.parse(since)) : dayOf(Date.parse(lastDay) - (days - 1) * 86400000);
@@ -215,13 +215,23 @@ export function rollupToolHealth(evals, failures, query = new URLSearchParams(),
   const team = query.get('team') || '';
   const selected = { model: query.get('model') || '', lane: query.get('lane') || '', role: query.get('role') || '', profile: query.get('profile') || '', team: TEAMS.includes(team) ? team : '', days };
   const matches = (r, withLane = true, withTeam = true) => (!selected.model || r.model === selected.model) && (!selected.role || r.role === selected.role) && (!selected.profile || r.profile === selected.profile) && (!withLane || !selected.lane || r.lane === selected.lane) && (!withTeam || !selected.team || r.team === selected.team);
+  return { firstDay, lastDay, windowDays, trendDays, trendFirst, since, selected, matches };
+}
+
+function selectEvalSessions(evals) {
   const sessions = new Map();
   for (const r of evals) {
     if (r.eval !== 'leg-trajectory' || typeof r.run_id !== 'string' || !['ok', 'partial', 'inconclusive'].includes(r.status)) continue;
     const prev = sessions.get(r.run_id);
     if (!prev || prev.status !== 'ok' || r.status === 'ok') sessions.set(r.run_id, r);
   }
-  const slots = new Map(), byAgent = new Map(), models = new Set(), roles = new Set(), profiles = new Set();
+  return sessions;
+}
+
+const validHealthRow = (h) => h && typeof h.tool === 'string' && num(h.calls) && num(h.failures) && num(h.errors) && num(h.denials) && typeof h.agent?.id === 'string';
+
+function buildSessionSlots(sessions, firstDay, lastDay, since) {
+  const slots = new Map(), byAgent = new Map();
   for (const [session, r] of sessions) {
     const ts = typeof r.meta?.started_ts === 'number' ? r.meta.started_ts : Date.parse(r.ts);
     const day = dayOf(ts);
@@ -238,16 +248,39 @@ export function rollupToolHealth(evals, failures, query = new URLSearchParams(),
         const agentKey = `${session}\0${agent}`, cohorts = byAgent.get(agentKey) || [];
         cohorts.push(slot); byAgent.set(agentKey, cohorts);
       }
-      const slot = slots.get(key); models.add(slot.model); roles.add(slot.role); profiles.add(slot.profile); return slot;
+      return slots.get(key);
     };
     if (!health.length) addSlot('main', r.model);
     for (const h of health) {
-      if (!h || typeof h.tool !== 'string' || !num(h.calls) || !num(h.failures) || !num(h.errors) || !num(h.denials) || typeof h.agent?.id !== 'string') continue;
+      if (!validHealthRow(h)) continue;
       const slot = addSlot(h.agent.id, h.agent.model || (h.agent.id === 'main' ? r.model : null), h.day || day, profileOf(h.profile, r.meta?.profile, r.config?.profile));
       const blocked = h.classes && num(h.classes['blocked/-']) ? Math.min(h.classes['blocked/-'], h.failures) : 0;
       if (slot) slot.tools.set(h.tool, { ...h, failures: h.failures - blocked, blocked });
     }
   }
+  return { slots, byAgent };
+}
+
+function addFailureToSlots(r, candidates, firstId) {
+  const inClass = (h) => num(h?.classes?.[r.class]) ? h.classes[r.class] : 0;
+  for (const slot of [...candidates].sort((a, b) => a.day.localeCompare(b.day))) {
+    const health = [...slot.tools.values()];
+    const count = slot.known && health.every((h) => h.classes && typeof h.classes === 'object')
+      ? health.reduce((n, h) => n + inClass(h), 0) : r.count;
+    if (!count) continue;
+    const denied = r.failure === 'denied' ? health.flatMap((h) => h.denied_calls ?? []).filter((c) => c?.[1] === r.class).map((c) => c[0]) : [];
+    const ids = denied.length ? denied : (Array.isArray(r.tool_call_ids) ? r.tool_call_ids : []).slice(firstId, firstId + count);
+    firstId += count;
+    slot.failures.push({ ...r, count, ids: ids.filter((id) => typeof id === 'string'), byCall: denied.length > 0 });
+    const tool = inferredTool(r.class), h = slot.tools.get(tool);
+    if (!slot.known && tool) {
+      if (h) { h.failures += count; if (r.failure === 'error' || r.failure === 'suite') h.errors += count; if (r.failure === 'denied') h.denials += count; }
+      else slot.tools.set(tool, { tool, calls: null, failures: count, errors: r.failure === 'error' || r.failure === 'suite' ? count : 0, denials: r.failure === 'denied' ? count : 0, legacy: true });
+    }
+  }
+}
+
+function attachFailures(sessions, failures, firstDay, slots, byAgent) {
   const paired = new Map([...sessions].filter(([, r]) => Array.isArray(r.meta?.tool_failures)).map(([id, r]) => [id, r.meta.tool_failures]));
   const failureRows = [...failures.filter((r) => !(r && paired.has(r.session))),
     ...[...paired].flatMap(([session, list]) => list.filter((f) => f && typeof f === 'object').map((f) => ({ ...f, session })))];
@@ -262,123 +295,125 @@ export function rollupToolHealth(evals, failures, query = new URLSearchParams(),
       const main = byAgent.get(`${r.session}\0main`)?.[0];
       if (main && !main.known) {
         const slot = { ...main, agent: r.agent.id, model: r.agent.model || 'unknown', known: false, tools: new Map(), failures: [] };
-        models.add(slot.model); profiles.add(slot.profile); slots.set(`${r.session}\0${r.agent.id}\0${slot.day}`, slot); candidates = [slot]; byAgent.set(`${r.session}\0${r.agent.id}`, candidates);
+        slots.set(`${r.session}\0${r.agent.id}\0${slot.day}`, slot); candidates = [slot]; byAgent.set(`${r.session}\0${r.agent.id}`, candidates);
       }
     }
     const inClass = (h) => num(h?.classes?.[r.class]) ? h.classes[r.class] : 0;
-    let firstId = (sessions.get(r.session)?.meta?.tool_health ?? []).filter((h) => h?.agent?.id === r.agent.id && h.day < firstDay).reduce((n, h) => n + inClass(h), 0);
-    for (const slot of [...candidates].sort((a, b) => a.day.localeCompare(b.day))) {
-      const health = [...slot.tools.values()];
-      const count = slot.known && health.every((h) => h.classes && typeof h.classes === 'object')
-        ? health.reduce((n, h) => n + inClass(h), 0) : r.count;
-      if (!count) continue;
-      const denied = r.failure === 'denied' ? health.flatMap((h) => h.denied_calls ?? []).filter((c) => c?.[1] === r.class).map((c) => c[0]) : [];
-      const ids = denied.length ? denied : (Array.isArray(r.tool_call_ids) ? r.tool_call_ids : []).slice(firstId, firstId + count);
-      firstId += count;
-      slot.failures.push({ ...r, count, ids: ids.filter((id) => typeof id === 'string'), byCall: denied.length > 0 });
-      const tool = inferredTool(r.class), h = slot.tools.get(tool);
-      if (!slot.known && tool) {
-        if (h) { h.failures += count; if (r.failure === 'error' || r.failure === 'suite') h.errors += count; if (r.failure === 'denied') h.denials += count; }
-        else slot.tools.set(tool, { tool, calls: null, failures: count, errors: r.failure === 'error' || r.failure === 'suite' ? count : 0, denials: r.failure === 'denied' ? count : 0, legacy: true });
-      }
+    const firstId = (sessions.get(r.session)?.meta?.tool_health ?? []).filter((h) => h?.agent?.id === r.agent.id && h.day < firstDay).reduce((n, h) => n + inClass(h), 0);
+    addFailureToSlots(r, candidates, firstId);
+  }
+}
+
+const blank = () => ({ calls: 0, failures: 0, errors: 0, denials: 0, copied: 0, copied_errors: 0, blocked: 0, recovered: 0, known: 0, outcomes: zeroOutcomes(), outcome_gaps: 0, sessions: new Set(), classes: new Map(), class_copies: new Map(), ids: new Set() });
+const finish = ({ outcome_gaps, class_copies, ...r }) => ({ ...r, outcomes: outcome_gaps ? null : r.outcomes, rate: rate(r.failures + r.copied, r.calls), error_rate: rate(r.errors + r.copied_errors, r.calls), recovery_rate: rate(r.recovered, r.known), retry_known: r.known, retry_changed_or_stopped: r.recovered, sessions: [...r.sessions], classes: [...r.classes].filter(([, count]) => count).sort((a, b) => b[1] - a[1]).map(([className, count]) => ({ class: className, count, copied: class_copies.get(className) || 0 })), tool_call_ids: [...r.ids].slice(0, 20) });
+const sumCalls = (a, b) => a === null || b === null ? null : a + b;
+
+function dedupeSlotFailures(s, holder, class_counts) {
+  return s.failures.map((f) => {
+    const dup = new Set();
+    for (const id of f.class === 'blocked/-' ? [] : new Set(f.ids)) {
+      const key = `${f.class}\0${id}`;
+      if (!holder.has(key)) holder.set(key, s.session);
+      else if (holder.get(key) !== s.session) dup.add(id);
+    }
+    const copies = Math.min(dup.size, f.count);
+    if (f.count > copies) class_counts[f.class] = (class_counts[f.class] || 0) + f.count - copies;
+    return { ...f, count: f.count - copies, booked: f.count, copies, left: copies, dup };
+  });
+}
+
+function applySlotToolFailures(h, failed, t, d) {
+  for (const f of failed) {
+    const booked = h.classes ? h.classes[f.class] : inferredTool(f.class) === h.tool ? f.booked : 0;
+    if (!num(booked) || booked === 0) continue;
+    const own = f.byCall && Array.isArray(h.denied_calls) ? h.denied_calls.filter((c) => c?.[1] === f.class && f.dup.has(c[0])).length : booked;
+    const cut = Math.min(f.left, booked, own), count = booked - cut;
+    f.left -= cut;
+    for (const target of [t, d]) {
+      target.failures -= cut; target.copied += cut;
+      if (f.failure === 'error' || f.failure === 'suite') { target.errors -= cut; target.copied_errors += cut; }
+      if (f.failure === 'denied') target.denials -= cut;
+      target.classes.set(f.class, (target.classes.get(f.class) || 0) + count);
+      target.class_copies.set(f.class, (target.class_copies.get(f.class) || 0) + cut);
+      for (const id of f.tool_call_ids || []) if (typeof id === 'string') target.ids.add(id);
+      if (typeof f.recovered === 'boolean') { target.known += count; if (f.recovered) target.recovered += count; }
     }
   }
-  const blank = () => ({ calls: 0, failures: 0, errors: 0, denials: 0, copied: 0, copied_errors: 0, blocked: 0, recovered: 0, known: 0, outcomes: zeroOutcomes(), outcome_gaps: 0, sessions: new Set(), classes: new Map(), class_copies: new Map(), ids: new Set() });
-  const finish = ({ outcome_gaps, class_copies, ...r }) => ({ ...r, outcomes: outcome_gaps ? null : r.outcomes, rate: rate(r.failures + r.copied, r.calls), error_rate: rate(r.errors + r.copied_errors, r.calls), recovery_rate: rate(r.recovered, r.known), retry_known: r.known, retry_changed_or_stopped: r.recovered, sessions: [...r.sessions], classes: [...r.classes].filter(([, count]) => count).sort((a, b) => b[1] - a[1]).map(([className, count]) => ({ class: className, count, copied: class_copies.get(className) || 0 })), tool_call_ids: [...r.ids].slice(0, 20) });
-  const sumCalls = (a, b) => a === null || b === null ? null : a + b;
-  function aggregate(list) {
-    const tools = new Map(), daily = new Map(), hooks = new Map(), dailyHooks = new Map(), bashByGroup = new Map();
-    let bashCalls = 0, totalCalls = 0;
-    const holder = new Map(), class_counts = Object.create(null);
-    for (const s of list) {
-      const failed = s.failures.map((f) => {
-        const dup = new Set();
-        for (const id of f.class === 'blocked/-' ? [] : new Set(f.ids)) {
-          const key = `${f.class}\0${id}`;
-          if (!holder.has(key)) holder.set(key, s.session);
-          else if (holder.get(key) !== s.session) dup.add(id);
-        }
-        const copies = Math.min(dup.size, f.count);
-        if (f.count > copies) class_counts[f.class] = (class_counts[f.class] || 0) + f.count - copies;
-        return { ...f, count: f.count - copies, booked: f.count, copies, left: copies, dup };
-      });
-      const group = `${s.day}\0${s.model}\0${s.lane}\0${s.role}`;
-      const bash = s.tools.get('Bash'), calls = s.known && !s.incomplete ? bash ? bash.calls : 0 : null;
-      bashCalls = sumCalls(bashCalls, calls);
-      bashByGroup.set(group, sumCalls(bashByGroup.has(group) ? bashByGroup.get(group) : 0, calls));
-      for (const h of s.tools.values()) {
-        totalCalls = sumCalls(totalCalls, h.calls);
-        const key = `${s.day}\0${s.model}\0${s.lane}\0${s.role}\0${h.tool}`;
-        const t = tools.get(h.tool) || { ...blank(), tool: h.tool, timing_raw: { single: [], batched: [], missing: 0, unknown_calls: 0, capped: false } };
-        addTiming(t.timing_raw, h);
-        const d = daily.get(key) || { ...blank(), tool: h.tool, day: s.day, model: s.model, lane: s.lane, role: s.role };
-        for (const target of [t, d]) {
-          target.calls = sumCalls(target.calls, h.calls); target.failures += h.failures; target.errors += h.errors; target.denials += h.denials; target.blocked += h.blocked ?? 0; target.sessions.add(s.session);
-          if (validOutcomes(h.outcomes, h.calls)) for (const k of OUTCOMES) target.outcomes[k] += h.outcomes[k]; else target.outcome_gaps++;
-        }
-        for (const f of failed) {
-          const booked = h.classes ? h.classes[f.class] : inferredTool(f.class) === h.tool ? f.booked : 0;
-          if (!num(booked) || booked === 0) continue;
-          const own = f.byCall && Array.isArray(h.denied_calls) ? h.denied_calls.filter((c) => c?.[1] === f.class && f.dup.has(c[0])).length : booked;
-          const cut = Math.min(f.left, booked, own), count = booked - cut;
-          f.left -= cut;
-          for (const target of [t, d]) {
-            target.failures -= cut; target.copied += cut;
-            if (f.failure === 'error' || f.failure === 'suite') { target.errors -= cut; target.copied_errors += cut; }
-            if (f.failure === 'denied') target.denials -= cut;
-            target.classes.set(f.class, (target.classes.get(f.class) || 0) + count);
-            target.class_copies.set(f.class, (target.class_copies.get(f.class) || 0) + cut);
-            for (const id of f.tool_call_ids || []) if (typeof id === 'string') target.ids.add(id);
-            if (typeof f.recovered === 'boolean') { target.known += count; if (f.recovered) target.recovered += count; }
-          }
-        }
-        tools.set(h.tool, t); daily.set(key, d);
-      }
-      for (const f of failed) {
-        if (f.failure !== 'denied') continue;
-        const h = hooks.get(f.class) || { ...blank(), class: f.class, refusals: [] };
-        const key = `${group}\0${f.class}`;
-        const d = dailyHooks.get(key) || { ...blank(), class: f.class, day: s.day, model: s.model, lane: s.lane, role: s.role, group };
-        for (const target of [h, d]) {
-          target.failures += f.count; target.copied += f.copies; target.sessions.add(s.session);
-          for (const id of f.tool_call_ids || []) if (typeof id === 'string') target.ids.add(id);
-          if (typeof f.recovered === 'boolean') { target.known += f.count; if (f.recovered) target.recovered += f.count; }
-        }
-        const dc = [...s.tools.values()].filter((t) => Array.isArray(t.denied_calls));
-        const ids = dc.length ? [...new Set(dc.flatMap((t) => t.denied_calls.filter((c) => Array.isArray(c) && typeof c[0] === 'string' && c[1] === f.class).map((c) => c[0])))]
-          : Array.isArray(f.tool_call_ids) ? f.tool_call_ids : [];
-        if (f.count) h.refusals.push({ count: f.count, ids: ids.filter((id) => (holder.get(`${f.class}\0${id}`) ?? s.session) === s.session), session: s.session, first: f.first_ts, last: f.last_ts });
-        hooks.set(f.class, h); dailyHooks.set(key, d);
-      }
-    }
-    if (list.some((s) => !s.known || s.incomplete)) {
-      for (const t of tools.values()) t.calls = null;
-      bashCalls = null; totalCalls = null;
-    }
-    const dailyByGroup = new Map();
-    for (const d of daily.values()) {
-      const group = `${d.day}\0${d.model}\0${d.lane}\0${d.role}`, rows = dailyByGroup.get(group);
-      if (rows) rows.push(d); else dailyByGroup.set(group, [d]);
-    }
-    const unknownGroups = new Set(list.filter((s) => !s.known || s.incomplete).map((s) => `${s.day}\0${s.model}\0${s.lane}\0${s.role}`));
-    for (const d of daily.values()) if (unknownGroups.has(`${d.day}\0${d.model}\0${d.lane}\0${d.role}`)) d.calls = null;
-    const withEligible = (h, rows, complete) => {
-      const by = {};
-      for (const t of rows) { const n = t.classes.get(h.class); if (n) by[t.tool] = n; }
-      const e = h.class.startsWith('denied/') ? eligibleCalls(eligible, h.class.slice(7), rows.map((t) => [t.tool, t.calls]), complete) : null;
-      const outside = e ? h.failures - Object.entries(by).reduce((n, [tool, v]) => n + (Object.hasOwn(e.by, matcherTool(tool)) ? v : 0), 0) : null;
-      return { ...h, by_tool: by, unattributed: h.failures - Object.values(by).reduce((n, v) => n + v, 0), eligible_calls: e ? e.calls : null, eligible_by_tool: e ? e.by : null, outside_eligible: outside, eligible_rate: e && outside === 0 ? rate(h.failures + h.copied, e.calls) : null };
-    };
-    const allKnown = !list.some((s) => !s.known || s.incomplete);
-    return { tools: [...tools.values()].map(finish).map(({ timing_raw, ...t }) => ({ ...t, timing: timingOf(timing_raw) })), daily: [...daily.values()].map(finish),
-      hooks: [...hooks.values()].map((h) => finish(withEligible({ ...h, calls: bashCalls }, [...tools.values()], allKnown))),
-      daily_hooks: [...dailyHooks.values()].map(({ group, ...h }) => finish(withEligible({ ...h, calls: bashByGroup.get(group) }, dailyByGroup.get(group) ?? [], !unknownGroups.has(group)))), totalCalls, class_counts };
+}
+
+function addSlotTool(s, h, failed, tools, daily) {
+  const key = `${s.day}\0${s.model}\0${s.lane}\0${s.role}\0${h.tool}`;
+  const t = tools.get(h.tool) || { ...blank(), tool: h.tool, timing_raw: { single: [], batched: [], missing: 0, unknown_calls: 0, capped: false } };
+  addTiming(t.timing_raw, h);
+  const d = daily.get(key) || { ...blank(), tool: h.tool, day: s.day, model: s.model, lane: s.lane, role: s.role };
+  for (const target of [t, d]) {
+    target.calls = sumCalls(target.calls, h.calls); target.failures += h.failures; target.errors += h.errors; target.denials += h.denials; target.blocked += h.blocked ?? 0; target.sessions.add(s.session);
+    if (validOutcomes(h.outcomes, h.calls)) for (const k of OUTCOMES) target.outcomes[k] += h.outcomes[k]; else target.outcome_gaps++;
   }
-  const everySlot = [...slots.values()];
-  const usable = everySlot.some((s) => s.known) ? everySlot.filter((s) => s.known) : everySlot;
-  const all = usable.filter((s) => matches(s, false));
-  const filtered = all.filter((s) => matches(s));
-  const result = aggregate(filtered);
+  applySlotToolFailures(h, failed, t, d);
+  tools.set(h.tool, t); daily.set(key, d);
+}
+
+function withEligible(eligible, h, rows, complete) {
+  const by = {};
+  for (const t of rows) { const n = t.classes.get(h.class); if (n) by[t.tool] = n; }
+  const e = h.class.startsWith('denied/') ? eligibleCalls(eligible, h.class.slice(7), rows.map((t) => [t.tool, t.calls]), complete) : null;
+  const outside = e ? h.failures - Object.entries(by).reduce((n, [tool, v]) => n + (Object.hasOwn(e.by, matcherTool(tool)) ? v : 0), 0) : null;
+  return { ...h, by_tool: by, unattributed: h.failures - Object.values(by).reduce((n, v) => n + v, 0), eligible_calls: e ? e.calls : null, eligible_by_tool: e ? e.by : null, outside_eligible: outside, eligible_rate: e && outside === 0 ? rate(h.failures + h.copied, e.calls) : null };
+}
+
+function aggregate(list, eligible) {
+  const tools = new Map(), daily = new Map(), hooks = new Map(), dailyHooks = new Map(), bashByGroup = new Map();
+  let bashCalls = 0, totalCalls = 0;
+  const holder = new Map(), class_counts = Object.create(null);
+  const addSlotHooks = (s, group, failed) => {
+    for (const f of failed) {
+      if (f.failure !== 'denied') continue;
+      const h = hooks.get(f.class) || { ...blank(), class: f.class, refusals: [] };
+      const key = `${group}\0${f.class}`;
+      const d = dailyHooks.get(key) || { ...blank(), class: f.class, day: s.day, model: s.model, lane: s.lane, role: s.role, group };
+      for (const target of [h, d]) {
+        target.failures += f.count; target.copied += f.copies; target.sessions.add(s.session);
+        for (const id of f.tool_call_ids || []) if (typeof id === 'string') target.ids.add(id);
+        if (typeof f.recovered === 'boolean') { target.known += f.count; if (f.recovered) target.recovered += f.count; }
+      }
+      const dc = [...s.tools.values()].filter((t) => Array.isArray(t.denied_calls));
+      const ids = dc.length ? [...new Set(dc.flatMap((t) => t.denied_calls.filter((c) => Array.isArray(c) && typeof c[0] === 'string' && c[1] === f.class).map((c) => c[0])))]
+        : Array.isArray(f.tool_call_ids) ? f.tool_call_ids : [];
+      if (f.count) h.refusals.push({ count: f.count, ids: ids.filter((id) => (holder.get(`${f.class}\0${id}`) ?? s.session) === s.session), session: s.session, first: f.first_ts, last: f.last_ts });
+      hooks.set(f.class, h); dailyHooks.set(key, d);
+    }
+  };
+  for (const s of list) {
+    const failed = dedupeSlotFailures(s, holder, class_counts);
+    const group = `${s.day}\0${s.model}\0${s.lane}\0${s.role}`;
+    const bash = s.tools.get('Bash'), calls = s.known && !s.incomplete ? bash ? bash.calls : 0 : null;
+    bashCalls = sumCalls(bashCalls, calls);
+    bashByGroup.set(group, sumCalls(bashByGroup.has(group) ? bashByGroup.get(group) : 0, calls));
+    for (const h of s.tools.values()) {
+      totalCalls = sumCalls(totalCalls, h.calls);
+      addSlotTool(s, h, failed, tools, daily);
+    }
+    addSlotHooks(s, group, failed);
+  }
+  const allKnown = !list.some((s) => !s.known || s.incomplete);
+  if (!allKnown) {
+    for (const t of tools.values()) t.calls = null;
+    bashCalls = null; totalCalls = null;
+  }
+  const dailyByGroup = new Map();
+  for (const d of daily.values()) {
+    const group = `${d.day}\0${d.model}\0${d.lane}\0${d.role}`, rows = dailyByGroup.get(group);
+    if (rows) rows.push(d); else dailyByGroup.set(group, [d]);
+  }
+  const unknownGroups = new Set(list.filter((s) => !s.known || s.incomplete).map((s) => `${s.day}\0${s.model}\0${s.lane}\0${s.role}`));
+  for (const d of daily.values()) if (unknownGroups.has(`${d.day}\0${d.model}\0${d.lane}\0${d.role}`)) d.calls = null;
+  return { tools: [...tools.values()].map(finish).map(({ timing_raw, ...t }) => ({ ...t, timing: timingOf(timing_raw) })), daily: [...daily.values()].map(finish),
+    hooks: [...hooks.values()].map((h) => finish(withEligible(eligible, { ...h, calls: bashCalls }, [...tools.values()], allKnown))),
+    daily_hooks: [...dailyHooks.values()].map(({ group, ...h }) => finish(withEligible(eligible, { ...h, calls: bashByGroup.get(group) }, dailyByGroup.get(group) ?? [], !unknownGroups.has(group)))), totalCalls, class_counts };
+}
+
+function addToolTrends(result, trendFirst, trendDays) {
   const dailyByTool = new Map();
   for (const d of result.daily) {
     const key = `${d.tool}\0${d.day}`, rows = dailyByTool.get(key);
@@ -393,13 +428,16 @@ export function rollupToolHealth(evals, failures, query = new URLSearchParams(),
       return { day, calls, failures, copied, rate: value, x: i * 118 / trendDays, height: value === null ? null : Math.min(26, value * 26) };
     });
   }
+}
+
+function laneComparison(all, eligible) {
   const comparison = new Map();
   const compare = (metric, key, lane, value) => {
     const id = `${metric}\0${key}`, row = comparison.get(id) || { metric, key, values: {}, delta: {} };
     row.values[lane] = value; comparison.set(id, row);
   };
   for (const lane of LANES) {
-    const a = aggregate(all.filter((s) => s.lane === lane));
+    const a = aggregate(all.filter((s) => s.lane === lane), eligible);
     for (const t of a.tools) {
       compare('calls_per_100', t.tool, lane, rate(t.calls, a.totalCalls) === null ? null : 100 * rate(t.calls, a.totalCalls));
       compare('error_rate', t.tool, lane, t.error_rate); compare('recovery_rate', t.tool, lane, t.recovery_rate);
@@ -407,6 +445,10 @@ export function rollupToolHealth(evals, failures, query = new URLSearchParams(),
     for (const h of a.hooks) compare('denial_rate', h.class, lane, h.rate);
   }
   for (const r of comparison.values()) for (const lane of LANES) r.delta[lane] = typeof r.values.native === 'number' && typeof r.values[lane] === 'number' ? r.values[lane] - r.values.native : null;
+  return [...comparison.values()];
+}
+
+function computeClassRates(result) {
   const class_rates = new Map(result.hooks.map((h) => [h.class, h.rate]));
   for (const t of result.tools) for (const c of t.classes) {
     if (c.class.startsWith('denied/')) continue;
@@ -416,8 +458,12 @@ export function rollupToolHealth(evals, failures, query = new URLSearchParams(),
     const n = related.reduce((n, r) => { const x = r.classes.find((y) => y.class === c.class); return n + (x ? x.count + x.copied : 0); }, 0);
     class_rates.set(c.class, rate(n, calls));
   }
-  const byProfile = [...new Set(filtered.map((s) => s.profile))].sort().map((profile) => {
-    const list = filtered.filter((s) => s.profile === profile), a = aggregate(list), costs = listing[profile] || {};
+  return Object.fromEntries(class_rates);
+}
+
+function rollupProfiles(filtered, everySlot, matches, listing, eligible) {
+  return [...new Set(filtered.map((s) => s.profile))].sort().map((profile) => {
+    const list = filtered.filter((s) => s.profile === profile), a = aggregate(list, eligible), costs = listing[profile] || {};
     const unknown = list.some((s) => !s.known || s.incomplete) || everySlot.some((s) => !s.known && s.profile === profile && matches(s)), seen = new Set(a.tools.map((t) => t.tool));
     const cost = (tool) => num(costs[tool]) ? costs[tool] : null;
     const verdict = (calls, tokens) => calls === 0 && tokens > 0 ? 'drop-candidate' : 'keep';
@@ -428,35 +474,37 @@ export function rollupToolHealth(evals, failures, query = new URLSearchParams(),
       })];
     return { profile, sessions: new Set(list.map((s) => s.session)).size, tools };
   });
-  const drop_candidates = byProfile.flatMap((p) => p.tools.filter((t) => t.verdict === 'drop-candidate')
-    .map((t) => ({ profile: p.profile, tool: t.tool, listing_tokens: t.listing_tokens, calls: t.calls, window_days: windowDays, sessions: p.sessions })));
+}
+
+function rollupTeamsAndCrossTab(usable, filtered, matches, eligible) {
   const teamSlots = usable.filter((s) => matches(s, true, false));
   const teams = TEAMS.filter((t) => teamSlots.some((s) => s.team === t)).map((t) => {
-    const list = teamSlots.filter((s) => s.team === t), a = aggregate(list);
+    const list = teamSlots.filter((s) => s.team === t), a = aggregate(list, eligible);
     return { team: t, sessions: new Set(list.map((s) => s.session)).size, calls: a.totalCalls, failures: a.tools.reduce((n, x) => n + x.failures, 0) };
   });
   const cellKey = (s) => `${s.team}\0${s.lane}\0${s.profile}`;
   const cross_tab = [...new Set(filtered.map(cellKey))].sort().map((key) => {
-    const list = filtered.filter((s) => cellKey(s) === key), a = aggregate(list);
+    const list = filtered.filter((s) => cellKey(s) === key), a = aggregate(list, eligible);
     return { team: list[0].team, lane: list[0].lane, profile: list[0].profile, sessions: new Set(list.map((s) => s.session)).size,
       calls: a.totalCalls, failures: a.tools.reduce((n, x) => n + x.failures, 0), denials: a.tools.reduce((n, x) => n + x.denials, 0) };
   });
+  return { teams, cross_tab };
+}
+
+function computeAttribution(filtered) {
   const callsOf = (list) => list.reduce((n, s) => n + [...s.tools.values()].reduce((m, h) => m + (num(h.calls) ? h.calls : 0), 0), 0);
   const totalCalls = callsOf(filtered), noLane = filtered.filter((s) => s.lane === 'unknown'), noProfile = filtered.filter((s) => s.profile === 'unknown');
   const remainder = [...new Set(noLane.map((s) => s.gap || 'not-restamped'))].sort().map((kind) => {
     const list = noLane.filter((s) => (s.gap || 'not-restamped') === kind);
     return { kind, sessions: new Set(list.map((s) => s.session)).size, calls: callsOf(list) };
   }).sort((a, b) => b.calls - a.calls || a.kind.localeCompare(b.kind));
-  const attribution = { calls: totalCalls, lane_unknown_calls: callsOf(noLane), lane_unknown_share: rate(callsOf(noLane), totalCalls),
+  return { calls: totalCalls, lane_unknown_calls: callsOf(noLane), lane_unknown_share: rate(callsOf(noLane), totalCalls),
     profile_unknown_calls: callsOf(noProfile), profile_unknown_share: rate(callsOf(noProfile), totalCalls),
     role_unknown_sessions: new Set(filtered.filter((s) => s.team === 'unknown').map((s) => s.session)).size,
     lane_unknown_sessions: new Set(noLane.map((s) => s.session)).size, sessions: new Set(filtered.map((s) => s.session)).size, remainder };
-  const refused = new Map(result.hooks.filter((h) => h.class.startsWith('denied/')).map((h) => [memberOfGuardClass(h.class), h.refusals]));
-  const chainOut = rollupChain(chain, { firstDay, lastDay, refused });
-  let guard_fp = { state: 'not-read' };
-  if (typeof guardFp === 'function') { try { guard_fp = guardFp({ chain, firstDay, lastDay }); } catch { guard_fp = { state: 'error' }; } }
-  result.hooks = result.hooks.map(({ refusals, ...h }) => ({ ...h, reason_gap: chainOut.gaps?.[memberOfGuardClass(h.class)] ?? null }));
-  const { gaps, ...chainShown } = chainOut ?? {};
+}
+
+function computeOutcomeCoverage(filtered, tools) {
   const withPartition = new Set(), withoutPartition = new Set(), digestV = {};
   for (const s of filtered) {
     const ok = [...s.tools.values()].every((h) => validOutcomes(h.outcomes, h.calls));
@@ -466,11 +514,40 @@ export function rollupToolHealth(evals, failures, query = new URLSearchParams(),
   for (const s of filtered) if (!firstDefv.has(s.session)) firstDefv.set(s.session, s.defv);
   for (const v of firstDefv.values()) digestV[v] = (digestV[v] || 0) + 1;
   for (const id of withPartition) if (withoutPartition.has(id)) withPartition.delete(id);
-  const outcomesTotal = result.tools.length && result.tools.every((t) => t.outcomes)
-    ? Object.fromEntries(OUTCOMES.map((k) => [k, result.tools.reduce((n, t) => n + t.outcomes[k], 0)])) : null;
+  const outcomesTotal = tools.length && tools.every((t) => t.outcomes)
+    ? Object.fromEntries(OUTCOMES.map((k) => [k, tools.reduce((n, t) => n + t.outcomes[k], 0)])) : null;
   const outcome_coverage = { sessions: withPartition.size + withoutPartition.size, with_partition: withPartition.size, without_partition: withoutPartition.size,
     comparable: withoutPartition.size === 0 && Object.keys(digestV).length === 1 };
-  return { state: slots.size ? 'ok' : 'absent', ...result, outcomes: outcomesTotal, outcome_coverage, definitions: { digest_v: digestV }, eligible_fingerprint: eligibleFingerprint(eligible), window_days: windowDays, first_day: firstDay, last_day: lastDay, profiles: byProfile, drop_candidates, class_rates: Object.fromEntries(class_rates), comparison: [...comparison.values()], teams, cross_tab, attribution, bash: bashRollup(filtered, usable, rtk), coverage: coverageOf(everySlot.filter((s) => matches(s)), new Set(sessions.keys()), rtk, firstDay, lastDay, t3), chain: chainOut.state === 'not-read' ? chainOut : chainShown, guard_fp, launches_refused: rollupLaunches(launches, firstDay, lastDay), filters: { models: [...models].sort(), lanes: LANES, roles: [...roles].sort(), profiles: [...profiles].sort(), teams: TEAMS.filter((t) => everySlot.some((s) => s.team === t)) }, selected };
+  return { outcomesTotal, outcome_coverage, digestV };
+}
+
+export function rollupToolHealth(evals, failures, query = new URLSearchParams(), now = Date.now(), listing = {}, { rtk, eligible, chain, launches, t3, guardFp } = {}) {
+  const { firstDay, lastDay, windowDays, trendDays, trendFirst, since, selected, matches } = parseRollupWindow(query, now);
+  const sessions = selectEvalSessions(evals);
+  const { slots, byAgent } = buildSessionSlots(sessions, firstDay, lastDay, since);
+  attachFailures(sessions, failures, firstDay, slots, byAgent);
+  const everySlot = [...slots.values()];
+  const usable = everySlot.some((s) => s.known) ? everySlot.filter((s) => s.known) : everySlot;
+  const all = usable.filter((s) => matches(s, false));
+  const filtered = all.filter((s) => matches(s));
+  const result = aggregate(filtered, eligible);
+  addToolTrends(result, trendFirst, trendDays);
+  const comparison = laneComparison(all, eligible);
+  const class_rates = computeClassRates(result);
+  const byProfile = rollupProfiles(filtered, everySlot, matches, listing, eligible);
+  const drop_candidates = byProfile.flatMap((p) => p.tools.filter((t) => t.verdict === 'drop-candidate')
+    .map((t) => ({ profile: p.profile, tool: t.tool, listing_tokens: t.listing_tokens, calls: t.calls, window_days: windowDays, sessions: p.sessions })));
+  const { teams, cross_tab } = rollupTeamsAndCrossTab(usable, filtered, matches, eligible);
+  const attribution = computeAttribution(filtered);
+  const refused = new Map(result.hooks.filter((h) => h.class.startsWith('denied/')).map((h) => [memberOfGuardClass(h.class), h.refusals]));
+  const chainOut = rollupChain(chain, { firstDay, lastDay, refused });
+  let guard_fp = { state: 'not-read' };
+  if (typeof guardFp === 'function') { try { guard_fp = guardFp({ chain, firstDay, lastDay }); } catch { guard_fp = { state: 'error' }; } }
+  result.hooks = result.hooks.map(({ refusals, ...h }) => ({ ...h, reason_gap: chainOut.gaps?.[memberOfGuardClass(h.class)] ?? null }));
+  const { gaps, ...chainShown } = chainOut ?? {};
+  const { outcomesTotal, outcome_coverage, digestV } = computeOutcomeCoverage(filtered, result.tools);
+  const distinct = (fn) => [...new Set(everySlot.map(fn))].sort();
+  return { state: slots.size ? 'ok' : 'absent', ...result, outcomes: outcomesTotal, outcome_coverage, definitions: { digest_v: digestV }, eligible_fingerprint: eligibleFingerprint(eligible), window_days: windowDays, first_day: firstDay, last_day: lastDay, profiles: byProfile, drop_candidates, class_rates, comparison, teams, cross_tab, attribution, bash: bashRollup(filtered, usable, rtk), coverage: coverageOf(everySlot.filter((s) => matches(s)), new Set(sessions.keys()), rtk, firstDay, lastDay, t3), chain: chainOut.state === 'not-read' ? chainOut : chainShown, guard_fp, launches_refused: rollupLaunches(launches, firstDay, lastDay), filters: { models: distinct((s) => s.model), lanes: LANES, roles: distinct((s) => s.role), profiles: distinct((s) => s.profile), teams: TEAMS.filter((t) => everySlot.some((s) => s.team === t)) }, selected };
 }
 
 export const GUARD_FP_VERDICT = { minRefusals: 100, minJoined: 30, minReachedAnywayRate: 0.4, minNoWriteVerbRate: 0.4 };
@@ -516,30 +593,38 @@ function readReactions(file, denies) {
   const sweep = (final) => {
     open = open.filter((w) => { const r = settle(w, denies, results, final); if (r) settled.set(w.call.id, r); return !r; });
   };
+  const recordUsage = (m) => {
+    const mid = m.id;
+    if (mid && !at.has(mid)) {
+      const u = m.usage ?? {};
+      at.set(mid, fresh.length);
+      fresh.push((u.input_tokens || 0) + (u.cache_creation_input_tokens || 0) + (u.output_tokens || 0)); cacheRead.push(u.cache_read_input_tokens || 0);
+    }
+    return mid;
+  };
+  const recordToolUses = (c, mid) => {
+    if (!Array.isArray(c)) return;
+    for (const b of c) if (b?.type === 'tool_use' && typeof b.id === 'string') {
+      const starts = denies.has(b.id) && !seen.has(b.id);
+      if (!starts && !open.length) continue;
+      const call = { id: b.id, name: b.name, text: callText(b.input), mid };
+      for (const w of open) if (w.next.length < REACTION_WINDOW) w.next.push(call);
+      if (starts) { seen.add(b.id); open.push({ call, next: [] }); }
+    }
+  };
+  const recordToolResults = (c) => {
+    if (!Array.isArray(c)) return;
+    for (const b of c) if (b?.type === 'tool_result') {
+      const body = typeof b.content === 'string' ? b.content : JSON.stringify(b.content ?? '');
+      results.set(b.tool_use_id, RESULTS[(b.is_error ? 1 : 0) + (HOOK_TEXT.test(body.slice(0, 600)) ? 2 : 0)]);
+    }
+  };
   eachLine(file, (line) => {
     if (!line.includes('"tool_use"') && !line.includes('"tool_result"') && !line.includes('"usage"')) return;
     const e = parseRow(line), m = e?.message ?? {}, c = m.content;
     if (!e) return;
-    if (e.type === 'assistant') {
-      const mid = m.id;
-      if (mid && !at.has(mid)) {
-        const u = m.usage ?? {};
-        at.set(mid, fresh.length);
-        fresh.push((u.input_tokens || 0) + (u.cache_creation_input_tokens || 0) + (u.output_tokens || 0)); cacheRead.push(u.cache_read_input_tokens || 0);
-      }
-      if (Array.isArray(c)) for (const b of c) if (b?.type === 'tool_use' && typeof b.id === 'string') {
-        const starts = denies.has(b.id) && !seen.has(b.id);
-        if (!starts && !open.length) continue;
-        const call = { id: b.id, name: b.name, text: callText(b.input), mid };
-        for (const w of open) if (w.next.length < REACTION_WINDOW) w.next.push(call);
-        if (starts) { seen.add(b.id); open.push({ call, next: [] }); }
-      }
-    } else if (Array.isArray(c)) {
-      for (const b of c) if (b?.type === 'tool_result') {
-        const body = typeof b.content === 'string' ? b.content : JSON.stringify(b.content ?? '');
-        results.set(b.tool_use_id, RESULTS[(b.is_error ? 1 : 0) + (HOOK_TEXT.test(body.slice(0, 600)) ? 2 : 0)]);
-      }
-    }
+    if (e.type === 'assistant') recordToolUses(c, recordUsage(m));
+    else recordToolResults(c);
     if (open.length) sweep(false);
   });
   sweep(true);

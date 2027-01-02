@@ -304,7 +304,7 @@ expect "live: a newline filename under /scripts/ resolves to that rule's owner -
 
 echo "== part 3: workflow static assertions =="
 
-OWNER_IF="    if: github.event.pull_request.user.login != 'yotamleo'"
+OWNER_IF="    if: github.event_name != 'merge_group' && github.event.pull_request.user.login != 'yotamleo'"
 wf_violations() {
   local f="$1" s
   s="$TMP/stripped.yml"
@@ -337,6 +337,8 @@ wf_violations() {
 
   grep -qE '^  pull_request:' "$s" || echo "no pull_request trigger"
   grep -qE '^  pull_request_review:' "$s" || echo "no pull_request_review trigger"
+  grep -qE '^  merge_group:' "$s" || echo "no merge_group trigger"
+  grep -qE '^[[:space:]]*group:.*github\.sha' "$s" || echo "two merge queue entries share one concurrency group"
   grep -qE 'types: *\[opened, synchronize, reopened, ready_for_review, edited\]' "$s" || echo "pull_request types wrong"
   grep -qE 'types: *\[submitted, dismissed, edited\]' "$s" || echo "pull_request_review types wrong"
   grep -qE 'HTTP 404|default_branch|DEFAULT_BRANCH|BASE_REF|bootstrap|present=|steps\.fetch\.outputs' "$s" && echo "has a 404/bootstrap exemption branch"
@@ -354,7 +356,7 @@ wf_violations() {
 
 group_for() {
   sed -n 's/^[[:space:]]*group:[[:space:]]*//p' "$1" \
-    | sed -e "s/\${{ github.event_name }}/$2/g" -e "s/\${{ github.event.pull_request.number }}/$3/g"
+    | sed -e "s/\${{ github.event_name }}/$2/g" -e "s/\${{ github.event.pull_request.number || github.sha }}/$3/g"
 }
 
 FIX_RUNS="$HERE/fixtures/codeowner-gate-3194-runs.json"
@@ -391,16 +393,18 @@ on:
     types: [opened, synchronize, reopened, ready_for_review, edited]
   pull_request_review:
     types: [submitted, dismissed, edited]
+  merge_group:
+    types: [checks_requested]
 permissions:
   contents: read
   pull-requests: read
 concurrency:
-  group: codeowner-review-gate-${{ github.event_name }}-${{ github.event.pull_request.number }}
+  group: codeowner-review-gate-${{ github.event_name }}-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: false
 jobs:
   gate:
     name: codeowner-review-gate
-    if: github.event.pull_request.user.login != 'yotamleo'
+    if: github.event_name != 'merge_group' && github.event.pull_request.user.login != 'yotamleo'
     runs-on: ubuntu-latest
     steps:
       - name: Fetch
@@ -431,6 +435,9 @@ mutate "expression in a run block"   "interpolated in run" 's|echo "\$BASE_SHA"|
 mutate "expression in a one-line run" "interpolated in run" 's|^        run: \|$|        run: echo ${{ github.head_ref }}|'
 mutate "a wrong job name"            "job name"            's/^    name: codeowner-review-gate$/    name: gate/'
 mutate "a missing review trigger"    "pull_request_review" 's/^  pull_request_review:/  issue_comment:/'
+mutate "a missing merge queue trigger" "no merge_group trigger" '/^  merge_group:/d'
+mutate "one group for all queue entries" "share one concurrency group" 's/ || github.sha//'
+mutate "a gate that runs in the merge queue" "job-level if" "s/github.event_name != 'merge_group' && //"
 mutate "a dropped edited trigger"    "pull_request types"  '/ready_for_review/s/, edited\]$/]/'
 mutate "a 404 bootstrap branch"      "404/bootstrap"       's|^    steps:|    steps:\n      - run: grep -q "HTTP 404" err|'
 mutate "cancel-in-progress restored" "has cancel-in-progress" 's/cancel-in-progress: false/cancel-in-progress: true/'
@@ -440,7 +447,7 @@ mutate "event_name dropped from the group" "not keyed on github.event_name" 's/-
 mutate "queue: max restored"        "has queue:"          's/^  cancel-in-progress: false/  cancel-in-progress: false\n  queue: max/'
 mutate "a job-level if: skip"        "job-level if"        's/^    name: codeowner-review-gate$/    name: codeowner-review-gate\n    if: github.event.action != '"'"'edited'"'"'/'
 mutate "a widened owner skip"        "job-level if"        "s/!= 'yotamleo'\$/!= 'yotamleo11-test'/"
-mutate "a dropped owner skip"        "owner-only job-level if: is missing" '/^    if: github.event.pull_request.user.login/d'
+mutate "a dropped owner skip"        "owner-only job-level if: is missing" '/^    if: .*pull_request.user.login/d'
 # shellcheck disable=SC2016  # the literal $BASE_REF text must reach sed
 mutate "a default-branch exemption" "404/bootstrap"       's|^    steps:|    steps:\n      - run: test "$BASE_REF" = "$DEFAULT_BRANCH"|'
 mutate "a step gated on the fetch"   "404/bootstrap"       's|^    steps:|    steps:\n      - if: steps.fetch.outputs.present == '"'"'true'"'"'\n        run: true|'

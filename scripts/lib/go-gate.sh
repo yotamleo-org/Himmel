@@ -17,6 +17,7 @@
 # Both functions: sourceable from hooks and scripts, `return`-only (never
 # `exit`), no `set -e` toggling. bash 3.2-safe.
 
+if type -P jq >/dev/null 2>&1; then jq() { HOME=/dev/null command jq "$@"; }; fi
 [ -n "${LC_ALL:-}${LANG:-}" ] || export LANG=C
 
 # chief_worker — rc 0 for a chief worker (HIMMEL_CONSOLE_LEG), a judge (HIMMEL_CONSOLE_JUDGE), a signer session (HIMMEL_SIGNER) or a judge desk (HIMMEL_CONSOLE_JUDGE_NOVERDICT set, not 0); LEG, JUDGE and SIGNER are falsy only as empty, 0, false, off or no, case-insensitive, whitespace-stripped.
@@ -770,7 +771,7 @@ go_written_at() {
 
 go_header_lines() {
     local h
-    h=$(awk 'd { next } { gsub(/\r/, "") } /^## Verdict[[:space:]]*$/ && !p { p = 1; next } p == 1 && NF { p = 2; next } p == 2 { if (NF) d = 1; p = 3; next } p == 3 { if (!NF) { d = 1; next } print }' "$1" 2>/dev/null) || return 2
+    h=$(set -o pipefail; { LC_ALL=C tr '\000\001' '\001\002' < "$1" | awk 'd { next } { gsub(/\r/, "") } /^## Verdict[[:space:]]*$/ && !p { p = 1; next } p == 1 && NF { p = 2; next } p == 2 { if (NF) d = 1; p = 3; next } p == 3 { if (!NF) { d = 1; next } print }' | LC_ALL=C tr -d '\001'; } 2>/dev/null) || return 2
     [ -z "$h" ] || printf '%s\n' "$h"
 }
 
