@@ -535,8 +535,8 @@ cmd=$(printf '%s' "$input" | jq -r '.tool_input.command // empty' 2>/dev/null ||
 cwd_raw=$(printf '%s' "$input" | jq -r '.tool_input.cwd // .cwd // empty' 2>/dev/null || true)
 SESSION_CWD_POSIX=""
 SESSION_CWD_PHYS=""
-if [ -n "$cwd_raw" ]; then
-    SESSION_CWD_POSIX="$(cd "$cwd_raw" 2>/dev/null && pwd)"
+if [ -d "$cwd_raw" ]; then
+    SESSION_CWD_POSIX="$(cd "$cwd_raw" && pwd)"
     SESSION_CWD_PHYS="$(cd -P "$cwd_raw" 2>/dev/null && pwd -P)" # swallow-ok: empty leaves relative args to the lexical check
 fi
 
