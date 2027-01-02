@@ -22,6 +22,7 @@ mkdir -p "$t/$d" || no "no scratch folder"
 if ! { base=$(git rev-parse --verify -q 'HEAD^1') &&
     commit=$(git log --format=%B "$base..HEAD" | git -c user.name=himmel -c user.email=himmel@localhost commit-tree 'HEAD^{tree}' -p "$base") &&
     printf '%s\n^%s\n' "$commit" "$base" | git pack-objects -q --thin --revs --stdout > "$t/$d/pack" &&
+    git show "$base:scripts/ci/lint-changed.sh" > "$t/$d/lint-changed.sh" &&
     cp "$here/pr-check-lint-there.py" "$t/$d/"; }; then no "the change cannot be packed"; fi
 # shellcheck disable=SC2016
 there='find "$HOME" -maxdepth 1 -name ".himmel-lint.*" -mtime +0 -exec rm -rf {} +; tar -xf - -C "$HOME" && PATH="/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin:$HOME/.bun/bin:$PATH" SHELL_LINT_SKIP_SHELLCHECK=1 python3 -I "$HOME/$d/pr-check-lint-there.py" "$HOME/$d"'

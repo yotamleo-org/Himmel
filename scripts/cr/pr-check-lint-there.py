@@ -1,4 +1,4 @@
-"""The far half of pr-check-lint-away.sh: <folder with the pack> <base> <commit> <repository>. Removes the folder; the last line "LINTED <rc>" means the lints ended."""
+"""The far half of pr-check-lint-away.sh: <folder with the pack and main's lint-changed.sh> <base> <commit> <repository>. Removes the folder; the last line "LINTED <rc>" means the lints ended."""
 
 import fcntl
 import os
@@ -66,11 +66,8 @@ def main():
         with open(os.path.join(folder, "pack"), "rb") as pack:
             git("index-pack", "--stdin", "--fix-thin", stdin=pack)
         git("worktree", "add", "-q", "--detach", tree, commit)
-        program = os.path.join(folder, "lint-changed.sh")
-        with open(program, "wb") as out:
-            subprocess.run(["git", "-C", REPO, "show", base + ":scripts/ci/lint-changed.sh"], check=True, stdout=out)
         ran = subprocess.run(
-            ["bash", program, os.path.join(folder, "scratch"), "HEAD^1", "HEAD^1"],
+            ["bash", os.path.join(folder, "lint-changed.sh"), os.path.join(folder, "scratch"), "HEAD^1", "HEAD^1"],
             cwd=tree, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         sys.stdout.buffer.write(ran.stdout.replace(os.fsencode(tree + "/"), b""))
         print(f"LINTED {ran.returncode}", flush=True)
