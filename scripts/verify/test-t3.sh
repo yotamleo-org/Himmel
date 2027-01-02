@@ -324,6 +324,13 @@ for p in "${planted[@]/#//home/h/}" "${planted_tmp[@]/#/$TP/}" /etc/himmel-plant
     check "inventory verdict: a planted $p is reported beside the allowed paths" inlib 'grep -q -F -- "$2" <<<"$(inv_offenders "$1")"' "$INV3" "$p"
 done
 check "inventory verdict: an emptied /etc allow list allows no /etc path" inlib 'INV_ALLOW_ETC=(); INV_ALLOW="$(inv_allow_default)"; o="$(inv_offenders "$1")"; grep -q -F /etc/himmel-planted <<<"$o" && grep -q -F /etc/cups/subscriptions.conf <<<"$o"' "$INV3"
+for p in claude-1001/-home-h-himmel "$session" "$session/started"; do
+    for kind in f l; do
+        mk_inv3
+        printf '%s\t700\t0\t/t''mp/%s\t\n' "$kind" "$p" >>"$INV3/inv-uninstalled/tmp.meta"
+        check "inventory verdict: a $kind entry named like the session folder $p is an offender" inlib 'grep -q -F -x -- "$2" <<<"$(inv_offenders "$1")"' "$INV3" "$TP/$p"
+    done
+done
 
 mk_inv3
 printf 'abc  /etc/cups/subscriptions.conf\n' >"$INV3/inv-vanilla/etc.sha"
