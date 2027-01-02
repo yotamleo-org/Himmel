@@ -88,6 +88,7 @@ fresh() { rm -f "$W/cp/red-main.json" "$LIST"; green; green_one knockout-gate_ym
 state() { jq -r "$1" "$W/cp/red-main.json"; }
 sends() { grep -c '^--refuse-settled' <<< "$sent"; }
 says() { grep -Fq -- "$1" <<< "$sent"; }
+faults() { grep -c '^--idempotency-key robot-fault-.* updates-1 - | ' <<< "$sent"; }
 close() { red close "$1" "#5" scripts/x/test-a.sh "$2" "add the row" open "not in the list, did not run, no one looks"; }
 
 fresh
@@ -378,6 +379,7 @@ yes "a file kept from before goes on and remembers the issues in silence" '[ "$r
 
 echo "# package updates from the robot"
 fresh
+echo updates-1 > "$W/cp/updates-thread"
 pulls "$(pull 21 "chore(deps): Bump a from 1 to 2")" "$(pull 22 "chore(deps): Bump b from 1 to 2")" "$(pull 23 "a person" ann)"
 checks 21 lint=success tests=skipped codeowner-review-gate=failure
 checks 22 lint=failure tests=running
@@ -385,25 +387,34 @@ red look
 yes "while one change is still being checked, nothing is sent" '[ "$rc" = 0 ] && [ "$(sends)" = 0 ]'
 checks 22 lint=failure tests=success
 red look
-yes "then the chief gets one list with what is green, and what is red and why" '[ "$rc" = 0 ] && [ "$(sends)" = 1 ] && says "- #21 chore(deps): Bump a from 1 to 2, green" && says "- #22 chore(deps): Bump b from 1 to 2, red: lint" && ! says "#23"'
+yes "then the chief gets one list with what is green, and what is red and why" '[ "$rc" = 0 ] && [ "$(sends)" = 1 ] && [ "$(faults)" = 1 ] && says "- #21 chore(deps): Bump a from 1 to 2, green" && says "- #22 chore(deps): Bump b from 1 to 2, red: lint" && ! says "#23"'
 red look
-yes "and no second one" '[ "$rc" = 0 ] && [ "$(sends)" = 0 ]'
+yes "and no second one" '[ "$rc" = 0 ] && [ -z "$sent" ]'
 pulls "$(pull 21 "chore(deps): Bump a from 1 to 2")"
 red look
-yes "a change that is gone gives no list" '[ "$rc" = 0 ] && [ "$(sends)" = 0 ]'
+yes "a change that is gone gives no list" '[ "$rc" = 0 ] && [ -z "$sent" ]'
 pulls "$(pull 21 "chore(deps): Bump a from 1 to 2")" "$(pull 22 "chore(deps): Bump b from 1 to 2")"
 checks 22 a-check-with-a-rather-long-name-{11..22}=failure
 red look
-yes "a long list of red checks says how many are left out" '[ "$(sends)" = 1 ] && says "long-name-20 and 2 more"'
+yes "a new red change goes to the builder of the updates alone; a long list of red checks says how many are left out" '[ "$(sends)" = 0 ] && [ "$(faults)" = 1 ] && says "long-name-20 and 2 more"'
 checks 22 lint=success
 red look
-yes "a red change that turns green gives the whole list again" '[ "$(sends)" = 1 ] && says "#21" && says "#22 chore(deps): Bump b from 1 to 2, green"'
+yes "a red change that turns green gives the chief the whole list again, and the builder nothing" '[ "$(sends)" = 1 ] && [ "$(faults)" = 0 ] && says "#21" && says "#22 chore(deps): Bump b from 1 to 2, green"'
 npm="npm_and_yarn in /a, /b/c, /d - Update"
 dynamic "$(robot_run 31 failure "$npm #1")" "$(robot_run 30 success "$npm #0")" "$(robot_run 29 failure "pip in /x for y, z - Update #7")" "$(robot_run 32 success "pip in /x for y, z - Update #8")" "$(robot_run 28 failure "docker in /old - Update #3" 9)"
 red look
-yes "a run of the robot that failed is told, one that went well since or is old is not" '[ "$(sends)" = 1 ] && says "- Dependabot could not look for npm_and_yarn in /a: run 31" && ! says "pip in" && ! says docker'
+yes "a run of the robot that failed is told to the builder, one that went well since or is old is not" '[ "$(sends)" = 0 ] && [ "$(faults)" = 1 ] && says "- Dependabot could not look for npm_and_yarn in /a: run 31" && ! says "pip in" && ! says docker'
 red look
-yes "and is told once" '[ "$rc" = 0 ] && [ "$(sends)" = 0 ]'
+yes "and is told once" '[ "$rc" = 0 ] && [ -z "$sent" ]'
+jq -c '.robots = .robots[:2]' "$W/cp/red-main.json" > "$W/less" && cat "$W/less" > "$W/cp/red-main.json"
+dynamic "$(robot_run 31 failure "$npm #1" 2)" "$(robot_run 33 success "npm_and_yarn in /b/c, /d - Update #9")"
+red look
+yes "a failed run is no news once its ecosystem was looked through again under another first folder" '[ "$rc" = 0 ] && [ -z "$sent" ]'
+dynamic "$(robot_run 34 failure "npm_and_yarn in /b/c for left-pad - Update #4" 2)" "$(robot_run 33 success "npm_and_yarn in /b/c, /d - Update #9")"
+rm "$W/cp/updates-thread"
+red look
+yes "a failed security run stays one, and without a builder on record it goes to the chief" '[ "$(sends)" = 1 ] && says "chief-1 - | package updates from Dependabot that need a repair" && says "npm_and_yarn in /b/c for left-pad: run 34"'
+echo updates-1 > "$W/cp/updates-thread"
 mv "$PULLS" "$W/pulls"
 issues "$(issue 41 "beside it")"
 red look

@@ -44,12 +44,20 @@ tell() {
 }
 
 tell_issues() {
-    local chief key rc=0
+    local to key rc=0
     while IFS= read -r key; do
         [ -n "$key" ] || continue
-        chief="$(chief_thread)"
-        [ -n "$chief" ] || { no 1 "no active chief; the new issues wait for the next pass"; return; }
-        get --arg k "$key" '.waiting[] | select(.key == $k) | .line' | bash "$SEND" --refuse-settled --idempotency-key "$key" "$chief" - ||
+        to=""
+        if [[ "$key" == robot-fault-* ]] && [ -s "$CP_DIR/updates-thread" ]; then
+            to="$(head -n 1 "$CP_DIR/updates-thread")"
+            set --
+        fi
+        if [ -z "$to" ]; then
+            to="$(chief_thread)"
+            set -- --refuse-settled
+        fi
+        [ -n "$to" ] || { no 1 "no active chief; $key waits for the next pass"; rc=1; continue; }
+        get --arg k "$key" '.waiting[] | select(.key == $k) | .line' | bash "$SEND" "$@" --idempotency-key "$key" "$to" - ||
             { no 1 "not sent; $key waits for the next pass"; rc=1; continue; }
         upd --arg k "$key" '.waiting |= map(select(.key != $k))'
         save
@@ -269,7 +277,9 @@ robot_runs() {
     "$GH_READ_BIN" api "repos/$REPO/actions/runs?event=dynamic&per_page=100" --jq '[.workflow_runs[]
         | select(.path == "dynamic/dependabot/dependabot-updates" and .status == "completed")
         | select((.created_at | fromdate) > now - 8 * 86400)
-        | .what = (.display_title | capture("^(?<e>[^ ]+ in [^ ,]+)[^ ]*(, [^ ]+)*(?<f>( for .*?)?)( - Update.*)?$") // {e: .display_title, f: ""} | .e + .f)]
+        | .what = (.display_title | capture("^(?<e>[^ ]+ in [^ ,]+)[^ ]*(, [^ ]+)*(?<f>( for .*?)?)( - Update.*)?$") // {e: .display_title, f: ""} | .e + .f)
+        | .kind = (if .what | test(" for ") then .what else (.what | split(" in ")[0]) end)]
+        | group_by(.kind)[] | (map(.created_at | fromdate) | max) as $last | map(select((.created_at | fromdate) > $last - 3600))
         | group_by(.what)[] | max_by(.id) | select(.conclusion != "success") | "Dependabot could not look for \(.what | gsub("[^A-Za-z0-9 ._/@,-]"; "") | .[0:120]): run \(.id)"'
 }
 
@@ -282,12 +292,18 @@ look_robots() {
         return
     fi
     now="$(printf '%s\n%s\n' "$changes" "$runs" | jq -Rsc 'split("\n") | map(select(. != ""))')" || { no 1 "cannot list the robots' changes"; return; }
-    if [ "$(get --argjson now "$now" '$now - (.robots // []) | length')" != 0 ]; then
-        upd --argjson now "$now" --arg k "robots-$(cksum <<< "$now" | cut -d' ' -f1)-$(date +%s)" \
-            '.waiting = [.waiting // [] | .[] | select(.key | startswith("robots-") | not)]
-                + [{key: $k, line: ("package updates from Dependabot, one question for all green ones:\n" + ($now | map("- " + .) | join("\n")))}]'
-    fi
-    upd --argjson now "$now" '.robots = $now'
+    upd --argjson now "$now" --arg k "$(cksum <<< "$now" | cut -d' ' -f1)-$(date +%s)" '
+        def lines: map("- " + .) | join("\n");
+        ($now - (.robots // [])) as $new | (.waiting // []) as $was
+        | ($now | map(select(startswith("#")))) as $changes
+        | ($new | map(select(endswith(", green") | not))) as $faults
+        | if $new != [] and (($new | any(endswith(", green"))) or ($was | any(.key | startswith("robots-")))) then
+            .waiting = ($was | map(select(.key | startswith("robots-") | not)))
+                + (if $changes | any(endswith(", green")) then [{key: "robots-\($k)",
+                    line: ("package updates from Dependabot, one question for all green ones:\n" + ($changes | lines))}] else [] end)
+          else . end
+        | if $faults != [] then .waiting += [{key: "robot-fault-\($k)", line: ("package updates from Dependabot that need a repair:\n" + ($faults | lines))}] else . end
+        | .robots = $now'
 }
 
 do_close() {
