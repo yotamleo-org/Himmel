@@ -295,6 +295,7 @@ case_edited() {
       if cmp -s "$X/hooks.before" "$P/.agents/hooks.json" && grep -q 'not as the install wrote it' "$X/un.edited"; then ok "edited: $what: the uninstall leaves it and says so"; else bad "edited: $what: the uninstall: $(head -c 300 "$X/un.edited")"; fi
     done <<'EOF'
 the time limit|.[$k].PreToolUse[0].hooks[0].timeout = 5
+the time limit set to that of an older install|.[$k].PreToolUse[0].hooks[0].timeout = 60
 the matcher|.[$k].PreToolUse[0].matcher = "run_command"
 the command|.[$k].PreToolUse[0].hooks[0].command |= sub("could not run here"; "did not run")
 a second command|.[$k].PreToolUse[0].hooks += [{type: "command", command: "echo mine"}]

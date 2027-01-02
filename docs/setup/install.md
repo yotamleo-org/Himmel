@@ -296,7 +296,7 @@ once it is merged there; an edit in a local copy does not count. In solo mode, o
 until then, such a PR does not merge from a session: you merge it in your Git
 host's web UI or with a raw `gh pr merge`, which bypass `merge-on-green.sh`.
 
-These checks run only inside Claude sessions (the hooks) and in himmel's merge
+These checks run only inside agent sessions (the hooks) and in himmel's merge
 script (`merge-on-green.sh`) wherever it is run.
 A merge made another way, in your Git host's web UI or with a raw
 `gh pr merge`, bypasses them and is not checked. To enforce the list on the

@@ -45,7 +45,7 @@ flowchart TD
         P2["2 · commit<br/>no commit on main · no secrets<br/>message form and ticket number"]
         P3["3 · push<br/>no direct push to main<br/>no force push to main"]
         P4["4 · your own CI"]
-        P5["5 · a merge Claude starts<br/>CI green · review comments resolved<br/>no change to the guards themselves"]
+        P5["5 · a merge an agent starts<br/>CI green · review comments resolved<br/>no change to the guards themselves"]
         P1 --> P2 --> P3 --> P4 --> P5
     end
 

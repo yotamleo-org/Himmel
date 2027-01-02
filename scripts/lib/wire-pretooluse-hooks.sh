@@ -99,7 +99,7 @@ WIRE_ANTIGRAVITY_OURS_JQ='
     | ($cmd | sub("( \u0027[^\u0027]*\u0027)+\\z"; "")) as $head
     | (.PreToolUse?[0]?.hooks?[0]?.command? // "") as $own
     | ($own | type == "string" and startswith($head) and (.[($head | length):] | test("\\A( \u0027[^\u0027]*\u0027)+\\z")))
-      and ((try (.PreToolUse[0].hooks[0] |= (.command = $cmd | if .timeout == 60 then .timeout = $spec.PreToolUse[0].hooks[0].timeout else . end)) catch null) == $spec);
+      and ((try (.PreToolUse[0].hooks[0] |= (.command = $cmd | if .timeout == 60 and ($own | contains("block-unresolved-cr-merge.sh") | not) then .timeout = $spec.PreToolUse[0].hooks[0].timeout else . end)) catch null) == $spec);
 '
 # shellcheck disable=SC2016  # a jq program: $set is a jq binding, the rest is text for sh
 WIRE_ANTIGRAVITY_SPEC_JQ='
