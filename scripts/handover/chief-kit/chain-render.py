@@ -82,8 +82,8 @@ def open_tickets(mirror, version):
             continue
         try:
             versions, labels = json.loads(f.get('fixVersions', '[]')), json.loads(f.get('labels', '[]'))
-        except ValueError:
-            raise ValueError('malformed fixVersions or labels in %s' % name)
+        except ValueError as err:
+            raise ValueError('malformed fixVersions or labels in %s' % name) from err
         if version in versions:
             out[name[:-3]] = labels
     return out

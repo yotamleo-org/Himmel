@@ -717,7 +717,7 @@ gate_q8 game 'fix: a softer jump (#3)' >/dev/null && fail "caseQ8: #3 stays for 
 gate_q8 game 'a softer jump GAME-3' >/dev/null && fail "caseQ8: Conventional Commits should be on at first"
 in_q8 game
 [ "$CFG_RC" -eq 0 ] || fail "caseQ8: config alone should exit 0 (got rc=$CFG_RC): $CFG_OUT"
-for _wQ8 in 'commit.tracker: local (layer: project.conf)' 'Where the tickets are: jira, github' 'commit.conventional: (unset)' '(Conventional Commits). off (0): any title is fine.'; do
+for _wQ8 in 'commit.tracker: local (layer: project.conf)' 'Where the tickets are: jira, github' 'commit.conventional: (unset)' '(Conventional Commits). pull-requests: only the titles of pull requests do. off (0): any title is fine.'; do
   grepq "$CFG_OUT" -F "$_wQ8" || fail "caseQ8: config alone should list and explain the choices of the project: [$_wQ8] is missing (got: $CFG_OUT)"
 done
 in_q8 game help
@@ -727,6 +727,12 @@ for _wQ8 in 'himmelctl config set <name> <value>' 'commit.tracker: local (layer:
 done
 in_q8 game set commit.conventional off
 gate_q8 game 'a softer jump GAME-3' >/dev/null || fail "caseQ8: switched off, any form should pass"
+in_q8 game set commit.conventional pull-requests
+gate_q8 game 'a softer jump GAME-3' >/dev/null || fail "caseQ8: only pull requests are checked, a commit may have any title (got: $CFG_OUT)"
+in_q8 game get commit.conventional
+grepq "$CFG_OUT" -F 'pull-requests' || fail "caseQ8: get should show the choice pull-requests (got: $CFG_OUT)"
+in_q8 game set commit.conventional sometimes
+[ "$CFG_RC" -ne 0 ] || fail "caseQ8: an unknown value for commit.conventional should be refused"
 in_q8 game reset commit.conventional
 printf 'module.exports = {};\n' > "$work/game/commitlint.config.js"
 gate_q8 game 'a softer jump GAME-3' >/dev/null || fail "caseQ8: a project's own commit rule should be kept"

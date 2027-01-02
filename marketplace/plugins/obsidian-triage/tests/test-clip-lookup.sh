@@ -261,7 +261,7 @@ type: article
 processed: true
 summary_basis: url-only
 harvested_at: 2026-11-20
-harvest_skill: jina
+harvest_skill: local-headless
 harvest_status: ok
 ---
 # guide
@@ -270,7 +270,7 @@ harvest_status: ok
 Inferred from the source URL only — re-read the source before promoting.
 
 ## Harvested content
-<!-- harvest-clips 2026-11-20 via jina (https://example.com/docs/fetched-guide) -->
+<!-- harvest-clips 2026-11-20 via local-headless (https://example.com/docs/fetched-guide) -->
 
 The guide explains how to configure the tool and names its three modes in plain words.
 
