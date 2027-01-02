@@ -826,10 +826,9 @@ if [ "$*" = "mcp --http --daemon" ] && [ "${QMD_MOCK_NOSTART:-0}" != 1 ]; then
   else
     UNWIND=0 QMD_MOCK_STATE="$QMD_MOCK_STATE" sd bash "$QMD_MOCK_FAKE" </dev/null >/dev/null 2>&1 &
   fi
-  echo $! > "$XDG_CACHE_HOME/qmd/mcp.pid"
+  p=$!; echo "$p" > "$XDG_CACHE_HOME/qmd/mcp.pid"
   disown
-  i=0
-  while [ ! -f "$QMD_MOCK_STATE/alive" ] && [ "$i" -lt 600 ]; do i=$((i + 1)); sleep 0.1; done
+  while [ "${QMD_MOCK_NOANSWER:-0}" != 1 ] && [ ! -f "$QMD_MOCK_STATE/alive" ] && kill -0 "$p" 2>/dev/null; do sleep 0.1; done
 fi
 exit 0
 EOF
@@ -1261,7 +1260,7 @@ case " $* " in
     echo 1048576 > "$QMD_MOCK_STATE/ps3-rss-$p"
     echo "bun /x/dist/cli/qmd.js $*" > "$QMD_MOCK_STATE/ps3-args-$p"
     disown
-    i=0; while [ ! -f "$QMD_MOCK_STATE/alive" ] && [ "$i" -lt 600 ]; do i=$((i + 1)); sleep 0.1; done ;;
+    while [ ! -f "$QMD_MOCK_STATE/alive" ] && kill -0 "$p" 2>/dev/null; do sleep 0.1; done ;;
 esac
 exit 0
 EOF
