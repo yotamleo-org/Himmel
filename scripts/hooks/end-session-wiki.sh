@@ -697,7 +697,7 @@ MARKDOWN="$(
     case "$?" in
         4) NOT_SAVED="the report of the secret scan cannot be read" ;;
         *) NOT_SAVED="the secret scan by gitleaks failed"; command -v gitleaks >/dev/null || NOT_SAVED="gitleaks is not installed, so the secret scan did not run"
-            [ -n "$SCAN_SAID" ] && SCAN_WHY="$(grep -m 1 "unable to load gitleaks config" "$SCAN_SAID")" && log_msg "$SCAN_WHY" ;;
+            [ -n "$SCAN_SAID" ] && grep -q "unable to load gitleaks config" "$SCAN_SAID" && log_msg "gitleaks cannot load its rules file" ;;
     esac
     MARKDOWN=""
     log_msg "ERROR: $NOT_SAVED"
