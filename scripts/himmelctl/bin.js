@@ -5749,7 +5749,7 @@ async function writeConfigDoc(verb, dotted, mutator, args, done) {
     const gate = require('./lib/operator-gate.js').check({ requireTty: true });
     if (!gate.ok) {
       console.error(`himmelctl: config ${verb}: ${dotted} is operator-only: ${gate.reasons.join('; ')}`);
-      console.error('  run it in your own terminal, not through a session or a ! prefix.');
+      console.error("  run it in your own terminal (T3 Code's counts too), not through a session or a ! prefix.");
       return 3;
     }
   }
