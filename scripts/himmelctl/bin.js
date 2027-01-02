@@ -201,7 +201,8 @@ commands:
                             where your own value stands now, else computer
                           config.json paths (policy.*, features.*, overlays.*,
                             reports.*, ...) are listed by config list; a
-                            protected one is set only from your own terminal.
+                            protected one is set only from your own terminal,
+                            T3 Code's included.
                             Exit: 0 done, 1 write failed, 2 bad path or value,
                             3 operator-only refusal or your own no,
                             4 written but unaudited
@@ -5842,7 +5843,7 @@ async function writeConfigDoc(verb, dotted, mutator, args, done) {
     const gate = require('./lib/operator-gate.js').check({ requireTty: true });
     if (!gate.ok) {
       console.error(`himmelctl: config ${verb}: ${dotted} is operator-only: ${gate.reasons.join('; ')}`);
-      console.error('  run it in your own terminal, not through a session or a ! prefix.');
+      console.error("  run it in your own terminal (T3 Code's counts too), not through a session or a ! prefix.");
       return 3;
     }
   }
