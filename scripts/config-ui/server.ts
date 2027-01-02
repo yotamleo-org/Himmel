@@ -130,6 +130,12 @@ const STATIC: Record<string, [string, string]> = {
   "/setup.js": ["setup.js", "application/javascript; charset=utf-8"],
   "/logos.js": ["logos.js", "application/javascript; charset=utf-8"],
   "/settings.js": ["settings.js", "application/javascript; charset=utf-8"],
+  "/settings-page.js": ["settings-page.js", "application/javascript; charset=utf-8"],
+  "/settings-faces.js": ["settings-faces.js", "application/javascript; charset=utf-8"],
+  "/basecoat.css": ["basecoat.css", "text/css; charset=utf-8"],
+  "/basecoat-core.min.js": ["basecoat-core.min.js", "application/javascript; charset=utf-8"],
+  "/basecoat-select.min.js": ["basecoat-select.min.js", "application/javascript; charset=utf-8"],
+  "/check.svg": ["check.svg", "image/svg+xml"],
   "/setup.css": ["setup.css", "text/css; charset=utf-8"],
   "/login": ["login.html", "text/html; charset=utf-8"],
   "/login.js": ["login.js", "application/javascript; charset=utf-8"],
@@ -572,7 +578,12 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
   const settingsChild = (argv: string[], cwd: string, lock?: Lock) => runChild(argv, { cwd, env: stationEnv, timeoutMs: opts.actionTimeoutMs ?? SETTINGS_TIMEOUT_MS, onSpawn: lock?.setGroup });
   const settingsRows = async (cwd: string) => rowsOf(await settingsChild(["node", himmelctl, "config", "list", "--json"], cwd));
   async function settingsHistory(): Promise<Response> {
-    try { return json(redactOut({ rows: historyOf(await settingsChild(["node", himmelctl, "config", "history", "--json"], projectRoot)) })); }
+    try {
+      const { list } = projectsNow(), real = (p: string) => { try { return realpathSync(p); } catch { return p; } };
+      const nameOf = (folder?: string) => folder && (list.find((p) => p.path === folder || real(p.path) === folder)?.name ?? basename(folder));
+      const rows = historyOf(await settingsChild(["node", himmelctl, "config", "history", "--json"], projectRoot));
+      return json(redactOut({ rows: rows.map((r) => ({ ...r, projectName: nameOf(r.project) })) }));
+    }
     catch (e) { if (e instanceof SettingsError) return json(redactOut({ error: e.message }), 400); throw e; }
   }
   async function settingsRoute(name: unknown, b: Record<string, unknown> | null, session: boolean): Promise<Response> {
