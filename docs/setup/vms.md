@@ -182,6 +182,13 @@ scanned again. The scan does not use a `.gitleaksignore`; an inline `gitleaks:al
 marker still counts. `scan --payload <dir> -- <words>` asks the same question without a
 start; exit code 0 means nothing was found.
 
+`run --worktree` keeps the output of a green run for a week. The same command for the same
+files, with nothing uncommitted and the same point where the branch left the default branch,
+is answered from it: the pool says when and where that run was green, prints its
+standard output again and starts no machine. A red or broken-off run is never kept. `--again` starts a machine anyway,
+for example to look for a test that fails by chance. Uploads (`--payload`), which the check
+before a PR uses, and `fanout` always run.
+
 `acquire` and `fanout` need Boat. `atOnce` and `startsPerDay` of the Boat entry
 only lower the pool's own limits; without them Boat's limits are the only ones. A
 `run` or `fanout` that gets no new start takes a warm machine, and waits up to an

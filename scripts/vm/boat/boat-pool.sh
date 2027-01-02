@@ -25,6 +25,7 @@ USAGE="usage: boat-pool.sh acquire [--count N] | run --worktree <wt> | --payload
     | lint-machine --worktree <wt> | scan --payload <dir> [--commits <sha>..<sha>] [-- <words...>] | status [--json] | reap [--watch [--interval S]] | drain
   options: --billed --pool <name> --max-sandboxes N --idle-ttl-secs S --max-starts-per-day N|place --timeout S
     --type small|default --environment <name> | --from <snapshot> --no-watch --boat-only (run stays off InstaBox) --no-boat (run stays off Boat)
+    --again (run --worktree starts a machine although the same command was green for the same files)
   exit: run returns the remote command's exit code (124 on its timeout), or 125 when the pool could not run it;
     a payload run gets the plain files of <dir> as its working folder, and its sandbox is deleted unless the command exits 0;
     lint-machine prints the one InstaBox machine that all ShellChecks share and the commit that may go there, started when there is none and gone after twelve quiet minutes;
@@ -1662,8 +1663,33 @@ cmd_scan() {
         { scan_refused; exit 125; }
 }
 
+green_file() {
+    local changes tree HEAD_ID BASE
+    GREEN=""
+    [ -n "$WT" ] && nothing_hidden "$WT" && changes=$(git -C "$WT" status --porcelain --untracked-files=all) && [ -z "$changes" ] &&
+        tree=$(git -C "$WT" rev-parse 'HEAD^{tree}') || return 1
+    commits "$WT"
+    GREEN="$POOL_ROOT/green/$(printf '%s\0' "$tree" "$BASE" "$TYPE/$ENVIRONMENT/$FROM" "$@" | sha256sum | cut -c1-64)"
+    [[ "$GREEN" =~ /[0-9a-f]{64}$ ]]
+}
+answer_from_green() {
+    local first
+    [ "$AGAIN" = 0 ] && green_file "$@" && [ -f "$GREEN" ] && IFS= read -r first <"$GREEN" || return 1
+    log "already green: $first; no machine is started (--again runs it)"
+    tail -n +2 "$GREEN"
+}
+keep_green() {
+    local was="$1" said="$2" place="$3" dir="$POOL_ROOT/green"
+    shift 3
+    [ -n "$was" ] && green_file "$@" && [ "$GREEN" = "$was" ] || return 0
+    now
+    (umask 077 && mkdir -p "$dir" && find "$dir" -type f -mtime +7 -delete &&
+        { printf 'commit %s on %s, %s, output sha256 %s\n' "$HEAD_ID" "$place" "$(jq -rn --argjson at "$NOW" '$at | todate')" "$(sha256sum <"$said" | cut -c1-64)" &&
+            cat "$said"; } >"$GREEN.$$" && mv "$GREEN.$$" "$GREEN") || log "cannot keep the green result in $dir"
+}
+
 cmd_run() {
-    local rc tries=0 offered=0 head="" machine="" dest="" url="" seen="" left=0
+    local green="" rc tries=0 offered=0 head="" machine="" dest="" url="" seen="" left=0
     [ "$#" -ge 1 ] || die 2 "$USAGE"
     [ -n "$PAYLOAD" ] || worktree_root
     read_places
@@ -1675,6 +1701,8 @@ cmd_run() {
     setup
     WATCHABLE=1
     if [ -n "$PAYLOAD" ]; then stage_payload; else check_worktree; fi
+    if answer_from_green "$@"; then exit 0; fi
+    ! green_file "$@" || green="$GREEN"
     if [ "$PLACED" = 1 ] && [ "$PLACES" != instabox ] && ! boat_allows; then
         [[ "$PLACES" == *instabox* ]] || exit 125
         PLACES=instabox
@@ -1732,6 +1760,7 @@ cmd_run() {
         rc=125
         if instabox_copy "$dest" "$url" "$head" "$SEND_TREE"; then instabox_run "$dest" "$@"; rc=$?; else log "instabox copy failed"; fi
         log "provider=instabox machine=$machine commit=$head exit=$rc"
+        [ "$rc" != 0 ] || keep_green "$green" "$SCRATCH/stdout" "InstaBox machine $machine" "$@"
         exit "$rc"
     fi
     head=""
@@ -1747,11 +1776,12 @@ cmd_run() {
         fi
         [[ "$head" =~ ^[0-9a-f]{40}$ ]] || head=unknown
     fi
-    remote "$LEASE_ID" "$@"
-    rc=$?
+    remote "$LEASE_ID" "$@" | tee "$SCRATCH/stdout"
+    rc=${PIPESTATUS[0]}
     [ -z "$head" ] || log "provider=boat machine=$LEASE_ID commit=$head exit=$rc"
     [ "$rc" != 0 ] || SPOILED=0
     [ "$rc" != 125 ] || SPOILED=1
+    [ "$rc" != 0 ] || keep_green "$green" "$SCRATCH/stdout" "Boat machine $LEASE_ID" "$@"
     settle "$LEASE_ID" "$WT"
     exit "$rc"
 }
@@ -1945,7 +1975,7 @@ cmd_drain() {
 BILLED=0
 [ "${HIMMEL_BILLED_OK:-}" != 1 ] || BILLED=1
 POOL_NAME=shared MAX=100 WIDTH=12 IDLE_TTL=1800 IDLE_SET=0 DAY_BUDGET=1000000 TIMEOUT=1800 TYPE=small ENVIRONMENT="" FROM=""
-BOAT_ONLY=0 NO_BOAT=0
+BOAT_ONLY=0 NO_BOAT=0 AGAIN=0
 WT="" PAYLOAD="" COMMITS="" SUITES="" JSON=0 WATCH=0 INTERVAL=30 WAIT=3600 WAITED=0 COUNT=1 NOWATCH=0
 int() { [[ "$2" =~ ^(0|[1-9][0-9]{0,6})$ ]] && [ "$2" -ge "$3" ] && [ "$2" -le "$4" ] || die 2 "$1 takes a whole number from $3 to $4"; }
 verb="${1:-}"
@@ -1959,6 +1989,7 @@ while [ "$#" -gt 0 ]; do
         --no-watch) NOWATCH=1; shift; continue ;;
         --boat-only) BOAT_ONLY=1; shift; continue ;;
         --no-boat) NO_BOAT=1; shift; continue ;;
+        --again) AGAIN=1; shift; continue ;;
     esac
     [ "$#" -ge 2 ] || die 2 "$USAGE"
     case "$1" in

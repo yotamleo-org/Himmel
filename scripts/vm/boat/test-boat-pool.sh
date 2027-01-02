@@ -110,7 +110,7 @@ pool() {
         HIMMEL_BOAT_CLOCK="$CASE/clock" ${EXTRA_ENV:+"$EXTRA_ENV"} "$SHELL_UNDER_TEST" "$POOL_SH" ${verb:+"$verb"} ${fixed[@]+"${fixed[@]}"} "$@" >"$CASE/${LOG:-}out" 2>"$CASE/${LOG:-}err"
     rc=$?
 }
-run() { pool run --billed --worktree "$WT" "$@"; }
+run() { pool run --billed --again --worktree "$WT" "$@"; }
 payload() { pool run --billed --payload "$CASE/payload" "$@"; }
 payload_case() {
     new_case "$1"
@@ -3114,6 +3114,41 @@ paid20_rows() {
     check "c2: a small machine counts half" rc_is 0
 }
 
+green_rows() {
+    local execs=0
+    echo "== a green run answers for the same files =="
+    new_case green-again
+    git -C "$WT" clean -fdq
+    ask() { pool run --billed --worktree "$WT" "$@"; }
+    answers() {
+        check "$1: answered from the first run" said "already green: commit "
+        check "$1: nothing is run" calls_are exec "$execs"
+        check "$1: the same output" test "$(cat "$CASE/out")" = alpha
+        check "$1: exit 0" rc_is 0
+    }
+    runs() {
+        check "$1: a machine runs it" test "$(calls exec)" -gt "$execs"
+        check "$1: no old answer" not_said "already green"
+        execs="$(calls exec)"
+    }
+    commit() { git -C "$WT" -c user.name=t -c user.email=t@localhost commit -q "$@"; }
+    ask -- cat a.txt; runs "the first run"
+    ask -- cat a.txt; answers "the same call again"
+    ask -- cat b.txt; runs "another command"
+    ask --again -- cat a.txt; runs "--again"
+    commit --allow-empty -m words
+    ask -- cat a.txt; answers "a commit with the same files"
+    echo more >>"$WT/b.txt"
+    ask -- cat a.txt; runs "an uncommitted line"
+    commit -am line
+    ask -- cat a.txt; runs "a changed file"
+    ask -- bash scripts/t/test-red.sh; runs "a red run"
+    check "a red run: its code" rc_is 7
+    ask -- bash scripts/t/test-red.sh; runs "a red run again"
+    check "a red run again: its code" rc_is 7
+    pool run --billed --payload "$WT/scripts" -- true; runs "an upload"
+    pool run --billed --payload "$WT/scripts" -- true; runs "the same upload again"
+}
 warm_rows() {
     local busy
     echo "== warm machines are used while starts are short =="
@@ -4520,6 +4555,7 @@ FAKE
 if [ -z "$groups" ]; then
     paid20_rows
     warm_rows
+    green_rows
 elif [ "$groups" = compat ]; then
     second_service
     one_answer
