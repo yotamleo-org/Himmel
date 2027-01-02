@@ -726,6 +726,27 @@ check "run: stop reaps the foreground supervisor it started" 0 "$run_left"
 kill -9 "$run_pid" 2>/dev/null || true
 wait "$run_pid" 2>/dev/null || true
 
+WAITREPO="$WORK/waitrepo"
+mkdir -p "$WAITREPO/scripts/telegram" "$WAITREPO/scripts/lib"
+cp "$SCRIPT" "$WAITREPO/scripts/telegram/restart-bridge.sh"
+cat > "$WAITREPO/scripts/lib/himmel-secrets" <<EOF
+[ -e "$WORK/unlocked" ] || exit 4
+echo TELEGRAM_BOT_TOKEN=1:made-up
+EOF
+env -u TELEGRAM_BOT_TOKEN BRIDGE_KEYRING_RETRY_S=0.2 bash "$WAITREPO/scripts/telegram/restart-bridge.sh" --repo "$FIXTURE_REPO" run >"$WORK/log-wait.log" 2>&1 &
+wait_pid=$!
+wait_i=0
+while [ "$wait_i" -lt 100 ] && ! grep -q 'the bridge waits for it' "$WORK/log-wait.log"; do wait_i=$((wait_i + 1)); sleep 0.1; done
+wait_alive=$(kill -0 "$wait_pid" 2>/dev/null && echo yes || echo no)
+check "run: a locked keyring is waited for, with no supervisor yet" "1|yes|0" "$(grep -c 'the bridge waits for it' "$WORK/log-wait.log")|$wait_alive|$(count_procs "$SUPERVISOR_PAT")"
+: > "$WORK/unlocked"
+check "run: the bridge starts by itself after the unlock" 1 "$(poll_until "$SUPERVISOR_PAT" 1 60)"
+run_with_timeout 20 "$SCRIPT" --repo "$FIXTURE_REPO" stop >"$WORK/log-wait-stop.log" 2>&1
+poll_until "$POLLER_PAT" 0 30 >/dev/null
+poll_until "$SUPERVISOR_PAT" 0 10 >/dev/null
+kill -9 "$wait_pid" 2>/dev/null || true
+wait "$wait_pid" 2>/dev/null || true
+
 RACE_OK=1
 RACE_SKIP_REASON=""
 if ! command -v flock >/dev/null 2>&1; then

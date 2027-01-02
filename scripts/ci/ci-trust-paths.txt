@@ -51,6 +51,7 @@
 ^scripts/lib/flock-fallback/flock$
 ^scripts/hooks/lib/
 ^scripts/harnesses/(harness\.schema\.json$|([^t./]|t[^e./]|te[^s./]|tes[^t./]|test[^-_./])[^./]*\.(json|jq|sh|mjs)$)
+^scripts/harnesses/[^/]+\.(json|jq)$
 
 # The merge gate, its GO writer and every helper it runs or sources.
 ^scripts/handover/merge-on-green\.sh$
@@ -87,6 +88,7 @@
 ^scripts/ci/outside-lint-surface\.txt$
 ^scripts/hooks/check-commit-msg\.sh$
 ^scripts/hooks/check-hook-lib-suites\.sh$
+^scripts/(hooks/(check-recorded-sessions\.py|recorded-sessions-allowed\.tsv)|vm/boat/lib/session-shape\.py)$
 
 # Hook wiring and the pre-commit gate set.
 ^\.claude/settings\.json$

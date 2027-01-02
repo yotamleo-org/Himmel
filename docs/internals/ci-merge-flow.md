@@ -223,7 +223,7 @@ force-push.
 
 A sibling's plugin bump IS a reason for the plugin it bumped. A PR that
 changes a plugin bumps that plugin's `plugin.json` version above the base's.
-`plugin-version-bump`, the ready-check item 9 and the merge-on-green recheck (which runs
+The ready-check item 9 and the merge-on-green recheck (which runs
 the base-tip checker against the live base) refuse a plugin change whose version is below
 the base's or unraised, a version bump with no other change in that plugin, and a release
 cut that leaves a plugin it changes at or below the base's version. A version equal to the

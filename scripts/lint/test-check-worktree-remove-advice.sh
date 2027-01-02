@@ -45,7 +45,7 @@ while IFS='|' read -r file bare; do
     esac
 done <<EOF
 scripts/worktree.sh|                [ -n "\$wt" ] && printf 'git worktree remove %q\n' "\$wt"
-scripts/unlanded-work.sh|            [ -n "\$wt" ] && printf '    git worktree remove %q\n' "\$wt"
+scripts/doctor/unlanded.mjs|      say("    git worktree remove " + quoted(worktree));
 docs/operator-conventions.md|After merge, \`git worktree remove <path>\` + delete the branch.
 $SKILL|git worktree remove "\$WORKTREE_PATH"
 EOF

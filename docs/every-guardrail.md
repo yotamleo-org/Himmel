@@ -27,7 +27,7 @@ plugin `himmel-guard` comes from Himmel's marketplace:
 | [Nothing is destroyed](#nothing-is-destroyed) | if switched on | no | no | no |
 | [No edit on main](#no-edit-on-main) | yes | yes | yes | with full access |
 | [Main is safe](#main-is-safe) | yes | yes | yes | yes |
-| [No merge with open findings](#no-merge-with-open-findings) | yes | yes | no | with full access |
+| [No merge with open findings](#no-merge-with-open-findings) | yes | yes | yes | with full access |
 | [No half-finished merge](#no-half-finished-merge) | yes | yes | yes | yes |
 | [Commit text in the agreed form](#commit-text-in-the-agreed-form) | yes | yes | yes | yes |
 | [Private folders stay here](#private-folders-stay-here) | partly | if switched on | no | no |
@@ -147,7 +147,7 @@ An agent cannot merge a change while a check is red or its review is not settled
 - **Without it:** An agent can merge a change that somebody has already found a fault in.
 - **Not covered:** It reads the remarks of CodeRabbit. An open remark of a person alone does not stop the merge. A merge that you click on GitHub is not checked.
 - **Runs:** on a merge
-- **Agents:** Claude yes, Codex yes, Gemini no, Grok with full access
+- **Agents:** Claude yes, Codex yes, Gemini yes, Grok with full access
 - **For a new user:** on. Start the agent with `CR_MERGE_GATE_OK=1` and `CI_MERGE_GATE_OK=1` to switch it off for that session.
 
 ## Off until you switch it on
@@ -309,6 +309,15 @@ Files that a build or a test left behind are not saved.
 - **When it stops you:** Take the file out of the commit with git restore --staged and its name. It stays on your computer. The message says `ERROR: artifact-leakage`.
 - **Without it:** Files that nobody needs pile up in the project.
 - **Runs:** on a commit
+
+#### No recorded session in the project
+
+The record of an agent's session is not saved in the project by accident.
+
+- **Example:** A session file lies in a folder that you add. The commit is refused and names the file.
+- **When it stops you:** Move the file out of the project and take it out of the commit with git rm --cached and its name. A made-up session that a test needs gets a line in scripts/hooks/recorded-sessions-allowed.tsv. The message says `recorded sessions don't belong in a commit`.
+- **Without it:** Everything you and the agent wrote to each other can land in public.
+- **Runs:** on a commit, on a push, on a pull request
 
 #### A change from outside is looked at
 

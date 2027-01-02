@@ -29,6 +29,8 @@ go on.
 | `gitleaks found a secret in the staged changes` | The staged changes contain something that looks like a key or a password. | The lines above the message name the file and the line. Remove the secret, stage the file again and commit. |
 | `block-edit-on-main: refusing to edit` | The agent tried to edit a file in the primary checkout of your project. Switching the branch there does not help. | Create a worktree, as in the first row, and let the agent work there. |
 | `block-read-secrets: refusing` | The agent tried to read a file that may contain credentials, such as `.env`, or the check could not rule that out. | For a file with credentials, nothing: give the agent the non-secret facts it needs. For another command, let the agent follow the message, for example split the command. |
+| `himmel: the checks of this project could not run here, so the call was refused.` | Himmel's checks could not start in this project, so its agent runs no command. | Run the himmel install in the project again. With Codex, then open `codex` in the project, type `/hooks` and approve the checks. |
+| `touches CI trust path <file> and needs a trust-reviewed GO:` | The pull request changes one of himmel's own checks in your project or `.claude/settings.json`, which starts them. An agent does not merge that by itself. An update of himmel's copies is such a pull request. | Read the change, and merge it yourself on GitHub. |
 
 The two `block-` checks work with Claude Code, Gemini and Codex. Codex runs them only after you
 have opened `codex` in the project, typed `/hooks` and approved them. Grok has only
@@ -103,6 +105,23 @@ check that you start in Claude Code; each of its findings names its own fix.
 | `<n> himmelctl install/wiring finding(s) (delegated from 'himmelctl status --json')` | `/himmel-doctor` found items that `himmelctl status` reports `red` or `degraded`. | Run `himmelctl status` to see them, then `himmelctl ensure` in a terminal (`himmelctl ensure --yes` without one). It installs or rewires each finding it has an action for and prints a hint for the rest, which you fix by hand. |
 | `hook(s) wired to a bare interpreter not installed on this host:` | A hook in your settings starts with a program this machine lacks, so every session prints `<interp>: command not found` and the hook never runs. | Install the program it names, or run the install again so it rewires the hook. |
 | `plugin(s) enabled but not installed:` | Your settings turn on a plugin that Claude Code has not installed. | Install it with `claude plugin install <id>`, or set it to `false` in the settings file the finding names. |
+
+Without Claude Code, `bash ~/himmel/scripts/himmel-doctor.sh` runs the same check in a terminal.
+
+## No session note appears
+
+Himmel writes a note for each session of a project in T3 Code, once the project has a vault. Go
+through these in order:
+
+1. `bash ~/himmel/scripts/luna/t3-notes-cadence.sh status` should say `ARMED`. If it says
+   `not armed`, run the same command with `arm` in place of `status`.
+2. The project needs a vault:
+   [A notes vault for this project](setup/install.md#a-notes-vault-for-this-project-optional).
+3. T3 Code has to be running. The note comes up to five minutes after the agent finished its turn.
+4. Some sessions get no note: one that lasted less than a minute, one of a sub-agent, and one
+   that ended before you switched the job on.
+
+Still none? `status` names the run log. The lines in it say what the job could not do.
 
 ## Still stuck
 

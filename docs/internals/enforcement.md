@@ -125,9 +125,7 @@ Stages wired (a selection; `.pre-commit-config.yaml` holds the full set):
   bypass `UNCHECKED_MKTEMP_OK=1`; on a staged
   merge only lines added relative to EVERY parent count (the conflict
   resolution, `git diff --cc` semantics), so a merge-forward needs no
-  bypass; and CI's `unchecked-mktemp-range` job runs `--range --merge-ref`
-  over the PR's net diff so a commit made with the hook skipped is still
-  caught). The gate is himmel-only and stays out of `.pre-commit-hooks.yaml`
+  bypass). The gate is himmel-only and stays out of `.pre-commit-hooks.yaml`
   until it has run at least 14 days on main, over at least 20 merged commits
   touching `*.sh`, with no false positive.
 - **Runtime pin (not a gate — `/himmel-doctor` C20):** the doctor FAILS (exit 1)
@@ -254,7 +252,7 @@ runs it; the check before the upload does not.
 | `no-new-go-comments` | `scripts/ci/lint-changed.sh`, `go-comments`: the base copies of `scripts/lib/prim.sh`, the Go source under `scripts/lint/gohygiene` and the gate itself, run as `check-go-hygiene.sh --range <base>`; refuses a changed `.go` file that holds more stray comments than its base version, a new function with a complexity above 30, or an older one above 30 that grew (`docs/internals/code-comments.md`); a base without the gate is a red job; its suite is `scripts/lint/test-check-go-hygiene.sh` |
 | `pip-hashes` | `scripts/ci/lint-changed.sh`, `pip-hashes`: the base copy of `check-pip-hashes.sh` over the changed `requirements*.txt` files; a base without the gate is a red job |
 | `git-env-scrub` | `scripts/ci/lint-changed.sh`, `git-env-scrub`: the base copy of `scripts/guardrails/check-git-env-scrub.sh` over the changed files; over every trust path when the scan, its baseline, a scrub helper or the lint list changes. A change that adds a baseline row is red; taking one out is fine. The full run on main scans every trust path in the `git-env-scrub` job of `ci.yml` |
-| `bundle-registry-lint`, `no-mcp-sdk-v1`, `fail-open-lint` | On `main` through their own tests, which read the real tree. The step "tree-only pre-commit gates (PR range)" in `ci.yml` is for pull requests only, and no pull request starts `ci.yml` any more. In that step each runs from its BASE copy (a PR cannot weaken the gate that judges it; `bundle-registry-lint`'s `scripts/himmelctl` lib and hook launcher are staged from base too; `fail-open-lint` runs the BASE suite, lint and fixtures laid over a copy of the PR tree, since the gate cds to the tree it judges); a missing base sha or base copy is a red job. Pinned by `scripts/ci/test-ci-lint-tree-gates.sh` |
+| `bundle-registry-lint`, `no-mcp-sdk-v1`, `fail-open-lint` | On `main` through their own tests, which read the real tree |
 | `trust-node-suites` | already mirrored: the ungated `lanes-and-trust-suites` job runs `node --test scripts/trust/tests/*.test.mjs` on every PR |
 | `worktree-isolation` | local by nature: it refuses a commit made on `main` from the primary checkout (an editing-station rule); a CI runner commits nothing |
 | `merged-branch-check` | local by nature: it warns that the committer's local branch is already merged into `main` (stale-branch edits); CI checks out a detached merge ref with no local branch to be stale |
@@ -743,7 +741,7 @@ own hooks keep their entries.
 - **Updates.** Claude Code runs the plugin from the checkout, so its running sessions keep their paths.
   Codex runs a copy and deletes the old one; `install-himmel-codex.sh` puts it back while a Codex process runs,
   so that the turn in progress goes on. From its next message on, a running thread refuses every shell command,
-  and so does a new one, until a person approves the new version with `/hooks`. The running thread then goes on without a restart.
+  and so does a new one, until a person approves the new version with `/hooks`. Then start every open Codex again and resume its thread: a running one keeps the old state.
 - **A member that failed allows nothing.** With an exit code that is no refusal the
   next guard runs, and the failure is shown as a system message. An `allow` with such a code is
   dropped; an `ask` and a context stay.
@@ -4602,10 +4600,31 @@ command still names the same `.sh`/`.ts` script, so
 `scripts/codex/test-codex-hook-parity.sh` sees the same end-side inventory and
 the `CLAUDE_END_ONLY` allowlist is untouched.
 
+### `session-entry.mjs` — one entry for the end of a turn
+
+`.claude/settings.json` has one `Stop` entry. It starts `scripts/hooks/session-entry.mjs`
+with the three scripts below as arguments. That program reads the hook's input once and looks,
+without starting anything, which of them has work:
+
+- `stop-chief-idle-guard.sh`: a file in `$XDG_RUNTIME_DIR/himmel-queue-lock/`. Without that variable
+  (on a Mac) it always starts, as before this entry: the lock then lies in the shared temp folder, where
+  the entry does not look.
+- `stop-chief-ask-mirror.sh`: a `Needs you:` line in the reply, in a T3 thread or beside such a file.
+- `stop-chief-telegram-reply.sh`: in the main checkout (or with `HIMMEL_CONSOLE_DOC`), a Telegram
+  line in the last 8 MiB of the transcript or in an output file it names, or a question in
+  the reply of the thread that `~/.himmel/state/cp/chief-target.json` names as a chief. Without
+  `T3CODE_THREAD_ID` the look cannot tell whose thread it is, so there every question starts it.
+
+Only those start, side by side, through `run-node.sh` and `run-hook-with-bash.js`, which check
+them as before. Each script still decides itself; the look only skips a start that would end
+without a word. A script it has no rule for always starts, and input it cannot read starts all. Two refusals become one, joined by
+`ALSO:`; notices pass through and never hold the turn. On Linux a turn with nothing to do starts 2 programs, the shell and node; on a Mac the idle guard's own
+programs come on top, so the limit of 5 is for Linux only. Spec:
+`scripts/hooks/test-session-entry.sh`.
+
 ### `stop-chief-idle-guard.sh` — a chief may not go structurally dead
 
-A second `Stop` entry in `.claude/settings.json`, deliberately a SIBLING of the
-`stop-queue.mjs` entry and NOT enqueued through it: the queue exists to run
+Started by `session-entry.mjs` and never through `stop-queue.mjs`: the queue exists to run
 end-side work asynchronously and always allows, while this hook must hand
 Claude Code a synchronous `{"decision":"block","reason":"…"}` on stdout before
 the turn ends. Origin: a chief ended its turn with an empty fleet and a
@@ -4635,15 +4654,12 @@ It does not inspect the held Jira/dispatch queue. Test seams:
 
 ### `stop-chief-ask-mirror.sh` — a chief's asks reach Telegram without the chief posting them
 
-A third `Stop` entry in `.claude/settings.json`, through the same launcher as the
-idle guard. A post to Telegram waits for a send receipt, longer than a Stop hook may
+Started by `session-entry.mjs`. A post to Telegram waits for a send receipt, longer than a Stop hook may
 block, so the hook only hands the work to the stop queue and returns. When the
 payload's `last_assistant_message` holds `Needs you:` it pipes the payload to
 `stop-queue.mjs enqueue --key chief-ask-mirror-<16 hex of the reply's sha256> -- bash
 scripts/handover/ask-mirror.sh`, adding `HANDOVER_DIR`, `BRIDGE_ROOT` and
-`TELEGRAM_ACCESS_PATH` to the env names the entry carries (paths, not credentials). The
-wired entry leaves early when no terminal chief holds a queue lock, but never in a T3 thread,
-which has no lock. On Antigravity the adapter reads the reply from the transcript and runs the
+`TELEGRAM_ACCESS_PATH` to the env names the entry carries (paths, not credentials). On Antigravity the adapter reads the reply from the transcript and runs the
 same hook. The
 digest is in the key because the queue keys a waiting entry by (name, session) and a
 newer enqueue replaces it: a plain key would drop a first ask when a second ask-bearing
@@ -4656,8 +4672,7 @@ owns, so it has no `EXPECTED_SCRIPT_ORDER` row. The queue entry holds the reply 
 
 ### `stop-chief-telegram-reply.sh` — a Telegram line a chief took gets a routed reply
 
-A `Stop` entry in `.claude/settings.json` right after the ask mirror's, through the same
-launcher. Like the idle guard it runs synchronously, never through the stop queue
+Started by `session-entry.mjs`. Like the idle guard it runs synchronously, never through the stop queue
 (`SYNC_DECISION_HOOKS` in `scripts/hooks/stop-queue.test.mjs`), because its block must
 reach Claude Code before the turn ends. It catches a chief that answers an operator's
 Telegram ask only in its own session. A send receipt cannot show that miss, because the
@@ -5447,7 +5462,7 @@ boundary an agent runs under.
 The Jira auto-transition is opt-in per merge: without `--jira-transition` `merge-on-green.sh` merges, then only records `jira-transition=skip=partial key=<KEY> status-unchanged` on the `MERGED` audit line and posts the PR body's `Remaining:` line as a Jira comment — the ticket status is never changed — so the caller decides (a worker reads its brief's `completes-ticket: yes|no` line, `docs/handover/worker-preface.md` § Shipping); with the flag it comments and transitions the ticket named by the PR title's `[PROJ-N]` tag (never an Epic — a Story is transitioned like a Task; any unreadable step degrades to a `skip=…` result, never a failed merge). It stays opt-in rather than heuristic because no "no other open PR" check can detect sibling work still owed. A PR carrying two ticket tags transitions only the first.
 It also exits 17 for a chief-spawned worker (`policy-refused phase=chief-worker`: `HIMMEL_CONSOLE_LEG` is set, as on every T3 worker instance) and for a himmel change (`phase=himmel-change`), which GitHub merges once its checks are green; a broken or truncated GO library refuses too (`phase=worker-lib`). Both are asked before the marker clear, so a refused call changes nothing and a dry run reports the refusal. No file lifts them. `scripts/chokepoints.json` registers the marker, so a per-call `HIMMEL_CONSOLE_LEG=` prefix is denied. On the direct `gh pr merge` path, `go_gate` also refuses while a judge NO-GO stands at the pull request's head, at a later head, or at an earlier head that no later judge GO covers, by the same `go_nogo_pair` rule the chokepoint applies, and refuses when the verdicts or the harness checkout's `origin` cannot be read, or when `origin` names another repository than the pull request's while that checkout holds the head commit. When no `verdicts/` folder exists under the handover root there is nothing to read, so it allows. `chief_worker` also counts a session with the `HIMMEL_CONSOLE_JUDGE` marker, so a judge is blocked from writing its own `GO` by this same gate. That marker also drives the write fence below.
 
-**Plugin-bump recheck.** A PR that changes files under `marketplace/plugins/<p>/` raises `<p>`'s `.claude-plugin/plugin.json` version above the base's, so `himmel-update` refreshes the version-keyed install caches at once; one equal case passes, stated below; a plugin new to the base or removed whole has no version to compare. A version edit with no other change in that plugin is refused (a manifest edit beyond `version` counts as a change). A release cut, the PR that changes the root `VERSION` file, has its own rule: no plugin it touches may end at or below the version the base already ships, a bump-only plugin included. In range mode a version equal to the base tip's passes for a non-release PR only when the plugin has a manifest at the merge-base, the PR raised it from there, every first-parent commit since the merge-base that touches that manifest carries the same old or the same new version, and none touches `VERSION`, so two PRs that raced from one base both merge without a re-push; a release cut stays strictly above the tip the gate fetched, and no PR is accepted at an equal version after a commit since its merge-base touched `VERSION`. Until a higher version of that plugin ships, the base can hold several contents under one version: `himmel-update` renews such an installed copy (`scripts/lib/plugin-cache-drift.sh`), a marketplace install keeps the first content of that version. The merge-on-green audit line names an accepted equal version as `equal=<plugin>@<version>`. The checker is `scripts/check-plugin-drift.sh --bump-required`: the pre-commit hook `plugin-version-bump-required` runs it on the staged diff, judged against the branch base so a later commit needs no second bump, except a commit that changes `VERSION`, which is judged against `HEAD`; the CI job `plugin-version-bump` runs the base tip's copy over the PR range. `chief-kit/ready-check.sh` item 9 applies the same rule inline. `merge-on-green.sh` exits 23 when a PR touching `marketplace/plugins/` fails the rule against the live base, so a sibling's bump merged after CI ran still counts. It runs the checker from a freshly fetched base-tip copy (with `scripts/lib/vm-mode.sh`); a checker blob that cannot be read OR is empty refuses (an empty script exits 0), and a checker that exits 0 without one of its fixed success lines (`every changed plugin carries a version bump above the base` / `no plugin version changed outside a release cut`, kept so an older base-tip checker still reads as a verdict / `release cut: every changed plugin version is above the base` / `no plugin files changed`, whole line) refuses too, so a newline-only or unrelated-output stub is no verdict. `scripts/check-plugin-drift.sh` is in `ci-trust-paths.txt` because the gate executes it (`vm-mode.sh` is covered by `^scripts/lib/`). Residual window: a sibling PR merging between the recheck and `gh pr merge` is not seen; closing it needs a server-side merge queue or required up-to-date branch, like the base-retarget window.
+**Plugin-bump recheck.** A PR that changes files under `marketplace/plugins/<p>/` raises `<p>`'s `.claude-plugin/plugin.json` version above the base's, so `himmel-update` refreshes the version-keyed install caches at once; one equal case passes, stated below; a plugin new to the base or removed whole has no version to compare. A version edit with no other change in that plugin is refused (a manifest edit beyond `version` counts as a change). A release cut, the PR that changes the root `VERSION` file, has its own rule: no plugin it touches may end at or below the version the base already ships, a bump-only plugin included. In range mode a version equal to the base tip's passes for a non-release PR only when the plugin has a manifest at the merge-base, the PR raised it from there, every first-parent commit since the merge-base that touches that manifest carries the same old or the same new version, and none touches `VERSION`, so two PRs that raced from one base both merge without a re-push; a release cut stays strictly above the tip the gate fetched, and no PR is accepted at an equal version after a commit since its merge-base touched `VERSION`. Until a higher version of that plugin ships, the base can hold several contents under one version: `himmel-update` renews such an installed copy (`scripts/lib/plugin-cache-drift.sh`), a marketplace install keeps the first content of that version. The merge-on-green audit line names an accepted equal version as `equal=<plugin>@<version>`. The checker is `scripts/check-plugin-drift.sh --bump-required`: the pre-commit hook `plugin-version-bump-required` runs it on the staged diff, judged against the branch base so a later commit needs no second bump, except a commit that changes `VERSION`, which is judged against `HEAD`. `chief-kit/ready-check.sh` item 9 applies the same rule inline. `merge-on-green.sh` exits 23 when a PR touching `marketplace/plugins/` fails the rule against the live base, so a sibling's bump merged after CI ran still counts. It runs the checker from a freshly fetched base-tip copy (with `scripts/lib/vm-mode.sh`); a checker blob that cannot be read OR is empty refuses (an empty script exits 0), and a checker that exits 0 without one of its fixed success lines (`every changed plugin carries a version bump above the base` / `no plugin version changed outside a release cut`, kept so an older base-tip checker still reads as a verdict / `release cut: every changed plugin version is above the base` / `no plugin files changed`, whole line) refuses too, so a newline-only or unrelated-output stub is no verdict. `scripts/check-plugin-drift.sh` is in `ci-trust-paths.txt` because the gate executes it (`vm-mode.sh` is covered by `^scripts/lib/`). Residual window: a sibling PR merging between the recheck and `gh pr merge` is not seen; closing it needs a server-side merge queue or required up-to-date branch, like the base-retarget window.
 
 **Solo mode.** An adopted project with one person and no chief selects it with `git config himmel.mergeMode solo` in the anchor's local config; `adopt.sh` ships `merge-on-green.sh` and the files it needs (`check-pr-title.sh`, `ticket-id-internal.sh`, `ticket-id-internal-authors.txt`, `chokepoints.json`). Solo mode relaxes no gate an adopted project can run: green checks with every review thread resolved (check-ci), the trust-path, main-red and privacy gates, and `ARMAUTOMERGE` all still apply, and a PR touching a trust path is refused. For the `gh pr merge` hook only a himmel chief signs that GO for an adopted project (`go.sh --repo <owner/name> --trust-reviewed <qid>`), and only for a repo listed with `merge_allowed` true in `scripts/guardrails/himmel-adopted.json` on the harness repo's default branch (shipped empty), on a judge record written with `write-verdict.sh --repo <owner/name>`. `merge-on-green.sh` refuses such a PR for every caller, with or without that GO; the operator merges it in the forge web UI or with a raw `gh pr merge`, both of which bypass the script and so nothing enforces the list there. The optional forge branch rules are the way to enforce it on those paths. The one skip is in the static re-check: an adopted project carries none of the harness's registries, so a check whose script is absent from the merge result is skipped and audited per check (`STATIC-RECHECK skipped check=<name> reason=solo-absent`), while a script that is present still runs and still fails closed (exit 24); outside solo mode a missing script is still exit 24. A chief-spawned worker and a himmel change are refused in solo mode too (exit 17), and any value other than `solo` fails closed (`phase=solo-invalid-mode`). A solo merge's MERGING and MERGED audit lines end in `mode=solo`; without the config nothing changes.
 
