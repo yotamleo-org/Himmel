@@ -59,7 +59,7 @@ look() {
     local host rc=0
     . "$root/scripts/lib/prim.sh" && mkdir -p "$HOME/.himmel/state/phase-watch" || return 1
     look_at "" || rc=1
-    [ ! -f "$HOME/.himmel/state/phase-watch.hosts" ] || while read -r host; do
+    [ ! -f "$HOME/.himmel/state/phase-watch.hosts" ] || while read -r host || [ -n "$host" ]; do
         [ -z "$host" ] || look_at "$host" || rc=1
     done < "$HOME/.himmel/state/phase-watch.hosts"
     return "$rc"

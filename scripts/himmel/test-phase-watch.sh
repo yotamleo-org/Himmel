@@ -116,7 +116,7 @@ ok "a line that could not be sent goes with the next look" "$(sent)" 1
 fresh
 placed "$OTHER"
 mkdir -p "$HOME/.himmel/state" && ln -s "$repo" "$OTHER/repo" && echo abc > "$OTHER/due"
-echo second > "$HOME/.himmel/state/phase-watch.hosts"
+printf second > "$HOME/.himmel/state/phase-watch.hosts"
 for m in 0 5 10 15; do look $((t + m * 60)) $((t + m * 60)) $((t + m * 60)); done
 ok "the second computer alone is behind: one line, with its name" "$(sent) $(grep -c 'on second:' "$SENT")" "1 1"
 ok "it is asked by its path in the home folder" "$(sed 's/.* second/second/' "$OTHER.asked")" "second bash repo/scripts/himmel/phase-watch.sh facts"
