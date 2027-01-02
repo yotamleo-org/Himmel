@@ -57,10 +57,11 @@ eq "two writers, no plan: stopped" 3 "$(plan start "$b" "${risky[@]}")"
 has "level 2" 'Level 2: two programs write the same record' "$(cat "$T/out")"
 has "it names a missing part" 'the part "Who else writes or reads it"' "$(cat "$T/out")"
 has "something new: it asks for the try" 'the part "What the try showed"' "$(cat "$T/out")"
+has "two writers: it asks for the model" 'the part "The model of the two writers"' "$(cat "$T/out")"
 has "it asks for the reading" 'another model that read the plan once' "$(cat "$T/out")"
 eq "and the ticket did not move" 'To Do' "$(status "$b")"
 {
-    for part in 'What the try showed' 'What and where' 'Who else writes or reads it' 'What is already there, and a stop half way' 'What we accept as not solved' 'The chart'; do
+    for part in 'What the try showed' 'The model of the two writers' 'What and where' 'Who else writes or reads it' 'What is already there, and a stop half way' 'What we accept as not solved' 'The chart'; do
         printf '## %s\n\nThe text of this part.\n\n' "$part"
     done
     printf '## What could stop it later\n'
@@ -81,6 +82,13 @@ eq "the ticket is in progress" 'In Progress' "$(status "$b")"
 has "the plan is on the ticket" 'Two saves at once' "$(comments "$b")"
 has "and what the other model found" 'The second save can win' "$(comments "$b")"
 
+e=$(new 'The chief knows more')
+eq "raised by hand: the plan is asked" 3 "$(plan start "$e" "${small[@]}" --level 2)"
+eq "raised by hand: stays raised without the word" 3 "$(plan start "$e" "${small[@]}")"
+eq "raised by hand: not begun" 3 "$(rc_of ctl ticket status "$e" 'In Progress')"
+eq "raised by hand: lower needs a reason" 2 "$(plan start "$e" "${small[@]}" --level 1)"
+eq "raised by hand: with a reason it goes" 0 "$(plan start "$e" "${small[@]}" --level 1 --because 'it was the wrong ticket')"
+
 c=$(new 'A large change')
 large=(--lines 400 --two-writers no --undo no --sure read --new no "${said[@]}" src/store.js)
 eq "large and it cannot be undone, no plan: stopped" 3 "$(plan start "$c" "${large[@]}")"
@@ -91,6 +99,10 @@ has "without an answer of GitHub it says so" 'GitHub gave no list' "$(cat "$T/ou
 eq "lower without a reason: refused" 2 "$(plan start "$c" "${large[@]}" --level 1)"
 eq "lower with a reason: goes on" 0 "$(plan start "$c" "${large[@]}" --level 1 --because 'the lines are a moved table')"
 has "the reason is on the ticket" 'the lines are a moved table' "$(comments "$c")"
+
+level() { node "$ROOT/scripts/planning/level.mjs" <<< "$1" | node -e 'process.stdout.write(String(JSON.parse(require("fs").readFileSync(0,"utf8")).level))'; }
+eq "ten files of one folder are one place" 2 "$(level "{\"files\":[$(for i in 1 2 3 4 5 6 7 8 9; do printf '["src/%s.js",30],' "$i"; done)[\"src/10.js\",30]]}")"
+eq "ten files of four folders are level 3" 3 "$(level "{\"files\":[$(for i in 1 2 3 4 5 6 7 8 9; do printf '["part%s/a.js",30],' "$((i % 4))"; done)[\"src/10.js\",30]]}")"
 
 git checkout -qb work
 mkdir -p src tests
@@ -113,6 +125,9 @@ eq "a third value is refused" 2 "$(rc_of ctl config set planning.gate maybe)"
 ctl config set planning.gate off > /dev/null
 has "the switch is in himmel.conf" 'HIMMEL_PLAN_GATE=off' "$(cat "$T/config/himmel.conf")"
 eq "off: begun without a level" 0 "$(rc_of ctl ticket status "$d" 'In Progress')"
+f=$(new 'Off, and the worker asks')
+eq "off: the worker's command asks nothing" 0 "$(plan start "$f" src/player.js)"
+eq "off: and begins the ticket" 'In Progress' "$(status "$f")"
 ctl config reset planning.gate > /dev/null
 has "reset: it asks again" 'himmelctl plan start' "$(ctl ticket status "$(new 'Once more')" 'In Progress')"
 

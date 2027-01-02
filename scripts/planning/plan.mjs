@@ -1,12 +1,13 @@
 // plan.mjs: the part of plan.sh that reads arguments, judges the plan page and keeps the record.
 import { execFileSync } from 'node:child_process';
 import { appendFileSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, posix } from 'node:path';
 import { diffFiles, planningLevel } from './level.mjs';
 
 const STOPS = 'What could stop it later';
 const PARTS = ['What and where', 'Who else writes or reads it', 'What is already there, and a stop half way', 'What we accept as not solved', 'The chart', STOPS];
 const TRIED = 'What the try showed';
+const MODEL = 'The model of the two writers';
 const NEEDS_PLAN = 3;
 
 const [verb, dir, ticket, out, ...args] = process.argv.slice(2);
@@ -26,7 +27,7 @@ function readRecord() {
 function save(record) {
   writeFileSync(`${file}.${process.pid}`, `${JSON.stringify(record, null, 1)}\n`);
   renameSync(`${file}.${process.pid}`, file);
-  appendFileSync(join(dir, 'log.jsonl'), `${JSON.stringify({ at: new Date().toISOString(), verb, ticket, level: record.level, why: record.why, twoWriters: record.twoWriters, stays: record.stays, sure: record.sure, reader: record.reader ?? null })}\n`);
+  appendFileSync(join(dir, 'log.jsonl'), `${JSON.stringify({ at: new Date().toISOString(), verb, ticket, level: record.level, why: record.why, twoWriters: record.twoWriters, stays: record.stays, sure: record.sure, missing: record.missing?.length ?? 0, reader: record.reader ?? null })}\n`);
 }
 
 function options(names) {
@@ -51,8 +52,9 @@ function said(o, name, what) {
   return o[name].trim();
 }
 
+const read = (program, ...a) => execFileSync(program, a, { encoding: 'utf8', timeout: 30000, maxBuffer: 1 << 28, stdio: ['ignore', 'pipe', 'ignore'] });
+
 function openChangesOn(files) {
-  const read = (program, ...a) => execFileSync(program, a, { encoding: 'utf8', timeout: 30000, maxBuffer: 1 << 28, stdio: ['ignore', 'pipe', 'ignore'] });
   try {
     const own = read('git', 'branch', '--show-current').trim();
     const open = JSON.parse(read(process.env.GH_CMD || 'gh', 'pr', 'list', '--state', 'open', '--limit', '100', '--json', 'number,title,headRefName,files'));
@@ -70,19 +72,21 @@ function part(page, title) {
   return lines.slice(at + 1, end < 0 ? undefined : end).join('\n').trim();
 }
 
-function chiefsWord(o, found) {
-  if (!o.level) return { ...found, programSaid: found.level };
-  const level = Number(o.level);
+function chiefsWord(o, found, before) {
+  const raised = before?.byHand > before?.programSaid ? before.byHand : 0;
+  const floor = Math.max(found.level, raised);
+  const level = o.level ? Number(o.level) : floor;
   if (![1, 2, 3].includes(level)) throw new Wrong('--level needs 1, 2 or 3');
-  if (level < found.level && !o.because?.trim()) throw new Wrong(`the program says level ${found.level}; to go lower, say why with --because`);
-  return { ...found, level, programSaid: found.level, why: `${found.why}; set to ${level} by hand${o.because ? `: ${o.because.trim()}` : ''}` };
+  if (level < floor && !o.because?.trim()) throw new Wrong(`${raised > found.level ? 'somebody set' : 'the program says'} level ${floor}; to go lower, say why with --because`);
+  const byHand = level === found.level ? undefined : level;
+  return { ...found, level, programSaid: found.level, byHand, why: `${found.why}${byHand ? `; set to ${level} by hand` : ''}${o.because ? `: ${o.because.trim()}` : ''}` };
 }
 
-function missingOf(o, level, tried) {
+function missingOf(o, level, extra) {
   if (level === 1) return { missing: [], page: '', reading: '' };
   const page = o.page ? readFileSync(o.page, 'utf8') : '';
   const reading = o.reading ? readFileSync(o.reading, 'utf8').trim() : '';
-  const missing = [...(tried ? [TRIED] : []), ...PARTS].filter((t) => !part(page, t)).map((t) => `the part "${t}" of the plan`);
+  const missing = [...extra, ...PARTS].filter((t) => !part(page, t)).map((t) => `the part "${t}" of the plan`);
   const open = openChangesOn(o.files);
   if (!open) console.log('GitHub gave no list of the open changes: look yourself whether one touches the same files.');
   for (const c of open ?? []) {
@@ -95,6 +99,8 @@ function missingOf(o, level, tried) {
 function start() {
   const o = options(['lines', 'two-writers', 'undo', 'sure', 'new', 'check', 'today', 'level', 'because', 'page', 'reading', 'reader']);
   if (!o.files.length) throw new Wrong('name the files you will change');
+  const here = read('git', 'rev-parse', '--show-prefix').trim();
+  o.files = o.files.map((f) => posix.join(here, f));
   if (!/^\d+$/.test(o.lines ?? '')) throw new Wrong('--lines needs a rough number of new lines');
   const answers = { twoWriters: yesNo(o, 'two-writers'), stays: !yesNo(o, 'undo') };
   const sure = oneOf(o, 'sure', 'seen', 'read', 'guess');
@@ -107,17 +113,19 @@ function start() {
     console.error('Do not build on a guess. Read the code, or try the smallest version that runs in a scratch folder, then run this again with --sure read or --sure seen.');
     return NEEDS_PLAN;
   }
-  const found = chiefsWord(o, planningLevel({ files: o.files.map((f) => [f, 0]), lines: Number(o.lines), ...answers }));
-  const { missing, page, reading } = missingOf(o, found.level, isNew);
+  const found = chiefsWord(o, planningLevel({ files: o.files.map((f) => [f, 0]), lines: Number(o.lines), ...answers }), readRecord());
+  const { missing, page, reading } = missingOf(o, found.level, [...(isNew ? [TRIED] : []), ...(answers.twoWriters ? [MODEL] : [])]);
+  const record = { ticket, level: found.level, programSaid: found.programSaid, byHand: found.byHand, why: found.why, lines: Number(o.lines), ...answers, sure, isNew, ...shown, reader: o.reader };
+  mkdirSync(dir, { recursive: true });
   console.log(`Level ${found.level}: ${found.why}.`);
   if (missing.length) {
     console.error(`Do not build yet. Missing:\n${missing.map((m) => `- ${m}`).join('\n')}\nWrite the plan as a file with these headings, at most a page, and run this again with --page.`);
+    save({ ...record, missing });
     return NEEDS_PLAN;
   }
   const plan = page ? `\n${page.trim()}\n\n## Read once by ${o.reader}\n\n${reading}\n` : '';
-  mkdirSync(dir, { recursive: true });
   writeFileSync(out, `Planning level ${found.level}: ${found.why}.\n\nThe check: ${shown.check}\nToday it shows: ${shown.today}\n${plan}`);
-  save({ ticket, level: found.level, programSaid: found.programSaid, why: found.why, lines: Number(o.lines), ...answers, sure, isNew, ...shown, reader: o.reader });
+  save(record);
   console.log('Go on and build.');
   return 0;
 }
@@ -133,15 +141,16 @@ function check() {
   }
   const real = planningLevel({ files, twoWriters: record?.twoWriters, stays: record?.stays });
   console.log(`The change is level ${real.level}: ${real.why}.`);
-  if (record && real.level <= Math.max(record.level, record.programSaid)) return 0;
+  if (record && !record.missing && real.level <= Math.max(record.level, record.programSaid)) return 0;
   if (!record && real.level === 1) return 0;
   console.error(`${record ? `It was planned as level ${record.level}` : 'No plan is on record'}. Write the plan now with "himmelctl plan start" and give it to the reviewers with the change.`);
   return NEEDS_PLAN;
 }
 
 function started() {
-  if (readRecord()) return 0;
-  console.error(`${ticket} has no planning level yet. Before the first line of code: himmelctl plan start ${ticket} ... (himmelctl plan alone explains it).`);
+  const record = readRecord();
+  if (record && !record.missing) return 0;
+  console.error(`${ticket} has ${record ? `level ${record.level} and no finished plan` : 'no planning level'} yet. Before the first line of code: himmelctl plan start ${ticket} ... (himmelctl plan alone explains it).`);
   return NEEDS_PLAN;
 }
 

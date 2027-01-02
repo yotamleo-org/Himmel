@@ -853,7 +853,9 @@ nothing starts on a guess. Himmel answers with a level:
 | 2 | 200 new lines or more; or 50 when it touches installing, setting up or updating, or when two programs write the same record | a plan of at most a page, read once by another model |
 | 3 | 200 new lines or more, and also ten files in three folders, 300 lines of a page that users see, or something that putting the old version back does not undo | the same, after a small try when it is something new |
 
-The plan also says what could stop the ticket later: a place to test, a sign-in, a
+When two programs write the same record or one waits for the other, the plan also has
+a small TLA+ model of it, or the bad orders walked through by hand where no checker
+is there. The plan also says what could stop the ticket later: a place to test, a sign-in, a
 decision that only you can take, another open change on the same files. The agent asks
 for those before it builds, not at the end.
 

@@ -50,9 +50,20 @@ esac
 [ -n "${2:-}" ] || { usage >&2; exit 2; }
 verb="$1"; ticket="${2#\#}"; shift 2
 
+in_progress() {
+    local kind
+    kind=$(project_mode_tracker) || return 1
+    [ "$kind" = none ] || bash "$HERE/../ticket.sh" status "$ticket" "In Progress"
+}
+
 case "${HIMMEL_PLAN_GATE:-on}" in
     on|1) ;;
-    off|0) [ "$verb" = show ] || { [ "$verb" = started ] || echo "Planning levels are off in this project."; exit 0; } ;;
+    off|0)
+        case "$verb" in
+            start) echo "Planning levels are off in this project."; in_progress; exit $? ;;
+            check) echo "Planning levels are off in this project."; exit 0 ;;
+            started) exit 0 ;;
+        esac ;;
     *) echo "plan: HIMMEL_PLAN_GATE is neither on nor off" >&2; exit 1 ;;
 esac
 
@@ -64,6 +75,5 @@ node "$HERE/plan.mjs" "$verb" "$common/himmel-plan" "$ticket" "$note" "$@" || ex
 [ "$verb" = start ] || exit 0
 
 kind=$(project_mode_tracker) || exit 1
-[ "$kind" != none ] || exit 0
-[ ! -s "$note" ] || tracker_comment "$ticket" "$note" || { echo "plan: the plan could not be written on $ticket; run the same command again" >&2; exit 1; }
-tracker_transition "$ticket" "In Progress" --allow-back
+[ "$kind" = none ] || tracker_comment "$ticket" "$note" || { echo "plan: the plan could not be written on $ticket; run the same command again" >&2; exit 1; }
+in_progress

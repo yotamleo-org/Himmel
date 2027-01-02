@@ -21,10 +21,10 @@ export const isProgram = (path) => !TEST.test(path) && !NO_PROGRAM.test(path);
 export function planningLevel({ files, lines, twoWriters = false, stays = false }) {
   const program = files.filter(([path]) => isProgram(path));
   const added = lines ?? program.reduce((sum, [, n]) => sum + n, 0);
-  const folders = new Set(program.map(([path]) => path.split('/').slice(0, 2).join('/'))).size;
+  const folders = new Set(program.map(([path]) => path.split('/').slice(0, -1).slice(0, 2).join('/'))).size;
   const pageLines = lines === undefined
     ? program.filter(([path]) => PAGE.test(path)).reduce((sum, [, n]) => sum + n, 0)
-    : program.some(([path]) => PAGE.test(path)) ? lines : 0;
+    : program.filter(([path]) => PAGE.test(path)).length * 2 >= program.length ? lines : 0;
   const large = added >= LARGE;
   const risky = added >= LARGE_IF_RISKY;
   const why = [];
