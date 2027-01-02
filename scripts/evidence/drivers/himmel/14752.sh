@@ -122,10 +122,10 @@ HOME="$w/home" USER_SLUG=u HIMMEL_GUARD_REFUSALS_LOG="$d/refusals.jsonl" CHIEF_D
     bash scripts/handover/chief-kit/chief-duty-sweep.sh --doc "$d/bucket/chief.md" --workers-from "$d/fleet.json" --bucket "$d/bucket" > "$w/out" 2>&1 || rc=$?
 owed=$(awk '/^DUTY go-owed 77@/' "$w/out")
 case "$owed" in
-    *"/ready-check.sh --contract no 77 $h, then the judge"*) ;;
+    *"/ready-check.sh --contract no 77 $h, then the reader, the judge and on a trust path the guard reader, then the merge"*) ;;
     *) fail "the duty list does not send the chief to the ready check with the answer of the worker's page (exit $rc)" ;;
 esac
-echo "the chief's duty list: the ready check and the judge come next"
+echo "the chief's duty list: the ready check, the reader and the judge come next"
 
 f="$w/fork"
 mkdir -p "$f/scripts/handover" "$f/scripts/cr" "$w/forkbin" "$w/none"
