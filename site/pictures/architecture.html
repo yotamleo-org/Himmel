@@ -1,0 +1,125 @@
+<!doctype html><!-- Source of docs/assets/architecture-*.png for docs/architecture.md. Change the words here and there, then draw it again at 2x: chromium -headless -screenshot, 1440 px wide, and 390 px wide for the phone; data-theme="light" on the first tag gives the light ones. --><html lang="en" data-theme="dark"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>The whole of himmel in one picture</title><style>@font-face{font-family:"Familjen Grotesk";src:url(../../scripts/config-ui/public/fonts/familjen-normal-400-700.woff2) format("woff2");font-weight:400 700}
+@font-face{font-family:"Himmel Mono";src:url(../../scripts/config-ui/public/fonts/plexmono-normal-400.woff2) format("woff2");font-weight:400}
+/* Design tokens of the docs site and the himmel UI. site/src/styles/tokens.css, scripts/config-ui/public/tokens.css and
+   docs/guide/dev-graph/tokens.css are byte-identical: change all three together. */
+:root {
+  --l-bg:#F3F6F8; --l-surface:#FFFFFF; --l-surface-2:#EAEFF3; --l-ink:#13202B; --l-muted:#4A5866;
+  --l-rule:#CDD6DE; --l-rule-strong:#7C8B98; --l-accent:#1C5A9C; --l-accent-ink:#FFFFFF; --l-accent-soft:#DCE8F5;
+  --l-camp:#7A561A; --l-camp-soft:#F3EAD9; --l-ship:#1B6A3E; --l-ship-soft:#DFF0E5; --l-beta:#7A5000; --l-beta-soft:#F6EBD2;
+  --l-road:#574891; --l-road-soft:#E9E5F5; --l-alpha:#0E6470; --l-alpha-soft:#DDF0F2; --l-note:#8C2C60; --l-note-soft:#F8E8F0; --l-code:#E8EDF1; --l-contour:#C9D7E4; --l-crit:#A8321F; --l-crit-soft:#F7E2DD;
+  --d-bg:#0C1319; --d-surface:#121B23; --d-surface-2:#18242E; --d-ink:#E1E8EE; --d-muted:#9DADBA;
+  --d-rule:#273642; --d-rule-strong:#60727F; --d-accent:#86B5EA; --d-accent-ink:#0C1319; --d-accent-soft:#1A2D42;
+  --d-camp:#D9B46E; --d-camp-soft:#2B2414; --d-ship:#7FD1A0; --d-ship-soft:#132A1D; --d-beta:#E9C26C; --d-beta-soft:#2C2310;
+  --d-road:#BCAAF3; --d-road-soft:#221D36; --d-alpha:#6CCFDB; --d-alpha-soft:#0F2A2E; --d-note:#F0A0CB; --d-note-soft:#2E1A26; --d-code:#0A1015; --d-contour:#1E3447; --d-crit:#F09A88; --d-crit-soft:#33190F;
+  --c-bg:#0A0D12; --c-surface:#131820; --c-surface-2:#1A202A; --c-line:#212833; --c-line-2:#2D3644; --c-text:#E4E9F1; --c-text-2:#A3ADBD; --c-text-3:#7C8799;
+  --c-amber:#EFA23C; --c-ion:#93B4E6; --c-ok:#74C29C; --c-no:#E08888;
+  --d-step-todo:#55627A; --d-step-agent:#93B4E6; --d-step-built:#D9AD63; --d-step-review:#5C7FBD; --d-step-checks:#9A86CF; --d-step-go:#4FA3A5; --d-step-done:#74C29C;
+  --l-step-todo:#7A8699; --l-step-agent:#3F72C4; --l-step-built:#96661A; --l-step-review:#2F4F8C; --l-step-checks:#6B54A8; --l-step-go:#1F7376; --l-step-done:#2C7A53;
+
+  --bg:var(--d-bg); --surface:var(--d-surface); --surface-2:var(--d-surface-2); --ink:var(--d-ink); --muted:var(--d-muted);
+  --rule:var(--d-rule); --rule-strong:var(--d-rule-strong); --accent:var(--d-accent); --accent-ink:var(--d-accent-ink); --accent-soft:var(--d-accent-soft);
+  --camp:var(--d-camp); --camp-soft:var(--d-camp-soft); --ship:var(--d-ship); --ship-soft:var(--d-ship-soft); --beta:var(--d-beta); --beta-soft:var(--d-beta-soft);
+  --road:var(--d-road); --road-soft:var(--d-road-soft); --alpha:var(--d-alpha); --alpha-soft:var(--d-alpha-soft); --note:var(--d-note); --note-soft:var(--d-note-soft); --code:var(--d-code); --contour:var(--d-contour); --crit:var(--d-crit); --crit-soft:var(--d-crit-soft);
+  --step-todo:var(--d-step-todo); --step-agent:var(--d-step-agent); --step-built:var(--d-step-built); --step-review:var(--d-step-review); --step-checks:var(--d-step-checks); --step-go:var(--d-step-go); --step-done:var(--d-step-done);
+
+  --font-ui: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", "Helvetica Neue", Arial, sans-serif;
+  --font-mono: ui-monospace, "SFMono-Regular", "Cascadia Mono", "JetBrains Mono", Menlo, Consolas, "Liberation Mono", monospace;
+  --fs-xs:12px; --fs-sm:13.5px; --fs-base:15px; --fs-md:17px; --fs-lg:21px; --fs-xl:27px; --fs-2xl:35px;
+  --s1:4px; --s2:8px; --s3:12px; --s4:16px; --s5:24px; --s6:32px; --s7:48px; --s8:64px;
+  --radius:6px;
+  color-scheme: dark;
+}
+:root[data-theme="light"] {
+  --bg:var(--l-bg); --surface:var(--l-surface); --surface-2:var(--l-surface-2); --ink:var(--l-ink); --muted:var(--l-muted);
+  --rule:var(--l-rule); --rule-strong:var(--l-rule-strong); --accent:var(--l-accent); --accent-ink:var(--l-accent-ink); --accent-soft:var(--l-accent-soft);
+  --camp:var(--l-camp); --camp-soft:var(--l-camp-soft); --ship:var(--l-ship); --ship-soft:var(--l-ship-soft); --beta:var(--l-beta); --beta-soft:var(--l-beta-soft);
+  --road:var(--l-road); --road-soft:var(--l-road-soft); --alpha:var(--l-alpha); --alpha-soft:var(--l-alpha-soft); --note:var(--l-note); --note-soft:var(--l-note-soft); --code:var(--l-code); --contour:var(--l-contour); --crit:var(--l-crit); --crit-soft:var(--l-crit-soft);
+  --step-todo:var(--l-step-todo); --step-agent:var(--l-step-agent); --step-built:var(--l-step-built); --step-review:var(--l-step-review); --step-checks:var(--l-step-checks); --step-go:var(--l-step-go); --step-done:var(--l-step-done);
+
+  color-scheme: light;
+}
+/* the one theme and top bar of config-ui. The config chief links it before app.css; the AG-UI page
+   (agui-web) bundles it before styles.css. The colours are the docs site's shared tokens (tokens.css);
+   the short names below are the ones app.css and the AG-UI styles read. Dark by default, light only under data-theme="light". */
+:root{
+  --panel:var(--surface); --line:var(--rule); --fg:var(--ink); --dim:var(--muted);
+  --ok:var(--ship); --warn:var(--beta); --fail:var(--crit); --off:var(--rule-strong);
+  --line-2:var(--rule); --dim-2:var(--muted);
+  --font-ui:"Familjen Grotesk", system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", "Helvetica Neue", Arial, sans-serif;
+  --font-mono:"Himmel Mono", ui-monospace, "SFMono-Regular", "Cascadia Mono", "JetBrains Mono", Menlo, Consolas, "Liberation Mono", monospace;
+  --mono:var(--font-mono);
+  --sans:var(--font-ui);
+}
+:root:not([data-theme="light"]){
+  --bg:var(--c-bg); --surface:var(--c-surface); --surface-2:var(--c-surface-2); --ink:var(--c-text); --muted:var(--c-text-2);
+  --rule:var(--c-line); --rule-strong:var(--c-text-3); --accent:var(--c-ion); --ship:var(--c-ok); --crit:var(--c-no);
+  --line-2:var(--c-line-2); --dim-2:var(--c-text-3);
+}
+
+
+body{margin:0;background:var(--bg);color:var(--ink);font:18px/27px var(--font-ui);-webkit-font-smoothing:antialiased}
+main{max-width:1440px;box-sizing:border-box;margin:auto;padding:32px}p,h2,h3,figure{margin:0}
+.say{max-width:64ch;font-size:21px;line-height:31px;text-wrap:pretty}
+:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+.key{display:flex;flex-wrap:wrap;gap:6px 28px;margin:16px 0 30px;padding:0;list-style:none;color:var(--muted);font-size:16px}.key li{display:flex;align-items:center;gap:10px}.key li::before{content:"";width:22px;height:14px;box-sizing:border-box;border:2px solid var(--s);border-radius:4px}
+.ag{--s:var(--step-agent)}.pr{--s:var(--step-checks)}.st{--s:var(--step-built)}.ow{--s:var(--rule-strong)}
+.pic{position:relative;display:grid;grid-template-columns:184px minmax(0,1fr);gap:0 142px}.pic>svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none}
+.pic path{fill:none;stroke:var(--rule-strong);stroke-width:2}.pic marker path{fill:var(--rule-strong);stroke:none}
+.bx{box-sizing:border-box;border:1.5px solid var(--s,var(--rule-strong));border-radius:12px;padding:14px 15px;background:var(--surface)}.bx h3{font-size:20px;line-height:27px;font-weight:600}.bx p{margin-top:5px;color:var(--muted);font-size:16px;line-height:23px;text-wrap:pretty}
+.you{margin-top:72px;align-self:start}.you,.run>.bx{min-height:200px}
+.frame{border:2px solid var(--step-checks);border-radius:16px;overflow:hidden}
+.watch{position:absolute;padding:12px 20px;font-size:16px;line-height:22px;font-weight:600;color:var(--step-checks)}.run{display:grid;grid-template-columns:minmax(0,1fr) 108px minmax(0,1fr) 142px minmax(0,1fr) 44px minmax(0,1fr);padding:70px 20px 26px}#ch{grid-column:1}#wo{grid-column:3}#re{grid-column:5}#ho{grid-column:7}.run>.bx{grid-row:1;z-index:1}.t3bg{grid-column:1/6;grid-row:1/3;margin:-12px -11px 0;border:2px solid var(--rule-strong);border-radius:14px;background:color-mix(in srgb,var(--rule-strong) 10%,transparent)}.t3{grid-column:1/6;grid-row:2;padding:14px 4px 16px;z-index:1}.t3 h3{display:inline;font-size:20px;line-height:27px;font-weight:600;margin-right:14px}.t3 p{display:inline;font-size:17px;line-height:25px}.t3 ul{display:flex;flex-wrap:wrap;gap:8px 12px;margin:10px 0 0;padding:0;list-style:none}.t3 li{border:1.5px solid var(--rule-strong);border-radius:7px;padding:2px 12px;font-size:16px;line-height:24px;background:var(--surface)}
+.checks{display:flex;align-items:center;gap:14px 28px;border-top:2px solid var(--step-checks);padding:16px 20px;background:color-mix(in srgb,var(--step-checks) 16%,var(--surface))}.checks h3{font-size:20px;line-height:27px;font-weight:600}.checks p{font-size:17px;line-height:25px;text-wrap:pretty}.checks b{margin-left:auto;flex:none;border:1.5px solid var(--crit);border-radius:7px;padding:2px 10px;color:var(--crit);font-size:16px;line-height:24px;font-weight:600}
+.rl{align-self:center;font-size:18px;line-height:26px;font-weight:600}.rl small{display:block;color:var(--muted);font-size:16px;line-height:23px;font-weight:400}
+.keep,.side{display:grid;gap:0 32px}.keep{grid-template-columns:repeat(3,minmax(0,1fr))}.keep,.kl{margin-top:62px}
+.side{grid-template-columns:repeat(3,minmax(0,1fr))}.side,.sl{margin-top:34px}.side .bx{border:1.5px dashed var(--step-checks);background:none}
+.lb{position:absolute;font-size:16px;line-height:22px;font-weight:600;text-align:center;white-space:nowrap}.lb i{display:none;font-style:normal}
+.foot{margin-top:28px;color:var(--muted);font-size:16px;line-height:24px}
+.hid{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+@media (max-width:1320px){main{max-width:640px;padding:20px 16px}.say{font-size:19px;line-height:28px}.pic{display:block}.pic>svg{display:none}.you{margin-top:0}.you,.run>.bx{min-height:0}.watch{position:static;padding:12px 14px 0}.run{display:block;padding:10px 14px 18px}.t3bg{display:none}.t3{border:2px solid var(--rule-strong);border-radius:12px;padding:14px 15px;margin-top:14px}.t3 h3{display:block}.t3 p{display:block;font-size:16px;line-height:23px}.lb{position:static;display:block;padding:7px 0;white-space:normal}.lb::before{content:attr(data-a) " "}.lb i{display:inline}.lb br{display:none}.lb+.lb{padding-top:0}
+.checks{display:block;padding:14px 16px}.checks p{margin:4px 0 0}.checks b{display:inline-block}.rl,.kl,.sl{margin:30px 0 12px}.kl{margin-top:8px}.keep,.side{margin:0;grid-template-columns:minmax(0,1fr);gap:12px}}
+</style></head><body><main>
+<p class="say">himmel puts coding agents to work and keeps watch over them. You tell the chief what you want. Workers build it. Other agents check it. Small programs block what is not allowed.</p>
+<ul class="key"><li class="ag">Agents</li><li class="pr">Programs</li><li class="st">Where things are kept</li><li class="ow">Not part of himmel</li></ul>
+<figure aria-describedby="alt"><p class="hid" id="alt">himmel puts coding agents to work and keeps watch over them. You say what you want and make the big decisions. You talk to the chief, the lead agent. The chief makes the plan, starts the workers, asks you when it needs a decision, and brings you the results. Each worker is an agent with one task. It works in its own copy of your project and gives the result back to the chief. When a change is finished, one agent, the reader, looks for mistakes. For a risky change a second agent, the judge, asks: is this what you wanted? They change nothing and tell the worker what needs fixing. After the review the worker opens a pull request on GitHub. GitHub runs the tests you have there. You merge the change, or you allow it to be merged for you. If a test fails, the worker fixes it. All these agents run in T3 Code, a separate app. It connects to the coding tools you have: Claude Code, Codex, Gemini or Grok. You need at least one of them. himmel's checks watch all of this. They are small programs that look at an agent's commands, commits, pushes and merges, say no to what is not allowed, and tell the agent why. Some coding tools get fewer checks than others. The agents read and write three things: your project, which is the folder with your code; tickets, which say what should change and why, in Jira, on GitHub or in a local list; and handover notes, text files that say what is done so far, so that the next agent can carry on. There are extras that you can work without: the himmel page in your browser, which shows what is going on and lets you change settings; scheduled jobs, which are off until you switch them on; Telegram, to text Claude or the chief from your phone; and Luna, a notes folder that you can search. You can also use himmel with just one agent. Most checks also work in a plain terminal, without T3 Code. The chief and the workers need T3 Code.</p>
+<div class="pic" id="pic"><svg aria-hidden="true"></svg>
+<section class="bx you" id="yo"><h3>You</h3><p>You say what you want. You make the big decisions.</p></section>
+<span class="lb" id="t1" data-a="↓">what you want</span><span class="lb" id="t2" data-a="↑">questions, results</span>
+<div class="frame" id="fr"><p class="watch">himmel's checks watch all of this</p><div class="run">
+<section class="bx ag" id="ch"><h3>Chief</h3><p>The chief is the lead agent. It makes the plan, starts the workers and asks you when it needs a decision.</p></section>
+<span class="lb" id="t3" data-a="↓">one task <br>each</span><span class="lb" id="t8" data-a="↑">the result</span>
+<section class="bx ag" id="wo"><h3>Workers</h3><p>Each worker is an agent with one task. It works in its own copy of your project.</p></section>
+<span class="lb" id="t4" data-a="↓">the finished <br>change</span><span class="lb" id="t5" data-a="↑">what needs <br>fixing</span>
+<section class="bx ag" id="re"><h3>Reader and judge</h3><p>One agent looks for mistakes. For a risky change, a second asks: is this what you wanted? They change nothing.</p></section>
+<div class="t3bg" aria-hidden="true"></div><section class="t3" id="t3c"><h3>T3 Code</h3><p>This is a separate app. You talk to the chief here, and every agent above runs here. It connects to the coding tools you have. You need at least one of these:</p><ul><li>Claude Code</li><li>Codex</li><li>Gemini</li><li>Grok</li></ul></section>
+<span class="lb" id="t6" data-a="↓"><i>from the worker, </i>after the review: pull request</span>
+<section class="bx" id="ho"><h3>GitHub</h3><p>GitHub runs the tests you have there. You merge the change, or you allow it to be merged for you. If a test fails, the worker fixes it.</p></section>
+</div><section class="checks"><h3>Checks</h3><p>Small programs look at an agent's commands, commits, pushes and merges. They say no to what is not allowed, and tell the agent why. Some coding tools get fewer checks than others.</p></section></div>
+<span class="lb" id="t7" data-a="↕">the agents above read and write these</span>
+<h2 class="rl kl">Where things are kept</h2>
+<div class="keep"><section class="bx st" id="pj"><h3>Your project</h3><p>The folder with your code.</p></section>
+<section class="bx st" id="ti"><h3>Tickets</h3><p>Each ticket says what should change and why. You can keep them in Jira, on GitHub or in a local list.</p></section>
+<section class="bx st" id="no"><h3>Handover notes</h3><p>Text files that say what is done so far. The next agent reads them and carries on. You choose the folder.</p></section></div>
+<h2 class="rl sl">Extras<small>You can work without these.</small></h2>
+<div class="side"><section class="bx"><h3>The himmel page</h3><p>A page in your browser. It shows what is going on, and you can change settings there.</p></section>
+<section class="bx"><h3>Scheduled jobs</h3><p>Jobs that run on their own, like a daily check that your setup still works. They are off until you switch them on.</p></section>
+<section class="bx"><h3>Telegram and Luna</h3><p>Telegram lets you text Claude or the chief from your phone. Luna is a notes folder that you can search.</p></section></div>
+</div></figure>
+<p class="foot">You can also use himmel with just one agent. Most checks also work in a plain terminal, without T3 Code. The chief and the workers need T3 Code.</p>
+</main><script>
+const $ = (i) => document.getElementById(i);
+function draw() {
+  const svg = $("pic").querySelector("svg"), o = $("pic").getBoundingClientRect();
+  const at = (i) => { const r = $(i).getBoundingClientRect(); return { l: r.left - o.left, r: r.right - o.left, t: r.top - o.top, b: r.bottom - o.top, x: (r.left + r.right) / 2 - o.left }; };
+  const pos = (i, x, y) => { const e = $(i); e.style.left = `${x - e.offsetWidth / 2}px`; e.style.top = `${y}px`; };
+  const out = [], P = (d, both) => out.push(`<path d="${d}" marker-end="url(#h)"${both ? ' marker-start="url(#h)"' : ""}/>`);
+  const [Y, C, W, R, H, F, T, K, N] = ["yo", "ch", "wo", "re", "ho", "fr", "pj", "ti", "no"].map(at), a = C.t + 62, b = C.t + 122, m = (Y.r + F.l) / 2, n = (W.r + R.l) / 2;
+  P(`M${Y.r},${a}H${C.l - 2}`); P(`M${C.l},${b}H${Y.r + 2}`); pos("t1", m, a - 28); pos("t2", m, b + 6);
+  P(`M${C.r},${a}H${W.l - 2}`); pos("t3", (C.r + W.l) / 2, a - 50); P(`M${W.l},${b}H${C.r + 2}`); pos("t8", (C.r + W.l) / 2, b + 6);
+  P(`M${W.r},${a}H${R.l - 2}`); P(`M${R.l},${b}H${W.r + 2}`); pos("t4", n, a - 50); pos("t5", n, b + 6);
+  const top = W.t - 24; P(`M${W.x},${W.t}V${top + 10}q0,-10 10,-10H${H.x - 10}q10,0 10,10V${H.t - 2}`); pos("t6", R.x, top - 28);
+  for (const X of [T, K, N]) P(`M${X.x},${F.b + 3}V${X.t - 2}`, true); pos("t7", (T.x + K.x) / 2, (F.b + T.t) / 2 - 11);
+  svg.innerHTML = `<defs><marker id="h" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="11" markerHeight="11" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z"/></marker></defs>` + out.join("");
+}
+addEventListener("resize", draw); document.fonts.ready.then(draw); draw();
+</script></body></html>

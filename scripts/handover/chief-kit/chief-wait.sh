@@ -3579,8 +3579,15 @@ size_wake() {
     local out seen total rc=0
     seen="$(cat "$size_file" 2>/dev/null)"; case "$seen" in ''|*[!0-9]*) seen=0 ;; esac
     out="$(bash "${CHIEF_WAIT_SIZE:-$HERE/size-override.sh}" pending --since "$seen" </dev/null 2>/dev/null 9>&-)" || rc=$?
+    if [ "$out" = total=unread ]; then
+        [ ! -e "$size_file.unread" ] || return 1
+        : > "$size_file.unread" || return 1
+        printf 'WAKE size rows=unread\n'
+        return 0
+    fi
     total="$(printf '%s\n' "$out" | sed -n '1s/^total=\([0-9][0-9]*\)$/\1/p')"
     [ -n "$total" ] || return 1
+    rm -f "$size_file.unread"
     if [ ! -f "$size_file" ]; then printf '%s\n' "$total" > "$size_file"; return 1; fi
     [ "$rc" -eq 0 ] || return 1
     printf '%s\n' "$total" > "$size_file.tmp" && mv -f "$size_file.tmp" "$size_file"
