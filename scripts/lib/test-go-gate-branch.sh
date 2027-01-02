@@ -168,8 +168,9 @@ same "$forms"
 [ "$(listing_calls "$forms")" -eq 2 ]
 [ "$(command grep -c . "$tmp/listed")" = 4 ]
 form nul "${top}bra\0nch: a\n\nbranch: z\n"
+form nulline "${top}\0\nbranch: a\n"
 same "$forms"
-[ "$(go_branch_records "$forms" 2>/dev/null | command grep -c .)" = 5 ]
+[ "$(go_branch_records "$forms" 2>/dev/null | command grep -c .)" = 6 ]
 mkdir -p "$tmp/none/q"
 printf '%b' "${top}pr: 1\n" > "$tmp/none/q/j.md"
 same "$tmp/none"
