@@ -39,6 +39,7 @@ test('each changed setting leaves one line, a repeated or refused one none', () 
   assert.deepEqual(short(s.rows()), [['commit.conventional', 'project', null, '0'], ['initiative', 'computer', null, 'pr']]);
   assert.equal(s.rows()[0].project, s.game);
   assert.equal(s.rows()[0].source, 'command');
+  assert.ok(Date.parse(s.rows()[0].time) > 0);
   assert.match(s.ok(['history']), /commit\.conventional: \(unset\) -> 0 {2}\(project .*game, himmelctl config\)/);
 });
 

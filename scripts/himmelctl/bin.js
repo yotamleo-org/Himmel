@@ -6030,8 +6030,8 @@ function historyRows() {
     const name = PATH_OF.get(line.name) || line.name;
     const { title, section, item, options = [] } = PAGE_SETTINGS.get(name) || {};
     const label = (value) => options.find((o) => o.value === choiceOf(name, value))?.label;
-    const { keys, ...facts } = line;
-    return { ...facts, path: name, title, section, item, fromLabel: label(line.from), toLabel: label(line.to),
+    const { keys, ts, ...facts } = line;
+    return { ...facts, time: ts, path: name, title, section, item, fromLabel: label(line.from), toLabel: label(line.to),
       protected: line.layer === 'config' && lunaConfigLib.isProtectedPath(line.name), canPutBack: putBackProblem(line, name) === '' };
   });
 }

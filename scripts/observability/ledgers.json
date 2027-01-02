@@ -1174,6 +1174,30 @@
       "_note": "Shows that the watcher ran: first and last pass, passes, failed passes, alerts, second reads and gaps over ten minutes. No key names or values. config-audit.sh week prints it."
     },
     {
+      "id": "settings-history",
+      "class": "audit",
+      "bound": "max_bytes:524288",
+      "default_path": "~/.himmel/state/settings-history.jsonl",
+      "override_env": "HIMMEL_CONFIG_DIR",
+      "writer": "scripts/himmelctl/lib/settings-history.js",
+      "readers": [
+        "scripts/himmelctl/lib/settings-history.js"
+      ],
+      "format": "jsonl",
+      "rotation": "at 256 KB the file becomes settings-history.jsonl.1, which it replaces",
+      "retention": "the newest 256 to 512 KB",
+      "schema_version": 1,
+      "envelope": [
+        "v",
+        "ts",
+        "host",
+        "source",
+        "kind"
+      ],
+      "grandfathered": false,
+      "_note": "One line per saved setting with the old and the new value; a key or password only as saved, replaced or removed. himmelctl config history prints it. It never leaves the computer."
+    },
+    {
       "id": "tool-call-census",
       "class": "state",
       "bound": "days:14",

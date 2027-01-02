@@ -20,9 +20,9 @@ const wordFor = ({ from, to }) => (given(to) === null ? 'removed' : given(from) 
 const idOf = (line) => crypto.createHash('sha256').update(JSON.stringify(line)).digest('hex').slice(0, 12);
 const withId = (line) => ({ id: idOf(line), ...line });
 
-function lineOf(change, source, time) {
+function lineOf(change, source, ts) {
   const { name, layer, project, keys, wasDefault } = change;
-  const line = { time, name, layer, project, source, keys, ...(wasDefault ? { wasDefault } : {}) };
+  const line = { v: 1, ts, host: os.hostname(), source, kind: 'setting', name, layer, project, keys, ...(wasDefault ? { wasDefault } : {}) };
   const both = [text(change.from), text(change.to)];
   if (change.secret || both.some((t) => redact(t) !== t)) return { ...line, secret: change.secret || wordFor(change) };
   return both.some((t) => t.length > LONGEST) ? { ...line, tooLong: true } : { ...line, from: given(change.from), to: given(change.to) };
@@ -53,8 +53,8 @@ function append(file, body) {
 
 function record(changes, dir = stationDir()) {
   const source = process.env.HIMMEL_SETTINGS_SOURCE === 'page' ? 'page' : 'command';
-  const time = new Date().toISOString();
-  const lines = changes.filter((c) => c.secret || text(c.from) !== text(c.to)).map((c) => `${JSON.stringify(withId(JSON.parse(JSON.stringify(lineOf(c, source, time)))))}\n`);
+  const ts = new Date().toISOString();
+  const lines = changes.filter((c) => c.secret || text(c.from) !== text(c.to)).map((c) => `${JSON.stringify(withId(JSON.parse(JSON.stringify(lineOf(c, source, ts)))))}\n`);
   if (lines.length === 0) return;
   const file = historyFile(dir);
   try {
