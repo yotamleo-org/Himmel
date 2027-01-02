@@ -1909,7 +1909,7 @@ case_nothing_leaves() {
     jobs_are ok
     git -C "$ANCHOR" -c user.name=t -c user.email=t@localhost commit -q --allow-empty -m private
     ask google
-    check "nothing-leaves: a commit in use that is not public" nothing 75 "the commit $(git -C "$ANCHOR" rev-parse HEAD | cut -c1-12) of the himmel copy in use is not public"
+    check "nothing-leaves: a commit in use that is not public" nothing 75 "the commit $(git -C "$ANCHOR" rev-parse HEAD | cut -c1-12) of the himmel copy in use is not public -> in $ANCHOR switch to a commit that is on GitHub"
     git -C "$ANCHOR" reset -q --hard HEAD~1
     echo '# changed' >>"$ANCHOR/scripts/ci/suite-reasons.tsv"
     ask google
