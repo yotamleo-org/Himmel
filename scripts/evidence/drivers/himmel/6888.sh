@@ -58,7 +58,8 @@ type Field = { dataset: { secret: string }; value: string; defaultValue: string;
 const field = (name: string): Field => ({ dataset: { secret: name }, value: "", defaultValue: "", selectionStart: 0, selectionEnd: 0, focus() {}, setSelectionRange() {} });
 
 async function pageSide() {
-  const appSrc = readFileSync(join(src, "scripts/config-ui/public/app.js"), "utf8")
+  const page = readFileSync(join(src, "scripts/config-ui/public/app.js"), "utf8");
+  const appSrc = page
     .replace(/^import .*$/gm, "").concat("\nglobalThis.__save = saveSecret;\nglobalThis.__msgs = () => setupMsgs;\nglobalThis.__seed = (s) => { setup = s; };\n");
   const names = ["JIRA_EMAIL", "JIRA_API_TOKEN", "JIRA_PROJECT_KEY"];
   let live: Field[] = names.map(field);
@@ -85,6 +86,8 @@ async function pageSide() {
     location: { hash: "#/config?tile=secrets", pathname: "/", search: "", host: "x" }, history: { replaceState() {} },
     fetch: (url: string) => (url === "/api/setup/secret" ? Promise.resolve({ ok: true, status: 200, json: async () => reply }) : new Promise(() => {})),
   });
+  const other: unknown = new Proxy(() => other, { get: (_, k) => (k === "then" ? undefined : k === Symbol.toPrimitive ? () => "" : other) });
+  for (const [, names] of page.matchAll(/^import \{([^}]*)\}/gm)) for (const n of names.split(",")) g[n.trim().split(" as ").pop()!] ??= other;
   new Function(process.argv[3], appSrc)(() => 0);
   await new Promise((r) => setTimeout(r, 20));
   (g.__seed as (s: unknown) => void)({ secrets: names.map((name) => ({ name, collect: "file", status: "not-set", feature: "core" })) });
