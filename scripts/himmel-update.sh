@@ -1381,7 +1381,7 @@ run_env_migration() {
 }
 
 sync_agy_profiles() {
-    local file="${T3CODE_HOME:-$HOME/.t3}/userdata/settings.json" script="$ROOT/scripts/t3/antigravity-profiles.sh" out rc=0 names ready sep p
+    local file="${T3CODE_HOME:-$HOME/.t3}/userdata/settings.json" script="$ROOT/scripts/t3/antigravity-profiles.sh" out rc=0 names ready sep p narrow="" missing=""
     if [ ! -f "$script" ]; then
         echo "==> Antigravity profiles: skipped (scripts/t3/antigravity-profiles.sh is not in this checkout)"
         STATUS_agy_profiles="skipped"; DETAIL_agy_profiles="script missing"
@@ -1425,16 +1425,23 @@ sync_agy_profiles() {
     fi
     ready=""
     for p in $names; do
-        if bash "$script" --check --profile "$p" >/dev/null 2>&1; then ready="$ready $p"; else echo "    antigravity_$p is not ready (run --check --profile $p to see why); no allowlist line for it"; fi
+        if bash "$script" --check --profile "$p" >/dev/null 2>&1; then ready="$ready $p"; else echo "    antigravity_$p is not ready (run --check --profile $p to see why)"; fi
     done
-    if [ -n "$ready" ]; then
+    if [ -e "$HOME/.himmel/config.json" ]; then
+        narrow=$(jq -c '.t3.instance_narrow | arrays' "$HOME/.himmel/config.json") \
+            || { narrow=""; echo "    ~/.himmel/config.json cannot be read, so the ids missing from .t3.instance_narrow are not named"; }
+    fi
+    if [ -n "$narrow" ]; then
+        for p in $ready; do jq -e --arg id "antigravity_$p" 'index($id)' <<< "$narrow" >/dev/null || missing="$missing $p"; done
+    fi
+    if [ -n "$missing" ]; then
         echo "    add these ids to the .t3.instance_narrow array in ~/.himmel/config.json (himmel never writes that file):"
         sep=""
-        for p in $ready; do printf '%s      "antigravity_%s"' "$sep" "$p"; sep=$',\n'; done
+        for p in $missing; do printf '%s      "antigravity_%s"' "$sep" "$p"; sep=$',\n'; done
         echo ""
     fi
     case "$out" in
-        *WROTE*|*LOGIN-LINKED*) STATUS_agy_profiles="updated"; DETAIL_agy_profiles="homes set up; paste the allowlist lines above" ;;
+        *WROTE*|*LOGIN-LINKED*) STATUS_agy_profiles="updated"; DETAIL_agy_profiles="homes set up${missing:+; paste the lines above}" ;;
         *) STATUS_agy_profiles="up-to-date"; DETAIL_agy_profiles="every profile home already set up" ;;
     esac
     return 0
@@ -1472,7 +1479,8 @@ sync_t3_providers() {
         0:*"(no change)"*)
             STATUS_t3_providers="up-to-date"; DETAIL_t3_providers="every profile already has an instance" ;;
         0:*)
-            STATUS_t3_providers="updated"; DETAIL_t3_providers="backup beside the settings file; add the new ids to .t3.instance_narrow" ;;
+            STATUS_t3_providers="updated"; DETAIL_t3_providers="backup beside the settings file"
+            case "$out" in *"# add to .t3.instance_narrow"*) DETAIL_t3_providers="$DETAIL_t3_providers; add the ids above to .t3.instance_narrow" ;; esac ;;
         5:*)
             STATUS_t3_providers="waiting"; DETAIL_t3_providers="$(printf '%s\n' "$out" | sed -n 's/^provider-instances: \(.* waits\{0,1\}, because .*\)$/\1/p')" ;;
         3:*)
@@ -2272,7 +2280,7 @@ report_qmd_daemon_restart() {
     echo "      bash marketplace/plugins/qmd/scripts/ensure-qmd-daemon.sh" # t13b-ok: printed restart hint naming the existing script
 }
 
-HOOK_PIN_PATHS="scripts/hooks scripts/guardrails scripts/lib scripts/handover marketplace/plugins/himmel-ops/hooks marketplace/plugins/himmel-bus/lib"
+HOOK_PIN_PATHS="scripts/hooks scripts/guardrails scripts/lib scripts/handover marketplace/plugins/himmel-ops/hooks"
 report_session_restart_required() {
     [ -n "${CLAUDECODE:-}" ] || return 0
     [ -n "${PULL_HEAD_BEFORE:-}" ] || return 0
@@ -2286,7 +2294,7 @@ report_session_restart_required() {
     [ -z "$anchor" ] || [ "$after" != "$anchor" ] || return 0
     # shellcheck disable=SC2086  # fixed literal path list, split intentionally
     changed=$(git diff --name-only "$PULL_HEAD_BEFORE" "$after" -- $HOOK_PIN_PATHS 2>/dev/null) || return 0
-    changed=$(printf '%s\n' "$changed" | grep -E '\.sh$|^marketplace/plugins/himmel-bus/lib/[^/]+\.mjs$') || changed=''
+    changed=$(printf '%s\n' "$changed" | grep '\.sh$') || changed=''
     [ -n "$changed" ] || return 0
     echo ""
     echo "==> RESTART CLAUDE NOW — this session can no longer run Bash or Edit (#2591)"
@@ -3748,12 +3756,12 @@ _write_plugin_copy() {
     while IFS= read -r line; do
         case "$line" in "D "?*|"M "?*) rel="${line#? }" ;; *) continue ;; esac
         dst="$copy/$rel"; dir="${dst%/*}"; new="$dir/.himmel-new.$$"
-        if [ -d "$dst" ] && [ ! -L "$dst" ]; then rmdir "$dst" || return 1; fi
+        case "${rel##*/}" in package.json|package-lock.json|bun.lock) rm -rf "$dir/node_modules" || return 1 ;; esac
+        if [ -d "$dst" ] && [ ! -L "$dst" ]; then find "$dst" -depth -type d -exec rmdir {} + || return 1; fi
         if ! { mkdir -p "$dir" && cp -p "$tree/$rel" "$new" && mv -f "$new" "$dst"; }; then
             rm -f "$new"
             return 1
         fi
-        case "${rel##*/}" in package.json|package-lock.json|bun.lock) rm -rf "$dir/node_modules" || return 1 ;; esac
     done <<<"$3"
 }
 
@@ -5187,7 +5195,7 @@ UPD_TAIL=(
     "hard|plugin-refresh|refresh_drifted_plugin_caches apply|himmel plugin version and cache refresh|plugin caches"
     "hard|plugins|report_plugin_gap|plugin install state (report only)|plugin set"
     "hard|-|reconcile_plugins apply|lean plugin set reconcile (writes only with HIMMEL_RECONCILE_PLUGINS)"
-    "hard|-|offer_retired_plugin_removal apply|retired plugin removal (asks first)"
+    "hard|-|offer_retired_plugin_removal apply|retired plugin removal"
     "hard|-|report_cadence_stale apply|stale scheduled job runners"
     "hard|-|report_qmd_bun_missing|qmd programs (report only)"
     "hard|-|report_required_tools|required tools (report only)"
@@ -5196,7 +5204,7 @@ UPD_TAIL=(
     "soft|tools|sync_probe_tools apply|station tools|station tools"
     "hard|-|report_dependency_readiness|dependency readiness (report only)"
     "hard|-|update_station_facts|station facts block"
-    "hard|-|ensure_bus_state_dirs|message bus state folders"
+    "hard|-|ensure_state_dirs|state folder"
     "hard|-|restart_qmd_after_build|qmd server restart after a new build"
     "hard|drift|report_drift apply|drift convergence (install profile, Codex registration, morning report job)|installer drift"
     "soft|agy_profiles|sync_agy_profiles|Antigravity profiles in T3|harness profiles"
@@ -5477,11 +5485,11 @@ report_codex_hook_trust() {
     echo "    Fix: open codex in the primary checkout ($primary), run /hooks, review and approve. An open Codex thread then goes on; restart it only if it is still refused."
 }
 
-ensure_bus_state_dirs() {
+ensure_state_dirs() {
     local state="${XDG_STATE_HOME:-}" d
     case "$state" in /*) ;; *) state="$HOME/.local/state" ;; esac
     [ -e "$state" ] || mkdir -p "$(dirname "$state")" 2>/dev/null || true
-    for d in "$state" "$state/himmel" "$state/himmel/bus"; do
+    for d in "$state" "$state/himmel"; do
         [ -e "$d" ] || mkdir -m 700 "$d" 2>/dev/null || true
     done
     return 0

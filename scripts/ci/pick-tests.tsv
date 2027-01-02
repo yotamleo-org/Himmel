@@ -1,6 +1,6 @@
 # changed path (regex)<TAB>suites, space apart (* stays in one folder; package:<dir>, go:<dir>, bun:<dir> = a folder of Bun tests that is no package)<TAB>wide = a repo-wide check, not a test of that file
 ^(\.claude/settings\.json|\.(codex|agents)/hooks\.json|\.codex/hook-chains\.conf|marketplace/plugins/[^/]+/hooks/hooks\.json)$	scripts/parity/test-hook-inventory.sh scripts/hooks/test-plugin-hook-bash-wiring.sh scripts/hooks/test-wired-hooks-integrity-resolution.sh scripts/guardrails/test-hook-probe.sh go:core
-^(scripts|VERSION|marketplace/plugins/(himmel-ops/hooks|himmel-bus/lib))(/|$)	scripts/himmel/test-runtime-release-pack.sh	wide
+^(scripts|VERSION|marketplace/plugins/himmel-ops/hooks)(/|$)	scripts/himmel/test-runtime-release-pack.sh	wide
 ^scripts/himmel/phase/(live|speaks-once)$	scripts/himmel/test-phase-twice.sh
 ^scripts/hooks/initiative-runbook\.md$	scripts/hooks/test-inject-initiative.sh
 ^(\.claude|marketplace/plugins/[^/]+)/agents/[^/]+\.md$	scripts/test-agent-web-tools.sh
@@ -9,10 +9,21 @@
 ^(scripts|marketplace/plugins/himmel-ops)/(.*/)?(([^t/]|t([^e/]|e([^s/]|s([^t/]|t[^-/]))))[^/]*|t(e(st?)?)?)\.sh$|^(scripts|marketplace/plugins/himmel-ops)/hooks/(lib/)?(([^t./]|t([^e./]|e([^s./]|s([^t./]|t[^-./]))))[^./]*|t(e(st?)?)?)\.m?js$|^scripts/guardrails/(mcp-policy|egress-matrix)\.json$	scripts/hooks/test-hook-jq-no-user-library.sh	wide
 ^marketplace/plugins/obsidian-triage/tools/requirements-[^/]*\.txt$	marketplace/plugins/obsidian-triage/tests/test-requirements-resolve.sh
 ^scripts/eval/qmd-quality/golden/.*\.jsonl$	scripts/eval/qmd-quality/test-qmd-quality.sh
+^((docs|scripts|templates|plugins)/.*|AGENTS|CLAUDE)\.md$	scripts/eval/qmd-quality/test-qmd-quality.sh	wide
 ^scripts/state/alerts\.mjs$	scripts/cleanup/test-retire-map-jobs.sh
 ^scripts/lib/provenance-read\.sh$	scripts/test-uninstall-provenance*.sh
 ^scripts/lib/go-gate\.sh$	scripts/handover/chief-kit/test-go.sh scripts/handover/chief-kit/test-go-b.sh scripts/handover/chief-kit/test-go-c.sh scripts/handover/chief-kit/test-go-d.sh scripts/handover/test-merge-on-green*.sh
 ^scripts/handover/chief-kit/test-go\.sh$	scripts/handover/chief-kit/test-go-b.sh scripts/handover/chief-kit/test-go-c.sh scripts/handover/chief-kit/test-go-d.sh
+^scripts/test-adopt\.sh$	scripts/test-adopt-b.sh scripts/test-adopt-c.sh
+^scripts/test-adopt-features\.sh$	scripts/test-adopt-features-b.sh
+^scripts/test-uninstall-leftovers\.sh$	scripts/test-uninstall-leftovers-b.sh
+^scripts/test-uninstall-provenance\.sh$	scripts/test-uninstall-provenance-b.sh
+^scripts/handover/chief/test-chief-c\.sh$	scripts/handover/chief/test-chief-c-b.sh scripts/handover/chief/test-chief-c-c.sh scripts/handover/chief/test-chief-c-d.sh
+^scripts/handover/chief/test-chief-b\.sh$	scripts/handover/chief/test-chief-b-b.sh
+^scripts/handover/chief-kit/test-tick-b\.sh$	scripts/handover/chief-kit/test-tick-b-b.sh scripts/handover/chief-kit/test-tick-b-c.sh
+^scripts/handover/chief-kit/test-tick-rmqueue\.sh$	scripts/handover/chief-kit/test-tick-rmqueue-b.sh scripts/handover/chief-kit/test-tick-rmqueue-c.sh
+^scripts/handover/chief-kit/test-tick-state-db\.sh$	scripts/handover/chief-kit/test-tick-state-db-b.sh scripts/handover/chief-kit/test-tick-state-db-c.sh
+^scripts/handover/chief-kit/test-chief-wait-r0\.sh$	scripts/handover/chief-kit/test-chief-wait-r0-b.sh scripts/handover/chief-kit/test-chief-wait-r0-c.sh scripts/handover/chief-kit/test-chief-wait-r0-d.sh
 ^scripts/cr/test-impacted-suites\.sh$	scripts/cr/test-impacted-suites-b.sh
 ^scripts/ci/run-shell-tests\.sh$	scripts/ci/test-run-shell-tests*.sh
 ^scripts/ci/pick-tests\.tsv$	scripts/ci/test-pick-tests.sh scripts/cr/test-pr-check-prepublish.sh
@@ -26,7 +37,7 @@
 ^scripts/(config-ui/(agui-web|tests/e2e)|hooks|hooks/license-scanner|lint/landmines)$|^site$	no-test-command
 ^scripts/((antigravity|ci|codex|cr|handover|lanes|lib|setup|t3)/.*|quiet-run)\.sh$	scripts/lib/test-chokepoint-seam-guard.sh	wide
 ^\.claude/(commands/[^/]+|skills/[^/]+/SKILL)\.md$|^(marketplace/)?plugins/[^/]+/skills/[^/]+/SKILL\.md$|^\.agents/(skills/|skills\.json$)|^scripts/t3/test-antigravity-design-manifest\.sh$	scripts/agents-md/test-skills.sh	wide
-^(\.claude|(marketplace/)?plugins/[^/]+)/((commands|agents)/[^/]+|skills/[^/]+/SKILL)\.md$|^(marketplace/)?plugins/[^/]+/\.claude-plugin/plugin\.json$|^marketplace/plugins/himmel-bus/server/index\.mjs$|^scripts/eval/routing/.*\.jsonl?$	scripts/eval/routing/test-score.sh	wide
+^(\.claude|(marketplace/)?plugins/[^/]+)/((commands|agents)/[^/]+|skills/[^/]+/SKILL)\.md$|^(marketplace/)?plugins/[^/]+/\.claude-plugin/plugin\.json$|^scripts/eval/routing/.*\.jsonl?$	scripts/eval/routing/test-score.sh	wide
 (^|/)test[-_][^/]*\.sh$|\.(test|spec)\.(mjs|cjs|js|ts|tsx)$|(^|/)package\.json$	scripts/ci/test-check-double-start.sh	wide
 ^scripts/config-ui/public/nav\.js$|^docs/ui\.md$	scripts/docs/test-check-llms-links.sh
 ^scripts/ci/(suite-durations\.tsv|run-shell-tests\.sh)$	scripts/ci/test-ledger-drift.sh
@@ -52,11 +63,13 @@
 ^scripts/telegram/	bun:scripts/telegram
 ^scripts/observability/	bun:scripts/observability
 ^scripts/jira/src/	scripts/handover/chief-kit/test-proof-transition.py
-^(scripts/(jira|bitbucket|himmel-run)|plugins/himmel-(gh|jira)|marketplace/plugins/(himmel-bus|luna-mcp))/.*([^d]|[^m]d|[^.]md)$	scripts/ci/test-pr-plan.sh	wide
+^(scripts/(jira|bitbucket|himmel-run)|plugins/himmel-(gh|jira)|marketplace/plugins/luna-mcp)/.*([^d]|[^m]d|[^.]md)$	scripts/ci/test-pr-plan.sh	wide
 ^scripts/.*\.(sh|mjs|js|ts|py)$	scripts/cr/test-cr-guarded-closure.sh	wide
 ^\.gitleaks\.toml$	scripts/ci/test-check-packed-files.sh
 ^scripts/lint/shell-lint-baseline\.tsv$	scripts/luna/test-post-merge-refresh.sh	wide
-^scripts/(lib/js-tests-end\.sh|ci/node-suite-reporter\.mjs)$	package:marketplace/plugins/himmel-bus package:scripts/himmel-run
+^scripts/(lib/js-tests-end\.sh|ci/node-suite-reporter\.mjs)$	package:scripts/himmel-run
+^scripts/hooks/test-block-edit-live-settings(-[bc])?\.sh$	scripts/hooks/test-block-edit-live-settings*.sh
+^scripts/hooks/test-block-read-secrets(-[bc])?\.sh$	scripts/hooks/test-block-read-secrets*.sh
 ^scripts/hooks/test-block-destructive-commands-[a-d]\.sh$	scripts/ci/test-corpus-sandbox.sh	wide
 ^scripts/hooks/run-hook-with-bash\.js$	go:core
 ^scripts/lint/staticcheck/	go:core go:controlplane

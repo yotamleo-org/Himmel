@@ -95,7 +95,6 @@ scripts/hooks/block-jira-compound-write.sh	reach:pre-bash-stash	-	-
 scripts/hooks/block-lesson-enforcement-writes.sh	pending	-	-
 scripts/hooks/block-merged-pr-commit.sh	reach:pre-bash-stash	-	-
 scripts/hooks/block-new-comment-edit.sh	pending	-	-
-scripts/hooks/block-pr-check-args.sh	pre-bash-stash	-	-
 scripts/hooks/block-read-secrets.sh	reach:pre-bash-stash	-	-
 scripts/hooks/block-rogue-codex-exec.sh	reach:pre-bash-stash	-	-
 scripts/hooks/block-station-load-test.sh	pending	-	-
@@ -124,7 +123,6 @@ scripts/hooks/detect-dirty-primary.sh	reach:pre-bash-stash	-	-
 scripts/hooks/detect-token-in-output.sh	pending	-	-
 scripts/hooks/end-session-wiki.sh	reach:pre-bash-stash	-	-
 scripts/hooks/guard-agent-model.sh	reach:pre-bash-stash	-	-
-scripts/hooks/guard-bus-store.sh	reach:pre-write	-	-
 scripts/hooks/guard-chief-dispatch.sh	pending	-	-
 scripts/hooks/guard-chief-foreground.sh	pending	-	-
 scripts/hooks/guard-chief-kill.sh	pending	-	-

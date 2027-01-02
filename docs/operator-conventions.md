@@ -127,8 +127,6 @@ All canonically documented: these are the structural gates. Linked, not restated
     `curl -fsSL https://cli.coderabbit.ai/install.sh | sh`, never the npm
     package. It puts `coderabbit` and `cr` in `~/.local/bin`, so any install
     step, doctor check or VM provision must check for `~/.local/bin/coderabbit`.
-    (The `@coderabbitai/bitbucket` npm library under `scripts/bitbucket` is
-    a different package.)
   - **Tests pin OUR seams, never other products.** A suite case asserts our
     integration and our wrapper's observable contract, never a permanent
     case re-proving a third-party library's, runtime's, or API's own

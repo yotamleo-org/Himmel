@@ -93,6 +93,10 @@ Flags:
   --merged-idle-hours <n>
                         (prune) Keep a merged tree until it had no git activity
                         for <n> hours. Without it a merged tree goes at once.
+                        With it a tree in the scratch folder (himmel_tmp) that
+                        was not merged goes too, after <n> hours and never
+                        before 24, when its tip is on main or pushed; its
+                        branch stays.
   --lock-wait <secs>    (prune) Wait up to <secs> for another prune to finish
                         instead of skipping at once. Not with --only.
   --no-accounting      (prune) Only clean: the removals and the marker and
@@ -118,9 +122,10 @@ Flags:
 Fleet prune (no --only): the parked and detached arms remove a tree only when
 its tip is on origin at the same branch name or has no commits beyond main
 (a detached tree: no commits beyond main), write refs/checkpoints/<slug>-reclaim
-first, and act only on trees under <primary>/.claude/worktrees/ and on T3 thread
+first, and act only on trees under <primary>/.claude/worktrees/, on T3 thread
 worktrees (/.t3/worktrees/ in the path, or under ~/.t3/worktrees/ or
-$T3CODE_HOME/worktrees/, links followed). A T3 thread worktree stays while an open
+$T3CODE_HOME/worktrees/, links followed), with --merged-idle-hours also on trees
+in the scratch folder. A T3 thread worktree stays while an open
 T3 thread owns it, and when the T3 threads cannot be read. Without a merged PR it
 goes only when a settled, archived or deleted T3 thread names it, no open PR has
 its branch or commit, and it holds no new file; --only waits the idle hours for it too. An ignored review-packet.md does not
@@ -1045,6 +1050,21 @@ tip_preserved() {
     [ -n "$remote_sha" ] && [ "$remote_sha" = "$tip" ]
 }
 
+SCRATCH_ROOT=""
+if command -v himmel_tmp_root >/dev/null && SCRATCH_ROOT="$(himmel_tmp_root)" && [ -d "$SCRATCH_ROOT" ]; then
+    SCRATCH_ROOT="$(cd "$SCRATCH_ROOT" && pwd -P)" || SCRATCH_ROOT=""
+fi
+scratch_ready() {
+    local wt="$1" br="$2" tip="$3" real idle
+    [ -n "$MERGED_IDLE_HOURS" ] && [ -n "$SCRATCH_ROOT" ] && [ -n "$tip" ] || return 1
+    real=$(cd "$wt" 2>/dev/null && pwd -P) || return 1
+    case "$real/" in "$SCRATCH_ROOT"/*/) ;; *) return 1 ;; esac
+    idle=$(wt_idle_secs "$wt")
+    [ "$idle" -ge 86400 ] && [ "$idle" -ge $((MERGED_IDLE_HOURS * 3600)) ] || return 1
+    [ "$(commits_not_on_main "$tip")" != "0" ] || return 0
+    [ -n "$br" ] && [ "$(git -C "$PRIMARY_WORKTREE" rev-parse --verify -q "refs/remotes/origin/$br")" = "$tip" ]
+}
+
 counted_tree() {
     case "$1" in "$PRIMARY_WORKTREE"/.claude/worktrees/*) return 0 ;; esac
     return 1
@@ -1515,11 +1535,15 @@ ORPHAN_SECS=$(( $(num_or "${WORKTREE_ORPHAN_HOURS:-}" 6) * 3600 ))
 RESUME_HOLD_DAYS=$(num_or "${WORKTREE_RESUME_HOLD_DAYS:-}" 7)
 
 wt_idle_secs() {
-    local wt="$1" gd f m newest=0 now
+    local wt="$1" gd f m entry newest=0 now
     gd=$(git -C "$wt" rev-parse --absolute-git-dir 2>/dev/null) || gd=""
     for f in "$wt" "$gd/index" "$gd/HEAD" "$gd/logs/HEAD"; do
         m=$(stat -c %Y "$f" 2>/dev/null || stat -f %m "$f" 2>/dev/null) || continue
         case "$m" in ''|*[!0-9]*) continue ;; esac
+        if [ "$f" = "$gd/logs/HEAD" ]; then
+            entry=$(tail -n 1 "$f" | awk -F'\t' '{ n = split($1, a, " "); print a[n - 1] }') || entry=""
+            case "$entry" in ''|*[!0-9]*) ;; *) [ "$entry" -ge "$m" ] || m="$entry" ;; esac
+        fi
         [ "$m" -le "$newest" ] || newest="$m"
     done
     now=$(date +%s)
@@ -2204,7 +2228,7 @@ if [ "$ACCOUNTING_ONLY" -eq 0 ]; then
         fi
         REVIEW_PACKET_IGNORED=0
         if [ -z "$br" ]; then
-            if [ -z "$ONLY_TARGET" ] && ! counted_tree "$wt" && ! t3_tree "$wt"; then
+            if [ -z "$ONLY_TARGET" ] && ! counted_tree "$wt" && ! t3_tree "$wt" && ! scratch_ready "$wt" "" "${WT_HEADS[$i]}"; then
                 keep_class "$wt" outside
                 log "  keep detached (outside .claude/worktrees): $wt"
                 continue
@@ -2250,6 +2274,7 @@ if [ "$ACCOUNTING_ONLY" -eq 0 ]; then
             fi
             if [ -z "$ONLY_TARGET" ] && ! counted_tree "$wt"; then
                 keep_class "$wt" outside
+                ! scratch_ready "$wt" "$br" "$br_tip" || reclaim_parked "$wt" "$br" "$locked"
                 continue
             fi
             reclaim_superseded "$wt" "$br" || reclaim_parked "$wt" "$br" "$locked"
