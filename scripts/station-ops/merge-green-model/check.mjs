@@ -54,7 +54,7 @@ case "$*" in
     ${world(ask, end)} ;;
   *statusCheckRollup*) printf '2027-01-02T09:00:00Z\\t%s/pr\\t1 pass\\t%s\\n' tests tests lint lint ;;
   *ci-trust-paths.txt*) echo '^hooks/' ;;
-  *compare/*) printf '1\\napp.txt\\n' ;;
+  *compare*) printf '1\\napp.txt\\n' ;;
   *mergeQueue*) echo none ;;
   "pr merge "*) [ "\${@: -1}" = "$(head -n 1 "$W/note.$(cat "$W/github")")" ] || { echo "Head branch was modified"; exit 1; }
     echo "$*" >> "$W/merged" ;;
