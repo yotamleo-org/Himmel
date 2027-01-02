@@ -161,11 +161,11 @@ else
         return 1
     }
     t13a_compare() {
-        node --input-type=module - "$1" "$2" "$3" "$REPO/scripts/himmel/go-phase.mjs" "$4" "$5" <<'T13A'
+        node --input-type=module - "$1" "$2" "$3" "$REPO/scripts/himmel/go-phase.mjs" "$4" "$5" "$6" <<'T13A'
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
-const [event, baseFile, headFile, lib, recorder, allowed] = process.argv.slice(-6);
+const [event, baseFile, headFile, lib, recorder, allowed, table] = process.argv.slice(-7);
 const RECORDER = 'record-hook-integrity.sh';
 const red = (why) => {
   process.stdout.write(`${why}\n`);
@@ -193,10 +193,11 @@ try {
   const nameOf = (matcher, command) =>
     String(command).match(SINGLE)?.[1] ?? (CHAIN.test(command) ? CHAINS[`${event} ${matcher}`] : undefined);
 
-  for (const { hook } of [...base.list, ...head.list]) {
+  for (const { matcher, hook } of [...base.list, ...head.list]) {
     const today = pluginToday(String(hook.command));
     if (today === hook.command) continue;
-    if (!hook.command.includes(`/ask-program.sh" ${event} himmel-ops-before ${hook.timeout} '`)) red('a plugin entry that asks the program for another event, name or time limit');
+    const own = table === 'marketplace/plugins/himmel-ops/hooks/hooks.json' && event === 'PreToolUse' && matcher === 'Bash';
+    if (!own || !hook.command.includes(`/ask-program.sh" PreToolUse himmel-ops-before ${hook.timeout} '`)) red('an entry asks the program, and it is not the one of the plugin with its event, name and time limit');
     hook.command = today;
   }
   head.list.forEach(({ matcher, hook }, i) => {
@@ -288,7 +289,7 @@ T13A
             t13a_listed "$hf" "$t13a_ev" "${t13a_allow[@]}" && continue
             t13a_join=refused
             t13a_listed "$hf" "$t13a_ev" "${t13a_recorder[@]}" && t13a_join=may-join
-            if ! t13a_why="$(t13a_compare "$t13a_ev" "$T13A_BASE" "$T13A_HEAD" "$t13a_join" "$(t13a_script_for "$hf" "$t13a_ev")")"; then
+            if ! t13a_why="$(t13a_compare "$t13a_ev" "$T13A_BASE" "$T13A_HEAD" "$t13a_join" "$(t13a_script_for "$hf" "$t13a_ev")" "$hf")"; then
                 t13a_hit=1
                 echo "FAIL T13(a): new SessionStart/PreToolUse registration in $hf ($t13a_ev): ${t13a_why:-the tables could not be compared}" >&2
             fi
