@@ -133,7 +133,6 @@ asks for it again.
 | A screen or flow a user sees | the journey through the real page, with pictures or a video before and after |
 | A command or program | the real command on a scratch install, its output before and after |
 | A repair | the fault shown happening, then the same run passing. A test that failed before stays as its regression test |
-| The behaviour of an agent | the same message to the same model in two scratch projects, without and with the change. The state of the files decides, not what the agent says; a step that ends the same on both sides proves nothing |
 | A removal | the flow that used the removed thing, working without it. Never a lasting test that it is gone |
 | A refactoring | the end-to-end runs of the touched piece, the same output before and after |
 | A new guard row or a scan | the harmful case refused and its harmless twin let through; a planted break turns the scan red |
