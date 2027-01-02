@@ -376,3 +376,4 @@ fi
 post_create
 
 echo "OK new-worktree: $BRANCH → $WORKTREE_PATH${INSTALL_NOTE} (log: $LOG)"
+[ ! -f "$SCRIPT_DIR/minerva/moments.sh" ] || (cd "$WORKTREE_PATH" && bash "$SCRIPT_DIR/minerva/moments.sh" branch "$BRANCH") || true
