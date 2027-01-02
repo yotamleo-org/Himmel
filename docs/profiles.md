@@ -76,9 +76,10 @@ nobody sits in front of them.
 
 Some profiles have no entry of their own in T3 Code, because another entry has the same rights: Claude's
 `worker-eval`, `worker-gcp`, `worker-bus` and `worker-docs` use `worker-impl`; on Antigravity `lane-impl` and `lane-content` use
-`worker`, and `worker-eval`, `worker-docs`, `worker-vm` and `worker-gcp` use `worker-bus`. The `operator`
-profile, Antigravity's three `design-…` add-ons and the add-on profiles generated for Codex have no entry
-either. In a terminal every Claude profile works as before.
+`worker`, and so do `code-ui` and all the other `worker-…` profiles. Others have no entry because nobody
+started them from the list: Claude's `bare`, `code`, `lane-content`, `chief-relay` and its `design-…` add-ons,
+Antigravity's three `design-…` add-ons, the add-on profiles generated for Codex, and `operator`.
+In a terminal every Claude profile works as before.
 
 ### Used by Himmel itself
 
