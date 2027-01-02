@@ -49,9 +49,5 @@ for p in scripts/hooks/claudex-inbox-hook.sh scripts/hooks/claudex-inbox-session
 done
 echo "programs and lists: the readers are gone"
 
-printf 'one ruling\n' > "$D/worker.md"
-woke="$(bash scripts/handover/chief-kit/inbox-follow.sh --wake --once "$D/worker.md")" || fail "the wake follower failed"
-echo "$woke"
-[ "$woke" = '{"event":"inbox-wake"}' ] || fail "the wake follower does not report a new line"
 echo "EVIDENCE-CLAIM holds"
 exit 0

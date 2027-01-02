@@ -4,7 +4,7 @@
 # Usage: test-message-channels.sh [--count | --list [rows]]
 set -u
 
-ACTIVE_ROWS="M11"
+ACTIVE_ROWS="M11 M13"
 
 ROW_IDS=()
 ROW_ERES=()
@@ -16,6 +16,7 @@ row M5b 'HIMMEL_CONSOLE_RELAY|guard-relay-writes|chief-relay'
 row M6 'cp-events|native-waiter'
 row M8 'sendText|bus-idle-waker'
 row M11 'inbox-send\.sh|inbox-audit\.sh'
+row M13 'wakerstate|capped-waker|bus wakers:'
 row M12 'SENDMESSAGE to=|gd_sendmessage_line'
 
 excluded() {
