@@ -48,7 +48,6 @@ In prose, say the plain name, and the old name once in brackets the first time.
 | **Arming** [scheduled launch] | Launching a headed or headless session on a schedule. |
 | **Side session** [manual override] | An ad-hoc operator-side session: a whiteboard. It passes work to the chief as a ticket and a brief, never as a relayed ruling. |
 | **Succession** [shift handoff] | One chief handing over to the next: the outgoing one arms its successor and writes a HANDOFF (`/chief next`). Not a dependency chain: a dependency chain is workers. |
-| **himmel-bus** | The local, hash-chained message bus between a chief and its workers (`marketplace/plugins/himmel-bus`). No session starts it any more; the chief and its workers write T3 thread messages. Its stored records are data, never a ruling, whoever sent them (see [revision channel §3b](internals/retask-channel.md)). It is not the Telegram bridge (`scripts/telegram/bus.ts` is that bridge's own store, which himmel-bus reuses for storage only) and not the file inbox (`inbox-send.sh`, the `handovers/inbox/` files), which stays the fallback transport. |
 
 **Not roles.** *Orchestrator* is not a session role; the word names a script
 (`scripts/worktree.sh`) and CI components. *Conductor* is the cross-project
@@ -398,7 +397,7 @@ reads a recorded review where there is one.
 | **Tick** | `scripts/handover/chief-kit/tick.sh`: one batched snapshot line of the fleet, read from each worker's newest status-marker bullet. | poll |
 | **Waiter** | `scripts/handover/chief-kit/chief-wait.sh`: the chief's one background command, silent until the first real event, then it exits. | monitor loop |
 | **Board** | The chief's board: a generated HTML page of fleet state and worker phases. | dashboard |
-| **Tracker** | The ticket backend a run uses, `TRACKER=jira\|local\|none` ([configuration](configuration.md)). | — |
+| **Tracker** | The ticket backend a run uses, `TRACKER=jira\|github\|local\|none` ([configuration](configuration.md)). | — |
 | **Status marker** | The leading word of a worker's Results bullet (`LIVE`, `FINDING`, `RESOLVED`, `READY`, `BLOCKED`, `HALTED`, `WRAPPED`, `PARKED-USAGE`, `RESUMED`), written by `scripts/handover/chief-kit/append-results.sh`. | state |
 | **Ponytail comment** | A retired code-comment marker for a deliberate simplification; the ceiling it recorded is now a row in the ceilings ledger ([`internals/code-comments.md`](internals/code-comments.md)). | TODO |
 | **Backend tier** | The registry `scripts/backends.json`, which says for each service whether the CLI or the MCP server comes first. Agents follow it as a rule; nothing enforces it. | — |
@@ -415,7 +414,7 @@ comment is the retired code-comment marker, now a ceilings-ledger row.
 | **verdict** | One disposition per review finding, written by `write-verdicts.sh`. | A judge's verdict file. The one-word answer `usage-preflight.sh` prints. These are three different objects. | A review verdict sits in the CR ledger. A judge verdict is a file written for one question (`handover/verdict-template.md`). The bank token is script output. |
 | **ledger** | The CR ledger, one row per critic that responded at a head. | The shadow ledger, the claudex inbox ledger, and the bank-preflight ledger row. | Name which one. The CR ledger is `cr-critic-scores.jsonl` in the git common dir. |
 | **board** | The chief's board, a generated HTML page of fleet state. | The Jira board, set by `JIRA_BOARD_ID`. The chief's board does not replace it. | A `JIRA_BOARD_ID` or a Jira URL means the Jira board. |
-| **tracker** | The ticket backend a run uses, `TRACKER=jira\|local\|none`. | The roadmap page `tracker.py`, until its rename ticket lands. The version-first roadmap view. Neither is the `TRACKER` backend. | The `TRACKER` variable means the backend. A page or a ticket means one of the others. The page is `scripts/handover/chief-kit/tracker.py`. |
+| **tracker** | The ticket backend a run uses, `TRACKER=jira\|github\|local\|none`. | The roadmap page `tracker.py`, until its rename ticket lands. The version-first roadmap view. Neither is the `TRACKER` backend. | The `TRACKER` variable means the backend. A page or a ticket means one of the others. The page is `scripts/handover/chief-kit/tracker.py`. |
 | **profile** | A plugin profile: the plugin set a worker starts with. | An install profile. An MCP profile. `CR_PROFILE`, the critic tier switch (`free,paid`, or `none` to skip the panel). The `himmelctl` install profile (`starter`, `luna`, `operator`, `custom`). | The first argument of `scripts/lanes/profile-settings.sh` is the plugin profile. `CR_PROFILE` is an env var read by `scripts/cr/critic-panel.sh` and set in `.env.example`. The `himmelctl` profile is a wizard answer (`docs/setup/new-machine.md`). The others live in `docs/setup/profiles/` and `.claude/mcp-profiles/profiles.json`. |
 
 ## Overlap map

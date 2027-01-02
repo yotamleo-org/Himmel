@@ -322,7 +322,8 @@ assert_contains "check: preview lists what a real run goes through" "==> what a 
 for part in "codex plugin re-sync of the default set" "status line wiring in Claude settings" "session history period in Claude settings" \
     "Antigravity profiles in T3" "T3 provider instances" "skill links for other agents" "disk temp cleaner" \
     "gap audit offer" "Codex hook approval check" "restart notice for running sessions" \
-    "projects with older copies of Himmel" "handover fleet manifest renames"; do
+    "projects with older copies of Himmel" "handover fleet manifest renames" \
+    "the updater of the new version does the rest"; do
     assert_contains "check: preview names $part" "    - $part" "$out"
 done
 
@@ -334,7 +335,7 @@ stray=$(awk '
     /^chain_rc=0$/ { run = 1; next }
     run {
         l = $0; sub(/^[ \t]+/, "", l); sub(/^if /, "", l); sub(/^! /, "", l); sub(/[ ;].*/, "", l)
-        if (l in fn && l !~ /^(skipped|upd_step|upd_run_step|is_dirty_tracked|print_status_table|_note_services|gap_audit_offer_safe|check_codex_hook_trust|report_running_sessions|report_session_restart_required|report_codex_hook_trust|report_projects_behind)$/) print l
+        if (l in fn && l !~ /^(skipped|upd_step|upd_run_step|upd_hand_over|is_dirty_tracked|print_status_table|_note_services|gap_audit_offer_safe|check_codex_hook_trust|report_running_sessions|report_session_restart_required|report_codex_hook_trust|report_projects_behind)$/) print l
     }
 ' "$CHECKOUT_DIR/scripts/himmel-update.sh" "$CHECKOUT_DIR/scripts/himmel-update.sh" | tr '\n' ' ')
 assert_eq "every step of the real run is in a list the preview prints" "" "$stray"
@@ -357,7 +358,7 @@ out=$(HOME="$fake_home_4b" PATH="$farm" \
 assert_contains "check: names a missing shfmt and its command" "WARNING: shfmt not on PATH — install it: .*shfmt" "$out"
 assert_contains "check: names a missing timeout and its command" "WARNING: timeout not on PATH — install it: .*coreutils" "$out"
 
-echo "Test 6: apply run creates \$XDG_STATE_HOME/himmel and himmel/bus at 0700, idempotently"
+echo "Test 6: apply run creates \$XDG_STATE_HOME/himmel at 0700, idempotently"
 make_mock_clone
 claude_ok_6="$TMP/claude-ok-test6"; make_claude_stub "$claude_ok_6" 0
 fake_home_6="$TMP/fake-home-test6"; mkdir -p "$fake_home_6"
@@ -373,9 +374,9 @@ update_6() {
 rc=0; out=$(update_6) || rc=$?
 assert_eq "state dirs: rc 0" "0" "$rc"
 assert_eq "state dirs: himmel is 0700" "700" "$(mode_of "$xdg_state_6/himmel" 700)"
-assert_eq "state dirs: himmel/bus is 0700" "700" "$(mode_of "$xdg_state_6/himmel/bus" 700)"
+assert_eq "state dirs: no message log folder is made" "no" "$([ -e "$xdg_state_6/himmel/bus" ] && echo yes || echo no)"
 assert_eq "state dirs: real HOME gained no .local/state" "no" "$([ -e "$fake_home_6/.local/state" ] && echo yes || echo no)"
-touch "$xdg_state_6/himmel/bus/marker"
+mkdir -m 700 "$xdg_state_6/himmel/bus"; touch "$xdg_state_6/himmel/bus/marker"
 rc=0; out=$(update_6) || rc=$?
 assert_eq "state dirs: second run rc 0" "0" "$rc"
 assert_eq "state dirs: second run left himmel/bus content alone" "yes" "$([ -e "$xdg_state_6/himmel/bus/marker" ] && echo yes || echo no)"

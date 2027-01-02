@@ -27,7 +27,7 @@ node "$LISTING" --json >"$TMP/live.json" 2>"$TMP/live.err"
 eq "listing: the live inventory renders" "$?" "0"
 eq "listing: owned skill, plugin skill, agent and MCP tool are listed" "$(python3 -c 'import json,sys
 n={e["name"] for e in json.load(open(sys.argv[1]))["entries"]}
-print(all(x in n for x in ("test-audit","himmel-ops:pr-check","judge","mcp__himmel-bus__send","mcp__qmd__query")))' "$TMP/live.json")" "True"
+print(all(x in n for x in ("test-audit","himmel-ops:pr-check","judge","mcp__qmd__query")))' "$TMP/live.json")" "True"
 eq "lint: the live cases lint against the live listing" "$(python3 "$SCORE" lint --listing "$TMP/live.json" 2>&1 >/dev/null; echo $?)" "0"
 live_before="$(cd "$REPO" && git status --porcelain -- .claude marketplace/plugins)"
 node "$LISTING" --seed-broken test-audit,unslop >"$TMP/seeded-live.txt"
