@@ -450,12 +450,12 @@ printf '# Relaunch\n\nnotes\n\n## Live state\n\nworkers: N1\nqueue: N2\n\n## Goa
 PLAIN_DOC="$T3/plain.md"
 printf '# Relaunch\n\nno such section\n' > "$PLAIN_DOC"
 
-T3_CMDLINE="$T3/cmdline" T3_DB="$T3/state.sqlite" T3_ENTRY=t3-code T3_INPUT_SID="" T3_AGENT=null T3_REG_PID=777
+T3_CMDLINE="$T3/cmdline" T3_DB="$T3/state.sqlite" T3_ENTRY=t3-code T3_INPUT_SID="" T3_AGENT=null T3_REG_PID=777 T3_SOURCE=compact
 reinject() {
     jq -nc --arg t "$2" --arg s "$1" --arg e "$T3_ENTRY" --argjson p "$T3_REG_PID" \
         '{pid:$p,sessionId:$s,procStart:"4242",entrypoint:$e,name:$t}' > "$T3/registry.json"
-    jq -nc --arg s "${T3_INPUT_SID:-$1}" --argjson a "$T3_AGENT" \
-        '{hook_event_name:"SessionStart",source:"compact",session_id:$s,agent_id:$a}' > "$T3/input.json"
+    jq -nc --arg s "${T3_INPUT_SID:-$1}" --argjson a "$T3_AGENT" --arg src "$T3_SOURCE" \
+        '{hook_event_name:"SessionStart",source:$src,session_id:$s,agent_id:$a}' > "$T3/input.json"
     (cd "$T3_CWD" && env -u HIMMEL_CONSOLE_DOC -u CLAUDE_CONFIG_DIR -u T3CODE_HOME HOME="$T3_HOME" HANDOVER_DIR="$T3_DOCS" \
         HANDOVER_REGISTRY="$T3/no-registry.json" CLAUDE_PID=777 SESSION_NAME_CMDLINE_FILE="$T3_CMDLINE" \
         SESSION_NAME_REGISTRY_FILE="$T3/registry.json" SESSION_NAME_PROC_STAT_FILE="$T3/stat" \
@@ -551,6 +551,51 @@ con.execute("UPDATE orchestration_v2_projection_threads SET payload_json = ? WHE
 con.commit()
 PY
 has "the same thread, moved to a chief profile: says so" "$NO_RECORD" "$(reinject s-worker "T6 desk")"
+
+echo "== T3 threads: a session that was started again =="
+AGAIN="This session was started again."
+LOST="Programs that ran in the background and a turn that was running are gone."
+silent() { local got rc; got="$(reinject "$2" "$3")"; rc=$?; is "$1: silent, exit 0" "0:" "$rc:$got"; }
+mkdir -p "$T3/bin"
+printf '#!/bin/sh\necho ran >> "%s"\nexec "%s" "$@"\n' "$T3/find-ran" "$(command -v find)" > "$T3/bin/find"
+chmod +x "$T3/bin/find"
+printf 'claude\0-n\0demo-chief\0' > "$T3/cmdline-n"
+for again in resume startup; do
+    T3_SOURCE="$again"
+    is "$again with a record: path, first line and length of the Live state" \
+        "$AGAIN $LOST Your state file is $STATE_DOC. Read it whole before any other action; its Live state starts at line 5 and has 5 lines." \
+        "$(reinject s-chief "$TITLE")"
+    is "$again with a record, no Live state section: the path alone" \
+        "$AGAIN $LOST Your state file is $PLAIN_DOC. Read it whole before any other action." "$(reinject s-child "$TITLE")"
+    record mcp:plain-1 "$T3/no-such.md"
+    is "$again with the file gone: says so with the path" \
+        "$AGAIN Your state file on record is $T3/no-such.md, but it is gone or cannot be read. Find it before any other action, then set the record again." \
+        "$(reinject s-plain "$TITLE")"
+    rm -f "$RECORDS/mcp:plain-1"
+    silent "control, silent before the change too: $again of a plain thread without a record" s-plain "$TITLE"
+    silent "$again in a thread with a chief profile and no record" s-terminal "$TITLE"
+    silent "$again of a session T3 does not know" s-nobody "$TITLE"
+    T3_AGENT='"helper-1"'
+    silent "$again as a helper" s-chief "$TITLE"
+    T3_AGENT=null
+
+    T3_CMDLINE="$T3/cmdline-n"
+    silent "$again of a terminal chief known by its name" s-chief demo-chief
+    rm -f "$T3/find-ran"
+    PATH="$T3/bin:$PATH" reinject s-chief demo-chief >/dev/null
+    if [ -e "$T3/find-ran" ]; then bad "$again of that chief searched the handover roots"; else ok "$again of that chief does not search the handover roots"; fi
+    T3_SOURCE=compact
+    PATH="$T3/bin:$PATH" reinject s-chief demo-chief >/dev/null
+    if [ -s "$T3/find-ran" ]; then ok "a compaction of that chief does search them"; else bad "a compaction of that chief did not search the handover roots"; fi
+    T3_CMDLINE="$T3/cmdline"
+done
+T3_AGENT='{"source":"resume"}'
+has "a compaction with another source in a nested object: still a compaction" "$UNNAMED" "$(reinject s-chief "$TITLE")"
+T3_CMDLINE="$T3/cmdline-n"
+is "the same for a terminal chief known by its name: its document" "$by_name" "$(reinject s-chief demo-chief)"
+T3_CMDLINE="$T3/cmdline" T3_AGENT=null
+out="$(sc_env env HIMMEL_CONSOLE_DOC="$DOC1" bash "$HOOK" <<<'{"source":"resume"')"
+case "$out" in '## Live state'*COMPACTED*) ok "an input jq cannot read: handled as a compaction" ;; *) bad "an input jq cannot read - got: $out" ;; esac
 
 mkfifo "$T3/open-input"
 exec 8<>"$T3/open-input"

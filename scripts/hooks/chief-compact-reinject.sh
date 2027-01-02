@@ -236,12 +236,22 @@ except (sqlite3.Error, OSError, ValueError):
 PYEOF
 
 T3_LINE=""
+RESTARTED=""
 t3_state_file() {
-    local sid input same found="unknown " kind value first count
+    local sid input="" same found="unknown " kind value first count lead="You have just compacted." lost=""
     # shellcheck source=scripts/lib/session-name.sh
     . "$REPO/scripts/lib/session-name.sh" || return 0
-    sid="$(current_t3_session_id)" || return 0
-    input="$(cat)"
+    if sid="$(current_t3_session_id)"; then
+        input="$(cat)"
+    else
+        IFS= read -r -d '' -t 2 input
+    fi
+    if jq -es '.[0].source == "resume" or .[0].source == "startup"' <<<"$input" >/dev/null 2>&1; then
+        RESTARTED=1
+        lead="This session was started again."
+        lost=" Programs that ran in the background and a turn that was running are gone."
+    fi
+    [ -n "$sid" ] || return 0
     same="$(jq -r --arg s "$sid" 'if .session_id != $s then "no" elif .agent_id == null then "yes" else "helper" end' <<<"$input" 2>/dev/null)" || return 0  # swallow-ok: unreadable hook input does not prove whose session this is, so the hook goes on as before
     case "$same" in yes|helper) ;; *) return 0 ;; esac
     if [ "$same" = yes ] && command -v python3 >/dev/null 2>&1; then
@@ -255,13 +265,13 @@ t3_state_file() {
             first="$(section_start "## Live state")"
             if [ -n "$first" ]; then
                 count="$(extract_section "## Live state" | wc -l | tr -d ' ')"
-                printf 'You have just compacted. Your state file is %s. Read it whole before any other action; its Live state starts at line %d and has %d lines.\n' "$value" "$first" "$count"
+                printf '%s Your state file is %s. Read it whole before any other action; its Live state starts at line %d and has %d lines.\n' "$lead$lost" "$value" "$first" "$count"
             else
-                printf 'You have just compacted. Your state file is %s. Read it whole before any other action.\n' "$value"
+                printf '%s Your state file is %s. Read it whole before any other action.\n' "$lead$lost" "$value"
             fi
             exit 0 ;;
         gone)
-            printf 'You have just compacted. Your state file on record is %s, but it is gone or cannot be read. Find it before any other action, then set the record again.\n' "$value"
+            printf '%s Your state file on record is %s, but it is gone or cannot be read. Find it before any other action, then set the record again.\n' "$lead" "$value"
             exit 0 ;;
         no-record)
             T3_LINE="You have just compacted. This thread has no state file on record. Read your relaunch note or your chief's last order before any other action, then set the record: bash scripts/handover/chief-kit/thread-doc.sh set --thread $value --doc <absolute path>" ;;
@@ -271,6 +281,7 @@ t3_state_file() {
     esac
 }
 t3_state_file
+[ -z "$RESTARTED" ] || exit 0
 
 resolve_chief_doc
 _rc=$?

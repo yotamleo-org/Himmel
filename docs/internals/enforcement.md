@@ -2592,7 +2592,7 @@ also sets the thread the line wakes (`row.sh chief`) and the Telegram names
 the list is the one under the home folder, every `pass-on` and every
 `register --mode t3` with a `--doc` also puts that document on record for the
 thread (`thread-doc.sh set`), so that the chief is told its path after a
-compaction. A failed step is a warning that names the command; the entry
+compaction or a restart. A failed step is a warning that names the command; the entry
 stays written.
 
 ### `block-t3code-unwatch-open-pr.sh` — no unwatch while the PR is open

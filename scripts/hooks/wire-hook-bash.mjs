@@ -251,6 +251,7 @@ const INSTALL_MATCHER = Object.freeze({
   'inject-search-tools-note.sh': 'Bash',
   'record-read-clamp.sh': 'Read',
   'read-clamp-failure.sh': 'Read',
+  'chief-compact-reinject.sh': 'startup|resume|compact',
   'remarks-hook.sh': 'startup|resume|compact',
 });
 

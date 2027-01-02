@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# evidence: after a compaction, a chief in a T3 thread with an ordinary title is told the path of the state file it put on record and the lines of its live state; a terminal chief with a 13 KB live state still gets a restore under Claude Code's 10 KB limit that names the lines of its doc
+# evidence: after a compaction, a chief in a T3 thread with an ordinary title is told the path of the state file it put on record and the lines of its live state, and so is a thread that was resumed or started fresh; a terminal chief with a 13 KB live state still gets a restore under Claude Code's 10 KB limit that names the lines of its doc
 # verify: fix
 # mutate: scripts/hooks/chief-compact-reinject.sh::its Live state starts at line
 set -u
-# not-shown: that the chief really reads the lines it is told to read (https://docs.claude.com/en/docs/claude-code/hooks)
+# not-shown: that the chief really reads the lines it is told to read, or a real restart of T3 Code (https://docs.claude.com/en/docs/claude-code/hooks)
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
@@ -71,5 +71,18 @@ out="$(t3_restore)" || fail "the hook failed in the T3 thread"
 out_shown="${out//"$w"/<scratch>}"
 echo "T3 thread, with a record: ${out_shown:-(silent)}"
 case "$out" in *"$state"*"starts at line 5 and has 4 lines"*) ;; *) fail "the restore does not name the state file and its Live state" ;; esac
+
+wired="$(jq -r '.hooks.SessionStart[] | select(any(.hooks[]; .command | contains("/chief-compact-reinject.sh"))) | .matcher' "$repo/.claude/settings.json")"
+echo "the hook runs on: $wired"
+[ "$wired" = "startup|resume|compact" ] || fail "the settings run the hook on '$wired' and not on 'startup|resume|compact', so a thread that was resumed or started fresh is not told its state file"
+
+for again in resume startup; do
+    printf '{"hook_event_name":"SessionStart","source":"%s","session_id":"demo-session"}\n' "$again" > "$w/input.json"
+    out="$(t3_restore)" || fail "the hook failed after a $again"
+    out_shown="${out//"$w"/<scratch>}"
+    echo "T3 thread, $again: ${out_shown:-(silent)}"
+    case "$out" in *"$state"*"starts at line 5 and has 4 lines"*) ;; *) fail "after a $again the hook does not name the state file and its Live state" ;; esac
+    case "$out" in "This session was started again."*) ;; *) fail "after a $again the hook names the state file but does not say that the session was started again" ;; esac
+done
 
 echo "EVIDENCE-CLAIM holds"
