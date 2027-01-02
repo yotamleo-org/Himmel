@@ -100,14 +100,13 @@ const checksOpen = new Set();
 let soaksModel = null, soaksErr = false, soaksGen = 0;
 const onSettings = () => currentPage.id === "config" && state.tile === "project";
 const settings = settingsPage({ get: getJson, post, paint: () => paint(), open: onSettings, login: loginHref });
-let settingsDrawn = null;
 let judgesModel = null, judgesGen = 0, judgesEtag = "", judgesReading = false;
 const JUDGES_REFRESH_MS = 10_000;
 const JUDGES_STEP = 10;
 const judgesView = { err: false, open: new Set(), texts: new Map(), shown: { no: 5, yes: 5 }, focused: null };
 let statusPageOf = null, linksOf = null;
 const PAGES = [
-  { id: "config", label: "Configure", needsFeed: false, refreshFeed: true, render: (f) => (onSettings() ? settings.html() : withLoginButton(render(f, { tile: state.tile, setup, state, msgs: setupMsgs, verify, remote, tracker: settings.tracker() }))), afterPaint: () => { if (onSettings()) settings.drawn(); }, onVisit: () => { if (state.tile === "remote") loadRemote(); if (state.tile === "project") settings.load(); if (!state.vm || !state.vm.data) loadVm(); if (!state.reviewGate || !state.reviewGate.data) loadReviewGate(); if (!state.apiRoles || !state.apiRoles.data) loadApiRoles(); if (!state.fleetCap || !state.fleetCap.data) loadFleetCap(); loadSetup(); } },
+  { id: "config", label: "Configure", needsFeed: false, refreshFeed: true, keeps: onSettings, render: (f) => (onSettings() ? settings.html() : withLoginButton(render(f, { tile: state.tile, setup, state, msgs: setupMsgs, verify, remote, tracker: settings.tracker() }))), afterPaint: () => { if (onSettings()) settings.drawn(); }, onVisit: () => { if (state.tile === "remote") loadRemote(); if (state.tile === "project") settings.load(); if (!state.vm || !state.vm.data) loadVm(); if (!state.reviewGate || !state.reviewGate.data) loadReviewGate(); if (!state.apiRoles || !state.apiRoles.data) loadApiRoles(); if (!state.fleetCap || !state.fleetCap.data) loadFleetCap(); loadSetup(); } },
   { id: "health", label: "Health", needsFeed: false, refreshFeed: true, render: (f) => pageBar() + healthPage(f), onVisit: () => { if (!health) loadHealth(); loadProjects(); } },
   { id: "toolhealth", label: "Tool health", needsFeed: false, render: () => toolHealthPage(), onVisit: () => loadToolHealth(), afterPaint: () => thFocusBack() },
   { id: "agentsetup", label: "Agent setup", needsFeed: false, render: () => (agentSetupErr && !agentSetup ? renderAgentSetup({ state: "error", rows: [], sources: [] }) : (agentSetupErr ? `<p class="sub">The scan could not be read just now; this is the last good read.</p>` : "") + renderAgentSetup(agentSetup)), onVisit: () => loadAgentSetup() },
@@ -291,7 +290,7 @@ function paint() {
   const setupOpen = [...document.querySelectorAll("#main details[data-setup][open]")].map((d) => d.dataset.setup);
   const typing = [...document.querySelectorAll("input[data-secret],input[data-path],input[data-account]")].map((i) => ({ sel: ["secret", "path", "account"].map((a) => (i.dataset[a] !== undefined ? `input[data-${a}="${i.dataset[a]}"]` : "")).find(Boolean), value: i.value, edited: i.value !== i.defaultValue, had: i === document.activeElement, from: i.selectionStart, to: i.selectionEnd }));
   if (unmountPage) { unmountPage(); unmountPage = null; }
-  try { const html = currentPage.render(feed); if (!onSettings() || html !== settingsDrawn || !$("#main .w21-setup")) $("#main").innerHTML = html; settingsDrawn = onSettings() ? html : null; } finally { if (currentPage.id === "judges") judgesView.focused = null; }
+  try { const html = currentPage.render(feed); if (!currentPage.keeps?.() || html !== currentPage.drawn || !$("#main .w21-setup")) $("#main").innerHTML = html; currentPage.drawn = html; } finally { if (currentPage.id === "judges") judgesView.focused = null; }
   if (currentPage.afterPaint) unmountPage = currentPage.afterPaint();
   for (const d of document.querySelectorAll("#main details[data-setup]")) if (setupOpen.includes(d.dataset.setup)) d.open = true;
   for (const t of typing) { const i = document.querySelector(t.sel); if (i) { if (t.edited) i.value = t.value; if (t.had) { i.focus(); i.setSelectionRange(t.from, t.to); } } }
@@ -374,7 +373,8 @@ function withLoginButton(html) { return [NEEDS_LOGIN, NEEDS_LOGIN_REMOVE].reduce
 async function getJson(path) {
   try {
     const r = await fetch(path, { headers: { "X-Himmel-Token": token }, cache: "no-store" });
-    return { ok: r.ok, j: await r.json().catch(() => ({ error: `${path} failed (${r.status})` })) };
+    if (r.ok) $("#not-ready")?.remove();
+    return { ok: r.ok, status: r.status, j: await r.json().catch(() => ({ error: `${path} failed (${r.status})` })) };
   } catch (_) { return { ok: false, j: { error: "server unreachable" } }; }
 }
 async function post(path, body) {

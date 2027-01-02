@@ -132,7 +132,7 @@ export function renderSettings(model, ui, { history = null, login = "", unfolded
     : fixed ? `${p} cannot have settings of its own. What counts for all projects counts here too.` : p ? `You are editing ${p} alone. What you do not change here stays as for all projects.` : face.lead ?? "";
   const last = history?.rows?.length ? `Last saved ${dayOf(history.rows[0].time, new Date()).replace(/^[TY]/, (c) => c.toLowerCase())}, ${clock(history.rows[0].time)}` : "Nothing was changed yet";
   const power = powerRow ? `<label class="pow" data-s="${on ? "on" : "off"}">${sign(on ? "on" : "off")}<span>${on ? "On" : "Off"}</span><input class="input" type="checkbox" role="switch" aria-labelledby="set-name" data-power="${esc(powerRow.path)}"${on ? " checked" : ""}${fixed ? " disabled" : ""}></label>` : "";
-  const body = past ? historyPage(model, ui, history) : `<div class="set-main"><fieldset class="set-body"${powerRow && !on ? " disabled" : ""}>${item.rows.map((r) => question(model, ui, item, r)).join("")}</fieldset></div>${face.example ?? ""}`;
+  const body = past ? historyPage(model, ui, history) : `<div class="set-main"><fieldset class="set-body"${powerRow && !on ? " disabled" : ""}>${item.rows.map((r) => question(model, ui, item, r)).join("")}</fieldset></div>${face.example?.(powerRow && shown(powerRow, model.project, ui.changes).value) ?? ""}`;
   return `<div class="w21-setup"><div class="w21-status"><div class="set"${p ? ` data-for="${esc(p)}"` : ""} data-view="${ui.section ? "detail" : "list"}">${list(model, ui, items, past ? "history" : item.id, last, unfolded)}
     <a class="set-back" href="${esc(addressOf("", p))}">‹ All settings</a>
     <div class="set-head"><h2 id="set-name" tabindex="-1">${past ? "History" : esc(item.name)}${p ? ` <span>for ${esc(p)}</span>` : ""}</h2>${power}</div>
@@ -148,13 +148,14 @@ const heldBy = (el) => {
 /** The page at work. get(path) and post(path, body) answer {ok, j}; paint() draws the page that is open; open() says whether that is this one. */
 export function settingsPage({ get, post, paint, open, login }) {
   let ui = newUi(), model = null, history = null, gen = 0, held = null, scrolled = 0, went = null;
-  const read = async (path, lost) => { const { ok, j } = await get(path); return ok && !j.error ? j : { error: j.error || lost }; };
+  const read = async (path, lost) => { const { ok, status, j } = await get(path); return ok && !j.error ? j : { error: j.error || lost, wait: status === 503 }; };
   const draw = () => { if (open()) paint(); };
   async function load() {
     const mine = ++gen, [now, past] = await Promise.all([read(`/api/settings?project=${encodeURIComponent(ui.view ?? "*")}`, "the settings could not be read"), read("/api/settings/history", "the history could not be read")]);
     if (mine !== gen) return;
     model = now; history = past;
     draw();
+    if (now.wait || past.wait) setTimeout(() => { if (mine === gen && open()) load(); }, 2_000);
   }
   async function save(changes) {
     const undoing = changes !== ui.changes, before = ui.changes, mine = ++gen;

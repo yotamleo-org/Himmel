@@ -289,6 +289,14 @@ test("J7. Settings: a project gets a value of its own in its own file, and goes 
   expect(own()).not.toContain("CONVENTIONAL_COMMITS");
 });
 
+test("J7. Settings: a server that is not ready yet is asked again, without a reload", async ({ page }) => {
+  let asked = 0;
+  await page.route("**/api/settings?*", (route) => (asked++ ? route.continue() : route.fulfill({ status: 503, json: { error: "not ready yet: the keyring has not answered." } })));
+  await openList(page);
+  await expect(page.locator("#not-ready")).toHaveCount(0);
+  expect(asked).toBeGreaterThan(1);
+});
+
 test("J7. Settings: whoever leaves with a change that is not saved is asked, and Discard writes nothing", async ({ page }) => {
   await openList(page);
   await power(page).uncheck();
