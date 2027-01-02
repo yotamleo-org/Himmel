@@ -18,10 +18,9 @@ friction symptom, at zero always-on token cost.
 
 Triggers on the **denial / friction symptom**, not on a slash command — e.g.
 an auto-mode Bash or Jira write was denied, a command fell through to the
-classifier, a permission prompt hung then aborted, or a pre-push gate failed on
-a missing attestation trailer. It points at the full symptom→action playbook in
-the repo (`docs/internals/stuck-playbook.md`) and surfaces the matching
-recovery section.
+classifier, a permission prompt hung then aborted, or a merge was blocked. It
+points at the full symptom→action playbook in the repo
+(`docs/internals/stuck-playbook.md`) and surfaces the matching recovery section.
 
 Symptom index:
 
