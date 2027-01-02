@@ -102,7 +102,7 @@ if [ "$(grep -c '= "write"$' "$SEEN/config")" = 1 ]; then pass "a path named twi
 echo "--- who may start it"
 good; BRIDGE='' run --stdin-brief
 refused "a start that is not the bridge's" "only for the Telegram bridge"
-CLAUDECODE=1 run --stdin-brief
+CODEX_THREAD_ID=1 run --stdin-brief
 refused "a start with the mark of an agent" "not for a session of an agent"
 # shellcheck disable=SC2016 # the inner shell expands it
 STARTED_BY=(bash -c 'exec -a claude bash -c "\"\$@\"; exit \$?" claude "$@"' _); run --stdin-brief
