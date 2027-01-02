@@ -17,6 +17,7 @@ case "$1" in
         if [ -f "$f/none-free" ]; then echo '{"error":{"code":"no_capacity"}}'; exit 75; fi
         n=0
         while [ -f "$f/both" ] && [ "$(grep -c '^usage ' "$f/second")" -lt "$(cat "$f/both")" ] && [ "$n" -lt 30 ]; do sleep 0.1; n=$((n + 1)); done
+        if [ -f "$f/unclear-once" ]; then mv "$f/unclear-once" "$f/slow"; echo '{}'; exit 0; fi
         if [ -f "$f/unclear" ]; then echo '{}'; exit 0; fi
         if [ -f "$f/limited" ]; then
             jq -cn --arg name "$3" '[{name: $name}]' >"$f/left"
@@ -81,6 +82,7 @@ case "$1" in
         esac ;;
     delete-after) [ -f "$f/there" ] && [ "$*" = "delete-after $(cat "$f/there") 12m --yes" ] ;;
     rm)
+        if [ -f "$f/slow" ]; then rm "$f/slow"; runs; fi
         if [ -f "$f/kept" ]; then echo '{"error":{"code":"internal"}}'; exit 1; fi
         if [ -f "$f/busy" ]; then
             [ "$(grep -c '^rm ' "$f/second")" -lt "$(cat "$f/busy")" ] || rm "$f/busy"
