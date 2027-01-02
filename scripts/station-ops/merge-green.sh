@@ -208,6 +208,7 @@ run() {
     for f in "$Q"/*; do
         [[ -f $f && ${f##*/} =~ ^[1-9][0-9]*$ ]] && one "${f##*/}"
     done
+    python3 "$HERE/whose-red.py" round || say "nobody could say whose red it is, next try in 10 minutes"
     [ "$unread" = 0 ] || exit "$GITHUB_SILENT"
 }
 
@@ -268,8 +269,23 @@ add() {
 
 wait_for() {
     [[ $1 =~ ^[1-9][0-9]*$ ]] || die "wait needs the number"
-    while [ -e "$Q/$1" ]; do sleep "${MERGE_GREEN_LOOK:-20}"; done
-    if [ -e "$Q/back/$1" ]; then say "$1 came $(tail -n 1 "$Q/back/$1")"; exit 1; fi
+    local answer="$HOME/.himmel/state/whose-red/answers/$1.json" why head looks=0
+    while :; do
+        while [ -e "$Q/$1" ]; do looks=0; sleep "${MERGE_GREEN_LOOK:-20}"; done
+        [ -e "$Q/back/$1" ] || break
+        why="$(tail -n 1 "$Q/back/$1")" head="$(head -n 1 "$Q/back/$1")"
+        if [[ $why =~ ^back:\ [0-9]+\ checks\ are\ red$ ]] && [ "$looks" -lt 60 ]; then
+            if ! grep -qsF "$head" "$answer"; then
+                looks=$((looks + 1))
+            elif ! grep -qF '"waits": true' "$answer"; then
+                looks=60
+            fi
+            [ "$looks" = 60 ] || { sleep "${MERGE_GREEN_LOOK:-20}"; continue; }
+        fi
+        say "$1 came $why"
+        ! grep -qsF "$head" "$answer" || python3 "$HERE/whose-red.py" say "$1"
+        exit 1
+    done
     [ -e "$Q/done/$1" ] || die "$1 is not handed in"
     say "$1 is on main"
 }

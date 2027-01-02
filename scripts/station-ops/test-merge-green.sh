@@ -45,6 +45,11 @@ case "$all" in
     *) echo "unexpected: $all" >&2; exit 91 ;;
 esac
 GH
+cat > "$W/scripts/station-ops/whose-red.py" <<'PY'
+import os, sys
+print("whose", *sys.argv[1:])
+open(os.environ["GH_DIR"] + "/whose", "a").write(" ".join(sys.argv[1:]) + "\n")
+PY
 cat > "$T/bin/systemctl" <<'CTL'
 #!/usr/bin/env bash
 echo "systemctl $*" >> "$GH_DIR/calls"
@@ -210,6 +215,38 @@ fresh; rm "$T/gh/queue"; waits "nobody says whether main has a queue" 75
 fresh; : > "$T/gh/queue"; waits "an empty answer whether main has a queue" 75
 fresh; look false; merges "without the switch"; is "without the switch: the queue is not asked" "$(line)" ""
 fresh; view MERGED; round; has "the builder's wait: on main" "$(waited)" "7 is on main"
+A="$HOME/.himmel/state/whose-red/answers/7.json"
+mkdir -p "${A%/*}"
+fresh; : > "$T/gh/whose"; echo "[$(run_of FAILURE 5),$LINT]" > "$T/gh/checks.7"; round
+is "each round ends with the question whose red it is" "$(cat "$T/gh/whose")" round
+echo "{\"head\": \"$H\", \"waits\": false}" > "$A"
+has "red and its own: the builder's wait says whose" "$(waited)" "whose say 7"
+echo "{\"head\": \"$H\", \"waits\": true}" > "$A"
+mkdir -p "$T/slow"
+cat > "$T/slow/sleep" <<'NAP'
+#!/usr/bin/env bash
+echo x >> "$GH_DIR/slept"
+exec /bin/sleep 0.05
+NAP
+chmod +x "$T/slow/sleep"
+waiting() { : > "$T/waited"; : > "$T/gh/slept"; PATH="$T/slow:$PATH" bash "$S" wait 7 > "$T/waited" & }
+looked() { local upto=$(($(grep -c . "$T/gh/slept") + $1)); until [ "$(grep -c . "$T/gh/slept")" -ge "$upto" ] || [ -s "$T/waited" ]; do sleep 0.1; done; }
+waiting
+looked 2
+is "red only through main: the builder goes on waiting" "$(cat "$T/waited")" ""
+mv "$Q/back/7" "$Q/done/7"; wait
+has "until it is on main" "$(cat "$T/waited")" "7 is on main"
+rm "$A"
+back7() { printf '%s\n%s\nback: 1 checks are red\n' "$H" "$LINES" > "$Q/back/7"; }
+fresh; mkdir -p "$Q/back"; mv "$Q/7" "$Q/note"; back7
+waiting
+looked 40
+mv "$Q/note" "$Q/7"; rm "$Q/back/7"; looked 2
+back7; rm "$Q/7"; looked 40
+is "back a second time: the wait for an answer starts anew" "$(cat "$T/waited")" ""
+echo "{\"head\": \"$H\", \"waits\": false}" > "$A"; wait
+has "and it gives the answer" "$(cat "$T/waited")" "whose say 7"
+rm "$A"
 fresh; (MERGE_GREEN_LOOK=1 bash "$S" wait 7 > "$T/waited") & view CLOSED; round; rm -f "$Q/7"; wait; has "the builder's wait ends when it comes back" "$(cat "$T/waited")" "7 came back: is closed"
 
 ended() { SERVICE_RESULT="$1" EXIT_STATUS="$2" bash "$S" ended; }
