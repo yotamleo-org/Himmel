@@ -85,10 +85,9 @@ mk_root() {
     cp "$HERE/tests/drive.sh" "$ROOT/scripts/remote-setup/tests/"
     cp "$HERE/tests/himmelctl-stub.js" "$ROOT/scripts/himmelctl/bin.js"
     if [ -d "$REPO/scripts/himmelctl/lib" ]; then ln -s "$REPO/scripts/himmelctl/lib" "$ROOT/scripts/himmelctl/lib"; fi
+    ln -s "$REPO/scripts/lib" "$ROOT/scripts/lib"
     printf '// stub: the bun shim answers for onboard.ts\n' > "$ROOT/scripts/telegram/onboard.ts"
     cp "$HERE/tests/restart-bridge-stub.sh" "$ROOT/scripts/telegram/restart-bridge.sh"
-    mkdir -p "$ROOT/scripts/lib"
-    cp "$REPO/scripts/lib/prim.sh" "$ROOT/scripts/lib/prim.sh"
 }
 
 mk_token() {

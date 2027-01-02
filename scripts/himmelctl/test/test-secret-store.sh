@@ -588,6 +588,7 @@ const onVm = spawnSync('bash', ['-c', '[ -e /.dockerenv ] || [ -e /run/.containe
 
 row('S0-R8 removing a token takes it out of the keyring and out of .env', () => {
   const ctx = mk();
+  if (darwin) ctx.home = dhome;
   fs.writeFileSync(envOf(ctx), 'JIRA_API_TOKEN=' + fake() + '\n');
   withKeyring({ items: item('JIRA_API_TOKEN', fake()) }, () => { const r = store.remove('JIRA_API_TOKEN', ctx); ok(r.ok && r.removed, 'removed'); eq(held('JIRA_API_TOKEN').length, 0); });
   ok(!fs.readFileSync(envOf(ctx), 'utf8').includes('JIRA_API_TOKEN'), 'the .env line is gone');

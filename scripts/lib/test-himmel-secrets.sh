@@ -879,7 +879,7 @@ assert_eq "E10 macOS put removes it" "1|0" "$(ke_said "$got" TEST_HS_OLD)|$(grep
 kreset
 BRF="$DHOME/.claude/channels/telegram/.env"
 mkdir -p "${BRF%/*}"
-br_file() { printf 'TELEGRAM_BOT_TOKEN=1:file\nTELEGRAM_MONITOR_BOT_TOKEN="2:file"\nTELEGRAM_MONITOR_CHAT_ID=-7\n' >"$BRF"; }
+br_file() { printf '# TELEGRAM_BOT_TOKEN=0:note\nTELEGRAM_BOT_TOKEN=\nTELEGRAM_BOT_TOKEN=1:file\nTELEGRAM_MONITOR_BOT_TOKEN="2:file"\nTELEGRAM_MONITOR_CHAT_ID=-7\n' >"$BRF"; }
 br() { (cd "$REPO" && export HOME="$DHOME" HIMMEL_CONFIG_DIR="$TMP/br-conf" && unset TELEGRAM_ENV && "$@" 2>&1; echo "rc=$?") | tr '\n' '|'; }
 br_item() { awk -F'\t' -v k="service=himmel key=$1 scope=user" '$1 == k { print $2 }' "$KSTUB_STORE"; }
 br_file
@@ -905,13 +905,13 @@ assert_eq "BR7 restore brings it back" "1:kept" "$(br_item TELEGRAM_BRIDGE_BOT_T
 kreset
 got=$(br "$HS" import-env --bridge </dev/null)
 assert_eq "BR8 the move stores both and shows no value" "1:file|2:file|0" "$(br_item TELEGRAM_BRIDGE_BOT_TOKEN)|$(br_item TELEGRAM_MONITOR_BOT_TOKEN)|$(printf '%s' "$got" | grep -c ':file')"
-assert_eq "BR8 without a yes the file stays as it is" "3" "$(grep -c . "$BRF")"
+assert_eq "BR8 without a yes the file stays as it is" "5" "$(grep -c . "$BRF")"
 br_tty() { printf '%s\n' "$1" | br python3 -c 'import os, pty, sys
 sys.exit(os.waitstatus_to_exitcode(pty.spawn(sys.argv[1:])))' "$HS" import-env --bridge >/dev/null; }
 br_tty n
-assert_eq "BR9 a no leaves the file as it is" "3" "$(grep -c . "$BRF")"
+assert_eq "BR9 a no leaves the file as it is" "5" "$(grep -c . "$BRF")"
 br_tty y
-assert_eq "BR9 a yes takes only the two lines out" "TELEGRAM_MONITOR_CHAT_ID=-7" "$(cat "$BRF")"
+assert_eq "BR9 a yes takes only the two lines out" "# TELEGRAM_BOT_TOKEN=0:note|TELEGRAM_MONITOR_CHAT_ID=-7|" "$(tr '\n' '|' <"$BRF")"
 
 echo
 if [ "$FAILED" -eq 0 ]; then
