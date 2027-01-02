@@ -22,8 +22,14 @@ function knownVaults({ home = os.homedir(), platform = process.platform, env = p
   const list = platform === 'darwin'
     ? path.join(home, 'Library', 'Application Support', 'obsidian', 'obsidian.json')
     : path.join(env.XDG_CONFIG_HOME || path.join(home, '.config'), 'obsidian', 'obsidian.json');
+  if (!fs.existsSync(list)) return [];
   let vaults;
-  try { vaults = Object.values(JSON.parse(fs.readFileSync(list, 'utf8')).vaults); } catch { return []; }
+  try {
+    vaults = Object.values(JSON.parse(fs.readFileSync(list, 'utf8')).vaults || {});
+  } catch (e) {
+    console.error(`himmelctl: WARN: Obsidian's list of vaults could not be read, so none of them is offered (${list}): ${e.message}`);
+    return [];
+  }
   return vaults
     .filter((v) => v && typeof v.path === 'string' && isDir(v.path))
     .sort((a, b) => (b.ts || 0) - (a.ts || 0))
