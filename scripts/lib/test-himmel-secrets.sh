@@ -891,6 +891,9 @@ assert_eq "BR2 the other bot's key and the environment are never the bridge's" "
 got=$(br sh -c "printf 1:kept | '$HS' put --bridge --stdin TELEGRAM_BOT_TOKEN")
 assert_eq "BR3 put --bridge stores under the bridge's own name" "1:kept|9:other-bot" "$(br_item TELEGRAM_BRIDGE_BOT_TOKEN)|$(br_item TELEGRAM_BOT_TOKEN)"
 assert_eq "BR3 the keyring wins over the file" "TELEGRAM_BOT_TOKEN=1:kept|rc=0|" "$(br "$HS" get --bridge TELEGRAM_BOT_TOKEN)"
+for k in TELEGRAM_BRIDGE_BOT_TOKEN TELEGRAM_MONITOR_BOT_TOKEN; do
+    assert_eq "BR3 exec hands $k to no command" "0|rc=2" "$(br "$HS" exec --keys "$k" -- env | tr '|' '\n' | awk '/^TELEGRAM_/ { n++ } /^rc=/ { r = $0 } END { print n + 0 "|" r }')"
+done
 printf 'TELEGRAM_BOT_TOKEN=3:named\n' >"$TMP/br-named"
 assert_eq "BR4 a file named by TELEGRAM_ENV wins over the keyring" "TELEGRAM_BOT_TOKEN=3:named|rc=0|" "$(br env TELEGRAM_ENV="$TMP/br-named" "$HS" get --bridge TELEGRAM_BOT_TOKEN)"
 assert_eq "BR5 locked and no file: the caller can tell it from no key" "rc=4|" \
