@@ -291,7 +291,7 @@ wide="$tmp/wide" wide_user="$tmp/profile-home/.claude/settings.json"
 mkdir -p "$wide/.claude" && git init -q "$wide"
 wire="$REPO/scripts/lib/wire-pretooluse-hooks.sh"
 for form in wrapped plain; do for place in "$wide/.claude/settings.local.json" "$wide_user"; do
-    if [ "$form" = plain ]; then bash "$wire" "$place" "$like" >/dev/null; else bash "$wire" --print-trio "$like" | jq '{hooks: {PreToolUse: map(.stanza)}}' > "$place"; fi || bad "fixture $form install into ${place##*/}"
+    if [ "$form" = plain ]; then HIMMEL_PROVENANCE_DIR="$tmp/prov" bash "$wire" "$place" "$like" >/dev/null; else bash "$wire" --print-trio "$like" | jq '{hooks: {PreToolUse: map(.stanza)}}' > "$place"; fi || bad "fixture $form install into ${place##*/}"
     own_start=1
     [ "$form" = plain ] || own_start=0
     want 1 "$(runs "$wide" Bash "$(payload_for "$d")" "$d" "$place:$like" "$guard_spec")" "14929 $form install in ${place##*/}: $d runs once beside the plugin"
