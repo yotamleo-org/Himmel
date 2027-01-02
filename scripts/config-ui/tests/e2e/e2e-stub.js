@@ -13,7 +13,7 @@ if (args[0] === "report") {
   }
   setTimeout(() => process.stdout.write(fs.readFileSync(process.env.E2E_FEED, "utf8")), delay);
 } else {
-  if (/^config (list|(set|reset) (commit\.|tracker\.teamMode))/.test(args.join(" "))) {
+  if (/^config (list|history|put-back|(set|reset) (commit\.|tracker\.teamMode))/.test(args.join(" "))) {
     const real = spawnSync("node", [join(__dirname, "../../../himmelctl/bin.js"), ...args], { stdio: "inherit" });
     process.exitCode = real.status ?? 1;
   } else process.stdout.write(`did ${args.join(" ")}\n`);

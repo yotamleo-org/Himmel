@@ -510,8 +510,8 @@ test("tables never break a word mid-letter in Breakdown, Live and Workflow at 14
     }
     await view(page, "workflow");
     if (VIEWS_READY) {
-      await expect(page.locator(".w21-workflow .w21-rol").first()).toBeVisible();
-      expect(await brokenWords(page.locator(".w21-workflow .w21-rol"))).toEqual([]);
+      await expect(page.locator(".w21-workflow .w21-way-card").first()).toBeVisible();
+      expect(await brokenWords(page.locator(".w21-workflow .w21-way-card"))).toEqual([]);
     }
   }
   expect(problems).toEqual([]);
