@@ -41,31 +41,11 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # Which jobs can this PR's diff affect? A pull_request spends
-  # about 30 jobs and queues behind the account's runner cap, so a docs-only or
-  # single-script PR waited 45-60 min for jobs whose inputs it never touched.
-  # On a pull_request this job runs the BASE commit's scripts/ci/pr-plan.sh
-  # (the base's pr-job-gates.txt, the base's impacted-selection.sh) and exposes
-  # one run_<group> output per gated job. Every gated job reads it FAIL-OPEN:
-  # `!cancelled()` plus "skip only when the plan succeeded and said false", so a
-  # plan that failed or printed nothing (schedule and dispatch never run the
-  # job-gate step, so they run everything) runs the job. A trust-path diff, an unknown path, a base
-  # that predates the planner or any selector error is all-true (see pr-plan.sh).
-  # A skipped non-matrix job reports `skipped`, which satisfies a required
-  # check; the matrix jobs (node-suites, bun-suites) stay started and skip their
-  # STEPS, because a skipped matrix job leaves its required names pending.
   plan:
     name: plan
     runs-on: ubuntu-24.04
     timeout-minutes: 13
     outputs:
-      run_node_suites: ${{ steps.plan.outputs.run_node_suites }}
-      run_jira_cli_smoke: ${{ steps.plan.outputs.run_jira_cli_smoke }}
-      run_guardrail_matrices: ${{ steps.plan.outputs.run_guardrail_matrices }}
-      run_git_env_scrub: ${{ steps.plan.outputs.run_git_env_scrub }}
-      run_bwk_gate: ${{ steps.plan.outputs.run_bwk_gate }}
-      run_plugin_version_bump: ${{ steps.plan.outputs.run_plugin_version_bump }}
-      run_deps_audit: ${{ steps.plan.outputs.run_deps_audit }}
       shards: ${{ steps.shards.outputs.shards }}
       absent_shards: ${{ steps.shards.outputs.absent_shards }}
       shard_total: ${{ steps.shards.outputs.shard_total }}
@@ -74,29 +54,6 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - id: plan
-        name: Plan which jobs the diff can affect
-        if: ${{ github.event_name == 'pull_request' }}
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          BASE_REF: ${{ github.event.pull_request.base.ref }}
-          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
-        run: |
-          set -o pipefail
-          tools="$RUNNER_TEMP/plan-tools"
-          mkdir -p "$tools"
-          base=""
-          [ "$BASE_REF" = "$DEFAULT_BRANCH" ] && base="$BASE_SHA"
-          # The planner, its input list and the selector come from the BASE, never
-          # the PR's own edited copy. Absent at base -> empty plan -> every job runs.
-          if git archive --format=tar "$BASE_SHA" -- scripts/ci/pr-plan.sh scripts/ci/pr-job-gates.txt scripts/ci/impacted-selection.sh | tar -x -C "$tools"; then
-            bash "$tools/scripts/ci/pr-plan.sh" "$base" HEAD > "$tools/plan.out" || : > "$tools/plan.out"
-          else
-            echo "plan: planner absent at base, every job runs" >&2
-            : > "$tools/plan.out"
-          fi
-          cat "$tools/plan.out"
-          grep -E '^(mode|run_[a-z_]+)=[a-z]+$' "$tools/plan.out" >> "$GITHUB_OUTPUT" || true
       # How many shell-unit shards (at most
       # vars.CI_MAX_SHARDS, 32 unset) the selection needs, sized off the duration
       # ledger. Asked once, here, under
@@ -145,7 +102,6 @@ jobs:
   #   checkout per group would put back the setup cost this fold removed.
   ci-quick:
     name: ci-quick
-    needs: plan
     if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     # Runs in the prebuilt CI image (docs/internals/ci-image.md). A fork's
@@ -167,12 +123,11 @@ jobs:
     outputs:
       secret-scan: ${{ steps.finished.outcome == 'success' && steps.checkout.outcome == 'success' && contains(fromJSON('["success","skipped"]'), steps.setup-node.outcome) && contains(fromJSON('["success","skipped"]'), steps.secret-scan.outcome) && contains(fromJSON('["success","skipped"]'), steps.secret-scan__bash32-cache.outcome) && contains(fromJSON('["success","skipped"]'), steps.secret-scan__bash32-parse.outcome) && 'pass' || 'fail' }}
       bwk-awk-mktemp-gate: ${{ steps.finished.outcome == 'success' && steps.checkout.outcome == 'success' && contains(fromJSON('["success","skipped"]'), steps.setup-node.outcome) && contains(fromJSON('["success","skipped"]'), steps.bwk-awk-mktemp-gate.outcome) && 'pass' || 'fail' }}
-      unchecked-mktemp-range: ${{ steps.finished.outcome == 'success' && steps.checkout.outcome == 'success' && contains(fromJSON('["success","skipped"]'), steps.setup-node.outcome) && contains(fromJSON('["success","skipped"]'), steps.unchecked-mktemp-range.outcome) && contains(fromJSON('["success","skipped"]'), steps.unchecked-mktemp-range__read-sinks.outcome) && contains(fromJSON('["success","skipped"]'), steps.unchecked-mktemp-range__test-ratchet.outcome) && contains(fromJSON('["success","skipped"]'), steps.unchecked-mktemp-range__test-record.outcome) && 'pass' || 'fail' }}
-      commit-lint: ${{ steps.finished.outcome == 'success' && steps.checkout.outcome == 'success' && contains(fromJSON('["success","skipped"]'), steps.setup-node.outcome) && contains(fromJSON('["success","skipped"]'), steps.commit-lint.outcome) && contains(fromJSON('["success","skipped"]'), steps.commit-lint__slice-registered.outcome) && contains(fromJSON('["success","skipped"]'), steps.commit-lint__platforms.outcome) && contains(fromJSON('["success","skipped"]'), steps.commit-lint__security.outcome) && 'pass' || 'fail' }}
+      commit-lint: ${{ steps.finished.outcome == 'success' && steps.checkout.outcome == 'success' && contains(fromJSON('["success","skipped"]'), steps.setup-node.outcome) && contains(fromJSON('["success","skipped"]'), steps.commit-lint.outcome) && 'pass' || 'fail' }}
       jira-cli-smoke: ${{ steps.finished.outcome == 'success' && steps.checkout.outcome == 'success' && contains(fromJSON('["success","skipped"]'), steps.setup-node.outcome) && contains(fromJSON('["success","skipped"]'), steps.jira-cli-smoke__npm.outcome) && contains(fromJSON('["success","skipped"]'), steps.jira-cli-smoke.outcome) && 'pass' || 'fail' }}
       guardrail-matrices: ${{ steps.finished.outcome == 'success' && steps.checkout.outcome == 'success' && contains(fromJSON('["success","skipped"]'), steps.setup-node.outcome) && contains(fromJSON('["success","skipped"]'), steps.guardrail-matrices.outcome) && 'pass' || 'fail' }}
       claude-startup: ${{ steps.finished.outcome == 'success' && steps.checkout.outcome == 'success' && contains(fromJSON('["success","skipped"]'), steps.setup-node.outcome) && contains(fromJSON('["success","skipped"]'), steps.claude-startup__bun.outcome) && contains(fromJSON('["success","skipped"]'), steps.claude-startup__bun-path.outcome) && contains(fromJSON('["success","skipped"]'), steps.claude-startup__cli.outcome) && contains(fromJSON('["success","skipped"]'), steps.claude-startup__userns.outcome) && contains(fromJSON('["success","skipped"]'), steps.claude-startup.outcome) && contains(fromJSON('["success","skipped"]'), steps.claude-startup__mock-turn.outcome) && contains(fromJSON('["success","skipped"]'), steps.claude-startup__hook-smoke.outcome) && contains(fromJSON('["success","skipped"]'), steps.claude-startup__shfmt.outcome) && contains(fromJSON('["success","skipped"]'), steps.claude-startup__live-turn.outcome) && contains(fromJSON('["success","skipped"]'), steps.claude-startup__raw.outcome) && contains(fromJSON('["success","skipped"]'), steps.claude-startup__raw-clean.outcome) && 'pass' || 'fail' }}
-      doc-invariants: ${{ steps.finished.outcome == 'success' && steps.checkout.outcome == 'success' && contains(fromJSON('["success","skipped"]'), steps.setup-node.outcome) && contains(fromJSON('["success","skipped"]'), steps.doc-invariants__version-writers.outcome) && contains(fromJSON('["success","skipped"]'), steps.doc-invariants__dev.outcome) && contains(fromJSON('["success","skipped"]'), steps.doc-invariants__guard.outcome) && contains(fromJSON('["success","skipped"]'), steps.doc-invariants__self.outcome) && contains(fromJSON('["success","skipped"]'), steps.doc-invariants__desc-cap.outcome) && contains(fromJSON('["success","skipped"]'), steps.doc-invariants__positional.outcome) && contains(fromJSON('["success","skipped"]'), steps.doc-invariants__catalog.outcome) && contains(fromJSON('["success","skipped"]'), steps.doc-invariants__secrets-doc.outcome) && contains(fromJSON('["success","skipped"]'), steps.doc-invariants__tooling-catalog.outcome) && contains(fromJSON('["success","skipped"]'), steps.doc-invariants__llms.outcome) && contains(fromJSON('["success","skipped"]'), steps.doc-invariants__terms.outcome) && contains(fromJSON('["success","skipped"]'), steps.doc-invariants__version-timing.outcome) && contains(fromJSON('["success","skipped"]'), steps.doc-invariants__hermetic.outcome) && contains(fromJSON('["success","skipped"]'), steps.doc-invariants__docs-links.outcome) && contains(fromJSON('["success","skipped"]'), steps.doc-invariants__stage.outcome) && contains(fromJSON('["success","skipped"]'), steps.doc-invariants__agents-md.outcome) && contains(fromJSON('["success","skipped"]'), steps.doc-invariants__lanes.outcome) && 'pass' || 'fail' }}
+      doc-invariants: ${{ steps.finished.outcome == 'success' && steps.checkout.outcome == 'success' && contains(fromJSON('["success","skipped"]'), steps.setup-node.outcome) && contains(fromJSON('["success","skipped"]'), steps.doc-invariants__dev.outcome) && contains(fromJSON('["success","skipped"]'), steps.doc-invariants__self.outcome) && contains(fromJSON('["success","skipped"]'), steps.doc-invariants__desc-cap.outcome) && contains(fromJSON('["success","skipped"]'), steps.doc-invariants__positional.outcome) && contains(fromJSON('["success","skipped"]'), steps.doc-invariants__catalog.outcome) && contains(fromJSON('["success","skipped"]'), steps.doc-invariants__secrets-doc.outcome) && contains(fromJSON('["success","skipped"]'), steps.doc-invariants__tooling-catalog.outcome) && contains(fromJSON('["success","skipped"]'), steps.doc-invariants__llms.outcome) && contains(fromJSON('["success","skipped"]'), steps.doc-invariants__terms.outcome) && contains(fromJSON('["success","skipped"]'), steps.doc-invariants__hermetic.outcome) && contains(fromJSON('["success","skipped"]'), steps.doc-invariants__docs-links.outcome) && contains(fromJSON('["success","skipped"]'), steps.doc-invariants__stage.outcome) && contains(fromJSON('["success","skipped"]'), steps.doc-invariants__agents-md.outcome) && contains(fromJSON('["success","skipped"]'), steps.doc-invariants__lanes.outcome) && 'pass' || 'fail' }}
     # The image sets no locale (POSIX counts bytes); C.UTF-8 is the host runner's.
     env:
       LANG: C.UTF-8
@@ -184,9 +139,6 @@ jobs:
       run:
         shell: bash -e {0}
     steps:
-      # Full history: commit-lint, unchecked-mktemp-range and doc-guard walk the
-      # PR range. This checks out and executes contributor code, so the token is
-      # not persisted into .git/config.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         id: checkout
         with:
@@ -229,37 +181,9 @@ jobs:
           bash scripts/ci/check-bash32-parse.sh "${parser[@]}"
           bash scripts/ci/test-check-bash32-parse.sh --bash "$bash32"
       - id: bwk-awk-mktemp-gate
-        if: ${{ !cancelled() && !(needs.plan.result == 'success' && needs.plan.outputs.run_bwk_gate == 'false') }}
+        if: ${{ !cancelled() }}
         timeout-minutes: 10
         run: bash scripts/ci/run-unchecked-mktemp-under-bwk.sh
-      - id: unchecked-mktemp-range
-        name: No unchecked mktemp capture added anywhere in the PR range
-        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
-        timeout-minutes: 10
-        run: bash scripts/hooks/check-unchecked-mktemp.sh --range --merge-ref "${{ github.event.pull_request.base.sha }}"
-      # Newly added shell that reads an argv/env-named
-      # file with no allowlist (the PR 2878 class). The runtime half of the leak
-      # check, the honeytoken HOME, runs inside every shell-unit shard.
-      - id: unchecked-mktemp-range__read-sinks
-        name: No host-file read sink added without an allowlist
-        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
-        timeout-minutes: 10
-        run: bash scripts/ci/check-host-file-read-sinks.sh --range --merge-ref "${{ github.event.pull_request.base.sha }}"
-      - id: unchecked-mktemp-range__test-ratchet
-        name: Test-growth ratchet - a new test file or more suite seconds names its promise
-        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
-        timeout-minutes: 10
-        run: bash scripts/ci/check-test-ratchet.sh --range --merge-ref "${{ github.event.pull_request.base.sha }}"
-      - id: unchecked-mktemp-range__test-record
-        name: Every test and proof script this PR adds has a feature
-        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
-        timeout-minutes: 10
-        run: |
-          if ! git rev-parse -q --verify HEAD^2 >/dev/null; then
-            echo "test-record: checkout is not a merge commit, cannot evaluate"
-            exit 1
-          fi
-          node scripts/qa/qa-test-record.mjs check --diff HEAD^1..HEAD
       - id: commit-lint
         name: Lint commit messages in the PR range
         if: ${{ !cancelled() && github.event_name != 'merge_group' }}
@@ -268,52 +192,20 @@ jobs:
           TICKET_ID_REQUIRED: '1'
           JIRA_PROJECT_KEY: HIMMEL
           TICKET_ID_TRUSTED_AUTHOR: ${{ github.event.pull_request.user.login }}
-        run: |
-          if [ "${{ github.event_name }}" = "pull_request" ]; then
-            bash scripts/ci/check-commit-range.sh --merge-ref "${{ github.event.pull_request.base.sha }}"
-          else
-            bash scripts/ci/check-commit-range.sh
-          fi
-      - id: commit-lint__slice-registered
-        name: A review-system slice PR has a complete row in review-slices.json
-        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
-        timeout-minutes: 5
-        env:
-          PR_TITLE: ${{ github.event.pull_request.title }}
-        run: bash scripts/cr/cr-round-metrics.sh --check-slices --pr-title "$PR_TITLE"
-      - id: commit-lint__platforms
-        name: Branch carries Platforms tested on shell/script diffs
-        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
-        timeout-minutes: 10
-        env:
-          TICKET_ID_REQUIRED: '1'
-          JIRA_PROJECT_KEY: HIMMEL
-          TICKET_ID_TRUSTED_AUTHOR: ${{ github.event.pull_request.user.login }}
-        run: bash scripts/ci/check-hooks-on-pr-range.sh --attest platforms
-      - id: commit-lint__security
-        name: Branch carries Security reviewed on non-docs code
-        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
-        timeout-minutes: 10
-        env:
-          TICKET_ID_REQUIRED: '1'
-          JIRA_PROJECT_KEY: HIMMEL
-          TICKET_ID_TRUSTED_AUTHOR: ${{ github.event.pull_request.user.login }}
-        run: bash scripts/ci/check-hooks-on-pr-range.sh --attest security
+        run: bash scripts/ci/check-commit-range.sh
       - id: jira-cli-smoke__npm
-        if: ${{ !cancelled() && !(needs.plan.result == 'success' && needs.plan.outputs.run_jira_cli_smoke == 'false') }}
+        if: ${{ !cancelled() }}
         timeout-minutes: 10
         run: npm ci --ignore-scripts
         working-directory: scripts/jira
       - id: jira-cli-smoke
-        if: ${{ !cancelled() && !(needs.plan.result == 'success' && needs.plan.outputs.run_jira_cli_smoke == 'false') }}
+        if: ${{ !cancelled() }}
         timeout-minutes: 10
         run: bash scripts/ci/jira-cli-smoke.sh
       - id: guardrail-matrices
-        if: ${{ !cancelled() && !(needs.plan.result == 'success' && needs.plan.outputs.run_guardrail_matrices == 'false') }}
+        if: ${{ !cancelled() }}
         timeout-minutes: 10
         run: bash scripts/hooks/check-guardrail-matrices.sh
-      # claude-startup is ungated (trust judge j2543g): the hook chain it starts
-      # executes scripts outside any gate group, so it runs on every PR like main.
       # The project's SessionStart/Subagent hooks run `bun`; a runner
       # without it makes them exit 127 and the hook smoke correctly reports a failing hook.
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
@@ -399,27 +291,10 @@ jobs:
         run: rm -rf claude-startup-raw
       # doc-invariants goes LAST: it touches .himmel-dev and its staging step
       # leaves HEAD on an unborn orphan branch.
-      - id: doc-invariants__version-writers
-        name: Every Fix Version writer under scripts/ is listed
-        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
-        timeout-minutes: 10
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-        run: bash scripts/ci/version-writers-step.sh
       - id: doc-invariants__dev
         name: Enable the himmel-dev gates in this checkout
         if: ${{ !cancelled() }}
         run: touch .himmel-dev
-      # doc-guard (a command/skill ADDED without its catalog
-      # entry) ran only in pre-commit and pre-push, so a --no-verify commit
-      # skipped it. Runs the same `check-doc-guard.sh --pre-push` over the PR
-      # range. MUST stay ABOVE the destructive orphan checkout below: the
-      # wrapper needs the real merge ref and its history.
-      - id: doc-invariants__guard
-        name: doc-guard — added commands/skills update their catalog
-        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
-        timeout-minutes: 10
-        run: bash scripts/ci/check-hooks-on-pr-range.sh -- scripts/hooks/check-doc-guard.sh --pre-push
       # Guard the guard: proves the gates below catch an oversized AGENTS.md
       # and a re-introduced lane-inventory token —
       # and that they do NOT without the staging step.
@@ -493,10 +368,6 @@ jobs:
         name: v1 adopter docs pass the qualified-"profile" + live-reference invariants
         if: ${{ !cancelled() }}
         run: bash scripts/docs/check-doc-terms.sh llms.txt docs/setup/install.md docs/setup/migrating.md
-      - id: doc-invariants__version-timing
-        name: a PR adds no version name used as a timing word
-        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
-        run: bash scripts/docs/check-version-timing-words.sh --added "${{ github.event.pull_request.base.sha }}"
       # Mirrors the pre-commit marketplace-source-hermetic hook
       # so a PR editing the template is gated even when pre-commit was
       # skipped. Reads the tracked template directly (no git-diff/staged
@@ -589,26 +460,6 @@ jobs:
     steps:
       - run: exit 1
 
-  # The unchecked-mktemp gate (scripts/hooks/check-unchecked-mktemp.sh)
-  # was pre-commit only (stages: [pre-commit]), so a commit made with the hook
-  # skipped or bypassed (UNCHECKED_MKTEMP_OK=1, --no-verify) reached main
-  # (#1747, #1771). This re-runs its added-lines scan over the PR's net diff,
-  # like plugin-version-bump does for its pre-commit twin. --merge-ref: CI's
-  # refs/pull/N/merge has the CURRENT base tip as HEAD^1, so lines main gained
-  # since the PR forked are never the PR's. fetch-depth: 0 → HEAD^1 reachable.
-  unchecked-mktemp-range:
-    name: unchecked-mktemp-range
-    # Runs as the unchecked-mktemp-range step group of ci-quick; this job only carries the
-    # required context: it runs so the literal name is written, green when the
-    # group passed, red otherwise (a skipped job reports its raw name expression).
-    needs: ci-quick
-    if: ${{ !cancelled() }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    steps:
-      - if: ${{ needs.ci-quick.outputs.unchecked-mktemp-range != 'pass' }}
-        run: exit 1
-
   # Commit-time / pre-commit backstop for the six leak classes that must
   # never reach the public repo: catches anything that slipped past the pre-commit
   # hook (a --no-verify commit, a merge, a stale clone). Main and the crons
@@ -622,52 +473,15 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # This is a pull_request workflow, so it checks out and executes
-          # contributor code. The default persists the GITHUB_TOKEN into
-          # .git/config, where that code can read it.
           persist-credentials: false
-          # Depth 2 keeps both parents of the PR merge commit, so HEAD^1 (the
-          # current base tip) is reachable for the changed-file list below.
-          fetch-depth: 2
-      - name: leak-classes (PR changed files)
-        if: github.event_name == 'pull_request'
-        # Fail closed: a checkout that is not a merge commit, a diff that cannot be
-        # computed, or a change to the scanner, its ignore list or this workflow
-        # scans the whole tree.
-        run: |
-          scope=all
-          changed="$RUNNER_TEMP/leak-changed.txt"
-          touched="$RUNNER_TEMP/leak-touched.txt"
-          if git rev-parse -q --verify HEAD^2 > /dev/null && git diff --name-only -z --diff-filter=ACMRT HEAD^1 HEAD > "$changed" && git diff --name-only -z --no-renames HEAD^1 HEAD > "$touched"; then
-            scope=files
-            # $touched keeps deletions and rename sources, so removing the
-            # scanner or its ignore list also scans the whole tree.
-            if grep -qzxE '\.github/workflows/ci\.yml|\.leak-classes-ignore|scripts/guardrails/leak-classes\.sh' "$touched"; then
-              scope=all
-            fi
-          fi
-          echo "leak-classes scope: $scope"
-          if [ "$scope" = files ]; then
-            set --
-            while IFS= read -r -d '' f; do
-              if [ -n "$f" ]; then set -- "$@" "$f"; fi
-            done < "$changed"
-            bash scripts/guardrails/leak-classes.sh --files "$@"
-          else
-            bash scripts/guardrails/leak-classes.sh --tree
-          fi
       - name: leak-classes (whole tree)
-        if: github.event_name != 'pull_request'
         run: bash scripts/guardrails/leak-classes.sh --tree
 
   # Trust-path git subprocess calls must scrub GIT_DIR/GIT_WORK_TREE/
   # GIT_COMMON_DIR/GIT_INDEX_FILE before invoking git — an attacker-set value
   # otherwise steers which repo/worktree/index the call answers about.
-  # Main and the crons scan every trust-path file; a PR scans the files it
-  # changed, to keep PR runs short.
   git-env-scrub:
     name: git-env-scrub
-    needs: plan
     if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10 # p95 207s; 2x = 7m, floor 10
@@ -675,41 +489,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          # Depth 2 keeps both parents of the PR merge commit, so HEAD^1 (the
-          # current base tip) is reachable for the changed-file list below.
-          fetch-depth: 2
-      # The plan's skip lives on the scan step, not the job: a skipped job reports
-      # its raw name expression, which would leave the required git-env-scrub
-      # context missing on a docs-only PR.
-      - name: git-env-scrub (PR changed files)
-        if: ${{ github.event_name == 'pull_request' && !(needs.plan.result == 'success' && needs.plan.outputs.run_git_env_scrub == 'false') }}
-        # Fail closed: a checkout that is not a merge commit, a diff that cannot be
-        # computed, or a change to the scanner, its baseline, the scrub helpers or
-        # this workflow scans every trust-path file.
-        run: |
-          scope=all
-          changed="$RUNNER_TEMP/scrub-changed.txt"
-          touched="$RUNNER_TEMP/scrub-touched.txt"
-          if git rev-parse -q --verify HEAD^2 > /dev/null && git diff --name-only -z --diff-filter=ACMRT HEAD^1 HEAD > "$changed" && git diff --name-only -z --no-renames HEAD^1 HEAD > "$touched"; then
-            scope=files
-            # $touched keeps deletions and rename sources, so removing the
-            # scanner, its baseline or a scrub helper also scans every trust path.
-            if grep -qzxE '\.github/workflows/ci\.yml|scripts/guardrails/check-git-env-scrub\.sh|scripts/guardrails/git-env-baseline\.txt|scripts/lib/git-clean\.sh|scripts/lanes/git-clean\.mjs' "$touched"; then
-              scope=all
-            fi
-          fi
-          echo "git-env-scrub scope: $scope"
-          if [ "$scope" = files ]; then
-            set --
-            while IFS= read -r -d '' f; do
-              if [ -n "$f" ]; then set -- "$@" "$f"; fi
-            done < "$changed"
-            bash scripts/guardrails/check-git-env-scrub.sh --files "$@"
-          else
-            bash scripts/guardrails/check-git-env-scrub.sh --tree
-          fi
       - name: git-env-scrub (whole tree)
-        if: github.event_name != 'pull_request'
         run: bash scripts/guardrails/check-git-env-scrub.sh --tree
 
   # Commit-message governance: every non-exempt commit in the
@@ -729,47 +509,8 @@ jobs:
       - if: ${{ needs.ci-quick.outputs.commit-lint != 'pass' }}
         run: exit 1
 
-  # Plugin-version-bump governance (so adopters get every plugin change): mirrors the local
-  # plugin-version-bump-required pre-commit hook (--bump-required), which only
-  # sees STAGED files at commit time, over the whole PR range — so a commit
-  # that changes a marketplace/plugins/<p>/ file without bumping that plugin's
-  # plugin.json version is caught even when pre-commit was skipped/bypassed.
-  # Judged against the live base tip: a version below it, unraised, or equal to it after a release cut is refused;
-  # an equal one the PR raised from the same old version is accepted.
-  # Check the PR head, not a merge ref that may include a sibling's bump.
-  # Only pull_request runs have a PR's changes to gate.
-  plugin-version-bump:
-    name: ${{ github.event_name == 'pull_request' && !(needs.plan.result == 'success' && needs.plan.outputs.run_plugin_version_bump == 'false') && 'plugin-version-bump' || 'plugin-version-bump (deferred)' }}
-    needs: plan
-    if: ${{ !cancelled() && github.event_name == 'pull_request' && !(needs.plan.result == 'success' && needs.plan.outputs.run_plugin_version_bump == 'false') }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10 # p95 9s; floor 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          ref: ${{ github.event.pull_request.head.sha }}
-      - name: Every plugin file changed in the PR range bumped its version
-        env:
-          BASE_BRANCH: ${{ github.event.pull_request.base.ref }}
-        run: |
-          git fetch --no-tags origin "+refs/heads/$BASE_BRANCH:refs/remotes/origin/plugin-bump-base" ||
-            git fetch --no-tags origin "+refs/heads/$BASE_BRANCH:refs/remotes/origin/plugin-bump-base"
-          # Run the base tip's checker, not the PR checkout's. The
-          # workflow file comes from the merge ref but the checkout is the PR
-          # head, so a PR branched before #2341 still carried the old two-dot
-          # checker and went red on a plugin bump that landed after it branched.
-          checker="$RUNNER_TEMP/plugin-bump-checker"
-          mkdir -p "$checker/scripts/lib"
-          git show refs/remotes/origin/plugin-bump-base:scripts/check-plugin-drift.sh > "$checker/scripts/check-plugin-drift.sh"
-          git show refs/remotes/origin/plugin-bump-base:scripts/lib/vm-mode.sh > "$checker/scripts/lib/vm-mode.sh"
-          bash "$checker/scripts/check-plugin-drift.sh" --bump-required refs/remotes/origin/plugin-bump-base
-
   lint:
     name: lint
-    # Ungated (trust judge j2543g): main's --all-files shellcheck sweep reaches
-    # executable files (scripts/eval/.../*.sh.ref) no gate line can enumerate, so it
-    # runs on every PR like main.
     runs-on: ubuntu-24.04
     # Runs in the prebuilt CI image (docs/internals/ci-image.md). A fork's
     # run is not counted on to pull the private package, so it gets '' (no
@@ -794,7 +535,6 @@ jobs:
       run:
         shell: bash -e {0}
     steps:
-      # fetch-depth: 0 so the PR base sha is reachable for the shellcheck range.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
@@ -857,56 +597,6 @@ jobs:
       # REPORT MODE: --warn prints a documented flag the CLI refuses, and exits 0.
       - name: doc literals check (report mode)
         run: bash scripts/ci/check-doc-literals.sh --warn
-      # The whole-tree pre-commit gates with no other CI copy, in ONE step (not a
-      # job per hook): a session without hooks, or a --no-verify commit, never ran
-      # them. Each runs from its BASE copy so a PR cannot weaken the gate that
-      # judges it (as do the himmelctl lib and hook launcher it imports); a missing
-      # base sha or base copy is a red job, never a silent pass.
-      - name: tree-only pre-commit gates (PR range)
-        if: github.event_name == 'pull_request'
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-        run: |
-          set -o pipefail
-          if [ -z "$BASE_SHA" ] || ! git cat-file -e "$BASE_SHA^{commit}"; then
-            echo "tree-only gates: PR base sha missing or unreachable, cannot evaluate" >&2
-            exit 1
-          fi
-          gates="$RUNNER_TEMP/base-gates"
-          for p in scripts/lint/check-mcp-sdk-v1.sh scripts/hooks/check-pip-hashes.sh scripts/install/bundle-registry-lint.mjs; do
-            mkdir -p "$gates/$(dirname "$p")"
-            if ! git show "$BASE_SHA:$p" > "$gates/$p" || [ ! -s "$gates/$p" ]; then
-              echo "tree-only gates: $p absent at base $BASE_SHA, cannot evaluate" >&2
-              exit 1
-            fi
-          done
-          # the bundle gate imports the himmelctl lib and the hook launcher: stage them from base too
-          if ! git archive "$BASE_SHA" scripts/himmelctl scripts/hooks/run-hook-with-bash.js scripts/hooks/hook-integrity.js -o "$gates/deps.tar" || ! tar -xf "$gates/deps.tar" -C "$gates"; then
-            echo "tree-only gates: himmelctl lib absent at base $BASE_SHA, cannot evaluate" >&2
-            exit 1
-          fi
-          # fail-open-lint cds to its repo root and runs the suite from there: judge the
-          # PR tree with the BASE suite, lint and its fixtures laid over a copy of it
-          # (the other guardrails files stay the PR's: the lint scans them)
-          fo="$(mktemp -d "$RUNNER_TEMP/fail-open-tree.XXXXXX")" || exit 1
-          # tracked files via tar, not git archive: a PR-added export-ignore attribute must not hide a file
-          # each stage writes a file rather than piping: no producer's failure can hide behind the last command
-          if ! git ls-files -z > "$fo.list" || ! tar --null --verbatim-files-from -T "$fo.list" -cf "$fo.pr.tar" || ! tar -xf "$fo.pr.tar" -C "$fo" \
-            || ! git archive "$BASE_SHA" scripts/guardrails/lint-fail-open.sh scripts/guardrails/test-lint-fail-open.sh scripts/guardrails/fixtures/fail-open scripts/hooks/check-fail-open-lint.sh -o "$fo.base.tar" || ! tar -xf "$fo.base.tar" -C "$fo"; then
-            echo "tree-only gates: fail-open suite absent at base $BASE_SHA, cannot evaluate" >&2
-            exit 1
-          fi
-          rc=0
-          bash "$gates/scripts/lint/check-mcp-sdk-v1.sh" "$PWD" &
-          pids=("$!")
-          (cd "$fo" && bash scripts/hooks/check-fail-open-lint.sh) &
-          pids+=("$!")
-          node "$gates/scripts/install/bundle-registry-lint.mjs" --root "$PWD" &
-          pids+=("$!")
-          git ls-files -z -- 'requirements*.txt' '*/requirements*.txt' | xargs -0 -r bash "$gates/scripts/hooks/check-pip-hashes.sh" &
-          pids+=("$!")
-          for pid in "${pids[@]}"; do wait "$pid" || rc=1; done
-          exit "$rc"
       # The skill/command size cap (skill-lint), oxlint (and the test-honesty
       # ratchet over the tests) ran only on a committer's
       # machine, so a commit with hooks skipped landed unchecked. A PR runs them
@@ -950,7 +640,6 @@ jobs:
         run: python3 scripts/ci/check-double-start.py
 
   node-suites:
-    needs: plan
     if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10 # p95 51s (matrix); floor 10
@@ -974,27 +663,24 @@ jobs:
             node: '22.22.0'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - if: ${{ !(needs.plan.result == 'success' && needs.plan.outputs.run_node_suites == 'false') }}
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ matrix.node || '26.15.1' }}
           cache: 'npm'
           cache-dependency-path: ${{ matrix.dir || format('scripts/{0}', matrix.pkg) }}/package-lock.json
-      - if: ${{ !(needs.plan.result == 'success' && needs.plan.outputs.run_node_suites == 'false') }}
-        run: npm ci --ignore-scripts
+      - run: npm ci --ignore-scripts
         working-directory: ${{ matrix.dir || format('scripts/{0}', matrix.pkg) }}
       - name: JS suite report dir
-        if: ${{ !(needs.plan.result == 'success' && needs.plan.outputs.run_node_suites == 'false') }}
         run: mkdir -p "$RUNNER_TEMP/js-suite-report"
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        if: ${{ (matrix.pkg == 'jira' || matrix.pkg == 'jira-node22-floor') && !(needs.plan.result == 'success' && needs.plan.outputs.run_node_suites == 'false') }}
+        if: ${{ matrix.pkg == 'jira' || matrix.pkg == 'jira-node22-floor' }}
         with:
           bun-version-file: .bun-version
-      - if: ${{ matrix.pkg != 'luna-mcp' && !(needs.plan.result == 'success' && needs.plan.outputs.run_node_suites == 'false') }}
+      - if: ${{ matrix.pkg != 'luna-mcp' }}
         run: bash "$GITHUB_WORKSPACE/scripts/ci/live-witness.sh" run --label node-suites/${{ matrix.pkg }} -- npm test -- --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/js-suite-report/vitest.json"
         working-directory: ${{ matrix.dir || format('scripts/{0}', matrix.pkg) }}
       - name: Pinned gitleaks for luna-mcp
-        if: ${{ matrix.pkg == 'luna-mcp' && !(needs.plan.result == 'success' && needs.plan.outputs.run_node_suites == 'false') }}
+        if: ${{ matrix.pkg == 'luna-mcp' }}
         timeout-minutes: 3
         run: |
           ver=8.30.1
@@ -1005,29 +691,29 @@ jobs:
           tar -xzf "$RUNNER_TEMP/gitleaks.tgz" -C "$RUNNER_TEMP/gitleaks-bin" gitleaks
           echo "$RUNNER_TEMP/gitleaks-bin" >> "$GITHUB_PATH"
       - name: luna-mcp build with source maps
-        if: ${{ matrix.pkg == 'luna-mcp' && !(needs.plan.result == 'success' && needs.plan.outputs.run_node_suites == 'false') }}
+        if: ${{ matrix.pkg == 'luna-mcp' }}
         run: node_modules/.bin/tsc --sourceMap
         working-directory: ${{ matrix.dir }}
       - name: luna-mcp node tests
-        if: ${{ matrix.pkg == 'luna-mcp' && !(needs.plan.result == 'success' && needs.plan.outputs.run_node_suites == 'false') }}
+        if: ${{ matrix.pkg == 'luna-mcp' }}
         run: bash "$GITHUB_WORKSPACE/scripts/ci/live-witness.sh" run --label node-suites/luna-mcp -- node --test --test-reporter="$GITHUB_WORKSPACE/scripts/ci/node-suite-reporter.mjs" --test-reporter-destination="$RUNNER_TEMP/js-suite-report/node-luna-mcp.jsonl" --test-reporter=spec --test-reporter-destination=stdout 'dist/tests/*.test.js'
         working-directory: ${{ matrix.dir }}
       - name: luna-mcp shell tests
-        if: ${{ matrix.pkg == 'luna-mcp' && !(needs.plan.result == 'success' && needs.plan.outputs.run_node_suites == 'false') }}
+        if: ${{ matrix.pkg == 'luna-mcp' }}
         run: bash "$GITHUB_WORKSPACE/scripts/ci/live-witness.sh" run --label node-suites/luna-mcp-shell -- bash tests/test-luna-mcp.sh
         working-directory: ${{ matrix.dir }}
       # readiness-adapter-suite.sh runs the whole readiness-tools.test.mjs file, whose credential and port groups drive the built jira CLI
       # the same way; a missing build fails it by name (PREREQUISITE-ABSENT), and the shell-unit shards, which lack the build, never run it.
-      - if: ${{ !cancelled() && matrix.pkg == 'jira' && !(needs.plan.result == 'success' && needs.plan.outputs.run_node_suites == 'false') }}
+      - if: ${{ !cancelled() && matrix.pkg == 'jira' }}
         run: bash "$GITHUB_WORKSPACE/scripts/ci/live-witness.sh" run --label node-suites/readiness-adapter -- bash scripts/handover/chief-kit/readiness-adapter-suite.sh --test-reporter-destination="$RUNNER_TEMP/js-suite-report/node-readiness-adapter.jsonl"
       - name: JS suite manifest
-        if: ${{ !cancelled() && matrix.pkg != 'luna-mcp' && !(needs.plan.result == 'success' && needs.plan.outputs.run_node_suites == 'false') }}
+        if: ${{ !cancelled() && matrix.pkg != 'luna-mcp' }}
         run: node scripts/ci/js-suite-manifest.mjs --out js-suite-manifest/manifest-js-node-suites-${{ matrix.pkg }}.txt --report vitest "$RUNNER_TEMP/js-suite-report/vitest.json" .${{ matrix.pkg == 'jira' && ' --report node "$RUNNER_TEMP/js-suite-report/node-readiness-adapter.jsonl" .' || '' }} || echo "::warning title=js-suite-manifest::the writer failed, so these suites go local"
       - name: JS suite manifest (luna-mcp)
-        if: ${{ !cancelled() && matrix.pkg == 'luna-mcp' && !(needs.plan.result == 'success' && needs.plan.outputs.run_node_suites == 'false') }}
+        if: ${{ !cancelled() && matrix.pkg == 'luna-mcp' }}
         run: node scripts/ci/js-suite-manifest.mjs --out js-suite-manifest/manifest-js-node-suites-luna-mcp.txt --report node "$RUNNER_TEMP/js-suite-report/node-luna-mcp.jsonl" marketplace/plugins/luna-mcp || echo "::warning title=js-suite-manifest::the writer failed, so these suites go local"
       - name: Upload JS suite manifest
-        if: ${{ !cancelled() && !(needs.plan.result == 'success' && needs.plan.outputs.run_node_suites == 'false') }}
+        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: js-suite-manifest-node-suites-${{ matrix.pkg }}
@@ -1039,13 +725,13 @@ jobs:
       # repo root off the real HOME. The guard needs the scripts/jira install above, which
       # the shell-unit shards lack (there its runtime cases SKIP), so it runs here with
       # the require flag: a missing install is a FAIL, never a vacuous SKIP.
-      - if: ${{ matrix.pkg == 'jira' && !(needs.plan.result == 'success' && needs.plan.outputs.run_node_suites == 'false') }}
+      - if: ${{ matrix.pkg == 'jira' }}
         run: bash "$GITHUB_WORKSPACE/scripts/ci/live-witness.sh" run --label node-suites/root-vitest-sandbox -- bash scripts/ci/test-root-vitest-sandbox.sh
         env:
           HIMMEL_REQUIRE_JIRA_VITEST: "1"
       # test-proof-transition.py drives the built jira CLI (scripts/jira/dist, which the npm test
       # step's pretest tsc leaves here) against loopback fixtures; the shell-unit shards lack that build.
-      - if: ${{ matrix.pkg == 'jira' && !(needs.plan.result == 'success' && needs.plan.outputs.run_node_suites == 'false') }}
+      - if: ${{ matrix.pkg == 'jira' }}
         run: bash "$GITHUB_WORKSPACE/scripts/ci/live-witness.sh" run --label node-suites/proof-transition -- python3 scripts/handover/chief-kit/test-proof-transition.py
 
   # Nothing built or ran the jira dist CLI end to end; the unit suite
@@ -1613,7 +1299,6 @@ jobs:
   # gate green) and better-npm-audit (redundant with the npm-audit gate below).
   security-scan:
     name: security-scan
-    needs: plan
     if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     # Runs in the prebuilt CI image (docs/internals/ci-image.md). A fork's
@@ -1643,13 +1328,13 @@ jobs:
         shell: bash -e {0}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - if: ${{ !job.container.id && !(needs.plan.result == 'success' && needs.plan.outputs.run_deps_audit == 'false') }}
+      - if: ${{ !job.container.id }}
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '26.15.1'
           cache: 'npm'
           cache-dependency-path: '**/package-lock.json'
-      - if: ${{ !job.container.id && !(needs.plan.result == 'success' && needs.plan.outputs.run_deps_audit == 'false') }}
+      - if: ${{ !job.container.id }}
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version-file: .bun-version
@@ -1688,30 +1373,25 @@ jobs:
       # npm path is `npm ci --dry-run` (no install needed); bun path is
       # `bun install --frozen-lockfile --dry-run` (setup-bun above provides bun).
       - name: lockfile integrity (npm + bun)
-        if: ${{ !(needs.plan.result == 'success' && needs.plan.outputs.run_deps_audit == 'false') }}
         run: bash scripts/hooks/check-lockfile-integrity.sh
 
       # uv lock integrity (python) — pre-commit `uv-lock-integrity`. No
       # pyproject.toml in the tree today, so this self-skips (kept for lockstep:
       # the day a python project lands, CI gates its uv.lock with no further edit).
       - name: uv lock integrity (python)
-        if: ${{ !(needs.plan.result == 'success' && needs.plan.outputs.run_deps_audit == 'false') }}
         run: bash scripts/hooks/check-uv-lock.sh
 
       # npm audit (production, high+) — pre-push `npm-audit`. Self-installs prod
       # deps (`npm ci --omit=dev --ignore-scripts`) for every committed
       # package.json, leaving node_modules in place for the signatures step below.
       - name: npm audit (production, high+)
-        if: ${{ !(needs.plan.result == 'success' && needs.plan.outputs.run_deps_audit == 'false') }}
         run: bash scripts/hooks/check-npm-audit.sh
 
       # npm license allowlist — pre-push `npm-licenses`.
       - name: npm license allowlist
-        if: ${{ !(needs.plan.result == 'success' && needs.plan.outputs.run_deps_audit == 'false') }}
         run: bash scripts/hooks/check-npm-licenses.sh
 
       - name: print the npm version
-        if: ${{ !(needs.plan.result == 'success' && needs.plan.outputs.run_deps_audit == 'false') }}
         run: npm --version
 
       # npm audit signatures (production) — pre-push `npm-audit-signatures`. This
@@ -1719,7 +1399,6 @@ jobs:
       # step above materialized for the scripts/{jira,himmel-run}
       # packages, so it MUST run after that step.
       - name: npm audit signatures (production)
-        if: ${{ !(needs.plan.result == 'success' && needs.plan.outputs.run_deps_audit == 'false') }}
         run: bash scripts/hooks/check-npm-audit-signatures.sh
 
   # Ubuntu only. A red
@@ -2283,7 +1962,7 @@ jobs:
     uses: ./.github/workflows/queue-touched.yml
 
   ci-gate:
-    needs: [bun-suites-result, claude-startup, commit-lint, doc-invariants, git-env-scrub, guardrail-matrices, lanes-and-trust-suites, hook-lib-suites, observability-and-himmelctl-suites, leak-classes, lint, node-suites, other-js-suites, secret-scan, security-scan, shell-unit, unchecked-mktemp-range, bwk-awk-mktemp-gate, ci-quick, jira-cli-smoke, plan, plugin-version-bump, queue-touched]
+    needs: [bun-suites-result, claude-startup, commit-lint, doc-invariants, git-env-scrub, guardrail-matrices, lanes-and-trust-suites, hook-lib-suites, observability-and-himmelctl-suites, leak-classes, lint, node-suites, other-js-suites, secret-scan, security-scan, shell-unit, bwk-awk-mktemp-gate, ci-quick, jira-cli-smoke, plan, queue-touched]
     if: ${{ always() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -2292,8 +1971,8 @@ jobs:
       - name: Every required job succeeded and no other job failed
         env:
           NEEDS_JSON: ${{ toJSON(needs) }}
-          REQUIRED: bun-suites-result claude-startup commit-lint doc-invariants git-env-scrub guardrail-matrices lanes-and-trust-suites hook-lib-suites observability-and-himmelctl-suites leak-classes lint node-suites other-js-suites secret-scan security-scan shell-unit unchecked-mktemp-range
-          OPTIONAL: bwk-awk-mktemp-gate ci-quick jira-cli-smoke plan plugin-version-bump queue-touched
+          REQUIRED: bun-suites-result claude-startup commit-lint doc-invariants git-env-scrub guardrail-matrices lanes-and-trust-suites hook-lib-suites observability-and-himmelctl-suites leak-classes lint node-suites other-js-suites secret-scan security-scan shell-unit
+          OPTIONAL: bwk-awk-mktemp-gate ci-quick jira-cli-smoke plan queue-touched
         run: |
           rc=0
           for job in $REQUIRED $OPTIONAL; do

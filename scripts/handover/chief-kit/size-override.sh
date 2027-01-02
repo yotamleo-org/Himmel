@@ -154,7 +154,7 @@ EOF
     ;;
 pending)
     rows="" total=0
-    [ ! -f "$LEDGER" ] || rows=$(grep '^SIZE-ESCALATE'"$(printf '\t')" "$LEDGER" 2>/dev/null)  # swallow-ok: grep exits 1 when there are no rows
+    { [ ! -f "$LEDGER" ] && { [ ! -d "${LEDGER%/*}" ] || [ -x "${LEDGER%/*}" ]; }; } || rows=$(grep '^SIZE-ESCALATE'"$(printf '\t')" "$LEDGER") || [ $? -eq 1 ] || { echo "total=unread"; echo "size-override: $LEDGER cannot be read" >&2; exit 2; }
     [ -z "$rows" ] || total=$(printf '%s\n' "$rows" | wc -l | tr -d ' ')
     echo "total=$total"
     [ "$total" -gt "$SINCE" ] || exit 1

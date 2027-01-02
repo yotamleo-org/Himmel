@@ -64,7 +64,8 @@ assert_eq "H3 run-helper prints no secret value" "0" "$(printf '%s' "$got" | gre
 assert_eq "H3 the helper got A and B, not C, and the forwarded args" "A=fake-value-a-7c1|B=fake-value-b-7c1|C=|args=one two" "$(tr '\n' '|' <"$OUT" | sed 's/|$//')"
 
 rm -f "$OUT"
-CLAUDECODE=1 bash -p -x "$HS" run-helper h1 -- "$OUT" >/dev/null 2>"$TMP/trace"
+lab traced "set -x"
+CLAUDECODE=1 bash -p "$TMP/lab/traced/himmel-secrets" run-helper h1 -- "$OUT" >/dev/null 2>"$TMP/trace"
 assert_eq "H3b the helper is started through a cleared environment" "yes" "$(grep -q 'env -i PATH=[^ ]* bash ' "$TMP/trace" && echo yes || echo no)"
 assert_eq "H3b no secret value is ever in the env command line" "0" "$(grep 'env -' "$TMP/trace" | grep -c 'fake-value')"
 assert_eq "H3b the helper still got its approved values" "A=fake-value-a-7c1|B=fake-value-b-7c1|C=|args=" "$(tr '\n' '|' <"$OUT" | sed 's/|$//')"

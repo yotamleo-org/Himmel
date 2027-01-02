@@ -50,7 +50,7 @@ row('a manifest: every entry has collect/validate/store; Jira keys present with 
   for (const k of ['JIRA_BASE_URL', 'JIRA_API_TOKEN']) eq(by[k].store, 'himmel-env', k + ' store');
   for (const k of ['JIRA_EMAIL', 'JIRA_PROJECT_KEY']) eq(by[k], undefined, k + ' is a himmel.conf setting, not a manifest secret');
   eq(by.TELEGRAM_BOT_TOKEN.store, 'bridge-env', 'telegram store');
-  eq(by.FIRECRAWL_API_KEY.collect, 'card');
+  eq(by.GEMINI_API_KEY.collect, 'card');
 });
 
 row('a2 config-only Jira settings are present without exposing their values', () => {
@@ -397,7 +397,7 @@ row('h9 directory mode: group-write passes only for the user\'s private group; w
 });
 
 row('h2 card entries are not writable', () => {
-  let msg = ''; try { store.write('FIRECRAWL_API_KEY', fake(), mk()); } catch (e) { msg = e.message; }
+  let msg = ''; try { store.write('GEMINI_API_KEY', fake(), mk()); } catch (e) { msg = e.message; }
   ok(/card/.test(msg), msg);
 });
 
@@ -471,6 +471,7 @@ fs.writeFileSync(path.join(kbin, 'secret-tool'), [
   'while [ "$#" -ge 2 ]; do q="$q $1=$2"; shift 2; done',
   'q="${q# }"',
   'case "$verb" in',
+  '  clear) awk -F"\\t" -v q="$q" \'$1 != q\' "$KSTUB_STORE" >"$KSTUB_STORE.n"; mv "$KSTUB_STORE.n" "$KSTUB_STORE"; exit 0 ;;',
   '  store) [ -z "${KSTUB_STORE_FAIL:-}" ] || exit 1',
   '    IFS= read -r val || true',
   '    printf "%s\\t%s\\n" "$q" "$val" >>"$KSTUB_STORE"; exit 0 ;;',
@@ -508,11 +509,11 @@ for (const tool of ['secret-tool', 'busctl', ...(darwin ? ['security'] : [])]) {
 }
 // Run fn with the stub keyring switched on (locked or not), then restore the environment.
 function withKeyring(opts, fn) {
-  const names = ['PATH', 'HIMMEL_SECRETS_KEYRING', 'CREDENTIALS_DIRECTORY', 'DBUS_SESSION_BUS_ADDRESS', 'KSTUB_STORE', 'KSTUB_LOG', 'KSTUB_LOCKED', 'KSTUB_STORE_FAIL', 'KSTUB_LOOKUP_FAIL', 'HIMMEL_CONFIG_DIR', 'JIRA_API_TOKEN', 'HOME', 'SSTUB_STORE', 'SSTUB_LOG', 'SSTUB_LOCKED'];
+  const names = ['PATH', 'HIMMEL_SECRETS_KEYRING', 'CREDENTIALS_DIRECTORY', 'DBUS_SESSION_BUS_ADDRESS', 'KSTUB_STORE', 'KSTUB_LOG', 'KSTUB_LOCKED', 'KSTUB_STORE_FAIL', 'KSTUB_LOOKUP_FAIL', 'HIMMEL_CONFIG_DIR', 'JIRA_API_TOKEN', 'FIRECRAWL_API_KEY', 'HOME', 'SSTUB_STORE', 'SSTUB_LOG', 'SSTUB_LOCKED'];
   const saved = Object.fromEntries(names.map((n) => [n, process.env[n]]));
   fs.writeFileSync(kstore, opts.items || ''); fs.writeFileSync(klog, '');
   // An exported token would be served by the resolver before the keyring stub is asked.
-  for (const k of ['HIMMEL_SECRETS_KEYRING', 'CREDENTIALS_DIRECTORY', 'JIRA_API_TOKEN']) delete process.env[k];
+  for (const k of ['HIMMEL_SECRETS_KEYRING', 'CREDENTIALS_DIRECTORY', 'JIRA_API_TOKEN', 'FIRECRAWL_API_KEY']) delete process.env[k];
   Object.assign(process.env, { PATH: kbin + ':' + process.env.PATH, DBUS_SESSION_BUS_ADDRESS: 'unix:path=' + path.join(kdir, 'bus'), KSTUB_STORE: kstore, KSTUB_LOG: klog, HIMMEL_CONFIG_DIR: path.join(kdir, 'conf'), KSTUB_LOCKED: opts.locked ? 'true' : 'false' });
   for (const k of ['KSTUB_STORE_FAIL', 'KSTUB_LOOKUP_FAIL']) { if (opts[k]) process.env[k] = '1'; else delete process.env[k]; }
   if (darwin) Object.assign(process.env, { HOME: dhome, SSTUB_STORE: kstore, SSTUB_LOG: klog, SSTUB_LOCKED: opts.locked ? 'true' : 'false' });
@@ -588,13 +589,48 @@ const onVm = spawnSync('bash', ['-c', '[ -e /.dockerenv ] || [ -e /run/.containe
   ok(msg.includes('the keyring refused the store; nothing was written; run `himmel-secrets put JIRA_API_TOKEN` in a terminal to see why'), 'the sentence: ' + msg);
 });
 
-row('S0-R8 removing a token the keyring still serves is refused, saying it cannot delete it, and .env is untouched', () => {
-  const ctx = mk(); const v = fake();
-  fs.writeFileSync(envOf(ctx), 'JIRA_API_TOKEN=' + v + '\n');
+row('S0-R8 removing a token takes it out of the keyring and out of .env', () => {
+  const ctx = mk();
+  if (darwin) ctx.home = dhome;
+  fs.writeFileSync(envOf(ctx), 'JIRA_API_TOKEN=' + fake() + '\n');
+  withKeyring({ items: item('JIRA_API_TOKEN', fake()) }, () => { const r = store.remove('JIRA_API_TOKEN', ctx); ok(r.ok && r.removed, 'removed'); eq(held('JIRA_API_TOKEN').length, 0); });
+  ok(!fs.readFileSync(envOf(ctx), 'utf8').includes('JIRA_API_TOKEN'), 'the .env line is gone');
+});
+
+const bridgeFile = (ctx) => path.join(ctx.home, '.claude/channels/telegram/.env');
+const bridgeCtx = (v) => {
+  const ctx = mk(); ctx.gitCheckIgnore = () => true;
+  if (darwin) ctx.home = dhome;
+  fs.mkdirSync(path.dirname(bridgeFile(ctx)), { recursive: true });
+  fs.writeFileSync(bridgeFile(ctx), 'TELEGRAM_BOT_TOKEN=' + v + '\nTELEGRAM_AUTO_ACTIONS=x\n');
+  return ctx;
+};
+const bot = (n) => '12345678' + n + ':' + 'A'.repeat(35);
+row('a new bot token goes into the keyring under its own name, and the old line leaves the file', () => {
+  const ctx = bridgeCtx(bot(1));
+  withKeyring({}, () => {
+    eq(store.detect('TELEGRAM_BOT_TOKEN', ctx).source, 'store');
+    ok(store.write('TELEGRAM_BOT_TOKEN', bot(2), ctx).ok, 'write ok');
+    ok(held('TELEGRAM_BRIDGE_BOT_TOKEN')[0].endsWith('\t' + bot(2)), 'the keyring holds the new one');
+    eq(held('TELEGRAM_BOT_TOKEN').length, 0);
+    eq(fs.readFileSync(bridgeFile(ctx), 'utf8'), 'TELEGRAM_AUTO_ACTIONS=x\n');
+    eq(store.detect('TELEGRAM_BOT_TOKEN', ctx).source, 'keyring');
+    ok(store.remove('TELEGRAM_BOT_TOKEN', ctx).removed, 'removed');
+    eq(store.detect('TELEGRAM_BOT_TOKEN', ctx).status, 'not-set');
+  });
+});
+row('the Firecrawl key can be saved and goes into the keyring', () => {
+  const ctx = mk(); if (darwin) ctx.home = dhome;
+  withKeyring({}, () => { store.write('FIRECRAWL_API_KEY', 'fc-made-up', ctx); eq(held('FIRECRAWL_API_KEY').length, 1); eq(store.detect('FIRECRAWL_API_KEY', ctx).source, 'keyring'); });
+});
+row('locked: a new bot token goes into the file', () => {
+  const ctx = bridgeCtx(bot(1));
+  withKeyring({ locked: true }, () => { store.write('TELEGRAM_BOT_TOKEN', bot(2), ctx); eq(held('TELEGRAM_BRIDGE_BOT_TOKEN').length, 0); });
+  ok(fs.readFileSync(bridgeFile(ctx), 'utf8').includes('TELEGRAM_BOT_TOKEN=' + bot(2)), 'the file holds it');
   let msg = '';
-  withKeyring({ items: item('JIRA_API_TOKEN', fake()) }, () => { try { store.remove('JIRA_API_TOKEN', ctx); } catch (e) { msg = e.message; } });
-  ok(/keyring/.test(msg) && /cannot delete it/.test(msg), 'the refusal names the keyring and says himmel-secrets cannot delete it: ' + msg);
-  ok(fs.readFileSync(envOf(ctx), 'utf8').includes('JIRA_API_TOKEN=' + v), 'the .env line is still there');
+  withKeyring({ locked: true, items: item('TELEGRAM_BRIDGE_BOT_TOKEN', bot(1)) }, () => { try { store.remove('TELEGRAM_BOT_TOKEN', ctx); } catch (e) { msg = e.message; } });
+  ok(msg.includes('keyring is locked'), 'a removal says that the keyring is locked: ' + msg);
+  ok(fs.readFileSync(bridgeFile(ctx), 'utf8').includes('TELEGRAM_BOT_TOKEN=' + bot(2)), 'and the file still holds it');
 });
 
 row('S0-R8 removing a token the keyring does not hold still removes the .env line', () => {
