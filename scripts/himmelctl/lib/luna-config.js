@@ -6,6 +6,7 @@ const os = require('os');
 const path = require('path');
 const provLib = require('./provenance.js');
 const configAudit = () => require('../../lib/config-audit.cjs');
+const settingsHistory = require('./settings-history.js');
 
 const CURRENT_VERSION = 1;
 
@@ -778,7 +779,7 @@ function plan(p, mutator, quiet) {
   const after = effective(clone(next), p);
   const keys = leafKeys(before, after, [], []);
   validateChange(p, before, after, keys.map((k) => k.join('.')), quiet);
-  return { existed, prior, next, keys };
+  return { existed, prior, next, keys, before, after };
 }
 
 function preview(mutator, { file = configReadPath() } = {}) {
@@ -786,8 +787,10 @@ function preview(mutator, { file = configReadPath() } = {}) {
   return { changed: (keys || []).map((k) => k.join('.')) };
 }
 
+const valueAt = (doc, keys) => keys.reduce((node, key) => (isPlainObject(node) && own(node, key) ? node[key] : undefined), doc);
+
 function writeLocked(p, mutator, script) {
-  const { existed, prior, next, keys } = plan(p, mutator, false);
+  const { existed, prior, next, keys, before, after } = plan(p, mutator, false);
   if (!keys) return { changed: [], backupId: '', audited: true };
 
   const guarded = keys.filter(isProtectedKeys).map((k) => k.join('.'));
@@ -818,6 +821,9 @@ function writeLocked(p, mutator, script) {
     }
   }
   if (!existed || isPlainObject(prior)) recordSections(p, prior, next, !existed);
+  settingsHistory.record(keys.map((k) => ({
+    name: k.join('.'), layer: 'config', keys: k, wasDefault: valueAt(prior, k) === undefined, from: valueAt(before, k), to: valueAt(after, k),
+  })), path.dirname(path.resolve(p)));
   return { changed: keys.map((k) => k.join('.')), backupId, audited };
 }
 

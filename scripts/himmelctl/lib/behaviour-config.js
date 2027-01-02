@@ -6,6 +6,7 @@ const path = require('path');
 const { spawnSync } = require('child_process');
 const probesLib = require('./probes.js');
 const configAudit = () => require('../../lib/config-audit.cjs');
+const settingsHistory = require('./settings-history.js');
 
 function confPath({ home = os.homedir(), env = process.env } = {}) {
   return path.join(env.HIMMEL_CONFIG_DIR || path.join(home, '.himmel'), 'himmel.conf');
@@ -190,6 +191,7 @@ function rewriteConf(link, entries, dropKeys) {
     return eq !== -1 && l.slice(0, eq).replace(BLANKS, '') === k;
   };
   let lines = [];
+  const before = readConf(file) || {};
   try { lines = fs.readFileSync(file, 'utf8').split('\n'); } catch (e) { if (e.code !== 'ENOENT') throw e; }
   if (lines.length > 0 && lines[lines.length - 1] === '') lines.pop();
   const kept = new Set(entries.map(([k]) => k));
@@ -217,6 +219,7 @@ function rewriteConf(link, entries, dropKeys) {
     throw e;
   }
   configAudit().post(auditId, file, 'write', 'himmelctl behaviour-config', recorded);
+  settingsHistory.recordConf(link, before, parseConf(lines.join('\n')), [...new Set([...kept, ...(dropKeys || [])])]);
 }
 
 function linkTarget(file) {
