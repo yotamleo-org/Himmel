@@ -423,7 +423,7 @@ const ALLOWED_OPTIONS = {
   scope: ['yes', 'dryRun'],
   bridge: ['dryRun'],
   gaps: ['fromProfile', 'preset', 'json'],
-  vault: ['json', 'name', 'read', 'team', 'pull', 'noSessions', 'withSearch', 'weeklyCheck', 'bare', 'also', 'dryRun'],
+  vault: ['json', 'withSearch', 'dryRun'],
 };
 const DEPS_VERB_ALLOWED_OPTIONS = {
   status: ['json'],
@@ -441,7 +441,6 @@ const OPTION_FLAGS = {
   guard: '--guard',
   writeTracked: '--write-tracked',
   preset: '--preset',
-  name: '--name', read: '--read', team: '--team', pull: '--pull', noSessions: '--no-sessions', weeklyCheck: '--weekly-check', bare: '--bare', also: '--also',
   purgeState: '--purge-state',
   port: '--port',
   allowAgentSession: '--allow-agent-session',
@@ -461,7 +460,6 @@ const OPTION_DEFAULTS = {
   prune: false,
   writeTracked: false,
   preset: null,
-  name: null,
   purgeState: false,
   port: null,
   allowAgentSession: false,
@@ -477,6 +475,34 @@ const OPTION_DEFAULTS = {
   guard: false,
 };
 const AGUI_RUN_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+const VAULT_SWITCHES = { '--team': 'team', '--pull': 'pull', '--no-sessions': 'noSessions', '--weekly-check': 'weeklyCheck', '--bare': 'bare' };
+const VAULT_VALUES = { '--name': 'a folder name', '--read': 'a folder inside the vault', '--also': 'the name of a project in the vault' };
+
+function takeProjectsWord(args, a) {
+  if (args.projectsVerb === null && a === 'remove') args.projectsVerb = a;
+  else if (args.projectsVerb === 'remove' && args.projectsPath === null && !a.startsWith('-')) args.projectsPath = a;
+  else return false;
+  return true;
+}
+
+function takeVaultWord(args, a) {
+  if (VAULT_SWITCHES[a]) args[VAULT_SWITCHES[a]] = true;
+  else if (a.startsWith('-')) return false;
+  else if (args.vaultVerb === null) args.vaultVerb = a;
+  else if (['connect', 'list'].includes(args.vaultVerb) && args.vaultPath === null) args.vaultPath = a;
+  else return false;
+  return true;
+}
+
+function takeVaultValue(args, flag, value) {
+  if (value === undefined || value.startsWith('-')) {
+    console.error(`himmelctl: ${flag} requires ${VAULT_VALUES[flag]}`);
+    process.exit(2);
+  }
+  if (flag === '--name') args.name = value;
+  else args[flag.slice(2)].push(value);
+}
 
 function parseArgs(argv) {
   const args = {
@@ -852,35 +878,6 @@ function parseArgs(argv) {
       case '--write-tracked':
         args.writeTracked = true;
         break;
-      case '--name':
-        args.name = argv[++i];
-        if (args.name === undefined) {
-          console.error('himmelctl: --name requires a folder name');
-          process.exitCode = 2;
-          return args;
-        }
-        break;
-      case '--read':
-        i += 1;
-        if (argv[i] === undefined) {
-          console.error('himmelctl: --read requires a folder inside the vault');
-          process.exitCode = 2;
-          return args;
-        }
-        args.read.push(argv[i]);
-        break;
-      case '--team': args.team = true; break;
-      case '--pull': args.pull = true; break;
-      case '--no-sessions': args.noSessions = true; break;
-      case '--weekly-check': args.weeklyCheck = true; break;
-      case '--bare': args.bare = true; break;
-      case '--also':
-        if (i + 1 >= argv.length || argv[i + 1].startsWith('-')) {
-          console.error('himmelctl: --also requires the name of a project in the vault');
-          process.exit(2);
-        }
-        args.also.push(argv[++i]);
-        break;
       case '--preset':
         args.preset = argv[++i];
         if (args.preset === undefined) {
@@ -890,13 +887,10 @@ function parseArgs(argv) {
         }
         break;
       default:
-        if (args.subcommand === 'projects' && !a.startsWith('-')) {
-          if (args.projectsVerb === null && a === 'remove') { args.projectsVerb = 'remove'; break; }
-          if (args.projectsVerb === 'remove' && args.projectsPath === null) { args.projectsPath = a; break; }
-        }
-        if (args.subcommand === 'vault' && !a.startsWith('-')) {
-          if (args.vaultVerb === null) { args.vaultVerb = a; break; }
-          if ((args.vaultVerb === 'connect' || args.vaultVerb === 'list') && args.vaultPath === null) { args.vaultPath = a; break; }
+        if ({ projects: takeProjectsWord, vault: takeVaultWord }[args.subcommand]?.(args, a)) break;
+        if (args.subcommand === 'vault' && VAULT_VALUES[a]) {
+          takeVaultValue(args, a, argv[++i]);
+          break;
         }
         console.error(`himmelctl: unknown argument: ${a}`);
         console.error("Run 'himmelctl --help' for usage.");
@@ -1280,6 +1274,13 @@ async function askNumberedEnum(ask, title, opts, defaultVal, helpMap, labels) {
   }
 }
 
+async function askOwnVault(ask) {
+  const known = vaultsLib.knownVaults().map((v) => v.path);
+  if (known.length > 0) console.log(`Obsidian knows these vaults:\n${known.map((v) => `  ${v}`).join('\n')}`);
+  const first = known[0] || '~/Documents/luna';
+  return askPath(ask, `? vault path (default: ${first})\n> `, first);
+}
+
 async function askPath(ask, prompt, defaultVal) {
   const ans = await ask(prompt);
   const t = (ans || '').trim();
@@ -1481,10 +1482,7 @@ async function askQuestions(defaultScope, laneOpts, devOverlay, dryRun, short) {
   const hasVault = vaultMode !== 'none';
   let vaultPath = '';
   if (hasVault) {
-    const known = vaultMode === 'existing' ? vaultsLib.knownVaults().map((v) => v.path) : [];
-    if (known.length > 0) console.log(`Obsidian knows these vaults:\n${known.map((v) => `  ${v}`).join('\n')}`);
-    const first = known[0] || '~/Documents/luna';
-    vaultPath = await askPath(vaultMode === 'existing' ? ask : other, `? vault path (default: ${first})\n> `, first);
+    vaultPath = vaultMode === 'existing' ? await askOwnVault(ask) : await askPath(other, '? vault path (default: ~/Documents/luna)\n> ', '~/Documents/luna');
   }
 
   const handoverMode = await askNumberedEnum(other, 'handover', ['inline', 'external'], preset.handoverMode, HANDOVER_HELP);
@@ -1620,6 +1618,15 @@ function requiresSearch(profile) {
   return profile === 'operator' || profile === 'luna';
 }
 
+function checkVaultPlace(p, vault) {
+  if (vault.mode !== 'none' && (typeof vault.path !== 'string' || vault.path === '')) {
+    profileError(p, `field 'vault.path' is required when vault.mode=${vault.mode}`);
+  }
+  if (vault.folder !== undefined && typeof vault.folder !== 'string') {
+    profileError(p, "field 'vault.folder' must be a string when present");
+  }
+}
+
 function loadProfile(p, persist = false) {
   const raw = fs.readFileSync(p, 'utf8');
   let obj;
@@ -1654,12 +1661,7 @@ function loadProfile(p, persist = false) {
     profileError(p, "field 'vault' must be an object");
   }
   checkEnum('vault.mode', obj.vault.mode, ['none', 'default-template', 'existing']);
-  if (obj.vault.mode !== 'none' && (typeof obj.vault.path !== 'string' || obj.vault.path === '')) {
-    profileError(p, `field 'vault.path' is required when vault.mode=${obj.vault.mode}`);
-  }
-  if (obj.vault.folder !== undefined && typeof obj.vault.folder !== 'string') {
-    profileError(p, "field 'vault.folder' must be a string when present");
-  }
+  checkVaultPlace(p, obj.vault);
   if (!obj.handover || typeof obj.handover !== 'object' || Array.isArray(obj.handover)) {
     profileError(p, "field 'handover' must be an object");
   }
@@ -3064,6 +3066,8 @@ function applyWorkspaceTrust() {
   return { applied: true, dir: dir };
 }
 
+const connectedHere = (answers, dryRun) => !dryRun && answers.scope !== 'user' && vaultsLib.connectedFolder(projectTargetDir());
+
 async function printAdopterEpilogue(answers, derived, dryRun, pluginResult, vaultScaffolded, lunaResult) {
   const laneProbe = await adopterProfileLib.loadLaneProbe(repoRoot(), process.env);
   const ctx = { repoRoot: repoRoot(), env: process.env, platform: process.platform, laneProbe: laneProbe };
@@ -3105,7 +3109,7 @@ async function printAdopterEpilogue(answers, derived, dryRun, pluginResult, vaul
     dryRun: Boolean(dryRun),
     pluginFailures: pluginResult ? pluginResult.failed : null,
     vaultScaffolded: vaultScaffolded !== false,
-    connectedVault: !dryRun && answers.scope !== 'user' && vaultsLib.connectedFolder(projectTargetDir()),
+    connectedVault: connectedHere(answers, dryRun),
     pluginTotal: pluginResult ? pluginResult.total : 0,
     vaultPath: answers.vault && answers.vault.path ? expandHome(answers.vault.path) : '',
     handoverPath: answers.handover && answers.handover.path ? expandHome(answers.handover.path) : '',
@@ -3225,6 +3229,20 @@ function connectOwnVault({ plan, source, name, search }, project) {
   return 0;
 }
 
+function planOwnVault(answers, source) {
+  const name = answers.vault.folder;
+  const plan = vaultsLib.plan(source, { name });
+  const refused = answers.scope === 'user' ? 'a vault of your own is connected to one project: install with --scope project' : plan.error;
+  if (refused) {
+    console.error(`himmelctl: ${refused}.`);
+    return null;
+  }
+  const own = { plan, source, name, search: answers.qmd === true };
+  answers.vault = { mode: 'none', path: '' };
+  console.log(vaultPreview(own));
+  return own;
+}
+
 async function runPlan(answers, args) {
   const vaultExisting = Boolean(answers.vault && answers.vault.mode === 'existing');
   let existingVaultPlan = null;
@@ -3236,15 +3254,8 @@ async function runPlan(answers, args) {
     if (isStampedLunaVault(vaultPath)) {
       existingVaultPlan = deriveExistingVaultPlan(answers);
     } else {
-      const own = vaultsLib.plan(vaultPath, { name: answers.vault.folder });
-      const refused = answers.scope === 'user' ? 'a vault of your own is connected to one project: install with --scope project' : own.error;
-      if (refused) {
-        console.error(`himmelctl: ${refused}.`);
-        return 1;
-      }
-      ownVault = { plan: own, source: vaultPath, name: answers.vault.folder, search: answers.qmd === true };
-      answers.vault = { mode: 'none', path: '' };
-      console.log(vaultPreview(ownVault));
+      ownVault = planOwnVault(answers, vaultPath);
+      if (!ownVault) return 1;
     }
   }
 
@@ -3366,15 +3377,11 @@ async function runPlan(answers, args) {
       if (applyRc !== 0) return applyRc;
       if (await interrupted()) return 130;
     }
-    if (ownVault) {
-      provStep = 'vault';
-      const vaultRc = connectOwnVault(ownVault, projectTargetDir());
-      if (vaultRc !== 0) return vaultRc;
-    }
-    if (overlayCmd) {
-      provStep = 'overlay';
-      const overlayRc = runSpawn(overlayCmd);
-      if (overlayRc !== 0) return overlayRc;
+    const last = [['vault', ownVault, () => connectOwnVault(ownVault, projectTargetDir())], ['overlay', overlayCmd, () => runSpawn(overlayCmd)]];
+    for (const [step, , go] of last.filter(([, wanted]) => wanted)) {
+      provStep = step;
+      const stepRc = go();
+      if (stepRc !== 0) return stepRc;
     }
     if (await interrupted()) return 130;
     installed = true;
@@ -6469,11 +6476,8 @@ async function main() {
   if (args.subcommand === 'ui') {
     return await cmdUi(args);
   }
-  if (args.subcommand === 'projects') {
-    return cmdProjects(args);
-  }
-  if (args.subcommand === 'vault') {
-    return await provSession(() => cmdVault(args));
+  if (['projects', 'vault'].includes(args.subcommand)) {
+    return await { projects: () => cmdProjects(args), vault: () => provSession(() => cmdVault(args)) }[args.subcommand]();
   }
   if (args.subcommand === 'scope') {
     return await cmdScope(args);

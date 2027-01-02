@@ -1,10 +1,10 @@
 'use strict';
 
-const crypto = require('crypto');
-const fs = require('fs');
-const os = require('os');
-const path = require('path');
-const { spawnSync } = require('child_process');
+const crypto = require('node:crypto');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { spawnSync } = require('node:child_process');
 const { resolveBash } = require('./helpers.js');
 
 const FOLDER = 'Himmel';
@@ -77,7 +77,7 @@ function readFolders(vault, read) {
   return { read: read.map((r) => path.relative(vault, path.resolve(vault, r)) || '.') };
 }
 
-function plan(source, { name, read = [], team = false, pull = false, sessions = true, weekly = false, bare = false, also = [] } = {}) {
+function sourceOf(source) {
   const clone = source ? cloneAddress(source) : null;
   const vault = clone ? path.join(notesBase(), clone.name) : path.resolve(source || notesBase());
   if (clone && fs.existsSync(vault) && git('-C', vault, 'remote', 'get-url', 'origin').stdout.trim() !== clone.url) {
@@ -86,20 +86,36 @@ function plan(source, { name, read = [], team = false, pull = false, sessions = 
   const fetch = Boolean(clone) && !fs.existsSync(vault);
   const made = vault === notesBase();
   if (!fetch && !made && !isDir(vault)) return { error: `there is no folder ${vault}` };
-  if (!fetch && isStampedLunaVault(vault)) return { vault, folder: vault, state: 'template', shared: false, read: [], also: [], sessions };
-  const shared = fetch || hasRemote(vault);
-  if (!shared && (team || pull)) return { error: `${vault} is not a git repository with a remote, so there is no team to share it with` };
+  return { vault, made, clone: fetch ? clone.url : null };
+}
+
+function homeOf({ vault, made, shared }, { name, bare }) {
   const structure = made && !bare && !name && (!fs.existsSync(vault) || fs.readdirSync(vault).length === 0);
   const base = shared || made ? notesBase() : vault;
-  const home = structure || (!name && fs.existsSync(path.join(base, MARKER))) ? { folder: base, state: structure ? 'new' : 'ours' } : ownFolder(base, name);
+  if (structure) return { folder: base, state: 'new', structure };
+  return { structure, ...(!name && fs.existsSync(path.join(base, MARKER)) ? { folder: base, state: 'ours' } : ownFolder(base, name)) };
+}
+
+const PLAN = { read: [], team: false, pull: false, sessions: true, weekly: false, bare: false, also: [] };
+
+function plan(source, choices = {}) {
+  const c = { ...PLAN, ...choices };
+  const at = sourceOf(source);
+  if (at.error) return at;
+  const { vault, clone } = at;
+  if (!clone && isStampedLunaVault(vault)) return { vault, folder: vault, state: 'template', shared: false, read: [], also: [], sessions: c.sessions };
+  const shared = Boolean(clone) || hasRemote(vault);
+  if (!shared && (c.team || c.pull)) return { error: `${vault} is not a git repository with a remote, so there is no team to share it with` };
+  const home = homeOf({ ...at, shared }, c);
   if (home.error) return home;
-  const missing = also.find((other) => path.basename(other) !== other || !fs.existsSync(path.join(projectsOf(home.folder), other, MARKER)));
+  const missing = c.also.find((other) => path.basename(other) !== other || !fs.existsSync(path.join(projectsOf(home.folder), other, MARKER)));
   if (missing !== undefined) return { error: `there are no notes of a project ${missing} in ${projectsOf(home.folder)}` };
-  const place = team ? ownFolder(vault, name) : home;
+  const place = c.team ? ownFolder(vault, c.name) : home;
   if (place.error) return place;
-  const picked = fetch ? { read } : readFolders(vault, read);
+  const picked = clone ? { read: c.read } : readFolders(vault, c.read);
   if (picked.error) return picked;
-  return { vault, clone: fetch ? clone.url : null, home: home.folder, folder: place.folder, state: place.state, shared, team, pull, sessions, weekly, structure, also, read: picked.read };
+  const { team, pull, sessions, weekly, also } = c;
+  return { vault, clone, home: home.folder, folder: place.folder, state: place.state, shared, team, pull, sessions, weekly, structure: home.structure, also, read: picked.read };
 }
 
 const README = `# Himmel

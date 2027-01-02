@@ -26,7 +26,8 @@ function boot() {
   writeFileSync(join(notes, "picture.png"), "");
   const s = startServer({ onIdle: () => {}, port: 0, token: TOKEN, env: { PATH: process.env.PATH, CONFIG_UI_HIMMELCTL: join(import.meta.dir, "stub-himmelctl.js"), CONFIG_UI_IDLE_MS: "60000", HOME: home } });
   cleanups.push(() => { s.stop(); rmSync(dir, { recursive: true, force: true }); });
-  const get = (at: string, headers: Record<string, string> = { "X-Himmel-Token": TOKEN }, method = "GET") => fetch(`http://127.0.0.1:${s.port}/api/folders?at=${encodeURIComponent(at)}`, { headers, method });
+  const signedIn: Record<string, string> = { "X-Himmel-Token": TOKEN };
+  const get = (at: string, headers = signedIn, method = "GET") => fetch(`http://127.0.0.1:${s.port}/api/folders?at=${encodeURIComponent(at)}`, { headers, method });
   return { dir, home, get };
 }
 
