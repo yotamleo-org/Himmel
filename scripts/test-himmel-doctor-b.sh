@@ -959,9 +959,9 @@ c79_setup "$c79_main"; c79_paths
 cp -R "$c79_cachedir" "$c79_t/second"
 printf '%s\n' "$c79_cache" > "$c79_t/second/hooks/hooks.json"
 mkdir -p "$c79_t/proj" "$c79_t/bin"
-c79_real_cmp="$(command -v cmp)"
-printf '#!/bin/sh\necho x >> "%s/cmps"\nexec "%s" "$@"\n' "$c79_t" "$c79_real_cmp" > "$c79_t/bin/cmp"
-chmod +x "$c79_t/bin/cmp"
+c79_real_git="$(command -v git)"
+printf '#!/bin/sh\ncase " $* " in *" hash-object "*) tee -a "%s/read" | "%s" "$@"; exit ;; esac\nexec "%s" "$@"\n' "$c79_t" "$c79_real_git" "$c79_real_git" > "$c79_t/bin/git"
+chmod +x "$c79_t/bin/git"
 c79_rows() {
     local i=0
     printf '{"version":2,"plugins":{"p1@himmel":[{"scope":"user","installPath":"%s","version":"1.0.0"}' "$c79_cachedir"
@@ -970,11 +970,11 @@ c79_rows() {
 }
 c79_rows "$c79_cachedir" > "$c79_t/claude/plugins/installed_plugins.json"
 out="$(PATH="$c79_t/bin:$PATH" c79_run)"
-c79_once="$(wc -l < "$c79_t/cmps" | tr -d ' ')"
+c79_once="$(grep -c "^$(cd "$c79_cachedir" && pwd -P)/" "$c79_t/read")"
 if [ "$c79_once" = 2 ] && grepq "$out" -F '21 installed @himmel plugin cache(s) match'; then
-    pass "C79 (14316) 21 installs of one folder with two files -> two file compares, all 21 counted"
+    pass "C79 (14316) 21 installs of one folder with two files -> two installed files read, all 21 counted"
 else
-    fail "C79 (14316) one folder -> $c79_once file compares, $(printf '%s' "$out" | grep -A1 C79)"
+    fail "C79 (14316) one folder -> $c79_once installed files read, $(printf '%s' "$out" | grep -A1 C79)"
 fi
 c79_rows "$c79_t/second" > "$c79_t/claude/plugins/installed_plugins.json"
 out="$(c79_run)"

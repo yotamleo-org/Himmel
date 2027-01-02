@@ -310,6 +310,15 @@ Files that a build or a test left behind are not saved.
 - **Without it:** Files that nobody needs pile up in the project.
 - **Runs:** on a commit
 
+#### No recorded session in the project
+
+The record of an agent's session is not saved in the project by accident.
+
+- **Example:** A session file lies in a folder that you add. The commit is refused and names the file.
+- **When it stops you:** Move the file out of the project and take it out of the commit with git rm --cached and its name. A made-up session that a test needs gets a line in scripts/hooks/recorded-sessions-allowed.tsv. The message says `recorded sessions don't belong in a commit`.
+- **Without it:** Everything you and the agent wrote to each other can land in public.
+- **Runs:** on a commit, on a push, on a pull request
+
 #### A change from outside is looked at
 
 A change from somebody who may not write to the project is merged only after the owner has said yes.
