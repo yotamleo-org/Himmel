@@ -37,11 +37,11 @@ write() {
     [[ "$sha" =~ ^[0-9a-f]{40}$ ]] && [[ "$repo" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || die "$name has no commit number of its own here"
     case "$sha" in "$target"*) return 1 ;; "$current"*) ;; *) die "$name stands at ${sha:0:7}, not at $current" ;; esac
     new=$(gh api "repos/$repo/commits/$target" --jq .sha) && [[ "$new" =~ ^[0-9a-f]{40}$ ]] || die "$repo does not know $target"
-    changed=$(gh api "repos/$repo/compare/$sha...$new" --jq '.files[] | "- \(.status): \(.filename)"') || die "$repo cannot compare the two versions"
+    changed=$(gh api "repos/$repo/compare/$sha...$new" --jq '.files[] | "\(.status): \(.filename | gsub("[[:cntrl:]]"; " "))"') || die "$repo cannot compare the two versions"
     count=$(grep -c . <<< "$changed")
     files=$(git grep -lF -e "${sha:0:10}" -- . ":(exclude)$holds") || die "no file names $sha"
     while IFS= read -r file; do
-        OLD=$sha NEW=$new perl -pi -e 's/\b\Q$ENV{OLD}\E\b/$ENV{NEW}/g; my $o = substr($ENV{OLD}, 0, 10); my $n = substr($ENV{NEW}, 0, 10); s/\b$o\b/$n/g' "$file" || die "cannot change $file"
+        OLD=$sha NEW=$new perl -pi -e 's/\b([0-9a-f]{10,40})\b/index($ENV{OLD}, $1) == 0 ? substr($ENV{NEW}, 0, length($1)) : $1/ge' "$file" || die "cannot change $file"
     done <<< "$files"
     reason=$(held "$name") || die "the list of held versions cannot be read"
     {
@@ -50,7 +50,7 @@ write() {
         printf '## Read this first\n\nA robot made this pull request. Agents obey the text of a skill, so somebody reads what is new before it goes in: https://github.com/%s/compare/%s...%s\n\n' "$repo" "$sha" "$new"
         [ -z "$reason" ] || printf 'An earlier version was held back, because %s. Check whether that still holds.\n\n' "$reason"
         printf 'Its checks start when the reader closes this pull request and opens it again. If the new version must not go in, give it a row in %s and close this.\n\n' "$holds"
-        printf 'Files the maker changed (%s):\n\n%s\n\n' "$count" "$(head -n 60 <<< "$changed" | tr -d '`@<>')"
+        printf 'Files the maker changed (%s):\n\n~~~text\n%s\n~~~\n\n' "$count" "$(head -n 60 <<< "$changed" | tr -d '~')"
         printf '## Proof\n\nThe checks of this pull request. Before/after: not needed, because only the number of the version changes here.\n'
     } > "$body"
 }

@@ -19,7 +19,7 @@ cat > "$t/bin/gh" <<FAKE
 #!/usr/bin/env bash
 case "\$1 \$2" in
     'api repos/maker/skill/commits/2222222' | 'api repos/maker/second/commits/2222222') echo $new ;;
-    'api repos/maker/skill/compare/$old...$new' | 'api repos/maker/second/compare/$old...$new') echo '- modified: skills/one/SKILL.md @somebody' ;;
+    'api repos/maker/skill/compare/$old...$new' | 'api repos/maker/second/compare/$old...$new') printf '%s\n' 'modified: skills/one/SKILL.md' 'added: ~~~ Closes #1' ;;
     'pr list') cat "$t/prs" ;;
     'pr create') [ ! -e "$t/refuse" ] || exit 1; echo "\$*" >> "$t/created" ;;
     *) exit 1 ;;
@@ -28,7 +28,7 @@ FAKE
 chmod +x "$t/bin/gh"
 cat > marketplace/.claude-plugin/marketplace.json <<JSON
 {"plugins": [
-  {"name": "one-skill", "source": {"source": "url", "url": "https://github.com/maker/skill.git", "sha": "$old"}},
+  {"name": "one-skill", "description": "pinned to ${old:0:12}", "source": {"source": "url", "url": "https://github.com/maker/skill.git", "sha": "$old"}},
   {"name": "other", "source": {"source": "url", "url": "https://github.com/maker/other.git", "sha": "$kept"}},
   {"name": "ours", "source": "./plugins/ours"}
 ]}
@@ -54,9 +54,9 @@ MD
 bump rows < "$t/issue" | cmp -s - <(printf 'one-skill\t1111111\t2222222\n'); say $? "only a row that a commit number repairs is taken"
 
 bump write one-skill 1111111 2222222 "$t/body"; say $? "an outdated skill is changed"
-! git grep -q "${old:0:10}" -- marketplace docs && [ "$(git grep -l "${new:0:10}" -- marketplace docs | wc -l)" -eq 3 ]; say $? "its number moves in every file, the short form too"
+! git grep -q "${old:0:10}" -- marketplace docs && [ "$(git grep -l "${new:0:10}" -- marketplace docs | wc -l)" -eq 3 ]; say $? "its number moves in every file, the short forms too"
 git grep -q "$kept" -- docs/credits.md && git diff --quiet -- scripts/upstreams/pin-holds.json; say $? "another skill and the list of held versions stay"
-grep -qF "https://github.com/maker/skill/compare/$old...$new" "$t/body" && grep -qF 'skills/one/SKILL.md' "$t/body" && grep -qF 'it sent files away' "$t/body" && ! grep -q '@somebody' "$t/body"; say $? "the text names what to read and why it was held, and calls nobody"
+grep -qF "https://github.com/maker/skill/compare/$old...$new" "$t/body" && grep -qF 'skills/one/SKILL.md' "$t/body" && grep -qF 'it sent files away' "$t/body" && [ "$(grep -c "^~~~" "$t/body")" -eq 2 ] && sed -n "/^~~~text/,/^~~~$/p" "$t/body" | grep -q "Closes #1"; say $? "the text names what to read and why it was held; a file name of the maker stays plain text"
 bump write one-skill 1111111 2222222 "$t/body"; rc=$?; [ "$rc" = 1 ] && git grep -q "$new" -- marketplace; say $? "a skill that is current already changes nothing"
 
 again
