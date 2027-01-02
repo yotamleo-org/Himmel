@@ -65,7 +65,7 @@ threads() { find "$V/sessions" -type f | while IFS= read -r file; do sed -n 's/^
 run() { : > "$TMP/asked"; OUT="$(bash "$SUT" run 2>&1)"; RC=$?; }
 
 project game "$V"; project plain ""; project secret "$V"; project outer "$V"
-mkdir -p "$TMP/outer/inner/.claude" && cp "$TMP/outer/.claude/settings.local.json" "$TMP/outer/inner/.claude/"
+project outer/inner "" && cp "$TMP/outer/.claude/settings.local.json" "$TMP/outer/inner/.claude/"
 : > "$TMP/secret/.salus"
 for p in game plain secret outer/inner; do set_up "$p"; done
 
@@ -96,7 +96,7 @@ done
 note="$(note_with "The door is built.")"
 grep -qF 'feat: a door' "$note" && grep -qF 'new.txt' "$note" && grep -qF 'side' "$note"; check "b: a thread in a worktree names its branch, commit and file"
 grep -q '^session_id: t-side$' "$note" && grep -Eq '^duration_minutes: [1-9]' "$note"; check "b: the note holds the thread and how long it took"
-[ "$(threads)" = "$ALL" ] || { threads; false; }; check "b: no other note: none from before, at work, private, without a vault or of a project around"
+[ "$(threads)" = "$ALL" ] || { echo "found: $(threads)"; false; }; check "b: no other note: none from before, at work, private, without a vault or of a project around"
 grep -q 't-hidden --messages 0 ' "$TMP/asked" && ! grep -q 't-hidden --messages 1' "$TMP/asked"; check "c: the text of a thread in a private folder is not read"
 ! grep -qF "$TMP/secret" "$TMP/asked" && ! grep -qF "$TMP/plain" "$TMP/asked"; check "c: a private project and one without a vault are not asked about"
 
