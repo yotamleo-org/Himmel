@@ -53,7 +53,7 @@ lower_to_low() {
 
 gnu_canon() {
     # prim-ok: fail-closed adapter canonicalizer must not source external libs
-    realpath -m "$@" 2>/dev/null
+    realpath -m "$@" 2>/dev/null || return 1
 }
 
 canon_path() {
