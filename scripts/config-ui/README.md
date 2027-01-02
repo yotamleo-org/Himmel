@@ -3,6 +3,9 @@
 `himmelctl ui` serves the config UI on `127.0.0.1` (Bun, loopback only,
 per-launch token). Operator-only: it refuses to start inside a Claude session.
 
+The colours stand in `public/tokens.css`. How a page that explains something
+looks: [docs/internals/page-design.md](../../docs/internals/page-design.md).
+
 ## The config feed
 
 The Config page reads `GET /api/feed`: one `himmelctl report --json` shared by

@@ -991,7 +991,8 @@ unconditional rather than drift-driven:
 `fast_checks`, `telegram`, `afk_helper`, `agy_profiles`, `harness_links`, `tmp_reap`) without
 walking the chain, for the one thing that did not land. `t3_providers` makes every launch profile a T3 Code provider
 instance (`docs/internals/t3-provider-instances.md`); it also runs near the end
-of a full update, and skips with one line when T3 is not installed. A profile with a
+of a full update, and skips with one line when T3 is not installed, or when Himmel is
+installed in projects only and T3 Code has none of its entries yet; `--only t3_providers` adds them then. A profile with a
 working T3 session keeps its old entry and the others are written. The row then reads `waiting` and names both groups,
 with the command that applies the rest now.
 
