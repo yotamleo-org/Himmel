@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # snyk-scan.sh: scan the himmel checkout with the Snyk CLI (Open Source + Code), write JSON + summary to the state repo.
-# Usage: snyk-scan.sh [--repo <path>] [--out-dir <dir>] [--date YYYY-MM-DD] [--forks] [--no-upstream] [--check]; exit 0 clean, 1 High/Critical, 2 failure.
+# Usage: snyk-scan.sh [--repo <path>] [--out-dir <dir>] [--date YYYY-MM-DD] [--code-only] [--forks] [--no-upstream] [--check]; exit 0 clean, 1 High/Critical, 2 failure.
 # Platform: Linux station (needs jq).
 set -uo pipefail
 
@@ -20,7 +20,7 @@ errors_to_file_in_scan_place() {
 
 err() { printf 'ERR snyk-scan: %s\n' "$*" >&2; }
 
-repo="" out_dir="${SNYK_SCAN_OUT_DIR:-}" date_arg="" check=0 forks=0 no_up=0
+repo="" out_dir="${SNYK_SCAN_OUT_DIR:-}" date_arg="" check=0 forks=0 no_up=0 code_only=0
 while [ $# -gt 0 ]; do
     case "$1" in
         --repo|--out-dir|--date)
@@ -28,6 +28,7 @@ while [ $# -gt 0 ]; do
             case "$1" in --repo) repo="$2" ;; --out-dir) out_dir="$2" ;; --date) date_arg="$2" ;; esac
             shift 2 ;;
         --check) check=1; shift ;;
+        --code-only) code_only=1; shift ;;
         --forks) forks=1; shift ;;
         --no-upstream) no_up=1; shift ;;
         *) err "unknown arg: $1"; exit 2 ;;
@@ -97,7 +98,7 @@ manifest_dirs() {
 }
 est_os="$(manifest_dirs "$repo")"
 used_os="$(used open_source)"
-if [ "$forks" -eq 0 ] && [ $((used_os + est_os)) -gt "$OS_CAP" ]; then
+if [ "$forks" -eq 0 ] && [ "$code_only" -eq 0 ] && [ $((used_os + est_os)) -gt "$OS_CAP" ]; then
     err "monthly quota: $used_os Open Source tests used in $month plus about $est_os for this run would pass the cap of $OS_CAP (SNYK_SCAN_OS_CAP; free plan allows 400)"
     exit 2
 fi
@@ -120,7 +121,7 @@ trap 'rm -rf "$tmp"' EXIT
 PROJ_JQ='def proj: type=="object" and ((.vulnerabilities | type) == "array") and (has("error") | not);
     if type=="array" then (if all(.[]; proj) then . else empty end) elif proj then [.] else empty end'
 # shellcheck disable=SC2016  # jq program: $t is a jq variable
-ROWS_JQ='.[] | (.displayTargetFile // .path) as $t | (.vulnerabilities // [])
+ROWS_JQ='.[]? | (.displayTargetFile // .path) as $t | (.vulnerabilities // [])
     | unique_by(.id + "@" + (.packageName // "") + "@" + (.version // ""))[]
     | [.severity, .id, ((.packageName // "?") + "@" + (.version // "?")), .title, $t] | @tsv'
 count() {
@@ -330,17 +331,22 @@ if [ "$forks" -eq 1 ]; then
     exit 0
 fi
 
-( cd "$repo" && errors_to_file_in_scan_place "$tmp/os.err" "$SNYK" test --all-projects --json --severity-threshold=medium "--exclude=$EXCLUDES" ) > "$tmp/os.raw"
-os_rc=$?
-case "$os_rc" in
-    0|1) ;;
-    3) printf '[]\n' > "$tmp/os.raw" ;;
-    *) err "snyk test failed (rc $os_rc): $(head -c 300 "$tmp/os.err")$(head -c 300 "$tmp/os.raw")"; exit 2 ;;
-esac
-jq -e "$PROJ_JQ" "$tmp/os.raw" > "$tmp/os.json" 2>/dev/null \
-    || { err "snyk test printed no usable project results (rc $os_rc)"; exit 2; }
-os_projects="$(jq 'length' "$tmp/os.json")"
-record_usage open_source "$os_projects"
+if [ "$code_only" -eq 1 ]; then
+    printf 'null\n' > "$tmp/os.json"
+    os_projects="not asked for"
+else
+    ( cd "$repo" && errors_to_file_in_scan_place "$tmp/os.err" "$SNYK" test --all-projects --json --severity-threshold=medium "--exclude=$EXCLUDES" ) > "$tmp/os.raw"
+    os_rc=$?
+    case "$os_rc" in
+        0|1) ;;
+        3) printf '[]\n' > "$tmp/os.raw" ;;
+        *) err "snyk test failed (rc $os_rc): $(head -c 300 "$tmp/os.err")$(head -c 300 "$tmp/os.raw")"; exit 2 ;;
+    esac
+    jq -e "$PROJ_JQ" "$tmp/os.raw" > "$tmp/os.json" 2>/dev/null \
+        || { err "snyk test printed no usable project results (rc $os_rc)"; exit 2; }
+    os_projects="$(jq 'length' "$tmp/os.json")"
+    record_usage open_source "$os_projects"
+fi
 
 code_status="ok"
 used_code="$(used code)"
@@ -348,7 +354,10 @@ if [ $((used_code + 1)) -gt "$CODE_CAP" ]; then
     code_status="quota"
     printf 'null\n' > "$tmp/code.json"
 else
-    ( cd "$repo" && errors_to_file_in_scan_place "$tmp/code.err" "$SNYK" code test --json --severity-threshold=medium ) > "$tmp/code.raw"
+    git clone -q --depth 1 "file://$repo" "$tmp/tree" 2> "$tmp/clone.err" \
+        || { err "cannot copy the commit to scan: $(head -c 300 "$tmp/clone.err")"; exit 2; }
+    if url="$(git -C "$repo" remote get-url origin 2>/dev/null)"; then git -C "$tmp/tree" remote set-url origin "$url"; fi
+    ( cd "$tmp/tree" && errors_to_file_in_scan_place "$tmp/code.err" "$SNYK" code test --json --severity-threshold=medium ) > "$tmp/code.raw"
     code_rc=$?
     case "$code_rc" in
         0|1) if jq -e '.runs' "$tmp/code.raw" >/dev/null 2>&1; then
@@ -373,10 +382,11 @@ os_rows="$(jq -r "$ROWS_JQ" "$tmp/os.json")" \
 code_rows="$(jq -r '(.runs // [])[]? | .results[]? | select(.level == "error" or .level == "warning")
     | [(if .level == "error" then "high" else "medium" end), .ruleId, (.locations[0].physicalLocation.artifactLocation.uri // "?") + ":" + ((.locations[0].physicalLocation.region.startLine // 0) | tostring), (.message.text // ""), (.fingerprints.identity // "")] | @tsv' "$tmp/code.json")" \
     || { err "cannot read the Code findings from $tmp/code.json"; exit 2; }
-code_marked="$(printf '%s\n' "$code_rows" | awk -F'\t' -v OFS='\t' 'FILENAME == ARGV[1] { if ($0 !~ /^[[:space:]]*(#|$)/ && $2 != "fixed") { v[$1] = $2; r[$1] = $3; w[$1] = $4 }; next }
-    NF { st = "untriaged"; note = ""; f = $3; sub(/:[0-9]+$/, "", f)
-         if ($5 != "" && ($5 in v)) { if (r[$5] == $2 && w[$5] == f) { st = "triaged"; note = v[$5] } else note = r[$5] " in " w[$5] }
-         print st, $1, $2, $3, $4, $5, note }' "$TRIAGE_SRC" -)" \
+python3 -I "$SCRIPT_DIR/snyk-triage.py" "$out_dir/$date.json" "$TRIAGE_SRC" > "$tmp/judged.tsv" \
+    || { err "cannot match the Code findings against the triage list"; exit 2; }
+code_marked="$(printf '%s\n' "$code_rows" | awk -F'\t' -v OFS='\t' 'FILENAME == ARGV[1] { k = $1 FS $2 FS $3; st[k] = ($4 == "settled" ? "triaged" : "untriaged"); note[k] = $5; next }
+    NF { f = $3; sub(/:[0-9]+$/, "", f); k = $5 FS $2 FS f
+         print (k in st ? st[k] : "untriaged"), $1, $2, $3, $4, $5, note[k] }' "$tmp/judged.tsv" -)" \
     || { err "cannot match the Code findings against the triage list"; exit 2; }
 
 os_crit="$(count "$os_rows" critical)"; os_high="$(count "$os_rows" high)"
@@ -402,7 +412,7 @@ gate=$((os_crit + os_high + code_untri))
     if [ "$gate" -gt 0 ]; then
         printf '## Untriaged High and Critical findings\n\n'
         printf '%s\n' "$os_rows" | awk -F'\t' '$1=="critical"||$1=="high" {printf "- [%s] %s %s — %s (%s)\n", $1, $2, $3, $4, $5}'
-        printf '%s\n' "$code_marked" | awk -F'\t' '$1=="untriaged" && $2=="high" {printf "- [code high] %s %s — %s (finding %s%s)\n", $3, $4, $5, ($6 == "" ? "has no id" : $6), ($7 == "" ? "" : "; its triage row names " $7)}'
+        printf '%s\n' "$code_marked" | awk -F'\t' '$1=="untriaged" && $2=="high" {printf "- [code high] %s %s — %s (finding %s%s)\n", $3, $4, $5, ($6 == "" ? "has no id" : $6), ($7 == "" ? "" : "; " $7)}'
     fi
     if [ "$code_tri" -gt 0 ]; then
         printf '\n## Triaged Code findings (listed, not gating)\n\n'
@@ -412,5 +422,6 @@ gate=$((os_crit + os_high + code_untri))
 
 echo "snyk-scan: $os_projects projects, open source critical=$os_crit high=$os_high; code $code_status high=$code_high untriaged=$code_untri ->$out_dir/$date.summary.md"
 [ "$gate" -eq 0 ] || exit 1
+if [ "$code_only" -eq 1 ] && [ "$code_status" != ok ]; then err "no code result: $code_status"; exit 2; fi
 if [ "$code_status" = error ] || [ "$usage_failed" -ne 0 ]; then exit 2; fi
 exit 0

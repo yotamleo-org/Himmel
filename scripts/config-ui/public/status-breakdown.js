@@ -3,6 +3,7 @@ import {
   DROPPED, STOP, RUNNING, ago, btn, cap, chev, collectOpenPrs, dayOf, daysOld, dbWords, fmt, fresh, has, indexOf, isHoldTicket, isQueuedPr, trackerWord, jiraLink, link, list, liveSteps, make, many, meaning, openBlockers, outsideOf,
   paint, pct, peek, pick, prBucket, prLink, press, seg, stageOf, stageSum, stepCount, stepLabel, sw, tip, titleOf, typeChip, unreadMark,
 } from "./status.js";
+import { entry } from "./status-flow-list.js";
 import { droppedCounts, droppedRows, listsDropped } from "./status-dropped.js";
 
 const PRIO = ["Highest", "High", "Medium", "Low", "Lowest"];
@@ -27,13 +28,13 @@ function kept(t, ui) {
 
 /** A ticket closed without being built is not work done: it shows only when its own step is asked for. */
 const WF_STEPS = {
-  "wf/upload": ["Pull request opened", "review"],
-  "wf/conflict": ["Conflict with main", "review"],
-  "wf/checks": ["PR checks", "checks"],
-  "wf/red-check": ["Red check", "checks"],
-  "wf/passed": ["Checks passed", "go"],
-  "wf/operator": ["Waiting for the operator", "go"],
-  "wf/queue": ["Merge queue", "go"],
+  "wf/upload": [entry("upload").t, "review"],
+  "wf/conflict": [entry("clash").t, "review"],
+  "wf/checks": [entry("checks").t, "checks"],
+  "wf/red-check": [entry("red").t, "checks"],
+  "wf/passed": ["Green, not handed in", "go"],
+  "wf/operator": [entry("approval").t, "go"],
+  "wf/queue": [entry("merge.hand").t, "go"],
   "wf/hold": ["Held pull request", "checks"],
 };
 const PR_BUCKETS = new Set(["upload", "conflict", "checks", "red-check", "passed", "operator", "queue"]);
@@ -278,15 +279,21 @@ export function emptyNote(model, ui, go) {
 const WAITS = {
   "todo/design": { text: "A design", said: true }, "agent/building": { text: "The agent", said: true }, "review/open": { text: "A reviewer", said: true },
   "review/conflict": { text: "A fix", said: true }, "checks/running": { text: "CI", said: true }, "checks/failing": { text: "A fix", said: true },
-  "go/green": { text: "The chief’s go" }, "go/queue": { text: "Its turn", said: true },
+  "checks/unknown": { text: "GitHub’s answer", said: true }, "go/green": { text: "The chief’s go" }, "go/queue": { text: "Its turn", said: true },
   "todo/sign": { text: "You", said: true }, "todo/locked": { text: "Another agent", said: true }, "todo/proof": { text: "The proof agent", said: true },
   "todo/decide": { text: "The chief" }, "agent/blocked": { text: "The chief" }, "checks/parked": { text: "The chief" }, "go/signed": { text: "The merge" },
+};
+/** Nobody has the ticket yet: the step says so itself, the column says who or what it takes. */
+const FREE = {
+  "todo/backlog": { text: "A place in the work", said: true }, "todo/signed": { text: "A free agent", said: true }, "todo/ready": { text: "A free agent", said: true },
+  "todo/part": { text: "An agent for the next part", said: true }, "todo/last": { text: "An agent for the last part", said: true },
+  "todo/waits": { text: "Reason not known", note: true }, "todo/held": { text: "Reason not known", note: true },
 };
 function waitOf(model, t) {
   const open = openBlockers(model, t);
   if (open.length && stageOf(t.step) === "todo") return { open };
   if (["todo/waits", "todo/held"].includes(t.step) && t.note) return { text: t.note, note: true };
-  return WAITS[t.step] ?? { text: t.owed > 0 ? "A proof" : "" };
+  return WAITS[t.step] ?? (t.owed > 0 ? { text: "A proof" } : FREE[t.step] ?? { text: "" });
 }
 function waitingOn(model, t, go) {
   const { open, text } = waitOf(model, t), cell = make("span", "w21-won");
@@ -463,7 +470,7 @@ function prRow(model, p, go) {
   const tags = [];
   if (p.draft) tags.push("Draft");
   if ((p.awaitingApproval || p.pullStep === "Waiting for you") && bucket !== "operator") tags.push("Waiting for your approval");
-  if (isQueuedPr(p) && bucket !== "queue") tags.push("In merge queue");
+  if (isQueuedPr(p) && bucket !== "queue") tags.push("Handed in");
   if (p.scope === "elsewhere") tags.push("Other version");
   else if (p.scope === "unlinked") tags.push("Unlinked");
   for (const tag of tags) name.append(make("small", "w21-wh", tag));
@@ -578,7 +585,7 @@ function stepCells(model, ui, go, s, c, unread) {
       col.append(one);
     }
   }
-  if (s.id === "done" && (c.owed || ui.owed)) col.append(cell("done/owed", fmt(c.owed), "Proof still owed", !!ui.owed, () => go({ owed: ui.owed ? "" : "1" }), "A proof is still owed. Each of these tickets is also counted in its own step.", " w21-off"));
+  if (s.id === "done" && (c.owed || ui.owed)) col.append(cell("done/owed", fmt(c.owed), model.owedLabel, !!ui.owed, () => go({ owed: ui.owed ? "" : "1" }), meaning(model, "done/owed"), " w21-off"));
   return col;
 }
 

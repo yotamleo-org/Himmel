@@ -26,8 +26,11 @@ Usage:
 
 Modes and options (leading wrapper flags must appear in the order shown):
   --worktree <path>            Existing git worktree under .claude/worktrees/.
-                               Its .codex/hooks.json must match the primary
-                               checkout's, and those hooks must be trusted in
+                               Its .codex/hooks.json and .codex/hook-chains.conf
+                               must match the primary checkout's. One from
+                               before the chain list is accepted as it is: the
+                               primary's checks run there. The primary's hooks
+                               must be trusted in
                                $CODEX_HOME/config.toml, else it refuses.
   --review-scratch <empty-dir> Empty directory for confined read-only review
                                mode (himmel-review sandbox profile, isolated
@@ -337,9 +340,13 @@ _hook_trust_check() {
     esac
     hooks_json="$primary/.codex/hooks.json"
     [ -f "$hooks_json" ] || { echo "dispatch-codex-exec.sh: the primary checkout $primary has no .codex/hooks.json - the lane would run with no himmel hook chain" >&2; return 1; }
-    if [ "$wt" != "$primary" ]; then
+    if [ "$wt" != "$primary" ] && { [ -e "$wt/.codex/hook-chains.conf" ] || [ ! -f "$primary/.codex/hook-chains.conf" ]; }; then
         if [ ! -f "$wt/.codex/hooks.json" ] || ! cmp -s "$wt/.codex/hooks.json" "$hooks_json"; then
             echo "$wt/.codex/hooks.json differs from (or is missing beside) the primary checkout's $hooks_json: codex runs the PRIMARY's hooks in a linked worktree, so the hooks in effect are not the ones this worktree carries" >&2
+            return 1
+        fi
+        if ! cmp -s "$wt/.codex/hook-chains.conf" "$primary/.codex/hook-chains.conf"; then
+            echo "$wt/.codex/hook-chains.conf differs from the primary checkout's (or one of them is missing): this worktree would not start the same checks" >&2
             return 1
         fi
     fi

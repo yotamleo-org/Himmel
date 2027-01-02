@@ -181,6 +181,7 @@ run_check_batch "$REPO" \
 echo "== 3: active Write - basename classes deny (any depth / outside repo) =="
 run_check_batch "$REPO" \
     "3: hooks.json (nested, plugin tree)" deny "$REPO/marketplace/plugins/himmel-ops/hooks/hooks.json" \
+    "3: hook-chains.conf (any tree)" deny "$REPO/docs/foo/hook-chains.conf" \
     "3: CLAUDE.md nested under docs/foo" deny "$REPO/docs/foo/CLAUDE.md" \
     "3: AGENTS.md at repo root" deny "$REPO/AGENTS.md"
 run_check_batch "$HERMES" \
@@ -303,15 +304,6 @@ run_hook allow "10: missing policy while INACTIVE -> exit 0" \
 run_hook allow "10: malformed stdin JSON while INACTIVE -> exit 0" "$malformed" 0
 
 echo "== 11: path forms =="
-msys_form() {
-    case "$1" in
-        [A-Za-z]:/*)
-            local drv; drv="$(printf '%s' "${1%%:*}" | tr '[:upper:]' '[:lower:]')"
-            printf '/%s%s' "$drv" "${1#?:}" ;;
-        *) printf '%s' "$1" ;;
-    esac
-}
-MSYS_TARGET="$(msys_form "$REPO")/scripts/hooks/y.sh"
 BACKSLASH_TARGET="$REPO/scripts/hooks/y.sh"
 BACKSLASH_TARGET="${BACKSLASH_TARGET//\//\\}"
 
@@ -320,12 +312,7 @@ REPO11_ARGS=(
     "11: mixed case final component -> deny" deny "$REPO/scripts/guardrails/X.SH"
     "11: .. traversal -> deny" deny "$REPO/scripts/x/../hooks/y.sh"
 )
-if [ "$MSYS_TARGET" != "$REPO/scripts/hooks/y.sh" ]; then
-    run_check_batch "$REPO" "11: MSYS /c/... form -> deny" deny "$MSYS_TARGET" "${REPO11_ARGS[@]}"
-else
-    printf '  SKIP  MSYS /c/... form (no drive-letter form observed on this host)\n'
-    run_check_batch "$REPO" "${REPO11_ARGS[@]}"
-fi
+run_check_batch "$REPO" "${REPO11_ARGS[@]}"
 
 run_hook deny "11: drive-relative backslash form -> deny" \
     "$(write_json 'C:scripts\hooks\y.sh' "$REPO")" 1
@@ -335,12 +322,7 @@ run_hook deny "11: drive-relative slash form -> deny" \
 run_hook deny "11: relative path anchored to payload cwd -> deny" \
     "$(write_json "scripts/hooks/y.sh" "$REPO")" 1
 
-repo_drive() { case "$1" in [A-Za-z]:/*) printf '%s' "${1%%:*}" ;; *) printf '' ;; esac; }
-REPO_DRIVE="$(repo_drive "$REPO")"
-case "$(printf '%s' "$REPO_DRIVE" | tr '[:upper:]' '[:lower:]')" in
-    z) OTHER_DRIVE=Y ;;
-    *) OTHER_DRIVE=Z ;;
-esac
+OTHER_DRIVE=Z
 
 run_hook deny "845: cross-drive drive-relative (was fail-OPEN) -> deny" \
     "$(write_json "${OTHER_DRIVE}:hooks/y.sh" "$REPO/docs")" 1
@@ -351,15 +333,6 @@ run_hook deny "845: cross-drive drive-relative in a Bash operand -> deny" \
 
 run_check_batch "$REPO" \
     "845: drive-ROOTED other-drive absolute is not cross-drive -> allow" allow "${OTHER_DRIVE}:/elsewhere/scripts/hooks/y.sh"
-
-if [ -n "$REPO_DRIVE" ]; then
-    run_hook allow "845: same-drive drive-relative non-enforcement -> allow" \
-        "$(write_json "${REPO_DRIVE}:README.md" "$REPO")" 1
-    run_hook deny "845: same-drive drive-relative enforcement path -> deny" \
-        "$(write_json "${REPO_DRIVE}:scripts/hooks/y.sh" "$REPO")" 1
-else
-    printf '  SKIP  845: same-drive drive-relative (no drive-lettered cwd on this host)\n'
-fi
 
 out=$(cd "$REPO" && env LESSON_FENCE_POLICY="$POLICY_COPY" "$BASH_BIN" "$FENCE" check \
     "${OTHER_DRIVE}:hooks/y.sh" "$REPO/README.md" 2>&1); rc=$?

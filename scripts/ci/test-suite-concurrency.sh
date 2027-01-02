@@ -1141,8 +1141,6 @@ empty_identity_result=$(
   signal_calls=0
   # shellcheck disable=SC2317,SC2329  # invoked indirectly by proc_tree_terminate
   kill() { signal_calls=$((signal_calls + 1)); }
-  # shellcheck disable=SC2317,SC2329  # invoked indirectly by proc_tree_terminate
-  taskkill() { signal_calls=$((signal_calls + 1)); }
   terminate_rc=0
   proc_tree_terminate 4242 0 "" || terminate_rc=$?
   printf '%s:%s\n' "$terminate_rc" "$signal_calls"
@@ -1163,8 +1161,6 @@ confirmed_gone_result=$(
   proc_tree_process_identity_matches() { return 1; }
   # shellcheck disable=SC2317,SC2329  # invoked indirectly by proc_tree_terminate
   kill() { signal_calls=$((signal_calls + 1)); }
-  # shellcheck disable=SC2317,SC2329  # invoked indirectly by proc_tree_terminate
-  taskkill() { signal_calls=$((signal_calls + 1)); }
   terminate_rc=0
   proc_tree_terminate 4242 0 test-identity || terminate_rc=$?
   printf '%s:%s\n' "$terminate_rc" "$signal_calls"
@@ -1185,8 +1181,6 @@ unavailable_identity_result=$(
   proc_tree_process_identity_matches() { return 2; }
   # shellcheck disable=SC2317,SC2329  # invoked indirectly by proc_tree_terminate
   kill() { signal_calls=$((signal_calls + 1)); }
-  # shellcheck disable=SC2317,SC2329  # invoked indirectly by proc_tree_terminate
-  taskkill() { signal_calls=$((signal_calls + 1)); }
   terminate_rc=0
   proc_tree_terminate 4242 0 test-identity || terminate_rc=$?
   printf '%s:%s\n' "$terminate_rc" "$signal_calls"
@@ -1292,7 +1286,6 @@ group_member_identity_result=$(
   . "$CI_DIR/../lib/proc-tree.sh"
   signal_log=''
   identity_checks=0
-  taskkill_calls=0
   # shellcheck disable=SC2317,SC2329  # invoked indirectly by proc_tree_group_terminate
   proc_tree_group_alive() { return 0; }
   # shellcheck disable=SC2317,SC2329  # invoked indirectly by proc_tree_group_terminate
@@ -1307,14 +1300,12 @@ group_member_identity_result=$(
   # shellcheck disable=SC2317,SC2329  # invoked indirectly by proc_tree_group_terminate
   kill() { signal_log="${signal_log}${1}:${2},"; return 0; }
   # shellcheck disable=SC2317,SC2329  # invoked indirectly by proc_tree_group_terminate
-  taskkill() { taskkill_calls=$((taskkill_calls + 1)); return 0; }
-  # shellcheck disable=SC2317,SC2329  # invoked indirectly by proc_tree_group_terminate
   sleep() { :; }
   terminate_rc=0
   proc_tree_group_terminate 4242 0 || terminate_rc=$?
-  printf '%s:%s:%s:%s\n' "$terminate_rc" "$identity_checks" "$signal_log" "$taskkill_calls"
+  printf '%s:%s:%s\n' "$terminate_rc" "$identity_checks" "$signal_log"
 )
-if [ "$group_member_identity_result" = "2:4:-TERM:500,-KILL:500,:0" ]; then
+if [ "$group_member_identity_result" = "2:4:-TERM:500,-KILL:500," ]; then
   pass "leader-exit sweep -> per-member TERM/KILL validation, rc 2, no blind fallback"
 else
   fail "leader-exit sweep -> expected only verified pid signals and rc 2, got $group_member_identity_result"
@@ -2130,7 +2121,7 @@ else
   pass "W10bc: the stale ticket directory is gone"
 fi
 
-echo "== Case W11: two real waiters, the older wins =="
+echo "== Case W11: two real waiters, the older wins, also when the younger one is slow to write its ticket =="
 sbw11a=$(new_sandbox)
 sbw11b=$(new_sandbox)
 orderw11="$WORK/w11-order"
@@ -2173,7 +2164,14 @@ if [ -z "$ticket_a" ]; then
   wait "$w11a_pid" 2>/dev/null
 else
   w11_wait_started "$ticket_a"
-  SUITE_LOCK_DIR="$lockw11" SUITE_LOCK_WAIT=60 SUITE_LOCK_WAIT_INTERVAL=1 \
+  mkdir -p "$WORK/w11-bin"
+  cat > "$WORK/w11-bin/mv" <<'SHEOF'
+#!/usr/bin/env bash
+case "${*: -1}" in */owner) mkdir "$0.slept" 2>/dev/null && sleep 4 ;; esac
+exec /bin/mv "$@"
+SHEOF
+  chmod +x "$WORK/w11-bin/mv"
+  PATH="$WORK/w11-bin:$PATH" SUITE_LOCK_DIR="$lockw11" SUITE_LOCK_WAIT=60 SUITE_LOCK_WAIT_INTERVAL=1 \
     bash "$RUNNER" "$sbw11b" >"$sbw11b/waiter.log" 2>&1 &
   w11b_pid=$!
 

@@ -4,11 +4,6 @@
 > CLAUDE.md keeps a session-time summary; the full reference lives here.
 > Source of truth for what actually runs: `.pre-commit-config.yaml` and
 > `.claude/settings.json`.
->
-> **Platform tier:** Windows is dropped: no Windows host is
-> supported or tested. A Windows, PowerShell or Git Bash note below describes
-> handling the code still carries, a spelling a guard still parses, or a past
-> measurement.
 
 ## Pre-commit Enforcement
 
@@ -128,12 +123,13 @@ Stages wired (a selection; `.pre-commit-config.yaml` holds the full set):
   non-fatal WARN under `$CI`/`$GITHUB_ACTIONS` and by the bypass
   `NODE_MAJOR_DRIFT_OK=1`. The doctor never edits `.nvmrc` and never switches a
   runtime.
-- **Commit-msg / PR traceability (default-on, adopters included):**
+- **Commit-msg / PR traceability (on once a tracker is chosen):**
   conventional-commit-msg validates conventional format and requires a ticket
   matching `TICKET_ID_PATTERN`, else the derived `JIRA_PROJECT_KEY-N` form,
   else `#[0-9]+` — himmel's own `#N` enumeration, which is the ticket system
   for a repo without Jira rather than a relaxed fallback. The ticket half is
-  **ON by default**, including for an adopter with no `.env` at all;
+  on once `TRACKER`, git config `himmel.tracker`, `JIRA_PROJECT_KEY` or
+  `TICKET_ID_PATTERN` is set; an adopter who chose nothing is not asked;
   `TICKET_ID_REQUIRED=0` is the explicit opt-out. Merge/revert commits and the configurable comma-list
   `TICKET_ID_EXEMPT_AUTHORS` (default `dependabot[bot],dependabot`) are exempt.
   **CI applies the ticket-ID half to internal committers only:**
@@ -242,7 +238,7 @@ runs it; the check before the upload does not.
 |---|---|
 | `no-history-comments` | `scripts/ci/lint-changed.sh`, `history-comments`: base copies of `check-history-comments.sh`, `ticket-refs.awk` and `ticket-ref-allow.tsv`, run as `--range <base>`; refuses an added ticket key in any tracked text file unless a rule row covers it (a PR cannot widen the list that judges it); a base without the gate, the classifier or the rule list is a red job; the same rule covers a key in a pre-commit hook name, a hook deny message and a command description; it also refuses an added ponytail marker (the word and a colon) outside a whole-file row of the rule list, and its refusal says to record the limit as a ceilings-ledger row with `scripts/ledger/ceiling-add.sh add` (`docs/internals/code-comments.md`) |
 | `no-new-ticket-ids` | `scripts/ci/lint-changed.sh`, `new-ticket-ids`: the base copy of `check-new-ticket-ids.sh`, run as `--range <base>`; refuses an added ticket key in any tracked file or file name with no allow list; a missing base sha or base copy is a red job |
-| `no-new-go-comments` | `scripts/ci/lint-changed.sh`, `go-comments`: the base copies of `scripts/lib/prim.sh`, the Go source under `scripts/lint/gohygiene` and the gate itself, run as `check-go-hygiene.sh --range <base>`; refuses a changed `.go` file that holds more stray comments than its base version (`docs/internals/code-comments.md`); a base without the gate is a red job; its suite is `scripts/lint/test-check-go-hygiene.sh` |
+| `no-new-go-comments` | `scripts/ci/lint-changed.sh`, `go-comments`: the base copies of `scripts/lib/prim.sh`, the Go source under `scripts/lint/gohygiene` and the gate itself, run as `check-go-hygiene.sh --range <base>`; refuses a changed `.go` file that holds more stray comments than its base version, a new function with a complexity above 30, or an older one above 30 that grew (`docs/internals/code-comments.md`); a base without the gate is a red job; its suite is `scripts/lint/test-check-go-hygiene.sh` |
 | `pip-hashes` | `scripts/ci/lint-changed.sh`, `pip-hashes`: the base copy of `check-pip-hashes.sh` over the changed `requirements*.txt` files; a base without the gate is a red job |
 | `git-env-scrub` | `scripts/ci/lint-changed.sh`, `git-env-scrub`: the base copy of `scripts/guardrails/check-git-env-scrub.sh` over the changed files; over every trust path when the scan, its baseline, a scrub helper or the lint list changes. A change that adds a baseline row is red; taking one out is fine. The full run on main scans every trust path in the `git-env-scrub` job of `ci.yml` |
 | `bundle-registry-lint`, `no-mcp-sdk-v1`, `fail-open-lint` | On `main` through their own tests, which read the real tree. The step "tree-only pre-commit gates (PR range)" in `ci.yml` is for pull requests only, and no pull request starts `ci.yml` any more. In that step each runs from its BASE copy (a PR cannot weaken the gate that judges it; `bundle-registry-lint`'s `scripts/himmelctl` lib and hook launcher are staged from base too; `fail-open-lint` runs the BASE suite, lint and fixtures laid over a copy of the PR tree, since the gate cds to the tree it judges); a missing base sha or base copy is a red job. Pinned by `scripts/ci/test-ci-lint-tree-gates.sh` |
@@ -434,7 +430,7 @@ unwired, deliberately, because `.claude/settings.json` is operator-only.
 `UserPromptSubmit` key** — no hook fires on prompt submit in either lane.
 `improve-on-submit.sh` was deleted after it was dropped
 from the Claude settings as a no-op (#899) and the Codex hook-set prune dropped the
-leftover Codex copy, which was costing a `pwsh`→`cmd`→`bash` spawn on every
+leftover Codex copy, which cost several processes on every
 Codex prompt to reach a guaranteed `exit 0`. (`inject-initiative.sh` is a real
 Claude-lane hook, but it fires on `SessionStart`, not `UserPromptSubmit` — see
 below.)
@@ -657,11 +653,11 @@ Twin of the Codex dispatcher (see
 matched 13 of them. `run-hook-with-bash.js --chain a.sh b.sh …` runs the same
 guardrails, in the same order, from **one** node process (Bash tool call: 13
 matching entries / 11 launcher processes → 4 entries / 2 launchers).
-**What drops is the node launches, not the Git Bash ones** — the members stay one
-shell each by design (no extra wrapper shell), so the per-Git-Bash pool cost is
+**What drops is the node launches, not the shells** — the members stay one
+shell each by design (no extra wrapper shell), so the cost of the shells is
 unchanged; only the launcher's own process count falls.
 
-- **Matchers are disjoint** — `Bash`, `PowerShell`, `Read|Grep`, the Edit/Write
+- **Matchers are disjoint** — `Bash`, `Read|Grep`, the Edit/Write
   family, the atlassian MCP matcher. Two matching blocks would re-multiply the
   launches, so `run-hook-with-bash.test.mjs` asserts pairwise disjointness over
   the literal tools they name (mirroring the parity gate's OVERLAP probe). The
@@ -860,14 +856,15 @@ own hooks keep their entries.
   and `bash-guard-chain-table-held.test.mjs` run a table of every way a guard can end
   against one entry of its own, read as Claude Code and as Codex; run all three.
 
-**SLO: p95 < 1 s per hook.** Claude Code runs matching *entries* concurrently, so
+**SLO: p95 < 1 s per hook.** (Historical figures: every time in this paragraph was
+measured on a host that is no longer supported.) Claude Code runs matching *entries* concurrently, so
 the stack's cost is roughly the slowest matching entry, not their sum — but a
 `--chain` entry runs its own members serially, so that entry's p95 is their sum
-(measured 2026-08-22: the 10-member Bash chain 2.1 s p95, the 5-member PowerShell
-chain 1.3 s, both `warn:slo`, both far inside their 60 s bound). Measured on
+(measured 2026-08-22: the 10-member Bash chain 2.1 s p95, `warn:slo`, far
+inside its 60 s bound). Measured on
 OVERLORD8 (2026-08-21, 5–7 runs each, serial): the ledger hooks sit at ~60 ms and
 the graphify `hook-guard` binaries at ~150–220 ms, but everything that spawns a
-shell is **dominated by Windows process-start and therefore by whatever else the
+shell is **dominated by process start and therefore by whatever else the
 box is doing** — the heaviest guards (`block-backend-tier.sh`,
 `orchestrator-inline-guard.sh`, `auto-arm-on-*`) and
 the tree-scanning SessionStart injectors (`inject-initiative.sh`,
@@ -905,9 +902,7 @@ Reproduce the counts with
 `.claude/settings.json` for the counts.
 
 The bench spawns hooks through `run-hook-with-bash.js`'s `resolveBash()`, the
-same resolver the wired hooks use: on Windows a bare `bash` can be the WSL
-launcher or a 0-byte WindowsApps alias, which would time a different shell than
-the session actually runs — or hang.
+same resolver the wired hooks use, so it times the shell the session runs.
 
 **Re-benchmark** (report-only, exits 0 — warn-only, not a gate):
 
@@ -1009,12 +1004,9 @@ command carries either superseded launcher, and the hostile-PATH case below.
 `.codex/hooks.json` does not reference `run-node.sh`, so the Codex lane needed
 no twin change.
 
-`sh` rather than `bash` because the hook-interpreter rule banned the bare `bash` token from
-this inventory over Windows PATH roulette (the WSL stub, the 0-byte Store
-alias, the "Select an app to open 'bash'" modal). `sh` is not that class:
-Claude Code already runs the whole hook command through `sh -c`, so `sh` is
-exactly as resolvable as the command line carrying it, and there is no
-System32 `sh.exe` decoy.
+`sh` rather than `bash`: Claude Code already runs the whole hook command
+through `sh -c`, so `sh` is exactly as resolvable as the command line carrying
+it.
 
 **`command -p sh`, not a bare `sh`.** The first cut of this fix wired a bare
 `sh`, and that traded one silent failure for another. Replacing the `.`
@@ -1133,20 +1125,11 @@ narrative, denied `release` as a merge without review. Guards:
 - **The script word is relative or `/`-rooted — never a drive letter, `\` or
   `'`.** On POSIX, `C:\x\…` or `C:/x/…` would be checked as one
   path but run as a cwd-relative file of that literal name, so any such
-  spelling falls through, as does a drive-letter payload `cwd`. Windows Git
-  Bash therefore always gets a prompt for this shape, like the
-  `impacted-suites.sh` exception below.
-- **Windows Git Bash drive-letter paths.** The three
+  spelling falls through, as does a drive-letter payload `cwd`.
+- **One reader for the other paths.** The three
   non-executed path positions (the `HANDOVER_DIR` value, the `--sweep` dir, the
-  doc) go through ONE helper (`ql_abs_path`) accepting `/x`, `/c/x` and `C:/x`
-  (`C:\x` when quoted — an unquoted backslash is eaten by bash before the path
-  is seen, so it never qualifies). Every containment comparison first
-  normalises BOTH sides to `/<lower-case drive>/…`, so `C:/x`, `c:/x` and
-  `/c/x` are equal and a drive spelling cannot dodge containment (a mixed
-  spelling of two different directories still falls through). Drive-relative
-  `C:x`, slash-form UNC (`//host/share`) and a `/`-prefixed path carrying a
-  backslash are not accepted.
-  Linux-only tested — the cases simulate the spelling; Git Bash itself was not run.
+  doc) go through ONE helper (`ql_abs_path`). A `//host/share` path and a
+  `/`-prefixed path carrying a backslash are not accepted.
 
 **Third exception — `/pr-check` step 3.6's `impacted-suites.sh` literals:**
 `bash <path> <40hex>..<40hex>` and
@@ -1165,7 +1148,7 @@ Out-of-Place Publication and so parked the worker. Guards:
   resolve at a worktree root of the `HIMMEL_REPO` checkout. A backslash, a
   single quote, a drive letter or any CR refuses it. On POSIX, `C:\x\…` or
   `C:/x/…` would be checked as one path but run as a cwd-relative file of that
-  literal name. So Windows Git Bash always gets a prompt.
+  literal name.
 - **The bytes are the anchor's** (the `/pr-check` step 0 precedent). The file is
   regular, not a symlink. It hashes unfiltered to the same blob as both the
   anchor's working-tree copy and `refs/heads/main`'s, and the anchor is on
@@ -1681,19 +1664,10 @@ critic round (decisions 804 to 806).
   or `<path> is missing (<O-id>)`. When core-check has the mirror but no spec
   reader, it prints `no spec reader` and never `BYPASS`, so the gate fails
   closed.
-- **What refuses it.** `gen-briefs.py` writes no brief, `brief-lint.sh`
-  refuses the brief, and `next-dispatchable.sh` lists
-  the key as a `DESIGN` row. One exception: `brief-lint.sh` passes a relaunch
-  of a doc that has run (or of a `-RESUME.md` successor whose one predecessor
-  has run) when an open PR on its own GitHub origin names the key, and logs a
-  `relaunch-exempt` row; a read that fails refuses. Prepublish `check`,
-  `worker-pr-open.sh` (on create) and Check 23 of `ready-check.sh` refuse too:
-  the first two through `scripts/lib/core-spec-gate.sh`, Check 23 through
-  `scripts/lib/core-spec-lines.sh`. A direct `gh pr create` is not gated
-  there; Check 23 still refuses the merge. Prepublish and PR open read
-  the core list of the default branch, never the branch's own; Check 23 reads the
-  list of the checkout it runs from. The docs-only exception above does not apply
-  here, because these callers pass no docs-only flag.
+- **What refuses it.** `gen-briefs.py` writes no brief, and
+  `next-dispatchable.sh` lists the key as a `DESIGN` row. The start of a
+  worker, the pull request and `ready-check.sh` no longer ask. Check 23 of
+  `ready-check.sh` wants a ticket key in the title and nothing more.
 - **Recording a reviewed spec.** The chief runs
   `jira release operator spec-review <release> --keys <K> --spec <spec> --plan <plan> --verdict <critic file>`.
   A CLEAN round is recorded in the critic file and the row only, never in the
@@ -1951,7 +1925,7 @@ Before the verb match, quotes are dropped, backslash escapes are undone
 `$"…"` is read as `"…"`. An escaped or quoted spelling therefore matches the
 word the shell runs. Direct-exec mode fails closed on input it cannot read:
 empty or non-JSON stdin, a non-object, a missing `tool_name`, or a
-Bash/PowerShell payload whose command is missing or not a string.
+Bash payload whose command is missing or not a string.
 
 **Common-dir owner.** The TARGETS above resolve to the repo a
 git command is AIMED at — for a write run from a LINKED worktree's own cwd
@@ -2125,7 +2099,7 @@ treating it as a mode-flip would be a pure false positive.
 
 ### `block-edit-live-settings.sh` — live-settings write guard
 
-Fires on Edit/Write/MultiEdit/NotebookEdit, plus a textual Bash/PowerShell
+Fires on Edit/Write/MultiEdit/NotebookEdit, plus a textual Bash
 arm (below). Denies a write to a LIVE settings file — basename
 `settings.json` or `settings.local.json` with an immediate `.claude` parent —
 when EITHER it sits under `$HOME/.claude/` (the operator's user-scope live
@@ -2201,7 +2175,7 @@ over-denies the `PYTHONPATH=...` example in GNU's manual on purpose. A text
 decoder cannot close this class; the structural upgrade would
 deny live-settings writes by effect, not by command text.
 
-**The Bash/PowerShell arm is textual and blunt.** It does not parse commands. It fires when the
+**The Bash arm is textual and blunt.** It does not parse commands. It fires when the
 command text names `settings.json`/`settings.local.json` (rule 1, any verb)
 or names a `.claude` directory together with a copy/extract/checkout-shaped
 verb (`cp`/`mv`/`install`/`rsync`/`ln`/`dd`/`tee`/`truncate`/`tar`/`gtar`/`bsdtar`/
@@ -2218,8 +2192,7 @@ against only the shell SEGMENT containing the verb (split on `;`, `&`, `|`,
 `#`, mirroring how a shell itself separates commands), not the whole
 command text, so a chained or commented trailing token cannot spoof the
 mode check and an unrelated later `git` cannot turn a plain
-`checkout.md` read into a match. That single-segment check is the
-PowerShell arm's; the Bash arm judges EVERY segment holding a
+`checkout.md` read into a match. The arm judges EVERY segment holding a
 tar/unzip/`checkout`/`restore` word, each by that word's own first argument
 (tar case-insensitively), from the shared tokenizer below — so a harmless
 first segment can no longer vouch for a later extraction. It then denies when the
@@ -2326,9 +2299,7 @@ covers any metacharacter without listing it, and a verb inside a word
 (`add`, `scp`) does not match. Quotes and backslashes are deleted from the
 command text first, because the shell drops them inside a word (`c\p`,
 `c""p` and `settings.js\on` spell what they name). A line continuation
-(backslash-newline) is removed as a pair. The PowerShell arm deletes quotes
-and backticks instead (backtick-newline as a pair), and folds `\` to `/`.
-Then `//` and `/./` are collapsed to `/`. A linked worktree's own absolute
+(backslash-newline) is removed as a pair. Then `//` and `/./` are collapsed to `/`. A linked worktree's own absolute
 root, with its trailing `/`, is blanked out before the primary-root match, so
 a nested worktree can write its own settings.
 
@@ -2343,8 +2314,7 @@ worktree-settings mention; any `..` beside a worktree-settings mention
 (`cp ../notes.txt .claude/settings.json`); any `$'` beside a `settings` or
 `claude` substring, even for the worktree's own copy; a heredoc whose
 text names `settings.json` in any command but such a saved note or commit message;
-a PowerShell read of the file piped or redirected onward (the Bash arm
-allows the read-only chains above); and a worktree's own
+and a worktree's own
 `tar -x -C .claude` extraction — tar's `-C` flag shares its
 spelling with the `cd`/`git -C` directory-move signal, which cannot tell
 tar's self-targeting `-C .claude` apart from an unrelated cwd shift.
@@ -2388,8 +2358,7 @@ does not name the file or its directory in a form above:
   only write-verb operands and redirect targets are scanned for symlink
   resolution;
 - an absolute path into a second clone of the repo, other than this
-  session's own primary checkout;
-- a POSIX-mount spelling (`/c/Users/…`) of a Windows drive root.
+  session's own primary checkout.
 
 Bypass:
 `EDIT_LIVE_SETTINGS_OK=1` (launching shell only, same convention as
@@ -2397,7 +2366,7 @@ Bypass:
 
 ### `block-read-secrets.sh` — pre-read guard
 
-Fires on Bash/PowerShell/Read/Grep. Refuses any tool call that would
+Fires on Bash/Read/Grep. Refuses any tool call that would
 print or grep the contents of a secret file (`.env`, `.env.*`,
 `.envrc`, `id_rsa`, `id_ed25519`, `*.pem`, `*.key`, `*.p12`, `*.pfx`,
 `credentials.json`, `secrets.y[a]ml`, the API-credit account files
@@ -2533,8 +2502,7 @@ only ever matched whole shell words, so `grep --file=.env` and `grep -f.env`
 as its pattern source — matched no secret glob and were allowed: a false
 negative. `glued_opt_secret()` now splits a glued token at its first `=` or
 `:` (or past a bundled short `f`) and scans the value half, in both the
-outer clause and the recursed `bash -c` body; PowerShell's
-`-Param:.env` glue is covered by the `:` split.
+outer clause and the recursed `bash -c` body.
 
 The glued scan sits outside the positional exemption above, so a glued value
 is never exempt — including `--regexp=.env` (whose separate-token form,
@@ -2559,22 +2527,12 @@ re-scanned: `eval 'cat .env'` is allowed, as it was before.
 
 ### `block-destructive-commands.sh` — deterministic destructive-command floor
 
-Fires on Bash/PowerShell. Shared floor with the Codex lane — ports the
+Fires on Bash. Shared floor with the Codex lane — ports the
 command classes of the retired parity fence — blocking catastrophic/
 shared-machine/irreversible shapes at COMMAND POSITION regardless of
-tool-permission config: recursive `rm` / Windows `del`/`erase`/`rd`/`rmdir`,
-disk/boot mutation (`format`/`diskpart`/`bcdedit`/`mkfs`), disk wipe
-(`cipher /w`), scheduled-task mutation recognized by CAPABILITY rather than by
-spelling (`schtasks` mutating verbs, the PowerShell
-ScheduledTasks module's write cmdlets — `Register-`/`Unregister-`/`Set-`/
-`Start-`/`Stop-`/`Disable-`/`Enable-ScheduledTask` — and the
-`Schedule.Service` COM object, while the read-only diagnostics `schtasks
-/query` + help/no-verb forms, `Get-ScheduledTask`, `Get-ScheduledTaskInfo`,
-`Export-ScheduledTask` and the in-memory builder cmdlets
-`New-ScheduledTask`/`-Trigger`/`-Action` stay allowed),
-process termination (`taskkill`/`Stop-Process`/
-`pskill`/`kill -9`), system shutdown/reboot/logoff, Windows registry
-mutation, permission mutation (`icacls`/`takeown`), `git push --force`/`-f`,
+tool-permission config: recursive `rm`,
+disk mutation (`mkfs`), process termination (`kill -9`), system
+shutdown, `git push --force`/`-f`,
 `git reset --hard`, `git clean -f`, `git filter-branch`, and remote-exec
 pipes (`curl`/`wget … | sh`). `git push --force-with-lease` is branch-aware:
 refused when it targets main/master/the resolved default
@@ -2632,9 +2590,9 @@ The lease carve-out survives an unrelated `-c key=value` (`core.pager`,
 `user.name`); `-C`, a `-c` touching `remote.*`/`url.*`/`push.*`/`branch.*`/
 `include*`/`core.worktree`/`core.bare`, or a malformed `-c` turn it off.
 Recognizes a bounded set of launcher wrappers
-(`sudo`, `env`, `cmd /c`, `powershell`/`pwsh -c`) and an executable-path
-prefix, so a wrapped or path-qualified form (`/usr/bin/env rm -rf /`,
-`C:\…\format.exe`) is refused like the bare name. Command position also
+(`sudo`, `env`) and an executable-path
+prefix, so a wrapped or path-qualified form (`/usr/bin/env rm -rf /`)
+is refused like the bare name. Command position also
 covers the exec-style wrappers `exec`, `timeout`, `nohup`,
 `nice`, `time` and `xargs` (with their flags), to the compound keywords
 (`do`, `then`, `else`, `elif`, `if`, `while`, `until`, `!`, `{`, `(`, a
@@ -2690,7 +2648,7 @@ only write-time can.
 Scope is deliberately narrow — at or below `scripts/hooks/`, ending in `.sh`
 (the `case` glob matches a nested subdirectory too, not just a direct child) —
 so it stays cheap enough to run on every write. The path test folds `\` to `/`
-first — so a Windows-style spelling such as `scripts\hooks\x.sh` is still caught — and
+first — so the spelling `scripts\hooks\x.sh` is still caught — and
 stats the raw path first, falling back to the folded one, so a filename that
 legitimately contains a backslash is never rewritten.
 
@@ -2716,7 +2674,7 @@ controls including a healthy-corpus sweep of every `scripts/hooks/*.sh`).
 
 ### `block-git-stash.sh` — shared-`refs/stash` guard
 
-Fires on Bash/PowerShell. Every worktree of a checkout shares ONE `refs/stash`,
+Fires on Bash. Every worktree of a checkout shares ONE `refs/stash`,
 so a stash mutation in one session acts on entries a PARALLEL session owns —
 measured twice in a single worker (2026-08-12): a `git stash drop` destroyed
 another chain's entry, recovered only because it had been tagged. Refuses the
@@ -2762,7 +2720,7 @@ still a miss. Other verbs
 starts, so `timeout` ends the launcher and returns, and `bun`, which cannot react to the
 signal while it computes, runs on for hours. A
 must-run chain member in `run-hook-with-bash.js`: a starved run denies. Fails
-CLOSED on missing `jq` or malformed JSON. PowerShell is unguarded.
+CLOSED on missing `jq` or malformed JSON.
 Bypass: `QMD_UNBOUNDED_OK=1` (launching shell).
 
 Before a worker or preflight depends on qmd retrieval, run `bash scripts/lib/qmd-key-probe.sh`; exit 0 means the embedding call worked, 1 that the server started without `QMD_OPENAI_API_KEY` (restart it with the key), 2 that the probe could not tell. `QMD_MCP_URL` (default `http://localhost:8181/mcp`) names the server and `QMD_KEY_PROBE_TIMEOUT` (default 90 seconds) bounds the call. Spec: `scripts/lib/test-qmd-key-probe.sh`.
@@ -3366,33 +3324,30 @@ canonical fence is always available and is the remedy.
 
 ### `block-rogue-claude-schedule.sh` — raw scheduler-arm guard
 
-Fires on Bash/PowerShell. Refuses a tool call that registers an OS scheduler
+Fires on Bash. Refuses a tool call that registers an OS scheduler
 job which launches claude **without** routing through the sanctioned scheduled-launch
 tools (`pipeline-cadence.sh`, `schedule-resume.sh`). Blocks
-when the command BOTH (a) registers a job — `schtasks /create`,
-`Register-ScheduledTask`/`Register-ScheduledJob`, a `crontab` write, or
+when the command BOTH (a) registers a job — a `crontab` write or
 `at <timespec>` — AND (b)
-launches the claude executable (`claude.exe`/`.cmd`, a `/claude` or
-`\claude` binary path, or a bare `claude "<prompt>"`). Bypass:
+launches the claude executable (a `/claude` binary path, or a bare
+`claude "<prompt>"`). Bypass:
 `ROGUE_SCHEDULE_OK=1`.
 
-Why: a hand-rolled `schtasks /create … /tr <bat>` whose `.bat` is just
-`"claude.exe" "load <handover> …"` (no `cd /d`, no Start In) fires with the
-scheduler's default cwd `C:\Windows\System32`, so the relaunch runs OUTSIDE the
-repo — a stray `~/.claude/projects/C--Windows-System32` project gets registered,
+Why: cron starts a job in the home folder, so without a `cd`
+the relaunch runs OUTSIDE the repo — a stray project gets registered,
 `block-edit-on-main` can't find `.git`, relative handover paths break, and the
 autonomous run is wasted. For a one-off later run, have the session schedule a
 T3 Code task instead.
 
 **Known limitation (accepted):** only catches a rogue scheduled launch that writes the
-launcher AND registers it in ONE tool call (the System32-cwd incident shape). A
-split across two calls — write the `.bat` in call 1, `schtasks /create
-/tr that.bat` in call 2 — carries no `claude` token on the register call and
+launcher AND registers it in ONE tool call. A
+split across two calls — write the script in call 1, register it with
+`crontab` in call 2 — carries no `claude` token on the register call and
 is not caught. Targets the accidental shape, not a determined bypass.
 
 ### `block-chokepoint-env-prefix.sh` — sanctioned-script env-prefix guard
 
-Fires on Bash/PowerShell. Denies a per-call env-prefixed invocation of a
+Fires on Bash. Denies a per-call env-prefixed invocation of a
 REGISTERED sanctioned script (`scripts/chokepoints.json` — one registry,
 one reader) when the assignment names one of THAT script's own
 registered seam variables (test seams / opt-ins, e.g.
@@ -3483,7 +3438,7 @@ above and must never be modeled, even though the recursed substring alone
 would otherwise look like plain balanced parens (CodeRabbit, PR #643 @
 5ce5bbed). Known residual (accepted, unchanged posture):
 deliberately case-varied paths/vars, a path assembled from
-shell variables, PowerShell-native `$env:` syntax, `sudo`/`xargs`/`find
+shell variables, `sudo`/`xargs`/`find
 -exec` wrappers, and string reconstruction deeper than the bounded
 `eval`/`bash -c` recursion. Bypass: `ENV_PREFIX_GUARD_OK=1` (launching
 shell, session-sticky).
@@ -4016,7 +3971,7 @@ OPEN on a missing `jq`, an unparseable payload or a non-Bash tool. Bypass:
 
 ### `block-docker-privesc.sh` — root-equivalent container guard
 
-Fires on Bash/PowerShell. Membership in the `docker` group is
+Fires on Bash. Membership in the `docker` group is
 root-equivalent: an agent in it can start a container as root and bind-mount
 any host path writable, bypassing file permissions, `block-read-secrets`,
 AND `block-edit-on-main` (the motivating case wrote `/etc` as root via
@@ -4025,8 +3980,7 @@ AND `block-edit-on-main` (the motivating case wrote `/etc` as root via
 
 - **Secret-bearing bind-mount — any mode (`:ro` or `:rw`):** `/`, `/etc`,
   `/root`, the docker socket, `$HOME` itself, `$HOME` dotdirs
-  (`.ssh .aws .gnupg .kube .docker .config`), and the Windows home tree
-  `C:\Users\<user>`. `/home` is NOT a blanket prefix — `$HOME/Documents/proj`
+  (`.ssh .aws .gnupg .kube .docker .config`). `/home` is NOT a blanket prefix — `$HOME/Documents/proj`
   is allowed.
 - **System-integrity bind-mount — writable only:** `/usr /bin /sbin /lib
   /lib64 /boot /var /sys /proc /dev` (read-only mounts leak no secret;
@@ -4038,7 +3992,7 @@ AND `block-edit-on-main` (the motivating case wrote `/etc` as root via
   `--device` of a host block device, `--volumes-from`.
 
 Host paths are normalised first (expand `~`/`$HOME`; `$PWD`/relative →
-project-local/allowed; Windows `\`→`/` with drive-colon-aware `-v` splitting;
+project-local/allowed;
 collapse `/./`, `/../`, `//`, trailing `/`). Bypass: `DOCKER_PRIVESC_OK=1`.
 Accepted limitations (header): `docker exec` into an already-privileged
 container, `--volumes-from` re-mounts, env-substituted paths it cannot
@@ -4053,7 +4007,7 @@ its normal rules.
 
 ### `block-merged-pr-commit.sh` — merged-PR branch commit guard
 
-Fires on Bash/PowerShell. Blocks a `git commit` whose target branch has an
+Fires on Bash. Blocks a `git commit` whose target branch has an
 already-MERGED pull request on the forge. The signal is
 `forge_pr_has_merged <branch>` from `scripts/lib/branch-shipped.sh` (via
 `forge.sh`), which calls `gh pr list --state merged --head <branch>` and
@@ -4078,7 +4032,7 @@ Paired artifact: `scripts/lib/branch-shipped.sh` (predicate).
 
 ### `block-unresolved-cr-merge.sh` — CodeRabbit merge-remark gate
 
-Fires on Bash/PowerShell. Blocks a `gh pr merge` while the target PR has
+Fires on Bash. Blocks a `gh pr merge` while the target PR has
 unresolved CodeRabbit review threads or an undisposed outside-diff body
 finding; CodeRabbit's verdict on the head SHA is a NOTE, never a block
 (best effort) — structural enforcement of
@@ -4517,6 +4471,19 @@ to 600 s from the start and ends the adapter's process group. It prints one line
 The list holds no marker and adds nothing to the critic ledger. A held lock is
 waited for, up to 9 minutes; then the review reads `busy`.
 
+**On a finished pull request.** The last step of the station pulse runs
+`node scripts/cr/coderabbit-green.mjs`. It gives each of our own open, green,
+non-draft pull requests one look per finished version, guard changes first, until
+the included reviews are used up or five minutes have passed. A push that only
+joins main is no new version. Critical, major and minor points stand in a file
+under `<git-common-dir>/cr-coderabbit-points/`; one message with only our own
+words names it to the T3 thread that opened the pull request. When no open thread
+owns it, that message is one line in the chief's inbox, which wakes nobody; without that inbox file it
+looks at nothing and the alert says so. The look is no check,
+holds nothing back, and is neither reader nor judge. When changes waited and no look ended for a day, the Status page shows
+the alert `coderabbit-look`; the next good pass ends it. Without the command, or
+in another repository, the step does nothing.
+
 **The count.** The adapter writes its own file,
 `<git-common-dir>/cr-coderabbit-reviews.jsonl`: one row when it starts, one when it
 ends, with the head and either the findings by rank and line or the reason it did
@@ -4643,6 +4610,13 @@ keeps the full guard-corpus replay (`proofs-nightly.yml`).
   or no check-run exists at the sha.
 - **Tag cuts** need a run at the exact tip, green,
   before `cut-tag.sh`.
+- **A release asks once more.** The first step of `release.yml` (`scripts/release/full-run-green.sh`)
+  goes on only when the newest full run of main at the tagged commit is finished and green, however
+  the tag was set. When the job stopped there, nothing was published:
+  - The run was red for a reason that is not the code, or is still going: start its failed part again
+    or wait, then `gh run rerun <release run> --failed`.
+  - The commit has no run, or its run is red because of the code: delete the tag, get a green run
+    on main (repair it first) and cut the tag there with `cut-tag.sh`.
 
 ### CI-green merge gate
 
@@ -4721,22 +4695,22 @@ Paired artifacts: `scripts/lib/ci-green-gate.sh` (predicate),
 
 ### `block-lesson-enforcement-writes.sh` — lesson-loop write-fence
 
-Fires on `Edit|Write|MultiEdit|NotebookEdit|Bash|PowerShell`, but only when
+Fires on `Edit|Write|MultiEdit|NotebookEdit|Bash`, but only when
 `HIMMEL_LESSON_LOOP=1` is set — the self-evolving lessons→tickets/draft-PR
 loop is PROPOSE-ONLY, and this hook is the delivery surface that
 structurally denies it enforcement-path writes: the agent file-tool surface
 (`Edit`/`Write`/`MultiEdit`/`NotebookEdit` `file_path`/`notebook_path`,
-exhaustive — the exact path is always in hand) plus the Bash/PowerShell
+exhaustive — the exact path is always in hand) plus the Bash
 `command` surface, which as of **round 4 inverted from a
 deny-list of write-shaped verbs to an allow-list of proven readers** —
 rounds 1–3b kept enumerating one more write shape per adversarial review round
-(glued redirects, attached `-t`, PowerShell aliases) with no sign of
+(glued redirects, attached `-t`) with no sign of
 convergence, so round 4 flips the default: a closed set of command-position
 verbs PROVEN read-only (`cat`/`grep`/`ls`/`diff`/`wc`/`sed` without `-i`/
 `find` without `-delete`/`-exec`/git read-verbs/script-executing
-interpreters/PowerShell readers like `Get-Content`/`Select-String`/...) is
+interpreters/...) is
 exempt from operand checking; every OTHER verb — `ln`, `truncate`, `mkdir`,
-any PowerShell writer or its built-in alias, or a tool this fence has never
+or a tool this fence has never
 heard of — has every operand scanned as a write-target candidate, so new
 write shapes no longer need individual enumeration. Two mechanisms sit
 outside the verb check: redirect targets (`>`/`>>`/glued forms/`dd`'s
@@ -4749,8 +4723,8 @@ proven read-only, so its source operand is a candidate too now (use
 `cat`/`grep` to inspect an enforcement file instead of `cp`-ing it out).
 **Round 5 closed four finite gaps in the round-4 model:**
 (1) the interpreters are no longer unconditionally exempt — an inline-eval
-flag (node/bun/deno `-e`/`--eval`, python `-c`, bash/sh `-c`, pwsh
-`-Command`/`-c`/`-EncodedCommand`) makes the interpreter NOT exempt, and
+flag (node/bun/deno `-e`/`--eval`, python `-c`, bash/sh `-c`)
+makes the interpreter NOT exempt, and
 the clause's raw text is scanned for an enforcement-path signal instead
 (`python -c "open('scripts/hooks/x.sh','w')"` now denies; `python -c
 "print(1)"` still allows; executing a script FILE — `bash
@@ -5193,7 +5167,7 @@ push, PR or fetch can publish whatever the lane can read, including in a URL.
 
 ### `block-worker-write-fence.sh` — dispatched-worker write fence
 
-Fires on `Bash|PowerShell|mcp__.*`. Keyed on `HIMMEL_WORKER=1`, the
+Fires on `Bash|mcp__.*`. Keyed on `HIMMEL_WORKER=1`, the
 lane-agnostic marker a dispatched worker's child env carries; a headed
 operator session sets no marker and exits 0 on the first check, before the
 `jq` check. It began as the deterministic classifier substitute for a
@@ -5201,7 +5175,7 @@ third-party offload lane (push, `gh`, network and `mcp__*` arms keyed on that
 lane's `ANTHROPIC_BASE_URL`). That lane and its arms are removed and the file was renamed from its lane-specific name. Two
 command-text fences remain, for EVERY dispatched worker:
 
-- **Pin-dir class:** a Bash/PowerShell command whose text names
+- **Pin-dir class:** a Bash command whose text names
   the hook-integrity pin directory is denied, so a worker cannot forge a pin to
   match a tampered guard.
 - **Anchor-tamper class:** a command that repoints
@@ -5242,7 +5216,7 @@ checkout workers branch from having pulled the merge.
 > ensure`/`install` runs for that item — flips a drifted `false` back to
 > `true`, additive-only. Re-executing #1992's settings-chain steps was
 > explicitly rejected: it would double-invoke this hook, drop its `mcp__.*`
-> arm (settings-chain entries are `Bash`/`PowerShell`-only), and a `--chain`
+> arm (settings-chain entries are `Bash`-only), and a `--chain`
 > member cannot carry `--fail-closed-when`.
 
 ### `block-worker-askuserquestion.sh` — question-window deny for workers and T3 child threads
@@ -5679,11 +5653,10 @@ fail-closed convention, with a two-grade failure policy:
 - **Watchdog malfunction** (python3 missing/crashed/hung, unwritable
   state dir) → exit 1: non-blocking, but stderr SURFACES to the user. A
   broken watchdog must be seen, not whisper into a discarded stream.
-  The hang armor (the Windows Store python stub was observed wedging
-  live, and a hung PreToolUse hook hangs the whole session) is
-  three-layered: GNU `timeout -k 5 10` around every python call (the
-  wedged stub IGNORES SIGTERM — plain `timeout` waited forever),
-  python stdout redirected to a FILE instead of `$(...)` (the stub's
+  The hang armor (a hung PreToolUse hook hangs the whole session) is
+  three-layered: GNU `timeout -k 5 10` around every python call (a
+  wedged python can ignore SIGTERM, and plain `timeout` then waits forever),
+  python stdout redirected to a FILE instead of `$(...)` (an
   orphan child inherits the pipe handle and keeps `$()` waiting on EOF
   even after the kill), and a bounded `read -t 5` for the stdin
   payload.
@@ -5807,13 +5780,9 @@ separate hook-integrity-authorized cleanup.
 
 The probe is bounded on **both** paths. Where **GNU coreutils** `timeout`
 exists it bounds the guard; otherwise the hook runs a foreground poll loop
-rather than an unbounded call. The GNU part is load-bearing on Windows:
-`command -v timeout` also matches `C:\Windows\System32\timeout.exe`, which is a
-*sleep*, not a command runner — invoking it GNU-style fails instantly, and the
-hook would read that as the guard's own rc 1 and print a MISCONFIGURED
-advisory blaming the operator's env vars while never checking the index.
+rather than an unbounded call.
 `qmd-cadence.sh`'s liveness probe sidesteps the question entirely: it runs
-under `qmd_bounded`, which needs no `timeout` binary. The distinction is not academic: the
+under `qmd_bounded`, which needs no `timeout` binary. The bound matters: the
 SessionStart entry's own timeout bounds the hang by killing the hook *process*,
 and the hook prints nothing until the guard returns — so an unbounded fallback
 meant a hung qmd took the warning down with it and the session heard silence on
@@ -6143,14 +6112,10 @@ nor `PASSWD`). A job's environment is now built in three layers:
 
 1. **Allowlist base** — named system/interpreter variables and nothing else: the
    POSIX set (`SHELL`, `TERM`, `LOGNAME`, `USER`, `HOSTNAME`, `LANG`, the `LC_*`
-   locale set, `TZ`, the `XDG_*` base dirs), `BUN_INSTALL`, the `MSYS*` names and
-   the version-manager namespaces (`NVM_*`, `FNM_*`, `VOLTA_HOME`, `ASDF_*`). The
-   list still carries the Windows set (`SYSTEMROOT`, `WINDIR`, `COMSPEC`,
-   `PATHEXT`, `APPDATA`, the `PROGRAMFILES` roots …), left over from the dropped
-   platform; removing it is a code change, not a docs one. The list was
-   enumerated empirically on Windows Git-Bash — every interpreter and every
-   queued end-side hook re-run under a narrowed `env -i` — with the
-   cross-platform names justified in the list itself. Every
+   locale set, `TZ`, the `XDG_*` base dirs), `BUN_INSTALL` and
+   the version-manager namespaces (`NVM_*`, `FNM_*`, `VOLTA_HOME`, `ASDF_*`).
+   The list was found by re-running every interpreter and every
+   queued end-side hook under a narrowed `env -i`. Every
    name is spelled out: there are **no prefix wildcards**, because a prefix
    inside an allowlist is a denylist by another name (`^XDG_` would also admit
    `XDG_MQTT_PASS`). The list is `ENV_SYSTEM` in `scripts/hooks/stop-queue.mjs`.
@@ -6379,8 +6344,7 @@ so this is the second warn-only surface for when the step is OFF, not a structur
 backstop. The whole detection body runs **full-body detached** (the
 same `__himmel_detached` re-exec pattern as `refresh-where-are-we-on-end.sh`):
 the parent parks the SessionEnd payload in a temp file and returns in ~0.1s,
-so in practice it no longer loses the teardown race ("Hook cancelled") — even
-the gate-off path previously cost ~1.7s of process spawns on Windows Git Bash.
+so in practice it no longer loses the teardown race ("Hook cancelled").
 Nudge surface: the Telegram send path when configured (`TELEGRAM_BOT_TOKEN` +
 `TELEGRAM_CHAT_ID`, or the `JIRA_NUDGE_RELAY_CMD` override) — the only
 operator-reaching channel for an unattended session; the stdout print survives
@@ -6681,21 +6645,17 @@ works), with no rtk flag to quiet it. Do not "resolve" it by re-running
 
 Not a Claude PreToolUse hook — runs from the pre-commit framework at
 `git push` time. Blocks pushes when the diff vs main touches any
-cross-platform-sensitive path (`*.sh`, `*.bash`, `*.zsh`, PowerShell files,
-`*.psm1`, `*.psd1`, `*.cmd`, `*.bat`, anything under `scripts/`, or
-`**/bin/*`) and no `Platforms tested:` line is present in a commit
+cross-platform-sensitive path (`*.sh`, `*.bash`, `*.zsh`, anything under
+`scripts/`, or `**/bin/*`) and no `Platforms tested:` line is present in a commit
 body OR the open PR description.
 
-The line must name at least one recognised token (case-insensitive):
-`linux`, `windows`, `macos`, `mac`, `darwin`, `ubuntu`, `debian`,
-`fedora`, `arch`, `wsl`, `posix`, `gitbash`, `git-bash`, `powershell`,
-`pwsh`. Empty (`Platforms tested:`) and unrecognised
+The line must name at least one recognised token (case-insensitive), for
+example `linux`, `macos`, `ubuntu` or `posix`. Empty (`Platforms tested:`) and unrecognised
 (`Platforms tested: yes`) values do NOT satisfy the gate.
 
 Self-attestation only — the hook does not verify the claim, but the
 gate forces the operator to think about Linux-vs-macOS before
-push, which is where bugs like missing `shell:true`, `$Args` collision,
-BOM mojibake, and `python` vs `python3` keep slipping through CR.
+push, which is where bugs like `python` vs `python3` keep slipping through CR.
 Bypass: `PLATFORMS_TESTED_OK=1 git push ...` or include
 `[skip platforms-check]` in any commit message in the push range.
 
@@ -6799,10 +6759,6 @@ Read from the himmel clone's `.env` by the `session` surface
 (via `scripts/lib/load-dotenv.sh`); the `advise` surface also reads `.env` at
 `/pr-check` call time. A value exported in the launching shell or set in
 `~/.claude/settings.json "env" {}` overrides `.env`.
-
-**Bash-only.** There is no PowerShell execution path for
-these two surfaces: `/pr-check` is a Claude slash command running in Bash,
-and the SessionStart hook is wired via Bash.
 
 Smoke tests: `scripts/lib/test-doc-freshness.sh`,
 `scripts/hooks/test-inject-doc-freshness.sh`.
@@ -6961,7 +6917,7 @@ must also assign `HOME` from a `mktemp`-derived value in the same file (a litera
 allowlist in `scripts/test-uninstall-real-home-callers.sh` (today
 `scripts/himmelctl/bin.js` and the remedy text in `scripts/uninstall.sh`, a reason
 each). "Sets the var to 1" covers `VAR=1`, quoted or numeric JS keys/values
-(`'VAR': 1`, `VAR: '1'`) and PowerShell `$env:VAR = 1`, and only exactly `1` (not
+(`'VAR': 1`, `VAR: '1'`), and only exactly `1` (not
 `10` / `1x` / `1.5`). "Traced back to one" follows `HOME` through transitive simple
 `NAME=value` assignments (`td=$(mktemp -d)`, `ctl="$td/home"`, `HOME="$ctl"`), and a
 value carrying a `${x:-...}`-style expansion outside a `$(...)` is never scratch.
@@ -7486,7 +7442,7 @@ ref resolve to attacker-chosen history:
 
 | Trigger | Scope | Verdict | Bypass |
 |---|---|---|---|
-| A `Bash`/`PowerShell` command matching either (i) a keyword/substring hit — `refs/remotes/`, `remotes/origin/`, `symbolic-ref`, `remote set-head`, `remote set-url`, `remote add`, `remote remove`, `remote rm`, `remote rename`, `update-ref`, `insteadOf`, `remote.origin.url` — anywhere in the (lowercased) command text, or (ii) a command-position `git [global-flags] (fetch\|push\|pull)` shape carrying an explicit refspec whose **destination** writes remote-tracking space — `refs/remotes/…`, or an `<a>/<b>` shorthand whose `<a>` is a real remote/tracking namespace in this repo — regardless of which remote is named, and including via `git -C <dir>` | A native dispatched worker (`HIMMEL_WORKER=1`); a headed operator session never reaches `worker_lane` and is unaffected | Deny, rc=2 | `HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1` set in the **launching** shell (same bypass var as the pin-dir class — one escape hatch covers both hook-integrity fences; it is honoured only inside a linked worktree of the session's recorded repo and audited, so the primary checkout keeps both fences on) |
+| A `Bash` command matching either (i) a keyword/substring hit — `refs/remotes/`, `remotes/origin/`, `symbolic-ref`, `remote set-head`, `remote set-url`, `remote add`, `remote remove`, `remote rm`, `remote rename`, `update-ref`, `insteadOf`, `remote.origin.url` — anywhere in the (lowercased) command text, or (ii) a command-position `git [global-flags] (fetch\|push\|pull)` shape carrying an explicit refspec whose **destination** writes remote-tracking space — `refs/remotes/…`, or an `<a>/<b>` shorthand whose `<a>` is a real remote/tracking namespace in this repo — regardless of which remote is named, and including via `git -C <dir>` | A native dispatched worker (`HIMMEL_WORKER=1`); a headed operator session never reaches `worker_lane` and is unaffected | Deny, rc=2 | `HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1` set in the **launching** shell (same bypass var as the pin-dir class — one escape hatch covers both hook-integrity fences; it is honoured only inside a linked worktree of the session's recorded repo and audited, so the primary checkout keeps both fences on) |
 
 **Class (ii) gates on the destination, not on the remote.** It originally
 matched an enumeration of local-path remote spellings, and that axis was

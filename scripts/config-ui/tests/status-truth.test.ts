@@ -13,7 +13,7 @@ import { startServer } from "../server";
 import { newAsks } from "../public/status-notes.js";
 import { liveRows, operatorItems, plainNeed } from "../status-asks";
 import type { DbFacts } from "../status-db";
-import { awaitingApprovalOf, ciOf, parseMainCiRuns, parsePrs, readGithub, readMainCiRuns } from "../status-github";
+import { awaitingApprovalOf, ciOf, parseMainCiRuns, parsePrs, readGithub, readMainCiRuns, readPrChecks, parsePrChecks } from "../status-github";
 import { prBucket } from "../public/status.js";
 import { buildStatus, type Facts, type Issue } from "../status-model";
 import type { Src, SrcId, StatusModel } from "../status-types";
@@ -371,6 +371,27 @@ test("readMainCiRuns reads active ci.yml runs on main including workflow_dispatc
   expect("runs" in res && res.runs.map((r) => [r.id, r.status, r.event])).toEqual([[910, "in_progress", "workflow_dispatch"], [908, "completed", "schedule"]]);
   expect(readFileSync(join(dir, "run-args"), "utf8")).toStartWith("run list --repo o/n --workflow ci.yml --branch main --limit 20 --json databaseId,");
   expect(await readMainCiRuns({ GH_CMD: join(dir, "none") }, "o/n")).toEqual({ absent: "the gh program is not on this machine" });
+});
+
+test("the checks of pull requests are counted per push: ended ones only, from the longest workflow of each, and no number below ten", async () => {
+  const at = (min: number) => new Date(NOW - 7_200_000 + min * 60_000).toISOString();
+  const run = (headSha: string, minutes: number, over: object = {}) => ({ headSha, status: "completed", conclusion: "success", startedAt: at(0), updatedAt: at(minutes), workflowName: "Pull request", ...over });
+  const rows = [
+    ...Array.from({ length: 8 }, (_, i) => [run(`p${i}`, i + 1), run(`p${i}`, 0.3, { workflowName: "Short" })]).flat(),
+    run("bad", 20, { conclusion: "failure" }), run("bad", 1), run("late", 30, { conclusion: "timed_out" }),
+    run("going", 90, { status: "in_progress", conclusion: "" }), run("newer", 1, { conclusion: "cancelled" }), run("newer", 1),
+    run("p1", 90, { conclusion: "skipped" }), run("p2", 90, { conclusion: "failure", workflowName: "codeowner-review-gate" }),
+  ];
+  const ten = { pushes: 10, failed: 2, minutes: 5, within: 20 };
+  expect(parsePrChecks(JSON.stringify(rows), 500)).toEqual(ten);
+  expect(parsePrChecks(JSON.stringify([...rows, run("cut", 1)]), rows.length + 1)).toEqual(ten);
+  expect(parsePrChecks(JSON.stringify(rows.filter((r) => r.headSha !== "late")), 500)).toBeNull();
+  const dir = scratch(), gh = join(dir, "gh");
+  writeFileSync(join(dir, "rows"), JSON.stringify(rows));
+  writeFileSync(gh, `#!/bin/sh\necho "$@" > '${join(dir, "args")}'\ncat '${join(dir, "rows")}'\n`, { mode: 0o755 });
+  expect(await readPrChecks({ PATH: process.env.PATH, GH_CMD: gh }, "o/n", NOW)).toEqual(ten);
+  expect(readFileSync(join(dir, "args"), "utf8")).toStartWith(`run list --repo o/n --event pull_request --created <=${new Date(NOW - 3_600_000).toISOString().slice(0, 19)}Z --limit 500 `);
+  expect(await readPrChecks({ GH_CMD: join(dir, "none") }, "o/n", NOW)).toBeNull();
 });
 
 test("approval-only checks classify from real gh pr list fields without timeouts or non-FAILURE conclusions, and per-role verdicts stay independent on one head", () => {

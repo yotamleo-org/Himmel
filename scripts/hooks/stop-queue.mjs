@@ -119,7 +119,7 @@ export function entryKey(name, payload) {
 }
 
 const ENV_PREFIXES = /^(HIMMEL_|CLAUDE_|WHERE_ARE_WE_|JIRA_NUDGE_|DETACH_)/;
-const ENV_ALWAYS = ['PATH', 'Path', 'HOME', 'USERPROFILE', 'TMPDIR', 'TEMP', 'TMP'];
+const ENV_ALWAYS = ['PATH', 'HOME', 'TMPDIR', 'TEMP', 'TMP'];
 
 const ENV_SYSTEM = new Set([
   'SHELL',
@@ -502,7 +502,6 @@ function runJob(entry, jobTimeoutMs) {
         env: jobEnv(entry.env || {}),
         stdio: ['pipe', 'ignore', 'pipe'],
         ...SPAWN_OWN_GROUP,
-        windowsHide: true,
       });
     } catch (e) {
       resolve({ error: e, status: null, signal: null, stderr: '', timedOut: false, reapFailed: '' });
@@ -687,7 +686,6 @@ function ensureWorker(dir, selfPath) {
   if (workerIsLive(dir)) return false;
   const child = spawn(process.execPath, [selfPath, 'work'], {
     detached: true,
-    windowsHide: true,
     stdio: 'ignore',
     cwd: process.cwd(),
     env: process.env,
@@ -780,7 +778,6 @@ export function main(argv, selfPath) {
       try {
         const fb = spawn(resolveArgv0(parsed.command[0]), parsed.command.slice(1), {
           detached: true,
-          windowsHide: true,
           stdio: ['pipe', 'ignore', 'ignore'],
           env: { ...process.env, HIMMEL_DETACH_INLINE: '1' },
         });

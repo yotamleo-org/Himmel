@@ -62,7 +62,7 @@ run_hook() {
     payload=$(printf '{"transcript_path":"%s","cwd":"%s","session_id":"t","reason":"other","hook_event_name":"%s"}' \
         "$sb/transcript.jsonl" "${3:-$sb/proj}" "${2:-SessionEnd}")
     printf '%s' "$payload" | \
-        env OSTYPE="linux-gnu" OS="" HOME="$sb/home" \
+        env HOME="$sb/home" \
             LUNA_VAULT_PATH="$sb/vault" OBSIDIAN_API_KEY="" CLAUDE_PROJECT_DIR="${RUN_PROJECT:-$sb/proj}" \
         bash "$HOOK"
     echo "$?"
@@ -272,7 +272,7 @@ else
 fi
 SB="$(make_sandbox)"
 payload=$(printf '{"transcript_path":"%s","cwd":"%s","session_id":"t","reason":"other"}' "$SB/transcript.jsonl" "$SB/proj")
-RC="$(printf '%s' "$payload" | env -u LUNA_VAULT_PATH -u USERPROFILE OSTYPE="linux-gnu" OS="" HOME="$SB/home" OBSIDIAN_API_KEY="" CLAUDE_PROJECT_DIR="$SB/proj" bash "$HOOK"; echo $?)"
+RC="$(printf '%s' "$payload" | env -u LUNA_VAULT_PATH HOME="$SB/home" OBSIDIAN_API_KEY="" CLAUDE_PROJECT_DIR="$SB/proj" bash "$HOOK"; echo $?)"
 if [ ! -d "$SB/home/Documents/luna/sessions" ]; then
     pass "F7: no configured luna vault -> hook skips, no phantom vault created"
 else
@@ -282,7 +282,7 @@ rm -rf "$SB"
 SB="$(make_sandbox)"
 mkdir -p "$SB/home/Documents/luna/.obsidian"
 payload=$(printf '{"transcript_path":"%s","cwd":"%s","session_id":"t","reason":"other"}' "$SB/transcript.jsonl" "$SB/proj")
-RC="$(printf '%s' "$payload" | env -u LUNA_VAULT_PATH -u USERPROFILE OSTYPE="linux-gnu" OS="" HOME="$SB/home" OBSIDIAN_API_KEY="" CLAUDE_PROJECT_DIR="$SB/proj" bash "$HOOK"; echo $?)"
+RC="$(printf '%s' "$payload" | env -u LUNA_VAULT_PATH HOME="$SB/home" OBSIDIAN_API_KEY="" CLAUDE_PROJECT_DIR="$SB/proj" bash "$HOOK"; echo $?)"
 if [ -n "$(find "$SB/home/Documents/luna/sessions" -type f -name '*.md' 2>/dev/null | head -1)" ]; then
     pass "default vault root resolves to \$HOME/Documents/luna (real vault)"
 else
@@ -295,7 +295,7 @@ mkdir -p "$SB/proj/.claude" "$SB/cfgvault" "$SB/envvault" "$SB/home/.claude"
 printf '{"vaults":{"cfg":"%s"}}\n' "$SB/cfgvault" > "$SB/home/.claude/luna-vaults.json"
 printf '{"vault_path":"%s"}\n' "$SB/cfgvault" > "$SB/proj/.claude/end-session-wiki.json"
 payload=$(printf '{"transcript_path":"%s","cwd":"%s","session_id":"t","reason":"other"}' "$SB/transcript.jsonl" "$SB/proj")
-printf '%s' "$payload" | env OSTYPE="linux-gnu" OS="" HOME="$SB/home" LUNA_VAULT_PATH="$SB/envvault" OBSIDIAN_API_KEY="" CLAUDE_PROJECT_DIR="$SB/proj" bash "$HOOK"
+printf '%s' "$payload" | env HOME="$SB/home" LUNA_VAULT_PATH="$SB/envvault" OBSIDIAN_API_KEY="" CLAUDE_PROJECT_DIR="$SB/proj" bash "$HOOK"
 if [ -n "$(find "$SB/cfgvault/sessions" -type f -name '*.md' 2>/dev/null | head -1)" ]; then
     pass "config.vault_path wins over LUNA_VAULT_PATH env"
 else
@@ -313,7 +313,7 @@ mkdir -p "$SB/proj/.claude" "$SB/home/.claude"
 printf '{"vaults":{"mine":"~/myvault"}}\n' > "$SB/home/.claude/luna-vaults.json"
 printf '{"vault_path":"~/myvault"}\n' > "$SB/proj/.claude/end-session-wiki.json"
 payload=$(printf '{"transcript_path":"%s","cwd":"%s","session_id":"t","reason":"other"}' "$SB/transcript.jsonl" "$SB/proj")
-printf '%s' "$payload" | env -u LUNA_VAULT_PATH OSTYPE="linux-gnu" OS="" HOME="$SB/home" OBSIDIAN_API_KEY="" CLAUDE_PROJECT_DIR="$SB/proj" bash "$HOOK"
+printf '%s' "$payload" | env -u LUNA_VAULT_PATH HOME="$SB/home" OBSIDIAN_API_KEY="" CLAUDE_PROJECT_DIR="$SB/proj" bash "$HOOK"
 if [ -n "$(find "$SB/home/myvault/sessions" -type f -name '*.md' 2>/dev/null | head -1)" ]; then
     pass "config.vault_path leading ~/ expands to \$HOME/myvault"
 else
@@ -361,7 +361,7 @@ run_hook_curlshim() {
     payload=$(printf '{"transcript_path":"%s","cwd":"%s","session_id":"t","reason":"other"}' \
         "$sb/transcript.jsonl" "$sb/proj")
     printf '%s' "$payload" | \
-        env OSTYPE="linux-gnu" OS="" HOME="$sb/home" PATH="$sb/shim:$PATH" \
+        env HOME="$sb/home" PATH="$sb/shim:$PATH" \
             LUNA_VAULT_PATH="$sb/vault" OBSIDIAN_API_KEY="dummy-key" CLAUDE_PROJECT_DIR="$sb/proj" \
         bash "$HOOK"
     echo "$?"
@@ -408,7 +408,7 @@ SB="$(make_sandbox)"
 mkdir -p "$SB/proj/.claude" "$SB/home/Documents/medic/.obsidian"
 printf '%s\n' '{"vault":"medic"}' > "$SB/proj/.claude/end-session-wiki.json"
 payload=$(printf '{"transcript_path":"%s","cwd":"%s","session_id":"t","reason":"other"}' "$SB/transcript.jsonl" "$SB/proj")
-printf '%s' "$payload" | env -u LUNA_VAULT_PATH -u USERPROFILE OSTYPE="linux-gnu" OS="" HOME="$SB/home" OBSIDIAN_API_KEY="" CLAUDE_PROJECT_DIR="$SB/proj" bash "$HOOK"
+printf '%s' "$payload" | env -u LUNA_VAULT_PATH HOME="$SB/home" OBSIDIAN_API_KEY="" CLAUDE_PROJECT_DIR="$SB/proj" bash "$HOOK"
 if [ -n "$(find "$SB/home/Documents/medic/sessions" -type f -name '*.md' 2>/dev/null | head -1)" ]; then
     pass "vault NAME routes to ~/Documents/medic via convention"
 else
@@ -420,7 +420,7 @@ SB="$(make_sandbox)"
 mkdir -p "$SB/proj/.claude" "$SB/home"
 printf '%s\n' '{"vault":"../evil"}' > "$SB/proj/.claude/end-session-wiki.json"
 payload=$(printf '{"transcript_path":"%s","cwd":"%s","session_id":"t","reason":"other"}' "$SB/transcript.jsonl" "$SB/proj")
-RC="$(printf '%s' "$payload" | env -u LUNA_VAULT_PATH -u USERPROFILE OSTYPE="linux-gnu" OS="" HOME="$SB/home" OBSIDIAN_API_KEY="" CLAUDE_PROJECT_DIR="$SB/proj" bash "$HOOK"; echo $?)"
+RC="$(printf '%s' "$payload" | env -u LUNA_VAULT_PATH HOME="$SB/home" OBSIDIAN_API_KEY="" CLAUDE_PROJECT_DIR="$SB/proj" bash "$HOOK"; echo $?)"
 if [ "$RC" = "0" ]; then pass "invalid vault name still exits 0"; else fail "invalid vault name exit was $RC, expected 0"; fi
 if [ -z "$(find "$SB/home" -type f -name '*.md' 2>/dev/null | head -1)" ]; then
     pass "invalid vault name wrote no note anywhere"
@@ -473,7 +473,7 @@ rm -rf "$SB"
 SB="$(make_sandbox)"
 MARK="$SB/marker.txt"
 payload=$(printf '{"transcript_path":"%s","cwd":"%s","session_id":"t","reason":"other"}' "$SB/transcript.jsonl" "$SB/proj")
-printf '%s' "$payload" | env OSTYPE="linux-gnu" OS="" HOME="$SB/home" LUNA_VAULT_PATH="$SB/vault" OBSIDIAN_API_KEY="" CLAUDE_PROJECT_DIR="$SB/proj" \
+printf '%s' "$payload" | env HOME="$SB/home" LUNA_VAULT_PATH="$SB/vault" OBSIDIAN_API_KEY="" CLAUDE_PROJECT_DIR="$SB/proj" \
     STUB_MODE="success" CRYSTALLIZE_MARKER="$MARK" CRYSTALLIZE_PID_DIR="$SB/pids" bash "$HOOK"
 i=0; while [ ! -s "$MARK" ] && [ "$i" -lt 30 ]; do sleep 0.1; i=$((i + 1)); done
 if [ -s "$MARK" ]; then pass "crystallizer spawned for a non-husk note"; else fail "crystallizer was not spawned"; fi
@@ -484,7 +484,7 @@ mkdir -p "$SB/proj/.claude"
 MARK="$SB/marker.txt"
 printf '%s\n' '{"enabled":true,"crystallize":false}' > "$SB/proj/.claude/end-session-wiki.json"
 payload=$(printf '{"transcript_path":"%s","cwd":"%s","session_id":"t","reason":"other"}' "$SB/transcript.jsonl" "$SB/proj")
-printf '%s' "$payload" | env OSTYPE="linux-gnu" OS="" HOME="$SB/home" LUNA_VAULT_PATH="$SB/vault" OBSIDIAN_API_KEY="" CLAUDE_PROJECT_DIR="$SB/proj" \
+printf '%s' "$payload" | env HOME="$SB/home" LUNA_VAULT_PATH="$SB/vault" OBSIDIAN_API_KEY="" CLAUDE_PROJECT_DIR="$SB/proj" \
     STUB_MODE="success" CRYSTALLIZE_MARKER="$MARK" CRYSTALLIZE_PID_DIR="$SB/pids" bash "$HOOK"
 sleep 0.5
 if [ ! -s "$MARK" ]; then pass "crystallize:false suppresses the spawn"; else fail "crystallize:false still spawned the crystallizer"; fi
@@ -501,7 +501,7 @@ lane_sandbox() {
 lane_run() {
     local payload
     payload=$(printf '{"transcript_path":"%s","cwd":"%s","session_id":"t","reason":"other"}' "$SB/transcript.jsonl" "$SB/proj")
-    printf '%s' "$payload" | env "$@" OSTYPE="linux-gnu" OS="" HOME="$SB/home" \
+    printf '%s' "$payload" | env "$@" HOME="$SB/home" \
         LUNA_VAULT_PATH="$SB/vault" OBSIDIAN_API_KEY="" CLAUDE_PROJECT_DIR="$SB/proj" \
         CRYSTALLIZE_PID_DIR="$SB/pids" STUB_MODE="success" \
         CRYSTALLIZE_MARKER="$MARK" bash "$HOOK"
@@ -570,6 +570,7 @@ ESW_SCRIPTS="$(cd "$(dirname "$HOOK")/.." && pwd)"
 mkdir -p "$SB/tree/hooks" "$SB/tree/luna"
 cp "$HOOK" "$SB/tree/hooks/"
 cp -R "$ESW_SCRIPTS/lib" "$SB/tree/lib"
+cp -R "$ESW_SCRIPTS/guardrails" "$SB/tree/guardrails"
 rm -f "$SB/tree/lib/llm-backend.sh"
 cp "$ESW_SCRIPTS/luna/crystallize-note.sh" "$SB/tree/luna/"
 HOOK="$SB/tree/hooks/end-session-wiki.sh" lane_run HIMMEL_API_LANE=on HIMMEL_API_ACCOUNT=A CRYSTALLIZE_CLAUDE_BIN="$STUB"
@@ -630,7 +631,7 @@ SB="$(make_sandbox)"
 mkdir -p "$SB/proj/.claude" "$SB/home"
 printf '%s\n' '{"enabled":true,"crystallize_rules":"~/missing-rules.md"}' > "$SB/proj/.claude/end-session-wiki.json"
 payload=$(printf '{"transcript_path":"%s","cwd":"%s","session_id":"t","reason":"other"}' "$SB/transcript.jsonl" "$SB/proj")
-printf '%s' "$payload" | env OSTYPE="linux-gnu" OS="" HOME="$SB/home" \
+printf '%s' "$payload" | env HOME="$SB/home" \
     LUNA_VAULT_PATH="$SB/vault" OBSIDIAN_API_KEY="" CLAUDE_PROJECT_DIR="$SB/proj" \
     STUB_MODE="noop" CRYSTALLIZE_PID_DIR="$SB/pids" bash "$HOOK"
 LOG11="$(log_path_for "$SB/home" "$SB/proj")"
@@ -652,7 +653,7 @@ printf 'HOOK_RULES_MARKER\n' > "$SB/home/rules-marker.md"
 printf '%s\n' '{"enabled":true,"crystallize_rules":"~/rules-marker.md"}' > "$SB/proj/.claude/end-session-wiki.json"
 ENVD12="$SB/envdump.txt"; ARGVD12="$SB/argv.txt"
 payload=$(printf '{"transcript_path":"%s","cwd":"%s","session_id":"t","reason":"other"}' "$SB/transcript.jsonl" "$SB/proj")
-printf '%s' "$payload" | env OSTYPE="linux-gnu" OS="" HOME="$SB/home" \
+printf '%s' "$payload" | env HOME="$SB/home" \
     LUNA_VAULT_PATH="$SB/vault" OBSIDIAN_API_KEY="" CLAUDE_PROJECT_DIR="$SB/proj" \
     STUB_MODE="success" CRYSTALLIZE_ENV_DUMP="$ENVD12" CRYSTALLIZE_ARGV_DUMP="$ARGVD12" \
     CRYSTALLIZE_PID_DIR="$SB/pids" bash "$HOOK"
@@ -674,7 +675,7 @@ mkdir -p "$SB/proj/.claude"
 printf '%s\n' '{"enabled":true,"crystallize_model":"cfg-pin-model"}' > "$SB/proj/.claude/end-session-wiki.json"
 ARGVD13="$SB/argv.txt"
 payload=$(printf '{"transcript_path":"%s","cwd":"%s","session_id":"t","reason":"other"}' "$SB/transcript.jsonl" "$SB/proj")
-printf '%s' "$payload" | env -u CRYSTALLIZE_MODEL OSTYPE="linux-gnu" OS="" HOME="$SB/home" \
+printf '%s' "$payload" | env -u CRYSTALLIZE_MODEL HOME="$SB/home" \
     LUNA_VAULT_PATH="$SB/vault" OBSIDIAN_API_KEY="" CLAUDE_PROJECT_DIR="$SB/proj" \
     STUB_MODE="success" CRYSTALLIZE_ARGV_DUMP="$ARGVD13" \
     CRYSTALLIZE_PID_DIR="$SB/pids" bash "$HOOK"
@@ -690,7 +691,7 @@ mkdir -p "$SB/proj/.claude"
 printf '%s\n' '{"enabled":true,"crystallize_model":"cfg-pin-model"}' > "$SB/proj/.claude/end-session-wiki.json"
 ARGVD13="$SB/argv.txt"
 payload=$(printf '{"transcript_path":"%s","cwd":"%s","session_id":"t","reason":"other"}' "$SB/transcript.jsonl" "$SB/proj")
-printf '%s' "$payload" | env CRYSTALLIZE_MODEL="env-switch-model" OSTYPE="linux-gnu" OS="" HOME="$SB/home" \
+printf '%s' "$payload" | env CRYSTALLIZE_MODEL="env-switch-model" HOME="$SB/home" \
     LUNA_VAULT_PATH="$SB/vault" OBSIDIAN_API_KEY="" CLAUDE_PROJECT_DIR="$SB/proj" \
     STUB_MODE="success" CRYSTALLIZE_ARGV_DUMP="$ARGVD13" \
     CRYSTALLIZE_PID_DIR="$SB/pids" bash "$HOOK"
@@ -838,7 +839,7 @@ GITSTUB
 chmod +x "$GIT_STUB_DIR/git"
 payload=$(printf '{"transcript_path":"%s","cwd":"%s","session_id":"sigtest","reason":"other"}' "$SB/transcript.jsonl" "$SB/proj")
 printf '%s' "$payload" > "$SB/payload.json"
-env OSTYPE="linux-gnu" OS="" HOME="$SB/home" \
+env HOME="$SB/home" \
     LUNA_VAULT_PATH="$SB/vault" CLAUDE_PROJECT_DIR="$SB/proj" GIT_MARKER_FILE="$GIT_MARKER" \
     PATH="$GIT_STUB_DIR:$PATH" \
     setsid bash "$HOOK" < "$SB/payload.json" &
@@ -931,7 +932,7 @@ GITSTUB
 chmod +x "$GIT_STUB_DIR/git"
 payload=$(printf '{"transcript_path":"%s","cwd":"%s","session_id":"f1test","reason":"other"}' "$SB/transcript.jsonl" "$SB/proj")
 printf '%s' "$payload" > "$SB/payload.json"
-env OSTYPE="linux-gnu" OS="" HOME="$SB/home" \
+env HOME="$SB/home" \
     LUNA_VAULT_PATH="$SB/vault" CLAUDE_PROJECT_DIR="$SB/proj" GIT_MARKER_FILE="$GIT_MARKER" \
     PATH="$GIT_STUB_DIR:$PATH" \
     setsid bash "$HOOK" < "$SB/payload.json" &
@@ -950,7 +951,7 @@ else
     wait "$HOOK_PID" 2>/dev/null
     payload2=$(printf '{"transcript_path":"%s","cwd":"%s","session_id":"f1test","reason":"other"}' "$SB/transcript.jsonl" "$SB/proj")
     printf '%s' "$payload2" | \
-        env OSTYPE="linux-gnu" OS="" HOME="$SB/home" \
+        env HOME="$SB/home" \
             LUNA_VAULT_PATH="$SB/vault" OBSIDIAN_API_KEY="" CLAUDE_PROJECT_DIR="$SB/proj" \
         bash "$HOOK" >/dev/null
     NOTE_COUNT24="$(find "$SB/vault/sessions" -type f -name '*.md' 2>/dev/null | wc -l | tr -d ' ')"
@@ -982,7 +983,7 @@ CLAIM_DIR26="$SB/home/.claude/logs/end-session-wiki/captured"
 mkdir -p "$CLAIM_DIR26/$SLUG26"
 payload26=$(printf '{"transcript_path":"%s","cwd":"%s","session_id":"codex1test","reason":"other"}' "$SB/transcript.jsonl" "$SB/proj")
 printf '%s' "$payload26" | \
-    env OSTYPE="linux-gnu" OS="" HOME="$SB/home" \
+    env HOME="$SB/home" \
         LUNA_VAULT_PATH="$SB/vault" OBSIDIAN_API_KEY="" CLAUDE_PROJECT_DIR="$SB/proj" \
     bash "$HOOK" >/dev/null
 if [ -d "$CLAIM_DIR26/$SLUG26" ]; then
@@ -1001,7 +1002,7 @@ mkdir -p "$CLAIM_DIR27"
 : > "$CLAIM_DIR27/$SLUG27"
 payload27=$(printf '{"transcript_path":"%s","cwd":"%s","session_id":"codex2test","reason":"other"}' "$SB/transcript.jsonl" "$SB/proj")
 printf '%s' "$payload27" | \
-    env OSTYPE="linux-gnu" OS="" HOME="$SB/home" \
+    env HOME="$SB/home" \
         LUNA_VAULT_PATH="$SB/vault" OBSIDIAN_API_KEY="" CLAUDE_PROJECT_DIR="$SB/proj" \
     bash "$HOOK" >/dev/null
 NOTE_COUNT27="$(find "$SB/vault/sessions" -type f -name '*.md' 2>/dev/null | wc -l | tr -d ' ')"
@@ -1117,17 +1118,21 @@ printf 'o1\n' > "$SB/proj/old.txt"
     printf '{"timestamp":"2026-06-17T00:01:00Z","type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","name":"Edit","input":{"file_path":"%s/a.txt","old_string":"a0","new_string":"a1"}}]}}\n' "$SB/proj"
     printf '{"timestamp":"2026-06-17T00:02:00Z","type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","name":"Write","input":{"file_path":"%s/b.txt","content":"b1"}},{"type":"tool_use","name":"Read","input":{"file_path":"%s/old.txt"}}]}}\n' "$SB/proj" "$SB/proj"
     printf '{"timestamp":"2026-06-17T00:03:00Z","type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","name":"Edit","input":{"file_path":"%s/a.txt","old_string":"a1","new_string":"a1"}},{"type":"text","text":"Committed both files."}]}}\n' "$SB/proj"
+    printf '{"timestamp":"2026-06-17T00:02:30Z","type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","name":"Write","input":{"file_path":"%s/listed/blood-test.md","content":"x"}},{"type":"tool_use","name":"Edit","input":{"file_path":"%s/marked/deep/diagnosis.md"}}]}}\n' "$SB" "$SB"
 } > "$SB/transcript.jsonl"
+mkdir -p "$SB/listed" "$SB/marked/deep" "$SB/home/.config/claude-glm"
+: > "$SB/marked/.salus"
+printf '%s\n' "$SB/listed" > "$SB/home/.config/claude-glm/phi-roots"
 run_hook "$SB" >/dev/null
 NOTE="$(find "$SB/vault" -name '*.md' -print)"
 FILES_SEC="$([ -f "$NOTE" ] && note_section "$NOTE" "Files Touched")"
-if [ -f "$NOTE" ] && printf '%s\n' "$FILES_SEC" | grep -Fxq -- "- \`a.txt\`" &&
-    printf '%s\n' "$FILES_SEC" | grep -Fxq -- "- \`b.txt\`" &&
-    printf '%s\n' "$FILES_SEC" | grep -Fq -- "- commit \`" &&
-    printf '%s\n' "$FILES_SEC" | grep -Fq -- "\`feat: the session commit ![x](http://example.invalid/p.png)\`" &&
-    ! printf '%s\n' "$FILES_SEC" | grep -Eq 'unrelated|old\.txt|before the session|side only' &&
+if [ -f "$NOTE" ] && grep -Fxq -- "- \`a.txt\`" <<< "$FILES_SEC" &&
+    grep -Fxq -- "- \`b.txt\`" <<< "$FILES_SEC" &&
+    grep -Fq -- "- commit \`" <<< "$FILES_SEC" &&
+    grep -Fq -- "\`feat: the session commit ![x](http://example.invalid/p.png)\`" <<< "$FILES_SEC" &&
+    ! grep -Eq 'unrelated|old\.txt|before the session|side only' <<< "$FILES_SEC" && ! grep -Eq 'blood-test|diagnosis' "$NOTE" &&
     grep -Fxq 'files_touched: 2' "$NOTE"; then
-    pass "Files Touched lists the two edited files and the session commit, not the unrelated dirty files"
+    pass "Files Touched lists the two edited files and the session commit, not the unrelated dirty files or files in private health folders"
 else
     fail "Files Touched wrong (got: $FILES_SEC)"
 fi
@@ -1182,6 +1187,83 @@ else
     fail "Codex or Antigravity parser lost the final turn"
 fi
 
+left_out_sandbox() {
+    SB="$(make_repo_sandbox)"
+    mkdir -p "$SB/listed dir" "$SB/proj/marked/deep" "$SB/home/.config/claude-glm"
+    : > "$SB/proj/marked/.salus"
+    mkdir -p "$SB/proj/two words"
+    : > "$SB/proj/two words/.salus"
+    printf 'x\n' > "$SB/proj/two words/namesix.md"
+    printf '%s\n' "$SB/listed dir" > "$SB/home/.config/claude-glm/phi-roots"
+    printf 'x\n' > "$SB/proj/marked/deep/nameone.md"
+    (cd "$SB/proj" && git add marked "two words" && git -c user.name=t -c user.email=t@example.invalid commit -q -m "add") || return 1
+    printf 'y\n' > "$SB/proj/marked/deep/nameone.md"
+    printf 'y\n' > "$SB/proj/two words/namesix.md"
+    printf 'u1\n' > "$SB/proj/unrelated.txt"
+}
+left_out_transcript() {
+    local agent="$1" text
+    text="$(printf 'All done.\nI read %s/listed dir/namefour.md too.\nSee "marked/deep/namefive.md".\nAnd two words/nameseven.md as well.\nAnd %s/proj/two words.\nThe rest is in docs/plan.md.' "$SB" "$SB")"
+    set -- "cat $SB/proj/marked/deep/nameone.md" "cp '$SB/listed dir/nametwo.md' ." \
+        "cat marked/deep/namethree.md" "git status --short"
+    case "$agent" in
+        Claude) jq -cn --arg t "$text" '
+            {timestamp:"2026-06-17T00:00:00Z",type:"user",message:{role:"user",content:"start"}},
+            ($ARGS.positional[] | {timestamp:"2026-06-17T00:00:01Z",type:"assistant",message:{role:"assistant",content:[{type:"tool_use",name:"Bash",input:{command:.}}]}}),
+            {timestamp:"2026-06-17T00:00:02Z",type:"assistant",message:{role:"assistant",content:[{type:"tool_use",name:"Edit",input:{file_path:"marked/deep/nameone.md"}},{type:"tool_use",name:"Edit",input:{file_path:"two words/namesix.md"}},{type:"tool_use",name:"Edit",input:{file_path:"unrelated.txt"}},{type:"text",text:$t}]}}' --args "$@" ;;
+        Codex) jq -cn --arg t "$text" '
+            {timestamp:"2026-06-17T00:00:00Z",type:"session_meta",payload:{id:"made-up"}},
+            ($ARGS.positional[] | {timestamp:"2026-06-17T00:00:01Z",type:"response_item",payload:{type:"function_call",name:"exec_command",arguments:({cmd:.}|tojson)}}),
+            {timestamp:"2026-06-17T00:00:02Z",type:"response_item",payload:{type:"message",role:"assistant",content:[{type:"output_text",text:$t}],phase:"final_answer"}}' --args "$@" ;;
+        Antigravity) jq -cn --arg t "$text" '
+            {created_at:"2026-06-17T00:00:00Z",type:"USER_INPUT",source:"USER_EXPLICIT",status:"DONE",step_index:0,content:"start"},
+            ($ARGS.positional[] | {created_at:"2026-06-17T00:00:01Z",type:"PLANNER_RESPONSE",source:"MODEL",status:"DONE",step_index:1,tool_calls:[{name:"run_command",args:{CommandLine:.}}]}),
+            {created_at:"2026-06-17T00:00:02Z",type:"PLANNER_RESPONSE",source:"MODEL",status:"DONE",step_index:2,content:$t}' --args "$@" ;;
+    esac > "$SB/transcript.jsonl"
+}
+for agent in Claude Codex Antigravity; do
+    left_out_sandbox || { fail "$agent: no sandbox for the left-out folders"; continue; }
+    left_out_transcript "$agent"
+    run_hook "$SB" Stop >/dev/null
+    NOTE="$(find "$SB/vault" -name '*.md' -print)"
+    if [ -f "$NOTE" ] && ! grep -Eq 'name(one|two|three|four|five|six|seven)|listed dir|two words|marked' "$NOTE"; then
+        pass "$agent: no section of the note names a left-out folder"
+    else
+        fail "$agent: the note names a left-out folder: $(grep -En 'name(one|two|three|four|five|six|seven)|listed dir|two words|marked' "$NOTE" 2>&1)"
+    fi
+    if [ -f "$NOTE" ] && note_section "$NOTE" "Files Touched" | grep -Fxq -- "- \`unrelated.txt\`" && grep -Fxq 'files_touched: 1' "$NOTE" &&
+        grep -Fxq 'git status --short' "$NOTE" && grep -Fxq '> All done.' "$NOTE" && grep -Fxq '> The rest is in docs/plan.md.' "$NOTE" &&
+        grep -Fxq "worktree: $SB/proj" "$NOTE"; then
+        pass "$agent: the other files, commands and lines stay"
+    else
+        fail "$agent: the note lost something else: $(cat "$NOTE" 2>&1)"
+    fi
+    rm -rf "$SB"
+done
+
+for folder in marked "two words"; do
+    left_out_sandbox && left_out_transcript Codex && git -C "$SB/proj" checkout -q -b fix/x
+    run_hook "$SB" Stop "$SB/proj/$folder" >/dev/null
+    NOTE="$(find "$SB/vault" -name '*.md' -print)"
+    if [ -f "$NOTE" ] && grep -Fxq 'worktree: (folder left out)' "$NOTE" && grep -Fxq "branch: (folder left out)" "$NOTE" && ! grep -Fq "proj/$folder" "$NOTE"; then
+        pass "a session inside a left-out folder ($folder) does not name it"
+    else
+        fail "a session inside a left-out folder ($folder) names it"
+    fi
+    rm -rf "$SB"
+done
+
+left_out_sandbox && left_out_transcript Codex
+rm -f "$SB/home/.config/claude-glm/phi-roots" && mkdir "$SB/home/.config/claude-glm/phi-roots"
+run_hook "$SB" Stop >/dev/null
+NOTE="$(find "$SB/vault" -name '*.md' -print)"
+if [ -f "$NOTE" ] && ! grep -Eq 'name(one|two|three|four|five)|unrelated|plan\.md' "$NOTE" && grep -Fxq 'git status --short' "$NOTE"; then
+    pass "with a list that cannot be read every path is left out"
+else
+    fail "with a list that cannot be read a path stayed in the note"
+fi
+rm -rf "$SB"
+
 check_mode() {
     local label="$1" mode="$2" list="$3" config="$4" expected="$5" at="${6:-proj}" start="${7:-proj}" sb project actual
     sb="$(make_sandbox)"
@@ -1205,6 +1287,7 @@ check_mode() {
             mkdir -p "$sb/copy"
             cp -R "$(dirname "$HOOK")" "$sb/copy/hooks"
             cp -R "$(dirname "$HOOK")/../lib" "$sb/copy/lib"
+            cp -R "$(dirname "$HOOK")/../guardrails" "$sb/copy/guardrails"
             rm "$sb/copy/lib/load-dotenv.sh"
             list='-' ;;
         confdir)

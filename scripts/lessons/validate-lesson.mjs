@@ -20,6 +20,35 @@ const ISO_UTC_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/;
 
 const nonEmpty = (v) => v !== undefined && v !== null && v !== '' && !(Array.isArray(v) && v.length === 0);
 
+function validateSourceField(source, fails) {
+  const sourceType = source && source.type;
+  const sourceRef = source && source.ref;
+  if (!nonEmpty(sourceType)) fails.push('missing required field: source.type');
+  else if (!SOURCE_TYPES.includes(sourceType)) fails.push(`invalid source.type (expected one of ${SOURCE_TYPES.join('|')}): "${sourceType}"`);
+  if (!nonEmpty(sourceRef)) fails.push('missing required field: source.ref');
+}
+
+function validateAuditBlock(rec, capture, fails) {
+  if (capture) {
+    if (Object.prototype.hasOwnProperty.call(rec, 'audit')) {
+      fails.push('audit key present in capture-time validation (--capture) — rule 4 violation (the capture path never writes audit; only the deliverable-2 auditor does)');
+    }
+  } else if (Object.prototype.hasOwnProperty.call(rec, 'audit')) {
+    const a = rec.audit;
+    if (a === null || typeof a !== 'object' || Array.isArray(a)) {
+      fails.push('malformed audit block: not an object — rule 4 (expected {audited_at, verdict, auditor})');
+    } else {
+      if (!nonEmpty(a.audited_at)) fails.push('malformed audit block: missing audited_at — rule 4');
+      else if (!ISO_UTC_RE.test(a.audited_at) || Number.isNaN(Date.parse(a.audited_at))) {
+        fails.push(`malformed audit block: invalid audited_at (expected ISO-8601 UTC): "${a.audited_at}" — rule 4`);
+      }
+      if (!nonEmpty(a.verdict)) fails.push('malformed audit block: missing verdict — rule 4');
+      else if (!AUDIT_VERDICTS.includes(a.verdict)) fails.push(`malformed audit block: invalid verdict (expected one of ${AUDIT_VERDICTS.join('|')}): "${a.verdict}" — rule 4`);
+      if (!nonEmpty(a.auditor)) fails.push('malformed audit block: missing auditor — rule 4');
+    }
+  }
+}
+
 export function validateRecord(rec, opts = {}) {
   const capture = opts.capture === true;
   const fails = [];
@@ -30,11 +59,7 @@ export function validateRecord(rec, opts = {}) {
 
   if (!nonEmpty(rec.claim)) fails.push('missing required field: claim');
 
-  const sourceType = rec.source && rec.source.type;
-  const sourceRef = rec.source && rec.source.ref;
-  if (!nonEmpty(sourceType)) fails.push('missing required field: source.type');
-  else if (!SOURCE_TYPES.includes(sourceType)) fails.push(`invalid source.type (expected one of ${SOURCE_TYPES.join('|')}): "${sourceType}"`);
-  if (!nonEmpty(sourceRef)) fails.push('missing required field: source.ref');
+  validateSourceField(rec.source, fails);
 
   if (!nonEmpty(rec.captured_at)) fails.push('missing required field: captured_at');
   else if (!ISO_UTC_RE.test(rec.captured_at) || Number.isNaN(Date.parse(rec.captured_at))) {
@@ -59,24 +84,7 @@ export function validateRecord(rec, opts = {}) {
   if (!nonEmpty(rec.status)) fails.push('missing required field: status');
   else if (!STATUSES.includes(rec.status)) fails.push(`invalid status (expected one of ${STATUSES.join('|')}): "${rec.status}"`);
 
-  if (capture) {
-    if (Object.prototype.hasOwnProperty.call(rec, 'audit')) {
-      fails.push('audit key present in capture-time validation (--capture) — rule 4 violation (the capture path never writes audit; only the deliverable-2 auditor does)');
-    }
-  } else if (Object.prototype.hasOwnProperty.call(rec, 'audit')) {
-    const a = rec.audit;
-    if (a === null || typeof a !== 'object' || Array.isArray(a)) {
-      fails.push('malformed audit block: not an object — rule 4 (expected {audited_at, verdict, auditor})');
-    } else {
-      if (!nonEmpty(a.audited_at)) fails.push('malformed audit block: missing audited_at — rule 4');
-      else if (!ISO_UTC_RE.test(a.audited_at) || Number.isNaN(Date.parse(a.audited_at))) {
-        fails.push(`malformed audit block: invalid audited_at (expected ISO-8601 UTC): "${a.audited_at}" — rule 4`);
-      }
-      if (!nonEmpty(a.verdict)) fails.push('malformed audit block: missing verdict — rule 4');
-      else if (!AUDIT_VERDICTS.includes(a.verdict)) fails.push(`malformed audit block: invalid verdict (expected one of ${AUDIT_VERDICTS.join('|')}): "${a.verdict}" — rule 4`);
-      if (!nonEmpty(a.auditor)) fails.push('malformed audit block: missing auditor — rule 4');
-    }
-  }
+  validateAuditBlock(rec, capture, fails);
 
   return fails;
 }
