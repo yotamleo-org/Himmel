@@ -57,3 +57,4 @@ jobs:
             !**/fixtures/**
             !**/testdata/**
             !scripts/evidence/drivers/**
+            !scripts/hooks/lib/phase-pin.sh
