@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "command -p sh \"${CLAUDE_PLUGIN_ROOT}/hooks/run-node.sh\" \"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook-with-bash.js\" --chain --entry-timeout-s=400 --each --himmel-scope --optional \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-docker-privesc.sh\" --himmel-scope --optional \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-infra-destroy.sh\" --himmel-scope --optional \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-graphify-egress.sh\" \"${CLAUDE_PLUGIN_ROOT}/hooks/block-agent-native-egress.sh\" --window-s=10 \"${CLAUDE_PLUGIN_ROOT}/hooks/peer-taint-gate.sh\"",
+            "command": "command -p sh \"${CLAUDE_PLUGIN_ROOT}/hooks/ask-program.sh\" PreToolUse himmel-ops-before 400 'command -p sh \"${CLAUDE_PLUGIN_ROOT}/hooks/run-node.sh\" \"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook-with-bash.js\" --chain --entry-timeout-s=400 --each --himmel-scope --optional \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-docker-privesc.sh\" --himmel-scope --optional \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-infra-destroy.sh\" --himmel-scope --optional \"$CLAUDE_PROJECT_DIR/scripts/hooks/block-graphify-egress.sh\" \"${CLAUDE_PLUGIN_ROOT}/hooks/block-agent-native-egress.sh\" --window-s=10 \"${CLAUDE_PLUGIN_ROOT}/hooks/peer-taint-gate.sh\"'",
             "timeout": 400,
             "onFailure": "block"
           }
@@ -105,7 +105,7 @@
           },
           {
             "type": "command",
-            "command": "command -p sh \"${CLAUDE_PLUGIN_ROOT}/hooks/run-node.sh\" \"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook-with-bash.js\" \"${CLAUDE_PLUGIN_ROOT}/hooks/phi-read-mark.sh\"",
+            "command": "command -p sh \"${CLAUDE_PLUGIN_ROOT}/hooks/ask-program.sh\" PostToolUse himmel-ops-after 15 'command -p sh \"${CLAUDE_PLUGIN_ROOT}/hooks/run-node.sh\" \"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook-with-bash.js\" \"${CLAUDE_PLUGIN_ROOT}/hooks/phi-read-mark.sh\"'",
             "timeout": 15
           }
         ]
