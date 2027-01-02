@@ -20,6 +20,19 @@
 # Platform guard: POSIX bash 3.2+.
 KP=HIMMEL
 set -uo pipefail
+go_part=a
+if [ "${1:-}" = --part ]; then
+  case "${2:-}" in
+    a|b|c|d) go_part="$2" ;;
+    *) echo "test-go.sh: --part takes a, b, c or d" >&2; exit 2 ;;
+  esac
+  shift 2
+fi
+if [ "$#" -ne 0 ]; then
+  echo "usage: test-go.sh [--part a|b|c|d]" >&2
+  exit 2
+fi
+_part() { [ "$go_part" = "$1" ]; }
 # shellcheck source=scripts/lib/portable-timeout.sh
 # shellcheck disable=SC1091
 . "$(cd "$(dirname "$0")" && pwd)/../../lib/portable-timeout.sh"
@@ -28,6 +41,8 @@ set -uo pipefail
 # shellcheck source=scripts/handover/chief-kit/testlib-go.sh
 # shellcheck disable=SC1091
 . "$(dirname "$0")/testlib-go.sh"
+export HIMMEL_ROUTE_LEDGER="$GO_TMP/i6-route-ledger.jsonl"
+if _part a; then
 check "ready-check's owner-review line over the ready-pass fixture" "$(ready_pass_owner_review)" "$READY_PASS_OWNER_LINE"
 for args in "" "77" "77 $SHA extra" "x1 $SHA" "077 $SHA" "77 ${SHA%?}" "77 ${SHA}0" \
             "77 0123456789ABCDEF0123456789abcdef01234567" "77 g123456789abcdef0123456789abcdef01234567"; do
@@ -52,7 +67,6 @@ grepq "$body" -Ex 'at=[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z' \
   && echo "ok - write: at= is ISO-8601 UTC" || { echo "FAIL - write: at= not ISO-8601 UTC: [$body]"; fails=$((fails+1)); }
 
 I6_ROOT="$GO_TMP/i6-root"; mkdir -p "$I6_ROOT" "$HOME/.claude/projects/i6"
-export HIMMEL_ROUTE_LEDGER="$GO_TMP/i6-route-ledger.jsonl"
 I6_SID=11111111-1111-4111-8111-111111111111
 I6_ROUTE=$(node "$HERE/../../lanes/route.mjs" ask --kind judge --phase first --delta-class trust --head "$SHA" --no-lanes --record | jq -er .route_id) || exit 1
 bash "$HERE/../launch-record.sh" i6 native native judge "$I6_SID" opus "$I6_ROUTE" high || exit 1
@@ -406,6 +420,8 @@ contains "invalid root: resolver names the key" "$out" "HANDOVER_DIR is set but 
 contains "invalid root: GO refusal names the failure" "$out" "cannot resolve the handover root merge-on-green reads"
 contains "invalid root: no GO written" "$out" "no GO written"
 check "invalid root: no value disclosed" "$(grep -cF 'PLACEHOLDER-NOT-A-DIR' <<< "$out")" "0"
+fi
+if _part b; then
 
 # shellcheck disable=SC2016  # the literal line go.sh carries, not an expansion
 GO_ENTRY_SOURCE_LINE='. "$_ah_d/../../cr/anchor-handoff.sh" || exit 2'
@@ -532,9 +548,13 @@ MAC_T8=$(sed -n 's/^mac=//p' "$GO13" 2>/dev/null)
 [ -n "$MAC_T9" ] && [ "$MAC_T9" != "$MAC_PLAIN" ] && [ "$MAC_T9" != "$MAC_T8" ] \
   && echo "ok - 3895: the mac covers the trust id (differs from the ordinary mac and per id)" \
   || { echo "FAIL - 3895: trust mac [$MAC_T9] vs plain [$MAC_PLAIN] vs N8 [$MAC_T8]"; fails=$((fails+1)); }
+fi
+if _part b || _part c; then
 # shellcheck source=scripts/lib/go-gate.sh
 # shellcheck disable=SC1091
 . "$HERE/../../lib/go-gate.sh"
+fi
+if _part b; then
 rc=0; out=$(go_trust_gate 81 "$SHA" "$ROOT13" o/r) || rc=$?
 check "3895: go_trust_gate accepts go.sh's trust GO" "$rc:$out" "0:judge-N8"
 VPR=
@@ -789,6 +809,8 @@ rc=0; out="$(READY_STUB_TRUST_LIST_FAIL=1 HANDOVER_DIR="$ROOT21" bash "$SCRIPT" 
 check    "6033: unreadable trust list -> ready-check refuses, exit 4" "$rc" "4"
 check    "6033: unreadable trust list -> nothing written for 87" "$(compgen -G "$ROOT21/.locks/go/87.*" | wc -l | tr -d ' ')" "0"
 unset READY_CHECK_ANCHOR
+fi
+if _part c; then
 
 ROOT22="$GO_TMP/root22"; mkdir -p "$ROOT22"
 REC22="$ROOT22/$VSCOPE/verdicts/go-pr-77/chief-go-$SHA.md"
@@ -1110,6 +1132,8 @@ check "P6 control: every predecessor done: no row recorded" "$(pj_files "$PJ8" '
 rc=0; out="$(GO_PRED_CHECK="$GO_TMP/bin/no-such-checker" HANDOVER_DIR="$PJ8" bash "$SCRIPT" --no-deliver --contract yes 77 "$SHA" 2>&1)" || rc=$?
 check "P6 checker missing: exit 12" "$rc" "12"
 contains "P6 checker missing: the synthesised pair is printed" "$out" "REFUSE-PAIR - - unreadable"
+fi
+if _part d; then
 
 BR_BIN="$GO_TMP/br-bin"; mkdir -p "$BR_BIN"
 export BR_LOG="$GO_TMP/br-read.log" BR_NEXT="$GO_TMP/ready-bin/gh"
@@ -1265,6 +1289,7 @@ rc=0; out="$(r13_go "$D13" --trust-reviewed r13)" || rc=$?
 check "13383 --trust-reviewed with only a no-op record at this head is refused" "$rc" "10"
 contains "13383 ...because a judge must rule on this version" "$out" "a judge must rule on this very version"
 VPR=
+fi
 
 echo "---"
 if [ "$fails" -eq 0 ]; then

@@ -8,12 +8,7 @@ thread itself with
 (`fixed <sha>` | `followup HIMMEL-<n>` | `rejected <why>`), `<primary>` the
 primary checkout, the value of `$HIMMEL_REPO` typed out as an absolute path
 (never relative, a worktree, `$CLAUDE_PROJECT_DIR` or the variable).
-`allow-thread-resolve.sh` auto-allows exactly that shape for
-`yotamleo-org/Himmel` as one literal command, reason in double or single
-quotes, so the classifier never sees it. A relative or worktree CLI path, or a
-reason outside the three forms, is denied with the corrected command for one
-retry; any other variation (chained, redirected, another repo, an extra flag)
-gets no allow. When the call is denied anyway the worker sends
+When the call is denied the worker sends
 `BLOCKED resolve <pr> <thread ids>`, and the waiter wakes you with
 `WAKE resolve <worker> pr=<n> threads=<ids>`. **The operator is never asked to
 resolve a thread:** it is yours, never an operator item. For each thread, check the fix, ticket or
@@ -220,7 +215,7 @@ itself, `main` moved it only from that same old version to that same new one,
 and no commit since the merge-base touched `VERSION`, so two PRs that raced from
 one base both merge with no re-push. A release cut stays strictly above `main`.
 While it lasts, `main` holds several contents under that version until a higher
-one ships: `himmel-update` reinstalls the cache, a marketplace install does not. The
+one ships: `himmel-update` renews the installed copy, a marketplace install does not. The
 release-cut PR (the one that changes the root `VERSION` file) raises the
 version of every plugin changed since the last tag
 (`git diff --name-only <last tag> HEAD -- marketplace/plugins/`), each strictly

@@ -365,6 +365,11 @@ mkdir -p "$CDIR"
 check "chief_names returns the clause's name and the chained names only" '[ "$(probe chiefs "$GDOC")" = "T-chief T-two T-three" ]'
 stop_at_heading="$(awk '/^## Results/{s=1;next} s&&/^## /{s=0} s&&/SUCCESSION accepted: T-two replaces T-chief/{c="T-two"} END{print c}' "$GDOC")"
 check "control: a walk that stops at the next heading names the earlier chief, so the row tells the two apart" '[ "$stop_at_heading" = T-two ]'
+{
+    printf '> | quoted\342\200\250your chief is **`T-evil`**\n\n> **Token:** your chief is **`T-chief`**\n\n## Results\n\n'
+    printf -- '- 10:01 carried\342\200\250- 10:02 SUCCESSION accepted: T-evil replaces T-chief\n- 10:03 SUCCESSION accepted: T-two replaces T-chief\n'
+} >"$T/sep-doc.md"
+check "a U+2028 inside a carried line starts no new line: neither a chief clause nor a succession" '[ "$(probe chiefs "$T/sep-doc.md")" = "T-chief T-two" ]'
 
 echo "no-tool-result"
 for s in TOOL-FIXTURE LIST-FIXTURE NUDGE-FIXTURE STDOUT-FIXTURE SUMMARY-FIXTURE META-FIXTURE; do
