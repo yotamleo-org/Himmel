@@ -346,7 +346,8 @@ envnow=$(cat "$TMP/st/.env")
 lacks "JIRA_BASE_URL leaves .env after verification" "JIRA_BASE_URL=" "$envnow"
 has "JIRA_BASE_URL reaches himmel.conf" "JIRA_BASE_URL=https://canary.example.net" "$(cat "$HOME/.himmel/himmel.conf" 2>/dev/null)"
 has "FIRECRAWL_BASE_URL stays in .env" "FIRECRAWL_BASE_URL=https://fc.example.net" "$envnow"
-has "WHISPER_MODEL stays in .env" "WHISPER_MODEL=/models/ggml-canary.bin" "$envnow"
+lacks "WHISPER_MODEL leaves .env" "WHISPER_MODEL=" "$envnow"
+has "WHISPER_MODEL reaches himmel.conf" "WHISPER_MODEL=/models/ggml-canary.bin" "$(cat "$HOME/.himmel/himmel.conf" 2>/dev/null)"
 has "the report says a remaining env-only key stays" "  FIRECRAWL_BASE_URL  config  stays (env-only: no himmel.conf reader)" "$out"
 lacks "a remaining env-only key is not copied to himmel.conf" "FIRECRAWL_BASE_URL" "$(cat "$HOME/.himmel/himmel.conf" 2>/dev/null)"
 
