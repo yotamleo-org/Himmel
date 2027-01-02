@@ -8,7 +8,7 @@
 # Removes ONLY the UNIVERSAL himmel hooks (by BASENAME) -- preserving every
 # non-himmel hook and the HIMMEL-DEV-ONLY hooks (check-cr-marker, block-backend-tier,
 # auto-arm, check-update-available, ...):
-#   PreToolUse: auto-approve-safe-bash, block-edit-on-main, block-read-secrets
+#   PreToolUse: auto-approve-safe-bash, block-destructive-commands, block-edit-on-main, block-read-secrets
 #               (drop the hook object; prune a stanza only when it becomes empty)
 #   SessionStart: inject-initiative (splice out the hook OBJECT; prune the wrapper
 #                 stanza ONLY if its hooks[] becomes empty -- never delete a

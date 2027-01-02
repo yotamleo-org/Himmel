@@ -5,6 +5,8 @@ import (
 	"strings"
 
 	"himmel/core/internal/guards"
+	"himmel/core/internal/guards/hookjson"
+	"himmel/core/internal/shell"
 )
 
 type libraries struct {
@@ -64,6 +66,28 @@ func switchNames(dir, script string) (words, repos []string) {
 		return strings.Split(list, "|")
 	}
 	return patterns("*[A-Z]*)\n                case \"$w\" in\n"), patterns(`case "$repo" in `)
+}
+
+// switchedOff says whether the user's own settings turn this check off.
+func switchedOff(input guards.Input) bool {
+	home, _ := shell.Lookup(input.Env, "HOME")
+	path := home + "/.himmel/config.json"
+	if !strings.HasPrefix(path, "/") {
+		path = input.Dir + "/" + path
+	}
+	if info, err := os.Stat(path); err != nil || !info.Mode().IsRegular() {
+		return false
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil || !strings.Contains(string(raw), `"destructive_check"`) {
+		return false
+	}
+	docs, err := hookjson.Stream(string(raw))
+	if err != nil || len(docs) != 1 {
+		return false
+	}
+	v, _ := docs[0].Path("policy", "destructive_check")
+	return v.Kind == hookjson.String && v.Text == "off"
 }
 
 func loads(dir, path string) bool {

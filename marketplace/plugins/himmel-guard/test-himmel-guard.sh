@@ -286,6 +286,31 @@ want 1 "$(runs "$adopted" Bash "$(payload_for block-docker-privesc)" block-docke
 d=block-destructive-commands
 jq -n '{hooks:{PreToolUse:[{matcher:"Bash",hooks:[{type:"command",command:"bash block-destructive-commands.sh"}]}]}}' > "$adopted/.claude/settings.json"
 want 0 "$(runs "$adopted" Bash "$(payload_for "$d")" "$d" "$guard_spec")" "project hook for Bash: $d stands down on Bash"
+
+wide="$tmp/wide" wide_user="$tmp/profile-home/.claude/settings.json"
+mkdir -p "$wide/.claude" && git init -q "$wide"
+wire="$REPO/scripts/lib/wire-pretooluse-hooks.sh"
+for form in wrapped plain; do for place in "$wide/.claude/settings.local.json" "$wide_user"; do
+    if [ "$form" = plain ]; then HIMMEL_PROVENANCE_DIR="$tmp/prov" bash "$wire" "$place" "$like" >/dev/null; else bash "$wire" --print-trio "$like" | jq '{hooks: {PreToolUse: map(.stanza)}}' > "$place"; fi || bad "fixture $form install into ${place##*/}"
+    own_start=1
+    [ "$form" = plain ] || own_start=0
+    want 1 "$(runs "$wide" Bash "$(payload_for "$d")" "$d" "$place:$like" "$guard_spec")" "14929 $form install in ${place##*/}: $d runs once beside the plugin"
+    want 0 "$(runs "$wide" Bash "$(payload_for "$d")" "$d" "$guard_spec")" "14929 $form install in ${place##*/}: the plugin is the one that steps aside"
+    mv "$like/scripts/hooks/$d.sh" "$tmp/$d.kept"
+    want 1 "$(runs "$wide" Bash "$(payload_for "$d")" "$d" "$guard_spec")" "14929 $form install in ${place##*/}, its script is gone: the plugin runs $d"
+    mv "$tmp/$d.kept" "$like/scripts/hooks/$d.sh"
+    jq -n '{permissions:{allow:["Bash(bash block-destructive-commands.sh)"]}}' > "$wide/.claude/settings.json"
+    want "$own_start" "$(runs "$wide" Bash "$(payload_for "$d")" "$d" "$place:$like")" "14929 $form install in ${place##*/}, the project only names $d: a wrapped start steps aside, a plain one does not"
+    want 1 "$(runs "$wide" Bash "$(payload_for "$d")" "$d" "$place:$like" "$guard_spec")" "14929 $form install in ${place##*/}, the project only names $d: $d still runs once"
+    rm "$wide/.claude/settings.json" "$place"
+done; done
+: > "$tmp/node" && chmod 644 "$tmp/node"
+for program in /bin/true node "$tmp/node" "$tmp/node
+/bin/bash"; do
+    bash "$wire" --print-trio "$like" --node "$program" | jq '{hooks: {PreToolUse: map(.stanza)}}' > "$wide_user"
+    want 1 "$(runs "$wide" Bash "$(payload_for "$d")" "$d" "$guard_spec")" "14929 a wrapped install whose program is no node that can start ($(printf '%q' "${program##*/}")): the plugin runs $d"
+done
+rm "$wide_user"
 hook_for() { jq -n --arg c "$1" '{hooks:{PreToolUse:[{matcher:"Bash",hooks:[{type:"command",command:$c}]}]}}' > "${2:-$adopted}/.claude/settings.json"; }
 own_says() {
     local cmd
@@ -314,6 +339,16 @@ for f in block-destructive-commands block-docker-privesc block-infra-destroy; do
         want 0 "$(runs "$own" Bash "$p" "$f" "$guard_spec")" "11625 a project hook that starts $f: $c"
     done
 done
+installed=$(bash "$REPO/scripts/lib/wire-pretooluse-hooks.sh" --print-chain "\$CLAUDE_PROJECT_DIR" | jq -r --arg n "$d" '.[] | select(.name == $n) | .cmd')
+hook_for "$installed" "$own"
+own_says Bash "$(payload_for "$d")" "$d" "14929 the hook that the install writes refuses by itself"
+want 0 "$(runs "$own" Bash "$(payload_for "$d")" "$d" "$guard_spec")" "14929 the hook that the install writes: the plugin does not run $d a second time"
+for c in "${installed/; then bash/; then echo}" "${installed/; else echo/ || true; else echo}" "$installed; exit 0" "${installed//project-check/own-check}" "${installed/exit 2; fi/exit 0; fi}" "${installed/so the call was refused/so the call was refused \${gone?\}}"; do
+    hook_for "$c" "$own"
+    want 1 "$(runs "$own" Bash "$(payload_for "$d")" "$d" "$guard_spec")" "14929 the install's hook with a changed start or ending: the guard still runs: ${c:0:70}"
+done
+hook_for "${installed//scripts/gone}"
+want 1 "$(runs "$adopted" Bash "$(payload_for "$d")" "$d" "$guard_spec")" "14929 the install's hook whose script is gone: the guard still runs"
 jq -n '{hooks:{PreToolUse:[{matcher:"Bash",hooks:[{type:"command",async:true,command:"bash block-docker-privesc.sh"}]}]}}' > "$adopted/.claude/settings.json"
 want 1 "$(runs "$adopted" Bash "$(payload_for block-docker-privesc)" block-docker-privesc "$guard_spec")" "11625 a project hook that runs beside the call cannot refuse it: guard still runs"
 cp "$REPO/.claude/settings.json" "$own/.claude/settings.json"

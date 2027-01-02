@@ -15,7 +15,7 @@ home="$work/user-home"; mkdir -p "$home/.gemini"
 HOME="$home" bash "$adopt" --profile core --scope user --target "$work/ignored" >/dev/null
 us="$home/.claude/settings.json"
 [ -f "$us" ] || fail "core/user did not write ~/.claude/settings.json"
-[ "$(jq '.hooks.PreToolUse | length' "$us")" = "3" ] || fail "core/user expected 3 PreToolUse hooks"
+[ "$(jq '.hooks.PreToolUse | length' "$us")" = "4" ] || fail "core/user expected 4 PreToolUse hooks"
 us_cmd=$(jq -r '.hooks.PreToolUse[0].hooks[0].command' "$us")
 # shellcheck disable=SC2016  # literal $CLAUDE_PROJECT_DIR globs below, not expansions
 case "$us_cmd" in
@@ -177,7 +177,7 @@ cp "$work/personal-gemini" "$home/.gemini/GEMINI.md"
 HOME="$home" bash "$adopt" --profile core --scope user --target "$work/ignored" >/dev/null
 cmp -s "$work/personal-gemini" "$home/.gemini/GEMINI.md" || fail "ordinary re-adoption refreshed personal instructions"
 
-[ "$(jq '.hooks.PreToolUse | length' "$us")" = "3" ] || fail "core/user not idempotent on re-run"
+[ "$(jq '.hooks.PreToolUse | length' "$us")" = "4" ] || fail "core/user not idempotent on re-run"
 echo "ok: core/user idempotent on re-run"
 
 fh="$work/f1a-home"; mkdir -p "$fh"; fv="$work/f1a-vault"

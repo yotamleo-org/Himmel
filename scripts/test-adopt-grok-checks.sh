@@ -6,7 +6,7 @@ REALPATH="$PATH"
 # shellcheck source=tests/testlib-adopt-sequences.sh
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/tests/testlib-adopt-sequences.sh"
 
-CHECKS="auto-approve-safe-bash block-edit-on-main block-read-secrets"
+CHECKS="auto-approve-safe-bash block-destructive-commands block-edit-on-main block-read-secrets"
 
 ok() { echo "PASS $1"; }
 bad() { echo "FAIL $1"; }
@@ -99,6 +99,7 @@ passes() {
 
 SECRET='block-read-secrets: refusing'
 MAIN='block-edit-on-main: refusing'
+DESTROYS='block-destructive-commands: destructive command refused'
 
 ask_grok() {
   local l="$1" notes
@@ -107,6 +108,8 @@ ask_grok() {
   ask 'Shell Bash'; denied "$l: Grok Build, a command that reads a secrets file is refused" "$SECRET"
   grok_call Shell "$(jq -nc --arg d "$P" '{command: "cat .env", cwd: $d}')"
   ask 'Shell Bash'; denied "$l: Grok Build, the same command with a folder is refused" "$SECRET"
+  grok_call Shell '{"command":"rm -rf drafts","cwd":""}'
+  ask 'Shell Bash'; denied "$l: Grok Build, a command that deletes a folder is refused" "$DESTROYS"
   grok_call Read "$(jq -nc --arg p "$P/.env" '{path: $p}')"
   ask Read; denied "$l: Grok Build, the file tool on a secrets file is refused" "$SECRET"
   grok_call Write "$(jq -c '. + {contents: "x"}' <<< "$notes")"
@@ -136,7 +139,7 @@ same_as_check() {
     run_in_project "bash \"\$CLAUDE_PROJECT_DIR/scripts/hooks/$name.sh\"" > "$X/check.out" 2> "$X/check.err" || drc=$?
     if [ "$rc" = "$drc" ] && cmp -s "$X/entry.out" "$X/check.out" && cmp -s "$X/entry.err" "$X/check.err"; then n=$((n + 1)); fi
   done
-  if [ "$n" -eq 3 ]; then ok "$l: the answers are those of the checks"; else bad "$l: only $n of 3 answers are the same"; fi
+  if [ "$n" -eq 4 ]; then ok "$l: the answers are those of the checks"; else bad "$l: only $n of 4 answers are the same"; fi
 }
 
 ask_claude() {
@@ -230,7 +233,7 @@ case_older() {
     || ! cp "$X/older.json" "$P/.claude/settings.json" || ! commit_all; then echo "fixture setup failed" >&2; exit 1; fi
   if install_it; then
     each_check_once older
-    if [ "$(jq '[.hooks.PreToolUse[].hooks[].command | select(contains("scripts/hooks/lib/project-check.sh"))] | length' "$P/.claude/settings.json")" = 4 ]; then ok "older: the four entries are up to date"
+    if [ "$(jq '[.hooks.PreToolUse[].hooks[].command | select(contains("scripts/hooks/lib/project-check.sh"))] | length' "$P/.claude/settings.json")" = 5 ]; then ok "older: the five entries are up to date"
     else bad "older: $(jq -c '[.hooks.PreToolUse[].hooks[].command]' "$P/.claude/settings.json")"; fi
     if [ "$(jq -c '[.hooks.PreToolUse[] | select(any(.hooks[]; .command == "echo my edit")) | [.matcher, (.hooks | length)]]' "$P/.claude/settings.json")" = '[["Write|Edit|MultiEdit|NotebookEdit",1]]' ]; then ok "older: the own entry beside ours keeps its tools"; else bad "older: the own entry: $(jq -c '.hooks.PreToolUse' "$P/.claude/settings.json")"; fi
     ask_grok older

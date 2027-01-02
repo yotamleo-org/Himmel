@@ -158,7 +158,9 @@ bash ~/himmel/scripts/adopt.sh --profile core --scope project --dry-run
    nothing uncommitted. Each copy it replaces is backed up under the install's
    provenance directory (`provenance-backups/`). Commit the result through a
    branch and PR, as you committed the install
-   ([install.md](install.md#persist-commit-it-before-you-branch)). By hand, from the project root:
+   ([install.md](install.md#persist-commit-it-before-you-branch)). A project that gets the
+   check for destructive commands for the first time is told so, with the command that
+   switches it off. By hand, from the project root:
 
    ```bash
    bash ~/himmel/scripts/adopt.sh --profile core --scope project

@@ -95,6 +95,8 @@ case_checks() {
     denied "checks: the file tool that reads a secrets file is denied"
     ask "$P" "$P" read_file "$(path_args .env)"
     denied "checks: a relative path to a secrets file is denied"
+    ask "$P" "$P" run_command "$(run_args 'rm -rf sub')"
+    answers "checks: a command that deletes a folder with work is denied" 'contains("block-destructive-commands")'
     ask "$P" "$P" edit_file "$(edit_args "$P/notes.txt")"
     denied_on_main "checks: an edit on main is denied"
     ask "$P" "$P" write_file "$(path_args "$P/new.txt")"

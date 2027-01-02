@@ -48,8 +48,8 @@ bash "$lib/wire-pretooluse-hooks.sh"  "$SETTINGS" "$HIMMEL_FAKE" >/dev/null
 bash "$lib/wire-pretooluse-hooks.sh"  --sessionstart "$SETTINGS" "$HIMMEL_FAKE" "inject-initiative.sh" >/dev/null
 bash "$lib/wire-handover-dir.sh"      "$SETTINGS" "$td/himmel-handover" >/dev/null
 
-check "install: 3 PreToolUse himmel hooks present" \
-  "$(jq -r '[.hooks.PreToolUse[].hooks[].command | select(test("scripts/hooks/(auto-approve-safe-bash|block-edit-on-main|block-read-secrets)"))] | length' "$SETTINGS")" "3"
+check "install: 4 PreToolUse himmel hooks present" \
+  "$(jq -r '[.hooks.PreToolUse[].hooks[].command | select(test("scripts/hooks/(auto-approve-safe-bash|block-destructive-commands|block-edit-on-main|block-read-secrets)"))] | length' "$SETTINGS")" "4"
 check "install: SessionStart inject-initiative present" \
   "$(jq -r '[.hooks.SessionStart[].hooks[].command | select(test("inject-initiative"))] | length' "$SETTINGS")" "1"
 check "install: statusLine wired"    "$(jq -r '.statusLine.type' "$SETTINGS")" "command"
@@ -73,7 +73,7 @@ check "uninstall: exit code, 3 is a refusal for a home that looks live" "$rc" "0
 
 printf '%s\n' "$out" | grep -q '\[6/8\] Unwiring' && check "uninstall: [6/8] ran" yes yes || check "uninstall: [6/8] ran" no yes
 check "uninstall: PreToolUse himmel hooks gone" \
-  "$(jq -r '[.hooks.PreToolUse[].hooks[].command | select(test("scripts/hooks/(auto-approve-safe-bash|block-edit-on-main|block-read-secrets)"))] | length' "$SETTINGS")" "0"
+  "$(jq -r '[.hooks.PreToolUse[].hooks[].command | select(test("scripts/hooks/(auto-approve-safe-bash|block-destructive-commands|block-edit-on-main|block-read-secrets)"))] | length' "$SETTINGS")" "0"
 check "uninstall: SessionStart inject-initiative gone" \
   "$(jq -r '[.hooks.SessionStart[]?.hooks[]?.command // empty | select(test("inject-initiative"))] | length' "$SETTINGS")" "0"
 check "RED1 uninstall: user statusLine byte-identical after round trip" \
@@ -88,6 +88,6 @@ echo "==== ROUNDTRIP INVARIANT ===="
 check "roundtrip: the user's own obsidian-vault files byte-identical" "$(cksum "${OWN_FILES[@]}")" "$OWN_BEFORE"
 check "roundtrip: uninstall prints nothing about obsidian" "$(printf '%s\n' "$out" | grep -ci obsidian)" "0"
 check "roundtrip: zero himmel hook commands remain" \
-  "$(jq -r '[.. | .command? // empty | strings | select(test("/scripts/hooks/(auto-approve-safe-bash|block-edit-on-main|block-read-secrets|inject-initiative)"))] | length' "$SETTINGS")" "0"
+  "$(jq -r '[.. | .command? // empty | strings | select(test("/scripts/hooks/(auto-approve-safe-bash|block-destructive-commands|block-edit-on-main|block-read-secrets|inject-initiative)"))] | length' "$SETTINGS")" "0"
 
 [ "$fails" -eq 0 ] && echo "E2E ALL PASS" || { echo "$fails E2E FAILED"; exit 1; }

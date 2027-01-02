@@ -72,12 +72,12 @@ check "/env/HIMMEL_REPO post.sha"       "$(rows_of /env/HIMMEL_REPO | field .pos
 check "/env/LUNA_VAULT_PATH create"     "$(rows_of /env/LUNA_VAULT_PATH | field .op)" "create"
 check "/env/HANDOVER_DIR create"        "$(rows_of /env/HANDOVER_DIR | field .op)" "create"
 
-check "three PreToolUse insert rows"    "$(count_of /hooks/PreToolUse insert)" "3"
+check "four PreToolUse insert rows"    "$(count_of /hooks/PreToolUse insert)" "4"
 check "PreToolUse container pre-existed" "$(rows_of /hooks/PreToolUse insert | field .container_created | sort -u)" "false"
 check "PreToolUse elem_sha = post.sha"  "$(rows_of /hooks/PreToolUse insert | jq -r 'select(.elem_sha != .post.sha)' | grep -c .)" "0"
 check "PreToolUse elem shas are the wired stanzas" \
   "$(rows_of /hooks/PreToolUse insert | jq -r .elem_sha | sort | tr '\n' ' ')" \
-  "$(jq -c '.hooks.PreToolUse[] | select(.hooks[0].command | test("scripts/hooks/(auto-approve-safe-bash|block-edit-on-main|block-read-secrets)"))' "$SETTINGS" | while IFS= read -r e; do sha "$(printf '%s' "$e" | jq -cS .)"; done | sort | tr '\n' ' ')"
+  "$(jq -c '.hooks.PreToolUse[] | select(.hooks[0].command | test("scripts/hooks/(auto-approve-safe-bash|block-destructive-commands|block-edit-on-main|block-read-secrets)"))' "$SETTINGS" | while IFS= read -r e; do sha "$(printf '%s' "$e" | jq -cS .)"; done | sort | tr '\n' ' ')"
 check "PreToolUse rows pre absent"      "$(rows_of /hooks/PreToolUse insert | field .pre.state | sort -u)" "absent"
 check "the operator's rtk stanza has no row" "$(rows_of /hooks/PreToolUse | grep -c 'rtk-hook-guard')" "0"
 check "one SessionStart insert row"     "$(count_of /hooks/SessionStart insert)" "1"
@@ -112,8 +112,8 @@ bash "$lib/wire-pretooluse-hooks.sh"  --sessionstart "$SETTINGS" "C:/moved/himme
 r="$(rows_of /env/HIMMEL_REPO | tail -1)"
 check "moved HIMMEL_REPO op=replace"    "$(printf '%s' "$r" | field .op)" "replace"
 check "moved HIMMEL_REPO backup holds the old value" "$(cat "$(printf '%s' "$r" | field .pre.backup)")" '"C:/fake/himmel"'
-check "three PreToolUse replace rows"   "$(count_of /hooks/PreToolUse replace)" "3"
-check "PreToolUse replace backups exist" "$(rows_of /hooks/PreToolUse replace | jq -r .pre.backup | while IFS= read -r b; do [ -f "$b" ] && echo y; done | grep -c y)" "3"
+check "four PreToolUse replace rows"   "$(count_of /hooks/PreToolUse replace)" "4"
+check "PreToolUse replace backups exist" "$(rows_of /hooks/PreToolUse replace | jq -r .pre.backup | while IFS= read -r b; do [ -f "$b" ] && echo y; done | grep -c y)" "4"
 check "PreToolUse replace post.sha = new stanza" "$(rows_of /hooks/PreToolUse replace | jq -r .post.sha | sort | tr '\n' ' ')" \
   "$(jq -c '.hooks.PreToolUse[] | select(.hooks[0].command | test("moved/himmel"))' "$SETTINGS" | while IFS= read -r e; do sha "$(printf '%s' "$e" | jq -cS .)"; done | sort | tr '\n' ' ')"
 check "SessionStart replace row"        "$(count_of /hooks/SessionStart replace)" "1"

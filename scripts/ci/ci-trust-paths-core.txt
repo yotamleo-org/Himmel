@@ -20,4 +20,4 @@
 ^scripts/cr/anchor-handoff[.]sh$
 
 # The PreToolUse hooks adopt.sh wires.
-^scripts/hooks/(auto-approve-safe-bash|block-edit-on-main|block-read-secrets)[.]sh$
+^scripts/hooks/(auto-approve-safe-bash|block-destructive-commands|block-edit-on-main|block-read-secrets)[.]sh$

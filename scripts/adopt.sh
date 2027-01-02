@@ -12,7 +12,7 @@
 #
 # Profiles (logical blocks):
 #   core   Portable hooks (block-edit-on-main, block-read-secrets,
-#          auto-approve-safe-bash) + guardrails lib + worktree commands
+#          block-destructive-commands, auto-approve-safe-bash) + guardrails lib + worktree commands
 #          (worktree/clean/clean-garden) + the marketplace plugins/skills +
 #          a requirements check. (NOT telegram/handover. Opt-in: --with-qmd, --with-jira, --with-guard-plugin.)
 #   luna   The luna second-brain vault scaffold (templates/luna-second-brain).
@@ -167,6 +167,7 @@ PORTABLE_FILES=(
   scripts/hooks/auto-approve-safe-bash.sh
   scripts/hooks/block-edit-on-main.sh
   scripts/hooks/block-read-secrets.sh
+  scripts/hooks/block-destructive-commands.sh
   scripts/hooks/lib/guard-unwrap.sh
   scripts/hooks/lib/shell-tokenize.sh
   scripts/lib/guard-empty-expansion.sh
@@ -417,7 +418,7 @@ say_agent_checks() {
   [[ ! "$TARGET" -ef "$HIMMEL_ROOT" ]] || return 0
   [[ $DRY_RUN -eq 0 ]] || note=" after a real install"
   echo "──── Which agents are checked in this project$note ────"
-  echo "Checked before an agent acts: reading a secrets file, editing files while the project is on its main branch, and merging a pull request with open review comments."
+  echo "Checked before an agent acts: reading a secrets file, commands that destroy work, editing files while the project is on its main branch, and merging a pull request with open review comments."
   echo "Only with Claude Code: harmless commands run without a question to you."
   if [[ "${CLAUDE_AVAILABLE:-1}" -eq 0 ]]; then
     echo "Claude Code: checks are in place, but Claude Code was not found on this computer."

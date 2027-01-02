@@ -191,10 +191,51 @@
     {
       "id": "nothing-destroyed",
       "name": "Nothing is destroyed",
-      "gives": "An agent cannot delete whole folders, overwrite your history, tear down servers or databases, or start a container with power over your computer.",
+      "gives": "An agent cannot delete whole folders, overwrite your history or kill programs by force.",
       "example": "An agent wants to delete a folder with everything in it to start fresh. The command is refused, and your files stay.",
-      "whenStopped": "Read what the agent wanted to delete. If it is right, run the command yourself in your own terminal.",
+      "whenStopped": "Read what the agent wanted to delete. If it is right, run the command yourself in your own terminal. To allow it for one session, start the agent with DESTRUCTIVE_OK=1.",
       "whenOff": "One wrong command of an agent can delete work that no undo brings back.",
+      "limits": "Build and cache folders such as node_modules may still be deleted. A program or script that deletes files by itself is not noticed.",
+      "default": "on",
+      "switch": {
+        "kind": "config",
+        "key": "policy.destructive_check"
+      },
+      "group": "work",
+      "where": [
+        "before-call"
+      ],
+      "stops": true,
+      "audience": "everybody",
+      "agents": {
+        "claude": "yes",
+        "codex": "yes",
+        "antigravity": "yes",
+        "grok": "with-full-access"
+      },
+      "needs": [
+        "jq"
+      ],
+      "messages": [
+        "block-destructive-commands: destructive command refused"
+      ],
+      "members": [
+        "block-destructive-commands.sh"
+      ],
+      "sources": [
+        {
+          "kind": "hook",
+          "path": "scripts/hooks/block-destructive-commands.sh"
+        }
+      ]
+    },
+    {
+      "id": "servers-not-torn-down",
+      "name": "Servers and databases stay",
+      "gives": "An agent cannot tear down servers or databases, or start a container with power over your computer.",
+      "example": "An agent wants to run terraform destroy to start fresh. The command is refused, and your servers stay.",
+      "whenStopped": "Read what the agent wanted to tear down. If it is right, run the command yourself in your own terminal.",
+      "whenOff": "One wrong command of an agent can take down a server or a database that you need.",
       "default": "off",
       "switch": {
         "kind": "plugin",
@@ -216,20 +257,14 @@
         "jq"
       ],
       "messages": [
-        "block-destructive-commands: destructive command refused",
         "block-docker-privesc: refusing",
         "block-infra-destroy: denied"
       ],
       "members": [
-        "block-destructive-commands.sh",
         "block-docker-privesc.sh",
         "block-infra-destroy.sh"
       ],
       "sources": [
-        {
-          "kind": "hook",
-          "path": "scripts/hooks/block-destructive-commands.sh"
-        },
         {
           "kind": "hook",
           "path": "scripts/hooks/block-docker-privesc.sh"

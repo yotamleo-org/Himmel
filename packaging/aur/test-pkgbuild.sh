@@ -52,7 +52,7 @@ check_print_only() {
   ! grep -qE '/home|getent|passwd|~[a-z]' "$f" && ok "install hooks never look for users' homes" || bad "install hooks reference other users' homes"
 }
 
-XFAIL_3574='auto-approve-safe-bash block-edit-on-main block-read-secrets inject-initiative'
+XFAIL_3574='auto-approve-safe-bash block-destructive-commands block-edit-on-main block-read-secrets inject-initiative'
 hooks_fail_open() {
   local scope="$1" settings="$2" envfile="$3" n=0 bad_n=0 ev cmd rc err envv how
   mapfile -t envv < "$envfile"

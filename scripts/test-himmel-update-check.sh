@@ -1405,7 +1405,7 @@ cp "$REAL_ROOT/scripts/himmelctl/lib/"*.js "$PB/himmel/scripts/himmelctl/lib/"
 cat > "$PB/himmel/scripts/adopt.sh" <<'STUB'
 case "$*" in
     *--dry-run*) [ ! -f broken ] || exit 1; [ ! -f old ] || echo "  would replace scripts/worktree.sh (backed up to x)"; [ ! -f lacks ] || echo "  would add scripts/new.sh" ;;
-    *) echo "$*" >> "$(dirname "$0")/ran"; rm -f old lacks; : > renewed ;;
+    *) echo "$*" >> "$(dirname "$0")/ran"; rm -f old lacks; : > renewed; : > scripts/hooks/block-destructive-commands.sh ;;
 esac
 STUB
 for p in current behind "new file" dirty broken; do
@@ -1423,15 +1423,20 @@ pb_out=$(behind_run "")
 assert_contains "projects behind: the changed copy is named with its line" "cd $PB/behind && bash $PB/himmel/scripts/adopt.sh --profile core --scope project" "$pb_out"
 assert_contains "projects behind: a missing copy counts, and a space in the folder is quoted" "cd $PB/new.*file && bash" "$pb_out"
 assert_contains "projects behind: the one command for all" "himmel-update.sh --projects" "$pb_out"
+assert_contains "projects behind: the new check is announced with its switch" "config set policy.destructive_check off" "$pb_out"
 assert_contains "projects behind: a failed preview is named" "not checked: $PB/broken" "$pb_out"
 if grepq "$pb_out" -E "/(current|gone)"; then assert_fail "projects behind: a current or a gone project is named: $pb_out"; else assert_pass "projects behind: current and gone projects are not named"; fi
 assert_eq "projects behind: nothing was run in a project" "no" "$([ -e "$PB/himmel/scripts/ran" ] && echo yes || echo no)"
 pb_out=$(behind_run 1)
 assert_contains "--projects: a clean project is renewed" "renewed: $PB/behind" "$pb_out"
+assert_contains "--projects: the new check is announced when it comes in" "config set policy.destructive_check off" "$pb_out"
 assert_contains "--projects: uncommitted work is left alone" "left alone: $PB/dirty" "$pb_out"
 assert_contains "--projects: the one left alone keeps its line" "cd $PB/dirty && bash" "$pb_out"
 assert_eq "--projects: the adopter ran in the two clean projects only" "2 yes yes no" "$(grep -c . "$PB/himmel/scripts/ran") $(for p in behind "new file" dirty; do [ -e "$PB/$p/renewed" ] && echo yes || echo no; done | paste -sd' ' -)"
-rm "$PB/dirty/old" "$PB/broken/broken"
+rm "$PB/broken/broken"; : > "$PB/dirty/scripts/hooks/block-destructive-commands.sh"
+pb_out=$(behind_run "")
+if grepq "$pb_out" -F "policy.destructive_check"; then assert_fail "projects behind: a project that has the check hears of it again: $pb_out"; else assert_pass "projects behind: a project that has the check does not hear of it again"; fi
+rm "$PB/dirty/old"
 assert_eq "projects behind: all current, no line" "" "$(behind_run "")"
 
 help_rc=0; help_out=$(bash "$SCRIPT" --help 2>&1) || help_rc=$?

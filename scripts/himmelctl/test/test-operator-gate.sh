@@ -254,6 +254,18 @@ marked set policy.PREPUBLISH_TESTS_HERE on
 eq "(a) a marked process cannot say whether tests may start here" 3 "$rc"
 eq "(a) and writes nothing" "$before" "$(bytes)"
 
+marked set policy.destructive_check off
+eq "(a) an agent cannot switch off the check on commands that destroy" 3 "$rc"
+eq "(a) and writes nothing" "$before" "$(bytes)"
+at_pty set policy.destructive_check maybe
+eq "(b) the check on commands that destroy takes on or off only" 2 "$rc"
+at_pty set policy.destructive_check off
+eq "(b) the user can switch it off" "0 off" "$rc $(jq -r .policy.destructive_check "$CFG")"
+marked list policy.destructive_check --json
+eq "(b) and the list shows it with its words for the page" "off off true Safety" "$(last | jq -r '.rows[0] | "\(.value) \(.choice) \(.protected) \(.page.section)"')"
+at_pty reset policy.destructive_check
+eq "(b) and back on" "0 null" "$rc $(jq -r .policy.destructive_check "$CFG")"
+
 at_pty set policy.guards.guard-worker-wakeup off
 eq "(b) the operator can set it" 0 "$rc"
 marked get policy.guards.guard-worker-wakeup

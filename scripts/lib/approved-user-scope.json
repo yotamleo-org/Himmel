@@ -2,6 +2,7 @@
   "hookScripts": [
     "rtk-hook-guard.sh",
     "block-read-secrets.sh",
+    "block-destructive-commands.sh",
     "guardrail-skip-in-himmel.js",
     "auto-approve-safe-bash.sh",
     "block-edit-on-main.sh",

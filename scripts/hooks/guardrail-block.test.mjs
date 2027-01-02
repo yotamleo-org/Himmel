@@ -31,6 +31,7 @@ const GUARDS = [
   ['auto-approve-safe-bash.sh', 'Bash'],
   ['block-edit-on-main.sh', 'Edit|Write|MultiEdit|NotebookEdit'],
   ['block-read-secrets.sh', 'Bash|Read|Grep'],
+  ['block-destructive-commands.sh', 'Bash'],
 ];
 const WRAPPER_LIBS = ['lib/harness-tool-translate.js', 'lib/harness-tool-map.json'];
 
@@ -217,7 +218,7 @@ test('the manual user-layer writers are refused as unknown verbs and write nothi
   assert.equal(readFileSync(ctx.settings, 'utf8'), '{}\n');
 });
 
-test('status --json after a full install reports complete=true with all three hooks present and resolving', () => {
+test('status --json after a full install reports complete=true with all four hooks present and resolving', () => {
   const ctx = work();
   writeJson(ctx.settings, {});
   writeHookStubs(ctx);
@@ -227,7 +228,7 @@ test('status --json after a full install reports complete=true with all three ho
 
   assert.equal(out.mode, 'global');
   assert.equal(out.complete, true);
-  assert.equal(out.hooks.length, 3);
+  assert.equal(out.hooks.length, 4);
   GUARDS.forEach(([basename, matcher], i) => {
     const hook = out.hooks[i];
     assert.equal(hook.basename, basename, 'hooks[] stays in GUARDRAILS order');
@@ -469,14 +470,14 @@ test('status --json with no owned hooks reports mode=project, complete=false, ev
 
   assert.equal(out.mode, 'project');
   assert.equal(out.complete, false);
-  assert.equal(out.hooks.length, 3);
+  assert.equal(out.hooks.length, 4);
   for (const hook of out.hooks) {
     assert.equal(hook.present, false);
     assert.equal(hook.nodePath, null);
   }
 });
 
-test('status --json partial install (one of three hooks wired) reports complete=false with the missing hooks named', () => {
+test('status --json partial install (one of four hooks wired) reports complete=false with the missing hooks named', () => {
   const ctx = work();
   writeHookStubs(ctx);
   writeJson(ctx.settings, {

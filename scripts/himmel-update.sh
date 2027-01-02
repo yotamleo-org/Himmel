@@ -1057,7 +1057,7 @@ _listed_projects() {
 }
 
 report_projects_behind() {
-    local adopt="$ROOT/scripts/adopt.sh" dir out behind=() renew=() q
+    local adopt="$ROOT/scripts/adopt.sh" dir out behind=() renew=() q news=""
     [ -f "$adopt" ] || return 0
     while IFS= read -r dir; do
         [ -n "$dir" ] && [ -f "$dir/scripts/hooks/check-commit-msg.sh" ] && [ ! "$dir" -ef "$ROOT" ] || continue
@@ -1065,7 +1065,10 @@ report_projects_behind() {
             echo "    not checked: $dir (the preview of its copies failed)"
             continue
         fi
-        if grep -qE '^  would (replace|add) ' <<< "$out"; then behind+=("$dir"); fi
+        if grep -qE '^  would (replace|add) ' <<< "$out"; then
+            behind+=("$dir")
+            [ -e "$dir/scripts/hooks/block-destructive-commands.sh" ] || news=1
+        fi
     done <<EOF
 $(_listed_projects)
 EOF
@@ -1087,6 +1090,7 @@ EOF
     else
         renew=("${behind[@]}")
     fi
+    [ -z "$news" ] || printf '\n==> new in a renewed project: an agent is refused a command that destroys work, such as deleting a folder git does not know.\n    To switch it off, in your own terminal: himmelctl config set policy.destructive_check off\n'
     [ "${#renew[@]}" -gt 0 ] || return 0
     printf '\n==> these projects still have the older copies of Himmel; to renew one, run its line and commit the result:\n'
     for dir in "${renew[@]}"; do

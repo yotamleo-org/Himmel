@@ -2,5 +2,11 @@
   "plain": {},
   "release": {"repos": {"work": "release/stable"}},
   "heads": {"repos": {"work": "heads/prod"}},
-  "linked": {"links": {"house/himmel_tmp/n1lnk/away": "/var"}}
+  "linked": {"links": {"house/himmel_tmp/n1lnk/away": "/var"}},
+  "off": {"files": {"house/.himmel/config.json": "{\"policy\":{\"destructive_check\":\"off\"}}"}},
+  "on": {"files": {"house/.himmel/config.json": "{\"policy\":{\"destructive_check\":\"on\"}}"}},
+  "elsewhere": {"files": {"house/.himmel/config.json": "{\"features\":{\"destructive_check\":\"off\"}}"}},
+  "twice": {"files": {"house/.himmel/config.json": "{\"policy\":{\"destructive_check\":\"off\"}}{\"policy\":{\"destructive_check\":\"off\"}}"}},
+  "broken": {"files": {"house/.himmel/config.json": "{\"policy\":{\"destructive_check\":\"off\"}}{"}},
+  "nottext": {"files": {"house/.himmel/config.json": "{\"policy\":{\"destructive_check\":false}}"}}
 }

@@ -51,8 +51,8 @@ esac
 
 [ "$(jq -r '[.hooks.PreToolUse[].hooks[].command | select(test("block-edit-on-main"))] | length' "$s2892")" = "1" ] \
   || fail "(d): expected exactly one block-edit-on-main entry after the merge"
-[ "$(jq '.hooks.PreToolUse | length' "$s2892")" = "6" ] \
-  || fail "(d): expected 6 PreToolUse stanzas (2 seeded, one of them split in two, + the 3 genuinely-absent himmel hooks appended), got $(jq '.hooks.PreToolUse | length' "$s2892")"
+[ "$(jq '.hooks.PreToolUse | length' "$s2892")" = "7" ] \
+  || fail "(d): expected 7 PreToolUse stanzas (2 seeded, one of them split in two, + the 4 genuinely-absent himmel hooks appended), got $(jq '.hooks.PreToolUse | length' "$s2892")"
 echo "ok: the hook block merges into an existing settings.json (foreign matcher + co-located entry + adopter matcher/timeout preserved; himmel command repointed in place)"
 
 prov_sha() { if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | cut -d' ' -f1; else shasum -a 256 "$1" | cut -d' ' -f1; fi; }

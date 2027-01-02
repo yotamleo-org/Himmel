@@ -198,7 +198,8 @@ the secrets in the terminal instead.
 ## Which agents are checked in your project
 
 The checks look at what an agent is about to do. They refuse a call that reads
-a secrets file, edits your project's own checkout, or merges a pull request
+a secrets file, destroys work (deletes a folder, overwrites your history),
+edits your project's own checkout, or merges a pull request
 with open review comments or red tests. At the end, the installer says what
 each agent has in this project:
 
@@ -543,12 +544,15 @@ that comes with a plugin has no entry there: use its switch if it has one, or tu
 `.pre-commit-config.yaml` goes when you remove its id there.
 - **Reasonable to disable:** the ticket-ID requirement.
 - **Keep:** `block-read-secrets.sh` (stops `.env`, `*.pem`, `id_rsa` and
-  friends from reaching the model as tool results). To block destructive commands
-  too, turn on the `himmel-guard` plugin (next bullet): its
-  `block-destructive-commands.sh` is off by default. Both fail *closed* around
+  friends from reaching the model as tool results) and
+  `block-destructive-commands.sh` (stops `rm -rf` on a folder with work in it, a
+  force push, a hard reset and the like; caches such as `node_modules` may go).
+  Both fail *closed* around
   irreversible harm, and they cost nothing when nothing dangerous is happening.
+  To switch the second one off in every project on this computer, run
+  `himmelctl config set policy.destructive_check off` in your own terminal.
 - **The `himmel-guard` plugin is optional.** A starter install leaves it out; it
-  carries five safety guards for projects outside himmel. To turn it on for one
+  carries five safety guards for projects outside himmel; where your project already runs one of them, the plugin leaves it to the project. To turn it on for one
   project, answer `yes` to the wizard's `himmel-guard` question (project scope
   only, default `no`) or pass `--with-guard-plugin` to `adopt.sh --scope project`;
   either installs it and switches it on in `settings.local.json` in that project's
@@ -611,9 +615,9 @@ The portable core needs `bash` 3.2+, `git`, `jq`, `python3`. Copy every file
 named in the `PORTABLE_FILES` array of `scripts/adopt.sh` from the himmel clone
 into your repo, **keeping the relative paths** (the hooks source their libraries
 relative to their own location). That array is the installer's own list, so it
-carries every library the three hooks below load.
+carries every library the four hooks below load.
 
-Make the scripts executable, then wire the three hooks into your repo's
+Make the scripts executable, then wire the four hooks into your repo's
 `.claude/settings.json`:
 
 ```json
@@ -625,7 +629,9 @@ Make the scripts executable, then wire the three hooks into your repo's
       { "matcher": "Edit|Write|MultiEdit|NotebookEdit",
         "hooks": [{ "type": "command", "command": "bash $CLAUDE_PROJECT_DIR/scripts/hooks/block-edit-on-main.sh" }] },
       { "matcher": "Bash|Read|Grep",
-        "hooks": [{ "type": "command", "command": "bash $CLAUDE_PROJECT_DIR/scripts/hooks/block-read-secrets.sh" }] }
+        "hooks": [{ "type": "command", "command": "bash $CLAUDE_PROJECT_DIR/scripts/hooks/block-read-secrets.sh" }] },
+      { "matcher": "Bash",
+        "hooks": [{ "type": "command", "command": "bash $CLAUDE_PROJECT_DIR/scripts/hooks/block-destructive-commands.sh" }] }
     ]
   }
 }

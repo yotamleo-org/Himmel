@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 // guardrail-skip-in-himmel.js
 //
-// Runtime-guard wrapper for the THREE generic himmel guardrails that the
+// Runtime-guard wrapper for the generic himmel guardrails that the
 // user-level ~/.claude/settings.json declares to protect NON-himmel repos
-// (auto-approve-safe-bash, block-edit-on-main, block-read-secrets). A repo that
+// (auto-approve-safe-bash, block-destructive-commands, block-edit-on-main, block-read-secrets). A repo that
 // ALSO declares the same guardrail at the project level (himmel does, via
 // $CLAUDE_PROJECT_DIR) would otherwise fire it TWICE per matching tool call.
 // This wrapper removes the duplicate WORK where the project layer already covers the

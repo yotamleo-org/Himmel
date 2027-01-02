@@ -62,7 +62,8 @@ wired_by_project() {
     chain="($launch|if \\[ -f ${dir}run-node[.]sh\" \\]; then $shim$rest; else $launch; fi)"
     entry="\\[ -f ${dir}phase-entry[.]sh\" \\] \\|\\| \\{ echo \"[^\"\$\`\\\\]*\" >&2; exit 2; \\}; HIMMEL_ENTRY_VERDICT=1 command -p sh -c 'BODY' ${dir}phase-entry[.]sh\""
     entry="$entry PreToolUse [a-z-]+ [0-9]+ '$chain'; c=[$][?]; case [$]c in 90\\) exit 0 ;; 2\\) ;; (127\\) echo \"[^\"\$\`\\\\]*\" >&2 ;; )?\\*\\) echo \"([^\"\$\`\\\\]|[$]c(?![A-Za-z0-9_]))*\" >&2 ;; esac; exit 2"
-    started="\\A((command -p )?bash $file|$chain|$entry)\\s*\\z"
+    guarded="if \\[ -f $file \\]; then bash $file; fi"
+    started="\\A((command -p )?bash $file|$guarded|$chain|$entry)\\s*\\z"
     while IFS= read -r path; do
         if [ "$path" = node ]; then command -v node >/dev/null || return 1; continue; fi
         path=${path//\$\{CLAUDE_PROJECT_DIR\}/$CLAUDE_PROJECT_DIR}
@@ -72,8 +73,34 @@ wired_by_project() {
     done < <(jq -r --arg started "$started" --arg t "$tool" --arg body "$body" --arg path "\\Anode(?= )|[^\\s\"]*(?:$name|run-node[.]sh|run-hook-with-bash[.]js)" '.hooks.PreToolUse[]?
         | select((.matcher // "") as $m | $m == "" or $m == "*" or ($t | test("^(" + $m + ")$")))
         | .hooks[]? | select(has("if") | not) | select(.async != true) | .command | strings
-        | select(contains("BODY") | not) | split($body) | join("BODY") | select(test($started)) | scan($path)' "$settings" 2>/dev/null)
+        | select(contains("BODY") | not) | split($body) | join("BODY")
+        | sub("; else echo \"himmel: hook script missing [^\"`\\\\]*\" >&2; exit 0; fi\\z"; "; fi")
+        | sub("if \\[ -f (?<s>\"[$]CLAUDE_PROJECT_DIR/scripts/hooks/lib/project-check[.]sh\") \\]; then bash \\k<s> (?<f>\"[^\"]*\"); else echo \"himmel: [$]CLAUDE_PROJECT_DIR/scripts/hooks/lib/project-check[.]sh is missing, so the call was refused[^\"$`\\\\]*\" >&2; exit 2; fi"; "bash \(.f)")
+        | select(test($started)) | scan($path)' "$settings" 2>/dev/null)
     return "$found"
+}
+
+wired_for_user() {
+    local tool file path found named=false
+    case "$(cat "$CLAUDE_PROJECT_DIR/.claude/settings.json" 2>/dev/null)" in *"$1"*) named=true ;; esac
+    tool=$(printf '%s' "$2" | jq -r '.tool_name | strings' 2>/dev/null) || return 1
+    for file in "$CLAUDE_PROJECT_DIR/.claude/settings.local.json" "${CLAUDE_CONFIG_DIR:-${HOME:-}/.claude}/settings.json"; do
+        [ -f "$file" ] && [ -r "$file" ] || continue
+        found=1
+        while IFS= read -r path; do
+            found=1
+            [ -f "${path:1}" ] && [ -r "${path:1}" ] || break
+            [ "${path:0:1}" = r ] || [ -x "${path:1}" ] || break
+            found=0
+        done < <(jq -r --arg t "$tool" --arg name "${1//./[.]}" --argjson named "$named" '[.hooks.PreToolUse[]?
+            | select((.matcher // "") as $m | $m == "" or $m == "*" or ($t | test("^(" + $m + ")$")))
+            | .hooks[]? | select(has("if") | not) | select(.async != true) | .command | strings
+            | (capture("\\AGUARDRAIL_BASH=\"(?<bash>([A-Za-z]:)?/([^\"$`\\\\\r\n]*/)?bash([.]exe)?)\" \"(?<node>([A-Za-z]:)?/([^\"$`\\\\\r\n]*/)?node(js)?([.]exe)?)\" \"(?<skip>([A-Za-z]:)?/[^\"$`\\\\\r\n]*/scripts/hooks/guardrail-skip-in-himmel[.]js)\" \"(?<check>([A-Za-z]:)?/[^\"$`\\\\\r\n]*/scripts/hooks/" + $name + ")\"\\z") | select($named | not) | ["x" + .bash, "x" + .node, "r" + .skip, "r" + .check]),
+              (capture("\\Aif \\[ -f \"(?<check>([A-Za-z]:)?/[^\"$`\\\\\r\n]*/scripts/hooks/" + $name + ")\" \\]; then bash \"\\k<check>\"; else echo \"himmel: hook script missing [^\"$`\\\\]*\" >&2; exit 0; fi\\z") | ["r" + .check])]
+            | last // empty | .[]' "$file" 2>/dev/null)
+        [ "$found" = 1 ] || return 0
+    done
+    return 1
 }
 
 himmel_ops_active() {
@@ -96,7 +123,7 @@ if [ "${1:-}" = --himmel-skip ]; then
     shift
     name=${1##*/}
     if [ -n "${CLAUDE_PROJECT_DIR:-}" ]; then
-        if wired_by_project "$name" "$input"; then verdict=0; exit 0; fi
+        if wired_by_project "$name" "$input" || wired_for_user "$name" "$input"; then verdict=0; exit 0; fi
         scope=out
         if himmel_ops_active; then scope=$(sh "${0%/*}/lib/himmel-scope.sh" scope "$CLAUDE_PROJECT_DIR"); fi
         case "$scope" in

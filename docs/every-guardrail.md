@@ -24,7 +24,8 @@ plugin `himmel-guard` comes from Himmel's marketplace:
 | [Secrets are not read](#secrets-are-not-read) | yes | yes | yes | with full access |
 | [No key in a web search](#no-key-in-a-web-search) | if switched on | no | no | no |
 | [No secret in a commit](#no-secret-in-a-commit) | yes | yes | yes | yes |
-| [Nothing is destroyed](#nothing-is-destroyed) | if switched on | no | no | no |
+| [Nothing is destroyed](#nothing-is-destroyed) | yes | yes | yes | with full access |
+| [Servers and databases stay](#servers-and-databases-stay) | if switched on | no | no | no |
 | [No edit on main](#no-edit-on-main) | yes | yes | yes | with full access |
 | [Main is safe](#main-is-safe) | yes | yes | yes | yes |
 | [No merge with open findings](#no-merge-with-open-findings) | yes | yes | no | with full access |
@@ -50,6 +51,18 @@ An agent cannot open or print the files that usually hold passwords and keys.
 - **Runs:** before a tool call
 - **Agents:** Claude yes, Codex yes, Gemini yes, Grok with full access
 - **For a new user:** on. Start the agent with `READ_SECRETS_OK=1` to switch it off for that session.
+
+### Nothing is destroyed
+
+An agent cannot delete whole folders, overwrite your history or kill programs by force.
+
+- **Example:** An agent wants to delete a folder with everything in it to start fresh. The command is refused, and your files stay.
+- **When it stops you:** Read what the agent wanted to delete. If it is right, run the command yourself in your own terminal. To allow it for one session, start the agent with DESTRUCTIVE_OK=1. The message says `block-destructive-commands: destructive command refused`.
+- **Without it:** One wrong command of an agent can delete work that no undo brings back.
+- **Not covered:** Build and cache folders such as node_modules may still be deleted. A program or script that deletes files by itself is not noticed.
+- **Runs:** before a tool call
+- **Agents:** Claude yes, Codex yes, Gemini yes, Grok with full access
+- **For a new user:** on. To change it, set `policy.destructive_check` in `~/.himmel/config.json`.
 
 ### No edit on main
 
@@ -164,13 +177,13 @@ An access key of a known form does not land in a web search or in the address of
 - **Agents:** Claude if switched on, Codex no, Gemini no, Grok no
 - **For a new user:** off. In Claude Code, type `/plugin install himmel-guard@himmel`.
 
-### Nothing is destroyed
+### Servers and databases stay
 
-An agent cannot delete whole folders, overwrite your history, tear down servers or databases, or start a container with power over your computer.
+An agent cannot tear down servers or databases, or start a container with power over your computer.
 
-- **Example:** An agent wants to delete a folder with everything in it to start fresh. The command is refused, and your files stay.
-- **When it stops you:** Read what the agent wanted to delete. If it is right, run the command yourself in your own terminal. The message says `block-destructive-commands: destructive command refused` or `block-docker-privesc: refusing` or `block-infra-destroy: denied`.
-- **Without it:** One wrong command of an agent can delete work that no undo brings back.
+- **Example:** An agent wants to run terraform destroy to start fresh. The command is refused, and your servers stay.
+- **When it stops you:** Read what the agent wanted to tear down. If it is right, run the command yourself in your own terminal. The message says `block-docker-privesc: refusing` or `block-infra-destroy: denied`.
+- **Without it:** One wrong command of an agent can take down a server or a database that you need.
 - **Runs:** before a tool call
 - **Agents:** Claude if switched on, Codex no, Gemini no, Grok no
 - **For a new user:** off. In Claude Code, type `/plugin install himmel-guard@himmel`.

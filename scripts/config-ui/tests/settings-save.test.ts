@@ -47,6 +47,16 @@ test("the settings of a project come with their words and what holds while nobod
   expect(row(first, "commit.ticketIdRequired").page.default).toBe("off");
 });
 
+test("the check on commands that destroy is shown, and the page cannot switch it off", async () => {
+  const h = boot();
+  const r = row((await h.ask()).j, "policy.destructive_check");
+  expect([r.protected, r.choice, r.page.default]).toEqual([true, null, "on"]);
+  expect((await h.save({ set: { "policy.destructive_check": "off" } })).j.error).toBe("this page does not offer that setting");
+  const html = renderSettings({ project: "game", projects: ["game"], rows: [r] }, newUi());
+  expect(html).toContain("Refused. It is changed only in your own terminal.");
+  expect(html).not.toContain('data-setting="policy.destructive_check"');
+});
+
 test("Save writes the choices into that project, not into the computer's settings", async () => {
   const h = boot();
   const r = await h.save({ set: { "commit.conventional": "off", "commit.tracker": "github" } });
