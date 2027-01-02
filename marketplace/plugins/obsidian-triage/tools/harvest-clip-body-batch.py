@@ -1853,14 +1853,14 @@ def apply_second_opinion(path: Path, review_fn=None) -> tuple:
 def _stamp_skipped(path: Path, text: str, fm_raw: str, body: str, canonical: str, dry_run: bool, status: str, hits: list | None = None) -> str:
     """Sets harvest_status: refused_sensitivity (harvest-clips.md Phase 2, a G-1
     deny) or needs_login, + harvest_url_canonical in the frontmatter, and the
-    injection flag for `hits`, also in place of a thin-body flag.
+    injection flag for `hits`, also in place of a flag that is none.
     Frontmatter-only (harvested_at stays unset); G-3 body check, reverts on
     mismatch. Returns a message suffix."""
     if dry_run:
         return " [dry-run]"
     pairs = [("harvest_status", f"harvest_status: {status}"),
              ("harvest_url_canonical", f'harvest_url_canonical: "{canonical}"')]
-    if hits and not re.search(r"^harvest_flag:[ \t]*injection-", fm_raw, re.MULTILINE):
+    if hits and not re.search(r"^harvest_flag:[ \t]*injection-(?:suspect|advisory)[ \t]*$", fm_raw, re.MULTILINE):
         pairs += [("harvest_flag", "harvest_flag: injection-suspect"),
                   ("harvest_flag_detail", f"harvest_flag_detail: {','.join(hits)}")]
     try:
