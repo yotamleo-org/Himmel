@@ -259,12 +259,13 @@ scripts/statusline/test-hud-composer-parity.sh	1
 scripts/statusline/test-usage-cache-producer.sh	24
 scripts/telegram/test-dispatch-lane.sh	41
 scripts/telegram/test-restart-bridge.sh	65
-scripts/test-adopt-features.sh	601
+scripts/test-adopt-features.sh	95
+scripts/test-adopt-features-b.sh	120
 scripts/test-adopt-hooks-chain.sh	72
 scripts/test-adopt-hooks-gates.sh	90
 scripts/test-adopt-merge-gate.sh	119
 scripts/test-adopt-provenance.sh	231
-scripts/test-adopt-sequences.sh	356
+scripts/test-adopt-sequences.sh	74
 scripts/test-check-ci-cache.sh	66
 scripts/test-check-ci-run.sh	14
 scripts/test-check-ci.sh	330
@@ -292,7 +293,8 @@ scripts/test-uninstall-plugins.sh	4
 scripts/test-uninstall-provenance-legacy.sh	266
 scripts/test-uninstall-provenance-qmd.sh	335
 scripts/test-uninstall-provenance-tty-block.sh	246
-scripts/test-uninstall-provenance.sh	349
+scripts/test-uninstall-provenance.sh	117
+scripts/test-uninstall-provenance-b.sh	76
 scripts/test-uninstall-real-home-callers.sh	120
 scripts/test-uninstall-real-home-runtime.sh	104
 scripts/test-uninstall-routines.sh	175
