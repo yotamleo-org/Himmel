@@ -401,14 +401,16 @@ if [ "$CR_STATE" = broken ]; then
     echo "check-ci: WARNING - the setting review.coderabbit has a value Himmel does not know, so CodeRabbit is not read here and the merge check holds until it is set: himmelctl config set review.coderabbit best-effort --layer project (or wait, or off)." >&2
 fi
 
+if [ "$CR_ARMED" -eq 1 ] || [ "$CR_MODE" = unset ]; then
+    # shellcheck source=scripts/lib/coderabbit-signal.sh
+    # shellcheck disable=SC1091  # sourced at runtime; checked standalone by pre-commit
+    . "$(cd "$(dirname "$0")" && pwd)/lib/coderabbit-signal.sh"
+fi
 if [ "$CR_ARMED" -eq 1 ]; then
     if ! command -v jq >/dev/null 2>&1; then
         echo "check-ci: jq not found on PATH (required to read CodeRabbit's status)" >&2
         exit 2
     fi
-    # shellcheck source=scripts/lib/coderabbit-signal.sh
-    # shellcheck disable=SC1091  # sourced at runtime; checked standalone by pre-commit
-    . "$(cd "$(dirname "$0")" && pwd)/lib/coderabbit-signal.sh"
     # shellcheck source=scripts/lib/coderabbit-body-findings.sh
     # shellcheck disable=SC1091  # sourced at runtime; checked standalone by pre-commit
     . "$(cd "$(dirname "$0")" && pwd)/lib/coderabbit-body-findings.sh"
@@ -1262,6 +1264,7 @@ cr_signal_gate() {
     local state why answer
     answer=$(cr_answer "$owner" "$repo" "$num" "$head0") || answer="unreadable|||GitHub reads are paused to save quota"
     state=${answer%%|*}; why=${answer##*|}
+    [ "$CR_MODE:$state" != unset:unreadable ] || return 0
     if [ "$state" != reviewed ]; then
         case "$CR_MODE:$state" in
             best-effort:*|unset:*|*:not-installed) why="$why. This check goes on without it" ;;

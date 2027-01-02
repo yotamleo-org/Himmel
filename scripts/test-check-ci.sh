@@ -2184,6 +2184,11 @@ assert_err_lacks "2380-c an explicit opt-out suppresses the broken-marker warnin
 CR_APP_OVERRIDE=""
 run_in_repo "$CR_YAML_UNARMED_REPO" cr-absent
 assert_rc 0 "2769-a a repo with .coderabbit.yaml and no setting is not held: nothing waits unless the user chose it"
+assert_err_lacks "14921 nothing set and no sign of CodeRabbit: no word about it" "a CodeRabbit line is present" -E -- "CodeRabbit has not reviewed|command not found"
+CR_APP_OVERRIDE=""
+run_in_repo "$CR_YAML_UNARMED_REPO" cr-ratelimited
+assert_rc 0 "14921 nothing set and its limit used up: goes on"
+assert_err_has "CodeRabbit has not reviewed head sha1 of PR #42 (limit)" "14921 nothing set: the reason is named as with best-effort"
 CR_APP_OVERRIDE=""; THREADS_OVERRIDE=2
 run_in_repo "$CR_YAML_UNARMED_REPO" cr-absent
 assert_rc 3 "14921 nothing set: CodeRabbit's open threads block"
