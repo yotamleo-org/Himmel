@@ -122,9 +122,11 @@ protected() {
 checks_of() {
     gh api graphql --paginate -f o="${R%/*}" -f r="${R#*/}" -f h="$1" -f query="query(\$o:String!,\$r:String!,\$h:GitObjectID!,\$endCursor:String){repository(owner:\$o,name:\$r){object(oid:\$h){... on Commit{statusCheckRollup{
         contexts(first:100,after:\$endCursor){pageInfo{hasNextPage endCursor} nodes{... on StatusContext{context state createdAt} ... on CheckRun{name status conclusion startedAt checkSuite{workflowRun{event workflow{name}}}}}}}}}}}" \
-        --jq '.data.repository.object.statusCheckRollup.contexts.nodes[]?|(.context // .name) as $name|(if .context then .state elif .status=="COMPLETED" then .conclusion else "" end) as $word
-            |[.startedAt // .createdAt // "9", "\($name)/\(.checkSuite.workflowRun|"\(.workflow.name)/\(.event)")",
-              (if $word=="SUCCESS" then "1 pass" elif $word=="SKIPPED" or $word=="NEUTRAL" then "0 skip" elif $word|IN("FAILURE","ERROR","TIMED_OUT","ACTION_REQUIRED","STARTUP_FAILURE","CANCELLED") then "3 red" else "2 open" end), $name]|@tsv' \
+        --jq '.data.repository.object.statusCheckRollup.contexts.nodes[]?
+            |{at: (.startedAt // .createdAt // "9"), name: (.context // .name), from: (.checkSuite.workflowRun|"\(.workflow.name)/\(.event)"),
+              word: (if .context then .state elif .status=="COMPLETED" then .conclusion else "" end)}
+            |[.at, "\(.name)/\(.from)",
+              (if .word=="SUCCESS" then "1 pass" elif .word=="SKIPPED" or .word=="NEUTRAL" then "0 skip" elif .word|IN("FAILURE","ERROR","TIMED_OUT","ACTION_REQUIRED","STARTUP_FAILURE","CANCELLED") then "3 red" else "2 open" end), .name]|@tsv' \
         | LC_ALL=C sort | awk -F'\t' '{ is[$2] = $3; name[$2] = $4 } END { for (k in is) { red += is[k] == "3 red"; open += is[k] == "2 open"; if (is[k] == "1 pass") { good += name[k] == "ci-gate" || name[k] == "tests"; lint += name[k] == "lint" } } print red + 0, open + 0, good + 0, lint + 0 }'
 }
 
