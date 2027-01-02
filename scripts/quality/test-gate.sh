@@ -55,7 +55,7 @@ accept_in_terminal() {
 " python3 "$R/scripts/himmelctl/test/pty-run.py" 120 python3 scripts/quality/gate.py accept "$X/settings.json" ) > "$X/out" 2>&1
 }
 change_on_top_of_good() {
-  if ! { git -C "$P" checkout -q -b "$1" good && printf '%s\n' "$2" >> "$P/app.txt" && git -C "$P" commit -qam "$1"; }; then fail "fixture change $1"; fi
+  if ! { git -C "$P" checkout -q -b "$1" good && printf '%s\n' "$2" >> "$P/app.txt" && git -C "$P" commit -qam "chore: $1"; }; then fail "fixture change $1"; fi
 }
 
 says "without a choice there are no commands" 0 '{}' settings
@@ -74,10 +74,10 @@ says "after a no there is no command" 0 '{}' settings
 accept_in_terminal y || bad "a yes keeps the commands: $(tail -n 5 "$X/out")"
 says "the commands are kept word for word, without the red one" 0 '{"setup": "echo yes > installed", "lint": "bash lint.sh \"two words\"", "change_tests": "bash some.sh {files}"}' settings
 if [ "$(git -C "$P" worktree list | wc -l | tr -d ' ')" = 1 ]; then ok "the try leaves no worktree behind"; else bad "left: $(git -C "$P" worktree list)"; fi
-if ! { git -C "$P" checkout -q -b settings && git -C "$P" add -A && git -C "$P" commit -q -m settings && git -C "$P" checkout -q main && git -C "$P" merge -q --ff-only settings; }; then fail "fixture settings commit"; fi
+if ! { git -C "$P" checkout -q -b settings && git -C "$P" add -A && git -C "$P" commit -q -m "chore: settings" && git -C "$P" checkout -q main && git -C "$P" merge -q --ff-only settings; }; then fail "fixture settings commit"; fi
 
 says "the main branch itself is no change" 2 'on the main branch already' run
-if ! { git -C "$P" checkout -q -b good && echo new > "$P/a new {base} file.txt" && echo new > "$P/ first.txt" && git -C "$P" add -A && git -C "$P" commit -q -m "a file with spaces in its name"; }; then fail "fixture change good"; fi
+if ! { git -C "$P" checkout -q -b good && echo new > "$P/a new {base} file.txt" && echo new > "$P/ first.txt" && git -C "$P" add -A && git -C "$P" commit -q -m "chore: a file with spaces in its name"; }; then fail "fixture change good"; fi
 says "a commit that never ran has no result" 1 'did not go through the quality gate' check
 says "a good change is green" 0 'is green' run
 echo 1 > "$X/bin/gitleaks.old"
@@ -99,14 +99,14 @@ change_on_top_of_good tests 'BAD TEST'
 says "a red test is red" 1 'RED: change_tests' run
 change_on_top_of_good value 'PLANTED VALUE'
 says "a secret is red" 1 'RED: secrets' run
-if ! { git -C "$P" checkout -q -b only-deletes main && git -C "$P" rm -q app.txt && git -C "$P" commit -q -m only-deletes; }; then fail "fixture change that deletes"; fi
+if ! { git -C "$P" checkout -q -b only-deletes main && git -C "$P" rm -q app.txt && git -C "$P" commit -q -m "chore: only deletes"; }; then fail "fixture change that deletes"; fi
 says "a change that only deletes, without a command for all tests, is not called green" 1 'only deletes files' run
-if ! { git -C "$P" checkout -q -b many main && mkdir "$P/many" && ( cd "$P/many" && python3 -c 'for n in range(900): open(f"{n:0150d}.txt", "w").close()' ) && git -C "$P" add -A && git -C "$P" commit -q -m many; }; then fail "fixture change with many files"; fi
+if ! { git -C "$P" checkout -q -b many main && mkdir "$P/many" && ( cd "$P/many" && python3 -c 'for n in range(900): open(f"{n:0150d}.txt", "w").close()' ) && git -C "$P" add -A && git -C "$P" commit -q -m "chore: many files"; }; then fail "fixture change with many files"; fi
 says "so is a change with more files than one command can take" 1 'or it has too many' run
 git -C "$P" checkout -q value || fail "fixture back to the last change"
 echo loose >> "$P/app.txt"
 says "what is not committed is not looked at" 2 'not committed' run
-git -C "$P" commit -qam loose || fail "fixture last commit"
+git -C "$P" commit -qam "chore: loose" || fail "fixture last commit"
 
 ( cd "$P" && env HOME="$X/home" HIMMEL_UNINSTALL_REAL_HOME=1 bash "$R/scripts/uninstall.sh" --yes --skip-tasks --purge-state </dev/null ) > "$X/un.out" 2>&1 || bad "uninstall: $(tail -n 4 "$X/un.out")"
 if [ ! -e "$P/scripts/quality/gate.py" ] && [ ! -e "$P/.git/himmel-gate" ] && ! grep -qs HIMMEL_GATE "$P/.himmel/project.conf"; then ok "the uninstall takes the gate and its commands away"
