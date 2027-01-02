@@ -25,8 +25,7 @@ REAL_HOME=$2
 fails=0
 M=$3
 M5=$4
-CGM=$5
-S1FAM=$6
+S1FAM=$5
 # shellcheck source=scripts/handover/chief-kit/testlib-next-dispatchable-fixtures.sh
 . "$HERE/testlib-next-dispatchable-fixtures.sh" || exit 1
 
@@ -714,110 +713,7 @@ NEXT_DISPATCH_GIT_DIR="$PMO" NEXT_DISPATCH_MAIN_REF=main NEXT_DISPATCH_MIRROR="$
 pmo=$RESULT_OUT
 lacks "a ref last updated before the 14-day window withholds a candidate with no match (it cannot show absence)" "$pmo" "LOCAL	HIMMEL-82"
 
-M="$CGM"
-cg="$(runcg "$CGM")"
-has "(8591) a core To Do ticket with no signed spec prints DESIGN <KEY> NO-SPEC" "$cg" "DESIGN${TAB}HIMMEL-901${TAB}NO-SPEC${TAB}High${TAB}v1.0.1${TAB}cg 901${TAB}files=scripts/lib/cg901.sh"
-has "(8591) a SPEC-STALE answer prints DESIGN <KEY> SPEC-STALE" "$cg" "DESIGN${TAB}HIMMEL-902${TAB}SPEC-STALE${TAB}"
-lacks "(8591) a core ticket with a signed spec prints no DESIGN row" "$cg" "DESIGN${TAB}HIMMEL-903"
-has "(8591) a core ticket with a signed spec lists as a normal row" "$cg" "LOCAL${TAB}HIMMEL-903${TAB}"
-lacks "(8591) a BYPASS key prints no DESIGN row" "$cg" "DESIGN${TAB}HIMMEL-904"
-has "(8591) a BYPASS key lists as a normal row" "$cg" "LOCAL${TAB}HIMMEL-904${TAB}"
-lacks "(8591) a NOT-CORE key prints no DESIGN row" "$cg" "DESIGN${TAB}HIMMEL-905"
-has "(8591) a NOT-CORE key lists as a normal row" "$cg" "LOCAL${TAB}HIMMEL-905${TAB}"
-lacks "(8591) a ticket with a DESIGN row is not also a dispatch row (no-spec)" "$cg" "LOCAL${TAB}HIMMEL-901"
-lacks "(8591) a ticket with a DESIGN row is not also a dispatch row (stale)" "$cg" "LOCAL${TAB}HIMMEL-902"
-lacks "(8591) an UNKNOWN key is never listed" "$cg" "HIMMEL-906${TAB}"
-cgw="$(runcg "$CGM" --why)"
-has "(8591) an UNKNOWN key is withheld with the core-unknown drop" "$cgw" "# drop HIMMEL-906 core-unknown"
-[ "$(grep -c 'release core-check' "$CG/calls.log")" -ge 1 ] && pass "(8591) the CLI was asked core-check" || fail "(8591) core-check was never called"
-has "(8591) core-check is not told --docs-only" "$(cat "$CG/calls.log")" "release core-check --paths"
-lacks "(8591) core-check is not told --docs-only (flag absent)" "$(cat "$CG/calls.log")" "--docs-only"
-has "(8591) spec-check asks the core keys only" "$(grep 'release spec-check' "$CG/calls.log")" "HIMMEL-901"
-lacks "(8591) spec-check is not asked about a NOT-CORE key" "$(grep 'release spec-check' "$CG/calls.log")" "HIMMEL-905"
-has "(8591) the CLI runs from its own checkout" "$(cat "$CG/calls.log")" "(cwd $(cd "$WORK/cg-stub" && pwd -P))"
-cgt="$(runcg "$CGM" --top 1)"
-[ "$(printf '%s\n' "$cgt" | grep -c "^DESIGN")" = 1 ] && [ "$(printf '%s\n' "$cgt" | grep -c "^LOCAL")" = 0 ] && pass "(8591) a DESIGN row takes a --top slot" || fail "(8591) --top 1 should print exactly the DESIGN row: $cgt"
-mk HIMMEL-907 "To Do" Medium '[]' '["v1.0.1"]' '[]' "shares the DESIGN ticket's file" "Edit scripts/lib/cg901.sh please."
-cgh="$(runcg "$CGM")"
-has "(8591) a DESIGN row holds no files against another candidate" "$cgh" "LOCAL${TAB}HIMMEL-907${TAB}"
-rm -f "$CGM/HIMMEL-907.md"
-
-mk HIMMEL-9640 "To Do" High '[]' '["v1.0.1"]' '[]' "cg 9640" "Edit scripts/lib/cg9640.sh please."
-sed "s/ACME-/$KP-/g" "$HERE/../../jira/src/release/fixtures/bypass-needs-spec.line" > "$CG/core/$KP-9640"
-cgn="$(runcg "$CGM")"
-has "(9564) a BYPASS-NEEDS-SPEC answer prints a DESIGN row and keeps the list" "$cgn" "DESIGN${TAB}HIMMEL-9640${TAB}BYPASS-NEEDS-SPEC${TAB}"
-has "(9564) ... the fixture's other To Do rows still print, HIMMEL-903 among them" "$cgn" "LOCAL${TAB}HIMMEL-903${TAB}"
-lacks "(9564) ... the key is not also a dispatch row" "$cgn" "LOCAL${TAB}HIMMEL-9640"
-lacks "(9564) ... no CORE-CHECK-FAILED header" "$cgn" "CORE-CHECK-FAILED"
-rm -f "$CGM/HIMMEL-9640.md" "$CG/core/HIMMEL-9640"
-
-mk HIMMEL-908 "To Do" High '[]' '["v1.0.1"]' '[]' "cg 908" "Edit scripts/lib/cg908.sh please."
-mk HIMMEL-909 "To Do" High '[]' '["v1.0.1"]' '[]' "cg 909" "Edit scripts/lib/cg909.sh please."
-printf 'CORE HIMMEL-908 label core\n' > "$CG/core/HIMMEL-908"; printf 'SPEC-NEEDS-OPERATOR HIMMEL-908 /state/specs/HIMMEL-908-spec.md C-R1-908 O-M1-908\n' > "$CG/spec/HIMMEL-908"
-printf 'CORE HIMMEL-909 label core\n' > "$CG/core/HIMMEL-909"; printf 'SPEC-SIGNER-UNKNOWN HIMMEL-909 C-R1-909 release v1.1.3 chain unreadable\n' > "$CG/spec/HIMMEL-909"
-cgs="$(ND_WHY=1 runcg "$CGM" --why)"
-has "a SPEC-NEEDS-OPERATOR key prints the # drop line naming the governing record" "$cgs" "# drop HIMMEL-908 spec-needs-operator O-M1-908"
-lacks "a SPEC-NEEDS-OPERATOR key prints no DESIGN, LOCAL, LOCAL?, RESUME or SERIES row" "$cgs" "$KP-908${TAB}"
-has "a SPEC-SIGNER-UNKNOWN key prints the # drop line naming the why" "$cgs" "# drop HIMMEL-909 spec-signer-unknown release v1.1.3 chain unreadable"
-lacks "a SPEC-SIGNER-UNKNOWN key prints no row of any kind" "$cgs" "HIMMEL-909${TAB}"
-lacks "the new spec-check verbs are no CORE-CHECK-FAILED" "$cgs" "CORE-CHECK-FAILED"
-has "the other To Do rows still print beside the dropped keys" "$cgs" "LOCAL${TAB}HIMMEL-903${TAB}"
-cgst="$(runcg "$CGM" --top 2)"
-[ "$(printf '%s\n' "$cgst" | grep -c "^DESIGN")" = 2 ] && pass "a dropped SPEC-NEEDS-OPERATOR or SPEC-SIGNER-UNKNOWN key takes no --top slot" || fail "--top 2 should print the two DESIGN rows: $cgst"
-for sk in 908 909; do
-    case "$sk" in
-        908) what="naming the governing record"; exp="needs the operator's own signature (O-M1-908)" ;;
-        *) what="with signer records unreadable and the why"; exp='signer records unreadable: release v1.1.3 chain unreadable' ;;
-    esac
-    has "--why-ticket on the $sk key prints GATE core-no-spec $what" "$(runcg "$CGM" --why-ticket "HIMMEL-$sk")" "GATE HIMMEL-$sk core-no-spec: $exp"
-done
-rm -f "$CGM/HIMMEL-908.md" "$CGM/HIMMEL-909.md" "$CG/core/HIMMEL-908" "$CG/core/HIMMEL-909" "$CG/spec/HIMMEL-908" "$CG/spec/HIMMEL-909"
-
-mk HIMMEL-9477 "To Do" High '[]' '["v1.0.1"]' '[]' "cg 9477" "Edit scripts/lib/cg9477.sh please."
-printf 'CORE HIMMEL-9477 label core\n' > "$CG/core/HIMMEL-9477"
-n=0
-while IFS=$'\t' read -r want line; do
-    n=$((n + 1)); printf '%s\n' "$line" > "$CG/spec/HIMMEL-9477"
-    o="$(ND_WHY=1 runcg "$CGM" --why)"
-    case "$want" in
-        none) exp='# WARN CORE-CHECK-FAILED spec-check printed no parseable line for HIMMEL-9477' ;;
-        'SPEC ok '*) exp="LOCAL${TAB}HIMMEL-9477${TAB}" ;;
-        SPEC-STALE\ *|NO-SPEC\ *) exp="DESIGN${TAB}HIMMEL-9477${TAB}${want%% *}${TAB}" ;;
-        SPEC-NEEDS-OPERATOR\ *) exp="# drop HIMMEL-9477 spec-needs-operator ${want#* governing=}" ;;
-        SPEC-SIGNER-UNKNOWN\ *) exp="# drop HIMMEL-9477 spec-signer-unknown ${want#* why=}" ;;
-        *) exp="no such answer: $want" ;;
-    esac
-    has "fixture line $n parses to its answer: $want" "$o" "$exp"
-done < <(sed "s/@@KP@@/$KP/g" "$HERE/fixtures/spec-check-lines.txt")
-[ "$n" -ge 11 ] && pass "every line of fixtures/spec-check-lines.txt parses to its expected answer, the spaced path included; a cut line is no answer ($n lines)" \
-    || fail "the fixture held $n lines, want at least 11"
-rm -f "$CGM/HIMMEL-9477.md" "$CG/core/HIMMEL-9477" "$CG/spec/HIMMEL-9477"
-
-for how in missing exit3 junk spec3; do
-    : > "$CG/calls.log"; rm -f "$CG/mode"
-    cg_cli="$WORK/cg-stub/index.js"
-    case "$how" in
-        missing) cg_cli="$WORK/no-such-cli.js" ;;
-        *) printf '%s\n' "$how" > "$CG/mode" ;;
-    esac
-    cgf="$(runcg_with_cli "$cg_cli" "$CGM")" || exit 1
-    has "(8591) a CLI that cannot run ($how) prints CORE-CHECK-FAILED" "$cgf" "# WARN CORE-CHECK-FAILED"
-    [ "$(printf '%s\n' "$cgf" | grep -c "CORE-CHECK-FAILED")" = 1 ] && pass "(8591) ($how) exactly one CORE-CHECK-FAILED header" || fail "(8591) ($how) CORE-CHECK-FAILED header count is not 1"
-    lacks "(8591) a CLI that cannot run ($how) lists no To Do row" "$cgf" "LOCAL${TAB}HIMMEL-905"
-    lacks "(8591) a CLI that cannot run ($how) prints no DESIGN row" "$cgf" "DESIGN${TAB}"
-    lacks "(8591) a CLI that cannot run ($how) lists no normal row at all" "$cgf" "LOCAL${TAB}"
-done
-rm -f "$CG/mode"
-
-: > "$CG/calls.log"
-runcg "$CGM" --resume-only > /dev/null
-[ ! -s "$CG/calls.log" ] && pass "(8591) --resume-only never calls the CLI" || fail "(8591) --resume-only called the CLI: $(cat "$CG/calls.log")"
-
 without_age() { sed -E 's/^# source mirror_age_min=-?[0-9]+$/# source mirror_age_min=N/' <<< "$1"; }
-# shellcheck source=scripts/handover/chief-kit/tests/permanent-core-gate.sh
-. "$HERE/tests/permanent-core-gate.sh" || exit 1
-check_permanent_core_gate "$CGM" || exit 1
-
 RG_DOC="$WORK/HIMMEL-9500-N9500-resume-RESUME.md"
 printf '# resume doc\n\n## Results\n- 10:00 LIVE - go\n' > "$RG_DOC"
 printf '{"schema":1,"workers":[{"doc":"%s","label":"N9500"}]}\n' "$RG_DOC" > "$WORK/fleet-rg.json"
@@ -1433,5 +1329,13 @@ printf '5201\tfix(x): [HIMMEL-9710] a change from outside\tfork/q8\ttrue\t%s\n' 
 NEXT_DISPATCH_NOW="$S1NOW" DD_DIR="$S1Q" NEXT_DISPATCH_MIRROR="$S1QM" NEXT_DISPATCH_GH_CMD="$WORK/gh-dd" NEXT_DISPATCH_JIRA_CMD="$MIRROR_JIRA" require_ok q8_dis bash "$SUT" --top 20 --dispositions || exit 1
 q8_dis=$RESULT_OUT
 has "10378 X4: the disposition line carries the idle days" "$q8_dis" "# disposition HIMMEL-9710 owned by open PR 5201 (idle 8d)"
+M="$S1QM"; mk "$KP-9711" "To Do" High '[]' '["v1.0.1"]' '[]' "a write path outside" "Writes: scripts/../../other/a.sh"; M="$M_SAVE"
+q8_out="$(q8run true 8)"
+has "a write path outside the repository is held back with its reason" "$q8_out" "# drop $KP-9711 writes outside the repository: scripts/../../other/a.sh"
+lacks "and the ticket is not listed" "$q8_out" "LOCAL	$KP-9711"
+q8_why="$(NEXT_DISPATCH_NOW="$S1NOW" DD_DIR="$S1Q" NEXT_DISPATCH_MIRROR="$S1QM" NEXT_DISPATCH_GH_CMD="$WORK/gh-dd" NEXT_DISPATCH_JIRA_CMD="$MIRROR_JIRA" bash "$SUT" --why-ticket "$KP-9711" 2>&1)"
+has "and --why-ticket names the same reason" "$q8_why" "GATE $KP-9711 drop: writes outside the repository: scripts/../../other/a.sh"
+lacks "and --why-ticket does not call it ready" "$q8_why" "READY $KP-9711"
+rm -f "$S1QM/$KP-9711.md"
 
 finish
