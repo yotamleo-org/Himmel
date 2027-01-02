@@ -50,9 +50,15 @@ or its `test/` or `tests/` folder. This local rule also applies to files at the 
 
 `pr.yml` calls it with `PICK_WIDE=<seconds>`. Then it also starts
 
-- the tests that read or copy a changed file without naming its path: by a relative path, through a library or a
+- the tests that read or copy a changed file without naming its path: by a relative path, behind a variable (`"$DOCS/page.md"`), through a library or a
   copied folder, around a program that loads it, or around one that reads a moved file (`linked-tests.py`);
 - the `long` scans of `final-check-scans.txt` that take no longer than those seconds; the `run` rows run in the `lint` job.
+
+`linked-tests.py --unclear ""` lists the places where a test builds a path from its own folder in a way this cannot follow.
+`test-pick-tests.sh` is red when there is one. It covers shell tests. A JavaScript test outside a package starts when the changed file is
+reached through its relative imports, unless more than 20 tests reach that file. `--unclear` does not see an ending that several files
+share, a variable that a function or program fills without naming the test's own folder, or a test that takes all files of a
+folder with more than 30 of them.
 
 A linked test over 5 minutes starts only when it reads, copies or names the changed file itself; otherwise the log of
 the pick says that it runs only in the full run. The check before an
@@ -82,7 +88,7 @@ jobs into one result.
 | `shell-unit` | `scripts/ci/run-shell-tests.sh` — discovers and runs all hermetic `test-*.sh` suites under `scripts/`, skipping the SKIP_LIST entries (see below). |
 | `shell-unit` (honeytoken HOME) | Each shard runs through `scripts/ci/home-canary.sh`: `HOME` points at a temp dir holding a honeytoken `.env`, and the shard fails if the token reaches the output or the file's access time moves (a suite read `$HOME/.env`). Ceiling: a hard-coded real-home path is not seen. |
 | `shell-unit` (decoy station home) | Under that canary the runner moves each suite's `HOME` to a decoy laid out like the station (`scripts/ci/live-witness.sh`: seeded `~/.himmel/himmel.conf`, `config.json`, `~/.claude/settings.json`, `~/.claude.json`, `~/.codex/config.toml`, `~/.config/go/telemetry/mode` (`off`), a decoy handover root) and unsets `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME`. A suite that writes, edits or deletes in a watched root fails, with the suite and path named, unless `scripts/ci/live-write-exempt.txt` quarantines it (`<glob> <reason>`). On a GitHub-hosted runner each shard also fails if a suite wrote the runner account's passwd home (`.himmel`, `.claude`, `.local/share/himmel`, `.local/state/himmel`). Every shard prints `live-witness: on, <n> suites watched, <h> hard, <w> warn`; home-canary fails a shard without it. |
-| `unchecked-mktemp-range` (read sinks) | The `ci-quick` group also runs `scripts/ci/check-host-file-read-sinks.sh`, which flags newly added shell that reads an argv/env-named file with no allowlist (escape: `# read-sink-ok: <why>`). |
+| read sinks (no job) | `scripts/handover/merge-on-green.sh` and `scripts/ci/dev-contract.sh` run `scripts/ci/check-host-file-read-sinks.sh`, which flags newly added shell that reads an argv/env-named file with no allowlist (escape: `# read-sink-ok: <why>`). |
 | `lint` (test ratchet) | `scripts/ci/lint-changed.sh` also runs `scripts/ci/check-test-ratchet.sh`: a PR that adds a test file, or raises the total in `suite-durations.tsv` (read, never edited), needs a `Promise:` line of three or more words in the new file's first 20 lines or in a commit message. A move or a delete never trips it. |
 | `lint` (swallowed errors) | `scripts/ci/lint-changed.sh` also runs `scripts/lint/check-swallowed-errors.sh --range` with the copy of the rule on main: in a shell, JavaScript or TypeScript program under `scripts/` that the PR touches, no line that was not there before may hold a failed read whose empty answer the next lines take for "nothing there". A line that is right as it stands carries `swallow-ok: <reason>`; a note may go from an old line. Tests, fixtures and the folders `evidence`, `eval` and `testing` are not judged. |
 | `lint` (measured seconds in a test, JavaScript tests without an end) | `scripts/ci/lint-changed.sh` also runs `scripts/lint/check-timed-test-row.py --range` with the copy of the rule on main: a new row in a test (`test-*.sh`, `*.test.ts` and the like) may not hold measured time against a limit under two minutes, because a slow runner then turns it red for a change that did nothing wrong. Wait for the event instead. Where speed is the subject, give the row a shell test of its own with the tier `daily` in `suite-tiers.tsv`; those run in the timing pipeline and are not judged. A limit around a wait loop is fine. There is no exception by comment. The same program refuses a new `node --test` or `bun test` in a shell test that does not go through `scripts/lib/js-tests-end.sh`, because a test file that stops halfway with exit code 0 stays green there. The few tests that must start them plainly stand in `OWN_START` in that program, each with its reason. |
