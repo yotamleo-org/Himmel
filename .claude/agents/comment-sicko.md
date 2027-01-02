@@ -8,11 +8,11 @@ tools: Read, Edit, Bash, WebFetch, WebSearch
 
 <!--
 Vendored, pinned to a commit. Source: cursor/plugins (pstack),
-commit 99743e9c151c8537cbbf1f98bb38f34ef3368453, path pstack/agents/comment-sicko.md.
+commit a5edb84a705ff364f9892d4489bde657e4a99cfe, path pstack/agents/comment-sicko.md.
 License: MIT, (c) 2026 Lauren Tan (.claude/skills/no-comments/LICENSE).
 Deviations from upstream: frontmatter model/effort/tools added; tools gain WebFetch,
-WebSearch; the /how and /why
-skills are not shipped, so the hunt reads nearby code and `git grep`s callers
+WebSearch; the /why
+skill is not shipped, so the hunt reads nearby code and `git grep`s callers
 instead; the frontmatter description is rewritten to say when to dispatch the agent;
 a line after the keep list sends an accepted limitation to the ceilings ledger;
 a line after that points to the new-comment gate and the sweep.

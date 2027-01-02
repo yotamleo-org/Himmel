@@ -1,9 +1,9 @@
 # unslop: vendoring record
 
 **Vendored, pinned to a commit.** Source: `cursor/plugins`
-(pstack), commit `99743e9c151c8537cbbf1f98bb38f34ef3368453` (re-synced from
-`e8d856f0`), path
-`pstack/skills/unslop/SKILL.md`, fetched 2026-10-15. License: MIT, (c) 2026
+(pstack), commit `a5edb84a705ff364f9892d4489bde657e4a99cfe` (re-synced from
+`99743e9c`), path
+`pstack/skills/unslop/SKILL.md`, fetched 2027-01-02. License: MIT, (c) 2026
 Lauren Tan (`pstack/LICENSE` at that commit; full text in
 [`scripts/docs/licence-records.md`](../../../scripts/docs/licence-records.md#vendored-skill-unslop-mit-lauren-tan)).
 Decision record: `specs/adr/adr-unslop-skill.md` in the handover state repo.

@@ -37,6 +37,19 @@ const appendJob = (marker, text) => [
   `require("fs").appendFileSync(${JSON.stringify(marker)}, ${JSON.stringify(text + '\n')})`,
 ];
 
+const heldJob = (go, marker) => [
+  process.execPath, '-e',
+  'const fs = require("fs"); setInterval(() => {'
+  + `if (fs.existsSync(${JSON.stringify(go)})) { fs.writeFileSync(${JSON.stringify(marker)}, "ran"); process.exit(); }`
+  + `if (!fs.existsSync(${JSON.stringify(dirname(go))})) process.exit();`
+  + '}, 20)',
+];
+
+const until = async (what, met) => {
+  for (let i = 0; i < 1200 && !met(); i += 1) await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.ok(met(), what);
+};
+
 const logRows = (dir) => {
   const p = join(dir, 'queue.jsonl');
   if (!existsSync(p)) return [];
@@ -137,21 +150,24 @@ test('a fleet of N sessions enqueues N distinct entries', () => {
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
-test('the enqueue CLI returns in well under a second and does no work inline', () => {
+test('the enqueue CLI returns while its job still waits', async () => {
   const dir = scratch();
   try {
+    const go = join(dir, 'go');
     const marker = join(dir, 'ran.txt');
-    const started = Date.now();
     const result = spawnSync(process.execPath, [
-      SELF, 'enqueue', '--key', 'cli', '--', ...appendJob(marker, 'x'),
+      SELF, 'enqueue', '--key', 'cli', '--', ...heldJob(go, marker),
     ], {
       input: '{"session_id":"cli1"}',
       env: { ...process.env, HIMMEL_STOP_QUEUE_DIR: dir },
       encoding: 'utf8',
+      timeout: 60_000,
     });
-    const elapsed = Date.now() - started;
+    assert.equal(result.error, undefined, 'the enqueue waited for its job');
     assert.equal(result.status, 0, result.stderr);
-    assert.ok(elapsed < 1000, `enqueue took ${elapsed}ms (budget 1000ms)`);
+    writeFileSync(go, '');
+    await until('the queued job never ran', () => existsSync(marker));
+    await until('the worker kept its lock', () => !existsSync(join(dir, 'worker.lock')));
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
@@ -933,25 +949,25 @@ test('a retained job still gets a successor worker', async () => {
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
-test('the enqueue-failure fallback detaches instead of blocking the hook', () => {
+test('the enqueue-failure fallback detaches instead of blocking the hook', async () => {
   const dir = scratch();
   try {
     const blocked = join(dir, 'not-a-dir');
     writeFileSync(blocked, 'x');
+    const go = join(dir, 'go');
     const marker = join(dir, 'detached.txt');
-    const started = Date.now();
     const result = spawnSync(process.execPath, [
-      SELF, 'enqueue', '--key', 'k', '--',
-      process.execPath, '-e',
-      `setTimeout(() => require("fs").writeFileSync(${JSON.stringify(marker)}, "late"), 1200)`,
+      SELF, 'enqueue', '--key', 'k', '--', ...heldJob(go, marker),
     ], {
       input: '',
       env: { ...process.env, HIMMEL_STOP_QUEUE_DIR: blocked },
       encoding: 'utf8',
+      timeout: 60_000,
     });
-    const elapsed = Date.now() - started;
+    assert.equal(result.error, undefined, 'the fallback waited for its job');
     assert.equal(result.status, 0, result.stderr);
-    assert.ok(elapsed < 1000, `the fallback blocked the hook for ${elapsed}ms`);
+    writeFileSync(go, '');
+    await until('the detached job never ran', () => existsSync(marker));
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 

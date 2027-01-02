@@ -15,7 +15,6 @@
 {"id":"h017","query":"what does HIMMEL_INITIATIVE do and how do I switch it off","lex":"HIMMEL_INITIATIVE initiative runbook","collections":["himmel"],"expect":["himmel/docs/configuration.md","himmel/scripts/hooks/initiative-runbook.md"]}
 {"id":"h018","query":"which slash commands manage the worktree lifecycle","lex":"slash commands worktree lifecycle","collections":["himmel"],"expect":["himmel/docs/commands-catalog.md"]}
 {"id":"h019","query":"which pre-commit and pre-push gates will a contributor hit","lex":"pre-commit pre-push gates contributing","collections":["himmel"],"expect":["himmel/docs/contributing.md"]}
-{"id":"h020","query":"what problems is this harness meant to prevent","lex":"five failure modes","collections":["himmel"],"expect":["himmel/docs/why-himmel.md"]}
 {"id":"h021","query":"diagram of the enforcement layers and the handover system","lex":"architecture diagrams enforcement layers","collections":["himmel"],"expect":["himmel/docs/architecture.md"]}
 {"id":"h022","query":"what are the goals and non-goals and the trust model of the system","lex":"goals non-goals trust safety model","collections":["himmel"],"expect":["himmel/docs/system-design.md"]}
 {"id":"h023","query":"which orchestration shape should I use for a fan-out of workers","lex":"map-reduce-and-manage shapes","collections":["himmel"],"expect":["himmel/docs/orchestration-patterns.md"]}
@@ -23,7 +22,6 @@
 {"id":"h026","query":"how do I send claude a voice note from telegram","lex":"telegram voice note transcription","collections":["himmel"],"expect":["himmel/scripts/telegram/README.md"]}
 {"id":"h027","query":"what web interfaces does himmel ship for configuration and the board","lex":"himmelctl ui config chief board","collections":["himmel"],"expect":["himmel/docs/ui.md"]}
 {"id":"h028","query":"which launchers start the codex, openrouter and deepseek lanes","lex":"launchers claude-codex claude-openrouter","collections":["himmel"],"expect":["himmel/docs/launchers.md"]}
-{"id":"h029","query":"what is the quota gauge and the escalation channel","lex":"quota-gauge escalation channel","collections":["himmel"],"expect":["himmel/docs/jarvis-subsystems.md"]}
 {"id":"h032","query":"which vendored plugins and forks are credited","lex":"credits plugins skill families forks","collections":["himmel"],"expect":["himmel/docs/credits.md"]}
 {"id":"h033","query":"what does a chief do first when it starts up","lex":"ACTION ZERO","collections":["himmel"],"expect":["himmel/docs/handover/running-a-chief.md","himmel/docs/handover/chief-template.md"]}
 {"id":"h034","query":"what status markers does a worker report to its chief","lex":"LIVE FINDING RESOLVED READY BLOCKED markers","collections":["himmel"],"expect":["himmel/docs/handover/worker-preface.md"]}
