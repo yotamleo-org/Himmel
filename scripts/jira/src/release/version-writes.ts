@@ -230,25 +230,26 @@ export async function recordVersionWrite(request: WriteRequest, response: unknow
 }
 
 const WRITER_FNS = ['setFixVersion', 'addFixVersionGated'];
-const IDENT = '[A-Za-z_$][\\w$]*';
-const escId = (n: string): string => n.replace(/\$/g, '\\$');
+const RENAMED = /(?<![\w$])([A-Za-z_$][\w$]*)\s+as\s+([A-Za-z_$][\w$]*)/g;
+const ASSIGNED = /\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:[\w$.]+\.)?([A-Za-z_$][\w$]*)\s*[;,\n]/g;
+const UNPACKED = /\{([^}]*)\}\s*=/g;
+const UNPACKED_NAME = /(?<![\w$])([A-Za-z_$][\w$]*)\s*:\s*([A-Za-z_$][\w$]*)/g;
+const CALLED = /(?<![\w$])([A-Za-z_$][\w$]*)\s*\(/g;
+const KEY_VAR = /\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*['"`]fixVersions['"`]/g;
+const KEYED = /(?:['"`]?fixVersions['"`]?|\[\s*([A-Za-z_$][\w$]*)\s*\])\s*:\s*(?:\[|\$\()/g;
 
-function aliasesOf(text: string, bases: string[]): string[] {
+function aliasesOf(text: string, bases: string[]): Set<string> {
+  const names = [
+    ...[...text.matchAll(RENAMED)].map((m) => [m[1], m[2]]),
+    ...[...text.matchAll(ASSIGNED)].map((m) => [m[2], m[1]]),
+    ...[...text.matchAll(UNPACKED)].flatMap((m) => [...m[1].matchAll(UNPACKED_NAME)].map((n) => [n[1], n[2]])),
+  ];
   const out = new Set(bases);
-  for (let grew = true; grew;) {
-    grew = false;
-    for (const b of [...out]) {
-      const re = new RegExp(`\\b${escId(b)}\\s+as\\s+(${IDENT})|\\b(?:const|let|var)\\s+(${IDENT})\\s*=\\s*(?:[\\w$.]+\\.)?${escId(b)}\\s*[;,\\n]|\\{[^}]*\\b${escId(b)}\\s*:\\s*(${IDENT})[^}]*\\}\\s*=`, 'g');
-      for (const m of text.matchAll(re)) {
-        const a = m[1] ?? m[2] ?? m[3];
-        if (!out.has(a)) {
-          out.add(a);
-          grew = true;
-        }
-      }
-    }
+  for (let size = 0; size !== out.size;) {
+    size = out.size;
+    for (const [from, to] of names) if (out.has(from)) out.add(to);
   }
-  return [...out];
+  return out;
 }
 
 const DECL = /^\s*(?:import\b|export\s+(?:async\s+)?function\b|(?:async\s+)?function\b)|\)\s*:\s*Promise</;
@@ -265,14 +266,14 @@ const DIRECT = [
 const ARGV_MULTI = /['"`]fix-version['"`][^\]]*?['"`]--(?:add|remove)['"`]/g;
 
 export function versionWriteSites(text: string): string[] {
-  const calls = new RegExp(`(?<![\\w$])(?:${aliasesOf(text, WRITER_FNS).map(escId).join('|')})\\s*\\(`);
-  const keyVars = [...text.matchAll(new RegExp(`\\b(?:const|let|var)\\s+(${IDENT})\\s*=\\s*['"\`]fixVersions['"\`]`, 'g'))].map((m) => escId(m[1]));
-  const keys = ['[\'"`]?fixVersions[\'"`]?', ...keyVars.map((k) => `\\[\\s*${k}\\s*\\]`)];
-  const body = new RegExp(`(?:${keys.join('|')})\\s*:\\s*(?:\\[|\\$\\()`);
+  const writers = aliasesOf(text, WRITER_FNS);
+  const keyVars = new Set([...text.matchAll(KEY_VAR)].map((m) => m[1]));
+  const calls = (l: string) => [...l.matchAll(CALLED)].some((m) => writers.has(m[1]));
+  const body = (l: string) => [...l.matchAll(KEYED)].some((m) => m[1] === undefined || keyVars.has(m[1]));
   const lines = text.split('\n');
   const hit = new Set<number>();
   lines.forEach((l, i) => {
-    if (!DECL.test(l) && (calls.test(l) || body.test(l) || FLAG.test(l) || DIRECT.some((d) => d.test(l)))) hit.add(i);
+    if (!DECL.test(l) && (calls(l) || body(l) || FLAG.test(l) || DIRECT.some((d) => d.test(l)))) hit.add(i);
   });
   for (const m of text.matchAll(ARGV_MULTI)) hit.add(text.slice(0, m.index).split('\n').length - 1);
   return [...hit].sort((x, y) => x - y).map((i) => lines[i].trim());
