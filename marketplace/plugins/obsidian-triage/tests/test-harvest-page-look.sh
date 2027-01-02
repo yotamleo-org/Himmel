@@ -54,10 +54,10 @@ Good harnesses measure token spend per phase.
 The result is a predictable, debuggable context budget.'
 mkclip() {
   mkdir -p "$1/Clippings"
-  printf -- '---\ntitle: %s\ntype: article\nsource: https://example.com/%s\n%s---\n%s\n%s\n' \
+  printf -- '---\ntitle: %s\ntype: article\nsource: https://example.com/%s\n%s---\n%s\n\n## Key Points\n%s\n' \
     "$2" "$2" "${4:-}" "$3" "$filler" > "$1/Clippings/$2.md"
 }
-fmval() { awk '/^---$/{c++; next} c==1' "$1" | sed -n "s/^$2:[ \t]*//p"; }
+fmval() { awk '/^---$/{c++; next} c==1' "$1" | sed -n "s/^$2:[[:space:]]*//p"; }
 bodyof() { awk 'c>=2; /^---$/{c++}' "$1"; }
 calls() { find "$SEEN" -name 'call.*' ! -name '*.page' | wc -l | tr -d ' '; }
 harvest() { ANTHROPIC_API_KEY=would-be-billed "$PY" "$RUN" "$@" 2>&1; }
@@ -264,7 +264,10 @@ elif mode == "thin":
     fm, fm_raw, b, ok = m.parse_frontmatter(text)
     result = m.persist_thin_partial(clip, text, fm, fm_raw, b, None, [])
 else:
-    result = m.write_look(clip, "orders")
+    try:
+        result = m.write_look(clip, "orders")
+    except RuntimeError as e:
+        result = type(e).__name__
 print("RESULT", result)
 for p in procs:
     p.wait(timeout=10)
