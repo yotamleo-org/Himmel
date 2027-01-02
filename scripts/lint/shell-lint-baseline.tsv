@@ -789,7 +789,6 @@ scripts/handover/chief-kit/current-base-interaction.sh	mkdir-claim	1	pre-existin
 scripts/handover/chief-kit/go.sh	mkdir-claim	2	pre-existing directory creation flagged when adding the lock-claim check
 scripts/handover/chief-kit/judge-ladder.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
 scripts/handover/chief-kit/plan-index-launch.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
-scripts/handover/chief-kit/pr-stall.sh	mkdir-claim	2	pre-existing directory creation flagged when adding the lock-claim check
 scripts/handover/chief-kit/size-override.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
 scripts/handover/chief-kit/status-sweep.sh	mkdir-claim	2	pre-existing directory creation flagged when adding the lock-claim check
 scripts/handover/chief-kit/tick.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check

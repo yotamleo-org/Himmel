@@ -28,6 +28,7 @@ cmd_chief() {
         0) return 0 ;;
         1) alert "no chief was told: $text" "the T3 send could not be confirmed" "read the digest and the router log"; return 1 ;;
     esac
+    if [ -z "${BRIDGE_ROOT:-}" ] && refused_as_test failure-route-notify-chief; then return 77; fi
     alert "no chief is live to tell: $text" "no T3 Code thread is registered as the live chief" "read the digest and the router log"
     return 1
 }

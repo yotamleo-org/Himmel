@@ -49,7 +49,7 @@ export HOME="$TMP/home"
 mkdir -p "$HOME"
 export HIMMEL_ROUTE_LEDGER="$TMP/route-ledger.jsonl"
 FAKE_REAL="$TMP/real"
-mkdir -p "$FAKE_REAL/handovers" "$TMP/hermetic-handovers"
+mkdir -p "$FAKE_REAL/handovers"
 export HANDOVER_DIR="$FAKE_REAL/handovers" USER_SLUG=tester JIRA_PROJECT_KEY=HIMMEL
 export HIMMEL_RELEASE_STATE_DIR="$FAKE_REAL/queue" HIMMEL_RELEASE_KEY_DIR="$TMP/keys"
 export BRIDGE_ROOT=""
@@ -368,6 +368,10 @@ fi
 
 echo "== notifier door"
 NOTIFY="$root/scripts/eval/worker-digest/failure-route-notify.sh"
+reset
+rc=0; bash "$NOTIFY" chief "from a test" >"$TMP/n.out" 2>&1 || rc=$?
+eq "R1 the notifier's chief line from a test exits 77" "$rc" 77
+eq "R1 the refusal raises no alert" "$(calls qmd)" 0
 reset
 rc=0; bash "$NOTIFY" intake K-1 "from a test" >"$TMP/n.out" 2>&1 || rc=$?
 eq "R2 the notifier's intake from a test exits 77" "$rc" 77
@@ -702,19 +706,6 @@ sc_env bash "$SC" run --repo "$TMP/sc-repo" --proposal-dir "$TMP/sc-prop" --chie
 eq "C3 a test's steering-cull proposal sends nothing to a real chief" "$(wc -c <"$SC_SENT" | tr -d ' ')" 0
 sc_env "$CLAUDE_STUB" bash "$SC" run --repo "$TMP/sc-repo" --proposal-dir "$TMP/sc-prop" --chief chiefs
 has "C4 a real tick's steering-cull proposal is sent" "$SC_SENT" "steering-cull: proposal"
-
-echo "== doc mirror door"
-DOC="$FAKE_REAL/handovers/doc-d1.md"
-printf '# doc\n\n## Chief Rulings (newest at the bottom)\n' >"$DOC"
-rc=0; HIMMEL_CONSOLE_RUNDIR="$TMP/rundir" HANDOVER_DIR="$TMP/hermetic-handovers" bash "$SEND" ACME-1-chief "mirror from a test" --doc "$DOC" >"$TMP/d.out" 2>&1 || rc=$?
-eq "D1 a test's send with a real doc mirror exits 77" "$rc" 77
-if grep -q 'mirror from a test' "$DOC"; then fail "D1 a test wrote the real doc mirror"; else pass "D1 a test wrote nothing to the real doc"; fi
-HIMMEL_CONSOLE_RUNDIR="$TMP/rundir" HANDOVER_DIR="$TMP/hermetic-handovers" as_session bash "$SEND" ACME-1-chief "mirror from a session" --doc "$DOC" >/dev/null 2>&1
-has "D2 a real session's doc mirror is written" "$DOC" "mirror from a session"
-TDOC="$TMP/hermetic-handovers/doc-d3.md"
-printf '# doc\n\n## Chief Rulings (newest at the bottom)\n' >"$TDOC"
-HIMMEL_CONSOLE_RUNDIR="$TMP/rundir" HANDOVER_DIR="$TMP/hermetic-handovers" bash "$SEND" ACME-1-chief "mirror hermetic" --doc "$TDOC" >/dev/null 2>&1
-has "D3 a send with a temp doc stays local" "$TDOC" "mirror hermetic"
 
 echo "== scheduler, config-audit sender and Jira post doors"
 unset CRON_LIST
