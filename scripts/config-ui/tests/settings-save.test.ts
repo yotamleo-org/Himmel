@@ -60,6 +60,8 @@ test("a choice taken back is gone from the project", async () => {
   const h = boot();
   mkdirSync(join(h.game, ".himmel"));
   writeFileSync(join(h.game, ".himmel", "project.conf"), "CONVENTIONAL_COMMITS=0\n");
+  const pulls = await h.save({ set: { "commit.conventional": "pull-requests" } });
+  expect(row(pulls.j, "commit.conventional").choice).toBe("pull-requests");
   const undone = await h.save({ set: { "commit.conventional": null } });
   expect(row(undone.j, "commit.conventional").choice).toBeNull();
   expect(h.conf()).not.toContain("CONVENTIONAL_COMMITS");
