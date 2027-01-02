@@ -544,10 +544,15 @@ gate_q() {
   (cd "$fxQ" && unset TICKET_ID_REQUIRED TICKET_ID_PATTERN TICKET_ID_EXEMPT_AUTHORS JIRA_PROJECT_KEY TRACKER \
     && HOME="$_hQ" bash "$repo_root/scripts/hooks/check-commit-msg.sh" "$work/msgQ" >/dev/null 2>&1)
 }
-gate_q && fail "caseQ off: control: with no setting the commit check should ask for a ticket"
+gate_q || fail "caseQ off: with nothing chosen a commit without a ticket should pass"
+mkdir "$_hQ/.himmel"; printf 'TRACKER=local\n' > "$_hQ/.himmel/himmel.conf"
+gate_q && fail "caseQ off: control: with the local list the commit check should ask for a ticket"
+rm "$_hQ/.himmel/himmel.conf"
 run_cfg_q set commit.ticketIdRequired off
 [ "$CFG_RC" -eq 0 ] || fail "caseQ off: in a fresh home, off should exit 0 (got rc=$CFG_RC): $CFG_OUT"
 gate_q || fail "caseQ off: in a fresh home, a commit without a ticket should pass after off (got: $(cat "$_hQ/.himmel/himmel.conf" 2>&1))"
+printf 'TRACKER=local\n' >> "$_hQ/.himmel/himmel.conf"
+gate_q || fail "caseQ off: off should hold after the local list was chosen (got: $(cat "$_hQ/.himmel/himmel.conf" 2>&1))"
 printf 'TRACKER=none\nTICKET_ID_REQUIRED=1\nTICKET_ID_PATTERN=^ABC-[0-9]+$\n' > "$_hQ/.himmel/himmel.conf"
 gate_q && fail "caseQ off: control: a required own pattern should refuse a commit without a ticket"
 run_cfg_q set commit.ticketIdRequired off

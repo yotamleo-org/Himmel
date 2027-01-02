@@ -5498,7 +5498,7 @@ const CONF_GET_KEYS = { ...CONFIG_PATH_KEYS, 'jira.testProject': 'JIRA_TEST_PROJ
 const RESET_KEYS = { ...CONF_GET_KEYS, 'tracker.teamMode': 'HIMMEL_TRACKER_TEAM_MODE', 'status.operatorView': 'HIMMEL_STATUS_OPERATOR_VIEW', initiative: 'HIMMEL_INITIATIVE' };
 const COMMIT_EXPLAINED = {
   'commit.tracker': 'Where the tickets are: jira, github (the GitHub issues of this project), local (a local list) or none.',
-  'commit.ticketIdRequired': 'on (1): a commit must name a ticket. off (0): it may leave it out.',
+  'commit.ticketIdRequired': 'on (1): a commit must name a ticket. off (0): it may leave it out. Unset means on once a ticket system is chosen.',
   'commit.conventional': 'on (1): commit and pull request titles start with words like fix: or feat: (Conventional Commits). off (0): any title is fine. Unset means on, unless the project has a commit rule of its own.',
 };
 const REGISTRY_PREFIXES = { guard: 'policy.guards', limit: 'policy.limits', feature: 'features' };

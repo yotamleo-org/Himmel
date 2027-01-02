@@ -123,12 +123,13 @@ Stages wired (a selection; `.pre-commit-config.yaml` holds the full set):
   non-fatal WARN under `$CI`/`$GITHUB_ACTIONS` and by the bypass
   `NODE_MAJOR_DRIFT_OK=1`. The doctor never edits `.nvmrc` and never switches a
   runtime.
-- **Commit-msg / PR traceability (default-on, adopters included):**
+- **Commit-msg / PR traceability (on once a tracker is chosen):**
   conventional-commit-msg validates conventional format and requires a ticket
   matching `TICKET_ID_PATTERN`, else the derived `JIRA_PROJECT_KEY-N` form,
   else `#[0-9]+` — himmel's own `#N` enumeration, which is the ticket system
   for a repo without Jira rather than a relaxed fallback. The ticket half is
-  **ON by default**, including for an adopter with no `.env` at all;
+  on once `TRACKER`, git config `himmel.tracker`, `JIRA_PROJECT_KEY` or
+  `TICKET_ID_PATTERN` is set; an adopter who chose nothing is not asked;
   `TICKET_ID_REQUIRED=0` is the explicit opt-out. Merge/revert commits and the configurable comma-list
   `TICKET_ID_EXEMPT_AUTHORS` (default `dependabot[bot],dependabot`) are exempt.
   **CI applies the ticket-ID half to internal committers only:**
