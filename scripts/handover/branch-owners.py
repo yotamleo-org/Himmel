@@ -20,7 +20,7 @@ def run(cmd, cwd, limit=120, stdin=None, env=None):
     try:
         r = sp.run(cmd, cwd=cwd, input=stdin, env=env, capture_output=True, text=True, errors='replace', timeout=limit)
     except (OSError, sp.TimeoutExpired) as e:
-        raise Unread(str(e)[:200])
+        raise Unread(str(e)[:200]) from e
     if r.returncode:
         raise Unread((r.stderr.strip() or f'exit {r.returncode}')[:200])
     return r.stdout
@@ -126,8 +126,8 @@ def open_prs(repo):
         for p in prs:
             if not p['isCrossRepository']:
                 opened[p['headRefName']].append(p['headRefOid'])
-    except (ValueError, KeyError, TypeError):
-        raise Unread('the open PR list could not be parsed')
+    except (ValueError, KeyError, TypeError) as err:
+        raise Unread('the open PR list could not be parsed') from err
     if len(prs) >= 1000:
         raise Unread('there are more than 1000 open PRs')
     return opened
@@ -158,8 +158,8 @@ def commit_prs(repo, trunk, heads, cache, undone):
                     known[head] = merges
                 if any(p['state'] == 'OPEN' and not p['isCrossRepository'] for p in prs):
                     held.add(head)
-        except (ValueError, KeyError, TypeError, AttributeError):
-            raise Unread('the commit PR list could not be parsed')
+        except (ValueError, KeyError, TypeError, AttributeError) as err:
+            raise Unread('the commit PR list could not be parsed') from err
         save(cache, {'trunk': trunk, 'shipped': known})
     return shipped(), held, revoked()
 
@@ -441,7 +441,7 @@ def table(folder, name):
     except FileNotFoundError:
         return []
     except OSError as e:
-        raise Unread(str(e))
+        raise Unread(str(e)) from e
     return [r for r in rows if len(r) == 2 and all(r)]
 
 
