@@ -26,7 +26,8 @@ Read a link vault-first. NEVER call Grok / x.ai / x_search.
    - Re-read the clip and present.
 
 4. **Miss → live fetch (last resort).**
-   - X url → run `bash <plugin>/tools/ensure-deps.sh` first (as in step 3, `<plugin>` = installed plugin root — only before the `fxtwitter-enrich.mjs` option, not the WebFetch fallback). **If it exits non-zero, report the remediation and skip the enricher — fall through to the WebFetch option** (which needs no `js-yaml`). Otherwise run `node <plugin>/tools/fxtwitter-enrich.mjs` against a freshly-filed clip, OR WebFetch `https://api.fxtwitter.com/<handle>/status/<id>`. While `~/.himmel/config.json` holds `egress.x_api_posts_per_month`, the user chose X's own interface: then only the enricher reads the post, and never WebFetch; if it cannot, say so.
+   - X url, while `~/.himmel/config.json` holds `egress.x_api_posts_per_month` → the user chose X's own interface: run `ensure-deps.sh` and the enricher as in step 3 against a freshly-filed clip. If either fails, say so and stop: no WebFetch, nothing goes to FxTwitter.
+   - Any other X url → run `bash <plugin>/tools/ensure-deps.sh` first (as in step 3, `<plugin>` = installed plugin root — only before the `fxtwitter-enrich.mjs` option, not the WebFetch fallback). **If it exits non-zero, report the remediation and skip the enricher — fall through to the WebFetch option** (which needs no `js-yaml`). Otherwise run `node <plugin>/tools/fxtwitter-enrich.mjs` against a freshly-filed clip, OR WebFetch `https://api.fxtwitter.com/<handle>/status/<id>`.
    - article → WebFetch the URL (firecrawl only if enabled+gated).
    - YouTube url → run `/obsidian-triage:watch-youtube <url>` (cookieless transcript + optional `--visual` frames; never the vault plugin's `/youtube`, which needs a Gemini/Grok key).
    - repo url (github/bitbucket) → dispatch `obsidian-triage:luna-ingest`.

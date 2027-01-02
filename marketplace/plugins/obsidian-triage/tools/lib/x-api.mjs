@@ -3,7 +3,7 @@
  * Chosen means: config.json holds egress.x_api_posts_per_month, the most posts
  * that may be paid for in a month. Without it nothing here runs. Only the
  * number of the post and the user's own key go to X. Each request is one line
- * in ~/.himmel/state/x-api-ledger.jsonl before it is sent; without that line,
+ * in state/x-api-ledger.jsonl beside config.json before it is sent; without that line,
  * or above the limit, it is not sent.
  */
 import { spawnSync } from "node:child_process";
@@ -11,7 +11,7 @@ import { randomUUID } from "node:crypto";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync } from "node:fs";
 import { createRequire } from "node:module";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { classifyVaultCorpus, clipFileEgressClear } from "./follow-web.mjs";
 
@@ -22,10 +22,14 @@ const KEY = "X_API_BEARER_TOKEN";
 const TIMEOUT_MS = 15000;
 const FIELDS = "created_at,note_post,article_title,entities,attachments,public_metrics";
 
+function configFile() {
+  const home = join(ROOT, "scripts/lib/policy-home.cjs");
+  return existsSync(home) ? createRequire(import.meta.url)(home).policyConfigPath() : join(homedir(), ".himmel", "config.json");
+}
+
 /** The monthly limit, or null while X's interface is not chosen. */
 export function xApiLimit() {
-  const home = join(ROOT, "scripts/lib/policy-home.cjs");
-  const file = existsSync(home) ? createRequire(import.meta.url)(home).policyConfigPath() : join(homedir(), ".himmel", "config.json");
+  const file = configFile();
   let text;
   try {
     text = readFileSync(file, "utf8");
@@ -48,7 +52,7 @@ function refusal(vault, clip) {
 }
 
 function book(id, limit) {
-  const dir = join(homedir(), ".himmel", "state");
+  const dir = join(dirname(configFile()), "state");
   const file = join(dir, "x-api-ledger.jsonl");
   const ts = new Date().toISOString();
   const month = () => (existsSync(file) ? readFileSync(file, "utf8") : "").split("\n").filter((l) => l.startsWith(`{"ts":"${ts.slice(0, 7)}`));
