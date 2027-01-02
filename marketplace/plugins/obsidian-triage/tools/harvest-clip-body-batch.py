@@ -1552,7 +1552,7 @@ def with_saved_key(env):
     name = "FIRECRAWL_API_KEY"
     roots = [Path(__file__).resolve().parents[4], *([Path(env["HIMMEL_REPO"])] if env.get("HIMMEL_REPO") else [])]
     root = next((r for r in roots if (r / "scripts/lib/himmel-secrets").is_file()), None)
-    if env.get(name) or (env.get("FIRECRAWL_BASE_URL") or "").strip() or root is None:
+    if env.get(name) or root is None or clip_settings.own_firecrawl_server(env):
         return env
     try:
         out = subprocess.run(["bash", str(root / "scripts/lib/himmel-secrets"), "get", "--root", str(root), name],

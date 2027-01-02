@@ -778,6 +778,10 @@ class KeyringReaderTests(RedactedCase):
         self.assertNotIn("FIRECRAWL_API_KEY", other)
         (self.root / ".env").write_text("FIRECRAWL_BASE_URL=https://fc.example.invalid\nFIRECRAWL_API_KEY=dummy-from-dotenv\n")
         self.assertNotIn("FIRECRAWL_API_KEY", fetch_health.load_repo_env({}, self.root))
+        (self.root / ".env").write_text("FIRECRAWL_API_KEY=dummy-from-dotenv\n")
+        for setting in ("https://fc.example.invalid", "no address"):
+            with patch.object(fetch_health.clip_settings, "_egress", lambda url=setting: {"firecrawl_base_url": url}):
+                self.assertNotIn("FIRECRAWL_API_KEY", fetch_health.load_repo_env({}, self.root))
 
     def test_a_live_process_value_still_wins(self):
         _kput("FIRECRAWL_API_KEY", "dummy-from-keyring")

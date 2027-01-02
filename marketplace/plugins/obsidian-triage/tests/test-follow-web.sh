@@ -39,6 +39,12 @@ const env = { PATH: process.env.PATH, HIMMEL_REPO: "$tmpdir/checkout" };
 console.log([withSavedKey(env, "/nowhere"), withSavedKey({ ...env, FIRECRAWL_API_KEY: "own" }, "/nowhere"), withSavedKey({ PATH: process.env.PATH }, "/nowhere"), withSavedKey({ ...env, FIRECRAWL_BASE_URL: "https://fc.example" }, "/nowhere")].map((e) => e.FIRECRAWL_API_KEY ?? "none").join("|"));
 EOF
 assert "a saved key is used, a key in the environment wins, no checkout means no key, another server never gets the saved one" "saved=key|own|none|none" "$(node "$tmpdir/saved.mjs" 2>/dev/null)"
+mkdir -p "$HOME/.himmel"
+for setting in https://fc.example "no address"; do
+  printf '{"egress":{"firecrawl_base_url":"%s"}}' "$setting" > "$HOME/.himmel/config.json"
+  assert "the server of the protected setting never gets it either: $setting" "none|own|none|none" "$(node "$tmpdir/saved.mjs" 2>/dev/null)"
+done
+rm "$HOME/.himmel/config.json"
 
 echo "Test 1: verifyWebClaims — web-verifiable kinds verified on corroborating hit"
 

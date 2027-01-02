@@ -590,6 +590,11 @@ base = {"PATH": os.environ["PATH"]}
 check("the Firecrawl key himmel keeps is used", mod.with_saved_key(base)["FIRECRAWL_API_KEY"] == "saved=key")
 check("a Firecrawl key in the environment wins", mod.with_saved_key({**base, "FIRECRAWL_API_KEY": "own"})["FIRECRAWL_API_KEY"] == "own")
 check("another server never gets the saved Firecrawl key", "FIRECRAWL_API_KEY" not in mod.with_saved_key({**base, "FIRECRAWL_BASE_URL": "https://fc.example"}))
+real_egress = mod.clip_settings._egress
+for setting in ("https://fc.example", "no address"):
+    mod.clip_settings._egress = lambda: {"firecrawl_base_url": setting}
+    check(f"the server of the protected setting never gets it either: {setting}", "FIRECRAWL_API_KEY" not in mod.with_saved_key(base))
+mod.clip_settings._egress = real_egress
 mod.__file__ = own_file
 
 log = []

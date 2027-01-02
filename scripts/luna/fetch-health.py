@@ -278,7 +278,7 @@ def load_repo_env(env: dict[str, str], repo_root: Path) -> dict[str, str]:
         key, value = stripped.split("=", 1)
         if key.strip() in DOTENV_KEYS:
             filed.setdefault(key.strip(), _clean_dotenv_value(value))
-    own_server = bool(env.get("FIRECRAWL_BASE_URL", "").strip() or filed.get("FIRECRAWL_BASE_URL"))
+    own_server = clip_settings.own_firecrawl_server({"FIRECRAWL_BASE_URL": env.get("FIRECRAWL_BASE_URL", "").strip() or filed.get("FIRECRAWL_BASE_URL")})
     if own_server:
         filed.pop("FIRECRAWL_API_KEY", None)
     sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
