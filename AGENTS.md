@@ -16,7 +16,7 @@ Do what the user or your brief asks, within its scope. This page is all the rule
 - Title: `type(scope): [TICKET] what it does`, like `fix(update): [TICKET] the update no longer stops on a missing notes folder`.
 - The body starts with `## User summary` and two plain sentences on what changes for a user, no file names. If no user notices it, say that.
 - One line of proof for a change to code: `RED -> GREEN: test-update-missing-folder.sh failed before the change, passes after it.`
-- What you showed in step 3: the recordings from before and after, or the other check and its reason.
+- What you showed in step 3: the recordings from before and after, attached with the tool in `docs/internals/pr-evidence.md`, or the other check and a line `Before/after: not needed, because <reason>`. A change to a page or to code with neither is not merged.
 - Every commit ends with `Co-Authored-By:` and the model. No secret and no private text: two scans look.
 - Not yours: version numbers, release notes, catalogs, trailers, coverage lists, approval files.
 - Only a change from outside or from a robot account waits for the operator's approval.

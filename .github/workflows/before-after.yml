@@ -17,17 +17,13 @@ jobs:
     timeout-minutes: 5
     steps:
       - name: Get the tool
-        id: tool
-        continue-on-error: true
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: ${{ github.repository_owner }}/before-after
           ref: 7f2a667d0f296ed6ff541c2340af6e08f201ca29
           path: .before-after
           persist-credentials: false
-      - name: Is a before and after attached (reports only, never red)
-        if: steps.tool.outcome == 'success'
-        continue-on-error: true
+      - name: Is a before and after attached
         uses: ./.before-after
         with:
           paths: |
