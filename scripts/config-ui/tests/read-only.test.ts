@@ -135,7 +135,7 @@ test("--read-only: a GET on every route writes nothing, file bytes and mtimes in
   expect(tree(dir)).toEqual(before);
 });
 
-test("--read-only: a GET on every route completes when /api/feed takes longer than the 5 s default timeout", async () => {
+test("--read-only: a GET on every route completes, and none starts the doctor", async () => {
   const markDir = mkdtempSync(join(tmpdir(), "read-only-feed-"));
   const countFile = join(markDir, "feed-count");
   try {
@@ -143,10 +143,9 @@ test("--read-only: a GET on every route completes when /api/feed takes longer th
     const before = tree(dir);
     const res = await Promise.all(GET_ROUTES.map((r) => get(port, r)));
     const feedRes = res[GET_ROUTES.indexOf("/api/feed")]!;
-    expect(feedRes.status).toBe(202);
-    expect((await feedRes.json()).state).toBe("running");
-    expect(existsSync(countFile)).toBe(true);
-    expect(readFileSync(countFile, "utf8").trim()).toBe("run");
+    expect(feedRes.status).toBe(502);
+    expect((await feedRes.json()).reason).toContain("a read-only page starts no check");
+    expect(existsSync(countFile)).toBe(false);
     expect(tree(dir)).toEqual(before);
   } finally {
     rmSync(markDir, { recursive: true, force: true });

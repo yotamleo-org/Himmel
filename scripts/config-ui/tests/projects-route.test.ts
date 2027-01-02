@@ -6,7 +6,7 @@ import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startServer } from "../server";
-import { isProtected, loadFeed, readProjects, saveFeed } from "../projects";
+import { isProtected, loadFeed, readProjects, saveFeed, wholeFeed } from "../projects";
 import { stubKeychain, stubKeyring } from "./keyring-stub";
 
 const STUB = join(import.meta.dir, "stub-himmelctl.js");
@@ -214,7 +214,7 @@ test("a project added later does not take an earlier one's name", () => {
   expect(list.find((p) => p.name === "app")?.path).toBe(first);
 });
 
-test("a himmel checkout under another folder name keeps the himmel-only findings", () => {
+test("a himmel checkout under another folder name keeps the himmel-only findings, and every server of a project shows the whole report", () => {
   const dir = mkdtempSync(join(tmpdir(), "projects-tree-"));
   cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
   const env = { HOME: dir }, tree = join(dir, "Himmel-copy"), other = join(dir, "other");
@@ -223,6 +223,7 @@ test("a himmel checkout under another folder name keeps the himmel-only findings
   const body = JSON.stringify({ rows: [{ ...row("doctor:C33-x", "fail", "project"), repo: "himmel" }] });
   for (const [name, path, kept] of [["Himmel-copy", tree, 1], ["other", other, 0]] as const) {
     saveFeed(env, name, body, path);
-    expect(JSON.parse(loadFeed(env, [{ name, path }], name)!.body).rows.length).toBe(kept);
+    const saved = loadFeed(env, [{ name, path }], name)!.body;
+    expect([JSON.parse(saved).rows.length, JSON.parse(wholeFeed(saved)).rows.length]).toEqual([kept, 1]);
   }
 });
