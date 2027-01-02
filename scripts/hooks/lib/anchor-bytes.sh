@@ -4,7 +4,7 @@
 #
 #   anchor_bytes_match <anchor-root> <worktree-root> <rel-path>...   (rc 0 = all match)
 #
-# Same method as guard-pr-check-literal.sh's step-3 manifest check: the anchor must
+# The anchor must
 # be on refs/heads/main with each path equal to main's committed blob (ls-tree, which
 # runs no filter), and the worktree's file must hash to the same blob and mode.
 # Blob ids come from `hash-object --no-filters` (no clean filter can normalise an
