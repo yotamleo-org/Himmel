@@ -14,6 +14,11 @@ awk '/^      - name: The title is one that main can take$/ { on = 1; next }
   on && run { sub(/^          /, ""); print }
   on && /^        run: \|$/ { run = 1 }' "$root/.github/workflows/pr.yml" > "$T/step.sh"
 [ -s "$T/step.sh" ] || { echo 'FAIL - pr.yml has no step for the title' >&2; exit 1; }
+if grep -A1 '^      - name: The title is one that main can take$' "$root/.github/workflows/pr.yml" | grep -q "if: .*github.event_name == 'pull_request' }}$"; then
+  echo 'ok - a run started for the checksum robot has no pull request in its event and asks for no title'
+else
+  echo 'FAIL - the title step also runs where no pull request is in the event' >&2; fails=$((fails + 1))
+fi
 
 R="$T/repo"
 mkdir -p "$R/scripts/lib" "$R/scripts/hooks" "$R/scripts/ci" "$T/bin" || exit 1

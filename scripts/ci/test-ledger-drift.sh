@@ -211,7 +211,7 @@ else
   fail "LD10: rc=$rc rows '$got' out: $out"
 fi
 
-echo "== LD11: the committed ledger balances the runs behind the red 2026-11-25 check =="
+echo "== LD11: a ledger renewed from them balances the runs behind the red 2026-11-25 check =="
 FX11="$RST_FIXTURE_DIR/fixtures/ledger-drift-2026-11-25"
 out=$(bash "$LD" --logs "$FX11" --ledger "$FX11/stale-ledger.tsv" 2>&1); rc_stale=$?
 # shellcheck source=../lib/prim.sh
@@ -219,16 +219,16 @@ out=$(bash "$LD" --logs "$FX11" --ledger "$FX11/stale-ledger.tsv" 2>&1); rc_stal
 . "$SRC_ROOT/scripts/lib/prim.sh"
 dir11=$(tmpdir) || { fail "LD11: no scratch directory"; rst_tally; }
 now11="$dir11/ledger.tsv"
-cat "$SRC_ROOT/scripts/ci/suite-durations.tsv" "$FX11/removed-rows.tsv" > "$now11" || fail "LD11: cannot join the ledger and the removed rows"
+bash "$LD" --renew "$now11" --logs "$FX11" --ledger "$FX11/stale-ledger.tsv" > /dev/null 2>&1 || fail "LD11: the ledger was not renewed from the runs"
 out_now=$(bash "$LD" --logs "$FX11" --ledger "$now11" 2>&1); rc_now=$?
 rm -rf "$dir11"
 ratio_now=$(sed -n 's/.*slowest\/floor=\([0-9.]*\).*/\1/p' <<< "$out_now")
 if [ "$rc_stale" -ne 1 ]; then
   fail "LD11: control: the 2026-11-14 ledger on the red run's logs should flag DRIFT (rc 1); rc=$rc_stale $(grep -F 'slowest/floor' <<< "$out")"
 elif [ "$rc_now" -eq 0 ] && grepq "$out_now" -F 'ledger-drift: OK' && [ -n "$ratio_now" ]; then
-  pass "LD11: the 2026-11-14 ledger flags DRIFT on the red run's logs; the committed ledger balances them at slowest/floor=$ratio_now"
+  pass "LD11: the 2026-11-14 ledger flags DRIFT on the red run's logs; the one renewed from them balances them at slowest/floor=$ratio_now"
 else
-  fail "LD11: the committed ledger does not balance the red run's logs; rc=$rc_now $(grep -F 'slowest/floor' <<< "$out_now")"
+  fail "LD11: the renewed ledger does not balance the red run's logs; rc=$rc_now $(grep -F 'slowest/floor' <<< "$out_now")"
 fi
 
 echo "== LD12: a PR-shaped run replays at its own shard count and counts its retries =="

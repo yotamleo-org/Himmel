@@ -241,15 +241,15 @@ def coderabbit():
 for name, kind in [('github-code', 'code-scanning'), ('github-dependabot', 'dependabot'), ('github-secret', 'secret-scanning')]:
     collect(name, lambda kind=kind: github(kind))
 
-# The findings that were looked at; snyk-scan.sh reads and checks the same list. One marked fixed counts as open when it comes back.
-def triage():
-    path = Path(os.environ.get('SNYK_SCAN_TRIAGE') or Path(script_dir) / 'snyk-code-triage.tsv')
+# The findings that were looked at; snyk-triage.py says for the scan and for this audit which count. One marked fixed counts as open when it comes back.
+def triage(report):
+    listed = os.environ.get('SNYK_SCAN_TRIAGE') or str(Path(script_dir) / 'snyk-code-triage.tsv')
     try:
-        rows = [line.split('\t') for line in path.read_text().splitlines() if line and not line.startswith('#')]
-    except (OSError, UnicodeDecodeError):
+        said = command([sys.executable, '-I', str(Path(script_dir) / 'snyk-triage.py'), str(report), listed])
+    except (OSError, subprocess.SubprocessError):
         messages.append('WARN snyk-code: the triage list cannot be read, so every finding counts as open')
         return set()
-    return {(r[0], r[2].lower(), r[3]) for r in rows if len(r) > 4 and r[1] in ('false-positive', 'hardened')}
+    return {tuple(r[:3]) for r in (line.split('\t') for line in said.splitlines()) if r[3] == 'settled'}
 
 # A failed/disabled Code component is retained independently of a successful OS report.
 def snyk():
@@ -267,7 +267,7 @@ def snyk():
         for item in project['vulnerabilities']:
             result.append(row(project.get('displayTargetFile') or project.get('path'), 0, item['id'], item['severity']))
     if data['code_status'] == 'ok':
-        triaged = triage()
+        triaged = triage(files[-1])
         code_rows, settled = [], 0
         for run in data['code']['runs']:
             for item in run.get('results', []):
@@ -275,7 +275,7 @@ def snyk():
                 code = row(loc['artifactLocation']['uri'], loc.get('region', {}).get('startLine'),
                            item['ruleId'], item.get('level', 'warning'))
                 code['id'] = (item.get('fingerprints') or {}).get('identity')
-                if (code['id'], code['category'], code['file']) in triaged:
+                if (code['id'], item['ruleId'], loc['artifactLocation']['uri']) in triaged:
                     settled += 1
                 else:
                     code_rows.append(code)
