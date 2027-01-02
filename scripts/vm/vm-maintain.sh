@@ -220,7 +220,7 @@ probe_guest() {
         worker="vm-maintain-login-$VM-$cli"
         if [ "$state" = live ]; then bash "$ALERT" clear "$worker"; continue; fi
         bad=1
-        say "$VM $cli login ${state^^} ($why) - operator: $(remedy "$cli")  (then re-run vm-maintain.sh run $VM)"
+        say "$VM $cli login $(tr '[:lower:]' '[:upper:]' <<<"$state") ($why) - operator: $(remedy "$cli")  (then re-run vm-maintain.sh run $VM)"
         bash "$ALERT" fail "$worker" "$cli login on $VM: $state" "$logf" "$why" "$(remedy "$cli")"
     done <<<"$out"
     PROBE_OUT="$out"

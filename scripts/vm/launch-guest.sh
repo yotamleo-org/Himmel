@@ -3,7 +3,6 @@
 # launch-guest.sh - start ONE claude session on a himmel test VM, the sanctioned guest launch for the worker-vm profile.
 # Usage: launch-guest.sh [--dry-run] <vm> <prompt-file> | launch-guest.sh loop <start|sync|run|stop> ... (start [--vm <name>] --worktree <path> [--target vbox|tart] [--max-minutes N])
 # launch-profile-ok-file: the claude runs on OpenRouter with the guest's own config, where no host profile applies
-# The OpenRouter test key is the first line of ssh's input: no argument, no log and no file holds it.
 set -u
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 VMS_JSON="${LAUNCH_GUEST_VMS_JSON:-$HERE/../lib/vms.json}"
