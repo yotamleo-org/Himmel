@@ -11,9 +11,9 @@ import { parseDotEnv } from "../himmelctl/lib/probes.js";
 type Env = Record<string, string | undefined>;
 export type CapResult = { status: number; body: Record<string, unknown> };
 
-const KEY = "HIMMEL_FLEET_CAP";
+const CAP_SETTING = "HIMMEL_FLEET_CAP";
 const DEFAULT_CAP = 4;
-const HAND_EDIT = `~/.himmel/config.json .policy.${KEY}`;
+const HAND_EDIT = `~/.himmel/config.json .policy.${CAP_SETTING}`;
 
 const asCap = (v: unknown): number | null => {
   if (v === undefined || v === null || v === "") return null;
@@ -67,13 +67,13 @@ export function readCap(envFile: string, env: Env): CapResult {
     let policy;
     try { policy = JSON.parse(raw)?.policy ?? {}; } catch { return failed; }
     if (typeof policy !== "object" || Array.isArray(policy)) return failed;
-    const v: unknown = policy[KEY];
+    const v: unknown = policy[CAP_SETTING];
     if (typeof v === "object" && v !== null) return failed;
     const fromConfig = v === "" ? DEFAULT_CAP : asCap(v);
     if (fromConfig !== null) return { status: 200, body: { ...body, cap: fromConfig, source: "config.json" } };
   }
   let fromFile: number | null = null;
-  try { fromFile = asCap(parseDotEnv(readFileSync(envFile, "utf8"))[KEY]); } catch { }
+  try { fromFile = asCap(parseDotEnv(readFileSync(envFile, "utf8"))[CAP_SETTING]); } catch { }
   return { status: 200, body: { ...body, cap: fromFile ?? DEFAULT_CAP, source: fromFile !== null ? ".env" : "default" } };
 }
 

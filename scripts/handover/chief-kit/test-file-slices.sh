@@ -131,7 +131,8 @@ edit "$F/base.md" "$F/dep-s9.md" S3 'Depends on:' 'Depends on: S1, S9.'
 edit "$F/base.md" "$F/cycle.md" S1 'Depends on:' 'Depends on: S3.'
 edit "$F/base.md" "$WORK/t.md" S2 '- the RED passes' '- TBD'; edit "$WORK/t.md" "$F/tbd-done.md" S2 '- S2 holds' DELETE
 edit "$F/base.md" "$F/tbd-dep.md" S2 'Depends on:' 'Depends on: TBD.'
-{ edit "$F/base.md" /dev/stdout S3 'Depends on:' 'Depends on: M1.'; printf '## M1: the station run\n\nOperator station run, no ticket.\n'; } > "$F/dep-m1.md"
+edit "$F/base.md" "$WORK/t.md" S3 'Depends on:' 'Depends on: M1.'
+{ cat "$WORK/t.md"; printf '## M1: the station run\n\nOperator station run, no ticket.\n'; } > "$F/dep-m1.md"
 { cat "$F/base.md"; slice S4 'the readers' 'S3.' 'scripts/lib/readers.sh' 'test-readers.sh'; } > "$F/four.md"
 edit "$F/four.md" "$F/four-no-red.md" S4 'RED:' DELETE
 { header 1 1
