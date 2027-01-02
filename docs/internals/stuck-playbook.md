@@ -171,8 +171,8 @@ Without these commands, run `bash scripts/worktree.sh <branch>` and `bash script
 
 ## Symptom: `git commit` to main is refused even with `--no-verify`
 
-`refusing to update refs/heads/main` comes from a git hook that `--no-verify` does not skip
-(`scripts/hooks/check-main-ref-transaction.sh`). Main may only move to a commit that is
+`check-main-ref-transaction: refusing to update refs/heads/main` comes from a git hook that
+`--no-verify` does not skip (`scripts/hooks/check-main-ref-transaction.sh`). Main may only move to a commit that is
 already on `origin/main`, so `git pull --ff-only` still works.
 
 **What to do:** `bash scripts/worktree.sh fix/<slug>`, commit there and open a pull request.
