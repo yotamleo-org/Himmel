@@ -51,7 +51,7 @@ out="$(bash "$RB" "$DOC" --successor DEMO-nextleg-2026-10-08B-chief 2>&1)" || rc
 check "relay-batch succeeds with a native and a claudex worker" "0" "$rc"
 check "the native relay asks for the bullet in the next tool batch, no ListAgents, also while wrapping" "1" "$(printf '%s\n' "$out" | grep '^SENDMESSAGE' | grep -cF 'in your very next tool batch, with no ListAgents, also while wrapping')"
 check "a claudex worker counts in m but not n" "1" "$(printf '%s\n' "$out" | grep -c '^RELAYED 1 of 2$')"
-check "a claudex manifest worker is UNRESOLVED-LANE and gets no SENDMESSAGE" "1 0" "$(printf '%s\n' "$out" | grep -c '^UNRESOLVED-LANE N8 (lane claudex has no relay path, nothing sent)') $(printf '%s\n' "$out" | grep -c 'SENDMESSAGE to=DEMO-2')"
+check "a claudex manifest worker is UNRESOLVED-LANE and gets no SENDMESSAGE" "1 0" "$(printf '%s\n' "$out" | grep -c '^UNRESOLVED-LANE N8 (lane claudex has no relay path, nothing sent) — no relay needed: it gets no message and reports in its document$') $(printf '%s\n' "$out" | grep -c 'SENDMESSAGE to=DEMO-2')"
 check "a worker with no manifest row is skipped, not guessed" "1" "$(printf '%s\n' "$out" | grep -c '^SKIPPED N9')"
 # shellcheck disable=SC2016  # the backticks are literal token delimiters
 check "no token other than the held ones appears (nothing minted)" "0" "$(printf '%s\n' "$out" | grep -o '`[^`]*`' | grep -vc 'tok-seven')"

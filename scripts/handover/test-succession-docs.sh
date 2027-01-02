@@ -251,7 +251,7 @@ contains 'running-a-chief Handing over: each native worker gets a printed SendMe
 contains 'running-a-chief Handing over: WAKE succession partial is the backstop' "$(flat "$running")" 'is the backstop for one that never quotes back'
 contains 'running-a-chief Handing over: native and claudex workers are not rotated on a succession' "$(flat "$running")" 'native and claudex workers are not rotated'
 contains 'running-a-chief Handing over: NOT-IN-LIVE-STATE needs a hand relay' "$(flat "$running")" "missing from Live state prints \`NOT-IN-LIVE-STATE\` unless a fresh token is owed to it: relay it by hand if it is live."
-contains 'running-a-chief Handing over: SKIPPED, UNRESOLVED and UNRESOLVED-LANE need a hand relay' "$(flat "$running")" "\`SKIPPED\`, \`UNRESOLVED\` and \`UNRESOLVED-LANE\` lines sent nothing: each needs a relay by hand."
+contains 'running-a-chief Handing over: SKIPPED, UNRESOLVED and UNRESOLVED-LANE need a hand relay' "$(flat "$running")" "\`SKIPPED\`, \`UNRESOLVED\` and \`UNRESOLVED-LANE\` lines sent nothing: each needs a relay by hand, but not a worker on claudex, openrouter or deepseek"
 
 absent 'handoff "How starts" does not tell the successor to rotate nonces' "$starts" "$stale_rotate"
 contains 'handoff "How starts": a relay MAY keep the worker token' "$(flat "$starts")" 'MAY keep'
@@ -333,7 +333,7 @@ contains 'waiter section: the succession wake is informational' "$waiter_doc" 'i
 # shellcheck disable=SC2016  # literal backticks in the needle, nothing to expand
 contains 'waiter section: the relay-on-live wake carries the RELAYED line' "$(flat "$waiter_doc")" '`RELAYED <n> of <m>`'
 # shellcheck disable=SC2016  # literal backticks in the needle, nothing to expand
-contains 'Handing over step 4: UNRESOLVED and UNRESOLVED-LANE are relayed by hand too' "$(flat "$step4")" '`UNRESOLVED` and `UNRESOLVED-LANE` (a claudex worker) too'
+contains 'Handing over step 4: UNRESOLVED and UNRESOLVED-LANE are relayed by hand too' "$(flat "$step4")" '`UNRESOLVED` and `UNRESOLVED-LANE` (lane unknown) too, a claudex worker needs none'
 before 'Handing over: the last relay precedes the wrap' "$(flat "$handing")" 'your last relay' 'Wrap at once'
 succ_start="$(flat "$(cat "$DOCS/handover/chief-sections/successor-start.md")")"
 contains 'successor-start: n below m alone names no worker' "$succ_start" 'n below m names nobody'

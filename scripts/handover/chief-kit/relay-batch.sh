@@ -234,7 +234,7 @@ EOR
             echo "UNRESOLVED-LANE $label (manifest lane unknown, nothing sent) — fleet-manifest.sh remove it, then add it with --lane, or relay by hand"
             continue ;;
         *)
-            echo "UNRESOLVED-LANE $label (lane $lane has no relay path, nothing sent) — relay by hand"
+            echo "UNRESOLVED-LANE $label (lane $lane has no relay path, nothing sent) — no relay needed: it gets no message and reports in its document"
             continue ;;
     esac
     resolve_session "$ldoc"

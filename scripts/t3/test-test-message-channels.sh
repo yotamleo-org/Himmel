@@ -44,6 +44,10 @@ cp "$SUITE" "$R/shipped.sh"
 out="$(cd "$R" && bash shipped.sh 2>&1)"; rc=$?
 if [ "$rc" = 0 ]; then ok "the shipped suite passes where no removed program is named"; else bad "shipped suite rc=$rc ($out)"; fi
 
+echo "bash inbox-send.sh x" > "$R/old.sh"; git -C "$R" add old.sh
+out="$(cd "$R" && bash shipped.sh 2>&1)"; rc=$?
+if [ "$rc" = 1 ] && grep -qx 'HIT M11 old.sh:1' <<<"$out"; then ok "the shipped suite names a caller of a removed program"; else bad "shipped suite with a caller rc=$rc ($out)"; fi
+
 (cd "$R" && bash scripts/t3/test-message-channels.sh --list M99 >/dev/null 2>&1); rc=$?
 if [ "$rc" = 2 ]; then ok "--list of an unknown row exits 2"; else bad "unknown row rc=$rc"; fi
 

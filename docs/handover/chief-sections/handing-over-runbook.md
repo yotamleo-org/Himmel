@@ -39,7 +39,8 @@ second time. That run starts no model call. It prints one `SENDMESSAGE` line per
 state, naming the successor and quoting the worker's token: send it from your own session, in the
 worker's T3 thread or, without one, with SendMessage. A worker in the fleet manifest but missing from Live state prints `NOT-IN-LIVE-STATE`
 unless a fresh token is owed to it: relay it by hand if it is live. `SKIPPED`, `UNRESOLVED` and
-`UNRESOLVED-LANE` lines sent nothing: each needs a relay by hand. A claudex worker prints `UNRESOLVED-LANE`. The
+`UNRESOLVED-LANE` lines sent nothing: each needs a relay by hand, but not a worker on claudex, openrouter
+or deepseek (`UNRESOLVED-LANE` with its lane): no message reaches it, and it reports in its document, whoever reads it. The
 successor's `WAKE succession partial` is the backstop for one that never quotes back. The worker
 session's quote-back is the `SUCCESSION accepted` Results bullet in its own doc (the successor's
 waiter tallies it); it sends a `SendMessage` only on a timeout or a decline. That run is the

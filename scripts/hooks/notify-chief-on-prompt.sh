@@ -4,7 +4,7 @@
 #
 # WHY: a headed worker parked on the auto-mode dialog keeps a fresh lock heartbeat
 # and reads as busy; the tick's parked= field catches it only on its next poll.
-# This sends ONE line to the live chief's T3 Code thread within seconds
+# This sends ONE line to the live chief's T3 Code thread within half a minute
 # (parked-on-prompt.sh / tick parked= stay the poll-side detector; this is the push side).
 #
 # Fires only for a chief-spawned worker (HIMMEL_CONSOLE_LEG=1 with
@@ -54,7 +54,7 @@ sender="$here/../lib/merge-block-alert.sh"
 worker="$(basename "${cwd:-unknown}")"
 case "$worker" in ""|*[!0-9A-Za-z._+-]*) worker=unknown ;; esac
 # shellcheck source=../lib/merge-block-alert.sh
-if ( . "$sender" && MERGE_BLOCK_ALERT_TIMEOUT_SECS=8 chief_alert_t3 "PARKED-ON-PROMPT worker=$worker session=${sid%%-*} - stopped on a permission prompt; the operator answers it, the chief never does" ) >/dev/null 2>&1; then
+if ( . "$sender" && MERGE_BLOCK_ALERT_TIMEOUT_SECS=30 chief_alert_t3 "PARKED-ON-PROMPT worker=$worker session=${sid%%-*} - stopped on a permission prompt; the operator answers it, the chief never does" ) >/dev/null 2>&1; then
     : > "$stamp" 2>/dev/null
 fi
 exit 0

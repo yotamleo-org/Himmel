@@ -378,7 +378,7 @@
           {
             "type": "command",
             "command": "node \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/notify-chief-on-prompt.sh\"",
-            "timeout": 10
+            "timeout": 40
           }
         ]
       }
