@@ -33,8 +33,8 @@ function boot(extra: Record<string, string> = {}, copies = ["SHOP"]) {
 test("the stage moves of a ticket come back oldest first, and no other change is among them", async () => {
   const b = boot(), r = await b.get("&t=SHOP-2");
   expect([r.status, await r.json()]).toEqual([200, { key: "SHOP-2", events: [
-    { at: "2026-10-27T09:00:00.000+0000", who: "Bot", from: "To Do", to: "In Progress" },
-    { at: "2026-10-28T08:00:00.000+0000", who: "Bot", from: "In Progress", to: "In Review" },
+    { at: "2026-10-27T09:00:00.000+00:00", who: "Bot", from: "To Do", to: "In Progress" },
+    { at: "2026-10-28T08:00:00.000+00:00", who: "Bot", from: "In Progress", to: "In Review" },
   ] }]);
   expect(b.calls()).toEqual([{ argv: ["history", "SHOP-2", "--json"], project: "SHOP" }]);
 });

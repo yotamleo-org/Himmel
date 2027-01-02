@@ -108,7 +108,7 @@ verdict() {
   fi
   local f
   for f in "$@"; do
-    printf '%s\n' "$out" | grep -Fxq -- "$f" || { bad "$name: $want list lacks $f"; return; }
+    grep -Fxq -- "$f" <<< "$out" || { bad "$name: $want list lacks $f"; return; }
   done
   ok "$name -> $want"
 }
@@ -331,7 +331,7 @@ verdict dyn_nodir FILES scripts/zzy.sh
 absent() {
   local out
   out=$(bash "$SPR" --dry-run "$BASE" 2>/dev/null) || { bad "$1: dry-run failed"; return; }
-  if printf '%s\n' "$out" | grep -Fxq -- "$2"; then bad "$1: list wrongly carries $2"; else ok "$1: list omits $2"; fi
+  if grep -Fxq -- "$2" <<< "$out"; then bad "$1: list wrongly carries $2"; else ok "$1: list omits $2"; fi
 }
 
 reset; w docs/zzrunbook.md 'reload PATH:
@@ -476,7 +476,7 @@ greps=$(grep -c ' grep ' "$T/git.log")
 [ "$greps" -le 2 ] && ok "one_pass: $greps git grep call(s) for a 4-deep closure" || bad "one_pass: $greps git grep calls, want at most 2"
 
 out=$(bash "$SPR" --dry-run "$CBASE" 2>&1 >/dev/null)
-printf '%s' "$out" | grep -q 'selection took' && ok "timings: selection time is printed" || bad "timings: no selection time in: $out"
+grep -q 'selection took' <<< "$out" && ok "timings: selection time is printed" || bad "timings: no selection time in: $out"
 
 mkdir -p "$T/bin"
 cat > "$T/bin/pre-commit" <<'STUB'
@@ -1103,7 +1103,7 @@ L=2
 '; commit_case scope_edit_lib
 dry() { bash "$SPR" --dry-run "$@" 2> /dev/null; }
 out=$(dry "$CB")
-printf '%s\n' "$out" | grep -Fxq scripts/zzc/lib/l.sh && printf '%s\n' "$out" | grep -Fxq scripts/zzc/c.sh \
+grep -Fxq scripts/zzc/lib/l.sh <<< "$out" && grep -Fxq scripts/zzc/c.sh <<< "$out" \
   && ok "scope_closure: the closure scope lints the changed lib and its consumer" || bad "scope_closure: want l.sh and c.sh, got: $(printf '%s' "$out" | tr '\n' '|')"
 
 cache_fixture; CB=$(git rev-parse HEAD)

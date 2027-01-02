@@ -47,8 +47,8 @@ check "RED61c: the live file is NOT restored" \
 check "RED61c: the earlier save is untouched" \
   "$(cat "$DEST61C.himmel-uninstall-backup")" "earlier-save"
 check "RED61c: the backup is kept" "$([ -f "$BACKUP_SM" ] && echo yes || echo no)" "yes"
-check "RED61c: a failed outcome row is written" \
-  "$(jq -r 'select(.op=="failed") | .op' "$(prov_dir)/provenance.jsonl" 2>/dev/null | head -n1)" "failed"
+check "RED61c: a failed outcome row is written for this file" \
+  "$(jq -r --arg p "$DEST61C" 'select(.op=="failed" and .path==$p) | .op' "$(prov_dir)/provenance.jsonl" 2>/dev/null | head -n1)" "failed"
 
 
 echo "==== RED64 (S2b, ruling 2026-09-29): a TTY [d]elete on a user-modified created file saves the live bytes to a sidecar FIRST ===="
@@ -70,6 +70,8 @@ DEST64B="$CASE_DIR/cwd/scripts/red64b.sh"
 seed_created_unit "$DEST64B"
 out64b=$(RUN_TTY_ANSWER=$'y\n' run_uninstall --skip-tasks --skip-plugins --skip-hooks)
 check "RED64b (Enter): uninstall completed" "$(printf '%s\n' "$out64b" | tr -d '\r' | grep -c '^Uninstall complete\.$')" "1"
+check "RED64b: the question was asked" \
+  "$(printf '%s\n' "$out64b" | grep -c -F "$DEST64B changed since install -- [k]eep / [d]elete anyway")" "1"
 check "RED64b: the default (Enter) keeps the operator's edit" \
   "$(cat "$DEST64B")" "$(printf '#!/bin/sh\necho operator-edited-created-file')"
 out64b2=$(RUN_TTY_ANSWER=d run_uninstall --yes --skip-tasks --skip-plugins --skip-hooks)
@@ -94,8 +96,8 @@ check "RED64c: the live file is NOT deleted" \
   "$(cat "$DEST64C")" "$(printf '#!/bin/sh\necho operator-edited-created-file')"
 check "RED64c: the earlier save is untouched" \
   "$(cat "$DEST64C.himmel-uninstall-backup")" "earlier-save"
-check "RED64c: a failed outcome row is written" \
-  "$(jq -r 'select(.op=="failed") | .op' "$(prov_dir)/provenance.jsonl" 2>/dev/null | head -n1)" "failed"
+check "RED64c: a failed outcome row is written for this file" \
+  "$(jq -r --arg p "$DEST64C" 'select(.op=="failed" and .path==$p) | .op' "$(prov_dir)/provenance.jsonl" 2>/dev/null | head -n1)" "failed"
 check "RED64c: the run exits non-zero" "$([ "$rc64c" -ne 0 ] && echo nonzero || echo zero)" "nonzero"
 
 echo "==== RED62 (S2b, J1408A F1): a failed backups-dir mv must not move the ledger into retained-* ===="
@@ -608,5 +610,59 @@ cp -p "$DEST87" "$DEST87.himmel-uninstall-backup"
 printf 'half' > "$DEST87.himmel-uninstall-backup.tmp.$DEAD87"
 RUN_TTY_ANSWER=$'y\nr' run_uninstall --skip-tasks --skip-plugins --skip-hooks >/dev/null
 check "RED87: the dead run's copy is gone" "$([ -e "$DEST87.himmel-uninstall-backup.tmp.$DEAD87" ] && echo yes || echo no)" "no"
+
+echo "==== RED88: two changed keys of one settings file are both taken out, also with an unchanged one between them, each with a save of the file before it ===="
+new_case red88
+SIDE88="$CASE_SETTINGS.himmel-uninstall-backup"
+( prov_begin --writer wire-himmel-repo.sh -- seed-red88 >/dev/null
+  for key in HANDOVER_DIR HIMMEL_REPO LUNA_VAULT_PATH; do
+    prov_record create json-key "$CASE_SETTINGS" --unit "/env/$key" --scope user --class code \
+      --writer wire-himmel-repo.sh --row user-settings --pre-absent --post-json '"/opt/red88-installed"' >/dev/null
+  done
+  prov_end ok >/dev/null )
+printf '{"env":{"HANDOVER_DIR":"/opt/mine-1","HIMMEL_REPO":"/opt/red88-installed","LUNA_VAULT_PATH":"/opt/mine-2","MY_KEY":"stays"}}\n' > "$CASE_SETTINGS"
+cp "$CASE_SETTINGS" "$CASE_DIR/red88.before"
+out88=$(RUN_TTY_ANSWER=$'y\nd\nd' run_uninstall --skip-tasks --skip-plugins --skip-hooks)
+check "RED88: uninstall completed" "$(printf '%s\n' "$out88" | tr -d '\r' | grep -c '^Uninstall complete\.$')" "1"
+check "RED88: both keys and the unchanged one between them are gone, the user's own stays" "$(jq -c .env "$CASE_SETTINGS")" '{"MY_KEY":"stays"}'
+check "RED88: the first save is the file before the first change" \
+  "$(cmp -s "$SIDE88" "$CASE_DIR/red88.before" && echo same || echo differs)" "same"
+check "RED88: the second save is the file before the second change" \
+  "$(jq -c .env "$CASE_SETTINGS.2.himmel-uninstall-backup")" '{"LUNA_VAULT_PATH":"/opt/mine-2","MY_KEY":"stays"}'
+
+echo "==== RED90: an edit made while the second question is open is in the save ===="
+new_case red90
+( prov_begin --writer wire-himmel-repo.sh -- seed-red90 >/dev/null
+  for key in HANDOVER_DIR LUNA_VAULT_PATH; do
+    prov_record create json-key "$CASE_SETTINGS" --unit "/env/$key" --scope user --class code \
+      --writer wire-himmel-repo.sh --row user-settings --pre-absent --post-json '"/opt/red90-installed"' >/dev/null
+  done
+  prov_end ok >/dev/null )
+printf '{"env":{"HANDOVER_DIR":"/opt/mine-1","LUNA_VAULT_PATH":"/opt/mine-2","MY_KEY":"stays"}}\n' > "$CASE_SETTINGS"
+cp -p "$FAKE_JQ" "$CASE_DIR/jq.lib"
+cat > "$FAKE_JQ" <<EOF
+#!/usr/bin/env bash
+case "\$*" in *'.path // empty'*)
+  if ! grep -q mine-1 "$CASE_SETTINGS" && grep -q mine-2 "$CASE_SETTINGS"; then
+    sed 's/mine-2/mine-3/' "$CASE_SETTINGS" > "$CASE_DIR/red90.edited" && cat "$CASE_DIR/red90.edited" > "$CASE_SETTINGS"
+  fi ;;
+esac
+exec "$CASE_DIR/jq.lib" "\$@"
+EOF
+RUN_TTY_ANSWER=$'y\nd\nd' run_uninstall --skip-tasks --skip-plugins --skip-hooks >/dev/null
+cp -p "$CASE_DIR/jq.lib" "$FAKE_JQ"
+check "RED90: the value typed in the meantime is in the second save" \
+  "$(jq -c .env "$CASE_SETTINGS.2.himmel-uninstall-backup")" '{"LUNA_VAULT_PATH":"/opt/mine-3","MY_KEY":"stays"}'
+
+echo "==== RED89: a link in the file's place is removed when the user says delete, and what it points to stays ===="
+new_case red89
+DEST89="$CASE_DIR/cwd/scripts/red89.sh"
+seed_created_unit "$DEST89"
+mv "$DEST89" "$CASE_DIR/red89-mine.sh"
+ln -s "$CASE_DIR/red89-mine.sh" "$DEST89"
+out89=$(RUN_TTY_ANSWER=$'y\nd' run_uninstall --skip-tasks --skip-plugins --skip-hooks)
+check "RED89: reported as removed" "$(printf '%s\n' "$out89" | tr -d '\r' | grep -c -F "  removed $DEST89")" "1"
+check "RED89: the link is gone" "$([ -L "$DEST89" ] && echo present || echo gone)" "gone"
+check "RED89: the file it pointed to stays" "$(cat "$CASE_DIR/red89-mine.sh")" "$(printf '#!/bin/sh\necho operator-edited-created-file')"
 
 uninstall_prov_finish
