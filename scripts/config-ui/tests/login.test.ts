@@ -706,7 +706,7 @@ const DATA_STUBS: Record<string, unknown> = {
   shareKey: () => {},
   reviewGateDraft: () => [], verdict: () => ({ cls: "off", word: "No data" }), parseView: () => ({ mode: "project", project: null, tab: "broken", row: null }),
   projectVerdict: () => ({ word: "All clear" }), chiefLiveFor: () => undefined, toolHealthLoader: () => ({}), driftSince: () => null, pinsFromSearch: () => [],
-  togglePin: () => ({ pins: [], msg: "" }), apiRolesDraft: () => null, fleetDot: () => ({ cls: "off", title: "" }),
+  togglePin: () => ({ pins: [], msg: "" }), newUi: () => ({ project: null, section: null, draft: {} }), changesOf: () => ({}), undoOf: () => ({}), saveSettings: async () => ({}), apiRolesDraft: () => null, fleetDot: () => ({ cls: "off", title: "" }),
   healthDot: () => ({ cls: "off", title: "" }), navLinks: () => [], parseLanding: () => null, landingPage: (p: string) => p, barControls: () => ({ set() {}, read() {}, stop() {} }),
 };
 

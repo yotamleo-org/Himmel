@@ -208,14 +208,14 @@ _redirect_target() {
     ' "$1"
 }
 
-_is_manual_only() {
+_manual_only_files() {
     awk '
-        NR==1 && /^---[[:space:]]*$/ { in_fm=1; next }
-        in_fm && /^---[[:space:]]*$/ { exit }
-        in_fm && /^disable-model-invocation:[[:space:]]*["'"'"']?true["'"'"']?[[:space:]]*$/ { found=1; exit }
-        END { exit !found }
-    ' "$1"
+        FNR == 1 { in_fm = /^---[[:space:]]*$/ ? 1 : 0; next }
+        in_fm && /^---[[:space:]]*$/ { in_fm = 0 }
+        in_fm && /^disable-model-invocation:[[:space:]]*["'"'"']?true["'"'"']?[[:space:]]*$/ { in_fm = 0; print FILENAME }
+    ' "$@"
 }
+_is_manual_only() { [ -n "$(_manual_only_files "$1")" ]; }
 
 _policy_off() {
     awk '
@@ -272,7 +272,7 @@ done
 IN_SCOPE_RE='^(marketplace/plugins/[^/]+/skills/[^/]+/SKILL\.md|\.claude/skills/[^/]+/SKILL\.md|plugins/(himmel-gh|himmel-jira)/skills/[^/]+/SKILL\.md|marketplace/plugins/[^/]+/commands/[^/]+\.md|\.claude/commands/[^/]+\.md)$'
 REF_RE='(^|/)(marketplace/plugins/[^/]+/skills|\.claude/skills|plugins/(himmel-gh|himmel-jira)/skills)/[^/]+/(.+/)?[^/]+\.md$'
 _is_ref() {
-    [ "$(basename "$1")" != "SKILL.md" ] && [[ "$1" =~ $REF_RE ]]
+    [ "${1##*/}" != "SKILL.md" ] && [[ "$1" =~ $REF_RE ]]
 }
 
 WARN_BYTES="${SKILL_LINT_WARN_BYTES:-16000}"
@@ -407,7 +407,7 @@ while IFS= read -r f && IFS= read -r content_src; do
     file_report=""
 
     _is_command=0
-    [ "$(basename "$f")" = "SKILL.md" ] || _is_command=1
+    [ "${f##*/}" = "SKILL.md" ] || _is_command=1
 
     _bytes="$(wc -c < "$content_src" | tr -d '[:space:]')"
     _allowed=0
@@ -526,14 +526,18 @@ $_dup_names
 EOF
 fi
 
-for _md in "$_root"/.agents/skills/*/; do
+_mirrors=()
+for _md in "$_root"/.agents/skills/*/SKILL.md; do
+    [ ! -f "$_md" ] || _mirrors+=("$_md")
+done
+_mo_mirrors=$'\n'
+[ "${#_mirrors[@]}" -eq 0 ] || _mo_mirrors="$_mo_mirrors$(_manual_only_files "${_mirrors[@]}")"$'\n'
+for _md in "$_root"/.agents/skills/*; do
     [ -d "$_md" ] || continue
-    _mn="$(basename "$_md")"
+    _mn="${_md##*/}"
     _mo=0
     case "$MO_NAMES" in *$'\n'"$_mn"$'\n'*) _mo=1 ;; esac
-    if [ "$_mo" -eq 0 ] && [ -f "$_md/SKILL.md" ] && _is_manual_only "$_md/SKILL.md"; then
-        _mo=1
-    fi
+    case "$_mo_mirrors" in *$'\n'"$_md/SKILL.md"$'\n'*) _mo=1 ;; esac
     [ "$_mo" -eq 1 ] || continue
     [ -f "$_md/agents/openai.yaml" ] && _policy_off "$_md/agents/openai.yaml" && continue
     printf 'skill-lint: [mo-no-codex-policy] .agents/skills/%s has no agents/openai.yaml setting policy: allow_implicit_invocation: false — add it, so Codex runs it only on request\n' "$_mn"
