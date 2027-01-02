@@ -1,6 +1,3 @@
-"""Throwaway: the migration says it took moved lines out, and leaves them in the file."""
-p = "scripts/setup/migrate-env.sh"
-s = open(p).read()
-o = '''> "$work/scrub.new" && replace_file "$work/scrub.new" "$2"'''
-assert s.count(o) >= 1
-open(p, "w").write(s.replace(o, '> "$work/scrub.new"'))
+"""Throwaway: the tree that came back red, with the renewed seconds and nothing else."""
+import subprocess
+subprocess.run(["git", "checkout", "-q", "-f", "541047b731a2ecb67568b65b350a7253570e0419"], check=True)

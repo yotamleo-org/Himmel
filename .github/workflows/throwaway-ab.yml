@@ -12,18 +12,23 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {side: before, suite: 'scripts/setup/test-migrate-env.sh', name: 'test-migrate-env'}
-          - {side: after, suite: 'scripts/setup/test-migrate-env.sh', name: 'test-migrate-env'}
-          - {side: after, suite: 'scripts/setup/test-migrate-env-b.sh', name: 'test-migrate-env-b'}
-          - {side: after, suite: 'scripts/setup/test-migrate-env-c.sh', name: 'test-migrate-env-c'}
-          - {side: red, suite: 'scripts/setup/test-migrate-env.sh', name: 'test-migrate-env'}
-          - {side: red, suite: 'scripts/setup/test-migrate-env-b.sh', name: 'test-migrate-env-b'}
-          - {side: red, suite: 'scripts/setup/test-migrate-env-c.sh', name: 'test-migrate-env-c'}
+          - {side: before, suite: 'scripts/ci/test-run-shell-tests-ledger-fresh.sh', name: 'test-run-shell-tests-ledger-fresh'}
+          - {side: red, suite: 'scripts/ci/test-run-shell-tests-ledger-fresh.sh', name: 'test-run-shell-tests-ledger-fresh'}
           - {side: after, suite: 'scripts/ci/test-ledger-drift.sh', name: 'test-ledger-drift'}
           - {side: after, suite: 'scripts/ci/test-pick-parts.sh', name: 'test-pick-parts'}
           - {side: after, suite: 'scripts/ci/test-pick-tests.sh', name: 'test-pick-tests'}
+          - {side: after, suite: 'scripts/ci/test-run-shell-tests-ledger-fresh.sh', name: 'test-run-shell-tests-ledger-fresh'}
           - {side: after, suite: 'scripts/ci/test-suite-no-row.sh', name: 'test-suite-no-row'}
           - {side: after, suite: 'scripts/ci/test-suite-tiers.sh', name: 'test-suite-tiers'}
+          - {side: after, suite: 'scripts/ci/test-run-shell-tests.sh', name: 'test-run-shell-tests'}
+          - {side: after, suite: 'scripts/cr/test-impacted-suites.sh', name: 'test-impacted-suites'}
+          - {side: after, suite: 'scripts/cr/test-suite-file-selection.sh', name: 'test-suite-file-selection'}
+          - {side: after, suite: 'scripts/ci/test-ci-lint-tree-gates.sh', name: 'test-ci-lint-tree-gates'}
+          - {side: after, suite: 'scripts/ci/test-run-tree-invariant-suites.sh', name: 'test-run-tree-invariant-suites'}
+          - {side: after, suite: 'scripts/cr/test-pr-check-offbox.sh', name: 'test-pr-check-offbox'}
+          - {side: after, suite: 'scripts/cr/test-pr-check-offbox-b.sh', name: 'test-pr-check-offbox-b'}
+          - {side: after, suite: 'scripts/cr/test-pr-check-offbox-c.sh', name: 'test-pr-check-offbox-c'}
+          - {side: after, suite: 'scripts/cr/test-pr-check-offbox-d.sh', name: 'test-pr-check-offbox-d'}
     runs-on: ubuntu-24.04
     container:
       image: ${{ format('ghcr.io/{0}/himmel-ci@sha256:9afdaacda9c8c72b0f422a10a19fe1be4954ec0fcb8d007c01783fc56f082d43', github.repository_owner) }}
@@ -38,7 +43,7 @@ jobs:
       SUITE: ${{ matrix.suite }}
       SIDE: ${{ matrix.side }}
       NAME: ${{ matrix.name }}
-      BEFORE: e9199af449646906a4b946d1dd4bc58be8c79571
+      BEFORE: a24cbcc5e197920d358c819271281c9b7a72ef7a
     defaults:
       run:
         shell: bash {0}
