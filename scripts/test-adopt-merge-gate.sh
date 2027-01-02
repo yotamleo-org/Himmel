@@ -195,26 +195,32 @@ STUB
   [ "$rc:$out" = '0:hit .claude/settings.json' ] \
     || fail "R8: a core path is not a hit beside an adopter line (rc=$rc): $out"
   echo "ok: an adopter-declared path is a trust-path hit; an undeclared path stays none; core paths still hit"
-  local critics_row='^scripts/handover/critics[.]json$'
-  mkdir -p "$target/scripts/handover" || exit 1
-  sha=$(core_pr scripts/handover/critics.json) || exit 1
-  rc=0; out=$(core_check "$sha") || rc=$?
-  [ "$rc:$out" = '0:hit scripts/handover/critics.json' ] \
-    || fail "a fresh project does not hit the reviewer list at its new place (rc=$rc): $out"
-  cp "$trust" "$work/core-full" && grep -vxF "$critics_row" "$work/core-full" > "$trust" || exit 1
-  HOME="$home" git -C "$target" add scripts/ci/ci-trust-paths.txt || exit 1
-  HOME="$home" git -C "$target" -c commit.gpgsign=false commit -q -m 'chore: an older trust list' || exit 1
-  sha=$(core_pr scripts/handover/critics.json) || exit 1
-  rc=0; out=$(core_check "$sha") || rc=$?
-  [ "$rc:$out" = "2:list core-missing $critics_row" ] \
-    || fail "an older project let the reviewer list at its new place through (rc=$rc): $out"
-  cp "$work/core-full" "$trust" && HOME="$home" git -C "$target" add scripts/ci/ci-trust-paths.txt || exit 1
-  HOME="$home" git -C "$target" -c commit.gpgsign=false commit -q -m 'chore: add the named row' || exit 1
-  sha=$(core_pr scripts/handover/critics.json) || exit 1
-  rc=0; out=$(core_check "$sha") || rc=$?
-  [ "$rc:$out" = '0:hit scripts/handover/critics.json' ] \
-    || fail "the added row does not make the new place a hit (rc=$rc): $out"
-  echo "ok: the reviewer list at its new place hits; an older list refuses with the row to add"
+  cp "$trust" "$work/core-full" || exit 1
+  local core_row
+  while IFS='|' read -r f core_row; do
+    mkdir -p "$target/$(dirname "$f")" || exit 1
+    sha=$(core_pr "$f") || exit 1
+    rc=0; out=$(core_check "$sha") || rc=$?
+    [ "$rc:$out" = "0:hit $f" ] || fail "a fresh project does not hit $f (rc=$rc): $out"
+    grep -vxF -e "$core_row" "$work/core-full" > "$trust" || exit 1
+    HOME="$home" git -C "$target" add scripts/ci/ci-trust-paths.txt || exit 1
+    HOME="$home" git -C "$target" -c commit.gpgsign=false commit -q -m 'chore: an older trust list' || exit 1
+    sha=$(core_pr "$f") || exit 1
+    rc=0; out=$(core_check "$sha") || rc=$?
+    [ "$rc:$out" = "2:list core-missing $core_row" ] || fail "an older project let $f through (rc=$rc): $out"
+    sha=$(core_pr src/app.sh) || exit 1
+    rc=0; out=$(core_check "$sha") || rc=$?
+    [ "$rc:$out" = '0:none' ] || fail "an older project holds src/app.sh, which no row names (rc=$rc): $out"
+    cp "$work/core-full" "$trust" && HOME="$home" git -C "$target" add scripts/ci/ci-trust-paths.txt || exit 1
+    HOME="$home" git -C "$target" -c commit.gpgsign=false commit -q -m 'chore: add the named row' || exit 1
+    sha=$(core_pr "$f") || exit 1
+    rc=0; out=$(core_check "$sha") || rc=$?
+    [ "$rc:$out" = "0:hit $f" ] || fail "the added row does not make $f a hit (rc=$rc): $out"
+    echo "ok: $f hits; an older list refuses it with the row to add"
+  done <<'ROWS'
+scripts/handover/critics.json|^scripts/handover/critics[.]json$
+scripts/harnesses/claude.json|^scripts/harnesses/
+ROWS
   grep -vxF '^[.]claude/settings[.]json$' "$trust" > "$work/core-trimmed" && cp "$work/core-trimmed" "$trust" || exit 1
   HOME="$home" git -C "$target" add scripts/ci/ci-trust-paths.txt || exit 1
   HOME="$home" git -C "$target" -c commit.gpgsign=false commit -q -m 'chore: trim the trust list' || exit 1
