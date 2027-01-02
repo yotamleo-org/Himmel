@@ -28,7 +28,7 @@ No model is called. The same paths always give the same answer, with the rule, t
 | Q2 | Rerun the model and replay it on real code | A source path in `model-registry.json` |
 | Q3 | Run the proof in a real session, daemon or VM before the go | `qa-triggers.json` and `scripts/verify/live-targets.json` |
 
-A change can need several levels. `level` is the highest and `levels` lists them all. The selector misses some bugs: on the frozen benchmark it reaches 13 of 21, and the manifest marks the eight it misses.
+A change can need several levels. `level` is the highest and `levels` lists them all. The selector misses some bugs: on the frozen benchmark it reaches 12 of 21, and the manifest marks the nine it misses.
 
 ## The verdict contract
 

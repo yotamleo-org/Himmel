@@ -6,11 +6,12 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { mayExist } from "../state/open-readonly.mjs";
 import { t3Nodes, t3StoreFile, t3TicketRuns } from "./agui/fleet";
+import { gateTurns } from "./gate-turns";
 import { inHandoverRoot, newestChiefDoc, readLedger, readPrs, repoSlug, type OwedItem } from "./board";
 import { runningVersion } from "./roadmap";
 import { pointerThere } from "../state/chief-order.mjs";
 import { resolveRoot } from "../state/db.mjs";
-import { readBranches, readDbFacts, readTicketRuns } from "./status-db";
+import { readBranches, readDbFacts, readTicketRuns, type GateAnswer } from "./status-db";
 import { readGithub, readMainCiRuns, readPrChecks, type GhMainCiRun } from "./status-github";
 import { createHistory } from "./status-history";
 import { createMirror, readPromises } from "./status-jira";
@@ -33,7 +34,7 @@ export type StatusReader = {
   ticket(key: string): Promise<TicketMore | null>; needs(): Promise<OperatorPart | { userView: true }>;
 };
 
-const REUSE_MS = 5_000, HOUR = 3_600_000, GITHUB_MS = 60_000, PR_CHECKS_MS = 1_800_000, QUESTIONS_MS = 120_000, QUESTIONS_LIMIT_MS = 30_000, ORDER_MS = 30_000, KEEP_MS = 60_000;
+const REUSE_MS = 5_000, HOUR = 3_600_000, GITHUB_MS = 60_000, PR_CHECKS_MS = 1_800_000, QUESTIONS_MS = 120_000, QUESTIONS_LIMIT_MS = 30_000, ORDER_MS = 30_000, TURNS_MS = 600_000, KEEP_MS = 60_000;
 const stampOf = (paths: (string | false | null | undefined)[]) => paths.map((p) => { try { const s = p ? statSync(p, { throwIfNoEntry: false }) : undefined; return s ? [s.mtimeMs, s.size].join(":") : "-"; } catch { return "?"; } }).join("|");
 const turn = () => new Promise<void>((r) => setImmediate(r));
 const PRIORITY = join(import.meta.dir, "../handover/chief-kit/priority.sh");
@@ -169,16 +170,31 @@ export function auditNotes(dir: string, now: number, workers = join(import.meta.
   return notes;
 }
 
+/** Count only: a job's name can say something private. */
+export function failedJobNotes(file: string): StatusModel["notes"] {
+  if (!existsSync(file)) return [];
+  let text = "the last check could not be read", n = 1;
+  try {
+    const rows = readFileSync(file, "utf8").split("\n").filter(Boolean).map((line) => line.split("\t")).filter((row) => row[3] !== "2");
+    const failed = rows.filter((row) => row[1] === "failed").length;
+    if (failed) { n = failed; text = failed + (failed === 1 ? " job" : " jobs") + " failed on the last run; see systemctl --user --failed"; }
+    else if (!rows.some((row) => row[0] === "unreadable")) return [];
+  } catch { n = 1; }
+  return [{ id: "failed-jobs", kind: "audit", tone: "bad", text: "Timer jobs of this computer — " + text, n, refs: [] }];
+}
+
 const RUNNING_STATUS = new Set(["in_progress", "queued", "waiting", "pending", "requested"]);
 const FAILED_CONCLUSION = new Set(["failure", "timed_out", "startup_failure"]);
 
 function mainCiFiles(env: Env) {
   const home = env.HOME || homedir();
   const state = env.TICK_STATE_DIR || join(home, ".himmel/state");
+  const checks = env.STATION_CHECK_STATE_DIR || join(home, ".himmel/state/station-checks");
   return {
     cadence: env.CI_CADENCE_STATE || join(state, "ci-cadence.cache"),
     redJson: join(env.CP_STATE_DIR || join(home, ".himmel/state/cp"), "red-main.json"),
-    redTsv: join(env.STATION_CHECK_STATE_DIR || join(home, ".himmel/state/station-checks"), "red-main.tsv"),
+    redTsv: join(checks, "red-main.tsv"),
+    jobsTsv: join(checks, "failed-jobs.tsv"),
   };
 }
 
@@ -456,6 +472,7 @@ export function createStatusReader(o: ReaderOpts): StatusReader {
   }
   const plain = (s: unknown) => noPaths(o.redact(String(s)));
   const unshare = () => { shared = null; };
+  const allTurns = gateTurns(() => t3Opts(), o.now), readTurns = behind<GateAnswer[]>(TURNS_MS, o.now, async () => ({ value: await allTurns() }), unshare);
   const readQuestions = behind<Questions>(QUESTIONS_MS, o.now, () => new Promise((done, fail) => {
     const { env } = settings();
     execFile(process.execPath, [ASKS], { env: Object.fromEntries(ASKS_ENV.map((k) => [k, env[k]])) as NodeJS.ProcessEnv, timeout: QUESTIONS_LIMIT_MS, maxBuffer: 16 * 1024 * 1024 }, (err, out) => {
@@ -575,7 +592,7 @@ export function createStatusReader(o: ReaderOpts): StatusReader {
     const sources: Record<SrcId, Src> = { ...early, db: db.src(), t3: t3.src(), workers: workers.src(), promises: promised.src() };
     const mainUnavailable = mr.state === "reading" || mr.state === "error";
     const mainCi = readMainCi(env, slug, plain, mr.value, mainUnavailable);
-    return { f: { userView: !operator, branches: reuse("branches", () => readBranches(o.env)), jira: j, tracker: kind, db: d, git: tied ? new Map([...(g?.of ?? []), ...tied]) : g?.of ?? null, recent: g?.recent, mainCi, prChecks: pc.value, redact: o.redact, plain, t3: s, workers: w, promises: p, owed: l?.rows ?? null, questions: l?.questions, outsideMissing: l?.outsideMissing, outsideReading: l?.outsideReading, specsRead: l?.specsRead, waits, github: h, handedIn: readHandedIn(env), order, sources, slug }, version, reading: ordered.state === "reading" || !!l?.outsideReading || Object.values(sources).some((x) => x.state === "reading") };
+    return { f: { userView: !operator, branches: reuse("branches", () => readBranches(o.env)), jira: j, tracker: kind, db: d, git: tied ? new Map([...(g?.of ?? []), ...tied]) : g?.of ?? null, recent: g?.recent, mainCi, prChecks: pc.value, redact: o.redact, plain, t3: s, workers: w, promises: p, owed: l?.rows ?? null, questions: l?.questions, outsideMissing: l?.outsideMissing, outsideReading: l?.outsideReading, specsRead: l?.specsRead, waits, github: h, handedIn: readHandedIn(env), order, sources, slug, turns: await readTurns().then((t) => t.value, () => null) }, version, reading: ordered.state === "reading" || !!l?.outsideReading || Object.values(sources).some((x) => x.state === "reading") };
   }
   const runsOf = (key: string): TicketRuns | null => {
     try {
@@ -591,7 +608,7 @@ export function createStatusReader(o: ReaderOpts): StatusReader {
     try { dbFile = resolveRoot({ env: o.env }).dbPath; } catch { dbFile = null; }
     const ciFiles = mainCiFiles(env);
     return stampOf([mirrorDir, mirrorDir && join(mirrorDir, ".cursor.json"), bucket && join(bucket, "owed.jsonl"), dbFile, dbFile && dbFile + "-wal", dbFile && join(dbFile, "../chief-order.json"), orderFile, t3File, t3File && t3File + "-wal",
-      join(env.TICKET_STATUS_STATE_DIR || join(env.HOME || homedir(), ".himmel/state"), "workers"), ciFiles.cadence, ciFiles.redJson, ciFiles.redTsv, handInDir(env), join(env.HOME || homedir(), ".himmel/state/state-feed/waiting-threads.json")]);
+      join(env.TICKET_STATUS_STATE_DIR || join(env.HOME || homedir(), ".himmel/state"), "workers"), ciFiles.cadence, ciFiles.redJson, ciFiles.redTsv, ciFiles.jobsTsv, handInDir(env), join(env.HOME || homedir(), ".himmel/state/state-feed/waiting-threads.json")]);
   }
   const build = (asked?: string) => {
     const { slug, named, copy } = settings(), operator = forOperator(), what = JSON.stringify([asked ?? null, slug, named, copy, operator]), key = what + stamps(), from = o.now();
@@ -602,7 +619,7 @@ export function createStatusReader(o: ReaderOpts): StatusReader {
       if (reading) drop();
       const result = buildStatus(f, version, o.now());
       result.model.notes.unshift(...stuckNotes(join(o.env.HOME || homedir(), ".himmel/state/state-feed/waiting-threads.json"), o.now()));
-      result.model.notes.unshift(...auditNotes(join(o.env.HOME || homedir(), ".himmel/state/station-checks/nightly"), o.now()));
+      result.model.notes.unshift(...failedJobNotes(mainCiFiles(settings().env).jobsTsv), ...auditNotes(join(o.env.HOME || homedir(), ".himmel/state/station-checks/nightly"), o.now()));
       return operator ? result : { ...result, model: userAnswer(result.model) as StatusModel };
     }) };
     run.out.then(() => { const now = o.now(); took = now - from; run.until = now - from < 1_000 ? now : now + 10 * (now - from); }, drop);

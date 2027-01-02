@@ -31,7 +31,7 @@ const quoted = (log) => log.replace(/^/gm, '| ').replaceAll('##[', '## [');
 function whyNot(model, old, paths) {
   if (!model) return GONE;
   if (old && sourcesOf(old).some((p) => paths.includes(p) && !sourcesOf(model).includes(p))) return 'this change takes a file it touches off its list';
-  if (!model.spec.startsWith('scripts/')) return OUTSIDE;
+  if (!model.spec.startsWith('scripts/')) return old?.spec.startsWith('scripts/') ? 'this change moves its model out of the repository' : OUTSIDE;
   return model.replay.length === 0 ? 'it has no replay on the real code' : null;
 }
 

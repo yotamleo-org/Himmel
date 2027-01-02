@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
-# evidence: Himmel's GitHub plugin asks gh alone, also in a project whose address is on bitbucket.org, and names no Bitbucket key; Luna keeps a bitbucket.org link as an ordinary page, calls that source GitHub, still refuses a GitHub link when it is switched off, and no text or program of the two plugins names Bitbucket
+# evidence: a project still set to Bitbucket gets one plain sentence and is then found as if nothing were set, in the shell program and the JavaScript one, and the handover merge says it once; Himmel's GitHub plugin asks gh alone, also in a project whose address is on bitbucket.org, and names no Bitbucket key; Luna keeps a bitbucket.org link as an ordinary page, calls that source GitHub, still refuses a GitHub link when it is switched off, no text or program of the two plugins names Bitbucket; the installer and the settings offer no Bitbucket tool or key, and the set-up removes the build the old tool left behind
 # verify: fix
-# mutate: marketplace/plugins/obsidian-triage/tools/lib/clip-settings.mjs::["repos", ["github.com"]],
-# mutate-with: ["repos", ["github.com", "bitbucket.org"]],
+# mutate: scripts/setup.sh::rm -rf "$tool/dist" "$tool/node_modules" "$tool/bun.lock"
+# mutate-with: rm -rf "$tool/dist" "$tool/bun.lock"
 # not-shown: a real sign-in with gh, a reply or resolve on a real pull request, and a whole nightly run over saved links
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
-root="$PWD"
+himmel="$PWD"
 . scripts/lib/prim.sh || fail "scripts/lib/prim.sh is missing"
 box="$(tmpdir)" || fail "no scratch folder"
 trap 'rm -rf "$box"' EXIT
@@ -25,7 +25,7 @@ chmod +x "$box/bin/gh"
 git -C "$box/project" init -q || fail "no project"
 git -C "$box/project" remote add origin https://bitbucket.org/octo/demo.git || fail "no address"
 
-gh_plugin() { (cd "$box/project" && PATH="$box/bin:$PATH" XDG_CACHE_HOME="$box/cache" HOME="$box" node "$root/plugins/himmel-gh/lib/$1" 2>&1); }
+gh_plugin() { (cd "$box/project" && PATH="$box/bin:$PATH" XDG_CACHE_HOME="$box/cache" HOME="$box" node "$himmel/plugins/himmel-gh/lib/$1" 2>&1); }
 out="$(gh_plugin init-cli.mjs)"; rc=$?
 echo "sign-in check (rc=$rc): $out"
 case "$rc $out" in "0 "*octo*) ;; *) fail "the sign-in check does not answer from gh" ;; esac
@@ -49,4 +49,39 @@ case $? in
     0) echo "named in: $(printf '%s\n' "$hits" | sed 's#.*/##' | sort | paste -sd' ' -)"; fail "a file of the two plugins still names Bitbucket" ;;
     *) fail "the plugins cannot be read" ;;
 esac
+sentence="Himmel no longer works with Bitbucket and ignores this setting. To stop this line, remove FORGE=bitbucket or run git config --unset himmel.forge (with --global if it is set for all projects)."
+git -C "$box/project" config himmel.forge bitbucket || fail "no setting"
+in_project() { (cd "$box/project" && HOME="$box" "$@" 2>&1); }
+. scripts/lib/forge.sh || fail "the host layer does not load"
+shell_says() { (cd "$box/project" && "$1" 2>&1); }
+out="$(shell_says project_mode_forge)"; rc=$?
+echo "the host, asked in the shell (rc=$rc): $(printf '%s' "$out" | tr '\n' ' ')"
+case "$rc $out" in "0 $sentence"$'\n'local-git) ;; *) fail "the shell program does not say the sentence and go on" ;; esac
+out="$(in_project node "$himmel/scripts/lib/project-mode.mjs" forge)"; rc=$?
+echo "the host, asked in JavaScript (rc=$rc): $(printf '%s' "$out" | tr '\n' ' ')"
+case "$rc $out" in "0 $sentence"$'\n'local-git) ;; *) fail "the JavaScript program does not say the sentence and go on" ;; esac
+out="$(shell_says forge_detect)"; rc=$?
+echo "the host layer (rc=$rc): $out"
+case "$rc $out" in "3 forge_detect: origin (bitbucket.org) is not on github.com"*) ;; *) fail "the host layer does not take it as an unknown host" ;; esac
+git -C "$box/project" -c user.name=ev -c user.email=ev -c commit.gpgsign=false commit -q --allow-empty -m init || fail "no commit"
+git -C "$box/project" checkout -q -b handover/demo || fail "no branch"
+out="$(in_project bash "$himmel/scripts/handover/pr-merge.sh" --dry-run)"; rc=$?
+echo "the handover merge (rc=$rc): $out"
+[ "$(printf '%s\n' "$out" | grep -cF "$sentence")" = 1 ] || fail "the handover merge does not say the sentence once"
+[ ! -e scripts/lib/forge-bitbucket.sh ] || fail "the Bitbucket backend is still there"
+[ ! -e scripts/bitbucket/package.json ] || fail "the Bitbucket tool is still there"
+offers="$(node -e '
+const items = require(process.argv[1]).items.map((i) => i.id);
+const { secrets } = require(process.argv[2]);
+console.log([...items, ...secrets.map((s) => s.name)].filter((n) => /bitbucket/i.test(n)).join(" "));
+' "$himmel/scripts/install/manifest.json" "$himmel/scripts/himmelctl/lib/secrets-manifest.json")" || fail "the lists of the installer cannot be read"
+echo "offered by the installer and the settings: ${offers:-nothing of Bitbucket}"
+[ -z "$offers" ] || fail "the installer or the settings still offer Bitbucket"
+mkdir -p "$box/checkout/scripts/bitbucket/dist" "$box/checkout/scripts/bitbucket/node_modules/dep" || fail "no made-up checkout"
+: > "$box/checkout/scripts/bitbucket/dist/index.js"
+sed -n '/^remove_old_bitbucket_build() {/,/^remove_old_bitbucket_build$/p' scripts/setup.sh > "$box/clean-up.sh" || fail "the set-up cannot be read"
+[ -s "$box/clean-up.sh" ] || fail "the set-up has no clean-up"
+REPO_ROOT="$box/checkout" bash "$box/clean-up.sh" || fail "the clean-up fails"
+[ ! -e "$box/checkout/scripts/bitbucket" ] && [ -d "$box/checkout/scripts" ] || fail "the clean-up leaves the old build"
+echo "the old build: removed"
 echo "EVIDENCE-CLAIM holds"

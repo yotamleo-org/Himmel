@@ -719,10 +719,8 @@ recorded included. An ask on settings or `.github/`
     The line formats, the once-per-run rule, the repeat suppression (`repeats_suppressed=<k>`) and `HIMMEL_T3_FAIL_WAVE_OFF` are in that header too. Your action: read each named thread (`t3 thread show <id> --messages 10`) and decide whether to resume it, wait for the reset, or report the outage.
 
     **A silent worker wakes you once, and the operator is already told** (a later helper result for the same write time can wake you again, as below).
-    `WAKE worker-silent <worker> signal=<capped-waker|succession-partial> [silent=<n>m]`
-    means no turn is coming from that worker: the tick still lists `wakerstate=<worker>:capped`
-    from a state file an earlier version left and, with `--workers-from`, its doc has had no write for
-    `CHIEF_WAIT_WORKER_SILENT_MIN` minutes, or a `--succession` tally still waits on it (the line follows
+    `WAKE worker-silent <worker> signal=succession-partial [silent=<n>m]`
+    means no turn is coming from that worker: a `--succession` tally still waits on it (the line follows
     the partial block). The waiter already appended a `WORKER-SILENT` bullet to your doc and
     sent the operator one page naming the worker, the signal and the action; it repeats
     neither while the worker's doc is unchanged (`<inbox>.wait.silent`). The waiter also runs
@@ -800,7 +798,7 @@ recorded included. An ask on settings or `.github/`
 - `proof-wake <KEY> <ids>`: woken proof rows whose wake fired (staged rows left out). Printed only: the chief starts a read-only proof worker in T3 for them.
 - `silent-owed`: a `SILENT-ACT <worker> live-silent` bullet in the chief doc with no `SILENT-ACTED <worker> unblocked|relaunched|closed` bullet after it. The row quotes the worker's last words and the bullet that clears it; `chief.sh next` refuses while one is listed.
 - `subchief-successor-owed`: the newest `SUBCHIEF-RETIRING handoff=<path>` Results bullet (written by a retiring lane sub-chief, see `t3-lane-chief-brief-template.md`) has no `SUBCHIEF-STARTED <thread id>` bullet after it, and no unsettled thread whose title matches `sub-chief` or `lane-chief` (`CHIEF_DUTY_SWEEP_SUBCHIEF_TITLE` overrides the pattern) was created after the handoff file's mtime (the retiring thread, still running, does not count; an unreadable handoff file counts every thread as older, so only the `SUBCHIEF-STARTED` bullet clears it). It wakes at once, and a running successor clears it. An unreadable thread list prints `DUTY? subchief-threads unread`, never the duty. Launch the successor from the handoff, then append `SUBCHIEF-STARTED <thread id>`.
-- `guard-refusal`: a new (guard, rule, instance) class in the `guard-refusals` ledger. The line names those three fields only and is printed once, so act on it when you see it; a row of that class dated inside 24 h of the wake folds into it, and a later one wakes again. The doctor's `C101-guard-refusals` keeps warning while no open ticket names the guard and rule.
+- `guard-refusal`: a new (guard, rule, instance) class in the `guard-refusals` ledger. The line names those three fields only and is printed once, so act on it when you see it; a row of that class dated inside 24 h of the wake folds into it, and a later one wakes again. The doctor's `C101-guard-refusals` warns while the class has a row from the last 7 days and no open ticket names the guard and rule.
 
 An input the sweep cannot read prints `DUTY? <source> unread` and the kinds that depend on it are left out; an unread input never adds an item. The one exception: judge-pending markers that cannot be read print `DUTY? judge-pending unread`, and the PR still lists the `judge-owed` or `go-owed` it would list without them.
 

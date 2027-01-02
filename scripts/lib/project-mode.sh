@@ -32,11 +32,10 @@ _project_mode_detect_forge() {
     origin=$(git remote get-url origin 2>/dev/null) || origin=""
     host=$(_project_mode_origin_host "$origin")
     case "$host" in
-        github.com|*.github.com)       printf 'github\n' ;;
-        bitbucket.org|*.bitbucket.org) printf 'bitbucket\n' ;;
+        github.com|*.github.com) printf 'github\n' ;;
         *)
             if [ -n "$origin" ] && [ "${1:-}" != quiet ]; then
-                echo "project-mode: origin ($origin) is neither github.com nor bitbucket.org — forge is local-git (set FORGE or git config himmel.forge to choose)" >&2
+                echo "project-mode: origin (${host:-no host}) is not on github.com — forge is local-git (set FORGE or git config himmel.forge to choose)" >&2
             fi
             printf 'local-git\n'
             ;;
@@ -71,36 +70,42 @@ project_mode_tracker() {
     printf '%s\n' "$t"
 }
 
+project_mode_dropped() {
+    if [ "${FORGE:-}" = bitbucket ] || [ "$(git config --get himmel.forge)" = bitbucket ]; then
+        echo "Himmel no longer works with Bitbucket and ignores this setting. To stop this line, remove FORGE=bitbucket or run git config --unset himmel.forge (with --global if it is set for all projects)."
+    fi
+}
+
 project_mode_forge() {
-    local quiet="" f src detected
+    local quiet="" f src dropped
     if [ "${1:-}" = --for-guard ]; then
         _project_mode_detect_forge quiet
         return 0
     fi
     [ "${1:-}" = --quiet ] && quiet=quiet
-    if [ -n "${FORGE:-}" ]; then
-        f="$FORGE"; src="FORGE"
+    if [ -z "$quiet" ]; then
+        dropped=$(project_mode_dropped)
+        [ -z "$dropped" ] || { printf '%s\n' "$dropped" >&2; quiet=quiet; }
+    fi
+    f="${FORGE:-}"; src="FORGE"
+    [ "$f" != bitbucket ] || f=""
+    if [ -n "$f" ]; then
         case "$f" in
-            github|bitbucket|local-git|none) ;;
-            *) echo "project-mode: invalid FORGE='$f' (expected github|bitbucket|local-git|none)" >&2; return 2 ;;
+            github|local-git|none) ;;
+            *) echo "project-mode: invalid FORGE='$f' (expected github|local-git|none)" >&2; return 2 ;;
         esac
     else
         f=$(git config --get himmel.forge 2>/dev/null) || f=""
         src="git config himmel.forge"
         case "$f" in
-            '') _project_mode_detect_forge $quiet; return 0 ;;
-            github|bitbucket|local-git) ;;
-            *) echo "project-mode: invalid $src='$f' (expected github|bitbucket|local-git)" >&2; return 2 ;;
+            ''|bitbucket) _project_mode_detect_forge $quiet; return 0 ;;
+            github|local-git) ;;
+            *) echo "project-mode: invalid $src='$f' (expected github|local-git)" >&2; return 2 ;;
         esac
     fi
-    if [ "$f" = local-git ]; then
-        detected=$(_project_mode_detect_forge quiet)
-        case "$detected" in
-            github|bitbucket)
-                echo "project-mode: $src=local-git refused — origin is $([ "$detected" = github ] && echo github.com || echo bitbucket.org); local-git is never selected on a hosted origin (I8)" >&2
-                return 2
-                ;;
-        esac
+    if [ "$f" = local-git ] && [ "$(_project_mode_detect_forge quiet)" = github ]; then
+        echo "project-mode: $src=local-git refused — origin is github.com; local-git is never selected on a hosted origin (I8)" >&2
+        return 2
     fi
     printf '%s\n' "$f"
 }
@@ -192,9 +197,9 @@ project_mode_phases() {
     local f
     f=$(project_mode_forge) || return 2
     case "$f" in
-        github|bitbucket) printf 'LIVE PR-OPEN CI READY GO MERGED WRAPPED\n' ;;
-        local-git)        printf 'LIVE READY GO MERGED WRAPPED\n' ;;
-        none)             printf 'LIVE READY WRAPPED\n' ;;
+        github)    printf 'LIVE PR-OPEN CI READY GO MERGED WRAPPED\n' ;;
+        local-git) printf 'LIVE READY GO MERGED WRAPPED\n' ;;
+        none)      printf 'LIVE READY WRAPPED\n' ;;
     esac
 }
 

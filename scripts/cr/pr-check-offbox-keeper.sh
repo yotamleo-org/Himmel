@@ -579,7 +579,6 @@ build_for() {
     end_all
     guard check >/dev/null || guard restore >/dev/null || [ -e "$own/over" ] || : >"$own/broken"
 }
-build_for scripts/bitbucket/src/env.test.ts scripts/bitbucket
 build_for scripts/handover/chief-kit/readiness-tools.test.mjs scripts/jira
 
 reporters="--test-reporter=spec --test-reporter-destination=stdout --test-reporter=$kept/ended.mjs --test-reporter-destination=stdout"

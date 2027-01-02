@@ -7,7 +7,7 @@ export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
 case "$verb" in
     open)
         find "$HOME" -maxdepth 1 -name '.himmel-shellcheck.*' -mtime +0 -exec rm -rf {} +
-        find "${XDG_CACHE_HOME:-$HOME/.cache}/himmel/shellcheck-clean" -type f -mtime +14 -delete 2> /dev/null
+        find "${XDG_CACHE_HOME:-$HOME/.cache}/himmel/"shellcheck-{clean,answers} -type f -mtime +14 -delete 2> /dev/null
         bash "$at/away/scripts/cr/pinned-shellcheck.sh" "$at/away/requirements-shellcheck.txt" > "$at/away/bin" ;;
     close) case "$copy" in .himmel-shellcheck.*) rm -rf "$at" ;; esac ;;
     run)

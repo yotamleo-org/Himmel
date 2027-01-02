@@ -445,7 +445,7 @@ case_25e_keyless() {
     contains "25e-keyless passing attestation" "$line" "[PASS] 25e. required journeys passed at the head: j2"
     att 5 1 '.tests[1].statuses = ["failed"]'
     dgo deny "25e-keyless failing attestation" "journey j2 did not pass once"
-    dep scripts/config-ui/package.json scripts/bitbucket/package.json
+    dep scripts/config-ui/package.json scripts/jira/package.json
     dgo go
     contains "25e-keyless mixed manifests" "$line" "[PASS] 25e."
     dep scripts/vm/package.json

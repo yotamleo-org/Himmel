@@ -108,12 +108,9 @@ deny() {
 
 readlink_resolves_missing_leaf() {
     local d d_resolved got
-    # prim-ok: capability probe of readlink -f itself; this fail-closed fence must not depend on sourcing prim.sh
     d="$(mktemp -d "${TMPDIR:-/tmp}/relay-probe.XXXXXX" 2>/dev/null)" || return 1
     [ -n "$d" ] || return 1
-    # prim-ok: capability probe of readlink -f itself; this fail-closed fence must not depend on sourcing prim.sh
     d_resolved="$(readlink -f -- "$d" 2>/dev/null)" || d_resolved=""
-    # prim-ok: capability probe of readlink -f itself; this fail-closed fence must not depend on sourcing prim.sh
     got="$(readlink -f -- "$d/probe-leaf" 2>/dev/null)" || got=""
     rmdir -- "$d" 2>/dev/null
     [ -n "$d_resolved" ] && [ "$got" = "$d_resolved/probe-leaf" ]
@@ -136,7 +133,6 @@ resolve_missing_leaf() {
     esac
     { [ -d "$parent" ] && [ -x "$parent" ]; } || return 1
     { [ ! -e "$p" ] && [ ! -L "$p" ]; } || return 1
-    # prim-ok: BSD fallback resolver inside this fail-closed fence; canon_path would change its deny decisions
     parent_resolved="$(readlink -f -- "$parent" 2>/dev/null)" || return 1
     { [ -n "$parent_resolved" ] && [ -d "$parent_resolved" ] && [ -x "$parent_resolved" ]; } || return 1
     name_max="$(getconf NAME_MAX "$parent_resolved" 2>/dev/null)" || return 1
@@ -595,12 +591,10 @@ case "$tool" in
 
         root="$(handover_root 2>/dev/null)" || deny "handover-root-unresolved" "handover_root failed"
         [ -n "$root" ] || deny "handover-root-unresolved" "handover_root returned empty"
-        # prim-ok: this fail-closed fence denies on an unresolvable path, and canon_path would change that decision
         root_resolved="$(readlink -f -- "$root" 2>/dev/null)" || deny "handover-root-unresolved" "handover_root does not resolve: $root"
         [ -n "$root_resolved" ] || deny "handover-root-unresolved" "handover_root does not resolve: $root"
 
         path_resolved=""
-        # prim-ok: this fail-closed fence denies on an unresolvable path, and canon_path would change that decision
         if path_resolved="$(readlink -f -- "$path" 2>/dev/null)" && [ -n "$path_resolved" ]; then
             :
         elif readlink_resolves_missing_leaf; then
@@ -619,7 +613,6 @@ case "$tool" in
             /run/user/*/himmel-console/* | /run/user/*/himmel-chief/*) deny "chief-rundir-write" "$path" ;;
         esac
 
-        # prim-ok: the same readlink -f as the destination above.
         tmp_resolved="$(readlink -f -- "${TMPDIR:-/tmp}" 2>/dev/null)" || tmp_resolved="" # gnu-ok: the same readlink -f as the destination above; swallow-ok: an unresolvable base leaves the as-written base, which still denies
         for tmp_base in "${TMPDIR:-/tmp}" "$tmp_resolved"; do
             [ -n "$tmp_base" ] || continue

@@ -1693,6 +1693,22 @@ case_left_out_setting() {
     rm "$account" "$used"
     check "left-out-setting: no file: off" left_out_says ""
 }
+lint_at_says() { (cd "$WT" && in_env env HOME="$CASE/moved" "$CLIENT_BASH" "$CLIENT" lint-at) >"$CASE/stdout" 2>"$CASE/err" && [ "$(cat "$CASE/stdout")" = "$1" ] && [ ! -s "$CASE/err" ]; }
+case_lint_at_setting() {
+    local on='{"policy":{"PREPUBLISH_LINT_AT":"my-mac.local"}}' value
+    local account="$CASE/home/.himmel/config.json" used="$CASE/moved/.himmel/config.json"
+    mkdir -p "$CASE/moved/.himmel"
+    echo "$on" | tee "$account" >"$used"
+    check "lint-at-setting: a machine in both files is named" lint_at_says my-mac.local
+    echo '{"policy":{}}' >"$account"
+    check "lint-at-setting: only in the file in use: off" lint_at_says ""
+    echo "$on" >"$account" && echo '{"policy":{"PREPUBLISH_LINT_AT":"other"}}' >"$used"
+    check "lint-at-setting: two different machines: off" lint_at_says ""
+    for value in -oProxyCommand=x 'mac other' 'mac;x' ''; do
+        printf '{"policy":{"PREPUBLISH_LINT_AT":"%s"}}\n' "$value" | tee "$account" >"$used"
+        check "lint-at-setting: '$value' is no machine: off" lint_at_says ""
+    done
+}
 tests_here_says() {
     (cd "$WT" && in_env env HOME="$CASE/moved" "$CLIENT_BASH" "$CLIENT" tests-here) >"$CASE/stdout" 2>"$CASE/err"
     rc=$?
@@ -2804,23 +2820,16 @@ case "$dir/" in "$root"/run.*) ;; *) exit 1 ;; esac
     check "shell-isolation: the machine is clean" clean_machine "$MB"
 }
 case_js_setup() {
-    local env_test=scripts/bitbucket/src/env.test.ts ready=scripts/handover/chief-kit/readiness-tools.test.mjs
+    local paths_test=$T/places.test.mjs ready=scripts/handover/chief-kit/readiness-tools.test.mjs
     real_places
     program "$MB/tools/npm" 'case "$1 $2" in
         "ci --ignore-scripts") touch installed.log ;;
         "run build") test -f installed.log && touch built.log ;;
         *) exit 1 ;;
     esac'
-    mkdir -p "$WT/scripts/jira" "$WT/scripts/ci" "$WT/${env_test%/*}" "$WT/${ready%/*}"
+    mkdir -p "$WT/scripts/jira" "$WT/scripts/ci" "$WT/${ready%/*}"
     cp "$REPO/scripts/ci/node-suite-reporter.mjs" "$WT/scripts/ci/" || exit 1
     cp "$REPO/${ready%/*}/readiness-adapter-suite.sh" "$WT/${ready%/*}/" || exit 1
-    write "$env_test" 'import { test } from "node:test";
-import { accessSync } from "node:fs";
-test("Bitbucket and scratch", () => {
-    accessSync("scripts/bitbucket/built.log");
-    accessSync(`${process.env.HIMMEL_REPO}/scripts/bitbucket/built.log`);
-    if (process.env.HIMMEL_TMP_ROOT !== process.env.HOME.replace(/\/himmel-offbox\/run\/home$/, "/himmel_tmp")) throw Error("wrong scratch root");
-});'
     cat >"$WT/$ready" <<'READY'
 import { describe, test } from "node:test";
 import { accessSync } from "node:fs";
@@ -2835,11 +2844,17 @@ describe('C0s2 adopted ownership', () => {
     for (let i = 1; i < 20; i++) test("reporter row " + i, () => accessSync("scripts/jira/built.log"));
 });
 READY
+    write "$paths_test" 'import { test } from "node:test";
+import { accessSync } from "node:fs";
+test("checkout and scratch", () => {
+    accessSync(`${process.env.HIMMEL_REPO}/scripts/jira/built.log`);
+    if (process.env.HIMMEL_TMP_ROOT !== process.env.HOME.replace(/\/himmel-offbox\/run\/home$/, "/himmel_tmp")) throw Error("wrong scratch root");
+});'
     write scripts/jira/package.json '{}'
-    printf 'js\t%s\n' "$env_test" "$ready" >"$CASE/jobs"
+    printf 'js\t%s\n' "$paths_test" "$ready" >"$CASE/jobs"
     left_out_on
     ask boat
-    check "js-setup: both builds and the isolated reporter" ran_at boat
+    check "js-setup: the build and the isolated reporter" ran_at boat
     check "js-setup: the readiness adapter checked the run" grep -Fxq 'PASS - readiness-adapter-suite.sh' "$OUT/logs/scripts_handover_chief-kit_readiness-tools.test.mjs.log"
     check "js-setup: both suites pass" test "$(awk -F '\t' '$2 == "pass" {n++} END {print n+0}' "$OUT/verdicts")" = 2
     check "js-setup: nothing is left" clean_machine "$MB"
@@ -3019,8 +3034,9 @@ echo "'"$line"'" >&2'
     check "$name: a changed probe: the line is in no raw output" raw_without "$line"
     check "$name: a changed probe: the line is in the log of the probe" grep -qxF "$line" "$M1/probe-log"
     check "$name: a changed probe: its log stops at the limit" test "$(wc -c <"$M1/probe-log" | tr -d ' ')" = 65536
-    local file=scripts/bitbucket/src/env.test.ts
-    mkdir -p "$WT/${file%/*}"
+    local file=scripts/handover/chief-kit/readiness-tools.test.mjs
+    mkdir -p "$WT/scripts/jira" "$WT/${file%/*}"
+    write scripts/jira/package.json '{}'
     write "$file" 'import { test } from "node:test"; test("env", () => {});'
     printf 'js\t%s\n' "$file" >>"$CASE/jobs"
     program "$M1/tools/npm" 'machine="${0%/*}/.."
@@ -3068,8 +3084,9 @@ case_plugin_packages_guest() {
     check "$name: the time is up while the key is made: the machine is clean" clean_machine "$MB"
 }
 js_build_jobs() {
-    local file=scripts/bitbucket/src/env.test.ts
-    mkdir -p "$WT/${file%/*}"
+    local file=scripts/handover/chief-kit/readiness-tools.test.mjs
+    mkdir -p "$WT/scripts/jira" "$WT/${file%/*}"
+    write scripts/jira/package.json '{}'
     write "$file" 'import { test } from "node:test"; test("env", () => {});'
     jobs_are ok
     printf 'js\t%s\n' "$file" >>"$CASE/jobs"
@@ -3082,7 +3099,7 @@ case_js_setup_fails() {
     ask boat
     check "js-setup-fails: the run counts" ran_at boat
     check "js-setup-fails: the shell suite keeps its verdict" says ok pass 0
-    T=scripts/bitbucket/src check "js-setup-fails: only the test of that package is red" says env.test.ts red 125
+    T=scripts/handover/chief-kit check "js-setup-fails: only the test of that package is red" says readiness-tools.test.mjs red 125
     check "js-setup-fails: the machine is clean" clean_machine "$MB"
 }
 case_js_writes() {
@@ -3257,7 +3274,7 @@ case_js_setup_limit() {
     check "js-setup-limit: the build started" test -e "$MB/tools/started"
     check "js-setup-limit: the run counts" ran_at boat
     check "js-setup-limit: the finished shell suite keeps its verdict" says ok pass 0
-    T=scripts/bitbucket/src check "js-setup-limit: the suite awaiting its build was cut" says env.test.ts cut - "not finished before the limit"
+    T=scripts/handover/chief-kit check "js-setup-limit: the suite awaiting its build was cut" says readiness-tools.test.mjs cut - "not finished before the limit"
     check "js-setup-limit: the machine is clean" clean_machine "$MB"
 }
 case_boat_run() {
@@ -3514,7 +3531,7 @@ case_real_boat_program() {
 STATION_CASES="relay-starts-nothing raw-kept all-busy list-broken raw-kept-patched listed change-over left-out-no-start replay-job shipped-rows-are-sent recorded-session broken-logs start-refused test-variable-refused order code-against-log boat-hours
 left-out-boat-only foreign-code deny-list left-out-answers result-argument-refused raw-key-named rows-are-sound suite-missing plain-script-sign stopped-early-signs js-logs commands-end log-too-large skips fast-record limit-cut late-loss
 boat-not-measured tests-here nothing-leaves off-is-silent batch-named-second env-does-not-enable symlinked-config-is-off login-in-origin branch-row-ignored fenced-quoted-name diff-fails place account-setting second-try
-left-out-setting"
+left-out-setting lint-at-setting"
 STATION_ALONE_CASES="real-account-setting"
 GUEST_CASES="plugin-packages-limit lint-job guest-limit vanishing-folder js-writes timed-jobs unclean-machine setup-git install-guest plugin-packages-guest plugin-packages js-again-limit left-repository js-wave-limit
 js-clean-limit js-wave-cut old-runner-cut js-setup-limit js-restore-limit next-machine plugin-packages-mark shell-look-limit plugin-packages-output programs-way mounted-places machine-tools js-claim machine-refused google-run red-jobs programs-apart programs-copy

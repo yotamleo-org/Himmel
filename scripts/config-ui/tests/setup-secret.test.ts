@@ -153,7 +153,7 @@ test("a store that git does not ignore inside a work tree is refused and the val
   const b = boot();
   mkdirSync(join(b.root, ".git"));
   const v = canary();
-  const r = await b.post({ name: "BITBUCKET_API_TOKEN", value: v, op: "set" });
+  const r = await b.post({ name: "JIRA_API_TOKEN", value: v, op: "set" });
   expect(r.status).toBe(409);
   expect(await r.text()).not.toContain(v);
   expect(existsSync(join(b.root, ".env"))).toBe(false);

@@ -54,13 +54,9 @@ instabox_start() {
             log "instabox refused: $why"
             return 1
         fi
-        INSTA_ID="$machine" instabox_stop
         return 2
     }
-    jq -ers 'select(length == 1) | .[0].machineId | strings | select(test("^[a-zA-Z0-9][a-zA-Z0-9_-]*$"))' "$SCRATCH/created" >"$SCRATCH/id" || {
-        INSTA_ID="$machine" instabox_stop
-        return 2
-    }
+    jq -ers 'select(length == 1) | .[0].machineId | strings | select(test("^[a-zA-Z0-9][a-zA-Z0-9_-]*$"))' "$SCRATCH/created" >"$SCRATCH/id" || return 2
 }
 
 instabox_mac_set() {
@@ -155,7 +151,7 @@ instabox_run() {
     local dest="$1" job answer rc cut truncated=false
     shift
     job=$(instabox_cli exec "$INSTA_ID" --background --json --cwd "$dest" -- sh -c \
-        'exec "$@" >../stdout 2>../stderr' sh "$@" </dev/null | jq -er '.jobId | strings | select(test("^[A-Za-z0-9_-]+$"))') || return 125
+        'mkdir -p ../scratch && TMPDIR="$(cd ../scratch && pwd)" && export TMPDIR && exec "$@" >../stdout 2>../stderr || exit 125' sh "$@" </dev/null | jq -er '.jobId | strings | select(test("^[A-Za-z0-9_-]+$"))') || return 125
     answer=$(INSTA_LONG_SECS=$((TIMEOUT + 60)) instabox_cli jobs wait "$INSTA_ID" "$job" --timeout "${TIMEOUT}s" --json </dev/null)
     rc=$?
     [ "$rc" != 124 ] || jq -e --arg job "$job" '.jobId == $job and .exitCode == 124' <<<"$answer" >/dev/null || return 124
