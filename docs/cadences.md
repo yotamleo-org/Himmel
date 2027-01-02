@@ -138,6 +138,8 @@ An `audits` list adds the pieces of an audit, each a tab-separated file whose fo
 An audit taken out of that list, or a key taken out of an audit, closes its rows with a reason and they leave
 the page; the database keeps their history. While any named audit cannot be read, no row of an audit is closed.
 A file with no `audits` list closes none either, and the run fails while audit rows are open; `"audits": []` closes them all.
+`"ledger": false` says that nobody keeps the list of open work any more: its rows are closed with a reason, and the
+page neither shows nor misses it. A missing `ledger` closes nothing.
 Remove that file to stop the copying. A list that is missing or cannot be read keeps the
 rows it had and fails the run, so the alert names it. It passes no chief document unless you name one
 (`arm --doc <abs path>`), so a retired document is never fed as active. A second

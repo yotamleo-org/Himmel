@@ -82,6 +82,20 @@ check "a pin file that leaves out a system: not there" "$rc" "1"
 before=$(cat "$PIN")
 ask write "$tmp/digests" HEAD
 check "written twice: the same pin file" "$(cat "$PIN")" "$before"
+echo 'PreToolUse himmel-ops-x' > "$P/scripts/himmel/phase/plugin"
+echo '{}' > "$P/scripts/himmel/phase/himmel-ops-x.json"
+echo x.sh > "$P/scripts/himmel/phase/himmel-ops-x.checks"
+sum_of() { if command -v sha256sum > /dev/null 2>&1; then sha256sum < "$1"; else shasum -a 256 < "$1"; fi | cut -d' ' -f1; }
+for turn in first second; do
+    ask write "$tmp/digests" HEAD
+    check "the plugin's entry is named with the new program, $turn time" "$(grep '^export PHASE_PIN_ENTRY=' "$PIN")" "export PHASE_PIN_ENTRY='himmel-ops-x $(sum_of "$P/scripts/himmel/phase/himmel-ops-x.json") $(sum_of "$P/scripts/himmel/phase/himmel-ops-x.checks")'
+export PHASE_PIN_ENTRY='shell-chain $z $z'"
+done
+rm "$P/scripts/himmel/phase/himmel-ops-x.json"
+ask write "$tmp/digests" HEAD
+check "a list of the plugin that is missing: refused" "$rc" "2"
+rm "$P"/scripts/himmel/phase/plugin "$P"/scripts/himmel/phase/himmel-ops-x.checks
+printf '%s\n' "$before" > "$PIN"
 echo 'linux_amd64=short' > "$tmp/bad"
 ask write "$tmp/bad" HEAD
 check "a digest of another form: refused" "$rc" "2"
@@ -133,6 +147,16 @@ git -C "$P" checkout -q "$before"
 ask due "$before" "$newer"
 check "a newer commit switches a check on and changes its file: due" "$rc" "0"
 git -C "$P" checkout -q main
+echo third.sh > "$P/scripts/himmel/phase/after-calls.checks"
+{ grep -v '^export PHASE_PIN_ENTRY=' "$PIN"; printf "export PHASE_PIN_ENTRY='%s $z $z'\n" after-calls shell-chain; } > "$tmp/two" && cat "$tmp/two" > "$PIN"
+printf 'check third.sh\n1 x scripts/hooks/third.sh\n' >> "$SHEET"
+second=$(commit second-entry)
+ask due "$second"
+check "a second entry is pinned and nothing changed: not due" "$rc" "1"
+sed 's/^1 x scripts.hooks.third/2 y scripts\/hooks\/third/' "$SHEET" > "$tmp/two" && cat "$tmp/two" > "$SHEET"
+commit third-changed > /dev/null
+ask due "$second"
+check "a file that only the second entry reads has changed: due" "$rc" "0"
 ask due "$built" "$built"
 check "compared with a commit of one's own choice: not due" "$rc" "1"
 ask due 0123456789012345678901234567890123456789

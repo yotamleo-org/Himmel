@@ -118,6 +118,36 @@ run_test "three-dot range: main-side feat commit is NOT a false positive (critic
   [ -z "$out" ] || exit 1
 '
 
+pages_the_real_map_names_for() {
+  local f d
+  setup_repo || return 1
+  cp "$LIBDIR/../hooks/doc-guard-map.tsv" "$R/scripts/hooks/doc-guard-map.tsv"
+  while IFS=$'\t' read -r _ _ _ d; do
+    [ -n "$d" ] || continue
+    mkdir -p "$R/$(dirname "$d")"; echo page > "$R/$d"
+  done < "$R/scripts/hooks/doc-guard-map.tsv"
+  git -C "$R" add -A; git -C "$R" commit -q -m "chore: pages"
+  BASE=$(git -C "$R" rev-parse HEAD)
+  for f in "$@"; do mkdir -p "$R/$(dirname "$f")"; echo x >> "$R/$f"; done
+  git -C "$R" add -A; git -C "$R" commit -q -m "feat: change"
+  (cd "$R" && bash "$LIB" "$BASE..HEAD") | cut -f2 | sort | paste -sd' ' -
+}
+
+run_test "real map: a changed uninstaller names the uninstall page (#9844)" '
+  out=$(pages_the_real_map_names_for scripts/uninstall.sh docs/setup/updating.md) || exit 1
+  [ "$out" = "docs/setup/uninstall.md" ] || { echo "got: $out"; exit 1; }
+'
+
+run_test "real map: a changed list of checks names first steps and troubleshooting (#9714)" '
+  out=$(pages_the_real_map_names_for scripts/guardrails/checks.json docs/setup/install.md) || exit 1
+  [ "$out" = "docs/getting-started.md docs/troubleshooting.md" ] || { echo "got: $out"; exit 1; }
+'
+
+run_test "real map: changed session notes name first steps and the notes page (#10048)" '
+  out=$(pages_the_real_map_names_for scripts/luna/t3_session_notes.py docs/setup/install.md) || exit 1
+  [ "$out" = "docs/getting-started.md docs/luna/README.md" ] || { echo "got: $out"; exit 1; }
+'
+
 run_test "worker gate: HIMMEL_DOC_FRESHNESS grammar" '
   ( . "$LIB"
     HIMMEL_DOC_FRESHNESS="" df_worker_active advise && exit 1
