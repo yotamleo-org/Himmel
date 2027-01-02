@@ -25,13 +25,13 @@ export type SecretResult = { status: number; body: Record<string, unknown>; audi
 
 type Entry = { name: string; collect: string; feature?: string; required?: string };
 const settings = store.CONFIG_SETTINGS as Entry[];
-const entries: Entry[] = (manifest.secrets as Entry[]).flatMap((e) => e.name === "JIRA_BASE_URL" ? [e, ...settings] : [e]);
-const savable: Entry[] = [...entries, ...(manifest.stationSecrets as Entry[]).filter((e) => e.collect)];
+const listed: Entry[] = (manifest.secrets as Entry[]).flatMap((e) => e.name === "JIRA_BASE_URL" ? [e, ...settings] : [e]);
+const entries = listed.map((e) => (e.name === "FIRECRAWL_API_KEY" ? { ...e, collect: "card" } : e));
+const savable: Entry[] = [...listed, ...(manifest.stationSecrets as Entry[]).filter((e) => e.collect)];
 
 const EXAMPLES: Record<string, string> = {
   BITBUCKET_API_TOKEN: "<app password from Bitbucket settings>",
   BITBUCKET_EMAIL: "you@example.com",
-  FIRECRAWL_API_KEY: "<API key from firecrawl.dev>",
   TELEGRAM_BOT_TOKEN: "<token from @BotFather, digits:letters>",
   TELEGRAM_MONITOR_BOT_TOKEN: "<token of a second bot from @BotFather, digits:letters>",
   TELEGRAM_MONITOR_CHAT_ID: "-1001234567890",

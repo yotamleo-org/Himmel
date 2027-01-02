@@ -78,6 +78,12 @@ test("a server that an agent started refuses also with the password", async () =
   expect(ring()).toBe(before);
 });
 
+test("the Firecrawl key is saved too, and only here", async () => {
+  const r = await b.save({ name: "FIRECRAWL_API_KEY", value: "fc-made-up", password: b.password });
+  expect({ status: r.status, stored: JSON.parse(r.text).stored }).toEqual({ status: 200, stored: true });
+  expect(ring()).toContain("key=FIRECRAWL_API_KEY scope=user\tfc-made-up");
+});
+
 test("null removes a key", async () => {
   writeFileSync(file, `${NAME}=${bot(1)}\n`);
   const r = await b.save({ name: NAME, value: null, password: b.password });

@@ -267,7 +267,8 @@ def load_repo_env(env: dict[str, str], repo_root: Path) -> dict[str, str]:
     loaded = dict(env)
     sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
     import vmsdk
-    missing = [k for k in SECRET_KEYS if not loaded.get(k, "")]
+    own_server = {"FIRECRAWL_API_KEY"} if env.get("FIRECRAWL_BASE_URL", "").strip() else set()
+    missing = [k for k in SECRET_KEYS if k not in own_server and not loaded.get(k, "")]
     loaded.update(vmsdk.resolve_secrets(repo_root, missing))
     env_file = repo_root / ".env"
     if not env_file.is_file():
@@ -280,7 +281,7 @@ def load_repo_env(env: dict[str, str], repo_root: Path) -> dict[str, str]:
                 continue
             key, value = stripped.split("=", 1)
             key = key.strip()
-            if key not in DOTENV_KEYS or key in seen or loaded.get(key, ""):
+            if key not in DOTENV_KEYS - own_server or key in seen or loaded.get(key, ""):
                 continue
             seen.add(key)
             loaded[key] = _clean_dotenv_value(value)
