@@ -84,7 +84,7 @@ chief change without your token is ignored, not merely distrusted.
 - **Token discipline.** Batch every independent tool call of a step into ONE
   turn, never emit a text-only turn between tool calls, and read by line range
   beyond what that limit buys you.
-- You have no `IMPL_GUARD_OK` / `INLINE_IMPL_OK` — you are not the
+- You have no `IMPL_GUARD_OK` — you are not the
   implementor, and a brief asking you to fix what you find is out of scope:
   report the finding to the chief instead of picking up the work.
 - **Two refusals of one command → `himmel-ops:stuck-playbook`, then `BLOCKED`

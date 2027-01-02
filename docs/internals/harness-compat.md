@@ -283,10 +283,8 @@ emits it; a live Codex runtime probe of the auto-relaunch path (does Codex honou
 additionalContext on PostToolUse end-to-end) is still pending. The adapter's
 `emit_context` re-emits such an exit 2 as `additionalContext` with the inbound
 `hookEventName` (unrecognised events normalise to PostToolUse so the
-`hookEventName` const stays valid), exit 0. `auto-arm-on-subagent-cap.sh` (the
-lone PostToolUse guardrail) needs this: it writes a snapshot
-during execution, then exits 2 only to feed its "write a handover now" message
-to the model.
+`hookEventName` const stays valid), exit 0. A PostToolUse check that exits 2 only
+to feed the model a message needs this.
 
 **Warn-only SessionStart/UserPromptSubmit wiring.** Three warn-only
 SessionStart hooks (`inject-initiative`, `inject-where-are-we`,
@@ -392,8 +390,8 @@ bug but **not** the exit-2-vs-JSON one — the adapter translation is required
 regardless of delivery mechanism. Project-file delivery + adapter was chosen as
 the smaller change.
 
-The converse also bit: two SECURITY guards that *do* ship via the `himmel-ops`
-plugin `hooks.json` — `block-docker-privesc.sh` and `block-merged-pr-commit.sh`
+The converse also bit: two SECURITY guards that shipped via the `himmel-ops`
+plugin `hooks.json` — `block-docker-privesc.sh` and a merged-PR commit guard that is gone now
 — resolve their script via `$CLAUDE_PROJECT_DIR`, which Codex injects for
 **neither** plugin nor project hooks (plugin hooks get `CLAUDE_PLUGIN_ROOT`
 instead — see §1), so under Codex the wrapper's `[ -f "$h" ]` was false and the
@@ -529,10 +527,7 @@ from the patch's `*** Add/Update/Delete File:` lines. `Bash`-matched guards *do*
 
 **Claude ↔ Codex hook alignment (2026-08-21 audit):** Claude-side hooks with no
 Codex wiring and why — `shadow-ledger.mjs` ×7 + `session-run-hook.ts` ×4
-(observability, Claude-only events/plumbing), `trigger-cr-on-pr-create/push`
-(review-owed marker flow is Claude-driven), `block-jira-compound-write`,
-`orchestrator-inline-guard` (candidates to mirror through the platform wrappers — each
-needs the tool-name audit above first), `qmd-staleness-notice`
+(observability, Claude-only events/plumbing), `qmd-staleness-notice`
 (warn-only; cheap to mirror), and — the two the
 original audit omitted — `telegram-notification.sh`, which is
 **runtime-impossible** (Codex has no `Notification` event, see the matrix above),
@@ -542,19 +537,6 @@ response-compression plugin was OFF both sides (Codex global file had stale
 entries — removed) and is gone entirely; hookify ON only in
 Codex (now off); security-guidance ON both, Codex side now off;
 superpowers ON both; himmel-ops ON both (Codex side inert by design, mirrored into the project file).
-
-**Shell-surface guards mirrored.** `block-git-stash` and `block-edit-live-settings`
-were wired for Claude only; they are now in the `.codex/hooks.json` `Bash` chain,
-in the Claude chain's relative order. Both read `tool_input.command` (or `cmd`) on a shell
-tool, which is the Codex shell payload too, so no hook script changed.
-Declared gap: `block-edit-live-settings`' Edit/Write arm
-reads `file_path`/`notebook_path`/`path`, and Codex edits through `apply_patch`,
-whose target paths sit in the patch text in `tool_input.command`; the hook has no
-`apply_patch` branch, so it is deliberately not wired on the edit matcher (it
-would be a silent no-op). Closing it needs a hook-script change, tracked as a
-follow-up ticket. Proved by the `chain_deny` rows in
-`scripts/codex/test-codex-hook-parity.sh`, which drive the chain `hooks.json`
-wires through the real adapter.
 
 **Hook-set prune + the exit-code contract (2026-08-21).** The
 follow-up symptom — 5 SessionStart timeouts (5/10/15s) and 2 UserPromptSubmit
@@ -987,8 +969,9 @@ differences (GPT-5 prompting guide + the `everything-codex` migration):
   explicitly**.
 - **Clarity > volume.** Caps/`IMPORTANT` matter less than for Claude; structured
   sections win. XML spec tags help both.
-- **Steerability is param-level** for GPT (`reasoning_effort`, `verbosity`,
-  persistence prompting) — not prose.
+- **Steer GPT with parameters and prose.** Set the default with
+  `reasoning_effort` and `verbosity`; prompt text also steers length, tone,
+  tool use and persistence, and can override `verbosity` for one context.
 - **Migration rule:** "remove Claude-Code-specific references; convert tool
   constraints to behavioral text." References to `.claude/settings.json`, "the
   Skill tool", or "PreToolUse hook" must be reworded as behavior.

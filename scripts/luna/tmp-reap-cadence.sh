@@ -173,17 +173,18 @@ paused() { [ -n "$(row_now)" ] && [ -z "$(row_live)" ]; }
 dir_of() { local b; b="$(command -v "$1" 2>/dev/null)" || return 1; case "$b" in /*) dirname "$b" ;; *) return 1 ;; esac; }
 
 cmd_arm() {
-  local bash_bin jq_dir entry tab prefix cadence log_env=""
+  local bash_bin jq_dir entry tab prefix cadence log_env="" sys_dirs=/usr/bin:/bin
   command -v "$CRONTAB_BIN" >/dev/null 2>&1 || { echo "ERR tmp-reap-cadence: crontab is not on PATH at arm time" >&2; exit 2; }
   bash_bin="$(command -v bash 2>/dev/null)" || { echo "ERR tmp-reap-cadence: bash is not on PATH at arm time" >&2; exit 2; }
   jq_dir="$(dir_of jq)" || { echo "ERR tmp-reap-cadence: jq is not on PATH at arm time; the reaper needs it" >&2; exit 2; }
   prefix="$(priority_prefix)"
   case "$bash_bin$jq_dir$REAPER$LOG$prefix$HERE$LOCK" in *%*) echo "ERR tmp-reap-cadence: a path holds a % that cron would read as a newline" >&2; exit 2 ;; esac
+  [ "${TMP_REAP_CADENCE_UNAME:-$(uname -s)}" != Darwin ] || sys_dirs=$sys_dirs:/usr/sbin:/sbin
   cadence="$(printf '%q %q' "$bash_bin" "$HERE/tmp-reap-cadence.sh")"
   if [ "$LOG" != "$DEFAULT_LOG" ]; then
     log_env="TMP_REAP_CADENCE_LOG=$(printf '%q' "$LOG") "
   fi
-  entry="$MINUTE * * * * PATH=$(printf '%q' "$jq_dir"):/usr/bin:/bin $log_env$cadence lock -- $cadence log $(printf '%q' "$LOG") ${prefix:+$prefix }$(printf '%q' "$bash_bin") $(printf '%q' "$REAPER") --apply --max-reap $MAX_REAP # $TASK"
+  entry="$MINUTE * * * * PATH=$(printf '%q' "$jq_dir"):$sys_dirs $log_env$cadence lock -- $cadence log $(printf '%q' "$LOG") ${prefix:+$prefix }$(printf '%q' "$bash_bin") $(printf '%q' "$REAPER") --apply --max-reap $MAX_REAP # $TASK"
   cron_read
   if paused; then
     echo "tmp-reap-cadence: $TASK is paused in the crontab, left alone; to switch it on again: disarm, then arm"

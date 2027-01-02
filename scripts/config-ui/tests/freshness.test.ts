@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { readFreshness } from "../freshness";
-import { startServer, stationRoot } from "../server";
+import { buildAguiIfMissing, startServer, stationRoot } from "../server";
 import { groupAlive } from "../lock";
 
 const dirs: string[] = [];
@@ -46,6 +46,19 @@ test("config_ui follows himmel-update.sh: a missing dist is not stale, a pending
   expect((await readFreshness(f.root, f.env)).components.find((c) => c.id === "config_ui")!.stale).toBe(true);
   rmSync(join(f.root, "scripts/jira/package.json"));
   expect((await readFreshness(f.root, f.env)).components.map((c) => c.id)).toEqual(["config_ui"]);
+});
+
+test("a first install asks for no rebuild: the Jira CLI was never built, and the page notes its own first build", async () => {
+  const f = fixture(), web = join(f.root, "scripts/config-ui/agui-web");
+  rmSync(join(f.root, "scripts/jira/dist"), { recursive: true });
+  rmSync(join(web, "dist"), { recursive: true });
+  const { PATH, HOME } = process.env;
+  Object.assign(process.env, { HOME: f.home, PATH: stubBin(f, "bun", '[ "$1" = run ] || exit 0; mkdir -p dist; echo "<!doctype html>" > dist/index.html') });
+  try { buildAguiIfMissing(() => {}, join(web, "dist"), web); } finally { Object.assign(process.env, { PATH, HOME }); }
+  expect((await readFreshness(f.root, f.env)).components.map((c) => [c.id, c.stale])).toEqual([["config_ui", false], ["jira_cli", false]]);
+  writeFileSync(join(f.root, "scripts/config-ui/a.ts"), "2");
+  sh(f.root, "commit", "-q", "-am", "y");
+  expect((await readFreshness(f.root, f.env)).components.map((c) => [c.id, c.stale])).toEqual([["config_ui", true], ["jira_cli", false]]);
 });
 
 test("no stamp: both components are stale", async () => {

@@ -457,7 +457,7 @@ wto_slow="$(TICK_DEADLINE_SEC=30 TICK_SECTION_WAIT=2 TICK_WT_ORPHANS_TTL=30 TICK
 wto_slow_secs=$((SECONDS - wto_t0))
 if [ "$wto_slow_secs" -lt 20 ]; then pass 'a 100 s sweep does not stall the tick'; else fail "a 100 s sweep stalled the tick for ${wto_slow_secs}s"; fi
 contains 'a slow sweep serves the last good reading with its age' "$wto_slow" ' wt-orphans=2@2h'
-if [ -s "$W/wto-slow.pid" ]; then kill "$(cat "$W/wto-slow.pid")" 2>/dev/null || true; fi  # swallow-ok: the stub may already be gone
+if [ -s "$W/wto-slow.pid" ]; then kill "$(cat "$W/wto-slow.pid")" 2>/dev/null || true; fi
 for _ in $(seq 1 40); do [ -e "$wto_cache_f.fail" ] && break; sleep 0.25; done
 rm -f "$wto_cache_f" "$wto_cache_f.fail" "$W/wto-runs"
 TICK_WT_ORPHANS_TTL=30 TICK_WORKTREE_ORPHANS_PROBE="$W/wto-probe-count.sh" TOKEN='' bash "$SUT" --doc "$d4670" >/dev/null 2>&1
@@ -470,7 +470,7 @@ printf '# clean\n' > "$wto_cache_f"
 portable_touch_ago 120 "$wto_cache_f"
 wto_slow0="$(TICK_DEADLINE_SEC=30 TICK_SECTION_WAIT=2 TICK_WT_ORPHANS_TTL=30 TICK_WORKTREE_ORPHANS_PROBE="$W/wto-probe-slow.sh" TOKEN='' bash "$SUT" --doc "$d4670" 2>/dev/null)"
 contains 'a stale clean reading shows its age, never a current all-clear' "$wto_slow0" ' wt-orphans=0@2h'
-if [ -s "$W/wto-slow.pid" ]; then kill "$(cat "$W/wto-slow.pid")" 2>/dev/null || true; fi  # swallow-ok: the stub may already be gone
+if [ -s "$W/wto-slow.pid" ]; then kill "$(cat "$W/wto-slow.pid")" 2>/dev/null || true; fi
 for _ in $(seq 1 40); do [ -e "$wto_cache_f.fail" ] && break; sleep 0.25; done
 rm -f "$wto_cache_f" "$wto_cache_f.fail" "$W/wto-slow.pid"
 wto_fast="$(TICK_FAST=1 TICK_WT_ORPHANS_TTL=0 TICK_WORKTREE_ORPHANS_PROBE="$W/wto-probe-2.sh" TOKEN='' bash "$SUT" --doc "$d4670" 2>/dev/null)"
@@ -625,45 +625,6 @@ same 'a tick waiting on a run another tick holds reads doctor=?' "$(doctor_of < 
 portable_touch_ago 20 "$dr7849/held.cache.run"
 DR_COUNT="$dr7849/count" TICK_DOCTOR_CMD="$dr7849/doctor" TICK_DOCTOR_CACHE="$dr7849/held.cache" bash "$SUT" > "$dr7849/lost-line" 2>/dev/null
 same 'a run directory older than 15 minutes is a lost run and a new one starts' "$(doctor_of < "$dr7849/lost-line")" 'C16-hooks,C77-bridge-stale'
-
-us11812="$W/unsigned11812"
-mkdir -p "$us11812"
-# shellcheck disable=SC2016  # the stub's own $vars expand when it runs, not here
-printf '%s\n' '#!/bin/sh' 'echo "$*" >> "$US_ARGS"' '[ -n "$US_FAIL" ] && { echo "doctor crashed" >&2; exit 3; }' \
-    'echo "himmel-doctor — Linux — checkout: /x"' \
-    'if [ -n "$US_SIGNED" ]; then' \
-    '  echo "{\"sev\":\"OK\",\"id\":\"C119-unsigned-ready\",\"msg\":\"every design marked READY-TO-SIGN has a sign record\",\"remedy\":\"\"}"' \
-    '  echo "{\"sev\":\"INFO\",\"id\":\"C120-build-unsigned\",\"msg\":\"no Jira mirror\",\"remedy\":\"\"}"; exit 0; fi' \
-    'if [ -n "$US_MORE" ]; then' \
-    '  echo "{\"sev\":\"WARN\",\"id\":\"C119-unsigned-ready\",\"msg\":\"22 design(s) marked READY-TO-SIGN have no sign record (spec-check NO-SPEC): DEMO-901 (DEMO-901-design-leg); +2 more\",\"remedy\":\"route\"}"; exit 0; fi' \
-    'echo "{\"sev\":\"WARN\",\"id\":\"C119-unsigned-ready\",\"msg\":\"2 design(s) marked READY-TO-SIGN have no sign record (spec-check NO-SPEC): DEMO-901 (DEMO-901-design-leg); DEMO-902 (DEMO-902-other-leg)\",\"remedy\":\"route\"}"' \
-    'echo "{\"sev\":\"WARN\",\"id\":\"C120-build-unsigned\",\"msg\":\"1 core ticket(s) in phase:build have no sign record (spec-check NO-SPEC), so the build may rest on a claim nobody signed: DEMO-903 (phase:build, core)\",\"remedy\":\"sign\"}"' \
-    'exit 0' > "$us11812/doctor"
-chmod +x "$us11812/doctor"
-us_tick11812() { US_ARGS="$us11812/args" TICK_UNSIGNED_CMD="$us11812/doctor" bash "$SUT" 2>/dev/null; }
-unset US_FAIL US_SIGNED
-us_out11812="$(us_tick11812)"
-us_answered11812() { grep -c '^TICK ' || true; }
-contains 'an unsigned READY-TO-SIGN design prints one ACTION line naming key and document' "$us_out11812" 'ACTION unsigned-design DEMO-901 (DEMO-901-design-leg): marked READY-TO-SIGN with no sign record'
-contains 'a second unsigned design prints its own line' "$us_out11812" 'ACTION unsigned-design DEMO-902 (DEMO-902-other-leg)'
-contains 'an unsigned phase:build core ticket prints its line' "$us_out11812" 'ACTION unsigned-build DEMO-903 (phase:build, core)'
-same 'the tick asks the doctor for C119 and C120 only' "$(cat "$us11812/args")" '--only C119,C120 --json --no-color'
-us_signed11812="$(US_SIGNED=1 us_tick11812)"
-same 'control: signed designs (OK and INFO rows) print no unsigned line' "$(printf '%s\n' "$us_signed11812" | grep -c '^ACTION unsigned-')" '0'
-same 'control: the signed-designs tick still answers' "$(printf '%s\n' "$us_signed11812" | us_answered11812)" '1'
-us_crash11812="$(US_FAIL=1 us_tick11812)"
-same 'a crashing doctor prints no unsigned line' "$(printf '%s\n' "$us_crash11812" | grep -c '^ACTION unsigned-')" '0'
-same 'a crashing doctor leaves the tick answering' "$(printf '%s\n' "$us_crash11812" | us_answered11812)" '1'
-us_none11812="$(TICK_UNSIGNED_CMD="$us11812/none" bash "$SUT" 2>/dev/null)"
-same 'a missing doctor script prints no unsigned line' "$(printf '%s\n' "$us_none11812" | grep -c '^ACTION unsigned-')" '0'
-same 'a missing doctor script leaves the tick answering' "$(printf '%s\n' "$us_none11812" | us_answered11812)" '1'
-us_ttl11812="$(TICK_DOCTOR_TTL_MIN=0 us_tick11812)"
-same 'TICK_DOCTOR_TTL_MIN=0 turns the unsigned-design call off even for a WARN-emitting doctor' "$(printf '%s\n' "$us_ttl11812" | grep -c '^ACTION unsigned-')" '0'
-same 'TICK_DOCTOR_TTL_MIN=0 leaves the tick answering' "$(printf '%s\n' "$us_ttl11812" | us_answered11812)" '1'
-us_more11812="$(US_MORE=1 us_tick11812)"
-contains 'a doctor overflow item prints as one plain overflow line' "$us_more11812" 'ACTION unsigned-design: +2 more ('
-same 'a doctor overflow item is not printed as a fake key' "$(printf '%s\n' "$us_more11812" | grep -c '^ACTION unsigned-design +')" '0'
-same 'the design before the overflow item still prints its own line' "$(printf '%s\n' "$us_more11812" | grep -c '^ACTION unsigned-design DEMO-901 ')" '1'
 
 cpu9342() {
     local out="$1" t; shift

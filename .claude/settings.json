@@ -64,7 +64,6 @@
       "Bash(bash scripts/handover/chief-kit/chief-wait.sh:*)",
       "Bash(bash scripts/handover/chief-kit/ready-check.sh:*)",
       "Bash(bash scripts/handover/chief-kit/tick.sh:*)",
-      "Bash(bash scripts/handover/chief-kit/inbox-send.sh:*)",
       "Bash(bash scripts/handover/chief-kit/cut-tag.sh:*)",
       "Bash(bash scripts/handover/chief-kit/close-wrapped-worker.sh:*)",
       "Bash(bash scripts/handover/chief-kit/series-next.sh:*)",
@@ -196,6 +195,8 @@
       "Bash(rm -R *)",
       "Bash(rm -rf *)",
       "Bash(rm -Rf *)",
+      "Edit(~/.claude/settings.json)",
+      "Edit(~/Documents/github/himmel/.claude/settings.json)",
       "Edit(.claude/worktrees/**/.env)",
       "Edit(.claude/worktrees/**/.env.local)",
       "Edit(.claude/worktrees/**/.env.*.local)",
@@ -379,7 +380,7 @@
           {
             "type": "command",
             "command": "node \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/notify-chief-on-prompt.sh\"",
-            "timeout": 10
+            "timeout": 60
           }
         ]
       }

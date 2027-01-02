@@ -55,13 +55,13 @@ gh_run() {
 refresh() {
     local wf row tmp status concl created id epoch
     mkdir -p "$(dirname "$STATE_FILE")" 2>/dev/null || return 1
-    tmp="$(mktemp "${STATE_FILE}.XXXXXX" 2>/dev/null)" || return 1  # swallow-ok: a failed mktemp returns 1, the tick reads cadence=?
+    tmp="$(mktemp "${STATE_FILE}.XXXXXX" 2>/dev/null)" || return 1
     _CI_CADENCE_TMP="$tmp"
     trap 'rm -f "${_CI_CADENCE_TMP:-}"' EXIT
     printf '%s\n' "$(now)" > "$tmp"
     for wf in $WORKFLOWS; do
         wf="${wf%%:*}"
-        row="$(gh_run run list --workflow "$wf" --event schedule --limit 1 --json databaseId,status,conclusion,createdAt --jq '.[0] // empty | [.status, (.conclusion | if . == null or . == "" then "-" else . end), .createdAt, .databaseId] | @tsv' 2>/dev/null)" || { rm -f "$tmp"; _CI_CADENCE_TMP=""; return 1; }  # swallow-ok: a failed read leaves the cache as it was and the tick reads cadence=?
+        row="$(gh_run run list --workflow "$wf" --event schedule --limit 1 --json databaseId,status,conclusion,createdAt --jq '.[0] // empty | [.status, (.conclusion | if . == null or . == "" then "-" else . end), .createdAt, .databaseId] | @tsv' 2>/dev/null)" || { rm -f "$tmp"; _CI_CADENCE_TMP=""; return 1; }
         if [ -z "$row" ]; then
             printf '%s\tnone\t-\t0\t0\n' "$wf" >> "$tmp"
             continue
@@ -98,18 +98,18 @@ fmt_age() {
 workflow_born() {
     local dir="${CI_CADENCE_DIR:-$PWD}" wf="$1" ref=""
     for ref in origin/main main HEAD; do
-        git -C "$dir" rev-parse --verify -q "${ref}^{commit}" >/dev/null 2>&1 && break  # swallow-ok: probes origin/main, main, HEAD in order
+        git -C "$dir" rev-parse --verify -q "${ref}^{commit}" >/dev/null 2>&1 && break
         ref=""
     done
     [ -n "$ref" ] || return 1
-    git -C "$dir" cat-file -e "${ref}:.github/workflows/$wf" 2>/dev/null || return 1  # swallow-ok: absent workflow file stays none
-    git -C "$dir" -c log.showSignature=false log --first-parent --diff-merges=first-parent --no-patch --diff-filter=A -n 1 --format=%ct "$ref" -- ".github/workflows/$wf" 2>/dev/null  # swallow-ok: unreadable git history stays none
+    git -C "$dir" cat-file -e "${ref}:.github/workflows/$wf" 2>/dev/null || return 1
+    git -C "$dir" -c log.showSignature=false log --first-parent --diff-merges=first-parent --no-patch --diff-filter=A -n 1 --format=%ct "$ref" -- ".github/workflows/$wf" 2>/dev/null
 }
 
 daily_entry() {
     local t="$1" stamp age
     [ -f "${CI_CADENCE_DIR:-$PWD}/scripts/ci/full-run-leaves-out.txt" ] || return 0
-    if ! stamp="$(stat -c %Y "${HOME:-}/.himmel/state/daily-suites.tsv" 2>/dev/null)"; then  # gnu-ok: Linux-only kit; swallow-ok: no state file is the MISSED case
+    if ! stamp="$(stat -c %Y "${HOME:-}/.himmel/state/daily-suites.tsv" 2>/dev/null)"; then  # gnu-ok: Linux-only kit
         printf 'daily-suites:missing:?:1:MISSED'
         return
     fi
@@ -208,7 +208,7 @@ RUNNER_DIR="${CICADENCE_RUNNER_DIR:-${HOME:-}/.claude/ledger-drift-cadence}"
 
 resolve_primary() {
     local common
-    common="$(git -C "$SCRIPT_DIR" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || return 1  # swallow-ok: failure returns 1 on this line
+    common="$(git -C "$SCRIPT_DIR" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || return 1
     [ -n "$common" ] || return 1
     (cd "$(dirname "$common")" 2>/dev/null && pwd)  # swallow-ok: caller checks for an empty result
 }
@@ -222,11 +222,11 @@ cmd_run() {
     (cd "$root" && bash "$script" </dev/null)
     rc=$?
     if [ "$rc" -eq 0 ]; then
-        bash "$alert" clear ledger-drift >/dev/null 2>&1 || true  # swallow-ok: the alert sink never changes the runner's own status
+        bash "$alert" clear ledger-drift >/dev/null 2>&1 || true
     else
         bash "$alert" fail ledger-drift "the shard ledger check exited $rc" "$log" \
             "$([ "$rc" -eq 1 ] && echo 'the shards are out of balance against the last green main runs' || echo 'no usable input or a usage error')" \
-            "read the log, then re-measure the ledger (scripts/ci/ledger-drift.sh)" >/dev/null 2>&1 || true  # swallow-ok: the alert sink never changes the runner's own status
+            "read the log, then re-measure the ledger (scripts/ci/ledger-drift.sh)" >/dev/null 2>&1 || true
     fi
     return "$rc"
 }

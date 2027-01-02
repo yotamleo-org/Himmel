@@ -215,6 +215,56 @@ once more with the same values. `usage-read.sh --phase-cost` keeps the latest ro
 and the Cost page reads only through it, so the totals do not double. The old
 `emitted.json` is left unread.
 
+## Use per ticket (`ticket-use.json`)
+
+`scripts/config-ui/ticket-use.ts` says what the agents of every ticket have used so far. The
+hourly station job runs it after its checks, and only when enough of its time is left, so the
+checks never wait for it. `--ticket KEY-1` prints one ticket.
+
+- **Source.** The finished turns in T3 Code's store, read by the reader of the Cost page
+  (`readT3Turns` in `scripts/config-ui/cost.ts`). So Claude, Codex, Antigravity and every other provider
+  are treated the same, and the sum over all tickets plus `no ticket` is the day's total of
+  the T3 Code card.
+- **Which ticket.** The last ticket the thread named: in a command, a file path, a helper's task
+  or a message that names one ticket only. A path such as `<folder>/KEY-1/` counts before a
+  ticket in a sentence. Before the first one, the ticket in the thread's title. A turn that
+  worked on several tickets is split by the number of its commands for each. What names none
+  stays `no ticket`. Only keys of known projects count (the Jira copies on this computer and
+  the setting `JIRA_PROJECT_KEY`).
+- **Dollars** are list prices, not a bill. A turn whose model has no price counts in
+  `unpriced`, one whose provider reports no use in `silent`, never as 0 dollars.
+- **Hours with work** are the five-minute blocks in which a command of the ticket started.
+- **Store.** Sums only, no text, in `<store>/ticket-use.json`. The last quarter of an
+  hour is counted anew at each run, so a turn that is written late still counts; older turns are never read again. The first
+  run reads 35 days back, in several runs if its time does not suffice (`filling`).
+- **Limits.** A turn counts when it is finished. Sessions that T3 Code did not start are missing.
+
+## Estimates (`ticket-estimates.jsonl`)
+
+`scripts/config-ui/ticket-estimate.ts` runs in the same hourly step, after the use per ticket
+is collected. It says what a running ticket will probably use, and how often that was right.
+
+- **Estimate.** One line per ticket, for the moment it had used its first dollar: the middle and a
+  range for dollars (list prices, not a bill) and for hours with work. It rests on the last
+  30 tickets that were finished before that moment, from the 6th to the 94th of 100; under 20 finished tickets there is none.
+  Work on a ticket that was closed before its first dollar gets none either. The program says how
+  many running tickets have none. A line is never changed. `at` is the moment it speaks for, `written` the
+  moment it was stored; for work from before the first run the two are far apart, but the rule
+  and the tickets it may use are the same.
+- **Result.** One line at the closing, with the real dollars and hours, or `dropped`. A
+  ticket that is opened again gets `reopened`, and its last closing counts.
+- **One piece of work.** Tickets that one merge names together count under the first.
+- **How often right.** `hitRate` counts the results of the last 30 days: inside the first range, below it and
+  above it. Dropped tickets are only a number. Work with a turn that has no price is left
+  out of the dollars.
+- **Why this rule.** Run backwards over the tickets that one station closed from 3 December 2026 to
+  2 January 2027, the dollars of 1,576 of 1,875 were inside the range (84 of 100) and the hours of
+  1,492 of 1,883 (79 of 100). The type and the sector of the ticket did not make it better.
+  Counting running tickets as "at least so much" made it worse. On a day when many tickets become
+  much bigger than the last 30, it is right less often: 67 of 100 for those begun on 30 December.
+- **Limits.** The closing comes from the Jira copy on this computer; another tracker gets no estimates yet. The range
+  is wide, because tickets differ that much.
+
 ## Call state, corrected usage and old states
 
 The phase-cost pass runs in Node: `scripts/usage/phase-call-state.mjs` folds one
