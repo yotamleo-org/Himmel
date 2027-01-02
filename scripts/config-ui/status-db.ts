@@ -33,7 +33,8 @@ export type DbFacts = {
   gates?: GateAnswer[];
   record?: DbRecord;
 };
-export type GateAnswer = { gate: string; repo: string; failed: boolean; seconds: number };
+/** repo: null where it was read for the shown project alone. seconds: null where no time belongs to the answer. cause: why it failed, where that is written down. */
+export type GateAnswer = { gate: string; repo: string | null; failed: boolean; seconds: number | null; at: number; cause?: string };
 export type DbEvent = { at: string; kind: string; doc: string | null; subject: string; actor: string; body: Record<string, unknown> };
 /** The events of one ticket or pull request, the newest first. */
 export type DbRecord = { about: string; events: DbEvent[]; cut: boolean };
@@ -122,9 +123,9 @@ function openVerdicts(db: Db): NonNullable<DbFacts["verdicts"]> {
 
 function gateAnswers(db: Db): GateAnswer[] {
   if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'rows'").all().length) return [];
-  return db.prepare(`SELECT json_extract(body,'$.gate') AS gate, json_extract(body,'$.repo') AS repo, json_extract(body,'$.seconds') AS seconds, state FROM rows
+  return db.prepare(`SELECT json_extract(body,'$.gate') AS gate, json_extract(body,'$.repo') AS repo, json_extract(body,'$.seconds') AS seconds, json_extract(body,'$.cause') AS cause, changed, state FROM rows
     WHERE type = 'gate' AND state IN ('yes','no') AND julianday(changed) > julianday('now','-7 days')`).all()
-    .map((r) => ({ gate: r.gate, repo: r.repo, failed: r.state === "no", seconds: r.seconds }));
+    .map((r) => ({ gate: r.gate, repo: r.repo, failed: r.state === "no", seconds: r.seconds, at: Date.parse(r.changed), ...(r.cause ? { cause: r.cause } : {}) }));
 }
 
 const seenAt = (seen: string, obsLo: unknown) =>

@@ -642,15 +642,17 @@ test("a ticket whose only pull request is a parked draft stays in On hold and in
 const gateRow = (root: El, id: string) => root.all().find((e) => e.dataset.gate === id)!;
 const gateCells = (root: El, id: string) => gateRow(root, id).byClass("w21-gv").map((e) => e.textContent.replace(/\s+/g, " ").trim());
 
-test("the seven quality gates stand above the chart, and a number nobody measures is not made up", () => {
+test("the seven quality gates stand above the chart, and a gate without a run says so for the chosen span", () => {
   const root = draw();
   expect(root.all().filter((e) => e.dataset.gate).map((e) => e.querySelector("button")!.textContent)).toEqual([
     "Lint and secret scan", "Proof", "Code review", "Judge", "Security review", "GitHub checks", "Merge",
   ]);
   for (const id of ["small", "proof", "checks", "review", "judge", "security", "merge"]) {
-    expect([id, ...gateCells(root, id).slice(1, 3)]).toEqual([id, "How long no number yet", "Failed no number yet"]);
+    const none = id === "checks" ? "the newest pushes are not read" : "no run in 24 hours";
+    expect([id, ...gateCells(root, id).slice(1, 3)]).toEqual([id, `How long ${none}`, `Failed ${none}`]);
   }
-  expect(gateCells(root, "small")[3]).toBe("Waiting now no number yet");
+  expect(gateCells(draw({ gateRuns: { reading: true, day: {}, week: {} } }), "judge")[2]).toBe("Failed still being counted");
+  expect(gateCells(root, "small")[3]).toBe("Waiting now counted with the proof");
   expect(gateCells(root, "judge")[3]).toBe("Waiting now counted with the code review");
 });
 
@@ -658,7 +660,7 @@ test("the GitHub checks show their measured time and how many pushes failed", ()
   const root = draw({ prChecks: { pushes: 40, failed: 10, minutes: 7, within: 12 } });
   expect(gateCells(root, "checks").slice(1, 3)).toEqual(["How long 7 min nine of ten within 12 min", "Failed 25 of 100 10 of the last 40 pushes"]);
   expect(gateRow(root, "checks").byClass("w21-gbar")[0].querySelector("i")!.styles.width).toBe("25%");
-  expect(gateCells(root, "merge")[2]).toBe("Failed no number yet");
+  expect(gateCells(root, "merge")[2]).toBe("Failed no run in 24 hours");
 });
 
 test("what waits at a gate is what stands in the chart, and an unread source is a dash with its reason", () => {
@@ -675,11 +677,27 @@ test("what waits at a gate is what stands in the chart, and an unread source is 
   expect(gateCells(noSessions, "review")[3]).toBe("Waiting now – Live sessions cannot be read here.");
 });
 
-test("a gate that writes its answers shows its time and how often it failed, and one without an answer shows no number", () => {
-  const root = draw({ gateRuns: { small: { runs: 20, failed: 5, middle: 45, within: 130 }, proof: { runs: 1, failed: 0, middle: 240, within: 240 } } });
-  expect(gateCells(root, "small").slice(1, 3)).toEqual(["How long 45 s nine of ten within 2 min", "Failed 25 of 100 5 of 20 runs in 7 days"]);
-  expect(gateCells(root, "proof").slice(1, 3)).toEqual(["How long 4 min nine of ten within 4 min", "Failed 0 of 100 0 of 1 run in 7 days"]);
-  expect(gateCells(root, "judge").slice(1, 3)).toEqual(["How long no number yet", "Failed no number yet"]);
+test("14992: the gates show the last 24 hours with the causes, and the week is one click away and stays chosen", () => {
+  const since = new Date(new Date().setHours(0, 0, 0, 0)).toISOString();
+  const gateRuns = {
+    day: { small: { runs: 20, failed: 5, middle: 45, within: 130, causes: { text: 3, secret: 1 } }, judge: { runs: 1, failed: 0, middle: 240, within: 240, since }, merge: { runs: 10, failed: 4, middle: 90, within: 300, causes: { version: 3, conflict: 1 } } },
+    week: { small: { runs: 40, failed: 4, middle: 30, within: 50 }, proof: { runs: 2, failed: 2, middle: null, within: null, since: "2026-01-14T13:05:00" } },
+  };
+  const root = draw({ gateRuns });
+  expect(gateCells(root, "small").slice(1, 3)).toEqual(["How long 45 s nine of ten within 2 min", "Failed 25 of 100 5 of 20 runs in 24 hours 3 pull request text, 1 secret or private words, 1 without a written cause"]);
+  expect(gateCells(root, "proof").slice(1, 3)).toEqual(["How long no run in 24 hours", "Failed no run in 24 hours"]);
+  expect(gateCells(root, "judge")[2]).toBe("Failed 0 of 100 0 of 1 run since 00:00 today");
+  expect(gateCells(root, "merge").slice(1, 3)).toEqual(["How long 2 min nine of ten within 5 min", "Came back 40 of 100 4 of 10 ready changes came back in 24 hours 3 new version, 1 conflict with main"]);
+  const choice = (el: El) => el.byClass("w21-gspan")[0].querySelectorAll("button"), pressed = (el: El) => choice(el).map((b) => b.getAttribute("aria-pressed"));
+  expect([choice(root).map((b) => b.textContent), pressed(root)]).toEqual([["Last 24 hours", "Last 7 days"], ["true", "false"]]);
+  choice(root)[1].click();
+  expect(pressed(root)).toEqual(["false", "true"]);
+  expect(gateCells(root, "small")[2]).toBe("Failed 10 of 100 4 of 40 runs in 7 days");
+  expect(gateCells(root, "proof").slice(1, 3)).toEqual(["How long no time known", "Failed 100 of 100 2 of 2 runs since 14 January, 13:05"]);
+  const again = draw({ gateRuns });
+  expect(pressed(again)).toEqual(["false", "true"]);
+  choice(again)[0].click();
+  expect(gateCells(again, "small")[2]).toContain("in 24 hours");
 });
 
 test("a gate opens its box in the chart, and the box is brought into view", () => {
