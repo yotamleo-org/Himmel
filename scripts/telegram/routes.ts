@@ -1,7 +1,6 @@
 //   bun scripts/telegram/routes.ts show [--json]   each group, its chat, state and source
 //   bun scripts/telegram/routes.ts discover        names the chats the bot has seen; writes nothing
 //   bun scripts/telegram/routes.ts ping            one test line to each configured group
-// Each takes --bot <name> for a further bot.
 import { lstatSync, readFileSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { execFileSync, spawnSync } from "node:child_process";
 import { homedir } from "node:os";
