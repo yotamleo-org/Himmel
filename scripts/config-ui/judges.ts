@@ -92,16 +92,16 @@ function readT3JudgesWatermark(file: string): string | null {
     }
     if (threads.length > 0) {
       const items = db.query(`SELECT thread_id, count(*) AS n, coalesce(max(ordinal), -1) AS ord,
-          coalesce(max(updated_at), '') AS at
+          coalesce(max(updated_at), '') AS at, coalesce(sum(length(payload_json)), 0) AS bytes
         FROM orchestration_v2_projection_turn_items
         WHERE thread_id IN (SELECT value FROM json_each(?))
           AND type IN ('user_message', 'assistant_message')
         GROUP BY thread_id
         ORDER BY thread_id`).all(JSON.stringify(threads.map((t) => t.thread_id))) as {
-          thread_id: string; n: number; ord: number; at: string;
+          thread_id: string; n: number; ord: number; at: string; bytes: number;
         }[];
       for (const it of items) {
-        h.update(`i:${it.thread_id}\0${it.n}\0${it.ord}\0${it.at}\n`);
+        h.update(`i:${it.thread_id}\0${it.n}\0${it.ord}\0${it.at}\0${it.bytes}\n`);
       }
     }
     return `t3:sql:${threads.length}:${h.digest("hex")}`;
