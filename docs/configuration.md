@@ -812,13 +812,12 @@ commit names one like `#12`. Himmel uses the sign-in of GitHub's own tool
 its issues. Work with them in the folder of the project:
 
 ```bash
-T="$HIMMEL_REPO/scripts/ticket.sh"
-bash "$T" new "The player falls through the floor"
-bash "$T" list
-bash "$T" get 12
-bash "$T" comment 12 "The floor has an edge now"
-bash "$T" status 12 "In Progress"
-bash "$T" status 12 Done
+himmelctl ticket new "The player falls through the floor"
+himmelctl ticket list
+himmelctl ticket get 12
+himmelctl ticket comment 12 note.md
+himmelctl ticket status 12 "In Progress"
+himmelctl ticket status 12 Done
 ```
 
 An issue in work carries the label `in progress`, one that waits for a look the
