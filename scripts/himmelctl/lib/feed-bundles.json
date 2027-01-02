@@ -36,8 +36,8 @@
       "id": "workflow",
       "title": "Ship workflow",
       "rows": [
-        "initiative:*", "handover-wiring", "jira-cli-dist-build", "jira-env-keys", "bitbucket-cli-build",
-        "secret:BITBUCKET_*", "secret:JIRA_*", "doctor:C4-forge", "doctor:C5-handover", "doctor:C7-shipped",
+        "initiative:*", "handover-wiring", "jira-cli-dist-build", "jira-env-keys",
+        "secret:JIRA_*", "doctor:C4-forge", "doctor:C5-handover", "doctor:C7-shipped",
         "doctor:C23-unlanded", "doctor:C29-child-session", "doctor:C42-sweep-health",
         "doctor:C55-project-mode", "doctor:C71-verdict-scratch", "doctor:C80-status-drift", "doctor:C84-release-queue", "doctor:C127-pin-check", "doctor:C128-agent-faults", "doctor:C129-state-health",
         "doctor:C87-stub-handover-state", "doctor:C98-wrapped-window", "doctor:C100-fleet"
@@ -53,7 +53,7 @@
         "doctor:C27-guard-signals",
         "probe-disagree:C28-guardrail-consent", "doctor:C32-main-ref-guard", "doctor:C34-cost-guards",
         "doctor:C41-mcp-argv-key", "doctor:C43-rtk-hook", "doctor:C57-dotenv-allowlists", "doctor:C58-mcp-sdk-v1", "doctor:C82-mcp-sources", "doctor:C102-lane-grants",
-        "doctor:C65-git-hooks", "doctor:C65-branch-protection", "doctor:C65-pack-version",
+        "doctor:C65-git-hooks", "doctor:C65-branch-protection", "doctor:C158-project-main", "doctor:C65-pack-version",
         "doctor:C74-himmel-conf", "doctor:C74-env-keys", "doctor:C74-policy", "doctor:C74-config-keys", "doctor:C74-config-missing", "doctor:C74-config-drift", "doctor:C74-config-watch",
         "doctor:C75-keyring", "doctor:C75-secrets", "doctor:C75-config-keys", "doctor:C95-barrier-off", "doctor:C96-jira-test-project", "doctor:C97-codex-mcp-literal-key", "doctor:C101-guard-refusals", "doctor:C122-user-scope"
       ]

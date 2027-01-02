@@ -80,7 +80,7 @@ export function projectModeForge(o = {}) {
   if (forGuard) return detectForge(o, true);
   const configured = git(['config', '--get', 'himmel.forge'], o);
   if (!quiet && [o.env.FORGE, configured].includes('bitbucket')) {
-    process.stderr.write('Himmel no longer works with Bitbucket and ignores this setting. To stop this line, remove FORGE=bitbucket or run git config --unset himmel.forge.\n');
+    process.stderr.write('Himmel no longer works with Bitbucket and ignores this setting. To stop this line, remove FORGE=bitbucket or run git config --unset himmel.forge (with --global if it is set for all projects).\n');
     quiet = true;
   }
   let f = o.env.FORGE === 'bitbucket' ? '' : o.env.FORGE || '';

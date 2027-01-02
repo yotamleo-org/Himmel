@@ -39,7 +39,7 @@ func TestHelperSecondVar(t *testing.T) {
 		{"a command's answer", "d=\"$(git -C \"$here\" rev-parse --show-toplevel)\"\nbash \"$d/n.sh\"", nil},
 		{"grows by itself", "d=$here\nd=$d/..\nbash \"$d/n.sh\"", []string{near}},
 	} {
-		got := siblingHelpers([]byte(self+c.body+"\n"), check, root, nil)
+		got := siblingHelpers([]byte(self+c.body+"\n"), check, root, nil, isFile)
 		if !reflect.DeepEqual(got, c.want) {
 			t.Errorf("%s: %v, want %v", c.name, got, c.want)
 		}

@@ -36,7 +36,8 @@ test('the registry, the list and the skip list agree', () => {
 });
 
 test('a source without a row, a row taken out and a suite off the skip list are named', () => {
-  const [first] = models.filter((model) => model.replay.length > 0);
+  const replayed = models.find((model) => model.replay.length > 0);
+  const first = { ...replayed, replay: [replayed.replay[0]] };
   const [suite] = first.replay[0].cmd.slice(-1);
   const more = { ...first, synced: { ...first.synced, blobs: { ...first.synced.blobs, 'scripts/none.sh': 'x' } } };
   assert.deepEqual(gaps([more], rows, skipped), [`${suite} has no row for scripts/none.sh`]);
