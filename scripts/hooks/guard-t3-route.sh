@@ -35,7 +35,7 @@ session_id="" tool_use_id="" payload_caller="" transcript_path="" payload_cwd=""
 meta=$(printf '%s' "$input" | jq -r '
     def s: if type == "string" then gsub("[[:cntrl:]]"; "") else "" end;
     @sh "session_id=\(.session_id | s) tool_use_id=\(.tool_use_id | s) payload_caller=\((.caller_model // .model) | s) transcript_path=\(.transcript_path | s) payload_cwd=\(.cwd | s) caller_hint=\((.caller_instance // .caller_harness // .himmel_lane) | s)"
-' 2>/dev/null) && eval "$meta"  # swallow-ok: unreadable optional metadata degrades to empty fields
+' 2>/dev/null) && eval "$meta"
 
 ledger_file() {
     if [ -n "${HIMMEL_ROUTE_LEDGER:-}" ]; then printf '%s' "$HIMMEL_ROUTE_LEDGER"
@@ -52,7 +52,7 @@ record_launch() {
         --arg o "$1" --arg k "$3" --arg m "$4" --arg e "$5" --arg i "$6" --arg r "$7" --arg why "${8:-}" '
         {v:1, ts:$t, host:$h, source:"guard-t3-route", kind:"t3-launch", event:"t3-launch", time:$t, session:$s, tool_use_id:$u, key:$key,
          tool:$tool, outcome:$o, asked:({kind:$k, model:$m, effort:$e} | with_entries(select(.value != ""))), instance:$i, role:$r}
-        + (if $why == "" then {} else {reason:$why} end)' 2>/dev/null) || return 0  # swallow-ok: the row is a trace, a failed build never changes the answer
+        + (if $why == "" then {} else {reason:$why} end)' 2>/dev/null) || return 0
     launch_rows="$launch_rows$row"$'\n'
 }
 
@@ -63,8 +63,8 @@ flush_launches() {
         rows=$(printf '%s' "$rows" | jq -c 'if .outcome == "allowed" or .outcome == "unchecked" then .outcome = "refused" | .reason = "another thread of the call was refused" else . end' 2>/dev/null) || return 0  # swallow-ok: the rows are a trace, a failed rewrite never changes the answer
     fi
     path=$(ledger_file)
-    mkdir -p "$(dirname "$path")" 2>/dev/null || return 0  # swallow-ok: the rows are a trace, a failed append never changes the answer
-    printf '%s\n' "${rows%$'\n'}" >>"$path" 2>/dev/null || return 0  # swallow-ok: the rows are a trace, a failed append never changes the answer
+    mkdir -p "$(dirname "$path")" 2>/dev/null || return 0
+    printf '%s\n' "${rows%$'\n'}" >>"$path" 2>/dev/null || return 0
 }
 
 emit_deny_and_exit() {
@@ -105,7 +105,7 @@ worktree_ceiling_denial() {
         reason=worktree-ceiling-unchecked
     else
         git_env_scrub
-        git -C "$primary" rev-parse --git-common-dir >/dev/null 2>&1 || return 0  # swallow-ok: a launch from outside a repository has no worktree list to count
+        git -C "$primary" rev-parse --git-common-dir >/dev/null 2>&1 || return 0
         msg=$(bash "$repo/scripts/lib/worktree-ceiling.sh" check --primary "$primary" --label guard-t3-route 2>&1 >/dev/null) && return 0
     fi
     denials="- ${msg#ERR }"$'\n'
@@ -270,7 +270,7 @@ launches=$(printf '%s' "$input" | jq -r --argjson drv "$drivers" --arg inh "$inh
     | if ($t | endswith("__create_threads")) then (.threads // [] | .[] | select(type == "object") | one(.target; "providerInstanceId"; "driverKind"; .prompt; ""))
       elif ($t | endswith("__delegate_task")) then one(.target; "providerInstanceId"; "driverKind"; .task; .role)
       else one(.modelSelection; "instanceId"; "provider"; .message; "") end
-' 2>/dev/null) || exit 0  # swallow-ok: malformed launch shapes fail open
+' 2>/dev/null) || exit 0
 [ -n "$launches" ] || exit 0
 
 kind_known() {

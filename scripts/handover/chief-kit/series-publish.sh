@@ -71,7 +71,7 @@ record_lines() {
     echo "git -C $q_wt worktree unlock $q_wt" >&2
     echo "do NOT run series-next.sh commit: it would overwrite wip with the publish head" >&2
 }
-cur="$(git -C "$wt" symbolic-ref --quiet --short HEAD)" || cur=""   # swallow-ok: a detached HEAD reads as no branch and refuses below
+cur="$(git -C "$wt" symbolic-ref --quiet --short HEAD)" || cur=""
 if [ "$cur" != "$ibr" ]; then
     if [ "$cur" = "$pub" ]; then
         remote="$(git -C "$wt" ls-remote origin "refs/heads/$pub")" || fail "git ls-remote origin failed; cannot tell whether $pub was pushed"
@@ -85,7 +85,7 @@ if [ "$head" != "$wip" ]; then
     echo "SERIES-DRIFT $KEY wip"
     refuse "item $KEY worktree HEAD is not the recorded wip; run series-next.sh commit first"
 fi
-git -C "$wt" merge-base --is-ancestor "$cut" "$wip" 2>/dev/null; ancrc=$?   # swallow-ok: the rc is read below
+git -C "$wt" merge-base --is-ancestor "$cut" "$wip" 2>/dev/null; ancrc=$?
 case "$ancrc" in
     0) ;;
     1) refuse "item $KEY cut_from $cut is not an ancestor of wip $wip; cut..wip would carry commits that are not the item's own" ;;
@@ -126,7 +126,7 @@ fi
 
 git -C "$wt" fetch --quiet origin "$defb" || fail "git fetch origin $defb failed; publishing needs the current $defb"
 base="$(git -C "$wt" rev-parse --verify --quiet "$def^{commit}")" || fail "cannot resolve $def"
-git -C "$wt" ls-remote --exit-code --heads origin "$pub" >/dev/null 2>&1; lsrc=$?   # swallow-ok: the rc is read below
+git -C "$wt" ls-remote --exit-code --heads origin "$pub" >/dev/null 2>&1; lsrc=$?
 case "$lsrc" in
     0) refuse "$pub already exists on origin" ;;
     2) ;;
