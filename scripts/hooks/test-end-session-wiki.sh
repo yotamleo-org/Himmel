@@ -1306,9 +1306,12 @@ for folder in health 'R&D' 'patient(2024)' 'Smith,John' 'Befunde-Ärzte' "Mum's 
 done
 mkdir -p "$SB/proj/open/health-check" "$SB/far/away/Listed One"
 filtered() {
-    python3 -I -B "$(dirname "$HOOK")/../lib/left_out_paths.py" 1 "$SB/far/away/Listed One
-$HOME/at home" "$SB/proj" "$@"
+    HOME="$SB/home" python3 -I -B "$(dirname "$HOOK")/../lib/left_out_paths.py" "${KNOWN:-1}" "$SB/far/away/Listed One
+$SB/home/at home
+$SB/Gone Dir
+$SB/proj/open/listed-here" "${SESSION:-$SB/proj}" "$@"
 }
+ln -s "$SB/proj" "$SB/link"
 while IFS= read -r line; do
     if [ "$(printf '%s\n' "$line" | filtered)" = "(folder left out)" ]; then
         pass "left out: $line"
@@ -1356,6 +1359,10 @@ wrote 📁 mine/x.md
 {"text":"wrote \\ud83d\\udcc1 mine/x.md"}
 {"text":"done\\n~/at home/x.md"}
 wrote ~/at%20home
+wrote _~/at home/x.md_
+{"path":"~\\/at home"}
+wrote ../Gone Dir/x.md
+wrote $SB/link/open/listed-here/x.md
 wrote lessons/x.md
 EOF
 while IFS= read -r line; do
@@ -1373,11 +1380,43 @@ wrote my-health/x.md and health.md
 > [!note]- Raw conversation
 type: session
 worktree: $SB/proj
+ai-first: true
 crystallized: false
 duration_minutes: 12
 ## Lessons
 open/%00 and open/\\ud83d\\ude00 and open/\\000
 EOF
+if [ "$(printf 'wrote listed-here/x.md\nwrote plan.md\n' | SESSION="$SB/link/open" filtered)" = "(folder left out)
+wrote plan.md" ]; then
+    pass "a session that came through a link still leaves the listed folder out"
+else
+    fail "a session that came through a link names a listed folder"
+fi
+mkdir -p "$SB/work/proj/work" && : > "$SB/work/proj/work/.salus" && git init -q "$SB/work/proj"
+if [ "$(printf 'worktree: %s\nwrote work/x.md\n' "$SB/work/proj" | SESSION="$SB/work/proj" filtered)" = "worktree: $SB/work/proj
+(folder left out)" ]; then
+    pass "the folder of the session stays when a private folder in it has the name of a folder above"
+else
+    fail "the folder of the session is lost"
+fi
+while IFS= read -r line; do
+    if [ "$(printf '%s\n' "$line" | KNOWN=0 filtered)" = "(folder left out)" ]; then
+        pass "with unreadable lists left out: $line"
+    else
+        fail "with unreadable lists this path stays: $line"
+    fi
+done <<'EOF'
+cat /_secret
+cd ../_secret
+cat "patient(2024)/.env"
+EOF
+mkdir -p "$SB/proj/odd/sub" "$SB/proj/odd/round" && ln -s "$SB/no-such-file" "$SB/proj/odd/sub/.git"
+printf 'gitdir: %s/.git/worktrees/x\n' "$SB/proj/odd/round" > "$SB/proj/odd/round/.git"
+if [ "$(python3 -c 'print("open/.." * 30000); print("\\" * 200000 + "x"); print("fine")' | filtered | tail -n 1)" = fine ]; then
+    pass "a planted git file and very long lines do not stop the filter"
+else
+    fail "a planted git file or a very long line stops the filter"
+fi
 talk="$(printf '## Summary\n\nThe filter writes (folder left out).\n')"
 if [ "$(printf '%s\n' "$talk" | filtered note)" = "$talk" ]; then
     pass "a note that only talks about the filter does not say that a private folder was left out"

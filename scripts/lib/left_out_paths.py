@@ -26,7 +26,8 @@ HOME = os.path.expanduser('~')
 BEFORE = r'(?<![^\W_])(?<![^\W_][-_])'
 AFTER = r'(?![^\W_]|[-_.][^\W_])'
 NOTHING = re.compile(r'(?!)')
-LIKE_A_PATH = re.compile(r'[^\W_]/|/[^\W_]|[^\W_]\.[^\W_]{1,8}' + AFTER)
+LIKE_A_PATH = re.compile(r'[\w.)\]]/|/[\w.]|[^\W_]\.[^\W_]{1,8}' + AFTER)
+MOST_STEPS = 200
 SAME = {ord(a): b for group, b in (('\u2044\u2215', '/'), ('\u2010\u2011\u2012\u2013\u2014', '-'), ('\u2018\u2019', "'"),
                                    ('\u00ad\u200b\u200c\u200d\u200e\u200f\u2060\ufeff', '')) for a in group}
 
@@ -44,7 +45,7 @@ def from_bytes(found):
 
 def at_home(text):
     text = text.replace('${HOME}', HOME).replace('$HOME', HOME)
-    return re.sub(r'(?<![\w/])~(?=/)', lambda _: HOME, text)
+    return re.sub(r'(?<![^\W_/])~(?=/)', lambda _: HOME, text)
 
 
 def readings(line):
@@ -54,12 +55,13 @@ def readings(line):
         found.add(unquote(html.unescape(line)))
     for text in list(found):
         if '\\' in text:
-            found.add(re.sub(r'\\+', '/', text))
-            text = re.sub(r'(?:\\+[0-3][0-7]{2})+', from_bytes, text)
-            text = re.sub(r'\\+u([0-9a-fA-F]{4})', lambda c: chr(int(c[1], 16)), text)
+            text = re.sub(r'\\+', lambda _: '\\', text)
+            found.add(text.replace('\\', '/'))
+            text = re.sub(r'(?:\\[0-3][0-7]{2})+', from_bytes, text)
+            text = re.sub(r'\\u([0-9a-fA-F]{4})', lambda c: chr(int(c[1], 16)), text)
             text = text.encode('utf-16', 'surrogatepass').decode('utf-16', 'replace')
-            text = re.sub(r'\\+[nrt]', ' ', text)
-            found.update((re.sub(r'\\+', '/', text), re.sub(r'\\+', '', text)))
+            text = re.sub(r'\\[nrt]', ' ', text)
+            found.update((text.replace('\\', '/'), text.replace('\\', '')))
     for text in list(found):
         if '*' in text or '`' in text:
             found.add(re.sub(r'[*`]+', '', text))
@@ -89,16 +91,19 @@ class Folders:
     def __init__(self, known, listed, session):
         self.known = known
         self.left_out = functools.lru_cache(maxsize=None)(self._left_out)
+        self.marked = functools.lru_cache(maxsize=None)(self._marked)
+        self.real = functools.lru_cache(maxsize=None)(self._real)
         self.inside = functools.lru_cache(maxsize=None)(self._inside)
         self.is_folder = functools.lru_cache(maxsize=None)(os.path.isdir)
         listed = [os.path.expanduser(line) for line in listed.split('\n') if line]
         self.listed = {os.path.normpath(f) for line in listed for f in (line, os.path.realpath(line))}
+        self.given = session
         self.session = os.path.normpath(session) if session else ''
         top = self.session
         while top and not os.path.lexists(os.path.join(top, '.git')):
             top = os.path.dirname(top) if os.path.dirname(top) != top else ''
         self.project = top if top != HOME else ''
-        self.bases = list(dict.fromkeys(b for b in (self.session, top) if b))
+        self.bases = list(dict.fromkeys(f for b in (self.session, top) if b for f in (b, os.path.realpath(b))))
         self.names = NOTHING
         self.starts = []
 
@@ -123,23 +128,33 @@ class Folders:
             self.starts.append((base, re.compile(BEFORE + '(?=' + first + AFTER + need + ')')))
         self.starts.append(('/', re.compile('(?=/' + one_of(self.inside('/')[1]) + AFTER + ')')))
 
-    def _left_out(self, folder):
+    def _real(self, folder):
         up = os.path.dirname(folder)
-        if folder in self.listed or (up != folder and self.left_out(up)):
+        here = folder if up == folder else os.path.join(self.real(up), os.path.basename(folder))
+        return os.path.realpath(here) if os.path.islink(here) else here
+
+    def _marked(self, folder):
+        up, real = os.path.dirname(folder), self.real(folder)
+        if folder in self.listed or (up != folder and self.marked(up)):
             return True
-        if not self.is_folder(up):
-            return False
         if any(os.path.lexists(os.path.join(folder, mark)) for mark in ('.salus', '.salus-profile')):
             return True
-        if os.path.islink(folder):
-            real = os.path.realpath(folder)
-            return not os.path.islink(real) and self.left_out(real)
+        return real != folder and self.real(real) == real and self.marked(real)
+
+    def _left_out(self, folder):
+        """Marked or listed, or a git worktree of such a folder."""
+        up = os.path.dirname(folder)
+        if self.marked(folder) or (up != folder and self.left_out(up)):
+            return True
         git = os.path.join(folder, '.git')
-        if os.path.isfile(git):
+        if os.path.islink(git) or not os.path.isfile(git):
+            return False
+        try:
             with open(git, encoding='utf-8', errors='replace') as link:
-                main_folder, found, _ = link.read().partition('/.git/worktrees/')
-            return bool(found) and self.left_out(os.path.normpath(main_folder.removeprefix('gitdir: ')))
-        return False
+                main_folder, found, _ = link.read(5000).partition('/.git/worktrees/')
+        except OSError:
+            return False
+        return bool(found) and self.marked(os.path.normpath(main_folder.removeprefix('gitdir: ')))
 
     def _inside(self, folder):
         """The folders in a folder: a pattern for their names, and their real names."""
@@ -151,12 +166,15 @@ class Folders:
                         real.setdefault(plain(entry.name), []).append(entry.name)
         except OSError:
             pass
+        for name in (os.path.basename(f) for f in self.listed if f != '/' and os.path.dirname(f) == folder):
+            if name not in real.get(plain(name), []):
+                real.setdefault(plain(name), []).append(name)
         return re.compile(one_of(real) + AFTER), real
 
     def leads_to_one(self, text, at, folder):
-        """True when the path that starts there goes through a left-out folder."""
+        """True when the path that starts there goes through a left-out folder, or is too long to follow."""
         here = [folder]
-        while True:
+        for _ in range(MOST_STEPS):
             while text.startswith('/', at):
                 at += 1
             step = re.compile(r'\.\.?(?=/|$)').match(text, at)
@@ -175,6 +193,12 @@ class Folders:
                 return True
             if not text.startswith('/', at):
                 return False
+        return True
+
+    def hides(self, start, line):
+        if start.endswith('worktree: ') and line == self.given:
+            return not self.known or self.left_out(self.session)
+        return not IN_EVERY_NOTE.fullmatch(start + line) and self.in_line(line)
 
     def in_line(self, line):
         for text in readings(line):
@@ -203,7 +227,7 @@ def main():
     hidden = sys.argv[5:] == ['1']
     for line in sys.stdin:
         start = PREFIX.match(line)[0]
-        if not IN_EVERY_NOTE.fullmatch(line.rstrip('\r\n')) and folders.in_line(line[len(start):]):
+        if folders.hides(start, line[len(start):].rstrip('\r\n')):
             hidden = True
             if drop:
                 continue
