@@ -585,7 +585,7 @@ _Generated from `marketplace/plugins/himmel-ops/hooks/hooks.json` by `scripts/do
 
 ## Project skills and agents (`.claude/skills/`, `.claude/agents/`)
 
-`unslop`, `no-comments`, `technical-writing`, `test-audit` and `writing-for-agents`
+`unslop`, `no-comments`, `technical-writing` and `writing-for-agents`
 (skills) and `brief-drafter`, `comment-sicko`, `edit-runner`, `judge`,
 `judge-ro`, `page-reviewer` and `ticket-auditor` (agents) are project-scoped by design: they load
 only in a session opened in this repo and are not entries in

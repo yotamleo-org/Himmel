@@ -775,7 +775,7 @@ go_header_lines() {
     [ -z "$h" ] || printf '%s\n' "$h"
 }
 
-# shellcheck disable=SC2034  # read by auto-go.sh and chief-duty-sweep.sh, which source this file
+# shellcheck disable=SC2034  # read by chief-duty-sweep.sh, which sources this file
 GO_JUDGE_PENDING_STALE_SECS=3600
 
 go_judge_pending_file() {
