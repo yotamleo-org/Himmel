@@ -3372,6 +3372,19 @@ to 600 s from the start and ends the adapter's process group. It prints one line
 The list holds no marker and adds nothing to the critic ledger. A held lock is
 waited for, up to 9 minutes; then the review reads `busy`.
 
+**On a finished pull request.** The last step of the station pulse runs
+`node scripts/cr/coderabbit-green.mjs`. It gives each of our own open, green,
+non-draft pull requests one look per finished version, guard changes first, until
+the included reviews are used up or five minutes have passed. A push that only
+joins main is no new version. Critical, major and minor points stand in a file
+under `<git-common-dir>/cr-coderabbit-points/`; one message with only our own
+words names it to the T3 thread that opened the pull request. When no open thread
+owns it, that message is one line in the chief's inbox, which wakes nobody; without that inbox file it
+looks at nothing and the alert says so. The look is no check,
+holds nothing back, and is neither reader nor judge. When changes waited and no look ended for a day, the Status page shows
+the alert `coderabbit-look`; the next good pass ends it. Without the command, or
+in another repository, the step does nothing.
+
 **The count.** The adapter writes its own file,
 `<git-common-dir>/cr-coderabbit-reviews.jsonl`: one row when it starts, one when it
 ends, with the head and either the findings by rank and line or the reason it did
