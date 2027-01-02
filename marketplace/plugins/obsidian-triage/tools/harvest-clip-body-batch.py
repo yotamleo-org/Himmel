@@ -1021,55 +1021,23 @@ class BackendNotImplemented(Exception):
     the reason only when no other backend read the page."""
 
 
-def load_jar_cookies(cookie_dir: Path, url: str, now=None) -> list:
-    """Live cookies from the operator's per-site jar (Netscape *.txt files,
-    the same ones the other enrichers read) whose domain
-    covers `url`'s host, as Playwright cookie dicts. Only the jar is read,
-    never a browser store. A missing dir or unreadable file is no cookies."""
-    import time
-    now = time.time() if now is None else now
-    host = (urlparse(url).hostname or "").lower()
-    out = []
-    try:
-        files = sorted(cookie_dir.glob("*.txt"))
-    except OSError:
-        return out
-    for f in files:
-        try:
-            text = f.read_text(encoding="utf-8")
-        except (OSError, UnicodeError):
-            continue
-        for line in text.splitlines():
-            http_only = line.startswith("#HttpOnly_")
-            if http_only:
-                line = line[len("#HttpOnly_"):]
-            elif not line or line.startswith("#"):
-                continue
-            fld = line.split("\t")
-            if len(fld) < 7 or not fld[5]:
-                continue
-            dom = fld[0].lower().lstrip(".")
-            try:
-                exp = int(fld[4])
-            except ValueError:
-                continue
-            if (exp and exp < now) or not dom or not (host == dom or host.endswith("." + dom)):
-                continue
-            out.append({"name": fld[5], "value": "\t".join(fld[6:]), "domain": fld[0],
-                        "path": fld[2] or "/", "secure": fld[3].upper() == "TRUE",
-                        "httpOnly": http_only, "expires": exp if exp else -1})
-    return out
+class NeedsLogin(Exception):
+    """The page is behind a login. No other backend is asked."""
 
-MEDIA_COOKIE_DOMAINS = ("instagram.com", "x.com", "twitter.com", "youtube.com",
-                        "reddit.com", "redd.it")
+    def __str__(self):
+        return "needs a login, not read"
 
 
-def drop_media_cookies(cookies: list) -> list:
-    """`cookies` minus those for a MEDIA_COOKIE_DOMAINS host (or its subdomains)."""
-    def media(c):
-        dom = c["domain"].lower().lstrip(".")
-        return any(dom == d or dom.endswith("." + d) for d in MEDIA_COOKIE_DOMAINS)
-    return [c for c in cookies if not media(c)]
+_LOGIN_PATH_RE = re.compile(r"/(?:wp-)?(?:log[-_]?in|sign[-_]?in|sso|oauth2?|authwall|servicelogin)(?:[/.]|$)", re.IGNORECASE)
+_LOGIN_TEXT_RE = re.compile(
+    r"\b(?:log|sign) ?in to (?:continue|view|read|see|access)\b|\bplease (?:log|sign) ?in\b"
+    r"|\byou (?:must|need to|have to) (?:be (?:logged|signed) in|(?:log|sign) in)\b|\blog-?in (?:is )?required\b",
+    re.IGNORECASE)
+
+
+def asks_for_login(md: str) -> bool:
+    text = re.sub(r"\s+", " ", strip_render_data(md))
+    return len(re.findall(r"\w+", text)) <= BOT_CHECK_MAX_WORDS and _LOGIN_TEXT_RE.search(text) is not None
 
 
 def _block_private_requests(page, state):
@@ -1138,18 +1106,15 @@ class LocalHeadlessClient:
     """Local headless fetch via Scrapling's stealth fetcher.
     Optional dependency, pinned in tools/requirements-scrapling.txt: when
     scrapling is not importable the slot raises BackendNotImplemented and the
-    chain falls through to the next backend. Per-site cookies come from the jar only
-    (load_jar_cookies). Runs locally: no egress-matrix row."""
+    chain falls through to the next backend. The browser gets no cookie, no
+    account and no profile. Runs locally: no egress-matrix row."""
 
     name = "local-headless"
     TIMEOUT_MS = 60000
 
-    def __init__(self, cookie_dir=None):
-        self.cookie_dir = Path(cookie_dir) if cookie_dir else Path(os.path.expanduser("~/.luna/cookies"))
-
     @classmethod
     def from_env(cls, env, budget):
-        return cls(cookie_dir=(env.get("HARVEST_COOKIE_DIR") or "").strip() or None)
+        return cls()
 
     @staticmethod
     def _load():
@@ -1168,10 +1133,8 @@ class LocalHeadlessClient:
         except ImportError:
             raise BackendNotImplemented("scrapling is not installed")
         state = {"armed": False, "resolved": {}}
-        cookies = drop_media_cookies(load_jar_cookies(self.cookie_dir, url))
         try:
             page = fetch(url, headless=True, timeout=self.TIMEOUT_MS,
-                         cookies=cookies,
                          page_setup=lambda pg: _block_private_requests(pg, state),
                          additional_args={"service_workers": "block"})
         except Exception as e:
@@ -1186,6 +1149,9 @@ class LocalHeadlessClient:
         if refused:
             raise RuntimeError(f"local-headless: redirected to a private host, {refused}")
         status = getattr(page, "status", 200)
+        final_path = urlparse(str(getattr(page, "url", "") or url)).path
+        if status == 401 or (_LOGIN_PATH_RE.search(final_path) and not _LOGIN_PATH_RE.search(urlparse(url).path)):
+            raise NeedsLogin()
         if status >= 400:
             raise RuntimeError(f"local-headless: HTTP {status}")
         md = to_markdown(page)
@@ -1514,9 +1480,13 @@ class ScrapeChain:
             except FirecrawlUnavailable as e:
                 fc_reason = e.reason
                 continue
+            except NeedsLogin:
+                raise
             except Exception as e:
                 errors.append(f"{b.name}: {type(e).__name__}: {str(e)[:80]}")
                 continue
+            if asks_for_login(md):
+                raise NeedsLogin()
             self.last_backend = b.name
             return md
         if fc_reason:
@@ -1877,14 +1847,14 @@ def apply_second_opinion(path: Path, review_fn=None) -> tuple:
         return False, f"second opinion failed ({type(e).__name__}); flag kept"
 
 
-def _stamp_refused(path: Path, text: str, fm_raw: str, body: str, canonical: str, dry_run: bool) -> str:
-    """harvest-clips.md Phase 2: a G-1 deny sets harvest_status: refused_sensitivity
-    + harvest_url_canonical in the frontmatter. Frontmatter-only (harvested_at stays
-    unset, so editing the lists lets a later run retry); G-3 body check, reverts on
+def _stamp_skipped(path: Path, text: str, fm_raw: str, body: str, canonical: str, dry_run: bool, status: str) -> str:
+    """Sets harvest_status: refused_sensitivity (harvest-clips.md Phase 2, a G-1
+    deny) or needs_login, + harvest_url_canonical in the frontmatter.
+    Frontmatter-only (harvested_at stays unset); G-3 body check, reverts on
     mismatch. Returns a message suffix."""
     if dry_run:
         return " [dry-run]"
-    pairs = [("harvest_status", "harvest_status: refused_sensitivity"),
+    pairs = [("harvest_status", f"harvest_status: {status}"),
              ("harvest_url_canonical", f'harvest_url_canonical: "{canonical}"')]
     try:
         with _clip_lock(path, text):
@@ -1895,7 +1865,7 @@ def _stamp_refused(path: Path, text: str, fm_raw: str, body: str, canonical: str
                 return " [status-write failed (G-3); reverted]"
     except (TimeoutError, ClipChanged):
         return " [status-write skipped: the clip changed or is locked; left untouched]"
-    return " [harvest_status: refused_sensitivity written]"
+    return f" [harvest_status: {status} written]"
 
 
 def process_clip(path: Path, dry_run: bool, chain=None, url_rules=None, park=None) -> tuple[str, str, list]:
@@ -1974,7 +1944,9 @@ def process_clip(path: Path, dry_run: bool, chain=None, url_rules=None, park=Non
     if chain is not None and firecrawl_eligible(canonical) and (junk or is_thin_body(body) or flagged_thin_article(fm)):
         denied = url_gate(canonical, url_rules)
         if denied:
-            return flagged_early("o", f"skipped (sensitivity): {denied}{_stamp_refused(path, text, fm_raw, body, canonical, dry_run)}")
+            return flagged_early("o", f"skipped (sensitivity): {denied}{_stamp_skipped(path, text, fm_raw, body, canonical, dry_run, 'refused_sensitivity')}")
+        if fm.get("harvest_status") == "needs_login":
+            return flagged_early("o", f"skipped (needs a login, not read): {canonical}")
         if dry_run:
             return ("v", f"would fetch via the scrape chain (thin-body escalation): {canonical} [dry-run]{flag_suffix}", injection_hits)
         if chain.remaining <= 0:
@@ -1989,6 +1961,11 @@ def process_clip(path: Path, dry_run: bool, chain=None, url_rules=None, park=Non
             if park is not None:
                 park(path, e.reason)
             return waiting_partial(f"partial (thin-body): deferred: firecrawl-unavailable ({e.reason}); parked, retried first once credits return")
+        except NeedsLogin as e:
+            if getattr(chain, "charge_failures", False):
+                chain.remaining -= 1
+            note = _stamp_skipped(path, text, fm_raw, body, canonical, dry_run, "needs_login")
+            return ("o", f"skipped ({e}): {canonical}{note}{flag_suffix}", injection_hits)
         except Exception as e:
             if getattr(chain, "charge_failures", False):
                 chain.remaining -= 1

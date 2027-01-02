@@ -115,7 +115,7 @@ State file at `<vault>/.harvest-run-state-$YYYY-MM-DD.jsonl` (one per day; rotat
 Line format (one JSON-object per line):
 
 ```json
-{"clip_path": "Clippings/foo.md", "harvest_status": "ok|partial|failed|gave_up|refused_sensitivity", "harvest_skill": "x-read", "started_at": "2026-05-26T03:00:00Z", "ended_at": "2026-05-26T03:00:42Z", "retry_count": 0, "last_error": "" }
+{"clip_path": "Clippings/foo.md", "harvest_status": "ok|partial|failed|gave_up|refused_sensitivity|needs_login", "harvest_skill": "x-read", "started_at": "2026-05-26T03:00:00Z", "ended_at": "2026-05-26T03:00:42Z", "retry_count": 0, "last_error": "" }
 ```
 
 On startup:
@@ -124,7 +124,7 @@ On startup:
   - `harvest_status: ok` → already done; do NOT redispatch (the unharvested-scan should have filtered this, but double-check guards against stale frontmatter).
   - `harvest_status: partial | failed` AND `retry_count < 3` → retry (increment `retry_count` on dispatch).
   - `harvest_status: partial | failed` AND `retry_count >= 3` → mark `gave_up`; emit `⊘` skip line; do NOT dispatch. (CR M1: covers both `partial` and `failed` so rate-limited clips don't loop forever.)
-  - `harvest_status: gave_up | dedup | refused_sensitivity` → skip.
+  - `harvest_status: gave_up | dedup | refused_sensitivity | needs_login` → skip.
   - Not in state file → first attempt (`retry_count = 0`).
 
 State-file appends are the canonical record. Frontmatter is the operator-visible cache. The exception is the cross-day retry count of a deferred partial: it lives in the clip's `harvest_defer_count` frontmatter, because this file rotates daily (see "Partial classes" above).

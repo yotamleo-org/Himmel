@@ -448,6 +448,9 @@ class FetchHealthTests(RedactedCase):
             clip(root, "_evidence/x.md", "https://x.com/u/status/1", last="2026-11-01")
             clip(root, "_evidence/gone.md", "https://example.com/g", last="2026-11-01", harvest_needs_attention="true")
             clip(root, "_done/old.md", "https://example.com/o", last="2026-11-01")
+            clip(root, "_evidence/login.md", "https://example.com/l", last="2026-11-01")
+            login = root / "Clippings/_evidence/login.md"
+            login.write_text(login.read_text(encoding="utf-8").replace("harvest_status: partial", "harvest_status: needs_login"), encoding="utf-8")
             self.assertEqual(fetch_health.probe_harvest_article_fetch(env, today).status, "ok")
             clip(root, "_evidence/stuck.md", "https://claude.com/resources/articles/x", last="2026-11-08")
             bad = fetch_health.probe_harvest_article_fetch(env, today)

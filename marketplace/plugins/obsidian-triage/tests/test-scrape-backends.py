@@ -253,69 +253,39 @@ def uninstall_local():
     mod.LocalHeadlessClient._load = staticmethod(missing)
 
 
-COOKIES = SCRATCH / "cookies"
-COOKIES.mkdir()
-(COOKIES / "site.txt").write_text(
-    "# Netscape HTTP Cookie File\n"
-    ".example.com\tTRUE\t/\tTRUE\t9999999999\tsess\tlive1\n"
-    ".example.com\tTRUE\t/\tTRUE\t1000000000\told\tdead\n"
-    "#HttpOnly_.example.com\tTRUE\t/\tTRUE\t0\ttok\tlive2\n"
-    ".example.com\tTRUE\t/\tTRUE\tgarbage\tbadexp\tstale\n"
-    ".other.org\tTRUE\t/\tTRUE\t9999999999\tnope\tleak\n",
-    encoding="utf-8", newline="\n")
-
-rec = FetchRecorder()
-install_local(rec)
-c = mod.LocalHeadlessClient(cookie_dir=COOKIES)
-md = c.scrape("https://www.example.com/a")
-check("local-headless: returns markdown, no longer raises NotImplemented", "# Real" in md)
-names_sent = sorted(x["name"] for x in rec.calls[0][1].get("cookies") or [])
-check("local-headless: jar cookies for the host pass through (live + HttpOnly, not expired, not other domain)",
-      names_sent == ["sess", "tok"])
-sent = {x["name"]: x for x in rec.calls[0][1].get("cookies") or []}
-check("local-headless: #HttpOnly_ cookies keep httpOnly, plain ones do not",
-      sent["tok"].get("httpOnly") is True and not sent["sess"].get("httpOnly"))
-check("local-headless: persistent cookies keep their expiry, session cookies are -1",
-      sent["sess"].get("expires") == 9999999999 and sent["tok"].get("expires") == -1)
-check("local-headless: a cookie with a malformed expiry is skipped, not revived as a session cookie",
-      "badexp" not in sent)
+JAR = "# Netscape HTTP Cookie File\n" + "".join(
+    f".{d}\tTRUE\t/\tTRUE\t9999999999\tsess\tmade-up\n"
+    for d in ("example.com", "instagram.com", "x.com", "youtube.com", "reddit.com"))
+OLD_SETTING = SCRATCH / "cookies"
+for folder in (HOME / ".luna" / "cookies", OLD_SETTING):
+    folder.mkdir(parents=True)
+    (folder / "site.txt").write_text(JAR, encoding="utf-8", newline="\n")
+LOGIN_ARGS = {"cookies", "user_data_dir", "storage_state", "real_chrome", "cdp_url", "extra_headers"}
+for env in ({}, {"HARVEST_COOKIE_DIR": str(OLD_SETTING), "HIMMEL_MEDIA_COOKIES": "on"}):
+    for url in ("https://www.example.com/a", "https://www.instagram.com/p/x/", "https://x.com/a/status/1",
+                "https://www.youtube.com/watch?v=x", "https://www.reddit.com/r/a/comments/1/t/"):
+        rec = FetchRecorder()
+        install_local(rec)
+        md = mod.LocalHeadlessClient.from_env(env, 5).scrape(url)
+        kw = rec.calls[0][1]
+        check(f"local-headless: {url} gets no cookie, account or profile from a filled folder (old setting {'set' if env else 'unset'})",
+              "# Real" in md and not LOGIN_ARGS & (set(kw) | set(kw["additional_args"])))
 check("local-headless: headless stealth fetch, bounded timeout",
       rec.calls[0][1].get("headless") is True and 0 < rec.calls[0][1].get("timeout", 0) <= 120000)
-rec.calls.clear()
-c.scrape("https://unrelated.net/")
-check("local-headless: no cookie sent to a host the jar does not cover", not rec.calls[0][1].get("cookies"))
-check("local-headless: missing cookie dir is no constraint",
-      mod.LocalHeadlessClient(cookie_dir=SCRATCH / "nope").scrape("https://example.com/") != "")
 
-MEDIA_JAR = SCRATCH / "media-cookies"
-MEDIA_JAR.mkdir()
-(MEDIA_JAR / "media.txt").write_text(
-    "# Netscape HTTP Cookie File\n"
-    ".instagram.com\tTRUE\t/\tTRUE\t9999999999\tsessionid\tfixture\n"
-    ".x.com\tTRUE\t/\tTRUE\t9999999999\tauth_token\tfixture\n"
-    ".youtube.com\tTRUE\t/\tTRUE\t9999999999\tSID\tfixture\n"
-    ".reddit.com\tTRUE\t/\tTRUE\t9999999999\treddit_session\tfixture\n"
-    ".example.com\tTRUE\t/\tTRUE\t9999999999\tsess\tfixture\n",
-    encoding="utf-8", newline="\n")
-saved_switch = os.environ.pop("HIMMEL_MEDIA_COOKIES", None)
-try:
-    for switch in (None, "on"):
-        if switch:
-            os.environ["HIMMEL_MEDIA_COOKIES"] = switch
-        for url in ("https://www.instagram.com/p/x/", "https://x.com/a/status/1",
-                    "https://www.youtube.com/watch?v=x", "https://www.reddit.com/r/a/comments/1/t/"):
-            rec.calls.clear()
-            mod.LocalHeadlessClient(cookie_dir=MEDIA_JAR).scrape(url)
-            check(f"local-headless: no media cookie sent to {url} (switch={switch})",
-                  not rec.calls[0][1].get("cookies"))
-    rec.calls.clear()
-    mod.LocalHeadlessClient(cookie_dir=MEDIA_JAR).scrape("https://example.com/")
-    check("local-headless: a non-media host keeps its jar cookies",
-          [x["name"] for x in rec.calls[0][1].get("cookies") or []] == ["sess"])
-finally:
-    os.environ.pop("HIMMEL_MEDIA_COOKIES", None)
-    if saved_switch is not None:
-        os.environ["HIMMEL_MEDIA_COOKIES"] = saved_switch
+REPO = TOOL.parents[4]
+STARTS = re.compile(r"\b(?:Stealthy|Dynamic|PlayWright)(?:Fetcher|Session)\b|\bscrapling\.fetchers\b")
+PASSES = re.compile(r"""\b(?:cookies|user_data_dir|storage_state|real_chrome|cdp_url)["']?\s*[=:](?!=)""")
+starters = sorted(
+    f for top in (REPO / "scripts", REPO / "marketplace") for f in top.rglob("*")
+    if f.suffix in (".py", ".mjs", ".js", ".ts", ".sh") and "node_modules" not in f.parts and "tests" not in f.parts
+    and not f.name.startswith(("test-", "test_")) and f.is_file() and STARTS.search(f.read_text(encoding="utf-8", errors="replace")))
+check("the scan finds the files that start Scrapling",
+      {"harvest-clip-body-batch.py", "fetch_url.py", "x-scrapling-media.py", "ig-scrapling-media.py", "yt-scrapling-meta.py"}
+      <= {f.name for f in starters})
+for f in starters:
+    check(f"{f.name}: passes Scrapling no cookies, profile or saved session",
+          not PASSES.search(f.read_text(encoding="utf-8", errors="replace")))
 
 check("reddit is eligible for the cookieless backend chain",
       mod.firecrawl_eligible("https://www.reddit.com/r/a/comments/1/t") and mod.firecrawl_eligible("https://redd.it/abc"))
@@ -329,7 +299,7 @@ for label, r, expect in (("HTTP 403", FetchRecorder(page=FakePage(status=403)), 
                           FetchRecorder(page=FakePage(url="http://nas.internal/admin")), "private host")):
     install_local(r)
     try:
-        mod.LocalHeadlessClient(cookie_dir=COOKIES).scrape("https://example.com/")
+        mod.LocalHeadlessClient().scrape("https://example.com/")
         check(f"local-headless: {label} raises (chain falls through)", False)
     except mod.BackendNotImplemented:
         check(f"local-headless: {label} raises (chain falls through)", False)
@@ -346,7 +316,7 @@ def verdict_for(setup, url):
 
 rec = FetchRecorder()
 install_local(rec)
-mod.LocalHeadlessClient(cookie_dir=COOKIES).scrape("https://example.com/")
+mod.LocalHeadlessClient().scrape("https://example.com/")
 setup = rec.calls[0][1].get("page_setup")
 check("local-headless: service workers are blocked at context creation",
       rec.calls[0][1].get("additional_args") == {"service_workers": "block"})
@@ -463,7 +433,7 @@ if callable(setup):
     def fresh_setup():
         r = FetchRecorder()
         install_local(r)
-        mod.LocalHeadlessClient(cookie_dir=COOKIES).scrape("https://example.com/")
+        mod.LocalHeadlessClient().scrape("https://example.com/")
         return r.calls[0][1]["page_setup"]
 
     setup2 = fresh_setup()
@@ -521,7 +491,7 @@ if callable(setup):
         bad = FetchRecorder(browser=page_cls())
         install_local(bad)
         try:
-            mod.LocalHeadlessClient(cookie_dir=COOKIES).scrape("https://example.com/")
+            mod.LocalHeadlessClient().scrape("https://example.com/")
             check(f"local-headless: {label} -> scrape refuses (guard did not install)", False)
         except RuntimeError as e:
             check(f"local-headless: {label} -> scrape refuses (guard did not install)", "did not install" in str(e))
@@ -532,7 +502,7 @@ if callable(setup):
 
 uninstall_local()
 try:
-    mod.LocalHeadlessClient(cookie_dir=COOKIES).scrape("https://example.com/")
+    mod.LocalHeadlessClient().scrape("https://example.com/")
     check("local-headless: scrapling not installed -> BackendNotImplemented", False)
 except mod.BackendNotImplemented:
     check("local-headless: scrapling not installed -> BackendNotImplemented", True)
@@ -659,7 +629,7 @@ check("process_clip: skip-host list holds on the chain", fk.calls == [])
 
 rec = FetchRecorder()
 install_local(rec)
-real = mod.ScrapeChain([mod.LocalHeadlessClient(cookie_dir=COOKIES)], 5)
+real = mod.ScrapeChain([mod.LocalHeadlessClient()], 5)
 p = make_clip(THIN)
 glyph, msg, _ = mod.process_clip(p, False, real, mod.UrlRules())
 check("process_clip: local-headless serves a thin clip", glyph == "v" and "harvest_skill: local-headless" in p.read_text())
@@ -670,6 +640,57 @@ for label, src in (("private host", "http://wiki.corp.internal/x"), ("skip-host"
 rec.calls.clear()
 mod.process_clip(make_clip(THIN), False, real, mod.UrlRules(deny=[("example.com/**", mod._glob_to_regex(mod._norm_target("example.com/**", True)[0]))]))
 check("process_clip: .harvest-deny never reaches local-headless", rec.calls == [])
+uninstall_local()
+
+
+
+
+class PaidBackend:
+    name = "firecrawl"
+
+    def __init__(self):
+        self.remaining = 5
+        self.calls = []
+
+    def scrape(self, url):
+        self.calls.append(url)
+        return f"# Real\n\n{PAGE_TEXT}\n"
+
+
+def text_page(text, **kw):
+    r = FetchRecorder(page=FakePage(**kw))
+    r.to_markdown = lambda _page: text
+    return r
+
+
+LONG = f"# How to\n\nPlease sign in to your router first. {PAGE_TEXT * 6}\n"
+for label, r, wants in (
+        ("HTTP 401", text_page(LONG, status=401), True),
+        ("a redirect to a login address", text_page(LONG, url="https://example.com/users/sign_in?next=/post"), True),
+        ("a redirect to another login host", text_page(LONG, url="https://accounts.example.org/login.php"), True),
+        ("a short text that asks to log in", text_page("# Members\n\nPlease log in to continue.\n"), True),
+        ("control: a long article that mentions signing in", text_page(LONG), False),
+        ("control: a redirect to an article about signing in", text_page(LONG, url="https://example.com/how-to-sign-in"), False)):
+    install_local(r)
+    paid = PaidBackend()
+    chain = mod.ScrapeChain([mod.LocalHeadlessClient(), paid], 5)
+    p = make_clip(THIN)
+    glyph, msg, _ = mod.process_clip(p, False, chain, mod.UrlRules())
+    t = p.read_text(encoding="utf-8")
+    if not wants:
+        check(f"login: {label} is harvested", glyph == "v" and "harvest_status: ok" in t)
+        continue
+    check(f"login: {label} says so and is no fault",
+          glyph == "o" and "needs a login, not read" in msg and "harvest_status: needs_login" in t
+          and "harvested_at" not in t and "harvest_defer" not in t and t.endswith("---\nshort.\n"))
+    check(f"login: {label} asks no other backend", paid.calls == [])
+    r.calls.clear()
+    glyph, msg, _ = mod.process_clip(p, False, chain, mod.UrlRules())
+    check(f"login: {label} is not fetched again", glyph == "o" and "needs a login" in msg and r.calls == [])
+p.write_text(t.replace("harvest_status: needs_login\n", ""), encoding="utf-8", newline="\n")
+install_local(FetchRecorder())
+check("login: with the status line taken out the note is fetched again",
+      mod.process_clip(p, False, mod.ScrapeChain([mod.LocalHeadlessClient()], 5), mod.UrlRules())[0] == "v")
 uninstall_local()
 
 
@@ -691,7 +712,7 @@ def clip_text(path):
 
 install_local(FetchRecorder(page=FakePage(url="https://loop.example.net/admin")))
 try:
-    mod.LocalHeadlessClient(cookie_dir=COOKIES).scrape("https://example.com/")
+    mod.LocalHeadlessClient().scrape("https://example.com/")
     check("local-headless: a page that landed on a name resolving privately is refused", False)
 except Exception as e:
     check("local-headless: a page that landed on a name resolving privately is refused",
@@ -701,7 +722,7 @@ PRIV_SRC = "https://loop.example.net/post"
 DAYS = [f"2026-10-0{d}" for d in range(1, 7)]
 nav = NavRecorder()
 install_local(nav)
-local_chain = mod.ScrapeChain([mod.LocalHeadlessClient(cookie_dir=COOKIES)], 50)
+local_chain = mod.ScrapeChain([mod.LocalHeadlessClient()], 50)
 p = make_clip(f"---\ntype: article\nsource: {PRIV_SRC}\n---\nshort.\n")
 runs = []
 for day in DAYS[:5]:
@@ -722,7 +743,7 @@ check("the denied clip's body is untouched", t.endswith("---\nshort.\n"))
 RESOLVES["flaky.example.net"] = OSError("resolver down")
 nav = NavRecorder()
 install_local(nav)
-local_chain = mod.ScrapeChain([mod.LocalHeadlessClient(cookie_dir=COOKIES)], 50)
+local_chain = mod.ScrapeChain([mod.LocalHeadlessClient()], 50)
 p = make_clip("---\ntype: article\nsource: https://flaky.example.net/post\n---\nshort.\n")
 mod.TODAY = DAYS[0]
 g1, m1, _ = mod.process_clip(p, False, local_chain, mod.UrlRules())
@@ -773,7 +794,7 @@ reset()
 stub_urlopen([json.dumps({"success": True, "data": {"markdown": "# leaked\n\nbody"}})])
 nav = NavRecorder()
 install_local(nav)
-full = mod.ScrapeChain([mod.LocalHeadlessClient(cookie_dir=COOKIES), mod.FirecrawlClient("k", budget=5)], 5)
+full = mod.ScrapeChain([mod.LocalHeadlessClient(), mod.FirecrawlClient("k", budget=5)], 5)
 try:
     full.scrape(PRIV_SRC)
     err = None
@@ -1312,7 +1333,7 @@ rec = FetchRecorder()
 rec.to_markdown = lambda page: ARTICLE + "\n" + TAIL
 install_local(rec)
 p = make_clip(THIN)
-mod.process_clip(p, False, mod.ScrapeChain([mod.LocalHeadlessClient(cookie_dir=COOKIES)], 5), mod.UrlRules())
+mod.process_clip(p, False, mod.ScrapeChain([mod.LocalHeadlessClient()], 5), mod.UrlRules())
 check("render data: the local headless route stores the text only", clip_text(p).endswith(stored(ARTICLE)))
 uninstall_local()
 
