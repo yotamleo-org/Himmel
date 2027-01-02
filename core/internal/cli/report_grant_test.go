@@ -77,3 +77,21 @@ func TestReportFaultAndTheGrant(t *testing.T) {
 		}
 	}
 }
+
+func TestReportHandsAGoOnlyCheckBack(t *testing.T) {
+	tr := newTrial(t, map[string]string{"quiet": "exit 0\n", "refuse": "echo no >&2\nexit 2\n"})
+	recorded(tr)
+	a := tr.run("PostToolUse", tr.index("PostToolUse", check("quiet"), check("refuse", `,"go_only":true`)))
+	tr.want("a check that has no Go answer", a, ExitHandedBack)
+	if a.out != "" || a.err != "" {
+		t.Errorf("it said %q and %q", a.out, a.err)
+	}
+}
+
+func TestReportACheckThatSpeaksOnceNeedsGoOnly(t *testing.T) {
+	const once = "peer-taint-mark"
+	tr := newTrial(t, map[string]string{once: "exit 0\n"})
+	recorded(tr)
+	tr.want("without the mark", tr.run("PostToolUse", tr.index("PostToolUse", check(once))), ExitFault)
+	tr.want("with the mark", tr.run("PostToolUse", tr.index("PostToolUse", check(once, `,"go_only":true`))), ExitHandedBack)
+}

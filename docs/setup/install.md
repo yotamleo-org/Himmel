@@ -2,17 +2,18 @@
 
 Audience: newcomer.
 
-**The task:** protect one git project with himmel, so that a Claude Code
-session's edit tools refuse to change files in your project's own checkout, on
-any branch, and the work moves to a worktree instead. A shell command that
+**The task:** protect one git project with himmel, so that your agent's
+edit tools refuse to change files in your project's own checkout, on
+any branch, and the work moves to a worktree instead.
+[Which agents are checked](#which-agents-are-checked-in-your-project) says what
+each agent gets. A shell command that
 writes a file is a separate door; [Verify](#verify) says what stays open.
 Five steps get you there: preview, install, persist, verify, undo. Read the
 choices, the adapting notes and the recovery path once the first install
 works.
 
-himmel is a control plane for coding agents, running on
-[Claude Code](https://claude.com/claude-code) today: hooks,
-git gates and guardrails that enforce a PR-gated workflow at the tool-call layer
+himmel is a control plane for coding agents, for Claude Code, Codex, Gemini and
+Grok in T3 Code: hooks, git gates and guardrails that enforce a PR-gated workflow at the tool-call layer
 instead of asking the model to remember prose, plus handover files that carry
 context across sessions.
 
@@ -280,14 +281,14 @@ your list lacks is refused (`list core-missing <pattern>`); copy the missing lin
 back from the core file. A list deleted from the default branch refuses every
 merge, including the one that brings it back: restore your last full list from
 git history, so your own lines come back too, add any core line it lacks, and
-land that commit outside Claude, in your Git host's web UI or with a raw `gh pr merge`.
+land that commit outside your agent, in your Git host's web UI or with a raw `gh pr merge`.
 
-Inside a Claude session, a PR touching a listed path does not merge: read the
-change, then merge it in your Git host's web UI or with a raw `gh pr merge` in
-your own terminal, which bypass `merge-on-green.sh`.
+An agent that has the merge check cannot merge a PR that touches a listed path. You
+read such a change and merge it yourself, in your Git host's web UI or with
+`gh pr merge` in your own terminal.
 
-These checks run only inside Claude sessions (the hooks) and in himmel's merge
-script (`merge-on-green.sh`) wherever it is run.
+These checks run only in the sessions of Claude Code, and of Codex once you
+approved them, and in himmel's merge script (`merge-on-green.sh`) wherever it is run.
 A merge made another way, in your Git host's web UI or with a raw
 `gh pr merge`, bypasses them and is not checked. To enforce the list on the
 Git host too, turn on the optional branch rules (CODEOWNERS and a required review
