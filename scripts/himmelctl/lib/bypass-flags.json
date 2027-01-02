@@ -26,14 +26,6 @@
       "remedy": "BUSY_LOOP_BYPASS=1 claude   # set in the launching shell; a per-call prefix does not reach the hook"
     },
     {
-      "name": "BUS_STORE_GUARD_OK",
-      "hooks": [
-        "scripts/hooks/guard-bus-store.sh"
-      ],
-      "bypasses": "Lets a session's Bash/Write/Edit reach the himmel-bus store, call bus register|bind|rebind, or set HIMMEL_BUS_* (a speed bump, not a fence).",
-      "remedy": "BUS_STORE_GUARD_OK=1 claude   # set in the launching shell; a per-call prefix does not reach the hook"
-    },
-    {
       "name": "BWIMC_ENGINE",
       "hooks": [
         "scripts/hooks/block-write-into-main-checkout.sh"
@@ -164,14 +156,6 @@
       ],
       "bypasses": "Lets Edit/Write and commits land on the main branch of a repo.",
       "remedy": "EDIT_ON_MAIN_OK=1 claude   # set in the launching shell; a per-call prefix does not reach the hook"
-    },
-    {
-      "name": "ENV_PREFIX_GUARD_OK",
-      "hooks": [
-        "scripts/hooks/block-chokepoint-env-prefix.sh"
-      ],
-      "bypasses": "Skips the \"block chokepoint env prefix\" guard (scripts/hooks/block-chokepoint-env-prefix.sh).",
-      "remedy": "ENV_PREFIX_GUARD_OK=1 claude   # set in the launching shell; a per-call prefix does not reach the hook"
     },
     {
       "name": "FIND_ROOTWALK_OK",
@@ -385,10 +369,9 @@
     {
       "name": "MILESTONE_MESSAGE_OK",
       "hooks": [
-        "scripts/hooks/guard-worker-milestone-message.sh",
-        "marketplace/plugins/himmel-bus/bin/bus"
+        "scripts/hooks/guard-worker-milestone-message.sh"
       ],
-      "bypasses": "Skips the worker milestone-message refusal (scripts/hooks/guard-worker-milestone-message.sh and the bus send check in marketplace/plugins/himmel-bus/bin/bus).",
+      "bypasses": "Skips the worker milestone-message refusal (scripts/hooks/guard-worker-milestone-message.sh).",
       "remedy": "MILESTONE_MESSAGE_OK=1 claude   # set in the launching shell; a per-call prefix does not reach the hook"
     },
     {
@@ -441,22 +424,6 @@
       "remedy": "PUSH_FOREIGN_REF_OK=1 git push ...   # a per-call prefix reaches the pre-push hook"
     },
     {
-      "name": "QMD_UNBOUNDED_OK",
-      "hooks": [
-        "scripts/hooks/block-bare-qmd-query.sh"
-      ],
-      "bypasses": "Skips the \"block bare qmd query\" guard (scripts/hooks/block-bare-qmd-query.sh).",
-      "remedy": "QMD_UNBOUNDED_OK=1 claude   # set in the launching shell; a per-call prefix does not reach the hook"
-    },
-    {
-      "name": "QUIET_RUN_BYPASS",
-      "hooks": [
-        "scripts/hooks/require-quiet-run.sh"
-      ],
-      "bypasses": "Lets a bare repo test-suite run through instead of requiring scripts/quiet-run.sh.",
-      "remedy": "QUIET_RUN_BYPASS=1 claude   # set in the launching shell; a per-call prefix does not reach the hook"
-    },
-    {
       "name": "READ_SECRETS_OK",
       "hooks": [
         "scripts/hooks/block-read-secrets.sh",
@@ -464,14 +431,6 @@
       ],
       "bypasses": "Lets the agent read files the secret-read guard protects (.env and similar).",
       "remedy": "READ_SECRETS_OK=1 claude   # set in the launching shell; a per-call prefix does not reach the hook"
-    },
-    {
-      "name": "ROGUE_SCHEDULE_OK",
-      "hooks": [
-        "scripts/hooks/block-rogue-claude-schedule.sh"
-      ],
-      "bypasses": "Skips the \"block rogue claude schedule\" guard (scripts/hooks/block-rogue-claude-schedule.sh).",
-      "remedy": "ROGUE_SCHEDULE_OK=1 claude   # set in the launching shell; a per-call prefix does not reach the hook"
     },
     {
       "name": "SKIP_CR",

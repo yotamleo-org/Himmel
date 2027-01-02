@@ -56,7 +56,7 @@ printf '%s\n' "'$w/claude' '$w/hook.sh'; :" > "$w/chain.sh"
 launch() {
     local n=0 rc
     jq -cn --arg m '> **Maintainer:** hook-edit — guard rules
-> RETASK (maintainer): himmel-bus carries halt or narrow only; anything wider arrives as a message in this T3 thread
+> RETASK (maintainer): every new instruction, a halt or a wider scope included, arrives as a message in this T3 thread
 > **Signed work:** O-v1-0001 WIDGET-1' '{tool_name: "mcp__t3-code__t3_thread_launch", session_id: "S-chief",
         tool_input: {modelSelection: {instanceId: "claudeAgent_maintainer-hooks", model: "m"}, workspaceStrategy: {type: "worktree"}, message: $m}}' > "$w/in"
     rm -f "$w/rc"

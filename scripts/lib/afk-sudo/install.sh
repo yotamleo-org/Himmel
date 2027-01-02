@@ -121,6 +121,13 @@ print(" ".join(added))
         echo "Added the new keys to $cfg (existing values untouched): $added"
     fi
 }
+done_line() {
+    if "$PYTHON" -I -c 'import json, sys; sys.exit(0 if json.load(open(sys.argv[1], encoding="utf-8")).get("enabled") is True else 1)' "$2"; then
+        echo "installed for $1; already enabled"
+    else
+        echo "installed for $1; still disabled. Enable: $(enable_cmd "$2") (enabled, operator_id, classes)"
+    fi
+}
 install_notice_env() {
     local src=$1 f=$2
     [ -e "$f" ] && return 0
@@ -266,4 +273,4 @@ install_notice_env "$src" "$NOTICE_ENV" || die "cannot create $NOTICE_ENV"
 printf '%s ALL=(root) NOPASSWD: %s\n' "$user" "$LIBEXEC/afk-sudo" > "$tmp" || die "cannot write the sudoers rule"
 visudo -cf "$tmp" >/dev/null || die "visudo rejected the sudoers rule"
 install -o root -g "$ROOT_GROUP" -m 0440 "$tmp" "$SUDOERS" || die "cannot install the sudoers rule"
-echo "installed for $user; still disabled. Enable: $(enable_cmd) (enabled, operator_id, classes)"
+done_line "$user" "$CONFIG"

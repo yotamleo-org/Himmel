@@ -12,7 +12,7 @@ const REG = JSON.parse(readFileSync(join(ROOT, 'scripts', 'lanes', 'plugin-profi
 const MP = JSON.parse(readFileSync(join(ROOT, 'marketplace', '.claude-plugin', 'marketplace.json'), 'utf8'));
 const PLUGIN = join(ROOT, 'marketplace', 'plugins', 'humanizer');
 const ID = 'humanizer@himmel';
-const PIN = 'a32f24407364c74c812b43c15926d638bee1e072';
+const PIN = '4440bf266fc1958ed52729e830c0c9139f6dbfc3';
 
 test('humanizer@himmel is enabled in no base, floor or profile list', () => {
   assert.ok(!REG.base.includes(ID), 'base would put it in every worker');

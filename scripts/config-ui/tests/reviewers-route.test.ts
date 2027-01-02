@@ -57,7 +57,7 @@ test("reviewers: an absent file is state absent; the route is token-gated and re
 
 test("reviewers-move-to-tool-health-as-source-text", async () => {
   const { renderToolHealth } = await import("../public/tool-health.js");
-  const tab = (reviewers: any) => renderToolHealth({ data: { state: "absent", selected: { days: 7 } }, reviewers }, "t", { tab: "reviewers" }) as string;
+  const tab = (reviewers: any) => renderToolHealth({ data: { state: "absent", selected: { days: 7 } }, reviewers }, { tab: "reviewers" }) as string;
   const R = { state: "ok", text: "# Review sample\n\nCaught 8 of 10 planted cases.\n", writtenAt: "2026-10-26T03:00:00Z" };
   const html = tab(R);
   expect(html).toContain("Caught 8 of 10 planted cases.");
@@ -128,7 +128,7 @@ function bootReport(extra: Record<string, string>) {
 const reportEnv = (l: ReturnType<typeof ledgers>, over: Record<string, string> = {}) => ({ HIMMEL_EVAL_RUNS_LEDGER: l.runs, HIMMEL_EVAL_CHANGES_LEDGER: l.changes, CR_LEDGER: l.cr, ...over });
 const tabOf = async (reviewers: any) => {
   const { renderToolHealth } = await import("../public/tool-health.js");
-  return renderToolHealth({ data: { state: "absent", selected: { days: 7 } }, reviewers }, "t", { tab: "reviewers" }) as string;
+  return renderToolHealth({ data: { state: "absent", selected: { days: 7 } }, reviewers }, { tab: "reviewers" }) as string;
 };
 
 test("ledger_present_page_missing: with no page file the route serves the typed report from the ledgers", async () => {
