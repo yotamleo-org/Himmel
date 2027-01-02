@@ -42,10 +42,10 @@ function rulesThere({ name, branch }) {
   const ours = gh(['api', `repos/${name}/rulesets`]).find((r) => r.name === NAME);
   return {
     offered: true,
-    required: [
+    required: [...new Set([
       ...rules.filter((r) => r.type === 'required_status_checks').flatMap((r) => r.parameters.required_status_checks.map((c) => c.context)),
       ...(classic && classic.required_status_checks ? classic.required_status_checks.contexts || [] : []),
-    ],
+    ])],
     ours: ours ? ours.id : null,
   };
 }

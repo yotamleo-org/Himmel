@@ -23,7 +23,7 @@ case "$*" in
   *"/rules/branches/main")
     [ ! -f "$at/free" ] || { echo "gh: Upgrade to GitHub Pro or make this repository public to enable this feature. (HTTP 403)" >&2; exit 1; }
     jq -c '[.[].rules[]]' "$at/rulesets" ;;
-  *"/branches/main") echo '{"protection":{"enabled":false,"required_status_checks":{"contexts":[]}}}' ;;
+  *"/branches/main") echo '{"protection":{"enabled":false,"required_status_checks":{"contexts":'"$(jq -c '[.[].rules[] | select(.type == "required_status_checks").parameters.required_status_checks[].context]' "$at/rulesets")"'}}}' ;;
   *"-X POST"*"/rulesets"*) jq -c --slurpfile old "$at/rulesets" '$old[0] + [. + {id: 7}]' > "$at/new" && mv "$at/new" "$at/rulesets"; echo '{}' ;;
   *"-X DELETE"*"/rulesets/7") jq -c 'map(select(.id != 7))' "$at/rulesets" > "$at/new" && mv "$at/new" "$at/rulesets" ;;
   *"/rulesets") cat "$at/rulesets" ;;
@@ -63,7 +63,7 @@ if [ "$(rules)" = 0 ]; then ok "a no changes nothing"; else bad "a no set the ru
 in_terminal y set
 if jq -e '.[0] | .enforcement == "active" and (.conditions.ref_name.include == ["refs/heads/main"]) and ([.rules[].type] == ["pull_request", "required_status_checks"]) and (.rules[1].parameters.required_status_checks == [{"context": "tests", "integration_id": 15368}])' "$work/github/rulesets" >/dev/null; then ok "a yes sets the rule for exactly that check"; else bad "the rule after a yes"; fi
 rule
-says "then it says that GitHub refuses" "GitHub refuses a change to main while one of these is red: tests"
+if [ "$(head -n 1 "$work/out")" = "GitHub refuses a change to main while one of these is red: tests" ]; then ok "then it says that GitHub refuses, and names each check once"; else bad "what it says after the yes"; fi
 in_terminal y set
 if [ "$(rules)" = 1 ]; then ok "a second time sets no second rule"; else bad "a second rule"; fi
 if rule remove; then bad "without a terminal the rule is removed"; else ok "without a terminal it is not removed"; fi
