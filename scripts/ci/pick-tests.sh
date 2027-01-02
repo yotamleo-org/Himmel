@@ -165,16 +165,22 @@ if [ -n "${PICK_WIDE:-}" ]; then
     picked=$picked${picked:+${scans:+$'\n'}}$scans
 fi
 [ -n "$picked" ] || exit 0
-starts=$(git -c core.quotePath=false grep --full-name --no-color -E '^exec bash "[$]\(dirname "[$]0"\)/test-[^"/]+\.sh" --part [a-z]$' ${PICK_TREE:+"$PICK_TREE"} -- ':/*test-*.sh' || [ "$?" -eq 1 ]) || exit 2
+starts=$(git -c core.quotePath=false grep --full-name --no-color -E '^[^#]*(bash|exec|source|\.) .*/test-[^"/ ]+\.sh' ${PICK_TREE:+"$PICK_TREE"} -- ':/*test-*.sh' || [ "$?" -eq 1 ]) || exit 2
 parts=$(PICKED=$picked awk -v tree="${PICK_TREE:-}" '
     BEGIN { many = split(ENVIRON["PICKED"], line, "\n"); for (i = 1; i <= many; i++) { split(line[i], f, "\t"); there[f[1]] } }
     $0 == "" { next }
     {
         if (tree != "") $0 = substr($0, length(tree) + 2)
-        part = whole = substr($0, 1, index($0, ":") - 1)
-        sub(/[^\/]*$/, "", whole); sub(/^.*"\)\//, ""); sub(/".*/, "")
-        whole = whole $0
-        if (whole in there && !(part in there)) print part "\ta part of " whole
+        part = whole = substr($0, 1, index($0, ":") - 1); $0 = substr($0, length(part) + 2)
+        match($0, /\/test-[^"\/ ]+\.sh/)
+        sub(/[^\/]*$/, "", whole); whole = whole substr($0, RSTART + 1, RLENGTH - 4)
+        if (index(part, whole "-") == 1 || (whole ~ /-[a-z]$/ && index(part, substr(whole, 1, length(whole) - 1)) == 1 && part ~ /-[a-z]\.sh$/)) { file[++n] = part; of[n] = whole ".sh" }
+    }
+    END {
+        do {
+            more = 0
+            for (i = 1; i <= n; i++) if (of[i] in there && !(file[i] in there)) { there[file[i]]; more = 1; print file[i] "\ta part of " of[i] }
+        } while (more)
     }
 ' <<< "$starts") || exit 2
 picked=$picked${parts:+$'\n'}$parts
