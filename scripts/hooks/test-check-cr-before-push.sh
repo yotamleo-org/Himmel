@@ -46,9 +46,6 @@ pass() { echo "  PASS: $1"; PASS=$((PASS+1)); }
 fail() { echo "  FAIL: $1"; if [ $# -ge 2 ]; then printf '    %s\n' "$2"; fi; FAIL=$((FAIL+1)); }
 
 TMP_ROOT=$(fixture_mktemp_dir) || exit 1
-if command -v cygpath >/dev/null 2>&1; then
-    TMP_ROOT=$(cygpath -m "$TMP_ROOT")
-fi
 SLUG="dpz$$"
 REPO="$TMP_ROOT/repo"
 mkdir -p "$REPO" || exit 1

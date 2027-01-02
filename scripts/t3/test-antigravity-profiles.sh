@@ -587,35 +587,18 @@ smoke_ready() {
     bash "$GEN" --apply --profile design >/dev/null 2>&1
     smoke_hooks "$T/adp-deny/antigravity-hook-adapter.sh"
     jq -n '{providerInstances:{antigravity_design:{driver:"antigravity",enabled:true}}}' > "$T3CODE_HOME/userdata/settings.json"
-    mkdir -p "$HOME/.himmel"
-    jq -n '{t3:{instance_narrow:["antigravity_design"]}}' > "$HOME/.himmel/config.json"
 }
 smoke() { SOUT="$(env T3_AP_ADAPTER="${SMOKE_ADAPTER:-}" bash "$GEN" --smoke --profile design 2>&1)"; SRC=$?; }
 
 smoke_ready
 smoke
 expect_eq "25 smoke on a ready profile exits 0" "$SRC" 0
-expect_eq "25 smoke prints six PASS lines" "$(grep -c '^PASS ' <<<"$SOUT")" 6
+expect_eq "25 smoke prints five PASS lines" "$(grep -c '^PASS ' <<<"$SOUT")" 5
 expect_eq "25 smoke prints no FAIL line" "$(grep -c '^FAIL ' <<<"$SOUT")" 0
 expect_eq "25 smoke prints four INFO cli lines, never FAIL" "$(grep -c '^INFO cli ' <<<"$SOUT")" 4
 expect_eq "25 check still passes after smoke" "$(bash "$GEN" --check --profile design >/dev/null 2>&1; echo $?)" 0
 
-smoke_ready
-rm -f "$HOME/.himmel/config.json"
-smoke
-expect_eq "26 smoke without an allowlist exits 1" "$SRC" 1
-expect_ok "26 the FAIL names the allowlist" grep -q '^FAIL allowlist: antigravity_design is not in .t3.instance_narrow' <<<"$SOUT"
-expect_eq "26 the other five links still PASS" "$(grep -c '^PASS ' <<<"$SOUT")" 5
-
-smoke_ready
-jq -n '{t3:{instance_narrow:"antigravity_design"}}' > "$HOME/.himmel/config.json"
-smoke
-expect_ok "27 an allowlist that is a string, not an array, FAILs allowlist" grep -q '^FAIL allowlist: ' <<<"$SOUT"
-
-smoke_ready
-jq -n '{t3:{instance_allowlist:["antigravity_design"]}}' > "$HOME/.himmel/config.json"
-smoke
-expect_ok "27 control: the dead .t3.instance_allowlist key alone FAILs allowlist" grep -q '^FAIL allowlist: ' <<<"$SOUT"
+expect_ok "26 smoke ran without the optional .t3.instance_narrow list" test ! -e "$HOME/.himmel/config.json"
 
 smoke_ready
 rm -f "$T3CODE_HOME/userdata/settings.json"
@@ -764,8 +747,6 @@ mk_bare_tok
 mcp_env bash "$GEN" --apply --profile design >/dev/null 2>&1
 smoke_hooks "$T/adp-deny/antigravity-hook-adapter.sh"
 jq -n '{providerInstances:{antigravity_design:{driver:"antigravity",enabled:true}}}' > "$T3CODE_HOME/userdata/settings.json"
-mkdir -p "$HOME/.himmel"
-jq -n '{t3:{instance_narrow:["antigravity_design"]}}' > "$HOME/.himmel/config.json"
 SOUT="$(mcp_env T3_AP_ADAPTER="$T/adp-deny/antigravity-hook-adapter.sh" bash "$GEN" --smoke --profile design 2>&1)"; SRC=$?
 expect_eq "38 smoke with registry MCP servers exits 0" "$SRC" 0
 expect_ok "38 smoke counts the two MCP servers" grep -q '^PASS mcp: 2 MCP servers reachable' <<<"$SOUT"
@@ -785,8 +766,6 @@ mk_bare_tok
 env T3_AP_REGISTRY="$T/registry-opt.json" T3_AP_PLUGIN_PROFILES="$T/plugin-profiles-opt.json" bash "$GEN" --apply --profile design >/dev/null 2>&1
 smoke_hooks "$T/adp-deny/antigravity-hook-adapter.sh"
 jq -n '{providerInstances:{antigravity_design:{driver:"antigravity",enabled:true}}}' > "$T3CODE_HOME/userdata/settings.json"
-mkdir -p "$HOME/.himmel"
-jq -n '{t3:{instance_narrow:["antigravity_design"]}}' > "$HOME/.himmel/config.json"
 SOUT="$(env T3_AP_REGISTRY="$T/registry-opt.json" T3_AP_PLUGIN_PROFILES="$T/plugin-profiles-opt.json" T3_AP_ADAPTER="$T/adp-deny/antigravity-hook-adapter.sh" bash "$GEN" --smoke --profile design 2>&1)"; SRC=$?
 expect_eq "38 an optional MCP server missing from PATH does not fail smoke" "$SRC" 0
 expect_ok "38 the required server still counts as reachable" grep -q '^PASS mcp: 1 MCP servers reachable' <<<"$SOUT"
@@ -798,13 +777,18 @@ mk_bare_tok
 env T3_AP_REGISTRY="$T/registry-opt.json" T3_AP_PLUGIN_PROFILES="$T/plugin-profiles-opt2.json" bash "$GEN" --apply --profile design >/dev/null 2>&1
 smoke_hooks "$T/adp-deny/antigravity-hook-adapter.sh"
 jq -n '{providerInstances:{antigravity_design:{driver:"antigravity",enabled:true}}}' > "$T3CODE_HOME/userdata/settings.json"
-jq -n '{t3:{instance_narrow:["antigravity_design"]}}' > "$HOME/.himmel/config.json"
 SOUT="$(env T3_AP_REGISTRY="$T/registry-opt.json" T3_AP_PLUGIN_PROFILES="$T/plugin-profiles-opt2.json" T3_AP_ADAPTER="$T/adp-deny/antigravity-hook-adapter.sh" bash "$GEN" --smoke --profile design 2>&1)"; SRC=$?
 expect_eq "38 an optional MCP server with no command or URL still fails smoke" "$SRC" 1
 expect_ok "38 the FAIL names the malformed optional server" grep -q '^FAIL mcp: not reachable: playwright(no command or url)' <<<"$SOUT"
 jq '.profiles.design.mcpServers = {"team ctx":{command:"sh"}}' "$REG_ORIG" > "$T/registry-badname.json"
 env T3_AP_REGISTRY="$T/registry-badname.json" bash "$GEN" --dry-run --profile design >/dev/null 2>&1; rc=$?
 expect_eq "38 an MCP server name with a space exits 2" "$rc" 2
+for key in mcpServers optionalMcpServers catalogMcpServers; do
+    jq --arg k "$key" '.profiles.design[$k] = (if $k == "mcpServers" then {my_srv:{command:"sh"}} else ["my_srv"] end)' "$REG_ORIG" > "$T/registry-underscore.json"
+    err="$(env T3_AP_REGISTRY="$T/registry-underscore.json" bash "$GEN" --dry-run --profile design 2>&1)"; rc=$?
+    expect_eq "38 a name with an underscore in $key, which the hook adapter refuses at each call, exits 2" "$rc" 2
+    expect_ok "38 the message for $key names the allowed letters" grep -q 'every name made of letters, digits, . -;' <<<"$err"
+done
 
 fresh
 mcp_env bash "$GEN" --apply --profile design >/dev/null 2>&1

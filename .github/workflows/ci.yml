@@ -907,8 +907,7 @@ jobs:
           pids+=("$!")
           for pid in "${pids[@]}"; do wait "$pid" || rc=1; done
           exit "$rc"
-      # The skill/command size cap (skill-lint) and the oxlint
-      # complexity ratchet + bug-class hardening gates (and the test-honesty
+      # The skill/command size cap (skill-lint), oxlint (and the test-honesty
       # ratchet over the tests) ran only on a committer's
       # machine, so a commit with hooks skipped landed unchecked. A PR runs them
       # on its CHANGED files in pr.yml; this is the full tree. OXLINT_FAIL_CLOSED=1
@@ -923,7 +922,8 @@ jobs:
           OXLINT_FAIL_CLOSED: '1'
         run: |
           rc=0
-          for lint in lint/skill-lint hooks/check-oxlint-complexity hooks/check-oxlint-hardening lint/check-test-honesty; do bash "scripts/$lint.sh" || rc=1; done
+          for lint in skill-lint check-test-honesty; do bash "scripts/lint/$lint.sh" || rc=1; done
+          node scripts/lint/check-oxlint.mjs --all || rc=1
           exit "$rc"
       # Advisory, never gating. Names the docs pages the change touches
       # and the remark rows the judge's docs-reviewer run applies to them, and checks
@@ -960,9 +960,6 @@ jobs:
             dir: plugins/himmel-gh
           - pkg: himmel-jira
             dir: plugins/himmel-jira
-          - pkg: himmel-bus
-            dir: marketplace/plugins/himmel-bus
-            node: '26.15.1'
           - pkg: luna-mcp
             dir: marketplace/plugins/luna-mcp
             node: '26.15.1'
@@ -981,19 +978,14 @@ jobs:
         run: npm ci --ignore-scripts
         working-directory: ${{ matrix.dir || format('scripts/{0}', matrix.pkg) }}
       - name: JS suite report dir
-        if: ${{ matrix.pkg != 'himmel-bus' && !(needs.plan.result == 'success' && needs.plan.outputs.run_node_suites == 'false') }}
+        if: ${{ !(needs.plan.result == 'success' && needs.plan.outputs.run_node_suites == 'false') }}
         run: mkdir -p "$RUNNER_TEMP/js-suite-report"
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         if: ${{ (matrix.pkg == 'jira' || matrix.pkg == 'jira-node22-floor') && !(needs.plan.result == 'success' && needs.plan.outputs.run_node_suites == 'false') }}
         with:
           bun-version-file: .bun-version
-      - if: ${{ matrix.pkg != 'himmel-bus' && matrix.pkg != 'luna-mcp' && !(needs.plan.result == 'success' && needs.plan.outputs.run_node_suites == 'false') }}
+      - if: ${{ matrix.pkg != 'luna-mcp' && !(needs.plan.result == 'success' && needs.plan.outputs.run_node_suites == 'false') }}
         run: bash "$GITHUB_WORKSPACE/scripts/ci/live-witness.sh" run --label node-suites/${{ matrix.pkg }} -- npm test -- --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/js-suite-report/vitest.json"
-        working-directory: ${{ matrix.dir || format('scripts/{0}', matrix.pkg) }}
-      - if: ${{ matrix.pkg == 'himmel-bus' && !(needs.plan.result == 'success' && needs.plan.outputs.run_node_suites == 'false') }}
-        run: bash "$GITHUB_WORKSPACE/scripts/ci/live-witness.sh" run --label node-suites/${{ matrix.pkg }} -- npm test
-        env:
-          NODE_OPTIONS: --test-reporter=${{ github.workspace }}/scripts/ci/node-suite-reporter.mjs --test-reporter-destination=${{ runner.temp }}/node-himmel-bus.jsonl --test-reporter=spec --test-reporter-destination=stdout
         working-directory: ${{ matrix.dir || format('scripts/{0}', matrix.pkg) }}
       - name: Pinned gitleaks for luna-mcp
         if: ${{ matrix.pkg == 'luna-mcp' && !(needs.plan.result == 'success' && needs.plan.outputs.run_node_suites == 'false') }}
@@ -1023,14 +1015,11 @@ jobs:
       - if: ${{ !cancelled() && matrix.pkg == 'jira' && !(needs.plan.result == 'success' && needs.plan.outputs.run_node_suites == 'false') }}
         run: bash "$GITHUB_WORKSPACE/scripts/ci/live-witness.sh" run --label node-suites/readiness-adapter -- bash scripts/handover/chief-kit/readiness-adapter-suite.sh --test-reporter-destination="$RUNNER_TEMP/js-suite-report/node-readiness-adapter.jsonl"
       - name: JS suite manifest
-        if: ${{ !cancelled() && matrix.pkg != 'himmel-bus' && matrix.pkg != 'luna-mcp' && !(needs.plan.result == 'success' && needs.plan.outputs.run_node_suites == 'false') }}
+        if: ${{ !cancelled() && matrix.pkg != 'luna-mcp' && !(needs.plan.result == 'success' && needs.plan.outputs.run_node_suites == 'false') }}
         run: node scripts/ci/js-suite-manifest.mjs --out js-suite-manifest/manifest-js-node-suites-${{ matrix.pkg }}.txt --report vitest "$RUNNER_TEMP/js-suite-report/vitest.json" .${{ matrix.pkg == 'jira' && ' --report node "$RUNNER_TEMP/js-suite-report/node-readiness-adapter.jsonl" .' || '' }} || echo "::warning title=js-suite-manifest::the writer failed, so these suites go local"
       - name: JS suite manifest (luna-mcp)
         if: ${{ !cancelled() && matrix.pkg == 'luna-mcp' && !(needs.plan.result == 'success' && needs.plan.outputs.run_node_suites == 'false') }}
         run: node scripts/ci/js-suite-manifest.mjs --out js-suite-manifest/manifest-js-node-suites-luna-mcp.txt --report node "$RUNNER_TEMP/js-suite-report/node-luna-mcp.jsonl" marketplace/plugins/luna-mcp || echo "::warning title=js-suite-manifest::the writer failed, so these suites go local"
-      - name: JS suite manifest (himmel-bus)
-        if: ${{ !cancelled() && matrix.pkg == 'himmel-bus' && !(needs.plan.result == 'success' && needs.plan.outputs.run_node_suites == 'false') }}
-        run: node scripts/ci/js-suite-manifest.mjs --out js-suite-manifest/manifest-js-node-suites-himmel-bus.txt --report node "$RUNNER_TEMP/node-himmel-bus.jsonl" marketplace/plugins/himmel-bus || echo "::warning title=js-suite-manifest::the writer failed, so these suites go local"
       - name: Upload JS suite manifest
         if: ${{ !cancelled() && !(needs.plan.result == 'success' && needs.plan.outputs.run_node_suites == 'false') }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

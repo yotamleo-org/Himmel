@@ -302,4 +302,4 @@ Run `bash scripts/handover/chief-kit/restart-telegram-bridge.sh` with no argumen
 
 ## Inbox routing
 
-Moved from ACTION ZERO step 11. `/chief` or `chief:<project>` reaches the newest chief, who owns it, asking older ones by bus. The bridge appends only to an existing inbox, so the waiter makes it first. A Stop hook stops the turn once when a Telegram line got no `reply`.
+Moved from ACTION ZERO step 11. `/chief` or `chief:<project>` reaches the newest chief, who owns it, asking older ones by message. The bridge appends only to an existing inbox, so the waiter makes it first. A Stop hook stops the turn once when a Telegram line got no `reply`.

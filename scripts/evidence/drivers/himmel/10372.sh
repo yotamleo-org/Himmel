@@ -17,11 +17,11 @@ printf '{"headRefOid":"%s","state":"OPEN"}\n' "$SHA" > "$tmp/gc/head-77.json"
 run 77 "$SHA"
 echo "first scope: exit $RC"
 first=$RC
+sent=$OUT
 USER_SLUG=u2 run 77 "$SHA"
 echo "second scope: exit $RC"
 locks=$(find "$HANDOVER_DIR" -name ".auto-go-77.$SHA.lock" -type f | wc -l | tr -d ' ')
-sends=0
-if [ -f "$tmp/busdir/sends" ]; then sends=$(wc -l < "$tmp/busdir/sends" | tr -d ' '); fi
+sends=$(printf '%s\n' "$sent" "$OUT" | grep -c '^SENDMESSAGE to=')
 echo "locks: $locks, sends: $sends"
 if [ "$first,$RC,$locks,$sends" != 0,10,1,1 ] || [[ "$OUT" != *"ESCALATE auto-go 9 "* ]]; then
     echo "EVIDENCE-CLAIM fails: both scopes must share one lock and send once"
