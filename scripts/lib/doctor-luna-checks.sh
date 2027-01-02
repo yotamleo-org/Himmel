@@ -278,9 +278,8 @@ _luna_head_lag() {
     git -C "$REPO_ROOT" rev-parse -q --verify "origin/main" >/dev/null 2>&1 || return 1
     git -C "$REPO_ROOT" rev-parse -q --verify "$sha^{commit}" >/dev/null 2>&1 || return 1
     [ "$(git -C "$REPO_ROOT" rev-parse "origin/main")" != "$(git -C "$REPO_ROOT" rev-parse -q --verify "$sha^{commit}" 2>/dev/null)" ] || { printf '0'; return 0; }
-    first=$(git -C "$REPO_ROOT" log --reverse --format=%ct "$sha..origin/main" 2>/dev/null | head -n 1)
-    [ -n "$first" ] || first=$(git -C "$REPO_ROOT" log -1 --format=%ct origin/main 2>/dev/null)
-    [ -n "$first" ] || return 1
+    first=$(git -C "$REPO_ROOT" log --reverse --format=%H "$sha..origin/main" 2>/dev/null | head -n 1)
+    first=$(bash "$SELF_DIR/lib/landed-at.sh" "$REPO_ROOT" "${first:-origin/main}" $(($(_luna_now) - 900))) || return 1
     printf '%s' $(( $(_luna_now) - first ))
 }
 

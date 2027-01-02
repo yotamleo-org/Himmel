@@ -2,7 +2,7 @@
 # billed-exempt: launcher into a test VM; the operator or chief arming it is the billed act
 # launch-guest.sh - start ONE claude session on a himmel test VM, the sanctioned guest launch for the worker-vm profile.
 # Usage: launch-guest.sh [--dry-run] <vm> <prompt-file> | launch-guest.sh loop <start|sync|run|stop> ... (start [--vm <name>] --worktree <path> [--target vbox|tart] [--max-minutes N])
-# launch-profile-ok-file: the claude runs on the guest's own login and config, where no host profile applies
+# launch-profile-ok-file: the claude runs on OpenRouter with the guest's own config, where no host profile applies
 set -u
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 VMS_JSON="${LAUNCH_GUEST_VMS_JSON:-$HERE/../lib/vms.json}"
@@ -43,8 +43,6 @@ if [ -z "$TICKET" ]; then
 fi
 [ -n "$TICKET" ] || TICKET=unknown
 case "$TICKET" in *[!A-Za-z0-9-]*) echo "launch-guest: LAUNCH_GUEST_TICKET must match [A-Za-z0-9-]+" >&2; exit 2 ;; esac
-WARN_PCT="${LAUNCH_GUEST_WARN_PCT:-80}"
-case "$WARN_PCT" in ''|*[!0-9.]*|*.*.*|.|*.) echo "launch-guest: LAUNCH_GUEST_WARN_PCT must be a number" >&2; exit 2 ;; esac
 [ -f "$PROMPT" ] || { echo "launch-guest: prompt file '$PROMPT' not found" >&2; exit 2; }
 TOP="$(git rev-parse --show-toplevel 2>/dev/null || true)"
 # shellcheck disable=SC2016  # the dollar signs are javascript regex syntax
@@ -71,12 +69,14 @@ if (e && e.os === "ubuntu" && e.kind !== "station" && Number.isInteger(e.ssh_por
     exit 2
 fi
 PORT="${ROW%% *}"; GUSER="${ROW#* }"
-INNER="cd $GUEST_REPO && timeout --signal=KILL $TIMEOUT claude -p --permission-mode acceptEdits --allowedTools '$ALLOWED_TOOLS' --output-format json"
+MODEL="$(node "$HERE/../lib/supported-models.cjs" resolve --model haiku --provider openrouter)" || { echo "launch-guest: the model list gives no OpenRouter name for haiku" >&2; exit 2; }
+INNER='IFS= read -r ANTHROPIC_AUTH_TOKEN; if [ -e ~/.claude/.credentials.json ]; then echo "a Claude login is stored on this test machine; remove it there: claude auth logout" >&2; exit 4; fi; '
+INNER="${INNER}export ANTHROPIC_AUTH_TOKEN ANTHROPIC_BASE_URL=https://openrouter.ai/api ANTHROPIC_API_KEY= ANTHROPIC_MODEL=$MODEL ANTHROPIC_DEFAULT_OPUS_MODEL=$MODEL ANTHROPIC_DEFAULT_SONNET_MODEL=$MODEL ANTHROPIC_DEFAULT_HAIKU_MODEL=$MODEL CLAUDE_CODE_SUBAGENT_MODEL=$MODEL; cd $GUEST_REPO && timeout --signal=KILL $TIMEOUT claude -p --permission-mode acceptEdits --allowedTools '$ALLOWED_TOOLS' --output-format json"
 # shellcheck disable=SC2088
 SSHO=(-o BatchMode=yes -o ConnectTimeout=15 -o "UserKnownHostsFile=~/.himmel/vm/known_hosts/$VM" -o StrictHostKeyChecking=accept-new)
-CMD=(ssh -p "$PORT" "${SSHO[@]}" "$GUSER@127.0.0.1" "bash -lc \"$INNER\"")
+CMD=(ssh -p "$PORT" "${SSHO[@]}" "$GUSER@127.0.0.1" "bash -lc $(printf %q "$INNER")")
 if [ "$DRY" -eq 1 ]; then
-    echo "ssh -p $PORT ${SSHO[*]} $GUSER@127.0.0.1 bash -lc \"$INNER\" < $PROMPT"
+    echo "ssh -p $PORT ${SSHO[*]} $GUSER@127.0.0.1 bash -lc \"$INNER\" < OPENROUTER_TEST_API_KEY, $PROMPT"
     exit 0
 fi
 PREFLIGHT="${LAUNCH_GUEST_PREFLIGHT:-$HERE/../lib/usage-preflight.sh}"
@@ -84,18 +84,10 @@ VERDICT="$(bash "$PREFLIGHT" 2>/dev/null | tail -n 1)"
 case "$VERDICT" in
     SKIPPED-*) echo "launch-guest: bank preflight said $VERDICT - not launching a guest session" >&2; exit 2 ;;
 esac
-if [ -n "${LAUNCH_GUEST_USAGE:-}" ]; then USAGE_CMD=("$LAUNCH_GUEST_USAGE")
-elif command -v uv >/dev/null 2>&1; then USAGE_CMD=(uv run --quiet "$HERE/../lib/vmsdk.py")
-else USAGE_CMD=(python3 "$HERE/../lib/vmsdk.py"); fi
-PCT="$("${USAGE_CMD[@]}" "$VM" usage 2>/dev/null < /dev/null | tail -n 1)"
-case "$PCT" in ''|*[!0-9.]*|*.*.*|.|*.) PCT=unknown ;; esac
-if [ "$PCT" = unknown ]; then
-    echo "launch-guest: WARN guest account '$ACCOUNT' usage is unknown (the guest login exposes none) - launching anyway" >&2
-elif awk -v p="$PCT" 'BEGIN { exit !(p >= 100) }'; then
-    echo "launch-guest: guest account '$ACCOUNT' is exhausted (${PCT}% of its limit) - not launching a guest session" >&2
+SECRETS=("${LAUNCH_GUEST_SECRETS:-$HERE/../lib/himmel-secrets}" exec --require --keys OPENROUTER_TEST_API_KEY --root "$HERE/../.." --)
+if ! "${SECRETS[@]}" true < /dev/null; then
+    echo "launch-guest: a session on a test machine runs on OpenRouter: store the key on this computer with scripts/lib/himmel-secrets put OPENROUTER_TEST_API_KEY, then run launch-guest.sh $VM $PROMPT again" >&2
     exit 2
-elif awk -v p="$PCT" -v w="$WARN_PCT" 'BEGIN { exit !(p >= w) }'; then
-    echo "launch-guest: WARN guest account '$ACCOUNT' is at ${PCT}% of its limit (warns from ${WARN_PCT}%)" >&2
 fi
 LRC=0; TO="$(command -v timeout || command -v gtimeout)"
 ${TO:+"$TO" 15} bash "$HERE/vm-lease.sh" take "$VM" > /dev/null 2>&1 < /dev/null || LRC=$?
@@ -103,7 +95,8 @@ case "$LRC" in 0 | 5) ;; *) echo "launch-guest: WARN vm-lease take $VM exited $L
 OUT="$(mktemp "${TMPDIR:-/tmp}/launch-guest-out.XXXXXX")" || exit 1
 trap 'rm -f "$OUT"' EXIT
 T0="$(date +%s)"
-"${CMD[@]}" < "$PROMPT" > "$OUT" &
+# shellcheck disable=SC2016  # expanded by the inner bash, which becomes ssh
+"${SECRETS[@]}" bash -c 'exec 3< <(printf "%s\n" "$OPENROUTER_TEST_API_KEY"; exec cat -- "$1"); unset OPENROUTER_TEST_API_KEY; shift; exec "$@" <&3 3<&-' _ "$PROMPT" "${CMD[@]}" > "$OUT" &
 CPID=$!
 CUT=1
 trap 'CUT=1; kill -TERM "$CPID" 2>/dev/null' TERM INT QUIT
@@ -129,8 +122,8 @@ if LEDGER="$(bash "$HERE/vm-cost.sh" --path 2>/dev/null)" && command -v jq >/dev
 else
     echo "launch-guest: cost ledger unavailable (no handover root or no jq) - no row written" >&2
 fi
-if command -v jq >/dev/null 2>&1 && jq -e 'type == "object" and .is_error == true and ((.result // "") | tostring | test("usage limit|quota|limit reached|rate limit|not logged in|oauth session expired|/login"; "i"))' "$OUT" >/dev/null 2>&1; then
-    echo "launch-guest: guest account '$ACCOUNT' hit a quota or login error (quota, not retried) - the operator re-logs in at the station" >&2
+if command -v jq >/dev/null 2>&1 && jq -e 'type == "object" and .is_error == true and ((.result // "") | tostring | test("usage limit|quota|limit reached|rate limit|api error: 40[12]|not logged in|/login"; "i"))' "$OUT" >/dev/null 2>&1; then
+    echo "launch-guest: '$ACCOUNT' hit a limit or a refused key at OpenRouter (quota, not retried) - look at the limit of OPENROUTER_TEST_API_KEY" >&2
     [ "$RC" -ne 0 ] || RC=1
 fi
 exit "$RC"

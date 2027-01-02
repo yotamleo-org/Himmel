@@ -1179,7 +1179,6 @@ scripts/handover/chief-kit/test-doc-reader-agreement.sh	111
 scripts/handover/chief-kit/test-handover-token-grammar.sh	25
 scripts/handover/chief-kit/test-ice-followups.sh	0
 scripts/handover/chief-kit/test-stuck-scan.sh	1
-scripts/handover/chief-kit/test-tick-wakerstate.sh	12
 scripts/handover/chief-kit/test-version-status-audit.sh	2
 scripts/handover/chief/test-chief-handoff-roundtrip.sh	23
 scripts/handover/test-merge-on-green-jira-end-state.sh	14
@@ -1280,7 +1279,7 @@ scripts/himmelctl/test/test-graph-choices.sh	18
 marketplace/plugins/obsidian-triage/tests/test-apply-clip-actions.sh	7
 marketplace/plugins/obsidian-triage/tests/test-clip-funnel.sh	5
 marketplace/plugins/obsidian-triage/tests/test-feed-clip.sh	14
-marketplace/plugins/obsidian-triage/tests/test-harvest-second-opinion.sh	40
+marketplace/plugins/obsidian-triage/tests/test-harvest-page-look.sh	40
 marketplace/plugins/obsidian-triage/tests/test-ig-summary-rewrite.sh	0
 marketplace/plugins/obsidian-triage/tests/test-synthesis-candidates.sh	5
 scripts/antigravity/test-antigravity-hook-parity.sh	0
