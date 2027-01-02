@@ -8,7 +8,7 @@ tmp="$(mktemp -d "${TMPDIR:-/tmp}/harvest-deferred.XXXXXX")" || exit 1; trap 'rm
 export LUNA_STATE_DIR="$tmp/luna-state"
 
 cat > "$tmp/t.py" <<'PY'
-import importlib.util, subprocess, sys
+import importlib.util, subprocess, sys, types
 from pathlib import Path
 
 tool, tmp = sys.argv[1], Path(sys.argv[2])
@@ -196,7 +196,7 @@ check("its failed retry records a try time and stays partial", g == "~" and "fet
 class RecordingChain(Chain):
     def __init__(self, remaining):
         super().__init__(remaining, RuntimeError("offline"))
-        self.backends, self.charge_failures, self.seen = [object()], True, []
+        self.backends, self.charge_failures, self.seen = [types.SimpleNamespace(name="firecrawl")], True, []
 
     def scrape(self, url):
         self.seen.append(url)

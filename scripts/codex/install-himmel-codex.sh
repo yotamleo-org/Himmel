@@ -189,7 +189,8 @@ chain_floor_check codex "$CODEX" || ops_floor_rc=$?
 refused=0
 same_number=0
 
-plugin_list="$("$CODEX" plugin list 2>/dev/null || true)"
+read_plugins() { "$CODEX" plugin list --disable remote_plugin 2>/dev/null || "$CODEX" plugin list; }
+plugin_list="$(read_plugins)" || { echo "ERR: Codex does not name its plugins, so they stay as they are" >&2; exit 1; }
 for p in $PLUGINS; do
   sel="$p@$MARKET"
   if [ "$p" = himmel-ops ] && [ "$ops_floor_rc" -ne 0 ]; then
