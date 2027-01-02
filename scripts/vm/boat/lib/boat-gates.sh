@@ -145,7 +145,7 @@ boat_plan_limits() {
 boat_gates_ask() {
     local f now="$BOAT_NOW"
     local -a files=()
-    [[ "$now" =~ ^[0-9]+$ ]] || now=-1e99
+    [ "$now" -le "$now" ] 2>/dev/null || now=-1e99
     for f in "$BOAT_GATES_DIR"/*.json; do
         [ -f "$f" ] || continue
         files+=(--rawfile "file${#files[@]}" "$f")
