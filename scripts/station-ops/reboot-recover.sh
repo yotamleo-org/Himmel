@@ -61,7 +61,7 @@ if [ "$action" = disarm ]; then
     exit 0
 fi
 
-[[ $doc =~ ^/[A-Za-z0-9._/-]{1,300}\.md$ ]] || bad doc "an absolute path to a .md handover doc"
+[[ $doc =~ ^/[A-Za-z0-9._/-]+\.md$ ]] && [ "${#doc}" -le 304 ] || bad doc "an absolute path to a .md handover doc"
 [[ $repo =~ ^/[A-Za-z0-9._/-]{1,250}$ ]] || bad repo "an absolute path"
 case "$doc" in *"/../"* | *"/./"* | *"//"*) bad doc "no .. . or // segments" ;; esac
 case "$repo/" in *"/../"* | *"/./"* | *"//"*) bad repo "no .. . or // segments" ;; esac
