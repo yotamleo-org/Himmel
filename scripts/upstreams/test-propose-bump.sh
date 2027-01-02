@@ -56,7 +56,7 @@ bump rows < "$t/issue" | cmp -s - <(printf 'one-skill\t1111111\t2222222\n'); say
 bump write one-skill 1111111 2222222 "$t/body"; say $? "an outdated skill is changed"
 ! git grep -q "${old:0:10}" -- marketplace docs && [ "$(git grep -l "${new:0:10}" -- marketplace docs | wc -l)" -eq 3 ]; say $? "its number moves in every file, the short forms too"
 git grep -q "$kept" -- docs/credits.md && git diff --quiet -- scripts/upstreams/pin-holds.json; say $? "another skill and the list of held versions stay"
-grep -qF "https://github.com/maker/skill/compare/$old...$new" "$t/body" && grep -qF 'skills/one/SKILL.md' "$t/body" && grep -qF 'it sent files away' "$t/body" && [ "$(grep -c "^~~~" "$t/body")" -eq 2 ] && sed -n "/^~~~text/,/^~~~$/p" "$t/body" | grep -q "Closes #1"; say $? "the text names what to read and why it was held; a file name of the maker stays plain text"
+grep -qF "https://github.com/maker/skill/compare/$old...$new" "$t/body" && grep -qF 'skills/one/SKILL.md' "$t/body" && grep -qF 'it sent files away' "$t/body" && [ "$(grep -c "^~~~" "$t/body")" -eq 2 ] && grep -q "Closes #1" < <(sed -n "/^~~~text/,/^~~~$/p" "$t/body"); say $? "the text names what to read and why it was held; a file name of the maker stays plain text"
 bump write one-skill 1111111 2222222 "$t/body"; rc=$?; [ "$rc" = 1 ] && git grep -q "$new" -- marketplace; say $? "a skill that is current already changes nothing"
 
 again
