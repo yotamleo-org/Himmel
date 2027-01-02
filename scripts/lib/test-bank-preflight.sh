@@ -473,15 +473,15 @@ check "claudex lane, codex bank funded -> PROCEED" PROCEED \
   "$(claudex_verdict "claudex funded measured weekly used=10% free=90%")"
 check "claudex lane, codex bank spent -> SKIPPED-BANK (parks on the codex bank, never the Claude check)" SKIPPED-BANK \
   "$(claudex_verdict "claudex spent measured weekly used=99% free=1%")"
-check "claudex lane, codex bank unknown -> PROCEED (WARN, never refuses on an unmeasurable claudex bank)" PROCEED \
+check "claudex lane, codex bank unknown -> BANK-UNKNOWN" BANK-UNKNOWN \
   "$(claudex_verdict "claudex unknown unmeasurable reason=probe-failure")"
 if grep -q 'claudex lane state unmeasurable/unknown' "$W/err.log" 2>/dev/null; then
-  PASS=$((PASS+1)); echo "ok - unmeasurable claudex bank WARNs by name"
+  PASS=$((PASS+1)); echo "ok - unmeasurable claudex bank is named"
 else
-  FAIL=$((FAIL+1)); echo "FAIL - unmeasurable claudex bank did not WARN by name"
+  FAIL=$((FAIL+1)); echo "FAIL - unmeasurable claudex bank is not named"
 fi
 
-check "claudex lane, status command produces nothing -> PROCEED (WARN)" PROCEED \
+check "claudex lane, status command produces nothing -> BANK-UNKNOWN" BANK-UNKNOWN \
   "$(claudex_verdict "")"
 
 check "native lane (no CADENCE_USAGE_LANE): still governed by the Claude bank check" PROCEED \

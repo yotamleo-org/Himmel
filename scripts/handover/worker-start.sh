@@ -46,7 +46,7 @@ verdict="$(bash "$here/../lib/usage-preflight.sh")" || fail "usage-preflight.sh"
 verdict="${verdict##*$'\n'}"
 [ -n "$verdict" ] || fail "usage-preflight.sh"
 case "$verdict" in
-    PROCEED|BANK-STALE|BANK-UNKNOWN) ;;
+    PROCEED) ;;
     *) fail "usage-preflight.sh ($verdict)" ;;
 esac
 bash "$here/chief-kit/append-results.sh" "$doc" \

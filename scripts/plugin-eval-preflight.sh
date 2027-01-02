@@ -12,10 +12,11 @@ if [ "$bank_rc" -ne 0 ]; then
     echo "plugin-eval-preflight: refused — usage-preflight.sh exited $bank_rc (contract is always-0; treat as a failed bank check)" >&2
     exit 1
 fi
-if [ "$bank" = "SKIPPED-BANK" ]; then
-    echo "plugin-eval-preflight: refused — bank preflight returned SKIPPED-BANK (five_hour >= 85)" >&2
-    exit 1
-fi
+case "$bank" in
+    PROCEED|SKIPPED-FLEET) ;;
+    *) echo "plugin-eval-preflight: refused — the usage is used up or cannot be read: bank preflight returned ${bank:-nothing}" >&2
+       exit 1 ;;
+esac
 
 version_line="$(claude --version 2>/dev/null)" || {
     echo "plugin-eval-preflight: refused — claude --version failed" >&2

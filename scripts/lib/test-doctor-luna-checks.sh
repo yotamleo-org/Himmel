@@ -128,8 +128,6 @@ job clip-relevance "$(hours 24)" "$(hours 200)" 0 BANK-STALE skipped
 out=$(doctor C135)
 contains "3 RED control: a BANK-STALE skip must FAIL" "$out" "FAIL C135-luna-clip-relevance"
 contains "3 the FAIL prints the bank refresh command" "$out" "usage-cache-producer.sh"
-job clip-relevance "$(hours 1)" "$(hours 200)" 0 BANK-STALE admitted
-contains "3 a BANK-STALE run admitted and never finished says so, not skipped" "$(doctor C135)" "was admitted on a stale usage bank cache and has not finished"
 job clip-relevance "$(hours 24)" "$(hours 200)" 4 failed claude-rc-4
 contains "3 a non-zero exit is FAIL" "$(doctor C135)" "FAIL C135-luna-clip-relevance: the weekly clip-relevance run exited 4"
 

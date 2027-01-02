@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: launch checks fail closed on an existing unreadable or corrupt Codex bank cache
+# evidence: launch checks fail closed on a missing, unreadable or corrupt Codex bank cache
 # verify: fix
 # mutate: scripts/t3/launch-preflight.sh::"cache unreadable"*::+1
 # not-shown: a real operator bank cache and macOS; the records are synthetic and built in the bwrap sandbox (https://github.com/containers/bubblewrap)
@@ -19,11 +19,11 @@ pf() {
         bash scripts/t3/launch-preflight.sh check "$w/brief.md" --repo "$w/repo" --instance codex_x 2>&1
 }
 
-echo "1. bank cache absent (fresh start) -> launch not refused"
+echo "1. bank cache absent and not to be had -> refused"
 rm -f "$w/bank.json"
 out="$(pf)"; rc=$?
 echo "   rc=$rc"
-[ "$rc" -eq 0 ] || fail "an absent bank cache was refused (rc $rc)"
+[ "$rc" -eq 1 ] || fail "an absent bank cache was not refused (rc $rc)"
 
 echo "2. bank cache present but corrupt JSON -> refused"
 echo '{not json' > "$w/bank.json"

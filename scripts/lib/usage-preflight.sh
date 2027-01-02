@@ -1051,8 +1051,8 @@ if [ "$LANE" = claudex ]; then
       emit SKIPPED-BANK
       ;;
     *)
-      echo "bank-preflight: claudex lane state unmeasurable/unknown (codex-bank-probe failure or stale cache: run bun $REPO/scripts/lanes/codex-usage-probe.ts) — WARN, proceeding worker=$WORKER" >&2
-      emit PROCEED
+      echo "bank-preflight: claudex lane state unmeasurable/unknown (codex-bank-probe failure or stale cache: run bun $REPO/scripts/lanes/codex-usage-probe.ts) — refusing worker=$WORKER" >&2
+      emit BANK-UNKNOWN
       ;;
   esac
 fi

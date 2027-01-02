@@ -146,8 +146,8 @@ For every other failure the launcher:
    | the request itself was refused (bad argument, run kind, cache TTL, job id or tool grant) | no fallback |
    | the call was granted `Edit`, `Write` or `Bash` and ran (it may have half-done its edits; a rejected account can answer on a later turn) | no fallback; only a refusal before any request (exit 2) falls back |
    | the call is kind `judge` or `eval` with no granted chain ending in `sub`, and the station grant `api_lane.judge_subscription_fallback_ok` is not `true` (a `critic` call stays stricter: the row above refuses it even with the grant) | no fallback |
-   | the native usage preflight says `PROCEED`, `BANK-STALE` or `BANK-UNKNOWN` | **runs the fallback** |
-   | the preflight says `SKIPPED-BANK` or `SKIPPED-FLEET` (or nothing) | no fallback |
+   | the native usage preflight says `PROCEED` | **runs the fallback** |
+   | the preflight says anything else, an unreadable usage (`BANK-STALE`, `BANK-UNKNOWN`) included | no fallback |
 
    The preflight is `scripts/lib/usage-preflight.sh` on the native lane, worker
    `sub-fallback:<kind>:<job>`, with every API-key variable removed.

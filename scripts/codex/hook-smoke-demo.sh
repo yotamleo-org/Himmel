@@ -347,7 +347,7 @@ if [ "$RUN_CLAUDE" = "1" ] && command -v claude >/dev/null 2>&1 && command -v jq
     [ "$PIN_OK" = "1" ] && { native_auth_pin_env; LEFT="${!ANTHROPIC_*}${!anthropic_*}${!CLAUDE_CODE_USE_*}${!claude_code_use_*}"; if [[ -n $LEFT ]] && native_auth_pin_guest_key; then LEFT=$(native_auth_pin_left) || LEFT=unreadable; fi; [[ -z "$LEFT" ]] || PIN_OK=0; }
     if [ "$PIN_OK" != "1" ]; then
         row claude-print SKIP - 0 0 "native-auth pin unavailable"
-    elif [ "$BANK" = "PROCEED" ] || [ "$BANK" = "BANK-UNKNOWN" ]; then
+    elif [ "$BANK" = "PROCEED" ]; then
         echo "hook-smoke-demo: claude-print worker (bank=$BANK, timeout ${WORKER_SESSION_TIMEOUT}s)"
         CL_LOG="$DEMO/.smoke-claude.log"
         CL_START=$(date +%s)

@@ -142,10 +142,13 @@ skip_rows() { local n; n="$(grep -c "steering-cull-skip" "$W/alerts.log" 2>/dev/
 skip_sends() { local n; n="$(grep -c . "$W/skip-send.log" 2>/dev/null)"; echo "${n:-0}"; }
 skip_reset() { rm -f "$W/argv" "$DOC" "$W/skip-send.log" "$W/preflight"; : > "$W/alerts.log"; rm -rf "$W/skip-streak" "$W/alert-sent"; }
 skip_run() { printf '%s\n' "$1" > "$W/preflight"; rm -f "$W/argv" "$DOC"; bash "$CAD" run --repo "$P" --proposal-dir "$PROP" --chief test-chief >"$W/skip-run.out" 2>&1; }
-for v in PROCEED BANK-STALE BANK-UNKNOWN; do
+skip_reset; skip_run PROCEED
+[ -e "$W/argv" ] && pass "verdict 'PROCEED' runs claude" || fail "verdict 'PROCEED' did not run claude"
+check "verdict 'PROCEED' writes no skip alert row" 0 "$(skip_rows)"
+for v in BANK-STALE BANK-UNKNOWN; do
     skip_reset; skip_run "$v"
-    [ -e "$W/argv" ] && pass "verdict '$v' runs claude" || fail "verdict '$v' did not run claude"
-    check "verdict '$v' writes no skip alert row" 0 "$(skip_rows)"
+    [ ! -e "$W/argv" ] && pass "verdict '$v' never calls claude" || fail "verdict '$v' called claude"
+    check "verdict '$v' writes a skip alert row" 1 "$(skip_rows)"
 done
 export CADENCE_PREFLIGHT_RETRY_SECS=0
 cat > "$W/pf-silent.sh" <<'SH'

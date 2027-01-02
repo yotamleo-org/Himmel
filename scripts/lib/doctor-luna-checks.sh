@@ -110,9 +110,7 @@ luna_check_clip_relevance() {
     err=$(_luna_job_field "$f" error_code); run_ts=$(_luna_job_field "$f" last_run_ts)
     case "$rc" in ''|*[!0-9]*) rc=1 ;; esac
     case "$run_ts" in ''|*[!0-9]*) run_ts=0 ;; esac
-    if [ "$status" = BANK-STALE ] && [ "$err" = admitted ]; then
-        emit FAIL C135-luna-clip-relevance "the clip-relevance run was admitted on a stale usage bank cache and has not finished" "tail -n 40 ~/.claude/clip-relevance-cadence/clip-relevance-cadence.log   # still running? else $fix"
-    elif [ "$status" = BANK-STALE ]; then
+    if [ "$status" = BANK-STALE ]; then
         emit FAIL C135-luna-clip-relevance "the weekly clip-relevance run was skipped: status BANK-STALE (the usage bank cache is stale)" "$fix"
     elif [ "$rc" != 0 ]; then
         emit FAIL C135-luna-clip-relevance "the weekly clip-relevance run exited $rc (error ${err:-none})" "tail -n 40 ~/.claude/clip-relevance-cadence/clip-relevance-cadence.log"

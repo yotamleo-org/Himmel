@@ -131,7 +131,7 @@ to any path you can write to. It runs three checks:
 | check | what it proves |
 |---|---|
 | `codex-exec` | a real `codex exec` turn (a shell call plus a file read) exits 0, proves both tool calls, and emits no hook-failure banner in stdout/stderr or the session rollout. A project hook must also have fired: the runner adds a witness line, stamped with a per-run token, to the clone's `.codex/run-hook.sh`, and that line is the positive control. No witness, only another run's witness, or one naming no hook of `.codex/hooks.json` is a FAIL saying which |
-| `claude-print` | the same turn under `claude -p --model haiku` (gated on the subscription usage budget via `usage-preflight.sh`; skips on `SKIPPED-BANK`/`BANK-STALE`) |
+| `claude-print` | the same turn under `claude -p --model haiku` (gated on the subscription usage budget via `usage-preflight.sh`; skips on anything but `PROCEED`) |
 | `claude-replay` | every `run-hook-with-bash.js` PreToolUse entry in `.claude/settings.json` is fed a canned benign payload and must exit **0** |
 
 `claude-replay` covers PreToolUse only — that is where the guardrails

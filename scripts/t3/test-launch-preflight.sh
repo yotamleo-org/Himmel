@@ -406,10 +406,10 @@ check "a launch with no instance prints no BANK line" "$(bank_lines)" 0
 
 rm -f "$T/bank.json"
 bank_run "${CODEX_FLAGS[@]}"
-check "a missing cache does not block" "$rc" 0
-has "a missing cache warns" "PREFLIGHT WARN BANK unknown reason=\"codex bank cache missing" "$out"
+check "a missing cache refuses" "$rc" 1
+has "a missing cache says why" "PREFLIGHT BANK unreadable reason=\"codex bank cache missing" "$out"
 check "a missing cache prints one BANK line" "$(bank_lines)" 1
-has "an unknown bank still passes" "PREFLIGHT OK" "$out"
+has "and that nothing starts" "nothing starts while the usage cannot be read" "$out"
 echo '{not json' > "$T/bank.json"
 bank_run "${CODEX_FLAGS[@]}"
 check "an unparseable cache refuses (fail closed)" "$rc" 1
@@ -451,18 +451,18 @@ bank_run "${CODEX_FLAGS[@]}"
 check "a valid low-use cache still passes (negative control)" "$rc" 0
 printf '{"capturedAt":"2020-01-01T00:00:00Z","limits":[{"usedPercent":95,"windowDurationMins":10080,"resetsAt":"2099-01-01T00:00:00Z"}]}\n' > "$T/bank.json"
 bank_run "${CODEX_FLAGS[@]}"
-check "a stale cache does not block" "$rc" 0
-has "a stale cache warns with its reason" "PREFLIGHT WARN BANK unknown reason=\"codex bank cache stale" "$out"
+check "a stale cache refuses" "$rc" 1
+has "a stale cache says why" "PREFLIGHT BANK unreadable reason=\"codex bank cache stale" "$out"
 printf '{"capturedAt":"%s","limits":[{"usedPercent":95,"windowDurationMins":300,"resetsAt":"2099-01-01T00:00:00Z"}]}\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$T/bank.json"
 bank_run "${CODEX_FLAGS[@]}"
-check "a cache with no weekly window does not block" "$rc" 0
-has "a cache with no weekly window warns" "PREFLIGHT WARN BANK unknown reason=\"codex bank cache holds no live weekly window" "$out"
+check "a cache with no weekly window refuses" "$rc" 1
+has "a cache with no weekly window says why" "PREFLIGHT BANK unreadable reason=\"codex bank cache holds no live weekly window" "$out"
 
 printf '#!/usr/bin/env node\nprocess.exit(1);\n' > "$T/bank-broken.mjs"
 bank_cache 95
 LAUNCH_PREFLIGHT_BANK_VALUE="$T/bank-broken.mjs" bank_run "${CODEX_FLAGS[@]}"
-check "a failing bank reader does not block" "$rc" 0
-has "a failing bank reader warns" "PREFLIGHT WARN BANK unknown reason=\"codex bank reader failed\"" "$out"
+check "a failing bank reader refuses" "$rc" 1
+has "a failing bank reader says why" "PREFLIGHT BANK unreadable reason=\"codex bank reader failed\"" "$out"
 
 cat > "$T/bank-nothreshold.mjs" <<'STUB'
 const a = process.argv.slice(2);
@@ -471,8 +471,8 @@ else if (a[0] === '--threshold') process.exit(1);
 else process.stdout.write('{"bank":"codex","window":"weekly","state":"measured","used_percent":95,"resets_at":"2099-01-01T00:00:00.000Z"}\n');
 STUB
 LAUNCH_PREFLIGHT_BANK_VALUE="$T/bank-nothreshold.mjs" bank_run "${CODEX_FLAGS[@]}"
-check "an unreadable threshold does not block" "$rc" 0
-has "an unreadable threshold warns" "PREFLIGHT WARN BANK unknown reason=\"codex bank threshold unreadable\"" "$out"
+check "an unreadable threshold refuses" "$rc" 1
+has "an unreadable threshold says why" "PREFLIGHT BANK unreadable reason=\"codex bank threshold unreadable\"" "$out"
 check "an unreadable threshold prints one BANK line" "$(bank_lines)" 1
 
 agy_run() {
@@ -502,11 +502,11 @@ USAGE_STUB=PROCEED agy_run "${AGY_FLAGS[@]}"
 check "an open Antigravity pool passes" "$rc" 0
 check "an open Antigravity pool prints no BANK line" "$(bank_lines)" 0
 USAGE_STUB=BANK-UNKNOWN agy_run "${AGY_FLAGS[@]}"
-check "an unknown verdict does not block" "$rc" 0
-has "an unknown verdict warns" "PREFLIGHT WARN BANK unknown reason=\"antigravity quota verdict BANK-UNKNOWN\"" "$out"
+check "an unknown verdict refuses" "$rc" 1
+has "an unknown verdict says why" "PREFLIGHT BANK unreadable lane=antigravity-t3 reason=\"antigravity quota verdict BANK-UNKNOWN\"" "$out"
 USAGE_STUB=empty agy_run "${AGY_FLAGS[@]}"
-check "an empty verdict does not block" "$rc" 0
-has "an empty verdict warns" "antigravity quota verdict empty" "$out"
+check "an empty verdict refuses" "$rc" 1
+has "an empty verdict says why" "antigravity quota verdict empty" "$out"
 USAGE_STUB=SKIPPED-BANK agy_run --instance antigravity_x
 check "an Antigravity launch with no model is not checked" "$rc" 0
 check "no model never calls usage-preflight" "$(cat "$T/usage.log")" ""
@@ -517,8 +517,8 @@ check "the usage stub got the native lane, model and ticket" "$(cat "$T/usage.lo
 USAGE_STUB=PROCEED agy_run --model sonnet --effort high --instance claudeAgent_x
 check "an open Claude bank passes" "$rc" 0
 USAGE_STUB=BANK-UNKNOWN agy_run --model sonnet --effort high --instance claudeAgent_x
-check "an unknown Claude bank does not block" "$rc" 0
-has "an unknown Claude bank warns" "claude bank verdict BANK-UNKNOWN" "$out"
+check "an unknown Claude bank refuses" "$rc" 1
+has "an unknown Claude bank says why" "PREFLIGHT BANK unreadable lane=native reason=\"claude bank verdict BANK-UNKNOWN\"" "$out"
 USAGE_STUB=SKIPPED-FLEET agy_run --model sonnet --effort high --instance claudeAgent_x
 check "a process fleet verdict does not block a T3 launch" "$rc" 0
 USAGE_STUB=SKIPPED-BANK agy_run --model sonnet --effort high

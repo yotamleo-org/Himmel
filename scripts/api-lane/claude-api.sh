@@ -351,7 +351,7 @@ fail_over() {
   else
     token="$(sub_preflight)"
     case "$token" in
-      PROCEED|BANK-STALE|BANK-UNKNOWN) run=1; decision="running on the subscription (preflight $token)" ;;
+      PROCEED) run=1; decision="running on the subscription (preflight $token)" ;;
       *) decision="skipped: the subscription preflight said ${token:-nothing}" ;;
     esac
   fi

@@ -99,12 +99,7 @@ for f in append preflight; do
   check "R7 a failing $f exits non-zero" "$(nonzero "$RC")" "nonzero"
   check "R7 a failing $f releases the lock" "$(logged lock | tail -n 1)" "release $doc host-pid42"
 done
-for v in BANK-STALE BANK-UNKNOWN; do
-  reset; echo "$v" > "$STUB_LOG/verdict"; start "$work" "$doc" "$base" effort=high model=m
-  check "R7 a $v verdict proceeds" "$RC" "0"
-  contains "R7 a $v verdict is recorded" "$(logged bullet)" "usage-preflight $v"
-done
-for v in SKIPPED-BANK SKIPPED-FLEET UNEXPECTED; do
+for v in BANK-STALE BANK-UNKNOWN SKIPPED-BANK SKIPPED-FLEET UNEXPECTED; do
   reset; echo "$v" > "$STUB_LOG/verdict"; start "$work" "$doc" "$base" effort=high model=m
   check "R7 a $v verdict exits non-zero" "$(nonzero "$RC")" "nonzero"
   check "R7 a $v verdict writes no LIVE bullet" "$(logged bullet)" ""

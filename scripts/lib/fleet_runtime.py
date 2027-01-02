@@ -1506,7 +1506,7 @@ def main():
                        FLEET_LAUNCH_MANIFEST=str(resolve(args.doc, args.manifest)), CADENCE_USAGE_LAUNCH='1',
                        CADENCE_USAGE_WORKER=args.name, CADENCE_USAGE_CALLER_PID=str(os.getpid()))
             preflight = subprocess.run(['bash', str(LIB / 'usage-preflight.sh')], env=env, capture_output=True, text=True, timeout=PREFLIGHT_TIMEOUT)
-            if preflight.returncode or preflight.stdout.strip() not in ('PROCEED', 'BANK-STALE', 'BANK-UNKNOWN'):
+            if preflight.returncode or preflight.stdout.strip() != 'PROCEED':
                 args.op, args.phase = 'outcome', 'refused'
                 run(args)
                 args.op = 'release'

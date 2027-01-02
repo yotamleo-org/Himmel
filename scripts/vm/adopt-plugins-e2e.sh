@@ -122,7 +122,7 @@ trap cleanup EXIT
 vm_lock_acquire_waiting "$VM" || { echo "adopt-plugins-e2e: vm-lock for $VM is held; refusing" >&2; exit 3; }
 LOCKED=1
 
-bash "$REPO/scripts/lib/usage-preflight.sh" || { echo "adopt-plugins-e2e: usage preflight did not say PROCEED" >&2; exit 3; }
+[ "$(bash "$REPO/scripts/lib/usage-preflight.sh")" = PROCEED ] || { echo "adopt-plugins-e2e: usage preflight did not say PROCEED" >&2; exit 3; }
 
 echo "==> adopt-plugins stage: $VM @ $SNAPSHOT (worktree: $REPO)"
 BOOTED=1

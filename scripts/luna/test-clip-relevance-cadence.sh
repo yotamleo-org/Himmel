@@ -175,14 +175,16 @@ echo "3a. a skipped run writes an alert row"
 skip_rows() { local n; n="$(grep -c "clip-relevance-skip" "$TMP/alerts.log" 2>/dev/null)"; echo "${n:-0}"; }
 skip_sends() { local n; n="$(grep -c "clip-relevance-skip" "$TMP/send.log" 2>/dev/null)"; echo "${n:-0}"; }
 skip_fire() { printf '%s\n' "$1" >"$TMP/verdict"; rm -f "$TMP/claude.calls"; bash "$RUNNER" >"$TMP/fire-skip.out" 2>&1; }
-for v in PROCEED BANK-STALE BANK-UNKNOWN; do
+reset_run; rm -rf "$TMP/skip-streak"; skip_fire PROCEED
+check "verdict 'PROCEED' runs claude and writes no skip alert row" '[ -f "$TMP/claude.calls" ] && [ "$(skip_rows)" = 0 ]'
+for v in BANK-STALE BANK-UNKNOWN; do
     reset_run; rm -rf "$TMP/skip-streak"; skip_fire "$v"
-    check "verdict '$v' runs claude and writes no skip alert row" '[ -f "$TMP/claude.calls" ] && [ "$(skip_rows)" = 0 ]'
+    check "verdict '$v' never calls claude and writes a skip alert row" '[ ! -f "$TMP/claude.calls" ] && [ "$(skip_rows)" = 1 ]'
 done
 reset_run; rm -rf "$TMP/skip-streak" "$HIMMEL_JOBS_DIR"; skip_fire SKIPPED-BANK
 check "a skipped run writes status SKIPPED-BANK with exit 0 to the job file" 'grep -q "\"status\": \"SKIPPED-BANK\"" "$HIMMEL_JOBS_DIR/clip-relevance.json" && grep -q "\"exit_code\": 0" "$HIMMEL_JOBS_DIR/clip-relevance.json"'
 reset_run; rm -rf "$TMP/skip-streak" "$HIMMEL_JOBS_DIR"; skip_fire BANK-STALE
-check "a BANK-STALE verdict records BANK-STALE before the run, so a run that dies leaves it for doctor" 'grep -q "BANK-STALE" "$TMP/runner/clip-relevance-cadence.log" && [ -f "$HIMMEL_JOBS_DIR/clip-relevance.json" ]'
+check "a BANK-STALE verdict writes status BANK-STALE to the job file, where the doctor reads it" 'grep -q "\"status\": \"BANK-STALE\"" "$HIMMEL_JOBS_DIR/clip-relevance.json"'
 export CADENCE_PREFLIGHT_RETRY_SECS=0
 cp "$STUB/preflight" "$TMP/preflight.keep"
 {

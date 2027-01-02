@@ -60,7 +60,7 @@ cmd_run() {
             [ -z "${STEERING_CULL_PREFLIGHT_CMD:-}" ] || ask=("$STEERING_CULL_PREFLIGHT_CMD")
             pf="$(bash "$SCRIPT_DIR/../luna/cadence-preflight.sh" steering-cull-skip "$RUNNER_DIR/steering-cull-cadence.log" "${ask[@]}")"
             case "$pf" in
-                PROCEED|BANK-STALE|BANK-UNKNOWN) bash "$ALERT" clear steering-cull-skip ;;
+                PROCEED) bash "$ALERT" clear steering-cull-skip ;;
                 *) echo "steering-cull: skipped, bank-preflight said: ${pf:-<nothing>}"
                    [ "$pf" = NO-ANSWER ] || bash "$ALERT" skip steering-cull-skip "${pf:-<none>}" "$STATE_DIR/last-run.json"
                    return 0 ;;

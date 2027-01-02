@@ -2,6 +2,7 @@
 import ast
 import collections
 import ctypes
+import hashlib
 import importlib.util
 import json
 import os
@@ -69,6 +70,12 @@ class Runtime(unittest.TestCase):
             self.addCleanup(self.save_evidence)
         self.env = dict(os.environ, HOME=str(self.bucket), HIMMEL_FLEET_SLOTS=str(self.bucket / 'slots'),
                         HIMMEL_POLICY_FOLLOWS_HOME='1', HEADED_ARM_CPUSLICE='off')
+        account = self.bucket / 'account.json'
+        account.write_text(json.dumps({'oauthAccount': {'accountUuid': 'u-test'}}))
+        self.cache = self.bucket / 'usage-cache'
+        self.cache.write_text(json.dumps({'account': hashlib.sha256(b'u-test').hexdigest()[:16], 'primaries_refreshed_at': int(time.time()),
+                                          'five_hour': {'utilization': 10}, 'seven_day': {'utilization': 20}}))
+        self.env.update(CLAUDE_ACCOUNT_CONFIG=str(account), CADENCE_USAGE_STATUS_CMD='true')
         self.doc = self.bucket / 'TEST-1-N1-worker.md'
         self.doc.write_text('---\ndescription: fixture brief\n---\n> **Prior art:** none found (offline fixture)\n\n# worker\n')
         self.m = self.bucket / 'chief.fleet.json'
@@ -233,7 +240,7 @@ class Runtime(unittest.TestCase):
 
     def test_a_lock_lost_once_at_the_stamp_re_admits(self):
         p = self.stamp_after('if [ ! -e "$HOME/lost-once" ]; then touch "$HOME/lost-once"; rm -rf "$HIMMEL_FLEET_SLOTS/.admit"; fi')
-        self.assertIn(p.stdout.strip(), ('PROCEED', 'BANK-STALE', 'BANK-UNKNOWN'), p.stderr)
+        self.assertEqual(p.stdout.strip(), 'PROCEED', p.stderr)
         self.assertIn('admission lock lost (stamp) — re-running admission (1 of 2)', p.stderr)
         self.assertNotIn('failed to write reservation metadata', p.stderr)
         slots = [entry for entry in (self.bucket / 'slots').iterdir() if not entry.name.startswith('.')]
@@ -288,14 +295,14 @@ class Runtime(unittest.TestCase):
         lossy = self.anchorless_tree('tree-loss')
         marks = loss_trigger(lossy, 'func', once=True)
         census = self.stub('ps-wave', 'sleep 1\nexit 0')
-        env = dict(self.env, CADENCE_USAGE_SKIP_REFRESH='1', CADENCE_USAGE_CACHE=str(self.bucket / 'missing-cache'),
+        env = dict(self.env, CADENCE_USAGE_SKIP_REFRESH='1', CADENCE_USAGE_CACHE=str(self.cache),
                    CADENCE_USAGE_LEDGER=str(self.bucket / 'cadence.jsonl'), FLEET_PS_CMD=census, CADENCE_USAGE_LANE='native')
         env.pop('FLEET_CAP_OK', None)
         launcher = ('while [ ! -e "$HOME/wave-go" ]; do sleep 0.01; done; . "$1/scripts/lib/fleet-launch.sh"; '
                     'fleet_launch_prepare "$2" "$3" "$4" || exit 11; '
                     'token=$(CADENCE_USAGE_LAUNCH=1 CADENCE_USAGE_WORKER="$3" CADENCE_USAGE_CALLER_PID=$$ '
                     'bash "$1/scripts/lib/usage-preflight.sh"); echo "token=$token"; '
-                    'case "$token" in PROCEED|BANK-STALE|BANK-UNKNOWN) ;; *) exit 12 ;; esac; '
+                    '[ "$token" = PROCEED ] || exit 12; '
                     'fleet_launch_commit || exit 13; echo committed')
         started = time.time()
         procs = [subprocess.Popen(['bash', '-c', launcher, 'wave', str(lossy if n == 0 else plain), str(doc), doc.stem, str(self.m)],
@@ -341,13 +348,13 @@ class Runtime(unittest.TestCase):
         (api / 'pid').write_text('%d\n' % os.getpid())
         (api / 'lane').write_text('api\n')
         return dict(self.env, FLEET_PS_CMD=census, FLEET_PROC=str(proc.parent), FLEET_HANDOVER_ROOT_OVERRIDE=str(handover),
-                    CADENCE_USAGE_SKIP_REFRESH='1', CADENCE_USAGE_CACHE=str(self.bucket / 'missing-cache'),
+                    CADENCE_USAGE_SKIP_REFRESH='1', CADENCE_USAGE_CACHE=str(self.cache),
                     CADENCE_USAGE_LEDGER=str(self.bucket / 'cadence.jsonl'), CADENCE_USAGE_LANE='native')
 
     def plain_read(self, env, root=None, **extra):
         env = {key: value for key, value in dict(env, **extra).items() if value is not None}
         p = self.entry('scripts/lib/usage-preflight.sh', env=env, root=root)
-        self.assertIn(p.stdout.strip(), ('PROCEED', 'BANK-STALE', 'BANK-UNKNOWN'), p.stderr)
+        self.assertEqual(p.stdout.strip(), 'PROCEED', p.stderr)
         return p
 
     def launch_read(self, env, doc=None, aid='one'):
@@ -381,7 +388,7 @@ class Runtime(unittest.TestCase):
         settled.write_text('---\ndescription: fixture brief\n---\n# settled\n')
         self.call('add', self.m, settled, '--lane', 'native', '--pending')
         first = self.launch_read(env, doc=settled, aid='old')
-        self.assertIn(first.stdout.strip(), ('PROCEED', 'BANK-STALE', 'BANK-UNKNOWN'), first.stderr)
+        self.assertEqual(first.stdout.strip(), 'PROCEED', first.stderr)
         record = self.attempts()['old']
         with (self.bucket / '.himmel/launch-refusals.jsonl').open('a') as stream:
             stream.write(json.dumps(dict(
@@ -600,7 +607,7 @@ class Runtime(unittest.TestCase):
         return dict(self.env, FLEET_LAUNCH_DOC=str(self.doc), FLEET_LAUNCH_MANIFEST=str(self.m),
                     CADENCE_USAGE_LAUNCH='1', CADENCE_USAGE_WORKER=self.doc.stem,
                     CADENCE_USAGE_CALLER_PID=str(os.getpid()), CADENCE_USAGE_LANE='native',
-                    CADENCE_USAGE_SKIP_REFRESH='1', CADENCE_USAGE_CACHE=str(self.bucket / 'missing-cache'),
+                    CADENCE_USAGE_SKIP_REFRESH='1', CADENCE_USAGE_CACHE=str(self.cache),
                     CADENCE_USAGE_LEDGER=str(self.bucket / 'cadence.jsonl'), FLEET_PS_CMD=ps,
                     FLEET_CAP_OK='1', HIMMEL_API_LANE='on')
 
@@ -1310,7 +1317,7 @@ exit 1''')
         env = dict(self.real_census_env(), FLEET_LAUNCH_DOC=str(doc), CADENCE_USAGE_WORKER=doc.stem,
                    FLEET_LAUNCH_ATTEMPT='two')
         p = self.entry('scripts/lib/usage-preflight.sh', env=env)
-        self.assertIn(p.stdout.strip(), ('PROCEED', 'BANK-STALE', 'BANK-UNKNOWN'), p.stderr)
+        self.assertEqual(p.stdout.strip(), 'PROCEED', p.stderr)
         self.doc.write_text(self.doc.read_text() + '- 12:00 WRAPPED ended\n')
         self.call('runtime', 'commit', '--doc', doc, '--manifest', self.m, '--name', doc.stem,
                   '--attempt-id', 'two', '--pid', os.getpid())
