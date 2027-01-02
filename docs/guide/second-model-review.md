@@ -20,7 +20,7 @@ and the report says `same model family`.
 | The judge | before the pull request opens | does the change do what was asked, and does the proof show it |
 | CodeRabbit, if you add the app to your repo | on the pull request | its own comments, as review threads |
 
-In T3 Code a [lead agent](lead-and-worker.md#cross-family-code-review) starts the
+In T3 Code a [chief](lead-and-worker.md#cross-family-code-review) starts the
 review by itself before it merges a change. To start one yourself in Claude Code,
 use `/pr-check`, or in your project `/himmel-ops:pr-check`. Nothing refuses a pull
 request that had none.
