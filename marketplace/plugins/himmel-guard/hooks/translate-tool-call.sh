@@ -79,8 +79,8 @@ wired_by_project() {
 }
 
 wired_for_user() {
-    local tool file path found
-    case "$(cat "$CLAUDE_PROJECT_DIR/.claude/settings.json" 2>/dev/null)" in *"$1"*) return 1 ;; esac
+    local tool file path found named=false
+    case "$(cat "$CLAUDE_PROJECT_DIR/.claude/settings.json" 2>/dev/null)" in *"$1"*) named=true ;; esac
     tool=$(printf '%s' "$2" | jq -r '.tool_name | strings' 2>/dev/null) || return 1
     for file in "$CLAUDE_PROJECT_DIR/.claude/settings.local.json" "${CLAUDE_CONFIG_DIR:-${HOME:-}/.claude}/settings.json"; do
         [ -f "$file" ] && [ -r "$file" ] || continue
@@ -88,11 +88,12 @@ wired_for_user() {
         while IFS= read -r path; do
             [ -f "$path" ] && [ -r "$path" ] || { found=1; break; }
             found=0
-        done < <(jq -r --arg t "$tool" --arg name "${1//./[.]}" '[.hooks.PreToolUse[]?
+        done < <(jq -r --arg t "$tool" --arg name "${1//./[.]}" --argjson named "$named" '[.hooks.PreToolUse[]?
             | select((.matcher // "") as $m | $m == "" or $m == "*" or ($t | test("^(" + $m + ")$")))
             | .hooks[]? | select(has("if") | not) | select(.async != true) | .command | strings
-            | capture("\\AGUARDRAIL_BASH=\"(?<bash>[^\"$`\\\\]+)\" \"(?<node>[^\"$`\\\\]+)\" \"(?<skip>[^\"$`\\\\]+/scripts/hooks/guardrail-skip-in-himmel[.]js)\" \"(?<check>[^\"$`\\\\]+/scripts/hooks/" + $name + ")\"\\z")]
-            | last // empty | .bash, .node, .skip, .check' "$file" 2>/dev/null)
+            | (capture("\\AGUARDRAIL_BASH=\"(?<bash>[^\"$`\\\\]+)\" \"(?<node>[^\"$`\\\\]+)\" \"(?<skip>[^\"$`\\\\]+/scripts/hooks/guardrail-skip-in-himmel[.]js)\" \"(?<check>[^\"$`\\\\]+/scripts/hooks/" + $name + ")\"\\z") | select($named | not) | [.bash, .node, .skip, .check]),
+              (capture("\\Aif \\[ -f \"(?<check>[^\"$`\\\\]+/scripts/hooks/" + $name + ")\" \\]; then bash \"\\k<check>\"; else echo \"himmel: hook script missing [^\"$`\\\\]*\" >&2; exit 0; fi\\z") | [.check])]
+            | last // empty | .[]' "$file" 2>/dev/null)
         [ "$found" = 1 ] || return 0
     done
     return 1

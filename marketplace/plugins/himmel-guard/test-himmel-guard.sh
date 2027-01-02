@@ -289,17 +289,21 @@ want 0 "$(runs "$adopted" Bash "$(payload_for "$d")" "$d" "$guard_spec")" "proje
 
 wide="$tmp/wide" wide_user="$tmp/profile-home/.claude/settings.json"
 mkdir -p "$wide/.claude" && git init -q "$wide"
-for place in "$wide/.claude/settings.local.json" "$wide_user"; do
-    bash "$REPO/scripts/lib/wire-pretooluse-hooks.sh" "$place" "$like" >/dev/null || bad "fixture install into ${place##*/}"
-    want 1 "$(runs "$wide" Bash "$(payload_for "$d")" "$d" "$place:$like" "$guard_spec")" "14929 installed through ${place##*/}: $d runs once beside the plugin"
-    want 0 "$(runs "$wide" Bash "$(payload_for "$d")" "$d" "$guard_spec")" "14929 installed through ${place##*/}: the plugin is the one that steps aside"
+wire="$REPO/scripts/lib/wire-pretooluse-hooks.sh"
+for form in wrapped plain; do for place in "$wide/.claude/settings.local.json" "$wide_user"; do
+    if [ "$form" = plain ]; then bash "$wire" "$place" "$like" >/dev/null; else bash "$wire" --print-trio "$like" | jq '{hooks: {PreToolUse: map(.stanza)}}' > "$place"; fi || bad "fixture $form install into ${place##*/}"
+    own_start=1
+    [ "$form" = plain ] || own_start=0
+    want 1 "$(runs "$wide" Bash "$(payload_for "$d")" "$d" "$place:$like" "$guard_spec")" "14929 $form install in ${place##*/}: $d runs once beside the plugin"
+    want 0 "$(runs "$wide" Bash "$(payload_for "$d")" "$d" "$guard_spec")" "14929 $form install in ${place##*/}: the plugin is the one that steps aside"
     mv "$like/scripts/hooks/$d.sh" "$tmp/$d.kept"
-    want 1 "$(runs "$wide" Bash "$(payload_for "$d")" "$d" "$guard_spec")" "14929 installed through ${place##*/}, its script is gone: the plugin runs $d"
+    want 1 "$(runs "$wide" Bash "$(payload_for "$d")" "$d" "$guard_spec")" "14929 $form install in ${place##*/}, its script is gone: the plugin runs $d"
     mv "$tmp/$d.kept" "$like/scripts/hooks/$d.sh"
     jq -n '{permissions:{allow:["Bash(bash block-destructive-commands.sh)"]}}' > "$wide/.claude/settings.json"
-    want 1 "$(runs "$wide" Bash "$(payload_for "$d")" "$d" "$place:$like" "$guard_spec")" "14929 installed through ${place##*/}, the project only names $d, so that start steps aside: the plugin runs it"
+    want "$own_start" "$(runs "$wide" Bash "$(payload_for "$d")" "$d" "$place:$like")" "14929 $form install in ${place##*/}, the project only names $d: a wrapped start steps aside, a plain one does not"
+    want 1 "$(runs "$wide" Bash "$(payload_for "$d")" "$d" "$place:$like" "$guard_spec")" "14929 $form install in ${place##*/}, the project only names $d: $d still runs once"
     rm "$wide/.claude/settings.json" "$place"
-done
+done; done
 hook_for() { jq -n --arg c "$1" '{hooks:{PreToolUse:[{matcher:"Bash",hooks:[{type:"command",command:$c}]}]}}' > "${2:-$adopted}/.claude/settings.json"; }
 own_says() {
     local cmd
