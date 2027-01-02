@@ -81,6 +81,8 @@ const POSTS = new Set(["/api/settings", "/api/step/preview", "/api/step/run", "/
 const LITERALS_WAIT_MS = 1_500;
 /** So long a page without content waits for the fresh Status before it gets the last known one. */
 const LAST_KNOWN_AFTER_MS = 300;
+/** No source of Cost or Tool health failed or is only partly read. */
+const isWhole = (b: any): boolean => ![b.state, b.t3?.state, b.chain?.state, b.guard_fp?.state, b.coverage?.t3?.state, b.coverage?.rtk?.state].some((s) => s === "error" || s === "incomplete");
 /** A Status that took so long the last time is not even begun before the last known one is out. */
 const SLOW_STATUS_MS = 1_000;
 const SECRET_NAMES = [...secretsManifest.secrets, ...secretsManifest.stationSecrets].map((s: { name: string }) => s.name);
@@ -1011,6 +1013,8 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
     return new Response(old.body, { headers: { "content-type": "application/json", "cache-control": "no-store", "x-himmel-last-known": old.at, "x-himmel-sources-at": JSON.stringify(old.times) } });
   }
   const lastOf = new Map(["toolhealth", "cost", "judges"].map((view) => [view, keptStatus(env.HOME, now, secretLiterals, !readOnly, view)]));
+  /** Answers of Judges for which one of the readings failed; the body does not say so. */
+  const partial = new WeakSet<Response>();
   /** The whole view without a choice of its own: the last known answer for a page without content when the fresh one is slow. The fresh one goes on, and the page's next question gets it. */
   async function lastOrFresh(req: Request, view: string, answer: () => Promise<Response>): Promise<Response> {
     if (new URL(req.url).search) return answer();
@@ -1018,7 +1022,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
     const old = req.headers.has("x-himmel-last-known") ? kept.read(about, undefined) : null;
     const fresh = answer().then(async (r) => {
       const body = r.status === 200 ? await r.clone().text() : "";
-      if (body && !["error", "incomplete"].includes(JSON.parse(body).state)) kept.write({ of: about, version: "", at: new Date(now()).toISOString(), times: {}, took: now() - from, body });
+      if (body && !partial.has(r) && isWhole(JSON.parse(body))) kept.write({ of: about, version: "", at: new Date(now()).toISOString(), times: {}, took: now() - from, body });
       return r;
     });
     if (!old || await Promise.race([fresh.then(() => true, () => true), new Promise<boolean>((r) => { setTimeout(() => r(false), LAST_KNOWN_AFTER_MS); })])) return fresh;
@@ -1074,7 +1078,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
       throw e;
     }
   }
-  let judgesInFlight: Promise<{ body: string; etag: string }> | null = null;
+  let judgesInFlight: Promise<{ body: string; etag: string; clean: boolean }> | null = null;
   let judgesServed: { stamp: string; key: string; body: string; etag: string } | null = null;
   const judgesDbStamp = async (file: string): Promise<string> =>
     stateDbJudgesWatermark(Database, file) ?? `db:raw:${await judgesFilesStamp([file, `${file}-wal`])}`;
@@ -1119,10 +1123,12 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
       judgesServed = clean && fpBefore.t3 === fpAfter.t3 && dbBeforeRead === fpAfter.db && fpBefore.files === fpAfter.files && keyBefore === keyAfter
         ? { stamp: fpAfter.full, key: keyAfter, body, etag }
         : null;
-      return { body, etag };
+      return { body, etag, clean };
     };
-    const { body, etag } = await (judgesInFlight ??= read().finally(() => { judgesInFlight = null; }));
-    return cached(req, etag, () => body);
+    const { body, etag, clean } = await (judgesInFlight ??= read().finally(() => { judgesInFlight = null; }));
+    const res = cached(req, etag, () => body);
+    if (!clean) partial.add(res);
+    return res;
   }
   const gated = new WeakSet<Request>();
   async function route(req: Request): Promise<Response> {

@@ -41,6 +41,8 @@ const withLimit = (p, ms) => new Promise((done, fail) => {
   const timer = setTimeout(() => fail(new Error("limit")), ms);
   p.then(done, fail).finally(() => clearTimeout(timer));
 });
+/** An answer that is only the last known one is asked for again at the next visit. */
+export const wantsRead = ({ data, loading }) => !loading && (!data || !!data.keptAt);
 export function toolHealthLoader({ get, now = Date.now, onChange = () => {}, limitMs = LOAD_LIMIT_MS }) {
   let gen = 0;
   const state = { data: null, loading: false, loadedAt: null, error: null };
