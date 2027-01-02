@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /* usage: qa-pr-models.mjs pick|run --base <rev> --head <rev> [--repo <dir>] [--require-box]
-pick: does the change touch a formal model that can run here (models=true|false). run: runs them (said=clear|broken|unchecked).
+pick: does the change touch a formal model that can run here (models=true|false). run: runs them (said=clear|broken|old|unchecked).
 Both write their answer to GITHUB_OUTPUT too. exit 0 answered, 2 error */
 import { spawnSync } from 'node:child_process';
 import { appendFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -11,9 +11,10 @@ import { loadRegistry, modelsFor, sourcesOf } from './qa-registry.mjs';
 
 const REGISTRY = 'scripts/qa/model-registry.json';
 const FROM_REPLAY = { 'CLEAR-BOUNDED': 'clear', CONFIRMED: 'broken' };
-const FROM_EXIT = { 0: 'clear', 1: 'broken' };
-const TITLE = { clear: 'holds', broken: 'BROKEN', unchecked: 'NOT CHECKED' };
-const MARK = { clear: '- ', broken: '::error title=formal model::', unchecked: '::warning title=formal model::' };
+const FROM_EXIT = { 0: 'clear', 1: 'broken', 4: 'old' };
+const TITLE = { clear: 'holds', broken: 'BROKEN', old: 'OLD', outside: 'NOT CHECKED', unchecked: 'NOT CHECKED' };
+const MARK = { clear: '- ', broken: '::error title=formal model::', old: '::error title=formal model::', outside: '::warning title=formal model::', unchecked: '::warning title=formal model::' };
+const OUTSIDE = 'its model is not in this repository';
 const GONE = 'this change takes its entry out of the registry';
 const covers = (source, path) => (source.endsWith('/') ? path.startsWith(source) : path === source);
 
@@ -31,7 +32,7 @@ const quoted = (log) => log.replace(/^/gm, '| ').replaceAll('##[', '## [');
 function whyNot(model, old, paths) {
   if (!model) return GONE;
   if (old && sourcesOf(old).some((p) => paths.includes(p) && !sourcesOf(model).includes(p))) return 'this change takes a file it touches off its list';
-  if (!model.spec.startsWith('scripts/')) return 'its model is not in this repository';
+  if (!model.spec.startsWith('scripts/')) return old?.spec.startsWith('scripts/') ? 'this change moves its model out of the repository' : OUTSIDE;
   return model.replay.length === 0 ? 'it has no replay on the real code' : null;
 }
 
@@ -49,7 +50,8 @@ function touched(repo, base, head) {
   const gone = [...followed].filter((id) => !now.some((c) => c.id === id)).map((id) => ({ id, why: GONE }));
   return {
     base: diff.base, head: diff.head,
-    idle: [...models, ...gone].filter((m) => m.why).map((m) => ({ id: m.id, said: 'unchecked', why: m.why })),
+    idle: [...models, ...gone].filter((m) => m.why).map((m) => ({ id: m.id, said: m.why === OUTSIDE ? 'outside' : 'unchecked', why: m.why })),
+    moved: new Map(registry.models.map((m) => [m.id, sourcesOf(m).filter((p) => blobOf(repo, diff.head, p) !== m.synced.blobs[p])])),
     replays: models.filter((m) => !m.why).map((m) => m.id),
     checks: now.filter((c) => followed.has(c.id)),
   };
@@ -61,21 +63,22 @@ function replayed(repo, t, box) {
   try { return replayedInto(out, repo, t, box); } finally { rmSync(out, { recursive: true, force: true }); }
 }
 
-function replayedInto(out, repo, { base, head, replays }, box) {
+function replayedInto(out, repo, { base, head, moved, replays }, box) {
   const args = [...(box ? ['--require-box'] : []), '--out', out, '--repo', repo, '--registry', join(repo, REGISTRY), '--base', base, '--head', head, '--anchor', head, '--budget-s', '900', '--json', '--model', ...replays];
   const r = spawnSync(process.execPath, [join(HERE, 'qa-model-replay.mjs'), ...args], { encoding: 'utf8' });
   process.stderr.write(quoted(r.stderr));
+  const old = (id) => moved.get(id).length > 0 && { id, said: 'old', why: `its code has moved: ${moved.get(id).join(' ')}. Read the model against it, change the model if a step differs, then commit what this writes: node scripts/qa/qa-model-replay.mjs sync --model ${id} --note "<what you read>"` };
   let models;
   try { models = JSON.parse(r.stdout).models; } catch {
     const why = `the replay gave no answer: ${r.stderr.trim().split('\n').pop()}`;
-    return replays.map((id) => ({ id, said: 'unchecked', why }));
+    return replays.map((id) => old(id) || { id, said: 'unchecked', why });
   }
   return models.map((m) => {
     const said = FROM_REPLAY[m.verdict] ?? 'unchecked';
-    if (said !== 'broken') return { id: m.id, said, why: m.reason };
+    if (said !== 'broken') return old(m.id) || { id: m.id, said, why: m.reason };
     const { model, repro } = JSON.parse(readFileSync(m.bundle, 'utf8'));
     const why = `${m.reason}; ${repro.actual}`;
-    return model.status === 'infra' || model.controls.some((c) => c !== 'witness') ? { id: m.id, said: 'unchecked', why: `the model checker gave no full result; ${why}` } : { id: m.id, said, why };
+    return model.status === 'infra' || model.controls.some((c) => c !== 'witness') ? old(m.id) || { id: m.id, said: 'unchecked', why: `the model checker gave no full result; ${why}` } : { id: m.id, said, why };
   });
 }
 
@@ -116,5 +119,5 @@ await cli(import.meta, ([mode, ...argv]) => {
   }
   const rows = [...t.idle, ...replayed(repo, t, o['require-box']), ...t.checks.map((c) => followed(repo, c))];
   tell(rows);
-  return answer(`said=${['broken', 'unchecked', 'clear'].find((s) => rows.some((r) => r.said === s)) ?? 'unchecked'}`);
+  return answer(`said=${['broken', 'old', 'unchecked', 'clear'].find((s) => rows.some((r) => r.said === s)) ?? 'unchecked'}`);
 });

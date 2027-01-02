@@ -424,6 +424,18 @@ cp "$fixtureRepo/scripts/install/manifest.json" "$unreadRepo/scripts/install/"; 
 [ "$(jq -r '.redaction.env' "$work/unread.json")" = unreadable ] || fail "h3 unreadable .env not reported in the envelope (got $(jq -c '.redaction' "$work/unread.json"))"
 [ "$(jq -r '.redaction.env' "$out")" = ok ] || fail "h3 readable .env not reported ok"
 pass "h3 an unreadable .env is stated in the envelope"
+mkdir -p "$work/unread-home"
+( cd "$target" && unset JIRA_BASE_URL JIRA_EMAIL JIRA_PROJECT_KEY JIRA_API_TOKEN HIMMEL_PROFILE HIMMEL_CONFIG_DIR && HOME="$work/unread-home" \
+    HIMMELCTL_CACHE_DIR="$cacheDir" HIMMELCTL_REPO_ROOT="$unreadRepo" \
+    HIMMEL_LUNA_CONFIG_PATH="$cacheDir-luna-config.json" \
+    HIMMEL_REPORT_DOCTOR="$stubDoctor" HIMMEL_REPORT_CADENCE_ROOT="$scriptRoot" \
+    PATH="$fakeBin:$PATH" "$node_bin" "$wizard" report --json ) > "$work/unread-nojira.json" 2> "$work/unread-nojira.err" \
+  || fail "h3 no report with an unreadable .env and no Jira settings: $(cat "$work/unread-nojira.err")"
+for n in JIRA_BASE_URL JIRA_EMAIL JIRA_PROJECT_KEY JIRA_API_TOKEN; do
+  jq -e --arg id "secret:$n" --arg f "$unreadRepo/.env" '.rows[]|select(.id==$id)|.installed.detail == "not known: cannot read \($f)" and (.fix.remedy|contains($f))' "$work/unread-nojira.json" >/dev/null \
+    || fail "h3 $n does not say which file could not be read: $(jq -c --arg id "secret:$n" '.rows[]|select(.id==$id)' "$work/unread-nojira.json")"
+done
+pass "h3 a report without Jira settings works beside an unreadable .env and names the file"
 ( cd "$target" && HIMMEL_REPORT_NO_REDACT=1 HOME="$homeDir" \
       HIMMELCTL_CACHE_DIR="$cacheDir" HIMMELCTL_REPO_ROOT="$fixtureRepo" \
       HIMMEL_LUNA_CONFIG_PATH="$cacheDir-luna-config.json" \
