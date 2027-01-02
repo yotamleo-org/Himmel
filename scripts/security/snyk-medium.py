@@ -5,7 +5,7 @@ Usage: snyk-medium.py night <repo> <scan.json> <state folder> <ticket> [<program
        snyk-medium.py list <repo> <scan.json>
 The program gets <pull request> <full head> <model> <model>; without one, gh merges when the checks are green.
 night: what the model calls a danger stands in <state folder>/medium.json, and the security audit rings for it like for a high one.
-Exit: 0 done, 1 something was told to the chief or rung, 2 no finished scan.
+Exit: 0 done, 1 something was told to the chief or rung, 2 no finished scan, 3 it broke and told nobody.
 """
 from datetime import date
 import json
@@ -14,6 +14,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import traceback
 
 HERE = Path(__file__).resolve().parent
 LIST = 'scripts/security/snyk-code-triage.tsv'
@@ -47,24 +48,28 @@ def tell(worker, reason, log, cause, todo):
 
 
 def findings(report):
-    """All findings of the scan by id. An id that stands for a high one anywhere counts as high."""
+    """The places of each finding of the scan by id."""
     found = {}
     for part in (report.get('code') or {}).get('runs') or []:
         for item in part.get('results') or []:
             name = (item.get('fingerprints') or {}).get('identity')
-            if name and (name not in found or item.get('level') == 'error'):
-                found[name] = item
+            if name:
+                found.setdefault(name, []).append(item)
     return found
+
+
+def medium(places):
+    return all(item.get('level') == 'warning' for item in places)
 
 
 def triage(report, listed):
     return [line.split('\t') for line in run(sys.executable, '-I', HERE / 'snyk-triage.py', report, listed).splitlines()]
 
 
-def shown(repo, head, item):
-    """The code along the finding's path, with its line numbers."""
-    places = [item['locations'][0]]
-    for flow in item.get('codeFlows') or []:
+def shown(repo, head, items):
+    """The code along the paths of one finding, with its line numbers."""
+    places = [item['locations'][0] for item in items]
+    for flow in (flow for item in items for flow in item.get('codeFlows') or []):
         places += [step['location'] for step in flow['threadFlows'][0]['locations']]
     wanted = {}
     for place in places:
@@ -78,11 +83,16 @@ def shown(repo, head, item):
     return code
 
 
-def ask(repo, head, item, work, ticket):
-    """The model's verdict and reason, or None when it gave no usable answer."""
-    first = item['locations'][0]['physicalLocation']
-    (work / 'prompt').write_text(json.dumps({'rule': item['ruleId'], 'scanner says': item['message']['text'], 'flagged file': first['artifactLocation']['uri'],
-                                             'flagged line': first['region']['startLine'], 'files': shown(repo, head, item)}, indent=1), encoding='utf-8')
+def ask(repo, head, items, work, ticket):
+    """The model's verdict and reason, or None when it gave no usable answer. An @ goes over escaped: claude opens the file that a plain one names."""
+    first = items[0]['locations'][0]['physicalLocation']
+    try:
+        code = shown(repo, head, items)
+    except RuntimeError as error:
+        print(f'no answer: {error}')
+        return None
+    (work / 'prompt').write_text(json.dumps({'rule': items[0]['ruleId'], 'scanner says': items[0]['message']['text'], 'flagged file': first['artifactLocation']['uri'],
+                                             'flagged lines': [item['locations'][0]['physicalLocation']['region']['startLine'] for item in items], 'files': code}, indent=1).replace('@', '\\u0040'), encoding='utf-8')
     (work / 'order').write_text(ORDER, encoding='utf-8')
     (work / 'schema').write_text(json.dumps(SCHEMA), encoding='utf-8')
     answer = work / 'answer.json'
@@ -124,7 +134,7 @@ def faults(tree, base, report_file):
         row = said.get(cells[0])
         if len(cells) != 6 or cells[1] != 'false-positive' or not cells[4].strip() or not cells[5]:
             wrong.append('a line has not the form of the list')
-        elif not row or found[cells[0]].get('level') != 'warning':
+        elif not row or not medium(found[cells[0]]):
             wrong.append(f'{cells[0]} is no finding that the scan rates medium')
         elif [cells[2], cells[3], cells[5]] != [row[1], row[2], row[5]] or row[3] != 'open':
             wrong.append(f'the line of {cells[0]} does not fit an open finding of the scan')
@@ -203,14 +213,14 @@ def night(repo, report_file, state_dir, ticket, hand_on=None):
     found, seen, take = findings(report), {}, []
     with tempfile.TemporaryDirectory(prefix='medium-') as place:
         for name, rule, file, state, _, mark in triage(report_file, Path(repo) / LIST):
-            if state != 'open' or found[name].get('level') != 'warning':
+            if state != 'open' or not medium(found[name]):
                 continue
             was = known['seen'].get(f'{name} {mark}', {'nights': 0})
             if 'verdict' not in was:
                 answer = ask(report['repo'], report['head'], found[name], Path(place), ticket) if mark else None
                 was = {'verdict': answer[0], 'reason': answer[1], 'date': today} if answer else {'nights': was['nights'] + 1}
             seen[f'{name} {mark}'] = was
-            line = found[name]['locations'][0]['physicalLocation']['region']['startLine']
+            line = found[name][0]['locations'][0]['physicalLocation']['region']['startLine']
             print(f"{was.get('verdict', 'no answer')}: {rule} {file}:{line}: {was.get('reason', '')}")
             if was.get('verdict') == 'harmless':
                 take.append([name, 'false-positive', rule, file, f"{Path(file).name}:{line}: {was['reason']} Read by {MODEL}, {was['date']}.", mark])
@@ -233,7 +243,7 @@ def night(repo, report_file, state_dir, ticket, hand_on=None):
 def show(repo, report_file):
     found = findings(json.loads(Path(report_file).read_text(encoding='utf-8')))
     rows = [line.split('\t') for line in (Path(repo) / LIST).read_text(encoding='utf-8').splitlines() if line.strip() and not line.startswith('#')]
-    rows = [r for r in rows if r[0] in found and found[r[0]].get('level') == 'warning']
+    rows = [r for r in rows if r[0] in found and medium(found[r[0]])]
     print(f'{len(rows)} medium findings are on the list, the newest first')
     for r in rows:
         print(f'{r[3]}  {r[2]}\n    {r[4]}')
@@ -245,4 +255,8 @@ if __name__ == '__main__':
     verb, counts = verbs.get((sys.argv + [''])[1], (None, ()))
     if len(sys.argv) not in counts:
         sys.exit(__doc__)
-    sys.exit(verb(*sys.argv[2:]))
+    try:
+        sys.exit(verb(*sys.argv[2:]))
+    except Exception:
+        traceback.print_exc()
+        sys.exit(3)
