@@ -1768,9 +1768,9 @@ EOF
     chmod +x "$TMP_ROOT/place-bin/shellcheck"
     place_lint() { env CI="$1" HOME="$2" SC_RAN="$TMP_ROOT/place-ran" PATH="$TMP_ROOT/place-bin:$PATH" bash "$LINT" "$CLEAN"; }
     python3 - "$TMP_ROOT/place-home/.himmel/locks" <<'PY' &
-import fcntl, pathlib, sys, time
+import fcntl, os, pathlib, sys, time
 folder = pathlib.Path(sys.argv[1])
-held = [(folder / f"shellcheck-{n}").open("a") for n in range(64)]
+held = [(folder / f"shellcheck-{n}").open("a") for n in range(os.cpu_count() or 1)]
 for lock in held:
     fcntl.flock(lock, fcntl.LOCK_EX)
 (folder / "held").touch()
@@ -1778,7 +1778,7 @@ time.sleep(600)
 PY
     PLACE_HOLDER=$!
     while [ ! -e "$TMP_ROOT/place-home/.himmel/locks/held" ] && kill -0 "$PLACE_HOLDER" 2>/dev/null; do sleep 0.1; done
-    if place_lint true "$TMP_ROOT/place-home" >/dev/null 2>&1 && [ -e "$TMP_ROOT/place-ran" ]; then pass "with CI set ShellCheck waits for no other run"; else fail "with CI set ShellCheck did not run"; fi
+    if place_lint true "$TMP_ROOT/place-home" > "$TMP_ROOT/place-ci.out" 2>&1 && [ -e "$TMP_ROOT/place-ran" ] && ! grep -q waiting "$TMP_ROOT/place-ci.out"; then pass "with CI set ShellCheck waits for no other run"; else fail "with CI set ShellCheck did not run"; fi
     rm -f "$TMP_ROOT/place-ran"
     place_lint '' "$TMP_ROOT/place-home" > "$TMP_ROOT/place.out" 2>&1 &
     PLACE_RUN=$!

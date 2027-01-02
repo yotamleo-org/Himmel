@@ -9,6 +9,7 @@ import shlex
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 
 try:
@@ -209,36 +210,42 @@ def parse_file(path):
     return [("parse", message or "shell syntax check failed")]
 
 
-@contextlib.contextmanager
-def place():
-    """Runs of several agents meet on one computer, and one ShellCheck can hold 1 GB: all runs share one place for each 4 GB of memory. A lock ends with its process."""
-    if fcntl is None or os.environ.get("CI"):
-        yield
-        return
-    folder = Path.home() / ".himmel" / "locks"
+def processors():
+    return len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else os.cpu_count() or 1
+
+
+def take_place():
+    """One ShellCheck can hold 1 GB, and runs of several agents meet on one computer: all runs share one place for each 4 GB of memory, at most one for each processor. A lock ends with its process."""
     try:
+        folder = Path.home() / ".himmel" / "locks"
         folder.mkdir(parents=True, exist_ok=True)
-        count = max(1, os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE") // 2**32)
-        locks = [(folder / f"shellcheck-{n}").open("a") for n in range(count)]
-    except OSError:
-        yield
-        return
-    told = False
-    try:
+        count = max(1, min(processors(), os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE") // 2**32))
         while True:
-            for lock in locks:
+            for n in range(count):
+                lock = (folder / f"shellcheck-{n}").open("a")
                 try:
                     fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    return lock
                 except BlockingIOError:
-                    continue
-                yield
-                return
-            if not told:
-                print("shell-lint: other runs use all places for ShellCheck on this computer; waiting", file=sys.stderr)
-                told = True
+                    lock.close()
+            if not told.is_set():
+                told.set()
+                print("shell-lint: all places for ShellCheck on this computer are in use; waiting", file=sys.stderr)
             time.sleep(0.2)
+    except (OSError, RuntimeError):
+        return None
+
+
+told = threading.Event()
+
+
+@contextlib.contextmanager
+def place():
+    lock = take_place() if fcntl and not os.environ.get("CI") else None
+    try:
+        yield
     finally:
-        for lock in locks:
+        if lock:
             lock.close()
 
 
@@ -329,7 +336,7 @@ def scan_batches(batches, shellcheck, covered, sc_dir, sc_env, follow, readers):
     try:
         cpus = max(1, int(subprocess.check_output(["nproc"], stderr=subprocess.DEVNULL)))
     except (OSError, ValueError, subprocess.SubprocessError):
-        cpus = len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else os.cpu_count() or 1
+        cpus = processors()
     sc_workers = min(cpus, int(os.environ.get("SHELL_LINT_JOBS") or (2 if os.environ.get("CI") else 1))) if follow else cpus
     workers = max(1, min(sc_workers, len(batches)))
     parse_workers = max(1, min(4, cpus // workers))
