@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # evidence: the chief's drift program counts the rows of a made-up drift report that need work, leaves out a hold that still stands, refuses the removed order writer and writes nothing for it, and no page or help text tells anybody to run that writer
 # verify: fix
-# mutate: docs/handover/chief-sections/weekly-duty.md::Dependabot PR. In that turn, dispatch ONE combined bump worker for those PRs.
-# mutate-with: Dependabot PR. In that turn, write the order with `drift-brief.py brief`.
+# mutate: scripts/handover/chief-kit/drift-brief.py::tick.sh runs it on a copy of the open issue's body it re-reads at most once an hour
+# mutate-with: write the order with drift-brief.py brief, tick.sh runs the count at most once an hour
 # not-shown: the real nightly drift issue (https://github.com/yotamleo-org/Himmel/issues?q=label%3Afork-drift); the report and the holds file are made up
 set -u
 
