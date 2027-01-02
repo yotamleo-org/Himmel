@@ -250,11 +250,6 @@ const docSpans = (scriptRe = CHIEF_KIT_SCRIPT, roots = SCAN_ROOTS, excludes = SP
   }
   return out;
 };
-const printingShellFiles = () => {
-  const files = gitLines(['ls-files', '--', 'scripts']).filter((f) => f.endsWith('.sh') && !/\/test-[^/]*\.sh$/.test(f) && !f.includes('/tests/'));
-  assert.ok(files.includes('scripts/handover/chief-kit/ready-check.sh'), `anti-vacuity: ready-check.sh missing from ${files.length} listed scripts`);
-  return files;
-};
 test('every printed ready-check command matches one chief allow pattern', () => {
   const spans = docSpans();
   assert.ok(spans.length >= 2, `anti-vacuity: expected the docs spans, got ${spans.length}`);
