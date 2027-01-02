@@ -132,6 +132,7 @@ settings the UI shows are read and written with:
 ```bash
 himmelctl config get <path>
 himmelctl config set <path> <value>
+himmelctl config help
 himmelctl config list [<prefix>] [--json]
 himmelctl config reset <path> [--yes]
 ```
@@ -145,8 +146,9 @@ The accepted value depends on the path:
 | `tracker.teamMode` | `on` / `off` | `HIMMEL_TRACKER_TEAM_MODE`, the board's team-mode switch; `config get` prints `on` or `off` |
 | `status.operatorView` | `on` / `off` | `HIMMEL_STATUS_OPERATOR_VIEW`, marks the operator view of the Status page; not set means `off`; `config get` prints `on` or `off` |
 | `hooks.plugin.<name>` | `on` / `off` | Opt-in hook plugins; set-only, runs `claude plugin enable` or `disable` |
-| `commit.tracker` | `jira` / `local` / `none` | The commit rules' tracker |
-| `commit.ticketIdRequired` | `on` / `off` | Whether a commit needs a ticket reference |
+| `commit.tracker` | `jira` / `github` / `local` / `none` | The ticket system. In the folder of a project it counts for that project only (`.himmel/project.conf` there), elsewhere for the whole computer; `github` only in a project whose address is on GitHub |
+| `commit.ticketIdRequired` | `on` / `off` | Whether a commit needs a ticket reference; saved in the same place |
+| `commit.conventional` | `on` / `off` | Whether commits and pull request titles follow Conventional Commits. On by default means: when nobody chose; a choice for the whole computer counts for new projects too; saved in the same place |
 | `handover.root` | an absolute directory | `HANDOVER_DIR`, created if missing |
 | `luna.vaultPath` | an existing absolute directory | `LUNA_VAULT_PATH` |
 | `himmel.repo` | an existing absolute directory | `HIMMEL_REPO` |

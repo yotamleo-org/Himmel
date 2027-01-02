@@ -27,7 +27,7 @@ dry-run first, then, once confirmed, runs the `himmelctl` command printed under 
 | Models and tools for handed-out work | the local lane overlay `lanes.local.json`, through `himmelctl config set lanes.<id>` | next time work is handed to a lane |
 | Auto-ship steps | `HIMMEL_INITIATIVE` in `~/.himmel/himmel.conf` (or `himmel.conf.local` when that file sets the key), through `himmelctl config set initiative.<step>` | the next Claude Code or Codex session |
 | Scheduled jobs | the job's crontab entry, through its `*-cadence.sh arm` or `disarm` | at the next scheduled run |
-| **Tracker** and **Every commit names a ticket** (Configure, Tracker tile) | `TRACKER` and `TICKET_ID_REQUIRED` in `~/.himmel/himmel.conf`, through `himmelctl config set commit.<key>` | your next commit |
+| Tickets and commits (Configure, Project settings tile) | `.himmel/project.conf` of the chosen project, through `himmelctl config set` or `reset` in its folder; only names and values from the settings list are taken | your next commit |
 | Folders: handover notes and the luna vault (Configure, Project scope tile) | `HANDOVER_DIR` and `LUNA_VAULT_PATH` in `~/.himmel/himmel.conf`, through `himmelctl config set handover.root` or `luna.vaultPath`; an absolute path with no `.` or `..` part, quote, `#`, `$`, backslash or control character | the next command or session that reads it |
 | Worker limit (Configure, Project scope tile) | The row is read-only. It shows the current and default limits. To change the limit, edit `~/.himmel/config.json` `.policy.HIMMEL_FLEET_CAP`; a legacy `.env` line still applies until that key is set, and a value exported in the shell that launches a worker is ignored | the next worker launch |
 | VM mode (Configure, Project scope tile) | the `vm` section of the himmel config file in `~/.himmel`: `local`, `remote` (ssh target, port, identity) or `none`; validated before the write | the next VM proof run |
@@ -40,13 +40,14 @@ note and the gate continues, it never waits; a reviewer set to `hard` holds the 
 `CR_FLOOR_FALLBACK`) appear under **Timeouts and tiers**. Each row gives the current value,
 the default and where to change it.
 
-Configure is one page with five group tiles: Secrets, Review, Tracker, Project scope and Remote setup. Remote setup is a read-only checklist of the main bot, away launches with their end date and the sudo approval bot: each row shows its live state and the command to run next, and no token or secret is ever shown. One tile is open at a time and
+Configure is one page with six group tiles: Project settings, Secrets, Review, Tracker, Project scope and Remote setup. Remote setup is a read-only checklist of the main bot, away launches with their end date and the sudo approval bot: each row shows its live state and the command to run next, and no token or secret is ever shown. One tile is open at a time and
 the open one rides the address (`#/config?tile=tracker`). Under the tile row, a Check this install strip runs the doctor
 (see below); it hides while a tile is open and shows again when the tile closes. The old Settings and Setup pages are gone: `#/setup` lands here with the Secrets
 tile open, and the install hand-off link below still works. Triage and the inventory moved to the Health page (What is broken, Every item checked).
-On the Tracker tile, **Connection · where tickets live** lets you choose the tracker.
-**Commit rules · what a commit carries** includes the **Every commit names a ticket** switch.
-Both use the same dry-run box. Enter your Jira details on the Secrets tile under **Jira · where tickets live**.
+**Project settings** holds the choices a project was set up with, such as its ticket system. Pick the project, change what you want
+and press **Save**: the page lists old and new values before the click, says per setting whether it was saved, and **Undo** takes the
+last save back. The list comes from `himmelctl config list`, so a new setting shows up there by itself.
+Enter your Jira details on the Secrets tile under **Jira · where tickets live**.
 
 The Secrets tile starts with an Account step. On a fresh install it creates the login the always-on UI asks
 for: a user name and a password of at least 8 characters, kept only as a hash. It does this once, from an

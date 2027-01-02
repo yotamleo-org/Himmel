@@ -500,6 +500,7 @@ for verb_pair in "scope status" "trust status"; do
 done
 echo "ok: caseP2 config/scope/trust verb handling is unaffected by the new 'profile' dispatch — never misrouted, never touch the profile stub"
 
+_cwdQ=$PWD; cd "$work" || fail "caseQ: cannot enter $work"
 fxQ="$work/fixtureQ"; build_fixture "$fxQ"
 _hQ="$work/home-Q-$$-$RANDOM"; mkdir -p "$_hQ"
 confQ="$_hQ/.himmel/himmel.conf"
@@ -528,8 +529,10 @@ grep -qE '^OTHER_KEY=keepme$' "$confQ" || fail "caseQ: a line other than the com
 cp "$confQ" "$confQ.before"
 run_cfg_q set commit.ticketIdRequired on
 [ "$CFG_RC" -eq 2 ] || fail "caseQ: ticketIdRequired with tracker none should exit 2 (got rc=$CFG_RC): $CFG_OUT"
-run_cfg_q set commit.tracker github
+run_cfg_q set commit.tracker gitlab
 [ "$CFG_RC" -eq 2 ] || fail "caseQ: an unknown tracker should exit 2 (got rc=$CFG_RC): $CFG_OUT"
+run_cfg_q set commit.tracker github
+[ "$CFG_RC" -eq 2 ] || fail "caseQ: github outside a project should exit 2 (got rc=$CFG_RC): $CFG_OUT"
 run_cfg_q set commit.ticketIdPattern '^X-1$'
 [ "$CFG_RC" -eq 2 ] || fail "caseQ: the ticket pattern is never settable through config (got rc=$CFG_RC): $CFG_OUT"
 cmp -s "$confQ.before" "$confQ" || fail "caseQ: a refused set must leave himmel.conf untouched (got: $(cat "$confQ" 2>&1))"
@@ -660,6 +663,86 @@ run_cfg_q6 reset status.operatorView
 [ "$CFG_RC" -eq 0 ] || fail "caseQ7: reset status.operatorView should exit 0 (got rc=$CFG_RC): $CFG_OUT"
 lacks_line "$_hQ6/.himmel/himmel.conf" 'HIMMEL_STATUS_OPERATOR_VIEW' "caseQ7: reset takes the key out of himmel.conf"
 echo "ok: caseQ7 status.operatorView set/get/reset round-trips HIMMEL_STATUS_OPERATOR_VIEW and refuses other values"
+
+fxQ8="$work/fixtureQ8"; build_fixture "$fxQ8"
+_hQ8="$work/home-Q8-$$-$RANDOM"; mkdir -p "$_hQ8/.himmel"
+printf 'TRACKER=jira\nTICKET_ID_REQUIRED=1\nTICKET_ID_PATTERN=ABC-[0-9]+\n' > "$_hQ8/.himmel/himmel.conf"
+cp "$_hQ8/.himmel/himmel.conf" "$work/confQ8.before"
+for _pQ8 in game shed cellar; do git init -q "$work/$_pQ8" || fail "caseQ8: git init $_pQ8"; done
+git -C "$work/game" remote add origin https://github.com/someone/game.git
+git -C "$work/shed" remote add origin https://github.com/someone/shed.git
+git -C "$work/cellar" remote add origin https://example.invalid/someone/cellar.git
+in_q8() {
+  local _dir="$work/$1"; shift
+  set +e
+  CFG_OUT=$(cd "$_dir" && HOME="$_hQ8" HIMMELCTL_CACHE_DIR="$_hQ8.himmelctl-cache" HIMMEL_LUNA_CONFIG_PATH="$_hQ8.himmelctl-cache/luna-config.json" HIMMELCTL_REPO_ROOT="$fxQ8" JIRA_PROJECT_KEY='' TRACKER='' \
+    "$node_bin" "$wizard" config "$@" 2>&1)
+  CFG_RC=$?
+  set -e
+}
+gate_q8() {
+  printf '%s\n' "$2" > "$work/msgQ8"
+  (cd "$work/$1" && unset TICKET_ID_REQUIRED TICKET_ID_PATTERN TICKET_ID_EXEMPT_AUTHORS TRACKER CLAUDECODE && export JIRA_PROJECT_KEY=ABC \
+    && HOME="$_hQ8" bash "$repo_root/scripts/hooks/check-commit-msg.sh" "$work/msgQ8" 2>&1)
+}
+in_q8 game set commit.tracker github
+[ "$CFG_RC" -eq 0 ] || fail "caseQ8: github in a project on GitHub should exit 0 (got rc=$CFG_RC): $CFG_OUT"
+grep -qxF 'TRACKER=github' "$work/game/.himmel/project.conf" || fail "caseQ8: the choice should stand in the project (got: $(cat "$work/game/.himmel/project.conf" 2>&1))"
+[ "$(ls -A "$work/game/.himmel")" = project.conf ] || fail "caseQ8: the project should get one file only (got: $(ls -A "$work/game/.himmel"))"
+in_q8 game get commit.tracker
+case "$CFG_OUT" in *github*project.conf*) ;; *) fail "caseQ8: get should name github and project.conf (got: $CFG_OUT)" ;; esac
+gate_q8 game 'fix: the player no longer falls through the floor (#12)' >/dev/null || fail "caseQ8: a commit with #12 should pass in game"
+_gQ8=$(gate_q8 game 'fix: the player no longer falls through the floor ABC-12') && fail "caseQ8: the Jira form should be refused in game"
+case "$_gQ8" in *'Commit refused: it names no ticket.'*'(#12)'*) ;; *) fail "caseQ8: the refusal should show the GitHub form (got: $_gQ8)" ;; esac
+gate_q8 shed 'fix: new lock ABC-12' >/dev/null || fail "caseQ8: the other project should keep the computer's Jira form"
+gate_q8 shed 'fix: new lock (#12)' >/dev/null && fail "caseQ8: the other project should refuse the GitHub form"
+in_q8 cellar set commit.tracker github
+[ "$CFG_RC" -eq 2 ] || fail "caseQ8: github in a project elsewhere should exit 2 (got rc=$CFG_RC): $CFG_OUT"
+[ ! -e "$work/cellar/.himmel" ] || fail "caseQ8: a refused set must write nothing"
+in_q8 game set commit.tracker none
+gate_q8 game 'fix: the player no longer falls through the floor' >/dev/null || fail "caseQ8: with none a commit needs no ticket, whatever the computer asks"
+in_q8 game set commit.tracker github
+gate_q8 game 'fix: the player no longer falls through the floor' >/dev/null && fail "caseQ8: back on github a commit without a ticket should be refused"
+in_q8 game reset commit.tracker
+[ "$CFG_RC" -eq 0 ] || fail "caseQ8: reset should exit 0 (got rc=$CFG_RC): $CFG_OUT"
+grep -q '^TRACKER=' "$work/game/.himmel/project.conf" && fail "caseQ8: reset should take the choice out of the project"
+gate_q8 game 'fix: new lock ABC-12' >/dev/null || fail "caseQ8: after the reset the computer's ticket form should count again"
+in_q8 game set commit.tracker local
+[ "$(git -C "$work/game" config himmel.trackerPrefix)" = GAME ] || fail "caseQ8: a local list should be named after the project (got: $CFG_OUT)"
+gate_q8 game 'fix: a softer jump GAME-3' >/dev/null || fail "caseQ8: a commit with GAME-3 should pass"
+gate_q8 game 'fix: a softer jump (#3)' >/dev/null && fail "caseQ8: #3 stays for GitHub, a list with its own name refuses it"
+gate_q8 game 'a softer jump GAME-3' >/dev/null && fail "caseQ8: Conventional Commits should be on at first"
+in_q8 game
+[ "$CFG_RC" -eq 0 ] || fail "caseQ8: config alone should exit 0 (got rc=$CFG_RC): $CFG_OUT"
+for _wQ8 in 'commit.tracker: local (layer: project.conf)' 'Where the tickets are: jira, github' 'commit.conventional: (unset)' '(Conventional Commits). off (0): any title is fine.'; do
+  grepq "$CFG_OUT" -F "$_wQ8" || fail "caseQ8: config alone should list and explain the choices of the project: [$_wQ8] is missing (got: $CFG_OUT)"
+done
+in_q8 game help
+[ "$CFG_RC" -eq 0 ] || fail "caseQ8: config help should exit 0 (got rc=$CFG_RC): $CFG_OUT"
+for _wQ8 in 'himmelctl config set <name> <value>' 'commit.tracker: local (layer: project.conf)' 'commit.conventional: (unset)'; do
+  grepq "$CFG_OUT" -F "$_wQ8" || fail "caseQ8: config help should name the commands and the choices: [$_wQ8] is missing (got: $CFG_OUT)"
+done
+in_q8 game set commit.conventional off
+gate_q8 game 'a softer jump GAME-3' >/dev/null || fail "caseQ8: switched off, any form should pass"
+in_q8 game reset commit.conventional
+printf 'module.exports = {};\n' > "$work/game/commitlint.config.js"
+gate_q8 game 'a softer jump GAME-3' >/dev/null || fail "caseQ8: a project's own commit rule should be kept"
+in_q8 game set commit.conventional on
+gate_q8 game 'a softer jump GAME-3' >/dev/null && fail "caseQ8: turned on by hand it should count beside the project's own rule"
+cmp -s "$work/confQ8.before" "$_hQ8/.himmel/himmel.conf" || fail "caseQ8: a project's choice must leave himmel.conf as it was"
+printf 'TRACKER=local\n' > "$_hQ8/.himmel/himmel.conf"
+git init -q "$work/toys" || fail "caseQ8: git init toys"
+git init -q "$work/attic" || fail "caseQ8: git init attic"
+mkdir -p "$work/stateQ8"
+in_q8 toys set commit.tracker local
+[ "$(git -C "$work/toys" config himmel.trackerPrefix)" = TOYS ] || fail "caseQ8: a new list gets its own name, also when the computer keeps local lists (got: $CFG_OUT)"
+(cd "$work/attic" && HOME="$_hQ8" HANDOVER_DIR="$work/stateQ8" USER_SLUG=kim TRACKER=local bash "$repo_root/scripts/ticket.sh" new 'Sweep the floor') > "$work/newQ8" 2>&1 || fail "caseQ8: cannot make a ticket in attic: $(cat "$work/newQ8")"
+HANDOVER_DIR="$work/stateQ8" USER_SLUG=kim in_q8 attic set commit.tracker local
+[ "$CFG_RC" -eq 0 ] || fail "caseQ8: local in attic should exit 0 (got rc=$CFG_RC): $CFG_OUT"
+git -C "$work/attic" config --get himmel.trackerPrefix >/dev/null && fail "caseQ8: a list that holds LOCAL-1 keeps its name (got: $CFG_OUT)"
+gate_q8 attic 'fix: a clean floor LOCAL-1' >/dev/null || fail "caseQ8: LOCAL-1 should still pass in attic"
+echo "ok: caseQ8 a project's ticket system stands in the project, the others keep theirs"
+cd "$_cwdQ" || fail "caseQ: cannot return to $_cwdQ"
 
 fxR="$work/fixtureR"; build_fixture "$fxR"
 _hR="$work/home-R-$$-$RANDOM"; mkdir -p "$_hR"

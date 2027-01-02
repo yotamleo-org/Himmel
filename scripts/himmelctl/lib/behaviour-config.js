@@ -218,4 +218,4 @@ function confPathOk(v) {
   return CONF_PATH_RE.test(v) && path.posix.normalize(v) === v;
 }
 
-module.exports = { confPath, confLocalPath, configFiles, readConfigVar, envOrConf, layersSetting, profileLayer, writeTarget, upsertConfEntries, confPathOk, explain };
+module.exports = { confPath, confLocalPath, configFiles, readConf, readConfigVar, envOrConf, layersSetting, profileLayer, writeTarget, upsertConfEntries, confPathOk, explain };

@@ -304,6 +304,36 @@ out=$(cd "$gm" && run_wizard "$h5" --dry-run </dev/null) \
 grepq "$out" 'commit these files on a branch' || fail "case5b: on a feature branch the plain line stays: $out"
 echo "ok: case5b E-03 on main the summary offers the one allowed commit; on a branch it stays plain"
 
+gq="$work/game"; git init -q "$gq"
+ask_in_game() {
+  (cd "$gq" && unset JIRA_PROJECT_KEY && run_wizard "$work/h8" --dry-run) <<INPUT
+starter
+project
+none
+inline
+
+no
+none
+no
+no
+
+$1
+yes
+yes
+INPUT
+}
+mkdir -p "$work/h8"
+out=$(ask_in_game none) || fail "case8: wizard failed without an address: $out"
+grepq "$out" 'Where are the tickets of this project?' || fail "case8: the question is missing: $out"
+grepq "$out" 'GitHub issues' && fail "case8: GitHub issues must not be offered without an address on GitHub: $out"
+git -C "$gq" remote add origin git@github.com:someone/game.git
+out=$(ask_in_game 2) || fail "case8: wizard failed on GitHub: $out"
+grepq "$out" '^  2) GitHub issues — The issues of this project on GitHub\. Commits name one like #12\.$' || fail "case8: GitHub issues must be the second choice: $out"
+grepq "$out" 'follow Conventional Commits' || fail "case8: the commit form must be explained: $out"
+grepq "$out" 'ticket ID pattern' && fail "case8: GitHub has one form, so no pattern is asked: $out"
+grepq "$out" "would write TRACKER=github, TICKET_ID_REQUIRED=1 to .*/game/\.himmel/project\.conf" || fail "case8: the choice must go to the project: $out"
+echo "ok: case8 GitHub issues is offered only for a project on GitHub and is saved in that project"
+
 echo "pending: J7 commit-msg gate row (gate honours the written keys in an adopter project)"
 
 echo "PASS: test-wizard-commit-rules.sh"

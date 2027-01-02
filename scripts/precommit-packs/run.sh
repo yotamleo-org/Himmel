@@ -161,6 +161,15 @@ core_hookspath() {
   esac
 }
 
+conventional() {
+  local lib="$PACK_DIR/../scripts/lib"
+  [ -r "$lib/project-mode.sh" ] || lib="$PACK_DIR/../lib"
+  [ -r "$lib/project-mode.sh" ] && [ -r "$lib/load-dotenv.sh" ] || return 0
+  # shellcheck source=scripts/lib/load-dotenv.sh
+  # shellcheck source=scripts/lib/project-mode.sh
+  ( . "$lib/load-dotenv.sh" && . "$lib/project-mode.sh" && load_dotenv CONVENTIONAL_COMMITS && project_mode_conventional )
+}
+
 core_commit_msg() {
   local file="${HOOK_ARGS[0]:-}" subject reverted
   if [ -z "$file" ] || [ ! -f "$file" ]; then
@@ -178,7 +187,7 @@ core_commit_msg() {
   case "$subject" in
     "fixup! "*|"squash! "*|"amend! "*) ;;
     *)
-      if ! grep -Eq '^(feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert)(\([^)]+\))?!?: .+' <<< "$subject"; then
+      if conventional && ! grep -Eq '^(feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert)(\([^)]+\))?!?: .+' <<< "$subject"; then
         fail "commit message must be a conventional commit: type(scope): subject  (types: feat fix docs style refactor perf test build ci chore revert). Got: $subject"
         return
       fi

@@ -10,6 +10,8 @@ import { statusPage } from "/status-page.js";
 import { bellPanel, loadNeeds, newAsks, settingsPanel } from "/status-notes.js";
 import { renderAgentSetup } from "/agent-setup.js";
 import { apiRolesDraft, renderConfigure as render } from "/setup.js";
+import { changesOf, newUi, saveSettings, undoOf } from "/settings.js";
+import { lunaPage } from "/luna-page.js";
 import { STALE_LINK, applyTheme, barControls, boardAddress, fleetDot, healthDot, landingPage, navLinks, openArea, parseLanding, railMarkup, scrollLinks, storedTheme, themeStorage, toggleTheme } from "/nav.js";
 
 const $ = (s) => document.querySelector(s);
@@ -97,13 +99,15 @@ const costView = { open: [] };
 let checksModel = null, checksErr = false, checksGen = 0;
 const checksOpen = new Set();
 let soaksModel = null, soaksErr = false, soaksGen = 0;
+let settings = null, settingsUi = newUi(), settingsGen = 0;
+const luna = lunaPage({ get: (path) => read(path), post: (path, body) => post(path, body), paint: () => { if (currentPage.id === "config") paint(); } });
 let judgesModel = null, judgesGen = 0, judgesEtag = "", judgesReading = false;
 const JUDGES_REFRESH_MS = 10_000;
 const JUDGES_STEP = 10;
 const judgesView = { err: false, open: new Set(), texts: new Map(), shown: { no: 5, yes: 5 }, focused: null };
 let statusPageOf = null, linksOf = null;
 const PAGES = [
-  { id: "config", label: "Configure", needsFeed: false, refreshFeed: true, render: (f) => withLoginButton(render(f, { tile: state.tile, setup, state, msgs: setupMsgs, verify, remote })), onVisit: () => { if (state.tile === "remote") loadRemote(); if (!state.vm || !state.vm.data) loadVm(); if (!state.reviewGate || !state.reviewGate.data) loadReviewGate(); if (!state.apiRoles || !state.apiRoles.data) loadApiRoles(); if (!state.fleetCap || !state.fleetCap.data) loadFleetCap(); loadSetup(); } },
+  { id: "config", label: "Configure", needsFeed: false, refreshFeed: true, render: (f) => withLoginButton(render(f, { tile: state.tile, setup, state, msgs: setupMsgs, verify, remote, settings, settingsUi, guests: [luna.group()].filter(Boolean) })), onVisit: () => { if (state.tile === "remote") loadRemote(); if (state.tile === "project") { loadSettings(); luna.visit(settingsUi.project); } if (!state.vm || !state.vm.data) loadVm(); if (!state.reviewGate || !state.reviewGate.data) loadReviewGate(); if (!state.apiRoles || !state.apiRoles.data) loadApiRoles(); if (!state.fleetCap || !state.fleetCap.data) loadFleetCap(); loadSetup(); } },
   { id: "health", label: "Health", needsFeed: false, refreshFeed: true, render: (f) => pageBar() + healthPage(f), onVisit: () => { if (!health) loadHealth(); loadProjects(); } },
   { id: "toolhealth", label: "Tool health", needsFeed: false, render: () => toolHealthPage(), onVisit: () => loadToolHealth(), afterPaint: () => thFocusBack() },
   { id: "agentsetup", label: "Agent setup", needsFeed: false, render: () => (agentSetupErr && !agentSetup ? renderAgentSetup({ state: "error", rows: [], sources: [] }) : (agentSetupErr ? `<p class="sub">The scan could not be read just now; this is the last good read.</p>` : "") + renderAgentSetup(agentSetup)), onVisit: () => loadAgentSetup() },
@@ -118,7 +122,7 @@ let currentPage = PAGES[0];
 const probeStatus = () => (lastProbe ? renderProbe(lastProbe) : `<p class="sub" id="status">loading…</p>`);
 
 const OLD_ROUTES = { setup: "secrets", configure: null };
-const TILE_IDS = ["secrets", "review", "tracker", "scope", "remote"];
+const TILE_IDS = ["project", "secrets", "review", "tracker", "scope", "remote"];
 
 function route() {
   let hash = location.hash;
@@ -145,6 +149,7 @@ function route() {
   currentPage = PAGES.find((p) => p.id === id) || PAGES[0];
   const asked = old ? OLD_ROUTES[m[1]] : new URLSearchParams(m[3] || "").get("tile");
   state.tile = currentPage.id === "config" && TILE_IDS.includes(asked) ? asked : null;
+  settingsUi.section = new URLSearchParams(m[3] || "").get("set");
   if (currentPage.id === "toolhealth") {
     const q = new URLSearchParams(m[3] || ""), was = thUi.tool;
     thUi.tab = TH_TABS.includes(m[2]) ? m[2] : "overview";
@@ -274,6 +279,7 @@ async function loadFleet() {
 function paint() {
   const buildOpen = $("#top details")?.open;
   const focusBuild = document.activeElement === $("#top summary");
+  const focusSet = !!document.activeElement?.closest?.(".set-list");
   const keep = document.activeElement && document.activeElement.id === "q" ? document.activeElement.selectionStart : null;
   const focusK = document.activeElement && document.activeElement.matches && document.activeElement.matches(".row-head") ? document.activeElement.dataset.k : null;
   const focusB = document.activeElement && document.activeElement.matches && document.activeElement.matches(".bhead") ? document.activeElement.dataset.b : null;
@@ -294,6 +300,7 @@ function paint() {
   const buildDetails = $("#top details");
   if (buildOpen && buildDetails) buildDetails.open = true;
   if (focusBuild) $("#top summary")?.focus();
+  if (focusSet) $(".set-list a[aria-current]")?.focus();
   renderPages();
   $("#where").textContent = `${location.host} · ${feed && feed.target ? feed.target.scope : "?"} scope`;
   if (focusK !== null) { for (const h of document.querySelectorAll(".row-head")) if (h.dataset.k === focusK) { h.focus(); break; } }
@@ -317,6 +324,7 @@ function toast(t) {
 let readOnly = false;
 const WRITE_CONTROLS = [
   '[data-act="plan"]', '[data-act="run"]', '[data-act="consent"]', '[data-act="vm-save"]', '[data-act="review-gate-save"]', '[data-act="role-toggle"]', '[data-act="roles-save"]',
+  '[data-luna="save"]', '[data-act="settings-save"]', '[data-act="settings-undo"]', '[data-setting]',
   '[data-act="setup-remove"]', '[data-act="setup-verify"]', '[data-act="rebuild-stale"]',
   '[data-vm]', '[data-fc]', '[data-rg]',
   'form[data-setup-form] :is(input,button)', 'form[data-path-form] :is(input,button)', 'form[data-account-form] :is(input,button)', 'form[data-tg-form] :is(input,button)',
@@ -362,6 +370,11 @@ async function logout() {
   loadMode();
 }
 function withLoginButton(html) { return [NEEDS_LOGIN, NEEDS_LOGIN_REMOVE].reduce((h, m) => h.split(`role="status">${m}</span>`).join(`role="status">${m} <a class="btn primary" href="${loginHref()}" target="_blank" rel="noopener">Log in</a></span>`), html); }
+
+async function read(path) {
+  try { const r = await fetch(path, { headers: { "X-Himmel-Token": token }, cache: "no-store" }); return { ok: r.ok, j: await r.json() }; }
+  catch (_) { return { ok: false, j: { error: "the server gave no answer" } }; }
+}
 
 async function post(path, body) {
   if (readOnly) return { ok: false, status: 403, j: { error: "read-only: this config UI was started with --read-only" } };
@@ -555,6 +568,34 @@ async function loadSetup() {
   if (!stale) setup = data;
   if (currentPage.id === "config") paint();
   if (stale && currentPage.id === "config") toast(`${data.error}: showing the last read, change a setting or reopen the page to retry`);
+}
+async function loadSettings() {
+  const gen = ++settingsGen;
+  let data;
+  try {
+    const r = await fetch("/api/settings" + (settingsUi.project ? "?project=" + encodeURIComponent(settingsUi.project) : ""), { headers: { "X-Himmel-Token": token }, cache: "no-store" });
+    data = await r.json().catch(() => ({ error: `the settings could not be read (${r.status})` }));
+  } catch (_) { data = { error: "server unreachable" }; }
+  if (gen !== settingsGen) return;
+  settings = data;
+  if (currentPage.id === "config") paint();
+}
+async function writeSettings(set, undoing) {
+  const before = settings.rows, rows = before.filter((r) => Object.hasOwn(set, r.path));
+  Object.assign(settingsUi, { saving: true, error: null, results: null, undo: null }); paint();
+  const yes = rows.filter((r) => (r.page.options || []).some((o) => o.ask && o.value === set[r.path])).map((r) => r.path);
+  const r = await saveSettings(post, settings.project, set, yes);
+  settingsUi.saving = false;
+  if (r.error) settingsUi.error = r.error;
+  else {
+    const done = r.results.filter((x) => x.ok).map((x) => x.path);
+    for (const p of done) delete settingsUi.draft[p];
+    settings.rows = r.rows;
+    const effects = [...new Set(rows.filter((x) => done.includes(x.path) && x.page.effect).map((x) => x.page.effect))];
+    Object.assign(settingsUi, { results: r.results, titles: Object.fromEntries(rows.map((x) => [x.path, x.page.title.replace(/\?$/, "")])),
+      effect: effects.length ? `It counts from ${effects.join(" and ")} on.` : "", undo: undoing || !done.length ? null : undoOf(before, r.rows, r.results) });
+  }
+  paint();
 }
 async function loadRemote() {
   const gen = ++remoteGen;
@@ -819,6 +860,22 @@ document.addEventListener("change", (e) => {
     location.hash = v === "*" ?"#/health?view=all" : projects && v === projects.current ? "#/health" : "#/health?project=" + encodeURIComponent(v);
     return;
   }
+  if (e.target.matches("[data-settings-project]")) {
+    settingsUi = { ...newUi(), project: e.target.value, section: settingsUi.section };
+    luna.load(settingsUi.project);
+    return void loadSettings();
+  }
+  if (luna.change(e.target)) {
+    const { id, name, value } = e.target;
+    return void document.querySelector(id ? `#${id}` : `input[name="${name}"][value="${CSS.escape(value)}"]`)?.focus({ preventScroll: true });
+  }
+  if (e.target.dataset.setting) {
+    settingsUi.open = !!document.querySelector(".save details[open]");
+    Object.assign(settingsUi, { results: null, error: null, undo: null }).draft[e.target.dataset.setting] = e.target.value;
+    const again = e.target.type === "radio" ? `input[name="${e.target.name}"]:checked` : `input[data-setting="${e.target.dataset.setting}"]`;
+    paint();
+    return void document.querySelector(again)?.focus();
+  }
   const rgf = e.target.dataset.rg, rgd = state.reviewGate && state.reviewGate.draft;
   if (rgf && rgd) {
     const x = rgd.find((y) => y.slug === e.target.dataset.slug);
@@ -955,6 +1012,11 @@ document.addEventListener("click", (e) => {
       else b.disabled = readOnly;
     });
   }
+  if (b.dataset.power && luna.flip(settingsUi.section ?? "luna", b.dataset.power)) return void document.querySelector(`[data-power="${b.dataset.power}"]`)?.focus();
+  if (luna.click(b)) return;
+  if (b.dataset.act === "settings-save") return void writeSettings(Object.fromEntries(changesOf(settings.rows, settingsUi.draft).map((c) => [c.row.path, c.value])));
+  if (b.dataset.act === "settings-undo") return void writeSettings(settingsUi.undo, true);
+  if (b.dataset.act === "settings-discard") { settingsUi = { ...newUi(), project: settingsUi.project, section: settingsUi.section }; return paint(); }
   if (b.dataset.act === "remote-refresh") { remote = null; paint(); return void loadRemote(); }
   if (b.dataset.act === "refresh-health") { loadHealth(); loadFleet(); return void loadFeed(true); }
   if (b.dataset.act === "open-config") return void (location.hash = "#/health?row=" + encodeURIComponent(b.dataset.id));
@@ -968,6 +1030,7 @@ document.addEventListener("click", (e) => {
   if (b.dataset.act === "tile") {
     state.tile = state.tile === b.dataset.tile ? null : b.dataset.tile;
     if (state.tile === "remote") loadRemote();
+    if (state.tile === "project") { loadSettings(); luna.visit(settingsUi.project); }
     history.replaceState(null, "", location.pathname + location.search + "#/config" + (state.tile ? "?tile=" + state.tile : ""));
     return paint();
   }

@@ -1,5 +1,6 @@
+import type { Step } from "./steps";
+
 type Args = Record<string, unknown>;
-type Step = { id: string; argv: (args: Args) => string[] | { error: string } };
 
 const word = (v: unknown): v is string => typeof v === "string" && v !== "" && !v.startsWith("-") && !/[\0\r\n]/.test(v);
 

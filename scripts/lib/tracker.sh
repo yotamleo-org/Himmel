@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # tracker.sh — the tracker-dispatch seam.
 #
-# Source it, then call a tracker_* verb (backend: jira | local | none).
+# Source it, then call a tracker_* verb (backend: jira | github | local | none).
 
 _TRACKER_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
@@ -11,6 +11,9 @@ _TRACKER_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=scripts/lib/tracker-jira.sh
 # shellcheck disable=SC1091
 . "$_TRACKER_LIB_DIR/tracker-jira.sh"
+# shellcheck source=scripts/lib/tracker-github.sh
+# shellcheck disable=SC1091
+. "$_TRACKER_LIB_DIR/tracker-github.sh"
 # shellcheck source=scripts/lib/tracker-local.sh
 # shellcheck disable=SC1091
 . "$_TRACKER_LIB_DIR/tracker-local.sh"

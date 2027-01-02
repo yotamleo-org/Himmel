@@ -1631,7 +1631,7 @@ install_precommit_pack_payload() {
   chmod +x "$packs_dst/run.sh" || return 1
   mkdir -p "$payload_dir/scripts/guardrails" "$payload_dir/scripts/lib" || return 1
   cp "$HIMMEL_ROOT/scripts/guardrails/leak-classes.sh" "$payload_dir/scripts/guardrails/" || return 1
-  cp "$HIMMEL_ROOT/scripts/lib/staged-net-diff.sh" "$payload_dir/scripts/lib/" || return 1
+  cp "$HIMMEL_ROOT/scripts/lib/staged-net-diff.sh" "$HIMMEL_ROOT/scripts/lib/project-mode.sh" "$HIMMEL_ROOT/scripts/lib/load-dotenv.sh" "$payload_dir/scripts/lib/" || return 1
   if gl="$(command -v gitleaks 2>/dev/null)" && [[ "$gl" == /* ]]; then
     printf '%s\n' "$(dirname "$gl")" > "$packs_dst/gitleaks.path" || return 1
   else
@@ -1695,7 +1695,7 @@ install_native_hooks() {
   fi
   if [[ -n "$payload_dir" ]]; then
     payload_pre=absent; [[ -e "$payload_dir" ]] && payload_pre=present
-    for payload_file in scripts/hooks/check-commit-msg.sh scripts/hooks/check-worktree-isolation.sh scripts/hooks/check-push-target.sh scripts/hooks/check-no-force-push.sh scripts/guardrails/lib.sh scripts/lib/project-mode.sh scripts/lib/git-clean.sh; do
+    for payload_file in scripts/hooks/check-commit-msg.sh scripts/hooks/check-worktree-isolation.sh scripts/hooks/check-push-target.sh scripts/hooks/check-no-force-push.sh scripts/guardrails/lib.sh scripts/lib/project-mode.sh scripts/lib/load-dotenv.sh scripts/lib/git-clean.sh; do
       if ! mkdir -p "$payload_dir/$(dirname "$payload_file")" || ! cp "$HIMMEL_ROOT/$payload_file" "$payload_dir/$payload_file"; then
         echo "  git gate hooks — FAILED (native: cannot copy $payload_file into $payload_dir)" >&2
         return 1
@@ -1736,7 +1736,7 @@ install_native_hooks() {
     echo "  git gate hooks — core pack copied to $TARGET/scripts too; commit it with your hooks so other clones can run them"
   fi
   if [[ ( "$SCOPE" == "user" || $hooks_path_configured -eq 1 ) && ! "$TARGET" -ef "$HIMMEL_ROOT" ]]; then
-    for script in scripts/hooks/check-commit-msg.sh scripts/hooks/check-worktree-isolation.sh scripts/hooks/check-push-target.sh scripts/hooks/check-no-force-push.sh scripts/guardrails/lib.sh scripts/lib/project-mode.sh scripts/lib/git-clean.sh; do
+    for script in scripts/hooks/check-commit-msg.sh scripts/hooks/check-worktree-isolation.sh scripts/hooks/check-push-target.sh scripts/hooks/check-no-force-push.sh scripts/guardrails/lib.sh scripts/lib/project-mode.sh scripts/lib/load-dotenv.sh scripts/lib/git-clean.sh; do
       if ! copy_recorded "$script"; then
         echo "  git gate hooks — FAILED (native: cannot copy $script into $TARGET)" >&2
         return 1

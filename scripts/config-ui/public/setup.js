@@ -3,10 +3,11 @@
 // page state, localStorage or the markup, and the server answers with the name and the new status only.
 import { category, copyCommand, esc, pg, planHtml, renderFleetCap, renderReviewGate, renderSettingsGroups, renderVm } from "./render.js";
 import { TILES, docsHref } from "./nav.js";
+import { holds, renderSettings } from "./settings.js";
 
 const SOURCE = { keyring: "from the OS keyring", store: "from the .env file", "live-env": "from the environment", "mcp-store": "from the MCP store" };
 const STATUS = { set: "set", "not-set": "not set", placeholder: "placeholder", probe: "checked in the terminal" };
-const TRACKERS = [["jira", "Jira"], ["local", "Local"], ["none", "None"]];
+const TRACKERS = [["jira", "Jira"], ["github", "GitHub issues"], ["local", "Local"], ["none", "None"]];
 
 const JIRA_LABEL = { JIRA_BASE_URL: "Site", JIRA_EMAIL: "Email", JIRA_API_TOKEN: "API token", JIRA_PROJECT_KEY: "Project key" };
 const JIRA_ORDER = Object.keys(JIRA_LABEL);
@@ -50,34 +51,12 @@ function choice(label, action, target, value, current, k, disabled) {
   return `<button class="btn${on ? " primary" : ""}" data-act="plan" data-action="${action}" data-target="${target}" data-value="${value}" data-k="${k}" aria-pressed="${on}"${disabled ? " disabled" : ""}>${esc(label)}</button>`;
 }
 
-const TK = "setup|tracker", RK = "setup|ticket-id-required", MK = "setup|team-mode";
+const MK = "setup|team-mode";
 const ON_OFF = [["on", "On"], ["off", "Off"]];
-
-const trackerRow = (c) => `<div class="srow"><span class="id">Tracker</span><span class="det">${c.tracker ? "" : "not set yet · "}takes effect on your next commit</span>
-      <span>${TRACKERS.map(([v, l]) => choice(l, "config.commitRules", "tracker", v, c.tracker, TK)).join(" ")}</span></div>`;
 
 const testProjectRow = (key) => `<div class="srow"><span class="id">Jira test project <span class="tag">read-only</span></span>
       <span class="det">${key ? `<code>${esc(key)}</code> · live Jira tests write only here` : "not set · live Jira tests have no project to write to"}</span>
       ${key ? "" : `<span class="ro">set it with ${copyCommand("himmelctl config set jira.testProject <KEY>")}</span>`}</div>`;
-
-function ticketRow(c, cfg) {
-  const none = c.tracker === "none";
-  const required = none || c.ticketIdRequired === false ? "off" : "on";
-  const [name, det] = cfg ? ["Every commit names a ticket", "The git gates refuse a commit that names none. Off while the tracker is None. Takes effect on your next commit."]
-    : ["Ticket ID required", none ? "off while the tracker is None" : "takes effect on your next commit"];
-  return `<div class="srow"><span class="id">${name}</span><span class="det">${det}</span>
-      <span>${choice("on", "config.commitRules", "ticket-id-required", "on", required, RK, none)} ${choice("off", "config.commitRules", "ticket-id-required", "off", required, RK, none)}</span></div>`;
-}
-
-function commitRules(c, plans, testProject) {
-  return `<h3>Commit rules</h3>
-    <p class="sub">Which tracker a commit's ticket ID comes from, and whether a commit needs one. Each change shows a dry run before it writes. The ID pattern is typed in the terminal.</p>
-    ${trackerRow(c)}
-    ${plans[TK] ? planHtml(TK, plans[TK]) : ""}
-    ${testProjectRow(testProject)}
-    ${ticketRow(c)}
-    ${plans[RK] ? planHtml(RK, plans[RK]) : ""}`;
-}
 
 const PATH_LABEL = { "handover-root": "Handover root", "luna-vault": "luna vault path" };
 const PATH_WHY = { "handover-root": "The folder where himmel keeps the notes that let one session pick up from another.", "luna-vault": "The folder of your luna note vault." };
@@ -163,15 +142,21 @@ function verifyStep(v) {
   return `${head}${summary}${rows || `<p class="sub" role="status">Nothing to fix.</p>`}${run("run again")}`;
 }
 
-const TILE_NAME = { secrets: "Secrets", review: "Review", tracker: "Tracker", scope: "Project scope", remote: "Remote setup" };
-const TILE_ICON = { secrets: "⚿", review: "✓", tracker: "#", scope: "▶", remote: "↔" };
+const TILE_NAME = { project: "Project settings", secrets: "Secrets", review: "Review", tracker: "Tracker", scope: "Project scope", remote: "Remote setup" };
+const TILE_ICON = { project: "✎", secrets: "⚿", review: "✓", tracker: "#", scope: "▶", remote: "↔" };
 const isJira = (s) => s.name.startsWith("JIRA_");
 const jiraShown = (setup, s) => (setup.commit.tracker !== "local" && setup.commit.tracker !== "none") || s.status === "set";
 const savedHere = (setup) => setup.secrets.filter((s) => s.collect === "file" && (!isJira(s) || jiraShown(setup, s)));
 const TRACKER_NAME = Object.fromEntries(TRACKERS);
 const REVIEWER_NAME = { codex: "GPT", claude: "Claude", coderabbit: "CodeRabbit" };
 
-function tileValue(id, { setup, state, remote }) {
+const projectPanel = ({ settings, settingsUi, guests }) => renderSettings(settings, settingsUi, guests);
+
+function tileValue(id, { setup, state, remote, settings }) {
+  if (id === "project") {
+    const t = settings && settings.rows && settings.rows.find((r) => r.path === "commit.tracker");
+    return t ? (t.page.options.find((o) => o.value === holds(t)) || { label: "tickets not chosen yet" }).label : "tickets and commits";
+  }
   const ok = setup && !setup.error;
   if (id === "secrets") {
     const own = ok ? savedHere(setup) : [];
@@ -192,6 +177,7 @@ function tileValue(id, { setup, state, remote }) {
 }
 
 function tileChip(id, { state, setup, remote }) {
+  if (id === "project") return "";
   if (id === "remote") return remote && remote.parts && remote.parts.some((p) => p.state === "partial" || p.state === "error") ? `<span class="m diff">check</span>` : "";
   if (id === "secrets") {
     const m = state.apiRoles && state.apiRoles.data && state.apiRoles.data.roleMap;
@@ -394,19 +380,19 @@ function reviewPanel({ setup, feed, state }) {
 function trackerPanel({ setup, state, msgs }) {
   if (!setup || setup.error) return setupFailed(setup);
   const c = setup.commit, plans = state.plans || {};
-  const open = [TK, RK, MK].filter((k) => plans[k]);
+  const open = [MK].filter((k) => plans[k]);
   return `<p class="sub">Where your tickets live, and what every commit must carry. Each change shows a dry run before it writes.</p>
     <div class="cols">
-    <div class="col"><h3>Connection · where tickets live</h3>${trackerRow(c)}
+    <div class="col"><h3>Connection · where tickets live</h3><p class="sub">Which ticket system a project uses, and whether a commit must name a ticket: <a href="#/config?tile=project">Project settings</a>.</p>
       ${testProjectRow(setup.testProject)}
       <p class="sub">Jira's site, email, API token and project key are entered in the <a href="#/config?tile=secrets">Secrets tab</a>, like every other secret.</p></div>
-    <div class="col"><h3>Commit rules · what a commit carries</h3>${ticketRow(c, true)}
+    <div class="col"><h3>Commit rules · what a commit carries</h3>
       <div class="srow"><span class="id">Ticket pattern <span class="tag">read-only</span></span><span class="det">From <code>JIRA_PROJECT_KEY</code>; your own <code>TICKET_ID_PATTERN</code> in <code>~/.himmel/himmel.conf</code> wins. Typed in the terminal.</span></div>
       <h3>Team mode · who edits this Jira project</h3>
       <div class="srow"><span class="id">Team mode</span><span class="det">Off: only you and himmel edit this project, so a ticket whose status is wrong is a himmel bug and the doctor WARNs. On: several people edit Jira, so it is ordinary tidy-up and the doctor only reports it.</span>
         <span>${ON_OFF.map(([v, l]) => choice(l, "config.tracker", "team-mode", v, c.teamMode, MK)).join(" ")}</span></div></div></div>
     ${open.length ? `<div class="dryrun">${open.map((k) => planHtml(k, plans[k])).join("")}</div>` : ""}
-    <p class="foot"><b>Saved to</b> <code>~/.himmel/himmel.conf</code> (tracker, rule, Team mode) after a dry run you confirm · takes effect on your next commit; Team mode on the next doctor run</p>`;
+    <p class="foot"><b>Saved to</b> <code>~/.himmel/himmel.conf</code> (Team mode) after a dry run you confirm · takes effect on the next doctor run</p>`;
 }
 
 function scopePanel({ setup, feed, state, msgs }) {
@@ -451,7 +437,7 @@ function remotePanel({ remote }) {
     <p class="foot"><b>Read from</b> <code>${REMOTE_STATUS_CMD} --json</code> · each part's own command in your Terminal sets it up</p>`;
 }
 
-const PANELS = { secrets: secretsPanel, review: reviewPanel, tracker: trackerPanel, scope: scopePanel, remote: remotePanel };
+const PANELS = { project: projectPanel, secrets: secretsPanel, review: reviewPanel, tracker: trackerPanel, scope: scopePanel, remote: remotePanel };
 
 export function renderConfigure(feed, config) {
   const c = { ...config, feed };
@@ -461,7 +447,7 @@ export function renderConfigure(feed, config) {
   return pg(`<h2 id="h-configure">Configure</h2><p class="sub">Change what himmel does, any time.</p>
     <div class="tiles">${tiles}</div>
     ${panel ? "" : checkStrip(c.verify)}
-    ${panel ? `<div class="cpanel" id="tile-${c.tile}" role="region" aria-label="${TILE_NAME[c.tile]}">${panel(c)}</div>` : ""}
+    ${panel ? `<div${c.tile === "project" ? "" : ' class="cpanel"'} id="tile-${c.tile}" role="region" aria-label="${TILE_NAME[c.tile]}">${panel(c)}</div>` : ""}
     <p class="not"><b>Not here, on purpose:</b> the safety hooks. They can't be changed on this page. <b>Moved to Health:</b> Triage and Inventory (<a href="#/health">open Health</a>).</p>`);
 }
 
@@ -473,7 +459,7 @@ export function renderSetup(setup, plans, msgs, verify = null) {
     <p class="sub">A secret you save here goes to this machine over a loopback connection, bound to this launch's token; it is never shown again. This page shows only whether each secret is set, never its value. With no browser available, ${copyCommand("himmelctl install")} asks for secrets in the terminal instead.</p>
     <h3>Secrets</h3>${setup.secrets.map((s) => secretRow(s, msgs[s.name])).join("")}
     ${coderabbit(setup.coderabbit)}
-    ${commitRules(setup.commit, plans, setup.testProject)}
+    ${testProjectRow(setup.testProject)}
     ${setupChoices(setup.choices, plans)}
     ${telegramGroups(setup.telegram, msgs.telegram)}
     ${verifyStep(verify)}`;
