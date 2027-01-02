@@ -95,8 +95,10 @@ commands:
                           move this station from user-scope wiring to given
                           projects; --remove and --undo are operator-only
   install                install himmel into this project or your user scope
-  uninstall [--dry-run|-n] [--yes] [--purge-state]
+  uninstall [--dry-run|-n] [--yes] [--scope project | --purge-state]
                           offboard himmel from this machine (thin wrapper)
+                          --scope project takes it out of the current project
+                          only: other projects and himmel itself stay;
                           --dry-run lists every path, plugin, hook and settings
                           key it would remove and touches nothing;
                           default removes himmel's CODE only — operator STATE
@@ -187,18 +189,30 @@ commands:
                           hooks) are toggled without hand-editing files; scripts use:
                             config list [<prefix>] [--json]
                             config get <path>
-                            config set <path> <value> [--json] [--dry-run]
-                            config reset <path> [--yes] [--dry-run]
+                            config set <path> <value> [--json] [--layer <l>] [--dry-run]
+                            config reset <path> [--yes] [--layer <l>] [--dry-run]
+                          every setting of himmel.conf is a path by its own
+                            name, such as CR_PROFILE; config list shows
+                            them and says what each one does
+                          --layer says where such a setting stands: computer
+                            (himmel.conf), local (himmel.conf.local, never
+                            shared) or project (.himmel/project.conf, shared
+                            with the project; a few settings only). Without it:
+                            where your own value stands now, else computer
                           config.json paths (policy.*, features.*, overlays.*,
                             reports.*, ...) are listed by config list; a
                             protected one is set only from your own terminal.
                             Exit: 0 done, 1 write failed, 2 bad path or value,
-                            3 operator-only refusal, 4 written but unaudited
+                            3 operator-only refusal or your own no,
+                            4 written but unaudited
                           the switches below take on|off:
                           get/set paths: initiative.<step>, lanes.<id>
-                          set-only: commit.tracker <jira|local|none>,
-                            commit.ticketIdRequired <on|off> (write the commit
-                            rules to ~/.himmel/himmel.conf)
+                          commit.tracker <jira|github|local|none>,
+                            commit.ticketIdRequired <on|off>,
+                            commit.conventional <on|off>: the commit rules.
+                            Run in the folder of a project they count for that
+                            project only (its .himmel/project.conf), elsewhere
+                            for the whole computer (~/.himmel/himmel.conf)
                           set-only: handover.root <dir> (HANDOVER_DIR, created
                             if missing), luna.vaultPath <dir> (LUNA_VAULT_PATH,
                             an existing directory), himmel.repo <dir>
@@ -370,7 +384,7 @@ options:
 
 const ALLOWED_OPTIONS = {
   install: ['fromProfile', 'defaultScope', 'scope', 'contribute', 'dryRun', 'lanes', 'withCodex', 'withSearch', 'withoutSearch', 'askAll'],
-  uninstall: ['dryRun', 'yes', 'purgeState'],
+  uninstall: ['dryRun', 'yes', 'purgeState', 'scope'],
   update: ['dryRun', 'verbose', 'noColor', 'noSudo'],
   status: ['items', 'json'],
   report: ['items', 'json', 'deep'],
@@ -938,27 +952,53 @@ const ALWAYS_ON_HELP = {
   no: 'skip the unattended-run note and print a one-line pointer instead',
 };
 
+const TRACKERS = ['jira', 'github', 'local', 'none'];
+const TRACKER_LABELS = { jira: 'Jira', github: 'GitHub issues', local: 'A local list', none: 'No tickets' };
 const TRACKER_HELP = {
-  jira: 'commits name a ticket like ABC-123; the Jira secrets are in the secrets walk-through, which every profile gets',
-  local: 'commits name a ticket from your local ticket files; the secrets walk-through is still offered',
-  none: 'no ticket tracker; a commit needs no ticket ID',
+  github: 'the issues of this project on GitHub; commits name one like #12',
+  none: 'a commit needs no ticket number',
 };
+
+const CONVENTIONAL_TEXT = `  Commits and pull request titles follow Conventional Commits, like "fix: the player no longer falls through the floor":
+  the common standard, so the history stays clear and release notes can be made from it.
+  Switch it off: himmelctl config set commit.conventional off`;
 
 const TICKET_REQUIRED_HELP = {
   yes: 'the commit-msg gate refuses a commit that names no ticket',
   no: 'a commit may omit the ticket ID',
 };
 
-function commitRulesPath() {
-  return behaviourConfigLib.confPath();
+const NOT_ON_GITHUB = 'GitHub issues need a project whose address is on GitHub; run this in the folder of that project, or choose another ticket system';
+
+function projectMode(verb, env = {}, flags = []) {
+  const r = spawnSync(process.execPath, [path.join(__dirname, '..', 'lib', 'project-mode.mjs'), verb, ...flags],
+    { cwd: projectTargetDir(), env: { ...process.env, ...env }, encoding: 'utf8' });
+  return r.status === 0 ? r.stdout.trim() : '';
 }
+
+function commitProjectConf() {
+  return projectTargetIsHimmelCheckout() ? null : behaviourConfigLib.layerFile('project');
+}
+
+function projectOnGithub() {
+  return commitProjectConf() !== null && projectMode('forge', {}, ['--for-guard']) === 'github';
+}
+
+function commitRulesPath() {
+  return commitProjectConf() || behaviourConfigLib.confPath();
+}
+
+const listPrefixEnv = (prefix) => (prefix ? { GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'himmel.trackerPrefix', GIT_CONFIG_VALUE_0: prefix } : {});
 
 function commitRulesEntries(cr) {
   const entries = [['TRACKER', cr.tracker]];
+  const inherited = (key) => commitProjectConf() !== null && readConfigVar(key).value !== '';
   if (cr.tracker !== 'none') {
     entries.push(['TICKET_ID_REQUIRED', cr.ticketIdRequired ? '1' : '0']);
-    if (cr.ticketIdPattern) entries.push(['TICKET_ID_PATTERN', cr.ticketIdPattern]);
-  }
+    const pattern = cr.ticketIdPattern
+      || (inherited('TICKET_ID_PATTERN') ? projectMode('pattern', { TRACKER: cr.tracker, TICKET_ID_PATTERN: '', ...listPrefixEnv(newListPrefix(cr)) }) : '');
+    if (pattern) entries.push(['TICKET_ID_PATTERN', pattern]);
+  } else if (inherited('TICKET_ID_REQUIRED')) entries.push(['TICKET_ID_REQUIRED', '0']);
   return entries;
 }
 
@@ -971,48 +1011,90 @@ function commitRulesPatternOk(p) {
   return typeof p === 'string' && p.trim() !== '' && !/[\r\n\0]/.test(p) && commitRulesPatternCompiles(p);
 }
 
+function newListPrefix(cr) {
+  const project = commitProjectConf();
+  if (!project || cr.tracker !== 'local') return '';
+  const set = spawnSync('git', ['config', '--get', 'himmel.trackerPrefix'], { cwd: projectTargetDir(), encoding: 'utf8' });
+  if (set.status === 0) return '';
+  const listed = spawnSync(resolveBash(), [path.join(__dirname, '..', 'ticket.sh'), 'list'], { cwd: projectTargetDir(), env: { ...process.env, TRACKER: 'local' }, encoding: 'utf8' });
+  if (listed.status === 0 && listed.stdout.trim() !== '') return '';
+  return path.basename(path.dirname(path.dirname(project))).toUpperCase().replace(/[^A-Z0-9]/g, '').replace(/^[0-9]+/, '').slice(0, 8);
+}
+
 function previewCommitRules(answers) {
   if (!answers.commitRules) return;
   const kv = commitRulesEntries(answers.commitRules).map(([k, v]) => `${k}=${v}`).join(', ');
   console.log(`himmelctl: would write ${kv} to ${commitRulesPath()}`);
+  const prefix = newListPrefix(answers.commitRules);
+  if (prefix) console.log(`himmelctl: would name the tickets ${prefix}-1, ${prefix}-2 and so on`);
 }
 
 function applyCommitRulesStep(answers) {
   if (!answers.commitRules) return { rc: 0 };
+  const gate = commitProjectConf() ? require('./lib/operator-gate.js').check() : { ok: true };
+  if (!gate.ok) {
+    console.error(`himmelctl: the ticket system and the commit rules of a project are operator-only, so they were not written: ${gate.reasons.join('; ')}`);
+    console.error(`  run it in your own terminal, in the folder of the project: himmelctl config set commit.tracker ${answers.commitRules.tracker}`);
+    return { rc: 3 };
+  }
+  if (answers.commitRules.tracker === 'github' && !projectOnGithub()) {
+    console.error(`himmelctl: ${NOT_ON_GITHUB}`);
+    return { rc: 1 };
+  }
   const file = commitRulesPath();
-  try {
-    const entries = commitRulesEntries(answers.commitRules);
-    const omitted = ['TRACKER', 'TICKET_ID_REQUIRED', 'TICKET_ID_PATTERN'].filter((k) => !entries.some(([ek]) => ek === k));
-    const byFile = new Map([[file, []]]);
-    for (const e of entries) {
-      const target = behaviourConfigLib.writeTarget(e[0]);
-      byFile.set(target, [...(byFile.get(target) || []), e]);
+  const entries = commitRulesEntries(answers.commitRules);
+  const prefix = newListPrefix(answers.commitRules);
+  if (prefix) {
+    const r = spawnSync('git', ['config', 'himmel.trackerPrefix', prefix], { cwd: projectTargetDir(), encoding: 'utf8' });
+    if (r.status !== 0) {
+      console.error(`himmelctl: could not save the short name of the tickets: ${(r.stderr || '').trim()}`);
+      return { rc: 1 };
     }
-    const local = behaviourConfigLib.confLocalPath();
-    if (!byFile.has(local) && fs.existsSync(local)) byFile.set(local, []);
-    const env = envFilePath();
-    if (omitted.some((k) => behaviourConfigLib.layersSetting(k, env).includes(env))) byFile.set(env, []);
+    console.log(`himmelctl: the tickets are named ${prefix}-1, ${prefix}-2 and so on`);
+  }
+  try {
+    const omitted = ['TRACKER', 'TICKET_ID_REQUIRED', 'TICKET_ID_PATTERN'].filter((k) => !entries.some(([ek]) => ek === k));
+    const project = commitProjectConf();
+    const byFile = new Map([[file, project ? entries : []]]);
+    if (!project) {
+      for (const e of entries) {
+        const target = behaviourConfigLib.writeTarget(e[0]);
+        byFile.set(target, [...(byFile.get(target) || []), e]);
+      }
+      const local = behaviourConfigLib.confLocalPath();
+      if (!byFile.has(local) && fs.existsSync(local)) byFile.set(local, []);
+      const env = envFilePath();
+      if (omitted.some((k) => behaviourConfigLib.layersSetting(k, env).includes(env))) byFile.set(env, []);
+    }
     for (const [target, list] of byFile) behaviourConfigLib.upsertConfEntries(target, list, omitted);
   } catch (e) {
     console.error(`himmelctl: could not write commit rules to ${file}: ${e.message}`);
     return { rc: 1 };
   }
-  console.log(`himmelctl: wrote ${commitRulesEntries(answers.commitRules).map(([k]) => k).join(', ')} to ${file}`);
+  console.log(`himmelctl: wrote ${entries.map(([k]) => k).join(', ')} to ${file}`);
   return { rc: 0 };
+}
+
+async function askTicketPattern(ask) {
+  for (;;) {
+    const p = await askPath(ask, "? ticket ID pattern (regex; blank = the commit gate's own default)\n> ", '');
+    if (p === '' || commitRulesPatternOk(p)) return p;
+    console.error("  ! the pattern must be one line and a regex the commit gate (grep -E) accepts; try again, or leave it blank for the default");
+  }
 }
 
 async function askCommitRules(ask, other = ask) {
   const trackerDefault = (process.env.JIRA_PROJECT_KEY || '').trim() === '' ? 'none' : 'jira';
-  const tracker = await askNumberedEnum(other, 'tracker', ['jira', 'local', 'none'], trackerDefault, TRACKER_HELP);
+  const offered = TRACKERS.filter((t) => t !== 'github' || projectOnGithub());
+  const tracker = await askNumberedEnum(other, 'Where are the tickets of this project?', offered, trackerDefault, TRACKER_HELP, TRACKER_LABELS);
   const cr = { tracker: tracker };
+  const own = projectMode('commit-rule');
+  console.log(own ? `  This project has its own commit rule (${own}). Himmel keeps it.` : CONVENTIONAL_TEXT);
+  console.log(`  Another ticket system later: himmelctl config set commit.tracker <${TRACKERS.join('|')}>`);
   if (tracker !== 'none') {
     cr.ticketIdRequired = (await askNumberedEnum(other, 'ticket ID required', ['yes', 'no'], 'yes', TICKET_REQUIRED_HELP)) === 'yes';
-    for (;;) {
-      const p = await askPath(other, "? ticket ID pattern (regex; blank = the commit gate's own default)\n> ", '');
-      if (p === '') break;
-      if (commitRulesPatternOk(p)) { cr.ticketIdPattern = p; break; }
-      console.error("  ! the pattern must be one line and a regex the commit gate (grep -E) accepts; try again, or leave it blank for the default");
-    }
+    const pattern = tracker === 'github' ? '' : await askTicketPattern(other);
+    if (pattern) cr.ticketIdPattern = pattern;
   }
   const kv = commitRulesEntries(cr).map(([k, v]) => `${k}=${v}`).join(', ');
   const ans = await askEnum(ask, `? write these commit rules to ${commitRulesPath()} now (${kv}; consented, --dry-run shows it) [yes|no] (default: no)\n> `, ['yes', 'no'], 'no');
@@ -1103,14 +1185,16 @@ async function askEnum(ask, prompt, opts, defaultVal) {
   }
 }
 
-async function askNumberedEnum(ask, title, opts, defaultVal, helpMap) {
-  const menu = opts.map((o, i) => `  ${i + 1}) ${o}${o === defaultVal ? ' (recommended — press Enter)' : ''}${helpMap && helpMap[o] ? ` — ${helpMap[o]}` : ''}`).join('\n');
-  const prompt = `? ${title} [${opts.join('|')}] (default: ${defaultVal})\n${menu}\n> `;
+async function askNumberedEnum(ask, title, opts, defaultVal, helpMap, labels) {
+  const menu = opts.map((o, i) => `  ${i + 1}) ${labels ? labels[o] : o}${o === defaultVal ? ' (recommended — press Enter)' : ''}${helpMap && helpMap[o] ? ` — ${helpMap[o]}` : ''}`).join('\n');
+  const prompt = `? ${title}${labels ? '' : ` [${opts.join('|')}] (default: ${defaultVal})`}\n${menu}\n> `;
   for (;;) {
     const ans = await ask(prompt);
     const t = (ans || '').trim();
     if (t === '') return defaultVal;
     if (opts.indexOf(t) !== -1) return t;
+    const named = labels && opts.find((o) => labels[o].toLowerCase() === t.toLowerCase());
+    if (named) return named;
     if (/^[0-9]+$/.test(t)) {
       const idx = Number(t) - 1;
       if (idx >= 0 && idx < opts.length) return opts[idx];
@@ -1401,7 +1485,7 @@ async function askQuestions(defaultScope, laneOpts, devOverlay, dryRun, short) {
   const commitRules = await askCommitRules(ask, other);
   const behaviourConfig = await adopterProfileLib.askBehaviourConfig(other, {
     log: short ? () => {} : undefined,
-    handledKeys: ['TRACKER', 'TICKET_ID_REQUIRED', 'TICKET_ID_PATTERN', ...(handoverMode === 'external' ? ['HANDOVER_DIR'] : [])],
+    handledKeys: ['TRACKER', 'TICKET_ID_REQUIRED', 'TICKET_ID_PATTERN', 'CONVENTIONAL_COMMITS', ...(handoverMode === 'external' ? ['HANDOVER_DIR'] : [])],
   });
 
   const answers = buildAnswers(profile, devOverlay, scope, vaultMode, vaultPath, handoverMode, handoverPath, pluginSet, lanes, alwaysOn, luna, secretsWalk, bridge, cadences, vm);
@@ -1512,7 +1596,7 @@ function loadProfile(p, persist = false) {
   if (obj.commitRules !== undefined) {
     const cr = obj.commitRules;
     if (!cr || typeof cr !== 'object' || Array.isArray(cr)) profileError(p, "field 'commitRules' must be an object");
-    checkEnum('commitRules.tracker', cr.tracker, ['jira', 'local', 'none']);
+    checkEnum('commitRules.tracker', cr.tracker, TRACKERS);
     if (cr.tracker !== 'none' && typeof cr.ticketIdRequired !== 'boolean') {
       profileError(p, `field 'commitRules.ticketIdRequired' must be a boolean (got ${JSON.stringify(cr.ticketIdRequired)})`);
     }
@@ -2000,7 +2084,7 @@ function runSpawn(cmd, opts = {}) {
   return typeof r.status === 'number' ? r.status : 1;
 }
 
-function writeHandoverDir(p) {
+function writeHandoverDir(p, args = {}) {
   const target = path.resolve(expandHome(p));
   try {
     fs.mkdirSync(target, { recursive: true });
@@ -2010,7 +2094,7 @@ function writeHandoverDir(p) {
   }
   let confFile;
   try {
-    confFile = behaviourConfigLib.writeTarget('HANDOVER_DIR');
+    [confFile] = confTargets('HANDOVER_DIR', args);
   } catch (e) {
     console.error(`himmelctl: failed to write HANDOVER_DIR to ${behaviourConfigLib.confPath()}: ${e.message}`);
     return false;
@@ -3264,6 +3348,13 @@ function claudeVersionOk() {
   return r.status === 0;
 }
 
+function t3CodeThere() {
+  if (which('t3')) return true;
+  if (process.env.T3CODE_HOME) return fs.existsSync(process.env.T3CODE_HOME);
+  return fs.existsSync(path.join(os.homedir(), '.t3')) || ['/Applications', path.join(os.homedir(), 'Applications')]
+    .filter((dir) => fs.existsSync(dir)).some((dir) => fs.readdirSync(dir).some((name) => /^T3 Code.*\.app$/.test(name)));
+}
+
 async function cmdInstall(args) {
   if (args.withSearch && args.withoutSearch) {
     console.error('himmelctl: --with-search and --without-search exclude each other');
@@ -3275,7 +3366,7 @@ async function cmdInstall(args) {
   try { installedBefore = installedBefore || stateLib.listTargets({ forDir: process.cwd() }).length > 0; } catch (_e) { }
   if (!installedBefore) {
     const absent = [
-      [which('t3') || fs.existsSync(process.env.T3CODE_HOME || path.join(os.homedir(), '.t3')), 'T3 Code (https://t3.codes)'],
+      [t3CodeThere(), 'T3 Code (https://t3.codes)'],
       [which('git'), 'git (https://git-scm.com/downloads)'],
       [['claude', 'codex', 'agy', 'gemini', 'grok'].some((bin) => which(bin)), 'an agent: Claude Code (https://claude.com/claude-code), Codex (https://developers.openai.com/codex/cli), Gemini (https://antigravity.google/product/antigravity-cli) or Grok (https://docs.x.ai/build/overview)'],
     ].filter(([there]) => !there).map(([, name]) => name);
@@ -3545,7 +3636,33 @@ function operatorStateBanner(purgeState) {
   })];
 }
 
+async function cmdUninstallProject(args) {
+  if (args.scope !== 'project' || args.purgeState) {
+    console.error('himmelctl: uninstall takes --scope project alone; without --scope it takes himmel off this computer.');
+    return 2;
+  }
+  if (projectTargetIsHimmelCheckout()) {
+    console.error('himmelctl: this is the himmel checkout, not a project: go to the project first (cd <your-project>).');
+    return 2;
+  }
+  const dir = projectTargetDir();
+  const header = () => {
+    console.log(`himmelctl: this takes himmel out of one project: ${dir}`);
+    console.log('  Your other projects and himmel itself stay. Your own files and settings stay.');
+  };
+  const afterRun = (rc) => {
+    if (rc !== 0) return;
+    const left = stateLib.forgetProject(dir);
+    console.log(left.length > 0
+      ? `himmelctl: himmel is out of ${dir}. It is still in: ${left.join(', ')}`
+      : `himmelctl: himmel is out of ${dir}, and no other project is on its list. To take it off this computer too: himmelctl uninstall`);
+    console.log('  Commit the result in this project.');
+  };
+  return uninstallWrapperLib.runUninstallWrapper(args, { bashPath: resolveBash(), repoRoot: repoRoot(), header, afterRun });
+}
+
 async function cmdUninstall(args) {
+  if (args.scope) return cmdUninstallProject(args);
   let offboard = null;
   const header = (purgeState) => {
     console.log('himmelctl: this will offboard himmel from this machine —');
@@ -3593,7 +3710,7 @@ function ensureBusStateDirs() {
   const xdg = process.env.XDG_STATE_HOME;
   const stateHome = xdg && path.isAbsolute(xdg) ? xdg : path.join(os.homedir(), '.local', 'state');
   try { fs.mkdirSync(path.dirname(stateHome), { recursive: true }); } catch (_e) { return; }
-  for (const dir of [stateHome, path.join(stateHome, 'himmel'), path.join(stateHome, 'himmel', 'bus')]) {
+  for (const dir of [stateHome, path.join(stateHome, 'himmel')]) {
     if (fs.existsSync(dir)) continue;
     try {
       fs.mkdirSync(dir, { mode: 0o700 });
@@ -5031,6 +5148,10 @@ function writeConfigVar(key, value, args, targets) {
   return true;
 }
 
+function confTargets(key, args) {
+  return [args.layer ? behaviourConfigLib.layerFile(args.layer) : behaviourConfigLib.writeTarget(key)];
+}
+
 function cmdConfigSetInitiative(worker, onOff, args) {
   if (INITIATIVE_WORKERS.indexOf(worker) === -1) {
     console.error(`himmelctl: unknown initiative step '${worker}' (known: ${INITIATIVE_WORKERS.join(', ')})`);
@@ -5038,7 +5159,7 @@ function cmdConfigSetInitiative(worker, onOff, args) {
   }
   const current = readConfigVar('HIMMEL_INITIATIVE').value;
   const next = toggleToken(current, worker, onOff === 'on');
-  if (next !== '') return writeConfigVar('HIMMEL_INITIATIVE', next, args, [behaviourConfigLib.writeTarget('HIMMEL_INITIATIVE')]) ? 0 : 1;
+  if (next !== '' || args.layer) return writeConfigVar('HIMMEL_INITIATIVE', next || INITIATIVE_OFF, args, confTargets('HIMMEL_INITIATIVE', args)) ? 0 : 1;
   const layers = behaviourConfigLib.layersSetting('HIMMEL_INITIATIVE', envFilePath());
   const profile = behaviourConfigLib.profileLayer('HIMMEL_INITIATIVE');
   if (profile && layers.includes(profile)) {
@@ -5290,44 +5411,64 @@ function cmdConfigGet(pathParts) {
   return 2;
 }
 
-function cmdConfigSetCommit(rest, value, args) {
-  const key = rest.length === 1 ? rest[0] : '';
-  if (key !== 'tracker' && key !== 'ticketIdRequired') {
-    console.error(`himmelctl: config set: unknown path 'commit.${rest.join('.')}'`);
-    return 2;
-  }
+const COMMIT_NAMES = new Map([['tracker', 'TRACKER'], ['ticketIdRequired', 'TICKET_ID_REQUIRED'], ['conventional', 'CONVENTIONAL_COMMITS']]);
+
+function commitRulesNow(args) {
   const kv = {};
-  try {
-    for (const k of ['TRACKER', 'TICKET_ID_REQUIRED', 'TICKET_ID_PATTERN']) {
-      const v = readConfigVar(k).value;
-      if (v) kv[k] = v;
-    }
-  } catch (e) { if (e.code !== 'ENOENT') { console.error(`himmelctl: config set: could not read ${e.path || commitRulesPath()}: ${e.message}`); return 1; } }
-  const cr = {
+  for (const k of ['TRACKER', 'TICKET_ID_REQUIRED', 'TICKET_ID_PATTERN']) {
+    const v = (args.layer ? confValue(k) : readConfigVar(k)).value;
+    if (v) kv[k] = v;
+  }
+  return {
     tracker: kv.TRACKER || ((process.env.JIRA_PROJECT_KEY || '').trim() === '' ? 'none' : 'jira'),
     ticketIdRequired: kv.TICKET_ID_REQUIRED !== '0',
     ...(commitRulesPatternOk(kv.TICKET_ID_PATTERN) ? { ticketIdPattern: kv.TICKET_ID_PATTERN } : {}),
   };
-  if (key === 'tracker') {
-    if (!['jira', 'local', 'none'].includes(value)) {
-      console.error(`himmelctl: config set: commit.tracker must be 'jira', 'local' or 'none' (got '${value}')`);
-      return 2;
-    }
-    cr.tracker = value;
-  } else {
-    if (value !== 'on' && value !== 'off') {
-      console.error(`himmelctl: config set: value must be 'on' or 'off' (got '${value}')`);
-      return 2;
-    }
-    if (cr.tracker === 'none') {
-      if (value === 'off') return writeConfigVar('TICKET_ID_REQUIRED', '0', args, [behaviourConfigLib.writeTarget('TICKET_ID_REQUIRED')]) ? 0 : 1;
-      console.error("himmelctl: config set: commit.ticketIdRequired needs a tracker; set commit.tracker to 'jira' or 'local' first");
-      return 2;
-    }
-    cr.ticketIdRequired = value === 'on';
+}
+
+function withTracker(cr, value) {
+  const next = { ...cr, tracker: value };
+  if (value !== cr.tracker && commitProjectConf()) {
+    delete next.ticketIdPattern;
+    if (cr.tracker === 'none') next.ticketIdRequired = true;
   }
-  if (args.dryRun) { previewCommitRules({ commitRules: cr }); return 0; }
-  return applyCommitRulesStep({ commitRules: cr }).rc;
+  return next;
+}
+
+function commitValueProblem(key, value) {
+  if (key !== 'tracker') return value === 'on' || value === 'off' ? '' : `value must be 'on' or 'off' (got '${value}')`;
+  if (!TRACKERS.includes(value)) return `commit.tracker must be 'jira', 'github', 'local' or 'none' (got '${value}')`;
+  return value === 'github' && !projectOnGithub() ? NOT_ON_GITHUB : '';
+}
+
+function cmdConfigSetCommit(rest, value, args) {
+  const key = rest.join('.');
+  const name = COMMIT_NAMES.get(key);
+  if (!name) {
+    console.error(`himmelctl: config set: unknown path 'commit.${key}'`);
+    return 2;
+  }
+  const problem = commitValueProblem(key, value);
+  if (problem) {
+    console.error(`himmelctl: config set: ${problem}`);
+    return 2;
+  }
+  const writeOne = () => (writeConfigVar(name, key === 'tracker' ? value : value === 'on' ? '1' : '0', args, confTargets(name, args)) ? 0 : 1);
+  if (key === 'conventional') return writeOne();
+  let now;
+  try { now = commitRulesNow(args); } catch (e) {
+    console.error(`himmelctl: config set: could not read ${e.path || commitRulesPath()}: ${e.message}`);
+    return 1;
+  }
+  if (key === 'ticketIdRequired' && now.tracker === 'none') {
+    if (value === 'off') return writeOne();
+    console.error("himmelctl: config set: commit.ticketIdRequired needs a tracker; set commit.tracker to 'jira', 'github' or 'local' first");
+    return 2;
+  }
+  if (args.layer && !(args.layer === 'project' && commitProjectConf())) return writeOne();
+  const commitRules = key === 'tracker' ? withTracker(now, value) : { ...now, ticketIdRequired: value === 'on' };
+  if (args.dryRun) { previewCommitRules({ commitRules }); return 0; }
+  return applyCommitRulesStep({ commitRules }).rc;
 }
 
 const CONFIG_PATH_KEYS = { 'handover.root': 'HANDOVER_DIR', 'luna.vaultPath': 'LUNA_VAULT_PATH', 'himmel.repo': 'HIMMEL_REPO' };
@@ -5345,8 +5486,8 @@ function cmdConfigSetPath(name, value, args) {
       return 2;
     }
   }
-  if (key === 'HANDOVER_DIR' && !args.dryRun) return writeHandoverDir(value) ? 0 : 1;
-  return writeConfigVar(key, value, args, [behaviourConfigLib.writeTarget(key)]) ? 0 : 1;
+  if (key === 'HANDOVER_DIR' && !args.dryRun) return writeHandoverDir(value, args) ? 0 : 1;
+  return writeConfigVar(key, value, args, confTargets(key, args)) ? 0 : 1;
 }
 
 const TEAM_MODE_KEY = 'HIMMEL_TRACKER_TEAM_MODE';
@@ -5378,7 +5519,7 @@ function cmdConfigSetTestProject(value, args) {
     console.error(`himmelctl: config set: jira.testProject ${value} refused: ${asked.problem || 'the live-test verb did not accept it'}`);
     return 2;
   }
-  if (!writeConfigVar(TEST_PROJECT_KEY, value, args, [behaviourConfigLib.writeTarget(TEST_PROJECT_KEY)])) return 1;
+  if (!writeConfigVar(TEST_PROJECT_KEY, value, args, confTargets(TEST_PROJECT_KEY, args))) return 1;
   if (args.dryRun) return 0;
   const now = jiraLiveTest();
   if (now.error) { console.error(now.error); return 1; }
@@ -5398,8 +5539,8 @@ function cmdConfigSet(pathParts, value, args) {
     return 2;
   }
   const [ns, ...rest] = pathParts;
-  if (pathParts.join('.') === 'tracker.teamMode') return writeConfigVar(TEAM_MODE_KEY, value, args, [behaviourConfigLib.writeTarget(TEAM_MODE_KEY)]) ? 0 : 1;
-  if (pathParts.join('.') === 'status.operatorView') return writeConfigVar(OPERATOR_VIEW_KEY, value, args, [behaviourConfigLib.writeTarget(OPERATOR_VIEW_KEY)]) ? 0 : 1;
+  if (pathParts.join('.') === 'tracker.teamMode') return writeConfigVar(TEAM_MODE_KEY, value, args, confTargets(TEAM_MODE_KEY, args)) ? 0 : 1;
+  if (pathParts.join('.') === 'status.operatorView') return writeConfigVar(OPERATOR_VIEW_KEY, value, args, confTargets(OPERATOR_VIEW_KEY, args)) ? 0 : 1;
   if (ns === 'initiative' && rest.length === 1) return cmdConfigSetInitiative(rest[0], value, args);
   if (ns === 'lanes' && rest.length === 1) return cmdConfigSetLane(rest[0], value, args);
   if (ns === 'hooks' && rest.length >= 1) return cmdConfigSetHook(rest, value, args);
@@ -5407,8 +5548,49 @@ function cmdConfigSet(pathParts, value, args) {
   return 2;
 }
 
-const CONF_GET_KEYS = { ...CONFIG_PATH_KEYS, 'jira.testProject': 'JIRA_TEST_PROJECT', 'commit.tracker': 'TRACKER', 'commit.ticketIdRequired': 'TICKET_ID_REQUIRED' };
+const COMMIT_KEYS = ['TRACKER', 'TICKET_ID_REQUIRED', 'CONVENTIONAL_COMMITS'];
+const CONF_GET_KEYS = { ...CONFIG_PATH_KEYS, 'jira.testProject': 'JIRA_TEST_PROJECT', 'commit.tracker': 'TRACKER', 'commit.ticketIdRequired': 'TICKET_ID_REQUIRED', 'commit.conventional': 'CONVENTIONAL_COMMITS' };
 const RESET_KEYS = { ...CONF_GET_KEYS, 'tracker.teamMode': 'HIMMEL_TRACKER_TEAM_MODE', 'status.operatorView': 'HIMMEL_STATUS_OPERATOR_VIEW', initiative: 'HIMMEL_INITIATIVE' };
+const CONF_KEYS = new Map(require('./lib/config-keys.json').keys.filter((k) => k.class === 'config' && !k.envOnly).map((k) => [k.name, k]));
+const PLAIN_KEYS = new Map([...CONF_KEYS].filter(([name]) => !Object.values(RESET_KEYS).includes(name)));
+const confFacts = (key) => ({ key, explanation: CONF_KEYS.get(key).explanation, layers: behaviourConfigLib.layersOf(key) });
+
+function confKeyOf(keys) {
+  const dotted = keys.join('.');
+  if (PLAIN_KEYS.has(dotted)) return dotted;
+  return RESET_KEYS[keys[0] === 'initiative' ? 'initiative' : dotted];
+}
+
+function refuseConfWrite(verb, keys, args) {
+  const dotted = keys.join('.');
+  const key = confKeyOf(keys);
+  const plain = PLAIN_KEYS.has(dotted);
+  if (args.layer) {
+    const allowed = key ? behaviourConfigLib.layersOf(key) : [];
+    if (!allowed.includes(args.layer)) {
+      console.error(`himmelctl: config ${verb}: ${dotted} ${key ? `can stand in: ${allowed.join(', ')}` : 'has one place only; leave --layer out'}`);
+      return 2;
+    }
+    if (!behaviourConfigLib.layerFile(args.layer)) {
+      console.error(`himmelctl: config ${verb}: --layer project needs a git project; run it in the project's folder`);
+      return 2;
+    }
+  }
+  if (args.dryRun || !(plain || args.layer === 'project')) return 0;
+  const gate = require('./lib/operator-gate.js').check();
+  if (gate.ok) return 0;
+  console.error(`himmelctl: config ${verb}: ${dotted}${plain ? '' : ' for a project'} is operator-only: ${gate.reasons.join('; ')}`);
+  return 3;
+}
+
+function cmdConfigSetPlain(key, value, args) {
+  if (!behaviourConfigLib.valueFits(key, value)) {
+    console.error(`himmelctl: config set: ${key} needs one line of text that himmel.conf can hold: no quotes around it, no blank at an end, no ' #' in it; to clear it use 'himmelctl config reset ${key}'`);
+    return 2;
+  }
+  return writeConfigVar(key, value, args, confTargets(key, args)) ? 0 : 1;
+}
+
 const REGISTRY_PREFIXES = { guard: 'policy.guards', limit: 'policy.limits', feature: 'features' };
 
 function isBehaviourPath(keys) {
@@ -5418,8 +5600,10 @@ function isBehaviourPath(keys) {
     || dotted === 'tracker.teamMode' || dotted === 'status.operatorView' || dotted === 'jira.testProject';
 }
 
+const PATH_OF = new Map(Object.entries(RESET_KEYS).map(([name, key]) => [key, name]));
+
 function configKeys(text) {
-  const keys = text.split('.');
+  const keys = (PATH_OF.get(text) || text).split('.');
   return keys[0] === 'critics' ? ['overlays', 'critics', ...keys.slice(1)] : keys;
 }
 
@@ -5474,9 +5658,9 @@ async function registryTarget(keys) {
 
 async function cmdConfigGetPath(keys) {
   const dotted = keys.join('.');
-  if (Object.prototype.hasOwnProperty.call(CONF_GET_KEYS, dotted)) {
+  if (Object.prototype.hasOwnProperty.call(CONF_GET_KEYS, dotted) || PLAIN_KEYS.has(dotted)) {
     warnMovedHome();
-    const got = confValue(CONF_GET_KEYS[dotted]);
+    const got = confValue(confKeyOf(keys));
     console.log(`${dotted}: ${shown(got.value)} (layer: ${got.layer})`);
     return 0;
   }
@@ -5497,6 +5681,12 @@ async function cmdConfigGetPath(keys) {
   }
   console.log(`${dotted}: ${shown(got.value)} (layer: ${got.layer})`);
   return 0;
+}
+
+function printConfigRow(row) {
+  const guard = row.tier ? ` tier=${row.tier} mustRun=${row.mustRun}` : '';
+  console.log(`${row.path}: ${shown(row.value === null ? undefined : row.value)} (layer: ${row.layer})${guard}${row.protected || row.operatorOnly ? ' [operator-only]' : ''}`);
+  if (row.explanation) console.log(`    ${row.explanation}`);
 }
 
 async function cmdConfigList(prefix, args) {
@@ -5551,15 +5741,19 @@ async function cmdConfigList(prefix, args) {
       continue;
     }
     if (section.kind === 'behaviour') {
-      const names = section.path === 'commit' ? ['commit.tracker', 'commit.ticketIdRequired'] : [section.path];
+      const names = section.path === 'commit' ? ['commit.tracker', 'commit.ticketIdRequired', 'commit.conventional'] : [section.path];
       for (const name of names.filter(match)) {
         const key = RESET_KEYS[name];
         const got = key ? confValue(key) : { value: null, layer: 'external' };
-        add(name, got.value, got.layer);
+        add(name, got.value, got.layer, key && confFacts(key));
       }
       continue;
     }
     if (match(section.path)) fromDoc(section.path);
+  }
+  for (const name of [...PLAIN_KEYS.keys()].filter(match)) {
+    const got = confValue(name);
+    add(name, got.value, got.layer, { protected: false, operatorOnly: true, ...confFacts(name) });
   }
   if (rows.length === 0 && want) {
     if (!lunaConfigLib.pathSpec(keys)) {
@@ -5574,10 +5768,7 @@ async function cmdConfigList(prefix, args) {
     process.stdout.write(`${JSON.stringify({ rows, hardGuards, invalid, unknown: inspected.unknown })}\n`);
     return 0;
   }
-  for (const row of rows) {
-    const guard = row.tier ? ` tier=${row.tier} mustRun=${row.mustRun}` : '';
-    console.log(`${row.path}: ${shown(row.value === null ? undefined : row.value)} (layer: ${row.layer})${guard}${row.protected ? ' [operator-only]' : ''}`);
-  }
+  rows.forEach(printConfigRow);
   if (hardGuards) console.log(`hard guards: ${hardGuards} (always enforce; not listed)`);
   for (const entry of invalid) console.log(`invalid: ${entry.path}: ${entry.reason}`);
   for (const entry of inspected.unknown) console.log(`unknown key: ${entry}`);
@@ -5628,16 +5819,19 @@ function dropLeaf(doc, keys) {
   if (isObject(parent)) delete parent[keys[keys.length - 1]];
 }
 
-function writeConfigDoc(verb, dotted, mutator, args, done) {
+async function writeConfigDoc(verb, dotted, mutator, args, done) {
   const exitFor = (e) => {
     console.error(`himmelctl: config ${verb}: ${e.message}`);
     return e.code === 'EINVALID_CONFIG' ? 2 : e.code === 'EOPERATOR' ? 3 : 1;
   };
+  let changed;
   try {
-    lunaConfigLib.preview(mutator);
+    ({ changed } = lunaConfigLib.preview(mutator));
   } catch (e) {
     return exitFor(e);
   }
+  const toConfirm = verb === 'set' ? lunaConfigLib.sections().filter((entry) => entry.confirm && changed.includes(entry.path)) : [];
+  for (const entry of toConfirm) console.log(`${entry.path}: ${entry.explanation}`);
   if (args.dryRun) {
     console.log(`DRY: ${done} (would write to ${lunaConfigLib.configReadPath()})`);
     return 0;
@@ -5649,6 +5843,10 @@ function writeConfigDoc(verb, dotted, mutator, args, done) {
       console.error('  run it in your own terminal, not through a session or a ! prefix.');
       return 3;
     }
+  }
+  if (toConfirm.length > 0 && !/^y(es)?$/i.test((await askLineSafe(`${done}? [y/N] `)).trim())) {
+    console.error(`himmelctl: config ${verb}: not confirmed, nothing written`);
+    return 3;
   }
   let result;
   try {
@@ -5663,6 +5861,17 @@ function writeConfigDoc(verb, dotted, mutator, args, done) {
 
 function cmdConfigSetAny(keys, text, args) {
   const dotted = keys.join('.');
+  const refused = refuseConfWrite('set', keys, args);
+  if (refused) return refused;
+  if (PLAIN_KEYS.has(dotted)) return cmdConfigSetPlain(dotted, text, args);
+  if (dotted === 'initiative') {
+    const strange = text === INITIATIVE_OFF ? [] : text.split(',').filter((step) => !INITIATIVE_WORKERS.includes(step));
+    if (strange.length) {
+      console.error(`himmelctl: config set: HIMMEL_INITIATIVE takes '${INITIATIVE_OFF}' or steps with commas between them (got '${text}'; known: ${INITIATIVE_WORKERS.join(', ')})`);
+      return 2;
+    }
+    return writeConfigVar('HIMMEL_INITIATIVE', text, args, confTargets('HIMMEL_INITIATIVE', args)) ? 0 : 1;
+  }
   if (isBehaviourPath(keys)) {
     if (args.json) {
       console.error(`himmelctl: config set: --json does not apply to ${dotted}`);
@@ -5685,17 +5894,21 @@ function cmdConfigSetAny(keys, text, args) {
 
 function cmdConfigReset(keys, args) {
   const dotted = keys.join('.');
-  if (Object.prototype.hasOwnProperty.call(RESET_KEYS, dotted)) {
-    const key = RESET_KEYS[dotted];
-    const targets = behaviourConfigLib.layersSetting(key, envFilePath());
-    if (targets.length === 0) console.log(`${dotted} is not set`);
+  const refused = refuseConfWrite('reset', keys, args);
+  if (refused) return refused;
+  if (Object.prototype.hasOwnProperty.call(RESET_KEYS, dotted) || PLAIN_KEYS.has(dotted)) {
+    const key = confKeyOf(keys);
+    const targets = args.layer
+      ? confTargets(key, args).filter((file) => behaviourConfigLib.sets(file, key))
+      : behaviourConfigLib.layersSetting(key, envFilePath());
+    if (targets.length === 0) console.log(`${dotted} is not set${args.layer === 'project' ? ' in this project' : ''}`);
     for (const target of targets) {
       if (args.dryRun) {
         console.log(`DRY: remove ${key} (would write to ${target})`);
         continue;
       }
       try {
-        behaviourConfigLib.upsertConfEntries(target, [], [key]);
+        behaviourConfigLib.upsertConfEntries(target, [], key === 'TRACKER' && args.layer === 'project' ? [key, 'TICKET_ID_PATTERN'] : [key]);
       } catch (e) {
         console.error(`himmelctl: config reset: could not remove ${key} from ${target}: ${e.message}`);
         return 1;
@@ -5729,6 +5942,20 @@ function cmdConfigReset(keys, args) {
   return writeConfigDoc('reset', dotted, (doc) => { dropLeaf(doc, keys); }, args, `${dotted} removed`);
 }
 
+function printCommitChoices() {
+  console.log('\nTickets and commits in this folder. Change one with `himmelctl config set <name> <value>`:');
+  for (const key of COMMIT_KEYS) printConfigRow({ path: PATH_OF.get(key), ...confValue(key), ...confFacts(key) });
+}
+
+function cmdConfigHelp() {
+  console.log(`himmelctl config list [<prefix>]        every setting, its value and where the value comes from
+himmelctl config get <name>             one setting
+himmelctl config set <name> <value>     change it
+himmelctl config reset <name>           back to what Himmel comes with`);
+  printCommitChoices();
+  return 0;
+}
+
 function cmdConfigHandoff() {
   const r = uiServiceLib.url('config');
   if (r.ok) {
@@ -5737,16 +5964,24 @@ function cmdConfigHandoff() {
     console.log('Configure himmel in the UI. Open it with `himmelctl ui` (prints the link), or keep it running with `himmelctl ui --service install`.');
   }
   console.log('Scripts can still use `himmelctl config list|get|set|reset`; they read and write the same settings the UI shows.');
+  printCommitChoices();
   return 0;
+}
+
+function commitLayer(keys, args) {
+  return args.layer === undefined && COMMIT_KEYS.includes(confKeyOf(keys)) && commitProjectConf() ? { ...args, layer: 'project' } : args;
 }
 
 async function cmdConfig(argv) {
   const args = { dryRun: false, json: false, yes: false };
   const positional = [];
-  const flags = { list: ['--json'], set: ['--json'], reset: ['--yes'] };
+  const flags = { list: ['--json'], set: ['--json', '--layer'], reset: ['--yes', '--layer'] };
   const seen = [];
-  for (const a of argv) {
+  const words = [...argv];
+  while (words.length) {
+    const a = words.shift();
     if (a === '--dry-run') { args.dryRun = true; continue; }
+    if (a === '--layer') args.layer = words.shift() || '';
     if (a.indexOf('--') === 0) { seen.push(a); continue; }
     positional.push(a);
   }
@@ -5756,9 +5991,14 @@ async function cmdConfig(argv) {
     console.error(`himmelctl: config: unknown argument: ${stray}`);
     return 2;
   }
+  if (args.layer !== undefined && !behaviourConfigLib.LAYERS.includes(args.layer)) {
+    console.error(`himmelctl: config: --layer must be one of: ${behaviourConfigLib.LAYERS.join(', ')}`);
+    return 2;
+  }
   args.json = seen.includes('--json');
   args.yes = seen.includes('--yes');
   if (positional.length === 0) return cmdConfigHandoff();
+  if (action === 'help') return cmdConfigHelp();
   if (action === 'list') {
     if (positional.length > 2) {
       console.error('himmelctl: config list takes at most one <prefix>');
@@ -5778,14 +6018,16 @@ async function cmdConfig(argv) {
       console.error('himmelctl: config set requires exactly <path> <value>');
       return 2;
     }
-    return cmdConfigSetAny(configKeys(positional[1]), positional[2], args);
+    const keys = configKeys(positional[1]);
+    return cmdConfigSetAny(keys, positional[2], commitLayer(keys, args));
   }
   if (action === 'reset') {
     if (positional.length !== 2) {
       console.error('himmelctl: config reset requires exactly one <path>');
       return 2;
     }
-    return cmdConfigReset(configKeys(positional[1]), args);
+    const keys = configKeys(positional[1]);
+    return cmdConfigReset(keys, commitLayer(keys, args));
   }
   console.error(`himmelctl: config: unknown action '${action}' (expected 'list', 'get', 'set' or 'reset')`);
   return 2;
@@ -6099,4 +6341,4 @@ if (require.main === module) {
     });
 }
 
-module.exports = { installUiHandoff, augmentPathForRun, gitGateHooksState, userSlugState, applyWorkspaceTrust, offeredCadenceRows, askCadences, askVm, applyVmAnswer, sameFsEntry, writeCache };
+module.exports = { installUiHandoff, augmentPathForRun, gitGateHooksState, userSlugState, applyWorkspaceTrust, offeredCadenceRows, askCadences, askVm, applyVmAnswer, sameFsEntry, writeCache, INITIATIVE_WORKERS, RESET_KEYS, PLAIN_KEYS, hookPluginNames, knownLaneIds, featureNames };

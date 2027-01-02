@@ -18,8 +18,9 @@ git commit -qm base --allow-empty
 git init -q --bare .git/origin
 git remote add origin "$PWD/.git/origin"
 git push -q origin main
-mkdir -p scripts/ci scripts/cr scripts/lib scripts/hooks scripts/guardrails src
-cp "$src/cr/"{clear-review-marker.sh,anchor-handoff.sh,review-round.sh,ledger-amend-auth.js,blast-scope.cjs} scripts/cr/
+mkdir -p scripts/ci scripts/cr scripts/handover scripts/lib scripts/hooks scripts/guardrails src
+cp "$src/cr/"{clear-review-marker.sh,anchor-handoff.sh,review-round.sh,ledger-amend-auth.js} scripts/cr/
+cp "$src/handover/blast-scope.cjs" scripts/handover/
 cp "$src/lib/"{pr-head-reviewed.sh,chokepoint-seam-guard.sh,shared-branch-lock.sh,prim.sh,review-default-base.sh,timeout-bin.sh} scripts/lib/
 cp "$src/guardrails/lib.sh" scripts/guardrails/
 printf '%s\n' '#!/bin/sh' 'exit 0' > bin/gh

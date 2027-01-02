@@ -19,9 +19,9 @@ const fs = require("node:fs");
 const path = require("node:path");
 const cp = require("node:child_process");
 const { HERE, W } = { HERE: process.env.PAIR_HERE, W: process.env.PAIR_W };
-const P = require(path.join(HERE, "critic-pair.cjs"));
+const P = require(path.join(HERE, "..", "handover", "critic-pair.cjs"));
 const LA = path.join(HERE, "ledger-append.sh");
-const CLI = path.join(HERE, "critic-pair.cjs");
+const CLI = path.join(HERE, "..", "handover", "critic-pair.cjs");
 const LIB = path.join(HERE, "..", "lib");
 
 let fails = 0, n = 0;
@@ -723,8 +723,22 @@ row("QP18 the closed reason table", () => {
   assert.equal(P.reasonClass("generic-rc-9"), "invalid");
 });
 
+row("the old place gives the same exports and the same command", () => {
+  const old = path.join(HERE, "critic-pair.cjs");
+  assert.equal(Object.keys(require(old)).join(" "), "declaredSingleFamily ConfigError context roles dispatch candidates outcome effective pairState agree escapeClasses "
+    + "escapeClass escapeBasis split quoteOk reasonOk parseVerdicts baseRegistry reasonClass parseScope");
+  assert.equal(require(old).baseRegistry, P.baseRegistry);
+  const run = (f, ...args) => { const r = cp.spawnSync(process.execPath, [f, ...args], { encoding: "utf8" }); return [r.status, r.stdout, r.stderr]; };
+  assert.notEqual(run(CLI, "no-such-command")[0], 0);
+  assert.deepEqual(run(old, "no-such-command"), run(CLI, "no-such-command"));
+  const ctx = ctxOf();
+  const job = ["candidates", "--context", tmpfile("ctx.json", JSON.stringify(ctx)), "--accepted", "codex=gemini-4-neon"];
+  assert.deepEqual(run(CLI, ...job), [0, JSON.stringify({ candidates: P.candidates(ctx, [{ slug: "codex", responding_model: "gemini-4-neon" }]) }) + "\n", ""]);
+  assert.deepEqual(run(old, ...job), run(CLI, ...job));
+});
+
 row("codex-dispatch-refused is in the INVALID set", () => {
-  const src = fs.readFileSync(path.join(HERE, "critic-pair.cjs"), "utf8");
+  const src = fs.readFileSync(path.join(HERE, "..", "handover", "critic-pair.cjs"), "utf8");
   const set = src.match(/const INVALID = new Set\(\[[^\]]*\]\)/);
   assert.ok(set && set[0].includes('"codex-dispatch-refused"'));
 });

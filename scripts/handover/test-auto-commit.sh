@@ -247,7 +247,7 @@ assert_contains "fetches + tracks origin branch" \
 assert_branch_exists "tracking branch exists locally" \
     "$HANDOVER_REPO" "handover/ACME-777-cross-machine"
 
-if git -C "$HANDOVER_REPO" log --oneline handover/ACME-777-cross-machine -- handovers/$SLUG/worker.md 2>/dev/null | grep -q "."; then
+if grep -q "." < <(git -C "$HANDOVER_REPO" log --oneline handover/ACME-777-cross-machine -- handovers/$SLUG/worker.md 2>/dev/null); then
     echo "  PASS: tracked branch contains worker seed commit"
     PASS=$((PASS+1))
 else

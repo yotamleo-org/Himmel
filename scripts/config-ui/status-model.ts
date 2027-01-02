@@ -13,7 +13,7 @@ import { needsOf, workOf } from "./status-work";
 import { alertsOf } from "./status-alerts";
 import { offTrackBlockersOf } from "./status-blockers";
 import { stageOf, waitOf } from "../state/order-tables.mjs";
-import type { Base, Closed, GateRuns, MainCi, MergedPr, Note, Order, OrderPlace, OrderState, OtherLive, Outside, Pr, PrChecks, PrHold, ReviewFinding, Session, Src, SrcId, StatusModel, StepId, Ticket, TicketMore, TrackerKind } from "./status-types";
+import type { Base, Closed, GateRuns, MainCi, MergedPr, Note, OperatorPart, Order, OrderPlace, OrderState, OtherLive, Outside, Pr, PrChecks, PrHold, ReviewFinding, Session, Src, SrcId, StatusModel, StepId, Ticket, TicketMore, TrackerKind } from "./status-types";
 import type { Read, Waits } from "./status-waits";
 import { branchesOf } from "./status-branches";
 import type { BranchRow, GateAnswer } from "./status-db";
@@ -58,6 +58,8 @@ export type Facts = {
   sources: Record<SrcId, Src>;
   tracker?: TrackerKind;
   slug: string | null;
+  /** The answer is for somebody who is not the operator of this install. */
+  userView?: boolean;
 };
 export class UnknownVersion extends Error {}
 export const NO_VERSION = "none";
@@ -170,7 +172,7 @@ function openPrs(f: Facts, known: (key: string) => boolean, merged?: Set<number>
     const prev = ticketHoldKind.get(h.ticket);
     if (!prev || (!prev.operator && h.kind === "operator")) ticketHoldKind.set(h.ticket, { operator: h.kind === "operator", kind: h.kind });
   }
-  const cleanText = plain ?? ((s: string) => s);
+  const cleanText = plain ?? ((s: string) => s), holdWords = (kind: string) => (f.userView && kind === "operator" ? "Waiting for a decision from you" : TICKET_HOLD_WORDS[kind] ?? "Ticket hold");
   const pullRows = pullRowsOf(f.db?.rows ?? []);
   const unread = f.sources.github.state === "reading";
   const saved = f.db?.prs ?? [], { github, slug } = f;
@@ -209,14 +211,14 @@ function openPrs(f: Facts, known: (key: string) => boolean, merged?: Set<number>
         const reason = pRow.hold_reason
           ? cleanText(pRow.hold_reason)
           : tHold
-            ? (TICKET_HOLD_WORDS[tHold.kind] ?? "Ticket hold")
+            ? holdWords(tHold.kind)
             : who === "you"
               ? "Waiting for your approval"
               : held ? "Held in the merge queue" : "No hold reason recorded";
         return { reason, who, ...(pRow.since ? { since: pRow.since } : {}) };
       }
       if (live?.awaitingApproval) return { reason: "Waiting for your approval", who: "you", ...(derived?.since ? { since: derived.since } : {}) };
-      if (tHold) return { reason: TICKET_HOLD_WORDS[tHold.kind] ?? "Ticket hold", who: tHold.operator ? "you" : "the chief" };
+      if (tHold) return { reason: holdWords(tHold.kind), who: tHold.operator ? "you" : "the chief" };
       if (held) return { reason: "Held in the merge queue", who: "the chief", ...(hold.since ? { since: hold.since } : {}) };
       return undefined;
     };
@@ -686,6 +688,24 @@ export function buildStatus(f: Facts, version: string | null, now: number): { mo
     asks: needs.ready, notReady: needs.notReady, owed,
   };
   return { model, closed: { tag, tickets: closed } };
+}
+
+/** Steps that only the operator's own records can fill. */
+const OPERATOR_STEPS = new Set<StepId>(["todo/sign", "todo/proof", "todo/decide", "agent/blocked"]);
+/** The state word in front of what a chief wrote beside a line: "MERGED" of "MERGED: on main since noon". */
+const STATE_WORD = /^[A-Z]{2,}(?: [A-Z]{2,})*(?=:|\s+[—–-](?:\s|$)|$)/;
+const wordOnly = (note?: string) => { const word = STATE_WORD.exec(note ?? "")?.[0]; return word ? { note: word } : {}; };
+/** The same answer for somebody who is not the operator: their tickets, pull requests and work, and nothing of what only the operator acts on or what a chief noted beside a line. */
+export function userAnswer(model: StatusModel): Omit<StatusModel, keyof OperatorPart> {
+  const { asks: _asks, notReady: _notReady, notes: _notes, owed: _owed, desks: _desks, work, top, order, sources: { owed: _ledger, promises: _promises, ...sources }, ...rest } = model;
+  const own = work && (({ needsLost: _lost, lists: { needs: _list, ...lists }, failed, ...w }) => {
+    const { needs: _failed, ...others } = failed ?? {};
+    return { ...w, ...(w.audit ? { audit: { ...w.audit, pieces: w.audit.pieces.map((p) => (p.state === "letgo" ? { ...p, note: "" } : p)) } } : {}), lists, ...(Object.keys(others).length ? { failed: others } : {}) };
+  })(work);
+  return { ...rest, userView: true, work: own,
+    top: top && { ...top, front: top.front.map(({ note, ...line }) => ({ ...line, ...wordOnly(note) })), changed: null },
+    order: order && { ...order, rows: order.rows.map(({ note, why, ...row }) => ({ ...row, ...wordOnly(note), ...(why && row.state !== "let go" ? { why } : {}) })) },
+    sources: sources as StatusModel["sources"], stages: model.stages.map((s) => ({ ...s, steps: s.steps.filter((x) => !OPERATOR_STEPS.has(x.id)) })) };
 }
 
 function notesOf(f: Facts, prs: Pr[], is: Record<"closed" | "merged", (key: string) => boolean>, owedOf: Map<string, number>, noCause: string[], now: number): Note[] {
