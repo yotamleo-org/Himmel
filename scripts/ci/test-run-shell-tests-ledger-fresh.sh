@@ -232,7 +232,9 @@ scripts/lib/test-qmd-bin.sh	19
 scripts/lib/test-qmd-bounded.sh	21
 scripts/lib/test-red-control-lint.sh	12
 scripts/lib/test-sandbox-run.sh	21
-scripts/lib/test-suite-semaphore.sh	335
+scripts/lib/test-suite-semaphore.sh	117
+scripts/lib/test-suite-semaphore-b.sh	124
+scripts/lib/test-suite-semaphore-c.sh	94
 scripts/lib/test-timeout-bin.sh	14
 scripts/lib/test-wire-pretooluse-hooks.sh	11
 scripts/lib/test-wire-statusline.sh	29

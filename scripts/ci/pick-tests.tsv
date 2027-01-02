@@ -26,6 +26,7 @@
 ^scripts/handover/chief-kit/test-chief-wait-r0\.sh$	scripts/handover/chief-kit/test-chief-wait-r0-b.sh scripts/handover/chief-kit/test-chief-wait-r0-c.sh scripts/handover/chief-kit/test-chief-wait-r0-d.sh
 ^scripts/evidence/test-gate\.sh$	scripts/evidence/test-gate-b.sh
 ^scripts/handover/chief-kit/test-go-gates\.sh$	scripts/handover/chief-kit/test-go-gates-b.sh scripts/handover/chief-kit/test-go-gates-c.sh scripts/handover/chief-kit/test-go-gates-d.sh
+^scripts/lib/test-suite-semaphore\.sh$	scripts/lib/test-suite-semaphore-b.sh scripts/lib/test-suite-semaphore-c.sh
 ^scripts/cr/test-impacted-suites\.sh$	scripts/cr/test-impacted-suites-b.sh
 ^scripts/ci/run-shell-tests\.sh$	scripts/ci/test-run-shell-tests*.sh
 ^scripts/ci/pick-tests\.tsv$	scripts/ci/test-pick-tests.sh scripts/cr/test-pr-check-prepublish.sh
