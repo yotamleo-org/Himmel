@@ -3498,7 +3498,7 @@ run_lanes() {
     done
     wait
     for c in "$@"; do
-        [ -d "$WORK/taken/$c" ] || echo "FAIL case $c did not run" >>"$WORK/lane0.log"
+        [ -d "$WORK/taken/$c" ] || { FAILED=$((FAILED + 1)); echo "FAIL case $c did not run"; }
     done
     for lane in 0 1 2 3 4 5; do
         log="$WORK/lane$lane.log"
