@@ -472,10 +472,13 @@ check "a second skip in a row adds a row and reaches the chief once" '[ "$(fr_sk
 fr_run SKIPPED-BANK
 check "a third skip adds a row and does not send again" '[ "$(fr_skip_rows)" = 3 ] && [ "$(sends)" = 1 ]'
 check "the chief message is CRITICAL" 'grep -q "^\[CRITICAL\] failure-review-skip: skipped-in-a-row" "$STUB/notify.log"'
-for v in PROCEED BANK-STALE BANK-UNKNOWN; do
+fr_reset; fr_run PROCEED; rc=$?
+check "verdict PROCEED runs the review: rc 0, digest written, no skip row" \
+  '[ "$rc" = 0 ] && ls "$C8s/out"/failure-review-*.md >/dev/null 2>&1 && [ "$(fr_skip_rows)" = 0 ] && [ "$(sends)" = 0 ]'
+for v in BANK-STALE BANK-UNKNOWN; do
   fr_reset; fr_run "$v"; rc=$?
-  check "verdict '$v' runs the review: rc 0, digest written, no skip row" \
-    '[ "$rc" = 0 ] && ls "$C8s/out"/failure-review-*.md >/dev/null 2>&1 && [ "$(fr_skip_rows)" = 0 ] && [ "$(sends)" = 0 ]'
+  check "verdict '$v' starts no review: rc 0, no digest, one skip row" \
+    '[ "$rc" = 0 ] && ! ls "$C8s/out"/failure-review-*.md >/dev/null 2>&1 && [ "$(fr_skip_rows)" = 1 ]'
 done
 export CADENCE_PREFLIGHT_RETRY_SECS=0
 printf '%s\n' '#!/usr/bin/env bash' "n=\$(cat '$C8s/pf.n' 2>/dev/null || echo 0); n=\$((n + 1)); echo \"\$n\" > '$C8s/pf.n'" \
