@@ -856,7 +856,25 @@ function save(doc, { fill = false } = {}) {
   return result;
 }
 
+const dig = (doc, keys) => keys.reduce((node, key) => (isPlainObject(node) && Object.prototype.hasOwnProperty.call(node, key) ? node[key] : undefined), doc);
+
+function setLeaf(doc, keys, value) {
+  let node = doc;
+  keys.slice(0, -1).forEach((key, i) => {
+    if (!Object.prototype.hasOwnProperty.call(node, key) || node[key] === null) node[key] = {};
+    if (!isPlainObject(node[key])) throw Object.assign(new Error(`${keys.slice(0, i + 1).join('.')} is not an object in config.json`), { code: 'EINVALID_CONFIG' });
+    node = node[key];
+  });
+  node[keys[keys.length - 1]] = value;
+}
+
+function dropLeaf(doc, keys) {
+  const parent = dig(doc, keys.slice(0, -1));
+  if (isPlainObject(parent)) delete parent[keys[keys.length - 1]];
+}
+
 module.exports = {
+  dig, setLeaf, dropLeaf,
   load, inspect, inspectFull, sections, isProtectedPath, pathSpec, preview, update, save, changedLeaves, migrate,
   validateConfig, validateVm, unknownKeys, defaultConfig, configPath, configReadPath, CURRENT_VERSION,
 };

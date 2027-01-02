@@ -51,6 +51,7 @@ import { jiraCopy, mergedSettings, settingsEnv } from "./tracker-sources";
 import { trackerKind } from "./status-tracker";
 import { jiraBin, readHistory } from "./ticket-history";
 import { readVm, writeVm } from "./vm-config";
+import { writeProtected } from "./protected-config";
 import { readGate, writeGate } from "./review-gate";
 import { readRoles, saveRoles } from "./api-roles-settings";
 import { readConfLayers } from "./conf-layers";
@@ -370,6 +371,11 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
     const lock = writeLock();
     if ("busy" in lock) return json({ error: lock.busy }, 409);
     try { return await write(); } finally { lock.release(); }
+  };
+  const configRows = async () => {
+    const r = await runChild(["node", himmelctl, "config", "list", "--json"], { cwd: root, env, timeoutMs: 30_000 });
+    if (r.rc !== 0) throw new Error(`the settings could not be listed: ${r.stderr.trim()}`);
+    return JSON.parse(r.stdout).rows;
   };
   const writeLock = (): Lock | Busy => {
     const lock = acquireLock(lockPath);
@@ -1156,7 +1162,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
       if (path === "/api/review-gate" && req.method === "GET") { const g = readGate(env); return json(redactOut(g.body), g.status); }
       if (path === "/api/fleet-cap" && req.method === "GET") { const c = readCap(capEnvFile(), env); return json(redactOut(c.body), c.status); }
       if (path === "/api/api-roles" && req.method === "GET") { const r = await readRoles(env); return json(redactOut(r.body), r.status); }
-      if (path !== "/api/preview" && path !== "/api/run" && path !== "/api/vm" && path !== "/api/review-gate" && path !== "/api/api-roles" && path !== "/api/fleet-cap" && path !== "/api/setup/secret" && path !== "/api/setup/account" && path !== "/api/setup/telegram-group" && path !== "/api/setup/verify") return new Response("not found", { status: 404 });
+      if (path !== "/api/preview" && path !== "/api/run" && path !== "/api/vm" && path !== "/api/config/protected" && path !== "/api/review-gate" && path !== "/api/api-roles" && path !== "/api/fleet-cap" && path !== "/api/setup/secret" && path !== "/api/setup/account" && path !== "/api/setup/telegram-group" && path !== "/api/setup/verify") return new Response("not found", { status: 404 });
       if (req.method !== "POST") return new Response("method not allowed", { status: 405 });
       if (req.headers.get("origin") !== origin) return new Response("bad origin", { status: 403 });
       if ((req.headers.get("content-type") || "").split(";")[0].trim().toLowerCase() !== "application/json") return new Response("json only", { status: 415 });
@@ -1170,6 +1176,15 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
       if (path === "/api/api-roles") return locked(async () => saved(await saveRoles(b as Record<string, unknown>, env)));
       if (path === "/api/fleet-cap") return locked(() => saved(writeCap(capEnvFile(), env, b as Record<string, unknown>)));
       if (path === "/api/vm") return locked(() => saved(writeVm(b as Record<string, unknown>, { session })));
+      if (path === "/api/config/protected") {
+        const no = auth.confirm((b as Record<string, unknown>).password);
+        if (no) {
+          const r = json({ error: no.error }, no.status === 404 ? 412 : no.status);
+          if (no.status === 429) r.headers.set("retry-after", String(no.retryAfterS));
+          return r;
+        }
+        return locked(async () => saved(await writeProtected(b as Record<string, unknown>, configRows)));
+      }
       if (path === "/api/setup/secret") return setupWriteRoute(() => secretWrite(b as Record<string, unknown>, { ...setupOpts, serviceMode: !!opts.noIdle, session }));
       if (path === "/api/setup/telegram-group") return setupWriteRoute(() => telegramGroupWrite(b as Record<string, unknown>, { env, home: setupOpts.home, session }));
       if (path === "/api/setup/account") return setupWriteRoute(() => accountCreate(b as Record<string, unknown>, accountOpts));

@@ -151,6 +151,7 @@ function matches(l: Login, user: string, password: string): boolean {
 
 export type LoginResult = { status: 200; session: string } | { status: 401 | 404 | 500; error: string } | { status: 429; retryAfterS: number; error: string };
 
+const ANY_USER = Symbol("any user");
 const sha = (s: string) => createHash("sha256").update(s).digest("hex");
 /** Times in ms. login is a hash of the stored login, so that a new password ends the session. */
 type Session = { start: number; used: number; login: string };
@@ -186,19 +187,29 @@ export function createAuth(path: string, now: () => number, env: Env = process.e
   };
   const end = (key: string) => (sessions.delete(key) || !kept ? save() : true);
   let fails: number[] = [];
+  const verify = (user: unknown, password: unknown): Login | Exclude<LoginResult, { status: 200 }> => {
+    const t = now();
+    fails = fails.filter((f) => t - f < FAIL_WINDOW_MS);
+    if (fails.length >= MAX_FAILS) return { status: 429, retryAfterS: Math.ceil((fails[0] + FAIL_WINDOW_MS - t) / 1000), error: "too many failed logins; wait and retry" };
+    let l: Login | null;
+    try { l = readLogin(path, env); } catch (e) { return { status: 500, error: (e as Error).message }; }
+    if (!l) return { status: 404, error: `no login is set; run \`bun ${join(import.meta.dir, "server.ts")} --set-login <user>\` from your own terminal` };
+    const name = user === ANY_USER ? l.user : user;
+    if (typeof name !== "string" || typeof password !== "string" || !matches(l, name, password)) {
+      fails.push(t);
+      return { status: 401, error: user === ANY_USER ? "wrong password" : "wrong user or password" };
+    }
+    fails = [];
+    return l;
+  };
   return {
+    confirm(password: unknown): Exclude<LoginResult, { status: 200 }> | null {
+      const l = verify(ANY_USER, password);
+      return "status" in l ? l : null;
+    },
     login(user: unknown, password: unknown): LoginResult {
-      const t = now();
-      fails = fails.filter((f) => t - f < FAIL_WINDOW_MS);
-      if (fails.length >= MAX_FAILS) return { status: 429, retryAfterS: Math.ceil((fails[0] + FAIL_WINDOW_MS - t) / 1000), error: "too many failed logins; wait and retry" };
-      let l: Login | null;
-      try { l = readLogin(path, env); } catch (e) { return { status: 500, error: (e as Error).message }; }
-      if (!l) return { status: 404, error: `no login is set; run \`bun ${join(import.meta.dir, "server.ts")} --set-login <user>\` from your own terminal` };
-      if (typeof user !== "string" || typeof password !== "string" || !matches(l, user, password)) {
-        fails.push(t);
-        return { status: 401, error: "wrong user or password" };
-      }
-      fails = [];
+      const l = verify(user, password), t = now();
+      if ("status" in l) return l;
       for (const [k, s] of sessions) if (!alive(s, t)) sessions.delete(k);
       const id = randomBytes(32).toString("hex");
       sessions.set(sha(id), { start: t, used: t, login: sha(l.hash) });

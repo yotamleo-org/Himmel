@@ -5493,7 +5493,7 @@ function configKeys(text) {
 }
 
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
-const dig = (doc, keys) => keys.reduce((node, key) => (isObject(node) && Object.prototype.hasOwnProperty.call(node, key) ? node[key] : undefined), doc);
+const { dig, setLeaf, dropLeaf } = lunaConfigLib;
 const shown = (value) => (value === undefined || value === '' ? '(unset)' : typeof value === 'string' ? value : JSON.stringify(value));
 
 function guardRegistry() {
@@ -5685,21 +5685,6 @@ function parseConfigValue(keys, spec, text, asJson) {
   }
   if (['object', 'vm', 'record', 'map', 'graphChoices', 'stringArray', 'salusBlocklist', 'cuts'].includes(type)) return bad('needs --json');
   return { value: text };
-}
-
-function setLeaf(doc, keys, value) {
-  let node = doc;
-  keys.slice(0, -1).forEach((key, i) => {
-    if (!Object.prototype.hasOwnProperty.call(node, key) || node[key] === null) node[key] = {};
-    if (!isObject(node[key])) throw Object.assign(new Error(`${keys.slice(0, i + 1).join('.')} is not an object in config.json`), { code: 'EINVALID_CONFIG' });
-    node = node[key];
-  });
-  node[keys[keys.length - 1]] = value;
-}
-
-function dropLeaf(doc, keys) {
-  const parent = dig(doc, keys.slice(0, -1));
-  if (isObject(parent)) delete parent[keys[keys.length - 1]];
 }
 
 function writeConfigDoc(verb, dotted, mutator, args, done) {
