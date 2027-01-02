@@ -58,12 +58,13 @@ function projectDeclaresGuardrail() {
   return text.includes(guardrailName);
 }
 
-if (projectDeclaresGuardrail()) {
-  process.exit(0);
+function isCursorCall(text) {
+  try {
+    return Boolean(JSON.parse(text)?.cursor_version);
+  } catch (_e) {
+    return false;
+  }
 }
-
-const { execFileSync } = require('node:child_process');
-const bash = process.env.GUARDRAIL_BASH || 'bash';
 
 let input = '';
 try {
@@ -71,6 +72,13 @@ try {
 } catch (_e) {
   input = '';
 }
+
+if (projectDeclaresGuardrail() && !isCursorCall(input)) {
+  process.exit(0);
+}
+
+const { execFileSync } = require('node:child_process');
+const bash = process.env.GUARDRAIL_BASH || 'bash';
 
 let translated;
 try {
