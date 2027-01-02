@@ -164,6 +164,11 @@ function identity(project) {
 
 function projectFolder(home, project) {
   const { id, name } = identity(project);
+  const held = connectedFolder(project);
+  if (held && path.dirname(held) === projectsOf(home) && fs.existsSync(path.join(held, MARKER))) {
+    git('config', '--file', path.join(held, MARKER), 'notes.project', id);
+    return held;
+  }
   for (let n = 1; ; n += 1) {
     const folder = path.join(projectsOf(home), n === 1 ? name : `${name}-${n}`);
     const marker = path.join(folder, MARKER);
@@ -171,8 +176,9 @@ function projectFolder(home, project) {
       fs.mkdirSync(folder, { recursive: true });
       git('config', '--file', marker, 'notes.project', id);
       makeOnce(path.join(folder, 'About.md'), about(path.basename(folder)));
+      return folder;
     }
-    if (setting(marker, 'notes.project') === id) return folder;
+    if (id && setting(marker, 'notes.project') === id) return folder;
   }
 }
 
@@ -241,10 +247,11 @@ function connection(project) {
   };
 }
 
-function projectsIn(home, without) {
+function projectsIn(home, id, held) {
   const at = projectsOf(home);
   if (!isDir(at)) return [];
-  return fs.readdirSync(at).filter((d) => fs.existsSync(path.join(at, d, MARKER)) && setting(path.join(at, d, MARKER), 'notes.project') !== without);
+  const mine = (d) => path.join(at, d) === held || (id && setting(path.join(at, d, MARKER), 'notes.project') === id);
+  return fs.readdirSync(at).filter((d) => fs.existsSync(path.join(at, d, MARKER)) && !mine(d));
 }
 
 function survey(project, extra) {
@@ -263,7 +270,7 @@ function survey(project, extra) {
     const held = connected && connected.vault === vault && settingsOf(connected.folder);
     const home = held ? setting(held, 'from.home') : fs.existsSync(path.join(base, MARKER)) ? base : path.join(base, FOLDER);
     const taken = home !== base && ownFolder(base, path.basename(home)).state === 'taken';
-    return { ...is, template: false, shared, home, made: projectsOf(home).endsWith('10-Projects'), taken, projects: projectsIn(home, id) };
+    return { ...is, template: false, shared, home, made: projectsOf(home).endsWith('10-Projects'), taken, projects: projectsIn(home, id, connected && connected.folder) };
   });
   return { project: name, connected, vaults: vaults.sort((a, b) => Boolean(b.projects.length) - Boolean(a.projects.length)) };
 }

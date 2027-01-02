@@ -132,6 +132,8 @@ export function lunaGroup(data, c, status = {}) {
   return { name: "Luna", items };
 }
 
+export const unread = (why) => ({ name: "Luna", items: [{ id: "luna", sign: logo("Luna"), name: "Vault", state: "off", now: "Could not be read", lead: esc(why), body: "" }] });
+
 export function lunaInput(input, c) {
   const key = /^luna-/.test(input.name || input.id) ? (input.name || input.id).slice(5) : null;
   if (!key) return null;

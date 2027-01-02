@@ -1,4 +1,4 @@
-import { lunaArgs, lunaChoice, lunaGroup, lunaInput } from "./luna.js";
+import { lunaArgs, lunaChoice, lunaGroup, lunaInput, unread } from "./luna.js";
 import { previewStep, runStep } from "./settings.js";
 
 const RUNS_EVERY_MS = 700;
@@ -57,8 +57,8 @@ export function lunaPage({ get, post, paint, every = RUNS_EVERY_MS }) {
 
   return {
     load,
-    group: () => (c ? lunaGroup(data, c, status) : null),
-    problem: () => data?.error ?? null,
+    visit: (name) => (c && name === project ? undefined : load(name)),
+    group: () => (c ? lunaGroup(data, c, status) : data ? unread(data.error) : null),
     change(input) {
       const next = c && status.state !== "saving" ? lunaInput(input, c) : null;
       if (!next) return false;

@@ -293,4 +293,16 @@ in_project "$work/two/website" vault list "$work/Plain" --json || fail "q: a fol
 in_project "$work/two/website" vault list "$work/nothing" --json && fail "q: a folder that is not there was listed"
 ok "q: the page is told the vaults, their projects and a name that is taken, and looking writes nothing"
 
+mkdir -p "$work/two/a/fresh" "$work/two/b/fresh"
+for one in a b; do
+  git init -q "$work/two/$one/fresh"
+  install "$work/two/$one/fresh" --from-profile "$repo_root/docs/setup/profiles/adopter-project.install-profile.json" || { cat "$work/out" >&2; fail "r: the install failed"; }
+  in_project "$work/two/$one/fresh" vault connect || { cat "$work/out" >&2; fail "r: a project without a commit was not connected"; }
+done
+[ "$(connected "$work/two/a/fresh") $(connected "$work/two/b/fresh")" = "$HOME/Notes/10-Projects/fresh $HOME/Notes/10-Projects/fresh-2" ] || fail "r: two projects without a commit share a folder"
+git -C "$work/two/a/fresh" commit -q --allow-empty -m "feat: the first commit" || fail "r: the first commit was refused"
+in_project "$work/two/a/fresh" vault connect --weekly-check || fail "r: the project was not connected again"
+[ "$(connected "$work/two/a/fresh")" = "$HOME/Notes/10-Projects/fresh" ] || fail "r: the first commit gave the project another folder"
+ok "r: a project without a commit has its own folder and keeps it after the first commit"
+
 ok "m: a new notes folder, and looking up without writing"
