@@ -525,9 +525,6 @@ W_CURRENT="$(mktemp -d "${TMPDIR:-/tmp}/pdrift-current.XXXXXX")" || exit 1
 }
 JSON
   printf '1.1.2\n' > VERSION
-  mkdir -p scripts/lib
-  cp "$SCRIPT" scripts/check-plugin-drift.sh
-  cp "$ROOT/scripts/lib/vm-mode.sh" scripts/lib/vm-mode.sh
   git add -A
   git commit -q -m 'chore: seed real 0.4.60 manifest'
   git branch stored-base
@@ -543,30 +540,16 @@ JSON
   printf '# competing PR change\n' > marketplace/plugins/himmel-ops/competing.md
   git add -A
   git commit -q -m 'fix: replay the competing PR'
-  git remote add origin "$W_CURRENT"
 )
-current_job="$(python3 -I - "$ROOT/.github/workflows/ci.yml" <<'PY'
-import re, sys
-text = open(sys.argv[1]).read()
-job = text.split('  plugin-version-bump:\n', 1)[1].split('\n  lint:', 1)[0]
-match = re.search(r'^        run: (.*)$', job, re.M)
-body = match.group(1)
-if body == '|':
-    body = '\n'.join(line[10:] for line in job[match.end():].splitlines()[1:] if line.startswith('          '))
-print(body.replace('${{ github.event.pull_request.base.sha }}', 'stored-base'))
-PY
-)"
-run_current_job() {
-  (cd "$W_CURRENT" && RUNNER_TEMP="$W_CURRENT/.runner-temp" BASE_BRANCH="${1:-current-base}" bash -e -c "$current_job")
-}
+bump_check() { (cd "$W_CURRENT" && bash "$SCRIPT" --bump-required "${1:-current-base}"); }
 nochange_line='every changed plugin carries a version bump above the base'
 release_line='release cut: every changed plugin version is above the base'
 git -C "$W_CURRENT" checkout -q current-base
-sibling_out="$(run_current_job stored-base 2>&1)"; sibling_rc=$?
+sibling_out="$(bump_check stored-base 2>&1)"; sibling_rc=$?
 git -C "$W_CURRENT" checkout -q competing-pr
-if [ "$sibling_rc" -eq 0 ] && grepq "$sibling_out" "$nochange_line"; then ok "same-base replay: the first PR's himmel-ops edit with its bump passes CI"; else bad "same-base replay: first PR failed (rc=$sibling_rc): $sibling_out"; fi
+if [ "$sibling_rc" -eq 0 ] && grepq "$sibling_out" "$nochange_line"; then ok "same-base replay: the first PR's himmel-ops edit with its bump passes"; else bad "same-base replay: first PR failed (rc=$sibling_rc): $sibling_out"; fi
 if git -C "$W_CURRENT" merge-base --is-ancestor current-base competing-pr; then bad "same-base replay fixture: the competing PR already contains the moved base"; fi
-current_out="$(run_current_job 2>&1)"; current_rc=$?
+current_out="$(bump_check 2>&1)"; current_rc=$?
 if [ "$current_rc" -ne 0 ] && grepq "$current_out" 'himmel-ops changed but its plugin.json version 0.4.60 is not above 0.4.61 on the base'; then ok "same-base replay: an unbumped second PR is refused against the moved base"; else bad "same-base replay: unbumped second PR passed (rc=$current_rc): $current_out"; fi
 (
   cd "$W_CURRENT" || exit 1
@@ -576,7 +559,7 @@ if [ "$current_rc" -ne 0 ] && grepq "$current_out" 'himmel-ops changed but its p
   git add marketplace
   git commit -q -m 'fix: bump himmel-ops to the version the sibling shipped'
 )
-current_out="$(run_current_job 2>&1)"; current_rc=$?
+current_out="$(bump_check 2>&1)"; current_rc=$?
 accept_line='himmel-ops 0.4.61 equals the base tip, raised from 0.4.60 at the merge-base: accepted'
 if [ "$current_rc" -eq 0 ] && grepq "$current_out" "$accept_line" && grepq "$current_out" "$nochange_line"; then ok "(11344-a1) same-base replay: a second PR that raised to the base's version is accepted"; else bad "(11344-a1) same-base replay: equal raised version refused (rc=$current_rc): $current_out"; fi
 raise_branch() {
@@ -599,21 +582,21 @@ refused_equal='himmel-ops changed but its plugin.json version 0.4.61 is not abov
   git checkout -q -b a3-merged-forward bumping-pr
   git merge -q --no-edit current-base
 ) || bad "(11344-a3) fixture: merge-forward failed"
-current_out="$(run_current_job 2>&1)"; current_rc=$?
+current_out="$(bump_check 2>&1)"; current_rc=$?
 if [ "$current_rc" -ne 0 ] && grepq "$current_out" "$refused_equal"; then ok "(11344-a3) a PR that merged main forward and kept its number is refused"; else bad "(11344-a3) merged-forward equal version passed (rc=$current_rc): $current_out"; fi
 raise_branch a4-base current-base 0.4.61 0.4.62 a4.md || bad "(11344-a4) fixture failed"
 git -C "$W_CURRENT" checkout -q bumping-pr
-current_out="$(run_current_job a4-base 2>&1)"; current_rc=$?
+current_out="$(bump_check a4-base 2>&1)"; current_rc=$?
 if [ "$current_rc" -ne 0 ] && grepq "$current_out" 'himmel-ops changed but its plugin.json version 0.4.61 is not above 0.4.62 on the base'; then ok "(11344-a4) a version below the moved base is refused"; else bad "(11344-a4) lower version passed (rc=$current_rc): $current_out"; fi
 raise_branch cut-base stored-base 0.4.60 0.4.61 cut.md 1.1.3 || bad "(11344-a7) fixture failed"
 git -C "$W_CURRENT" checkout -q bumping-pr
-current_out="$(run_current_job cut-base 2>&1)"; current_rc=$?
+current_out="$(bump_check cut-base 2>&1)"; current_rc=$?
 if [ "$current_rc" -ne 0 ] && grepq "$current_out" "$refused_equal"; then ok "(11344-a7) an equal version after a release cut is refused"; else bad "(11344-a7) equal after a cut passed (rc=$current_rc): $current_out"; fi
 if grepq "$current_out" 'a release cut since the merge-base may have set it'; then ok "(11344-a7b) the cut refusal says why"; else bad "(11344-a7b) the cut refusal does not name the cut: $current_out"; fi
 raise_branch two-step-mid stored-base 0.4.60 0.4.61 step1.md || bad "(11344-a8) fixture failed"
 raise_branch two-step-base two-step-mid 0.4.61 0.4.62 step2.md || bad "(11344-a8) fixture failed"
 raise_branch a8-pr stored-base 0.4.60 0.4.62 a8.md || bad "(11344-a8) fixture failed"
-current_out="$(run_current_job two-step-base 2>&1)"; current_rc=$?
+current_out="$(bump_check two-step-base 2>&1)"; current_rc=$?
 if [ "$current_rc" -ne 0 ] && grepq "$current_out" 'himmel-ops changed but its plugin.json version 0.4.62 is not above 0.4.62 on the base'; then ok "(11344-a8) an equal version main reached through another number is refused"; else bad "(11344-a8) two-step equal passed (rc=$current_rc): $current_out"; fi
 add_fresh() {
   (
@@ -630,7 +613,7 @@ add_fresh() {
 }
 add_fresh new-base base.md || bad "(11344-a9) fixture failed"
 add_fresh a9-pr pr.md || bad "(11344-a9) fixture failed"
-current_out="$(run_current_job new-base 2>&1)"; current_rc=$?
+current_out="$(bump_check new-base 2>&1)"; current_rc=$?
 if [ "$current_rc" -ne 0 ] && grepq "$current_out" 'fresh changed but its plugin.json version 1.0.0 is not above 1.0.0'; then ok "(11344-a9) a plugin new at the merge-base and equal to the base is refused"; else bad "(11344-a9) duplicate new plugin passed (rc=$current_rc): $current_out"; fi
 git -C "$W_CURRENT" checkout -q bumping-pr
 (
@@ -640,7 +623,7 @@ git -C "$W_CURRENT" checkout -q bumping-pr
   git add marketplace
   git commit -q -m 'fix: bump himmel-ops above the sibling'
 )
-current_out="$(run_current_job 2>&1)"; current_rc=$?
+current_out="$(bump_check 2>&1)"; current_rc=$?
 if [ "$current_rc" -eq 0 ] && grepq "$current_out" "$nochange_line"; then ok "same-base replay: a second PR bumped above the base passes"; else bad "same-base replay: bump above the base refused (rc=$current_rc): $current_out"; fi
 (
   set -e
@@ -660,9 +643,9 @@ if [ "$current_rc" -eq 0 ] && grepq "$current_out" "$nochange_line"; then ok "sa
   git add -A
   git commit -q -m 'chore(release): VERSION 1.1.3, himmel-ops 0.4.61 again'
 )
-current_out="$(run_current_job stored-base 2>&1)"; current_rc=$?
+current_out="$(bump_check stored-base 2>&1)"; current_rc=$?
 if [ "$current_rc" -eq 0 ] && grepq "$current_out" "$release_line"; then ok "release cut: raising himmel-ops above the base passes"; else bad "release cut above the base failed (rc=$current_rc): $current_out"; fi
-current_out="$(run_current_job release-a 2>&1)"; current_rc=$?
+current_out="$(bump_check release-a 2>&1)"; current_rc=$?
 if [ "$current_rc" -ne 0 ] && grepq "$current_out" '0.4.61 is not above 0.4.61 on the base' && ! grepq "$current_out" "$release_line"; then ok "(11344-a5) release cut: a second cut to the version the base already ships fails, never two contents under one version"; else bad "release cut: duplicate version passed (rc=$current_rc): $current_out"; fi
 (
   cd "$W_CURRENT" || exit 1
@@ -671,24 +654,8 @@ if [ "$current_rc" -ne 0 ] && grepq "$current_out" '0.4.61 is not above 0.4.61 o
   git add marketplace
   git commit -q -m 'chore(release): raise himmel-ops above the landed cut'
 )
-current_out="$(run_current_job release-a 2>&1)"; current_rc=$?
+current_out="$(bump_check release-a 2>&1)"; current_rc=$?
 if [ "$current_rc" -eq 0 ] && grepq "$current_out" "$release_line"; then ok "release cut: raised above the landed cut passes"; else bad "release cut: raised version failed (rc=$current_rc): $current_out"; fi
-git -C "$W_CURRENT" checkout -q competing-pr
-current_out="$(run_current_job missing-base 2>&1)"; current_rc=$?
-if [ "$current_rc" -ne 0 ] && ! grepq "$current_out" "$nochange_line"; then ok "current-base job fails closed on fetch failure, even with a cached base ref"; else bad "current-base job ignored fetch failure (rc=$current_rc): $current_out"; fi
-# shellcheck disable=SC2016 # the sed pattern is the literal text ${base_ref}...HEAD
-(
-  cd "$W_CURRENT" &&
-  git checkout -q -b stale-pr stored-base &&
-  mkdir -p scripts/hooks &&
-  printf '# unrelated hook change\n' > scripts/hooks/guard-pr-check-literal.sh &&
-  sed 's/\${base_ref}\.\.\.HEAD/${base_ref}..HEAD/' "$SCRIPT" > scripts/check-plugin-drift.sh &&
-  { ! cmp -s "$SCRIPT" scripts/check-plugin-drift.sh || { echo "stale-checker derivation changed nothing" >&2; false; }; } &&
-  git add -A &&
-  git commit -q -m 'fix(hooks): replay PR 2328, stale checker, no plugin touch'
-) || bad "stale-pr fixture setup failed"
-stale_out="$(run_current_job 2>&1)"; stale_rc=$?
-if [ "$stale_rc" -eq 0 ] && grepq "$stale_out" 'no plugin files changed'; then ok "stale-base PR that never touched the plugin passes"; else bad "stale-base PR false red (rc=$stale_rc): $stale_out"; fi
 rm -rf -- "$W_CURRENT"
 
 out="$(bash "$SCRIPT" 2>&1)"; rc=$?

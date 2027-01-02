@@ -1,5 +1,5 @@
 {
- "list_sha256": "23f5ae41fc8e4ae255480dd8f65ccb31f00f65c075265a242226cf459ce471a6",
+ "list_sha256": "018d5acd1cdfa574e1d3a3440dcf0f3b51fa26311d51943c163ab6e0addd6f62",
  "widths": {
   "2": {
    "intervals": [
@@ -18,14 +18,6 @@
      "seconds": 3
     },
     "scripts/ci/test-check-hardcoded-env-values.sh": {
-     "pass": true,
-     "seconds": 1
-    },
-    "scripts/ci/test-check-hooks-on-pr-range.sh": {
-     "pass": true,
-     "seconds": 2
-    },
-    "scripts/ci/test-check-host-file-read-sinks.sh": {
      "pass": true,
      "seconds": 1
     },
@@ -130,14 +122,6 @@
     "scripts/ci/test-check-hardcoded-env-values.sh": {
      "pass": true,
      "seconds": 1
-    },
-    "scripts/ci/test-check-hooks-on-pr-range.sh": {
-     "pass": true,
-     "seconds": 5
-    },
-    "scripts/ci/test-check-host-file-read-sinks.sh": {
-     "pass": true,
-     "seconds": 2
     },
     "scripts/ci/test-check-manifest-coverage.sh": {
      "pass": true,
@@ -250,14 +234,6 @@
      "seconds": 6
     },
     "scripts/ci/test-check-hardcoded-env-values.sh": {
-     "pass": true,
-     "seconds": 3
-    },
-    "scripts/ci/test-check-hooks-on-pr-range.sh": {
-     "pass": true,
-     "seconds": 6
-    },
-    "scripts/ci/test-check-host-file-read-sinks.sh": {
      "pass": true,
      "seconds": 3
     },

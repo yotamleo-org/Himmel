@@ -17,7 +17,6 @@ SUITE = re.compile(r'(^|/)test-[^/]*\.sh$|\.test\.(mjs|js|ts)$')
 REGISTRY = {
     'scripts/testing/test-unwired-hooks.sh',
     'scripts/observability/test-ledgers-registry.sh',
-    'scripts/ci/test-check-host-file-read-sinks.sh',
 }
 CLOSURE_WALKERS = ('scripts/cr/test-cr-guarded-closure.sh',)
 PATH = re.compile(r'(?:\$\{?[A-Za-z_]\w*\}?/|\.{1,2}/|/)?[A-Za-z0-9_.*?\[\]@-]+(?:/[A-Za-z0-9_.*?\[\]@-]+)+|/[A-Za-z0-9_.*?\[\]@-]+|[A-Za-z0-9_.-]+\.(?:sh|mjs|cjs|js|ts|py|json|md|html|txt|tsv|yaml|yml)')

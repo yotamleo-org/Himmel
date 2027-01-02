@@ -192,8 +192,6 @@ scripts/ci/test-check-commit-range.sh	5
 scripts/ci/test-check-doc-literals.sh	0
 scripts/ci/test-check-flags.sh	27
 scripts/ci/test-check-hardcoded-env-values.sh	2
-scripts/ci/test-check-hooks-on-pr-range.sh	4
-scripts/ci/test-check-host-file-read-sinks.sh	2
 scripts/ci/test-check-lockfile-release-age.sh	2
 scripts/ci/test-check-macos-nightly-health.sh	0
 scripts/ci/test-check-manifest-coverage.sh	7
@@ -207,7 +205,6 @@ scripts/ci/test-ci-container-jobs.sh	2
 scripts/ci/test-ci-gcp-routing.sh	1
 scripts/ci/test-ci-image.sh	0
 scripts/ci/test-ci-job-timeouts.sh	0
-scripts/ci/test-ci-lint-tree-gates.sh	37
 scripts/ci/test-ci-main-cron.sh	0
 scripts/ci/test-ci-nightly-only-os.sh	0
 scripts/ci/test-ci-pr-fail-fast.sh	0
@@ -1261,7 +1258,6 @@ scripts/ci/test-run-shell-tests-cap-alert.sh	109
 scripts/ci/test-timing-daily.sh	11
 scripts/cr/test-base-history-gate.sh	0
 scripts/cr/test-clear-review-marker-tip-rows.sh	56
-scripts/docs/test-check-version-timing-words.sh	1
 scripts/handover/chief-kit/test-ask-mirror.sh	1
 scripts/handover/chief-kit/test-chief-wait-budget.sh	40
 scripts/handover/chief-kit/test-chief-wait-intake.sh	31

@@ -181,8 +181,7 @@ if check_poc_list "$POC_LIST"; then ok "macos-poc-suites.txt exists, is non-empt
 else bad "macos-poc-suites.txt is missing, empty, or names a path that is not a test-*.sh file"; fi
 if check_reads_poc_list "$WF"; then ok "every run-shell-tests.sh call in os-verify.yml passes --only-list $POC_REL"
 else bad "a run-shell-tests.sh call in os-verify.yml does not pass --only-list $POC_REL"; fi
-MACOS_KNOWN_RED='scripts/ci/test-check-hooks-on-pr-range.sh
-scripts/ci/test-main-sweep-red-issue.sh
+MACOS_KNOWN_RED='scripts/ci/test-main-sweep-red-issue.sh
 scripts/ci/test-shard-manifest-verify.sh
 scripts/cr/test-impacted-suites.sh
 scripts/eval/worker-digest/test-failure-review.sh

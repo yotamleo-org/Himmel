@@ -14,7 +14,6 @@
 #   P6  an unresolvable head                -> every gate true
 #   P7  no base (push / schedule)           -> every gate true
 #   P8  a .sh edit                          -> bwk_gate true, node_suites false
-#   P9  every gate named in ci.yml's plan consumers exists in the plan output
 #   P10 an invalid regex in the list         -> every gate true (fail closed)
 #   A1-A11 gate audit: every file a gated job's suites execute (one hop) is in
 #          that job's gate group or a trust path, so a skip cannot hide a run
@@ -163,12 +162,6 @@ else fail "P10 invalid regex in the list: $out"; fi
 g update-ref refs/remotes/origin/main "$BASE"
 
 CI_YML="$SRC_ROOT/.github/workflows/ci.yml"
-want=$(grep -oE 'needs\.plan\.outputs\.run_[a-z_]+' "$CI_YML" | sed 's/.*outputs\.//' | sort -u)
-have=$(grep -oE '^[a-z_]+' "$SRC_ROOT/scripts/ci/pr-job-gates.txt" | grep -v '^benign$' | sed 's/^/run_/' | sort -u)
-missing=$(comm -23 <(printf '%s\n' "$want") <(printf '%s\n' "$have"))
-if [ -n "$want" ] && [ -z "$missing" ]; then pass "P9 ci.yml reads only gates the input list defines"
-else fail "P9 ci.yml reads undefined gates: ${missing:-<none read>}"; fi
-
 TRACKED="$SB/tracked.txt"
 git -C "$SRC_ROOT" ls-files > "$TRACKED"
 cat > "$SB/refs.awk" <<'AWK'

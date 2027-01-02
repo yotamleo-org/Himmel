@@ -1,7 +1,6 @@
 scripts/ci/api-budget.sh	cmdsub-devnull	2
 scripts/ci/check-commit-range.sh	cmdsub-devnull	1
 scripts/ci/check-commit-range.sh	true-after-read	1
-scripts/ci/check-hooks-on-pr-range.sh	cmdsub-devnull	2
 scripts/ci/impacted-selection.sh	cmdsub-devnull	1
 scripts/ci/macos-breakage.sh	cmdsub-devnull	1
 scripts/ci/main-sweep-red-issue.sh	cmdsub-devnull	1

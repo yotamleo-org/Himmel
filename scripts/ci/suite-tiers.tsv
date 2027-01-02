@@ -95,8 +95,6 @@ scripts/ci/test-check-commit-range.sh	pr	trust-path
 scripts/ci/test-check-doc-literals.sh	pr	trust-path
 scripts/ci/test-check-flags.sh	pr	trust-path
 scripts/ci/test-check-hardcoded-env-values.sh	pr	trust-path
-scripts/ci/test-check-hooks-on-pr-range.sh	pr	trust-path
-scripts/ci/test-check-host-file-read-sinks.sh	pr	trust-path
 scripts/ci/test-check-lockfile-release-age.sh	pr	static-gate
 scripts/ci/test-check-macos-nightly-health.sh	pr	trust-path
 scripts/ci/test-check-manifest-coverage.sh	pr	static-gate
@@ -111,7 +109,6 @@ scripts/ci/test-ci-container-jobs.sh	pr	trust-path
 scripts/ci/test-ci-gcp-routing.sh	pr	trust-path
 scripts/ci/test-ci-image.sh	pr	trust-path
 scripts/ci/test-ci-job-timeouts.sh	pr	trust-path
-scripts/ci/test-ci-lint-tree-gates.sh	pr	trust-path
 scripts/ci/test-ci-main-cron.sh	pr	trust-path
 scripts/ci/test-ci-nightly-only-os.sh	pr	trust-path
 scripts/ci/test-ci-pr-fail-fast.sh	pr	trust-path

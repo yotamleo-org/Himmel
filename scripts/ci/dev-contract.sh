@@ -40,8 +40,7 @@ evidence = 'ci/verify-pr-evidence.sh'
 registration = 'verify/t3-registration.mjs'
 trees = ('scripts/telegram/', 'scripts/himmelctl/', 'scripts/hooks/',
          'scripts/lanes/', 'marketplace/plugins/')
-ranges = ['ci/check-host-file-read-sinks.sh', 'ci/check-test-ratchet.sh',
-          'lint/check-no-tmp-literal.sh']
+ranges = ['ci/check-test-ratchet.sh', 'lint/check-no-tmp-literal.sh']
 metadata = 'ci/check-pr-body-local.sh'
 remainder = 'lib/pr_remainder.py'
 

@@ -1,3 +1,0 @@
-# fixture, not executable
-echo hi
-prompt="$(cat "$1")" # read-sink-ok: operator-supplied brief path, chief-only entry point
