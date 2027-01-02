@@ -122,13 +122,9 @@ CurrentSnapshotName="maint-20261105-0000"
 EOF
 }
 mkhome() {
-    local d="$1" now_ms future past
-    now_ms=$(( $(date +%s) * 1000 )); future=$(( now_ms + 30 * 86400000 )); past=$(( now_ms - 86400000 ))
+    local d="$1"
     rm -rf "$d"; mkdir -p "$d/.claude" "$d/.codex"
-    case "$2" in
-        live) printf '{"claudeAiOauth":{"accessToken":"a","refreshToken":"r","expiresAt":%s,"refreshTokenExpiresAt":%s,"scopes":[],"subscriptionType":"max"}}' "$past" "$future" > "$d/.claude/.credentials.json" ;;
-        dead) printf '{"claudeAiOauth":{"accessToken":"a","refreshToken":"r","expiresAt":%s,"refreshTokenExpiresAt":%s,"scopes":[],"subscriptionType":"max"}}' "$past" "$past" > "$d/.claude/.credentials.json" ;;
-    esac
+    [ "$2" = stored ] && printf '{"claudeAiOauth":{"accessToken":"a","refreshToken":"r"}}' > "$d/.claude/.credentials.json"
     [ "$3" = live ] && printf '{"auth_mode":"chatgpt","OPENAI_API_KEY":null,"tokens":{"id_token":"i","access_token":"a","refresh_token":"r","account_id":"x"},"last_refresh":"2026-11-06T00:55:18Z"}' > "$d/.codex/auth.json"
     case "$3" in or-*)
         printf 'model_provider = "openrouter"\nmodel = "openai/gpt-6.2-sol"\n\n[model_providers.openrouter]\nname = "OpenRouter"\nbase_url = "https://openrouter.ai/api/v1"\nwire_api = "responses"\n%s\n' \
@@ -140,7 +136,7 @@ mkhome() {
 fresh() {
     rm -rf "$WORK/state" "$WORK/lock" "$WORK/alerts"; mkdir -p "$WORK/state" "$WORK/lock" "$WORK/alerts"
     : > "$LOG"; : > "$WORK/sent"; reset_snaps
-    mkhome "$WORK/home" live live
+    mkhome "$WORK/home" none live
 }
 vm_maintain() {
     env LOG="$LOG" SNAPS="$SNAPS" VM="$VM" SENT="$WORK/sent" FAKE_HOME="$WORK/home" \
@@ -260,41 +256,41 @@ check "L2 a refused run touches nothing: no vmsdk or guest call" test ! -s "$LOG
 echo "== probe =="
 ARGS=(probe "$VM")
 fresh; out=$(vm_maintain 2>&1); rc=$?
-check "P1 all logins live: exit 0" rc_is 0
-check "P2 all logins live: silent on stdout and stderr" test -z "$out"
-check "P3 all logins live: no operator page" sent_count 0
+check "P1 no stored Claude login and a live codex: exit 0" rc_is 0
+check "P2 no stored Claude login and a live codex: silent on stdout and stderr" test -z "$out"
+check "P3 no stored Claude login and a live codex: no operator page" sent_count 0
 check "P4 the probe makes no model call: only up, probe command, down" bash -c '[ "$(grep -c "^guest" "$1")" -eq 1 ] && ! grep -qE "claude -p|--print" "$1"' _ "$LOG"
 
-fresh; mkhome "$WORK/home" dead live; out=$(vm_maintain 2>&1); rc=$?
-check "P5 an expired claude login exits 1" rc_is 1
-check "P6 the report names the CLI and the exact claude login command" bash -c 'grep -q "claude.*EXPIRED" <<<"$1" && grep -qF "claude auth login" <<<"$1"' _ "$out"
+fresh; mkhome "$WORK/home" stored live; out=$(vm_maintain 2>&1); rc=$?
+check "P5 a stored claude login exits 1, whether or not it still works" rc_is 1
+check "P6 the report names the CLI and the exact claude logout command" bash -c 'grep -q "claude.*STORED" <<<"$1" && grep -qF "claude auth logout" <<<"$1"' _ "$out"
 check "P8 a live codex login is not reported" out_lacks "codex EXPIRED"
-check "P9 the operator is paged once per expired CLI (claude)" sent_count 1
+check "P9 the operator is paged once for the stored claude login" sent_count 1
 out=$(vm_maintain 2>&1); rc=$?
-check "P10 a repeat probe of the same dead logins pages nobody again" sent_count 1
-check "P11 a repeat probe still reports on stdout (the page is deduped, the report is not)" out_has "claude auth login"
-mkhome "$WORK/home" live live; out=$(vm_maintain 2>&1); rc=$?
-check "P12 once the login is live again the probe is silent and re-arms the page" bash -c '[ "$1" -eq 0 ] && [ -z "$2" ]' _ "$rc" "$out"
-mkhome "$WORK/home" dead live; out=$(vm_maintain 2>&1); rc=$?
-check "P13 a login that dies again pages again" sent_count 2
-mkhome "$WORK/home" live live; out=$(vm_maintain 2>&1); rc=$?
-control "P-RED the expired-report check fails when every login is live" bash -c 'grep -q "claude.*EXPIRED" <<<"$1" && grep -qF "claude auth login" <<<"$1"' _ "$out"
+check "P10 a repeat probe of the same stored login pages nobody again" sent_count 1
+check "P11 a repeat probe still reports on stdout (the page is deduped, the report is not)" out_has "claude auth logout"
+mkhome "$WORK/home" none live; out=$(vm_maintain 2>&1); rc=$?
+check "P12 once the login is gone the probe is silent and re-arms the page" bash -c '[ "$1" -eq 0 ] && [ -z "$2" ]' _ "$rc" "$out"
+mkhome "$WORK/home" stored live; out=$(vm_maintain 2>&1); rc=$?
+check "P13 a login stored again pages again" sent_count 2
+mkhome "$WORK/home" none live; out=$(vm_maintain 2>&1); rc=$?
+control "P-RED the stored-login check fails when none is stored" bash -c 'grep -q "claude.*STORED" <<<"$1" && grep -qF "claude auth logout" <<<"$1"' _ "$out"
 
 fresh; out=$(vm_maintain STUB_PROBE_EMPTY=1 2>&1); rc=$?
 check "P15 a probe command that prints no result is FAILED probe, never read as healthy" bash -c '[ "$1" -ne 0 ] && grep -q "FAILED probe" <<<"$2"' _ "$rc" "$out"
 fresh; mkhome "$WORK/home" none none; out=$(vm_maintain 2>&1); rc=$?
-check "P14 a guest with no login files reports both CLIs" bash -c 'grep -q "claude.*EXPIRED" <<<"$1" && grep -q "codex.*EXPIRED" <<<"$1"' _ "$out"
+check "P14 a guest with no login files reports codex only" bash -c '! grep -q "claude login" <<<"$1" && grep -q "codex.*EXPIRED" <<<"$1"' _ "$out"
 
-fresh; mkhome "$WORK/home" live or-key; out=$(vm_maintain 2>&1); rc=$?
+fresh; mkhome "$WORK/home" none or-key; out=$(vm_maintain 2>&1); rc=$?
 check "P16 codex on an OpenRouter provider with a stored API key is live: exit 0, silent, no page" bash -c '[ "$1" -eq 0 ] && [ -z "$2" ] && [ ! -s "$3" ]' _ "$rc" "$out" "$WORK/sent"
-mkhome "$WORK/home" live or-none; out=$(vm_maintain 2>&1); rc=$?
+mkhome "$WORK/home" none or-none; out=$(vm_maintain 2>&1); rc=$?
 or_dead_check() { [ "$rc" -eq 1 ] && grep -q "codex.*EXPIRED" <<<"$out" && grep -qF "vm-maintain.sh openrouter $VM" <<<"$out"; }
 check "P17 an OpenRouter provider with no stored key is expired and names the station command" or_dead_check
-mkhome "$WORK/home" live or-key; out=$(vm_maintain 2>&1); rc=$?
+mkhome "$WORK/home" none or-key; out=$(vm_maintain 2>&1); rc=$?
 control "P17-RED the no-key check fails when the key is stored" or_dead_check
-fresh; mkhome "$WORK/home" live or-noflag; out=$(vm_maintain 2>&1); rc=$?
+fresh; mkhome "$WORK/home" none or-noflag; out=$(vm_maintain 2>&1); rc=$?
 check "P18 an OpenRouter provider that does not send the stored key (no requires_openai_auth) is expired" bash -c '[ "$1" -eq 1 ] && grep -q "codex.*EXPIRED.*requires_openai_auth" <<<"$2"' _ "$rc" "$out"
-fresh; mkhome "$WORK/home" live none; out=$(vm_maintain 2>&1); rc=$?
+fresh; mkhome "$WORK/home" none none; out=$(vm_maintain 2>&1); rc=$?
 check "P19 a missing codex login points at the OpenRouter switch on the station, not the device sign-in" bash -c 'grep -qF "on the station run: bash scripts/vm/vm-maintain.sh openrouter $2" <<<"$1" && ! grep -qF "device-auth" <<<"$1"' _ "$out" "$VM"
 check "P20 the page for a missing codex login carries the same station command" grep -qF "Do: on the station run: bash scripts/vm/vm-maintain.sh openrouter $VM." "$WORK/sent"
 
@@ -313,7 +309,7 @@ or_ok_check() {
       && [ "$(grep '^sdk' "$LOG" | tail -n1)" = "sdk $VM down" ]
 }
 key_hidden_check() { ! grep -qF -e "$KEY" "$LOG" && ! grep -qF -e "$KEY" <<<"$out" && ! grep -rqF -e "$KEY" "$WORK/alerts" "$WORK/state"; }
-fresh; mkhome "$WORK/home" live none; out=$(vm_maintain 2>&1); rc=$?
+fresh; mkhome "$WORK/home" none none; out=$(vm_maintain 2>&1); rc=$?
 check "O1 openrouter wires the provider, stores the key for codex, and powers the VM off" or_ok_check
 check "O2 the key is on no argv, log, output, alert or state file" key_hidden_check
 check "O3 the key reaches the guest only over ssh stdin into codex login --with-api-key, resolved by name" \
@@ -321,33 +317,33 @@ check "O3 the key reaches the guest only over ssh stdin into codex login --with-
 check "O4 openrouter ends with a live probe and says so" bash -c '[ "$1" -eq 0 ] && grep -q "OK testvm codex runs on OpenRouter" <<<"$2"' _ "$rc" "$out"
 echo "$KEY" >> "$LOG"
 control "O2-RED the key check fails when the key reaches the log" key_hidden_check
-fresh; mkhome "$WORK/home" live none; out=$(vm_maintain STUB_KEY= 2>&1); rc=$?
+fresh; mkhome "$WORK/home" none none; out=$(vm_maintain STUB_KEY= 2>&1); rc=$?
 control "O1-RED the wiring check fails when no key resolves" or_ok_check
 
-fresh; mkhome "$WORK/home" live live
+fresh; mkhome "$WORK/home" none live
 printf 'model = "gpt-6.2-sol"\napproval_policy = "never"\n\n[projects."/srv/x"]\ntrust_level = "trusted"\n' > "$WORK/home/.codex/config.toml"
 out=$(vm_maintain 2>&1); rc=$?; cp "$WORK/home/.codex/config.toml" "$WORK/cfg.first"
 or_kept_check() { or_ok_check && [ "$(toml_get approval_policy)" = never ] && [ "$(toml_get projects./srv/x.trust_level)" = trusted ]; }
 check "O5 the user's own settings survive and their old model gives way to the OpenRouter one" or_kept_check
 out=$(vm_maintain 2>&1); rc=$?
 check "O6 a second openrouter run leaves the config byte-identical" cmp -s "$WORK/cfg.first" "$WORK/home/.codex/config.toml"
-ARGS=(openrouter "$VM" --model openai/gpt-6.3-astra); fresh; mkhome "$WORK/home" live none; out=$(vm_maintain 2>&1); rc=$?
+ARGS=(openrouter "$VM" --model openai/gpt-6.3-astra); fresh; mkhome "$WORK/home" none none; out=$(vm_maintain 2>&1); rc=$?
 check "O7 --model picks the OpenRouter model" or_ok_check openai/gpt-6.3-astra
-ARGS=(openrouter "$VM" --key-name OPENROUTER_TEST_API_KEY); fresh; mkhome "$WORK/home" live none; out=$(vm_maintain 2>&1); rc=$?
+ARGS=(openrouter "$VM" --key-name OPENROUTER_TEST_API_KEY); fresh; mkhome "$WORK/home" none none; out=$(vm_maintain 2>&1); rc=$?
 check "O8 --key-name resolves a different key by name" bash -c '[ "$1" -eq 0 ] && grep -q "^secrets exec --require --keys OPENROUTER_TEST_API_KEY " "$2"' _ "$rc" "$LOG"
 ARGS=(openrouter "$VM")
 
-fresh; mkhome "$WORK/home" live none; out=$(vm_maintain STUB_KEY= 2>&1); rc=$?
+fresh; mkhome "$WORK/home" none none; out=$(vm_maintain STUB_KEY= 2>&1); rc=$?
 check "O9 no key resolves: FAILED openrouter-key, VM powered off, codex not signed in" \
     bash -c '[ "$1" -eq 1 ] && grep -q "FAILED openrouter-key" <<<"$2" && [ ! -e "$3/.codex/auth.json" ] && [ "$(grep "^sdk" "$4" | tail -n1)" = "sdk testvm down" ]' _ "$rc" "$out" "$WORK/home" "$LOG"
-fresh; mkhome "$WORK/home" live none; out=$(vm_maintain FAIL_SSH=1 2>&1); rc=$?
+fresh; mkhome "$WORK/home" none none; out=$(vm_maintain FAIL_SSH=1 2>&1); rc=$?
 check "O10 ssh failing is FAILED openrouter-key" bash -c '[ "$1" -eq 1 ] && grep -q "FAILED openrouter-key" <<<"$2"' _ "$rc" "$out"
-fresh; mkhome "$WORK/home" live live
+fresh; mkhome "$WORK/home" none live
 printf '[model_providers.openrouter]\nname = "mine"\nbase_url = "https://example.invalid/v1"\n' > "$WORK/home/.codex/config.toml"; cp "$WORK/home/.codex/config.toml" "$WORK/cfg.own"
 out=$(vm_maintain 2>&1); rc=$?
 check "O11 a user-owned openrouter provider is refused untouched: FAILED openrouter-config, no key sent" \
     bash -c '[ "$1" -eq 1 ] && grep -q "FAILED openrouter-config" <<<"$2" && cmp -s "$3" "$4" && ! grep -q "^ssh " "$5"' _ "$rc" "$out" "$WORK/cfg.own" "$WORK/home/.codex/config.toml" "$LOG"
-fresh; mkhome "$WORK/home" live live; printf 'model = \n' > "$WORK/home/.codex/config.toml"
+fresh; mkhome "$WORK/home" none live; printf 'model = \n' > "$WORK/home/.codex/config.toml"
 out=$(vm_maintain 2>&1); rc=$?
 check "O12 a config.toml that does not parse is refused: FAILED openrouter-config" bash -c '[ "$1" -eq 1 ] && grep -q "FAILED openrouter-config" <<<"$2"' _ "$rc" "$out"
 ARGS=(openrouter "$VM" --model "x;touch $WORK/pwn"); fresh; out=$(vm_maintain 2>&1); rc=$?
@@ -357,7 +353,7 @@ check "O14 a bad key name exits 2 before any call" bash -c '[ "$1" -eq 2 ] && [ 
 ARGS=(openrouter not_in_registry); fresh; out=$(vm_maintain VM_MAINTAIN_SSH= 2>&1); rc=$?
 check "O15 a VM with no registry ssh port exits 2 before any call" bash -c '[ "$1" -eq 2 ] && grep -q "no ssh port" <<<"$2" && [ ! -s "$3" ]' _ "$rc" "$out" "$LOG"
 
-ARGS=(openrouter ubuntu_new); fresh; mkhome "$WORK/home" live none
+ARGS=(openrouter ubuntu_new); fresh; mkhome "$WORK/home" none none
 out=$(vm_maintain VM_MAINTAIN_SSH= HIMMEL_VMS_JSON= HOME="$WORK/hosthome" PATH="$WORK/bin:$PATH" 2>&1); rc=$?
 pinned_ssh_check() {
     local line; line=$(grep '^ssh ' "$LOG") && [ "$rc" -eq 0 ] \
