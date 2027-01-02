@@ -589,6 +589,7 @@ install it starts leaves out the commit rules and names the command for you.
 | `vm.mode` | no | `scripts/config-ui/vm-config.ts` | Where test VMs run: local, remote or none. |
 | `vm.places` | yes | `scripts/lib/vm-places.sh` | Where tests may run, in order; see [test places](setup/vm-mode.md#test-places). |
 | `vm.pool` | yes | `scripts/lib/vm-mode.sh` | Clone pool: source VM, baseline snapshot, clone name prefix and how many clones. |
+| `vm.rentedMac` | yes | `scripts/vm/boat/boat-pool.sh` | Rented Macs: your own image and the most minutes in 24 hours; see [a Mac when your own is busy](setup/vms.md#a-mac-when-your-own-is-busy). |
 | `vm.registry` | yes | `scripts/lib/vmsdk.py` | Extra test VMs, by name, with their OS and SSH port. |
 | `vm.remote` | yes | `scripts/config-ui/vm-config.ts` | SSH target, port and key of the remote VM host. |
 | `station.heal` | no | `scripts/observability/station-state-pulse.sh` | Whether the station pulse may heal a station that is behind: `on` (default) or `off`. |

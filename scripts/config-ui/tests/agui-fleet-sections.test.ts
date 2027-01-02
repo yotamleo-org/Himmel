@@ -60,29 +60,24 @@ test("finished: wrapped and dead chiefs fold into one chain, beside wrapped work
 
 test("needs attention: BLOCKED/FINDING, then context at 85 % or more", () => {
   const s = fleetSections(rows);
-  expect(s.attention.chief.map((a) => [a.row.name, a.why])).toEqual([
+  expect(s.attention.map((a) => [a.row.name, a.why])).toEqual([
     ["blocked", "BLOCKED"],
     ["running-new", "context 93%"],
   ]);
 });
 
-test("attention owners: every session reason is chief-owned, and a session is listed once, with its worst reason", () => {
+test("attention: a session is listed once, with its worst reason", () => {
   const sessions = [
     row(BU, "console", BU),
     row("blocked-90", "worker", BU, { marker: "BLOCKED", ...fill(90) }),
     row("context-90", "worker", BU, fill(90)),
   ];
   const s = fleetSections(sessions);
-  expect(s.attention).toEqual({
-    operator: [],
-    chief: [
-      { row: sessions[1], why: "BLOCKED" },
-      { row: sessions[2], why: "context 90%" },
-    ],
-  });
-  const attention = [...s.attention.operator, ...s.attention.chief];
-  expect(new Set(attention.map((a) => a.row.name)).size).toBe(attention.length);
-  expect(s.counts.attention).toBe(s.attention.operator.length + s.attention.chief.length);
+  expect(s.attention).toEqual([
+    { row: sessions[1], why: "BLOCKED" },
+    { row: sessions[2], why: "context 90%" },
+  ]);
+  expect(s.counts.attention).toBe(2);
   expect(fleetSections(sessions, null, { lanes: [], states: ["attention"], text: "" }).counts.shown).toBe(2);
 });
 
@@ -117,7 +112,7 @@ test("a console filter scopes every section, and its process orphans, to that co
   const procs = [{ pid: 7, owner: "idle-new", startedAt: 45 }, { pid: 8, owner: "orphan", startedAt: 90 }, { pid: 9, owner: "elsewhere", startedAt: 31 }];
   const s = fleetSections(rows, BT, NO_FILTERS, procs);
   expect(s.running).toEqual([]);
-  expect(s.attention).toEqual({ operator: [], chief: [] });
+  expect(s.attention).toEqual([]);
   expect(s.finished.map((e) => e.row.name)).toEqual([BT]);
   expect(fleetSections(rows, BU, NO_FILTERS, procs).processOrphans.map((p) => p.pid)).toEqual([7, 8]);
 });
@@ -213,7 +208,7 @@ test("filters apply to every section alike: a hidden live hop leaves its finishe
 test("an orphan's own alarm (BLOCKED, high context) still reaches Needs attention, beside its Orphans row", () => {
   const withAlarm = rows.map((r) => (r.name === "orphan-worker" ? { ...r, marker: "BLOCKED" } : r));
   const s = fleetSections(withAlarm);
-  expect(s.attention.chief.map((a) => [a.row.name, a.why])).toContainEqual(["orphan-worker", "BLOCKED"]);
+  expect(s.attention.map((a) => [a.row.name, a.why])).toContainEqual(["orphan-worker", "BLOCKED"]);
   expect(s.orphans.map((o) => o.row.name)).toEqual(["orphan-worker"]);
 });
 

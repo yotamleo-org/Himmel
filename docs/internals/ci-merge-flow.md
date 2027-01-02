@@ -45,12 +45,15 @@ GitHub lets an entry read only the saved ShellCheck results of main, never those
 | `pr.yml` lint | `ci.yml` lint over the whole tree. Not again: the lints that compare one change's lines with what was there before, and the title. They depend on the change alone, and it already passed them |
 | `pr.yml` pick, part, tests | `ci.yml`, all tests instead of the picked ones. Not there: the long tests of `full-run-leaves-out.txt`, which run once a day |
 | `pr.yml` go | `queue-touched.yml` core and controlplane. Not there: staticcheck and a change to the Go linters alone (`scripts/lint/staticcheck/`, `scripts/lint/gohygiene/`). Only a pull request runs these, and main does not repeat them after a merge either |
+| `pr.yml` whole-lint | `ci.yml` lint over the whole tree. A pull request runs it only when it raises a lint program or changes its rules |
 | `pr.yml` arch-package, program, model-run, models | `queue-touched.yml` arch-package, program, models |
+| `pr.yml` started-results | Not run: it writes the results of the checks that the robot started for its own proposal as commit statuses, because the merge rule does not count a run started with `workflow_dispatch` |
 | `core.yml` plan, race, test, packages, build | `queue-touched.yml` core |
 | `controlplane.yml` controlplane-test | `queue-touched.yml` controlplane |
 | `config-ui-e2e.yml` part, e2e | `queue-touched.yml` config-ui-e2e |
 | `codeowner-review-gate.yml` gate | Skipped, counts as passed: a review belongs to the pull request |
 | `lockfile-release-age.yml` lockfile-release-age | Skipped, counts as passed: it reads only the packages the change itself adds |
+| `lockfile-release-age.yml` started-results | Not run: see `pr.yml` started-results |
 | `socket-scan.yml` scan | Not run: it reads only the packages the change itself adds, and every scan costs quota |
 | `test-record.yml` record, missing | Not run: a pull request runs them only to try the nightly recording after an edit to it |
 | `main-tree-checks.yml` tree-checks | `ci.yml`: its tests are part of the full run |
@@ -90,7 +93,7 @@ Main-red must stay rare and be fixed fast. The merge gate only makes it visible:
 completed `CI` run on main is red: the merge proceeds and prints one
 `MAIN-RED advisory:` line. Its audit line reads `MAIN-RED main-red-advisory ... via=advisory
 run=<red run id> class=<class> suites=<failed suites>`; a PR that declares the fix
-(`Fixes-main-red:` line or a fix-GO; see the [stuck-playbook](stuck-playbook.md)) is
+(`Fixes-main-red:` line; see the [stuck-playbook](stuck-playbook.md)) is
 audited `via=<declaration>` and a cap-only red `via=cap-only`, as labels only. A red PR is
 still refused by the PR-green gate (exit 14). An unreadable run list, a run being re-run whose
 previous attempt cannot be read, or a window with no completed run at its `--limit 50` cap
@@ -110,7 +113,7 @@ that cannot be read are `unclassified`. An
 `assertion`, `cap-overlap`, `cap-unverified` or `unclassified` red is an advisory merge,
 not a block. A red main never stops all merges: the chief triages it below and the repair
 comes as its own pull request.
-After an advisory merge, or a merge on the declared-fix or fix-GO path, the script dispatches one `ci.yml` run on
+After an advisory merge, or a merge on the declared-fix path, the script dispatches one `ci.yml` run on
 main (`gh workflow run ci.yml --ref main`) and prints `MAIN-RECHECK dispatched run=<id>`,
 so that the re-check has a run to name; a failed dispatch is a WARN
 and never fails the merge. An ordinary merge onto a green main, and a cap-only pass, dispatch nothing.
@@ -153,10 +156,10 @@ The chief's three steps, for the merged PR `<n>`:
 1. `bash scripts/handover/take-back.sh open <n>`: GitHub opens the reversal and prints its
    number and head.
 2. `go.sh --take-back <n> --why "<one line>" <reversal-pr> <head>`.
-3. `merge-on-green.sh <reversal-pr> --go <the file go.sh printed>`.
+3. GitHub merges the reversal once its checks are green.
 
 `take-back.sh prove` works out from Git that the head is the exact reverse of that one merge
-on today's main and holds nothing else; both programs ask it, so no judge, recording or
+on today's main and holds nothing else; step 2 asks it, so no judge, recording or
 upload check is needed. It refuses by name: `not-exact`, `conflicts`, `protected`, `plugin`
 (the version bump check refuses an exact reversal), `nothing-to-take-back`, `not-merged`,
 `not-squash`.

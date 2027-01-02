@@ -476,7 +476,12 @@ scripts/handover/chief-kit/test-worker-event.sh	47
 scripts/handover/chief-kit/test-worker-jira-status.sh	128
 scripts/handover/chief-kit/test-live-state.sh	23
 scripts/handover/chief-kit/test-live-subagents.sh	3
-scripts/handover/chief-kit/test-next-dispatchable.sh	814
+scripts/handover/chief-kit/test-next-dispatchable.sh	135
+scripts/handover/chief-kit/test-next-dispatchable-b.sh	135
+scripts/handover/chief-kit/test-next-dispatchable-c.sh	165
+scripts/handover/chief-kit/test-next-dispatchable-d.sh	140
+scripts/handover/chief-kit/test-next-dispatchable-e.sh	120
+scripts/handover/chief-kit/test-next-dispatchable-f.sh	165
 scripts/handover/chief-kit/test-ops-run.sh	1
 scripts/handover/chief-kit/test-orphan-loops.sh	0
 scripts/handover/chief-kit/test-orphan-pr-check.sh	15
@@ -652,9 +657,6 @@ scripts/hooks/test-block-destructive-commands-b.sh	76
 scripts/hooks/test-block-destructive-commands-c.sh	52
 scripts/hooks/test-block-destructive-commands-d.sh	114
 scripts/hooks/test-block-docker-privesc.sh	23
-scripts/hooks/test-block-edit-live-settings.sh	78
-scripts/hooks/test-block-edit-live-settings-b.sh	97
-scripts/hooks/test-block-edit-live-settings-c.sh	113
 scripts/hooks/test-block-edit-on-main.sh	6
 scripts/hooks/test-block-fork-sync-pr.sh	3
 scripts/hooks/test-block-git-stash.sh	16
@@ -1376,6 +1378,7 @@ scripts/eval/lane-quality/test-stage.sh	15
 scripts/eval/review-panel/test-disjoint-subject.sh	19
 scripts/evidence/test-compose.sh	159
 scripts/evidence/test-proofs-join.sh	1
+scripts/evidence/test-proofs-new.sh	1
 scripts/evidence/test-prove.sh	20
 scripts/evidence/test-record.sh	25
 scripts/evidence/test-render.sh	11

@@ -103,7 +103,7 @@ digest() {
     esac
 }
 
-mode_of() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1" 2>/dev/null; }  # swallow-ok: GNU stat first, BSD stat second; both failing reads as no mode, which is unsafe
+mode_of() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1" 2>/dev/null; }
 
 mode_private() {
     local m
@@ -132,14 +132,14 @@ rec_state() {
         if any(.[]; .s == "used") then "used"
         elif any(.[]; .s == "claim" and .by != $by) then "other-claim"
         elif length > 0 then "own-claim"
-        else empty end' 2>/dev/null  # swallow-ok: a row that cannot be parsed reads as no row
+        else empty end' 2>/dev/null
 }
 
 rec_add() {
     local row
     rec_safe || { err ledger-unsafe; REC_READY=0; return 0; }
     row=$(jq -nc --arg d "$2" --arg s "$1" --arg by "$3" --arg t "$4" --argjson ts "$(date +%s)" \
-        '{d:$d,s:$s,by:$by,t:$t,ts:$ts}' 2>/dev/null) || { err ledger-unwritable; REC_READY=0; return 0; }  # fail-open-ok: a row that cannot be built is logged and not written  # swallow-ok: same reason
+        '{d:$d,s:$s,by:$by,t:$t,ts:$ts}' 2>/dev/null) || { err ledger-unwritable; REC_READY=0; return 0; }  # fail-open-ok: a row that cannot be built is logged and not written
     if ! (umask 077; mkdir -p "$REC_DIR") 2>/dev/null; then err ledger-unwritable; REC_READY=0; return 0; fi
     if ! { (umask 077; printf '%s\n' "$row" >>"$REC_FILE"); } 2>/dev/null; then
         err ledger-unwritable
@@ -150,7 +150,7 @@ rec_add() {
 
 first_token() {
     local m
-    m=$(printf '%s\n' "$1" | grep -aoE "(^|[^A-Za-z0-9_-])${TOKEN_ERE}(\$|[^A-Za-z0-9_-])" | head -n 1)  # swallow-ok: no match is rc 1 and reads as no token
+    m=$(printf '%s\n' "$1" | grep -aoE "(^|[^A-Za-z0-9_-])${TOKEN_ERE}(\$|[^A-Za-z0-9_-])" | head -n 1)
     [ -n "$m" ] || return 0
     case "$m" in [!A-Za-z0-9]*) m=${m#?} ;; esac
     case "$m" in *[!A-Za-z0-9]) m=${m%?} ;; esac
@@ -209,7 +209,7 @@ fi
 
 input=$(cat 2>/dev/null)  # fail-open-ok: an unreadable stdin reads as no payload, which logs bad-payload below  # swallow-ok: same reason
 
-if ! tool=$(printf '%s' "$input" | jq -er '.tool_name | strings' 2>/dev/null); then  # swallow-ok: a failed read is the bad-payload class, logged once and allowed
+if ! tool=$(printf '%s' "$input" | jq -er '.tool_name | strings' 2>/dev/null); then
     log_once bad-payload "-$(today)"
     exit 0
 fi
@@ -253,7 +253,7 @@ tuid=$(printf '%s' "$input" | jq -r '.tool_use_id | strings' 2>/dev/null)  # swa
 blocks=$(printf '%s' "$input" | jq -j --arg f "$field" '.tool_input | objects | .[$f] | strings' 2>/dev/null \
     | { grep -anE -A2 "$BLOCK_ERE" || true; } \
     | tr -d '\000' \
-    | tokens_of)  # swallow-ok: no block line is grep rc 1, and an unreadable text reads as empty
+    | tokens_of)
 
 if [ "$event" = "PostToolUse" ]; then
     [ "$REC_READY" = 1 ] || exit 0
