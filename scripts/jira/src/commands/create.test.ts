@@ -1517,10 +1517,6 @@ describe('create — no count gate', () => {
     const c = mockRequest.mock.calls.find((x) => x[0] === 'POST' && x[1] === '/issue');
     return c ? (c[2] as { fields: Record<string, unknown> }).fields : undefined;
   };
-  const exitSpy = () =>
-    vi.spyOn(process, 'exit').mockImplementation((() => {
-      throw new Error('exit');
-    }) as never);
   const stderr = () => (console.error as unknown as ReturnType<typeof vi.fn>).mock.calls.map((c) => String(c[0])).join('\n');
 
   beforeEach(() => {

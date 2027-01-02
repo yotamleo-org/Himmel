@@ -213,8 +213,8 @@ def read_budget(args, build, parked):
             raise ValueError(rc)
         data = json.loads(out)
         return {side: {k: data[side][k] for k in ('used', 'cap', 'room', 'source')} for side in ('build', 'parked')}
-    except (ValueError, KeyError, TypeError):
-        raise Stop('pool-budget-unread', 'the build and parked caps are unreadable')
+    except (ValueError, KeyError, TypeError) as exc:
+        raise Stop('pool-budget-unread', 'the build and parked caps are unreadable') from exc
 
 
 def do_slots(args):
@@ -266,8 +266,8 @@ def read_ledger(path):
             continue
         try:
             row = json.loads(ln)
-        except ValueError:
-            raise Stop('ledger-unread', 'unparsable row')
+        except ValueError as err:
+            raise Stop('ledger-unread', 'unparsable row') from err
         if not isinstance(row, dict):
             raise Stop('ledger-unread', 'not an object')
         rows.append(row)
@@ -368,9 +368,9 @@ def read_chains(args, doc_lines, registry_path):
         for row in data:
             if isinstance(row, dict) and 'steps' in row:
                 registry[str(row.get('name') or row.get('id'))] = [(s['key'], int(s.get('wave', 0))) for s in row['steps'] if isinstance(s, dict) and 'key' in s]
-    except (OSError, ValueError, TypeError, KeyError):
+    except (OSError, ValueError, TypeError, KeyError) as err:
         if asked:
-            raise Stop('chains-unread', asked[0][0])
+            raise Stop('chains-unread', asked[0][0]) from err
     for cid, _ in asked:
         if cid not in registry:
             raise Stop('chains-unread', cid)
@@ -562,7 +562,6 @@ def pool_seconds():
 def do_run(args):
     out, res = [], {'state': '', 'picks': [], 'skips': [], 'closes': [], 'proofs': [], 'resume_docs': [], 'chains': [], 'tracks': [], 'refilled': []}
     hdr = {}
-    managed_warn = []
 
     def finish(state, code, tail=()):
         res['state'] = state
@@ -683,7 +682,7 @@ def plan(args, m, info, doc_text, lines, asked, registry, runs, done, reserved, 
                     if k:
                         held_queue[k.group(0)] = w.group(1) if w else '-'
     held_tracks = {}
-    for key, reason in pool['skips']:
+    for _key, reason in pool['skips']:
         t = re.match(r'track-held (\S+) (.*)$', reason)
         if t:
             held_tracks[t.group(1)] = t.group(2)
