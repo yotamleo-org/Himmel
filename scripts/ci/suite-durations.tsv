@@ -476,7 +476,12 @@ scripts/handover/chief-kit/test-worker-event.sh	47
 scripts/handover/chief-kit/test-worker-jira-status.sh	128
 scripts/handover/chief-kit/test-live-state.sh	23
 scripts/handover/chief-kit/test-live-subagents.sh	3
-scripts/handover/chief-kit/test-next-dispatchable.sh	814
+scripts/handover/chief-kit/test-next-dispatchable.sh	135
+scripts/handover/chief-kit/test-next-dispatchable-b.sh	135
+scripts/handover/chief-kit/test-next-dispatchable-c.sh	165
+scripts/handover/chief-kit/test-next-dispatchable-d.sh	140
+scripts/handover/chief-kit/test-next-dispatchable-e.sh	120
+scripts/handover/chief-kit/test-next-dispatchable-f.sh	165
 scripts/handover/chief-kit/test-ops-run.sh	1
 scripts/handover/chief-kit/test-orphan-loops.sh	0
 scripts/handover/chief-kit/test-orphan-pr-check.sh	15
@@ -486,7 +491,10 @@ scripts/handover/chief-kit/test-priority-prune.sh	2
 scripts/handover/chief-kit/test-queue-prune.sh	3
 scripts/handover/chief-kit/test-read-version.sh	60
 scripts/handover/chief-kit/test-ready-check-b.sh	213
-scripts/handover/chief-kit/test-ready-check-c.sh	585
+scripts/handover/chief-kit/test-ready-check-c.sh	135
+scripts/handover/chief-kit/test-ready-check-c-b.sh	180
+scripts/handover/chief-kit/test-ready-check-c-c.sh	135
+scripts/handover/chief-kit/test-ready-check-c-d.sh	100
 scripts/handover/chief-kit/test-ready-check-d.sh	150
 scripts/handover/chief-kit/test-ready-check-e.sh	481
 scripts/handover/chief-kit/test-ready-check-h.sh	400
@@ -974,7 +982,9 @@ scripts/setup/test-choose-mode.sh	0
 scripts/setup/test-ensure-tools.sh	1
 scripts/setup/test-fill-env.sh	1
 scripts/setup/test-migrate-env-config.sh	1
-scripts/setup/test-migrate-env.sh	374
+scripts/setup/test-migrate-env.sh	125
+scripts/setup/test-migrate-env-b.sh	125
+scripts/setup/test-migrate-env-c.sh	120
 scripts/setup/test-onboard-telegram.sh	0
 scripts/setup/test-setup-preflight.sh	0
 scripts/skill-index/test-ensure-skill-index.sh	10
@@ -1827,9 +1837,7 @@ scripts/t3/test-thread-slots.sh	10
 scripts/t3/test-waiting-threads.sh	2
 scripts/test-adopt-codex-checks.sh	159
 scripts/test-adopt-commit-edits.sh	376
-scripts/test-adopt-commit-repeat.sh	134
-scripts/test-adopt-commit-repeat-b.sh	140
-scripts/test-adopt-commit-repeat-c.sh	140
+scripts/test-adopt-commit-repeat.sh	414
 scripts/test-adopt-commit-settings.sh	326
 scripts/test-adopt-commit-staged.sh	269
 scripts/test-adopt-project-skills.sh	319

@@ -6,6 +6,7 @@ const os = require('os');
 const path = require('path');
 const provLib = require('./provenance.js');
 const configAudit = () => require('../../lib/config-audit.cjs');
+const settingsHistory = require('./settings-history.js');
 
 const CURRENT_VERSION = 1;
 
@@ -164,6 +165,16 @@ function validatePlaces(places) {
   return errors;
 }
 
+function validateRentedMac(mac, errors) {
+  if (mac === undefined) return;
+  if (!isPlainObject(mac)) {
+    errors.push('vm.rentedMac: must be an object');
+    return;
+  }
+  if (!placeName(mac.snapshot)) errors.push(`vm.rentedMac.snapshot: must be a plain name (got ${JSON.stringify(mac.snapshot)})`);
+  if (!placeCount(mac.minutesPerDay)) errors.push(`vm.rentedMac.minutesPerDay: must be a positive integer (got ${JSON.stringify(mac.minutesPerDay)})`);
+}
+
 function validateVmPool(pool, errors) {
   if (pool === undefined) return;
   if (!isPlainObject(pool)) {
@@ -219,6 +230,7 @@ function validateVm(vm) {
   const errors = validatePlaces(vm.places);
   validateVmPool(vm.pool, errors);
   validateVmRegistry(vm.registry, errors);
+  validateRentedMac(vm.rentedMac, errors);
   if (mode === 'remote') validateVmRemote(vm.remote, errors);
   return errors;
 }
@@ -240,7 +252,7 @@ const SCHEMA = {
   type: 'object',
   fields: {
     version: { type: 'exact', value: CURRENT_VERSION },
-    vm: { type: 'vm', optional: true, fields: { mode: { type: 'enum' }, pool: { type: 'object', fields: { source: { type: 'string' }, snapshot: { type: 'string' }, prefix: { type: 'string' }, max: { type: 'int' } } }, registry: RECORD, places: { type: 'free' }, remote: { type: 'object', fields: { ssh: { type: 'string' }, port: { type: 'int' }, identity: { type: 'string' } } } } },
+    vm: { type: 'vm', optional: true, fields: { mode: { type: 'enum' }, pool: { type: 'object', fields: { source: { type: 'string' }, snapshot: { type: 'string' }, prefix: { type: 'string' }, max: { type: 'int' } } }, registry: RECORD, places: { type: 'free' }, rentedMac: { type: 'object', fields: { snapshot: { type: 'string' }, minutesPerDay: { type: 'int' } } }, remote: { type: 'object', fields: { ssh: { type: 'string' }, port: { type: 'int' }, identity: { type: 'string' } } } } },
     luna: {
       type: 'object',
       fields: {
@@ -778,7 +790,7 @@ function plan(p, mutator, quiet) {
   const after = effective(clone(next), p);
   const keys = leafKeys(before, after, [], []);
   validateChange(p, before, after, keys.map((k) => k.join('.')), quiet);
-  return { existed, prior, next, keys };
+  return { existed, prior, next, keys, before, after };
 }
 
 function preview(mutator, { file = configReadPath() } = {}) {
@@ -786,8 +798,10 @@ function preview(mutator, { file = configReadPath() } = {}) {
   return { changed: (keys || []).map((k) => k.join('.')) };
 }
 
+const valueAt = (doc, keys) => keys.reduce((node, key) => (isPlainObject(node) && own(node, key) ? node[key] : undefined), doc);
+
 function writeLocked(p, mutator, script) {
-  const { existed, prior, next, keys } = plan(p, mutator, false);
+  const { existed, prior, next, keys, before, after } = plan(p, mutator, false);
   if (!keys) return { changed: [], backupId: '', audited: true };
 
   const guarded = keys.filter(isProtectedKeys).map((k) => k.join('.'));
@@ -818,6 +832,9 @@ function writeLocked(p, mutator, script) {
     }
   }
   if (!existed || isPlainObject(prior)) recordSections(p, prior, next, !existed);
+  settingsHistory.record(keys.map((k) => ({
+    name: k.join('.'), layer: 'config', keys: k, wasDefault: valueAt(prior, k) === undefined, from: valueAt(before, k), to: valueAt(after, k),
+  })), path.dirname(path.resolve(p)));
   return { changed: keys.map((k) => k.join('.')), backupId, audited };
 }
 

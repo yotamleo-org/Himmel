@@ -1,8 +1,6 @@
-"""Throwaway: the installer takes files with uncommitted edits into its commit, and never says that Git refused."""
-p = "scripts/adopt.sh"
+"""Throwaway: the migration says it took moved lines out, and leaves them in the file."""
+p = "scripts/setup/migrate-env.sh"
 s = open(p).read()
-for o, n in (('  if [[ $PRE_EDITED -eq 1 ]]; then\n    echo "  these files already', '  if false; then\n    echo "  these files already'),
-             ('moved="Git refused to add', 'moved="could not add')):
-    assert s.count(o) == 1, o
-    s = s.replace(o, n)
-open(p, "w").write(s)
+o = '''> "$work/scrub.new" && replace_file "$work/scrub.new" "$2"'''
+assert s.count(o) >= 1
+open(p, "w").write(s.replace(o, '> "$work/scrub.new"'))

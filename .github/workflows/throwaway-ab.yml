@@ -12,17 +12,16 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {side: before, suite: 'scripts/test-adopt-commit-repeat.sh', name: 'test-adopt-commit-repeat'}
-          - {side: after, suite: 'scripts/test-adopt-commit-repeat.sh', name: 'test-adopt-commit-repeat'}
-          - {side: after, suite: 'scripts/test-adopt-commit-repeat-b.sh', name: 'test-adopt-commit-repeat-b'}
-          - {side: after, suite: 'scripts/test-adopt-commit-repeat-c.sh', name: 'test-adopt-commit-repeat-c'}
-          - {side: red, suite: 'scripts/test-adopt-commit-repeat.sh', name: 'test-adopt-commit-repeat'}
-          - {side: red, suite: 'scripts/test-adopt-commit-repeat-b.sh', name: 'test-adopt-commit-repeat-b'}
-          - {side: red, suite: 'scripts/test-adopt-commit-repeat-c.sh', name: 'test-adopt-commit-repeat-c'}
+          - {side: before, suite: 'scripts/setup/test-migrate-env.sh', name: 'test-migrate-env'}
+          - {side: after, suite: 'scripts/setup/test-migrate-env.sh', name: 'test-migrate-env'}
+          - {side: after, suite: 'scripts/setup/test-migrate-env-b.sh', name: 'test-migrate-env-b'}
+          - {side: after, suite: 'scripts/setup/test-migrate-env-c.sh', name: 'test-migrate-env-c'}
+          - {side: red, suite: 'scripts/setup/test-migrate-env.sh', name: 'test-migrate-env'}
+          - {side: red, suite: 'scripts/setup/test-migrate-env-b.sh', name: 'test-migrate-env-b'}
+          - {side: red, suite: 'scripts/setup/test-migrate-env-c.sh', name: 'test-migrate-env-c'}
           - {side: after, suite: 'scripts/ci/test-ledger-drift.sh', name: 'test-ledger-drift'}
           - {side: after, suite: 'scripts/ci/test-pick-parts.sh', name: 'test-pick-parts'}
           - {side: after, suite: 'scripts/ci/test-pick-tests.sh', name: 'test-pick-tests'}
-          - {side: after, suite: 'scripts/ci/test-run-shell-tests-ledger-fresh.sh', name: 'test-run-shell-tests-ledger-fresh'}
           - {side: after, suite: 'scripts/ci/test-suite-no-row.sh', name: 'test-suite-no-row'}
           - {side: after, suite: 'scripts/ci/test-suite-tiers.sh', name: 'test-suite-tiers'}
     runs-on: ubuntu-24.04
@@ -39,7 +38,7 @@ jobs:
       SUITE: ${{ matrix.suite }}
       SIDE: ${{ matrix.side }}
       NAME: ${{ matrix.name }}
-      BEFORE: 6c578e1e63a6dbf82a127fab53c3245bd5cef37c
+      BEFORE: e9199af449646906a4b946d1dd4bc58be8c79571
     defaults:
       run:
         shell: bash {0}
