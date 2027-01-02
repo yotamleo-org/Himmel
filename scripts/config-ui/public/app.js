@@ -123,6 +123,14 @@ const probeStatus = () => (lastProbe ? renderProbe(lastProbe) : `<p class="sub" 
 const OLD_ROUTES = { setup: "secrets", configure: null };
 const TILE_IDS = ["project", "secrets", "review", "tracker", "scope", "remote"];
 
+function routeToolHealth(tab, q) {
+  const was = thUi.tool;
+  thUi.tab = TH_TABS.includes(tab) ? tab : "overview";
+  thUi.filters = Object.fromEntries(["days", "team", "lane", "profile"].map((k) => [k, q.get(k) || ""]).filter(([k, v]) => v && (k !== "days" || v === "7" || v === "30")));
+  thUi.tool = q.get("tool");
+  thUi.guard = q.get("guard");
+  thReturn = was && !thUi.tool ? was : null;
+}
 function route() {
   let hash = location.hash;
   const board = /^#\/(?:board|roadmap|kanban)(?:\/([^/?#]+))?\/?(?:\?([^#]*))?$/.exec(hash);
@@ -150,14 +158,7 @@ function route() {
   const asked = old ? OLD_ROUTES[m[1]] : query.get("tile");
   state.tile = currentPage.id === "config" && TILE_IDS.includes(asked) ? asked : null;
   if (state.tile === "project") settings.route(query);
-  if (currentPage.id === "toolhealth") {
-    const q = new URLSearchParams(m[3] || ""), was = thUi.tool;
-    thUi.tab = TH_TABS.includes(m[2]) ? m[2] : "overview";
-    thUi.filters = Object.fromEntries(["days", "team", "lane", "profile"].map((k) => [k, q.get(k) || ""]).filter(([k, v]) => v && (k !== "days" || v === "7" || v === "30")));
-    thUi.tool = q.get("tool");
-    thUi.guard = q.get("guard");
-    thReturn = was && !thUi.tool ? was : null;
-  }
+  if (currentPage.id === "toolhealth") routeToolHealth(m[2], query);
   if (currentPage.id === "health") {
     const was = healthView.project;
     healthView = parseView(m[3]);
@@ -276,6 +277,11 @@ async function loadFleet() {
   if (currentPage.id === "health" && (feed || otherFeed)) paint();
 }
 
+function drawMain() {
+  const html = currentPage.render(feed);
+  if (!currentPage.keeps?.() || html !== currentPage.drawn || !$("#main .w21-setup")) $("#main").innerHTML = html;
+  currentPage.drawn = html;
+}
 function paint() {
   const buildOpen = $("#top details")?.open;
   const focusBuild = document.activeElement === $("#top summary");
@@ -290,7 +296,7 @@ function paint() {
   const setupOpen = [...document.querySelectorAll("#main details[data-setup][open]")].map((d) => d.dataset.setup);
   const typing = [...document.querySelectorAll("input[data-secret],input[data-path],input[data-account]")].map((i) => ({ sel: ["secret", "path", "account"].map((a) => (i.dataset[a] !== undefined ? `input[data-${a}="${i.dataset[a]}"]` : "")).find(Boolean), value: i.value, edited: i.value !== i.defaultValue, had: i === document.activeElement, from: i.selectionStart, to: i.selectionEnd }));
   if (unmountPage) { unmountPage(); unmountPage = null; }
-  try { const html = currentPage.render(feed); if (!currentPage.keeps?.() || html !== currentPage.drawn || !$("#main .w21-setup")) $("#main").innerHTML = html; currentPage.drawn = html; } finally { if (currentPage.id === "judges") judgesView.focused = null; }
+  try { drawMain(); } finally { if (currentPage.id === "judges") judgesView.focused = null; }
   if (currentPage.afterPaint) unmountPage = currentPage.afterPaint();
   for (const d of document.querySelectorAll("#main details[data-setup]")) if (setupOpen.includes(d.dataset.setup)) d.open = true;
   for (const t of typing) { const i = document.querySelector(t.sel); if (i) { if (t.edited) i.value = t.value; if (t.had) { i.focus(); i.setSelectionRange(t.from, t.to); } } }

@@ -3,7 +3,7 @@
 import { esc } from "./render.js";
 import { logo } from "./logos.js";
 import { FACES } from "./settings-faces.js";
-import { AS_ALL, choose, isOwn, labelOf, putBack, saveChanges, shown } from "./settings.js";
+import { AS_ALL, choose, labelOf, putBack, saveChanges, shown } from "./settings.js";
 
 const HERE = "#/config?tile=project";
 const SIGN = {
@@ -121,6 +121,14 @@ function saveBar(ui, login) {
 const leaving = (changes) => `<div class="leave"><div class="behind"></div><section role="alertdialog" aria-modal="true" aria-labelledby="leave-t" aria-describedby="leave-d"><h3 id="leave-t">${count(changes.length)} ${changes.length === 1 ? "is" : "are"} not saved</h3>
   <ul id="leave-d">${changes.map((c) => `<li><b>${esc(c.title)}</b><small>${esc(whose(c))}</small></li>`).join("")}</ul><footer>${button("Stay", "stay")}${button("Discard", "leave-discard", "away")}${button("Save", "leave-save", "pri")}</footer></section></div>`;
 
+function leadOf({ past, fixed, p, face }) {
+  if (past) return p ? `What was changed for ${p} alone.` : "Every change that was saved, in the browser or by a command. “Put back” brings the old value back as a new change, and that waits for Save.";
+  if (fixed) return `${p} cannot have settings of its own. What counts for all projects counts here too.`;
+  return p ? `You are editing ${p} alone. What you do not change here stays as for all projects.` : face.lead ?? "";
+}
+const lastSaved = (history) => (history?.rows?.length ? `Last saved ${dayOf(history.rows[0].time, new Date()).replace(/^[TY]/, (c) => c.toLowerCase())}, ${clock(history.rows[0].time)}` : "Nothing was changed yet");
+const powerSwitch = (row, on, fixed) => `<label class="pow" data-s="${on ? "on" : "off"}">${sign(on ? "on" : "off")}<span>${on ? "On" : "Off"}</span><input class="input" type="checkbox" role="switch" aria-labelledby="set-name" data-power="${esc(row.path)}"${on ? " checked" : ""}${fixed ? " disabled" : ""}></label>`;
+
 /** The whole page as text. model: the answer of /api/settings; history: {rows} or null while it loads. */
 export function renderSettings(model, ui, { history = null, login = "", unfolded = [] } = {}) {
   if (!model) return '<div class="w21-setup"><p class="sub" role="status">loading your settings…</p></div>';
@@ -128,15 +136,11 @@ export function renderSettings(model, ui, { history = null, login = "", unfolded
   const items = itemsOf(model), p = model.project, past = ui.section === "history", item = past ? null : items.find((i) => i.id === ui.section) ?? items[0];
   const face = FACES[item?.name] ?? {}, powerRow = item?.rows.find((r) => r.path === face.power), on = powerRow && shown(powerRow, p, ui.changes).value !== "off";
   const fixed = p !== null && !model.rows.some((r) => r.perProject);
-  const lead = past ? (p ? `What was changed for ${p} alone.` : "Every change that was saved, in the browser or by a command. “Put back” brings the old value back as a new change, and that waits for Save.")
-    : fixed ? `${p} cannot have settings of its own. What counts for all projects counts here too.` : p ? `You are editing ${p} alone. What you do not change here stays as for all projects.` : face.lead ?? "";
-  const last = history?.rows?.length ? `Last saved ${dayOf(history.rows[0].time, new Date()).replace(/^[TY]/, (c) => c.toLowerCase())}, ${clock(history.rows[0].time)}` : "Nothing was changed yet";
-  const power = powerRow ? `<label class="pow" data-s="${on ? "on" : "off"}">${sign(on ? "on" : "off")}<span>${on ? "On" : "Off"}</span><input class="input" type="checkbox" role="switch" aria-labelledby="set-name" data-power="${esc(powerRow.path)}"${on ? " checked" : ""}${fixed ? " disabled" : ""}></label>` : "";
   const body = past ? historyPage(model, ui, history) : `<div class="set-main"><fieldset class="set-body"${powerRow && !on ? " disabled" : ""}>${item.rows.map((r) => question(model, ui, item, r)).join("")}</fieldset></div>${face.example?.(powerRow && shown(powerRow, model.project, ui.changes).value) ?? ""}`;
-  return `<div class="w21-setup"><div class="w21-status"><div class="set"${p ? ` data-for="${esc(p)}"` : ""} data-view="${ui.section ? "detail" : "list"}">${list(model, ui, items, past ? "history" : item.id, last, unfolded)}
+  return `<div class="w21-setup"><div class="w21-status"><div class="set"${p ? ` data-for="${esc(p)}"` : ""} data-view="${ui.section ? "detail" : "list"}">${list(model, ui, items, past ? "history" : item.id, lastSaved(history), unfolded)}
     <a class="set-back" href="${esc(addressOf("", p))}">‹ All settings</a>
-    <div class="set-head"><h2 id="set-name" tabindex="-1">${past ? "History" : esc(item.name)}${p ? ` <span>for ${esc(p)}</span>` : ""}</h2>${power}</div>
-    <p class="set-lead">${esc(lead)}</p>${body}${saveBar(ui, login)}${ui.leave ? leaving(ui.changes) : ""}</div></div></div>`;
+    <div class="set-head"><h2 id="set-name" tabindex="-1">${past ? "History" : esc(item.name)}${p ? ` <span>for ${esc(p)}</span>` : ""}</h2>${powerRow ? powerSwitch(powerRow, on, fixed) : ""}</div>
+    <p class="set-lead">${esc(leadOf({ past, fixed, p, face }))}</p>${body}${saveBar(ui, login)}${ui.leave ? leaving(ui.changes) : ""}</div></div></div>`;
 }
 
 const heldBy = (el) => {
