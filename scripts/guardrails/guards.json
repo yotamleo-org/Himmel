@@ -205,7 +205,8 @@
     {"id": "v1-adopter:PreToolUse:0", "table": "v1-adopter", "harness": "claude", "event": "PreToolUse", "matcher": "Bash", "timeoutS": null, "options": []},
     {"id": "v1-adopter:PreToolUse:1", "table": "v1-adopter", "harness": "claude", "event": "PreToolUse", "matcher": "Edit|Write|MultiEdit|NotebookEdit", "timeoutS": null, "options": []},
     {"id": "v1-adopter:PreToolUse:2", "table": "v1-adopter", "harness": "claude", "event": "PreToolUse", "matcher": "Bash|Read|Grep", "timeoutS": null, "options": []},
-    {"id": "v1-adopter:PreToolUse:3", "table": "v1-adopter", "harness": "claude", "event": "PreToolUse", "matcher": "Bash", "timeoutS": 120, "options": []}
+    {"id": "v1-adopter:PreToolUse:3", "table": "v1-adopter", "harness": "claude", "event": "PreToolUse", "matcher": "Bash", "timeoutS": 120, "options": []},
+    {"id": "v1-adopter:PreToolUse:4", "table": "v1-adopter", "harness": "claude", "event": "PreToolUse", "matcher": "Bash", "timeoutS": null, "options": []}
   ],
   "limits": {
     "worktreeCeiling": {"type": "integer", "default": 100, "zeroDisables": true, "knob": "HIMMEL_WORKTREE_CEILING", "knobReader": "scripts/lib/worktree-ceiling.sh"},
