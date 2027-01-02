@@ -8,7 +8,7 @@ root=${1:-$(cd "$(dirname "$0")/../.." && pwd)}
 . "$root/scripts/lib/prim.sh" || exit 2
 top=$(tmpdir) && top=$(cd "$top" && pwd -P) || exit 2
 trap 'rm -rf "$top"' EXIT
-unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR CI
 export top GIT_CONFIG_GLOBAL="$top/gitconfig" GIT_CONFIG_NOSYSTEM=1
 address=https://example.com/himmel.git
 git config --global user.name tester && git config --global user.email tester@example.com && git config --global init.defaultBranch main &&
@@ -33,7 +33,7 @@ chmod +x "$top/bin/ssh"
 mkdir -p "$top/seed/scripts/ci" && cd "$top/seed" && git init -q && cat > scripts/ci/lint-changed.sh <<'FAKE'
 #!/usr/bin/env bash
 mkdir -p "$1" || exit 2
-echo "${SHELL_LINT_SKIP_SHELLCHECK:-0} $(git rev-list --count "$2..HEAD") $(git log -1 --format=%an) ${LC_ALL:-}" > "$top/there"
+echo "${SHELL_LINT_SKIP_SHELLCHECK:-0} $(git rev-list --count "$2..HEAD") $(git log -1 --format=%an) ${LC_ALL:-} ${CI:-}" > "$top/there"
 git diff --name-only "$2" HEAD | sed 's/^/PASS saw /'
 if grep -q broken word; then printf 'FAIL one (exit 2):\n    ruff is missing\n'; exit 1; fi
 if grep -q bad word; then printf 'FAIL one (exit 1):\n    %s/word:1: bad word\n' "$PWD"; exit 1; fi
@@ -51,7 +51,7 @@ without() { ended "$1" 75 && [ ! -s "$top/$1.out" ] && grep -qF -- "$2" <<< "$(t
 
 make clean 'good again' && run clean
 ended clean 0 && [ "$(cat "$top/clean.out")" = "$(printf 'PASS saw other\nPASS saw word')" ]; say $? "a clean change is clean there, and all its files are seen" clean
-ended clean 0 && [ "$(cat "$top/there")" = '1 1 himmel C' ]; say $? "ShellCheck stays out, the change travels as one commit without its author, and the language setting there is a fixed one" clean
+ended clean 0 && [ "$(cat "$top/there")" = '1 1 himmel C true' ]; say $? "ShellCheck stays out, the change travels as one commit without its author, and the lints there run in a fixed language and as strictly as at GitHub" clean
 make red 'bad' && run red
 ended red 1 && grep -qxF '    word:1: bad word' "$top/red.out" && ! grep -q LINTED "$top/red.out"; say $? "a red change is red there, with the paths of the checkout" red
 make broken broken && run broken
