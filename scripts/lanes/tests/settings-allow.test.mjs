@@ -293,7 +293,6 @@ const MERGE_SCRIPT = /handover\/(merge-on-green|merge-fork-pr)\.sh/;
 const MERGE_SCAN_ROOTS = ['docs', 'marketplace'];
 const MERGE_SPAN_EXCLUDES = [
   { file: 'docs/internals/enforcement.md', text: 'VAR=x bash scripts/handover/merge-on-green.sh', reason: 'counter-example: a VAR= prefix can never match an allow rule' },
-  { file: 'docs/handover/afk-mode.md', text: 'bash scripts/handover/merge-on-green.sh', reason: 'names the retired relative rule as retired' },
 ];
 const WORKER_FACING_DOCS = ['docs/handover/worker-brief-template.md', 'docs/handover/worker-preface.md', 'docs/handover/afk-mode.md'];
 const MERGE_ANCHOR = '/home/u/himmel';

@@ -122,7 +122,7 @@ rc=0; HIMMEL_USER_SCOPE_INSTALL=0 install project "" || rc=$?
 check "without Claude Code the install does not succeed" "rc=$rc" [ "$rc" -ne 0 ]
 check "without Claude Code the version check refuses nothing" "rc=$rc $(tail -n 3 "$work/install.log")" lacks 'changed nothing'
 check "without Claude Code the install stops at its own missing-tool message" "rc=$rc $(tail -n 3 "$work/install.log")" \
-  grep -q 'is not on your PATH: install it' "$work/install.log"
+  grep -q 'Himmel needs T3 Code, git, at least one agent' "$work/install.log"
 
 [ "$fails" -eq 0 ] || { echo "$fails check(s) failed" >&2; exit 1; }
 echo "PASS test-install-version-floor"

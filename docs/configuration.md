@@ -56,23 +56,23 @@ after this one are the full map.
 ### Review by a second model
 
 `/pr-check` uses one reader and one judge and starts no review panel. The
-critic tier and the cross-model rule below set up the panel, which runs only
-when you start `scripts/cr/critic-panel.sh` yourself; `CR_PROFILE=none` also
-tells the merge gate that no reviewer gates the repo. How the review works:
-[Review by a second model](guide/second-model-review.md).
+critic tier below sets up the panel, which runs only when you start
+`scripts/cr/critic-panel.sh` yourself. `CR_PROFILE=none` in the shell that starts
+the session also tells the merge gate that no reviewer gates the repo. How the
+review works: [Review by a second model](guide/second-model-review.md).
 
 | Setting | Scope · store | Takes effect | Verify | Reverse | Read by |
 |---|---|---|---|---|---|
-| Critic tier: `none` (Claude only, no external spend), `free` or `paid`. No free reviewer is listed today, so `free` uses the paid Codex reviewer where Codex is set up; only `none` is sure to spend nothing outside Claude | machine · `CR_PROFILE=<tier>` in `~/.himmel/himmel.conf` | next `/pr-check` | `bash scripts/cr/critic-panel.sh --check` probes the critics of the selected tier | remove the line (tier `free`) | `scripts/cr/critic-panel.sh` |
+| Critic tier of the review panel: `free` or `paid`. No free reviewer is listed today, so both use the paid Codex reviewer where Codex is set up. A panel you start directly treats `none` like `free`: to spend nothing outside Claude, do not start it | machine · `CR_PROFILE=<tier>` in `~/.himmel/himmel.conf` | next start of the panel | `bash scripts/cr/critic-panel.sh --check` probes the critics of the selected tier | remove the line (tier `free`) | `scripts/cr/critic-panel.sh` |
 | CodeRabbit App gates for this clone (default unset, gates off; states in [setup](setup/new-machine.md#coderabbit-app-gates-optional-per-clone)) | clone · `git config --local himmel.coderabbit true` | next `scripts/check-ci.sh` | `bash -c '. scripts/lib/coderabbit-available.sh; cr_app_state'` prints `armed`, `not-configured`, `disabled` or `broken` | `git config --local himmel.coderabbit false` | `scripts/lib/coderabbit-available.sh` |
-| Require at least one non-Claude critic | machine · `"CR_REQUIRE_CROSS_MODEL": "1"` under `"policy"` in `~/.himmel/config.json` (the shell cannot set it) | next clear of the review-owed marker | a Claude-only review no longer clears the marker | remove the key | `scripts/cr/clear-review-marker.sh` |
+| Require at least one non-Claude critic | machine · `"CR_REQUIRE_CROSS_MODEL": "1"` under `"policy"` in `~/.himmel/config.json` (the shell cannot set it) | next merge that Claude starts in your project | the merge is held until a recorded `/pr-check` has one answer from a model that is not Claude | remove the key | `scripts/lib/review-merge-gate.sh` |
 | Your own forks that a session may merge into with `gh pr merge`. The default is empty: merges into the project's own repository still work, and any other repository is refused | machine · `"HIMMEL_MERGE_OWN_FORKS": "<owner>/<name>"` under `"policy"` in `~/.himmel/config.json`, several separated by commas (the shell cannot set it) | next `gh pr merge` | a merge into a fork you did not list stops with `not the project repo`; a listed one goes on to [the merge checks that apply to a fork](internals/enforcement.md#block-unresolved-cr-mergesh--coderabbit-merge-remark-gate) | remove the key | `scripts/hooks/block-unresolved-cr-merge.sh` |
 | Start no model check of `model-check-report.sh` with a model id on this computer (default: it may start). The check before the upload never starts a test here, with or without this key | machine · `"PREPUBLISH_TESTS_HERE": "off"` under `"policy"` in `~/.himmel/config.json` (the shell cannot set it). One of the two files is enough: the one in the current home or the one in the account's own home. A file that cannot be read, or a value other than `on` and `off`, stops the program too | next `model-check-report.sh`, after `himmelctl config set policy.PREPUBLISH_TESTS_HERE off` | `bash scripts/cr/pr-check-offbox.sh tests-here` prints `off` | `himmelctl config set policy.PREPUBLISH_TESTS_HERE on` | `scripts/handover/chief-kit/model-check-report.sh`, `scripts/cr/pr-check-offbox.sh` |
-| Run the tests of the touched piece on a rented machine in the check before the upload (default off). For Himmel's own repository. The scans of the change run here first, and nothing is sent when one of them is red. When the key is off, no machine is free within a minute, or the change may not be sent, the check says so and the tests run on GitHub with the pull request. The key is also the billing consent the sandbox pool asks for (`--billed`); a start that would cost money is refused. The changed files leave the station before they reach GitHub | machine · `"PREPUBLISH_LEFT_OUT": "boat"` under `"policy"` in `~/.himmel/config.json` (the shell cannot set it); it counts only when the config file in the account's own home says the same, and a symlinked file means off | next `bash scripts/cr/pr-check-prepublish.sh check`, after `himmelctl config set policy.PREPUBLISH_LEFT_OUT boat` | the check prints how many tests were green on a rented machine | remove the key | `scripts/cr/pr-check-prepublish.sh`, `scripts/cr/pr-check-offbox.sh` |
+| Run the tests of the touched piece on a rented machine in the check before the upload (default off). For Himmel's own repository. The scans of the change run here first, and nothing is sent when one of them is red. When the key is off, no machine is free within a minute, or the change may not be sent, the check says so and the tests run on GitHub with the pull request. The key is also the billing consent the sandbox pool asks for (`--billed`); a start that would cost money is refused. When a machine ends a run without a result, its raw output stays in `~/.himmel/state/offbox-lost/` (at most 20 runs). The changed files leave the station before they reach GitHub | machine · `"PREPUBLISH_LEFT_OUT": "boat"` under `"policy"` in `~/.himmel/config.json` (the shell cannot set it); it counts only when the config file in the account's own home says the same, and a symlinked file means off | next `bash scripts/cr/pr-check-prepublish.sh check`, after `himmelctl config set policy.PREPUBLISH_LEFT_OUT boat` | the check prints how many tests were green on a rented machine | remove the key | `scripts/cr/pr-check-prepublish.sh`, `scripts/cr/pr-check-offbox.sh` |
 | How long a run of the shell suites queues for a busy suite slot (default `0`, refuse at once). The value is a nominal budget for each of two waits in turn, the machine lock and then the station semaphore, so a busy station can queue about twice as long; a spent wait on either ends the run without a result. In the station semaphore wait a batch with a budget stands in the ranked slot queue at rank 5, or at rank 4 when `SUITE_FINAL_CHECK=1` marks it as the final check (any other value counts as unset, and no suite inherits it). The host suite lock wait (`SUITE_HOST_LOCK` row) is separate: `SUITE_LOCK_WAIT` does not limit it, it has no deadline of its own | shell · `SUITE_LOCK_WAIT=<seconds>` | next `bash scripts/ci/run-shell-tests.sh` | `bash scripts/ci/test-run-shell-tests.sh`; a spent wait for the machine lock prints `LOCK-WAIT EXPIRED` and exits 5 | unset the variable | `scripts/ci/run-shell-tests.sh`, `scripts/lib/suite-semaphore.sh` |
 | How many sandboxed shell-suite runs hold a slot at once (default `4` with 20 or more CPUs and 24 GiB or more RAM available, else `3` with 20 or more CPUs and 16 GiB, else `2` with 12 or more CPUs and 12 GiB, else `1`; one run still runs at most 4 suites at once unless `SUITE_JOBS` says otherwise). With a pool above 1 a run of 5 suites or fewer takes one separate fast-lane slot; at 1 there is no fast lane. A pool above 1 needs a usable host suite lock: with no system `flock` (`/usr/bin/flock` or `/bin/flock`) `SUITE_SLOTS` is clamped to 1 with a warning, and with one that cannot be probed or no lock path the runner refuses | shell · `SUITE_SLOTS=<n>` | next `bash scripts/ci/run-shell-tests.sh` | `bash scripts/ci/test-run-shell-tests.sh` | unset the variable | `scripts/ci/run-shell-tests.sh` |
 | Which lock file keeps a run-alone suite (`scripts/ci/parallel-deny.txt`) from overlapping any other suite on the host. Order: `SUITE_HOST_LOCK`, else the parent runner's path, else under a test fixture `$TMPDIR/himmel-shell-suite-host`, else `<account home>/himmel_tmp/locks/himmel-shell-suite-host` (from the account database, never `HOME`). The wait for this lock has no deadline: a run prints `WAITING: host suite lock` and waits until the holders release it. A nested runner that drops `HIMMEL_SUITE_HOST_LOCK_HELD` can wait on its own parent until the parent's suite timeout ends it, so give such a fixture its own `SUITE_HOST_LOCK`. `SUITE_LOCK=0` is the only opt-out (no machine lock, no host lock) and is unsafe for concurrent local runs. fast-local does not recheck a failing suite on a merge base whose runner predates this lock protocol (`base-runner-legacy`): merge main first | shell · `SUITE_HOST_LOCK=<path>` | next `bash scripts/ci/run-shell-tests.sh` | `bash scripts/ci/test-run-shell-tests.sh` | unset the variable | `scripts/ci/run-shell-tests.sh`, `scripts/lib/himmel-tmp.sh`, `scripts/cr/impacted-suites.sh` |
-| Per-machine reviewer overlay (add, change or drop a reviewer row; no standing Claude row ships) | machine · `critics.local.json` in `${HIMMELCTL_CACHE_DIR:-~/.claude/himmel}/`, else the primary checkout's `scripts/cr/` (gitignored) | next `/pr-check` and next merge-gate check | `bash scripts/cr/critic-panel.sh --check`; field rules in [Reviewer modes](#reviewer-modes) | delete the file | `scripts/lib/review-merge-gate.sh` |
+| Per-machine reviewer overlay (add, change or drop a reviewer row; no standing Claude row ships) | machine · `critics.local.json` in `${HIMMELCTL_CACHE_DIR:-~/.claude/himmel}/`, else the primary checkout's `scripts/cr/` (gitignored) | next merge that Claude starts, and next start of the panel | `bash scripts/cr/critic-panel.sh --check`; field rules in [Reviewer modes](#reviewer-modes) | delete the file | `scripts/lib/review-merge-gate.sh` |
 
 ### Auto-ship steps
 
@@ -204,7 +204,7 @@ flowchart TD
     W --> B["build with Claude<br/>(optionally delegated to lanes)"]
     B --> C["git commit<br/>pre-commit: gitleaks, shellcheck,<br/>artifact-leakage, leak-classes"]
     C --> V["proof + end-to-end check"]
-    V --> R["reader (other model family) + judge<br/>side by side, read-only"]
+    V --> R["reader (other model family where there is one) + judge<br/>side by side, read-only"]
     R -->|findings| B
     R -->|clean| PR["git push & gh pr create<br/>PR CI: scans, lint-changed, catalogs, tests"]
     PR --> M{"merge gate<br/>block-unresolved-cr-merge:<br/>CI green + threads resolved<br/>(only where the installer added it;<br/>branch protection also applies, see §3.3)"}
@@ -309,7 +309,7 @@ Security properties (all in `scripts/telegram/poller.ts` / `gate.ts` /
 
 Implementation work is delegated down the Claude tiers (native subagents).
 Codex runs through the Codex CLI or T3 Code threads (the `codex-t3` lane);
-codex-exec is dormant and runs only when opted in. Inside `/pr-check` the codex critic row runs
+codex-exec is dormant and runs only when opted in. In the older review panel the codex critic row runs
 through `scripts/codex/dispatch-codex-exec.sh` review mode, confined to a read-only sandbox profile. The
 lane *inventory* is data, not prose: `scripts/lanes/lanes.json` resolved
 against machine state by `/lanes` (`scripts/lanes/resolve.mjs`). A "subscription usage budget"
@@ -505,7 +505,7 @@ The cache is a head-bound file per PR: a snapshot is used only for the head SHA
 the run bound at start, so a push never reads a stale-head green. `scripts/ci/api-budget.sh`
 prints the live budget as one read-only line (`gh-api: remaining=R/5000 reset=HH:MMZ graphql=G/5000`).
 `ghq_routes` in `scripts/lib/gh-quota.sh` is the one table of the callers whose reads ride the read token
-(`read,main`): `ready-check`, `check-ci`, `go`, `tick`, `shepherd`, `cr-disposition`,
+(`read,main`): `ready-check`, `check-ci`, `go`, `tick`, `cr-disposition`,
 `next-dispatchable` and `ticket-status`; every other caller is `main`. A scan gates on the token its
 reads ride (`ghq_scan_token`), and a `blocked/` marker records the caller's routes.
 `scripts/measurements/gh-graphql-callers.sh` is a read-only measurement that prints an estimate of GraphQL points per hour by calling script (1 point per call), with `watch` (samples the live fleet, changes nothing), `run` (one command under a counting shim) and `report` modes.
@@ -797,10 +797,10 @@ starts ([Review by a second model](#review-by-a-second-model)).
 
 | Knob | Default | Set in | Effect |
 |---|---|---|---|
-| `CR_PROFILE` | unset (see Effect) | `himmel.conf` | which critic tier `/pr-check` runs. `none` = claude-only, panel skipped — the guaranteed no-external-spend setting. Unset → tier `free`, which (with no free critic row in `scripts/handover/critics.json` today) falls back to the paid codex anchor *where that lane is configured*. A lane without its key/CLI can't run and fails open — open onto the **mandatory claude-only floor**, never onto "no review": when every cross-model critic is absent or produced nothing, `/pr-check` performs the full diff review itself and the gate still requires that recorded review to clear (`scripts/cr/critic-panel.sh` exit contract — all critics failed → caller falls back claude-only; the backstop + hatch invariants live in `.claude/commands/pr-check.md` step 3.5). So "no codex" = a Claude self-review, not zero CR. The fail-open is for **absent** lanes only — a lane that *ran* and errored records `unavailable`, and if that failed attempt is the sole evidence at the HEAD the gate stays closed (`scripts/cr/clear-review-marker.sh` exit 14). To make the Claude-alone floor *insufficient*, set `CR_REQUIRE_CROSS_MODEL` (three rows down). Setting `CR_PROFILE=none` in the process environment also turns off the CodeRabbit App gates (next row); `check-ci.sh` reads the environment, not `himmel.conf`. |
+| `CR_PROFILE` | unset (see Effect) | `himmel.conf` | which critic tier the review panel uses when you start it yourself. `/pr-check` starts no panel and does not read this setting. Unset → tier `free`, which (with no free critic row in `scripts/handover/critics.json` today) falls back to the paid codex anchor *where that lane is configured*. A panel you start directly treats `none` like unset, so to spend nothing outside Claude, do not start it. Set to `none` in the process environment it turns off the CodeRabbit App gates (next row) and the reviewer part of the merge gate; both read the environment, not `himmel.conf`. |
 | `himmel.coderabbit` (git config, not an env var) | unset | `git config --local` | arms the CodeRabbit App gates for this clone (`scripts/lib/coderabbit-available.sh`); a value in `~/.gitconfig` is ignored. States: `armed`, `not-configured`, `disabled`, `broken` ([what each does](setup/new-machine.md#coderabbit-app-gates-optional-per-clone)). `CR_APP=1` or `CR_APP=0` overrides it for one shell. |
-| `CR_CLAUDE_AGENTS` | OFF | `himmel.conf` | Claude reviewers inside `/pr-check`: `1` = the opt-in Claude-agent fan-out; `blast-radius` = the blast-radius pass on any diff; `blast-radius-off` = skip the pass on guard/gate diffs. A guard/gate diff gets the pass by default, and the review marker does not clear until a `ledger-append.sh blast` row records it, or an `--status off --reason` row records why it was skipped (`scripts/cr/clear-review-marker.sh` gate 4f) |
-| `CR_REQUIRE_CROSS_MODEL` | OFF | `config.json` `.policy` | opt-in cross-model floor: require ≥1 non-Claude critic `avail … ok` at the SHA before the review-owed marker clears — makes the claude-only floor above insufficient. Read with `load_policy` by `scripts/cr/clear-review-marker.sh` (gate 3b); a live-env value is ignored |
+| `CR_CLAUDE_AGENTS` | OFF | `himmel.conf` | belongs to the older review panel. `/pr-check` does not read it: it always starts one reader and one judge |
+| `CR_REQUIRE_CROSS_MODEL` | OFF | `config.json` `.policy` | in your project: the merge gate holds a merge until a recorded `/pr-check` has one answer from a model that is not Claude. Read with `load_policy`; a live-env value is ignored |
 | `CRITIC_TIMEOUT_SECS` / `CRITIC_PARALLEL` / `CRITIC_PANEL_TIERS` / `CR_TRIVIALITY_OVERRIDE` / `CR_USAGE_LOG` | 240s / sequential / `free` / heuristic / off | env | panel cost/scope tuning (`scripts/cr/critic-panel.sh`, `.claude/commands/pr-check.md`) |
 | `scripts/cr/critics.local.json` | — | file (gitignored) | per-machine critic overlay, merged field-wise per slug over `critics.json` (as committed on `main`); `"drop": true` removes a base row that is not `required`. Found in `${HIMMELCTL_CACHE_DIR:-~/.claude/himmel}/` first, then the primary checkout's `scripts/cr/` (a linked worktree reads the primary's). See [Reviewer modes](#reviewer-modes) |
 | `ARMAUTOMERGE` | OFF | `config.json` `.policy`; env for one `merge-on-green.sh` run | arms `merge-on-green.sh` (full condition list in [§3.3](#33-merge--publish-gates)); admits a confirmed-private repo, or the configured public origin under live-verified branch protection — `enforce_admins` enabled and required status checks present. `merge-on-green.sh` exits 18 (GitHub-blocked) on a fresh pre-merge `BLOCKED` + `REVIEW_REQUIRED` policy read after green checks, an explicit GitHub base-branch policy / required-check / ruleset rejection at merge time, or `check-ci.sh` exit 5 (a required check never reported, or the required set is unreadable) — once, with one operator DM per (repo, PR, head) and no poll or retry, except one wait and one retry at the same head when a required check restarted at the merge call (exit 17 is the policy refusal: the chief-GO gate, which asks every caller for a GO file on a himmel change, a GO whose carry record does not hold, or a solo-mode refusal when `himmel.mergeMode` is set); if a repo's rules require a review no automation identity can supply, the merge is a human admin action; the `protect-main` ruleset on this repo requires no approving review and its required checks are not strict, and code-owner review of outside PRs comes from the required `codeowner-review-gate` check |
@@ -883,11 +883,22 @@ A Codex-only gate drops the other one:
 { "panel": [ { "slug": "coderabbit", "drop": true } ] }
 ```
 
+**What the `codex` and `claude` rows mean in your project.** `/pr-check` ends with a
+record in `.git/cr-critic-scores.jsonl`: which model was the reader, which was the judge, and
+the commit for which both answered `none`. That record passes the shipped `codex` row, or the
+`claude` row the installer wrote, whichever models answered. Without it the merge goes through
+with the note `no finished /pr-check is recorded for commit ...`. The merge is held only where
+you asked for a review: a `codex` or `claude` row that you wrote into `critics.local.json`
+needs an answer from that family, and `CR_REQUIRE_CROSS_MODEL` needs one model that is not
+Claude. Then run `/pr-check`, merge on GitHub yourself, or start the session with
+`CR_MERGE_GATE_OK=1`. An open finding holds the merge as before. In the Himmel repository
+itself the `codex` row needs its own review.
+
 A project without Codex needs no hand edit. When `adopt.sh` installs into a project
 (`--scope project`) and finds no `codex` CLI on `PATH`, it writes this Claude-only
 overlay, which adds the `claude` row for that project, to `scripts/cr/critics.local.json`, only if the file is absent: codex stays
 listed as `best-effort` and not required, and a Claude row is the one `hard` reviewer, so
-the merge gate asks for the Claude review `/pr-check` records instead of a Codex one.
+a `/pr-check` by Claude alone is enough.
 
 ```json
 { "panel": [
@@ -921,27 +932,11 @@ A repo with no code review at all says so explicitly:
 { "review": "no_code_review" }
 ```
 
-**himmel's own review posture.**
-The knobs above are general; this is the setting this repo actually runs.
-**The codex critic panel is the steady-state pre-PR reviewer, every review round, and
-CodeRabbit is the GitHub App ONLY** — there is no local CodeRabbit pass to
-configure. The App reviews the PR after `gh pr create` and after each push, and
-`scripts/check-ci.sh` reads its verdict: a CONCLUDED commit status at the head
-plus zero unresolved review threads. In `~/.himmel/himmel.conf`:
-
-```sh
-CR_PROFILE=paid            # select the paid panel (codex)
-```
-
-Why the CLI went: it was a second charge against the SAME rate-limited
-CodeRabbit account for a signal the App already posts on the PR — and every
-CodeRabbit-driven fix round it forced cost an extra paid codex panel row too,
-because the cross-model marker needs a row at the NEW head. One PR (#523) ran
-twelve rounds spending a CodeRabbit call on nearly every one. Measure a
-branch's panel cost with `scripts/handover/cr-scores.sh --by-branch <branch>`. That
-paragraph IS the rationale and stays here, in the public doc; the longer-form
-argument behind it, and the budget/termination parts deliberately NOT
-implemented yet, are in the review-posture design note in the state repo.
+**How himmel's own repository is reviewed.** The knobs above are general; this is
+what this repo runs. A reader and a judge look at a change before its pull request
+opens ([AGENTS.md](../AGENTS.md)). CodeRabbit is the GitHub App only: there is no
+local CodeRabbit pass to configure. It can comment after `gh pr create` and after
+each push, and every thread it posts must be resolved before GitHub merges.
 
 **Initiative & autonomy** — grammar first:
 
@@ -1206,7 +1201,7 @@ tables; this is the layer level.)
 | An on-demand plugin you enabled | `bash scripts/machine-setup/plugin-profile.sh lean` (all) or `disable <spec>` (one) — see [§4.7](#47-plugin-profile--two-tiers-one-toggle) | user scope |
 | An external lane | `node scripts/lanes/set-lane-override.mjs <lane> never`, or unset its API key / remove its CLI from PATH | machine |
 | Lane config auto-reseed | `CLAUDE_LANE_AUTO_RESEED=0` | launching shell |
-| External CR critics | `CR_PROFILE=none` (claude-only review, no external spend) | `himmel.conf` / shell |
+| External critics of the review panel | nothing to switch off: the panel runs only when you start `scripts/cr/critic-panel.sh` yourself | none |
 | A single session gate | its env bypass from the [§3.2 table](#32-session-gates-claude-code-hooks), set in the launching shell | one session |
 | Guardrails on a single-writer repo | a gitignored `.single-writer` file at that repo's root (edits on main allowed there only) | per repo |
 | All himmel hooks in a repo | remove the hook stanzas from `.claude/settings.json` / de-adopt with `node scripts/himmelctl/bin.js uninstall` | permanent |

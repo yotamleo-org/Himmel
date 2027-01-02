@@ -1117,17 +1117,21 @@ printf 'o1\n' > "$SB/proj/old.txt"
     printf '{"timestamp":"2026-06-17T00:01:00Z","type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","name":"Edit","input":{"file_path":"%s/a.txt","old_string":"a0","new_string":"a1"}}]}}\n' "$SB/proj"
     printf '{"timestamp":"2026-06-17T00:02:00Z","type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","name":"Write","input":{"file_path":"%s/b.txt","content":"b1"}},{"type":"tool_use","name":"Read","input":{"file_path":"%s/old.txt"}}]}}\n' "$SB/proj" "$SB/proj"
     printf '{"timestamp":"2026-06-17T00:03:00Z","type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","name":"Edit","input":{"file_path":"%s/a.txt","old_string":"a1","new_string":"a1"}},{"type":"text","text":"Committed both files."}]}}\n' "$SB/proj"
+    printf '{"timestamp":"2026-06-17T00:02:30Z","type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","name":"Write","input":{"file_path":"%s/listed/blood-test.md","content":"x"}},{"type":"tool_use","name":"Edit","input":{"file_path":"%s/marked/deep/diagnosis.md"}}]}}\n' "$SB" "$SB"
 } > "$SB/transcript.jsonl"
+mkdir -p "$SB/listed" "$SB/marked/deep" "$SB/home/.config/claude-glm"
+: > "$SB/marked/.salus"
+printf '%s\n' "$SB/listed" > "$SB/home/.config/claude-glm/phi-roots"
 run_hook "$SB" >/dev/null
 NOTE="$(find "$SB/vault" -name '*.md' -print)"
 FILES_SEC="$([ -f "$NOTE" ] && note_section "$NOTE" "Files Touched")"
-if [ -f "$NOTE" ] && printf '%s\n' "$FILES_SEC" | grep -Fxq -- "- \`a.txt\`" &&
-    printf '%s\n' "$FILES_SEC" | grep -Fxq -- "- \`b.txt\`" &&
-    printf '%s\n' "$FILES_SEC" | grep -Fq -- "- commit \`" &&
-    printf '%s\n' "$FILES_SEC" | grep -Fq -- "\`feat: the session commit ![x](http://example.invalid/p.png)\`" &&
-    ! printf '%s\n' "$FILES_SEC" | grep -Eq 'unrelated|old\.txt|before the session|side only' &&
+if [ -f "$NOTE" ] && grep -Fxq -- "- \`a.txt\`" <<< "$FILES_SEC" &&
+    grep -Fxq -- "- \`b.txt\`" <<< "$FILES_SEC" &&
+    grep -Fq -- "- commit \`" <<< "$FILES_SEC" &&
+    grep -Fq -- "\`feat: the session commit ![x](http://example.invalid/p.png)\`" <<< "$FILES_SEC" &&
+    ! grep -Eq 'unrelated|old\.txt|before the session|side only' <<< "$FILES_SEC" && ! grep -Eq 'blood-test|diagnosis' "$NOTE" &&
     grep -Fxq 'files_touched: 2' "$NOTE"; then
-    pass "Files Touched lists the two edited files and the session commit, not the unrelated dirty files"
+    pass "Files Touched lists the two edited files and the session commit, not the unrelated dirty files or files in private health folders"
 else
     fail "Files Touched wrong (got: $FILES_SEC)"
 fi

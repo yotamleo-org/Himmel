@@ -718,6 +718,7 @@ check "19h HALTED for a worker already closed and gone from the manifest: noop" 
 : > "$W/doc"
 
 D20="$W/d20"; mkdir -p "$D20"
+lastb() { tail -n 1 "$W/doc" | sed 's/^- [0-9][0-9]:[0-9][0-9] //'; }
 W20="$D20/${KP}-20-N6020-closed-by-hand-2026-10-14.md"
 printf '%s\n' '## Results' '- 10:00 LIVE — x' '- 10:20 READY #77 abc' '- 10:30 WRAPPED — done' > "$W20"
 printf '#!/usr/bin/env bash\nprintf "%%s\\n" %s\n' "$W20" > "$W/list20"

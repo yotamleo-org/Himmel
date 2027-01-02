@@ -530,7 +530,7 @@ CP_STATE_DIR="$T/cp-kitless" HIMMEL_STATE_DIR="$T/state-kitless" HANDOVER_DIR="$
     CHIEF_TARGET_THREAD_LIST="sh $T/tl.sh" \
     bash "$KITLESS/scripts/handover/chief-target.sh" register --chief kl1 --nwo acme/app --mode t3 --thread thr-kl1 --doc "$KDOC" --primary >"$T/out" 2>"$T/err" || rc=$?
 if [ ! -e "$KITLESS/scripts/handover/chief-kit" ] && [ "$rc" = 0 ] \
-    && grep -q '^registered kl1 epoch=1 mode=t3 state=active ' "$T/out" \
+    && grep -q '^registered kl1 epoch=1 mode=t3 state=active$' "$T/out" \
     && grep -q '^  - feat/demo-1-unowned$' "$T/out" \
     && [ -f "${KDOC%.md}-BRANCHES.tsv" ] && grep -q 'feat/demo-1-unowned' "${KDOC%.md}-BRANCHES.tsv" \
     && [ ! -s "$T/err" ]; then

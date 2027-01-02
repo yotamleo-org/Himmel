@@ -204,7 +204,7 @@ ghq_bucket_of() {
 
 ghq_routes() {
     case "${1##*/}" in
-        ready-check|ready-check.sh|check-ci|check-ci.sh|go|go.sh|tick|tick.sh|shepherd|shepherd.sh) echo read,main ;;
+        ready-check|ready-check.sh|check-ci|check-ci.sh|go|go.sh|tick|tick.sh) echo read,main ;;
         cr-disposition|cr-disposition.sh|next-dispatchable|next-dispatchable.sh|ticket-status|ticket-status.sh) echo read,main ;;
         *) echo main ;;
     esac

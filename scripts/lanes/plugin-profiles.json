@@ -139,7 +139,6 @@
     "Bash(bash scripts/handover/chief-kit/chief-wait.sh:*)": "fleet",
     "Bash(bash scripts/handover/chief-kit/tick.sh:*)": "fleet",
     "Bash(bash scripts/handover/chief-kit/close-wrapped-worker.sh:*)": "fleet",
-    "Bash(bash scripts/handover/chief-kit/launch-cloud.sh:*)": "fleet",
     "Bash(bash scripts/handover/chief-kit/series-next.sh:*)": "fleet",
     "Bash(bash scripts/handover/chief-kit/series-publish.sh:*)": "fleet",
     "Bash(bash scripts/lib/usage-preflight.sh:*)": "fleet",

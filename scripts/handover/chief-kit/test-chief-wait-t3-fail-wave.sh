@@ -52,7 +52,7 @@ printf 'TICK 03:00 hb=1m workers=N1:LIVE livestate=ok procs=2 models=x ceiling=o
 printf 'PROCEED\n' > "$STUB/bank"
 
 T0=1000000
-set_now() { printf '%s\n' "$1" > "$STUB/now"; }
+set_now() { printf '%s\n' "$1" > "$STUB/now.new" && mv -f "$STUB/now.new" "$STUB/now"; }
 wait_exit() {
     local n=0
     while [ "$n" -lt 150 ]; do
