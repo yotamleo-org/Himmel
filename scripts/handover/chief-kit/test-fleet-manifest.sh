@@ -11,8 +11,8 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 . "$HERE/../../lib/portable-time.sh" || exit 1
 SCRIPT="$HERE/../fleet-manifest.sh"
 
-if ! command -v flock >/dev/null 2>&1 || ! command -v jq >/dev/null 2>&1; then
-    echo "skip - test-fleet-manifest.sh: needs flock and jq (the chief kit is Linux-only)"
+if [ ! -d /proc/self ] || ! command -v flock >/dev/null 2>&1 || ! command -v jq >/dev/null 2>&1; then
+    echo "skip - test-fleet-manifest.sh: needs /proc, flock and jq (the chief kit is Linux-only)"
     exit 0
 fi
 
