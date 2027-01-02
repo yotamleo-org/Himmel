@@ -3036,6 +3036,7 @@ echo "'"$line"'" >&2'
     check "$name: a changed probe: its log stops at the limit" test "$(wc -c <"$M1/probe-log" | tr -d ' ')" = 65536
     local file=scripts/handover/chief-kit/readiness-tools.test.mjs
     mkdir -p "$WT/scripts/jira" "$WT/${file%/*}"
+    write scripts/jira/package.json '{}'
     write "$file" 'import { test } from "node:test"; test("env", () => {});'
     printf 'js\t%s\n' "$file" >>"$CASE/jobs"
     program "$M1/tools/npm" 'machine="${0%/*}/.."
@@ -3085,6 +3086,7 @@ case_plugin_packages_guest() {
 js_build_jobs() {
     local file=scripts/handover/chief-kit/readiness-tools.test.mjs
     mkdir -p "$WT/scripts/jira" "$WT/${file%/*}"
+    write scripts/jira/package.json '{}'
     write "$file" 'import { test } from "node:test"; test("env", () => {});'
     jobs_are ok
     printf 'js\t%s\n' "$file" >>"$CASE/jobs"
