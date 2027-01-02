@@ -237,9 +237,9 @@ test("the closed Fleet health line says what this computer feels", async () => {
     try {
       await status.load();
       await new Promise((done) => setTimeout(done, 20));
-      const box = host.all("details").find((d) => d.dataset.health)!;
-      expect(box.all("summary")[0].textContent).toContain("2,300 programs started per second.");
-      expect(box.all("li").map((l) => l.dataset.desk).filter(Boolean)).toEqual(["waits", "starts"]);
+      const box = host.find((e) => e.tag === "details" && !!e.dataset.health)[0];
+      expect(box.find((e) => e.tag === "summary")[0].textContent).toContain("2,300 programs started per second.");
+      expect(box.find((e) => !!e.dataset.desk).map((l) => l.dataset.desk)).toEqual(["waits", "starts"]);
     } finally {
       unmount();
     }
