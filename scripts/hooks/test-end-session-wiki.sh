@@ -570,6 +570,7 @@ ESW_SCRIPTS="$(cd "$(dirname "$HOOK")/.." && pwd)"
 mkdir -p "$SB/tree/hooks" "$SB/tree/luna"
 cp "$HOOK" "$SB/tree/hooks/"
 cp -R "$ESW_SCRIPTS/lib" "$SB/tree/lib"
+cp -R "$ESW_SCRIPTS/guardrails" "$SB/tree/guardrails"
 rm -f "$SB/tree/lib/llm-backend.sh"
 cp "$ESW_SCRIPTS/luna/crystallize-note.sh" "$SB/tree/luna/"
 HOOK="$SB/tree/hooks/end-session-wiki.sh" lane_run HIMMEL_API_LANE=on HIMMEL_API_ACCOUNT=A CRYSTALLIZE_CLAUDE_BIN="$STUB"
@@ -1280,6 +1281,7 @@ check_mode() {
             mkdir -p "$sb/copy"
             cp -R "$(dirname "$HOOK")" "$sb/copy/hooks"
             cp -R "$(dirname "$HOOK")/../lib" "$sb/copy/lib"
+            cp -R "$(dirname "$HOOK")/../guardrails" "$sb/copy/guardrails"
             rm "$sb/copy/lib/load-dotenv.sh"
             list='-' ;;
         confdir)

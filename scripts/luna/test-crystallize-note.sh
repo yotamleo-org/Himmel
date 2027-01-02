@@ -332,6 +332,9 @@ cli_sandbox
 mkdir -p "$SB/tree/scripts/luna" "$SB/tree/scripts/lib" "$SB/tmp"
 cp "$CRYS" "$SB/tree/scripts/luna/crystallize-note.sh"
 cp "$SCRIPT_DIR/../lib/llm-backend.sh" "$SCRIPT_DIR/../lib/session-note.sh" "$SCRIPT_DIR/../lib/prim.sh" "$SB/tree/scripts/lib/"
+cp "$SCRIPT_DIR/../lib/left_out_paths.py" "$SB/tree/scripts/lib/"
+mkdir -p "$SB/tree/scripts/guardrails"
+cp "$SCRIPT_DIR/../guardrails/phi-egress-lib.sh" "$SB/tree/scripts/guardrails/"
 printf 'native_auth_pin_env() { return 0; }\n' > "$SB/tree/scripts/lib/native-auth-pin.sh"
 RC=0
 env -u CRYSTALLIZE_BACKEND -u HIMMEL_API_LANE -u HIMMEL_API_ACCOUNT CRYSTALLIZE_MODEL=opus ANTHROPIC_API_KEY=k1 TMPDIR="$SB/tmp" \
