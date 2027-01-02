@@ -211,16 +211,16 @@ function explain(key, legacyEnvFile, options, { own = true } = {}) {
   return { value: '', layer: 'default', file: conf };
 }
 
-function upsertConfEntries(link, entries, dropKeys) {
+function upsertConfEntries(link, entries, dropKeys, station) {
   configAudit().lock(link);
   try {
-    rewriteConf(link, entries, dropKeys);
+    rewriteConf(link, entries, dropKeys, station);
   } finally {
     configAudit().unlock(link);
   }
 }
 
-function rewriteConf(link, entries, dropKeys) {
+function rewriteConf(link, entries, dropKeys, station) {
   const file = linkTarget(link);
   const isKey = (l, k) => {
     const eq = l.indexOf('=');
@@ -255,7 +255,7 @@ function rewriteConf(link, entries, dropKeys) {
     throw e;
   }
   configAudit().post(auditId, file, 'write', 'himmelctl behaviour-config', recorded);
-  settingsHistory.recordConf(link, before, parseConf(lines.join('\n')), [...new Set([...kept, ...(dropKeys || [])])]);
+  settingsHistory.recordConf(link, before, parseConf(lines.join('\n')), [...new Set([...kept, ...(dropKeys || [])])], station);
 }
 
 function linkTarget(file) {
