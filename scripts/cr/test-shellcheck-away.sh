@@ -110,10 +110,11 @@ bash "$away" close "$t/m"
 out=$("$t/i/shellcheck" -- "$t/work/lib/a.sh"); [ "$?:$(jq -r '.[0].file' <<< "$out")" = "1:$t/work/lib/a.sh" ] && [ "$(cat "$t/renewed")" = 'delete-after box 12m --yes' ]; say "its findings come back, and each use moves the end of the machine"
 bash "$away" close "$t/i"; [ "$(boxed)" = 0 ]; say "its copy is removed"
 
-rm "$RENTED"; git checkout -q -b change && echo ok > lib/a.sh && commit && git checkout -q - && echo '. lib/a.sh' > lib/b.sh && commit && git -c user.name=t -c user.email=t@localhost merge -q -m join change
+rm "$RENTED"; git checkout -q -b change && echo ok > lib/a.sh && echo ok > lib/é.sh && commit && git checkout -q - && echo '. lib/a.sh' > lib/b.sh && commit && git -c user.name=t -c user.email=t@localhost merge -q -m join change
 bash "$away" open "$t/j" > /dev/null 2>&1; rm -f "$t/called"
 out=$("$t/j/shellcheck" -- "$t/work/lib/b.sh"); [ "$?:$out" = '0:[]' ] && [ ! -e "$t/called" ] && [ -s "$t/j/left" ]; say "the other machine does not read a file the change does not touch, and it is noted"
 "$t/j/shellcheck" -- "$t/work/lib/a.sh" > /dev/null && [ -e "$t/called" ]; say "a file the change touches is read"
+rm -f "$t/called"; "$t/j/shellcheck" -- "$t/work/lib/é.sh" > /dev/null && [ -e "$t/called" ]; say "also when git would quote its name"
 bash "$away" close "$t/j"
 
 cat > "$t/bin/python3" <<'FAKE'

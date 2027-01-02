@@ -63,7 +63,7 @@ named_machine() {
         { echo "$registry cannot be read" >&2; return 1; }
     [ -n "$host" ] || return 3
     [[ "$host" =~ ^[A-Za-z0-9_][A-Za-z0-9._-]*$ ]] || { echo "the machine name in $registry is not a plain ssh name" >&2; return 1; }
-    if [ -n "$joined" ]; then git diff --name-only --no-renames "$packed^1" "$packed" > "$folder/touched" || return 1; fi
+    if [ -n "$joined" ]; then git diff -z --name-only --no-renames "$packed^1" "$packed" | tr '\0' '\n' > "$folder/touched" || return 1; fi
     copy_to ssh "$host" 2
 }
 rented_machine() {
