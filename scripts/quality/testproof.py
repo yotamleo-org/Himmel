@@ -186,7 +186,8 @@ class Runs:
         self.running.discard(pid)
 
     def tests(self, where, files):
-        """Per file: (exit code, or None when the time ran out; the end of the output)."""
+        """Per file: (exit code, or None when the time ran out; the end of the output). The small files first."""
+        files = sorted(files, key=lambda f: (where / f).stat().st_size)
         log = where.parent / f"{where.name}.log"
         if self.setup:
             code = self.shell(self.setup, where, log)
