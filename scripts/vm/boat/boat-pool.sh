@@ -544,6 +544,12 @@ reuse_one() {
     fi
     log "reused $id (1 start)"
 }
+awake_of() {
+    local rows
+    rows="$(listing "himmel-pool=$LABEL")" || return 1
+    jq -c --argjson ids "$1" '[.. | objects | select(.id | IN($ids[]))]
+        | group_by(.id) | map(select(length == 1) | .[0] | select(.state | IN("ready","idle","running")) | .id)' <<<"$rows"
+}
 matching_busy() {
     state_read | jq -e --arg c "$CONFIG" 'any(.sandboxes[]; .state == "warm" and .busy != null and .config == $c)' >/dev/null
 }
@@ -555,13 +561,17 @@ still_allowed() {
     return 0
 }
 lease() {
-    local out old_id old_slot reason rc passed
+    local out old_id old_slot reason rc passed ids awake=""
     CAPACITY="" SAW_NONE=""
     [ "${2:-[]}" != "[]" ] || PASSED=" "
+    if [ "$verb" != acquire ]; then
+        ids="$(idle_ids)" || die 2 "$MALFORMED"
+        [ "$(jq length <<<"$ids")" -lt 2 ] || awake="$(awake_of "$ids")" || log "cannot tell which idle sandboxes are awake"
+    fi
     now
     out="$(tx '([.sandboxes[] | select(.state == "warm" and .busy == null and ($now - .last_used) < .idle_ttl and .config == $config)
             | select(.id | IN($ready[]) | not)]
-            | sort_by([(.worktree != $wt), -.last_used]) | first) as $pick
+            | sort_by([(.id | IN($awake[]) | not), (.worktree != $wt), -.last_used]) | first) as $pick
         | if $pick != null then {state: (.sandboxes |= map(if .slot == $pick.slot then .busy = {pid: $pid, since: $now, until: $until} else . end)),
                 out: {action: "reuse", id: $pick.id, slot: $pick.slot, last_used: $pick.last_used, worktree: $pick.worktree}}
           elif $verb == "acquire" then {state: ., out: {action: "acquire"}}
@@ -571,7 +581,7 @@ lease() {
             | if $old == null then {state: ., out: {action: "full"}}
               else {state: (.sandboxes |= map(if .slot == $old.slot then .state = "reaping" | .busy = {pid: $pid, since: $now, until: ($now + 300)} else . end)),
                 out: {action: "evict", id: $old.id, slot: $old.slot, last_used: $old.last_used}} end end' \
-        --arg verb "$verb" --argjson ready "${2:-[]}" --arg wt "$1" --arg config "$CONFIG" --argjson now "$NOW" --argjson pid "$$" --argjson until $((NOW + TIMEOUT + IDLE_TTL)) --argjson max "$MAX")" || die 2 "$MALFORMED"
+        --arg verb "$verb" --argjson ready "${2:-[]}" --argjson awake "${awake:-[]}" --arg wt "$1" --arg config "$CONFIG" --argjson now "$NOW" --argjson pid "$$" --argjson until $((NOW + TIMEOUT + IDLE_TTL)) --argjson max "$MAX")" || die 2 "$MALFORMED"
     case "$(jq -r .action <<<"$out")" in
         reuse)
             LEASE_ID="$(jq -r .id <<<"$out")" LEASE_WT="$(jq -r .worktree <<<"$out")"
@@ -1183,7 +1193,7 @@ idle_ids() {
 }
 
 cmd_acquire() {
-    local ids rows ready fresh=""
+    local ids awake ready fresh=""
     read_places
     boat_listed
     if [ "$PLACED" = 1 ]; then
@@ -1199,10 +1209,8 @@ cmd_acquire() {
         ids="$(idle_ids)" || die 2 "$MALFORMED"
         ready="$ids"
         if jq -e --arg fresh "$fresh" 'any(.[]; . != $fresh)' <<<"$ids" >/dev/null; then
-            rows="$(listing "himmel-pool=$LABEL")" || die 4 "cannot list the pool's sandboxes"
-            ready="$(jq -c --argjson ids "$ids" --arg fresh "$fresh" '[.. | objects | select(.id | IN($ids[]))]
-                | group_by(.id) | map(select(length == 1) | .[0] | select(.state | IN("ready","idle","running")) | .id) as $awake
-                | $ids | map(select(. == $fresh or IN($awake[])))' <<<"$rows")" || exit 4
+            awake="$(awake_of "$ids")" || die 4 "cannot list the pool's sandboxes"
+            ready="$(jq -c --argjson awake "$awake" --arg fresh "$fresh" 'map(select(. == $fresh or IN($awake[])))' <<<"$ids")" || exit 4
         fi
         [ "$(jq length <<<"$ready")" -lt "$COUNT" ] || break
         lease "" "$ready"

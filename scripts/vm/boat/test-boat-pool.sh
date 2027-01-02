@@ -3126,6 +3126,15 @@ warm_rows() {
     check "a stopped machine that may not be woken: the run succeeds" rc_is 0
     check "a stopped machine that may not be woken: the warm one is used" said "reused bx_fake2 (0 starts)"
 
+    new_case warm-before-asleep
+    pool acquire --billed --count 2
+    remote_state stopped
+    edit_state '.sandboxes |= map(if .id == "bx_fake1" then .last_used += 1 else . end)'
+    run -- true
+    check "one asleep, one awake, starts left: the awake one is used" said "reused bx_fake2 (0 starts)"
+    check "one asleep, one awake, starts left: nothing is woken" calls_are resume 0
+    check "one asleep, one awake, starts left: no start is booked" state_is '.starts | length' 2
+
     new_case warm-busy
     pool acquire --billed
     fake '.starts.day.used = .starts.day.limit'
