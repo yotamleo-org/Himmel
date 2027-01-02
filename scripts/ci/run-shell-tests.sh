@@ -295,8 +295,6 @@ _suite_timeout_for() {
       printf '1200' ;;
     scripts/handover/chief-kit/test-chief-wait-pool.sh|scripts/handover/chief-kit/test-chief-wait-pool-b.sh|*/scripts/handover/chief-kit/test-chief-wait-pool.sh|*/scripts/handover/chief-kit/test-chief-wait-pool-b.sh)
       printf '1250' ;;
-    scripts/handover/chief-kit/test-next-dispatchable.sh|*/scripts/handover/chief-kit/test-next-dispatchable.sh)
-      printf '1200' ;;
     scripts/handover/chief-kit/test-go.sh|*/scripts/handover/chief-kit/test-go.sh)
       printf '1200' ;;
     scripts/handover/test-merge-on-green.sh|*/scripts/handover/test-merge-on-green.sh)
