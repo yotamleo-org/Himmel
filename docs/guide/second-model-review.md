@@ -20,8 +20,10 @@ and the report says `same model family`.
 | The judge | before the pull request opens | does the change do what was asked, and does the proof show it |
 | CodeRabbit, if you add the app to your repo | on the pull request | its own comments, as review threads |
 
-You start the review yourself with `/pr-check`, or in your project with
-`/himmel-ops:pr-check`. Nothing refuses a pull request that had none.
+In T3 Code a [lead agent](lead-and-worker.md#cross-family-code-review) starts the
+review by itself before it merges a change. To start one yourself in Claude Code,
+use `/pr-check`, or in your project `/himmel-ops:pr-check`. Nothing refuses a pull
+request that had none.
 
 ## What a finding does
 
@@ -35,7 +37,7 @@ You start the review yourself with `/pr-check`, or in your project with
 
 **At the merge, in your project:**
 
-- An open CodeRabbit thread holds a merge that Claude starts, until it is dealt with. To switch that off, set `review.coderabbit` to `off` ([the choices](../setup/new-machine.md#coderabbit-optional-per-clone)). <!-- source: scripts/hooks/block-unresolved-cr-merge.sh, scripts/lib/review-merge-gate.sh -->
+- An open CodeRabbit thread holds a merge that Claude or Codex starts, until it is dealt with. To switch that off, set `review.coderabbit` to `off` ([the choices](../setup/new-machine.md#coderabbit-optional-per-clone)). <!-- source: scripts/hooks/block-unresolved-cr-merge.sh, scripts/lib/review-merge-gate.sh -->
 - `/pr-check` ends with a record in your clone: which model was the reader, which was the judge, and the commit for which both answered `none`. The merge gate reads that record. <!-- source: scripts/lib/review-merge-gate.sh, scripts/handover/record-review.sh, .claude/commands/pr-check.md -->
 - With no such record for the newest commit, the gate says so and lets the merge go on. It holds the merge only where your own settings ask for a review ([reviewer modes](../configuration.md#reviewer-modes)). Then you run `/pr-check`, or you merge at your Git host yourself. <!-- source: scripts/lib/review-merge-gate.sh, scripts/lib/critics-config.sh -->
 
@@ -55,6 +57,12 @@ A CodeRabbit thread is answered on the pull request: fix it, or reply with why,
 then resolve the thread.
 
 ## Settings
+
+Which model reviews a project, when a judge looks too, and whether CodeRabbit
+holds a merge: [the four settings of a project](lead-and-worker.md#cross-family-code-review),
+set with `git config --local`.
+
+Two more for the merge gate on your machine:
 
 - `critics.local.json`: how strictly the merge gate treats a reviewer on your
   machine. The fields are in [Reviewer modes](../configuration.md#reviewer-modes).
