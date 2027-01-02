@@ -34,7 +34,7 @@ function boot() {
 test("the folder chooser lists folders with their notes, one level at a time, and only in the home folder", async () => {
   const { dir, home, get } = boot();
   expect((await get("~", {})).status).toBe(401);
-  expect((await get("~", undefined, "POST")).status).toBe(405);
+  expect((await get("~", undefined, "POST")).status).toBe(404);
   const top = await (await get("")).json();
   expect(top).toEqual({ at: home, up: null, folders: [{ name: "Documents", path: join(home, "Documents"), notes: 2, more: false }] });
   const next = await (await get("~/Documents")).json();

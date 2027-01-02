@@ -622,7 +622,10 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
     }
     catch (e) { if (e instanceof SettingsError) return json(redactOut({ error: e.message }), 400); throw e; }
   }
-  const settingsGet = (path: string, project: string | null, session: boolean) => (path === "/api/settings/history" ? settingsHistory() : settingsRoute(project, null, session));
+  const settingsGet = (path: string, ask: URLSearchParams, session: boolean) => {
+    if (path === "/api/vault" || path === "/api/folders") return vaultRoute(ask, path);
+    return path === "/api/settings/history" ? settingsHistory() : settingsRoute(ask.get("project"), null, session);
+  };
   async function settingsRoute(name: unknown, b: Record<string, unknown> | null, session: boolean): Promise<Response> {
     const { current, list } = projectsNow();
     const folderOf = (project: string | null) => (project === null ? "/" : list.find((p) => p.name === project)?.path);
@@ -1198,9 +1201,8 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
     if (!clean) partial.add(res);
     return res;
   }
-  async function vaultRoute(req: Request, path: string): Promise<Response> {
-    if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
-    const ask = new URL(req.url).searchParams, at = ask.get("at");
+  async function vaultRoute(ask: URLSearchParams, path: string): Promise<Response> {
+    const at = ask.get("at");
     const typed = at || path === "/api/folders" ? listFolders(env, at) : null;
     if (typed && "error" in typed) return json(typed, 400);
     if (path === "/api/folders") return json(typed);
@@ -1417,8 +1419,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
       }
       if (path === "/api/keys" && req.method === "GET") return keysGet(new URL(req.url).searchParams.get("project"));
       if (path === "/api/step" && req.method === "GET") { const r = steps.read(new URL(req.url).searchParams.get("run")); return json(redactOut(r.body), r.status); }
-      if (/^\/api\/settings(\/history)?$/.test(path) && req.method === "GET") return settingsGet(path, new URL(req.url).searchParams.get("project"), session);
-      if (path === "/api/folders" || path === "/api/vault") return vaultRoute(req, path);
+      if (/^\/api\/(settings(\/history)?|vault|folders)$/.test(path) && req.method === "GET") return settingsGet(path, new URL(req.url).searchParams, session);
       const read = req.method === "GET" && settingReads[path];
       if (read) { const r = await read(); return json(redactOut(r.body), r.status); }
       if (!POSTS.has(path)) return new Response("not found", { status: 404 });
