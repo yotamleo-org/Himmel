@@ -20,7 +20,6 @@ plugin_cache_drift() (
     export LC_ALL=C
     tree="$1" cache="$2"
     [ -d "$tree" ] && [ -d "$cache" ] || exit 1
-    # prim-ok: private scratch the function removes itself; its callers do not source prim.sh
     work="$(mktemp -d "${TMPDIR:-/tmp}/plugin-drift.XXXXXX")" || exit 1
     trap 'rm -rf "$work"' EXIT
     _pcd_walk "$tree" "$work/tree" l || exit 1

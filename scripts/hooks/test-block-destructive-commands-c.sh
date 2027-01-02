@@ -12,7 +12,7 @@ set -uo pipefail
 # shellcheck source=lib-test-block-destructive.sh
 . "$(cd "$(dirname "$0")" && pwd)/lib-test-block-destructive.sh"
 
-BX=1; [ "$(uname -s)" = Darwin ] && BX=8 # prim-ok: Darwin scale for the timing budgets
+BX=1; [ "$(uname -s)" = Darwin ] && BX=8
 
 assert_rc 'busybox find -delete'         2 "$(run_case "$(j_bash 'busybox find d -delete')")"
 assert_rc '/bin/busybox find -delete'    2 "$(run_case "$(j_bash '/bin/busybox find d -delete')")"
