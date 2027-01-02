@@ -15,18 +15,19 @@ const HOUR = 3_600_000, BLOCK = 300_000, OPEN = HOUR / 4, FIRST_DAYS = 35, PAGE 
 
 /** silent: turns whose provider reported no use; unpriced: turns whose model has no price. Neither is 0 dollars. */
 export type UseRow = { day: string; ticket: string; provider: string; usd: number; tokens: number; turns: number; unpriced: number; silent: number };
-type Sums = { rows: Record<string, UseRow>; blocks: Record<string, number[]> };
+/** reached: when the ticket had used its first dollar. */
+type Sums = { rows: Record<string, UseRow>; blocks: Record<string, number[]>; reached: Record<string, string> };
 /** closed holds turns that are never read again. last is the newest turn looked at, by id too: compacting T3 Code's store can number its rows anew, and a new turn takes the number of a deleted last one.
- *  late names the turns up to there that had not ended or ended in the last quarter of an hour: each run looks at them again and counts the ended ones in open. */
+ *  late names the turns up to there that are not in closed yet, because they had not ended, ended in the last quarter of an hour or the time was up: each run looks at them again and counts the ended ones in open. */
 type Store = { until: string; last: { id: string; row: number }; late: string[]; named: Record<string, string>; closed: Sums; open: Sums };
 
-const empty = (): Sums => ({ rows: {}, blocks: {} });
+const empty = (): Sums => ({ rows: {}, blocks: {}, reached: {} });
 export const useFile = (env: Env) => join(dirname(storeFile(env)), "ticket-use.json");
 
 function load(env: Env): Store | null {
   try {
     const store = JSON.parse(readFileSync(useFile(env), "utf8")) as Store;
-    return store.last ? store : null;
+    return store.last && store.closed.reached ? store : null;
   }
   catch (e) {
     if ((e as NodeJS.ErrnoException).code === "ENOENT") return null;
@@ -47,8 +48,8 @@ export function ticketNamer(keys: string[]): (text: string, fromUser: boolean) =
   const key = `(?:${keys.join("|")})-\\d+`;
   const inPath = new RegExp(`/(${key})`, "g"), anywhere = new RegExp(`\\b(${key})`, "g");
   return (text, fromUser) => {
-    const path = [...text.matchAll(inPath)].at(-1)?.[1];
-    if (path) return path;
+    const paths = [...text.matchAll(inPath)].map((m) => m[1]);
+    if (paths.length && !(fromUser && new Set(paths).size > 1)) return paths.at(-1)!;
     const all = [...text.matchAll(anywhere)].map((m) => m[1]);
     return fromUser && new Set(all).size > 1 ? null : all.at(-1) ?? null;
   };
@@ -70,7 +71,7 @@ function itemsByRun(db: Database) {
   return db.query(sql);
 }
 
-function addTurn(to: Sums, turn: T3Turn, usd: number | null, items: Item[], start: string, name: ReturnType<typeof ticketNamer>): string {
+function addTurn(to: Sums, turn: T3Turn, usd: number | null, items: Item[], start: string, name: ReturnType<typeof ticketNamer>, spent: Map<string, number>): string {
   const parts = new Map<string, number>();
   let now = start;
   for (const i of items) {
@@ -94,6 +95,9 @@ function addTurn(to: Sums, turn: T3Turn, usd: number | null, items: Item[], star
     row.turns += 1;
     if (!turn.avail) row.silent += 1;
     else if (usd == null) row.unpriced += 1;
+    const before = spent.get(ticket) ?? 0, after = before + ((usd ?? 0) * n) / all;
+    spent.set(ticket, after);
+    if (before < 1 && after >= 1) to.reached[ticket] = turn.ended;
   }
   return now;
 }
@@ -109,64 +113,81 @@ export function collectTicketUse(env: Env, budgetMs = Infinity, now = Date.now()
   const keys = [...new Set([...mirroredProjects(env).map((p) => p.key), ...(env.JIRA_PROJECT_KEY ? [env.JIRA_PROJECT_KEY] : [])])];
   const name = ticketNamer(keys), prices = loadPrices();
   const first = new Date(now - FIRST_DAYS * 24 * HOUR).toISOString(), closeUntil = new Date(now - OPEN).toISOString();
-  const named = { ...store.named }, late = new Set(store.late), open = empty();
+  const named = { ...store.named }, late = new Set(store.late), open = empty(), spent = new Map<string, number>();
+  for (const r of Object.values(store.closed.rows)) spent.set(r.ticket, (spent.get(r.ticket) ?? 0) + r.usd);
   const unreadable = "T3 Code's store is there but could not be read; nothing was counted";
   const db = openReadOnly(Database, t3File(env)) as Database;
   try {
     if (!readT3Turns(env, [])) throw new Error(unreadable);
     const items = itemsByRun(db), key = `SELECT provider_turn_id AS id, rowid AS row, started_at AS began, completed_at AS ended FROM ${TURNS}`;
-    const count = (page: Key[]): boolean => {
+    const last = db.query(`${key} WHERE provider_turn_id = ?`).get(store.last.id) as Key | null;
+    if (last) store.last.row = last.row;
+    const next = db.query(`${key} WHERE rowid > ? ORDER BY rowid LIMIT ${PAGE}`);
+    let after = last ? last.row : store.last.row - 1, inTime = true;
+    let page = db.query(`${key} WHERE provider_turn_id IN (SELECT value FROM json_each(?))`).all(JSON.stringify(store.late)) as Key[];
+    for (;;) {
+      const more = next.all(after) as Key[];
+      page.push(...more);
+      if (!page.length) break;
+      after = more.at(-1)?.row ?? after;
       const read = readT3Turns(env, page.map((k) => k.id));
       if (!read) throw new Error(unreadable);
       const turns = new Map(read.map((t) => [t.id, t]));
-      for (const k of page) {
-        if (performance.now() > stop) return false;
+      for (const k of page.sort((a, b) => (a.ended ?? "~").localeCompare(b.ended ?? "~") || a.row - b.row)) {
         if (k.row >= store.last.row) store.last = { id: k.id, row: k.row };
+        late.add(k.id);
+        inTime &&= performance.now() <= stop;
+        if (!inTime) continue;
         const t = k.ended ? turns.get(k.id) : undefined, seen = k.ended ?? k.began;
-        late.delete(k.id);
-        if ((seen && seen < first) || (k.ended && !t)) continue;
-        if (!t || t.ended > closeUntil) late.add(k.id);
-        if (!t) continue;
-        const closing = t.ended <= closeUntil;
-        const start = named[t.thread] ?? name(t.title, true) ?? NO_TICKET;
-        named[t.thread] = addTurn(closing ? store.closed : open, t, t3Dollars(t, prices), t.run ? (items.all(t.run) as Item[]) : [], start, name);
-        if (!closing) continue;
-        store.named[t.thread] = named[t.thread];
-        if (t.ended > store.until) store.until = t.ended;
+        if ((seen && seen < first) || (k.ended && !t)) late.delete(k.id);
+        else if (t) {
+          const closing = t.ended <= closeUntil;
+          const start = named[t.thread] ?? name(t.title, true) ?? NO_TICKET;
+          named[t.thread] = addTurn(closing ? store.closed : open, t, t3Dollars(t, prices), t.run ? (items.all(t.run) as Item[]) : [], start, name, spent);
+          if (!closing) continue;
+          late.delete(k.id);
+          store.named[t.thread] = named[t.thread];
+          if (t.ended > store.until) store.until = t.ended;
+        }
       }
-      return true;
-    };
-    const last = db.query(`${key} WHERE provider_turn_id = ?`).get(store.last.id) as Key | null;
-    if (last) store.last.row = last.row;
-    let done = count(db.query(`${key} WHERE provider_turn_id IN (SELECT value FROM json_each(?)) ORDER BY rowid`).all(JSON.stringify(store.late)) as Key[]);
-    let after = last ? last.row : store.last.row - 1;
-    while (done) {
-      const page = db.query(`${key} WHERE rowid > ? ORDER BY rowid LIMIT ${PAGE}`).all(after) as Key[];
-      if (!page.length) break;
-      done = count(page);
-      after = page.at(-1)!.row;
+      if (!inTime || !more.length) break;
+      page = [];
     }
     store.open = open;
     store.late = [...late];
     save(env, store);
-    return { state: done ? "ok" : "filling", until: store.until };
+    return { state: inTime ? "ok" : "filling", until: store.until };
   } finally { db.close(); }
 }
 
-export type TicketUse = { usd: number; tokens: number; unpriced: number; silent: number; hours: number };
+export type TicketUse = { usd: number; tokens: number; unpriced: number; silent: number; hours: number; reached: string | null };
 
-export function readTicketUse(env: Env): { rows: UseRow[]; tickets: Map<string, TicketUse> } | null {
+/** leadOf names the ticket that several tickets finished in one piece count under. */
+export function readTicketUse(env: Env, leadOf: (ticket: string) => string = (t) => t): { rows: UseRow[]; tickets: Map<string, TicketUse> } | null {
   const store = load(env);
   if (!store) return null;
   const rows = [...Object.values(store.closed.rows), ...Object.values(store.open.rows)];
   const tickets = new Map<string, TicketUse>();
   for (const r of rows) {
     if (r.ticket === NO_TICKET) continue;
-    const t = tickets.get(r.ticket) ?? { usd: 0, tokens: 0, unpriced: 0, silent: 0, hours: 0 };
+    const lead = leadOf(r.ticket);
+    const t = tickets.get(lead) ?? { usd: 0, tokens: 0, unpriced: 0, silent: 0, hours: 0, reached: null };
     t.usd += r.usd; t.tokens += r.tokens; t.unpriced += r.unpriced; t.silent += r.silent;
-    tickets.set(r.ticket, t);
+    tickets.set(lead, t);
   }
-  for (const [key, t] of tickets) t.hours = new Set([...(store.closed.blocks[key] ?? []), ...(store.open.blocks[key] ?? [])]).size / (HOUR / BLOCK);
+  const blocks = new Map<string, Set<number>>();
+  for (const sums of [store.closed, store.open]) {
+    for (const [key, list] of Object.entries(sums.blocks)) {
+      const lead = leadOf(key), all = blocks.get(lead) ?? new Set();
+      for (const b of list) all.add(b);
+      blocks.set(lead, all);
+    }
+    for (const [key, at] of Object.entries(sums.reached)) {
+      const t = tickets.get(leadOf(key));
+      if (t && (!t.reached || at < t.reached)) t.reached = at;
+    }
+  }
+  for (const [key, t] of tickets) t.hours = (blocks.get(key)?.size ?? 0) / (HOUR / BLOCK);
   return { rows, tickets };
 }
 
