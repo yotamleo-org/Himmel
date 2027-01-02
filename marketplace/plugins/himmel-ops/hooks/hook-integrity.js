@@ -1475,9 +1475,14 @@ function repairHint(sessionId, hookInput, refuseEnv) {
   }
 }
 
-function closingLine(relPath, hookInput) {
-  if (!hookInput || hookInput.hook_event_name !== 'PreToolUse' || !nonEmptyString(hookInput.tool_name)) return '';
-  return ' If that does not help, end your turn with exactly this line, so that whoever gave you the work sees it: '
+const CONFIRMED_CHANGE = /^(?:disk bytes are |pinned blob is not on )/;
+const PLAIN_NAME = /^[\w./@+-]+$/;
+
+function closingLine(relPath, reason, hookInput) {
+  if (!hookInput || hookInput.hook_event_name !== 'PreToolUse' || !CONFIRMED_CHANGE.test(reason)) return '';
+  if (![relPath, hookInput.tool_name].every((name) => typeof name === 'string' && PLAIN_NAME.test(name))) return '';
+  return ' Try the repair, if one is named, and the same call once more. If it is refused again, end your turn with '
+    + 'exactly this line, so that whoever gave you the work sees it: '
     + `BLOCKED hook-integrity: ${relPath} changed, ${hookInput.tool_name} refused`;
 }
 
@@ -1525,7 +1530,7 @@ function denyIntegrityMismatch(scriptPath, relPath, rawReason, sessionId, hookIn
       `run-hook-with-bash: DENY ${path.basename(scriptPath)} — a file it sources or starts (${relPath}) cannot be vouched for: `
       + `${reason.slice(SOURCED_DENY.length)}. A guard runs every lib it sources, so an unverified lib is an `
       + 'unverified guard. '
-      + `${neverBypassed ? bypassHint : `Legitimate mid-session lib edit: rerun with HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1 set in the LAUNCHING shell. ${BYPASS_SCOPE}${repair()}`}${closingLine(relPath, hookInput)}\n`,
+      + `${neverBypassed ? bypassHint : `Legitimate mid-session lib edit: rerun with HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1 set in the LAUNCHING shell. ${BYPASS_SCOPE}${repair()}`}\n`,
     );
     return;
   }
@@ -1549,7 +1554,7 @@ function denyIntegrityMismatch(scriptPath, relPath, rawReason, sessionId, hookIn
     + `git-committed version pinned at session start (${relPath}). A guard that fails this check cannot `
     + 'be trusted to run tampered, so the tool call it would have evaluated is refused instead. '
     + (reason ? `Re-pin refused: ${reason}. ` : '')
-    + `${bypassHint}${repair()}${closingLine(relPath, hookInput)}\n`,
+    + `${bypassHint}${repair()}${closingLine(relPath, reason, hookInput)}\n`,
   );
 }
 

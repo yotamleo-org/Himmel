@@ -21,6 +21,8 @@ const (
 	unwalkable    = "unwalkable: "
 	missingRecord = "missing-record: "
 	neverBypass   = "never-bypass: "
+	offAnchorTip  = "not the anchor tip"
+	pinOffLine    = "pinned blob is not on the anchor line"
 )
 
 // Identity holds verified bytes and an inode, ctime and size heuristic.
@@ -386,11 +388,20 @@ func IsPinDrift(reason string) bool {
 	return true
 }
 
-func ClosingLine(v Verdict, event, tool string) string {
-	if event != "PreToolUse" || tool == "" || !IsPinDrift(v.Reason) {
+var (
+	confirmedChange = []string{offAnchorTip, pinOffLine}
+	plainName       = regexp.MustCompile(`^[\w./@+-]+$`)
+)
+
+const EveryCall = "every call"
+
+func ClosingLine(v Verdict, refused string) string {
+	reason := strings.TrimPrefix(strings.TrimPrefix(v.Reason, neverBypass), sourcedDeny)
+	if !slices.Contains(confirmedChange, reason) || !plainName.MatchString(v.RelPath) ||
+		refused != EveryCall && !plainName.MatchString(refused) {
 		return ""
 	}
-	return fmt.Sprintf(" If that does not help, end your turn with exactly this line, so that whoever gave you the work sees it: BLOCKED hook-integrity: %s changed, %s refused", v.RelPath, tool)
+	return fmt.Sprintf(" Try the same call once more. If it is refused again, end your turn with exactly this line, so that whoever gave you the work sees it: BLOCKED hook-integrity: %s changed, %s refused", v.RelPath, refused)
 }
 
 func Message(script string, v Verdict) string {

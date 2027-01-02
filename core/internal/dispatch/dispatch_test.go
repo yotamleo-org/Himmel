@@ -598,6 +598,8 @@ func TestSessionIntegrity(t *testing.T) {
 	}
 	if d := f.dispatch(f.opts("claude", "PreToolUse", "secrets.sh"), call("PreToolUse", "s1")); !d.Deny || !strings.Contains(d.Stderr, "earlier integrity failure") {
 		t.Fatalf("the next blocking call must deny with the recorded failure: %+v", d)
+	} else if !strings.Contains(d.Stderr, "BLOCKED hook-integrity: scripts/hooks/allow.sh changed, every call refused") {
+		t.Fatalf("a standing failure must give the closing line: %+v", d)
 	}
 	if _, err := Dispatch(f.opts("claude", "PreToolUse", "allow.sh"), call("PreToolUse", "../escape")); err != nil {
 		t.Fatal(err)

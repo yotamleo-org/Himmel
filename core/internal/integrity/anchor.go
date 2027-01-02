@@ -94,13 +94,15 @@ func (c *Checker) resolveMismatch(r *Record, rel, actual string) Verdict {
 		return deny(rel, err.Error())
 	}
 	if atTip != actual && !c.releaseHasBytes(cur, tip, rel, actual) {
-		return deny(rel, "not the anchor tip")
+		return deny(rel, offAnchorTip)
 	}
 	if _, ok, err := c.inRecorded(cur, "merge-base", "--is-ancestor", cur.Anchor, tip); err != nil || !ok {
 		return deny(rel, "anchor rewind")
 	}
-	if on, err := c.onAnchorLine(cur, tip, rel, pinnedBlob); err != nil || !on {
-		return deny(rel, "pinned blob is not on the anchor line")
+	if on, err := c.onAnchorLine(cur, tip, rel, pinnedBlob); err != nil {
+		return deny(rel, err.Error())
+	} else if !on {
+		return deny(rel, pinOffLine)
 	}
 	next := *cur
 	next.Pins = maps.Clone(cur.Pins)
