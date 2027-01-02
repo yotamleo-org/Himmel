@@ -584,7 +584,6 @@ function probeSettingsKey(item, ctx) {
     const l = layerFor(k, defined);
     return l ? valIn(l, k) : undefined;
   };
-  const data = ((item.probe.key && layerFor(item.probe.key)) || layers[0]).data;
   if (Object.prototype.hasOwnProperty.call(item.probe, 'expect')) {
     const val = getVal(item.probe.key, true);
     const at = (layerFor(item.probe.key, true) || { path: filePath }).path;
@@ -1884,15 +1883,6 @@ function extractPollerToken(line) {
   if (quoted) return quoted[1];
   const bare = line.match(BARE_POLLER_TOKEN_RE);
   return bare ? bare[1] : null;
-}
-
-function pollerLineIsThisCheckout(line, thisCheckoutAnchor) {
-  const token = extractPollerToken(line);
-  if (!token) return false;
-  const sepIdx = token.lastIndexOf('/');
-  if (sepIdx === -1) return true;
-  if (!thisCheckoutAnchor) return false;
-  return normalizeForPollerAnchorMatch(token) === thisCheckoutAnchor;
 }
 
 function posixProcRoot(ctx) {
