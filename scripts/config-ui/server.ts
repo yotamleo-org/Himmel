@@ -24,7 +24,7 @@ import { readFreshness } from "./freshness";
 import { readBank, readDesk, readLegs, readMode, readMonitoring, readPromptCache, readStateHealth } from "./health-sources";
 import { readRagEvalRows } from "./rag-eval";
 import { readQuota } from "./quota-sources";
-import { givenPaths, isProtected, loadFeed, readProjects, saveFeed, summarize } from "./projects";
+import { givenPaths, isProtected, loadFeed, readProjects, saveFeed, summarize, wholeFeed } from "./projects";
 import { appendAudit } from "./audit";
 import { journalStream, resolveJournal, resolveJournals } from "./agui/sse";
 import { procRootOf, readFleet, t3StoreFile, type Fleet } from "./agui/fleet";
@@ -690,7 +690,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
   let ownReportOnly = false;
   const sharedReport = (): { body: string; at: number } | null => {
     const { current, list } = projectsNow(), got = ownReportOnly ? null : loadFeed(env, list, current);
-    return got && { body: got.body, at: Date.parse(got.at) };
+    return got && { body: wholeFeed(got.body), at: Date.parse(got.at) };
   };
   const recent = (at: number): boolean => now() - at < FEED_CACHE_MS && at - now() < FEED_CACHE_MS;
   /** One doctor run per computer at a time: who finds another one running waits and takes its report. */
@@ -782,7 +782,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
     const run = feedStart();
     const last = feedLast;
     if (last) return feedBody(last.body);
-    if (!run) return json({ state: "error", reason: "there is no report yet, and a read-only page starts no check; open the page without --read-only once" }, 502);
+    if (!run) return json({ state: "read-only", reason: "there is no report yet, and a read-only page starts no check; open the page without --read-only once" }, 502);
     let t: ReturnType<typeof setTimeout> | undefined;
     await Promise.race([run.promise, new Promise<void>((r) => { run.waiters.push(r); }), new Promise((r) => { t = setTimeout(r, opts.feedWaitMs ?? FEED_WAIT_MS); })]);
     clearTimeout(t);

@@ -105,13 +105,12 @@ test("a server that starts later shows the saved report at once and starts no ru
 test("a read-only copy starts no doctor run: without a report it says so, with one it shows it, however old", async () => {
   const one = boot({}), port = beside(one, { readOnly: true });
   const none = await timed(port);
-  expect([none.r.status, none.j.reason.includes("read-only"), one.runs()]).toEqual([502, true, 0]);
+  expect([none.r.status, none.j.state, none.j.reason.includes("read-only"), one.runs()]).toEqual([502, "read-only", true, 0]);
   await untilFeed(one.port);
   const later = beside(one, { readOnly: true, now: () => Date.now() + 3_600_000 });
   for (const p of [port, later]) expect((await timed(p)).j.stubRun).toBe(1);
-  await fetch(`http://127.0.0.1:${later}/api/feed?refresh=1`, { headers: H });
-  await sleep(500);
-  expect(one.runs()).toBe(1);
+  const again = await fetch(`http://127.0.0.1:${later}/api/feed?refresh=1`, { headers: H });
+  expect([again.status, (await again.json()).stubRun, one.runs()]).toEqual([200, 1, 1]);
 });
 
 test("14316: twenty asks within fifteen minutes start one report, a refresh starts the next at once", async () => {

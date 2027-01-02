@@ -1073,9 +1073,8 @@ document.addEventListener("keydown", (e) => {
     if (r.status === 401 && token) { const el = $("#stale-link-banner"); el.textContent = `${STALE_LINK}.`; el.hidden = false; }
     if (r.status === 401) { setStatus(token ? `${STALE_LINK}.` : "Not authorised: open the URL printed by `himmelctl ui` (it carries the session token), or log in at /login."); return; }
     if (!r.ok) {
-      let why = "";
-      try { why = (await r.json()).reason || ""; } catch (_) { }
-      setStatus(`Feed failed (${r.status})${why ? ": " + why : ""}. It is not run again for five minutes; reload after that.`);
+      const { state, reason } = await r.json().catch(() => ({ reason: "its answer could not be read" }));
+      setStatus(`Feed failed (${r.status})${reason ? ": " + reason : ""}.${state === "read-only" ? "" : " It is not run again for five minutes; reload after that."}`);
       return;
     }
     feed = await r.json();
