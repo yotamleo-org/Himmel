@@ -1,7 +1,7 @@
 // the feed's probe progress, background loading and stale-while-revalidate, over the real server
 // with the stub reports (stub-himmelctl.js for the feed, stub-recorder.js + stub-cadence.sh for an action).
 import { test, expect, afterEach } from "bun:test";
-import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startServer, type ServerOpts } from "../server";
@@ -107,10 +107,12 @@ test("a read-only copy starts no doctor run: without a report it says so, with o
   const none = await timed(port);
   expect([none.r.status, none.j.state, none.j.reason.includes("read-only"), one.runs()]).toEqual([502, "read-only", true, 0]);
   await untilFeed(one.port);
+  /** A run takes the lock before the server answers, so a missing lock right after the answer means that none began. */
+  const began = () => existsSync(join(one.home, ".himmel/state/config-ui/doctor.lock"));
   const later = beside(one, { readOnly: true, now: () => Date.now() + 3_600_000 });
-  for (const p of [port, later]) expect((await timed(p)).j.stubRun).toBe(1);
+  for (const p of [port, later]) expect([(await timed(p)).j.stubRun, began()]).toEqual([1, false]);
   const again = await fetch(`http://127.0.0.1:${later}/api/feed?refresh=1`, { headers: H });
-  expect([again.status, (await again.json()).stubRun, one.runs()]).toEqual([200, 1, 1]);
+  expect([again.status, (await again.json()).stubRun, began(), one.runs()]).toEqual([200, 1, false, 1]);
 });
 
 test("14316: twenty asks within fifteen minutes start one report, a refresh starts the next at once", async () => {
