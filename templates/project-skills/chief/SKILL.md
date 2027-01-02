@@ -21,7 +21,7 @@ You write for each worker, when you start it, who it is, what it may do and whic
 - One part, one worker, one branch. Parts that do not need each other start together. A part that builds on another waits for it.
 - The first message is all a worker gets. Write in it: who it is and how it works (your role text, or the full path of the one in `roles` and what is different this time), what should be different at the end and why, where to look, what stays as it is, how to show that it works, and what to report.
 - Name the model in every start. Without a name the agent's own default runs, and that can be the most expensive one. Take the model the user asked for, otherwise one that is good enough, and tell the user which.
-- Do not wait in a loop. End your turn; the answer of a worker wakes you. A worker that says it still waits, for a test in a queue for example, is not finished: it goes on by itself, so end your turn again.
+- Do not wait in a loop. End your turn; the answer of a worker wakes you. A worker that says it still waits, for a test in a queue for example, is not finished, and its real report may not wake you: call `t3_thread_wait` on it with `untilDelegatedWorkSettled`, and do what the answer says.
 
 **The normal way: a folder made for this worker.** The user sees it as a thread of its own and can write to it.
 
@@ -38,7 +38,7 @@ Give only the tools the task needs:
 | looks something up | `Read, Grep, Glob, WebSearch, WebFetch` |
 | needs a skill or a tool server | the above and `Skill` or the name of the tool, `mcp__<server>__<tool>` |
 
-With Claude this is a real limit: every other tool is missing. Cursor and Grok are refused the shell, writing, the web and tool servers you did not name. With Codex only the web search and agents of its own are switched off, and only in a project it trusts; with `other` (Gemini too) nothing is. There "change nothing" is a request in your text. So look yourself, with `git status` and `git log`, whether a reader left something behind.
+With Claude this is a real limit: every other tool is missing. Cursor and Grok are refused the shell, writing and the web when you did not name them, and tool servers when they have no `Bash`. With Codex only the web search and agents of its own are switched off, and only in a project it trusts; with `other` (Gemini too) nothing is. There "change nothing" is a request in your text. So look yourself, with `git status` and `git log`, whether a reader left something behind.
 
 **For a short job: a helper of your own** (the Agent tool, or `delegate_task`). It costs no folder, but it has your tools, and the user can read it and not write to it.
 

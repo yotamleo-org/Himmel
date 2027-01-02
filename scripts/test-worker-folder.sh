@@ -26,7 +26,7 @@ make() { ( cd "$P" && bash "$R/scripts/worker-folder.sh" "$@" ) 2> "$T/err"; }
 d="$(make feat/build claude --tools "Read, Edit, Write, Bash")" || fail "no folder for a builder"
 check "the folder of a builder is printed, alone" "$d" "$P/.claude/worktrees/feat+build"
 check "it is on its own branch" "$(git -C "$d" branch --show-current)" feat/build
-check "Claude gets exactly the named tools" "$(grep '^tools:' "$d/.claude/agents/himmel-worker.md")" "tools: Read, Edit, Write, Bash"
+check "Claude gets the named tools, and with a shell the one to wait" "$(grep '^tools:' "$d/.claude/agents/himmel-worker.md")" "tools: Read, Edit, Write, Bash, mcp__t3-code__t3_background_wait"
 check "a plain Claude thread in the folder takes them" "$(jq -r .agent "$d/.claude/settings.local.json")" himmel-worker
 echo two > "$d/a.txt"
 git -C "$d" add -A
@@ -38,6 +38,7 @@ out="$(make read/build claude --tools "Read, Grep, Glob" --read feat/build)" || 
 d="$(sed -n 1p <<< "$out")"
 change="$(sed -n 2p <<< "$out")"
 check "the folder of a reader shows the commit, without a branch" "$(git -C "$d" rev-parse HEAD) $(git -C "$d" branch --show-current)" "$head "
+check "a Claude reader gets exactly the named tools" "$(grep '^tools:' "$d/.claude/agents/himmel-worker.md")" "tools: Read, Grep, Glob"
 check "the second line names the whole difference" "$(grep '^[-+][a-z]' "$change" | tr '\n' ' ')" "-one +two "
 check "the reader's folder is clean" "$(git -C "$d" status --porcelain)" ""
 git -C "$P" worktree remove "$d" 2> "$T/err"
@@ -49,7 +50,7 @@ check "Codex's file stays out of the commits" "$(git -C "$d" status --porcelain)
 d="$(make feat/codex-web codex --tools "Read, WebSearch")" || fail "no folder for Codex with the web"
 check "Codex keeps the web search when it is named" "$(grep '^web_search' "$d/.codex/config.toml")" 'web_search = "live"'
 d="$(make feat/grok grok --tools "Read, Edit, Bash")" || fail "no folder for Grok"
-check "Grok is refused what is not named" "$(jq -c .permissions.deny "$d/.claude/settings.local.json")" '["WebFetch","WebSearch","mcp__*"]'
+check "Grok is refused what is not named" "$(jq -c .permissions.deny "$d/.claude/settings.local.json")" '["WebFetch","WebSearch"]'
 d="$(make read/cursor cursor --tools "Read, Grep, Glob" --read main)" || fail "no folder for Cursor"
 d="$(sed -n 1p <<< "$d")"
 check "a Cursor reader has no shell and cannot write" "$(jq -c .permissions.deny "$d/.claude/settings.local.json")" '["Bash","Edit","WebFetch","WebSearch","Write","mcp__*"]'

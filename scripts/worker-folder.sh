@@ -6,9 +6,11 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 USAGE='Usage: worker-folder.sh <type/short-name> <claude|codex|cursor|grok|other> [--tools "<Tool, Tool>"] [--read <commit>]
 
 Makes a worktree with the branch <type/short-name> and prints its folder.
-  --tools   what the worker may use, with the names Claude Code uses. Claude gets exactly these.
+  --tools   what the worker may use, with the names Claude Code uses. Claude gets exactly these,
+            and with Bash also the tool of T3 Code to wait for a command in the background.
             Codex gets no agents of its own, and web search only when WebSearch is in the list.
-            Cursor and Grok are refused the shell, writing, the web and tool servers that are not in the list.
+            Cursor and Grok are refused the shell, writing and the web when they are not in the list,
+            and tool servers when there is no Bash in it.
             For other agents it changes nothing.
   --read    for a worker that only reads: no branch, the folder shows <commit>, and a second line
             names a file with its whole difference to the main branch'
@@ -68,6 +70,8 @@ change_settings() {
 has() { case ",${tools// /}," in *,"$1"*) return 0 ;; *) return 1 ;; esac; }
 case "$agent" in
   claude)
+    # Without this tool a worker whose test still runs ends its turn, and its real report wakes nobody.
+    ! has Bash || has mcp__t3-code__t3_background_wait || tools="$tools, mcp__t3-code__t3_background_wait"
     own_file .claude/agents/himmel-worker.md <<F
 ---
 name: himmel-worker
@@ -85,7 +89,7 @@ F
     has Edit || has Write || deny+=(Edit Write)
     has WebSearch || deny+=(WebSearch)
     has WebFetch || deny+=(WebFetch)
-    has mcp__ || deny+=('mcp__*')
+    has Bash || has mcp__ || deny+=('mcp__*')
     # shellcheck disable=SC2016
     [ "${#deny[@]}" -eq 0 ] || change_settings '.permissions.deny = ((.permissions.deny // []) + $ARGS.positional | unique)' --args "${deny[@]}"
     ;;

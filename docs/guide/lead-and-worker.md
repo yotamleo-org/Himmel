@@ -35,9 +35,9 @@ How firmly the tools are limited depends on the agent of the worker:
 
 | Worker | What is missing for it | What is only asked of it |
 |---|---|---|
-| Claude | every tool the chief did not name. A reader has no shell and no way to change a file | |
+| Claude | every tool the chief did not name. Only the tool to wait for a running test comes with a shell. A reader has no shell and no way to change a file | |
 | Codex, in a project it trusts | the web search, unless the task needs it, and agents of its own | that a reader changes nothing |
-| Cursor, Grok | the shell, writing, the web and tool servers, each unless the task needs it. The agent still sees the tool and is refused | |
+| Cursor, Grok | the shell, writing and the web, each unless the task needs it, and tool servers for one without a shell. The agent still sees the tool and is refused | |
 | Gemini | nothing | everything |
 | a helper in the chief's own thread | nothing, it has the chief's tools | everything |
 
