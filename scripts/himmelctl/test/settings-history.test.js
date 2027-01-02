@@ -57,9 +57,9 @@ test('an old value comes back where it stood, for a project, for the computer an
   assert.deepEqual([line.path, line.layer, line.to], ['reports.report_day', 'config', 'utc']);
   s.ok(['put-back', line.id, '--yes']);
   assert.match(s.ok(['get', 'reports.report_day']), /layer: default/);
-  for (const model of ['', 'small']) s.ok(['set', 'bridge.whisper.model', model]);
+  for (const field of ['', 'customfield_1']) s.ok(['set', 'jira.sectorField', field]);
   s.ok(['put-back', s.rows()[0].id, '--yes']);
-  assert.deepEqual(short(s.rows())[0], ['bridge.whisper.model', 'config', 'small', '']);
+  assert.deepEqual(short(s.rows())[0], ['jira.sectorField', 'config', 'customfield_1', '']);
   assert.equal(s.ctl(['put-back', '0123456789ab']).status, 2);
 });
 
