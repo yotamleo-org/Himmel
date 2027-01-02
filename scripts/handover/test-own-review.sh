@@ -31,14 +31,16 @@ noted() { jq -r '[.branch, .head, .model, .status, .responding_model, .writer_mo
 say() {
   python3 - "$tmp/t3/userdata/statev2.sqlite" "$@" <<'PY'
 import json, sqlite3, sys
-store, thread, model, text = sys.argv[1:]
+store, thread, model, text, *working = sys.argv[1:]
 c = sqlite3.connect(store)
 c.executescript("""CREATE TABLE IF NOT EXISTS orchestration_v2_projection_threads (thread_id TEXT, payload_json TEXT);
-CREATE TABLE IF NOT EXISTS orchestration_v2_projection_messages (thread_id TEXT, role TEXT, streaming INTEGER, created_at TEXT, payload_json TEXT);""")
+CREATE TABLE IF NOT EXISTS orchestration_v2_projection_runs (run_id TEXT, thread_id TEXT, ordinal INTEGER, completed_at TEXT);
+CREATE TABLE IF NOT EXISTS orchestration_v2_projection_messages (thread_id TEXT, run_id TEXT, role TEXT, streaming INTEGER, created_at TEXT, payload_json TEXT);""")
 c.execute("DELETE FROM orchestration_v2_projection_threads WHERE thread_id = ?", (thread,))
 c.execute("INSERT INTO orchestration_v2_projection_threads VALUES (?, ?)", (thread, json.dumps({"modelSelection": {"model": model}})))
 n = c.execute("SELECT count(*) FROM orchestration_v2_projection_messages").fetchone()[0]
-c.execute("INSERT INTO orchestration_v2_projection_messages VALUES (?, 'assistant', 0, ?, ?)", (thread, "%05d" % n, json.dumps({"text": text})))
+c.execute("INSERT INTO orchestration_v2_projection_runs VALUES (?, ?, ?, ?)", (f"run{n}", thread, n, None if working else "then"))
+c.execute("INSERT INTO orchestration_v2_projection_messages VALUES (?, ?, 'assistant', 0, ?, ?)", (thread, f"run{n}", "%05d" % n, json.dumps({"text": text})))
 c.commit()
 PY
 }
@@ -70,8 +72,11 @@ has "and the request" "$(cat "$task")" "Say two in a.txt."
 say t1 gpt-other "none
 $head"
 has "another model's answer does not count" "$(own answer "$number" t1 claude-a-1)" "runs on gpt-other"
+say t1 gpt-9-y "I read the change now." working
+has "a reviewer that is still working is not judged by its notes" "$(own answer "$number" t1 claude-a-1)" "rc 4"
 say t1 gpt-9-y "I found nothing worth a remark."
 has "an answer outside the form is asked for once more" "$(own answer "$number" t1 claude-a-1)" "rc 3"
+has "the same answer is not counted twice" "$(own answer "$number" t1 claude-a-1)" "rc 4"
 say t1 gpt-9-y "All fine, none.
 $head"
 has "the second time it is no review" "$(own answer "$number" t1 claude-a-1)" "so this is no review

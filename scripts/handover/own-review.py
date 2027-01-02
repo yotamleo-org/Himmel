@@ -7,7 +7,8 @@ Usage: own-review.py check <file> [<model>]                            the model
        own-review.py models                                            order (read from stdin), measured models, those T3 Code offers, one JSON line
 
 Only the text and the model of the file are used. It is never changed or copied.
-Exit: 0 the reviewer answered none, and it is noted; 1 findings; 2 no review, the reason is printed; 3 unreadable, ask once more.
+Exit: 0 the reviewer answered none, and it is noted; 1 findings; 2 no review, the reason is printed; 3 unreadable, ask once more;
+      4 the reviewer is still working.
 """
 import json
 import os
@@ -109,7 +110,7 @@ def start(branch, commit, request):
     room = common() / "himmel-review" / number
     room.mkdir(parents=True)
     git("worktree", "add", "-q", "--detach", str(room / "tree"), commit)
-    (room / "state.json").write_text(json.dumps({"branch": branch, "commit": commit, "model": model, "role": config("himmel.reviewerFor") or "reader", "asked": 1}))
+    (room / "state.json").write_text(json.dumps({"branch": branch, "commit": commit, "model": model, "role": config("himmel.reviewerFor") or "reader"}))
     (room / "task.md").write_text(f"""{text}
 
 ---
@@ -132,12 +133,15 @@ def answer_of(thread):
         stop("T3 Code's record is not on this computer, so the answer cannot be read")
     db = sqlite3.connect(f"{store.as_uri()}?mode=ro", uri=True, timeout=20)
     row = db.execute("SELECT json_extract(payload_json, '$.modelSelection.model') FROM orchestration_v2_projection_threads WHERE thread_id = ?", (thread,)).fetchone()
-    said = db.execute("SELECT json_extract(payload_json, '$.text') FROM orchestration_v2_projection_messages"
-                      " WHERE thread_id = ? AND role = 'assistant' AND streaming = 0 ORDER BY created_at DESC LIMIT 1", (thread,)).fetchone()
+    run = db.execute("SELECT run_id, completed_at FROM orchestration_v2_projection_runs WHERE thread_id = ? ORDER BY ordinal DESC LIMIT 1", (thread,)).fetchone()
+    said = run and db.execute("SELECT json_extract(payload_json, '$.text') FROM orchestration_v2_projection_messages WHERE thread_id = ? AND run_id = ?"
+                              " AND role = 'assistant' AND streaming = 0 ORDER BY created_at DESC LIMIT 1", (thread, run[0])).fetchone()
     db.close()
     if not row:
         stop(f"T3 Code has no thread {thread}")
-    return row[0], (said and said[0]) or ""
+    if not run or not run[1]:
+        stop("the reviewer is still working, ask again when it has answered", 4)
+    return row[0], run[0], (said and said[0]) or ""
 
 
 def findings(text, commit):
@@ -156,13 +160,15 @@ def answer(number, thread, writer):
         stop(f"there is no open review {number}")
     state = json.loads((room / "state.json").read_text())
     tree, commit = room / "tree", state["commit"]
-    model, text = answer_of(thread)
+    model, run, text = answer_of(thread)
     if model != state["model"]:
         stop(f"that thread runs on {model}, not on {state['model']}")
+    if run == state.get("run"):
+        stop("there is no new answer yet since the last one that could not be read", 4)
     touched = not tree.is_dir() or git("rev-parse", "HEAD", cwd=tree) != commit or git("status", "--porcelain", "--ignored", cwd=tree)
     found = None if touched else findings(text, commit)
-    if not touched and found is None and state["asked"] == 1:
-        (room / "state.json").write_text(json.dumps(dict(state, asked=2)))
+    if not touched and found is None and "run" not in state:
+        (room / "state.json").write_text(json.dumps(dict(state, run=run)))
         stop(f"the answer cannot be read. Ask the same agent once more: only lines `<file>:<line>: <what goes wrong>` or `none`, and as last line {commit}", 3)
     git("worktree", "remove", "--force", str(tree), ok=(0, 128))
     shutil.rmtree(room)
