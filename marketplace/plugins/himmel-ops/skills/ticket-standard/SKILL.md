@@ -69,7 +69,7 @@ counts as a key, prior-art keys included; `Edges: none` is the escape for a fals
 
 A **Plan**, **DoD** or **Proof** section that names a test machine and holds a Claude
 sign-in command, or "sign in" or "log in", gets a warning that quotes the sentence: a model
-on a test machine runs through OpenRouter (`scripts/claude-openrouter`). It never refuses a
+on a test machine runs through OpenRouter (`scripts/vm/launch-guest.sh`). It never refuses a
 ticket. The rule reads words, so it also warns on a sentence that rules a sign-in out. The
 firm limit belongs to a check of the machine itself, which this rule is not.
 
