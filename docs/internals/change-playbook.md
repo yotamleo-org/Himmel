@@ -8,7 +8,7 @@ need nothing. No program checks that you did.
 
 Before the reviews, run `bash scripts/ci/before-reviews.sh --title-file <file> --body-file <file>` with
 `HIMMEL_REPO` set to your main checkout. It writes all generated pages and lists again, in a commit of its own, and says
-in under a minute what is missing in the title and the text, the before and after too. Add `--recording <folder>` when
+in about a minute what is missing in the title and the text, the before and after too. Add `--recording <folder>` when
 `before-after run` has recorded this version. A new commit by this command makes an older recording too old, so run it
 once before you record.
 
