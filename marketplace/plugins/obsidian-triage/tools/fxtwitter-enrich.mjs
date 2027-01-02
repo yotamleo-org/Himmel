@@ -50,6 +50,7 @@ import { listClipFiles } from "./lib/clip-lookup.mjs";
 import { fmScalar, frontmatterBounds } from "./lib/frontmatter.mjs";
 import { replaceIfUnchanged, trackClipWrite, undoClipWrite } from "./lib/clip-queue.mjs";
 import { loadSources, noteOff } from "./lib/clip-settings.mjs";
+import { readPostViaXApi, xApiLimit } from "./lib/x-api.mjs";
 
 const TODAY = new Date().toISOString().slice(0, 10);
 const RATE_LIMIT_MS = 1000;
@@ -269,6 +270,10 @@ function isXSource(sourceVal) {
  * Canonicalisation: strip mobile./www.,
  * map twitter.com → x.com, drop query/fragment, keep just /user/status/id.
  */
+function fxtOff(vault, fm) {
+  return noteOff(vault, fm) || (xApiLimit() === null ? null : "posts are read through X's own interface, and this step has none");
+}
+
 function canonicalXUrl(sourceVal) {
   const s = sourceVal.trim().replace(/^"|"$/g, "");
   const m = s.match(/^https?:\/\/(?:www\.|mobile\.)?(?:x|twitter)\.com(\/[^/]+\/status\/\d+)/);
@@ -789,7 +794,7 @@ async function followOne(clipPath, vault, apply, opts) {
   const canon = canonicalXUrl(fm.harvest_url_canonical || fm.source) || canonicalXUrl(fm.source);
   if (!canon) return { kind: "skip", chars: 0, message: `${rel} -- no canonical X url` };
   const wantLinks = !!opts.links;
-  const off = noteOff(vault, fm);
+  const off = fxtOff(vault, fm);
   if (off) return { kind: "skip", chars: 0, message: `${rel} -- left alone: ${off}` };
   const haveParents = IN_REPLY_SECTION_RE.test(body);
   const haveLinks = LINKED_SECTION_RE.test(body);
@@ -1349,6 +1354,8 @@ async function enrichClip(clipPath, vault, dryRun, opts) {
   if (opts.reflag) {
     const src = fm.source || "";
     if (!isXSource(src)) return { glyph: "o", message: `${rel} -- skipped (reflag: not x/twitter source)` };
+    const other = fxtOff(vault, fm);
+    if (other) return { glyph: "o", message: `${rel} -- skipped (left alone): ${other}` };
     if (!alreadyEnriched(fmRaw)) return { glyph: "o", message: `${rel} -- skipped (reflag: not enriched — normal enrich handles it)` };
     if (THREAD_SECTION_RE.test(body)) return { glyph: "o", message: `${rel} -- skipped (reflag: thread already captured under ## Thread)` };
     if (/^needs_thread:\s*true\s*$/m.test(fmRaw)) return { glyph: "o", message: `${rel} -- skipped (reflag: needs_thread already set)` };
@@ -1395,17 +1402,19 @@ async function enrichClip(clipPath, vault, dryRun, opts) {
   const fxtUrl = fxtUrlFor(canon);
   if (!fxtUrl) return { glyph: "x", message: `${rel} -- failed (build fxt url): ${canon}` };
 
+  const limit = xApiLimit();
+
   if (dryRun) {
     const what = quoteBackfill ? "would re-enrich (quote-only)" : "would enrich";
     const bad = await dryRunYamlCheck(rel, fmRaw, DRY_RUN_MARKERS);
-    return bad || { glyph: "v", message: `${rel} -- ${what} via ${fxtUrl} [dry-run; ${DRY_RUN_LIMIT}]` };
+    return bad || { glyph: "v", message: `${rel} -- ${what} via ${limit === null ? fxtUrl : "X's interface"} [dry-run; ${DRY_RUN_LIMIT}]` };
   }
 
   if (!opts.skipRateLimit) await sleep(RATE_LIMIT_MS);
 
-  const fxt = await fetchFxt(fxtUrl);
+  const fxt = limit === null ? await fetchFxt(fxtUrl) : await readPostViaXApi(canon, vault, limit);
   if (!fxt.ok) {
-    return { glyph: "~", message: `${rel} -- partial (fxt fetch): ${fxt.error}` };
+    return { glyph: "~", message: `${rel} -- partial (${limit === null ? "fxt fetch" : "not read"}): ${fxt.error}` };
   }
 
   const tweet = fxt.tweet;
@@ -1450,7 +1459,7 @@ async function enrichClip(clipPath, vault, dryRun, opts) {
     if (!tweetText && tweet.media?.all?.length) {
       const mediaMarkers = {
         enriched_at: TODAY,
-        enrichment_source: "fxtwitter",
+        enrichment_source: limit === null ? "fxtwitter" : "x-api",
         enrichment_status: "partial",
         last_error: "media_only",
         tweet_is_note: isNote,
@@ -1470,11 +1479,14 @@ async function enrichClip(clipPath, vault, dryRun, opts) {
     }
   }
 
-  const thread = await captureThread(tweet, canon, rel, { ...opts, follow });
+  if (bodyFill.author && !tweet.author?.screen_name) delete bodyFill.author;
+
+  const thread = limit === null ? await captureThread(tweet, canon, rel, { ...opts, follow })
+    : { section: null, needsThread: detectThreadSignal(tweet.text, tweet.replies ?? 0) };
   const needsThread = thread.needsThread;
   if (thread.section) didBodyFill = true;
 
-  const context = await followChain(tweet, canon, follow, { thread: thread.thread, parents: !IN_REPLY_SECTION_RE.test(body), links: !LINKED_SECTION_RE.test(body) });
+  const context = limit !== null ? { sections: [], markers: {} } : await followChain(tweet, canon, follow, { thread: thread.thread, parents: !IN_REPLY_SECTION_RE.test(body), links: !LINKED_SECTION_RE.test(body) });
   if (context.sections.length) {
     section = [section, ...context.sections].filter(Boolean).join("\n\n");
     didBodyFill = true;
@@ -1483,7 +1495,7 @@ async function enrichClip(clipPath, vault, dryRun, opts) {
   const markers = {
     ...context.markers,
     enriched_at: TODAY,
-    enrichment_source: "fxtwitter",
+    enrichment_source: limit === null ? "fxtwitter" : "x-api",
     enrichment_status: needsThread ? "partial" : "ok",
     tweet_stats: stats,
     tweet_is_note: isNote,
@@ -1624,7 +1636,7 @@ async function rethreadOne(clipPath, vault, apply, opts) {
   if (!present || !isXSource(fm.source || "")) return { kind: "skip", chars: 0, message: `${rel} -- not an X clip` };
   const canon = canonicalXUrl(fm.harvest_url_canonical || fm.source) || canonicalXUrl(fm.source);
   if (!canon) return { kind: "skip", chars: 0, message: `${rel} -- no canonical X url` };
-  const off = noteOff(vault, fm);
+  const off = fxtOff(vault, fm);
   if (off) return { kind: "skip", chars: 0, message: `${rel} -- left alone: ${off}` };
 
   const res = await fetchThreadAny(canon, rel, opts);
@@ -1740,7 +1752,7 @@ async function recoverOne(clipPath, vault, opts) {
   const { fm, fmRaw, body, present } = parseFrontmatter(text);
   const marker = present && isXSource(fm.source || "") ? body.match(LEGACY_ARTICLE_RE) : null;
   if (!marker) return { glyph: "o", message: `${rel} -- skipped (recover: no pre-fix article section)` };
-  const off = noteOff(vault, fm);
+  const off = fxtOff(vault, fm);
   if (off) return { glyph: "o", message: `${rel} -- skipped (left alone): ${off}` };
   const canon = canonicalXUrl(fm.harvest_url_canonical || fm.source) || canonicalXUrl(fm.source);
   const fxtUrl = canon && fxtUrlFor(canon);
