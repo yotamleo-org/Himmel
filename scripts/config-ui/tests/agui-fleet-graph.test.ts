@@ -83,6 +83,7 @@ test("a forked session does not count the calls it copied from its parent, and t
   const on = { autocompact: "", model: "opus" };
   expect(usageOf([copy, own], on)).toMatchObject({ calls: 1, input: 2, output: 40, cacheRead: 50000, cacheCreate: 998, fill: 5.1 });
   expect(usageOf([own, copy], on)).toMatchObject({ calls: 1, resident: 50000 });
+  expect(usageOf([copy], on)).toMatchObject({ calls: 0, cacheRead: 0, resident: 50000, fill: 5 });
 });
 
 test("the ceiling: the model's real window (1m for [1m], Fable, the aliases and Claude 5 or later, 200k for an older model), never --autocompact", () => {

@@ -103,10 +103,11 @@ function tallyAdd(t: Tally, seen: Set<string>, line: string): void {
   }
   if (r.isSidechain !== true) t.resident = count(u.input_tokens) + count(u.cache_read_input_tokens) + count(u.cache_creation_input_tokens);
 }
+const measured = (t: Tally) => t.calls > 0 || t.resident !== null;
 function tallyOf(lines: string[]): Tally | null {
   const t = emptyTally(), seen = new Set<string>();
   for (const line of lines) tallyAdd(t, seen, line);
-  return t.calls ? t : null;
+  return measured(t) ? t : null;
 }
 
 export type TailState = { ino: number; offset: number; partial: Buffer[]; queue?: Promise<void> };
@@ -1253,7 +1254,7 @@ async function foldOnce(journal: string, seam: TailSeam, limit: number, replayLi
     f.view = initialView();
     Object.assign(f.ids, journalIds(), { usage: new Set<string>() });
   } else view = ownCopy(f.view);
-  return { view, tally: f.tally.calls ? { ...f.tally } : null, rounds: [...f.rounds] };
+  return { view, tally: measured(f.tally) ? { ...f.tally } : null, rounds: [...f.rounds] };
 }
 export const resetFolds = (): void => { folds.clear(); logTails.clear(); };
 
