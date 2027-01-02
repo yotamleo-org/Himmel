@@ -15,8 +15,8 @@ trap 'rm -rf "$TMP"' EXIT
 REAL_NODE=$(command -v node)
 # shellcheck source=fixtures/keyring-stub.sh
 . "$SRC/lib/fixtures/keyring-stub.sh"
-export HIMMEL_CONFIG_DIR="$TMP/conf" HIMMEL_LUNA_CONFIG_PATH="$TMP/conf/config.json" REAL_NODE NODE_LOG="$TMP/node.log" VAULT="$TMP/vault.json"
-REPO="$TMP/repo"; mkdir -p "$REPO" "$HIMMEL_CONFIG_DIR" "$TMP/tree/scripts/himmelctl"; git -C "$REPO" init --quiet
+export HOME="$TMP/home" HIMMEL_POLICY_FOLLOWS_HOME=1 HIMMEL_CONFIG_DIR="$TMP/conf" REAL_NODE NODE_LOG="$TMP/node.log" VAULT="$TMP/vault.json"
+REPO="$TMP/repo"; CONFIG="$HOME/.himmel/config.json"; mkdir -p "$REPO" "$HIMMEL_CONFIG_DIR" "${CONFIG%/*}" "$TMP/tree/scripts/himmelctl"; git -C "$REPO" init --quiet
 cp -R "$SRC/lib" "$TMP/tree/scripts/lib"
 cp -R "$SRC/himmelctl/lib" "$TMP/tree/scripts/himmelctl/lib"
 cp -R "$SRC/himmelctl/test/fixtures/operator-proc-clean" "$TMP/operator"
@@ -24,7 +24,7 @@ cp -R "$TMP/operator" "$TMP/agent"
 printf '{"CLAUDECODE":"1"}\n' >"$TMP/agent/environ.json"
 printf "gitdir: none\n" >"$TMP/tree/.git"
 export HIMMELCTL_OPERATOR_PROC="$TMP/operator"
-sed "s#^_hs_node_path=.*#_hs_node_path='$TMP/trusted'#" "$SRC/lib/himmel-secrets-helpers.sh" >"$TMP/tree/scripts/lib/himmel-secrets-helpers.sh"
+sed -e "s#^_hs_node_path=.*#_hs_node_path='$TMP/trusted'#" -e "s#^_hs_safe_path=#&$KBIN:#" "$SRC/lib/himmel-secrets-helpers.sh" >"$TMP/tree/scripts/lib/himmel-secrets-helpers.sh"
 STORES="$TMP/tree/scripts/lib/key-stores"
 mkdir "$TMP/trusted" "$TMP/own"
 cat >"$TMP/trusted/node" <<STUB
@@ -43,6 +43,11 @@ case "\$*" in *run.mjs*) exec cat >>"$TMP/own/took" ;; esac
 shift
 exec "\$@"
 STUB
+cat >"$TMP/own/secret-tool" <<STUB
+#!/usr/bin/env bash
+case "\$*" in lookup*HIMMEL_VAULT_TOKEN*) echo tok-good >>"$TMP/own/took" ;; esac
+exec "$KBIN/secret-tool" "\$@"
+STUB
 cat >"$TMP/show.sh" <<'SH'
 echo "[${HIMMEL_VAULT_TOKEN-none}]"
 SH
@@ -50,7 +55,7 @@ cat >"$TMP/list.js" <<'JS'
 console.log(JSON.parse(require('fs').readFileSync(process.env.VAULT, 'utf8')).map((i) => `${i.name}=${i.value}`).sort().join('|'));
 JS
 printf '#!/bin/sh\necho Linux\n' >"$KBIN/uname"
-chmod +x "$TMP/trusted/node" "$TMP/own/node" "$TMP/own/timeout" "$KBIN/uname"
+chmod +x "$TMP/trusted/node" "$TMP/own/node" "$TMP/own/timeout" "$TMP/own/secret-tool" "$KBIN/uname"
 
 package() {
     mkdir -p "$STORES/$1/node_modules/$2"
@@ -111,10 +116,10 @@ hs() { (cd "$REPO" && env -u CLAUDECODE "$TMP/tree/scripts/lib/himmel-secrets" "
 put() { printf '%s' "$2" | hs put --stdin "$1"; }
 val() { hs get --no-dotenv "$1" | sed -n "s/^$1=//p"; }
 vault() { "$REAL_NODE" "$TMP/list.js"; }
-choose() { printf '{"version":1,"keys":{"store":"%s","organization":"org-1","region":"eu","vault":"Private"}}\n' "$1" >"$HIMMEL_LUNA_CONFIG_PATH"; }
+choose() { printf '{"version":1,"keys":{"store":"%s","organization":"org-1","region":"eu","vault":"Private"}}\n' "$1" >"$CONFIG"; }
 
 for s in 1password bitwarden; do
-    rm -f "$HIMMEL_LUNA_CONFIG_PATH"; kreset; : >"$NODE_LOG"
+    rm -f "$CONFIG"; kreset; : >"$NODE_LOG"
     printf '[{"name":"TEST_HV_B","value":"b-vault"},{"name":"TEST_HV_C","value":"c-vault"},{"name":"HIMMEL_UI_LOGIN","value":"login-vault"}]' >"$VAULT"
     start=$(vault)
     put TEST_HV_A a-1 >/dev/null; put TEST_HV_C c-here >/dev/null; put HIMMEL_UI_LOGIN login-here >/dev/null
@@ -164,8 +169,9 @@ for s in 1password bitwarden; do
     assert_eq "$s: connect takes no other value without a yes, and names the key" "rc=2|b-vault|1" "${got##*$'\n'}|$(val TEST_HV_B)|$(grep -c 'another value.* TEST_HV_B' <<<"$got")"
     got=$(HIMMELCTL_OPERATOR_PROC="$TMP/agent" hs sync; echo "rc=$?")
     assert_eq "$s: an agent cannot take the vault's keys" "rc=2|b-vault" "${got##*$'\n'}|$(val TEST_HV_B)"
-    PATH="$TMP/own:$PATH" hs sync >/dev/null
-    assert_eq "$s: a node or timeout of somebody's own never gets the token" "0" "$(cat "$TMP/own/took" /dev/null 2>/dev/null | grep -c tok-good)"
+    printf '{"version":1,"keys":{"store":"nowhere"}}\n' >"$TMP/other.json"
+    HIMMEL_LUNA_CONFIG_PATH="$TMP/other.json" PATH="$TMP/own:$PATH" hs sync >/dev/null
+    assert_eq "$s: a node, timeout or keyring command of somebody's own never gets the token" "0" "$(cat "$TMP/own/took" /dev/null 2>/dev/null | grep -c tok-good)"
     assert_eq "$s: sync takes the vault's change and deletes nothing here" "b-new|c-vault" "$(val TEST_HV_B)|$(val TEST_HV_C)"
 
     got=$(hs get HIMMEL_VAULT_TOKEN; hs verify HIMMEL_VAULT_TOKEN; hs exec --keys HIMMEL_VAULT_TOKEN -- sh "$TMP/show.sh")
