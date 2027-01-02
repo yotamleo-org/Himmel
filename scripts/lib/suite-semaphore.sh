@@ -365,7 +365,7 @@ _suite_sem_heavy_slots() {
     local v="${HIMMEL_HEAVY_LINT_SLOTS:-}" cfg
     cfg="${HIMMEL_CONFIG_JSON:-${HOME:-}/.himmel/config.json}"
     if [ -z "$v" ] && [ -r "$cfg" ] && command -v jq >/dev/null 2>&1; then
-        v=$(jq -r '.policy.HIMMEL_HEAVY_LINT_SLOTS // empty' "$cfg" 2>/dev/null) || v=''
+        v=$(HOME=/dev/null jq -r '.policy.HIMMEL_HEAVY_LINT_SLOTS // empty' "$cfg" 2>/dev/null) || v=''
     fi
     _suite_sem_uint "$v" 2
 }

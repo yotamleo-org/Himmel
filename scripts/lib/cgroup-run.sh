@@ -111,7 +111,7 @@ cr_row() {
   host="$(hostname 2>/dev/null || echo unknown)"
   ts="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
   local row
-  row="$(jq -nc --arg ts "$ts" --arg host "$host" --arg unit "$CR_UNIT" --arg cause "$cause" --arg bound "$bound" --arg reason "$reason" --arg peak "$peak" --arg swap "$swap" --arg stall "$stall" --arg ticket "$(cr_ticket)" \
+  row="$(HOME=/dev/null jq -nc --arg ts "$ts" --arg host "$host" --arg unit "$CR_UNIT" --arg cause "$cause" --arg bound "$bound" --arg reason "$reason" --arg peak "$peak" --arg swap "$swap" --arg stall "$stall" --arg ticket "$(cr_ticket)" \
     '{v: 1, ts: $ts, host: $host, source: "result", kind: "cgroup-event", unit: $unit, class: "suite", cause: $cause, bound: ($bound == "true")}
      + (if $ticket != "" then {ticket: $ticket} else {} end)
      + (if $peak != "" then {peak_bytes: ($peak | tonumber)} else {} end)
@@ -217,7 +217,7 @@ cr_run() {
   tmo="$(command -v timeout)" || reason="no timeout"
   sc="$(command -v systemctl)" || sc=""
   if [ -z "$reason" ]; then
-    vals="$(jq -r '.class_values.suite | [.MemoryHigh, .MemoryMax, .MemorySwapMax, .OOMPolicy, .TimeoutStopSec_us, .oom_score_adj] | map(tostring) | join(" ")' "$CR_VALUES" 2>/dev/null)" || vals=""
+    vals="$(HOME=/dev/null jq -r '.class_values.suite | [.MemoryHigh, .MemoryMax, .MemorySwapMax, .OOMPolicy, .TimeoutStopSec_us, .oom_score_adj] | map(tostring) | join(" ")' "$CR_VALUES" 2>/dev/null)" || vals=""
     read -r mh mx ms oom tso adj <<< "$vals"
     case "$mh$mx$ms$tso$adj" in ''|*[!0-9]*) reason="no readable suite values" ;; esac
     case "$oom" in continue|stop|kill) ;; *) reason="no readable suite values" ;; esac
