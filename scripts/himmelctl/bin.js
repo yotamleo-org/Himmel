@@ -5729,6 +5729,14 @@ function cmdConfigSetAny(keys, text, args) {
   const refused = refuseConfWrite('set', keys, args);
   if (refused) return refused;
   if (PLAIN_KEYS.has(dotted)) return cmdConfigSetPlain(dotted, text, args);
+  if (dotted === 'initiative') {
+    const strange = text === INITIATIVE_OFF ? [] : text.split(',').filter((step) => !INITIATIVE_WORKERS.includes(step));
+    if (strange.length) {
+      console.error(`himmelctl: config set: HIMMEL_INITIATIVE takes '${INITIATIVE_OFF}' or steps with commas between them (got '${text}'; known: ${INITIATIVE_WORKERS.join(', ')})`);
+      return 2;
+    }
+    return writeConfigVar('HIMMEL_INITIATIVE', text, args, confTargets('HIMMEL_INITIATIVE', args)) ? 0 : 1;
+  }
   if (isBehaviourPath(keys)) {
     if (args.json) {
       console.error(`himmelctl: config set: --json does not apply to ${dotted}`);
