@@ -200,6 +200,12 @@ printf 'x\n' > "$READY_REPO/scripts/ci/x.sh"
 rgit add -A && rgit commit -qm seed
 printf 'c\n' > "$READY_REPO/docs/c.md"
 rgit add -A && rgit commit -qm base
+number_far_from_both_ends() { case "$(rgit rev-parse HEAD)" in [4-9ab]*) return 0 ;; *) return 1 ;; esac; }
+basen=0
+until number_far_from_both_ends; do
+    basen=$((basen + 1))
+    rgit commit -q --amend -m "base $basen"
+done
 JUDGED=$(rgit rev-parse HEAD)
 rgit update-ref refs/remotes/origin/main "$JUDGED^"
 ready_pass_origin "$READY_REPO" "$JUDGED^"
