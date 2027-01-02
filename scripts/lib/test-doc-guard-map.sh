@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# selector: tree-scan
 # Unit test for scripts/lib/doc-guard-map.sh (dgm_rows). Exit 0 if all pass.
 set -uo pipefail
 LIB="$(cd "$(dirname "$0")" && pwd)/doc-guard-map.sh"
@@ -26,4 +27,17 @@ chk "block+modify yields nothing" "" "$(dgm_rows "$MAP" block modify)"
 chk "comments and blank/whitespace lines skipped" "1" "$(dgm_rows "$MAP" block add | wc -l | tr -d ' ')"
 
 rm -f "$MAP"
+
+ROOT="$(cd "$(dirname "$LIB")/../.." && pwd)"
+files="$(git -C "$ROOT" ls-files)"
+dead=''
+rows=0
+while IFS=$'\t' read -r re doc; do
+    rows=$((rows + 1))
+    [ -f "$ROOT/$doc" ] || dead="$dead $doc"
+    grep -qE "$re" <<< "$files" || dead="$dead $re"
+done < <(dgm_rows "$ROOT/scripts/hooks/doc-guard-map.tsv" advise)
+chk "every advise row of the real map names a page and a program that exist" "" "$dead"
+chk "the real map has advise rows" "yes" "$([ "$rows" -gt 0 ] && echo yes)"
+
 if [ "$_fail" -eq 0 ]; then echo "OK"; exit 0; else echo "FAIL: $_fail"; exit 1; fi
