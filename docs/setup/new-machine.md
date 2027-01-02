@@ -257,13 +257,13 @@ already has a `.pre-commit-config.yaml`:
   without any config file.
 
 `himmelctl status` reports `pre-commit-hooks` as red when the installed hooks are
-framework stubs with no config to run. Ticket discipline itself is default-on.
+framework stubs with no config to run.
 
 Two things to know once they are placed:
 
-- **Ticket discipline is on by default.** The commit-msg gate enforces
-  conventional-commit *shape* always, and a ticket reference unless you opt
-  out. The pattern comes from `TICKET_ID_PATTERN` if set, else
+- **Ticket discipline starts with your ticket system.** The commit-msg gate
+  enforces conventional-commit *shape* always, and a ticket reference once you
+  chose a tracker, a Jira key or an own pattern. The pattern comes from `TICKET_ID_PATTERN` if set, else
   `JIRA_PROJECT_KEY` (`PROJECT-123`), else himmel's own `#N` enumeration
   (`#123`). That enumeration *is* the ticket system for a repo without Jira,
   not a relaxed fallback, and `/handover new-epic` / `/handover new-task`
@@ -1459,28 +1459,17 @@ Hooks: `gitleaks` (secrets scan) + standard hooks. Luna-specific rules live in `
 
 > Vault not at `~/Documents/luna`, or want to route a repo's session notes to a different vault? Point the end-session-wiki capture at it; see [Choosing the target vault](../luna/end-session-wiki.md#choosing-the-target-vault) (and §7 below).
 
-### 5a. Optional — Obsidian Web Clipper templates
+### 5a. Optional — Obsidian Web Clipper
 
-If you'll be clipping web pages into Luna (X posts, articles, Reddit threads, newsletters, YouTube videos), install the Obsidian Web Clipper Chrome extension + drop in the 6 pre-built JSON templates that ship with Luna. **Skip if you only want to use Luna for native notes.**
+To save web pages into your vault, use Obsidian's own browser extension. **Skip if you only want to use Luna for native notes.**
 
-```bash
-# Templates ship in the Luna repo:
-ls ~/Documents/luna/_Templates/Web-Clipper/import/
-# 01-General-Article.json, 02-Research-Article.json, 03-Tweet.json,
-# 04-Reddit-Thread.json, 05-Newsletter.json, 06-YouTube-Video.json,
-# README.md
-```
+1. Install [Obsidian Web Clipper](https://obsidian.md/clipper) in your browser.
+2. Open its settings and choose the **Default** template.
+3. Set the note location to `Clippings`.
+4. Keep the property `source` and add two more: `type` with the value `article`, and `date_clipped` with the value `{{date}}`.
+5. Clip a page and check that the note lands in `Clippings/` and its header holds all three.
 
-Install:
-
-1. Install [Obsidian Web Clipper](https://obsidian.md/clipper) from the Chrome Web Store.
-2. Extension icon → **Settings** (gear) → scroll to **Templates**.
-3. **Drag and drop** all 6 `.json` files from `~/Documents/luna/_Templates/Web-Clipper/import/` onto the Templates list. Six templates appear: names, triggers, properties, body all wired up.
-4. Mark **General Article** as Default template (it has no triggers → fires when no other template matches).
-5. Confirm `path: "Clippings"` matches Luna's `Clippings/` folder (or change in extension settings).
-6. Smoke-test: clip any `x.com/...` URL → confirm Tweet template fires + note lands in `Clippings/`.
-
-The drag-and-drop is the entire install. Trigger tables + post-install tuning live in luna at `_Templates/Web-Clipper/import/README.md`; the *why* behind each section lives in luna at `30-Resources/Tech/Obsidian Web Clipper Templates.md` (both in the luna repo, not linkable from himmel).
+`/harvest-clips` and `/triage-clips` skip a clip without `type`. For a template of your own for another kind of page, the other known values are `research`, `tweet`, `reddit`, `newsletter` and `youtube`.
 
 Triage of clipped notes (action items / labels / Related Notes hygiene) is implemented as the **`obsidian-triage`** plugin shipped from himmel's marketplace; see §6 below for install. The handover is tracked in the operator's private handover repo.
 
@@ -1495,7 +1484,7 @@ Plugins live at `~/.claude/plugins/`. Different install methods per plugin: read
 | Plugin | Source | Install method | Why |
 |--------|--------|----------------|-----|
 | `handover` | himmel marketplace | `/plugin install` after adding himmel marketplace | Handover doc workflows for cross-session continuity |
-| `obsidian-triage` | himmel marketplace | `/plugin install` after adding himmel marketplace | Autonomous triage of Web Clipper output: `/triage-clips` + `/synthesize-clips`. Required only if you set up the Web Clipper templates in §5a |
+| `obsidian-triage` | himmel marketplace | `/plugin install` after adding himmel marketplace | Autonomous triage of Web Clipper output: `/triage-clips` + `/synthesize-clips`. Required only if you set up the Web Clipper in §5a |
 
 ### Two-tier plugin profile: ALWAYS / ON-DEMAND / NOT INSTALLED
 

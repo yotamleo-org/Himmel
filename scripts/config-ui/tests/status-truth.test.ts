@@ -92,6 +92,13 @@ test("failing checks and conflicts come from GitHub, not from the worker records
   expect(m.counts.ciUnknown).toBe(0);
 });
 
+test("14822: the answers of a gate count for the shown project only, with the middle time and what nine of ten stay under", () => {
+  const db = facts().db!, answer = (gate: string, seconds: number, failed = false, repo = "example/repo") => ({ gate, repo, failed, seconds });
+  db.gates = [answer("small", 30), answer("small", 10, true), answer("small", 20), answer("proof", 200), answer("small", 999, true, "other/repo")];
+  expect(build({ db }).gateRuns).toEqual({ small: { runs: 3, failed: 1, middle: 20, within: 30 }, proof: { runs: 1, failed: 0, middle: 200, within: 200 } });
+  expect(build({ db, slug: null }).gateRuns).toEqual({});
+});
+
 test("without an answer from GitHub a pull request is not known, never waiting for review, and nothing found is no zero", () => {
   const m = build({ github: null, workers: { "PROJ-1": [{ pr: 51, head: HEAD, ci: "running" }] } });
   expect(stepsOf(m)).toEqual({ 51: ["checks/running", "running"], 52: ["checks/unknown", "unknown"], 53: ["checks/unknown", "unknown"], 54: ["checks/unknown", "unknown"] });

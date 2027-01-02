@@ -3,6 +3,7 @@
 # which judge's answer counts for a head, and whether a change touches a CI trust path.
 # Sourceable from hooks and scripts, `return`-only (never `exit`), no `set -e` toggling. bash 3.2-safe.
 
+if type -P jq >/dev/null 2>&1; then jq() { HOME=/dev/null command jq "$@"; }; fi
 [ -n "${LC_ALL:-}${LANG:-}" ] || export LANG=C
 
 # chief_worker — rc 0 for a chief worker (HIMMEL_CONSOLE_LEG), a judge (HIMMEL_CONSOLE_JUDGE), a signer session (HIMMEL_SIGNER) or a judge desk (HIMMEL_CONSOLE_JUDGE_NOVERDICT set, not 0); LEG, JUDGE and SIGNER are falsy only as empty, 0, false, off or no, case-insensitive, whitespace-stripped.

@@ -34,8 +34,7 @@ read correctly (for example what the Git-workflow approval is). It is not preloa
 - Attestation trailers (`Platforms tested: <os>`, `Security reviewed: <token>`)
   belong in a commit of the branch, best the first, written after genuinely
   testing and reviewing. Any commit that isn't a merge counts. A missing one gets
-  a new commit, never a rewritten one (`git commit --amend`); recovery:
-  [`docs/internals/stuck-playbook.md`](stuck-playbook.md). [enforced: security-reviewed]
+  a new commit, never a rewritten one (`git commit --amend`). [enforced: security-reviewed]
 
 ### Jira — prefer plugin over MCP
 Invoke by absolute path from the primary checkout —
@@ -301,7 +300,7 @@ stay protected. Required environment:
 [`docs/setup/new-machine.md`](../setup/new-machine.md#1-required-environment).
 
 When a guardrail stops you — a denial, a permission prompt, a silent no-op at
-rc=0, a failed attestation gate, a refused worktree — the recovery lives in
+rc=0, a blocked merge, a refused worktree — the recovery lives in
 `himmel-ops:stuck-playbook` /
 [`docs/internals/stuck-playbook.md`](stuck-playbook.md), which
 also carries the Bash command shapes the native permission matcher refuses.
