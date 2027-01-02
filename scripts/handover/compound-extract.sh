@@ -109,7 +109,7 @@ def lock_slug(p):
     rel = os.path.relpath(p, root)
     if rel.endswith(".md"):
         rel = rel[:-3]
-    return re.sub(r"[^A-Za-z0-9_-]", "-", rel.replace(os.sep, "__"))
+    return re.sub(rb"[^A-Za-z0-9_-]", b"-", os.fsencode(rel.replace(os.sep, "__"))).decode("ascii")
 
 
 def locked(p):
