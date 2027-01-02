@@ -632,11 +632,17 @@ fixture c6b
 mkdir -p "$FX_PROJ/.himmel"
 printf 'TRACKER=local\nTICKET_ID_REQUIRED=1\n' > "$FX_PROJ/.himmel/project.conf"
 git -C "$FX_PROJ" config himmel.trackerPrefix GAME
+mkdir -p "$FX_PROJ-notes/tickets"
+printf 'mine\n' > "$FX_PROJ-notes/tickets/GAME-1.md"
+git -C "$FX_PROJ" config himmel.trackerStore "$FX_PROJ-notes/tickets"
 run_uninstall --yes --skip-tasks --skip-plugins --purge-state
 assert_rc "C6 --purge-state with a ticket choice in the project" 0 "$rc"
 assert_absent "C6 --purge-state removes the file that held only the ticket choice" "$FX_PROJ/.himmel"
 if git -C "$FX_PROJ" config --get himmel.trackerPrefix >/dev/null; then fail "C6 himmel.trackerPrefix is still there"
 else pass "C6 --purge-state removes the short name of the tickets"; fi
+if git -C "$FX_PROJ" config --get himmel.trackerStore >/dev/null; then fail "C6 himmel.trackerStore is still there"
+else pass "C6 --purge-state removes the folder of the tickets from the project"; fi
+assert_exists "C6 --purge-state leaves the ticket files" "$FX_PROJ-notes/tickets/GAME-1.md"
 fixture c7
 mkdir -p "$FX_PROJ/.himmel"
 printf 'CR_PROFILE=own\nTRACKER=github\n' > "$FX_PROJ/.himmel/project.conf"

@@ -1068,6 +1068,13 @@ function commitRulesPath() {
   return commitProjectConf() || behaviourConfigLib.confPath();
 }
 
+const NOT_WITHOUT_NOTES = 'This list lies in your notes, and no notes vault is connected to this project yet.';
+
+function listNeedsNotes() {
+  const project = commitProjectConf();
+  return project !== null && readConfigVar('TRACKER').value !== 'local' && !vaultsLib.connectedFolder(projectTargetDir());
+}
+
 const listPrefixEnv = (prefix) => (prefix ? { GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'himmel.trackerPrefix', GIT_CONFIG_VALUE_0: prefix } : {});
 
 function commitRulesEntries(cr) {
@@ -1091,13 +1098,33 @@ function commitRulesPatternOk(p) {
   return typeof p === 'string' && p.trim() !== '' && !/[\r\n\0]/.test(p) && commitRulesPatternCompiles(p);
 }
 
+function localTickets() {
+  const listed = spawnSync(resolveBash(), [path.join(__dirname, '..', 'ticket.sh'), 'list'], { cwd: projectTargetDir(), env: { ...process.env, TRACKER: 'local' }, encoding: 'utf8' });
+  return listed.status === 0 ? listed.stdout.trim() : '';
+}
+
+function keepTicketsInNotes(rc = 0) {
+  if (rc !== 0 || commitProjectConf() === null || readConfigVar('TRACKER').value !== 'local') return rc;
+  const git = (...args) => spawnSync('git', ['config', ...args], { cwd: projectTargetDir(), encoding: 'utf8' });
+  const folder = localTickets() === '' ? vaultsLib.ticketsFolder(projectTargetDir()) : null;
+  if (folder) {
+    const r = git('himmel.trackerStore', folder);
+    if (r.status !== 0) {
+      console.error(`himmelctl: could not save the folder of the tickets: ${(r.stderr || '').trim()}`);
+      return 1;
+    }
+  }
+  const now = git('--get', 'himmel.trackerStore').stdout.trim();
+  if (now) console.log(`himmelctl: the tickets of this project are files in ${now}. Make one: himmelctl ticket new "<title>"`);
+  return 0;
+}
+
 function newListPrefix(cr) {
   const project = commitProjectConf();
   if (!project || cr.tracker !== 'local') return '';
   const set = spawnSync('git', ['config', '--get', 'himmel.trackerPrefix'], { cwd: projectTargetDir(), encoding: 'utf8' });
   if (set.status === 0) return '';
-  const listed = spawnSync(resolveBash(), [path.join(__dirname, '..', 'ticket.sh'), 'list'], { cwd: projectTargetDir(), env: { ...process.env, TRACKER: 'local' }, encoding: 'utf8' });
-  if (listed.status === 0 && listed.stdout.trim() !== '') return '';
+  if (localTickets() !== '') return '';
   return path.basename(path.dirname(path.dirname(project))).toUpperCase().replace(/[^A-Z0-9]/g, '').replace(/^[0-9]+/, '').slice(0, 8);
 }
 
@@ -1163,9 +1190,9 @@ async function askTicketPattern(ask) {
   }
 }
 
-async function askCommitRules(ask, other = ask) {
+async function askCommitRules(ask, other = ask, hasVault = true) {
   const trackerDefault = (process.env.JIRA_PROJECT_KEY || '').trim() === '' ? 'none' : 'jira';
-  const offered = TRACKERS.filter((t) => t !== 'github' || projectOnGithub());
+  const offered = TRACKERS.filter((t) => (t !== 'github' || projectOnGithub()) && (t !== 'local' || hasVault || !listNeedsNotes()));
   const tracker = await askNumberedEnum(other, 'Where are the tickets of this project?', offered, trackerDefault, TRACKER_HELP, TRACKER_LABELS);
   const cr = { tracker: tracker };
   const own = projectMode('commit-rule');
@@ -1569,7 +1596,7 @@ async function askQuestions(defaultScope, laneOpts, devOverlay, dryRun, short) {
 
   secretsWalk = await askNumberedEnum(ask, 'walk through secrets now (status, then keep/set/skip per secret with a masked prompt; the answers file records status only)', ['run', 'skip'], 'skip', SECRETS_WALK_HELP);
 
-  const commitRules = await askCommitRules(ask, other);
+  const commitRules = await askCommitRules(ask, other, hasVault);
   const behaviourConfig = await adopterProfileLib.askBehaviourConfig(other, {
     log: short ? () => {} : undefined,
     handledKeys: ['TRACKER', 'TICKET_ID_REQUIRED', 'TICKET_ID_PATTERN', 'CONVENTIONAL_COMMITS', ...(handoverMode === 'external' ? ['HANDOVER_DIR'] : [])],
@@ -3408,8 +3435,9 @@ async function runPlan(answers, args) {
   await printContributorProfile(answers, overlayCmd ? displayCommand(overlayCmd) : undefined, args.dryRun);
   await printAdopterEpilogue(answers, displayCommand(cmd), args.dryRun, pluginResult, vaultScaffolded, lunaResult);
   printUninstallFooter();
-  const finalRc = pluginResult.rc || lunaResult.rc || commitRulesResult.rc || (shimOk ? 0 : 1);
-  if (finalRc !== 0) provStep = pluginResult.rc ? 'plugins' : lunaResult.rc ? 'luna' : commitRulesResult.rc ? 'commit-rules' : 'shim';
+  const rulesRc = keepTicketsInNotes(commitRulesResult.rc);
+  const finalRc = pluginResult.rc || lunaResult.rc || rulesRc || (shimOk ? 0 : 1);
+  if (finalRc !== 0) provStep = pluginResult.rc ? 'plugins' : lunaResult.rc ? 'luna' : rulesRc ? 'commit-rules' : 'shim';
   return finalRc;
 }
 
@@ -4305,7 +4333,7 @@ function cmdVault(args) {
   if (plan.sessions && which('crontab')) console.log('A job in your crontab writes the notes of T3 Code sessions every five minutes, once for all projects.');
   if (args.dryRun) return tell(0, vaultsLib.preview(project, plan, args.withSearch));
   provOpen(args);
-  const rc = connectOwnVault(choice, project);
+  const rc = keepTicketsInNotes(connectOwnVault(choice, project));
   const job = plan.sessions && vaultsLib.connectedFolder(project) && which('crontab');
   if (job && spawnSync(resolveBash(), [cadenceScriptPath('t3-notes'), 'arm', '--force'], { stdio: 'inherit' }).status !== 0) {
     console.error('himmelctl: WARN: the vault is connected, but the job for the notes of T3 Code sessions could not be switched on.');
@@ -5639,6 +5667,7 @@ function commitValueProblem(key, value) {
   if (key === 'conventional') return ['on', 'pull-requests', 'off'].includes(value) ? '' : `value must be 'on', 'pull-requests' or 'off' (got '${value}')`;
   if (key !== 'tracker') return value === 'on' || value === 'off' ? '' : `value must be 'on' or 'off' (got '${value}')`;
   if (!TRACKERS.includes(value)) return `commit.tracker must be 'jira', 'github', 'local' or 'none' (got '${value}')`;
+  if (value === 'local' && listNeedsNotes()) return `${NOT_WITHOUT_NOTES} Connect one first: himmelctl vault connect`;
   return value === 'github' && !projectOnGithub() ? NOT_ON_GITHUB : '';
 }
 
@@ -5669,7 +5698,7 @@ function cmdConfigSetCommit(rest, value, args) {
   if (args.layer && !(args.layer === 'project' && commitProjectConf())) return writeOne();
   const commitRules = key === 'tracker' ? withTracker(now, value) : { ...now, ticketIdRequired: value === 'on' };
   if (args.dryRun) { previewCommitRules({ commitRules }); return 0; }
-  return applyCommitRulesStep({ commitRules }).rc;
+  return keepTicketsInNotes(applyCommitRulesStep({ commitRules }).rc);
 }
 
 const CONFIG_PATH_KEYS = { 'handover.root': 'HANDOVER_DIR', 'luna.vaultPath': 'LUNA_VAULT_PATH', 'himmel.repo': 'HIMMEL_REPO' };
@@ -5908,6 +5937,7 @@ function pageOf(name, value) {
   const key = RESET_KEYS[name];
   const blocked = {};
   if (name === 'commit.tracker' && !projectOnGithub()) blocked.github = 'This project\'s address is not on GitHub.';
+  if (name === 'commit.tracker' && listNeedsNotes()) blocked.local = `${NOT_WITHOUT_NOTES} Connect one under Luna first.`;
   if (name === 'commit.ticketIdRequired' && confValue('TRACKER').value === 'none') blocked.on = 'There is no ticket to name. Choose where the tickets are first.';
   const unset = unsetMeans(name);
   const options = page.options && page.options.map((o) => (blocked[o.value] ? { ...o, blocked: blocked[o.value] } : o));

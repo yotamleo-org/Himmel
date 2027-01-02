@@ -36,12 +36,20 @@ function boot(origin = "https://github.com/someone/game.git", opts: Record<strin
   const history = async () => (await (await fetch(base + "/api/settings/history", { headers: { "x-himmel-token": TOKEN } })).json()).rows as Record<string, any>[];
   return { home, game, env, base, ask, save, conf, history };
 }
+function withNotes(h: { game: string }) {
+  mkdirSync(join(h.game, ".claude"));
+  writeFileSync(join(h.game, ".claude", "settings.local.json"), JSON.stringify({ env: { LUNA_VAULT_PATH: join(h.game, "..", "notes") } }));
+}
 const row = (j: Record<string, any>, path: string) => j.rows.find((r: any) => r.path === path);
 
 test("the settings of a project come with their words and what holds while nobody chose", async () => {
   const h = boot();
   const first = (await h.ask()).j;
-  expect(row(first, "commit.tracker").page.options.map((o: any) => o.label)).toEqual(["Jira", "GitHub issues", "A local list", "No tickets"]);
+  expect(row(first, "commit.tracker").page.options.map((o: any) => o.label)).toEqual(["Jira", "GitHub issues", "A list in my notes", "No tickets"]);
+  const list = async () => row((await h.ask()).j, "commit.tracker").page.options.find((o: any) => o.value === "local").blocked;
+  expect(await list()).toContain("Connect one under Luna first.");
+  withNotes(h);
+  expect(await list()).toBeUndefined();
   expect(row(first, "commit.conventional").choice).toBeNull();
   expect(row(first, "commit.conventional").page.default).toBe("on");
   expect(row(first, "commit.ticketIdRequired").page.default).toBe("off");
@@ -120,6 +128,7 @@ test("a save stands in the history as a change from the page, and is put back in
 
 test("one Save holds changes for all projects and for one, and each place knows what the other says", async () => {
   const h = boot();
+  withNotes(h);
   const all = { project: null, path: "commit.conventional", value: "off" }, one = { project: "game", path: "commit.conventional", value: "on" };
   const name = (await h.ask()).j.current;
   const r = await h.save({ project: "*", changes: [all, { ...one, project: name }, { project: name, path: "commit.tracker", value: "local" }] });
@@ -237,6 +246,7 @@ test("Undo brings back the own value, and does not write down one that came from
 for (const [start, pick, layer, tracker, must] of [["", "local", "default", null, null], ["TRACKER=jira\nTICKET_ID_REQUIRED=0\n", "none", "project.conf", "jira", "off"]]) {
   test(`Undo of the ticket system ${pick} also brings back whether a commit must name a ticket`, async () => {
     const h = boot();
+    withNotes(h);
     mkdirSync(join(h.game, ".himmel"));
     writeFileSync(join(h.game, ".himmel", "project.conf"), start);
     const before = [{ path: "commit.tracker", choice: tracker, layer }, { path: "commit.ticketIdRequired", choice: must, layer }];

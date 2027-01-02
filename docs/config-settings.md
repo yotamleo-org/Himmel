@@ -78,7 +78,7 @@ except a single step, a lane or a plugin: there, set `on` or `off`.
 | `initiative` | Comma-separated workflow steps to perform proactively. | `off` or steps with commas between them | `HIMMEL_INITIATIVE` | no |
 | `initiative.<name>` | Workflow steps performed proactively. | `on` or `off` | `HIMMEL_INITIATIVE` | no |
 | `lanes.<name>` | Lane switches. | `on` or `off` | `scripts/lanes/lanes.local.json` in the Himmel checkout | no |
-| `commit.tracker` | Where the tickets are: jira, github (the GitHub issues of this project), local (a local list) or none. | `jira`, `github`, `local` or `none` | `TRACKER` | yes |
+| `commit.tracker` | Where the tickets are: jira, github (the GitHub issues of this project), local (a list in your notes) or none. | `jira`, `github`, `local` or `none` | `TRACKER` | yes |
 | `commit.ticketIdRequired` | on (1): a commit must name a ticket. off (0): it may leave it out. Unset means on once a ticket system is chosen. | `on` or `off` | `TICKET_ID_REQUIRED` | yes |
 | `commit.conventional` | on (1): commit and pull request titles start with words like fix: or feat: (Conventional Commits). pull-requests: only the titles of pull requests do. off (0): any title is fine. On by default means: when nobody chose, and the project has no commit rule of its own. A choice for the whole computer counts for new projects too. | `on`, `pull-requests` or `off` | `CONVENTIONAL_COMMITS` | yes |
 | `hooks.plugin.<name>` | Plugin hook switches. | `on` or `off` | Claude Code's own plugin settings | no |

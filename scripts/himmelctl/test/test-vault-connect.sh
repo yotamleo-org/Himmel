@@ -350,4 +350,34 @@ in_project "$work/two/a/fresh" vault connect --weekly-check || fail "r: the proj
 [ "$(connected "$work/two/a/fresh")" = "$HOME/Notes/10-Projects/fresh" ] || fail "r: the first commit gave the project another folder"
 ok "r: a project without a commit has its own folder and keeps it after the first commit"
 
+ticket() { ( cd "$1" && shift && bash "$repo_root/scripts/ticket.sh" "$@" </dev/null ) > "$work/out" 2>&1; }
+store() { git -C "$1" config --get himmel.trackerStore; }
+new_repo "$work/two/alone"
+in_project "$work/two/alone" config set commit.tracker local && fail "s: a list in the notes was taken without a notes vault"
+said "Connect one first: himmelctl vault connect" "s: the refusal does not say what to do"
+[ ! -e "$work/two/alone/.himmel" ] || fail "s: the refused choice wrote something"
+in_project "$work/two/game" config set commit.tracker local || { cat "$work/out" >&2; fail "s: the list was not chosen"; }
+said "the tickets of this project are files in $HOME/Notes/10-Projects/game/tickets" "s: the folder of the tickets is not named"
+printf 'She falls through the second step.\n' > "$work/body.md"
+ticket "$work/two/game" new "The stairs hold" "$work/body.md" || { cat "$work/out" >&2; fail "s: no ticket was made"; }
+[ "$(cat "$work/out")" = GAME-1 ] || fail "s: the ticket is named $(cat "$work/out")"
+grep -q 'She falls through the second step' "$HOME/Notes/10-Projects/game/tickets/GAME-1.md" || fail "s: the ticket is not a readable file in the vault"
+[ -z "$(store "$work/two/website")" ] || fail "s: the other project was changed"
+in_project "$work/two/game" vault connect "$work/second" || { cat "$work/out" >&2; fail "s: the other vault was not connected"; }
+ticket "$work/two/game" get GAME-1 || fail "s: another vault lost the tickets"
+in_project "$work/two/game" vault disconnect || fail "s: disconnect failed"
+ticket "$work/two/game" list || fail "s: the list is gone without the vault"
+said "The stairs hold" "s: the ticket is gone without the vault"
+in_project "$p4" vault connect "$team" --team || { cat "$work/out" >&2; fail "s: the shared vault was not connected again"; }
+in_project "$p4" config set commit.tracker local || { cat "$work/out" >&2; fail "s: the list was not chosen beside a shared vault"; }
+case "$(store "$p4")" in "$HOME/Notes/"*/p4/tickets) ;; *) fail "s: tickets beside a shared vault go to $(store "$p4")" ;; esac
+mkdir -p "$HOME/.himmel"
+printf 'TRACKER=local\n' > "$HOME/.himmel/himmel.conf"
+new_repo "$work/two/later"
+install "$work/two/later" --from-profile "$repo_root/docs/setup/profiles/adopter-project.install-profile.json" || { cat "$work/out" >&2; fail "s: the install failed"; }
+in_project "$work/two/later" vault connect || { cat "$work/out" >&2; fail "s: the vault was not connected"; }
+[ "$(store "$work/two/later")" = "$HOME/Notes/10-Projects/later/tickets" ] || fail "s: a list chosen before the vault goes to $(store "$work/two/later")"
+rm "$HOME/.himmel/himmel.conf"
+ok "s: tickets are files in the connected notes, found again by number, and no other vault or project changes them"
+
 ok "m: a new notes folder, and looking up without writing"

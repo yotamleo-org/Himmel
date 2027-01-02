@@ -3800,9 +3800,10 @@ if [ "$HALTED" -eq 1 ]; then
 else
   if class_removes "$_ix_pconf"; then
     strip_project_tickets "$(m_path "$_ix_pconf")"
-    if git -C "$PWD" config --local --get himmel.trackerPrefix >/dev/null 2>&1; then
-      run git -C "$PWD" config --local --unset-all himmel.trackerPrefix || fail_step "[8/8] project tickets: himmel.trackerPrefix could not be removed"
-    fi
+    for _tracker_key in himmel.trackerPrefix himmel.trackerStore; do
+      git -C "$PWD" config --local --get "$_tracker_key" >/dev/null 2>&1 || continue
+      run git -C "$PWD" config --local --unset-all "$_tracker_key" || fail_step "[8/8] project tickets: $_tracker_key could not be removed"
+    done
   fi
   if [ "$ONLY_PROJECT" -eq 0 ]; then
     _agy="$(strip_trailing_slash "$(m_path "$_ix_agy")")"

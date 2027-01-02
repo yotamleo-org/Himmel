@@ -362,4 +362,12 @@ function settingsOf(folder) {
   return ownRecord(folder) || (setting(marker, 'from.home') && setting(marker, 'from.folder') === folder ? marker : null);
 }
 
-module.exports = { isStampedLunaVault, knownVaults, plan, connect, disconnect, connectedFolder, connection, survey, preview, searchName, addToSearch };
+function ticketsFolder(project) {
+  const folder = connectedFolder(project);
+  if (!folder || !isDir(folder)) return null;
+  const mine = ownRecord(folder) || (hasRemote(folder) ? null : settingsOf(folder));
+  if (mine) return path.join(path.dirname(mine), 'tickets');
+  return isStampedLunaVault(folder) && !hasRemote(folder) ? path.join(projectFolder(folder, project), 'tickets') : null;
+}
+
+module.exports = { isStampedLunaVault, knownVaults, plan, connect, disconnect, connectedFolder, ticketsFolder, connection, survey, preview, searchName, addToSearch };

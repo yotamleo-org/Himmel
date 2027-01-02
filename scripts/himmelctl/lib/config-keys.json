@@ -15,7 +15,7 @@
     { "name": "HIMMEL_UPDATE_AUTOSTASH", "class": "config", "explanation": "Automatic named stash during an update.", "effect": "Allows the updater to preserve local edits before updating; leave unset to retain its default." },
     { "name": "CR_PROFILE", "class": "config", "project": true, "explanation": "Comma-separated code-review panel selection.", "effect": "Chooses the critics offered by /pr-check, not the review gate floor." },
     { "name": "CR_CLAUDE_AGENTS", "class": "config", "project": true, "explanation": "Claude reviewer agents for the review panel.", "effect": "Selects which Claude critics take part in review." },
-    { "name": "TRACKER", "class": "config", "project": true, "explanation": "Where the tickets are: jira, github (the GitHub issues of this project), local (a local list) or none.", "effect": "Chooses ticket lookup and commit-message rules.",
+    { "name": "TRACKER", "class": "config", "project": true, "explanation": "Where the tickets are: jira, github (the GitHub issues of this project), local (a list in your notes) or none.", "effect": "Chooses ticket lookup and commit-message rules.",
       "page": {
         "path": "commit.tracker",
         "section": "Tickets and commits",
@@ -36,8 +36,8 @@
           },
           {
             "value": "local",
-            "label": "A local list",
-            "help": "Himmel makes the numbers itself, short and only for this project, like GAME-12. No number is used twice."
+            "label": "A list in my notes",
+            "help": "Each ticket is a file in your notes vault that you can read and change. Himmel makes the numbers itself, short and only for this project, like GAME-12. No number is used twice."
           },
           {
             "value": "none",

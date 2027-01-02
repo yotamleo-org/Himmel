@@ -799,6 +799,7 @@ and the config UI's Health page show the resolved pair.
 | `himmel.tracker` | unset (detected) | `git config` (per repo) | the persistent `TRACKER` choice: `jira`, `github`, `local` or `none` |
 | `himmel.forge` | unset (detected) | `git config` (per repo) | the persistent `FORGE` choice: `github` or `local-git` (`none` is env-only) |
 | `himmel.trackerPrefix` | `LOCAL` | `git config` (per repo) | the ID prefix for `tracker=local` (`LOCAL-12`); an uppercase letter, then `A-Z`/`0-9`. With one set, a commit names `GAME-12` only; without one, `#N` is accepted too. Choosing the local list with `himmelctl` in a project sets it from the folder's name |
+| `himmel.trackerStore` | unset: a `tracker` folder below the handover folder | `git config` (per repo) | the folder of the ticket files for `tracker=local`. `himmelctl` sets it to the `tickets` folder of the project in the connected notes vault, unless the list already holds tickets somewhere else. `TRACKER_STORE` beats it. A vault shared through git is not used: there the files go into your own notes |
 | `himmel.localCheck` | unset — **no default** | `git config` (per repo) | planned, nothing uses it yet: the test command for `forge=local-git` |
 
 To clear a choice back to detection: `git config --unset himmel.tracker` (or
