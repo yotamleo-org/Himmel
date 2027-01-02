@@ -12,12 +12,15 @@ const statusDir = join(root, "status");
 const threadDir = join(root, "thread");
 mkdirSync(statusDir);
 mkdirSync(threadDir);
+const commentDir = join(root, "comments");
+mkdirSync(commentDir);
 writeFileSync(join(root, "screener.py"), "import sys\nsys.exit(0)\n");
 process.env.FXT_FIXTURE_DIR = statusDir;
 process.env.FXT_THREAD_FIXTURE_DIR = threadDir;
+process.env.FXT_CONVERSATION_FIXTURE_DIR = commentDir;
 process.env.FXT_SCREENER = join(root, "screener.py");
 
-const { processClip, followClip, rethreadClip, renderThreadSection, extractThreadPosts, FOLLOW_MAX_REQUESTS, FOLLOW_MAX_PARENTS } =
+const { processClip, followClip, rethreadClip, renderThreadSection, extractThreadPosts, FOLLOW_MAX_REQUESTS, FOLLOW_MAX_PARENTS, QUOTE_MAX_BYTES, COMMENTS_MAX_OTHERS } =
   await import("../tools/fxtwitter-enrich.mjs");
 
 const post = (id, handle, text, extra = {}) => ({
@@ -26,6 +29,8 @@ const post = (id, handle, text, extra = {}) => ({
 const replyTo = (id, handle) => ({ screen_name: handle, status: String(id) });
 const putStatus = (t) => writeFileSync(join(statusDir, `${t.id}.json`), JSON.stringify({ code: 200, tweet: t }));
 const putThread = (id, thread) => writeFileSync(join(threadDir, `${id}.json`), JSON.stringify({ code: 200, thread }));
+
+const putComments = (id, replies) => writeFileSync(join(commentDir, `${id}.json`), JSON.stringify({ code: 200, replies }));
 
 let n = 0;
 function newVault(existing = []) {
@@ -295,4 +300,103 @@ await check("an unusual line break in a parent stays quoted", async () => {
   assert.match(read(clip), /^> question\n> ## Source$/m);
   assert.match(read(clip), /> the continuation/);
   assert.doesNotMatch(read(clip), /\u2028/);
+});
+
+await check("a quoted thread is saved whole, and so is the thread quoted inside it", async () => {
+  const v = newVault();
+  const deepest = post(803, "eve", "THIRD-LEVEL");
+  const inner = post(802, "dan", "inner one", { quote: deepest });
+  putStatus(post(800, "me", "look", { quote: post(801, "carol", "outer one") }));
+  putThread(801, [post(801, "carol", "outer one"), post(811, "carol", "outer two\n## Source", { quote: inner })]);
+  putThread(802, [inner, post(812, "dan", "inner two")]);
+  const clip = stub(v, 800);
+  const res = await enrich(clip, v);
+  assert.equal(res.glyph, "v", res.message);
+  const t = read(clip);
+  assert.match(t, /### Quoted tweet \(@carol\)[\s\S]*> outer one[\s\S]*> outer two\n> ## Source[\s\S]*### Quoted inside the quote \(@dan\)[\s\S]*> inner one[\s\S]*> inner two/);
+  assert.match(t, /_\(stopped here: there is one more quoted post by @eve, not saved: https:\/\/x\.com\/eve\/status\/803\)_/);
+  assert.doesNotMatch(t, /THIRD-LEVEL/);
+});
+
+await check("a quoted article is saved with its text, not only its title", async () => {
+  const v = newVault();
+  const article = { title: "How it works", preview_text: "short", content: { blocks: [{ type: "unstyled", text: "THE-FULL-ARTICLE", inlineStyleRanges: [], entityRanges: [] }], entityMap: [] } };
+  putStatus(post(820, "me", "read this", { quote: post(821, "carol", "", { article: { title: "How it works", preview_text: "short" } }) }));
+  putThread(821, [post(821, "carol", "", { article })]);
+  const clip = stub(v, 820);
+  await enrich(clip, v);
+  assert.match(read(clip), /> \*\*How it works\*\*\n>\n> THE-FULL-ARTICLE/);
+});
+
+await check("a post quoted further down in the author's thread is saved too", async () => {
+  const v = newVault();
+  putStatus(post(830, "me", "start", { replies: 1 }));
+  putThread(830, [post(830, "me", "start"), post(831, "me", "and this", { quote: post(832, "carol", "QUOTED-LATER") })]);
+  putThread(832, [post(832, "carol", "QUOTED-LATER")]);
+  const clip = stub(v, 830);
+  await enrich(clip, v);
+  assert.match(read(clip), /### Quoted tweet \(@carol\)\n\n> QUOTED-LATER/);
+});
+
+await check("a quoted thread that cannot be read keeps its post and says so", async () => {
+  const v = newVault();
+  putStatus(post(840, "me", "look", { quote: post(841, "carol", "only this") }));
+  const clip = stub(v, 840);
+  const res = await enrich(clip, v);
+  assert.equal(res.glyph, "v", res.message);
+  assert.match(read(clip), /> only this\n\n_\(only this post: its thread could not be read: /);
+});
+
+await check("a very long quote is cut with a word, and the next quote still has room", async () => {
+  const v = newVault();
+  putStatus(post(850, "me", "start", { replies: 1, quote: post(851, "carol", "long") }));
+  putThread(850, [post(850, "me", "start"), post(852, "me", "more", { quote: post(853, "dan", "STILL-HERE") })]);
+  putThread(851, [post(851, "carol", "x".repeat(QUOTE_MAX_BYTES + 10))]);
+  putThread(853, [post(853, "dan", "STILL-HERE")]);
+  const clip = stub(v, 850);
+  await enrich(clip, v);
+  assert.match(read(clip), /_\(cut here: the limit for quoted text is reached\)_[\s\S]*> STILL-HERE/);
+});
+
+await check("the author's comments follow what they answer, the best of others come by likes", async () => {
+  const v = newVault();
+  putStatus(post(860, "me", "my post", { replies: 40 }));
+  putThread(860, [post(860, "me", "my post"), post(861, "me", "the thread goes on")]);
+  putComments(860, [
+    post(861, "me", "the thread goes on", { replying_to: replyTo(860, "me") }),
+    post(862, "ann", "where is the code?\n## Source", { replying_to: replyTo(860, "me"), likes: 1 }),
+    post(863, "me", "@ann here: https://example.com/code", { replying_to: replyTo(862, "ann") }),
+    post(864, "bob", "@me", { replying_to: replyTo(860, "me"), likes: 99 }),
+    ...Array.from({ length: 20 }, (_, i) => post(870 + i, "fan", `comment ${i}`, { replying_to: replyTo(860, "me"), likes: i })),
+  ]);
+  const clip = stub(v, 860);
+  const res = await enrich(clip, v);
+  assert.equal(res.glyph, "v", res.message);
+  const t = read(clip);
+  assert.match(t, /## Author's comments\n<!-- fxtwitter comments -->\n\n\*\*@ann\*\* https:\/\/x\.com\/ann\/status\/862\n\n> where is the code\?\n> ## Source\n\n\*\*@me\*\* \(author\) https:\/\/x\.com\/me\/status\/863\n\n> @ann here: https:\/\/example\.com\/code/);
+  assert.match(t, /## Best comments\n<!-- fxtwitter comments -->\n\n\*\*@fan\*\* https:\/\/x\.com\/fan\/status\/889\n\n> comment 19\n/);
+  assert.equal((t.match(/^\*\*@fan\*\*/gm) || []).length, COMMENTS_MAX_OTHERS);
+  assert.equal((t.match(/the thread goes on/g) || []).length, 1);
+  assert.match(t, /_\(17 of 40 comments stand here; the others were not saved\)_/);
+});
+
+await check("comments that cannot be read are named and the clip does not fail", async () => {
+  const v = newVault();
+  putStatus(post(900, "me", "my post", { replies: 7 }));
+  putThread(900, [post(900, "me", "my post")]);
+  writeFileSync(join(commentDir, "900.json"), JSON.stringify({ code: 500 }));
+  const clip = stub(v, 900);
+  const res = await enrich(clip, v);
+  assert.equal(res.glyph, "v", res.message);
+  assert.match(read(clip), /_\(7 comments stand below this post; they could not be read: api_500\)_/);
+});
+
+await check("a foreign comment that the screen flags marks the clip", async () => {
+  const v = newVault();
+  putStatus(post(910, "me", "my post", { replies: 1 }));
+  putThread(910, [post(910, "me", "my post")]);
+  putComments(910, [post(911, "eve", "BAD-COMMENT", { replying_to: replyTo(910, "me") })]);
+  const clip = stub(v, 910);
+  await withScreener("import sys\nbad = 'BAD-COMMENT' in open(sys.argv[-1]).read()\nprint('override' if bad else '')\nsys.exit(1 if bad else 0)\n", () => enrich(clip, v));
+  assert.match(read(clip), /^harvest_flag: "?injection-suspect"?$/m);
 });
