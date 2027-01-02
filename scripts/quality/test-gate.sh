@@ -27,6 +27,7 @@ if ! { git -C "$P" config user.email t@t && git -C "$P" config user.name t && gi
   && echo two >> "$P/app.txt" && git -C "$P" commit -qam second; }; then fail "fixture commits"; fi
 [ -e "$X/bin/node" ] || ln -s "$REALNODE" "$X/bin/node" || fail "fixture node"
 [ -e "$X/bin/npm" ] || { printf '#!/bin/sh\nexit 0\n' > "$X/bin/npm" && chmod 755 "$X/bin/npm"; } || fail "fixture npm"
+link_hermetic_tool ps "$X/bin" || fail "fixture ps"
 fixture_env
 ( cd "$P" && bash "$R/scripts/adopt.sh" --profile core --scope project --target "$P" --commit-install </dev/null ) > "$X/adopt.out" 2>&1 || fail "install: $(tail -n 4 "$X/adopt.out")"
 [ -f "$P/scripts/quality/gate.py" ] || { bad "the install brings the gate"; exit 1; }
@@ -100,6 +101,8 @@ change_on_top_of_good value 'PLANTED VALUE'
 says "a secret is red" 1 'RED: secrets' run
 if ! { git -C "$P" checkout -q -b only-deletes main && git -C "$P" rm -q app.txt && git -C "$P" commit -q -m only-deletes; }; then fail "fixture change that deletes"; fi
 says "a change that only deletes, without a command for all tests, is not called green" 1 'only deletes files' run
+if ! { git -C "$P" checkout -q -b many main && mkdir "$P/many" && ( cd "$P/many" && python3 -c 'for n in range(900): open(f"{n:0150d}.txt", "w").close()' ) && git -C "$P" add -A && git -C "$P" commit -q -m many; }; then fail "fixture change with many files"; fi
+says "so is a change with more files than one command can take" 1 'or it has too many' run
 git -C "$P" checkout -q value || fail "fixture back to the last change"
 echo loose >> "$P/app.txt"
 says "what is not committed is not looked at" 2 'not committed' run

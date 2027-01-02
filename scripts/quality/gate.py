@@ -27,6 +27,7 @@ STEERING = ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE", "GIT
 for name in [n for n in os.environ if n in STEERING or n.startswith(("GIT_CONFIG", "BASH_FUNC_"))]:
     os.environ.pop(name)
 
+LONGEST = 100_000  # Linux starts no program with one argument over 128 KiB
 HERE = Path(__file__).resolve().parent
 KEYS = {"setup": "HIMMEL_GATE_SETUP", "lint": "HIMMEL_GATE_LINT", "tests": "HIMMEL_GATE_TESTS", "change_tests": "HIMMEL_GATE_CHANGE_TESTS"}
 
@@ -83,7 +84,7 @@ def proposal(name):
 
 
 def step(part, command, where, log):
-    print(f"gate: {part}: {command}", flush=True)
+    print(f"gate: {part}: {command if len(command) < 300 else command[:300] + ' ...'}", flush=True)
     began = time.time()
     with log.open("ab") as out:
         out.write(f"== {part}: {command}\n".encode())
@@ -94,12 +95,14 @@ def step(part, command, where, log):
 
 
 def for_change(command, base, where):
+    """The command with its values, or None when it cannot take this change: no file is left, or too many."""
     files = git("diff", "--name-only", "-z", "--diff-filter=d", base, "HEAD", cwd=where).split("\0")
     files = [f for f in files if f]
     if "{files}" in command and not files:
         return None
     values = {"{files}": " ".join(shlex.quote(f) for f in files), "{base}": base}
-    return re.sub(r"\{files\}|\{base\}", lambda found: values[found.group()], command)
+    full = re.sub(r"\{files\}|\{base\}", lambda found: values[found.group()], command)
+    return full if len(full.encode()) < LONGEST else None
 
 
 def tests_of(chosen, base, where):
@@ -125,7 +128,7 @@ def try_it(wanted):
                 last = git("rev-parse", "--verify", "-q", "HEAD~1", ok=(0, 1), cwd=tree)
                 command = for_change(command, last, tree) if last else None
                 if not command:
-                    print("gate: change_tests: not tried, the last commit of the main branch changes no file it could take")
+                    print("gate: change_tests: not tried, it cannot take the last commit of the main branch (no file is left in it, or too many)")
             if command and step(part, command, tree, log)["green"]:
                 good[part] = wanted[part]
     finally:
@@ -179,7 +182,7 @@ def run():
     chosen = settings()
     part, tests = tests_of(chosen, base, where)
     if not tests and chosen.get("change_tests"):
-        stop(f"this change only deletes files, and the tests for a change take files; set {KEYS['tests']} to the command for all tests", 1)
+        stop(f"the tests for a change cannot take this one: it only deletes files, or it has too many; set {KEYS['tests']} to the command for all tests", 1)
     notes().mkdir(exist_ok=True)
     (notes() / f"{commit}.json").unlink(missing_ok=True)
     log = notes() / f"{commit}.log"
