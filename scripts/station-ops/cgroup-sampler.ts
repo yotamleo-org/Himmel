@@ -151,13 +151,9 @@ function startsSince(p: Probes, prev: Row | undefined, boot_id: string | null): 
   return { started_total, starts_per_s: ms > 0 && typeof prev?.started_total === "number" ? Math.round(((started_total - prev.started_total) * 1000) / ms) : null };
 }
 
-const OTHER_UNIT = "another program";
-function unitOf(cgroupText: string): string {
-  const path = (/^0::(\/.*)$/m.exec(cgroupText)?.[1] ?? "").replace(/^\/user\.slice\/user-\d+\.slice\/user@\d+\.service(?=\/)/, "");
-  const unit = path.split("/").find((part) => /\.(scope|service)$/.test(part)) ?? "";
-  const agent = unit.startsWith("t3code-");
-  return /^[\w@:.-]{1,80}$/.test(unit) && agent === /\/app-t3code-agents-[\w-]+\.slice\/t3code-[\w.-]+\.scope(\/|$)/.test(path) ? unit : OTHER_UNIT;
-}
+const AGENT_UNIT = /^0::\/user\.slice\/user-\d+\.slice\/user@\d+\.service\/app\.slice\/app-t3code\.slice\/app-t3code-agents\.slice\/app-t3code-agents-[\w-]+\.slice\/(t3code-[\w.-]{1,80}\.scope)(?:\/|$)/m;
+const SYSTEM_UNIT = /^0::\/system\.slice\/([\w@:.-]{1,80}\.service)(?:\/|$)/m;
+const unitOf = (cgroupText: string): string => (AGENT_UNIT.exec(cgroupText) ?? SYSTEM_UNIT.exec(cgroupText))?.[1] ?? "another program";
 
 export async function watchStarts(p: Probes, ms: number, rest: () => Promise<void> = () => Bun.sleep(1)): Promise<Starts> {
   const newest = () => Number((p.readText("/proc/loadavg") ?? "").trim().split(" ")[4]) || 0;
