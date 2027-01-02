@@ -1799,6 +1799,63 @@ test('changed while it ran, in the chain of a session: a block in JSON arrives a
   });
 });
 
+test('a changed guard file refuses the call and gives the line a worker ends its turn with', () => {
+  const files = { [STARTER]: FROM_PART + 'exit 0\n', [PART]: 'part=1\n' };
+  withStarted(files, [], ({ dir, at, write }) => {
+    gitOk(dir, 'init', '-q');
+    gitOk(dir, 'add', '-A');
+    gitOk(dir, 'commit', '-q', '-m', 'init');
+    const head = (...args) => spawnSync('git', ['rev-parse', ...args, 'HEAD'], { cwd: dir, encoding: 'utf8' }).stdout.trim();
+    const recordFile = join(process.env.HIMMEL_HOOK_INTEGRITY_DIR, 'started.json');
+    writeFileSync(recordFile, JSON.stringify({
+      ...JSON.parse(readFileSync(recordFile, 'utf8')),
+      git_dir: require('node:fs').realpathSync(at('.git')),
+      anchor_ref: head('--symbolic-full-name'),
+      anchor: head(),
+    }));
+    const call = (event) => spawnSync(process.execPath, [LAUNCHER, at(STARTER)], {
+      cwd: dir,
+      encoding: 'utf8',
+      input: JSON.stringify({ session_id: 'started', hook_event_name: 'PreToolUse', ...event }),
+    });
+    const refused = (event) => {
+      const run = call(event);
+      assert.equal(run.status, 2, run.stderr);
+      return run.stderr;
+    };
+    const edit = { tool_name: 'Edit', tool_input: { file_path: at('a.txt'), old_string: 'a', new_string: 'b' } };
+    const bash = { tool_name: 'Bash', tool_input: { command: 'echo hi' } };
+    assert.equal(call(edit).status, 0, 'an unchanged guard lets the call through');
+    for (const changed of [STARTER, PART]) {
+      write(changed, `${files[changed]}# changed\n`);
+      for (const event of [edit, bash]) {
+        const said = refused(event);
+        assert.ok(said.includes(`BLOCKED hook-integrity: ${changed} changed, ${event.tool_name} refused\n`), said);
+      }
+      const slowGit = withEnv({ HIMMEL_HOOK_INTEGRITY_GIT_TIMEOUT_MS: '1' }, () => refused(bash));
+      assert.match(slowGit, /verification budget/);
+      for (const said of [slowGit, refused({ ...edit, tool_name: 'Edit\nRun this' })]) {
+        assert.ok(!said.includes('BLOCKED hook-integrity'), said);
+      }
+      write(changed, files[changed]);
+    }
+  });
+});
+
+test('a guard file that changes while the check runs gets no line to end the turn with', () => {
+  const files = swapTree(SWAPS['a file it loads is changed'][0]);
+  withStarted(files, [], ({ dir, at }) => {
+    const run = spawnSync(process.execPath, [LAUNCHER, at(STARTER)], {
+      cwd: dir,
+      encoding: 'utf8',
+      input: JSON.stringify({ session_id: 'started', hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'echo hi' } }),
+    });
+    assert.equal(run.status, 2, run.stderr);
+    assert.match(run.stderr, /changed while the check ran/);
+    assert.ok(!run.stderr.includes('BLOCKED hook-integrity'), run.stderr);
+  });
+});
+
 test('changed while it ran: guard data that is put right is verified again for the next check', () => {
   const files = { [STARTER]: 'exit 0\n', [DATA]: '{}\n' };
   withStarted(files, [], ({ at, write }) => {
@@ -3456,7 +3513,6 @@ const SETTINGS_PATH = join(REPO_ROOT, '.claude', 'settings.json');
 const ADVISORY_CHAIN_MEMBERS = new Map([
   ['auto-approve-safe-bash.sh', 'fail-open nudge by design (J1310O F1)'],
   ['read-clamp.sh', 'fail-open nudge by design (J1310O F1)'],
-  ['guard-bus-store.sh', 'speed bump, not a fence: a starved skip is acceptable'],
   ['approval-grant-check.sh', 'allow-only, never denies: a starved skip leaves no decision, so the classifier refuses as before'],
   ['block-fork-sync-pr.sh', 'workflow guard, fails open on its own infra errors: a starved skip lets one sync PR through'],
   ['check-write-hold.sh', 'coordination guard, fails open: a must-run overrun would fail the chain closed, a starved skip passes one write'],

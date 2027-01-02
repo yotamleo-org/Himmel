@@ -76,7 +76,7 @@ By default your private chat with the bot runs in Himmel's own folder, or in the
 himmelctl config set telegram.project /full/path/to/your/project
 ```
 
-Run it in your own terminal: an agent cannot change it. The command says what follows from it and writes
+Run it in your own terminal, T3 Code's included: an agent cannot change it. The command says what follows from it and writes
 only after your yes. It counts from the next message, without a restart.
 
 The bot itself only reads. Commands this project starts by itself in Claude Code (hooks) run here too, and its environment settings count.
@@ -89,6 +89,40 @@ question, so your yes is the answer. Pick only a project you trust.
 - If the folder is gone, holds your whole home folder, or has settings that cannot be read, the chat runs
   as before and the answer says why. The same holds for a chat in `telegram.bridgeLegacyChats`.
 - Back to before: `himmelctl config reset telegram.project`.
+
+### More than one bot
+
+One bot already serves many groups and projects. A second one keeps, for example, work and
+private apart. Each further bot has a name, a key, a list of people, chats and messages of its own. Give it a
+name of small letters and digits; here it is `work`.
+
+Whoever may write to a bot can have it read the files on this computer, except the messages and the key file of
+your other bots. A chat in `telegram.bots.<name>.bridgeLegacyChats` has no limits at all, so it can read those
+too. Switch on only bots whose people you trust.
+
+1. Make the bot with **@BotFather** and store its key. The command asks for it and shows nothing:
+   `bash scripts/lib/himmel-secrets put TELEGRAM_BOT_TOKEN_WORK`
+2. Switch it on: `himmelctl config set telegram.bots.work.on true`
+   Run it in your own terminal. It tells you the risk and writes only after your yes.
+3. Let its people write to it once. The bot answers nobody yet. This lists who wrote, with their numbers:
+   `bun scripts/telegram/routes.ts seen --bot work`
+4. Put the numbers of those it may answer into
+   `~/.claude/channels/telegram/bots/work/access.json`, in the same form as the file of your first bot:
+   `{"allowFrom":["<number>"],"groups":{"<group number>":{"requireMention":true}}}`
+   Then switch the bot off, wait ten seconds and switch it on again.
+
+Good to know:
+
+- `himmelctl config set telegram.bots.work.on false` stops only this bot, within a few seconds. The others
+  go on. Nothing needs a restart.
+- Your first bot keeps its files and its key as they are. Its `telegram` settings do not count for a further bot,
+  which has `telegram.bots.work.project` and `telegram.bots.work.chats.clippings` instead.
+- Commands that steer Himmel (`/chief`, `/restart`, approvals) and all warnings stay with your first bot. It also
+  tells you when a further bot does not start.
+- `/lockdown` in your first bot stops every bot.
+- After you store another key for a bot, switch it off, wait ten seconds and switch it on again. Until then it
+  works with the old key.
+- Two bots cannot share one key: a further bot whose key another one uses does not start, and the log says why.
 
 <a id="messaging-a-running-chief"></a>
 
@@ -307,9 +341,13 @@ Every chat is optional; a line whose chat is unset goes to your DM.
 2. Run `bun scripts/telegram/routes.ts discover`. It prints the `telegram` section for `~/.himmel/config.json`, the access.json `groups` lines, the monitor env line and the root sudo line. Paste them yourself; the example with every key is [`docs/setup/telegram.example.json`](setup/telegram.example.json).
 3. Restart the bridge, then `bun scripts/telegram/routes.ts show` and `routes.ts ping`.
 
+`bun scripts/telegram/routes.ts seen` lists the people and groups that wrote to the bot, newest first, and says who is allowed. The bot keeps their number, name, user name and the time, also of people it does not answer, in `~/.claude/handover/bridge/seen.json` on your computer: at most 50 people and 50 groups. Who wrote last more than 30 days ago is no longer shown, and leaves the file with the next message. It never keeps the words of a message there, and being in the list allows nobody.
+
 **From the Configure page instead of pasting:** for each of needs you, errors, go grants, sign in and spec copy, (1) in Telegram create a group, (2) add the bridge bot and post any message, (3) run `bun scripts/telegram/routes.ts discover` and copy the group's id (a minus sign and digits, like `-1001234567890`), (4) open Configure, Project scope, Telegram groups, log in, paste it into that group's row and press save. An empty row sends that kind of line to your DM. Restart the bridge after a save. The page writes only `telegram.chats.<group>` in `~/.himmel/config.json`: the id, plus the group's default `state` when the group is new; front desk, direct chief and clippings, the access.json `groups` lines and the monitor env line stay as described above.
 
 In a **reply** chat (needs you, errors, go grants, sign in) your typed reply to a chief's line goes to that chief word for word, and any other line to `default_chief`. No command or run starts there, and a line that is only a code is held; a code-shaped number inside a longer line is replaced with `[number held]` and the rest is delivered. `go CODE` in go grants answers the bypass ask. In **front desk** a narrow run answers from recorded state and passes anything for a chief on in your own words; **direct chief** sends what you type to a chief with no model; **clippings** saves each message as a clip and answers `saved: <title>`. The DM keeps web search and its tools. Detail: [reply chats](internals/telegram-bridge.md#reply-chats), [profiles](internals/telegram-bridge.md#profiles).
+
+A question that stays open under Needs you comes again in that chat under `Still open`: after one day, then after 2 and 4 days, then every 7 days. It stops when the question is closed.
 
 The afk-sudo facts card goes to the sudo asks group once `notice_chat_id` is set in `/etc/himmel/afk-sudo.json` (`sudoedit`, then re-install afk-sudo as root). To get the Approve / Deny card there too, add the bridge bot to that group and list the group under `groups` in access.json with your id in its `allowFrom`; `routes.ts discover` does not print that line for it, and the bridge ignores messages from unlisted groups. Where each card goes, where a tap asks for the nonce and why `himmel-doctor` reports the bridge bot as a third member: [sudo asks](internals/telegram-bridge.md#sudo-asks).
 

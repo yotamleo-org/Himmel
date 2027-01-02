@@ -12,14 +12,17 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {side: after, suite: 'scripts/cr/test-pr-check-offbox.sh', name: 'test-pr-check-offbox'}
-          - {side: after, suite: 'scripts/cr/test-pr-check-offbox-b.sh', name: 'test-pr-check-offbox-b'}
-          - {side: after, suite: 'scripts/cr/test-pr-check-offbox-c.sh', name: 'test-pr-check-offbox-c'}
-          - {side: after, suite: 'scripts/cr/test-pr-check-offbox-d.sh', name: 'test-pr-check-offbox-d'}
+          - {side: after, suite: 'scripts/ci/test-impacted-selection.sh', name: 'test-impacted-selection'}
           - {side: after, suite: 'scripts/ci/test-ledger-drift.sh', name: 'test-ledger-drift'}
-          - {side: after, suite: 'scripts/ci/test-suite-no-row.sh', name: 'test-suite-no-row'}
+          - {side: after, suite: 'scripts/ci/test-pick-parts.sh', name: 'test-pick-parts'}
+          - {side: after, suite: 'scripts/ci/test-pick-tests.sh', name: 'test-pick-tests'}
           - {side: after, suite: 'scripts/ci/test-run-shell-tests-ledger-fresh.sh', name: 'test-run-shell-tests-ledger-fresh'}
-          - {side: red, suite: 'scripts/cr/test-pr-check-offbox.sh', name: 'test-pr-check-offbox'}
+          - {side: after, suite: 'scripts/ci/test-run-shell-tests.sh', name: 'test-run-shell-tests'}
+          - {side: after, suite: 'scripts/ci/test-suite-no-row.sh', name: 'test-suite-no-row'}
+          - {side: after, suite: 'scripts/ci/test-suite-tiers.sh', name: 'test-suite-tiers'}
+          - {side: after, suite: 'scripts/evidence/test-gate-b.sh', name: 'test-gate-b'}
+          - {side: after, suite: 'scripts/evidence/test-gate.sh', name: 'test-gate'}
+          - {side: before, suite: 'scripts/evidence/test-gate.sh', name: 'test-gate'}
     runs-on: ubuntu-24.04
     container:
       image: ${{ format('ghcr.io/{0}/himmel-ci@sha256:9afdaacda9c8c72b0f422a10a19fe1be4954ec0fcb8d007c01783fc56f082d43', github.repository_owner) }}
@@ -34,7 +37,7 @@ jobs:
       SUITE: ${{ matrix.suite }}
       SIDE: ${{ matrix.side }}
       NAME: ${{ matrix.name }}
-      BEFORE: 449666c97ed82b3377164efc9faea9146557035d
+      BEFORE: a6983a072c33f25145c3edee28e384eb5f3b81e2
     defaults:
       run:
         shell: bash {0}

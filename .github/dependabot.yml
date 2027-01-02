@@ -1,5 +1,4 @@
 # Dependabot dependency updates for himmel.
-# One npm entry per package manifest (npm ecosystem also covers bun.lock).
 #
 # Who bumps what — one owner per pin, never two:
 #   Dependabot     npm manifests (above) and every workflow `uses:` (github-actions).
@@ -13,12 +12,6 @@
 # Every ecosystem carries cooldown.default-days: 3 — a release is not
 # proposed until it has been public for 3 days, so a hijacked release that is pulled
 # within hours never reaches a PR. Dependabot security updates ignore the cooldown.
-# Not watched here on purpose: bun (.bun-version is a version file Dependabot's
-# bun ecosystem does not read; bun.lock is covered by the npm entries), the
-# claude CLI (native binary pinned in scripts/machine-setup/installer-pins.sh, bumped
-# together with CLAUDE_CLI_VERSION), the vendored marketplace/plugins/claude-hud (its VENDORED.md) and the benchmark
-# fixtures under scripts/lanes/bench/fixtures. scripts/ci/check-manifest-coverage.sh
-# fails on any other tracked manifest without an entry.
 #
 # Release-age buffer: beside the 3-day cooldown, installs and
 # lockfile refreshes refuse a release younger than 3 days: bunfig.toml
@@ -45,18 +38,33 @@ updates:
       - "/scripts/himmel-run"
       - "/scripts/hooks"
       - "/scripts/hooks/license-scanner"
-      - "/scripts/luna-vitals"
       - "/marketplace/plugins/himmel-ops/hooks"
-      - "/marketplace/plugins/luna-correlate"
       - "/marketplace/plugins/obsidian-triage/tools"
-      - "/marketplace/plugins/telegram-himmel"
       - "/plugins/himmel-gh"
       - "/plugins/himmel-jira"
-      - "/marketplace/plugins/himmel-bus"
       - "/marketplace/plugins/luna-mcp"
+      - "/site"
+    schedule:
+      interval: "weekly"
+    cooldown:
+      default-days: 3
+    open-pull-requests-limit: 5
+    groups:
+      minor-and-patch:
+        update-types:
+          - "minor"
+          - "patch"
+
+  - package-ecosystem: "bun"
+    labels: []
+    commit-message:
+      prefix: "chore(deps)"
+    directories:
+      - "/scripts/luna-vitals"
+      - "/marketplace/plugins/luna-correlate"
+      - "/marketplace/plugins/telegram-himmel"
       - "/scripts/config-ui/agui-web"
       - "/scripts/config-ui/tests/e2e"
-      - "/site"
       - "/scripts/lint/landmines"
     schedule:
       interval: "weekly"
@@ -65,9 +73,29 @@ updates:
     open-pull-requests-limit: 5
     ignore:
       - dependency-name: "oxlint"
+      - dependency-name: "@interfere/landmines"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
     groups:
-      # Batch minor/patch bumps into one PR per directory to cut review churn;
-      # majors still come as individual PRs.
+      minor-and-patch:
+        update-types:
+          - "minor"
+          - "patch"
+
+  - package-ecosystem: "gomod"
+    labels: []
+    commit-message:
+      prefix: "chore(deps)"
+    directories:
+      - "/core"
+      - "/controlplane"
+      - "/scripts/lint/gohygiene"
+      - "/scripts/lint/staticcheck"
+    schedule:
+      interval: "weekly"
+    cooldown:
+      default-days: 3
+    open-pull-requests-limit: 5
+    groups:
       minor-and-patch:
         update-types:
           - "minor"
@@ -116,6 +144,9 @@ updates:
       interval: "weekly"
     cooldown:
       default-days: 3
+    ignore:
+      - dependency-name: "shellcheck-py"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
     groups:
       minor-and-patch:
         update-types:
@@ -139,6 +170,5 @@ updates:
           - "minor"
           - "patch"
     ignore:
-      # patchright 1.64.4 needs pyee<15,>=13: lift this ignore when patchright lifts its pin.
-      - dependency-name: "pyee"
-        versions: [">=15"]
+      - dependency-name: "tokenizers"
+        update-types: ["version-update:semver-major"]

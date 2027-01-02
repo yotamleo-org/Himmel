@@ -97,7 +97,7 @@ The step vocabulary and the AFK step set: **Initiative & autonomy** in
 |---|---|---|---|---|---|
 | Require a ticket ID in every commit subject (on once you chose a ticket system: `TRACKER`, `JIRA_PROJECT_KEY` or `TICKET_ID_PATTERN`) | machine · `TICKET_ID_REQUIRED=0` in `~/.himmel/himmel.conf` (older installs: the repo's `.env`), or a `TICKET_ID_REQUIRED=0 git commit …` prefix | next commit | a commit with no ticket reference is accepted | remove the line | `scripts/hooks/check-commit-msg.sh` |
 | Your own ticket ID shape | machine · `TICKET_ID_PATTERN=<extended regex>` in `~/.himmel/himmel.conf` (older installs: the repo's `.env`) | next commit | a subject without a match is refused, one with a match passes | remove the line (back to `<KEY>-<number>`, or `#<number>` with no `JIRA_PROJECT_KEY`) | `scripts/hooks/check-commit-msg.sh` |
-| Ticket tracker: `jira`, `local` or `none`. A `TRACKER` line in `~/.himmel/himmel.conf` applies to every repo and wins over this one | repo · `git config himmel.tracker <tracker>` | next command that asks the resolver | the `/himmel-doctor` project-mode row | `git config --unset himmel.tracker` (back to detection) | `scripts/lib/project-mode.sh` |
+| Ticket tracker: `jira`, `github`, `local` or `none` | repo · `himmelctl config set commit.tracker <tracker>` in the folder of the project (it writes `TRACKER` to the project's `.himmel/project.conf`, which wins over `~/.himmel/himmel.conf`) | next command that asks the resolver | `himmelctl config get commit.tracker` there | `himmelctl config reset commit.tracker` there | `scripts/lib/project-mode.sh` |
 | Allow edits on the default branch in a single-writer repo | checkout · a `.single-writer` file at the repo root (gitignored) | next edit | an edit on `main` proceeds | delete the file | `scripts/hooks/block-edit-on-main.sh` |
 
 More tracker and forge keys: [Tracker and forge](#tracker-and-forge).
@@ -173,7 +173,7 @@ layers:
 
 - **git and pull-request gates** (`.pre-commit-config.yaml` at pre-commit
   and `.github/workflows/pr.yml` in PR CI; [§3.1](#31-git-and-pull-request-gates))
-  run four checks locally on each commit (`gitleaks`, `shellcheck`,
+  run three checks locally on each commit (`gitleaks`,
   `artifact-leakage`, `leak-classes`), and run secret/leak/security scans,
   changed-file lints (`scripts/ci/lint-changed.sh`), generated catalog checks,
   and affected test suites on every pull request.
@@ -202,7 +202,7 @@ cutover) — there is no propagation tail.
 flowchart TD
     T["Jira ticket<br/>(scripts/jira CLI)"] --> W["/worktree type/slug<br/>isolated branch + worktree"]
     W --> B["build with Claude<br/>(optionally delegated to lanes)"]
-    B --> C["git commit<br/>pre-commit: gitleaks, shellcheck,<br/>artifact-leakage, leak-classes"]
+    B --> C["git commit<br/>pre-commit: gitleaks,<br/>artifact-leakage, leak-classes"]
     C --> V["proof + end-to-end check"]
     V --> R["reader (other model family where there is one) + judge<br/>side by side, read-only"]
     R -->|findings| B
@@ -219,7 +219,7 @@ Step-by-step, with the enforcing file:
 |---|---|---|
 | Branch | `/worktree <type>/<slug>` | branch must be `type/slug`; refuses branches with a merged PR (`scripts/_new-worktree.sh`) |
 | Edit | any Edit/Write | `scripts/hooks/block-edit-on-main.sh`, only where the installer added it — must be in a worktree, never `main` |
-| Commit | `git commit` | pre-commit hooks in `.pre-commit-config.yaml`: `gitleaks`, `shellcheck`, `artifact-leakage`, `leak-classes` |
+| Commit | `git commit` | pre-commit hooks in `.pre-commit-config.yaml`: `gitleaks`, `artifact-leakage`, `leak-classes` |
 | Proof | proof + end-to-end check | run the proof and touched tests once where tests may run, and show the change works end to end (`AGENTS.md`) |
 | Review | reader + judge sub-agents side by side | read-only cross-model reader (`.claude/agents/reader.md`) and judge (`.claude/agents/judge.md`) before pushing (`AGENTS.md`) |
 | Push & open PR | `git push` and `gh pr create` | `.github/workflows/pr.yml` (secret/leak/security scans, `scripts/ci/lint-changed.sh`, generated catalog checks, affected test suites) and branch protection on `main` |
@@ -367,10 +367,10 @@ the local hooks; CI still runs the pull-request checks.
 | Gate | Stage | Class | Satisfied / bypassed by |
 |---|---|---|---|
 | `gitleaks` secret scan | pre-commit | HARD | remove/rotate the secret; inline `gitleaks:allow` on the same line |
-| `shellcheck` | pre-commit | HARD | fix the script |
+| `shellcheck` | before the upload, and CI | HARD | fix the script |
 | `artifact-leakage` — blocks stray generated files (`scripts/hooks/check-artifact-leakage.sh`) | pre-commit | HARD | remove or unstage the artifact |
 | `leak-classes` — home-path, MAC, private LAN IP, hostname, Telegram token (`scripts/guardrails/leak-classes.sh`) | pre-commit and PR CI | HARD | fix the finding; inline `# leak-allow: <class> <reason>` on the same line, or a path prefix in `.leak-classes-ignore` |
-| Changed-file lints (`scripts/ci/lint-changed.sh`): `history-comments`, `new-ticket-ids`, `new-comments`, `go-comments`, `env-values`, `platform-dropped`, `no-tmp-literal`, `no-npx-test-tools`, `skill-size`, `oxlint-complexity`, `oxlint-hardening`, `test-honesty`, `shell-lint`, `flag-parity`, `exit-parity`, `pip-hashes`, `test-ratchet`, `git-env-scrub`, `ruff` (Python) | PR CI | HARD | fix the finding; `flag-parity`, `exit-parity`, `shell-lint`, and `ruff` read shrink-only baseline files under `scripts/lint/` |
+| Changed-file lints (`scripts/ci/lint-changed.sh`): `history-comments`, `new-ticket-ids`, `new-comments`, `go-comments`, `env-values`, `platform-dropped`, `no-tmp-literal`, `no-npx-test-tools`, `skill-size`, `oxlint`, `test-honesty`, `shell-lint`, `flag-parity`, `exit-parity`, `pip-hashes`, `test-ratchet`, `git-env-scrub`, `ruff` (Python) | PR CI | HARD | fix the finding; `flag-parity`, `exit-parity`, `shell-lint`, and `ruff` read shrink-only baseline files under `scripts/lint/` |
 | Generated catalog and invariant checks (`gen-commands-catalog.mjs`, `gen-secrets-doc.mjs`, `gen-tooling-catalog.sh`, `gen-profiles-catalog.sh`, `check-test-honesty.sh`) and affected test suites | PR CI | HARD | regenerate the page or fix the failing check |
 | Test-record check (`scripts/qa/qa-test-record.mjs`) | QA / release check | HARD when run | add or update the feature record for the test |
 
@@ -553,8 +553,10 @@ loop; run a long wait with `run_in_background`.
 [Every setting of `himmelctl config`](config-settings.md) lists each one with its values and its default.
 
 `himmelctl config list` shows every setting with its value and where the value
-comes from, and what each setting of `himmel.conf` does; `config get`, `config set` and `config reset` work on one path. A
-path marked protected is changed only from your own terminal: a command run by
+comes from, and what each setting of `himmel.conf` does; `config get`, `config set` and `config reset` work on one path.
+`himmelctl config help` explains the ticket system and the commit rules of the
+project you are in. A
+path marked protected is changed only from your own terminal, T3 Code's included: a command run by
 an agent session is refused, and so is one typed behind a `!` prefix. Anything
 not under an unprotected path below is protected.
 
@@ -570,9 +572,12 @@ below, such as `commit.tracker` for `TRACKER`. `--layer` says where the value st
   allow it.
 
 Without `--layer` the value goes where your own value stands now, else to
-`computer`, and `config reset` clears it on this computer. `config list --json`
+`computer`, and `config reset` clears it on this computer. The ticket system and the
+commit rules (`commit.*`) are the exception: in the folder of a project they are
+set and cleared for that project. `config list --json`
 names the places each setting allows, and marks with `operatorOnly` the ones an
-agent session cannot set. It cannot change the file of a project either.
+agent session cannot set. It cannot change the file of a project either: an
+install it starts leaves out the commit rules and names the command for you.
 
 | Path | Protected | Owner | What it holds |
 |---|---|---|---|
@@ -605,6 +610,7 @@ agent session cannot set. It cannot change the file of a project either.
 | `egress.openrouter_salus_blocked` | yes | `scripts/lib/salus-model-blocklist.mjs` | Model vendors or models that never see salus content through OpenRouter. |
 | `graphify` | yes | `scripts/himmelctl/lib/graph-choices.js` | Consents and repos the graphify egress fence reads. |
 | `telegram` | yes | `scripts/telegram/routes.ts` | Telegram chats and routing. |
+| `telegram.bots` | yes | `scripts/telegram/bots.ts` | Further Telegram bots beside your first one. `telegram.bots.<name>.on` switches one on or off; `config set` asks first. See [More than one bot](telegram-bridge.md#more-than-one-bot). |
 | `telegram.project` | yes | `scripts/telegram/routes.ts` | The one project your private chat with the bot reads, as a full path. The bot itself only reads, but the project's own Claude Code hooks run and its environment settings count, so pick only a project you trust; `config set` asks first. See [The bot knows your project](telegram-bridge.md#the-bot-knows-your-project). |
 | `api_lane` | yes | `scripts/api-lane/station-fallback.mjs` | Station owner's API spend grants. |
 | `models` | yes | `scripts/lib/supported-models.cjs` | Preferred model per family. |
@@ -644,7 +650,7 @@ groups describe **how each key reaches code**, which is the #1 trap:
 
 | Group | How it reaches code | Examples |
 |---|---|---|
-| TOOL-LOADED | a himmel CLI reads `.env` directly (via `scripts/lib/load-dotenv.sh`) — no export needed | `JIRA_*`, `BITBUCKET_*` |
+| TOOL-LOADED | a himmel CLI reads `.env` directly (via `scripts/lib/load-dotenv.sh`) — no export needed | `JIRA_*`, `CONFLUENCE_*` |
 | PROCESS-ENV | scripts read the **live environment**; a value only in `.env` is invisible unless the key is one of the explicitly bridged exceptions listed in the file's header. The bridged behaviour keys (e.g. `HANDOVER_DIR`, `USER_SLUG`, `CR_PROFILE`, the `HIMMEL_INITIATIVE` family) now belong in `himmel.conf`, which the same loader reads before `.env` | `LUNA_VAULT_PATH`, `AFK_*` |
 | SESSION-ONLY | per-launch bypasses/opt-ins, inventoried in the file. For **Claude Code hook** bypasses, set in the shell that **launches** `claude` — a per-call prefix never reaches those hooks. The local pre-commit hooks in [§3.1](#31-git-and-pull-request-gates) run in your own shell (`git commit --no-verify` skips them for one commit) | `EDIT_ON_MAIN_OK`, `READ_SECRETS_OK` |
 | EXTERNAL-TOOLS | the key lives in the tool's *own* `.env` (Telegram bridge: `~/.claude/channels/telegram/.env`) — setting it in the repo `.env` does nothing | `TELEGRAM_BOT_TOKEN` (bridge copy) |
@@ -713,9 +719,8 @@ Each loader names its keys explicitly. The shared shell
 existing non-empty shell values still win. For a behaviour key it reads
 `himmel.conf.local` and `himmel.conf` before `.env`; gate-policy keys come
 through `load_policy`, from `config.json` `"policy"` first. Jira takes the
-first non-empty value (an exported empty string does not win); Bitbucket keeps
-nullish precedence (an exported empty string wins). Python credential readers
-keep live values and disable dotenv interpolation. These boundaries govern
+first non-empty value (an exported empty string does not
+win). Python credential readers keep live values and disable dotenv interpolation. These boundaries govern
 what a file adds, not credentials the launching shell already exported.
 
 **Bun limitation:** Bun can auto-load the working directory's `.env` before
@@ -727,14 +732,13 @@ sites are changed here.
 | Consumer | Keys loaded from its file |
 |---|---|
 | Jira / Confluence (`scripts/jira/src/client.ts`) | `JIRA_BASE_URL`, `JIRA_EMAIL`, `JIRA_API_TOKEN`, `JIRA_PROJECT_KEY`, `JIRA_SEVERITY_FIELD`, `JIRA_BOARD_ID`, `CONFLUENCE_EMAIL`, `CONFLUENCE_API_TOKEN` |
-| Bitbucket (`scripts/bitbucket/src/env.ts`) | `BITBUCKET_EMAIL`, `BITBUCKET_API_TOKEN`, `BITBUCKET_WORKSPACE`, `BITBUCKET_REPO_SLUG` |
 | DeepSeek launcher | `DEEPSEEK_API_KEY` |
 | OpenRouter launcher, `lanes/openrouter-cost.sh` | `OPENROUTER_API_KEY` |
 | CR policy readers | `CR_PROFILE`, `CR_REQUIRE_CROSS_MODEL`, `CR_FLOOR_FALLBACK`, `HIMMEL_DOC_FRESHNESS` as required by each reader; `pr-check-env.sh` permits only those plus `CR_CLAUDE_AGENTS` |
 | Handover tools, graphify fence, overnight report, config-ui fleet/workers, statusline, lane-cost rows | `HANDOVER_DIR`; hop and worker-timeline additionally `USER_SLUG`; chief additionally `JIRA_PROJECT_KEY` |
 | GO gate, user-slug setup probe | `USER_SLUG` (GO gate separately reads `HANDOVER_DIR`) |
 | Chief ready-check | `TICKET_ID_PATTERN`, `JIRA_PROJECT_KEY` |
-| Commit-message hook | `TICKET_ID_REQUIRED`, `TICKET_ID_PATTERN`, `TICKET_ID_EXEMPT_AUTHORS`, `JIRA_PROJECT_KEY`, `TRACKER` |
+| Commit-message hook | `TICKET_ID_REQUIRED`, `TICKET_ID_PATTERN`, `TICKET_ID_EXEMPT_AUTHORS`, `JIRA_PROJECT_KEY`, `TRACKER`, `CONVENTIONAL_COMMITS` |
 | Session injection hooks | Initiative: `HIMMEL_INITIATIVE`, `HIMMEL_AFK`, `HIMMEL_INITIATIVE_AFK`; freshness: `HIMMEL_DOC_FRESHNESS`; position: `HIMMEL_WHERE_ARE_WE`, `HIMMEL_WHERE_ARE_WE_STALE_HOURS`; worktree nudge: `HIMMEL_WORKTREE_NUDGE` |
 | Bank preflight | `HIMMEL_FLEET_CAP` (default 4): gate policy, set by hand in `~/.himmel/config.json` `.policy.HIMMEL_FLEET_CAP`. An exported or launcher-line value is ignored; a legacy `.env` line still applies, with a `DEPRECATED` notice. The config UI shows it read-only |
 | Worktree creators, T3 and Agent worktree launches, worktree sweep | `HIMMEL_WORKTREE_CEILING` (default 100) and `HIMMEL_WORKTREE_ALARM` (default 70). Himmel reads the `.policy` section of `~/.himmel/config.json` first, then the environment variable, then the default. With `.policy.workflowGuards.worktree_ceiling: true` (default OFF), Himmel refuses to create a worktree once the live worktrees under `.claude/worktrees` and `~/.t3/worktrees` reach the ceiling. This holds for a Claude worker, a T3 launch, and a `delegate_task` or `Agent` call with worktree isolation. The config UI shows both limits and the live count, read-only. `himmel-doctor` reports them too |
@@ -751,7 +755,7 @@ sites are changed here.
 | Read-only `gh` calls (every read under `scripts/handover/` whose answer does not depend on the caller, as F0 in `test-gh-read.sh` fences it, plus check-ci and the review rounds; the dispatcher, ticket-status, `merge-rows-effective.py` and the chief waiter's CI and PR watch reads are among them) | `himmel_github_token_vm2` then `himmel_github_token_vm` (read-only tokens, loaded per call by `scripts/lib/gh-read.sh`; quota.tsv names them `read` and `read2`). GitHub counts per account: a token of another account than the main token's goes first, the one with more left in the read's bucket before the other; a token on the main token's account, or of an unknown account, comes after them. While the main token's own account is unknown, the read tokens are asked in turn, also by a scan. The account of each token is asked once and kept in `accounts.tsv` beside quota.tsv, under a fingerprint of the token. A REST-core read skips a token whose `core` row is under `GHQ_SCAN_FLOOR` with its reset still ahead, a GraphQL read one whose `graphql` row is at 0, and a refused read passes to the next token. Main is the last resort, and neither main nor a read token of its account is asked while main's own `core` row is under the floor: the read exits 75 with a `QUOTA-PAUSE github core token=main` line and calls nothing. With no read token configured a read still goes to main. Scans (the dispatcher, the tick scans, the chief waiter's PR watch) do not fall back to main on a rate-limited read token: they set `GH_READ_NO_MAIN_FALLBACK=1` per call (decision 783 Q4). Such a scan exits 75 with a `QUOTA-PAUSE` line and calls nothing when every token it may use is set aside, for GraphQL as for REST. A read marked `gh-main-ok:` (its answer depends on the caller's permissions) stays on the main token |
 | Google Health pull cadence | `GOOGLE_HEALTH_REFRESH_TOKEN` |
 | Chat-note enrichment provider selection | Only the selected provider's named key (`DEEPSEEK_API_KEY`, `OPENAI_API_KEY`, `ZAI_API_KEY`, or `ANTHROPIC_API_KEY` for chat-note enrichment) |
-| Fetch-health probe lookup | `BITBUCKET_EMAIL`, `BITBUCKET_API_TOKEN`, `FIRECRAWL_API_KEY`, `FIRECRAWL_BASE_URL`, `HIMMEL_FETCH_HEALTH_STATE`, `HIMMEL_FIRECRAWL_LEDGER`, `HIMMEL_IG_PROBE_CACHE`, `HIMMEL_IG_PROBE_TTL_S`, `IG_SCRAPLING_PYTHON`, `X_SCRAPLING_PYTHON`, `YT_SCRAPLING_PYTHON`, and the explicit `FETCH_HEALTH_REDDIT_URL`, `FETCH_HEALTH_FXTWITTER_URL`, `FETCH_HEALTH_INSTAGRAM_EMBED_URL`, `FETCH_HEALTH_INSTAGRAM_MEDIA_URL`, `FETCH_HEALTH_X_MEDIA_URL`, `FETCH_HEALTH_YOUTUBE_URL`, `FETCH_HEALTH_JINA_URL` overrides; file-derived config is not passed wholesale to children |
+| Fetch-health probe lookup | `FIRECRAWL_API_KEY`, `FIRECRAWL_BASE_URL`, `HIMMEL_FETCH_HEALTH_STATE`, `HIMMEL_FIRECRAWL_LEDGER`, `HIMMEL_IG_PROBE_CACHE`, `HIMMEL_IG_PROBE_TTL_S`, `IG_SCRAPLING_PYTHON`, `X_SCRAPLING_PYTHON`, `YT_SCRAPLING_PYTHON`, and the explicit `FETCH_HEALTH_REDDIT_URL`, `FETCH_HEALTH_FXTWITTER_URL`, `FETCH_HEALTH_INSTAGRAM_EMBED_URL`, `FETCH_HEALTH_INSTAGRAM_MEDIA_URL`, `FETCH_HEALTH_X_MEDIA_URL`, `FETCH_HEALTH_YOUTUBE_URL` overrides; file-derived config is not passed wholesale to children |
 | himmelctl privileged installer | `HIMMELCTL_SUDO_PASSWORD` (stdin only, never exported) |
 
 Config-ui and himmelctl configuration/redaction readers intentionally inspect
@@ -775,7 +779,6 @@ for the future API lane and is not exported by these loaders.
 | `JIRA_EMAIL` / `JIRA_PROJECT_KEY` | — | `himmel.conf` | the Jira CLI's non-secret identifiers |
 | `JIRA_PROJECTS`, `JIRA_CLOUD_ID` | optional | `himmel.conf` | Jira CLI extras; `JIRA_CLOUD_ID` only for the optional Atlassian MCP |
 | `JIRA_BOARD_ID`, `JIRA_SEVERITY_FIELD` | optional | `.env` | Jira CLI extras |
-| `BITBUCKET_EMAIL` / `BITBUCKET_API_TOKEN` | optional | `.env` | Bitbucket CLI (`scripts/bitbucket/`) |
 | `CONFLUENCE_EMAIL` / `CONFLUENCE_API_TOKEN` | falls back to `JIRA_*` | `.env` | Confluence ops in the Jira CLI |
 | `ORGANIZATION_ID` | legacy — **no active reader** (self-flagged in the file) | `.env` | nothing in-repo |
 
@@ -791,15 +794,56 @@ and the config UI's Health page show the resolved pair.
 
 | Knob | Default | Set in | Effect |
 |---|---|---|---|
-| `TRACKER=jira\|local\|none` | detected: `jira` when `JIRA_PROJECT_KEY` is set, else `local` | env, `himmel.conf` | the tracker for this run, or for every repo when it stands in `himmel.conf`; beats `himmel.tracker` either way. `jira` without `JIRA_PROJECT_KEY` is refused |
-| `FORGE=github\|bitbucket\|local-git\|none` | detected from the origin host: `github.com` → `github`, `bitbucket.org` → `bitbucket`, any other origin (or none) inside a work tree → `local-git`, outside one → `none` | env | the Git host for this run; beats `himmel.forge`. `local-git` on a github.com / bitbucket.org origin is refused |
-| `himmel.tracker` | unset (detected) | `git config` (per repo) | the persistent `TRACKER` choice: `jira`, `local` or `none` |
-| `himmel.forge` | unset (detected) | `git config` (per repo) | the persistent `FORGE` choice: `github`, `bitbucket` or `local-git` (`none` is env-only) |
-| `himmel.trackerPrefix` | `LOCAL` | `git config` (per repo) | the ID prefix for `tracker=local` (`LOCAL-12`); an uppercase letter, then `A-Z`/`0-9`. `#N` is always accepted too |
+| `TRACKER=jira\|github\|local\|none` | detected: `jira` when `JIRA_PROJECT_KEY` is set, else `local` | env, the project's `.himmel/project.conf`, `himmel.conf` | the tracker for this run, for one project (`project.conf`), or for every repo (`himmel.conf`); beats `himmel.tracker` in each case. `github` takes the issues of the project on GitHub as its tickets: see [GitHub issues as tickets](#github-issues-as-tickets). `jira` without `JIRA_PROJECT_KEY` is refused |
+| `FORGE=github\|local-git\|none` | detected from the origin host: `github.com` → `github`, any other origin (or none) inside a work tree → `local-git`, outside one → `none` | env | the Git host for this run; beats `himmel.forge`. `local-git` on a github.com origin is refused |
+| `himmel.tracker` | unset (detected) | `git config` (per repo) | the persistent `TRACKER` choice: `jira`, `github`, `local` or `none` |
+| `himmel.forge` | unset (detected) | `git config` (per repo) | the persistent `FORGE` choice: `github` or `local-git` (`none` is env-only) |
+| `himmel.trackerPrefix` | `LOCAL` | `git config` (per repo) | the ID prefix for `tracker=local` (`LOCAL-12`); an uppercase letter, then `A-Z`/`0-9`. With one set, a commit names `GAME-12` only; without one, `#N` is accepted too. Choosing the local list with `himmelctl` in a project sets it from the folder's name |
 | `himmel.localCheck` | unset — **no default** | `git config` (per repo) | planned, nothing uses it yet: the test command for `forge=local-git` |
 
 To clear a choice back to detection: `git config --unset himmel.tracker` (or
 `himmel.forge`).
+
+#### GitHub issues as tickets
+
+With `TRACKER=github` the issues of the project on GitHub are its tickets, and a
+commit names one like `#12`. Himmel uses the sign-in of GitHub's own tool
+(`gh auth login`) and stores no key. If the project is public, everyone can read
+its issues. Work with them in the folder of the project:
+
+```bash
+T="$HIMMEL_REPO/scripts/ticket.sh"
+bash "$T" new "The player falls through the floor"
+bash "$T" list
+bash "$T" get 12
+bash "$T" comment 12 "The floor has an edge now"
+bash "$T" status 12 "In Progress"
+bash "$T" status 12 Done
+```
+
+An issue in work carries the label `in progress`, one that waits for a look the
+label `in review`. A project that already has labels with that meaning keeps its
+own; otherwise Himmel makes the two the first time. `Done` closes the issue and
+takes the label off.
+
+Every commit and the title of the pull request name the issue, like
+`fix: the player no longer falls through the floor (#12)`. The text of the pull
+request says `Fixes #12`: GitHub then links the two and closes the issue at the
+merge.
+
+#### Conventional Commits
+
+Commits and pull request titles have the form `type: what changed`. This is
+[Conventional Commits](https://www.conventionalcommits.org), the common standard:
+the history stays clear and release notes can be made from it. It is on by
+default, which means: when nobody chose. A choice for the whole computer counts for
+new projects too, and a project can choose otherwise. Switch it off with
+`himmelctl config set commit.conventional off` in the folder of the project, or
+keep it for pull requests only with `himmelctl config set commit.conventional pull-requests`:
+commits may then have any title, and the title of a pull request is checked before
+an agent merges it, because a squash merge makes that title the commit. A project with its own commit rule (commitlint or
+gitlint) keeps that rule: Himmel then does not check the form, unless you turn
+it on.
 
 **`tracker=none` and CI.** With no tracker the resolver prints
 `TICKET_ID_REQUIRED=0`, so commits need no ticket ID. Forcing it back on

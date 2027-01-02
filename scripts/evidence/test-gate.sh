@@ -6,6 +6,15 @@
 set -uo pipefail
 [ "$(uname -s)" = Linux ] || { echo "$(basename "$0"): Linux-only (requires GNU find/stat/date)" >&2; exit 2; }
 
+PART=a
+if [ "${1:-}" = --part ]; then
+  case "${2:-}" in
+    a|b) PART="$2" ;;
+    *) echo "test-gate.sh: --part takes a or b" >&2; exit 1 ;;
+  esac
+fi
+_part() { [ "$PART" = "$1" ]; }
+
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 GATE="$ROOT/scripts/evidence/gate.sh"
 SCAN="$ROOT/scripts/evidence/secret-scan.mjs"
@@ -42,6 +51,7 @@ finding() {
 }
 clean_ok() { if [ "$RC" -eq 0 ] && [ "$OUT" = "EVIDENCE-GATE ok" ]; then pass "$1"; else bad "$1 (rc=$RC; got: $(printf '%s' "$OUT" | head -4 | tr '\n' '|'))"; fi; }
 
+if _part a; then
 EMPTY="$SUITE/empty-bundle"
 mkdir -p "$EMPTY"
 run_gate
@@ -92,6 +102,7 @@ if command -v findmnt >/dev/null 2>&1; then
     fi
 else
     skip "no-tmpfs-mount (findmnt absent)"
+fi
 fi
 
 MEDIA_OK=1
@@ -179,6 +190,11 @@ mk_clean() {
 mk_clean "$CLEAN"
 work() { W="$SUITE/w.$1"; rm -rf "$W"; cp -R "$CLEAN" "$W"; }
 KEY="sk-proj-$(rep a 20)" # gitleaks:allow
+SHP="shp""at_0a1b2c3d0a1b2c3d""0a1b2c3d0a1b2c3d"
+FINAL_OK="$SUITE/final-ok.md"
+cp "$CLEAN/EVIDENCE.md" "$FINAL_OK"
+
+if _part a; then
 
 run_gate "$CLEAN"
 clean_ok "baseline: a clean bundle prints EVIDENCE-GATE ok"
@@ -203,7 +219,6 @@ finding "(e) the changed final.txt also gives hash-mismatch" hash-mismatch befor
 work e2; printf 'fixture label | fixture claim\nrow two /home/canaryuser/x\nrow three text\n' > "$W/before/frames/00003.txt"; run_gate "$W"; finding "(e) a home path in a terminal row gives home-path" home-path before/frames/00003.txt:2 # leak-allow: home-path
 finding "(e) the changed frame also gives hash-mismatch" hash-mismatch before/frames/00003.txt
 
-SHP="shp""at_0a1b2c3d0a1b2c3d""0a1b2c3d0a1b2c3d"
 work f; printf '%s\n' "$SHP" >> "$W/after/transcript.txt"; resync "$W"; run_gate "$W"; finding "(f) a gitleaks-only key gives gitleaks:shopify-access-token" gitleaks:shopify-access-token after/transcript.txt
 printf '%s\n' "$SHP" > "$SUITE/shp.txt"
 if node "$SCAN" "$SUITE/shp.txt" >/dev/null 2>&1; then pass "(f) secret-scan.mjs alone passes that file, so the gitleaks check is not redundant"; else bad "(f) scanner alone flags the gitleaks-only key"; fi
@@ -226,8 +241,7 @@ SNAP="$SUITE/snap"
 rm -rf "$SNAP"; cp -R "$CLEAN" "$SNAP"
 find "$SNAP" -type d -exec chmod 0500 {} \;
 find "$SNAP" -type f -exec chmod 0444 {} \;
-FINAL_OK="$SUITE/final-ok.md"; FINAL_KEY="$SUITE/final-key.md"; FINAL_BAD="$SUITE/final-bad.md"
-cp "$CLEAN/EVIDENCE.md" "$FINAL_OK"
+FINAL_KEY="$SUITE/final-key.md"; FINAL_BAD="$SUITE/final-bad.md"
 { cat "$CLEAN/EVIDENCE.md"; printf '%s\n' "$KEY"; } > "$FINAL_KEY"
 sed 's/sha256 `[0-9a-f]\{64\}`/sha256 `0000000000000000000000000000000000000000000000000000000000000000`/' "$CLEAN/EVIDENCE.md" > "$FINAL_BAD"
 before_perm="$(stat -c '%a' "$SNAP" "$SNAP/before" "$SNAP/manifest.json" | tr '\n' ' ')" # gnu-ok: Linux-only suite
@@ -348,7 +362,9 @@ work o5; cp "$MEDIA/rec.mp4" "$W/before-after.mp4"; resync "$W"; run_gate "$W"; 
 work o6; printf 'x' >> "$W/before-after.mp4"; run_gate "$W"; finding "(o) a changed before-after.mp4 byte gives hash-mismatch" hash-mismatch before-after.mp4
 work o7; rm -f "$W/before-after.mp4"; run_gate "$W"; finding "(o) a before-after.mp4 listed in the manifest but missing gives hash-mismatch" hash-mismatch before-after.mp4
 work o8; node -e 'const fs = require("node:fs"); const p = process.argv[1]; const m = JSON.parse(fs.readFileSync(p, "utf8")); delete m.assets["before-after.mp4"]; fs.writeFileSync(p, JSON.stringify(m, null, 2) + "\n");' "$W/manifest.json"; run_gate "$W"; finding "(o) a before-after.mp4 the manifest does not list gives hash-mismatch" hash-mismatch before-after.mp4
+fi
 
+if _part b; then
 work p1; printf 'x' >> "$W/before/screenshot.png"; run_gate "$W"; finding "(p) one changed byte in an asset gives hash-mismatch" hash-mismatch before/screenshot.png
 work p2; printf '# one more\n' >> "$W/driver.sh"; run_gate "$W"; finding "(p) a changed driver.sh gives hash-mismatch" hash-mismatch driver.sh
 for side in before after; do
@@ -456,7 +472,7 @@ chmod +x "$GLS/gitleaks"
 REAL_GL="$(command -v gitleaks)"
 GL_KEEP="$SUITE/gl-keep"
 shim_gate() {
-    mkdir -p "$GL_KEEP"; rm -f "$GL_KEEP"/*; : > "$SUITE/gl.log"
+    mkdir -p "$GL_KEEP"; rm -f "${GL_KEEP:?}"/*; : > "$SUITE/gl.log"
     OUT="$(PATH="$GLS:$PATH" REAL_GL="$REAL_GL" GL_MODE="$1" GL_LOG="$SUITE/gl.log" GL_KEEP="$GL_KEEP" bash "$GATE" "$2" 2>&1)"; RC=$?
 }
 gl_lines() { grep '^EVIDENCE-GATE FINDING gitleaks:' <<< "$OUT"; }
@@ -527,6 +543,7 @@ for sub in meta shape redact scan; do
     OUT="$(PATH="$SHIM:$PATH" REAL_NODE="$REAL_NODE" SHIM_SUB="$sub" bash "$GATE" "$CLEAN" 2>&1)"; RC=$?
     if [ "$RC" -eq 2 ] && grep -q "EVIDENCE-REFUSED scanner-error" <<< "$OUT"; then pass "(u) a failing $sub step refuses scanner-error"; else bad "(u) failing $sub step (rc=$RC; got: $(printf '%s' "$OUT" | head -3 | tr '\n' '|'))"; fi
 done
+fi
 
 leftover="$(find "$SUITE" "$EVIDENCE_RUN_DIR" -maxdepth 1 -name 'evidence-gate.*' 2>/dev/null)"
 [ -z "$leftover" ] && pass "gate.sh removed its scratch dir, read-only modes included" || bad "gate scratch survives"
@@ -543,7 +560,8 @@ now_runs=""
 [ -d "$tmp_home_dir" ] && now_runs="$(find "$tmp_home_dir" -maxdepth 1 -name 'himmel-evidence.*' -printf '%f\n' | sort)"
 new_runs="$(printf '%s\n' "$now_runs" | grep -vxF -f <(printf '%s\n' "$baseline_runs" "") || true)"
 [ -z "$new_runs" ] && pass "this suite left no new himmel-evidence.* dir under the real temp root" || bad "new himmel-evidence.* dirs survive"
-if git -C "$ROOT" rev-parse -q --verify origin/main >/dev/null 2>&1; then
+if ! _part a; then :
+elif git -C "$ROOT" rev-parse -q --verify origin/main >/dev/null 2>&1; then
     bash "$ROOT/scripts/lint/check-no-tmp-literal.sh" --range origin/main >/dev/null 2>&1 && pass "check-no-tmp-literal passes against origin/main" || bad "check-no-tmp-literal failed"
 else
     skip "check-no-tmp-literal (no origin/main ref)"

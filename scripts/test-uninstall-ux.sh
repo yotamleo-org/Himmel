@@ -37,7 +37,7 @@ mkdir -p "$HBIN"
 # shellcheck source=lib/hermetic-path.sh
 # shellcheck disable=SC1091
 . "$SCRIPTS/lib/hermetic-path.sh"
-for _t in bash env sed grep awk tr sort head tail cut wc cat ls rm cp mv ln mkdir chmod \
+for _t in bash env sed grep awk tr sort head tail cut wc cat ls rm rmdir cp mv ln mkdir chmod \
           basename dirname readlink mktemp stat uname date id find xargs jq node git cksum diff; do
     link_hermetic_tool "$_t" "$HBIN"
 done
@@ -614,6 +614,28 @@ run_uninstall --yes --skip-tasks --skip-plugins --purge-state
 assert_rc "C5 --purge-state with a dangling himmel.conf link" 0 "$rc"
 assert_absent "C5 the dangling link is removed" "$FX_HOME/.himmel/himmel.conf"
 assert_not_has "C5 no error for the dangling link" "ERROR" "$out"
+
+m1_want project-conf state file - 8 none
+fixture c6
+mkdir -p "$FX_PROJ/.himmel"
+printf 'TRACKER=github\nTICKET_ID_REQUIRED=1\n' > "$FX_PROJ/.himmel/project.conf"
+run_uninstall --yes --skip-tasks --skip-plugins
+assert_exists "C6 a default uninstall keeps the project's ticket choice" "$FX_PROJ/.himmel/project.conf"
+fixture c6b
+mkdir -p "$FX_PROJ/.himmel"
+printf 'TRACKER=local\nTICKET_ID_REQUIRED=1\n' > "$FX_PROJ/.himmel/project.conf"
+git -C "$FX_PROJ" config himmel.trackerPrefix GAME
+run_uninstall --yes --skip-tasks --skip-plugins --purge-state
+assert_rc "C6 --purge-state with a ticket choice in the project" 0 "$rc"
+assert_absent "C6 --purge-state removes the file that held only the ticket choice" "$FX_PROJ/.himmel"
+if git -C "$FX_PROJ" config --get himmel.trackerPrefix >/dev/null; then fail "C6 himmel.trackerPrefix is still there"
+else pass "C6 --purge-state removes the short name of the tickets"; fi
+fixture c7
+mkdir -p "$FX_PROJ/.himmel"
+printf 'CR_PROFILE=own\nTRACKER=github\n' > "$FX_PROJ/.himmel/project.conf"
+run_uninstall --yes --skip-tasks --skip-plugins --purge-state
+if [ "$(cat "$FX_PROJ/.himmel/project.conf")" = 'CR_PROFILE=own' ]; then pass "C7 --purge-state takes only the ticket choice out"
+else fail "C7 project.conf after --purge-state: $(cat "$FX_PROJ/.himmel/project.conf" 2>&1)"; fi
 
 if grep -Eq 'himmelctl.*uninstall.*--dry-run|uninstall --dry-run' "$ROOT/docs/setup/install.md"; then pass "DOC install.md documents uninstall --dry-run"
 else fail "DOC install.md does not document uninstall --dry-run"; fi

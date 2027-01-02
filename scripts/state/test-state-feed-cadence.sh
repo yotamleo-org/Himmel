@@ -89,6 +89,8 @@ printf '#!/usr/bin/env bash\necho pass >>"%s/pass.calls"\nexit "${STUB_PASS_RC:-
 export STATE_FEED_LINE_PASS="$STUB/line-pass"
 printf '#!/usr/bin/env bash\necho "$*" >>"%s/red.calls"\nexit "${STUB_RED_RC:-0}"\n' "$TMP" >"$STUB/red-main"
 export STATE_FEED_RED_MAIN="$STUB/red-main"
+printf '#!/usr/bin/env bash\necho "$*" >>"%s/watch.calls"\nexit 1\n' "$TMP" >"$STUB/phase-watch"
+export STATE_FEED_PHASE_WATCH="$STUB/phase-watch"
 printf '#!/usr/bin/env bash\necho "$*" >>"%s/lost.calls"\necho "$T3_SEND_PROJECT" >"%s/lost.project"\nexit "${STUB_LOST_RC:-0}"\n' "$TMP" "$TMP" >"$STUB/lost-runs"
 export STATE_FEED_LOST_RUNS="$STUB/lost-runs" T3_SEND_DB="$TMP/t3.sqlite" CP_STATE_DIR="$TMP/cp"
 mkdir -p "$TMP/cp"
@@ -166,8 +168,10 @@ check "work lists that were not imported whole fail the run, and the hold releas
 STUB_PASS_RC=1 bash "$CAD" run --repo "$TMP" >"$TMP/run3.out" 2>&1; rc=$?
 check "run calls the line pass once; a failing one only warns" '[ "$rc" = 0 ] && [ "$(wc -l <"$TMP/pass.calls")" = 1 ] && grep -q "WARN state-feed: line-pass failed" "$TMP/run3.out"'
 : >"$TMP/red.calls"
+: >"$TMP/watch.calls"
 STUB_RED_RC=1 bash "$CAD" run --repo "$TMP" >"$TMP/run4.out" 2>&1; rc=$?
 check "run looks once for a red main; a failed look only warns" '[ "$rc" = 0 ] && [ "$(cat "$TMP/red.calls")" = look ] && grep -q "WARN state-feed: the look for a red main failed" "$TMP/run4.out"'
+check "run looks once at the safety program; a failed look only warns" '[ "$rc" = 0 ] && [ "$(cat "$TMP/watch.calls")" = look ] && grep -q "WARN state-feed: the look at the safety program failed" "$TMP/run4.out"'
 STUB_HOLD_RC=1 bash "$CAD" run --repo "$TMP" >/dev/null 2>&1; rc=$?
 check "a failing hold release exits 1" '[ "$rc" = 1 ]'
 printf 'console.log("state-cli", process.argv.slice(2).join(" "), process.env.JIRA_PROJECT_KEY);\nprocess.exit(1);\n' >"$STUB/state-cli.js"
