@@ -72,8 +72,10 @@ looks for updates, and the open security alerts.
 - The same run asks the makers of everything Himmel carries or pins for the security
   faults they published (`scripts/ci/maker-advisories.py`) and keeps one issue with the
   label `maker-security`. A further fault comes as a new issue that replaces the old one.
-  Take the fixed version. If a fault does not reach what we carry, its number and the
-  reason go into `scripts/upstreams/advisory-reads.json`.
+  Take the fixed version. A fault repaired in an older version than ours raises nothing.
+  If a fault does not reach what we carry, ask the operator. With a yes its number, the
+  reason and what we carry of that maker (`--carried <owner/repo>` prints it) go into
+  `scripts/upstreams/advisory-reads.json`. When that list changes, the alert comes back.
 
 ## Triage
 

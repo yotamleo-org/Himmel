@@ -1,13 +1,16 @@
 #!/usr/bin/env python3
 """Tell of a security fault that the maker of something Himmel carries has published.
 
-Usage: maker-advisories.py [repo-root]    (default: this checkout)
+Usage: maker-advisories.py [repo-root]           (default: this checkout)
+       maker-advisories.py --carried <owner/repo>    print what we carry of one maker
 Asks GitHub for the published advisories of every maker named in scripts/upstreams.json,
 scripts/plugin-upstreams.json, the marketplace, and the VENDORED.md and UPSTREAM_PIN files.
 Keeps ONE issue open with the faults that reach our version, and closes it when none is left.
 A fault the open issue does not name yet gets a fresh issue and the old one is closed:
 the chief hears of new issues, not of a changed text.
-A fault that does not reach what we carry gets a row in scripts/upstreams/advisory-reads.json.
+A fault repaired in an older version than ours is no alert. One that does not reach what we
+carry gets a row in scripts/upstreams/advisory-reads.json: the advisory, the reason and, as
+"carried", the list that --carried prints. The row counts only while that list is the same.
 Variables: GH_TOKEN (issues:write), DRY_RUN=1 (print the writing gh commands instead of running them).
 Exit: 0 done, 1 a maker could not be asked, a carried folder names none, or GitHub refused a write, 2 our own lists cannot be read.
 """
@@ -48,6 +51,12 @@ def number(pin):
     return tuple(int(part) for part in found[1].split(".")) if found else None
 
 
+def repaired(version, text):
+    """True when our version is at or above every version the maker names as repaired."""
+    fixed = [tuple(int(part) for part in found.split(".")) for found in re.findall(r"\d+(?:\.\d+)+", text)]
+    return bool(fixed) and all((version[0] >= 2000) == (f[0] >= 2000) and version >= f for f in fixed)
+
+
 def in_range(version, text):
     """True or False, or None when the two cannot be compared (a date like 2026.9.24 against 0.23.4 as well)."""
     text = text.strip()
@@ -68,19 +77,30 @@ def in_range(version, text):
     return True
 
 
+def reaches(version, vulnerability):
+    hit = in_range(version, vulnerability.get("vulnerable_version_range") or "")
+    return False if hit is None and repaired(version, vulnerability.get("patched_versions") or "") else hit
+
+
 def github_repo(url):
     return re.sub(r"^https://github\.com/|\.git$", "", url)
 
 
 def carried(root):
-    """Every (maker, pin) with the names we carry it under, and the folders that name no maker."""
-    found, silent = {}, []
+    """Every (maker, pin) with the names we carry it under, what we carry of each maker, and the folders that name none."""
+    found, parts, silent = {}, {}, []
 
-    def add(name, maker, pin):
+    def add(name, maker, pin, pieces=None):
         found.setdefault((maker, pin or ""), set()).add(name)
+        parts.setdefault(maker, set()).update(pieces or [name])
 
     for row in json.loads((root / "scripts/upstreams.json").read_text())["entries"]:
-        add(row["name"], row["tracked_repo"], row.get("pinned_commit") or row.get("synced_base"))
+        pin = row.get("pinned_commit") or row.get("synced_base")
+        if "installed_pin" in row:
+            before, after = row["installed_pin"]["template"].split("{version}")
+            text = (root / row["installed_pin"]["file"]).read_text()
+            pin = re.search(re.escape(before) + r"([^\s\"]+)" + re.escape(after), text)[1]
+        add(row["name"], row["tracked_repo"], pin)
     for name, row in json.loads((root / "scripts/plugin-upstreams.json").read_text()).items():
         if isinstance(row, dict):
             add(name, row["upstream_repo"], row.get("synced_base") or row.get("ref"))
@@ -92,12 +112,15 @@ def carried(root):
                 plugin["name"],
                 github_repo(source.get("url") or source["repo"]),
                 source.get("sha") or source.get("ref"),
+                [f"{plugin['name']}: {source.get('path', 'the whole repository')}"],
             )
     listed = subprocess.run(
-        ["git", "-C", root, "ls-files", "--", "*VENDORED.md", "*UPSTREAM_PIN"],
-        capture_output=True, text=True, check=True,
+        ["git", "-C", root, "ls-files"], capture_output=True, text=True, check=True,
     ).stdout.splitlines()
     for path in listed:
+        if not path.endswith(("VENDORED.md", "UPSTREAM_PIN")):
+            continue
+        folder = str(Path(path).parent)
         text = (root / path).read_text()
         makers = list(MAKER.finditer(text))
         if not makers:
@@ -107,8 +130,8 @@ def carried(root):
             commit = COMMIT.search(rest)
             version = re.match(r"@(\d[\w.+-]*)", rest) or re.search(r"(?m)^version=(\S+)", text)
             pin = version[1] if version else commit[0] if commit else ""
-            add(str(Path(path).parent), maker[1], pin)
-    return found, silent
+            add(folder, maker[1], pin, [file for file in listed if file.startswith(f"{folder}/")])
+    return found, parts, silent
 
 
 def ask(path):
@@ -159,7 +182,7 @@ def look(item):
     faults = []
     for row in rows:
         ranges = [v.get("vulnerable_version_range") or "" for v in row.get("vulnerabilities") or []]
-        reach = [in_range(version, r) for r in ranges] if version else []
+        reach = [reaches(version, v) for v in row.get("vulnerabilities") or []] if version else []
         if version and ranges and not any(hit is not False for hit in reach):
             continue
         if dated and row["published_at"] < since:
@@ -169,6 +192,7 @@ def look(item):
         fixed = [v.get("patched_versions") or "none yet" for v in row.get("vulnerabilities") or []]
         faults.append({
             "advisory": row["ghsa_id"],
+            "maker": maker,
             "line": " | ".join([
                 name,
                 plain(row.get("severity") or "unknown"),
@@ -211,7 +235,7 @@ def keep_issue(lines, failed):
         "",
         *(f"Not checked: {line}\n" for line in failed),
         "To repair: take the fixed version. If a fault does not reach what we carry, add a row with its "
-        f"number and the reason to `{READS}`. \"Please read\": our pin is a commit older than the advisory, "
+        f"number, the reason and what we carry of that maker to `{READS}`. \"Please read\": our pin is a commit older than the advisory, "
         "or our version and the range cannot be compared. The nightly fork-drift run keeps this issue current and closes it.",
     ])
     if issue and is_open[0]["body"].replace("\r\n", "\n").strip() == body:
@@ -230,12 +254,16 @@ def main():
     if sys.argv[1:] in (["-h"], ["--help"]):
         print(__doc__.strip())
         return 0
-    root = Path(sys.argv[1] if len(sys.argv) > 1 else Path(__file__).parents[2]).resolve()
+    only = sys.argv[2] if sys.argv[1:2] == ["--carried"] else ""
+    root = Path(sys.argv[1] if len(sys.argv) > 1 and not only else Path(__file__).parents[2]).resolve()
     try:
-        pins, silent = carried(root)
-        read = {row["advisory"]: row["reason"].strip() for row in json.loads((root / READS).read_text())["reads"]}
-        if not all(read.values()):
-            raise ValueError("a row without a reason")
+        pins, parts, silent = carried(root)
+        if only:
+            print(json.dumps(sorted(parts[only]), indent=2))
+            return 0
+        read = {row["advisory"]: row for row in json.loads((root / READS).read_text())["reads"]}
+        if not all(row["reason"].strip() and row["carried"] for row in read.values()):
+            raise ValueError("a row without a reason or without what we carry")
     except (OSError, ValueError, KeyError, TypeError, subprocess.CalledProcessError) as fault:
         print(f"maker-advisories: our own lists cannot be read: {fault!r}", file=sys.stderr)
         return 2
@@ -243,10 +271,13 @@ def main():
     with ThreadPoolExecutor(8) as pool:
         for faults, no_answer in pool.map(look, sorted(pins.items(), key=lambda item: item[0])):
             for fault in faults:
-                if fault["advisory"] in read:
-                    print(f"read before: {fault['advisory']}: {read[fault['advisory']]}")
-                else:
-                    lines.append(fault["line"])
+                row = read.get(fault["advisory"])
+                if row and sorted(row["carried"]) == sorted(parts[fault["maker"]]):
+                    print(f"read before: {fault['advisory']}: {row['reason']}")
+                    continue
+                if row:
+                    print(f"read before, but we carry something else now: {fault['advisory']}")
+                lines.append(fault["line"])
             failed += no_answer
     print(f"{len({maker for maker, _ in pins})} makers asked, {len(lines)} published fault(s) reach us")
     for line in lines:

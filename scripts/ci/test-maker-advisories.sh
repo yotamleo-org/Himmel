@@ -50,7 +50,7 @@ carry() {
   printf 'Source: `jarrodwatts/claude-hud` at %s\n' "$1" > "$HUD/VENDORED.md"
 }
 version() { jq -n --arg v "$1" '{"claude-hud": {upstream_repo: "jarrodwatts/claude-hud", synced_base: $v}}' > "$R/scripts/plugin-upstreams.json"; }
-fault() { jq -nc --arg id "$1" --arg range "$2" --arg state "${3:-published}" '{ghsa_id: $id, state: $state, severity: "high", published_at: "2026-11-02T10:00:00Z", vulnerabilities: [{vulnerable_version_range: $range, patched_versions: "0.15.0"}]}'; }
+fault() { jq -nc --arg id "$1" --arg range "$2" --arg state "${3:-published}" --arg fixed "${4:-0.15.0}" '{ghsa_id: $id, state: $state, severity: "high", published_at: "2026-11-02T10:00:00Z", vulnerabilities: [{vulnerable_version_range: $range, patched_versions: $fixed}]}'; }
 answer() { jq -sc '[.]' > "$W/answers/jarrodwatts_claude-hud"; }
 both() { { fault GHSA-f7gq-pcm8-rxr4 '< 0.15.0'; fault GHSA-25hg-g83m-4w35 '>= 0.9.0, <= 0.14.1'; } | answer; }
 ask() { : > "$W/writes"; python3 "$SCRIPT" "$R" > "$W/out" 2>&1; rc=$?; }
@@ -93,9 +93,23 @@ yes "version 0.14.1 lies in both ranges" '[ "$rc" = 0 ] && [ "$(grep -c "^FAULT.
 version v0.23.1
 ask
 yes "version 0.23.1 lies in none" '[ "$rc" = 0 ] && ! grep -q GHSA "$W/out" && [ ! -s "$W/writes" ]'
-fault GHSA-f7gq-pcm8-rxr4 '0.1 and 0.2 @someone [x](http://y) www.example.com' | answer
+fault GHSA-f7gq-pcm8-rxr4 '0.1 and 0.2 @someone [x](http://y) www.example.com' published 'none yet' | answer
 ask
 yes "a range nobody can compare asks for a reader, mentions nobody and links nowhere" '[ "$rc" = 0 ] && grep -q "GHSA-f7gq-pcm8-rxr4.*please read" "$W/body" && ! grep -Eq "@|\[|\(http" "$W/body" && grep -q "\`[^\`]*www.example.com\`" "$W/body"'
+fault GHSA-f7gq-pcm8-rxr4 '0.1 and 0.2' published '0.15.0 and above' | answer
+ask
+yes "a fault repaired in an older version than ours raises nothing, also with an unreadable range" '[ "$rc" = 0 ] && ! grep -q "^FAULT" "$W/out" && [ ! -s "$W/writes" ]'
+version v0.14.9
+ask
+yes "and it speaks when we carry a version below the repaired one" '[ "$rc" = 0 ] && grep -q "^FAULT.*GHSA-f7gq-pcm8-rxr4" "$W/out"'
+echo '{}' > "$R/scripts/plugin-upstreams.json"
+echo 'HUD_VERSION="0.14.1"' > "$R/pins.sh"
+jq '.entries[0] |= (del(.pinned_commit) + {installed_pin: {file: "pins.sh", template: "HUD_VERSION=\"{version}\""}})' "$R/scripts/upstreams.json" > "$W/upstreams"
+mv "$W/upstreams" "$R/scripts/upstreams.json"
+both
+ask
+yes "a tool without a recorded version is compared by the version the installer takes" '[ "$rc" = 0 ] && [ "$(grep -c "^FAULT: claude-hud .*0.14.1.*yes$" "$W/out")" = 2 ]'
+carry "$NEW"
 for pair in 'v2026.9.24|<= 0.23.3' 'v0.14.5|<= 0.14.x' 'v0.15.0-beta.1|< 0.15.0' '|< 0.15.0'; do
   version "${pair%%|*}"
   fault GHSA-f7gq-pcm8-rxr4 "${pair#*|}" | answer
@@ -116,10 +130,16 @@ yes "an unpublished report is never named" '[ "$rc" = 0 ] && ! grep -q GHSA "$W/
 
 version v0.14.1
 both
-echo '{"reads": [{"advisory": "GHSA-f7gq-pcm8-rxr4", "reason": "that part is not carried"}]}' > "$R/scripts/upstreams/advisory-reads.json"
+echo '{"reads": [{"advisory": "GHSA-f7gq-pcm8-rxr4", "reason": "that part is not carried", "carried": ["claude-hud", "marketplace/plugins/claude-hud/VENDORED.md"]}]}' > "$R/scripts/upstreams/advisory-reads.json"
 ask
 yes "an advisory that somebody read alerts no more, the other one still does" '[ "$rc" = 0 ] && grep -q "read before: GHSA-f7gq" "$W/out" && ! grep -q GHSA-f7gq "$W/body" && grep -q GHSA-25hg "$W/body"'
-echo '{"reads": [{"advisory": "GHSA-f7gq-pcm8-rxr4", "reason": " "}]}' > "$R/scripts/upstreams/advisory-reads.json"
+touch "$HUD/new.js"
+git -C "$R" add .
+ask
+yes "a file more from that maker, and the same advisory alerts again" '[ "$rc" = 0 ] && grep -q "read before, but we carry something else now: GHSA-f7gq" "$W/out" && grep -q GHSA-f7gq "$W/body"'
+git -C "$R" rm -q --cached marketplace/plugins/claude-hud/new.js
+rm "$HUD/new.js"
+echo '{"reads": [{"advisory": "GHSA-f7gq-pcm8-rxr4", "reason": " ", "carried": ["claude-hud"]}]}' > "$R/scripts/upstreams/advisory-reads.json"
 ask
 yes "a row without a reason is an error" '[ "$rc" = 2 ] && [ ! -s "$W/writes" ]'
 echo '{"reads": []}' > "$R/scripts/upstreams/advisory-reads.json"
