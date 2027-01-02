@@ -343,7 +343,7 @@ installed=$(bash "$REPO/scripts/lib/wire-pretooluse-hooks.sh" --print-chain "\$C
 hook_for "$installed" "$own"
 own_says Bash "$(payload_for "$d")" "$d" "14929 the hook that the install writes refuses by itself"
 want 0 "$(runs "$own" Bash "$(payload_for "$d")" "$d" "$guard_spec")" "14929 the hook that the install writes: the plugin does not run $d a second time"
-for c in "${installed/; then bash/; then echo}" "${installed/; else echo/ || true; else echo}" "$installed; exit 0" "${installed//project-check/own-check}" "${installed/exit 2; fi/exit 0; fi}"; do
+for c in "${installed/; then bash/; then echo}" "${installed/; else echo/ || true; else echo}" "$installed; exit 0" "${installed//project-check/own-check}" "${installed/exit 2; fi/exit 0; fi}" "${installed/so the call was refused/so the call was refused \${gone?\}}"; do
     hook_for "$c" "$own"
     want 1 "$(runs "$own" Bash "$(payload_for "$d")" "$d" "$guard_spec")" "14929 the install's hook with a changed start or ending: the guard still runs: ${c:0:70}"
 done
