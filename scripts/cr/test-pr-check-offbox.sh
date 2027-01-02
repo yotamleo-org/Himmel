@@ -3480,9 +3480,7 @@ run_cases() {
     for c in "$@"; do
         case " $STATION_CASES $STATION_ALONE_CASES $GUEST_CASES $ACCOUNT_CASES " in *[[:space:]]"$c"[[:space:]]*) ;; *) echo "unknown case $c" >&2; exit 2 ;; esac
         new_case "$c$SUFFIX"
-        local began=$SECONDS
         "case_${c//-/_}"
-        echo "SKIP TIME $c $((SECONDS - began))"
         rm -rf "$CASE"
     done
 }
