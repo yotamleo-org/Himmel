@@ -39,3 +39,28 @@ not go to main.
   main exactly as Git makes it, and the change against main has the same patch sum. Otherwise the reviewer looks again.
 
 This stops mistakes, not somebody who writes the file by hand.
+
+## What they found, and what came of it
+
+`scripts/eval/review-record.py` keeps each look of a reader, judge or guard reader with its findings. Builders and
+reviewers do nothing for it: it reads the last answer of each look from T3 Code's record, by key, and only in threads of
+this project. The daily run of `scripts/eval/stability-scorecard.sh` does the update.
+
+```bash
+python3 scripts/eval/review-record.py update      # what is new since the last run
+python3 scripts/eval/review-record.py show        # counts per role and model
+python3 scripts/eval/review-record.py sample 40 --model <name> > sample.json   # findings of one model
+python3 scripts/eval/review-record.py grade sample.json                        # the same file with the grades
+```
+
+| What came of a finding | When |
+|---|---|
+| repaired | the next commit that was read changed the place it names, or within three lines of it |
+| not repaired | a newer commit was read and the place is as it was |
+| no place | a list line names no file and line: a finding or only a note, so it is counted apart |
+| unknown | no newer commit was read, or a commit is not on this computer |
+
+"Repaired" means that the builder changed the place, not that the finding was right. To know that, a model of another
+family grades a sample: it reads each finding at its commit and adds `"right": true` or `"right": false`. `show` then
+prints beside the count how many were right, and how often "repaired" and the grade agree. The record, `~/.himmel/state/review-record.jsonl`, holds private text and stays on the computer; only counts
+go out.
