@@ -500,7 +500,7 @@ looked=$(grep -cx 7 "$TMP_ROOT/pauses")
 trees=$(git -C "$REPO" worktree list | wc -l)
 expect "10c: --pause waits before the closer looks, not before the 16 folders that plainly stay ($looked of $trees)" "$out" test "$looked" -gt 0 -a "$looked" -le $((trees - 17))
 expect "10c: a project that gets the clean-up gets its look ahead too" "" grep -qx "  scripts/lib/worktree-lookahead.py" "$SCRIPT_DIR/adopt.sh"
-if [ -d /proc/self ]; then
+if [ "$(uname -s)" = Linux ]; then
     SLOW_BIN="$TMP_ROOT/slow-bin"; mkdir -p "$SLOW_BIN"
     cat > "$SLOW_BIN/sleep" <<STUB
 #!/bin/sh
