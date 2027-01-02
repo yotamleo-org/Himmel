@@ -24,10 +24,10 @@ scope="" base_sha="" from_sha="" impacted_n="" unverdicted_n="" skip_n="" rc_n="
 local_pass_file="" ruled_skip_file="" count_n="" rekey_mode=0
 suites_blob="" list_mb="" lister_id="" ops_file="" lineage_kind="" family="" actor=""
 reason_code="" stop_kind="" size0_n="" size_n="" ratio_v="" key_v="" heads_v=""
-bundle_file="" run_id="" dispatch_sha="" pair_result="" pair_base="" diff_sha="" ctx_sha="" slot_sha="" authors_csv="" first_j="" second_j="" floor_j="" cands_j="" verify_j="" paid_j=""
+bundle_file="" run_id="" dispatch_sha="" writer_model="" pair_result="" pair_base="" diff_sha="" ctx_sha="" slot_sha="" authors_csv="" first_j="" second_j="" floor_j="" cands_j="" verify_j="" paid_j=""
 while [ $# -gt 0 ]; do case "$1" in
   --branch) branch="$2"; shift 2;; --head) head="$2"; shift 2;;
-  --model) model="$2"; shift 2;; --responding-model) responding_model="$2"; shift 2;;
+  --model) model="$2"; shift 2;; --responding-model) responding_model="$2"; shift 2;; --writer-model) writer_model="$2"; shift 2;;
   --id) id="$2"; shift 2;;
   --severity) severity="$2"; shift 2;; --file) file="$2"; shift 2;;
   --line) line="$2"; shift 2;; --verdict) verdict="$2"; shift 2;;
@@ -768,7 +768,7 @@ ledger="${CR_LEDGER:-$(git rev-parse --git-common-dir 2>/dev/null)/cr-critic-sco
 
 ts="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 # shellcheck disable=SC2016  # the $-refs inside are a JS heredoc (process.env), not shell expansions
-KIND="$kind" BRANCH="$branch" CALLER_BRANCH="$caller_branch" HEAD_="$head" RAW_HEAD="$raw_head" MODEL="$model" RESPONDING_MODEL="$responding_model" ID="$id" SEV="$severity" \
+KIND="$kind" BRANCH="$branch" CALLER_BRANCH="$caller_branch" HEAD_="$head" RAW_HEAD="$raw_head" MODEL="$model" RESPONDING_MODEL="$responding_model" WRITER_MODEL="$writer_model" ID="$id" SEV="$severity" \
 FILE="$file" LINE="$line" VERDICT="$verdict" STATUS="$status" BATCH_FILE="$batch_file" \
 PROMPT_CHARS="$prompt_chars" RESPONSE_CHARS="$response_chars" TS="$ts" LEDGER="$ledger" ARTIFACT="$artifact" PERSPECTIVE="$perspective" \
 ATTEMPT_NUM="$attempt_num" DURATION_SECS="$duration_secs" ROUND="$round" DISPOSITION_ROUND="$disposition_round" \
@@ -1710,6 +1710,7 @@ RUN_ID="$run_id" DISPATCH_SHA="$dispatch_sha" REASON="$reason" DETAIL="$detail" 
   } else {
     rec={kind:"avail",ts:e.TS,branch:e.BRANCH,head:e.HEAD_,model:e.MODEL,status:e.STATUS,artifact:e.ARTIFACT,perspective:e.PERSPECTIVE};
     if(e.RESPONDING_MODEL) rec.responding_model=e.RESPONDING_MODEL;
+    if(e.WRITER_MODEL) rec.writer_model=e.WRITER_MODEL;
     if(e.EFFORT) rec.effort=e.EFFORT;
     if(e.REASON) rec.reason=e.REASON;
     if(e.DETAIL) rec.detail=e.DETAIL;
