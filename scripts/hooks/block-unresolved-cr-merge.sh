@@ -488,9 +488,13 @@ fi
 
 if [ -n "$pr_repo_root" ] && [ "$own_fork" != "1" ]; then
     pr_title=$(printf '%s' "$go_meta" | jq -r '.title // empty') || pr_title=""
-    title_why=$(cd "$pr_dir" && TICKET_ID_REQUIRED=0 bash "$SCRIPT_DIR/../lib/check-pr-title.sh" "$pr_title" 2>&1) \
-        || _deny "the title of PR #$go_num needs the form this project chose, like 'fix: the player no longer falls through the floor'. Change it, then merge again: gh pr edit $go_num --title '<new title>'
-$title_why"
+    if ! title_why=$(cd "$pr_dir" && TICKET_ID_REQUIRED=0 bash "$SCRIPT_DIR/../lib/check-pr-title.sh" "$pr_title" 2>&1); then
+        case "$title_why" in
+            *"does not match conventional commit format"*)
+                _deny "the title of PR #$go_num needs the form this project chose, like 'fix: the player no longer falls through the floor'; change it with: gh pr edit $go_num --title '<new title>'" ;;
+        esac
+        _deny "the title of PR #$go_num could not be checked: $title_why"
+    fi
 fi
 
 if [ "$is_worker" -eq 1 ] || for_himmel; then

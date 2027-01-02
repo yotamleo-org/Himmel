@@ -127,7 +127,7 @@ warn_nonconforming_attestation_trailers() {
 }
 warn_nonconforming_attestation_trailers "${COMMIT_MSG}" || true
 
-if git rev-parse -q --verify MERGE_HEAD >/dev/null 2>&1; then
+if [ "$TITLE_OF" = commit ] && git rev-parse -q --verify MERGE_HEAD >/dev/null 2>&1; then
   exit 0
 fi
 
@@ -155,13 +155,13 @@ if printf '%s\n' "${FIRST_LINE}" | grep -Eq '^Revert ".+"$'; then
     fi
   fi
 fi
-case "${FIRST_LINE}" in
-  fixup!*|squash!*) SKIP_CONVENTIONAL=1 ;;
+case "${TITLE_OF}:${FIRST_LINE}" in
+  commit:fixup!*|commit:squash!*) SKIP_CONVENTIONAL=1 ;;
   *) SKIP_CONVENTIONAL=0 ;;
 esac
 
 STRIPPED=$(printf '%s\n' "${COMMIT_MSG}" | sed '/^#/d' | sed '/^[[:space:]]*$/d')
-if [ -z "${STRIPPED}" ]; then
+if [ "$TITLE_OF" = commit ] && [ -z "${STRIPPED}" ]; then
   exit 0
 fi
 

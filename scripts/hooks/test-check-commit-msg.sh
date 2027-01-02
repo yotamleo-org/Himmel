@@ -504,6 +504,10 @@ $BAD" > "$RM/MSG"
 rc=0
 ( cd "$RM" && env TICKET_ID_REQUIRED=0 bash "$SCRIPT" --attest-refuse "$RM/MSG" ) >/dev/null 2>&1 || rc=$?
 if [ "$rc" -eq 0 ]; then printf '  PASS  %s\n' "refuse mode: MERGE_HEAD present skips the refusal"; else printf '  FAIL  %s (rc=%s)\n' "refuse mode: MERGE_HEAD present skips the refusal" "$rc"; failures=$((failures + 1)); fi
+printf 'a free title\n' > "$RM/MSG"
+rc=0
+( cd "$RM" && env TICKET_ID_REQUIRED=0 CONVENTIONAL_COMMITS=pull-requests bash "$SCRIPT" --pull-request "$RM/MSG" ) >/dev/null 2>&1 || rc=$?
+if [ "$rc" -eq 1 ]; then printf '  PASS  %s\n' "a merge in progress does not free the title of a pull request"; else printf '  FAIL  %s (rc=%s)\n' "a merge in progress does not free the title of a pull request" "$rc"; failures=$((failures + 1)); fi
 rm -rf "$RM"
 expect_warn "no flag: a bad Security reviewed token still warns and passes" 0 1 \
   "chore: add feature

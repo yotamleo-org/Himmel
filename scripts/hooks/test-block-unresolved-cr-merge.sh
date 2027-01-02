@@ -282,9 +282,12 @@ err_has title-free-by-default-refuses "gh pr edit 42 --title"
 title_row title-free-on-refuses 2 "a softer jump" 1
 title_row title-free-pull-requests-refuses 2 "a softer jump" pull-requests
 err_has title-free-pull-requests-refuses "the title of PR #42 needs the form"
+err_lacks title-free-pull-requests-refuses "REJECTED"
 title_row title-in-form-pull-requests-allows 0 "feat(jump): a softer jump" pull-requests
 title_row title-free-off-allows 0 "a softer jump" 0
+title_row title-starting-with-a-number-off-allows 0 "#12: a softer jump" 0
 title_row title-not-read-refuses 2 "" pull-requests
+err_has title-not-read-refuses "could not be checked"
 TRACKER=github title_row title-without-ticket-allows 0 "fix: a softer jump" 1
 printf 'module.exports = {};\n' > "$TMP/commitlint.config.js"
 title_row title-of-a-project-with-its-own-rule-allows 0 "a softer jump" ""

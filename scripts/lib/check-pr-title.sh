@@ -8,15 +8,6 @@ if [ -z "$TITLE" ]; then
     echo "Usage: check-pr-title.sh <title>" >&2
     exit 2
 fi
-case "$TITLE" in
-    \#*)
-        echo "check-pr-title: title must not be comment-only (a leading '#' is" >&2
-        echo "stripped as a comment by check-commit-msg.sh, so it would pass" >&2
-        echo "there with nothing left to validate)" >&2
-        exit 1
-        ;;
-esac
-
 if grep -Eq '^Revert ".+"$' <<< "$TITLE"; then
     exit 0
 fi
