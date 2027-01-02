@@ -35,6 +35,7 @@ Second brain
 Look things up
   Slash commands
   The himmelctl command
+  Every setting
   Settings & configuration
   Jira integration
   What changes on your machine

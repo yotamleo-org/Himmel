@@ -3,6 +3,16 @@
 # --doc and --workers-from, a worker whose tails= turns WRAPPED (or whose acts= turns
 # MERGED) is wrapped by the waiter itself through worker-event.sh, with no wake:
 KP=HIMMEL
+r0_part=a
+if [ "${1:-}" = --part ]; then
+    case "${2:-}" in
+        a|b|c|d) r0_part="$2" ;;
+        *) echo "test-chief-wait-r0.sh: --part takes a, b, c or d" >&2; exit 2 ;;
+    esac
+    shift 2
+fi
+_part() { [ "$r0_part" = "$1" ]; }
+
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
 WAIT="${CHIEF_WAIT:-$HERE/chief-wait.sh}"
@@ -177,6 +187,15 @@ EOF
 chmod +x "$WORK/bin/timeout"
 relay_path="$PATH"
 export PATH="$WORK/bin:$PATH"
+
+if ! _part a; then
+export HIMMEL_CONFIG_DIR="$WORK/no-conf"
+READY_A='- 10:00 READY 2566 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa GREEN'
+READY_B='- 10:30 READY 2567 bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb GREEN'
+STILL_LIVE='- 10:31 LIVE — waiting on CI'
+fi
+
+if _part a; then
 reset_stub
 fleet r0k
 echo 1.2 > "$STUB/le.sleep"
@@ -320,12 +339,9 @@ wait_wake "$WPID"
 check "(r0r) re-armed waiter starts with N2" "N2 WRAPPED — done" "$(cat "$STUB/le.stdin.2" 2>/dev/null)"
 contains "(r0r) later worker wraps across re-arm" "$(cat "$WORK/r0r-rearm.out")" "absorbed since last wake: wraps=1 (N2)"
 stop_waiter
+fi
 
-export HIMMEL_CONFIG_DIR="$WORK/no-conf"
-READY_A='- 10:00 READY 2566 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa GREEN'
-STILL_LIVE='- 10:31 LIVE — waiting on CI'
-READY_B='- 10:30 READY 2567 bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb GREEN'
-
+if _part b; then
 reset_stub
 fleet r0s4
 printf -- '%s\n%s\n' "$READY_A" "$STILL_LIVE" >> "$L"
@@ -487,6 +503,9 @@ wait_call 3 600
 check "(10901-r1k) N1's wrap is one of the first two calls" "1" "$(cat "$STUB/le.stdin.1" "$STUB/le.stdin.2" 2>/dev/null | grep -c '^N1 WRAPPED')"
 stop_waiter
 
+fi
+
+if _part c; then
 r0s_run() {
     reset_stub; fleet "$1"
     printf '%s\n' "$2" > "$STUB/le.out"; echo "$3" > "$STUB/le.rc"
@@ -609,7 +628,9 @@ wait_wake "$WPID"
 check "(r0e) the tick change wakes as before" "WAKE tick changed=tails usage=PROCEED" "$(head -n 1 "$WORK/r0e.out")"
 check "(r0e) worker-event never ran" "" "$(cat "$STUB/le.calls" 2>/dev/null)"
 stop_waiter
+fi
 
+if _part d; then
 reset_stub
 fleet2 r0f
 tick_line "N1:LIVE,N2:LIVE"
@@ -817,6 +838,7 @@ contains "(sz) the second wake carries the new row" "$(cat "$WORK/sz2.out")" "bu
 lacks "(sz) the second wake does not repeat the first row" "$(cat "$WORK/sz2.out")" "ACME-9201"
 stop_waiter
 unset HANDOVER_DIR
+fi
 
 echo
 if [ "$fails" -eq 0 ]; then echo "ALL PASS"; else echo "$fails FAILED"; exit 1; fi

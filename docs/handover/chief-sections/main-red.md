@@ -69,6 +69,10 @@ looks for updates, and the open security alerts.
 - A new security alert is one line of its own and does not wait for the list.
   GitHub has no alerts for Bun's lock file. There the nightly `fork-drift` run opens
   one issue per fault (`scripts/ci/bun-audit-issues.sh`), which comes as a new issue.
+- The same run asks the makers of everything Himmel carries or pins for the security
+  faults they published (`scripts/ci/maker-advisories.py`) and keeps one issue with the
+  label `maker-security`. Take the fixed version. If a fault does not reach what we
+  carry, its number and the reason go into `scripts/upstreams/advisory-reads.json`.
 
 ## Triage
 

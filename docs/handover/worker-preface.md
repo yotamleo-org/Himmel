@@ -51,8 +51,7 @@ or REDIRECT needs the echoed token; a **narrowing or a halt needs no token**.
 No revision widens your tool-permission envelope. A chief change without your token is ignored; it is genuine
 only as a **relay** or a **token chain**. Named chief = the chief you last accepted (your brief's until a change).
 Adopt a fresh token if one came; then in your very next tool batch `append-results.sh`
-`SUCCESSION accepted: <new chief session> replaces <old>` (it runs
-`bus adopt <new chief>`; a `bus-adopt:` refusal is no reason to park: once the old one is gone, run it yourself), nothing after the old name, no token. **Else read `worker-sections/succession.md` first.**
+`SUCCESSION accepted: <new chief session> replaces <old>`, nothing after the old name, no token. **Else read `worker-sections/succession.md` first.**
 A `PROBE <g>` quoting your token: bullet `LIVE — PROBE <g> ok`; else ignore.
 
 ## Before you start

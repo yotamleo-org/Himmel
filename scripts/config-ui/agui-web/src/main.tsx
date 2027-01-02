@@ -1,12 +1,14 @@
 import "./zod-jitless";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
 import { FleetPage, useFleet } from "./Fleet";
 import { RagEvalPage } from "./RagEval";
 import { isRagEvalHash } from "./rag-eval-model";
 import { Shell } from "./Shell";
-import { consoleFromHash, fleetToken, sourceFromLocation } from "./stream";
+// @ts-expect-error: plain ES module shared with the chief (no types).
+import { shareKey } from "../../public/nav.js";
+import { consoleFromHash, keepKey, loginKey, sourceFromLocation, takeKey } from "./stream";
 
 const plainFetch = typeof window === "undefined" ? null : window.fetch;
 if (plainFetch) window.fetch = (async (...args: Parameters<typeof fetch>) => {
@@ -31,21 +33,28 @@ function showNotReady(text: unknown) {
 }
 
 function Root() {
+  const [key, setKey] = useState(takeKey);
   const [hash, setHash] = useState(location.hash);
+  const held = useRef(key);
+  held.current = key;
   useEffect(() => {
-    const on = () => setHash(location.hash);
+    const on = () => { setKey(takeKey() || held.current); setHash(location.hash); };
     addEventListener("hashchange", on);
     return () => removeEventListener("hashchange", on);
   }, []);
-  const p = new URLSearchParams(hash.replace(/^#/, ""));
-  const fleet = useFleet(p.get("t"));
-  const token = fleetToken(hash);
-  const run = p.get("run");
-  const source = useMemo(() => sourceFromLocation(hash), [run, p.get("t")]);
+  useEffect(() => {
+    const take = (k: string) => { if (!k || held.current) return; keepKey(k); setKey(k); };
+    if (!held.current) loginKey().then(take);
+    return shareKey(() => held.current, take);
+  }, []);
+  const run = new URLSearchParams(hash.replace(/^#/, "")).get("run");
+  const fleet = useFleet(key || null);
+  const token = run ? "" : key;
+  const source = useMemo(() => sourceFromLocation(hash, key), [run, key]);
   return (
-    <Shell token={p.get("t")} run={p.get("run")} fleet={fleet}>
+    <Shell token={key || null} run={run} fleet={fleet}>
       {token && isRagEvalHash(hash) ? <RagEvalPage token={token} />
-        : token ? <FleetPage token={token} state={fleet} console={consoleFromHash(hash)} /> : <App key={hash} source={source} />}
+        : token ? <FleetPage token={token} state={fleet} console={consoleFromHash(hash)} /> : <App key={`${key} ${hash}`} source={source} />}
     </Shell>
   );
 }

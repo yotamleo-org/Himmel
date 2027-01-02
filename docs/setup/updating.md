@@ -138,6 +138,9 @@ bash ~/himmel/scripts/adopt.sh --profile core --scope project --dry-run
    `skipped`, `failed` or `not-attempted`, and a **DRIFT** block names anything
    the installer could not converge, each with a remedy line. The first line is
    the path of the full log.
+   One run is enough when you update from v1.1.3-pre.5 or newer: as soon as the new
+   version is there, its own updater does the rest of the run. From an older version
+   run the update twice; the second run does the steps the newer version added.
 3. Read the `.env migration` block: it shows where each `.env` key would go
    and moves nothing without `-y`, a flag of `migrate-env.sh` and not of the update: it prints the command to run; after a
    move it names the backup path, and the restore command unless a backup scrub
@@ -245,6 +248,18 @@ node ~/himmel/scripts/himmelctl/bin.js uninstall --dry-run
 # the real thing (asks Proceed? [y/N])
 node ~/himmel/scripts/himmelctl/bin.js uninstall
 ```
+
+**Only one project?** Add `--scope project`, in that project's folder:
+
+```bash
+node ~/himmel/scripts/himmelctl/bin.js uninstall --scope project --dry-run
+node ~/himmel/scripts/himmelctl/bin.js uninstall --scope project
+```
+
+It takes out this project's git hooks (your own come back), himmel's settings
+and the files himmel copied in. Your other projects, the `himmelctl` command
+and everything else on the computer stay. At the end it names the projects
+that still have himmel. Commit the result.
 
 **Undo first, then delete the download:** the uninstaller lives in it. The
 install also keeps a copy in `~/.himmel/uninstall/`, so undo still works if
@@ -496,7 +511,8 @@ from a non-`@himmel` marketplace; the report prints the
 `claude plugin install …@himmel` / migrate commands for any gap; run it
 standalone with `bash scripts/himmel-update.sh --plugins-check`), a lean
 plugin-set reconcile, a **retired-plugin
-removal offer** (`scripts/machine-setup/remove-retired-plugin.sh`: silent when the retired
+removal** (`scripts/machine-setup/remove-retired-plugin.sh`: `himmel-bus@himmel` goes without a
+question, its message log stays; silent when the retired
 response-compression plugin is absent; on a TTY it asks `Remove now? [Y/n]`
 with the default being remove; a non-interactive run prints the advisory and
 the two manual commands and removes nothing; for the two
@@ -512,6 +528,13 @@ does not stand still at the macOS permission question; the crontab entry stays a
 it was.
 
 ### Which plugins an update calls
+
+When the installed files of a himmel plugin differ from the checkout at the same
+version, the update writes the changed files into the installed copy. It does so
+for every copy, whether the plugin is switched on for you, in one project only, for a
+scheduled job or not at all. Nothing is uninstalled, and what you switched off
+stays off. An update started in a linked worktree leaves the copies alone.
+Restart open sessions to use the new files.
 
 `claude plugin update` starts the Claude CLI once per call, so the update step
 calls it only for a plugin that is behind or due:
@@ -1084,8 +1107,7 @@ Some plugins that himmel did install are left alone too:
 - Claude Code can give a plugin a new install time when it is installed again
   while it is already there. That is what a second installer run does with
   every plugin it lists, and what `/himmel-ops:himmel-update` does when it
-  reinstalls a plugin that its update did not move to the new version, or an
-  `@himmel` plugin whose cached files differ from the checkout.
+  reinstalls a plugin that its update did not move to the new version.
   Such a plugin counts as installed again and is left alone. The installer
   lists the plugins the floor has on and the on-demand ones; a plugin the
   floor had already dropped at the time of that run is not installed again and

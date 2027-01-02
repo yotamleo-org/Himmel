@@ -11,6 +11,7 @@ command -v grep >/dev/null 2>&1 || { echo "setup: grep is absent"; exit 2; }
 
 w="$(mktemp -d "${TMPDIR:?}/ev-6395.XXXXXX")" || { echo "setup: no scratch directory"; exit 2; } # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$w"' EXIT
+cd "$w" || { echo "setup: no scratch directory"; exit 2; }
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t
 
