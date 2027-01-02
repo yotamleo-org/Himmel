@@ -41,10 +41,6 @@ function resolveAuditAnchor(ctx = {}) {
   return { repo: path.resolve(path.join(MODULE_DIR, '..', '..')), source: 'self-checkout' };
 }
 
-function repoRoot() {
-  return resolveAnchor().repo;
-}
-
 function settingsPath() {
   return process.env.CLAUDE_USER_SETTINGS || path.join(os.homedir(), '.claude', 'settings.json');
 }
