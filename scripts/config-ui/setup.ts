@@ -238,8 +238,10 @@ export function secretWrite(b: Record<string, unknown>, o: SetupOpts & { service
 
 const VAULT_TOKEN = "HIMMEL_VAULT_TOKEN";
 const known = new Set([...savable, ...(manifest.stationSecrets as Entry[])].map((e) => e.name));
-/** A key under a name of the user's own: no name that Himmel uses itself, and one that reads like a key, so that no setting of another program is stored as one. */
-export const ownName = (name: string): boolean => /^(?!HIMMEL|TELEGRAM_)[A-Z][A-Z0-9_]{0,56}_(KEY|TOKEN|SECRET|PASSWORD)$/.test(name) && !known.has(name);
+/** Names that Himmel, or another program for its own sign-in, takes from the environment. */
+const TAKEN = /^(HIMMEL|TELEGRAM_|ANTHROPIC_|CLAUDE_|CODEX_|OPENAI_|OPENROUTER_|GEMINI_|GOOGLE_|GH_|GITHUB_|AWS_)/;
+/** A key under a name of the user's own: one that reads like a key, so that no setting of another program is stored as one. */
+export const ownName = (name: string): boolean => /^[A-Z][A-Z0-9_]{0,56}_(KEY|TOKEN|SECRET|PASSWORD)$/.test(name) && !TAKEN.test(name) && !known.has(name);
 
 function keyringWrite(name: string, value: unknown, o: SetupOpts, had = false, project?: Project): SecretResult {
   const root = project?.path ?? o.himmelRoot, flags = project ? ["--project"] : [], target = project ? `${name} (${project.name})` : name;
@@ -260,7 +262,7 @@ export function keyWrite(b: Record<string, unknown>, o: SetupOpts, held: string[
   if (project && !ownName(b.name)) return fail(400, "only a key under a name of your own can belong to one project");
   if (b.name === VAULT_TOKEN) return keyringWrite(b.name, b.value, o);
   if (ownName(b.name)) return keyringWrite(b.name, b.value, o, held.includes(b.name), project);
-  if (!savable.some((e) => e.name === b.name)) return fail(400, known.has(b.name) || /^(HIMMEL|TELEGRAM_)/.test(b.name) ? "Himmel uses this name itself; take another one" : "a name has capital letters, digits and _, and ends in _KEY, _TOKEN, _SECRET or _PASSWORD");
+  if (!savable.some((e) => e.name === b.name)) return fail(400, known.has(b.name) || TAKEN.test(b.name) ? "Himmel or another program uses this name itself; take another one" : "a name has capital letters, digits and _, and ends in _KEY, _TOKEN, _SECRET or _PASSWORD");
   const change = b.value === null ? { name: b.name, op: "remove" } : { name: b.name, op: "set", value: b.value };
   const had = secretState(b.name, ctxOf(o)).stored;
   const r = secretWrite(change, { ...o, serviceMode: false }, savable);

@@ -31,7 +31,7 @@ beforeEach(async () => {
   for (const path of [shop, blog]) execFileSync("git", ["init", "-q", path]);
   const cache = join(dir, "cache");
   mkdirSync(cache);
-  writeFileSync(join(cache, "state.json"), JSON.stringify({ targets: Object.fromEntries([shop, blog].map((path) => [path, { adoptedAt: "2027-01-01T00:00:00Z" }])) }));
+  writeFileSync(join(cache, "state.json"), JSON.stringify({ targets: {}, given: Object.fromEntries([shop, blog].map((path) => [path, { adoptedAt: "2027-01-01T00:00:00Z" }])) }));
   const login = sessionStub(dir);
   password = login.password;
   env = { HIMMELCTL_CACHE_DIR: cache, CONFIG_UI_IDLE_MS: "60000", HIMMEL_CONFIG_DIR: join(home, ".himmel"), ...login.env, HOME: home, HIMMEL_SECRETS_KEYRING: "" };
@@ -91,7 +91,7 @@ test("a key of one project goes before the one for all, and no other project get
 
 test("a name that Himmel uses, or that does not read like a key, is refused", async () => {
   const start = ring();
-  for (const name of ["HIMMEL_UI_LOGIN", "HIMMELCTL_SUDO_PASSWORD", "HIMMEL_OTHER_TOKEN", "TELEGRAM_BRIDGE_BOT_TOKEN", "XAI_API_KEY", "NODE_OPTIONS", "PATH", "ARMAUTOMERGE", "shop_key", "SHOP_KEY=1", ""]) {
+  for (const name of ["HIMMEL_UI_LOGIN", "HIMMELCTL_SUDO_PASSWORD", "HIMMEL_OTHER_TOKEN", "TELEGRAM_BRIDGE_BOT_TOKEN", "XAI_API_KEY", "ANTHROPIC_AUTH_TOKEN", "GH_TOKEN", "NODE_OPTIONS", "PATH", "ARMAUTOMERGE", "shop_key", "SHOP_KEY=1", ""]) {
     expect([name, (await save(name, "shop-value")).status]).toEqual([name, 400]);
   }
   expect((await save("SHOP_STATS_KEY", "two words")).status).toBe(400);

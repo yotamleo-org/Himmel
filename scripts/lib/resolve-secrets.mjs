@@ -106,10 +106,18 @@ export async function keyLayers(root, names, env) {
   return { state, layers };
 }
 
-/** The names, never the values, of every key in the keyring, or with --project in flags of every key that belongs to the project at root; none while it is locked. */
-export async function keyringNames(root, env, flags = []) {
-  const { stdout } = await runAsync(['status', '--root', root, ...flags], env);
+/** The names, never the values, of every key in the keyring, or with --project in flags of every key that belongs to the project at root; none while it is locked. onFail as in resolveSecretsAsync. */
+export async function keyringNames(root, env, onFail, flags = []) {
+  const { status, stdout } = await runAsync(['status', '--root', root, ...flags], env);
+  if (status !== 0 || stdout.includes('listing failed')) onFail?.(status);
   return [...stdout.matchAll(/^keyring item: (\w+)$/gm)].map(([, name]) => name);
+}
+
+/** The folders of the projects that have a key of their own in the keyring. */
+export async function keyringProjects(env, onFail) {
+  const { status, stdout } = await runAsync(['projects'], env);
+  if (status !== 0) onFail?.(status);
+  return stdout.split('\n').filter((path) => path && existsSync(path));
 }
 
 /** Store one value in the keyring through `put --stdin`; true on success. Call only when unlocked. */

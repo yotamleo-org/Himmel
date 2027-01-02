@@ -12,7 +12,7 @@ import { basename, dirname, extname, join, resolve, sep } from "node:path";
 import { scrubProviderKeys } from "./scrub-provider-keys";
 import { redact, redactDeep, envValues } from "../himmelctl/lib/redact.js";
 import { parseDotEnv } from "../himmelctl/lib/probes.js";
-import { keyringNames, resolveSecretsAsync } from "../lib/resolve-secrets.mjs";
+import { keyringNames, keyringProjects, resolveSecretsAsync } from "../lib/resolve-secrets.mjs";
 import secretsManifest from "../himmelctl/lib/secrets-manifest.json";
 import { ActionError, buildTable, loadRegistries, resolveAction, type Resolved } from "./actions";
 // @ts-ignore plain browser ES module, no types
@@ -61,7 +61,7 @@ import { telegramGroupWrite } from "./telegram-groups";
 import * as operatorGate from "../himmelctl/lib/operator-gate.js";
 import * as secretStore from "../himmelctl/lib/secret-store.js";
 import * as behaviourConfig from "../himmelctl/lib/behaviour-config.js";
-import { accountCreate, remoteSetup, secretWrite, keyWrite, setupState, verifyDoctor, type SecretResult } from "./setup";
+import { accountCreate, ownName, remoteSetup, secretWrite, keyWrite, setupState, verifyDoctor, type SecretResult } from "./setup";
 import { clearedCookie, createAuth, sessionCookie, writeLogin } from "./login";
 
 const LOOPBACK = "127.0.0.1";
@@ -461,7 +461,10 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
     }
     for (const file of held(() => behaviourConfig.configFiles(setupOpts, "JIRA_BASE_URL"), [])) text(file);
     absorb(listed(readConfLayers(env)));
-    const served = await resolveSecretsAsync(root, SECRET_NAMES, env, (status: number) => { if (status === 4) unread = true; else failed = true; });
+    const notRead = (status: number): void => { if (status === 4) unread = true; else failed = true; };
+    const [served, own] = await Promise.all([resolveSecretsAsync(root, SECRET_NAMES, env, notRead), keyringNames(root, env, notRead).then((names) => resolveSecretsAsync(root, names.filter(ownName), env, notRead))]);
+    const ofProjects = await Promise.all((await keyringProjects(env, notRead)).map(async (path) => resolveSecretsAsync(path, (await keyringNames(path, env, notRead, ["--project"])).filter(ownName), env, notRead)));
+    absorb([own, ...ofProjects].flatMap((m) => Object.values(m)).flatMap((v) => [v, keychainText(v)]).filter(Boolean));
     const decoded = Object.fromEntries(Object.entries(served).map(([k, v]) => [k, keychainText(v)]));
     for (const values of [served, decoded]) {
       absorb(envValues("", parseDotEnv, values));
@@ -1161,7 +1164,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
         return remoting.then((b) => json(b), () => json({ unavailable: { kind: "spawn" } }));
       }
       if (path === "/api/keys" && req.method === "GET") {
-        const asked = url.searchParams.get("project"), project = projectsNow().list.find((p) => p.name === asked);
+        const asked = new URL(req.url).searchParams.get("project"), project = projectsNow().list.find((p) => p.name === asked);
         if (asked !== null && !project) return json({ error: "unknown project" }, 400);
         return json(redactOut(await keyList(keyOpts, project)));
       }
@@ -1194,7 +1197,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
         if (path === "/api/config/key") {
           const asked = (b as Record<string, unknown>).project, project = projectsNow().list.find((p) => p.name === asked);
           if (asked !== undefined && !project) return json({ error: "unknown project" }, 400);
-          const held = project ? await keyringNames(project.path, setupOpts.env, ["--project"]) : await keyringNames(setupOpts.himmelRoot, setupOpts.env);
+          const held = project ? await keyringNames(project.path, setupOpts.env, undefined, ["--project"]) : await keyringNames(setupOpts.himmelRoot, setupOpts.env);
           return setupWriteRoute(() => {
             const r = keyWrite(b as Record<string, unknown>, setupOpts, held, project);
             if (r.status === 200 && !project) forgetTest(keyOpts, String(r.body.name));

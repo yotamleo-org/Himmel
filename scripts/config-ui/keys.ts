@@ -91,7 +91,7 @@ const PLACES: Record<string, string> = { env: "environment", credentials: "envir
 
 export async function keyList(o: KeyOpts, project?: Project): Promise<Record<string, unknown>> {
   const ctx = ctxOf(o), chosen = chosenStore();
-  const [names, projectNames, { state, layers }, roles] = await Promise.all([keyringNames(o.himmelRoot, o.env), project ? keyringNames(project.path, o.env, ["--project"]) : [], keyLayers(o.himmelRoot, KEYS.filter((k) => !inBridge(k)).map((k) => k.name), o.env), readRoles(o.env)]);
+  const [names, projectNames, { state, layers }, roles] = await Promise.all([keyringNames(o.himmelRoot, o.env), project ? keyringNames(project.path, o.env, undefined, ["--project"]) : [], keyLayers(o.himmelRoot, KEYS.filter((k) => !inBridge(k)).map((k) => k.name), o.env), readRoles(o.env)]);
   const before = results(o.results);
   const keys = KEYS.map(({ name, service, label, usedBy, getFrom, how, ask, where }) => {
     const layer = inBridge({ name }) ? store.detect(name, ctx).source : layers[name];
