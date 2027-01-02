@@ -239,6 +239,7 @@ Every message the harness sends to Telegram carries a kind, and `scripts/telegra
 | `cadence:for-you` | escalate | `scripts/luna/cadence-alert.sh` | An alert that needs the operator or can lose data, where alerts are kept as rows: a stopped vault commit, a full disk or memory, a failed backup, a changed settings file. |
 | `cadence:security-audit` | escalate | `scripts/security/security-audit-cadence.sh` | security-audit: 2 new high or critical findings. Cause: new-high-critical findings in the dependency audit. Blocks: nothing yet. Do: read the audit log and decide which finding to fix |
 | `cadence:snyk-scan` | escalate | `scripts/security/snyk-scan-cadence.sh` | snyk-scan: the scan found high findings. Cause: high-findings. Blocks: nothing yet. Do: read the scan log and decide which finding to fix |
+| `cadence:snyk-night` | monitor | `scripts/security/snyk-scan-cadence.sh` | The night did not finish its code scan or the reading of the medium findings, a finding has no answer for three nights, or the harmless ones did not get onto the list. |
 | `cadence:api-credit` | escalate | `scripts/doctor-cadence.sh` | api-credit: prepaid API credit lapses unused on 2030-06-09. Cause: at the present pace it will not be spent in time. Blocks: nothing. Do: open the Status page |
 | `cadence:vm-maintain-login-*` | escalate | `scripts/vm/vm-maintain.sh` | Any `cadence:vm-maintain-login-*` kind: a test VM is signed out of an account, which only the operator can sign back in. |
 | `cadence:grafana-Flow_run_truncated` | monitor | `scripts/observability/grafana-cadence-hook.ts` | Grafana alert rule: Flow run truncated. |
@@ -531,7 +532,8 @@ bridge-persistence install step is re-run. Recipe:
 
 **Required config:**
 
-- `~/.claude/channels/telegram/.env` with `TELEGRAM_BOT_TOKEN=...`
+- the bot's token: the keyring item `TELEGRAM_BRIDGE_BOT_TOKEN`, else
+  `~/.claude/channels/telegram/.env` with `TELEGRAM_BOT_TOKEN=...`; `TELEGRAM_ENV` names a file that replaces both
 - `~/.claude/channels/telegram/access.json` with `{"allowFrom":["<your-id>"]}`
   — hand-authored; the allowlist is a prompt-injection surface (anyone it
   admits can drive bounded runs), so it is never written automatically. `bun

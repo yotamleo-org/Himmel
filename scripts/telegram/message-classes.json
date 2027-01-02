@@ -601,6 +601,16 @@
       "sample": "snyk-scan: the scan found high findings. Cause: high-findings. Blocks: nothing yet. Do: read the scan log and decide which finding to fix"
     },
     {
+      "kind": "cadence:snyk-night",
+      "class": "monitor",
+      "sender": "scripts/security/snyk-scan-cadence.sh",
+      "on-alert": {
+        "do": "escalate",
+        "to": "chief",
+        "reason": "the night did not finish its scan or its reading, and only a look at the log says why"
+      }
+    },
+    {
       "kind": "cadence:api-credit",
       "class": "escalate",
       "group": "needs-you",

@@ -582,6 +582,21 @@ v = vault_of(inbox=[("r.md", rich), ("x.md", "---\ntype: tweet\nsource: https://
 code, out = run_main(v)
 check("default run: rich, X and Instagram clips are not fetched", log == [])
 
+checkout = Path(tempfile.mkdtemp(dir=os.environ.get("HIMMEL_TEST_TMP") or None))
+(checkout / "scripts/lib").mkdir(parents=True)
+(checkout / "scripts/lib/himmel-secrets").write_text('[ "$1 $2 $4" = "get --root FIRECRAWL_API_KEY" ] && echo FIRECRAWL_API_KEY=saved=key\n', encoding="utf-8")
+own_file, mod.__file__ = mod.__file__, str(checkout / "a/b/c/d/tool.py")
+base = {"PATH": os.environ["PATH"]}
+check("the Firecrawl key himmel keeps is used", mod.with_saved_key(base)["FIRECRAWL_API_KEY"] == "saved=key")
+check("a Firecrawl key in the environment wins", mod.with_saved_key({**base, "FIRECRAWL_API_KEY": "own"})["FIRECRAWL_API_KEY"] == "own")
+check("another server never gets the saved Firecrawl key", "FIRECRAWL_API_KEY" not in mod.with_saved_key({**base, "FIRECRAWL_BASE_URL": "https://fc.example"}))
+real_egress = mod.clip_settings._egress
+for setting in ("https://fc.example", "no address"):
+    mod.clip_settings._egress = lambda url=setting: {"firecrawl_base_url": url}
+    check(f"the server of the protected setting never gets it either: {setting}", "FIRECRAWL_API_KEY" not in mod.with_saved_key(base))
+mod.clip_settings._egress = real_egress
+mod.__file__ = own_file
+
 log = []
 install_backends(log, headless_exc=RuntimeError("headless: down"))
 v = vault_of(inbox=[("p.md", triaged_clip("https://example.com/docs/p"))])
