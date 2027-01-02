@@ -49,7 +49,7 @@ export function loadSources(vault) {
   return sources;
 }
 
-function siteOf(source) {
+export function siteOf(source) {
   let host;
   try {
     host = new URL(String(source || "").trim().replace(/^["']|["']$/g, "")).hostname.replace(/\.$/, "");
