@@ -107,6 +107,7 @@ printf 'require("fs").appendFileSync(process.env.STUB_TREE_CALLS, process.argv.s
 export STATE_FEED_TREE_ROWS="$STUB/tree-rows.js" STUB_TREE_CALLS="$TMP/tree.calls"
 export STATE_FEED_IMPORT_RUNS="$STUB/import-runs.js" STUB_RUNS_CALLS="$TMP/runs.calls" STATE_FEED_RUNS_DIR=
 export CADENCE_ALERT_FILE="$TMP/alerts.log" CADENCE_ALERT_DEDUPE_DIR="$TMP/alert-sent" CADENCE_ALERT_SEND_CMD="$STUB/notify"
+unset GCP_WORKER_PROJECT GCP_RUNNERS_PROJECT GCP_RUNNERS_SA STATE_FEED_ALARM_AFTER HIMMEL_MERGE_QUEUE_DIR
 
 bash "$CAD" status >"$TMP/st0.out" 2>&1
 check "status before arming reads not armed" 'grep -q "^not armed  HIMMEL-StateFeed" "$TMP/st0.out"'
@@ -255,6 +256,14 @@ rm -f "$TMP/runner/state-checks-cadence.sh"
 bash "$CAD" arm --force >"$TMP/kept.out" 2>&1
 check "arm --force keeps the values the shell does not name, in every runner" '[ "$(grep -lx "GCP_WORKER_PROJECT=a\\\\ b" "$TMP"/runner/*.sh | wc -l)" = 3 ] && [ "$(grep -lx "STATE_FEED_ALARM_AFTER=5" "$TMP"/runner/*.sh | wc -l)" = 3 ]'
 check "arm --force says which values it kept" 'grep -qx "state-feed: kept from the runner before: GCP_WORKER_PROJECT STATE_FEED_ALARM_AFTER" "$TMP/kept.out"'
+bash "$CAD" arm --force --dry-run >"$TMP/keptdry.out" 2>&1
+check "arm --force --dry-run says what it would keep, not that it kept it" 'grep -qx "DRY state-feed: would keep from the runner before: GCP_WORKER_PROJECT STATE_FEED_ALARM_AFTER" "$TMP/keptdry.out" && ! grep -q "kept from" "$TMP/keptdry.out"'
+cp "$TMP/tab" "$TMP/tab.unpaused"
+sed -i '/# HIMMEL-StateChores/s/^/#2520# /' "$TMP/tab"
+GCP_WORKER_PROJECT='' bash "$CAD" arm --force >/dev/null 2>&1
+bash "$CAD" arm --force >/dev/null 2>&1
+check "the runner of a paused job gives no value back" 'grep -q "^GCP_WORKER_PROJECT=" "$TMP/runner/state-chores-cadence.sh" && ! grep -q "^GCP_WORKER_PROJECT=" "$TMP/runner/state-feed-cadence.sh" "$TMP/runner/state-checks-cadence.sh"'
+cp "$TMP/tab.unpaused" "$TMP/tab"
 STATE_FEED_ALARM_AFTER=7 GCP_WORKER_PROJECT='' bash "$CAD" arm --force >"$TMP/named.out" 2>&1
 check "a value the shell names wins, and an empty one takes it out" '[ "$(grep -h "^STATE_FEED_ALARM_AFTER=" "$TMP/runner/state-feed-cadence.sh")" = STATE_FEED_ALARM_AFTER=7 ] && ! grep -q "^GCP_WORKER_PROJECT=" "$TMP"/runner/*.sh && ! grep -q "kept from" "$TMP/named.out"'
 STATE_FEED_ALARM_AFTER='' bash "$CAD" arm --force >/dev/null 2>&1

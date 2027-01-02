@@ -369,17 +369,22 @@ ARM_FORCE=0
 ARM_ENTRY=""
 ARM_TASK=""
 ARM_KEPT=""
+ARM_KEPT_NAMES=""
 RUNNER_VARS="GCP_WORKER_PROJECT GCP_RUNNERS_PROJECT GCP_RUNNERS_SA STATE_FEED_ALARM_AFTER HIMMEL_MERGE_QUEUE_DIR"
 keep_runner_values() {
-    local v line names=""
+    local v line
+    local -a files=()
+    cron_paused "$FEED_TASK" || files+=("$RUNNER_DIR/state-feed-cadence.sh")
+    cron_paused "$CHECKS_TASK" || files+=("$RUNNER_DIR/state-checks-cadence.sh")
+    cron_paused "$CHORES_TASK" || files+=("$RUNNER_DIR/state-chores-cadence.sh")
+    [ "${#files[@]}" -gt 0 ] || return 0
     for v in $RUNNER_VARS; do
         [ -z "${!v+set}" ] || continue
-        line="$(grep -shm1 "^$v=" "$RUNNER_DIR/state-feed-cadence.sh" "$RUNNER_DIR/state-checks-cadence.sh" "$RUNNER_DIR/state-chores-cadence.sh")"
+        line="$(grep -shm1 "^$v=" "${files[@]}")"
         [ -n "$line" ] || continue
         ARM_KEPT+="${line%%$'\n'*}"$'\n'"export $v"$'\n'
-        names+=" $v"
+        ARM_KEPT_NAMES+=" $v"
     done
-    [ -z "$names" ] || echo "state-feed: kept from the runner before:$names"
 }
 arm_edit() {
     [ -z "$(cron_entry "$ARM_TASK")" ] || [ "$ARM_FORCE" -eq 1 ] || return 3
@@ -450,6 +455,7 @@ cmd_arm() {
     [ "$force" -eq 0 ] || keep_runner_values
     if [ "$dry" -eq 1 ]; then
         echo "DRY state-feed: would install $FEED_TASK (*/$every * * * *), $CHORES_TASK (17 * * * *) and $CHECKS_TASK (*/15 * * * *) under $RUNNER_DIR"
+        [ -z "$ARM_KEPT_NAMES" ] || echo "DRY state-feed: would keep from the runner before:$ARM_KEPT_NAMES"
         return 0
     fi
     [ -f "$root/scripts/state/state-feed-cadence.sh" ] || { echo "ERR state-feed: $root has no scripts/state/state-feed-cadence.sh yet; arm from a checkout that has it" >&2; return 2; }
@@ -462,6 +468,7 @@ cmd_arm() {
     install_job "$CHORES_TASK" "17 * * * *" run-hourly state-chores-cadence.sh "$root" "" || { rc=$?; echo "ERR state-feed: the feed is armed but the hourly chores are not" >&2; return "$rc"; }
     install_job "$CHECKS_TASK" "*/15 * * * *" run-checks state-checks-cadence.sh "$root" "" || { rc=$?; echo "ERR state-feed: the feed and chores are armed but the station checks are not" >&2; return "$rc"; }
     echo "state-feed ARMED: feed every $every min, chores hourly at :17, station checks every 15 min — $RUNNER_DIR"
+    [ -z "$ARM_KEPT_NAMES" ] || echo "state-feed: kept from the runner before:$ARM_KEPT_NAMES"
 }
 
 cmd_status() {
