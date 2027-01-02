@@ -31,15 +31,11 @@ install-single-writer-floor.sh|operator-run installer for .single-writer repos, 
 guard-worker-cache-ttl.sh|Stop hook wired by headed-arm-worker.sh into the native worker profile, not a project hook
 #
 # Out of every hook list on purpose. The program stays for a call by hand or by another program:
-allow-thread-resolve.sh|taken out of the hook lists on purpose, the program stays
 approval-grant-check.sh|taken out of the hook lists on purpose, the program stays
 approval-grant-request.sh|taken out of the hook lists on purpose, the program stays
 auto-arm-on-cap.sh|taken out of the hook lists on purpose, the program stays
 auto-arm-on-subagent-cap.sh|taken out of the hook lists on purpose, the program stays
 block-backend-tier.sh|taken out of the hook lists on purpose, the program stays
-block-bank-lift-writes.sh|taken out of the hook lists on purpose, the program stays
-block-bare-qmd-query.sh|taken out of the hook lists on purpose, the program stays
-block-chokepoint-env-prefix.sh|taken out of the hook lists on purpose, the program stays
 block-edit-live-settings.sh|taken out of the hook lists on purpose, the program stays
 block-edit-on-main.sh|taken out of the hook lists on purpose, the program stays
 block-fork-sync-pr.sh|taken out of the hook lists on purpose, the program stays
@@ -48,13 +44,11 @@ block-jira-compound-write.sh|taken out of the hook lists on purpose, the program
 block-lesson-enforcement-writes.sh|taken out of the hook lists on purpose, the program stays
 block-merged-pr-commit.sh|taken out of the hook lists on purpose, the program stays
 block-new-comment-edit.sh|taken out of the hook lists on purpose, the program stays
-block-rogue-claude-schedule.sh|taken out of the hook lists on purpose, the program stays
 block-rogue-codex-exec.sh|taken out of the hook lists on purpose, the program stays
 block-station-load-test.sh|taken out of the hook lists on purpose, the program stays
 block-subagent-park.sh|taken out of the hook lists on purpose, the program stays
 block-subagent-release-operator.sh|taken out of the hook lists on purpose, the program stays
 block-t3code-unwatch-open-pr.sh|taken out of the hook lists on purpose, the program stays
-block-tail-pipe-on-gates.sh|taken out of the hook lists on purpose, the program stays
 block-terminal-write-fence.sh|taken out of the hook lists on purpose, the program stays
 block-unbounded-tmp-walk.sh|taken out of the hook lists on purpose, the program stays
 block-unexpanded-file-path.sh|taken out of the hook lists on purpose, the program stays
@@ -109,13 +103,10 @@ guard-chief-dispatch.sh|taken out of the hook lists on purpose, the program stay
 guard-chief-foreground.sh|taken out of the hook lists on purpose, the program stays
 guard-chief-kill.sh|taken out of the hook lists on purpose, the program stays
 guard-decision-number.sh|taken out of the hook lists on purpose, the program stays
-guard-identical-denied-retry.sh|taken out of the hook lists on purpose, the program stays
 guard-implementor-dispatch.sh|taken out of the hook lists on purpose, the program stays
 guard-judge-write-scope.sh|taken out of the hook lists on purpose, the program stays
 guard-judge-writes.sh|taken out of the hook lists on purpose, the program stays
-guard-merge-compound.sh|taken out of the hook lists on purpose, the program stays
 guard-outside-issue-create.sh|taken out of the hook lists on purpose, the program stays
-guard-pr-check-literal.sh|taken out of the hook lists on purpose, the program stays
 guard-readiness-tools.sh|taken out of the hook lists on purpose, the program stays
 guard-relay-writes.sh|taken out of the hook lists on purpose, the program stays
 guard-retask-channel.sh|taken out of the hook lists on purpose, the program stays
@@ -136,7 +127,6 @@ readiness-session.sh|taken out of the hook lists on purpose, the program stays
 record-read-clamp.sh|taken out of the hook lists on purpose, the program stays
 record-subagent-state.sh|taken out of the hook lists on purpose, the program stays
 redirect-webfetch-walled-hosts.sh|taken out of the hook lists on purpose, the program stays
-require-quiet-run.sh|taken out of the hook lists on purpose, the program stays
 trigger-cr-on-pr-create.sh|taken out of the hook lists on purpose, the program stays
 trigger-cr-on-push.sh|taken out of the hook lists on purpose, the program stays
 graphify-freshness-advisory.sh|stub: a session open during the update still names it, and its start chain refuses a missing file

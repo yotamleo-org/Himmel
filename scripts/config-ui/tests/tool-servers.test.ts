@@ -220,7 +220,7 @@ test("no value from any of the files reaches the route's answer or the page", as
     expect(inventory.servers.length).toBeGreaterThan(8);
     const answer = JSON.stringify(inventory);
     const { renderToolHealth } = await import("../public/tool-health.js");
-    const html = renderToolHealth({ data: null, inventory }, "t", { tab: "station" }) as string;
+    const html = renderToolHealth({ data: null, inventory }, { tab: "station" }) as string;
     for (const text of [answer, html]) expect(text).not.toMatch(/SECRET|127\.0\.0\.1/);
     for (const word of ["Tool servers", "Claude Code: own settings", "Codex: plugin", "answers", "no answer", "off, no fault", "not checked", "its program is not found"]) expect(html).toContain(word);
   } finally { s.stop(); }
