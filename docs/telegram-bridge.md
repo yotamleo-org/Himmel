@@ -97,7 +97,8 @@ private apart. Each further bot has a name, a key, a list of people, chats and m
 name of small letters and digits; here it is `family`.
 
 Whoever may write to a bot can have it read the files on this computer, except the messages and the key file of
-your other bots. Switch on only bots whose people you trust.
+your other bots. A chat in `telegram.bots.<name>.bridgeLegacyChats` has no limits at all, so it can read those
+too. Switch on only bots whose people you trust.
 
 1. Make the bot with **@BotFather** and store its key. The command asks for it and shows nothing:
    `bash scripts/lib/himmel-secrets put TELEGRAM_BOT_TOKEN_FAMILY`

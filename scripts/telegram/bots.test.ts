@@ -63,21 +63,26 @@ test("a further bot's warning goes to the first bot's first person", async () =>
   expect(existsSync(join(home, "bridge", "bots", "family", "sessions"))).toBe(false);
 });
 
-test("a further bot's people cannot have the other bots' messages or the key file read to them", () => {
+test("the people of one bot cannot have the other bots' messages or the key file read to them", () => {
   const first = join(home, "bridge"), own = join(first, "bots", "family"), work = join(first, "bots", "work");
   for (const d of [join(first, "sessions"), work, join(own, "sessions", "__chat__"), join(home, "primary"), join(home, "project"), join(home, "handovers")]) mkdirSync(d, { recursive: true });
   const rights = () => JSON.parse(bridgeEnvelope({ cwd: join(home, "project"), spawn: { session: "__chat__", chat: 42, routed: true, releaseWrite: false },
     seams: { home, configDir: join(home, ".claude"), managedSettings: join(home, "none.json"), himmelDir: home, primary: join(home, "primary"), handoverRoot: join(home, "handovers"), releaseRoot: join(home, "none"), hostNs: join(home, "host-ns"), jiraHost: null } }));
   become("family");
-  const closed = [join(first, "sessions"), work, join(home, "channel")];
+  writeFileSync(join(home, "key-elsewhere"), "TELEGRAM_BOT_TOKEN=1:first\n");
+  process.env.TELEGRAM_ENV = join(home, "key-elsewhere");
+  mkdirSync(join(home, "channel", "bots"));
+  const closed = [join(first, "sessions"), work, join(home, "channel"), join(home, "key-elsewhere")];
   const { sandbox, permissions } = rights();
   expect(sandbox.filesystem.denyRead).toEqual(closed);
-  for (const p of closed) expect(permissions.deny).toContain(`Read(/${p}/**)`);
+  for (const p of closed.slice(0, 3)) expect(permissions.deny).toContain(`Read(/${p}/**)`);
+  expect(permissions.deny).toContain(`Read(/${closed[3]})`);
   expect(permissions.deny.filter((r: string) => r.startsWith(`Read(/${own}`))).toEqual([]);
   delete process.env.TELEGRAM_BOT;
   mkdirSync(join(first, "sessions", "__chat__"));
   process.env.BRIDGE_ROOT = first;
-  expect(rights().sandbox.filesystem.denyRead).toBeUndefined();
+  process.env.TELEGRAM_ACCESS_PATH = join(home, "channel", "access.json");
+  expect(rights().sandbox.filesystem.denyRead).toEqual([join(first, "bots"), join(home, "channel", "bots")]);
 });
 
 test("the first person of a further bot gets no right to write tickets", async () => {

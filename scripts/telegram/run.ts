@@ -11,7 +11,7 @@ import { behaviourKey, handoverRoot } from "../jira/src/handover-root";
 import { stationJiraBaseUrl } from "../jira/src/env-file";
 import { hostNsFile } from "../jira/src/release/fence-ancestry";
 import { releaseRoot } from "../jira/src/release/paths";
-import { botName, botSection, firstAccessPath, firstRoot } from "./bots";
+import { botName, botSection, firstAccessPath, firstEnvPath, firstRoot } from "./bots";
 import { defaultRoot } from "./bus";
 import { gitDir, projectSettingsFiles } from "./routes";
 import { NOTE_MAX_BYTES, UNPROFILED_TOOLS, type Profile } from "./profiles";
@@ -183,12 +183,13 @@ function bridgeRootDenies(bRoot: string, own: string): string[] {
   return [...[...BRIDGE_ROOT_DENIES.map((n) => join(bRoot, n)), ...bots].map(canonPath), ...others];
 }
 
-/** What a further bot's people may not have read to them: the messages and the key file of the first bot, and the other further bots. */
+/** What the people of one bot may not have read to them: the other bots' folders and, for a further bot, the key file of the first one. */
 function otherBots(bRoot: string): string[] {
-  if (!botName()) return [];
+  const channel = dirname(firstAccessPath());
+  if (!botName()) return [join(bRoot, "bots"), join(channel, "bots")].filter((p) => existsSync(p)).map(canonPath);
   const first = firstRoot(bRoot), bots = dirname(bRoot);
   return [...readdirSync(first).map((n) => join(first, n)).filter((p) => p !== bots),
-    ...readdirSync(bots).map((n) => join(bots, n)).filter((p) => p !== bRoot), dirname(firstAccessPath())].filter((p) => existsSync(p)).map(canonPath);
+    ...readdirSync(bots).map((n) => join(bots, n)).filter((p) => p !== bRoot), channel, firstEnvPath()].filter((p) => existsSync(p)).map(canonPath);
 }
 
 const SESSION_WRITABLE = ["outbox.jsonl", "context.md"];

@@ -16,7 +16,7 @@ import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { getUpdates, getMe, sendMessage, sendDocument, sendChatAction, answerCallbackQuery, getFile, downloadFile, redactChatId, setMessageReaction } from "./telegram-api";
 import { installTimestampedLogging } from "./log-timestamp";
 import { lockdownEnabled } from "./lockdown";
-import { botKey, botName, readBots, warnFirstBot } from "./bots";
+import { botKey, botName, firstEnvPath, readBots, warnFirstBot } from "./bots";
 import { resolveSecretsAsync } from "../lib/resolve-secrets.mjs";
 import { cwdForChat, isAllowed, isGroupAllowed, isOperatorIdentity, loadAccess, operatorChatId, requireMentionForChat, vaultForChat, type Access } from "./gate";
 import { runSession, buildPrompt, isLegacyBridgeChat, BASH_BIN, NO_MODEL, REPO_ROOT, type BridgeSpawn, type RunObserver, type BusPaths, type PermissionMode, type PromptContext } from "./run";
@@ -1620,8 +1620,6 @@ export type LoadedBridgeEnv = Partial<Record<BridgeEnvKey, string>> & {
   path: string;
   source: Partial<Record<BridgeEnvKey, BridgeEnvSource>>;
 };
-
-const firstEnvPath = (): string => process.env.TELEGRAM_ENV ?? join(homedir(), ".claude", "channels", "telegram", ".env");
 
 /** The key of a further bot, from the key store. A key that another bot uses is refused: Telegram gives each message to one reader only. */
 export async function loadBotEnv(bot: string, resolve: (root: string, names: string[]) => Promise<Record<string, string>> = resolveSecretsAsync): Promise<LoadedBridgeEnv> {

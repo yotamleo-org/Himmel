@@ -38,6 +38,8 @@ export function botEnv(name: string): Record<string, string | undefined> {
 
 const above = (path: string): string => dirname(dirname(path));
 export const firstRoot = (root = bridgeRoot()): string => botName() ? above(root) : root;
+/** The file with the key of the first bot. */
+export const firstEnvPath = (): string => process.env.TELEGRAM_ENV ?? join(homedir(), ".claude", "channels", "telegram", ".env");
 export const firstAccessPath = (path = defaultAccessPath()): string => botName() ? join(above(dirname(path)), basename(path)) : path;
 
 /** Warnings of every bot go through the first one, to its first person. */
