@@ -124,7 +124,6 @@ scripts/hooks/detect-dirty-primary.sh	reach:pre-bash-stash	-	-
 scripts/hooks/detect-token-in-output.sh	pending	-	-
 scripts/hooks/end-session-wiki.sh	reach:pre-bash-stash	-	-
 scripts/hooks/guard-agent-model.sh	reach:pre-bash-stash	-	-
-scripts/hooks/guard-bus-store.sh	reach:pre-write	-	-
 scripts/hooks/guard-chief-dispatch.sh	pending	-	-
 scripts/hooks/guard-chief-foreground.sh	pending	-	-
 scripts/hooks/guard-chief-kill.sh	pending	-	-
