@@ -249,7 +249,13 @@ docs/setup/settings-template.json scripts/hooks/bench-hook-stack.test.mjs
 scripts/lib/wire-pretooluse-hooks.sh scripts/hooks/bench-hook-stack.test.mjs
 scripts/luna/pipeline-cadence.sh scripts/hooks/bench-hook-stack.test.mjs
 scripts/jira/README.md scripts/ci/test-pr-plan.sh
+site/src/styles/starlight-map.css scripts/docs/test-adoption-trail.sh
 ROWS
+sources=$(sed -n "s/.*read('\([^']*\)').*/\1/p" "$repo/site/src/trail/render.mjs"; git -C "$repo" ls-files site/src/trail)
+if grep -qxF site/src/styles/tokens.css <<< "$sources"; then pass "the sources of the trail pages are read from their builder"; else fail "no sources of the trail pages found: $sources"; fi
+while read -r path; do
+    if (cd "$repo" && bash "$pick" "$path" 2> /dev/null) | cut -f1 | grep -xF scripts/docs/test-adoption-trail.sh > /dev/null; then pass "$path starts the test of the trail pages"; else fail "$path does not start the test of the trail pages"; fi
+done <<< "$sources"
 new_hook=scripts/hooks/picker-new-hook.sh
 mkdir "$fx/objects" && cp "$(git -C "$repo" rev-parse --path-format=absolute --git-path index)" "$fx/index" || exit 2
 in_copy() {

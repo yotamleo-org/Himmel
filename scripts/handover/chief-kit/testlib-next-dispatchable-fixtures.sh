@@ -86,10 +86,6 @@ mkfleet() {
 }
 
 runcg() {
-    runcg_with_cli "$WORK/cg-stub/index.js" "$@"
-}
-
-runcg_with_cli() {
-    local cli="$1" mir="$2"; shift 2
-    NEXT_DISPATCH_JIRA_CLI="$cli" NEXT_DISPATCH_MIRROR="$mir" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_JIRA_CMD="${NEXT_DISPATCH_JIRA_CMD:-$MIRROR_JIRA}" bash "$SUT" "$@" 2>/dev/null
+    local mir="$1"; shift
+    NEXT_DISPATCH_MIRROR="$mir" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_JIRA_CMD="${NEXT_DISPATCH_JIRA_CMD:-$MIRROR_JIRA}" bash "$SUT" "$@" 2>/dev/null
 }

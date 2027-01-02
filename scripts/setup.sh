@@ -86,7 +86,7 @@ if [ "${#_missing[@]}" -gt 0 ]; then
       node)    echo "    node      — https://nodejs.org (need v18+; nvm or fnm also works)" >&2 ;;
       npm)     echo "    npm       — bundled with node 18+; if missing, reinstall node" >&2 ;;
       bun)     echo "    bun       — https://bun.sh (runs handover armed-resume, qmd search, the Telegram bridge, obsidian-triage tools)" >&2 ;;
-      python3) echo "    python3   — 3.10+; system python on most distros, brew install python on macOS" >&2 ;;
+      python3) echo "    python3   — 3.9+; system python on most distros and macOS, or brew install python" >&2 ;;
       jq)      echo "    jq        — brew install jq (macOS) | install jq with your Linux package manager" >&2 ;;
       gh)      echo "    gh        — https://cli.github.com (GitHub CLI v2.x)" >&2 ;;
       mktemp)  echo "    mktemp    — usually bundled with coreutils; reinstall coreutils" >&2 ;;
