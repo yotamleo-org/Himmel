@@ -7,7 +7,7 @@ Builds a word index (BM25) of the vault's knowledge pages in memory and searches
 clip's title, tags and first lines. Starts no other program, opens no connection, changes nothing.
 Searched: 30-Resources/ down to one folder below it, 60-Maps/*.md and the person pages 20-Areas/*.md.
 Never read: a path that names something private, medical, archived or internal to Himmel, and a
-folder with a .salus marker. Left out: a page with such a tag or a private:/sensitivity: key.
+folder in or below one with a .salus marker. Left out: a page with such a tag or a private:/sensitivity: key.
 Prints one of:
   [[<note path without .md>]] <start of its text>   one line per note, likeliest first
   NONE                                              the search ran and found no note
@@ -25,10 +25,11 @@ FINDS = 14
 PAGES = ("20-Areas/*.md", "30-Resources/*.md", "30-Resources/*/*.md", "60-Maps/*.md")
 CLOSED = r"private|salus|health|medical|archive"
 CLOSED_PATH = re.compile(rf"{CLOSED}|himmel|handover", re.I)
-CLOSED_TAG = re.compile(rf"(?:{CLOSED})(?:/.*)?", re.I)
+CLOSED_TAG = re.compile(CLOSED, re.I)
+CLOSED_MARKS = (".salus", ".salus-profile")
 CLOSED_KEY = re.compile(r"(?mi)^(?:private|sensitivity):(?![ \t]*[\"']?(?:false|no|none|public)\b)")
 NO_KNOWLEDGE = re.compile(r"_?index|hot|log|home|readme|ground-truth|sources-trust-tiers|ai-x-follow-.*", re.I)
-NO_TITLE = re.compile(r"[ \t\"']*(?:\w+ from |post by @)", re.I)
+NO_TITLE = re.compile(r"[ \t\"']*(?:\w+ from [\w-]+\.[\w.-]+(?:/|[\"']?[ \t]*$)|post by @)", re.I)
 OWN_SECTIONS = re.compile(
     r"^## (?:Related Notes|Promotion candidate|Why I Saved This|How I Can Use This|Action Items"
     r"|Author's comments|Best comments)[ \t]*\n.*?(?=^## |\Z)", re.S | re.M)
@@ -63,7 +64,7 @@ def page_paths(vault):
                 continue
             if path.resolve() != path or not path.is_file():
                 continue
-            if any((folder / ".salus").exists() for folder in (path.parent, path.parent.parent)):
+            if any((folder / mark).exists() for folder in path.parents for mark in CLOSED_MARKS):
                 continue
             yield rel[:-3], path
 
@@ -72,7 +73,7 @@ def read_pages(vault):
     pages, starts = {}, {}
     for name, path in page_paths(vault):
         front, tags, body = read_note(path)
-        if CLOSED_KEY.search(front) or any(CLOSED_TAG.fullmatch(t) for t in tags):
+        if CLOSED_KEY.search(front) or any(CLOSED_TAG.search(t) for t in tags):
             continue
         prose = NO_PROSE.sub(" ", body[:12000])
         pages[name] = Counter(words(path.stem) * 6 + words(" ".join(tags).replace("-", " ")) * 3 + words(prose))
@@ -83,7 +84,7 @@ def read_pages(vault):
 def search(pages, query):
     """The names of the pages that fit the query words, best first (BM25)."""
     query = {w: min(n, 3) for w, n in Counter(query).items()}
-    mean = sum(sum(p.values()) for p in pages.values()) / len(pages)
+    mean = sum(sum(p.values()) for p in pages.values()) / len(pages) or 1
     weight = {}
     for w in query:
         having = sum(w in p for p in pages.values())

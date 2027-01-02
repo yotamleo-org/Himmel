@@ -66,6 +66,8 @@ CLIPEOF
 names() { python3 "$TMP/watched.py" "$TOOLS/related-notes.py" "$VAULT" "$CLIP" 2>&1 | sed 's/\]\].*/]]/'; }
 
 assert "a vault without knowledge pages" "SEARCH-UNAVAILABLE: no knowledge pages in 20-Areas, 30-Resources or 60-Maps" "$(names)"
+page "30-Resources/2026.md" "tags: []" "https://example.com/1"
+assert "the only page holds no word" "NONE" "$(names)"
 page "60-Maps/Gardening.md" "tags: [garden]" "Tomatoes and soil."
 assert "no page shares a word" "NONE" "$(names)"
 
@@ -87,6 +89,8 @@ touch "$VAULT/30-Resources/Marked/.salus"
 page "30-Resources/Tech/Agents one.md" "private: true" "$BEST"
 page "30-Resources/Tech/Agents two.md" "tags: [agent-memory, health]" "$BEST"
 page "30-Resources/Tech/Agents three.md" "sensitivity: high" "$BEST"
+page "30-Resources/Tech/Agents five.md" "tags: [archived]" "$BEST"
+page "30-Resources/Tech/Agents six.md" "tags: [life/mental-health]" "$BEST"
 page "outside/Agents four.md" "tags: [agent-memory]" "$BEST"
 ln -s "$VAULT/outside/Agents four.md" "$VAULT/30-Resources/Tech/Agents four.md"
 before="$(cd "$VAULT" && find . -type f -exec cksum {} + | sort)"
@@ -103,6 +107,14 @@ sed 's/^source:/harvest_flag: injection-suspect\
 &/' "$VAULT/$CLIP" > "$VAULT/Clippings/flagged.md"
 assert "of a flagged clip only title and tags are used" "[[30-Resources/Concepts/Context Engineering]]
 [[20-Areas/Ada Example]]" "$(CLIP="Clippings/flagged.md" names)"
+
+sed 's/^title:.*/title: Lessons from ornithology/' "$VAULT/Clippings/flagged.md" > "$VAULT/Clippings/from.md"
+assert "a title with the word from is used" "[[60-Maps/Ornithology]]" "$(CLIP="Clippings/from.md" names | grep Ornithology)"
+for mark in .salus .salus-profile; do
+    touch "$VAULT/$mark"
+    assert "nothing is read in a vault marked $mark" "SEARCH-UNAVAILABLE: no knowledge pages in 20-Areas, 30-Resources or 60-Maps" "$(names)"
+    rm "$VAULT/$mark"
+done
 
 for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do page "30-Resources/Tech/Agents and $i.md" "private: false" "Agents."; done
 assert "at most 14 finds" 14 "$(names | grep -c '^\[\[')"
