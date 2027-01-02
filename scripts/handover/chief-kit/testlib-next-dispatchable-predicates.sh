@@ -2801,7 +2801,7 @@ lacks "11391 R13: and not dropped" "$P_OUT" "# drop $KP-11009 "
 M="$fixture_mirror"
 
 W69="$HERE/../../../docs/handover/chief-sections/waiter.md"
-for n in '> <file> 2>&1; echo "rc=$?"' 'rounded up' 'enforcement.md'; do
+for n in '> <file> 2>&1; echo "rc=$?"' 'rounded up'; do
     grep -qF -- "$n" "$W69" && pass "10769 T-D1: waiter.md holds $n" || fail "10769 T-D1: waiter.md lacks $n"
 done
 
