@@ -12,7 +12,6 @@
 #
 # Bypass: set DESTRUCTIVE_OK=1 in the shell that launched the agent. Session-
 # sticky; restart without it to re-enable the guard.
-# Switched off for good: policy.destructive_check "off" in ~/.himmel/config.json.
 [ -n "${LC_ALL:-}${LANG:-}" ] || export LANG=C
 set -euo pipefail
 
