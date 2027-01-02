@@ -382,6 +382,16 @@ if [ "$(cat "$CRON_FILE")" = "$EDITED_ROW" ]; then
 else
     echo "FAIL 12710: wrong rows after an unreadable record (crontab: $(cat "$CRON_FILE"))"; FAILED=$((FAILED + 1))
 fi
+mkdir -p "$HOME/torn/.himmel"
+printf 'no record\n' > "$HOME/torn/.himmel/provenance.jsonl"
+out=$(HIMMEL_PROVENANCE_DIR="$HOME/torn/.himmel" TELEGRAM_CHANNEL_DIR="$CHANNEL" BRIDGE_ROOT="$BRIDGE" PATH="$STUB_TR:$HBIN" \
+    bash "$CLI" --yes --skip-plugins --skip-hooks </dev/null 2>&1)
+assert_has "12710: a damaged record names the kept cleaner row" "kept cron line HIMMEL-TmpReap, if there is one" "$out"
+if [ "$(cat "$CRON_FILE")" = "$EDITED_ROW" ]; then
+    echo "PASS 12710: a damaged record keeps the cleaner row"
+else
+    echo "FAIL 12710: a damaged record lost the cleaner row (crontab: $(cat "$CRON_FILE"))"; FAILED=$((FAILED + 1))
+fi
 
 mk_state
 printf '99999999\n' > "$BRIDGE/supervisor.pid"

@@ -1867,7 +1867,10 @@ ledger_job_markers() {
 }
 
 ledger_job_kept_markers() {
-  [ "$LEDGER_OK" -eq 1 ] || return 0
+  if [ "$LEDGER_OK" -ne 1 ]; then
+    [ ! -e "$_prov_ledger_path" ] && [ ! -L "$_prov_ledger_path" ]
+    return
+  fi
   local _uj _verdict _units
   _units=$(prov_read_units --kind job) || return 1
   _units=$(jq -c --arg s "$1" 'select((.fields.scheduler // "") == $s)' <<<"$_units") || return 1
