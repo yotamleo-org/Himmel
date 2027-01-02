@@ -154,17 +154,17 @@ tier1() {
 tier2() {
     local lrc=0
     lock_tier 8 qmd-luna-tier2 || return 2
-    local rc=0 tmp covered started=$SECONDS
+    local rc=0 tmp covered out
     covered=$(watermark_field watermark_ts)
     if [ -n "$covered" ] && [ "$(watermark_field tier2_covers)" = "$covered" ]; then
-        echo "qmd-luna-tier2: nothing new since the last full run"
+        echo "qmd-luna-tier2: nothing new to embed"
         return 0
     fi
     local cmd=("$QMD_BIN")
     [ -z "$QMD_JS" ] || cmd+=("$QMD_JS")
     _qmd_egress_ok embed -c "$COLLECTION" || return $?
-    nice -n 15 "${cmd[@]}" embed -c "$COLLECTION" --max-docs-per-batch "$TIER2_MAX_DOCS" --timeout "$TIER2_TIMEOUT_MIN" >/dev/null 2>&1 || rc=$?
-    if [ "$rc" -ne 0 ] || [ $((SECONDS - started)) -ge $((TIER2_TIMEOUT_MIN * 60)) ]; then covered=""; fi
+    out=$(nice -n 15 "${cmd[@]}" embed -c "$COLLECTION" --max-docs-per-batch "$TIER2_MAX_DOCS" --timeout "$TIER2_TIMEOUT_MIN" 2>/dev/null) || rc=$?
+    case "$rc $out" in "0 "*"All content hashes already have embeddings"*) ;; *) covered="" ;; esac
     lock_watermark || lrc=$?
     [ "$lrc" -ne 2 ] || return 2
     if [ "$lrc" -eq 0 ] && [ -f "$WATERMARK" ]; then

@@ -30,6 +30,7 @@ if [ -n "\${CHECK_REFRESH_LOCK:-}" ]; then
 fi
 [ -f "$TMP/fail" ] && exit 3
 [ -f "$TMP/slow" ] && sleep 2
+cat "$TMP/says" 2>/dev/null
 exit 0
 EOF
 chmod +x "$TMP/qmd"
@@ -109,7 +110,9 @@ want_nice=$(( $(nice) + 15 )); [ "$want_nice" -le 19 ] || want_nice=19
 case "$line" in *"nice=$want_nice") ok "runs 15 niceness above the caller" ;; *) bad "nice" "$line" ;; esac
 check "cap recorded" "$(jq .tier2_max_docs "$STATE/qmd-luna-watermark.json")" 50
 
-echo "- tier-2 starts qmd only when a refresh came after its last full run"
+echo "- tier-2 rests once qmd said that nothing is left, until the next refresh"
+echo "✓ All content hashes already have embeddings." > "$TMP/says"
+run tier2 >/dev/null
 rm -f "$CALLS"
 run tier2 >/dev/null
 check "nothing new, no qmd" "$([ -f "$CALLS" ] && echo called || echo none)" none
@@ -119,9 +122,13 @@ bash "$SCRIPT" enqueue "$VAULT/Clippings/c.md" --state-dir "$STATE"
 run tier1 >/dev/null
 rm -f "$CALLS"
 touch "$TMP/fail"; run tier2 >/dev/null; rm -f "$TMP/fail"
+for says in "Another embed process is already running." "✓ Done! Embedded 3 chunks from 1 documents in 1s" "✓ All content hashes already have embeddings."; do
+    echo "$says" > "$TMP/says"
+    run tier2 >/dev/null
+done
 run tier2 >/dev/null
-run tier2 >/dev/null
-check "after a refresh it runs until one run succeeds" "$(calls | tr -d ' ')" 2
+check "after a refresh it runs until nothing is left" "$(calls | tr -d ' ')" 4
+rm -f "$TMP/says"
 check "tier2_max_docs survives" "$(jq .tier2_max_docs "$STATE/qmd-luna-watermark.json")" 50
 
 echo "- a queue claimed by a killed run is picked up again"
