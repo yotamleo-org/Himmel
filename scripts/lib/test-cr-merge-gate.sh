@@ -532,7 +532,7 @@ rl_rc=0; rl_out=$(GH_STUB_MODE=cr-completed GH_STUB_LOG="$TMP/calls-rl0d.log" cr
 if [ "$rl_rc" = 0 ] && [ -z "$rl_out" ]; then pass=$((pass+1)); echo "ok   RL0d-completed-not-rate-limited"
 else fail=$((fail+1)); echo "FAIL RL0d-completed-not-rate-limited (rc=$rl_rc out=[$rl_out])"; fi
 GH_STUB_MODE=cr-absent GH_STUB_COMMENTS_FILE="$RL_COMMENTS" rg RL1-comment-rate-limited-relaxed-go 0
-has "$TMP/err-RL1-comment-rate-limited-relaxed-go" 'coderabbit hold unavailable' "RL1 state line"
+has "$TMP/err-RL1-comment-rate-limited-relaxed-go" 'coderabbit best-effort unavailable' "RL1 state line"
 
 GH_STUB_MODE=followup t resolved-cr-followup 2
 has "$TMP/out-resolved-cr-followup" 'src/a.sh:17 thread PRRT_7 .*follow-up' "resolved follow-up names path, id and reason"
@@ -552,7 +552,7 @@ GH_STUB_MODE=paged-error t second-page-failure-blocks 2
 GH_STUB_MODE=paged-stuck t stuck-cursor-blocks 2
 
 GH_STUB_MODE=clean rg M1-all-clean-go 0
-has "$TMP/err-M1-all-clean-go" 'codex hard pass · claude hard pass · coderabbit hold pass' "M1 state line"
+has "$TMP/err-M1-all-clean-go" 'codex hard pass · claude hard pass · coderabbit best-effort pass' "M1 state line"
 GH_STUB_MODE=clean t M1-merge-all-clean-allows 0
 printf '%s\n' 'process.stderr.write("(node) warning noise\n");' > "$TMP/noise.js"
 NODE_OPTIONS="--require $TMP/noise.js" GH_STUB_MODE=clean rg resolver-stderr-kept-apart-go 0
@@ -572,7 +572,7 @@ a1=$(alerts "$TMP/err-M3-claude-unavailable-holds"); a2=$(alerts "$TMP/err-M3-se
 if [ "$a1" = 1 ] && [ "$a2" = 0 ]; then pass=$((pass+1)); echo "ok   M3 alert once per head"; else fail=$((fail+1)); echo "FAIL M3 alert once per head (first=$a1 second=$a2)"; fi
 led "$CRIT_OK"
 GH_STUB_MODE=cr-ratelimited rg M4-coderabbit-rate-limited-go 0
-has "$TMP/err-M4-coderabbit-rate-limited-go" 'coderabbit hold unavailable' "M4 state line"
+has "$TMP/err-M4-coderabbit-rate-limited-go" 'coderabbit best-effort unavailable' "M4 state line"
 GH_STUB_MODE=unresolved rg M5-coderabbit-finding-holds 1
 has "$TMP/out-M5-coderabbit-finding-holds" '^HOLD: .*unresolved CodeRabbit review thread' "M5 HOLD names the thread"
 GH_STUB_MODE=clean rg M5-resolved-go 0
@@ -679,7 +679,7 @@ CRITICS_LOCAL_JSON="$TMP/m19.json" GH_STUB_MODE=clean t M19-merge-blocks 2
 CRITICS_LOCAL_JSON="$TMP/m13.json" GH_STUB_MODE=cr-absent rg M21-hard-coderabbit-no-status-holds 1
 GH_STUB_MODE=inflight rg M22-best-effort-pending-relaxed 0
 has "$TMP/out-M22-best-effort-pending-relaxed" '^NOTE: CodeRabbit has not reviewed' "M22 NOTE"
-has "$TMP/err-M22-best-effort-pending-relaxed" 'coderabbit hold unavailable' "M22 state line"
+has "$TMP/err-M22-best-effort-pending-relaxed" 'coderabbit best-effort unavailable' "M22 state line"
 GH_STUB_MODE=api-error rg M23-api-error-degraded 3
 GH_STUB_MODE=api-error t M23-merge-allows-degraded 0
 has "$TMP/err-M23-merge-allows-degraded" 'degraded' "M23 merge degraded note"
