@@ -26,4 +26,3 @@ marketplace/plugins/lean-skills/skills/writing-skills/references/discovery.md	up
 marketplace/plugins/lean-skills/skills/writing-skills/references/persuasion-principles.md	upstream-owned fork (superpowers), see marketplace/plugins/lean-skills/VENDORED.md
 marketplace/plugins/lean-skills/skills/writing-skills/references/testing-skills-with-subagents.md	upstream-owned fork (superpowers), see marketplace/plugins/lean-skills/VENDORED.md
 marketplace/plugins/qmd/skills/qmd/references/mcp-setup.md	upstream-owned fork (tobi/qmd), see marketplace/plugins/qmd/README.md
-.claude/skills/test-audit/CAMPAIGN.md	copied verbatim from upstream (openclaw), see .claude/skills/test-audit/VENDORED.md
