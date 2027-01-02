@@ -39,7 +39,7 @@ instabox_start() {
     shift 4
     [ "$#" -gt 0 ] || set -- --snapshot "$snapshot" --delete-after "$((TIMEOUT + 900))s"
     instabox_room "$org" "$config" || return 1
-    [ -z "$MODEL_KEY" ] || INSTA_CLI_SECS=60 instabox_cli secrets ls --org "$org" --json </dev/null |
+    [ -z "${MODEL_KEY:-}" ] || INSTA_CLI_SECS=60 instabox_cli secrets ls --org "$org" --json </dev/null |
         jq -e --arg n "$MODEL_KEY" '[.items[] | select(.name == $n)] | length == 1 and .[0].delivery == "proxy" and .[0].hosts == ["openrouter.ai"]' >/dev/null 2>&1 ||
         { log "instabox refused: the secret $MODEL_KEY is missing, or is not a proxy secret limited to openrouter.ai"; return 1; }
     now

@@ -4187,31 +4187,6 @@ SH
     run --pool alone -- true
     check "InstaBox first: no Boat setup needed" rc_is 0
     check "InstaBox first: no Boat setup: actual service" said "provider=instabox"
-    secret='{"items":[{"name":"OPENROUTER_TEST_API_KEY","delivery":"proxy","hosts":["openrouter.ai"]}]}'
-    echo "$secret" >"$F/secrets"
-    places boat instabox
-    : >"$F/second"
-    : >"$F/calls.log"
-    run --model-key --pool alone -- true
-    check "model key: the run succeeds" rc_is 0
-    check "model key: InstaBox takes the run although Boat comes first" said "provider=instabox"
-    check "model key: the machine gets that secret alone" grep -qE '^create .*--no-vault --secrets OPENROUTER_TEST_API_KEY ' "$F/second"
-    check "model key: Boat is never called" no_calls
-    for bad in '.items = []' '.items += .items' '.items[0].delivery = "env"' '.items[0].hosts = ["openrouter.ai","example.com"]'; do
-        jq "$bad" <<<"$secret" >"$F/secrets"
-        : >"$F/second"
-        run --model-key --pool alone -- true
-        check "model key, $bad: refused" rc_is 125
-        check "model key, $bad: the reason" said "not a proxy secret limited to openrouter.ai"
-        check "model key, $bad: no machine" test "$(grep -c '^create ' "$F/second")" = 0
-    done
-    echo "$secret" >"$F/secrets"
-    places boat
-    run --model-key --pool alone -- true
-    check "model key without InstaBox: the reason" said "a model key run needs InstaBox in vm.places"
-    check "model key without InstaBox: nothing rented" rc_is 125
-    pool drain --model-key --pool alone
-    check "model key with another verb: refused" rc_is 2
     places instabox
     echo 124 >"$F/exit"
     run --pool alone -- true
@@ -4311,6 +4286,32 @@ SH
     git -C "$WT" reset -q --hard "$head"
     cp "$HERE/fixtures/fake-boat-cli.sh" "$CASE/bin/boat" && chmod +x "$CASE/bin/boat" || exit 1
     jq -cn --arg a "$ACCT" '{account_id: $a, plan: "trial"}' >"$CASE/state/config.json"
+    secret='{"items":[{"name":"OPENROUTER_TEST_API_KEY","delivery":"proxy","hosts":["openrouter.ai"]}]}'
+    echo "$secret" >"$F/secrets"
+    places boat instabox
+    fake '.nextStartDollars = 0 | .activeSandboxes = 0'
+    : >"$F/second"
+    : >"$F/calls.log"
+    run --model-key --pool key -- true
+    check "model key: the run succeeds" rc_is 0
+    check "model key: InstaBox takes the run although Boat comes first and is free" said "provider=instabox"
+    check "model key: the machine gets that secret alone" grep -qE '^create .*--no-vault --secrets OPENROUTER_TEST_API_KEY ' "$F/second"
+    check "model key: Boat is never called" no_calls
+    for bad in '.items = []' '.items += .items' '.items[0].delivery = "env"' '.items[0].hosts = ["openrouter.ai","example.com"]'; do
+        jq "$bad" <<<"$secret" >"$F/secrets"
+        : >"$F/second"
+        run --model-key --pool key -- true
+        check "model key, $bad: refused" rc_is 125
+        check "model key, $bad: the reason" said "not a proxy secret limited to openrouter.ai"
+        check "model key, $bad: no machine" test "$(grep -c '^create ' "$F/second")" = 0
+    done
+    echo "$secret" >"$F/secrets"
+    places boat
+    run --model-key --pool key -- true
+    check "model key without InstaBox: the reason" said "a model key run needs InstaBox in vm.places"
+    check "model key without InstaBox: nothing rented" rc_is 125
+    pool drain --model-key --pool key
+    check "model key with another verb: refused" rc_is 2
     places instabox boat
     fake '.nextStartDollars = 0 | .activeSandboxes = 0'
     : >"$F/second"
