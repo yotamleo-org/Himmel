@@ -344,8 +344,8 @@ print(s.getsockname()[1])
 s.close()
 PY
 )"
-rm -f "$work/port-release"
-python3 - "$hold_port" "$work/port-release" <<'PY' &
+rm -f "$work/port-release" "$work/port-asked"
+python3 - "$hold_port" "$work/port-release" "$work/port-asked" <<'PY' &
 import os, socket, sys, time
 port = int(sys.argv[1])
 s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
@@ -361,10 +361,13 @@ while time.time() < end and not os.path.exists(sys.argv[2]):
     try:
         s.accept()[0].close()
     except socket.timeout:
-        pass
+        continue
+    with open(sys.argv[3], "a") as asked:
+        asked.write("asked\n")
 s.close()
 PY
 fixture_pid=$!
+STUB_PIDS+=("$fixture_pid")
 i=0
 until bash -c "(exec 3<>/dev/tcp/127.0.0.1/$hold_port) 2>/dev/null" || [ "$i" -ge 100 ]; do i=$((i + 1)); sleep 0.1; done
 [ "$i" -lt 100 ] || \
@@ -377,8 +380,11 @@ until bash -c "(exec 3<>/dev/tcp/127.0.0.1/$hold_port) 2>/dev/null" || [ "$i" -g
     bash "$script" > "$work/j-out.log" 2>&1
 ) &
 ensure_pid=$!
+STUB_PIDS+=("$ensure_pid")
 
-sleep 2
+i=0
+until [ "$(grep -c asked "$work/port-asked" 2>/dev/null)" -ge 3 ] 2>/dev/null || [ -f "$state/qmd-argv.log" ] || [ "$i" -ge 300 ]; do i=$((i + 1)); sleep 0.1; done
+[ "$i" -lt 300 ] || fail "(j) port-held: the script did not ask twice whether the port is still held"
 [ ! -f "$state/qmd-argv.log" ] || \
   fail "(j) port-held: qmd was invoked while the fixture still held the port (raced a dying process)"
 touch "$work/port-release"
