@@ -23,8 +23,8 @@ Batch tooling for the obsidian-triage plugin. Several flavors:
   new in this run for hidden orders to an AI (`lib/page_look.py`): it runs on the Claude
   plan with no tools, can only add `harvest_flag: injection-suspect`, and writes
   `harvest_look: orders`, `clean` or `not-looked-at` (tried again on the next run). Pages in
-  a private folder or listed in `<vault>/.harvest-deny` are not sent, and neither are pages
-  harvested before. `HARVEST_PAGE_LOOK=off` turns it off. From a freshly fetched page, paragraphs that are wholly script or
+  a private folder or with a private address (listed in `<vault>/.harvest-deny`, a private
+  network, a login in it) are not sent, and neither are pages harvested before. `HARVEST_PAGE_LOOK=off` turns it off. From a freshly fetched page, paragraphs that are wholly script or
   style elements or serialized page state are cut, and so is a docs site's data dump
   on the last line (`lib/render_data.py`); a page left
   with at most 80 words, and more cut than left, is a retryable partial. A harvest run

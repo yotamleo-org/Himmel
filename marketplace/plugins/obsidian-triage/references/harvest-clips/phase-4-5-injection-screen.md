@@ -24,7 +24,7 @@ If the scan exits 1 (≥1 class matched):
 **Page look (a small model, adds flags only).** The screen above finds known wordings. At the end of every non-dry run the batch tool also shows each page that is new in that run to a small Claude model (`tools/lib/page_look.py`, on the Claude plan, no API credit), which says whether the page hides orders to an AI. The tool writes the result itself:
 - `harvest_look: orders`, and `harvest_flag: injection-suspect` with `harvest_flag_detail: hidden-orders` unless the clip already carries a flag. Handle it like any other flagged clip.
 - `harvest_look: clean`. It never takes a flag away.
-- `harvest_look: not-looked-at`: no quota, no usable answer, a page over the length limit, a private folder or an address in `<vault>/.harvest-deny`. The page is not clean, nobody has looked. The next run tries again.
+- `harvest_look: not-looked-at`: no quota, no usable answer, a page over the length limit, a private folder or a private address (one the scrape gate refuses: on `<vault>/.harvest-deny`, in a private network, with a login in it, or not readable as an address). The page is not clean, nobody has looked. The next run tries again.
 
 A page harvested before this look existed is not sent. The enrichers set `clean` back to `not-looked-at` when they add text. A clip you stamp by hand gets `harvest_look: not-looked-at` in Phase 5; that is the only value you ever write. When you stamped a clip, or enrichment added text, run `python <plugin>/tools/harvest-clip-body-batch.py <vault>` once more at the end of the run, so that those pages are looked at before `/triage-clips`. `HARVEST_PAGE_LOOK=off` turns the look off.
 

@@ -7,7 +7,8 @@ Only a complete, well-formed answer on the whole text gives "clean"; no model, n
 a timeout or a faulty answer gives "not-looked-at" with the reason as the only passage.
 
 The page goes in on stdin as data, between markers with a random name. The model has no
-tools, no plugins, no hooks, no MCP servers and an empty working folder.
+tools, no plugins, no hooks, no MCP servers and an empty working folder. No settings file is
+read either: one could hold a key that bills API credit.
 
 Two things of our own are taken out of the text first, because the model takes them for
 orders: the fixed words of /triage-clips (OWN_WORDS), never the lines around them, and the
@@ -141,7 +142,7 @@ def _ask(text, model):
     mark = f"PAGE-{secrets.token_hex(8)}"
     cmd = ["bash", "-c", PINNED, "page-look", str(repo_file("scripts/lib/native-auth-pin.sh")),
            "claude", "-p", "--model", model, "--system-prompt", SYSTEM,
-           "--tools", "", "--safe-mode", "--strict-mcp-config", "--disable-slash-commands",
+           "--tools", "", "--setting-sources", "", "--safe-mode", "--strict-mcp-config", "--disable-slash-commands",
            "--no-session-persistence", "--output-format", "json"]
     with tempfile.TemporaryDirectory(prefix="page-look-") as empty:
         done = subprocess.run(cmd, input=f"{mark}\n{text}\n{mark}\n", capture_output=True, text=True,

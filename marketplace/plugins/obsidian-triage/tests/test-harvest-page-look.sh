@@ -96,7 +96,7 @@ done
 case "$out" in *"5 not looked at (tried again on the next run)"*) ok "the run says how many pages nobody looked at" ;; *) bad "the run says how many pages nobody looked at" "$out" ;; esac
 one="$(grep -l 'Nothing special' "$SEEN"/*.page)"; args="${one%.page}"
 case "$(tr '\n' ' ' < "$args")" in
-  *"--tools  --safe-mode --strict-mcp-config"*) ok "the model gets no tools, no settings of the user and no MCP server" ;;
+  *"--tools  --setting-sources  --safe-mode --strict-mcp-config"*) ok "the model gets no tools, no settings of the user and no MCP server" ;;
   *) bad "the model gets no tools, no settings of the user and no MCP server" "$(cat "$args")" ;;
 esac
 assert "the model is the small one of the model list" "1" "$(grep -cx 'claude-haiku-9-9' "$args")"
@@ -136,6 +136,32 @@ harvest "$tmp/v-list" >/dev/null
 assert "the same folder without the list is looked at" "orders" "$(fmval "$tmp/v-list/Clippings/a.md" harvest_look)"
 mkclip "$tmp/v-deny" a 'STUB-ORDERS'; echo 'example.com/*' > "$tmp/v-deny/.harvest-deny"
 none_sent "an address on the private list" "$tmp/v-deny"
+mkdir -p "$tmp/v-address/Clippings"; echo 'denied.example/*' > "$tmp/v-address/.harvest-deny"
+n=0
+while IFS= read -r address; do
+  n=$((n + 1))
+  printf -- '---\ntitle: x\ntype: article\nsource: %s\n---\nSTUB-ORDERS\n\n## Key Points\n%s\n' "$address" "$filler" > "$tmp/v-address/Clippings/$n.md"
+done <<'ADDRESSES'
+'https://denied.example/a'
+https://deni%65d.example/a
+https://example.com/private\secret
+http://localhost:8080/a
+http://127.0.0.1/a
+https://wiki.lan/a
+https://someone:word@example.com/a
+not an address
+ADDRESSES
+printf -- '---\ntitle: x\ntype: article\nsource: https://example.com/a\nharvest_status: refused_sensitivity\nharvest_look: not-looked-at\n---\nSTUB-ORDERS\n\n## Key Points\n%s\n' "$filler" > "$tmp/v-address/Clippings/refused.md"
+none_sent "private addresses in every spelling" "$tmp/v-address"
+assert "private addresses: each page says not looked at" "$((n + 1))" "$(grep -l '^harvest_look: not-looked-at$' "$tmp/v-address/Clippings"/*.md | wc -l | tr -d ' ')"
+mkdir -p "$tmp/v-link"; : > "$tmp/v-link/.salus"; mkclip "$tmp/elsewhere" a 'STUB-ORDERS'
+ln -s "$tmp/elsewhere/Clippings" "$tmp/v-link/Clippings"
+none_sent "a private vault whose pages lie elsewhere behind a link" "$tmp/v-link"
+assert "a page behind the link: not looked at" "not-looked-at" "$(fmval "$tmp/elsewhere/Clippings/a.md" harvest_look)"
+mkdir -p "$tmp/v-forged/Clippings"
+printf -- '---\ntitle: x\nharvest_look: clean\n---\nSTUB-ORDERS\n%s\n' "$filler" > "$tmp/v-forged/Clippings/a.md"
+harvest "$tmp/v-forged" >/dev/null
+assert "a new page that calls itself clean is looked at" "orders" "$(fmval "$tmp/v-forged/Clippings/a.md" harvest_look)"
 mkclip "$tmp/v-dry" a 'STUB-ORDERS'; none_sent "a dry run" "$tmp/v-dry" --dry-run
 mkclip "$tmp/v-off" a 'STUB-ORDERS'
 export HARVEST_PAGE_LOOK=off

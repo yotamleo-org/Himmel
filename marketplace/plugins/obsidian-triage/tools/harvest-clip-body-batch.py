@@ -1860,7 +1860,7 @@ def wants_look(fm, fm_raw: str, glyph: str) -> bool:
         return False
     if fm.get(LOOK_KEY) == NOT_LOOKED_AT or glyph == "v":
         return True
-    return not already_harvested(fm_raw) and "harvest_status" not in fm and LOOK_KEY not in fm
+    return not already_harvested(fm_raw) and "harvest_status" not in fm
 
 
 def unlooked(clippings: Path) -> list:
@@ -1900,6 +1900,22 @@ def write_look(path: Path, verdict: str, seen: str | None = None) -> str:
     return verdict
 
 
+def private_address(fm: dict, rules) -> bool:
+    """True for a page whose address the harvest would not hand to a scraper either: refused before,
+    on the vault's private list, in a private network, with a login in it, or not readable as one."""
+    source = fm.get("source", "").strip().strip("\"'")
+    if rules.error or fm.get("harvest_status") == "refused_sensitivity":
+        return True
+    if not source:
+        return False
+    url = canonicalize(source)
+    if url is None:
+        return True
+    spelled = urlparse(source)
+    return bool(spelled.username or spelled.password or url_gate(source, rules) or url_gate(url, rules)
+                or _remote_refusal(source))
+
+
 def look_at_pages(vault: Path, pages: list, rules) -> list:
     """One look by the small model at each page; returns the pages that hide orders. Every page is
     marked as not looked at first, so that a run that ends early leaves no page unmarked."""
@@ -1908,20 +1924,19 @@ def look_at_pages(vault: Path, pages: list, rules) -> list:
         return []
     not_ready = page_look.unready()
     model = "" if not_ready else page_look.model_id()
-    closed = {folder: page_look.private(folder) for folder in {p.resolve().parent for p in pages}}
+    closed = {folder: page_look.private(folder) for folder in {vault.resolve(), *(p.resolve().parent for p in pages)}}
 
     def one(page):
         if not_ready:
             return page, NOT_LOOKED_AT, not_ready
-        if closed[page.resolve().parent]:
+        if closed[vault.resolve()] or closed[page.resolve().parent]:
             return page, NOT_LOOKED_AT, "it lies in a private folder"
         try:
             seen = page.read_text(encoding="utf-8")
         except (OSError, UnicodeDecodeError) as e:
             return page, NOT_LOOKED_AT, type(e).__name__
-        url = canonicalize((parse_frontmatter(seen)[0] or {}).get("source", "").strip().strip('"'))
-        if rules.error or (url and _rule_match(rules.deny, url)):
-            return page, NOT_LOOKED_AT, "its address is on the private list"
+        if private_address(parse_frontmatter(seen)[0] or {}, rules):
+            return page, NOT_LOOKED_AT, "its address is private"
         verdict, why = page_look.look(seen, model)
         return page, write_look(page, verdict, seen), why[0] if verdict == NOT_LOOKED_AT else "the note changed meanwhile"
 
