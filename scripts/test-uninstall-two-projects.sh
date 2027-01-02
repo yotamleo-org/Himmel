@@ -1,12 +1,17 @@
 #!/usr/bin/env bash
 # Promise: an uninstall in one project is not halted by another project's install, and with --project it touches that project only.
 set -u
-case "${1:-} ${2:-}" in
-  ' ') cases='a b c d e f g h i' ;;
-  '--part a') cases='a b c' ;;
-  '--part b') cases='d e h' ;;
-  '--part c') cases='f g i' ;;
-  *) echo "usage: $0 [--part a|b|c]" >&2; exit 1 ;;
+PART=a
+if [ "${1:-}" = --part ]; then
+  case "${2:-}" in
+    a|b|c) PART="$2" ;;
+    *) echo "test-uninstall-two-projects.sh: --part takes a, b or c" >&2; exit 1 ;;
+  esac
+fi
+case "$PART" in
+  a) cases='a b c' ;;
+  b) cases='d e h' ;;
+  c) cases='f g i' ;;
 esac
 # shellcheck source=tests/testlib-adopt-sequences.sh
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/tests/testlib-adopt-sequences.sh"

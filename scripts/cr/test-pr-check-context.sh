@@ -1705,6 +1705,31 @@ fx_new t60-lib-symlink
 out60="$(fx_run)"
 check "$(fx_outcome "$out60")" "anchor" "T60 a symlinked scripts/lib is not read as no"
 
+fx_new t71-parent-symlink
+(
+  cd "$fx_wt" || exit 1
+  git ls-files scripts/codex | git update-index --assume-unchanged --stdin
+  mv scripts/codex scripts/codex-real
+  ln -s codex-real scripts/codex
+) 2>/dev/null
+out71="$(fx_run)"
+check "$(fx_outcome "$out71")" "anchor" "T71 a symlinked folder above guarded files is not read as no"
+check "$(grep -c 'a symlink, non-regular file' "$tmp/fx-last.err")" "1" "T71 stderr names the symlink as the reason"
+
+fx_new t72-few-programs
+mkdir -p "$tmp/t72-bin"
+cat > "$tmp/t72-bin/dirname" <<T72SHIM
+#!/usr/bin/env bash
+echo x >> "$tmp/t72-count"
+exec "$(command -v dirname)" "\$@"
+T72SHIM
+chmod +x "$tmp/t72-bin/dirname"
+: > "$tmp/t72-count"
+out72="$(fx_path="$tmp/t72-bin" fx_run)"
+check "$(fx_outcome "$out72")" "branch" "T72 control - the run compares the bytes and decides no"
+count72="$(grep -c x "$tmp/t72-count")"
+check "$([ "$count72" -lt 40 ] && echo few || echo "$count72 times")" "few" "T72 the byte comparison does not start dirname for every guarded file"
+
 fx_new t62-deleted-handoff
 cat > "$tmp/t62-old-handoff-guard.txt" <<'HANDOFF_GUARD_EOF'
 hand_off_to_anchor() {

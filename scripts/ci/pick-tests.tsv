@@ -36,6 +36,7 @@
 ^scripts/setup/test-migrate-env\.sh$	scripts/setup/test-migrate-env-b.sh scripts/setup/test-migrate-env-c.sh
 ^scripts/handover/test-merge-on-green\.sh$	scripts/handover/test-merge-on-green-c.sh
 ^scripts/handover/test-merge-on-green-b\.sh$	scripts/handover/test-merge-on-green-d.sh
+^scripts/test-uninstall-two-projects\.sh$	scripts/test-uninstall-two-projects-b.sh scripts/test-uninstall-two-projects-c.sh
 ^scripts/cr/test-impacted-suites\.sh$	scripts/cr/test-impacted-suites-b.sh scripts/cr/test-impacted-suites-c.sh scripts/cr/test-impacted-suites-d.sh
 ^scripts/handover/chief-kit/test-gen-briefs\.sh$	scripts/handover/chief-kit/test-gen-briefs-b.sh scripts/handover/chief-kit/test-gen-briefs-c.sh scripts/handover/chief-kit/test-gen-briefs-d.sh scripts/handover/chief-kit/test-gen-briefs-e.sh
 ^scripts/ci/run-shell-tests\.sh$	scripts/ci/test-run-shell-tests*.sh
