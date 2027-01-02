@@ -148,7 +148,7 @@ for (const [where, place] of [
 ] as const) {
   test(`a listed secret is masked whatever its name or store: ${where}`, async () => {
     let t = Date.now();
-    const b = boot(() => t, { STUB_LEAK: WORDED, BITBUCKET_EMAIL: "" });
+    const b = boot(() => t, { STUB_LEAK: WORDED, BITBUCKET_EMAIL: "", SHOP_STATS_KEY: "another-value" });
     expect(await (await b.preview()).text()).toContain(WORDED);
     place(b);
     t += 6_000;

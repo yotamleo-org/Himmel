@@ -462,7 +462,8 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
     for (const file of held(() => behaviourConfig.configFiles(setupOpts, "JIRA_BASE_URL"), [])) text(file);
     absorb(listed(readConfLayers(env)));
     const notRead = (status: number): void => { if (status === 4) unread = true; else failed = true; };
-    const [served, own] = await Promise.all([resolveSecretsAsync(root, SECRET_NAMES, env, notRead), keyringNames(root, env, notRead).then((names) => resolveSecretsAsync(root, names.filter(ownName), env, notRead))]);
+    const stored = (names: string[]) => resolveSecretsAsync("/", names, { ...env, CREDENTIALS_DIRECTORY: "", ...Object.fromEntries(names.map((n) => [n, ""])) }, notRead);
+    const [served, own] = await Promise.all([resolveSecretsAsync(root, SECRET_NAMES, env, notRead), keyringNames(root, env, notRead).then((names) => stored(names.filter(ownName)))]);
     absorb(Object.values(own).flatMap((v) => [v, keychainText(v)]).filter(Boolean));
     const decoded = Object.fromEntries(Object.entries(served).map(([k, v]) => [k, keychainText(v)]));
     for (const values of [served, decoded]) {

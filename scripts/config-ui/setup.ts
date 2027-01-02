@@ -238,7 +238,7 @@ export function secretWrite(b: Record<string, unknown>, o: SetupOpts & { service
 const VAULT_TOKEN = "HIMMEL_VAULT_TOKEN";
 const known = new Set([...savable, ...(manifest.stationSecrets as Entry[])].map((e) => e.name));
 /** Names that Himmel, or another program for its own sign-in, takes from the environment. */
-const TAKEN = /^(HIMMEL|TELEGRAM_|ANTHROPIC_|CLAUDE_|CODEX_|OPENAI_|OPENROUTER_|GEMINI_|GOOGLE_|GH_|GITHUB_|AWS_)/;
+const TAKEN = /^(HIMMEL|TELEGRAM_|ANTHROPIC_|CLAUDE_|CODEX_|OPENAI_|OPENROUTER_|GEMINI_|GOOGLE_|GH_|GITHUB_|AWS_|NPM_|NODE_|HF_|DOCKER_)/;
 /** A key under a name of the user's own: one that reads like a key, so that no setting of another program is stored as one. */
 export const ownName = (name: string): boolean => /^[A-Z][A-Z0-9_]{0,56}_(KEY|TOKEN|SECRET|PASSWORD)$/.test(name) && !TAKEN.test(name) && !known.has(name);
 
