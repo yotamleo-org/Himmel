@@ -254,8 +254,12 @@ def triage(report):
 # What the second model of snyk-medium.py called a danger counts like a high one.
 def dangers():
     file = Path(os.environ.get('SNYK_SCAN_STATE_DIR') or Path.home() / '.himmel/state/snyk-scan') / 'medium.json'
-    seen = json.loads(file.read_text())['seen'] if file.exists() else {}
-    return {key.split(' ')[0] for key, said in seen.items() if said.get('verdict') == 'danger'}
+    try:
+        seen = json.loads(file.read_text())['seen'] if file.exists() else {}
+        return {key.split(' ')[0] for key, said in seen.items() if said.get('verdict') == 'danger'}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        messages.append('WARN snyk-code: medium.json cannot be read, so a medium finding that the second model called a danger does not ring')
+        return set()
 
 # A failed/disabled Code component is retained independently of a successful OS report.
 def snyk():

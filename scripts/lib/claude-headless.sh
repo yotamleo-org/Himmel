@@ -440,7 +440,7 @@ CMD+=(--model "$MODEL")
 [ -z "$JSON_SCHEMA" ] || CMD+=(--json-schema "$JSON_SCHEMA")
 [ -z "$SYSTEM_PROMPT_FILE" ] || CMD+=(--system-prompt-file "$SYSTEM_PROMPT_FILE")
 [ -z "$TOOLS" ] || CMD+=(--tools "$TOOLS")
-[ "$NO_TOOLS" = 0 ] || CMD+=(--tools "")
+[ "$NO_TOOLS" = 0 ] || CMD+=(--tools "" --strict-mcp-config)
 [ "$ISOLATED" = "0" ] || CMD+=(--safe-mode --strict-mcp-config --no-session-persistence)
 
 STDERR_FILE="$(mktemp "${TMPDIR:-${TEMP:-/tmp}}/claude-headless-stderr.XXXXXX")"

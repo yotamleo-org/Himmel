@@ -367,6 +367,7 @@ no_tools() {
 FAKE_SAID='{"verdict":"x"}' no_tools --json-schema-file "$W/schema16.json"
 check "16 --no-tools run with an answer succeeds" "0" "$?"
 check "16 --no-tools passes an empty list of tools" "<>" "$(grep -A1 -x -- '<--tools>' "$W/argv16d.txt" | tail -n 1)"
+check "16 --no-tools leaves no tool of a connected server either" "1" "$(grep -c -x -- '<--strict-mcp-config>' "$W/argv16d.txt")"
 check "16 --no-tools writes the answer to the artifact" '{"verdict":"x"}' "$(cat "$W/said16.json")"
 no_tools --json-schema-file "$W/schema16.json"
 check "16 --no-tools without an answer leaves no old one" "1 no" "$? $([ -e "$W/said16.json" ] && echo yes || echo no)"

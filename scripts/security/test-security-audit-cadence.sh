@@ -344,6 +344,18 @@ class Audit(unittest.TestCase):
         self.assertIn('New: 1; Closed: 0', self.report())
         self.assertEqual(self.alerts(), 1)
 
+    # A damaged file of the second model's answers hides no high finding.
+    def test_damaged_answers_hide_no_high_finding(self):
+        self.scan(10)
+        self.run_once()
+        kept = self.root / '.himmel/state/snyk-scan/medium.json'
+        kept.parent.mkdir(parents=True)
+        for day, damaged in ((11, '{'), (12, '{}'), (13, '[]')):
+            kept.write_text(damaged)
+            self.scan(day, (f'id-{day}', f'src/{day}.js', 9, 'error'))
+            self.assertIn('WARN snyk-code: medium.json cannot be read', self.run_once())
+            self.assertEqual(self.alerts(), day - 10)
+
     # A report that holds only the code part says nothing about packages: none closes, and none is new when they are read again.
     def test_code_only_report_keeps_packages(self):
         self.scan(10, os_ids=('SNYK-1',))
