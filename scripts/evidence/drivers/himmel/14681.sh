@@ -14,17 +14,10 @@ missing() {
     while IFS= read -r f; do
         [ -n "$f" ] || continue
         n=$((n + 1))
-        [ -e "$f" ] || { echo "$what names a missing file: ${f##*/}"; fail "$what names a missing file"; }
+        [ -e "$f" ] || { echo "$what: the file ${f##*/} is missing"; fail "$what names a missing file"; }
     done
     [ "$n" -gt 0 ] || fail "$what could not be read"
 }
-
-jq -r '.pins[].file' scripts/upstreams/literal-pins.json | missing "the upstream literal pins" || exit 1
-awk -F'\t' '!/^#/ && $1 ~ /\// { print $1 }' scripts/ci/suite-tiers.tsv | missing "the suite tiers" || exit 1
-awk -F'\t' '!/^#/ && $1 ~ /\// { print $1 }' scripts/ci/suite-durations.tsv | missing "the suite durations" || exit 1
-awk -F'\t' '!/^#/ && $1 ~ /\// { print $1 }' scripts/qa/feature-map.tsv | missing "the feature map" || exit 1
-awk '!/^#/ && NF { print "docs/" $1 }' site/allowlist.txt | missing "the site page list" || exit 1
-echo "lists: every named file exists"
 
 hits="$(grep -rlE '/cloud-route|cloud-environment|cloud-brief-template|scripts/cloud/' docs/README.md docs/commands-catalog.md docs/tooling-catalog.md site/astro.config.mjs marketplace/plugins/himmel-ops scripts/models)"
 case $? in
@@ -36,7 +29,7 @@ echo "site menu, catalogs and prompt lists: no cloud lane entry"
 
 for p in scripts/cloud docs/setup/cloud-environment.md docs/handover/cloud-brief-template.md marketplace/plugins/himmel-ops/commands/cloud-route.md \
     scripts/lanes/cloud-route.mjs scripts/lanes/cloud-capabilities.json scripts/lanes/tests/cloud-route.test.mjs; do
-    [ ! -e "$p" ] || { echo "still present: ${p##*/}"; fail "a cloud lane file is still there"; }
+    [ ! -e "$p" ] || { echo "the file ${p##*/} is still present"; fail "a cloud lane file is still there"; }
 done
 hits="$(grep -rlE 'cloud-route|cloud-capabilities|CLOUD-OK|DISPATCH_CLASSIFY' scripts/lanes scripts/lib scripts/cr scripts/ci scripts/qa scripts/models scripts/new-file-lists.mjs scripts/handover/librarian.sh scripts/handover/chief-kit/next-dispatchable.sh scripts/handover/chief-kit/not-ready.sh docs/handover docs/internals)"
 case $? in
@@ -47,7 +40,7 @@ esac
 echo "cloud lane files: gone"
 
 for p in cloud-liveness.mjs launch-cloud.sh test-launch-cloud.sh shepherd.sh test-shepherd.sh; do
-    [ ! -e "scripts/handover/chief-kit/$p" ] || { echo "still present: ${p##*/}"; fail "a program that followed cloud sessions is still there"; }
+    [ ! -e "scripts/handover/chief-kit/$p" ] || { echo "the file ${p##*/} is still present"; fail "a program that followed cloud sessions is still there"; }
 done
 hits="$(grep -rlE 'launch-cloud|cloud-liveness|cloud-sessions|cloud-takeover|chief-kit/shepherd' .claude/settings.json scripts/lanes/plugin-profiles.json scripts/ci/ci-trust-paths.txt docs/handover scripts/handover scripts/state)"
 case $? in
@@ -56,6 +49,13 @@ case $? in
     *) fail "the chief's tools cannot be read" ;;
 esac
 echo "session tracking: gone from the chief's tools"
+
+jq -r '.pins[].file' scripts/upstreams/literal-pins.json | missing "the upstream literal pins" || exit 1
+awk -F'\t' '!/^#/ && $1 ~ /\// { print $1 }' scripts/ci/suite-tiers.tsv | missing "the suite tiers" || exit 1
+awk -F'\t' '!/^#/ && $1 ~ /\// { print $1 }' scripts/ci/suite-durations.tsv | missing "the suite durations" || exit 1
+awk -F'\t' '!/^#/ && $1 ~ /\// { print $1 }' scripts/qa/feature-map.tsv | missing "the feature map" || exit 1
+awk '!/^#/ && NF { print "docs/" $1 }' site/allowlist.txt | missing "the site page list" || exit 1
+echo "lists: every named file exists"
 
 . scripts/lib/prim.sh || fail "scripts/lib/prim.sh is missing"
 KP=HIMMEL
