@@ -74,7 +74,7 @@ wait_calls() {
 }
 fixture() { jq -cn --arg s "$1" --arg m "$2" '{session_id:$s, hook_event_name:"Stop", stop_hook_active:false, last_assistant_message:$m}' > "$3"; }
 run_hook() {
-    HOUT="$(bash "$HOOK" < "$1" 2>/dev/null)"; HRC=$?  # read-sink-ok: every caller passes a payload file this suite wrote under its own mktemp dir
+    HOUT="$(node "$HOOKS/session-entry.mjs" "$HOOK" < "$1" 2>/dev/null)"; HRC=$?  # read-sink-ok: every caller passes a payload file this suite wrote under its own mktemp dir
 }
 
 if [ ! -f "$HOOK" ]; then
@@ -106,6 +106,13 @@ check "R1 call is a chief-ask to operator with the ask" "$(head -1 "$CALLS" | cu
 check "R1 the job saw BRIDGE_ROOT and TELEGRAM_ACCESS_PATH" "$(head -1 "$CALLS" | cut -d'|' -f2-3)" \
     "bridge=$BRIDGE_ROOT|access=$TELEGRAM_ACCESS_PATH"
 wait_status 'worker: idle'; check "R1 the job finished" "$?" "0"
+
+echo "R1b: a reply that cannot be read is named"
+printf '{broken' > "$TMP/p1b.json"
+HERR="$(bash "$HOOK" < "$TMP/p1b.json" 2>&1 >/dev/null)"; HRC=$?
+check "R1b rc 0" "$HRC" "0"
+case "$HERR" in *"the reply could not be read"*) HERR=named ;; esac
+check "R1b the error output names it" "$HERR" "named"
 
 echo "R2: a reply without Needs you: writes no queue entry"
 before="$(queue_rows)"

@@ -8,7 +8,13 @@
       "description": "daily fetch-health/harvest/synthesize + weekly health runs against the vault",
       "doc_note": "`arm --vault <path>`",
       "requires": "vault",
-      "recommended": true
+      "recommended": true,
+      "startedBy": "cron",
+      "every": "daily, health check weekly",
+      "reads": "clips and notes in the vault",
+      "writes": "notes in the vault",
+      "nearest": "clip-relevance",
+      "endsWhen": "no end planned"
     },
     {
       "id": "qmd",
@@ -17,7 +23,13 @@
       "description": "daily qmd update+embed+completeness assert over every configured collection",
       "doc_note": "Keeps the index from going silently stale",
       "requires": "vault",
-      "recommended": false
+      "recommended": false,
+      "startedBy": "cron",
+      "every": "daily",
+      "reads": "every collection of the local search",
+      "writes": "search index",
+      "nearest": "qmd-tiers",
+      "endsWhen": "no end planned"
     },
     {
       "id": "drift-fix",
@@ -26,7 +38,13 @@
       "description": "nightly /drift-fix (bump auto-bumpable pins, open an ordinary PR) + /fork-resync (rebase carried forks, audit-only) — stops at the PR/audit, never merges",
       "doc_note": "Extra flag `--resync-time`",
       "requires": "none",
-      "recommended": false
+      "recommended": false,
+      "startedBy": "cron",
+      "every": "nightly",
+      "reads": "pinned versions, carried forks",
+      "writes": "branch and pull request",
+      "nearest": "upstream-watch",
+      "endsWhen": "no end planned"
     },
     {
       "id": "upstream-watch",
@@ -34,7 +52,13 @@
       "script": "scripts/upstreams/upstream-watch-cadence.sh",
       "description": "daily scan of himmel's open upstream PRs/issues for a delta — no claude session, Telegram-notified only when something changed",
       "requires": "none",
-      "recommended": false
+      "recommended": false,
+      "startedBy": "cron",
+      "every": "daily",
+      "reads": "our open pull requests and issues in other projects",
+      "writes": "state file, Telegram message on a change",
+      "nearest": "drift-fix",
+      "endsWhen": "no end planned"
     },
     {
       "id": "security-audit",
@@ -43,7 +67,13 @@
       "description": "weekly read-only diff of existing GitHub, Snyk, Arnica and CodeRabbit findings; optional sources skip without scanning or paid calls",
       "doc_note": "No LLM call. `arm --day 0-6 --time HH:MM` (default Monday 07:00). See [setup and sources](#weekly-security-findings-audit)",
       "requires": "none",
-      "recommended": false
+      "recommended": false,
+      "startedBy": "cron",
+      "every": "weekly",
+      "reads": "open findings on GitHub, Snyk, Arnica and CodeRabbit",
+      "writes": "report of what is new",
+      "nearest": "snyk-scan",
+      "endsWhen": "no end planned"
     },
     {
       "id": "doctor",
@@ -51,7 +81,13 @@
       "script": "scripts/doctor-cadence.sh",
       "description": "daily himmel-doctor run from the primary checkout; a FAIL or a new WARN goes to Telegram and the statusline shows the counts — report only, fixes nothing. Cron only (Linux/macOS)",
       "requires": "none",
-      "recommended": false
+      "recommended": false,
+      "startedBy": "cron",
+      "every": "daily",
+      "reads": "the whole install",
+      "writes": "report, Telegram message on a new fault",
+      "nearest": "state-pulse",
+      "endsWhen": "no end planned"
     },
     {
       "id": "rollup",
@@ -60,7 +96,13 @@
       "description": "weekly (Monday 06:00 local) velocity, cost and health roll-up that the Fleet Trends tab and the Health page read — git and local scripts only, no claude session, no usage",
       "doc_note": "Runs `weekly-rollup.py write --versions 2` from the primary checkout; its first run back-fills 12 weeks. Also accepts `run` and `arm --day 0-6 --time HH:MM`; Configure shows it as a switch, and Trends says whether it is off or on and not run yet",
       "requires": "none",
-      "recommended": false
+      "recommended": false,
+      "startedBy": "cron",
+      "every": "weekly",
+      "reads": "git history, local usage and job logs",
+      "writes": "weekly roll-up for the Trends tab and the Health page",
+      "nearest": "cache-health",
+      "endsWhen": "no end planned"
     },
     {
       "id": "pull-cadence",
@@ -69,7 +111,13 @@
       "description": "daily Google Health connector pull to a review artifact — no claude session; only offered once GOOGLE_HEALTH_REFRESH_TOKEN is configured (docs/luna/google-health-connector-setup.md)",
       "doc_note": "Setup: [luna/google-health-connector-setup.md](luna/google-health-connector-setup.md)",
       "requires": "env:GOOGLE_HEALTH_REFRESH_TOKEN",
-      "recommended": false
+      "recommended": false,
+      "startedBy": "cron",
+      "every": "daily",
+      "reads": "Google Health",
+      "writes": "review file",
+      "nearest": "none",
+      "endsWhen": "no end planned"
     },
     {
       "id": "vault-stall",
@@ -79,16 +127,28 @@
       "doc_note": "Triggers when paths are staged and either the newest commit is older than `VAULT_STALL_MIN` minutes (default 25), or a path that a pass first saw staged that long ago has been in no commit since, so another writer's commit does not hide the stall; the check's own repair commit restarts that wait. Tells the live chief what it repaired. Works alongside the vault sweeper (`vault-sweep-cadence.sh`), which is the vault's committer. `arm --vault <path>`",
       "requires": "vault",
       "recommended": false,
-      "vm_proof": true
+      "vm_proof": true,
+      "startedBy": "cron",
+      "every": "every 15 minutes",
+      "reads": "staged paths and last commit of the vault",
+      "writes": "repair commit, alert",
+      "nearest": "vault-sweep",
+      "endsWhen": "no end planned"
     },
     {
       "id": "t3-notes",
-      "label": "session notes from T3 Code",
+      "label": "session notes of every agent",
       "script": "scripts/luna/t3-notes-cadence.sh",
-      "description": "every 5 min: write a session note into the vault for each T3 Code thread that finished a turn, whichever agent did the work",
-      "doc_note": "Reads only projects Himmel is set up in that have a vault; no model call. One note per thread, updated after each turn; sub-agent threads, private folders and threads from before the job was switched on get none",
+      "description": "every 5 min: write a session note into the vault for each T3 Code thread that finished a turn, whichever agent did the work, and for each session of Codex, Gemini or Grok Build in a terminal",
+      "doc_note": "Reads only projects Himmel is set up in that have a vault; no model call. One note per session, updated after each turn; sub-agents, runs of a script, private folders and sessions from before the job was switched on get none",
       "requires": "vault",
-      "recommended": true
+      "recommended": true,
+      "startedBy": "cron",
+      "every": "every 5 minutes",
+      "reads": "finished T3 Code threads",
+      "writes": "session notes in the vault",
+      "nearest": "transcript-archive",
+      "endsWhen": "no end planned"
     },
     {
       "id": "state-pulse",
@@ -96,7 +156,17 @@
       "script": "scripts/observability/station-state-pulse.sh",
       "description": "every 15 min: sync the station to main, drain the owed spool, refresh usage, chief load, the Jira copy and the board, and once a day report wrong ticket states and pull requests without an owner; silent on success, a CRITICAL alert on any failed step. User timer, else a cron line",
       "requires": "none",
-      "recommended": false
+      "recommended": false,
+      "startedBy": "systemd timer, else cron",
+      "every": "every 15 minutes",
+      "reads": "main, owed records, usage, tickets, pull requests",
+      "writes": "state files, Jira copy, board",
+      "nearest": "station-periodic",
+      "endsWhen": "no end planned",
+      "units": [
+        "scripts/station-ops/units/himmel-station-pulse.service",
+        "scripts/station-ops/units/himmel-station-pulse.timer"
+      ]
     },
     {
       "id": "himmel-update",
@@ -106,7 +176,472 @@
       "doc_note": "Runs `himmel-update.sh --rebuild-stale` (config UI, Jira CLI, marketplace), and rotates `hook-runs.jsonl` daily by rename (8 days plain, gzipped after, 90 days kept; normal updates run the rotation too). A failed run raises `cadence-alert.sh`. Uninstall does not remove it; run `disarm` first",
       "requires": "none",
       "needs_git": true,
-      "recommended": false
+      "recommended": false,
+      "startedBy": "systemd timer, launchd or cron",
+      "every": "hourly",
+      "reads": "the checkout and its built parts",
+      "writes": "built parts, rotated hook log",
+      "nearest": "state-pulse",
+      "endsWhen": "no end planned"
+    }
+  ],
+  "$ownJobsComment": "Every other job, timer and service of Himmel: the installer does not offer these, and nothing here switches one on. `runs` is the file, `units` its unit files in the repository. Both lists: `nearest` is the id of the row that does nearly the same, or `none`; `endsWhen` says what takes the job out.",
+  "ownJobs": [
+    {
+      "id": "state-feed",
+      "runs": "scripts/state/state-feed-cadence.sh",
+      "startedBy": "cron",
+      "every": "every 5 minutes; checks every 15 minutes; chores hourly",
+      "reads": "T3 Code threads, open and merged pull requests, tickets, main",
+      "writes": "state database, ticket states, alerts",
+      "nearest": "state-pulse",
+      "endsWhen": "no end planned"
+    },
+    {
+      "id": "station-periodic",
+      "runs": "scripts/station-ops/periodic-state.sh",
+      "units": [
+        "scripts/station-ops/units/himmel-station-periodic.service",
+        "scripts/station-ops/units/himmel-station-periodic.timer",
+        "scripts/station-ops/units/com.himmel.station-periodic.plist"
+      ],
+      "startedBy": "systemd timer or launchd",
+      "every": "every 15 minutes",
+      "reads": "main, owed records, usage",
+      "writes": "state files",
+      "nearest": "state-pulse",
+      "endsWhen": "no end planned"
+    },
+    {
+      "id": "state-ledger",
+      "runs": "scripts/state/state-ledger.sh",
+      "units": [
+        "scripts/station-ops/units/himmel-state-ledger.service",
+        "scripts/station-ops/units/himmel-state-ledger.timer"
+      ],
+      "startedBy": "systemd timer",
+      "every": "hourly",
+      "reads": "state database",
+      "writes": "backup and export of the state database",
+      "nearest": "state-pulse",
+      "endsWhen": "no end planned"
+    },
+    {
+      "id": "chief-news",
+      "runs": "scripts/station-ops/chief-news.py",
+      "units": [
+        "scripts/station-ops/units/himmel-chief-news.service",
+        "scripts/station-ops/units/himmel-chief-news.timer"
+      ],
+      "startedBy": "systemd timer",
+      "every": "1 minute after the last run ended",
+      "reads": "the inbox of the chief, the alarm log, open pull requests",
+      "writes": "message to the chief, its own state file",
+      "nearest": "state-feed",
+      "endsWhen": "no end planned"
+    },
+    {
+      "id": "merge-green",
+      "runs": "scripts/station-ops/merge-green.sh",
+      "units": [
+        "scripts/station-ops/units/himmel-merge-green.service",
+        "scripts/station-ops/units/himmel-merge-green.timer"
+      ],
+      "startedBy": "systemd timer",
+      "every": "4 minutes after the last run ended",
+      "reads": "the changes handed in, their checks on GitHub",
+      "writes": "merges on GitHub, result files",
+      "nearest": "state-feed",
+      "endsWhen": "no end planned"
+    },
+    {
+      "id": "cgroup-warden",
+      "runs": "scripts/station-ops/cgroup-warden.ts",
+      "units": [
+        "scripts/station-ops/units/himmel-cgroup-warden.service"
+      ],
+      "startedBy": "systemd service",
+      "every": "runs all the time",
+      "reads": "the process groups of T3 Code sessions",
+      "writes": "limits on processor time and memory",
+      "nearest": "cgroup-sampler",
+      "endsWhen": "no end planned"
+    },
+    {
+      "id": "cgroup-sampler",
+      "runs": "scripts/station-ops/cgroup-sampler.ts",
+      "units": [
+        "scripts/station-ops/units/himmel-cgroup-sampler.service"
+      ],
+      "startedBy": "systemd service",
+      "every": "runs all the time",
+      "reads": "memory and pressure of the process groups",
+      "writes": "sample log",
+      "nearest": "cgroup-warden",
+      "endsWhen": "no end planned"
+    },
+    {
+      "id": "agy-history-clean",
+      "runs": "scripts/t3/agy-history-clean.sh",
+      "units": [
+        "scripts/station-ops/units/himmel-agy-history-clean.service",
+        "scripts/station-ops/units/himmel-agy-history-clean.timer"
+      ],
+      "startedBy": "systemd timer",
+      "every": "daily",
+      "reads": "Antigravity conversations",
+      "writes": "preview of what would go",
+      "nearest": "transcript-archive",
+      "endsWhen": "no end planned"
+    },
+    {
+      "id": "librarian",
+      "runs": "scripts/handover/librarian-cadence.sh",
+      "startedBy": "cron",
+      "every": "every 15 minutes",
+      "reads": "handover folder",
+      "writes": "older files moved into subfolders",
+      "nearest": "vault-sweep",
+      "endsWhen": "no end planned"
+    },
+    {
+      "id": "reconcile",
+      "runs": "scripts/handover/reconcile-cadence.sh",
+      "startedBy": "cron",
+      "every": "every 10 minutes",
+      "reads": "records of running workers, their processes",
+      "writes": "state of dead workers, log",
+      "nearest": "state-feed",
+      "endsWhen": "no end planned"
+    },
+    {
+      "id": "ci-watch",
+      "runs": "scripts/handover/chief-kit/ci-cadence.sh",
+      "startedBy": "cron",
+      "every": "daily",
+      "reads": "list of test times, last green runs of main",
+      "writes": "log, alert",
+      "nearest": "state-feed",
+      "endsWhen": "no end planned"
+    },
+    {
+      "id": "daily-suites",
+      "runs": "scripts/ci/daily-suites.sh",
+      "startedBy": "cron",
+      "every": "daily, missed-day check six hours later",
+      "reads": "the tests the full run leaves out",
+      "writes": "result file, alert",
+      "nearest": "ci-watch",
+      "endsWhen": "no end planned"
+    },
+    {
+      "id": "vault-sweep",
+      "runs": "scripts/luna/vault-sweep-cadence.sh",
+      "startedBy": "cron",
+      "every": "every 10 minutes",
+      "reads": "changed files in the vault",
+      "writes": "commit and push of the vault",
+      "nearest": "vault-stall",
+      "endsWhen": "no end planned"
+    },
+    {
+      "id": "tmp-reap",
+      "runs": "scripts/luna/tmp-reap-cadence.sh",
+      "startedBy": "cron",
+      "every": "hourly",
+      "reads": "temporary folders of Himmel",
+      "writes": "removes old ones, log",
+      "nearest": "none",
+      "endsWhen": "no end planned"
+    },
+    {
+      "id": "clip-relevance",
+      "runs": "scripts/luna/clip-relevance-cadence.sh",
+      "startedBy": "cron",
+      "every": "weekly",
+      "reads": "new clips in the vault",
+      "writes": "note, Telegram message",
+      "nearest": "pipeline",
+      "endsWhen": "no end planned"
+    },
+    {
+      "id": "search-after-merge",
+      "runs": "scripts/luna/post-merge-cadence.sh",
+      "startedBy": "cron",
+      "every": "every minute",
+      "reads": "merges into main",
+      "writes": "search index of the repository",
+      "nearest": "qmd",
+      "endsWhen": "no end planned"
+    },
+    {
+      "id": "qmd-tiers",
+      "runs": "scripts/luna/qmd-luna-tier1.sh",
+      "startedBy": "cron",
+      "every": "every 2 minutes for new notes, every 10 for their vectors",
+      "reads": "new and changed notes of the vault",
+      "writes": "search index",
+      "nearest": "qmd",
+      "endsWhen": "no end planned"
+    },
+    {
+      "id": "transcript-archive",
+      "runs": "scripts/history/transcript-archive-cadence.sh",
+      "startedBy": "cron",
+      "every": "daily",
+      "reads": "session histories older than 20 days",
+      "writes": "compressed copy in a folder you name",
+      "nearest": "t3-notes",
+      "endsWhen": "no end planned"
+    },
+    {
+      "id": "cache-health",
+      "runs": "scripts/eval/cache-health-cadence.sh",
+      "startedBy": "cron",
+      "every": "hourly",
+      "reads": "token use of the sessions",
+      "writes": "alert",
+      "nearest": "rollup",
+      "endsWhen": "no end planned"
+    },
+    {
+      "id": "guard-fp",
+      "runs": "scripts/eval/guard-fp-cadence.sh",
+      "startedBy": "cron",
+      "every": "weekly",
+      "reads": "calls the guards refused",
+      "writes": "ticket for a guard that refuses too much",
+      "nearest": "guard-refusals",
+      "endsWhen": "no end planned"
+    },
+    {
+      "id": "guard-refusals",
+      "runs": "scripts/eval/guard-refusals-cadence.sh",
+      "startedBy": "cron",
+      "every": "weekly",
+      "reads": "calls the guards refused",
+      "writes": "table in a log",
+      "nearest": "guard-fp",
+      "endsWhen": "no end planned"
+    },
+    {
+      "id": "judge-accuracy",
+      "runs": "scripts/eval/judge-accuracy/judge-accuracy-cadence.sh",
+      "startedBy": "cron",
+      "every": "weekly",
+      "reads": "answers of the judges, merged changes",
+      "writes": "review page",
+      "nearest": "failure-review",
+      "endsWhen": "no end planned"
+    },
+    {
+      "id": "qmd-quality",
+      "runs": "scripts/eval/qmd-quality/qmd-quality-cadence.sh",
+      "startedBy": "cron",
+      "every": "weekly",
+      "reads": "answers of the local search to fixed questions",
+      "writes": "log, alert",
+      "nearest": "none",
+      "endsWhen": "no end planned"
+    },
+    {
+      "id": "failure-review",
+      "runs": "scripts/eval/worker-digest/failure-review-cadence.sh",
+      "startedBy": "cron",
+      "every": "daily",
+      "reads": "sessions of the last week, slow tests",
+      "writes": "ledgers, tickets, Telegram message",
+      "nearest": "judge-accuracy",
+      "endsWhen": "no end planned"
+    },
+    {
+      "id": "stability-scorecard",
+      "runs": "scripts/eval/stability-scorecard.sh",
+      "startedBy": "cron",
+      "every": "daily",
+      "reads": "CI runs, failed runs on main, refusals, tickets",
+      "writes": "record of review findings, one row in the scorecard",
+      "nearest": "rollup",
+      "endsWhen": "no end planned"
+    },
+    {
+      "id": "nightly-machine-tests",
+      "runs": "scripts/vm/nightly-machine-tests.sh",
+      "startedBy": "cron",
+      "every": "nightly",
+      "reads": "main of the day",
+      "writes": "state file, report when a test fails",
+      "nearest": "daily-suites",
+      "endsWhen": "no end planned"
+    },
+    {
+      "id": "mac-load",
+      "runs": "scripts/station-ops/mac-load-alert.sh",
+      "startedBy": "systemd timer, started by hand",
+      "every": "every minute",
+      "reads": "load of the Mac",
+      "writes": "one line to the chief, at most once an hour",
+      "nearest": "cgroup-sampler",
+      "endsWhen": "no end planned"
+    },
+    {
+      "id": "steering-cull",
+      "runs": "scripts/cleanup/steering-cull-cadence.sh",
+      "startedBy": "cron",
+      "every": "weekly",
+      "reads": "steering files",
+      "writes": "proposal in a dated page",
+      "nearest": "none",
+      "endsWhen": "no end planned"
+    },
+    {
+      "id": "reconcile-backlog",
+      "runs": "scripts/jira/reconcile-backlog-cadence.sh",
+      "startedBy": "cron",
+      "every": "weekly",
+      "reads": "open tickets, merged changes",
+      "writes": "report",
+      "nearest": "none",
+      "endsWhen": "no end planned"
+    },
+    {
+      "id": "snyk-scan",
+      "runs": "scripts/security/snyk-scan-cadence.sh",
+      "startedBy": "cron",
+      "every": "weekly, or nightly when chosen",
+      "reads": "code and packages",
+      "writes": "report the security-audit reads, alert",
+      "nearest": "security-audit",
+      "endsWhen": "no end planned"
+    },
+    {
+      "id": "vm-maintain",
+      "runs": "scripts/vm/vm-maintain-cadence.sh",
+      "startedBy": "cron",
+      "every": "weekly",
+      "reads": "test machines",
+      "writes": "updated test machines and station",
+      "nearest": "none",
+      "endsWhen": "no end planned"
+    },
+    {
+      "id": "gcp-autoscale",
+      "runs": "scripts/ci/gcp-runner-autoscale.sh",
+      "units": [
+        "scripts/ci/himmel-gcp-autoscale.service",
+        "scripts/ci/himmel-gcp-autoscale.timer"
+      ],
+      "startedBy": "systemd timer",
+      "every": "every minute",
+      "reads": "waiting GitHub jobs",
+      "writes": "rented test machines",
+      "nearest": "ci-runner",
+      "endsWhen": "no end planned"
+    },
+    {
+      "id": "gcp-worker",
+      "runs": "scripts/station-ops/gcp-worker.sh",
+      "startedBy": "systemd on a rented machine, started by hand",
+      "every": "runs all the time; its guard every minute, its refresh every 30 minutes",
+      "reads": "proof jobs",
+      "writes": "proof results, switches the machine off when idle",
+      "nearest": "ci-runner",
+      "endsWhen": "no end planned"
+    },
+    {
+      "id": "ci-runner",
+      "runs": "scripts/vm/ci-runner.sh",
+      "units": [
+        "scripts/vm/ci-runner/himmel-ci-runner@.service"
+      ],
+      "startedBy": "systemd service",
+      "every": "runs while it is switched on",
+      "reads": "waiting GitHub jobs",
+      "writes": "test machine for each job",
+      "nearest": "gcp-autoscale",
+      "endsWhen": "no end planned"
+    },
+    {
+      "id": "telegram-bridge",
+      "runs": "scripts/telegram/restart-bridge.sh",
+      "units": [
+        "scripts/telegram/systemd/telegram-bridge.service",
+        "scripts/telegram/launchd/com.himmel.telegram-bridge.plist"
+      ],
+      "startedBy": "systemd service or launchd",
+      "every": "runs all the time",
+      "reads": "Telegram messages",
+      "writes": "replies, its own log",
+      "nearest": "none",
+      "endsWhen": "no end planned"
+    },
+    {
+      "id": "luna-mcp",
+      "runs": "marketplace/plugins/luna-mcp/src/server.ts",
+      "units": [
+        "marketplace/plugins/luna-mcp/systemd/luna-mcp.service"
+      ],
+      "startedBy": "systemd service",
+      "every": "runs all the time",
+      "reads": "search index, notes of the vault",
+      "writes": "waiting note changes",
+      "nearest": "qmd-server",
+      "endsWhen": "no end planned"
+    },
+    {
+      "id": "luna-land",
+      "runs": "marketplace/plugins/luna-mcp/src/cli/land.ts",
+      "units": [
+        "marketplace/plugins/luna-mcp/systemd/luna-land.service",
+        "marketplace/plugins/luna-mcp/systemd/luna-land.timer",
+        "marketplace/plugins/luna-mcp/systemd/luna-land-failed.service"
+      ],
+      "startedBy": "systemd timer",
+      "every": "2 minutes after the last run ended",
+      "reads": "waiting note changes",
+      "writes": "notes in the vault, message on a failure",
+      "nearest": "vault-sweep",
+      "endsWhen": "no end planned"
+    },
+    {
+      "id": "qmd-server",
+      "runs": "marketplace/plugins/qmd/scripts/ensure-qmd-daemon.sh",
+      "startedBy": "session start, or a systemd service",
+      "every": "runs all the time",
+      "reads": "search index",
+      "writes": "answers to searches",
+      "nearest": "luna-mcp",
+      "endsWhen": "no end planned"
+    },
+    {
+      "id": "himmel-page",
+      "runs": "scripts/himmelctl/lib/ui-service.js",
+      "startedBy": "systemd service",
+      "every": "runs all the time",
+      "reads": "settings, sessions, tickets, state database",
+      "writes": "settings",
+      "nearest": "none",
+      "endsWhen": "no end planned"
+    },
+    {
+      "id": "observability",
+      "runs": "scripts/observability/install-stack.sh",
+      "startedBy": "systemd service or launchd",
+      "every": "runs all the time",
+      "reads": "session and job logs",
+      "writes": "metrics",
+      "nearest": "none",
+      "endsWhen": "no end planned"
+    },
+    {
+      "id": "grafana",
+      "runs": "scripts/observability/install-grafana.sh",
+      "startedBy": "systemd service",
+      "every": "runs all the time",
+      "reads": "metrics",
+      "writes": "dashboards, alerts",
+      "nearest": "himmel-page",
+      "endsWhen": "no end planned"
     }
   ]
 }

@@ -390,7 +390,6 @@ case "$branch" in
         ;;
 esac
 if [ "$pr_mode" = 1 ]; then
-    # swallow-ok: an unresolvable PR ref is refused on the next line (exit 2)
     head=$(git rev-parse --verify --quiet "refs/himmel/outside/$pr_num^{commit}" 2>/dev/null) || head=""
     if [ "$head" != "$pr_head" ]; then
         echo "pr-check-context: refs/himmel/outside/$pr_num is not at $pr_head (it is at '${head:-nothing}') - fetch the PR head first, nothing was reviewed" >&2

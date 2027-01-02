@@ -230,7 +230,7 @@ if [ "$tool" = Bash ] && [ "${INFRA_HD_CHILD:-0}" != 1 ]; then
                 exit 2
             fi
             ast_rc=0
-            pos=$(BASH_AST_MAX_S=10 bash_ast_positions "$cmd" 2>/dev/null) || ast_rc=$? # swallow-ok: the rc is read next
+            pos=$(BASH_AST_MAX_S=10 bash_ast_positions "$cmd" 2>/dev/null) || ast_rc=$?
             case "$ast_rc" in
                 0)
                     hd=$(printf '%s' "$pos" | jq -r '.[] | (.argv // []) | map((if .t == "lit" then .v else (.raw // "") end) | @sh) | join(" ")') || exit 2

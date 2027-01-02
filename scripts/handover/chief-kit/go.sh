@@ -165,7 +165,7 @@ fi
 chokepoint_seam_guard scripts/handover/chief-kit/go.sh || exit 96
 
 
-GH_READ="$(cd "$_csg_dir/../../lib" 2>/dev/null && pwd)/gh-read.sh"  # swallow-ok: a missing lib dir leaves no helper file, and the next line falls back to plain gh
+GH_READ="$(cd "$_csg_dir/../../lib" 2>/dev/null && pwd)/gh-read.sh"
 [ -f "$GH_READ" ] || GH_READ=gh
 
 usage() {
@@ -406,7 +406,7 @@ bash "$HERE/reply-readback.sh" gate || exit 3
 _go_quota_report() {
     local tok="" bucket="" why=""
     [ -n "${1:-}" ] && [ -s "$1" ] || return 1
-    read -r tok bucket why < "$1" 2>/dev/null || true  # read-sink-ok: our own mktemp refused file, never caller text; swallow-ok: a row without a newline still fills the fields; an empty file leaves why empty and returns 1 below
+    read -r tok bucket why < "$1" 2>/dev/null || true  # read-sink-ok: our own mktemp refused file, never caller text
     [ -n "$why" ] || return 1
     # shellcheck disable=SC2031  # tok, bucket and why are read above in this function, not in a subshell
     (
@@ -421,12 +421,12 @@ _go_quota_report() {
 
 _go_descendants() {
     local c
-    for c in $(pgrep -P "$1" 2>/dev/null); do printf '%s\n' "$c"; _go_descendants "$c"; done  # swallow-ok: no pgrep or no children lists nothing, and only the child itself is signalled
+    for c in $(pgrep -P "$1" 2>/dev/null); do printf '%s\n' "$c"; _go_descendants "$c"; done
 }
 _go_stands() {
     local at
-    gd_path=$(sed -n 1p "$gd_sent" 2>/dev/null) || gd_path=""  # swallow-ok: an unreadable sentinel reads as no GO written, which is exit 11 or 143
-    at=$(sed -n 2p "$gd_sent" 2>/dev/null) || at=""  # swallow-ok: an unreadable sentinel reads as no GO written, which is exit 11 or 143
+    gd_path=$(sed -n 1p "$gd_sent" 2>/dev/null) || gd_path=""
+    at=$(sed -n 2p "$gd_sent" 2>/dev/null) || at=""
     [ -n "$gd_path" ] && [ -n "$at" ] && [ -f "$gd_path" ] && grep -qx "at=$at" "$gd_path" 2>/dev/null
 }
 # shellcheck disable=SC2329  # invoked by the TERM trap below, which shellcheck does not follow
@@ -604,7 +604,7 @@ elif [ "$FORK_SET" -eq 1 ]; then
     _gfc_want=$(printf '%s' "$FORK" | tr '[:upper:]' '[:lower:]') _gfc_first="" _gfc_has=""
     _gfc_try() {
         local u
-        u=$( (unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE; git -C "$1" remote get-url origin) 2>/dev/null) || return 0  # swallow-ok: a directory with no origin is not a candidate, the scan moves on
+        u=$( (unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE; git -C "$1" remote get-url origin) 2>/dev/null) || return 0
         u=$(printf '%s' "$u" | sed -E 's#^(https?://[^/]+/|git@[^:]+:|ssh://git@[^/]+/)##; s#\.git/?$##' | tr '[:upper:]' '[:lower:]')
         [ "$u" = "$_gfc_want" ] || return 0
         [ -n "$_gfc_first" ] || _gfc_first=$1
@@ -761,7 +761,7 @@ if [ "$TRUST_SET" -eq 1 ]; then
         for PAIR in $PRIORS; do
             PH=${PAIR%%:*} VFILES=()
             for vf in "$GO_PRIOR_DIR/${PAIR#*:}/$PH"/*.md; do VFILES+=(--verdict-file "$vf"); done
-            DC=$(cd "$GITDIR" && bash "$HERE/delta-class.sh" "${VFILES[@]}" "$PH" "$SHA" 2>/dev/null) || DC=trust  # swallow-ok: a failed classifier reads as trust, which carries nothing
+            DC=$(cd "$GITDIR" && bash "$HERE/delta-class.sh" "${VFILES[@]}" "$PH" "$SHA" 2>/dev/null) || DC=trust
             case "$DC" in finding|none) DELTA_OK=1; break ;; esac
         done
         if [ "$DELTA_OK" -ne 1 ]; then
@@ -914,7 +914,7 @@ _go_contract_ok() {
         *) _go_refuse13 "$HERE/../../lib/ticket-status.sh cannot be loaded, so the ticket of the PR is unknown. Bring that checkout up to date, then run go.sh again" ;;
     esac
     ans=none
-    [ -z "$key" ] || ans=$(printf '%s' "$body" | python3 -I "$reader" "$key" 2>/dev/null) || ans=""  # swallow-ok: an empty answer refuses below
+    [ -z "$key" ] || ans=$(printf '%s' "$body" | python3 -I "$reader" "$key" 2>/dev/null) || ans=""
     case "${ans%%$'\t'*}" in
         none|handed-off) ;;
         remaining|owed) left="leaves work on $key (${ans//$'\t'/ })" ;;
@@ -1105,7 +1105,7 @@ if [ "$FIX_SET" -eq 0 ]; then
         _go_branch_head() {
             BREAD=1
             BVIEW=$(cd "$GATE_DIR" && GH_READ_REFUSED_FILE="$GO_REFUSED" "$GH_READ" pr view "$PR" --json headRefName,isCrossRepository 2>/dev/null) || BVIEW=""  # swallow-ok: an empty view leaves BHEAD empty, which exits 11
-            BHEAD=$(printf '%s' "$BVIEW" | jq -er 'select((.isCrossRepository | type) == "boolean" and (.headRefName | type) == "string" and (.headRefName | length) > 0) | "\(.isCrossRepository) \(.headRefName)"' 2>/dev/null) || BHEAD=""  # swallow-ok: an empty BHEAD exits 11 below
+            BHEAD=$(printf '%s' "$BVIEW" | jq -er 'select((.isCrossRepository | type) == "boolean" and (.headRefName | type) == "string" and (.headRefName | length) > 0) | "\(.isCrossRepository) \(.headRefName)"' 2>/dev/null) || BHEAD=""
         }
         if grep -rqs '^branch: ' "$BVD"; then _go_branch_head; fi
         BRECS=$(go_branch_records "$BVD") || _go_branch_refuse "the branch records under $BVD cannot be listed"
@@ -1161,7 +1161,7 @@ if ! mkdir -p "$DIR" || ! TMP=$(mktemp "$DIR/.go.XXXXXX"); then
     exit 1
 fi
 if [ -n "${_GO_PARENT:-}" ]; then
-    gd_up=$(ps -o ppid= -p "$PPID" 2>/dev/null | tr -d '[:space:]')  # swallow-ok: an unreadable parent fails the comparison below, which refuses
+    gd_up=$(ps -o ppid= -p "$PPID" 2>/dev/null | tr -d '[:space:]')
     if [ "$gd_up" != "$_GO_PARENT" ]; then
         rm -f "$TMP"
         echo "go: the deadline wrapper is gone, so this run was cancelled. No GO written." >&2
@@ -1212,7 +1212,7 @@ if [ "$FIX_SET" -eq 0 ] && [ "$FORK_SET" -eq 0 ]; then
     # shellcheck source=scripts/lib/go-step-record.sh
     # shellcheck disable=SC1091
     if . "$HERE/../../lib/go-step-record.sh" 2>/dev/null; then
-        GO_STEP_TITLE=$("$GH_READ" pr view "$PR" --repo "$NWO" --json title --jq .title 2>/dev/null) || GO_STEP_TITLE=""  # swallow-ok: an unread title records no step
+        GO_STEP_TITLE=$("$GH_READ" pr view "$PR" --repo "$NWO" --json title --jq .title 2>/dev/null) || GO_STEP_TITLE=""
         [ -z "$TRUST" ] || go_step_record_title "$GO_STEP_TITLE" "$PR" "$SHA" judge
         go_step_record_title "$GO_STEP_TITLE" "$PR" "$SHA" go-signed
     fi

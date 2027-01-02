@@ -137,7 +137,6 @@ rr_release_lock() {
     # shellcheck source=scripts/lib/qmd-bounded.sh
     # shellcheck disable=SC1091
     . "$HIMMEL_ROOT/scripts/lib/qmd-bounded.sh" 2>/dev/null || return 0
-    # swallow-ok: rc 2 or 124 from the capped status call leaves the clause at "not checked"
     rec="$(SHARED_BRANCH_LOCK_NS=himmel-cr-review-round QMD_KILL_GRACE_SECS=1 qmd_bounded 10 bash "$lib" status "." "$branch" 2>/dev/null)"
     rc=$?
     case "$rc" in
@@ -166,7 +165,6 @@ rr_refuse() {
     rr_release_lock
     cat "$rr_dir/err" >&2 2>/dev/null
     [ ! -s "$rr_dir/phase" ] || read -r last < "$rr_dir/phase" || last="unknown"
-    # swallow-ok: an unreadable tree file reads as "nothing recorded" in the refusal line
     tree="$(awk 'NR > 1 { printf "; " } { printf "%s", $0 }' "$rr_dir/tree" 2>/dev/null)"
     [ -n "$tree" ] || tree="nothing recorded"
     case "$last" in
@@ -185,7 +183,6 @@ rr_on_signal() {
 
 rr_start_outer() {
     local why="" pp
-    # swallow-ok: a failed ps read leaves start unsplit, and the stderr line says why
     pp="$(ps -o ppid= -p "$$" 2>/dev/null)" || pp=""
     pp="${pp//[[:space:]]/}"
     if [ "$pp" != "$PPID" ]; then why="ps cannot confirm the caller"
@@ -224,7 +221,6 @@ rr_start_outer() {
         w=$?
         if kill -0 "$rr_body" 2>/dev/null; then
             if [ "$rr_usr1" -eq 1 ]; then
-                # swallow-ok: no stat means the body is gone, which the next wait settles
                 st="$(ps -o stat= -p "$rr_body" 2>/dev/null)"
                 st="${st//[[:space:]]/}"
                 case "$st" in ''|Z*) continue ;; *) rc=137; break ;; esac
@@ -641,7 +637,6 @@ if [ "$verb" = "start" ] && [ "${_RR_START_INNER:-}" = 1 ]; then
     rr_phase_file="${_RR_START_PHASE:-}"
     unset _RR_START_INNER _RR_START_CALLER _RR_START_PHASE
     [ -z "$rr_phase_file" ] || trap 'echo "$?" > "${rr_phase_file%/*}/code"' EXIT
-    # swallow-ok: a failed ps read cannot confirm the caller, and the body then exits 5
     rr_pp="$(ps -o ppid= -p "$PPID" 2>/dev/null)" || rr_pp=""
     rr_pp="${rr_pp//[[:space:]]/}"
     if [ -n "$rr_c" ] && [ "$rr_pp" = "$rr_c" ]; then
@@ -2297,7 +2292,7 @@ if [ "$verb" = "judge-go" ]; then
         # shellcheck source=scripts/lib/handover-path.sh
         # shellcheck disable=SC1091
         . "$HIMMEL_ROOT/scripts/lib/handover-path.sh" || { echo "review-round: cannot load handover-path.sh - cross-family judge-go refused" >&2; exit 8; }
-        cf_pr_json="$(${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 5 30} "${_RR_GH[@]}" pr view "$pr" --json state,headRefName,headRefOid,url 2>/dev/null)" || cf_pr_json=""  # swallow-ok: empty json fails closed on the next line
+        cf_pr_json="$(${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 5 30} "${_RR_GH[@]}" pr view "$pr" --json state,headRefName,headRefOid,url 2>/dev/null)" || cf_pr_json=""
         if [ -z "$cf_pr_json" ]; then
             echo "review-round: cannot query open PR #$pr via gh - cross-family judge-go refused" >&2
             exit 8
@@ -2312,7 +2307,7 @@ if [ "$verb" = "judge-go" ]; then
         fi
         cf_repo="$(printf '%s' "$cf_url" | sed -nE 's#^https?://[^/]+/([^/]+/[^/]+)/pull/.*$#\1#p' | LC_ALL=C tr '[:upper:]' '[:lower:]')"
         if [ -z "$cf_repo" ]; then
-            cf_repo="$(git remote get-url origin 2>/dev/null | sed -E 's#^(https?://[^/]+/|git@[^:]+:|ssh://git@[^/]+/)##; s#\.git$##' | LC_ALL=C tr '[:upper:]' '[:lower:]')"  # swallow-ok: empty repo fails closed below
+            cf_repo="$(git remote get-url origin 2>/dev/null | sed -E 's#^(https?://[^/]+/|git@[^:]+:|ssh://git@[^/]+/)##; s#\.git$##' | LC_ALL=C tr '[:upper:]' '[:lower:]')"
         fi
         [ -n "$cf_repo" ] || { echo "review-round: cannot resolve repo for PR #$pr - cross-family judge-go refused" >&2; exit 8; }
         if ! cf_th="$(open_review_threads '{owner}' '{repo}' "$pr" ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 5 30} "${_RR_GH[@]}" 2>/dev/null)"; then
@@ -2409,7 +2404,7 @@ if [ "$verb" = "judge-go" ]; then
         cf_model="$(printf '%s\n' "$cf_hdr" | sed -n 's/^model: //p' | head -n 1)"
         cf_provider="$(printf '%s\n' "$cf_hdr" | sed -n 's/^provider: //p' | head -n 1)"
         [ -n "$cf_provider" ] || { echo "review-round: cross-family verdict missing signed provider: header" >&2; exit 8; }
-        cf_family="$(node -e 'const mf = require(process.argv[1]); process.stdout.write(mf.familyOf(process.argv[2]) || "");' "$HIMMEL_ROOT/scripts/lib/model-family.cjs" "$cf_model" 2>/dev/null)" || cf_family=""  # swallow-ok: empty family fails closed below
+        cf_family="$(node -e 'const mf = require(process.argv[1]); process.stdout.write(mf.familyOf(process.argv[2]) || "");' "$HIMMEL_ROOT/scripts/lib/model-family.cjs" "$cf_model" 2>/dev/null)" || cf_family=""
         [ -n "$cf_family" ] || { echo "review-round: verdict model $cf_model has no recognized model family - cross-family judge-go refused" >&2; exit 8; }
         cf_source_sha=$(printf '%s' "$cf_snap" | go_record_sha256) || { echo "review-round: cannot digest the signed verdict snapshot" >&2; exit 5; }
         jg_hit="$cf_qid/$cf_name"
@@ -2566,7 +2561,6 @@ EOF
     SHARED_BRANCH_LOCK_NS=himmel-cr-review-round \
         bash "$lock_lib" release-if-owner "." "$branch" "$lock_owner" >/dev/null 2>&1 || true
     if [ "$ua_rc" -eq 0 ]; then
-        # swallow-ok: a counter file the restore removed reads as zero
         ua_round="$(cat "$state" 2>/dev/null)" || ua_round=""
         [ "$ua_fresh" -eq 0 ] || echo "review-round: gave back round $gb_R at $ab_head for $branch (outage $((gb_n + 1)) of $UNANSWERED_GIVEBACK_MAX)" >&2
         printf '%s %s\n' "${ua_round:-0}" "${ua_T:-none}"
@@ -2631,7 +2625,6 @@ if [ "$verb" = "abort" ]; then
             1) ab_rc=8 ;;
             *) echo "review-round: cannot give back the round on $ab_head for $branch from its snapshot" >&2; ab_rc=5 ;;
         esac
-        # swallow-ok: a missing counter file after the restore reads as zero
         ab_round="$(cat "$state" 2>/dev/null)" || ab_round=""
         ab_round="${ab_round:-0}"
         ab_back="$(state_sha "$head_state")" || ab_back=""
@@ -2799,7 +2792,6 @@ if [ -n "$pr" ]; then
     rr_phase persist
     pr_tmp_state="$state.tmp.$$"
     pr_tmp_head="$head_state.tmp.$$"
-    # swallow-ok: an unreadable lock status reads as "not the owner", which refuses the write below
     pr_owner="$(SHARED_BRANCH_LOCK_NS=himmel-cr-review-round bash "$lock_lib" status "." "$branch" 2>/dev/null || true)"
     if [ "$pr_owner" != "$lock_owner" ] \
         || ! printf '%s\n' "$pr_next" > "$pr_tmp_state" \
@@ -2833,7 +2825,6 @@ if [ "$verb" = "start" ]; then
     fi
     start_head=""
     if [ -n "$head_sha" ]; then
-        # swallow-ok: an unresolvable head takes today's path and writes no snapshot
         start_head="$(git rev-parse --verify --quiet "$head_sha^{commit}" 2>/dev/null)" || start_head=""
     fi
     rr_phase repeat-keys
@@ -2924,7 +2915,6 @@ if [ "$verb" = "start" ]; then
     if [ "$round" -ge 1 ] && [ "$round" -lt 3 ] && [ -n "$head_sha" ]; then
         # swallow-ok: an unresolvable or unrecorded head just takes the normal count
         same_cur="$(git rev-parse --verify --quiet "$head_sha^{commit}" 2>/dev/null)" || same_cur=""
-        # swallow-ok: same as above
         same_rec="$(cat "$head_state" 2>/dev/null)" || same_rec=""
         if [ -n "$same_cur" ] && [ "$same_cur" = "$same_rec" ]; then
             SHARED_BRANCH_LOCK_NS=himmel-cr-review-round \
@@ -3700,7 +3690,6 @@ if [ "$early_close" -eq 1 ]; then
         early_trust="$(trust_path_check "$early_nwo" "$early_pr" "$full_head" "$early_default" "$HIMMEL_ROOT")" || early_trust="refused ${early_trust:-with no reason}"
     else
         early_what="branch $branch"
-        # swallow-ok: an empty common dir is refused on the next line (exit 2)
         early_common="$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || early_common=""
         [ -n "$early_common" ] \
             || early_refuse "the local trust-path check, and git could not resolve the common directory"
@@ -3981,7 +3970,6 @@ if [ "$explicit_defer" -eq 0 ] && [ "$ticketed_count" -gt 0 ]; then
 fi
 batch_reused=0
 if [ "$early_close" -eq 1 ] && ! [[ $defer_to =~ ^[A-Z][A-Z0-9]*-[0-9]+$ ]]; then
-    # swallow-ok: an unreadable key is not reused; a new batch residual is filed instead
     batch_key="$(sed -n '1p' "$deferred_to_state" 2>/dev/null)" || batch_key=""
     if [[ $batch_key =~ ^[A-Z][A-Z0-9]*-[0-9]+$ ]]; then
         defer_to="$batch_key"

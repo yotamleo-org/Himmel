@@ -235,7 +235,7 @@ known_block=""
 _cfp_slug_arg="${slug:-}"
 _cfp_launch_provider() {
     if [ -z "$dispatch_file" ] && [ -z "$provider" ] && command -v node >/dev/null 2>&1; then
-        _cfp_reg="$( . "$SCRIPT_DIR/../lib/critics-config.sh" 2>/dev/null && critics_config_resolve "$SCRIPT_DIR" 2>/dev/null )" || _cfp_reg=""  # swallow-ok: falls back to the base file below
+        _cfp_reg="$( . "$SCRIPT_DIR/../lib/critics-config.sh" 2>/dev/null && critics_config_resolve "$SCRIPT_DIR" 2>/dev/null )" || _cfp_reg=""
         _cfp_base_only=0
         if [ -z "$_cfp_reg" ]; then
             # read-sink-ok: CRITICS_BASE_JSON is the test seam for the base registry; only a row's slug and provider are read from it
@@ -285,13 +285,13 @@ _cfp_launch_path() {
 
 _cfp_effort_lookup() {
     command -v node >/dev/null 2>&1 || { printf 'missing\tnode is not installed, so the registry row cannot be read\n'; return 0; }
-    _el_reg="$( . "$SCRIPT_DIR/../lib/critics-config.sh" 2>/dev/null && critics_config_resolve "$SCRIPT_DIR" 2>/dev/null )" || _el_reg=""  # swallow-ok: falls back to the base file below
+    _el_reg="$( . "$SCRIPT_DIR/../lib/critics-config.sh" 2>/dev/null && critics_config_resolve "$SCRIPT_DIR" 2>/dev/null )" || _el_reg=""
     if [ -z "$_el_reg" ]; then
         # read-sink-ok: CRITICS_BASE_JSON is the test seam for the base registry; only a row's effort is read from it
-        _el_reg="$(cat "${CRITICS_BASE_JSON:-$SCRIPT_DIR/../handover/critics.json}" 2>/dev/null || true)"  # swallow-ok: an unreadable registry is reported below as no row
+        _el_reg="$(cat "${CRITICS_BASE_JSON:-$SCRIPT_DIR/../handover/critics.json}" 2>/dev/null || true)"
     fi
     # read-sink-ok: the registry this script ships in; only a row's effort is read from it
-    _el_ship="$(cat "${CFP_SHIPPED_REGISTRY:-$SCRIPT_DIR/../handover/critics.json}" 2>/dev/null || true)"  # swallow-ok: an unreadable shipped registry leaves the merged row alone
+    _el_ship="$(cat "${CFP_SHIPPED_REGISTRY:-$SCRIPT_DIR/../handover/critics.json}" 2>/dev/null || true)"
     EL_REG="$_el_reg" EL_SHIP="$_el_ship" EL_SLUG="$_cfp_slug_arg" EL_MODEL="$model" node -e '
       const levels = ["none","minimal","low","medium","high","xhigh","max","ultra"];
       const eq = (a, b) => !!a && !!b && String(a).toLowerCase() === String(b).toLowerCase();
@@ -328,17 +328,17 @@ _cfp_effort_lookup() {
 _cfp_claude_effort() {
     _cce_e="${CR_CLAUDE_CRITIC_EFFORT:-}"
     if [ -z "$_cce_e" ] && command -v node >/dev/null 2>&1; then
-        _cce_reg="$( . "$SCRIPT_DIR/../lib/critics-config.sh" 2>/dev/null && critics_config_resolve "$SCRIPT_DIR" 2>/dev/null )" || _cce_reg=""  # swallow-ok: falls back to the base file below
+        _cce_reg="$( . "$SCRIPT_DIR/../lib/critics-config.sh" 2>/dev/null && critics_config_resolve "$SCRIPT_DIR" 2>/dev/null )" || _cce_reg=""
         if [ -z "$_cce_reg" ]; then
             # read-sink-ok: CRITICS_BASE_JSON is the test seam for the base registry; only the claude row's effort is read from it
-            _cce_reg="$(cat "${CRITICS_BASE_JSON:-$SCRIPT_DIR/../handover/critics.json}" 2>/dev/null || true)"  # swallow-ok: unreadable row falls to the medium default
+            _cce_reg="$(cat "${CRITICS_BASE_JSON:-$SCRIPT_DIR/../handover/critics.json}")" || { _cce_reg=""; echo "critic-first-pass.sh: the list of reviewers could not be read, the effort falls back to medium" >&2; }
         fi
         _cce_e="$(printf '%s' "$_cce_reg" | node -e '
           try { const r = (JSON.parse(require("fs").readFileSync(0, "utf8")).panel || []).find(x => x && x.slug === "claude" && !x.drop);
             if (r && r.effort) process.stdout.write(String(r.effort)); } catch (e) {}' 2>/dev/null || true)"
         if [ -z "$_cce_e" ]; then
             _cce_local=""
-            [ -n "${CRITICS_JSON:-}" ] || _cce_local="$( . "$SCRIPT_DIR/../lib/critics-config.sh" 2>/dev/null && _ccfg_local_path "$SCRIPT_DIR" 2>/dev/null )" || _cce_local=""  # swallow-ok: no overlay path leaves the base floor
+            [ -n "${CRITICS_JSON:-}" ] || _cce_local="$( . "$SCRIPT_DIR/../lib/critics-config.sh" 2>/dev/null && _ccfg_local_path "$SCRIPT_DIR" 2>/dev/null )" || _cce_local=""
             [ -f "$_cce_local" ] || _cce_local=""
             _cce_e="$(FLOOR_SRC="${CRITICS_BASE_JSON:-$SCRIPT_DIR/../handover/critics.json}" FLOOR_LOCAL="$_cce_local" node -e '
               const fs = require("fs");
@@ -455,7 +455,7 @@ else
 fi
 _kf_touched="$(printf '%s\n' "$diff_in" | grep -E '^(diff --git .* b/|\+\+\+ b/|rename to )scripts/(cr|handover)/known-findings\.(json|sh)$')"
 if [ "${CRITIC_KNOWN_FINDINGS:-1}" != "0" ] && [ -z "$verify_file" ] && [ -z "$charter_file" ] && [ -f "$SCRIPT_DIR/../handover/known-findings.sh" ] && [ -z "$_kf_touched" ]; then
-    _known_text="$(bash "$SCRIPT_DIR/../handover/known-findings.sh" --prompt 2>/dev/null)" || _known_text=""  # swallow-ok: the block only narrows the prompt, a review runs without it
+    _known_text="$(bash "$SCRIPT_DIR/../handover/known-findings.sh" --prompt 2>/dev/null)" || _known_text=""
     [ -n "$_known_text" ] && known_block="
 $_known_text"
 fi
@@ -831,7 +831,7 @@ _cfp_receipt_publish() {
 }
 
 _cfp_receipt_tool_version() {
-    _rv="$("$1" --version </dev/null 2>/dev/null | head -1)" || _rv=""  # swallow-ok: an unreadable version is recorded as null
+    _rv="$("$1" --version </dev/null 2>/dev/null | head -1)" || _rv=""
     _rv="${_rv#codex-cli }"
     _rv_re='^[0-9][0-9A-Za-z.+_-]{0,39}( \([A-Za-z ]{1,30}\))?$'
     [[ "$_rv" =~ $_rv_re ]] && printf '%s' "$_rv"
@@ -924,9 +924,9 @@ _cfp_claude_invoke() {
             _cc_budget="${CR_CLAUDE_CRITIC_MAX_USD:-1.00}"
             case "$_cc_budget" in ''|*[!0-9.]*) _cc_budget="1.00" ;; esac
             _cc_err="$_cc_dir/stderr"
-            _cc_branch="$(git branch --show-current 2>/dev/null || true)"  # swallow-ok: an empty branch is recorded as empty
-            _cc_head="$(git rev-parse HEAD 2>/dev/null || true)"  # swallow-ok: an empty head is recorded as empty
-            _cc_repo="$(git -C "$SCRIPT_DIR" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)"  # swallow-ok: empty leaves the launcher's own same-repo check to refuse
+            _cc_branch="$(git branch --show-current 2>/dev/null || true)"
+            _cc_head="$(git rev-parse HEAD 2>/dev/null || true)"
+            _cc_repo="$(git -C "$SCRIPT_DIR" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)"
             _cfp_receipt_claude_launch "${HIMMEL_API_CLAUDE_BIN:-claude}" || { rm -rf "$_cc_dir"; return 2; }
             _cc_out="$(cd "$_cc_dir" && HIMMEL_API_AUTO_REPO_DIR="$_cc_repo" HIMMEL_API_FALLBACK=off HIMMEL_API_KIND=critic HIMMEL_API_JOB_ID="cr-claude-critic-$$" \
                 HIMMEL_API_BRANCH="${CR_TARGET_BRANCH:-$_cc_branch}" HIMMEL_API_HEAD="${CR_TARGET_HEAD:-$_cc_head}" HIMMEL_API_PR="${CR_TARGET_PR:-}" \
@@ -972,7 +972,7 @@ _cfp_claude_invoke() {
             cat "$_cc_err" >&2
             ;;
         claude-subscription)
-            _cc_bank="$(CADENCE_USAGE_WORKER=claude-critic bash "$SCRIPT_DIR/../lib/usage-preflight.sh" 2>/dev/null | head -1)"  # swallow-ok: no verdict token is BROKE below, fail-closed
+            _cc_bank="$(CADENCE_USAGE_WORKER=claude-critic bash "$SCRIPT_DIR/../lib/usage-preflight.sh" 2>/dev/null | head -1)"
             case "$_cc_bank" in
                 PROCEED*) ;;
                 ''|BANK-UNKNOWN*) echo "critic-first-pass.sh: claude critic BROKE (bank preflight gave ${_cc_bank:-no verdict}) — not a clean no-op" >&2
@@ -1010,7 +1010,7 @@ _cfp_claude_invoke() {
 
 _cfp_gemini_budget() {
     command -v node >/dev/null 2>&1 || return 0
-    _gb_reg="$( . "$SCRIPT_DIR/../lib/critics-config.sh" 2>/dev/null && critics_config_resolve "$SCRIPT_DIR" 2>/dev/null )" || _gb_reg=""  # swallow-ok: falls back to the base file below
+    _gb_reg="$( . "$SCRIPT_DIR/../lib/critics-config.sh" 2>/dev/null && critics_config_resolve "$SCRIPT_DIR" 2>/dev/null )" || _gb_reg=""
     if [ -z "$_gb_reg" ]; then
         # read-sink-ok: CRITICS_BASE_JSON is the test seam for the base registry; only a row's max_budget_usd is read from it
         _gb_reg="$(cat "${CRITICS_BASE_JSON:-$SCRIPT_DIR/../handover/critics.json}" 2>/dev/null || true)"  # swallow-ok: an unreadable registry leaves no budget, which refuses the call

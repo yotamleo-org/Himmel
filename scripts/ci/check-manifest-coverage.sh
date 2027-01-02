@@ -16,7 +16,7 @@ EOF
   exit 2 ;;
 esac
 
-ROOT="$(cd "${1:-$(dirname "$0")/../..}" 2>/dev/null && pwd -P)" # swallow-ok: a missing root falls through to the dependabot.yml error below
+ROOT="$(cd "${1:-$(dirname "$0")/../..}" 2>/dev/null && pwd -P)"
 DEP="$ROOT/.github/dependabot.yml"
 [ -f "$DEP" ] || { printf 'ERROR: no .github/dependabot.yml under %s\n' "$ROOT" >&2; exit 2; }
 
@@ -52,7 +52,7 @@ watched=$(sed 's/^[[:space:]]*#.*$//' "$DEP" | awk '
   indirs && !/^[ \t]*$/ { indirs = 0 }
 ')
 
-if [ "$(git -C "$ROOT" rev-parse --show-toplevel 2>/dev/null)" = "$ROOT" ]; then # swallow-ok: not a git root means fall back to find
+if [ "$(git -C "$ROOT" rev-parse --show-toplevel 2>/dev/null)" = "$ROOT" ]; then
   files=$(git -C "$ROOT" ls-files) || { echo "manifest-coverage: git ls-files failed in $ROOT" >&2; exit 2; }
 else
   files=$(cd "$ROOT" && find . -type f -not -path '*/node_modules/*' -not -path './.git/*' | sed 's|^\./||') || { echo "manifest-coverage: file discovery failed in $ROOT" >&2; exit 2; }
@@ -74,19 +74,19 @@ check_buffer() {
     npm|bun)
       if has_file "${pre}bun.lock" || has_file "${pre}bun.lockb"; then
         f="$ROOT/${pre}bunfig.toml"
-        v=$(awk '/^\[/ { sec = $0 } sec == "[install]" && /^[ \t]*minimumReleaseAge[ \t]*=/ { sub(/^[^=]*=[ \t]*/, ""); sub(/[ \t#].*$/, ""); print; exit }' "$f" 2>/dev/null) # swallow-ok: a missing bunfig.toml reads empty and is reported as missing
+        v=$(awk '/^\[/ { sec = $0 } sec == "[install]" && /^[ \t]*minimumReleaseAge[ \t]*=/ { sub(/^[^=]*=[ \t]*/, ""); sub(/[ \t#].*$/, ""); print; exit }' "$f" 2>/dev/null)
         if [ -z "$v" ]; then err "${pre}bunfig.toml: no [install] minimumReleaseAge (bun lockfile present)"
         elif ! [[ "$v" =~ ^[0-9]+$ ]] || [ "$v" -lt "$MIN_SECONDS" ]; then err "${pre}bunfig.toml: minimumReleaseAge $v is below $MIN_SECONDS (3 days)"; fi
       fi
       if has_file "${pre}package-lock.json"; then
         f="$ROOT/${pre}.npmrc"
-        v=$(sed -n 's/^[[:space:]]*min-release-age[[:space:]]*=[[:space:]]*\([0-9]*\)[[:space:]]*$/\1/p' "$f" 2>/dev/null | head -1) # swallow-ok: a missing .npmrc reads empty and is reported as missing
+        v=$(sed -n 's/^[[:space:]]*min-release-age[[:space:]]*=[[:space:]]*\([0-9]*\)[[:space:]]*$/\1/p' "$f" 2>/dev/null | head -1)
         if [ -z "$v" ]; then err "${pre}.npmrc: no min-release-age (package-lock.json present)"
         elif [ "$v" -lt "$MIN_DAYS" ]; then err "${pre}.npmrc: min-release-age $v is below $MIN_DAYS days"; fi
       fi ;;
     pip)
       f="$ROOT/${pre}uv.toml"
-      v=$(sed -n 's/^[[:space:]]*exclude-newer[[:space:]]*=[[:space:]]*"\([0-9]*\) days"[[:space:]]*$/\1/p' "$f" 2>/dev/null | head -1) # swallow-ok: a missing uv.toml reads empty and is reported as missing
+      v=$(sed -n 's/^[[:space:]]*exclude-newer[[:space:]]*=[[:space:]]*"\([0-9]*\) days"[[:space:]]*$/\1/p' "$f" 2>/dev/null | head -1)
       if [ -z "$v" ]; then err "${pre}uv.toml: no exclude-newer = \"N days\" (pip requirements present)"
       elif [ "$v" -lt "$MIN_DAYS" ]; then err "${pre}uv.toml: exclude-newer $v days is below $MIN_DAYS"; fi ;;
   esac

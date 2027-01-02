@@ -48,7 +48,7 @@ Show me what it leaves. Move it to ~/himmel-leftovers only after I agree, and de
 
 2. Ask me about my projects. Each is a git repository with at least one commit.
 a) Which projects get Himmel?
-b) For each one: should a short note of every session of a minute or more, with any agent in T3 Code, go into a notes vault (an Obsidian folder)? Which folder, or none? Two projects can have two vaults. Do not guess one.
+b) For each one: should a short note of every session, with any agent, go into a notes vault (an Obsidian folder)? Which folder, or none? Two projects can have two vaults. Do not guess one.
 c) Only if I named a vault in b), once: do I want a local search for words in my notes? It downloads about 3 GB and keeps a small server running on this computer. If I say yes, add --with-search to the install command in step 5, and after the install run ~/.local/bin/qmd collection add <the vault> --name <name> once for each vault, each with its own name. New notes appear after ~/.local/bin/qmd update.
 d) Once, for all projects: do I want the cross-family code review? Tell me this first, in these words: "Before a merge, a model from a different family than the author reviews the diff, for example Codex reviews what Claude wrote. Models of one family tend to miss the same bugs. It runs once per change; after that only the fixes are reviewed again. If you have only one family, or the other one has used up its allowance, a model of the same family reviews instead." If I have no preference, leave it on.
 Show me the answers as a table and let me confirm them.
@@ -90,7 +90,7 @@ If the install said that my main branch is not protected, or that no check is re
 End with a short table: project, vault or none, committed or waiting for my merge, anything red.
 ```
 
-Session notes come from every agent in T3 Code, outside of it from Claude Code only, and a project without a vault writes none. Nothing in the prompt sets a vault for the whole
+Session notes come from every agent in T3 Code, and from Claude Code, Codex, Gemini and Grok Build in a terminal; a project without a vault writes none. Nothing in the prompt sets a vault for the whole
 computer.
 
 ## Before you start
@@ -207,7 +207,7 @@ each agent has in this project:
 |---|---|---|
 | Claude Code | The checks are on | Nothing |
 | Codex | The same checks, when Codex or a `.codex` folder is there and Node.js is installed | Open `codex` in the project once, type `/hooks` and approve them. Until then Codex runs without them |
-| Antigravity | The same checks, except the one before a merge | Nothing |
+| Antigravity | The same checks | Nothing |
 | Grok Build | The same checks, in T3 Code threads with full access. They need Node.js | Nothing |
 | Copilot | No Himmel checks | Nothing to approve; the git hooks still check your commits |
 
@@ -288,8 +288,8 @@ An agent that has the merge check cannot merge a PR that touches a listed path. 
 read such a change and merge it yourself, in your Git host's web UI or with
 `gh pr merge` in your own terminal.
 
-These checks run only in the sessions of Claude Code, and of Codex once you
-approved them, and in himmel's merge script (`merge-on-green.sh`) wherever it is run.
+These checks run only in the sessions of an agent that has the merge check, of Codex
+once you approved it, and in himmel's merge script (`merge-on-green.sh`) wherever it is run.
 A merge made another way, in your Git host's web UI or with a raw
 `gh pr merge`, bypasses them and is not checked. To enforce the list on the
 Git host too, turn on the optional branch rules (CODEOWNERS and a required review
@@ -316,16 +316,16 @@ where you can change it. For private projects GitHub offers this only with a pai
 
 ## A notes vault for this project (optional)
 
-With a vault, each session in the project leaves a short note in it: in T3 Code with every agent, outside of it
-with Claude Code. Run this from the project, with the full path of the vault:
+With a vault, each session in the project leaves a short note in it: in T3 Code with every agent, in a terminal
+with Claude Code, Codex, Gemini and Grok Build. Run this from the project, with the full path of the vault:
 
 ```bash
 bash ~/himmel/scripts/lib/wire-luna-vault.sh "$PWD/.claude/settings.local.json" <your-vault>
 bash ~/himmel/scripts/luna/t3-notes-cadence.sh arm --force
 ```
 
-The second line switches on the job that writes the notes of T3 Code sessions, once for all projects
-([more](../luna/end-session-wiki.md#sessions-in-t3-code)).
+The second line switches on the job that writes the notes, once for all projects. Only Claude Code in a terminal
+writes its own ([more](../luna/end-session-wiki.md#sessions-in-t3-code-and-in-a-terminal)).
 
 The first line writes two entries into `settings.local.json` in the project's `.claude/` folder, which stays out
 of your commits. A worktree made with `scripts/worktree.sh` gets both. Every project can have a vault
