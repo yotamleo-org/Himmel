@@ -145,7 +145,7 @@ function note_temps(s,   name, value, flags) {
         else {
             sub(/[[:space:];"'|&)].*/, "", value)
             if (value ~ /[$][$]|[$][(]|PID|RANDOM|NONCE/ || names_own(value)) temp[name] = "own"
-            else if (value ~ /[$].*[\/.]/) temp[name] = "fixed"
+            else if (value ~ /[$].*[\/.]|^[[:alnum:]._]/) temp[name] = "fixed"
         }
     }
 }
@@ -181,7 +181,8 @@ function torn_replace(s,   name, to) {
 
 function handled(before, after) {
     sub(/;.*/, "", after)
-    return before ~ /(^|[^[:alnum:]_-])(if|elif|while|until)[[:space:]][^;]*$/ || after ~ /[|][|]|&&/ && after !~ /[|][|][[:space:]]*(true|:)([[:space:];)"]|$)/
+    if (after ~ /[|][|][[:space:]]*(true|:)([[:space:];)"]|$)/) return 0
+    return before ~ /(^|[^[:alnum:]_-])(if|elif|while|until)[[:space:]][^;]*$/ || after ~ /[|][|]|&&/
 }
 
 function lone_path(s,   before) {
