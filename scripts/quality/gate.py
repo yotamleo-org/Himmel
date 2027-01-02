@@ -27,7 +27,7 @@ STEERING = ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE", "GIT
 for name in [n for n in os.environ if n in STEERING or n.startswith(("GIT_CONFIG", "BASH_FUNC_"))]:
     os.environ.pop(name)
 
-LONGEST = 100_000  # Linux starts no program with one argument over 128 KiB
+LONGEST = 100_000
 HERE = Path(__file__).resolve().parent
 KEYS = {"setup": "HIMMEL_GATE_SETUP", "lint": "HIMMEL_GATE_LINT", "tests": "HIMMEL_GATE_TESTS", "change_tests": "HIMMEL_GATE_CHANGE_TESTS"}
 
@@ -95,7 +95,7 @@ def step(part, command, where, log):
 
 
 def for_change(command, base, where):
-    """The command with its values, or None when it cannot take this change: no file is left, or too many."""
+    """The command with its values, or None when it cannot take this change: no file is left, or too many (Linux starts no program with one argument over 128 KiB)."""
     files = git("diff", "--name-only", "-z", "--diff-filter=d", base, "HEAD", cwd=where).split("\0")
     files = [f for f in files if f]
     if "{files}" in command and not files:
