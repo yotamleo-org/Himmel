@@ -1,70 +1,40 @@
-// The Workflow view: the state chart with main line, side ways, live counts and clickable details. Names, order and ways back come from the one list of steps.
-import { collectOpenPrs, isHoldTicket, isQueuedPr, link, make, many, prBucket, prLink, span } from "./status.js";
+// The Workflow view: the short version, the quality gates, one real change to follow, and the full chart. Names, order and ways back come from the one list of steps.
+import { collectOpenPrs, fmt, isHoldTicket, isQueuedPr, link, make, many, prBucket, prLink } from "./status.js";
 import { CLEAR } from "./status-breakdown.js";
-import { btn, pick, tint } from "./status-live.js";
-import { WRONG, entry } from "./status-flow-list.js";
+import { btn, seg } from "./status-live.js";
+import { GATES, STEPS, entry } from "./status-flow-list.js";
+import { followBar, followed } from "./status-follow.js";
+import { fullChart, shortVersion, turned } from "./status-chart.js";
 import { gates } from "./status-gates.js";
 
-const openBreakdown = (go, step) => go({ ...CLEAR, view: "breakdown", step });
-
-const NS = "http://www.w3.org/2000/svg";
-const PLACES = {
-  local: "Local machine",
-  worktree: "Worktree",
-  host: "Test host",
-  ci: "CI runner",
-  github: "GitHub",
-};
 const READY_STEPS = new Set(["todo/ready", "todo/signed", "todo/part", "todo/last"]);
 const HOLD_STEPS = new Set(["todo/waits", "todo/held", "todo/locked", "agent/blocked"]);
-const READY_LIST = [...READY_STEPS];
-const HOLD_LIST = [...HOLD_STEPS, "wf/hold"];
-const STAGES = [
-  { id: "todo", at: "ready", label: "To do", step: ["todo/backlog", ...READY_LIST, ...HOLD_LIST].join(",") },
-  { id: "agent", at: "build", label: "Building", step: "agent/building" },
-  { id: "built", at: "read", label: "Reviewing", step: "", openStage: true },
-  { id: "review", at: "upload", label: "Pull request", step: "wf/upload,wf/conflict" },
-  { id: "checks", at: "checks", label: "PR checks", step: "wf/checks,wf/red-check" },
-  { id: "go", at: "merge", label: "Ready to merge", step: "wf/passed,wf/queue,wf/operator" },
-  { id: "done", at: "full", label: "On main", step: "done/merged" },
-].map((s) => ({ ...s, ...(({ t, d }) => ({ gate: t, gateWhy: d }))(entry(s.at)) }));
-/** at: the entry of the one list that names the state. t and why stand here only where the state counts more than its entry says. */
+/** What is counted live. at: the step, the box or the thing that can go wrong that shows the number. say: the number in words where a step shows it. steps: what Breakdown opens. */
 export const STATES = [
-  { id: "backlog", at: "ready.backlog", c: "todo", col: 0, row: 0, who: ["Chief"], where: ["local"], steps: ["todo/backlog"] },
-  { id: "ready", at: "ready", c: "todo", col: 0, row: 1, who: ["Chief"], where: ["local"], steps: READY_LIST },
-  { id: "build", at: "build", c: "agent", col: 0, row: 2, who: ["Worker"], where: ["worktree", "host"], steps: ["agent/building"] },
-  { id: "review", at: "read", c: "built", col: 0, row: 3, who: ["Reviewer", "Judge"], where: ["worktree"], steps: [] },
-  { id: "upload", at: "upload", c: "review", col: 0, row: 4, who: ["Worker"], where: ["local", "github"], steps: ["wf/upload"] },
-  { id: "checks", at: "checks", c: "checks", col: 0, row: 5, who: ["GitHub"], where: ["ci"], steps: ["wf/checks"] },
-  { id: "passed", at: "merge.wait", t: "Green, not handed in", why: "All checks are green. The code review and the judge found nothing before the upload, so the chief can hand it in.", c: "go", col: 0, row: 6, who: ["Chief"], where: ["github"], steps: ["wf/passed"] },
-  { id: "queue", at: "merge.hand", fix: entry("merge").fix, c: "go", col: 0, row: 7, who: ["Merge service"], where: ["local"], steps: ["wf/queue"] },
-  { id: "merged", at: "merge.main", c: "done", col: 0, row: 8, who: ["Merge service"], where: ["github"], steps: ["done/merged"] },
-  { id: "full-ci", at: "full", c: "done", col: 0, row: 9, who: ["GitHub"], where: ["ci"], steps: [] },
-  { id: "hold", at: "hold", c: "todo", col: 1, row: 1, who: ["Chief"], where: ["local"], steps: HOLD_LIST },
-  { id: "finding", at: "finding", c: "built", col: 1, row: 3, who: ["Worker"], where: ["worktree"], steps: [] },
-  { id: "operator", at: "approval", c: "go", col: 1, row: 4, who: ["You"], where: ["github"], steps: ["wf/operator"] },
-  { id: "red-check", at: "red", c: "checks", col: 1, row: 5, bad: true, who: ["Worker"], where: ["worktree"], steps: ["wf/red-check"] },
-  { id: "conflict", at: "clash", c: "review", col: 1, row: 6, bad: true, who: ["Worker"], where: ["worktree"], steps: ["wf/conflict"] },
-  { id: "red-main", at: "redmain", c: "done", col: 1, row: 9, bad: true, who: ["Worker"], where: ["worktree"], steps: [] },
-].map((s) => {
-  const { t, d, step, fix, to, ret } = entry(s.at);
-  return { t, why: d, step, fix, to, ret, ...s };
-});
-const MAIN_ROWS = Math.max(...STATES.map((s) => s.row));
+  { id: "backlog", at: "ready.backlog", steps: ["todo/backlog"] },
+  { id: "ready", at: "ready", say: (n) => many(n, "ticket"), steps: [...READY_STEPS] },
+  { id: "build", at: "build", say: (n) => many(n, "ticket"), steps: ["agent/building"] },
+  { id: "review", at: "read", say: (n) => `${fmt(n)} being reviewed`, steps: [] },
+  { id: "upload", at: "upload", say: (n) => `${fmt(n)} not checked yet`, steps: ["wf/upload"] },
+  { id: "checks", at: "checks", say: (n) => `${fmt(n)} ${n === 1 ? "runs" : "run"} now`, steps: ["wf/checks"] },
+  { id: "passed", at: "merge", t: "Green, not handed in", why: "All checks are green. The code review and the judge found nothing before the upload, so the chief can hand it in.", say: (n) => `${fmt(n)} green, not handed in`, steps: ["wf/passed"] },
+  { id: "queue", at: "merge", t: "Handed in", why: "The merge service looks at it every 4 minutes.", say: (n) => `${fmt(n)} handed in`, steps: ["wf/queue"] },
+  { id: "merged", at: "merge.main", steps: ["done/merged"] },
+  { id: "full-ci", at: "full", say: (n) => `${fmt(n)} ${n === 1 ? "runs" : "run"} now`, steps: [] },
+  { id: "hold", at: "hold", steps: [...HOLD_STEPS, "wf/hold"] },
+  { id: "finding", at: "finding", steps: [] },
+  { id: "draft", at: "draft", steps: [] },
+  { id: "operator", at: "approval", steps: ["wf/operator"] },
+  { id: "red-check", at: "red", steps: ["wf/red-check"] },
+  { id: "conflict", at: "clash", steps: ["wf/conflict"] },
+  { id: "red-main", at: "redmain", steps: [] },
+].map((s) => ({ t: entry(s.at).t, why: entry(s.at).d, ...s }));
 const STATE_BY_ID = Object.fromEntries(STATES.map((s) => [s.id, s]));
-const STAGE_BY_ID = Object.fromEntries(STAGES.map((s) => [s.id, s]));
-const NEEDS_YOU = "Answer what is under Needs you";
-const ROLES = [
-  ["Chief", "Decides what is built next and what goes to main.", ["Gives each ticket to one worker", "Hands a change in once it is reviewed and green"]],
-  ["Worker", "Owns one ticket in its own worktree until it is on main.", ["Writes the change with a test that fails before and passes after", "Runs the proof on a test machine and shows it works end to end", "Uploads it, repairs what the checks or the reviews find, joins main when both changed the same lines"]],
-  ["Reviewer", "Read-only, from another model family than the author.", ["Reviews the diff of the finished version for bugs", "Reviews again only the fix of what it found"]],
-  ["Judge", "Read-only, beside the reviewer.", ["Says whether the change does what the ticket asks and the proof shows it"]],
-  ["GitHub", "Automatic checks on pull requests and on main.", ["Runs the seven checks on each new version", "Runs every test there is on main"]],
-  ["Merge service", "A small program on the chief’s computer.", ["Puts a change on main when it is reviewed, green and unchanged", "Hands it back with the reason when one of these is missing"]],
-  ["You", "Decide what only you can decide.", ["Approve pull requests from outside authors or robot accounts", NEEDS_YOU]],
-];
+const WORDS = ["no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"];
+export const INTRO = `From a ticket to your next update in ${WORDS[STEPS.length]} steps, with ${WORDS[GATES.length]} gates on the way.`;
 
-const localUi = { wn: "", ws: "", ww: "", wp: "", wa: "" };
+/** The step that a click asked for, until the chart is drawn. */
+let wanted = "";
 let lastPop = "";
 
 const srcBad = (model, id) => !!model.sources?.[id] && model.sources[id].state !== "ok";
@@ -80,26 +50,18 @@ function countFromStages(model, ids) {
   return sum;
 }
 
-function readData(model) {
-  const openTickets = model.tickets ?? [];
-  const closedTickets = model.closed;
-  const prs = collectOpenPrs(model);
-  const prsByBucket = { upload: [], checks: [], "red-check": [], conflict: [], passed: [], queue: [], operator: [], hold: [] };
-  if (prs) {
-    for (const p of prs) {
-      const bucket = prBucket(p);
-      if (bucket && prsByBucket[bucket]) prsByBucket[bucket].push(p);
-    }
-  }
-  const byStep = (set) => openTickets.filter((t) => set.has(t.step));
-  const noTickets = srcBad(model, "jira") && srcBad(model, "db");
-  const reviewBad = srcBad(model, "t3");
-  const reviewTickets = openTickets.filter((t) => (t.sessions ?? []).some((s) => s.kind === "review"));
-  const holdTickets = openTickets.filter(isHoldTicket);
+function byBucket(prs) {
+  const groups = { upload: [], checks: [], "red-check": [], conflict: [], passed: [], queue: [], operator: [], hold: [] };
+  for (const p of prs) groups[prBucket(p)]?.push(p);
+  return groups;
+}
+
+/** A held pull request stands under its held ticket; without one it counts by itself. */
+function heldPrs(held, holdTickets) {
   const holdTicketKeys = new Set(holdTickets.map((t) => t.key));
   const holdPrsByTicket = new Map();
   const extraHoldPrs = [];
-  for (const p of prsByBucket.hold) {
+  for (const p of held) {
     if (p.ticket && holdTicketKeys.has(p.ticket)) {
       const list = holdPrsByTicket.get(p.ticket) ?? [];
       list.push(p);
@@ -108,7 +70,11 @@ function readData(model) {
       extraHoldPrs.push(p);
     }
   }
-  const holdUnread = prs === null || srcBad(model, "db");
+  return { holdPrsByTicket, extraHoldPrs };
+}
+
+function mergedOf(model, noTickets) {
+  const closedTickets = model.closed;
   const mergedTickets = Array.isArray(closedTickets) ? closedTickets.filter((t) => t.step === "done/merged") : [];
   const mergedCount = closedTickets === null || noTickets
     ? null
@@ -116,6 +82,20 @@ function readData(model) {
       ? mergedTickets.length
       : (model.counts?.done ?? countFromStages(model, ["done/merged"]));
 
+  return { mergedTickets, mergedCount };
+}
+
+function readData(model) {
+  const openTickets = model.tickets ?? [];
+  const prs = collectOpenPrs(model), prsByBucket = byBucket(prs ?? []);
+  const byStep = (set) => openTickets.filter((t) => set.has(t.step));
+  const noTickets = srcBad(model, "jira") && srcBad(model, "db");
+  const reviewBad = srcBad(model, "t3");
+  const reviewTickets = openTickets.filter((t) => (t.sessions ?? []).some((s) => s.kind === "review"));
+  const holdTickets = openTickets.filter(isHoldTicket);
+  const { holdPrsByTicket, extraHoldPrs } = heldPrs(prsByBucket.hold, holdTickets);
+  const holdUnread = prs === null || srcBad(model, "db");
+  const { mergedTickets, mergedCount } = mergedOf(model, noTickets);
   const findingUnread = model.reviewFindings === null || srcBad(model, "db");
   const rawFindings = Array.isArray(model.reviewFindings) ? model.reviewFindings : [];
   const findingTicketsSeen = new Set(rawFindings.map((f) => f.ticket).filter(Boolean));
@@ -148,179 +128,14 @@ function readData(model) {
     hold: entry(holdUnread ? null : holdCount, holdUnit, { tickets: holdTickets, extraPrs: extraHoldPrs, prsByTicket: holdPrsByTicket }),
     finding: entry(findingUnread ? null : findings.length, "finding", { findings }),
     conflict: prEntry("conflict"),
+    draft: entry(prs === null ? null : prsByBucket.upload.filter((p) => p.draft).length, "pull request", { prs: prsByBucket.upload.filter((p) => p.draft) }),
     "red-check": prEntry("red-check"),
     operator: prEntry("operator"),
     "red-main": entry(mainCiUnread ? null : redRuns.length, "run", { redRuns }),
   };
 
-  const countLabel = (s) => {
-    const d = items[s.id];
-    if (d.count === null) return "–";
-    return many(d.count, d.unit);
-  };
-  const stageTotal = (stageId) => {
-    let total = 0;
-    for (const s of STATES.filter((x) => x.c === stageId)) {
-      const c = items[s.id].count;
-      if (c === null) return null;
-      total += c;
-    }
-    return total;
-  };
-  return { items, prs, countLabel, stageTotal };
+  return { items, prs };
 }
-
-function svgEl(tag, attrs = {}, text) {
-  const el = document.createElementNS(NS, tag);
-  for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, String(v));
-  if (text != null) el.textContent = text;
-  return el;
-}
-
-function drawArrow(edges, d, head, cls = "pele-edge", label = null) {
-  const g = svgEl("g", { class: cls });
-  g.append(svgEl("path", { d }), svgEl("path", { class: "pele-marker", d: head }));
-  if (label) {
-    const t = svgEl("text", { class: "pele-edge-label", x: label.x, y: label.y, "text-anchor": label.anchor ?? "middle" }, label.text);
-    g.append(t);
-  }
-  edges.append(g);
-  return g;
-}
-
-const arrowDown = (x, y) => `M${x},${y}L${x - 3.5},${y - 7}L${x + 3.5},${y - 7}Z`;
-const arrowRight = (x, y) => `M${x},${y}L${x - 7},${y - 3.5}L${x - 7},${y + 3.5}Z`;
-const arrowLeft = (x, y) => `M${x},${y}L${x + 7},${y - 3.5}L${x + 7},${y + 3.5}Z`;
-
-function subLine(s) {
-  const who = s.who.join(", ");
-  const where = s.where.map((p) => PLACES[p]).filter((p) => p !== who).slice(0, 1).join(", ");
-  return [who, s.fix ? "being repaired" : where].filter(Boolean).join(" · ");
-}
-
-function drawNode(nodesG, s, x, y, w, h, data, ui, fits, choose) {
-  const countText = data.countLabel(s);
-  const g = svgEl("g", {
-    class: `pele-node${ui.wn === s.id ? " w21-on" : ""}${fits(s) ? "" : " w21-dim"}`,
-    transform: `translate(${x},${y})`,
-    tabindex: "0",
-    role: "button",
-    "aria-label": `${s.t}, ${countText}`,
-  });
-  g.dataset.id = s.id;
-  if (s.bad) g.dataset.bad = "1";
-  tint(g, s.c);
-  g.append(svgEl("rect", { class: "pele-r", x: 0, y: 0, width: w, height: h, rx: 6 }));
-  const txt = svgEl("text", { class: "pele-label", "text-anchor": "middle" });
-  txt.append(
-    svgEl("tspan", { class: "w21-cnt", x: w / 2, y: 21 }, countText),
-    svgEl("tspan", { class: "w21-ttl", x: w / 2, y: 43 }, s.t),
-    svgEl("tspan", { class: "w21-mk", x: w / 2, y: 62 }, subLine(s)),
-  );
-  g.append(txt);
-  g.addEventListener("click", () => choose(s.id));
-  g.addEventListener("keydown", (ev) => {
-    if (ev.key === "Enter" || ev.key === " ") {
-      ev.preventDefault();
-      choose(s.id);
-    }
-  });
-  nodesG.append(g);
-}
-
-/** The name of a stage and what stands in it, left of the arrow into its first state. */
-function drawStage(layer, st, y, data, ui, go) {
-  const total = data.stageTotal(st.id), count = total === null ? "–" : many(total, "item");
-  const g = tint(svgEl("g", { class: "w21-st", tabindex: "0", role: "button", "aria-label": `Open ${st.label}, ${count}` }), st.id);
-  const text = svgEl("text", { class: "pele-label" });
-  g.dataset.stage = st.id;
-  text.append(svgEl("tspan", { x: 6, y: y - 25 }, st.label), svgEl("tspan", { class: "w21-mk", x: 6, y: y - 11 }, count));
-  g.append(svgEl("title", {}, `${st.gate}: ${st.gateWhy}`), svgEl("rect", { x: 0, y: y - 38, width: 92, height: 34, fill: "transparent" }), text);
-  g.addEventListener("click", () => openStage(st, data, ui, go));
-  g.addEventListener("keydown", (ev) => {
-    if (ev.key !== "Enter" && ev.key !== " ") return;
-    ev.preventDefault();
-    openStage(st, data, ui, go);
-  });
-  layer.append(g);
-}
-
-function drawChart(data, ui, go, fits, choose) {
-  const NW = 180;
-  const NH = 74;
-  const ROW = 118;
-  const PAD = 72;
-  const W = 436;
-  const leftX = 6;
-  const rightX = 238;
-  const cx = leftX + NW / 2;
-  const H = PAD + MAIN_ROWS * ROW + NH + 18;
-  const rowY = (r) => PAD + r * ROW;
-
-  const host = make("div", "w21-pc");
-  const svg = svgEl("svg", {
-    class: "pele pele-flowchart pele-root",
-    viewBox: `0 0 ${W} ${H}`,
-    role: "graphics-document document",
-    "aria-roledescription": "flowchart",
-  });
-  svg.style.setProperty("width", "100%");
-  svg.style.setProperty("max-width", "520px");
-
-  const heads = svgEl("g", { class: "w21-ch-heads" }), stages = svgEl("g");
-  heads.append(
-    svgEl("text", { x: cx, y: 18, "text-anchor": "middle" }, "Main line"),
-    svgEl("text", { x: rightX + NW / 2, y: 18, "text-anchor": "middle" }, "Side ways"),
-  );
-  for (const st of STAGES) drawStage(stages, st, rowY(Math.min(...STATES.filter((x) => x.c === st.id && x.col === 0).map((x) => x.row))), data, ui, go);
-
-  const edges = svgEl("g", { class: "pele-edges" });
-  const mainLabels = { 3: "nothing found", 4: "opened", 6: "handed in", 7: "reviewed, green", 8: entry("full.start").t };
-  for (let r = 0; r < MAIN_ROWS; r++) {
-    const y1 = rowY(r) + NH;
-    const y2 = rowY(r + 1);
-    const lbl = mainLabels[r] ? { x: cx + 8, y: (y1 + y2) / 2 + 3, anchor: "start", text: mainLabels[r] } : null;
-    drawArrow(edges, `M${cx},${y1}L${cx},${y2 - 5}`, arrowDown(cx, y2), "pele-edge", lbl);
-  }
-
-  const x1 = leftX + NW, x2 = rightX, midX = (x1 + x2) / 2, sideCx = rightX + NW / 2, lane = rightX + NW + 11;
-  const at = Object.fromEntries(STATES.map((s) => [s.id, rowY(s.row)]));
-  /** A side way leaves the box of the step that the list names for it. */
-  const from = (id) => { const { step } = STATE_BY_ID[id], main = STATES.filter((s) => s.col === 0 && s.step === step); return at[(main.find((s) => s.at === step) ?? main[0]).id]; };
-  const out = (id, dy, text) => {
-    const y = from(id) + dy, end = from(id) === at[id] ? y : at[id] + 37, bow = end === y ? `L${x2 - 5},${y}` : `C${midX + 10},${y} ${midX - 10},${end} ${x2 - 5},${end}`;
-    drawArrow(edges, `M${x1},${y}${bow}`, arrowRight(x2, end), STATE_BY_ID[id].bad ? "pele-edge w21-edge-bad" : "pele-edge", { x: midX, y: end > y ? end + 13 : end - 5, text }).dataset.way = id;
-  };
-  const beside = (id, text, back) => {
-    const y = at[id] + 52;
-    out(id, 24, text);
-    drawArrow(edges, `M${x2},${y}L${x1 + 5},${y}`, arrowLeft(x1, y), "pele-edge w21-edge-back", { x: midX, y: y + 13, text: back });
-  };
-  beside("hold", "blocked", "cleared");
-  beside("red-main", "main red", "repair");
-  const yAsked = from("operator") + 32, under = at.operator + NH;
-  out("operator", 12, "needs you");
-  drawArrow(edges, `M${sideCx},${under}C${sideCx},${under + 26} ${midX + 20},${under + 26} ${x1 + 5},${yAsked}`, arrowLeft(x1, yAsked), "pele-edge w21-edge-back", { x: sideCx + 30, y: under + 20, text: "approved" });
-  const toWorker = STATES.filter((s) => s.col === 1 && s.to === "build"), yBuild = at.build + 37;
-  for (const [id, dy, text] of [["red-check", 52, "red"], ["finding", 37, "finding"], ["conflict", 62, "clash"]]) out(id, dy, text);
-  for (const s of toWorker) {
-    const g = svgEl("g", { class: "pele-edge w21-edge-back" }), y = at[s.id] + 37;
-    g.append(svgEl("path", { d: `M${rightX + NW},${y}L${lane},${y}` }));
-    edges.append(g);
-  }
-  drawArrow(edges, `M${lane},${Math.max(...toWorker.map((s) => at[s.id])) + 37}L${lane},${yBuild}L${x1 + 5},${yBuild}`, arrowLeft(x1, yBuild), "pele-edge w21-edge-back", { x: sideCx, y: yBuild - 6, text: "back to the worker" });
-
-  const nodesG = svgEl("g", { class: "pele-nodes" });
-  for (const s of STATES) {
-    const x = s.col === 0 ? leftX : rightX;
-    drawNode(nodesG, s, x, rowY(s.row), NW, NH, data, ui, fits, choose);
-  }
-  svg.append(heads, edges, stages, nodesG);
-  host.append(svg);
-  return host;
-}
-
-const took = (s) => (s ? `From upload to merged: typically ${span(s.minutes * 60_000)}, over ${many(s.changes, "change")} merged in the last 24 hours.` : "");
 
 function expandBtn(total, unit, all, go) {
   return btn("w21-lnk", all ? "Show fewer" : `Show all ${many(total, unit)}`, () => go({ wa: all ? "" : "1" }));
@@ -330,10 +145,9 @@ function runLink(model, runId, label) {
   return link(model.prBase && runId ? `${model.prBase}/actions/runs/${runId}` : "", label);
 }
 
-function prPopRow(s, p, model, go, tag) {
+function prPopRow(s, p, model, go) {
   const row = make("div", "w21-pop-item");
   row.append(prLink(model, p));
-  if (tag) row.append(make("span", "w21-pop-tag", tag));
   if (p.draft) row.append(make("span", "w21-pop-tag", "Draft"));
   if (s.id === "queue") {
     const ciTag = p.ci === "green" ? "Checks passed" : p.ci === "running" ? "Checks running" : p.ci === "none" ? "No checks yet" : "Checks unknown";
@@ -349,12 +163,11 @@ function prPopRow(s, p, model, go, tag) {
   return row;
 }
 
-function stateRows(s, d, model, go, stateTag = "") {
+function stateRows(s, d, model, go) {
   const rows = [];
-  for (const p of d.prs) rows.push(prPopRow(s, p, model, go, stateTag));
+  for (const p of d.prs) rows.push(prPopRow(s, p, model, go));
   for (const t of d.tickets) {
     const row = make("div", "w21-pop-item");
-    if (stateTag) row.append(make("span", "w21-pop-tag", stateTag));
     row.append(btn("w21-lnk", `${t.key} · ${t.title}`, () => go({ t: t.key })));
     for (const p of d.prsByTicket?.get(t.key) ?? []) row.append(prLink(model, p));
     if (s.id === "review") {
@@ -363,10 +176,9 @@ function stateRows(s, d, model, go, stateTag = "") {
     }
     rows.push(row);
   }
-  for (const p of d.extraPrs) rows.push(prPopRow(s, p, model, go, stateTag));
+  for (const p of d.extraPrs) rows.push(prPopRow(s, p, model, go));
   for (const f of d.findings) {
     const row = make("div", "w21-pop-item");
-    if (stateTag) row.append(make("span", "w21-pop-tag", stateTag));
     if (f.pr) row.append(prLink(model, { repo: f.repo, number: f.pr }));
     if (f.ticket) row.append(btn("w21-lnk", f.ticket, () => go({ t: f.ticket })));
     if (f.cause) row.append(make("span", "w21-pop-tag", f.cause));
@@ -374,14 +186,12 @@ function stateRows(s, d, model, go, stateTag = "") {
   }
   for (const r of d.runs) {
     const row = make("div", "w21-pop-item");
-    if (stateTag) row.append(make("span", "w21-pop-tag", stateTag));
     row.append(runLink(model, r.id, r.id ? `Run #${r.id}` : r.workflow));
     row.append(make("span", "w21-pop-tag", r.workflow), make("span", "w21-pop-tag", r.status.replaceAll("_", " ")));
     rows.push(row);
   }
   for (const r of d.redRuns) {
     const row = make("div", "w21-pop-item");
-    if (stateTag) row.append(make("span", "w21-pop-tag", stateTag));
     row.append(runLink(model, r.runId, r.runId ? `Run #${r.runId}` : r.id || "Red main"));
     if (r.workflow) row.append(make("span", "w21-pop-tag", r.workflow));
     if (r.commit) row.append(make("span", "w21-pop-tag", r.commit));
@@ -408,105 +218,6 @@ function unreadReason(s, model) {
   if (srcBad(model, "jira") && srcBad(model, "db")) return "The ticket sources could not be read here.";
   if (model.sources?.github?.state === "reading") return "The open pull requests are still being read.";
   return "Its record could not be read here.";
-}
-
-function renderDetail(s, data, model, ui, go) {
-  const box = make("div", "w21-sd");
-  const d = data.items[s.id];
-  box.append(make("p", "", s.why), make("div", "w21-kcm", `Who does it: ${s.who.join(", ")}`), make("div", "w21-kcm", `Where it runs: ${s.where.map((p) => PLACES[p]).join(", ")}`));
-  if (d.count === null) {
-    box.append(make("div", "w21-lbl", unreadReason(s, model)));
-  } else {
-    box.append(make("div", "w21-lbl", `Live now · ${data.countLabel(s)}`));
-    const itemsEl = detailItems(s, d, model, ui, go);
-    if (itemsEl.children.length) box.append(itemsEl);
-    else box.append(make("div", "w21-lbl", "Nothing stands in this state right now."));
-    if (s.id === "full-ci" && d.lastRun) {
-      const outcome = d.lastRun.conclusion || d.lastRun.status;
-      box.append(make("div", "w21-lbl", `Last recorded full run: ${outcome.replaceAll("_", " ")} (${d.lastRun.workflow}).`));
-    }
-  }
-  if ((s.id === "passed" || s.id === "queue" || s.id === "merged") && model.shipped) {
-    box.append(make("div", "w21-took", took(model.shipped)));
-  }
-  const actions = make("div", "w21-sdr");
-  if (s.steps.length) actions.append(btn("w21-chip", "Open in Breakdown", () => openBreakdown(go, s.steps.join(","))));
-  if (s.id === "review") actions.append(btn("w21-chip", "Open in Live", () => go({ view: "live", step: "" })));
-  if (actions.children.length) box.append(actions);
-  if (s.fix) box.append(make("div", "w21-lbl", "This step is being repaired."));
-  if (s.to) box.append(make("div", "w21-lbl", "Goes back"), make("div", "w21-ilt", `To “${entry(s.to).t}”: ${s.ret}`));
-  const wrong = s.at === s.step || s.id === "queue" ? WRONG.filter((w) => w.at === s.step) : [];
-  if (wrong.length) box.append(make("div", "w21-lbl", "What can go wrong"), ...wrong.map((w) => make("div", "w21-ilt", `${w.t}: ${w.d}${w.fix ? " This is being repaired." : ""}`)));
-  return box;
-}
-
-function renderStageDetail(st, data, model, ui, go) {
-  const box = make("div", "w21-sd");
-  const mine = STATES.filter((s) => s.c === st.id);
-  const total = data.stageTotal(st.id);
-  box.append(make("p", "", st.gateWhy));
-  if (total === null) {
-    box.append(make("div", "w21-lbl", "Some records for this step could not be read here."));
-  } else {
-    box.append(make("div", "w21-lbl", `Live now · ${many(total, "item")}`));
-    const list = make("div", "w21-pop-list");
-    const rows = mine.flatMap((s) => stateRows(s, data.items[s.id], model, go, s.t));
-    const all = ui.wa === "1";
-    for (const row of all ? rows : rows.slice(0, 12)) list.append(row);
-    if (rows.length > 12) list.append(expandBtn(rows.length, "item", all, go));
-    if (list.children.length) box.append(list);
-    else box.append(make("div", "w21-lbl", "Nothing stands in this step right now."));
-  }
-  const actions = make("div", "w21-sdr");
-  if (st.id === "built") actions.append(btn("w21-chip", "Open in Live", () => go({ view: "live", step: "" })));
-  if (st.id === "done") actions.append(btn("w21-chip", "Open merged tickets in Breakdown", () => openBreakdown(go, "done/merged")));
-  if (actions.children.length) box.append(actions);
-  return box;
-}
-
-function openStage(st, data, ui, go) {
-  const doneHasCi = st.id === "done" && ((data.items["full-ci"].count ?? 0) > 0 || (data.items["red-main"].count ?? 0) > 0);
-  if (st.openStage || doneHasCi) go({ ws: ui.ws === st.id ? "" : st.id, wn: "", wa: "" });
-  else if (st.step) openBreakdown(go, st.step);
-  else go({ view: "live", zoom: st.id, step: "" });
-}
-
-function renderBar(ui, go) {
-  const bar = make("div", "w21-wfsum"), whos = [...new Set(STATES.flatMap((s) => s.who))];
-  const field = (label, options, value, fn) => {
-    const f = make("label", "w21-field");
-    f.append(make("span", "w21-lbl", label), pick(label, options, value ?? "", fn));
-    return f;
-  };
-  bar.append(
-    field("Who does it", [["", "Anyone"], ...whos.map((w) => [w, w])], ui.ww, (v) => go({ ww: v })),
-    field("Where it runs", [["", "Anywhere"], ...Object.entries(PLACES)], ui.wp, (v) => go({ wp: v })),
-  );
-  return [make("div", "w21-wfh", `Every state · ${STATES.length} states of one change`), bar];
-}
-
-function renderRoles(model) {
-  const box = make("div", "w21-aud");
-  const grid = make("div", "w21-rolg");
-  box.append(make("div", "w21-wfh", "Who does what"), grid);
-  for (const [name, line, does] of ROLES) {
-    const card = make("div", "w21-rol");
-    const ul = make("ul");
-    for (const text of does.filter((x) => !model.userView || x !== NEEDS_YOU)) ul.append(make("li", "", text));
-    card.append(make("b", "", name), make("span", "w21-rll", line), ul);
-    grid.append(card);
-  }
-  return box;
-}
-
-function statusNote(model, prs) {
-  if (prs === null) {
-    return model.sources?.github?.state === "reading"
-      ? "The open pull requests are still being read."
-      : "The open pull requests cannot be read here.";
-  }
-  if (!prs.length) return "No pull request is open now.";
-  return `${many(prs.length, "open pull request")} ${prs.length === 1 ? "stands" : "stand"} in the chart now.`;
 }
 
 function placePopover(pop, at, stage, id) {
@@ -537,74 +248,99 @@ function placePopover(pop, at, stage, id) {
   });
 }
 
-function fill(root, model, ui, go) {
-  const data = readData(model);
-  const fits = (s) => (!ui.ww || s.who.includes(ui.ww)) && (!ui.wp || s.where.includes(ui.wp));
-  const choose = (id) => go({ wn: ui.wn === id ? "" : id, ws: "", wa: "" });
-
-  const kids = [
-    ...gates(model.prChecks, model.gateRuns, (id) => ({ count: data.items[id].count, why: unreadReason(STATE_BY_ID[id], model), red: data.items["red-check"].count }), (id) => {
-      lastPop = "";
-      go({ wn: id, ws: "", wa: "" });
-    }),
-    ...renderBar(ui, go),
-    make("div", "w21-wfnote", `${statusNote(model, data.prs)} Click a step or a state to open its tickets, pull requests or runs.`),
-  ];
-  if (model.shipped) kids.push(make("div", "w21-took", took(model.shipped)));
-
-  const stage = make("div", "w21-kw");
-  stage.append(drawChart(data, ui, go, fits, choose));
-
-  const picked = STATE_BY_ID[ui.wn];
-  const pickedStage = !picked ? STAGE_BY_ID[ui.ws] : null;
-  if (picked) {
-    const at = stage.querySelector(`[data-id="${picked.id}"]`);
-    if (at) {
-      const pop = make("div", "w21-spop");
-      const x = btn("w21-x", "×", () => go({ wn: "", ws: "", wa: "" }));
-      pop.dataset.detail = picked.id;
-      pop.tabIndex = -1;
-      pop.setAttribute("role", "region");
-      pop.setAttribute("aria-label", picked.t);
-      x.setAttribute("aria-label", "Close");
-      pop.append(x, make("b", "", picked.t), renderDetail(picked, data, model, ui, go));
-      stage.append(pop);
-      placePopover(pop, at, stage, picked.id);
+function renderDetail(s, d, model, ui, go) {
+  const box = make("div", "w21-sd");
+  box.append(make("p", "", s.why));
+  if (d.count === null) {
+    box.append(make("div", "w21-lbl", unreadReason(s, model)));
+  } else {
+    box.append(make("div", "w21-lbl", `Now · ${many(d.count, d.unit)}`));
+    const rows = detailItems(s, d, model, ui, go);
+    box.append(rows.children.length ? rows : make("div", "w21-lbl", "Nothing stands here right now."));
+    if (s.id === "full-ci" && d.lastRun) {
+      const outcome = d.lastRun.conclusion || d.lastRun.status;
+      box.append(make("div", "w21-lbl", `Last recorded full run: ${outcome.replaceAll("_", " ")} (${d.lastRun.workflow}).`));
     }
-  } else if (pickedStage) {
-    const at = stage.querySelector(`[data-stage="${pickedStage.id}"]`);
-    const pop = make("div", "w21-spop");
-    const x = btn("w21-x", "×", () => go({ wn: "", ws: "", wa: "" }));
-    pop.dataset.detail = `stage:${pickedStage.id}`;
-    pop.tabIndex = -1;
-    pop.setAttribute("role", "region");
-    pop.setAttribute("aria-label", pickedStage.label);
-    x.setAttribute("aria-label", "Close");
-    pop.append(x, make("b", "", pickedStage.label), renderStageDetail(pickedStage, data, model, ui, go));
+  }
+  const actions = make("div", "w21-sdr");
+  if (s.steps.length) actions.append(btn("w21-chip", "Open in Breakdown", () => go({ ...CLEAR, view: "breakdown", step: s.steps.join(",") })));
+  if (s.id === "review") actions.append(btn("w21-chip", "Open in Live", () => go({ view: "live", step: "" })));
+  if (actions.children.length) box.append(actions);
+  return box;
+}
+
+function popover(s, data, model, ui, go) {
+  const pop = make("div", "w21-spop"), close = btn("w21-x", "×", () => go({ wn: "", wa: "" }));
+  pop.dataset.detail = s.id;
+  pop.tabIndex = -1;
+  pop.setAttribute("role", "region");
+  pop.setAttribute("aria-label", s.t);
+  close.setAttribute("aria-label", "Close");
+  pop.append(close, make("b", "", s.t), renderDetail(s, data.items[s.id], model, ui, go));
+  return pop;
+}
+
+/** Which number stands where. A step always says its number; a box and a thing that can go wrong only when something stands there. */
+function numbers(data, model) {
+  const lives = Object.fromEntries(STEPS.map((s) => [s.id, []])), at = {}, counts = {};
+  for (const s of STATES) {
+    const { count } = data.items[s.id], live = { id: s.id, ...(count === null ? { text: "–", why: unreadReason(s, model) } : {}) };
+    counts[s.id] = count;
+    if (s.say) lives[s.at].push({ text: count === null ? "" : s.say(count), ...live });
+    else if (count !== 0) at[s.at] = { text: s.id === "merged" && count ? many(count, "ticket") : `${count && fmt(count)} now`, ...live };
+  }
+  return { lives, at, counts };
+}
+
+/** The times that are measured in the project that is shown. */
+function measured(model) {
+  const c = model.prChecks, s = model.shipped;
+  return {
+    ...(c ? { checks: `Half are done in ${many(c.minutes, "minute")}, nine of ten in ${c.within}` } : {}),
+    ...(s ? { merge: `From the upload to main: half in ${many(s.minutes, "minute")}, over ${many(s.changes, "change")} in 24 hours` } : {}),
+  };
+}
+
+const heading = (title, text) => {
+  const box = make("div");
+  box.append(make("h3", "w21-gh", title), ...(text ? [make("p", "w21-gsub", text)] : []));
+  return box;
+};
+
+function scrollTo(root) {
+  const id = wanted;
+  wanted = "";
+  if (!id || typeof requestAnimationFrame !== "function") return;
+  requestAnimationFrame(() => root.querySelector(`[data-step="${id}"]`)?.scrollIntoView?.({ block: "start", behavior: "smooth" }));
+}
+
+/** model.follow: what the picked change went through, as the server read it. */
+export function workflow(model, ui, go) {
+  const root = make("div", "w21-workflow w21-fv"), data = readData(model), { lives, at, counts } = numbers(data, model), change = ui.wf ? followed(model, ui.wf, model.follow) : null;
+  const jump = (id) => {
+    wanted = id;
+    go({ wx: turned(id, ui, true), wn: "", wa: "" });
+  };
+  const show = (id) => go({ wn: ui.wn === id ? "" : id, wa: "" });
+  const bar = make("div", "w21-way-bar");
+  bar.append(heading("The full chart", "Solid lines go on, dashed lines come back. Boxes with thick sides are gates. Press a step to open or close it, and a number to see what stands there."),
+    seg("How much to show", [["", "Major steps only"], ["all", "Everything"]], ui.wm === "all" ? "all" : "", (wm) => go({ wm, wx: "", wn: "", wa: "" })));
+  const stage = make("div", "w21-kw");
+  stage.append(...fullChart({ lives, at, long: measured(model), change, ui, go, show }));
+  const picked = STATE_BY_ID[ui.wn], anchor = picked && stage.querySelector(`[data-id="${picked.id}"]`);
+  if (anchor) {
+    const pop = popover(picked, data, model, ui, go);
     stage.append(pop);
-    placePopover(pop, at, stage, `stage:${pickedStage.id}`);
+    placePopover(pop, anchor, stage, picked.id);
   } else {
     lastPop = "";
   }
-  kids.push(stage, renderRoles(model));
-  root.replaceChildren(...kids);
-}
-
-export function workflow(model, givenUi, givenGo) {
-  const root = make("div", "w21-workflow w21-fv");
-  if (givenUi !== undefined && typeof givenGo === "function") {
-    fill(root, model, givenUi, givenGo);
-    return root;
-  }
-  const state = givenUi ? { ...localUi, ...givenUi } : localUi;
-  const go = (patch) => {
-    if (typeof givenGo === "function" && ("view" in patch || "t" in patch || "step" in patch || "zoom" in patch)) {
-      givenGo(patch);
-      return;
-    }
-    Object.assign(state, patch);
-    fill(root, model, state, go);
-  };
-  fill(root, model, state, go);
+  root.append(
+    heading("The short version", data.prs ? "" : model.sources?.github?.state === "reading" ? "The open pull requests are still being read." : "The open pull requests cannot be read here."),
+    shortVersion(lives, counts, change, jump),
+    ...gates(model.prChecks, model.gateRuns, (id) => ({ count: counts[id], why: unreadReason(STATE_BY_ID[id], model), red: counts["red-check"] }), (id) => jump(STATE_BY_ID[id].at)),
+    followBar(model, change, go), bar, stage,
+  );
+  scrollTo(root);
   return root;
 }

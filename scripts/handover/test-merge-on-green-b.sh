@@ -6,41 +6,9 @@ MOG_LIB_ONLY=1
 # shellcheck source=scripts/handover/test-merge-on-green.sh
 . "$(dirname "${BASH_SOURCE[0]}")/test-merge-on-green.sh"
 
-PART=b
-if [ "${1:-}" = --part ]; then
-    case "${2:-}" in
-        b|d) PART="$2" ;;
-        *) echo "test-merge-on-green-b.sh: --part takes b or d" >&2; exit 1 ;;
-    esac
-fi
-_part() { [ "$PART" = "$1" ]; }
-
 echo "== merge-on-green.sh tests (part 2) =="
 export ARMAUTOMERGE=1
 export USER_SLUG=u
-
-alert_lines() { grep -c . "$LAST_ALERT_LOG" 2>/dev/null || true; }
-assert_alerts() {
-    local want="$1" name="$2" got; got=$(alert_lines)
-    if [ "$got" = "$want" ]; then pass; else fail "$name — expected $want alert DM(s), got ${got:-0}"; fi
-}
-restart_rows_where() {
-    local f="$LAST_TMP/ts/status-events.jsonl"
-    if [ -f "$f" ]; then jq -s -c "[.[] | select($1)]" "$f" 2>/dev/null || echo 'unreadable'; else echo '[]'; fi
-}
-restart_row_json() { restart_rows_where '.event == "merge-restart"'; }
-assert_restart_row() {
-    local want="$1" name="$2" got
-    got=$(restart_row_json | jq -r 'if length == 1 then .[0].result else "rows=\(length)" end' 2>/dev/null || echo "unreadable")
-    if [ "$got" = "$want" ]; then pass; else fail "$name — expected one merge-restart row with result=$want, got $got"; fi
-}
-assert_gh_count() {
-    local want="$1" pattern="$2" name="$3" got
-    got=$(grep -c -- "$pattern" "$LAST_GH_LOG" 2>/dev/null || true)
-    if [ "${got:-0}" = "$want" ]; then pass; else fail "$name — expected $want gh log line(s) matching '$pattern', got ${got:-0}"; fi
-}
-
-if _part b; then
 STUB_JIRA_BUILD=1 STUB_PR_TITLE="chore: tidy things up ACME-99" \
     run_mog 0 "jira: no ticket tag skips transition"
 assert_audit_has "jira: no-tag case records the skip reason" "jira-transition=skip=no-ticket-tag"
@@ -143,6 +111,7 @@ assert_jira_log_lacks "5843: a no anywhere in the chief region wins" "transition
 run_mog 10 "5843: --worker-doc with an empty value" -- --worker-doc ""
 run_mog 10 "5843: --worker-doc swallowing --dry-run" -- --worker-doc --dry-run
 assert_err_has "5843: the bad --worker-doc value is named" "--worker-doc needs a path"
+
 
 STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
     STUB_PR_BODY=$'## Summary\nslice 1\nRemaining: slice 2 (the closed-unmerged handler)\n' \
@@ -606,6 +575,12 @@ STUB_JIRA_BUILD=1 STUB_JIRA_FIXVERSIONS='{"name":"v1.1.4"}' STUB_PR_TITLE="feat(
     run_mog 0 "jira: bare merge (no --jira-transition) never edits fixVersion"
 assert_jira_log_lacks "jira: bare merge makes no fixVersion edit" "edit "
 
+alert_lines() { grep -c . "$LAST_ALERT_LOG" 2>/dev/null || true; }
+assert_alerts() {
+    local want="$1" name="$2" got; got=$(alert_lines)
+    if [ "$got" = "$want" ]; then pass; else fail "$name — expected $want alert DM(s), got ${got:-0}"; fi
+}
+
 STUB_CI_RC=5 run_mog 18 "3381-a: check-ci exit 5 → exit 18"
 assert_audit_has "3381-a: audit names the rule" "REFUSED reason=github-blocked phase=check-ci rule=required-check"
 assert_gh_lacks  "3381-a: no merge attempted" "pr merge"
@@ -680,9 +655,24 @@ restart_title='fix(x): [ACME-1] restart'
 restart_other_title='fix(x): [ACME-1] another title'
 restart_other_sha=0123456789abcdef0123456789abcdef01234567
 restart_run() { STUB_PR_TITLE="$restart_title" run_mog "$@"; }
+restart_rows_where() {
+    local f="$LAST_TMP/ts/status-events.jsonl"
+    if [ -f "$f" ]; then jq -s -c "[.[] | select($1)]" "$f" 2>/dev/null || echo 'unreadable'; else echo '[]'; fi
+}
+restart_row_json() { restart_rows_where '.event == "merge-restart"'; }
+assert_restart_row() {
+    local want="$1" name="$2" got
+    got=$(restart_row_json | jq -r 'if length == 1 then .[0].result else "rows=\(length)" end' 2>/dev/null || echo "unreadable")
+    if [ "$got" = "$want" ]; then pass; else fail "$name — expected one merge-restart row with result=$want, got $got"; fi
+}
 assert_no_restart_row() {
     local got; got=$(restart_row_json | jq -r 'length' 2>/dev/null || echo "unreadable")
     if [ "$got" = 0 ]; then pass; else fail "$1 — expected no merge-restart row, got $got"; fi
+}
+assert_gh_count() {
+    local want="$1" pattern="$2" name="$3" got
+    got=$(grep -c -- "$pattern" "$LAST_GH_LOG" 2>/dev/null || true)
+    if [ "${got:-0}" = "$want" ]; then pass; else fail "$name — expected $want gh log line(s) matching '$pattern', got ${got:-0}"; fi
 }
 restart_sleeps() { grep -cx -- "$1" "$restart_root/sleeps.log" 2>/dev/null || true; }
 assert_restart_sleeps() {
@@ -962,9 +952,7 @@ STUB_CI_RC=0 run_mog 0 "3475-a: worktree is its own anchor (byte-identical) beha
 if [ -e "$LAST_TMP/scripts/check-ci.ran" ]; then pass; else fail "3475-a: the anchor's (== worktree's) check-ci.sh never ran"; fi
 
 if [ "$(cat "$LAST_TMP/scripts/check-ci.postgo" 2>/dev/null)" = 1 ]; then pass; else fail "4071: merge-on-green did not mark its check-ci call post-GO (MERGE_WATCH_POST_GO=1)"; fi
-fi
 
-if _part d; then
 mog4136_calls() { cat "$LAST_TMP/scripts/check-ci.count" 2>/dev/null || echo 0; }
 
 mog12948_args() { paste -sd, - < "$LAST_TMP/scripts/check-ci.args"; }
@@ -2288,7 +2276,6 @@ rm -f "$S5_ROOT/dotenv-marker"
 S5_SEL="$S5_ROOT/full" _GHR_LOAD_DOTENV="$S5_ROOT/evil-load-dotenv.sh" s5_mog 0 "8691-f: _GHR_LOAD_DOTENV set: merged"
 if [ -e "$S5_ROOT/dotenv-marker" ]; then fail "8691-f: the named file was sourced"; else pass; fi
 s5_some "8691-f: the helper ran (a read logs tok=read)" '^tok=read argv=run list'
-fi
 
 echo
 echo "merge-on-green: $PASS passed, $FAIL failed"

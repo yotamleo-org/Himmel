@@ -321,6 +321,7 @@ scripts/cr/test-pr-check-collect.sh	1
 scripts/cr/test-pr-check-context.sh	316
 scripts/cr/test-pr-check-env.sh	1
 scripts/cr/test-pr-check-finish.sh	1
+scripts/cr/test-pr-check-lint-away.sh	8
 scripts/cr/test-pr-check-outside.sh	5
 scripts/cr/test-pr-check-pair.sh	2
 scripts/cr/test-pr-check-prepublish.sh	117
@@ -566,11 +567,9 @@ scripts/handover/test-librarian-cadence.sh	1
 scripts/handover/test-librarian.sh	96
 scripts/handover/test-merge-fork-pr.sh	15
 scripts/handover/test-merge-forward-check.sh	12
-scripts/handover/test-merge-on-green-b.sh	200
-scripts/handover/test-merge-on-green-d.sh	170
+scripts/handover/test-merge-on-green-b.sh	450
 scripts/handover/test-merge-on-green-static-recheck.sh	77
-scripts/handover/test-merge-on-green.sh	165
-scripts/handover/test-merge-on-green-c.sh	150
+scripts/handover/test-merge-on-green.sh	359
 scripts/handover/test-move-renamed-dirs.sh	0
 scripts/handover/test-pr-merge.sh	73
 scripts/handover/test-pr-open.sh	1
