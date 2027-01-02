@@ -62,21 +62,29 @@ does not replace this.
 ## Daily drift duty
 
 Every tick counts the actionable rows of the open nightly drift issue and prints `drift=<n>` on the TICK line (`tick.sh` header). The first tick of each UTC day that sees a positive count prints one `WAKE drift-actionable <n>`, once per station per UTC day and shared by every chief of the bucket, so a chief handover does not wake it again. While a drift worker of the day is in the fleet manifest or a drift PR of the day is open, the wake is held and `<inbox>.wait.drift.held` says `held-by <label|PR>` (`chief-wait.sh` header).
-On that wake, dispatch one small worker for exactly those rows, unless a drift or combined worker is already out, whatever its date: then dispatch nothing; its WRAPPED leaves the rest for the next wake. The rows stand in the open issue
-(`gh issue list --label fork-drift --state open --limit 1 --json body --jq '.[0].body'`): its Needs-update table, and the held rows whose 72 h buffer has cleared. The worker follows `.claude/commands/drift-fix.md`, lands all rows in one PR and names its branch `...-drift-<today>`. Name its handover doc `...-drift-<today>.md`, and a combined worker's doc too: until the PR is open, the doc name holds the wake, then the branch name does. A station tool is proven on a test VM before its pin lands. A fork that conflicts is rebased in the same PR, never deferred; only a fork the operator holds stays behind.
+On that wake, dispatch one small worker for those rows, unless a drift worker is already out, whatever its date: then dispatch nothing; its WRAPPED leaves the rest for the next wake. The rows stand in the open issue
+(`gh issue list --label fork-drift --state open --limit 1 --json body --jq '.[0].body'`): its Needs-update table, and the held rows whose 72 h buffer has cleared. A row that an open Dependabot PR already carries is left out.
+The worker follows `.claude/commands/drift-fix.md` and brings one PR per row, one after another, so that one bad update holds up no other. Each branch is named `chore/<row>-drift-<today>`, the handover doc `...-drift-<today>.md`: until the PR is open, the doc name holds the wake, then the branch name does.
+
+| Row | How it goes |
+|---|---|
+| Skill or copied-in part | one skill per PR; the worker reads what changed, because our agents obey that text |
+| Our fork | one fork per PR; a conflict is rebased there, never deferred; only a fork the operator holds stays behind |
+| Pinned tool, CI image | one tool per PR |
+| Station tool | proven on a test VM before its pin lands |
+| Row that asks the operator (archive, register) | no PR; one line to the operator |
+
 No row, no wake, no worker.
 
-**Dependabot PRs (decision 1243).** `WAKE dependabot <prs> oldest=<age>` names every open
-Dependabot PR. In that turn, dispatch ONE combined bump worker for those PRs.
-The worker lands every named PR and the drift issue's actionable rows in one bump PR. It writes the hashes of a
-hashed requirements file again. A security release younger than 3 days gets a line in
-`scripts/ci/release-age-allow.txt` that names the advisory, until it is 3 days old. A CI image
-digest repin PR follows when a bump touches `.github/ci-image/`. Station-tool rows
-go to a VM first. The worker closes every PR it was given: a landed one with
-`bash scripts/pr-close.sh close <n> --replaced-by <merged pr>`, a deferred one with `--reason` and its ticket, filed at High or above. A PR that
-touches a path in `scripts/ci/core-paths.txt` is not given to it, stays open and goes the core-path route: an emergency Bug if it
-closes an advisory, else a ticket that owes a spec. A drift or combined worker is out,
-whatever its date, until its WRAPPED, repin PR included. While one is out, dispatch no second worker. On its
-WRAPPED, dispatch one combined worker only for the Dependabot PRs the tick line shows that it was
-not given, core-path PRs aside. Until the nightly drift scan has run again, give that worker no drift
-rows, because the first one already landed them.
+**Dependabot PRs.** Each one lands alone; no worker folds them together. `WAKE dependabot <prs> oldest=<age>` names the
+open ones; it needs no worker by itself. The look for a red main sorts them (`main-red.md`):
+
+- **Green:** they come to the chief as one list. The operator approves them, and each merges by itself. A new version waits
+  three days first.
+- **Red:** the builder of the updates gets them once and repairs the cause in a PR of its own; then Dependabot's PR goes on. A PR that cannot go is
+  closed with `bash scripts/pr-close.sh close <n> --reason <why>` and its ticket, filed at High or above.
+- **A security release younger than 3 days** gets a line in `scripts/ci/release-age-allow.txt` that names the advisory,
+  until it is 3 days old.
+- **A bump of `.github/ci-image/`** is followed by a PR that pins the rebuilt image's digest.
+- **A PR that touches a path in `scripts/ci/core-paths.txt`** goes the core-path route: an emergency Bug if it closes an
+  advisory, else a ticket that owes a spec.
