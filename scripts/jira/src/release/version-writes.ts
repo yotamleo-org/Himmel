@@ -230,7 +230,7 @@ export async function recordVersionWrite(request: WriteRequest, response: unknow
 }
 
 const WRITER_FNS = ['setFixVersion', 'addFixVersionGated'];
-const RENAMED = /(?<![\w$])([A-Za-z_$][\w$]*)\s+as\s+([A-Za-z_$][\w$]*)/g;
+const RENAMED = /(?<![\w$])([A-Za-z_$][\w$]*)\s+as\s+(?=([A-Za-z_$][\w$]*))/g;
 const ASSIGNED = /\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:[\w$.]+\.)?([A-Za-z_$][\w$]*)\s*[;,\n]/g;
 const UNPACKED = /\{([^}]*)\}\s*=/g;
 const UNPACKED_NAME = /(?<![\w$])([A-Za-z_$][\w$]*)\s*:\s*([A-Za-z_$][\w$]*)/g;
