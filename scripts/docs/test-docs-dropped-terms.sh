@@ -450,7 +450,7 @@ if grep -q 'PARKED-BANK' "$ROOT/docs/handover/worker-preface.md"; then bad "the 
 else ok "the worker preface teaches PARKED-USAGE"; fi
 if grep '^| \*\*Status marker\*\*' "$ROOT/docs/glossary.md" | grep -q 'PARKED-BANK'; then bad "the glossary Status marker row lists PARKED-BANK"
 else ok "the glossary Status marker row lists PARKED-USAGE"; fi
-host_hits=$(git -C "$ROOT" grep -n -I -i bitbucket -- docs site llms.txt \
+host_hits=$(git -C "$ROOT" grep -n -I -i bitbucket -- docs site llms.txt README.md \
   ':!docs/decisions' ':!docs/migration' ':!docs/release' 2>&1)
 if [ $? -gt 1 ]; then printf '%s\n' "$host_hits"; bad "the Git host scan could not run"
 elif [ -n "$host_hits" ]; then printf '%s\n' "$host_hits"; bad "a docs page names Bitbucket, which himmel no longer works with (listed above)"
