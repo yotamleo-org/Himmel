@@ -19,10 +19,12 @@ E="$TMP/a.env"
 
 printf 'A=1\nKEY=old\nB=2\n' > "$E"
 bash "$SET_ENV" KEY 'a\nb' --env-file "$E" >/dev/null 2>&1
+assert_eq "T1 the update succeeds" 0 "$?"
 assert_eq "T1 an updated key keeps its backslash" 'A=1|KEY=a\nb|B=2' "$(paste -sd'|' "$E")"
 
 printf 'A=1\n' > "$E"
 bash "$SET_ENV" KEY 'a\nb' --env-file "$E" >/dev/null 2>&1
+assert_eq "T2 the update succeeds" 0 "$?"
 assert_eq "T2 a new key keeps its backslash" 'A=1|KEY=a\nb' "$(paste -sd'|' "$E")"
 
 for brk in $'\n' $'\r'; do

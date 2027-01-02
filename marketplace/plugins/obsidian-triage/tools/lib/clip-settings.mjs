@@ -15,13 +15,13 @@ const NAMES = {
   telegram: "clips from Telegram",
   x: "posts on X",
   reddit: "Reddit",
-  repos: "GitHub and Bitbucket",
+  repos: "GitHub",
 };
 const OWN_FORM = "the note has your own form and stays as it is";
 const HOSTS = [
   ["x", ["x.com", "twitter.com"]],
   ["reddit", ["reddit.com", "redd.it"]],
-  ["repos", ["github.com", "bitbucket.org"]],
+  ["repos", ["github.com"]],
 ];
 
 const isObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
@@ -65,7 +65,7 @@ export function siteOf(source) {
 export function offReason(sources, { source, via }) {
   const from = via ? (via === "telegram" ? "telegram" : null) : "browser";
   const hit = ["all", from, siteOf(source)].find((k) => k && sources[k] === false);
-  return hit ? `${NAMES[hit]} ${hit === "reddit" ? "is" : "are"} switched off` : null;
+  return hit ? `${NAMES[hit]} ${["reddit", "repos"].includes(hit) ? "is" : "are"} switched off` : null;
 }
 
 /** The same for a note that exists, from its frontmatter. A note in the user's
