@@ -8,8 +8,8 @@ ok() { echo "ok - $1"; }
 bad() { echo "FAIL - $1"; fails=$((fails + 1)); }
 check() { if [ "$2" = "$3" ]; then ok "$1"; else bad "$1: [$2]!=[$3]"; fi; }
 
-SICKO_BLOB=5dd65ad35a4c5bc5c9eeaa8545d3ec73b8f2387c
-NOCOMMENTS_BLOB=2ed6b726db340ed9abf6bf755789cdca2f4f5615
+SICKO_BLOB=1d1efb1b0e76b4f72c12c8039fcdc47601d19ca2
+NOCOMMENTS_BLOB=489b78817493bdcde90decdccd619578dd1c3e9f
 
 [ -f "$agent" ] || { bad "agents/comment-review.md exists"; echo "$fails failed"; exit 1; }
 

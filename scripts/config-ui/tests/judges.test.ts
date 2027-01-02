@@ -569,7 +569,7 @@ test("splitBar and modelsChart clamp bar segments within the SVG viewport for 30
   expect(Number(revYes?.[1]) + Number(revYes?.[2])).toBeLessThanOrEqual(400);
 });
 
-type MockReply = { status: number; etag?: string; json?: unknown; throwErr?: boolean };
+type MockReply = { kept?: string; status: number; etag?: string; json?: unknown; throwErr?: boolean };
 function mountJudgesApp(onJudges: (headers: Record<string, string>) => MockReply, onPaper: (id: string) => MockReply | Promise<MockReply>) {
   const src = readFileSync(join(import.meta.dir, "../public/app.js"), "utf8")
     .replace(/^import .*$/gm, "")
@@ -684,7 +684,7 @@ function mountJudgesApp(onJudges: (headers: Record<string, string>) => MockReply
         return Promise.resolve({
           ok: rep.status >= 200 && rep.status < 300,
           status: rep.status,
-          headers: new Headers(rep.etag ? { ETag: rep.etag } : {}),
+          headers: new Headers({ ...(rep.etag ? { ETag: rep.etag } : {}), ...(rep.kept ? { "X-Himmel-Last-Known": rep.kept } : {}) }),
           json: async () => rep.json,
         });
       }
@@ -728,6 +728,17 @@ function mountJudgesApp(onJudges: (headers: Record<string, string>) => MockReply
     },
   };
 }
+
+test("an empty page shows the last known papers, says so, and then shows the fresh ones", async () => {
+  const body = (pr: number) => ({ state: "ok", papers: [paper({ id: "p1", pr })], numbers, faults: null, jiraBase: "https://jira.example.test" });
+  const asked: unknown[] = [], words: unknown[] = [];
+  const replies: MockReply[] = [{ status: 200, kept: "2026-01-02T03:04:05.000Z", json: body(7) }, { status: 200, etag: 'W/"v2"', json: body(8) }];
+  const app = mountJudgesApp((h) => { asked.push(h["X-Himmel-Last-Known"]); words.push(app.status()); return replies.shift()!; }, () => ({ status: 404 }));
+  await app.loadJudges();
+  expect(asked).toEqual(["1", undefined]);
+  expect(words[1]).toBe("Last known · reading the newest");
+  expect([app.status(), app.html().includes("demo #8")]).toEqual(["Auto-refreshes", true]);
+});
 
 test("polling invalidates cached paper text when summary points change with the same writtenAt", async () => {
   const firstPaper = paper({ id: "p1", writtenAt: "2026-01-02T03:04:05Z", points: [{ kind: "why", text: "first reason", state: "open" }] });

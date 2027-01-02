@@ -72,10 +72,14 @@ let healthGen = 0;
 let reviewGateLoadGen = 0, reviewGateSaving = false;
 let apiRolesLoadGen = 0, apiRolesSaving = false;
 let fleetCapLoadGen = 0, fleetCapSaving = false;
-const thGet = (path) => async (q) => {
-  const r = await fetch(path + (q ? "?" + q : ""), { headers: { "X-Himmel-Token": token }, cache: "no-store" });
+/** A view without content takes the last known answer, if the server has one, and then asks again for the fresh one. */
+const LAST_KNOWN = { "X-Himmel-Last-Known": "1" };
+const keptAt = (r) => r.headers?.get?.("X-Himmel-Last-Known") || null;
+const thGet = (path) => async (q, empty) => {
+  const r = await fetch(path + (q ? "?" + q : ""), { headers: { "X-Himmel-Token": token, ...(empty ? LAST_KNOWN : {}) }, cache: "no-store" });
   if (!r.ok) throw new Error(`${path} failed (${r.status})`);
-  return r.json();
+  const data = await r.json(), at = keptAt(r);
+  return at ? { ...data, keptAt: at } : data;
 };
 const thPaint = () => { if (currentPage.id === "toolhealth") paint(); };
 let th = null;
@@ -92,7 +96,7 @@ const NEEDS_LOGIN = "log in to save a secret; what you typed was cleared, type i
 const NEEDS_LOGIN_REMOVE = "log in to remove a secret; nothing was removed";
 let verify = null;
 let pagebarOpen = false;
-let costModel = null, costErr = false, costGen = 0;
+let costModel = null, costErr = false, costGen = 0, costKept = null;
 let agentSetup = null, agentSetupErr = false, agentSetupGen = 0;
 const costView = { open: [] };
 let checksModel = null, checksErr = false, checksGen = 0;
@@ -110,7 +114,7 @@ const PAGES = [
   { id: "health", label: "Health", needsFeed: false, refreshFeed: true, render: (f) => pageBar() + healthPage(f), onVisit: () => { if (!health) loadHealth(); loadProjects(); } },
   { id: "toolhealth", label: "Tool health", needsFeed: false, render: () => toolHealthPage(), onVisit: () => loadToolHealth(), afterPaint: () => thFocusBack() },
   { id: "agentsetup", label: "Agent setup", needsFeed: false, render: () => (agentSetupErr && !agentSetup ? renderAgentSetup({ state: "error", rows: [], sources: [] }) : (agentSetupErr ? `<p class="sub">The scan could not be read just now; this is the last good read.</p>` : "") + renderAgentSetup(agentSetup)), onVisit: () => loadAgentSetup() },
-  { id: "cost", label: "Cost", needsFeed: false, render: () => (costErr ? `<p class="sub">The cost could not be read just now${costModel ? "; this is the last good read" : ""}.</p>` : "") + renderCost(costModel, { ...costView, err: costErr }), onVisit: () => loadCost(), afterPaint: () => costMount() },
+  { id: "cost", label: "Cost", needsFeed: false, render: () => (costKept && !costErr ? `<p class="sub">From ${new Date(costKept).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}. The newest numbers are being read.</p>` : "") + (costErr ? `<p class="sub">The cost could not be read just now${costModel ? "; this is the last good read" : ""}.</p>` : "") + renderCost(costModel, { ...costView, err: costErr }), onVisit: () => loadCost(), afterPaint: () => costMount() },
   { id: "status", label: "Status", needsFeed: false, render: () => statusView().render(), onVisit: () => statusView().load(), afterPaint: () => statusMount() },
   { id: "checks", label: "Checks", needsFeed: false, render: () => renderChecks(checksModel, { err: checksErr, open: checksOpen }), onVisit: () => loadChecks(), afterPaint: () => checksMount() },
   { id: "judges", label: "Judges", needsFeed: false, render: () => renderJudges(judgesModel, judgesView), onVisit: () => loadJudges(), afterPaint: () => judgesMount() },
@@ -612,7 +616,7 @@ async function saveSecret(name, op, input) {
 function loadToolHealth(force = false) {
   const { health: toolHealth, inventory: toolInventory, reviewers: toolReviewers } = thLoaders();
   const q = new URLSearchParams(thUi.filters).toString();
-  if (force || q !== thQuery || (!toolHealth.state.data && !toolHealth.state.loading)) { thQuery = q; toolHealth.load(q); }
+  if (force || q !== thQuery || (!toolHealth.state.loading && (!toolHealth.state.data || toolHealth.state.data.keptAt))) { thQuery = q; toolHealth.load(q); }
   if (force || (!toolInventory.state.data && !toolInventory.state.loading)) toolInventory.load("");
   if (force || (!toolReviewers.state.data && !toolReviewers.state.loading)) toolReviewers.load("");
 }
@@ -644,13 +648,14 @@ async function loadAgentSetup() {
 async function loadCost() {
   const gen = ++costGen;
   try {
-    const r = await fetch("/api/cost", { headers: { "X-Himmel-Token": token }, cache: "no-store" });
+    const r = await fetch("/api/cost", { headers: { "X-Himmel-Token": token, ...(costModel ? {} : LAST_KNOWN) }, cache: "no-store" });
     if (!r.ok) throw new Error(`the server answered ${r.status}`);
     const m = await r.json();
     if (gen !== costGen) return;
-    costModel = m; costErr = false;
+    costModel = m; costErr = false; costKept = keptAt(r);
   } catch (_) { if (gen !== costGen) return; costErr = true; }
   if (currentPage.id === "cost") paint();
+  if (costKept && !costErr) return loadCost();
 }
 function statusView() {
   statusPageOf ??= statusPage({ get token() { return token; }, onNeeds: (n) => { bar.set(n); if (!fleetAsked) loadFleet(); } });
@@ -706,8 +711,12 @@ function restoreJudgesFocus(f) {
 function syncJudgesStatus() {
   if (currentPage.id !== "judges") return;
   const status = document.querySelector("[data-jp-status]");
-  if (status) status.textContent = judgesView.err ? "Last good read · retrying" : "Auto-refreshes";
+  if (status) status.textContent = judgesView.err ? "Last good read · retrying" : judgesView.kept ? "Last known · reading the newest" : "Auto-refreshes";
   else paint();
+}
+function judgesHeaders() {
+  const since = judgesEtag ? { "If-None-Match": judgesEtag } : {};
+  return { "X-Himmel-Token": token, ...(judgesModel ? since : LAST_KNOWN) };
 }
 async function loadJudges() {
   const gen = ++judgesGen;
@@ -715,9 +724,7 @@ async function loadJudges() {
   let needPaint = false, needStatus = false;
   const refetch = [];
   try {
-    const headers = { "X-Himmel-Token": token };
-    if (judgesModel && judgesEtag) headers["If-None-Match"] = judgesEtag;
-    const r = await fetch("/api/judges", { headers, cache: "no-store" });
+    const r = await fetch("/api/judges", { headers: judgesHeaders(), cache: "no-store" });
     if (gen !== judgesGen) return;
     if (r.status === 304) {
       if (judgesView.err) { judgesView.err = false; needStatus = true; }
@@ -734,7 +741,7 @@ async function loadJudges() {
       } else {
         const prevSig = new Map((judgesModel?.papers ?? []).map((p) => [p.id, paperSig(p)]));
         judgesEtag = r.headers?.get?.("ETag") || "";
-        judgesModel = m; judgesView.err = false;
+        judgesModel = m; judgesView.err = false; judgesView.kept = keptAt(r);
         const nextSig = new Map((m.papers ?? []).map((p) => [p.id, paperSig(p)]));
         for (const id of new Set([...judgesView.texts.keys(), ...judgesPaperGen.keys()])) {
           if (!nextSig.has(id) || nextSig.get(id) !== prevSig.get(id)) {
@@ -760,6 +767,7 @@ async function loadJudges() {
   if (needPaint && currentPage.id === "judges") paint();
   else if (needStatus) syncJudgesStatus();
   for (const id of refetch) void loadPaper(id);
+  if (judgesView.kept && !judgesView.err) return loadJudges();
 }
 function judgesMount() {
   const tick = () => { if (document.visibilityState === "visible" && currentPage.id === "judges" && !judgesReading) void loadJudges(); };
