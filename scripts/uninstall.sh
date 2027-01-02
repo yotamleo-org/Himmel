@@ -158,6 +158,7 @@ Env overrides (tests):
                          same var himmelctl itself honors)
   HIMMEL_OBSERVABILITY_CONFIG — default $HOME/.himmel/observability.json
                          (the [8/8] observability registry target)
+  HIMMEL_PROFILE_SETTINGS_DIR — default $HOME/.himmel/launch-profiles
   HIMMEL_UNINSTALL_REPO_ROOT — fixture repo for scripts (
                          default is this script's repo), and also for
                          HOOKS_REPO_ROOT below (the [5/8] git-hooks target)
@@ -389,6 +390,8 @@ _ix_stamps=$(m_index update-built-stamps) || exit 2
 _ix_reap=$(m_index tmp-reap-files) || exit 2
 _ix_phase=$(m_index phase-program) || exit 2
 _ix_phase_log=$(m_index phase-program-logs) || exit 2
+_ix_phi=$(m_index phi-roots) || exit 2
+_ix_profiles=$(m_index launch-profiles) || exit 2
 
 CHANNEL_DIR="$(strip_trailing_slash "$(m_path "$_ix_channel")")"
 BRIDGE_ROOT="$(strip_trailing_slash "$(m_path "$_ix_bridge")")"
@@ -1087,7 +1090,7 @@ remove_review_settings() {
   [ -e "$HOOKS_REPO_ROOT/.git" ] || return 0
   f="$(git -C "$HOOKS_REPO_ROOT" rev-parse --git-path config)" || return 1
   case "$f" in /*) ;; *) f="$HOOKS_REPO_ROOT/$f" ;; esac
-  for key in himmel.codeReview himmel.codeReviewJudge himmel.coderabbit himmel.coderabbitRequired; do
+  for key in himmel.codeReview himmel.codeReviewJudge himmel.reviewerFile himmel.reviewerModel himmel.reviewerFor himmel.coderabbit himmel.coderabbitRequired; do
     rc=0
     git config --file "$f" --get-all "$key" >/dev/null || rc=$?
     [ "$rc" -ne 1 ] || continue
@@ -1866,16 +1869,19 @@ ledger_job_markers() {
 }
 
 ledger_job_kept_markers() {
-  [ "$LEDGER_OK" -eq 1 ] || return 0
-  local _uj _verdict
+  if [ "$LEDGER_OK" -ne 1 ]; then
+    [ ! -e "$_prov_ledger_path" ] && [ ! -L "$_prov_ledger_path" ]
+    return
+  fi
+  local _uj _verdict _units
+  _units=$(prov_read_units --kind job) || return 1
+  _units=$(jq -c --arg s "$1" 'select((.fields.scheduler // "") == $s)' <<<"$_units") || return 1
   while IFS= read -r _uj; do
     [ -z "$_uj" ] && continue
-    _verdict=$(prov_read_verdict "$_uj") || continue
+    _verdict=$(prov_read_verdict "$_uj") || _verdict=""
     [ "${_verdict%% *}" = "remove" ] && continue
-    printf '%s' "$_uj" | jq -r '.unit // empty'
-  done <<EOF2
-$(prov_read_units --kind job | jq -c --arg s "$1" 'select((.fields.scheduler // "") == $s)')
-EOF2
+    printf '%s' "$_uj" | jq -r '.unit // empty' || return 1
+  done <<<"$_units"
 }
 
 ledger_job_report_kept() {
@@ -1883,7 +1889,7 @@ ledger_job_report_kept() {
   _units=$(prov_read_units --kind job)
   while IFS= read -r _unit_json; do
     [ -z "$_unit_json" ] && continue
-    _verdict=$(prov_read_verdict "$_unit_json") || continue
+    _verdict=$(prov_read_verdict "$_unit_json") || _verdict="keep identity-unreadable"
     _action="${_verdict%% *}"; _reason="${_verdict#* }"
     [ "$_action" = "remove" ] && continue
     _marker=$(printf '%s' "$_unit_json" | jq -r '.unit // empty')
@@ -1914,8 +1920,11 @@ EOF
 cron_strip_recorded() {
   local _line
   while IFS= read -r _line || [ -n "$_line" ]; do
+    if job_line_marker "$_line" HIMMEL-TmpReap >/dev/null; then
+      [ "$2" -eq 1 ] || printf '%s\n' "$_line"
+      continue
+    fi
     case "$_line" in *HIMMEL-Resume-*) continue ;; esac
-    [ "$2" -eq 1 ] && job_line_marker "$_line" HIMMEL-TmpReap >/dev/null && continue
     job_line_marker "$_line" "$1" >/dev/null && continue
     printf '%s\n' "$_line"
   done
@@ -2189,8 +2198,11 @@ else
   _query_failed=0
   _rec_cron=$(ledger_job_markers cron)
   _rec_at=$(ledger_job_markers at)
-  _kept_cron=$(ledger_job_kept_markers cron)
   _strip_tmpreap=1
+  if ! _kept_cron=$(ledger_job_kept_markers cron); then
+    _strip_tmpreap=0
+    echo "  kept cron line HIMMEL-TmpReap, if there is one (the install record could not be read)"
+  fi
   case $'\n'"$_kept_cron"$'\n' in *$'\n'HIMMEL-TmpReap$'\n'*) _strip_tmpreap=0 ;; esac
   [ "$LEDGER_OK" -eq 1 ] && ledger_job_report_kept
   if command -v atq >/dev/null 2>&1; then
@@ -2257,14 +2269,16 @@ $_rec_cron
 EOF
       _cron_do=0
       _cron_tmpreap=0
+      _cron_resume=0
       while IFS= read -r _l; do
-        if job_line_marker "$_l" HIMMEL-TmpReap >/dev/null; then _cron_tmpreap=1; break; fi
+        if job_line_marker "$_l" HIMMEL-TmpReap >/dev/null; then _cron_tmpreap=1; continue; fi
+        case "$_l" in *HIMMEL-Resume-*) _cron_resume=1 ;; esac
       done <<EOF
 $_cron_out
 EOF
       [ "$_strip_tmpreap" -eq 1 ] || _cron_tmpreap=0
       [ "$_cron_tmpreap" -eq 1 ] && _cron_do=1
-      case "$_cron_out" in *HIMMEL-Resume-*) _cron_do=1 ;; esac
+      [ "$_cron_resume" -eq 1 ] && _cron_do=1
       [ -n "$_cron_hit" ] && _cron_do=1
       if [ "$_cron_do" -eq 1 ]; then
         _found=1
@@ -2283,7 +2297,7 @@ EOF
           _cron_now=$(crontab_rows 2>/dev/null) || _cron_changed=1
           [ "$_cron_now" = "$_cron_snap" ] || _cron_changed=1
           if [ "$_cron_changed" -eq 0 ] && printf '%s\n' "$_cron_out" | cron_strip_recorded "$_rec_cron" "$_strip_tmpreap" | crontab -; then
-            case "$_cron_out" in *HIMMEL-Resume-*) echo "  stripped HIMMEL-Resume-* lines from crontab" ;; esac
+            [ "$_cron_resume" -eq 1 ] && echo "  stripped HIMMEL-Resume-* lines from crontab"
             [ "$_cron_tmpreap" -eq 1 ] && echo "  stripped the HIMMEL-TmpReap row from crontab"
             while IFS= read -r _m; do
               [ -n "$_m" ] || continue
@@ -2381,6 +2395,7 @@ if [ "$LEDGER_OK" -eq 1 ] && [ "$HALTED" -eq 0 ] && [ "$SKIP_PLUGINS" -eq 0 ] &&
   if _ledger_owned=$(mktemp "${TMPDIR:-/tmp}/himmel-uninstall-ledger-owned.XXXXXX"); then
     trap 'prov_read_cleanup; rm -f "${_ledger_owned:-}"' EXIT
     prov_read_owned "$_ledger_owned"
+    prov_read_units --kind marketplace | jq -r 'select(.unit == "himmel" and .ours == false) | "marketplace-before\t" + .unit' | sort -u >> "$_ledger_owned"
   else
     _ledger_owned=""
     fail_step "[4/8] Claude plugins: could not create the ledger-owned handoff file"
@@ -2882,6 +2897,28 @@ $(prov_read_units --kind marketplace | jq -c 'select(.ours == true)')
 EOF
 }
 
+drop_sources_of_removed_project() {
+  local f="$1" ours out
+  case "$f" in */.claude/settings.local.json) ;; *) return 0 ;; esac
+  [ -f "$f" ] && [ ! -L "$f" ] && [ ! -L "$(dirname -- "$f")" ] || return 0
+  ours=$(prov_read_units --kind marketplace | jq -sc '[.[] | select(.ours == true and .scope == "project") | .unit] | unique') || return 1
+  jq -e --argjson ours "$ours" '(.extraKnownMarketplaces | type == "object" and (has("himmel") | not)) and ($ours | index("himmel")) != null' "$f" >/dev/null 2>&1 || return 0
+  out=$(jq --arg f "$f" --argjson ours "$ours" --argjson kept "$_kept_settings" --arg here "$REPO_ROOT" --arg real "$(canon_path_native "$REPO_ROOT")" --slurpfile template "$REPO_ROOT/docs/setup/settings-template.json" "$_OWN_SOURCE_JQ"'
+    def unaddressed: del(.source.source, .source.repo, .source.url, .source.path);
+    . as $file | reduce ($ours[] | select(. as $n | $file.extraKnownMarketplaces | has($n))) as $n (.;
+      if himmels($file; $n) and ($file.extraKnownMarketplaces[$n] | unaddressed) == ($template[0].extraKnownMarketplaces[$n] | unaddressed) and (any($kept[]; .path == $f and .group == "extraKnownMarketplaces" and .key == $n) | not)
+      then del(.extraKnownMarketplaces[$n]) else . end)
+    | if . == $file then empty else . end' "$f") || return 1
+  [ -n "$out" ] || return 0
+  if [ "$DRY_RUN" -eq 1 ]; then
+    echo "DRY: would remove the plugin sources himmel added from $f"
+  elif printf '%s\n' "$out" | _provread_atomic_write "$f"; then
+    echo "  removed the plugin sources himmel added from $f"
+  else
+    return 1
+  fi
+}
+
 drop_created_local_settings() {
   local u path
   while IFS= read -r u; do
@@ -2986,6 +3023,58 @@ unwire_codex_projects() {
   done <<EOF
 $(prov_read_units --row project-settings --kind json-elem | jq -r '.path // empty' | sed -n 's#/[.]codex/hooks[.]json$##p' | sort -u)
 EOF
+}
+
+_kept_changed=""
+name_kept() {
+  echo "  kept: $1"
+  _kept_changed="$_kept_changed  - $1"$'\n'
+}
+
+line_without() {
+  UNIT="$1" awk '{ l = $0; sub(/\r$/, "", l) } !d && l == ENVIRON["UNIT"] { d = 1; next } { print } END { exit !d }' "$2"
+}
+
+strip_phi_roots() {
+  local f units u unit last made=0 tmp mode
+  f="$(m_path "$_ix_phi")"
+  [ -z "${CLAUDE_GLM_CONFIG_DIR:-}" ] || f="$CLAUDE_GLM_CONFIG_DIR/phi-roots"
+  [ "$ONLY_PROJECT" -eq 0 ] && [ -f "$f" ] || return 0
+  if [ "$LEDGER_OK" -ne 1 ]; then
+    name_kept "$f — no install record; delete the folders you no longer want protected by hand"
+    return 0
+  fi
+  if ! units="$(prov_read_units --path "$f" --kind line)"; then
+    fail_step "[6/8] protected folders: the install record could not be read"
+    return 0
+  fi
+  while IFS= read -r u; do
+    [ -n "$u" ] || continue
+    unit="$(jq -r '.unit' <<<"$u")"
+    last="$(jq -R -r --argjson u "$u" '(try fromjson catch null) | select(type == "object" and .kind == "line" and .path == $u.path and .unit == $u.unit and (.op == "append" or .op == "removed")) | .op' "$_prov_ledger_path" | tail -n 1)"
+    [ "$last" = append ] || continue
+    if [ -L "$f" ]; then name_kept "$f — a link; delete this line in it by hand: $unit"; continue; fi
+    if ! line_without "$unit" "$f" >/dev/null; then
+      name_kept "$f — the line himmel added was changed or is gone: $unit"
+      prov_read_outcome kept "$u" user-modified
+      continue
+    fi
+    [ "$(jq -r '.fields.file_created' <<<"$u")" != true ] || made=1
+    if [ "$DRY_RUN" -eq 1 ]; then echo "DRY: would take this line out of $f: $unit"; continue; fi
+    tmp="$f.himmel.$$.tmp"
+    mode="$(_prov_mode "$f")" || mode=0600
+    if ( umask 077; line_without "$unit" "$f" > "$tmp" ) && chmod "$mode" "$tmp" && guarded mv -f -- "$tmp" "$f"; then
+      echo "  removed from $f: $unit"
+      prov_read_outcome removed "$u" ours
+    else
+      guarded rm -f -- "$tmp"
+      fail_step "[6/8] protected folders: $f could not be changed"
+      prov_read_outcome failed "$u" step-failed
+    fi
+  done <<<"$units"
+  if [ "$made" -eq 1 ] && [ ! -s "$f" ]; then
+    guarded rm -f -- "$f" || fail_step "[6/8] protected folders: $f could not be removed"
+  fi
 }
 
 unwire_user_files() {
@@ -3208,6 +3297,7 @@ else
     fi
   done
   [ "$HALTED" -eq 1 ] || unwire_user_files
+  [ "$HALTED" -eq 1 ] || strip_phi_roots
   [ "$HALTED" -eq 1 ] || unwire_hermes
   if [ "$HALTED" -eq 1 ]; then
     echo "  project settings: skipped (halted after an earlier failure)"
@@ -3351,6 +3441,9 @@ if [ "$HALTED" -eq 0 ] && [ "$LEDGER_OK" -eq 1 ]; then
   while IFS= read -r _mp; do
     [ -n "$_mp" ] || continue
     if rh_helper_ok "ledger /extraKnownMarketplaces drop" "$_mp"; then
+      if [ "$SKIP_PLUGINS" -eq 0 ] && [ "$ONLY_PROJECT" -eq 0 ] && class_removes "$_ix_mkt"; then
+        drop_sources_of_removed_project "$_mp" || { fail_step "[7/8] Claude marketplaces: could not remove himmel's plugin sources from $_mp"; break; }
+      fi
       drop_empty_block "[7/8]" "$_mp" extraKnownMarketplaces ${_drop_args[@]+"${_drop_args[@]}"}
     fi
   done <<EOF
@@ -3630,6 +3723,47 @@ remove_if_empty() {
   fi
 }
 
+profile_refs() {
+  local t3="${T3CODE_HOME:-$HOME/.t3}/userdata/settings.json" id jobs
+  [ ! -e "$t3" ] || cat -- "$t3" || return 1
+  if command -v crontab >/dev/null 2>&1; then
+    jobs="$(crontab -l 2>&1)" || [[ $jobs == *"no crontab for"* ]] || return 1
+    printf '%s\n' "$jobs"
+  fi
+  if command -v atq >/dev/null 2>&1; then
+    atq 2>/dev/null | while read -r id _; do at -c "$id" 2>/dev/null; done
+  fi
+  return 0
+}
+
+remove_profile_files() {
+  local base="$1" refs dir name f sum
+  [ -d "$base" ] && [ ! -L "$base" ] || return 0
+  if ! refs="$(profile_refs)"; then
+    name_kept "$base — T3 Code's settings or your planned jobs could not be read, so its files may still be in use"
+    return 0
+  fi
+  remove_own_file "$base/.gc-stamp"
+  for dir in "$base"/*; do
+    name="${dir##*/}"
+    [[ $name =~ ^(mcp-)?[0-9a-f]{12}$ ]] && [ -d "$dir" ] && [ ! -L "$dir" ] || continue
+    if [[ $refs == *"/$name/"* ]]; then
+      name_kept "$dir — T3 Code or a planned job still starts an agent with it; take it out there, then run uninstall again"
+      continue
+    fi
+    for f in "$dir"/*.json "$dir"/*.json.*; do
+      [ -f "$f" ] && [ ! -L "$f" ] || continue
+      if [[ $f =~ \.json\.(tmp\.[0-9]+|[0-9]+\.new)$ ]]; then remove_own_file "$f"; continue; fi
+      [ "${f%.json}" != "$f" ] || continue
+      if ! sum="$(prov_sha_file "$f")"; then name_kept "$f — it could not be compared with what himmel wrote"
+      elif [ "${sum:0:12}" = "${name#mcp-}" ]; then remove_own_file "$f"
+      else name_kept "$f — it is not what himmel wrote there"; fi
+    done
+    remove_if_empty "$dir"
+  done
+  remove_if_empty "$base"
+}
+
 write_project_rest() { printf '%s\n' "$_project_rest" > "$2"; }
 
 strip_project_tickets() {
@@ -3715,7 +3849,13 @@ else
       remove_if_empty "$_reap.d"
     fi
     remove_own_file "${_reap%/*}/state/tmp-reap-last.json"
-    remove_own_file "$_htmp/locks/tmp-reap-cadence.lock"
+    _cron_left=""
+    if command -v crontab >/dev/null 2>&1; then _cron_left="$(crontab -l 2>&1)"; fi
+    if grep -qE '# HIMMEL-TmpReap[[:space:]]*$' <<<"$_cron_left"; then
+      echo "  kept: $_htmp/locks/tmp-reap-cadence.lock — the hourly cleaner is still in your crontab and uses it"
+    else
+      remove_own_file "$_htmp/locks/tmp-reap-cadence.lock"
+    fi
     remove_if_empty "$_htmp/locks"
     remove_if_empty "$_htmp"
     _phase="$(m_path "$_ix_phase")"
@@ -3751,6 +3891,9 @@ else
       for _own in answered.log fallback.log today.log composed-profiles.jsonl; do remove_own_file "$_phase_log/$_own"; done
       remove_if_empty "$_phase_log"
     fi
+    _profiles="$(strip_trailing_slash "$(m_path "$_ix_profiles")")"
+    remove_profile_files "$_profiles"
+    [ "$_profiles" = "$HOME/.himmel/launch-profiles" ] || remove_profile_files "$HOME/.himmel/launch-profiles"
   fi
 
   if [ "$SKIP_SETTINGS" -ne 1 ]; then
@@ -4502,6 +4645,7 @@ for _mi in "${!M_ID[@]}"; do
   esac
 done
 if [ -n "$_kept_tools" ]; then printf '%s' "$_kept_tools"; fi
+if [ -n "$_kept_changed" ]; then printf '%s' "$_kept_changed"; fi
 
 if [ "$PURGE_STATE" -eq 1 ] && [ "$HALTED" -eq 0 ] && command -v jq >/dev/null 2>&1; then
   _bundle_dir="${HIMMEL_PROVENANCE_DIR:-$HOME/.himmel}/uninstall"

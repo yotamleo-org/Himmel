@@ -772,7 +772,7 @@ fi
 
 qmd_cfg="${QMD_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/qmd}/$QMD_INDEX_NAME.yml"
 remote_models=0
-unset QMD_OPENAI_API_KEY JINA_API_KEY JINA_API
+unset QMD_OPENAI_API_KEY
 provider_key=""
 tune_provider="" tune_batch="" tune_conc="" tune_queue=""
 env_models="$(printf '%s' "${QMD_EMBED_MODEL:-}${QMD_RERANK_MODEL:-}${QMD_GENERATE_MODEL:-}" | tr '[:upper:]' '[:lower:]')"

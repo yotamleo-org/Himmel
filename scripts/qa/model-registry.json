@@ -168,6 +168,36 @@
         {
           "cmd": [
             "bash",
+            "scripts/handover/chief-kit/test-next-dispatchable-b.sh"
+          ]
+        },
+        {
+          "cmd": [
+            "bash",
+            "scripts/handover/chief-kit/test-next-dispatchable-c.sh"
+          ]
+        },
+        {
+          "cmd": [
+            "bash",
+            "scripts/handover/chief-kit/test-next-dispatchable-d.sh"
+          ]
+        },
+        {
+          "cmd": [
+            "bash",
+            "scripts/handover/chief-kit/test-next-dispatchable-e.sh"
+          ]
+        },
+        {
+          "cmd": [
+            "bash",
+            "scripts/handover/chief-kit/test-next-dispatchable-f.sh"
+          ]
+        },
+        {
+          "cmd": [
+            "bash",
             "scripts/lib/test-go-gate.sh"
           ]
         }
@@ -666,10 +696,6 @@
             "blob": "3ced8c527acdb6a36555eece27f32c908f2b4763"
           },
           {
-            "path": "scripts/handover/chief-kit/auto-go.sh",
-            "blob": "2981f913ce6a3f2cb639450291232ac9ba4a8714"
-          },
-          {
             "path": "scripts/handover/chief-kit/ready-check.sh",
             "blob": "1d6a4d61525c9fe31193768e048587a834ac62e9"
           },
@@ -851,6 +877,36 @@
           "cmd": [
             "bash",
             "scripts/handover/chief-kit/test-next-dispatchable.sh"
+          ]
+        },
+        {
+          "cmd": [
+            "bash",
+            "scripts/handover/chief-kit/test-next-dispatchable-b.sh"
+          ]
+        },
+        {
+          "cmd": [
+            "bash",
+            "scripts/handover/chief-kit/test-next-dispatchable-c.sh"
+          ]
+        },
+        {
+          "cmd": [
+            "bash",
+            "scripts/handover/chief-kit/test-next-dispatchable-d.sh"
+          ]
+        },
+        {
+          "cmd": [
+            "bash",
+            "scripts/handover/chief-kit/test-next-dispatchable-e.sh"
+          ]
+        },
+        {
+          "cmd": [
+            "bash",
+            "scripts/handover/chief-kit/test-next-dispatchable-f.sh"
           ]
         }
       ]

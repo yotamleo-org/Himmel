@@ -40,6 +40,7 @@ chmod +x "$W/bin/gh"
 : > "$W/.env"
 export GH_READ_ENV_ROOT="$W" GH_READ_QUIET=1 HIMMEL_QUOTA_DIR="$W/quota"
 export GH_STAND="$W/gh" PATH="$W/bin:$PATH" CP_STATE_DIR="$W/cp" RED_MAIN_SLUG=o/r RED_MAIN_SEND="$W/bin/send"
+printf '%s\n' '# not "/gone"' '      - "/a"' "      - '/b/c'" '      - /d' '      - "/gone+more"' '    directory: "/x"' '    directory: "/"' | jq -Rs '{content: (@base64 | .[:20] + "\n" + .[20:])}' > "$W/gh/contents__github_dependabot_yml_ref_main"
 
 SHA=1111111111111111111111111111111111111111
 GOOD=2222222222222222222222222222222222222222
@@ -88,6 +89,7 @@ fresh() { rm -f "$W/cp/red-main.json" "$LIST"; green; green_one knockout-gate_ym
 state() { jq -r "$1" "$W/cp/red-main.json"; }
 sends() { grep -c '^--refuse-settled' <<< "$sent"; }
 says() { grep -Fq -- "$1" <<< "$sent"; }
+faults() { grep -c '^--idempotency-key robot-fault-.* updates-1 - | ' <<< "$sent"; }
 close() { red close "$1" "#5" scripts/x/test-a.sh "$2" "add the row" open "not in the list, did not run, no one looks"; }
 
 fresh
@@ -105,13 +107,13 @@ listed ci_yml 1
 red look
 yes "the first look only remembers what is there" '[ "$rc" = 0 ] && [ "$(sends)" = 0 ] && [ "$(state ".seen | length")" = 1 ]'
 red look
-yes "a pass with nothing new makes eight reads and sends nothing" '[ "$rc" = 0 ] && [ "$(sends)" = 0 ] && [ "$(wc -l < "$W/gh/calls" | tr -d " ")" = 8 ]'
+yes "a pass with nothing new makes nine reads and sends nothing" '[ "$rc" = 0 ] && [ "$(sends)" = 0 ] && [ "$(wc -l < "$W/gh/calls" | tr -d " ")" = 9 ]'
 run 2 lint
 listed ci_yml 1 2
 red look
 yes "a new red run is one message to the chief" '[ "$rc" = 0 ] && [ "$(sends)" = 1 ] && says "chief-1 - | red main e1: main is red since run 2 at 111111111. Failing: lint."'
 red look
-yes "the next pass is eight reads and no message" '[ "$(sends)" = 0 ] && [ "$(wc -l < "$W/gh/calls" | tr -d " ")" = 8 ]'
+yes "the next pass is nine reads and no message" '[ "$(sends)" = 0 ] && [ "$(wc -l < "$W/gh/calls" | tr -d " ")" = 9 ]'
 run 3 lint
 listed ci_yml 1 2 3
 red look
@@ -136,7 +138,7 @@ yes "and not again" '[ "$(sends)" = 0 ]'
 printf '{"repository":{"full_name":"o/r"}}\n' > "$W/gh/actions_runs_7"
 printf '{"workflow_runs":[{"id":7,"run_attempt":1,"event":"push","conclusion":"success"},{"id":8,"run_attempt":1,"event":"pull_request","conclusion":"failure"}]}\n' > "$W/gh/actions_workflows_ci_yml_runs_branch_main_status_completed_per_page_50"
 red look
-yes "a green run and a pull request's run are not looked at" '[ "$rc" = 0 ] && [ "$(wc -l < "$W/gh/calls" | tr -d " ")" = 8 ]'
+yes "a green run and a pull request's run are not looked at" '[ "$rc" = 0 ] && [ "$(wc -l < "$W/gh/calls" | tr -d " ")" = 9 ]'
 run 9 late
 listed ci_yml 9
 mv "$W/gh/actions_runs_9_attempts_1_jobs_per_page_30" "$W/jobs"
@@ -378,6 +380,7 @@ yes "a file kept from before goes on and remembers the issues in silence" '[ "$r
 
 echo "# package updates from the robot"
 fresh
+echo updates-1 > "$W/cp/updates-thread"
 pulls "$(pull 21 "chore(deps): Bump a from 1 to 2")" "$(pull 22 "chore(deps): Bump b from 1 to 2")" "$(pull 23 "a person" ann)"
 checks 21 lint=success tests=skipped codeowner-review-gate=failure
 checks 22 lint=failure tests=running
@@ -385,25 +388,40 @@ red look
 yes "while one change is still being checked, nothing is sent" '[ "$rc" = 0 ] && [ "$(sends)" = 0 ]'
 checks 22 lint=failure tests=success
 red look
-yes "then the chief gets one list with what is green, and what is red and why" '[ "$rc" = 0 ] && [ "$(sends)" = 1 ] && says "- #21 chore(deps): Bump a from 1 to 2, green" && says "- #22 chore(deps): Bump b from 1 to 2, red: lint" && ! says "#23"'
+yes "then the chief gets one list with what is green, and what is red and why" '[ "$rc" = 0 ] && [ "$(sends)" = 1 ] && [ "$(faults)" = 1 ] && says "- #21 chore(deps): Bump a from 1 to 2, green" && says "- #22 chore(deps): Bump b from 1 to 2, red: lint" && ! says "#23"'
 red look
-yes "and no second one" '[ "$rc" = 0 ] && [ "$(sends)" = 0 ]'
+yes "and no second one" '[ "$rc" = 0 ] && [ -z "$sent" ]'
 pulls "$(pull 21 "chore(deps): Bump a from 1 to 2")"
 red look
-yes "a change that is gone gives no list" '[ "$rc" = 0 ] && [ "$(sends)" = 0 ]'
+yes "a change that is gone gives no list" '[ "$rc" = 0 ] && [ -z "$sent" ]'
 pulls "$(pull 21 "chore(deps): Bump a from 1 to 2")" "$(pull 22 "chore(deps): Bump b from 1 to 2")"
 checks 22 a-check-with-a-rather-long-name-{11..22}=failure
 red look
-yes "a long list of red checks says how many are left out" '[ "$(sends)" = 1 ] && says "long-name-20 and 2 more"'
+yes "a new red change goes to the builder of the updates alone; a long list of red checks says how many are left out" '[ "$(sends)" = 0 ] && [ "$(faults)" = 1 ] && says "long-name-20 and 2 more"'
 checks 22 lint=success
 red look
-yes "a red change that turns green gives the whole list again" '[ "$(sends)" = 1 ] && says "#21" && says "#22 chore(deps): Bump b from 1 to 2, green"'
+yes "a red change that turns green gives the chief the whole list again, and the builder nothing" '[ "$(sends)" = 1 ] && [ "$(faults)" = 0 ] && says "#21" && says "#22 chore(deps): Bump b from 1 to 2, green"'
 npm="npm_and_yarn in /a, /b/c, /d - Update"
 dynamic "$(robot_run 31 failure "$npm #1")" "$(robot_run 30 success "$npm #0")" "$(robot_run 29 failure "pip in /x for y, z - Update #7")" "$(robot_run 32 success "pip in /x for y, z - Update #8")" "$(robot_run 28 failure "docker in /old - Update #3" 9)"
 red look
-yes "a run of the robot that failed is told, one that went well since or is old is not" '[ "$(sends)" = 1 ] && says "- Dependabot could not look for npm_and_yarn in /a: run 31" && ! says "pip in" && ! says docker'
+yes "a run of the robot that failed is told to the builder, one that went well since or is old is not" '[ "$(sends)" = 0 ] && [ "$(faults)" = 1 ] && says "- Dependabot could not look for npm_and_yarn in /a: run 31" && ! says "pip in" && ! says docker'
 red look
-yes "and is told once" '[ "$rc" = 0 ] && [ "$(sends)" = 0 ]'
+yes "and is told once" '[ "$rc" = 0 ] && [ -z "$sent" ]'
+jq -c '.robots = .robots[:2]' "$W/cp/red-main.json" > "$W/less" && cat "$W/less" > "$W/cp/red-main.json"
+dynamic "$(robot_run 31 failure "$npm #1" 2)" "$(robot_run 33 success "npm_and_yarn in /b/c, /d - Update #9")"
+red look
+yes "a failed run is no news once its ecosystem was looked through again under another first folder" '[ "$rc" = 0 ] && [ -z "$sent" ]'
+dynamic "$(robot_run 34 failure "npm_and_yarn in /b/c for left-pad - Update #4" 2)" "$(robot_run 33 success "npm_and_yarn in /b/c, /d - Update #9")"
+red look
+yes "a failed security run of a folder that is still named is told" '[ "$(faults)" = 1 ] && says "npm_and_yarn in /b/c for left-pad: run 34"'
+dynamic "$(robot_run 35 failure "bun in /gone - Update #4")" "$(robot_run 36 failure "github_actions in /. - Update #4")"
+red look
+yes "a failed run of a folder Dependabot no longer looks after is not told, one of the top folder is" '[ "$(faults)" = 1 ] && says "github_actions in /.: run 36" && ! says /gone'
+dynamic "$(robot_run 37 failure "npm_and_yarn in /b/c for left-pad - Update #5" 2)"
+rm "$W/cp/updates-thread"
+red look
+yes "a failed security run stays one, and without a builder on record it goes to the chief" '[ "$(sends)" = 1 ] && says "chief-1 - | package updates from Dependabot that need a repair" && says "npm_and_yarn in /b/c for left-pad: run 37"'
+echo updates-1 > "$W/cp/updates-thread"
 mv "$PULLS" "$W/pulls"
 issues "$(issue 41 "beside it")"
 red look
@@ -422,7 +440,7 @@ yes "a failed read of the alerts is an error and forgets nothing" '[ "$rc" = 1 ]
 echo "# old chief-kit/red-main.sh forwards to scripts/handover/red-main.sh"
 fresh
 SCRIPT="$HERE/red-main.sh" red look
-yes "old chief-kit/red-main.sh runs look through the forwarder" '[ "$rc" = 0 ] && [ "$(wc -l < "$W/gh/calls" | tr -d " ")" = 8 ]'
+yes "old chief-kit/red-main.sh runs look through the forwarder" '[ "$rc" = 0 ] && [ "$(wc -l < "$W/gh/calls" | tr -d " ")" = 9 ]'
 mkdir -p "$W/fwd/chief-kit"
 cp "$HERE/red-main.sh" "$W/fwd/chief-kit/red-main.sh"
 printf '%s\n' 'printf "here=%s|forwarded:%s" "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)" "$#"; printf "|%s" "$@"; exit 7' > "$W/fwd/red-main.sh"
