@@ -19,6 +19,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 WRITER = os.path.join(ROOT, "scripts", "hooks", "end-session-wiki.sh")
 NOTE_LIB = os.path.join(ROOT, "scripts", "lib", "session-note.sh")
 T3 = os.getenv("T3_SEND_BIN") or "t3"
+SWITCH = "CLAUDE_END_SESSION_WIKI"
 CLOSED = "No running T3 Code server"
 UNKNOWN = "No T3 Code project matches"
 ENDED = {"idle", "completed", "interrupted", "failed", "cancelled", "rolled_back"}
@@ -34,17 +35,17 @@ def t3(*args):
     return json.loads(run.stdout)
 
 
-def vault_of(project):
-    """The vault the project's sessions write to, as Claude Code would hand it to the hook; None without one."""
+def setting_of(project, key):
+    """The value Claude Code would hand to the hook from the env block of its settings; None without one."""
     for name in (os.path.join(project, ".claude", "settings.local.json"), os.path.join(project, ".claude", "settings.json"),
                  os.path.expanduser("~/.claude/settings.json")):
         try:
             with open(name, encoding="utf-8-sig") as file:
-                vault = json.load(file).get("env", {}).get("LUNA_VAULT_PATH")
+                value = json.load(file).get("env", {}).get(key)
         except (OSError, ValueError, AttributeError):
             continue
-        if vault:
-            return vault
+        if value:
+            return value
     return None
 
 
@@ -75,6 +76,9 @@ def write_note(project, vault, thread, folder):
             lines.append({"message": {"role": message["role"], "content": [{"type": "text", "text": message["text"]}]}})
     lines.append({"type": "t3_thread", "timestamp": about["updatedAt"]})
     given = ["env", "-u", "CLAUDE_CODE_ENTRYPOINT", f"CLAUDE_PROJECT_DIR={project}", f"LUNA_VAULT_PATH={vault}"]
+    switch = setting_of(project, SWITCH)
+    if switch:
+        given.append(f"{SWITCH}={switch}")
     with tempfile.NamedTemporaryFile("w", encoding="utf-8", prefix="t3-session-notes.", suffix=".jsonl") as file:
         file.writelines(json.dumps(line) + "\n" for line in lines)
         file.flush()
@@ -86,7 +90,7 @@ def write_note(project, vault, thread, folder):
 
 def one_project(project, state, since, before, problems):
     """Writes what is due. True when this project's threads are read here, so the agents' own hooks leave them."""
-    vault = vault_of(project)
+    vault = setting_of(project, "LUNA_VAULT_PATH")
     if not vault or not os.path.isdir(project) or private(project):
         return False
     rows = t3("list", "--project", project)

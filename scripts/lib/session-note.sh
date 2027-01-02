@@ -43,13 +43,21 @@ without_cut_keys() {
         | (.out + [.text + [.last] | part($opened; false)]) | join("")' --arg gone "(removed by the secret scan)"
 }
 
-_scan_report() {
+_scan_report() (
     if gitleaks stdin --help >/dev/null 2>&1 </dev/null; then
         gitleaks stdin --no-banner --log-level fatal "$@" --report-format json --report-path -
-    else
-        gitleaks detect --pipe --no-banner --log-level fatal "$@" --report-format json --report-path /dev/stdout
+        exit
     fi
-}
+    # shellcheck source=scripts/lib/prim.sh
+    . "$(dirname "${BASH_SOURCE[0]}")/prim.sh" && dir="$(tmpdir)" || exit 3
+    trap 'rm -rf "$dir"' EXIT
+    trap 'exit 3' HUP INT TERM
+    cat > "$dir/note" || exit 3
+    gitleaks detect --no-git --source "$dir/note" --no-banner --log-level fatal "$@" --report-format json --report-path "$dir/report"
+    rc=$?
+    [ ! -s "$dir/report" ] || cat "$dir/report" || exit 3
+    exit "$rc"
+)
 
 without_secrets() {
     local dir="$1" text found next _

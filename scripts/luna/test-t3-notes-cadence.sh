@@ -112,6 +112,14 @@ STARTED="$(ago 300)" UPDATED="$(ago 200)" thread game t-long run-1 completed cod
 run; [ -z "$(note_with "Ten seconds of work.")" ] && [ -n "$(note_with "A hundred seconds of work.")" ] \
     && grep -q '^duration_minutes: 2$' "$(note_with "A hundred seconds of work.")"; check "d: the length of a session ends with its last turn, not when the job runs"
 
+cp "$TMP/game/.claude/settings.local.json" "$TMP/given.json"
+jq '.env.CLAUDE_END_SESSION_WIKI = "0"' "$TMP/given.json" > "$TMP/game/.claude/settings.local.json"
+thread game t-off run-1 completed codex "Notes are switched off in this project."
+run; [ "$RC" -eq 0 ] && [ -z "$(note_with "Notes are switched off in this project.")" ]; check "d: no note when the project's settings switch notes off"
+cp "$TMP/given.json" "$TMP/game/.claude/settings.local.json"
+CLAUDE_END_SESSION_WIKI=opt-in bash "$SUT" arm --force >/dev/null && grep -q '^export CLAUDE_END_SESSION_WIKI=opt-in$' "$HOME/.claude/t3-notes-cadence/t3-notes-cadence.sh"; check "d: the job keeps the switch of the shell it was armed in"
+bash "$SUT" arm --force >/dev/null
+
 mkdir -p "$TMP/noscan" && printf '#!/bin/sh\ncat >/dev/null\nexit 3\n' > "$TMP/noscan/gitleaks" && chmod +x "$TMP/noscan/gitleaks"
 thread game t-codex run-2 completed codex "Written after the scan works."
 PATH="$TMP/noscan:$PATH" run

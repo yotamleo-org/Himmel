@@ -47,7 +47,7 @@ Show me what it leaves. Move it to ~/himmel-leftovers only after I agree, and de
 
 2. Ask me about my projects. Each is a git repository with at least one commit.
 a) Which projects get Himmel?
-b) Only if I have Claude Code, for each one: should a short note of every Claude Code session of a minute or more go into a notes vault (an Obsidian folder)? Which folder, or none? Two projects can have two vaults. Do not guess one.
+b) For each one: should a short note of every session of a minute or more, with any agent in T3 Code, go into a notes vault (an Obsidian folder)? Which folder, or none? Two projects can have two vaults. Do not guess one.
 c) Only if I named a vault in b), once: do I want a local search for words in my notes? It downloads about 3 GB and keeps a small server running on this computer. If I say yes, add --with-search to the install command in step 5, and after the install run ~/.local/bin/qmd collection add <the vault> --name <name> once for each vault, each with its own name. New notes appear after ~/.local/bin/qmd update.
 d) Once, for all projects: do I want the cross-family code review? Tell me this first, in these words: "Before a merge, a model from a different family than the author reviews the diff, for example Codex reviews what Claude wrote. Models of one family tend to miss the same bugs. It runs once per change; after that only the fixes are reviewed again. If you have only one family, or the other one has used up its allowance, a model of the same family reviews instead." If I have no preference, leave it on.
 Show me the answers as a table and let me confirm them.
@@ -72,6 +72,8 @@ Only if I said no to the code review in d):
     bash ~/himmel/scripts/handover/code-review.sh set review off
 Only if this project has a vault:
     bash ~/himmel/scripts/lib/wire-luna-vault.sh "$PWD/.claude/settings.local.json" <your-vault>
+    bash ~/himmel/scripts/luna/t3-notes-cadence.sh arm --force
+The second line adds a job to my crontab that writes the notes of T3 Code sessions every five minutes, for all projects with a vault. If there is no crontab command, leave that line out and tell me.
 Commit it. Use the real name of the main branch, and look at the file list first: nothing private in it.
     git switch -c chore/install-himmel
     git add -A
@@ -86,7 +88,7 @@ Then tell me how to see it work. With Claude Code: I start it in a project and a
 End with a short table: project, vault or none, committed or waiting for my merge, anything red.
 ```
 
-Session notes come from Claude Code only, and a project without a vault writes none. Nothing in the prompt sets a vault for the whole
+Session notes come from every agent in T3 Code, outside of it from Claude Code only, and a project without a vault writes none. Nothing in the prompt sets a vault for the whole
 computer.
 
 ## Before you start
@@ -313,14 +315,18 @@ The other choices are in [Lead and worker](../guide/lead-and-worker.md#cross-fam
 
 ## A notes vault for this project (optional)
 
-With a vault, each Claude session in the project leaves a short note in it when it ends. Run this
-from the project, with the full path of the vault:
+With a vault, each session in the project leaves a short note in it: in T3 Code with every agent, outside of it
+with Claude Code. Run this from the project, with the full path of the vault:
 
 ```bash
 bash ~/himmel/scripts/lib/wire-luna-vault.sh "$PWD/.claude/settings.local.json" <your-vault>
+bash ~/himmel/scripts/luna/t3-notes-cadence.sh arm --force
 ```
 
-It writes two entries into `settings.local.json` in the project's `.claude/` folder, which stays out
+The second line switches on the job that writes the notes of T3 Code sessions, once for all projects
+([more](../luna/end-session-wiki.md#sessions-in-t3-code)).
+
+The first line writes two entries into `settings.local.json` in the project's `.claude/` folder, which stays out
 of your commits. A worktree made with `scripts/worktree.sh` gets both. Every project can have a vault
 of its own; a project without these entries writes no notes. The other ways to choose a vault are in
 [End-session notes](../luna/end-session-wiki.md#choosing-the-target-vault).
