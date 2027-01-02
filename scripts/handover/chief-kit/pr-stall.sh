@@ -128,7 +128,6 @@ for n in $numbers; do
     unread=false
     # swallow-ok: a row jq cannot read skips the re-read; the classify step below fails closed
     if [ "$(printf '%s' "$pr" | jq '.mergeable == "UNKNOWN" or (.statusCheckRollup // [] | length) >= 100' 2>/dev/null)" = true ]; then
-        # swallow-ok: stderr only; a failed read makes this PR unknown
         if full="$(gh pr view "$n" -R "$repo" --json "$fields" 2>/dev/null)"; then  # gh-main-ok: permission-dependent answer
             pr="$full"
         else
@@ -141,7 +140,6 @@ for n in $numbers; do
     # swallow-ok: a rollup jq cannot read skips the look-up; the classify step below fails closed
     hidden="$(printf '%s' "$pr" | jq -c "$JQ_CHECKS$JQ_HIDDEN_RUNS" 2>/dev/null)" || hidden="[]"
     if [ "$hidden" != "[]" ]; then
-        # swallow-ok: stderr only; a failed read, or a run it leaves out, makes this PR unknown
         workflows="$(GH_READ_NO_MAIN_FALLBACK=1 "$GH_READ_BIN" run list -R "$repo" --commit "$head" --limit 1000 --json databaseId,workflowDatabaseId 2>/dev/null \
             | jq -ce --argjson hidden "$hidden" 'map({key: (.databaseId | tostring), value: .workflowDatabaseId}) | from_entries
                 | if all($hidden[] as $r | .[$r]; . != null) then . else empty end' 2>/dev/null)" || { workflows=null; unread=true; }

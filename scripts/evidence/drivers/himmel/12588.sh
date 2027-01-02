@@ -34,7 +34,7 @@ if grep -nE 'until your named chief sends|answer inside (your|its|the sealed) br
 grep -qE 'MERGED. ends the' docs/handover/worker-preface-openrouter.md || fail "the OpenRouter page does not say that a merge ends the wait"
 echo "pages: only a narrowing or a halt read in a file counts"
 
-listed="$(grep -lE 'claudex-inbox-(hook|sessionstart)|lib/claudex-inbox|cadence:claudex-inbox' scripts/guardrails/guards.json scripts/testing/unwired-hooks-allowlist.txt scripts/lint/swallowed-errors-baseline.txt scripts/telegram/message-classes.json scripts/ci/tree-invariant-suites.txt scripts/qa/model-registry.json core/internal/dispatch/look.go docs/internals/telegram-bridge.md)"
+listed="$(grep -lE 'claudex-inbox-(hook|sessionstart)|lib/claudex-inbox|cadence:claudex-inbox' scripts/guardrails/guards.json scripts/testing/unwired-hooks-allowlist.txt scripts/telegram/message-classes.json scripts/ci/tree-invariant-suites.txt scripts/qa/model-registry.json core/internal/dispatch/look.go docs/internals/telegram-bridge.md)"
 case $? in
     0) printf '%s\n' "$listed"; fail "a list still names a removed inbox reader" ;;
     1) ;;

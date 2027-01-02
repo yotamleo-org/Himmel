@@ -86,19 +86,19 @@ bind_helper() {
     case "$who" in *.lock) deny "the helper id $who ends in .lock, which names a lock and not a helper" ;; esac
     dir="$specs/ledgers/spec-rounds/.helper-keys"
     bind="$dir/$who"
-    mkdir -p "$dir" 2>/dev/null  # swallow-ok: a dir that was not made leaves no binding to read, which is denied below
+    mkdir -p "$dir" 2>/dev/null
     if [ -L "$dir" ] || [ -L "$bind" ]; then
         deny "$bind is reached through a symlink"
     fi
     if [ -e "$bind" ] && [ ! -f "$bind" ]; then
         deny "$bind is not a regular file"
     fi
-    (set -C; printf '%s\n' "$key" > "$bind") 2>/dev/null  # swallow-ok: an existing binding refuses the create and is read next
+    (set -C; printf '%s\n' "$key" > "$bind") 2>/dev/null
     IFS= read -r held 2>/dev/null < "$bind" || deny "$bind cannot be read, so this helper's ticket is unknown"
     [ "$held" != "$key" ] || return 0
     lock="$bind.lock"
     # prim-ok: a try-lock that denies at once, so no wait or stale reclaim
-    mkdir "$lock" 2>/dev/null || deny "$bind.lock exists: another write by this helper is rebinding it; retry the write, and if none is running, remove that directory"  # swallow-ok: a failed lock is denied on this line
+    mkdir "$lock" 2>/dev/null || deny "$bind.lock exists: another write by this helper is rebinding it; retry the write, and if none is running, remove that directory"
     trap 'rmdir "$lock"' EXIT
     IFS= read -r held 2>/dev/null < "$bind" || deny "$bind cannot be read, so this helper's ticket is unknown"
     [ "$held" != "$key" ] || return 0
@@ -106,7 +106,7 @@ bind_helper() {
     [ ! -f "$specs/ledgers/spec-rounds/$held/closure-scope.json" ] \
         || deny "helper $who is bound to $held, whose closure scope is live; it cannot write $key's files. Report the refused write so a fresh closure helper takes $key"
     rm -f "$bind"
-    (set -C; printf '%s\n' "$key" > "$bind") 2>/dev/null  # swallow-ok: a lost create is caught by the read back
+    (set -C; printf '%s\n' "$key" > "$bind") 2>/dev/null
     IFS= read -r held 2>/dev/null < "$bind" || held=""
     [ "$held" = "$key" ] || deny "$bind could not be rebound to $key"
 }
@@ -130,7 +130,7 @@ closure_scope() {
     fi
     listed=$(jq -r --arg k "$key" --arg f "$field" --arg p "$path" '
         if type == "object" and .key == $k and (.[$f] | type) == "array"
-        then (any(.[$f][]; . == $p) | tostring) else "invalid" end' "$record" 2>/dev/null) || listed=invalid  # swallow-ok: an unread record is denied below
+        then (any(.[$f][]; . == $p) | tostring) else "invalid" end' "$record" 2>/dev/null) || listed=invalid
     case "$listed" in
         true) ;;
         false) deny "$path is not listed under $field in $record" ;;
@@ -168,7 +168,7 @@ tmplib=${BASH_SOURCE[0]%/*}/../lib/himmel-tmp.sh
 if ! { [ -r "$tmplib" ] && . "$tmplib"; } 2>/dev/null; then
     deny "scripts/lib/himmel-tmp.sh is unreadable, so the judge scratch root cannot be named"
 fi
-root=$(himmel_judge_scratch_root "$uid") || root=""  # swallow-ok: no disk root leaves only the old root accepted below
+root=$(himmel_judge_scratch_root "$uid") || root=""
 legacy=$(himmel_judge_scratch_legacy_root "$uid") || deny "the hook cannot name the judge scratch root"
 rel=""
 for cand in ${root:+"$root"} "$legacy"; do

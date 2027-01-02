@@ -12,7 +12,7 @@ kit=scripts/handover/chief-kit
 for p in "$kit/worker-pretrust.sh" "$kit/test-worker-pretrust.sh"; do
     [ ! -e "$p" ] || { echo "${p##*/} is still present"; fail "the second writer is still there"; }
 done
-hits="$(grep -nE '(worker|leg)-pretrust' scripts/ci/ci-trust-paths.txt scripts/ci/suite-tiers.tsv scripts/ci/suite-durations.tsv scripts/lint/shell-lint-baseline.tsv scripts/lint/swallowed-errors-baseline.txt)"
+hits="$(grep -nE '(worker|leg)-pretrust' scripts/ci/ci-trust-paths.txt scripts/ci/suite-tiers.tsv scripts/ci/suite-durations.tsv scripts/lint/shell-lint-baseline.tsv)"
 case $? in
     0) printf '%s\n' "$hits" | cut -c1-160; fail "a list still names the removed program" ;;
     1) ;;
