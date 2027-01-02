@@ -2,7 +2,7 @@
 # evidence: A new worktree is still made when another one's record is only half written at that moment: the creator waits for the creation lock instead of being refused. Still held: after the repository's setup script has run, a new worktree gets a record of who made it, the list shows that owner, and a worktree is still made when the record script is gone.
 # verify: fix
 # not-shown: the same wait before the listing of --resume (its suite row covers it), --room, git fetch, a plain git worktree add beside a creator, live T3 and macOS, package installs and unrelated integrations. The made-up repository runs full setup with stand-ins, then plain git worktree add (https://git-scm.com/docs/git-worktree).
-# mutate: scripts/_new-worktree.sh:198
+# mutate: scripts/_new-worktree.sh::lock_for_one_read() {::+9
 set -uo pipefail
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
