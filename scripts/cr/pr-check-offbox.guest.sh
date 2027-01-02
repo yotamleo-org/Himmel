@@ -100,7 +100,7 @@ before=$(tree_on_disk before) || die "cannot hash the checkout before the suites
 if [ "$mode" = setup ]; then
     install -m 755 "$root/dl/jq" "$run/bin/jq" && tar -xzf "$root/dl/gitleaks" --no-same-owner -C "$run/bin" gitleaks && ln -s "$(command -v python3)" "$run/bin/python" || die "cannot unpack the tools"
     env="$run/bin/pre-commit-env"
-    cat >"$run/bin/pre-commit-python" <<'LAUNCH' &&
+    cat <<'LAUNCH' >"$run/bin/pre-commit-python" &&
 #!/bin/sh
 exec "${0%/*}/pre-commit-env/bin/python" -I -B "$@"
 LAUNCH
