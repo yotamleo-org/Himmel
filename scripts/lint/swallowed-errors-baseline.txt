@@ -95,7 +95,6 @@ scripts/handover/cut-tag.sh	cmdsub-devnull	3
 scripts/handover/flush.sh	cmdsub-devnull	3
 scripts/handover/flush.sh	true-after-read	1
 scripts/handover/hop.sh	cmdsub-devnull	2
-scripts/handover/inbox-send.sh	cmdsub-devnull	3
 scripts/handover/install-cr-gate.sh	cmdsub-devnull	10
 scripts/handover/install-cr-gate.sh	true-after-read	3
 scripts/handover/known-findings.sh	cmdsub-devnull	3

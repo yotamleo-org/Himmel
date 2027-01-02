@@ -10,12 +10,10 @@
 # chief state — the inbox dir, every worker handover doc, the chief rundir
 # under /run/user or $TMPDIR — and denies the Bash shapes that would defeat
 # Guard B (env-prefix override of the identity/marker vars this worker's own
-# session-name resolution and inbox-send.sh's relay check read) and Guard C
-# (inbox-send.sh --token, reserved for the chief).
+# session-name resolution reads).
 #
 # Platform guard: any POSIX bash 3.2+. The chief relay lane
-# (headed-arm-worker.sh --relay, scripts/handover/chief-kit/) is Linux-only,
-# same as inbox-send.sh's own platform guard.
+# (headed-arm-worker.sh --relay, scripts/handover/chief-kit/) is Linux-only.
 #
 # TRIP CONDITION: HIMMEL_CONSOLE_RELAY=1 in this process's environment AND
 # one of:
@@ -35,7 +33,7 @@
 #     HIMMEL_CONSOLE_LEG, SESSION_NAME_CMDLINE_FILE, CLAUDE_PID or
 #     CHIEF_SESSION_NAME; or a variable name, command word, sh/bash -c string or env -S body is built
 #     at run time (unset, read, printf -v, declare/export/env operands, ${!...}, eval, source, wait -p,
-#     coproc, arithmetic), or env -i/-u or exec -c drops the environment; or contains "inbox-send" AND "--token"; or contains a
+#     coproc, arithmetic), or env -i/-u or exec -c drops the environment; or contains a
 #     write-shaped verb (">", or the command WORD "tee", "cp", "cpio", "mv",
 #     "rm", "rmdir", "rsync", "dd", "ddrescue", "truncate", "sed", "install",
 #     "chmod", "chown" —
@@ -680,14 +678,6 @@ case "$tool" in
                 *"$needle"*) deny "env-override" "$needle" ;;
             esac
         done
-
-        case "$words" in
-            *inbox-send*)
-                case "$words" in
-                    *--token*) deny "inbox-send-token" "$cmd" ;;
-                esac
-                ;;
-        esac
 
         write_verb_re='(^|[^[:alnum:]_])(tee|cp|cpio|mv|rm|rmdir|rsync|dd|ddrescue|truncate|sed|install|chmod|chown)([^[:alnum:]_]|$)'
         write_shaped=0

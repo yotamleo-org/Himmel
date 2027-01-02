@@ -39,7 +39,7 @@
 #     ${HOME}/ expand to $HOME.
 # TRIP CONDITION, mode 2 (HIMMEL_RELEASE_MANAGER=1, on top of mode 1):
 #   Bash — the text names HIMMEL_RELEASE_MANAGER, worker-pr-open, merge-on-green,
-#     chief-kit/go.sh, inbox-send or worker-jira-status; a mutating git verb; a
+#     chief-kit/go.sh or worker-jira-status; a mutating git verb; a
 #     gh write verb or a gh api method/body flag (the judge guard's set); or a
 #     Jira CLI invocation (a word that is `jira`, ends in /jira, or names
 #     scripts/jira/) outside the allowlist:
@@ -347,7 +347,7 @@ sg_jira_ok() {
     esac
 }
 
-MODE2_TEXT_DENY="worker-pr-open:pr-open merge-on-green:merge chief-kit/go.sh:go inbox-send:inbox-send worker-jira-status:jira-write"
+MODE2_TEXT_DENY="worker-pr-open:pr-open merge-on-green:merge chief-kit/go.sh:go worker-jira-status:jira-write"
 MODE3_TEXT_DENY="HIMMEL_SIGNER:marker-override headed-arm:headed-arm chief.sh:chief-only owe.sh:chief-only fleet-manifest.sh:chief-only merge-fork-pr:merge holds.py:chief-only stop-worker-processes:chief-only chief-route.ts:chief-only go-batch:go auto-go:go write-verdict:chief-only"
 
 case "$tool" in
