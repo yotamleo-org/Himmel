@@ -25,7 +25,6 @@ commit-slot.sh|sourced by the git pre-commit hook after install-commit-slots.sh 
 install-commit-slots.sh|installer invoked from setup.sh, not a hook
 #
 # Shipped unwired on purpose, activation is an operator step:
-block-pr-check-args.sh|UserPromptExpansion fence shipped unwired, see docs/internals/enforcement.md
 check-single-writer-push-floor.sh|pre-push floor run by the shim install-single-writer-floor.sh writes into .single-writer repos, not a registered hook
 install-single-writer-floor.sh|operator-run installer for .single-writer repos, not a hook
 guard-worker-cache-ttl.sh|Stop hook wired by headed-arm-worker.sh into the native worker profile, not a project hook
