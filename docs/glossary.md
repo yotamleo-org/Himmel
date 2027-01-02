@@ -136,7 +136,7 @@ Names that stay as they are, and why. A rename slice and the old-term lint skip 
 | Name | Why it stays |
 |---|---|
 | The `HIMMEL_CONSOLE_*` prefix (OD-1) | Identity markers set only by launchers and typed by no operator. Renaming them touches the strip, deny and needle sites and the guards that read them, which is one high-risk slice (V5-ID), held unless the operator overrules. |
-| **`HIMMEL_WORKER`** | The dispatched-lane security marker (hook integrity, the worker write fence). A worker does not carry it, so a worker name must never start with `HIMMEL_WORKER_` unless `SESSION_` follows. |
+| **`HIMMEL_WORKER`** | The dispatched-lane security marker (hook integrity, the station load guard). A worker does not carry it, so a worker name must never start with `HIMMEL_WORKER_` unless `SESSION_` follows. |
 | The `<git-dir>/cr-pending/` dir (OD-3) | An on-disk name nobody types, with readers in three languages; one missed reader fails open on `gh pr create`. |
 | The `RETASK` block keyword | Code parses it. Prose says "revision". |
 | The `worker-burn:` PR-body line, `SWEEP` ledger rows, tick `tails=` and `parked=` | Data contracts. |

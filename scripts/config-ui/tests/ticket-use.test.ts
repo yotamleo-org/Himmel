@@ -1,11 +1,11 @@
 // Promise: every ticket shows what its agents have used so far, the same for every provider, and the tickets plus "no ticket" add up to the day's total.
 import { afterEach, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Database } from "bun:sqlite";
 import { buildT3Section, readT3Turns } from "../cost";
-import { NO_TICKET, collectTicketUse, readTicketUse, ticketNamer } from "../ticket-use";
+import { NO_TICKET, collectTicketUse, readTicketUse, ticketNamer, useFile } from "../ticket-use";
 
 const cleanups: (() => void)[] = [];
 afterEach(() => { while (cleanups.length) cleanups.pop()!(); });
@@ -64,7 +64,7 @@ test("a turn without a price or without reported use is counted as that, never a
   add({ id: "1", thread: "t", driver: "acpRegistry", model: "model-nobody-knows", at: at("08:00"), tokens: 1000 });
   add({ id: "2", thread: "t", driver: "acpRegistry", at: at("08:10") });
   collectTicketUse(env, Infinity, NOW);
-  expect(readTicketUse(env)!.tickets.get("ACME-5")).toEqual({ usd: 0, tokens: 1000, unpriced: 1, silent: 1, hours: 0 });
+  expect(readTicketUse(env)!.tickets.get("ACME-5")).toEqual({ usd: 0, tokens: 1000, unpriced: 1, silent: 1, hours: 0, reached: null });
 });
 
 test("a further run adds nothing twice, and a turn that is written late still counts", () => {
@@ -83,6 +83,27 @@ test("a further run adds nothing twice, and a turn that is written late still co
   expect(sum().tokens).toBe(3000);
 });
 
+test("the moment of a ticket's first dollar is kept, and a store from before that is filled anew", () => {
+  const { add, env } = station({ t: "ACME-5" });
+  for (const [i, tokens] of [300_000, 300_000, 900_000].entries()) add({ id: `${i}`, thread: "t", driver: "codex", model: "gpt-6.2-sol", at: at(`0${i + 1}:00`), tokens });
+  collectTicketUse(env, Infinity, NOW);
+  expect(readTicketUse(env)!.tickets.get("ACME-5")!.reached).toBe(at("02:00"));
+  const store = JSON.parse(readFileSync(useFile(env), "utf8"));
+  delete store.closed.reached;
+  writeFileSync(useFile(env), JSON.stringify(store));
+  collectTicketUse(env, Infinity, NOW);
+  expect(readTicketUse(env)!.tickets.get("ACME-5")).toMatchObject({ tokens: 1_500_000, reached: at("02:00") });
+});
+
+test("tickets that count as one piece add up their dollars, their hours without overlap, and keep the earliest first dollar", () => {
+  const { add, env } = station({ a: "ACME-1", b: "ACME-2" });
+  for (const [id, thread, time] of [["1", "a", "02:00"], ["2", "b", "01:00"], ["3", "b", "02:00"]]) add({ id, thread, driver: "codex", model: "gpt-6.2-sol", at: at(time), tokens: 600_000, acts: [run("ls")] });
+  collectTicketUse(env, Infinity, NOW);
+  const { tickets } = readTicketUse(env, () => "ACME-1")!;
+  expect([...tickets.keys()]).toEqual(["ACME-1"]);
+  expect(tickets.get("ACME-1")).toMatchObject({ tokens: 1_800_000, hours: 2 / 12, reached: at("01:00") });
+});
+
 test("a first fill that runs out of time goes on where it stopped", () => {
   const { add, env } = station({ t: "ACME-5" });
   for (let i = 1; i <= 3; i++) add({ id: `${i}`, thread: "t", driver: "codex", model: "gpt-6.2-sol", at: at(`0${i}:00`), tokens: 1000 });
@@ -96,6 +117,9 @@ test("only known projects are tickets, and a message that names several says not
   expect(name("sha SHA-256 and UTF-8", false)).toBeNull();
   expect(name("ACME-1, then ACME-2", false)).toBe("ACME-2");
   expect(name("ACME-1, then ACME-2", true)).toBeNull();
+  expect(name("read /work/ACME-1/a and /work/ACME-2/b", true)).toBeNull();
+  expect(name("read /work/ACME-1/a, it came from ACME-2", true)).toBe("ACME-1");
+  expect(name("diff /work/ACME-1/a /work/ACME-2/b", false)).toBe("ACME-2");
   expect(ticketNamer([])("ACME-1", false)).toBeNull();
 });
 
