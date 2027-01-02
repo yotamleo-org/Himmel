@@ -32,10 +32,14 @@ Usage:
         Clips last tried more than ARTICLE_RETRY_MAX_AGE_DAYS ago run first
         (oldest first), then never-tried clips, then the rest oldest first
         (harvest_defer_last), so the budget rotates and no clip starves. HARVEST_SCRAPE_DENY=all turns the fetch off.
+        At the end a small Claude model (tools/lib/page_look.py) looks at every
+        page that is new in this run, and again at the pages marked
+        `harvest_look: not-looked-at`, for hidden orders to an AI. It only adds
+        the injection-suspect flag. HARVEST_PAGE_LOOK=off turns it off.
     python harvest-clip-body-batch.py <vault-path> --firecrawl-thin [--firecrawl-budget N] [--dry-run]
         Opt-in escalation: the same, plus the paid firecrawl rung after the
         free ones, via firecrawl's /v2/scrape API. Needs FIRECRAWL_API_KEY (and
-        optionally FIRECRAWL_BASE_URL for self-hosted). Credit-conscious:
+        optionally egress.firecrawl_base_url or FIRECRAWL_BASE_URL for self-hosted). Credit-conscious:
         skips X/github/youtube (owned by cheaper paths) and caps scrape
         calls at --firecrawl-budget (default 20) per run. Default runs
         never touch firecrawl.
@@ -68,6 +72,7 @@ import stat
 import sys
 import tempfile
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import NamedTuple
 from urllib.parse import urlparse, urlunparse, parse_qsl, urlencode, unquote, quote
@@ -75,6 +80,7 @@ from urllib.parse import urlparse, urlunparse, parse_qsl, urlencode, unquote, qu
 sys.path.insert(0, str(Path(__file__).resolve().parent / "lib"))
 import clip_queue  # noqa: E402
 import clip_settings  # noqa: E402
+import page_look  # noqa: E402
 from render_data import fetched_span, strip_render_data  # noqa: E402
 
 if hasattr(sys.stdout, "reconfigure"):
@@ -137,15 +143,11 @@ INJECTION_PATTERNS = [
 _INJECTION_RE = [(name, re.compile(pat, re.IGNORECASE)) for name, pat in INJECTION_PATTERNS]
 
 _FLAG_TOKENS = "|".join(
-    [re.escape(name) for name, _ in INJECTION_PATTERNS] + ["screen-error"]
+    [re.escape(name) for name, _ in INJECTION_PATTERNS] + ["screen-error", "hidden-orders"]
 )
 _TOOL_FLAG_LINE_RE = re.compile(
     r"^(harvest_flag:[ \t]*injection-(suspect|advisory)"
-    r"|harvest_flag_detail:[ \t]*(%s)(,(%s))*"
-    r"|harvest_codex_verdict:[ \t]*(benign|suspect|malicious|error)"
-    r"|harvest_guard_verdict:[ \t]*(safe|caution|dangerous|error)"
-    r"|harvest_guard_findings:[ \t]*[a-z0-9_]{1,64}(,[a-z0-9_]{1,64})*"
-    r"|harvest_codex_passages:[ \t]*[0-9]{1,2})[ \t]*$" % (_FLAG_TOKENS, _FLAG_TOKENS)
+    r"|harvest_flag_detail:[ \t]*(%s)(,(%s))*)[ \t]*$" % (_FLAG_TOKENS, _FLAG_TOKENS)
 )
 
 
@@ -1208,7 +1210,7 @@ class LocalHeadlessClient:
 class FirecrawlClient:
     """Thin firecrawl /v2/scrape client (stdlib urllib — no new deps).
     Injectable for tests: override `scrape`. `base_url` defaults to the
-    hosted API but honors FIRECRAWL_BASE_URL so self-hosted firecrawl
+    hosted API but honors clip_settings.firecrawl_base_url so self-hosted firecrawl
     instances (open source, AGPL) work for operators with more budget."""
 
     name = "firecrawl"
@@ -1238,7 +1240,12 @@ class FirecrawlClient:
         api_key = (env.get("FIRECRAWL_API_KEY") or "").strip()
         if not api_key:
             return None
-        return cls(api_key, base_url=(env.get("FIRECRAWL_BASE_URL") or "").strip() or None, budget=budget,
+        try:
+            base_url = clip_settings.firecrawl_base_url(env)
+        except ValueError as e:
+            print(f"Firecrawl is not asked: {e}", file=sys.stderr)
+            return None
+        return cls(api_key, base_url=base_url, budget=budget,
                    max_credits=_env_int(env, "HARVEST_FIRECRAWL_MAX_CREDITS", FIRECRAWL_DEFAULT_MAX_CREDITS),
                    stealth=(env.get("HARVEST_FIRECRAWL_STEALTH") or "").strip() == "1")
 
@@ -1853,59 +1860,122 @@ def persist_flag_only(path: Path, text: str, fm_raw: str, body: str, hits: list)
     return True
 
 
-def _load_second_opinion():
-    import importlib.util
-    spec = importlib.util.spec_from_file_location(
-        "second_opinion", Path(__file__).with_name("second-opinion.py"))
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
+LOOK_KEY = "harvest_look"
+NOT_LOOKED_AT = "not-looked-at"
+WARNINGS = ("injection-suspect", "injection-advisory")
+_NOT_LOOKED_RE = re.compile(rf"^{LOOK_KEY}:[ \t]*{NOT_LOOKED_AT}[ \t]*$", re.MULTILINE)
 
 
-def apply_second_opinion(path: Path, review_fn=None) -> tuple:
-    """Second opinion for a clip that carries `harvest_flag: injection-suspect`.
-    Writes both verdicts into the frontmatter (frontmatter-only, G-3 body
-    check, revert on mismatch). Downgrades the flag to `injection-advisory`
-    ONLY when both reviewers call the clip benign; anything else (a
-    disagreement, an error, a failed write) keeps the operator flag.
-    Returns (downgraded: bool | None, summary: str); None = the clip is already
-    an advisory, False = the operator flag is kept (including a flag missing on disk)."""
+def frontmatter_now(path: Path) -> tuple:
+    """(fm, fm_raw), or (None, "") for a note that cannot be read or has no frontmatter."""
     try:
-        text = path.read_text(encoding="utf-8")
-        fm, fm_raw, body, present = parse_frontmatter(text)
-        if not present or fm.get("harvest_flag") != "injection-suspect":
-            if present and fm.get("harvest_flag") == "injection-advisory":
-                return None, "already an advisory"
-            return False, "no injection-suspect flag on disk; operator flag kept"
-        if review_fn is None and os.environ.get("HIMMEL_BILLED_OK") != "1":
-            return False, "skipped (codex review is billed: set HIMMEL_BILLED_OK=1)"
-        res = (review_fn or _load_second_opinion().review)(text)
-        pairs = [
-            ("harvest_codex_verdict", f"harvest_codex_verdict: {res['codex']}"),
-            ("harvest_guard_verdict", f"harvest_guard_verdict: {res['guard']}"),
-            ("harvest_codex_passages", f"harvest_codex_passages: {min(len(res['passages']), 99)}"),
-        ]
-        if res["guard_ids"]:
-            pairs.append(("harvest_guard_findings", f"harvest_guard_findings: {','.join(res['guard_ids'])}"))
-        if res["downgrade"]:
-            pairs.append(("harvest_flag", "harvest_flag: injection-advisory"))
-        summary = f"codex={res['codex']} guard={res['guard']}"
-        if res["passages"]:
-            summary += " passages=" + " | ".join(res["passages"])
+        fm, fm_raw, _body, present = parse_frontmatter(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError):
+        return None, ""
+    return (fm, fm_raw) if present else (None, "")
+
+
+def wants_look(fm, fm_raw: str, glyph: str) -> bool:
+    """`fm` is the note before this run: a page no run has seen yet, a page that gets its text
+    now, or one an earlier run could not look at. Never an old page that only stands there. A page
+    that no run has stamped is looked at again while it waits in the inbox, also when it says
+    `clean`: it may have brought that word along."""
+    if fm is None:
+        return False
+    if fm.get(LOOK_KEY) == NOT_LOOKED_AT or glyph == "v":
+        return True
+    warned = fm.get(LOOK_KEY) == "orders" and fm.get("harvest_flag") in WARNINGS
+    return not already_harvested(fm_raw) and "harvest_status" not in fm and not warned
+
+
+def unlooked(clippings: Path) -> list:
+    """The pages an earlier run marked as not looked at, wherever triage has moved them."""
+    return [p for p in sorted(clippings.rglob("*.md"))
+            if "_synthesis" not in p.relative_to(clippings).parts and _NOT_LOOKED_RE.search(frontmatter_now(p)[1])]
+
+
+def write_look(path: Path, verdict: str, seen: str | None = None) -> str:
+    """Write what the look found and return what now stands in the note, "" when nothing could be
+    written. It only ever adds the warning: a flag that is there stays, and so does an earlier
+    "orders". `seen` is the text the model read; a note that changed since then is not clean."""
+    try:
         with _clip_lock(path):
-            if path.read_text(encoding="utf-8") != text:
-                return False, "clip changed during the review; nothing written, flag kept"
-            if not res["guard_ids"]:
-                fm_raw = re.sub(r"^harvest_guard_findings:.*\n?", "", fm_raw, flags=re.MULTILINE)
-            new_fm = insert_frontmatter_pairs(fm_raw, pairs)
-            _atomic_write(path, f"---\n{new_fm}\n---\n{body}")
-            _dfm, _draw, disk_body, disk_ok = parse_frontmatter(path.read_text(encoding="utf-8"))
+            text = path.read_text(encoding="utf-8")
+            fm, fm_raw, body, present = parse_frontmatter(text)
+            if not present:
+                return ""
+            if fm.get(LOOK_KEY) == "orders":
+                verdict = "orders"
+            elif verdict == "clean" and text != seen:
+                verdict = NOT_LOOKED_AT
+            pairs = [(LOOK_KEY, f"{LOOK_KEY}: {verdict}")]
+            if verdict == "orders" and fm.get("harvest_flag") not in WARNINGS:
+                pairs += [("harvest_flag", "harvest_flag: injection-suspect"),
+                          ("harvest_flag_detail", "harvest_flag_detail: hidden-orders")]
+            marked = f"---\n{insert_frontmatter_pairs(fm_raw, pairs)}\n---\n{body}"
+            if marked == text:
+                return verdict
+            _atomic_write(path, marked)
+            _fm, _raw, disk_body, disk_ok = parse_frontmatter(path.read_text(encoding="utf-8"))
             if not disk_ok or disk_body != body:
                 _atomic_write(path, text)
-                return False, "second opinion write altered body; reverted, flag kept"
-        return bool(res["downgrade"]), summary
-    except Exception as e:
-        return False, f"second opinion failed ({type(e).__name__}); flag kept"
+                return ""
+    except (OSError, UnicodeDecodeError, TimeoutError, ClipChanged):
+        return ""
+    return verdict
+
+
+def private_address(fm: dict, rules) -> bool:
+    """True for a page whose address was refused before, is on the vault's private list, is or
+    resolves to a private network, has a login in it, or cannot be read as an address."""
+    source = fm.get("source", "").strip().strip("\"'")
+    if rules.error or fm.get("harvest_status") == "refused_sensitivity":
+        return True
+    if not source:
+        return False
+    url = canonicalize(source)
+    if url is None:
+        return True
+    spelled = urlparse(source)
+    return bool(spelled.username or spelled.password or url_gate(source, rules) or url_gate(url, rules)
+                or _remote_refusal(source))
+
+
+def look_at_pages(vault: Path, pages: list, rules) -> list:
+    """One look by the small model at each page; returns the pages that hide orders. Every page is
+    marked as not looked at first, so that a run that ends early leaves no page unmarked."""
+    pages = [p for p in pages if write_look(p, NOT_LOOKED_AT)]
+    if not pages:
+        return []
+    not_ready = page_look.unready()
+    model = "" if not_ready else page_look.model_id()
+    closed = {folder: page_look.private(folder) for folder in {vault.resolve(), *(p.resolve().parent for p in pages)}}
+
+    def one(page):
+        if not_ready:
+            return page, NOT_LOOKED_AT, not_ready
+        if closed[vault.resolve()] or closed[page.resolve().parent]:
+            return page, NOT_LOOKED_AT, "it lies in a private folder"
+        try:
+            seen = page.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError) as e:
+            return page, NOT_LOOKED_AT, type(e).__name__
+        if private_address(parse_frontmatter(seen)[0] or {}, rules):
+            return page, NOT_LOOKED_AT, "its address is private"
+        verdict, why = page_look.look(seen, model)
+        return page, write_look(page, verdict, seen), why[0] if verdict == NOT_LOOKED_AT else "the note changed meanwhile"
+
+    with ThreadPoolExecutor(6) as crew:
+        looked = list(crew.map(one, pages))
+    for page, verdict, why in looked:
+        if verdict != "clean":
+            print(f"PAGE-LOOK {page.relative_to(vault).as_posix()} -- "
+                  + ("hidden orders to an AI; flagged" if verdict == "orders" else f"not looked at: {why}"))
+    found = [page for page, verdict, _why in looked if verdict == "orders"]
+    clean = sum(verdict == "clean" for _page, verdict, _why in looked)
+    print(f"harvest-clip-body-batch: page look: {clean} clean, {len(found)} with hidden orders, "
+          f"{len(looked) - clean - len(found)} not looked at (tried again on the next run)")
+    return found
 
 
 def _stamp_skipped(path: Path, text: str, fm_raw: str, body: str, canonical: str, dry_run: bool, status: str, hits: list | None = None) -> str:
@@ -2666,8 +2736,6 @@ def main():
     ap.add_argument("--scan-only", type=Path, default=None, metavar="FILE",
                     help="Injection-scan one file; one hit class per line. "
                          "Exit 0=clean, 1=hits, 2=error.")
-    ap.add_argument("--no-second-opinion", action="store_true",
-                    help="Skip the codex + skills_guard second opinion on flagged clips.")
     ap.add_argument("--rescan-flags", action="store_true",
                     help="Backfill: scan already-harvested clips, add only "
                          "harvest_flag/_detail on hits.")
@@ -2856,7 +2924,7 @@ def main():
     skipped = len(off_clips)
     processed_count = 0
     flagged = []
-    advisory = []
+    to_look_at = []
     for clip in clip_queue.tracking(clips, enabled=not args.dry_run):
         if args.limit > 0 and processed_count >= args.limit:
             break
@@ -2864,24 +2932,16 @@ def main():
         was_parked = relpath in mine
         if chain is not None:
             chain.last_backend = None
+        before = frontmatter_now(clip)
         glyph, msg, injection_hits = process_clip(clip, args.dry_run, chain, url_rules, park)
+        if wants_look(*before, glyph):
+            to_look_at.append(clip)
         if was_parked and glyph in ("v", "o") and not args.dry_run:
             via = (getattr(chain, "last_backend", None) or "other") if glyph == "v" else "skipped"
             parked_append("resolved", call_site="harvest-clip-body-batch", vault=vault_key, item=relpath, via=via)
             mine.pop(relpath, None)
         if injection_hits:
-            downgraded = False
-            if not args.dry_run and not args.no_second_opinion:
-                downgraded, so_msg = apply_second_opinion(clip)
-                if downgraded is not None:
-                    print(f"SECOND-OPINION {relpath} -- {so_msg} -> "
-                          f"{'downgraded to advisory' if downgraded else 'operator flag kept'}")
-            if downgraded is None:
-                pass
-            elif downgraded:
-                advisory.append(relpath)
-            else:
-                flagged.append(relpath)
+            flagged.append(relpath)
         if glyph == "v":
             print(f"OK  {relpath} -- {msg}")
             ok += 1
@@ -2910,15 +2970,14 @@ def main():
     if newly_parked:
         print(f"harvest-clip-body-batch: {len(newly_parked)} item(s) parked (deferred: firecrawl-unavailable); "
               "they retry first on the next run once credits return")
+    if not args.dry_run and os.environ.get("HARVEST_PAGE_LOOK") != "off":
+        to_look_at += [p for p in unlooked(clippings) if p not in to_look_at]
+        found = look_at_pages(args.vault, to_look_at, url_rules or load_url_rules(args.vault))
+        flagged += [rel for rel in (p.relative_to(args.vault).as_posix() for p in found) if rel not in flagged]
     if flagged:
         print(
             f"harvest-clip-body-batch: {len(flagged)} flagged "
             f"injection-suspect (operator review): " + ", ".join(flagged)
-        )
-    if advisory:
-        print(
-            f"harvest-clip-body-batch: {len(advisory)} injection-advisory "
-            f"(codex + skills_guard both benign, no operator action): " + ", ".join(advisory)
         )
     if args.dry_run:
         print("  (DRY-RUN — no files modified)")

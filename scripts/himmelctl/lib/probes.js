@@ -1297,7 +1297,7 @@ function probeWhisperReady(item, ctx) {
   const defaultBin = 'whisper-cli';
   const pinnedCli = env.WHISPER_CLI;
   const cli = pinnedCli || whichExecutable(defaultBin, env) || path.join(dir, defaultBin);
-  const model = env.WHISPER_MODEL || path.join(dir, 'ggml-small.bin');
+  const model = require('./behaviour-config.js').envOrConf('WHISPER_MODEL', { home, env }) || path.join(dir, 'ggml-small.bin');
   const cliCheck = isUsableFile(cli, { execCheck: true });
   if (!cliCheck.ok) {
     return {

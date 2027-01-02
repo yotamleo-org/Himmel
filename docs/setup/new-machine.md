@@ -1256,7 +1256,9 @@ hand-fix command (`cp <file> <file>.hand-fix.bak && $EDITOR <file>`).
   whisper folder.
 
 `WHISPER_CLI`, `WHISPER_MODEL` and `WHISPER_DIR` are read from the environment of
-the bridge process. A line in the bridge's `.env` file does not set them.
+the bridge process. `WHISPER_MODEL` can also stand in `~/.himmel/himmel.conf`:
+`himmelctl config set WHISPER_MODEL <full path>`, then restart the bridge. A line
+in the bridge's `.env` file does not set them.
 `himmelctl` checks them from its own environment.
 
 ### 4a. Optional — single-writer opt-out

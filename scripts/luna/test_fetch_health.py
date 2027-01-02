@@ -92,6 +92,7 @@ assert SPEC and SPEC.loader
 fetch_health = importlib.util.module_from_spec(SPEC)
 sys.modules[SPEC.name] = fetch_health
 SPEC.loader.exec_module(fetch_health)
+fetch_health.clip_settings._egress = dict
 _REAL_PRIMARY_REPO_ROOT = fetch_health.primary_repo_root
 fetch_health.primary_repo_root = lambda: _HOME
 
@@ -706,12 +707,12 @@ class FetchHealthTests(RedactedCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             (root / ".env").write_text(
-                "FIRECRAWL_API_KEY=first\nFIRECRAWL_API_KEY=second\nFIRECRAWL_BASE_URL=from-file\nHIMMEL_IG_PROBE_TTL_S=7\n",
+                "FIRECRAWL_API_KEY=first\nFIRECRAWL_API_KEY=second\nIG_SCRAPLING_PYTHON=from-file\nHIMMEL_IG_PROBE_TTL_S=7\n",
                 encoding="utf-8",
             )
-            loaded = fetch_health.load_repo_env({"FIRECRAWL_BASE_URL": "", "HIMMEL_IG_PROBE_TTL_S": "live"}, root)
+            loaded = fetch_health.load_repo_env({"IG_SCRAPLING_PYTHON": "", "HIMMEL_IG_PROBE_TTL_S": "live"}, root)
             self.assertEqual(loaded["FIRECRAWL_API_KEY"], "first")
-            self.assertEqual(loaded["FIRECRAWL_BASE_URL"], "from-file")
+            self.assertEqual(loaded["IG_SCRAPLING_PYTHON"], "from-file")
             self.assertEqual(loaded["HIMMEL_IG_PROBE_TTL_S"], "live")
 
     def test_load_repo_env_treats_a_whitespace_only_process_value_as_present(self):

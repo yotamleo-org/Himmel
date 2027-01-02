@@ -4,6 +4,7 @@
 # mutate: marketplace/plugins/obsidian-triage/tools/harvest-clip-body-batch.py::            md = strip_render_data(md)
 # not-shown: a live fetch by Firecrawl (https://docs.firecrawl.dev) or the local headless browser: made-up answers stand in; the operator's vault and macOS
 set -uo pipefail
+export HARVEST_PAGE_LOOK=off
 
 tool="$PWD/marketplace/plugins/obsidian-triage/tools/harvest-clip-body-batch.py"
 w="$(mktemp -d "${TMPDIR:?}/ev-10458.XXXXXX")" || { echo "EVIDENCE-CLAIM fails: no scratch directory"; exit 1; } # prim-ok: the driver runs alone in the sandbox, without the shared lib

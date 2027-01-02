@@ -519,7 +519,7 @@ func assignments(line string) [][]int {
 // already held. A variable set from itself is not followed, as it would grow
 // with every such line. Outside the check's own folder an unpinned name that is
 // no file is left out: it may be a message's text.
-func siblingHelpers(body []byte, file, root string, pins map[string]string) []string {
+func siblingHelpers(body []byte, file, root string, pins map[string]string, exists func(string) bool) []string {
 	scan := closureScan{fileDir: filepath.Dir(file), root: root}
 	dirs := map[string][]string{}
 	hold := func(name, dir string) {
@@ -564,7 +564,7 @@ func siblingHelpers(body []byte, file, root string, pins map[string]string) []st
 				rel, inside := under(helper, root)
 				// A guard can try several installation layouts. Include every
 				// pinned alternative, even if deleted, and reject local additions.
-				if inside && !guardData.MatchString(rel) && (pins[rel] != "" || pinned(rel) && (m[1] != "" && base == scan.fileDir || isFile(helper))) {
+				if inside && !guardData.MatchString(rel) && (pins[rel] != "" || pinned(rel) && (m[1] != "" && base == scan.fileDir || exists(helper))) {
 					helpers = append(helpers, helper)
 				}
 			}

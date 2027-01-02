@@ -412,8 +412,9 @@ function secretPresent(name) {
     return envFileHasKey(file, name) || Boolean(require('./bot-roles.js').bridgeKeyring(name, env));
   }
   if (src.kind === 'file') {
+    const set = behaviourConfigLib.envOrConf(src.override);
     let p;
-    if (src.override && env[src.override]) p = expandHome(env[src.override]);
+    if (set) p = expandHome(set);
     else if (src.dirVar && env[src.dirVar]) p = path.join(expandHome(env[src.dirVar]), src.name);
     else p = path.join(homeDir(), ...src.home.split('/'));
     return nonEmptyFile(p);
