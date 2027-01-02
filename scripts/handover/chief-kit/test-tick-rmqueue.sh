@@ -8,16 +8,6 @@
 # shellcheck disable=SC2015,SC2016  # `[ cond ] && pass || fail`: pass() cannot fail; single-quoted stub bodies expand at run time
 KP=HIMMEL
 set -uo pipefail
-tick_part=a
-if [ "${1:-}" = --part ]; then
-    case "${2:-}" in
-        a|b|c) tick_part="$2" ;;
-        *) echo "test-tick-rmqueue.sh: --part takes a, b or c" >&2; exit 2 ;;
-    esac
-    shift 2
-fi
-_part() { [ "$tick_part" = "$1" ]; }
-
 
 if [ "$(uname -s)" = Darwin ]; then
   echo "SKIP - tick.sh is Linux-only by design (tick.sh:11-12); $KP-7641"
@@ -98,20 +88,6 @@ ran() {
 }
 
 mkdoc R1
-stateu() {
-    printf '{"status":"OK","versions":["v1.1.3","v1.1.4"],"lease":%s,"requests":{"open":%s,"claimed":[],"oldest_open":%s},"unfinished_rulings":%s}\n' "$3" "$1" "$2" "$4" > "$W/state.json"
-}
-u_row() { printf '{"ruling":"R-R1-0007","req":"Q-R1-0007","key":"K-1","phase":"applied","op":"add backlog→v1.1.3","status":"%s","owner":"%s","next":"x","observed":null}' "$1" "$2"; }
-U_REPLAY="[$(u_row replay release-manager)]"
-U_BLOCKED="[$(u_row blocked chief)]"
-u_row2() {
-    printf '{"ruling":"%s","req":"Q-%s","key":"%s","phase":"applied","op":"add backlog→v1.1.3","status":"%s","owner":"%s","next":"x","observed":null}' "$1" "$1" "$2" "$3" "$4"
-}
-stateum() {
-    printf '{"status":"OK","versions":["v1.1.3","v1.1.4"],"inputs":{"mirror":"%s"},"lease":null,"requests":{"open":[],"claimed":[],"oldest_open":null},"unfinished_rulings":%s}\n' "$1" "$2" > "$W/state.json"
-}
-
-if _part a; then
 reset; state '["Q-1","Q-2"]' "\"$(ago 45)\"" null
 out="$(tick)"
 check 'two open requests, the oldest 45 min old, read rm-queue=2,45m' '2,45m,run' "$(field rm-queue "$out")"
@@ -142,6 +118,12 @@ out="$(tick)"
 sleep 1
 check 'a released lease is free: the tick launches the rm-run' '1' "$(ran)"
 
+stateu() {
+    printf '{"status":"OK","versions":["v1.1.3","v1.1.4"],"lease":%s,"requests":{"open":%s,"claimed":[],"oldest_open":%s},"unfinished_rulings":%s}\n' "$3" "$1" "$2" "$4" > "$W/state.json"
+}
+u_row() { printf '{"ruling":"R-R1-0007","req":"Q-R1-0007","key":"K-1","phase":"applied","op":"add backlog→v1.1.3","status":"%s","owner":"%s","next":"x","observed":null}' "$1" "$2"; }
+U_REPLAY="[$(u_row replay release-manager)]"
+U_BLOCKED="[$(u_row blocked chief)]"
 reset; stateu '[]' null null "$U_REPLAY"
 out="$(tick)"
 check '8731 U2: an interrupted ruling with an empty queue launches ONE rm-run' '1' "$(ran)"
@@ -214,6 +196,9 @@ out="$(tick)"
 sleep 1
 check '8731 U2: control: an empty unfinished list and an empty queue still launch nothing' '' "$([ -e "$W/rmrun-ran" ] && echo ran)"
 
+u_row2() {
+    printf '{"ruling":"%s","req":"Q-%s","key":"%s","phase":"applied","op":"add backlog→v1.1.3","status":"%s","owner":"%s","next":"x","observed":null}' "$1" "$1" "$2" "$3" "$4"
+}
 reset; stateu '[]' null null "$U_BLOCKED"
 out="$(tick)"
 sleep 1
@@ -250,9 +235,7 @@ reset; stateu '[]' null null "$U_BLOCKED"
 out="$(tick)"
 check '8731 U3: no declared release prints no rm-blocked' '' "$(field rm-blocked "$out")"
 mkdoc R1
-fi
 
-if _part b; then
 UNF="[$(u_row2 R-R1-0007 K-1 replay release-manager),$(u_row2 R-R1-0008 K-2 blocked chief)]"
 for variant in '3:UNKNOWN:off' '124:OK:?' '137:OK:?' '1:OK:off'; do
     rc="${variant%%:*}"; rest="${variant#*:}"; body="${rest%%:*}"; want="${rest#*:}"
@@ -278,6 +261,9 @@ sleep 1
 check '8731 U3: the same tick, interval passed, lease held by the run in flight: no second rm-run' '' "$([ -e "$W/rmrun-ran" ] && echo ran)"
 check '8731 U3: and the ruling still shows' '0,0m,replay=1' "$(field rm-queue "$out")"
 
+stateum() {
+    printf '{"status":"OK","versions":["v1.1.3","v1.1.4"],"inputs":{"mirror":"%s"},"lease":null,"requests":{"open":[],"claimed":[],"oldest_open":null},"unfinished_rulings":%s}\n' "$1" "$2" > "$W/state.json"
+}
 reset; stateum UNKNOWN "$U_REPLAY"
 out="$(tick)"
 sleep 1
@@ -430,10 +416,7 @@ out="$(tick)"
 check 'S3: with TICK_RMRUN_MIN unset, a 3 min request launches the rm-run (default 2)' '1,3m,run' "$(field rm-queue "$out")"
 check 'S3: and the rm-run ran once' '1' "$(ran)"
 check 'S3: tick --help says the default is 2' '1' "$(bash "$SUT" --help 2>&1 | grep -c 'TICK_RMRUN_MIN minutes (default 2)')"
-fi
 
-if _part c; then
-unset HIMMEL_RELEASE_STATE_DIR
 GOLDEN="$HERE/fixtures/state-golden.json"
 mkdoc R1
 reset; cp "$GOLDEN" "$W/state.json"
@@ -622,7 +605,6 @@ check '11153 I1: a relative REPO reaches the tick absolute' "$fx" "$(cwr_seen re
 check '11153 I1: CDPATH does not redirect the REPO the tick gets' "$fx" "$(cwr_seen cdpath)"
 check '11153 I2: REPO unset: the tick gets no REPO' '<unset>' "$(cwr_seen unset)"
 check "11153 I3: a REPO naming no directory: the tick gets the waiter's own checkout" "$own" "$(cwr_seen missing)"
-fi
 
 echo
 if [ "$fails" -eq 0 ]; then echo "ALL PASS"; else echo "$fails FAILED"; exit 1; fi

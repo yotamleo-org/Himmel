@@ -3,14 +3,6 @@
 # Platform guard: the chief kit is Linux-only (flock, /proc/uptime, GNU stat); this suite exercises that platform.
 # shellcheck disable=SC2015,SC2154,SC2059,SC2034,SC2010,SC2012,SC2016,SC2046,SC2089,SC2090,SC2123,SC2155,SC2174,SC2329
 set -uo pipefail
-tk_part=a
-if [ "${1:-}" = --part ]; then
-    case "${2:-}" in
-        a|b|c) tk_part="$2" ;;
-        *) echo "test-tick-state-db.sh: --part takes a, b or c" >&2; exit 2 ;;
-    esac
-    shift 2
-fi
 
 if [ "$(uname -s)" != Linux ]; then
     echo "SKIP - the tick state DB hook needs flock and /proc (Linux)"
@@ -44,17 +36,7 @@ fail() {
 
 REAL_NODE="$(command -v node)"
 ran_rows=" "
-want_row() {
-    local part=a
-    if [ -n "${TK_ROWS:-}" ]; then
-        case " $TK_ROWS " in *" $1 "*) ran_rows="$ran_rows$1 "; return 0 ;; *) return 1 ;; esac
-    fi
-    case "$1" in
-        TK7|TK9|TK6|TK10) part=b ;;
-        TK12|TK11|TK13|TK15|TK14) part=c ;;
-    esac
-    [ "$part" = "$tk_part" ]
-}
+want_row() { [ -z "${TK_ROWS:-}" ] || case " $TK_ROWS " in *" $1 "*) ran_rows="$ran_rows$1 "; return 0 ;; *) return 1 ;; esac; }
 
 export GH_REPO=o/n
 export HIMMEL_STATE_DB_DIR="$W/db" TICKET_STATUS_STATE_DIR="$W/ts" HIMMEL_JIRA_MIRROR="$W/mirror"
@@ -1017,7 +999,7 @@ if want_row TK5; then
     if git -C "$SRC" rev-parse --git-dir >/dev/null 2>&1; then
         grep_out="$(git -C "$SRC" grep -l 'himmel-state' -- scripts marketplace)"; grep_rc=$?
         ok 'TK5 git grep himmel-state finds the state files' "$([ "$grep_rc" -eq 0 ] && [ -n "$grep_out" ] && echo 1 || echo 0)"
-        names="$(printf '%s\n' "$grep_out" | grep -v -e '^scripts/state/' -e '^scripts/lint/' -e '^scripts/handover/chief-kit/tick.sh$' -e '^scripts/handover/chief-kit/test-tick-state-db.sh$' -e '^scripts/handover/chief-kit/test-tick-state-db-[bc]\.sh$' -e '^scripts/upstreams/test-upstream-watch.sh$' -e '^scripts/evidence/drivers/' -e '^scripts/handover/chief-kit/gen-judge-brief\.py$' -e '^scripts/handover/chief-kit/test-line-pass\.sh$' -e '^scripts/handover/chief-kit/test-write-verdict\.sh$' -e '^scripts/lib/go-step-record\.sh$' -e '^scripts/lib/test-go-step-record\.sh$' -e '^scripts/cr/pr-check-context\.sh$' -e '^scripts/lib/review-paths\.tsv$' -e '^scripts/verify/README\.md$' -e '^scripts/verify/live-target\.mjs$' -e '^scripts/verify/test-live-target\.sh$' -e '^scripts/config-ui/soaks\.ts$' -e '^scripts/config-ui/status-way\.ts$' -e '^scripts/config-ui/server\.ts$' -e '^scripts/config-ui/public/soaks\.js$' -e '^scripts/config-ui/tests/soaks\.test\.ts$' -e '^scripts/himmel-doctor\.sh$' -e '^scripts/station-ops/units/himmel-state-ledger\.timer$' -e '^scripts/test-himmel-doctor\.sh$' -e '^scripts/qa/build-sanitized-snapshot\.mjs$' -e '^scripts/qa/qa-world\.mjs$' -e '^scripts/qa/snapshot\.test\.mjs$' -e '^scripts/handover/test-merge-on-green\.sh$' -e '^scripts/handover/chief-kit/status-drift\.sh$' -e '^scripts/handover/chief-kit/test-status-drift\.sh$' -e '^scripts/luna/cadence-alert\.sh$' -e '^scripts/config-ui/tests/status-alerts\.test\.ts$' -e '^scripts/test-doctor-cadence\.sh$' -e '^scripts/handover/chief-kit/test-branch-owners\.sh$' | tr '\n' ' ')"
+        names="$(printf '%s\n' "$grep_out" | grep -v -e '^scripts/state/' -e '^scripts/lint/' -e '^scripts/handover/chief-kit/tick.sh$' -e '^scripts/handover/chief-kit/test-tick-state-db.sh$' -e '^scripts/upstreams/test-upstream-watch.sh$' -e '^scripts/evidence/drivers/' -e '^scripts/handover/chief-kit/gen-judge-brief\.py$' -e '^scripts/handover/chief-kit/test-line-pass\.sh$' -e '^scripts/handover/chief-kit/test-write-verdict\.sh$' -e '^scripts/lib/go-step-record\.sh$' -e '^scripts/lib/test-go-step-record\.sh$' -e '^scripts/cr/pr-check-context\.sh$' -e '^scripts/lib/review-paths\.tsv$' -e '^scripts/verify/README\.md$' -e '^scripts/verify/live-target\.mjs$' -e '^scripts/verify/test-live-target\.sh$' -e '^scripts/config-ui/soaks\.ts$' -e '^scripts/config-ui/status-way\.ts$' -e '^scripts/config-ui/server\.ts$' -e '^scripts/config-ui/public/soaks\.js$' -e '^scripts/config-ui/tests/soaks\.test\.ts$' -e '^scripts/himmel-doctor\.sh$' -e '^scripts/station-ops/units/himmel-state-ledger\.timer$' -e '^scripts/test-himmel-doctor\.sh$' -e '^scripts/qa/build-sanitized-snapshot\.mjs$' -e '^scripts/qa/qa-world\.mjs$' -e '^scripts/qa/snapshot\.test\.mjs$' -e '^scripts/handover/test-merge-on-green\.sh$' -e '^scripts/handover/chief-kit/status-drift\.sh$' -e '^scripts/handover/chief-kit/test-status-drift\.sh$' -e '^scripts/luna/cadence-alert\.sh$' -e '^scripts/config-ui/tests/status-alerts\.test\.ts$' -e '^scripts/test-doctor-cadence\.sh$' -e '^scripts/handover/chief-kit/test-branch-owners\.sh$' | tr '\n' ' ')"
         same 'TK5 git grep himmel-state lists only state, lint, tick.sh and this suite (the unrelated upstream-watch test, the suite of the paper writer, the evidence drivers, the GO step recorder with its suite, the CR guarded-path list and its path table, the live-target router with its suite and README, the read-only soaks feed, its page, route and test, the Status page reader of who noted a step (status-way.ts), himmel-doctor.sh, its suite, the state-ledger timer, the blackbox sandbox builder with its suite, the merge suite that builds an imported list, the drift report with its suite, and the failure sink that keeps alerts as rows, with the tests of their place on the page and of the daily doctor run, and the suite of the branch owners, aside)' "$names" ''
     else
         skip 'TK5 the git grep half needs a git checkout'

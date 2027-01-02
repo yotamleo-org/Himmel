@@ -12,8 +12,32 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {side: after, suite: 'canary/test-chief-[bc]*.sh', name: 'test-chief-[bc]*'}
-          - {side: after, suite: 'canary/test-tick-*-[bc].sh', name: 'test-tick-*-[bc]'}
+          - {side: red, suite: 'scripts/test-adopt-provenance.sh', name: 'test-adopt-provenance'}
+          - {side: after, suite: 'scripts/test-adopt.sh', name: 'test-adopt'}
+          - {side: after, suite: 'scripts/test-adopt-features.sh', name: 'test-adopt-features'}
+          - {side: after, suite: 'scripts/test-adopt-commit-edits.sh', name: 'test-adopt-commit-edits'}
+          - {side: after, suite: 'scripts/test-adopt-provenance.sh', name: 'test-adopt-provenance'}
+          - {side: after, suite: 'scripts/lib/test-provenance.sh', name: 'test-provenance'}
+          - {side: after, suite: 'scripts/lib/test-provenance-read.sh', name: 'test-provenance-read'}
+          - {side: after, suite: 'scripts/himmelctl/test/test-provenance-js.sh', name: 'test-provenance-js'}
+          - {side: after, suite: 'scripts/himmelctl/test/test-provenance-session.sh', name: 'test-provenance-session'}
+          - {side: after, suite: 'scripts/test-uninstall-provenance.sh', name: 'test-uninstall-provenance'}
+          - {side: after, suite: 'scripts/test-uninstall-provenance-legacy.sh', name: 'test-uninstall-provenance-legacy'}
+          - {side: after, suite: 'scripts/test-uninstall-provenance-qmd.sh', name: 'test-uninstall-provenance-qmd'}
+          - {side: after, suite: 'scripts/test-uninstall-provenance-tty-block.sh', name: 'test-uninstall-provenance-tty-block'}
+          - {side: after, suite: 'scripts/test-adopt-commit-repeat.sh', name: 'test-adopt-commit-repeat'}
+          - {side: after, suite: 'scripts/test-adopt-sequences.sh', name: 'test-adopt-sequences'}
+          - {side: after, suite: 'scripts/test-adopt-merge-gate.sh', name: 'test-adopt-merge-gate'}
+          - {side: after, suite: 'scripts/test-adopt-user-claude-md.sh', name: 'test-adopt-user-claude-md'}
+          - {side: after, suite: 'scripts/test-adopt-user-luna.sh', name: 'test-adopt-user-luna'}
+          - {side: after, suite: 'scripts/test-adopt-adopted-cmds.sh', name: 'test-adopt-adopted-cmds'}
+          - {side: after, suite: 'scripts/test-adopt-native-gates.sh', name: 'test-adopt-native-gates'}
+          - {side: after, suite: 'scripts/test-adopt-project-skills.sh', name: 'test-adopt-project-skills'}
+          - {side: after, suite: 'scripts/himmelctl/test/test-adopt-guard-optin.sh', name: 'test-adopt-guard-optin'}
+          - {side: after, suite: 'scripts/himmelctl/test/test-adopt-shared-file-clean.sh', name: 'test-adopt-shared-file-clean'}
+          - {side: after, suite: 'scripts/test-uninstall-standalone.sh', name: 'test-uninstall-standalone'}
+          - {side: after, suite: 'scripts/test-himmel-update-chain.sh', name: 'test-himmel-update-chain'}
+          - {side: after, suite: 'scripts/lib/test-a29-pre-m2.sh', name: 'test-a29-pre-m2'}
     runs-on: ubuntu-24.04
     container:
       image: ${{ format('ghcr.io/{0}/himmel-ci@sha256:9afdaacda9c8c72b0f422a10a19fe1be4954ec0fcb8d007c01783fc56f082d43', github.repository_owner) }}
@@ -28,7 +52,7 @@ jobs:
       SUITE: ${{ matrix.suite }}
       SIDE: ${{ matrix.side }}
       NAME: ${{ matrix.name }}
-      BEFORE: 3e4d2aafb453a8f8f18a075f9daa3308fced2c00
+      BEFORE: 8329e996a7e207db43e41961388ab00f8c6cab88
     defaults:
       run:
         shell: bash {0}

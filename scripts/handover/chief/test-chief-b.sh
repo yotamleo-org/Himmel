@@ -3,22 +3,10 @@
 # scripts/handover/chief/test-chief-b.sh — RED/GREEN suite for chief.sh
 # Platform guard: POSIX bash 3.2+.
 set -uo pipefail
-chief_part=a
-if [ "${1:-}" = --part ]; then
-    case "${2:-}" in
-        a|b) chief_part="$2" ;;
-        *) echo "test-chief-b.sh: --part takes a or b" >&2; exit 2 ;;
-    esac
-    shift 2
-fi
-_part() { [ "$chief_part" = "$1" ]; }
-
 HERE="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=testlib-chief.sh
 . "$HERE/testlib-chief.sh"
 
-
-if _part a; then
 w80="$tmp/wrap80"; mkdir -p "$w80"
 printf '#!/usr/bin/env bash\necho live-subagents=0\n' > "$w80/lsa.sh"
 cat > "$w80/subtree.sh" <<'STUB'
@@ -464,9 +452,7 @@ mk81 dec87x "${big87u#decisions: }" "${ptr87u#decisions: }"
 mkdir -p "$root/tester/dec87x/specs/decisions"; cp "$spill87u" "$root/tester/dec87x/specs/decisions/"
 seq 1 40000 | sed 's/^/decisions: filler line /' >> "$root/tester/dec87x/specs/decisions/$(basename "$spill87u")"; run81 dec87x
 check "87b a spilled line found before more decisions text is kept" "$rc81" "0"
-fi
 
-if _part b; then
 b88="$tmp/bus88"; mkdir -p "$b88/bin"
 cat > "$b88/bin/claude" <<'STUB'
 #!/usr/bin/env bash
@@ -1262,6 +1248,4 @@ check "94g control: a line that already lists spans seeds as today" "$rc94g" "0"
 mk94g refuse94gpart 'workers: `N1:`' locked
 check "94g next refuses a line whose only entry is a partial span" "$([ "$rc94g" -ne 0 ] && echo refused || echo "rc=$rc94g")" "refused"
 check "94g the partial-span refusal names worker N2" "$(printf '%s\n' "$err94g" | grep -c 'N2.*DEMO-g94-N2-worker')" "1"
-fi
-
 [ "$fails" -eq 0 ] && echo "ALL PASS" || { echo "$fails FAILED"; exit 1; }

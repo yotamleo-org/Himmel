@@ -724,6 +724,7 @@ copy_portable() {
       *.sh|scripts/lib/flock-fallback/flock) copy_recorded "$f" exec ;;
       *)    copy_recorded "$f" ;;
     esac
+    prov_begin --writer adopt.sh --target "$TARGET" || true
     echo "  $f"
   done
 }
@@ -2163,6 +2164,10 @@ keep_history() {
     || echo "  WARNING: the session history period was not set; without it Claude Code deletes sessions after 30 days." >&2
 }
 
+end_record() {
+  if [[ $1 -eq 0 ]]; then prov_end ok; else prov_end failed; fi || true
+}
+
 do_core() {
   chain_floor_install_gate adopt.sh "$DRY_RUN" || exit 1
   print_machine_footprint
@@ -2172,7 +2177,7 @@ do_core() {
     plan_codex
     snapshot_user_edits
     remember_written
-    trap 'INSTALL_RC=$?; release_index_lock; [[ $INSTALL_RC -eq 0 ]] || mark_install_pending' EXIT
+    trap 'INSTALL_RC=$?; release_index_lock; [[ $INSTALL_RC -eq 0 ]] || mark_install_pending; end_record "$INSTALL_RC"' EXIT
     local -a private=(.claude/settings.local.json .claude/worktrees/ .env .single-writer)
     [[ "$CODEX_STATE" != ready ]] || private+=(.claude/logs/)
     ensure_git_exclude "${private[@]}" || exit 1

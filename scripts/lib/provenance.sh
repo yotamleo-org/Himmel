@@ -124,7 +124,11 @@ prov_sha_json() {
     prov_sha_text "$c"
 }
 
-_prov_size() { wc -c < "$1" | tr -d ' '; }
+_prov_size() {
+    local n
+    n=$(wc -c < "$1") || return 1
+    printf '%s' "$((n))"
+}
 
 _prov_mode() {
     local m
@@ -148,18 +152,23 @@ _prov_refuse_symlink() {
     done
 }
 
+_PROV_ONE_WRITE=1000
 _prov_append() {
     local dir ledger tmp size row="${1:-}"
     [ -n "$row" ] || { _prov_err "refusing to append an empty row"; return 1; }
     dir=$(prov_dir) || return 1
     ledger="$dir/provenance.jsonl"
-    ( umask 077; mkdir -p "$dir" ) || { _prov_err "cannot create $dir"; return 1; }
+    [ -d "$dir" ] || ( umask 077; mkdir -p "$dir" ) || { _prov_err "cannot create $dir"; return 1; }
     _prov_refuse_symlink "$ledger" || return 1
     if [ -e "$ledger" ]; then
         chmod 600 "$ledger" 2>/dev/null || { _prov_err "cannot restrict $ledger to 0600"; return 1; }
     fi
     if [ -s "$ledger" ] && [ -n "$(tail -c1 "$ledger")" ]; then
         ( umask 077; printf '\n' >> "$ledger" ) || return 1
+    fi
+    if [ "${#row}" -lt "$_PROV_ONE_WRITE" ] && [ -w "$dir" ]; then
+        ( umask 077; printf '%s\n' "$row" >> "$ledger" ) || { _prov_err "cannot append to $ledger"; return 1; }
+        return 0
     fi
     tmp=$( umask 077; mktemp "$dir/.append.XXXXXX" ) || { _prov_err "cannot create a temp file in $dir"; return 1; }
     if printf '%s\n' "$row" > "$tmp" && size=$(_prov_size "$tmp") && [ "${size:-0}" -gt 0 ] \
@@ -239,17 +248,17 @@ _prov_body() {
         file)
             [ -f "$sval" ] || { _prov_err "not a file: $sval"; return 1; }
             sha=$(prov_sha_file "$sval") && size=$(_prov_size "$sval") && mode=$(_prov_mode "$sval") || return 1
-            jq -nc --arg sha "$sha" --argjson size "$size" --arg mode "$mode" '{sha:$sha,size:$size,mode:$mode}'
+            printf '{"sha":"%s","size":%s,"mode":"%s"}' "$sha" "$size" "$mode"
             ;;
         text)
             sha=$(prov_sha_text "$sval") || return 1
-            jq -nc --arg sha "$sha" '{sha:$sha}'
+            printf '{"sha":"%s"}' "$sha"
             ;;
         json)
             c=$(_prov_json_canon "$sval") || { _prov_err "not valid JSON: $sval"; return 1; }
             case "$kind" in
-                json-key|json-elem) sha=$(prov_sha_text "$c") || return 1; jq -nc --arg sha "$sha" '{sha:$sha}' ;;
-                *) jq -nc --argjson v "$c" '{value:$v}' ;;
+                json-key|json-elem) sha=$(prov_sha_text "$c") || return 1; printf '{"sha":"%s"}' "$sha" ;;
+                *) printf '{"value":%s}' "$c" ;;
             esac
             ;;
     esac
@@ -286,14 +295,14 @@ _prov_snapshot() {
     _PROV_SNAP_PATH="" _PROV_SNAP_REASON=""
     case "$stype" in
         file) sz=$(_prov_size "$sval" 2>/dev/null) || sz=0 ;;
-        *) sz=$(printf '%s' "$sval" | wc -c | tr -d ' ') ;;
+        *) sz=$(printf '%s' "$sval" | wc -c) ;;
     esac
     if [ "${sz:-0}" -gt "$_PROV_SNAP_MAX" ]; then _PROV_SNAP_REASON=too-large; return 1; fi
     case "$iid" in ''|.|..|*[!A-Za-z0-9._-]*) _PROV_SNAP_REASON=unsafe-iid; return 1 ;; esac
     dir=$(prov_dir 2>/dev/null) || { _PROV_SNAP_REASON=backups-dir; return 1; }
     bdir="$dir/provenance-backups/$iid"
     _prov_refuse_symlink "$dir/provenance-backups" "$bdir" 2>/dev/null || { _PROV_SNAP_REASON=backups-dir; return 1; }
-    ( umask 077; mkdir -p "$bdir" ) 2>/dev/null || { _PROV_SNAP_REASON=backups-dir; return 1; }
+    [ -d "$bdir" ] || ( umask 077; mkdir -p "$bdir" ) 2>/dev/null || { _PROV_SNAP_REASON=backups-dir; return 1; }
     n=$(shopt -u failglob 2>/dev/null; c=1; for _f in "$bdir"/*; do [ -e "$_f" ] && c=$((c + 1)); done; echo "$c")
     while :; do
         dest="$bdir/$(printf '%03d-%s' "$n" "${upath##*/}").ours"
@@ -316,7 +325,7 @@ prov_record() {
     [ $# -ge 3 ] || { _prov_err "prov_record: usage: prov_record <op> <kind> <path|-> [flags]"; return 2; }
     local op="$1" kind="$2" path="$3" unit="" scope="" class="" row="" writer=""
     local pre_t="" pre_v="" post_t="" post_v="" backup=0 dry=0 fields='{}' k v cpath="" iid implicit=0
-    local pre='null' post='null' bk='null' body snapkv='{}'
+    local pre='null' post='null' bk='null' body snapped=""
     shift 3
     case "$op" in ''|*[[:space:]]*) _prov_err "prov_record: unknown op '$op'"; return 2 ;; esac
     case "$kind" in ''|*[[:space:]]*) _prov_err "prov_record: unknown kind '$kind'"; return 2 ;; esac
@@ -375,16 +384,16 @@ prov_record() {
             bk=$(_prov_backup "$iid" "${cpath:-${unit:-unit}}" "$pre_t" "$pre_v") || return 1
             bk=$(jq -nc --arg v "$bk" '$v')
         fi
-        pre=$(jq -nc --argjson b "$body" --argjson bk "$bk" '{state:"present"} + $b + {backup:$bk}') || return 1
+        pre="{\"state\":\"present\",${body:1:${#body}-2},\"backup\":$bk}"
     fi
     if [ -n "$post_t" ]; then post=$(_prov_body post "$kind" "$post_t" "$post_v") || return 1; fi
     case " $kind " in
         " file "|" shim "|" block ") case "$class:$op:$post_t" in
             code:create:file|code:create:text|code:replace:file|code:replace:text|code:insert:file|code:insert:text)
                 if _prov_snapshot "$iid" "${cpath:-${unit:-unit}}" "$post_t" "$post_v"; then
-                    snapkv=$(jq -nc --arg v "$_PROV_SNAP_PATH" '{snap:$v}') || return 1
+                    snapped=1
                 else
-                    snapkv=$(jq -nc --arg r "$_PROV_SNAP_REASON" '{snap:null,snap_skip:$r}') || return 1
+                    snapped=0
                 fi ;;
         esac ;;
     esac
@@ -393,7 +402,7 @@ prov_record() {
     _prov_append "$(jq -nc --arg t "$(_prov_now)" --arg iid "$iid" --arg op "$op" --arg kind "$kind" \
         --arg path "$cpath" --arg unit "$unit" --arg scope "$scope" --arg class "$class" \
         --argjson fields "$fields" --argjson pre "$pre" --argjson post "$post" \
-        --argjson snapkv "$snapkv" --arg writer "$writer" --arg row "$row" \
+        --arg snapped "$snapped" --arg snap "${_PROV_SNAP_PATH:-}" --arg skip "${_PROV_SNAP_REASON:-}" --arg writer "$writer" --arg row "$row" \
         '{t:$t,iid:$iid,op:$op,kind:$kind}
          + (if $path != "" then {path:$path} else {} end)
          + (if $unit != "" then {unit:$unit} else {} end)
@@ -402,7 +411,7 @@ prov_record() {
          + $fields
          + (if $pre != null then {pre:$pre} else {} end)
          + (if $post != null then {post:$post} else {} end)
-         + $snapkv
+         + (if $snapped == "1" then {snap:$snap} elif $snapped == "0" then {snap:null,snap_skip:$skip} else {} end)
          + (if $writer != "" then {writer:$writer} else {} end)
          + (if $row != "" then {manifest_row:$row} else {} end)')" || return 1
     if [ "$implicit" = 1 ]; then _prov_append "$(_prov_end_row "$iid" ok "")" || return 1; fi

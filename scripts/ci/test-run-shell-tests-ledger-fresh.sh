@@ -103,10 +103,7 @@ scripts/handover/chief-kit/test-brief-lint.sh	280
 scripts/handover/chief-kit/test-chief-kit-e2e.sh	35
 scripts/handover/chief-kit/test-chief-wait-b.sh	392
 scripts/handover/chief-kit/test-chief-wait-pool.sh	379
-scripts/handover/chief-kit/test-chief-wait-r0.sh	37
-scripts/handover/chief-kit/test-chief-wait-r0-b.sh	58
-scripts/handover/chief-kit/test-chief-wait-r0-c.sh	50
-scripts/handover/chief-kit/test-chief-wait-r0-d.sh	162
+scripts/handover/chief-kit/test-chief-wait-r0.sh	362
 scripts/handover/chief-kit/test-chief-wait.sh	353
 scripts/handover/chief-kit/test-close-wrapped-worker.sh	100
 scripts/handover/chief-kit/test-cr-disposition.sh	214
@@ -138,9 +135,7 @@ scripts/handover/chief-kit/test-tick-deadwin.sh	20
 scripts/handover/chief-kit/test-tick-fields.sh	289
 scripts/handover/chief-kit/test-tick-nolive.sh	34
 scripts/handover/chief-kit/test-tick-repair.sh	286
-scripts/handover/chief-kit/test-tick-rmqueue.sh	78
-scripts/handover/chief-kit/test-tick-rmqueue-b.sh	87
-scripts/handover/chief-kit/test-tick-rmqueue-c.sh	133
+scripts/handover/chief-kit/test-tick-rmqueue.sh	328
 scripts/handover/chief-kit/test-tick.sh	251
 scripts/handover/chief-kit/test-tracker.sh	27
 scripts/handover/chief-kit/test-worker-doc-lock.sh	11
@@ -149,12 +144,8 @@ scripts/handover/chief-kit/test-worker-jira-status.sh	128
 scripts/handover/chief-kit/test-worker-pretrust.sh	72
 scripts/handover/chief-kit/test-wrap-merged.sh	101
 scripts/handover/chief-kit/test-write-verdict.sh	120
-scripts/handover/chief/test-chief-b.sh	79
-scripts/handover/chief/test-chief-b-b.sh	106
-scripts/handover/chief/test-chief-c.sh	74
-scripts/handover/chief/test-chief-c-b.sh	95
-scripts/handover/chief/test-chief-c-c.sh	47
-scripts/handover/chief/test-chief-c-d.sh	86
+scripts/handover/chief/test-chief-b.sh	271
+scripts/handover/chief/test-chief-c.sh	545
 scripts/handover/chief/test-chief-handoff-roundtrip.sh	20
 scripts/handover/chief/test-chief.sh	241
 scripts/handover/test-generate-morning-briefing.sh	37
@@ -175,7 +166,7 @@ scripts/himmelctl/test/test-wizard-config.sh	17
 scripts/himmelctl/test/test-wizard-derive.sh	15
 scripts/himmelctl/test/test-wizard-luna-sections.sh	32
 scripts/himmelctl/test/test-wizard-probes.sh	60
-scripts/himmelctl/test/test-wizard-save-profile.sh	21
+scripts/himmelctl/test/test-wizard-save-profile.sh	307
 scripts/himmelctl/test/test-wizard-statusreport.sh	30
 scripts/himmelctl/test/test-wizard-vm-mode.sh	17
 scripts/hooks/test-auto-approve-safe-bash.sh	56
