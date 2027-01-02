@@ -35,13 +35,13 @@ export function telegramGroups(o: TelegramGroupsOpts) {
 type Result = { status: number; body: Record<string, unknown>; audit: { action: string; target: string; ok: boolean } | null };
 const fail = (status: number, error: string): Result => ({ status, body: { error }, audit: null });
 
-export function telegramGroupWrite(b: Record<string, unknown>, o: TelegramGroupsOpts & { session?: boolean }): Result {
+export function telegramGroupWrite(b: Record<string, unknown>, o: TelegramGroupsOpts, session: boolean): Result {
   if (typeof b.group !== "string" || !(ROUTE_GROUPS as readonly string[]).includes(b.group)) return fail(400, "not a group this page can set");
   const group = b.group as RouteGroup;
   if (typeof b.id !== "string") return fail(400, "id required");
   const id = b.id.trim();
   if (id !== "" && (!GROUP_ID.test(id) || !Number.isSafeInteger(Number(id)))) return fail(400, BAD_ID);
-  if (!o.session) return fail(403, `log in to change telegram.chats, or run: himmelctl config set telegram.chats.${group}.id <group id>`);
+  if (!session) return fail(403, `log in to change telegram.chats, or run: himmelctl config set telegram.chats.${group}.id <group id>`);
   const file = join(dirOf(o), "config.json");
   let doc: unknown = {};
   try { doc = JSON.parse(readFileSync(file, "utf8")); }

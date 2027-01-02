@@ -8,7 +8,7 @@ import { createHash } from "node:crypto";
 import { promisify } from "node:util";
 import { gzip } from "node:zlib";
 import { lstat, stat } from "node:fs/promises";
-import { basename, dirname, extname, join, resolve, sep } from "node:path";
+import { basename, dirname, extname, join, resolve } from "node:path";
 import { scrubProviderKeys } from "./scrub-provider-keys";
 import { redact, redactDeep, envValues } from "../himmelctl/lib/redact.js";
 import { parseDotEnv } from "../himmelctl/lib/probes.js";
@@ -21,7 +21,7 @@ import { ActionError, buildTable, loadRegistries, resolveAction, type Resolved }
 import { shellLine } from "./public/render.js";
 import { acquireLock, groupAlive, lockLive, runChild, type Busy, type Lock } from "./lock";
 import { readFreshness } from "./freshness";
-import { readBank, readLegs, readMode, readMonitoring, readPromptCache, readStateHealth } from "./health-sources";
+import { readBank, readDesk, readLegs, readMode, readMonitoring, readPromptCache, readStateHealth } from "./health-sources";
 import { readRagEvalRows } from "./rag-eval";
 import { readQuota } from "./quota-sources";
 import { givenPaths, isProtected, loadFeed, readProjects, saveFeed, summarize } from "./projects";
@@ -47,6 +47,7 @@ import { readReviewers } from "./reviewers";
 import { answeredInventory } from "./tool-inventory";
 import { scanAgentSetup } from "./agent-setup-scan";
 import { findDoc, readBoardFile, readSectionsFile, scrub, validName } from "./agui/board";
+import { fileInside } from "./inside";
 import { sectionsPathOf } from "../handover/chief-kit/board-section.mjs";
 import { readOrCreateToken, readPrivateFile } from "./token-file";
 import { jiraCopy, mergedSettings, settingsEnv } from "./tracker-sources";
@@ -113,6 +114,7 @@ const STATIC: Record<string, [string, string]> = {
   "/status-start.js": ["status-start.js", "application/javascript; charset=utf-8"],
   "/status-notes.js": ["status-notes.js", "application/javascript; charset=utf-8"],
   "/status-machines.js": ["status-machines.js", "application/javascript; charset=utf-8"],
+  "/status-desk.js": ["status-desk.js", "application/javascript; charset=utf-8"],
   "/status-live.js": ["status-live.js", "application/javascript; charset=utf-8"],
   "/status-waves.js": ["status-waves.js", "application/javascript; charset=utf-8"],
   "/status-workflow.js": ["status-workflow.js", "application/javascript; charset=utf-8"],
@@ -253,7 +255,7 @@ function staleBanner(html: string, dist: string, web: string): string {
   return html.replace(/^(\s*<!doctype[^>]*>)?/i, (d) => d + banner);
 }
 
-function aguiFile(dist: string, path: string, web = AGUI_WEB): Response {
+async function aguiFile(dist: string, path: string, web = AGUI_WEB): Promise<Response> {
   let root: string;
   try { root = realpathSync(dist); statSync(join(root, "index.html")); }
   catch {
@@ -263,17 +265,13 @@ function aguiFile(dist: string, path: string, web = AGUI_WEB): Response {
   }
   let rel: string;
   try { rel = decodeURIComponent(path.slice("/agui/".length)) || "index.html"; } catch { return new Response("not found", { status: 404 }); }
-  let real: string;
-  try { real = realpathSync(join(root, rel)); } catch { return new Response("not found", { status: 404 }); }
-  const type = AGUI_TYPES[extname(real)];
-  if (!real.startsWith(root + sep) || !type) return new Response("not found", { status: 404 });
+  const real = await fileInside(root, rel.split("/"));
+  const type = real && AGUI_TYPES[extname(real)];
+  if (!real || !type) return new Response("not found", { status: 404 });
   try {
-    if (statSync(real).isFile()) {
-      const body = real === join(root, "index.html") ? staleBanner(readFileSync(real, "utf8"), root, web) : readFileSync(real);
-      return new Response(body, { headers: { "content-type": type, "cache-control": "no-store" } });
-    }
-  } catch { }
-  return new Response("not found", { status: 404 });
+    const body = real === join(root, "index.html") ? staleBanner(readFileSync(real, "utf8"), root, web) : readFileSync(real);
+    return new Response(body, { headers: { "content-type": type, "cache-control": "no-store" } });
+  } catch { return new Response("not found", { status: 404 }); }
 }
 
 type Env = Record<string, string | undefined>;
@@ -372,7 +370,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
   const projectRoot = opts.projectRoot ?? process.cwd();
   const trackerRoot = opts.projectRoot ?? opts.root ?? process.cwd();
   const senv = () => settingsEnv(stationRoot(trackerRoot), env);
-  const machines = machinesReader(env, root, now);
+  const FLEET_HEALTH: Record<string, () => unknown> = { "/api/machines": machinesReader(env, root, now), "/api/desk": () => readDesk(env, now()) };
   const setupOpts = { env, home: env.HOME || homedir(), himmelRoot: root, projectRoot };
   const himmelctl = himmelctlBin(env);
   const stateDir = join(env.HOME || homedir(), ".himmel", "state", "config-ui");
@@ -1147,9 +1145,9 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
         if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
         return json(layersOf(env));
       }
-      if (path === "/api/machines") {
+      if (path in FLEET_HEALTH) {
         if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
-        return json(redactOut(await machines()));
+        return json(redactOut(await FLEET_HEALTH[path]()));
       }
       if (path === "/api/checks") {
         if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
@@ -1243,7 +1241,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
       if (path === "/api/fleet-cap") return locked(() => saved(writeCap(capEnvFile(), env, b as Record<string, unknown>)));
       if (path === "/api/vm") return locked(() => saved(writeVm(b as Record<string, unknown>, { session })));
       if (path === "/api/setup/secret") return setupWriteRoute(() => secretWrite(b as Record<string, unknown>, { ...setupOpts, serviceMode: !!opts.noIdle, session }));
-      if (path === "/api/setup/telegram-group") return setupWriteRoute(() => telegramGroupWrite(b as Record<string, unknown>, { env, home: setupOpts.home, session }));
+      if (path === "/api/setup/telegram-group") return setupWriteRoute(() => telegramGroupWrite(b as Record<string, unknown>, { env, home: setupOpts.home }, session));
       if (path === "/api/setup/account") return setupWriteRoute(() => accountCreate(b as Record<string, unknown>, accountOpts));
       if (path === "/api/setup/verify") return verifyRoute();
       if (path === "/api/preview") return previewRoute(b as Record<string, unknown>);
