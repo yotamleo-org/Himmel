@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // tracker.mjs — JS mirror of the tracker seam's normalisation.
 import fs from 'node:fs';
-import { fileURLToPath } from 'node:url';
+import { isMain } from './is-main.mjs';
 
 export function normalizeJiraIssue(d) {
     const f = d.fields || {};
@@ -99,4 +99,4 @@ function main(argv) {
     }
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) main(process.argv.slice(2));
+if (isMain(import.meta.url)) main(process.argv.slice(2));

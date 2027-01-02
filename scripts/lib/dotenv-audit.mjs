@@ -2,7 +2,7 @@
 // Read-only .env allowlist diagnostics. Never return file values.
 import { readdirSync, readFileSync, existsSync } from 'node:fs';
 import { join, relative } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { isMain } from './is-main.mjs';
 
 const NAMED_READERS = {
   'scripts/telegram/poller.ts': ['TELEGRAM_BOT_TOKEN', 'TELEGRAM_AUTO_ACTIONS'],
@@ -85,6 +85,6 @@ export function auditDotenv(root) {
   return rows;
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+if (isMain(import.meta.url)) {
   for (const row of auditDotenv(process.argv[2])) console.log(`${row.sev}\t${row.msg}`);
 }
