@@ -162,6 +162,12 @@ test("a session goes to a ticket Jira knows, or to the ticket of the pull reques
   expect(m.counts.elsewhere.sessions).toBe(0);
 });
 
+test("a session whose title names no ticket goes to the ticket of the open pull request it is linked to", () => {
+  const prs = [["example/repo", 7], ["other/repo", 8], ["example/repo", 9]].map(([repo, number]) => ({ number, url: `https://github.com/${repo}/pull/${number}`, open: true })) as T3Node["prs"];
+  const f = world([{ k: 1 }, { k: 2 }, { k: 3 }], { db: db({ prs: [dbPr(7, "PROJ-2"), dbPr(8, "PROJ-3")] }), t3: [node("The month view", { prs }), node("The week view", { prs, state: "waiting", waits: "command" }), node("The year view", { prs, state: "waiting", waits: "answer" }), node("PROJ-1 Build it", { prs })] });
+  expect(build(f).model.tickets.map((t) => [t.key, t.sessions.map((s) => s.title)])).toEqual([["PROJ-1", ["PROJ-1 Build it"]], ["PROJ-2", ["The month view", "The week view"]], ["PROJ-3", []]]);
+});
+
 test("children and waiting tickets of another version are in outside", () => {
   const f = world([
     { k: 1, blockedBy: ["PROJ-4", "PROJ-999"], parent: "PROJ-3" }, { k: 2, ...DONE, parent: "PROJ-6" }, { k: 3, type: "Epic", fv: ["v0.9.2"] }, { k: 4, ...DONE, fv: ["v0.9.0"] },
