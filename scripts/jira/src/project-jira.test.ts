@@ -65,7 +65,7 @@ function jira(allow: string, more: Record<string, string> = {}): Promise<string>
 it('without a Jira of its own, a project uses the one of the computer', async () => {
   await jira(ours.host);
   expect(new Set(ours.got)).toEqual(new Set([basic('our@example.invalid', 'our-key')]));
-}, 30_000);
+});
 
 it('the key of a project goes to its address with its email, and the key of the computer stays away', async () => {
   names(theirs.host);
@@ -73,7 +73,7 @@ it('the key of a project goes to its address with its email, and the key of the 
   await jira(theirs.host);
   expect(new Set(theirs.got)).toEqual(new Set([basic('shop@example.invalid', 'shop-key')]));
   expect(ours.got).toEqual([]);
-}, 30_000);
+});
 
 it('with one of the three missing, or a key for another address, nothing is sent', async () => {
   names(theirs.host);
@@ -86,7 +86,7 @@ it('with one of the three missing, or a key for another address, nothing is sent
   rmSync(join(shop, '.himmel', 'project.conf'));
   expect(await jira(theirs.host, { JIRA_BASE_URL: `http://${theirs.host}` })).toContain('JIRA_BASE_URL of the environment');
   expect([...theirs.got, ...ours.got]).toEqual([]);
-}, 60_000);
+});
 
 it('a site that sends the command on to another one does not pass the key on', async () => {
   names(theirs.host);
@@ -95,4 +95,4 @@ it('a site that sends the command on to another one does not pass the key on', a
   await jira(theirs.host);
   expect(theirs.got).toContain(basic('shop@example.invalid', 'shop-key'));
   expect(ours.got.filter(Boolean)).toEqual([]);
-}, 30_000);
+});
