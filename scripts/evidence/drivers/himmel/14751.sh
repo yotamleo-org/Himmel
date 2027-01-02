@@ -10,6 +10,7 @@ trap 'echo "fixture error at $LINENO"; exit 2' ERR
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE HIMMEL_JIRA_MIRROR HIMMEL_HOLD_DOC HIMMEL_HOLD_KEY BRIEF_LINT_MIRROR
 repo=$PWD
 KP=HIMMEL
+export HIMMEL_SECRETS_KEYRING=off
 . scripts/lib/prim.sh || exit 2
 w=$(tmpdir) || exit 2
 trap 'rm -rf "$w"' EXIT
