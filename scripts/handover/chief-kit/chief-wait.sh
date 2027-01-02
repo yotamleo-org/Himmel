@@ -79,7 +79,7 @@
 #                               the wake line carries
 #                               dispatchable=<n> keys=<KEY>,..., the count and keys of
 #                               the rows tick.sh --pool-dispositions calls dispatchable and unparked
-#                               (LOCAL, CLOUD, RESUME, DESIGN rows and a series' tickets; also on a
+#                               (LOCAL, RESUME, DESIGN rows and a series' tickets; also on a
 #                               pool-unresolved wake; a pool that lists a row keeps
 #                               this wake even when every key carries a
 #                               pool-disposition: line), ` backlog=unread` when the
@@ -1903,7 +1903,7 @@ pool_view() {
             for (i = 1; i <= NR; i++) {
                 n = split(line[i], f, "\t")
                 if (i in sk) kind[i] = "series"
-                else if (f[1] ~ /^(LOCAL\??|CLOUD|RESUME|MERGED-NOT-CLOSED)$/ && f[2] ~ /^[A-Z][A-Z0-9_]*-[0-9]+$/) {
+                else if (f[1] ~ /^(LOCAL\??|RESUME|MERGED-NOT-CLOSED)$/ && f[2] ~ /^[A-Z][A-Z0-9_]*-[0-9]+$/) {
                     is_cur = 0
                     m = split(f[4], v, ",")
                     for (j = 1; j <= m; j++) if (ver != "" && v[j] == ver) is_cur = 1

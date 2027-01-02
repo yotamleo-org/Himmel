@@ -797,7 +797,7 @@ recorded included. An ask on settings or `.github/`
 - `ci-masked`: an open, non-draft, same-repo PR to `main` whose newest `CI` run at its head is cancelled or failed while an older `CI` run there succeeded.
 - `judge-owed`: a standing READY at a head with no verdict, on a PR that has a verdict at another head, where `delta-class.sh` prints `trust` or `finding` (`none` lists nothing).
 - `judge-stale`: a standing READY at the PR's head with no GO file, while a judge-pending marker for that PR and head (written by `gen-judge-brief.py --dispatch-json`) has had no verdict for 60 min or more; `go.sh` refuses that head until the verdict lands. Its `next:` saves the verdict under the marker's id if the judge ruled, else sends the same spec out again. A younger open marker lists `judge-running` instead, which never wakes.
-- `dispatch-owed`: an operator-directed To Do ticket the dispatcher lists `LOCAL`, `CLOUD`, `DESIGN` or `SERIES`.
+- `dispatch-owed`: an operator-directed To Do ticket the dispatcher lists `LOCAL`, `DESIGN` or `SERIES`.
 - `owed-stale`: an `owed.jsonl` row open for `OWED_STALE_SECS` (default 14400) or more.
 - `proof-wake <KEY> <ids>`: woken proof rows whose wake fired (staged rows left out). Printed only: the chief starts a read-only proof worker in T3 for them.
 - `silent-owed`: a `SILENT-ACT <worker> live-silent` bullet in the chief doc with no `SILENT-ACTED <worker> unblocked|relaunched|closed` bullet after it. The row quotes the worker's last words and the bullet that clears it; `chief.sh next` refuses while one is listed.

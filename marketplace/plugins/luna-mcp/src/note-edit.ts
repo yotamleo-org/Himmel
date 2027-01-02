@@ -252,17 +252,49 @@ function isTableDelimiter(line: string, trim: Trim): boolean {
   return row.split("|").every((cell) => DELIMITER_CELL.test(trim(cell)));
 }
 
+type BlockKind = "list" | "html" | "other" | null;
+
+function closesFence(mark: RegExpExecArray | null, fence: string): boolean {
+  return Boolean(mark && mark[1]?.startsWith(fence) && mark[2]?.trim() === "");
+}
+
+function openingFence(mark: RegExpExecArray | null): string | null {
+  if (!mark || (mark[1]?.startsWith("`") && mark[2]?.includes("`"))) return null;
+  return mark[1] as string;
+}
+
+function isIndentedListContinuation(block: BlockKind, line: string): boolean {
+  return block === "list" && /^(?: {2}|\t)/.test(line);
+}
+
+function stepBodyBlock(
+  line: string,
+  lineIndex: number,
+  block: BlockKind,
+  paragraph: number | null,
+  trim: Trim,
+): { block: BlockKind; paragraph: number | null } {
+  if (block === "html") return { block, paragraph };
+  if (HTML_BLOCK.test(line) && !isIndentedListContinuation(block, line)) return { block: "html", paragraph: null };
+  if (RULE.test(line)) return { block: null, paragraph: null };
+  if (QUOTE_OR_ROW.test(line) || isTableDelimiter(line, trim) || (paragraph === null ? LIST_ITEM : INTERRUPTING_ITEM).test(line)) {
+    return { block: LIST_ITEM.test(line) ? "list" : "other", paragraph: null };
+  }
+  if (block === null && paragraph === null && !/^(?: {4}|\t)/.test(line)) return { block, paragraph: lineIndex };
+  return { block, paragraph };
+}
+
 function headingsOf(lines: readonly string[], first: number, trim: Trim = trimBlanks): Heading[] {
   const headings: Heading[] = [];
   let fence: string | null = null;
   let paragraph: number | null = null;
-  let block: "list" | "html" | "other" | null = null;
+  let block: BlockKind = null;
   let blank = false;
   for (let i = first; i < lines.length; i++) {
     const line = lines[i] as string;
     const mark = /^ {0,3}(`{3,}|~{3,})(.*)$/s.exec(line);
     if (fence !== null) {
-      if (mark && mark[1]?.startsWith(fence) && mark[2]?.trim() === "") {
+      if (closesFence(mark, fence)) {
         fence = null;
         blank = block !== "html";
       }
@@ -273,12 +305,13 @@ function headingsOf(lines: readonly string[], first: number, trim: Trim = trimBl
       blank = true;
       continue;
     }
-    if (blank && !(block === "list" && /^(?: {2}|\t)/.test(line))) block = null;
+    if (blank && !isIndentedListContinuation(block, line)) block = null;
     blank = false;
+    const openedFence = openingFence(mark);
     const underline = paragraph === null ? undefined : UNDERLINE.exec(line)?.[1];
     const hashes = /^ {0,3}(#{1,6})(?:[ \t]|$)/.exec(line)?.[1];
-    if (mark && !(mark[1]?.startsWith("`") && mark[2]?.includes("`"))) {
-      fence = mark[1] as string;
+    if (openedFence !== null) {
+      fence = openedFence;
       paragraph = null;
     } else if (underline) {
       headings.push({ line: paragraph as number, level: underline.startsWith("=") ? 1 : 2, underlined: true });
@@ -287,19 +320,8 @@ function headingsOf(lines: readonly string[], first: number, trim: Trim = trimBl
       headings.push({ line: i, level: hashes.length, underlined: false });
       paragraph = null;
       if (block !== "html") block = null;
-    } else if (block === "html") {
-      continue;
-    } else if (HTML_BLOCK.test(line) && !(block === "list" && /^(?: {2}|\t)/.test(line))) {
-      block = "html";
-      paragraph = null;
-    } else if (RULE.test(line)) {
-      paragraph = null;
-      block = null;
-    } else if (QUOTE_OR_ROW.test(line) || isTableDelimiter(line, trim) || (paragraph === null ? LIST_ITEM : INTERRUPTING_ITEM).test(line)) {
-      block = LIST_ITEM.test(line) ? "list" : "other";
-      paragraph = null;
-    } else if (block === null && paragraph === null && !/^(?: {4}|\t)/.test(line)) {
-      paragraph = i;
+    } else {
+      ({ block, paragraph } = stepBodyBlock(line, i, block, paragraph, trim));
     }
   }
   return headings;
