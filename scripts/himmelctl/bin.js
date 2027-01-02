@@ -203,9 +203,12 @@ commands:
                             them and says what each one does
                           --layer says where such a setting stands: computer
                             (himmel.conf), local (himmel.conf.local, never
-                            shared) or project (.himmel/project.conf, shared
-                            with the project; a few settings only). Without it:
-                            where your own value stands now, else computer
+                            shared), project (.himmel/project.conf, shared
+                            with the project) or project-local (the same with
+                            .local at the end: you, in this project, never
+                            shared); the last two take a few settings only.
+                            Without it: where the value stands on this
+                            computer now, else computer; never a project's file
                           config.json paths (policy.*, features.*, overlays.*,
                             reports.*, ...) are listed by config list; a
                             protected one is set only from your own terminal,
@@ -5151,6 +5154,7 @@ function writeConfigVar(key, value, args, targets) {
       continue;
     }
     try {
+      if (args.layer === 'project-local') behaviourConfigLib.keepOwnConfOut(target);
       behaviourConfigLib.upsertConfEntries(target, [[key, value]]);
     } catch (e) {
       console.error(`himmelctl: failed to write ${key} to ${target}: ${e.message}`);
@@ -5592,12 +5596,19 @@ function refuseConfWrite(verb, keys, args) {
       console.error(`himmelctl: config ${verb}: ${dotted} ${key ? `can stand in: ${allowed.join(', ')}` : 'has one place only; leave --layer out'}`);
       return 2;
     }
-    if (!behaviourConfigLib.layerFile(args.layer)) {
-      console.error(`himmelctl: config ${verb}: --layer project needs a git project; run it in the project's folder`);
+    const file = behaviourConfigLib.layerFile(args.layer);
+    if (!file) {
+      console.error(`himmelctl: config ${verb}: --layer ${args.layer} needs a git project; run it in the project's folder`);
+      return 2;
+    }
+    const problem = args.layer === 'project-local' && verb === 'set' && behaviourConfigLib.ownConfProblem(file);
+    if (problem) {
+      console.error(`himmelctl: config set: ${file} is not read: ${problem}`);
       return 2;
     }
   }
-  if (args.dryRun || !(plain || args.layer === 'project')) return 0;
+  const project = (args.layer || '').startsWith('project');
+  if (args.dryRun || !(plain || project)) return 0;
   const gate = require('./lib/operator-gate.js').check();
   if (gate.ok) return 0;
   console.error(`himmelctl: config ${verb}: ${dotted}${plain ? '' : ' for a project'} is operator-only: ${gate.reasons.join('; ')}`);
@@ -6025,7 +6036,7 @@ function cmdConfigHandoff() {
 function putBackProblem(line, name) {
   if (line.secret) return 'a key or password is never written down, so the old one is not here; save it again';
   if (line.tooLong) return 'the old value was too long to be written down';
-  if (line.layer === 'project' && !fs.existsSync(line.project)) return `the project ${line.project} is not there any more`;
+  if (line.project && !fs.existsSync(line.project)) return `the project ${line.project} is not there any more`;
   if (line.layer === 'lanes') return line.from ? '' : 'a lane has no reset; switch it on or off';
   const known = line.layer === 'config' ? line.name !== 'version' && lunaConfigLib.pathSpec(line.keys) : behaviourConfigLib.LAYERS.includes(line.layer) && confKeyOf(name.split('.'));
   return known ? '' : 'Himmel does not offer this setting any more';
@@ -6051,7 +6062,7 @@ function cmdConfigHistory(args) {
   if (rows.length === 0) console.log('No setting was changed since Himmel keeps this history.');
   for (const row of rows) {
     const change = row.secret || (row.tooLong ? 'changed (too long to show)' : `${shown(row.from ?? undefined)} -> ${shown(row.to ?? undefined)}`);
-    const where = { project: `project ${row.project}`, key: 'key or password' }[row.layer] || 'this computer';
+    const where = { project: `project ${row.project}`, 'project-local': `only you, in the project ${row.project}`, key: 'key or password' }[row.layer] || 'this computer';
     console.log(`${row.id}  ${new Date(row.time).toLocaleString('sv-SE')}  ${row.path}: ${change}  (${where}, ${row.source === 'page' ? 'from the page' : 'himmelctl config'})`);
   }
   return 0;
@@ -6065,7 +6076,7 @@ async function cmdConfigPutBack(id, { yes, dryRun }) {
     console.error(`himmelctl: config put-back: ${problem}`);
     return 2;
   }
-  console.log(`${name} goes back to ${line.wasDefault ? 'its default' : shown(line.from ?? undefined)}, ${line.layer === 'project' ? `for the project ${line.project}` : 'for this computer'}`);
+  console.log(`${name} goes back to ${line.wasDefault ? 'its default' : shown(line.from ?? undefined)}, ${line.project ? `for the project ${line.project}${line.layer === 'project' ? '' : ', only for you'}` : 'for this computer'}`);
   if (dryRun) return 0;
   if (!yes && !/^y(es)?$/i.test((await askLineSafe('Write it? [y/N] ')).trim())) {
     console.error('himmelctl: config put-back: not confirmed, nothing written');
@@ -6076,7 +6087,7 @@ async function cmdConfigPutBack(id, { yes, dryRun }) {
       ? writeConfigDoc('reset', name, (doc) => { dropLeaf(doc, line.keys); }, {}, `${name} removed`)
       : writeConfigDoc('set', name, (doc) => { setLeaf(doc, line.keys, line.from); }, {}, `${name} -> ${shown(line.from)}`);
   }
-  if (line.layer === 'project') process.chdir(line.project);
+  if (line.project) process.chdir(line.project);
   const args = line.layer === 'lanes' ? {} : { layer: line.layer };
   return line.from === null ? cmdConfigReset(name.split('.'), args) : cmdConfigSetAny(name.split('.'), choiceOf(name, line.from), args);
 }

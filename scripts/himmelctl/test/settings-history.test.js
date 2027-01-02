@@ -49,6 +49,13 @@ test('an old value comes back where it stood, for a project, for the computer an
   s.ok(['set', 'commit.conventional', 'on'], s.game);
   s.ok(['put-back', s.rows()[0].id, '--yes']);
   assert.match(s.ok(['get', 'commit.conventional'], s.game), /: 0 \(layer: project\.conf\)/);
+  const common = () => JSON.parse(s.ok(['list', 'commit.conventional', '--json'], s.game)).rows[0].common;
+  const before = common();
+  s.ok(['set', 'commit.conventional', 'on', '--layer', 'project-local'], s.game);
+  assert.equal(common(), before);
+  assert.deepEqual([s.rows()[0].layer, s.rows()[0].project], ['project-local', s.game]);
+  s.ok(['put-back', s.rows()[0].id, '--yes']);
+  assert.match(s.ok(['get', 'commit.conventional'], s.game), /: 0 \(layer: project\.conf\)/);
   s.ok(['set', 'initiative.pr', 'on']);
   s.ok(['put-back', s.rows()[0].id, '--yes']);
   assert.deepEqual(short(s.rows())[0], ['initiative', 'computer', 'pr', null]);

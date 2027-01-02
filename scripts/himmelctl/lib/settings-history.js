@@ -69,6 +69,7 @@ function confPlace(link) {
   const dir = path.dirname(path.resolve(link));
   const base = path.basename(link);
   if (base === 'project.conf') return { layer: 'project', project: path.dirname(dir) };
+  if (base === 'project.conf.local') return { layer: 'project-local', project: path.dirname(dir) };
   if (base === 'himmel.conf') return { layer: 'computer', dir };
   return base === 'himmel.conf.local' ? { layer: 'local', dir } : { layer: 'other' };
 }
