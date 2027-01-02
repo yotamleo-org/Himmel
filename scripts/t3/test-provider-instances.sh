@@ -2022,7 +2022,7 @@ if pid == 0:
     os._exit(0)
 print(pid, flush=True)
 time.sleep(600)' > "$T/w/ended" & ZPARENT=$!
-i=0; while ! ps -o stat= -p "$(cat "$T/w/ended")" 2>/dev/null | grep -q '^Z' && [ "$i" -lt 200 ]; do sleep 0.1; i=$((i+1)); done
+i=0; while ! grep -q '^Z' < <(ps -o stat= -p "$(cat "$T/w/ended")" 2>/dev/null) && [ "$i" -lt 200 ]; do sleep 0.1; i=$((i+1)); done
 expect_ok "Wf6 the made-up process has ended and is still listed" grep -q '^Z' <<<"$(ps -o stat= -p "$(cat "$T/w/ended")")"
 w_reset working
 printf '{"pid":%s,"startedAt":"2099-01-01T00:00:00.000Z"}\n' "$(cat "$T/w/ended")" > "$W/server-runtime.json"

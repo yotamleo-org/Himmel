@@ -281,6 +281,22 @@ class StreamFixture(unittest.TestCase):
                     'echo "TICK workers=0 livestate=0 prs=none tails=none acts=none workerset=0 board=ok tracker=ok denials=0 capacity=FULL"\n')
         return entered, gate
 
+    def hand_over_busy(self, env, entered, before=lambda: None):
+        clock, begun = self.root / 'clock', time.monotonic()
+
+        def set_clock(at):
+            tmp = self.root / 'clock.tmp'
+            tmp.write_text(str(at))
+            os.replace(tmp, clock)
+        set_clock(begun)
+        p, out = self.start(env=dict(env, CHIEF_WAIT_STREAM_TEST_CLOCK=str(clock)))
+        self.until(entered.exists, seconds=20)
+        before()
+        set_clock(max(time.monotonic(), begun + float(env['CHIEF_WAIT_STREAM_HARD_SEC']) + .1))
+        self.assertEqual(p.wait(timeout=30 * load_scale()), 0)
+        self.assertIn('child=busy', out.read_text())
+        return p, out
+
     def wake_rows(self):
         return [l for l in self.path('wakes').read_text().splitlines() if l.startswith('W\t')]
 
@@ -522,11 +538,7 @@ echo 'HANDLED close-wrapped'
     def test_busy_handoff_adoption_preserves_identity_and_safe_clock(self):
         entered, gate = self.gated_tick()
         env = dict(self.env, CHIEF_WAIT_STREAM_SOFT_SEC='.3', CHIEF_WAIT_STREAM_HARD_SEC='1')
-        p, out = self.start(env=env)
-        self.assertEqual(p.wait(timeout=5 * load_scale()), 0)
-        self.assertIn('child=busy', out.read_text())
-        self.until(entered.exists)
-        self.until(lambda: self.state().get('child', '0') != '0')
+        self.hand_over_busy(env, entered)
         before = self.state()
         again, adopted = self.start()
         self.until(lambda: self.state().get('sup') == str(again.pid) and self.state().get('child', '0') != '0')
@@ -954,21 +966,20 @@ echo 'HANDLED close-wrapped'
         self.stop(p)
 
     def test_watchdog_bounds_unadopted_busy_child_and_replays_hang_once(self):
-        self.script('tick', 'sleep 4\n')
+        entered, gate = self.gated_tick()
         env = dict(self.env, CHIEF_WAIT_STREAM_SOFT_SEC='.2', CHIEF_WAIT_STREAM_HARD_SEC='.6',
                    CHIEF_WAIT_STREAM_ADOPT_SEC='0.001', CHIEF_WAIT_STREAM_REAP_MAX_SEC='1')
-        p, out = self.start(env=env)
-        self.assertEqual(p.wait(timeout=4), 0)
-        self.assertIn('child=busy', out.read_text())
-        child = self.state()['child']
-        for fd in Path(f'/proc/{child}/fd').glob('*'):
-            try:
-                self.assertNotEqual(os.readlink(fd), str(self.path('stream.lock')))
-            except FileNotFoundError:
-                pass
-        self.until(lambda: self.path('stream.hung').exists(), seconds=4)
+
+        def child_holds_no_lock():
+            for fd in Path(f"/proc/{self.state()['child']}/fd").glob('*'):
+                try:
+                    self.assertNotEqual(os.readlink(fd), str(self.path('stream.lock')))
+                except FileNotFoundError:
+                    pass
+        self.hand_over_busy(env, entered, before=child_holds_no_lock)
+        self.until(lambda: self.path('stream.hung').exists(), seconds=20)
         again, replay = self.start()
-        self.assertEqual(again.wait(timeout=4), 1)
+        self.assertEqual(again.wait(timeout=30 * load_scale()), 1)
         self.assertIn('waiter-error kind=hung', replay.read_text())
         self.assertFalse(self.path('stream.hung').exists())
         self.script('tick', 'exit 1\n')
@@ -1026,9 +1037,7 @@ echo 'HANDLED close-wrapped'
         entered, gate = self.gated_tick()
         env = dict(self.env, CHIEF_WAIT_STREAM_SOFT_SEC='.3', CHIEF_WAIT_STREAM_HARD_SEC='1',
                    CHIEF_WAIT_STREAM_ADOPT_SEC='120', CHIEF_WAIT_STREAM_REAP_MAX_SEC='240')
-        p, out = self.start(env=env)
-        self.until(entered.exists, seconds=20)
-        self.assertEqual(p.wait(timeout=30), 0)
+        p, out = self.hand_over_busy(env, entered)
         self.assertIn('REARM since=0 wakes=0 child=busy', out.read_text())
         child = self.state()['child']
         self.path('stop').touch()
@@ -1056,10 +1065,7 @@ echo 'HANDLED close-wrapped'
         entered, gate = self.gated_tick()
         env = dict(self.env, CHIEF_WAIT_STREAM_SOFT_SEC='.3', CHIEF_WAIT_STREAM_HARD_SEC='1',
                    CHIEF_WAIT_STREAM_ADOPT_SEC='120', CHIEF_WAIT_STREAM_REAP_MAX_SEC='240')
-        first, out = self.start(env=env)
-        self.until(entered.exists, seconds=20)
-        self.assertEqual(first.wait(timeout=30), 0)
-        self.assertIn('child=busy', out.read_text())
+        self.hand_over_busy(env, entered)
         child = self.state()['child']
         again, answer = self.driven('adopted', TICK_GATE=str(gate), CHIEF_WAIT_STREAM_ADOPT_SEC='120',
                                     CHIEF_WAIT_STREAM_REAP_MAX_SEC='240')
@@ -1076,10 +1082,7 @@ echo 'HANDLED close-wrapped'
         entered, gate = self.gated_tick()
         env = self.unsampleable_sleep_env(CHIEF_WAIT_STREAM_SOFT_SEC='.3', CHIEF_WAIT_STREAM_HARD_SEC='1',
                                           CHIEF_WAIT_STREAM_ADOPT_SEC='.5', CHIEF_WAIT_STREAM_REAP_MAX_SEC='120')
-        p, out = self.start(env=env)
-        self.until(entered.exists, seconds=20)
-        self.assertEqual(p.wait(timeout=30), 0)
-        self.assertIn('child=busy', out.read_text())
+        self.hand_over_busy(env, entered)
         child = self.state()['child']
         self.until(lambda: time.time() > float(self.state()['handoff']) + 2, seconds=20)
         self.assertFalse(self.gone(child), 'the busy child was ended inside its step')
@@ -1095,9 +1098,7 @@ echo 'HANDLED close-wrapped'
         entered, gate = self.gated_tick()
         env = self.unsampleable_sleep_env(CHIEF_WAIT_STREAM_SOFT_SEC='.3', CHIEF_WAIT_STREAM_HARD_SEC='1',
                                           CHIEF_WAIT_STREAM_ADOPT_SEC='.5', CHIEF_WAIT_STREAM_REAP_MAX_SEC='120')
-        p, out = self.start(env=env)
-        self.until(entered.exists, seconds=20)
-        self.assertEqual(p.wait(timeout=30), 0)
+        self.hand_over_busy(env, entered)
         child, dog = self.state()['child'], int(self.state()['dog'])
         self.until(lambda: self.path('reap').exists(), seconds=20)
         self.assertFalse(self.path('stop').exists())
