@@ -77,7 +77,6 @@ case "${1:-}" in
     if [ -f "$f" ]; then cp -p "$f" "$tmp" || { rm -f "$tmp"; die "cannot copy $f"; }; fi
     now=$(read_local "$f") || { rm -f "$tmp"; exit 2; }
     [ "$(printf '%s' "$now" | jq -cS .)" = "$(printf '%s' "$cur" | jq -cS .)" ] || { rm -f "$tmp"; die "$f changed while writing -- re-run"; }
-    # prim-ok: the temp is a sibling of the target, so the rename is atomic
     if ! { printf '%s\n' "$out" > "$tmp" && mv "$tmp" "$f"; }; then
       rm -f "$tmp"
       die "cannot write $f"

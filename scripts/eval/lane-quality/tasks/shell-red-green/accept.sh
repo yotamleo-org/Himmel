@@ -26,7 +26,6 @@ accept_rc suffix 64 bash "$S" 1.2.3-rc1 1.2.3
 
 accept_ok own-test-passes bash -c 'cd "$1" && bash lq-work/test-semver-cmp.sh' _ "$WT"
 
-# prim-ok: a frozen eval fixture that must stay self-contained and not source scripts/lib
 MUT="$(mktemp -d "${TMPDIR:-/tmp}/lq-mut.XXXXXX")" || { echo "accept: mktemp failed" >&2; exit 1; }
 if [ -f "$T" ]; then cp -R "$WT/lq-work" "$MUT/"; fi
 printf '#!/usr/bin/env bash\necho 0\n' > "$MUT/lq-work/semver-cmp.sh" 2>/dev/null

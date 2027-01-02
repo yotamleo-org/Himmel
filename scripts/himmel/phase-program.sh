@@ -94,9 +94,9 @@ place() {
     [ ! -d "$dir/placed" ] || die "$dir/placed is a directory; remove it first"
     [ "$1" = on ] || [ ! -L "$dir" ] || die "$dir is a link, and an update does not follow it; nothing changed"
     mkdir -p "$dir" || die "cannot create $dir"
-    mkdir "$dir/.lock" 2>/dev/null || die "another on is running; if none is, remove $dir/.lock" # prim-ok: the program command runs with no shared lib loaded
+    mkdir "$dir/.lock" 2>/dev/null || die "another on is running; if none is, remove $dir/.lock"
     locked=$1
-    new=$(mktemp "$dir/.new.XXXXXX") || die "cannot write in $dir" # prim-ok: the new file must be on the same filesystem as its place
+    new=$(mktemp "$dir/.new.XXXXXX") || die "cannot write in $dir"
     cp -- "$2" "$new" || die "cannot copy $2"
     [ "$(sha256_of "$new")" = "$3" ] || die "the file does not have the digest $3; nothing changed"
     chmod 755 "$new" || die "cannot make the file runnable"
@@ -123,7 +123,7 @@ case "${1:-}" in
     due|fetch)
         [ $# -eq 1 ] || { [ "$1" = due ] && [ $# -eq 2 ]; } || usage
         mkdir -p "${dir%/*}" || die "cannot create ${dir%/*}"
-        work=$(mktemp -d "${dir%/*}/.program.XXXXXX") || die "cannot make a folder for the download" # prim-ok: the program command runs with no shared lib loaded
+        work=$(mktemp -d "${dir%/*}/.program.XXXXXX") || die "cannot make a folder for the download"
         want=$(due_program "$work/pin" "${2:-}")
         case $? in
             0) ;;
