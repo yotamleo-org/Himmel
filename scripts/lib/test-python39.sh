@@ -28,17 +28,18 @@ sys.path[0] = os.path.dirname(os.path.abspath(path))
 try:
     runpy.run_path(path, run_name="loaded")
 except ModuleNotFoundError as e:
-    sys.exit(0 if e.name.split(".")[0] in {names} else f"ModuleNotFoundError: {{e}}")
+    sys.exit(3 if e.name.split(".")[0] in {names} else f"ModuleNotFoundError: {{e}}")
 except FileNotFoundError as e:
-    sys.exit(0 if str(e.filename).startswith("/proc/") else f"FileNotFoundError: {{e}}")
+    sys.exit(3 if str(e.filename).startswith("/proc/") else f"FileNotFoundError: {{e}}")
 except SystemExit:
-    sys.exit(0)
+    sys.exit(3)
 """
 OPTIONAL = {"yaml", "numpy", "playwright", "scrapling", "faster_whisper", "sentence_transformers", "torch", "tomllib", "mcp", "anyio", "httpx"}
 TEST = re.compile(r"(^|/)(test[-_]?[^/]*|tests?/.*|fixtures/.*|testdata/.*|conftest\.py)$")
 
 
 loaded = []
+stopped = []
 
 
 def load(path):
@@ -50,14 +51,16 @@ def load(path):
         return f"{path}:{e.lineno}: {e.msg}"
     if TEST.search(path) or not re.search(r"^if __name__ == ['\"]__main__['\"]", text, re.M):
         return None
-    loaded.append(path)
     run = subprocess.run([sys.executable, "-B", "-c", LOAD.format(names=OPTIONAL), path], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60)
-    return f"{path}: {run.stderr.strip().splitlines()[-1]}" if run.returncode else None
+    if run.returncode not in (0, 3):
+        return f"{path}: {(run.stderr.strip() or 'no message').splitlines()[-1]}"
+    (stopped if run.returncode else loaded).append(path)
+    return None
 
 
 files = sys.argv[1].split("\n")
 with concurrent.futures.ThreadPoolExecutor(6) as pool:
     bad = [b for b in pool.map(load, files) if b]
-print("\n".join(f"FAIL {b}" for b in bad) or f"PASS Python {sys.version.split()[0]} loads {len(loaded)} programs and reads {len(files) - len(loaded)} other files")
+print("\n".join(f"FAIL {b}" for b in bad) or f"PASS Python {sys.version.split()[0]} loads {len(loaded)} programs, {len(stopped)} stop early (an extra package, /proc or an argument is missing), and it reads {len(files) - len(loaded) - len(stopped)} other files")
 sys.exit(bool(bad))
 PY
