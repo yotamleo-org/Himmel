@@ -168,11 +168,11 @@ else
         check "$sig: e2e made its folder" "$([ -n "$own" ] && echo present || echo gone)" present
         kill -"$sig" "$pid"
         for n in $(seq 1 600); do
-            kill -0 "$pid" 2>/dev/null || break  # swallow-ok: a dead pid ends the wait
+            kill -0 "$pid" 2>/dev/null || break
             if [ "$sig" = INT ] && [ $((n % 10)) -eq 0 ]; then kill -INT "$pid" 2>/dev/null; fi
             sleep 0.1
         done
-        kill -0 "$pid" 2>/dev/null && kill -KILL "$pid"  # swallow-ok: a dead pid is the passing case
+        kill -0 "$pid" 2>/dev/null && kill -KILL "$pid"
         wait "$pid"; rc=$?
         want=130; [ "$sig" = TERM ] && want=143
         check "$sig: e2e exit code" "$rc" "$want"
