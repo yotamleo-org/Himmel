@@ -124,7 +124,7 @@ user_wide() {
   out=$(HIMMELCTL_CACHE_DIR="$work/answers" doc "$listed" C133) || fail "d: C133 exited non-zero: $out"
 }
 user_wide "$shipped" user
-has "d: a user-wide install owns its entries" "$out" "OK   C133-user-residue: himmel is installed for the whole user here, and"
+has "d: a user-wide install owns its entries" "$out" "OK   C133-user-residue: himmel is installed for the whole user here"
 has_not "d: a user-wide install gets no warning for them" "$out" "WARN C133"
 user_wide gone-plugin user
 has "d: a plugin himmel no longer ships is WARN, with the command" "$out" "claude plugin uninstall gone-plugin@himmel --scope user"

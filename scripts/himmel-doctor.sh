@@ -5236,7 +5236,7 @@ check_c132_given_scopes() {
 }
 
 check_c133_user_residue() {
-    local id=C133-user-residue node_bin rows keys k own=0 plugin market="$REPO_ROOT/marketplace/.claude-plugin/marketplace.json"
+    local id=C133-user-residue node_bin rows keys k market="$REPO_ROOT/marketplace/.claude-plugin/marketplace.json"
     command -v jq >/dev/null 2>&1 || { emit INFO "$id" "jq not on PATH -- user residue scan skipped"; return 0; }
     node_bin="$(resolve_node 2>/dev/null)" || { emit INFO "$id" "no node -- user residue scan skipped"; return 0; }
     [ -r "$SETTINGS" ] || { emit OK "$id" "no user settings file"; return 0; }
@@ -5257,18 +5257,12 @@ check_c133_user_residue() {
     fi
     if [ "$(install_answer '.scope // empty')" = user ]; then
         while IFS= read -r k; do
-            plugin="${k##* }"
-            case "$k" in
-                *": plugin "*@himmel)
-                    if jq -e --arg n "${plugin%@himmel}" 'any(.plugins[]; .name == $n) | not' "$market" >/dev/null 2>&1; then
-                        emit WARN "$id" "himmel no longer ships the plugin $plugin, and it is still switched on for this user" \
-                            "claude plugin uninstall $plugin --scope user"
-                        continue
-                    fi ;;
-            esac
-            own=$((own + 1))
-        done <<<"$rows"
-        emit OK "$id" "himmel is installed for the whole user here, and $own entries in the user settings file belong to it"
+            [ -n "$k" ] || continue
+            emit WARN "$id" "himmel no longer ships the plugin $k, and it is still switched on for this user" \
+                "claude plugin uninstall $k --scope user"
+        done <<<"$(jq -r --slurpfile m "$market" '($m[0].plugins | map(.name + "@himmel")) as $now
+            | (.enabledPlugins // {}) | to_entries[] | select(.value == true) | .key | select(endswith("@himmel")) | select(. as $k | $now | index($k) | not)' "$SETTINGS" 2>/dev/null)"
+        emit OK "$id" "himmel is installed for the whole user here, so its entries in the user settings file belong to it"
         return 0
     fi
     while IFS= read -r k; do
