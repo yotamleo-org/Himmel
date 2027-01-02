@@ -64,7 +64,7 @@ settings="$folder/.claude/settings.local.json"
 change_settings() {
   local now='{}'
   [ ! -s "$settings" ] || now="$(cat "$settings")"
-  if ! now="$(jq "$@" <<< "$now")" || ! mkdir -p "$folder/.claude" || ! printf '%s\n' "$now" > "$settings"; then
+  if ! now="$(jq -e "$@" <<< "$now")" || [ -z "$now" ] || ! mkdir -p "$folder/.claude" || ! printf '%s\n' "$now" > "$settings"; then
     no_limits "$settings could not be changed"
   fi
 }

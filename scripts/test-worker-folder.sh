@@ -58,6 +58,14 @@ check "its folder is clean" "$(git -C "$d" status --porcelain)" ""
 d="$(make feat/other other)" || fail "no folder for another agent"
 check "another agent gets a plain folder" "$([ -e "$d/.claude/agents" ] || grep -q deny "$d/.claude/settings.local.json" 2>/dev/null || [ -e "$d/.codex/config.toml" ] || echo plain)" plain
 
+for broken in ' ' '[]' '{"a":'; do
+  printf '%s\n' "$broken" > "$P/.claude/settings.local.json"
+  name="feat/broken${#broken}"
+  if d="$(make "$name" claude --tools "Read, Bash")"; then limits="$(jq -r .agent "$d/.claude/settings.local.json" 2>&1)"; else limits="error said"; fi
+  case "$limits" in himmel-worker|"error said") limits=ok ;; esac
+  check "broken settings of the project [$broken] never give a folder that only looks limited" "$limits" ok
+done
+rm -f "$P/.claude/settings.local.json"
 make feat/none claude
 check "a Claude worker without a list of tools is refused" "$? $([ -e "$P/.claude/worktrees/feat+none" ] && echo there)" "1 "
 echo 'model = "x"' > "$P/.codex/config.toml"
