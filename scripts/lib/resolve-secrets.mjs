@@ -106,6 +106,12 @@ export async function keyLayers(root, names, env) {
   return { state, layers };
 }
 
+/** The names, never the values, of every key in the keyring; none while it is locked. */
+export async function keyringNames(root, env) {
+  const { stdout } = await runAsync(['status', '--root', root], env);
+  return [...stdout.matchAll(/^keyring item: (\w+)$/gm)].map(([, name]) => name);
+}
+
 /** Store one value in the keyring through `put --stdin`; true on success. Call only when unlocked. */
 export function putSecret(root, name, value, env, flags = []) {
   return run(['put', '--root', root, ...flags, '--stdin', name], value, env).status === 0;

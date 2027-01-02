@@ -12,7 +12,7 @@ import { basename, dirname, extname, join, resolve, sep } from "node:path";
 import { scrubProviderKeys } from "./scrub-provider-keys";
 import { redact, redactDeep, envValues } from "../himmelctl/lib/redact.js";
 import { parseDotEnv } from "../himmelctl/lib/probes.js";
-import { resolveSecretsAsync } from "../lib/resolve-secrets.mjs";
+import { keyringNames, resolveSecretsAsync } from "../lib/resolve-secrets.mjs";
 import secretsManifest from "../himmelctl/lib/secrets-manifest.json";
 import { ActionError, buildTable, loadRegistries, resolveAction, type Resolved } from "./actions";
 // @ts-ignore plain browser ES module, no types
@@ -1187,11 +1187,14 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
           return r;
         }
         if (path === "/api/keys/connect") return locked(async () => saved(await vaultConnect(b as Record<string, unknown>, keyOpts)));
-        if (path === "/api/config/key") return setupWriteRoute(() => {
-          const r = keyWrite(b as Record<string, unknown>, setupOpts);
-          if (r.status === 200) forgetTest(keyOpts, String(r.body.name));
-          return r;
-        });
+        if (path === "/api/config/key") {
+          const held = await keyringNames(setupOpts.himmelRoot, setupOpts.env);
+          return setupWriteRoute(() => {
+            const r = keyWrite(b as Record<string, unknown>, setupOpts, held);
+            if (r.status === 200) forgetTest(keyOpts, String(r.body.name));
+            return r;
+          });
+        }
         return locked(async () => saved(await writeProtected(b as Record<string, unknown>, configRows)));
       }
       if (path === "/api/keys/test") { const r = await keyTest(b as Record<string, unknown>, keyOpts); return json(redactOut(r.body), r.status); }

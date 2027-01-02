@@ -236,21 +236,28 @@ export function secretWrite(b: Record<string, unknown>, o: SetupOpts & { service
 }
 
 const VAULT_TOKEN = "HIMMEL_VAULT_TOKEN";
-function vaultTokenWrite(value: unknown, o: SetupOpts): SecretResult {
-  if (value !== null && (typeof value !== "string" || !/^\S+$/.test(value))) return fail(400, "the vault's token is one word without spaces");
-  const no = (error: string): SecretResult => ({ status: 409, body: { error }, audit: { action: value === null ? "secret.remove" : "secret.set", target: VAULT_TOKEN, ok: false } });
-  if (!keyringUnlocked(o.himmelRoot, o.env)) return no("the vault's token is kept only in the keyring, and the keyring is not open; unlock it, then try again");
-  const done = value === null ? removeSecret(o.himmelRoot, VAULT_TOKEN, o.env) : putSecret(o.himmelRoot, VAULT_TOKEN, value as string, o.env);
-  if (!done) return no("the keyring did not take the change; nothing was changed");
-  return { status: 200, body: { name: VAULT_TOKEN, stored: value !== null, store: value === null ? null : "keyring", done: value === null ? "removed" : "saved" }, audit: { action: value === null ? "secret.remove" : "secret.set", target: VAULT_TOKEN, ok: true } };
+const known = new Set([...savable, ...(manifest.stationSecrets as Entry[])].map((e) => e.name));
+/** A key under a name of the user's own: no name that Himmel uses itself, and one that reads like a key, so that no setting of another program is stored as one. */
+export const ownName = (name: string): boolean => /^(?!HIMMEL|TELEGRAM_)[A-Z][A-Z0-9_]{0,56}_(KEY|TOKEN|SECRET|PASSWORD)$/.test(name) && !known.has(name);
+
+function keyringWrite(name: string, value: unknown, o: SetupOpts, had = false): SecretResult {
+  const what = name === VAULT_TOKEN ? "the vault's token" : "this key";
+  if (value !== null && (typeof value !== "string" || !/^\S+$/.test(value) || isRedactedSentinel(value))) return fail(400, `${what} is one word without spaces`);
+  const no = (error: string): SecretResult => ({ status: 409, body: { error }, audit: { action: value === null ? "secret.remove" : "secret.set", target: name, ok: false } });
+  if (!keyringUnlocked(o.himmelRoot, o.env)) return no(`${what} is kept only in the keyring, and the keyring is not open; unlock it, then try again`);
+  const done = value === null ? removeSecret(o.himmelRoot, name, o.env) : putSecret(o.himmelRoot, name, value as string, o.env);
+  if (!done) return no("the key store did not take the change; nothing was changed");
+  return { status: 200, body: { name, stored: value !== null, store: value === null ? null : "keyring", done: value === null ? "removed" : had ? "replaced" : "saved" }, audit: { action: value === null ? "secret.remove" : "secret.set", target: name, ok: true } };
 }
 
 /** POST /api/config/key, after the page's password: one key saved (value) or removed (null). The answer says whether a key is stored and where, never its value. */
-export function keyWrite(b: Record<string, unknown>, o: SetupOpts): SecretResult {
+export function keyWrite(b: Record<string, unknown>, o: SetupOpts, held: string[]): SecretResult {
   if (typeof b.name !== "string" || b.value === undefined) return fail(400, "name and value are needed");
   const gate = operatorCheck({ requireTty: false });
   if (!gate.ok) return fail(403, `a key is operator-only: ${gate.reasons.join("; ")}`);
-  if (b.name === VAULT_TOKEN) return vaultTokenWrite(b.value, o);
+  if (b.name === VAULT_TOKEN) return keyringWrite(b.name, b.value, o);
+  if (ownName(b.name)) return keyringWrite(b.name, b.value, o, held.includes(b.name));
+  if (!savable.some((e) => e.name === b.name)) return fail(400, known.has(b.name) || /^(HIMMEL|TELEGRAM_)/.test(b.name) ? "Himmel uses this name itself; take another one" : "a name has capital letters, digits and _, and ends in _KEY, _TOKEN, _SECRET or _PASSWORD");
   const change = b.value === null ? { name: b.name, op: "remove" } : { name: b.name, op: "set", value: b.value };
   const had = secretState(b.name, ctxOf(o)).stored;
   const r = secretWrite(change, { ...o, serviceMode: false }, savable);
