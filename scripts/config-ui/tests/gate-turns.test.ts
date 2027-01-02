@@ -17,7 +17,7 @@ test("the first words of a title name the gate, with or without a name in front"
 });
 
 test("none is no finding wherever the answer says it, and what is left over holds nothing", () => {
-  for (const none of ["none", "**None.**\n\n- What I checked", "I read it all.\n\nnone\n\nleft over: a typo", "Commit `abc`: **none.** All is covered.", "All is repaired.\nabc reader: none", "No findings: it does what the ticket asks.", "1 old finding is gone.\nabc judge: 0 findings"]) expect([none, foundSomething(none)]).toEqual([none, false]);
+  for (const none of ["none", "**None.**\n\n- What I checked", "I read it all.\n\nnone\n\nleft over: a typo", "Commit `abc`: **none.** All is covered.", "abc — none.", "All is repaired.\nabc reader: none", "No findings: it does what the ticket asks.", "1 old finding is gone.\nabc judge: 0 findings"]) expect([none, foundSomething(none)]).toEqual([none, false]);
   for (const found of ["- a.ts:3: wrong month", "None of the tests covers this.\n1. a.ts:3", "none for the first part\nabc reader: 2 findings", "abc guard reader: findings"]) expect([found, foundSomething(found)]).toEqual([found, true]);
 });
 
@@ -30,6 +30,7 @@ test("a ready change is merged or comes back, once for each time it was ready", 
     .toEqual([["conflict", null], ["version", null], ["merged", 270]]);
   expect(said(moves("p", [0, "a", "passed", "no"], [5, "a", "failed", "no"]))).toEqual([["red", null]]);
   expect(said(moves("p", [0, "a", "running", "no"], [5, "a", "failed", "no"], [10, "b", "running", "yes"]))).toEqual([]);
+  for (const end of ["closed", "gone"]) expect(said([...moves("p", [0, "a", "passed", "no"]), { id: "p", repo: "o/n", ts: new Date(300_000).toISOString(), state: end, head: null, checks: null, conflict: null, merged: null }])).toEqual([]);
   expect(said(moves("p", [5, "a", "running", "no", "merged"]))).toEqual([["merged", null]]);
 });
 
@@ -37,7 +38,7 @@ test("both stores are read for the shown project, a second read counts nothing t
   const dir = mkdtempSync(join(realpathSync(tmpdir()), "gate-turns-")), now = Date.parse("2026-01-15T12:00:00Z"), at = (minutes: number) => new Date(now - minutes * 60_000).toISOString();
   try {
     const pull = { repo: "o/n", number: 30, ticket: "PROJ-1", head: "a", step: "Checks passed", since: at(50), waits_for: "", hold_reason: "", checks: "passed", conflict: "no", queued: "no", merged_at: "" };
-    const db = seedStatusDb(dir, { events: [["row.open", "pull-30", { id: "pull-30", type: "pull", data: pull }, at(50)], ["row.close", "pull-30", { id: "pull-30", state: "merged" }, at(45)]] }), src = seedSources(dir);
+    const db = seedStatusDb(dir, { events: [["row.open", "pull-30", { id: "pull-30", type: "pull", data: pull }, at(50)], ["row.set", "pull-30", { id: "pull-30", state: "merged", data: { ...pull, checks: "none", merged_at: at(45) } }, at(44)]] }), src = seedSources(dir);
     const t3 = new DatabaseSync(src.store);
     t3.exec(`CREATE TABLE projection_projects (project_id TEXT PRIMARY KEY, workspace_root TEXT, deleted_at TEXT);
       CREATE TABLE orchestration_v2_projection_subagents (subagent_id TEXT PRIMARY KEY, child_thread_id TEXT, status TEXT, started_at TEXT, completed_at TEXT, payload_json TEXT);
@@ -51,9 +52,12 @@ test("both stores are read for the shown project, a second read counts nothing t
     review("j2", "p", "Judge #30", 30, "", "running");
     review("x", "q", "Judge #30", 20, "none");
     review("w", "p", "Write it", 20, "done");
-    const env = { PATH: process.env.PATH, HIMMEL_FLEET_T3_DB_TTL_MS: "0", T3_SEND_PROJECT: "/repo", ...db.env, ...src.env }, read = gateTurns(() => ({ script: join(dir, "a", "b", "fleet.sh"), env }), () => now);
+    const store = src.env.T3CODE_HOME, env = { PATH: process.env.PATH, HIMMEL_FLEET_T3_DB_TTL_MS: "0", T3_SEND_PROJECT: "/repo", ...db.env, ...src.env }, read = gateTurns(() => ({ script: join(dir, "a", "b", "fleet.sh"), env: { ...env, ...src.env } }), () => now);
     const reviews = [{ gate: "review", repo: null, at: now - 40 * 60_000, seconds: 120, failed: false }, { gate: "judge", repo: null, at: now - 3000 * 60_000, seconds: 120, failed: true }];
-    expect(await read()).toEqual([...reviews, { gate: "merge", repo: "o/n", at: now - 45 * 60_000, seconds: 300, failed: false }]);
+    src.env.T3CODE_HOME = join(dir, "nowhere");
+    expect((await read()).map((a) => a.gate)).toEqual(["merge"]);
+    src.env.T3CODE_HOME = store;
+    expect(await read()).toEqual([...reviews, { gate: "merge", repo: "o/n", at: now - 44 * 60_000, seconds: 300, failed: false }]);
     review("g1", "p", "Guard reader #30", 0, "none");
     expect((await read()).map((a) => a.gate)).toEqual(["review", "judge", "security", "merge"]);
     t3.close();

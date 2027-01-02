@@ -166,6 +166,18 @@ export function factsOf(db: Db, root?: string, onFile?: (file: string) => void, 
   }
 }
 
+export type PullMove = { id: string; repo: string; ts: string; state: string | null; head: string | null; checks: string | null; conflict: string | null; merged: string | null };
+/** Every change of the pull request rows since then, in order. */
+export function readPullMoves(env: Env, since: string): PullMove[] {
+  const db = openReader(resolveRoot({ env }).dbPath) as Db;
+  try {
+    if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'rows'").all().length) return [];
+    return db.prepare(`SELECT e.subject AS id, json_extract(r.body, '$.repo') AS repo, e.ts AS ts, json_extract(e.body, '$.state') AS state, json_extract(e.body, '$.data.head') AS head,
+        json_extract(e.body, '$.data.checks') AS checks, json_extract(e.body, '$.data.conflict') AS conflict, json_extract(e.body, '$.data.merged_at') AS merged
+      FROM rows r JOIN events e ON e.subject = r.id WHERE r.type = 'pull' AND r.changed > ? AND e.ts > ? AND e.kind IN ('row.open', 'row.set', 'row.close') ORDER BY e.id`).all(since, since) as PullMove[];
+  } finally { db.close(); }
+}
+
 export function readTicketRuns(env: Env, key: string, limit: number): { rows: DbRow[]; total: number } {
   const db = openReader(resolveRoot({ env }).dbPath) as Db;
   try {

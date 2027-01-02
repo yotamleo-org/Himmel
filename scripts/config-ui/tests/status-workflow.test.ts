@@ -692,7 +692,7 @@ test("14992: the gates show the last 24 hours with the causes, and the week is o
   expect([choice(root).map((b) => b.textContent), pressed(root)]).toEqual([["Last 24 hours", "Last 7 days"], ["true", "false"]]);
   choice(root)[1].click();
   expect(pressed(root)).toEqual(["false", "true"]);
-  expect(gateCells(root, "small")[2]).toBe("Failed 10 of 100 4 of 40 runs in 7 days");
+  expect(gateCells(root, "small")[2]).toBe("Failed 10 of 100 4 of 40 runs in 7 days 4 without a written cause");
   expect(gateCells(root, "proof").slice(1, 3)).toEqual(["How long no time known", "Failed 100 of 100 2 of 2 runs since 14 January, 13:05"]);
   const again = draw({ gateRuns });
   expect(pressed(again)).toEqual(["false", "true"]);

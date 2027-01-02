@@ -24,9 +24,10 @@ const sinceWords = (iso) => {
   return d.toDateString() === new Date().toDateString() ? `since ${clock} today` : `since ${d.toLocaleDateString("en-GB", { day: "numeric", month: "long" })}, ${clock}`;
 };
 
-function causesOf({ causes = {}, failed: n }) {
+/** Only the small checks failed before causes were written down; a review has no cause beside its findings. */
+function causesOf({ causes = {}, failed: n }, id) {
   const named = Object.entries(causes).sort(([, a], [, b]) => b - a), rest = n - named.reduce((sum, [, k]) => sum + k, 0);
-  return named.length ? [...named.map(([id, k]) => `${fmt(k)} ${CAUSES[id] ?? id}`), ...(rest ? [`${rest} without a written cause`] : [])].join(", ") : "";
+  return named.length || id === "small" ? [...named.map(([why, k]) => `${fmt(k)} ${CAUSES[why] ?? why}`), ...(rest ? [`${rest} without a written cause`] : [])].join(", ") : "";
 }
 
 function failed(c, name) {
@@ -50,7 +51,7 @@ export function gates(checks, runs, read, open) {
     const c = runs?.[span]?.[id];
     if (!c) return null;
     const when = c.since ? sinceWords(c.since) : SPANS[span][1], back = id === "merge";
-    return { ...c, why: causesOf(c), text: `${fmt(c.failed)} of ${fmt(c.runs)} ${back ? `ready ${c.runs === 1 ? "change" : "changes"} came back` : c.runs === 1 ? "run" : "runs"} ${when}` };
+    return { ...c, why: causesOf(c, id), text: `${fmt(c.failed)} of ${fmt(c.runs)} ${back ? `ready ${c.runs === 1 ? "change" : "changes"} came back` : c.runs === 1 ? "run" : "runs"} ${when}` };
   };
   const nothing = (id) => (id === "checks" ? "the newest pushes are not read" : runs?.reading && id !== "small" && id !== "proof" ? "still being counted" : `no run ${SPANS[span][1]}`);
   const cols = make("div", "w21-gcols"), list = make("ol", "w21-gates");
