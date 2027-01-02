@@ -308,7 +308,6 @@ heartbeat.
 
 **Sections, orphans and filters.** Empty attention lists are hidden:
 
-- **Needs you** is for reasons only the operator can settle; no session reason is one yet.
 - **Needs the chief** lists chief actions, by severity:
   - a `BLOCKED` or `FINDING` marker;
   - context at 85 % or more of the session's real window (the launch's declared
@@ -479,9 +478,9 @@ imports, so its suite runs in CI without an install.
   Fleet to a run and back over the shared rail, and checks no request line
   carries the token.
 - Trends tab e2e (`trends.e2e.ts`, same opt-in suite): needs `agui-web/dist` built. The test answers the
-  board and roll-up routes itself, so each of the three bands is drawn from data it picks: the 8 longest
-  merged workers and a link for the rest, a one-week dot, a null CI or merged-today count that says it could
-  not be read, a version delta naming both versions, the failure chip kind from the legend, and the 390 px
+  board and roll-up routes itself, so each band is drawn from data it picks: the 8 longest
+  merged workers and a link for the rest, a one-week dot, no count of merged or open pull requests (those are on
+  Status), no weekly band without the operator's view, a version delta naming both versions, the failure chip kind from the legend, and the 390 px
   layout with no sideways scroll.
 - Docs link and tokens e2e (`docs-link.e2e.ts`, same opt-in suite): the rail
   ends with a Docs link to the public site in a new tab with

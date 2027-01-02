@@ -215,14 +215,13 @@ This is the full set of `POST` routes, each mapped to the code that handles it:
 - **The Chief board on the Fleet page.** Start `himmelctl ui` with `HANDOVER_DIR` set, open
   the address it prints, and then `/agui/#console=<chief doc name>` in the same browser. The page then shows the
   chief's board (the `board.mjs --json` output, served read-only and redacted at the
-  token-gated `GET /api/agui/board?console=<name>`, read from the board JSON file beside the doc). **Fleet** tab: verb-led
-  rows for what needs you, and on each running row its goal, six stage dots (dispatch,
-  live, PR, ready, go, merged) and a state chip. **Trends** tab (`&tab=trends`): four cards
-  (Fleet velocity, Fleet health, Tool health, Roadmap reality), each with a recommendation
-  line and a colour legend; a milestone is a Jira fixVersion, chief cost sits beside
-  fleet cost, and Tool health carries the chief-succession row. A card opens its table in
-  the side drawer. Clicking a stage dot opens that worker's drill-in in the drawer (run header,
-  stage strip, transcript, the needs-you finding with its exact `go.sh` command). Keys: left
+  token-gated `GET /api/agui/board?console=<name>`, read from the board JSON file beside the doc). **Fleet** tab: the chief's
+  notes, verb-led rows for what needs the chief, the goal on each running row, and the incoming tickets with their place
+  in the queue. **Trends** tab (`&tab=trends`): this chief's merged workers of today with the time each stage took, and
+  where workers got stuck (failure classes, exploration before the first edit); each opens its table in
+  the side drawer. What merged today, the open pull requests by check, what needs you and the step of each running
+  ticket are on the Status page. Clicking a goal opens that worker's drill-in in the drawer (run header, six stages:
+  dispatch, live, PR, ready, go, merged, with their times, transcript, the finding for the chief with its exact `go.sh` command). Keys: left
   and right move between stages, up and down between workers, Backspace goes back, Esc closes.
   Deep link: `&k=s.<worker>.<stage>`. `GET /api/agui/brief?worker=<doc name>` returns that
   worker's handover doc as redacted text. Both routes look a doc up by name under
