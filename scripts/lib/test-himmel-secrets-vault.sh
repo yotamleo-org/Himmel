@@ -135,6 +135,8 @@ for s in 1password bitwarden; do
     put HIMMEL_VAULT_TOKEN tok-good >/dev/null
     got=$(HIMMELCTL_OPERATOR_PROC="$TMP/agent" hs connect --yes </dev/null; echo "rc=$?")
     assert_eq "$s: an agent cannot connect a vault" "rc=2|$start|" "${got##*$'\n'}|$(vault)|$(val TEST_HV_B)"
+    got=$(hs same-value HIMMEL_VAULT_TOKEN <<<tok-good; echo "rc=$?")
+    assert_eq "$s: nobody can try out a vault's token" "rc=2" "${got##*$'\n'}"
     got=$(hs connect </dev/null; echo "rc=$?")
     assert_eq "$s: connect moves nothing without a yes" "rc=2|$start|" "${got##*$'\n'}|$(vault)|$(val TEST_HV_B)"
     got=$(hs connect --yes </dev/null; echo "rc=$?")
@@ -167,6 +169,11 @@ for s in 1password bitwarden; do
     "$REAL_NODE" -e 'const fs=require("fs"),f=process.env.VAULT;fs.writeFileSync(f,JSON.stringify(JSON.parse(fs.readFileSync(f,"utf8")).filter((i)=>i.name!=="TEST_HV_C").map((i)=>i.name==="TEST_HV_B"?{...i,value:"b-new"}:i)))'
     got=$(hs connect </dev/null; echo "rc=$?")
     assert_eq "$s: connect takes no other value without a yes, and names the key" "rc=2|b-vault|1" "${got##*$'\n'}|$(val TEST_HV_B)|$(grep -c 'another value.* TEST_HV_B' <<<"$got")"
+    cp "$VAULT" "$VAULT.keep"
+    "$REAL_NODE" -e 'const fs=require("fs"),f=process.env.VAULT,a=JSON.parse(fs.readFileSync(f.concat(".keep"),"utf8"));fs.writeFileSync(f,JSON.stringify([...a.filter((i)=>i.name!=="TEST_HV_B"),{name:"TEST_HV_N",value:"n-vault"}]))'
+    got=$(hs connect </dev/null; echo "rc=$?")
+    mv "$VAULT.keep" "$VAULT"
+    assert_eq "$s: a key that only the vault has comes here only after a yes" "rc=2||1" "${got##*$'\n'}|$(val TEST_HV_N)|$(grep -c 'copied here: TEST_HV_N$' <<<"$got")"
     got=$(HIMMELCTL_OPERATOR_PROC="$TMP/agent" hs sync; echo "rc=$?")
     assert_eq "$s: an agent cannot take the vault's keys" "rc=2|b-vault" "${got##*$'\n'}|$(val TEST_HV_B)"
     printf '{"version":1,"keys":{"store":"nowhere"}}\n' >"$TMP/other.json"
