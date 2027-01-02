@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Promise: on Linux the end of a turn with nothing to do starts at most 5 programs, and a turn that owes an answer is still held, so many agents at once do not slow down the person's computer.
+# Promise: on Linux the end of a turn with nothing to do, and the note script at the end of a session with nothing to write, start at most 5 programs, and a turn that owes an answer is still held, so many agents at once do not slow down the person's computer.
 # Usage: bash scripts/hooks/test-session-entry.sh
 set -uo pipefail
 root=$(cd "$(dirname "$0")/../.." && pwd)
@@ -72,4 +72,21 @@ printf '%s\n' '{"type":"user","message":{"role":"user","content":"Repair the pag
 call "Shall I go on?"
 env -u T3CODE_THREAD_ID CLAUDE_PROJECT_DIR="$t/main" node "$t/main/scripts/hooks/session-entry.mjs" "$t/main/scripts/hooks/stop-chief-telegram-reply.sh" < "$t/call" > "$t/out" 2> "$t/err"
 if [ -s "$t/out" ] || [ -s "$t/err" ]; then ok "a question from a session without a T3 thread id is always looked at"; else no "a question from a session without a T3 thread id is always looked at"; fi
+
+session_end() {
+    : > "$t/started"; : > "$t/out"; : > "$t/err"
+    jq -cn --arg f "$t/record.jsonl" --arg c "$2" '{session_id: "s-1", hook_event_name: "SessionEnd", transcript_path: $f, cwd: $c}' > "$t/call"
+    echo bash >> "$t/started"
+    CLAUDE_PROJECT_DIR="$t/main" LUNA_VAULT_PATH="$t/vault" PATH="$t/bin:$PATH" bash "$root/scripts/hooks/end-session-wiki.sh" < "$t/call" >> "$t/out" 2>> "$t/err"
+    n=$(wc -l < "$t/started" | tr -d ' ')
+    if [ "$n" -le 5 ] && grep -qs "$3" "$HOME"/.claude/logs/end-session-wiki/*.log && [ ! -e "$t/vault/sessions" ]; then ok "$1 ($n)"; else no "$1: $n programs, at most 5, a line in the log and no note"; fi
+    rm -rf "$HOME/.claude/logs"
+}
+mkdir -p "$t/vault" "$t/main/.claude"
+session_end "the end of a session without a folder starts little" "" "payload missing 'cwd'"
+mkdir -p "$HOME/.claude/logs/end-session-wiki/captured/s-1-$(printf s-1 | cksum | cut -d' ' -f1)"
+session_end "the second end of a session starts little" "$t/main" "already captured"
+echo '{"min_duration_seconds": 60}' > "$t/main/.claude/end-session-wiki.json"
+printf '{"type":"user","timestamp":"%s","message":{"role":"user","content":"hi"}}\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$t/record.jsonl"
+session_end "the end of a session that is too short starts little" "$t/main" "< min 60s"
 exit "$bad"
