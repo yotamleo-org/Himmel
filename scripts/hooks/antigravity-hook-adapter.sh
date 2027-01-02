@@ -51,11 +51,15 @@ lower_to_low() {
     fi
 }
 
+gnu_canon() {
+    # prim-ok: fail-closed adapter canonicalizer must not source external libs
+    realpath -m "$@" 2>/dev/null
+}
+
 canon_path() {
     local p="$1" out=""
     [ -n "$p" ] || return 1
-    # prim-ok: fail-closed adapter canonicalizer must not source external libs
-    if out=$(realpath -m -- "$p" 2>/dev/null) && [ -n "$out" ]; then # swallow-ok: GNU realpath -m probe falls back to python3 below
+    if out=$(gnu_canon -- "$p") && [ -n "$out" ]; then # swallow-ok: GNU realpath -m probe falls back to python3 below
         printf '%s' "${out%/}"
         return 0
     fi
@@ -124,12 +128,13 @@ fi
 # shellcheck disable=SC2016
 FIELDS="$(printf '%s' "$INPUT" | jq -r '
     def str: if type == "string" then sub("\\n+\\z"; "") else "" end;
+    def any: if . == null or . == false then "" elif type == "string" then str else tojson end;
     if type != "object" then error("shape") else . end
     | (.toolCall | if type == "object" then . else {} end) as $tc
     | (($tc.name | type == "string" and length > 0)
        and ([.cwd, .artifactDirectoryPath] | all(. == null or type == "string"))) as $ok
-    | @sh "P_EVENT=\(.hookEventName | str) P_SID=\(.conversationId | str) P_TID=\($tc.id | str) P_TR=\(.transcriptPath | str) P_ART=\(.artifactDirectoryPath | str)",
-      @sh "P_STEP=\(.stepIdx | if type == "number" and . >= 0 and . == floor then tostring else "" end) P_TOOL=\($tc.name | str) P_META=\(if $ok then 1 else 0 end)",
+    | @sh "P_EVENT=\(.hookEventName | any) P_SID=\(.conversationId | str) P_TID=\($tc.id | str) P_TR=\(.transcriptPath | str) P_ART=\(.artifactDirectoryPath | str) P_CWD=\(.cwd | str)",
+      @sh "P_STEP=\(.stepIdx | if type == "number" and . >= 0 and . == floor then tostring else "" end) P_TOOL=\($tc.name | any) P_META=\(if $ok then 1 else 0 end)",
       @sh "AGENT_CWD=\(.cwd | if type == "string" then . else "" end) ARTIFACT_DIR=\(.artifactDirectoryPath | if type == "string" then . else "" end) RAW_TOOL=\($tc.name | if type == "string" then . else "" end)"
 ' 2>/dev/null)" || FIELDS=""
 if [ -z "$FIELDS" ]; then
@@ -139,7 +144,7 @@ if [ -z "$FIELDS" ]; then
     esac
 fi
 
-P_EVENT="" P_SID="" P_TID="" P_TR="" P_ART="" P_STEP="" P_TOOL="" P_META=0
+P_EVENT="" P_SID="" P_TID="" P_TR="" P_ART="" P_CWD="" P_STEP="" P_TOOL="" P_META=0
 AGENT_CWD="" ARTIFACT_DIR="" RAW_TOOL=""
 eval "$FIELDS"
 
@@ -728,6 +733,7 @@ project_agent_refs_only() {
 }
 
 lifecycle_scope() {
+    AGENT_CWD="$P_CWD" ARTIFACT_DIR="$P_ART"
     place_artifact
     detect_workspace
 }
@@ -910,21 +916,37 @@ import os, pathlib, sys
 for path in sys.argv[1:]:
     sys.stdout.buffer.write(os.fsencode(pathlib.Path(path).resolve(strict=False).as_posix()) + b"\0")
 '
+canon_part() {
+    if gnu_canon -z -- "$@"; then printf 'whole\0'; return 0; fi
+    printf 'again\0'
+    python3 -I -c "$CANON_MANY_PY" "$@" 2>/dev/null && printf 'whole\0'
+}
+
 CANON_REALS=()
 canon_many() {
     local one="" i=0
-    local -a part=()
+    local -a part=() got=()
     CANON_REALS=()
     while [ "$i" -lt "$#" ]; do
-        part=("${@:$((i + 1)):400}")
-        i=$((i + 400))
+        part=("${@:$((i + 1)):2000}")
+        i=$((i + 2000))
+        got=()
         while IFS= read -r -d '' one; do
+            case "$one" in
+                again) got=() ;;
+                *)
+                    while [ "${one%$'\n'}" != "$one" ]; do one="${one%$'\n'}"; done
+                    got+=("$one")
+                    ;;
+            esac
+        done < <(canon_part "${part[@]}")
+        [ "${#got[@]}" -eq $((${#part[@]} + 1)) ] && [ "${got[${#part[@]}]}" = whole ] || return 1
+        unset "got[${#part[@]}]"
+        for one in "${got[@]}"; do
             [ -n "$one" ] || return 1
-            while [ "${one%$'\n'}" != "$one" ]; do one="${one%$'\n'}"; done
             CANON_REALS+=("${one%/}")
-        done < <(python3 -I -c "$CANON_MANY_PY" "${part[@]}" 2>/dev/null)
+        done
     done
-    [ "${#CANON_REALS[@]}" -eq "$#" ]
 }
 
 check_self_protect_cmd() {
