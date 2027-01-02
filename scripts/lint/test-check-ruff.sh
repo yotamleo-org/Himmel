@@ -17,7 +17,7 @@ fi
 
 branchy() { printf 'def %s(n):\n' "$1"; for i in $(seq "$2"); do printf '    if n == %s:\n        return %s\n' "$i" "$i"; done; printf '    return 0\n'; }
 mkdir -p "$t/repo/tools" "$t/repo/theirs" && cd "$t/repo" && git init -q || exit 2
-printf 'import os\n' > tools/old.py
+printf 'import os\nprint(list(zip([1], [2])))\n' > tools/old.py
 branchy big 50 > tools/big.py
 echo text > theirs/VENDORED.md
 git add -A && git commit -qm base || exit 2
@@ -52,13 +52,13 @@ green; say $? "an old function over the limit that shrinks"
 change broken tools/new.py 'def ('
 red 'tools/new.py:1:'; say $? "a file that does not parse"
 change later tools/new.py 'def f(a, b):' '    return list(zip(a, b))'
-green; say $? "no finding that only a newer Python than 3.9 can repair"
+red 'B905'; say $? "two lists read side by side without a word on their lengths"
 start beside && echo 'import sys' >> tools/old.py && keep
 red 'sys' && ! grep -q 'os' "$t/out"; say $? "in a file with an old finding only the new one shows"
 change foreign theirs/new.py 'import sys'
-green; say $? "a folder with a VENDORED.md is not ours"
+red 'sys'; say $? "what a change brings into a folder with a VENDORED.md"
 
-git checkout -q main && check --all; [ "$?" = 1 ] && [ "$(wc -l < "$t/out")" -eq 1 ] && grep -q '^tools/old.py:1:.*F401' "$t/out"; say $? "the whole tree shows every finding but the old complexity"
+git checkout -q main && check --all; [ "$?" = 1 ] && [ "$(wc -l < "$t/out")" -eq 1 ] && grep -q '^tools/old.py:1:.*F401' "$t/out"; say $? "the whole tree shows every finding but the old complexity and the old zip"
 
 git checkout -q grown && mkdir "$t/bin" || exit 2
 printf '#!/bin/sh\nexit 2\n' > "$t/bin/ruff" && chmod +x "$t/bin/ruff" || exit 2

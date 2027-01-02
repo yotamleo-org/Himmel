@@ -1,5 +1,5 @@
 // What check-oxlint.mjs and check-ruff.mjs share: which files are ours, what a change brought, and the two modes on the command line.
-// --base <commit> shows what the change since <commit> brought into the files it touches (a folder whose VENDORED.md <commit> already has is not ours), also an old function that grew over the limit; --all shows the findings of severity "error" in every file.
+// --base <commit> shows what the change since <commit> brought into the files it touches (a folder whose VENDORED.md <commit> already has is not ours, and is read only where the check asks for it), also an old function that grew over the limit; --all shows the findings of severity "error" in every file.
 // Exit: 0 clean, 1 findings, 2 the check could not run.
 import { execFileSync } from 'node:child_process';
 import { lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -55,7 +55,7 @@ function brought(base, ours, lint) {
   });
 }
 
-export function check(tool, written, lint) {
+export function check(tool, written, lint, readsVendored = false) {
   const [mode, base] = process.argv.slice(2);
   if (!(mode === '--all' && !base) && !(mode === '--base' && base)) {
     console.error(`usage: ${tool}.mjs --base <commit> | --all`);
@@ -65,7 +65,7 @@ export function check(tool, written, lint) {
   try {
     const vendored = names('ls-tree', '-rz', '--name-only', base ?? 'HEAD').filter((f) => /(^|\/)VENDORED\.md$/.test(f)).map((f) => `${dirname(f)}/`);
     const ours = (f) => written(f) && !vendored.some((dir) => f.startsWith(dir));
-    const found = mode === '--all' ? lint('.', names('ls-files', '-z').filter(ours)).filter((f) => f.severity === 'error') : brought(base, ours, lint);
+    const found = mode === '--all' ? lint('.', names('ls-files', '-z').filter(ours)).filter((f) => f.severity === 'error') : brought(base, readsVendored ? written : ours, lint);
     for (const f of found) console.log(`${f.file}:${f.line}: ${f.text}`);
     process.exitCode = found.length > 0 ? 1 : 0;
   } catch (error) {

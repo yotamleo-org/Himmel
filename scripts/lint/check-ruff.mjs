@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { check, program } from './brought.mjs';
 
 const config = join(dirname(fileURLToPath(import.meta.url)), 'ruff.toml');
+const onlyNew = ['C901', 'B905'];
 const pin = '.github/ci-image/requirements-ruff.txt';
 
 function lint(cwd, files) {
@@ -17,11 +18,11 @@ function lint(cwd, files) {
   if (run.error) throw run.error;
   if (run.status !== 0) throw new Error(`ruff did not run (exit ${run.status}): ${run.stderr}`);
   return JSON.parse(run.stdout).map((d) => ({
-    severity: d.code === 'C901' ? 'warning' : 'error',
+    severity: onlyNew.includes(d.code) ? 'warning' : 'error',
     line: d.location.row,
     file: relative(realpathSync(cwd), realpathSync(d.filename)),
     text: `${d.message} ${d.code ?? 'syntax'}`,
   }));
 }
 
-check('check-ruff', (f) => /\.pyi?$/.test(f) || program(f, /^#!.*\bpython/), lint);
+check('check-ruff', (f) => /\.pyi?$/.test(f) || program(f, /^#!.*\bpython/), lint, true);
