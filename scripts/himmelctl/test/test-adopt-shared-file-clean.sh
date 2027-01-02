@@ -173,7 +173,7 @@ jq -e '[.hooks.SessionStart[]?.hooks[].command | select(test("inject-initiative"
 jq -e '[.hooks.SessionEnd[]?.hooks[].command | select(test("end-session-wiki"))] | length == 1' "$fx" >/dev/null || { fxok=0; fail "two: the fixture carries the SessionEnd hook"; }
 jq -e '.extraKnownMarketplaces.himmel.source.source == "directory"' "$fx" >/dev/null || { fxok=0; fail "two: the fixture carries himmel's marketplace entry"; }
 jq -e --argjson ids "$floor_ids" '. as $r | all($ids[]; $r.enabledPlugins[.] == true)' "$fx" >/dev/null || { fxok=0; fail "two: the fixture carries the floor ids"; }
-jq -e --argjson want "$chain_scripts" '[.hooks.PreToolUse[]?.hooks[].command] as $c | all($want[]; . as $n | any($c[]; contains($n + ".sh")))' "$fx" >/dev/null || { fxok=0; fail "two: the fixture carries the guard chain and merge gate"; }
+jq -e --argjson want "$chain_scripts" '[.hooks.PreToolUse[]?.hooks[].command] as $c | [$want[] | select(. as $n | any($c[]; contains($n + ".sh")) | not)] == ["block-destructive-commands"]' "$fx" >/dev/null || { fxok=0; fail "two: the fixture is an install from before the destructive check, with the rest of the chain"; }
 jq -e '(.env.HANDOVER_DIR // "") != ""' "$fx" >/dev/null || { fxok=0; fail "two: the fixture was written with HANDOVER_DIR wired"; }
 [ "$fxok" = 1 ] && pass "two: the fixture carries the statusLine, the HUD key, both clone-path hooks, himmel's marketplace entry, the floor ids and the guard chain"
 S2="$work/old"; new_repo "$S2"; mkdir -p "$S2/.claude"
