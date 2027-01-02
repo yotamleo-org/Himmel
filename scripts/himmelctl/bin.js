@@ -5796,7 +5796,7 @@ async function cmdConfigList(prefix, args) {
   const hardGuards = !want || match(REGISTRY_PREFIXES.guard) || want === REGISTRY_PREFIXES.guard
     ? registry.guards.length - workflow.length : 0;
 
-  for (const section of lunaConfigLib.sections()) {
+  for (const section of lunaConfigLib.sections().filter((s) => s.kind !== 'clips')) {
     if (section.kind === 'registry') continue;
     if (section.kind === 'upperScalars') {
       const scalars = isObject(inspected.doc.policy) ? inspected.doc.policy : {};
@@ -5828,7 +5828,7 @@ async function cmdConfigList(prefix, args) {
       }
       continue;
     }
-    if (section.kind !== 'clips' && match(section.path)) fromDoc(section.path);
+    if (match(section.path)) fromDoc(section.path);
   }
   await addClips(match, add, args.json);
   for (const name of [...PLAIN_KEYS.keys()].filter(match)) {
