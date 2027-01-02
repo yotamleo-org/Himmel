@@ -270,6 +270,40 @@ test("J7. Settings: a switch waits for Save, Save writes it, Undo takes it back,
   await shot(page, "history");
 });
 
+test("J7. Settings: a form typed into its field waits for Save, is written into the vault, and Discard and an empty field take it away", async ({ page }) => {
+  await openList(page);
+  const vault = join(h.home, "vault"), form = () => fileOf(vault, ".clip-templates", "x.md"), field = page.locator('textarea[data-setting="clips.form.x"]');
+  mkdirSync(vault);
+  mkdirSync(join(h.home, ".himmel"), { recursive: true });
+  writeFileSync(join(h.home, ".himmel", "himmel.conf"), `LUNA_VAULT_PATH=${vault}\n`);
+  await page.reload();
+  await page.locator('.set-list a[href*="set=form-of-a-note"]').click();
+  await seen(field).toHaveValue(/\{\{sent\}\}/);
+  const himmels = await field.inputValue();
+  await field.fill("");
+  await field.pressSequentially("# {{title}}\n{{link}}");
+  await seen(field).toBeFocused();
+  await seen(page.locator(".keep-what")).toHaveText("1 change");
+  expect(existsSync(join(vault, ".clip-templates", "x.md"))).toBe(false);
+  await shot(page, "form");
+  await does(page, "save").click();
+  await seen(page.locator(".keep")).toContainText("Saved");
+  expect(form()).toBe("# {{title}}\n{{link}}\n");
+  await field.fill("something else");
+  await does(page, "box").click();
+  await does(page, "back:0").click();
+  await seen(field).toHaveValue("# {{title}}\n{{link}}");
+  await field.fill("{{nothing}}");
+  await does(page, "save").click();
+  await seen(page.locator(".keep [role=alert]")).toContainText("{{nothing}} is not known");
+  await seen(field).toHaveValue("{{nothing}}");
+  await field.fill("");
+  await does(page, "save").click();
+  await seen(page.locator(".keep")).toContainText("Saved");
+  await seen(field).toHaveValue(himmels);
+  expect(existsSync(join(vault, ".clip-templates", "x.md"))).toBe(false);
+});
+
 test("J7. Settings: a project gets a value of its own in its own file, and goes back to the one for all", async ({ page }) => {
   const project = await openList(page), own = () => fileOf(project, ".himmel", "project.conf");
   await pickProject(page, "payments");
