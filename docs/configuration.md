@@ -887,11 +887,12 @@ ticket that was not started. When program files were changed before the start, t
 only, elsewhere for the whole computer.
 
 You can change the questions and the numbers of lines. Write it into
-`.himmel/project.conf` for one project or into `~/.himmel/himmel.conf` for all:
+`.himmel/project.conf` for one project or into `~/.himmel/himmel.conf` for all, without
+quotes around it:
 
-```bash
-HIMMEL_MINERVA_QUESTIONS="stays=off; others=level3; shop=stop: Does it touch the checkout?"
-HIMMEL_MINERVA_LINES="300 80"
+```text
+HIMMEL_MINERVA_QUESTIONS=stays=off; others=level3; shop=stop: Does it touch the checkout?
+HIMMEL_MINERVA_LINES=300 80
 ```
 
 Each entry is `name=what`, or `name=what: words` for other words or a question of your

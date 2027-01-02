@@ -131,19 +131,19 @@ eq "check: without a main branch it asks for it" 2 "$(minerva check "$a")"
 conf() { printf 'TRACKER=local\n%s\n' "$1" > .himmel/project.conf; }
 mid=(--lines 60 --same-time no --stays no --others yes --basis read --new no "${said[@]}" src/shop.js)
 g=$(new 'The questions of this project')
-conf 'HIMMEL_MINERVA_QUESTIONS="others=off; shop=stop: Does it touch the checkout?"'
+conf 'HIMMEL_MINERVA_QUESTIONS=others=off; shop=stop: Does it touch the checkout?'
 eq "a question switched off is not taken" 2 "$(minerva start "$g" "${mid[@]}" --shop no)"
 mid=(--lines 60 --same-time no --stays no --basis read --new no "${said[@]}" src/shop.js)
 eq "a question of its own has to be answered" 2 "$(minerva start "$g" "${mid[@]}")"
 has "and its words are shown" 'Does it touch the checkout?' "$(cat "$T/out")"
 eq "its yes stops" 3 "$(minerva start "$g" "${mid[@]}" --shop yes)"
 eq "its no goes on" 0 "$(minerva start "$g" "${mid[@]}" --shop no)"
-conf 'HIMMEL_MINERVA_LINES="40 20"'
+conf 'HIMMEL_MINERVA_LINES=40 20'
 eq "own numbers of lines: 60 is large here" 3 "$(minerva start "$g" "${mid[@]}" --others no)"
-conf 'HIMMEL_MINERVA_LINES="20 40"'
+conf 'HIMMEL_MINERVA_LINES=20 40'
 eq "numbers the wrong way round: the start values count" 0 "$(minerva start "$g" "${mid[@]}" --others no)"
 has "and it is said" 'HIMMEL_MINERVA_LINES: "20 40" is not two numbers' "$(cat "$T/out")"
-conf 'HIMMEL_MINERVA_QUESTIONS="stays=maybe; new=off"'
+conf 'HIMMEL_MINERVA_QUESTIONS=stays=maybe; new=off'
 eq "a wrong entry is left out, the others count" 0 "$(minerva start "$g" --lines 9 --same-time no --stays no --others no --basis read "${said[@]}" src/shop.js)"
 has "and it is named" '"stays=maybe": "maybe" is none of' "$(cat "$T/out")"
 conf ''
@@ -163,25 +163,26 @@ has "reset: it asks again" 'himmelctl minerva start' "$(ctl ticket status "$(new
 ctl config set minerva.gate on > /dev/null
 git checkout -q main
 git checkout -qb moments
+git add -A; git commit -qm settings
 moments="$ROOT/scripts/minerva/moments.sh"
 commit() { printf '%s\n' "$1" > "$T/msg"; rc_of bash "$moments" commit "$T/msg"; }
 h=$(new 'Started late')
 mkdir -p src tests
 echo 1 > src/late.js; echo 1 > src/later.js; echo 1 > tests/late.test.js
-eq "first commit: a ticket not started is refused" 1 "$(commit "fix: a jump (#$h)")"
+eq "first commit: a ticket not started is refused" 1 "$(commit "fix: a jump [$h]")"
 has "and the refusal is the command" "himmelctl minerva start $h" "$(cat "$T/out")"
 eq "first commit: a title without a ticket is not asked" 0 "$(commit 'fix: a jump')"
-eq "first commit: a ticket that only the text names is not asked" 0 "$(commit "$(printf 'fix: a jump\n\nlike #%s' "$h")")"
-eq "first commit: taking a change back is not asked" 0 "$(commit "Revert \"fix: a jump (#$h)\"")"
-eq "first commit: taking a change back in other words is not asked" 0 "$(commit "revert(jump): the jump (#$h)")"
+eq "first commit: a ticket that only the text names is not asked" 0 "$(commit "$(printf 'fix: a jump\n\nlike %s' "$h")")"
+eq "first commit: taking a change back is not asked" 0 "$(commit "Revert \"fix: a jump [$h]\"")"
+eq "first commit: taking a change back in other words is not asked" 0 "$(commit "revert(jump): the jump [$h]")"
 mkdir "$(git rev-parse --git-path rebase-merge)"
-eq "first commit: a rebase that is under way is not asked" 0 "$(commit "fix: a jump (#$h)")"
+eq "first commit: a rebase that is under way is not asked" 0 "$(commit "fix: a jump [$h]")"
 rmdir "$(git rev-parse --git-path rebase-merge)"
 eq "started late: goes on" 0 "$(minerva start "$h" "${small[@]}")"
 has "started late: it is on the ticket, tests do not count" "Started late: $h, 2 files were already changed." "$(comments "$h")"
-eq "first commit: started, it goes" 0 "$(commit "fix: a jump (#$h)")"
-eq "first commit: one of two not started is refused" 1 "$(commit "fix: a jump (#$h, #$(new 'The second of a bundle'))")"
-git add -A; git commit -qm "fix: a jump (#$h)"
+eq "first commit: started, it goes" 0 "$(commit "fix: a jump [$h]")"
+eq "first commit: one of two not started is refused" 1 "$(commit "fix: a jump [$h] [$(new 'The second of a bundle')]")"
+git add -A; git commit -qm "fix: a jump [$h]"
 minerva start "$h" "${small[@]}" > /dev/null
 has "started late: a second start does not wipe it out" '"late":2' "$(ctl minerva show "$h")"
 
@@ -194,11 +195,11 @@ has "half started, then built: it counts as late" '"late":1' "$(ctl minerva show
 rm src/half.js
 made() { TRACKER=jira JIRA_PROJECT_KEY=GAME bash "$ROOT/scripts/_new-worktree.sh" "$1" 2>&1; }
 has "a new worktree: it names the command" 'himmelctl minerva start GAME-7' "$(made feat/game-7-a-jump)"
-plain=$(made tidy)
-has "a new worktree without a ticket is made" 'OK new-worktree: tidy' "$plain"
+plain=$(made docs/tidy)
+has "a new worktree without a ticket is made" 'OK new-worktree: docs/tidy' "$plain"
 eq "and says nothing more" 0 "$(grep -c minerva <<< "$plain")"
 ctl config set minerva.gate off > /dev/null
 eq "off: a new worktree says nothing" 0 "$(made feat/game-8-a-door | grep -c minerva)"
-eq "off: the commit goes" 0 "$(commit "fix: a door (#$(new 'A door'))")"
+eq "off: the commit goes" 0 "$(commit "fix: a door [$(new 'A door')]")"
 
 exit "$FAILED"

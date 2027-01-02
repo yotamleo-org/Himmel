@@ -15,7 +15,7 @@ not_started() {
     load_dotenv TRACKER JIRA_PROJECT_KEY TICKET_ID_PATTERN
     pattern=$(project_mode_id_pattern) || return 1
     [ -n "$pattern" ] || return 1
-    for ticket in $(printf '%s\n' "$1" | grep -oE "$pattern" | sed 's/^[^0-9A-Za-z]*//; s/[^0-9A-Za-z]*$//; s/^LOCAL-//' | sort -u); do
+    for ticket in $(printf '%s\n' "$1" | grep -oE "$pattern" | sed 's/^[^0-9A-Za-z]*//; s/[^0-9A-Za-z]*$//' | sort -u); do
         bash "$HERE/minerva.sh" started "$ticket" >/dev/null
         [ $? -ne 3 ] || found=0
     done
