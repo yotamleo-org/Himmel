@@ -86,6 +86,19 @@ row 2 block-destructive-commands 'what Python prints goes into a script that is 
 row 2 block-destructive-commands 'a second block starts what Python writes' $'python3 - <<\'E\'\nopen("r.sh", "w").write("git tag -d v1")\nE\nbash <<\'F\'\nbash r.sh\nF'
 row 0 block-destructive-commands 'another script runs after the Python program' $'cd /srv/open && python3 - <<\'E\'\ns = open("a").read().replace("git tag -d v1", "x")\nE\nbash tools/check.sh'
 
+ROWS=$((ROWS + 1))
+# shellcheck disable=SC2016 # the inner shell expands it
+if "$HERE/../lib/shims/timeout" 60 bash -c '
+    . "$1" || exit 1
+    long=$(printf "python3 - <<\047E\047\nx = open(\"a\").read()\nE\n"; for ((i = 0; i < 3000; i++)); do echo "echo some words with a path a/b/c$i.md > d/o$i.txt"; done)
+    guard_drop_text "$long" all
+    [ "${#GU_NO_TEXT}" -lt "${#long}" ]' - "$HERE/lib/guard-unwrap.sh"; then
+    echo "PASS a long command behind a Python program is read in time"
+else
+    echo "FAIL a long command behind a Python program is not read within 60 s"
+    FAILED=$((FAILED + 1))
+fi
+
 if [ "$FAILED" -ne 0 ]; then
     echo "FAILED: $FAILED of $ROWS rows"
     exit 1

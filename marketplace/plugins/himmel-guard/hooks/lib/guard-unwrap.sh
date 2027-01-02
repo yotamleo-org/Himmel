@@ -416,14 +416,44 @@ _GU_TEXT_AWK='function q(re) { gsub("@", "\047", re); return re }
 function at_start() {
   return "(^|[;&|(){}!\140\n]|(^|[ \t;\n])(then|do|else|nohup|exec|env|sudo|time|command|builtin|nice|setsid|timeout[ \t]+[^ \t\n]+)[ \t])[ \t]*([A-Za-z_][A-Za-z0-9_]*=[^ \t\n]*[ \t]+)*"
 }
-function starts_next(h, f, named, filled,    g) {
+function starts_next(h, f, named) {
   if (named && f ~ /\.[A-Za-z]+$/ && h ~ /(^|[;&|({ \t\n])[.~\/][^ \t\n;&|]*$/) return 1
-  g = f; gsub(/\./, "\\.", g)
-  if (!named && filled !~ ("(>|(^|[;&|({ \t\n])(tee|cp|mv|ln|install|rsync)[ \t]([^\n;&|]*[ \t])?)[ \t]*[\"]?([^ \t\n;&|\"]*/)?" g "([^A-Za-z0-9_.-]|$)")) return 0
-  sub(/^.*[\n;&|]/, "&\n", h); sub(/^.*\n/, "\n", h)
   return h ~ /(^|[^A-Za-z0-9_.-])((ba|z|da|k|a|fi|c|tc)?sh|source|node|bun|perl|ruby)(([ \t]+([-+][A-Za-z]*[oO]|--(rcfile|init-file)))?[ \t]+[^ \t\n;&|<"\047][^ \t\n;&|]*)*[ \t]*<[ \t]*["]?[^ \t\n;&|]*$/ ||
     h ~ /(^|[^A-Za-z0-9_.-])((ba|z|da|k|a|fi|c|tc)?sh|source|node|bun|perl|ruby)([ \t]+([-+][A-Za-z]*[oO]|--(rcfile|init-file))[ \t]+[^ \t\n;&|]+|[ \t]+[-+][^ \t\n;&|]*)*[ \t]+["]?[^- \t\n;&|][^ \t\n;&|]*$|(^|[^A-Za-z0-9_.-])((ba|z|da|k|a|fi|c|tc)?sh|source|node|bun|perl|ruby)([ \t]+([-+][A-Za-z]*[oO]|--(rcfile|init-file))[ \t]+[^ \t\n;&|]+|[ \t]+[-+][^ \t\n;&|]*)*[ \t]+["]?$/ ||
     h ~ (at_start() "[.][ \t]+[\"]?[^ \t\n;&|]*$") || h ~ (at_start() "[\"]?[.~\/][^ \t\n;&|]*$")
+}
+function note_targets(s,    m, w, piece, hit) {
+  split("", target)
+  m = split(s, piece, "\n")
+  for (w = 1; w <= m; w++) {
+    s = piece[w]
+    while (match(s, />[|&]?[ \t]*["]?[^ \t;&|"]+|(^|[;&|({ \t])(tee|cp|mv|ln|install|rsync)[ \t][^;&|]*/)) {
+      hit = substr(s, RSTART, RLENGTH); s = substr(s, RSTART + RLENGTH); note_words(hit)
+    }
+  }
+}
+function note_words(s) {
+  while (match(s, /[A-Za-z0-9_.-]+/)) { target[substr(s, RSTART, RLENGTH)] = 1; s = substr(s, RSTART + RLENGTH) }
+}
+function starts_a_file(s, text,    m, w, piece, h, t, f, named, shell) {
+  m = split(s, piece, /[\n;&|]/); split("", known)
+  for (w = 1; w <= m; w++) {
+    t = piece[w]; h = "\n"
+    shell = t ~ /(^|[^A-Za-z0-9_.-])((ba|z|da|k|a|fi|c|tc)?sh|source|node|bun|perl|ruby)[ \t]/
+    if (!shell && t !~ /[.~\/]/) continue
+    while (match(t, /[A-Za-z0-9_.-]+/)) {
+      h = h substr(t, 1, RSTART - 1); f = substr(t, RSTART, RLENGTH); t = substr(t, RSTART + RLENGTH)
+      if (length(h) > 2000 && shell) return 1
+      if (length(h) > 600 && !shell) h = "x " substr(h, length(h) - 300)
+      if (f ~ /^[^-]*[A-Za-z0-9]/ && f !~ /\.py$/ && t !~ /^\//) {
+        if (!(f in known)) known[f] = index(text, f) > 0
+        named = known[f]
+        if ((named || f in target) && h !~ /([$]|[$][{]|>[ \t]*["]?[^ \t\n;&|]*)$/ && starts_next(h, f, named)) return 1
+      }
+      h = h f
+    }
+  }
+  return 0
 }
 function runs_unknown(t,    at, last, opt) {
   gsub(/(ba|z)?sh[ \t]+-n[ \t]+[^-+ \t\n][^ \t\n;&|]*/, "", t)
@@ -448,7 +478,7 @@ function runs_by_itself(f, whole, t) {
   return f !~ /[.](md|txt|json|jsonl|diff|patch|html|csv|log)$/ && t ~ /(^|[;&|(){}! \t\n])(npm|npx|pnpm|yarn|bun|deno|pytest|unittest|cargo|go|docker|podman|just|bats|vitest)[ \t]/
 }
 function can_start(t) {
-  return t ~ /__|subprocess|popen|Popen|system[ \t]*\(|from[ \t]+os|import[ \t]+os[ \t]+as|os[ \t]*\.[ \t]*(system|popen|exec|spawn|posix|kill|fork|startfile|remove|unlink|rmdir|removedirs)|exec[ \t]*\(|eval[ \t]*\(|compile[ \t]*\(|importlib|import[ \t]+\*|pty|ctypes|shutil|rmtree|unlink|runpy|getattr|attrgetter|globals|locals|vars[ \t]*\(|builtins|multiprocessing|asyncio|pickle|marshal|signal|code[ \t]*\./
+  return t ~ /__|subprocess|pexpect|popen|Popen|system[ \t]*\(|from[ \t]+os|import[ \t]+os[ \t]+as|os[ \t]*\.[ \t]*(system|popen|exec|spawn|posix|kill|fork|startfile|remove|unlink|rmdir|removedirs)|exec[ \t]*\(|eval[ \t]*\(|compile[ \t]*\(|importlib|import[ \t]+\*|pty|ctypes|shutil|rmtree|unlink|runpy|getattr|attrgetter|globals|locals|vars[ \t]*\(|builtins|multiprocessing|asyncio|pickle|marshal|signal|code[ \t]*\./
 }
 function base(f) { sub(/^.*\//, "", f); return f }
 function only_looked_at(t) {
@@ -553,12 +583,8 @@ BEGIN {
     for (j = 1; j <= np0; j++) if (j != i && !cut[j] && (kind[j] == "w" && name[j] ~ /^[^.]*$|[.](ba|z)?sh$/ || kind[j] == "b" && opener[j] !~ /python/)) others = others part[j]
     gsub(/#![^\n]*/, "", others); others = only_looked_at(others)
     filled = others; gsub(/cat[ \t]*(<<-?[ \t]*[^ \t\n]+[ \t]*)?>>?[ \t]*[^ \t\n]+/, "", filled)
-    t = others; h = ""
-    while (match(t, /[A-Za-z0-9_.-]+/)) {
-      h = h substr(t, 1, RSTART - 1); f = substr(t, RSTART, RLENGTH); t = substr(t, RSTART + RLENGTH)
-      if (f ~ /^[^-]*[A-Za-z0-9]/ && f !~ /\.py$/ && t !~ /^\// && h !~ /([$]|[$][{]|>[ \t]*["]?[^ \t\n;&|]*)$/ && starts_next(h, f, index(part[i], f) > 0, filled)) { cut[i] = 0; break }
-      h = h f
-    }
+    note_targets(filled)
+    if (starts_a_file(others, part[i])) cut[i] = 0
   }
   out = ""; some = 0
   for (i = 1; i <= np0; i++) {
