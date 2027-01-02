@@ -140,7 +140,7 @@ test('a change that takes a model or a check out of the registry does not get aw
   const elsewhere = { commit: '0'.repeat(40), blobs: [{ path: 'else.sh', blob: 'f'.repeat(40) }] };
   const cut = change(t, { ...SAME, 'deep/a.mjs': 'x' }, { checks: [check], entries: (reg) => ({ models: [{ ...reg.models[0], synced: elsewhere }] }) })('run');
   assert.match(cut.out, /^::warning .*thing: NOT CHECKED: this change takes a file it touches off its list/m);
-  const away = change(t, edit, { checks: [check], entries: (reg) => ({ models: [{ ...reg.models[0], spec: reg.models[0].spec.replace('scripts/', 'else/') }] }) })('run');
+  const away = change(t, edit, { checks: [check], entries: (reg) => ({ models: [{ ...reg.models[0], spec: 'else/M.tla', sha256: [...reg.models[0].sha256, { path: 'else/M.tla', sha256: 'a'.repeat(64) }] }] }) })('run');
   assert.equal(away.last, 'said=unchecked', away.out);
   assert.match(away.out, /^::warning .*thing: NOT CHECKED: this change moves its model out of the repository/m);
 });
