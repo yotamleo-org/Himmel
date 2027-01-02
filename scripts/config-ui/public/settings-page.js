@@ -81,12 +81,12 @@ function list(model, ui, items, is, last, unfolded) {
     <li><a href="#/config">${DIALS}<b>All other settings</b><small>Keys, reviewers, folders</small></a></li></ul></nav>`;
 }
 
-function question(model, ui, item, row) {
+function question(model, ui, item, row, off) {
   const p = model.project, { path, title, help, options } = row.page, face = FACES[item.name] ?? {}, is = shown(row, p, ui.changes), fixed = p !== null && !row.perProject;
   const others = p === null ? model.projects.filter((x) => shownOwn(model, ui, x, path)) : [];
   const whom = p === null ? (others.length ? `All projects except ${others.length > 2 ? others.length : others.join(", ")}` : "All projects") : is.own ? `Only ${p}` : fixed ? "All projects" : AS_ALL;
   const offered = face.power === path ? options.filter((o) => o.value !== "off") : options;
-  const rows = offered.map((o) => `<label class="opt${o.blocked ? " no-go" : ""}"><input class="input" type="radio" name="${esc(path)}" data-setting="${esc(path)}" value="${esc(o.value)}"${o.value === is.value ? " checked" : ""}${o.blocked || fixed ? " disabled" : ""}>
+  const rows = offered.map((o) => `<label class="opt${o.blocked ? " no-go" : ""}"><input class="input" type="radio" name="${esc(path)}" data-setting="${esc(path)}" value="${esc(o.value)}"${o.value === is.value ? " checked" : ""}${o.blocked || fixed || off ? " disabled" : ""}>
     <b>${logo(o.logo)}${esc(o.label)}</b>${o.value === row.page.default ? "<em>default</em>" : ""}<small>${esc([o.help, o.ask, o.blocked].filter(Boolean).join(" "))}</small></label>`).join("");
   const body = offered.length === 1 ? `<p>${esc(offered[0].help)}</p>` : `${help && !face.lead ? `<p>${esc(help)}</p>` : ""}<div class="rows" role="radiogroup" aria-label="${esc(title)}">${rows}</div>`;
   const same = is.own ? button("Same as all projects again", `same:${path}`, "link") : "";
@@ -136,7 +136,7 @@ export function renderSettings(model, ui, { history = null, login = "", unfolded
   const items = itemsOf(model), p = model.project, past = ui.section === "history", item = past ? null : items.find((i) => i.id === ui.section) ?? items[0];
   const face = FACES[item?.name] ?? {}, powerRow = item?.rows.find((r) => r.path === face.power), on = powerRow && shown(powerRow, p, ui.changes).value !== "off";
   const fixed = p !== null && !model.rows.some((r) => r.perProject);
-  const body = past ? historyPage(model, ui, history) : `<div class="set-main"><fieldset class="set-body"${powerRow && !on ? " disabled" : ""}>${item.rows.map((r) => question(model, ui, item, r)).join("")}</fieldset></div>${face.example?.(powerRow && shown(powerRow, model.project, ui.changes).value) ?? ""}`;
+  const off = powerRow && !on, body = past ? historyPage(model, ui, history) : `<div class="set-main"><div class="set-body"${off ? " data-off" : ""}>${item.rows.map((r) => question(model, ui, item, r, off)).join("")}</div></div>${face.example?.(powerRow && shown(powerRow, model.project, ui.changes).value) ?? ""}`;
   return `<div class="w21-setup"><div class="w21-status"><div class="set"${p ? ` data-for="${esc(p)}"` : ""} data-view="${ui.section ? "detail" : "list"}">${list(model, ui, items, past ? "history" : item.id, lastSaved(history), unfolded)}
     <a class="set-back" href="${esc(addressOf("", p))}">‹ All settings</a>
     <div class="set-head"><h2 id="set-name" tabindex="-1">${past ? "History" : esc(item.name)}${p ? ` <span>for ${esc(p)}</span>` : ""}</h2>${powerRow ? powerSwitch(powerRow, on, fixed) : ""}</div>
