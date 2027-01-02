@@ -69,8 +69,18 @@ done
 # shellcheck disable=SC2016
 mkdiff scripts/hooks/record-subagent-state.sh '        if [ "$comm" = claude ] || [ "$comm" = claude.exe ] || is_version "$comm"; then'
 run
-expect 0 'audited detector passes'
-mkdiff scripts/hooks/record-subagent-state.sh 'WHISPER_CLI="${WHISPER_DIR}/whisper-cli.exe"'
+expect 0 'a check may name the words it looks for'
+for path in scripts/hooks/new.sh scripts/guardrails/new.sh scripts/lint/new.sh marketplace/plugins/himmel-ops/hooks/new.sh; do
+    mkdiff "$path" 'git|git.exe) : ;;'
+    run
+    expect 0 "a check's own folder: $path"
+done
+for path in scripts/hooks/new.ps1 scripts/telegram/new.sh scripts/handover/hooks/new.sh marketplace/plugins/himmel-ops/scripts/new.sh; do
+    mkdiff "$path" 'run tool.exe'
+    run
+    expect 1 "still refused: $path"
+done
+mkdiff scripts/handover/librarian-cadence.sh 'WHISPER_CLI="${WHISPER_DIR}/whisper-cli.exe"'
 run
 expect 1 'default in an allowlisted file is still refused'
 

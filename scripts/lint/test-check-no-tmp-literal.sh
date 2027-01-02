@@ -59,7 +59,7 @@ mkrepo
 printf 'root=/tmp/guard\n' > "$R/scripts/lib/other.sh"
 check; want "unlisted file fails" 1
 mkrepo
-printf 'echo "refusing rather than using /tmp" >&2\n' > "$R/scripts/quiet-run.sh"
+printf 'qr-leak /tmp/x\n' > "$R/scripts/test-quiet-run.sh"
 check; want "a line matching a line-pattern row passes" 0
 mkrepo
 printf 'echo "refusing rather than using /tmp" >&2\nd=/tmp/new-scratch\n' > "$R/scripts/quiet-run.sh"
@@ -72,10 +72,10 @@ mkdir -p "$R/scripts/lint"; mv "$R/scripts/lint-allow.tsv" "$R/scripts/lint/no-t
 check; want "an edit to the allow list itself passes" 0
 mkrepo
 git -C "$R" config diff.noprefix true || fail "cannot set diff.noprefix in the fixture"
-printf 'echo "refusing rather than using /tmp" >&2\n' > "$R/scripts/quiet-run.sh"
+printf 'qr-leak /tmp/x\n' > "$R/scripts/test-quiet-run.sh"
 printf 'd=/tmp/x\n' > "$R/scripts/other.sh"
 check
-if [ "$RC" -eq 1 ] && has "scripts/other.sh:1: literal tmp path: d=/tmp/x" && ! has "scripts/quiet-run.sh"; then pass "a diff.noprefix setting keeps the path match: the listed line passes, the unlisted one is named"; else fail "diff.noprefix -> rc=$RC: $OUT"; fi
+if [ "$RC" -eq 1 ] && has "scripts/other.sh:1: literal tmp path: d=/tmp/x" && ! has "scripts/test-quiet-run.sh"; then pass "a diff.noprefix setting keeps the path match: the listed line passes, the unlisted one is named"; else fail "diff.noprefix -> rc=$RC: $OUT"; fi
 
 echo "== 3. the three paths and the fallback form are refused =="
 mkrepo; printf 'd=/var/tmp/x\n' >> "$R/scripts/old.sh"; check; want "/var/tmp refused" 1
@@ -120,6 +120,50 @@ check; want "near misses pass" 0
 echo "== 6. only scripts/ files other than markdown are judged =="
 mkrepo; printf 'see /tmp/x\n' > "$R/docs/a.sh"; check; want "a file outside scripts passes" 0
 mkrepo; printf 'never use /tmp/x\n' > "$R/scripts/README.md"; check; want "a markdown file passes" 0
+
+echo "== 6b. a line that only names the folder passes, one that could write there is refused =="
+only_names() { mkrepo; printf '%s\n' "$2" > "$R/scripts/$1"; check; want "names only, $1: $2" 0; }
+could_write() { mkrepo; printf '%s\n' "$2" > "$R/scripts/$1"; check; want "could write, $1: $2" 1; }
+only_names new.sh '# scratch never goes to /tmp'
+only_names new.mjs '// scratch never goes to /tmp'
+only_names new.sh '    /tmp|/tmp/*|/var/tmp/*) return 0 ;;'
+only_names new.mjs ' * scratch never goes to /tmp'
+only_names new.sh 'echo "refusing rather than using /tmp" >&2'
+only_names test-new.sh 'run_hook deny "14: git config core.hooksPath /tmp/x"'
+only_names new.test.ts "  'the note in /tmp/h.md stays',"
+could_write new.sh 'd=/tmp/x # never /tmp'
+could_write new.sh '    /tmp/*) out=/tmp/x ;;'
+could_write new.sh '    *) out=/tmp/x ;;'
+could_write new.sh '    *) mkdir -p /tmp/x ;;'
+could_write new.sh '  */sh) echo a > /tmp/out ;;'
+could_write new.mjs "/* a note */ writeFileSync('/tmp/x', text);"
+could_write new.sh 'echo "go now" && git clone "$u" "/tmp/x"'
+could_write new.sh 'log "starting up"; curl -o "/tmp/x" "$u"'
+could_write new.sh 'echo "a b" && run --out "/tmp/x"'
+could_write test-new.sh 'git worktree add "/tmp/wt" main'
+could_write test-new.sh 'curl -o "/tmp/x" "$u"'
+could_write test-new.sh 'git clone "$u" "/tmp/x"'
+could_write test-new.sh 'rsync -a src/ "/tmp/x/"'
+could_write test-new.sh 'bash tool.sh --out "/tmp/x"'
+could_write test-new.sh 'rm -rf "/tmp/x"'
+could_write test-new.sh 'T="${TMPDIR-/tmp}/x"'
+could_write test-new.sh 'mkfifo "/tmp/x.pipe"'
+could_write test-new.sh 'git -C "/tmp/repo" commit -q -m x'
+could_write test-new.py "os.makedirs('/tmp/x', exist_ok=True)"
+could_write test-new.py "subprocess.run('git init /tmp/x', shell=True)"
+could_write new.test.ts "fs.createWriteStream('/tmp/x.log');"
+could_write new.test.ts "  cwd: '/tmp',"
+could_write new.sh 'echo "a line" > /tmp/out'
+could_write new.sh 'echo "a line" | tee "/tmp/out"'
+could_write new.sh 'echo "$(run "/tmp/x y")"'
+could_write new.sh 'printf "%s\n" "/tmp/scratch"'
+could_write new.sh 'run --out "/tmp/x"'
+could_write test-new.sh 'T="$(mktemp -d "${TMPDIR:-/tmp}/x.XXXXXX")"'
+could_write test-new.sh 'run "a word" > /tmp/out'
+could_write test-new.sh 'rm -rf /tmp/x'
+could_write new.test.ts "const d = mkdtempSync('/tmp/x-');"
+could_write new.test.ts "  env: { TMPDIR: '/tmp' },"
+could_write new.test.ts "writeFileSync('/tmp/x', text);"
 
 echo "== 7. --tip and bad input =="
 mkrepo

@@ -9,7 +9,9 @@ case "${1:-}" in
         cat <<'EOF'
 check-platform-dropped.sh - refuses an added line that names a dropped platform,
 under scripts/ and marketplace/plugins/himmel-ops/, and every added line of a file
-whose extension is ps1 or exe. Tests and Markdown files are not judged.
+whose extension is ps1 or exe. Tests and Markdown files are not judged, nor are
+the words in the folders of the checks themselves (scripts/hooks, scripts/guardrails,
+scripts/lint and the plugin's hooks): a check has to know the words it looks for.
 
 Usage:
   check-platform-dropped.sh --range <base>  <base> against HEAD
@@ -29,6 +31,10 @@ import pathlib
 import re
 import subprocess
 import sys
+
+
+OWN = ('scripts/hooks/', 'scripts/guardrails/', 'scripts/lint/',
+       'marketplace/plugins/himmel-ops/hooks/')
 
 
 def in_scope(path):
@@ -116,7 +122,7 @@ def main():
                                        ).decode('utf-8', 'surrogateescape')
     findings = 0
     for path, number, text in added_lines(diff):
-        if (detector.search(text) or re.search(r'\.(ps1|exe)$', path, re.I)) and text not in allow.get(path, {}).get('lines', []):
+        if (detector.search(text) and not path.startswith(OWN) or re.search(r'\.(ps1|exe)$', path, re.I)) and text not in allow.get(path, {}).get('lines', []):
             print(f'{path}:{number}: dropped-platform addition: {text}')
             findings += 1
     print(f'check-platform-dropped: {findings} new unallowlisted hits')
