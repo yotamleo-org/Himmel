@@ -203,7 +203,8 @@ commands:
                             where your own value stands now, else computer
                           config.json paths (policy.*, features.*, overlays.*,
                             reports.*, ...) are listed by config list; a
-                            protected one is set only from your own terminal.
+                            protected one is set only from your own terminal,
+                            T3 Code's included.
                             Exit: 0 done, 1 write failed, 2 bad path or value,
                             3 operator-only refusal or your own no,
                             4 written but unaudited
@@ -211,7 +212,7 @@ commands:
                           get/set paths: initiative.<step>, lanes.<id>
                           commit.tracker <jira|github|local|none>,
                             commit.ticketIdRequired <on|off>,
-                            commit.conventional <on|off>: the commit rules.
+                            commit.conventional <on|pull-requests|off>: the commit rules.
                             Run in the folder of a project they count for that
                             project only (its .himmel/project.conf), elsewhere
                             for the whole computer (~/.himmel/himmel.conf)
@@ -962,6 +963,7 @@ const TRACKER_HELP = Object.fromEntries(TRACKER_OPTIONS.map((o) => [o.value, o.h
 
 const CONVENTIONAL_TEXT = `  Commits and pull request titles follow Conventional Commits, like "fix: the player no longer falls through the floor":
   the common standard, so the history stays clear and release notes can be made from it.
+  Only for pull requests: himmelctl config set commit.conventional pull-requests
   Switch it off: himmelctl config set commit.conventional off`;
 
 const TICKET_REQUIRED_HELP = {
@@ -5444,6 +5446,7 @@ function withTracker(cr, value) {
 }
 
 function commitValueProblem(key, value) {
+  if (key === 'conventional') return ['on', 'pull-requests', 'off'].includes(value) ? '' : `value must be 'on', 'pull-requests' or 'off' (got '${value}')`;
   if (key !== 'tracker') return value === 'on' || value === 'off' ? '' : `value must be 'on' or 'off' (got '${value}')`;
   if (!TRACKERS.includes(value)) return `commit.tracker must be 'jira', 'github', 'local' or 'none' (got '${value}')`;
   return value === 'github' && !projectOnGithub() ? NOT_ON_GITHUB : '';
@@ -5461,7 +5464,7 @@ function cmdConfigSetCommit(rest, value, args) {
     console.error(`himmelctl: config set: ${problem}`);
     return 2;
   }
-  const writeOne = () => (writeConfigVar(name, key === 'tracker' ? value : value === 'on' ? '1' : '0', args, confTargets(name, args)) ? 0 : 1);
+  const writeOne = () => (writeConfigVar(name, { on: '1', off: '0' }[value] || value, args, confTargets(name, args)) ? 0 : 1);
   if (key === 'conventional') return writeOne();
   let now;
   try { now = commitRulesNow(args); } catch (e) {
@@ -5861,7 +5864,7 @@ async function writeConfigDoc(verb, dotted, mutator, args, done) {
   } catch (e) {
     return exitFor(e);
   }
-  const toConfirm = verb === 'set' ? lunaConfigLib.sections().filter((entry) => entry.confirm && changed.includes(entry.path)) : [];
+  const toConfirm = verb === 'set' ? lunaConfigLib.sections().filter((entry) => entry.confirm && changed.some((leaf) => `${leaf}.`.startsWith(`${entry.path}.`))) : [];
   for (const entry of toConfirm) console.log(`${entry.path}: ${entry.explanation}`);
   if (args.dryRun) {
     console.log(`DRY: ${done} (would write to ${lunaConfigLib.configReadPath()})`);
@@ -5871,7 +5874,7 @@ async function writeConfigDoc(verb, dotted, mutator, args, done) {
     const gate = require('./lib/operator-gate.js').check({ requireTty: true });
     if (!gate.ok) {
       console.error(`himmelctl: config ${verb}: ${dotted} is operator-only: ${gate.reasons.join('; ')}`);
-      console.error('  run it in your own terminal, not through a session or a ! prefix.');
+      console.error("  run it in your own terminal (T3 Code's counts too), not through a session or a ! prefix.");
       return 3;
     }
   }
@@ -5991,7 +5994,7 @@ himmelctl config get <name>             one setting
 himmelctl config set <name> <value>     change it
 himmelctl config reset <name>           back to what Himmel comes with
 himmelctl config history                what was changed, when, and from where
-himmelctl config put-back <id>          write the old value of one line of the history again`);
+himmelctl config put-back <id>          write the old value of one line of the history again, after a question`);
   printChoices(true);
   return 0;
 }
@@ -6044,13 +6047,18 @@ function cmdConfigHistory(args) {
   return 0;
 }
 
-async function cmdConfigPutBack(id) {
+async function cmdConfigPutBack(id, yes) {
   const line = settingsHistoryLib.read().find((l) => l.id === id);
   const name = line && (PATH_OF.get(line.name) || line.name);
   const problem = line ? putBackProblem(line, name) : "the history has no line with this id; see 'himmelctl config history'";
   if (problem) {
     console.error(`himmelctl: config put-back: ${problem}`);
     return 2;
+  }
+  console.log(`${name} goes back to ${line.wasDefault ? 'its default' : shown(line.from ?? undefined)}, ${line.layer === 'project' ? `for the project ${line.project}` : 'for this computer'}`);
+  if (!yes && !/^y(es)?$/i.test((await askLineSafe('Write it? [y/N] ')).trim())) {
+    console.error('himmelctl: config put-back: not confirmed, nothing written');
+    return 3;
   }
   if (line.layer === 'config') {
     return line.wasDefault
@@ -6069,7 +6077,7 @@ function commitLayer(keys, args) {
 async function cmdConfig(argv) {
   const args = { dryRun: false, json: false, yes: false };
   const positional = [];
-  const flags = { list: ['--json'], history: ['--json'], set: ['--json', '--layer'], reset: ['--yes', '--layer'] };
+  const flags = { list: ['--json'], history: ['--json'], 'put-back': ['--yes'], set: ['--json', '--layer'], reset: ['--yes', '--layer'] };
   const seen = [];
   const words = [...argv];
   while (words.length) {
@@ -6094,7 +6102,7 @@ async function cmdConfig(argv) {
   if (positional.length === 0) return cmdConfigHandoff();
   if (action === 'help') return cmdConfigHelp();
   if (action === 'history' && positional.length === 1) return cmdConfigHistory(args);
-  if (action === 'put-back' && positional.length === 2) return cmdConfigPutBack(positional[1]);
+  if (action === 'put-back' && positional.length === 2) return cmdConfigPutBack(positional[1], args.yes);
   if (action === 'list') {
     if (positional.length > 2) {
       console.error('himmelctl: config list takes at most one <prefix>');

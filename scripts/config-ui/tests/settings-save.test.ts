@@ -22,8 +22,9 @@ function boot(origin = "https://github.com/someone/game.git", opts: Record<strin
   mkdirSync(home);
   execFileSync("git", ["init", "-q", game]);
   execFileSync("git", ["-C", game, "remote", "add", "origin", origin]);
+  const env = { PATH: process.env.PATH, CONFIG_UI_IDLE_MS: "60000", HOME: home, HIMMEL_LUNA_CONFIG_PATH: join(home, ".himmel", "config.json"), HIMMEL_POLICY_FOLLOWS_HOME: "1", HIMMEL_SECRETS_KEYRING: "off" };
   const s = startServer({ onIdle: () => {}, port: 0, token: TOKEN, root: resolve(import.meta.dir, "../../.."), projectRoot: game, ...opts,
-    env: { PATH: process.env.PATH, CONFIG_UI_IDLE_MS: "60000", HOME: home, HIMMEL_LUNA_CONFIG_PATH: join(home, ".himmel", "config.json"), HIMMEL_POLICY_FOLLOWS_HOME: "1", HIMMEL_SECRETS_KEYRING: "off" } });
+    env });
   cleanups.push(() => { s.stop(); rmSync(dir, { recursive: true, force: true }); });
   const base = `http://127.0.0.1:${s.port}`;
   const ask = async (init?: RequestInit) => {
@@ -33,7 +34,7 @@ function boot(origin = "https://github.com/someone/game.git", opts: Record<strin
   const save = (body: unknown, from = base) => ask({ method: "POST", headers: { "content-type": "application/json", origin: from }, body: JSON.stringify(body) });
   const conf = () => { const f = join(game, ".himmel", "project.conf"); return existsSync(f) ? readFileSync(f, "utf8") : ""; };
   const history = async () => (await (await fetch(base + "/api/settings/history", { headers: { "x-himmel-token": TOKEN } })).json()).rows as Record<string, any>[];
-  return { home, game, base, ask, save, conf, history };
+  return { home, game, env, base, ask, save, conf, history };
 }
 const row = (j: Record<string, any>, path: string) => j.rows.find((r: any) => r.path === path);
 
@@ -63,6 +64,8 @@ test("a choice taken back is gone from the project", async () => {
   const h = boot();
   mkdirSync(join(h.game, ".himmel"));
   writeFileSync(join(h.game, ".himmel", "project.conf"), "CONVENTIONAL_COMMITS=0\n");
+  const pulls = await h.save({ set: { "commit.conventional": "pull-requests" } });
+  expect(row(pulls.j, "commit.conventional").choice).toBe("pull-requests");
   const undone = await h.save({ set: { "commit.conventional": null } });
   expect(row(undone.j, "commit.conventional").choice).toBeNull();
   expect(h.conf()).not.toContain("CONVENTIONAL_COMMITS");
@@ -137,6 +140,25 @@ test("a Save with one change that is not offered writes none of them", async () 
   for (const wrong of [{ ...fine, path: "policy.ARMAUTOMERGE" }, { ...fine, value: "perhaps" }, { ...fine, project: 7 }, null]) expect((await h.save({ changes: [fine, wrong] })).status).toBe(400);
   expect((await h.save({ changes: [fine, { ...fine, project: "../other" }] })).status).toBe(404);
   expect((await h.save({ changes: [] })).status).toBe(400);
+  expect(existsSync(join(h.home, ".himmel", "himmel.conf"))).toBe(false);
+});
+
+test("GitHub issues for the whole computer is put back from a project on GitHub", async () => {
+  const h = boot();
+  for (const value of ["github", "jira"]) execFileSync("node", [resolve(import.meta.dir, "../../himmelctl/bin.js"), "config", "set", "commit.tracker", value, "--layer", "computer"], { cwd: h.game, env: h.env });
+  const [line] = await h.history();
+  expect(line).toMatchObject({ layer: "computer", from: "github", to: "jira" });
+  expect((await h.save({ putBack: [line.id] })).j.results).toEqual([{ project: null, path: line.id, ok: true }]);
+  expect(readFileSync(join(h.home, ".himmel", "himmel.conf"), "utf8")).toContain("TRACKER=github");
+});
+
+test("a folder without git has no value of its own, and a change for it is not written for all projects", async () => {
+  const h = boot();
+  rmSync(join(h.game, ".git"), { recursive: true });
+  const now = (await h.ask()).j;
+  expect(row(now, "commit.conventional").perProject).toBe(false);
+  const r = await h.save({ changes: [{ project: now.current, path: "commit.conventional", value: "off" }] });
+  expect([r.status, r.j.error]).toEqual([400, expect.stringContaining("for all projects")]);
   expect(existsSync(join(h.home, ".himmel", "himmel.conf"))).toBe(false);
 });
 

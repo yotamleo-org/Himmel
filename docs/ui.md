@@ -55,7 +55,7 @@ Enter your Jira details on the Secrets tile under **Jira · where tickets live**
 The Secrets tile starts with an Account step. On a fresh install it creates the login the always-on UI asks
 for: a user name and a password of at least 8 characters, kept only as a hash. It does this once, from an
 ad-hoc `himmelctl ui` or the UI `himmelctl install` starts. The always-on service cannot create it, and a
-login that is already set changes only with `--set-login` in your own terminal. A login file the page
+login that is already set changes only with `--set-login` in your own terminal, T3 Code's included. A login file the page
 cannot read (a symlink, not mode 600, or malformed) is left as it is, and the page sends you to
 `--set-login` too.
 
@@ -97,6 +97,8 @@ This is the full set of `POST` routes, each mapped to the code that handles it:
 |---|---|---|
 | Log in / log out (always-on service) | `/api/login`, `/api/logout` | `loginRoute` in `scripts/config-ui/server.ts` |
 | Dry-run a switch, then run it after confirm | `/api/preview`, `/api/run` | `previewRoute` and `runRoute` in `scripts/config-ui/server.ts` |
+| Save or undo the choices under **Project settings** | `/api/settings` | `settingsRoute` in `scripts/config-ui/server.ts` |
+| Show what a step of the setup would do, then start it after the click | `/api/step/preview`, `/api/step/run` | `createSteps` in `scripts/config-ui/steps.ts` |
 | Save or remove a file-stored secret | `/api/setup/secret` | `secretWrite` in `scripts/config-ui/setup.ts` |
 | Create the UI login once (Account step) | `/api/setup/account` | `accountCreate` in `scripts/config-ui/setup.ts` |
 | Select **run the checks** under **Check this install** | `/api/setup/verify` | `verifyDoctor` in `scripts/config-ui/setup.ts` |

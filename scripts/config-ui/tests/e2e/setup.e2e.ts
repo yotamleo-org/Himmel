@@ -248,7 +248,7 @@ test("J7. Settings: a switch waits for Save, Save writes it, Undo takes it back,
   await expect(does(page, "save")).toBeDisabled();
   await power(page).uncheck();
   await does(page, "box").click();
-  await expect(page.locator("#chg")).toContainText("On→Off");
+  await expect(page.locator("#chg")).toContainText("Commits and pull requests→Off");
   await shot(page, "changes");
   expect(h.argv().some((l) => l.includes("config set")), h.argv().join("\n")).toBe(false);
   await does(page, "save").click();

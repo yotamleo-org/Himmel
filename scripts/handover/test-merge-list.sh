@@ -34,7 +34,7 @@ PATH="$STUB/bin:$PATH"
 sha() { printf '%040d' "$1"; }
 go_file() { printf 'head=%s\n%s' "$(sha "$2")" "${3:-}" > "$GO/$1.$(sha "$2")"; }
 reset() {
-    rm -f "$STUB"/calls "$STUB"/rc.* "$STUB"/head.* "$GO"/*
+    rm -f "$STUB"/calls "$STUB"/rc.* "$STUB"/head.* "${GO:?}"/*
     local pr
     for pr in 11 12 13; do printf '%s\n' "$(sha "$pr")" > "$STUB/head.$pr"; go_file "$pr" "$pr" $'contract=no\n'; done
 }

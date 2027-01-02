@@ -280,5 +280,7 @@ test("the bar stands on the lines of the page, and a second row is there only fo
     await expect(page.locator(".w21-links"), `${width}: Telemetry has more`).toBeVisible();
     await expect.poll(() => left("main h1:visible"), `${width}: Health begins at the edge too`).toBe(edge);
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
+    await openPage(page, "fleet");
+    for (const part of ["header.top:not(.w21-top)", "main.fleet"]) await expect.poll(() => left(part), `${width}: Fleet, ${part} begins at the edge too`).toBe(edge);
   }
 });

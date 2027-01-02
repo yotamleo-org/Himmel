@@ -253,8 +253,8 @@ const backendOf = (ctx) => backends[ctx.backend || 'file'] || refuse('unknown ba
 
 function detect(name, ctx) { return backendOf(ctx).detect(name, ctx); }
 
-function recorded(name, to, ctx, result) {
-  if (!confSetting(name) && result.removed !== false) settingsHistory.record([{ name, layer: 'key', to, secret: true }], settingsHistory.stationDir(ctx));
+function recorded(name, secret, ctx, result) {
+  if (!confSetting(name) && result.removed !== false) settingsHistory.record([{ name, layer: 'key', secret }], settingsHistory.stationDir(ctx));
   return result;
 }
 
@@ -273,7 +273,7 @@ function remove(name, ctx) {
   const e = entryOf(name);
   if (!e) refuse('unknown secret');
   if (e.collect !== 'file') refuse('card entry: the wizard shows its status but never collects it');
-  return recorded(name, null, ctx, backendOf(ctx).write(name, null, ctx));
+  return recorded(name, 'removed', ctx, backendOf(ctx).write(name, null, ctx));
 }
 
 function probePlan(name, values) {

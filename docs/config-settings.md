@@ -80,7 +80,7 @@ except a single step, a lane or a plugin: there, set `on` or `off`.
 | `lanes.<name>` | Lane switches. | `on` or `off` | `scripts/lanes/lanes.local.json` in the Himmel checkout | no |
 | `commit.tracker` | Where the tickets are: jira, github (the GitHub issues of this project), local (a local list) or none. | `jira`, `github`, `local` or `none` | `TRACKER` | yes |
 | `commit.ticketIdRequired` | on (1): a commit must name a ticket. off (0): it may leave it out. Unset means on once a ticket system is chosen. | `on` or `off` | `TICKET_ID_REQUIRED` | yes |
-| `commit.conventional` | on (1): commit and pull request titles start with words like fix: or feat: (Conventional Commits). off (0): any title is fine. On by default means: when nobody chose, and the project has no commit rule of its own. A choice for the whole computer counts for new projects too. | `on` or `off` | `CONVENTIONAL_COMMITS` | yes |
+| `commit.conventional` | on (1): commit and pull request titles start with words like fix: or feat: (Conventional Commits). pull-requests: only the titles of pull requests do. off (0): any title is fine. On by default means: when nobody chose, and the project has no commit rule of its own. A choice for the whole computer counts for new projects too. | `on`, `pull-requests` or `off` | `CONVENTIONAL_COMMITS` | yes |
 | `hooks.plugin.<name>` | Plugin hook switches. | `on` or `off` | Claude Code's own plugin settings | no |
 | `handover.root` | Directory holding task handover state. | an absolute path with no '.' or '..' part, quote, '#', '$', backslash or control character | `HANDOVER_DIR` | no |
 | `luna.vaultPath` | Absolute path of your luna vault. | an absolute path with no '.' or '..' part, quote, '#', '$', backslash or control character; the folder must exist | `LUNA_VAULT_PATH` | no |
@@ -194,7 +194,8 @@ Nothing reads `reports` or `overlays.lanes` today.
 ### Only from your own terminal
 
 These are protected. `config set` and `config reset` refuse them with exit code 3
-when an agent runs them, and also behind a `!` in an agent's chat. `critics` is
+when an agent runs them, and also behind a `!` in an agent's chat. The terminal in
+T3 Code that you open and type in yourself counts as your own. `critics` is
 short for `overlays.critics`. Nothing reads `overlays.critics` or
 `egress.firecrawl_base_url` today.
 
@@ -230,11 +231,13 @@ short for `overlays.critics`. Nothing reads `overlays.critics` or
 | `egress.google_private_corpora_ok` | Part of `egress`. | `on` or `off` | not set |
 | `egress.openrouter_salus_blocked` | Model vendors, or full vendor/model names, that never see salus content through OpenRouter. Empty by default. | a list of names with `--json` | not set |
 | `egress.firecrawl_base_url` | Part of `egress`. | an `https` address | not set |
+| `egress.x_api_posts_per_month` | Part of `egress`. | a whole number from 1 to 10000 | not set |
 | `graphify` | Consents and repos the graphify egress fence reads. | an object with `--json` | see its parts |
 | `graphify.salus_ollama_cloud_ok` | Part of `graphify`. | `on` or `off` | not set |
 | `graphify.semantic_api_ok` | Part of `graphify`. | `on` or `off` | not set |
 | `graphify.choices` | Part of `graphify`. | an object with `--json` | not set |
 | `telegram` | Telegram chats and routing. | an object with `--json`, or one entry as `telegram.<name>` | not set |
+| `telegram.bots` | Further Telegram bots beside your first one. Each has a name, a key and a list of people of its own. Whoever may write to a bot can have it read the files on this computer, so switch on only bots whose people you trust. | text; `config set` asks you first | not set |
 | `telegram.project` | The one project your private chat with the Telegram bot reads, as a full path. The bot itself only reads. Commands this project starts by itself in Claude Code (hooks) run here too, and its environment settings count, without a further question. Pick only a project you trust. | text; `config set` asks you first | not set |
 | `api_lane` | Station owner's API spend grants. | an object with `--json` | see its parts |
 | `api_lane.judge_subscription_fallback_ok` | Part of `api_lane`. | `on` or `off` | not set |

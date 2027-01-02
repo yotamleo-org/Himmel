@@ -1117,14 +1117,14 @@ on demand; nothing here runs automatically.
   (`GRAPHIFY_LEDGER`); `deepseek`/`codex` use OpenAI chat/completions, `claude` uses the Anthropic Messages API. DeepSeek off-peak advisory. `--dry-run` first.
 - `scripts/luna/fetch-health.py` — Daily no-LLM health probes for luna
   clip-source fetch integrations. The registry (`build_probe_registry`) carries
-  **eleven** source ids, several per platform, none cookie-backed: `reddit`
+  **ten** source ids, several per platform, none cookie-backed: `reddit`
   (plain `.json` GET), `x-fxtwitter`, `x-scrapling`, `instagram-embed`,
   `instagram-scrapling` (the Scrapling path, run with the scrapling venv),
   `youtube-scrapling` (metadata via Scrapling and the transcript via yt-dlp
   subtitles),
   `github`, `bitbucket`, `firecrawl` (probes the free
   `/v2/team/credit-usage`, spends no credit, and ledgers credits 0 to
-  `firecrawl-ledger.jsonl`), `jina-reader` (keyless), and
+  `firecrawl-ledger.jsonl`), and
   `harvest-article-fetch` (not a route: it reads the vault and fails when a thin
   article clip has sat `partial` and untried for over two days, i.e. the routes
   are healthy but the harvest is not calling them; an `_evidence/` partial the
@@ -1231,9 +1231,9 @@ signalled it. The runner and the scheduler are two scripts.
   files (a chief doc with its manifest, sidecars and lock files; a worker doc with its
   `-RESUME*`, `-HANDOFF*`, `-judge-*`, `<stem>.*` siblings and label-joined launcher; or
   one file) moves into `<bucket>/archive/YYYY-MM/` with one `_index.md` line each when no
-  member is pinned (K1 to K12: a held queue lock, a pending arm, a live process, a live
+  member is pinned (K1 to K11: a held queue lock, a pending arm, a live process, a live
   chief's manifest, an open T3 binding, a 30 minute grace, a fixed-path reader in himmel,
-  a ledger in use, a held flock, a doc a live session names, a recent cloud route). The
+  a ledger in use, a held flock, a doc a live session names). The
   dry run prints `KEEP <pins> <file>` or `MOVE <file> -> <dir>/` per file and the
   `top-level: now= projected=` counts. Relative links are rewritten in a moved doc, never
   in one that stays. The `specs/` tree and other folders are never read. Sessions older than 30 days go to
