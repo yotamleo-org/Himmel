@@ -3972,14 +3972,42 @@ SH
     check "InstaBox alone: actual service" said "provider=instabox"
     pool acquire --billed --pool alone
     check "InstaBox alone: no warm-up" rc_is 2
-    : >"$F/received"
+    rm -f "$F/received"
     run --pool alone -- true
     check "InstaBox alone: an unpublished worktree head runs" said "commit=$unpublished exit=0"
-    check "InstaBox alone: its committed tree was sent" grep -qx './a.txt' "$F/received"
-    sed "s|/data/home/pool-[a-z0-9-]*|$CASE/sent|g" "$F/copy" >"$CASE/copy.sh"
-    tar -C "$WT" --exclude=./.git -cf - . | sh "$CASE/copy.sh" >/dev/null 2>&1
+    arrived() {
+        rm -rf "$CASE/sent"
+        sed "s|/data/home/pool-[a-z0-9-]*|$CASE/sent|g" "$F/copy" >"$CASE/copy.sh"
+        GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="url.file://$WT.insteadOf" GIT_CONFIG_VALUE_0=https://github.com/example/project \
+            sh "$CASE/copy.sh" <"$F/received.pack" >/dev/null 2>&1 &&
+            [ "$(git -C "$CASE/sent" rev-parse "HEAD^{tree}")" = "$(git -C "$WT" rev-parse "HEAD^{tree}")" ]
+    }
+    not_sent() { ! git -C "$CASE/sent" cat-file -e "$1" 2>/dev/null; }
+    check "InstaBox alone: its committed tree was sent" arrived
     copy_origin "sent commit" "$CASE/sent"
+    check "InstaBox alone: the public commit under it comes from GitHub" test "$(git -C "$CASE/sent" rev-parse HEAD^)" = "$(git -C "$WT" merge-base "$head" HEAD)"
+    check "InstaBox alone: only the change was sent, not the whole tree" test ! -e "$F/received"
+    check "InstaBox alone: no commit of its own was sent" not_sent "$unpublished"
+    other_tree() {
+        rm -rf "$CASE/sent"
+        sed "s/--detach [0-9a-f]*/--detach $head/" "$CASE/copy.sh" >"$CASE/other.sh"
+        ! GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="url.file://$WT.insteadOf" GIT_CONFIG_VALUE_0=https://github.com/example/project \
+            sh "$CASE/other.sh" <"$F/received.pack" >/dev/null 2>&1 && [ "$(git -C "$CASE/sent" rev-parse HEAD)" = "$head" ]
+    }
+    check "InstaBox alone: another tree than the scanned one ends the copy" other_tree
+    no_github() {
+        rm -rf "$CASE/sent"
+        [ "$(GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="url.file://$CASE/nowhere.insteadOf" GIT_CONFIG_VALUE_0=https://github.com/example/project \
+            sh "$CASE/copy.sh" <"$F/received.pack" 2>/dev/null)" = no-github ]
+    }
+    check "InstaBox alone: a machine that gets nothing from GitHub says so" no_github
     check "InstaBox alone: two starts" test "$(grep -c '^create ' "$F/second")" = 2
+    touch "$F/no-github"
+    run --pool alone -- true
+    check "InstaBox alone, GitHub does not answer: no result" rc_is 125
+    check "InstaBox alone, GitHub does not answer: the cause is named" said "could not get the public commit $head from GitHub"
+    check "InstaBox alone, GitHub does not answer: the job never started" test "$(grep -c -- --background "$F/second")" = 2
+    rm "$F/no-github"
     git -C "$WT" update-ref refs/remotes/origin/main HEAD
     : >"$CASE/policy/seen"
     run --pool alone -- true
@@ -4104,10 +4132,10 @@ SH
     rm "$F/exit"
     echo a.txt:planted:1 >"$WT/.gitleaksignore"
     git -C "$WT" add .gitleaksignore && git -C "$WT" -c user.name=t -c user.email=t@localhost commit -qm ignore || exit 1
-    : >"$F/received"
     run --pool alone -- true
     check "branch ignore file, no finding: sent" rc_is 0
-    check "branch ignore file, no finding: the tree goes whole" grep -qx './.gitleaksignore' "$F/received"
+    check "branch ignore file, no finding: the tree arrives whole" arrived
+    check "branch ignore file, no finding: with the ignore file" git -C "$CASE/sent" cat-file -e HEAD:.gitleaksignore
     rm -r "$CASE/pool/scans"
     echo dir >"$CASE/home/finding"
     run --pool alone -- true

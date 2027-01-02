@@ -256,9 +256,10 @@ needed: version, status and resolution names may be your own. The state database
 the T3 sessions and the worker records say which step an open ticket is in, and the fetched main branch names its
 merged pull requests. The page of a Jira ticket lists under **Stages in Jira** who moved it from which stage to which and when; it is
 asked from Jira each time the page of the ticket is opened. `gh` tells, at most once a minute, whether the checks of an open pull request pass and whether
-it conflicts; without it the page says "CI not known" instead of a zero. The line under the heading names each source
-that is missing or old. A list that people keep by hand, such as what the version promises, is not called old because nobody changed it. Status and
-Fleet give up on a read after 30 seconds without an answer, say so with the time of the last good answer, and ask again.
+it conflicts; without it the page says "CI not known" instead of a zero. The line under the heading gives the age of each source,
+names the ones that are missing or old, and says when the server last answered. A list that people keep by hand, such as what the version promises, is not called old because nobody changed it. Status and
+Fleet say so 30 seconds after the last answer of a server that is silent, with the time of that answer, and ask again. After a
+pause, such as a hidden tab, the 30 seconds run from the first question.
 
 Where the state database holds work rows, the page opens on **Now**: how much is done, runs, waits or has nobody, and what
 needs you. Under that stand the alerts of the scheduled jobs, one row per cause with how often and since when, those that
@@ -306,6 +307,9 @@ Where the state database also holds the order of work, Now opens with that order
 goal, when the order last changed and why, what is in front, what was in front in the last two days and is now behind,
 what is parked, and what needs you. The goal is one sentence, written with
 `node scripts/state/lines.mjs heading "<sentence>" --by <who> --why <words>`; a new one replaces it.
+
+In the ticket lists of Breakdown the column **Waiting on** has a word for each open ticket, and "Reason not known" for a held one with no recorded reason.
+Names of steps and roles come from `scripts/lib/ui-names.json`; no page or report types one itself.
 
 In Breakdown every row of the order of work says a state (in review, being built, waits, merged, part on main, part on main with the rest not found, let go or not
 known), what it waits for, and how many of its tickets are on main. A row that is not known or let go says why: the source that
