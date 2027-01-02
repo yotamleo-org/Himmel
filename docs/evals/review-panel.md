@@ -49,6 +49,8 @@ has the details.
 
 Since 2026-12-25 the `claude-pair` critic and the Claude floor run `claude-opus-5-6`,
 a newer model than before. Do not compare `claude` numbers across that day as one reviewer.
+Since January 2027 both rows name `opus` and move with the default Opus; the model each
+review ran on stands in its record.
 
 Intervals are 95% percentile bootstrap intervals (2,000 resamples, seed 0,
 `bootstrap_ci` in `scripts/eval/lib/eval_runs.py`) that **resample whole PRs**,
