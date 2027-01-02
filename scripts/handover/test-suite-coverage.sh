@@ -193,8 +193,10 @@ out=$(bash "$SC" --runner "$tmp/copied.sh" scripts/handover/test-suite-coverage.
 expect "a directory cannot supply tier data" 'cannot read .*suite-tiers.tsv' "$out" 2
 out=$(bash "$SC" --runner "$REAL" scripts/test-install-symmetry-vm.sh 2>&1); rc=$?
 expect "real: install-symmetry-vm not run in CI" 'not run in CI' "$out" 0
-out=$(bash "$SC" --runner "$REAL" scripts/test-check-ci.sh 2>&1); rc=$?
-expect "real: scripts/test-check-ci.sh runs in PR CI" ': runs in PR CI \(extended tier' "$out" 0
+for p in scripts/test-check-ci.sh scripts/test-check-ci-b.sh scripts/test-check-ci-c.sh; do
+  out=$(bash "$SC" --runner "$REAL" "$p" 2>&1); rc=$?
+  expect "real: $p runs in PR CI, its limit above the 600s of one case" ': runs in PR CI \(extended tier.*cap 1200s' "$out" 0
+done
 daily=(); while IFS= read -r p; do daily+=("$p"); done < <(awk -F'\t' '!/^#/ && $2 == "daily" {print $1}' "$HERE/../ci/suite-tiers.tsv")
 out=$(bash "$SC" --runner "$REAL" "${daily[@]}" 2>&1); rc=$?
 if [ "$rc" -eq 0 ] && [ "${#daily[@]}" -gt 0 ] && [ "$(grep -c ': not in PR CI (tier daily' <<< "$out")" -eq "${#daily[@]}" ]; then pass "real: every daily row of suite-tiers.tsv is not in PR CI"; else bad "real: every daily row of suite-tiers.tsv is not in PR CI (rc=$rc)" "$out"; fi
