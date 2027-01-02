@@ -8,7 +8,7 @@ Usage: bun-audit-issues.sh [repo-root]    (default: this checkout)
 GitHub's own alerts do not cover bun.lock, so nobody else tells of these faults.
 Opens an issue for a fault that has none, and closes its own issue of a fault that is gone.
 Variables: GH_TOKEN (issues:write), DRY_RUN=1 (print the writing gh commands instead of running them).
-Exit: 0 done, 1 an audit, a read or a write failed (no issue is closed then).
+Exit: 0 done, 1 an audit or a read failed (nothing is written then), or a write failed.
 EOF
   exit 0 ;;
 esac
