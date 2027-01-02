@@ -402,17 +402,29 @@ function keyringHas(name) {
   try { return Boolean(require('../../lib/resolve-secrets.mjs').resolveSecrets(repoRoot(), [name])[name]); } catch { return false; }
 }
 
+function bridgeEnvFile() {
+  return process.env.TELEGRAM_ENV ? expandHome(process.env.TELEGRAM_ENV) : path.join(homeDir(), '.claude', 'channels', 'telegram', '.env');
+}
+
+function unreadableSecretFile(name) {
+  const kind = (PRESENCE_SOURCES[name] || {}).kind;
+  const file = { config: path.join(repoRoot(), '.env'), 'repo-env': path.join(repoRoot(), '.env'), 'bridge-env': bridgeEnvFile() }[kind];
+  if (!file) return '';
+  try { fs.readFileSync(file); } catch (e) { return e.code === 'ENOENT' ? '' : file; }
+  return '';
+}
+
 function secretPresent(name) {
   const src = PRESENCE_SOURCES[name];
   if (!src) return false;
   const env = process.env;
-  if (src.kind === 'config') return Boolean(env[name] || behaviourConfigLib.readConfigVar(name, path.join(repoRoot(), '.env')).value);
+  if (src.kind === 'config') {
+    if (env[name]) return true;
+    try { return Boolean(behaviourConfigLib.readConfigVar(name, path.join(repoRoot(), '.env')).value); } catch { return false; }
+  }
   if (src.kind === 'repo-env') return envFileHasKey(path.join(repoRoot(), '.env'), name) || keyringHas(name);
   if (src.kind === 'process-env') return Boolean(env[name]);
-  if (src.kind === 'bridge-env') {
-    const file = env.TELEGRAM_ENV ? expandHome(env.TELEGRAM_ENV) : path.join(homeDir(), '.claude', 'channels', 'telegram', '.env');
-    return envFileHasKey(file, name);
-  }
+  if (src.kind === 'bridge-env') return envFileHasKey(bridgeEnvFile(), name);
   if (src.kind === 'file') {
     let p;
     if (src.override && env[src.override]) p = expandHome(env[src.override]);
@@ -428,13 +440,14 @@ function secretRows(ctx) {
   const active = adopterProfileLib.resolveActiveFeatures(ctx.answers);
   return [...((man && man.secrets) || []), ...require('./secret-store.js').CONFIG_SETTINGS].map((s) => {
     const present = secretPresent(s.name);
+    const unread = present ? '' : unreadableSecretFile(s.name);
     const inScope = active === null || active.has(s.feature);
     return mkRow({
       id: `secret:${s.name}`, source: 'secret', group: featureGroup(s.feature || ''), title: s.name,
       declared: { where: s.store === 'himmel-conf' ? `scripts/himmelctl/lib/secret-store.js#CONFIG_SETTINGS.${s.name}` : `scripts/himmelctl/lib/secrets-manifest.json#${s.name}`, desired: s.required, profile: s.feature || '' },
-      installed: { state: present ? 'present' : 'absent', detail: present ? 'set' : 'not set' },
+      installed: { state: present ? 'present' : 'absent', detail: present ? 'set' : unread ? `not known: cannot read ${unread}` : 'not set' },
       health: present ? 'ok' : s.required === 'required' && inScope ? 'fail' : 'off',
-      fix: { remedy: present ? '' : (s.obtain || ''), owner: 'user' },
+      fix: { remedy: present ? '' : unread ? `make ${unread} a file you can read` : (s.obtain || ''), owner: 'user' },
       probedAt: ctx.probedAt,
       control: { class: 'display-only', reason: 'secrets are presence-only' },
       sensitive: true,
