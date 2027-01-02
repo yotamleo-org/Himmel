@@ -6,7 +6,7 @@ mkdir -p "$w/home"
 if [ "$SIDE" = before ]; then
   git checkout -q "$BEFORE" || exit 1
 fi
-if [ "$SIDE" = red ]; then python3 -I scripts/ci/throwaway-red.py; fi
+case "$SIDE" in red|slow) python3 -I scripts/ci/throwaway-red.py "$SIDE" ;; esac
 rm -f .github/workflows/throwaway-ab.yml
 start=$SECONDS
 case "$SUITE" in
@@ -21,7 +21,6 @@ case "$SUITE" in
   *.mjs) node --test "$SUITE" > "$w/out" 2>&1; rc=$?; tail -n 12 "$w/out"; exit "$rc" ;;
   *.ts) bun test "./$SUITE" > "$w/out" 2>&1; rc=$?; tail -n 8 "$w/out"; exit "$rc" ;;
 esac
-case "$SUITE" in scripts/evidence/drivers/*) export TMPDIR="$RUNNER_TEMP" ;; esac
 HOME="$w/home" bash "$SUITE" > "$w/out" 2>&1
 rc=$?
 took=$((SECONDS - start))

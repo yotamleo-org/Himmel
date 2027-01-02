@@ -813,6 +813,8 @@ rm -f "$CG/mode"
 runcg "$CGM" --resume-only > /dev/null
 [ ! -s "$CG/calls.log" ] && pass "(8591) --resume-only never calls the CLI" || fail "(8591) --resume-only called the CLI: $(cat "$CG/calls.log")"
 
+# Promise: two runs are compared without the age of the mirror, which grows by one when a minute ends between them.
+without_age() { sed -E 's/^# source mirror_age_min=-?[0-9]+$/# source mirror_age_min=N/' <<< "$1"; }
 # shellcheck source=scripts/handover/chief-kit/tests/permanent-core-gate.sh
 . "$HERE/tests/permanent-core-gate.sh" || exit 1
 check_permanent_core_gate "$CGM" || exit 1
@@ -1258,11 +1260,11 @@ searches HIMMEL-9602; n_s9602="$SEARCHED"
 [ "$n_s9602" = 1 ] && pass "9438: the ticket not on local main is searched once" || fail "9438: the ticket not on local main is searched once (got $n_s9602)"
 has "9438: a ticket named only in another commit's body is not called merged by it" "$loc9" "RESUME	HIMMEL-9603"
 gh9="$(run9 "$WORK/no-such-git" main "$WORK/merged9.tsv")"
-printf '%s\n' "$loc9" > "$WORK/loc9.out"; printf '%s\n' "$gh9" > "$WORK/gh9.out"
+without_age "$loc9" > "$WORK/loc9.out"; without_age "$gh9" > "$WORK/gh9.out"
 cmp -s "$WORK/loc9.out" "$WORK/gh9.out" && pass "9438: output with local git is byte-identical to the GitHub-only output" || fail "9438: output with local git is byte-identical to the GitHub-only output"
 printf '4300\tfix(x): [HIMMEL-9602] altered\tfix/himmel-9602-m\n' > "$WORK/merged9-alt.tsv"
 alt9="$(run9 "$WORK/no-such-git" main "$WORK/merged9-alt.tsv")" || exit 1
-printf '%s\n' "$alt9" > "$WORK/alt9.out" || exit 1
+without_age "$alt9" > "$WORK/alt9.out" || exit 1
 cmp_rc=0
 cmp -s "$WORK/loc9.out" "$WORK/alt9.out" || cmp_rc=$?
 case "$cmp_rc" in
@@ -1299,7 +1301,7 @@ CACHE9="$WORK/body-cache9438.json"; rm -f "$CACHE9"; : > "$GH_ARGS"
 b1="$(run9b "$CACHE9" X=1)" || exit 1
 b2="$(run9b "$CACHE9" X=1)" || exit 1
 has "9438: a partial merge with a remainder is a RESUME row" "$b1" "RESUME	HIMMEL-9611"
-printf '%s\n' "$b1" > "$WORK/b1.out"; printf '%s\n' "$b2" > "$WORK/b2.out"
+without_age "$b1" > "$WORK/b1.out"; without_age "$b2" > "$WORK/b2.out"
 cmp -s "$WORK/b1.out" "$WORK/b2.out" && pass "9438: the second run's output is byte-identical to the first" || fail "9438: the second run's output is byte-identical to the first"
 check_views "9438: a merged PR body with a remainder is read once over two runs" 9611 1
 check_views "9438: a body with no remainder is never cached (read on both runs)" 9612 2
