@@ -86,6 +86,7 @@ both 2 'a grouped option before a name' $'F=r.sh\ncat > r.sh <<\'E\'\nLINE\nE\nb
 row 2 block-destructive-commands 'what Python prints goes into a script that is started' $'cat > ed.py <<\'E\'\nprint("git tag -d v1")\nE\npython3 ed.py > r.sh && bash r.sh'
 row 2 block-destructive-commands 'what Python prints is added to a script that is started' $'cat > ed.py <<\'E\'\nprint("git tag -d v1")\nE\npython3 ed.py >> r.sh && bash r.sh'
 row 2 block-destructive-commands 'a shell reads what Python writes, without a blank' $'python3 - <<\'E\'\nopen("run", "w").write("git tag -d v1")\nE\nbash<run'
+row 2 block-destructive-commands 'a long value stands before the started program' $'python3 - <<\'E\'\nopen("run", "w").write("git tag -d v1")\nE\n'"LABEL=$(printf 'a%.0s' {1..700}) ./run"
 row 2 block-destructive-commands 'a second block starts what Python writes' $'python3 - <<\'E\'\nopen("r.sh", "w").write("git tag -d v1")\nE\nbash <<\'F\'\nbash r.sh\nF'
 row 0 block-destructive-commands 'another script runs after the Python program' $'cd /srv/open && python3 - <<\'E\'\ns = open("a").read().replace("git tag -d v1", "x")\nE\nbash tools/check.sh'
 

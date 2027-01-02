@@ -472,20 +472,21 @@ function note_targets(s,    m, w, piece, hit) {
 function note_words(s) {
   while (match(s, /[A-Za-z0-9_.-]+/)) { target[substr(s, RSTART, RLENGTH)] = 1; s = substr(s, RSTART + RLENGTH) }
 }
-function starts_a_file(s, text,    m, w, piece, h, t, f, named, shell) {
+function starts_a_file(s, text,    m, w, piece, h, t, f, named, shell, short) {
   m = split(s, piece, /[\n;&|]/); split("", known)
   for (w = 1; w <= m; w++) {
-    t = piece[w]; h = "\n"
+    t = piece[w]; h = "\n"; short = 0
     shell = t ~ /(^|[^A-Za-z0-9_.-])((ba|z|da|k|a|fi|c|tc)?sh|source|node|bun|perl|ruby)[ \t<]/
     if (!shell && t !~ /[.~\/]/) continue
     while (match(t, /[A-Za-z0-9_.-]+/)) {
       h = h substr(t, 1, RSTART - 1); f = substr(t, RSTART, RLENGTH); t = substr(t, RSTART + RLENGTH)
       if (length(h) > 2000 && shell) return 1
-      if (length(h) > 600 && !shell) h = "x " substr(h, length(h) - 300)
+      if (length(h) > 600 && !shell) { h = substr(h, length(h) - 300); short = 1 }
       if (f ~ /^[^-]*[A-Za-z0-9]/ && f !~ /\.py$/ && t !~ /^\//) {
         if (!(f in known)) known[f] = index(text, f) > 0
         named = known[f]
-        if ((named || f in target) && h !~ /([$]|[$][{]|>[ \t]*["]?[^ \t\n;&|]*)$/ && starts_next(h, f, named)) return 1
+        if ((named || f in target) && h !~ /([$]|[$][{]|>[ \t]*["]?[^ \t\n;&|]*)$/ &&
+          (short && (h ~ /(^|[ \t])["]?[.~\/][^ \t]*$/ || h !~ /[ \t]/) || starts_next(h, f, named))) return 1
       }
       h = h f
     }
