@@ -147,7 +147,7 @@ picked=$(NO_TESTS=$no_tests awk -v tree="${PICK_TREE:-}" '
         for (i = 1; i <= n; i++) print order[i] "\t" reason[order[i]]
     }
 ' <(printf '%s\n' "$rules" "$tree_suites") <(printf '%s\n' "$tree") <(printf '%s\n' "$changed") <(printf '%s\n' "$matches")) || exit 2
-starts=$(LC_ALL=C git -c core.quotePath=false grep --full-name --no-color -E '(bash|exec|source|\.) .*/test-[^"/ ]+\.sh' ${PICK_TREE:+"$PICK_TREE"} -- ':/*test-*.sh' || [ "$?" -eq 1 ]) || exit 2
+starts=$(env LC_ALL=C git -c core.quotePath=false grep --full-name --no-color -E '(bash|exec|source|\.) .*/test-[^"/ ]+\.sh' ${PICK_TREE:+"$PICK_TREE"} -- ':/*test-*.sh' || [ "$?" -eq 1 ]) || exit 2
 parts=$(PICKED=$picked awk -v tree="${PICK_TREE:-}" '
     BEGIN { many = split(ENVIRON["PICKED"], line, "\n"); for (i = 1; i <= many; i++) { split(line[i], f, "\t"); there[f[1]] } }
     $0 == "" { next }
