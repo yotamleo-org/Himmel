@@ -110,6 +110,8 @@ rm -f "$W/seen"
 printf '900\t%s\tsuccess\n' "$head" > "$W/runs"
 out="$(run_sut)"
 if [ -z "$out" ] && rc_zero; then pass 'a green main prints nothing'; else fail "green main printed: $out (rc $(cat "$W/rc"))"; fi
+out="$(RED_MAIN_GH=false run_sut)"
+if [ "$out" = 'red-main run unknown: the run list could not be read' ] && [ "$(cat "$W/rc")" = 2 ]; then pass 'an unreadable run list is not a green main'; else fail "unreadable run list printed: $out (rc $(cat "$W/rc"))"; fi
 
 printf '900\t%s\tfailure\n899\t%s\tsuccess\n' "$head" "$base" > "$W/runs"
 printf 'scripts/test-b.sh\n' > "$W/red-900"

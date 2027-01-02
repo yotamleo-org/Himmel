@@ -21,7 +21,7 @@
 # the two ways it says the ledger artifact is absent; those are reported unknown and marked seen) leaves that run unreported for the next call and moves on to the
 # next older run; each try spends one of the call's RED_MAIN_MAX_RUNS.
 # One probe runs at a time (flock on <seen file>.lock).
-# Exit 0; 1 on lines or a seen file not written; 2 on a bad option or a lock call that failed (one `unknown` line says so); an unreadable run list prints nothing.
+# Exit 0; 1 on lines or a seen file not written; 2 on a bad option, or on a lock call or a run list that failed (one `unknown` line says so).
 #
 # PLATFORM GUARD: chief kit, Linux-only; Bash 3.2-compatible.
 set -uo pipefail
@@ -61,7 +61,7 @@ himmel_flock -n 9 || lock_rc=$?  # prim-ok: nonblocking, a second probe reports 
 [ "$lock_rc" -ne 1 ] || exit 0
 [ "$lock_rc" -eq 0 ] || { echo "red-main run unknown: the probe lock could not be taken (lock call exit $lock_rc)"; exit 2; }
 
-runs="$(cd "$repo" 2>/dev/null && "$gh_bin" run list --branch main --workflow ci.yml --status completed --limit 30 --json databaseId,headSha,conclusion,event --jq '.[] | select(.event != "pull_request") | [.databaseId, .headSha, .conclusion] | @tsv' 2>/dev/null)" || exit 0  # swallow-ok: an unreadable run list reports nothing this tick
+runs="$(cd "$repo" 2>/dev/null && "$gh_bin" run list --branch main --workflow ci.yml --status completed --limit 30 --json databaseId,headSha,conclusion,event --jq '.[] | select(.event != "pull_request") | [.databaseId, .headSha, .conclusion] | @tsv' 2>/dev/null)" || { echo "red-main run unknown: the run list could not be read"; exit 2; }
 [ -n "$runs" ] || exit 0
 
 work="$state.work"

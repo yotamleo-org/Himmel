@@ -185,7 +185,11 @@ keys=$(printf '%s\n%s\n%s\n' "$(printf '%s' "$pr_keys" | cut -f1)" "$rec_live" "
 
 docs_all=""
 if [ -z "$DOCS" ]; then DOCS=$(handover_root 2>/dev/null) || DOCS=""; fi
-[ -z "$DOCS" ] || [ ! -d "$DOCS" ] || docs_all=$(find "$DOCS" -maxdepth 4 -type f -name '*-N*.md' 2>/dev/null) # swallow-ok: an unreadable tree narrows the TWO-OWNERS scan only
+if [ -n "$DOCS" ] && [ -d "$DOCS" ]; then
+    if ! docs_all=$(find "$DOCS" -maxdepth 4 -type f -name '*-N*.md' 2>/dev/null); then
+        add HEALTH - "docs: $DOCS is unreadable, in whole or in part; a second owner may be missing" - "check the folder, then rerun this check"
+    fi
+fi
 
 preload_docs=$({
     awk -v ks="$(tr '\n' ' ' <<<"$keys")" 'BEGIN { n = split(ks, a, " "); for (i = 1; i <= n; i++) want[a[i]] = 1 }
@@ -897,7 +901,9 @@ if [ -n "$cur" ]; then
 fi
 
 if [ -n "$logtail" ]; then
-    mkeys_all=$(jq -rs '[.[] | select(.event == "merge" and .key != null and has("contract"))] | group_by(.key) | map(last | select(.contract == "yes") | .key) | .[]' <<<"$logtail" 2>/dev/null) # swallow-ok: an unparsable window leaves MERGE-MISMATCH empty
+    if ! mkeys_all=$(jq -rs '[.[] | select(.event == "merge" and .key != null and has("contract"))] | group_by(.key) | map(last | select(.contract == "yes") | .key) | .[]' <<<"$logtail" 2>/dev/null); then
+        add HEALTH - "log: a row in the last 500 rows is unreadable; MERGE-MISMATCH was not checked" - "check $LOG"
+    fi
     mkeys=$(printf '%s\n' "$mkeys_all" | head -n 20)
     nmk=$(printf '%s\n' "$mkeys_all" | grep -c .) || nmk=0
     if [ "$nmk" -gt 20 ]; then

@@ -510,13 +510,19 @@ EOF_ROWS
 }
 
 cmd_overflow() {
-    local doc dir files
+    local doc dir files d f hist=()
     { [ "${1:-}" = --doc ] && [ -n "${2:-}" ]; } || { echo "usage: chief.sh overflow --doc <chief doc>" >&2; exit 1; }
     doc="$2"
     [ -f "$doc" ] || { echo "console: no chief doc $doc" >&2; exit 1; }
     dir="$(dirname "$doc")"
-    files="$(ls -1t "$dir"/specs/decisions/chief-history-*.md "$dir"/specs/history/chief-live-state-*.md 2>/dev/null || :)"  # swallow-ok: no history file lists nothing
-    [ -n "$files" ] || { echo "no queue segments were shortened, moved or pruned beside $doc"; return 0; }
+    for d in "$dir/specs/decisions" "$dir/specs/history"; do
+        [ ! -d "$d" ] || [ -r "$d" ] || { echo "console: cannot list $d" >&2; exit 1; }
+    done
+    for f in "$dir"/specs/decisions/chief-history-*.md "$dir"/specs/history/chief-live-state-*.md; do
+        [ ! -e "$f" ] || hist[${#hist[@]}]="$f"
+    done
+    [ "${#hist[@]}" -gt 0 ] || { echo "no queue segments were shortened, moved or pruned beside $doc"; return 0; }
+    files="$(ls -1t "${hist[@]}")" || { echo "console: cannot list the history files beside $doc" >&2; exit 1; }
     # shellcheck disable=SC2016
     printf '%s\n' "$files" | tr '\n' '\0' | xargs -0 awk '
         FNR == 1 { on = 0 }

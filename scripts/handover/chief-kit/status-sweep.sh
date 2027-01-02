@@ -305,7 +305,13 @@ if [ "${#recfiles[@]}" -gt 0 ]; then
     if ! rec_tsv=$(jq -r '[(.key // ""), (.state // "")] | @tsv' "${recfiles[@]}" 2>/dev/null); then
         rec_tsv=""
         for f in "${recfiles[@]}"; do
-            rec_tsv="$rec_tsv$(jq -r '[(.key // ""), (.state // "")] | @tsv' "$f" 2>/dev/null)"$'\n' # swallow-ok: an unreadable record leaves its key out of the set; its PR or Jira status still adds it
+            if row=$(jq -r '[(.key // ""), (.state // "")] | @tsv' "$f" 2>/dev/null); then
+                rec_tsv="$rec_tsv$row"$'\n'
+            else
+                echo "status-sweep: ${f##*/} worker record unreadable" >&2
+                add_failed_key "${f##*/}" sweep record
+                add_fail miss record "${f##*/}"
+            fi
         done
     fi
     rec_all=$(printf '%s\n' "$rec_tsv" | awk -F'\t' '$1 != "" { print $1 }' | sort -u)
