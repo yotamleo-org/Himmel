@@ -137,7 +137,7 @@ function note_temps(s,   name, value, flags) {
             flags = ""
             while (match(value, /^[[:space:]]+-[A-Za-z]+/)) { flags = flags substr(value, RSTART, RLENGTH); value = substr(value, RLENGTH + 1) }
             sub(/^[[:space:]]+/, "", value)
-            if (flags ~ /t/ || value !~ /^["']?[^[:space:]"'0-9<>|&;)]/) temp[name] = "far"
+            if (flags ~ /t/ || value ~ /^--tmpdir([[:space:])]|$)/ || value !~ /^["']?[^[:space:]"'0-9<>|&;)]/) temp[name] = "far"
             sub(/^["']/, "", value)
             if (temp[leading_var(value)] == "far") temp[name] = "far"
         } else if (temp[leading_var(value)] ~ /far|own/) temp[name] = temp[leading_var(value)]

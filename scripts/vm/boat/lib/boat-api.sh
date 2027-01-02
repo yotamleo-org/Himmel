@@ -2,7 +2,8 @@
 # boat-api.sh — the only code that talks to boat.dev.
 # Usage (under himmel-secrets exec, request body on stdin): boat-api.sh <METHOD> <path> [idempotency-key] [confirm-delete-id]
 set -u
-case "$OSTYPE" in linux*) ;; *) echo "boat-api: runs on Linux only" >&2; exit 2 ;; esac
+# shellcheck source=../../../lib/flock.sh
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../lib" && pwd)/flock.sh" || exit 2
 
 [ "$#" -ge 2 ] || { echo "boat-api: usage" >&2; exit 2; }
 method="$1" path="$2" idem="${3:-}" confirm="${4:-}"
@@ -39,7 +40,7 @@ relay() {
     local l
     while IFS= read -r l; do
         case "$l" in
-            '* upload completely sent off'*|'* We are completely uploaded'*) flock -u "$BOAT_UNLOCK_FD" ;; # prim-ok: releases the caller's boat_lock
+            '* upload completely sent off'*|'* We are completely uploaded'*) himmel_flock -u "$BOAT_UNLOCK_FD" ;; # prim-ok: releases the caller's boat_lock
             'curl: '*) printf '%s\n' "$l" >&2 ;;
         esac
     done

@@ -909,6 +909,7 @@ for _f in \
     'prim-atomic|tmp="$(mktemp -t x.XXXXXX)" || exit 1; mv "$tmp" "$dest"' \
     'prim-atomic|tmp="$(mktemp "${TMPDIR:-$HOME}/x.XXXXXX")" || exit 1; mv -- "$tmp" "$dest"' \
     'prim-atomic|tmp="$TMPDIR/x.$$"; mv "$tmp" "$dest"' \
+    'prim-atomic|tmp=$(mktemp --tmpdir x.XXXXXX) || exit 1; mv "$tmp" "$dest"' \
     'prim-atomic|d=$(mktemp -d -t x.XXXXXX); tmp="$d/out"; mv "$tmp" "$dest"' \
     'prim-atomic|tmp="$dest.tmp"; work > "$tmp" && mv "$tmp" "$dest"' \
     'prim-lock|[ "$(uname -s)" = Darwin ] && opt=-x; flock -x 9' \
