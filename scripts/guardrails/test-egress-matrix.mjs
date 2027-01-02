@@ -308,7 +308,6 @@ for (const c of ["luna-personal", "luna-clippings", "salus"]) {
 assert(!m.providers.jina && !m.rules.some(r => r.provider === "jina"), "Jina is no provider and has no rule");
 const qmdOtherCorpora = ["operator-repos", "jira-mirror", "roadmap-plan", "skill-index"];
 for (const c of qmdOtherCorpora) assert(m.corpora[c], `corpus ${c} must be declared (qmd collection mapping)`);
-const firstSalusHard = m.rules.findIndex(r => r.corpus === "salus" && r.provider === "*" && r.purpose === "*" && r.hard === true);
 
 const qmdOpenRouterCorpora = ["himmel-code", "luna-personal", "luna-clippings", ...qmdOtherCorpora];
 for (const c of qmdOpenRouterCorpora)
