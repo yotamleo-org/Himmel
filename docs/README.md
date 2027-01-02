@@ -12,7 +12,7 @@ Map of the main pages under `docs/`. New here? Start at **[getting-started.md](g
 - [daily-loop.md](daily-loop.md) — one full loop (worktree → PR → merge → clean → handover), with every hook and gate explained where it fires.
 - [configuration.md](configuration.md) — the canonical configuration + control-surface reference: the chains (mermaid), every gate classified HARD / auth-gated / warn-only, every knob by surface, and the off-switches. Pairs with [.env.example](../.env.example), the per-key flag map.
 - [ui.md](ui.md) — the UI surfaces: the `himmelctl ui` config UI, the chief's board, and the roadmap tracker; what each is, how to start it, where it opens.
-- [evals/README.md](evals/README.md) — what the review panel catches, how often it is right, and what caching saves (generated); with [evals/review-panel.md](evals/review-panel.md) and [evals/user-reports.md](evals/user-reports.md).
+- [evals/README.md](evals/README.md) — what the review panel catches, how often it is right, and what caching saves (generated); with [evals/review-panel.md](evals/review-panel.md), [evals/reader.md](evals/reader.md) (how many planted faults one reader finds) and [evals/user-reports.md](evals/user-reports.md).
 
 ## Guides
 

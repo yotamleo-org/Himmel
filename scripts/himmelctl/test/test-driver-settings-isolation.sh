@@ -45,7 +45,7 @@ for id in 12668 6395; do
     if cmp -s "$cfg" "$w/before"; then ok "driver $id left the account settings unchanged"; else no "driver $id wrote the account settings"; fi
 done
 
-printf '{"version":1,"overlays":{"lanes":{"gemini":"on"}},"sentinel":"station"}\n' >"$cfg" || exit 1
+printf '{"version":1,"sentinel":"station"}\n' >"$cfg" || exit 1
 if HIMMEL_POLICY_FOLLOWS_HOME=1 HIMMEL_LUNA_CONFIG_PATH="$cfg" run node scripts/himmelctl/bin.js config list lanes >"$w/list" &&
     grep -q 'unknown key: sentinel' "$w/list"; then
     ok "control: listing lanes exposes the account marker"

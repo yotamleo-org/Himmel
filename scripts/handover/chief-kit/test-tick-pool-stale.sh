@@ -346,6 +346,22 @@ check 'two open parents: the oldest merge keeps its own target, the newest its o
 
 gnew
 gc 2026-11-08T10:00:00Z 'base' > /dev/null
+q1="$(gc 2026-11-09T11:40:00Z '['"$KP"'-902] first in the queue (#76)')"
+q2="$(gc 2026-11-09T11:50:00Z '['"$KP"'-902] second in the queue (#77)')"
+vq="$KP-159 question after $KP-902 the rest (ZZ 11-09 12:00Z)"
+dq="$(doc HIMMEL-nextleg-2026-11-10ZZ-rq "$pd $vq")"
+merged() { printf 'case "$*" in *pulls/76*) echo %s ;; *pulls/77*) echo %s ;; esac\n' "$(jq -nr --arg t "$1" '$t|fromdate')" "$(jq -nr --arg t "$2" '$t|fromdate')" > "$WORK/landed-gh"; }
+export LANDED_AT_GH="$WORK/landed-gh"
+merged 2026-11-09T11:45:00Z 2026-11-09T11:55:00Z
+check '14876 built and merged before the stamp: not changed' '0' "$(ofield pool-changed "$(cout "$dq")")"
+merged 2026-11-09T11:45:00Z 2026-11-09T12:10:00Z
+check '14876 built before the stamp and merged after it: changed, and only by that one' 1 "$(cout "$dq" | grep -c "^CHANGED-DISPOSITION $KP-159 .* since $KP-902 $q2 via $KP-902 $q2 ")"
+merged 2026-11-09T12:05:00Z 2026-11-09T12:10:00Z
+check '14876 two built before the stamp and merged after it: both count' 1 "$(cout "$dq" | grep -c "^CHANGED-DISPOSITION $KP-159 .* since $KP-902 $q1 via $KP-902 $q2 ")"
+unset LANDED_AT_GH
+
+gnew
+gc 2026-11-08T10:00:00Z 'base' > /dev/null
 gc 2026-11-09T12:00:00Z '['"$KP"'-903] another key' > /dev/null
 gc 2026-11-09T13:00:00Z '['"$KP"'-9022] a key that only starts the same' > /dev/null
 v13="$KP-153 question after $KP-902 the rest (ZZ 11-08)"

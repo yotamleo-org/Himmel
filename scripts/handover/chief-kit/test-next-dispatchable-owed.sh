@@ -443,9 +443,17 @@ test_proof_verdict_hides_proof_only_ticket() {
     git -C "$GN" -c user.name=t -c user.email=t@example.com -c commit.gpgsign=false commit -q --allow-empty -m "fix: later change" -m "Refs [ACME-346]"
     o="$(READER_OVERRIDE="$REAL_READER" run)"
     has "$id a commit citing the key only in its body lifts the hide" "$o" $'RESUME\tACME-346'
+    pv queued-commit KEEP
+    GIT_COMMITTER_DATE="@$(($(date +%s) - 7200)) +0000" git -C "$GN" -c user.name=t -c user.email=t@example.com -c commit.gpgsign=false commit -q --allow-empty -m "fix: [ACME-347] built before the verdict (#77)"
+    echo "echo $(($(date +%s) - 5400))" > "$WORK/landed-gh"
+    o="$(LANDED_AT_GH="$WORK/landed-gh" READER_OVERRIDE="$REAL_READER" run)"
+    lacks "$id a commit merged before the verdict does not lift the hide" "$o" $'RESUME\tACME-347'
+    echo "echo $(($(date +%s) - 1800))" > "$WORK/landed-gh"
+    o="$(LANDED_AT_GH="$WORK/landed-gh" READER_OVERRIDE="$REAL_READER" run)"
+    has "$id a commit built before the verdict and merged after it lifts the hide" "$o" $'RESUME\tACME-347'
     stamp='2026-13-45T10:00:00.000+0000'; pv bad-stamp KEEP
     o="$(READER_OVERRIDE="$REAL_READER" run)"
-    has "$id a verdict stamp that is no date leaves the ticket listed and the run intact" "$o" $'RESUME\tACME-347'
+    has "$id a verdict stamp that is no date leaves the ticket listed and the run intact" "$o" $'RESUME\tACME-348'
 }
 test_proof_verdict_hides_proof_only_ticket
 

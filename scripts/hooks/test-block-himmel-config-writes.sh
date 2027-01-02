@@ -1016,7 +1016,7 @@ parity_bash "config set with the flag from an extended file name" block "shopt -
 parity_bash "config set with the whole flag from an extended file name" block "shopt -s extglob; himmelctl config set commit.tracker none @(--layer) project"
 parity_bash "config set with a redirect on the flag" block "himmelctl config set commit.tracker none --layer</dev/null project"
 bash_case "config set of a list, for a setting no project has" allow "himmelctl config set reports.shift_cuts '[\"06:00\",\"18:00\"]' --json"
-bash_case "config set of an object, for a setting no project has" allow "himmelctl config set overlays.lanes '{\"codex-exec\":{}}' --json"
+bash_case "config set of an object, for a setting no project has" allow "himmelctl config set reports '{\"report_day\":\"utc\"}' --json"
 bash_case "config set of the whole luna part" allow "himmelctl config set luna '{\"phi\":false}' --json"
 bash_case "config set with its output in a file" allow "himmelctl config set commit.tracker none > $T/said.txt"
 project_paths=$(HOME="$T/config-set-home" node "$repo_root/scripts/himmelctl/bin.js" config list --json | jq -r '.rows[] | select(.operatorOnly != true and ((.layers // []) | any(startswith("project")))) | .path')
@@ -1220,7 +1220,7 @@ B() { bash_case "$1 -> allow" allow "$2"; }
 A "a set a guard" 'himmelctl config set policy.guards.block-git-stash off'
 A "b reset through bin.js" 'node scripts/himmelctl/bin.js config reset features.x'
 A "c migrate" 'himmelctl config migrate'
-A "e the critics alias" 'himmelctl config set critics.coderabbit.mode advisory'
+A "e a name that is no setting" 'himmelctl config set critics.coderabbit.mode advisory'
 A "f a quoted path" 'himmelctl config set "policy.guards.block-git-stash" off'
 A "g a flag before the path" "himmelctl config set --json policy.limits '{}'"
 A "h an ancestor" "himmelctl config set telegram '{}'"
@@ -1305,10 +1305,9 @@ echo "== parity with isProtectedPath =="
 LUNA_CONFIG_JS="$HOOKS/../himmelctl/lib/luna-config.js"
 protected_js() { node -e 'process.stdout.write(require(process.argv[1]).isProtectedPath(process.argv[2]) ? "block" : "allow")' "$LUNA_CONFIG_JS" "$1"; }
 for row in reports reports.x luna.vaultPath vm vm.mode vm.remote.ssh telegram policy.guards.x jira jira.testProject jira.sectorField foo.bar \
-    overlays.lanes overlays.critics hooks hooks.plugin.x bridge bridge.enabled; do
+    hooks hooks.plugin.x bridge bridge.enabled; do
     bash_case "parity $row" "$(protected_js "$row")" "himmelctl config set $row 1"
 done
-bash_case "parity critics alias" "$(protected_js overlays.critics)" "himmelctl config set critics 1"
 for pair in REPORTS.x=reports.x jira.testproject=jira.testProject POLICY.guards.x=policy.guards.x; do
     bash_case "parity case variant ${pair%=*}" "$(protected_js "${pair#*=}")" "himmelctl config set ${pair%=*} 1"
 done

@@ -614,7 +614,7 @@ through unrewritten because `rtk find` rejects them at runtime.
 
 The `/himmel-doctor` diagnostic. Read-only except `--fix`. Checks (a subset —
 `scripts/himmel-doctor.sh` is the source of truth for the full check set, where C28 is retired and ids are not renumbered): C1-guardrail (report only), C3 dirty
-single-writer luna vault, C4 Bitbucket-remote-where-`gh`-fails, C5 repo not in the
+single-writer luna vault, C4 a Git host setting that Himmel ignores, C5 repo not in the
 handover registry, C6 PATH-fragile bare-interpreter MCP servers (uvx/bun — same
 GUI-launch failure class as the node hook), C7 lingering merged-PR worktrees, C8
 stale pipeline-cadence runners, C9 scheduler backend (reads
@@ -1109,12 +1109,12 @@ on demand; nothing here runs automatically.
   (`GRAPHIFY_LEDGER`); `deepseek`/`codex` use OpenAI chat/completions, `claude` uses the Anthropic Messages API. DeepSeek off-peak advisory. `--dry-run` first.
 - `scripts/luna/fetch-health.py` — Daily no-LLM health probes for luna
   clip-source fetch integrations. The registry (`build_probe_registry`) carries
-  **ten** source ids, several per platform, none cookie-backed: `reddit`
+  **nine** source ids, several per platform, none cookie-backed: `reddit`
   (plain `.json` GET), `x-fxtwitter`, `x-scrapling`, `instagram-embed`,
   `instagram-scrapling` (the Scrapling path, run with the scrapling venv),
   `youtube-scrapling` (metadata via Scrapling and the transcript via yt-dlp
   subtitles),
-  `github`, `bitbucket`, `firecrawl` (probes the free
+  `github`, `firecrawl` (probes the free
   `/v2/team/credit-usage`, spends no credit, and ledgers credits 0 to
   `firecrawl-ledger.jsonl`), and
   `harvest-article-fetch` (not a route: it reads the vault and fails when a thin
@@ -1133,9 +1133,9 @@ on demand; nothing here runs automatically.
   the seam `himmelctl install`'s secrets walk and the `luna-sources` manifest
   probe (above) call to verify one configured source without waiting for the
   next scheduled run. Note the two source sets are **not** identical: the
-  manifest's `luna-sources` list carries five of this registry's eleven ids
-  (`reddit`, `x-fxtwitter`, `instagram-embed`, `firecrawl`, `bitbucket`), so
-  `himmelctl status` never probes the other six even though `--probe <id>`
+  manifest's `luna-sources` list carries four of this registry's nine ids
+  (`reddit`, `x-fxtwitter`, `instagram-embed`, `firecrawl`), so
+  `himmelctl status` never probes the other five even though `--probe <id>`
   works for each.
 
 ---
@@ -1545,7 +1545,7 @@ scheduled sweeps.
 - `scripts/ci/orphan-census.sh` — **read-only** census of orphaned himmel suite/probe processes (dead parent + a command line naming a script inside *this* checkout + older than `--min-age`, default 10 min). The checkout anchor is the primary root, derived from the script's own location with any `.claude/worktrees/<name>` suffix stripped, so it covers the primary and every worktree. The script must be root-prefixed, or named relative to a `cd` into the root on the same line (`cd <root> && bash scripts/…`, the live shape), and in both cases actually run by an interpreter — an editor or scanner holding a suite file open is not a suite process; a same-layout foreign repo, a foreign absolute script that merely shares the line, and a bare relative invocation with the root nowhere on the line are all left unclassified. It reads processes via `ps`; `check-ci` / `merge-on-green` watchers are listed as `WATCHER` and never reaped. `--reap` exists but is **operator-run** — the destructive-command hook denies process termination from a Claude session. `--reap` re-reads each PID's creation time immediately before signalling and skips with a WARN if it changed, which narrows the PID-reuse window from minutes to the microseconds between that read and the signal — it does not close it (bash signals by PID, not by handle). A live run prints the selection and `selected=<n>`; `--reap` writes it to `reap-selection.txt`, caps it (`--expect`/`--max`, default 16), and exits 2 without signalling on a floor process or a cap miss. `ORPHAN_CENSUS_INPUT=<file>` feeds the classifier a canned `pid|ppid|pgid|comm|age_seconds|start_token|cmdline` table (test seam; refuses to combine with `--reap`). It also lists leaked Claude session shells (a shell-snapshot shell leading its own process group with no live claude ancestor) as `SESSION`, reapable like `ORPHAN`. Suite: `scripts/ci/test-orphan-census.sh`.
 - `scripts/lib/proc-tree.sh` — terminates a background job **and its descendants** on POSIX: process-group TERM → grace → KILL, then verifies the group is actually empty. Callers must spawn under `set -m` so the job owns a process group. Used by the suite runner's per-suite cap; covered by `scripts/ci/test-suite-concurrency.sh`.
 
-**Jobs** include `secret-scan` (check-no-secrets), `lint` (shellcheck --severity=warning over `scripts/**/*.sh`), `node-suites` (npm matrix: jira/bitbucket/himmel-run), `bun-suites` (luna-vitals bun test) and `shell-unit` (run-shell-tests.sh); `.github/workflows/ci.yml` is the full job inventory.
+**Jobs** include `secret-scan` (check-no-secrets), `lint` (shellcheck --severity=warning over `scripts/**/*.sh`), `node-suites` (npm matrix: jira/himmel-run), `bun-suites` (luna-vitals bun test) and `shell-unit` (run-shell-tests.sh); `.github/workflows/ci.yml` is the full job inventory.
 
 Full reference: [`scripts/ci/README.md`](../scripts/ci/README.md).
 

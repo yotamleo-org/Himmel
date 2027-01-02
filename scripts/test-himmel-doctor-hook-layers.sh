@@ -106,12 +106,13 @@ user_settings "$(jq -cn --arg c "$(raw_cmd block-docker-privesc.sh) # --himmel-s
 out="$(doctor)"
 has "C81 a command that only mentions the skip flag still counts" "$out" "block-docker-privesc.sh on PreToolUse (user+plugin:himmel-ops)"
 user_settings '{}'
-echo "== C81 and C133 give one advice for a user entry =="
+echo "== C81 names the command that replaces a user entry, C133 says to leave it =="
 user_settings "$(jq -cn --arg c "$(raw_cmd block-edit-on-main.sh)" '{PreToolUse:[{matcher:"Edit",hooks:[{type:"command",command:$c}]}]}')"
 advice="leave it until the given-scopes migration removes it; unwiring it by hand first leaves projects without it"
 out="$(doctor)"
-has "C81 gives the leave-it advice" "$out" "$advice"
-has "C133 gives the same advice" "$(HOME="$WORK/home" CLAUDE_DIR="$WORK/claude" bash "$DOC" --root "$PROJ" --only C133 --no-color 2>&1)" "$advice"
+has "C81 names the command that replaces it" "$out" "scripts/lib/wire-pretooluse-hooks.sh --user $WORK/claude/settings.json "
+has_not "C81 does not name the project as the place of the hooks" "$out" "settings.json $PROJ"
+has "C133 gives the leave-it advice" "$(HOME="$WORK/home" CLAUDE_DIR="$WORK/claude" bash "$DOC" --root "$PROJ" --only C133 --no-color 2>&1)" "$advice"
 has_not "C81 no longer names the script that removes the entry" "$out" "unwire-pretooluse-hooks.sh"
 has_not "C81 WARN no longer offers guardrail-block-global" "$out" "guardrail-block-global"
 
