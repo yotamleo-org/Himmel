@@ -113,7 +113,10 @@ def archive_lines(path):
             die("cannot read ledger archive %s: zstd is not installed" % n)
         if out.returncode != 0 or not out.stdout.strip():
             die("cannot read ledger archive %s: corrupt, truncated or empty" % n)
-        lines += out.stdout.decode("utf-8").split("\n")
+        try:
+            lines += out.stdout.decode("utf-8").split("\n")
+        except UnicodeDecodeError:
+            die("cannot read ledger archive %s: not UTF-8 text" % n)
     return lines
 
 

@@ -159,13 +159,13 @@ def stamp(d):
 
 
 def load_sources(cr_ledger, verdicts):
-    """The review sources; a missing or unreadable one reads as unread, never as an exception."""
+    """The review sources; a missing or unreadable one reads as unread, but a broken ledger archive stops the run (exit 2)."""
     rows, ledger_read = [], False
     if cr_ledger and os.path.isfile(cr_ledger):
         try:
             rows = cr_ledger_eval.load(cr_ledger, None)[0]
             ledger_read = True
-        except (OSError, ValueError, SystemExit):
+        except (OSError, ValueError):
             rows = []
     dated = [t for t in (judge_accuracy.when(str(r.get("ts") or "")) for r in rows) if t]
     recs, verdicts_read, firsts = [], bool(verdicts), []

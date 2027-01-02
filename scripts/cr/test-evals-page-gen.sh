@@ -313,6 +313,9 @@ if command -v zstd >/dev/null 2>&1; then
   printf 'not zstd' > "$S/ledger.2026-12-archive.jsonl.zst"
   python3 -I "$GEN" data --ledger "$S/ledger.jsonl" --eval-runs "$E" --critics "$K" --cache-probe "$C" --as-of 2026-10-25 --out "$TMP/split-bad.json" > /dev/null 2>&1; rc=$?
   eq "split: an unreadable archive is refused, not skipped" "$rc" "2"
+  printf '\377\376\n' | zstd -cq > "$S/ledger.2026-12-archive.jsonl.zst"
+  python3 -I "$GEN" data --ledger "$S/ledger.jsonl" --eval-runs "$E" --critics "$K" --cache-probe "$C" --as-of 2026-10-25 --out "$TMP/split-bad.json" > /dev/null 2>&1; rc=$?
+  eq "split: an archive that holds no text is refused the same way" "$rc" "2"
 else
   echo "SKIP split-record rows: zstd not on PATH"
 fi
