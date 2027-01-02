@@ -5310,7 +5310,7 @@ function cmdConfigSetCommit(rest, value, args) {
   const kv = {};
   try {
     for (const k of ['TRACKER', 'TICKET_ID_REQUIRED', 'TICKET_ID_PATTERN']) {
-      const v = readConfigVar(k).value;
+      const v = (args.layer ? confValue(k) : readConfigVar(k)).value;
       if (v) kv[k] = v;
     }
   } catch (e) { if (e.code !== 'ENOENT') { console.error(`himmelctl: config set: could not read ${e.path || commitRulesPath()}: ${e.message}`); return 1; } }
@@ -5424,8 +5424,9 @@ function cmdConfigSet(pathParts, value, args) {
 
 const CONF_GET_KEYS = { ...CONFIG_PATH_KEYS, 'jira.testProject': 'JIRA_TEST_PROJECT', 'commit.tracker': 'TRACKER', 'commit.ticketIdRequired': 'TICKET_ID_REQUIRED' };
 const RESET_KEYS = { ...CONF_GET_KEYS, 'tracker.teamMode': 'HIMMEL_TRACKER_TEAM_MODE', 'status.operatorView': 'HIMMEL_STATUS_OPERATOR_VIEW', initiative: 'HIMMEL_INITIATIVE' };
-const PLAIN_KEYS = new Map(require('./lib/config-keys.json').keys
-  .filter((k) => k.class === 'config' && !k.envOnly && !Object.values(RESET_KEYS).includes(k.name)).map((k) => [k.name, k]));
+const CONF_KEYS = new Map(require('./lib/config-keys.json').keys.filter((k) => k.class === 'config' && !k.envOnly).map((k) => [k.name, k]));
+const PLAIN_KEYS = new Map([...CONF_KEYS].filter(([name]) => !Object.values(RESET_KEYS).includes(name)));
+const confFacts = (key) => ({ key, explanation: CONF_KEYS.get(key).explanation, layers: behaviourConfigLib.layersOf(key) });
 
 function confKeyOf(keys) {
   const dotted = keys.join('.');
@@ -5531,6 +5532,7 @@ async function cmdConfigGetPath(keys) {
   if (Object.prototype.hasOwnProperty.call(CONF_GET_KEYS, dotted) || PLAIN_KEYS.has(dotted)) {
     warnMovedHome();
     const got = confValue(confKeyOf(keys));
+    console.log(CONF_KEYS.get(confKeyOf(keys)).explanation);
     console.log(`${dotted}: ${shown(got.value)} (layer: ${got.layer})`);
     return 0;
   }
@@ -5609,15 +5611,15 @@ async function cmdConfigList(prefix, args) {
       for (const name of names.filter(match)) {
         const key = RESET_KEYS[name];
         const got = key ? confValue(key) : { value: null, layer: 'external' };
-        add(name, got.value, got.layer, key && { key, layers: behaviourConfigLib.layersOf(key) });
+        add(name, got.value, got.layer, key && confFacts(key));
       }
       continue;
     }
     if (match(section.path)) fromDoc(section.path);
   }
-  for (const { name, explanation } of [...PLAIN_KEYS.values()].filter((k) => match(k.name))) {
+  for (const name of [...PLAIN_KEYS.keys()].filter(match)) {
     const got = confValue(name);
-    add(name, got.value, got.layer, { protected: false, key: name, explanation, layers: behaviourConfigLib.layersOf(name) });
+    add(name, got.value, got.layer, { protected: false, ...confFacts(name) });
   }
   if (rows.length === 0 && want) {
     if (!lunaConfigLib.pathSpec(keys)) {

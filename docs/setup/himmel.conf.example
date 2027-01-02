@@ -48,6 +48,7 @@
 # himmelctl config set jira.testProject <KEY> (the doctor's C96 row warns while it is unset).
 # JIRA_TEST_PROJECT=HTEST
 # JIRA_CLOUD_ID=dummy-cloud-id
+# FLEET_ASSIGNEES=dummy-account-id
 # GCP_CI_PROJECT_ID=dummy-project
 # SNYK_ORG_ID=dummy-org-id
 # SNYK_ORG_SLUG=dummy-org

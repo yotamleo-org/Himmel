@@ -28,6 +28,7 @@
     { "name": "JIRA_CLOUD_ID", "class": "config", "explanation": "Atlassian cloud site identifier.", "effect": "Selects the Jira Cloud site for scoped-token API requests." },
     { "name": "GCP_CI_PROJECT_ID", "class": "config", "explanation": "Google Cloud project used for CI.", "effect": "Identifies the project for CI cloud resources." },
     { "name": "SNYK_ORG_ID", "class": "config", "explanation": "Snyk organization identifier.", "effect": "Selects the organization for security scans." },
+    { "name": "FLEET_ASSIGNEES", "class": "config", "explanation": "Jira accounts that count as your own agents, besides the account of the Jira token: account ids with commas between them.", "effect": "A ticket assigned to one of them counts as held by your own agents, not by another person." },
     { "name": "SNYK_ORG_SLUG", "class": "config", "explanation": "Human-readable Snyk organization slug.", "effect": "Selects the organization in Snyk URLs and tooling." },
     { "name": "VERCEL_TEAM_ID", "class": "config", "explanation": "Vercel team identifier.", "effect": "Scopes Vercel operations to that team." },
     { "name": "VERCEL_USER_ID", "class": "config", "explanation": "Vercel account identifier.", "effect": "Identifies the account for Vercel tooling." },
