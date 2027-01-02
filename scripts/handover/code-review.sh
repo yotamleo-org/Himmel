@@ -93,7 +93,7 @@ rabbit_state() {
   case "$1" in ''|*[!0-9]*) usage ;; esac
   # shellcheck source=../lib/coderabbit-signal.sh
   . "$here/../lib/coderabbit-signal.sh" || return 2
-  url="$(gh pr view "$1" --json url,headRefOid --jq '"\(.url) \(.headRefOid)"')" || { echo "code-review: pull request $1 cannot be read" >&2; return 2; }
+  url="$(_crs_gh pr view "$1" --json url,headRefOid --jq '"\(.url) \(.headRefOid)"')" || { echo "code-review: pull request $1 cannot be read" >&2; return 2; }
   head="${url#* }"; url="${url%% *}"; num="${url##*/}"; rest="${url%/pull/*}"; name="${rest##*/}"; rest="${rest%/*}"; owner="${rest##*/}"
   answer="$(cr_answer "$owner" "$name" "$num" "$head")" || answer='unreadable|||GitHub reads are paused to save quota'
   jq -cn --arg a "$answer" '($a | split("|")) as $p | {state: $p[0], reason: ($p[3:] | join("|")), until: (if $p[1] == "" then null else $p[1] end)}'
