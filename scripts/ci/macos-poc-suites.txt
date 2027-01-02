@@ -51,6 +51,8 @@ scripts/lib/test-resolve-user-home.sh
 scripts/lib/test-runtime-preflight.sh
 scripts/lib/test-setup-wire.sh
 scripts/lib/test-suite-semaphore.sh
+scripts/lib/test-suite-semaphore-b.sh
+scripts/lib/test-suite-semaphore-c.sh
 scripts/lib/test-unwire-pretooluse-hooks.sh
 scripts/lib/test-vm-guest-excludes.sh
 scripts/lib/test-wire-luna-vault.sh
