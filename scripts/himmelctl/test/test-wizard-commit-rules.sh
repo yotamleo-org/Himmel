@@ -19,9 +19,10 @@ export HIMMELCTL_BASH=bash
 . "$repo_root/scripts/lib/hermetic-path.sh"
 
 work=$(mktemp -d "${TMPDIR:-/tmp}/wizard-commit-rules.XXXXXX") || fail "mktemp -d failed"
+work=$(cd "$work" && pwd -P) || fail "the work folder is gone"
 trap 'rm -rf "$work"' EXIT
 cwd="$work/cwd"; mkdir -p "$cwd"; cd "$cwd" || exit 1
-HIMMELCTL_BIN_DIR="$(winpath "$work/isolated-bin")"
+HIMMELCTL_BIN_DIR="$work/isolated-bin"
 export HIMMELCTL_BIN_DIR
 
 stub="$work/stub"; mkdir -p "$stub"
@@ -35,9 +36,9 @@ chmod +x "$fixture/scripts/adopt.sh" "$fixture/scripts/setup.sh"
 
 run_wizard() {
   local _h="$1"; shift
-  PATH="$tpath" HOME="$_h" USERPROFILE="$(winpath "$_h")" HIMMELCTL_CACHE_DIR="$(winpath "$_h.cache")" \
-    HIMMEL_LUNA_CONFIG_PATH="$(winpath "$_h.cache/luna-config.json")" HIMMELCTL_INTERACTIVE=1 \
-    HIMMELCTL_REPO_ROOT="$(winpath "$fixture")" \
+  PATH="$tpath" HOME="$_h" HIMMELCTL_CACHE_DIR="$_h.cache" \
+    HIMMEL_LUNA_CONFIG_PATH="$_h.cache/luna-config.json" HIMMELCTL_INTERACTIVE=1 \
+    HIMMELCTL_REPO_ROOT="$fixture" \
     "$node_bin" "$wizard" install "$@" 2>&1
 }
 
@@ -46,10 +47,10 @@ run_apply() {
   _p="$work/profile-$(basename "$1").json"
   [ -n "$_cr" ] && _extra=",\"commitRules\":$_cr"
   printf '{"schemaVersion":2,"profile":"starter","devOverlay":false,"scope":"project","vault":{"mode":"none","path":""},"handover":{"mode":"inline","path":""},"pluginSet":"lean","lanes":[],"lanesMeaningful":true,"alwaysOn":false,"channel":"stable"%s}\n' "$_extra" > "$_p"
-  PATH="$tpath" HOME="$_h" USERPROFILE="$(winpath "$_h")" HIMMELCTL_CACHE_DIR="$(winpath "$_h.cache")" \
-    HIMMEL_LUNA_CONFIG_PATH="$(winpath "$_h.cache/luna-config.json")" HIMMELCTL_INTERACTIVE=0 \
-    HIMMELCTL_REPO_ROOT="$(winpath "$fixture")" \
-    "$node_bin" "$wizard" install --from-profile "$(winpath "$_p")" </dev/null 2>&1
+  PATH="$tpath" HOME="$_h" HIMMELCTL_CACHE_DIR="$_h.cache" \
+    HIMMEL_LUNA_CONFIG_PATH="$_h.cache/luna-config.json" HIMMELCTL_INTERACTIVE=0 \
+    HIMMELCTL_REPO_ROOT="$fixture" \
+    "$node_bin" "$wizard" install --from-profile "$_p" </dev/null 2>&1
 }
 
 h1="$work/h1"; mkdir -p "$h1"
@@ -185,7 +186,7 @@ out=$(run_apply "$h4" '')
 rc=$?
 [ "$rc" -eq 0 ] || fail "case4: install should succeed (rc=$rc): $out"
 [ -f "$h4/.himmel/himmel.conf" ] || fail "case4: config step must create himmel.conf"
-[ "$(grep '[^[:space:]]' "$h4/.himmel/himmel.conf")" = "HIMMEL_REPO=$(winpath "$fixture")" ] || fail "case4: declined commit-rule consent must write only the install anchor"
+[ "$(grep '[^[:space:]]' "$h4/.himmel/himmel.conf")" = "HIMMEL_REPO=$fixture" ] || fail "case4: declined commit-rule consent must write only the install anchor"
 echo "ok: case4 declining commit-rule consent writes only the install anchor, no commit-rule keys"
 
 h6="$work/h6"; mkdir -p "$h6"
@@ -303,6 +304,49 @@ out=$(cd "$gm" && run_wizard "$h5" --dry-run </dev/null) \
   || fail "case5b: wizard failed on feature branch: $out"
 grepq "$out" 'commit these files on a branch' || fail "case5b: on a feature branch the plain line stays: $out"
 echo "ok: case5b E-03 on main the summary offers the one allowed commit; on a branch it stays plain"
+
+gq="$work/game"; git init -q "$gq"
+ask_in_game() {
+  (cd "$gq" && unset JIRA_PROJECT_KEY && run_wizard "$work/h8" --dry-run) <<INPUT
+starter
+project
+none
+inline
+
+no
+none
+no
+no
+
+$1
+yes
+yes
+INPUT
+}
+mkdir -p "$work/h8"
+out=$(ask_in_game none) || fail "case8: wizard failed without an address: $out"
+grepq "$out" 'Where are the tickets of this project?' || fail "case8: the question is missing: $out"
+grepq "$out" '^ *[0-9]*) GitHub issues' && fail "case8: GitHub issues must not be offered without an address on GitHub: $out"
+git -C "$gq" remote add origin git@github.com:someone/game.git
+out=$(ask_in_game 2) || fail "case8: wizard failed on GitHub: $out"
+grepq "$out" '^  2) GitHub issues — The issues of this project on GitHub\. Commits name one like #12\.$' || fail "case8: GitHub issues must be the second choice: $out"
+grepq "$out" 'follow Conventional Commits' || fail "case8: the commit form must be explained: $out"
+grepq "$out" 'ticket ID pattern' && fail "case8: GitHub has one form, so no pattern is asked: $out"
+grepq "$out" "would write TRACKER=github, TICKET_ID_REQUIRED=1 to .*/game/\.himmel/project\.conf" || fail "case8: the choice must go to the project: $out"
+echo "ok: case8 GitHub issues is offered only for a project on GitHub and is saved in that project"
+
+agent="$work/agent"; cp -R "$HIMMELCTL_OPERATOR_PROC" "$agent"
+printf '{"CLAUDECODE":"1"}\n' > "$agent/environ.json"
+mkdir -p "$work/h9"
+out=$(cd "$gq" && HIMMELCTL_OPERATOR_PROC="$agent" run_apply "$work/h9" '{"tracker":"local","ticketIdRequired":true}'); rc=$?
+[ "$rc" -eq 3 ] || fail "case9: an agent's install must not set the commit rules of a project (rc=$rc): $out"
+grepq "$out" 'operator-only.*env marker CLAUDECODE' || fail "case9: the refusal must name its reason: $out"
+grepq "$out" 'himmelctl config set commit.tracker local' || fail "case9: the refusal must name the command for the user: $out"
+[ ! -e "$gq/.himmel/project.conf" ] || fail "case9: the file of the project was written: $(cat "$gq/.himmel/project.conf")"
+[ -z "$(git -C "$gq" config --get himmel.trackerPrefix)" ] || fail "case9: the short name of the tickets was written"
+out=$(cd "$gq" && run_apply "$work/h9" '{"tracker":"local","ticketIdRequired":true}') || fail "case9: the same install by the user failed: $out"
+grepq "$(cat "$gq/.himmel/project.conf")" '^TRACKER=local$' || fail "case9: the user's choice must be written: $out"
+echo "ok: case9 an install started by an agent leaves the commit rules of a project to the user"
 
 echo "pending: J7 commit-msg gate row (gate honours the written keys in an adopter project)"
 

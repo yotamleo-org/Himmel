@@ -55,7 +55,7 @@ export function collectionLock(ledger, outerDeadlineAt, { waitMs = 0, busy = 'co
   let canonical;
   try { canonical = realpathSync(ledger); } catch (error) {
     if (error.code !== 'ENOENT') throw error;
-    canonical = join(realpathSync(dirname(ledger)), ledger.split(/[\\/]/).pop());
+    canonical = join(realpathSync(dirname(ledger)), ledger.split(/\//).pop());
   }
   const left = (outerDeadlineAt ?? Infinity) - Date.now();
   if (left <= 0) throw Object.assign(new Error('collection deadline exhausted'), { code: 'DEADLINE' });

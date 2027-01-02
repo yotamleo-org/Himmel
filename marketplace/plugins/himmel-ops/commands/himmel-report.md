@@ -45,4 +45,4 @@ explicit yes run `python3 -I "$REPO/scripts/report/himmel_report.py" send <id> -
 `report-id:` line). Without `--yes` it sends nothing (exit 4). Any other answer: stop, the draft stays local.
 
 Load the local lessons into the pre-panel self-review with `KNOWN_FINDINGS_FILE=~/.himmel/known-findings.local.json
-bash scripts/cr/known-findings.sh --list`. Reference: `docs/evals/user-reports.md`.
+bash scripts/handover/known-findings.sh --list`. Reference: `docs/evals/user-reports.md`.

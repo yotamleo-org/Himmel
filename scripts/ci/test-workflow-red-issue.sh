@@ -26,20 +26,23 @@ case "$*" in
   "api "*"/actions/runs/"*) cat "$STUB/run.tsv" ;;
   "api "*"/issues?"*)
     [ -e "$STUB/list_fail" ] && exit 1
-    f=""; prev=""
+    f=""; prev=""; keep=true
+    case "$*" in *"state=open"*) keep='.state == "open"' ;; esac
     for a in "$@"; do [ "$prev" = "--jq" ] && f="$a"; prev="$a"; done
     total="$(jq length "$STUB/issues.json")"; i=0
     case " $* " in *" --paginate "*) : ;; *) total=$(( total < 100 ? total : 100 )) ;; esac
     while [ "$i" -lt "$total" ]; do
-      jq -r "[.[$i:$((i + 100))][] | .state //= \"open\"] | $f" "$STUB/issues.json"
+      jq -r "[.[$i:$((i + 100))][] | .state //= \"open\" | select($keep)] | $f" "$STUB/issues.json"
       i=$((i + 100))
-    done ;;
+    done
+    [ "$keep" != true ] && [ -e "$STUB/open_fail" ] && exit 1 ;;
   "api repos/"*"--jq .default_branch") [ -e "$STUB/default_branch_fail" ] && exit 1; cat "$STUB/default_branch" 2>/dev/null || echo main ;;
   "issue create"*)          [ -e "$STUB/mut_fail" ] && exit 1 ;;
   "issue edit"*)
     [ -e "$STUB/edit_fail" ] && exit 1
     prev=""; for a in "$@"; do [ "$prev" = "--body-file" ] && cp "$a" "$STUB/edit-$3.md"; prev="$a"; done ;;
-  "issue comment"*|"issue close"*|"label create"*) : ;;
+  "issue close"*)           [ -e "$STUB/close_fail" ] && exit 1 ;;
+  "issue comment"*|"label create"*) : ;;
   *) echo "stub gh: unhandled: $*" >&2; exit 99 ;;
 esac
 exit 0
@@ -226,6 +229,44 @@ has "--label ci-red" "$log" "Docs check issue carries the ci-red label"
 has "wf:docs-check" "$log" "Docs check issue carries the wf:docs-check label"
 hasnt "wf:pages" "$log" "Docs check issue is not labelled wf:pages"
 has "failed: $DOCS_FAIL" "$out" "Docs check report names the failed suite job and its page"
+
+deleted_case() {
+  newcase "$1"
+  setrun 5 "$2"
+  jq -n --arg evil '$(touch "$STUB/evaluated") *' '
+    def issue($n; $who; $wf): {number: $n, user: {login: $who},
+      body: "report\n\n- workflow: \($wf)\n- branch: old\n\n<!-- ci-red-branch: old -->\n<!-- ci-red-run: 800 -->\n"};
+    "github-actions[bot]" as $bot
+    | [issue(8880; $bot; "ledger-drift"), issue(8711; $bot; $evil),
+       issue(21; $bot; "Pages"), issue(22; $bot; "CI (os:macos cadence)"), issue(23; "someone"; "ledger-drift"),
+       (issue(24; $bot; "x") | .body |= sub("- workflow: x\n"; "")),
+       (issue(25; $bot; "ledger-drift") | .body |= sub("<!-- ci-red-branch: old -->\n"; "")),
+       (issue(26; $bot; "ledger-drift") | .state = "closed")]' > "$STUB/issues.json"
+}
+for c in success failure; do
+  deleted_case "deleted-$c" "$c"
+  report
+  if [ "$rc" -eq 0 ]; then ok "deleted workflow, $c run: exits 0"; else bad "deleted workflow, $c run: exit=$rc; out: $out"; fi
+  has "gh issue comment 8880 .*no longer exists" "$log" "deleted workflow, $c run: its issue gets the reason"
+  has "gh issue close 8880" "$log" "deleted workflow, $c run: its issue is closed"
+  has "gh issue close 8711" "$log" "deleted workflow, $c run: a name with shell characters is closed as plain text"
+  if [ -e "$STUB/evaluated" ]; then bad "deleted workflow, $c run: the issue text was evaluated"; else ok "deleted workflow, $c run: the issue text is not evaluated"; fi
+  hasnt "gh issue [a-z]* 21" "$log" "deleted workflow, $c run: a listed workflow's issue is left alone"
+  hasnt "gh issue [a-z]* 22" "$log" "deleted workflow, $c run: the macOS cadence issue is left alone"
+  hasnt "gh issue [a-z]* 23" "$log" "deleted workflow, $c run: another author's issue is left alone"
+  hasnt "gh issue [a-z]* 24" "$log" "deleted workflow, $c run: an issue without a workflow line is left alone"
+  hasnt "gh issue [a-z]* 25" "$log" "deleted workflow, $c run: an issue without the branch marker is left alone"
+  hasnt "gh issue [a-z]* 26" "$log" "deleted workflow, $c run: a closed issue is left alone"
+done
+deleted_case deleted-read-fail success
+: > "$STUB/open_fail"
+report
+if [ "$rc" -eq 1 ]; then ok "failed read of the open issues exits 1"; else bad "failed read of the open issues exit=$rc; out: $out"; fi
+hasnt "gh issue" "$log" "failed read of the open issues closes nothing, even with a first page read"
+deleted_case deleted-close-fail success
+: > "$STUB/close_fail"
+report
+if [ "$rc" -eq 1 ]; then ok "failed close of a deleted workflow's issue exits 1"; else bad "failed close of a deleted workflow's issue exit=$rc; out: $out"; fi
 
 echo
 if [ "$fails" -ne 0 ]; then echo "$fails check(s) failed." >&2; exit 1; fi

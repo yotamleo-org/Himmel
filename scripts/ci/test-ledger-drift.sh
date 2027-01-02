@@ -211,7 +211,7 @@ else
   fail "LD10: rc=$rc rows '$got' out: $out"
 fi
 
-echo "== LD11: the committed ledger balances the runs behind the red 2026-11-25 check =="
+echo "== LD11: a ledger renewed from them balances the runs behind the red 2026-11-25 check =="
 FX11="$RST_FIXTURE_DIR/fixtures/ledger-drift-2026-11-25"
 out=$(bash "$LD" --logs "$FX11" --ledger "$FX11/stale-ledger.tsv" 2>&1); rc_stale=$?
 # shellcheck source=../lib/prim.sh
@@ -219,16 +219,16 @@ out=$(bash "$LD" --logs "$FX11" --ledger "$FX11/stale-ledger.tsv" 2>&1); rc_stal
 . "$SRC_ROOT/scripts/lib/prim.sh"
 dir11=$(tmpdir) || { fail "LD11: no scratch directory"; rst_tally; }
 now11="$dir11/ledger.tsv"
-cat "$SRC_ROOT/scripts/ci/suite-durations.tsv" "$FX11/removed-rows.tsv" > "$now11" || fail "LD11: cannot join the ledger and the removed rows"
+bash "$LD" --renew "$now11" --logs "$FX11" --ledger "$FX11/stale-ledger.tsv" > /dev/null 2>&1 || fail "LD11: the ledger was not renewed from the runs"
 out_now=$(bash "$LD" --logs "$FX11" --ledger "$now11" 2>&1); rc_now=$?
 rm -rf "$dir11"
 ratio_now=$(sed -n 's/.*slowest\/floor=\([0-9.]*\).*/\1/p' <<< "$out_now")
 if [ "$rc_stale" -ne 1 ]; then
   fail "LD11: control: the 2026-11-14 ledger on the red run's logs should flag DRIFT (rc 1); rc=$rc_stale $(grep -F 'slowest/floor' <<< "$out")"
 elif [ "$rc_now" -eq 0 ] && grepq "$out_now" -F 'ledger-drift: OK' && [ -n "$ratio_now" ]; then
-  pass "LD11: the 2026-11-14 ledger flags DRIFT on the red run's logs; the committed ledger balances them at slowest/floor=$ratio_now"
+  pass "LD11: the 2026-11-14 ledger flags DRIFT on the red run's logs; the one renewed from them balances them at slowest/floor=$ratio_now"
 else
-  fail "LD11: the committed ledger does not balance the red run's logs; rc=$rc_now $(grep -F 'slowest/floor' <<< "$out_now")"
+  fail "LD11: the renewed ledger does not balance the red run's logs; rc=$rc_now $(grep -F 'slowest/floor' <<< "$out_now")"
 fi
 
 echo "== LD12: a PR-shaped run replays at its own shard count and counts its retries =="
@@ -424,12 +424,13 @@ else
 fi
 
 echo "== LD19: the Case 22w table keeps its rows when the new list would break its bound =="
-rn_logs "$RN/w" "$LD7_PANEL_SUITE" 10 10 10
+ld19_suite=$(awk -F'\t' '$2 + 0 > most { most = $2 + 0; suite = $1 } END { print suite }' "$RN/table.tsv")
+rn_logs "$RN/w" "$ld19_suite" 10 10 10
 rn_logs "$RN/w" scripts/x/test-low.sh 300 300 300
 out=$(renew "$RN/w.tsv" "$RN/w" "$RN/table.tsv"); rc=$?
-if [ "$rc" -eq 0 ] && [ "$(row_of "$RN/w.tsv" "$LD7_PANEL_SUITE")" = "$(row_of "$RN/table.tsv" "$LD7_PANEL_SUITE")" ] \
+if [ "$rc" -eq 0 ] && [ "$(row_of "$RN/w.tsv" "$ld19_suite")" = "$(row_of "$RN/table.tsv" "$ld19_suite")" ] \
    && [ "$(row_of "$RN/w.tsv" scripts/x/test-low.sh)" = 300 ] \
-   && grepq "$out" -x "ledger-drift: renew kept-case22w $LD7_PANEL_SUITE row=$(row_of "$RN/table.tsv" "$LD7_PANEL_SUITE") median=10"; then
+   && grepq "$out" -x "ledger-drift: renew kept-case22w $ld19_suite row=$(row_of "$RN/table.tsv" "$ld19_suite") median=10"; then
   pass "LD19: the table suite keeps its row and is named with both numbers; a suite outside the table still changes"
 else
   fail "LD19: rc=$rc out: $out"
@@ -455,10 +456,11 @@ cat >"$RN/ghbin/gh" <<'STUB'
 #!/usr/bin/env bash
 if [ "$2" = list ]; then
   while [ $# -gt 1 ] && [ "$1" != --jq ]; do [ "$1" != --limit ] || limit=$2; shift; done
-  printf '%s' '[{"databaseId":222,"event":"pull_request"},{"databaseId":111,"event":"push"},{"databaseId":333,"event":"push"}]' | jq ".[:$limit]" | jq -r "$2"
+  printf '%s' '[{"databaseId":222,"event":"pull_request","headBranch":"main"},{"databaseId":444,"event":"workflow_dispatch","headBranch":"fix/x"},{"databaseId":111,"event":"merge_group","headBranch":"gh-readonly-queue/main/pr-1-a"},{"databaseId":333,"event":"push","headBranch":"main"}]' | jq ".[:$limit]" | jq -r "$2"
   exit
 fi
-echo "$3" >>"$GH_VIEWED"
+id=${2#*/actions/runs/}
+echo "${id%%/*}" >>"$GH_VIEWED"
 STUB
 chmod +x "$RN/ghbin/gh"
 : >"$RN/viewed"
@@ -499,6 +501,79 @@ if [ "$(tr '\n' ' ' <"$RN/viewed")" = "111 333 " ]; then
   pass "LD23: the drift check reads the runs there are"
 else
   fail "LD23: drift check read '$(tr '\n' ' ' <"$RN/viewed")' out: $out"
+fi
+
+echo "== LD24: a run too large for a whole-run log is read by shard =="
+cat >"$RN/ghbin/gh" <<'STUB'
+#!/usr/bin/env bash
+case "$*" in
+  "run list "*)
+    while [ "$1" != --jq ]; do shift; done
+    echo '[{"databaseId":111,"event":"push","headBranch":"main"}]' | jq -r "$2" ;;
+  "api repos/$GH_WANT_REPO/actions/runs/111/jobs?per_page=30 --paginate --jq "*)
+    jq -r --arg only "$GH_ONLY" "{jobs: [.jobs[] | select(.name | startswith(\$only))]} | $5" <<'JOBS'
+{"jobs":[
+  {"id":101,"name":"shell-unit-shard (ubuntu-latest, 1)","conclusion":"success"},
+  {"id":102,"name":"shell-unit-shard (ubuntu-latest, 2)","conclusion":"success"},
+  {"id":103,"name":"lint","conclusion":"success"},
+  {"id":104,"name":"shell-unit-shard (ubuntu-latest, 3)","conclusion":"skipped"},
+  {"id":105,"name":"shell-unit-shard (ubuntu-latest, 4)","conclusion":"cancelled","steps":[]}
+]}
+JOBS
+    ;;
+  "run view --job 101 --log$GH_WANT_FLAG")
+    [ "$GH_MISSING" != 101 ] || exit 1
+    printf 'shell-unit-shard (ubuntu-latest, 1)\trun\t2026-01-01T00:00:00Z [PASS] scripts/x/test-low.sh (100s)\n' ;;
+  "run view --job 102 --log$GH_WANT_FLAG")
+    touch "$GH_SECOND"
+    printf 'shell-unit-shard (ubuntu-latest, 2)\trun\t2026-01-01T00:00:00Z [PASS] scripts/x/test-steady.sh (200s)\n' ;;
+  *) echo "HTTP 502: $*" >&2; exit 1 ;;
+esac
+STUB
+fetch_shards() {
+  local want='{owner}/{repo}'
+  [ -z "${3:-}" ] || want=$3
+  env -u GITHUB_REPOSITORY PATH="$RN/ghbin:$PATH" GH_MISSING="$1" GH_SECOND="$RN/second-$1" GH_ONLY="${2:-}" \
+    GH_WANT_REPO="$want" GH_WANT_FLAG="${3:+ -R $3}" ${3:+GITHUB_REPOSITORY="$3"} \
+    bash "$LD" --runs 1 --ledger "$FXR/ledger.tsv" --tracked "$NR/tracked" 2>&1
+}
+out=$(fetch_shards none); rc=$?
+if [ "$rc" -eq 0 ] && grepq "$out" -F 'logs=1 suites=2 shards=2' && grepq "$out" -F 'ledger-drift: OK'; then
+  pass "LD24: both shards contribute to one balanced run"
+else
+  fail "LD24: expected both shard logs in one run; rc=$rc out: $out"
+fi
+out=$(fetch_shards none '' acme/repo); rc=$?
+if [ "$rc" -eq 0 ] && grepq "$out" -F 'logs=1 suites=2 shards=2'; then
+  pass "LD24: GITHUB_REPOSITORY names the repository in the job list and in each log read"
+else
+  fail "LD24: expected acme/repo in every read; rc=$rc out: $out"
+fi
+
+echo "== LD25: a missing shard is named and does not hide the next shard =="
+out=$(fetch_shards 101); rc=$?
+if [ "$rc" -eq 2 ] && grepq "$out" -F 'no log for job shell-unit-shard (ubuntu-latest, 1)' \
+   && [ -f "$RN/second-101" ] && ! grepq "$out" -F 'ledger-drift: OK'; then
+  pass "LD25: missing first shard reported, second read, no clean verdict"
+else
+  fail "LD25: expected a named missing shard, second log read and rc 2; rc=$rc out: $out"
+fi
+
+echo "== LD26: a run with no job of the asked name is not read as an empty log =="
+out=$(fetch_shards none lint); rc=$?
+if [ "$rc" -eq 2 ] && grepq "$out" -F 'no listed job name starts with' && ! grepq "$out" -F 'ledger-drift: OK'; then
+  pass "LD26: no matching job is named and gives no verdict"
+else
+  fail "LD26: expected rc 2 and the unmatched prefix named; rc=$rc out: $out"
+fi
+
+echo "== LD27: a job log that cannot be written fails the read =="
+out=$(env PATH="$RN/ghbin:$PATH" GH_MISSING=none GH_SECOND="$RN/second-write" GH_ONLY='' GH_WANT_REPO=acme/repo GH_WANT_FLAG=' -R acme/repo' \
+  bash "$(dirname "$LD")/../lib/run-log.sh" 111 'shell-unit-shard (ubuntu-latest, ' acme/repo 2>&1 >&-); rc=$?
+if [ "$rc" -eq 1 ] && grepq "$out" -F 'cannot write the log of job'; then
+  pass "LD27: a failed write is named and returns 1"
+else
+  fail "LD27: expected rc 1 and the unwritten job named; rc=$rc out: $out"
 fi
 
 rst_tally

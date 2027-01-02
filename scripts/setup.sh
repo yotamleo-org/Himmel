@@ -76,13 +76,6 @@ fi
 
 ( . "$SETUP_DIR/setup/ensure-tools.sh"; ensure_name_wanted ffmpeg rg fd shellcheck )
 
-_bash_major=$(bash -c 'echo "${BASH_VERSION:0:1}"' 2>/dev/null || echo "?")
-if [ "$_bash_major" != "?" ] && [ "$_bash_major" -lt 4 ] 2>/dev/null; then
-  echo "  WARN bash $BASH_VERSION detected (system default on macOS is 3.2)." >&2
-  echo "       Foundational scripts work; a few non-foundational scripts use bash 4+ features (associative arrays)." >&2
-  echo "       Fix: brew install bash  (then ensure /opt/homebrew/bin or /usr/local/bin is on PATH)." >&2
-fi
-
 if [ "${#_missing[@]}" -gt 0 ]; then
   echo "ERROR: missing required tools: ${_missing[*]}" >&2
   echo "  Install hints (see docs/setup/new-machine.md for full per-platform table):" >&2
@@ -187,20 +180,20 @@ if command -v node &>/dev/null; then
     echo "  (force rebuild: rm -rf scripts/jira/node_modules scripts/jira/dist && bash scripts/setup.sh)"
   else
     (cd "$REPO_ROOT/scripts/jira" \
-      && npm install --silent \
+      && npm ci --silent \
       && npm run build --silent \
       && NPM_CONFIG_PREFIX="$HOME/.local" npm link)
     echo "  jira CLI installed. Run: jira --help"
   fi
 else
   echo "  node not found -- skipping Jira CLI. Install Node 18+ then run:"
-  echo "  cd scripts/jira && npm install && npm run build && NPM_CONFIG_PREFIX=\"\$HOME/.local\" npm link"
+  echo "  cd scripts/jira && npm ci && npm run build && NPM_CONFIG_PREFIX=\"\$HOME/.local\" npm link"
 fi
 
 if command -v node &>/dev/null && [ -f "$REPO_ROOT/scripts/bitbucket/package.json" ]; then
   if [ -d "$REPO_ROOT/scripts/bitbucket/node_modules" ] && [ -f "$REPO_ROOT/scripts/bitbucket/dist/index.js" ]; then
     echo "  Bitbucket CLI already built (node_modules + dist present) -- skipping."
-  elif (cd "$REPO_ROOT/scripts/bitbucket" && npm install --silent && npm run build --silent); then
+  elif (cd "$REPO_ROOT/scripts/bitbucket" && npm ci --silent && npm run build --silent); then
     echo "  Bitbucket CLI built (used only when the repo origin is a Bitbucket Cloud remote)."
   else
     echo "  WARNING: Bitbucket CLI build failed -- continuing (only needed for a Bitbucket forge)." >&2
@@ -344,7 +337,7 @@ fi
 echo ""
 echo "Everything beyond the core is opt-in (Jira, luna vault, Telegram) —"
 echo "the harness runs without any of them. You stay in control: every guard has an"
-echo "off-switch (see docs/getting-started.md and docs/internals/enforcement.md)."
+echo "off-switch (see docs/configuration.md and docs/internals/enforcement.md)."
 echo ""
 echo "Handover state: Mode A (default) lives in <repo>/handovers/, tracked in git."
 echo "  Mode B: export HANDOVER_DIR=/path/to/external/handovers in the launching"

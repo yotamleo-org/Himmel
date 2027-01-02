@@ -86,12 +86,12 @@ expect_rc "whitespace-only model exits 0" 0
 expect_silent "whitespace-only model silent"
 
 echo "== normalization, aliases, and provider slugs =="
-for m in opus sonnet haiku fable OPUS "opus[1m]" "claude-opus-5-5[1m]" "CLAUDE-SONNET-5-5" "CLAUDE-SONNET-5-6" "anthropic/claude-sonnet-5.6" "anthropic/claude-opus-5.5" "anthropic/claude-haiku-5.5"; do
+for m in opus sonnet haiku fable OPUS "opus[1m]" "claude-opus-5-6[1m]" "CLAUDE-SONNET-5-6" "anthropic/claude-sonnet-5.6" "anthropic/claude-opus-5.6" "anthropic/claude-haiku-5.5"; do
   run_sh check --model "$m"
   expect_rc "normalized $m passes" 0
   expect_silent "normalized $m silent"
 done
-run_sh resolve --model "anthropic/claude-sonnet-5.5"
+run_sh resolve --lane openrouter --model "anthropic/claude-sonnet-5.5"
 expect_rc "resolve openrouter slug exits 0" 0
 expect_eq "resolve openrouter slug returns canonical id" "claude-sonnet-5-5"
 run_sh resolve --model "anthropic/claude-sonnet-5.6"
@@ -102,20 +102,25 @@ expect_rc "resolve alias[1m] exits 0" 0
 expect_eq "resolve alias[1m] returns canonical id" "claude-opus-5-6"
 
 echo "== lane restriction (I6 / R7 unit) =="
-for m in claude-fable-5-1 anthropic/claude-fable-5.1; do
+for pair in claude-fable-5-1=claude-fable-5-2 anthropic/claude-fable-5.1=claude-fable-5-2 \
+  claude-opus-5-5=claude-opus-5-6 anthropic/claude-opus-5.5=claude-opus-5-6; do
+  m="${pair%%=*}"; latest="${pair#*=}"
   run_sh check --model "$m" --lane openrouter
   expect_rc "$m on openrouter passes" 0
   expect_silent "$m on openrouter silent"
 
   run_sh check --model "$m" --lane native
   expect_rc "$m on native warns" 0
-  expect_contains "$m on native names nearest claude-fable-5-2" "Nearest supported model: claude-fable-5-2."
+  expect_contains "$m on native names nearest $latest" "Nearest supported model: $latest."
   expect_contains "$m on native says warning" "supported-models: warning:"
 
   run_sh check --model "$m"
   expect_rc "$m with no lane warns" 0
-  expect_contains "$m with no lane names claude-fable-5-2" "Nearest supported model: claude-fable-5-2."
+  expect_contains "$m with no lane names $latest" "Nearest supported model: $latest."
 done
+run_sh check --model claude-opus-5-5 --lane antigravity-t3
+expect_rc "claude-opus-5-5 on antigravity-t3 passes" 0
+expect_silent "claude-opus-5-5 on antigravity-t3 silent"
 
 echo "== nearest supported model (Steps A, B, C, D) =="
 for pair in \
@@ -129,8 +134,8 @@ for pair in \
   "gpt-5.6-luna=gpt-6-luna" \
   "gemini-2.5-flash-lite=gemini-3.8-flash" \
   "gemini-2.5-pro=gemini-4-neon" \
-  "gpt-4o=gpt-6.3-astra" \
-  "gpt-5.5=gpt-6.3-astra" \
+  "gpt-4o=gpt-6.2-sol" \
+  "gpt-5.5=gpt-6.2-sol" \
   "deepseek-v4=deepseek-flash"; do
   given="${pair%%=*}"
   want="${pair#*=}"

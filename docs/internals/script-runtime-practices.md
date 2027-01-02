@@ -14,7 +14,6 @@ every rule traces to a ticket with a measurement or an incident behind it.
 | Target | Rule | Why |
 |---|---|---|
 | Shell scripts | bash 3.2-safe (macOS floor). `scripts/hooks/CLAUDE.md` is normative for this repo's hooks. | Same rule as the hooks subtree; a bash-4-only construct (`mapfile`, associative arrays) silently breaks on macOS. |
-| Here-strings / growing content in MSYS bash (historical: Windows is unsupported) | Temp file or case-membership once content can exceed ~64 KiB, never a herestring. | A herestring ≥ 64 KiB wedges MSYS bash forever. |
 
 ## 2. What it costs — MSYS spawn economics
 
@@ -112,8 +111,8 @@ Restated as a lookup table because a defork touches exactly this boundary:
 Nesting, largest to smallest: **entry 60s > chain 50s > member 15s > floor
 500ms**, for a chain that declares no entry ceiling. Must-run members fail
 **closed** on starvation rather than being silently skipped. A chain that
-declares its ceiling (`--entry-timeout-s=<n>`) stretches a must-run window 4×
-on a slow host, capped inside that ceiling. Every deny path stays. Detail:
+declares its ceiling (`--entry-timeout-s=<n>`) gives a must-run member 60s,
+capped inside that ceiling. Every deny path stays. Detail:
 [enforcement.md](enforcement.md), "A chain can declare its entry ceiling".
 
 ## 4. Measurement discipline

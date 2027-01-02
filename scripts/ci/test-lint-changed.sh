@@ -10,20 +10,39 @@ trap 'rm -rf "$t"' EXIT
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR
 export GIT_CONFIG_GLOBAL="$t/gitconfig" GIT_CONFIG_NOSYSTEM=1 SHELL_LINT_SKIP_SHELLCHECK=1
 git config --global user.name tester && git config --global user.email tester@example.com && git config --global init.defaultBranch main || exit 2
+if ! command -v ruff > /dev/null; then
+    mkdir "$t/tools" || exit 2
+    cat > "$t/tools/ruff" <<'EOF'
+#!/usr/bin/env bash
+sep=
+printf '['
+for f in "$@"; do
+    case "$f" in *.py) grep -qx 'import unused' "$f" || continue ;; *) continue ;; esac
+    printf '%s{"filename":"%s/%s","code":"F401","message":"unused","location":{"row":1}}' "$sep" "$PWD" "$f"
+    sep=,
+done
+printf ']'
+EOF
+    chmod +x "$t/tools/ruff" || exit 2
+    PATH=$t/tools:$PATH
+fi
 
 repo=$t/repo
 mkdir -p "$repo/scripts/handover" "$repo/scripts/ci" "$repo/scripts/x" "$repo/scripts/guardrails" "$repo/docs" "$repo/marketplace/plugins/x/skills/y" "$repo/.github/workflows"
 cp -R "$root/scripts/lint" "$root/scripts/lib" "$root/scripts/hooks" "$repo/scripts/"
 cp "$root/.pre-commit-config.yaml" "$repo/" && cp "$root/scripts/handover/platform-dropped.re" "$repo/scripts/handover/"
-cp "$root/scripts/ci/lint-changed.sh" "$root/scripts/ci/check-test-ratchet.sh" "$root/scripts/ci/check-hardcoded-env-values.sh" "$root/scripts/ci/hardcoded-env-values-allow.txt" "$repo/scripts/ci/"
+cp "$root/scripts/ci/lint-changed.sh" "$root/scripts/ci/check-test-ratchet.sh" "$root/scripts/ci/check-hardcoded-env-values.sh" "$root/scripts/ci/hardcoded-env-values-allow.txt" "$root/scripts/ci/suite-tiers.tsv" "$repo/scripts/ci/"
 cp "$root/scripts/guardrails/check-git-env-scrub.sh" "$repo/scripts/guardrails/"
-for stub in hooks/check-oxlint-complexity hooks/check-oxlint-hardening lint/check-test-honesty; do
-    cat > "$repo/scripts/$stub.sh" <<'EOF'
+cat > "$repo/scripts/lint/check-test-honesty.sh" <<'EOF'
 #!/usr/bin/env bash
 echo "asked: $*"
 case " $* " in *" scripts/x/new.mjs "*) exit 1 ;; esac
 EOF
-done
+cat > "$repo/scripts/lint/check-oxlint.mjs" <<'EOF'
+import { execFileSync } from "node:child_process";
+const [mode, base] = process.argv.slice(2);
+process.exitCode = mode === "--base" && execFileSync("git", ["diff", "--name-only", base, "HEAD"]).includes("scripts/x/new.mjs") ? 1 : 0;
+EOF
 cat > "$repo/scripts/lint/honesty-surface.mjs" <<'EOF'
 console.log('never/this');
 EOF
@@ -46,7 +65,7 @@ git_env_scrub
 git status
 EOF
 git add -A && git commit -qm clean || exit 2
-lints main && [ "$(grep -c '^PASS ' "$t/out")" = 19 ]; say $? "a clean change passes the 19 lints"
+lints main && [ "$(grep -c '^PASS ' "$t/out")" = 20 ]; say $? "a clean change passes the 20 lints"
 
 git checkout -q -b faults main || exit 2
 key=HIMMEL
@@ -62,12 +81,19 @@ printf 'new.%s\n' exe > scripts/x/list.txt
 printf 'npx %s\n\nbash scripts/x/a.sh --no-such-flag\n' vitest > docs/x.md
 { printf -- '---\nname: y\ndescription: Use when y.\n---\n'; head -c 30000 /dev/zero | tr '\0' 'a' | fold -w 80; } > marketplace/plugins/x/skills/y/SKILL.md
 printf 'left-pad==1.0\n' > docs/requirements-x.txt
-printf '#!/usr/bin/env bash\necho a\n' > scripts/x/test-new.sh
+cat > scripts/x/test-new.sh <<'EOF'
+#!/usr/bin/env bash
+SECONDS=0
+sleep 1
+[ "$SECONDS" -lt 5 ]
+EOF
+printf '#!/usr/bin/env bash\nset -o pipefail\nls | grep -q a\n' > scripts/x/pipe.sh
 printf '#!/usr/bin/env bash\ngit status\n' > scripts/handover/unscrubbed.sh
+printf 'import unused\n' > scripts/x/faults.py
 git add -A && git commit -qm faults || exit 2
 lints main; [ "$?" = 1 ]; say $? "a change with faults is red"
 for name in history-comments new-ticket-ids new-comments go-comments env-values platform-dropped no-tmp-literal no-npx-test-tools \
-    skill-size oxlint-complexity oxlint-hardening test-honesty shell-lint flag-parity exit-parity pip-hashes test-ratchet git-env-scrub swallowed-errors; do
+    skill-size oxlint test-honesty shell-lint flag-parity exit-parity pip-hashes test-ratchet git-env-scrub swallowed-errors timed-test-row ruff; do
     if [ "$name" = go-comments ] && ! command -v go > /dev/null; then
         grep -q '^FAIL go-comments (exit 2):' "$t/out" && grep -q 'no go toolchain' "$t/out"
         say $? "go-comments is red without Go and says so; its own fault can only show where Go is"
@@ -78,6 +104,12 @@ done
 
 git checkout -q -b asked main && printf '#!/usr/bin/env bash\necho "asked: $*"\nexit 1\n' > scripts/lint/shell-lint.sh && git commit -qam asked || exit 2
 ! lints main main shell-lint && grep -q 'asked: --changed main[.][.]HEAD .*--with-sources$' "$t/out"; say $? "shell-lint is asked to read the sources too"
+
+git checkout -q -b own-judge main && echo 'process.exitCode = 0;' > scripts/lint/check-oxlint.mjs && echo '{}' > scripts/lint/oxlintrc.json && echo 'x' > scripts/x/new.mjs && git add -A && git commit -qm own-judge || exit 2
+! lints main main oxlint && red oxlint; say $? "a change that makes the OXLint check always pass is still judged by the one on main"
+
+git checkout -q -b own-python-judge main && echo 'process.exitCode = 0;' > scripts/lint/check-ruff.mjs && echo > scripts/lint/ruff.toml && echo 'import unused' > scripts/x/new.py && git add -A && git commit -qm own-python-judge || exit 2
+! lints main main ruff && red ruff; say $? "a change that makes the ruff check always pass is still judged by the one on main"
 
 scrub_lint() { lints "$1" "$1" git-env-scrub; }
 git checkout -q -b old-fault main && mkdir -p scripts/lanes && echo 'export const gitClean = 1;' > scripts/lanes/git-clean.mjs &&
@@ -110,7 +142,7 @@ git checkout -q -b weaker main && printf 'new.%s\n' exe > scripts/x/list.txt && 
     printf '#!/usr/bin/env bash\nexit 0\n' > scripts/guardrails/check-git-env-scrub.sh && printf '#!/usr/bin/env bash\ngit status\n' > scripts/handover/unscrubbed.sh &&
     printf '#!/usr/bin/env bash\nexit 0\n' > scripts/ci/lint-changed.sh && git add -A && git commit -qm weaker && git checkout -q main && git merge -q --no-ff -m merge weaker || exit 2
 awk '/^      - name: lints of the changed lines/ { f = 1; next } f && /run: \|/ { g = 1; next } g && NF && !/^          / { exit } g { sub(/^          /, ""); print }' "$root/.github/workflows/pr.yml" > "$t/step.sh"
-mkdir -p "$t/bin" "$t/runner" && printf '#!/bin/sh\necho "version: 0.11.0"\n' > "$t/bin/shellcheck" && chmod +x "$t/bin/shellcheck" || exit 2
+mkdir -p "$t/bin" "$t/runner" && printf '#!/bin/sh\necho "version: 0.12.0"\n' > "$t/bin/shellcheck" && chmod +x "$t/bin/shellcheck" || exit 2
 step() { PATH="$t/bin:$PATH" RUNNER_TEMP="$t/runner" bash -e "$t/step.sh" > "$t/out" 2>&1; }
 ! step && red platform-dropped && red git-env-scrub; say $? "GitHub judges with the main copy, also when the change weakens the lint and this program"
 git checkout -q -b pr-clean main~1 && git merge -q --no-ff -m merge clean || exit 2

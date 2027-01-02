@@ -196,7 +196,7 @@ CR="$(printf '\r')"
 sed "s/\$/$CR/" "$W/before" > "$(file crlf)"
 grep -v '"graphify@himmel"' "$(file crlf)" > "$W/want"
 out="$(step "$W/crlf")"
-cmp -s "$W/want" "$(file crlf)" && pass "Windows line ends stay" || fail "line ends: $out $(od -c "$(file crlf)" | head -5)"
+cmp -s "$W/want" "$(file crlf)" && pass "CRLF line ends stay" || fail "line ends: $out $(od -c "$(file crlf)" | head -5)"
 
 echo "$PASSED passed, $FAILED failed"
 [ "$FAILED" -eq 0 ]

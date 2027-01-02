@@ -91,7 +91,7 @@ verdict() {
         # shellcheck disable=SC2016  # the backticks are the verdict line's literal text
         printf '# VERDICT %s - judge\n\nwritten-at: %s\n\n## Verdict\n\n**%s** for head `%s`.\n\n' "$qid" "$(ago "$age")" "$word" "$head"
         [ "$pr" = - ] || printf 'pr: %s\n' "$pr"
-        printf 'branch: %s\nmodel: claude-opus-5-5\neffort: high\n' "$branch"
+        printf 'branch: %s\nmodel: claude-opus-5-6\neffort: high\n' "$branch"
         [ -z "${EXTRA:-}" ] || printf '%s\n' "$EXTRA"
         printf '\nnote: x\n'
     } > "$f"
@@ -103,7 +103,7 @@ supersedes() { printf 'supersedes: %s/judge:%s' "$1" "$(go_record_sha256 < "$V/$
 launch() {
     local f="$HOME/.claude/himmel/launch-logs/$1.log" at; at="$(ago "$4")"
     mkdir -p "${f%/*}"
-    printf 'headed-arm-worker: profile=console-judge lane=claude-t3 model=claude-opus-5-5 role=judge session=%s session_id=t3:x launched=%s route_id=0123456789ab asked_effort=high provider=p head=%s branch=%s\n' "$1" "$at" "$2" "$3" > "$f"
+    printf 'headed-arm-worker: profile=console-judge lane=claude-t3 model=claude-opus-5-6 role=judge session=%s session_id=t3:x launched=%s route_id=0123456789ab asked_effort=high provider=p head=%s branch=%s\n' "$1" "$at" "$2" "$3" > "$f"
 }
 go_file() {
     printf 'head=%s\ntrust-reviewed=%s\ncontract=yes\nmac=%s\n' "$2" "${4:-}" "$3" > "$T/root/.locks/go/$1.$2"
@@ -223,8 +223,15 @@ BEFORE="$(listing)"
 OUT=""
 board() { OUT="$(PATH="$T/bin:$PATH" "$BASH" "$BOARD" --tsv "$@" 2>"$LOG.err")"; RC=$?; }
 field() { awk -F'\t' -v p="$1" -v f="$2" '$3 == p { print $f }' <<< "$OUT"; }
+as_at_set_up() {
+    local m
+    for ((m = $2; m <= $2 + (SECONDS + 2) / 60; m++)); do
+        case "$1" in *" $m min ago"*) printf '%s' "${1/ $m min ago/ $2 min ago}"; return ;; esac
+    done
+    printf '%s' "$1"
+}
 row() {
-    local why; why="$(field "$1" 9)"
+    local why; why="$(as_at_set_up "$(field "$1" 9)" 20)"
     same "#$1: $2" "$(field "$1" 1)" "$2"
     case "$why" in *"$3"*) ok "#$1 says why: $3" ;; *) bad "#$1: [$why] does not say [$3]" ;; esac
 }
@@ -337,7 +344,7 @@ same "NO-GO at the tip" "$(branch_row fix/proj-32-nogo | cut -f1)" WAIT
 same "GO at an older head" "$(branch_row fix/proj-33-older | cut -f1)" NEW-HEAD
 same "held ticket" "$(branch_row fix/proj-4-held-branch | cut -c1-18)" "WAIT"$'\t'"operator hold"
 same "unsigned GO" "$(branch_row fix/proj-35-unsigned | cut -f1)" UNKNOWN
-same "a judge reads the tip" "$(branch_row fix/proj-40-asked)" "WAIT"$'\t'"judge j40b started 15 min ago (fix/proj-40-asked)"
+same "a judge reads the tip" "$(as_at_set_up "$(branch_row fix/proj-40-asked)" 15)" "WAIT"$'\t'"judge j40b started 15 min ago (fix/proj-40-asked)"
 for gone in 36-pr-gone 37-deleted 38-in-main 39-long-ago 49-just-outside; do same "no row for $gone" "$(grep -c "proj-$gone" <<< "$OUT")" 0; done
 
 echo "== ready-check"

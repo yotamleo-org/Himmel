@@ -22,6 +22,7 @@ const (
 
 var (
 	pinProgram = regexp.MustCompile(`\Aexport PHASE_PIN_PROGRAM=[0-9a-f]{64}\z`)
+	pinSystem  = regexp.MustCompile(`\Aexport PHASE_PIN_PROGRAM_((?:darwin|linux)_(?:amd64|arm64))=[0-9a-f]{64}\z`)
 	pinWrapper = regexp.MustCompile(`\Aexport PHASE_PIN_WRAPPER=([0-9a-f]{64})\z`)
 	pinEntry   = regexp.MustCompile(`\Aexport PHASE_PIN_ENTRY='([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)?) ([0-9a-f]{64}) ([0-9a-f]{64})'\z`)
 )
@@ -39,16 +40,27 @@ func parsePin(body []byte) (pinFile, error) {
 	if len(lines) < 4 || lines[len(lines)-1] != "" || lines[0] != pinShell || !pinProgram.MatchString(lines[1]) {
 		return p, fmt.Errorf("the pin file %s has another form", pinRel)
 	}
-	wrapper := pinWrapper.FindStringSubmatch(lines[2])
+	at, last := 2, ""
+	for ; ; at++ {
+		m := pinSystem.FindStringSubmatch(lines[at])
+		if m == nil {
+			break
+		}
+		if m[1] <= last {
+			return p, fmt.Errorf("the pin file %s has another form in line %d", pinRel, at+1)
+		}
+		last = m[1]
+	}
+	wrapper := pinWrapper.FindStringSubmatch(lines[at])
 	if wrapper == nil {
-		return p, fmt.Errorf("the pin file %s has another form in line 3", pinRel)
+		return p, fmt.Errorf("the pin file %s has another form in line %d", pinRel, at+1)
 	}
 	p.wrapper = wrapper[1]
-	last := ""
-	for i, line := range lines[3 : len(lines)-1] {
+	last = ""
+	for i, line := range lines[at+1 : len(lines)-1] {
 		m := pinEntry.FindStringSubmatch(line)
 		if m == nil || m[1] <= last {
-			return p, fmt.Errorf("the pin file %s has another form in line %d", pinRel, i+4)
+			return p, fmt.Errorf("the pin file %s has another form in line %d", pinRel, at+i+2)
 		}
 		last = m[1]
 		p.entries[last] = pinnedEntry{index: m[2], checks: m[3]}

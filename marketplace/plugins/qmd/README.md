@@ -54,8 +54,8 @@ content deltas:
   copy).
 - **`allowed-tools` is space-separated and names no bare search call:** the
   agent-skills standard separates tools with spaces (upstream uses commas), and
-  upstream's `Bash(qmd:*)` pre-approved the bare `qmd query` that the
-  `block-bare-qmd-query` hook refuses. It is now `Bash(qmd get:*)`,
+  upstream's `Bash(qmd:*)` pre-approved the bare `qmd query`,
+  which has no time limit. It is now `Bash(qmd get:*)`,
   `Bash(qmd multi-get:*)` and `Bash(qmd status:*)`; a search goes through
   `scripts/lib/qmd-bounded.sh`.
 - **Install route:** the `compatibility`, Status and Setup lines point at the
@@ -98,8 +98,7 @@ starts a fresh one, so the session that noticed is never held for the unwind. A 
 sessions recycle, and a stamp blocks another recycle for
 `QMD_RECYCLE_COOLDOWN_MIN` minutes (default `30`). The recycler logs to
 `~/.cache/qmd/recycle.log`. `himmel-doctor.sh` check `C45-qmd-daemon` reports the
-daemon's RSS and uptime and WARNs over the same ceiling. There is no PowerShell twin
-to carry it: Windows is not a supported platform.
+daemon's RSS and uptime and WARNs over the same ceiling.
 
 ## Remote embed models and the salus index
 

@@ -276,12 +276,11 @@ instead of idle-waiting.
 
 **`## Chief Rulings` clause:** the same templates also carry a
 `## Chief Rulings` clause, asserted byte-identical by the same test suite,
-prefacing every worker brief with how rulings actually reach it — a file-inbox worker
-via the file inbox hook (`scripts/hooks/claudex-inbox-hook.sh`), a native worker
-via a direct `SendMessage` — so the doc's own `## Chief Rulings` section is
-what a worker checks, not something it idle-waits or gets pasted. See
-[`retask-channel.md`](retask-channel.md)'s file inbox note for the delivery
-mechanism itself.
+prefacing every worker brief with how rulings actually reach it — as a direct
+message in the worker's own session, and from a file only a narrowing or a halt — so the doc's own
+`## Chief Rulings` section is what a worker checks, not something it idle-waits
+or gets pasted. See [`retask-channel.md`](retask-channel.md)'s file inbox note
+for what a line in a file is worth.
 
 `scripts/handover/worker-resume-brief.sh <worker-doc> [--branch <name>] [--repo <path>] [--dry-run]`
 is the chief-side half of that clause: it reconstructs everything about a
@@ -332,7 +331,7 @@ Handover bucket paths (`<state-root>/<USER_SLUG>/...`), registry.json
 Resolved by `scripts/lib/user-slug.sh`:
 
 1. `$USER_SLUG` env var (preferred — explicit operator intent).
-2. The forge username (GitHub login or Bitbucket nickname, via the forge
+2. The forge username (GitHub login, via the forge
    seam), slugified (the slug is the forge user id; one network call, gated
    behind `$USER_SLUG`).
 3. `git config user.name` slugified (kebab-case, lowercase, non-alnum

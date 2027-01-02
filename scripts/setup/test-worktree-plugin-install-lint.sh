@@ -14,7 +14,6 @@ _fail() { printf 'FAIL  %s\n  -> %s\n' "$1" "$2"; FAIL=$(( FAIL + 1 )); }
 ALLOWED=(
     'marketplace/.claude-plugin/marketplace.json|description text'
     'scripts/adopt.sh|adopter setup, runs install-plugins.sh for the adopter project'
-    'scripts/cloud/setup-env.sh|cloud sandbox, user scope'
     'scripts/himmel-doctor.sh|remedy text'
     'scripts/himmelctl/lib/probes.js|error message text'
     'templates/luna-second-brain/scripts/upgrade.sh|report row text for the vault'

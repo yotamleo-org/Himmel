@@ -117,7 +117,7 @@ assert_eq "R3b claude-headless enforces its mock seam and the four dispatch seam
     "NATIVE_AUTH_PIN_KEEP_LOOPBACK_MOCK HIMMEL_DISPATCH_MAX_CONCURRENT HIMMEL_DISPATCH_ROW_TTL_SECS HIMMEL_HEADLESS_SEAM_DIR HIMMEL_HEADLESS_NO_FLOCK" \
     "$(_csg_registry_seams "$REGISTRY" scripts/lib/claude-headless.sh)"
 key=scripts/cr/claude-floor-review.sh
-for name in PROMPT_TARGET_OK PROMPT_TARGETS_FILE PROMPT_TARGETS_ALIASES SUPPORTED_MODEL_OK SUPPORTED_MODELS_FILE; do
+for name in PROMPT_TARGET_OK PROMPT_TARGETS_FILE SUPPORTED_MODEL_OK SUPPORTED_MODELS_FILE; do
     assert_eq "R_model_seams $key: $name set by a session and differing from its launch environment is refused" "1|$name" \
         "$(export "$name=1"; v "$E" "$A" "$A" "$(for s in $(_csg_registry_seams "$REGISTRY" "$key"); do if [ "$s" = "$name" ]; then printf '%s' "$s"; fi; done)")"
 done

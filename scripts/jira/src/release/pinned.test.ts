@@ -29,7 +29,7 @@ beforeEach(() => {
   mkdirSync(join(root, 'specs', 'decisions'), { recursive: true });
   decision = join(root, 'specs', 'decisions', 'verbatim-decision-985-two-resets.txt');
   writeFileSync(decision, BODY);
-  declare(ctx, { project: 'HIMMEL', versions: ['v1'], decision: '106', verbatim: 'R = v1', mode: 'observe' });
+  declare(ctx, { project: 'HIMMEL', versions: ['v1'], decision: '106', verbatim: 'R = v1' });
   proof = { pins: [{ role: 'artifact', path: join(root, 'spec.md'), sha256: sha('spec') }, { role: 'decision', path: decision, sha256: sha(BODY), mtime_ms: 1 }] };
 });
 

@@ -21,7 +21,7 @@ repo=$case_dir/repo
 suite=scripts/test-sample.sh
 listed=scripts/listed/a.sh
 mkdir -p "$home/scripts" "$repo/scripts/ci" "$repo/scripts/handover" "$repo/scripts/qa" "$repo/scripts/listed" || fail setup-folders
-cp -R scripts/cr scripts/guardrails scripts/lib scripts/lanes scripts/handover scripts/hooks scripts/judge-dir.sh scripts/chokepoints.json "$home/scripts/" || fail setup-programs
+cp -R scripts/cr scripts/guardrails scripts/lib scripts/lanes scripts/models scripts/handover scripts/hooks scripts/judge-dir.sh scripts/chokepoints.json "$home/scripts/" || fail setup-programs
 cp scripts/ci/run-shell-tests.sh "$repo/scripts/ci/" || fail setup-copies
 cp scripts/handover/suite-coverage.sh "$repo/scripts/handover/" || fail setup-copies
 echo '^scripts/listed/' > "$repo/scripts/ci/ci-trust-paths.txt"

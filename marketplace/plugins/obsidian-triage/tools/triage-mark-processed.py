@@ -46,6 +46,9 @@ import subprocess
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent / "lib"))
+import clip_queue  # noqa: E402
+
 try:
     import yaml  # type: ignore
 except ImportError:
@@ -282,7 +285,7 @@ def evidence_kind(plugin_dir, fm):
         r = subprocess.run(cmd, capture_output=True, text=True, check=True)
         kinds = json.loads(r.stdout)
     except (OSError, subprocess.CalledProcessError, ValueError) as e:
-        raise skip8(f"evidence-kind.mjs failed ({e}); will resume next run (evidence_pending set)")
+        raise skip8(f"evidence-kind.mjs failed ({e}); will resume next run (evidence_pending set)") from e
     if not isinstance(kinds, list) or not kinds:
         raise skip8("evidence-kind.mjs returned no kinds; will resume next run (evidence_pending set)")
     return [str(k) for k in kinds]
@@ -360,6 +363,7 @@ def phase8(vault, clip, dry_run, tools_dir):
         raise skip8(f"{left} links pending; will resume next run (evidence_pending set)")
 
     write_text(dest, drop_keys(read_text(dest), ("evidence_pending", "evidence_origin")))
+    clip_queue.queue_note(dest)
     return 0, f"OK moved → _evidence/{basename}, {links} links rewritten"
 
 

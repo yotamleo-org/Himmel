@@ -166,6 +166,16 @@ case "${1:-}" in
         fi
         echo "Cleaned up 10618 orphaned embedding chunks"
         ;;
+    status)
+        if [ -e "$STATE/fail-status" ]; then exit 1; fi
+        files=5
+        if [ -e "$STATE/files" ]; then files=$(cat "$STATE/files"); fi
+        case "$files" in none) total=0 ;; odd|part) total=650 ;; *) total=$files ;; esac
+        printf 'Documents\n  Total:    %s files indexed\n\n' "$total"
+        if [ "$files" = none ] || [ "$files" = odd ]; then exit 0; fi
+        if [ "$files" = part ]; then printf 'Collections\n  notes (qmd://notes/)\n    Files:    ?\n  docs (qmd://docs/)\n    Files:    7 (updated 1h ago)\n'; exit 0; fi
+        printf 'Collections\n  notes (qmd://notes/)\n    Pattern:  **/*.md\n    Files:    %s (updated 1h ago)\n' "$files"
+        ;;
     *)
         echo "qmd-fake: unsupported argv: $*" >&2
         exit 64
@@ -192,7 +202,6 @@ IFS=$_oldifs
 
 export HOME="$TMP_ROOT/home"
 mkdir -p "$HOME"
-export USERPROFILE="$HOME"
 export BUN_INSTALL="$TMP_ROOT/bun-none"
 unset QMD_CONFIG_DIR XDG_CONFIG_HOME XDG_CACHE_HOME INDEX_PATH QMD_EMBED_MODEL HIMMEL_QMD_EMBED_USAGE QMD_OPENAI_BASE_URL
 export QMD_REINDEX_KEY_USAGE_CMD=/bin/false
@@ -269,8 +278,8 @@ assert_contains "step 1 labelled" "[1/3] qmd update" "$out"
 assert_contains "step 2 labelled" "[2/3] qmd embed" "$out"
 assert_contains "step 3 labelled" "[3/3] verifying embed completeness" "$out"
 got_calls=$(calls | tr '\n' ',')
-if [ "$got_calls" = "update,embed,embed,cleanup," ]; then
-    pass "call sequence is update -> embed -> embed(verify) -> cleanup"
+if [ "$got_calls" = "update,embed,embed,status,cleanup," ]; then
+    pass "call sequence is update -> embed -> embed(verify) -> status -> cleanup"
 else
     fail "wrong call sequence" "got: $got_calls"
 fi
@@ -282,8 +291,8 @@ rc=0; out=$(bash "$SCRIPT" --qmd-bin "$FAKE_QMD" --no-cleanup 2>&1) || rc=$?
 assert_rc "--no-cleanup rc 0" 0 "$rc"
 assert_contains "--no-cleanup still reports success" "index refreshed, all content hashes embedded" "$out"
 got_calls=$(calls | tr '\n' ',')
-if [ "$got_calls" = "update,embed,embed," ]; then
-    pass "--no-cleanup call sequence is update -> embed -> embed(verify), no cleanup"
+if [ "$got_calls" = "update,embed,embed,status," ]; then
+    pass "--no-cleanup call sequence is update -> embed -> embed(verify) -> status, no cleanup"
 else
     fail "--no-cleanup call sequence" "got: $got_calls"
 fi
@@ -418,7 +427,7 @@ rc=0; out=$(QMD_REINDEX_BUSY_WAIT_SECS=5 QMD_REINDEX_BUSY_RETRY_SECS=0 bash "$SC
 assert_rc "transient update lock rc 0" 0 "$rc"
 assert_contains "transient update lock says it is waiting" "index busy" "$out"
 got_calls=$(calls | tr '\n' ',')
-if [ "$got_calls" = "update,update,update,embed,embed,cleanup," ]; then pass "transient update lock retries update only"; else fail "transient update lock retries update only" "$got_calls"; fi
+if [ "$got_calls" = "update,update,update,embed,embed,status,cleanup," ]; then pass "transient update lock retries update only"; else fail "transient update lock retries update only" "$got_calls"; fi
 
 echo "TEST: 'qmd update' SQLITE_BUSY held past the wait exits the classified busy code 75, loudly"
 reset_state
@@ -665,7 +674,7 @@ rc=0; out=$(bash "$SCRIPT" --qmd-bin "$FAKE_QMD" 2>&1) || rc=$?
 assert_rc "tail-once rc 0" 0 "$rc"
 assert_contains "tail-once reports success" "index refreshed, all content hashes embedded" "$out"
 got_calls=$(calls | tr '\n' ',')
-if [ "$got_calls" = "update,embed,embed,embed,cleanup," ]; then
+if [ "$got_calls" = "update,embed,embed,embed,status,cleanup," ]; then
     pass "tail-once call sequence retries the verify embed exactly once"
 else
     fail "tail-once call sequence" "got: $got_calls"
@@ -679,7 +688,7 @@ rc=0; out=$(bash "$SCRIPT" --qmd-bin "$FAKE_QMD" 2>&1) || rc=$?
 assert_rc "multi-session backlog rc 0" 0 "$rc"
 assert_contains "multi-session backlog reports success" "index refreshed, all content hashes embedded" "$out"
 got_calls=$(calls | tr '\n' ',')
-if [ "$got_calls" = "update,embed,embed,embed,embed,cleanup," ]; then
+if [ "$got_calls" = "update,embed,embed,embed,embed,status,cleanup," ]; then
     pass "a progressing backlog resumes at once: 3 working sessions then the all-clear"
 else
     fail "multi-session backlog call sequence" "got: $got_calls"
@@ -894,7 +903,7 @@ rc=0; out=$(bash "$SCRIPT" --qmd-bin "$FAKE_QMD" 2>&1) || rc=$?
 assert_rc "transient busy rc 0" 0 "$rc"
 assert_contains "transient busy reports success" "index refreshed, all content hashes embedded" "$out"
 got_calls=$(calls | tr '\n' ',')
-if [ "$got_calls" = "update,embed,embed,embed,cleanup," ]; then pass "transient busy still verifies"; else fail "transient busy still verifies" "$got_calls"; fi
+if [ "$got_calls" = "update,embed,embed,embed,status,cleanup," ]; then pass "transient busy still verifies"; else fail "transient busy still verifies" "$got_calls"; fi
 
 echo "TEST: upstream hash count is not presented as pending chunk work"
 reset_state
@@ -928,19 +937,21 @@ else
     pass "model precheck skipped: sqlite3 not installed"
 fi
 
-echo "TEST: a Jina index that still holds active salus documents exits 10 BEFORE qmd update"
+echo "TEST: a remote index that still holds active salus documents exits 10 BEFORE qmd update"
 if command -v sqlite3 >/dev/null 2>&1 && command -v node >/dev/null 2>&1; then
     reset_state
     rm -rf "$HOME/.cache/qmd" "$HOME/.config/qmd" 2>/dev/null || true
-    mkdir -p "$HOME/.cache/qmd" "$HOME/.config/qmd"
+    mkdir -p "$HOME/.cache/qmd" "$HOME/.config/qmd" "$HOME/.himmel/state"
+    printf 'QMD_OPENAI_API_KEY=sk-test-fixture\n' > "$HOME/.himmel/state/qmd-daemon.env"
+    chmod 600 "$HOME/.himmel/state/qmd-daemon.env"
     sqlite3 "$HOME/.cache/qmd/index.sqlite" "CREATE TABLE content_vectors(hash TEXT, seq INT, model TEXT); CREATE TABLE documents(collection TEXT, active INTEGER); INSERT INTO documents VALUES('himmel',1),('salus',1);"
-    printf 'collections:\n  himmel:\n    path: /x\nmodels:\n  embed: openai:jina-embeddings-v3\n  openai_base_url: https://api.jina.ai/v1\n' > "$HOME/.config/qmd/index.yml"
+    printf 'collections:\n  himmel:\n    path: /x\nmodels:\n  embed: openai:qwen/qwen3-embedding-8b\n  openai_base_url: https://openrouter.ai/api/v1\n' > "$HOME/.config/qmd/index.yml"
     rc=0; out=$(bash "$SCRIPT" --qmd-bin "$FAKE_QMD" 2>&1) || rc=$?
-    assert_rc "salus in a Jina index rc 10" 10 "$rc"
+    assert_rc "salus in a remote index rc 10" 10 "$rc"
     assert_contains "names the denied collection" "salus" "$out"
     assert_not_contains "never runs qmd update or embed" "update" "$(calls)"
 
-    echo "TEST: the same Jina index without salus passes the gate"
+    echo "TEST: the same remote index without salus passes the gate"
     reset_state
     sqlite3 "$HOME/.cache/qmd/index.sqlite" "DELETE FROM documents WHERE collection='salus';"
     rc=0; out=$(bash "$SCRIPT" --qmd-bin "$FAKE_QMD" 2>&1) || rc=$?
@@ -951,7 +962,7 @@ if command -v sqlite3 >/dev/null 2>&1 && command -v node >/dev/null 2>&1; then
     reset_state
     mkdir -p "$HOME/.config/qmd" "$HOME/xdgcache/qmd"
     sqlite3 "$HOME/xdgcache/qmd/index.sqlite" "CREATE TABLE content_vectors(hash TEXT, seq INT, model TEXT); CREATE TABLE documents(collection TEXT, active INTEGER); INSERT INTO documents VALUES('himmel',1),('salus',1);"
-    printf 'collections:\n  himmel:\n    path: /x\nmodels:\n  embed: openai:jina-embeddings-v3\n  openai_base_url: https://api.jina.ai/v1\n' > "$HOME/.config/qmd/index.yml"
+    printf 'collections:\n  himmel:\n    path: /x\nmodels:\n  embed: openai:qwen/qwen3-embedding-8b\n  openai_base_url: https://openrouter.ai/api/v1\n' > "$HOME/.config/qmd/index.yml"
     rc=0; out=$(XDG_CACHE_HOME="$HOME/xdgcache" bash "$SCRIPT" --qmd-bin "$FAKE_QMD" 2>&1) || rc=$?
     assert_rc "salus in the XDG database rc 10" 10 "$rc"
     assert_not_contains "never runs qmd update or embed" "update" "$(calls)"
@@ -1003,7 +1014,7 @@ if command -v node >/dev/null 2>&1; then
 
     echo "TEST: a non-OpenRouter remote config takes the daemon env file key too"
     reset_state
-    printf 'collections:\n  himmel:\n    path: /x\nmodels:\n  embed: openai:text-embedding-3-small\n  openai_base_url: https://api.jina.ai/v1\n' > "$HOME/.config/qmd/index.yml"
+    printf 'collections:\n  himmel:\n    path: /x\nmodels:\n  embed: openai:text-embedding-3-small\n  openai_base_url: http://127.0.0.1:9/v1\n' > "$HOME/.config/qmd/index.yml"
     rc=0; out=$(bash "$SCRIPT" --qmd-bin "$FAKE_QMD" 2>&1) || rc=$?
     assert_rc "non-OpenRouter remote rc 0" 0 "$rc"
     assert_not_contains "every embed call carried a key" "nokey" "$(cat "$STATE/embed-key" 2>/dev/null)"
@@ -1136,14 +1147,14 @@ CURL
     assert_contains "key is on curl's stdin" "Bearer sk-test-fixture" "$(cat "$STATE/curl-stdin" 2>/dev/null)"
 
     echo "TEST: the key goes to OpenRouter only when the effective base URL is OpenRouter"
-    JINA_CFG='collections:\n  himmel:\n    path: /x\n# was https://openrouter.ai/api/v1\nmodels:\n  embed: openai:text-embedding-3-small\n  openai_base_url: https://api.jina.ai/v1\n'
-    printf '%b' "$JINA_CFG" > "$HOME/.config/qmd/index.yml"
+    OTHER_CFG='collections:\n  himmel:\n    path: /x\n# was https://openrouter.ai/api/v1\nmodels:\n  embed: openai:text-embedding-3-small\n  openai_base_url: http://127.0.0.1:9/v1\n'
+    printf '%b' "$OTHER_CFG" > "$HOME/.config/qmd/index.yml"
     reset_state
     rm -f "$HOME/.himmel/state/qmd-embed-usage.jsonl"
     rc=0; out=$( (unset QMD_REINDEX_KEY_USAGE_CMD; PATH="$FAKEBIN:$PATH" bash "$SCRIPT" --qmd-bin "$FAKE_QMD") 2>&1) || rc=$?
-    assert_rc "jina config naming openrouter in a comment rc 0" 0 "$rc"
-    assert_rc "no curl call for a jina base URL" "" "$(cat "$STATE/curl-argv" 2>/dev/null)"
-    assert_rc "usage unknown for a jina base URL" unknown "$(usage_field 1 usage_before)"
+    assert_rc "another service's config naming openrouter in a comment rc 0" 0 "$rc"
+    assert_rc "no curl call for another base URL" "" "$(cat "$STATE/curl-argv" 2>/dev/null)"
+    assert_rc "usage unknown for another base URL" unknown "$(usage_field 1 usage_before)"
 
     usage_curl_run() {
         printf '%b' "$1" > "$HOME/.config/qmd/index.yml"
@@ -1155,18 +1166,18 @@ CURL
     CFG_MODELS='models:\n  embed: openai:qwen/qwen3-embedding-8b\n'
 
     echo "TEST: an openai_base_url outside models: sends no curl call"
-    usage_curl_run "${CFG_HEAD}other:\n  openai_base_url: https://openrouter.ai/api/v1\n${CFG_MODELS}  openai_base_url: https://api.jina.ai/v1\n"
+    usage_curl_run "${CFG_HEAD}other:\n  openai_base_url: https://openrouter.ai/api/v1\n${CFG_MODELS}  openai_base_url: http://127.0.0.1:9/v1\n"
     assert_rc "outside-models openrouter URL rc 0" 0 "$rc"
-    assert_rc "no curl call when the models: URL is jina" "" "$(cat "$STATE/curl-argv" 2>/dev/null)"
-    assert_rc "usage unknown when the models: URL is jina" unknown "$(usage_field 1 usage_before)"
+    assert_rc "no curl call when the models: URL is another" "" "$(cat "$STATE/curl-argv" 2>/dev/null)"
+    assert_rc "usage unknown when the models: URL is another" unknown "$(usage_field 1 usage_before)"
 
     echo "TEST: the last openai_base_url under models: wins, as the gate reads it"
-    usage_curl_run "${CFG_HEAD}${CFG_MODELS}  openai_base_url: https://openrouter.ai/api/v1\n  openai_base_url: https://api.jina.ai/v1\n"
-    assert_rc "a later jina URL rc 0" 0 "$rc"
-    assert_rc "no curl call when the last URL is jina" "" "$(cat "$STATE/curl-argv" 2>/dev/null)"
+    usage_curl_run "${CFG_HEAD}${CFG_MODELS}  openai_base_url: https://openrouter.ai/api/v1\n  openai_base_url: http://127.0.0.1:9/v1\n"
+    assert_rc "a later other URL rc 0" 0 "$rc"
+    assert_rc "no curl call when the last URL is another" "" "$(cat "$STATE/curl-argv" 2>/dev/null)"
 
     echo "TEST: a quoted key under models: is read as the gate reads it"
-    usage_curl_run "${CFG_HEAD}${CFG_MODELS}  openai_base_url: https://api.jina.ai/v1\n  \"openai_base_url\": \"https://openrouter.ai/api/v1\"\n"
+    usage_curl_run "${CFG_HEAD}${CFG_MODELS}  openai_base_url: http://127.0.0.1:9/v1\n  \"openai_base_url\": \"https://openrouter.ai/api/v1\"\n"
     assert_rc "a later quoted openrouter URL rc 0" 0 "$rc"
     assert_rc "usage read when the last (quoted) URL is openrouter" 1.5 "$(usage_field 1 usage_before)"
 
@@ -1188,18 +1199,18 @@ CURL
     assert_rc "trailing-dot host rc 10" 10 "$rc"
     assert_rc "no curl call for a trailing-dot host" "" "$(cat "$STATE/curl-argv" 2>/dev/null)"
 
-    echo "TEST: a form-feed line inside models: does not end the section (the gate reads the later jina URL)"
-    usage_curl_run "${CFG_HEAD}${CFG_MODELS}  openai_base_url: https://openrouter.ai/api/v1\n\f\n  openai_base_url: https://api.jina.ai/v1\n"
+    echo "TEST: a form-feed line inside models: does not end the section (the gate reads the later URL)"
+    usage_curl_run "${CFG_HEAD}${CFG_MODELS}  openai_base_url: https://openrouter.ai/api/v1\n\f\n  openai_base_url: http://127.0.0.1:9/v1\n"
     assert_rc "form-feed config rc 0" 0 "$rc"
-    assert_rc "no curl call when the gate resolves jina" "" "$(cat "$STATE/curl-argv" 2>/dev/null)"
+    assert_rc "no curl call when the gate resolves another" "" "$(cat "$STATE/curl-argv" 2>/dev/null)"
 
-    echo "TEST: a BOM before models: is stripped, so an inherited openrouter URL does not override the config's jina URL"
-    printf '\xef\xbb\xbfmodels:\n  embed: openai:qwen/qwen3-embedding-8b\n  openai_base_url: https://api.jina.ai/v1\ncollections:\n  himmel:\n    path: /x\n' > "$HOME/.config/qmd/index.yml"
+    echo "TEST: a BOM before models: is stripped, so an inherited openrouter URL does not override the config's URL"
+    printf '\xef\xbb\xbfmodels:\n  embed: openai:qwen/qwen3-embedding-8b\n  openai_base_url: http://127.0.0.1:9/v1\ncollections:\n  himmel:\n    path: /x\n' > "$HOME/.config/qmd/index.yml"
     reset_state
     rm -f "$HOME/.himmel/state/qmd-embed-usage.jsonl"
     rc=0; out=$( (unset QMD_REINDEX_KEY_USAGE_CMD; QMD_OPENAI_BASE_URL=https://openrouter.ai/api/v1 PATH="$FAKEBIN:$PATH" bash "$SCRIPT" --qmd-bin "$FAKE_QMD") 2>&1) || rc=$?
     assert_rc "BOM config rc 0" 0 "$rc"
-    assert_rc "no curl call when the gate resolves jina" "" "$(cat "$STATE/curl-argv" 2>/dev/null)"
+    assert_rc "no curl call when the gate resolves another" "" "$(cat "$STATE/curl-argv" 2>/dev/null)"
 
     echo "TEST: a local-model run writes no usage row"
     rm -rf "$HOME/.cache/qmd" "$HOME/.config/qmd" "$HOME/.himmel" 2>/dev/null || true
@@ -1300,10 +1311,57 @@ assert_eq_empty "switched off: qmd never invoked" "$(calls)"
 echo "TEST: a remote model in the env is refused rc 10 for gmail and salus before any qmd call"
 for ix in gmail salus; do
     reset_state
-    rc=0; out=$(QMD_EMBED_MODEL='OpenAI:jina-embeddings-v3' bash "$SCRIPT" --qmd-bin "$FAKE_QMD" --index "$ix" 2>&1) || rc=$?
+    rc=0; out=$(QMD_EMBED_MODEL='OpenAI:qwen/qwen3-embedding-8b' bash "$SCRIPT" --qmd-bin "$FAKE_QMD" --index "$ix" 2>&1) || rc=$?
     assert_rc "$ix remote env model rc 10" 10 "$rc"
     assert_eq_empty "$ix remote env model: qmd never invoked" "$(calls)"
 done
+rm -rf "$HOME/.cache/qmd"
+
+echo "TEST: a collection that loses most of its documents is reported until it is accepted or back"
+SHRUNK="$HOME/.cache/qmd/index.shrunk"
+mkdir -p "$HOME/.cache/qmd"
+sized() {
+    local files="$1"; shift
+    reset_state
+    printf '%s\n' "$files" >"$STATE/files"
+    rc=0; out=$(bash "$SCRIPT" --qmd-bin "$FAKE_QMD" "$@" 2>&1) || rc=$?
+}
+sized 1195
+assert_not_contains "a normal size is silent" "at the last count" "$out"
+sized 4
+assert_rc "a shrunken collection leaves the refresh successful" 0 "$rc"
+assert_contains "1195 to 4 is reported with both numbers" '"notes" had 1195 documents and 4 at the last count' "$out"
+assert_contains "the report names the accept command" "qmd-reindex.sh --accept-sizes" "$out"
+assert_contains "the shrunken collection is kept for search and doctor" $'notes\t1195\t4' "$(cat "$SHRUNK" 2>/dev/null || true)"
+sized 4 --no-cleanup
+assert_contains "the next run still reports it" '"notes" had 1195 documents and 4 at the last count' "$out"
+sized 4 --accept-sizes
+assert_rc "--accept-sizes rc 0" 0 "$rc"
+assert_rc "--accept-sizes only reads the counts" "status" "$(calls)"
+sized 4
+assert_not_contains "an accepted drop is silent" "at the last count" "$out"
+sized 700
+sized 100
+sized 650
+assert_rc "documents that are back end the report" "0:0" "$rc:$(wc -c <"$SHRUNK" 2>/dev/null | tr -d ' ')"
+sized part
+assert_not_contains "a count that cannot be read is not reported as zero" "at the last count" "$out"
+sized none
+assert_contains "a collection that is gone is reported" '"notes" had 650 documents and 0 at the last count' "$out"
+sized odd --accept-sizes
+assert_rc "documents without a readable collection are never accepted" 6 "$rc"
+sized part --accept-sizes
+assert_rc "one collection with an unreadable count: nothing is accepted" 6 "$rc"
+sized part
+assert_contains "a warning stands while the count cannot be read" '"notes" had 650 documents and 0 at the last count' "$out"
+sized none
+assert_contains "it is still reported by the next run" '"notes" had 650 documents and 0 at the last count' "$out"
+sized none --accept-sizes
+sized none
+assert_not_contains "a collection let go on purpose is silent" "at the last count" "$out"
+reset_state; : >"$STATE/fail-status"
+rc=0; out=$(bash "$SCRIPT" --qmd-bin "$FAKE_QMD" --accept-sizes 2>&1) || rc=$?
+assert_rc "unreadable counts are never accepted" 6 "$rc"
 rm -rf "$HOME/.cache/qmd"
 
 echo "TEST: the daily refresh replaces stale skill entries before updating and tolerates a failed rebuild"
@@ -1311,10 +1369,15 @@ skills="$TMP_ROOT/skill list"
 plugin="$HOME/.claude/plugins/cache/fixture/plug"
 commands="$plugin/2/commands"
 mkdir -p "$HOME/.config/qmd" "$plugin/1/commands" "$commands" "$skills"
-installed() { printf '{"version":2,"plugins":{"plug@fixture":[{"installPath":"%s"}]}}\n' "$plugin/$1" >"$HOME/.claude/plugins/installed_plugins.json"; }
+twin="$HOME/.claude/plugins/cache/fixture/twin/1"
+mkdir -p "$twin/commands"
+printf 'twin command\n' >"$twin/commands/new.md"
+installed() { printf '{"version":2,"plugins":{"plug@fixture":[{"installPath":"%s"},{"installPath":"%s"}],"twin@fixture":[{"installPath":"%s"}]}}\n' "$plugin/$1" "$plugin/$1" "$twin" >"$HOME/.claude/plugins/installed_plugins.json"; }
 installed 1
 printf 'collections:\n  skills:\n    path: "%s"\n    pattern: "**/*.md"\n' "$skills" >"$HOME/.config/qmd/index.yml"
 printf 'old command\n' >"$plugin/1/commands/old.md"
+assert_contains "an install path the registry repeats is read once" "would scan + write 2 items" \
+    "$(cd "$TMP_ROOT" && bash "$SCRIPT_DIR/../skill-index/build-skill-index.sh" --dry-run)"
 printf 'keep this note\n' >"$skills/note.md"
 (cd "$TMP_ROOT" && bash "$SCRIPT_DIR/../skill-index/build-skill-index.sh" --out "$skills" >/dev/null)
 installed 2
@@ -1323,7 +1386,7 @@ printf 'new command\n' >"$commands/new.md"
 reset_state
 rc=0; out=$(bash "$SCRIPT" --qmd-bin "$FAKE_QMD" --no-cleanup 2>&1) || rc=$?
 assert_rc "incremental refresh rc" 0 "$rc"
-if [ -f "$skills/fixture_old.md" ] && [ ! -e "$skills/fixture_new.md" ]; then
+if [ -f "$skills/plug_old.md" ] && [ ! -e "$skills/plug_new.md" ]; then
     pass "incremental refresh skips the skills rebuild"
 else
     fail "incremental refresh skips the skills rebuild"
@@ -1336,25 +1399,26 @@ case "$out" in
     *"build-skill-index: wrote "*"qmd-reindex: [1/3] qmd update"*) pass "skills rebuilt before qmd update" ;;
     *) fail "skills rebuilt before qmd update" ;;
 esac
-assert_contains "new command in the configured skill list" "name: fixture:new" "$(cat "$skills/fixture_new.md" 2>/dev/null || true)"
-if [ -e "$skills/fixture_old.md" ]; then fail "stale command removed"; else pass "stale command removed"; fi
+assert_contains "new command in the configured skill list, under its plugin's name" "name: plug:new" "$(cat "$skills/plug_new.md" 2>/dev/null || true)"
+assert_contains "a plugin of the same marketplace keeps its own command of that name" "twin command" "$(cat "$skills/twin_new.md" 2>/dev/null || true)"
+if [ -e "$skills/plug_old.md" ]; then fail "stale command removed"; else pass "stale command removed"; fi
 assert_contains "unrelated note kept" "keep this note" "$(cat "$skills/note.md" 2>/dev/null || true)"
 
-printf 'unrelated text\n' >"$skills/fixture_blocked.md"
+printf 'unrelated text\n' >"$skills/plug_blocked.md"
 printf 'another command\n' >"$commands/blocked.md"
 reset_state
 rc=0; out=$(bash "$SCRIPT" --qmd-bin "$FAKE_QMD" 2>&1) || rc=$?
 assert_rc "failed skills rebuild leaves the reindex successful" 0 "$rc"
 assert_contains "failed skills rebuild warns" "WARN qmd-reindex: skill index rebuild failed" "$out"
 assert_contains "qmd still updated" "update" "$(calls)"
-assert_contains "the conflicting file was kept" "unrelated text" "$(cat "$skills/fixture_blocked.md")"
+assert_contains "the conflicting file was kept" "unrelated text" "$(cat "$skills/plug_blocked.md")"
 
-rm -f "$skills/fixture_blocked.md" "$commands/blocked.md"
+rm -f "$skills/plug_blocked.md" "$commands/blocked.md"
 printf 'changed command\n' >"$commands/new.md"
 mkdir -p "$TMP_ROOT/no-mv"
 printf '#!/bin/sh\nexit 1\n' >"$TMP_ROOT/no-mv/mv"
 chmod +x "$TMP_ROOT/no-mv/mv"
 (cd "$TMP_ROOT" && PATH="$TMP_ROOT/no-mv:$PATH" bash "$SCRIPT_DIR/../skill-index/build-skill-index.sh" --out "$skills" >/dev/null 2>&1) || true
-assert_contains "an interrupted write leaves the old entry whole" "new command" "$(cat "$skills/fixture_new.md")"
+assert_contains "an interrupted write leaves the old entry whole" "new command" "$(cat "$skills/plug_new.md")"
 
 summary

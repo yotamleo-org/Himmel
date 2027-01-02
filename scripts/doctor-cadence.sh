@@ -59,7 +59,7 @@ file_persisting_warns() {
             break
         done
         found="$(JIRA_PROJECT_KEY="$proj" "${J[@]}" list --jql "$query" 2>/dev/null)" || continue
-        found="$(printf '%s\n' "$found" | grep -oE -m1 '^[A-Z][A-Z0-9]*-[0-9]+')" || found=""
+        found="$(grep -oE -m1 '^[A-Z][A-Z0-9]*-[0-9]+' <<< "$found")" || found=""
         h2="##"
         desc="## Impact
 The station has a persistent tool-health warning ($id).
@@ -342,7 +342,6 @@ cmd_arm() {
         esac
     done
     [[ "$time" =~ ^([01][0-9]|2[0-3]):[0-5][0-9]$ ]] || { echo "ERR doctor-cadence: --time must be HH:MM, got: $time" >&2; return 1; }
-    case "$(uname -s 2>/dev/null)" in MINGW*|MSYS*|CYGWIN*) echo "ERR doctor-cadence: cron only; Windows is parked" >&2; return 2 ;; esac
     command -v "$CRONTAB_BIN" >/dev/null 2>&1 || { echo "ERR doctor-cadence: '$CRONTAB_BIN' not on PATH" >&2; return 2; }
     root="$(resolve_primary)" || { echo "ERR doctor-cadence: cannot resolve the primary checkout" >&2; return 2; }
     bash_bin="$(command -v bash)"

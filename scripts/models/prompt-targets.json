@@ -87,7 +87,6 @@
     "scripts/eval/retrieval-eval/pilot/*-prompt.md",
     "scripts/handover/chief-kit/gen-briefs.py",
     "scripts/handover/chief-kit/gen-judge-brief.py",
-    "scripts/handover/chief-kit/drift-brief.py",
     "scripts/api-lane/judge-call.sh"
   ],
   "untuned": [
@@ -101,7 +100,6 @@
     "docs/handover/chief-adhd-brief.md",
     "docs/handover/chief-handoff-template.md",
     "docs/handover/chief-template.md",
-    "docs/handover/cloud-brief-template.md",
     "docs/handover/consult-preface.md",
     "docs/handover/relay-brief-template.md",
     "docs/handover/rm-brief-template.md",
@@ -125,7 +123,6 @@
     "scripts/eval/lane-quality/judge-rubric.md",
     "scripts/eval/retrieval-eval/pilot/judge-prompt.md",
     "scripts/eval/retrieval-eval/pilot/task-prompt.md",
-    "scripts/handover/chief-kit/drift-brief.py",
     "scripts/handover/chief-kit/gen-briefs.py",
     "scripts/handover/perspectives/evidence-claim.md",
     "scripts/handover/perspectives/outside-security.md",

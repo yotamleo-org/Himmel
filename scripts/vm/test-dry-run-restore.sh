@@ -114,7 +114,7 @@ if ! env FAKE_VBOX_STATE="$WORK/probe-state" "$PYTHON_BIN" -c \
     "$FAKE_VBOXMANAGE" >/dev/null 2>&1; then
     # shellcheck source=../lib/host-caps.sh
     . "$REPO_ROOT/scripts/lib/host-caps.sh"
-    host_skip "test-dry-run-restore: this host's python cannot exec the fake VBoxManage (a #! script -- native-Windows CPython fails with WinError 193), so no case can reach VBoxManage (cases T1-T8 not run)"
+    host_skip "test-dry-run-restore: this host's python cannot exec the fake VBoxManage, so no case can reach VBoxManage (cases T1-T8 not run)"
     exit 0
 fi
 

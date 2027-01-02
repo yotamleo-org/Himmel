@@ -77,7 +77,7 @@ for site in "$MERGE_ON_GREEN_SRC" "$BLOCK_CR_MERGE_SRC" "$GO_SCRIPT"; do
     if grep -qE "HIMMEL_CONSOLE_LEG.*tr -d '\[:space:\]'.*\bin\$|case .*HIMMEL_CONSOLE_LEG" "$site"; then
         fail "$site still hand-rolls a HIMMEL_CONSOLE_LEG case statement instead of calling chief_worker"
     fi
-    if ! grep -vE '^[[:space:]]*#' "$site" | grep -vE 'declare -F chief_worker|unset -f' | grep -q 'chief_worker'; then
+    if ! grep -q 'chief_worker' < <(grep -vE '^[[:space:]]*#' "$site" | grep -vE 'declare -F chief_worker|unset -f'); then
         fail "$site never calls chief_worker -- predicate not wired in"
     fi
 done
@@ -590,11 +590,11 @@ for a in https ssh sshurl; do
 done
 for tgt in owner/Himmel owner/himmel OWNER/HIMMEL; do
     rc=0; got=$(GH="$FG/bin/gh" bash -c '. "$1"; go_adapter_entry "$2" "$3"' _ "$GO_GATE_SRC" "$FG/https" "$tgt") || rc=$?
-    { [ "$rc" = 2 ] && printf '%s' "$got" | grep -q 'harness repo itself'; } || fail "10b: the harness repo [$tgt] must refuse as itself (rc=$rc, out=[$got])"
+    { [ "$rc" = 2 ] && grep -q 'harness repo itself' <<< "$got"; } || fail "10b: the harness repo [$tgt] must refuse as itself (rc=$rc, out=[$got])"
 done
 for a in junk none; do
     rc=0; got=$(GH="$FG/bin/gh" bash -c '. "$1"; go_adapter_entry "$2" yotamleo-org/qmd' _ "$GO_GATE_SRC" "$FG/$a") || rc=$?
-    { [ "$rc" = 2 ] && printf '%s' "$got" | grep -q 'origin remote'; } || fail "10c: anchor origin [$a] must refuse fail-closed (rc=$rc, out=[$got])"
+    { [ "$rc" = 2 ] && grep -q 'origin remote' <<< "$got"; } || fail "10c: anchor origin [$a] must refuse fail-closed (rc=$rc, out=[$got])"
 done
 fg_entry() {
     printf '%s' "$1" > "$FG/allow.json"
@@ -609,7 +609,7 @@ fg_entry "[$(fg_obj '')]"
 { [ "$rc" = 0 ] && [ "$got" = himmel/pin ]; } || fail "10c2b: a row without pin_branch keeps himmel_branch (rc=$rc, out=[$got])"
 for pv in '"-x"' 42 null false '""' '"pin-x\n"' '"pin-x\u0000y"'; do
     fg_entry "[$(fg_obj ",\"pin_branch\":$pv")]"
-    { [ "$rc" = 2 ] && printf '%s' "$got" | grep -q 'pin_branch'; } || fail "10c2c: pin_branch [$pv] must refuse naming pin_branch, never fall back (rc=$rc, out=[$got])"
+    { [ "$rc" = 2 ] && grep -q 'pin_branch' <<< "$got"; } || fail "10c2c: pin_branch [$pv] must refuse naming pin_branch, never fall back (rc=$rc, out=[$got])"
 done
 fg_entry "[$(fg_obj ''),$(fg_obj '')]"
 [ "$rc" = 2 ] || fail "10c2d: two matching rows must refuse (rc=$rc, out=[$got])"
@@ -621,7 +621,7 @@ fg_entry '[{"nwo":"yotamleo-org/qmd","himmel_branch":"himmel/pin","merge_allowed
 [ "$rc" = 2 ] || fail "10c2g: merge_allowed false with pin_branch must refuse (rc=$rc, out=[$got])"
 fg_entry '[{"nwo":"yotamleo-org/qmd","himmel_branch":"himmel/pin\n","merge_allowed":true}]'
 [ "$rc" = 2 ] || fail "10c2h: a himmel_branch with a trailing newline must refuse (rc=$rc, out=[$got])"
-if locale -a 2>/dev/null | grep -qi '^de_DE\.utf-\?8$'; then
+if grep -qi '^de_DE\.utf-\?8$' < <(locale -a 2>/dev/null); then
     rc=0; LC_ALL=de_DE.utf8 GH="$FG/bin/gh" bash -c '. "$1"; go_adapter_entry "$2" OWNER/HIMMEL' _ "$GO_GATE_SRC" "$FG/https" >/dev/null || rc=$?
     [ "$rc" = 2 ] || fail "10d: an uppercase nwo must compare equal to the lowercase origin under de_DE (rc=$rc)"
 fi
@@ -634,7 +634,7 @@ rc=0; out=$(fr '[{"state":"SUCCESS"}]') || rc=$?
 [ "$rc" = 0 ] || fail "10f: a SUCCESS status context must be ready (rc=$rc, out=[$out])"
 for chk in '[]' 'null' '[{"status":"IN_PROGRESS"}]' '[{"status":"QUEUED"}]' '[{"state":"PENDING"}]' '[{"state":"EXPECTED"}]' '[{}]' '[{"status":null}]' '{"a":1}' '["SUCCESS"]' '[{"status":"COMPLETED","conclusion":"SUCCESS"},{"status":"IN_PROGRESS"}]'; do
     rc=0; out=$(fr "$chk") || rc=$?
-    { [ "$rc" = 2 ] && printf '%s' "$out" | grep -qi 'check'; } || fail "10f: checks [$chk] must refuse naming the checks (rc=$rc, out=[$out])"
+    { [ "$rc" = 2 ] && grep -qi 'check' <<< "$out"; } || fail "10f: checks [$chk] must refuse naming the checks (rc=$rc, out=[$out])"
 done
 printf '{"mergeStateStatus":"CLEAN"}\n' > "$FG_PRVIEW"
 rc=0; out=$(GH="$FG/bin/gh" bash -c '. "$1"; go_fork_ready o/r 5' _ "$GO_GATE_SRC") || rc=$?
@@ -648,8 +648,9 @@ TLID="local:$(cd "$TL/.git" && pwd -P)"
 n=0
 for tp in scripts/hooks/block-x.sh scripts/hooks/read-clamp.sh scripts/hooks/check-cr-x.sh scripts/hooks/t3-maintainer-lib.sh \
     scripts/handover/chief-kit/verdict-go.sh scripts/handover/chief-kit/go.sh scripts/cr/write-verdicts.sh \
-    .codex/hooks.json marketplace/plugins/p/hooks/hooks.json \
-    marketplace/plugins/himmel-ops/hooks/run-hook-with-bash.js marketplace/plugins/himmel-ops/hooks/hook-integrity.js; do
+    .codex/hooks.json .codex/hook-chains.conf marketplace/plugins/p/hooks/hooks.json \
+    marketplace/plugins/himmel-ops/hooks/run-hook-with-bash.js marketplace/plugins/himmel-ops/hooks/hook-integrity.js \
+    scripts/observability/station-state-pulse.sh scripts/cr/coderabbit-local.mjs scripts/cr/coderabbit-green.mjs scripts/t3/t3-send.sh; do
     n=$((n + 1))
     case "$tp" in marketplace/plugins/himmel-ops/hooks/*.js) [ -f "$HERE/../../$tp" ] || fail "11: $tp is not a file in the repo" ;; esac
     lg -C "$TL" checkout -q -b "feat/tp$n" main
@@ -990,7 +991,7 @@ carry12() {
     local v="$1/$SC12/verdicts" ks
     rec12h "$v" K judge "**NO-GO** for head \`$A12\`." "$T1" "nogo-cause: ci" "class: other"; sign12 "$v" K judge "$SC12"
     ks=$(sha12 "$v/K/judge.md")
-    rec12h "$v" J judge "**GO** for head \`$A12\`." "$T2" "model: claude-opus-5-5"$'\n'"effort: high"$'\n'"${2//@KSHA@/$ks}" "J reads K"; sign12 "$v" J judge "$SC12"
+    rec12h "$v" J judge "**GO** for head \`$A12\`." "$T2" "model: claude-opus-5-6"$'\n'"effort: high"$'\n'"${2//@KSHA@/$ks}" "J reads K"; sign12 "$v" J judge "$SC12"
     rec12h "$v" J "delta-noop-$B12" "**GO** for head \`$B12\`." "$T3" "delta: no-op"$'\n'"delta-judged: $A12"$'\n'"delta-class: none"$'\n'"delta-main: $M12" "no-op"
     sign12 "$v" J "delta-noop-$B12" "$SC12"
 }
@@ -1005,7 +1006,7 @@ got=$(USER_SLUG=u HOME="$PINHOME" gg12 go_noop_carry "$ROOT/cy12m/$SC12/verdicts
 [ "${got%%|*}" = 2 ] || fail "12n: a malformed signed supersedes: line on the hop root's GO is rc 2: $got"
 brgo12() {
     local v="$1" rf="$1/J/other.md"
-    printf '# VERDICT J - judge\n\nwriter-session: s\nwritten-at: %s\n\n## Verdict\n\n**GO** for head %s%s%s.\n\n%s\nmodel: claude-opus-5-5\neffort: high\n%s\n\n## Evidence checked\n\n%s\n' "$T3" '`' "$A12" '`' "${4:-branch: other}" "$2" "${3:-e}" > "$rf"
+    printf '# VERDICT J - judge\n\nwriter-session: s\nwritten-at: %s\n\n## Verdict\n\n**GO** for head %s%s%s.\n\n%s\nmodel: claude-opus-5-6\neffort: high\n%s\n\n## Evidence checked\n\n%s\n' "$T3" '`' "$A12" '`' "${4:-branch: other}" "$2" "${3:-e}" > "$rf"
     sign12 "$v" J other "$SC12"
 }
 carry12 "$ROOT/cy12p" "pr-note: none"
@@ -1152,7 +1153,7 @@ got=$(gg12 go_pr_qids "$DQ13" 93 "$A12")
 TV13="$ROOT/tv13"; SC13=$(sc_scope "$SCP" "$SCC")
 [ "$SC13" = "envuser/scoperepo" ] || fail "13 row 12 setup: the scope fixture resolves '$SC13'"
 for q13 in dsk6139a J; do
-    rec12 "$TV13/$SC13/verdicts" "$q13" judge "**GO** for head \`$A12\`." 93 "model: claude-opus-5-5"$'\n'"effort: high"; sign12 "$TV13/$SC13/verdicts" "$q13" judge "$SC13"
+    rec12 "$TV13/$SC13/verdicts" "$q13" judge "**GO** for head \`$A12\`." 93 "model: claude-opus-5-6"$'\n'"effort: high"; sign12 "$TV13/$SC13/verdicts" "$q13" judge "$SC13"
 done
 # shellcheck disable=SC2016  # $1.. expand in the inner bash
 tv13() { ( cd "$SCC" && env -i HOME="$PINHOME" PATH="$PATH" GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 \
@@ -1289,7 +1290,7 @@ mark() { mkdir -p "$S/judge-pending"; printf 'qid: %s\npr: %s\nhead: %s\ndispatc
 v() {
     local f="$V/$1/${8:-judge-$1}.md"; mkdir -p "$V/$1"
     # shellcheck disable=SC2016  # literal backticks in the verdict line
-    printf '# VERDICT %s - judge\n\nwritten-at: %s\n\n## Verdict\n\n**%s** for head `%s`.\n\npr: %s\nmodel: claude-opus-5-5\neffort: high\n%s\nreason\n\n## Evidence checked\n\ne\n' "$1" "${4:-2027-01-15T08:01:00Z}" "$2" "$3" "${6:-77}" "${7:+$7$'\n'}" > "$f"
+    printf '# VERDICT %s - judge\n\nwritten-at: %s\n\n## Verdict\n\n**%s** for head `%s`.\n\npr: %s\nmodel: claude-opus-5-6\neffort: high\n%s\nreason\n\n## Evidence checked\n\ne\n' "$1" "${4:-2027-01-15T08:01:00Z}" "$2" "$3" "${6:-77}" "${7:+$7$'\n'}" > "$f"
     # read-sink-ok: this helper just wrote the verdict under the test root
     [ "${5:-}" = nosign ] || printf 'mac: %s\n' "$(go_verdict_mac "$SC" "$1" "${8:-judge-$1}" < "$f")" >> "$f"
 }
@@ -1346,14 +1347,14 @@ fresh; mark qx "$X"; row "B2 base: go_judge_pending ignores the ancestor marker"
 vb() {
     local f="$V/$1/branch-$1.md"; mkdir -p "$V/$1"
     # shellcheck disable=SC2016  # literal backticks in the verdict line
-    printf '# VERDICT %s - judge\n\nwritten-at: 2027-01-15T08:01:00Z\n\n## Verdict\n\n**GO** for head `%s`.\n\nbranch: feat/x\nmodel: claude-opus-5-5\neffort: high\n\nreason\n' "$1" "$2" > "$f"
+    printf '# VERDICT %s - judge\n\nwritten-at: 2027-01-15T08:01:00Z\n\n## Verdict\n\n**GO** for head `%s`.\n\nbranch: feat/x\nmodel: claude-opus-5-6\neffort: high\n\nreason\n' "$1" "$2" > "$f"
     # read-sink-ok: this helper just wrote the verdict under the test root
     printf 'mac: %s\n' "$(go_verdict_mac "$SC" "$1" "branch-$1" < "$f")" >> "$f"
 }
 vq() {
     local q="${2:-K}"; local f="$V/$q/judge-$q.md"; mkdir -p "$V/$q"
     # shellcheck disable=SC2016  # literal backticks in the verdict line
-    printf '# VERDICT K - judge\n\nwritten-at: 2027-01-15T08:01:00Z\n\n## Verdict\n\n**NO-GO** for head `%s`.\n\npr: 78\nmodel: claude-opus-5-5\neffort: high\n\nreason\n\npr: 77\n' "$1" > "$f"
+    printf '# VERDICT K - judge\n\nwritten-at: 2027-01-15T08:01:00Z\n\n## Verdict\n\n**NO-GO** for head `%s`.\n\npr: 78\nmodel: claude-opus-5-6\neffort: high\n\nreason\n\npr: 77\n' "$1" > "$f"
     # read-sink-ok: this helper just wrote the verdict under the test root
     printf 'mac: %s\n' "$(go_verdict_mac "$SC" "$q" "judge-$q" < "$f")" >> "$f"
 }
@@ -1731,11 +1732,11 @@ resign() {
 mkH() {
     local rid; newrid; rid=$RID
     ask_row "$rid" standard re-judge finding "$2" "${4:-$J}" "$3"
-    t3v "$1" GO "$2" "$rid" claudeAgent claude-sonnet-5-5 high claude-t3 h || { dfail "fixture: mkH $1"; return 1; }
+    t3v "$1" GO "$2" "$rid" claudeAgent claude-sonnet-5-6 high claude-t3 h || { dfail "fixture: mkH $1"; return 1; }
     HV=$(vpath "$1" h)
 }
 RJ=$(node "$REAL/scripts/lanes/route.mjs" ask --kind judge --phase first --delta-class trust --head "$J" --no-lanes --record | jq -er .route_id)
-t3v daq1 NO-GO "$J" "$RJ" claudeAgent claude-opus-5-5 high claude-t3 anchor || { echo "FATAL: anchor" >&2; exit 1; }
+t3v daq1 NO-GO "$J" "$RJ" claudeAgent claude-opus-5-6 high claude-t3 anchor || { echo "FATAL: anchor" >&2; exit 1; }
 AJ=$(vpath daq1 anchor)
 mkH daq2 "$HF" daq1; VF=$HV
 mkH dah-t "$HT" daq1; VT=$HV
@@ -1883,7 +1884,7 @@ me_head() {
 me_judge() {
     local rid
     rid=$(node "$REAL/scripts/lanes/route.mjs" ask --kind judge --phase first --delta-class non-trust --head "$2" --no-lanes --record | jq -er .route_id) || return 1
-    t3v "$1" GO "$2" "$rid" claudeAgent claude-opus-5-5 "${3:-medium}" claude-t3 me
+    t3v "$1" GO "$2" "$rid" claudeAgent claude-opus-5-6 "${3:-medium}" claude-t3 me
 }
 me_carry() {
     local m
@@ -1902,7 +1903,7 @@ me_refused() {
 }
 nr_check() {
     local text
-    text="$(printf '# VERDICT J - judge\n\nwriter-session: native\n\n## Verdict\n\n**GO** for head %s.\n\nmodel: claude-opus-5-5\neffort: medium\nreason\n' "$1")"
+    text="$(printf '# VERDICT J - judge\n\nwriter-session: native\n\n## Verdict\n\n**GO** for head %s.\n\nmodel: claude-opus-5-6\neffort: medium\nreason\n' "$1")"
     gg go_check_verdict_route "$text" "$REAL" "$1" nr-j "" "$CHK"
 }
 HO=$(me_head plain app.sh)
@@ -2051,8 +2052,13 @@ EOF
 cat > "$PH/jira" <<'EOF'
 #!/usr/bin/env bash
 [ -z "${PH_JIRA_FAIL:-}" ] || exit 1
-[ -z "${PH_JIRA_BARE:-}" ] || { printf '%s\n' "$2"; exit 0; }
-printf '%s\tTask\tx\n' "$2"
+[ -z "${PH_JIRA_BARE+x}" ] || { printf '%s' "$PH_JIRA_BARE"; exit 0; }
+case " $* " in *" --json "*)
+    jq -n --arg k "$2" --arg l "${PH_LABELS:-}" --arg d "${PH_TEXT:-}" \
+        '{key: $k, fields: {description: {type: "doc", content: [{type: "paragraph", content: [{type: "text", text: $d}]}]}, labels: ($l | split(", "))}}'
+    exit ;;
+esac
+printf '%s\tTask\tx\n\n%s\n' "$2" "${PH_TEXT:-}"
 printf 'Labels: %s\n' "${PH_LABELS:-}"
 EOF
 chmod +x "$PH/gh" "$PH/jira"
@@ -2071,7 +2077,13 @@ for t in 7 '#7' ACME-1 all; do
 done
 ph_doc ''
 PH_JIRA_FAIL=1 ph_held "an unreadable ticket" "cannot read ACME-1 from Jira"
-PH_JIRA_BARE=1 ph_held "a bare key is not a ticket line" "is not a ticket line"
+PH_TEXT='Labels: ux' PH_LABELS=held ph_held "a label line in the ticket's own text hides the real label" "carries the label held"
+rc=0; out=$(PH_TEXT='Labels: held' ph) || rc=$?
+[ "$rc:$out" = "1:" ] || fail "ph1: a label line in the ticket's own text holds the merge (rc=$rc out=$out)"
+for a in '' ACME-1 '{}' '{"key":"ACME-2","fields":{"labels":[]}}' '{"key":"ACME-1","fields":{}}' \
+    '{"key":"ACME-1","fields":{"labels":{}}}' '{"key":"ACME-1","fields":{"labels":[["held"]]}}'; do
+    PH_JIRA_BARE="$a" ph_held "the answer '$a' is not the ticket's data" "is not the ticket's data"
+done
 PH_TITLE='fix: no key' ph_held "a title with no key" "carries no ticket key"
 ph_held "an unreadable doc" "is not a regular file" "$PH/none.md"
 PH_GH_FAIL=1 ph_held "a title GitHub did not give" "cannot read PR 7's title from GitHub"
@@ -2203,11 +2215,11 @@ allowed "10c: a NO-GO a newer signed GO names still refused"
 ng_reset
 ng_rec "$HSCOPE" K NO-GO "$OLD" 7 "$T1" "nogo-cause: defect"
 refused "10d: an uncovered NO-GO at an earlier head did not refuse and name the verdict" "verdict K holds a NO-GO for the earlier head"
-ng_rec "$HSCOPE" K2 GO "$NH" 7 "$T2" $'model: claude-opus-5-5\neffort: high'
+ng_rec "$HSCOPE" K2 GO "$NH" 7 "$T2" $'model: claude-opus-5-6\neffort: high'
 allowed "10d: a later signed judge GO did not cover the earlier NO-GO"
 ng_reset
 ng_rec "$HSCOPE" K NO-GO "$OLD" 7 "$T1" "nogo-cause: defect"
-ng_rec "$HSCOPE" K2 GO "$NEWER" 7 "$T2" $'model: claude-opus-5-5\neffort: high'
+ng_rec "$HSCOPE" K2 GO "$NEWER" 7 "$T2" $'model: claude-opus-5-6\neffort: high'
 refused "10d: a judge GO past the merged head covered the earlier NO-GO" "for the earlier head"
 ng_reset
 ng_rec "$HSCOPE" K NO-GO "$FOREIGN" 7 "$T1" "nogo-cause: defect"
@@ -2301,7 +2313,7 @@ ng_rec "$HSCOPE" K NO-GO "$AX" 7 "$T1" "nogo-cause: defect"
 allowed "10p: himmel's earlier NO-GO refused an adopted repository's merge"
 ng_rec u/acme--widget A NO-GO "$AX" 7 "$T1" "nogo-cause: defect"
 refused "10p: an adopted repository's own earlier NO-GO did not refuse" "verdict A holds a NO-GO for the earlier head"
-ng_rec u/acme--widget A2 GO "$AY" 7 "$T2" $'model: claude-opus-5-5\neffort: high\nrepo: acme/widget'
+ng_rec u/acme--widget A2 GO "$AY" 7 "$T2" $'model: claude-opus-5-6\neffort: high\nrepo: acme/widget'
 allowed "10p: an adopted repository's own judge GO did not cover its earlier NO-GO"
 NG_NWO=''; NG_HEAD=''; NG_CWD=''
 
@@ -2321,7 +2333,7 @@ ng_hook() {
     printf '{"tool_name":"Bash","tool_input":{"command":"gh pr merge 42 --squash --match-head-commit %s"},"cwd":"%s"}' "$NH" "$HFX/repo" > "$ROOT/ng-payload"
     out=$(cd "$HFX/repo" && PATH="$HFX/bin:$PATH" GH_STUB_MODE=clean GH_STUB_LOG="$ROOT/ng-gh.log" GH_STUB_NWO=o/r GH_STUB_PR_NWO=o/r \
         GH_READ_ENV_ROOT="$HFX/ghread-none" HIMMEL_CONSOLE_LEG=1 HANDOVER_DIR="$LN_G" \
-        CRITICS_BASE_JSON="$HS/../cr/critics.json" CRITICS_LOCAL_JSON="$ROOT/none.json" \
+        CRITICS_BASE_JSON="$HS/../handover/critics.json" CRITICS_LOCAL_JSON="$ROOT/none.json" \
         _as_claude bash "$BLOCK_CR_MERGE_SRC" < "$ROOT/ng-payload" 2>&1) || rc=$?
 }
 ( export SCRIPT_DIR="$HS"; . "$ROOT/ng-fixture.sh"; new_fixture "$HFX" ) >/dev/null 2>&1

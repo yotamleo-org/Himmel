@@ -40,6 +40,7 @@ grep -Fq 'Sent [nonce] to the child.' "$note" || fail "the sentence is missing f
 echo "== the model rewrite copies the token back"
 export HIMMEL_API_LANE="on" HIMMEL_API_ACCOUNT="A"
 export CRYSTALLIZE_BACKEND="claude-api"
+command -v gitleaks >/dev/null 2>&1 || export PATH="$src/scripts/hooks/testdata/scanner:$PATH"
 env HOME="$w/h" \
     CRYSTALLIZE_CLAUDE_BIN="$stub" CRYSTALLIZE_PID_DIR="$w/pids" \
     STUB_MODE=success STUB_SUMMARY="Rewrote: $tok went to the child." STUB_TRANSCRIPT_DUMP="$w/seen" \

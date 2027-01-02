@@ -16,7 +16,7 @@ Assume every contributor is an agent that sees only the files it opened, copies 
 
 First, read recent commits, reverts, review comments, agent instruction files, and comments that explain workarounds. Group the mistakes into classes. A class counts once it has happened twice.
 
-In Himmel, start with `scripts/cr/known-findings.json` and its evidence and
+In Himmel, start with `scripts/handover/known-findings.json` and its evidence and
 promotion loop in `docs/internals/known-findings.md`. A matching class and an
 earlier confirmed real case are required for review-driven correction; never
 treat a disproved or unverified finding as evidence. Work on the named class

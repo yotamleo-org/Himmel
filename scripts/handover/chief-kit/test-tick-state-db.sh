@@ -3,6 +3,14 @@
 # Platform guard: the chief kit is Linux-only (flock, /proc/uptime, GNU stat); this suite exercises that platform.
 # shellcheck disable=SC2015,SC2154,SC2059,SC2034,SC2010,SC2012,SC2016,SC2046,SC2089,SC2090,SC2123,SC2155,SC2174,SC2329
 set -uo pipefail
+tk_part=a
+if [ "${1:-}" = --part ]; then
+    case "${2:-}" in
+        a|b|c) tk_part="$2" ;;
+        *) echo "test-tick-state-db.sh: --part takes a, b or c" >&2; exit 2 ;;
+    esac
+    shift 2
+fi
 
 if [ "$(uname -s)" != Linux ]; then
     echo "SKIP - the tick state DB hook needs flock and /proc (Linux)"
@@ -36,7 +44,17 @@ fail() {
 
 REAL_NODE="$(command -v node)"
 ran_rows=" "
-want_row() { [ -z "${TK_ROWS:-}" ] || case " $TK_ROWS " in *" $1 "*) ran_rows="$ran_rows$1 "; return 0 ;; *) return 1 ;; esac; }
+want_row() {
+    local part=a
+    if [ -n "${TK_ROWS:-}" ]; then
+        case " $TK_ROWS " in *" $1 "*) ran_rows="$ran_rows$1 "; return 0 ;; *) return 1 ;; esac
+    fi
+    case "$1" in
+        TK7|TK9|TK6|TK10) part=b ;;
+        TK12|TK11|TK13|TK15|TK14) part=c ;;
+    esac
+    [ "$part" = "$tk_part" ]
+}
 
 export GH_REPO=o/n
 export HIMMEL_STATE_DB_DIR="$W/db" TICKET_STATUS_STATE_DIR="$W/ts" HIMMEL_JIRA_MIRROR="$W/mirror"
@@ -61,11 +79,20 @@ HAVE_BASE=0
 if git -C "${TK_GIT_REPO:-$SRC}" cat-file -e "$BASE_SHA^{commit}" 2>/dev/null; then
     git -C "${TK_GIT_REPO:-$SRC}" archive "$BASE_SHA" scripts | tar -x -C "$BASE" && HAVE_BASE=1
 fi
+edit_pinned_copy_like_tick() {
+    sed -e '451,459d' -e '871s/"CLOUD", //' -e '2211s/ newest=""$/ newest="" last/' -e '2218s/\(.*"\$newest" \]\)/\1 \&\& [ -r "$newest" ]/' \
+        -e '2219s/^    \(grep .* tail -n 1\) .*/    last="$(\1)" || return 1/' -e "2219a\\    [[ \$last == *'\"type\":\"continued-in\"'* ]]" \
+        -e '2344s/FINDING) \(worker_[^|]*[^ |]\) | \(grep .* owes.\) .*/FINDING) hold_bullet="$(\1)" \&\& \2 <<< "$hold_bullet" \&\& hold_age=1 ;;/' \
+        -e '2357,2359s/printf [^|]* | \(grep .*["'\'']\)/\1 <<< "$newest_bullet"/' -e '2358,2359s/  # pipefail-ok: .*//' \
+        -e '2804,2811d' -e '3075,3080d' -e '3784s/leg_owner_keys/owner_keys/' -e '5175d' -e '5255d' -e 's/; `drift-brief.py [a-z]*` writes the worker brief for those rows//' "$1"
+}
 BASE_SUT="$BASE/scripts/handover/chief-kit/tick.sh"
 if [ "$HAVE_BASE" = 1 ]; then
+    edit_pinned_copy_like_tick "$BASE_SUT" > "$BASE_SUT.edited" && cat "$BASE_SUT.edited" > "$BASE_SUT" || { echo "FAIL - TK8 the pinned copy took no edits"; exit 1; }
     sed -n '/^tick_title_index() {$/,/^}$/p' "$WT/scripts/handover/chief-kit/tick.sh" > "$BASE_SUT.title"
     awk -v repl="$BASE_SUT.title" '/^tick_title_index\(\) \{$/ { while ((getline l < repl) > 0) print l; skip = 1; next } skip { if ($0 == "}") skip = 0; next } { print }' "$BASE_SUT" > "$BASE_SUT.spliced" && [ -s "$BASE_SUT.title" ] && cat "$BASE_SUT.spliced" > "$BASE_SUT" || { echo "FAIL - TK8 base splice found no tick_title_index function"; exit 1; }
     { sed -n 1p "$BASE_SUT"; echo "# shellcheck shell=bash extended-analysis=false"; sed -n '2,$p' "$BASE_SUT"; } > "$BASE_SUT.directive" && cat "$BASE_SUT.directive" > "$BASE_SUT"
+    sed -e '/^busedge_tail=""$/,/^fi$/d' -e '/^    \[ -z "\$busedge_tail" \]/d' -e 's/\$busedge_tail//' "$BASE_SUT" > "$BASE_SUT.nobus" && cat "$BASE_SUT.nobus" > "$BASE_SUT"
 fi
 
 GHLOG="$W/gh.calls"
@@ -323,7 +350,7 @@ close-tracks=<n> and overdue-proofs=<n> follow open= and are advisory: neither i
 (wake-rules.tsv), so a count moving wakes no one. Compact line only;
 --verbose omits them. Both read local data only: no Jira call, no gh call.
 close-tracks counts In Progress tickets (not Epic, not Sub-task) that a main commit subject cites as [KEY] and that
-no live worker, cloud session or open PR branch owns, read from the Jira mirror, the commit subjects of
+no live worker or open PR branch owns, read from the Jira mirror, the commit subjects of
 NEXT_DISPATCH_MAIN_REF (default origin/main) in NEXT_DISPATCH_GIT_DIR (default REPO) and the tick's own PR list. It is a lower bound on
 the close-track total next-dispatchable.sh prints: that script also finds merged work through gh and PR bodies,
 which the tick never reads. Run next-dispatchable.sh for the rows; this count says how many to look at.
@@ -578,30 +605,23 @@ tk8_lock_blocks() {
     local SCR="$1"
     mkdir -p "$SCR"
     cat > "$SCR/tk8-pool14.new" <<'LOCK'
-it reuses the existing sweep's dirty/locked/in-use gates without new removal logic.
-lock-failed=<job>:<lock call exit>[,...] names the prune (wt-prune) or the alert queue (ci-guardrail)
+quarter of what is left of TICK_DEADLINE_SEC; a field past it reads ?/unknown.
+lock-failed=ci-guardrail:<lock call exit> names the alert queue
 this tick skipped because its lock call failed; a lock another run holds stays silent.
 LOCK
-    printf '%s\n' "it reuses the existing sweep's dirty/locked/in-use gates without new removal logic." > "$SCR/tk8-pool14.old"
+    cat > "$SCR/tk8-pool14.old" <<'LOCK'
+quarter of what is left of TICK_DEADLINE_SEC; a field past it reads ?/unknown. The tick also
+runs `scripts/worktree.sh prune` at most once an hour under a repository-shared lock;
+it reuses the existing sweep's dirty/locked/in-use gates without new removal logic.
+LOCK
     cat > "$SCR/tk8-pool15.new" <<'LOCK'
 lock_failed=""
-if [ "$tick_fast" != 1 ] && [ -f "$REPO/scripts/worktree.sh" ]; then
+
+wto_summary=0
 LOCK
-    cat > "$SCR/tk8-pool15.old" <<'LOCK'
-if [ "$tick_fast" != 1 ] && [ -f "$REPO/scripts/worktree.sh" ]; then
-LOCK
-    cat > "$SCR/tk8-pool16.new" <<'LOCK'
-        flock -n 8 || exit "$?"  # prim-ok: Linux-only nonblocking sweep; with_lock would block the snapshot
-LOCK
-    cat > "$SCR/tk8-pool16.old" <<'LOCK'
-        flock -n 8 || exit 0  # prim-ok: Linux-only nonblocking sweep; with_lock would block the snapshot
-LOCK
-    cat > "$SCR/tk8-pool17.new" <<'LOCK'
-    ) 2>/dev/null || { wts_rc=$?; [ "$wts_rc" -eq 1 ] || lock_failed="wt-prune:$wts_rc"; }  # swallow-ok: an unavailable state directory or a held lock (1) skips this attempt
-LOCK
-    cat > "$SCR/tk8-pool17.old" <<'LOCK'
-    ) 2>/dev/null || true  # swallow-ok: an unavailable state directory or lock skips this attempt
-LOCK
+    sed -n '/^if .*REPO\/scripts\/worktree\.sh" \]; then$/,/^wto_summary=0$/p' "$BASE_SUT" > "$SCR/tk8-pool15.old"
+    printf '%s\n' 'skips this read, queue latency (ciq=)' > "$SCR/tk8-pool16.new"
+    printf '%s\n' 'skips this read, the hourly prune below, queue latency (ciq=)' > "$SCR/tk8-pool16.old"
     cat > "$SCR/tk8-pool18.new" <<'LOCK'
 ciguard_rc=1
 if [ -n "$ciguard_base" ]; then
@@ -822,7 +842,7 @@ for n in map(str, range(19, 23)):
 for n in map(str, range(1, 14)):
     new, old = (open(sys.argv[2] + n + ext, encoding="utf-8").read().rstrip("\n") for ext in (".new", ".old"))
     text = text.replace(new, old, 1)
-for n in map(str, range(14, 25)):
+for n in map(str, (*range(14, 17), *range(18, 25))):
     new, old = (open(sys.argv[4] + n + ext, encoding="utf-8").read().rstrip("\n") for ext in (".new", ".old"))
     text = text.replace(new, old, 1)
 for n in map(str, range(13, 23)):
@@ -837,7 +857,7 @@ text = text.replace("\n" + new, "\n" + old, 1)
 sys.stdout.write(text)
 ' <(tk8_unpart "$1") "$SCR/tk8-pool" "$SCR/tk8-bg" "$SCR/tk8-lock/tk8-pool" "$SCR/tk8-livestate"
 }
-TK8_ARMREF_PIN=4da87408b5775e46e59dadfc71791ee16fe13f977c37947524c915119d7f0f49
+TK8_ARMREF_PIN=3df6979a15e0ba77adf6df5edfc46bec5b77c5b505fd4e55e35637b25d2aebd8
 tk8_armref_sum() {
     sed -n '/^armed-refused=<job>@<fired>/,/^$/p' "$1" > "$2-help"
     sed -n '/^armref_tail=""$/,/^stall_tail=""$/{/^stall_tail=""$/!p;}' "$1" > "$2-scan"
@@ -998,7 +1018,7 @@ if want_row TK5; then
     if git -C "$SRC" rev-parse --git-dir >/dev/null 2>&1; then
         grep_out="$(git -C "$SRC" grep -l 'himmel-state' -- scripts marketplace)"; grep_rc=$?
         ok 'TK5 git grep himmel-state finds the state files' "$([ "$grep_rc" -eq 0 ] && [ -n "$grep_out" ] && echo 1 || echo 0)"
-        names="$(printf '%s\n' "$grep_out" | grep -v -e '^scripts/state/' -e '^scripts/lint/' -e '^scripts/handover/chief-kit/tick.sh$' -e '^scripts/handover/chief-kit/test-tick-state-db.sh$' -e '^scripts/upstreams/test-upstream-watch.sh$' -e '^scripts/evidence/drivers/' -e '^scripts/handover/chief-kit/gen-judge-brief\.py$' -e '^scripts/handover/chief-kit/test-line-pass\.sh$' -e '^scripts/handover/chief-kit/test-write-verdict\.sh$' -e '^scripts/lib/go-step-record\.sh$' -e '^scripts/lib/test-go-step-record\.sh$' -e '^scripts/cr/pr-check-context\.sh$' -e '^scripts/lib/review-paths\.tsv$' -e '^scripts/verify/README\.md$' -e '^scripts/verify/live-target\.mjs$' -e '^scripts/verify/test-live-target\.sh$' -e '^scripts/config-ui/soaks\.ts$' -e '^scripts/config-ui/status-way\.ts$' -e '^scripts/config-ui/server\.ts$' -e '^scripts/config-ui/public/soaks\.js$' -e '^scripts/config-ui/tests/soaks\.test\.ts$' -e '^scripts/himmel-doctor\.sh$' -e '^scripts/station-ops/units/himmel-state-ledger\.timer$' -e '^scripts/test-himmel-doctor\.sh$' -e '^scripts/qa/build-sanitized-snapshot\.mjs$' -e '^scripts/qa/qa-world\.mjs$' -e '^scripts/qa/snapshot\.test\.mjs$' -e '^scripts/handover/test-merge-on-green\.sh$' -e '^scripts/handover/chief-kit/status-drift\.sh$' -e '^scripts/handover/chief-kit/test-status-drift\.sh$' -e '^scripts/luna/cadence-alert\.sh$' -e '^scripts/config-ui/tests/status-alerts\.test\.ts$' -e '^scripts/test-doctor-cadence\.sh$' -e '^scripts/handover/chief-kit/test-branch-owners\.sh$' | tr '\n' ' ')"
+        names="$(printf '%s\n' "$grep_out" | grep -v -e '^scripts/state/' -e '^scripts/lint/' -e '^scripts/handover/chief-kit/tick.sh$' -e '^scripts/handover/chief-kit/test-tick-state-db.sh$' -e '^scripts/handover/chief-kit/test-tick-state-db-[bc]\.sh$' -e '^scripts/upstreams/test-upstream-watch.sh$' -e '^scripts/evidence/drivers/' -e '^scripts/handover/chief-kit/gen-judge-brief\.py$' -e '^scripts/handover/chief-kit/test-line-pass\.sh$' -e '^scripts/handover/chief-kit/test-write-verdict\.sh$' -e '^scripts/lib/go-step-record\.sh$' -e '^scripts/lib/test-go-step-record\.sh$' -e '^scripts/cr/pr-check-context\.sh$' -e '^scripts/lib/review-paths\.tsv$' -e '^scripts/verify/README\.md$' -e '^scripts/verify/live-target\.mjs$' -e '^scripts/verify/test-live-target\.sh$' -e '^scripts/config-ui/soaks\.ts$' -e '^scripts/config-ui/status-way\.ts$' -e '^scripts/config-ui/server\.ts$' -e '^scripts/config-ui/public/soaks\.js$' -e '^scripts/config-ui/tests/soaks\.test\.ts$' -e '^scripts/himmel-doctor\.sh$' -e '^scripts/station-ops/units/himmel-state-ledger\.timer$' -e '^scripts/test-himmel-doctor\.sh$' -e '^scripts/qa/build-sanitized-snapshot\.mjs$' -e '^scripts/qa/qa-world\.mjs$' -e '^scripts/qa/snapshot\.test\.mjs$' -e '^scripts/handover/test-merge-on-green\.sh$' -e '^scripts/handover/chief-kit/status-drift\.sh$' -e '^scripts/handover/chief-kit/test-status-drift\.sh$' -e '^scripts/luna/cadence-alert\.sh$' -e '^scripts/config-ui/tests/status-alerts\.test\.ts$' -e '^scripts/test-doctor-cadence\.sh$' -e '^scripts/handover/chief-kit/test-branch-owners\.sh$' | tr '\n' ' ')"
         same 'TK5 git grep himmel-state lists only state, lint, tick.sh and this suite (the unrelated upstream-watch test, the suite of the paper writer, the evidence drivers, the GO step recorder with its suite, the CR guarded-path list and its path table, the live-target router with its suite and README, the read-only soaks feed, its page, route and test, the Status page reader of who noted a step (status-way.ts), himmel-doctor.sh, its suite, the state-ledger timer, the blackbox sandbox builder with its suite, the merge suite that builds an imported list, the drift report with its suite, and the failure sink that keeps alerts as rows, with the tests of their place on the page and of the daily doctor run, and the suite of the branch owners, aside)' "$names" ''
     else
         skip 'TK5 the git grep half needs a git checkout'
@@ -1028,7 +1048,7 @@ obs_run() {
     local m0 doc="$DOC"
     read -r m0 _ </proc/uptime
     bash "$OBSERVE_REAL" --repo-dir "$W/repo" --read-ok 1 --limit 200 --tick-elapsed 0 --mono0 "$m0" --doc "$doc" --grace 10 \
-        --tick-unowned none --owner-keys " " --cloud-tsv "$W/none.tsv" "$@" < "${OBS_ROWS:-$W/rows.tsv}"
+        --tick-unowned none --owner-keys " " "$@" < "${OBS_ROWS:-$W/rows.tsv}"
 }
 skips_are() { [ "$(skip_total)" = "$1" ]; }
 no_obs_left() { [ "$(spool_n '\.obs$')" = 0 ]; }

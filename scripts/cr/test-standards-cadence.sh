@@ -78,6 +78,15 @@ contains "file: findings after promotion with no baseline are not falling" "$bod
 contains "stdout: prints the written path"              "$out" "$f"
 check "known-findings.json untouched" "$(cmp -s "$tmp/kf.json" "$tmp/kf.before.json" && echo same)" "same"
 
+own="$tmp/own"; mkdir -p "$own/scripts/cr" "$own/scripts/handover" "$tmp/own-handovers"
+cp -R "$REPO/scripts/lib" "$own/scripts/lib"
+cp "$REPO/scripts/cr/anchor-handoff.sh" "$REPO/scripts/cr/ledger-lines.js" "$own/scripts/cr/"
+cp "$REPO/scripts/handover/standards-cadence.sh" "$REPO/scripts/handover/known-findings.sh" "$own/scripts/handover/"
+cp "$tmp/kf.json" "$own/scripts/handover/known-findings.json"
+own_out="$(env -u KNOWN_FINDINGS_FILE -u HIMMEL_REPO HANDOVER_DIR="$tmp/own-handovers" CR_LEDGER="$tmp/ledger.jsonl" STANDARDS_CADENCE_TODAY="$TODAY" bash "$own/scripts/handover/standards-cadence.sh" --since 7d 2>&1)"; own_rc=$?
+check "no file named: exit 0 with the catalogue only at its new place" "$own_rc" "0"
+contains "no file named: the catalogue beside the program is read" "$(cat "$own_out" 2>&1)" "- [jq-bool] target: lint or check"
+
 mkdir -p "$tmp/handovers/cr-tune"
 printf '# CR standards proposals 2026-09-29\nproposed: 2026-09-29\nexpires: 2026-10-13\n\n## Proposals\n- [jq-bool] target: lint or check\n- [quiet-class] target: lint or check\n- [promoted-ok] target: lint or check\n' > "$tmp/handovers/cr-tune/proposals-2026-09-29.md"
 run "$TODAY" > /dev/null; check "expiry: rerun exits 0" "$?" "0"

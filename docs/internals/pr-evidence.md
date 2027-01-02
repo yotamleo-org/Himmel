@@ -2,6 +2,38 @@
 
 A behaviour PR shows what it changes with a Before | After recording of one committed driver, and the recording is tied to the proof the ticket owes. The Before side runs the driver at the PR base, the After side at the PR head. Both sides run the same driver bytes. A merged PR can be re-recorded at its merge commit to close the owed proof.
 
+## Before and after on a pull request
+
+The separate, public tool [before-after](https://github.com/yotamleo-org/before-after) runs one command on the old and on the new version and puts the two results side by side on the pull request: pictures, a video, or what the command printed. It carries the proof of a page and of code. What counts as proof, and who judges it, stays here: [the table of proofs](../handover/worker-sections/shell-and-tests.md#tests). The recorder described below is the older way.
+
+Get it once: clone the repository and run `npm link` in the clone, or start `node <clone>/bin/before-after.mjs` in place of `before-after`. Its README lists the programs it needs.
+
+Commit first, then record, then attach once the pull request is open. A new commit needs a new recording.
+
+**A page.** A ready command takes pictures of the web pages you name, wide and on a phone, with made-up data:
+
+```bash
+before-after run --on instabox --with scripts/config-ui/tests/e2e -- \
+  "bash scripts/config-ui/tests/e2e/record-pages.sh config 'status?view=workflow'"
+before-after attach --pr <number>
+```
+
+A change that shows only after a click needs a script of its own; the tool's example is a start. Look at the pictures before you attach them: they must show the change.
+
+**Code.** The command is the one test that fails before the change and passes after it. `--with` lays the new test over the old version, `--git` gives the copy a repository:
+
+```bash
+before-after run --on instabox --git --with <test file> -- "bash <test file>"
+```
+
+The pull request then says "The command failed before and passes after". Read the old side: it must fail for the reason you expect. One command of a few minutes, no long suite; the output becomes part of the pull request's text, so keep it short.
+
+**Limits**
+
+- `--on instabox` sends the committed code to a rented machine. An unpublished change to a guard or a trust file (`scripts/ci/ci-trust-paths.txt`) never goes there: record it after the push, or on a computer of your own with `--on local`.
+- No scan finds a key inside a picture. Record made-up data only, never a page of your own installation.
+- No before and after makes sense? The pull request says so in one line: `Before/after: not needed, because <reason>`.
+
 ## Invocation
 
 Run every entry point from the primary checkout, so the toolchain is the reviewed one from `main`:
@@ -79,7 +111,7 @@ Before the first side the same command puts Node and Bun on the machine, in the 
 
 The set-up also installs `gitleaks` and `shfmt`, each checked by its sha256. The `shfmt` version and sum are the ones `.github/ci-image/Dockerfile` names; a pin that cannot be read refuses as `tool-pin-unreadable shfmt`.
 
-The second kind is Boat or InstaBox: `--place` names it, else the first of the two in the user's setting is taken, and Boat when nothing is set. On InstaBox the machine starts without vault or stored secrets, a start is used only while the prepaid credit has paid every overage, and what is left of the plan's allowance and of the credit (the service's `creditsUSD`), after paid starts not yet billed, stays above a reserve of 2 dollars; where the workspace chose to pay for extra starts, a free start without overage may use that allowance, and a start that costs money is bought only while the credit alone stays above the reserve; setup installs `bubblewrap` and `ffmpeg`. When the included starts are used up, the refusal `no-sandbox-available` follows a line that says so and when new ones come; if InstaBox refuses the start itself and its usage then shows no full window or cannot be read, the reason and the time come from that refusal. The recorder does not go on to Boat. The published `manifest.json` keeps the run's times and the machine's template; of the service's machine and command ids it keeps the sha256, and the ids themselves stay in the local `boat.json`.
+The second kind is Boat or InstaBox: `--place` names it, else the first of the two in the user's setting is taken, and Boat when nothing is set. On InstaBox the machine starts without vault or stored secrets, and the money rule is the test pool's ([which service the pool rents](../setup/vms.md#which-service-the-pool-rents)): without `maxCredit` on the `instabox` entry only the plan's allowance is used, and the refusal names that setting. A start with a price is refused, and every start while overage is unpaid; the check and the start hold the lock of the pool's own starts, so no other start of this computer comes between them (one of another computer still can, as that page says); setup installs `bubblewrap` and `ffmpeg`. When the included starts are used up, the refusal `no-sandbox-available` follows a line that says so and when new ones come; if InstaBox refuses the start itself and its usage then shows no full window or cannot be read, the reason and the time come from that refusal. The recorder does not go on to Boat. The published `manifest.json` keeps the run's times and the machine's template; of the service's machine and command ids it keeps the sha256, and the ids themselves stay in the local `boat.json`.
 
 Go is set up only when the changed files hold Go or lie under `core/` or `controlplane/`, or when the driver's own text runs it. The version is the highest that a `go.mod` of the base or the head names, with `GOTOOLCHAIN=local`, and the modules of both are loaded before the network is cut. It is unpacked to `/usr/local/go`, after the Go that the machine's image brings is removed. The download's sum comes from go.dev in the same run and is not pinned in the repository.
 
@@ -196,7 +228,7 @@ The workflow `proofs-nightly` scans that directory once a night and writes one l
 bash scripts/evidence/rerun-drivers.sh [--dir <path>] [--driver <path>] [--limit <N>] [--timeout <sec>] [--report <file>] [--report-only] [--shard <i>/<n>]
 ```
 
-It defaults to `scripts/evidence/drivers/himmel/`. Each driver runs in a throwaway clone of HEAD (a plain copy outside a git checkout) with its own scratch `TMPDIR` and `HOME`, with a limit (`--timeout`, default 120 s). A driver that still works at its limit goes on and is told to end at five times the limit; what was seen is printed as a `[LOOK]` line. The checkout is never touched. Each driver gets one class, printed as a TSV row `<driver> <class> <detail>` and counted in a final `RERUN-SUMMARY` line:
+It defaults to `scripts/evidence/drivers/himmel/`. Each driver runs in a throwaway clone of HEAD (a plain copy outside a git checkout) with its own scratch `TMPDIR` and `HOME`, with a limit (`--timeout`, default 120 s; the night run gives 300 s). A driver that refuses a tree with `.git` gets one without. A driver that still works at its limit goes on and is told to end at five times the limit; what was seen is printed as a `[LOOK]` line. The last 20 lines of a broken driver's output go to stderr, so the job log tells why. The checkout is never touched. Each driver gets one class, printed as a TSV row `<driver> <class> <detail>` and counted in a final `RERUN-SUMMARY` line:
 
 | Class | Meaning |
 |---|---|

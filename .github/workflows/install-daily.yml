@@ -17,7 +17,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-24.04]
-        check: [session, upgrade]
+        check: [session, upgrade, stock-node]
     env:
       HIMMEL_SRC: ${{ github.workspace }}
     steps:
@@ -25,7 +25,12 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
+      - name: Ubuntu's own Node and npm
+        if: matrix.check == 'stock-node'
+        timeout-minutes: 10
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends nodejs npm
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: matrix.check != 'stock-node'
         with:
           node-version: '26.13.1'
       - name: Install the pinned claude CLI
@@ -35,12 +40,22 @@ jobs:
           pin_fetch "https://downloads.claude.ai/claude-code-releases/${CLAUDE_VERSION}/linux-x64/claude" "$CLAUDE_LINUX_X64_SHA256" "$RUNNER_TEMP/claude"
           sudo install -m 0755 "$RUNNER_TEMP/claude" /usr/local/bin/claude
           claude --version
+      - name: Install the pinned gitleaks (docs/getting-started.md, step 1)
+        timeout-minutes: 3
+        run: |
+          . scripts/machine-setup/installer-pins.sh
+          pin_fetch "https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz" 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb "$RUNNER_TEMP/gitleaks.tgz"
+          sudo tar -xzf "$RUNNER_TEMP/gitleaks.tgz" -C /usr/local/bin gitleaks
+          gitleaks version
       - name: A fresh project install and a session in it, scripted model
         if: matrix.check == 'session'
         run: /bin/bash scripts/vm/install-check/session.sh "$GITHUB_SHA" standin
       - name: A fresh project install of this commit, an update to a newer one, uninstall
         if: matrix.check == 'upgrade'
         run: /bin/bash scripts/vm/install-check/upgrade.sh "$GITHUB_SHA"
+      - name: A fresh install with Ubuntu's own Node and npm, and two updates from the last release
+        if: matrix.check == 'stock-node'
+        run: /bin/bash scripts/vm/install-check/stock-node.sh "$GITHUB_SHA"
       - name: The logs of a failed run
         if: failure()
         run: for f in "$HOME"/trial/*.log; do echo "== $f"; tail -n 80 "$f"; done

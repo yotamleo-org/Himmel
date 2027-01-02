@@ -67,13 +67,14 @@ if [ -n "${_TIMEOUT_BIN:-$(command -v timeout || command -v gtimeout)}" ]; then
     pw_real_sleep=$(command -v sleep)
     mkdir -p "$tmp/fetchshim" "$tmp/hangshim"
     pw_real_timeout=$(command -v timeout || command -v gtimeout)
-    mkdir -p "$tmp/boundshim" "$tmp/slowshim" "$tmp/credshim"
+    mkdir -p "$tmp/boundshim" "$tmp/slowshim" "$tmp/credshim" "$tmp/lateshim"
     printf '#!/usr/bin/env bash\ncase " $* " in *"refs/heads/main:"*) exec %s 600 ;; esac\nexec %s "$@"\n' "$pw_real_sleep" "$PW_REAL_GIT" > "$tmp/hangshim/git"
     printf '#!/usr/bin/env bash\ncase " $* " in *" fetch "*"refs/heads/main:"*) %s 1 ;; *" fetch "*"refs/pull/"*) exec %s 600 ;; esac\nexec %s "$@"\n' "$pw_real_sleep" "$pw_real_sleep" "$PW_REAL_GIT" > "$tmp/slowshim/git"
     printf '#!/usr/bin/env bash\ncase " $* " in *" fetch "*) [ -e %q ] || { : > %q; echo "fatal: first fault" >&2; exit 128; }; echo "fatal: unable to access https://u:pw@hidden/tail@h.invalid/x" >&2; exit 128 ;; esac\nexec %s "$@"\n' "$tmp/credshim.seen" "$tmp/credshim.seen" "$PW_REAL_GIT" > "$tmp/credshim/git"
     printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >> %q\nexec %s "$@"\n' "$tmp/bounds.log" "$pw_real_timeout" > "$tmp/boundshim/timeout"
+    printf '#!/usr/bin/env bash\ncase "$*" in *ready-check-fetch*) %s 1.1 ;; esac\nexec %s "$@"\n' "$pw_real_sleep" "$(command -v mktemp)" > "$tmp/lateshim/mktemp"
     printf '#!/usr/bin/env bash\n' > "$tmp/fetchshim/sleep"
-    chmod +x "$tmp/fetchshim/sleep" "$tmp/hangshim/git" "$tmp/slowshim/git" "$tmp/credshim/git" "$tmp/boundshim/timeout"
+    chmod +x "$tmp/fetchshim/sleep" "$tmp/hangshim/git" "$tmp/slowshim/git" "$tmp/credshim/git" "$tmp/boundshim/timeout" "$tmp/lateshim/mktemp"
     pw_lock() {
         pw_plain; pw_pr
         git -C "$PW_SEED" commit -q --allow-empty -m "chore: main moves"
@@ -100,7 +101,7 @@ if [ -n "${_TIMEOUT_BIN:-$(command -v timeout || command -v gtimeout)}" ]; then
     contains "13745 a fetch that never ends is stopped and the row says so" "$out" "cannot fetch origin/main: timed out, limit 1 s"
     pw_plain; pw_pr
     : > "$tmp/bounds.log"
-    PATH="$tmp/boundshim:$PATH" STUB_BODY="$COV" pw_run
+    PATH="$tmp/boundshim:$tmp/lateshim:$PATH" STUB_BODY="$COV" pw_run
     check "13745 the first try of the first fetch gets the whole 25 s" "$(grep -m1 ' git fetch ' "$tmp/bounds.log" | cut -d' ' -f1-3)" "-k 5 25"
     pw_plain; pw_pr
     : > "$tmp/bounds.log"
@@ -109,7 +110,7 @@ if [ -n "${_TIMEOUT_BIN:-$(command -v timeout || command -v gtimeout)}" ]; then
     check "13745 the head's fetch gets only what main left" "$(grep ' git fetch .*refs/pull/' "$tmp/bounds.log" | head -n1 | cut -d' ' -f3 | grep -cx '[1-7]')" "1"
     pw_plain; pw_pr
     : > "$tmp/bounds.log"
-    PATH="$tmp/boundshim:$tmp/credshim:$tmp/fetchshim:$PATH" READY_CHECK_FETCH_LIMIT=99 STUB_BODY="$COV" pw_run
+    PATH="$tmp/boundshim:$tmp/lateshim:$tmp/credshim:$tmp/fetchshim:$PATH" READY_CHECK_FETCH_LIMIT=99 STUB_BODY="$COV" pw_run
     contains "13745 a password in an address is left out" "$out" "https://h.invalid/x"
     notcontains "13745 no part of that password is printed" "$out" "hidden"
     contains "13745 two different failures are both shown" "$out" "first try: fatal: first fault"

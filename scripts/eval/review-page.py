@@ -927,7 +927,7 @@ def reviewers_prose(rep):
         out.append("; ".join(parts) + ".")
     nr = p.get("not_reviewers") or {}
     if p.get("roster") != "ok":
-        out.append("The reviewer roster (scripts/cr/critics.json) could not be read, so no slug counts as a reviewer.")
+        out.append("The reviewer roster (scripts/handover/critics.json) could not be read, so no slug counts as a reviewer.")
     if nr.get("findings"):
         out.append("Counted out: %s findings from %d slugs that are not code reviewers." % (num(nr["findings"]), nr["slugs"]))
     for m in rep["metrics"]:
@@ -953,7 +953,7 @@ def reviewers_cli(a):
         s, expected = read_source("expected-prs", a.expected_prs)
         srcs.append(s)
     rep = build_reviewers_report(data[0], data[1], data[2], now, sources=srcs,
-                                 roster=cr_ledger_eval.roster_slugs(os.path.join(HERE, "..", "cr", "critics.json")),
+                                 roster=cr_ledger_eval.roster_slugs(os.path.join(HERE, "..", "handover", "critics.json")),
                                  expected=expected)
     sys.stdout.write(json.dumps(rep, sort_keys=True) + "\n" if a.reviewers_json else reviewers_prose(rep))
     return 0

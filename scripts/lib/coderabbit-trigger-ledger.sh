@@ -79,6 +79,7 @@
 # estimate costs an attempt AND pushes the real reset further out. Read the
 # refusal itself when one is available; do not precompute it.
 
+if type -P jq >/dev/null 2>&1; then jq() { HOME=/dev/null command jq "$@"; }; fi
 cr_trigger_ledger_path() {
     if [ -n "${CR_TRIGGER_LEDGER_PATH:-}" ]; then
         printf '%s\n' "$CR_TRIGGER_LEDGER_PATH"
@@ -247,7 +248,7 @@ cr_trigger_post_review() {
 
     if [ "$scan_existing" = "1" ]; then
         existing=$("${GH_CMD:-gh}" api "repos/$repo_path/issues/$num/comments" --paginate --jq '.[].body' 2>/dev/null || true)
-        if printf '%s\n' "$existing" | grep -qiE '@coderabbitai[[:space:]]+(full[[:space:]]+)?review'; then
+        if grep -qiE '@coderabbitai[[:space:]]+(full[[:space:]]+)?review' < <(printf '%s\n' "$existing"); then
             warn "found an existing @coderabbitai trigger comment on PR #$num ($repo_path) — not posting for head ${sha}, and NOT recording it (the scan is repo-wide, so this match may predate this head; a later push may re-trigger)"
             return 0
         fi

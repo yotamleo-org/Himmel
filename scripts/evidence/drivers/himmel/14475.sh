@@ -24,7 +24,7 @@ s="$(himmel_judge_scratch_root)" || s="$(himmel_judge_scratch_legacy_root)" || f
 e="$(mktemp -d "$s/bind-newest.XXXXXX")" || fail "no evidence folder" # prim-ok: the writer takes its evidence file from there only
 export USER_SLUG="tuser"
 export HANDOVER_DIR="$w/root"
-export HIMMEL_VERDICT_MODEL="claude-opus-5-5"
+export HIMMEL_VERDICT_MODEL="claude-opus-5-6"
 export HIMMEL_VERDICT_EFFORT="high"
 export HIMMEL_CEILINGS_LEDGER="$w/ceilings.tsv"
 export CLAUDE_CODE_SESSION_ID="sess-bind"

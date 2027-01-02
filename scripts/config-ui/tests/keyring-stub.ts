@@ -1,6 +1,6 @@
 // A stub keyring for the himmel-secrets resolver: secret-tool, busctl and, on macOS, security first on PATH, items in a TSV file.
 // Every login test that touches the vault passes this env, so none reaches the real keyring.
-import { chmodSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve, sep } from "node:path";
 
@@ -15,6 +15,7 @@ const SECRET_TOOL = [
   'case "$verb" in',
   "  store)",
   "    IFS= read -r val || true",
+  '    if [ -e "$KSTUB_STORE.hold" ]; then : >"$KSTUB_STORE.held"; while [ -e "$KSTUB_STORE.hold" ]; do sleep 0.05; done; fi',
   '    [ -n "${KSTUB_STORE_NOOP:-}" ] && exit 0',
   '    { grep -vF "$q"$\'\\t\' "$KSTUB_STORE" || true; } >"$KSTUB_STORE.n"',
   '    printf \'%s\\t%s\\n\' "$q" "$val" >>"$KSTUB_STORE.n"',
@@ -82,6 +83,7 @@ const SECURITY = [
   '      eval "set -- $line"',
   '      [ "$1" = add-generic-password ] || { echo "security: unknown command $1" >&2; continue; }',
   '      shift; svc="" acct="" hex=""',
+  '      if [ -e "$KSTUB_STORE.hold" ]; then : >"$KSTUB_STORE.held"; while [ -e "$KSTUB_STORE.hold" ]; do sleep 0.05; done; fi',
   '      while [ $# -gt 0 ]; do case "$1" in -s) svc="$2"; shift 2 ;; -a) acct="$2"; shift 2 ;; -X) hex="$2"; shift 2 ;; -l) shift 2 ;; *) shift ;; esac; done',
   '      [ -n "${KSTUB_STORE_NOOP:-}" ] && continue',
   '      attrs "$svc" "$acct"',
@@ -157,7 +159,7 @@ export function stubKeyring(dir: string) {
   if (mac) {
     env.HOME = join(dir, "home");
     stubKeychain(env.HOME);
-    if (Bun.which("security", { PATH: env.PATH }) !== join(bin, "security")) throw new Error("security does not resolve to the stand-in");
+    if (env.PATH.split(":").find((d) => existsSync(join(d, "security"))) !== bin) throw new Error("security does not resolve to the stand-in");
   }
   const get = (key: string): string | null => {
     for (const line of readFileSync(store, "utf8").split("\n")) {

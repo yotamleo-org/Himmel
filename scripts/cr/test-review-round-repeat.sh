@@ -22,7 +22,7 @@ assert_eq() { if [ "$1" = "$2" ]; then pass "$3"; else fail "$3 (got '$1', want 
 assert_has() { case "$1" in *"$2"*) pass "$3" ;; *) fail "$3 (missing '$2'; got: $1)" ;; esac; }
 assert_lacks() { case "$1" in *"$2"*) fail "$3 (unexpected '$2'; got: $1)" ;; *) pass "$3" ;; esac; }
 
-export HIMMEL_VERDICT_MODEL=claude-opus-5-5 HIMMEL_VERDICT_EFFORT=high
+export HIMMEL_VERDICT_MODEL=claude-opus-5-6 HIMMEL_VERDICT_EFFORT=high
 export HIMMEL_CEILINGS_LEDGER="$tmp/no-ceilings-ledger.tsv"
 unset FB_DELETE FB_SETNUM CLAUDECODE GH_TOKEN GITHUB_TOKEN CREDENTIALS_DIRECTORY HIMMEL_REPO CR_LEDGER ARMAUTOMERGE CR_MERGE_GATE_OK CR_REQUIRE_CROSS_MODEL
 export HIMMEL_SECRETS_KEYRING=off MERGE_BLOCK_ALERT_CMD=true

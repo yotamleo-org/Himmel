@@ -585,7 +585,10 @@ const denyOf = (spec) => {
   if (spec?.artifact !== true && !deny.includes('Artifact')) deny.push('Artifact');
   return deny.length ? { deny } : {};
 };
-const disableOf = (spec) => (spec?.disableWorkflows === true ? { disableWorkflows: true } : {});
+const disableOf = (spec) => ({
+  ...(spec?.disableWorkflows === true ? { disableWorkflows: true } : {}),
+  ...(Array.isArray(spec?.mcpServers) ? { syncClaudeAiSkills: false } : {}),
+});
 
 export function contextForProfile(registry, name) {
   name = String(name);
@@ -619,7 +622,7 @@ function composeProfiles(registry, list, opts) {
   const environment = [...new Set(resolved.flatMap((r) => r.autoMode?.environment ?? []))];
   const autoAllow = [...new Set(resolved.flatMap((r) => r.autoMode?.allow ?? []))];
   const autoMode = { ...(environment.length ? { environment } : {}), ...(autoAllow.length ? { allow: autoAllow } : {}) };
-  return { enabledPlugins, ...(Object.keys(permissions).length ? { permissions } : {}), ...(resolved.some((r) => r.disableWorkflows) ? { disableWorkflows: true } : {}), ...(Object.keys(autoMode).length ? { autoMode } : {}), ...listingSettings(registry, members, enabledPlugins, opts) };
+  return { enabledPlugins, ...(Object.keys(permissions).length ? { permissions } : {}), ...(resolved.some((r) => r.disableWorkflows) ? { disableWorkflows: true } : {}), ...(resolved.some((r) => r.syncClaudeAiSkills === false) ? { syncClaudeAiSkills: false } : {}), ...(Object.keys(autoMode).length ? { autoMode } : {}), ...listingSettings(registry, members, enabledPlugins, opts) };
 }
 
 function listingSettings(registry, names, enabledPlugins, opts) {
@@ -790,13 +793,13 @@ function resolveRepoToken(name, def, repoRoot) {
 
 export function collectMcpServerDefs(names, { homeConfigPath, repoMcpPath, marketplaceDir, mcpCatalog = {}, repoRoot }) {
   if (names.length === 0) return { mcpServers: {} };
-  const readDefs = (path) => {
+  const readDefs = (path, whenEmpty = '') => {
     if (!existsSync(path)) return {};
-    try { return JSON.parse(readFileSync(path, 'utf8'))?.mcpServers ?? {}; }
+    try { return JSON.parse(readFileSync(path, 'utf8') || whenEmpty)?.mcpServers ?? {}; }
     catch (e) { throw new Error(`plugin-profiles: cannot read MCP server definitions from ${path}: ${e?.message ?? e}`); }
   };
   const home = readDefs(homeConfigPath);
-  const repo = readDefs(repoMcpPath);
+  const repo = readDefs(repoMcpPath, '{}');
   const mcpServers = {};
   for (const name of names) {
     let def;

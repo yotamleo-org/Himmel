@@ -58,8 +58,6 @@ run_hook Bash 'true && codex exec do it'
 run_hook Bash 'echo hi | codex exec do it'
 [ "$RC" -eq 2 ] && pass "codex after a pipe still blocked" || fail "codex after pipe bypassed (rc=$RC)"
 
-run_hook PowerShell 'codex exec do it'
-[ "$RC" -eq 2 ] && pass "PowerShell raw shape blocked" || fail "PowerShell raw shape allowed (rc=$RC)"
 
 run_hook Bash 'CODEX.exe exec do it'
 [ "$RC" -eq 2 ] && pass "uppercase CODEX.exe raw shape blocked" || fail "uppercase CODEX bypassed the guard (rc=$RC)"

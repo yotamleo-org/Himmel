@@ -190,24 +190,18 @@ func (g *guard) readWords() {
 }
 
 func (g *guard) normalize() {
-	if g.tool == powerShell {
-		s := strings.ReplaceAll(g.cmd, "`\r\n", "")
-		s = strings.ReplaceAll(s, "`\n", "")
-		g.norm = drop(strings.ReplaceAll(s, `\`, "/"), "\"'`")
-	} else {
-		s := strings.ReplaceAll(g.cmd, "\\\r\n", "")
-		s = strings.ReplaceAll(s, "\\\n", "")
-		if strings.Contains(s, `$"`) {
-			var lines []string
-			for line := range strings.SplitSeq(s, "\n") {
-				if strings.Contains(line, `$"`) {
-					lines = append(lines, strings.ReplaceAll(line, `$"`, `"`))
-				}
+	s := strings.ReplaceAll(g.cmd, "\\\r\n", "")
+	s = strings.ReplaceAll(s, "\\\n", "")
+	if strings.Contains(s, `$"`) {
+		var lines []string
+		for line := range strings.SplitSeq(s, "\n") {
+			if strings.Contains(line, `$"`) {
+				lines = append(lines, strings.ReplaceAll(line, `$"`, `"`))
 			}
-			s += "\n" + strings.Join(lines, "\n")
 		}
-		g.norm = drop(s, `"'\`)
+		s += "\n" + strings.Join(lines, "\n")
 	}
+	g.norm = drop(s, `"'\`)
 	g.norm = chomp(g.norm)
 	for {
 		if strings.Contains(g.norm, "//") {

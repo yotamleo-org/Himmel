@@ -155,13 +155,13 @@ done << 'ROWS'
 .claude/settings.json scripts/guardrails/test-hook-probe.sh
 .claude/settings.json go:core
 scripts/hooks/run-hook-with-bash.js go:core
+scripts/lint/staticcheck/go.mod go:controlplane
+scripts/lint/gohygiene/main.go go:core
 .claude/agents/auditor.md scripts/test-agent-web-tools.sh
 scripts/himmel/phase/live scripts/himmel/test-phase-twice.sh
 scripts/handover/platform-dropped.re scripts/himmel/test-runtime-release-pack.sh
 VERSION scripts/himmel/test-runtime-release-pack.sh
 marketplace/plugins/himmel-ops/hooks/peer-marker.mjs scripts/himmel/test-runtime-release-pack.sh
-marketplace/plugins/himmel-bus/lib/zz-new.ts scripts/himmel/test-runtime-release-pack.sh
-marketplace/plugins/himmel-bus/lib scripts/himmel/test-runtime-release-pack.sh
 scripts/hooks/initiative-runbook.md scripts/hooks/test-inject-initiative.sh
 scripts/lib/provenance-read.sh scripts/test-uninstall-provenance.sh
 scripts/cr/test-impacted-suites.sh scripts/cr/test-impacted-suites-b.sh
@@ -173,19 +173,15 @@ scripts/jira/src/commands/transition.ts scripts/ci/test-pr-plan.sh
 scripts/jira/src/commands/release.test.ts scripts/ci/test-pr-plan.sh
 scripts/bitbucket/src/client.ts scripts/ci/test-pr-plan.sh
 scripts/himmel-run/src/gc.ts scripts/ci/test-pr-plan.sh
-plugins/himmel-gh/lib/forge/bitbucket-cli.mjs scripts/ci/test-pr-plan.sh
+plugins/himmel-gh/lib/repo-context-cli.mjs scripts/ci/test-pr-plan.sh
 plugins/himmel-jira/lib/check-env.mjs scripts/ci/test-pr-plan.sh
-marketplace/plugins/himmel-bus/lib/a2a.mjs scripts/ci/test-pr-plan.sh
 marketplace/plugins/luna-mcp/scripts/land-merge.sh scripts/ci/test-pr-plan.sh
-marketplace/plugins/himmel-bus/bin/bus scripts/ci/test-pr-plan.sh
 scripts/himmel-run/bin/himmel-run scripts/ci/test-pr-plan.sh
 scripts/jira/src/jira-destination.d.mts scripts/ci/test-pr-plan.sh
 marketplace/plugins/luna-mcp/.claude-plugin/plugin.json scripts/ci/test-pr-plan.sh
 scripts/jira/reconcile-config.json scripts/ci/test-pr-plan.sh
 scripts/ci/pick-tests.tsv scripts/cr/test-pr-check-prepublish.sh
 scripts/ci/test-bun-subfolder-home.sh scripts/ci/test-impacted-selection.sh
-scripts/handover/wrap-subtree-check.sh scripts/docs/test-dev-graph.sh
-docs/handover/worker-preface.md scripts/docs/test-dev-graph.sh
 scripts/handover/chief-kit/vm-runner.sh scripts/lib/test-chokepoint-seam-guard.sh
 scripts/codex/codex-profiles.sh scripts/lib/test-chokepoint-seam-guard.sh
 .claude/commands/cr-learnings-refresh.md scripts/agents-md/test-skills.sh
@@ -197,7 +193,6 @@ marketplace/plugins/himmel-ops/commands/zz-gone.md scripts/eval/routing/test-sco
 marketplace/plugins/himmel-ops/skills/vm/SKILL.md scripts/eval/routing/test-score.sh
 scripts/eval/routing/cases/open.jsonl scripts/eval/routing/test-score.sh
 marketplace/plugins/himmel-ops/.claude-plugin/plugin.json scripts/eval/routing/test-score.sh
-marketplace/plugins/himmel-bus/server/index.mjs scripts/eval/routing/test-score.sh
 scripts/t3/test-antigravity-design-manifest.sh scripts/agents-md/test-skills.sh
 scripts/ci/test-pick-tests.sh scripts/ci/test-check-double-start.sh
 scripts/hooks/run-hook-with-bash.test.mjs scripts/ci/test-check-double-start.sh
@@ -221,12 +216,15 @@ scripts/guardrails/egress-matrix.json scripts/hooks/test-hook-jq-no-user-library
 marketplace/plugins/obsidian-triage/tools/requirements-scrapling.txt marketplace/plugins/obsidian-triage/tests/test-requirements-resolve.sh
 marketplace/plugins/obsidian-triage/tools/requirements-whisper-cuda.txt marketplace/plugins/obsidian-triage/tests/test-requirements-resolve.sh
 scripts/eval/qmd-quality/golden/himmel.jsonl scripts/eval/qmd-quality/test-qmd-quality.sh
+docs/internals/zz-removed-page.md scripts/eval/qmd-quality/test-qmd-quality.sh
 scripts/state/alerts.mjs scripts/cleanup/test-retire-map-jobs.sh
 docs/internals/lane-calibration.md scripts/models/test-wording-sites.sh scripts/models/test-check-wording-sites.sh
 docs/launchers.md scripts/models/test-wording-sites.sh
 scripts/models/wording-sites.json scripts/models/test-wording-sites.sh
 LICENSE scripts/handover/test-workflow-chain-e2e.sh scripts/testing/test-flow-commit-push.sh
 .github/workflows/test-record.yml scripts/ci/test-ci-container-jobs.sh
+.github/workflows/zz-new-workflow.yml scripts/ci/test-ci-container-jobs.sh scripts/ci/test-ci-gate.sh scripts/ci/test-ci-main-cron.sh scripts/ci/test-workflow-red-workflow.sh scripts/ci/test-jira-live-workflow.sh scripts/ci/test-model-nightly-workflow.sh scripts/ci/test-check-run-timelines.sh scripts/ci/test-ship-gate-Judge-and-settle.sh scripts/upstreams/test-ci-tool-pins.sh scripts/handover/chief-kit/test-tick-fields-late-holds.sh
+.github/workflows/zz-new-workflow.yaml scripts/upstreams/test-ci-tool-pins.sh
 ROWS
 while read -r path avoids; do
     got=$(cd "$repo" && bash "$pick" "$path" 2> /dev/null | cut -f1)
@@ -252,7 +250,13 @@ docs/setup/settings-template.json scripts/hooks/bench-hook-stack.test.mjs
 scripts/lib/wire-pretooluse-hooks.sh scripts/hooks/bench-hook-stack.test.mjs
 scripts/luna/pipeline-cadence.sh scripts/hooks/bench-hook-stack.test.mjs
 scripts/jira/README.md scripts/ci/test-pr-plan.sh
+site/src/styles/starlight-map.css scripts/docs/test-adoption-trail.sh
 ROWS
+sources=$(sed -n "s/.*read('\([^']*\)').*/\1/p" "$repo/site/src/trail/render.mjs"; git -C "$repo" ls-files site/src/trail)
+if grep -qxF site/src/styles/tokens.css <<< "$sources"; then pass "the sources of the trail pages are read from their builder"; else fail "no sources of the trail pages found: $sources"; fi
+while read -r path; do
+    if (cd "$repo" && bash "$pick" "$path" 2> /dev/null) | cut -f1 | grep -xF scripts/docs/test-adoption-trail.sh > /dev/null; then pass "$path starts the test of the trail pages"; else fail "$path does not start the test of the trail pages"; fi
+done <<< "$sources"
 new_hook=scripts/hooks/picker-new-hook.sh
 mkdir "$fx/objects" && cp "$(git -C "$repo" rev-parse --path-format=absolute --git-path index)" "$fx/index" || exit 2
 in_copy() {
@@ -278,6 +282,37 @@ starts_hook_suites "a hook renamed out of the folder" "$after" "$renamed" "$new_
 got=$(in_copy env PICK_BASE="$after" PICK_TREE="$after" bash "$pick" "$new_hook" 2> /dev/null | cut -f1)
 if [ -n "$got" ] && ! grep -qxF scripts/hooks/bench-hook-stack.test.mjs <<< "$got"; then pass "a changed hook is not taken for a new one"; else fail "a changed hook is taken for a new one: $got"; fi
 if in_copy env PICK_BASE=no-such-base PICK_TREE="$after" bash "$pick" "$new_hook" > /dev/null 2>&1; then fail "an unknown base went green"; else pass "an unknown base stops the pick"; fi
+reviewers=scripts/handover/critics.json by_move=", which reads the moved scripts/handover/critics.json"
+blob=$(in_copy git rev-parse "$before:$reviewers") && in_copy git read-tree "$before" && in_copy git update-index --force-remove "$reviewers" &&
+    in_copy git update-index --add --cacheinfo "100644,$blob,scripts/cr/critics.json" && moved_list=$(in_copy git write-tree) || exit 2
+got=$(in_copy env PICK_WIDE=0 PICK_BASE="$before" PICK_TREE="$moved_list" bash "$pick" "$reviewers" scripts/cr/critics.json 2> /dev/null)
+if grep -qF "$by_move" <<< "$got"; then pass "a moved file starts the tests around the programs that read it"; else fail "a moved $reviewers starts no test of a program that reads it"; fi
+if grep -q '^scripts/handover/test-pr-merge\.sh	' <<< "$got"; then pass "and the one that turned main red"; else fail "a moved $reviewers does not start scripts/handover/test-pr-merge.sh"; fi
+if [ -z "$(cut -f1 <<< "$got" | sort | uniq -d)" ]; then pass "and none twice"; else fail "picked twice: $(cut -f1 <<< "$got" | sort | uniq -d)"; fi
+got=$(in_copy env PICK_WIDE=0 PICK_BASE="$moved_list" PICK_TREE="$moved_list" bash "$pick" scripts/cr/critics.json 2> /dev/null)
+if [ -n "$got" ] && ! grep -qF ", which reads the moved " <<< "$got"; then pass "a changed file that stays in its place does not"; else fail "a file that stays in its place counts as moved: $got"; fi
+long_test=scripts/cr/test-pr-check-offbox-b.sh times=scripts/ci/suite-durations.tsv scans_list=scripts/ci/final-check-scans.txt
+in_copy git read-tree "$moved_list" && blob=$(in_copy git show "$before:$times" | awk -F'\t' -v OFS='\t' -v slow="$long_test" '$1 == slow { $2 = 490 } { print }' | in_copy git hash-object -w --stdin) &&
+    in_copy git update-index --add --cacheinfo "100644,$blob,$times" && slower=$(in_copy git write-tree) || exit 2
+got=$(in_copy env PICK_WIDE=0 PICK_TREE="$slower" bash "$pick" scripts/ci/run-shell-tests.sh 2> /dev/null | cut -f1)
+if grep -qxF "$long_test" <<< "$got"; then pass "a test of 490 seconds that names the changed file starts"; else fail "a test of 490 seconds that names the changed file does not start"; fi
+in_copy env PICK_WIDE=0 PICK_BASE="$before" PICK_TREE="$slower" bash "$pick" "$reviewers" scripts/cr/critics.json > "$fx/got" 2> "$fx/err"
+left=$(sed -n "s|^runs only in the full run, [0-9]* s: \([^ ]*\) .*$by_move)\$|\1|p" "$fx/err")
+if [ -n "$left" ] && ! cut -f1 "$fx/got" | grep -xF -f <(printf '%s\n' "$left") > /dev/null; then pass "a long test that only names a reader of a moved file is logged as left to the full run"; else fail "a long test around a moved file is not left out with a line: $left"; fi
+blob=$(in_copy git show "$before:$scans_list" | awk -F'\t' -v OFS='\t' '!done && $2 == "long" && $3 ~ /^[0-9]+$/ { $3 = $3 "s"; done = 1 } { print }' | in_copy git hash-object -w --stdin) &&
+    in_copy git update-index --add --cacheinfo "100644,$blob,$scans_list" && unreadable=$(in_copy git write-tree) || exit 2
+if in_copy env PICK_WIDE=45 PICK_TREE="$unreadable" bash "$pick" LICENSE > /dev/null 2>&1; then fail "a scan with unreadable seconds is dropped without a word"; else pass "a scan with unreadable seconds stops the pick"; fi
+while read -r path wants; do
+    got=$(cd "$repo" && PICK_WIDE=0 bash "$pick" "$path" 2> "$fx/err" | cut -f1)
+    for want in $wants; do
+        if grep -qxF "$want" <<< "$got"; then pass "$path starts $want by its links"; else fail "$path does not start $want by its links"; fi
+    done
+done << 'ROWS'
+scripts/ci/run-shell-tests.sh scripts/cr/test-pr-check-offbox.sh scripts/cr/test-pr-check-offbox-b.sh scripts/cr/test-pr-check-offbox-d.sh
+scripts/lib/critics-config.sh scripts/handover/test-pr-merge.sh
+scripts/lib/himmel-tmp.sh scripts/audits/test-dropped-work.sh scripts/audits/test-own-limits.sh
+docs/setup/settings-template.json scripts/test-adopt.sh scripts/test-adopt-qmd-jira.sh scripts/test-adopt-user-luna.sh
+ROWS
 # shellcheck disable=SC2016
 if grep -qF 'PICK_BASE=HEAD^1 bash scripts/ci/pick-tests.sh <' "$repo/.github/workflows/pr.yml" && grep -qF 'PICK_BASE="$mb" PICK_TREE="$tip" bash "$pick"' "$repo/scripts/cr/pr-check-prepublish.sh"; then
     pass "the pull request and the upload check name the base"
@@ -479,6 +514,28 @@ for module in core controlplane; do
     else
         fail "nothing runs go test for a pull request that changes $module/"
     fi
+done
+
+floor=scripts/lanes/test-keep-floor.sh
+got=$(cd "$repo" && bash "$pick" scripts/lib/override-env.sh 2> /dev/null | cut -f1)
+named=$(bash -c '. "$1" && printf "%s\n" "${KF_G2_SUITES[@]}"' _ "$repo/$floor")
+absent=$(grep -vxF -f <(printf '%s\n' "$got") <<< "$named")
+if grep -qxF "$floor" <<< "$got" && [ "$(grep -c . <<< "$named")" -ge 11 ] && [ -z "$absent" ]; then pass "with keep-floor every suite it names is picked"; else fail "keep-floor is picked without: $absent"; fi
+if [ -z "$(sort <<< "$got" | uniq -d)" ]; then pass "and none twice"; else fail "picked twice: $(sort <<< "$got" | uniq -d)"; fi
+printf '%s\n' "$named" > "$fx/named"
+run=$(cd "$repo" && bash scripts/ci/run-shell-tests.sh --list --only-list "$fx/named" . 2> /dev/null | sed -n 's/^\[RUN \] //p')
+if [ "$(sort <<< "$run")" = "$(sort <<< "$named")" ]; then pass "and the runner runs each of them"; else fail "the runner leaves out: $(grep -vxF -f <(printf '%s\n' "$run") <<< "$named")"; fi
+
+limit=$(sed -n 's/.*PICK_WIDE=\([0-9]*\) PICK_BASE=.*pick-tests\.sh.*/\1/p' "$repo/.github/workflows/pr.yml")
+short=$(awk -F'\t' -v most="${limit:-0}" '$2 == "long" && $3 ~ /^[0-9]+$/ && $3 + 0 <= most + 0 { print $1 }' "$repo/scripts/ci/final-check-scans.txt")
+for changed in scripts/hooks/test-guard-unwrap-blanks.sh scripts/eval/routing/run.sh scripts/api-lane/claude-api.sh LICENSE; do
+    got=$(cd "$repo" && PICK_WIDE=$limit bash "$pick" "$changed" 2> /dev/null | cut -f1)
+    absent=$(grep -vxF -f <(printf '%s\n' "$got") <<< "$short")
+    if [ -n "$short" ] && [ -z "$absent" ]; then pass "a pull request that changes $changed starts every scan of the whole tree up to ${limit}s"; else fail "$changed (limit '$limit') does not start: $absent"; fi
+    if [ -z "$(sort <<< "$got" | uniq -d)" ]; then pass "and none twice"; else fail "picked twice: $(sort <<< "$got" | uniq -d)"; fi
+done
+for suite in scripts/docs/test-docs-dropped-terms.sh scripts/ci/test-billed-optin.sh; do
+    if grep -qxF "$suite" <<< "$short"; then pass "$suite, which turned main red unseen, is one of them"; else fail "$suite is not one of them"; fi
 done
 
 [ "$failures" -eq 0 ] || { echo "FAIL: $failures case(s) failed"; exit 1; }

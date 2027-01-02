@@ -25,11 +25,6 @@ run_status() {
         bash -c "source '$LIB'; scheduler_backend_status"
 }
 
-d="$(mktemp -d)"; shim "$d/bin" schtasks
-s="$(env -i HOME="$HOME" PATH="$d/bin:$BASE_PATH" OSTYPE=msys bash -c "source '$LIB'; scheduler_backend_os; scheduler_backend_status" | tr '\n' ' ')"
-if [ "$s" = "unknown missing " ]; then pass "OSTYPE=msys -> unknown, missing (schtasks ignored)"; else fail "msys -> $s"; fi
-rm -rf "$d"
-
 d="$(mktemp -d)"; shim "$d/bin" at
 s="$(run_status "$d/bin" SCHEDULER_BACKEND_OS=linux SCHEDULER_BACKEND_ATD_ACTIVE=1)"
 if [ "$s" = ok ]; then pass "linux at+atd-live -> ok"; else fail "linux ok -> $s"; fi

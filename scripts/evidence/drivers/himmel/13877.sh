@@ -43,14 +43,14 @@ export CR_LEDGER="$fx/.git/cr-critic-scores.jsonl" HIMMEL_REPO="$fx"
 printf '%s\n' "#!/usr/bin/env bash" "cat \"\$T3_FIXTURE_DIR/\$3.json\"" > "$T3_SEND_BIN"
 chmod +x "$T3_SEND_BIN"
 seat=claudeAgent_console-judge
-jq -n --arg p "$seat" --arg m claude-opus-5-5 \
+jq -n --arg p "$seat" --arg m claude-opus-5-6 \
     '{thread: {threadId: "judge", providerInstanceId: $p, model: $m, createdBy: "agent"}, error: null}' \
     > "${T3_FIXTURE_DIR}"/judge.json || fail "no made-up thread"
 bash "$repo/scripts/handover/set-impl-family.sh" --model gpt-6.2-sol --source t3:author --actor launcher --worktree "$fx" > "$tmp/family" 2>&1 \
     || fail "the author family was not recorded: $(cat "$tmp/family")"
 
 route() { node "$repo/scripts/lanes/route.mjs" ask --kind judge --phase first --delta-class "$1" --head "$head" --no-lanes --record | jq -er .route_id; }
-ask() { (cd "$fx" && node "$repo/scripts/lib/verify-judge-route.mjs" --api-preflight "$1" "$head" anthropic claude-opus-5-5 medium feat/work "q-$1" t3:judge 2>&1); }
+ask() { (cd "$fx" && node "$repo/scripts/lib/verify-judge-route.mjs" --api-preflight "$1" "$head" anthropic claude-opus-5-6 medium feat/work "q-$1" t3:judge 2>&1); }
 
 ordinary="$(route non-trust)" || fail "no ordinary route"
 protected="$(route trust)" || fail "no protected route"

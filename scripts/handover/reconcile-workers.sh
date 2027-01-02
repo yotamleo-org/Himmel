@@ -155,7 +155,7 @@ _worker_common_dir() {
     out=$(git -C "$repo" rev-parse --git-common-dir 2>/dev/null) || out=""
     [ -n "$out" ] || return 1
     case "$out" in
-        /*|[A-Za-z]:/*|[A-Za-z]:\\*) printf '%s\n' "$out" ;;
+        /*) printf '%s\n' "$out" ;;
         *) (cd "$repo" 2>/dev/null && cd "$out" 2>/dev/null && pwd -P) ;;
     esac
 }

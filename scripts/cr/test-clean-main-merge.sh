@@ -96,8 +96,9 @@ row "M17 info/attributes with a rule is refused" 1
 new; mrg main; g config merge.text.driver true
 row "M18 a configured merge driver is refused" 1
 
-new; g checkout -q main; printf '*.txt merge=union\n' > "$R/.gitattributes"; sed 's/^l2$/M2/' "$R/a.txt" > "$R/a.new" && mv "$R/a.new" "$R/a.txt"; ci "main sets a union rule" > /dev/null; land; g checkout -q pr; g checkout -q main -- .gitattributes; mrg main || mrg -m x main
-g add -A; g commit -qm x > /dev/null 2>&1 || :
+new; g checkout -q main; printf '*.txt merge=union\n' > "$R/.gitattributes"; sed 's/^l2$/M2/' "$R/a.txt" > "$R/a.new" && mv "$R/a.new" "$R/a.txt"; ci "main sets a union rule" > /dev/null; land; g checkout -q pr
+mkdir -p "$R/.git/info"; printf '*.txt merge=union\n' > "$R/.git/info/attributes"; mrg main; rm "$R/.git/info/attributes"
+say "M19 the setup ends in a merge of main" "$(g rev-list --parents -n 1 HEAD | wc -w | tr -d ' ') $(g rev-parse -q --verify MERGE_HEAD)" "3 "
 row "M19 a union rule in .gitattributes hides no conflict" 1
 
 new; g init -q "$R/sub" 2>/dev/null; git -C "$R/sub" -c user.email=t@invalid -c user.name=t commit -q --allow-empty -m s1

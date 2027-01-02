@@ -73,7 +73,7 @@ export HANDOVER_DIR="$HDIR"
 verdict() {
     local vf="$HDIR/$VSCOPE/verdicts/$1/ACME-7572-judge-$1.md" vmac
     mkdir -p "$HDIR/$VSCOPE/verdicts/$1"
-    printf '# VERDICT %s - judge\n\nwriter-session: native-fixture\n\n## Reason (scope asked)\n\nq\n\n## Verdict\n\n%s\n\npr: %s\nmodel: claude-opus-5-5\neffort: high\n\nreason\n\n## Evidence checked\n\ne\n' "$1" "$2" "$3" > "$vf"
+    printf '# VERDICT %s - judge\n\nwriter-session: native-fixture\n\n## Reason (scope asked)\n\nq\n\n## Verdict\n\n%s\n\npr: %s\nmodel: claude-opus-5-6\neffort: high\n\nreason\n\n## Evidence checked\n\ne\n' "$1" "$2" "$3" > "$vf"
     # shellcheck disable=SC2094  # the read finishes before the append below
     vmac="$(bash -c '. "$1"; go_verdict_mac "$2" "$3" "$4"' _ "$HERE/../lib/go-gate.sh" "$VSCOPE" "$1" "$(basename "$vf" .md)" < "$vf")" || return 1  # read-sink-ok: the test's own verdict fixture under its temp dir
     printf 'mac: %s\n' "$vmac" >> "$vf"
@@ -211,7 +211,7 @@ cat > "$tmp/bin/judge-call" <<'STUB'
 printf '%s\n' "$*" >> "$STUB_JUDGED"
 while [ "$#" -gt 0 ]; do case "$1" in --qid) q=$2 ;; --pr) p=$2 ;; --head) h=$2 ;; esac; shift 2; done
 d="$HANDOVER_DIR/$VSCOPE/verdicts/$q"; f="$d/api-judge.md"; mkdir -p "$d"
-printf '# VERDICT %s - judge\n\nwriter-session: native-fixture\n\n## Verdict\n\n**%s** for head `%s`.\n\npr: %s\nmodel: claude-opus-5-5\neffort: high\n\nreason\n' "$q" "$STUB_JUDGE" "$h" "$p" > "$f"
+printf '# VERDICT %s - judge\n\nwriter-session: native-fixture\n\n## Verdict\n\n**%s** for head `%s`.\n\npr: %s\nmodel: claude-opus-5-6\neffort: high\n\nreason\n' "$q" "$STUB_JUDGE" "$h" "$p" > "$f"
 printf 'mac: %s\n' "$(bash -c '. "$1"; go_verdict_mac "$2" "$3" api-judge' _ "$GO_GATE" "$VSCOPE" "$q" < "$f")" >> "$f"
 STUB
 chmod +x "$tmp/bin/judge-call"
@@ -271,7 +271,7 @@ mkdir -p "$tmp/gatebin"
 # shellcheck disable=SC2016  # the stub's own text, expanded when the stub runs
 printf '#!/bin/sh\nprintf "%%s\\n" "$*" >> "$STUB_GATE_ARGS"\nexit 1\n' > "$tmp/gatebin/gh"
 chmod +x "$tmp/gatebin/gh"
-sreset; rm -f "$tmp/gate-args"; export CR_PROFILE="" CRITICS_JSON="$HERE/critics.json" STUB_GATE_ARGS="$tmp/gate-args"
+sreset; rm -f "$tmp/gate-args"; export CR_PROFILE="" CRITICS_JSON="$HERE/../handover/critics.json" STUB_GATE_ARGS="$tmp/gate-args"
 PATH="$tmp/gatebin:$PATH" sweep
 export CR_PROFILE=none; unset CRITICS_JSON
 contains "5: the gate reads this PR through the stub" "$(cat "$tmp/gate-args" 2>&1)" "pr view $PR --json"
@@ -318,7 +318,7 @@ check    "5: a router failure leaves no claim held" "$(find "$(dirname "$LEDGER"
 
 sreset; export DEPENDABOT_ROUTE_MJS="$HERE/../lanes/route.mjs"
 HIMMEL_POLICY_FOLLOWS_HOME=1 HIMMEL_LANE_POLICY_PATH="$tmp/no-lane-policy.json" sweep
-contains "5: the real row gives the model and effort the site used before the row" "$(cat "$STUB_JUDGED")" "--model $(jq -r .alias.sonnet "$HERE/../lanes/routing-table.json") --max-budget-usd 0.50 --effort medium"
+contains "5: the real row gives the model and effort the site used before the row" "$(cat "$STUB_JUDGED")" "--model $(node "$HERE/../lib/supported-models.cjs" resolve --model sonnet) --max-budget-usd 0.50 --effort medium"
 check    "5: the ledger names the site's row" "$(jq -r 'select(.event=="ask") | "\(.rule) \(.asked.kind)"' "$HIMMEL_ROUTE_LEDGER")" "O1 dependabot-judge"
 export DEPENDABOT_ROUTE_MJS="$tmp/route-ok.mjs"
 
@@ -435,6 +435,7 @@ GATE
 dg_build() {
     rm -rf "$DGROOT"; mkdir -p "$DGA/scripts/handover/chief-kit"
     cp -R "$HERE/../lib" "$DGA/scripts/lib"; cp -R "$HERE" "$DGA/scripts/cr"
+    cp "$HERE/../handover/critics.json" "$DGA/scripts/handover/"
     : > "$DGA/scripts/handover/chief-kit/go.sh"
     dg_gate_stub "$DGA"
     git init -q "$DGA"; git -C "$DGA" remote add origin https://github.com/o/r.git
@@ -479,11 +480,11 @@ dgsweep
 check    "DG3 library unloadable on a harness anchor merges nothing" "$(merged)" ""
 contains "DG3 skip says the gate is unavailable" "$out" "interaction gate unavailable"
 check    "DG3 no gate log" "$(glchecks)" ""
-mv "$DGA/scripts/handover/chief-kit/go.sh" "$DGA/scripts/handover/chief-kit/go.sh.off"
+mv "$DGA/scripts/handover/chief-kit" "$DGA/scripts/handover/kit.off"
 dgreset; dgsweep
 check    "DG3 library unloadable on a non-harness anchor is handled as on base" "$(merged)" "pr merge $PR --squash --match-head-commit $SHA"
 check    "DG3 no receipt" "$(pvrecv)" "0"
-mv "$DGA/scripts/handover/chief-kit/go.sh.off" "$DGA/scripts/handover/chief-kit/go.sh"
+mv "$DGA/scripts/handover/kit.off" "$DGA/scripts/handover/chief-kit"
 mv "$DGA/scripts/lib/interaction-call.sh.off" "$DGA/scripts/lib/interaction-call.sh"
 
 dg_phase enforce; dgreset; export INTERACTION_CALL_TIMEOUT=2 IG_SLEEP=10; dgsweep; unset INTERACTION_CALL_TIMEOUT IG_SLEEP
@@ -583,11 +584,11 @@ for b in main release; do
     check    "DG12 unchanged base $b: a base read after the gate call is the last call before pr merge" \
         "$(before_merge | grep -c -- '--json baseRefName')/$(tail -n 1 "$STUB_BASELOG")" "1/after-call"
 done
-mv "$DGA/scripts/handover/chief-kit/go.sh" "$DGA/scripts/handover/chief-kit/go.sh.off"
+mv "$DGA/scripts/handover/chief-kit" "$DGA/scripts/handover/kit.off"
 dg_base enforce release main call
 check    "DG13 non-harness anchor: merges although the base changed" "$(merged)" "pr merge $PR --squash --match-head-commit $SHA"
 check    "DG13 non-harness anchor: no added base read" "$(grep -c . "$STUB_BASELOG")" "1"
-mv "$DGA/scripts/handover/chief-kit/go.sh.off" "$DGA/scripts/handover/chief-kit/go.sh"
+mv "$DGA/scripts/handover/kit.off" "$DGA/scripts/handover/chief-kit"
 dg_phase enforce; dgreset; rm -f "$STUB_CHECKED" "$STUB_BASELOG"
 export STUB_NWO=x/y STUB_BASE=release STUB_BASE_NOW=main STUB_BASE_FLIP=call
 STUB_PR_JSON="$(pr_json app/dependabot OPEN "$SHA" 1)"; dgsweep
@@ -602,6 +603,7 @@ dg7_build() {
     local f
     rm -rf "$DG7"; mkdir -p "$DG7_SEED/scripts/ci" "$DG7_SEED/scripts/hooks" "$DG7_SEED/scripts/handover/chief-kit" "$DG7_SEED/scripts/lint"
     cp -R "$HERE/../lib" "$DG7_SEED/scripts/lib"; cp -R "$HERE" "$DG7_SEED/scripts/cr"
+    cp "$HERE/../handover/critics.json" "$DG7_SEED/scripts/handover/"
     for f in ci/home-canary.sh ci/live-witness.sh ci/run-shell-tests.sh handover/suite-coverage.sh handover/chief-kit/current-base-interaction.sh; do
         mkdir -p "$DG7_SEED/scripts/$(dirname "$f")"; cp "$HERE/../$f" "$DG7_SEED/scripts/$f"
     done

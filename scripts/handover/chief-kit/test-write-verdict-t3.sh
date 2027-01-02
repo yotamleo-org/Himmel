@@ -138,9 +138,9 @@ has "1a. ...naming the subscription restriction" "$out" "Antigravity subscriptio
 check "1a. ...and nothing is written" "$(none_written w1agy)" none
 rm -f "$HIMMELCTL_CACHE_DIR/launch-logs/w1agy.log"
 
-mk_thread "judge-claude-1" claudeAgent claude-opus-5-5
-launch w1 bare claude-t3 judge "t3:judge-claude-1" claude-opus-5-5 "$R1" high --provider claudeAgent --head "$SHA_CODEX" --branch feat/codex-work --pr 101
-out="$(wv w1 GO "$SHA_CODEX" judge-claude-1 claudeAgent claude-opus-5-5 "$R1" --verify-route)"; rc=$?
+mk_thread "judge-claude-1" claudeAgent claude-opus-5-6
+launch w1 bare claude-t3 judge "t3:judge-claude-1" claude-opus-5-6 "$R1" high --provider claudeAgent --head "$SHA_CODEX" --branch feat/codex-work --pr 101
+out="$(wv w1 GO "$SHA_CODEX" judge-claude-1 claudeAgent claude-opus-5-6 "$R1" --verify-route)"; rc=$?
 check "1b. a verified T3 Claude GO is written (rc 0)" "$rc" 0 "$out"
 v1="$(written w1)"
 check "1. ...and the verdict file exists" "$([ -f "$v1" ] && echo "${v1##*/}" || echo "$v1")" judge.md
@@ -158,7 +158,7 @@ t3bind() {
 }
 for provider in claudeAgent anthropic; do
     (cd "$FX" && bash "$WRITE_VERDICT" "branch-$provider" GO "$SHA_CODEX" --branch feat/codex-work \
-        --evidence-file "$(jdir judge-claude-1)/ev-w1.md" --model claude-opus-5-5 --effort high \
+        --evidence-file "$(jdir judge-claude-1)/ev-w1.md" --model claude-opus-5-6 --effort high \
         --provider "$provider" --thread-id judge-claude-1 --route-id "$R1") >/dev/null || exit 1
 done
 out=$(t3bind branch-claudeAgent 2>&1); rc=$?

@@ -1,5 +1,6 @@
 import { lstatSync, readFileSync, realpathSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
+import { createRequire } from 'node:module';
 import { userInfo } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -186,7 +187,9 @@ export function resolveJudgeTier(provider, tier, registry) {
   const lanes = laneIds.map(id => reg.lanes.find(lane => lane.id === id)).filter(Boolean);
   const models = lanes.flatMap(lane => (lane.models ?? []).map(entry =>
     ({ entry, priority: judgePriority(reg, lane.provider, entry.id) })));
-  for (const { entry } of models.sort((a, b) => a.priority - b.priority)) {
+  const preferred = createRequire(import.meta.url)('./supported-models.cjs').preferredGptModel();
+  const last = ({ entry }) => (entry.id === preferred ? 0 : 1);
+  for (const { entry } of models.sort((a, b) => a.priority - b.priority || last(a) - last(b))) {
     const efforts = entry.judge_effort_classes ? Object.keys(entry.judge_effort_classes) : DEFAULT_EFFORT_ORDER;
     const effort = efforts.find(e => effectiveJudgeClass(provider, entry.id, e, reg) === targetClass);
     if (effort) return { model: entry.id, effort, modelClass: targetClass };
@@ -194,8 +197,8 @@ export function resolveJudgeTier(provider, tier, registry) {
   return null;
 }
 
-const isMain = process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1];
-if (isMain) {
+const isMain = () => { try { return realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url)); } catch { return false; } };
+if (isMain()) {
   const [cmd, provider, tier, effort] = process.argv.slice(2);
   if (cmd === 'class' && provider && tier && effort) {
     const registry = loadLanesRegistry();

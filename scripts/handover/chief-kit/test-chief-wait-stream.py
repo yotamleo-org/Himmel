@@ -282,6 +282,22 @@ class StreamFixture(unittest.TestCase):
                     'echo "TICK workers=0 livestate=0 prs=none tails=none acts=none workerset=0 board=ok tracker=ok denials=0 capacity=FULL"\n')
         return entered, gate
 
+    def hand_over_busy(self, env, entered, before=lambda: None):
+        clock, begun = self.root / 'clock', time.monotonic()
+
+        def set_clock(at):
+            tmp = self.root / 'clock.tmp'
+            tmp.write_text(str(at))
+            os.replace(tmp, clock)
+        set_clock(begun)
+        p, out = self.start(env=dict(env, CHIEF_WAIT_STREAM_TEST_CLOCK=str(clock)))
+        self.until(entered.exists, seconds=20)
+        before()
+        set_clock(max(time.monotonic(), begun + float(env['CHIEF_WAIT_STREAM_HARD_SEC']) + .1))
+        self.assertEqual(p.wait(timeout=30 * load_scale()), 0)
+        self.assertIn('child=busy', out.read_text())
+        return p, out
+
     def wake_rows(self):
         return [l for l in self.path('wakes').read_text().splitlines() if l.startswith('W\t')]
 
@@ -491,7 +507,7 @@ echo 'HANDLED close-wrapped'
         old = time.time() - 3 * 3600
         os.utime(worker, (old, old))
         self.fleet.write_text(json.dumps({'workers': [{'doc': str(worker), 'label': 'N1'}]}))
-        self.script('tick', 'echo "TICK workers=N1:FRESH livestate=0 prs=none tails=none acts=none workerset=0 board=ok tracker=ok denials=0 capacity=FULL busedge=MISSING:N1 wakerstate=N1:capped"\n')
+        self.script('tick', 'echo "TICK workers=N1:FRESH livestate=0 prs=none tails=none acts=none workerset=0 board=ok tracker=ok denials=0 capacity=FULL wakerstate=N1:capped"\n')
         act = self.script('act', 'n=$(cat "$TEST_ROOT/acts" 2>/dev/null || echo 0)\necho $((n + 1)) > "$TEST_ROOT/acts"\n'
                           'if [ -f "$TEST_ROOT/relaunch" ]; then rm -f "$TEST_ROOT/relaunch"; echo "SILENT-ACT N1 relaunched RESUME-N1"; exit 0; fi\n'
                           'if [ "$n" -eq 0 ]; then echo "SILENT-ACT N1 nudged"; else echo "SILENT-ACT N1 done"; fi\n')
@@ -523,11 +539,7 @@ echo 'HANDLED close-wrapped'
     def test_busy_handoff_adoption_preserves_identity_and_safe_clock(self):
         entered, gate = self.gated_tick()
         env = dict(self.env, CHIEF_WAIT_STREAM_SOFT_SEC='.3', CHIEF_WAIT_STREAM_HARD_SEC='1')
-        p, out = self.start(env=env)
-        self.assertEqual(p.wait(timeout=5 * load_scale()), 0)
-        self.assertIn('child=busy', out.read_text())
-        self.until(entered.exists)
-        self.until(lambda: self.state().get('child', '0') != '0')
+        self.hand_over_busy(env, entered)
         before = self.state()
         again, adopted = self.start()
         self.until(lambda: self.state().get('sup') == str(again.pid) and self.state().get('child', '0') != '0')
@@ -767,7 +779,7 @@ echo 'HANDLED close-wrapped'
                 self.path('next-tick').unlink(missing_ok=True)
                 p, out = self.start(('--since', '0'))
                 try:
-                    self.until(lambda: f' {kind} ' in out.read_text(), seconds=5)
+                    self.until(lambda kind=kind, out=out: f' {kind} ' in out.read_text(), seconds=5)
                     self.assertIn(detail, self.path('wake-' + str(self.state()['seq'])).read_text())
                     self.assertIsNone(p.poll())
                 finally:
@@ -838,7 +850,7 @@ echo 'HANDLED close-wrapped'
             set_clock(1794800000 + minute * 60)
             with self.inbox.open('a') as f:
                 f.write(f'busy consumer event {minute}\n')
-            self.until(lambda: f'WAKE#{minute + 1} telegram' in out.read_text())
+            self.until(lambda minute=minute: f'WAKE#{minute + 1} telegram' in out.read_text())
             self.assertIsNone(p.poll())
         self.assertNotIn('REARM', out.read_text())
         set_clock(1794800000 + 1440 + 60)
@@ -853,7 +865,7 @@ echo 'HANDLED close-wrapped'
         for n in range(3):
             with self.inbox.open('a') as f:
                 f.write(str(n) + '\n')
-            self.until(lambda: f'WAKE#{n + 1} ' in out.read_text())
+            self.until(lambda n=n: f'WAKE#{n + 1} ' in out.read_text())
         self.stop(p)
         env = dict(self.env, CHIEF_WAIT_STREAM_KEEP='2')
         again, replay = self.start(('--since', '0'), env=env)
@@ -877,7 +889,7 @@ echo 'HANDLED close-wrapped'
         advertised = []
         for _ in range(3):
             again, replay = self.start(('--since', '0'))
-            self.until(lambda: 'REPLAY seqs=1-1' in replay.read_text())
+            self.until(lambda replay=replay: 'REPLAY seqs=1-1' in replay.read_text())
             advertised.append(re.search(r'index=(\S+)', replay.read_text())[1])
             self.stop(again)
         self.assertEqual([Path(index).exists() for index in advertised], [False, True, True])
@@ -955,21 +967,20 @@ echo 'HANDLED close-wrapped'
         self.stop(p)
 
     def test_watchdog_bounds_unadopted_busy_child_and_replays_hang_once(self):
-        self.script('tick', 'sleep 4\n')
+        entered, gate = self.gated_tick()
         env = dict(self.env, CHIEF_WAIT_STREAM_SOFT_SEC='.2', CHIEF_WAIT_STREAM_HARD_SEC='.6',
                    CHIEF_WAIT_STREAM_ADOPT_SEC='0.001', CHIEF_WAIT_STREAM_REAP_MAX_SEC='1')
-        p, out = self.start(env=env)
-        self.assertEqual(p.wait(timeout=4), 0)
-        self.assertIn('child=busy', out.read_text())
-        child = self.state()['child']
-        for fd in Path(f'/proc/{child}/fd').glob('*'):
-            try:
-                self.assertNotEqual(os.readlink(fd), str(self.path('stream.lock')))
-            except FileNotFoundError:
-                pass
-        self.until(lambda: self.path('stream.hung').exists(), seconds=4)
+
+        def child_holds_no_lock():
+            for fd in Path(f"/proc/{self.state()['child']}/fd").glob('*'):
+                try:
+                    self.assertNotEqual(os.readlink(fd), str(self.path('stream.lock')))
+                except FileNotFoundError:
+                    pass
+        self.hand_over_busy(env, entered, before=child_holds_no_lock)
+        self.until(lambda: self.path('stream.hung').exists(), seconds=20)
         again, replay = self.start()
-        self.assertEqual(again.wait(timeout=4), 1)
+        self.assertEqual(again.wait(timeout=30 * load_scale()), 1)
         self.assertIn('waiter-error kind=hung', replay.read_text())
         self.assertFalse(self.path('stream.hung').exists())
         self.script('tick', 'exit 1\n')
@@ -1027,9 +1038,7 @@ echo 'HANDLED close-wrapped'
         entered, gate = self.gated_tick()
         env = dict(self.env, CHIEF_WAIT_STREAM_SOFT_SEC='.3', CHIEF_WAIT_STREAM_HARD_SEC='1',
                    CHIEF_WAIT_STREAM_ADOPT_SEC='120', CHIEF_WAIT_STREAM_REAP_MAX_SEC='240')
-        p, out = self.start(env=env)
-        self.until(entered.exists, seconds=20)
-        self.assertEqual(p.wait(timeout=30), 0)
+        p, out = self.hand_over_busy(env, entered)
         self.assertIn('REARM since=0 wakes=0 child=busy', out.read_text())
         child = self.state()['child']
         self.path('stop').touch()
@@ -1057,10 +1066,7 @@ echo 'HANDLED close-wrapped'
         entered, gate = self.gated_tick()
         env = dict(self.env, CHIEF_WAIT_STREAM_SOFT_SEC='.3', CHIEF_WAIT_STREAM_HARD_SEC='1',
                    CHIEF_WAIT_STREAM_ADOPT_SEC='120', CHIEF_WAIT_STREAM_REAP_MAX_SEC='240')
-        first, out = self.start(env=env)
-        self.until(entered.exists, seconds=20)
-        self.assertEqual(first.wait(timeout=30), 0)
-        self.assertIn('child=busy', out.read_text())
+        self.hand_over_busy(env, entered)
         child = self.state()['child']
         again, answer = self.driven('adopted', TICK_GATE=str(gate), CHIEF_WAIT_STREAM_ADOPT_SEC='120',
                                     CHIEF_WAIT_STREAM_REAP_MAX_SEC='240')
@@ -1077,10 +1083,7 @@ echo 'HANDLED close-wrapped'
         entered, gate = self.gated_tick()
         env = self.unsampleable_sleep_env(CHIEF_WAIT_STREAM_SOFT_SEC='.3', CHIEF_WAIT_STREAM_HARD_SEC='1',
                                           CHIEF_WAIT_STREAM_ADOPT_SEC='.5', CHIEF_WAIT_STREAM_REAP_MAX_SEC='120')
-        p, out = self.start(env=env)
-        self.until(entered.exists, seconds=20)
-        self.assertEqual(p.wait(timeout=30), 0)
-        self.assertIn('child=busy', out.read_text())
+        self.hand_over_busy(env, entered)
         child = self.state()['child']
         self.until(lambda: time.time() > float(self.state()['handoff']) + 2, seconds=20)
         self.assertFalse(self.gone(child), 'the busy child was ended inside its step')
@@ -1096,9 +1099,7 @@ echo 'HANDLED close-wrapped'
         entered, gate = self.gated_tick()
         env = self.unsampleable_sleep_env(CHIEF_WAIT_STREAM_SOFT_SEC='.3', CHIEF_WAIT_STREAM_HARD_SEC='1',
                                           CHIEF_WAIT_STREAM_ADOPT_SEC='.5', CHIEF_WAIT_STREAM_REAP_MAX_SEC='120')
-        p, out = self.start(env=env)
-        self.until(entered.exists, seconds=20)
-        self.assertEqual(p.wait(timeout=30), 0)
+        self.hand_over_busy(env, entered)
         child, dog = self.state()['child'], int(self.state()['dog'])
         self.until(lambda: self.path('reap').exists(), seconds=20)
         self.assertFalse(self.path('stop').exists())

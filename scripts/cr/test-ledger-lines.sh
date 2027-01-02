@@ -13,6 +13,7 @@ export HOME="$W/home" HIMMEL_POLICY_FOLLOWS_HOME=1 HIMMEL_TMP_ROOT="$W"
 mkdir -p "$HOME/.config/himmel" "$W/new" "$W/repo" || exit 2
 printf '%064d\n' 7 > "$HOME/.config/himmel/go-hmac.key"
 cp -R "$HERE" "$W/new/cr" && cp -R "$HERE/../lib" "$W/new/lib" || exit 2
+mkdir "$W/new/handover" && cp "$HERE/../handover/known-findings.sh" "$HERE/../handover/known-findings.json" "$HERE/../handover/critic-pair.cjs" "$W/new/handover/" || exit 2
 cp -R "$W/new" "$W/old" && rm -f "$W/old/cr/ledger-lines.js" || exit 2
 git -C "$W/repo" init -q -b main || exit 2
 for n in one two three; do
@@ -201,7 +202,7 @@ mode_of() {
         FM_RECORD="$W/absent" LINES="$W/$1/cr/ledger-lines.js" node -e "$(prog "$1" 'FM_RECORD=')" 2>&1
 }
 slot_of() {
-    FM_LIB="$W/$1/lib/model-family.cjs" FM_REG="$W/reg.json" FM_SLOT="$slot" FM_LEDGER="$2" FM_PAIR="$W/$1/cr/critic-pair.cjs" FM_ANCHOR="$HERE/../.." CRITICS_BASE_JSON="$W/reg.json" \
+    FM_LIB="$W/$1/lib/model-family.cjs" FM_REG="$W/reg.json" FM_SLOT="$slot" FM_LEDGER="$2" FM_PAIR="$W/$1/handover/critic-pair.cjs" FM_ANCHOR="$HERE/../.." CRITICS_BASE_JSON="$W/reg.json" \
         FM_BRANCH=feat/x FM_FAMILIES=anthropic LINES="$W/$1/cr/ledger-lines.js" node -e "$(prog "$1" 'FM_PAIR="$_PAIR_PY" FM_ANCHOR=')" 2>&1
 }
 [ -n "$(prog new 'FM_RECORD=')" ] && [ -n "$(prog new 'FM_PAIR="$_PAIR_PY" FM_ANCHOR=')" ] || { echo "FAIL: cannot extract the critic-panel programs"; exit 2; }
@@ -224,7 +225,7 @@ bounded "critic-panel slot order" slot_of new "$W/family.jsonl"
 } > "$W/pre-tail"
 cat "$W/ledger.jsonl" "$W/pre-tail" > "$W/pre.jsonl"
 preflight() {
-    CR_LEDGER="$2" bash "$W/$1/cr/known-findings.sh" --diff "$H2..$H3" --area --branch feat/x --head "$H3" 2>&1 | sed -E 's/\([0-9.]+s\)//'
+    CR_LEDGER="$2" bash "$W/$1/handover/known-findings.sh" --diff "$H2..$H3" --area --branch feat/x --head "$H3" 2>&1 | sed -E 's/\([0-9.]+s\)//'
 }
 same "known-findings preflight" "$(preflight old "$W/pre.jsonl")" "$(preflight new "$W/pre.jsonl")"
 same "known-findings preflight on a missing record" "$(preflight old "$W/missing/x")" "$(preflight new "$W/missing/x")"

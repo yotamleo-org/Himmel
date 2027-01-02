@@ -46,14 +46,11 @@ describe('writeJiraBreadcrumb (integration)', () => {
   const tmps: string[] = [];
   const origCwd = process.cwd();
   const origHome = process.env.HOME;
-  const origUserprofile = process.env.USERPROFILE;
 
   afterEach(() => {
     process.chdir(origCwd);
     if (origHome === undefined) delete process.env.HOME;
     else process.env.HOME = origHome;
-    if (origUserprofile === undefined) delete process.env.USERPROFILE;
-    else process.env.USERPROFILE = origUserprofile;
     for (const d of tmps.splice(0)) rmSync(d, { recursive: true, force: true });
   });
 
@@ -62,7 +59,6 @@ describe('writeJiraBreadcrumb (integration)', () => {
     const repo = mkdtempSync(join(tmpdir(), 'bc-repo-'));
     tmps.push(home, repo);
     process.env.HOME = home;
-    process.env.USERPROFILE = home;
 
     const git = (...args: string[]) =>
       execFileSync('git', args, { cwd: repo, stdio: 'pipe' });
@@ -82,7 +78,6 @@ describe('writeJiraBreadcrumb (integration)', () => {
     const home = mkdtempSync(join(tmpdir(), 'bc-home-'));
     tmps.push(home);
     process.env.HOME = home;
-    process.env.USERPROFILE = home;
     expect(() => writeJiraBreadcrumb('')).not.toThrow();
   });
 
@@ -94,7 +89,6 @@ describe('writeJiraBreadcrumb (integration)', () => {
     const env: NodeJS.ProcessEnv = {
       ...process.env,
       HOME: home,
-      USERPROFILE: home,
       BC_MOD: pathToFileURL(mod).href,
       BC_TICKET: ticket,
     };
@@ -102,7 +96,7 @@ describe('writeJiraBreadcrumb (integration)', () => {
     delete env.GIT_WORK_TREE;
     delete env.GIT_COMMON_DIR;
     delete env.GIT_INDEX_FILE;
-    if (process.platform !== 'win32') env.GIT_CEILING_DIRECTORIES = realpathSync(dirname(cwd));
+    env.GIT_CEILING_DIRECTORIES = realpathSync(dirname(cwd));
     return spawnSync(
       process.execPath,
       ['-e', 'import(process.env.BC_MOD).then((m) => m.writeJiraBreadcrumb(process.env.BC_TICKET)).catch((e) => { console.error(e); process.exit(1); })'],

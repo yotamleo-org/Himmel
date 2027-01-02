@@ -47,7 +47,7 @@ const { startServer } = await load("config-ui/server.ts"), { breakdown } = await
 (globalThis as any).document = { createElement: (tag: string) => new El(tag) };
 const root = join(dir, "root"), token = "e".repeat(64), { PATH } = process["env"];
 mkdirSync(root);
-const none = join(dir, "none"), s = startServer({ onIdle: () => {}, port: 0, token, env: { PATH, NODE_ENV: "test", HANDOVER_DIR: root, CONFIG_UI_IDLE_MS: "60000", HIMMEL_CONFIG_DIR: join(dir, "conf"), HIMMEL_JIRA_MIRROR: none, HIMMEL_REPO: none, T3CODE_HOME: none, GH_REPO: "o/n", ...seeded.env } });
+const none = join(dir, "none"), s = startServer({ onIdle: () => {}, port: 0, token, env: { PATH, NODE_ENV: "test", HANDOVER_DIR: root, CONFIG_UI_IDLE_MS: "60000", HIMMEL_STATUS_OPERATOR_VIEW: "on", HIMMEL_CONFIG_DIR: join(dir, "conf"), HIMMEL_JIRA_MIRROR: none, HIMMEL_REPO: none, T3CODE_HOME: none, GH_REPO: "o/n", ...seeded.env } });
 try {
   const get = async (query: string) => (await fetch(`http://127.0.0.1:${s.port}/api/status${query}`, { headers: { "X-Himmel-Token": token } })).json() as Promise<any>;
   const model = { ...(await get("")), closed: (await get("?part=closed")).tickets, more: { "PROJ-7": await get("?part=ticket&t=PROJ-7") } };

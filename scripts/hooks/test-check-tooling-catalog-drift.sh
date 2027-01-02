@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Promise: the pre-commit gate rejects stale staged docs even with an unstaged repair, and skips unrelated generators.
-# selector: names check-tooling-catalog-drift.sh gen-profiles-catalog.sh gen-team-page.sh gen-cadence-table.sh check-dev-graph.sh
+# selector: names check-tooling-catalog-drift.sh gen-profiles-catalog.sh gen-team-page.sh gen-cadence-table.sh
 # selector: tree-scan
 set -Euo pipefail
 trap 'exit 1' ERR
@@ -74,25 +74,6 @@ git add unrelated
 bash "$hook"
 echo 'ok - unrelated staged file skips stale working tree'
 
-mkdir -p docs/guide/dev-graph
-graph=docs/guide/dev-graph/graph.json
-cat > "$graph" <<'JSON'
-{"version":1,"lanes":[{"id":"one"}],"nodes":[
-  {"id":"start","lane":"one","pos":{"wide":{},"narrow":{}},
-   "sources":[{"file":"source.sh","anchor":"original"}]}
-],"edges":[],"walkthroughs":[],"coverage":{}}
-JSON
-echo '# selector: names source.sh' > scripts/docs/test-dev-graph.sh
-echo original > source.sh
-git add "$graph" source.sh scripts/docs/test-dev-graph.sh
-bash "$hook"
-git -c user.email=test@example.com -c user.name=test commit -qm graph
-echo moved > source.sh
-git add source.sh
-reject 'bash scripts/docs/check-dev-graph.sh'
-grep -Fq 'source.sh: anchor occurs 0 times' <<< "$out"
-
-git reset -q -- source.sh
 mkdir -p scripts/example/nested
 touch scripts/example/nested/last
 echo 'See scripts/example' > docs/tooling-catalog.md

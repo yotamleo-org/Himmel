@@ -101,7 +101,6 @@ test("settingsCommand spells exactly the argv the server runs, for every action 
     ["profile.set", "lean", undefined], ["profile.set", "full", undefined],
     ["config.lanes", "codex", "on"], ["config.lanes", "codex", "off"],
     ["config.initiative", "prcheck", "on"], ["config.initiative", "prcheck", "off"],
-    ["config.commitRules", "tracker", "jira"], ["config.commitRules", "ticket-id-required", "off"],
     ["config.tracker", "team-mode", "on"], ["config.tracker", "team-mode", "off"],
     ["config.paths", "handover-root", "/srv/state/handovers"], ["config.paths", "luna-vault", "/srv/My Vault"],
     ...["pipeline", "qmd", "doctor"].flatMap((t) => [["cadence.arm", t, undefined], ["cadence.disarm", t, undefined]] as [string, string, undefined][]),
@@ -124,7 +123,7 @@ test("settingsEffect has plain words for every action in the table", () => {
 });
 
 test("the rail names the page Configure and keeps its #/config route", () => {
-  const l = navLinks({ here: "console", token: "a".repeat(64), current: "config" }).find((x) => x.id === "config")!;
+  const l = navLinks({ here: "console", current: "config" }).find((x) => x.id === "config")!;
   expect(l).toMatchObject({ label: "Configure", href: "#/config", current: true });
 });
 
@@ -146,9 +145,9 @@ const cfg = (tile: string | null, over: Record<string, unknown> = {}): string =>
 };
 const panel = (html: string) => html.slice(html.indexOf('<div class="cpanel"'));
 
-test("Configure draws five group tiles in order, and only the picked one is open", () => {
+test("Configure draws six group tiles in order, and only the picked one is open", () => {
   const html = cfg("review");
-  expect([...html.matchAll(/data-act="tile" data-tile="([a-z]+)"/g)].map((m) => m[1])).toEqual(["secrets", "review", "tracker", "scope", "remote"]);
+  expect([...html.matchAll(/data-act="tile" data-tile="([a-z]+)"/g)].map((m) => m[1])).toEqual(["project", "secrets", "review", "tracker", "scope", "remote"]);
   expect(html.match(/aria-expanded="true"/g)).toHaveLength(1);
   expect(html).toMatch(/data-tile="review"[^>]*aria-expanded="true"|aria-expanded="true"[^>]*data-tile="review"/);
   expect(cfg(null)).not.toContain('class="cpanel"');
@@ -182,6 +181,15 @@ test("the Jira rows read Site, Email, API token, Project key whatever order the 
   expect([...p.matchAll(/data-setup-form data-name="([A-Z_]+)"/g)].map((m) => m[1])).toEqual(["JIRA_BASE_URL", "JIRA_EMAIL", "JIRA_API_TOKEN", "JIRA_PROJECT_KEY"]);
 });
 
+test("a secret that is not set is plain grey, also the one its own feature needs; one the chosen tracker needs, or that is no real value, is yellow", () => {
+  const [first] = setupData.secrets, tone = (s: object) => /class="st (\w+)"/.exec(panel(cfg("secrets", { setup: { ...setupData, secrets: [{ ...first, name: "TELEGRAM_BOT_TOKEN", ...s }] } })))?.[1];
+  expect(tone({ status: "not-set", required: "optional" })).toBe("off");
+  expect(tone({ status: "not-set", required: "required" })).toBe("off");
+  expect(tone({ name: "JIRA_API_TOKEN", status: "not-set", required: "optional" })).toBe("warn");
+  expect(tone({ status: "placeholder", required: "optional" })).toBe("warn");
+  expect(tone({ status: "set", required: "optional" })).toBe("ok");
+});
+
 test("a secret row keeps save and remove in one actions box so every input ends on the same edge", () => {
   const stored = { ...setupData, secrets: setupData.secrets.map((s) => (s.name === "TELEGRAM_BOT_TOKEN" ? { ...s, status: "set" } : s)) };
   const forms = [...panel(cfg("secrets", { setup: stored })).matchAll(/<form class="sform" data-setup-form[\s\S]*?<\/form>/g)].map((m) => m[0]);
@@ -190,11 +198,11 @@ test("a secret row keeps save and remove in one actions box so every input ends 
   expect(forms.filter((f) => f.includes("remove")).length).toBe(1);
 });
 
-test("the Secrets tile says Telegram is not set and whether a login exists; the Review tile names who must pass", () => {
+test("the Secrets tile says in plain grey that Telegram is not connected, and whether a login exists; the Review tile names who must pass", () => {
   const html = cfg(null);
-  expect(html).toContain("Telegram not set");
+  expect(html).toContain('<span class="m">Telegram not connected</span>');
   expect(html).toContain("0 of 7 set · login set");
-  expect(cfg(null, { setup: { ...setupData, secrets: setupData.secrets.map((s) => (s.name === "TELEGRAM_BOT_TOKEN" ? { ...s, status: "set" } : s)) } })).not.toContain("Telegram not set");
+  expect(cfg(null, { setup: { ...setupData, secrets: setupData.secrets.map((s) => (s.name === "TELEGRAM_BOT_TOKEN" ? { ...s, status: "set" } : s)) } })).not.toContain("Telegram not connected");
   expect(html).toContain("Claude must pass");
 });
 
@@ -231,17 +239,14 @@ test("the Review tile says matches our pick only while no reviewer is switched o
   expect(cfg(null, { state: gate(["coderabbit"]) })).not.toContain("matches our pick");
 });
 
-test("the Tracker tile has the tracker choice and commit rules in two columns, under one dry-run box, and points to the Secrets tab for the Jira values", () => {
-  const p = panel(cfg("tracker", { state: { ...cfgState, plans: { "setup|tracker": { stage: "plan", command: "c1", output: "o1", effect: "e", typed: "", consent: { kind: "plain" } }, "setup|ticket-id-required": { stage: "plan", command: "c2", output: "o2", effect: "e", typed: "", consent: { kind: "plain" } } } } }));
+test("the Tracker tile points to Project settings for the ticket system and to the Secrets tab for the Jira values", () => {
+  const p = panel(cfg("tracker", { state: { ...cfgState, plans: { "setup|team-mode": { stage: "plan", command: "c1", output: "o1", effect: "e", typed: "", consent: { kind: "plain" } } } } }));
   expect(p).not.toContain("data-setup-form");
   expect(p).toContain('href="#/config?tile=secrets"');
-  expect(p).toContain('data-action="config.commitRules" data-target="tracker"');
-  expect(p).toContain('data-action="config.commitRules" data-target="ticket-id-required"');
+  expect(p).toContain('href="#/config?tile=project"');
   expect(p.match(/class="col"/g)).toHaveLength(2);
   expect(p.match(/class="dryrun"/g)).toHaveLength(1);
-  expect(p.indexOf('class="dryrun"')).toBeGreaterThan(p.lastIndexOf('class="col"'));
   expect(p).toContain("c1");
-  expect(p).toContain("c2");
 });
 
 test("the Secrets tile hides the JIRA rows when the tracker is Local or None", () => {

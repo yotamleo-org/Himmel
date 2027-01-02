@@ -735,7 +735,6 @@ class RunOneDryRunTest(Tmp):
             self.assertEqual(json.load(f)["violations"], [])
 
 
-@unittest.skipIf(sys.platform == "win32", "the stub model is a shell script")
 class BilledOptionTest(Tmp):
     """--billed on one command line opens the billed gate; without it or the variable no model is started."""
 

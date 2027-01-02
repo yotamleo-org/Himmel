@@ -27,8 +27,8 @@ settings="$work/settings.json"
 before=$(cat "$cache/state.json")
 
 run_ctl() {
-  CLAUDE_USER_SETTINGS="$(winpath "$settings")" HIMMELCTL_CACHE_DIR="$(winpath "$cache")" \
-    HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cache")-luna-config.json" HIMMELCTL_INTERACTIVE=0 \
+  CLAUDE_USER_SETTINGS="$settings" HIMMELCTL_CACHE_DIR="$cache" \
+    HIMMEL_LUNA_CONFIG_PATH="$cache-luna-config.json" HIMMELCTL_INTERACTIVE=0 \
     "$node_bin" "$wizard" "$@" </dev/null 2>&1
 }
 
@@ -53,7 +53,7 @@ notes=$(printf '%s\n' "$out" | grep -c 'retired item guardrail-block-global' || 
 [ "$(cat "$cache/state.json")" = "$before" ] || fail "case c: ensure --dry-run must leave state.json byte-identical"
 echo "ok: case c — ensure --dry-run prints one migration note, writes nothing"
 
-res=$(HIMMELCTL_CACHE_DIR="$(winpath "$cache")" "$node_bin" -e '
+res=$(HIMMELCTL_CACHE_DIR="$cache" "$node_bin" -e '
 const s = require(process.argv[1]);
 const st = s.load();
 const first = s.dropRetiredItems(st);

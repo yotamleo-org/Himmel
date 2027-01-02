@@ -322,11 +322,11 @@ cat > "$RACE_BIN/git" <<'SHIM'
 #!/usr/bin/env bash
 race_br="feat/${RACE_WT##*/wt-}"
 case "$RACE:$*" in
-    commit:*"worktree remove"*"$RACE_WT")
+    commit:*"worktree move $RACE_WT "*)
         echo late > "$RACE_WT/late.txt"
         "$REAL_GIT" -C "$RACE_WT" add late.txt && "$REAL_GIT" -C "$RACE_WT" commit -q -m late ;;
     swap:*"worktree unlock $RACE_WT"|swap:"-C $RACE_WT rev-parse --absolute-git-dir") relock ;;
-    relock:*"worktree remove"*"$RACE_WT") relock ;;
+    relock:*"worktree move $RACE_WT "*) relock ;;
     checkout*:*"update-ref"*" -d refs/heads/$race_br "*) "$REAL_GIT" -C "$REPO" worktree add -q "$RACE_WT-other" "$race_br" ;;
     checkout-stuck:*"update-ref refs/heads/$race_br "*) exit 1 ;;
 esac

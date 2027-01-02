@@ -2,6 +2,7 @@
 # usage: cgroup-run.sh --kind suite -- <command...> | --armed
 # Runs a suite in a transient scope under himmel-batch.slice on an armed host; on any other host it execs the command untouched.
 set -uo pipefail
+if type -P jq >/dev/null 2>&1; then jq() { HOME=/dev/null command jq "$@"; }; fi
 
 CR_SELF="${BASH_SOURCE[0]}"
 case "$CR_SELF" in /*) ;; *) CR_SELF="$PWD/$CR_SELF" ;; esac

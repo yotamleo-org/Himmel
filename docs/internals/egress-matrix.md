@@ -198,11 +198,7 @@ cell, so a mis-declared marker cannot also dodge the audit trail. The marker is
 consulted **only when a luna root is configured** (`LUNA_VAULT` /
 `LUNA_VAULT_PATH` non-empty): the real-root-beats-marker guarantee depends on
 the fence seeing the real roots, so with no luna root the marker is inert and
-staged copies stay unclassifiable → deny. `graphify-fence.sh` also normalizes
-MSYS-form paths (`/c/…` → `c:/…`) for its **lexical** root comparisons (the
-filesystem marker walks use the original path form) so Windows Git-Bash
-candidates and the Bash tool's always-MSYS `$PWD` match the drive-lettered
-corpus roots.
+staged copies stay unclassifiable → deny.
 
 ### `.graphify-backend` file-declared backend
 
@@ -377,7 +373,7 @@ or `false` denies all 15 cells):
 | `scripts/guardrails/graphify-fence.sh` | maps graphify `--backend` → provider, target path → corpus, purpose = `extraction`; verdict via `scripts/guardrails/egress-matrix-eval.mjs` (the reference semantics as a CLI); wired as the narrow `block-graphify-egress` PreToolUse hook |
 | `phi-egress-guard.ts` (renamed from `glm-guard.ts`) | same `salus`/denylist row |
 | `marketplace/plugins/himmel-ops/hooks/block-agent-native-egress.sh` | the `salus` × `builder-io` row (hard deny): refuses an `mcp__*agent-native*` call (the hosted Builder.io MCP that `builder-visual@himmel` registers) when the session cwd, its git toplevel or remotes, a `.salus` marker or a phi-roots/egress-denylist root marks salus, or the tool payload names salus. Plugin-shipped so it also fires in a salus session; it does not read the matrix at runtime, and `test-egress-matrix.mjs` pins the row |
-| `marketplace/plugins/himmel-ops/hooks/phi-read-mark.sh` (plugin lane; `scripts/hooks/phi-read-mark.sh` is the byte-identical Codex-lane copy) | The `chief-tell` lane is retired. A PostToolUse and PostToolUseFailure hook writes `~/.himmel/phi-taint/<session_id>` when a Read, NotebookRead, Grep or Glob path, or a path word in a Bash or Monitor command (absolute, or one that names an entry, folder or wildcard match under the command's folder or `~/` or has a slash and a first folder that stands there, and, when a word is `rm`, `mv`, `unlink`, `shred` or `-delete`, the command's folder itself and what each shorter folder part of a wildcard word names, while that part still holds a wildcard; the text split both as a shell reads quotes and backslashes and on every quote and punctuation character, as given and with backslash-newlines removed; a command holding `$'...'` or `$"..."` marks outright), has a `.salus` or `.salus-profile` marker at or above it (raw or canonical) or `_guard_phi_decision` calls it listed or unreadable. The Read-family path is exact; the Bash and Monitor path is a command-text match, so a full path with a wildcard in it, a path built at run time (a variable, a `cd` then a relative name when the folder the hook is given is not the one the name belongs to) and a command that names no path still escape it. It narrows the residual of the transcript scan and is not a boundary. Fail direction is toward the mark: a missing lib beside the hook, or more than 256 paths, marks. The plugin carries a comment-stripped copy of `scripts/guardrails/phi-egress-lib.sh` beside the hook, and `test-plugin-hook-bash-wiring.sh` pins the two to the same `declare -f` output; a human clears a mark by deleting the file |
+| `marketplace/plugins/himmel-ops/hooks/phi-read-mark.sh` (plugin lane; `scripts/hooks/phi-read-mark.sh` is the byte-identical Codex-lane copy) | The `chief-tell` lane is retired. A PostToolUse and PostToolUseFailure hook writes `~/.himmel/phi-taint/<session_id>` when a Read, NotebookRead, Grep or Glob path, or a path word in a Bash or Monitor command (absolute, or one that names an entry, folder or wildcard match under the command's folder or `~/` or has a slash and a first folder that stands there, and, when a word is `rm`, `mv`, `unlink`, `shred` or `-delete`, the command's folder itself and what each shorter folder part of a wildcard word names, while that part still holds a wildcard; the text split both as a shell reads quotes and backslashes and on every quote and punctuation character, as given and with backslash-newlines removed; a command holding `$'...'` or `$"..."` marks outright), has a `.salus` or `.salus-profile` marker at or above it (raw or canonical) or is under or above a listed root, or a list is unreadable. The Read-family path is exact; the Bash and Monitor path is a command-text match, so a full path with a wildcard in it, a path built at run time (a variable, a `cd` then a relative name when the folder the hook is given is not the one the name belongs to) and a command that names no path still escape it. It narrows the residual of the transcript scan and is not a boundary. Fail direction is toward the mark: a missing lib beside the hook, or more than 256 paths, marks. The plugin carries a comment-stripped copy of `scripts/guardrails/phi-egress-lib.sh` beside the hook, and `test-plugin-hook-bash-wiring.sh` pins the two to the same `declare -f` output; a human clears a mark by deleting the file |
 | embedding/rerank pilot client | the `alibaba` × `embedding`/`rerank`/`vision-embedding` cells — all now explicit `deny` (Alibaba de-listed; the pilot is not being pursued) |
 | `scripts/eval/worker-digest/failure_router.py` | the `worker-failure-metadata` × `jira` × `ticketing` row (conditional): the router files and comments only a summary and body its own closed-alphabet check (`check-body`) passes, through the Jira CLI by absolute path, and logs one decision line per send. It does not read the matrix at runtime; `test-egress-matrix.mjs` 5d pins the conditional row |
 | `scripts/eval/worker-digest/slow_tests.py` | the `slow-test-metadata` × `jira` × `ticketing` row (conditional): the collector reads slow-test records from this repository's CI artifacts as untrusted input and files or comments one ticket per slow test file. It sends only fixed text, a test file name that exactly one test file on `origin/main` carries, times, caps and a run count, through the Jira CLI by absolute path. It does not read the matrix at runtime |
@@ -417,18 +413,8 @@ For a change that a registered model covers, `scripts/cr/pr-check-offbox.sh` als
   the GLM lane are de-listed** for vault/handover egress (explicit `deny`), and stay
   `allow` on `himmel-code` only; no bulk pipelines over handover-state for any
   provider outside the six T3 harnesses above.
-- `jina` (EU, Berlin; Elastic-owned) is allowed for `embedding` and `rerank`
-  only, on `luna-personal`, `luna-clippings` and `himmel-code`, via explicit
-  rows (operator ruling; Jina legal 10.4: no training
-  on customer request data), and, since the qmd per-collection egress enforcement, on every other qmd corpus
-  except salus: `operator-repos` (ggs-local, ggs-bridge, agent-command-chain,
-  station-ops, nvidia-steam-shader-cache), `jira-mirror`, `roadmap-plan` and
-  `skill-index`. Every other purpose and corpus stays
-  denied (default-deny, plus an explicit `himmel-code × jina × *` deny ahead
-  of the himmel-code wildcard allow), and `salus × jina` is refused by the hard salus wildcard (the
-  test pins that it resolves through that row). This only permits: the live qmd
-  use stays off until the fork backend is installed. `jina` is distinct from
-  `jina-reader` (US, keyless URL scrape).
+- `jina` is refused for every corpus and purpose by one row; nothing of Himmel uses it. The row
+  stands before the `himmel-code` wildcard allow, which would open public code to it.
 - `openrouter` (US) is the remote qmd embedder and reranker (operator
   ruling 2026-10-15, blind A/B winner `qwen3-embedding-8b`
   plus `cohere/rerank-4-fast`): `embedding` and `rerank` only, via explicit
@@ -475,7 +461,7 @@ For a change that a registered model covers, `scripts/cr/pr-check-offbox.sh` als
   every corpus and `salus` on its hard row stay denied for it, and the service
   accepts a literal row only. `himmel-code × <provider> × *` is an explicit
   deny placed right after that provider's `luna-mcp-read` allow and ahead of the
-  `himmel-code × * × *` wildcard allow, the same shape as the `jina` rows, so the
+  `himmel-code × * × *` wildcard allow, so the
   wildcard cannot open `inference`, `extraction` or any other purpose for them.
   A later `himmel-code × <provider> × pa-*` allow row goes ahead of these two
   provider-wide denies or it is shadowed. Every other corpus stays default-deny
@@ -534,7 +520,7 @@ For a change that a registered model covers, `scripts/cr/pr-check-offbox.sh` als
   means `qmd collection remove salus` and a zero count from
   `SELECT count(*) FROM documents WHERE collection='salus' AND active=1` before
   any model change. A new qmd collection must be added to the map, and to the
-  matrix if it needs a corpus, before it can join a Jina index.
+  matrix if it needs a corpus, before it can join a remote index.
 - Run: `node scripts/guardrails/test-egress-matrix.mjs`.
 
 ## Changing the matrix

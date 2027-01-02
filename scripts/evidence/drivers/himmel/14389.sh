@@ -53,7 +53,7 @@ printf '%s\n' '{"himmel":{"source":{"source":"directory","path":"/x/marketplace"
 HOME="$h" bash -c '. "$1/provenance.sh" && prov_record register marketplace "$HOME/.claude/settings.json" --unit himmel --scope user --class code --row marketplaces --field preexisted=false --writer test' _ "$src/lib" \
     || setup "no install record could be started"
 
-out="$(USERPROFILE='' HOME="$h" HIMMELCTL_CACHE_DIR="$w/cache" HIMMEL_UPDATE_CLAUDE_BIN="$w/claude" HERMES_HOME="$w/no-hermes" \
+out="$(HOME="$h" HIMMELCTL_CACHE_DIR="$w/cache" HIMMEL_UPDATE_CLAUDE_BIN="$w/claude" HERMES_HOME="$w/no-hermes" \
     CLAUDE_CONFIG_DIR="$h/.claude" CLAUDE_USER_SETTINGS="$h/.claude/settings.json" bash "$co/scripts/himmel-update.sh" 2>&1)" || true
 jq -e '.plugins["p-one@himmel"]' "$h/.claude/plugins/installed_plugins.json" >/dev/null || setup "the update installed nothing: $out"
 

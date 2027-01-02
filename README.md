@@ -60,7 +60,7 @@ machine. himmel also protects your local checkout and the merge step itself:
   review evidence on every PR, sends guardrail or CI edits to an independent
   judge, and interrupts you only when a human decision is needed. When a later
   PR merges the latest `main` in, its description records which conflicts it
-  resolved ([parallel waves](docs/handover/running-a-chief.md#parallel-waves)).
+  resolved ([running a chief](docs/handover/running-a-chief.md)).
 
 himmel is most useful when you run parallel sessions, leave work running
 unattended, or need decisions to carry over between sessions.
@@ -101,13 +101,16 @@ PR steps while himmel's checks run automatically along the way:
 4. **Ship once everything is green.** Claude opens the PR, merges it after your
    CI passes and findings are ruled, and cleans up the temporary folder.
 
-To work through a short list of tickets while you are away, run this in Claude
-Code:
+Your tickets can be worked through while you are away. Tell any agent in your
+project, whether Claude, Codex, Gemini or Grok:
 
-```text
-/afk-shift --limit 5    # dispatch tickets to parallel workers, each ending in a reviewed PR
-/stop                   # halt an unattended shift gracefully
-```
+> Work through my open tickets while I am away.
+
+It shows you its plan once and starts after your yes. Each ticket gets its own
+worker and a second agent that reads the change, and at the end there is one
+report with the decisions that wait for you at the top. It takes Jira tickets,
+GitHub issues or the local list: see
+[While you are away](docs/guide/lead-and-worker.md#while-you-are-away).
 
 Want the full technical trace? [`docs/daily-loop.md`](docs/daily-loop.md) walks
 every hook at the moment it fires, and
@@ -120,7 +123,7 @@ lets you inspect each check and its source code.
 ## Start with Core, add only the tracks you want
 
 You do not need an Obsidian vault, a Telegram bot, or a multi-agent setup to use
-himmel. Start with **Guarded Core** in two minutes, then turn on optional tracks
+himmel. Start with **Guarded Core**, then turn on optional tracks
 only when they fit your workflow. Every track turns off cleanly:
 
 <p align="center">
@@ -141,7 +144,7 @@ only when they fit your workflow. Every track turns off cleanly:
   [reviewer modes](docs/configuration.md#reviewer-modes).
 - **Autonomous shifts & spend protection (opt-in):** Usage-window preflight
   (`usage-preflight.sh`) before heavy runs, plain-markdown handovers across
-  session boundaries, and `/afk-shift` queues that end in one morning report.
+  session boundaries, and work on your tickets while you are away that ends in one report.
 - **Parallel fleet (opt-in):** One chief coordinating parallel workers across
   tickets, signed `GO` approvals pinned to the exact reviewed commit, and the
   live AG-UI Fleet view (`himmelctl ui`).
@@ -179,10 +182,12 @@ Full methodology and failure taxonomy live in
 ---
 
 <a id="quickstart"></a>
-## Quickstart (2 minutes, reversible)
+## Quickstart
 
 Try the guards, branch worktree flow, and local UI in a throwaway folder before
-adding himmel to a real repo. Uninstall removes what it installed.
+adding himmel to a real repo. Local search is not part of it; add
+`--with-search` to set it up too, a download of about 3 GB. Uninstall takes himmel's wiring out again and
+keeps the search tool and your settings ([what stays](docs/setup/updating.md#undo)).
 
 **Requirements:** `node` (with `npm` or `bun`), `git`, `jq`, `python3`, and
 signed-in [Claude Code](https://claude.com/claude-code)
@@ -220,7 +225,7 @@ node ~/himmel/scripts/himmelctl/bin.js uninstall --dry-run
 node ~/himmel/scripts/himmelctl/bin.js uninstall --yes
 ```
 
-No issue tracker? Set `TICKET_ID_REQUIRED=0` in `~/.himmel/himmel.conf`. A
+No issue tracker? Then no commit has to name a ticket. A
 project install copies the `/handover-resume` command and the script that sets
 where cross-session notes live: run
 `bash scripts/handover/set-handover-dir.sh <an existing folder>` in your project. Until you
@@ -258,14 +263,14 @@ what `uninstall` does with it.
 | Destructive-command guard (`himmel-guard` plugin) | Opt-in (`--with-guard-plugin`) | Yes | — |
 | Independent `pr-check` & GitHub merge gate* | Yes (reviewer gate activates after 1st recorded review) | Yes (+ review-owed PR-creation gate) | — |
 | Chief, worker fleet & `/afk-shift` | Target repo | Orchestrates from here | — |
-| Handovers & usage-cap stop | Setup & resume | Full write & ship | Stored & indexed in vault |
+| Handovers | Setup & resume | Full write & ship | Stored & indexed in vault |
 | Second brain (`qmd` search, auto-capture) | Optional | Doc search | Cross-project Obsidian vault |
 
 *\*The CI and reviewer merge gate runs on GitHub and on Bitbucket Cloud for merges invoked from Claude Code sessions (on Bitbucket it reads the PR's build statuses, its review threads and the hard reviewer's rows for the head, and blocks when it cannot read them); manual merges via `gh` or a web UI are not intercepted.*
 
 ### Support matrix
 
-himmel runs on Linux and macOS. Windows (Git Bash or WSL) is not supported.
+himmel runs on Linux and macOS. Windows is not supported.
 
 | Dimension | Status |
 |---|---|
@@ -285,7 +290,7 @@ himmel runs on Linux and macOS. Windows (Git Bash or WSL) is not supported.
 - [The local UI](docs/ui.md): what each local surface shows and which one can change your machine.
 - [Usage and cost](docs/token-economy.md): how to read your usage gauges and what a run checks before it spends.
 - [Running a fleet](docs/jarvis-subsystems.md): a chief session that hands tickets to workers, has the results judged, and merges them.
-- [Unattended shifts](docs/handover/afk-mode.md): `/afk-shift` works a short ticket list while you are away and leaves one report.
+- [While you are away](docs/guide/lead-and-worker.md#while-you-are-away): an agent works through your tickets and leaves one report.
 - [The second brain](docs/luna/README.md): a markdown vault Claude writes to and searches, so decisions outlive the session.
 - [Control from your phone](docs/telegram-bridge.md): a Telegram bridge that starts a bounded Claude run per message and relays the reply.
 - [The design](docs/system-design.md) and [the wiring](docs/architecture.md): how the parts fit, why, and the diagrams behind it.

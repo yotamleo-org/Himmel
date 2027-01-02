@@ -212,7 +212,7 @@ assert "token 1 is the bun executable" \
 assert "token 2 is the bun-global qmd.js" \
   test "$(printf '%s\n' "$pin_out" | sed -n '2p')" = "$tmpdir/custom-bun/install/global/node_modules/@tobilu/qmd/dist/cli/qmd.js"
 # shellcheck disable=SC2016
-assert "both tokens are absolute" bash -c '! grep -qvE "^(/|[A-Za-z]:[/\\])" <<<"$1"' _ "$pin_out"
+assert "both tokens are absolute" bash -c '! grep -qvE "^/" <<<"$1"' _ "$pin_out"
 
 echo "[test-qmd-bin] qmd_pinned_invocation — PATH fallback + hard failure"
 cat > "$tmpdir/bin/qmd" <<'EOF'
@@ -226,12 +226,12 @@ assert "PATH branch emits exactly one token" test "$(printf '%s\n' "$pin_path" |
 assert "PATH branch token is exactly the PATH qmd" test "$pin_path" = "$tmpdir/bin/qmd"
 # shellcheck disable=SC2016
 assert "PATH branch token is absolute" \
-  bash -c 'grep -qE "^(/|[A-Za-z]:[/\\])" <<<"$1"' _ "$pin_path"
+  bash -c 'grep -qE "^/" <<<"$1"' _ "$pin_path"
 pin_rel="$(cd "$tmpdir" && HOME="$tmpdir" PATH="bin:$PATH" BUN_INSTALL="custom-bun" \
   bash -c '. "'"$SCRIPT_DIR"'/qmd-bin.sh"; qmd_pinned_invocation')"
 # shellcheck disable=SC2016
 assert "relative PATH + relative BUN_INSTALL still yield absolute tokens" \
-  bash -c '! grep -qvE "^(/|[A-Za-z]:[/\\])" <<<"$1"' _ "$pin_rel"
+  bash -c '! grep -qvE "^/" <<<"$1"' _ "$pin_rel"
 assert "relative resolution still emits two tokens" \
   test "$(printf '%s\n' "$pin_rel" | wc -l)" -eq 2
 assert "relative resolution still ends at the bun-global qmd.js" \
@@ -1216,8 +1216,8 @@ assert "a sibling config under ~/.config/qmd (XDG set elsewhere) changed between
 rm -f "$gh_home/.config/qmd/sib2.yml"
 : >"$cnt"
 ( cd "$gh_home/proj" && env -u QMD_CONFIG_DIR -u XDG_CONFIG_HOME -u INDEX_PATH HOME="$gh_home" PATH="$stubc:$gh_home/bin:$PATH" QMD_OPENAI_API_KEY=k \
-    bash -c '. "'"$SCRIPT_DIR"'/qmd-bin.sh"; qmd_cmd query x; export JINA_API_KEY=j; qmd_cmd query y' >/dev/null 2>&1 )
-assert "JINA_API_KEY changed between calls re-runs the gate" test "$(wc -l <"$cnt" | tr -d ' ')" -eq 2
+    bash -c '. "'"$SCRIPT_DIR"'/qmd-bin.sh"; qmd_cmd query x; export QMD_OPENAI_API_KEY=j; qmd_cmd query y' >/dev/null 2>&1 )
+assert "QMD_OPENAI_API_KEY changed between calls re-runs the gate" test "$(wc -l <"$cnt" | tr -d ' ')" -eq 2
 # shellcheck disable=SC2016  # the inner shell expands _QMDBIN_GATE_KEY
 keyout="$(cd "$gh_home/proj" && env -u QMD_CONFIG_DIR -u XDG_CONFIG_HOME -u INDEX_PATH HOME="$gh_home" PATH="$stubc:$gh_home/bin:$PATH" QMD_OPENAI_API_KEY=sekrit-key-value \
     bash -c '. "'"$SCRIPT_DIR"'/qmd-bin.sh"; qmd_cmd query x >/dev/null 2>&1; printf "[%s]" "$_QMDBIN_GATE_KEY"' 2>/dev/null)"

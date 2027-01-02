@@ -16,7 +16,7 @@ export HOME="$w/h"
 own="$w/own"
 state="$w/state"
 mkdir -p "$w/bin" "$state" "$own/scripts" || fail "fixture folders"
-cp -R "$tree/scripts/cr" "$tree/scripts/guardrails" "$tree/scripts/lib" "$tree/scripts/lanes" "$own/scripts/" || fail "fixture copy"
+cp -R "$tree/scripts/cr" "$tree/scripts/guardrails" "$tree/scripts/lib" "$tree/scripts/lanes" "$tree/scripts/models" "$own/scripts/" || fail "fixture copy"
 
 cat > "$w/bin/coderabbit" <<'STUB'
 #!/usr/bin/env bash

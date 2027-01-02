@@ -1049,7 +1049,7 @@ describe('create --residual-of in a version holding many open residuals', () => 
     vi.stubEnv('HIMMEL_RELEASE_STATE_DIR', state);
     vi.stubEnv('HIMMEL_RELEASE_KEY_DIR', join(dir, 'keys'));
     try {
-      declare(ctxFor('R1'), { project: 'ACME', versions: ['v1.1.3', 'v1.1.4'], decision: '214', verbatim: 'R1 = v1.1.3', mode: 'observe' });
+      declare(ctxFor('R1'), { project: 'ACME', versions: ['v1.1.3', 'v1.1.4'], decision: '214', verbatim: 'R1 = v1.1.3' });
       await file('--fu-class', 'escape');
       expect(created().fixVersions).toEqual([{ name: 'v1.1.3' }]);
       const rows = readFileSync(join(state, 'R1', 'requests.jsonl'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l) as Record<string, unknown>);
@@ -1517,10 +1517,6 @@ describe('create — no count gate', () => {
     const c = mockRequest.mock.calls.find((x) => x[0] === 'POST' && x[1] === '/issue');
     return c ? (c[2] as { fields: Record<string, unknown> }).fields : undefined;
   };
-  const exitSpy = () =>
-    vi.spyOn(process, 'exit').mockImplementation((() => {
-      throw new Error('exit');
-    }) as never);
   const stderr = () => (console.error as unknown as ReturnType<typeof vi.fn>).mock.calls.map((c) => String(c[0])).join('\n');
 
   beforeEach(() => {

@@ -36,13 +36,15 @@ _cm_ask() {
 choose_mode() {
     local root="$1" t f req rc=0
     [ -f "$_CM_LIB" ] || { echo "  choose-mode: resolver missing ($_CM_LIB); skipped" >&2; return 0; }
-    _cm_ask "$root" tracker TRACKER project_mode_tracker 'jira|local|none' || rc=1
+    _cm_ask "$root" tracker TRACKER project_mode_tracker 'jira|github|local|none' || rc=1
     _cm_ask "$root" forge FORGE 'project_mode_forge --quiet' 'github|bitbucket|local-git' || rc=1
     t=$(_cm_resolve "$root" project_mode_tracker 2>&1) || { echo "  mode unresolved: $t" >&2; return "$rc"; }
     f=$(_cm_resolve "$root" 'project_mode_forge --quiet' 2>&1) || { echo "  mode unresolved: $f" >&2; return "$rc"; }
     echo "  mode: tracker=$t forge=$f"
     req=$(_cm_resolve "$root" project_mode_id_required 2>/dev/null) || req=1
-    if [ "$req" = 0 ]; then
+    if [ "$req" = 0 ] && [ "$t" != none ]; then
+        echo "  commits need no ticket ID: no ticket system is chosen, or TICKET_ID_REQUIRED=0 is set (docs/configuration.md#tracker-and-forge)"
+    elif [ "$req" = 0 ]; then
         echo "  tracker=none: commits need no ticket ID locally; set TICKET_ID_REQUIRED=0 in your CI workflow too (docs/configuration.md#tracker-and-forge)"
     fi
     return "$rc"

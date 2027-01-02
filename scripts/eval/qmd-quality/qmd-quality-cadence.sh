@@ -124,7 +124,6 @@ cmd_arm() {
     [ -f "$golden" ] || { echo "ERR qmd-quality-cadence: --golden (or QMD_QUALITY_GOLDEN) must name an existing file" >&2; return 1; }
     [ -f "$index" ] || { echo "ERR qmd-quality-cadence: index not found: $index (pass --index)" >&2; return 1; }
     golden="$(abs_path "$golden")"; index="$(abs_path "$index")"
-    case "$(uname -s 2>/dev/null)" in MINGW*|MSYS*|CYGWIN*) echo "ERR qmd-quality-cadence: cron only; Windows is parked" >&2; return 2 ;; esac
     command -v "$CRONTAB_BIN" >/dev/null 2>&1 || { echo "ERR qmd-quality-cadence: '$CRONTAB_BIN' not on PATH" >&2; return 2; }
     root="$(resolve_primary)" || { echo "ERR qmd-quality-cadence: cannot resolve the primary checkout" >&2; return 2; }
     bash_bin="$(command -v bash)"

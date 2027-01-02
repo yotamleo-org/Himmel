@@ -11,8 +11,9 @@ as its own pull request while the others go on merging.
 ## How a red run is noticed (T3)
 
 No agent watches `main`. The five-minute state feed runs
-`scripts/handover/chief-kit/red-main.sh look`: three GitHub reads per pass, and more
-only for a red run it has not seen. The very first look only remembers the runs
+`scripts/handover/chief-kit/red-main.sh look`: five GitHub reads per pass (four for
+the runs, one for the open issues), and more only for a red run it has not seen
+or for more than 100 open issues and pull requests. The very first look only remembers the runs
 that are there. The open episode stays in `~/.himmel/state/cp/red-main.json`:
 
 - The unit is the **red episode**, from the last green `main` to the next one:
@@ -37,6 +38,48 @@ that are there. The open episode stays in `~/.himmel/state/cp/red-main.json`:
   merge) goes to the operator: may an old green run still merge?
 - After a red `guard-corpus-full` job (`proofs-nightly.yml`), `main` counts as green
   only once a later run has run that job and passed it.
+
+## How a new issue is noticed
+
+The same look reads the open GitHub issues, without pull requests and without
+their text. The very first look only remembers them. After that, each issue that
+was not open at the last look is one message to the primary active chief:
+`new issue #<number> by <author>: "<title>"`. The title comes along only when the
+author is an owner, member or collaborator of the repository, or GitHub's own
+Actions account. For everyone else the line ends in `(title not shown, from outside)`.
+
+- It is a notice, not an order. Author and title are cut to letters, digits and
+  simple punctuation.
+- A change to an open issue gives no message. One that was closed and is opened
+  again does.
+- With no active chief, or when sending fails, the line waits for the next pass
+  and goes to whoever is chief then.
+
+## How a package update is noticed
+
+The same look reads the open pull requests of Dependabot, the runs in which it
+looks for updates, and the open security alerts.
+
+- When no Dependabot pull request is being checked any more and one is newly green,
+  the chief gets one list: what is green, and what is red with the names of the red
+  checks. The approval that is still missing does not count as red. Without a newly
+  green one the chief gets nothing. The green ones are one question to the operator.
+- A newly red one goes once to the builder of the package updates, and so does a
+  Dependabot run that failed in the newest round of its ecosystem, for a folder that
+  `.github/dependabot.yml` still names. The builder is the thread whose id stands in
+  `~/.himmel/state/cp/updates-thread`; without that file they go to the chief. The
+  builder repairs it, or holds it back with a reason in
+  `scripts/upstreams/pin-holds.json`.
+- A new security alert is one line of its own and does not wait for the list.
+  GitHub has no alerts for Bun's lock file. There the nightly `fork-drift` run opens
+  one issue per fault (`scripts/ci/bun-audit-issues.sh`), which comes as a new issue.
+- The same run asks the makers of everything Himmel carries or pins for the security
+  faults they published (`scripts/ci/maker-advisories.py`) and keeps one issue with the
+  label `maker-security`. A further fault comes as a new issue that replaces the old one.
+  Take the fixed version. A fault repaired in an older version than ours raises nothing.
+  If a fault does not reach what we carry, ask the operator. With a yes its number, the
+  reason and what we carry of that maker (`--carried <owner/repo>` prints it) go into
+  `scripts/upstreams/advisory-reads.json`. When that list changes, the alert comes back.
 
 ## Triage
 

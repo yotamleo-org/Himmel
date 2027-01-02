@@ -43,6 +43,28 @@ tell() {
     upd --arg e "$e" '.episodes |= map(if .id == $e then .tell = [] | .told = true else . end)'
 }
 
+tell_issues() {
+    local to key rc=0
+    while IFS= read -r key; do
+        [ -n "$key" ] || continue
+        to=""
+        if [[ "$key" == robot-fault-* ]] && [ -s "$CP_DIR/updates-thread" ]; then
+            to="$(head -n 1 "$CP_DIR/updates-thread")"
+            set --
+        fi
+        if [ -z "$to" ]; then
+            to="$(chief_thread)"
+            set -- --refuse-settled
+        fi
+        [ -n "$to" ] || { no 1 "no active chief; $key waits for the next pass"; rc=1; continue; }
+        get --arg k "$key" '.waiting[] | select(.key == $k) | .line' | bash "$SEND" "$@" --idempotency-key "$key" "$to" - ||
+            { no 1 "not sent; $key waits for the next pass"; rc=1; continue; }
+        upd --arg k "$key" '.waiting |= map(select(.key != $k))'
+        save
+    done <<< "$(get '.waiting // [] | .[].key')"
+    return "$rc"
+}
+
 failed_checks() {
     local run="$1" attempt="$2" d concl name id os log suites suite rc
     d="$(tmpdir)" || return 1
@@ -197,6 +219,98 @@ do_look() {
     return "$rc"
 }
 
+look_issues() {
+    local rows open new n at by ours title
+    if ! { rows="$("$GH_READ_BIN" api "repos/$REPO/issues?state=open&per_page=100" --paginate \
+            --jq '.[] | select(.pull_request == null) | [.number, .updated_at, .user.login // "unknown",
+                ((.author_association | IN("OWNER", "MEMBER", "COLLABORATOR")) or .user.login == "github-actions[bot]"), .title] | @json')" &&
+        open="$(jq -cs 'map(.[0]) | unique' <<< "$rows")" &&
+        new="$(jq -rs --argjson was "$(get .issues)" 'if $was == null then empty else unique_by(.[0])[] end
+            | select(.[0] | IN($was[]) | not) | map(tostring | gsub("[\t\r\n]"; " ") | gsub("[^\\p{L}\\p{M}\\p{N} ._/():,&|\u0027=+-]"; "") | .[0:120]) | @tsv' <<< "$rows")"; }; then
+        no 1 "cannot read the open issues"
+        return
+    fi
+    while IFS=$'\t' read -r n at by ours title; do
+        [ -n "$n" ] || continue
+        if [ "$ours" = true ]; then title=": \"$title\""; else title=" (title not shown, from outside)"; fi
+        upd --arg k "new-issue-$n-$at" --arg l "new issue #$n by $by$title" '.waiting += [{key: $k, line: $l}]'
+    done <<< "$new"
+    upd --argjson open "$open" '.issues = $open'
+}
+
+look_alerts() {
+    local rows open new n row
+    if ! { rows="$("$GH_READ_BIN" api "repos/$REPO/dependabot/alerts?state=open&per_page=100" --paginate \
+            --jq '.[] | [.number, .security_advisory.severity, .security_vulnerability.package.name, .dependency.manifest_path,
+                .security_vulnerability.first_patched_version.identifier // "none yet"] | @json')" &&
+        open="$(jq -cs 'map(.[0]) | unique' <<< "$rows")" &&
+        new="$(jq -rs --argjson was "$(get '.alerts // []')" 'unique_by(.[0])[] | select(.[0] | IN($was[]) | not)
+            | map(tostring | gsub("[^A-Za-z0-9 ._/@+-]"; "") | .[0:120])
+            | "\(.[0])\tsecurity: \(.[1]) fault in \(.[2]) (\(.[3])), fixed in \(.[4]); Dependabot alert \(.[0])"' <<< "$rows")"; }; then
+        no 1 "cannot read the security alerts"
+        return
+    fi
+    while IFS=$'\t' read -r n row; do
+        [ -z "$n" ] || upd --arg k "security-alert-$n" --arg l "$row" '.waiting += [{key: $k, line: $l}]'
+    done <<< "$new"
+    upd --argjson open "$open" '.alerts = $open'
+}
+
+robot_changes() {
+    local prs n sha title checks verdict
+    prs="$("$GH_READ_BIN" api "repos/$REPO/pulls?state=open&per_page=100" --paginate \
+        --jq '.[] | select(.user.login == "dependabot[bot]") | [.number, .head.sha, .title] | @tsv')" || return 1
+    while IFS=$'\t' read -r n sha title; do
+        [ -n "$n" ] || continue
+        checks="$("$GH_READ_BIN" api "repos/$REPO/commits/$sha/check-runs?per_page=100" --paginate \
+            --jq '.check_runs[] | select(.name != "codeowner-review-gate") | [.status, .conclusion, .name]')" || return 1
+        verdict="$(jq -rs 'if length == 0 or any(.[0] != "completed") then "running"
+            else map(select(.[1] | IN("success", "neutral", "skipped") | not) | .[2]) | unique
+                | map(gsub("[^A-Za-z0-9 ._/():,-]"; "") | .[0:60])
+                | if . == [] then "green" else "red: " + (.[:10] | join(", ")) + (if length > 10 then " and \(length - 10) more" else "" end) end end' <<< "$checks")" || return 1
+        [ "$verdict" != running ] || return 2
+        printf '#%s %s, %s\n' "$n" "$(clean "$title")" "$verdict"
+    done <<< "$prs"
+}
+
+robot_runs() {
+    local named
+    named="$("$GH_READ_BIN" api "repos/$REPO/contents/.github/dependabot.yml?ref=main" --jq '.content | gsub("\n"; "") | @base64d
+        | [split("\n")[] | capture("^\\s*(-|directory:)\\s*[\"\u0027]?(?<d>/[^\"\u0027\\s]*)").d] | tojson')" && [ "${named:-[]}" != "[]" ] || return 1
+    "$GH_READ_BIN" api "repos/$REPO/actions/runs?event=dynamic&per_page=100" --jq '[.workflow_runs[]
+        | select(.path == "dynamic/dependabot/dependabot-updates" and .status == "completed")
+        | select((.created_at | fromdate) > now - 8 * 86400)
+        | .what = (.display_title | capture("^(?<e>[^ ]+ in [^ ,]+)[^ ]*(, [^ ]+)*(?<f>( for .*?)?)( - Update.*)?$") // {e: .display_title, f: ""} | .e + .f)
+        | .kind = (if .what | test(" for ") then .what else (.what | split(" in ")[0]) end)]
+        | group_by(.kind)[] | (map(.created_at | fromdate) | max) as $last | map(select((.created_at | fromdate) > $last - 3600))
+        | group_by(.what)[] | max_by(.id) | select(.conclusion != "success")
+        | select((.what | capture(" in (?<d>/[^ ]*)") // {d: "/"} | .d | sub("^/[.]$"; "/")) | IN('"$named"'[]))
+        | "Dependabot could not look for \(.what | gsub("[^A-Za-z0-9 ._/@,-]"; "") | .[0:120]): run \(.id)"'
+}
+
+look_robots() {
+    local changes runs rc now
+    changes="$(robot_changes)"; rc=$?
+    [ "$rc" != 2 ] || return 0
+    if [ "$rc" != 0 ] || ! runs="$(robot_runs)"; then
+        no 1 "cannot read the robots' changes"
+        return
+    fi
+    now="$(printf '%s\n%s\n' "$changes" "$runs" | jq -Rsc 'split("\n") | map(select(. != ""))')" || { no 1 "cannot list the robots' changes"; return; }
+    upd --argjson now "$now" --arg k "$(cksum <<< "$now" | cut -d' ' -f1)-$(date +%s)" '
+        def lines: map("- " + .) | join("\n");
+        ($now - (.robots // [])) as $new | (.waiting // []) as $was
+        | ($now | map(select(startswith("#")))) as $changes
+        | ($new | map(select(endswith(", green") | not))) as $faults
+        | if $new != [] and (($new | any(endswith(", green"))) or ($was | any(.key | startswith("robots-")))) then
+            .waiting = ($was | map(select(.key | startswith("robots-") | not)))
+                + (if $changes | any(endswith(", green")) then [{key: "robots-\($k)",
+                    line: ("package updates from Dependabot, one question for all green ones:\n" + ($changes | lines))}] else [] end)
+          else . end
+        | if $faults != [] then .waiting += [{key: "robot-fault-\($k)", line: ("package updates from Dependabot that need a repair:\n" + ($faults | lines))}] else . end
+        | .robots = $now'
+}
+
 do_close() {
     local e="$1" field rc key n note=""
     [ "$(get --arg e "$e" 'any(.episodes[]; .id == $e)')" = true ] || die 2 "no open episode $e"
@@ -241,9 +355,15 @@ run_locked() {
     upd --arg r "$REPO" '.repo = $r'
     if [ "$cmd" = close ]; then do_close "$@"; return; fi
     "do_$cmd" "$@" || rc=$?
+    if [ "$cmd" = look ]; then
+        look_issues || rc=1
+        look_alerts || rc=1
+        look_robots || rc=1
+    fi
     save
     tell || rc=1
     save
+    [ "$cmd" != look ] || tell_issues || rc=1
     return "$rc"
 }
 

@@ -3,6 +3,7 @@
 # rc 0 allows, rc 2 blocks with the reason on stdout. On rc 3 the selector
 # did not resolve. Retry a guessed selector once with the current branch before allowing.
 
+if type -P jq >/dev/null 2>&1; then jq() { HOME=/dev/null command jq "$@"; }; fi
 _cmg_degrade() { echo "cr-merge-gate: degraded ($*) - failing open" >&2; }
 
 _crg_gh() { GH_CMD='' _crs_gh "$@"; }
@@ -154,6 +155,7 @@ const atHead = (o, head) => {
     if (!HEX.test(h) || !head.startsWith(h)) return false;
     return resolve(h) === head;
 };
+const mayBeAt = (o, head) => atHead(o, head) || (HEX.test(String(o.head || "")) && head.startsWith(o.head) && resolve(o.head) === null);
 const SEP = String.fromCharCode(31), lines = txt.split("\n").filter(Boolean);
 const amends = new Map();
 let counted = lines, broken = false;
@@ -178,7 +180,9 @@ for (const l of lines) {
     }
     recs.push(o);
 }
+const ofPrCheck = (slug) => slug === "reader" || slug === "judge";
 if (e.RG_WRITER_BRANCH) {
+    const rows = recs.filter((o) => !ofPrCheck(String(o.model || "").trim()));
     if (malformed > 0) {
         process.stdout.write("degraded\t" + malformed + " malformed critic ledger line(s)\n");
         process.exit(0);
@@ -188,16 +192,16 @@ if (e.RG_WRITER_BRANCH) {
         const x = String(o.head || "");
         return x === h || (/^[0-9a-f]{7,40}$/.test(x) && h.startsWith(x) && resolve(x) === h);
     };
-    const atTip = recs.filter((o) => (o.kind === "finding" || o.kind === "avail") && at(o, e.RG_HEAD));
+    const atTip = rows.filter((o) => (o.kind === "finding" || o.kind === "avail") && at(o, e.RG_HEAD));
     const row = atTip.map((o) => String(o.detail || "").match(CARRIED)).find(Boolean);
     const own = atTip.some((o) => !CARRIED.test(String(o.detail || "")));
     const carry = row && e.RG_OWN_GO ? row[1] : (own ? "" : e.RG_CARRY);
     const heads = [e.RG_HEAD].concat(carry ? [resolve(carry) || carry] : []);
     const avail = [];
-    for (const head of [...heads].reverse()) for (const o of recs) if (o.kind === "avail" && at(o, head)) avail.push(o);
+    for (const head of [...heads].reverse()) for (const o of rows) if (o.kind === "avail" && at(o, head)) avail.push(o);
     let w;
     try {
-        w = require(e.RG_MF).writerReview({ rows: recs, branch: e.RG_WRITER_BRANCH, head: e.RG_HEAD,
+        w = require(e.RG_MF).writerReview({ rows, branch: e.RG_WRITER_BRANCH, head: e.RG_HEAD,
             recordFile: e.RG_WRITER_RECORD, avail, floorRead: e.RG_FLOOR_READ === "1",
             fallback: e.RG_FALLBACK === "claude-only", requireCross: e.RG_REQUIRE_CROSS !== "0",
             emptyPanel: e.RG_EMPTY_PANEL === "1" });
@@ -228,7 +232,7 @@ const avail = (slug, head) => recs.filter((o) => o.kind === "avail" && model(o) 
 const own = (rows) => rows.filter((o) => !CARRY.test(String(o.detail || "")));
 const rowCarry = recs.filter((o) => o.kind === "avail" && atHead(o, e.RG_HEAD))
     .map((o) => String(o.detail || "").match(CARRY)).find(Boolean);
-const ownRound = recs.some((o) => (o.kind === "finding" || (o.kind === "avail" && !CARRY.test(String(o.detail || "")))) && atHead(o, e.RG_HEAD));
+const ownRound = recs.some((o) => !ofPrCheck(model(o)) && (o.kind === "finding" || (o.kind === "avail" && !CARRY.test(String(o.detail || "")))) && atHead(o, e.RG_HEAD));
 const realGo = (o) => o.kind === "judge-go" && o.status === "ok" && o.head === e.RG_HEAD && str(o.branch) && str(o.source) && !str(o.source).includes("/delta-noop-");
 const carry = rowCarry && e.RG_OWN_GO ? rowCarry[1] : (ownRound ? "" : e.RG_CARRY);
 const out = [];
@@ -237,10 +241,10 @@ if (carried) out.push("@carry\t" + carried);
 for (const slug of e.RG_SLUGS.split(" ").filter(Boolean)) {
     let head = e.RG_HEAD;
     let rows = own(avail(slug, head));
-    if (rows.length === 0 && carry) { head = resolve(carry) || carry; rows = own(avail(slug, head)); }
+    if (rows.length === 0 && carry && !ofPrCheck(slug)) { head = resolve(carry) || carry; rows = own(avail(slug, head)); }
     let state, detail = "";
     const unsettled = recs.filter((o) => o.kind === "finding" && model(o) === slug
-        && (atHead(o, head) || atHead(o, e.RG_HEAD))
+        && (mayBeAt(o, head) || mayBeAt(o, e.RG_HEAD))
         && (o.severity === "crit" || o.severity === "imp") && o.verdict !== "disproved"
         && !(o.verdict === "deferred" && /^[A-Z][A-Z0-9]*-[0-9]+$/.test(str(o.deferred_to)) && str(o.reason)));
     const fixedBelow = (o) => o.verdict === "fixed" && head !== e.RG_HEAD && !atHead(o, e.RG_HEAD)
@@ -274,6 +278,13 @@ for (const slug of e.RG_SLUGS.split(" ").filter(Boolean)) {
         else { state = "not-selected"; detail = String(rows[0].reason); }
     }
     out.push([slug, state, detail.replace(/[\t\n]/g, " ")].join("\t"));
+    if (ofPrCheck(slug) && state === "pass") {
+        const by = str(okRows[okRows.length - 1].responding_model);
+        const fam = (name) => { try { return require(e.RG_MF).familyOf(name); } catch (_) { return null; } };
+        const pairs = okRows.map((o) => [fam(str(o.responding_model)), fam(str(o.writer_model))]).filter(([a, b]) => a && b);
+        const writer = pairs.some(([a, b]) => a !== b) ? "other" : pairs.length ? "same" : "unknown";
+        out.push(["@by", slug, by.replace(/[\t\n]/g, " "), fam(by) || "-", writer].join("\t"));
+    }
     if (slug === "claude-floor" && rows.length) out.push("@floor-head\t" + head);
     if (inSlot && acceptedRows.length) out.push("@accepted\t" + slug);
 }
@@ -569,7 +580,7 @@ _crg_family_hold() {
 }
 
 _crg_pair() {
-    local head="$1" carried="${2:-}" anchor="" line="" root common origin node slot_f="" ctx_f="" got="" state why reason fams ask="$1" authors="${_CRG_PAIR_AUTHORS:-}"
+    local head="$1" carried="${2:-}" anchor="" line="" root common origin node pair_js slot_f="" ctx_f="" got="" state why reason fams ask="$1" authors="${_CRG_PAIR_AUTHORS:-}"
     local carry="" carry_scope="" tip_scope
     _CRG_PAIR_NOTE=""; _CRG_PAIR_HOLD=""
     if [ -n "${HIMMEL_REPO:-}" ]; then
@@ -578,13 +589,13 @@ _crg_pair() {
         anchor="$_cmg_dir/../.."
     fi
     root=$(git rev-parse --show-toplevel 2>/dev/null) || root="$PWD"
-    printf '%s' "$head" | grep -Eq '^[0-9a-f]{40}$' || ask=0000000000000000000000000000000000000000
+    grep -Eq '^[0-9a-f]{40}$' < <(printf '%s' "$head") || ask=0000000000000000000000000000000000000000
     _crg_pair_scope_line() {
         line=""
         [ -n "$anchor" ] || return 0
         line=$(bash "$anchor/scripts/lib/pair-scope.sh" --root "$root" --branch "$_CRG_PAIR_BRANCH" --head "$1" --default "$_CRG_PAIR_DEFAULT" 2>/dev/null) || line=""
         case "$line" in *$'\n'*) line="" ;; esac
-        printf '%s\n' "$line" | grep -Eq '^(single off|single base=[0-9a-f]{40}|pair (blast|trust) base=[0-9a-f]{40} [^[:cntrl:]]+|pair refused base=([0-9a-f]{40}|none) [^[:cntrl:]]+)$' || line=""
+        grep -Eq '^(single off|single base=[0-9a-f]{40}|pair (blast|trust) base=[0-9a-f]{40} [^[:cntrl:]]+|pair refused base=([0-9a-f]{40}|none) [^[:cntrl:]]+)$' < <(printf '%s\n' "$line") || line=""
     }
     _crg_pair_scope_line "$ask"
     case "$line" in "single off"|"single base="*) return 0 ;; esac
@@ -601,13 +612,15 @@ _crg_pair() {
         state=incomplete; why="config-error"
         origin=$(git config --get remote.origin.url 2>/dev/null) || origin=""
         node=$(_ccfg_node) || node=""
+        pair_js="$anchor/scripts/handover/critic-pair.cjs"
+        [ -f "$pair_js" ] || pair_js="$anchor/scripts/cr/critic-pair.cjs"
         slot_f=$(mktemp 2>/dev/null) || slot_f=""
         ctx_f=$(mktemp 2>/dev/null) || ctx_f=""
         if [ -n "$common" ] && [ -n "$node" ] && [ -n "$slot_f" ] && [ -n "$ctx_f" ] \
             && critics_config_resolve "$anchor/scripts/cr" > "$slot_f" 2>/dev/null \
-            && "$node" "$anchor/scripts/cr/critic-pair.cjs" context --root "$root" --branch "$_CRG_PAIR_BRANCH" --head "$head" \
+            && "$node" "$pair_js" context --root "$root" --branch "$_CRG_PAIR_BRANCH" --head "$head" \
                 --slot-json "$slot_f" --families "$authors" --origin "$origin" --anchor "$anchor" > "$ctx_f" 2>/dev/null; then
-            got=$(CR_LEDGER="$common/cr-critic-scores.jsonl" "$node" "$anchor/scripts/cr/critic-pair.cjs" state --context "$ctx_f" --scope "$line" --carry "$carry" --carry-scope "$carry_scope" 2>/dev/null |
+            got=$(CR_LEDGER="$common/cr-critic-scores.jsonl" "$node" "$pair_js" state --context "$ctx_f" --scope "$line" --carry "$carry" --carry-scope "$carry_scope" 2>/dev/null |
                 "$node" -e 'const j = JSON.parse(require("fs").readFileSync(0, "utf8"));
                   const fam = (m) => (m && m.family) || "-";
                   process.stdout.write([j.state, j.why || "-", j.reason || "-", [fam(j.first), fam(j.second)].sort().join(",")].join(" "));' 2>/dev/null) || got=""
@@ -628,6 +641,75 @@ _crg_pair() {
     return 0
 }
 
+_crg_own_project() {
+    local common
+    common=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || return 1
+    [ ! -d "$(dirname "$common")/scripts/handover/chief-kit" ] || return 1
+    ! git cat-file -e HEAD:scripts/handover/chief-kit 2>/dev/null
+}
+
+_crg_review_setting() {
+    local prog="$_cmg_dir/../handover/code-review.sh" out rc=0
+    _crg_own_project || { printf 'cross-family'; return 0; }
+    if [ ! -f "$prog" ]; then
+        out=$(git config --local --get himmel.codeReview) || rc=$?
+        case "$rc:$out" in
+            0:cross-family-only) printf 'cross-family-only' ;;
+            0:*|1:*) printf 'cross-family' ;;
+            *) printf 'unreadable\tgit cannot read himmel.codeReview' ;;
+        esac
+        return 0
+    fi
+    out=$(bash "$prog" setting 2>&1) || rc=$?
+    if [ "$rc" -eq 0 ] && [ -n "$out" ]; then printf '%s' "${out##*$'\n'}"; return 0; fi
+    out=${out//$'\n'/ }
+    printf 'unreadable\t%s' "${out:-code-review.sh gave no answer}"
+}
+
+_crg_cross_only() {
+    local num="$1" head="$2" states writer policy why
+    case "${_CRG_REVIEW:-}" in
+        unreadable*)
+            printf 'HOLD: cross-family code review: the setting for commit %s of PR #%s cannot be read: %s. Repair it, for example with: git config --local himmel.codeReview cross-family\n' "$head" "$num" "${_CRG_REVIEW#*$'\t'}"
+            return 0 ;;
+        cross-family-only) ;;
+        *) return 0 ;;
+    esac
+    states=$(_crg_critic_states "$head" reader) || states=""
+    writer=$(printf '%s\n' "$states" | awk -F'\t' '$1 == "@by" && $2 == "reader" { print $5; exit }')
+    [ "$writer" != other ] || return 0
+    policy=$(_crg_policy) || policy="0|"
+    [ "${policy%%|*}" = 0 ] || [ "$writer" = same ] || [ "${3:-}" = only-check ] || return 0
+    case "$writer" in
+        same) why="only a model of the same family as the writer has read it" ;;
+        unknown) why="the record does not say which models wrote and read it" ;;
+        *) why="nobody has read it" ;;
+    esac
+    printf 'HOLD: cross-family code review: commit %s of PR #%s needs a reader of another model family than its writer, and %s. To get one: bash scripts/handover/code-review.sh next <model that wrote the change>, then go on as in "Cross-family code review" of the skill lead. To merge without it: git config --local himmel.codeReview cross-family (and switch CR_REQUIRE_CROSS_MODEL off if it is on), or merge the PR yourself on GitHub.\n' "$head" "$num" "$why"
+}
+
+_crg_own_review_slugs() {
+    [ -z "${_CRG_FAM:-}" ] || return 0
+    _crg_own_project || return 0
+    printf '%s' "$1" | jq -r '[.panel[] | select(.mode == "hard" and (.slug == "codex" or .slug == "claude")) | .slug + (if .shipped then "" else " " + .slug + "!" end)] | join(" ")' 2>/dev/null
+}
+
+_crg_own_review() {
+    local states="$1" role policy
+    _CRG_OWN_MISSING=""; _CRG_OWN_MUST=0
+    _CRG_OWN_FAMS=$(printf '%s\n' "$states" | awk -F'\t' '$1 == "@by" && $3 != "" { printf "%s ", $4 }')
+    for role in reader judge; do
+        printf '%s\n' "$states" | awk -F'\t' -v s="$role" '$1 == "@by" && $2 == s && $3 != "" { f = 1 } END { exit !f }' \
+            || _CRG_OWN_MISSING="${_CRG_OWN_MISSING:+$_CRG_OWN_MISSING and }$role"
+    done
+    policy=$(_crg_policy) || policy="1|"
+    [ "${policy%%|*}" != 0 ] || return 0
+    _CRG_OWN_MUST=1
+    case "$_CRG_OWN_MISSING:$(printf '%s' "$_CRG_OWN_FAMS" | sed -E 's/(anthropic|-) //g')" in
+        :) _CRG_OWN_MISSING="a model that is not Claude, which CR_REQUIRE_CROSS_MODEL asks for" ;;
+    esac
+}
+
 _crg_eval() {
     local cfg="$1" owner="$2" name="$3" num="$4" head="$5"
     local rows slug mode req prov state detail line crit="" states="" crit_deg=""
@@ -644,6 +726,9 @@ _crg_eval() {
             case " $crit " in *" $slug "*) ;; *) stby="$stby $slug"; crit="$crit $slug" ;; esac
         done
     fi
+    local own_slugs="" own_need="" own_must=0 own_file="" _CRG_OWN_MISSING="" _CRG_OWN_MUST=0 _CRG_OWN_FAMS=""
+    own_slugs=$(_crg_own_review_slugs "$cfg")
+    [ -z "$own_slugs" ] || crit="$crit reader judge"
     if [ -n "$crit" ]; then
         local _CRG_CARRY="" _CRG_OWN_GO=""
         # shellcheck disable=SC2086  # one word per slug, by construction
@@ -666,11 +751,21 @@ _crg_eval() {
             done
         fi
     fi
+    if [ -n "$own_slugs" ]; then
+        _crg_own_review "$states"
+        if own_file=$(git rev-parse --path-format=absolute --git-common-dir); then
+            own_file="$own_file/cr-critic-scores.jsonl"
+        else
+            own_slugs=""
+        fi
+    fi
     [ "$cr_row" -eq 1 ] && { cr_app_configured "$PWD" || armed=0; }
     if [ -n "${_CRG_PAIR_BRANCH:-}" ]; then
         _crg_pair "$head" "$(printf '%s\n' "$states" | awk -F'\t' '$1 == "@carry" { print $2; exit }')"
         note="$_CRG_PAIR_NOTE"; hold="$_CRG_PAIR_HOLD"
     fi
+    hold="$hold$(_crg_cross_only "$num" "$head")"
+    [ -z "$hold" ] || hold="${hold%$'\n'}"$'\n'
     local fam_rows="$rows"
     if [ -n "${_CRG_FAM:-}" ] && [ -z "$crit_deg" ]; then
         printf '%s\n' "$states" | awk -F'\t' '$1 == "@accepted" { f = 1 } END { exit !f }' && fam_pass=1
@@ -738,6 +833,33 @@ _crg_eval() {
             [ -n "$state" ] || { state=degraded; detail="no ledger state"; }
         fi
         [ "$state" = absent ] && [ "$req" = true ] && state=unavailable
+        case " $own_slugs :$state" in
+            *" $slug "*":unreadable") [ -e "$own_file" ] || [ -L "$own_file" ] || state=not-yet-run ;;
+            *" $slug! "*":degraded") [ -e "$own_file" ] || [ -L "$own_file" ] || state=not-yet-run ;;
+            *" $slug "*":degraded") [ -e "$own_file" ] || [ -L "$own_file" ] || [ "$_CRG_OWN_MUST" = 0 ] || state=not-yet-run ;;
+        esac
+        case " $own_slugs :$state" in
+            *" $slug "*:not-yet-run|*" $slug "*:unavailable|*" $slug "*:absent|*" $slug "*:not-selected)
+                own_need="$_CRG_OWN_MISSING"; own_must="$_CRG_OWN_MUST"
+                case " $own_slugs " in *" $slug! "*)
+                    own_must=1
+                    case "$own_need:$slug $_CRG_OWN_FAMS" in
+                        ?*:*|":codex "*openai*|":claude "*anthropic*) ;;
+                        *) own_need="a reading by $slug, which your own reviewer list requires" ;;
+                    esac ;;
+                esac
+                if [ "$own_must" = 0 ]; then
+                    case "${_CRG_REVIEW:-}:$own_need" in
+                        off:*|cross-family-only:*|unreadable*) own_need="" ;;
+                        *:reader*) own_need=reader ;;
+                        *) own_need="" ;;
+                    esac
+                fi
+                detail="$own_need"
+                if [ -z "$own_need" ]; then state=pass
+                elif [ "$own_must" = 1 ]; then state=unreviewed
+                else state=review-note; fi ;;
+        esac
         if [ "$state" = findings-fixed ] && [ "$prov" != github-app ]; then
             [ -n "$jg_checked" ] || { jg_src=$(_crg_judge_source "$owner" "$name" "$num" "$states"); jg_checked=1; }
             if [ -n "$jg_src" ]; then
@@ -798,6 +920,10 @@ _crg_eval() {
                 note="${note}NOTE: signed judge GO ($jg_src) at head $head of PR #$num stands in for $slug (hard) at the release — ci:go spends runner minutes and never satisfies a gate; the merge gate still reads $slug itself."$'\n' ;;
             dependabot-go)
                 note="${note}NOTE: Dependabot dependency-only PR #$num: signed judge GO ($db_src) at head $head stands in for $slug (hard) — scripts/cr/dependabot-go.sh checked the author, the manifest-only diff and the head."$'\n' ;;
+            review-note)
+                note="${note}NOTE: no finished /pr-check is recorded for commit $head of PR #$num (missing: $detail) - this does not hold the merge. To have it reviewed first, run /pr-check on this branch."$'\n' ;;
+            unreviewed)
+                hold="${hold}HOLD: no finished /pr-check is recorded for commit $head of PR #$num (missing: $detail). Run /pr-check on this branch; it works with the models you have and records its result. To merge without a review: merge the PR yourself on GitHub, or set CR_MERGE_GATE_OK=1 in the shell that starts the session."$'\n' ;;
             unreadable)
                 hold="${hold}HOLD: $slug ($mode) cannot be read at head $head of PR #$num: $detail — this clone is armed, so a reviewer that cannot be read holds; repair the read (the CR ledger, or the GitHub query) and re-run, or bypass with CR_MERGE_GATE_OK=1."$'\n' ;;
             findings-open)
@@ -846,7 +972,11 @@ cr_reviewer_gate() {
         *) echo "cr-reviewer-gate: degraded ($cfg)" >&2; return 3 ;;
     esac
     command -v jq >/dev/null 2>&1 || { echo "cr-reviewer-gate: degraded (jq not on PATH)" >&2; return 3; }
+    local _CRG_REVIEW none_hold
+    _CRG_REVIEW=$(_crg_review_setting)
     if [ "$(printf '%s' "$cfg" | jq -r '.review // empty' 2>/dev/null || true)" = no_code_review ]; then
+        none_hold=$(_crg_cross_only "$num" "$head" only-check)
+        [ -z "$none_hold" ] || { printf '%s\n' "$none_hold"; return 1; }
         echo "NOTE: review is no_code_review here (critics.json \"review\", or CR_PROFILE=none) — no reviewer gates head $head of PR #$num; CI alone decides."
         return 0
     fi
@@ -901,9 +1031,14 @@ cr_merge_gate() {
     if [ -z "$sel" ]; then _cmg_degrade "no PR selector"; return 0; fi
     command -v gh >/dev/null 2>&1 || { _cmg_degrade "gh not on PATH"; return 0; }
     command -v jq >/dev/null 2>&1 || { _cmg_degrade "jq not on PATH"; return 0; }
+    local _CRG_REVIEW none=0 none_hold
+    _CRG_REVIEW=$(_crg_review_setting)
     if [ "$(printf '%s' "$cfg" | jq -r '.review // empty' 2>/dev/null || true)" = no_code_review ]; then
-        echo "NOTE: review is no_code_review here (critics.json \"review\", or CR_PROFILE=none) — no reviewer gates this merge; CI alone decides." >&2
-        return 0
+        case "$_CRG_REVIEW" in
+            cross-family-only|unreadable*) none=1 ;;
+            *) echo "NOTE: review is no_code_review here (critics.json \"review\", or CR_PROFILE=none) — no reviewer gates this merge; CI alone decides." >&2
+               return 0 ;;
+        esac
     fi
 
     local meta url num head owner name
@@ -919,6 +1054,12 @@ cr_merge_gate() {
     owner=$(printf '%s' "$url" | sed -n 's|^https://[^/]*/\([^/]*\)/.*|\1|p')
     name=$(printf '%s' "$url"  | sed -n 's|^https://[^/]*/[^/]*/\([^/]*\)/.*|\1|p')
     if [ -z "$owner" ] || [ -z "$name" ]; then _cmg_degrade "cannot parse owner/name from $url"; return 0; fi
+    if [ "$none" -eq 1 ]; then
+        none_hold=$(_crg_cross_only "$num" "$head" only-check)
+        [ -n "$none_hold" ] || return 0
+        printf '%s\n' "$none_hold" | sed 's/^HOLD: /BLOCK: /'
+        return 2
+    fi
 
     local crg_out crg_rc=0 crg_degraded=0 _CRG_RELEASE=0 _CRG_FAM="" _CRG_FAM_SLOT="" _CRG_FAM_HOLD="" _CRG_PAIR_BRANCH="" _CRG_PAIR_DEFAULT="" _CRG_PAIR_AUTHORS="" _CRG_UNSET=0 _CRG_WRITER_HOLD=""
     _crg_family "$owner" "$name" "$num" "$head"
@@ -938,7 +1079,7 @@ cr_merge_gate() {
     esac
     if [ -n "$crg_out" ]; then
         printf '%s\n' "$crg_out"
-        printf '%s\n' "$crg_out" | grep '^NOTE: .* (advisory)' >&2 || true
+        printf '%s\n' "$crg_out" | grep -E '^NOTE: (.* \(advisory\)|no finished /pr-check)' >&2 || true
     fi
 
     local body_line body_rc outside nitpick prior_outside substantive body_degraded=0 body_nitpick=0 tok

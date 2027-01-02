@@ -39,7 +39,7 @@ test("J1. the standalone HTML pages are byte-identical at their docs/ paths", as
 
 function localPaths(html: string, from: string): string[] {
   const out = new Set<string>();
-  for (const m of html.matchAll(/\b(?:href|src)=(?:"([^"]+)"|'([^']+)')/g)) {
+  for (const m of html.matchAll(/(?<![\w-])(?:href|src)=(?:"([^"]+)"|'([^']+)')/g)) {
     const raw = m[1] ?? m[2];
     if (/^(?:[a-z][a-z0-9+.-]*:|\/\/|#)/i.test(raw)) continue;
     const u = new URL(raw, `http://site${from}`);

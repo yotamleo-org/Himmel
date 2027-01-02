@@ -79,7 +79,7 @@ func TestSameAnswerOnMixedCommands(t *testing.T) {
 		"cat <<'EOF'\n-v /:/host\nEOF",
 		"caf\u00e9 --cap-add=ALL",
 	} {
-		for _, tool := range []string{"Bash", "PowerShell", "Read"} {
+		for _, tool := range []string{"Bash", "Read"} {
 			for j, env := range []map[string]string{{"LANG": ""}, {"LANG": "", "LC_CTYPE": "C.UTF-8"}, {}} {
 				cases = append(cases, scripttest.Case{Name: fmt.Sprintf("%d %s %d", i, tool, j), Tool: tool, Command: &cmd, Env: env})
 			}
@@ -97,7 +97,7 @@ func TestSameAnswerOnMixedCommands(t *testing.T) {
 	} {
 		cases = append(cases, scripttest.Case{Name: fmt.Sprintf("input %d", i), Input: input})
 	}
-	cases = append(cases, scripttest.Mix(cases, 400, 11625, "Bash", "PowerShell")...)
+	cases = append(cases, scripttest.Mix(cases, 400, 11625, "Bash")...)
 	answered, refused := scripttest.AnsweredAlike(t, scripttest.Suite{Script: script, Data: "testdata", Check: Check}, cases)
 	t.Logf("%d cases: %d answered in Go, %d refused", len(cases), answered, refused)
 	if answered < 100 {
@@ -118,13 +118,11 @@ func TestNoAnswerForSpecialBlanks(t *testing.T) {
 		return d, err
 	}
 	w := scripttest.NewWorld(t, s)
-	for _, tool := range []string{"Bash", "PowerShell"} {
-		for _, blank := range []string{" ", "\v", "\f", "\u0085", "\u00a0", "\u1680", "\u2000", "\u2003", "\u2007", "\u200a", "\u2028", "\u2029", "\u202f", "\u205f", "\u3000"} {
-			text := "ls" + blank + "x"
-			w.Go(scripttest.Case{Tool: tool, Command: &text})
-			if handed != (blank != " ") {
-				t.Errorf("%s %q: handed to the script = %v", tool, text, handed)
-			}
+	for _, blank := range []string{" ", "\v", "\f", "\u0085", "\u00a0", "\u1680", "\u2000", "\u2003", "\u2007", "\u200a", "\u2028", "\u2029", "\u202f", "\u205f", "\u3000"} {
+		text := "ls" + blank + "x"
+		w.Go(scripttest.Case{Tool: "Bash", Command: &text})
+		if handed != (blank != " ") {
+			t.Errorf("%q: handed to the script = %v", text, handed)
 		}
 	}
 }

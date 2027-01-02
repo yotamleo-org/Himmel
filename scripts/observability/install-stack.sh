@@ -19,7 +19,6 @@ die() { echo "install-stack: $*" >&2; exit "${2:-1}"; }
 case "$(uname -s 2>/dev/null)" in
     Linux) PLATFORM=linux ;;
     Darwin) PLATFORM=macos ;;
-    MINGW*|MSYS*|CYGWIN*) die "Windows is not supported" 2 ;;
     *) die "unsupported platform: $(uname -s 2>/dev/null)" 2 ;;
 esac
 

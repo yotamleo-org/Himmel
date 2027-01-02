@@ -20,7 +20,7 @@ chmod +x "$w/bin/crontab"
 git init -q --bare "$w/repo.git" || { echo "setup: no fixture repository"; exit 2; }
 
 tilde=\~/bridge.conf
-out="$(GIT_DIR="$w/repo.git" GIT_WORK_TREE="$PWD" HOME="$user" USERPROFILE="$user" CLAUDE_CONFIG_DIR="$w/config" TELEGRAM_ENV="$tilde" PATH="$w/bin:$PATH" node "$capture" --json)" ||
+out="$(GIT_DIR="$w/repo.git" GIT_WORK_TREE="$PWD" HOME="$user" CLAUDE_CONFIG_DIR="$w/config" TELEGRAM_ENV="$tilde" PATH="$w/bin:$PATH" node "$capture" --json)" ||
     { echo "setup: the capture ended with an error"; exit 2; }
 enabled="$(printf '%s' "$out" | node -e 'console.log(JSON.parse(require("fs").readFileSync(0, "utf8")).profile.bridge.enabled)')"
 echo "bridge.enabled reads: ${enabled:-nothing}"

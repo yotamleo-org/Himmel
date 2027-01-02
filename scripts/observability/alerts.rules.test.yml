@@ -1,6 +1,5 @@
 # promtool unit tests over recorded series for alerts.rules.yml (run from scripts/observability).
 # Usage: promtool test rules alerts.rules.test.yml
-# Windows bundled path (not on PATH): "$LOCALAPPDATA/himmel/observability/prometheus-<ver>/promtool.exe" test rules alerts.rules.test.yml
 rule_files:
   - alerts.rules.yml
 

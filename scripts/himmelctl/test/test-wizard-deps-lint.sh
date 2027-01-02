@@ -21,7 +21,7 @@ cleanup() { rm -rf "$work"; }
 trap cleanup EXIT
 . "$repo_root/scripts/himmelctl/test/_hermetic-home.sh"
 
-lint_w="$(winpath "$lint")"
+lint_w="$lint"
 
 base_deps() {
   cat <<'JSON'
@@ -46,10 +46,10 @@ JSON
 
 base_path="$work/base.json"
 base_deps > "$base_path"
-base_w="$(winpath "$base_path")"
+base_w="$base_path"
 
 run_lint() {
-  "$node_bin" "$lint_w" "$(winpath "$1")"
+  "$node_bin" "$lint_w" "$1"
 }
 
 mutate_base() {
@@ -59,7 +59,7 @@ const [, basePath, outPath] = process.argv;
 const m = JSON.parse(require('fs').readFileSync(basePath, 'utf8'));
 $mutation
 require('fs').writeFileSync(outPath, JSON.stringify(m, null, 2));
-" "$base_w" "$(winpath "$out")"
+" "$base_w" "$out"
 }
 
 caseA="$work/case-a.json"
@@ -126,7 +126,7 @@ grepq "$errG" -i 'duplicate' || fail "case g: error should say duplicate (got: $
 echo "ok: case g — duplicate dep ids exit 1"
 
 set +e
-outH=$(DEPS_PATH="$(winpath "$deps_path")" "$node_bin" "$lint_w" 2>&1); rcH=$?
+outH=$(DEPS_PATH="$deps_path" "$node_bin" "$lint_w" 2>&1); rcH=$?
 set -e
 [ "$rcH" -eq 0 ] || fail "case h: the real deps.json should lint clean (got rc=$rcH): $outH"
 echo "ok: case h — the real deps.json lints clean via the DEPS_PATH seam"

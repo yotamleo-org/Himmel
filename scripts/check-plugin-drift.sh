@@ -301,7 +301,7 @@ def model_values(registry):
     for critic in registry.get('panel', []) + registry.get('standby', []) + [registry.get('claude_floor', {})]:
         if 'model' in critic:
             yield critic['model']
-    yield from registry.get('alias', {}).values()
+    yield from registry.get('family_defaults', {}).values()
 
 def model_id(text):
     name = re.sub(r'\[1m\]$', '', text.strip().rsplit('/', 1)[-1])
@@ -766,13 +766,13 @@ PY
         fi
         continue
       fi
-      if ! printf '%s' "$ref" | grep -qE '^[0-9a-f]{40}$'; then
+      if ! grep -qE '^[0-9a-f]{40}$' <<< "$ref"; then
         echo "  $name: ? non-SHA ref '$ref' with no upstream override — UNCHECKED (declare it in scripts/plugin-upstreams.json)"
         incomplete=1
         continue
       fi
       head="$(gh_read api "repos/$repo/commits/HEAD" --jq '.sha' 2>/dev/null)"; api_rc=$?
-      if [ "$api_rc" -ne 0 ] || ! printf '%s' "$head" | grep -qE '^[0-9a-f]{40}$'; then
+      if [ "$api_rc" -ne 0 ] || ! grep -qE '^[0-9a-f]{40}$' <<< "$head"; then
         echo "  $name: ? upstream unreachable ($repo) — UNCHECKED"
         incomplete=1
         continue
@@ -857,12 +857,7 @@ import json, os, re, sys
 reg_path, mkt_path, only = sys.argv[1], sys.argv[2], sys.argv[3]
 
 def expand(p):
-    # Cross-platform env expansion ($VAR / ${VAR} / ${VAR:-default} / %VAR%) so
-    # the same registry entry resolves on Git Bash python AND Windows python,
-    # then forward-slash the result so `git -C <path>` is portable.
-    # ${VAR:-default}: a Windows-only var like LOCALAPPDATA is
-    # unset on Linux/macOS, so a bare ${LOCALAPPDATA} resolves to '' there
-    # instead of the platform's real default.
+    # Expands $VAR, ${VAR} and ${VAR:-default}.
     # The default itself may reference another var ($HOME/x); a bare
     # $VAR inside it isn't matched by the outer regex in one pass, so the
     # substitution runs twice — the second pass expands any $VAR the first
@@ -877,8 +872,7 @@ def expand(p):
         return os.environ.get(m.group(3), '')
     p = re.sub(pattern, rep, p)
     p = re.sub(pattern, rep, p)
-    p = re.sub(r'%([A-Za-z_][A-Za-z0-9_]*)%', lambda m: os.environ.get(m.group(1), ''), p)
-    return os.path.expanduser(p).replace('\\', '/')
+    return os.path.expanduser(p)
 
 def line(name, kind, repo, mode, v1, v2, tier, extra='', prefix=''):
     if only and name != only:
@@ -975,17 +969,17 @@ PY
             echo "  $name: ? commit_head mode '$mode' unknown — UNCHECKED (fix scripts/upstreams.json)"
             incomplete=1; continue
           fi
-          if printf '%s' "$local_ref" | grep -qE '^[0-9a-f]{40}$'; then
+          if grep -qE '^[0-9a-f]{40}$' <<< "$local_ref"; then
             local_sha="$local_ref"
           else
             local_sha="$(gh_read api "repos/$repo/commits/$local_ref" --jq '.sha' 2>/dev/null)"; api_rc=$?
-            if [ "$api_rc" -ne 0 ] || ! printf '%s' "$local_sha" | grep -qE '^[0-9a-f]{40}$'; then
+            if [ "$api_rc" -ne 0 ] || ! grep -qE '^[0-9a-f]{40}$' <<< "$local_sha"; then
               echo "  $name: ? cannot resolve local ref '$local_ref' on $repo — UNCHECKED"
               incomplete=1; continue
             fi
           fi
           head="$(gh_read api "repos/$repo/commits/HEAD" --jq '.sha' 2>/dev/null)"; api_rc=$?
-          if [ "$api_rc" -ne 0 ] || ! printf '%s' "$head" | grep -qE '^[0-9a-f]{40}$'; then
+          if [ "$api_rc" -ne 0 ] || ! grep -qE '^[0-9a-f]{40}$' <<< "$head"; then
             echo "  $name: ? upstream unreachable ($repo) — UNCHECKED"
             incomplete=1; continue
           fi
@@ -1075,7 +1069,7 @@ PY
           if [ "$latest_src" = "release" ]; then
             latest="$(gh_read api "repos/$repo/releases/latest" --jq '.tag_name' 2>/dev/null)"; api_rc=$?
             [ -z "$tag_pfx" ] || latest="${latest#"$tag_pfx"}"
-            if [ "$api_rc" -ne 0 ] || ! printf '%s' "$latest" | grep -qE '^v?[0-9]+\.[0-9]+(\.[0-9]+)?$'; then
+            if [ "$api_rc" -ne 0 ] || ! grep -qE '^v?[0-9]+\.[0-9]+(\.[0-9]+)?$' <<< "$latest"; then
               echo "  $name: ? no parseable latest release on $repo (latest_source=release) — UNCHECKED"
               incomplete=1; continue
             fi

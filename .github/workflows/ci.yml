@@ -2,7 +2,7 @@ name: CI
 
 on:
   # The full run on main. A pull request starts pr.yml instead. Every job here is ubuntu only.
-  # main-full.yml starts it at every tenth merged commit and once a night if main moved. The step
+  # main-full.yml starts it after every merge and once a night if main moved. The step
   # "Merge range since the previous main run" lists the merges it covers, and main-sweep-red.yml names
   # them in the main-red issue.
   # By hand: gh workflow run ci.yml --ref main
@@ -14,6 +14,8 @@ on:
         type: choice
         options: [use, ignore]
         default: use
+  merge_group:
+    types: [checks_requested]
 
 permissions:
   contents: read
@@ -146,14 +148,14 @@ jobs:
     needs: plan
     if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
-    # Runs in the prebuilt CI image (docs/internals/ci-image.md). A fork or
-    # dependabot[bot] run cannot pull the private package, so it gets '' (no
+    # Runs in the prebuilt CI image (docs/internals/ci-image.md). A fork's
+    # run is not counted on to pull the private package, so it gets '' (no
     # container) and the setup steps gated on !job.container.id install the
     # same tools on the host.
     # --init: an init as PID 1 reaps orphaned descendants, as on the host.
     # --privileged: bwrap and unshare need user namespaces inside the container.
     container:
-      image: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository || github.actor == 'dependabot[bot]') && (vars.CI_IMAGE || 'ghcr.io/yotamleo-org/himmel-ci@sha256:9afdaacda9c8c72b0f422a10a19fe1be4954ec0fcb8d007c01783fc56f082d43') || '' }} # env-literal-ok: the CI image's own GHCR path, pinned by digest
+      image: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) && (vars.CI_IMAGE || 'ghcr.io/yotamleo-org/himmel-ci@sha256:9afdaacda9c8c72b0f422a10a19fe1be4954ec0fcb8d007c01783fc56f082d43') || '' }} # env-literal-ok: the CI image's own GHCR path, pinned by digest
       credentials:
         username: ${{ github.actor }}
         password: ${{ github.token }}
@@ -260,7 +262,7 @@ jobs:
           node scripts/qa/qa-test-record.mjs check --diff HEAD^1..HEAD
       - id: commit-lint
         name: Lint commit messages in the PR range
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && github.event_name != 'merge_group' }}
         timeout-minutes: 10
         env:
           TICKET_ID_REQUIRED: '1'
@@ -769,12 +771,12 @@ jobs:
     # executable files (scripts/eval/.../*.sh.ref) no gate line can enumerate, so it
     # runs on every PR like main.
     runs-on: ubuntu-24.04
-    # Runs in the prebuilt CI image (docs/internals/ci-image.md). A fork or
-    # dependabot[bot] run cannot pull the private package, so it gets '' (no
+    # Runs in the prebuilt CI image (docs/internals/ci-image.md). A fork's
+    # run is not counted on to pull the private package, so it gets '' (no
     # container) and the setup steps gated on !job.container.id install the
     # same tools on the host.
     container:
-      image: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository || github.actor == 'dependabot[bot]') && (vars.CI_IMAGE || 'ghcr.io/yotamleo-org/himmel-ci@sha256:9afdaacda9c8c72b0f422a10a19fe1be4954ec0fcb8d007c01783fc56f082d43') || '' }} # env-literal-ok: the CI image's own GHCR path, pinned by digest
+      image: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) && (vars.CI_IMAGE || 'ghcr.io/yotamleo-org/himmel-ci@sha256:9afdaacda9c8c72b0f422a10a19fe1be4954ec0fcb8d007c01783fc56f082d43') || '' }} # env-literal-ok: the CI image's own GHCR path, pinned by digest
       credentials:
         username: ${{ github.actor }}
         password: ${{ github.token }}
@@ -800,7 +802,7 @@ jobs:
         if: ${{ !job.container.id }}
         with:
           node-version: '26.15.1'
-      # Run the SAME pre-commit shellcheck hook the local gate runs
+      # Run the shellcheck hook of .pre-commit-config.yaml
       # (pinned shellcheck-py version, default severity, .shellcheckrc, and the
       # hook's own vendored/fixture excludes), so nothing the hook refuses can
       # reach main. The old `shellcheck --severity=warning` over a hand-kept
@@ -905,8 +907,7 @@ jobs:
           pids+=("$!")
           for pid in "${pids[@]}"; do wait "$pid" || rc=1; done
           exit "$rc"
-      # The skill/command size cap (skill-lint) and the oxlint
-      # complexity ratchet + bug-class hardening gates (and the test-honesty
+      # The skill/command size cap (skill-lint), oxlint (and the test-honesty
       # ratchet over the tests) ran only on a committer's
       # machine, so a commit with hooks skipped landed unchecked. A PR runs them
       # on its CHANGED files in pr.yml; this is the full tree. OXLINT_FAIL_CLOSED=1
@@ -915,13 +916,20 @@ jobs:
         if: ${{ !job.container.id }}
         with:
           bun-version-file: .bun-version
-      - name: skill size, oxlint and test honesty (whole tree)
+      - name: pinned ruff for the Python lint
+        if: ${{ github.event_name != 'pull_request' && !job.container.id }}
+        run: |
+          python3 -m pip install --disable-pip-version-check --require-hashes --only-binary=:all: --target "$RUNNER_TEMP/ruff-pinned" -r .github/ci-image/requirements-ruff.txt
+          echo "$RUNNER_TEMP/ruff-pinned/bin" >> "$GITHUB_PATH"
+      - name: skill size, oxlint, ruff and test honesty (whole tree)
         if: github.event_name != 'pull_request'
         env:
           OXLINT_FAIL_CLOSED: '1'
         run: |
           rc=0
-          for lint in lint/skill-lint hooks/check-oxlint-complexity hooks/check-oxlint-hardening lint/check-test-honesty; do bash "scripts/$lint.sh" || rc=1; done
+          for lint in skill-lint check-test-honesty; do bash "scripts/lint/$lint.sh" || rc=1; done
+          node scripts/lint/check-oxlint.mjs --all || rc=1
+          node scripts/lint/check-ruff.mjs --all || rc=1
           exit "$rc"
       # Advisory, never gating. Names the docs pages the change touches
       # and the remark rows the judge's docs-reviewer run applies to them, and checks
@@ -958,9 +966,6 @@ jobs:
             dir: plugins/himmel-gh
           - pkg: himmel-jira
             dir: plugins/himmel-jira
-          - pkg: himmel-bus
-            dir: marketplace/plugins/himmel-bus
-            node: '26.15.1'
           - pkg: luna-mcp
             dir: marketplace/plugins/luna-mcp
             node: '26.15.1'
@@ -979,19 +984,14 @@ jobs:
         run: npm ci --ignore-scripts
         working-directory: ${{ matrix.dir || format('scripts/{0}', matrix.pkg) }}
       - name: JS suite report dir
-        if: ${{ matrix.pkg != 'himmel-bus' && !(needs.plan.result == 'success' && needs.plan.outputs.run_node_suites == 'false') }}
+        if: ${{ !(needs.plan.result == 'success' && needs.plan.outputs.run_node_suites == 'false') }}
         run: mkdir -p "$RUNNER_TEMP/js-suite-report"
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         if: ${{ (matrix.pkg == 'jira' || matrix.pkg == 'jira-node22-floor') && !(needs.plan.result == 'success' && needs.plan.outputs.run_node_suites == 'false') }}
         with:
           bun-version-file: .bun-version
-      - if: ${{ matrix.pkg != 'himmel-bus' && matrix.pkg != 'luna-mcp' && !(needs.plan.result == 'success' && needs.plan.outputs.run_node_suites == 'false') }}
+      - if: ${{ matrix.pkg != 'luna-mcp' && !(needs.plan.result == 'success' && needs.plan.outputs.run_node_suites == 'false') }}
         run: bash "$GITHUB_WORKSPACE/scripts/ci/live-witness.sh" run --label node-suites/${{ matrix.pkg }} -- npm test -- --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/js-suite-report/vitest.json"
-        working-directory: ${{ matrix.dir || format('scripts/{0}', matrix.pkg) }}
-      - if: ${{ matrix.pkg == 'himmel-bus' && !(needs.plan.result == 'success' && needs.plan.outputs.run_node_suites == 'false') }}
-        run: bash "$GITHUB_WORKSPACE/scripts/ci/live-witness.sh" run --label node-suites/${{ matrix.pkg }} -- npm test
-        env:
-          NODE_OPTIONS: --test-reporter=${{ github.workspace }}/scripts/ci/node-suite-reporter.mjs --test-reporter-destination=${{ runner.temp }}/node-himmel-bus.jsonl --test-reporter=spec --test-reporter-destination=stdout
         working-directory: ${{ matrix.dir || format('scripts/{0}', matrix.pkg) }}
       - name: Pinned gitleaks for luna-mcp
         if: ${{ matrix.pkg == 'luna-mcp' && !(needs.plan.result == 'success' && needs.plan.outputs.run_node_suites == 'false') }}
@@ -1021,14 +1021,11 @@ jobs:
       - if: ${{ !cancelled() && matrix.pkg == 'jira' && !(needs.plan.result == 'success' && needs.plan.outputs.run_node_suites == 'false') }}
         run: bash "$GITHUB_WORKSPACE/scripts/ci/live-witness.sh" run --label node-suites/readiness-adapter -- bash scripts/handover/chief-kit/readiness-adapter-suite.sh --test-reporter-destination="$RUNNER_TEMP/js-suite-report/node-readiness-adapter.jsonl"
       - name: JS suite manifest
-        if: ${{ !cancelled() && matrix.pkg != 'himmel-bus' && matrix.pkg != 'luna-mcp' && !(needs.plan.result == 'success' && needs.plan.outputs.run_node_suites == 'false') }}
+        if: ${{ !cancelled() && matrix.pkg != 'luna-mcp' && !(needs.plan.result == 'success' && needs.plan.outputs.run_node_suites == 'false') }}
         run: node scripts/ci/js-suite-manifest.mjs --out js-suite-manifest/manifest-js-node-suites-${{ matrix.pkg }}.txt --report vitest "$RUNNER_TEMP/js-suite-report/vitest.json" .${{ matrix.pkg == 'jira' && ' --report node "$RUNNER_TEMP/js-suite-report/node-readiness-adapter.jsonl" .' || '' }} || echo "::warning title=js-suite-manifest::the writer failed, so these suites go local"
       - name: JS suite manifest (luna-mcp)
         if: ${{ !cancelled() && matrix.pkg == 'luna-mcp' && !(needs.plan.result == 'success' && needs.plan.outputs.run_node_suites == 'false') }}
         run: node scripts/ci/js-suite-manifest.mjs --out js-suite-manifest/manifest-js-node-suites-luna-mcp.txt --report node "$RUNNER_TEMP/js-suite-report/node-luna-mcp.jsonl" marketplace/plugins/luna-mcp || echo "::warning title=js-suite-manifest::the writer failed, so these suites go local"
-      - name: JS suite manifest (himmel-bus)
-        if: ${{ !cancelled() && matrix.pkg == 'himmel-bus' && !(needs.plan.result == 'success' && needs.plan.outputs.run_node_suites == 'false') }}
-        run: node scripts/ci/js-suite-manifest.mjs --out js-suite-manifest/manifest-js-node-suites-himmel-bus.txt --report node "$RUNNER_TEMP/node-himmel-bus.jsonl" marketplace/plugins/himmel-bus || echo "::warning title=js-suite-manifest::the writer failed, so these suites go local"
       - name: Upload JS suite manifest
         if: ${{ !cancelled() && !(needs.plan.result == 'success' && needs.plan.outputs.run_node_suites == 'false') }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -1130,12 +1127,12 @@ jobs:
     # package.json (a committed one under scripts/ trips the npm-audit gates for a
     # package with nothing to install). Run its node:test suites directly.
     runs-on: ubuntu-24.04
-    # Runs in the prebuilt CI image (docs/internals/ci-image.md). A fork or
-    # dependabot[bot] run cannot pull the private package, so it gets '' (no
+    # Runs in the prebuilt CI image (docs/internals/ci-image.md). A fork's
+    # run is not counted on to pull the private package, so it gets '' (no
     # container) and the setup steps gated on !job.container.id install the
     # same tools on the host.
     container:
-      image: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository || github.actor == 'dependabot[bot]') && (vars.CI_IMAGE || 'ghcr.io/yotamleo-org/himmel-ci@sha256:9afdaacda9c8c72b0f422a10a19fe1be4954ec0fcb8d007c01783fc56f082d43') || '' }} # env-literal-ok: the CI image's own GHCR path, pinned by digest
+      image: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) && (vars.CI_IMAGE || 'ghcr.io/yotamleo-org/himmel-ci@sha256:9afdaacda9c8c72b0f422a10a19fe1be4954ec0fcb8d007c01783fc56f082d43') || '' }} # env-literal-ok: the CI image's own GHCR path, pinned by digest
       credentials:
         username: ${{ github.actor }}
         password: ${{ github.token }}
@@ -1210,7 +1207,7 @@ jobs:
     name: hook-lib-suites
     runs-on: ubuntu-24.04
     container:
-      image: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository || github.actor == 'dependabot[bot]') && (vars.CI_IMAGE || 'ghcr.io/yotamleo-org/himmel-ci@sha256:9afdaacda9c8c72b0f422a10a19fe1be4954ec0fcb8d007c01783fc56f082d43') || '' }} # env-literal-ok: the CI image's own GHCR path, pinned by digest
+      image: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) && (vars.CI_IMAGE || 'ghcr.io/yotamleo-org/himmel-ci@sha256:9afdaacda9c8c72b0f422a10a19fe1be4954ec0fcb8d007c01783fc56f082d43') || '' }} # env-literal-ok: the CI image's own GHCR path, pinned by digest
       credentials:
         username: ${{ github.actor }}
         password: ${{ github.token }}
@@ -1269,7 +1266,7 @@ jobs:
     name: observability-and-himmelctl-suites
     runs-on: ubuntu-24.04
     container:
-      image: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository || github.actor == 'dependabot[bot]') && (vars.CI_IMAGE || 'ghcr.io/yotamleo-org/himmel-ci@sha256:9afdaacda9c8c72b0f422a10a19fe1be4954ec0fcb8d007c01783fc56f082d43') || '' }} # env-literal-ok: the CI image's own GHCR path, pinned by digest
+      image: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) && (vars.CI_IMAGE || 'ghcr.io/yotamleo-org/himmel-ci@sha256:9afdaacda9c8c72b0f422a10a19fe1be4954ec0fcb8d007c01783fc56f082d43') || '' }} # env-literal-ok: the CI image's own GHCR path, pinned by digest
       credentials:
         username: ${{ github.actor }}
         password: ${{ github.token }}
@@ -1384,11 +1381,11 @@ jobs:
         if: matrix.pkg == 'plugins'
         timeout-minutes: 5
         run: |
-          (cd marketplace/plugins/claude-hud && npm ci --ignore-scripts --no-audit --no-fund && npm run build)
+          (cd marketplace/plugins/claude-hud && npm ci --ignore-scripts --no-audit --no-fund && npm run typecheck)
           (cd marketplace/plugins/pstack/skills/statechart/scripts && npm ci --ignore-scripts --no-audit --no-fund)
       - if: ${{ !cancelled() && matrix.pkg == 'plugins' }}
         working-directory: marketplace/plugins/claude-hud
-        run: ls tests/*.test.js && bash "$GITHUB_WORKSPACE/scripts/ci/live-witness.sh" run --label other-js-suites/claude-hud -- node --test --test-reporter="$GITHUB_WORKSPACE/scripts/ci/node-suite-reporter.mjs" --test-reporter-destination="$RUNNER_TEMP/js-suite-report/node-other-hud.jsonl" --test-reporter=spec --test-reporter-destination=stdout tests/*.test.js
+        run: ls tests/*.test.js && bash "$GITHUB_WORKSPACE/scripts/ci/live-witness.sh" run --label other-js-suites/claude-hud -- node --import ./tests/clean-env.js --test --test-reporter="$GITHUB_WORKSPACE/scripts/ci/node-suite-reporter.mjs" --test-reporter-destination="$RUNNER_TEMP/js-suite-report/node-other-hud.jsonl" --test-reporter=spec --test-reporter-destination=stdout tests/*.test.js
       - if: ${{ !cancelled() && matrix.pkg == 'plugins' }}
         working-directory: marketplace/plugins/pstack/skills/statechart/scripts
         run: ls test/*.test.ts && bash "$GITHUB_WORKSPACE/scripts/ci/live-witness.sh" run --label other-js-suites/statechart -- node --test --disable-warning=ExperimentalWarning --test-reporter="$GITHUB_WORKSPACE/scripts/ci/node-suite-reporter.mjs" --test-reporter-destination="$RUNNER_TEMP/js-suite-report/node-other-statechart.jsonl" --test-reporter=spec --test-reporter-destination=stdout test/*.test.ts
@@ -1449,12 +1446,12 @@ jobs:
     # Every runs-on in this file names ubuntu-24.04, never the floating ubuntu-latest:
     # it moved to ubuntu-26.04 on 2026-11-04 and the consult sandbox smoke (ci-quick S1) broke.
     runs-on: ubuntu-24.04
-    # Runs in the prebuilt CI image (docs/internals/ci-image.md). A fork or
-    # dependabot[bot] run cannot pull the private package, so it gets '' (no
+    # Runs in the prebuilt CI image (docs/internals/ci-image.md). A fork's
+    # run is not counted on to pull the private package, so it gets '' (no
     # container) and the setup steps gated on !job.container.id install the
     # same tools on the host.
     container:
-      image: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository || github.actor == 'dependabot[bot]') && (vars.CI_IMAGE || 'ghcr.io/yotamleo-org/himmel-ci@sha256:9afdaacda9c8c72b0f422a10a19fe1be4954ec0fcb8d007c01783fc56f082d43') || '' }} # env-literal-ok: the CI image's own GHCR path, pinned by digest
+      image: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) && (vars.CI_IMAGE || 'ghcr.io/yotamleo-org/himmel-ci@sha256:9afdaacda9c8c72b0f422a10a19fe1be4954ec0fcb8d007c01783fc56f082d43') || '' }} # env-literal-ok: the CI image's own GHCR path, pinned by digest
       credentials:
         username: ${{ github.actor }}
         password: ${{ github.token }}
@@ -1621,12 +1618,12 @@ jobs:
     needs: plan
     if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
-    # Runs in the prebuilt CI image (docs/internals/ci-image.md). A fork or
-    # dependabot[bot] run cannot pull the private package, so it gets '' (no
+    # Runs in the prebuilt CI image (docs/internals/ci-image.md). A fork's
+    # run is not counted on to pull the private package, so it gets '' (no
     # container) and the setup steps gated on !job.container.id install the
     # same tools on the host.
     container:
-      image: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository || github.actor == 'dependabot[bot]') && (vars.CI_IMAGE || 'ghcr.io/yotamleo-org/himmel-ci@sha256:9afdaacda9c8c72b0f422a10a19fe1be4954ec0fcb8d007c01783fc56f082d43') || '' }} # env-literal-ok: the CI image's own GHCR path, pinned by digest
+      image: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) && (vars.CI_IMAGE || 'ghcr.io/yotamleo-org/himmel-ci@sha256:9afdaacda9c8c72b0f422a10a19fe1be4954ec0fcb8d007c01783fc56f082d43') || '' }} # env-literal-ok: the CI image's own GHCR path, pinned by digest
       credentials:
         username: ${{ github.actor }}
         password: ${{ github.token }}
@@ -1775,15 +1772,15 @@ jobs:
     # scripts/vm/ci-runner/job-started-hook.sh, which refuses the rest anyway, so
     # a job this expression would misroute fails there instead of running code.
     runs-on: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && contains(fromJSON('["yotamleo","yotamleo11-test"]'), github.event.pull_request.user.login) && contains(fromJSON('["yotamleo","yotamleo11-test"]'), github.actor) && contains(fromJSON('["yotamleo","yotamleo11-test"]'), github.triggering_actor) && vars.HIMMEL_VM_RUNNER == 'on') && fromJSON('["self-hosted","himmel-vm"]') || (vars.CI_GCP == 'on' && contains(fromJSON('["yotamleo","yotamleo11-test"]'), github.actor) && contains(fromJSON('["yotamleo","yotamleo11-test"]'), github.triggering_actor) && (github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && contains(fromJSON('["yotamleo","yotamleo11-test"]'), github.event.pull_request.user.login)))) && fromJSON('["self-hosted","gcp"]') || 'ubuntu-24.04' }}
-    # Runs in the prebuilt CI image (docs/internals/ci-image.md). A fork or
-    # dependabot[bot] run cannot pull the private package, so it gets '' (no
+    # Runs in the prebuilt CI image (docs/internals/ci-image.md). A fork's
+    # run is not counted on to pull the private package, so it gets '' (no
     # container) and the setup steps gated on !job.container.id install the
     # same tools on the host.
     # A self-hosted route (himmel-vm, gcp) keeps its own baked tools: '' too.
     # --init: an init as PID 1 reaps orphaned descendants, as on the host.
     # --privileged: bwrap and unshare need user namespaces inside the container.
     container:
-      image: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository || github.actor == 'dependabot[bot]' || vars.HIMMEL_VM_RUNNER == 'on' || vars.CI_GCP == 'on') && (vars.CI_IMAGE || 'ghcr.io/yotamleo-org/himmel-ci@sha256:9afdaacda9c8c72b0f422a10a19fe1be4954ec0fcb8d007c01783fc56f082d43') || '' }} # env-literal-ok: the CI image's own GHCR path, pinned by digest
+      image: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository || vars.HIMMEL_VM_RUNNER == 'on' || vars.CI_GCP == 'on') && (vars.CI_IMAGE || 'ghcr.io/yotamleo-org/himmel-ci@sha256:9afdaacda9c8c72b0f422a10a19fe1be4954ec0fcb8d007c01783fc56f082d43') || '' }} # env-literal-ok: the CI image's own GHCR path, pinned by digest
       credentials:
         username: ${{ github.actor }}
         password: ${{ github.token }}
@@ -2283,8 +2280,12 @@ jobs:
           if-no-files-found: ignore
           retention-days: 90
 
+  queue-touched:
+    if: ${{ github.event_name == 'merge_group' }}
+    uses: ./.github/workflows/queue-touched.yml
+
   ci-gate:
-    needs: [bun-suites-result, claude-startup, commit-lint, doc-invariants, git-env-scrub, guardrail-matrices, lanes-and-trust-suites, hook-lib-suites, observability-and-himmelctl-suites, leak-classes, lint, node-suites, other-js-suites, secret-scan, security-scan, shell-unit, unchecked-mktemp-range, bwk-awk-mktemp-gate, ci-quick, jira-cli-smoke, plan, plugin-version-bump]
+    needs: [bun-suites-result, claude-startup, commit-lint, doc-invariants, git-env-scrub, guardrail-matrices, lanes-and-trust-suites, hook-lib-suites, observability-and-himmelctl-suites, leak-classes, lint, node-suites, other-js-suites, secret-scan, security-scan, shell-unit, unchecked-mktemp-range, bwk-awk-mktemp-gate, ci-quick, jira-cli-smoke, plan, plugin-version-bump, queue-touched]
     if: ${{ always() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -2294,7 +2295,7 @@ jobs:
         env:
           NEEDS_JSON: ${{ toJSON(needs) }}
           REQUIRED: bun-suites-result claude-startup commit-lint doc-invariants git-env-scrub guardrail-matrices lanes-and-trust-suites hook-lib-suites observability-and-himmelctl-suites leak-classes lint node-suites other-js-suites secret-scan security-scan shell-unit unchecked-mktemp-range
-          OPTIONAL: bwk-awk-mktemp-gate ci-quick jira-cli-smoke plan plugin-version-bump
+          OPTIONAL: bwk-awk-mktemp-gate ci-quick jira-cli-smoke plan plugin-version-bump queue-touched
         run: |
           rc=0
           for job in $REQUIRED $OPTIONAL; do
@@ -2306,6 +2307,19 @@ jobs:
           done
           [ "$rc" != 0 ] || echo "green full run: $GITHUB_SHA" | tee -a "$GITHUB_STEP_SUMMARY"
           exit "$rc"
+
+  tests:
+    name: ${{ github.event_name == 'merge_group' && 'tests' || 'tests (merge queue only)' }}
+    needs: ci-gate
+    if: ${{ always() && github.event_name == 'merge_group' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: The full run is green
+        env:
+          GATE: ${{ needs.ci-gate.result }}
+        run: '[ "$GATE" = success ]'
 
   main-sweep-report:
     needs: ci-gate

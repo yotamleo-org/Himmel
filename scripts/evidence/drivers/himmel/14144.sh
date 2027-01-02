@@ -20,7 +20,7 @@ head="$(printf '%040d' 1)"
 
 ask() {
     local effort_line="$1" protection="$2" text
-    text="$(printf '# VERDICT J - judge\n\nwriter-session: native\n\n## Verdict\n\n**GO** for head %s.\n\nmodel: claude-opus-5-5\n%s\nreason\n' "$head" "$effort_line")"
+    text="$(printf '# VERDICT J - judge\n\nwriter-session: native\n\n## Verdict\n\n**GO** for head %s.\n\nmodel: claude-opus-5-6\n%s\nreason\n' "$head" "$effort_line")"
     go_check_verdict_route "$text" "$repo" "$head" J "" "" full-floor "$protection" 2>&1
 }
 want() {

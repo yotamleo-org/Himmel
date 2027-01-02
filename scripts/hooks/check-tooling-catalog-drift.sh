@@ -97,17 +97,6 @@ if ({commands, "docs/commands-catalog.md", "scripts/lib/is-main.mjs"} & changed
     check(["node", commands], [".claude/commands/*.md", "docs/commands-catalog.md",
                                "scripts/lib/is-main.mjs"], ["check"])
 
-graph = "docs/guide/dev-graph/graph.json"
-checker = "scripts/docs/check-dev-graph.sh"
-if graph in tracked or graph in deleted:
-    try:
-        data = json.loads(staged(graph))
-        refs = [s["file"] for row in data["nodes"] + data["edges"] for s in row.get("sources", [])]
-        refs.extend(data["coverage"])
-    except (ValueError, KeyError, TypeError, AttributeError):
-        sys.exit(f"Repair {graph} and run bash {checker}")
-    check(["bash", checker], [graph, "scripts/docs/test-dev-graph.sh", "scripts/lib/prim.sh", *refs], [])
-
 records = "scripts/docs/licence-records.md"
 passages = staged(records).partition("<!-- credits-passages:start -->")[2].partition("<!-- credits-passages:end -->")[0]
 check(["node", "scripts/docs/generate-credits.mjs"], [
@@ -151,8 +140,6 @@ with tempfile.TemporaryDirectory(prefix="staged-docs-") as work:
             ok = all(p in tracked and (Path(work) / p).read_bytes() ==
                      (Path(work) / "generated" / Path(p).name).read_bytes() for p in assets)
         if not ok:
-            if command[1] == checker:
-                sys.exit(f"Repair {graph} and run bash {checker}")
             if command[1] == commands:
                 command.append("write")
             sys.exit("Regenerate and stage the result: " + " ".join(command))

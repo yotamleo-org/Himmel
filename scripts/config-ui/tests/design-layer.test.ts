@@ -85,13 +85,12 @@ test("app.css carries the mockups' full shared component set", () => {
   expect(read(join(PUBLIC, "theme.css")), ".dot").toMatch(rule(".dot"));
   expect(css).toMatch(/(^|\n)\.tab\{[^}]*font:[^;]*var\(--font-mono\)/);
   expect(css).toMatch(/\.tab\[aria-selected="true"\]\{[^}]*border-bottom-color:var\(--gc,var\(--accent\)\)/);
-  expect(css).toMatch(/(^|\n)main\{[^}]*padding:var\(--s4\) var\(--s4\) var\(--s5\)/);
+  expect(css).toMatch(/(^|\n)main\{[^}]*padding:var\(--s4\) var\(--g\) var\(--s5\)/);
 });
 
 test("the page header is one shared render helper, not a page-local copy", async () => {
   const { pageHeader } = await import("../public/render.js");
   expect(pageHeader("Shift", "a <b> sub")).toBe('<header class="ph"><h1>Shift</h1><p>a &lt;b&gt; sub</p></header>');
-  for (const f of ["roadmap.js"]) expect(read(join(PUBLIC, f)), f).not.toMatch(/const pageHeader\s*=/);
 });
 
 test("the shell keeps live version identity under the lowercase himmel brand, with no rail footer", () => {

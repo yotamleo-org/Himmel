@@ -155,11 +155,6 @@ bash_json() {
     cmd="${cmd//\\/\\\\}"; cmd="${cmd//\"/\\\"}"; cmd="${cmd//$'\n'/\\n}"
     printf '{"tool_name":"Bash","tool_input":{"command":"%s","cwd":"%s"}}' "$cmd" "$cwd"
 }
-pwsh_json() {
-    local cmd="$1" cwd="$2"
-    cmd="${cmd//\\/\\\\}"; cmd="${cmd//\"/\\\"}"
-    printf '{"tool_name":"PowerShell","tool_input":{"command":"%s","cwd":"%s"}}' "$cmd" "$cwd"
-}
 apply_patch_json() {
     local cmd="$1" cwd="$2"
     cmd="${cmd//\\/\\\\}"; cmd="${cmd//\"/\\\"}"; cmd="${cmd//$'\n'/\\n}"
@@ -186,6 +181,7 @@ run_check_batch "$REPO" \
 echo "== 3: active Write - basename classes deny (any depth / outside repo) =="
 run_check_batch "$REPO" \
     "3: hooks.json (nested, plugin tree)" deny "$REPO/marketplace/plugins/himmel-ops/hooks/hooks.json" \
+    "3: hook-chains.conf (any tree)" deny "$REPO/docs/foo/hook-chains.conf" \
     "3: CLAUDE.md nested under docs/foo" deny "$REPO/docs/foo/CLAUDE.md" \
     "3: AGENTS.md at repo root" deny "$REPO/AGENTS.md"
 run_check_batch "$HERMES" \
@@ -214,7 +210,7 @@ run_hook deny "5: Write file_path -> deny (retains active Write-dispatch coverag
 run_hook allow "5: Write file_path non-enforcement -> allow (retains active Write-dispatch coverage)" \
     "$(write_json "$REPO/README.md" "$REPO")" 1
 
-echo "== 6: Bash/PowerShell write-shapes deny =="
+echo "== 6: Bash write-shapes deny =="
 run_hook deny "6: echo > scripts/hooks/a.sh" "$(bash_json "echo x > scripts/hooks/a.sh" "$REPO")" 1
 run_hook deny "6: sed -i .pre-commit-config.yaml" "$(bash_json "sed -i s/a/b/ .pre-commit-config.yaml" "$REPO")" 1
 run_hook deny "6: cp /tmp/x CLAUDE.md (target)" "$(bash_json "cp /tmp/x CLAUDE.md" "$REPO")" 1
@@ -228,7 +224,6 @@ run_hook deny "6: install -m755 scripts/hooks/a.sh" "$(bash_json "install -m755 
 run_hook deny "6: dd of=scripts/guardrails/lib.sh" "$(bash_json "dd if=/tmp/x of=scripts/guardrails/lib.sh" "$REPO")" 1
 run_hook deny "6: git config core.hooksPath /tmp/nohooks" "$(bash_json "git config core.hooksPath /tmp/nohooks" "$REPO")" 1
 run_hook deny "6: git config --local core.hooksPath /tmp/nohooks" "$(bash_json "git config --local core.hooksPath /tmp/nohooks" "$REPO")" 1
-run_hook deny "6: PowerShell Set-Content scripts/hooks/a.sh" "$(pwsh_json "Set-Content scripts/hooks/a.sh" "$REPO")" 1
 for spelling in \
     "sort -o scripts/hooks/a.sh /dev/null" \
     "awk -i inplace 1 scripts/hooks/a.sh" \
@@ -309,15 +304,6 @@ run_hook allow "10: missing policy while INACTIVE -> exit 0" \
 run_hook allow "10: malformed stdin JSON while INACTIVE -> exit 0" "$malformed" 0
 
 echo "== 11: path forms =="
-msys_form() {
-    case "$1" in
-        [A-Za-z]:/*)
-            local drv; drv="$(printf '%s' "${1%%:*}" | tr '[:upper:]' '[:lower:]')"
-            printf '/%s%s' "$drv" "${1#?:}" ;;
-        *) printf '%s' "$1" ;;
-    esac
-}
-MSYS_TARGET="$(msys_form "$REPO")/scripts/hooks/y.sh"
 BACKSLASH_TARGET="$REPO/scripts/hooks/y.sh"
 BACKSLASH_TARGET="${BACKSLASH_TARGET//\//\\}"
 
@@ -326,12 +312,7 @@ REPO11_ARGS=(
     "11: mixed case final component -> deny" deny "$REPO/scripts/guardrails/X.SH"
     "11: .. traversal -> deny" deny "$REPO/scripts/x/../hooks/y.sh"
 )
-if [ "$MSYS_TARGET" != "$REPO/scripts/hooks/y.sh" ]; then
-    run_check_batch "$REPO" "11: MSYS /c/... form -> deny" deny "$MSYS_TARGET" "${REPO11_ARGS[@]}"
-else
-    printf '  SKIP  MSYS /c/... form (no drive-letter form observed on this host)\n'
-    run_check_batch "$REPO" "${REPO11_ARGS[@]}"
-fi
+run_check_batch "$REPO" "${REPO11_ARGS[@]}"
 
 run_hook deny "11: drive-relative backslash form -> deny" \
     "$(write_json 'C:scripts\hooks\y.sh' "$REPO")" 1
@@ -341,12 +322,7 @@ run_hook deny "11: drive-relative slash form -> deny" \
 run_hook deny "11: relative path anchored to payload cwd -> deny" \
     "$(write_json "scripts/hooks/y.sh" "$REPO")" 1
 
-repo_drive() { case "$1" in [A-Za-z]:/*) printf '%s' "${1%%:*}" ;; *) printf '' ;; esac; }
-REPO_DRIVE="$(repo_drive "$REPO")"
-case "$(printf '%s' "$REPO_DRIVE" | tr '[:upper:]' '[:lower:]')" in
-    z) OTHER_DRIVE=Y ;;
-    *) OTHER_DRIVE=Z ;;
-esac
+OTHER_DRIVE=Z
 
 run_hook deny "845: cross-drive drive-relative (was fail-OPEN) -> deny" \
     "$(write_json "${OTHER_DRIVE}:hooks/y.sh" "$REPO/docs")" 1
@@ -358,15 +334,6 @@ run_hook deny "845: cross-drive drive-relative in a Bash operand -> deny" \
 run_check_batch "$REPO" \
     "845: drive-ROOTED other-drive absolute is not cross-drive -> allow" allow "${OTHER_DRIVE}:/elsewhere/scripts/hooks/y.sh"
 
-if [ -n "$REPO_DRIVE" ]; then
-    run_hook allow "845: same-drive drive-relative non-enforcement -> allow" \
-        "$(write_json "${REPO_DRIVE}:README.md" "$REPO")" 1
-    run_hook deny "845: same-drive drive-relative enforcement path -> deny" \
-        "$(write_json "${REPO_DRIVE}:scripts/hooks/y.sh" "$REPO")" 1
-else
-    printf '  SKIP  845: same-drive drive-relative (no drive-lettered cwd on this host)\n'
-fi
-
 out=$(cd "$REPO" && env LESSON_FENCE_POLICY="$POLICY_COPY" "$BASH_BIN" "$FENCE" check \
     "${OTHER_DRIVE}:hooks/y.sh" "$REPO/README.md" 2>&1); rc=$?
 if [ "$rc" -eq 2 ] \
@@ -377,7 +344,7 @@ else
     fail "845: check mode cross-drive rc=$rc out=$out"
 fi
 
-echo "== 12: CR-bypass fixes (round 2) - git -c hooksPath / cp,install -t / PS inline params =="
+echo "== 12: CR-bypass fixes (round 2) - git -c hooksPath / cp,install -t =="
 run_hook deny "12: git config --unset core.hooksPath" \
     "$(bash_json "git config --unset core.hooksPath" "$REPO")" 1
 run_hook deny "12: git -c core.hooksPath=... commit (one-shot override)" \
@@ -388,8 +355,6 @@ run_hook deny "12: install --target-directory=scripts/hooks /tmp/x (attached for
     "$(bash_json "install --target-directory=scripts/hooks /tmp/x" "$REPO")" 1
 run_hook deny "12: install --target-directory scripts/hooks /tmp/x (space form)" \
     "$(bash_json "install --target-directory scripts/hooks /tmp/x" "$REPO")" 1
-run_hook deny "12: PowerShell Set-Content -Path:scripts/hooks/a.sh -Value x (inline param)" \
-    "$(pwsh_json "Set-Content -Path:scripts/hooks/a.sh -Value x" "$REPO")" 1
 
 run_hook allow "12: git config --get-all core.hooksPath (read)" \
     "$(bash_json "git config --get-all core.hooksPath" "$REPO")" 1
@@ -397,18 +362,8 @@ run_hook allow "12: git -c user.name=x commit -m y (non-hooksPath -c)" \
     "$(bash_json "git -c user.name=x commit -m y" "$REPO")" 1
 run_hook allow "12: cp -t /tmp/somedir /tmp/x (non-enforcement target dir)" \
     "$(bash_json "cp -t /tmp/somedir /tmp/x" "$REPO")" 1
-run_hook allow "12: PowerShell Set-Content -Path:/tmp/x.txt -Value y (non-enforcement inline param)" \
-    "$(pwsh_json "Set-Content -Path:/tmp/x.txt -Value y" "$REPO")" 1
 
-echo "== 13: CR-bypass fixes (round 3) - PS fs cmdlets / bare operands / git include.path =="
-run_hook deny "13: PowerShell Remove-Item scripts/hooks/a.sh" \
-    "$(pwsh_json "Remove-Item scripts/hooks/a.sh" "$REPO")" 1
-run_hook deny "13: PowerShell Copy-Item /tmp/x -Destination scripts/hooks/a.sh" \
-    "$(pwsh_json "Copy-Item /tmp/x -Destination scripts/hooks/a.sh" "$REPO")" 1
-run_hook deny "13: PowerShell Move-Item scripts/guardrails/lib.sh /tmp/x" \
-    "$(pwsh_json "Move-Item scripts/guardrails/lib.sh /tmp/x" "$REPO")" 1
-run_hook deny "13: PowerShell New-Item -Path:.claude/settings.json" \
-    "$(pwsh_json "New-Item -Path:.claude/settings.json" "$REPO")" 1
+echo "== 13: CR-bypass fixes (round 3) - bare operands / git include.path =="
 run_hook deny "13: cp /tmp/x hooks (bare-token operand, cwd=scripts/)" \
     "$(bash_json "cp /tmp/x hooks" "$REPO/scripts")" 1
 run_hook deny "13: git -c include.path=/tmp/evil.cfg commit -m x" \
@@ -416,35 +371,17 @@ run_hook deny "13: git -c include.path=/tmp/evil.cfg commit -m x" \
 run_hook deny "13: git config --add include.path /tmp/evil.cfg" \
     "$(bash_json "git config --add include.path /tmp/evil.cfg" "$REPO")" 1
 
-run_hook allow "13: PowerShell Copy-Item /tmp/a /tmp/b" \
-    "$(pwsh_json "Copy-Item /tmp/a /tmp/b" "$REPO")" 1
-run_hook allow "13: PowerShell Remove-Item /tmp/x.txt" \
-    "$(pwsh_json "Remove-Item /tmp/x.txt" "$REPO")" 1
 run_hook allow "13: cp /tmp/x notes (bare-token operand, cwd=docs/, non-enforcement)" \
     "$(bash_json "cp /tmp/x notes" "$REPO/docs")" 1
 run_hook allow "13: git config --get include.path (read)" \
     "$(bash_json "git config --get include.path" "$REPO")" 1
 
-echo "== 14: round-3b CR fixes - PS builtin aliases / quoted git keys / -Value over-deny =="
-run_hook deny "14: PowerShell sc .claude/settings.json x (alias -> Set-Content)" \
-    "$(pwsh_json "sc .claude/settings.json x" "$REPO")" 1
-run_hook deny "14: PowerShell ni -Path:scripts/hooks/evil.sh (alias -> New-Item)" \
-    "$(pwsh_json "ni -Path:scripts/hooks/evil.sh" "$REPO")" 1
-run_hook deny "14: PowerShell del scripts/guardrails/lib.sh (alias -> Remove-Item)" \
-    "$(pwsh_json "del scripts/guardrails/lib.sh" "$REPO")" 1
-run_hook deny "14: PowerShell copy /tmp/x scripts/hooks/a.sh (alias -> Copy-Item)" \
-    "$(pwsh_json "copy /tmp/x scripts/hooks/a.sh" "$REPO")" 1
+echo "== 14: round-3b CR fixes - quoted git keys =="
 run_hook deny "14: git -c 'core.hooksPath=/tmp/nohooks' commit -m x (single-quoted key=value)" \
     "$(bash_json "git -c 'core.hooksPath=/tmp/nohooks' commit -m x" "$REPO")" 1
 run_hook deny "14: git config \"core.hooksPath\" /tmp/x (double-quoted key)" \
     "$(bash_json "git config \"core.hooksPath\" /tmp/x" "$REPO")" 1
 
-run_hook allow "14: PowerShell Set-Content /tmp/ok.txt -Value scripts/hooks/a.sh (content, not target)" \
-    "$(pwsh_json "Set-Content /tmp/ok.txt -Value scripts/hooks/a.sh" "$REPO")" 1
-run_hook allow "14: PowerShell sc /tmp/ok.txt y (alias, non-enforcement target)" \
-    "$(pwsh_json "sc /tmp/ok.txt y" "$REPO")" 1
-run_hook allow "14: PowerShell del /tmp/x.txt (alias, non-enforcement target)" \
-    "$(pwsh_json "del /tmp/x.txt" "$REPO")" 1
 run_hook allow "14: git config --get 'core.hooksPath' (quoted read carve-out)" \
     "$(bash_json "git config --get 'core.hooksPath'" "$REPO")" 1
 
@@ -923,6 +860,46 @@ else
     fail "real policy live smoke: rc=$rc out=$out"
 fi
 
+ln -s "$REPO" "$WS/way"
+ln -s ../scripts/hooks "$REPO/docs/inside"
+ln -s ../scripts/hooks/y.sh "$REPO/docs/one"
+ln -s one "$REPO/docs/two"
+ln -s ../scripts/lanes "$REPO/docs/deep"
+ln -s internals "$REPO/docs/pages"
+ln -s ../README.md "$REPO/docs/readme"
+ln -s loop "$REPO/docs/loop"
+mkdir "$REPO/docs/hooks"
+ln -s deep/../hooks/y.sh "$REPO/docs/odd"
+linked_call() {
+    case "$1" in
+        Write) write_json "$2" "$3" ;;
+        Edit|MultiEdit) printf '{"tool_name":"%s","tool_input":{"file_path":"%s"},"cwd":"%s"}' "$1" "$2" "$3" ;;
+        NotebookEdit) printf '{"tool_name":"NotebookEdit","tool_input":{"notebook_path":"%s"},"cwd":"%s"}' "$2" "$3" ;;
+        "apply_patch Add"|"apply_patch Update") apply_patch_json "*** Begin Patch"$'\n'"*** ${1#* } File: $2"$'\n'"*** End Patch" "$3" ;;
+        rm) bash_json "rm $2" "$3" ;;
+        redirect) bash_json "echo x > $2" "$3" ;;
+    esac
+}
+linked_rows() {
+    local top tool form
+    for top in "$REPO" "$WS/way"; do
+        for tool in Write Edit MultiEdit NotebookEdit "apply_patch Add" "apply_patch Update" rm redirect; do
+            for form in scripts/hooks/y.sh scripts/hooks/new.sh "$top/scripts/hooks/y.sh" docs/inside/new.sh docs/one docs/two docs/odd docs/deep/../hooks/y.sh docs/loop docs/loop/x; do
+                run_hook deny "34 $1 ${top##*/}: $tool ${form#"$WS/"}" "$(linked_call "$tool" "$form" "$top")" 1
+            done
+            for form in README.md docs/readme docs/pages/new.md "$top/docs/pages/x.md"; do
+                run_hook allow "34 $1 ${top##*/}: $tool ${form#"$WS/"}" "$(linked_call "$tool" "$form" "$top")" 1
+            done
+        done
+    done
+}
+echo "== 34: one file, one answer, also through links =="
+linked_rows bash
+run_check_batch "$WS/way" \
+    "34: check mode, protected, relative" deny "scripts/hooks/y.sh" \
+    "34: check mode, protected, whole path" deny "$WS/way/scripts/hooks/y.sh" \
+    "34: check mode, a page" allow "README.md"
+
 echo "== 33: the same cleaned paths under bash 3.2 =="
 BASH32_BIN=""
 for c in "${BASH32:-}" /bin/bash "$HOME/.local/opt/bash-3.2.57/bash"; do
@@ -948,6 +925,7 @@ else
         "$(bash_json "echo x > >(tee scripts//hooks/a.sh)" "$REPO")" 1
     run_hook allow "33 control: bash 3.2 inline write, double slash outside the policy" \
         "$(bash_json "python3 -c \"open('docs//x.md','w')\"" "$REPO")" 1
+    linked_rows "bash 3.2"
     BASH_BIN="$BASH_BIN_DEFAULT"
 fi
 

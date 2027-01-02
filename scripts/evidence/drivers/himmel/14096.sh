@@ -24,7 +24,7 @@ printf '%s\n' '{"kind":"avail","head":"abc123","model":"codex","status":"ok"}' \
 cat >"$w/bin/gh" <<'EOF'
 #!/usr/bin/env bash
 case "$*" in
-    "pr view "*) echo '{"number":42,"headRefOid":"abc123","changedFiles":1,"reviewDecision":"","url":"https://github.com/o/r/pull/42"}' ;;
+    "pr view "*) echo '{"number":42,"title":"fix: a softer jump","headRefOid":"abc123","changedFiles":1,"reviewDecision":"","url":"https://github.com/o/r/pull/42"}' ;;
     "api graphql "*"reviews(last:"*) echo '{"data":{"repository":{"pullRequest":{"reviews":{"totalCount":0,"nodes":[]}}}}}' ;;
     "api graphql "*) echo '{"data":{"repository":{"pullRequest":{"reviewThreads":{"pageInfo":{"hasNextPage":false},"nodes":[]}}}}}' ;;
     *"/check-runs"*) echo '{"check_runs":[{"name":"tests","status":"completed","conclusion":"success"}]}' ;;
@@ -49,7 +49,7 @@ run() {
     local label=$1 want=$2 rc=0
     printf '{"tool_name":"Bash","tool_input":{"command":"gh pr merge 42 --squash --match-head-commit abc123"},"cwd":"%s"}' "$w/project" |
         (cd "$w/project" && HOME="$w/u" HIMMEL_POLICY_FOLLOWS_HOME=1 PATH="$w/bin:$PATH" HIMMEL_REPO="$w/harness" \
-            HANDOVER_DIR="$w/records" CRITICS_BASE_JSON="$repo/scripts/cr/critics.json" CRITICS_LOCAL_JSON="$w/no-overlay.json" \
+            HANDOVER_DIR="$w/records" CRITICS_BASE_JSON="$repo/scripts/handover/critics.json" CRITICS_LOCAL_JSON="$w/no-overlay.json" \
             bash "$w/harness/scripts/hooks/block-unresolved-cr-merge.sh") >"$w/out" 2>&1 || rc=$?
     echo "$label: exit $rc"
     [ "$rc" = "$want" ] || { bad="$bad $label"; grep -o 'block-[a-z-]*: .*' "$w/out" | sed "s|$w|W|g; s|$repo|R|g" | cut -c1-200; }

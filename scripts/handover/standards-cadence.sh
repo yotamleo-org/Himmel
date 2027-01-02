@@ -4,7 +4,7 @@
 # standards-cadence.sh: weekly standards feedback: one structural target per recurring finding class.
 set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-KF="${KNOWN_FINDINGS_FILE:-$SCRIPT_DIR/../cr/known-findings.json}"
+KF="${KNOWN_FINDINGS_FILE:-$SCRIPT_DIR/known-findings.json}"
 SINCE=7
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -56,7 +56,7 @@ fi
 TODAY="${STANDARDS_CADENCE_TODAY:-$(date -u +%Y-%m-%d)}"
 LADDER="$(mktemp "${TMPDIR:-/tmp}/standards-cadence.XXXXXX")" || exit 2
 trap 'rm -f "$LADDER"' EXIT
-KNOWN_FINDINGS_FILE="$KF" CR_LEDGER="$LEDGER" bash "$SCRIPT_DIR/../cr/known-findings.sh" --ladder > "$LADDER" || { echo "standards-cadence.sh: known-findings.sh --ladder failed" >&2; exit 2; }
+KNOWN_FINDINGS_FILE="$KF" CR_LEDGER="$LEDGER" bash "$SCRIPT_DIR/known-findings.sh" --ladder > "$LADDER" || { echo "standards-cadence.sh: known-findings.sh --ladder failed" >&2; exit 2; }
 
 OUT="$OUT_DIR/proposals-$TODAY.md"
 if [ -f "$OUT" ] && ! grep -q '^# CR standards proposals ' "$OUT"; then OUT="$OUT_DIR/proposals-$TODAY-standards.md"; fi

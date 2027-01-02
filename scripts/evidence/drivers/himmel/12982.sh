@@ -41,6 +41,7 @@ exit 1
 EOF
 cat > "$st/jira.sh" <<'EOF'
 #!/usr/bin/env bash
+case " $* " in *" --json "*) printf '{"key":"%s","fields":{"labels":[]}}\n' "$2"; exit 0 ;; esac
 printf '%s\tOpen\tfixture\n' "$2"
 EOF
 cat > "$st/bin/gh" <<'EOF'

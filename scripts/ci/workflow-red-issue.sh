@@ -9,6 +9,7 @@ case "${1:-}" in
 workflow-red-issue.sh: keep ONE `ci-red` issue per listed workflow and branch.
 Usage: workflow-red-issue.sh <run-id>
 A red run opens or refreshes it; a later green run of the same workflow and branch closes it.
+After that, open issues about a workflow that the list no longer names at all are closed too.
 Pull request runs, unlisted workflows, other conclusions and a red manual dispatch off the default
 branch are ignored.
 Variables: GITHUB_REPOSITORY (required), GH_TOKEN (issues:write, actions:read),
@@ -115,6 +116,41 @@ fi
 
 now() { date -u +'%Y-%m-%d %H:%M UTC' 2>/dev/null || echo "unknown-time"; }
 
+named_in_list() {
+  local l
+  while IFS= read -r l; do
+    case "$l" in "$1"|"# not-listed: $1 -- "*) return 0 ;; esac
+  done < "$LIST"
+  return 1
+}
+
+close_deleted() {
+  local n b64 text name bad=0
+  if ! gh api --paginate "repos/$REPO/issues?state=open&per_page=100&labels=$LABEL" \
+      --jq '.[] | select(.user.login == "github-actions[bot]") | "\(.number)\t\(.body // "" | @base64)"' > "$TMP/open"; then
+    echo "workflow-red-issue: could not read the open $LABEL issues (gh api failed) -- closing none about a deleted workflow." >&2
+    return 1
+  fi
+  while IFS="$tab" read -r n b64; do
+    if ! text="$(printf '%s' "$b64" | base64 -d 2>/dev/null)"; then
+      echo "workflow-red-issue: could not decode the body of issue #$n -- leaving it open." >&2
+      bad=1
+      continue
+    fi
+    grep -q '^<!-- ci-red-branch: .* -->' <<< "$text" || continue
+    name="$(sed -n 's/^- workflow: //p' <<< "$text" | sed -e 's/[[:space:]]*$//' -e 1q)"
+    [ -n "$name" ] || continue
+    named_in_list "$name" && continue
+    echo "workflow-red-issue: workflow '$name' no longer exists -- closing #$n"
+    if ! gh issue comment "$n" --body "The workflow this issue is about no longer exists, so no green run can close this issue. Closing it." \
+        || ! gh issue close "$n"; then
+      echo "workflow-red-issue: failed to close #$n (see above) -- retries on the next run." >&2
+      bad=1
+    fi
+  done < "$TMP/open"
+  return "$bad"
+}
+
 if [ "$red" -eq 1 ]; then
   if ! gh api "repos/$REPO/actions/runs/$RUN_ID/jobs?per_page=100" --paginate \
       --jq '.jobs[] | "\(.conclusion // "none")\t\(.name)\t\(.id)"' > "$TMP/jobs"; then
@@ -163,12 +199,14 @@ if [ "$red" -eq 1 ]; then
     echo "workflow-red-issue: an issue mutation failed (see above) -- failing so the red run is not silently green." >&2
     exit 1
   fi
-  exit 0
+  close_deleted
+  exit
 fi
 
 if [ -z "$num" ]; then
   echo "workflow-red-issue: $WF is green on $BRANCH and has no open $LABEL issue -- nothing to do."
-  exit 0
+  close_deleted
+  exit
 fi
 echo "workflow-red-issue: $WF is green on $BRANCH (run $RUN_ID) -- closing #$num"
 mut=0
@@ -183,4 +221,4 @@ if [ "$mut" -ne 0 ]; then
   echo "workflow-red-issue: failed to close #$num (see above) -- retries on the next run." >&2
   exit 1
 fi
-exit 0
+close_deleted

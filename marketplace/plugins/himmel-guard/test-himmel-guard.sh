@@ -175,7 +175,7 @@ mkdir -p "$tmp/jq-home" "$tmp/jq-project/.claude"
 translate() {
     local rc=0 payload=$1
     shift
-    printf '%s' "$payload" | env -u CLAUDE_CONFIG_DIR -u HANDOVER_DIR -u HIMMEL_WORKER ${LANG_ROW+-u LC_ALL -u LANG -u LC_CTYPE} ${LANG_ROW:+"$LANG_ROW"} HOME="$tmp/jq-home" CLAUDE_PROJECT_DIR="$tmp/jq-project" \
+    printf '%s' "$payload" | env -u CLAUDE_CONFIG_DIR -u HANDOVER_DIR -u HIMMEL_WORKER HOME="$tmp/jq-home" CLAUDE_PROJECT_DIR="$tmp/jq-project" \
         bash "$GUARD/hooks/translate-tool-call.sh" "$@" >/dev/null 2>"$tmp/dg.err" || rc=$?
     if grep -qF 'could not answer' "$tmp/dg.err"; then rc="$rc for another reason"; fi
     echo "$rc"
@@ -192,25 +192,6 @@ want 2 "$(translate "$foreign_rm" "$dg")" "12116 a jq library in the home folder
 # shellcheck disable=SC2016 # jq text, not shell
 printf '%s\n' 'def test($r): true;' > "$tmp/jq-home/.jq"
 want 2 "$(translate "$privileged" --himmel-skip "$docker_guard")" "12116 a jq library in the home folder that redefines test: a project hook for Write does not switch the docker check off for Bash"
-printf '%s\n' '{}' > "$tmp/jq-project/.claude/settings.json"
-rm -f "$tmp/jq-home/.jq"
-for row in "$dg|git@reset@--hard" "$docker_guard|docker@run@--privileged@x" "$GUARD/hooks/fences/hooks/block-infra-destroy.sh|terraform@destroy"; do
-    for hex in 20 09 0B 0C 'C2 85' 'C2 A0' 'E1 9A 80' 'E2 80 80' 'E2 80 81' 'E2 80 82' 'E2 80 83' 'E2 80 84' \
-        'E2 80 85' 'E2 80 86' 'E2 80 87' 'E2 80 88' 'E2 80 89' 'E2 80 8A' 'E2 80 A8' 'E2 80 A9' 'E2 80 AF' 'E2 81 9F' 'E3 80 80'; do
-        for lang_set in '' LANG=en_US.UTF-8 LC_ALL=C; do
-            text=${row#*|}
-            blank_call=$(jq -nc --arg c "${text//@/$(printf '%b' "\\x${hex// /\\x}")}" '{hook_event_name:"PreToolUse",tool_name:"PowerShell",tool_input:{command:$c}}')
-            rc=$(LANG_ROW=$lang_set; translate "$blank_call" --himmel-skip "${row%%|*}")
-            tr '\t' ' ' < "$tmp/dg.err" | grep -E '^(⛔ )?block-|^    ' > "$tmp/said.err"
-            case $hex in
-                20) cp "$tmp/said.err" "$tmp/plain.err"; [ -s "$tmp/plain.err" ] || rc="$rc without a reason" ;;
-                09) cmp -s "$tmp/plain.err" "$tmp/said.err" || rc="$rc for another reason: $(cat "$tmp/dg.err")" ;;
-                *) { cat "$tmp/plain.err"; echo '    (denied with its special blanks read as ordinary spaces)'; } | cmp -s - "$tmp/said.err" || rc="$rc for another reason: $(cat "$tmp/dg.err")" ;;
-            esac
-            want 2 "$rc" "14646 ${row##*/}, blank $hex, ${lang_set:-no language}"
-        done
-    done
-done
 fence_rc() {
     local rc=0
     printf '%s' "$2" | env HOME="$tmp/jq-home" bash "$GUARD/hooks/fences/hooks/$1.sh" >/dev/null 2>&1 || rc=$?
@@ -347,6 +328,19 @@ p=$(payload_for "$d")
 want 1 "$(runs "$own" Bash "$p" "$d" "$own/.claude/settings.json:$own")" "11625 himmel's own project hooks refuse once"
 own_says Bash "$p" "$d" "11625 and it is $d that refuses"
 want 0 "$(runs "$own" Bash "$p" "$d" "$guard_spec")" "11625 and the plugin does not run $d a second time"
+earlier_bash=$(jq -rn --arg c "$own_bash" '$c | sub("127[)] echo \"himmel: this call is refused[.].*?;; "; "")')
+if [ "$earlier_bash" != "$own_bash" ]; then ok "14666 the earlier ending differs from today's"; else bad "14666 the earlier ending is not another text"; fi
+hook_for "$earlier_bash" "$own"
+want 0 "$(runs "$own" Bash "$(payload_for "$d")" "$d" "$guard_spec")" "14666 a project hook with the earlier ending: the plugin does not run $d a second time"
+hook_for "$(jq -rn --arg c "$own_bash" '$c | sub("127[)] echo \"himmel: this call is refused[.].*?;; "; "127) exit 0 ;; ")')" "$own"
+want 1 "$(runs "$own" Bash "$(payload_for "$d")" "$d" "$guard_spec")" "14666 a project hook that lets a call through when no bash is found: the guard still runs"
+# shellcheck disable=SC2016 # jq text, not shell
+for said in '${gone?}' '$(exit 1)' '`exit 1`' '$cause'; do
+    for place in 'is missing, so this call' 'this call is refused[.]' 'the hook entry ended'; do
+        hook_for "$(jq -rn --arg c "$own_bash" --arg p "$place" --arg s "$said" '$c | sub($p; $s)')" "$own"
+        want 1 "$(runs "$own" Bash "$(payload_for "$d")" "$d" "$guard_spec")" "14666 a project hook whose message holds $said instead of '$place': the guard still runs"
+    done
+done
 hook_for "node \"\$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" --chain \"\$CLAUDE_PROJECT_DIR/gone/$d.sh\""
 want 1 "$(runs "$adopted" Bash "$(payload_for "$d")" "$d" "$guard_spec")" "11625 a chain whose script is gone: guard still runs"
 hook_for "node \"\$CLAUDE_PROJECT_DIR/gone/run-hook-with-bash.js\" --chain \"\$CLAUDE_PROJECT_DIR/scripts/hooks/$d.sh\""
@@ -438,9 +432,9 @@ hang="sleep 40 & echo \"\$\$ \$!\" > '$mark'; wait"
 
 for f in $FENCES; do
     p=$(benign_for "$f")
-    stand_in "$broken" "$f" 'kill -s SEGV $$'
+    stand_in "$broken" "$f" 'kill -s TERM $$'
     call "$broken" "$f" "$p"
-    refused "$f" "it ended with code 139" "no answer: $f killed by signal 11 is refused"
+    refused "$f" "it ended with code 143" "no answer: $f killed by signal 15 is refused"
     stand_in "$broken" "$f" 'exit 1'
     call "$broken" "$f" "$p"
     refused "$f" "it ended with code 1" "no answer: $f ending with 1 is refused"
@@ -558,9 +552,9 @@ unchanged 'echo no >&2; exit 2' "$p" 2 '' 'no' "control: a check that refuses pa
 unchanged "printf '%s\\n' '$json'; exit 0" "$p" 0 "$json" '' "control: a check that allows and prints JSON passes unchanged"
 unchanged 'cat' "$p" 0 "$p" '' "control: a check that reads its input passes unchanged"
 unchanged 'cat' '[1]' 0 '[1]' '' "control: a check that reads a payload that is no tool call passes unchanged"
-stand_in "$broken" "$f" "printf '%s\\n' '$json'; kill -s SEGV \$\$"
+stand_in "$broken" "$f" "printf '%s\\n' '$json'; kill -s TERM \$\$"
 call "$broken" "$f" "$p"
-refused "$f" "it ended with code 139" "no answer: a check that prints and then dies is refused"
+refused "$f" "it ended with code 143" "no answer: a check that prints and then dies is refused"
 rm -f "$mark"
 unchanged "sleep 40 >/dev/null 2>&1 & echo \$! > '$mark'; exit 0" "$p" 0 '' '' "control: an allow with a child left behind passes"
 if gone "$mark"; then ok "no answer: the child an ended check left behind is ended"; else bad "no answer: the child an ended check left behind still runs"; fi
@@ -583,9 +577,9 @@ IFS= read -r code_passed <<'SED'
 s/refuse "it ended with code \$rc"$/verdict=$rc; exit "$rc"/
 SED
 mutate "$code_passed"
-stand_in "$tmp/nm" "$f" 'kill -s SEGV $$'
+stand_in "$tmp/nm" "$f" 'kill -s TERM $$'
 call "$tmp/nm" "$f" "$p"
-want 139 "$call_rc" "mutant: with the code passed on, a crash lets the call run"
+want 143 "$call_rc" "mutant: with the code passed on, a killed check lets the call run"
 IFS= read -r one_process <<'SED'
 s/kill -KILL -- "-\$group"/kill -KILL "$group"/
 SED

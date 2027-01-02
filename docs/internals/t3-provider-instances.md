@@ -16,11 +16,6 @@ One `providerInstances.claudeAgent_<profile>` entry per profile:
 - The paths come from `scripts/lanes/profile-settings.sh`: content-addressed, so a
   path stays valid after the registry changes. Re-run the script after a registry
   change; it updates `launchArgs` of the `claudeAgent_<profile>` ids it owns.
-- A T3 thread gets no message bus server. Where a profile's server list names `himmel-bus`, the script writes
-  its own list without it, at `mcp-<sha256-12 of that file>/<profile>.mcp.json` beside the resolver's
-  (folder 700, file 600); a list that becomes empty stays strict. The resolver's file, which terminal
-  launches use, is unchanged. No shipped profile names the bus server any more, and the generated Antigravity
-  profiles name none either (`scripts/lanes/profile-matrix.mjs`).
 - A change to a Claude instance's launch settings that changes its tool set (a deny entry, plugins, an MCP config) costs each live thread on that instance one full prompt-cache rewrite at its first turn after its next idle release, about 300k to 450k tokens per thread (figures: the T3 restart prompt-cache audit in the state repo's `specs/audits/`).
 - `operator` resolves to no settings file, and the script writes no instance for it. The built-in
   default instance, `providerInstances.claudeAgent` (created when absent, its other
@@ -32,9 +27,10 @@ One `providerInstances.claudeAgent_<profile>` entry per profile:
   with `artifact: true` (`user`, the design family) keeps the tool through its own file.
 - A profile already reachable through another instance (same `<profile>.json` in
   its `--settings`, e.g. the hand-made `claudeAgent_claude_chief`) gets no new id.
-  No instance is removed except a retired one (below), and none is edited except a
-  `claudeAgent_<profile>` whose stable path moved (its `launchArgs` is refreshed) and the
-  default `claudeAgent` (its `launchArgs` only when empty or a deny file the script wrote).
+  No instance is removed except a retired one (below). The `launchArgs` of every Claude entry that
+  has exactly the form this script writes for a profile, in `~/.himmel/launch-profiles` and under any id, follow that profile's current
+  files. Launch settings of your own stay, and the default `claudeAgent` changes only when its
+  `launchArgs` are empty or a deny file the script wrote.
 - A resolved path containing whitespace is refused (rc 2): `launchArgs` would split it.
   If the settings file changes while the profiles resolve, `--apply` writes nothing (rc 2).
 - A final settings document in which any `env` / `environment` entry is named
@@ -282,16 +278,15 @@ beside `.t3.instance_narrow`:
 ```
 
 - For each listed id the script adds `<id>_relay`: the base entry as regenerated in the
-  same run (same driver and `config`; the server list can differ, see below), `enabled: true`, named `<base displayName> + chief relay`.
+  same run (same driver and `config`), `enabled: true`, named `<base displayName> + chief relay`.
   A hand-edited copy is regenerated from its base; picking the copy in T3 is the click.
-- A copy of a base instance whose server list the script shortened keeps the full list, bus included.
 - A `*_relay` key never marks a profile covered, so the base still refreshes.
 - An `antigravity_*` id gets no `_relay` copy (see "Antigravity profile instances"); the bare
   `antigravity` id still does.
 - Off by default: an absent field, `[]` or no config file generates nothing. The file is
   read only from `$HOME/.himmel/config.json`; no env variable moves it.
 - An id that names no instance warns and is skipped (rc 0). The bypass-flag refusal
-  (rc 3) covers the copies. The printed narrow-list block lists the `_relay` ids; adding
+  (rc 3) covers the copies. The printed narrow-list block names missing `_relay` ids; adding
   them to `.t3.instance_narrow` is the operator's.
 - `codex` is a built-in with no entry. A driver-only `codex_relay` is written only with
   `T3_PI_BUILTIN_RELAY=1`; the default is off, with a warning, until a read-only
@@ -368,8 +363,9 @@ bash scripts/t3/provider-instances.sh --settings-file ~/.t3/userdata/settings.js
 bash scripts/t3/provider-instances.sh --apply --settings-file ~/.t3/userdata/settings.json
 ```
 
-The default `--dry-run` prints a diff and the ids to add to
-`.t3.instance_narrow` in `~/.himmel/config.json`: each `claudeAgent_<profile>` the settings carry,
+The default `--dry-run` prints a diff. If `~/.himmel/config.json` has a
+`.t3.instance_narrow` list, both modes also print the ids missing from it; without that
+list they say nothing about it. The ids looked at are each `claudeAgent_<profile>` the settings carry,
 each `_relay` copy, and every other enabled non-`claudeAgent` instance in the proposed
 settings. It also names the built-ins `codex` and `claudeAgent`, once each, with or
 without an entry: T3 enables exactly those two when unconfigured
@@ -396,7 +392,8 @@ bash scripts/himmel-update.sh --only t3_providers
 ```
 
 That step runs `--apply` on `${T3CODE_HOME:-$HOME/.t3}/userdata/settings.json`, is
-idempotent, and also runs at the end of every full `himmel-update.sh`.
+idempotent, and also runs at the end of every full `himmel-update.sh`. After a project install the full update leaves
+T3 Code alone, its plain "Claude" entry too, until Himmel's profile entries are there; `--only t3_providers` adds them.
 
 ## Inputs it takes only from the primary checkout
 

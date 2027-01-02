@@ -46,7 +46,6 @@
     "ceilingFrom": "window",
     "fill": 0.5
    },
-   "cloud": null,
    "cost": {
     "session": "1b000000-0000-4000-8000-000000000001",
     "worker": "ACME-701-N7001-tests-worker-2026-01-05",
@@ -147,7 +146,6 @@
     "ceilingFrom": "window",
     "fill": 0.5
    },
-   "cloud": null,
    "cost": {
     "session": "1b000000-0000-4000-8000-000000000002",
     "worker": "agents",
@@ -218,7 +216,6 @@
     "ceilingFrom": "window",
     "fill": 0.5
    },
-   "cloud": null,
    "cost": {
     "session": "1b000000-0000-4000-8000-000000000003",
     "worker": "stopped",
@@ -291,7 +288,6 @@
     "ceilingFrom": "window",
     "fill": 0.5
    },
-   "cloud": null,
    "cost": {
     "session": "1b000000-0000-4000-8000-000000000001",
     "worker": "ACME-701-N7001-tests-worker-2026-01-05",
@@ -392,7 +388,6 @@
     "ceilingFrom": "window",
     "fill": 0.5
    },
-   "cloud": null,
    "cost": {
     "session": "1b000000-0000-4000-8000-000000000002",
     "worker": "agents",
@@ -463,7 +458,6 @@
     "ceilingFrom": "window",
     "fill": 0.5
    },
-   "cloud": null,
    "cost": {
     "session": "1b000000-0000-4000-8000-000000000003",
     "worker": "stopped",

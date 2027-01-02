@@ -1,6 +1,6 @@
 // scripts/lanes/tests/skill-cost.test.mjs
 // hermetic coverage for the UNCAPPED skill-listing
-// measurement, especially Windows junctions (the common user-skill shape).
+// measurement.
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -87,16 +87,11 @@ write(join(CONFIG_DIR, 'plugins', 'temp_git_checkout', 'skills', 'ignored-plugin
 const linkedTarget = join(ROOT, 'linked-target');
 write(join(linkedTarget, 'SKILL.md'), skill([
   'name: linked-user',
-  'description: Junction-backed user skill',
+  'description: Symlink-backed user skill',
   'when_to_use: Prove links are resolved',
 ].join('\n')));
 mkdirSync(join(CONFIG_DIR, 'skills'), { recursive: true });
-let junctionError;
-try {
-  symlinkSync(linkedTarget, join(CONFIG_DIR, 'skills', 'linked'), 'junction');
-} catch (error) {
-  junctionError = error;
-}
+symlinkSync(linkedTarget, join(CONFIG_DIR, 'skills', 'linked'));
 
 after(() => rmSync(ROOT, { recursive: true, force: true }));
 
@@ -122,8 +117,7 @@ test('frontmatter reader joins folded and continued routing scalars', () => {
 test('scan applies each root\'s entry rules to the fixture tree only', () => {
   const entries = scan();
   const names = entries.map((entry) => entry.name);
-  const expected = ['flat-command', 'folded-plugin', 'long-project', 'plain-user', 'user-command'];
-  if (!junctionError) expected.push('linked-user');
+  const expected = ['flat-command', 'folded-plugin', 'linked-user', 'long-project', 'plain-user', 'user-command'];
   assert.deepEqual([...names].sort(), expected.sort());
 
   assert.ok(!names.includes('not-a-skill'));
@@ -150,7 +144,7 @@ test('summary reports per-scope and uncapped totals from fixture entries', () =>
   const summary = summarizeSkillCosts(entries);
   assert.equal(summary.measurement, 'uncapped');
   assert.match(summary.caveat, /UNCAPPED/);
-  assert.equal(summary.total.entries, 5 + (junctionError ? 0 : 1));
+  assert.equal(summary.total.entries, 6);
   assert.equal(summary.total.chars, entries.reduce((sum, entry) => sum + entry.chars, 0));
   assert.equal(summary.total.estimatedTokens, summary.total.chars / 3.54);
   assert.equal(summary.total.truncated, 1);
@@ -159,11 +153,7 @@ test('summary reports per-scope and uncapped totals from fixture entries', () =>
   assert.equal(summary.scopes.find((scope) => scope.scope === 'plugin-skills').entries, 1);
 });
 
-test('a junction-backed user skill is counted and marked symlinked', (t) => {
-  if (junctionError) {
-    t.skip(`junction creation unavailable; symlink assertions skipped explicitly: ${junctionError.message}`);
-    return;
-  }
+test('a symlinked user skill is counted and marked symlinked', () => {
   const linked = scan().find((entry) => entry.name === 'linked-user');
   assert.ok(linked, 'the symlinked skill directory must survive directory validation');
   assert.equal(linked.scope, 'user-skills');
@@ -282,27 +272,8 @@ test('a self-referential (cyclic) symlink throws ELOOP and is skipped and surfac
   ].join('\n')));
   const loopPath = join(permCwd, '.claude', 'skills', 'loop');
   mkdirSync(join(permCwd, '.claude', 'skills'), { recursive: true });
-  let loopError;
-  try {
-    symlinkSync(loopPath, loopPath, 'junction');
-  } catch (error) {
-    loopError = error;
-  }
-  if (loopError) {
-    t.skip(`self-referential junction creation unavailable; ELOOP assertions skipped explicitly: ${loopError.message}`);
-    return;
-  }
-
-  let deniedCode;
-  try {
-    statSync(loopPath);
-  } catch (error) {
-    deniedCode = error.code;
-  }
-  if (deniedCode !== 'ELOOP') {
-    t.skip(`self-referential junction did not raise ELOOP on this platform (code: ${deniedCode ?? 'stat succeeded'}); cannot exercise the ELOOP path hermetically`);
-    return;
-  }
+  symlinkSync(loopPath, loopPath);
+  assert.throws(() => statSync(loopPath), { code: 'ELOOP' });
   const { entries, skipped } = scanSkillCosts({ cwd: permCwd, configDir: permConfigDir });
   assert.ok(entries.some((entry) => entry.name === 'readable-eloop-neighbor'), 'the sibling entry must still be scanned');
   assert.ok(!entries.some((entry) => entry.name === 'loop'), 'the cyclic entry must be omitted, not thrown');
@@ -345,9 +316,9 @@ test('two scans of the same tree are deeply deterministic', () => {
     'project-commands:flat-command',
     'project-skills:long-project',
     'user-commands:user-command',
+    'user-skills:linked-user',
+    'user-skills:plain-user',
   ];
-  if (!junctionError) expectedOrder.push('user-skills:linked-user');
-  expectedOrder.push('user-skills:plain-user');
   assert.deepEqual(entries.map((entry) => `${entry.scope}:${entry.name}`), expectedOrder);
 });
 
@@ -596,7 +567,7 @@ test('CLI table, estimate, and JSON modes label the measurement uncapped', () =>
   assert.equal(json.status, 0, json.stderr);
   const parsed = JSON.parse(json.stdout);
   assert.equal(parsed.summary.measurement, 'uncapped');
-  assert.equal(parsed.entries.length, 5 + (junctionError ? 0 : 1));
+  assert.equal(parsed.entries.length, 6);
 });
 
 test('CLI exits 3 (not 0, not 2) when a path is skipped, in all three modes', (t) => {
@@ -611,26 +582,8 @@ test('CLI exits 3 (not 0, not 2) when a path is skipped, in all three modes', (t
   ].join('\n')));
   const loopPath = join(permCwd, '.claude', 'skills', 'loop');
   mkdirSync(join(permCwd, '.claude', 'skills'), { recursive: true });
-  let loopError;
-  try {
-    symlinkSync(loopPath, loopPath, 'junction');
-  } catch (error) {
-    loopError = error;
-  }
-  if (loopError) {
-    t.skip(`self-referential junction creation unavailable; exit-3 assertions skipped explicitly: ${loopError.message}`);
-    return;
-  }
-  let deniedCode;
-  try {
-    statSync(loopPath);
-  } catch (error) {
-    deniedCode = error.code;
-  }
-  if (deniedCode !== 'ELOOP') {
-    t.skip(`self-referential junction did not raise ELOOP on this platform (code: ${deniedCode ?? 'stat succeeded'}); cannot exercise the exit-3 path hermetically`);
-    return;
-  }
+  symlinkSync(loopPath, loopPath);
+  assert.throws(() => statSync(loopPath), { code: 'ELOOP' });
 
   const cli = join(dirname(fileURLToPath(import.meta.url)), '..', 'skill-cost.mjs');
   const run = (mode = []) => spawnSync(process.execPath, [cli, '--all-cached', ...mode, '--cwd', permCwd, '--config-dir', permConfigDir], { encoding: 'utf8' });
@@ -845,7 +798,7 @@ test('tree: no skill in the hook roots or plugins/himmel-{gh,jira}/skills fails 
   assert.deepEqual(offenders.map((o) => o.file.slice(repo.length + 1)), []);
 });
 
-const DEFAULT_SCAN_BASELINE = { entries: 6, chars: 1930 };
+const DEFAULT_SCAN_BASELINE = { entries: 6, chars: 1929 };
 
 function installedFixture(t) {
   const root = makeTmpDir('skill-cost-installed-');
@@ -871,8 +824,8 @@ function installedFixture(t) {
 
 test('default-scan-unchanged: no options keeps the whole-cache walk', () => {
   const { entries } = scanSkillCosts({ cwd: CWD, configDir: CONFIG_DIR });
-  assert.equal(entries.length, DEFAULT_SCAN_BASELINE.entries - (junctionError ? 1 : 0));
-  if (!junctionError) assert.equal(entries.reduce((sum, entry) => sum + entry.chars, 0), DEFAULT_SCAN_BASELINE.chars);
+  assert.equal(entries.length, DEFAULT_SCAN_BASELINE.entries);
+  assert.equal(entries.reduce((sum, entry) => sum + entry.chars, 0), DEFAULT_SCAN_BASELINE.chars);
 });
 
 test('enabled-only-scan: installed lists only the enabled installs', (t) => {

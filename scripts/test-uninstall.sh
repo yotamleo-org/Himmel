@@ -89,21 +89,6 @@ else
 fi
 
 mk_state
-STUB_WIN="$TMP/stub-win"
-mkdir -p "$STUB_WIN"
-cat > "$STUB_WIN/schtasks" <<'STUB_EOF'
-#!/usr/bin/env bash
-echo "schtasks was invoked: $*" >> "${STUB_WIN_SENTINEL:?}"
-exit 0
-STUB_EOF
-chmod +x "$STUB_WIN/schtasks"
-out=$(STUB_WIN_SENTINEL="$TMP/schtasks-sentinel" TELEGRAM_CHANNEL_DIR="$CHANNEL" BRIDGE_ROOT="$BRIDGE" PATH="$STUB_WIN:$HBIN" \
-    bash "$CLI" --purge-state --dry-run --skip-plugins --skip-hooks </dev/null 2>&1); rc=$?
-assert_rc "dry-run with a schtasks on PATH exits 0" 0 "$rc"
-assert_not_has "schtasks is not previewed for deletion" "DRY: schtasks" "$out"
-assert_not_has "schtasks on PATH is never invoked" "schtasks was invoked" "$(cat "$TMP/schtasks-sentinel" 2>/dev/null)"
-
-mk_state
 STUB_NIX="$TMP/stub-nix"
 mkdir -p "$STUB_NIX"
 cat > "$STUB_NIX/atq" <<'STUB_EOF'
@@ -354,7 +339,8 @@ else
     echo "FAIL 12628: crontab is not exactly the unrelated row after the re-run (crontab: $(cat "$CRON_FILE"))"; FAILED=$((FAILED + 1))
 fi
 link_hermetic_tool jq "$STUB_TR"
-EDITED_ROW='17 * * * * edited-by-the-operator # HIMMEL-TmpReap'
+if command -v sha256sum >/dev/null 2>&1; then link_hermetic_tool sha256sum "$STUB_TR"; else link_hermetic_tool shasum "$STUB_TR"; fi
+EDITED_ROW='17 * * * * edited-by-the-operator --after HIMMEL-Resume-night # HIMMEL-TmpReap'
 printf '%s\n%s\n' '15 4 * * * unrelated-job' "$EDITED_ROW" > "$CRON_FILE"
 (
     . "$(dirname "$CLI")/lib/provenance.sh"
@@ -370,12 +356,41 @@ printf '%s\n%s\n' '15 4 * * * unrelated-job' "$EDITED_ROW" > "$CRON_FILE"
 out=$(HIMMEL_PROVENANCE_DIR="$HOME/ed/.himmel" TELEGRAM_CHANNEL_DIR="$CHANNEL" BRIDGE_ROOT="$BRIDGE" PATH="$STUB_TR:$HBIN" \
     bash "$CLI" --yes --skip-plugins --skip-hooks </dev/null 2>&1); rc=$?
 assert_rc "12628: uninstall with an edited recorded row exits 0" 0 "$rc"
-assert_has "12628: the edited recorded row is reported kept" "kept cron line HIMMEL-TmpReap (" "$out"
+assert_has "12628: the edited recorded row is reported kept" "kept cron line HIMMEL-TmpReap (user-modified)" "$out"
+assert_not_has "12710: a kept cleaner row is not reported as a stripped resume row" "stripped HIMMEL-Resume-" "$out"
 assert_not_has "12628: the edited recorded row is not reported stripped" "stripped the HIMMEL-TmpReap row" "$out"
 if [ "$(cat "$CRON_FILE")" = "$(printf '%s\n%s' '15 4 * * * unrelated-job' "$EDITED_ROW")" ]; then
     echo "PASS 12628: the edited recorded row stays in the crontab"
 else
     echo "FAIL 12628: the edited recorded row was removed (crontab: $(cat "$CRON_FILE"))"; FAILED=$((FAILED + 1))
+fi
+
+STUB_LOST="$TMP/stub-lost-record"
+mkdir -p "$STUB_LOST"
+cat > "$STUB_LOST/jq" <<STUB_EOF
+#!/usr/bin/env bash
+case "\$*" in *'kinds ["job"]'*) exit 5 ;; esac
+exec "$(command -v jq)" "\$@"
+STUB_EOF
+chmod +x "$STUB_LOST/jq"
+printf '%s\n%s\n' '0 3 * * 0 run-himmel # HIMMEL-Resume-Y' "$EDITED_ROW" > "$CRON_FILE"
+out=$(HIMMEL_PROVENANCE_DIR="$HOME/ed/.himmel" TELEGRAM_CHANNEL_DIR="$CHANNEL" BRIDGE_ROOT="$BRIDGE" PATH="$STUB_LOST:$STUB_TR:$HBIN" \
+    bash "$CLI" --yes --skip-plugins --skip-hooks </dev/null 2>&1)
+assert_has "12710: a record that cannot be read names the kept cleaner row" "kept cron line HIMMEL-TmpReap, if there is one" "$out"
+if [ "$(cat "$CRON_FILE")" = "$EDITED_ROW" ]; then
+    echo "PASS 12710: a record that cannot be read keeps the cleaner row, the resume row beside it goes"
+else
+    echo "FAIL 12710: wrong rows after an unreadable record (crontab: $(cat "$CRON_FILE"))"; FAILED=$((FAILED + 1))
+fi
+mkdir -p "$HOME/torn/.himmel"
+printf 'no record\n' > "$HOME/torn/.himmel/provenance.jsonl"
+out=$(HIMMEL_PROVENANCE_DIR="$HOME/torn/.himmel" TELEGRAM_CHANNEL_DIR="$CHANNEL" BRIDGE_ROOT="$BRIDGE" PATH="$STUB_TR:$HBIN" \
+    bash "$CLI" --yes --skip-plugins --skip-hooks </dev/null 2>&1)
+assert_has "12710: a damaged record names the kept cleaner row" "kept cron line HIMMEL-TmpReap, if there is one" "$out"
+if [ "$(cat "$CRON_FILE")" = "$EDITED_ROW" ]; then
+    echo "PASS 12710: a damaged record keeps the cleaner row"
+else
+    echo "FAIL 12710: a damaged record lost the cleaner row (crontab: $(cat "$CRON_FILE"))"; FAILED=$((FAILED + 1))
 fi
 
 mk_state

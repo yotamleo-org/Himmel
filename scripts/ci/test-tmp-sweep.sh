@@ -50,6 +50,27 @@ TMPROOT=$(canon_path "${TMPDIR:-/tmp}") || { echo "FAIL: cannot canonicalise ${T
 
 echo "test-tmp-sweep.sh"
 
+echo "== the size count takes its turn =="
+root_t=$(mktemp -d "$TMPROOT/himmel-sweeptest.XXXXXX")
+make_fixture "$root_t"
+export HIMMEL_TURNS_DIR="$root_t/notours-turns"
+# shellcheck disable=SC2016 # expanded by the child
+bash "$(dirname "$SWEEP")/../lib/turns.sh" scan -- bash -c ': > "$1.up"; while [ ! -e "$1.stop" ]; do sleep 0.1; done' _ "$root_t/notours-hold" &
+for _ in $(seq 100); do [ ! -e "$root_t/notours-hold.up" ] || break; sleep 0.1; done
+bash "$SWEEP" --root "$root_t" --older-than 6 --bytes > "$root_t/notours-out" 2>&1 &
+sweep_pid=$!
+for _ in $(seq 100); do ! grep -q 'another scan runs on this computer; waiting' "$root_t/notours-out" || break; sleep 0.1; done
+if grep -q 'another scan runs on this computer; waiting' "$root_t/notours-out" && ! grep -q 'reclaimable' "$root_t/notours-out"; then pass "--bytes waits while another scan runs, and says so"; else fail "--bytes did not wait: $(cat "$root_t/notours-out")"; fi
+: > "$root_t/notours-hold.stop"
+wait "$sweep_pid"
+if grep -qE 'reclaimable: [1-9][0-9]* KB' "$root_t/notours-out"; then pass "then it counts"; else fail "no count: $(cat "$root_t/notours-out")"; fi
+wait
+: > "$root_t/notours-file"
+out=$(HIMMEL_TURNS_DIR="$root_t/notours-file/x" bash "$SWEEP" --root "$root_t" --older-than 6 --bytes 2>&1)
+if grepq "$out" 'reclaimable bytes NOT computed' && ! grepq "$out" 'reclaimable: '; then pass "without a place it says that nothing was counted"; else fail "without a place: $out"; fi
+rm -rf "$root_t"
+unset HIMMEL_TURNS_DIR
+
 echo "== Case A: dry-run =="
 root_a=$(mktemp -d "$TMPROOT/himmel-sweeptest.XXXXXX")
 make_fixture "$root_a"

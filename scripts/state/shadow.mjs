@@ -17,7 +17,7 @@ const EV = { actor: 'himmel-state', actor_role: 'system', trust: 'system', sourc
 const WORKER_RE = /^[A-Za-z][A-Za-z0-9]*-[0-9]+\.json$/;
 const ISO_RE = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z$/;
 const KEY_RE = /^[A-Za-z][A-Za-z0-9]*-[0-9]+$/;
-const REASONS = ['draft', 'grace', 'lock-owner', 'cloud', 'dependabot-other-repo', 'record-owner', 'no-branch', 'other'];
+const REASONS = ['draft', 'grace', 'lock-owner', 'dependabot-other-repo', 'record-owner', 'no-branch', 'other'];
 
 const ms = (s) => Date.parse(s);
 const iso = (v) => (typeof v === 'number' ? new Date(v).toISOString() : v);
@@ -25,7 +25,6 @@ const sha = (b) => crypto.createHash('sha256').update(b).digest('hex');
 const bound = (scope) => (scope.startsWith('jira-mirror:') ? DAY : 15 * MIN);
 const metaOf = (q, k) => q.get('SELECT value FROM meta WHERE key=?', [k])?.value ?? null;
 const minIso = (a, b) => (ms(a) <= ms(b) ? a : b);
-const maxIso = (a, b) => (ms(a) >= ms(b) ? a : b);
 
 export const dbq = (db) => ({
   get: (s, p = []) => { const r = db.prepare(s).get(...p); return r ? { ...r } : undefined; },
@@ -266,7 +265,7 @@ export function classifyDepartures(tx, h, tickSet, dbSet) {
   const prs = new Map(tx.all('SELECT * FROM prs WHERE repo=?', [h.repo]).map((r) => [r.number, r]));
   const out = {};
   const bump = (r) => { out[r] = (out[r] ?? 0) + 1; };
-  const owners = new Set(h.ownerKeys ?? []), cloud = new Set(h.cloudKeys ?? []);
+  const owners = new Set(h.ownerKeys ?? []);
   for (const n of dbSet) {
     if (tickSet.has(n)) continue;
     const p = prs.get(n);
@@ -274,7 +273,6 @@ export function classifyDepartures(tx, h, tickSet, dbSet) {
     if (p.is_draft) bump('draft');
     else if (Number.isFinite(h.grace) && ms(iso(h.lo)) - ms(p.created_at) < h.grace * MIN) bump('grace');
     else if (p.ticket && owners.has(p.ticket)) bump('lock-owner');
-    else if (p.ticket && cloud.has(p.ticket)) bump('cloud');
     else if (!p.ticket) bump('no-branch');
     else bump('other');
   }

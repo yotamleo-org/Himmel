@@ -18,7 +18,6 @@ if [ "$BANK_VERDICT" != "PROCEED" ]; then
 fi
 
 W="$(mktemp -d -t claude-headless-live-test.XXXXXX)"; trap 'rm -rf "$W"' EXIT
-if command -v cygpath >/dev/null 2>&1; then W="$(cygpath -m "$W")"; fi
 REGISTRY_DIR="$W/registry"
 ARTIFACT="$W/live-selftest-artifact.txt"
 PROMPT_FILE="$W/prompt.txt"

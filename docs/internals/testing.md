@@ -8,13 +8,13 @@ here, rather than re-deriving them per session.
 
 ## Writing or reviewing a test
 
-Use the `test-audit` skill (`.claude/skills/test-audit/SKILL.md`, adapted from
-openclaw) whenever you write, change, review or sweep a test. Before adding a
-test it asks four questions, and it lists the junk patterns to reject (a
-self-comparison, a source grep standing in for behaviour, a negative control
-that fails for an unrelated reason). Before removing a test it requires a
-candidate-evidence record. A new or repaired assertion is shown RED against the
-broken subject before it goes green.
+Before you add a test, name the behavior it protects, the change that would make
+it fail, and why no test does that yet. Show it RED against the broken subject
+before it goes green. Leave out a test that compares the code with itself, reads
+the source in place of the behavior, writes the result it then looks for, or
+would be refused for another reason than the one it names. Before you remove one,
+name what it can catch and which other test catches that.
+See also [test behavior, not implementation](../tool-adoption/pstack-principles-digest.md#test-behavior-not-implementation).
 
 Five traps that pass at home and fail on GitHub:
 
@@ -278,9 +278,12 @@ not yet cover.
 
 The `tests` job of `pr.yml` asks `scripts/ci/pick-tests.sh` which tests the changed files need: a
 changed test, a test named after a changed file, a changed package, and the rows of
-`scripts/ci/pick-tests.tsv` and `scripts/ci/tree-invariant-suites.txt`. The shell tests are split over as many runners as
+`scripts/ci/pick-tests.tsv` and `scripts/ci/tree-invariant-suites.txt`. A scan of the whole tree names no
+changed file, so no such rule finds it: the scans of `scripts/ci/final-check-scans.txt` run on every pull request,
+up to the seconds that `PICK_WIDE` in `pr.yml` gives. A longer one runs there only when a rule picks it. `scripts/ci/linked-tests.py` adds the tests that reach a
+changed file through a library, a copied folder or a program they name. The shell tests are split over as many runners as
 `plan-shards.sh` finds worth it. The Go tests of a changed module run in a job
-beside them; `core.yml` and `controlplane.yml` add the race detector, format and build. A changed file without a test of its own is
+beside them, after staticcheck (bugs and unused code); `core.yml` and `controlplane.yml` add the race detector, format and build. A changed file without a test of its own is
 named in the log. Everything else runs in the full run on main.
 
 ### The full run on main

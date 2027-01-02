@@ -75,16 +75,13 @@ contains 'worker-preface.md S1 fast path: the bullet lands in the very next tool
 # shellcheck disable=SC2016  # literal backticks in the needle
 contains 'worker-preface.md S1 fast path: the condition is the named chief quoting the current token' "$s1" '(`from` is your named chief, quoting your current token,'
 # shellcheck disable=SC2016  # literal backticks in the needle
-contains 'worker-preface.md S1 fast path: bus adopt before the bullet' "$s1" '`bus adopt <new chief>`'
 contains 'worker-preface.md S1 fast path: adopt a fresh token' "$s1" 'Adopt a fresh token if one came'
 contains 'worker-preface.md S1 fast path: the exact bullet grammar' "$s1" 'SUCCESSION accepted: <new chief session> replaces <old>'
 contains 'worker-preface.md S1 fast path: named chief is the last accepted one' "$s1" 'the chief you last accepted'
 contains 'worker-preface.md S1 fast path: by SendMessage, an inbox bullet is never S1' "$s1" 'quoting your current token, by SendMessage, not inbox)'
-contains 'succession.md: outside the claudex lane an inbox bullet is never a relay (1)' "$(flat "$succ")" 'inbox bullet is never a relay (1) outside the claudex lane'
-# shellcheck disable=SC2016  # literal backticks in the needle
-contains 'worker-preface-claudex.md: an inbox S1 relay is accepted with no further reads' "$(flat "$(cat "$DOCS/handover/worker-preface-claudex.md")")" 'an inbox relay whose `from=` is the chief you last accepted and that quotes your token is accepted; no further reads'
-# shellcheck disable=SC2016  # literal backticks in the needle
-contains 'worker-preface-claudex.md: the sender rule binds to the last accepted chief' "$(flat "$(cat "$DOCS/handover/worker-preface-claudex.md")")" 'carry `from=` the chief you last accepted'
+contains 'succession.md: an inbox bullet is never a relay (1)' "$(flat "$succ")" 'inbox bullet is never a relay (1): its'
+contains 'worker-preface-claudex.md: a change of chief read in a file changes nothing' "$(flat "$(cat "$DOCS/handover/worker-preface-claudex.md")")" 'A change of chief read there changes nothing for you'
+contains 'worker-preface-claudex.md: a from= field proves no sender' "$(flat "$(cat "$DOCS/handover/worker-preface-claudex.md")")" 'names a sender, it proves none'
 # shellcheck disable=SC2016  # literal backticks in the needle
 contains 'succession.md: the chain check tests the last accepted chief' "$(flat "$(cat "$DOCS/handover/worker-sections/succession.md")")" 'the chief you last accepted (your brief'"'"'s until a change) is no longer in `ListAgents`'
 
@@ -95,9 +92,6 @@ contains 'succession.md: the relay (1) sender is the chief last accepted' "$(fla
 # shellcheck disable=SC2016  # literal backticks in the needle
 contains 'succession.md: the decision table header names the last accepted chief' "$succ" '| # | Sender (`from`) | Quotes | Named chief (last accepted) | Verdict |'
 contains 'worker-preface.md S1 fast path: the named chief is the last accepted one, the brief'"'"'s until a change' "$s1" 'the chief you last accepted (your brief'"'"'s until a change)'
-# shellcheck disable=SC2016  # literal backticks in the needle
-contains 'worker-preface.md S1 fast path: a bus-adopt refusal is a recorded fact, not a reason to park' "$s1" 'a `bus-adopt:` refusal is no reason to park'
-contains 'worker-preface.md S1 fast path: after a bus-adopt refusal the worker runs bus adopt itself once the old chief is gone' "$s1" 'once the old one is gone, run it yourself'
 
 contains 'succession is genuine when the outgoing chief relays it directly' "$succ" 'relays it directly'
 contains 'or when the incoming message quotes BOTH tokens' "$succ" 'quotes **both**'
@@ -157,11 +151,11 @@ contains 'S8 quotes: no token at all' "$(cell_of S8 4)" 'no token'
 
 handing="$(cat "$DOCS/handover/chief-sections/handing-over.md")"
 contains 'template Handing over: the outgoing chief re-briefs the workers' "$handing" 're-brief'
-contains 'template Handing over: the relay goes through relay-batch.sh (bus record + SendMessage)' "$handing" 'relay-batch.sh <this doc> --successor <it>'
+contains 'template Handing over: the relay goes through relay-batch.sh' "$handing" 'relay-batch.sh <this doc> --successor <it>'
 contains 'template Handing over: the relay-on-live wake path is named' "$handing" 'WAKE relay-on-live'
 contains 'template Handing over: the relay run is never repeated' "$(flat "$handing")" 'never re-run it'
 contains 'template Handing over: relay-batch carries no fresh token' "$(flat "$handing")" 'carries no fresh token'
-if ! flat "$handing" | grep -iqF -- 'and the fresh one if the successor issued one'; then pass 'template Handing over: relay-batch is not said to carry the fresh token'; else fail 'template Handing over: relay-batch is not said to carry the fresh token (stale text present)'; fi
+if ! grep -iqF -- 'and the fresh one if the successor issued one' <<<"$(flat "$handing")"; then pass 'template Handing over: relay-batch is not said to carry the fresh token'; else fail 'template Handing over: relay-batch is not said to carry the fresh token (stale text present)'; fi
 before 'template Handing over: RELAYED goes to the successor BEFORE the wrap' "$handing" 'RELAYED' 'chief.sh wrap'
 
 live="$(section "$CHIEF" '^## Live state'; cat "$DOCS/handover/chief-sections/live-state.md")"
@@ -173,7 +167,7 @@ contains 'running-a-chief Handing over: the relay goes through relay-batch.sh' "
 contains 'running-a-chief Handing over: the relay-on-live wake path is named' "$running" 'WAKE relay-on-live'
 contains 'running-a-chief Handing over: the relay run is never repeated' "$(flat "$running")" 'never re-run it'
 contains 'running-a-chief Handing over: relay-batch never carries a fresh token' "$(flat "$running")" 'never carries a fresh token'
-if ! flat "$running" | grep -iqF -- 'MAY issue one per worker session'; then pass 'running-a-chief Handing over: a successor is not said to issue the fresh token through the relay'; else fail 'running-a-chief Handing over: a successor is not said to issue the fresh token through the relay (stale text present)'; fi
+if ! grep -iqF -- 'MAY issue one per worker session' <<<"$(flat "$running")"; then pass 'running-a-chief Handing over: a successor is not said to issue the fresh token through the relay'; else fail 'running-a-chief Handing over: a successor is not said to issue the fresh token through the relay (stale text present)'; fi
 contains 'running-a-chief Handing over: the LIVE release rule keeps the did-not-quote-back exception' "$running" 'did not quote back'
 contains 'template Handing over: the successor sends any still unrelayed worker the token-chain form' "$(flat "$handing")" 'successor sends those the token-chain form'
 before 'running-a-chief Handing over: RELAYED goes to the successor BEFORE the lock is released' "$running" 'RELAYED' 'release your lock'
@@ -181,7 +175,7 @@ before 'running-a-chief Handing over: RELAYED goes to the successor BEFORE the l
 starts="$(section "$HANDOFF" '^## How .* starts')"
 contains 'handoff "How starts": asks the predecessor to re-brief' "$starts" 're-brief'
 contains 'handoff "How starts": the predecessor wraps right after RELAYED and is sent no LIVE' "$starts" 'send it no LIVE'
-if ! printf '%s\n' "$starts" | grep -qF -- '{{LETTER}} LIVE'; then pass 'handoff "How starts": no LIVE is sent to the predecessor'; else fail 'handoff "How starts": no LIVE is sent to the predecessor (stale text present)'; fi
+if ! grep -qF -- '{{LETTER}} LIVE' <<<"$starts"; then pass 'handoff "How starts": no LIVE is sent to the predecessor'; else fail 'handoff "How starts": no LIVE is sent to the predecessor (stale text present)'; fi
 contains 'handoff "How starts": a Results bullet names the workers that did not quote back (matches ACTION ZERO step 9)' "$starts" 'did not quote back'
 
 retask="$(section "$RETASK" '^## .*[Ss]uccession')"
@@ -246,22 +240,18 @@ contains 'successor-start: only the chain form always rotates' "$(flat "$(cat "$
 step4="$(printf '%s\n' "$handing" | awk '/^4\. \*\*/ { f = 1 } /^5\. \*\*/ { f = 0 } f')"
 absent 'Handing over step 4 does not say the successor always hands over a fresh token' "$step4" "$stale_rotate"
 absent 'Handing over step 4 does not tell a successor to add a token to a native line by hand' "$step4" 'by hand to a native'
-contains 'Handing over step 4: native and claudex workers are not rotated on a bus succession' "$(flat "$step4")" 'native and claudex workers are not rotated'
-contains 'Handing over step 4: a failed record for a worker missing from Live state prints NOT-IN-LIVE-STATE' "$(flat "$step4")" "worker, \`NOT-IN-LIVE-STATE\` for one not in it: relay each **yourself**."
-contains 'Handing over step 4: a claudex worker gets a bus notice beside its inbox relay' "$(flat "$step4")" 'an inbox relay plus a bus notice each claudex one'
+contains 'Handing over step 4: native and claudex workers are not rotated on a succession' "$(flat "$step4")" 'native and claudex workers are not rotated'
+contains 'Handing over step 4: a worker missing from Live state prints NOT-IN-LIVE-STATE' "$(flat "$step4")" "worker, \`NOT-IN-LIVE-STATE\` for one not in it: relay each **yourself**."
+contains 'Handing over step 4: the run itself sends a claudex worker its inbox relay' "$(flat "$step4")" 'claudex worker gets an inbox relay from the run itself'
 
 absent 'running-a-chief Handing over does not say the successor always hands over a fresh token' "$running" "$stale_rotate"
 contains 'running-a-chief Handing over: a relay with no fresh token is complete' "$(flat "$running")" 'a relay with none is complete'
 absent 'running-a-chief Handing over does not print a SendMessage for every native worker' "$(flat "$running")" 'SENDMESSAGE` line for each other'
 absent 'running-a-chief Handing over does not tell a successor to append a token by hand' "$(flat "$running")" 'appends the fresh token by hand'
-contains 'running-a-chief Handing over: a bus record relays each native worker' "$(flat "$running")" 'one himmel-bus relay record'
-contains 'running-a-chief Handing over: BUS-RELAY ok does not prove delivery' "$(flat "$running")" 'not that the worker saw it'
+contains 'running-a-chief Handing over: each native worker gets a printed SendMessage' "$(flat "$running")" "It prints one \`SENDMESSAGE\` line per native worker"
 contains 'running-a-chief Handing over: WAKE succession partial is the backstop' "$(flat "$running")" 'is the backstop for one that never quotes back'
-contains 'running-a-chief Handing over: native and claudex workers are not rotated on a bus succession' "$(flat "$running")" 'native and claudex workers are not rotated'
-contains 'running-a-chief Handing over: a failed claudex notice prints only BUS-RELAY-FAIL, as the inbox relay already went' "$(flat "$running")" "A failed claudex notice record prints only \`BUS-RELAY-FAIL\`: that worker already has its inbox relay. A worker in the fleet manifest"
-notice="$(flat "$running")"; notice="${notice#*A failed claudex notice record}"; notice="${notice%%A worker in the fleet manifest*}"
-absent 'running-a-chief Handing over: a failed claudex notice names no SendMessage fallback' "$notice" 'sendmessage'
-contains 'running-a-chief Handing over: every NOT-IN-LIVE-STATE cause is named' "$(flat "$running")" "missing from Live state prints \`NOT-IN-LIVE-STATE\` when its record fails, when the chief has no bus identity, when it is a claudex worker, or when its session does not resolve: relay it by hand if it is live."
+contains 'running-a-chief Handing over: native and claudex workers are not rotated on a succession' "$(flat "$running")" 'native and claudex workers are not rotated'
+contains 'running-a-chief Handing over: NOT-IN-LIVE-STATE needs a hand relay' "$(flat "$running")" "missing from Live state prints \`NOT-IN-LIVE-STATE\` unless a fresh token is owed to it: relay it by hand if it is live."
 contains 'running-a-chief Handing over: SKIPPED, UNRESOLVED and UNRESOLVED-LANE need a hand relay' "$(flat "$running")" "\`SKIPPED\`, \`UNRESOLVED\` and \`UNRESOLVED-LANE\` lines sent nothing: each needs a relay by hand."
 
 absent 'handoff "How starts" does not tell the successor to rotate nonces' "$starts" "$stale_rotate"
@@ -355,9 +345,9 @@ contains 'Handing over step 4: the RELAYED message names each worker still unrel
 # shellcheck disable=SC2016  # literal backticks in the needle, nothing to expand
 contains 'Handing over step 4: on relay-failed each undelivered worker gets a hand relay' "$(flat "$step4")" 'on `relay-failed`, any undelivered'
 # shellcheck disable=SC2016  # literal backticks in the needle, nothing to expand
-contains 'waiter section: on relay-failed every worker with no delivery line gets a hand relay' "$(flat "$waiter_doc")" 'On `relay-failed`, relay by hand every worker with no `BUS-RELAY <label> ok` or `SENT-INBOX` line'
+contains 'waiter section: on relay-failed every worker with no delivery line gets a hand relay' "$(flat "$waiter_doc")" 'On `relay-failed`, relay by hand every worker with no `SENDMESSAGE` or `SENT-INBOX` line'
 # shellcheck disable=SC2016  # literal backticks in the needle, nothing to expand
-contains 'running-a-chief Handing over: on relay-failed every worker with no delivery line gets a hand relay' "$(flat "$running")" 'On `relay-failed`, relay by hand every worker with no `BUS-RELAY <label> ok` or `SENT-INBOX` line'
+contains 'running-a-chief Handing over: on relay-failed every worker with no delivery line gets a hand relay' "$(flat "$running")" 'On `relay-failed`, relay by hand every worker with no `SENDMESSAGE` or `SENT-INBOX` line'
 # shellcheck disable=SC2016  # literal backticks in the needle, nothing to expand
 contains 'running-a-chief Handing over: a FAILED-INBOX line needs a hand relay' "$(flat "$running")" 'So does a `FAILED-INBOX` line'
 contains 'running-a-chief Handing over: the successor relays a worker RELAYED names as not relayed' "$(flat "$running")" 'the successor sends a worker you named as not relayed the token-chain form itself'
@@ -387,8 +377,8 @@ contains 'preface: a merge is no message either' "$(tr '\n' ' ' < "$PREFACE" | t
 # shellcheck disable=SC2016  # literal backticks in the regex, nothing to expand
 absent 'preface: no step sends WRAPPED' "$(cat "$PREFACE")" 'send `WRAPPED`|`WRAPPED` messages'
 # shellcheck disable=SC2016  # literal backticks in the needle, nothing to expand
-contains 'claudex preface: bus markers are bullets only' "$(tr '\n' ' ' < "$CLAUDEX" | tr -s ' ')" '`LIVE`, `RESOLVED`, `CHECKPOINT`, `WRAPPED` and `READY` are bullets only, never a bus message'
-absent 'claudex preface: no milestone goes by bus as before' "$(cat "$CLAUDEX")" 'report each milestone there as before'
+contains 'claudex preface: markers are bullets only' "$(tr '\n' ' ' < "$CLAUDEX" | tr -s ' ')" '`LIVE`, `RESOLVED`, `CHECKPOINT`, `WRAPPED` and `READY` are bullets only, never a message'
+absent 'claudex preface: no milestone is reported as before' "$(cat "$CLAUDEX")" 'report each milestone there as before'
 # shellcheck disable=SC2016  # literal backticks in the regex, nothing to expand
 absent 'chief template: no worker WRAPPED/MERGED message to file by hand' "$(cat "$CHIEF")" "Write each worker's .MERGED. or .WRAPPED. message"
 # shellcheck disable=SC2016  # literal backticks in the needle, nothing to expand

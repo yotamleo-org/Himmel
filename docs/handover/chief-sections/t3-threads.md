@@ -15,6 +15,9 @@ its subagent children too.
   `HIMMEL_T3_CHIEF_TITLES` (newline-separated; default `Manage T3 Code Sync`).
   This binds the operator's own T3 UI as well. A released or settled thread is
   not lost: it is woken from outside (below).
+- **Before you ask the operator for an approval, record the question** with
+  `bun <himmel>/scripts/handover/chief-kit/ask-question.ts ask ... --yes-no`; then a plain yes, no or ok
+  is enough, and you record it with the same script's `answer`.
 - **A relay is launched on demand and runs no keepalive.** When you need one, or the
   last one has gone silent, run `bash scripts/t3/relay-launch.sh`: it refuses a second
   live relay and prints the launch block (provider `claudeAgent_t3-relay`, model, title,
@@ -192,7 +195,7 @@ current model (none again until the model changes) and prints a line only for a 
 
 A detached or default-branch worktree is skipped, and the sweep appends nothing for it.
 
-**The chief override.** A cloud-lane session, an operator branch, a Dependabot branch, a hand-authored branch and a
+**The chief override.** An operator branch, a Dependabot branch, a hand-authored branch and a
 thread that settled before any pass have no stamp, and the gate refuses them until a chief stamps them. From the
 branch's worktree: `bash scripts/handover/set-impl-family.sh --model <id> --source <source> --actor chief --worktree <path>`,
 or `--author none --source <source> --actor chief --worktree <path>` for a branch no model wrote. For a T3 thread the

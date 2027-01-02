@@ -23,6 +23,8 @@ case "$SOURCE" in
   *) [ -f "$SOURCE" ] || { echo "measure-credit: key source is neither op:// nor a file" >&2; exit 2; }
      KEY="$(sed -n 's/^ANTHROPIC_API_KEY=//p' "$SOURCE" | head -n 1)" ;;
 esac
+MODEL="$(bash "$REPO/scripts/lib/supported-models.sh" resolve --model haiku)" || exit 2
+case "$MODEL" in claude-haiku-*) ;; *) echo "measure-credit: the list's haiku is $MODEL, which is no Haiku" >&2; exit 2 ;; esac
 [ -n "$KEY" ] || { echo "measure-credit: no ANTHROPIC_API_KEY in the key source" >&2; exit 2; }
 
 node "$REPO/scripts/api-lane/grant-snapshot.mjs" "$ACCOUNT" "$BEFORE" --read-at "$READ_AT" || exit 2
@@ -36,7 +38,7 @@ export HIMMEL_API_KIND=probe # gitleaks:allow (a run-kind label, not a key)
 (cd "$WORK" && ANTHROPIC_API_KEY="$KEY" HIMMEL_API_LANE=on HIMMEL_API_ACCOUNT="$ACCOUNT" HIMMEL_API_KEY_ID="$KEY_ID" \
   HIMMEL_API_JOB_ID="measure-credit-$(date +%s)" HIMMEL_API_TOOLS="" \
   bash "$REPO/scripts/api-lane/claude-api.sh" -p "Reply with the single word: ok" \
-    --model claude-haiku-5-5 --permission-mode default --max-budget-usd 0.05 --output-format json >"$OUT")
+    --model "$MODEL" --permission-mode default --max-budget-usd 0.05 --output-format json >"$OUT")
 RC=$?
 unset KEY
 echo "launcher_rc=$RC"

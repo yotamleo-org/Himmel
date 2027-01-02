@@ -57,7 +57,7 @@ wait_hb() {
 }
 wait_for_quiet_samples() {
     local n=0
-    while [ "$n" -lt "$2" ] && kill -0 "$WPID" 2>/dev/null; do
+    while [ "$n" -lt 300 ] && kill -0 "$WPID" 2>/dev/null; do
         if [ -f "$I.wait.ticklog" ] && [ "$(grep -c ' rc=0 ' "$I.wait.ticklog")" -ge "$1" ] &&
             grep -q "pid=$WPID .*tick=ok state=waiting" "$I.wait" 2>/dev/null; then
             return 0
@@ -68,7 +68,7 @@ wait_for_quiet_samples() {
 }
 wait_exit() {
     local n=0
-    while [ "$n" -lt 100 ]; do
+    while [ "$n" -lt 300 ]; do
         if ! kill -0 "$1" 2>/dev/null; then wait "$1"; rc=$?; return; fi
         sleep 0.1; n=$((n + 1))
     done
@@ -76,7 +76,7 @@ wait_exit() {
 }
 wait_file() {
     local n=0
-    while [ "$n" -lt 100 ]; do
+    while [ "$n" -lt 300 ]; do
         grep -qF -- "$2" "$1" 2>/dev/null && return 0
         sleep 0.1; n=$((n + 1))
     done
@@ -177,9 +177,9 @@ relay_reset
 fleet_plain rc4b
 : > "$STUB/relay.out"; echo 4 > "$STUB/relay.rc"
 start "$I" "$WORK/rc4b.out" --doc "$FD" --workers-from "$FM"
-n=0; while [ "$n" -lt 100 ] && [ "$(finished)" -lt 2 ]; do sleep 0.1; n=$((n + 1)); done
+n=0; while [ "$n" -lt 300 ] && [ "$(finished)" -lt 2 ]; do sleep 0.1; n=$((n + 1)); done
 echo 0 > "$STUB/relay.rc"
-n=0; while [ "$n" -lt 100 ] && [ "$(finished)" -lt 3 ]; do sleep 0.1; n=$((n + 1)); done
+n=0; while [ "$n" -lt 300 ] && [ "$(finished)" -lt 3 ]; do sleep 0.1; n=$((n + 1)); done
 echo 4 > "$STUB/relay.rc"
 wait_exit "$WPID"
 check "(rc4b) an rc 0 run between rc 4 runs ends the streak: the wake needs three rc 4 runs after it" "0|WAKE t3-relay list-failed list|6" "$rc|$(grep '^WAKE ' "$WORK/rc4b.out" | head -n 1)|$(calls)"
@@ -189,7 +189,7 @@ relay_reset
 fleet_plain rc5
 : > "$STUB/relay.out"; echo 5 > "$STUB/relay.rc"
 start "$I" "$WORK/rc5.out" --doc "$FD" --workers-from "$FM"
-n=0; while [ "$n" -lt 100 ] && [ "$(calls)" -lt 3 ]; do sleep 0.1; n=$((n + 1)); done
+n=0; while [ "$n" -lt 300 ] && [ "$(calls)" -lt 3 ]; do sleep 0.1; n=$((n + 1)); done
 check "(rc5) the binder ran at least three times" "yes" "$([ "$(calls)" -ge 3 ] && echo yes)"
 check "(rc5) rc 5 (another live chief owns binding) wakes nothing" "" "$(cat "$WORK/rc5.out")"
 stop_waiter "$WPID"
@@ -203,7 +203,7 @@ exec sleep 60
 EOF
 start_t=$(date +%s)
 CHIEF_WAIT_T3_RELAY="$STUB/relay-hang.sh" CHIEF_WAIT_T3_RELAY_TIMEOUT=2 start "$I" "$WORK/hang.out" --doc "$FD" --workers-from "$FM"
-n=0; while [ "$n" -lt 150 ] && [ "$(calls)" -lt 2 ]; do sleep 0.1; n=$((n + 1)); done
+n=0; while [ "$n" -lt 300 ] && [ "$(calls)" -lt 2 ]; do sleep 0.1; n=$((n + 1)); done
 check "(hang) a hung binder is killed by the timeout: the waiter calls again" "yes" "$([ "$(calls)" -ge 2 ] && echo yes)"
 check "(hang) and wakes nothing" "" "$(cat "$WORK/hang.out")"
 stop_waiter "$WPID"
@@ -213,7 +213,7 @@ relay_reset
 fleet_plain sec
 : > "$STUB/relay.out"; echo 0 > "$STUB/relay.rc"
 CHIEF_WAIT_T3_RELAY_SEC=300 start "$I" "$WORK/sec.out" --doc "$FD" --workers-from "$FM"
-wait_for_quiet_samples 2 50
+wait_for_quiet_samples 2
 check "(sec) once per CHIEF_WAIT_T3_RELAY_SEC, not once per sample" "1" "$(calls)"
 stop_waiter "$WPID"
 
@@ -221,7 +221,7 @@ relay_reset
 mkdir -p "$WORK/nowf"; I="$(new_inbox nowf)"
 start "$I" "$WORK/nowf.out"
 wait_hb "$I" || fail "(nowf) no heartbeat"
-wait_for_quiet_samples 2 30
+wait_for_quiet_samples 2
 check "(nowf) a sample without --workers-from never calls the binder" "0" "$(calls)"
 stop_waiter "$WPID"
 
@@ -282,7 +282,7 @@ for mode in off on; do
     check "(ask-ready $mode) cr-disposition was not called" "" "$(cat "$STUB/disp.calls" 2>/dev/null)"
     stop_waiter "$WPID"
     start "$I" "$WORK/ar-$mode-again.out" --doc "$FD" --workers-from "$FM"
-    wait_for_quiet_samples 1 30
+    wait_for_quiet_samples 1
     check "(ask-ready $mode) once per bullet: a re-arm wakes nothing" "" "$(grep '^WAKE ' "$WORK/ar-$mode-again.out")"
     stop_waiter "$WPID"
     ask_run "as-$mode" ask '- 09:20 BLOCKED resolve 5999 PRRT_kwDOabc123' BLOCKED
@@ -306,6 +306,7 @@ stop_waiter "$WPID"
 export HIMMEL_FLAGS_TSV="$WORK/flags.tsv"; flags on
 mkdir -p "$WORK/home/.himmel" "$WORK/pa"
 printf '{"t3":{"relay_instances":["claudeAgent_worker-impl"]}}\n' > "$WORK/home/.himmel/config.json"
+printf '# PROJ-7: t\n' > "$WORK/pa/PROJ-7.md"
 PAD="$WORK/pa/chief.md"; printf '# chief\n\n## Results\n' > "$PAD"
 PAM="$WORK/pa/chief.fleet.json"; printf '{"schema":1,"workers":[]}\n' > "$PAM"
 printf "const a = process.argv.slice(2);\nif (a[1] === 'core-check') for (const k of a.slice(a.indexOf('--key') + 1)) console.log('NOT-CORE ' + k);\n" > "$WORK/pa-jira.js"

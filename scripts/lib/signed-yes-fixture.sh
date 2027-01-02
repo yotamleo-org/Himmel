@@ -27,13 +27,13 @@ sy_sign() {
     [ "$pr" = - ] || at+=(--pr "$pr")
     route=$(printf '%s %s' "$qid" "$head" | git hash-object --stdin | cut -c 1-12)
     jq -nc --arg r "$route" --arg h "$head" '{v:1,event:"ask",kind:"ask",route_id:$r,rule:"J0",class:"deep",asked:{kind:"judge",phase:"first",delta_class:"trust",head:$h}}' >> "$SY/routes.jsonl" || return 1
-    jq -nc --arg t "$tid" '{thread:{threadId:$t,providerInstanceId:"claudeAgent_console-judge",model:"claude-opus-5-5",options:[{id:"reasoningEffort",value:"high"}],createdBy:"agent"},error:null}' > "$SY/t3/$tid.json" || return 1
-    sy_x bash "$SY_ROOT/scripts/handover/launch-record.sh" "$tid" bare claude-t3 judge "t3:$tid" claude-opus-5-5 "$route" high --provider claudeAgent_console-judge --head "$head" "${at[@]}" > /dev/null || return 1
+    jq -nc --arg t "$tid" '{thread:{threadId:$t,providerInstanceId:"claudeAgent_console-judge",model:"claude-opus-5-6",options:[{id:"reasoningEffort",value:"high"}],createdBy:"agent"},error:null}' > "$SY/t3/$tid.json" || return 1
+    sy_x bash "$SY_ROOT/scripts/handover/launch-record.sh" "$tid" bare claude-t3 judge "t3:$tid" claude-opus-5-6 "$route" high --provider claudeAgent_console-judge --head "$head" "${at[@]}" > /dev/null || return 1
     dir=$(sy_x bash "$SY_ROOT/scripts/judge-dir.sh" --t3 "$tid") || return 1
     printf 'class: other\nclass-reason: fixture\n\nread the diff at %s\n' "$head" > "$dir/evidence.md"
     [ -z "${SY_SKIP:-}" ] || [ -n "${SY_NO_NOTE:-}" ] || printf 'note: suite-skip %s: not run at this version, owed before the merge: a green run\n' "$SY_SKIP" >> "$dir/evidence.md"
     sy_x bash "$SY_ROOT/scripts/handover/write-verdict.sh" "$qid" "$answer" "$head" "${at[@]}" ${SY_BASE:+--base "$SY_BASE"} --evidence-file "$dir/evidence.md" --judge "${SY_NAME:-judge}" \
-        --model claude-opus-5-5 --effort high --provider claudeAgent_console-judge --thread-id "$tid" --route-id "$route" ${SY_OPTION:+"$SY_OPTION"} ${SY_SKIP:+--suite-skip "$SY_SKIP"} > /dev/null
+        --model claude-opus-5-6 --effort high --provider claudeAgent_console-judge --thread-id "$tid" --route-id "$route" ${SY_OPTION:+"$SY_OPTION"} ${SY_SKIP:+--suite-skip "$SY_SKIP"} > /dev/null
 }
 sy_file() { find "$SY/handover" -path "*/verdicts/$1/${2:-judge}.md"; }
 sy_forge() {

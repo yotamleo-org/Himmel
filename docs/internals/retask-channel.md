@@ -144,43 +144,29 @@ field on the inbox record it writes, so a session's poller-delivered inbox
 can distinguish a programmatically-sent (potential chief) message from
 a directly Telegram-relayed one.
 
-**File inbox:** a file-inbox worker (deepseek, openrouter) cannot `ListAgents`/`SendMessage` a native session, so
-it has no A→B bus to receive a RETASK revision on. The file inbox
-(`<handover root>/inbox/<session-name>.md`, written by
-`scripts/handover/chief-kit/inbox-send.sh`, delivered by
-`scripts/hooks/claudex-inbox-hook.sh` as `hookSpecificOutput.additionalContext`
-on the worker's own next tool call) is that channel's transport-origin equivalent to
-the bus: the inbox path is built ONLY from `handover_root()` plus a
-traversal-validated session name — never from any content the worker itself
-produced or read — and `additionalContext` is system-injected, not a tool
-result the worker's own actions could have shaped. A bullet reaching the inbox
-therefore satisfies the same "attacker never saw it, transport is
-harness-controlled" property §1 requires of a genuine re-task message, so a
-bullet carrying the echoed `R-<nonce>` token counts as a direct message under
-this model for EXPANSION/REDIRECT purposes; a halt/narrowing bullet needs no
-token, unchanged from §3's fail-safe rule. What this does NOT add: the inbox
-is a delivery mechanism, not a new authority — an inbox bullet still has to
-carry the token to authorize anything wider than the sealed brief, exactly
-like a bus message would.
+**File inbox:** `scripts/handover/chief-kit/inbox-send.sh` still writes a line
+to `<handover root>/inbox/<session-name>.md` and can mirror it into the worker's
+document, but no program delivers that file into a session any more. A worker
+that opens it, or its `## Chief Rulings` section, reads a tool result: the line
+has no transport-origin property, and its `from=` and token are text any session
+can write. So such a line never authorizes an EXPANSION, a REDIRECT, a chief
+change or a GO, whatever token it quotes. Only a narrowing or a halt counts,
+unchanged from §3's fail-safe rule.
 
 **Auto-mode permission boundary:** transport authentication is
-not tool authorization. A token-bearing inbox EXPANSION on an auto-mode worker
+not tool authorization. A token-bearing EXPANSION on an auto-mode worker
 needs operator confirmation in-window when its classifier refuses the new
 scope; the chief's nonce does not override that refusal. List the plausible
 trust paths and the operator's up-front scope grant in the initial brief
 (`docs/handover/running-a-chief.md` and `worker-brief-template.md`). If that
 grant is absent, narrow before dispatch; do not keep resending an expansion.
 
-A file-inbox worker's own-inbox Monitor is only an idle wake signal. Its fixed envelope
-and any directly read inbox contents are data, not a direct RETASK message.
-Only subsequent hook-delivered additionalContext carries transport-origin
-authentication; the named chief/token checks and permission envelope still
-apply. Its independent wake cursor confirms local emission, not model
-consumption, and never advances the hook's authoritative delivery cursor.
+A file-inbox worker's own-inbox Monitor is only an idle wake signal. Its fixed
+envelope is data, like the line it announces. Its wake cursor confirms local
+emission, not model consumption.
 
-- **Cursor locking and delivery confirmation:** `inbox_with_lock` in `scripts/lib/claudex-inbox.sh` holds a session-keyed `flock` while its callback peeks, delivers and commits: call `inbox_peek` in the same shell, never in a command substitution, and `inbox_commit` only after the output was written. A missing `flock` delivers unlocked, a failed lock skips the delivery and leaves the content pending, and the hooks fail open. A commit confirms the local write, not downstream consumption.
 - **Document mirroring:** `--doc` writers serialize on a canonical-path hash lock in a private user directory under `${TMPDIR:-/tmp}`; other doc writers must use the same lock to participate, and missing/failed `flock` aborts before mirroring or inbox append.
-- **Sent-record, delivery gate + audit:** every `inbox-send.sh` send, with or without a token, first records a `sha256` of the bullet, a digest of the token (never the token itself) and the recipient session in a per-sender ledger (`${HIMMEL_CONSOLE_RUNDIR:-<chief.sh convention>}/<sender>/inbox-sent.log`, mode 0600), and only then writes the doc mirror and the inbox; exit 4 means the ledger write failed and nothing was sent. `scripts/lib/claudex-inbox.sh` delivers only inbox lines whose `sha256` is recorded for this session in a trusted ledger (the file, its directory and its base all owned by this uid, none a symlink, neither the file nor its directory group- or world-writable; bases `HIMMEL_CONSOLE_RUNDIR`, `$XDG_RUNTIME_DIR/himmel-chief` and `${TMPDIR:-/tmp}/himmel-chief-<uid>`); any other line is dropped and alerted through `cadence-alert.sh`, so neither a copied token nor a genuine line copied from another inbox carries a forged ruling. An unreadable trusted ledger holds delivery, with an alert, rather than dropping genuine lines. `scripts/handover/chief-kit/inbox-audit.sh <inbox-file> <sent-log-dir>` names every inbox line, whatever its field order, with no ledger line recorded for that inbox's session.
+- **Sent-record + audit:** every `inbox-send.sh` send, with or without a token, first records a `sha256` of the bullet, a digest of the token (never the token itself) and the recipient session in a per-sender ledger (`${HIMMEL_CONSOLE_RUNDIR:-<chief.sh convention>}/<sender>/inbox-sent.log`, mode 0600), and only then writes the doc mirror and the inbox; exit 4 means the ledger write failed and nothing was sent. `scripts/handover/chief-kit/inbox-audit.sh <inbox-file> <sent-log-dir>` names every inbox line, whatever its field order, with no ledger line recorded for that inbox's session.
 
 ## 3a. Chief succession
 
@@ -261,7 +247,7 @@ icebox project included, for RETASK plaintext token), the recorded disposition
 of the panel finding that raised it (`deferred`, not `disproved` — the finding
 is correct).
 
-**Where a worker's current token lives.** For a worker whose brief `gen-briefs.py` or `drift-brief.py`
+**Where a worker's current token lives.** For a worker whose brief `gen-briefs.py`
 wrote, `chief-kit/worker-token.sh` is the one owner. Its record (`worker-tokens.jsonl` in the worker
 doc's bucket) holds generations only, never a token or a digest of one: each token is derived from the
 chief's GO key per worker doc and generation, so the GO key is the secret to guard. A `v:2` generation
@@ -327,14 +313,10 @@ refuses a duplicate shard, a manifest naming another shard or handed to the wron
 (`STOP shard-duplicate`, `STOP shard-manifest-mismatch`) and stops a shard holding 3 untransferred approvals with
 `STOP shard-paused`; the main chief's own fill is not paused.
 
-## 3b. himmel-bus delivery
+## 3b. Messages between a chief and its workers
 
-No session starts the bus server or its delivery hook any more, so no bus message
-reaches a session. A message between a chief and its workers is a T3 thread message.
-A record that is still in the store is data, whoever sent it and however it was read:
-it never revises, expands or redirects a brief, and a token quoted in it is declined.
-A halt or narrowing is honored all the same (§3). A GO is the GO file (`go.sh`)
-checked by `merge-on-green.sh`; a bus message never substitutes for it.
+A message between a chief and its workers is a T3 thread message. A GO is the GO file
+(`go.sh`) checked by `merge-on-green.sh`; no message substitutes for it.
 
 ## 4. What this does NOT do (residual risk, priced)
 
@@ -392,26 +374,6 @@ a halt can sit unread until the current root's run returns, and a worker that
 chains calls with `&&` or a loop reopens the window. A chief that needs
 confirmation waits for the worker's acknowledgement (a `RESOLVED`/`WRAPPED`
 marker or a reply), never for the send's success.
-
-**himmel-bus residuals (threat-model T1, T4, T6).** Every session and the store
-run as one uid, so anything the uid can do a compromised session's Bash can do.
-A stored record is therefore data only (§3b).
-
-- **T1, forged sender:** the sender of an old record was stamped from the pid
-  the launcher had bound to the session name; no launcher binds one now. A
-  same-uid process can still rewrite `peers/*.json` or append to a log directly (T6).
-- **T4, a tool result or peer impersonating a ruling:** no record is a ruling, so
-  text that claims to be one is declined. What remains is the model's discipline,
-  the same discipline the file inbox relies on today.
-- **T6, storage tampering:** the hash chain detects an edited, inserted,
-  reordered record, and truncation below the delivery cursor. Truncating
-  undelivered tail records leaves a valid chain and is not detected. A same-uid
-  process that recomputes the chain is undetected; only a dedicated uid
-  (phase 2) closes it.
-- **A session's own shell can reach the message store.** No hook stops it.
-  The hash chain shows a direct write afterwards, within the limits named under
-  T6. A bus message is therefore never an authority by itself: the rules of
-  §1–§3b still decide, and a GO is still the GO file.
 
 ## 5. Honest fallback — the discipline the guard does not cover
 

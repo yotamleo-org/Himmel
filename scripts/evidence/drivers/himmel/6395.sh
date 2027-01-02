@@ -11,6 +11,7 @@ command -v grep >/dev/null 2>&1 || { echo "setup: grep is absent"; exit 2; }
 
 w="$(mktemp -d "${TMPDIR:?}/ev-6395.XXXXXX")" || { echo "setup: no scratch directory"; exit 2; } # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$w"' EXIT
+cd "$w" || { echo "setup: no scratch directory"; exit 2; }
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t
 
@@ -27,7 +28,7 @@ apply() {
     printf '{"schemaVersion":2,"profile":"starter","devOverlay":false,"scope":"project","vault":{"mode":"none","path":""},"handover":{"mode":"inline","path":""},"pluginSet":"lean","lanes":[],"lanesMeaningful":true,"alwaysOn":false,"channel":"stable","commitRules":{"tracker":"jira","ticketIdRequired":true,"ticketIdPattern":"%s"}}\n' "$pattern" >"$prof"
     export HIMMEL_LUNA_CONFIG_PATH="$home/cfg/config.json" HIMMEL_POLICY_FOLLOWS_HOME=1 \
         HIMMEL_CONFIG_DIR="$home/cfg" HIMMEL_CONFIG_AUDIT_DIR="$w/audit" HIMMEL_CONFIG_AUDIT_ENV_FILE="$w/no-audit-env"
-    HOME="$home" USERPROFILE="$home" HIMMELCTL_CACHE_DIR="$home.cache" \
+    HOME="$home" HIMMELCTL_CACHE_DIR="$home.cache" \
         HIMMEL_USER_SCOPE_INSTALL=1 HIMMELCTL_INTERACTIVE=0 HIMMELCTL_REPO_ROOT="$fixture" HIMMELCTL_BASH=bash HIMMELCTL_BIN_DIR="$home/bin" \
         node "$wizard" install --from-profile "$prof" </dev/null 2>&1
 }

@@ -65,23 +65,6 @@ case $? in
     *) die "grep failed on the changed paths" ;;
 esac
 
-tipspec=":"
-[ "$mode" = "range" ] && tipspec="$tip:"
-awk -F'\t' '{ print $NF }' "$W/status" > "$W/touched" || die "awk failed"
-: > "$W/bin"
-while IFS= read -r p; do
-    if [ "$mode" = "staged" ]; then
-        m="$(git --literal-pathspecs ls-files -s -- "$p" | cut -c1-6)" || die "cannot list $p"
-    else
-        m="$(git --literal-pathspecs ls-tree "$tip" -- "$p" | cut -c1-6)" || die "cannot list $p at the tip"
-    fi
-    [ "$m" = "160000" ] && continue
-    git show "$tipspec$p" > "$W/blob" 2>/dev/null || die "cannot read $p at the tip"
-    all="$(head -c 8000 "$W/blob" | wc -c)"
-    txt="$(head -c 8000 "$W/blob" | tr -d '\000' | wc -c)"
-    [ "$all" = "$txt" ] || printf '%s\n' "$p" >> "$W/bin"
-done < "$W/touched"
-
 awk -F'\t' -v keyre="$KEY_RE" '
     function keys_of(s, set,   r, m) {
         r = s
@@ -100,8 +83,7 @@ awk -F'\t' -v keyre="$KEY_RE" '
     }
 ' "$W/status" > "$W/names" || die "awk failed"
 
-awk -v keyre="$KEY_RE" -v binlist="$W/bin" '
-    BEGIN { while ((getline bp < binlist) > 0) isbin[bp] = 1; close(binlist) }
+awk -v keyre="$KEY_RE" '
     function span(s, plus,   r) {
         r = s
         if (plus) { sub(/^[^+]*\+/, "", r); sub(/[ ].*/, "", r) } else { sub(/^[^-]*-/, "", r); sub(/[ ].*/, "", r) }
@@ -115,9 +97,9 @@ awk -v keyre="$KEY_RE" -v binlist="$W/bin" '
         if (del > 0 && c == "-") { del--; next }
         if (add > 0 && c == "+") {
             add--
-            if (path != "" && !(path in isbin)) {
+            if (path != "") {
                 t = substr($0, 2)
-                if (t ~ keyre) { s = t; sub(/^[ \t]+/, "", s); printf "%s:%d: ticket id: %s\n", path, ln, s; bad = 1 }
+                if (t ~ keyre) { s = t; sub(/^[ \t]+/, "", s); printf "%s\t%s:%d: ticket id: %s\n", path, path, ln, s }
             }
             ln++
             next
@@ -134,13 +116,24 @@ awk -v keyre="$KEY_RE" -v binlist="$W/bin" '
         if ($0 == "+++ /dev/null") path = ""
         next
     }
-    END { exit bad ? 1 : 0 }
-' "$W/diff" > "$W/lines"
-rc=$?
-[ "$rc" -le 1 ] || die "awk failed (rc=$rc)"
+' "$W/diff" > "$W/hits" || die "awk failed"
+
+tipspec=":"
+[ "$mode" = "range" ] && tipspec="$tip:"
+cut -f1 "$W/hits" | sort -u > "$W/touched" || die "cannot list the files with a ticket id"
+: > "$W/bin"
+while IFS= read -r p; do
+    git show "$tipspec$p" > "$W/blob" 2>/dev/null || die "cannot read $p at the tip"
+    all="$(head -c 8000 "$W/blob" | wc -c)"
+    txt="$(head -c 8000 "$W/blob" | tr -d '\000' | wc -c)"
+    [ "$all" = "$txt" ] || printf '%s\n' "$p" >> "$W/bin"
+done < "$W/touched"
+awk 'FILENAME == ARGV[1] { isbin[$0] = 1; next }
+    { at = index($0, "\t"); if (!(substr($0, 1, at - 1) in isbin)) print substr($0, at + 1) }
+' "$W/bin" "$W/hits" > "$W/lines" || die "awk failed"
 
 cat "$W/names" "$W/lines"
-[ -s "$W/names" ] || [ "$rc" -eq 1 ] || exit 0
+[ -s "$W/names" ] || [ -s "$W/lines" ] || exit 0
 
 echo "check-new-ticket-ids: a new ticket ID in a tracked file is refused." >&2
 echo "  Say what the ID stands for in words; the commit and PR title carry the ticket." >&2

@@ -239,7 +239,7 @@ _cfp_launch_provider() {
         _cfp_base_only=0
         if [ -z "$_cfp_reg" ]; then
             # read-sink-ok: CRITICS_BASE_JSON is the test seam for the base registry; only a row's slug and provider are read from it
-            _cfp_reg="$(cat "${CRITICS_BASE_JSON:-$SCRIPT_DIR/critics.json}" 2>/dev/null || true)"  # swallow-ok: an unreadable registry leaves the provider unset
+            _cfp_reg="$(cat "${CRITICS_BASE_JSON:-$SCRIPT_DIR/../handover/critics.json}" 2>/dev/null || true)"  # swallow-ok: an unreadable registry leaves the provider unset
             _cfp_base_only=1
         fi
         if [ -n "$_cfp_reg" ]; then
@@ -288,10 +288,10 @@ _cfp_effort_lookup() {
     _el_reg="$( . "$SCRIPT_DIR/../lib/critics-config.sh" 2>/dev/null && critics_config_resolve "$SCRIPT_DIR" 2>/dev/null )" || _el_reg=""  # swallow-ok: falls back to the base file below
     if [ -z "$_el_reg" ]; then
         # read-sink-ok: CRITICS_BASE_JSON is the test seam for the base registry; only a row's effort is read from it
-        _el_reg="$(cat "${CRITICS_BASE_JSON:-$SCRIPT_DIR/critics.json}" 2>/dev/null || true)"  # swallow-ok: an unreadable registry is reported below as no row
+        _el_reg="$(cat "${CRITICS_BASE_JSON:-$SCRIPT_DIR/../handover/critics.json}" 2>/dev/null || true)"  # swallow-ok: an unreadable registry is reported below as no row
     fi
     # read-sink-ok: the registry this script ships in; only a row's effort is read from it
-    _el_ship="$(cat "${CFP_SHIPPED_REGISTRY:-$SCRIPT_DIR/critics.json}" 2>/dev/null || true)"  # swallow-ok: an unreadable shipped registry leaves the merged row alone
+    _el_ship="$(cat "${CFP_SHIPPED_REGISTRY:-$SCRIPT_DIR/../handover/critics.json}" 2>/dev/null || true)"  # swallow-ok: an unreadable shipped registry leaves the merged row alone
     EL_REG="$_el_reg" EL_SHIP="$_el_ship" EL_SLUG="$_cfp_slug_arg" EL_MODEL="$model" node -e '
       const levels = ["none","minimal","low","medium","high","xhigh","max","ultra"];
       const eq = (a, b) => !!a && !!b && String(a).toLowerCase() === String(b).toLowerCase();
@@ -331,7 +331,7 @@ _cfp_claude_effort() {
         _cce_reg="$( . "$SCRIPT_DIR/../lib/critics-config.sh" 2>/dev/null && critics_config_resolve "$SCRIPT_DIR" 2>/dev/null )" || _cce_reg=""  # swallow-ok: falls back to the base file below
         if [ -z "$_cce_reg" ]; then
             # read-sink-ok: CRITICS_BASE_JSON is the test seam for the base registry; only the claude row's effort is read from it
-            _cce_reg="$(cat "${CRITICS_BASE_JSON:-$SCRIPT_DIR/critics.json}" 2>/dev/null || true)"  # swallow-ok: unreadable row falls to the medium default
+            _cce_reg="$(cat "${CRITICS_BASE_JSON:-$SCRIPT_DIR/../handover/critics.json}" 2>/dev/null || true)"  # swallow-ok: unreadable row falls to the medium default
         fi
         _cce_e="$(printf '%s' "$_cce_reg" | node -e '
           try { const r = (JSON.parse(require("fs").readFileSync(0, "utf8")).panel || []).find(x => x && x.slug === "claude" && !x.drop);
@@ -340,7 +340,7 @@ _cfp_claude_effort() {
             _cce_local=""
             [ -n "${CRITICS_JSON:-}" ] || _cce_local="$( . "$SCRIPT_DIR/../lib/critics-config.sh" 2>/dev/null && _ccfg_local_path "$SCRIPT_DIR" 2>/dev/null )" || _cce_local=""  # swallow-ok: no overlay path leaves the base floor
             [ -f "$_cce_local" ] || _cce_local=""
-            _cce_e="$(FLOOR_SRC="${CRITICS_BASE_JSON:-$SCRIPT_DIR/critics.json}" FLOOR_LOCAL="$_cce_local" node -e '
+            _cce_e="$(FLOOR_SRC="${CRITICS_BASE_JSON:-$SCRIPT_DIR/../handover/critics.json}" FLOOR_LOCAL="$_cce_local" node -e '
               const fs = require("fs");
               try { let f = JSON.parse(fs.readFileSync(process.env.FLOOR_SRC, "utf8")).claude_floor;
                 if (process.env.FLOOR_LOCAL) {
@@ -453,9 +453,9 @@ if [ -n "$verify_file" ]; then
 else
     diff_in="$(cat)"
 fi
-_kf_touched="$(printf '%s\n' "$diff_in" | grep -E '^(diff --git .* b/|\+\+\+ b/|rename to )scripts/cr/known-findings\.(json|sh)$')"
-if [ "${CRITIC_KNOWN_FINDINGS:-1}" != "0" ] && [ -z "$verify_file" ] && [ -z "$charter_file" ] && [ -f "$SCRIPT_DIR/known-findings.sh" ] && [ -z "$_kf_touched" ]; then
-    _known_text="$(bash "$SCRIPT_DIR/known-findings.sh" --prompt 2>/dev/null)" || _known_text=""
+_kf_touched="$(printf '%s\n' "$diff_in" | grep -E '^(diff --git .* b/|\+\+\+ b/|rename to )scripts/(cr|handover)/known-findings\.(json|sh)$')"
+if [ "${CRITIC_KNOWN_FINDINGS:-1}" != "0" ] && [ -z "$verify_file" ] && [ -z "$charter_file" ] && [ -f "$SCRIPT_DIR/../handover/known-findings.sh" ] && [ -z "$_kf_touched" ]; then
+    _known_text="$(bash "$SCRIPT_DIR/../handover/known-findings.sh" --prompt 2>/dev/null)" || _known_text=""  # swallow-ok: the block only narrows the prompt, a review runs without it
     [ -n "$_known_text" ] && known_block="
 $_known_text"
 fi
@@ -1013,7 +1013,7 @@ _cfp_gemini_budget() {
     _gb_reg="$( . "$SCRIPT_DIR/../lib/critics-config.sh" 2>/dev/null && critics_config_resolve "$SCRIPT_DIR" 2>/dev/null )" || _gb_reg=""  # swallow-ok: falls back to the base file below
     if [ -z "$_gb_reg" ]; then
         # read-sink-ok: CRITICS_BASE_JSON is the test seam for the base registry; only a row's max_budget_usd is read from it
-        _gb_reg="$(cat "${CRITICS_BASE_JSON:-$SCRIPT_DIR/critics.json}" 2>/dev/null || true)"  # swallow-ok: an unreadable registry leaves no budget, which refuses the call
+        _gb_reg="$(cat "${CRITICS_BASE_JSON:-$SCRIPT_DIR/../handover/critics.json}" 2>/dev/null || true)"  # swallow-ok: an unreadable registry leaves no budget, which refuses the call
     fi
     printf '%s' "$_gb_reg" | GB_SLUG="$slug" node -e '
       try {

@@ -89,7 +89,6 @@ cmd_arm() {
     [[ "$day" =~ ^[0-6]$ ]] || { echo "ERR judge-accuracy-cadence: --day must be 0-6, got: $day" >&2; return 1; }
     [ -d "$verdicts" ] || { echo "ERR judge-accuracy-cadence: verdict dir not found: '$verdicts' (pass --verdicts, the bucket's verdicts/ tree)" >&2; return 1; }
     verdicts="$(cd "$verdicts" && pwd)" || return 1
-    case "$(uname -s 2>/dev/null)" in MINGW*|MSYS*|CYGWIN*) echo "ERR judge-accuracy-cadence: cron only; Windows is parked" >&2; return 2 ;; esac
     command -v "$CRONTAB_BIN" >/dev/null 2>&1 || { echo "ERR judge-accuracy-cadence: '$CRONTAB_BIN' not on PATH" >&2; return 2; }
     root="$(resolve_primary)" || { echo "ERR judge-accuracy-cadence: cannot resolve the primary checkout" >&2; return 2; }
     bash_bin="$(command -v bash)"

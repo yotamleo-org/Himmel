@@ -18,9 +18,10 @@ lacks() { case "$1" in *"$2"*) fail "$3 (unexpected '$2'; got: $1)" ;; *) pass "
 A="$tmp/anchor"
 mkdir -p "$A/scripts/cr" "$A/scripts/handover/perspectives" "$A/scripts/lib" "$A/scripts/guardrails" "$A/scripts/handover/chief-kit"
 for f in pr-check-outside.sh review-round.sh anchor-handoff.sh base-resolver.sh ledger-append.sh ledger-amend-auth.js \
-         known-findings.sh known-findings.json critic-pre-existing-tag.py panel-first-pass.sh; do
+         critic-pre-existing-tag.py panel-first-pass.sh; do
     cp "$HERE/$f" "$A/scripts/cr/$f"
 done
+mkdir -p "$A/scripts/handover" && cp "$HERE/../handover/known-findings.sh" "$HERE/../handover/known-findings.json" "$A/scripts/handover/"
 for f in station-id.cjs policy-home.cjs chokepoint-seam-guard.sh load-dotenv.sh shared-branch-lock.sh prim.sh go-gate.sh outside-contributors.sh timeout-bin.sh git-clean.sh; do
     cp "$HERE/../lib/$f" "$A/scripts/lib/$f"
 done

@@ -23,7 +23,7 @@ with the `lean` plugin set, see [setup/install.md](setup/install.md)).
 | Check the harness for known problems | `/himmel-doctor` | Plugin `himmel-ops`, in the `lean` set |
 | Update himmel and its vault | `/himmel-ops:himmel-update`, `/himmel-ops:himmel-update-all` | Plugin `himmel-ops`, in the `lean` set |
 | Turn an idea into a reviewed spec and plan | `/minerva` | Plugin `himmel-ops`, in the `lean` set |
-| Hand N work items to the right model lane | `/fanout`, `/cloud-route` | Plugin `himmel-ops`, in the `lean` set |
+| Hand N work items to the right model lane | `/fanout` | Plugin `himmel-ops`, in the `lean` set |
 | Run unattended multi-ticket shifts | `/afk-shift` | Checkout, and an adopted repo (copied in by the install) |
 | Work with the luna vault and its clip pipeline | `/luna-*`, `/harvest-clips` and the other clip stages | Checkout only; the clip stages come from the `obsidian-triage` plugin, which is not in the base plugin set |
 
@@ -43,7 +43,7 @@ catalog needs a checkout.
 3. **Plugin commands:** the plugins in the base set (`handover`, `himmel-ops`,
    `qmd`, `lean-skills`, per `scripts/lanes/plugin-profiles.json`)
    carry their own commands. `/handover-setup` comes from `handover`;
-   `/chief`, `/cloud-route`, `/fanout`,
+   `/chief`, `/fanout`,
    `/himmel-doctor`, `/himmel-report`, `/himmel-ops:himmel-update`, `/himmel-ops:himmel-update-all`,
    `/memory-compound` and `/minerva` come from `himmel-ops`. Some of them act
    on the himmel download rather than on your project: `/himmel-ops:himmel-update`
@@ -62,13 +62,13 @@ their source is the plugin's `commands/<name>.md`, not `.claude/commands/`,
 and their rows are paraphrased one-liners rather than verbatim frontmatter
 (the plugin descriptions are multi-sentence).
 
-> **Not listed: `marketplace/plugins/claude-hud/commands/`**.
+> **Not listed: `marketplace/plugins/claude-hud/skills/`**.
 > claude-hud is vendored as the statusline **renderer only** — wired as
 > `node …/claude-hud/dist/index.js`, never installed as a plugin (not
 > registered in himmel's top-level registry
 > `marketplace/.claude-plugin/marketplace.json`; the vendored tree's own
 > `.claude-plugin/*` files are inert upstream artifacts), so its upstream
-> `/claude-hud:setup` / `/claude-hud:configure` commands are not invokable here. See
+> `/hud` skill is not invokable here. See
 > [marketplace/plugins/claude-hud/VENDORED.md](../marketplace/plugins/claude-hud/VENDORED.md).
 
 > **Not itemized: `marketplace/plugins/lean-skills/skills/`**.
@@ -135,7 +135,7 @@ and their rows are paraphrased one-liners rather than verbatim frontmatter
 | /cr-tune | Draft CR critic tuning proposals. | Mine the CR ledger for disproved classes per critic and draft citation-backed tuning proposals (.coderabbit.yaml / critics.json) — proposals only, never auto-applied |
 | /cr-learnings-refresh | Refresh CR findings from CodeRabbit learnings. |  |
 | /claude-md-audit | Audit changed CLAUDE.md files (claude-md-improver rubric). Use before opening a PR that edits CLAUDE.md. |  |
-| /shell-lint | Lint staged shell before committing. Use when a commit changes a shell script. | Pre-emptive advisory shell lint — run shellcheck + UTF-8 BOM + errexit-leak checks on staged shell (or named files) BEFORE the commit attempt, so the loop fixes issues instead of bouncing off the pre-commit gate. |
+| /shell-lint | Lint staged shell before committing. Use when a commit changes a shell script. | Pre-emptive advisory shell lint — run shellcheck + UTF-8 BOM + errexit-leak checks on staged shell (or named files) BEFORE the commit attempt, so the loop fixes issues instead of being refused before the upload. |
 | /backlog-reconcile | Close Jira tickets done by merged commits. Use when sweeping the backlog. | Lean-invoke wrapper over `scripts/jira/reconcile-backlog.mjs` (its pure-code classifier) — runs its default `--dry-run` mode, groups the CLOSE/RESCOPE candidates into the batched-close shape from the earlier close-sweep command (A shipped / D rescope partial; B superseded and C stale have no automated trigger in this engine and stay a manual call), and only re-invokes with `--apply --only <keys> --max-close <n> --hygiene-doc <path>` on the chief's explicit approval. Revives that command's surface, not its ~7-agent fan-out. |
 
 ## Handover
@@ -219,13 +219,11 @@ slash alias exists).
 |---|---|
 | /minerva (himmel-ops) | Idea to reviewed spec and plan. |
 | /fanout (himmel-ops) | Fan out N work items to the lane the invariant routing policy calls for (judgement/destructive → Fable; multi-step reasoning → Opus; well-specified implementation → Sonnet by default, never a dormant lane; scoped research → Sonnet; bulk mechanical → Haiku, never spawns further). `scripts/lanes/fanout-plan.mjs` validates every item against the LIVE roster (`scripts/lanes/resolve.mjs --json`) and refuses — no plan emitted — an unknown type, an unavailable or dormant lane, a bulk item requesting further spawn, or a destructive/irreversible item routed below judgement. Shows the plan, confirms before dispatching, enforces the context/why/done-looks-like + revision (`RETASK`) block + attestation-trailer brief shape. |
-| /cloud-route (himmel-ops) | Classify tickets CLOUD-OK / LOCAL-NATIVE / HOOK-BYPASS / BLOCKED from touched files vs the trust list and `scripts/hooks/`, run-time needs, ask count (more than 3 is not cloud) and held files (open PRs plus a chief list); writes `cloud-brief-HIMMEL-<n>.md` from `docs/handover/cloud-brief-template.md` for each CLOUD-OK ticket, prints one `konsole --separate -e claude --cloud` launch line per brief (never launches) and logs every verdict to `cloud-route.jsonl` in the bucket. `scripts/lanes/cloud-route.mjs`. |
 | /himmel-ops:himmel-update (himmel-ops) | Update this himmel checkout — five-item dependency chain (pull, marketplace, jira CLI dist, qmd fork, luna template) with per-item status + abort-on-first-failure, plus best-effort advisory steps (codex plugin re-sync, statusLine re-wire, plugin gap report, plugin-set reconcile, cadence/guardrail drift checks) and the machine-local catch-up steps (installed-marketplaces re-sync, qmd daemon-restart notice). Those catch-up steps exist because a merged pin bump reaches the REPO but not the MACHINE, and that staleness is invisible to `check-plugin-drift.sh` (for a `mode: base` entry the guard reads `synced_base`, which the drift-bump script moved with the pin, never the installed artifact); `--only <item>` re-runs a single step without the full chain. `himmelctl update` runs the same engine. autoUpdate does NOT deliver the checkout (git pull) or the core hooks/slash-commands — it only re-syncs installed plugins from the on-disk dir. A configured LUNA_VAULT_PATH is already refreshed by step 6 of this chain; use /luna-upgrade only for an explicit Luna-only run, /himmel-ops:himmel-update-all to update himmel and the vault together, and /luna-upgrade-all for several vaults. |
 | /himmel-ops:himmel-update-all (himmel-ops) | Update himmel and the luna vault together. Update BOTH himmel (/himmel-ops:himmel-update) and the luna vault (/luna-upgrade) in one shot; `--check` dry-runs both. |
-| stuck-playbook (himmel-ops) | Load-on-trigger guardrail-recovery escape-hatches — fires on a denial/friction symptom (auto-mode Bash/Jira write denied, hung permission prompt, missing attestation trailer). Surfaces escape-hatches kept out of the always-on root CLAUDE.md. |
+| stuck-playbook (himmel-ops) | Load-on-trigger guardrail-recovery escape-hatches — fires on a denial/friction symptom (auto-mode Bash/Jira write denied, hung permission prompt, blocked merge). Surfaces escape-hatches kept out of the always-on root CLAUDE.md. |
 | vm (himmel-ops) | Lean-invoke VM lifecycle + e2e runbook — front door to the central VM-control SDK (`scripts/lib/vmsdk.py`); covers up/down/snapshot/restore/baseline/clone/provision/e2e verbs, the engine pass + skill pass probes, and the `sync_repo`/`install_plugin`/`drive_claude` SDK primitives. |
 | /memory-compound (himmel-ops) | Use when memory nears the first 200 lines or 25 KB, whichever comes first — compound it into qmd notes |
-| test-audit (repo skill) | Authoring gate plus audit for low-value or coupled tests; invoke when writing, changing, reviewing or sweeping tests. Source: `.claude/skills/test-audit/SKILL.md`. |
 | /unslop (repo skill) | Cut AI tells from any writing. Typed by the operator (`disable-model-invocation: true`). Source: `.claude/skills/unslop/SKILL.md`. |
 | /no-comments (repo skill) | Run the `comment-sicko` agent and fix its findings. Typed by the operator. Source: `.claude/skills/no-comments/SKILL.md`. |
 | /technical-writing (repo skill) | The docs, PR and commit writing standard. Typed by the operator. Source: `.claude/skills/technical-writing/SKILL.md`. |
@@ -239,7 +237,6 @@ slash alias exists).
 | pr-check (himmel-ops) | Runs himmel's CR review on the current branch from an adopted repo's session, where the project command `/pr-check` is not loaded. Reads the runbook through `HIMMEL_REPO`; with no CR marker on the adopter lane it reviews against `origin/<base>`, and on the default branch step 0 still refuses. |
 | ticket-standard (himmel-ops) | Lean-invoke. Checks a ticket draft for Impact, What, Why, Plan, DoD, Proof and Agent detail; a Task, Story or Bug that fails is refused and parked in an intake queue, Epic, Subtask and a missing Sector only warn. |
 | docs-reviewer (himmel-ops) | Lean-invoke, opus medium. Reviews a docs PR or diff against the operator's own past docs remarks (the `remarks.tsv` table, verbatim quotes), lists the code changes each finding implies, and records a new remark as a candidate row, active after one confirmation. The judge runs it once at the READY head and holds the answer to 3 KB with `fit_answer.py`. `docs_remarks.py harvest` drafts candidate rows from recorded remarks; `scope` is the lint job's advisory step. |
-| bus (himmel-bus) | Protocol card for himmel-bus messages: `send(to, b, re=n)` / `read(n)`, the `bus #n from <name>:` vs `bus #n data from <name>:` trust split, the 1500-byte ruling cap, and `bus wait` for holding. Bus wiring grants the MCP server and its tool permissions only; the skill itself loads when the himmel-bus@himmel plugin is enabled separately. |
 | vault-lint (obsidian-triage) | Filesystem-only, report-only vault health lint — a single deterministic Python pass that converges on large PARA vaults (orphans, broken wikilinks, audit). Vault-agnostic. |
 | luna-vitals-extract (obsidian-triage) | Backfill salus health series for one vault time-bucket — extracts (date, metric, value) tuples via the luna-vitals CLI + an LLM prose pass, writing one per-bucket review artifact. Single-writer; never writes 50-Vitals/ directly. |
 | /grow-feed-log (obsidian-triage) | Record grow-tent feeding, watering or nutrient-label details from Telegram in the feeding log. |

@@ -28,7 +28,7 @@ function sortKeysDeep(v) {
 
 function escapeRe(s) { return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
 function resolveUser() {
-  try { return userInfo().username || ''; } catch { return process.env.USERNAME || process.env.USER || ''; }
+  try { return userInfo().username || ''; } catch { return process.env.USER || ''; }
 }
 function buildScrubRegexes(home, user) {
   const variants = new Set();

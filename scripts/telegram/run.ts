@@ -2,7 +2,7 @@ import { spawn, spawnSync } from "bun";
 import { randomUUID } from "node:crypto";
 import { killTree, SPAWN_OWN_GROUP } from "../lib/kill-tree.mjs";
 import { isTicketKey } from "./router";
-import { execFileSync } from "node:child_process";
+import { createRequire } from "node:module";
 import { closeSync, constants, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
@@ -11,7 +11,9 @@ import { behaviourKey, handoverRoot } from "../jira/src/handover-root";
 import { stationJiraBaseUrl } from "../jira/src/env-file";
 import { hostNsFile } from "../jira/src/release/fence-ancestry";
 import { releaseRoot } from "../jira/src/release/paths";
+import { botName, botSection, firstAccessPath, firstEnvPath, firstRoot } from "./bots";
 import { defaultRoot } from "./bus";
+import { gitDir, projectSettingsFiles } from "./routes";
 import { NOTE_MAX_BYTES, UNPROFILED_TOOLS, type Profile } from "./profiles";
 
 export type PermissionMode = "bypassPermissions" | "dontAsk";
@@ -57,11 +59,6 @@ function canonPath(path: string): string {
 }
 function canonMaybe(path: string): string { try { return canonPath(path); } catch { return path; } }
 
-function gitDir(args: string[], cwd: string): string | null {
-  try {
-    return execFileSync("git", ["-C", cwd, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], env: { ...process.env, GIT_DIR: undefined, GIT_WORK_TREE: undefined } as NodeJS.ProcessEnv }).trim() || null;
-  } catch { return null; }
-}
 function primaryCheckout(): string {
   const common = gitDir(["rev-parse", "--path-format=absolute", "--git-common-dir"], REPO_ROOT);
   if (!common) throw new Error(`bridge envelope: cannot resolve the primary checkout of ${REPO_ROOT}`);
@@ -95,7 +92,7 @@ export function isLegacyBridgeChat(chat: number | null, himmelDir: string = proc
   let list: unknown;
   try {
     if (!existsSync(path)) return false;
-    list = JSON.parse(readFileSync(path, "utf8"))?.telegram?.bridgeLegacyChats;
+    list = (botSection(JSON.parse(readFileSync(path, "utf8"))) as Record<string, unknown> | undefined)?.bridgeLegacyChats;
   } catch (e) {
     console.error(`bridge envelope: cannot read telegram.bridgeLegacyChats from ${path} (${e instanceof Error ? e.message : e}); every chat keeps the envelope`);
     return false;
@@ -180,7 +177,22 @@ function releaseDenies(o: EnvelopeSeams): string[] {
 function bridgeRootDenies(bRoot: string, own: string): string[] {
   const sessions = join(bRoot, "sessions");
   const others = existsSync(sessions) ? readdirSync(sessions).map((n) => canonPath(join(sessions, n))).filter((p) => p !== own) : [];
-  return [...BRIDGE_ROOT_DENIES.map((n) => canonPath(join(bRoot, n))), ...others];
+  const first = firstRoot(bRoot);
+  const bots = first === bRoot ? [join(bRoot, "bots")].filter((p) => existsSync(p))
+    : [...[...BRIDGE_ROOT_DENIES, "sessions", "outgoing"].map((n) => join(first, n)), ...readdirSync(dirname(bRoot)).map((n) => join(dirname(bRoot), n)).filter((p) => p !== bRoot)];
+  return [...[...BRIDGE_ROOT_DENIES.map((n) => join(bRoot, n)), ...bots].map(canonPath), ...others];
+}
+
+/** What the people of one bot may not have read to them: the other bots' folders and, for a further bot, the key file of the first one. */
+function otherBots(bRoot: string): string[] {
+  const channel = dirname(firstAccessPath());
+  if (!botName()) {
+    mkdirSync(join(bRoot, "bots"), { recursive: true });
+    return [join(bRoot, "bots"), join(channel, "bots")].map(canonMaybe);
+  }
+  const first = firstRoot(bRoot), bots = dirname(bRoot);
+  return [...readdirSync(first).map((n) => join(first, n)).filter((p) => p !== bots),
+    ...readdirSync(bots).map((n) => join(bots, n)).filter((p) => p !== bRoot), channel, firstEnvPath()].filter((p) => existsSync(p)).map(canonPath);
 }
 
 const SESSION_WRITABLE = ["outbox.jsonl", "context.md"];
@@ -199,12 +211,8 @@ function sessionWritable(own: string, profile?: Profile): string[] {
 }
 
 function carriedScopes(home: string, configDir: string, cwd: string): any[] {
-  const common = gitDir(["rev-parse", "--path-format=absolute", "--git-common-dir"], cwd);
-  const roots = [cwd, gitDir(["rev-parse", "--show-toplevel"], cwd), common ? dirname(common) : null]
-    .filter((r, i, a): r is string => !!r && a.indexOf(r) === i);
   const userFiles = [join(home, ".claude", "settings.json"), ...(configDir !== join(home, ".claude") ? [join(configDir, "settings.json")] : [])];
-  const projectFiles = roots.flatMap((r) => [join(r, ".claude", "settings.json"), join(r, ".claude", "settings.local.json")]);
-  return [...userFiles, ...projectFiles].map((f) => readJson(f, "the carried scope")).filter(Boolean);
+  return [...userFiles, ...projectSettingsFiles(cwd)].map((f) => readJson(f, "the carried scope")).filter(Boolean);
 }
 
 function mergeCarried(carried: any[], base: any, fileDeny: string[]) {
@@ -236,7 +244,7 @@ export function bridgeEnvelope(bridge: BridgeRun, settings?: string, mcpConfig?:
   const vault = !sp.routed && cwd !== primary ? cwd : null;
   const vaultGit = vault ? gitDir(["rev-parse", "--path-format=absolute", "--git-common-dir"], vault) : null;
   const granted = sp.releaseWrite && !sp.routed;
-  const tg = readJson(join(himmelDir, "config.json"), "the himmel config")?.telegram;
+  const tg = botSection(readJson(join(himmelDir, "config.json"), "the himmel config"));
   refuseVaultNarrowing(tg);
 
   const denies = [
@@ -248,13 +256,14 @@ export function bridgeEnvelope(bridge: BridgeRun, settings?: string, mcpConfig?:
   const sandboxDenies = vault || denies.includes(cwd) ? denies : [...denies, cwd];
   const fileRoots = [...sessionWritable(own, sp.profile), outgoing, ...(vault ? [vault] : [])];
   const excluded = granted ? [`node ${primary}/scripts/jira/dist/index.js create`] : [];
-  const editRule = (p: string): string[] => {
-    if (!existsSync(p)) return [`Edit(/${p})`, `Edit(/${p}/**)`];
-    return lstatSync(p).isDirectory() ? [`Edit(/${p}/**)`] : [`Edit(/${p})`];
+  const rule = (tool: string) => (p: string): string[] => {
+    if (!existsSync(p)) return [`${tool}(/${p})`, `${tool}(/${p}/**)`];
+    return lstatSync(p).isDirectory() ? [`${tool}(/${p}/**)`] : [`${tool}(/${p})`];
   };
+  const editRule = rule("Edit"), unread = otherBots(bRoot);
   const allow = ["Read", "Grep", "Glob", ...(sp.profile ? sp.profile.tools : UNPROFILED_TOOLS), ...(sp.profile && !sp.profile.mcp ? [] : mcpServerNames(mcpConfig).map((n) => `mcp__${n}`)),
     ...fileRoots.flatMap(editRule), ...excluded.map((e) => `Bash(${e}:*)`)];
-  const fileDeny = denies.flatMap(editRule);
+  const fileDeny = [...denies.flatMap(editRule), ...unread.flatMap(rule("Read"))];
   const base = settings ? readJsonText(settings) : {};
   const c = mergeCarried(carriedScopes(home, configDir, cwd), base, fileDeny);
   const jiraHost = o.jiraHost !== undefined ? o.jiraHost : jiraHostOf();
@@ -267,7 +276,7 @@ export function bridgeEnvelope(bridge: BridgeRun, settings?: string, mcpConfig?:
     sandbox: {
       enabled: true, failIfUnavailable: true, allowUnsandboxedCommands: false, autoAllowBashIfSandboxed: sp.profile ? sp.profile.autoBash : true,
       excludedCommands: excluded.map((e) => `${e} *`),
-      filesystem: { allowWrite: fileRoots, denyWrite: sandboxDenies },
+      filesystem: { allowWrite: fileRoots, denyWrite: sandboxDenies, denyRead: unread.filter((p) => existsSync(p)) },
       network: { allowedDomains: [...(jiraHost ? [jiraHost] : []), "github.com", "api.github.com", ...egressOf(sp.chat, tg)], allowUnixSockets: [] },
     },
   });
@@ -305,7 +314,7 @@ export function sessionEnv(extraEnv?: Record<string, string>): Record<string, st
 
 export type BusPaths = { inbox: string; outbox: string; context: string; cwd: string; sessionCwd?: string };
 export type PromptContext = { profile: string; rules: string[]; turns: string; note: string; forward?: string };
-export function buildPrompt(session: string, p: BusPaths, vault?: string | null, cwdRouted = false, chatId?: number, ctx?: PromptContext): string {
+export function buildPrompt(session: string, p: BusPaths, vault?: string | null, cwdRouted = false, chatId?: number, ctx?: PromptContext, projectProblem?: string | null): string {
   const isTicket = isTicketKey(session);
   const isGroup = /^group_-?\d+$/.test(session);
   const job = isTicket
@@ -329,12 +338,14 @@ export function buildPrompt(session: string, p: BusPaths, vault?: string | null,
     ] : [job]),
     ...(cwdRouted ? [
       `When a message carries a "document_path" or an "image_path", READ it and summarize its content in your reply. Do NOT file it anywhere — this is a code-repo session, not a vault.`,
+      ...(isGroup ? [] : [`"The project" or "the code" in a message means the folder you run in. Read its CLAUDE.md or AGENTS.md first if it has one. You can read that folder but not change it; say so when a message asks for a change there.`]),
     ] : vault ? [
       `When a message carries a "document_path" OR an "image_path", and only when that line carries "operator":true, FILE that attachment's content into the Obsidian vault at ${vault} (not just read it): read that vault's _CLAUDE.md first and follow its filing conventions — if the vault has a "medic" skill (or another vault-local filing skill) use it, otherwise use the obsidian-triage plugin's commands. In your reply, confirm what you filed and where.`,
     ] : []),
     ...(isGroup ? [] : [`Acting on Jira tickets for the operator is part of your job: when a "operator":true line asks, run the change yourself rather than offering a command to paste. Use the Jira CLI by its absolute path: \`node ${p.cwd}/scripts/jira/dist/index.js <op>\` (JIRA_PROJECT_KEY comes from the repo .env; --help lists the ops). Creating, editing, commenting, transitioning, assigning, changing priority/labels, attaching, linking and reading tickets is sanctioned, non-destructive work. You may NOT delete tickets (there is no delete op), and do not use \`move\` (it closes the source ticket) or \`project-create\` (admin) unless the operator explicitly asks. When a "operator":true line asks to file a ticket into a version, pass that line's "update_id" as \`--operator-update <update_id>\` and the version as \`--proposed-version <version>\` to \`create\`. When the request spans several messages, name the one line that states the version.`]),
     `Reply to the operator by APPENDING one JSON line {"text":"<your reply>"} per message to ${p.outbox}. That is the only way to reach the operator.${isGroup || (typeof chatId === "number" && chatId < 0) ? "" : ` To send the operator a file (up to 50 MB), put it in ${join(dirname(dirname(dirname(p.outbox))), "outgoing")} and append {"document_path":"<absolute path of that file>","caption":"<optional>"} to the outbox; a path outside that folder is refused. A report goes as .txt, .pdf, .png, .csv or .json, or as plain text; a .html, .htm, .md or .markdown file is refused. A spec or plan page goes only by the chief's send-file (the chief checks its critics first), never by this outbox.`}`,
     ...(ctx ? ctx.rules : []),
+    ...(projectProblem ? [`The project chosen for this chat cannot be used: ${projectProblem}. You run in another folder instead. Begin your reply with one short sentence that says so, and do not answer a question about the project from this folder.`] : []),
     ...(ctx?.forward ? [`The forward file is ${ctx.forward}.`] : []),
     `Do NOT poll Telegram yourself and do NOT open a --channels session.`,
     ctx
@@ -367,16 +378,12 @@ async function drain(stream: ReadableStream<Uint8Array>, onChunk?: (s: string) =
   return acc;
 }
 
-type RoutingTable = { alias?: Record<string, string>; efforts?: string[] };
+const { shortNames } = createRequire(import.meta.url)("../lib/supported-models.cjs");
+type RoutingTable = { efforts?: string[] };
 const NOT_A_CLI_EFFORT = "persistent";
 function loadRoutingTable(): RoutingTable {
   try { return JSON.parse(readFileSync(join(REPO_ROOT, "scripts", "lanes", "routing-table.json"), "utf8")); }
   catch { return {}; }
-}
-export function tierPins(table: RoutingTable | null = loadRoutingTable()): Record<string, string> {
-  const alias = table?.alias;
-  if (!alias || typeof alias !== "object") return {};
-  return Object.fromEntries(Object.entries(alias).filter(([, id]) => typeof id === "string"));
 }
 export function effortLevels(table: RoutingTable | null = loadRoutingTable()): Set<string> {
   return new Set(Array.isArray(table?.efforts) ? table.efforts.filter((e) => e !== NOT_A_CLI_EFFORT) : []);
@@ -406,7 +413,7 @@ const cliEffort = (effort?: string | null): string | undefined => effort && effo
 
 export async function spawnSpec(prompt: string, permissionMode?: PermissionMode, _lane?: undefined, modelOverride?: string, settings?: string, extraEnv?: Record<string, string>, mcpConfig?: string, registry?: LaneRegistry, bridge?: BridgeRun, route?: Route | null) {
   if (route === undefined) route = await askRoute(callerModel(modelOverride));
-  const pins = tierPins();
+  const pins: Record<string, string> = shortNames();
   const canonical = (id: string) => Object.hasOwn(pins, id) ? pins[id] : id;
   const named = modelOverride === undefined ? undefined : canonical(modelOverride);
   const model = callerModel(named) ?? route?.model;

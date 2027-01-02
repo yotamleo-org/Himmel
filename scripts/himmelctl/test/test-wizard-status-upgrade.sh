@@ -30,29 +30,29 @@ JSON
 
 fixtureRepoA="$work/repoA"
 mkdir -p "$fixtureRepoA/scripts/install"
-fixtureRepoA_w="$(winpath "$fixtureRepoA")"
+fixtureRepoA_w="$fixtureRepoA"
 
 targetA="$work/targetA"; mkdir -p "$targetA/.claude"
 
 homeA="$work/homeA"; mkdir -p "$homeA"
 cacheA="$work/cacheA"; mkdir -p "$cacheA"
-cacheA_w="$(winpath "$cacheA")"
+cacheA_w="$cacheA"
 
 write_cache "$cacheA/install-profile.json" adopter project none "" inline "" lean
 
 "$node_bin" -e "
 const fs = require('fs');
-const m = JSON.parse(fs.readFileSync('$(winpath "$manifest_path")', 'utf8'));
+const m = JSON.parse(fs.readFileSync('$manifest_path', 'utf8'));
 m.items = m.items.filter((i) => i.id !== 'pre-commit-hooks');
 fs.writeFileSync('$fixtureRepoA_w/scripts/install/manifest.json', JSON.stringify(m, null, 2) + '\n');
 " || fail "case a setup: failed to write the OLD (item-short) fixture manifest"
 
 state_lib="$repo_root/scripts/himmelctl/lib/state.js"
-STATE_LIB_PATH="$(winpath "$state_lib")"
+STATE_LIB_PATH="$state_lib"
 export STATE_LIB_PATH
 MANIFEST_A_OLD_W="$fixtureRepoA_w/scripts/install/manifest.json"
 export MANIFEST_A_OLD_W
-( cd "$targetA" && HOME="$homeA" USERPROFILE="$(winpath "$homeA")" HIMMELCTL_CACHE_DIR="$cacheA_w" \
+( cd "$targetA" && HOME="$homeA" HIMMELCTL_CACHE_DIR="$cacheA_w" \
     "$node_bin" -e "
 const stateLib = require(process.env.STATE_LIB_PATH);
 const manifest = JSON.parse(require('fs').readFileSync(process.env.MANIFEST_A_OLD_W, 'utf8'));
@@ -80,7 +80,7 @@ cp "$cacheA/state.json" "$work/state.json.before-migration" || fail "case a setu
 
 cp "$manifest_path" "$fixtureRepoA/scripts/install/manifest.json"
 
-outA=$( cd "$targetA" && HIMMELCTL_REPO_ROOT="$fixtureRepoA_w" HIMMELCTL_CACHE_DIR="$cacheA_w" HIMMEL_LUNA_CONFIG_PATH="$cacheA_w-luna-config.json" HOME="$homeA" USERPROFILE="$(winpath "$homeA")" \
+outA=$( cd "$targetA" && HIMMELCTL_REPO_ROOT="$fixtureRepoA_w" HIMMELCTL_CACHE_DIR="$cacheA_w" HIMMEL_LUNA_CONFIG_PATH="$cacheA_w-luna-config.json" HOME="$homeA" \
     "$node_bin" "$wizard" status --json ) \
   || fail "case a: post-upgrade status run failed"
 
@@ -104,7 +104,7 @@ wiringAfter=$(jq -e --arg k "$targetKeyA" '.targets[$k].items["wiring-pretooluse
 echo "ok: case a — an already-tracked item's state survives the migration unchanged"
 
 before2=$($_SHA256_CMD -- "$cacheA/state.json")
-( cd "$targetA" && HIMMELCTL_REPO_ROOT="$fixtureRepoA_w" HIMMELCTL_CACHE_DIR="$cacheA_w" HIMMEL_LUNA_CONFIG_PATH="$cacheA_w-luna-config.json" HOME="$homeA" USERPROFILE="$(winpath "$homeA")" \
+( cd "$targetA" && HIMMELCTL_REPO_ROOT="$fixtureRepoA_w" HIMMELCTL_CACHE_DIR="$cacheA_w" HIMMEL_LUNA_CONFIG_PATH="$cacheA_w-luna-config.json" HOME="$homeA" \
     "$node_bin" "$wizard" status --json >/dev/null ) || fail "case a: second post-upgrade run failed"
 after2=$($_SHA256_CMD -- "$cacheA/state.json")
 [ "$before2" = "$after2" ] || fail "case a: a second run against an already-migrated target should write nothing further to state.json"

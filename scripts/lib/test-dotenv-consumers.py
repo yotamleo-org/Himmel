@@ -28,7 +28,7 @@ class DotenvConsumers(unittest.TestCase):
         self.fixture = Path(self.tmp.name) / '.env'
         self.fixture.write_text(
             'ubuntu_vm_user=fixture-user\nubuntu_vm_pass=dummy-ubuntu\n'
-            'windows_vm_user=fixture-windows\nwindows_vm_pass=dummy-windows\n'
+            'other_vm_user=fixture-other\nother_vm_pass=dummy-other\n'
             'TEST_ANTHROPIC_API_KEY=dummy-test\nUNRELATED_API_KEY=dummy-other\n'
         )
 
@@ -46,7 +46,7 @@ class DotenvConsumers(unittest.TestCase):
                 vm = module.VM('fixture')
             self.assertEqual(vm.user, 'fixture-user')
             self.assertEqual(vm.password, 'dummy-ubuntu')
-            self.assertNotIn('windows_vm_pass', os.environ)
+            self.assertNotIn('other_vm_pass', os.environ)
             self.assert_no_unlisted_keys()
 
     def test_consumer_keys_still_load_cloudinit(self):
@@ -55,18 +55,16 @@ class DotenvConsumers(unittest.TestCase):
             module._load_dotenv()
             self.assertEqual(os.environ['ubuntu_vm_user'], 'fixture-user')
             self.assertEqual(os.environ['ubuntu_vm_pass'], 'dummy-ubuntu')
-            self.assertNotIn('windows_vm_pass', os.environ)
+            self.assertNotIn('other_vm_pass', os.environ)
             self.assert_no_unlisted_keys()
 
     def test_consumer_keys_still_load_provisioners(self):
-        for platform in ('ubuntu',):
-            with self.subTest(platform=platform), patch.dict(os.environ, {'HIMMEL_SECRETS_KEYRING': 'off'}, clear=True), patch.object(dotenv, 'find_dotenv', return_value=str(self.fixture)), patch.object(dotenv.main, 'find_dotenv', return_value=str(self.fixture)):
-                module = module_at(ROOT / f'scripts/machine-setup/{platform}-vm-setup.py')
-                self.assertEqual(module.USER, 'fixture-user' if platform == 'ubuntu' else 'fixture-windows')
-                self.assertEqual(module.PASS, f'dummy-{platform}')
-                other = 'windows' if platform == 'ubuntu' else 'ubuntu'
-                self.assertNotIn(f'{other}_vm_pass', os.environ)
-                self.assert_no_unlisted_keys()
+        with patch.dict(os.environ, {'HIMMEL_SECRETS_KEYRING': 'off'}, clear=True), patch.object(dotenv, 'find_dotenv', return_value=str(self.fixture)), patch.object(dotenv.main, 'find_dotenv', return_value=str(self.fixture)):
+            module = module_at(ROOT / 'scripts/machine-setup/ubuntu-vm-setup.py')
+            self.assertEqual(module.USER, 'fixture-user')
+            self.assertEqual(module.PASS, 'dummy-ubuntu')
+            self.assertNotIn('other_vm_pass', os.environ)
+            self.assert_no_unlisted_keys()
 
 
 if __name__ == '__main__':

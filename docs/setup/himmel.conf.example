@@ -18,6 +18,8 @@
 # TICKET_ID_REQUIRED=1
 # TICKET_ID_PATTERN=#[0-9]+
 # TICKET_ID_EXEMPT_AUTHORS=dependabot[bot],dependabot
+# 1, pull-requests (only the titles of pull requests) or 0
+# CONVENTIONAL_COMMITS=1
 # HIMMEL_TRACKER_TEAM_MODE=off
 
 # Status page
@@ -48,6 +50,7 @@
 # himmelctl config set jira.testProject <KEY> (the doctor's C96 row warns while it is unset).
 # JIRA_TEST_PROJECT=HTEST
 # JIRA_CLOUD_ID=dummy-cloud-id
+# FLEET_ASSIGNEES=dummy-account-id
 # GCP_CI_PROJECT_ID=dummy-project
 # SNYK_ORG_ID=dummy-org-id
 # SNYK_ORG_SLUG=dummy-org
@@ -68,10 +71,6 @@
 # CR_PUBLIC_REPO=owner/name
 # CLAUDE_END_SESSION_WIKI=0
 # SKILL_INDEX_DIR=~/.claude/skill-index
-# ALIBABA_ANTHROPIC_BASE_URL=https://dummy.example.invalid/anthropic
-# ALIBABA_CODING_PLAN_BASE_URL=https://dummy.example.invalid/coding-plan
-# ALIBABA_DASHSCOPE_BASE_URL=https://dummy.example.invalid/api/v1
-# ALIBABA_OPENAI_BASE_URL=https://dummy.example.invalid/compatible-mode/v1
 
 # Plain settings that once rode along in .env
 # TELEGRAM_CHAT_ID=0

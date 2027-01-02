@@ -287,16 +287,6 @@
       }
     },
     {
-      "kind": "cadence:claudex-inbox",
-      "class": "monitor",
-      "sender": "scripts/lib/claudex-inbox.sh",
-      "on-alert": {
-        "do": "escalate",
-        "to": "chief",
-        "reason": "no allow-listed repair exists for this fault, and a guessed command is outside the mapped path"
-      }
-    },
-    {
       "kind": "cadence:steering-cull",
       "class": "monitor",
       "sender": "scripts/cleanup/steering-cull-cadence.sh",
@@ -371,6 +361,16 @@
         "do": "escalate",
         "to": "chief",
         "reason": "a day without a result has no single safe repair command"
+      }
+    },
+    {
+      "kind": "cadence:coderabbit-look",
+      "class": "monitor",
+      "sender": "scripts/observability/station-state-pulse.sh",
+      "on-alert": {
+        "do": "escalate",
+        "to": "chief",
+        "reason": "a used-up allowance, a missing sign-in and a fault each need another repair, so no fixed command fits"
       }
     },
     {
@@ -600,7 +600,7 @@
       "group": "errors",
       "sender": "scripts/security/security-audit-cadence.sh",
       "pin": "'fail', 'security-audit'",
-      "sample": "security-audit: 2 new high or critical findings. Cause: new-high-critical findings in the dependency audit. Blocks: nothing yet. Do: read the audit log and decide which finding to fix"
+      "sample": "security-audit: 2 new findings. Cause: new or escalated security findings. Blocks: nothing yet. Do: read the audit log and decide which finding to fix"
     },
     {
       "kind": "cadence:snyk-scan",

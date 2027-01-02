@@ -1,10 +1,10 @@
 # Dependencies
 node_modules/
 
-# Build artifacts
-# dist/ is gitignored but exists on main - CI builds and commits it after each merge.
-# See .github/workflows/build-dist.yml
-dist/
+# There is no build. dist/index.js is a committed stub that old launchers import; nothing else
+# belongs in dist/.
+dist/*
+!dist/index.js
 *.tsbuildinfo
 
 # Logs
@@ -57,11 +57,3 @@ temp/
 # Lock files (keep package-lock.json for npm)
 yarn.lock
 bun.lock
-
-# --- himmel-owned block (vendoring) ---
-# himmel vendors this tree at a pinned upstream commit INCLUDING the
-# committed dist/ runtime (see VENDORED.md). Upstream's `dist/` ignore
-# above would make `git add` silently skip it; re-include it here.
-# This edit makes .gitignore himmel-owned → excluded from the drift hash.
-!dist/
-!dist/**

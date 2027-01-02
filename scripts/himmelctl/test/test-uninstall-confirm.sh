@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Platform guard: drives cross-platform bin.js from bash via _hermetic-home.sh winpath.
+# Platform guard: drives cross-platform bin.js from bash.
 # WHY: non-interactive input is refusal; a decline is a TTY
 # answer. --yes keeps uninstall's option whitelist narrow. Never use real HOME.
 set -uo pipefail
@@ -13,12 +13,11 @@ tmp=$(mktemp -d "${TMPDIR:-/tmp}/uninstall-confirm.XXXXXX") || exit 1
 trap 'rm -rf "$tmp"' EXIT
 mkdir -p "$tmp/home" "$tmp/repo/scripts" "$tmp/cache" "$tmp/bin"
 export HOME="$tmp/home"
-USERPROFILE="$(winpath "$HOME")"
-HIMMELCTL_CACHE_DIR="$(winpath "$tmp/cache")"
-HIMMELCTL_REPO_ROOT="$(winpath "$tmp/repo")"
-HIMMELCTL_BIN_DIR="$(winpath "$tmp/bin")"
-HIMMEL_LUNA_CONFIG_PATH="$(winpath "$tmp/home/luna-config.json")"
-export USERPROFILE HIMMELCTL_CACHE_DIR HIMMELCTL_REPO_ROOT HIMMELCTL_BIN_DIR HIMMEL_LUNA_CONFIG_PATH
+HIMMELCTL_CACHE_DIR="$tmp/cache"
+HIMMELCTL_REPO_ROOT="$tmp/repo"
+HIMMELCTL_BIN_DIR="$tmp/bin"
+HIMMEL_LUNA_CONFIG_PATH="$tmp/home/luna-config.json"
+export HIMMELCTL_CACHE_DIR HIMMELCTL_REPO_ROOT HIMMELCTL_BIN_DIR HIMMEL_LUNA_CONFIG_PATH
 printf '#!/usr/bin/env bash\ncase " $* " in *" --dry-run "*) echo fixture-dry-run; exit 0 ;; esac\necho fixture-teardown\nexit 7\n' > "$tmp/repo/scripts/uninstall.sh"
 
 check_rc() {

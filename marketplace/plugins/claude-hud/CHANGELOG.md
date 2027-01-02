@@ -4,6 +4,113 @@ All notable changes to Claude HUD will be documented in this file.
 
 ## [Unreleased]
 
+## [0.23.1] - 2026-12-30
+
+### Fixed
+- With `gitStatus.showFileStats` on, new files and renames added with `git add -N` are now counted and listed. Before, the branch showed `*` for them, but the file counts and the changed-files line left them out.
+
+## [0.23.0] - 2026-12-17
+
+### Added
+- `display.usageCautionThreshold` adds a caution band to usage bars and percentages below the warning one, in `colors.usageCaution` (default yellow). With `colors.usage` green and `colors.usageWarning` 208 it gives green, yellow, orange and red at 0, 50, 75 and 90. `0` (the default) keeps three bands, so nothing changes unless it is set. Thanks to @roeiba (#928).
+- `display.showAgentCount` and `display.showWorkflowCount` add this session's running subagents and workflows to the first line, e.g. `Agents: 2 │ Workflows: 1`, zero included. An agent runs from its launch until its result (foreground) or completion notice (background); a workflow until its completion notice; either ends early when a `TaskStop` of it succeeds. Every running one counts, not only the latest few the agents line shows, and one open for over 12 hours no longer does. `projectLineOrder` places them as `agentCount` and `workflowCount`. Off by default. Thanks to @roeiba (#927).
+
+## [0.22.0] - 2026-12-06
+
+### Added
+- `display.promptCacheFormat: "relative"` shows the prompt cache's time left instead of its expiry clock time, e.g. `Cache ⏱ 4m`, or `Cache ⏱ 35s` in the last minute. The warning colour and `expired` are unchanged. Pair it with `statusLine.refreshInterval` so it keeps ticking between turns. The default stays `absolute` (#915).
+
+### Changed
+- The session duration now uses the same text-form `⏱` as the cache segment, with one space: `⏱ 17m | Cache ⏱ until 10:53 PM`. It used the emoji-form `⏱️` with two spaces, which some terminals drew wider (#916).
+
+## [0.21.0] - 2026-12-05
+
+### Added
+- `display.usageWarningThreshold` (default 75) and `display.usageCriticalThreshold` (default 90) set the percentages at which usage bars and percentages turn the warning and critical colours, like the context thresholds. Set them to 70 and 85 to go amber and red sooner. Pace still raises the colour. Defaults are unchanged. Thanks to @KennethWKZ (#910).
+- `display.showLastTurnTokens` shows the tokens used since your last prompt, e.g. `Last turn 48k`. It sits with the `display.showSessionTokens` summary, or on its own last line when that is off. Off by default (#912).
+
+## [0.20.0] - 2026-12-05
+
+### Changed
+- In bar mode, the 5-hour usage bar is now labeled `5h` when the Weekly or a model window is shown beside it: `Usage 5h ██░░ 6% … | Weekly ███░ 33% …`. With only the 5-hour bar, the line is unchanged. Compact layout and stacked bar rows are unchanged (#897).
+
+## [0.19.1] - 2026-12-04
+
+### Fixed
+- With `display.contextValue` set to `both`, the context value no longer puts Claude Code's percent over the full `context_window_size` when Claude Code measured that percent against its smaller auto-compact window. It showed `18% (86k/1.0M)`; it now shows `18% (86k)`. Set `display.autoCompactWindow` to your window size to see the ratio (#905).
+
+## [0.19.0] - 2026-12-04
+
+### Added
+- `gitStatus.protectedBranches` flags branches you want to be careful on. Set it to `["main", "master"]` and those branches show as `git:(🚨main🚨)` in the critical color. Empty by default. Thanks to @vz3 (#902).
+
+## [0.18.0] - 2026-12-03
+
+### Added
+- Brazilian Portuguese labels: set `language` to `pt-BR` (#899).
+
+## [0.17.2] - 2026-12-01
+
+### Fixed
+- In a forked session, a background agent that finished before the fork no longer stays shown as running. The completion notice in a task-notification user turn now marks it done. Thanks to @xmw9160 (#893).
+
+## [0.17.1] - 2026-11-30
+
+### Fixed
+- On the tools line, a running Bash command is now cut from the start instead of shortened like a file path, so the program name stays visible: `git -C /home/me/project status` shows as `git -C /home/me/p...` instead of `.../project status`. Thanks to @konsailabs (#890).
+
+## [0.17.0] - 2026-11-29
+
+### Added
+- In the compact layout, `projectLineOrder` can move the `display.showCompactions` count. List `compactions`: for example `["model", "compactions"]` puts it right after the model and context bar. Left out, it stays where it was. Thanks to @C0DECHEF (#885).
+
+## [0.16.0] - 2026-11-29
+
+### Added
+- `compactions` can be listed in `elementOrder`, so `display.mergeGroups` can put the `display.showCompactions` count on another row, for example beside context and usage. Left out, it stays on its own last line as before. Thanks to @C0DECHEF (#885).
+
+## [0.15.5] - 2026-11-23
+
+### Fixed
+- `projectLineOrder` keeps the segments you list next to each other. Before, a part you can't order, such as `Usage` in the compact layout, could end up between them, so `cost` showed after `Usage`. Thanks to @j0hanz (#877).
+
+## [0.15.4] - 2026-11-20
+
+### Fixed
+- Declining an MCP tool call at the permission prompt no longer marks that server with `⚠`. A real error still does. Thanks to @plttn (#873).
+
+## [0.15.3] - 2026-11-10
+
+### Added
+- `display.weeklyCostPeriod` option. Set it to a weekday such as `"monday"` and `Week $…` counts calendar weeks: it clears at 00:00 local time on that day instead of when the 7-day quota window rolls over, so it also shows with an API key. The `Weekly` usage bar still follows the quota window. `"quota"` by default (#867).
+
+## [0.15.2] - 2026-11-08
+
+### Added
+- `display.authUserFullEmail` option. With `showAuthUser` on, the HUD shows your whole email address instead of the part before `@`. Set `authUserLength` to `0` too, or the address is cut to 8 characters. Off by default (#864).
+
+## [0.15.1] - 2026-11-03
+
+### Fixed
+- A symlink in `rules/` that points outside the folders the HUD may read no longer hides the whole rules count. Only that link is skipped; the other rules are still counted. Thanks to @yx64 (#857).
+- The changed-files line lists files in the order git prints them. This is what 0.15.0 already showed; the code no longer claims to sort newest first (#857).
+
+## [0.15.0] - 2026-11-02
+
+### Security
+- A repository's own git config can no longer run a command when you open Claude Code in it. In 0.14.2 and earlier, a booby-trapped repo could do this through a partial clone's automatic fetch, or through a filter driver whose name git couldn't be told to skip. Git now never reaches the network for the HUD, and the HUD skips git for a repo whose filters it can't switch off. Thanks to @yx64 (GHSA-f7gq-pcm8-rxr4) and @mrthankyou (GHSA-25hg-g83m-4w35) for reporting these privately.
+
+### Changed
+- `/hud` replaces `/claude-hud:setup` and `/claude-hud:configure`. Ask Claude to set the HUD up, show or change a setting (with a preview first), check what's wrong, or prepare a bug report with private details removed.
+- The HUD now runs straight from its TypeScript source and needs Node.js 22.18 or newer. On older Node, the status line shows one line asking you to type `/hud`, which helps you upgrade. Bun can still launch it.
+- The HUD's code runs in a locked-down Node process that can't start other programs or write outside its own folder. One small, separately reviewed file runs git and the other programs the HUD needs.
+- A config value the HUD can't use now shows one line ending in `/hud`, instead of being silently ignored.
+
+## [0.14.2] - 2026-11-02
+
+### Fixed
+- The HUD now finds the plugin when `CLAUDE_CODE_PLUGIN_CACHE_DIR` moves Claude Code's plugin folder. Before, the status line was empty or ran an old install left in the default location. If you set this variable, run `/claude-hud:setup` again once to refresh the launcher it copied (#838).
+
 ## [0.14.1] - 2026-10-31
 
 ### Fixed

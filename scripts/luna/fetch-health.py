@@ -81,9 +81,7 @@ class AuthScopedRedirectHandler(urllib.request.HTTPRedirectHandler):
 
 
 def resolve_home(env: dict[str, str]) -> Path:
-    if os.name == "nt" and env.get("USERPROFILE"):
-        return Path(env["USERPROFILE"])
-    return Path(env.get("HOME") or env.get("USERPROFILE") or str(Path.home()))
+    return Path(env.get("HOME") or str(Path.home()))
 
 
 def state_path(env: dict[str, str]) -> Path:

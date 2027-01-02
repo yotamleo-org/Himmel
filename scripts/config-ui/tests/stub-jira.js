@@ -1,19 +1,11 @@
-// a stubbed Jira CLI for the write-route tests. Records each argv as one JSON line in $STUB_JIRA_LOG;
-// `get --json` answers with the labels in $STUB_JIRA_LABELS (comma separated) and a description from $STUB_JIRA_DESC;
-// $STUB_JIRA_GET_RAW replaces the whole `get` output; $STUB_JIRA_FAIL=<verb> makes that verb exit 1. Never live Jira.
+// A stand-in for the Jira CLI: it records each call in $STUB_JIRA_LOG and answers `history` with $STUB_JIRA_RAW, else with two stage moves and one other change.
 const { appendFileSync } = require("node:fs");
-const argv = process.argv.slice(2);
-if (process.env.STUB_JIRA_LOG) appendFileSync(process.env.STUB_JIRA_LOG, JSON.stringify(argv) + "\n");
-if (process.env.STUB_JIRA_ENV_LOG) appendFileSync(process.env.STUB_JIRA_ENV_LOG, JSON.stringify({ verb: argv[0], key: process.env.JIRA_PROJECT_KEY ?? null, secret: process.env.PLANTED_SECRET ?? null }) + "\n");
-if (process.env.STUB_JIRA_FAIL === argv[0]) { console.error("stub jira: refused " + argv[0]); process.exit(1); }
-if (argv[0] === "get" && process.env.STUB_JIRA_GET_RAW !== undefined) console.log(process.env.STUB_JIRA_GET_RAW);
-else if (argv[0] === "get") {
-  const labels = (process.env.STUB_JIRA_LABELS || "").split(",").map((l) => l.trim()).filter(Boolean);
-  console.log(JSON.stringify({ key: argv[1], fields: { summary: "stub title", description: process.env.STUB_JIRA_DESC || null, labels } }));
-}
-else if (argv[0] === "history") {
-  const at = (created, field, from, to) => ({ created, author: { displayName: "Bot" }, items: [{ field, fromString: from, toString: to }] });
-  if (process.env.STUB_JIRA_HISTORY_RAW !== undefined) console.log(process.env.STUB_JIRA_HISTORY_RAW);
-  else console.log(JSON.stringify([at("2026-10-27T09:00:00.000+0000", "status", "To Do", "In Progress"), at("2026-10-27T12:00:00.000+0000", "Fix Version", null, "v1.1.3"),
-    at("2026-10-28T08:00:00.000+0000", "status", "In Progress", "In Review")]));
-}
+const { STUB_JIRA_LOG, STUB_JIRA_RAW, STUB_JIRA_FAIL, JIRA_PROJECT_KEY } = process.env;
+appendFileSync(STUB_JIRA_LOG, JSON.stringify({ argv: process.argv.slice(2), project: JIRA_PROJECT_KEY ?? null }) + "\n");
+if (STUB_JIRA_FAIL) process.exit(1);
+const change = (created, field, fromString, toString) => ({ created, author: { displayName: "Bot" }, items: [{ field, fromString, toString }] });
+console.log(STUB_JIRA_RAW ?? JSON.stringify([
+  change("2026-10-27T09:00:00.000+0000", "status", "To Do", "In Progress"),
+  change("2026-10-27T12:00:00.000+0000", "Fix Version", null, "v1"),
+  change("2026-10-28T08:00:00.000+0000", "status", "In Progress", "In Review"),
+]));

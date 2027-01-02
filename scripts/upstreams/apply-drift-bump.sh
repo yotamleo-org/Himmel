@@ -276,7 +276,7 @@ if not sb_m:
 new_reg_text = reg_text[:sb_m.start()] + sb_m.group(1) + new_ver + sb_m.group(2) \
              + reg_text[sb_m.end():]
 
-files = ", ".join([os.path.relpath(reg_path, repo_root).replace("\\", "/")] + list(edits))
+files = ", ".join([os.path.relpath(reg_path, repo_root)] + list(edits))
 if dry:
     print("DRY %s %s -> %s (files: %s)" % (name, old_ver, new_ver, files))
     sys.exit(0)

@@ -20,6 +20,19 @@
 # Platform guard: POSIX bash 3.2+.
 KP=HIMMEL
 set -uo pipefail
+go_part=a
+if [ "${1:-}" = --part ]; then
+  case "${2:-}" in
+    a|b|c|d) go_part="$2" ;;
+    *) echo "test-go.sh: --part takes a, b, c or d" >&2; exit 2 ;;
+  esac
+  shift 2
+fi
+if [ "$#" -ne 0 ]; then
+  echo "usage: test-go.sh [--part a|b|c|d]" >&2
+  exit 2
+fi
+_part() { [ "$go_part" = "$1" ]; }
 # shellcheck source=scripts/lib/portable-timeout.sh
 # shellcheck disable=SC1091
 . "$(cd "$(dirname "$0")" && pwd)/../../lib/portable-timeout.sh"
@@ -28,6 +41,8 @@ set -uo pipefail
 # shellcheck source=scripts/handover/chief-kit/testlib-go.sh
 # shellcheck disable=SC1091
 . "$(dirname "$0")/testlib-go.sh"
+export HIMMEL_ROUTE_LEDGER="$GO_TMP/i6-route-ledger.jsonl"
+if _part a; then
 check "ready-check's owner-review line over the ready-pass fixture" "$(ready_pass_owner_review)" "$READY_PASS_OWNER_LINE"
 for args in "" "77" "77 $SHA extra" "x1 $SHA" "077 $SHA" "77 ${SHA%?}" "77 ${SHA}0" \
             "77 0123456789ABCDEF0123456789abcdef01234567" "77 g123456789abcdef0123456789abcdef01234567"; do
@@ -52,7 +67,6 @@ grepq "$body" -Ex 'at=[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z' \
   && echo "ok - write: at= is ISO-8601 UTC" || { echo "FAIL - write: at= not ISO-8601 UTC: [$body]"; fails=$((fails+1)); }
 
 I6_ROOT="$GO_TMP/i6-root"; mkdir -p "$I6_ROOT" "$HOME/.claude/projects/i6"
-export HIMMEL_ROUTE_LEDGER="$GO_TMP/i6-route-ledger.jsonl"
 I6_SID=11111111-1111-4111-8111-111111111111
 I6_ROUTE=$(node "$HERE/../../lanes/route.mjs" ask --kind judge --phase first --delta-class trust --head "$SHA" --no-lanes --record | jq -er .route_id) || exit 1
 bash "$HERE/../launch-record.sh" i6 native native judge "$I6_SID" opus "$I6_ROUTE" high || exit 1
@@ -127,7 +141,7 @@ n_go() { PATH="$GO_TMP/n-bin:$PATH" HIMMEL_REPO="$N_CO" READY_STUB_HEAD="$2" HAN
 n_lock() { [ -e "$N_ROOT/.locks/go/77.$1" ] && echo go || echo none; }
 mkdir -p "$N_ROOT/$VSCOPE/verdicts/n2q"
 # shellcheck disable=SC2016  # the backticks are the verdict line's literal text
-printf '# VERDICT n2q - judge\n\nwriter-session: s\n\n## Verdict\n\n**GO** for head `%s`.\n\npr: 77\nmodel: claude-sonnet-5-5\neffort: high\n\nreason\n' "$N_S" > "$N_ROOT/$VSCOPE/verdicts/n2q/judge.md"
+printf '# VERDICT n2q - judge\n\nwriter-session: s\n\n## Verdict\n\n**GO** for head `%s`.\n\npr: 77\nmodel: claude-sonnet-5-6\neffort: high\n\nreason\n' "$N_S" > "$N_ROOT/$VSCOPE/verdicts/n2q/judge.md"
 vsign n2q "$N_ROOT/$VSCOPE/verdicts/n2q/judge.md" || exit 1
 printf '{"type":"assistant","message":{"model":"sonnet"}}\n' > "$HOME/.claude/projects/i6/$N_SID_H.jsonl"
 rc=0; out=$(n_go n1 "$N_H" 2>&1) || rc=$?
@@ -164,7 +178,7 @@ m_sonnet() {
   local f="$M_ROOT/$VSCOPE/verdicts/$1/judge.md"
   mkdir -p "$(dirname "$f")"
   # shellcheck disable=SC2016  # the backticks are the verdict line's literal text
-  printf '# VERDICT %s - judge\n\nwriter-session: s\n\n## Verdict\n\n**GO** for head `%s`.\n\npr: 77\nmodel: claude-sonnet-5-5\neffort: high\n\nreason\n' "$1" "$2" > "$f"
+  printf '# VERDICT %s - judge\n\nwriter-session: s\n\n## Verdict\n\n**GO** for head `%s`.\n\npr: 77\nmodel: claude-sonnet-5-6\neffort: high\n\nreason\n' "$1" "$2" > "$f"
   vsign "$1" "$f"
 }
 M_T3="$GO_TMP/m-t3"; mkdir -p "$M_T3"
@@ -175,11 +189,11 @@ bash "$HERE/../../handover/set-impl-family.sh" --model gpt-6.3-astra --source t3
 m_opus() {
   local f="$M_ROOT/$VSCOPE/verdicts/$1/judge.md" rid
   rid=$(node "$HERE/../../lanes/route.mjs" ask --kind judge --phase first --delta-class non-trust --head "$N_J" --no-lanes --record | jq -er .route_id) || return 1
-  printf '{"thread":{"threadId":"%s","providerInstanceId":"claudeAgent","model":"claude-opus-5-5","options":[{"id":"reasoningEffort","value":"%s"}],"createdBy":"agent"},"error":null}\n' "$2" "$3" > "$M_T3/$2.json"
-  bash "$HERE/../launch-record.sh" "$1" bare claude-t3 judge "t3:$2" claude-opus-5-5 "$rid" "$3" --provider claudeAgent --head "$N_J" --branch fix/n9296 --pr 77 >/dev/null || return 1
+  printf '{"thread":{"threadId":"%s","providerInstanceId":"claudeAgent","model":"claude-opus-5-6","options":[{"id":"reasoningEffort","value":"%s"}],"createdBy":"agent"},"error":null}\n' "$2" "$3" > "$M_T3/$2.json"
+  bash "$HERE/../launch-record.sh" "$1" bare claude-t3 judge "t3:$2" claude-opus-5-6 "$rid" "$3" --provider claudeAgent --head "$N_J" --branch fix/n9296 --pr 77 >/dev/null || return 1
   mkdir -p "$(dirname "$f")"
   # shellcheck disable=SC2016  # the backticks are the verdict line's literal text
-  printf '# VERDICT %s - judge\n\nwriter-session: t3:%s\n\n## Verdict\n\n**GO** for head `%s`.\n\npr: 77\nbranch: fix/n9296\nmodel: claude-opus-5-5\neffort: %s\nprovider: claudeAgent\nroute_id: %s\n\nreason\n' "$1" "$2" "$N_J" "$3" "$rid" > "$f"
+  printf '# VERDICT %s - judge\n\nwriter-session: t3:%s\n\n## Verdict\n\n**GO** for head `%s`.\n\npr: 77\nbranch: fix/n9296\nmodel: claude-opus-5-6\neffort: %s\nprovider: claudeAgent\nroute_id: %s\n\nreason\n' "$1" "$2" "$N_J" "$3" "$rid" > "$f"
   vsign "$1" "$f"
 }
 m_go() { (cd "$N_CO" && PATH="$GO_TMP/n-bin:$PATH" HIMMEL_REPO="$N_CO" READY_STUB_HEAD="$2" HANDOVER_DIR="$M_ROOT" bash "$SCRIPT" --no-deliver --contract yes --trust-reviewed "$1" 77 "$2"); }
@@ -406,6 +420,8 @@ contains "invalid root: resolver names the key" "$out" "HANDOVER_DIR is set but 
 contains "invalid root: GO refusal names the failure" "$out" "cannot resolve the handover root merge-on-green reads"
 contains "invalid root: no GO written" "$out" "no GO written"
 check "invalid root: no value disclosed" "$(grep -cF 'PLACEHOLDER-NOT-A-DIR' <<< "$out")" "0"
+fi
+if _part b; then
 
 # shellcheck disable=SC2016  # the literal line go.sh carries, not an expansion
 GO_ENTRY_SOURCE_LINE='. "$_ah_d/../../cr/anchor-handoff.sh" || exit 2'
@@ -461,6 +477,7 @@ ready_pass_origin "$S10" "$(git -C "$READY_REPO" rev-parse refs/remotes/origin/m
 cp "$HERE/../../cr/ledger-amend-auth.js" "$S10/scripts/cr/ledger-amend-auth.js"
 cp "$HERE/../../cr/clear-review-marker.sh" "$S10/scripts/cr/clear-review-marker.sh"
 cp "$HERE/../../cr/claude-floor.mjs" "$S10/scripts/cr/claude-floor.mjs"
+cp "$HERE/../claude-floor.mjs" "$S10/scripts/handover/claude-floor.mjs"
 cp "$HERE/../../cr/review-round.sh" "$S10/scripts/cr/review-round.sh"
 printf 'HANDOVER_DIR=%s\n' "$S10_REAL" > "$S10/.env"
 S10_GO=".locks/go/77.$SHA"
@@ -532,9 +549,13 @@ MAC_T8=$(sed -n 's/^mac=//p' "$GO13" 2>/dev/null)
 [ -n "$MAC_T9" ] && [ "$MAC_T9" != "$MAC_PLAIN" ] && [ "$MAC_T9" != "$MAC_T8" ] \
   && echo "ok - 3895: the mac covers the trust id (differs from the ordinary mac and per id)" \
   || { echo "FAIL - 3895: trust mac [$MAC_T9] vs plain [$MAC_PLAIN] vs N8 [$MAC_T8]"; fails=$((fails+1)); }
+fi
+if _part b || _part c; then
 # shellcheck source=scripts/lib/go-gate.sh
 # shellcheck disable=SC1091
 . "$HERE/../../lib/go-gate.sh"
+fi
+if _part b; then
 rc=0; out=$(go_trust_gate 81 "$SHA" "$ROOT13" o/r) || rc=$?
 check "3895: go_trust_gate accepts go.sh's trust GO" "$rc:$out" "0:judge-N8"
 VPR=
@@ -625,7 +646,7 @@ check    "3832: an earlier round's NO-GO on another head is ignored -> exit 0" "
 rm -f "$ROOT15/$VSCOPE/verdicts/J12/round1.md"
 mkdir -p "$ROOT15/$VSCOPE/verdicts/J13"
 # shellcheck disable=SC2016  # the backticks are the verdict line's literal text
-printf '# VERDICT J13 - judge\r\n\r\n## Verdict\r\n\r\n**GO** for head `%s`.\r\n\r\npr: 83\r\nmodel: claude-opus-5-5\r\neffort: high\r\n\r\nreason\r\n' "$SHA" \
+printf '# VERDICT J13 - judge\r\n\r\n## Verdict\r\n\r\n**GO** for head `%s`.\r\n\r\npr: 83\r\nmodel: claude-opus-5-6\r\neffort: high\r\n\r\nreason\r\n' "$SHA" \
   > "$ROOT15/$VSCOPE/verdicts/J13/$KP-1-judge-J13.md"
 vsign J13 "$ROOT15/$VSCOPE/verdicts/J13/$KP-1-judge-J13.md"
 rc=0; HANDOVER_DIR="$ROOT15" bash "$SCRIPT" --contract yes --trust-reviewed J13 83 "$SHA" >/dev/null 2>&1 || rc=$?
@@ -789,16 +810,18 @@ rc=0; out="$(READY_STUB_TRUST_LIST_FAIL=1 HANDOVER_DIR="$ROOT21" bash "$SCRIPT" 
 check    "6033: unreadable trust list -> ready-check refuses, exit 4" "$rc" "4"
 check    "6033: unreadable trust list -> nothing written for 87" "$(compgen -G "$ROOT21/.locks/go/87.*" | wc -l | tr -d ' ')" "0"
 unset READY_CHECK_ANCHOR
+fi
+if _part c; then
 
 ROOT22="$GO_TMP/root22"; mkdir -p "$ROOT22"
 REC22="$ROOT22/$VSCOPE/verdicts/go-pr-77/chief-go-$SHA.md"
-rc=0; out="$(HANDOVER_DIR="$ROOT22" CHIEF_SESSION_NAME=chief-x bash "$SCRIPT" --contract yes --model claude-opus-5-5 --effort high 77 "$SHA" 2>&1)" || rc=$?
+rc=0; out="$(HANDOVER_DIR="$ROOT22" CHIEF_SESSION_NAME=chief-x bash "$SCRIPT" --contract yes --model claude-opus-5-6 --effort high 77 "$SHA" 2>&1)" || rc=$?
 check "22: a plain GO exits 0" "$rc" "0"
 check "22: the GO file is still written" "$(test -f "$ROOT22/.locks/go/77.$SHA" && echo yes)" "yes"
 check "22: the GO leaves a persisted record" "$(test -f "$REC22" && echo yes)" "yes"
 rec22="$(cat "$REC22" 2>/dev/null || true)"
 contains "22: the record rules GO on the head" "$rec22" "**GO** for head \`$SHA\`."
-contains "22: the record carries the model" "$rec22" "model: claude-opus-5-5"
+contains "22: the record carries the model" "$rec22" "model: claude-opus-5-6"
 contains "22: the record carries the effort" "$rec22" "effort: high"
 contains "22: the record names the PR" "$rec22" "pr: 77"
 rc=0
@@ -970,7 +993,7 @@ a28rec() {
   local vf="$ROOT23/u/acme--widget/verdicts/W6/$1.md" vmac
   mkdir -p "$ROOT23/u/acme--widget/verdicts/W6"
   # shellcheck disable=SC2016  # the backticks are the verdict line's literal text
-  printf '# VERDICT W6 - judge\n\n## Verdict\n\n**GO** for head `%s`.\n\npr: 88\nrepo: acme/widget\n%smodel: claude-opus-5-5\neffort: high\n\nreason\n' "$2" "$3" > "$vf"
+  printf '# VERDICT W6 - judge\n\n## Verdict\n\n**GO** for head `%s`.\n\npr: 88\nrepo: acme/widget\n%smodel: claude-opus-5-6\neffort: high\n\nreason\n' "$2" "$3" > "$vf"
   # read-sink-ok: test fixture; $vf is a record this helper just wrote under the suite's own temp root
   vmac="$(bash -c '. "$1"; go_verdict_mac "$2" "$3" "$4"' _ "$HERE/../../lib/go-gate.sh" u/acme--widget W6 "$1" < "$vf")" || { echo "FAIL - cannot sign $vf"; fails=$((fails+1)); return 1; }
   printf 'mac: %s\n' "$vmac" >> "$vf"
@@ -1110,6 +1133,8 @@ check "P6 control: every predecessor done: no row recorded" "$(pj_files "$PJ8" '
 rc=0; out="$(GO_PRED_CHECK="$GO_TMP/bin/no-such-checker" HANDOVER_DIR="$PJ8" bash "$SCRIPT" --no-deliver --contract yes 77 "$SHA" 2>&1)" || rc=$?
 check "P6 checker missing: exit 12" "$rc" "12"
 contains "P6 checker missing: the synthesised pair is printed" "$out" "REFUSE-PAIR - - unreadable"
+fi
+if _part d; then
 
 BR_BIN="$GO_TMP/br-bin"; mkdir -p "$BR_BIN"
 export BR_LOG="$GO_TMP/br-read.log" BR_NEXT="$GO_TMP/ready-bin/gh"
@@ -1137,7 +1162,7 @@ br_rec() {
   local f="$1/$VSCOPE/verdicts/$2/judge.md"
   mkdir -p "${f%/*}"
   # shellcheck disable=SC2016  # the backticks are the verdict line's literal text
-  printf '# VERDICT %s - judge\n\n## Verdict\n\n**%s** for head `%s`.\n\n%s\nmodel: claude-opus-5-5\neffort: high\n\nreason\n' "$2" "$3" "$4" "$5" > "$f"
+  printf '# VERDICT %s - judge\n\n## Verdict\n\n**%s** for head `%s`.\n\n%s\nmodel: claude-opus-5-6\neffort: high\n\nreason\n' "$2" "$3" "$4" "$5" > "$f"
   vsign "$2" "$f"
 }
 br_go() {
@@ -1265,6 +1290,7 @@ rc=0; out="$(r13_go "$D13" --trust-reviewed r13)" || rc=$?
 check "13383 --trust-reviewed with only a no-op record at this head is refused" "$rc" "10"
 contains "13383 ...because a judge must rule on this version" "$out" "a judge must rule on this very version"
 VPR=
+fi
 
 echo "---"
 if [ "$fails" -eq 0 ]; then

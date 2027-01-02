@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# PreToolUse hook for Bash/PowerShell/mcp__* — the dispatched-worker write fence.
+# PreToolUse hook for Bash/mcp__* — the dispatched-worker write fence.
 #
 # Two command-text fences for EVERY dispatched worker, whatever its lane:
-#   - the pin-dir class: a Bash/PowerShell command whose text names the
+#   - the pin-dir class: a Bash command whose text names the
 #     hook-integrity pin directory is denied, so a worker cannot forge a pin to
 #     match a tampered guard;
 #   - the anchor-tamper class: a command that repoints origin/<default branch>
@@ -40,7 +40,7 @@
 # — outside every worker's Edit(<worktree>) grant, but NOT outside its
 # Bash(node *)/Bash(bash *) reach. `bash -c 'echo ... > .../hook-
 # integrity/$SESSION_ID.json'` forges a pin to match a tampered guard. The
-# fences are command-TEXT fences: they deny a Bash/PowerShell command whose text
+# fences are command-TEXT fences: they deny a Bash command whose text
 # contains the pin directory as a (slash/case-normalized) literal substring. They
 # are NOT a filesystem permission boundary: an OS-user-level attacker (chmod the
 # pin file writable first, a second process, a language runtime that builds the
@@ -69,7 +69,7 @@ input=$(cat)
 tool=$(printf '%s' "$input" | jq -r '.tool_name // empty' 2>/dev/null || true)
 
 tool_is_shell=0
-case "$tool" in Bash|PowerShell) tool_is_shell=1 ;; esac
+case "$tool" in Bash) tool_is_shell=1 ;; esac
 
 bypass_memo=""
 bypass_canon() { (cd -P "$1" 2>/dev/null && pwd -P); }
@@ -194,7 +194,7 @@ if [ "$tool_is_shell" = 1 ] && ! bypass_honoured; then
         cmd_norm=$(drive_to_posix "$cmd_norm")
         pin_text_hit() {
             grep -qF "$pin_dir_norm" <<< "$1" ||
-            grep -qE '\$\{?(env:)?himmel_hook_integrity_dir\}?' <<< "$1" ||
+            grep -qE '\$\{?himmel_hook_integrity_dir\}?' <<< "$1" ||
             grep -qF 'himmel/hook-integrity' <<< "$1"
         }
         pin_hit=0
@@ -202,18 +202,6 @@ if [ "$tool_is_shell" = 1 ] && ! bypass_honoured; then
         if [ "$pin_hit" = 0 ] && [ -n "$pin_dir_norm" ]; then
             tool_cwd=$(printf '%s' "$input" | jq -r '.tool_input.cwd // .cwd // empty' 2>/dev/null || true)
             [ -z "$tool_cwd" ] && tool_cwd="$PWD"
-            nul_marker_hit=0
-            pin_soh_re='`u\{0*1\}'
-            case "$pin_cmd$tool_cwd" in
-                *$'\001NUL\001'*) nul_marker_hit=1 ;;
-            esac
-            if [ "$nul_marker_hit" = 0 ] && [[ "$pin_cmd" =~ $pin_soh_re ]]; then
-                nul_marker_hit=1
-            fi
-            if [ "$nul_marker_hit" = 1 ]; then
-                echo "⛔ block-worker-write-fence: refusing a command or cwd that carries or builds the reserved SOH-NUL-SOH byte sequence; no legitimate path holds it." >&2
-                exit 2
-            fi
             while IFS= read -r script_path; do
                 [ -z "$script_path" ] && continue
                 case "$script_path" in
@@ -228,19 +216,12 @@ if [ "$tool_is_shell" = 1 ] && ! bypass_honoured; then
                     break
                 fi
             done <<PINSCRIPTS
-$(pwsh_flag=0; [ "$tool" = "PowerShell" ] && pwsh_flag=1
-printf '%s' "$pin_cmd" | awk -v initcwd="$tool_cwd" -v pwsh="$pwsh_flag" '
+$(printf '%s' "$pin_cmd" | awk -v initcwd="$tool_cwd" '
 # NOTE for future editors: everything from here to the closing quote is ONE
 # single-quoted shell string, so an apostrophe anywhere inside it -- in a
 # comment included -- ends that string early and the hook then fails at
 # RUNTIME. bash -n does not catch it. Keep this program apostrophe-free.
-#
-# ESC is the DIALECT escape character: backslash for bash, backtick for
-# PowerShell. One variable drives both the
-# in-token escape handling in scan_line() and the line-continuation join in
-# the main block, so the two dialects share one mechanism instead of two
-# parallel patches.
-BEGIN { SQ = sprintf("%c", 39); NUL = sprintf("%c", 0); if (NUL == "") NUL = "\001NUL\001"; ESC = pwsh ? "`" : "\\"; cwd_cand[1] = initcwd; ncand = 1; MAXCAND = 32 }
+BEGIN { SQ = sprintf("%c", 39); ESC = "\\"; cwd_cand[1] = initcwd; ncand = 1; MAXCAND = 32 }
 function is_abs(p) {
     if (p ~ /^\//) return 1
     if (p ~ /^[A-Za-z]:[\/\\]/) return 1
@@ -264,24 +245,7 @@ function is_direct_exec_prefix(tok) {
     if (tok ~ /^[A-Za-z]:[\/\\]/) return 1
     return 0
 }
-# A resolved path holding a NUL cannot name a file on ANY platform, so there
-# is nothing on disk for the pin scan to read and the real command reaches no
-# file either -- skip emitting it rather than emitting a lookalike. This is not
-# a bypass: a worker who puts `0 in a path has written a command that executes
-# nothing. It has to be filtered before PRINTING, because the bash reader below
-# cannot carry a NUL in a shell variable -- `read` silently DROPS it, which
-# would splice for<NUL>ge.sh back into the genuinely existing forge.sh and deny
-# a command PowerShell never pointed there. Caught by the escape-grammar
-# enumeration in the scoped suite.
-#
-# Round-4 [codex-2]: the check must sit on the EMITTED path, not on tok[]. A
-# NUL can also arrive through the modeled cwd -- `cd path`0suffix` puts one in
-# a candidate directory -- and a token-only test let that through to the same
-# silent repair. Filtering where the value is finally produced covers both
-# inputs at once, which is why the two per-input tests were replaced rather
-# than added to.
-function has_nul(str) { return index(str, NUL) > 0 }
-function run_segment(   j, i, target, seen, n2, cand) {
+function run_segment(   j, i, target, seen, n2) {
     if (ntok == 0) return
     if (tok[1] == "cd" && ntok >= 2 && substr(tok[2], 1, 1) != "-") {
         # A real cd success depends on filesystem state neither this hook
@@ -334,77 +298,13 @@ function run_segment(   j, i, target, seen, n2, cand) {
         j = 2
         while (j <= ntok && substr(tok[j], 1, 1) == "-") j++
         if (j <= ntok) for (i = 1; i <= ncand; i++) {
-            cand = join(cwd_cand[i], tok[j])
-            if (!has_nul(cand)) print cand
+            print join(cwd_cand[i], tok[j])
         }
     } else if (is_direct_exec_prefix(tok[1])) {
         for (i = 1; i <= ncand; i++) {
-            cand = join(cwd_cand[i], tok[1])
-            if (!has_nul(cand)) print cand
+            print join(cwd_cand[i], tok[1])
         }
     }
-}
-# PowerShell backtick escapes are not
-# just "the next character, literally" -- the backtick introduces a small set of
-# SEQUENCES that stand for control characters, and for anything else the
-# backtick is dropped and the character stands for itself. Modelling only the
-# self-escaping trio (backtick, dollar, double-quote) left `q resolving to a
-# literal backtick plus q instead of plain q, so a perfectly ordinary
-# PowerShell command like  bash "C:/dir/`forge.sh"  -- which really does run
-# forge.sh -- produced a path matching no file and the script went unscanned.
-# That is a fail-OPEN, and unlike the control-character sequences it needs no
-# exotic filename at all.
-function pwsh_unescape(c) {
-    if (c == "n") return "\n"
-    if (c == "t") return "\t"
-    if (c == "r") return "\r"
-    if (c == "a") return "\007"
-    if (c == "b") return "\b"
-    if (c == "f") return "\f"
-    if (c == "v") return "\013"
-    # `0 is NUL. Returning the EMPTY string here looked harmless and was not:
-    # it DELETES the sequence, so for`0ge.sh collapsed onto the genuinely
-    # existing forge.sh and the fence denied a command PowerShell would never
-    # have pointed there -- a false positive, caught by the grammar
-    # enumeration below in the test suite. Emit a real NUL instead: no filename
-    # on any platform can contain one, so the modeled path correctly matches
-    # nothing, which is exactly what the real command does.
-    if (c == "0") return NUL
-    return c
-}
-# PowerShell also has a
-# VARIABLE-LENGTH escape, `u{...}, which pwsh_unescape() above cannot express
-# because it resolves exactly one character. Checked against a real PowerShell
-# 7.6.5 rather than inferred, in BOTH contexts:
-#     "`u{66}orge"  -> forge          (double-quoted)
-#      `u{66}orge   -> forge          (bare argument)
-# so `u{66}orge.sh really does execute forge.sh, while a model that stops at
-# one-character escapes looks for a literal u{66}orge.sh, finds nothing, and
-# scans nothing. A fail-OPEN, and an encoding a worker can apply to ANY path.
-#
-# Returns how many input characters the whole sequence occupies, counted from
-# the escape character itself, or 0 when this is not one; the resolved
-# character is left in PWSH_U. The hex is converted by hand because gawk
-# strtonum() does not exist in mawk, and this hook must not care which awk it
-# gets. Codepoints above 255 depend on the awk sprintf: gawk emits the wide
-# character, mawk truncates -- the evasion class this closes is ASCII paths,
-# where both are exact.
-function pwsh_unicode(line, p,   rest, hex, i, c, n, d) {
-    rest = substr(line, p + 1)
-    if (rest !~ /^u\{[0-9A-Fa-f]+\}/) return 0
-    hex = rest
-    sub(/^u\{/, "", hex)
-    sub(/\}.*/, "", hex)
-    if (length(hex) > 6) return 0
-    n = 0
-    for (i = 1; i <= length(hex); i++) {
-        c = tolower(substr(hex, i, 1))
-        d = index("0123456789abcdef", c) - 1
-        n = n * 16 + d
-    }
-    if (n <= 0) return 0
-    PWSH_U = sprintf("%c", n)
-    return length(hex) + 4
 }
 # Count the escape characters a line ENDS with. An
 # ODD count means the last one escapes the newline (a real line continuation);
@@ -415,46 +315,22 @@ function trailing_escapes(s,   n, L) {
     while (n < L && substr(s, L - n, 1) == ESC) n++
     return n
 }
-function scan_line(line,   p, ch, nextch, uadv) {
+function scan_line(line,   p, ch, nextch) {
     ntok = 0
     cur = ""
     inq = ""
     esc = 0
     for (p = 1; p <= length(line); p++) {
         ch = substr(line, p, 1)
-        if (esc) { cur = cur (pwsh ? pwsh_unescape(ch) : ch); esc = 0; continue }
+        if (esc) { cur = cur ch; esc = 0; continue }
         if (inq == SQ) {
-            # PowerShell embeds a literal quote by
-            # DOUBLING it -- two quote characters in a row INSIDE a
-            # single-quoted string are one literal quote character in the
-            # token, not a close followed by a reopen. Reading them as
-            # close-then-reopen dropped that character, producing a path that
-            # matches no file on disk, so the real script was never
-            # content-scanned: a fail-OPEN. pwsh-gated because bash has no
-            # doubling rule -- there two adjacent single-quoted strings really
-            # do concatenate, which close-then-reopen already models
-            # correctly.
-            if (ch == SQ) {
-                if (pwsh && substr(line, p + 1, 1) == SQ) { cur = cur SQ; p++; continue }
-                inq = ""
-            } else { cur = cur ch }
+            if (ch == SQ) inq = ""
+            else cur = cur ch
             continue
         }
         if (inq == "\"") {
             if (ch == "\"") { inq = ""; continue }
-            # Inside a double-quoted PowerShell string
-            # the backtick ALWAYS escapes -- there is no "unrecognized escape
-            # keeps the backtick" rule the way bash keeps a backslash before an
-            # ordinary character (the bash lookahead just below is deliberately
-            # narrow because real bash IS narrow there). pwsh_unescape() above
-            # decides what the escaped character resolves TO.
-            if (pwsh && ch == ESC) {
-                uadv = pwsh_unicode(line, p)
-                if (uadv > 0) { cur = cur PWSH_U; p += uadv - 1; continue }
-                esc = 1
-                continue
-            }
-            if (!pwsh && ch == ESC) {
+            if (ch == ESC) {
                 nextch = (p < length(line)) ? substr(line, p + 1, 1) : ""
                 if (nextch == "$" || nextch == "`" || nextch == "\"" || nextch == "\\") esc = 1
                 else cur = cur ch
@@ -463,17 +339,10 @@ function scan_line(line,   p, ch, nextch, uadv) {
             cur = cur ch
             continue
         }
-        # Unquoted: the dialect escape character consumes the next character
+        # Unquoted: the escape character consumes the next character
         # literally, so an escaped `;`/`&`/`|`/space belongs to the TOKEN and
-        # is not a segment or token boundary. Before
-        # this, the PowerShell arm had no escape handling of any kind, so a
-        # backtick-escaped separator inside an unquoted PowerShell path split
-        # the command mid-token and the real script file went unscanned.
+        # is not a segment or token boundary.
         if (ch == ESC) {
-            if (pwsh) {
-                uadv = pwsh_unicode(line, p)
-                if (uadv > 0) { cur = cur PWSH_U; p += uadv - 1; continue }
-            }
             esc = 1
             continue
         }
@@ -496,15 +365,14 @@ function scan_line(line,   p, ch, nextch, uadv) {
     delete tok
 }
 {
-    # A bash backslash-newline (or PowerShell
-    # backtick-newline) continuation joins two PHYSICAL lines into ONE logical
+    # A bash backslash-newline continuation joins two PHYSICAL lines into ONE logical
     # command before the real shell parses it. Each awk input record is one
     # physical line, so without this pre-pass a script path split across a
     # continuation extracted as two unrelated fragments and the real file was
     # never scanned -- a fail-OPEN. Join first, scan the logical line.
     #
     # Residual: a trailing escape character inside a SINGLE-quoted string is
-    # literal in both dialects, not a continuation, and this pre-pass runs
+    # literal, not a continuation, and this pre-pass runs
     # ahead of quote tracking so it joins there too. That is not a
     # regression -- the unjoined fragments missed the path just the same --
     # and the join direction adds candidates rather than removing them.
@@ -514,7 +382,7 @@ function scan_line(line,   p, ch, nextch, uadv) {
     # each awk record (RS is \n), so the escape character that continues the
     # line is no longer the LAST character and the join below never fires --
     # the continued path splits back into two fragments and the real script
-    # goes unscanned. Verified as a live fail-OPEN on both dialects before this
+    # goes unscanned. Verified as a live fail-OPEN before this
     # line existed. Stripping here, at the single entry point, also keeps a
     # stray \r out of every token scan_line() builds, rather than fixing it per
     # branch further down.
@@ -533,7 +401,7 @@ PINSCRIPTS
         fi
         if [ "$pin_hit" = 1 ]; then
             {
-                echo "⛔ block-worker-write-fence: refusing a Bash/PowerShell command that"
+                echo "⛔ block-worker-write-fence: refusing a Bash command that"
                 echo "    references the hook-integrity pin directory ($pin_dir_raw)."
                 echo "    A dispatched worker's shell must never touch a pin file there — doing"
                 echo "    so could forge the hook-integrity check."
@@ -677,7 +545,7 @@ if [ "$tool_is_shell" = 1 ] && ! bypass_honoured; then
         if [ "$anchor_kw_hit" = 1 ] || [ "$anchor_refspec_hit" = 1 ] ||
            [ "$anchor_ansi_c_hit" = 1 ]; then
             {
-                echo "⛔ block-worker-write-fence: refusing a Bash/PowerShell command that could"
+                echo "⛔ block-worker-write-fence: refusing a Bash command that could"
                 echo "    repoint origin/<default branch> — a fetch/push/pull carrying an explicit"
                 echo "    refspec that WRITES a remote-tracking ref (refs/remotes/… or the"
                 echo "    <name>/<branch> shorthand), or a ref/remote-metadata rewrite (symbolic-ref,"

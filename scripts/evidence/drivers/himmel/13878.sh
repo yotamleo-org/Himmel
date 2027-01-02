@@ -36,7 +36,7 @@ approve "$GO_TMP/clean" "no branch record"
 
 f="$d/judge.md"
 # shellcheck disable=SC2016
-printf '# VERDICT brn - judge\n\n## Verdict\n\n**NO-GO** for head `%s`.\n\nbranch: feat/refused\nmodel: claude-opus-5-5\neffort: high\n\nreason\n' "$SHA" > "$f"
+printf '# VERDICT brn - judge\n\n## Verdict\n\n**NO-GO** for head `%s`.\n\nbranch: feat/refused\nmodel: claude-opus-5-6\neffort: high\n\nreason\n' "$SHA" > "$f"
 vsign brn "$f" || exit 2
 approve "$GO_TMP/refused" "a NO-GO recorded for the branch"
 [ "$rc" = 10 ] || { echo "EVIDENCE-CLAIM fails: wanted exit 10 for a refused branch, got $rc"; exit 1; }

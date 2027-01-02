@@ -43,7 +43,7 @@ trap 'rm -rf "$TMP"' EXIT
 
 REAL_HOME="$HOME"
 unset HIMMEL_UNINSTALL_REAL_HOME HIMMEL_PROVENANCE_DIR
-unset TELEGRAM_CHANNEL_DIR BRIDGE_ROOT HIMMELCTL_CACHE_DIR HIMMEL_OBSERVABILITY_CONFIG \
+unset TELEGRAM_CHANNEL_DIR BRIDGE_ROOT HIMMELCTL_CACHE_DIR HIMMEL_OBSERVABILITY_CONFIG HIMMEL_PROFILE_SETTINGS_DIR T3CODE_HOME CLAUDE_GLM_CONFIG_DIR \
     PIPELINE_BAT_DIR QMD_CADENCE_BAT_DIR GRAPHMAP_BAT_DIR GRAPH_CHOICES_BAT_DIR HIMMELCTL_SYSTEMD_USER_UNIT_DIR \
     HIMMEL_UNINSTALL_REPO_ROOT HIMMEL_UNINSTALL_MANIFEST HIMMEL_UNINSTALL_TEST_REAL_HOME \
     CLAUDE_CONFIG_DIR HIMMEL_CONFIG_DIR HIMMEL_CONFIG_AUDIT_DIR HIMMEL_CONFIG_AUDIT_ENV_FILE \
@@ -83,7 +83,7 @@ for _t in bash env sed grep awk tr sort head tail cut wc cat ls rm cp mv ln mkdi
           basename dirname readlink mktemp stat uname date id find xargs jq node; do
     link_hermetic_tool "$_t" "$HBIN"
 done
-for _excluded in claude pre-commit bun crontab schtasks systemctl; do
+for _excluded in claude pre-commit bun crontab systemctl; do
     if PATH="$HBIN" command -v "$_excluded" >/dev/null 2>&1; then
         echo "FAIL hermetic \$HBIN unexpectedly resolves $_excluded"
         FAILED=$((FAILED + 1))

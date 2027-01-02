@@ -26,4 +26,4 @@
   A reader must understand what is wrong and why from the first two
   sentences. Follow the upstream repo's PR-body sections where CONTRIBUTING
   defines them. Frame respectfully around the repo's own CI reality (e.g.
-  "widens what runs on Windows"), never "you don't test X".
+  "widens what runs on macOS"), never "you don't test X".

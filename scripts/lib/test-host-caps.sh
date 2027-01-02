@@ -28,35 +28,27 @@ trap 'chmod -R u+rwx "$TMP" 2>/dev/null; rm -rf "$TMP"' EXIT
 REAL_PATH="$PATH"
 SCRATCH="$TMP/scratch"; mkdir -p "$SCRATCH"; export TMPDIR="$SCRATCH"
 
-case "$(uname -s 2>/dev/null)" in
-    MINGW*|MSYS*|CYGWIN*) POSIX_HOST=0 ;;
-    *) POSIX_HOST=1 ;;
-esac
 f="$TMP/f"; : > "$f"; chmod 640 "$f"
-if [ "$POSIX_HOST" -eq 1 ]; then
-    assert_rc "T1 modes stick on a POSIX host" 0 host_modes_stick
-    assert_rc "T2 symlinks are real on a POSIX host" 0 host_symlinks_real
-    if [ "$(id -u)" -eq 0 ]; then
-        want_deny=1
-    else
-        want_deny=0
-    fi
-    assert_rc "T3 read denial matches the uid" "$want_deny" host_can_deny_read
-    assert_rc "T4 write denial matches the uid" "$want_deny" host_can_deny_write
-    assert_eq "T5 host_mode_of reads the octal mode" "640" "$(host_mode_of "$f")"
+assert_rc "T1 modes stick" 0 host_modes_stick
+assert_rc "T2 symlinks are real" 0 host_symlinks_real
+if [ "$(id -u)" -eq 0 ]; then
+    want_deny=1
 else
-    host_skip "T1-T5 real-host POSIX capability assertions: this host is not POSIX (NTFS mode/symlink semantics)"
+    want_deny=0
 fi
+assert_rc "T3 read denial matches the uid" "$want_deny" host_can_deny_read
+assert_rc "T4 write denial matches the uid" "$want_deny" host_can_deny_write
+assert_eq "T5 host_mode_of reads the octal mode" "640" "$(host_mode_of "$f")"
 assert_rc "T6 host_mode_of on a missing path fails" 1 host_mode_of "$TMP/absent"
 assert_rc "T7 host_mode_of with no argument fails" 1 host_mode_of
 
 assert_eq "T8 host_skip prints the one stdout SKIP line" \
     "SKIP no flock here" "$(host_skip no flock here)"
 
-STUBS="$TMP/stubs-ntfs"; mkdir -p "$STUBS"
+STUBS="$TMP/stubs-noop"; mkdir -p "$STUBS"
 printf '#!/bin/sh\nexit 0\n' > "$STUBS/chmod"
 # shellcheck disable=SC2016 # the stub's own $1/$2 must stay literal
-printf '#!/bin/sh\n# MSYS without the symlink privilege: ln -s copies its source\nshift\nexec cp -R "$1" "$2"\n' > "$STUBS/ln"
+printf '#!/bin/sh\n# ln -s copies its source\nshift\nexec cp -R "$1" "$2"\n' > "$STUBS/ln"
 chmod +x "$STUBS/chmod" "$STUBS/ln"
 hash -r
 assert_eq "T9 the chmod stub is the one PATH resolves" "$STUBS/chmod" "$(PATH="$STUBS:$REAL_PATH" command -v chmod)"
@@ -83,11 +75,7 @@ assert_rc "T19 mkdir -m refused on an existing dir: modes do NOT stick" 1 host_m
 assert_rc "T20 the same stub still lets plain mkdir + a real chmod work" 0 mkdir -p "$TMP/plain/x"
 PATH="$REAL_PATH"
 
-if [ "$POSIX_HOST" -eq 1 ]; then
-    assert_rc "T21 a POSIX host can name a dir with a newline" 0 host_newline_paths
-else
-    host_skip "T21 real-host newline-name assertion: this host is not POSIX (NTFS cannot hold a newline in a name)"
-fi
+assert_rc "T21 a dir can be named with a newline" 0 host_newline_paths
 NL="$TMP/stubs-nl"; mkdir -p "$NL"
 cat > "$NL/mkdir" <<'STUB'
 #!/bin/sh
@@ -112,18 +100,10 @@ REAL_STAT=$(command -v stat); export REAL_STAT
 want_mode=$(host_mode_of "$f")
 PATH="$BSD:$REAL_PATH"
 assert_eq "T14 BSD stat: host_mode_of falls back to -f %Lp" "$want_mode" "$(host_mode_of "$f")"
-if [ "$POSIX_HOST" -eq 1 ]; then
-    assert_rc "T15 BSD stat: modes still stick" 0 host_modes_stick
-else
-    host_skip "T15 BSD-stat modes-stick assertion: this host is not POSIX (chmod does not stick on NTFS)"
-fi
+assert_rc "T15 BSD stat: modes still stick" 0 host_modes_stick
 PATH="$REAL_PATH"
 
-if [ "$POSIX_HOST" -eq 1 ]; then
-    assert_rc "T19 an isolated bash boots on a POSIX host" 0 host_isolated_bash_boots
-else
-    host_skip "T19 isolated-bash boots assertion: this host is not POSIX (a copied bash.exe cannot load msys-2.0.dll)"
-fi
+assert_rc "T19 an isolated bash boots" 0 host_isolated_bash_boots
 DEADBASH="$TMP/stubs-deadbash"; mkdir -p "$DEADBASH"
 cat > "$DEADBASH/ln" <<'STUB'
 #!/bin/sh

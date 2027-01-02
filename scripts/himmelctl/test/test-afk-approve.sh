@@ -42,8 +42,8 @@ printf '{"operator_id": %s, "operator_user": "someone-else-%s"}\n' "$OP" "$$" > 
 ctl() {
   local input="$1" cfg="$2"; shift 2
   rm -f "$tmp/log.argv" "$tmp/log.stdin"
-  printf '%s' "$input" | HOME="$(winpath "$tmp/home")" USERPROFILE="$(winpath "$tmp/home")" \
-    HIMMELCTL_CACHE_DIR="$(winpath "$tmp/cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$tmp/cache/luna.json")" \
+  printf '%s' "$input" | HOME="$tmp/home" \
+    HIMMELCTL_CACHE_DIR="$tmp/cache" HIMMEL_LUNA_CONFIG_PATH="$tmp/cache/luna.json" \
     HIMMELCTL_AFK_CONFIG="$cfg" HIMMELCTL_AFK_SUDO="$tmp/fake-helper" FAKE_LOG="$tmp/log" \
     "$node_bin" "$bin" "$@" > "$tmp/out" 2> "$tmp/err"
   rc=$?
@@ -186,8 +186,8 @@ sys.stdout.write(buf.decode("utf8", "replace"))
 sys.exit(1 if bad else 0)
 PYTTY
 {
-  printf 'HOME=%s\nUSERPROFILE=%s\nHIMMELCTL_CACHE_DIR=%s\nHIMMEL_LUNA_CONFIG_PATH=%s\n' \
-    "$(winpath "$tmp/home")" "$(winpath "$tmp/home")" "$(winpath "$tmp/cache")" "$(winpath "$tmp/cache/luna.json")"
+  printf 'HOME=%s\nHIMMELCTL_CACHE_DIR=%s\nHIMMEL_LUNA_CONFIG_PATH=%s\n' \
+    "$tmp/home" "$tmp/cache" "$tmp/cache/luna.json"
   printf 'HIMMELCTL_AFK_CONFIG=%s\nHIMMELCTL_AFK_SUDO=%s\nFAKE_LOG=%s\nPATH=%s\n' "$tmp/config.json" "$tmp/fake-helper" "$tmp/log" "$PATH"
 } > "$tmp/tty.env"
 rm -f "$tmp/log.argv" "$tmp/log.stdin"

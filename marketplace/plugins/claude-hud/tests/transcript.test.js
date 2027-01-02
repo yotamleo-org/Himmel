@@ -7,13 +7,12 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { addSubagentEfforts, parseTranscript } from '../dist/transcript.js';
-import { TRANSCRIPT_MODEL_MAX_LEN } from '../dist/model-source.js';
+import { addSubagentEfforts, parseTranscript } from '../src/transcript.ts';
+import { TRANSCRIPT_MODEL_MAX_LEN } from '../src/model-source.ts';
 
 const fixture = (name) => fileURLToPath(new URL(name, import.meta.url));
 
 // Saved parser state lands under the home's .claude, so every test gets its own.
-process.env.CLAUDE_CONFIG_DIR = '';
 const home = await mkdtemp(path.join(tmpdir(), 'hud-transcript-home-'));
 test.after(() => rm(home, { recursive: true, force: true }));
 
@@ -163,6 +162,33 @@ test('session tokens dedupe idless records only when adjacent and bound retained
   assert.equal(bounded.sessionTokens?.inputTokens, 4098, 'an evicted id that reappears counts again');
 });
 
+test('last turn tokens count every response since the latest prompt', async () => {
+  const prompt = (content) => ({ type: 'user', message: { role: 'user', content } });
+  const r = await parse([
+    prompt('first'),
+    assistant({}, { id: 'a', usage: usage(100, 10) }),
+    prompt('second'),
+    assistant({}, { id: 'b', usage: usage(5, 1, 20, 300) }),
+    toolResult('t1'),
+    assistant({ isSidechain: true }, { id: 'sub', usage: usage(7, 3) }),
+    { type: 'user', isMeta: true, message: { content: 'caveat' } },
+    { type: 'user', isCompactSummary: true, message: { content: 'This session is being continued' } },
+    { type: 'user', origin: { kind: 'task-notification' }, message: { content: '<task-notification>' } },
+    assistant({}, { id: 'c', usage: usage(2, 4) }),
+    assistant({}, { id: 'b', usage: usage(5, 2, 20, 300) }),
+    assistant({}, { usage: usage(1) }),
+  ]);
+  assert.deepEqual(r.lastTurnTokens, tokens(15, 9, 20, 300), 'tool results, sidechains, meta lines, compactions and task notices stay in the turn; duplicates count once');
+  assert.deepEqual(r.sessionTokens, tokens(115, 19, 20, 300));
+
+  const waiting = await parse([prompt('first'), assistant({}, { id: 'a', usage: usage(100, 10) }), prompt([{ type: 'text', text: 'next' }])]);
+  assert.deepEqual(waiting.lastTurnTokens, tokens(100, 10, 0, 0), 'a new prompt keeps the previous turn until its first response');
+
+  const ids = Array.from({ length: 4097 }, (_, i) => assistant({}, { id: `m${i}`, usage: usage(1) }));
+  const bounded = await parse([prompt('go'), ...ids]);
+  assert.equal(bounded.lastTurnTokens?.inputTokens, 4097, 'evicted ids still count toward the turn');
+});
+
 test('contextTokens tracks the main conversation and compactions', async () => {
   const at = (s) => `2026-10-01T00:00:0${s}.000Z`;
   const r = await parse([
@@ -270,6 +296,24 @@ test('a queued_command attachment also completes its agent, keeping the earliest
   assert.equal(await endOf(enqueue, attachment(notice)), '2026-10-01T00:01:00.000Z');
   assert.equal(await endOf(attachment(notice), enqueue), '2026-10-01T00:01:00.000Z');
   for (const ignored of [attachment('is the agent done yet?'), attachment([{ type: 'text', text: notice }]), attachment(notice, 'other'), attachment(notice, 'queued_command', null)]) {
+    assert.equal(await endOf(ignored), undefined);
+  }
+});
+
+test('a task-notification user turn completes its agent when a fork dropped the enqueue (#893)', async () => {
+  const launch = [
+    toolUse('tn1', 'Agent', {}, '2026-10-01T00:00:01.000Z'),
+    toolResult('tn1', { timestamp: '2026-10-01T00:00:02.000Z', toolUseResult: { status: 'async_launched', agentId: 'a1' } }),
+  ];
+  const notice = '<task-notification>\n<task-id>a1</task-id>\n<tool-use-id>tn1</tool-use-id>\n<status>completed</status>\n</task-notification>';
+  const enqueue = { type: 'queue-operation', operation: 'enqueue', timestamp: '2026-10-01T00:01:00.000Z', content: notice };
+  const turn = (content, origin = { kind: 'task-notification' }) => ({ type: 'user', timestamp: '2026-10-01T00:01:05.000Z', origin, message: { role: 'user', content } });
+  const endOf = async (...entries) => (await parse([...launch, ...entries])).agents[0].endTime?.toISOString();
+
+  assert.equal(await endOf(turn(notice)), '2026-10-01T00:01:05.000Z');
+  assert.equal(await endOf(enqueue, turn(notice)), '2026-10-01T00:01:00.000Z');
+  // A person pasting the notice is not a completion.
+  for (const ignored of [turn(notice, null), turn(notice, { kind: 'human' }), turn([{ type: 'text', text: notice }])]) {
     assert.equal(await endOf(ignored), undefined);
   }
 });
@@ -450,7 +494,7 @@ test('the CLI drops deleted tasks from progress and hides an empty task list', a
       toolUse('u2', 'TaskUpdate', { taskId: '1', status: 'deleted' }),
     ]));
     const render = () => {
-      const result = spawnSync(process.execPath, [fixture('../dist/index.js')], {
+      const result = spawnSync(process.execPath, [fixture('../hud.mjs')], {
         cwd: dir,
         env: { ...process.env, CLAUDE_CONFIG_DIR: dir },
         input: JSON.stringify({ transcript_path: file, cwd: dir }),
@@ -487,6 +531,20 @@ test('MCP errors follow each server\'s latest result and are sanitized and bound
   const many = await parse(Array.from({ length: 70 }, (_, i) => call(String(i), `s${i}`, true)).flat());
   assert.equal(many.mcpErrors.length, 64);
   assert.equal(many.mcpErrors[0], 's6');
+});
+
+test('a rejected MCP call leaves the server\'s error state as it was (#873)', async () => {
+  const rejected = (id, server) => [
+    toolUse(id, `mcp__${server}__run`, {}),
+    toolResult(id, { isError: true, toolUseResult: 'User rejected tool use' }),
+  ];
+  const r = await parse([
+    ...rejected('1', 'example'),
+    toolUse('2', 'mcp__github__run', {}),
+    toolResult('2', { isError: true }),
+    ...rejected('3', 'github'),
+  ]);
+  assert.deepEqual(r.mcpErrors, ['github']);
 });
 
 test('tool targets summarize common tools and only the last 20 tools are kept', async () => {
@@ -534,7 +592,7 @@ test('subagent effort comes from the first assistant record of the subagent tran
     await writeFile(path.join(dir, 'agent-a1.jsonl'), lines({ type: 'assistant', effort: 'max' }));
 
     const r = await parseTranscript(file, dir);
-    await addSubagentEfforts(file, r.agents);
+    await addSubagentEfforts(subagents, r.agents);
     assert.deepEqual(r.agents.map((a) => [a.type, a.agentId, a.effort]), [
       ['known', 'a1', 'medium'],
       ['unreplied', 'a2', undefined],
@@ -607,7 +665,7 @@ test('saved parser state is kept for the 32 most recent transcripts', async () =
       await writeFile(file, JSON.stringify(toolUse('t', 'Read', {})) + '\n');
       await parseTranscript(file, dir);
     }
-    assert.equal((await readdir(path.join(dir, '.claude', 'plugins', 'claude-hud', 'transcript-cursors'))).length, 32);
+    assert.equal((await readdir(path.join(dir, 'transcript-cursors'))).length, 32);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
@@ -639,7 +697,7 @@ test('saved state that no longer parses is dropped and the transcript reread', a
     const file = path.join(dir, 'transcript.jsonl');
     await writeFile(file, JSON.stringify(toolUse('t1', 'Read', { file_path: '/a' })) + '\n');
     const { version } = JSON.parse(await readFile(fixture('../package.json'), 'utf8'));
-    const cursors = path.join(dir, '.claude', 'plugins', 'claude-hud', 'transcript-cursors');
+    const cursors = path.join(dir, 'transcript-cursors');
     await parseTranscript(file, dir);
     const cursorFile = path.join(cursors, `${createHash('sha256').update(path.resolve(file)).digest('hex')}.json`);
     const cursor = JSON.parse(await readFile(cursorFile, 'utf8'));
@@ -650,6 +708,81 @@ test('saved state that no longer parses is dropped and the transcript reread', a
       assert.deepEqual((await parseTranscript(file, dir)).tools.map((t) => t.id), ['t1', 't2']);
       assert.equal(JSON.parse(await readFile(cursorFile, 'utf8')).state.tools.length, 2, 'the bad cursor is replaced');
     }
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+// openTasks: the running subagents and workflows behind display.showAgentCount / showWorkflowCount.
+const OPEN_AT = '2026-10-01T00:00:00.000Z';
+const taskNotice = (taskId, toolUseId) => ({
+  type: 'queue-operation', operation: 'enqueue', timestamp: '2026-10-01T00:01:00.000Z',
+  content: `<task-notification>\n<task-id>${taskId}</task-id>\n${toolUseId ? `<tool-use-id>${toolUseId}</tool-use-id>\n` : ''}<status>completed</status>\n</task-notification>`,
+});
+const openKinds = (r) => (r.openTasks ?? []).map((task) => task.kind).sort();
+const openLaunch = [
+  toolUse('fg', 'Agent', { subagent_type: 'Explore' }, OPEN_AT),
+  toolUse('bg', 'Agent', { run_in_background: true }, OPEN_AT),
+  toolResult('bg', { timestamp: OPEN_AT, toolUseResult: { isAsync: true, agentId: 'agent-bg' } }),
+  toolUse('wf1', 'Workflow', { script: 'export const meta = {}' }, OPEN_AT),
+  toolResult('wf1', { timestamp: OPEN_AT, toolUseResult: { status: 'async_launched', taskId: 'wtask1' } }),
+  toolUse('wf2', 'Workflow', {}, OPEN_AT),
+  toolResult('wf2', { timestamp: OPEN_AT, toolUseResult: { status: 'async_launched', taskId: 'wtask2' } }),
+];
+
+test('openTasks counts agents and workflows from launch until their result, notice or stop', async () => {
+  const running = await parse(openLaunch);
+  assert.deepEqual(openKinds(running), ['agent', 'agent', 'workflow', 'workflow']);
+  assert.equal(running.openTasks[0].startTime.toISOString(), OPEN_AT);
+
+  const finished = await parse([
+    ...openLaunch,
+    toolResult('fg', { timestamp: OPEN_AT }),
+    taskNotice('agent-bg'),
+    taskNotice('wtask1', 'wf1'),
+    toolUse('stop', 'TaskStop', { task_id: 'wtask2' }, OPEN_AT),
+    toolResult('stop', { timestamp: OPEN_AT }),
+  ]);
+  assert.deepEqual(openKinds(finished), []);
+});
+
+test('openTasks keeps a task whose stop failed, and never counts a launch that failed', async () => {
+  const r = await parse([
+    ...openLaunch.slice(3),
+    toolUse('stop', 'TaskStop', { task_id: 'wtask1' }, OPEN_AT),
+    toolResult('stop', { timestamp: OPEN_AT, isError: true }),
+    toolUse('bad', 'Workflow', {}, OPEN_AT),
+    toolResult('bad', { timestamp: OPEN_AT, isError: true }),
+    toolUse('stop-other', 'TaskStop', { task_id: 'a-bash-shell' }, OPEN_AT),
+    toolResult('stop-other', { timestamp: OPEN_AT }),
+    taskNotice('unknown-task'),
+    { type: 'queue-operation', operation: 'enqueue', timestamp: OPEN_AT, content: '<tool-use-id>wf2</tool-use-id>' },
+  ]);
+  assert.deepEqual(openKinds(r), ['workflow', 'workflow'], 'a notice needs a task id, and a known one or the launch tool-use id');
+});
+
+test('openTasks keeps a long-running agent after the activity list has dropped it', async () => {
+  const entries = [
+    toolUse('first', 'Agent', { run_in_background: true }, OPEN_AT),
+    toolResult('first', { timestamp: OPEN_AT, toolUseResult: { isAsync: true, agentId: 'a0' } }),
+  ];
+  for (let i = 0; i < 12; i++) entries.push(toolUse(`fg${i}`, 'Agent', {}, OPEN_AT), toolResult(`fg${i}`, { timestamp: OPEN_AT }));
+  const r = await parse(entries);
+  assert.equal(r.agents.some((agent) => agent.id === 'first'), false);
+  assert.deepEqual(openKinds(r), ['agent']);
+});
+
+test('openTasks survive a resumed read, and close from the appended notice', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'hud-open-tasks-'));
+  try {
+    const file = path.join(dir, 'transcript.jsonl');
+    const jsonl = (entries) => entries.map((entry) => JSON.stringify(entry) + '\n').join('');
+    await writeFile(file, jsonl(openLaunch.slice(3)));
+    assert.deepEqual(openKinds(await parseTranscript(file, dir)), ['workflow', 'workflow']);
+    await appendFile(file, jsonl([taskNotice('wtask2'), toolUse('stop', 'TaskStop', { task_id: 'wtask1' }, OPEN_AT)]));
+    assert.deepEqual(openKinds(await parseTranscript(file, dir)), ['workflow'], 'a notice without a tool-use id resolves by task id; the stop has no result yet');
+    await appendFile(file, jsonl([toolResult('stop', { timestamp: OPEN_AT })]));
+    assert.deepEqual(openKinds(await parseTranscript(file, dir)), []);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

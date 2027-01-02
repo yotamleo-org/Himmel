@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"regexp"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"unicode"
@@ -112,11 +113,34 @@ func (l Locale) HasSpace(s string) bool {
 
 type ERE struct {
 	src  string
+	any  []string
 	once [2]sync.Once
 	re   [2]*regexp.Regexp
 }
 
 func NewERE(src string) *ERE { return &ERE{src: src} }
+
+// Needs names strings of which every match holds at least one. A text without
+// them is answered before the expression is compiled, which takes far longer
+// than asking it. A test proves each claim.
+func (e *ERE) Needs(any ...string) *ERE {
+	e.any = any
+	claims = append(claims, e)
+	return e
+}
+
+var claims []*ERE
+
+// Claims lists every expression with Needs, for the test that proves them.
+func Claims() []*ERE { return claims }
+
+func (e *ERE) Needed() []string { return e.any }
+
+func (e *ERE) Translated(wide bool) (string, error) { return translate(e.src, wide) }
+
+func (e *ERE) may(s string) bool {
+	return len(e.any) == 0 || slices.ContainsFunc(e.any, func(w string) bool { return strings.Contains(s, w) })
+}
 
 func (e *ERE) String() string { return e.src }
 
@@ -139,11 +163,11 @@ func (e *ERE) compiled(l Locale) *regexp.Regexp {
 func Readable(l Locale, s string) bool { return !l.UTF8 || utf8.ValidString(s) }
 
 func (e *ERE) Match(l Locale, s string) bool {
-	return Readable(l, s) && e.compiled(l).MatchString(s)
+	return Readable(l, s) && e.may(s) && e.compiled(l).MatchString(s)
 }
 
 func (e *ERE) Find(l Locale, s string) []string {
-	if !Readable(l, s) {
+	if !Readable(l, s) || !e.may(s) {
 		return nil
 	}
 	return e.compiled(l).FindStringSubmatch(s)

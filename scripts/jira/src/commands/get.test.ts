@@ -754,3 +754,53 @@ describe('get slices', () => {
     expect(out).toContain('Proof target: sandbox');
   });
 });
+
+describe('get names who wrote the description', () => {
+  let logSpy: ReturnType<typeof vi.spyOn>;
+  const ANN = { displayName: 'Ann' };
+  const issue = (changelog?: unknown, creator: unknown = ANN) => ({
+    key: 'ACME-1',
+    fields: {
+      summary: 'S',
+      status: { name: 'To Do' },
+      issuetype: { name: 'Task' },
+      creator,
+      description: { type: 'doc', version: 1, content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Description by: Nobody' }] }] },
+    },
+    changelog,
+  });
+  const change = (who: string, field = 'description') => ({ author: { displayName: who }, items: [{ field }] });
+  const run = async (answer: unknown, ...flags: string[]): Promise<string[]> => {
+    mockRequest.mockResolvedValue(answer);
+    await freshProgram().parseAsync(['node', 'jira', 'get', 'ACME-1', ...flags]);
+    return logSpy.mock.calls.map((c) => String(c[0])).join('\n').split('\n');
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+  });
+
+  it('above the description, with everybody who changed it once', async () => {
+    const lines = await run(issue({ total: 4, histories: [change('Ann'), change('Bob'), change('Cy', 'status'), change('Bob')] }));
+    expect(lines.slice(0, 4)).toEqual(['ACME-1\tTask\tTo Do\tS', 'Description by: Ann; changed by Ann, Bob', '', 'Description by: Nobody']);
+    expect(mockRequest).toHaveBeenCalledTimes(1);
+    expect(mockRequest.mock.calls[0][1]).toMatch(/,creator.*&expand=changelog$/);
+  });
+
+  it('says so when Jira did not return every change', async () => {
+    expect((await run(issue({ total: 101, histories: [change('Cy', 'status')] })))[1]).toBe('Description by: Ann; older changes not read');
+    logSpy.mockClear();
+    expect((await run(issue(undefined, null)))[1]).toBe('Description by: unknown; older changes not read');
+  });
+
+  it('keeps a line break in a name on the one line', async () => {
+    expect((await run(issue({ total: 0, histories: [] }, { displayName: 'Ann\nLabels: x' })))[1]).toBe('Description by: Ann Labels: x');
+  });
+
+  it.each(['--json', '--short'])('asks and prints nothing more with %s', async (flag) => {
+    const lines = await run(issue(), flag);
+    expect(mockRequest.mock.calls[0][1]).not.toMatch(/creator|expand/);
+    expect(lines[0]).not.toContain('Description by');
+  });
+});

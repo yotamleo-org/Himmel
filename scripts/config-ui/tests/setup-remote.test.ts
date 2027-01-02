@@ -31,7 +31,7 @@ const part = (n: number, name: string, state: string, detail: string, command: s
 const THREE = {
   parts: [
     part(1, "Main bot", "not set", "not set up yet", "bash scripts/remote-setup/remote-setup.sh bot"),
-    part(3, "Sudo bot", "off", "do part 1 first", null, "docs/internals/afk-sudo.md"),
+    part(3, "Sudo bot", "off", "do part 1 first", null),
   ],
   ok: false,
 };
@@ -148,8 +148,8 @@ test("the tile is a read: GET works under --read-only, and a POST to it is refus
   expect(anon.status).toBeGreaterThanOrEqual(400);
 });
 
-test("the Configure page lists Remote setup as the fifth tile", () => {
-  expect(TILES).toEqual(["secrets", "review", "tracker", "scope", "remote"]);
+test("the Configure page lists Remote setup as the last tile", () => {
+  expect(TILES).toEqual(["project", "secrets", "review", "tracker", "scope", "remote"]);
   const html: string = renderConfigure(null, { tile: null, setup: null, state: {}, msgs: {}, verify: null, remote: null });
   expect(html).toMatch(/data-tile="remote"/);
   expect(html).toContain("Remote setup");

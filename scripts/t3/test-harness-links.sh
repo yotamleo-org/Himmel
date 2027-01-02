@@ -71,7 +71,7 @@ run_hl() {
 run_upd() {
     UPD_OUT=""
     UPD_RC=0
-    UPD_OUT="$(PATH="$CLEANBIN" USERPROFILE='' HERMES_HOME="$T/no-hermes" bash "$UPD" "$@" 2>&1)" || UPD_RC=$?
+    UPD_OUT="$(PATH="$CLEANBIN" HERMES_HOME="$T/no-hermes" bash "$UPD" "$@" 2>&1)" || UPD_RC=$?
 }
 
 run_c123() {

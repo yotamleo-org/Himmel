@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # coderabbit-signal.sh — the ONE reader for "what did CodeRabbit say about this SHA?"
 
+if type -P jq >/dev/null 2>&1; then jq() { HOME=/dev/null command jq "$@"; }; fi
 _crs_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 _crs_gh() {
     if [ -n "${GH_CMD:-}" ]; then "$GH_CMD" "$@"; return $?; fi
@@ -115,7 +116,7 @@ cr_signal_rate_limit() {
     case "$pr" in *[!0-9]*) return 1 ;; esac
 
     desc=$(cr_signal_description "$owner" "$name" "$sha") || return 1
-    if printf '%s' "$desc" | grep -qiE 'rate.?limit'; then
+    if grep -qiE 'rate.?limit' < <(printf '%s' "$desc"); then
         printf 'rate_limited\n'; return 0
     fi
 

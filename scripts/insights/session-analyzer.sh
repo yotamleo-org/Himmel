@@ -13,13 +13,7 @@ _ST_LIB="$LIB_DIR/session-transcript.sh"
 
 command -v jq >/dev/null 2>&1 || { printf 'session-analyzer: jq not found (required)\n' >&2; exit 1; }
 
-if [ -n "${HOME:-}" ]; then
-    _HOME="$HOME"
-elif [ -n "${USERPROFILE:-}" ] && command -v cygpath >/dev/null 2>&1; then
-    _HOME="$(cygpath -u "$USERPROFILE" 2>/dev/null || printf '%s' "$USERPROFILE")"
-else
-    _HOME="${USERPROFILE:-/tmp}"
-fi
+_HOME=~
 
 PROJECTS_DIR="$_HOME/.claude/projects"
 OUT_PATH=""
@@ -162,7 +156,6 @@ awk -F'\t' '
         next
     }
     /^TOOL:Bash/        { bash++; next }
-    /^TOOL:PowerShell/  { bash++; next }
     /^TOOL:Edit/        { edit++; next }
     /^TOOL:Write/       { write++; next }
     /^TOOL:Read/        { read++; next }
@@ -302,7 +295,7 @@ GENERATED_AT="$(date -u '+%Y-%m-%dT%H:%M:%SZ' 2>/dev/null)"
     printf '## Tool Usage Aggregate\n\n'
     printf '| Tool              | Occurrences |\n'
     printf '|-------------------|-------------|\n'
-    printf '| Bash/PowerShell   | %d |\n' "$TOOL_BASH"
+    printf '| Bash              | %d |\n' "$TOOL_BASH"
     printf '| Edit              | %d |\n' "$TOOL_EDIT"
     printf '| Write             | %d |\n' "$TOOL_WRITE"
     printf '| Read              | %d |\n' "$TOOL_READ"

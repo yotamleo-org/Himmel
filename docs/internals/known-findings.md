@@ -8,7 +8,7 @@ three places it feeds. The JSON is the source of truth; this page is the map.
 
 ## The artifact
 
-`scripts/cr/known-findings.json` — one entry per recurring class:
+`scripts/handover/known-findings.json` — one entry per recurring class:
 
 | field | meaning |
 |---|---|
@@ -29,7 +29,7 @@ three places it feeds. The JSON is the source of truth; this page is the map.
 1. **`/pr-check` step 2.8** — every open hit is closed before step 3. Commands,
    hit states and the ledger record:
    [`20-step2-lanes.md`](../../scripts/cr/pr-check-ref/20-step2-lanes.md) and
-   the `scripts/cr/known-findings.sh` header.
+   the `scripts/handover/known-findings.sh` header.
 2. **Critic prompts** — `scripts/cr/critic-first-pass.sh` adds the
    `known-findings.sh --prompt` block to diff-mode prompts.
 3. **`/cr-learnings-refresh`** — `known-findings.sh --refresh [--learnings <csv>]`
@@ -55,7 +55,7 @@ three places it feeds. The JSON is the source of truth; this page is the map.
    Nothing is deleted or written beyond the summary counts.
 
 The `--list`, `--json` and `--ladder` outputs, including the promotion queue, are
-described in the `scripts/cr/known-findings.sh` header.
+described in the `scripts/handover/known-findings.sh` header.
 
 `scripts/cr/class-recurrence.sh` is the restructure trigger (operator-run; the
 weekly cadence wiring is a separate slice). It reads the ledger over a rolling 14 days and acts on a class when one (directory cut to 3
@@ -118,7 +118,7 @@ values the gates depend on are written out:
 - `knowledge_base.opt_out: false`: `true` deletes the stored learnings.
 - `learnings.scope: local` keeps an archived repo's learnings out, and
   `approval_delay: 3` leaves three days to prune a new one. A lasting rule belongs in
-  `path_instructions` or `scripts/cr/known-findings.json`, not only in a learning.
+  `path_instructions` or `scripts/handover/known-findings.json`, not only in a learning.
 - `base_branches: ".*"` has no effect while `auto_review` is off. It stays a
   catch-all because the default covers only the default branch, and a stacked pull
   request then gets a green check without a review.
@@ -207,7 +207,7 @@ It is lean-invoke, not a hook, and changes nothing but that file. Tests:
   half of them legitimate). What still re-raises: stale docs prose (21),
   GNU-vs-BSD portability (20), test-coverage gaps (16), fail-open/closed on
   hooks (10), markdownlint MD040/MD051 (~8), bare `mktemp -d` in new tests (6),
-  shell/PowerShell twin drift (5). Those became the `fix` / `checklist` detectors; the
+  twin drift between two shells (5). Those became the `fix` / `checklist` detectors; the
   high-usage learnings became `rebuttal` prompt classes.
 - Our ledger (12,522 rows, 3,667 unique findings): 62 % agreed / 21 % disproved /
   14 % deferred of the adjudicated; 38 % of unique findings carry no verdict,
@@ -245,8 +245,8 @@ It is lean-invoke, not a hook, and changes nothing but that file. Tests:
   boolean-ish-field form ships instead, at 5 repo-wide hits. A detector that fires
   on every PR buries the checklist it is meant to sharpen.
 - **Declined, with the reason recorded so the next refresh does not re-litigate:**
-  the `<gate> | tail` return-code loss is already structurally enforced by the
-  registered PreToolUse hook `block-tail-pipe-on-gates.sh`, so it is
+  the `<gate> | tail` return-code loss was covered by a
+  hook at that time (since removed), so it was
   coverage, not a class; the ledger's `--set reason=` vs `--reason` trap is a
   CLI-workflow shape, not something a critic raises on a diff; `command -v` as a
   runnability probe had no App or ledger evidence in the window.

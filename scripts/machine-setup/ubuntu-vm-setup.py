@@ -37,7 +37,7 @@ HOST = "127.0.0.1"
 PORT = 2222
 USER = os.environ.get("ubuntu_vm_user") or sys.exit("ubuntu_vm_user not in .env")
 PASS = os.environ.get("ubuntu_vm_pass") or sys.exit("ubuntu_vm_pass not in .env")
-PUBKEY_PATH = os.path.expanduser("~/.ssh/id_ed25519.pub").replace("\\", "/")
+PUBKEY_PATH = os.path.expanduser("~/.ssh/id_ed25519.pub")
 
 
 def connect(use_key=False):
@@ -115,7 +115,7 @@ def main():
     run(client, "sed -i 's/#WaylandEnable=false/WaylandEnable=false/' /etc/gdm3/custom.conf", sudo=True)
 
     print("[5/8] Enabling GDM3 auto-login...")
-    run(client, f"sed -i 's/#  AutomaticLoginEnable = true/AutomaticLoginEnable = true/' /etc/gdm3/custom.conf", sudo=True)
+    run(client, "sed -i 's/#  AutomaticLoginEnable = true/AutomaticLoginEnable = true/' /etc/gdm3/custom.conf", sudo=True)
     run(client, f"sed -i 's/#  AutomaticLogin = user1/AutomaticLogin = {USER}/' /etc/gdm3/custom.conf", sudo=True)
 
     print("[6/8] Creating /usr/local/bin/vboxclient-all...")

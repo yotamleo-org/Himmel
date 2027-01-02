@@ -488,6 +488,34 @@ case "$(uname -s)" in
         else
             fail "T14: a clean lsof answer was not treated as free"
         fi
+        if [ "$WORKTREE_INUSE_UNSURE" = 1 ]; then
+            pass "T14: an lsof that lists not even this shell is marked as no answer"
+        else
+            fail "T14: an empty lsof answer passed as a proof that nobody is inside"
+        fi
+        t14_part="$TMPDIR_ROOT/t14-lsof-part"
+        printf '#!%s\necho p%s\necho "lsof: WARNING: cannot open a directory" >&2\nexit 1\n' "$BASH" "$$" > "$t14_part"
+        chmod +x "$t14_part"
+        WORKTREE_INUSE_LSOF="$t14_part" worktree_in_use "$t14_dir" 2>/dev/null
+        if [ "$?" -eq 1 ] && [ "$WORKTREE_INUSE_UNSURE" = 1 ]; then
+            pass "T14: an lsof that lists this shell but could not look everywhere is marked as no answer"
+        else
+            fail "T14: a partial lsof answer passed as a proof that nobody is inside"
+        fi
+        printf '#!%s\necho p%s\necho p%s\nexit 1\n' "$BASH" "$$" "$PPID" > "$t14_part"
+        WORKTREE_INUSE_LSOF="$t14_part" worktree_in_use "$t14_dir" 2>/dev/null
+        if [ "$?" -eq 1 ] && [ "$WORKTREE_INUSE_UNSURE" = 1 ]; then
+            pass "T14: a parent process inside the folder is not counted as nobody"
+        else
+            fail "T14: a parent process inside the folder went unnoticed"
+        fi
+        WORKTREE_INUSE_LSOF_TIMEOUT=60 worktree_in_use "$t14_dir" 2>/dev/null
+        t14_rc=$?
+        if [ "$t14_rc" -eq 1 ] && [ -z "$WORKTREE_INUSE_UNSURE" ]; then
+            pass "T14: the real lsof says for certain that a free folder is free"
+        else
+            fail "T14: the real lsof was not sure about a free folder (rc $t14_rc, unsure '$WORKTREE_INUSE_UNSURE')"
+        fi
         ;;
     *)
         echo "  SKIP: T14 — the lsof pre-check is Darwin-only"
@@ -606,6 +634,20 @@ if [ "$ko_out" = "rc=0 reason=" ]; then
     pass "KO: a caller that passes 1 still gets a scratch file as ignorable"
 else
     fail "KO: a caller that passes 1 does not get a scratch file as ignorable: $ko_out"
+fi
+
+if [ "$(uname -s)" = Linux ]; then
+    fo_dir="$TMPDIR_ROOT/open-files"
+    mkdir -p "$fo_dir/used[1]" "$fo_dir/free" "$fo_dir/no-proc"
+    fo_answer() { WORKTREE_INUSE_PROC="$1" worktree_file_open "$2" && echo open || echo free; }
+    exec 7> "$fo_dir/used[1]/log"
+    fo_out="$(fo_answer /proc "$fo_dir/used[1]") $(fo_answer /proc "$fo_dir/free") $(fo_answer "$fo_dir/no-proc" "$fo_dir/free")"
+    exec 7>&-
+    if [ "$fo_out" = "open free open" ]; then
+        pass "open files: a folder counts as free only when the look at the running programs worked"
+    else
+        fail "open files: used, free and no look gave: $fo_out"
+    fi
 fi
 
 cleanup_without_home() {

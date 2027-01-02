@@ -42,7 +42,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$SCRIPT_DIR/../../lib/timeout-bin.sh"
 GH_CMD="${CI_CADENCE_GH:-$SCRIPT_DIR/../../lib/gh-read.sh}"
 STATE_FILE="${CI_CADENCE_STATE:-${TICK_STATE_DIR:-${HOME:-/tmp}/.himmel/state}/ci-cadence.cache}"
-WORKFLOWS="main-full.yml:24 fork-drift.yml:24 pages.yml:24 ci-image.yml:168 snyk-weekly.yml:168 config-ui-e2e.yml:24 controlplane.yml:24 core.yml:24 docs-check.yml:24 install-daily.yml:24 jira-live.yml:24 knockout-gate.yml:24 model-nightly.yml:24 proofs-nightly.yml:24 test-record.yml:24 timing-daily.yml:24"
+WORKFLOWS="main-full.yml:24 fork-drift.yml:24 pages.yml:24 ci-image.yml:168 snyk-weekly.yml:168 config-ui-e2e.yml:24 controlplane.yml:24 core.yml:24 docs-check.yml:24 install-daily.yml:24 jira-live.yml:24 knockout-gate.yml:24 model-nightly.yml:24 phase-program.yml:24 proofs-nightly.yml:24 test-record.yml:24 timing-daily.yml:24"
 _CI_CADENCE_TMP=""
 
 now() { local n="${CI_CADENCE_NOW:-}"; case "$n" in ''|*[!0-9]*) date +%s ;; *) printf '%s\n' "$n" ;; esac; }

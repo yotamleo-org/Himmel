@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { startServer } from "../server";
 import { scanAgentSetup } from "../agent-setup-scan";
+import * as models from "../../lib/supported-models.cjs";
 import { usePolicyHome } from "./policy-home";
 // @ts-ignore plain browser ES module, no types
 import { renderAgentSetup } from "../public/agent-setup.js";
@@ -157,7 +158,7 @@ test("the catalog preserves model labels and distinguishes absent, empty and fil
   put(join(lanes, "plugin-profiles.json"), JSON.stringify({ profiles: { auditor: {}, relay: { denyTools: ["Agent"] }, "bad name": {} } }));
   put(join(lanes, "lanes.json"), JSON.stringify({ lanes: [{
     id: "opus", class: "claude-tier",
-    models: [{ id: "vendor/Model One", model_class: "deep", chains: ["helper"], efforts: ["medium"] }],
+    models: [{ id: "vendor/Model One", model_class: "deep", chains: ["helper"], efforts: ["medium"] }, { id: models.shortNames().opus }],
   }] }));
   const setup = scanAgentSetup({ HOME: "", HIMMEL_REPO: dir }, Date.now());
   const { routes, profiles } = setup.catalog!;

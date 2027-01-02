@@ -4,9 +4,9 @@
 // one-shot fallback that moves into the keyring. The password is made at run time and must never reach a response, the audit
 // line, the keyring item or a file.
 import { test, expect, afterEach } from "bun:test";
-import { randomBytes, scryptSync } from "node:crypto";
+import { randomBytes, randomUUID, scryptSync } from "node:crypto";
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { startServer } from "../server";
@@ -142,6 +142,55 @@ test("the first login set from the setup page keeps that window open", async () 
   const b = boot({ password: null });
   writeLogin(b.loginFile, USER, secret(), { createOnly: true, env: b.env });
   expect((await b.feed({ "x-himmel-token": b.startValue })).status).toBe(200);
+});
+
+/** Opens the live view of a made-up run, does `between`, and gives what arrives from then on until a later line or the end. */
+async function liveView(b: ReturnType<typeof boot>, headers: Record<string, string>, between: () => unknown) {
+  const run = randomUUID(), file = join(b.home, ".claude", "projects", "-made-up", `${run}.jsonl`);
+  const say = (content: string) => appendFileSync(file, JSON.stringify({ type: "user", promptId: content, uuid: content, sessionId: run, timestamp: new Date().toISOString(), message: { role: "user", content } }) + "\n");
+  mkdirSync(dirname(file), { recursive: true });
+  say("first-line");
+  const r = await fetch(`${b.base}/api/agui/${run}`, { headers });
+  expect(r.status).toBe(200);
+  const reader = r.body!.getReader(), dec = new TextDecoder();
+  const until = async (word: string) => {
+    for (let text = ""; ;) {
+      const { done, value } = await reader.read();
+      if (done) return { ended: true, arrived: text.includes(word) };
+      text += dec.decode(value, { stream: true });
+      if (text.includes(word)) return { ended: false, arrived: true };
+    }
+  };
+  expect(await until("first-line")).toEqual({ ended: false, arrived: true });
+  await between();
+  say("later-line");
+  const got = await until("later-line");
+  await reader.cancel();
+  return got;
+}
+
+test("14318: a new password ends a live view that is open, and without one it goes on", async () => {
+  const b = boot({ noIdle: true });
+  for (const headers of [{ cookie: cookieOf(await b.login(USER, b.password)) }, { "x-himmel-token": b.startValue }]) expect(await liveView(b, headers, () => {})).toEqual({ ended: false, arrived: true });
+  const cookie = cookieOf(await b.login(USER, b.password));
+  expect(await liveView(b, { cookie }, () => writeLogin(b.loginFile, USER, secret(), { env: b.env }))).toEqual({ ended: true, arrived: false });
+});
+
+test("14318: a live view opened with the old sign-in while the new password is being saved ends too", async () => {
+  const b = boot({ noIdle: true }), cookie = cookieOf(await b.login(USER, b.password)), hold = `${b.k.store}.hold`;
+  writeFileSync(hold, "");
+  const code = `import { writeLogin } from ${JSON.stringify(join(import.meta.dir, "../login"))}; writeLogin(process.env.LOGIN_FILE, ${JSON.stringify(USER)}, process.env.NEW_PASSWORD);`;
+  const child = Bun.spawn([process.execPath, "-e", code], { env: { ...b.env, LOGIN_FILE: b.loginFile, NEW_PASSWORD: secret() } });
+  try {
+    await until(() => existsSync(`${b.k.store}.held`) || child.exitCode !== null, 20_000);
+    expect(existsSync(`${b.k.store}.held`)).toBe(true);
+    expect(await liveView(b, { cookie }, async () => { rmSync(hold); expect(await child.exited).toBe(0); })).toEqual({ ended: true, arrived: false });
+  } finally { rmSync(hold, { force: true }); child.kill(); }
+});
+
+test("14318: setting the very first login keeps an open live view", async () => {
+  const b = boot({ password: null, noIdle: true });
+  expect(await liveView(b, { "x-himmel-token": b.startValue }, () => writeLogin(b.loginFile, USER, secret(), { createOnly: true, env: b.env }))).toEqual({ ended: false, arrived: true });
 });
 
 test("a token file that goes away or appears ends no window, and brings none back after a new password", async () => {
@@ -654,9 +703,10 @@ const recorder = (spy: Spy) => ({
 });
 
 const DATA_STUBS: Record<string, unknown> = {
+  shareKey: () => {},
   reviewGateDraft: () => [], verdict: () => ({ cls: "off", word: "No data" }), parseView: () => ({ mode: "project", project: null, tab: "broken", row: null }),
   projectVerdict: () => ({ word: "All clear" }), chiefLiveFor: () => undefined, toolHealthLoader: () => ({}), driftSince: () => null, pinsFromSearch: () => [],
-  togglePin: () => ({ pins: [], msg: "" }), apiRolesDraft: () => null, fleetDot: () => ({ cls: "off", title: "" }),
+  togglePin: () => ({ pins: [], msg: "" }), newUi: () => ({ project: null, section: null, draft: {} }), changesOf: () => ({}), undoOf: () => ({}), saveSettings: async () => ({}), apiRolesDraft: () => null, fleetDot: () => ({ cls: "off", title: "" }),
   healthDot: () => ({ cls: "off", title: "" }), navLinks: () => [], parseLanding: () => null, landingPage: (p: string) => p, barControls: () => ({ set() {}, read() {}, stop() {} }),
 };
 
@@ -872,18 +922,18 @@ test("a token-less tab with no session says to log in, and never names the termi
   const s = boot({ noIdle: true });
   const less = browser(s.base);
   await onPage(less, "#/config", async (p) => {
-    expect(p.fire("click", linkEvent("/agui/#t="))).toBe(true);
+    expect(p.fire("click", linkEvent("/agui/"))).toBe(true);
     await less.quiet();
     expect(p.status()).toContain("log in");
     expect(p.status()).not.toContain("himmelctl ui");
-    expect(p.fire("auxclick", linkEvent("/agui/#t="))).toBe(true);
+    expect(p.fire("auxclick", linkEvent("/agui/"))).toBe(true);
     expect(p.fire("click", linkEvent("/other"))).toBe(false);
     expect(less.spy.went).toEqual([]);
   });
   const withToken = browser(s.base);
   await onPage(withToken, `#t=${TOKEN}&page=config`, async (p) => {
-    expect(p.fire("click", linkEvent(`/agui/#t=${TOKEN}`))).toBe(false);
-    expect(p.fire("auxclick", linkEvent(`/agui/#t=${TOKEN}`))).toBe(false);
+    expect(p.fire("click", linkEvent("/agui/"))).toBe(false);
+    expect(p.fire("auxclick", linkEvent("/agui/"))).toBe(false);
   });
 });
 
@@ -893,7 +943,7 @@ test("the launch token is kept for the tab: a reload with no fragment still foll
   await onPage(b, `#t=${TOKEN}&page=config`, async () => {});
   expect([...b.spy.tabStorage.values()]).toEqual([TOKEN]);
   await onPage(b, "#/config", async (p) => {
-    expect(p.fire("click", linkEvent(`/agui/#t=${TOKEN}`))).toBe(false);
+    expect(p.fire("click", linkEvent("/agui/"))).toBe(false);
     expect(b.spy.urls.filter((u) => u.includes("/api/fleet-token")).length).toBe(1);
     expect([...b.spy.tabStorage.values()]).toEqual([TOKEN]);
   });
@@ -918,7 +968,7 @@ test("a tab with no token and a valid session asks the server for one on load, k
     expect(b.spy.urls.filter((u) => u.includes("/api/fleet-token")).length).toBe(1);
     const [value] = b.spy.tabStorage.values();
     expect(value).toEqual(tabValue);
-    expect(p.fire("click", linkEvent(`/agui/#t=${value}`))).toBe(false);
+    expect(p.fire("click", linkEvent("/agui/"))).toBe(false);
     expect(b.spy.urls.join("\n")).not.toContain(value);
   });
 });
@@ -928,9 +978,9 @@ test("a token-less tab whose session began after it loaded gets a token on the F
   const b = browser(s.base);
   await onPage(b, "#/config", async (p) => {
     await logIn(b, "", USER, s.password);
-    expect(p.fire("click", linkEvent("/agui/#t="))).toBe(true);
+    expect(p.fire("click", linkEvent("/agui/"))).toBe(true);
     await b.quiet();
-    expect(b.spy.went).toEqual([expect.stringMatching(/^\/agui\/#t=[0-9a-f]{64}$/)]);
+    expect(b.spy.went).toEqual(["/agui/"]);
   });
 });
 
@@ -978,21 +1028,21 @@ test("Log out drops the tab's kept token: a reload then holds none, and the Flee
     expect([...b.spy.tabStorage.values()]).toEqual([]);
   });
   await onPage(b, "#/config", async (p) => {
-    expect(p.fire("click", linkEvent(`/agui/#t=${TOKEN}`))).toBe(true);
+    expect(p.fire("click", linkEvent("/agui/"))).toBe(true);
     await b.quiet();
     expect(p.status()).toContain("log in");
     expect(b.spy.went).toEqual([]);
   });
 });
 
-test("a Fleet link that names a run keeps it when the tab's token is put in the fragment", async () => {
+test("a Fleet link that names a run keeps it, and the address gets no token", async () => {
   const s = boot({ noIdle: true });
   const b = browser(s.base);
   await onPage(b, "#/config", async (p) => {
     await logIn(b, "", USER, s.password);
-    expect(p.fire("click", linkEvent("/agui/#t=&run=r-1"))).toBe(true);
+    expect(p.fire("click", linkEvent("/agui/#run=r-1"))).toBe(true);
     await b.quiet();
-    expect(b.spy.went).toEqual([expect.stringMatching(/^\/agui\/#t=[0-9a-f]{64}&run=r-1$/)]);
+    expect(b.spy.went).toEqual(["/agui/#run=r-1"]);
   });
 });
 

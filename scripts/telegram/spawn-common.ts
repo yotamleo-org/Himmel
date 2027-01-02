@@ -68,15 +68,11 @@ export function composeBashShapeWarning(outbox: string): string {
 }
 
 export function composeOutboxWriteHint(outbox: string): string {
-  const posix = outbox.replace(/\\/g, "/");
-  return `OUTBOX WRITE: the Write/Edit tool is OFTEN DENIED for ${outbox} (a Claude Code safety boundary on dot-directory paths outside your worktree — no permission rule can override it). If Write/Edit there is denied, use this literal Bash command instead (a forward-slash path, exactly as shown): node -e "require('fs').appendFileSync('${posix}', JSON.stringify({text:'<note>'})+'\\n')"`;
+  return `OUTBOX WRITE: the Write/Edit tool is OFTEN DENIED for ${outbox} (a Claude Code safety boundary on dot-directory paths outside your worktree — no permission rule can override it). If Write/Edit there is denied, use this literal Bash command instead (a forward-slash path, exactly as shown): node -e "require('fs').appendFileSync('${outbox}', JSON.stringify({text:'<note>'})+'\\n')"`;
 }
 
 export function toPermissionPath(p: string): string {
-  const posix = p.replace(/\\/g, "/");
-  const m = posix.match(/^([A-Za-z]):\/(.*)$/);
-  if (m) return `//${m[1].toLowerCase()}/${m[2]}`;
-  return posix.startsWith("/") && !posix.startsWith("//") ? `/${posix}` : posix;
+  return p.startsWith("/") && !p.startsWith("//") ? `/${p}` : p;
 }
 
 export const WORKER_BASH_ALLOW: readonly string[] = [

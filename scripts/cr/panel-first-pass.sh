@@ -344,17 +344,17 @@ known_findings_preflight() {
         pf_rc=0
         pf_who=()
         [ -z "$PR" ] || pf_who=(--branch "$BRANCH" --head "$HEAD_SHA")
-        pf_out=$(CR_LEDGER="$pf_ledger" bash "$HIMMEL_ROOT/scripts/cr/known-findings.sh" --diff "$diff_range" --area ${pf_who[@]+"${pf_who[@]}"} 2>&1) || pf_rc=$?
+        pf_out=$(CR_LEDGER="$pf_ledger" bash "$HIMMEL_ROOT/scripts/handover/known-findings.sh" --diff "$diff_range" --area ${pf_who[@]+"${pf_who[@]}"} 2>&1) || pf_rc=$?
         printf '%s\n' "$pf_out" >&2
         if [ "$pf_rc" -eq 3 ]; then
             echo "panel-first-pass ABORT - the step 2.8 known-findings preflight has open hits on $BRANCH, so no round was started. Close each hit (fixed in a follow-up commit, waived with a reason, or checked), then record the pass and re-run /pr-check:" >&2
-            echo "  bash \"$HIMMEL_ROOT/scripts/cr/known-findings.sh\" --diff --area" >&2
+            echo "  bash \"$HIMMEL_ROOT/scripts/handover/known-findings.sh\" --diff --area" >&2
             echo "  bash \"$HIMMEL_ROOT/scripts/cr/ledger-append.sh\" preflight --head $HEAD_SHA --duration-secs <s> --hit <class>=fixed|checked|waived:<reason>" >&2
             exit 3
         fi
         if [ "$pf_rc" -ne 0 ] || ! CR_LEDGER="$pf_ledger" bash "$HIMMEL_ROOT/scripts/cr/ledger-append.sh" preflight --branch "$BRANCH" --head "$HEAD_SHA" --duration-secs "$((SECONDS - pf_t0))" >&2; then
             echo "panel-first-pass ABORT - could not run or record the step 2.8 known-findings preflight on $BRANCH (known-findings rc=$pf_rc). No round was started. Run it by hand, then re-run /pr-check:" >&2
-            echo "  bash \"$HIMMEL_ROOT/scripts/cr/known-findings.sh\" --diff --area" >&2
+            echo "  bash \"$HIMMEL_ROOT/scripts/handover/known-findings.sh\" --diff --area" >&2
             echo "  bash \"$HIMMEL_ROOT/scripts/cr/ledger-append.sh\" preflight --head $HEAD_SHA --duration-secs <s>" >&2
             exit 9
         fi

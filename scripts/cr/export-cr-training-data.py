@@ -641,7 +641,7 @@ def assign_chronological_clusters(records, train_frac=0.70, val_frac=0.15):
         clusters[uf.find(idx)].append(idx)
 
     ordered_clusters = []
-    for root_idx, member_indices in clusters.items():
+    for member_indices in clusters.values():
         min_ts = min((records[i].get("ts") or "") for i in member_indices)
         rat_count = sum(1 for i in member_indices if records[i]["rationale_backed"])
         gid = hashlib.sha256(
@@ -879,7 +879,10 @@ def default_paths(repo=None):
         raise ExportError("cannot find a git repository for the default paths; pass --repo") from exc
     ledger = os.environ.get("CR_LEDGER") or os.path.join(common, "cr-critic-scores.jsonl")
     seeds = os.path.join(top, "scripts", "eval", "review-panel", "key", "seeds.json")
-    kf = os.path.join(top, "scripts", "cr", "known-findings.json")
+    kf = os.path.join(top, "scripts", "handover", "known-findings.json")
+    older = os.path.join(top, "scripts", "cr", "known-findings.json")
+    if os.path.isfile(older) and not os.path.isfile(kf):
+        kf = older
     return top, ledger, seeds, kf
 
 

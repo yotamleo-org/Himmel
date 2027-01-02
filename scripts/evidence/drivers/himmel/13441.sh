@@ -49,7 +49,7 @@ run() {
     local label=$1 want=$2 resolved=$3 name=$4 rc=0
     printf '{"tool_name":"Bash","tool_input":{"command":"gh pr merge 42 --squash -R %s --match-head-commit abc123"},"cwd":"%s"}' "$name" "$w/project" |
         (cd "$w/project" && HOME="$w/home" HIMMEL_POLICY_FOLLOWS_HOME=1 PATH="$w/bin:$PATH" RESOLVED="$resolved" \
-            CRITICS_BASE_JSON="$repo/scripts/cr/critics.json" CRITICS_LOCAL_JSON="$w/no-overlay.json" \
+            CRITICS_BASE_JSON="$repo/scripts/handover/critics.json" CRITICS_LOCAL_JSON="$w/no-overlay.json" \
             bash "$w/harness/scripts/hooks/block-unresolved-cr-merge.sh") >"$w/out" 2>&1 || rc=$?
     echo "$label: exit $rc"
     [ "$rc" = "$want" ] || bad="$bad $label"

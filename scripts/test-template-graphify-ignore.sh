@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Smoke test for the luna template's graphify-out ignore and RETASK-nonce gitleaks allowlist.
-# Platform guard: Git Bash on Windows / any POSIX bash 3.2+.
+# Platform guard: POSIX bash 3.2+.
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"

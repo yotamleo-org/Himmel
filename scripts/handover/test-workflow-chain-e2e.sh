@@ -156,7 +156,7 @@ printf 'class: option-parsing\n\nThe scratch diff touches a trust path and no ju
 printf 'The scratch PR touches only a fixture; every check named in the brief holds at this head.\n' > "$EVD/go.md"
 wv() {
     env -u HIMMEL_CONSOLE_LEG -u HIMMEL_CONSOLE_JUDGE -u HIMMEL_CONSOLE_RELAY -u HIMMEL_CONSOLE_JUDGE_NOVERDICT \
-        PATH="$CHAIN_GH:$PATH" HIMMEL_VERDICT_MODEL="${4:-claude-opus-5-5}" HIMMEL_VERDICT_EFFORT=high \
+        PATH="$CHAIN_GH:$PATH" HIMMEL_VERDICT_MODEL="${4:-claude-opus-5-6}" HIMMEL_VERDICT_EFFORT=high \
         CLAUDE_CODE_SESSION_ID=chain-e2e HIMMEL_CEILINGS_LEDGER="$SC/no-ceilings.tsv" \
         bash "$CK/../write-verdict.sh" "$1" "$2" "$SHA" --pr 77 --evidence-file "$3"
 }
@@ -232,7 +232,7 @@ contains "target: the refusal says why" "$T_RC_OUT" "--target is given once"
 find "$HANDOVER_DIR/u" -type d -name chain-nogo -exec rm -rf {} +
 
 echo "-- a first judge below the strong class [${SECONDS}s]"
-rc_run V_SON wv chain-sonnet GO "$EVD/go.md" claude-sonnet-5-5
+rc_run V_SON wv chain-sonnet GO "$EVD/go.md" claude-sonnet-5-6
 check "b: the first judge wrote a signed verdict" "$V_SON_RC" "0"
 READY_STUB_TRUST_FILE="$TRUST_PATH" rc_run S_GO go --trust-reviewed chain-sonnet 77 "$SHA"
 check "b: go.sh refuses a first judge below the strong class (exit 10)" "$S_GO_RC" "10"

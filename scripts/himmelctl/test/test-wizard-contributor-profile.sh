@@ -77,7 +77,7 @@ if [ "\$1" = "remote" ] && [ "\$2" = "get-url" ] && [ "\$3" = "origin" ]; then
   exit 0
 fi
 if [ "\$1" = "rev-parse" ] && [ "\$2" = "--show-toplevel" ]; then
-  printf '%s\n' '$(winpath "$_top")'
+  printf '%s\n' '$_top'
   exit 0
 fi
 exit 0
@@ -131,12 +131,12 @@ run_contributor() {
   local _p
   _p=$(build_path "$_stub" bash jq python3 npm -- node bun codex hermes shellcheck gitleaks pre-commit gh claude)
   make_git_stub "$_stub" "$_fixture"
-  PATH="$_p" HOME="$_home" USERPROFILE="$(winpath "$_home")" LOCALAPPDATA="$(winpath "$_home/local")" \
-    HERMES_HOME="$(winpath "$_home/local/hermes")" HERMES_PY="$(winpath "$_home/local/hermes/python")" \
-    HIMMELCTL_INTERACTIVE=0 HIMMELCTL_REPO_ROOT="$(winpath "$_fixture")" \
-    HIMMELCTL_CACHE_DIR="$(winpath "$_home/cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$_home/cache")-luna-config.json" \
-    HIMMELCTL_BIN_DIR="$(winpath "$_home/.local/bin")" \
-    "$node_bin" "$wizard" install --from-profile "$(winpath "$_profile")" "$@" </dev/null 2>&1
+  PATH="$_p" HOME="$_home" \
+    HERMES_HOME="$_home/local/hermes" HERMES_PY="$_home/local/hermes/python" \
+    HIMMELCTL_INTERACTIVE=0 HIMMELCTL_REPO_ROOT="$_fixture" \
+    HIMMELCTL_CACHE_DIR="$_home/cache" HIMMEL_LUNA_CONFIG_PATH="$_home/cache-luna-config.json" \
+    HIMMELCTL_BIN_DIR="$_home/.local/bin" \
+    "$node_bin" "$wizard" install --from-profile "$_profile" "$@" </dev/null 2>&1
 }
 
 contributor_report() { printf '%s' "$1" | sed -n '/contributor dev profile/,$p'; }
@@ -150,7 +150,7 @@ pA="$work/a-profile.json"; profile_file "$pA"
 sentinelA="$work/A-SETUP-RAN"
 cat > "$fA/scripts/setup.sh" <<STUB
 #!/usr/bin/env bash
-printf 'ran\n' > '$(winpath "$sentinelA")'
+printf 'ran\n' > '$sentinelA'
 exit 0
 STUB
 chmod +x "$fA/scripts/setup.sh"
@@ -254,7 +254,7 @@ for hook in pre-commit commit-msg pre-push; do
   chmod +x "\$root/.git/hooks/\$hook"
 done
 printf 'built\n' > "\$root/scripts/jira/dist/index.js"
-printf 'ran\n' > '$(winpath "$sentinelB")'
+printf 'ran\n' > '$sentinelB'
 STUB
 chmod +x "$fB/scripts/setup.sh"
 set +e
@@ -293,7 +293,7 @@ pD=$(build_path "$sA" bash jq python3 npm -- node bun codex hermes shellcheck gi
 (async () => {
   const c = require(process.argv[1]);
   const root = process.argv[2];
-  const env = Object.assign({}, process.env, { HOME: process.argv[3], LOCALAPPDATA: process.argv[3] + "/local", HERMES_HOME: process.argv[3] + "/local/hermes", HERMES_PY: process.argv[3] + "/local/hermes/python", PATH: process.argv[4] });
+  const env = Object.assign({}, process.env, { HOME: process.argv[3], HERMES_HOME: process.argv[3] + "/local/hermes", HERMES_PY: process.argv[3] + "/local/hermes/python", PATH: process.argv[4] });
   const render = async (platform) => c.reportLines(await c.buildReport({ repoRoot: root, env, platform }), { dryRun: true, derived: "setup" }).join("\n");
   const posix = await render("linux");
   for (const re of [/winget/, /%LOCALAPPDATA%/, /powercfg/]) {
@@ -304,7 +304,7 @@ pD=$(build_path "$sA" bash jq python3 npm -- node bun codex hermes shellcheck gi
   }
   if (/CHECKLIST ONLY|powercfg/.test(posix)) throw new Error("contributor profile must not execute or dump machine hardening\n" + posix);
 })().catch((e) => { console.error(e && e.message ? e.message : e); process.exit(1); });
-' "$(winpath "$contributor_lib")" "$(winpath "$fA")" "$(winpath "$hA")" "$pD" \
+' "$contributor_lib" "$fA" "$hA" "$pD" \
   || fail "caseD: contributor guidance is not platform-correct"
 echo "ok: caseD contributor lane guidance is platform-correct; hardening stays a pointer"
 
@@ -350,7 +350,7 @@ pG="$work/g-profile.json"; profile_file "$pG"
 stampG="$work/G-ADOPT-RAN"
 cat > "$fG/scripts/adopt.sh" <<STUB
 #!/usr/bin/env bash
-printf 'ran\n' > '$(winpath "$stampG")'
+printf 'ran\n' > '$stampG'
 exit 0
 STUB
 chmod +x "$fG/scripts/adopt.sh"
@@ -372,11 +372,11 @@ cacheH="$work/h-cache"; mkdir -p "$cacheH"
 pH=$(build_path "$sH" bash jq python3 npm -- node bun codex hermes shellcheck gitleaks pre-commit gh claude)
 make_git_stub "$sH" "$fH"
 set +e
-outH=$(PATH="$pH" HOME="$hH" USERPROFILE="$(winpath "$hH")" LOCALAPPDATA="$(winpath "$hH/local")" \
-  HERMES_HOME="$(winpath "$hH/local/hermes")" HERMES_PY="$(winpath "$hH/local/hermes/python")" \
-  HIMMELCTL_INTERACTIVE=1 HIMMELCTL_REPO_ROOT="$(winpath "$fH")" \
-  HIMMELCTL_CACHE_DIR="$(winpath "$cacheH")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cacheH")-luna-config.json" \
-  HIMMELCTL_BIN_DIR="$(winpath "$hH/.local/bin")" \
+outH=$(PATH="$pH" HOME="$hH" \
+  HERMES_HOME="$hH/local/hermes" HERMES_PY="$hH/local/hermes/python" \
+  HIMMELCTL_INTERACTIVE=1 HIMMELCTL_REPO_ROOT="$fH" \
+  HIMMELCTL_CACHE_DIR="$cacheH" HIMMEL_LUNA_CONFIG_PATH="$cacheH-luna-config.json" \
+  HIMMELCTL_BIN_DIR="$hH/.local/bin" \
   "$node_bin" "$wizard" install --contribute <<'STDIN' 2>&1
 starter
 project

@@ -68,10 +68,10 @@ chmod +x "$scriptRoot"/scripts/*.sh "$scriptRoot"/scripts/*/*.sh
 
 run_report() {
   local repo="${REPO:-$fixtureRepo}"
-  ( cd "$target" && HOME="$homeDir" USERPROFILE="$(winpath "$homeDir")" \
-      HIMMELCTL_CACHE_DIR="$(winpath "$cacheDir")" HIMMELCTL_REPO_ROOT="$(winpath "$repo")" \
-      HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cacheDir")-luna-config.json" \
-      HIMMEL_REPORT_DOCTOR="$(winpath "$stubDoctor")" HIMMEL_REPORT_CADENCE_ROOT="$(winpath "$scriptRoot")" \
+  ( cd "$target" && HOME="$homeDir" \
+      HIMMELCTL_CACHE_DIR="$cacheDir" HIMMELCTL_REPO_ROOT="$repo" \
+      HIMMEL_LUNA_CONFIG_PATH="$cacheDir-luna-config.json" \
+      HIMMEL_REPORT_DOCTOR="$stubDoctor" HIMMEL_REPORT_CADENCE_ROOT="$scriptRoot" \
       "$node_bin" "$wizard" report "$@" )
 }
 
@@ -116,7 +116,7 @@ run_report --deep > /dev/null 2>&1; rc=$?
 [ "$rc" -eq 2 ] || fail "report --deep without --json rc=$rc, want 2"
 pass "f --deep without --json refused"
 
-stageRepo="$work/stage-repo"; cp -r "$fixtureRepo" "$stageRepo"
+stageRepo="$work/stage-repo"; cp -R "$fixtureRepo" "$stageRepo"
 cat > "$stageRepo/.pre-commit-config.yaml" <<'YAML'
 default_stages: [pre-push]
 repos:
@@ -136,7 +136,7 @@ REPO="$stageRepo" run_report --json --deep > "$work/stage.json" 2>/dev/null || f
 [ "$(sinst precommit:gamma-hook)" = present ] || fail "gamma-hook not present once pre-push launcher exists"
 pass "g hook without stages follows default_stages"
 
-foreignRepo="$work/foreign-repo"; cp -r "$fixtureRepo" "$foreignRepo"
+foreignRepo="$work/foreign-repo"; cp -R "$fixtureRepo" "$foreignRepo"
 printf '#!/usr/bin/env bash\necho some other tool\n' > "$foreignRepo/.git/hooks/pre-commit"
 REPO="$foreignRepo" run_report --json --deep > "$work/foreign.json" 2> "$work/foreign.err" || { cat "$work/foreign.err" >&2; fail "foreign report failed"; }
 for id in precommit:alpha-hook git-hook:pre-commit; do
@@ -146,8 +146,8 @@ done
 for bad in "status --deep" "status --guard" "status --no-network"; do
   rc=0
   # shellcheck disable=SC2086
-  HOME="$homeDir" USERPROFILE="$(winpath "$homeDir")" HIMMELCTL_CACHE_DIR="$(winpath "$cacheDir")" \
-    HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cacheDir")-luna-config.json" \
+  HOME="$homeDir" HIMMELCTL_CACHE_DIR="$cacheDir" \
+    HIMMEL_LUNA_CONFIG_PATH="$cacheDir-luna-config.json" \
     "$node_bin" "$wizard" $bad >"$work/bad.out" 2>&1 || rc=$?
   { [ "$rc" -eq 2 ] && grep -q -- "${bad#status } is not valid with 'status'" "$work/bad.out"; } \
     || fail "$bad: expected a usage error, got rc=$rc"

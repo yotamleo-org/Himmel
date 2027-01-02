@@ -1706,7 +1706,18 @@ ar() {
     ARRC=$?
     ARLAST=$(tail -n 1 "$tmp/ar.err")
 }
-AR=(--session S1 --ticket ACME-8067 --blocked-by prompt)
+AR=(--session S1 --ticket ACME-8067 --blocked-by prompt --why "- restarts the demo service")
+new_root arwhy; cfg "$ALL" true
+for w in none empty blank; do
+    case $w in none) W=() ;; empty) W=(--why '') ;; blank) W=(--why '  ') ;; esac
+    FAKE_ACTION=none ar 3 --no-wait "${AR[@]:0:6}" ${W[@]+"${W[@]}"} -- true
+    assert_eq "a request with the reason $w is refused" 2 "$ARRC"
+    assert_contains "a request with the reason $w names what is missing" "say why with --why" "$ARLAST"
+    assert_eq "a request with the reason $w sends no card" "" "$(tg notice sendMessage text)"
+done
+FAKE_ACTION=none ar 4 --no-wait "${AR[@]:0:6}" --why "$(printf '%300s' '')restarts the demo service" -- true
+assert_eq "the same request with a reason is filed" 75 "$ARRC"
+assert_contains "the card carries the reason" "restarts the demo service" "$(tg notice sendMessage text)"
 new_root arun; cfg "$ALL" true
 ar 3 "${AR[@]}" -- sh -c 'exit 3'
 assert_eq "RED 6: afk-run exits with the command's status" 3 "$ARRC"
@@ -2020,6 +2031,19 @@ while IFS="$TAB" read -r fin fwant; do
     assert_eq "redact.sh gives the expected output: $fin" "$fwant" "$hook"
     assert_eq "afk_sudo.py is byte-identical to redact.sh: $fin" "$hook" "$port"
 done < "$REPO_ROOT/scripts/lib/redact-flag-fixtures.tsv"
+begin=$(printf -- '-----BEGIN %s KEY-----' PRIVATE) end=$(printf -- '-----END %s KEY-----' PRIVATE)
+for f in 'SECRET_KEY="value ' "SECRET_KEY='value " 'run --token "value ' 'secret: ' \
+    "SECRET_KEY=\"$end\" " "x $end " "$begin one $end " "$begin"$'\n'"body0 $end "; do
+    f="$f$(printf -- '-----BEGIN %s KEY-----\nbody1 words\nbody2\n-----END %s KEY-----\nafter' PRIVATE PRIVATE)"
+    hook=$(bash -c '. "$1" && redact "$2"' _ "$tmp/redact.sh" "$f")
+    port=$(printf '%s' "$f" | python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import afk_sudo as s; sys.stdout.write(s.redact(sys.stdin.read()))' "$LIB" 2>&1)
+    case "$hook" in *body*|*value*) fail "a key block that starts inside a named secret stays hidden" "$hook" ;; *after) pass "a key block that starts inside a named secret stays hidden" ;; *) fail "the line after the key block is kept" "$hook" ;; esac
+    assert_eq "afk_sudo.py hides the same key block as redact.sh" "$hook" "$port"
+done
+keywords=$(python3 -I -c 'print("token" * 14000)')
+assert_eq "a long line of key words is read within ten seconds" "$keywords" "$(printf '%s' "$keywords" | timeout 10 python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import afk_sudo as s; sys.stdout.write(s.redact(sys.stdin.read()))' "$LIB" 2>&1)"
+
+assert_eq "a long line of key block openings is read within ten seconds" "[REDACTED-PEM]" "$(python3 -I -c 'print(("-----BEGIN PRIVATE" + " KEY-----") * 30000, end="")' | timeout 10 python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import afk_sudo as s; sys.stdout.write(s.redact(sys.stdin.read()))' "$LIB" 2>&1)"
 
 echo "== one approval lets one exact command skip the classifier once =="
 cfg_grant() { cfg "$ALL" false ", \"grant\": {\"enabled\": $1, \"ttl_s\": 900}"; }
@@ -2912,6 +2936,30 @@ assert_eq "RED 9507: a config with a UTF-8 byte-order mark is refused as the hel
 # shellcheck disable=SC2123,SC2030,SC2031,SC1090
 assert_contains "RED 9507: the notice-bot.env step names SUDO_EDITOR when no editor exists" "SUDO_EDITOR=nano sudoedit /etc/himmel/afk-sudo/notice-bot.env" \
     "$( ( PATH="$STUBS/linux"; export AFK_OS_RELEASE="$tmp/os-arch"; unset SUDO_EDITOR VISUAL EDITOR; source "$INSTALL" && notice_env_steps ) 2>&1 )"
+
+echo "== install.sh's last line says what the installed config says =="
+DONE="$tmp/done-etc"; mkdir -p "$DONE"
+printf '{"enabled": true}\n' > "$DONE/on.json"
+printf '{"enabled": false}\n' > "$DONE/off.json"
+assert_eq "RED: an enabled config is reported as enabled, with no enable command" "installed for op; already enabled" "$(inst done_line op "$DONE/on.json" 2>&1)"
+for cfg in "$DONE/off.json" "$CFG_TPL"; do
+    out=$(inst done_line op "$cfg" 2>&1)
+    assert_contains "a disabled config is reported as disabled (${cfg##*/})" "installed for op; still disabled. Enable: " "$out"
+    assert_contains "and the enable command names it (${cfg##*/})" "sudoedit $cfg" "$out"
+done
+# shellcheck disable=SC2016 # the install.sh text is matched literally
+assert_eq "the install ends with that line" 'done_line "$user" "$CONFIG"' "$(tail -n 1 "$INSTALL")"
+WHOLE="$tmp/whole"; mkdir -p "$WHOLE/scripts/lib" "$WHOLE/root/etc/sudoers.d" "$WHOLE/bin"
+cp -R "$LIB" "$WHOLE/scripts/lib/afk-sudo"; cp -R "$REPO_ROOT/scripts/station-ops" "$WHOLE/scripts/station-ops"
+sed -e "s#/etc/himmel#$WHOLE/root&#g; s#/etc/sudoers\.d/himmel#$WHOLE/root&#g; s#/usr/local/libexec/himmel#$WHOLE/root&#g; s#/var/log/himmel#$WHOLE/root&#g; s#/var/lib/himmel#$WHOLE/root&#g" "$INSTALL" > "$WHOLE/scripts/lib/afk-sudo/install.sh"
+printf '#!/bin/sh\necho 0\n' > "$WHOLE/bin/id"
+for c in chown visudo; do printf '#!/bin/sh\nexit 0\n' > "$WHOLE/bin/$c"; done
+cp "$tmp/installstub/install" "$STUBS/linux/uname" "$WHOLE/bin/"; chmod 0755 "$WHOLE/bin"/*
+# shellcheck disable=SC2030,SC2031 # PATH is set for this one call only
+whole() { PATH="$WHOLE/bin:$PATH" bash "$WHOLE/scripts/lib/afk-sudo/install.sh" --user op 2>&1 | tail -n 1; }
+assert_contains "RED: a whole first install ends with still disabled" "installed for op; still disabled. Enable: " "$(whole)"
+printf '{"enabled": true}\n' > "$WHOLE/root/etc/himmel/afk-sudo.json"
+assert_eq "RED: a whole install over an enabled config ends with already enabled" "installed for op; already enabled" "$(whole)"
 
 echo "== install.sh names each installed file older than this checkout =="
 OPSRC="$REPO_ROOT/scripts/station-ops"

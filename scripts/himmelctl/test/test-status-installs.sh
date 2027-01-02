@@ -22,7 +22,6 @@ work=$(canon_path_native "$work_raw") || fail "cannot canonicalise $work_raw"
 
 export HOME="$work/home"
 mkdir -p "$HOME/.claude" || fail "cannot create $HOME"
-export USERPROFILE="$HOME"
 export CLAUDE_CONFIG_DIR="$HOME/.claude"
 export HIMMELCTL_CACHE_DIR="$work/cache"
 export HIMMEL_LUNA_CONFIG_PATH="$work/cache/luna-config.json"

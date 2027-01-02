@@ -72,7 +72,7 @@ mk_anchor() {
   : > "$A/scripts/handover/chief-kit/go.sh"
   git init -q "$A"; git -C "$A" remote add origin https://github.com/acme/repo.git
   for f in interaction-call himmel-tmp handover-path timeout-bin flock; do cp "$SRC/scripts/lib/$f.sh" "$A/scripts/lib/"; done
-  cp -r "$SRC/scripts/lib/flock-fallback" "$A/scripts/lib/"
+  cp -R "$SRC/scripts/lib/flock-fallback" "$A/scripts/lib/"
   export HIMMEL_INTERACTION_ANCHOR="$A"; PRN=7; HEADV=""
   : > "$STUB_CALLS"; : > "$STUB_EV"
   set_gate "${1:-enforce}" 'return 0'
@@ -188,15 +188,29 @@ interaction_target_state other/repo 0 ""; check "IC5 row order: other repo beats
 git -C "$A" remote set-url origin file:///nowhere
 interaction_target_state other/repo 0 ""; check "IC5 row order: unreadable origin on another repo is still unknown" "$IC_TARGET" unknown
 git -C "$A" remote set-url origin https://github.com/acme/repo.git
-rm -f "$A/scripts/handover/chief-kit/go.sh"
+rm -f "$A/scripts/handover/chief-kit/go.sh"; : > "$A/scripts/handover/chief-kit/other.sh"
+interaction_target_state acme/repo 7 main; check "IC5 a harness anchor that lost one program is still one" "$IC_TARGET" yes
+rm -r "$A/scripts/handover/chief-kit"
 interaction_target_state acme/repo 7 main; check "IC5 non-harness anchor" "$IC_TARGET" no
 interaction_target_state acme/repo 0 ""; check "IC5 non-harness any pr" "$IC_TARGET" no
 interaction_target_state a/b/c 7 main; check "IC5 non-harness bad nwo" "$IC_TARGET" unknown
 : > "$STUB_CALLS"; cl
 check "IC5 non-harness call skips" "$IC_RESULT" skip
 check "IC5 non-harness no helper call" "$(nlines "$STUB_CALLS")" 0
-: > "$A/scripts/handover/chief-kit/go.sh"
+mkdir "$A/scripts/handover/chief-kit"
 interaction_target_state a/b/c 7 main; check "IC5 harness bad nwo" "$IC_TARGET" unknown
+own=$(_ic_url_nwo "$(git -C "$SRC" config --get remote.origin.url)") || own=acme/repo
+HIMMEL_INTERACTION_ANCHOR="$SRC" interaction_target_state "$own" 0 ""; check "IC5 this checkout is a harness anchor" "$IC_TARGET" unknown
+for f in handover/pr-merge.sh handover/chief-kit/ready-check.sh cr/dependabot-go.sh lib/interaction-call.sh; do
+  signs=$(grep -oE '[[] (! )?-[a-z] "[^"]*/scripts/handover/[^"]*" []]' "$SRC/scripts/$f" | sed 's|.*/scripts/|scripts/|; s|".*||' | sort -u)
+  check "IC5 $f knows the harness by the folder this checkout has" "$signs $([ -d "$SRC/${signs:-none}" ] && echo here)" "scripts/handover/chief-kit here"
+done
+for p in handover/merge-on-green.sh hooks/block-unresolved-cr-merge.sh; do
+  read -r -a signs < <(sed -n '/^holds_chief_kit() {$/,/^}$/s/^ *for f in \(.*\); do$/\1/p' "$SRC/scripts/$p")
+  here=0
+  for f in "${signs[@]}"; do [ ! -f "$SRC/scripts/handover/chief-kit/$f" ] || here=$((here + 1)); done
+  check "IC5 $p knows the harness by any of four programs this checkout has" "${#signs[@]} $here" "4 4"
+done
 
 echo "== IC6 gate library unavailable =="
 for ph in enforce shadow; do
@@ -313,7 +327,7 @@ fi
 mk_anchor enforce; set_gate enforce "rm -f \"\$HIMMEL_TMP_ROOT/cap\"; mkfifo \"\$HIMMEL_TMP_ROOT/cap\"; $(aud "$AUD_OK")"; cl call 3
 check "IC9 hanging capture read reason" "$IC_REASON" blocked-retry:gate-abnormal:capture-read
 check "IC9 hanging capture read evidence" "$(gl 19)" missing
-le "IC9 hanging capture read returns promptly" "$EL" 8
+le "IC9 hanging capture read within 3 + 15" "$EL" 18
 check "IC9 hanging capture read leaves no dir" "$(percall_gone && echo yes)" yes
 mk_anchor enforce; set_gate enforce 'exit 3'; cl call 3
 check "IC9 exit 3 stays gate-unavailable" "$IC_REASON" gate-unavailable; check "IC9 exit 3 rc" "$RC" 30
@@ -599,6 +613,18 @@ rm -f "$SHIM/timeout"
 check "IC8h reason" "$IC_REASON" blocked-retry:timeout-tool-missing
 le "IC8h preflight ended at its cap" "$EL" 8
 check "IC8h hanging --version gone" "$(gone_proc 'sleep 31.7' && echo yes)" yes
+printf '#!/bin/sh\nsleep 0.8\nexec "%s" "$@"\n' "$(command -v mktemp)" > "$SHIM/mktemp"; chmod +x "$SHIM/mktemp"
+cl8 2
+rm -f "$SHIM/mktemp"
+check "IC8l a slow start of the per-call folder is no reason to refuse" "$IC_RESULT" pass
+le "IC8l within 2 + 15" "$EL" 17
+printf '#!/bin/sh\nif rm "%s" 2>/dev/null; then sleep 0.8; fi\nexec "%s" "$@"\n' "$TOP/wc.slow" "$(command -v wc)" > "$SHIM/wc"; chmod +x "$SHIM/wc"
+: > "$TOP/wc.slow"; cl8 2
+check "IC8m a slow read of the capture is no reason to refuse" "$IC_RESULT" pass
+set_gate enforce 'sleep 30'; : > "$TOP/wc.slow"; cl8 2
+rm -f "$SHIM/wc"
+check "IC8m a slow read after a timeout: reason and f19" "$IC_REASON $(gl 19)" "blocked-retry:gate-timeout none"
+set_gate enforce "$PASS_BODY"
 printf '#!/bin/sh\nif [ "${1:-}" = +%%s ]; then c=$(cat "%s" 2>/dev/null || echo 0); c=$((c + 1)); echo $c > "%s"; r=$("%s" +%%s); if [ "$c" -ge 4 ]; then echo $((r + 14)); else echo $r; fi; exit 0; fi\nexec "%s" "$@"\n' "$TOP/date.cnt" "$TOP/date.cnt" "$(command -v date)" "$(command -v date)" > "$SHIM/date"; chmod +x "$SHIM/date"
 : > "$STUB_CALLS"; rm -f "$TOP/date.cnt"
 cl8 2

@@ -48,9 +48,7 @@ export function registryLedgerPath(id: string, env: Record<string, string | unde
   if (!row) throw new Error(`ledger '${id}' has no row in ${registryFile}`);
   const override = row.override_env ? env[row.override_env] : undefined;
   if (override && override.trim()) return override;
-  const home = (id === "tool-call-census" || id === "eval-runs")
-    ? (env.USERPROFILE ?? env.HOME ?? homedir())
-    : (env.HOME ?? env.USERPROFILE ?? homedir());
+  const home = env.HOME ?? homedir();
   if (row.default_path.startsWith("~/")) return join(home, row.default_path.slice(2));
   if (row.default_path.startsWith("<repo>/")) return join(repoRoot, row.default_path.slice("<repo>/".length));
   return row.default_path;
@@ -645,7 +643,7 @@ type FetchHealthStatus = typeof FETCH_HEALTH_STATUSES[number];
 function defaultFetchHealthStatePath(env: Record<string, string | undefined>): string {
   const override = env.HIMMEL_FETCH_HEALTH_STATE;
   if (override && override.trim()) return override;
-  return join(env.USERPROFILE ?? env.HOME ?? homedir(), ".himmel", "fetch-health.json");
+  return join(env.HOME ?? homedir(), ".himmel", "fetch-health.json");
 }
 
 function fetchHealthMetrics(path: string): { lines: string[]; comments: string[] } {

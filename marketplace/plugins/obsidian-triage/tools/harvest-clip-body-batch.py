@@ -21,7 +21,7 @@ Idempotent. Re-running skips already-harvested clips.
 Usage:
     python harvest-clip-body-batch.py <vault-path> [--dry-run] [--limit N] [--fetch-budget N]
         The default run. A thin-body article/web clip is fetched through the free
-        rungs (local headless, then Jina) with no flag or key and written as a
+        rung (local headless) with no flag or key and written as a
         `## Harvested content` section; --fetch-budget (HARVEST_FETCH_BUDGET,
         default 20) caps the clips fetched per run (one unit per clip, however
         many rungs of the chain it tries), failures included. A failed or
@@ -72,6 +72,7 @@ from urllib.parse import urlparse, urlunparse, parse_qsl, urlencode, unquote, qu
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "lib"))
 import clip_queue  # noqa: E402
+import clip_settings  # noqa: E402
 from render_data import fetched_span, strip_render_data  # noqa: E402
 
 if hasattr(sys.stdout, "reconfigure"):
@@ -226,7 +227,7 @@ def canonicalize(url: str):
         new_path = ("/" + "/".join(parts)) if parts else ""
         return urlunparse(("https", "www.reddit.com", new_path.rstrip("/"), "", "", ""))
 
-    if host.endswith("medium.com"):
+    if host == "medium.com" or host.endswith(".medium.com"):
         params = [(k, v) for (k, v) in parse_qsl(query) if k != "source"]
         return urlunparse((p.scheme, host, path, "", urlencode(params), ""))
 
@@ -341,7 +342,7 @@ def junk_fetch_section(fm: dict, body: str) -> tuple[int, int] | None:
     A legacy stamp cannot tell whether lines after the first notice line came
     from the fetch, so leave those lines in the clip.
     """
-    if fm.get("harvest_skill") not in BACKEND_REGISTRY or fm.get("harvest_status") not in ("ok", "partial"):
+    if fm.get("harvest_skill") not in FETCH_STAMPS or fm.get("harvest_status") not in ("ok", "partial"):
         return None
     heading = _FETCH_HEADING_RE.search(body)
     if not heading:
@@ -675,7 +676,7 @@ def _odd_host(url: str) -> str:
 
 
 def url_gate(canonical: str, rules) -> str | None:
-    """The ONE vault-list gate for every scrape backend (jina, firecrawl, the
+    """The ONE vault-list gate for every scrape backend (firecrawl, the
     local-headless slot). Returns the reason a URL must not be sent to a
     scraper, or None. A .harvest-allow match overrides a .harvest-deny match.
     No rules loaded at all fails closed."""
@@ -710,9 +711,9 @@ def _clip_lock(path: Path, expect: str | None = None, wait: float = CLIP_LOCK_WA
             try:
                 fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
                 locked = True
-            except BlockingIOError:
+            except BlockingIOError as err:
                 if time.monotonic() >= deadline:
-                    raise TimeoutError(f"clip lock busy for {wait:.0f}s: {path.name}")
+                    raise TimeoutError(f"clip lock busy for {wait:.0f}s: {path.name}") from err
                 time.sleep(0.05)
         if expect is not None and path.read_text(encoding="utf-8") != expect:
             raise ClipChanged("the clip changed since it was read")
@@ -794,7 +795,7 @@ def youtube_scrapling(video_id: str, vault):
     py = yt_scrapling_python()
     if py is None:
         return None, "scrapling venv missing"
-    cmd = [py, str(YT_HELPER), "--video-id", video_id]
+    cmd = [py, str(YT_HELPER), f"--video-id={video_id}"]
     if vault is not None:
         cmd += ["--vault", str(vault)]
     try:
@@ -1017,93 +1018,28 @@ def parked_load():
 
 
 class BackendNotImplemented(Exception):
-    """A named backend slot with no implementation yet — the chain skips it
-    silently (never an error, never a log line)."""
+    """A backend that cannot run on this machine. The chain skips it and names
+    the reason only when no other backend read the page."""
 
 
-class JinaReaderClient:
-    """Jina Reader (https://r.jina.ai/<url>) — keyless, free scrape rung."""
+class NeedsLogin(Exception):
+    """The page is behind a login. No other backend is asked."""
 
-    name = "jina"
-    BASE = "https://r.jina.ai/"
-
-    def __init__(self, timeout=45):
-        self.timeout = timeout
-
-    @classmethod
-    def from_env(cls, env, budget):
-        return cls()
-
-    def scrape(self, url: str) -> str:
-        import urllib.request
-        req = urllib.request.Request(self.BASE + url, method="GET",
-                                     headers={"Accept": "text/plain"})
-        try:
-            with urllib.request.urlopen(req, timeout=self.timeout) as resp:
-                text = resp.read().decode("utf-8", errors="replace")
-        except Exception:
-            ledger_append("harvest-clip-body-batch", "/reader", 0, ok=False, source="jina-reader")
-            raise
-        ledger_append("harvest-clip-body-batch", "/reader", 0, source="jina-reader")
-        marker = "Markdown Content:"
-        idx = text.find(marker)
-        if re.search(r"(?m)^Warning: Target URL returned error", text[:idx] if idx >= 0 else text[:500]):
-            raise RuntimeError("jina: target URL returned an error page")
-        md = text[idx + len(marker):] if idx >= 0 else text
-        if not md.strip():
-            raise RuntimeError("jina returned empty markdown")
-        return _trim_blank_lines(md)
+    def __str__(self):
+        return "needs a login, not read"
 
 
-def load_jar_cookies(cookie_dir: Path, url: str, now=None) -> list:
-    """Live cookies from the operator's per-site jar (Netscape *.txt files,
-    the same ones the other enrichers read) whose domain
-    covers `url`'s host, as Playwright cookie dicts. Only the jar is read,
-    never a browser store. A missing dir or unreadable file is no cookies."""
-    import time
-    now = time.time() if now is None else now
-    host = (urlparse(url).hostname or "").lower()
-    out = []
-    try:
-        files = sorted(cookie_dir.glob("*.txt"))
-    except OSError:
-        return out
-    for f in files:
-        try:
-            text = f.read_text(encoding="utf-8")
-        except (OSError, UnicodeError):
-            continue
-        for line in text.splitlines():
-            http_only = line.startswith("#HttpOnly_")
-            if http_only:
-                line = line[len("#HttpOnly_"):]
-            elif not line or line.startswith("#"):
-                continue
-            fld = line.split("\t")
-            if len(fld) < 7 or not fld[5]:
-                continue
-            dom = fld[0].lower().lstrip(".")
-            try:
-                exp = int(fld[4])
-            except ValueError:
-                continue
-            if (exp and exp < now) or not dom or not (host == dom or host.endswith("." + dom)):
-                continue
-            out.append({"name": fld[5], "value": "\t".join(fld[6:]), "domain": fld[0],
-                        "path": fld[2] or "/", "secure": fld[3].upper() == "TRUE",
-                        "httpOnly": http_only, "expires": exp if exp else -1})
-    return out
-
-MEDIA_COOKIE_DOMAINS = ("instagram.com", "x.com", "twitter.com", "youtube.com",
-                        "reddit.com", "redd.it")
+_LOGIN_PATH_RE = re.compile(r"/(?:wp-)?(?:log[-_]?in|sign[-_]?in|authwall|servicelogin)(?:[/.]|$)", re.IGNORECASE)
+_SIGN_ON_PATH_RE = re.compile(r"/(?:sso|oauth2?)(?:[/.]|$)", re.IGNORECASE)
+_LOGIN_TEXT_RE = re.compile(
+    r"\b(?:log|sign) ?in to (?:continue|view|read|see|access)\b|\bplease (?:log|sign) ?in\b"
+    r"|\byou (?:must|need to|have to) (?:be (?:logged|signed) in|(?:log|sign) in)\b|\blog-?in (?:is )?required\b",
+    re.IGNORECASE)
 
 
-def drop_media_cookies(cookies: list) -> list:
-    """`cookies` minus those for a MEDIA_COOKIE_DOMAINS host (or its subdomains)."""
-    def media(c):
-        dom = c["domain"].lower().lstrip(".")
-        return any(dom == d or dom.endswith("." + d) for d in MEDIA_COOKIE_DOMAINS)
-    return [c for c in cookies if not media(c)]
+def asks_for_login(md: str) -> bool:
+    text = re.sub(r"\s+", " ", strip_render_data(md))
+    return len(re.findall(r"\w+", text)) <= BOT_CHECK_MAX_WORDS and _LOGIN_TEXT_RE.search(text) is not None
 
 
 def _block_private_requests(page, state):
@@ -1168,22 +1104,50 @@ def _block_private_requests(page, state):
     state["armed"] = True
 
 
+REDDIT_POST_RE = re.compile(r"^https://www\.reddit\.com/(?:(?:r/\w+/|user/[\w-]+/)?comments|r/\w+/s)/\w+")
+
+
+def _load_reddit_reader():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location(
+        "reddit_scrapling", Path(__file__).with_name("reddit-scrapling.py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def as_spelled(source: str, canonical: str) -> str:
+    """The same Reddit address in the clip's own spelling: lowercased, a share
+    link (/r/<sub>/s/<id>) leads to the group instead of the post."""
+    spelled = "https://www.reddit.com" + urlparse(source).path.rstrip("/")
+    return spelled if spelled.lower() == canonical.lower() else canonical
+
+
+def read_reddit_post(url: str) -> str:
+    """The post with its comments. Reddit answers the headless browser with a 403."""
+    reader = _load_reddit_reader()
+    try:
+        out = reader.read_page(reader.fetch(url))
+    except ImportError as e:
+        raise BackendNotImplemented("scrapling is not installed") from e
+    if out["status"] != "ok":
+        raise RuntimeError(out["detail"])
+    return out["markdown"]
+
+
 class LocalHeadlessClient:
     """Local headless fetch via Scrapling's stealth fetcher.
     Optional dependency, pinned in tools/requirements-scrapling.txt: when
     scrapling is not importable the slot raises BackendNotImplemented and the
-    chain falls through to jina. Per-site cookies come from the jar only
-    (load_jar_cookies). Runs locally: no egress-matrix row."""
+    chain falls through to the next backend. The browser gets no cookie, no
+    account and no profile. Runs locally: no egress-matrix row."""
 
     name = "local-headless"
     TIMEOUT_MS = 60000
 
-    def __init__(self, cookie_dir=None):
-        self.cookie_dir = Path(cookie_dir) if cookie_dir else Path(os.path.expanduser("~/.luna/cookies"))
-
     @classmethod
     def from_env(cls, env, budget):
-        return cls(cookie_dir=(env.get("HARVEST_COOKIE_DIR") or "").strip() or None)
+        return cls()
 
     @staticmethod
     def _load():
@@ -1197,21 +1161,23 @@ class LocalHeadlessClient:
         return StealthyFetcher.fetch, to_markdown
 
     def scrape(self, url: str) -> str:
+        if REDDIT_POST_RE.match(url):
+            return read_reddit_post(url)
         try:
             fetch, to_markdown = self._load()
-        except ImportError:
-            raise BackendNotImplemented("scrapling is not installed")
+        except ImportError as err:
+            raise BackendNotImplemented("scrapling is not installed") from err
         state = {"armed": False, "resolved": {}}
-        cookies = drop_media_cookies(load_jar_cookies(self.cookie_dir, url))
         try:
             page = fetch(url, headless=True, timeout=self.TIMEOUT_MS,
-                         cookies=cookies,
                          page_setup=lambda pg: _block_private_requests(pg, state),
                          additional_args={"service_workers": "block"})
         except Exception as e:
             refused = state["resolved"].get((urlparse(url).hostname or "").lower())
             if refused:
                 raise RuntimeError(f"refused, {refused}") from e
+            if "ERR_INVALID_AUTH_CREDENTIALS" in str(e):
+                raise NeedsLogin() from e
             raise
         if not state["armed"]:
             raise RuntimeError("local-headless: private-host guard did not install")
@@ -1220,9 +1186,18 @@ class LocalHeadlessClient:
         if refused:
             raise RuntimeError(f"local-headless: redirected to a private host, {refused}")
         status = getattr(page, "status", 200)
+        final = urlparse(str(getattr(page, "url", "") or url))
+
+        def sent_to(path_re):
+            return path_re.search(final.path) and not path_re.search(urlparse(url).path)
+        perhaps_sign_on = sent_to(_SIGN_ON_PATH_RE)
+        if status == 401 or sent_to(_LOGIN_PATH_RE) or (perhaps_sign_on and (final.query or status >= 400)):
+            raise NeedsLogin()
         if status >= 400:
             raise RuntimeError(f"local-headless: HTTP {status}")
         md = to_markdown(page)
+        if perhaps_sign_on and len(re.findall(r"\w+", md)) <= BOT_CHECK_MAX_WORDS:
+            raise NeedsLogin()
         if not md.strip():
             raise RuntimeError("local-headless returned empty markdown")
         return _trim_blank_lines(md)
@@ -1383,10 +1358,11 @@ class BackendSpec(NamedTuple):
 
 BACKEND_REGISTRY = {
     "local-headless": BackendSpec(LocalHeadlessClient, False, None, None),
-    "jina": BackendSpec(JinaReaderClient, False, None, "r.jina.ai"),
     "firecrawl": BackendSpec(FirecrawlClient, True, "run-budget", "api.firecrawl.dev"),
 }
 DEFAULT_SCRAPE_BACKENDS = tuple(BACKEND_REGISTRY)
+REMOVED_BACKENDS = ("jina",)
+FETCH_STAMPS = (*BACKEND_REGISTRY, *REMOVED_BACKENDS)
 
 
 def resolve_backend_names(names, label):
@@ -1489,8 +1465,8 @@ def load_backend_routes(vault: Path) -> BackendRoutes:
 
 
 class ScrapeChain:
-    """Tries each backend in order; a not-implemented backend is skipped
-    silently, a failing one falls through to the next. `remaining` is the
+    """Tries each backend in order; a backend that cannot run
+    here is skipped, a failing one falls through to the next. `remaining` is the
     per-run cap on thin-body scrapes (process_clip decrements it); firecrawl
     additionally keeps its own cap, decremented per attempt. `routes` (the
     vault's .harvest-backends) narrows the chain per URL; HARVEST_SCRAPE_DENY
@@ -1541,19 +1517,24 @@ class ScrapeChain:
                 b.remaining -= 1
             try:
                 md = b.scrape(url)
-            except BackendNotImplemented:
+            except BackendNotImplemented as e:
+                errors.append(f"{b.name}: {e}")
                 continue
             except FirecrawlUnavailable as e:
                 fc_reason = e.reason
                 continue
+            except NeedsLogin:
+                raise
             except Exception as e:
                 errors.append(f"{b.name}: {type(e).__name__}: {str(e)[:80]}")
                 continue
+            if asks_for_login(md):
+                raise NeedsLogin()
             self.last_backend = b.name
             return md
         if fc_reason:
             raise FirecrawlUnavailable(fc_reason)
-        raise RuntimeError("all scrape backends failed" + (f" ({'; '.join(errors)})" if errors else ""))
+        raise RuntimeError("the page could not be read" + (f" ({'; '.join(errors)})" if errors else ""))
 
 
 def build_scrape_chain(env, budget, paid=True):
@@ -1619,7 +1600,7 @@ def flagged_thin_article(fm: dict) -> bool:
 
 
 def reharvest_due(fm_raw: str, fm: dict, body: str) -> bool:
-    if fm.get("harvest_skill") in BACKEND_REGISTRY and _FETCH_HEADING_RE.search(body):
+    if fm.get("harvest_skill") in FETCH_STAMPS and _FETCH_HEADING_RE.search(body):
         return junk_fetch_section(fm, body) is not None
     return (not already_harvested(fm_raw) or stamped_thin(fm, body) or flagged_thin_article(fm)
             or stamped_youtube_partial(fm))
@@ -1758,6 +1739,7 @@ def bump_defer(path: Path) -> int | None:
     the daily G-5 state rotation) and set harvest_needs_attention at the
     threshold. Frontmatter-only, G-3 body identity; None when the write was
     reverted."""
+    import datetime
     text = path.read_text(encoding="utf-8")
     fm, fm_raw, body, ok = parse_frontmatter(text)
     if not ok:
@@ -1817,7 +1799,7 @@ def write_pending_report(vault: Path, clips: list) -> tuple[int, int]:
             continue
         rel = p.relative_to(vault).with_suffix("").as_posix()
         line = f"- [[{rel}]] — {pending_reason(fm)}, deferred {fm.get('harvest_defer_count') or 0}/{DEFER_ATTENTION_AFTER}"
-        if fm.get("harvest_skill") in BACKEND_REGISTRY and not reharvest_due(fm_raw, fm, body):
+        if fm.get("harvest_skill") in FETCH_STAMPS and not reharvest_due(fm_raw, fm, body):
             attention.append(line + "; stored fetch needs manual review")
         else:
             (attention if fm.get("harvest_needs_attention") == "true" else deferred).append(line)
@@ -1908,15 +1890,19 @@ def apply_second_opinion(path: Path, review_fn=None) -> tuple:
         return False, f"second opinion failed ({type(e).__name__}); flag kept"
 
 
-def _stamp_refused(path: Path, text: str, fm_raw: str, body: str, canonical: str, dry_run: bool) -> str:
-    """harvest-clips.md Phase 2: a G-1 deny sets harvest_status: refused_sensitivity
-    + harvest_url_canonical in the frontmatter. Frontmatter-only (harvested_at stays
-    unset, so editing the lists lets a later run retry); G-3 body check, reverts on
+def _stamp_skipped(path: Path, text: str, fm_raw: str, body: str, canonical: str, dry_run: bool, status: str, hits: list | None = None) -> str:
+    """Sets harvest_status: refused_sensitivity (harvest-clips.md Phase 2, a G-1
+    deny) or needs_login, + harvest_url_canonical in the frontmatter, and the
+    injection flag for `hits`, also in place of a flag that is none.
+    Frontmatter-only (harvested_at stays unset); G-3 body check, reverts on
     mismatch. Returns a message suffix."""
     if dry_run:
         return " [dry-run]"
-    pairs = [("harvest_status", "harvest_status: refused_sensitivity"),
+    pairs = [("harvest_status", f"harvest_status: {status}"),
              ("harvest_url_canonical", f'harvest_url_canonical: "{canonical}"')]
+    if hits and not re.search(r"^harvest_flag:[ \t]*injection-(?:suspect|advisory)[ \t]*$", fm_raw, re.MULTILINE):
+        pairs += [("harvest_flag", "harvest_flag: injection-suspect"),
+                  ("harvest_flag_detail", f"harvest_flag_detail: {','.join(hits)}")]
     try:
         with _clip_lock(path, text):
             _atomic_write(path, f"---\n{insert_frontmatter_pairs(fm_raw, pairs)}\n---\n{body}")
@@ -1926,7 +1912,22 @@ def _stamp_refused(path: Path, text: str, fm_raw: str, body: str, canonical: str
                 return " [status-write failed (G-3); reverted]"
     except (TimeoutError, ClipChanged):
         return " [status-write skipped: the clip changed or is locked; left untouched]"
-    return " [harvest_status: refused_sensitivity written]"
+    return f" [harvest_status: {status} written]"
+
+
+def switched_off(clips, sources) -> dict:
+    """{clip: words} for the unharvested clips that are left alone: the source is off, or the
+    note has the user's own form."""
+    off = {}
+    for clip in sorted(clips):
+        try:
+            fm, fm_raw, body, present = parse_frontmatter(clip.read_text(encoding="utf-8"))
+        except (OSError, UnicodeDecodeError):
+            continue
+        why = clip_settings.off_reason(sources, fm) if present and reharvest_due(fm_raw, fm, body) else None
+        if why:
+            off[clip] = why
+    return off
 
 
 def process_clip(path: Path, dry_run: bool, chain=None, url_rules=None, park=None) -> tuple[str, str, list]:
@@ -2002,16 +2003,19 @@ def process_clip(path: Path, dry_run: bool, chain=None, url_rules=None, park=Non
             return ("~", f"{msg}{flag_suffix}", injection_hits)
         return ("x", f"failed (G-3): thin-body frontmatter mark altered body; reverted{flag_suffix}", injection_hits)
 
-    if chain is not None and firecrawl_eligible(canonical) and (junk or is_thin_body(body) or flagged_thin_article(fm)):
+    needs_text = junk or is_thin_body(body) or flagged_thin_article(fm)
+    if needs_text and fm.get("harvest_status") == "needs_login":
+        return flagged_early("o", f"skipped (needs a login, not read): {canonical}")
+    if chain is not None and firecrawl_eligible(canonical) and needs_text:
         denied = url_gate(canonical, url_rules)
         if denied:
-            return flagged_early("o", f"skipped (sensitivity): {denied}{_stamp_refused(path, text, fm_raw, body, canonical, dry_run)}")
+            return flagged_early("o", f"skipped (sensitivity): {denied}{_stamp_skipped(path, text, fm_raw, body, canonical, dry_run, 'refused_sensitivity')}")
         if dry_run:
             return ("v", f"would fetch via the scrape chain (thin-body escalation): {canonical} [dry-run]{flag_suffix}", injection_hits)
         if chain.remaining <= 0:
             return waiting_partial("partial (thin-body): scrape budget exhausted this run; re-run to retry")
         try:
-            md = chain.scrape(canonical)
+            md = chain.scrape(as_spelled(source, canonical))
             reason = unusable_fetch_reason(md)
             if reason:
                 raise RuntimeError(reason)
@@ -2020,6 +2024,11 @@ def process_clip(path: Path, dry_run: bool, chain=None, url_rules=None, park=Non
             if park is not None:
                 park(path, e.reason)
             return waiting_partial(f"partial (thin-body): deferred: firecrawl-unavailable ({e.reason}); parked, retried first once credits return")
+        except NeedsLogin as e:
+            if getattr(chain, "charge_failures", False):
+                chain.remaining -= 1
+            note = _stamp_skipped(path, text, fm_raw, body, canonical, dry_run, "needs_login", injection_hits)
+            return ("o", f"skipped ({e}): {canonical}{note}{flag_suffix}", injection_hits)
         except Exception as e:
             if getattr(chain, "charge_failures", False):
                 chain.remaining -= 1
@@ -2388,23 +2397,19 @@ def _replace_keeping(clip: Path, expect: bytes, new_text: str, keep: Path) -> Pa
         _atomic_write(staged, new_text)
         os.chmod(staged, stat.S_IMODE(clip.stat().st_mode))
         os.replace(clip, aside)
-    except BaseException:
-        if aside is not None and clip.exists():
-            aside.unlink(missing_ok=True)
-        staged.unlink(missing_ok=True)
-        raise
-    try:
         taken = aside.read_bytes()
         os.link(staged if taken == expect else aside, clip)
-    except FileExistsError:
-        raise ClipKept(f"the note was saved while it was written; the earlier text is kept in {_put_by(aside, keep)}")
-    except BaseException:
-        try:
-            os.link(aside, clip)
-            if clip.samefile(aside):
-                aside.unlink()
-        except OSError:
-            print(f"the note is kept in {aside}", file=sys.stderr)
+    except BaseException as e:
+        moved = aside is not None and aside.stat().st_size > 0
+        if moved and isinstance(e, FileExistsError):
+            raise ClipKept(f"the note was saved while it was written; the earlier text is kept in {_put_by(aside, keep)}") from e
+        if moved:
+            try:
+                os.link(aside, clip)
+            except OSError:
+                print(f"the note is kept in {aside}", file=sys.stderr)
+        if aside is not None and clip.exists() and (not moved or clip.samefile(aside)):
+            aside.unlink()
         raise
     finally:
         staged.unlink(missing_ok=True)
@@ -2433,7 +2438,8 @@ def run_strip_render_data(folder: Path, apply: bool, limit: int = 0) -> int:
             print(f"FAIL {rel} -- failed (read): {e}", file=sys.stderr)
             failed += 1
             continue
-        _fm, _fm_raw, body, fm_present = parse_frontmatter(text.replace("\r\n", "\n"))
+        plain = text.replace("\r\n", "\n")
+        _fm, _fm_raw, body, fm_present = parse_frontmatter(plain)
         span = fetched_span(body, (_fm.get("source") or "").strip().strip('"')) if fm_present else None
         if span is None:
             continue
@@ -2442,8 +2448,9 @@ def run_strip_render_data(folder: Path, apply: bool, limit: int = 0) -> int:
         if kept == fetched:
             continue
         why = span[2]
-        if not why and "\r" in text:
-            why = "CRLF line ends"
+        crlf = "\r" not in plain and text == plain.replace("\n", "\r\n")
+        if not why and "\r" in text and not crlf:
+            why = "mixed line ends"
         if not why and not kept.strip():
             why = "nothing but rendering data, fetch it again"
         if not why and strip_render_data(kept) != kept:
@@ -2459,10 +2466,12 @@ def run_strip_render_data(folder: Path, apply: bool, limit: int = 0) -> int:
         if not apply:
             print(f"DATA {rel} -- {note} [dry-run]")
             continue
-        at = len(text) - len(body) + span[0]
-        new_text = text[:at] + kept + text[at + len(fetched):]
+        at = len(plain) - len(body) + span[0]
+        new_text = plain[:at] + kept + plain[at + len(fetched):]
+        if crlf:
+            new_text = new_text.replace("\n", "\r\n")
         try:
-            with clip_queue.tracked(clip, enqueue_only=True), _clip_lock(clip, text):
+            with clip_queue.tracked(clip, enqueue_only=True), _clip_lock(clip, plain):
                 if run_dir is None:
                     root = _clip_backup_root()
                     root.mkdir(parents=True, exist_ok=True)
@@ -2515,10 +2524,22 @@ def run_restore_render_data(run_dir: Path, vault: Path, dry_run: bool = False) -
         print(f"harvest-clip-body-batch --restore: that run repaired {manifest.get('folder')}, not {clippings}; nothing written", file=sys.stderr)
         return 2
 
-    def settled(note):
-        """"done" is absent from a note only while its file may be missing."""
-        note["done"] = True
-        _atomic_write(run_dir / "manifest.json", json.dumps(manifest, indent=1))
+    warned = False
+
+    def mark(note, done):
+        """"done" is absent from a note only while its file may be missing. A
+        folder that takes no mark does not stop the notes from going back."""
+        nonlocal warned
+        if done:
+            note["done"] = True
+        else:
+            note.pop("done", None)
+        try:
+            _atomic_write(run_dir / "manifest.json", json.dumps(manifest, indent=1))
+        except OSError as e:
+            if not warned:
+                print(f"NOTE {run_dir} cannot be written ({e}); the notes go back, the run keeps no mark of it", file=sys.stderr)
+            warned = True
 
     for note in manifest["notes"]:
         clip = clippings / note["path"]
@@ -2544,14 +2565,14 @@ def run_restore_render_data(run_dir: Path, vault: Path, dry_run: bool = False) -
                     os.link(staged, clip)
                 finally:
                     staged.unlink(missing_ok=True)
-                settled(note)
+                mark(note, True)
                 restored += 1
                 print(f"BACK {note['path']} (it was missing)")
                 continue
             current = clip.read_bytes()
             if current == original:
                 if not dry_run:
-                    settled(note)
+                    mark(note, True)
                 continue
             if _sha(current) != note["after"] or _sha(original) != note["before"]:
                 print(f"SKIP {note['path']} -- changed since that run; left untouched")
@@ -2560,17 +2581,16 @@ def run_restore_render_data(run_dir: Path, vault: Path, dry_run: bool = False) -
             if dry_run:
                 print(f"WOULD BACK {note['path']}")
                 continue
-            with clip_queue.tracked(clip, enqueue_only=True), _clip_lock(clip, current.decode("utf-8")):
-                note.pop("done", None)
-                _atomic_write(run_dir / "manifest.json", json.dumps(manifest, indent=1))
+            with clip_queue.tracked(clip, enqueue_only=True), _clip_lock(clip, current.decode("utf-8").replace("\r\n", "\n")):
+                mark(note, False)
                 held = _replace_keeping(clip, current, original.decode("utf-8"),
                                         run_dir / "replaced-by-restore" / f"{note['path']}.{time.time_ns()}")
-                settled(note)
+                mark(note, True)
                 if held.parent == clip.parent:
                     print(f"NOTE {note['path']} -- the replaced file stays beside the note as {held.name}")
         except (ClipChanged, ClipKept, TimeoutError, OSError) as e:
             if not dry_run and clip.exists():
-                settled(note)
+                mark(note, True)
             print(f"FAIL {note['path']} -- {e}", file=sys.stderr)
             left += 1
             continue
@@ -2605,6 +2625,17 @@ def evidence_clips(clippings: Path) -> tuple[list, list]:
         if evidence_retry_host(canonical):
             retry.append(p)
     return retry, partials
+
+
+def run_in_scrapling_venv(chain):
+    """Scrapling lives in its own venv, which is seldom the python that started
+    this run. Start the run again there, so that local-headless can read."""
+    import importlib.util
+    venv = Path(os.environ.get("HOME") or Path.home()) / ".himmel" / "scrapling-venv"
+    py = venv / "bin" / "python"
+    if (any(b.name == "local-headless" for b in chain.backends) and importlib.util.find_spec("scrapling") is None
+            and py.exists() and Path(sys.prefix).resolve() != venv.resolve()):
+        os.execv(py, [str(py), str(Path(__file__).resolve()), *sys.argv[1:]])
 
 
 def main():
@@ -2650,7 +2681,7 @@ def main():
                          "the number of rungs tried). "
                          f"Default HARVEST_FETCH_BUDGET, else {FETCH_DEFAULT_BUDGET}.")
     ap.add_argument("--firecrawl-thin", action="store_true",
-                    help="Escalation: after the free rungs (Jina, local headless, which every run "
+                    help="Escalation: after the free rung (local headless, which every run "
                          "already tries), also use the paid firecrawl rung for thin-body "
                          "article/web clips (needs FIRECRAWL_API_KEY). "
                          "Off by default — conserves the free-tier credits.")
@@ -2690,6 +2721,11 @@ def main():
         sys.exit(run_reflag_silent_partials(args.vault, args.dry_run, args.limit))
     if args.rescan_flags:
         sys.exit(run_rescan_flags(clips, args.vault, args.dry_run))
+    try:
+        sources = clip_settings.load_sources(args.vault)
+    except ValueError as e:
+        print(f"harvest-clip-body-batch: {e}", file=sys.stderr)
+        sys.exit(2)
     if args.extract_body_repos:
         _tools_dir = str(Path(__file__).resolve().parent)
         if _tools_dir not in sys.path:
@@ -2706,7 +2742,7 @@ def main():
         rep = extract_and_rank_clip_body_repos(
             args.vault,
             extract_clips,
-            resolve=args.resolve_redirects,
+            resolve=args.resolve_redirects and not clip_settings.repos_off(sources),
             api_budget=args.api_budget,
             limit=args.limit if args.limit > 0 else 25,
             stamp_limit=args.stamp_limit,
@@ -2728,11 +2764,12 @@ def main():
         except ValueError as e:
             print(f"harvest-clip-body-batch: {e}", file=sys.stderr)
             sys.exit(2)
+        run_in_scrapling_venv(chain)
         chain.routes = load_backend_routes(args.vault)
         if not any(b.name != "local-headless" for b in chain.backends):
             print(
                 "harvest-clip-body-batch: --firecrawl-thin has no usable scrape backend "
-                "(needs jina, or firecrawl with FIRECRAWL_API_KEY; check HARVEST_SCRAPE_DENY).", file=sys.stderr,
+                "(needs firecrawl with FIRECRAWL_API_KEY; check HARVEST_SCRAPE_BACKEND and HARVEST_SCRAPE_DENY).", file=sys.stderr,
             )
             sys.exit(2)
     else:
@@ -2744,12 +2781,15 @@ def main():
         if chain is not None and not chain.backends:
             chain = None
         if chain is not None:
+            run_in_scrapling_venv(chain)
             chain.routes = load_backend_routes(args.vault)
             url_rules = load_url_rules(args.vault)
 
     ev_retry, ev_partials = evidence_clips(clippings)
     in_scan = set(clips)
     clips = clips + [p for p in ev_retry if p not in in_scan]
+    off_clips = switched_off(clips, sources)
+    clips = [p for p in clips if p not in off_clips]
     clips = sorted(clips, key=retry_order)
     scanned = set(clips)
     report_extra = [p for p in ev_partials if p not in scanned]
@@ -2792,7 +2832,10 @@ def main():
             newly_parked.append(it)
 
     newly_parked = []
-    ok = partial = failed = skipped = 0
+    ok = partial = failed = 0
+    for clip, why in off_clips.items():
+        print(f"SKIP {clip.relative_to(args.vault).as_posix()} -- skipped (left alone): {why}")
+    skipped = len(off_clips)
     processed_count = 0
     flagged = []
     advisory = []

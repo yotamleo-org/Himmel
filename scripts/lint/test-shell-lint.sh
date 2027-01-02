@@ -943,7 +943,7 @@ PRIM_BAD="$TMP_ROOT/prim_bad.sh"
 cat > "$PRIM_BAD" <<'PRIMEOF'
 #!/usr/bin/env bash
 set -uo pipefail
-t=$(mktemp -d "${TMPDIR:-/tmp}/x.XXXXXX")
+t=$(mktemp -d --suffix=.d "$TMPDIR/x.XXXXXX")
 mkdir "$LOCKDIR" || exit 1
 flock -x 9
 mv -f "$tmpfile" "$dest"
@@ -967,7 +967,7 @@ printf 'x\n' | atomic_write "$t/out"
 here=$(canon_path "$0")
 mkdir -p "$t/locks"
 # prim-ok: the scratch dir is the fixture under test
-d=$(mktemp -d "${TMPDIR:-/tmp}/y.XXXXXX")
+d=$(mktemp -d --suffix=.d "$TMPDIR/y.XXXXXX")
 PRIMEOF
 OUT15Q="$(bash "$LINT" "$PRIM_OK" 2>&1)"
 if grepq "$OUT15Q" -F '[prim-'; then fail "15p lib calls and a prim-ok line must be clean" "$OUT15Q"; else pass "15p lib calls, mkdir -p and prim-ok are clean"; fi
@@ -990,13 +990,29 @@ printf '%s\tprim-tmpdir\t1\n%s\tprim-lock\t2\n%s\tprim-atomic\t2\n%s\tprim-canon
 OUT15T="$(bash "$LINT" --baseline "$PRIM_BASE" "$PRIM_BAD" 2>&1)"
 if grepq "$OUT15T" -F '[prim-'; then fail "15p baselined findings must be accepted" "$OUT15T"; else pass "15p baselined findings are accepted"; fi
 cat >> "$PRIM_BAD" <<'PRIMEOF'
-d2=$(mktemp -d "${TMPDIR:-/tmp}/z.XXXXXX")
+d2=$(mktemp -d --suffix=.d "$TMPDIR/z.XXXXXX")
 PRIMEOF
 OUT15U="$(bash "$LINT" --baseline "$PRIM_BASE" "$PRIM_BAD" 2>&1)"
 if grepq "$OUT15U" -F '[prim-tmpdir]'; then pass "15p one new ad-hoc tmpdir over the baseline is refused"; else fail "15p a new finding over the baseline must be refused" "$OUT15U"; fi
 # shellcheck disable=SC2016  # the forms are fixture text, not expansions
 for _f in \
-    'prim-tmpdir|t=$(mktemp -d "${TMPDIR:-/tmp}/x.XXXXXX")' \
+    'prim-tmpdir|t=$(mktemp -d --suffix=.d "$TMPDIR/x.XXXXXX")' \
+    'prim-tmpdir|t=$(mktemp -d --tmpdir x.XXXXXX)' \
+    'prim-tmpdir|t=$(mktemp -d -p "$TMPDIR" x.XXXXXX)' \
+    'prim-tmpdir|t=$(mktemp -d -u "$TMPDIR/x.XXXXXX")' \
+    'prim-tmpdir|t=$(mktemp -d "$TMPDIR/x.XXXXXX.d")' \
+    'prim-tmpdir|t=$(mktemp -d "$TMPDIR/x.XXXXXX"".d")' \
+    'prim-tmpdir|t=$(mktemp -d "$TMPDIR"/x.XXXXXX"$ext")' \
+    'prim-tmpdir|t=$(mktemp -d "$TMPDIR/x.XXXXXX" 2>/dev/null --suffix=.d)' \
+    'prim-tmpdir|t=$(mktemp -d $TMPDIR/x.XXXXXX`date +%s`)' \
+    'prim-tmpdir|t=$(mktemp -d --tmpdir="$TMPDIR"/x.XXXXXX)' \
+    'prim-tmpdir|t=$(mktemp -d -p"$TMPDIR"/x.XXXXXX)' \
+    'prim-tmpdir|t=$(mktemp -d "$TMPDIR/x.XX")' \
+    'prim-tmpdir|t=$(mktemp -d "$TMPDIR/x")' \
+    'prim-tmpdir|t=$(mktemp -d -t x)' \
+    'prim-tmpdir|t=$(mktemp -d -t "$TMPDIR/x.XXXXXX")' \
+    'prim-tmpdir|t=$(mktemp -d "$TMPDIR/x.XXXXXX" "$TMPDIR/y.XXXXXX")' \
+    'prim-tmpdir|t=$(mktemp -d "$TMPDIR/x.XXXXXX"); u=$(mktemp -d -t y)' \
     'prim-lock|mkdir "$LOCKDIR" || exit 1' \
     'prim-lock|flock -x 9' \
     'prim-atomic|mv -f "$tmpfile" "$dest"' \
@@ -1009,6 +1025,20 @@ for _f in \
     OUT15O="$(bash "$LINT" "$PRIM_ONE" 2>&1)"
     if grepq "$OUT15O" -F "[$_t] line 3:"; then pass "15p alone, '$_form' is flagged as $_t"; else fail "15p alone, '$_form' must be flagged as $_t" "$OUT15O"; fi
 done
+PRIM_PLAIN="$TMP_ROOT/prim_plain.sh"
+cat > "$PRIM_PLAIN" <<'PRIMEOF'
+#!/usr/bin/env bash
+set -uo pipefail
+t=$(mktemp -d "${TMPDIR:?}/x.XXXXXX") || exit 1
+t="$(mktemp -d "$(dirname "$dir")/.seed.XXXXXX")" || exit 1
+t=$(mktemp -d -t x.XXXXXX 2>/dev/null) || exit 1
+t=$(mktemp -dq "$TMPDIR"/x.XXXXXXXX) || exit 1
+t=`mktemp -d '/var/x.XXXXXX'`; u=$(mktemp -d "$t/y.XXXXXX") || exit 1
+mktemp -d "$TMPDIR/x.XXXXXX"
+f=$(mktemp -t x.XXXXXX 2>/dev/null) || exit 1
+PRIMEOF
+OUT15X="$(bash "$LINT" "$PRIM_PLAIN" 2>&1)"
+if grepq "$OUT15X" -F '[prim-'; then fail "15p a plain temporary folder with a name pattern is no finding" "$OUT15X"; else pass "15p a plain temporary folder with a name pattern is no finding"; fi
 PRIM_PROBE_F="$TMP_ROOT/prim_probe.sh"
 cat > "$PRIM_PROBE_F" <<'PRIMEOF'
 #!/usr/bin/env bash
@@ -1322,18 +1352,18 @@ OUT19G="$(bash "$LINT" "$CONT19G" 2>&1)"
 assert_contains     "19g [quote-break] fires across a line continuation" "[quote-break]" "$OUT19G"
 assert_not_contains "19g [parse] stays silent (the file parses)"        "[parse]"       "$OUT19G"
 
-PS19H="$TMP_ROOT/example.ps1"
+TXT19H="$TMP_ROOT/example.txt"
 # shellcheck disable=SC2016
 {
     printf 'param($x)\n'
     printf 'if ($x -eq 1) {\n'
     printf '    Write-Host "hi"\n'
     printf '}\n'
-} > "$PS19H"
+} > "$TXT19H"
 
-OUT19H="$(bash "$CHECKER19" "$PS19H" 2>&1)"; EC19H=$?
-if [ "$EC19H" -eq 0 ]; then pass "19h .ps1 direct call exits 0"; else fail "19h expected exit 0, got $EC19H" "$OUT19H"; fi
-if [ -z "$OUT19H" ]; then pass "19h .ps1 direct call prints nothing"; else fail "19h expected no output" "$OUT19H"; fi
+OUT19H="$(bash "$CHECKER19" "$TXT19H" 2>&1)"; EC19H=$?
+if [ "$EC19H" -eq 0 ]; then pass "19h .txt direct call exits 0"; else fail "19h expected exit 0, got $EC19H" "$OUT19H"; fi
+if [ -z "$OUT19H" ]; then pass "19h .txt direct call prints nothing"; else fail "19h expected no output" "$OUT19H"; fi
 
 FALSEPOS19I="$TMP_ROOT/concat-sed.sh"
 # shellcheck disable=SC2016
@@ -1858,7 +1888,7 @@ if [ "$HAVE_SHELLCHECK" = 1 ]; then
     printf '#!/bin/sh\ntest -f nested/reader.sh && test -f .shellcheckrc && test ! -e nested/include\n' > "$TMP_ROOT/sc-thin-bin/shellcheck"
     chmod +x "$TMP_ROOT/sc-thin-bin/shellcheck"
     printf 'external-sources=false\n# external-sources=true\n' > "$GATE/.shellcheckrc"
-    if (cd "$GATE" && git add .shellcheckrc && HOME="$TMP_ROOT/sc-empty-home" PATH="$TMP_ROOT/sc-thin-bin:$PATH" env -u SHELLCHECK_OPTS -u XDG_CONFIG_HOME -u APPDATA bash "$LINT" --staged) > "$TMP_ROOT/thin.out" 2>&1; then
+    if (cd "$GATE" && git add .shellcheckrc && HOME="$TMP_ROOT/sc-empty-home" PATH="$TMP_ROOT/sc-thin-bin:$PATH" env -u SHELLCHECK_OPTS -u XDG_CONFIG_HOME bash "$LINT" --staged) > "$TMP_ROOT/thin.out" 2>&1; then
         pass "disabled and commented source settings keep the snapshot scoped"
     else
         fail "disabled source settings expanded the snapshot" "$(cat "$TMP_ROOT/thin.out")"
@@ -2038,10 +2068,12 @@ EOF
     cat > "$TMP_ROOT/broken-grep/git" <<'EOF'
 #!/usr/bin/env python3
 import os
+import signal
 import sys
 
 if "grep" in sys.argv:
-    os.abort()
+    # SIGKILL, not abort(): macOS shows a crash window for an abort.
+    os.kill(os.getpid(), signal.SIGKILL)
 os.execv(os.environ["REAL_GIT"], ["git", *sys.argv[1:]])
 EOF
     chmod +x "$TMP_ROOT/broken-grep/git"
@@ -2067,6 +2099,25 @@ EOF
     sources_lint --with-sources
     assert_contains "21z a library without .sh and shebang counts too" "/plain.sh:" "$SRC_OUT"
     assert_contains "21z a library between the two with another ending and no shebang counts too" "/bridged.sh:" "$SRC_OUT"
+    mkdir "$TMP_ROOT/few-bin"
+    cat > "$TMP_ROOT/few-bin/shellcheck" <<'EOF'
+#!/usr/bin/env bash
+mkdir "$SC_CALLS.busy" 2> /dev/null || echo together >> "$SC_CALLS"
+while [ "$1" != -- ]; do shift; done
+shift
+printf '%s\n' "$#" >> "$SC_CALLS"
+sleep 0.2
+rmdir "$SC_CALLS.busy" 2> /dev/null || true
+EOF
+    chmod +x "$TMP_ROOT/few-bin/shellcheck"
+    for reader in 1 2 3 4 5 6; do cp "$SRC/plain.sh" "$SRC/later$reader.sh"; done
+    sources_commit "more files that load it"
+    for reader in 1 2 3 4 5 6; do cp "$SRC/plain.sh" "$SRC/more$reader.sh"; done
+    echo ':' >> "$SRC/lib/quiet"
+    sources_commit "six files and the library"
+    CI="" SHELL_LINT_JOBS="" SC_CALLS="$TMP_ROOT/few-calls" PATH="$TMP_ROOT/few-bin:$PATH" sources_lint --with-sources
+    if [ "$SRC_RC" -eq 0 ] && [ "$(wc -l < "$TMP_ROOT/few-calls")" -ge 4 ] && ! grep -q together "$TMP_ROOT/few-calls"; then pass "21z outside CI one ShellCheck runs at a time"; else fail "21z ShellChecks ran side by side, or not at all (exit $SRC_RC)" "$(sort "$TMP_ROOT/few-calls" | uniq -c)"; fi
+    if [ "$(grep -c '^[1-4]$' "$TMP_ROOT/few-calls")" -eq "$(wc -l < "$TMP_ROOT/few-calls")" ]; then pass "21z changed files go out in small groups too"; else fail "21z a ShellCheck got a long list" "$(sort "$TMP_ROOT/few-calls" | uniq -c)"; fi
 fi
 OUT21X="$(bash "$LINT" --with-sources "$CLEAN" 2>&1)"; EC21X=$?
 if [ "$EC21X" -eq 2 ]; then pass "21x --with-sources without a range exits 2"; else fail "21x expected exit 2, got $EC21X" "$OUT21X"; fi
@@ -2161,16 +2212,36 @@ cat > "$STUB22H/bin/git" <<'EOF'
 EOF
 chmod +x "$STUB22H/bin/git"
 cp "$PC_YAML" "$STUB22H/" && echo 'exit 0' > "$STUB22H/scripts/ci/lint-changed.sh"
-for _v in 0.9.0 0.11.0; do
+for _v in 0.9.0 0.12.0; do
     printf '#!/bin/sh\nprintf "ShellCheck - shell script analysis tool\\nversion: %s\\nlicense: GNU GPL, version 3\\n"\n' "$_v" > "$STUB22H/bin/shellcheck"
     chmod +x "$STUB22H/bin/shellcheck"
     OUT22H="$(cd "$STUB22H" && PATH="$STUB22H/bin:$PATH" bash "$STEP22H" 2>&1)"; EC22H=$?
     if [ "$_v" = 0.9.0 ]; then
-        if [ "$EC22H" -ne 0 ]; then pass "22h step fails when shellcheck $_v is not the pinned 0.11.0.1"; else fail "22h step passed with the wrong shellcheck" "$OUT22H"; fi
+        if [ "$EC22H" -ne 0 ]; then pass "22h step fails when shellcheck $_v is not the pinned 0.12.0.1"; else fail "22h step passed with the wrong shellcheck" "$OUT22H"; fi
     else
-        if [ "$EC22H" -eq 0 ]; then pass "22h step passes when shellcheck $_v is the pinned 0.11.0.1"; else fail "22h step failed with the pinned shellcheck" "$OUT22H"; fi
+        if [ "$EC22H" -eq 0 ]; then pass "22h step passes when shellcheck $_v is the pinned 0.12.0.1"; else fail "22h step failed with the pinned shellcheck" "$OUT22H"; fi
     fi
 done
+
+STEP22I="$TMP_ROOT/step22i.sh"
+awk '/- name: pinned shellcheck for shell-lint/ {f=1; next} f && /^      - / {exit} f' <<< "$LINT_JOB" > "$TMP_ROOT/step22i.yml"
+assert_not_contains "22i the step also runs in the CI image, which can be older than the pin" " if:" "$(cat "$TMP_ROOT/step22i.yml")"
+sed -n 's/^          //p' "$TMP_ROOT/step22i.yml" > "$STEP22I"
+mkdir -p "$STUB22H/.github/ci-image" && cp "$REPO_ROOT/.github/ci-image/requirements-shellcheck.txt" "$STUB22H/.github/ci-image/"
+cat > "$STUB22H/bin/python" <<'EOF'
+#!/bin/sh
+echo "$*" >> "$RUNNER_TEMP/pip"
+EOF
+chmod +x "$STUB22H/bin/python"
+for _v in 0.11.0 0.12.0; do
+    mkdir -p "$TMP_ROOT/run22i-$_v" && : > "$TMP_ROOT/run22i-$_v/path"
+    printf '#!/bin/sh\necho "version: %s"\n' "$_v" > "$STUB22H/bin/shellcheck"
+    OUT22I="$(cd "$STUB22H" && PATH="$STUB22H/bin:$PATH" RUNNER_TEMP="$TMP_ROOT/run22i-$_v" GITHUB_PATH="$TMP_ROOT/run22i-$_v/path" bash -e "$STEP22I" 2>&1)"; EC22I=$?
+    if [ "$EC22I" -eq 0 ]; then pass "22i the step ends well with shellcheck $_v on PATH"; else fail "22i the step ended with $EC22I" "$OUT22I"; fi
+done
+assert_contains "22i an older shellcheck is replaced from the hashed file" "--require-hashes" "$(cat "$TMP_ROOT/run22i-0.11.0/pip" 2>&1)"
+assert_contains "22i the new one comes first on PATH" "$TMP_ROOT/run22i-0.11.0/shellcheck-pinned/bin" "$(cat "$TMP_ROOT/run22i-0.11.0/path")"
+if [ ! -e "$TMP_ROOT/run22i-0.12.0/pip" ] && [ ! -s "$TMP_ROOT/run22i-0.12.0/path" ]; then pass "22i the pinned one stays as it is"; else fail "22i the pinned shellcheck was installed again" "$OUT22I"; fi
 
 if [ "$HAVE_SHELLCHECK" -eq 1 ] && python3 -I -c 'import pre_commit, identify' 2>/dev/null; then
     REUSE_DIR="$TMP_ROOT/reuse-repo"
@@ -2196,6 +2267,7 @@ repos:
         types: [shell]
         exclude: '^z-excluded/'
         alias: sc-alias
+        stages: [manual]
 EOF
         git add .pre-commit-config.yaml && git commit -qm base && git checkout -qb topic || exit 2
         for ((idx=1; idx<=128; idx++)); do
@@ -2220,14 +2292,14 @@ EOF
     fi
     (
         cd "$REUSE_DIR" || exit 2
-        printf '        stages: [manual]\n' >> .pre-commit-config.yaml
-        git add .pre-commit-config.yaml && git commit -qm manual-stage && git checkout -qb manual-topic || exit 2
+        sed 's/\[manual\]/[pre-commit]/' .pre-commit-config.yaml > ../reuse-config && cp ../reuse-config .pre-commit-config.yaml || exit 2
+        git commit -qam commit-stage && git checkout -qb stage-topic || exit 2
         printf '#!/usr/bin/env bash\nunused_var=1\n' > a-1.sh
-        git add a-1.sh && git commit -qm finding && git checkout -q main && git merge -q --no-ff manual-topic || exit 2
+        git add a-1.sh && git commit -qm finding && git checkout -q main && git merge -q --no-ff stage-topic || exit 2
     ) || exit 2
     OUT_STAGE_REUSE="$(cd "$REUSE_DIR" && HOME="$TMP_ROOT/reuse-home" PRE_COMMIT_HOME="$TMP_ROOT/reuse-pre-commit" SKIP='' SHELL_LINT_REUSE_SHELLCHECK=1 bash "$LINT" --changed HEAD^1..HEAD 2>&1)"; EC_STAGE_REUSE=$?
     if [ "$EC_STAGE_REUSE" -eq 1 ] && grepq "$OUT_STAGE_REUSE" -F 'SC2034'; then
-        pass "CI reuse falls back for hooks outside the pre-commit stage"
+        pass "CI reuse falls back for a hook that the sweep on GitHub does not run"
     else
         fail "CI reuse trusted a hook configured for another stage" "$OUT_STAGE_REUSE"
     fi
@@ -2236,6 +2308,22 @@ else
 fi
 
 _test_kill_after
+
+printf '\nCase 23b: what the hook at a commit stopped before is stopped here\n'
+BX="$TMP_ROOT/bash-ext"
+mkdir -p "$BX"
+(
+    cd "$BX" || exit 2
+    git init -q -b main && git config user.email t@t && git config user.name t && git commit -q --allow-empty -m base || exit 2
+    printf '# shellcheck shell=bash\nset -e\n' > lib.bash
+    git add lib.bash
+) || exit 2
+OUT_BX="$(cd "$BX" && SHELL_LINT_SKIP_SHELLCHECK=1 bash "$LINT" --staged 2>&1)"
+assert_contains "a staged .bash file without a first line that names the shell is read" "lib.bash:" "$OUT_BX"
+git -C "$BX" commit -qm lib || exit 2
+OUT_BX="$(cd "$BX" && SHELL_LINT_SKIP_SHELLCHECK=1 bash "$LINT" --changed HEAD^1..HEAD 2>&1)"
+assert_contains "a changed .bash file without a first line that names the shell is read" "lib.bash:" "$OUT_BX"
+if grepq "$(cut -f2 "$SCRIPT_DIR/shell-lint-baseline.tsv")" -x shellcheck; then fail "the baseline allows a ShellCheck finding"; else pass "the baseline allows no ShellCheck finding"; fi
 
 printf '\nCase 24: baseline growth needs a reason\n'
 
@@ -2501,7 +2589,7 @@ $1 ~ /(^|\/)test-[^\/]+$/ { print }
 AWK
 cat > "$TMP_ROOT/good.sh" <<'SH'
 awk -F: '{ print }' file
-case "$p" in /*|[A-Za-z]:[/\\]*) ;; esac
+case "$p" in /*|*[/\\]*) ;; esac
 SH
 N26="$(awk_bracket_slash "$TMP_ROOT/bad.awk" "$TMP_ROOT/bad.sh" | wc -l)"
 if [ "$N26" -eq 8 ]; then pass "26 the bracket-slash scan flags all eight bad literals"; else fail "26 expected 8 hits, got $N26"; fi

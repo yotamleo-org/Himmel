@@ -30,7 +30,7 @@ printf 'pr=7\nhead=%s\nmac=%s\n' "$y" "$(in_lib go_mac 7 "$y" o/r)" >"$w/root/.l
 record() {
     local qid=$1 word=$2 at=$3 head=$4 f="$verdicts/$1/judge-$1.md"
     mkdir -p "${f%/*}"
-    printf '# VERDICT %s - judge\n\nwritten-at: %s\n\n## Verdict\n\n**%s** for head `%s`.\n\npr: 7\nmodel: claude-opus-5-5\neffort: high\n' "$qid" "$at" "$word" "$head" >"$f"
+    printf '# VERDICT %s - judge\n\nwritten-at: %s\n\n## Verdict\n\n**%s** for head `%s`.\n\npr: 7\nmodel: claude-opus-5-6\neffort: high\n' "$qid" "$at" "$word" "$head" >"$f"
     { mac=$(in_lib go_verdict_mac u/harness "$qid" "judge-$qid" <"$f") && printf 'mac: %s\n' "$mac" >>"$f"; } || fail "the verdict was not signed"
 }
 

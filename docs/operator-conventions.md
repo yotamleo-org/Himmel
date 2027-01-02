@@ -38,7 +38,7 @@ habits inlined:
 
 All canonically documented: these are the structural gates. Linked, not restated:
 
-- Attestation trailers (`Platforms tested: <os>`, `Security reviewed: <token>`) belong in the **first** commit after genuinely testing + reviewing; see the [Git-workflow rule in `CLAUDE.md`](../CLAUDE.md#git-workflow) and [`docs/internals/enforcement.md`](internals/enforcement.md). Recovery when a gate fails: [`docs/internals/stuck-playbook.md`](internals/stuck-playbook.md).
+- Attestation trailers (`Platforms tested: <os>`, `Security reviewed: <token>`) belong in the **first** commit after genuinely testing + reviewing; see the [Git-workflow rule in `CLAUDE.md`](../CLAUDE.md#git-workflow) and [`docs/internals/enforcement.md`](internals/enforcement.md).
 - Headless `claude` billing (same subscription usage budget as interactive; preflight, JSON output, explicit permission mode) → [`docs/internals/enforcement.md`](internals/enforcement.md#claude-invocation-billing).
 - Operator habits with no structural home, inlined:
   - **`-F` first-commit beats `--amend --trailer`** for attestation. Write the whole message (body + trailing `Platforms tested:` / `Security reviewed:` lines) to a temp file and `git commit -F <file>`, because `git --trailer "K: v"` can append a stray trailing `:` that breaks the end-anchored security regex. Verify with `git log -1 --format=%B | tail`.
@@ -127,8 +127,6 @@ All canonically documented: these are the structural gates. Linked, not restated
     `curl -fsSL https://cli.coderabbit.ai/install.sh | sh`, never the npm
     package. It puts `coderabbit` and `cr` in `~/.local/bin`, so any install
     step, doctor check or VM provision must check for `~/.local/bin/coderabbit`.
-    (The `@coderabbitai/bitbucket` npm library under `scripts/bitbucket` is
-    a different package.)
   - **Tests pin OUR seams, never other products.** A suite case asserts our
     integration and our wrapper's observable contract, never a permanent
     case re-proving a third-party library's, runtime's, or API's own
@@ -140,10 +138,10 @@ All canonically documented: these are the structural gates. Linked, not restated
 
 Standing engineering requirements for anything himmel ships, not per-task:
 
-- **Linux + macOS are Supported (Linux CI-gated per-PR, macOS on its own twice-weekly `os:macos` cadence workflow); Windows is not supported.**
+- **Linux + macOS are Supported (Linux CI-gated per-PR, macOS on its own twice-weekly `os:macos` cadence workflow).**
   Shell scripts must be **bash 3.2-safe** (macOS ships bash 3.2: no `mapfile`, associative arrays, `${var^^}`, GNU-only `sed -i`/`date` flags) and shellcheck-clean; that requirement stays for macOS, with the documented exceptions in [`docs/setup/new-machine.md`](setup/new-machine.md#scripts-requiring-bash-4) (scripts that intentionally require bash 4+ and tell macOS users to `brew install bash`).
-  Handle portable paths/env (`HOME` vs `USERPROFILE`/`LOCALAPPDATA`, forward-slash normalization, never hardcode `/tmp` vs `%TEMP%`). Test on the platforms the diff touches and attest (`Platforms tested: <os>` pre-push gate); when you can only test one, say so. A single-platform script breaks adopters silently on the platforms that matter: Linux and macOS.
-- **Tests must be hermetic and never touch the operator's real data.** For any tool that reads/mutates real user state (vaults, `~/.claude`, registries, backups, dotfiles): redirect `HOME` to a temp dir on EVERY engine invocation and pass explicit temp `--roots` / `--registry` so no default scan reaches real dirs; no real-path literals in tests. Assert positively in two directions: artifacts landed in the temp `HOME`, AND a snapshot check that the real `~/.claude/…` gained nothing (not a no-op "if real dir exists" scan, not a drift-prone hardcoded allowlist). Force failure paths with portable injections (parent-is-a-file to break `mkdir -p`/`cp`), not `chmod` (cosmetic on NTFS).
+  Keep paths portable (resolve the home and temp folders, never hardcode `/tmp`). Test on the platforms the diff touches and attest (`Platforms tested: <os>` pre-push gate); when you can only test one, say so. A single-platform script breaks adopters silently on the platforms that matter: Linux and macOS.
+- **Tests must be hermetic and never touch the operator's real data.** For any tool that reads/mutates real user state (vaults, `~/.claude`, registries, backups, dotfiles): redirect `HOME` to a temp dir on EVERY engine invocation and pass explicit temp `--roots` / `--registry` so no default scan reaches real dirs; no real-path literals in tests. Assert positively in two directions: artifacts landed in the temp `HOME`, AND a snapshot check that the real `~/.claude/…` gained nothing (not a no-op "if real dir exists" scan, not a drift-prone hardcoded allowlist). Force failure paths with portable injections (parent-is-a-file to break `mkdir -p`/`cp`), not `chmod`.
 
 ## Verification method
 
@@ -289,7 +287,7 @@ Canonical scheduled-launch mechanics live in [`docs/internals/handover-system.md
 - **Never tell a child to route around its own session's guards.** A review
   or test brief that says "build the payload another way if the hook refuses
   it" invites escalation: one reviewer went from placeholder substitution to
-  encoding script names past `guard-pr-check-literal`, and the classifier
+  encoding script names past a guard, and the classifier
   stopped it. Tell the child to report the denial as a finding and to rely on
   reading the code and on the PR's own real-hook tests instead.
 
@@ -342,9 +340,7 @@ These shape what goes WHERE: the layer-selection discipline. The doctrine (4 rul
 ## Excluded by design
 
 Not operator working-conventions (left in per-user auto-memory only):
-identity / bare path references (repo + vault paths), project-status notes
+identity / bare path references (repo + vault paths) and project-status notes
 (license & visibility, clipper-pipeline design, tool-adoption framework;
 the last already has a home at
-[`docs/tool-adoption/rubric.md`](tool-adoption/rubric.md)), and the
-qmd bun-install Windows hotfix (already a structural fix in
-`scripts/lib/qmd-bin.sh`).
+[`docs/tool-adoption/rubric.md`](tool-adoption/rubric.md)).

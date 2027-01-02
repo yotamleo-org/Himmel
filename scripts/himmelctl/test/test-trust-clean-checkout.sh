@@ -6,11 +6,11 @@ set -uo pipefail
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/_hermetic-home.sh"
 
 root="$(git rev-parse --show-toplevel)"
-root_w="$(winpath "$root")"
+root_w="$root"
 node_bin="${NODE_BIN:-node}"
 wizard="$root/scripts/himmelctl/bin.js"
 settings="$root/.claude/settings.json"
-settings_w="$(winpath "$settings")"
+settings_w="$settings"
 work=$(mktemp -d "${TMPDIR:-/tmp}/trust-clean-checkout.XXXXXX") || { echo "FAIL - mktemp -d failed"; exit 1; }
 trap 'rm -rf "$work"' EXIT
 fail=0
@@ -61,7 +61,7 @@ cp "$settings" "$work/original.json"
 trap 'cmp -s "$settings" "$work/original.json" || cp "$work/original.json" "$settings"; rm -rf "$work"' EXIT
 
 mkdir -p "$work/ledger"
-HIMMEL_TRUST_LEDGER_DIR="$(winpath "$work/ledger")"
+HIMMEL_TRUST_LEDGER_DIR="$work/ledger"
 export HIMMEL_TRUST_LEDGER_DIR
 
 cache="$work/himmelctl-cache"
@@ -102,7 +102,7 @@ if ! "$node_bin" -e '
   fail=1
 fi
 
-out=$(HIMMELCTL_CACHE_DIR="$(winpath "$cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cache/luna-config.json")" CLAUDE_PROJECT_DIR="$root_w" HIMMELCTL_REPO_ROOT="$root_w" "$node_bin" "$wizard" trust status 2>&1)
+out=$(HIMMELCTL_CACHE_DIR="$cache" HIMMEL_LUNA_CONFIG_PATH="$cache/luna-config.json" CLAUDE_PROJECT_DIR="$root_w" HIMMELCTL_REPO_ROOT="$root_w" "$node_bin" "$wizard" trust status 2>&1)
 rc=$?
 if [ "$rc" -ne 0 ]; then
   echo "FAIL - himmelctl trust status exited $rc in a clean checkout:"
@@ -113,12 +113,12 @@ cmp -s "$settings" "$work/original.json" \
   || { echo "FAIL - trust status modified the tracked settings.json (--check must write nothing); restored from snapshot"; cp "$work/original.json" "$settings"; fail=1; }
 
 proj="$work/proj"
-proj_w="$(winpath "$proj")"
+proj_w="$proj"
 mkdir -p "$proj/.claude" "$proj/scripts/trust"
 cp "$settings" "$proj/.claude/settings.json"
 cp "$root"/scripts/trust/*.mjs "$proj/scripts/trust/"
 
-out=$(HIMMELCTL_CACHE_DIR="$(winpath "$cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cache/luna-config.json")" CLAUDE_PROJECT_DIR="$proj_w" HIMMELCTL_REPO_ROOT="$root_w" "$node_bin" "$wizard" trust off 2>&1)
+out=$(HIMMELCTL_CACHE_DIR="$cache" HIMMEL_LUNA_CONFIG_PATH="$cache/luna-config.json" CLAUDE_PROJECT_DIR="$proj_w" HIMMELCTL_REPO_ROOT="$root_w" "$node_bin" "$wizard" trust off 2>&1)
 rc=$?
 if [ "$rc" -ne 0 ]; then
   echo "FAIL - himmelctl trust off exited $rc on a copy of the shipped settings:"
@@ -127,7 +127,7 @@ if [ "$rc" -ne 0 ]; then
 fi
 cp "$proj/.claude/settings.json" "$work/unwired.json"
 
-out=$(HIMMELCTL_CACHE_DIR="$(winpath "$cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cache/luna-config.json")" CLAUDE_PROJECT_DIR="$proj_w" HIMMELCTL_REPO_ROOT="$root_w" "$node_bin" "$wizard" trust on 2>&1)
+out=$(HIMMELCTL_CACHE_DIR="$cache" HIMMEL_LUNA_CONFIG_PATH="$cache/luna-config.json" CLAUDE_PROJECT_DIR="$proj_w" HIMMELCTL_REPO_ROOT="$root_w" "$node_bin" "$wizard" trust on 2>&1)
 rc=$?
 if [ "$rc" -ne 0 ]; then
   echo "FAIL - himmelctl trust on exited $rc after trust off:"
@@ -139,7 +139,7 @@ if cmp -s "$work/unwired.json" "$proj/.claude/settings.json"; then
   fail=1
 fi
 
-out=$(HIMMELCTL_CACHE_DIR="$(winpath "$cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cache/luna-config.json")" CLAUDE_PROJECT_DIR="$proj_w" HIMMELCTL_REPO_ROOT="$root_w" "$node_bin" "$wizard" trust off 2>&1)
+out=$(HIMMELCTL_CACHE_DIR="$cache" HIMMEL_LUNA_CONFIG_PATH="$cache/luna-config.json" CLAUDE_PROJECT_DIR="$proj_w" HIMMELCTL_REPO_ROOT="$root_w" "$node_bin" "$wizard" trust off 2>&1)
 rc=$?
 if [ "$rc" -ne 0 ]; then
   echo "FAIL - himmelctl trust off exited $rc after trust on:"
@@ -157,12 +157,12 @@ if ! cmp -s "$settings" "$work/original.json"; then
 fi
 
 adopted="$work/adopted"
-adopted_w="$(winpath "$adopted")"
+adopted_w="$adopted"
 mkdir -p "$adopted/.claude"
 printf '{}\n' > "$adopted/.claude/settings.json"
 cp "$adopted/.claude/settings.json" "$work/adopted-original.json"
 for verb in on status off; do
-  out=$(HIMMELCTL_CACHE_DIR="$(winpath "$cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cache/luna-config.json")" CLAUDE_PROJECT_DIR="$adopted_w" HIMMELCTL_REPO_ROOT="$root_w" "$node_bin" "$wizard" trust "$verb" 2>&1)
+  out=$(HIMMELCTL_CACHE_DIR="$cache" HIMMEL_LUNA_CONFIG_PATH="$cache/luna-config.json" CLAUDE_PROJECT_DIR="$adopted_w" HIMMELCTL_REPO_ROOT="$root_w" "$node_bin" "$wizard" trust "$verb" 2>&1)
   rc=$?
   expected_rc=0
   [ "$verb" = on ] && expected_rc=1

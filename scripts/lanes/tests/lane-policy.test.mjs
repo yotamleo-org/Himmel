@@ -106,11 +106,11 @@ test('the station home refuses policy substitution', () => {
 });
 
 test('API-only roles and Claude order apply across lanes', () => {
-  const opus = 'claude-opus-5-5';
+  const opus = 'claude-opus-5-6';
   write({ models: { ['anthropic/' + opus]: { chains: ['api'] } } });
   assert.equal(effectiveJudgeClass('anthropic', opus, 'high'), 'deep');
   assert.equal(effectiveJudgeClass('claude', opus, 'high'), null);
-  write({ models: { 'anthropic/claude-sonnet-5-5': { judge_effort_classes: { high: 'deep' } } },
+  write({ models: { 'anthropic/claude-sonnet-5-6': { judge_effort_classes: { high: 'deep' } } },
     judge_fallback: { order: [{ provider: 'anthropic', model: opus }] } });
   assert.equal(resolveJudgeTier('claude', 'mid').model, opus);
 });
@@ -221,7 +221,7 @@ test('the class verb prints a judge class or none', () => {
     [['anthropic', 'claude-fable-5-2', 'high'], 'top'],
     [['anthropic', 'opus', 'high'], 'deep'],
     [['claude', 'opus', 'high'], 'deep'],
-    [['anthropic', 'claude-sonnet-5-5', 'high'], 'standard'],
+    [['anthropic', 'claude-sonnet-5-6', 'high'], 'standard'],
     [['openai', 'gpt-6.3-astra', 'medium'], 'none'],
     [['gemini', 'gemini-4-neon', 'high'], 'deep'],
     [['anthropic', 'no-such-model', 'high'], 'none'],
@@ -236,4 +236,13 @@ test('the class verb prints a judge class or none', () => {
   assert.notEqual(run(fable).status, 0);
   rmSync(policy, { force: true });
   assert.equal(run(fable).stdout.trim(), 'top');
+});
+
+test('the class verb answers when the checkout is reached through a link', () => {
+  const link = join(dir, 'checkout');
+  symlinkSync(fileURLToPath(new URL('../../..', import.meta.url)), link);
+  const script = join(link, 'scripts', 'lib', 'judge-calibration.mjs');
+  const r = spawnSync(process.execPath, [script, 'class', 'anthropic', 'opus', 'high'], { encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.stdout.trim(), 'deep');
 });

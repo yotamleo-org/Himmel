@@ -129,6 +129,17 @@ assert_has "resumed without a time box" "resumed after 3 session(s)" "$OUT"
 assert_eq "resume state cleared" 0 "$(resume_files)"
 
 echo ""
+echo "Case 4b: a session whose secret scan report cannot be read is tried again by the next run"
+new_sandbox case4b
+PATH="$SCRIPT_DIR/../hooks/testdata/scanner:$PATH" GITLEAKS_STUB_RC=1 GITLEAKS_STUB_OUT='[{"Secret":' run_backfill --time-box 25
+assert_eq "first run partial" 3 "$RC"
+assert_eq "no note yet" 0 "$(note_count)"
+assert_has "the sessions are still to do" "not_yet_looked_at=4" "$OUT"
+STEP=1 run_backfill --time-box 1000
+assert_eq "exit 0" 0 "$RC"
+assert_eq "four notes once the scan works" 4 "$(note_count)"
+
+echo ""
 echo "Case 5: no time box means no limit and no extra output"
 new_sandbox case5
 STEP=1000 run_backfill

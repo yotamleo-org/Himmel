@@ -139,7 +139,7 @@ cat > "$WORK/tree/scripts/jira/node_modules/.bin/vitest" <<'STUB'
 #!/usr/bin/env bash
 printf 'live=%s project=%s conf=%s args=%s\n' "${JIRA_LIVE_TEST:-}" "${JIRA_LIVE_PROJECT:-}" \
   "$(cat "${HIMMEL_CONFIG_DIR:?}/himmel.conf")" "$*" > "$STUB_SEEN"
-printf '%s\n' "$JIRA_API_TOKEN $JIRA_EMAIL"
+printf '%s\n' "$JIRA_API_TOKEN $JIRA_EMAIL" "${STUB_LOG:-}"
 for a in "$@"; do case "$a" in --outputFile=*) [ -z "$STUB_RESULT" ] || printf '%s\n' "$STUB_RESULT" > "${a#*=}" ;; esac; done
 exit "$STUB_RC"
 STUB
@@ -176,6 +176,7 @@ trial "$url" "$MAIL" "$TOKEN" 0 "$green"
 row "all passed: green" '[ "$rc" -eq 0 ] && grep -qx "jira-live: passed create" "$WORK/out" && grep -qx "jira-live: PASS" "$WORK/out" && silent'
 row "the live suite alone runs, switched on, against the test project" 'grep -q "^live=1 project=HTEST conf=JIRA_TEST_PROJECT=HTEST" "$WORK/seen" && grep -q " args=run live/jira-live.test.ts " "$WORK/seen"'
 row "each case gets 30 seconds" 'grep -q " --testTimeout=30000 " "$WORK/seen"'
+row "the clean-up gets 60 seconds, and its error reaches the log" 'grep -q " --hookTimeout=60000 --reporter=default " "$WORK/seen"'
 row "the suite's write guard finds the address in the job's own config file" 'grep -q "^JIRA_BASE_URL=$url args=" "$WORK/seen"'
 trial "$url" "$MAIL" "$TOKEN" 1 "$red"
 row "a failed test: red, with the HTTP code and nothing else of the error" '[ "$rc" -eq 1 ] && grep -qx "jira-live: failed create (HTTP 401)" "$WORK/out" && silent'
@@ -187,6 +188,13 @@ trial "$url" "$MAIL" "$TOKEN" 0 "$skipped"
 row "a skipped suite is red" '[ "$rc" -eq 1 ] && ! grep -q "jira-live: PASS" "$WORK/out"'
 trial "$url" "$MAIL" "$TOKEN" 1 "$teardown"
 row "a failed teardown is red and names the issue left" '[ "$rc" -eq 1 ] && grep -qx "jira-live: setup or teardown failed (HTEST-7, HTTP 403)" "$WORK/out" && silent'
+export STUB_LOG="Error: Hook timed out in 60000ms. https://secret.example"
+trial "$url" "$MAIL" "$TOKEN" 1 "$green"
+row "a clean-up of the test group past its time: red, says so" '[ "$rc" -eq 1 ] && grep -qx "jira-live: every test passed, then setup or teardown ran out of time" "$WORK/out" && silent'
+STUB_LOG="Error: live teardown left behind: HTEST-7: HTTP 403 at https://secret.example"
+trial "$url" "$MAIL" "$TOKEN" 1 "$green"
+row "a failed clean-up of the test group: red, names the issue and the code" '[ "$rc" -eq 1 ] && grep -qx "jira-live: every test passed, then the run failed outside the tests HTEST-7 HTTP 403" "$WORK/out" && silent'
+unset STUB_LOG
 trial "$url" "$MAIL" "$TOKEN" 1 ""
 row "no result at all is red" '[ "$rc" -eq 1 ] && grep -q "no readable result" "$WORK/out" && silent'
 

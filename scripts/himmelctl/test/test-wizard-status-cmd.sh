@@ -50,12 +50,12 @@ JIRA_API_TOKEN=tok123
 JIRA_PROJECT_KEY=HIMMEL
 ENV
 
-outHelp1=$(HIMMELCTL_CACHE_DIR="$(winpath "$work/help.himmelctl-cache")" \
-  HIMMEL_LUNA_CONFIG_PATH="$(winpath "$work/help.himmelctl-cache/luna-config.json")" \
+outHelp1=$(HIMMELCTL_CACHE_DIR="$work/help.himmelctl-cache" \
+  HIMMEL_LUNA_CONFIG_PATH="$work/help.himmelctl-cache/luna-config.json" \
   "$node_bin" "$wizard" --help)
 grepq "$outHelp1" 'status' || fail "case a: bare --help should list the status subcommand (got: $outHelp1)"
-outHelp2=$(HIMMELCTL_CACHE_DIR="$(winpath "$work/help.himmelctl-cache")" \
-  HIMMEL_LUNA_CONFIG_PATH="$(winpath "$work/help.himmelctl-cache/luna-config.json")" \
+outHelp2=$(HIMMELCTL_CACHE_DIR="$work/help.himmelctl-cache" \
+  HIMMEL_LUNA_CONFIG_PATH="$work/help.himmelctl-cache/luna-config.json" \
   "$node_bin" "$wizard" status --help)
 grepq "$outHelp2" 'status' || fail "case a: 'status --help' should list the status subcommand (got: $outHelp2)"
 echo "ok: case a — --help / status --help list the status subcommand"
@@ -70,7 +70,7 @@ cacheBE="$work/cache-be"; mkdir -p "$cacheBE"
 write_cache "$cacheBE/install-profile.json" adopter project none "" inline "" lean
 
 runStatusBE() {
-  ( cd "$targetBE" && HIMMELCTL_REPO_ROOT="$(winpath "$fixtureRepo")" HIMMELCTL_CACHE_DIR="$(winpath "$cacheBE")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cacheBE")-luna-config.json" HOME="$work/home" USERPROFILE="$(winpath "$work/home")" \
+  ( cd "$targetBE" && HIMMELCTL_REPO_ROOT="$fixtureRepo" HIMMELCTL_CACHE_DIR="$cacheBE" HIMMEL_LUNA_CONFIG_PATH="$cacheBE-luna-config.json" HOME="$work/home" \
       "$node_bin" "$wizard" status "$@" )
 }
 
@@ -88,7 +88,7 @@ echo "ok: case b — known-missing enabled item (pre-commit-hooks) reads red, ex
 echo "ok: case b — status leaves state.json absent even after deriving a full report"
 
 set +e
-( cd "$targetBE" && HIMMELCTL_REPO_ROOT="$(winpath "$fixtureRepo")" HIMMELCTL_CACHE_DIR="$(winpath "$cacheBE")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cacheBE")-luna-config.json" HOME="$work/home" USERPROFILE="$(winpath "$work/home")" \
+( cd "$targetBE" && HIMMELCTL_REPO_ROOT="$fixtureRepo" HIMMELCTL_CACHE_DIR="$cacheBE" HIMMEL_LUNA_CONFIG_PATH="$cacheBE-luna-config.json" HOME="$work/home" \
       "$node_bin" "$wizard" status < /dev/null ) >/dev/null; rcF=$?
 set -e
 [ "$rcF" -eq 0 ] || fail "case f: status with closed stdin should exit 0, not hang/error (got rc=$rcF)"
@@ -121,7 +121,7 @@ JSON
 cacheC="$work/cache-c"; mkdir -p "$cacheC"
 write_cache "$cacheC/install-profile.json" adopter project none "" inline "" lean
 
-outC=$( cd "$targetC" && HIMMELCTL_REPO_ROOT="$(winpath "$fixtureRepo")" HIMMELCTL_CACHE_DIR="$(winpath "$cacheC")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cacheC")-luna-config.json" HOME="$work/home" USERPROFILE="$(winpath "$work/home")" \
+outC=$( cd "$targetC" && HIMMELCTL_REPO_ROOT="$fixtureRepo" HIMMELCTL_CACHE_DIR="$cacheC" HIMMEL_LUNA_CONFIG_PATH="$cacheC-luna-config.json" HOME="$work/home" \
       "$node_bin" "$wizard" status --items pre-commit-hooks,jira-cli-dist-build --json )
 count=$(echo "$outC" | jq '.items | length')
 [ "$count" -eq 2 ] || fail "case c: --items should scope the run to exactly 2 items (got $count): $outC"
@@ -129,7 +129,7 @@ echo "$outC" | jq -e '[.items[].id] == ["jira-cli-dist-build","pre-commit-hooks"
   || fail "case c: --items should scope the run to exactly the listed ids (got: $outC)"
 
 set +e
-errC=$( cd "$targetC" && HIMMELCTL_REPO_ROOT="$(winpath "$fixtureRepo")" HIMMELCTL_CACHE_DIR="$(winpath "$cacheC")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cacheC")-luna-config.json" HOME="$work/home" USERPROFILE="$(winpath "$work/home")" \
+errC=$( cd "$targetC" && HIMMELCTL_REPO_ROOT="$fixtureRepo" HIMMELCTL_CACHE_DIR="$cacheC" HIMMEL_LUNA_CONFIG_PATH="$cacheC-luna-config.json" HOME="$work/home" \
       "$node_bin" "$wizard" status --items bogus-unknown-id 2>&1 )
 rcC=$?
 set -e
@@ -138,7 +138,7 @@ grepq "$errC" 'bogus-unknown-id' || fail "case c: the unknown-id error should na
 echo "ok: case c — --items scoping + unknown id exits 2 naming it"
 
 set +e
-errC2=$( cd "$targetC" && HIMMELCTL_REPO_ROOT="$(winpath "$fixtureRepo")" HIMMELCTL_CACHE_DIR="$(winpath "$cacheC")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cacheC")-luna-config.json" HOME="$work/home" USERPROFILE="$(winpath "$work/home")" \
+errC2=$( cd "$targetC" && HIMMELCTL_REPO_ROOT="$fixtureRepo" HIMMELCTL_CACHE_DIR="$cacheC" HIMMEL_LUNA_CONFIG_PATH="$cacheC-luna-config.json" HOME="$work/home" \
       "$node_bin" "$wizard" status --items "," 2>&1 )
 rcC2=$?
 set -e
@@ -150,7 +150,7 @@ targetD="$work/target-d"; mkdir -p "$targetD"
 cacheD="$work/cache-d-empty"; mkdir -p "$cacheD"
 
 set +e
-errD=$( cd "$targetD" && HIMMELCTL_REPO_ROOT="$(winpath "$fixtureRepo")" HIMMELCTL_CACHE_DIR="$(winpath "$cacheD")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cacheD")-luna-config.json" HOME="$work/home" USERPROFILE="$(winpath "$work/home")" \
+errD=$( cd "$targetD" && HIMMELCTL_REPO_ROOT="$fixtureRepo" HIMMELCTL_CACHE_DIR="$cacheD" HIMMEL_LUNA_CONFIG_PATH="$cacheD-luna-config.json" HOME="$work/home" \
       "$node_bin" "$wizard" status 2>&1 )
 rcD=$?
 set -e
@@ -165,7 +165,7 @@ write_cache "$cacheH/install-profile.json" adopter project none "" inline "" lea
 homeH="$work/home-h"; mkdir -p "$homeH/.claude"
 nine144_ids='["claude-plugins-pluginSet","himmel-ops-plugin","wiring-statusline"]'
 runStatusH() {
-  ( cd "$fixtureRepo" && HIMMELCTL_REPO_ROOT="$(winpath "$fixtureRepo")" HIMMELCTL_CACHE_DIR="$(winpath "$cacheH")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cacheH")-luna-config.json" HOME="$homeH" USERPROFILE="$(winpath "$homeH")" \
+  ( cd "$fixtureRepo" && HIMMELCTL_REPO_ROOT="$fixtureRepo" HIMMELCTL_CACHE_DIR="$cacheH" HIMMEL_LUNA_CONFIG_PATH="$cacheH-luna-config.json" HOME="$homeH" \
       "$node_bin" "$wizard" status --json --items claude-plugins-pluginSet,himmel-ops-plugin,wiring-statusline )
 }
 outH2=$(runStatusH)
@@ -180,7 +180,7 @@ redH1=$(echo "$outH1" | jq -c '[.items[] | select(.severity=="red") | .id]')
 [ "$redH1" = "[]" ] || fail "case h1: legacy project record on himmel's own checkout + user-scope wiring present must not read red (red: $redH1; got: $outH1)"
 grepq "$(cat "$cacheH/install-profile.json")" -F '"scope":"project"' || fail "case h1: the recorded profile file must be left untouched"
 echo "ok: case h1 — legacy project record on himmel's own checkout reads as user scope"
-outH3=$(cd "$fixtureRepo" && HIMMELCTL_REPO_ROOT="$(winpath "$fixtureRepo")" HIMMELCTL_CACHE_DIR="$(winpath "$cacheH")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cacheH")-luna-config.json" HOME="$homeH" USERPROFILE="$(winpath "$homeH")" \
+outH3=$(cd "$fixtureRepo" && HIMMELCTL_REPO_ROOT="$fixtureRepo" HIMMELCTL_CACHE_DIR="$cacheH" HIMMEL_LUNA_CONFIG_PATH="$cacheH-luna-config.json" HOME="$homeH" \
   "$node_bin" "$wizard" status --json --items jira-cli-dist-build,bitbucket-cli-build)
 greenH3=$(echo "$outH3" | jq -c '[.items[] | select(.severity=="green") | .id] | sort')
 [ "$greenH3" = '["bitbucket-cli-build","jira-cli-dist-build"]' ] || fail "case h3: project-scope items must stay green under a legacy project record on himmel's own checkout (got: $outH3)"

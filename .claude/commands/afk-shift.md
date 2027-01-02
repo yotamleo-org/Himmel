@@ -330,5 +330,3 @@ bash scripts/afk/test-build-plan.sh
 bash scripts/afk/test-morning-report.sh
 bash scripts/afk/test-self-heal.sh
 ```
-
-24/24 + 35/35 + 43/43 pass on Git Bash.

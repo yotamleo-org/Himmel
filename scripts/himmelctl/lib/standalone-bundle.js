@@ -26,6 +26,7 @@ const BUNDLE_FILES_POSIX = [
   'scripts/lib/unwire-handover-dir.sh',
   'scripts/lib/unwire-pretooluse-hooks.sh',
   'scripts/lib/wire-pretooluse-hooks.sh',
+  'scripts/harnesses/codex.json',
   'scripts/lib/claude-config-dir.sh',
   'scripts/lib/settings-write.sh',
   'scripts/lib/unwire-hud-config.sh',

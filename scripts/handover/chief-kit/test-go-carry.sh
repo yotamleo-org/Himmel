@@ -103,7 +103,7 @@ rc=0; out=$(go29 "$r29" "$C29") || rc=$?
 check "12812 carry: another judge's NO-GO at the judged head refuses (exit 10)" "$rc" "10"
 check "12812 carry: ...and writes no GO file" "$([ -e "$r29/.locks/go/91.$C29" ] && echo yes || echo no)" "no"
 r29="$GO_TMP/root29-weak"
-VPR=91 VMODEL=claude-sonnet-5-5 verdict "$r29" q29 "**GO** for head \`$J29\`." "$KP"-1-judge-q29
+VPR=91 VMODEL=claude-sonnet-5-6 verdict "$r29" q29 "**GO** for head \`$J29\`." "$KP"-1-judge-q29
 rc=0; out=$(go29 "$r29" "$C29") || rc=$?
 check "12812 carry: a judge below the strong class carries nothing (exit 5)" "$rc" "5"
 check "12812 carry: ...no no-op record" "$(noop29 "$r29" "$C29")" "0"

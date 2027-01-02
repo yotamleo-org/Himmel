@@ -4,7 +4,8 @@ User-global install for the **Codex** side of himmel:
 `scripts/codex/install-himmel-codex.sh` manages himmel plugin enablement in
 `~/.codex/config.toml`. That file is user-global and not repo-tracked, so, like
 the Claude `~/.claude/settings.json` wiring in `setup.sh`, it needs an installer
-rather than a hand edit. This is that installer.
+rather than a hand edit. This is that installer. It switches himmel's plugins and search on for every project, so
+`himmel-update` runs it after a project install only when those plugins are in Codex already.
 
 ## Roles in T3 Code
 
@@ -184,7 +185,7 @@ bash scripts/codex/dispatch-codex-exec.sh --worktree <worktree-path> [--reasonin
 
 The wrapper enforces these invariants:
 
-1. **Model follows the codex critic in `scripts/cr/critics.json`.**
+1. **Model follows the codex critic in `scripts/handover/critics.json`.**
    The registry is read with Node.js; only an unreadable file uses the named
    fallback (`gpt-6.2-sol`). Readable but invalid data refuses the dispatch.
    `CODEX_CRITICS_FILE` overrides the registry path for tests. A caller-named
@@ -252,14 +253,13 @@ TUI. Now:
   non-numeric value is REFUSED rather than degrading back to an unbounded
   wait);
 - on expiry the process **tree** is terminated via `scripts/lib/proc-tree.sh`
-  (group signal, verified, Windows `taskkill` fallback) - so codex's leaked
+  (group signal, verified) - so codex's leaked
   MCP fleet goes too, not just codex;
 - the dispatch exits **124** and prints
   `codex-exec: TIMEOUT after <N>s - killed tree ...` on stderr;
 - every dispatch writes flow-run-ledger start/end rows to
   `~/.himmel/flow-runs.jsonl` (`flow: "codex-exec"`), `outcome` one of
-  `complete` / `timeout` / `error` - the same feed
-  the former WSL dispatcher fed.
+  `complete` / `timeout` / `error`.
 
 Stdout presence tracking retains **at most one byte** in a private temporary
 file. The owned relay forwards that byte plus the rest of stdout
@@ -276,7 +276,7 @@ A raw `codex exec` outside this chokepoint gets none of it, which is why
 ### Job registry + MCP-fleet reap
 
 The codex-exec **CLI sandbox** (this dispatcher) leaks its own MCP-server
-fleet - plain `npx <mcp-server>` under `cmd.exe` wrappers - that
+fleet - plain `npx <mcp-server>` processes - that
 the app-server fingerprint cannot see: those processes
 carry no codex path marker of their own once the `codex` supervisor is
 gone, so they are structurally invisible to that app-server-only

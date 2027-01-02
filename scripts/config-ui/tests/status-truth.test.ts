@@ -13,7 +13,7 @@ import { startServer } from "../server";
 import { newAsks } from "../public/status-notes.js";
 import { liveRows, operatorItems, plainNeed } from "../status-asks";
 import type { DbFacts } from "../status-db";
-import { awaitingApprovalOf, ciOf, parseMainCiRuns, parsePrs, readGithub, readMainCiRuns } from "../status-github";
+import { awaitingApprovalOf, ciOf, parseMainCiRuns, parsePrs, readGithub, readMainCiRuns, readPrChecks, parsePrChecks } from "../status-github";
 import { prBucket } from "../public/status.js";
 import { buildStatus, type Facts, type Issue } from "../status-model";
 import type { Src, SrcId, StatusModel } from "../status-types";
@@ -90,6 +90,13 @@ test("failing checks and conflicts come from GitHub, not from the worker records
   expect(["checks/failing", "review/conflict", "review/open"].map((id) => countOf(m, id))).toEqual([1, 1, 3]);
   expect(m.notes.find((n) => n.id === "failing-checks")).toMatchObject({ n: 2, refs: ["PROJ-1", "example/repo#56"] });
   expect(m.counts.ciUnknown).toBe(0);
+});
+
+test("14822: the answers of a gate count for the shown project only, with the middle time and what nine of ten stay under", () => {
+  const db = facts().db!, answer = (gate: string, seconds: number, failed = false, repo = "example/repo") => ({ gate, repo, failed, seconds });
+  db.gates = [answer("small", 30), answer("small", 10, true), answer("small", 20), answer("proof", 200), answer("small", 999, true, "other/repo")];
+  expect(build({ db }).gateRuns).toEqual({ small: { runs: 3, failed: 1, middle: 20, within: 30 }, proof: { runs: 1, failed: 0, middle: 200, within: 200 } });
+  expect(build({ db, slug: null }).gateRuns).toEqual({});
 });
 
 test("without an answer from GitHub a pull request is not known, never waiting for review, and nothing found is no zero", () => {
@@ -179,6 +186,14 @@ test("13824: a notice of a closed ticket is dropped, one of an open ticket stays
     ruling("o11", { key: "PROJ-2" }), step("o12", { key: "PROJ-1", answers: "o11" })];
   const got = liveRows(readLedger(written(rows)).rows, (key) => key === "PROJ-1");
   expect([got.rows.map((r) => r.id), got.noCause]).toEqual([["o1", "o3", "o4", "o7", "o8", "o11"], ["o6"]]);
+});
+
+test("14127: the answers are looked up, not searched for again with every row", () => {
+  const count = 200;
+  let reads = 0;
+  const rows = readLedger(written(Array.from({ length: count }, (_, i) => ruling(`o${i + 1}`)))).rows.map((r) => Object.defineProperty({ ...r }, "answers", { get: () => { reads++; return undefined; } }));
+  expect(liveRows(rows, () => false).noCause).toHaveLength(count);
+  expect(reads).toBeLessThan(count * 10);
 });
 
 test("13230: a damaged line is counted, and a blank one is not", () => {
@@ -314,7 +329,7 @@ test("the server joins GitHub's answer, keeps the last good one when GitHub fail
   const dir = scratch(), db = seedStatusDb(dir), src = seedSources(dir), clock = { ahead: 0 };
   const red = { statusCheckRollup: [{ name: "unit", status: "COMPLETED", conclusion: "FAILURE" }] };
   const gh = seedGithub(dir, [ghPr(12, "proj-2-review", "feat: [PROJ-2] count", red), ghPr(13, "proj-3-draft", "feat: [PROJ-3] repeat", { mergeable: "CONFLICTING" }), ghPr(14, "stray", "docs: [PROJ-11] a line")]);
-  const env = { PATH: process.env.PATH, HANDOVER_DIR: join(dir, "handover"), CONFIG_UI_IDLE_MS: "60000", CONFIG_UI_HIMMELCTL: join(import.meta.dir, "stub-himmelctl.js"), HIMMEL_SECRETS_KEYRING: "off", HIMMEL_CONFIG_DIR: join(dir, "conf"), HIMMEL_FLEET_T3_DB_TTL_MS: "0", ...db.env, ...src.env };
+  const env = { PATH: process.env.PATH, HANDOVER_DIR: join(dir, "handover"), CONFIG_UI_IDLE_MS: "60000", HIMMEL_STATUS_OPERATOR_VIEW: "on", CONFIG_UI_HIMMELCTL: join(import.meta.dir, "stub-himmelctl.js"), HIMMEL_SECRETS_KEYRING: "off", HIMMEL_CONFIG_DIR: join(dir, "conf"), HIMMEL_FLEET_T3_DB_TTL_MS: "0", ...db.env, ...src.env };
   const s = startServer({ onIdle: () => {}, port: 0, token: "t".repeat(64), env, now: () => Date.now() + clock.ahead });
   undo.push(() => s.stop());
   const read = async () => (await fetch(`http://127.0.0.1:${s.port}/api/status`, { headers: { "x-himmel-token": "t".repeat(64) } })).json() as Promise<StatusModel>;
@@ -363,6 +378,27 @@ test("readMainCiRuns reads active ci.yml runs on main including workflow_dispatc
   expect("runs" in res && res.runs.map((r) => [r.id, r.status, r.event])).toEqual([[910, "in_progress", "workflow_dispatch"], [908, "completed", "schedule"]]);
   expect(readFileSync(join(dir, "run-args"), "utf8")).toStartWith("run list --repo o/n --workflow ci.yml --branch main --limit 20 --json databaseId,");
   expect(await readMainCiRuns({ GH_CMD: join(dir, "none") }, "o/n")).toEqual({ absent: "the gh program is not on this machine" });
+});
+
+test("the checks of pull requests are counted per push: ended ones only, from the longest workflow of each, and no number below ten", async () => {
+  const at = (min: number) => new Date(NOW - 7_200_000 + min * 60_000).toISOString();
+  const run = (headSha: string, minutes: number, over: object = {}) => ({ headSha, status: "completed", conclusion: "success", startedAt: at(0), updatedAt: at(minutes), workflowName: "Pull request", ...over });
+  const rows = [
+    ...Array.from({ length: 8 }, (_, i) => [run(`p${i}`, i + 1), run(`p${i}`, 0.3, { workflowName: "Short" })]).flat(),
+    run("bad", 20, { conclusion: "failure" }), run("bad", 1), run("late", 30, { conclusion: "timed_out" }),
+    run("going", 90, { status: "in_progress", conclusion: "" }), run("newer", 1, { conclusion: "cancelled" }), run("newer", 1),
+    run("p1", 90, { conclusion: "skipped" }), run("p2", 90, { conclusion: "failure", workflowName: "codeowner-review-gate" }),
+  ];
+  const ten = { pushes: 10, failed: 2, minutes: 5, within: 20 };
+  expect(parsePrChecks(JSON.stringify(rows), 500)).toEqual(ten);
+  expect(parsePrChecks(JSON.stringify([...rows, run("cut", 1)]), rows.length + 1)).toEqual(ten);
+  expect(parsePrChecks(JSON.stringify(rows.filter((r) => r.headSha !== "late")), 500)).toBeNull();
+  const dir = scratch(), gh = join(dir, "gh");
+  writeFileSync(join(dir, "rows"), JSON.stringify(rows));
+  writeFileSync(gh, `#!/bin/sh\necho "$@" > '${join(dir, "args")}'\ncat '${join(dir, "rows")}'\n`, { mode: 0o755 });
+  expect(await readPrChecks({ PATH: process.env.PATH, GH_CMD: gh }, "o/n", NOW)).toEqual(ten);
+  expect(readFileSync(join(dir, "args"), "utf8")).toStartWith(`run list --repo o/n --event pull_request --created <=${new Date(NOW - 3_600_000).toISOString().slice(0, 19)}Z --limit 500 `);
+  expect(await readPrChecks({ GH_CMD: join(dir, "none") }, "o/n", NOW)).toBeNull();
 });
 
 test("approval-only checks classify from real gh pr list fields without timeouts or non-FAILURE conclusions, and per-role verdicts stay independent on one head", () => {

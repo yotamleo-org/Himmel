@@ -22,7 +22,7 @@ vm_env_init() {
     fi
     VBOXMANAGE="${VBOXMANAGE_PATH:-$HIMMEL_VM_AR_VBOXMANAGE_DEFAULT}"
     case "$VBOXMANAGE" in
-        /*|[A-Za-z]:*) ;;
+        /*) ;;
         */*) VBOXMANAGE="$PWD/$VBOXMANAGE" ;;
     esac
     export VBOXMANAGE_PATH="$VBOXMANAGE"

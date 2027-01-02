@@ -1,0 +1,6 @@
+# Rules of scripts/lint/check-ruff.mjs: pyflakes, syntax errors, bugbear, the errors of pylint, complexity.
+[lint]
+select = ["F", "E9", "B", "PLE", "C901"]
+
+[lint.mccabe]
+max-complexity = 30

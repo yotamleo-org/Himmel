@@ -21,7 +21,7 @@ cleanup() { rm -rf "$work"; }
 trap cleanup EXIT
 . "$repo_root/scripts/himmelctl/test/_hermetic-home.sh"
 
-lint_w="$(winpath "$lint")"
+lint_w="$lint"
 
 base_manifest() {
   cat <<'JSON'
@@ -54,10 +54,10 @@ JSON
 
 base_manifest_path="$work/base.json"
 base_manifest > "$base_manifest_path"
-base_manifest_w="$(winpath "$base_manifest_path")"
+base_manifest_w="$base_manifest_path"
 
 run_lint() {
-  "$node_bin" "$lint_w" "$(winpath "$1")"
+  "$node_bin" "$lint_w" "$1"
 }
 
 mutate_base() {
@@ -67,7 +67,7 @@ const [, basePath, outPath] = process.argv;
 const m = JSON.parse(require('fs').readFileSync(basePath, 'utf8'));
 $mutation
 require('fs').writeFileSync(outPath, JSON.stringify(m, null, 2));
-" "$base_manifest_w" "$(winpath "$out")"
+" "$base_manifest_w" "$out"
 }
 
 caseA="$work/case-a.json"
@@ -119,7 +119,7 @@ grepq "$errE" -i "cycle" || fail "case e: error should name the cycle (got: $err
 echo "ok: case e — a deps[] cycle exits 1 naming it"
 
 set +e
-outF=$(MANIFEST_PATH="$(winpath "$manifest_path")" "$node_bin" "$lint_w" 2>&1); rcF=$?
+outF=$(MANIFEST_PATH="$manifest_path" "$node_bin" "$lint_w" 2>&1); rcF=$?
 set -e
 [ "$rcF" -eq 0 ] || fail "case f: the real manifest.json should lint clean (got rc=$rcF): $outF"
 echo "ok: case f — the real manifest.json lints clean via the MANIFEST_PATH seam"
@@ -429,7 +429,7 @@ set -e
 [ "$rcCad" -eq 1 ] || fail "case cadence: a cadence install without a cadence-runs probe should exit 1 (got rc=$rcCad): $errCad"
 grepq "$errCad" -F "requires probe type 'cadence-runs'" || fail "case cadence: error should name the probe requirement (got: $errCad)"
 planCad=$("$node_bin" -e "
-const { planInstall } = require('$(winpath "$repo_root/scripts/himmelctl/lib/install-engine.js")');
+const { planInstall } = require('$repo_root/scripts/himmelctl/lib/install-engine.js');
 const item = { id: 'c', deps: [], install: { type: 'cadence' }, probe: { type: 'cadence-runs', script: 'scripts/x.sh' } };
 console.log(planInstall([item], { repoRoot: '/r', scope: 'user' }).map((p) => [p.cmd, ...p.args].join(' ')).join(';'));
 ")

@@ -4,7 +4,7 @@ import { test as nodeTest } from 'node:test';
 import { shard } from './testlib-shard.mjs';
 const test = shard(nodeTest);
 import assert from 'node:assert/strict';
-import { spawn, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { stationGrant } from './station-fallback.test.mjs';
@@ -15,7 +15,6 @@ import {
   keyNowhere, routeFixture, INVALID, TOO_LOW, keyMark, markAt, shadowPreflight, INVALID_KEY,
 } from './testlib-claude-api.mjs';
 
-const SELECTOR_INPUTS = ['supported-models.json'];
 const REPORT = join(HERE, 'cache-report.mjs');
 const autoKind = (f, kind, extra = {}) => launch(keyFiles(f), { HIMMEL_API_ACCOUNT: 'auto', HIMMEL_API_KIND: kind, ...extra });
 const chain = (f, value, extra = {}) => launch(keyFiles(f), { HIMMEL_API_ACCOUNT: 'auto', HIMMEL_API_CHAIN: value,

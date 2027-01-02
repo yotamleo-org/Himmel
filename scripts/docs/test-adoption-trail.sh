@@ -50,6 +50,13 @@ else
   bad "a trail page differs from what render.mjs builds (run: node site/src/trail/render.mjs)" "${sync_out:-render.mjs or levels.json missing}"
 fi
 
+no_gitleaks="$(grep -hE '(apt-get|brew) install .*jq' "$LEVELS" "$ROOT/docs/setup/install.md" | grep -v gitleaks)"
+if [ "$(grep -cE '(apt-get|brew) install .*jq' "$LEVELS")" -eq 2 ] && [ -z "$no_gitleaks" ]; then
+  ok "every tool line for a new user brings gitleaks, which the first commit needs"
+else
+  bad "a tool line for a new user leaves out gitleaks, so the first commit is refused" "$no_gitleaks"
+fi
+
 nojs_missing() {
   python3 -I - "$1" "$2" <<'PY' || echo "checker exited non-zero (rc=$?)"
 import html, json, re, sys
@@ -153,7 +160,7 @@ if [ "$have_data" = 1 ]; then
 
   n_shown="$(printf '%s\n' "$shown_ids" | grep -c .)"
   table="$(sed -n '/<table class="cadtbl">/,/<\/table>/p' "$LEVELS" 2>/dev/null)"
-  rows="$(printf '%s\n' "$table" | grep -o -E '<tr><td><code>[a-z-]+</code></td>' | sed -E 's/.*<code>([a-z-]+)<\/code>.*/\1/' | sort)"
+  rows="$(printf '%s\n' "$table" | grep -o -E '<tr><td><code>[a-z0-9-]+</code></td>' | sed -E 's/.*<code>([a-z0-9-]+)<\/code>.*/\1/' | sort)"
   if [ "$rows" = "$shown_ids" ]; then ok "the page's cadence table lists exactly the $n_shown shown cadences"; else bad "the page's cadence table rows differ from levels.json's shown cadences" "page: $(printf '%s' "$rows" | tr '\n' ' ')"; fi
   if grep -q -F "Scheduled jobs: pick from $n_shown<" "$LEVELS" 2>/dev/null; then ok "the cadence count on the page ($n_shown) = shown cadences"; else bad "the page must say 'Scheduled jobs: pick from $n_shown'"; fi
 
@@ -312,18 +319,18 @@ for pg in "$GS" "$INST" "$PAGE"; do
   else
     bad "$name never shows uninstall --yes (a bare uninstall aborts without a terminal)"
   fi
-  if grep -q -E 'wants a ticket reference|and a ticket reference such as' "$pg"; then
-    ok "$name states the ticket-reference prerequisite"
+  if grep -q -E 'ticket only after you chose a ticket +system' <<<"$(tr '\n' ' ' <"$pg")"; then
+    ok "$name says when the commit gate asks for a ticket"
   else
-    bad "$name never says the installed commit gate wants a ticket reference"
+    bad "$name never says that a commit needs a ticket only after a ticket system was chosen"
   fi
 done
 
 time_re='≈ ?[0-9]+ ?min|about (\*\*)?15 minutes|~15 minutes|in about 15 minutes|15-minute walkthrough|First 5 minutes|first 5 minutes|[Ff]ive-minute'
-if ! printf 'about **15 minutes\n' | grep -q -E "$time_re"; then
+if ! grep -q -E "$time_re" < <(printf 'about **15 minutes\n'); then
   bad "the time-promise matcher no longer matches its own positive control"
 fi
-if ! printf 'The setup takes about 15 minutes\n' | grep -q -E "$time_re"; then
+if ! grep -q -E "$time_re" < <(printf 'The setup takes about 15 minutes\n'); then
   bad "the time-promise matcher misses a plain-text about 15 minutes promise"
 fi
 time_files=("$GS" "${all_pages[@]}")

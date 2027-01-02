@@ -11,7 +11,7 @@ import { reportsAround, countedReport } from "./reports-around";
 import { renderFleetCap, renderReviewGate, reviewGateDraft } from "../public/render.js";
 
 const STUB = join(import.meta.dir, "stub-himmelctl.js");
-const REAL_BASE = join(import.meta.dir, "../../cr/critics.json");
+const REAL_BASE = join(import.meta.dir, "../../handover/critics.json");
 const TOKEN = "t".repeat(64);
 const BASE = {
   panel: [

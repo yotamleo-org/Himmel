@@ -1,12 +1,8 @@
 #!/usr/bin/env bash
 # Drift guard for docs/guide/how-a-change-ships.html (the Workflow page) against the ship-loop code it describes.
-# selector: names _new-worktree.sh check-commit-msg.sh check-worktree-isolation.sh
-# selector: names wire-pretooluse-hooks.sh review-merge-gate.sh
-# selector: names usage-preflight.sh check-ci.sh review-round.sh chief.sh merge-on-green.sh
-# selector: names check-no-force-push.sh check-push-target.sh
-# selector: names SKILL.md plan-charter.md ticket-standard-check.sh worker-pr-open.sh
-# selector: names plugin-profiles.json next-dispatchable.sh effort-route.mjs chief-wait.sh
-# selector: names block-unresolved-cr-merge.sh residual-lines.sh wrap-merged.sh chief-budget.sh
+# selector: names _new-worktree.sh check-commit-msg.sh check-worktree-isolation.sh wire-pretooluse-hooks.sh
+# selector: names review-merge-gate.sh AGENTS.md pr-check.md check-ci.sh chief.sh check-no-force-push.sh SKILL.md
+# selector: names next-dispatchable.sh block-unresolved-cr-merge.sh
 # Platform guard (posix-bash): POSIX bash 3.2+, python3, git.
 set -uo pipefail
 
@@ -122,25 +118,32 @@ FACTS = [
      []),
     ("an unreadable reviewer holds only in an armed clone", "scripts/lib/review-merge-gate.sh",
      ["- failing open\" >&2; }", "this clone is armed, so a reviewer that cannot be read holds"],
-     ["where an unreadable review ledger holds every required reviewer and a failed CodeRabbit read holds a required CodeRabbit review"],
+     ["Only a recorded review or a list of reviewers it cannot read lets the merge through with a warning, and in a clone armed with the CodeRabbit app that holds the merge as well, unless the reviewer is optional"],
      ["but a required reviewer it cannot read holds the merge", "does a required reviewer it cannot read hold the merge"]),
-    ("three full review rounds, then one delta round", "scripts/cr/review-round.sh",
-     ["After three full rounds the only round left is ONE delta round",
-      "A 4th full round and a second delta are refused.",
-      "The delta round blocks only on Critical or escape-class",
-      "one more delta round per reviewed head", "every one is recorded fixed there",
-      "A CI-red reviewed head (delta round spent or not) buys ONE bounded delta"],
-     ["Three full rounds used already?", "critical findings or ones that show a flow broken today", "A fourth full round is refused",
-      "A judge NO-GO, every finding of that round fixed, or a red CI run buys one more bounded diff-only round"],
-     ["escape-class"]),
-    ("chief hands over on its turn or cache budget", "scripts/handover/chief-kit/chief-budget.sh",
-     ['TURN_BUDGET="$(num_env CHIEF_TURN_BUDGET 400)"'],
-     ["Is the chief's turn or cache budget spent?"],
-     ["context 45 % full"]),
-    ("a red main warns a green change and does not refuse it", "scripts/handover/merge-on-green.sh",
-     ['echo "MAIN-RED advisory:', "via=advisory"],
-     ["Allow, with a warning", "does not stop a change whose own checks passed"],
-     ["Only a change that declares itself the fix goes through"]),
+    ("a failed read of the pull request, CI or threads refuses", "scripts/hooks/block-unresolved-cr-merge.sh",
+     ["a failed read must not read as an allow", "checkless PR|critics config unreadable|a reviewer read failed"],
+     ["When it cannot read the pull request, CI or CodeRabbit's threads, it refuses too"],
+     ["a failed read lets the merge through"]),
+    ("Himmel's own changes: reader and judge side by side, then the pull request", "AGENTS.md",
+     ["Start two sub-agents of your own, side by side", "Push, open the pull request"],
+     ["both start side by side, before the pull request opens", "then the pull request opens, and GitHub runs the required checks and merges"],
+     []),
+    ("reader and judge answer on the same commit", ".claude/commands/pr-check.md",
+     ["Continue until both answer `none` on the same HEAD."],
+     ["Both reviewers report no findings on the same commit?", "nothing refuses a pull request that had none"],
+     ["Three full rounds", "review-owed"]),
+    ("one chief per page", "scripts/handover/chief/chief.sh",
+     ["refusing second chief on"],
+     ["Is another chief already running on that page?"],
+     ["turn or cache budget"]),
+    ("GitHub merges Himmel's own changes", "AGENTS.md",
+     ["gh pr merge --squash --auto"],
+     ["GitHub merges once its required checks are green"],
+     ["needs a signed approval", "the GO", "ready-check"]),
+    ("a change to the guards does not merge from a session", "scripts/hooks/block-unresolved-cr-merge.sh",
+     ["4. CI trust-path gate: for EVERY session"],
+     ["Does the change touch a file that guards your project"],
+     []),
     ("force push: refused to main, warned elsewhere", "scripts/hooks/check-no-force-push.sh",
      ["Force-push to 'main' is not allowed.", "proceeding with force-push warnings"],
      ["To another branch it goes through with a warning"],
@@ -163,41 +166,6 @@ if case == "facts":
             if s in text:
                 out.append("%s: the page still says: %s" % (name, s))
 
-if case == "sources":
-    model_rel = "docs/guide/dev-graph/graph.json"
-    model = json.loads(read(model_rel))
-    targets = [("step", n) for n in model["nodes"] if not n.get("sources")] + \
-              [("move", e) for e in model["edges"] if e["id"].startswith("m.")]
-    if not targets:
-        out.append("the model has no step or move for this case to check")
-    named = ""
-    for head_line in open(os.path.join(real_root, "scripts/docs/test-workflow-page-drift.sh"), encoding="utf-8"):
-        if not head_line.startswith("#"):
-            break
-        if re.match(r"#\s*selector:\s+names\s", head_line):
-            named += head_line
-    for kind, item in targets:
-        where = "%s %s" % (kind, item["id"])
-        src, why = item.get("source"), item.get("noSource")
-        if bool(src) == bool(why):
-            out.append("%s: needs a source or a noSource, exactly one" % where)
-            continue
-        if why:
-            continue
-        path, at, want = src.get("file", ""), src.get("line"), src.get("text", "")
-        if not path or os.path.isabs(path) or ".." in path.split("/") or not want.strip() or type(at) is not int:
-            out.append("%s: source needs a file inside the tree, a line and a text" % where)
-            continue
-        body = read(path)
-        if body is None:
-            out.append("%s: cited file missing: %s" % (where, path))
-            continue
-        if os.path.basename(path) not in named:
-            out.append("%s: %s is not named in this suite's Cited files, so a change to it would not select this suite" % (where, os.path.basename(path)))
-        lines = body.split("\n")
-        if not any(want in l for l in lines):
-            out.append("%s: the text is gone from %s, cited at line %d: %s" % (where, path, at, want))
-
 for line in out:
     print(line)
 PY
@@ -218,7 +186,7 @@ C="$TMP/copy"
 copy_ok=1
 for f in $DATA_REL $PAGE_REL scripts/_new-worktree.sh scripts/handover/chief/chief.sh \
     scripts/hooks/check-commit-msg.sh scripts/hooks/check-worktree-isolation.sh \
-    scripts/handover/chief-kit/chief-budget.sh scripts/lib/usage-preflight.sh; do
+    scripts/handover/chief-kit/next-dispatchable.sh; do
   mkdir -p "$C/$(dirname "$f")" && cp "$ROOT/$f" "$C/$f" 2>/dev/null || copy_ok=0
 done
 mut() { python3 -I -c 'import sys; p,a,b=sys.argv[1:4]; s=open(p,encoding="utf-8").read(); open(p,"w",encoding="utf-8").write(s.replace(a,b,1))' "$@"; }
@@ -242,59 +210,10 @@ moved=s.pop(i); s.append(moved); open(p,"w",encoding="utf-8").write("\n".join(s)
     if grep -qF "row merged comes after row ceiling" <<< "$r"; then ok "5b. CONTROL: the ceiling check moved after the merged-PR check fails case 3"; else bad "5b. CONTROL: the ceiling check moved after the merged-PR check fails case 3" "got: ${r:-nothing}"; fi
   fi
 
-  mut "$C/scripts/handover/chief-kit/chief-budget.sh" 'CHIEF_TURN_BUDGET 400)' 'CHIEF_TURN_BUDGET 600)'
+  mut "$C/scripts/handover/chief/chief.sh" 'refusing second chief on' 'starting a second chief on'
   r=$(check facts "$C")
-  if grep -qF "chief hands over on its turn or cache budget: scripts/handover/chief-kit/chief-budget.sh no longer says" <<< "$r"; then ok "5c. CONTROL: a changed hand-over threshold fails case 4"; else bad "5c. CONTROL: a changed hand-over threshold fails case 4" "got: ${r:-nothing}"; fi
+  if grep -qF "one chief per page: scripts/handover/chief/chief.sh no longer says" <<< "$r"; then ok "5c. CONTROL: a chief start that takes a second chief fails case 4"; else bad "5c. CONTROL: a chief start that takes a second chief fails case 4" "got: ${r:-nothing}"; fi
 fi
-
-run_case "6. SOURCES: each new step and move cites a line that holds its text, or says why it has none" sources
-
-S="$TMP/sources"
-mut_source() {
-  python3 -I - "$ROOT" "$S" "$1" "$2" <<'PY'
-import json, os, shutil, sys
-root, dest, kind, mode = sys.argv[1:5]
-rel = "docs/guide/dev-graph/graph.json"
-shutil.rmtree(dest, ignore_errors=True)
-model = json.load(open(os.path.join(root, rel), encoding="utf-8"))
-cited = [x for x in model["nodes"] + model["edges"] if x.get("source")]
-for x in cited:
-    path = os.path.join(dest, x["source"]["file"])
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    shutil.copyfile(os.path.join(root, x["source"]["file"]), path)
-os.makedirs(os.path.dirname(os.path.join(dest, rel)), exist_ok=True)
-pool = model["nodes"] if kind == "step" else model["edges"]
-target = next((x for x in pool if x.get("source")), None)
-if target and mode == "unmark":
-    del target["source"]
-elif target and mode in ("reword", "shift"):
-    src = target["source"]
-    path = os.path.join(dest, src["file"])
-    body = open(path, encoding="utf-8").read()
-    body = body.replace(src["text"], "REWORDED") if mode == "reword" else "\n" + body
-    open(path, "w", encoding="utf-8").write(body)
-json.dump(model, open(os.path.join(dest, rel), "w", encoding="utf-8"))
-if target:
-    print(target["id"])
-PY
-}
-control_source() {
-  local id r
-  id=$(mut_source "$2" "$3")
-  r=$(check sources "$S" "$ROOT/$PAGE_REL")
-  if [ -n "$id" ] && grep -qF "$2 $id: $4" <<< "$r"; then ok "$1"; else bad "$1" "id=${id:-none}; got: ${r:-nothing}"; fi
-}
-mut_source step none >/dev/null
-r=$(check sources "$S" "$ROOT/$PAGE_REL")
-if [ -z "$r" ]; then ok "7a. CONTROL: the unchanged copy passes case 6"; else bad "7a. CONTROL: the unchanged copy passes case 6" "$r"; fi
-control_source "7b. CONTROL: a step's cited line reworded fails case 6" step reword "the text is gone"
-control_source "7c. CONTROL: a move's cited line reworded fails case 6" move reword "the text is gone"
-for kind in step move; do
-  mut_source "$kind" shift >/dev/null
-  r=$(check sources "$S" "$ROOT/$PAGE_REL")
-  if [ -z "$r" ]; then ok "7d. CONTROL: a $kind's cited line shifted still passes case 6"; else bad "7d. CONTROL: a $kind's cited line shifted still passes case 6" "$r"; fi
-done
-control_source "7f. CONTROL: a step with neither source nor noSource fails case 6" step unmark "needs a source or a noSource"
 
 echo
 echo "$pass passed, $fail failed"

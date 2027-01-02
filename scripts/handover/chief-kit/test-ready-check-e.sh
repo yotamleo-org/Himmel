@@ -14,7 +14,8 @@ GOOMAL_ID=U_kgDOBieNbw
 mkdir -p "$OUT_ANCHOR/scripts/handover/chief-kit" "$OUT_ANCHOR/scripts/cr" "$OUT_ANCHOR/scripts/handover/perspectives" "$OUT_HOME/.himmel"
 cp "$SCRIPT" "$OUT_SCRIPT"
 cp -R "$HERE/../../lib" "$HERE/../../ci" "$HERE/../../testing" "$OUT_ANCHOR/scripts/"
-[ ! -f "$HERE/../../cr/blast-scope.cjs" ] || cp "$HERE/../../cr/blast-scope.cjs" "$OUT_ANCHOR/scripts/cr/blast-scope.cjs"
+cp "$HERE/../../cr/blast-scope.cjs" "$OUT_ANCHOR/scripts/cr/"
+cp "$HERE/../blast-scope.cjs" "$HERE/../claude-floor.mjs" "$OUT_ANCHOR/scripts/handover/"
 cp "$HERE/../../cr/clear-review-marker.sh" "$HERE/../../cr/anchor-handoff.sh" "$HERE/../../cr/ledger-amend-auth.js" "$HERE/../../cr/review-round.sh" "$OUT_ANCHOR/scripts/cr/"
 cp "$HERE/../../cr/claude-floor.mjs" "$OUT_ANCHOR/scripts/cr/"
 mkdir -p "$OUT_ANCHOR/scripts/lib"
@@ -31,7 +32,7 @@ cat > "$OUT_ANCHOR/scripts/check-ci.sh" <<'STUB'
 #!/usr/bin/env bash
 # stub check-ci: logs the CodeRabbit env it saw; CR_APP=0 / CR_PROFILE=none skip the findings read, as the real one does
 printf 'args=%s CR_APP=%s CR_PROFILE=%s CR_BOT_USER_ID=%s\n' "$*" "${CR_APP-unset}" "${CR_PROFILE-unset}" "${CR_BOT_USER_ID-unset}" >> "$OUT_CHECKCI_LOG"
-[ -z "${STUB_CHECKCI_SLEEP:-}" ] || sleep 60
+[ -z "${STUB_CHECKCI_SLEEP:-}" ] || { echo begun >> "$STUB_CHECKCI_SLEEP"; sleep 60; echo ended >> "$STUB_CHECKCI_SLEEP"; }
 [ "${CR_APP:-}" != 0 ] && [ "${CR_PROFILE:-}" != none ] || exit 0
 exit "${STUB_CHECKCI_RC:-0}"
 STUB
@@ -107,7 +108,7 @@ GOLD_MEMBER="[PASS] 1. head=$SHA matches, mergeStateStatus=CLEAN
 [PASS] 3b. every resolved CodeRabbit thread carries a reply
 NOTE 4. recorded for this head: codex
 [PASS] 24. user summary: the body opens with a user summary
-[PASS] 23. core: NOT-CORE
+[PASS] 23. ticket key: $KP-100
 [PASS] 25. proof: the body shows one; the judge says whether it fits, or the chief where no judge is owed
 [PASS] 25e. not required (no active-kind path)
 NOTE 26. not re-run (status read)
@@ -261,11 +262,9 @@ contains "T1.23 check-ci ran as --threads-only on the PR" "$(cat "$OUT_CHECKCI_L
 mv "$OUT_ANCHOR/scripts/check-ci.sh" "$tmp/checkci-aside.sh"
 out="$(run_out)"; contains "T1.23 a missing check-ci FAILs 16e" "$out" "scripts/check-ci.sh not found"
 mv "$tmp/checkci-aside.sh" "$OUT_ANCHOR/scripts/check-ci.sh"
-t0=$(date +%s)
-out="$(STUB_CHECKCI_SLEEP=1 run_out)"
-t1=$(date +%s)
+out="$(STUB_CHECKCI_SLEEP="$tmp/checkci-stall" run_out)"
 contains "T1.23 a hung check-ci FAILs 16e at the bound" "$out" "past its 20s bound"
-check "T1.23 a hung check-ci is cut off within the bound" "$([ $((t1 - t0)) -lt 55 ] && echo yes || echo no)" "yes"
+check "T1.23 a hung check-ci is cut off before it answers" "$(sort -u "$tmp/checkci-stall")" "begun"
 out_reset; row_impacted 1
 out="$(run_out)"
 contains "T1.24 an impacted row with rc 1 FAILs 16f" "$out" "[FAIL] 16f."
@@ -326,11 +325,9 @@ out="$(STUB_CR_DESC='Review skipped: automatic reviews are disabled' run_out)"; 
 out="$(STUB_CR_DESC='Review rate limited' run_out)"; contains "T1.47 a rate-limited status passes 16h with a note" "$out" "[PASS] 16h. CodeRabbit at ${SHA:0:7} is skipped"
 out="$(STUB_CR_DESC='Review in progress' STUB_CR_STATE=pending run_out)"; contains "T1.47 a running CodeRabbit review passes 16h with a note" "$out" "[PASS] 16h. CodeRabbit at ${SHA:0:7} is pending"
 out="$(STUB_CR_DESC="$OUT_CR_OK" run_out)"; contains "T1.47 control: a completed CodeRabbit review passes 16h" "$out" "[PASS] 16h."
-t0=$(date +%s)
-out="$(STUB_CR_DESC="$OUT_CR_OK" STUB_CR_SLEEP=1 run_out)"
-t1=$(date +%s)
+out="$(STUB_CR_DESC="$OUT_CR_OK" STUB_CR_SLEEP="$tmp/cr-stall" run_out)"
 contains "T1.55 a CodeRabbit read past the bound passes 16h with a note" "$out" "[PASS] 16h. CodeRabbit at ${SHA:0:7} is unreadable"
-check "T1.55 a hung CodeRabbit read is cut off within the bound" "$([ $((t1 - t0)) -lt 80 ] && echo yes || echo no)" "yes"
+check "T1.55 a hung CodeRabbit read is cut off before it answers" "$(sort -u "$tmp/cr-stall")" "begun"
 cr_row() {
     printf '{"context":"%s","state":"%s","description":"%s","created_at":"2026-11-04T00:00:00Z","creator":{"id":%s,"login":"x[bot]","type":"Bot"}}' "$2" "$3" "$4" "$1"
 }
@@ -415,11 +412,11 @@ check "17c contract yes needs no remainder: exit 0" "$R17_RC" "0"
 contains "17c: item 17 passes" "$R17_OUT" "[PASS] 17."
 RUN_FLAGS="--contract no --require-contract"
 R17_RC=0; R17_OUT="$(STUB_PR_TITLE='chore: no ticket key in this title' run)" || R17_RC=$?
-check "17d a title with no key is not a partial merge: items 23 and 25e alone fail it" "$R17_RC|$(printf '%s\n' "$R17_OUT" | grep '^\[FAIL\]')" "1|[FAIL] 23. core: no ticket key in the title (put the ticket key in the PR title as [KEY])
+check "17d a title with no key is not a partial merge: items 23 and 25e alone fail it" "$R17_RC|$(printf '%s\n' "$R17_OUT" | grep '^\[FAIL\]')" "1|[FAIL] 23. ticket key: no ticket key in the title (put the ticket key in the PR title as [KEY])
 [FAIL] 25e. no ticket key"
 contains "17d: item 17 passes as not applicable" "$R17_OUT" "[PASS] 17."
 R17_RC=0; R17_OUT="$(STUB_PR_TITLE='feat(x): '"$KP"'-100 thing without brackets' run)" || R17_RC=$?
-check "17e an unbracketed key is no key to the merge, so no remainder is read: items 23 and 25e alone fail it" "$R17_RC|$(printf '%s\n' "$R17_OUT" | grep '^\[FAIL\]')" "1|[FAIL] 23. core: no ticket key in the title (put the ticket key in the PR title as [KEY])
+check "17e an unbracketed key is no key to the merge, so no remainder is read: items 23 and 25e alone fail it" "$R17_RC|$(printf '%s\n' "$R17_OUT" | grep '^\[FAIL\]')" "1|[FAIL] 23. ticket key: no ticket key in the title (put the ticket key in the PR title as [KEY])
 [FAIL] 25e. no ticket key"
 contains "17e: item 17 passes as not applicable" "$R17_OUT" "[PASS] 17."
 R17_HANDED='## Ticket coverage\n- ask one: done\n- ask two: deferred \xe2\x86\x92 '"$KP"'-2\n'

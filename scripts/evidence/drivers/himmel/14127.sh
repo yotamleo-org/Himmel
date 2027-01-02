@@ -50,7 +50,7 @@ v="$w/root/$scope/verdicts/J"
 mkdir -p "$v" || fail "verdict folder"
 record() {
     # shellcheck disable=SC2016  # the backticks are the verdict line's literal text
-    printf '# VERDICT J - %s\n\n## Verdict\n\n**GO** for head `%s`.\n\npr: 7\nmodel: claude-opus-5-5\neffort: high\n%s' "$1" "$2" "$3" > "$v/$1.md"
+    printf '# VERDICT J - %s\n\n## Verdict\n\n**GO** for head `%s`.\n\npr: 7\nmodel: claude-opus-5-6\neffort: high\n%s' "$1" "$2" "$3" > "$v/$1.md"
     mac="$(gate go_verdict_mac "$scope" J "$1" < "$v/$1.md")" || fail "signature of $1"
     printf 'mac: %s\n' "$mac" >> "$v/$1.md"
 }

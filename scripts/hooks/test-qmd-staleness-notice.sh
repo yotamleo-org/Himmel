@@ -63,23 +63,6 @@ if [ -n "${FAKE_HANG:-}" ]; then
     # point of the descendant-cleanup case below.
     sleep "$FAKE_HANG" &
     [ -n "${FAKE_CHILD_PID_FILE:-}" ] && printf '%s\n' "$!" > "$FAKE_CHILD_PID_FILE"
-    # A NATIVE Windows grandchild, published by WINPID. `sleep` above is an
-    # MSYS program, and MSYS process groups are a construct of msys-2.0.dll —
-    # so killing an MSYS descendant proves nothing about a native one, and the
-    # real subject IS native: qmd here is a bun-compiled PE. Measured: a native
-    # child spawned this way INHERITS the MSYS job pgid and dies with the group
-    # signal, in both the parent-alive and the re-parented case. Pinned here so
-    # that stays a property of the suite rather than of a probe transcript.
-    # Absolute paths, supplied by the caller: this branch runs under a PATH
-    # stripped to the fallback's own needs, and padding that stub dir to make
-    # these resolve would dilute the very condition the case exists to create.
-    if [ -n "${FAKE_NATIVE_WINPID_FILE:-}" ]; then
-        "$FAKE_PING_BIN" -n "$FAKE_HANG" 127.0.0.1 >/dev/null 2>&1 &
-        _native_pid=$!
-        "$FAKE_PS_BIN" -W 2>/dev/null \
-            | "$FAKE_AWK_BIN" -v p="$_native_pid" '$1==p{print $4}' \
-            > "$FAKE_NATIVE_WINPID_FILE"
-    fi
     wait
 fi
 exit "${FAKE_RC:-0}"
@@ -130,7 +113,8 @@ empty "HIMMEL_LEAN_WORKER_SESSION=1 silences a real staleness verdict" "$(run 3 
 has "HIMMEL_LEAN_WORKER_SESSION=0 keeps today's verdict (fail-open)" "$(run 3 'GUARD-BANNER-LEAN' HIMMEL_LEAN_WORKER_SESSION=0)" "GUARD-BANNER-LEAN"
 
 echo "== verdicts speak up =="
-for rc in 3 4 5 8; do
+hasnt "rc 9 (a shrunken collection) is a verdict, not an unknown code" "$(run 9 'GUARD-BANNER-9')" "UNVERIFIED this session"
+for rc in 3 4 5 8 9; do
     out=$(run "$rc" "GUARD-BANNER-$rc")
     has "rc $rc emits a system-reminder" "$out" "<system-reminder>"
     has "rc $rc relays the guard's own text" "$out" "GUARD-BANNER-$rc"
@@ -209,20 +193,8 @@ else
 
     CHILD_PID_FILE="$SANDBOX/child.pid"
     : > "$CHILD_PID_FILE"
-    NATIVE_WINPID_FILE="$SANDBOX/native.winpid"
-    : > "$NATIVE_WINPID_FILE"
-    ping_bin=$(command -v ping 2>/dev/null || true)
-    ps_bin=$(command -v ps 2>/dev/null || true)
-    awk_bin=$(command -v awk 2>/dev/null || true)
-    native_req=""
-    if command -v tasklist >/dev/null 2>&1 && ps -W >/dev/null 2>&1 \
-        && [ -n "$ping_bin" ] && [ -n "$ps_bin" ] && [ -n "$awk_bin" ]; then
-        native_req="$NATIVE_WINPID_FILE"
-    fi
     out=$(env FAKE_RC=0 FAKE_SAY='' FAKE_HANG=25 FAKE_ARGV_FILE="$ARGV_FILE" QMD_STALENESS_CACHE_TTL=0 \
         FAKE_CHILD_PID_FILE="$CHILD_PID_FILE" \
-        FAKE_NATIVE_WINPID_FILE="$native_req" FAKE_PING_BIN="$ping_bin" \
-        FAKE_PS_BIN="$ps_bin" FAKE_AWK_BIN="$awk_bin" \
         PATH="$NOTIMEOUT_BIN" bash "$SANDBOX/hooks/qmd-staleness-notice.sh" </dev/null 2>/dev/null)
     has "a hung guard is REPORTED, not silently killed" "$out" "UNVERIFIED this session"
     has "and reported as a timeout" "$out" "timed out"
@@ -238,40 +210,23 @@ else
             pass "the wedged descendant is killed too"
         fi
     fi
-    if [ -z "$native_req" ]; then
-        pass "native-descendant case SKIPPED (no tasklist/ps -W on this station)"
-    else
-        native_winpid=$(cat "$NATIVE_WINPID_FILE" 2>/dev/null || echo "")
-        if [ -z "$native_winpid" ]; then
-            fail "the wedged NATIVE descendant is killed too" \
-                "the fake guard never published a native winpid"
-        else
-            sleep 1
-            if tasklist //FI "PID eq $native_winpid" 2>/dev/null | grep -q "$native_winpid"; then
-                fail "the wedged NATIVE descendant is killed too" \
-                    "winpid $native_winpid survived the timeout"
-            else
-                pass "the wedged NATIVE descendant is killed too"
-            fi
-        fi
-    fi
 fi
 
-echo '== a Windows timeout.exe on PATH must not defeat the check =='
+echo '== a timeout that is not the GNU one must not defeat the check =='
 if [ "$stub_ok" -ne 1 ]; then
     pass "non-GNU timeout case SKIPPED (no timeout-free PATH to build on)"
 else
-    WINTIMEOUT_BIN="$SANDBOX/win-timeout-bin"
-    mkdir -p "$WINTIMEOUT_BIN"
-    for f in "$NOTIMEOUT_BIN"/*; do cp "$f" "$WINTIMEOUT_BIN/"; done
-    printf '#!/bin/sh\necho "Invalid value for timeout (/T)" >&2\nexit 1\n' > "$WINTIMEOUT_BIN/timeout"
-    chmod +x "$WINTIMEOUT_BIN/timeout"
+    OTHERTIMEOUT_BIN="$SANDBOX/other-timeout-bin"
+    mkdir -p "$OTHERTIMEOUT_BIN"
+    for f in "$NOTIMEOUT_BIN"/*; do cp "$f" "$OTHERTIMEOUT_BIN/"; done
+    printf '#!/bin/sh\necho "Invalid value for timeout (/T)" >&2\nexit 1\n' > "$OTHERTIMEOUT_BIN/timeout"
+    chmod +x "$OTHERTIMEOUT_BIN/timeout"
     out=$(env FAKE_RC=3 FAKE_SAY='GUARD-BANNER-3' FAKE_ARGV_FILE="$ARGV_FILE" QMD_STALENESS_CACHE_TTL=0 \
-        PATH="$WINTIMEOUT_BIN" bash "$SANDBOX/hooks/qmd-staleness-notice.sh" </dev/null 2>/dev/null)
+        PATH="$OTHERTIMEOUT_BIN" bash "$SANDBOX/hooks/qmd-staleness-notice.sh" </dev/null 2>/dev/null)
     has "the guard still runs under a non-GNU timeout" "$out" "GUARD-BANNER-3"
     hasnt "and is NOT misreported as operator misconfiguration" "$out" "MISCONFIGURED"
     out=$(env FAKE_RC=0 FAKE_SAY='' FAKE_HANG=25 FAKE_ARGV_FILE="$ARGV_FILE" QMD_STALENESS_CACHE_TTL=0 \
-        PATH="$WINTIMEOUT_BIN" bash "$SANDBOX/hooks/qmd-staleness-notice.sh" </dev/null 2>/dev/null)
+        PATH="$OTHERTIMEOUT_BIN" bash "$SANDBOX/hooks/qmd-staleness-notice.sh" </dev/null 2>/dev/null)
     has "a hang is still bounded and reported" "$out" "UNVERIFIED this session"
     has "and still named as a timeout" "$out" "timed out"
 fi

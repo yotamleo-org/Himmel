@@ -17,7 +17,7 @@ cat >"$T/home/.claude.json" <<EOF
 EOF
 unset HIMMEL_MCP_SECRETS_DIR
 unset HIMMEL_MCP_ONDEMAND_FILE
-export HOME="$T/home" USERPROFILE="$T/home" HIMMEL_MCP_PROFILES_OUT="$T/out"
+export HOME="$T/home" HIMMEL_MCP_PROFILES_OUT="$T/out"
 
 node "$HERE/build-mcp-profiles.mjs" >"$T/gen.log" 2>&1
 P="$T/out/local.secrets.json"
@@ -94,7 +94,7 @@ if [ "$(runs)" = "$FAKE" ]; then ok "the user's saved profile still starts the s
 USERKEY="user-key-$$-not-real"
 OURKEY="our-key-$$-not-real"
 fresh() {
-  export HOME="$T/$1/home" USERPROFILE="$T/$1/home" HIMMEL_MCP_PROFILES_OUT="$T/$1/out"
+  export HOME="$T/$1/home" HIMMEL_MCP_PROFILES_OUT="$T/$1/out"
   R="$HOME/.config/himmel/mcp-secrets"; D="$R/onepassword"; L="$T/$1/gen.log"
   mkdir -p "$HOME" "$HIMMEL_MCP_PROFILES_OUT"
 }
@@ -128,7 +128,7 @@ fs.renameSync = (src, dest) => {
     fs.renameSync = rename;
     const { SECOND_HOME, SECOND_OUT, SHARED_ROOT, RESULT } = process.env;
     const child = spawnSync(process.execPath, [process.argv[1]], {
-      env: { ...process.env, NODE_OPTIONS: "", HOME: SECOND_HOME, USERPROFILE: SECOND_HOME,
+      env: { ...process.env, NODE_OPTIONS: "", HOME: SECOND_HOME,
         HIMMEL_MCP_PROFILES_OUT: SECOND_OUT, HIMMEL_MCP_SECRETS_DIR: SHARED_ROOT },
       timeout: 10000, encoding: "utf8",
     });
