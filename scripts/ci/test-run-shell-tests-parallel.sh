@@ -187,7 +187,7 @@ if sb=$(mk_sandbox); then
   printf '*/scripts/test-c-alone.sh  fixture: must run alone\n' > "$sb/deny.txt"
   out=$(SUITE_JOBS=2 SUITE_STOP_ON_FAIL=1 SUITE_PARALLEL_DENY="$sb/deny.txt" env -u SUITE_TIER_MODE bash "$RUNNER" "$sb/scripts" 2>&1); rc=$?
   if [ "$rc" -ne 0 ] && [ -z "$(peak_of "$sb" test-c-alone.sh)" ] \
-     && printf '%s\n' "$out" | sed -n '/^STOPPED:/,$p' | grep -qF "$sb/scripts/test-c-alone.sh"; then
+     && grep -qF "$sb/scripts/test-c-alone.sh" < <(printf '%s\n' "$out" | sed -n '/^STOPPED:/,$p'); then
     pass "P6: test-c-alone.sh never started and is named under STOPPED"
   else
     fail "P6: expected a non-zero rc and test-c-alone.sh unrun under STOPPED, got rc=$rc peak.log=$(tr '\n' ' ' < "$sb/peak.log"); out: $out"

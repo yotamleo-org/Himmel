@@ -18,13 +18,11 @@
 #      [--model <id>] [--effort <level>]   (the judge's; write-verdict.sh refuses a verdict without both)
 #   2. GO only: go.sh [--trust-reviewed <qid>] [--doc <doc>] <n> <head>   (--trust adds the
 #      flag; go.sh's own ready-check is never bypassed; it also persists the chief GO as a
-#      record and delivers it to the PR's worker, printing SENT or NOT-SENT <reason>)
+#      record and prints NOT-SENT <reason>, with the worker's message when it can word one)
 #   3. with --doc: append-results.sh <doc> "<qid> answer: <answer> · GO <n> <head8>"
 #   4. GO with --doc: node board.mjs --doc <doc> --changed. A render failure only
 #      warns: the GO is already written.
-#   5. GO: when go.sh printed `SENT <n> <head8> to <label> bus=#<k>`, prints
-#      `worker message: delivered (bus #<k>)`: the worker has its GO. Otherwise (NOT-SENT,
-#      or a path alone after a deadline cut) prints the worker message without a token
+#   5. GO: prints the worker message without a token
 #      (go-deliver.sh's gd_message: GO <n> <head> and the merge command) for the chief to
 #      send with the worker's token.
 #
@@ -126,7 +124,6 @@ if [ "$ANSWER" = "GO" ]; then
     [ -z "$GO_OUT" ] || printf '%s\n' "$GO_OUT"
     GO_LAST=${GO_OUT##*$'\n'}
     case "$GO_LAST" in */.locks/go/"$PR.$HEAD_SHA") GO_FILE="$GO_LAST" ;; esac
-    SENT_LINE=$(printf '%s\n' "$GO_OUT" | grep -m1 -E "^SENT $PR ${HEAD_SHA:0:8} to [^ ]+ bus=#[0-9]+$") || SENT_LINE=""  # swallow-ok: no SENT line prints the worker message below
 fi
 
 if [ -n "$DOC" ]; then
@@ -140,10 +137,6 @@ fi
 
 if [ "$ANSWER" = "GO" ]; then
     echo
-    if [ -n "$SENT_LINE" ]; then
-        echo "worker message: delivered (bus ${SENT_LINE##*bus=})"
-        exit 0
-    fi
     ANCHOR="$(git -C "$HERE" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)"
     ANCHOR="${ANCHOR%/.git}"
     [ -n "$ANCHOR" ] || ANCHOR="$(cd "$HERE/../../.." && pwd)"

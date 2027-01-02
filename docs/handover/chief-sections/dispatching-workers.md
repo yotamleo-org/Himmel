@@ -87,7 +87,7 @@ line and no per-ticket reason.
   and launch gates (`gen-briefs`, `next-dispatchable`, `brief-lint`), merge and GO (`merge-on-green.sh`, `go`, `auto-go`,
   `ready-check`, `verdict-go`, the `pr-check-*` and `review-round` scripts), the
   release engine under `scripts/jira/src/release/` with `core-paths.txt` itself,
-  the bus plugin and the handover libraries (`handover-path`, `flags`), the hook
+  the handover libraries (`handover-path`, `flags`), the hook
   library and `.claude/settings.json`, `queue-lock.sh`, and minerva (its skill,
   command, spec-gate and trace-lint scripts and critic hook). A ticket is core
   when its brief's Writes match that list, or when it carries the Jira label

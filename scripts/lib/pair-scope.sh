@@ -30,7 +30,7 @@ registry=$("$node" -e '
   const { baseRegistry } = require(process.argv[1]);
   const reg = baseRegistry(process.argv[2]);
   process.stdout.write(Object.prototype.hasOwnProperty.call(reg, "pair_scope") ? "set\t" + JSON.stringify(reg.pair_scope) : "absent");
-' "$_ps_dir/../cr/critic-pair.cjs" "$anchor" 2>/dev/null) || say "pair refused base=none registry-unreadable"
+' "$_ps_dir/../handover/critic-pair.cjs" "$anchor" 2>/dev/null) || say "pair refused base=none registry-unreadable"
 [ "$registry" != absent ] || say "single off"
 scope_json="${registry#set$'\t'}"
 
@@ -52,7 +52,7 @@ found=$(git -C "$root" -c core.quotePath=false diff --no-renames --name-only -z 
     const paths = require("fs").readFileSync(0, "utf8").split("\0").filter(Boolean);
     const hit = paths.find(inScope);
     process.stdout.write(hit === undefined ? "none" : /[\x00-\x1f\x7f-\x9f]/.test(hit) ? "ctl" : "hit\t" + hit);
-  ' "$_ps_dir/../cr/blast-scope.cjs" 2>/dev/null) || say "pair refused base=$mbase diff-failed"
+  ' "$_ps_dir/../handover/blast-scope.cjs" 2>/dev/null) || say "pair refused base=$mbase diff-failed"
 case "$found" in
   ctl) say "pair refused base=$mbase unprintable-path" ;;
   "hit"$'\t'*) say "pair blast base=$mbase ${found#hit$'\t'}" ;;

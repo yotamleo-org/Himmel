@@ -280,9 +280,10 @@ for (const slug of e.RG_SLUGS.split(" ").filter(Boolean)) {
     out.push([slug, state, detail.replace(/[\t\n]/g, " ")].join("\t"));
     if (ofPrCheck(slug) && state === "pass") {
         const by = str(okRows[okRows.length - 1].responding_model);
-        let family = null;
-        try { family = require(e.RG_MF).familyOf(by); } catch (_) { family = null; }
-        out.push(["@by", slug, by.replace(/[\t\n]/g, " "), family || "-"].join("\t"));
+        const fam = (name) => { try { return require(e.RG_MF).familyOf(name); } catch (_) { return null; } };
+        const pairs = okRows.map((o) => [fam(str(o.responding_model)), fam(str(o.writer_model))]).filter(([a, b]) => a && b);
+        const writer = pairs.some(([a, b]) => a !== b) ? "other" : pairs.length ? "same" : "unknown";
+        out.push(["@by", slug, by.replace(/[\t\n]/g, " "), fam(by) || "-", writer].join("\t"));
     }
     if (slug === "claude-floor" && rows.length) out.push("@floor-head\t" + head);
     if (inSlot && acceptedRows.length) out.push("@accepted\t" + slug);
@@ -579,7 +580,7 @@ _crg_family_hold() {
 }
 
 _crg_pair() {
-    local head="$1" carried="${2:-}" anchor="" line="" root common origin node slot_f="" ctx_f="" got="" state why reason fams ask="$1" authors="${_CRG_PAIR_AUTHORS:-}"
+    local head="$1" carried="${2:-}" anchor="" line="" root common origin node pair_js slot_f="" ctx_f="" got="" state why reason fams ask="$1" authors="${_CRG_PAIR_AUTHORS:-}"
     local carry="" carry_scope="" tip_scope
     _CRG_PAIR_NOTE=""; _CRG_PAIR_HOLD=""
     if [ -n "${HIMMEL_REPO:-}" ]; then
@@ -611,13 +612,15 @@ _crg_pair() {
         state=incomplete; why="config-error"
         origin=$(git config --get remote.origin.url 2>/dev/null) || origin=""
         node=$(_ccfg_node) || node=""
+        pair_js="$anchor/scripts/handover/critic-pair.cjs"
+        [ -f "$pair_js" ] || pair_js="$anchor/scripts/cr/critic-pair.cjs"
         slot_f=$(mktemp 2>/dev/null) || slot_f=""
         ctx_f=$(mktemp 2>/dev/null) || ctx_f=""
         if [ -n "$common" ] && [ -n "$node" ] && [ -n "$slot_f" ] && [ -n "$ctx_f" ] \
             && critics_config_resolve "$anchor/scripts/cr" > "$slot_f" 2>/dev/null \
-            && "$node" "$anchor/scripts/cr/critic-pair.cjs" context --root "$root" --branch "$_CRG_PAIR_BRANCH" --head "$head" \
+            && "$node" "$pair_js" context --root "$root" --branch "$_CRG_PAIR_BRANCH" --head "$head" \
                 --slot-json "$slot_f" --families "$authors" --origin "$origin" --anchor "$anchor" > "$ctx_f" 2>/dev/null; then
-            got=$(CR_LEDGER="$common/cr-critic-scores.jsonl" "$node" "$anchor/scripts/cr/critic-pair.cjs" state --context "$ctx_f" --scope "$line" --carry "$carry" --carry-scope "$carry_scope" 2>/dev/null |
+            got=$(CR_LEDGER="$common/cr-critic-scores.jsonl" "$node" "$pair_js" state --context "$ctx_f" --scope "$line" --carry "$carry" --carry-scope "$carry_scope" 2>/dev/null |
                 "$node" -e 'const j = JSON.parse(require("fs").readFileSync(0, "utf8"));
                   const fam = (m) => (m && m.family) || "-";
                   process.stdout.write([j.state, j.why || "-", j.reason || "-", [fam(j.first), fam(j.second)].sort().join(",")].join(" "));' 2>/dev/null) || got=""
@@ -638,12 +641,56 @@ _crg_pair() {
     return 0
 }
 
-_crg_own_review_slugs() {
+_crg_own_project() {
     local common
+    common=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || return 1
+    [ ! -d "$(dirname "$common")/scripts/handover/chief-kit" ] || return 1
+    ! git cat-file -e HEAD:scripts/handover/chief-kit 2>/dev/null
+}
+
+_crg_review_setting() {
+    local prog="$_cmg_dir/../handover/code-review.sh" out rc=0
+    _crg_own_project || { printf 'cross-family'; return 0; }
+    if [ ! -f "$prog" ]; then
+        out=$(git config --local --get himmel.codeReview) || rc=$?
+        case "$rc:$out" in
+            0:cross-family-only) printf 'cross-family-only' ;;
+            0:*|1:*) printf 'cross-family' ;;
+            *) printf 'unreadable\tgit cannot read himmel.codeReview' ;;
+        esac
+        return 0
+    fi
+    out=$(bash "$prog" setting 2>&1) || rc=$?
+    if [ "$rc" -eq 0 ] && [ -n "$out" ]; then printf '%s' "${out##*$'\n'}"; return 0; fi
+    out=${out//$'\n'/ }
+    printf 'unreadable\t%s' "${out:-code-review.sh gave no answer}"
+}
+
+_crg_cross_only() {
+    local num="$1" head="$2" states writer policy why
+    case "${_CRG_REVIEW:-}" in
+        unreadable*)
+            printf 'HOLD: cross-family code review: the setting for commit %s of PR #%s cannot be read: %s. Repair it, for example with: git config --local himmel.codeReview cross-family\n' "$head" "$num" "${_CRG_REVIEW#*$'\t'}"
+            return 0 ;;
+        cross-family-only) ;;
+        *) return 0 ;;
+    esac
+    states=$(_crg_critic_states "$head" reader) || states=""
+    writer=$(printf '%s\n' "$states" | awk -F'\t' '$1 == "@by" && $2 == "reader" { print $5; exit }')
+    [ "$writer" != other ] || return 0
+    policy=$(_crg_policy) || policy="0|"
+    [ "${policy%%|*}" = 0 ] || [ "$writer" = same ] || [ "${3:-}" = only-check ] || return 0
+    case "$writer" in
+        same) why="only a model of the same family as the writer has read it" ;;
+        unknown) why="the record does not say which models wrote and read it" ;;
+        *) why="nobody has read it" ;;
+    esac
+    printf 'HOLD: cross-family code review: commit %s of PR #%s needs a reader of another model family than its writer, and %s. To get one: bash scripts/handover/code-review.sh next <model that wrote the change>, then go on as in "Cross-family code review" of the skill lead. To merge without it: git config --local himmel.codeReview cross-family (and switch CR_REQUIRE_CROSS_MODEL off if it is on), or merge the PR yourself on GitHub.\n' "$head" "$num" "$why"
+}
+
+_crg_own_review_slugs() {
     [ -z "${_CRG_FAM:-}" ] || return 0
-    common=$(git rev-parse --path-format=absolute --git-common-dir) || return 0
-    [ ! -d "$(dirname "$common")/scripts/handover/chief-kit" ] || return 0
-    if git cat-file -e HEAD:scripts/handover/chief-kit 2>/dev/null; then return 0; fi
+    _crg_own_project || return 0
     printf '%s' "$1" | jq -r '[.panel[] | select(.mode == "hard" and (.slug == "codex" or .slug == "claude")) | .slug + (if .shipped then "" else " " + .slug + "!" end)] | join(" ")' 2>/dev/null
 }
 
@@ -717,6 +764,8 @@ _crg_eval() {
         _crg_pair "$head" "$(printf '%s\n' "$states" | awk -F'\t' '$1 == "@carry" { print $2; exit }')"
         note="$_CRG_PAIR_NOTE"; hold="$_CRG_PAIR_HOLD"
     fi
+    hold="$hold$(_crg_cross_only "$num" "$head")"
+    [ -z "$hold" ] || hold="${hold%$'\n'}"$'\n'
     local fam_rows="$rows"
     if [ -n "${_CRG_FAM:-}" ] && [ -z "$crit_deg" ]; then
         printf '%s\n' "$states" | awk -F'\t' '$1 == "@accepted" { f = 1 } END { exit !f }' && fam_pass=1
@@ -799,6 +848,13 @@ _crg_eval() {
                         *) own_need="a reading by $slug, which your own reviewer list requires" ;;
                     esac ;;
                 esac
+                if [ "$own_must" = 0 ]; then
+                    case "${_CRG_REVIEW:-}:$own_need" in
+                        off:*|cross-family-only:*|unreadable*) own_need="" ;;
+                        *:reader*) own_need=reader ;;
+                        *) own_need="" ;;
+                    esac
+                fi
                 detail="$own_need"
                 if [ -z "$own_need" ]; then state=pass
                 elif [ "$own_must" = 1 ]; then state=unreviewed
@@ -916,7 +972,11 @@ cr_reviewer_gate() {
         *) echo "cr-reviewer-gate: degraded ($cfg)" >&2; return 3 ;;
     esac
     command -v jq >/dev/null 2>&1 || { echo "cr-reviewer-gate: degraded (jq not on PATH)" >&2; return 3; }
+    local _CRG_REVIEW none_hold
+    _CRG_REVIEW=$(_crg_review_setting)
     if [ "$(printf '%s' "$cfg" | jq -r '.review // empty' 2>/dev/null || true)" = no_code_review ]; then
+        none_hold=$(_crg_cross_only "$num" "$head" only-check)
+        [ -z "$none_hold" ] || { printf '%s\n' "$none_hold"; return 1; }
         echo "NOTE: review is no_code_review here (critics.json \"review\", or CR_PROFILE=none) — no reviewer gates head $head of PR #$num; CI alone decides."
         return 0
     fi
@@ -971,9 +1031,14 @@ cr_merge_gate() {
     if [ -z "$sel" ]; then _cmg_degrade "no PR selector"; return 0; fi
     command -v gh >/dev/null 2>&1 || { _cmg_degrade "gh not on PATH"; return 0; }
     command -v jq >/dev/null 2>&1 || { _cmg_degrade "jq not on PATH"; return 0; }
+    local _CRG_REVIEW none=0 none_hold
+    _CRG_REVIEW=$(_crg_review_setting)
     if [ "$(printf '%s' "$cfg" | jq -r '.review // empty' 2>/dev/null || true)" = no_code_review ]; then
-        echo "NOTE: review is no_code_review here (critics.json \"review\", or CR_PROFILE=none) — no reviewer gates this merge; CI alone decides." >&2
-        return 0
+        case "$_CRG_REVIEW" in
+            cross-family-only|unreadable*) none=1 ;;
+            *) echo "NOTE: review is no_code_review here (critics.json \"review\", or CR_PROFILE=none) — no reviewer gates this merge; CI alone decides." >&2
+               return 0 ;;
+        esac
     fi
 
     local meta url num head owner name
@@ -989,6 +1054,12 @@ cr_merge_gate() {
     owner=$(printf '%s' "$url" | sed -n 's|^https://[^/]*/\([^/]*\)/.*|\1|p')
     name=$(printf '%s' "$url"  | sed -n 's|^https://[^/]*/[^/]*/\([^/]*\)/.*|\1|p')
     if [ -z "$owner" ] || [ -z "$name" ]; then _cmg_degrade "cannot parse owner/name from $url"; return 0; fi
+    if [ "$none" -eq 1 ]; then
+        none_hold=$(_crg_cross_only "$num" "$head" only-check)
+        [ -n "$none_hold" ] || return 0
+        printf '%s\n' "$none_hold" | sed 's/^HOLD: /BLOCK: /'
+        return 2
+    fi
 
     local crg_out crg_rc=0 crg_degraded=0 _CRG_RELEASE=0 _CRG_FAM="" _CRG_FAM_SLOT="" _CRG_FAM_HOLD="" _CRG_PAIR_BRANCH="" _CRG_PAIR_DEFAULT="" _CRG_PAIR_AUTHORS="" _CRG_UNSET=0 _CRG_WRITER_HOLD=""
     _crg_family "$owner" "$name" "$num" "$head"

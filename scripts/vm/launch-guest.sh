@@ -105,11 +105,10 @@ trap 'rm -f "$OUT"' EXIT
 T0="$(date +%s)"
 "${CMD[@]}" < "$PROMPT" > "$OUT" &
 CPID=$!
-trap 'kill -TERM "$CPID" 2>/dev/null' TERM INT QUIT
-trap 'kill -HUP "$CPID" 2>/dev/null' HUP
-RC=0
-wait "$CPID" || RC=$?
-while kill -0 "$CPID" 2>/dev/null; do wait "$CPID" || RC=$?; done
+CUT=1
+trap 'CUT=1; kill -TERM "$CPID" 2>/dev/null' TERM INT QUIT
+trap 'CUT=1; kill -HUP "$CPID" 2>/dev/null' HUP
+while [ -n "$CUT" ]; do CUT=""; RC=0; wait "$CPID" || RC=$?; done
 T1="$(date +%s)"
 cat "$OUT"
 if LEDGER="$(bash "$HERE/vm-cost.sh" --path 2>/dev/null)" && command -v jq >/dev/null 2>&1; then
