@@ -1539,7 +1539,6 @@ line is one `t3_environment_preferences_update` call that needs the operator's
 approval. Then repeat the fetch and `t3-compare` until it exits 0. `MANUAL`
 items and MCP servers are changed in T3 settings.
 
-
 ### `block-edit-on-main.sh` — pre-edit guard
 
 Fires on Edit/Write/MultiEdit/NotebookEdit. Refuses any edit targeting the
