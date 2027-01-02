@@ -17,7 +17,7 @@ fresh() {
     rm -rf "$w/tree"
     for f in scripts/lanes/plugin-profiles.json scripts/lanes/profile-matrix.json scripts/lanes/profile-launch-proof.json scripts/lanes/lanes.json \
         scripts/t3/antigravity-profiles.json scripts/codex/codex-profiles.json scripts/verify/t3code-on-vm.sh docs/profiles-matrix.md \
-        scripts/hooks/antigravity-hook-adapter.sh .codex/hooks.json .codex/run-hook.sh .codex/codex-hook-adapter.sh; do
+        $(jq -r '.harnesses[].wiringFiles[]' scripts/lanes/profile-matrix.json); do
         mkdir -p "$w/tree/$(dirname "$f")"
         cp "$f" "$w/tree/$f" || { echo "setup: cannot copy $f"; exit 2; }
     done
