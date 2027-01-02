@@ -480,7 +480,7 @@ SBX="$W/snyk-sbx"; mkdir -p "$SBX/scripts/security" "$SBX/scripts/luna" "$W/cron
 cp -R "$DIR/../lib" "$SBX/scripts/lib"
 cp "$DIR/../cadence-cron.sh" "$SBX/scripts/cadence-cron.sh"
 cp "$DIR/../luna/cadence-alert.sh" "$SBX/scripts/luna/"
-cp "$DIR/snyk-scan.sh" "$DIR/snyk-scan-cadence.sh" "$DIR/snyk-code-triage.tsv" "$SBX/scripts/security/"
+cp "$DIR/snyk-scan.sh" "$DIR/snyk-scan-cadence.sh" "$DIR/snyk-triage.py" "$DIR/snyk-code-triage.tsv" "$SBX/scripts/security/"
 git init -q "$SBX"
 SBXCAD="$SBX/scripts/security/snyk-scan-cadence.sh"
 CRONHO="$W/cron-ho"; mkdir -p "$CRONHO"
@@ -535,6 +535,34 @@ has "the returned fixed finding counts as untriaged" "- untriaged high: 1" "$OUT
 printf '%s\thardened\tjavascript/DOMXSS\tapp.js\tthe call site escapes the value, Snyk does not see it\n' "$FID" > "$TRI"
 run hardenedback
 check "a hardened id that appears in a scan stays triaged and exits 0" 0 "$RC"
+app() { printf 'one\n%s\n%s\n' "$1" "$2" > "$R/app.js"; git -C "$R" add app.js; git -C "$R" -c user.name=t -c user.email=t@t commit -q -m app; }
+app 'if (known(x))' '  send(x)'
+: > "$TRI"
+run bindmark
+MARK="$(python3 -I "$DIR/snyk-triage.py" "$OUTDIR/2026-10-23.json" "$TRI" | cut -f6)"
+check "the program gives the finding a mark" 16 "${#MARK}"
+printf '%s\tfalse-positive\tjavascript/DOMXSS\tapp.js\tonly known values pass\t%s\tapp.js: if (known(x))\n' "$FID" "$MARK" > "$TRI"
+run bound
+check "a bound row whose code is unchanged exits 0" 0 "$RC"
+app 'if (known(x))' 'send(x)'
+run boundspaces
+check "a bound row whose line only moved sideways exits 0" 0 "$RC"
+app 'if (true)' 'send(x)'
+run boundcheck
+check "a bound row whose check is gone exits 1" 1 "$RC"
+has "the summary says that the check is gone" "the check its triage row leans on is gone from app.js" "$OUTDIR/2026-10-23.summary.md"
+app 'if (known(x))' 'send(y)'
+run boundline
+check "a bound row whose own line changed exits 1" 1 "$RC"
+has "the summary says that the code changed" "the code its triage row was judged by has changed" "$OUTDIR/2026-10-23.summary.md"
+git -C "$R" rm -q app.js; git -C "$R" -c user.name=t -c user.email=t@t commit -q -m gone
+run boundgone
+check "a bound row whose file cannot be read exits 1" 1 "$RC"
+has "the summary says that the code cannot be read" "the code its triage row was judged by cannot be read at commit" "$OUTDIR/2026-10-23.summary.md"
+jq '.head = "unknown"' "$OUTDIR/2026-10-23.json" > "$W/nohead.json"
+printf '%s\tfalse-positive\tjavascript/DOMXSS\tapp.js\tonly known values pass\t\tapp.js: if (known(x))\n' "$FID" > "$TRI"
+check "a check at a commit that cannot be read leaves the finding open and says so" "open the check its triage row leans on cannot be read: app.js at commit unknown" \
+    "$(python3 -I "$DIR/snyk-triage.py" "$W/nohead.json" "$TRI" | cut -f4,5 | tr '\t' ' ')"
 STUB_CODE="$FIX/snyk-code-high.json" run noid
 check "a High without a finding id is untriaged and exits 1" 1 "$RC"
 printf '%s\tfalse-positive\tjavascript/DOMXSS\tapp.js\t\n' "$FID" > "$TRI"
