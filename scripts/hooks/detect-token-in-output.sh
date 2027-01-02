@@ -23,7 +23,7 @@ is_live_token() {
             for ((i = 0; i < 8; i++)); do
                 [ -n "$left" ] || return 1
                 case "$left" in -*) dash=- ;; *) seen="$seen${left:0:1}" ;; esac
-                lead="${left%%[!$seen$dash]*}"
+                lead="${left%%[!"$seen$dash"]*}"
                 left="${left:${#lead}}"
             done
             return 0
