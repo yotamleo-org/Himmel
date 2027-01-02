@@ -146,6 +146,9 @@ test("a bot that keeps failing is tried again and warned about once, and the oth
 const TELEGRAM = `
 const real = globalThis.fetch;
 globalThis.fetch = (url, init) => real(String(url).replace("https://api.telegram.org", process.env.MADE_UP_TELEGRAM), init);
+Bun.plugin({ name: "host-ns-in-the-made-up-home", setup(build) {
+  build.onLoad({ filter: /\\/release\\/fence-ancestry\\.ts$/ }, async ({ path }) => ({ loader: "ts", contents: (await Bun.file(path).text()).replace("join(passwdHome(),", "join(process.env.HOME,") }));
+} });
 `;
 const CLAUDE = `#!/bin/sh
 for a in "$@"; do last=$a; done
@@ -155,7 +158,7 @@ printf '{"text":"answer of %s%s"}\\n' "\${TELEGRAM_BOT:-first}" "$who" >> "$out"
 `;
 
 describe("two bots at the same time", () => {
-  let home: string, side: { first: string[]; family: string[]; further: number | undefined }, off: { asked: number[]; family: number; first: number };
+  let home: string, side: { first: string[]; family: string[]; further: number | undefined }, off: { asked: number[]; family: number; first: number }, hostNs: boolean;
   beforeAll(async () => {
   home = realpathSync(mkdtempSync(join(tmpdir(), "two-bots-")));
   const sent: { key: string; chat: number; text: string }[] = [], asked: Record<string, number> = {};
@@ -203,6 +206,7 @@ describe("two bots at the same time", () => {
   try {
     await until("both answers", () => answers("1:first").length > 0 && answers("2:family").length > 0);
     side = { first: answers("1:first"), family: answers("2:family"), further: parsePidfile(readFileSync(pidfile, "utf8"))?.bots?.length };
+    hostNs = existsSync(join(dirname(pidfile), "host-ns"));
     settings(false);
     await until("the further bot to stop", () => parsePidfile(readFileSync(pidfile, "utf8"))?.bots === undefined);
     const before = asked["2:family"];
@@ -221,6 +225,9 @@ describe("two bots at the same time", () => {
   }, 120_000);
   test("each answers only its own people, and only the first bot has an operator", () => {
     expect(side).toEqual({ first: ["41: answer of first to its operator"], family: ["42: answer of family"], further: 1 });
+  });
+  test("the trial writes nothing into the home of the account", () => {
+    expect(hostNs).toBe(existsSync("/proc/self/ns/pid"));
   });
   test("one switched off reads nothing more, and the other goes on", () => {
     expect(off).toEqual({ asked: [off.asked[0], off.asked[0]], family: 1, first: 2 });
