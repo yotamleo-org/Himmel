@@ -45,6 +45,7 @@ GitHub lets an entry read only the saved ShellCheck results of main, never those
 | `pr.yml` lint | `ci.yml` lint over the whole tree. Not again: the lints that compare one change's lines with what was there before, and the title. They depend on the change alone, and it already passed them |
 | `pr.yml` pick, part, tests | `ci.yml`, all tests instead of the picked ones. Not there: the long tests of `full-run-leaves-out.txt`, which run once a day |
 | `pr.yml` go | `queue-touched.yml` core and controlplane. Not there: staticcheck and a change to the Go linters alone (`scripts/lint/staticcheck/`, `scripts/lint/gohygiene/`). Only a pull request runs these, and main does not repeat them after a merge either |
+| `pr.yml` whole-lint | `ci.yml` lint over the whole tree. A pull request runs it only when it raises a lint program or changes its rules |
 | `pr.yml` arch-package, program, model-run, models | `queue-touched.yml` arch-package, program, models |
 | `core.yml` plan, race, test, packages, build | `queue-touched.yml` core |
 | `controlplane.yml` controlplane-test | `queue-touched.yml` controlplane |
@@ -246,8 +247,7 @@ record. A floor of more than 10 suites, or an estimated 120 seconds from
 (exit 4), and `status` answers `blocked-budget` with a line of advice: the PR merges as it
 is. `replay` measures the classifier on past merges and writes nothing to the anchor.
 `scripts/lib/interaction-gate.sh` (`INTERACTION_GATE=shadow`) returns 0 or 30 and sets the
-audit, reason and next command; `ready-check.sh` item 19 prints them and `ready-go.sh`
-prints the next command. In shadow the gate's answer refuses no merge; a caller still
+audit, reason and next command; `ready-check.sh` item 19 prints them. In shadow the gate's answer refuses no merge; a caller still
 refuses when the base changed or cannot be read, or when the gate library or its phase
 cannot be read.
 

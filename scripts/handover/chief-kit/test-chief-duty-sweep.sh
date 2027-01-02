@@ -153,8 +153,7 @@ hasnt "go-owed: and no command without the answer is printed" "ready-check.sh 10
 hasnt "go-owed: and none with a guessed one" "--contract yes 101" "$(go_owed)"
 world; set_tail "- 10:05 READY 101 $H1 GREEN"; set_answer yes; set_lane native
 sweep
-has "go-owed: a native worker's line is unchanged" "/auto-go.sh --dry-run --doc " "$(go_owed)"
-hasnt "go-owed: and carries no contract, auto-go reads the brief itself" "--contract" "$(go_owed)"
+has "go-owed: a native worker's line names the same readiness command" "/ready-check.sh --contract yes 101 $H1, then" "$(go_owed)"
 world; set_tail "- 10:05 READY 101 $H1 GREEN
 - 10:20 BLOCKED — needs a ruling"
 sweep
@@ -1095,11 +1094,11 @@ sweep_vat() {
 }
 world; set_tail "- 10:05 READY 101 $H1 GREEN"; sweep_pending jp1 101 "$H1" "$((NOW - 3601))"
 sweep
-has "S1: an open marker 3601 s old is judge-stale" "DUTY judge-stale 101@$H7_1 :: judge jp1 was dispatched 60m ago and has no verdict at $H7_1; auto-go refuses this head until it has one :: next: " "$OUT"
+has "S1: an open marker 3601 s old is judge-stale" "DUTY judge-stale 101@$H7_1 :: judge jp1 was dispatched 60m ago and has no verdict at $H7_1; this head waits for it :: next: " "$OUT"
 SWL="$(grep 'DUTY judge-stale 101@' <<< "$OUT")"
 has "S1: the printed send-out command runs as it stands, up to its spec" "cannot read $WORK/w/spec-jp1.json" "$(bash -c "python3 ${SWL##*: python3 }" 2>&1)"
-SWV="${SWL#*(bash }"
-has "S1: the printed verdict command prints its arguments" "usage: verdict-go.sh" "$(bash -c "bash ${SWV%% prints the arguments*}" 2>&1)"
+SWV="${SWL#* with bash }"
+has "S1: the printed verdict command prints its arguments" "usage: write-verdict.sh" "$(bash -c "bash ${SWV%% (its header*}" 2>&1)"
 hasnt "S1: no go-owed beside judge-stale" "go-owed" "$OUT"
 world; set_tail "- 10:05 READY 101 $H1 GREEN"; sweep_pending jp1 101 "$H1" "$((NOW - 3600))"
 sweep
