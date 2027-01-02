@@ -979,6 +979,8 @@ scripts/test-check-ci-cache.sh	pr	trust-path
 scripts/test-check-ci-rest.sh	pr	trust-path
 scripts/test-check-ci-run.sh	pr	trust-path
 scripts/test-check-ci.sh	pr	static-gate
+scripts/test-check-ci-b.sh	pr	static-gate
+scripts/test-check-ci-c.sh	pr	static-gate
 scripts/test-check-marketplace-source-hermetic.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/test-check-plugin-drift.sh	pr	static-gate
 scripts/test-check-tooling-catalog.sh	local	behaviour suite, 0 catches in the 400-PR audit window
