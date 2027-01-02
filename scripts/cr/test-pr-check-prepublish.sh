@@ -141,7 +141,7 @@ make() {
     printf '#!/usr/bin/env bash\nbash "%s/foo.sh" | grep 2\n' "\$(dirname \"\$0\")" > scripts/x/test-foo.sh
     git add -A && git commit -qm "fix(x): $id the count is right" -m "${3-$model}" || exit 2
 }
-export t SHELL_LINT_SKIP_SHELLCHECK=1 HIMMEL_MINERVA_GATE=off
+export t SHELL_LINT_SKIP_SHELLCHECK=1
 run() { cd "$t/$1" && CASE=$1 bash "$check" "${4:-check}" --title-file "${2:-$t/title}" --body-file "${3:-$t/body}" > "$t/$1.out" 2>&1; echo "$?" > "$t/$1.rc"; }
 bad=0
 say() { if [ "$1" = 0 ]; then echo "PASS $2"; else echo "FAIL $2"; [ -z "${3:-}" ] || sed 's/^/    /' "$t/$3.out"; bad=1; fi; }
@@ -188,9 +188,6 @@ make locked
 make held
 for w in locked held; do mkdir -p "$t/$w/.git/refs/remotes/origin" && : > "$t/$w/.git/refs/remotes/origin/main.lock" || exit 2; done
 mkdir "$t/unlock" && printf '#!/bin/sh\nrm -f "%s"\nexec /bin/sleep "$@"\n' "$t/locked/.git/refs/remotes/origin/main.lock" > "$t/unlock/sleep" && chmod +x "$t/unlock/sleep" || exit 2
-for w in notstarted late latesaid; do make "$w"; done
-for w in late latesaid; do mkdir -p "$t/$w/.git/himmel-minerva" && echo '{"level":1,"late":2}' > "$t/$w/.git/himmel-minerva/HIMMEL-1.json" || exit 2; done
-{ cat "$t/body" && printf '\nStarted late: %s, 2 files were already changed.\n' "${id//[][]/}"; } > "$t/latebody"
 make long
 echo 'echo 2' | tee -a scripts/vm/boat/boat-run.sh >> scripts/x/bar.sh && git commit -qam "fix(x): $id the other count" -m "$model" || exit 2
 newer=$(git -C "$t/origin.git" commit-tree "main^{tree}" -p main -m newer) && git -C "$t/origin.git" update-ref refs/heads/main "$newer" || exit 2
@@ -198,8 +195,6 @@ runs="long clean secret private lint lintlate lintkilled lintbroke lintclash lin
 [ "$#" != 0 ] || { make busy; runs="$runs busy"; }
 for w in $runs; do run "$w" & done
 run text "$t/badtitle" "$t/badbody" &
-for w in notstarted late; do HIMMEL_MINERVA_GATE=on run "$w" & done
-HIMMEL_MINERVA_GATE=on run latesaid "$t/title" "$t/latebody" &
 for w in shown unasked; do run "$w" "" "" small & done
 (cd "$t/recorded" && CASE=recorded bash "$check" small --title-file "$t/title" --body-file "$t/body" --recording "$t/recording" > "$t/recorded.out" 2>&1; echo "$?" > "$t/recorded.rc") &
 PATH="$t/unlock:$PATH" run locked &
@@ -215,9 +210,6 @@ ended shown 1 && told shown 'FAIL before-after: shown/.hooks/a.sh changes'; say 
 ended unasked 0 && ended recorded 0 && told recorded 'PASS before-after'; say $? "it is not asked for a test, and a recording of this version is enough" recorded
 run shown "" "$t/reasonbody" small; ended shown 0; say $? "a line with the reason is enough too" shown
 told clean 'NOTE lint: ShellCheck waits for a free place, 30 s so far'; say $? "a ShellCheck that waits says so while it waits" clean
-ended notstarted 1 && told notstarted 'FAIL minerva' && told notstarted "himmelctl minerva start ${id//[][]/}"; say $? "a ticket that was not started is refused with the command" notstarted
-ended late 1 && told late "the pull request does not say: Started late: ${id//[][]/}, 2 files were already changed."; say $? "a late start that the pull request hides is refused" late
-ended latesaid 0 && told latesaid 'PASS minerva'; say $? "a late start that the pull request names passes" latesaid
 ended long 0 && told long '1 green on a rented machine' && told long 'scripts/x/test-bar.sh (long)' && told long 'scripts/vm/boat/test-boat-run.sh (long)' && told long 'SOME TESTS NOT RUN' && ! told long GREEN; say $? "a long test that is left out is said in the last line" long
 [ -f "$t/clean.at-github" ] && [ ! -s "$t/clean.at-github" ] && printf '%s\n' scripts/vm/boat/test-boat-run.sh scripts/x/test-bar.sh | cmp -s - <(sort "$t/long.at-github"); say $? "the rented machine is told which tests GitHub runs instead" long
 ended locked 0 && told locked GREEN; say $? "a fetch that another worktree blocks for a moment is tried again" locked

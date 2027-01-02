@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { appendFileSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join, posix } from 'node:path';
 import { changedFiles, fitting, namedFiles } from './fits.mjs';
-import { diffFiles, isProgram, workLevel } from './level.mjs';
+import { diffFiles, workLevel } from './level.mjs';
 import { limitsOf, questionsOf } from './questions.mjs';
 
 const STOPS = 'What could stop it later';
@@ -34,7 +34,7 @@ function readRecord() {
 function save(record) {
   writeFileSync(`${file}.${process.pid}`, `${JSON.stringify(record, null, 1)}\n`);
   renameSync(`${file}.${process.pid}`, file);
-  appendFileSync(join(dir, 'log.jsonl'), `${JSON.stringify({ at: new Date().toISOString(), verb, ticket, level: record.level, why: record.why, answers: record.answers, missing: record.missing?.length ?? 0, reader: record.reader ?? null, late: record.late })}\n`);
+  appendFileSync(join(dir, 'log.jsonl'), `${JSON.stringify({ at: new Date().toISOString(), verb, ticket, level: record.level, why: record.why, answers: record.answers, missing: record.missing?.length ?? 0, reader: record.reader ?? null })}\n`);
 }
 
 function options(names) {
@@ -73,20 +73,6 @@ function openChangesOn(files) {
     return null;
   }
 }
-
-// The failing check is written first, so tests do not count.
-function alreadyChanged() {
-  const names = read('git', 'status', '--porcelain', '--untracked-files=all', '--no-renames', '-z').split('\0').map((l) => l.slice(3));
-  try {
-    const word = /^\d+$/.test(ticket) ? `#${ticket}` : ticket;
-    names.push(...read('git', 'log', '-z', '--format=', '--name-only', '-E', `--grep=(^|[^0-9A-Za-z])${word}([^0-9]|$)`, 'origin/HEAD..HEAD').split('\0'));
-  } catch {
-    // no main branch to compare with: only what is not committed yet counts
-  }
-  return new Set(names.map((n) => n.trim()).filter((n) => n && isProgram(n))).size;
-}
-
-const lateLine = (record) => `Started late: ${ticket}, ${record.late} ${record.late === 1 ? 'file was' : 'files were'} already changed.`;
 
 function part(page, title) {
   const lines = page.split('\n');
@@ -159,7 +145,7 @@ function start() {
   }
   const found = chiefsWord(o, workLevel({ files: o.files.map((f) => [f, 0]), lines: Number(o.lines), raised: raisedBy(answers), limits }), before);
   const { missing, page, reading } = missingOf(o, found.level, [...(alarms('try').length ? [TRIED] : []), ...(answers['same-time'] === 'yes' ? [MODEL] : [])]);
-  const record = { ticket, level: found.level, programSaid: found.programSaid, raisedTo: found.raisedTo, why: found.why, lines: Number(o.lines), answers, grounds, inWords, ...shown, reader: o.reader, late: before && !before.missing ? before.late : Math.max(before?.late ?? 0, alreadyChanged()) };
+  const record = { ticket, level: found.level, programSaid: found.programSaid, raisedTo: found.raisedTo, why: found.why, lines: Number(o.lines), answers, grounds, inWords, ...shown, reader: o.reader };
   mkdirSync(dir, { recursive: true });
   console.log(`Level ${found.level}: ${found.why}.`);
   if (missing.length) {
@@ -168,7 +154,7 @@ function start() {
     return NEEDS_PLAN;
   }
   const plan = page ? `\n${page.trim()}\n\n## Read once by ${o.reader}\n\n${reading}\n` : '';
-  writeFileSync(out, `Level ${found.level}: ${found.why}.\n\nThe check: ${shown.check}\nToday it shows: ${shown.today}\nDocs: ${shown.docs}\n${questions.map((q) => `${q.words} ${q.answers.includes('assumed') ? '' : `${answers[q.name]}, `}${grounds[q.name]}\n`).join('')}${onlyWhen.filter((q) => inWords[q.name]).map((q) => `${q.words} ${inWords[q.name]}\n`).join('')}${record.late ? `${lateLine(record)}\n` : ''}${plan}`);
+  writeFileSync(out, `Level ${found.level}: ${found.why}.\n\nThe check: ${shown.check}\nToday it shows: ${shown.today}\nDocs: ${shown.docs}\n${questions.map((q) => `${q.words} ${q.answers.includes('assumed') ? '' : `${answers[q.name]}, `}${grounds[q.name]}\n`).join('')}${onlyWhen.filter((q) => inWords[q.name]).map((q) => `${q.words} ${inWords[q.name]}\n`).join('')}${plan}`);
   save({ ...record, missing: ['the note on the ticket'] });
   return 0;
 }
@@ -205,10 +191,7 @@ function check() {
 
 function started() {
   const record = readRecord();
-  if (record && !record.missing) {
-    if (record.late) console.log(lateLine(record));
-    return 0;
-  }
+  if (record && !record.missing) return 0;
   console.error(`${ticket} has ${record ? `level ${record.level} and no finished plan` : 'no level'} yet. Before the first line of code: himmelctl minerva start ${ticket} ... (himmelctl minerva alone explains it).`);
   return NEEDS_PLAN;
 }

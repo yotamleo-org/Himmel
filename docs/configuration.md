@@ -892,10 +892,7 @@ himmelctl minerva show 12             # level, answers and the check, as JSON
 
 `minerva start` writes the level, the check, the plan and the answer of the other model on the
 ticket and sets it to `In Progress`. Without it `himmelctl ticket status 12 "In Progress"`
-says what is missing. In Himmel's own checkout the first commit that names the ticket in its
-title is refused too. `scripts/worktree.sh` names the command when it makes a worktree for a
-ticket that was not started. When program files were changed before the start, the ticket says
-`Started late` and how many. It is on by default. Switch it off on the Configuration page, or with
+says what is missing. It is on by default. Switch it off on the Configuration page, or with
 `himmelctl config set minerva.gate off`: in the folder of a project for that project
 only, elsewhere for the whole computer.
 

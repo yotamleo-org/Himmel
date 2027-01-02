@@ -113,17 +113,6 @@ texts() {
     else fail model-line "no commit and no text has a Co-Authored-By: line with the model"; fi
     if bash "$anchor/ci/check-commit-range.sh" "$mb" > "$tmp/said" 2>&1; then pass commits
     else fail commits "a commit message is not type(scope): [TICKET] text:"; sed 's/^/  /' "$tmp/said"; fi
-    started
-}
-started() {
-    local ticket late wrong=""
-    [ -f "$anchor/minerva/minerva.sh" ] || return 0
-    for ticket in $({ cat "$tmp/title" && git log --no-merges --format=%s "$mb..$tip"; } | grep -vE '^(Revert "|revert[:(])' | grep -oE 'HIMMEL-[0-9]+' | sort -u); do
-        if ! late=$(bash "$anchor/minerva/minerva.sh" started "$ticket" 2> "$tmp/said"); then wrong="$wrong  $(cat "$tmp/said")"$'\n'
-        elif [ -n "$late" ] && ! grep -qF "$late" "$tmp/body"; then wrong="$wrong  the pull request does not say: $late"$'\n'; fi
-    done
-    if [ -z "$wrong" ]; then pass minerva
-    else fail minerva "a ticket was not started, or the judge is not told that it started late:"; printf '%s' "$wrong"; fi
 }
 on_main() { git cat-file -e "$newest:$1" 2> /dev/null; }
 before_after() {

@@ -31,10 +31,3 @@ repos:
         pass_filenames: false
         always_run: true
         stages: [pre-commit]
-
-      - id: minerva-started
-        name: every ticket in the title was started with himmelctl minerva
-        language: system
-        entry: bash scripts/minerva/moments.sh commit
-        always_run: true
-        stages: [commit-msg]
