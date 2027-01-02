@@ -383,7 +383,7 @@ scripts/eval/qmd-quality/test-qmd-quality-cadence.sh	1
 scripts/eval/qmd-quality/test-qmd-quality.sh	1
 scripts/eval/retrieval-eval/test-answer-ab.sh	26
 scripts/eval/retrieval-eval/test-retrieval-eval.sh	40
-scripts/eval/review-panel/test-review-panel-b.sh	285
+scripts/eval/review-panel/test-review-panel-b.sh	140
 scripts/eval/review-panel/test-review-panel.sh	125
 scripts/eval/review-panel/test-review-panel-c.sh	70
 scripts/eval/review-panel/test-review-panel-d.sh	78
@@ -478,7 +478,6 @@ scripts/handover/chief-kit/test-worker-budget.sh	2
 scripts/handover/chief-kit/test-worker-doc-lock.sh	13
 scripts/handover/chief-kit/test-worker-event.sh	47
 scripts/handover/chief-kit/test-worker-jira-status.sh	128
-scripts/handover/chief-kit/test-worker-pretrust.sh	88
 scripts/handover/chief-kit/test-live-state.sh	23
 scripts/handover/chief-kit/test-live-subagents.sh	3
 scripts/handover/chief-kit/test-next-dispatchable.sh	814
@@ -1342,7 +1341,8 @@ scripts/test-worktree-resume.sh	14
 scripts/handover/chief-kit/test-file-slices.sh	31
 scripts/test-fixture-root-guard.sh	3
 scripts/eval/deps/test-deps.sh	5
-scripts/evidence/test-gate.sh	251
+scripts/evidence/test-gate.sh	145
+scripts/evidence/test-gate-b.sh	100
 scripts/evidence/test-mutate-targets.sh	10
 scripts/evidence/test-parity.sh	3
 scripts/evidence/test-publish.sh	190
@@ -1352,7 +1352,6 @@ scripts/handover/chief-kit/test-chief-wait-renudge.sh	247
 scripts/handover/chief-kit/test-current-base-interaction-report.sh	117
 scripts/handover/chief-kit/test-current-base-interaction.sh	343
 scripts/handover/chief-kit/test-go-gates.sh	462
-scripts/handover/chief-kit/test-judge-desk.sh	117
 scripts/handover/chief-kit/test-tick-pool-close.sh	71
 scripts/handover/chief-kit/test-tick-state-db.sh	33
 scripts/handover/chief-kit/test-tick-state-db-b.sh	50
@@ -1610,7 +1609,6 @@ scripts/handover/chief-kit/test-fill-pool.sh	9
 scripts/handover/chief-kit/test-fresh-ci.sh	18
 scripts/handover/chief-kit/test-go-carry.sh	35
 scripts/handover/chief-kit/test-go-refusals.sh	243
-scripts/handover/chief-kit/test-judge-queue.sh	3
 scripts/handover/chief-kit/test-line-board.sh	260
 scripts/handover/chief-kit/test-line-pass.sh	6
 scripts/handover/chief-kit/test-next-dispatchable-pool-budget.sh	5

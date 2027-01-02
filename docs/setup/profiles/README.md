@@ -45,8 +45,9 @@ Starter plus a second brain, a notes vault. Use it for Level 2 and up on the
   You can point at a vault you already have instead.
 - **Session notes:** `inline`, kept in this repo's own `handovers/` folder.
 - **Always-on machine:** `no`.
-- **Scheduled jobs:** none picked. The installer also offers (on a first
-  install only with `--ask-all`) the three jobs that need a vault: the notes pipeline, the search index and the
+- **Scheduled jobs:** `t3-notes` picked: a note for each session in
+  T3 Code. The installer also offers (on a first
+  install only with `--ask-all`) the three other jobs that need a vault: the notes pipeline, the search index and the
   watch on the vault's automatic commits. You tick the ones you want.
 - **Telegram bridge:** `off`. With a vault, `--ask-all` asks about it.
 
@@ -73,8 +74,8 @@ only when you run it with `--contribute` from a git clone of himmel.
 - **Always-on machine:** `yes`. The installer prints the checklist for a
   machine that runs jobs while you are away; it does not change the machine
   itself.
-- **Scheduled jobs:** `pipeline` and `qmd` picked: the notes
-  pipeline and the search index.
+- **Scheduled jobs:** `pipeline`, `qmd` and `t3-notes` picked: the notes
+  pipeline, the search index and a note for each session in T3 Code.
 - **Telegram bridge:** `on`.
 
 Every answer is a setting you can change later. The

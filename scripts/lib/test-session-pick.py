@@ -580,7 +580,7 @@ class Stops(Case):
         for missing in ('handover/chief-kit/salus_marked.py', 'eval/worker-digest/worker_ledger.py'):
             real = pick.load
 
-            def load(path, missing=missing):
+            def load(path, missing=missing, real=real):
                 return real(path + '.missing' if path == missing else path)
 
             with self.subTest(missing=missing), mock.patch.object(pick, 'load', load):

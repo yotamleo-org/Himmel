@@ -1,14 +1,14 @@
 // scripts/telegram/onboard.test.ts. Bridge onboarding mode tests.
 // Run from the REPO ROOT: bun test scripts/telegram/onboard.test.ts --dots
 import { expect, test } from "bun:test";
-import { existsSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { formatPidfile } from "./supervisor";
 import { BASH_BIN } from "./run";
 import {
   lockPathForToken, checkBridgeArmed, refusalMessage, STOP_COMMAND_POSIX,
-  generateNonce, matchesNonce, extractIdentity, collectOffers, formatOffer,
+  matchesNonce, extractIdentity, collectOffers, formatOffer,
   redactToken, safeGetUpdates, run, resolveTimeoutSec,
 } from "./onboard";
 
