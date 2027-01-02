@@ -26,7 +26,7 @@ count_js="import {EXPECTED_SCRIPT_ORDER as a} from './$hooks_dir/wire-hook-bash.
 grep -qF -- "node --input-type=module -e \"$count_js\"" "$hooks_md" \
     || fail "$hooks_md names no live command that prints the hook counts"
 count_out="$(node --input-type=module -e "$count_js" 2>&1)" || fail "the documented count command fails: $count_out"
-printf '%s\n' "$count_out" | grep -qE '^project [0-9]+ plugin [0-9]+$' \
+grep -qE '^project [0-9]+ plugin [0-9]+$' <<< "$count_out" \
     || fail "the documented count command prints no counts: $count_out"
 echo "hooks CLAUDE.md: no dated count; live command prints: $count_out"
 
