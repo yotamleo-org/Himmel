@@ -450,7 +450,6 @@ cmd_arm_locked() {
         exit 4
     fi
 
-    # prim-ok: the staged runner is already executable; atomic_write would remove its execute bits before cron can fire it.
     if ! mv -f "$tmp_runner" "$runner"; then
         rm -f "$tmp_runner" 2>/dev/null || true
         if [ ! -e "$runner" ]; then

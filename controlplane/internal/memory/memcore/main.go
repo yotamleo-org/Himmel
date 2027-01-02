@@ -77,24 +77,14 @@ func command(args []string, stdout, stderr io.Writer) (int, error) {
 		return 0, errors.New("--memory-root and --profile go together")
 	}
 
-	var sources []memory.Source
-	if *global != "" {
-		sources = append(sources, memory.Source{Scope: memory.Global, Path: *global})
-	}
-	if *repo != "" {
-		sources = append(sources, memory.Source{Scope: memory.Repo, Path: *repo, Key: *repoKey})
-	}
-	if *root != "" {
-		sources = append(sources, memory.Source{Scope: memory.Profile, Path: *root, Key: *profile})
-	}
-	if len(sources) == 0 {
-		return 0, errors.New("no memory folder given")
+	sources, err := collectSources(*global, *repo, *repoKey, *root, *profile)
+	if err != nil {
+		return 0, err
 	}
 	stores, rejected, err := memory.Scan(sources...)
 	if err != nil {
 		return 0, err
 	}
-	out := json.NewEncoder(stdout)
 	code := 0
 	if len(rejected) > 0 && verb != "render" {
 		code = 1
@@ -104,42 +94,72 @@ func command(args []string, stdout, stderr io.Writer) (int, error) {
 	}
 	switch verb {
 	case "scan":
-		idx, err := memory.BuildIndex(stores...)
-		if err != nil {
-			return 0, err
-		}
-		type note struct {
-			ID    string       `json:"id"`
-			Scope memory.Scope `json:"scope"`
-			Kind  string       `json:"kind"`
-			Class string       `json:"class"`
-		}
-		notes := []note{}
-		for _, e := range idx.Resolve(*repoKey, *profile) {
-			notes = append(notes, note{e.ID, e.Scope, e.Kind, e.Classification.Class})
-		}
-		return code, out.Encode(notes)
+		return scanNotes(code, stdout, stores, *repoKey, *profile)
 	case "lint":
-		found, err := memory.Lint(enforced, stores...)
-		if err != nil {
-			return 0, err
-		}
-		for _, f := range found {
-			if err := out.Encode(f); err != nil {
-				return 0, err
-			}
-			code = 1
-		}
-		return code, nil
+		return lintNotes(code, stdout, enforced, stores)
 	default:
-		text, size, err := memory.Render(*profile, stores...)
-		if err != nil {
+		return renderNotes(code, stdout, *profile, *estimate, stores)
+	}
+}
+
+func collectSources(global, repo, repoKey, root, profile string) ([]memory.Source, error) {
+	var sources []memory.Source
+	if global != "" {
+		sources = append(sources, memory.Source{Scope: memory.Global, Path: global})
+	}
+	if repo != "" {
+		sources = append(sources, memory.Source{Scope: memory.Repo, Path: repo, Key: repoKey})
+	}
+	if root != "" {
+		sources = append(sources, memory.Source{Scope: memory.Profile, Path: root, Key: profile})
+	}
+	if len(sources) == 0 {
+		return nil, errors.New("no memory folder given")
+	}
+	return sources, nil
+}
+
+func scanNotes(code int, stdout io.Writer, stores []memory.Store, repoKey, profile string) (int, error) {
+	idx, err := memory.BuildIndex(stores...)
+	if err != nil {
+		return 0, err
+	}
+	type note struct {
+		ID    string       `json:"id"`
+		Scope memory.Scope `json:"scope"`
+		Kind  string       `json:"kind"`
+		Class string       `json:"class"`
+	}
+	notes := []note{}
+	for _, e := range idx.Resolve(repoKey, profile) {
+		notes = append(notes, note{e.ID, e.Scope, e.Kind, e.Classification.Class})
+	}
+	return code, json.NewEncoder(stdout).Encode(notes)
+}
+
+func lintNotes(code int, stdout io.Writer, enforced []string, stores []memory.Store) (int, error) {
+	found, err := memory.Lint(enforced, stores...)
+	if err != nil {
+		return 0, err
+	}
+	out := json.NewEncoder(stdout)
+	for _, f := range found {
+		if err := out.Encode(f); err != nil {
 			return 0, err
 		}
-		if *estimate != "" {
-			return code, out.Encode(size)
-		}
-		_, err = io.WriteString(stdout, text)
-		return code, err
+		code = 1
 	}
+	return code, nil
+}
+
+func renderNotes(code int, stdout io.Writer, profile, estimate string, stores []memory.Store) (int, error) {
+	text, size, err := memory.Render(profile, stores...)
+	if err != nil {
+		return 0, err
+	}
+	if estimate != "" {
+		return code, json.NewEncoder(stdout).Encode(size)
+	}
+	_, err = io.WriteString(stdout, text)
+	return code, err
 }

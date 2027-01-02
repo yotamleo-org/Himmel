@@ -1,6 +1,6 @@
-"""Throwaway: the merge step forgets its line on a merge and answers a missing check with another exit code."""
-p = "scripts/handover/merge-on-green.sh"
+"""Throwaway: the state check forgets the new part again."""
+p = "scripts/handover/chief-kit/test-tick-state-db.sh"
 s = open(p).read()
-assert s.count('audit "MERGED repo=') == 2 and s.count("    exit 18\n") == 4
-s = s.replace('audit "MERGED repo=', 'audit "MARGED repo=').replace("    exit 18\n", "    exit 17\n")
-open(p, "w").write(s)
+a = r" -e '^scripts/handover/test-merge-on-green-c\.sh$'"
+assert s.count(a) == 1
+open(p, "w").write(s.replace(a, ""))

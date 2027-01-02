@@ -12,15 +12,21 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {side: red, suite: 'scripts/handover/test-merge-on-green.sh', name: 'test-merge-on-green'}
-          - {side: red, suite: 'scripts/handover/test-merge-on-green-b.sh', name: 'test-merge-on-green-b'}
-          - {side: red, suite: 'scripts/handover/test-merge-on-green-c.sh', name: 'test-merge-on-green-c'}
-          - {side: red, suite: 'scripts/handover/test-merge-on-green-d.sh', name: 'test-merge-on-green-d'}
+          - {side: after, suite: 'scripts/lanes/test-keep-floor.sh', name: 'test-keep-floor'}
+          - {side: after, suite: 'scripts/lanes/test-keep-floor-xfail.sh', name: 'test-keep-floor-xfail'}
           - {side: after, suite: 'scripts/ci/test-pick-parts.sh', name: 'test-pick-parts'}
           - {side: after, suite: 'scripts/ci/test-pick-tests.sh', name: 'test-pick-tests'}
-          - {side: after, suite: 'scripts/ci/test-run-shell-tests-live-state.sh', name: 'test-run-shell-tests-live-state'}
-          - {side: after, suite: 'scripts/cr/test-cr-guarded-closure.sh', name: 'test-cr-guarded-closure'}
-          - {side: before, suite: 'scripts/ci/test-run-shell-tests-live-state.sh', name: 'test-run-shell-tests-live-state'}
+          - {side: after, suite: 'scripts/ci/test-run-shell-tests-ledger-fresh.sh', name: 'test-run-shell-tests-ledger-fresh'}
+          - {side: after, suite: 'scripts/handover/test-merge-on-green.sh', name: 'test-merge-on-green'}
+          - {side: after, suite: 'scripts/handover/test-merge-on-green-b.sh', name: 'test-merge-on-green-b'}
+          - {side: after, suite: 'scripts/handover/test-merge-on-green-c.sh', name: 'test-merge-on-green-c'}
+          - {side: after, suite: 'scripts/handover/test-merge-on-green-d.sh', name: 'test-merge-on-green-d'}
+          - {side: after, suite: 'scripts/handover/chief-kit/test-tick-state-db.sh', name: 'test-tick-state-db'}
+          - {side: after, suite: 'scripts/handover/chief-kit/test-tick-state-db-b.sh', name: 'test-tick-state-db-b'}
+          - {side: after, suite: 'scripts/handover/chief-kit/test-tick-state-db-c.sh', name: 'test-tick-state-db-c'}
+          - {side: red, suite: 'scripts/handover/chief-kit/test-tick-state-db.sh', name: 'test-tick-state-db'}
+          - {side: red, suite: 'scripts/handover/chief-kit/test-tick-state-db-b.sh', name: 'test-tick-state-db-b'}
+          - {side: red, suite: 'scripts/handover/chief-kit/test-tick-state-db-c.sh', name: 'test-tick-state-db-c'}
     runs-on: ubuntu-24.04
     container:
       image: ${{ format('ghcr.io/{0}/himmel-ci@sha256:9afdaacda9c8c72b0f422a10a19fe1be4954ec0fcb8d007c01783fc56f082d43', github.repository_owner) }}
@@ -35,7 +41,7 @@ jobs:
       SUITE: ${{ matrix.suite }}
       SIDE: ${{ matrix.side }}
       NAME: ${{ matrix.name }}
-      BEFORE: 6e354d4c50d8c8f784ae404fd3d2a17522c95503
+      BEFORE: 95ed61fc8c0bf2c27c471ba1a66824745e0305c9
     defaults:
       run:
         shell: bash {0}
