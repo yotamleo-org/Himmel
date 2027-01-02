@@ -5,7 +5,7 @@ Batch tooling for the obsidian-triage plugin. Several flavors:
 - **Pure-Python harvest** (`harvest-clip-body-batch.py`) — marks clip-body harvest
   frontmatter and fetches the page text of a thin **article/web** clip (X/github/
   youtube/instagram excluded — owned by their own paths) with no flag: the free
-  rungs of the scrape chain (local headless, then Jina), written as a
+  rung of the scrape chain (local headless), written as a
   `## Harvested content` section (`harvest_skill` names the rung). Bounded:
   `--fetch-budget N` / `HARVEST_FETCH_BUDGET` (default 20) caps the clips fetched per run,
   one unit per clip however many rungs of the chain it tries, failures included; a failed, empty or capped fetch stays a retryable partial. A
@@ -41,6 +41,15 @@ that cannot hold hard links is left untouched and named. The
   (the fast path for public tweets). Browser-free + auth-free; hits `api.fxtwitter.com`. Handles
   plain tweets, long tweets (`is_note_tweet`), X Articles (Draft.js
   blocks → markdown), and quote-tweet context. Use this for X clips.
+- **X's own interface** (`lib/x-api.mjs`) — not open yet: Himmel's list of who may
+  receive what has no line for it, so it refuses. With that line, a user picks it with
+  `himmelctl config set egress.x_api_posts_per_month <number>` in an own terminal; the
+  number is the most posts that may be paid for in a month, and without it the FxTwitter
+  path stays. It needs the user's own key `X_API_BEARER_TOKEN`, sends only the number of
+  the post, and never reads for a health vault. Each request is one line in
+  `~/.himmel/state/x-api-ledger.jsonl`. Nothing is asked of FxTwitter then, so a clip has
+  no thread, no quoted post and no article text, and `enrichment_left_out` in the note
+  says so. An installed copy of the plugin finds Himmel's list through `HIMMEL_REPO`. Tests: `tests/test-x-api.sh`.
 - **Instagram embed enricher** (`ig-embed-enrich.mjs`) — **no-login Instagram
   path**. Browser-free + auth-free; fetches the public
   `/embed/captioned/` endpoint. Handles `p`, `reel`/`reels`, and `tv` URLs.
