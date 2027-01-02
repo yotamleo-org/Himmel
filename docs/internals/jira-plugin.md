@@ -371,7 +371,7 @@ comment HIMMEL-N --comment-file f.md` auto-approves exactly like the bare form;
 locale/timezone prefixes (`LANG`, `LANGUAGE`, `LC_*`, `TZ`) stay approvable beside
 it. Any OTHER
 `VAR=value` prefix (or a quoted / `$VAR` / `$(…)` key) makes the permission
-matcher bail, and `block-jira-compound-write` refuses it, naming the prefix.
+matcher bail, so the call is not approved by itself.
 
 **A worktree lacks `dist/` — invoke by absolute path from the primary
 checkout.** `scripts/jira/dist/index.js` is an untracked build artifact that

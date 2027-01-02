@@ -5,8 +5,7 @@
 # HIMMEL_CONSOLE_LEG=1 in the launching shell) has no reason to self-schedule a
 # polling wakeup: every wake re-reads the worker's whole context just to find "not
 # yet" (cost program), and a worker waits with ONE foreground blocking
-# command anyway (docs/handover/worker-preface.md). Same shape as
-# block-worker-askuserquestion.sh, which is the template for this file.
+# command anyway (docs/handover/worker-preface.md).
 #
 # Zero context cost when not a worker: the marker check is the first statement and
 # an allow prints NOTHING (no stdout, no stderr) — an operator or chief session
@@ -23,8 +22,7 @@
 # Platform guard: plain env var + jq, no git/path work; any POSIX bash 3.2+.
 #
 # Hook I/O: JSON on stdin. exit 0 = allow, exit 2 = deny (stderr plus a
-# structured hookSpecificOutput.permissionDecision on stdout — same
-# belt-and-braces idiom as block-worker-askuserquestion.sh).
+# structured hookSpecificOutput.permissionDecision on stdout).
 set -uo pipefail
 if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh"; } 2>/dev/null; then echo "guard-worker-wakeup.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 

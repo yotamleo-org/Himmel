@@ -60,7 +60,7 @@
       "bound": "unbounded",
       "default_path": "~/.himmel/state/upkeep-requests.jsonl",
       "override_env": "",
-      "writer": "scripts/hooks/block-worker-write-fence.sh",
+      "writer": "scripts/hooks/hook-integrity.js",
       "readers": [],
       "format": "jsonl",
       "rotation": "none",
@@ -150,27 +150,6 @@
         "scripts/handover/chief-kit/chief-duty-sweep.sh",
         "scripts/himmel-doctor.sh"
       ],
-      "format": "jsonl",
-      "rotation": "none",
-      "retention": "unbounded",
-      "schema_version": 1,
-      "envelope": [
-        "v",
-        "ts",
-        "host",
-        "source",
-        "kind"
-      ],
-      "grandfathered": false
-    },
-    {
-      "id": "retask-guard",
-      "class": "audit",
-      "bound": "unbounded",
-      "default_path": "~/.himmel/state/retask-guard.log",
-      "override_env": "HIMMEL_RETASK_GUARD_LOG",
-      "writer": "scripts/hooks/guard-retask-channel.sh",
-      "readers": [],
       "format": "jsonl",
       "rotation": "none",
       "retention": "unbounded",
@@ -538,7 +517,6 @@
       ],
       "grandfathered": false,
       "additional_writers": [
-        "scripts/hooks/block-worker-write-fence.sh",
         "marketplace/plugins/himmel-ops/hooks/hook-integrity.js"
       ]
     },
