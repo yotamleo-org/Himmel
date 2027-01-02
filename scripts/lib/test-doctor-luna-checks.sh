@@ -309,7 +309,7 @@ if git -C "$ROOT" rev-parse -q --verify origin/main >/dev/null 2>&1 && git -C "$
     contains "6 RED control: a watermark 100 commits behind, 2h after the tip, must FAIL" "$(HIMMEL_DOCTOR_NOW=$((tip + 7200)) doctor C138)" "FAIL C138-himmel-index-freshness: qmd index is"
     git -C "$ROOT" rev-parse origin/main > "$PMR_STATE/qmd_head_sha"
 fi
-git init -q "$W/queue" && ln -s "$ROOT/scripts" "$W/queue/scripts"  # --root also names where the doctor loads its parts from
+git init -q "$W/queue" && ln -s "$ROOT/scripts" "$W/queue/scripts"
 built() { GIT_COMMITTER_DATE="@$1 +0000" git -C "$W/queue" -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m "$2"; }
 built $((NOW - 90000)) base; git -C "$W/queue" rev-parse HEAD > "$PMR_STATE/qmd_head_sha"
 built $((NOW - 4200)) "one (#77)"; built $((NOW - 120)) "two (#78)"; git -C "$W/queue" update-ref refs/remotes/origin/main HEAD
