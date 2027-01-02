@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# The scratch repo of every real case: built, two commits, and nothing of the key or the results in it.
-# Each case has a folder of its own and only reads the source repo, so four are built side by side.
+# Promise: the scratch repo of every real case is built, has two commits, and holds nothing of the key or the results.
+# selector: names run.sh
 # shellcheck disable=SC2034,SC2153,SC2154  # state and helpers are shared through the sourced lib
 set -u
 # shellcheck source=test_review_panel_lib.sh
@@ -14,7 +14,7 @@ build() {
   echo "$rc" > "$seen.rc"
   echo "$(git -C "$riso" rev-list --count HEAD 2>/dev/null):$(git -C "$riso" ls-files -- scripts/eval/review-panel | wc -l | tr -d ' '):$(find "$riso/.git" -name 'cr-*' | wc -l | tr -d ' '):$(git -C "$riso" grep -c "$canary_all" | wc -l | tr -d ' ')" > "$seen.state"
   git -C "$riso" diff --name-only HEAD~1 HEAD | wc -l | tr -d ' ' > "$seen.files"
-  rm -rf "$riso"  # 10,000 files each: gone before they have to reach the disk
+  rm -rf "$riso"
 }
 n=0
 for rp in "$FIX_ALL"/real-*.patch; do

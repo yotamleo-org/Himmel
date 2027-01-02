@@ -35,9 +35,9 @@ em_out=$(HIMMEL_DOC_FRESHNESS=session HIMMEL_REPO="$_em_tmp" bash "$HOOK" </dev/
 em_rc=$?
 chk "emission: feat commit on mapped source → exit 0" "[ $em_rc -eq 0 ]"
 # shellcheck disable=SC2016  # single-quotes intentional: eval expands $em_out at check time
-chk "emission: stdout contains <system-reminder>" 'printf "%s" "$em_out" | grep -q "<system-reminder>"'
+chk "emission: stdout contains <system-reminder>" 'grep -q "<system-reminder>" <<< "$em_out"'
 # shellcheck disable=SC2016
-chk "emission: stdout contains enforcement.md" 'printf "%s" "$em_out" | grep -q "enforcement.md"'
+chk "emission: stdout contains enforcement.md" 'grep -q "enforcement.md" <<< "$em_out"'
 rm -rf "$_em_tmp"
 
 if [ "$_fail" -eq 0 ]; then echo "OK"; exit 0; else echo "FAIL: $_fail"; exit 1; fi
