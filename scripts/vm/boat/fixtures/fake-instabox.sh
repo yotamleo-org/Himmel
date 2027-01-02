@@ -88,5 +88,6 @@ case "$1" in
             exit 1
         fi
         [[ "$2" = i_demo || "$2" = i_pool-* || "$2" = pool-* || "$2" = shellcheck-* ]] && [ "$3" = --yes ] ;;
+    secrets) cat "$f/secrets" ;;
     *) exit 2 ;;
 esac

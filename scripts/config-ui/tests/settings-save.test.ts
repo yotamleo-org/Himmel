@@ -2,7 +2,7 @@
 // Project settings: the page reads the real `himmelctl config list` of a project and saves through `config set` there.
 import { test, expect, afterEach } from "bun:test";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { startServer } from "../server";
@@ -30,7 +30,8 @@ function boot(origin = "https://github.com/someone/game.git", opts: Record<strin
   };
   const save = (body: unknown, from = base) => ask({ method: "POST", headers: { "content-type": "application/json", origin: from }, body: JSON.stringify(body) });
   const conf = () => { const f = join(game, ".himmel", "project.conf"); return existsSync(f) ? readFileSync(f, "utf8") : ""; };
-  return { home, game, base, ask, save, conf };
+  const history = async () => (await (await fetch(base + "/api/settings/history", { headers: { "x-himmel-token": TOKEN } })).json()).rows as Record<string, any>[];
+  return { home, game, base, ask, save, conf, history };
 }
 const row = (j: Record<string, any>, path: string) => j.rows.find((r: any) => r.path === path);
 
@@ -100,6 +101,18 @@ test("a page that runs as a service saves only after the login", async () => {
   const r = await h.save({ set: { "commit.conventional": "off" } });
   expect([401, 403]).toContain(r.status);
   expect(h.conf()).toBe("");
+});
+
+test("a save stands in the history as a change from the page, and is put back in its own project", async () => {
+  const h = boot();
+  await h.save({ set: { "commit.conventional": "off" } });
+  const [line] = await h.history();
+  expect(line).toMatchObject({ path: "commit.conventional", layer: "project", project: realpathSync(h.game), source: "page", from: null, to: "0", title: "Conventional Commits", toLabel: "Off", canPutBack: true });
+  const r = await h.save({ putBack: [line.id] });
+  expect(r.j.results).toEqual([{ path: line.id, ok: true }]);
+  expect(h.conf()).not.toContain("CONVENTIONAL_COMMITS");
+  expect((await h.history()).map((l) => [l.from, l.to])).toEqual([["0", null], [null, "0"]]);
+  expect((await h.save({ putBack: ["--json"] })).status).toBe(400);
 });
 
 const big: Page = { path: "a.b", section: "S", item: "I", title: "Search?", options: [{ value: "off", label: "Off" }, { value: "local", label: "Here", ask: "Downloads about 3 GB." }] };

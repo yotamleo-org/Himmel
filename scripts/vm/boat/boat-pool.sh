@@ -27,6 +27,7 @@ USAGE="usage: boat-pool.sh acquire [--count N] | run --worktree <wt> | --payload
     --type small|default --environment <name> | --from <snapshot> --no-watch --boat-only (run stays off InstaBox) --no-boat (run stays off Boat)
     --again (run --worktree starts a machine although the same command was green for the same files)
     --mac (run rents a Mac at InstaBox, at most 10 minutes unless a --timeout follows)
+    --model-key (run only): InstaBox alone, and the machine gets the placeholder of the OpenRouter test key
   exit: run returns the remote command's exit code (124 on its timeout), or 125 when the pool could not run it;
     a payload run gets the plain files of <dir> as its working folder, and its sandbox is deleted unless the command exits 0;
     lint-machine prints the one InstaBox machine that all ShellChecks share and the commit that may go there, started when there is none and gone after twelve quiet minutes;
@@ -1709,7 +1710,7 @@ cmd_scan() {
 green_file() {
     local changes tree HEAD_ID BASE
     GREEN=""
-    [ -n "$WT" ] && nothing_hidden "$WT" && changes=$(git -C "$WT" status --porcelain --untracked-files=all) && [ -z "$changes" ] &&
+    [ -n "$WT" ] && [ -z "$MODEL_KEY" ] && nothing_hidden "$WT" && changes=$(git -C "$WT" status --porcelain --untracked-files=all) && [ -z "$changes" ] &&
         tree=$(git -C "$WT" rev-parse 'HEAD^{tree}') || return 1
     commits "$WT"
     GREEN="$POOL_ROOT/green/$(printf '%s\0' "$tree" "$BASE" "$TYPE/$ENVIRONMENT/$FROM/$MAC" "$@" | sha256sum | cut -c1-64)"
@@ -1742,6 +1743,10 @@ cmd_run() {
     [ "$BOAT_ONLY" = 0 ] || [ "$PLACED" = 0 ] || { boat_listed; PLACES=boat; }
     [ "$MAC" = 0 ] || [[ "$PLACES" == *instabox* ]] || die 125 "no Mac is rented: vm.places does not name InstaBox"
     [ "$NO_BOAT" = 0 ] || { [[ "$PLACES" == *instabox* ]] || die 2 "--no-boat needs InstaBox in vm.places"; PLACES=instabox; }
+    if [ -n "$MODEL_KEY" ]; then
+        [[ "$PLACES" == *instabox* ]] || die 125 "a model key run needs InstaBox in vm.places"
+        PLACES=instabox
+    fi
     if [[ "$PLACES" == instabox* ]]; then
         [ "$BILLED" = 1 ] || die 2 "a pool run needs --billed or HIMMEL_BILLED_OK=1"
     else may_use; fi
@@ -2022,7 +2027,7 @@ cmd_drain() {
 BILLED=0
 [ "${HIMMEL_BILLED_OK:-}" != 1 ] || BILLED=1
 POOL_NAME=shared MAX=100 WIDTH=12 IDLE_TTL=1800 IDLE_SET=0 DAY_BUDGET=1000000 TIMEOUT=1800 TYPE=small ENVIRONMENT="" FROM=""
-BOAT_ONLY=0 NO_BOAT=0 MAC=0 AGAIN=0
+BOAT_ONLY=0 NO_BOAT=0 MAC=0 MODEL_KEY="" AGAIN=0
 WT="" PAYLOAD="" COMMITS="" SUITES="" JSON=0 WATCH=0 INTERVAL=30 WAIT=3600 WAITED=0 COUNT=1 NOWATCH=0
 int() { [[ "$2" =~ ^(0|[1-9][0-9]{0,6})$ ]] && [ "$2" -ge "$3" ] && [ "$2" -le "$4" ] || die 2 "$1 takes a whole number from $3 to $4"; }
 verb="${1:-}"
@@ -2031,6 +2036,7 @@ while [ "$#" -gt 0 ]; do
     case "$1" in
         --) shift; break ;;
         --billed) BILLED=1; shift; continue ;;
+        --model-key) MODEL_KEY=OPENROUTER_TEST_API_KEY; shift; continue ;;
         --json) JSON=1; shift; continue ;;
         --watch) WATCH=1; shift; continue ;;
         --no-watch) NOWATCH=1; shift; continue ;;
@@ -2066,6 +2072,7 @@ while [ "$#" -gt 0 ]; do
 done
 [ -z "$ENVIRONMENT" ] || [ -z "$FROM" ] || die 2 "--environment and --from exclude each other"
 [ -z "$WT" ] || [ -z "$PAYLOAD" ] || die 2 "--worktree and --payload exclude each other"
+[ -z "$MODEL_KEY" ] || [ "$verb" = run ] || die 2 "--model-key goes with run"
 LONGEST=$((TIMEOUT + 2 * IDLE_TTL))
 CONFIG="$TYPE/$ENVIRONMENT/$FROM${PAYLOAD:+/payload}"
 POOL="$POOL_ROOT/$POOL_NAME"

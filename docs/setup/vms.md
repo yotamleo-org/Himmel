@@ -194,7 +194,7 @@ files, with nothing uncommitted and the same point where the branch left the def
 is answered from it: the pool says when and where that run was green, prints its
 standard output again and starts no machine. A red or broken-off run is never kept. `--again` starts a machine anyway,
 for example to look for a test that fails by chance. Uploads (`--payload`), which the check
-before a PR uses, and `fanout` always run.
+before a PR uses, `--model-key` and `fanout` always run.
 
 `acquire` and `fanout` need Boat. `atOnce` and `startsPerDay` of the Boat entry
 only lower the pool's own limits; without them Boat's limits are the only ones. A

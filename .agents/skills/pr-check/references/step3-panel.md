@@ -76,7 +76,7 @@ green check-run is not clean — PR #2209 carried six unresolved threads under
 a `pass` rollup on 2026-09-06) and zero undispositioned outside-diff body
 findings are the gate; CodeRabbit's commit status (`scripts/lib/coderabbit-signal.sh`;
 `absent` / `pending` / `paged` / `skipped` / rate-limited / unreadable) is
-printed as a NOTE and never blocks. The CI hooks post one `@coderabbitai
-review` trigger per new head (a head move discards the in-flight review);
+printed as a NOTE and never blocks. `scripts/lib/forge-github.sh` and `merge-on-green.sh`
+post one `@coderabbitai review` trigger per new head (a head move discards the in-flight review);
 nothing schedules or holds work on the App, and
 `scripts/hooks/check-cr-best-effort.sh` gates the tracked text for that.
