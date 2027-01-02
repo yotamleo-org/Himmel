@@ -371,7 +371,7 @@ func TestSameAnswerAsScript(t *testing.T) {
 		}
 		return err
 	})
-	if err != nil || len(made) != 17 {
+	if err != nil || len(made) != 21 {
 		t.Errorf("files in the made-up tree after the runs: %d, %v, %v", len(made), made, err)
 	}
 }

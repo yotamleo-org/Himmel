@@ -2881,7 +2881,14 @@ for n in half start far; do
 done
 assert_rc "14313 refused: cat -- -start" 2 "$(nf_rc "$(j_bash 'cat -- -start')")"
 assert_rc "14313 Grep through a secret name on the way" 2 "$(nf_rc "$(j_grep "$nf_dir/chain/start")")"
-for n in easy easier store; do
+mkdir "$nf_dir/chain/.aws" "$nf_dir/chain/.ssh" && echo made up > "$nf_dir/chain/.aws/store" && ln -s store "$nf_dir/chain/.aws/config" && ln -s config "$nf_dir/chain/.aws/start" \
+    && ln -s ../store "$nf_dir/chain/.ssh/config" && ln -s .ssh/config "$nf_dir/chain/dots" \
+    && mkdir "$nf_dir/chain/plain" && ln -s plain "$nf_dir/chain/.kube" && ln -s .kube "$nf_dir/chain/fold" \
+    && ln -s .env "$nf_dir/chain/"$'mid\n' && ln -s $'mid\n' "$nf_dir/chain/line" || exit 1
+assert_rc "14313 refused: a linked folder with two separators at its end" 2 "$(nf_rc "$(j_bash 'grep -r x chain/fold//')")"
+assert_rc "14313 refused: a short name in such a folder" 2 "$(cd "$nf_dir/chain/.aws" && run_case "$(j_bash 'cat start')")"
+assert_rc "14313 Read through a name that ends in a line break" 2 "$(nf_rc "$(j_read "$nf_dir/chain/line")")"
+for n in easy easier store dots; do
     assert_rc "14313 allowed: Read of $n" 0 "$(nf_rc "$(j_read "$nf_dir/chain/$n")")"
     assert_rc "14313 allowed: cat $n" 0 "$(nf_rc "$(j_bash "cat chain/$n")")"
 done
