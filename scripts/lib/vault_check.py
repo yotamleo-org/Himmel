@@ -20,7 +20,8 @@ def main(argv):
     cfg = lint.load_config(vault, None)
     ours = os.path.relpath(os.path.dirname(os.path.realpath(report)), os.path.realpath(vault))
     if not ours.startswith(".."):
-        cfg["bulk_dirs"] = cfg["bulk_dirs"] + [ours.replace(os.sep, "/") + "/*"]
+        cfg["bulk_dirs"] = cfg["bulk_dirs"] + [os.path.basename(report) if ours == "." else ours.replace(os.sep, "/") + "/*"]
+    cfg["orphan_exempt"] = cfg["orphan_exempt"] + ["*/sessions/*", "README.md", "About.md", "For all projects.md"]
     found = lint.lint(vault, cfg, datetime.date.today().isoformat())
     dead = sorted(f"- `{f['path']}`: `{f['detail']}`" for f in found["real"] if f["kind"] == "dead_link")
     alone = sorted(f"- `{f['path']}`" for f in found["real"] if f["kind"] == "orphan")

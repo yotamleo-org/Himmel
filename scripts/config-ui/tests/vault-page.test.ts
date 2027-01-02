@@ -44,9 +44,9 @@ test("the folder chooser lists folders with their notes, one level at a time, an
 test("Save turns the choices of the page into one command and refuses everything else", () => {
   const connect = VAULT_STEPS.find((s) => s.id === "vault.connect")!.argv;
   expect(connect({})).toEqual(["vault", "connect"]);
-  expect(connect({ vault: "/srv/My notes", read: ["Work", "Cooking"], sessions: false, team: true, pull: true, weekly: true, search: true }))
-    .toEqual(["vault", "connect", "/srv/My notes", "--read", "Work", "--read", "Cooking", "--no-sessions", "--team", "--pull", "--weekly-check", "--with-search"]);
-  for (const bad of [{ vault: "--dry-run" }, { vault: "" }, { read: ["--name"] }, { read: "Work" }, { name: "a\nb" }, { team: "yes" }, { command: "rm" }]) {
+  expect(connect({ vault: "/srv/My notes", read: ["Work", "Cooking"], also: ["website"], bare: true, sessions: false, team: true, pull: true, weekly: true, search: true }))
+    .toEqual(["vault", "connect", "/srv/My notes", "--read", "Work", "--read", "Cooking", "--also", "website", "--bare", "--no-sessions", "--team", "--pull", "--weekly-check", "--with-search"]);
+  for (const bad of [{ vault: "--dry-run" }, { vault: "" }, { read: ["--name"] }, { read: "Work" }, { also: ["--bare"] }, { name: "a\nb" }, { team: "yes" }, { command: "rm" }]) {
     expect(connect(bad)).toHaveProperty("error");
   }
 });

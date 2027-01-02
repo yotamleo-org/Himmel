@@ -172,15 +172,19 @@ commands:
                           strip its local files, drop it from the list
   vault list [--json]     the notes vaults Obsidian knows on this computer
   vault connect [<vault>] [--read <folder>]... [--no-sessions] [--team] [--pull]
-                [--name <folder>] [--with-search] [--weekly-check]
-                [--dry-run] [--json]
+                [--also <project>]... [--weekly-check] [--with-search]
+                [--name <folder> | --bare] [--dry-run] [--json]
                           <vault> is a folder, or the address of a git repository
                           that is not here yet (it is put in ~/Notes); without
-                          one, a new folder ~/Notes is made. Session notes go into
+                          one, a new folder ~/Notes is made with himmel's structure
+                          (inbox, projects, areas, resources, archive, journal,
+                          maps, templates); --bare: without it. Session notes go into
                           one folder of himmel's own there (default: Himmel) and
                           nothing else is changed. In a git repository with a
                           remote they stay in ~/Notes/Himmel, unless --team.
                           --read: a folder agents may read, as often as needed;
+                          --also: another project in the vault whose notes they
+                          may read too;
                           --pull: get the team's newest notes when a session
                           starts; --no-sessions: only look up; --with-search:
                           agents search these folders by meaning, on this computer;
@@ -403,7 +407,7 @@ const ALLOWED_OPTIONS = {
   scope: ['yes', 'dryRun'],
   bridge: ['dryRun'],
   gaps: ['fromProfile', 'preset', 'json'],
-  vault: ['json', 'name', 'read', 'team', 'pull', 'noSessions', 'withSearch', 'weeklyCheck', 'dryRun'],
+  vault: ['json', 'name', 'read', 'team', 'pull', 'noSessions', 'withSearch', 'weeklyCheck', 'bare', 'also', 'dryRun'],
 };
 const DEPS_VERB_ALLOWED_OPTIONS = {
   status: ['json'],
@@ -421,7 +425,7 @@ const OPTION_FLAGS = {
   guard: '--guard',
   writeTracked: '--write-tracked',
   preset: '--preset',
-  name: '--name', read: '--read', team: '--team', pull: '--pull', noSessions: '--no-sessions', weeklyCheck: '--weekly-check',
+  name: '--name', read: '--read', team: '--team', pull: '--pull', noSessions: '--no-sessions', weeklyCheck: '--weekly-check', bare: '--bare', also: '--also',
   purgeState: '--purge-state',
   port: '--port',
   allowAgentSession: '--allow-agent-session',
@@ -490,6 +494,8 @@ function parseArgs(argv) {
     pull: false,
     noSessions: false,
     weeklyCheck: false,
+    bare: false,
+    also: [],
     withoutSearch: false,
     lanes: null,
     withCodex: false,
@@ -851,6 +857,14 @@ function parseArgs(argv) {
       case '--pull': args.pull = true; break;
       case '--no-sessions': args.noSessions = true; break;
       case '--weekly-check': args.weeklyCheck = true; break;
+      case '--bare': args.bare = true; break;
+      case '--also':
+        if (i + 1 >= argv.length || argv[i + 1].startsWith('-')) {
+          console.error('himmelctl: --also requires the name of a project in the vault');
+          process.exit(2);
+        }
+        args.also.push(argv[++i]);
+        break;
       case '--preset':
         args.preset = argv[++i];
         if (args.preset === undefined) {
@@ -3100,8 +3114,10 @@ function vaultPreview({ plan: p, search }) {
   if (p.sessions) lines.push(`session notes of this project go into ${p.folder}.`);
   else lines.push('no session notes are written.');
   if (p.shared) lines.push(p.team ? 'Everybody who has the repository can read them once they are pushed.' : 'The repository is shared, so they stay on this computer.');
-  lines.push(`Nothing else in ${p.vault} is changed.`);
+  if (p.structure) lines.push(`${p.vault} is made with Himmel's structure: inbox, projects, areas, resources, archive, journal, maps and templates.`);
+  else lines.push(`Nothing else in ${p.vault} is changed.`);
   if (p.read.length > 0) lines.push(`Agents in this project may read there: ${p.read.join(', ')}.`);
+  if (p.also.length > 0) lines.push(`They may also read the notes of ${p.also.join(', ')}.`);
   if (p.pull) lines.push(`When a session starts, git pull gets the newest notes, only if that needs no merge.`);
   if (p.weekly) lines.push('Once a week, when a session starts, Himmel writes a report of links that lead nowhere and notes nothing links to into its own folder.');
   if (search) lines.push('The local search reads these folders and the session notes, and nothing else. The first time it loads its models, about 3 GB.');
@@ -3116,7 +3132,7 @@ function connectOwnVault({ plan, source, name, search }, project) {
   }
   console.log(`himmelctl: connected ${r.folder}. To undo it, in this project: himmelctl vault disconnect`);
   if (search && !vaultsLib.addToSearch(plan, r)) {
-    const again = ['himmelctl', 'vault', 'connect', shellQuote(source), ...plan.read.flatMap((f) => ['--read', shellQuote(f)]), ...(plan.team ? ['--team'] : []), ...(plan.pull ? ['--pull'] : []), ...(plan.sessions ? [] : ['--no-sessions']), ...(plan.weekly ? ['--weekly-check'] : []), ...(name ? ['--name', shellQuote(name)] : []), '--with-search'];
+    const again = ['himmelctl', 'vault', 'connect', shellQuote(source), ...plan.read.flatMap((f) => ['--read', shellQuote(f)]), ...(plan.team ? ['--team'] : []), ...(plan.pull ? ['--pull'] : []), ...(plan.sessions ? [] : ['--no-sessions']), ...plan.also.flatMap((a) => ['--also', shellQuote(a)]), ...(plan.weekly ? ['--weekly-check'] : []), ...(name ? ['--name', shellQuote(name)] : []), '--with-search'];
     console.error(`himmelctl: the local search does not hold these notes yet. Try again in this project: ${again.join(' ')}`);
     return 1;
   }
@@ -4126,7 +4142,7 @@ function cmdVault(args) {
     return r.error ? tell(1, { error: r.error }) : tell(0, { connected: null });
   }
   if (args.vaultVerb !== 'connect') {
-    console.error('himmelctl: usage: himmelctl vault list | connect [<vault>] [--read <folder>]... [--no-sessions] [--team] [--pull] [--name <folder>] [--with-search] [--weekly-check] | disconnect');
+    console.error('himmelctl: usage: himmelctl vault list | connect [<vault>] [--read <folder>]... [--no-sessions] [--team] [--pull] [--also <project>]... [--weekly-check] [--with-search] [--name <folder> | --bare] | disconnect');
     return 2;
   }
   if (stateLib.listTargets({ forDir: project }).length === 0) {
@@ -4135,7 +4151,7 @@ function cmdVault(args) {
   }
   const source = args.vaultPath ? expandHome(args.vaultPath) : '';
   const name = args.name || undefined;
-  const plan = vaultsLib.plan(source, { name, read: args.read, team: args.team, pull: args.pull, sessions: !args.noSessions, weekly: args.weeklyCheck });
+  const plan = vaultsLib.plan(source, { name, read: args.read, team: args.team, pull: args.pull, sessions: !args.noSessions, weekly: args.weeklyCheck, bare: args.bare, also: args.also });
   if (plan.error) {
     console.error(`himmelctl: ${plan.error}${plan.state === 'taken' ? ' with --name <folder>' : ''}.`);
     return tell(1, { error: plan.error });

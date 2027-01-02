@@ -301,7 +301,8 @@ for the listed paths).
 ## A notes vault for this project (optional)
 
 With a vault, each Claude Code session in the project leaves a short note in it when it ends. Use the
-Obsidian vault you already have. Run this from the project. `himmelctl vault list` shows
+Obsidian vault you already have, or leave `<your-vault>` out: then Himmel makes `~/Notes` with folders for your
+inbox, projects, areas, resources, archive, journal, maps and templates. Run this from the project. `himmelctl vault list` shows
 the vaults Obsidian knows.
 
 ```bash
@@ -310,7 +311,9 @@ node ~/himmel/scripts/himmelctl/bin.js vault connect "<your-vault>"
 
 Himmel adds one folder to the vault, `Himmel`, and the session notes go in there. It moves, renames, changes
 and deletes nothing else. If you already have a folder of that name, nothing is written until you choose
-another one with `--name <folder>`. With `--read <folder>` you name the folders in it that your
+another one with `--name <folder>`. Each project has its own folder in there, so one
+vault holds several projects; with `--also <project>` the agents of one may read the notes of another.
+With `--read <folder>` you name the folders in it that your
 agents may look into. With `--with-search`, they search these folders and the session notes by meaning; that
 needs the local search from `install --with-search`. With
 `--weekly-check`, Himmel writes a report of links that lead nowhere and notes nothing links to, once a week when

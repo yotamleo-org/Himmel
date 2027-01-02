@@ -228,7 +228,7 @@ in_project "$p5" vault connect "$vault5" --read Diary --dry-run --json || fail "
 told '[.changes[].id] == ["vault", "read", "sessions"] and .changes[0] == {id: "vault", from: null, to: "VAULT"} and .adds == ["VAULT/Himmel"] and .shared == false' "n: the preview does not name what changes"
 [ ! -e "$vault5/Himmel" ] || fail "n: the preview wrote something"
 in_project "$p5" vault connect "$vault5" --read Diary --json || fail "n: the connect failed"
-told '.connected == {vault: "VAULT", folder: "VAULT/Himmel/projects/p5", read: ["Diary"], team: false, pull: false, sessions: true, weekly: false, search: false}' "n: the answer does not say what is connected"
+told '.connected == {vault: "VAULT", folder: "VAULT/Himmel/projects/p5", read: ["Diary"], also: [], team: false, pull: false, sessions: true, weekly: false, search: false}' "n: the answer does not say what is connected"
 in_project "$p5" vault connect "$vault5" --read Diary --no-sessions --dry-run --json || fail "n: the second preview failed"
 told '. == {changes: [{id: "sessions", from: true, to: false}], adds: [], shared: false}' "n: the second preview names more than the one change"
 in_project "$p5" vault connect "$vault5/nothing" --json && fail "n: a folder that is not there was connected"
@@ -251,5 +251,35 @@ touch -t 202601010000 "$report"
 HIMMEL_DETACH_INLINE=1 hint "$p5" o
 grep -q 'still here' "$report" && fail "o: the check did not run after a week"
 ok "o: once a week a report names dead links and notes nothing links to, and no note changes"
+
+
+export HOME="$work/home2"; mkdir -p "$HOME/.claude" "$work/two"; export CLAUDE_CONFIG_DIR="$HOME/.claude" GIT_CONFIG_GLOBAL="$work/home/.gitconfig"
+new_repo "$work/two/game"; new_repo "$work/two/website"; git -C "$work/two/website" commit -q --allow-empty --amend -m "the website"
+for one in game website; do
+  install "$work/two/$one" --from-profile "$repo_root/docs/setup/profiles/adopter-project.install-profile.json" || { cat "$work/out" >&2; fail "p: the install failed"; }
+done
+in_project "$work/two/game" vault connect --dry-run || fail "p: the preview failed"
+said "is made with Himmel's structure" "p: the preview does not name the structure"
+[ ! -e "$HOME/Notes" ] || fail "p: the preview wrote something"
+in_project "$work/two/game" vault connect || { cat "$work/out" >&2; fail "p: no vault was made"; }
+for one in 00-Inbox 10-Projects/game/About.md 20-Areas 30-Resources 40-Archive 50-Journal/Daily 60-Maps/Home.md _Templates/Project.md README.md; do
+  [ -e "$HOME/Notes/$one" ] || fail "p: $one is missing in the new vault"
+done
+[ ! -e "$HOME/Notes/40-Archive/himmel" ] && [ ! -e "$HOME/Notes/Himmel" ] || fail "p: a folder of ours stands in the new vault"
+grep -rlE '[{][{](OWNER|VAULT|CREATED)' "$HOME/Notes" && fail "p: an open blank stands in the new vault"
+[ "$(connected "$work/two/game")" = "$HOME/Notes/10-Projects/game" ] || fail "p: connected to $(connected "$work/two/game")"
+printf 'mine\n' > "$HOME/Notes/00-Inbox/_index.md"
+in_project "$work/two/website" vault connect --also nobody && fail "p: a project that is not there was taken"
+in_project "$work/two/website" vault connect --also game || { cat "$work/out" >&2; fail "p: the second project failed"; }
+[ "$(connected "$work/two/website")" = "$HOME/Notes/10-Projects/website" ] || fail "p: the second project is in $(connected "$work/two/website")"
+[ "$(cat "$HOME/Notes/00-Inbox/_index.md")" = mine ] || fail "p: the second project wrote over a note"
+printf 'The site sells the game.\n' > "$HOME/Notes/10-Projects/website/About.md"
+hint "$work/two/website" p
+said "The site sells the game." "p: the agent is not told what the project is"
+said "belongs to this one: $HOME/Notes/10-Projects/game" "p: the agent is not told the other project"
+said "- What more than one project needs: $HOME/Notes/30-Resources" "p: the agent is not told the shared folder"
+hint "$work/two/game" p
+grep -q website "$work/out" && fail "p: the game's agent is told of the website without being asked to"
+ok "p: a new vault has our structure, two projects keep apart in it, and one reads the other only when chosen"
 
 ok "m: a new notes folder, and looking up without writing"

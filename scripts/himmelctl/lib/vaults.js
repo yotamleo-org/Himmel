@@ -9,6 +9,9 @@ const { resolveBash } = require('./helpers.js');
 
 const FOLDER = 'Himmel';
 const MARKER = '.himmel';
+const TEMPLATE = ['templates', 'luna-second-brain'];
+const STRUCTURE = ['00-Inbox', '10-Projects', '20-Areas', '30-Resources', '40-Archive', '50-Journal', '60-Maps', '_Templates'];
+const LEFT_OUT = [path.join('40-Archive', 'himmel'), path.join('40-Archive', 'personal')];
 const NOTES_HOOK = 'project-notes.sh';
 const root = path.join(__dirname, '..', '..', '..');
 const lib = path.join(root, 'scripts', 'lib');
@@ -74,7 +77,7 @@ function readFolders(vault, read) {
   return { read: read.map((r) => path.relative(vault, path.resolve(vault, r)) || '.') };
 }
 
-function plan(source, { name, read = [], team = false, pull = false, sessions = true, weekly = false } = {}) {
+function plan(source, { name, read = [], team = false, pull = false, sessions = true, weekly = false, bare = false, also = [] } = {}) {
   const clone = source ? cloneAddress(source) : null;
   const vault = clone ? path.join(notesBase(), clone.name) : path.resolve(source || notesBase());
   if (clone && fs.existsSync(vault) && git('-C', vault, 'remote', 'get-url', 'origin').stdout.trim() !== clone.url) {
@@ -83,16 +86,20 @@ function plan(source, { name, read = [], team = false, pull = false, sessions = 
   const fetch = Boolean(clone) && !fs.existsSync(vault);
   const made = vault === notesBase();
   if (!fetch && !made && !isDir(vault)) return { error: `there is no folder ${vault}` };
-  if (!fetch && isStampedLunaVault(vault)) return { vault, folder: vault, state: 'template', shared: false, read: [], sessions };
+  if (!fetch && isStampedLunaVault(vault)) return { vault, folder: vault, state: 'template', shared: false, read: [], also: [], sessions };
   const shared = fetch || hasRemote(vault);
   if (!shared && (team || pull)) return { error: `${vault} is not a git repository with a remote, so there is no team to share it with` };
-  const home = ownFolder(shared ? notesBase() : vault, name);
+  const structure = made && !bare && !name && (!fs.existsSync(vault) || fs.readdirSync(vault).length === 0);
+  const base = shared || made ? notesBase() : vault;
+  const home = structure || (!name && fs.existsSync(path.join(base, MARKER))) ? { folder: base, state: structure ? 'new' : 'ours' } : ownFolder(base, name);
   if (home.error) return home;
+  const missing = also.find((other) => path.basename(other) !== other || !fs.existsSync(path.join(projectsOf(home.folder), other, MARKER)));
+  if (missing !== undefined) return { error: `there are no notes of a project ${missing} in ${projectsOf(home.folder)}` };
   const place = team ? ownFolder(vault, name) : home;
   if (place.error) return place;
   const picked = fetch ? { read } : readFolders(vault, read);
   if (picked.error) return picked;
-  return { vault, clone: fetch ? clone.url : null, home: home.folder, folder: place.folder, state: place.state, shared, team, pull, sessions, weekly, read: picked.read };
+  return { vault, clone: fetch ? clone.url : null, home: home.folder, folder: place.folder, state: place.state, shared, team, pull, sessions, weekly, structure, also, read: picked.read };
 }
 
 const README = `# Himmel
@@ -100,7 +107,8 @@ const README = `# Himmel
 Himmel made this folder. It writes only in here.
 
 - "For all projects.md" is yours: what holds for you in every project. Your agents read it.
-- "projects" has one folder for each project, with a note for each session.
+- "projects" has one folder for each project: a page about it, and a note for each session.
+- "shared" is for what more than one project needs.
 
 To take it out, run in the project: himmelctl vault disconnect. All notes stay.
 `;
@@ -109,23 +117,57 @@ const PERSONAL = `# For all projects
 What holds for you in every project, such as "I use pnpm". Your agents read this page when a session starts.
 `;
 
+const START = `# Your vault
+
+Plain Markdown files. Obsidian can open this folder, but is not needed.
+
+| Folder | What goes in |
+|---|---|
+| 00-Inbox | everything new, until you sort it |
+| 10-Projects | one folder for each project: a page about it, and a note for each session of your agents |
+| 20-Areas | what has no end, such as health or work |
+| 30-Resources | what more than one project needs, and what you want to find again |
+| 40-Archive | what is done |
+| 50-Journal | daily notes and weekly reviews |
+| 60-Maps | overviews; start with Home |
+| _Templates | patterns for new notes |
+
+"For all projects.md" is yours: what holds for you in every project. Your agents read it.
+Himmel writes only into the folders of projects. To take it out, run in the project: himmelctl vault disconnect. All notes stay.
+`;
+const about = (name) => `# ${name}
+
+What this project is and what is going on now. Your agents read this page when a session starts.
+`;
+
 function makeOnce(file, text) {
   try { fs.writeFileSync(file, text, { flag: 'wx' }); } catch (e) { if (e.code !== 'EEXIST') throw e; }
 }
 
 const setting = (file, key) => git('config', '--file', file, '--get', key).stdout.trim();
 
-function projectFolder(root, project) {
+const projectsOf = (home) => path.join(home, fs.existsSync(path.join(home, '10-Projects')) ? '10-Projects' : 'projects');
+
+function makeStructure(vault) {
+  const from = path.join(root, ...TEMPLATE);
+  const wanted = (file) => !LEFT_OUT.includes(path.relative(from, file));
+  for (const folder of STRUCTURE) fs.cpSync(path.join(from, folder), path.join(vault, folder), { recursive: true, filter: wanted });
+  fs.writeFileSync(path.join(vault, '40-Archive', '_index.md'), '# Archive\n\nProjects that are done, and notes you no longer need.\n');
+  makeOnce(path.join(vault, 'README.md'), START);
+}
+
+function projectFolder(home, project) {
   const first = git('-C', project, 'rev-list', '--max-parents=0', 'HEAD');
   const id = first.stdout.trim().split('\n').pop();
   const common = git('-C', project, 'rev-parse', '--path-format=absolute', '--git-common-dir').stdout.trim();
   const name = path.basename(common.endsWith(`${path.sep}.git`) ? path.dirname(common) : project);
   for (let n = 1; ; n += 1) {
-    const folder = path.join(root, 'projects', n === 1 ? name : `${name}-${n}`);
+    const folder = path.join(projectsOf(home), n === 1 ? name : `${name}-${n}`);
     const marker = path.join(folder, MARKER);
     if (!fs.existsSync(folder)) {
       fs.mkdirSync(folder, { recursive: true });
       git('config', '--file', marker, 'notes.project', id);
+      makeOnce(path.join(folder, 'About.md'), about(path.basename(folder)));
     }
     if (setting(marker, 'notes.project') === id) return folder;
   }
@@ -148,7 +190,9 @@ function connect(project, p) {
   let folder = p.vault;
   let file = null;
   if (p.state !== 'template') {
+    if (p.structure) makeStructure(p.vault);
     own(p.home);
+    if (projectsOf(p.home).endsWith('projects')) fs.mkdirSync(path.join(p.home, 'shared'), { recursive: true });
     makeOnce(path.join(p.home, 'For all projects.md'), PERSONAL);
     const mine = projectFolder(p.home, project);
     folder = mine;
@@ -158,7 +202,7 @@ function connect(project, p) {
     }
     file = path.join(mine, MARKER);
     if (!dropFromSearch(file)) return { error: 'the local search could not be changed' };
-    for (const [key, value] of [['from.home', p.home], ['from.vault', p.vault], ['from.pull', String(p.pull)], ['from.weekly', String(p.weekly)], ...p.read.map((r) => ['from.read', r])]) {
+    for (const [key, value] of [['from.home', p.home], ['from.vault', p.vault], ['from.pull', String(p.pull)], ['from.weekly', String(p.weekly)], ...p.read.map((r) => ['from.read', r]), ...p.also.map((a) => ['from.also', a])]) {
       if (git('config', '--file', file, '--add', key, value).status !== 0) return { error: `${file} could not be written` };
     }
   }
@@ -178,13 +222,14 @@ function connectedFolder(project) {
 function connection(project) {
   const folder = connectedFolder(project);
   const from = folder && settingsOf(folder);
-  if (!from) return folder ? { vault: folder, folder, read: [], team: false, pull: false, sessions: true, weekly: false, search: false } : null;
+  if (!from) return folder ? { vault: folder, folder, read: [], also: [], team: false, pull: false, sessions: true, weekly: false, search: false } : null;
   const all = (key) => git('config', '--file', from, '--get-all', key).stdout.split('\n').filter(Boolean);
   const hooks = JSON.parse(fs.readFileSync(projectSettings(project), 'utf8')).hooks || {};
   return {
     vault: setting(from, 'from.vault'),
     folder,
     read: all('from.read'),
+    also: all('from.also'),
     team: !folder.startsWith(setting(from, 'from.home') + path.sep),
     pull: setting(from, 'from.pull') === 'true',
     sessions: JSON.stringify(hooks.SessionEnd || []).includes('end-session-wiki.sh'),
@@ -195,12 +240,12 @@ function connection(project) {
 
 function preview(project, p, search) {
   const now = connection(project);
-  const next = { vault: p.vault, read: p.read, team: Boolean(p.team), pull: Boolean(p.pull), sessions: p.sessions, weekly: Boolean(p.weekly), search };
+  const next = { vault: p.vault, read: p.read, also: p.also || [], team: Boolean(p.team), pull: Boolean(p.pull), sessions: p.sessions, weekly: Boolean(p.weekly), search };
   const changes = Object.keys(next)
     .map((id) => ({ id, from: now ? now[id] : null, to: next[id] }))
     .filter((c) => JSON.stringify(c.from) !== JSON.stringify(c.to) && (now || (c.to !== false && c.to.length !== 0)));
   const adds = p.state === 'template' ? [] : [...new Set([p.clone && p.vault, p.home, p.folder])].filter((f) => f && !fs.existsSync(f));
-  return { changes, adds, shared: p.shared };
+  return { changes, adds: p.structure ? [p.vault, ...STRUCTURE.map((f) => path.join(p.vault, f))] : adds, shared: p.shared };
 }
 
 const script = (name, args) => spawnSync(resolveBash(), [path.join(lib, name), ...args], { stdio: 'inherit' }).status === 0;
@@ -227,7 +272,8 @@ const searched = (settings) => git('config', '--file', settings, '--get-all', 'f
 function addToSearch(plan, r) {
   const sessions = path.join(r.folder, 'sessions');
   if (plan.sessions) fs.mkdirSync(sessions, { recursive: true });
-  const folders = [...(plan.sessions ? [sessions] : []), ...plan.read.map((f) => path.join(plan.vault, f))];
+  const others = plan.also.map((a) => path.join(path.dirname(path.dirname(r.settings)), a));
+  const folders = [...(plan.sessions ? [sessions] : []), ...others, ...plan.read.map((f) => path.join(plan.vault, f))];
   return folders.length > 0 && folders.every((f) => script('notes-search.sh', ['add', r.settings, searchName(f), f])) && script('notes-search.sh', ['refresh', r.settings]);
 }
 
@@ -243,9 +289,9 @@ function settingsOf(folder) {
   const marker = path.join(folder, MARKER);
   if (setting(marker, 'from.home')) return marker;
   const id = setting(marker, 'notes.project');
-  const homes = isDir(notesBase()) ? fs.readdirSync(notesBase()).map((d) => path.join(notesBase(), d, 'projects')).filter(isDir) : [];
+  const homes = isDir(notesBase()) ? [path.join(notesBase(), '10-Projects'), ...fs.readdirSync(notesBase()).map((d) => path.join(notesBase(), d, 'projects'))].filter(isDir) : [];
   return homes.flatMap((h) => fs.readdirSync(h).map((d) => path.join(h, d, MARKER)))
-    .find((f) => id && setting(f, 'notes.project') === id && folder.startsWith(setting(f, 'from.vault') + path.sep)) || null;
+    .find((f) => id && fs.existsSync(f) && setting(f, 'notes.project') === id && folder.startsWith(setting(f, 'from.vault') + path.sep)) || null;
 }
 
 module.exports = { isStampedLunaVault, knownVaults, plan, connect, disconnect, connectedFolder, connection, preview, searchName, addToSearch };
