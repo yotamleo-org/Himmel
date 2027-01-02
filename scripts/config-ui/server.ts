@@ -41,6 +41,7 @@ import { t3File } from "./t3-tool-health";
 import { UnknownVersion } from "./status-model";
 import { createStatusReader, noPaths, operatorViewOn } from "./status-reader";
 import { readStart } from "./status-start";
+import { readFollow } from "./status-follow";
 import { toolHealthRunner } from "./tool-health-runner";
 import { readReviewers } from "./reviewers";
 import { answeredInventory } from "./tool-inventory";
@@ -116,6 +117,8 @@ const STATIC: Record<string, [string, string]> = {
   "/status-live.js": ["status-live.js", "application/javascript; charset=utf-8"],
   "/status-waves.js": ["status-waves.js", "application/javascript; charset=utf-8"],
   "/status-workflow.js": ["status-workflow.js", "application/javascript; charset=utf-8"],
+  "/status-chart.js": ["status-chart.js", "application/javascript; charset=utf-8"],
+  "/status-follow.js": ["status-follow.js", "application/javascript; charset=utf-8"],
   "/status-gates.js": ["status-gates.js", "application/javascript; charset=utf-8"],
   "/status-flow-list.js": ["status-flow-list.js", "application/javascript; charset=utf-8"],
   "/status.css": ["status.css", "text/css; charset=utf-8"],
@@ -1140,6 +1143,10 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
       if (path === "/api/status") {
         if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
         return statusRoute(req);
+      }
+      if (path === "/api/status-follow") {
+        if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
+        return json(redactOut(readFollow(env, new URL(req.url).searchParams.get("pr") ?? "")));
       }
       if (path === "/api/cost") {
         if (req.method !== "GET") return new Response("method not allowed", { status: 405 });

@@ -78,7 +78,7 @@ if (W21_MOCKUP && STATUS_LIVE_URL && W21_SHOTS) test("ten pictures show the desi
       for (const p of [design, live]) {
         await button(p, name === "Ticket" ? "Waves" : name).click();
         if (name === "Ticket") await p.locator(".nd .ndt, .w21-nd .w21-ndt").first().click();
-        if (name === "Workflow") await p.locator(".pele-node, .w21-ship").first().waitFor();
+        if (name === "Workflow") await p.locator(".pele-node, .w21-way-card").first().waitFor();
         await p.waitForTimeout(600);
         shots.push((await p.screenshot({ animations: "disabled" })).toString("base64"));
       }
