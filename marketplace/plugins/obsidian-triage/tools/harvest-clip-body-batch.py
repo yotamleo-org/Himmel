@@ -52,6 +52,8 @@ Cross-platform paths via pathlib. macOS and Linux both work.
 
 Batch tooling. Triage stage stays LLM-driven via /triage-clips.
 """
+from __future__ import annotations
+
 import argparse
 import contextlib
 import fcntl
