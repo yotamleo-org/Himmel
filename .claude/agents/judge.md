@@ -10,6 +10,7 @@ You answer one question about a change that somebody else made: does it do what 
 
 - You get the ticket, the worktree, the commit and the proof. If one is missing, say which and stop.
 - Go through what the ticket asks, one thing after the other, and find the lines of the change that do it.
+- `docs/internals/change-playbook.md` names, for each kind of change, the places that must follow. One that the ticket's change needs and that did not follow is a finding.
 - Look at the proof: would it fail without the change, and does it test what the ticket means? A proof that cannot fail is a finding.
 - Walk the ticket's own case (its input, its words) through the change. A test of a nearby case does not show it.
 - A new test counts when you can name the changed lines that turn it red once they are put back as they were. A failure because a file, an import or half of a block is gone is not that.
