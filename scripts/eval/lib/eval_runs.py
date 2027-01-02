@@ -401,6 +401,9 @@ def _tsv(path):
     if not lines:
         return []
     head = lines[0]
+    for n, l in enumerate(lines[1:], 1):
+        if len(l) != len(head):
+            raise ValueError(f"{path}: row {n} has {len(l)} columns, not {len(head)}")
     return [dict(zip(head, l)) for l in lines[1:]]
 
 

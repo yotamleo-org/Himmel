@@ -114,7 +114,7 @@ def findings(text, shell=True):
         rf"|{span}[\s)\"}}]*(?:-g[te]|>=?)\s*{limit}(?P<red>(?:(?!\|\||\belse\b).)*?(?:&&|\bthen\b|[;{{)])\s*{RED})?"
     )
     room = ROOM * 1000 if re.search(r"%3N|/ *1000000\b" if shell else r"%3N|\.now\(\)", text) else ROOM
-    for number, (line, waiting) in enumerate(zip(lines, waits(lines) if shell else [False] * len(lines), strict=True), 1):
+    for number, (line, waiting) in enumerate(zip(lines, waits(lines) if shell else [False] * len(lines)), 1):
         if line.lstrip().startswith(("#", "//")):
             continue
         row = WAIT.sub(" ", line)
