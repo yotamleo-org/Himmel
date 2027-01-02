@@ -1,9 +1,8 @@
 # Every setting of `himmelctl config`
 
 This page lists every setting that `himmelctl config` can read or change: its
-name, what it does, the values it takes and where it is stored. Settings that
-live elsewhere, such as the other lines of `himmel.conf`, are on
-[Settings & configuration](configuration.md).
+name, what it does, the values it takes and where it is stored. How they work
+together is on [Settings & configuration](configuration.md).
 
 <!-- The parts between two marks are made from the tables himmelctl uses. Do not edit them here; run: node scripts/docs/gen-config-settings-page.mjs -->
 
@@ -11,7 +10,8 @@ live elsewhere, such as the other lines of `himmel.conf`, are on
 
 - **Settings** live in two files in your home folder: `~/.himmel/himmel.conf`
   for how Himmel behaves, and `~/.himmel/config.json` for the policy of its
-  gates and the rest.
+  gates and the rest. A project can also carry `.himmel/project.conf`, which
+  everybody who works on it shares.
 - **Keys and tokens never go into these files.** They go into the keyring of
   your system: the login Keychain on a Mac, the Secret Service on Linux. From
   your Himmel checkout, `scripts/lib/himmel-secrets put JIRA_API_TOKEN` asks for
@@ -29,8 +29,8 @@ live elsewhere, such as the other lines of `himmel.conf`, are on
 ```bash
 himmelctl config list [<prefix>] [--json]
 himmelctl config get <path>
-himmelctl config set <path> <value> [--json] [--dry-run]
-himmelctl config reset <path> [--yes] [--dry-run]
+himmelctl config set <path> <value> [--json] [--layer <l>] [--dry-run]
+himmelctl config reset <path> [--yes] [--layer <l>] [--dry-run]
 ```
 
 | Exit code | Meaning |
@@ -38,10 +38,20 @@ himmelctl config reset <path> [--yes] [--dry-run]
 | 0 | done |
 | 1 | write failed |
 | 2 | bad path or value |
-| 3 | operator-only refusal |
+| 3 | operator-only refusal or your own no |
 | 4 | written but unaudited |
 
 <!-- config-usage:end -->
+
+`--layer` says where a setting of `himmel.conf` is written:
+
+- `computer`: `~/.himmel/himmel.conf`.
+- `local`: `~/.himmel/himmel.conf.local`, never shared. It wins over `computer`.
+- `project`: `.himmel/project.conf` of the project you are in. It wins over both,
+  and only the settings marked below can stand there.
+
+Without `--layer` the value goes where your own value stands now, else to
+`computer`.
 
 `config list` also says where each value comes from. `--dry-run` shows what would
 be written and changes nothing. `--json` in `config set` takes the value as JSON,
@@ -51,30 +61,30 @@ counts again. `himmelctl config` alone prints the link to the settings page of t
 
 ## Settings in himmel.conf
 
-Each is one line in `~/.himmel/himmel.conf`, under the name in the last column. If
-`himmel.conf.local` beside it already sets that name, the change goes there. Lanes
-and plugins are kept elsewhere, as the last column says. By default none of these
-is set. You or an agent can change them.
+Each is one line in `himmel.conf`, under the name in the column "Stored as"; that
+name works as a path too. Lanes and plugins are kept elsewhere, as the same column
+says. A setting nobody has set has no value, and the program that reads it uses its
+own. You or an agent can change them; only you can with `--layer project`.
 
 `config get` reads all of them except the plugins. `config reset` works for all
 except a single step, a lane or a plugin: there, set `on` or `off`.
 
 <!-- config-behaviour:start -->
 
-| Setting | What it does | Values | Stored as |
-| --- | --- | --- | --- |
-| `initiative` | Comma-separated workflow steps to perform proactively. | read and reset only; set the steps one by one | `HIMMEL_INITIATIVE` |
-| `initiative.<name>` | Workflow steps performed proactively. | `on` or `off` | `HIMMEL_INITIATIVE` |
-| `lanes.<name>` | Lane switches. | `on` or `off` | `scripts/lanes/lanes.local.json` in the Himmel checkout |
-| `commit.tracker` | Ticket tracker: jira, local or none. | `jira`, `local` or `none` | `TRACKER` |
-| `commit.ticketIdRequired` | Require a ticket ID in commit messages. | `on` or `off` | `TICKET_ID_REQUIRED` |
-| `hooks.plugin.<name>` | Plugin hook switches. | `on` or `off` | Claude Code's own plugin settings |
-| `handover.root` | Directory holding task handover state. | an absolute path with no '.' or '..' part, quote, '#', '$', backslash or control character | `HANDOVER_DIR` |
-| `luna.vaultPath` | Absolute path of your luna vault. | an absolute path with no '.' or '..' part, quote, '#', '$', backslash or control character; the folder must exist | `LUNA_VAULT_PATH` |
-| `himmel.repo` | Absolute path of the himmel checkout. | an absolute path with no '.' or '..' part, quote, '#', '$', backslash or control character; the folder must exist | `HIMMEL_REPO` |
-| `tracker.teamMode` | Team mode for the tracker board: on or off (default off). | `on` or `off` | `HIMMEL_TRACKER_TEAM_MODE` |
-| `status.operatorView` | Operator view of the Status page: on or off (default off). | `on` or `off` | `HIMMEL_STATUS_OPERATOR_VIEW` |
-| `jira.testProject` | The one Jira project the live tests may write to, such as HTEST. | a Jira project key (`^[A-Z][A-Z0-9]+$`) | `JIRA_TEST_PROJECT` |
+| Setting | What it does | Values | Stored as | In a project |
+| --- | --- | --- | --- | --- |
+| `initiative` | Comma-separated workflow steps to perform proactively. | `off` or steps with commas between them | `HIMMEL_INITIATIVE` | no |
+| `initiative.<name>` | Workflow steps performed proactively. | `on` or `off` | `HIMMEL_INITIATIVE` | no |
+| `lanes.<name>` | Lane switches. | `on` or `off` | `scripts/lanes/lanes.local.json` in the Himmel checkout | no |
+| `commit.tracker` | Ticket tracker: jira, local or none. | `jira`, `local` or `none` | `TRACKER` | yes |
+| `commit.ticketIdRequired` | Require a ticket ID in commit messages. | `on` or `off` | `TICKET_ID_REQUIRED` | yes |
+| `hooks.plugin.<name>` | Plugin hook switches. | `on` or `off` | Claude Code's own plugin settings | no |
+| `handover.root` | Directory holding task handover state. | an absolute path with no '.' or '..' part, quote, '#', '$', backslash or control character | `HANDOVER_DIR` | no |
+| `luna.vaultPath` | Absolute path of your luna vault. | an absolute path with no '.' or '..' part, quote, '#', '$', backslash or control character; the folder must exist | `LUNA_VAULT_PATH` | no |
+| `himmel.repo` | Absolute path of the himmel checkout. | an absolute path with no '.' or '..' part, quote, '#', '$', backslash or control character; the folder must exist | `HIMMEL_REPO` | no |
+| `tracker.teamMode` | Team mode for the tracker board: on or off (default off). | `on` or `off` | `HIMMEL_TRACKER_TEAM_MODE` | no |
+| `status.operatorView` | Operator view of the Status page: on or off (default off). | `on` or `off` | `HIMMEL_STATUS_OPERATOR_VIEW` | no |
+| `jira.testProject` | The one Jira project the live tests may write to, such as HTEST. | a Jira project key (`^[A-Z][A-Z0-9]+$`) | `JIRA_TEST_PROJECT` | no |
 
 The names:
 
@@ -83,6 +93,59 @@ The names:
 - `hooks.plugin.<name>`: `github`, `feature-dev`, `plugin-dev`, `code-review`, `ralph-loop`, `pyright-lsp`, `agent-sdk-dev`, `claude-code-setup`, `code-simplifier`, `commit-commands`, `playground`, `skill-creator`
 
 <!-- config-behaviour:end -->
+
+### The other lines of himmel.conf
+
+Their path is their name in the file. Each takes one line of text. Only you can
+change them: `config set` and `config reset` refuse in an agent's session, with exit
+code 3.
+
+<!-- config-lines:start -->
+
+| Setting | What it does | In a project |
+| --- | --- | --- |
+| `USER_SLUG` | Your stable operator identifier. | no |
+| `LUNA_VAULT_AUTOCOMMIT` | Local-only luna vault auto-commit switch (1 = on). | no |
+| `HIMMEL_DOC_FRESHNESS` | Documentation freshness check switch. | yes |
+| `HIMMEL_INITIATIVE_AFK` | Initiative mode for unattended sessions. | no |
+| `HIMMEL_AFK` | Away-from-keyboard workflow switch. | no |
+| `HIMMEL_WHERE_ARE_WE` | Session position reminder switch. | no |
+| `HIMMEL_WHERE_ARE_WE_STALE_HOURS` | Hours before a context reminder is stale. | no |
+| `HIMMEL_WORKTREE_NUDGE` | Worktree reminder switch. | no |
+| `HIMMEL_UPDATE_AUTOSTASH` | Automatic named stash during an update. | no |
+| `CR_PROFILE` | Comma-separated code-review panel selection. | yes |
+| `CR_CLAUDE_AGENTS` | Claude reviewer agents for the review panel. | yes |
+| `TICKET_ID_PATTERN` | Regular expression matching a ticket ID. | yes |
+| `TICKET_ID_EXEMPT_AUTHORS` | Authors exempt from the ticket-ID check. | yes |
+| `JIRA_EMAIL` | Atlassian account email paired with your Jira token. | no |
+| `JIRA_PROJECTS` | Jira projects this installation works with. | yes |
+| `JIRA_PROJECT_KEY` | Default Jira project prefix, such as ABC. | yes |
+| `JIRA_CLOUD_ID` | Atlassian cloud site identifier. | no |
+| `GCP_CI_PROJECT_ID` | Google Cloud project used for CI. | no |
+| `SNYK_ORG_ID` | Snyk organization identifier. | no |
+| `FLEET_ASSIGNEES` | Jira accounts that count as your own agents, besides the account of the Jira token: account ids with commas between them. | no |
+| `SNYK_ORG_SLUG` | Human-readable Snyk organization slug. | no |
+| `VERCEL_TEAM_ID` | Vercel team identifier. | no |
+| `VERCEL_USER_ID` | Vercel account identifier. | no |
+| `ANTHROPIC_API_ORG_ID_A` | Anthropic organization identifier for account A. | no |
+| `ANTHROPIC_API_ORG_ID_B` | Anthropic organization identifier for account B. | no |
+| `ANTHROPIC_API_ORG_ID_C` | Anthropic organization identifier for account C. | no |
+| `ANTHROPIC_API_ORG_ID_D` | Anthropic organization identifier for account D. | no |
+| `CLAUDE_HUD_ALLOW_EXTRA_CMD` | Allow the HUD extra-command segment. | no |
+| `HIMMEL_WHERE_ARE_WE_ROLLUP_TTL` | Lifetime of the cached session-position rollup. | no |
+| `HIMMEL_WHERE_ARE_WE_SEG_TIMEOUT` | Timeout for a session-position segment. | no |
+| `HIMMEL_JIRA_NUDGE` | Jira task reminder switch. | no |
+| `CR_APP` | Code-review application selection. | no |
+| `CR_PUBLIC_REPO` | Public repository used by review tooling. | no |
+| `CLAUDE_END_SESSION_WIKI` | End-of-session wiki switch. | no |
+| `SKILL_INDEX_DIR` | Directory holding the skill index. | no |
+| `JIRA_BASE_URL` | Your Atlassian site URL. | no |
+| `TELEGRAM_CHAT_ID` | Telegram chat that receives notifications. | no |
+| `TELEGRAM_GROUP_CHAT_ID` | Telegram group that receives group notifications. | no |
+| `TELEGRAM_ALERTS_CHAT_ID` | Telegram group for security and station alerts: a negative Telegram group id; anything else goes to your DM. | no |
+| `TELEGRAM_STATUS_CHAT_ID` | Telegram group for status reports: a negative Telegram group id; anything else goes to your DM. | no |
+
+<!-- config-lines:end -->
 
 ## Settings in config.json
 
@@ -169,6 +232,7 @@ short for `overlays.critics`. Nothing reads `overlays.critics` or
 | `graphify.semantic_api_ok` | Part of `graphify`. | `on` or `off` | not set |
 | `graphify.choices` | Part of `graphify`. | an object with `--json` | not set |
 | `telegram` | Telegram chats and routing. | an object with `--json`, or one entry as `telegram.<name>` | not set |
+| `telegram.project` | The one project your private chat with the Telegram bot reads, as a full path. The bot itself only reads. Commands this project starts by itself in Claude Code (hooks) run here too, and its environment settings count, without a further question. Pick only a project you trust. | text; `config set` asks you first | not set |
 | `api_lane` | Station owner's API spend grants. | an object with `--json` | see its parts |
 | `api_lane.judge_subscription_fallback_ok` | Part of `api_lane`. | `on` or `off` | not set |
 | `models` | Preferred model per family. | an object with `--json` | see its parts |
@@ -211,7 +275,6 @@ What the guards do for you is on [Every guardrail](every-guardrail.md).
 
 | Setting | Values | Default | Older switch, `on` or `off` |
 | --- | --- | --- | --- |
-| `policy.guards.block-rogue-claude-schedule` | `enforce`, `warn`, `off` | `off` | `policy.workflowGuards.rogue_claude_schedule` |
 | `policy.guards.block-subagent-park` | `enforce`, `warn`, `off` | `off` | `policy.workflowGuards.subagent_park` |
 | `policy.guards.guard-chief-dispatch` | `enforce`, `warn`, `off` | `off` | `policy.workflowGuards.chief_dispatch` |
 | `policy.guards.guard-worker-wakeup` | `enforce`, `warn`, `off` | `off` | `policy.workflowGuards.worker_wakeup` |
@@ -229,9 +292,9 @@ What the guards do for you is on [Every guardrail](every-guardrail.md).
 | `policy.guards.implementor-lane-steering` | `enforce`, `warn`, `off` | `off` | `policy.workflowGuards.implementor_lane_steering` |
 | `policy.guards.rogue-codex-exec` | `enforce`, `warn`, `off` | `off` | `policy.workflowGuards.rogue_codex_exec` |
 
-These take one value only, so there is nothing to change: `policy.guards.block-bare-qmd-query`, `policy.guards.block-edit-on-main`, `policy.guards.block-git-stash`, `policy.guards.block-jira-compound-write`, `policy.guards.block-new-comment-edit`, `policy.guards.block-t3code-unwatch-open-pr`, `policy.guards.block-tail-pipe-on-gates`, `policy.guards.block-whole-disk-search`, `policy.guards.block-worker-askuserquestion`, `policy.guards.check-write-hold`, `policy.guards.guard-chief-foreground`, `policy.guards.guard-decision-number`, `policy.guards.guard-identical-denied-retry`, `policy.guards.guard-merge-compound`, `policy.guards.guard-worker-context-handoff`, `policy.guards.guard-worker-milestone-message`, `policy.guards.orchestrator-inline-guard`, `policy.guards.read-clamp`, `policy.guards.redirect-webfetch-walled-hosts`, `policy.guards.require-quiet-run`, `policy.guards.steer-t3-tool-calls`, `policy.guards.stop-chief-ask-mirror`, `policy.guards.stop-chief-idle-guard`, `policy.guards.stop-chief-telegram-reply`.
+These take one value only, so there is nothing to change: `policy.guards.block-edit-on-main`, `policy.guards.block-git-stash`, `policy.guards.block-jira-compound-write`, `policy.guards.block-new-comment-edit`, `policy.guards.block-t3code-unwatch-open-pr`, `policy.guards.block-whole-disk-search`, `policy.guards.block-worker-askuserquestion`, `policy.guards.check-write-hold`, `policy.guards.guard-chief-foreground`, `policy.guards.guard-decision-number`, `policy.guards.guard-worker-context-handoff`, `policy.guards.guard-worker-milestone-message`, `policy.guards.orchestrator-inline-guard`, `policy.guards.read-clamp`, `policy.guards.redirect-webfetch-walled-hosts`, `policy.guards.steer-t3-tool-calls`, `policy.guards.stop-chief-ask-mirror`, `policy.guards.stop-chief-idle-guard`, `policy.guards.stop-chief-telegram-reply`.
 
-The other 132 guards always enforce. `config list` counts them and does not list them.
+The other 128 guards always enforce. `config list` counts them and does not list them.
 
 <!-- config-guards:end -->
 

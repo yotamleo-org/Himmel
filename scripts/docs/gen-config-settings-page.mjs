@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Writes the marked blocks of docs/config-settings.md from the tables `himmelctl config` uses: its help text, RESET_KEYS, config-keys.json, the config.json schema and guards.json.
+// Writes the marked blocks of docs/config-settings.md from the tables `himmelctl config` uses: its help text, RESET_KEYS, PLAIN_KEYS, config-keys.json, the config.json schema and guards.json.
 // Usage: node scripts/docs/gen-config-settings-page.mjs [--check] [--root <dir>]; exit 0 written or fresh, 1 stale or not usable.
 import { spawnSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -20,6 +20,7 @@ const bin = join(root, 'scripts/himmelctl/bin.js');
 const require = createRequire(bin);
 const ctl = require('./bin.js');
 const lib = require('./lib/luna-config.js');
+const { layersOf } = require('./lib/behaviour-config.js');
 const { keys: confKeys } = require('./lib/config-keys.json');
 const registry = require('../guardrails/guards.json');
 const sections = lib.sections();
@@ -41,7 +42,7 @@ function usage() {
 
 function valuesNamedInRefusal(path) {
   const answer = (value) => himmelctl('config', 'set', path, value, '--dry-run').stderr.trim();
-  const said = /(?:must be|refused: not) (.+?)(?: \(got '\?'\))?$/.exec(answer('?'));
+  const said = /(?:must be|takes|refused: not) (.+?)(?: \(got '\?'.*\))?$/.exec(answer('?'));
   if (!said) fail(`himmelctl config set ${path} does not say which values it takes`);
   const folder = answer('/nonexistent/folder').endsWith('is not a directory') ? '; the folder must exist' : '';
   return cell(said[1].replace(/'([a-z]+)'/g, '`$1`').replace(/\((\^.+\$)\)/, '(`$1`)') + folder);
@@ -54,6 +55,8 @@ const STORES = {
   'hooks.plugin': "Claude Code's own plugin settings",
 };
 
+const inProject = (key) => (layersOf(key).includes('project') ? 'yes' : 'no');
+
 function behaviour() {
   const rows = [];
   const names = [];
@@ -62,16 +65,21 @@ function behaviour() {
     for (const path of own) {
       const key = ctl.RESET_KEYS[path];
       const what = confKeys.find((k) => k.name === key)?.explanation ?? section.explanation;
-      rows.push([code(path), cell(what), NAMES[path] ? 'read and reset only; set the steps one by one' : valuesNamedInRefusal(path), code(key)]);
+      rows.push([code(path), cell(what), valuesNamedInRefusal(path), code(key), inProject(key)]);
     }
     const list = NAMES[section.path]?.();
     if (list) {
       const family = `${section.path}.<name>`;
-      rows.push([code(family), cell(section.explanation), valuesNamedInRefusal(`${section.path}.${list[0]}`), STORES[section.path]]);
+      rows.push([code(family), cell(section.explanation), valuesNamedInRefusal(`${section.path}.${list[0]}`), STORES[section.path], 'no']);
       names.push(`- ${code(family)}: ${codes(list)}`);
     } else if (own.length === 0) fail(`no setting is known for ${section.path}`);
   }
-  return [...table(['Setting', 'What it does', 'Values', 'Stored as'], rows), 'The names:', '', ...names];
+  return [...table(['Setting', 'What it does', 'Values', 'Stored as', 'In a project'], rows), 'The names:', '', ...names];
+}
+
+function otherLines() {
+  return table(['Setting', 'What it does', 'In a project'],
+    [...ctl.PLAIN_KEYS.values()].map((k) => [code(k.name), cell(k.explanation), inProject(k.name)]));
 }
 
 const JSON_FLAG = 'with `--json`';
@@ -131,6 +139,9 @@ function configJson(isProtected) {
     }
     const part = over ? `Part of ${code(over.path)}.` : 'Himmel does not describe it yet.';
     row(path, over?.path === path ? cell(over.explanation) : part, TYPES[node.type](node, path), preset(path));
+    for (const s of sections.filter((entry) => entry.path.startsWith(`${path}.`))) {
+      row(s.path, cell(s.explanation), s.confirm ? 'text; `config set` asks you first' : 'text', 'not set');
+    }
   }
   return table(['Setting', 'What it does', 'Values', 'Default'], rows);
 }
@@ -175,6 +186,7 @@ function features() {
 const BLOCKS = {
   usage,
   behaviour,
+  lines: otherLines,
   open: () => configJson(false),
   protected: () => configJson(true),
   policy: policyValues,

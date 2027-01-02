@@ -53,6 +53,9 @@ noticed() {
 {
     noticed 'a new setting in config.json' scripts/himmelctl/lib/luna-config.js \
         'jira: section(optionalObject({ ' 'jira: section(optionalObject({ sampleSwitch: BOOLEAN, ' '`jira.sampleSwitch`'
+    noticed 'a new line of himmel.conf' scripts/himmelctl/lib/config-keys.json \
+        '{ "name": "USER_SLUG", ' '{ "name": "SAMPLE_LINE", "class": "config", "project": true, "explanation": "A sample line.", "effect": "None." }, { "name": "USER_SLUG", ' \
+        '| `SAMPLE_LINE` | A sample line. | yes |'
     noticed 'a new limit' scripts/guardrails/guards.json \
         '"limits": {' '"limits": {"sampleLimit": {"type": "integer", "default": 7, "zeroDisables": false, "knob": "SAMPLE_LIMIT"},' \
         '| `policy.limits.sampleLimit` | a whole number of 1 or more | `7` | `SAMPLE_LIMIT` |'
