@@ -9,6 +9,7 @@ import { promisify } from "node:util";
 import { LOGIN_EXISTS, readLogin, writeLogin } from "./login";
 import { runChild } from "./lock";
 import * as store from "../himmelctl/lib/secret-store.js";
+import { check as operatorCheck } from "../himmelctl/lib/operator-gate.js";
 import { readConfLayers } from "./conf-layers";
 import { telegramGroups } from "./telegram-groups";
 import { keyringState } from "../lib/resolve-secrets.mjs";
@@ -230,4 +231,16 @@ export function secretWrite(b: Record<string, unknown>, o: SetupOpts & { service
     return { status: 500, body: { error: "internal error" }, audit: { action, target: e.name, ok: false } };
   }
   return { status: 200, body: { name: e.name, status: store.detect(e.name, ctx).status }, audit: { action, target: e.name, ok: true } };
+}
+
+/** POST /api/config/key, after the page's password: one key saved (value) or removed (null). The answer says whether a key is stored and where, never its value. */
+export function keyWrite(b: Record<string, unknown>, o: SetupOpts): SecretResult {
+  if (typeof b.name !== "string" || b.value === undefined) return fail(400, "name and value are needed");
+  const gate = operatorCheck({ requireTty: false });
+  if (!gate.ok) return fail(403, `a key is operator-only: ${gate.reasons.join("; ")}`);
+  const change = b.value === null ? { name: b.name, op: "remove" } : { name: b.name, op: "set", value: b.value };
+  const r = secretWrite(change, { ...o, serviceMode: false });
+  if (r.status !== 200) return r;
+  const { stored, source } = secretState(b.name, ctxOf(o));
+  return { ...r, body: { name: b.name, stored, store: source === "store" ? "file" : source } };
 }

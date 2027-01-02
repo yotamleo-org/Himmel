@@ -80,6 +80,7 @@ const WRITE_ROUTES: [string, unknown][] = [
   ["/api/review-gate", { reviewers: [{ slug: "codex", mode: "hard", required: true, enabled: true, model: "gpt-6.2-test" }] }],
   ["/api/fleet-cap", { cap: 9 }],
   ["/api/config/protected", { path: "policy.limits.fleetCap", value: 2, seen: 3, password: "p" }],
+  ["/api/config/key", { name: "JIRA_API_TOKEN", value: "v", password: "p" }],
   ["/api/setup/secret", { name: "X", value: "v" }],
   ["/api/setup/account", { user: "u", password: "p" }],
   ["/api/setup/verify", {}],

@@ -100,6 +100,7 @@ This is the full set of `POST` routes, each mapped to the code that handles it:
 | Review gate reviewers | `/api/review-gate` | `scripts/config-ui/review-gate.ts` |
 | Worker limit (read-only, writes return 405) | `/api/fleet-cap` | `writeCap` in `scripts/config-ui/fleet-cap.ts` |
 | One protected setting of `~/.himmel/config.json`: the setting, its new value, the value the page showed and the page's password, in every request. Refused when the value changed meanwhile, or when an agent's session started the server | `/api/config/protected` | `scripts/config-ui/protected-config.ts` |
+| Save or remove one key or password: its name, the new value (`null` removes it) and the page's password, in every request. The answer says whether a key is stored and where, never the value | `/api/config/key` | `keyWrite` in `scripts/config-ui/setup.ts` |
 | VM mode | `/api/vm` | `scripts/config-ui/vm-config.ts` |
 | Role map for the API accounts (Configure, Secrets, Multi accounts) | `/api/api-roles` | `saveRoles` in `scripts/config-ui/api-roles-settings.ts` |
 
