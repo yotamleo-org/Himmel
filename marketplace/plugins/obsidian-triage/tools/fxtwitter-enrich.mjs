@@ -267,14 +267,14 @@ function isXSource(sourceVal) {
   return /^https?:\/\/(www\.|mobile\.)?(x|twitter)\.com\/[^/]+\/status\/\d+/.test(s);
 }
 
-/**
- * Canonicalisation: strip mobile./www.,
- * map twitter.com → x.com, drop query/fragment, keep just /user/status/id.
- */
 function fxtOff(vault, fm) {
   return noteOff(vault, fm) || (xApiLimit() === null ? null : "posts are read through X's own interface, and this step has none");
 }
 
+/**
+ * Canonicalisation: strip mobile./www.,
+ * map twitter.com → x.com, drop query/fragment, keep just /user/status/id.
+ */
 function canonicalXUrl(sourceVal) {
   const s = sourceVal.trim().replace(/^"|"$/g, "");
   const m = s.match(/^https?:\/\/(?:www\.|mobile\.)?(?:x|twitter)\.com(\/[^/]+\/status\/\d+)/);
@@ -1340,6 +1340,42 @@ export function processClip(clipPath, vault, dryRun, opts = {}) {
 
 const LEFT_OUT = "X's interface gives no quoted post, no earlier posts, no thread and no pages behind links";
 
+/** Who reads the post for a clip: FxTwitter, or X's own interface when the user chose it. */
+function postReader(vault, clipPath) {
+  const limit = xApiLimit();
+  if (limit === null) {
+    return {
+      name: "fxtwitter",
+      way: (fxtUrl) => fxtUrl,
+      read: (canon, fxtUrl) => fetchFxt(fxtUrl),
+      failed: (fxt, { rel }) => ({ glyph: "~", message: `${rel} -- partial (fxt fetch): ${fxt.error}` }),
+      quoteMark: (hasQuote) => ({ tweet_has_quote: hasQuote }),
+      thread: captureThread,
+      around: followChain,
+    };
+  }
+  return {
+    name: "x-api",
+    way: () => "X's interface",
+    read: (canon) => readPostViaXApi(canon, vault, clipPath, limit),
+    failed: (fxt, note) => (fxt.final
+      ? writeEnrichment({ ...note, clipPath, section: null, statusGlyph: "~", statusMsg: `partial: ${fxt.error}`,
+        markers: { enriched_at: TODAY, enrichment_source: "x-api", enrichment_status: "partial", last_error: fxt.final } })
+      : { glyph: "~", message: `${note.rel} -- partial (not read): ${fxt.error}` }),
+    quoteMark: () => ({ enrichment_left_out: LEFT_OUT }),
+    thread: (tweet) => ({ section: null, needsThread: detectThreadSignal(tweet.text, tweet.replies ?? 0) }),
+    around: () => ({ sections: [], markers: {} }),
+  };
+}
+
+function leftAlone(vault, fm, opts) {
+  return opts.reflag || opts.reenrichQuoteOnly ? fxtOff(vault, fm) : noteOff(vault, fm);
+}
+
+function dropUnknownAuthor(bodyFill, tweet) {
+  if (!tweet.author?.screen_name) delete bodyFill.author;
+}
+
 async function enrichClip(clipPath, vault, dryRun, opts) {
   const rel = relative(vault, clipPath).split(sep).join("/");
   let text;
@@ -1351,14 +1387,12 @@ async function enrichClip(clipPath, vault, dryRun, opts) {
   const baselineSha = sha256(text);
   const { fm, fmRaw, body, present } = parseFrontmatter(text);
   if (!present) return { glyph: "o", message: `${rel} -- skipped (no closing ---)` };
-  const off = isXSource(fm.source || "") && noteOff(vault, fm);
+  const off = isXSource(fm.source || "") && leftAlone(vault, fm, opts);
   if (off) return { glyph: "o", message: `${rel} -- skipped (left alone): ${off}` };
 
   if (opts.reflag) {
     const src = fm.source || "";
     if (!isXSource(src)) return { glyph: "o", message: `${rel} -- skipped (reflag: not x/twitter source)` };
-    const other = fxtOff(vault, fm);
-    if (other) return { glyph: "o", message: `${rel} -- skipped (left alone): ${other}` };
     if (!alreadyEnriched(fmRaw)) return { glyph: "o", message: `${rel} -- skipped (reflag: not enriched — normal enrich handles it)` };
     if (THREAD_SECTION_RE.test(body)) return { glyph: "o", message: `${rel} -- skipped (reflag: thread already captured under ## Thread)` };
     if (/^needs_thread:\s*true\s*$/m.test(fmRaw)) return { glyph: "o", message: `${rel} -- skipped (reflag: needs_thread already set)` };
@@ -1392,8 +1426,6 @@ async function enrichClip(clipPath, vault, dryRun, opts) {
   if (opts.reenrichQuoteOnly && !quoteBackfill) {
     return { glyph: "o", message: `${rel} -- skipped (reenrich-quote-only: not a quote-only fxtwitter clip)` };
   }
-  const noQuote = quoteBackfill && fxtOff(vault, fm);
-  if (noQuote) return { glyph: "o", message: `${rel} -- skipped (left alone): ${noQuote}` };
 
   if (!isProcessed(fm) && !thinBody && !quoteBackfill) {
     return { glyph: "o", message: `${rel} -- skipped (not processed, body not thin)` };
@@ -1407,24 +1439,18 @@ async function enrichClip(clipPath, vault, dryRun, opts) {
   const fxtUrl = fxtUrlFor(canon);
   if (!fxtUrl) return { glyph: "x", message: `${rel} -- failed (build fxt url): ${canon}` };
 
-  const limit = xApiLimit();
+  const reader = postReader(vault, clipPath);
 
   if (dryRun) {
     const what = quoteBackfill ? "would re-enrich (quote-only)" : "would enrich";
     const bad = await dryRunYamlCheck(rel, fmRaw, DRY_RUN_MARKERS);
-    return bad || { glyph: "v", message: `${rel} -- ${what} via ${limit === null ? fxtUrl : "X's interface"} [dry-run; ${DRY_RUN_LIMIT}]` };
+    return bad || { glyph: "v", message: `${rel} -- ${what} via ${reader.way(fxtUrl)} [dry-run; ${DRY_RUN_LIMIT}]` };
   }
 
   if (!opts.skipRateLimit) await sleep(RATE_LIMIT_MS);
 
-  const fxt = limit === null ? await fetchFxt(fxtUrl) : await readPostViaXApi(canon, vault, clipPath, limit);
-  if (fxt.final) {
-    return writeEnrichment({ clipPath, rel, text, baselineSha, fmRaw, body, section: null, statusGlyph: "~", statusMsg: `partial: ${fxt.error}`,
-      markers: { enriched_at: TODAY, enrichment_source: "x-api", enrichment_status: "partial", last_error: fxt.final } });
-  }
-  if (!fxt.ok) {
-    return { glyph: "~", message: `${rel} -- partial (${limit === null ? "fxt fetch" : "not read"}): ${fxt.error}` };
-  }
+  const fxt = await reader.read(canon, fxtUrl);
+  if (!fxt.ok) return reader.failed(fxt, { rel, text, baselineSha, fmRaw, body });
 
   const tweet = fxt.tweet;
   const isArticle = !!(tweet.article && tweet.article.content);
@@ -1468,19 +1494,19 @@ async function enrichClip(clipPath, vault, dryRun, opts) {
     if (!tweetText && tweet.media?.all?.length) {
       const mediaMarkers = {
         enriched_at: TODAY,
-        enrichment_source: limit === null ? "fxtwitter" : "x-api",
+        enrichment_source: reader.name,
         enrichment_status: "partial",
         last_error: "media_only",
         tweet_is_note: isNote,
         tweet_is_article: false,
-        ...(limit === null ? { tweet_has_quote: false } : { enrichment_left_out: LEFT_OUT }),
+        ...reader.quoteMark(false),
       };
       return writeEnrichment({ clipPath, rel, text, baselineSha, fmRaw, body, markers: mediaMarkers, section: null, resetTriage: false, statusGlyph: "~", statusMsg: "partial (media_only)" });
     }
     if (!tweetText) {
       return { glyph: "~", message: `${rel} -- partial (tweet_unavailable: empty text)` };
     }
-    section = renderIdeaSection(tweet.text, limit === null ? "fxtwitter" : "x-api");
+    section = renderIdeaSection(tweet.text, reader.name);
     didBodyFill = true;
     if (!fm.author) bodyFill.author = [`@${tweet.author?.screen_name || ""}`];
     if (isTelegramTitlePlaceholder(fm.title)) {
@@ -1488,14 +1514,13 @@ async function enrichClip(clipPath, vault, dryRun, opts) {
     }
   }
 
-  if (bodyFill.author && !tweet.author?.screen_name) delete bodyFill.author;
+  dropUnknownAuthor(bodyFill, tweet);
 
-  const thread = limit === null ? await captureThread(tweet, canon, rel, { ...opts, follow })
-    : { section: null, needsThread: detectThreadSignal(tweet.text, tweet.replies ?? 0) };
+  const thread = await reader.thread(tweet, canon, rel, { ...opts, follow });
   const needsThread = thread.needsThread;
   if (thread.section) didBodyFill = true;
 
-  const context = limit !== null ? { sections: [], markers: {} } : await followChain(tweet, canon, follow, { thread: thread.thread, parents: !IN_REPLY_SECTION_RE.test(body), links: !LINKED_SECTION_RE.test(body) });
+  const context = await reader.around(tweet, canon, follow, { thread: thread.thread, parents: !IN_REPLY_SECTION_RE.test(body), links: !LINKED_SECTION_RE.test(body) });
   if (context.sections.length) {
     section = [section, ...context.sections].filter(Boolean).join("\n\n");
     didBodyFill = true;
@@ -1504,12 +1529,12 @@ async function enrichClip(clipPath, vault, dryRun, opts) {
   const markers = {
     ...context.markers,
     enriched_at: TODAY,
-    enrichment_source: limit === null ? "fxtwitter" : "x-api",
+    enrichment_source: reader.name,
     enrichment_status: needsThread ? "partial" : "ok",
     tweet_stats: stats,
     tweet_is_note: isNote,
     tweet_is_article: isArticle,
-    ...(limit === null ? { tweet_has_quote: hasQuote } : { enrichment_left_out: LEFT_OUT }),
+    ...reader.quoteMark(hasQuote),
     ...(needsThread ? { needs_thread: true } : {}),
     last_error: quoteOnlyNoOwnText ? "quote_only_no_own_text" : needsThread ? "thread_not_captured" : null,
     ...bodyFill,
