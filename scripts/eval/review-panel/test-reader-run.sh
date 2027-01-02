@@ -13,7 +13,7 @@ ok() { if [ "$2" -eq 0 ]; then echo "PASS $1"; else echo "FAIL $1"; fail=1; fi; 
 mkdir -p "$T/bin" "$T/out/stand-in"
 cat > "$T/bin/claude" <<'STUB'
 #!/usr/bin/env bash
-cat > /dev/null
+cat >> "${0%/*}/../asked"
 printf '%s\n' "$*" >> "${0%/*}/../calls"
 change="$(git diff main...change)"
 case " $* " in
@@ -50,6 +50,10 @@ ok "three answers are graded" $?
 row="$(python3 "$HERE/reader_table.py" "$T/out/stand-in" | tail -1)"
 case "$row" in *'50 % (1 of 2;'*'0 % (0 of 1;'*'| 1 of 3 |'*) r=0 ;; *) r=1; echo "$row" ;; esac
 ok "one of two faults found, no wrong finding, one answer that cannot be read" "$r"
+
+cp "$T/out/stand-in/delta-01.jsonl" "$T/out/stand-in/real-019.jsonl"
+run reader_grade.py "$REPO" --only real-019 > "$T/two.log" 2>&1 && grep -q 'shellcheck-pr-range.sh:[0-9]* and scripts/ci/shellcheck-pr-range.sh:181, kind' "$T/asked"
+ok "the grader is told both places of a fault that sits at two" $?
 
 for script in reader_run.py reader_grade.py; do
     ! BILLED=0 run "$script" "$REPO" --only delta-02 > "$T/unasked.log" 2>&1 && grep -q 'HIMMEL_BILLED_OK=1' "$T/unasked.log" && [ ! -e "$T/out/stand-in/delta-02.jsonl" ]

@@ -14,7 +14,7 @@ The test set holds 96 small changes: 48 with a planted fault and 48 twins withou
 The numbers in brackets are 95 percent ranges. The ranges for faults found overlap, so this table ranks no model there.
 
 - Only a finding that would stop the change counts. With the newer text four more faults were named, but behind `left over:`, which stops nothing.
-- Claude Fable 5.2 gave every finding its verdict without knowing which model wrote it. Gemini Neon then judged all 800 findings on the 48 faulty changes again, without seeing the first verdict: the two agreed on 96 % of them (kappa 0.91). By Gemini's count the rows read 39, 41, 39 and 41 found.
+- Claude Fable 5.2 gave every finding its verdict without knowing which model wrote it. Gemini Neon then judged all 800 findings on the 48 faulty changes again, without seeing the first verdict: the two agreed on 97 % of them (kappa 0.92). By Gemini's count the rows read 39, 41, 39 and 41 found.
 - The wrong findings on the changes without a fault have one grader so far, and that grader is also the model of the last row.
 - Each model read each change once. A second run can differ by a few changes.
 - For these figures the model could run any `git diff`, `git show` and `git log`. The runner now allows only the exact commands a change needs, so a repeated row comes from a reader with a little less freedom.
@@ -24,7 +24,7 @@ The numbers in brackets are 95 percent ranges. The ranges for faults found overl
 
 The first run gave the reader of ten changes the code from before the fault. Five planted faults were therefore never in front of any reader and counted as missed. Those ten were read again with the right patch. The runner now compares each faulty change with its twin before it starts, and reads nothing when a planted fault is not in what the reader would get.
 
-The key named one place for the fault in `real-019`, but the same cause sits at two, and the real repair fixed both. All four readings had named the second place. The key now holds both, and that change was graded again for every row: one more fault found in each.
+The key named one place for the fault in `real-019`, but the same cause sits at two, and the real repair fixed both. All four readings had named the second place. The key now holds both, and that change was graded again for every row: one more fault found in each. The agreement with Gemini Neon is counted with these new verdicts.
 
 ## Repeat a row
 
