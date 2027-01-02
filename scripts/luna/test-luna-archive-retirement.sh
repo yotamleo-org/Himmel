@@ -145,6 +145,8 @@ CALLS="$W/calls"; : >"$CALLS"
 printf '#!/bin/sh\necho "$*" >> "%s"\nexit 0\n' "$CALLS" >"$W/bin/qmd"; chmod +x "$W/bin/qmd"
 printf '#!/bin/sh\necho curl >> "%s.net"\nexit 0\n' "$CALLS" >"$W/bin/curl"; chmod +x "$W/bin/curl"
 cp "$W/unmapped.yml" "$XDG_CONFIG_HOME/qmd/index.yml"
+mkdir -p "$HOME/.himmel/state"
+printf 'QMD_OPENAI_API_KEY=sk-test-fixture\n' >"$HOME/.himmel/state/qmd-daemon.env"; chmod 600 "$HOME/.himmel/state/qmd-daemon.env"
 sqlite3 "$XDG_CACHE_HOME/qmd/index.sqlite" "CREATE TABLE content_vectors(hash TEXT, seq INT, model TEXT); CREATE TABLE documents(collection TEXT, active INTEGER); INSERT INTO documents VALUES('himmel',1),('mystery-unmapped',1);"
 rc=0; out=$(PATH="$W/bin:$PATH" bash "$REINDEX" --qmd-bin "$W/bin/qmd" 2>&1) || rc=$?
 assert_rc "runner refuses an unmapped collection rc 10" 10 "$rc"

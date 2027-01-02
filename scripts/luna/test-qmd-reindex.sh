@@ -941,7 +941,9 @@ echo "TEST: a remote index that still holds active salus documents exits 10 BEFO
 if command -v sqlite3 >/dev/null 2>&1 && command -v node >/dev/null 2>&1; then
     reset_state
     rm -rf "$HOME/.cache/qmd" "$HOME/.config/qmd" 2>/dev/null || true
-    mkdir -p "$HOME/.cache/qmd" "$HOME/.config/qmd"
+    mkdir -p "$HOME/.cache/qmd" "$HOME/.config/qmd" "$HOME/.himmel/state"
+    printf 'QMD_OPENAI_API_KEY=sk-test-fixture\n' > "$HOME/.himmel/state/qmd-daemon.env"
+    chmod 600 "$HOME/.himmel/state/qmd-daemon.env"
     sqlite3 "$HOME/.cache/qmd/index.sqlite" "CREATE TABLE content_vectors(hash TEXT, seq INT, model TEXT); CREATE TABLE documents(collection TEXT, active INTEGER); INSERT INTO documents VALUES('himmel',1),('salus',1);"
     printf 'collections:\n  himmel:\n    path: /x\nmodels:\n  embed: openai:qwen/qwen3-embedding-8b\n  openai_base_url: https://openrouter.ai/api/v1\n' > "$HOME/.config/qmd/index.yml"
     rc=0; out=$(bash "$SCRIPT" --qmd-bin "$FAKE_QMD" 2>&1) || rc=$?
