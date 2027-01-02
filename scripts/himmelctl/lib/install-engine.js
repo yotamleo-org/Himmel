@@ -56,8 +56,8 @@ function buildEntry(item, ctx, diagnosticState) {
       if (install.target === 'statusline') {
         return { cmd: 'bash', args: [path.join(scriptsDir, 'lib', 'wire-statusline.sh'), settings, ctx.repoRoot] };
       }
-      const prefix = ctx.scope === 'user' ? ctx.repoRoot : '$CLAUDE_PROJECT_DIR';
-      return { cmd: 'bash', args: [path.join(scriptsDir, 'lib', 'wire-pretooluse-hooks.sh'), settings, prefix] };
+      const target = ctx.scope === 'user' ? ['--user', settings, ctx.repoRoot] : [settings, '$CLAUDE_PROJECT_DIR'];
+      return { cmd: 'bash', args: [path.join(scriptsDir, 'lib', 'wire-pretooluse-hooks.sh'), ...target] };
     }
     case 'plugins':
       return {
