@@ -170,10 +170,10 @@ for s in 1password bitwarden; do
     got=$(hs connect </dev/null; echo "rc=$?")
     assert_eq "$s: connect takes no other value without a yes, and names the key" "rc=2|b-vault|1" "${got##*$'\n'}|$(val TEST_HV_B)|$(grep -c 'another value.* TEST_HV_B' <<<"$got")"
     cp "$VAULT" "$VAULT.keep"
-    "$REAL_NODE" -e 'const fs=require("fs"),f=process.env.VAULT,a=JSON.parse(fs.readFileSync(f.concat(".keep"),"utf8"));fs.writeFileSync(f,JSON.stringify([...a.filter((i)=>i.name!=="TEST_HV_B"),{name:"TEST_HV_N",value:"n-vault"}]))'
+    "$REAL_NODE" -e 'const fs=require("fs"),f=process.env.VAULT,a=JSON.parse(fs.readFileSync(f.concat(".keep"),"utf8"));fs.writeFileSync(f,JSON.stringify([...a.map((i)=>i.name==="TEST_HV_B"?{...i,value:"b-vault"}:i),{name:"TEST_HV_C",value:"c-vault"},{name:"TEST_HV_N",value:"n-vault"}]))'
     got=$(hs connect </dev/null; echo "rc=$?")
     mv "$VAULT.keep" "$VAULT"
-    assert_eq "$s: a key that only the vault has comes here only after a yes" "rc=2||1" "${got##*$'\n'}|$(val TEST_HV_N)|$(grep -c 'copied here: TEST_HV_N$' <<<"$got")"
+    assert_eq "$s: a key that only the vault has comes here only after a yes" "rc=2||These keys of the vault are not on this computer yet and are copied here: TEST_HV_N" "${got##*$'\n'}|$(val TEST_HV_N)|$(grep '^These keys' <<<"$got")"
     got=$(HIMMELCTL_OPERATOR_PROC="$TMP/agent" hs sync; echo "rc=$?")
     assert_eq "$s: an agent cannot take the vault's keys" "rc=2|b-vault" "${got##*$'\n'}|$(val TEST_HV_B)"
     printf '{"version":1,"keys":{"store":"nowhere"}}\n' >"$TMP/other.json"
