@@ -71,6 +71,7 @@ test('C57 emits WARN and INFO through the doctor reporting function', () => {
   try {
     mkdirSync(join(root, 'scripts/lib'), { recursive: true });
     copyFileSync(new URL('./dotenv-audit.mjs', import.meta.url), join(root, 'scripts/lib/dotenv-audit.mjs'));
+    copyFileSync(new URL('./is-main.mjs', import.meta.url), join(root, 'scripts/lib/is-main.mjs'));
     writeFileSync(join(root, 'scripts/consumer.sh'), 'load_dotenv\n');
     writeFileSync(join(root, '.env'), 'TEST_ANTHROPIC_API_KEY=DO_NOT_PRINT_THIS\n');
     const doctor = readFileSync(new URL('../himmel-doctor.sh', import.meta.url), 'utf8');
