@@ -211,6 +211,9 @@ short for `overlays.critics`. Nothing reads `overlays.critics` or
 | `vm.pool.max` | Part of `vm.pool`. | a whole number | not set |
 | `vm.registry` | Extra test VMs, by name, with their OS and SSH port. | an object with `--json`, or one entry as `vm.registry.<name>` | not set |
 | `vm.places` | Where tests may run, in order: local-vm, ssh, google, boat or instabox. Not set keeps each program's own setting; an empty list rents nothing. | a list with `--json` | not set |
+| `vm.rentedMac` | Rented Macs at InstaBox: your own Mac image and the most minutes in 24 hours. Not set rents no Mac. | an object with `--json` | see its parts |
+| `vm.rentedMac.snapshot` | Part of `vm.rentedMac`. | text | not set |
+| `vm.rentedMac.minutesPerDay` | Part of `vm.rentedMac`. | a whole number | not set |
 | `vm.remote` | SSH target, port and key of the remote VM host. | an object with `--json` | see its parts |
 | `vm.remote.ssh` | Part of `vm.remote`. | text | not set |
 | `vm.remote.port` | Part of `vm.remote`. | a whole number | not set |
