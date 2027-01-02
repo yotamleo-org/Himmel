@@ -493,7 +493,9 @@ def done(folder, dry):
             remove_tree(fd, tree, folder, rows['begun'])
         set_aside(fd, folder, made)
     except (Refused, OSError) as e:
-        raise Partly(e) if folder.begun else e
+        if folder.begun:
+            raise Partly(e) from e
+        raise
     return folder.remove(fd)
 
 
