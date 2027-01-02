@@ -107,12 +107,12 @@ export async function keyList(o: KeyOpts, project?: Project): Promise<Record<str
     name: `account:${account.toLowerCase()}`, service: "Anthropic", label: `Key of paid account ${account}`, usedBy: [{ kind: "model", id: `api:${account}`, label: `Paid account ${account}` }],
     there: true, kept: "file", works: "unknown", tested: null, why: "", canTest: false, canSave: false, where: "A paid account keeps its key in a file of its own for now.", getFrom: "https://console.anthropic.com/settings/keys", how: CREATE_HOW,
   }));
-  const entry = (kept: string) => (name: string) => ({
-    name, custom: true, service: "", label: name, usedBy: [], there: true, kept, works: "unknown", tested: null, why: "", canTest: false, canSave: true, where: "", getFrom: "", how: "",
+  const mine = projectNames.filter(ownName), all = names.filter(ownName);
+  const entry = (name: string, kept: string, of: string | null) => ({
+    name, custom: true, project: of, perProject: true, forAll: all.includes(name), service: "", label: name, usedBy: [], there: true, kept, works: "unknown", tested: null, why: "", canTest: false, canSave: true, where: "", getFrom: "", how: "",
   });
-  const own = names.filter(ownName).map(entry(chosen));
-  const forProject = project ? { project: project.name, projectKeys: projectNames.filter(ownName).map(entry("keyring")) } : {};
-  return { ...forProject, store: chosen, storeState: state === "unlocked" ? "open" : state === "locked" ? "locked" : "absent", keys: [...keys, ...accounts, ...own] };
+  const own = [...mine.map((name) => entry(name, "keyring", project!.name)), ...all.filter((name) => !mine.includes(name)).map((name) => entry(name, chosen, null))];
+  return { project: project?.name ?? null, store: chosen, storeState: state === "unlocked" ? "open" : state === "locked" ? "locked" : "absent", keys: [...[...keys, ...accounts].map((k) => ({ ...k, project: null, perProject: false })), ...own] };
 }
 
 async function askService(k: Key, o: KeyOpts): Promise<Found> {

@@ -64,7 +64,7 @@ test("a key of the user's own is saved, listed, replaced, handed to a script by 
   const first = await save("SHOP_STATS_KEY", "shop-value-1");
   expect({ status: first.status, body: first.body }).toEqual({ status: 200, body: { name: "SHOP_STATS_KEY", stored: true, store: "keyring", done: "saved" } });
   expect((await save("SHOP_STATS_KEY", "shop-value-2")).body.done).toBe("replaced");
-  expect(await own()).toMatchObject([{ name: "SHOP_STATS_KEY", custom: true, there: true, kept: "keyring", usedBy: [], canTest: false, canSave: true, works: "unknown" }]);
+  expect(await own()).toMatchObject([{ name: "SHOP_STATS_KEY", custom: true, project: null, perProject: true, there: true, kept: "keyring", usedBy: [], canTest: false, canSave: true, works: "unknown" }]);
   const said = execFileSync("bash", [TOOL, "exec", "--keys", "SHOP_STATS_KEY", "--", "bash", "-c", "echo $SHOP_STATS_KEY"], { cwd: dir, env: { ...process.env, ...env }, encoding: "utf8" });
   expect(said.trim()).toBe("shop-value-2");
   expect((await save("SHOP_STATS_KEY", null)).body.done).toBe("removed");
@@ -78,9 +78,12 @@ test("a key of one project goes before the one for all, and no other project get
   expect([given(shop), given(blog)]).toEqual(["shop-value-own", "none"]);
   await save("SHOP_STATS_KEY", "shop-value-all");
   expect([given(shop), given(blog)]).toEqual(["shop-value-own", "shop-value-all"]);
-  const of = async (project: string) => (await (await fetch(`${base}/api/keys?project=${project}`, { headers: { "x-himmel-token": PAGE } })).json());
-  expect((await of("shop")).projectKeys).toMatchObject([{ name: "SHOP_STATS_KEY", custom: true, kept: "keyring" }]);
-  expect((await of("blog")).projectKeys).toEqual([]);
+  const counts = async (project: string) => {
+    const doc = await (await fetch(`${base}/api/keys?project=${project}`, { headers: { "x-himmel-token": PAGE } })).json();
+    return doc.keys.filter((k: { custom?: boolean }) => k.custom).map((k: { name: string; project: string | null; forAll: boolean }) => [k.name, k.project, k.forAll]);
+  };
+  expect(await counts("shop")).toEqual([["SHOP_STATS_KEY", "shop", true]]);
+  expect(await counts("blog")).toEqual([["SHOP_STATS_KEY", null, true]]);
   expect((await save("SHOP_STATS_KEY", null, password, "shop")).body.done).toBe("removed");
   expect(given(shop)).toBe("shop-value-all");
   const start = ring();
