@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Promise: every clip writer queues its note for the fast index and preserves existing note edits under concurrent writes
 set -u -o pipefail
+export HARVEST_PAGE_LOOK=off
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 TOOLS="$(cd "$SCRIPT_DIR/../tools" && pwd)"
@@ -121,7 +122,7 @@ done
 echo "playwright-crawl-youtube"
 vault yt
 note="$V/Clippings/y.md"
-printf -- '---\ntitle: y\nsource: https://www.youtube.com/watch?v=abcdefghijk\ntype: youtube\nharvest_skill: clip-body\nharvested_at: 2026-12-12\n---\n\n# y\n' > "$note"
+printf -- '---\ntitle: y\nsource: https://www.youtube.com/watch?v=abcdefghijk\ntype: youtube\nharvest_skill: clip-body\nharvest_look: clean\nharvested_at: 2026-12-12\n---\n\n# y\n' > "$note"
 cat > "$tmp/py" <<'EOF'
 #!/usr/bin/env bash
 echo '{"status":"ok","title":"y","channel":"c","duration":"1:00","transcript":"words from the video transcript, plenty of them here"}'
@@ -130,13 +131,14 @@ chmod +x "$tmp/py"
 YT_SCRAPLING_PYTHON="$tmp/py" node "$TOOLS/playwright-crawl-youtube.mjs" --vault "$V" >/dev/null 2>&1
 assert "queued" yes "$(queued "$note")"
 assert "state field written" yes "$([ -n "$(field "$note" enrichment_state)" ] && echo yes || echo no)"
+assert "the added words are not looked at yet" not-looked-at "$(field "$note" harvest_look)"
 
 echo "harvest-clip-body-batch"
 vault hv
 note="$V/Clippings/h.md"
 { printf -- '---\ntitle: h\nsource: https://example.com/h\ntype: article\n---\n\n# h\n\n## Key Points\n\n'
   for _ in 1 2 3 4 5 6 7 8; do printf 'A full paragraph of clipped article text with plenty of ordinary words in it.\n\n'; done; } > "$note"
-python3 "$TOOLS/harvest-clip-body-batch.py" "$V" --no-second-opinion >/dev/null 2>&1
+python3 "$TOOLS/harvest-clip-body-batch.py" "$V" >/dev/null 2>&1
 assert "harvested" yes "$([ -n "$(field "$note" harvested_at)" ] && echo yes || echo no)"
 assert "queued" yes "$(queued "$note")"
 assert "state enriched" enriched "$(field "$note" enrichment_state)"
