@@ -258,7 +258,9 @@ scripts/observability/test-tool-call-census.sh	11
 scripts/qmd/test-ensure-qmd-daemon-leak.sh	12
 scripts/qmd/test-ensure-qmd-daemon.sh	163
 scripts/qmd/test-qmd-jina-gate.sh	26
-scripts/setup/test-migrate-env.sh	374
+scripts/setup/test-migrate-env.sh	125
+scripts/setup/test-migrate-env-b.sh	125
+scripts/setup/test-migrate-env-c.sh	120
 scripts/station-ops/test-station-ops.sh	150
 scripts/statusline/test-hud-composer-parity.sh	1
 scripts/statusline/test-usage-cache-producer.sh	24
