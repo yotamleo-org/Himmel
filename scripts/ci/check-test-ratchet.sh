@@ -124,7 +124,7 @@ $new_files
 EOF
 n_new=${#added_tests[@]}
 if [ "$n_new" -gt 0 ] && [ "$msg_promise" -ne 1 ]; then
-  promised="$(git --literal-pathspecs -c core.quotePath=false grep --threads=1 --full-name -anE -e '^[[:space:]]*(#|//|\*|/\*+)[[:space:]]*Promise:[[:space:]]*[^[:space:]]+([[:space:]]+[^[:space:]]+){2,}' HEAD -- "${added_tests[@]}")" ||
+  promised="$(git --literal-pathspecs -c core.quotePath=false grep --no-color --threads=1 --full-name -anE -e '^[[:space:]]*(#|//|\*|/\*+)[[:space:]]*Promise:[[:space:]]*[^[:space:]]+([[:space:]]+[^[:space:]]+){2,}' HEAD -- "${added_tests[@]}")" ||
     [ $? -eq 1 ] || { echo "check-test-ratchet: cannot read the new test files (fail-closed)" >&2; exit 2; }
   for f in "${added_tests[@]}"; do
     [[ $'\n'"$promised" =~ $'\n'"HEAD:$f:"([1-9]|1[0-9]|20): ]] ||
@@ -172,7 +172,7 @@ mocked_lines() {
 }
 
 stub_files() {
-  git -c core.quotePath=false grep --threads=1 --full-name -anF -e '#!/' "$1" -- > "$found" || [ $? -eq 1 ] || return 1
+  git -c core.quotePath=false grep --no-color --threads=1 --full-name -anF -e '#!' "$1" -- > "$found" || [ $? -eq 1 ] || return 1
   awk -v rev="$1:" '
     { s = substr($0, length(rev) + 1); if (match(s, /:[0-9]+:/) && !(substr(s, RSTART + 1, 2) == "1:" && substr(s, RSTART + RLENGTH) ~ /^#!/)) print substr(s, 1, RSTART - 1) }' "$found" | sort -u
 }

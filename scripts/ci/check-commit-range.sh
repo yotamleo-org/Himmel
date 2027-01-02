@@ -61,10 +61,10 @@ if ticket_id_author_is_external "${TICKET_ID_TRUSTED_AUTHOR:-}"; then
 fi
 
 # shellcheck source=scripts/lib/load-dotenv.sh
-. "$SCRIPT_DIR/../lib/load-dotenv.sh" && load_dotenv TICKET_ID_REQUIRED TICKET_ID_PATTERN TICKET_ID_EXEMPT_AUTHORS JIRA_PROJECT_KEY TRACKER CONVENTIONAL_COMMITS
+. "$SCRIPT_DIR/../lib/load-dotenv.sh" && load_dotenv TICKET_ID_REQUIRED TICKET_ID_PATTERN TICKET_ID_EXEMPT_AUTHORS JIRA_PROJECT_KEY TRACKER CONVENTIONAL_COMMITS 2>/dev/null
 # shellcheck source=scripts/lib/project-mode.sh
-. "$SCRIPT_DIR/../lib/project-mode.sh" && mode=$(project_mode_env) || mode=""
-if project_mode_conventional; then conventional=1; else conventional=0; fi
+. "$SCRIPT_DIR/../lib/project-mode.sh" && mode=$(project_mode_env 2>/dev/null) || mode=""
+if project_mode_conventional 2>/dev/null; then conventional=1; else conventional=0; fi
 
 fails=0
 tmp="$(mktemp -d -t commit-range.XXXXXX)" || { echo "ERR commit-range: no scratch folder" >&2; exit 2; }

@@ -20,6 +20,7 @@
 # attestation-trailer WARNING below into a refusal. Only himmel's own
 # .pre-commit-config.yaml sets it; adopter hooks and CI's commit-range replay
 # (scripts/ci/check-commit-range.sh) run without it and only warn.
+[ "${BASH_SOURCE[0]}" != "$0" ] || COMMIT_GATE_MODE=""
 TICKET_OPTIONAL=0
 ATTEST_REFUSE=0
 while [ $# -gt 0 ]; do
@@ -99,7 +100,8 @@ ATTEST_SEC_FIRED=0
 ATTEST_PLAT_FIRED=0
 warn_nonconforming_attestation_trailers() {
   local msg="$1"
-  grep -Eiq '^[[:space:]]*(Security reviewed|Platforms tested):' <<< "$msg" || return 0
+  grep -Eiq '^[[:space:]]*(Security reviewed|Platforms tested):' <<< "$msg"
+  [ $? -ne 1 ] || return 0
 
   local sec_skip_re='^[[:space:]]*\[skip security-review\]'
   local sec_token_re='(manual|claude-code-security-review|pr-review-toolkit|ad-hoc)([[:space:]]|$|[.,;])'
