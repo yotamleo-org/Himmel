@@ -12,7 +12,7 @@ export HOME="$w/home" LUNA_STATE_DIR="$w/state" PYTHONDONTWRITEBYTECODE=1
 clips="$w/vault/Clippings"
 mkdir -p "$HOME" "$clips" || exit 2
 note() {
-    printf -- '---\nsource: https://example.com/a\nharvest_status: ok\n---\n## Harvested content\n<!-- harvest-clips 2026-01-01 via jina (https://example.com/a) -->\n\nThe article text.\n\n<script>\nvar page = 1;\n</script>\n\n'
+    printf -- '---\nsource: https://example.com/a\nharvest_status: ok\n---\n## Harvested content\n<!-- harvest-clips 2026-01-01 via local-headless (https://example.com/a) -->\n\nThe article text.\n\n<script>\nvar page = 1;\n</script>\n\n'
 }
 { note; printf '## Source\n[https://example.com/a](https://example.com/a)\n\nmy own note\n'; } >"$clips/certain.md"
 { note; printf 'my own note\n'; } >"$clips/open.md"

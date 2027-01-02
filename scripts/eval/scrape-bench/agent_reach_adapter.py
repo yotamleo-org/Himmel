@@ -13,7 +13,7 @@ Routes (from the installed skill/references/*.md):
   github.com               gh CLI                        (needs `gh auth login`: 77 when unauthenticated)
   x.com / twitter.com      its cookie-backed X CLI       (cookies: 77; himmel routes X through Scrapling)
   reddit.com               rdt-cli                       (login: 77)
-  anything else            curl https://r.jina.ai/<url>  (the documented 'any web page' command)
+  anything else            no route: exit 1
 Stdlib only. Prints markdown to stdout; never prints a secret."""
 import json
 import subprocess
@@ -48,7 +48,7 @@ def github(url):
     elif len(parts) == 2:
         argv = ["gh", "repo", "view", repo]
     else:
-        return web(url)
+        return no_route()
     p = run(argv)
     err = p.stderr.lower()
     if p.returncode != 0:
@@ -57,14 +57,9 @@ def github(url):
     return 0
 
 
-def web(url):
-    p = run(["curl", "-sf", "-m", "60", "-L", "https://r.jina.ai/" + url], timeout=90)
-    if p.returncode != 0:
-        return 1
-    out = p.stdout
-    marker = "Markdown Content:"
-    print(out[out.find(marker) + len(marker):].strip() if marker in out else out.strip())
-    return 0
+def no_route():
+    sys.stderr.write("err=NoRoute\n")
+    return 1
 
 
 def main(url):
@@ -87,7 +82,7 @@ def route(url):
         return github(url)
     if on("x.com", "twitter.com", "reddit.com"):
         return NEEDS_AUTH
-    return web(url)
+    return no_route()
 
 
 if __name__ == "__main__":

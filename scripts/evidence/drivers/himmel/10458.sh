@@ -2,7 +2,7 @@
 # evidence: a fetched page is stored with its text and without its page state, style and script blocks and a docs site's data dump on its last line; a page of only such blocks stays a retryable partial with a reason; a quoted code block is kept; a clip stored before is left byte for byte.
 # verify: fix
 # mutate: marketplace/plugins/obsidian-triage/tools/harvest-clip-body-batch.py::            md = strip_render_data(md)
-# not-shown: a live fetch by the reader service (https://jina.ai/reader) or the local headless browser: made-up reader answers stand in; the operator's vault and macOS
+# not-shown: a live fetch by Firecrawl (https://docs.firecrawl.dev) or the local headless browser: made-up answers stand in; the operator's vault and macOS
 set -uo pipefail
 
 tool="$PWD/marketplace/plugins/obsidian-triage/tools/harvest-clip-body-batch.py"
@@ -37,6 +37,7 @@ cp "$w/data.md" "$w/pages/only.md"
 cat >"$w/fetch.py" <<'EOF'
 import importlib.util
 import io
+import json
 import socket
 import sys
 import urllib.request
@@ -48,11 +49,11 @@ mod = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mod)
 mod.TODAY = "2026-10-04"
 mod._resolve_host = lambda *a, **k: [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 0))]
-page = (work / "pages" / f"{name}.md").read_bytes()
-urllib.request.urlopen = lambda req, timeout=None: io.BytesIO(b"Markdown Content:\n" + page)
+page = (work / "pages" / f"{name}.md").read_text(encoding="utf-8")
+urllib.request.urlopen = lambda req, timeout=None: io.BytesIO(json.dumps({"success": True, "data": {"markdown": page}}).encode())
 clip = work / "clips" / f"{name}.md"
 clip.write_text(f"---\ntype: article\nsource: https://example.com/{name}\n---\nshort.\n", encoding="utf-8")
-glyph, message, _ = mod.process_clip(clip, False, mod.ScrapeChain([mod.JinaReaderClient()], 5), mod.UrlRules())
+glyph, message, _ = mod.process_clip(clip, False, mod.ScrapeChain([mod.FirecrawlClient("k", budget=5)], 5), mod.UrlRules())
 print(f"   {'harvested' if glyph == 'v' else 'partial' if glyph == '~' else 'failed'}: {message[:150]}")
 EOF
 fetch() { python3 "$w/fetch.py" "$tool" "$w" "$1" 2>&1 | tail -n 1; }
@@ -78,7 +79,7 @@ if cmp -s "$w/got.md" "$w/pages/quoted.md"; then echo "   stored unchanged"; els
 
 echo "4. a clip stored before, whose section is mostly such blocks"
 {
-    printf -- '---\nsource: https://example.com/old\nharvested_at: 2026-10-01\nharvest_skill: jina\nharvest_status: ok\n---\n## Harvested content\n<!-- harvest-clips 2026-10-01 via jina (https://example.com/old) -->\n\n'
+    printf -- '---\nsource: https://example.com/old\nharvested_at: 2026-10-01\nharvest_skill: local-headless\nharvest_status: ok\n---\n## Harvested content\n<!-- harvest-clips 2026-10-01 via local-headless (https://example.com/old) -->\n\n'
     cat "$w/data.md" "$w/data.md" "$w/data.md"
     printf '\n## Source\nx\n'
 } >"$w/clips/old.md"

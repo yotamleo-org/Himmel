@@ -1,5 +1,5 @@
 # Optional: enables the `local-headless` scrape backend in harvest-clip-body-batch.py
-# Without it the slot is skipped and the chain falls through to jina.
+# Without it the harvest cannot read a thin article, and its run line says so.
 # Direct pins: scrapling[fetchers]==0.5.4, markdownify==1.2.4 (the rest is the hashed closure).
 # Regenerate: uv pip compile <a .in with those two pins> --universal --generate-hashes -o requirements-scrapling.txt
 #   python3.12 -m venv --clear ~/.himmel/scrapling-venv   # any python 3.11.5+; --clear drops an old 3.10 venv, whose bin/python would otherwise stay

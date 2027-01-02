@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: the daily fetch-health run sends no jina-reader request and skips backends with nothing configured, while a configured Firecrawl key is checked by its free credit-usage call only.
+# evidence: the daily fetch-health run skips backends with nothing configured, while a configured Firecrawl key is checked by its free credit-usage call only.
 # not-shown: live endpoints, how stored keys are loaded, and the Scrapling venv check, which the unit tests cover with a stub python
 set -u
 
@@ -42,8 +42,6 @@ def run(extra):
 keyless = {"reddit", "x-fxtwitter", "instagram-embed", "harvest-article-fetch"}
 sources, urls = run({})
 keyless_urls = urls
-if any("r.jina.ai" in url for url in urls) or "jina-reader" in sources:
-    sys.exit("jina-reader is still probed")
 if sources != keyless:
     sys.exit("an unconfigured backend is still probed")
 

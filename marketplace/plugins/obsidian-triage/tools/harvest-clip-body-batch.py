@@ -21,7 +21,7 @@ Idempotent. Re-running skips already-harvested clips.
 Usage:
     python harvest-clip-body-batch.py <vault-path> [--dry-run] [--limit N] [--fetch-budget N]
         The default run. A thin-body article/web clip is fetched through the free
-        rungs (local headless, then Jina) with no flag or key and written as a
+        rung (local headless) with no flag or key and written as a
         `## Harvested content` section; --fetch-budget (HARVEST_FETCH_BUDGET,
         default 20) caps the clips fetched per run (one unit per clip, however
         many rungs of the chain it tries), failures included. A failed or
@@ -341,7 +341,7 @@ def junk_fetch_section(fm: dict, body: str) -> tuple[int, int] | None:
     A legacy stamp cannot tell whether lines after the first notice line came
     from the fetch, so leave those lines in the clip.
     """
-    if fm.get("harvest_skill") not in BACKEND_REGISTRY or fm.get("harvest_status") not in ("ok", "partial"):
+    if fm.get("harvest_skill") not in FETCH_STAMPS or fm.get("harvest_status") not in ("ok", "partial"):
         return None
     heading = _FETCH_HEADING_RE.search(body)
     if not heading:
@@ -675,7 +675,7 @@ def _odd_host(url: str) -> str:
 
 
 def url_gate(canonical: str, rules) -> str | None:
-    """The ONE vault-list gate for every scrape backend (jina, firecrawl, the
+    """The ONE vault-list gate for every scrape backend (firecrawl, the
     local-headless slot). Returns the reason a URL must not be sent to a
     scraper, or None. A .harvest-allow match overrides a .harvest-deny match.
     No rules loaded at all fails closed."""
@@ -1017,42 +1017,8 @@ def parked_load():
 
 
 class BackendNotImplemented(Exception):
-    """A named backend slot with no implementation yet — the chain skips it
-    silently (never an error, never a log line)."""
-
-
-class JinaReaderClient:
-    """Jina Reader (https://r.jina.ai/<url>) — keyless, free scrape rung."""
-
-    name = "jina"
-    BASE = "https://r.jina.ai/"
-
-    def __init__(self, timeout=45):
-        self.timeout = timeout
-
-    @classmethod
-    def from_env(cls, env, budget):
-        return cls()
-
-    def scrape(self, url: str) -> str:
-        import urllib.request
-        req = urllib.request.Request(self.BASE + url, method="GET",
-                                     headers={"Accept": "text/plain"})
-        try:
-            with urllib.request.urlopen(req, timeout=self.timeout) as resp:
-                text = resp.read().decode("utf-8", errors="replace")
-        except Exception:
-            ledger_append("harvest-clip-body-batch", "/reader", 0, ok=False, source="jina-reader")
-            raise
-        ledger_append("harvest-clip-body-batch", "/reader", 0, source="jina-reader")
-        marker = "Markdown Content:"
-        idx = text.find(marker)
-        if re.search(r"(?m)^Warning: Target URL returned error", text[:idx] if idx >= 0 else text[:500]):
-            raise RuntimeError("jina: target URL returned an error page")
-        md = text[idx + len(marker):] if idx >= 0 else text
-        if not md.strip():
-            raise RuntimeError("jina returned empty markdown")
-        return _trim_blank_lines(md)
+    """A backend that cannot run on this machine. The chain skips it and names
+    the reason only when no other backend read the page."""
 
 
 def load_jar_cookies(cookie_dir: Path, url: str, now=None) -> list:
@@ -1172,7 +1138,7 @@ class LocalHeadlessClient:
     """Local headless fetch via Scrapling's stealth fetcher.
     Optional dependency, pinned in tools/requirements-scrapling.txt: when
     scrapling is not importable the slot raises BackendNotImplemented and the
-    chain falls through to jina. Per-site cookies come from the jar only
+    chain falls through to the next backend. Per-site cookies come from the jar only
     (load_jar_cookies). Runs locally: no egress-matrix row."""
 
     name = "local-headless"
@@ -1383,10 +1349,11 @@ class BackendSpec(NamedTuple):
 
 BACKEND_REGISTRY = {
     "local-headless": BackendSpec(LocalHeadlessClient, False, None, None),
-    "jina": BackendSpec(JinaReaderClient, False, None, "r.jina.ai"),
     "firecrawl": BackendSpec(FirecrawlClient, True, "run-budget", "api.firecrawl.dev"),
 }
 DEFAULT_SCRAPE_BACKENDS = tuple(BACKEND_REGISTRY)
+REMOVED_BACKENDS = ("jina",)
+FETCH_STAMPS = (*BACKEND_REGISTRY, *REMOVED_BACKENDS)
 
 
 def resolve_backend_names(names, label):
@@ -1489,8 +1456,8 @@ def load_backend_routes(vault: Path) -> BackendRoutes:
 
 
 class ScrapeChain:
-    """Tries each backend in order; a not-implemented backend is skipped
-    silently, a failing one falls through to the next. `remaining` is the
+    """Tries each backend in order; a backend that cannot run
+    here is skipped, a failing one falls through to the next. `remaining` is the
     per-run cap on thin-body scrapes (process_clip decrements it); firecrawl
     additionally keeps its own cap, decremented per attempt. `routes` (the
     vault's .harvest-backends) narrows the chain per URL; HARVEST_SCRAPE_DENY
@@ -1541,7 +1508,8 @@ class ScrapeChain:
                 b.remaining -= 1
             try:
                 md = b.scrape(url)
-            except BackendNotImplemented:
+            except BackendNotImplemented as e:
+                errors.append(f"{b.name}: {e}")
                 continue
             except FirecrawlUnavailable as e:
                 fc_reason = e.reason
@@ -1553,7 +1521,7 @@ class ScrapeChain:
             return md
         if fc_reason:
             raise FirecrawlUnavailable(fc_reason)
-        raise RuntimeError("all scrape backends failed" + (f" ({'; '.join(errors)})" if errors else ""))
+        raise RuntimeError("the page could not be read" + (f" ({'; '.join(errors)})" if errors else ""))
 
 
 def build_scrape_chain(env, budget, paid=True):
@@ -1619,7 +1587,7 @@ def flagged_thin_article(fm: dict) -> bool:
 
 
 def reharvest_due(fm_raw: str, fm: dict, body: str) -> bool:
-    if fm.get("harvest_skill") in BACKEND_REGISTRY and _FETCH_HEADING_RE.search(body):
+    if fm.get("harvest_skill") in FETCH_STAMPS and _FETCH_HEADING_RE.search(body):
         return junk_fetch_section(fm, body) is not None
     return (not already_harvested(fm_raw) or stamped_thin(fm, body) or flagged_thin_article(fm)
             or stamped_youtube_partial(fm))
@@ -1818,7 +1786,7 @@ def write_pending_report(vault: Path, clips: list) -> tuple[int, int]:
             continue
         rel = p.relative_to(vault).with_suffix("").as_posix()
         line = f"- [[{rel}]] — {pending_reason(fm)}, deferred {fm.get('harvest_defer_count') or 0}/{DEFER_ATTENTION_AFTER}"
-        if fm.get("harvest_skill") in BACKEND_REGISTRY and not reharvest_due(fm_raw, fm, body):
+        if fm.get("harvest_skill") in FETCH_STAMPS and not reharvest_due(fm_raw, fm, body):
             attention.append(line + "; stored fetch needs manual review")
         else:
             (attention if fm.get("harvest_needs_attention") == "true" else deferred).append(line)
@@ -2619,6 +2587,17 @@ def evidence_clips(clippings: Path) -> tuple[list, list]:
     return retry, partials
 
 
+def run_in_scrapling_venv(chain):
+    """Scrapling lives in its own venv, which is seldom the python that started
+    this run. Start the run again there, so that local-headless can read."""
+    import importlib.util
+    venv = Path(os.environ.get("HOME") or Path.home()) / ".himmel" / "scrapling-venv"
+    py = venv / "bin" / "python"
+    if (any(b.name == "local-headless" for b in chain.backends) and importlib.util.find_spec("scrapling") is None
+            and py.exists() and Path(sys.prefix).resolve() != venv.resolve()):
+        os.execv(py, [str(py), str(Path(__file__).resolve()), *sys.argv[1:]])
+
+
 def main():
     global TODAY
     ap = argparse.ArgumentParser()
@@ -2662,7 +2641,7 @@ def main():
                          "the number of rungs tried). "
                          f"Default HARVEST_FETCH_BUDGET, else {FETCH_DEFAULT_BUDGET}.")
     ap.add_argument("--firecrawl-thin", action="store_true",
-                    help="Escalation: after the free rungs (Jina, local headless, which every run "
+                    help="Escalation: after the free rung (local headless, which every run "
                          "already tries), also use the paid firecrawl rung for thin-body "
                          "article/web clips (needs FIRECRAWL_API_KEY). "
                          "Off by default — conserves the free-tier credits.")
@@ -2740,11 +2719,12 @@ def main():
         except ValueError as e:
             print(f"harvest-clip-body-batch: {e}", file=sys.stderr)
             sys.exit(2)
+        run_in_scrapling_venv(chain)
         chain.routes = load_backend_routes(args.vault)
         if not any(b.name != "local-headless" for b in chain.backends):
             print(
                 "harvest-clip-body-batch: --firecrawl-thin has no usable scrape backend "
-                "(needs jina, or firecrawl with FIRECRAWL_API_KEY; check HARVEST_SCRAPE_DENY).", file=sys.stderr,
+                "(needs firecrawl with FIRECRAWL_API_KEY; check HARVEST_SCRAPE_BACKEND and HARVEST_SCRAPE_DENY).", file=sys.stderr,
             )
             sys.exit(2)
     else:
@@ -2756,6 +2736,7 @@ def main():
         if chain is not None and not chain.backends:
             chain = None
         if chain is not None:
+            run_in_scrapling_venv(chain)
             chain.routes = load_backend_routes(args.vault)
             url_rules = load_url_rules(args.vault)
 

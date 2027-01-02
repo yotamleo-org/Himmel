@@ -14,7 +14,7 @@ export const WEB_VERIFIABLE_KINDS = new Set(["course", "role", "product", "tool"
 export const FIRECRAWL_DEFAULT_BASE_URL = "https://api.firecrawl.dev";
 export const FIRECRAWL_DEFAULT_BUDGET = 20;
 export const FIRECRAWL_DEFAULT_MAX_CREDITS = 5;
-export const SCRAPE_BACKEND_NAMES = ["local-headless", "jina", "firecrawl"];
+export const SCRAPE_BACKEND_NAMES = ["local-headless", "firecrawl"];
 const FIRECRAWL_TIMEOUT_MS = 20000;
 
 export const DEEPSEEK_DEFAULT_BASE_URL = "https://api.deepseek.com";

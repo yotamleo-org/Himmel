@@ -423,8 +423,7 @@ For a change that a registered model covers, `scripts/cr/pr-check-offbox.sh` als
   denied (default-deny, plus an explicit `himmel-code × jina × *` deny ahead
   of the himmel-code wildcard allow), and `salus × jina` is refused by the hard salus wildcard (the
   test pins that it resolves through that row). This only permits: the live qmd
-  use stays off until the fork backend is installed. `jina` is distinct from
-  `jina-reader` (US, keyless URL scrape).
+  use stays off until the fork backend is installed.
 - `openrouter` (US) is the remote qmd embedder and reranker (operator
   ruling 2026-10-15, blind A/B winner `qwen3-embedding-8b`
   plus `cohere/rerank-4-fast`): `embedding` and `rerank` only, via explicit
