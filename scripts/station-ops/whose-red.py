@@ -358,9 +358,10 @@ def join():
             continue
         a = json.loads(path.read_text(encoding="utf-8"))
         said = dict(re.findall(r"^(reader|judge|guard reader) (.+): none$", "\n".join(text), re.MULTILINE))
+        names = [said[who] for who in ("reader", "judge", "guard reader") if who in said]
         if a["head"] == text[0] and a["ended"] and {"reader", "judge"} <= said.keys():
             try:
-                print(f"#{note.name} {join_one(note.name, text[0], [said[who] for who in ("reader", "judge", "guard reader") if who in said], a)}")
+                print(f"#{note.name} {join_one(note.name, text[0], names, a)}")
             except (RuntimeError, subprocess.TimeoutExpired) as e:
                 print(f"#{note.name} not joined: {e}", file=sys.stderr)
 
