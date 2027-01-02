@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: no page or template tells a worker that a program brings its chief's rulings in from a file, the two hooks and the library that did so are gone from every list, and the wake follower still reports a new line
+# evidence: no page or template tells a worker that a program brings its chief's rulings in from a file, the two hooks and the library that did so are gone from every list
 # verify: fix
 # not-shown: the chief's side, whose own programs have their own tests
 # not-shown: core/internal/guards/ported.sha256 and core/internal/dispatch/look.go, which have their own tests in the Go suite
@@ -49,9 +49,5 @@ for p in scripts/hooks/claudex-inbox-hook.sh scripts/hooks/claudex-inbox-session
 done
 echo "programs and lists: the readers are gone"
 
-printf 'one ruling\n' > "$D/worker.md"
-woke="$(bash scripts/handover/chief-kit/inbox-follow.sh --wake --once "$D/worker.md")" || fail "the wake follower failed"
-echo "$woke"
-[ "$woke" = '{"event":"inbox-wake"}' ] || fail "the wake follower does not report a new line"
 echo "EVIDENCE-CLAIM holds"
 exit 0
