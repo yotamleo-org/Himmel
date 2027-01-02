@@ -20,6 +20,7 @@ from pathlib import Path
 
 LABEL = "maker-security"
 TITLE = "A maker published a security fault in something Himmel carries"
+PER_PAGE = 100
 READS = "scripts/upstreams/advisory-reads.json"
 REPO = r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+?"
 MAKER = re.compile(
@@ -108,22 +109,36 @@ def carried(root):
     return found, silent
 
 
+def ask(path):
+    """The pages of GitHub's answer, or None. A maker can refuse a workflow's token and still answer without one."""
+    for _ in range(3):
+        answer = gh("api", "--paginate", "--slurp", path)
+        if answer.returncode == 0:
+            return json.loads(answer.stdout)
+    print(f"maker-advisories: asking again without a token, {path}: {plain(answer.stderr)}", file=sys.stderr)
+    answer = subprocess.run(
+        ["curl", "-sS", "--fail", "--max-time", "30", f"https://api.github.com/{path}"],
+        capture_output=True, text=True, check=False,
+    )
+    page = json.loads(answer.stdout) if answer.returncode == 0 else None
+    return None if page is None or len(page) == PER_PAGE else [page]
+
+
 def published(maker):
     """The maker's published advisories, or None when GitHub gave no usable answer."""
-    for _ in range(3):
-        answer = gh("api", "--paginate", "--slurp", f"repos/{maker}/security-advisories?state=published&per_page=100")
-        if answer.returncode == 0:
-            try:
-                rows = [row for page in json.loads(answer.stdout) for row in page]
-                return [r for r in rows if r["state"] == "published" and not r.get("withdrawn_at")]
-            except (ValueError, TypeError, KeyError):
-                return None
-    return None
+    try:
+        pages = ask(f"repos/{maker}/security-advisories?state=published&per_page={PER_PAGE}")
+        rows = [row for page in pages for row in page]
+        return [r for r in rows if r["state"] == "published" and not r.get("withdrawn_at")]
+    except (ValueError, TypeError, KeyError):
+        return None
 
 
 def commit_date(maker, commit):
-    answer = gh("api", f"repos/{maker}/commits/{commit}", "--jq", ".commit.committer.date")
-    return answer.stdout.strip() if answer.returncode == 0 else ""
+    try:
+        return ask(f"repos/{maker}/commits/{commit}")[0]["commit"]["committer"]["date"]
+    except (ValueError, TypeError, KeyError):
+        return ""
 
 
 def look(item):

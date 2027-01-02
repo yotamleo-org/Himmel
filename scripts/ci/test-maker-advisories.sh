@@ -25,8 +25,8 @@ if [ "$1" = api ]; then
     file="$STAND/answers/${maker//\//_}"
     if [ -e "$file" ]; then cat "$file"; else echo '[[]]'; fi
     [ ! -e "$file.fails" ]
-  elif [[ "$words" = *"/commits/$OLD_COMMIT"* ]]; then echo 2026-07-01T00:00:00Z
-  elif [[ "$words" = *"/commits/"* ]]; then echo 2026-12-20T00:00:00Z
+  elif [[ "$words" = *"/commits/$OLD_COMMIT"* ]]; then echo '[{"commit": {"committer": {"date": "2026-07-01T00:00:00Z"}}}]'
+  elif [[ "$words" = *"/commits/"* ]]; then echo '[{"commit": {"committer": {"date": "2026-12-20T00:00:00Z"}}}]'
   else exit 1; fi
   exit
 fi
@@ -38,7 +38,11 @@ printf '%s|' "$@" >> "$STAND/writes"
 echo >> "$STAND/writes"
 [ "$1 $2" != "issue create" ] || printf '%s' "${!#}" > "$STAND/body"
 SH
-chmod +x "$W/bin/gh"
+cat > "$W/bin/curl" <<'SH'
+#!/usr/bin/env bash
+[[ "$*" = *"https://api.github.com/repos/jarrodwatts/claude-hud/security-advisories?state=published"* ]] && [ -e "$STAND/open-answer" ] && cat "$STAND/open-answer"
+SH
+chmod +x "$W/bin/gh" "$W/bin/curl"
 export STAND="$W" OLD_COMMIT="$OLD" PATH="$W/bin:$PATH"
 git -C "$R" init -q
 carry() {
@@ -118,6 +122,12 @@ still_open
 touch "$W/answers/jarrodwatts_claude-hud.fails"
 ask
 yes "a failed answer reads not checked and closes nothing" '[ "$rc" = 1 ] && grep -q "^not checked: .*claude-hud" "$W/out" && [ ! -s "$W/writes" ]'
+jq -c '.[0]' "$W/answers/jarrodwatts_claude-hud" > "$W/open-answer"
+none_open
+ask
+yes "a maker that refuses the token is asked without one" '[ "$rc" = 0 ] && grep -q "without a token" "$W/out" && [ "$(grep -c "^FAULT" "$W/out")" = 2 ] && [ "$(writes create)" = 1 ]'
+rm "$W/open-answer"
+still_open
 echo '[{"message": "no"}]' > "$W/answers/jarrodwatts_claude-hud"
 rm "$W/answers/jarrodwatts_claude-hud.fails"
 ask
