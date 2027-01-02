@@ -225,7 +225,7 @@ def load_seed(path):
                     raise ValueError("seed line %d is off the grammar" % nr)
                 seed[r["pr"]] = got
     except (OSError, ValueError, AttributeError) as e:
-        raise ValueError("unreadable --seed %s: %s" % (path, e))
+        raise ValueError("unreadable --seed %s: %s" % (path, e)) from e
     return seed
 
 
