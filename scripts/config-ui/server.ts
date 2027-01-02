@@ -20,7 +20,7 @@ import { ActionError, buildTable, loadRegistries, resolveAction, type Resolved }
 // @ts-ignore plain browser ES module, no types
 import { shellLine } from "./public/render.js";
 import { acquireLock, groupAlive, lockLive, runChild, type Busy, type Lock } from "./lock";
-import { readFreshness } from "./freshness";
+import { readFreshness, recordUiBuild } from "./freshness";
 import { readBank, readDesk, readLegs, readMode, readMonitoring, readPromptCache, readStateHealth } from "./health-sources";
 import { readRagEvalRows } from "./rag-eval";
 import { readQuota } from "./quota-sources";
@@ -1279,17 +1279,17 @@ export function rebuildAguiIfStale(log: (m: string) => void, dist = AGUI_DIST, w
       buildAgui(web);
     } catch {
       log("himmelctl: ui: the AG-UI build failed; reinstalling its packages once and retrying");
-      execFileSync("bun", ["install", "--force", "--frozen-lockfile"], { cwd: web, stdio: ["ignore", 2, 2] });
-      execFileSync("bun", ["run", "build"], { cwd: web, stdio: ["ignore", 2, 2] });
+      buildAgui(web, "--force");
     }
   } finally {
     try { lock.release(); } catch { }
   }
 }
 
-function buildAgui(web: string): void {
-  execFileSync("bun", ["install", "--frozen-lockfile"], { cwd: web, stdio: ["ignore", 2, 2] });
+function buildAgui(web: string, ...how: string[]): void {
+  execFileSync("bun", ["install", ...how, "--frozen-lockfile"], { cwd: web, stdio: ["ignore", 2, 2] });
   execFileSync("bun", ["run", "build"], { cwd: web, stdio: ["ignore", 2, 2] });
+  try { recordUiBuild(web); } catch (e) { console.error(`himmelctl: ui: the page is built, but what it was built from could not be noted: ${(e as Error).message}`); }
 }
 
 type DistBefore = { state: "absent" } | { state: "dir"; entries: Set<string> } | { state: "error"; reason: string };
