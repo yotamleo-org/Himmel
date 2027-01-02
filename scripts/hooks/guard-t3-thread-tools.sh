@@ -138,11 +138,11 @@ Then link it here: link_pull_request with the PR's URL." t3-pr-route "" "${tool#
         refuse "$tool (rule t3-pr-route)" "T3's pull_request_review submits a review outside himmel's routes. Review on the shell route:
   gh pr review <pr> ..." t3-pr-route "" "${tool#"$p"}" ;;
     pull_request_merge)
-        refuse "$tool (rule t3-pr-route)" "T3's pull_request_merge merges without himmel's merge gates (review threads, green CI, the chief's
-GO for a worker, a trust-reviewed GO for a CI trust path); auto and stack merge at a later head
+        refuse "$tool (rule t3-pr-route)" "T3's pull_request_merge merges without himmel's merge gates (review threads, green CI, the review
+of a CI trust path); auto and stack merge at a later head
 or merge other PRs. Merge on the shell route:
-  a chief's worker:  do not merge; send READY to your chief, who merges your PR
-  a chief:           from the worktree root, bash scripts/handover/merge-on-green.sh <pr> --go <GO file>
+  a chief's worker:  do not merge; send READY to your chief
+  a himmel change:   GitHub merges it once its checks are green (AGENTS.md, step 6)
   any other session: the operator merges (merge-on-green.sh needs ARMAUTOMERGE=1 and the chief profile's allow rule)" t3-pr-route "" "${tool#"$p"}" ;;
 esac
 
@@ -250,7 +250,7 @@ if [ -n "$driver_only" ]; then
 fi
 
 MAINT_ID=claudeAgent_maintainer-hooks
-RETASK_MARKER='> RETASK (maintainer): himmel-bus carries halt or narrow only; anything wider arrives as a message in this T3 thread'
+RETASK_MARKER='> RETASK (maintainer): every new instruction, a halt or a wider scope included, arrives as a message in this T3 thread'
 chief_maint_ok=0
 maint_route="" maint_checked=0 caller_sid=""
 
@@ -360,7 +360,7 @@ if [ "$needs_lib" = 1 ]; then
                 *) inherit_refused=1 ;;
             esac
             if [ "$inherit_refused" = 1 ]; then
-                refuse "$tool from a maintainer session (rule maintainer-inherit ($maint_route))" "a maintainer-hooks session never starts a thread without naming a non-maintainer instance, never schedules, and never acts on its own thread with a T3 tool (a child or continuation would keep the maintainer instance and its hook-integrity bypass). Name a non-maintainer instance, or report over himmel-bus." "maintainer-inherit ($maint_route)"
+                refuse "$tool from a maintainer session (rule maintainer-inherit ($maint_route))" "a maintainer-hooks session never starts a thread without naming a non-maintainer instance, never schedules, and never acts on its own thread with a T3 tool (a child or continuation would keep the maintainer instance and its hook-integrity bypass). Name a non-maintainer instance, or end your turn with the report in this thread." "maintainer-inherit ($maint_route)"
             fi
         fi
     fi
@@ -378,7 +378,7 @@ if [ "$needs_lib" = 1 ]; then
                   elif $t == "delegate_task" and ((($in.target | objects | .environmentId) // null) != null) then "a remote target.environmentId is not allowed"
                   elif ($prompt | type) != "string" then "the prompt must be a string"
                   elif ($prompt | split("\n") | any(test("^> \\*\\*Maintainer:\\*\\* hook-edit — .+")) | not) then "the prompt lacks the \"> **Maintainer:** hook-edit — <reason>\" line"
-                  elif ($prompt | split("\n") | any(. == $marker) | not) then "the prompt lacks the exact RETASK (maintainer) marker line"
+                  elif ($prompt | split("\n") | any(. == $marker) | not) then "the prompt lacks this exact line: \($marker)"
                   else empty end' <<<"$input" 2>/dev/null) \
                 || refuse "$tool" "Its tool_input could not be walked, so it cannot be checked." walk-failed
             if [ -n "$shape" ]; then
@@ -389,7 +389,7 @@ if [ "$needs_lib" = 1 ]; then
                 | [split("\n")[] | select(startswith("> **Signed work:**"))]
                 | if length == 1 then .[0] else "" end
                 | capture("^> \\*\\*Signed work:\\*\\* (?<w>O-v[0-9][0-9.]*-[0-9]+|decision [0-9]+) (?<k>[A-Z][A-Z0-9]+-[0-9]+)$")
-                | .w + "\t" + .k' <<<"$input" 2>/dev/null) || work=""  # swallow-ok: an empty line refuses below
+                | .w + "\t" + .k' <<<"$input" 2>/dev/null) || work=""
             # shellcheck source=scripts/lib/handover-path.sh
             # shellcheck disable=SC1091
             work_root=$(. "$guard_dir/../lib/handover-path.sh" 2>/dev/null && go_resolve_root "$guard_dir/../.." 2>/dev/null) || work_root=""  # swallow-ok: an empty root refuses below
@@ -495,7 +495,6 @@ case "$findings" in
         if [ -n "${HIMMEL_PROFILE_SETTINGS_DIR:-}" ]; then profile_dir="$HIMMEL_PROFILE_SETTINGS_DIR"
         elif [ -n "${HOME:-}" ]; then profile_dir="$HOME/.himmel/launch-profiles"
         else profile_dir=""; fi
-        # swallow-ok: jq's error text can quote T3's settings values, which agents may not read; a failure refuses every instance id
         bypass=$(jq -c --slurpfile reg "$REGISTRY" --arg D "$profile_dir" '
             def shown: if test("\\A(/|~/|\\.)") and test("\\A[A-Za-z0-9._/~-]{1,200}\\z") then . else "a value that is not a path" end;
             def own($text): {rule: "own-settings-instance", text: ("carries settings of its own in its launchArgs (" + $text + ")")};
@@ -570,7 +569,6 @@ case "$findings" in
                   ] | unique)} end))
             | with_entries(select(.value | (.flags // []) + (.own // []) + (.files // []) | length > 0))' "$T3_SETTINGS" 2>/dev/null) \
             || { bypass='{}' settings_err="T3's settings file $T3_SETTINGS or the bypass flag registry $REGISTRY could not be read"; }
-        # swallow-ok: jq's error text can quote T3's settings values; a failure refuses every instance id
         if ! drivers=$(jq -c '(.providerInstances // {}) | with_entries(.value |= (if type == "object" then .driver else null end))' "$T3_SETTINGS" 2>/dev/null) \
             || [ -z "$drivers" ]; then
             drivers='{}'

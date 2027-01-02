@@ -8,7 +8,7 @@ Autonomous triage + synthesis for Obsidian Web Clipper output.
 - **`/synthesize-clips`** — find cross-clip patterns (concepts hit 3+ times, repeated authors, tag overpopulation, folder pressure) and write synthesis pages to `<vault>/Clippings/_synthesis/` proposing vault restructuring (new MOCs, new folders, missing person notes). Proposals only — never restructures the vault directly.
 - **`/archive-clips`** (Stage 4) — graduate clips that completed the full chain out of the `Clippings/` inbox. A clip is eligible when `harvested_at:` AND `processed: true` AND it is wikilinked from a `Clippings/_synthesis/` page; eligible clips move to `Clippings/_done/<YYYY-MM>/` with every path-qualified `[[Clippings/…]]` inbound link rewritten (literal, boundary-safe — won't clobber a prefix-sibling, preserves `|alias`/`#heading`) so they don't dangle. Basename-only `[[name]]` links resolve by Obsidian's unique-basename lookup and survive the move untouched. Dedups by `harvest_url_canonical:` before moving (never deletes). Also (re)generates `Clippings/_deferred.md` — the running backlog of fan-out refs, tail-skipped refs, and safety-flagged repos the pipeline logged but did not action. Keeps `Clippings/` an inbox: only active/incomplete clips stay visible.
 - **`/contra`** — CONTRA passes over the vault. Default mode **ghost-self**: for topics active in the last 14 days, load same-topic notes older than `--min-age` (default 6 months, frontmatter-`date:` based — never mtime) and append a past-you-reacting-to-current-you entry to today's daily note under `## Thinking`, with reaction prose grounded ONLY in surviving verified quotes (hard quote-guard: every span whitespace-normalize-verified against its source BEFORE drafting; failures dropped, zero-survivor entries not written). `--bridge` mode: force one analogy between a technical-domain and a personal/philosophical-domain note (inferred domains must differ). Reports "vault too young" instead of guessing on thin history. Lean-invoke only — never scheduled.
-- **`obsidian-triage:luna-ingest` skill** — chain-following triage for a github OR bitbucket.org repo URL. Fetches metadata + README, follows 1-hop references, classifies each (integrate / take-parts / inspire / skip / api_failure), writes a structured tech-ingest note under `<vault>/30-Resources/Tech/`. Issue URLs (`github.com/<owner>/<repo>/issues/<n>`) take a flat dedicated branch — fetch issue + comments via `gh api`, same safety pre-filter, write `<owner>-<repo>-issue-<n>.md` (github PR/discussion URLs stay out of scope). **Bitbucket Cloud:** the URL host routes the request — `bitbucket.org/<ws>/<repo>` (repo), `/pull-requests/<n>` (PR), and `/issues/<n>` (issue) URLs take the **Bitbucket branch**, dispatching to the himmel `bitbucket` CLI (`scripts/bitbucket/`) instead of `gh`. The bitbucket repo path reuses the github Phase 2/3 ref-following for the **github** refs in its README (BB→BB ref-following + BB has-no-stars/topics trust-tier degradation are documented in the skill); PR/issue paths are flat fetch→write. Invokable as `/luna-ingest <url>` at the user prompt (the skill answers to its own name) OR `Skill { skill: "obsidian-triage:luna-ingest", args: "<url>" }` from inside another runbook (the runbook lives in the skill, a Skill-tool-dispatchable form, so `/harvest-clips` can call it programmatically inside the interactive session). Two opt-in enrichment flags (off by default, orthogonal): `--deep` inventories reusable components from the code into a deduped `30-Resources/Components/` library; `--research` web-researches the source repo (maturity, alternatives, gotchas) via Claude's own WebSearch and adds a `## Research enrichment` section. The `/harvest-clips` dispatch passes neither.
+- **`obsidian-triage:luna-ingest` skill** — chain-following triage for a github repo URL. Fetches metadata + README, follows 1-hop references, classifies each (integrate / take-parts / inspire / skip / api_failure), writes a structured tech-ingest note under `<vault>/30-Resources/Tech/`. Issue URLs (`github.com/<owner>/<repo>/issues/<n>`) take a flat dedicated branch — fetch issue + comments via `gh api`, same safety pre-filter, write `<owner>-<repo>-issue-<n>.md` (github PR/discussion URLs stay out of scope). Invokable as `/luna-ingest <url>` at the user prompt (the skill answers to its own name) OR `Skill { skill: "obsidian-triage:luna-ingest", args: "<url>" }` from inside another runbook (the runbook lives in the skill, a Skill-tool-dispatchable form, so `/harvest-clips` can call it programmatically inside the interactive session). Two opt-in enrichment flags (off by default, orthogonal): `--deep` inventories reusable components from the code into a deduped `30-Resources/Components/` library; `--research` web-researches the source repo (maturity, alternatives, gotchas) via Claude's own WebSearch and adds a `## Research enrichment` section. The `/harvest-clips` dispatch passes neither.
 - **`obsidian-triage:telegram-clip` skill** — pipeline **entry point**: turns a Telegram message (text / bare URL / forward) into a harvest-ready Web Clipper-shaped clip note in `<vault>/Clippings/` (carrying no `harvested_at:`), so `/harvest-clips` ingests it on its next pass. Classifies by the first URL's host (github→`research`, x/twitter→`tweet`, youtube, reddit, other→`article`, no-URL→`note`); preserves sender/ts/message-id provenance; idempotent per message-id. Access-gating is delegated to `telegram:access` (the channel only surfaces allowlisted senders; the tool refuses to write without a sender and never reimplements the allowlist). Invokable as `/telegram-clip <text-or-url>` OR `Skill { skill: "obsidian-triage:telegram-clip", args: "<text>" }` from the interactive telegram channel session. Deterministic logic lives in `tools/telegram-clip.mjs` (pure Node, no runtime deps; the test suite uses the vendored `js-yaml`).
 
 - **`obsidian-triage:roadmap-clips` skill** — cross-source synthesis: aggregates actionable items across daily-note action items, the clipper backlog (`Clippings/_deferred.md`), synthesis proposals, promotion candidates, and the component inventory, clusters them into sequenced themes (effort/impact + target repo), dedups candidate tickets against open Jira, and writes a `60-Maps/<date>-roadmap.md` note. **Proposals only** — never auto-files tickets or restructures the vault (same contract as `/synthesize-clips`). Read-only aggregation lives in `tools/roadmap-aggregate.mjs` (pure Node, no runtime deps); invokable as `/roadmap-clips` OR `Skill { skill: "obsidian-triage:roadmap-clips" }`.
@@ -37,7 +37,7 @@ leave room for later projects. To dismiss a project manually, run
 plugin directory. A GitHub 404 is reported each time it is encountered until
 access is restored or the project is dismissed.
 
-### Cookie-backed media paths removed
+### No cookies, no logins
 
 The Instagram, X, YouTube and Reddit cookie paths are gone, along with the
 `HIMMEL_MEDIA_COOKIES` switch that gated them: `gallery-dl --cookies`,
@@ -46,8 +46,12 @@ the cookie-backed X thread enricher, `reddit-enrich.mjs`, `playwright-auth-save.
 `youtube-state-from-chrome.py` and `lib/cookie-jar.mjs`. Every media fetch is
 Scrapling (plus yt-dlp subtitles) and no cookie is sent anywhere. A Scrapling miss is
 recorded as deferred with the error `scrapling:<reason>`; with no Scrapling venv
-the preflight exits 2 naming `scrapling-venv`. Cookie and storage-state files
-from earlier setups are no longer read; delete them by hand if present.
+the preflight exits 2 naming `scrapling-venv`.
+
+The article harvest sends no cookie either: the folder `~/.luna/cookies` and the
+setting `HARVEST_COOKIE_DIR` are not used any more. Cookie and storage-state files
+from earlier setups are never read and never deleted; delete them by hand if
+present. A page that needs a login is marked `harvest_status: needs_login`.
 
 ### Daily fetch health
 
@@ -66,7 +70,6 @@ The existing `pipeline-cadence` scheduler arms it daily at **03:30** as
 | X media enrichment (`x-scrapling`) | None: the scrapling venv `~/.himmel/scrapling-venv` | `tools/x-scrapling-media.py` against a known tweet |
 | YouTube enrichment (`youtube-scrapling`) | None: the scrapling venv plus `yt-dlp` on PATH | `tools/yt-scrapling-meta.py` for a known video: metadata via Scrapling, transcript via yt-dlp subtitles |
 | GitHub harvest / ingest | Authenticated `gh` CLI | `gh api repos/cli/cli` |
-| Bitbucket ingest | `BITBUCKET_EMAIL` + `BITBUCKET_API_TOKEN` (process env or the primary checkout's `.env`) | Authenticated `GET /2.0/user` |
 | Firecrawl article enrichment | `FIRECRAWL_API_KEY` (process env or the primary checkout's `.env`; `FIRECRAWL_BASE_URL` optional) | `POST /v2/scrape` for `https://example.com/` |
 
 Every probe reads the primary checkout's `.env` (keys living only there once read as missing) — the merge
@@ -586,6 +589,62 @@ This plugin ships as part of himmel's marketplace. With the himmel marketplace r
 # Both commands accept --dry-run
 /synthesize-clips --dry-run
 ```
+
+## Switch a source of clips off
+
+Put a file `.clip-settings.json` at the top of the vault and name what you do not want:
+
+```json
+{ "sources": { "x": false, "reddit": false } }
+```
+
+| Name | What it stops |
+|---|---|
+| `all` | All clips, also the ones from blogs |
+| `browser` | Himmel leaves clips from the browser as they are. The browser still saves them |
+| `telegram` | Links sent to the bot |
+| `x` | Posts on X |
+| `reddit` | Reddit |
+| `repos` | GitHub |
+
+What is off is neither saved nor fetched, and the bot's answer and the nightly run name it. Notes that exist stay as they are. A name you leave out is on. If the file cannot be read or holds an unknown name, nothing is saved or fetched until it is repaired. `tests/test-clip-source-off.sh` covers this.
+
+## Your own form for a note
+
+Himmel has one form for each kind of link: `page`, `x`, `reddit` and `repos` (GitHub). They are the files in `tools/clip-templates/`, and every note the bot saves is made from them. To use your own, copy one and change it:
+
+```bash
+node tools/clip-form.mjs copy page --vault <vault>   # for this vault
+node tools/clip-form.mjs copy page                  # for all vaults
+node tools/clip-form.mjs show page --vault <vault>   # a made-up note in the form that counts
+```
+
+| Your form | Counts for |
+|---|---|
+| `<vault>/.clip-templates/<kind>.md` | This kind, in this vault |
+| `<vault>/.clip-template.md` | Each kind, in this vault |
+| `~/.himmel/clip-templates/<kind>.md` | This kind, in all vaults |
+
+The first one that exists is used. Delete it, and the next one counts, in the end Himmel's. Each link you send to the bot is then saved in that form. A message without a link, and a post on X that could not be read whole at once, keep the usual form, so nothing is lost. An example:
+
+```markdown
+# {{title}}
+{{link}}
+
+## Why
+{{why}}
+
+{{text}}
+```
+
+| Word | What stands there |
+|---|---|
+| `{{title}}` `{{link}}` `{{date}}` | Title, address and day |
+| `{{why}}` | The words you sent with the link |
+| `{{sent}}` | Your whole message, with the link |
+| `{{text}}` | The text of the post, for posts on X. Empty for other pages |
+
+The block at the top of a note, between the two `---`, always stays: Himmel finds the clip by it. A note in your own form is finished, so the nightly run adds nothing to it. Notes that exist stay as they are, and the browser's Web Clipper has templates of its own. With an unknown word in the file nothing is saved, and the bot says which one. `tests/test-clip-template.sh` covers this.
 
 ## Vault-first link reading
 

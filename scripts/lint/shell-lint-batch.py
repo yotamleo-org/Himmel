@@ -1,5 +1,6 @@
 import collections
 import concurrent.futures
+import contextlib
 import json
 import os
 from pathlib import Path
@@ -8,6 +9,13 @@ import shlex
 import subprocess
 import sys
 import tempfile
+import threading
+import time
+
+try:
+    import fcntl
+except ImportError:
+    fcntl = None
 
 
 HERE = Path(__file__).parent
@@ -162,7 +170,7 @@ def batches_for(files, deps):
 
 def is_shell(path):
     with path.open("rb") as source:
-        return path.suffix == ".sh" or bool(re.match(rb"^#![^\n]*sh", source.readline(8192)))
+        return path.suffix in (".sh", ".bash") or bool(re.match(rb"^#![^\n]*sh", source.readline(8192)))
 
 
 def dependents(root, changed):
@@ -202,10 +210,50 @@ def parse_file(path):
     return [("parse", message or "shell syntax check failed")]
 
 
+def processors():
+    return len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else os.cpu_count() or 1
+
+
+def take_place():
+    """One ShellCheck can hold 1 GB, and runs of several agents meet on one computer: all runs share one place for each 4 GB of memory, at most one for each processor. A lock ends with its process."""
+    try:
+        folder = Path.home() / ".himmel" / "locks"
+        folder.mkdir(parents=True, exist_ok=True)
+        count = max(1, min(processors(), os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE") // 2**32))
+        while True:
+            for n in range(count):
+                lock = (folder / f"shellcheck-{n}").open("a")
+                try:
+                    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    return lock
+                except BlockingIOError:
+                    lock.close()
+            if not told.is_set():
+                told.set()
+                print("shell-lint: all places for ShellCheck on this computer are in use; waiting", file=sys.stderr)
+            time.sleep(0.2)
+    except (OSError, RuntimeError):
+        return None
+
+
+told = threading.Event()
+
+
+@contextlib.contextmanager
+def place():
+    lock = take_place() if fcntl and not os.environ.get("CI") else None
+    try:
+        yield
+    finally:
+        if lock:
+            lock.close()
+
+
 def shellcheck_findings(files, extra_sources, shellcheck_dir, sc_env, follow):
     sc_files = [*files, *extra_sources]
-    result = subprocess.run(["shellcheck", *(["--external-sources"] if follow else []), "--format=json", "--", *sc_files],
-                            cwd=shellcheck_dir, env=sc_env, stdout=subprocess.PIPE)
+    with place():
+        result = subprocess.run(["shellcheck", *(["--external-sources"] if follow else []), "--format=json", "--", *sc_files],
+                                cwd=shellcheck_dir, env=sc_env, stdout=subprocess.PIPE)
     if not result.returncode:
         return {}
     if result.returncode != 1:
@@ -274,7 +322,7 @@ def reusable_files(root, files):
             return set()
         config = load_config(".pre-commit-config.yaml")
         hook, = (h for h in all_hooks(config, Store()) if h.id == "shellcheck")
-        if not hook.pass_filenames or hook.entry != "shellcheck" or hook.args or "pre-commit" not in hook.stages:
+        if not hook.pass_filenames or hook.entry != "shellcheck" or hook.args or "manual" not in hook.stages:
             return set()
         names = [str(path.relative_to(root)) for path in files]
         classifier = Classifier.from_config((name for name in names if name in selected), config["files"], config["exclude"])
@@ -288,7 +336,7 @@ def scan_batches(batches, shellcheck, covered, sc_dir, sc_env, follow, readers):
     try:
         cpus = max(1, int(subprocess.check_output(["nproc"], stderr=subprocess.DEVNULL)))
     except (OSError, ValueError, subprocess.SubprocessError):
-        cpus = len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else os.cpu_count() or 1
+        cpus = processors()
     sc_workers = min(cpus, int(os.environ.get("SHELL_LINT_JOBS") or (2 if os.environ.get("CI") else 1))) if follow else cpus
     workers = max(1, min(sc_workers, len(batches)))
     parse_workers = max(1, min(4, cpus // workers))

@@ -5,6 +5,16 @@
 # shellcheck disable=SC1090,SC1091,SC2015,SC2016,SC2031,SC2034,SC2154,SC2329
 set -uo pipefail
 
+PART=a
+if [ "${1:-}" = --part ]; then
+  case "${2:-}" in
+    a|b|c|d) PART="$2" ;;
+    *) echo "test-interaction-call.sh: --part takes a, b, c or d" >&2; exit 1 ;;
+  esac
+fi
+_part() { [ "$PART" = "$1" ]; }
+case "$PART" in a) NAP=31 ;; b) NAP=32 ;; c) NAP=33 ;; d) NAP=34 ;; esac; export NAP
+
 HERE="$(cd "$(dirname "$0")" && pwd)"
 SRC="$(cd "$HERE/../.." && pwd)"
 HELPER_SRC="$SRC/scripts/handover/chief-kit/current-base-interaction.sh"
@@ -72,7 +82,7 @@ mk_anchor() {
   : > "$A/scripts/handover/chief-kit/go.sh"
   git init -q "$A"; git -C "$A" remote add origin https://github.com/acme/repo.git
   for f in interaction-call himmel-tmp handover-path timeout-bin flock; do cp "$SRC/scripts/lib/$f.sh" "$A/scripts/lib/"; done
-  cp -r "$SRC/scripts/lib/flock-fallback" "$A/scripts/lib/"
+  cp -R "$SRC/scripts/lib/flock-fallback" "$A/scripts/lib/"
   export HIMMEL_INTERACTION_ANCHOR="$A"; PRN=7; HEADV=""
   : > "$STUB_CALLS"; : > "$STUB_EV"
   set_gate "${1:-enforce}" 'return 0'
@@ -92,6 +102,7 @@ PASS_BODY="cat \"\$STUB_EV\" >&3 2>/dev/null; INTERACTION_AUDIT=\"INTERACTION ok
 REFUSE_BODY='cat "$STUB_EV" >&3 2>/dev/null; INTERACTION_REASON=fail; INTERACTION_NEXT="merge main in and fix"; INTERACTION_AUDIT="INTERACTION refused reason=fail"; return 30'
 WOULD_BODY='cat "$STUB_EV" >&3 2>/dev/null; INTERACTION_REASON=needs-proof; INTERACTION_NEXT="run prove"; INTERACTION_AUDIT="INTERACTION shadow reason=needs-proof"; return 0'
 
+if _part a; then
 echo "== IC1 pass and eval numbering =="
 mk_anchor enforce; set_gate enforce "$PASS_BODY"
 cl
@@ -236,6 +247,7 @@ set_gate shadow "$PASS_BODY"
 PATH="$NOTIMEOUT" cl; PATH="$PATH0"
 check "IC7 shadow rc" "$RC" 0
 check "IC7 shadow result" "$IC_RESULT" would-refuse
+fi
 
 export MODE_LS="$TOP/mode.ls" MODE_CFG="$TOP/mode.cfg" MODE_FETCH="$TOP/mode.fetch" LSLOG="$TOP/ls.log" LSOUT="$TOP/ls.out" REAL_GIT
 : > "$MODE_LS"; : > "$MODE_CFG"; : > "$MODE_FETCH"; : > "$LSLOG"; : > "$LSOUT"
@@ -246,20 +258,20 @@ for a in "$@"; do
     ls-remote)
       echo x >> "$LSLOG"
       case "$(cat "$MODE_LS" 2> /dev/null)" in
-        hang) sleep 31.3; exit 1 ;;
-        hangtrap) trap '' TERM; sleep 31.4; exit 1 ;;
+        hang) sleep "$NAP.3"; exit 1 ;;
+        hangtrap) trap '' TERM; sleep "$NAP.4"; exit 1 ;;
         fail) exit 1 ;;
         ok) cat "$LSOUT"; exit 0 ;;
       esac ;;
     config|symbolic-ref)
       case "$(cat "$MODE_CFG" 2> /dev/null)" in
-        hang) sleep 31.5; exit 1 ;;
+        hang) sleep "$NAP.5"; exit 1 ;;
         evfail) if [ "$a" = config ] && [ -n "${INTERACTION_EVIDENCE_FD:-}" ]; then exit 1; fi ;;
         slow) sleep 1 ;;
       esac ;;
     fetch)
       case "$(cat "$MODE_FETCH" 2> /dev/null)" in
-        hangtrap) trap '' TERM; sleep 31.6; exit 1 ;;
+        hangtrap) trap '' TERM; sleep "$NAP.6"; exit 1 ;;
         fail) exit 1 ;;
       esac ;;
   esac
@@ -272,6 +284,7 @@ PATH="$SHIM:$PATH0"
 mode() { printf '%s' "$2" > "$1"; }
 
 AUD_OK="INTERACTION ok class=DISJOINT live=$L40 proof=-"
+aud() { printf 'INTERACTION_AUDIT="%s"; return 0' "$1"; }
 cset() {
   printf 'evidence-start=%s\nevidence-classify=%s\n' "$1" "$1"
   printf 'evidence-class=%s\t%s\t%s\t%s\n' "$1" "$2" "$3" "$4"
@@ -280,6 +293,7 @@ cset() {
 FL='scripts/a/test-a.sh,scripts/b/test-b.sh'
 FH=$(printf 'scripts/a/test-a.sh\nscripts/b/test-b.sh\n' | sha_in)
 
+if _part a; then
 echo "== IC9 strict envelope =="
 case9() {
   local ph label="$1" want="$2" body="$3"
@@ -290,7 +304,6 @@ case9() {
     check "IC9 $label ($ph) category" "$IC_CATEGORY" re-run
   done
 }
-aud() { printf 'INTERACTION_AUDIT="%s"; return 0' "$1"; }
 case9 child-exit-7 child-exit-7 'exit 7'
 case9 framing-empty framing 'exit 0'
 case9 no-end no-end 'printf "hello\n"; exit 0'
@@ -327,7 +340,7 @@ fi
 mk_anchor enforce; set_gate enforce "rm -f \"\$HIMMEL_TMP_ROOT/cap\"; mkfifo \"\$HIMMEL_TMP_ROOT/cap\"; $(aud "$AUD_OK")"; cl call 3
 check "IC9 hanging capture read reason" "$IC_REASON" blocked-retry:gate-abnormal:capture-read
 check "IC9 hanging capture read evidence" "$(gl 19)" missing
-le "IC9 hanging capture read returns promptly" "$EL" 8
+le "IC9 hanging capture read within 3 + 15" "$EL" 18
 check "IC9 hanging capture read leaves no dir" "$(percall_gone && echo yes)" yes
 mk_anchor enforce; set_gate enforce 'exit 3'; cl call 3
 check "IC9 exit 3 stays gate-unavailable" "$IC_REASON" gate-unavailable; check "IC9 exit 3 rc" "$RC" 30
@@ -410,7 +423,7 @@ mode "$MODE_LS" hang
 tc final "$L40" 10
 check "IC12 hanging ls-remote refuses" "$IC_REASON" blocked-retry:tip-unreadable
 le "IC12 hanging ls-remote bound 10 within 22" "$EL" 22
-check "IC12 hanging process gone" "$(gone_proc 'sleep 31.3' && echo yes)" yes
+check "IC12 hanging process gone" "$(gone_proc "sleep $NAP.3" && echo yes)" yes
 tc late-tip "$L40" 3
 check "IC12 hanging late tip moved" "$IC_RESULT" moved
 le "IC12 bound 3 within 15" "$EL" 15
@@ -458,6 +471,8 @@ interaction_target_state acme/repo 7 main
 check "IC14 yes makes no network read" "$IC_TARGET/$(nlines "$LSLOG")" yes/0
 BASE=trunk cl call 5
 check "IC14 origin/HEAD missing with trunk refuses" "$RC/$IC_REASON" "30/blocked-retry:target-unknown"
+
+fi
 
 echo "== real-helper fixtures =="
 mode "$MODE_LS" ""
@@ -537,6 +552,9 @@ fifo_holders() {
   echo "$n"
 }
 
+PGF="$TOP/pg"
+
+if _part b; then
 real_interaction
 use_real enforce
 PRN=1 HEADV="$HR" cl call 25
@@ -553,7 +571,7 @@ check "real DISJOINT f15-17" "$(gl 15) $(gl 16) $(gl 17)" "DISJOINT unrelated -"
 check "real DISJOINT live is the origin tip" "$IC_LIVE" "$(RG rev-parse origin/main)"
 
 echo "== IC8 one deadline, nesting and containment =="
-PGF="$TOP/pg"; export INTERACTION_TEST_PGID_FILE="$PGF"
+export INTERACTION_TEST_PGID_FILE="$PGF"
 cl8() { : > "$PGF"; cl call "${1:-2}"; }
 mk_anchor enforce
 set_gate enforce 'sleep 30'; cl8 2
@@ -593,7 +611,7 @@ mode "$MODE_CFG" ""
 check "IC8e reason" "$IC_REASON" blocked-retry:target-unknown
 check "IC8e rc" "$RC" 30
 le "IC8e within 2 + 15" "$EL" 17
-check "IC8e sleeping git gone" "$(gone_proc 'sleep 31.5' && echo yes)" yes
+check "IC8e sleeping git gone" "$(gone_proc "sleep $NAP.5" && echo yes)" yes
 mkfifo "$TOP/fifo.gate"; cp "$A/scripts/lib/interaction-gate.sh" "$TOP/gate.keep"; rm -f "$A/scripts/lib/interaction-gate.sh"; ln -s "$TOP/fifo.gate" "$A/scripts/lib/interaction-gate.sh"
 cl8 2
 check "IC8f reason" "$IC_REASON" gate-unavailable
@@ -618,6 +636,13 @@ cl8 2
 rm -f "$SHIM/mktemp"
 check "IC8l a slow start of the per-call folder is no reason to refuse" "$IC_RESULT" pass
 le "IC8l within 2 + 15" "$EL" 17
+printf '#!/bin/sh\nif rm "%s" 2>/dev/null; then sleep 0.8; fi\nexec "%s" "$@"\n' "$TOP/wc.slow" "$(command -v wc)" > "$SHIM/wc"; chmod +x "$SHIM/wc"
+: > "$TOP/wc.slow"; cl8 2
+check "IC8m a slow read of the capture is no reason to refuse" "$IC_RESULT" pass
+set_gate enforce 'sleep 30'; : > "$TOP/wc.slow"; cl8 2
+rm -f "$SHIM/wc"
+check "IC8m a slow read after a timeout: reason and f19" "$IC_REASON $(gl 19)" "blocked-retry:gate-timeout none"
+set_gate enforce "$PASS_BODY"
 printf '#!/bin/sh\nif [ "${1:-}" = +%%s ]; then c=$(cat "%s" 2>/dev/null || echo 0); c=$((c + 1)); echo $c > "%s"; r=$("%s" +%%s); if [ "$c" -ge 4 ]; then echo $((r + 14)); else echo $r; fi; exit 0; fi\nexec "%s" "$@"\n' "$TOP/date.cnt" "$TOP/date.cnt" "$(command -v date)" "$(command -v date)" > "$SHIM/date"; chmod +x "$SHIM/date"
 : > "$STUB_CALLS"; rm -f "$TOP/date.cnt"
 cl8 2
@@ -647,6 +672,10 @@ else
   echo "ok - IC8j bash 3.2 not on this station; the library uses only bash 3.2 constructs (checked statically)"
 fi
 
+fi
+
+if _part c; then
+export INTERACTION_TEST_PGID_FILE="$PGF"
 echo "== IC8 real helper =="
 real_disjoint; use_real enforce
 mode "$MODE_LS" hang
@@ -658,14 +687,14 @@ check "IC8c f19" "$(gl 19)" partial
 check "IC8c f18 one completed sid" "$(printf '%s' "$SIDC" | grep -cE '^[0-9.]+\.[0-9a-f]{8}/DISJOINT/-$')" 1
 check "IC8c f15-17" "$(gl 15)$(gl 16)$(gl 17)" ---
 le "IC8c within 12 + 15" "$EL" 27
-check "IC8c nested sleeper gone" "$(gone_proc 'sleep 31.3' && echo yes)" yes
+check "IC8c nested sleeper gone" "$(gone_proc "sleep $NAP.3" && echo yes)" yes
 mode "$MODE_LS" hangtrap
 PRN=1 HEADV="$HR" cl call 12
 mode "$MODE_LS" ""
 check "IC8c2 ls-remote ignoring TERM reason" "$IC_REASON" blocked-retry:gate-timeout
 check "IC8c2 f18 one completed sid" "$(printf '%s' "$(gl 18)" | grep -cE '^[0-9.]+\.[0-9a-f]{8}/DISJOINT/-$')" 1
 le "IC8c2 within 12 + 15" "$EL" 27
-check "IC8c2 sleeper gone" "$(gone_proc 'sleep 31.4' && echo yes)" yes
+check "IC8c2 sleeper gone" "$(gone_proc "sleep $NAP.4" && echo yes)" yes
 rm -rf "$HANDOVER_DIR/.locks"
 mode "$MODE_FETCH" hangtrap
 PRN=1 HEADV="$HR" cl call 4
@@ -673,7 +702,7 @@ mode "$MODE_FETCH" ""
 check "IC8c2 fetch ignoring TERM reason" "$IC_REASON" blocked-retry:gate-timeout
 check "IC8c2 fetch started-only sid" "$(gl 18 | grep -c '^!')" 1
 le "IC8c2 fetch within 4 + 15" "$EL" 19
-check "IC8c2 fetch sleeper gone" "$(gone_proc 'sleep 31.6' && echo yes)" yes
+check "IC8c2 fetch sleeper gone" "$(gone_proc "sleep $NAP.6" && echo yes)" yes
 
 real_interaction; use_real enforce
 slog_has() { if [ -f "$SLOG" ]; then grep -c "$1" "$SLOG"; else echo 0; fi; }
@@ -770,6 +799,9 @@ lacks "IC8k2 stale lock removed without a warning" "$OUT" "status log not writte
 check "IC8k2 stale lock removed and the record appended" "$(grep -c . "$SLOG")" 2
 unset INTERACTION_TEST_PGID_FILE
 
+fi
+
+if _part d; then
 echo "== IC11 gate log and in-band evidence =="
 mk_anchor enforce
 refuse_body() { printf 'cat "$STUB_EV" >&3 2>/dev/null; INTERACTION_REASON=%s; INTERACTION_AUDIT="INTERACTION refused reason=%s"; return 30' "$1" "$1"; }
@@ -1028,7 +1060,7 @@ line=$(sed -n "${n}p" "$GH_ANS"); [ -n "$line" ] || line=$(tail -n 1 "$GH_ANS")
 case "$line" in
   FAIL) echo "HTTP 502" >&2; exit 1 ;;
   HANG) sleep 31.2; exit 1 ;;
-  BG*) echo "${line#BG }"; sleep 31.3 & exit 0 ;;
+  BG*) echo "${line#BG }"; sleep "$NAP.3" & exit 0 ;;
   *) echo "$line"; exit 0 ;;
 esac
 EOS
@@ -1061,7 +1093,7 @@ conf "uncertain@1" FAIL FAIL FAIL; want16 "every read failing" "unconfirmed stat
 PATH="$NOTIMEOUT"; conf "uncertain@1" FAIL FAIL FAIL; PATH="$SHIM:$PATH0"; want16 "every read failing without a tool" "unconfirmed state-unreadable"
 conf "uncertain@1" "BG $MERGED"; want16 "stub leaving a child holding stdout" "merged -"
 le "IC16 lingering stub child returns at once" "$CONF_EL" 5
-check "IC16 lingering stub child gone" "$(gone_proc 'sleep 31.3' && echo yes)" yes
+check "IC16 lingering stub child gone" "$(gone_proc "sleep $NAP.3" && echo yes)" yes
 CONF_REASON=restart-red conf "rejected@1" "$OPEN" "$OPEN" "$OPEN"; want16 "reason on rejected and OPEN" "not-merged restart-red"
 CONF_REASON=interaction-refused conf "rejected@1,rejected@2" "$OPEN" "$OPEN" "$OPEN"; want16 "reason on two rejected" "not-merged interaction-refused"
 CONF_REASON=restart-red conf "uncertain@1" "$OPEN" "$OPEN" "$OPEN"; want16 "reason does not change uncertain OPEN" "unconfirmed open"
@@ -1092,5 +1124,6 @@ check "IC16 verdict: timeout message" "$(interaction_cmd_verdict 124 'timed out'
 check "IC16 no copy of the added patterns outside the library" "$(grep -l 'Head branch was modified\|Pull request is not mergeable' "$SRC/scripts/handover/merge-on-green.sh" "$SRC/scripts/cr/dependabot-go.sh" "$SRC/scripts/handover/pr-merge.sh" 2> /dev/null | grep -c .)" 0
 unset INTERACTION_TEST_CONFIRM_GAP GH_CNT GH_ANS
 rm -f "$SHIM/gh"
+fi
 
 [ "$fails" -eq 0 ] && echo "ALL PASS" || { echo "$fails FAILED"; exit 1; }

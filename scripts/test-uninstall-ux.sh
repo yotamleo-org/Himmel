@@ -37,7 +37,7 @@ mkdir -p "$HBIN"
 # shellcheck source=lib/hermetic-path.sh
 # shellcheck disable=SC1091
 . "$SCRIPTS/lib/hermetic-path.sh"
-for _t in bash env sed grep awk tr sort head tail cut wc cat ls rm cp mv ln mkdir chmod \
+for _t in bash env sed grep awk tr sort head tail cut wc cat ls rm rmdir cp mv ln mkdir chmod \
           basename dirname readlink mktemp stat uname date id find xargs jq node git cksum diff; do
     link_hermetic_tool "$_t" "$HBIN"
 done
@@ -549,15 +549,19 @@ else fail "DOC2 install.md does not qualify --purge-state with the running-super
 m1_want himmel-conf state file - 8 none
 m1_want himmel-conf-local state file - 8 none
 m1_want himmel-config-json state file - 8 none
+m1_want settings-history state file - 8 none
 c_plant() {
     printf 'HIMMEL_INITIATIVE=opt-in\n' > "$FX_HOME/.himmel/himmel.conf"
     printf 'HIMMEL_INITIATIVE=off\n' > "$FX_HOME/.himmel/himmel.conf.local"
     printf '{"graphify":{"salus_ollama_cloud_ok":false}}\n' > "$FX_HOME/.himmel/config.json"
-    for c_f in himmel.conf himmel.conf.local config.json; do
+    mkdir -p "$FX_HOME/.himmel/state"
+    printf '{"id":"0123456789ab"}\n' > "$FX_HOME/.himmel/state/settings-history.jsonl"
+    cp "$FX_HOME/.himmel/state/settings-history.jsonl" "$FX_HOME/.himmel/state/settings-history.jsonl.1"
+    for c_f in himmel.conf himmel.conf.local config.json state/settings-history.jsonl state/settings-history.jsonl.1; do
         [ -f "$FX_HOME/.himmel/$c_f" ] && [ ! -L "$FX_HOME/.himmel/$c_f" ] || fail "C setup: $c_f was not planted as a regular file"
     done
 }
-c_files() { printf '%s\n' "$FX_HOME/.himmel/himmel.conf" "$FX_HOME/.himmel/himmel.conf.local" "$FX_HOME/.himmel/config.json"; }
+c_files() { printf '%s\n' "$FX_HOME/.himmel/himmel.conf" "$FX_HOME/.himmel/himmel.conf.local" "$FX_HOME/.himmel/config.json" "$FX_HOME/.himmel/state/settings-history.jsonl" "$FX_HOME/.himmel/state/settings-history.jsonl.1"; }
 c_sum() { c_files | while IFS= read -r c_f; do if [ -f "$c_f" ]; then cksum < "$c_f"; else echo "missing $c_f"; fi; done; }
 
 fixture c1
@@ -577,7 +581,7 @@ c_plant
 c2_before=$(c_sum)
 run_uninstall --yes --skip-plugins
 assert_rc "C2 default uninstall with the config files planted" 0 "$rc"
-if [ "$(c_sum)" = "$c2_before" ]; then pass "C2 the three config files are byte-identical after a default uninstall"
+if [ "$(c_sum)" = "$c2_before" ]; then pass "C2 the config files and the history of settings are byte-identical after a default uninstall"
 else fail "C2 a default uninstall changed or removed a config file"; fi
 assert_has "C2 NOT touched report names himmel.conf" "$FX_HOME/.himmel/himmel.conf — " "$out"
 
@@ -588,6 +592,11 @@ assert_rc "C3 --purge-state uninstall with the config files planted" 0 "$rc"
 for c_f in himmel.conf himmel.conf.local config.json; do
     assert_absent "C3 --purge-state removes $c_f" "$FX_HOME/.himmel/$c_f"
     assert_has "C3 read-back reports $c_f absent" "verified: absent $FX_HOME/.himmel/$c_f" "$out"
+done
+for c_f in settings-history.jsonl settings-history.jsonl.1; do
+    assert_absent "C3 --purge-state removes $c_f" "$FX_HOME/.himmel/state/$c_f"
+    if grep -qxF "  verified: absent $FX_HOME/.himmel/state/$c_f" <<< "$out"; then pass "C3 read-back reports $c_f absent"
+    else fail "C3 read-back reports $c_f absent"; fi
 done
 
 fixture c4
@@ -614,6 +623,28 @@ run_uninstall --yes --skip-tasks --skip-plugins --purge-state
 assert_rc "C5 --purge-state with a dangling himmel.conf link" 0 "$rc"
 assert_absent "C5 the dangling link is removed" "$FX_HOME/.himmel/himmel.conf"
 assert_not_has "C5 no error for the dangling link" "ERROR" "$out"
+
+m1_want project-conf state file - 8 none
+fixture c6
+mkdir -p "$FX_PROJ/.himmel"
+printf 'TRACKER=github\nTICKET_ID_REQUIRED=1\n' > "$FX_PROJ/.himmel/project.conf"
+run_uninstall --yes --skip-tasks --skip-plugins
+assert_exists "C6 a default uninstall keeps the project's ticket choice" "$FX_PROJ/.himmel/project.conf"
+fixture c6b
+mkdir -p "$FX_PROJ/.himmel"
+printf 'TRACKER=local\nTICKET_ID_REQUIRED=1\n' > "$FX_PROJ/.himmel/project.conf"
+git -C "$FX_PROJ" config himmel.trackerPrefix GAME
+run_uninstall --yes --skip-tasks --skip-plugins --purge-state
+assert_rc "C6 --purge-state with a ticket choice in the project" 0 "$rc"
+assert_absent "C6 --purge-state removes the file that held only the ticket choice" "$FX_PROJ/.himmel"
+if git -C "$FX_PROJ" config --get himmel.trackerPrefix >/dev/null; then fail "C6 himmel.trackerPrefix is still there"
+else pass "C6 --purge-state removes the short name of the tickets"; fi
+fixture c7
+mkdir -p "$FX_PROJ/.himmel"
+printf 'CR_PROFILE=own\nTRACKER=github\n' > "$FX_PROJ/.himmel/project.conf"
+run_uninstall --yes --skip-tasks --skip-plugins --purge-state
+if [ "$(cat "$FX_PROJ/.himmel/project.conf")" = 'CR_PROFILE=own' ]; then pass "C7 --purge-state takes only the ticket choice out"
+else fail "C7 project.conf after --purge-state: $(cat "$FX_PROJ/.himmel/project.conf" 2>&1)"; fi
 
 if grep -Eq 'himmelctl.*uninstall.*--dry-run|uninstall --dry-run' "$ROOT/docs/setup/install.md"; then pass "DOC install.md documents uninstall --dry-run"
 else fail "DOC install.md does not document uninstall --dry-run"; fi

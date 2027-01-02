@@ -235,7 +235,17 @@ EOF
     fi
 fi
 
-if ! runs_json=$("$GH_RD" api "repos/$NWO/commits/$SHA/check-runs?per_page=100" --paginate 2>/dev/null); then  # swallow-ok: the failed read is refused below (exit 4)
+if ! last=$(git -c versionsort.suffix=- tag --list 'v*' --sort=-version:refname); then
+    echo "cut-tag: refusing - cannot read the tags to find the last release" >&2
+    exit 1
+fi
+last="${last%%$'\n'*}"
+if [ -n "$last" ] && ! owed=$(bash "$HERE/../release/plugin-versions.sh" check "$last" "$SHA" 2>&1); then
+    echo "cut-tag: refusing - ${owed//$'\n'/; } - land the result of: bash scripts/release/plugin-versions.sh raise $last" >&2
+    exit 8
+fi
+
+if ! runs_json=$("$GH_RD" api "repos/$NWO/commits/$SHA/check-runs?per_page=100" --paginate 2>/dev/null); then
     echo "cut-tag: refusing - gh api check-runs failed at $SHA" >&2
     exit 4
 fi
@@ -259,7 +269,7 @@ if [ -n "$bad" ]; then
     exit 4
 fi
 
-if ! status_json=$("$GH_RD" api "repos/$NWO/commits/$SHA/status" 2>/dev/null); then  # swallow-ok: the failed read is refused below (exit 4)
+if ! status_json=$("$GH_RD" api "repos/$NWO/commits/$SHA/status" 2>/dev/null); then
     echo "cut-tag: refusing - gh api combined status failed at $SHA" >&2
     exit 4
 fi
@@ -277,7 +287,7 @@ case "$combined" in
         exit 4 ;;
 esac
 
-if ! ci_runs_json=$("$GH_RD" api "repos/$NWO/actions/runs?head_sha=$SHA&per_page=100" 2>/dev/null); then  # swallow-ok: the failed read is refused below (exit 4)
+if ! ci_runs_json=$("$GH_RD" api "repos/$NWO/actions/runs?head_sha=$SHA&per_page=100" 2>/dev/null); then
     echo "cut-tag: refusing - gh api actions/runs failed at $SHA" >&2
     exit 4
 fi

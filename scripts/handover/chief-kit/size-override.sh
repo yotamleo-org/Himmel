@@ -70,8 +70,8 @@ while [ "$#" -gt 0 ]; do
 done
 
 if [ "$VERB" != pending ]; then
-    printf '%s' "$KEY" | grep -qE '^[A-Z][A-Z0-9]*-[0-9]+$' || { echo "size-override: <KEY> must be a Jira key like PROJ-1 (got '$KEY')" >&2; exit 2; }
-    printf '%s' "$LABEL" | grep -qE '^[A-Za-z0-9._-]+$' || { echo "size-override: <label> must be a worker label like N921 (got '$LABEL')" >&2; exit 2; }
+    grep -qE '^[A-Z][A-Z0-9]*-[0-9]+$' < <(printf '%s' "$KEY") || { echo "size-override: <KEY> must be a Jira key like PROJ-1 (got '$KEY')" >&2; exit 2; }
+    grep -qE '^[A-Za-z0-9._-]+$' < <(printf '%s' "$LABEL") || { echo "size-override: <label> must be a worker label like N921 (got '$LABEL')" >&2; exit 2; }
     case "$FILES" in ''|*[!0123456789]*) echo "size-override: --files needs a whole number" >&2; exit 2 ;; esac
     case "$LINES" in ''|*[!0123456789]*) echo "size-override: --lines needs a whole number" >&2; exit 2 ;; esac
     if [ "$VERB" = note ]; then
@@ -88,7 +88,7 @@ fi
 [ "$VERB" != pending ] || case "$SINCE" in ''|*[!0123456789]*) usage; exit 2 ;; esac
 
 if [ -z "$ROOT" ]; then
-    ROOT=$(go_resolve_root "$ANCHOR" 2>/dev/null) || { echo "size-override: cannot resolve the handover root; pass --root" >&2; exit 2; }  # swallow-ok: the failure is reported and exits 2 on this line
+    ROOT=$(go_resolve_root "$ANCHOR" 2>/dev/null) || { echo "size-override: cannot resolve the handover root; pass --root" >&2; exit 2; }
 fi
 LEDGER="$ROOT/.locks/size-escalate.tsv"
 

@@ -36,7 +36,7 @@ cat >"$w/codex" <<'SH'
 case "$1 ${2:-} ${3:-}" in
     "--version  ") echo "codex-cli 0.180.0" ;;
     "plugin marketplace list") echo "himmel /stub" ;;
-    "plugin list ") echo "handover@himmel installed, enabled" ;;
+    "plugin list "*) echo "handover@himmel installed, enabled" ;;
     "plugin add handover@himmel") cp -R "$STUB_SRC/." "$STUB_COPY/" ;;
     "mcp get qmd") exit 1 ;;
     "mcp add qmd") printf '[mcp_servers.qmd]\nurl = "%s"\n' "$5" >>"$CODEX_HOME/config.toml" ;;

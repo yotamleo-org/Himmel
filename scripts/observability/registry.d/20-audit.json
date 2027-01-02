@@ -386,7 +386,6 @@
         "scripts/cr/cr-round-metrics.sh",
         "scripts/cr/cr-thread-recorder.sh",
         "scripts/cr/critic-first-pass.sh",
-        "scripts/cr/critic-pair.cjs",
         "scripts/cr/critic-panel.sh",
         "scripts/cr/dependabot-go.sh",
         "scripts/cr/export-cr-training-data.py",
@@ -410,6 +409,7 @@
         "scripts/handover/chief-kit/ready-check.sh",
         "scripts/handover/cr-scores.sh",
         "scripts/handover/cr-tune.sh",
+        "scripts/handover/critic-pair.cjs",
         "scripts/handover/known-findings.sh",
         "scripts/handover/merge-on-green.sh",
         "scripts/handover/set-impl-family.sh",
@@ -520,6 +520,30 @@
         "kind"
       ],
       "grandfathered": false
+    },
+    {
+      "id": "settings-history",
+      "class": "audit",
+      "bound": "max_bytes:524288",
+      "default_path": "~/.himmel/state/settings-history.jsonl",
+      "override_env": "",
+      "writer": "scripts/himmelctl/lib/settings-history.js",
+      "readers": [
+        "scripts/himmelctl/lib/settings-history.js"
+      ],
+      "format": "jsonl",
+      "rotation": "at 256 KB the file becomes settings-history.jsonl.1, which it replaces",
+      "retention": "the newest 256 to 512 KB",
+      "schema_version": 1,
+      "envelope": [
+        "v",
+        "ts",
+        "host",
+        "source",
+        "kind"
+      ],
+      "grandfathered": false,
+      "_note": "One line per saved setting with the old and the new value; a key or password only as saved, replaced or removed. himmelctl config history prints it. It never leaves the computer."
     }
   ]
 }
