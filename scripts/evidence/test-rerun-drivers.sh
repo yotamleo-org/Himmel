@@ -129,6 +129,18 @@ out=$(bash "$RUN" --dir "$scratch/gc" 2>&1)
 case "$out" in *"holds=1 "*) ok "a driver may run git config --global" ;; *) bad "git config --global: $out" ;; esac
 check "host git config is untouched" "$(git config --global --list 2>/dev/null | cksum)" "$gc_before"
 
+mkdir -p "$scratch/plain"
+# shellcheck disable=SC2016  # the driver bodies must stay literal
+printf '#!/usr/bin/env bash\n# evidence: synthetic\n[[ $PWD == "${EVIDENCE_REPO:-}" && ! -e .git ]] || exit 2\ngit init -q && [ -f scripts/evidence/rerun-drivers.sh ] && echo "EVIDENCE-CLAIM holds"\n' > "$scratch/plain/01-no-git.sh"
+# shellcheck disable=SC2016
+printf '#!/usr/bin/env bash\n# evidence: synthetic\ngit rev-parse -q --verify HEAD && echo "EVIDENCE-CLAIM holds"\n' > "$scratch/plain/02-git.sh"
+out=$(bash "$RUN" --dir "$scratch/plain" --report-only 2>&1)
+check "a driver that wants a tree without .git gets one" "$(row 01-no-git)" holds
+check "the next driver has the repository again" "$(row 02-git)" holds
+
+out=$(bash "$RUN" --driver "$scratch/d/02-broken.sh" --report-only 2>&1)
+case "$out" in *"02-broken.sh, the end of its output:"*"EVIDENCE-CLAIM fails: nope"*) ok "the output of a broken driver is shown" ;; *) bad "no output of a broken driver: $out" ;; esac
+
 bash "$RUN" --bogus > /dev/null 2>&1; check "unknown flag exits 2" "$?" 2
 bash "$RUN" --limit abc > /dev/null 2>&1; check "bad --limit exits 2" "$?" 2
 bash "$RUN" --timeout 0 > /dev/null 2>&1; check "bad --timeout exits 2" "$?" 2

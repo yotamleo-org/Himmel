@@ -14,11 +14,13 @@ function cell(name, number, ...lines) {
   return box;
 }
 
+const time = (s) => (s < 60 ? `${s} s` : `${Math.round(s / 60)} min`);
+
 function failed(c) {
-  const share = Math.round((100 * c.failed) / c.pushes), bar = make("span", "w21-gbar"), fill = make("i");
+  const share = Math.round((100 * c.failed) / c.runs), bar = make("span", "w21-gbar"), fill = make("i");
   fill.style.setProperty("width", `${share}%`);
   bar.append(fill);
-  return cell("Failed", `${share} of 100`, bar, `${c.failed} of the last ${c.pushes} pushes`);
+  return cell("Failed", `${share} of 100`, bar, c.text);
 }
 
 function waiting(gate, read) {
@@ -29,19 +31,24 @@ function waiting(gate, read) {
   return cell("Waiting now", String(count), gate.id === "checks" && red ? `${text}, ${red} more ${red === 1 ? "is" : "are"} red` : text);
 }
 
-/** checks: how the checks of the newest pushes went, or null. read: how many stand in a box of the chart. open: shows that box. */
-export function gates(checks, read, open) {
+/** checks: how the checks of the newest pushes went, or null. runs: what the other gates said in seven days, by their id. read: how many stand in a box of the chart. open: shows that box. */
+export function gates(checks, runs, read, open) {
+  const numbers = (id) => {
+    if (id === "checks") return checks && { runs: checks.pushes, failed: checks.failed, middle: checks.minutes * 60, within: checks.within * 60, text: `${checks.failed} of the last ${checks.pushes} pushes` };
+    const c = runs?.[id];
+    return c && { ...c, text: `${c.failed} of ${c.runs} ${c.runs === 1 ? "run" : "runs"} in 7 days` };
+  };
   const cols = make("div", "w21-gcols"), list = make("ol", "w21-gates");
   cols.setAttribute("aria-hidden", "true");
   cols.append(...["", "Gate", "Who", "How long", "Failed", "Waiting now"].map((t) => make("span", "", t)));
   for (const gate of GATES) {
     const row = tint(make("li"), STEPS.find((s) => s.id === gate.rows[0].split(".")[0]).c), post = make("i", "w21-gpost"), what = make("div", "w21-gwhat");
-    const known = gate.id === "checks" ? checks : null;
+    const known = numbers(gate.id);
     row.dataset.gate = gate.id;
     post.setAttribute("aria-hidden", "true");
     what.append(btn("", gate.t, () => open(gate.state)), make("p", "", gate.d));
     row.append(post, what, cell("Who", "", gate.who),
-      known ? cell("How long", `${known.minutes} min`, `nine of ten within ${known.within}`) : cell("How long", "", UNKNOWN),
+      known ? cell("How long", time(known.middle), `nine of ten within ${time(known.within)}`) : cell("How long", "", UNKNOWN),
       known ? failed(known) : cell("Failed", "", UNKNOWN),
       waiting(gate, read));
     list.append(row);

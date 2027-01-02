@@ -542,7 +542,7 @@ function fill(root, model, ui, go) {
   const choose = (id) => go({ wn: ui.wn === id ? "" : id, ws: "", wa: "" });
 
   const kids = [
-    ...gates(model.prChecks, (id) => ({ count: data.items[id].count, why: unreadReason(STATE_BY_ID[id], model), red: data.items["red-check"].count }), (id) => {
+    ...gates(model.prChecks, model.gateRuns, (id) => ({ count: data.items[id].count, why: unreadReason(STATE_BY_ID[id], model), red: data.items["red-check"].count }), (id) => {
       lastPop = "";
       go({ wn: id, ws: "", wa: "" });
     }),
