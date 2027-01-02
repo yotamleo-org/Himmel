@@ -252,7 +252,7 @@ add() {
     [ "$now" = "$head" ] || die "$not its version is $now"
     g diff --stat "origin/main...$head" | tail -n 14
     tree="$(g merge-tree --write-tree origin/main "$head")" || die "$not it clashes with main"
-    ours="$(worse_sums origin/main)" && theirs="$(worse_sums "$tree")" || die "$not $PORTED cannot be read"
+    { ours="$(worse_sums origin/main)" && theirs="$(worse_sums "$tree")"; } || die "$not $PORTED cannot be read"
     worse="$(grep -vxF "$ours" <<< "$theirs")"
     [ -z "$worse" ] || die "$not the sums of the Go program's checks are worse than main's: ${worse//$'\n'/ }"
     if [ -z "${5:-}" ]; then

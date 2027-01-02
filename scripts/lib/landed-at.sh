@@ -2,7 +2,6 @@
 # landed-at.sh <repository folder> <commit on main> <limit> - prints when the commit reached main, for a caller that asks whether that was after the limit (both in seconds since 1970).
 # GitHub's merge queue builds the commit before its tests, so its own time is too early by one run. That time is the answer where it lies past the limit or a whole day before it;
 # between the two the pull request named in the title is asked. Without an answer from GitHub the commit's own time is printed.
-# standalone-cli: internal — started by tick.sh, owe.sh, next-dispatchable.sh, proof-validate.py and the doctor
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
