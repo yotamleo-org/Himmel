@@ -172,14 +172,19 @@ assigned = {}
 def variables(path):
     """The paths in the repository that each variable of a script holds, and the variables built from them in a way not followed.
 
-    Two rounds: a loaded file may use what the script set, and the script what the file set."""
+    Two rounds: a loaded file may use what the script set, and the script what the file set. A name that the script
+    sets itself is not lost because a loaded file uses the same name for something else."""
     known, lost = defaultdict(set), set()
+    if path not in assigned:
+        assigned[path] = list(assignments(path))
+    own = {name for name, *_ in assigned[path]}
     for part in 2 * (sorted(closure([path], loads, beside) - {path}) + [path]):
         if part not in assigned:
             assigned[part] = list(assignments(part)) if part in text else []
         for name, source, below, rest in assigned[part]:
+            others = part != path and name in own
             if rest is not None and source in lost and not known.get(source):
-                lost.add(name)
+                lost |= set() if others else {name}
             elif rest is not None:
                 for start in list(known.get(source, ())) if source else [""]:
                     found = joined(start if below is None else posixpath.dirname(joined(start, below)), rest)
@@ -188,7 +193,7 @@ def variables(path):
             elif SCRATCH.search(source):
                 continue
             elif "$0" in source or "BASH_SOURCE" in source or any(known.get(v) or v in lost for v in VARIABLE.findall(source)):
-                lost.add(name)
+                lost |= set() if others else {name}
     return known, {name for name in lost if not known.get(name)}
 
 
