@@ -3114,6 +3114,52 @@ paid20_rows() {
     check "c2: a small machine counts half" rc_is 0
 }
 
+cut_rows() {
+    local said='echo one; echo two; echo warn >&2; echo x >>"$0"; exit 7' starts
+    echo "== a run whose connection breaks is read again =="
+    starts() { wc -l <"$CASE/started" | tr -d ' '; }
+    new_case cut-twice
+    echo lines >"$F/json"
+    echo 2 >"$F/cuts"
+    run -- bash -c "$said" "$CASE/started"
+    check "cut twice: the run's own code" rc_is 7
+    check "cut twice: the whole output once" test "$(cat "$CASE/out")" = $'one\ntwo'
+    check "cut twice: its error output" said warn
+    check "cut twice: started once" test "$(starts)" = 1
+    check "cut twice: one machine" calls_are new 1
+    check "cut twice: the machine is free again" state_is '[.sandboxes[].busy] | tostring' '[null]'
+
+    new_case ends-141
+    echo lines >"$F/json"
+    run -- bash -c 'echo one; exit 141'
+    check "a command that ends with 141: its code" rc_is 141
+    check "a command that ends with 141: nothing is read again" not_said "connection"
+
+    new_case cut-payload
+    mkdir "$CASE/payload" && echo one >"$CASE/payload/one.txt"
+    echo lines >"$F/json"
+    echo 1 >"$F/cuts"
+    payload -- sh -c 'cat one.txt'
+    check "a cut upload run: exit 0" rc_is 0
+    check "a cut upload run: every line can be read, the output stands there once" test "$(jq -rj 'select(.type == "stdout") | .data' "$CASE/out")" = one
+
+    new_case cut-lost
+    echo lines >"$F/json"
+    echo 1 >"$F/cuts"
+    : >"$F/lost"
+    run -- bash -c "$said" "$CASE/started"
+    check "a run that is gone: no result" rc_is 125
+    check "a run that is gone: it is said" said "gave no result"
+    check "a run that is gone: not started again" test "$(starts)" = 1
+    check "a run that is gone: its machine is deleted" gone bx_fake1
+
+    new_case cut-for-good
+    echo lines >"$F/json"
+    echo 1000000 >"$F/cuts"
+    run --timeout 1 -- bash -c "$said" "$CASE/started"
+    check "never read again in its time: no result" rc_is 125
+    check "never read again in its time: its machine is deleted" gone bx_fake1
+}
 green_rows() {
     local execs=0
     echo "== a green run answers for the same files =="
@@ -4555,6 +4601,7 @@ FAKE
 if [ -z "$groups" ]; then
     paid20_rows
     warm_rows
+    cut_rows
     green_rows
 elif [ "$groups" = compat ]; then
     second_service

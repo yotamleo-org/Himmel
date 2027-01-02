@@ -1049,10 +1049,41 @@ send_payload() {
         { log "the push to $1 did not complete: $(cli_reason "$SCRATCH/push.err")"; return 1; }
 }
 prepare() { if [ -n "$PAYLOAD" ]; then send_payload "$1"; else sync_tree "$1" "$WT" "$LEASE_WT"; fi; }
+run_end() {
+    tail -n 1 "$1" | jq -Rr 'fromjson? | objects | select(.type == "exit" or (has("type") | not) and has("exitCode"))
+        | [.status // "exited", .exitCode // ""] | map(tostring) | join(" ")'
+}
+run_says() { jq -rj --arg k "$2" 'if .type == $k then .data elif has($k) then .[$k] else empty end' "$1" 2>/dev/null; }
 remote() {
-    local id="$1"
+    local id="$1" frames="$SCRATCH/frames.$BASHPID" pid="" end="" rc left until
     shift
-    CLI_LONG_SECS=$((TIMEOUT + 60)) boat_cli exec "$id" --cwd "$DEST" --timeout "$TIMEOUT" -- "$@" </dev/null
+    now
+    until=$((NOW + TIMEOUT + 60))
+    CLI_LONG_SECS=$((TIMEOUT + 60)) boat_cli exec "$id" --json --cwd "$DEST" --timeout "$TIMEOUT" -- "$@" </dev/null >"$frames"
+    rc=$?
+    pid="$(head -n 1 "$frames" | jq -Rr 'fromjson? | objects | select(.type == "attached") | .processId | numbers')"
+    while end="$(run_end "$frames")" && [ -z "$end" ] && [ -n "$pid" ]; do
+        now
+        left=$((until - NOW))
+        [ "$left" -gt 0 ] || break
+        log "the connection to $id broke (exit $rc); reading the same run again"
+        pause 2
+        CLI_LONG_SECS="$left" boat_cli exec "$id" --json --attach "$pid" </dev/null >"$frames.again"
+        rc=$?
+        [ "$(head -c 1 "$frames.again")" != "{" ] || mv "$frames.again" "$frames"
+    done
+    case "$end" in
+        '' | lost*)
+            log "the run on $id gave no result (exit $rc); the machine is not used again"
+            : >"$SCRATCH/dead.$id"
+            [ "$rc" = 124 ] || rc=125 ;;
+        *) [[ ! "${end##* }" =~ ^[0-9]+$ ]] || rc="${end##* }" ;;
+    esac
+    if [ -n "$PAYLOAD" ]; then cat "$frames"; else
+        run_says "$frames" stdout
+        run_says "$frames" stderr >&2
+    fi
+    return "$rc"
 }
 
 reap_pass() {
