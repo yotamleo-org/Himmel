@@ -5631,11 +5631,8 @@ async function cmdConfigList(prefix, args) {
     ...featureNames().map((name) => ({ path: `${REGISTRY_PREFIXES.feature}.${name}`, kind: 'feature', name })),
   ].filter((entry) => match(entry.path));
   if (registered.length > 0) {
-    const policy = await policyModule();
-    for (const entry of registered) {
-      const got = policy.explain(entry.kind, entry.name);
-      add(entry.path, got.value, got.layer, entry.extra);
-    }
+    const found = (await policyModule()).explainAll(registered);
+    registered.forEach((entry, i) => add(entry.path, found[i].value, found[i].layer, entry.extra));
   }
   const hardGuards = !want || match(REGISTRY_PREFIXES.guard) || want === REGISTRY_PREFIXES.guard
     ? registry.guards.length - workflow.length : 0;

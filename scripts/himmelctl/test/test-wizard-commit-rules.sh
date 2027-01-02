@@ -19,6 +19,7 @@ export HIMMELCTL_BASH=bash
 . "$repo_root/scripts/lib/hermetic-path.sh"
 
 work=$(mktemp -d "${TMPDIR:-/tmp}/wizard-commit-rules.XXXXXX") || fail "mktemp -d failed"
+work=$(cd "$work" && pwd -P) || fail "the work folder is gone"
 trap 'rm -rf "$work"' EXIT
 cwd="$work/cwd"; mkdir -p "$cwd"; cd "$cwd" || exit 1
 HIMMELCTL_BIN_DIR="$work/isolated-bin"
