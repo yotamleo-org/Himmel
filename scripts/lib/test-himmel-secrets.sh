@@ -878,7 +878,7 @@ assert_eq "E10 macOS put removes it" "1|0" "$(ke_said "$got" TEST_HS_OLD)|$(grep
 
 kreset
 BRF="$DHOME/.claude/channels/telegram/.env"
-mkdir -p "${BRF%/*}"
+mkdir -p "${BRF%/*}" "$TMP/br-bin"
 br_file() { printf '# TELEGRAM_BOT_TOKEN=0:note\nTELEGRAM_BOT_TOKEN=\nTELEGRAM_BOT_TOKEN=1:file\nTELEGRAM_MONITOR_BOT_TOKEN="2:file"\nTELEGRAM_MONITOR_CHAT_ID=-7\n' >"$BRF"; }
 br() { (cd "$REPO" && export HOME="$DHOME" HIMMEL_CONFIG_DIR="$TMP/br-conf" && unset TELEGRAM_ENV && "$@" 2>&1; echo "rc=$?") | tr '\n' '|'; }
 br_item() { awk -F'\t' -v k="service=himmel key=$1 scope=user" '$1 == k { print $2 }' "$KSTUB_STORE"; }
@@ -894,6 +894,9 @@ assert_eq "BR3 the keyring wins over the file" "TELEGRAM_BOT_TOKEN=1:kept|rc=0|"
 for k in TELEGRAM_BRIDGE_BOT_TOKEN TELEGRAM_MONITOR_BOT_TOKEN; do
     assert_eq "BR3 exec hands $k to no command" "0|rc=2" "$(br "$HS" exec --keys "$k" -- env | tr '|' '\n' | awk '/^TELEGRAM_/ { n++ } /^rc=/ { r = $0 } END { print n + 0 "|" r }')"
 done
+mkdir -p "$TMP/br-cred"; printf 7:service >"$TMP/br-cred/TELEGRAM_MONITOR_BOT_TOKEN"
+assert_eq "BR3 another service's credential is never the bridge's" "TELEGRAM_MONITOR_BOT_TOKEN=2:file|rc=0|" "$(br env CREDENTIALS_DIRECTORY="$TMP/br-cred" "$HS" get --bridge TELEGRAM_MONITOR_BOT_TOKEN)"
+assert_eq "BR3 a traced run shows no value" "0" "$(br sh -c "printf 1:kept | bash -x '$HS' put --bridge --stdin TELEGRAM_BOT_TOKEN" | grep -c '1:kept')"
 printf 'TELEGRAM_BOT_TOKEN=3:named\n' >"$TMP/br-named"
 assert_eq "BR4 a file named by TELEGRAM_ENV wins over the keyring" "TELEGRAM_BOT_TOKEN=3:named|rc=0|" "$(br env TELEGRAM_ENV="$TMP/br-named" "$HS" get --bridge TELEGRAM_BOT_TOKEN)"
 assert_eq "BR5 locked and no file: the caller can tell it from no key" "rc=4|" \
@@ -915,6 +918,21 @@ br_tty() { printf '%s\n' "$1" | br python3 -c 'import os, pty, sys
 sys.exit(os.waitstatus_to_exitcode(pty.spawn(sys.argv[1:])))' "$HS" import-env --bridge >/dev/null; }
 br_tty n
 assert_eq "BR9 a no leaves the file as it is" "5" "$(grep -c . "$BRF")"
+cat >"$TMP/br-bin/grep" <<'STUB'
+#!/bin/sh
+if [ "$*" = "-E $BR_LINES $BRF" ] && [ -e "$BRF.once" ]; then
+    rm "$BRF.once"
+    /usr/bin/grep "$@"
+    echo TELEGRAM_BOT_TOKEN=4:new >>"$BRF"
+    exit 0
+fi
+exec /usr/bin/grep "$@"
+STUB
+chmod +x "$TMP/br-bin/grep"
+: >"$BRF.once"
+PATH="$TMP/br-bin:$PATH" BRF="$BRF" BR_LINES="$(sed -n "s/^_hs_bridge_lines='\(.*\)'$/\1/p" "$HS")" br_tty y
+assert_eq "BR9 a key written meanwhile stays in the file" "6|1" "$(grep -c . "$BRF")|$(grep -c '4:new' "$BRF")"
+br_file
 br_tty y
 assert_eq "BR9 a yes takes only the two lines out" "# TELEGRAM_BOT_TOKEN=0:note|TELEGRAM_MONITOR_CHAT_ID=-7|" "$(tr '\n' '|' <"$BRF")"
 
