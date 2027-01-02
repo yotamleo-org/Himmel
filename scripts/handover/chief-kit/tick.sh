@@ -720,7 +720,7 @@ drift=<n|?> counts the actionable rows of the open nightly drift issue (label fo
 held rows whose 72 h buffer has cleared (drift-brief.py count; TICK_DRIFT_GH is the gh seam; DRIFT_NOW the clock seam). ? = the
 read or the count failed and never wakes; absent when the repo has no scripts/upstreams/pin-holds.json. In compact output a
 positive count also prints one `WAKE drift-actionable <n>` line after the TICK line per UTC day (claim file
-tick-drift-wake-<date> in TICK_STATE_DIR); `drift-brief.py brief` writes the worker brief for those rows.
+tick-drift-wake-<date> in TICK_STATE_DIR).
 arrivals=<today>/<mean>[!|?] counts the tickets ruled into the active version today (release events.jsonl, kind ruled, from null) against that
 version's own earlier days, at most TICK_ARRIVALS_DAYS (default 7) back. ! = a jump: today at least 3x the mean and above every earlier day, a bar
 relative to the version, never a ticket count. <n>/? = under 3 earlier days or none with an arrival (no baseline, no wake). Absent without a release

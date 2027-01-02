@@ -64,7 +64,7 @@ ticket="$(git_clean -C "$cwd" symbolic-ref --short -q HEAD 2>/dev/null | grep -o
 
 lib="$(cd "$here/../lib" 2>/dev/null && pwd)" || exit 0  # swallow-ok: fail-open hook, no decision on error
 why=""
-if { [ -r "$lib/redact.sh" ] && . "$lib/redact.sh"; } 2>/dev/null; then
+if { [ -r "$here/../lib/redact.sh" ] && . "$here/../lib/redact.sh"; } 2>/dev/null; then
     why="$(redact "$(printf '%s' "$input" | jq -r '.tool_input.description // "" | tostring | split("\n")[0] // ""')")" && why="$(redact_high "$why")" || why=""
 fi
 ask_why=""
