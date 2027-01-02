@@ -81,14 +81,13 @@ row="$(prov_row "$p4led/provenance.jsonl" /scripts/hooks/block-edit-on-main.sh)"
 [ "$(jq -r '[.op,.pre.state,.class]|join(",")' <<< "$row")" = "create,absent,code" ] \
   || fail "S4: a copy into a clean target must be a create row: $row"
 listed() { awk -v list="$1" '$0 == list "=(" { f = 1; next } f && /^\)/ { exit } f { n++ } END { print n + 0 }' "$adopt"; }
-skills=("$repo_root"/templates/project-skills/*/SKILL.md)
-p4rows=$(($(listed PORTABLE_FILES) + 2 * ${#skills[@]} + 2))
+p4rows=$(($(listed PORTABLE_FILES) + 2 * $(find "$repo_root/templates/project-skills" -name "*.md" | wc -l) + 2))
 if command -v codex >/dev/null 2>&1; then
   p4rows=$((p4rows - 1))
   if command -v node >/dev/null 2>&1; then p4rows=$((p4rows + $(listed CODEX_FILES))); fi
 fi
 [ "$(jq -sr '[.[]|select(.kind=="file" and .manifest_row=="adopter-scripts")]|length' "$p4led/provenance.jsonl")" = "$p4rows" ] \
-  || fail "S4: expected $p4rows file rows (the list in adopt.sh, each skill in two places, the trust policy seed, and the Codex files with codex and node on PATH or the Claude-only overlay seed without codex)"
+  || fail "S4: expected $p4rows file rows (the list in adopt.sh, each skill file in two places, the trust policy seed, and the Codex files with codex and node on PATH or the Claude-only overlay seed without codex)"
 echo "ok: S4 copy_portable records create + replace rows; the user's bytes and mode are backed up"
 [ "$(jq -sr '[([.[]|select(.manifest_row=="adopter-scripts")|.iid]|unique|length),(map(select(.op=="install-begin")|.iid)==map(select(.op=="install-end" and .status=="ok")|.iid))]|join(",")' "$p4led/provenance.jsonl")" = "2,true" ] \
   || fail "S4: the files of an install must be in two sessions of the record, the first file and the rest, each closed with ok"

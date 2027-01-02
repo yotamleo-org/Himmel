@@ -1,27 +1,53 @@
-# Lead agent and workers
+# The chief and the workers
 
 Audience: anyone who works in T3 Code on a project that has Himmel.
 
-A lead agent talks with you, splits a job and hands the parts to other agents,
-the workers. Each worker makes its change in a folder and a branch of its own.
-Another agent reads the change before you get it. Any agent in T3 Code can be
-the lead or a worker: Claude, Codex, Gemini or Grok.
+A chief talks with you, splits a job and hands the parts to other agents, the workers.
+Each worker makes its change in a folder and a branch of its own. Another agent reads
+the change before you get it. Any agent in T3 Code can be the chief or a worker:
+Claude, Codex, Gemini or Grok.
 
 ## Start
 
 Open a new thread in your project in T3 Code, choose the agent and the model you
 like, and write:
 
-> You are the lead agent of this project. I want: (say what you want done)
+> Chief, I want: (say what you want done)
 
-The lead says how it splits the job, starts the workers and comes back with
-finished changes. To give one job to one agent, write instead:
+Or type `/chief` and choose it from the menu. The first answer starts with "I'm the
+chief and I assume command." The chief then says how it splits the job, starts the
+workers and comes back with finished changes. "Stop being the chief" ends it.
 
-> You are a worker in this project. Your task: (say what you want done)
+Without the word, one agent does the work alone. No thread becomes a chief by itself,
+and another agent cannot make it one.
+
+## What a worker is told and what it can do
+
+You pick no role and no profile. For each worker the chief writes who it is, what it
+should do and which tools it needs for exactly this task. It starts from five short
+texts, which you can read and change: `builder`, `reader`, `judge`, `helper` and
+`designer`.
+
+A worker is a thread of its own below the chief, and you can write to it. For a short
+job the chief uses a helper inside its own thread, which you can only read.
+
+How firmly the tools are limited depends on the agent of the worker:
+
+| Worker | What is missing for it | What is only asked of it |
+|---|---|---|
+| Claude | every tool the chief did not name. A reader has no shell and no way to change a file | |
+| Codex | the web search, unless the task needs it, and agents of its own | that a reader changes nothing |
+| Gemini, Grok | nothing | everything |
+| a helper in the chief's own thread | nothing, it has the chief's tools | everything |
+
+A limit helps an agent to stay on its task. It is no lock: a worker with a shell could
+change the file that sets its tools. What stops an agent from harm are the checks of
+Himmel, and they work for every worker as for any other agent: see
+[Install](../setup/install.md).
 
 ## While you are away
 
-The lead also works through your tickets when you are not there. Write before you go, in
+The chief also works through your tickets when you are not there. Write before you go, in
 the same way to every agent:
 
 > Work through my open tickets while I am away.
@@ -43,17 +69,22 @@ the decisions that wait for you at the top.
 
 ## What the install puts into your project
 
-| Skill | What it is for |
+| File | What it is for |
 |---|---|
-| `lead` | splits the job, starts the workers, checks what comes back |
-| `worker` | does one task on its own branch and shows that it works |
-| `reader` | reads a finished change for faults |
-| `judge` | says whether the change does what was asked |
+| `chief/SKILL.md` | how the chief splits the job, starts the workers and checks what comes back |
+| `chief/roles/builder.md` | does one task on its own branch and shows that it works |
+| `chief/roles/reader.md` | reads a finished change for faults |
+| `chief/roles/judge.md` | says whether the change does what was asked |
+| `chief/roles/helper.md` | finds one thing out |
+| `chief/roles/designer.md` | designs what a user sees, as a picture or a page |
+| `scripts/worker-folder.sh` | makes the folder of a worker and limits its tools |
 
-They are text files in `.claude/skills` and `.agents/skills` of the project,
-because the agents look in different places. Nothing goes into your home folder
-and nothing into the menu of T3 Code. A skill of your own with one of these
-names stays, and the install says so. Uninstalling Himmel takes them out again.
+The texts are in `.claude/skills` and `.agents/skills` of the project, because the
+agents look in different places. Nothing goes into your home folder and nothing into
+the menu of T3 Code except `chief`. A file of your own with one of these names stays,
+and the install says so. Uninstalling Himmel takes them out again. The older skills
+`lead`, `worker`, `reader` and `judge` go with the next install; one that you changed
+stays.
 
 ## Cross-family code review
 
@@ -107,7 +138,7 @@ stay. `CR_REQUIRE_CROSS_MODEL` on this computer still counts and means
 
 ## Good to know
 
-- The lead asks an agent of another model family to read a change when you have
+- The chief asks an agent of another model family to read a change when you have
   one. With a single family it says so.
 - It pushes, opens a pull request or merges only when you or the rules of your
   project say so.

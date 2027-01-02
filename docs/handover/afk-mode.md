@@ -4,7 +4,7 @@ An AFK shift works through a short list of tickets while you are away and
 leaves you one report to read when you come back.
 
 You need no command for this: tell any agent in your project "Work through my open
-tickets while I am away". How that goes: [Lead agent and workers](../guide/lead-and-worker.md#while-you-are-away).
+tickets while I am away". How that goes: [The chief and the workers](../guide/lead-and-worker.md#while-you-are-away).
 This page is about `/afk-shift`, an older way for Claude Code with Jira tickets.
 
 ## What an AFK shift does

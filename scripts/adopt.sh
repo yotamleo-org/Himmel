@@ -279,6 +279,7 @@ PORTABLE_FILES=(
   scripts/worktree.sh
   scripts/clean.sh
   scripts/_new-worktree.sh
+  scripts/worker-folder.sh
   scripts/lib/flock.sh
   scripts/lib/flock-fallback/flock
   scripts/lib/station-env.sh
@@ -308,13 +309,19 @@ recorded_sha() {
   jq -R -r --arg path "$path" 'fromjson? | objects | select(.path == $path) | .post.sha // empty' "$(prov_ledger_path)" | tail -n 1
 }
 
-PROJECT_SKILLS=(lead worker reader judge)
-project_skill_source() { echo "$HIMMEL_ROOT/templates/project-skills/$(basename "$(dirname "$1")")/SKILL.md"; }
+PROJECT_SKILL_FILES=(chief/SKILL.md chief/roles/builder.md chief/roles/reader.md chief/roles/judge.md chief/roles/helper.md chief/roles/designer.md)
+RETIRED_SKILL_FILES=(lead/SKILL.md worker/SKILL.md reader/SKILL.md judge/SKILL.md)
+RETIRED_GONE=()
+project_skill_path() { echo "templates/project-skills/${1#.*/skills/}"; }
+project_skill_source() { echo "$HIMMEL_ROOT/$(project_skill_path "$1")"; }
+himmel_had_skill_text() {
+  [[ " $(git -C "$HIMMEL_ROOT" log --format= --raw --no-abbrev --no-renames -- "$(project_skill_path "$1")" | awk '{printf "%s ", $4}')" == *" $2 "* ]]
+}
 skill_as_himmel_wrote_it() {
   local f="$TARGET/$1" sha
-  cmp -s "$f" "$(project_skill_source "$1")" && return 0
+  cmp -s "$f" "$(project_skill_source "$1")" 2>/dev/null && return 0
   sha="$(recorded_sha "$f")" && [[ -n "$sha" && "$sha" == "$(prov_sha_file "$f")" ]] && return 0
-  [[ " $(git -C "$HIMMEL_ROOT" log --format= --raw --no-abbrev -- "templates/project-skills/$(basename "$(dirname "$1")")/SKILL.md" | awk '{printf "%s ", $4}')" == *" $(git hash-object --no-filters "$f") "* ]]
+  himmel_had_skill_text "$1" "$(git hash-object --no-filters "$f")"
 }
 plan_project_skills() {
   local name place f note=" Make it a folder and run the install again." places=()
@@ -329,17 +336,34 @@ plan_project_skills() {
     echo "  no skills placed through the link $place.$note"
   done
   [[ ${#places[@]} -gt 0 ]] || return 0
-  for name in "${PROJECT_SKILLS[@]}"; do
+  for name in "${PROJECT_SKILL_FILES[@]}"; do
     for place in "${places[@]}"; do
-      f="$place/$name/SKILL.md"
-      if [[ -L "$TARGET/$place/$name" || -L "$TARGET/$f" ]] \
+      f="$place/$name"
+      if [[ -L "$TARGET/$place/${name%%/*}" || -L "$TARGET/${f%/*}" || -L "$TARGET/$f" ]] \
         || { [[ -e "$TARGET/$f" ]] && ! skill_as_himmel_wrote_it "$f"; }; then
-        echo "  kept $f: it is your own or you changed it, so Himmel's skill of that name is not placed there. To get Himmel's, delete the file and run the install again."
+        echo "  kept $f: it is your own or you changed it, so Himmel's file of that name is not placed there. To get Himmel's, delete the file and run the install again."
       else
         PORTABLE_FILES+=("$f")
       fi
     done
   done
+  for name in "${RETIRED_SKILL_FILES[@]}"; do
+    for place in "${places[@]}"; do retire_project_skill "$place/$name"; done
+  done
+}
+retire_project_skill() {
+  local f="$1" dir="$TARGET/${1%/*}" blob
+  if [[ -L "$dir" || -L "$TARGET/$f" ]]; then return 0; fi
+  if [[ ! -e "$TARGET/$f" ]]; then
+    if blob="$(git -C "$TARGET" rev-parse -q --verify "HEAD:$f" 2>/dev/null)" && himmel_had_skill_text "$f" "$blob"; then RETIRED_GONE+=("$f"); fi
+  elif skill_as_himmel_wrote_it "$f"; then
+    run rm -f "$TARGET/$f" || return 1
+    if [[ $DRY_RUN -eq 0 ]]; then rmdir "$dir" 2>/dev/null || true; fi
+    RETIRED_GONE+=("$f")
+    echo "  took out $f: the skill chief has its text now"
+  elif [[ -n "$(recorded_sha "$TARGET/$f")" ]]; then
+    echo "  kept $f: you changed it. Himmel no longer uses it; the skill chief has its text now."
+  fi
 }
 
 CODEX_FILES=(
@@ -1211,6 +1235,9 @@ commit_install() {
   fi
   for f in "${PORTABLE_FILES[@]}" .claude/settings.json .worktreeinclude scripts/ci/ci-trust-paths.txt ${codex[@]+"${codex[@]}"} ${antigravity[@]+"${antigravity[@]}"}; do
     [[ -e "$TARGET/$f" ]] && paths+=("$f")
+  done
+  for f in ${RETIRED_GONE[@]+"${RETIRED_GONE[@]}"}; do
+    if [[ ! -e "$TARGET/$f" ]] && git -C "$TARGET" cat-file -e "HEAD:$f" 2>/dev/null; then paths+=("$f"); fi
   done
   if seeded_critics; then paths+=(scripts/cr/critics.local.json); fi
   if [[ -z "$(git -C "$TARGET" status --porcelain -- "${paths[@]}")" ]]; then

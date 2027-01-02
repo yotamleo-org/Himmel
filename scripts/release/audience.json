@@ -140,6 +140,7 @@
     {"glob":"scripts/lib/worktree-lookahead.py","audience":"adopter","why":"v1 PORTABLE_FILES (adopt.sh), non-guard"},
     {"glob":"scripts/_new-worktree.sh","audience":"adopter","why":"v1 PORTABLE_FILES (adopt.sh), non-guard"},
     {"glob":"scripts/worktree.sh","audience":"adopter","why":"v1 PORTABLE_FILES (adopt.sh), non-guard"},
+    {"glob":"scripts/worker-folder.sh","audience":"adopter","why":"v1 PORTABLE_FILES (adopt.sh), non-guard"},
     {"glob":"docs/internals/**","audience":"internal","why":"maintainer internals"},
     {"glob":"docs/luna/**","audience":"internal","why":"operator vault docs"},
     {"glob":"docs/handover/**","audience":"internal","why":"chief and worker handover docs"},

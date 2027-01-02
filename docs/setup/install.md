@@ -312,7 +312,7 @@ family than the author reviews the diff. To switch it off for this project, run 
 bash ~/himmel/scripts/handover/code-review.sh set review off
 ```
 
-The other choices are in [Lead and worker](../guide/lead-and-worker.md#cross-family-code-review).
+The other choices are in [The chief and the workers](../guide/lead-and-worker.md#cross-family-code-review).
 
 ## A notes vault for this project (optional)
 

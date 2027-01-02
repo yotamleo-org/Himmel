@@ -1,5 +1,6 @@
 ---
-description: Any repo; start or recover a chief from its handover page. Use when asked to run, start, or hand over a chief session.
+description: Any repo; start or recover a chief from its handover page. Use when asked to run, start, or hand over a chief session from its handover page.
+user-invocable: false
 argument-hint: new|start|recover|next [--doc <path>] [--bucket <slug>] [--name <slug>] [--dry-run] [--model <m>] [--project <dir>]
 ---
 

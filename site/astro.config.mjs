@@ -101,8 +101,8 @@ export default defineConfig({
         {
           label: 'Many agents in T3 Code',
           items: [
-            { label: 'Lead agent and workers', slug: 'guide/lead-and-worker' },
-            { label: 'The chief and its workers', slug: 'handover/running-a-chief' },
+            { label: 'The chief and the workers', slug: 'guide/lead-and-worker' },
+            { label: 'A chief with a handover page', slug: 'handover/running-a-chief' },
             { label: 'Unattended runs', slug: 'handover/afk-mode' },
             { label: 'Meet the team', slug: 'team' },
             { label: 'Usage and cost', slug: 'token-economy' },

@@ -165,15 +165,15 @@ Two rules to know for your own changes:
 
 **Now the cross-family code review.** A model of another family than the author's
 reads the diff, so it is not the author grading its own work. You start it; it does
-not run by itself. The install put two skills for it into the project, `reader` and
-`judge`, for Claude, Codex and Grok Build.
+not run by itself. The install put a text for the reader and one for the judge into the
+project.
 
 Open a new thread in the project folder with an agent of another model family. If
 you have only one family, use a new thread of the same agent: still a code review,
 but not a cross-family one. Say:
 
 ```text
-Use the skill reader of this project on the branch feat/try-himmel.
+Review the branch feat/try-himmel as .agents/skills/chief/roles/reader.md says.
 ```
 
 The reader looks for bugs in the diff and edits nothing. It answers with one line
@@ -181,13 +181,13 @@ per finding, or `none`. Have the author's thread fix the findings. Then, in anot
 new thread, say:
 
 ```text
-Use the skill judge of this project on the last commit of the branch feat/try-himmel. The request was: add hello.txt with one line of text and nothing else. The proof is the commit itself.
+Judge the last commit of the branch feat/try-himmel as .agents/skills/chief/roles/judge.md says. The request was: add hello.txt with one line of text and nothing else. The proof is the commit itself.
 ```
 
 The judge checks the commit against the request and the proof, and answers in the
 same form.
 
-A lead agent can run the change and its review for you: see [Lead agent and workers](guide/lead-and-worker.md).
+A chief can run the change and its review for you: write "Chief, ..." and what you want. See [The chief and the workers](guide/lead-and-worker.md).
 In Claude Code, `/himmel-ops:pr-check` is a further way. It needs a remote named
 `origin`.
 
