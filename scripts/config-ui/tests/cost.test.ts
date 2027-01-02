@@ -1225,11 +1225,14 @@ test("cost reads on: a store that grew is read from where the last read ended, a
   expect((await readCostAsync(env, DAY)).usd).toBe(2);
 });
 
-test("cost reads one day: the turns of other days stay unread, and every day is named", () => {
-  const { env } = makeT3Home(T3_TURNS, T3_TITLES), all = readT3Turns(env)!, days = [...new Set(all.map((t) => t.day))].sort().reverse();
+test("cost reads one day: a broken turn of another day stays unread, and every day is named", () => {
+  const { env, home } = makeT3Home(T3_TURNS, T3_TITLES), all = readT3Turns(env)!, days = [...new Set(all.map((t) => t.day))].sort().reverse();
   expect(days.length).toBeGreaterThan(1);
-  expect(readT3Day(env)).toEqual(readT3Day(env, days[0]));
   for (const day of days) expect(readT3Day(env, day)).toEqual({ days, turns: all.filter((t) => t.day === day) });
+  const first = readCost(env), db = new Database(join(home, "userdata", "statev2.sqlite"));
+  db.exec(`UPDATE orchestration_v2_projection_provider_turns SET payload_json = 'broken' WHERE completed_at < '${days[0]}'`);
+  db.close();
+  expect(readCost(env)).toEqual(first);
 });
 
 test("cost async: the async read answers the same as the sync read with a T3 database", async () => {

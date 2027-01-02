@@ -287,16 +287,16 @@ export type T3Day = { turns: T3Turn[]; days: string[] };
 export function readT3Day(env: Env, day?: string): T3Day | null {
   const file = t3File(env);
   if (!file || !existsSync(file)) return null;
-  let db: Database | undefined, parts: { part: string }[];
+  let db: Database | undefined, parts: { first: string; last: string }[];
   try {
     db = openReadOnly(Database, file) as Database;
     db.exec("PRAGMA busy_timeout = 3000");
-    parts = db.query("SELECT DISTINCT substr(completed_at, 1, 15) AS part FROM orchestration_v2_projection_provider_turns WHERE completed_at > '' ORDER BY 1").all() as { part: string }[];
+    parts = db.query("SELECT min(completed_at) AS first, max(completed_at) AS last FROM orchestration_v2_projection_provider_turns WHERE completed_at > '' GROUP BY substr(completed_at, 1, 15) ORDER BY 1").all() as { first: string; last: string }[];
   } catch { return null; } finally { db?.close(); }
   const dayOf = localDay(env.TZ), spans = new Map<string, [string, string]>();
-  for (const { part } of parts) {
-    const d = dayOf(`${part}0:00Z`);
-    if (d && DAY_RE.test(d)) spans.set(d, [spans.get(d)?.[0] ?? part, `${part}~`]);
+  for (const { first, last } of parts) for (const at of [first, last]) {
+    const d = dayOf(at);
+    if (d && DAY_RE.test(d)) spans.set(d, [spans.get(d)?.[0] ?? first, last]);
   }
   for (;;) {
     const days = [...spans.keys()].sort().reverse(), picked = day ?? days[0], span = spans.get(picked);
