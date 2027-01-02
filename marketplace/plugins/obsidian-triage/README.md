@@ -611,7 +611,7 @@ What is off is neither saved nor fetched, and the bot's answer and the nightly r
 
 ## Your own form for a note
 
-Himmel has one form for each kind of link: `page`, `x`, `reddit` and `repos` (GitHub and Bitbucket). They are the files in `tools/clip-templates/`, and every note the bot saves is made from them. To use your own, copy one and change it:
+Himmel has one form for each kind of link: `page`, `x`, `reddit` and `repos` (GitHub). They are the files in `tools/clip-templates/`, and every note the bot saves is made from them. To use your own, copy one and change it:
 
 ```bash
 node tools/clip-form.mjs copy page --vault <vault>   # for this vault
