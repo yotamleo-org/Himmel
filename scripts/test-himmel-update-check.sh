@@ -472,7 +472,11 @@ codex_entry_case() {
     mkdir -p "$work/.codex" "$home/.claude" "$home/.codex"
     if [ "$changed" = yes ]; then printf '{"hooks":{}}\n' > "$work/.codex/hooks.json"; else printf 'before 60 Bash: a.sh\n' > "$work/.codex/hook-chains.conf"; fi
     git -C "$work" add .codex && git -C "$work" commit --quiet -m "codex" && git -C "$work" tag v0.1.0 && git -C "$work" push --quiet --tags origin HEAD 2>/dev/null
-    [ "$approved" != yes ] || printf '[hooks.state."%s/.codex/hooks.json:pre_tool_use:0:0"]\ntrusted_hash = "sha256:1"\n' "$CHECKOUT_DIR" > "$home/.codex/config.toml"
+    case "$approved" in
+        yes) printf '[hooks.state."%s/.codex/hooks.json:pre_tool_use:0:0"]\ntrusted_hash = "sha256:1"\n' "$CHECKOUT_DIR" ;;
+        windows) printf '%s\n' '[hooks.state."C:\\Users\\u\\himmel\\.codex\\hooks.json:pre_tool_use:0:0"]' 'trusted_hash = "sha256:1"' ;;
+        *) printf 'model = "m"\n' ;;
+    esac > "$home/.codex/config.toml"
     before="$(git -C "$CHECKOUT_DIR" rev-parse HEAD)"
     out=$(env -u CODEX_HOME HOME="$home" CLAUDE_USER_SETTINGS="$home/.claude/settings.json" CLAUDE_CONFIG_DIR="$home/none" \
           HIMMEL_UPDATE_CHANNEL="$channel" HIMMEL_UPDATE_CODEX_APPROVE="$accept" \
@@ -488,10 +492,21 @@ codex_entry_case() {
     fi
 }
 codex_entry_case "approved entry changes" yes yes "" "" held
+codex_entry_case "approved entry changes, Windows path" windows yes "" "" held
 codex_entry_case "approved entry changes, release channel" yes yes "" stable held
 codex_entry_case "approved entry changes, the person will approve" yes yes 1 "" pulled
 codex_entry_case "only the list of checks changes" yes no "" "" pulled
 codex_entry_case "nothing approved in Codex" no yes "" "" pulled
+make_repo_behind 0
+home="$(dirname "$CHECKOUT_DIR")/home"; mkdir -p "$home/.claude" "$home/.codex" "$CHECKOUT_DIR/.codex"
+printf '[hooks.state."%s/.codex/hooks.json:pre_tool_use:0:0"]\n' "$CHECKOUT_DIR" > "$home/.codex/config.toml"
+printf '{"hooks":{}}\n' > "$CHECKOUT_DIR/.codex/hooks.json"
+git -C "$CHECKOUT_DIR" add .codex && git -C "$CHECKOUT_DIR" commit --quiet -m "own entry"
+rc=0
+out=$(env -u CODEX_HOME HOME="$home" CLAUDE_USER_SETTINGS="$home/.claude/settings.json" CLAUDE_CONFIG_DIR="$home/none" \
+      HIMMEL_UPDATE_CHANNEL="" bash "$CHECKOUT_DIR/scripts/himmel-update.sh" --only pull 2>&1) || rc=$?
+assert_eq "7f an own commit changes the entry, nothing new to pull: rc 0" 0 "$rc"
+assert_not_contains "7f an own commit changes the entry: not held" "nothing was pulled" "$out"
 
 echo "Test 7d: one update is enough: the updater of the new version does the steps after the pull"
 new_updater() {

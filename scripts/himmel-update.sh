@@ -1743,10 +1743,11 @@ pull_floor_gate() {
 
 codex_entries_hold() {
     local config="${CODEX_HOME:-$HOME/.codex}/config.toml" rc=0
+    git merge-base --is-ancestor HEAD "$1" || return 1
     ! git diff --quiet HEAD "$1" -- .codex/hooks.json 2>/dev/null || return 1
     [ "${HIMMEL_UPDATE_CODEX_APPROVE:-}" != 1 ] || return 1
     [ -e "$config" ] || return 1
-    grep -F '/.codex/hooks.json:' "$config" >/dev/null 2>&1 || rc=$?
+    grep -E '[/\\]\.codex[/\\]+hooks\.json:' "$config" >/dev/null 2>&1 || rc=$?
     [ "$rc" -ne 1 ] || return 1
     echo "update: nothing was pulled. The new version changes how Codex starts Himmel's checks, and Codex uses them only after your approval. Close Codex, run: HIMMEL_UPDATE_CODEX_APPROVE=1 bash \"$ROOT/scripts/himmel-update.sh\" and then open codex in $ROOT, run /hooks and approve before you go on working in Codex." >&2
     STATUS_pull="failed"; DETAIL_pull="held: the new version needs your approval in Codex — see the message above"
