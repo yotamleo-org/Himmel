@@ -47,8 +47,8 @@ def grammar():
     if _rule is None:
         try:
             lines = open(GITLEAKS, encoding="utf-8").read().splitlines()
-        except OSError:
-            raise TokenError("no handover-token grammar rule: %s unreadable" % GITLEAKS)
+        except OSError as err:
+            raise TokenError("no handover-token grammar rule: %s unreadable" % GITLEAKS) from err
         for i, line in enumerate(lines):
             if line.strip() == "# handover-token grammar" and i + 1 < len(lines):
                 raw = lines[i + 1].strip().rstrip(",")

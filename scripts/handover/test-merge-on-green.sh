@@ -100,7 +100,7 @@ mog_build_fixture() {
     cp "${TS_LIB_SRC:-$SCRIPT_DIR/../lib/ticket-status.sh}" "$tmp/scripts/lib/ticket-status.sh" || return 1
     cp "$SCRIPT_DIR/../lib/load-dotenv.sh" "$tmp/scripts/lib/load-dotenv.sh" || return 1
     cp "$SCRIPT_DIR/../lib/required-checks.sh" "$SCRIPT_DIR/../lib/prim.sh" "$SCRIPT_DIR/../lib/flock.sh" "$SCRIPT_DIR/../lib/status-marker.sh" "$SCRIPT_DIR/../lib/merge-rows-effective.py" "$tmp/scripts/lib/" || return 1
-    cp -r "$SCRIPT_DIR/../lib/flock-fallback" "$tmp/scripts/lib/" || return 1
+    cp -R "$SCRIPT_DIR/../lib/flock-fallback" "$tmp/scripts/lib/" || return 1
     # shellcheck disable=SC2016 # $* must reach the stub FILE unexpanded
     printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >> "%s/funnel.log"\n' "$tmp" > "$tmp/scripts/handover/chief-kit/worker-jira-status.sh"
     cat > "$tmp/scripts/cr/cr-thread-recorder.sh" <<'STUB'

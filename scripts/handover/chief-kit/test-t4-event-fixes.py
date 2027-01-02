@@ -517,7 +517,7 @@ class Acknowledgements(stream_tests.StreamFixture):
                     retry.write_text({'shape': '[]', 'next': '{"next":"later"}',
                                       'attempts': '{"attempts":null}'}[failure])
                 real_atomic = self.mod.atomic
-                def atomic(path, data):
+                def atomic(path, data, failure=failure, retry=retry, real_atomic=real_atomic):
                     if failure == 'write' and Path(path) == retry:
                         raise OSError('fixture retry write denied')
                     return real_atomic(path, data)
@@ -606,7 +606,7 @@ class Acknowledgements(stream_tests.StreamFixture):
                     self.path('ack-1.json').write_text('{')
                 real_run = subprocess.run
                 first_list = True
-                def run(cmd, **kw):
+                def run(cmd, failure=failure, real_run=real_run, **kw):
                     nonlocal first_list
                     if cmd[2] == 'list' and first_list:
                         first_list = False
@@ -723,7 +723,7 @@ class Replay(stream_tests.StreamFixture):
         self.path('wake-1').write_text('WAKE fixture recover\n')
         self.path('wakes').write_text(f'W\t1\t1\t1\tfixture\t{self.path("wake-1")}\n')
         self.env.update(CHIEF_WAIT_STREAM_SOFT_SEC='.1', CHIEF_WAIT_STREAM_HARD_SEC='.5')
-        for n in range(5):
+        for _n in range(5):
             p, out = self.start(('--since', '0'))
             p.wait(timeout=5)
             self.assertIn('REPLAY seqs=1-1', out.read_text())
