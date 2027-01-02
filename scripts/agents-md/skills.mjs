@@ -167,6 +167,31 @@ function parseSource(src, path, what) {
   };
 }
 
+function validateClaudeOnlyRow(r, tag) {
+  if (!REASONS.includes(r.reason)) cannot(`${MANIFEST}: ${tag}: claude-only needs a reason of ${REASONS.join(", ")}`);
+  if (typeof r.why !== "string" || !r.why.trim()) cannot(`${MANIFEST}: ${tag}: claude-only needs a why`);
+}
+
+function validateSharedRow(r, tag, claim) {
+  if (typeof r.antigravity !== "boolean") cannot(`${MANIFEST}: ${tag}: antigravity must be true or false`);
+  if (r.antigravity === false && (typeof r.why !== "string" || !r.why.trim())) cannot(`${MANIFEST}: ${tag}: antigravity false needs a why`);
+  if (r.description !== undefined && r.share !== "generated") cannot(`${MANIFEST}: ${tag}: only a generated row may set description`);
+  if (r.share === "generated") {
+    if (!SOURCE_ROOTS.some((re) => re.test(r.source))) cannot(`${MANIFEST}: ${tag}: a generated source must sit under one of the four source roots`);
+    if (r.description !== undefined && (typeof r.description !== "string" || !r.description.trim() || /[\r\n]/.test(r.description))) {
+      cannot(`${MANIFEST}: ${tag}: description must be one non-empty line`);
+    }
+    return;
+  }
+  if (r.source !== `${SKILLS_DIR}/${r.name}/SKILL.md`) cannot(`${MANIFEST}: ${tag}: an authored source must be ${SKILLS_DIR}/${r.name}/SKILL.md`);
+  if (r.covers === undefined) {
+    if (r.standalone !== true) cannot(`${MANIFEST}: ${tag}: an authored row needs covers, or standalone: true`);
+  } else {
+    if (!/^\.claude\/commands\/[^/]+\.md$/.test(r.covers)) cannot(`${MANIFEST}: ${tag}: covers must name a .claude/commands file`);
+    claim(r.covers, r.name);
+  }
+}
+
 function loadManifest(src) {
   const buf = src.read(MANIFEST);
   if (buf === null) cannot(`${MANIFEST}: missing`);
@@ -195,28 +220,8 @@ function loadManifest(src) {
     if (!SHARES.includes(r.share)) cannot(`${MANIFEST}: ${tag}: unknown share ${JSON.stringify(r.share)}`);
     if (typeof r.source !== "string" || !r.source) cannot(`${MANIFEST}: ${tag} has no source`);
     claim(r.source, r.name);
-    if (r.share === "claude-only") {
-      if (!REASONS.includes(r.reason)) cannot(`${MANIFEST}: ${tag}: claude-only needs a reason of ${REASONS.join(", ")}`);
-      if (typeof r.why !== "string" || !r.why.trim()) cannot(`${MANIFEST}: ${tag}: claude-only needs a why`);
-      return;
-    }
-    if (typeof r.antigravity !== "boolean") cannot(`${MANIFEST}: ${tag}: antigravity must be true or false`);
-    if (r.antigravity === false && (typeof r.why !== "string" || !r.why.trim())) cannot(`${MANIFEST}: ${tag}: antigravity false needs a why`);
-    if (r.description !== undefined && r.share !== "generated") cannot(`${MANIFEST}: ${tag}: only a generated row may set description`);
-    if (r.share === "generated") {
-      if (!SOURCE_ROOTS.some((re) => re.test(r.source))) cannot(`${MANIFEST}: ${tag}: a generated source must sit under one of the four source roots`);
-      if (r.description !== undefined && (typeof r.description !== "string" || !r.description.trim() || /[\r\n]/.test(r.description))) {
-        cannot(`${MANIFEST}: ${tag}: description must be one non-empty line`);
-      }
-    } else {
-      if (r.source !== `${SKILLS_DIR}/${r.name}/SKILL.md`) cannot(`${MANIFEST}: ${tag}: an authored source must be ${SKILLS_DIR}/${r.name}/SKILL.md`);
-      if (r.covers === undefined) {
-        if (r.standalone !== true) cannot(`${MANIFEST}: ${tag}: an authored row needs covers, or standalone: true`);
-      } else {
-        if (!/^\.claude\/commands\/[^/]+\.md$/.test(r.covers)) cannot(`${MANIFEST}: ${tag}: covers must name a .claude/commands file`);
-        claim(r.covers, r.name);
-      }
-    }
+    if (r.share === "claude-only") validateClaudeOnlyRow(r, tag);
+    else validateSharedRow(r, tag, claim);
   });
   return m;
 }
@@ -331,19 +336,9 @@ function buildPlan(src) {
   };
 }
 
-function compare(plan, src, onDisk) {
-  const fails = [];
-  const fail = (path, msg) => fails.push(`${path}: ${msg}`);
-  const { manifest } = plan;
-
-  for (const [path, want] of plan.wanted) {
-    const have = src.read(path);
-    if (have === null) fail(path, "missing; run: node scripts/agents-md/skills.mjs --write");
-    else if (have.toString("utf8") !== want) fail(path, "differs from the generated output; edit the source, then run: node scripts/agents-md/skills.mjs --write");
-  }
-
+function compareSkillFolders(plan, src, onDisk, fail) {
   const known = new Set();
-  for (const row of manifest.rows) {
+  for (const row of plan.manifest.rows) {
     const dir = `${SKILLS_DIR}/${row.name}`;
     known.add(row.name);
     if (row.share === "claude-only") {
@@ -366,7 +361,9 @@ function compare(plan, src, onDisk) {
     if (onDisk && d.startsWith("source-command-")) continue;
     fail(`${SKILLS_DIR}/${d}`, "no manifest row names this folder; remove it or add its row");
   }
+}
 
+function compareSourceFiles(manifest, src, fail) {
   const named = new Set();
   for (const r of manifest.rows) {
     named.add(r.source);
@@ -376,6 +373,21 @@ function compare(plan, src, onDisk) {
     const isSource = SOURCE_ROOTS.slice(0, 2).some((re) => re.test(f));
     if (isSource && !named.has(f)) fail(f, `no manifest row names it; add a row to ${MANIFEST}`);
   }
+}
+
+function compare(plan, src, onDisk) {
+  const fails = [];
+  const fail = (path, msg) => fails.push(`${path}: ${msg}`);
+  const { manifest } = plan;
+
+  for (const [path, want] of plan.wanted) {
+    const have = src.read(path);
+    if (have === null) fail(path, "missing; run: node scripts/agents-md/skills.mjs --write");
+    else if (have.toString("utf8") !== want) fail(path, "differs from the generated output; edit the source, then run: node scripts/agents-md/skills.mjs --write");
+  }
+
+  compareSkillFolders(plan, src, onDisk, fail);
+  compareSourceFiles(manifest, src, fail);
 
   const haveCompat = src.read(COMPAT);
   if (haveCompat === null || haveCompat.toString("utf8") !== plan.compatWanted) {

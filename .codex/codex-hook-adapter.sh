@@ -99,6 +99,8 @@ check_pins() {
   [ "${#scripts[@]}" -gt 0 ] || return 0
   out="$(node "$proj/.codex/verify-hooks.js" "${scripts[@]}" 2>&1 <<< "$input")"
   rc=$?
+  pin_rc=$rc
+  pin_checked=("${scripts[@]}")
   scripts=()
   while IFS= read -r line; do
     case "$line" in
@@ -192,7 +194,7 @@ log_run() {
         invocation: $inv,
         exit: $code,
         elapsed: ($end - $start),
-        host: {declaredS: null, loadRatio: null, pace: null, stretched: false, preClockMs: null},
+        host: {declaredS: null, preClockMs: null},
         members: ([$members | split("\n")[] | select(length > 0) | split("\t")]
           | reduce .[] as $m ({n: {}, out: []};
               ((.n[$m[0]] // 0) + 1) as $occ
@@ -215,25 +217,66 @@ run_log() {
   log_run "$1" >/dev/null 2>&1 || :
 }
 
+log_pin_refusal() {
+  local vouched
+  vouched="$nl$(printf '%s\n' ${scripts[@]+"${scripts[@]}"})$nl"
+  run_members=""
+  start_log
+  member_outcome=deny
+  member_reason=INTEGRITY
+  [ "$pin_rc" = 2 ] || { member_outcome=error; member_reason="EXIT=$pin_rc"; }
+  for script in "${pin_checked[@]}"; do
+    case "$vouched" in *"$nl$script$nl"*) ;; *) log_member ;; esac
+  done
+  run_log 2
+}
+
+removed_check() {
+  case "$1" in
+    block-leg-askuserquestion.sh|\
+    bus-deliver-hook.sh|\
+    bus-deliver-sessionstart.sh|\
+    claudex-inbox-hook.sh|\
+    claudex-inbox-sessionstart.sh|\
+    console-compact-reinject.sh|\
+    console-precompact-snapshot.sh|\
+    guard-leg-context-handoff.sh|\
+    guard-leg-wakeup.sh|\
+    guard-memory-capture.sh|\
+    memory-bash-line-check.sh|\
+    memory-index-state-notice.sh|\
+    speak-reply.sh|\
+    stop-console-idle-guard.sh)
+      [ -x "$proj/scripts/hooks" ] && [ ! -e "$proj/scripts/hooks/$1" ] ;;
+    *) return 1 ;;
+  esac
+}
+
 name="${1:-}"
 [ -n "$name" ] || fail_precondition "codex-hook-adapter: missing script name — fail closed"
 [ -n "${CLAUDE_PROJECT_DIR:-}" ] || fail_precondition "codex-hook-adapter: CLAUDE_PROJECT_DIR unset — fail closed"
 proj="${CLAUDE_PROJECT_DIR//\\//}"
 
 case "$name" in
+  chain:\ *) fail_precondition "himmel: ${name#chain: }" ;;
   +*|*+|*++*|*[!A-Za-z0-9._+-]*)
     fail_precondition "codex-hook-adapter: malformed guardrail chain '$name' — fail closed" ;;
 esac
 scripts=()
+passed_over=0
 oldifs="$IFS"; IFS='+'
 for n in $name; do
   IFS="$oldifs"
+  if removed_check "$n"; then
+    passed_over=1
+    continue
+  fi
   [ -f "$proj/scripts/hooks/$n" ] || fail_precondition "codex-hook-adapter: guardrail '$n' not found at $proj/scripts/hooks/$n — fail closed"
   scripts+=("$proj/scripts/hooks/$n")
   IFS='+'
 done
 IFS="$oldifs"
-[ "${#scripts[@]}" -gt 0 ] || fail_precondition "codex-hook-adapter: guardrail chain '$name' resolved to no members — fail closed"
+[ "${#scripts[@]}" -gt 0 ] || [ "$passed_over" = 1 ] || fail_precondition "codex-hook-adapter: guardrail chain '$name' resolved to no members — fail closed"
 
 input="$(exec cat)"
 nl='
@@ -251,7 +294,9 @@ if [ "$ev" = SessionStart ] && [ "${scripts[0]:+${scripts[0]##*/}}" = record-hoo
 fi
 if [ -n "$pin_refusal" ]; then
   case "$ev" in
-    PreToolUse|PermissionRequest) emit_deny "$pin_refusal" "$ev" ;;
+    PreToolUse|PermissionRequest)
+      log_pin_refusal
+      emit_deny "$pin_refusal" "$ev" ;;
     SessionStart|UserPromptSubmit|Stop|SessionEnd) printf '%s\n' "$pin_refusal" >&2 ;;
     *) emit_context "$pin_refusal" "$ev" ;;
   esac
@@ -278,6 +323,7 @@ case "$ev" in
     exit 0
     ;;
 esac
+[ "${#scripts[@]}" -gt 0 ] || exit 0
 
 advisory=""
 failed=""

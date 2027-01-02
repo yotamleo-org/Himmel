@@ -245,13 +245,13 @@ test('the lane guide holds the class table the lane list generates', () => {
 test('multi-lane role-capability bar: standalone lanes, kind bounds, hooks leaf exclusion, and cross-family judge', () => {
   const snap = snapshotOf(REG);
   const codexBuild = decide(REAL, snap, { kind: 'build', named_lane: 'codex-t3' }, REG);
-  assert.deepEqual([codexBuild.lane, codexBuild.model, codexBuild.class], ['codex-t3', 'gpt-6.3-astra', 'standard']);
+  assert.deepEqual([codexBuild.lane, codexBuild.model, codexBuild.class], ['codex-t3', 'gpt-6.2-sol', 'standard']);
 
   const codexUi = decide(REAL, snap, { kind: 'ui-implement', named_lane: 'codex-t3' }, REG);
   assert.deepEqual([codexUi.lane, codexUi.model, codexUi.effort], ['codex-t3', 'gpt-6.1-terra', 'medium']);
 
   const codexChief = decide(REAL, snap, { kind: 'chief', named_lane: 'codex-t3' }, REG);
-  assert.deepEqual([codexChief.lane, codexChief.model, codexChief.class, codexChief.effort], ['codex-t3', 'gpt-6.3-astra', 'deep', 'high']);
+  assert.deepEqual([codexChief.lane, codexChief.model, codexChief.class, codexChief.effort], ['codex-t3', 'gpt-6.2-sol', 'deep', 'high']);
 
   const agyChief = decide(REAL, snap, { kind: 'chief', named_lane: 'antigravity-t3' }, REG);
   assert.deepEqual([agyChief.lane, agyChief.model, agyChief.class, agyChief.effort], ['antigravity-t3', 'gemini-4-carbon', 'deep', 'medium']);
@@ -283,7 +283,7 @@ test('Decision 2102 calibrates both Codex judges by effort and leaves unratified
   }
   assert.equal(effectiveJudgeClass('antigravity', 'gemini-4-carbon', 'high', REG), 'deep');
   const judge = decide(REAL, snapshotOf(REG), { kind: 'judge', phase: 'first', named_lane: 'codex-t3' }, REG);
-  assert.deepEqual([judge.model, judge.effort], ['gpt-6.3-astra', 'high']);
+  assert.deepEqual([judge.model, judge.effort], ['gpt-6.2-sol', 'high']);
 });
 
 test('the current model goes first within its line and lane, and the order of the lanes stays', () => {
@@ -320,7 +320,7 @@ test('a missing row on a Claude lane does not stop another lane that serves the 
   const reg = clone(REG);
   const sonnet = laneOf(reg, 'sonnet');
   sonnet.models = sonnet.models.filter((m) => m.id !== REAL.alias.sonnet);
-  const shared = laneOf(reg, 'antigravity-t3').models.find((m) => sonnet.models.some((n) => n.id === m.id));
+  const shared = laneOf(reg, 'antigravity-t3').models.find((m) => m.id.startsWith('claude-sonnet-'));
   const ask = { kind: 'build', files: [], phase: 'first', named_lane: 'antigravity-t3' };
   laneOf(reg, 'antigravity-t3').models = [shared];
   const r = decide(REAL, snapshotOf(reg), ask, reg);

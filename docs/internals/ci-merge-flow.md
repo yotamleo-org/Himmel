@@ -14,7 +14,6 @@ elsewhere: the suite runner in [testing.md](testing.md), the merge gate exits in
 - A workflow that provides a required check, like `lockfile-release-age.yml`, has no `paths:` filter, because a required check behind a path filter never reports on a pull request that skips it.
 - `lockfile-release-age.yml` only reads lockfiles as text and asks the npm registry only for publish times; it never installs the dependencies it checks.
 - `socket-scan.yml` has a `paths:` filter and must not be added to branch protection; every scan it starts costs quota.
-- `main-red-fix-dispatch.yml` runs on a push to main (or by hand), never on `pull_request_target`, so no pull request runs its own copy of the file with write rights.
 - `workflow-red.yml` and `main-sweep-red.yml` may write issues. Started by `workflow_run`, they run the default branch's copy and check out the default branch. `main-sweep-red.yml` can also be started by hand, with the code of the branch chosen there, so start it only on main. `workflow-red.yml` reads only the run's API record, never files of the commit that triggered it.
 - The concurrency group of `workflow-red.yml` names one workflow and one branch. GitHub keeps one pending run per group and replaces it, so a wider group would drop the report of another workflow or branch.
 - `codeowner-review-gate.yml`, `lockfile-release-age.yml` and `pages.yml` never cancel a running job: the first two would leave a cancelled required check on the pull request, the last a half-published site.
@@ -26,11 +25,11 @@ elsewhere: the suite runner in [testing.md](testing.md), the merge gate exits in
 
 A PR runs `pr.yml`: the three required scans, `lint` for the changed lines, and `tests`, one job with the tests that
 `scripts/ci/pick-tests.sh` names for the changed files. The full run is `ci.yml`, on main only:
-`main-full.yml` starts it at every tenth merged commit, and once a night if main moved. By hand:
+`main-full.yml` starts it after every merge, and once a night if main moved. By hand:
 `gh workflow run ci.yml --ref main`. The completed run's `headSha` names the exact commit it
 covered. One full run goes at a time and only the newest waits behind it, so a break on main can
-span ten merges and more; the run prints that range and the main-red issue names it. A merge
-below the tenth has no full run of its own. A red full run does not block a
+span the merges that landed during one run; the run prints that range and the main-red issue names it. A
+merge that a newer one overtook while it waited has no full run of its own. A red full run does not block a
 merge: like any red main it prints `MAIN-RED advisory:`, and other green PRs keep merging.
 Every job in `ci.yml` sets `timeout-minutes`, but that clock starts only when the job runs, so
 nothing in the workflow bounds how long a job waits for a runner.
@@ -74,7 +73,7 @@ not a block. A red main never stops all merges: the chief triages it below and t
 comes as its own pull request.
 After an advisory merge, or a merge on the declared-fix or fix-GO path, the script dispatches one `ci.yml` run on
 main (`gh workflow run ci.yml --ref main`) and prints `MAIN-RECHECK dispatched run=<id>`,
-because the next full run may be up to ten merges away; a failed dispatch is a WARN
+so that the re-check has a run to name; a failed dispatch is a WARN
 and never fails the merge. An ordinary merge onto a green main, and a cap-only pass, dispatch nothing.
 
 First classify the red, then act:

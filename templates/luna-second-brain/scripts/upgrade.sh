@@ -14,7 +14,7 @@ BACKUP_DIR=""
 declare -a KEEP_LIST=()
 declare -a TAKE_LIST=()
 TAKE_ALL=0
-SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+SCRIPT_DIR="$(CDPATH='' cd -- "$(dirname "$0")" && pwd)"
 
 while [ $# -gt 0 ]; do
     case "$1" in

@@ -1,19 +1,19 @@
-import type { HudElement } from '../config.js';
-import { DEFAULT_ELEMENT_ORDER, DEFAULT_MERGE_GROUPS, DEFAULT_PROJECT_LINE_ORDER } from '../config.js';
-import type { Frame } from './frame.js';
-import { activityLine } from './activity.js';
-import { separatorLine, visibleWidth } from './ansi.js';
-import { contextLine } from './context.js';
-import type { LabelAlign } from './labels.js';
-import { addedDirsLine, cacheHitRateLine, environmentLine, memoryLine, promptCacheLine, sessionTimeLine } from './lines.js';
-import { orderParts } from './order.js';
+import type { HudElement } from '../config.ts';
+import { DEFAULT_ELEMENT_ORDER, DEFAULT_MERGE_GROUPS, DEFAULT_PROJECT_LINE_ORDER } from '../config.ts';
+import type { Frame } from './frame.ts';
+import { activityLine } from './activity.ts';
+import { separatorLine, visibleWidth } from './ansi.ts';
+import { contextLine } from './context.ts';
+import type { LabelAlign } from './labels.ts';
+import { addedDirsLine, cacheHitRateLine, environmentLine, memoryLine, promptCacheLine, sessionTimeLine } from './lines.ts';
+import { orderParts } from './order.ts';
 import {
-  advisorPart, authPart, compactionsPart, costPart, customLinePart, durationPart, extraPart, modelBadge,
+  advisorPart, agentCountPart, authPart, compactionsPart, costPart, customLinePart, durationPart, extraPart, workflowCountPart, modelBadge,
   projectParts, sessionNamePart, sessionTokensSummary, speedPart, versionPart, type Part,
-} from './parts.js';
-import { usageParts } from './usage.js';
-import { gitFilesLine } from './vcs.js';
-import { t } from '../i18n/index.js';
+} from './parts.ts';
+import { usageParts } from './usage.ts';
+import { gitFilesLine } from './vcs.ts';
+import { t } from '../i18n/index.ts';
 
 const ACTIVITY = new Set<HudElement>(['tools', 'skills', 'mcp', 'agents', 'todos']);
 
@@ -34,6 +34,8 @@ function projectLine(f: Frame): string | null {
   add(sessionNamePart(f), 'sessionName');
   add(versionPart(f), 'version');
   add(extraPart(f), 'extra');
+  add(agentCountPart(f), 'agentCount');
+  add(workflowCountPart(f), 'workflowCount');
   add(durationPart(f), 'duration');
   // Until cost is placed in elementOrder, it stays on the first line.
   if (!elementOrder(f).includes('cost')) add(costPart(f), 'cost');
@@ -55,8 +57,9 @@ function elementLine(f: Frame, element: HudElement, align: LabelAlign = {}): str
     case 'memory': return memoryLine(f, align);
     case 'environment': return environmentLine(f);
     case 'sessionTime': return sessionTimeLine(f);
-    case 'sessionTokens': return f.config?.display?.showSessionTokens ? sessionTokensSummary(f, t('label.tokens')) : null;
+    case 'sessionTokens': return sessionTokensSummary(f, t('label.tokens'));
     case 'cost': return costPart(f);
+    case 'compactions': return compactionsPart(f);
     default: return activityLine(f, element);
   }
 }
@@ -145,8 +148,11 @@ export function expandedLines(f: Frame): string[] {
     const tokens = elementLine(f, 'sessionTokens');
     if (tokens) lines.push(tokens);
   }
-  const compactions = compactionsPart(f);
-  if (compactions) lines.push(compactions);
+  // The compactions count works the same way.
+  if (!order.includes('compactions')) {
+    const compactions = elementLine(f, 'compactions');
+    if (compactions) lines.push(compactions);
+  }
 
   const firstActivity = rows.findIndex(({ activity }) => activity);
   if (f.config?.showSeparators && firstActivity > 0) {

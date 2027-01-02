@@ -47,10 +47,18 @@ and the checks listed in `pick-tests.tsv`. It reads `tree-invariant-suites.txt` 
 marked `added` count for new, deleted, renamed and type-changed files, seen against `PICK_BASE`), without the slow suites that `main-tree-checks.yml` leaves out. It also starts tests that mention a changed or deleted
 file by its path from the repository root. A file name alone counts only in the same folder
 or its `test/` or `tests/` folder. This local rule also applies to files at the root.
-With `PICK_SCANS_UP_TO=<seconds>`, as `pr.yml` calls it, it adds the `long` scans of `final-check-scans.txt`
-that take no longer than that; the `run` rows run in the `lint` job. The check before an upload leaves them out.
 
-`ci.yml` is the full run on main. `main-full.yml` starts it at every tenth merged commit, and once a night
+`pr.yml` calls it with `PICK_WIDE=<seconds>`. Then it also starts
+
+- the tests that read or copy a changed file without naming its path: by a relative path, through a library or a
+  copied folder, around a program that loads it, or around one that reads a moved file (`linked-tests.py`);
+- the `long` scans of `final-check-scans.txt` that take no longer than those seconds; the `run` rows run in the `lint` job.
+
+A linked test over 5 minutes starts only when it reads, copies or names the changed file itself; otherwise the log of
+the pick says that it runs only in the full run. The check before an
+upload starts neither group.
+
+`ci.yml` is the full run on main. `main-full.yml` starts it after every merge, and once a night
 if main moved, one run at a time; its summary lists the merges it covers.
 By hand: `gh workflow run ci.yml --ref main`.
 The full guard-corpus replay (about 143 minutes) runs at night in `proofs-nightly.yml`; the run on main
@@ -77,6 +85,7 @@ jobs into one result.
 | `unchecked-mktemp-range` (read sinks) | The `ci-quick` group also runs `scripts/ci/check-host-file-read-sinks.sh`, which flags newly added shell that reads an argv/env-named file with no allowlist (escape: `# read-sink-ok: <why>`). |
 | `lint` (test ratchet) | `scripts/ci/lint-changed.sh` also runs `scripts/ci/check-test-ratchet.sh`: a PR that adds a test file, or raises the total in `suite-durations.tsv` (read, never edited), needs a `Promise:` line of three or more words in the new file's first 20 lines or in a commit message. A move or a delete never trips it. |
 | `lint` (swallowed errors) | `scripts/ci/lint-changed.sh` also runs `scripts/lint/check-swallowed-errors.sh --range` with the copy of the rule on main: a `.sh` or `.mjs` program under `scripts/` that the PR touches may not hold a swallowed error on a line that was not there before, and no count in `scripts/lint/swallowed-errors-baseline.txt` may grow. A line that is right as it stands carries `swallow-ok: <reason>`. Tests and fixtures are not judged. |
+| `lint` (quiet grep behind a pipe) | `scripts/ci/lint-changed.sh` also runs `scripts/lint/check-quiet-grep-pipe.py --range` with the copy of the rule on main: a new line in a shell script with `pipefail` may not pipe a text into `grep -q`, `grep -m1` or the like. `grep` stops at the first hit, the writer gets a broken pipe, and a hit counts as "not found" by chance. Write `grep -q word <<< "$text"` or `grep -q word < <(program)`. A fixed text in front of the pipe is fine. There is no exception by comment. |
 
 ---
 

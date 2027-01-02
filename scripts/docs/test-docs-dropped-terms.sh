@@ -53,102 +53,10 @@ docs/internals/egress-matrix.md	  the GLM lane are de-listed** for vault/handove
 docs/internals/egress-matrix.md	  subscription usage budget, which this matrix does not gate. `graphify-fence.sh` maps `glm`/`zai`
 docs/internals/egress-matrix.md	  and a Z.ai `ANTHROPIC_BASE_URL` to `zai-glm`, which the matrix denies on private
 docs/internals/egress-matrix.md	  corpora (it stays allow on `himmel-code`), and has no kimi mapping, so `--backend kimi` hits the undeclared-literal-provider
-docs/internals/enforcement.md	leftover Codex copy, which was costing a `pwsh`→`cmd`→`bash` spawn on every
-docs/internals/enforcement.md	Fires on `Bash|PowerShell|mcp__.*`. Keyed on `HIMMEL_WORKER=1`, the
-docs/internals/enforcement.md	- **Pin-dir class:** a Bash/PowerShell command whose text names
-docs/internals/enforcement.md	**What drops is the node launches, not the Git Bash ones** — the members stay one
-docs/internals/enforcement.md	shell each by design (no extra wrapper shell), so the per-Git-Bash pool cost is
-docs/internals/enforcement.md	- **Matchers are disjoint** — `Bash`, `PowerShell`, `Read|Grep`, the Edit/Write
-docs/internals/enforcement.md	(measured 2026-08-22: the 10-member Bash chain 2.1 s p95, the 5-member PowerShell
-docs/internals/enforcement.md	shell is **dominated by Windows process-start and therefore by whatever else the
-docs/internals/enforcement.md	same resolver the wired hooks use: on Windows a bare `bash` can be the WSL
-docs/internals/enforcement.md	launcher or a 0-byte WindowsApps alias, which would time a different shell than
-docs/internals/enforcement.md	this inventory over Windows PATH roulette (the WSL stub, the 0-byte Store
-docs/internals/enforcement.md	  spelling falls through, as does a drive-letter payload `cwd`. Windows Git
-docs/internals/enforcement.md	- **Windows Git Bash drive-letter paths.** The three
-docs/internals/enforcement.md	  Linux-only tested — the cases simulate the spelling; Git Bash itself was not run.
-docs/internals/enforcement.md	  literal name. So Windows Git Bash always gets a prompt.
-docs/internals/enforcement.md	Bash/PowerShell payload whose command is missing or not a string.
-docs/internals/enforcement.md	Fires on Edit/Write/MultiEdit/NotebookEdit, plus a textual Bash/PowerShell
-docs/internals/enforcement.md	**The Bash/PowerShell arm is textual and blunt.** It does not parse commands. It fires when the
-docs/internals/enforcement.md	PowerShell arm's; the Bash arm judges EVERY segment holding a
-docs/internals/enforcement.md	(backslash-newline) is removed as a pair. The PowerShell arm deletes quotes
-docs/internals/enforcement.md	a PowerShell read of the file piped or redirected onward (the Bash arm
-docs/internals/enforcement.md	- a POSIX-mount spelling (`/c/Users/…`) of a Windows drive root.
-docs/internals/enforcement.md	Fires on Bash/PowerShell/Read/Grep. Refuses any tool call that would
-docs/internals/enforcement.md	outer clause and the recursed `bash -c` body; PowerShell's
-docs/internals/enforcement.md	Fires on Bash/PowerShell. Shared floor with the Codex lane — ports the
-docs/internals/enforcement.md	tool-permission config: recursive `rm` / Windows `del`/`erase`/`rd`/`rmdir`,
-docs/internals/enforcement.md	spelling (`schtasks` mutating verbs, the PowerShell
-docs/internals/enforcement.md	`Schedule.Service` COM object, while the read-only diagnostics `schtasks
-docs/internals/enforcement.md	`pskill`/`kill -9`), system shutdown/reboot/logoff, Windows registry
-docs/internals/enforcement.md	(`sudo`, `env`, `cmd /c`, `powershell`/`pwsh -c`) and an executable-path
-docs/internals/enforcement.md	Fires on Bash/PowerShell. Every worktree of a checkout shares ONE `refs/stash`,
-docs/internals/enforcement.md	CLOSED on missing `jq` or malformed JSON. PowerShell is unguarded.
-docs/internals/enforcement.md	Fires on Bash/PowerShell. Refuses a tool call that registers an OS scheduler
-docs/internals/enforcement.md	when the command BOTH (a) registers a job — `schtasks /create`,
-docs/internals/enforcement.md	Why: a hand-rolled `schtasks /create … /tr <bat>` whose `.bat` is just
-docs/internals/enforcement.md	scheduler's default cwd `C:\Windows\System32`, so the relaunch runs OUTSIDE the
-docs/internals/enforcement.md	repo — a stray `~/.claude/projects/C--Windows-System32` project gets registered,
-docs/internals/enforcement.md	split across two calls — write the `.bat` in call 1, `schtasks /create
-docs/internals/enforcement.md	Fires on Bash/PowerShell. Denies a per-call env-prefixed invocation of a
-docs/internals/enforcement.md	shell variables, PowerShell-native `$env:` syntax, `sudo`/`xargs`/`find
-docs/internals/enforcement.md	Fires on Bash/PowerShell. Membership in the `docker` group is
-docs/internals/enforcement.md	  (`.ssh .aws .gnupg .kube .docker .config`), and the Windows home tree
-docs/internals/enforcement.md	project-local/allowed; Windows `\`→`/` with drive-colon-aware `-v` splitting;
-docs/internals/enforcement.md	Fires on Bash/PowerShell. Blocks a `git commit` whose target branch has an
-docs/internals/enforcement.md	Fires on Bash/PowerShell. Blocks a `gh pr merge` while the target PR has
-docs/internals/enforcement.md	Fires on `Edit|Write|MultiEdit|NotebookEdit|Bash|PowerShell`, but only when
-docs/internals/enforcement.md	exhaustive — the exact path is always in hand) plus the Bash/PowerShell
-docs/internals/enforcement.md	(glued redirects, attached `-t`, PowerShell aliases) with no sign of
-docs/internals/enforcement.md	interpreters/PowerShell readers like `Get-Content`/`Select-String`/...) is
-docs/internals/enforcement.md	any PowerShell writer or its built-in alias, or a tool this fence has never
-docs/internals/enforcement.md	flag (node/bun/deno `-e`/`--eval`, python `-c`, bash/sh `-c`, pwsh
-docs/internals/enforcement.md	> arm (settings-chain entries are `Bash`/`PowerShell`-only), and a `--chain`
-docs/internals/enforcement.md	  The hang armor (the Windows Store python stub was observed wedging
-docs/internals/enforcement.md	rather than an unbounded call. The GNU part is load-bearing on Windows:
-docs/internals/enforcement.md	`command -v timeout` also matches `C:\Windows\System32\timeout.exe`, which is a
-docs/internals/enforcement.md	first — so a Windows-style spelling such as `scripts\hooks\x.sh` is still caught — and
-docs/internals/enforcement.md	   locale set, `TZ`, the `XDG_*` base dirs), `BUN_INSTALL`, the `MSYS*` names and
-docs/internals/enforcement.md	   list still carries the Windows set (`SYSTEMROOT`, `WINDIR`, `COMSPEC`,
-docs/internals/enforcement.md	   enumerated empirically on Windows Git-Bash — every interpreter and every
-docs/internals/enforcement.md	the gate-off path previously cost ~1.7s of process spawns on Windows Git Bash.
-docs/internals/enforcement.md	cross-platform-sensitive path (`*.sh`, `*.bash`, `*.zsh`, PowerShell files,
-docs/internals/enforcement.md	`pwsh`. Empty (`Platforms tested:`) and unrecognised
-docs/internals/enforcement.md	**Bash-only.** There is no PowerShell execution path for
-docs/internals/enforcement.md	(`'VAR': 1`, `VAR: '1'`) and PowerShell `$env:VAR = 1`, and only exactly `1` (not
-docs/internals/enforcement.md	| A `Bash`/`PowerShell` command matching either (i) a keyword/substring hit — `refs/remotes/`, `remotes/origin/`, `symbolic-ref`, `remote set-head`, `remote set-url`, `remote add`, `remote remove`, `remote rm`, `remote rename`, `update-ref`, `insteadOf`, `remote.origin.url` — anywhere in the (lowercased) command text, or (ii) a command-position `git [global-flags] (fetch\|push\|pull)` shape carrying an explicit refspec whose **destination** writes remote-tracking space — `refs/remotes/…`, or an `<a>/<b>` shorthand whose `<a>` is a real remote/tracking namespace in this repo — regardless of which remote is named, and including via `git -C <dir>` | A native dispatched worker (`HIMMEL_WORKER=1`); a headed operator session never reaches `worker_lane` and is unaffected | Deny, rc=2 | `HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1` set in the **launching** shell (same bypass var as the pin-dir class — one escape hatch covers both hook-integrity fences; it is honoured only inside a linked worktree of the session's recorded repo and audited, so the primary checkout keeps both fences on) |
 docs/internals/enforcement.md	**Both fences in the file are fixed, by ONE shared joiner.** The GLM-lane
 docs/internals/enforcement.md	The GLM lane is currently **dropped**; that is recorded as a fact, and it is
 docs/internals/enforcement.md	   and the GLM-lane shape matchers (round 5).
-docs/internals/harness-compat.md	> **Platform tier:** Windows is dropped and its PowerShell twins are
-docs/internals/harness-compat.md	> target bash (still bash 3.2-safe, for macOS). Windows
-docs/internals/harness-compat.md	stubbed `claude`/`codex`/`pwsh` — it never spends a token.
-docs/internals/harness-compat.md	  Windows-runner subsection below for the two traps that follow. A hook entry may
-docs/internals/harness-compat.md	  carry `commandWindows` (alias `command_windows`) as a per-platform override.
-docs/internals/harness-compat.md	#### Windows hook runner = `pwsh -Command` — the two traps
-docs/internals/harness-compat.md	**Live finding (2026-08-21, codex-cli 0.149.0, native Windows, no WSL).** A
-docs/internals/harness-compat.md	`pwsh.exe -NoProfile -Command "<hook command>"`. Two consequences:
-docs/internals/harness-compat.md	1. **Bare `bash` = the WSL launcher.** PATH lookup from that pwsh resolves
-docs/internals/harness-compat.md	   `bash` to `C:\Windows\System32\bash.exe` — the *machine* PATH lists System32
-docs/internals/harness-compat.md	   after). With WSL wedged on the box (`wsl -l -v` itself hung) every bare-`bash`
-docs/internals/harness-compat.md	   events). Codex kills the `pwsh` tree on timeout, but immediately spawns the
-docs/internals/harness-compat.md	2. **A command that STARTS with a quoted path is a pwsh string expression.**
-docs/internals/harness-compat.md	   leading `& ` (`& "C:\…\bash.exe" "…"`), or Codex's `commandWindows` field.
-docs/internals/harness-compat.md	**Tooling (this ticket):** a Windows-only probe (removed with Windows)
-docs/internals/harness-compat.md	**Empirical event / tool-name matrix (codex-cli 0.149.0, Windows, `codex exec`
-docs/internals/harness-compat.md	command text is **PowerShell** (`Get-Content`, `Remove-Item`, …), so reader/
-docs/internals/harness-compat.md	is itself a Codex compat alias (Claude-engine), which is why the `PowerShell`
-docs/internals/harness-compat.md	runs hooks through Git Bash (`bash -c`) with `CLAUDE_PROJECT_DIR`/`CLAUDE_PLUGIN_ROOT`
-docs/internals/harness-compat.md	himmel-ops / codex / qmd) on this Windows box: 51 replayed, **every one ≤1.0s**,
-docs/internals/harness-compat.md	  a pwsh→cmd→bash chain for a guaranteed `exit 0`. Now removed, and
-docs/internals/harness-compat.md	  `bash -c "exit 0"` startup smoke test before the adapter — pwsh → cmd →
-docs/internals/harness-compat.md	`pwsh → cmd.exe → Git Bash → adapter` stack **per hook entry**, so the nine
-docs/internals/harness-compat.md	diagnostic batches peaked at 119–120 Git Bash processes). A `.codex/run-hook.sh`
-docs/internals/harness-compat.md	over-declaration is both noise AND a hook killed mid-flight: on Windows the
-docs/internals/harness-compat.md	- **execution:** Codex falls back to `$SHELL -lc` (Unix) when no shell is configured; on Windows (dropped) every hook was observed running as `pwsh -Command`, so see the
 docs/internals/known-findings.md	   | `STALE row=N uses=U reason=<r> …` | delete the CodeRabbit learning in the CodeRabbit UI, keep it with a recorded reason, or assign a new class id (a new class id leaves the old learning in the export, where it keeps counting as `STALE` until deleted in the UI; keeping it with a reason does not remove it from the count). Reasons, first hit wins: `windows`, `glm`, `private-repo-propagation`, `file-gone` (the row's file is absent from `git ls-files`; rows from another repository, or with no repository, are skipped), `closed-deferral HIMMEL-n (<status>)` (it defers to a ticket now Done/Closed) |
-docs/internals/known-findings.md	  shell/PowerShell twin drift (5). Those became the `fix` / `checklist` detectors; the
 docs/internals/known-findings.md	  Retired open-weight critics (kimi, qwen, gptoss, laguna) disproved at 70-90 %
 docs/internals/known-findings.md	  and are already off the panel; codex 23 %, codex-adv 6 %, glm 17 %,
 docs/internals/lane-calibration.md	$2.50 above; Haiku 4.5 was $1 / $5), a tokenizer about 30 % heavier than 4.5, and
@@ -182,10 +90,6 @@ docs/internals/validation-gates.md	   critics made more trouble than they were w
 docs/internals/script-runtime-practices.md	## 2. What it costs — MSYS spawn economics
 docs/internals/script-runtime-practices.md	> Historical: measured on the Windows MSYS host, which is no longer supported.
 docs/internals/worker-spawn-matrix.md	- `scripts/telegram/phi-egress-guard.ts` (renamed from `glm-guard.ts`)
-docs/internals/worker-spawn-matrix.md	write (`pwsh Set-Content`) went through — the fix for such gaps is structural
-docs/internals/enforcement.md	> **Platform tier:** Windows is dropped: no Windows host is
-docs/internals/enforcement.md	> supported or tested. A Windows, PowerShell or Git Bash note below describes
-docs/internals/enforcement.md	`fedora`, `arch`, `wsl`, `posix`, `gitbash`, `git-bash`, `powershell`,
 docs/internals/lane-calibration.md	| `glm` — GLM lane | impl | — | — | — | removed: dropped, registry row and dispatcher deleted |
 docs/setup/footprint.md	| The personal or medical vault you declare, so local guards keep it away from cloud backends | `~/.config/claude-glm/phi-roots` | user | himmel | Not removed yet: uninstall leaves these lines in place | `phi-roots` |
 docs/setup/install.md	> **Windows is not supported**. himmel runs on Linux and macOS.
@@ -230,7 +134,7 @@ docs/internals/lane-calibration.md	| codex gpt-6.1-sol | 14/14 | not priceable (
 docs/internals/lane-calibration.md	| `fable[1m]` (alias) | `claude-fable-5-1` | `Fable 5.1` | **no — silently stripped** |
 docs/internals/lane-calibration.md	Fable 5.1 and Anthropic's Fable 5.1 prompting guide's instruction to re-run
 docs/internals/lane-calibration.md	  `gpt-6.1-sol` slug, so its `cost_usd` ($0.14-$0.96 per run) is not a bill. The
-docs/internals/lane-calibration.md	`gpt-6.2-sol`, or set `models.gpt`, to use Sol. Use the same brief structure for GPT-6.1 and
+docs/internals/lane-calibration.md	and `persistent` go to Astra without that. Use the same brief structure for GPT-6.1 and
 docs/internals/lane-calibration.md	### Lane-fit eval: Haiku 5.5 vs Sonnet 5.5 vs codex gpt-6.1-sol (2026-10-08)
 docs/internals/lane-calibration.md	| `--model claude-fable-5-1` (plain) | 1000000 |
 docs/internals/lane-calibration.md	  on Fable 5.1 and later, Opus 5.5, Sonnet 5.5 and Haiku 5.5 with an API key or a
@@ -266,7 +170,7 @@ docs/internals/lane-calibration.md	($8 / $40, Google Cloud only for now). Opus 5
 docs/internals/lane-calibration.md	2026-11-11; Fable 5.1 was $10 / $50). That is twice the Opus 5.6 rate for
 docs/internals/lane-calibration.md	and at writing copy, and slightly worse to talk to than Opus 5.5: read tone-sensitive output before it ships.
 docs/internals/lane-calibration.md	and test several levels, `low` included, because a level does not think as much as it does on Opus 5.5.
-docs/internals/lane-calibration.md	Antigravity on 2026-12-01. Claude Opus 5.5 and Claude Sonnet 5.5 draw the "Claude and GPT
+docs/internals/lane-calibration.md	since 2027-01-01. Claude Opus 5.5 and Claude Sonnet 5.5 draw the "Claude and GPT
 docs/internals/lane-calibration.md	| Benchmark | Carbon / Opus 5.5 | Neon / Opus 5.5 | Hydrogen / Sonnet 5.5 | Argon / Sonnet 5.5 / Opus 5.5 |
 docs/internals/lane-calibration.md	`claude-opus-5-6`. The rows above were measured on Opus 5 and have **not** been
 docs/internals/lane-calibration.md	cost per task (measured on Opus 5.5, not re-run for Opus 5.6). A Fable worker still needs a `> **Tier:** fable — <category>:
@@ -286,13 +190,11 @@ docs/evals/review-panel.md	| `claude-sonnet-5-5` | 12 | 5 | 3 | 0 | 9 | 0 | 100.
 docs/internals/lane-calibration.md	  are one group; Claude Opus and Sonnet 5.5 are the other.
 docs/internals/lane-calibration.md	**2026-09-28:** the Sonnet tier moved to `claude-sonnet-5-5`
 docs/internals/lane-calibration.md	- **Haiku 5.5 is about 15x cheaper than Sonnet 5.5** ($0.19 against $2.98) at
-docs/internals/lane-calibration.md	`claude-sonnet-5-5` stays selectable on the helper, api and one-shot chains and stays ranked `standard` behind it, so
 docs/internals/lane-calibration.md	on this task set (0.064 vs 0.706), and 15x cheaper than Sonnet 5.5 at the same
 docs/internals/lane-calibration.md	volume classification/extraction/routing is Haiku; agentic coding is Sonnet 5.5
 docs/internals/lane-calibration.md	| Sonnet 5.5 medium | 4/4 | $0.955 | 241 | 4.25 / 5.00 / 4.25 / 4.75 |
 docs/internals/lane-calibration.md	| Sonnet 5.5 | 14/14 | $2.98 | 7.2 | 49 | 9 | 4.43 / 4.86 / 3.86 / 4.29 |
 docs/internals/lane-calibration.md	| Sonnet 5.5 | Keeps open-ended and multi-file work | fewest turns, best scope discipline; no pass-rate edge on this set |
-docs/internals/lane-calibration.md	| standard | anthropic | sonnet | claude-sonnet-5-5 | helper, api, one-shot | low, medium, high, xhigh | docs/internals/lane-calibration.md#tier-semantics |
 docs/internals/lane-calibration.md	| standard | google-antigravity | antigravity-t3 | claude-sonnet-5-5 (scoped) | impl, helper | medium, high | decision 2123 |
 docs/internals/lane-calibration.md	| deep | google-antigravity | antigravity-t3 | claude-opus-5-5 (scoped) | impl, think, helper | medium, high | decision 2123 |
 docs/internals/lane-calibration.md	| `antigravity-t3` — Antigravity T3 thread | t3-thread | `thought_level` low/medium/high/xhigh maps 1:1 to himmel effort; xhigh only on Neon and Helium | unverified/varies | two pools, each with a 5-hour and a weekly bucket: every Gemini model draws bank `antigravity-gemini`, Claude Opus and Sonnet 5.5 draw bank `antigravity-third-party`; the lane preflight refuses a dispatch onto an empty pool (see [Quota](#gemini-4-on-the-t3-antigravity-lane)) | `gemini-4-carbon` (`deep` medium/high, `top` high), `gemini-4-neon` (`standard` medium/high, `deep` high/xhigh), `gemini-helium` (`leaf` low/medium, scoped `standard` medium/high/xhigh), `claude-opus-5-5` (`deep` medium/high) and `claude-sonnet-5-5` (`standard` medium/high), both never as a judge, per Decision 2123; Gemini tiers per Decisions 1328 and 2156, benchmark citations in [Gemini 4 on the T3 Antigravity lane](#gemini-4-on-the-t3-antigravity-lane); standalone Argon and 3.8-flash retired from consumer Antigravity/T3 on 2026-12-01; google-antigravity gets the anthropic verdict on himmel-code, handover-state and luna for every purpose (operator ruling 2026-11-28, widening Decision 1259); salus stays inference only |
@@ -484,9 +386,7 @@ for page in $PENDING; do
 done
 
 PWSH_CALL=$'(^|[^A-Za-z0-9_.-])["\']?(pwsh|powershell)(\\.exe)?["\']?[[:space:]]+(-[A-Za-z]+([[:space:]]|$)|[^[:space:]]*\\.ps1)|(spawn|spawnSync|exec|execSync|execFile|execFileSync)\\([[:space:]]*.(pwsh|powershell)(\\.exe)?.[,)]'
-PWSH_ALLOW='scripts/cr/test-cr-guarded-closure.sh
-scripts/docs/test-docs-dropped-terms.sh
-scripts/handover/test-merge-on-green.sh'
+PWSH_ALLOW='scripts/docs/test-docs-dropped-terms.sh'
 
 pwsh_calls() {
   while IFS= read -r f; do

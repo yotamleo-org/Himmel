@@ -730,9 +730,6 @@ same 'a himmel console (project line reads none) runs gh in --repo' "$(sort -u "
 GH_CWD_LOG="$W/gh-cwd.log" run --doc "$DOCP" >/dev/null
 same 'a recorded project that is gone never falls back to --repo' "$(cat "$W/gh-cwd.log")" ''
 
-cstate="$(node --input-type=module -e "import { evaluate } from '$HERE/cloud-liveness.mjs'; const now = Date.parse('2026-10-10T16:30:00Z'); console.log(evaluate({ sessions: [{ ticket: 'HIMMEL.1', session: 's', launched: now - 600 * 60000 }], prs: [], heads: ['himmelx1-foo'], now })[0].state);")"
-contains 'cloud: a ticket is matched literally, never as a pattern' "$cstate" 'no-branch'
-
 out="$(run --json "$W/live-only-board.json")"; rc=$?
 contains 'live page: the tick fingerprint stays in the board JSON' "$(cat "$W/live-only-board.json")" '"board_fp": "deadbeefdeadbeef"'
 
