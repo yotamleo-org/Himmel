@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 # The command for `before-after run` on a change of the web pages: pictures of the named pages, wide and on a phone,
 # filled with made-up data. docs/internals/pr-evidence.md says how to start it.
-# usage: record-pages.sh <page>...    such as: record-pages.sh config 'status?view=workflow'
-# `fleet` and `fleet?tab=trends` are the Fleet page; `plain:health` is Health as an install without the operator's view shows it.
+# usage: record-pages.sh <page>...    such as: record-pages.sh config 'status?view=workflow' 'fleet?tab=trends' plain:health
 set -uo pipefail
 [ $# -gt 0 ] || { sed -n 4p "$0" >&2; exit 2; }
 : "${BEFORE_AFTER_OUT:?start it with before-after run}"

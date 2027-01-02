@@ -117,6 +117,7 @@ let currentPage = PAGES[0];
 const probeStatus = () => (lastProbe ? renderProbe(lastProbe) : `<p class="sub" id="status">loading…</p>`);
 
 const OLD_ROUTES = { setup: "secrets", configure: null };
+const MOVED = { __proto__: null, shift: "#/status?view=live", report: "#/status?view=now", soaks: "#/health" };
 const TILE_IDS = ["project", "secrets", "review", "tracker", "scope", "remote"];
 
 function route() {
@@ -130,16 +131,9 @@ function route() {
     hash = "#/status?view=workflow";
     history.replaceState(null, "", location.pathname + location.search + hash);
   }
-  if (/^#\/shift(?![\w-])/.test(hash)) {
-    hash = "#/status?view=live";
-    history.replaceState(null, "", location.pathname + location.search + hash);
-  }
-  if (/^#\/report(?![\w-])/.test(hash)) {
-    hash = "#/status?view=now";
-    history.replaceState(null, "", location.pathname + location.search + hash);
-  }
-  if (/^#\/soaks(?![\w-])/.test(hash)) {
-    hash = "#/health";
+  const moved = MOVED[/^#\/(\w+)(?![\w-])/.exec(hash)?.[1]];
+  if (moved) {
+    hash = moved;
     history.replaceState(null, "", location.pathname + location.search + hash);
   }
   const m = /^#\/(\w+)(?:\/([^/?#]+))?(?:\?([^#]*))?/.exec(hash) || [];
