@@ -656,15 +656,15 @@ while IFS="$US" read -r seq branch tip committed ahead key forge_row wt old_clas
             fi
             if patch_id_landed "$branch"; then class="STALE"; aged=0; evidence="$PATCH_ID_EVIDENCE"; fi
         fi
-        names=""
         [ "$delta_rc" -eq 0 ] || id=""
         if [ -n "$id" ] && [ -z "$known_mb" ]; then
-            names="$(git diff --no-renames --name-only "${BASE}...${branch}" 2>/dev/null)" || id=""
+            if git diff --no-renames --name-only "${BASE}...${branch}" > "$work_dir/names.$shard" 2>/dev/null; then
+                awk -v OFS="$US" -v b="$branch" -v id="$id" '{ print "F", b, id, $0 }' "$work_dir/names.$shard" >> "$work_dir/new-files.$shard"
+            else
+                id=""
+            fi
         fi
-        if [ -n "$id" ]; then
-            [ -z "$names" ] || awk -v OFS="$US" -v b="$branch" -v id="$id" '{ print "F", b, id, $0 }' <<< "$names" >> "$work_dir/new-files.$shard"
-            printf '%s\n' "V$US$branch$US$id$US$class$US$evidence$US$key$US$mb$US$whole" >> "$work_dir/new-verdicts.$shard"
-        fi
+        [ -z "$id" ] || printf '%s\n' "V$US$branch$US$id$US$class$US$evidence$US$key$US$mb$US$whole" >> "$work_dir/new-verdicts.$shard"
     fi
 
     if [ -n "$closed_pr" ] && [ "$delta_rc" -eq 0 ] && { [ "$class" = "UNLANDED-LIVE" ] || [ "$class" = "STALE" ]; }; then
