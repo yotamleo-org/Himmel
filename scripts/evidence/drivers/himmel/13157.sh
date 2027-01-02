@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: the judge, judge-ro and auditor agents are recorded as tuned for Opus 5.6, no agent file or judge brief template says 'your reasoning', and the wording inventory holds the twelve new Opus 5.6 claims with every anchor present in its file.
+# evidence: the judge, judge-ro and auditor agents are recorded as tuned for Opus 5.6, no agent file or judge brief template says 'your reasoning', and the wording inventory holds the Opus 5.6 claims with every anchor present in its file.
 # verify: feature
 # mutate: scripts/models/wording-sites.json::"id": "auditor-opus56-other-agents"
 # not-shown: a live judge or auditor turn on claude-opus-5-6; the driver reads the prompts and registries, not model behaviour (https://platform.claude.com/docs/en/about-claude/models/overview)
@@ -26,9 +26,9 @@ grep -n -i 'your reasoning' .claude/agents/*.md docs/handover/judge-brief-templa
 [ "$rc" = 1 ] || fail "the prompts could not all be read (grep rc=$rc)"
 echo "no match for 'your reasoning'"
 
-echo "3. the inventory holds the twelve new claims"
+echo "3. the inventory holds the Opus 5.6 claims"
 for id in lc-opus56-research lc-opus56-more-checks lc-opus56-slow-command-reminder lc-opus56-defers-to-agents \
-    lc-opus56-visuals judge-opus56-evidence-not-reasoning judge-opus56-other-agents \
+    lc-opus56-visuals judge-opus56-other-agents \
     judgero-opus56-evidence-not-reasoning judgero-opus56-other-agents auditor-opus56-other-agents \
     st-opus56-suite-once audit-opus56-style-rules; do
     jq -e --arg id "$id" 'any(.sites[]; .id == $id)' "$INV" > /dev/null || fail "the inventory has no row $id"

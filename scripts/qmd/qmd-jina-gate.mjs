@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // qmd-jina-gate.mjs - refuse a remote qmd model for any index that holds a collection the egress matrix denies for that provider. Usage: node qmd-jina-gate.mjs [--resolve] <index.yml> [<index.sqlite>] | --provider <index.yml>. Exit 0 allowed (also when no role is remote), 3 refused (egress or maintenance), 2 usage/unreadable.
 // Every remote role (`openai:` URI off loopback; remote when EITHER the config or QMD_EMBED_MODEL, QMD_RERANK_MODEL, QMD_GENERATE_MODEL names one; base URL config-first via QMD_OPENAI_BASE_URL) x every collection must be allowed by the shared egress-matrix-eval.mjs for <corpus> x <provider> x <purpose> via qmd-collection-corpus.json; an unmapped collection is denied, and a PINNED provider accepts only its pinned model per role.
-// A collection is also refused when its path overlaps a PHI root (equal, inside or containing: the graphify fence lists phi-roots and egress-denylist under CLAUDE_GLM_CONFIG_DIR, a `.salus` marker at the path or an ancestor, every salus collection in the sibling index configs). `--provider` checks nothing: it prints the provider this gate resolves for the base URL (openrouter, jina, local, openai-unconfigured, openai-unparseable, <host>-insecure-<scheme>, <host>-unrecognised) and exits 0, so a caller that sends a key reads the host the same way.
+// A collection is also refused when its path overlaps a PHI root (equal, inside or containing: the graphify fence lists phi-roots and egress-denylist under CLAUDE_GLM_CONFIG_DIR, a `.salus` marker at the path or an ancestor, every salus collection in the sibling index configs). `--provider` checks nothing: it prints the provider this gate resolves for the base URL (openrouter, local, openai-unconfigured, openai-unparseable, <host>-insecure-<scheme>, <host>-unrecognised) and exits 0, so a caller that sends a key reads the host the same way.
 import { execFileSync } from "node:child_process";
 import { accessSync, constants, existsSync, lstatSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
@@ -187,7 +187,6 @@ function providerOf() {
   const host = url.hostname.replace(/^\[|\]$/g, "");
   if (["localhost", "127.0.0.1", "::1"].includes(host)) return null;
   if (url.protocol !== "https:") return `${host}-insecure-${url.protocol.replace(":", "")}`;
-  if (host === "jina.ai" || host.endsWith(".jina.ai")) return "jina";
   if (host === "openrouter.ai") return "openrouter";
   return `${host}-unrecognised`;
 }
@@ -217,13 +216,12 @@ for (const [role, purpose] of Object.entries(PURPOSE)) {
     continue;
   }
   if (provider.endsWith("-unrecognised")) {
-    refusals.push(`${role} endpoint ${shownBase} is not a recognised provider (jina, openrouter)`);
+    refusals.push(`${role} endpoint ${shownBase} is not a recognised provider (openrouter)`);
     continue;
   }
   if (urlHasUserinfo && !refusals.some((r) => r.startsWith("the base URL carries")))
     refusals.push("the base URL carries credentials (userinfo): the provider key belongs only in the qmd service's environment (QMD_OPENAI_API_KEY)");
   if (process.env.QMD_GATE_REQUIRE_KEY === "1" && !process.env.QMD_OPENAI_API_KEY
-      && !(provider === "jina" && (process.env.JINA_API_KEY || process.env.JINA_API))
       && !refusals.some((r) => r.includes("no provider key")))
     refusals.push("a remote model is configured but no provider key is in this process environment (QMD_OPENAI_API_KEY): the service would send content unauthenticated");
   if (PINNED[provider]) {

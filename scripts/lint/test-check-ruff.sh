@@ -51,14 +51,18 @@ start shrunk && branchy big 49 > tools/big.py && keep
 green; say $? "an old function over the limit that shrinks"
 change broken tools/new.py 'def ('
 red 'tools/new.py:1:'; say $? "a file that does not parse"
-change later tools/new.py 'def f(a, b):' '    return list(zip(a, b))'
-red 'B905'; say $? "two lists read side by side without a word on their lengths"
+change later tools/new.py 'def f(x):' '    match x:' '        case 1:' '            return 2'
+red 'tools/new.py:2:'; say $? "a statement that Python 3.9 cannot read"
+change union tools/new.py 'def f(x: int | None):' '    return x'
+red 'FA102'; say $? "a type that stops Python 3.9 when the file is loaded"
+change zip tools/new.py 'def f(a, b):' '    return list(zip(a, b))'
+green; say $? "two lists read side by side, for which Python 3.9 has no word on their lengths"
 start beside && echo 'import sys' >> tools/old.py && keep
 red 'sys' && ! grep -q 'os' "$t/out"; say $? "in a file with an old finding only the new one shows"
 change foreign theirs/new.py 'import sys'
 red 'sys'; say $? "what a change brings into a folder with a VENDORED.md"
 
-git checkout -q main && check --all; [ "$?" = 1 ] && [ "$(wc -l < "$t/out")" -eq 1 ] && grep -q '^tools/old.py:1:.*F401' "$t/out"; say $? "the whole tree shows every finding but the old complexity and the old zip"
+git checkout -q main && check --all; [ "$?" = 1 ] && [ "$(wc -l < "$t/out")" -eq 1 ] && grep -q '^tools/old.py:1:.*F401' "$t/out"; say $? "the whole tree shows every finding but the old complexity"
 
 git checkout -q grown && mkdir "$t/bin" || exit 2
 printf '#!/bin/sh\nexit 2\n' > "$t/bin/ruff" && chmod +x "$t/bin/ruff" || exit 2
