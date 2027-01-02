@@ -411,17 +411,18 @@ for cg_name in main-full fork-drift pages ci-image snyk-weekly config-ui-e2e cor
 done
 cg_repo_root="$(cd "$HERE/../../.." && pwd)"
 cg_sched="$(grep -l '^[[:space:]]*schedule:' "$cg_repo_root"/.github/workflows/*.yml | xargs -n1 basename | sort | paste -sd, -)"
-cg_watched="$(sed -n 's/^WORKFLOWS="\([^"]*\)"/\1/p' "$HERE/ci-cadence.sh" | tr ' ' '\n' | cut -d: -f1 | sort | paste -sd, -)"
+cg_watched="$(tail -n +2 "$cg9247/cache" | cut -f1 | sort | paste -sd, -)"
 same 'ci-cadence.sh watches every scheduled workflow in .github/workflows' "$cg_watched" "$cg_sched"
 contains 'a failure run reads RED with its run id' "$cg_line" 'snyk-weekly:failure:3d:107:RED'
 contains 'a green run carries no flag' "$cg_line" 'main-full:success:3h:101,'
-contains 'verbose labels the field' "$(cg_tick --verbose)" 'ci cadence: main-full:success'
+contains 'verbose labels the field' "$(cg_tick --verbose | grep '^ *ci cadence: ')" 'main-full:success'
 cg_n="$(wc -l < "$cg9247/calls" | tr -d ' ')"
 cg_tick >/dev/null
 same 'a second tick inside the interval makes no gh call' "$(wc -l < "$cg9247/calls" | tr -d ' ')" "$cg_n"
-same 'the first read made one call per workflow' "$cg_n" '16'
+cg_count="$(tr ',' '\n' <<< "$cg_sched" | wc -l | tr -d ' ')"
+same 'the first read made one call per workflow' "$cg_n" "$cg_count"
 CI_CADENCE_INTERVAL_SEC=0 CG_DIR="$cg9247" CI_CADENCE_GH="$cg9247/gh" CI_CADENCE_STATE="$cg9247/cache" bash "$SUT" >/dev/null 2>&1
-same 'interval 0 reads again' "$(wc -l < "$cg9247/calls" | tr -d ' ')" '32'
+same 'interval 0 reads again' "$(wc -l < "$cg9247/calls" | tr -d ' ')" "$((2 * cg_count))"
 cg_seed; cg_row pages.yml completed skipped '4 hours' 204
 contains 'a skipped scheduled run reads SKIP' "$(cg_tick | cadence_of)" 'pages:skipped:4h:204:SKIP'
 cg_seed; cg_row snyk-weekly.yml completed success '3 days' 205
