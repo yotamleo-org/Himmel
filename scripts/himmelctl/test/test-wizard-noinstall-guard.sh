@@ -52,6 +52,8 @@ seed-worktree-local.sh
 policy.mjs
 t3-update-compare.sh
 hook-log-rotate.mjs
+project-mode.mjs
+ticket.sh
 NAMES
 
 extract_script_targets() {
@@ -121,5 +123,16 @@ url"
 [ "$required" = "$allow_modules" ] \
   || fail "caseD: bin.js requires modules beyond the node-builtin allow-set -- got: $required"
 echo "ok: caseD bin.js requires only node builtins (fs/os/path/readline/child_process/url) -- zero npm deps"
+
+started() { grep -hoF "$1" "${script_exec_files[@]}" | grep -c .; }
+if [ "$(started ticket.sh)" -ne 2 ] || ! grep -qF "'ticket.sh'), 'list'], {" "$wizard" || ! grep -qF "ticket: 'ticket.sh'" "$wizard"; then
+  fail "caseE: bin.js may name ticket.sh twice: to start it with 'list', and as the script behind 'himmelctl ticket'"
+fi
+asked=$(grep -hoE 'projectMode\([^,)]*' "${script_exec_files[@]}" | sed 's/.*(//' | LC_ALL=C sort -u | tr '\n' ' ')
+[ "$asked" = "'commit-rule' 'forge' 'pattern' 'required' verb " ] \
+  || fail "caseE: project-mode.mjs may only be asked commit-rule, forge, pattern and required -- got: $asked"
+[ "$(started project-mode.mjs)" -eq 1 ] \
+  || fail "caseE: bin.js may start project-mode.mjs only through projectMode()"
+echo "ok: caseE the installer starts both only to read: 'ticket.sh list' shows whether the local list already holds tickets, project-mode.mjs says whether the project is on GitHub, which ticket numbers fit, whether a commit must name one and whether it has its own commit rule"
 
 echo "PASS"

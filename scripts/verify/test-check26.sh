@@ -181,7 +181,7 @@ print_mode_with() { PATH="$1:$PATH" bash "$CHECK" --print-mode --anchor "$A" 2>/
 mkdir -p "$SUITE/badwc" "$SUITE/badcmp" "$SUITE/nocmp"
 printf '#!/bin/sh\nexit 1\n' > "$SUITE/badwc/wc"; chmod +x "$SUITE/badwc/wc"
 printf '#!/bin/sh\nexit 2\n' > "$SUITE/badcmp/cmp"; chmod +x "$SUITE/badcmp/cmp"
-ln -s /usr/bin/* "$SUITE/nocmp/" 2>/dev/null  # swallow-ok: a duplicate name in the farm is harmless
+ln -s /usr/bin/* "$SUITE/nocmp/" 2>/dev/null
 rm -f "$SUITE/nocmp/cmp"
 printf 'observe\0' > "$A/scripts/verify/gate-mode"
 check "26ck: a failing wc never turns observe plus a NUL byte into observe" "$(print_mode_with "$SUITE/badwc")" "enforce"
@@ -798,7 +798,7 @@ has "26ce: a path with no closing NUL is truncated" "$OUT" "unread names-truncat
 
 reset_sides
 mkdir -p "$SUITE/noflock"
-ln -s /usr/bin/* "$SUITE/noflock/" 2>/dev/null  # swallow-ok: a duplicate name in the farm is harmless
+ln -s /usr/bin/* "$SUITE/noflock/" 2>/dev/null
 rm -f "$SUITE/noflock/flock"
 ln -sf "$(command -v node)" "$SUITE/noflock/node"
 pr_begin; put scripts/x/run.sh "echo changed"; drv 9001 fix; pr_end

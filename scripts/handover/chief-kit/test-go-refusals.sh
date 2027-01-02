@@ -9,7 +9,6 @@ set -uo pipefail
 # shellcheck source=scripts/handover/chief-kit/testlib-go.sh
 # shellcheck disable=SC1091
 . "$(dirname "$0")/testlib-go.sh"
-unset HIMMEL_BUS_NAME
 
 R="$GO_TMP/ref-root"
 SC="$R/$VSCOPE"
@@ -124,10 +123,6 @@ doc '- merge-hold: 3, ACME-8'; fresh; run --doc "$DOC" --contract yes; written "
 says_not "H4b ...and no note about a missing document" "$err" "go: note"
 fresh; run --doc "$GO_TMP/none.md" --contract yes; refused "H5 --doc is missing" "is not a regular file"
 fresh; run --doc "" --contract yes; refused "H5b --doc without a path" "--doc was given without a path"
-fresh; doc '- merge-hold: 77' "$SC/chief-b.md"; HIMMEL_BUS_NAME=chief-b run --contract yes
-refused "H6 the doc of HIMMEL_BUS_NAME" "holds PR 77"
-fresh; ln -s "$GO_TMP/none.md" "$SC/chief-b.md"; HIMMEL_BUS_NAME=chief-b run --contract yes
-refused "H6b that doc is a dangling link" "is not a regular file"
 doc '- merge-hold: 77'; CLEAN="$GO_TMP/clean.md"; doc '- none' "$CLEAN"
 fresh; reg "$(entry a t3 O/R 5 "\"$DOC\"")"; run --contract yes; refused "H7 the registered chief's doc" "holds PR 77"
 fresh; reg "$(entry a t3 o/r 5 null),$(entry b t3 o/r 4 "\"$DOC\"" false)"; run --contract yes

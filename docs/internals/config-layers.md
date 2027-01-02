@@ -97,8 +97,8 @@ never the project file. Outside a git repo there is no project file.
 
 - **Behaviour keys**: the project file serves project-scope keys only:
   `CR_PROFILE`, `CR_CLAUDE_AGENTS`, `TICKET_ID_REQUIRED`, `TICKET_ID_PATTERN`,
-  `TICKET_ID_EXEMPT_AUTHORS`, `TRACKER`, `JIRA_PROJECT_KEY`, `JIRA_PROJECTS`,
-  `JIRA_BASE_URL`, `JIRA_EMAIL` and `HIMMEL_DOC_FRESHNESS`. They beat `himmel.conf.local` and
+  `TICKET_ID_EXEMPT_AUTHORS`, `TRACKER`, `CONVENTIONAL_COMMITS`, `JIRA_PROJECT_KEY`,
+  `JIRA_PROJECTS`, `JIRA_BASE_URL`, `JIRA_EMAIL` and `HIMMEL_DOC_FRESHNESS`. They beat `himmel.conf.local` and
   `himmel.conf`; the process environment still beats the project file.
   Station-scope keys (`HANDOVER_DIR`, `LUNA_VAULT_PATH`, `USER_SLUG`,
   the org and account ids, `HIMMEL_UPDATE_AUTOSTASH`, the
@@ -411,7 +411,7 @@ Behaviour config (`himmel.conf`): `HANDOVER_DIR`, `USER_SLUG`,
 `HIMMEL_WHERE_ARE_WE_STALE_HOURS`, `HIMMEL_WORKTREE_NUDGE`,
 `HIMMEL_UPDATE_AUTOSTASH`, `CR_PROFILE`, `CR_CLAUDE_AGENTS`,
 `TICKET_ID_REQUIRED`, `TICKET_ID_PATTERN`, `TICKET_ID_EXEMPT_AUTHORS`,
-`TRACKER`, and the plain settings `HIMMEL_REPO`,
+`TRACKER`, `CONVENTIONAL_COMMITS`, and the plain settings `HIMMEL_REPO`,
 `CLAUDE_HUD_ALLOW_EXTRA_CMD`, `HIMMEL_WHERE_ARE_WE_ROLLUP_TTL`,
 `HIMMEL_WHERE_ARE_WE_SEG_TIMEOUT`, `HIMMEL_JIRA_NUDGE`, `CR_APP`,
 `CR_PUBLIC_REPO`, `CLAUDE_END_SESSION_WIKI` and `SKILL_INDEX_DIR`.
@@ -630,7 +630,7 @@ Rules, enforced by `scripts/ci/check-flags.sh` on every CI event:
 - **Registered and read.** A flag the code reads must be in the registry, and a
   registered flag must have a reader.
 
-The registry holds `stacked_series`, `auto_go` and `agy_design_profile`; each row's `expires`
+The registry holds `stacked_series` and `agy_design_profile`; each row's `expires`
 date applies. Soft edges, the chain render, the merge plan and the push check carry no flag
 and run always.
 

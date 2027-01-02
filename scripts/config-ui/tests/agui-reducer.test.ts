@@ -3,7 +3,6 @@ import { join } from "node:path";
 import { mapFile } from "../agui/journal-mapper.ts";
 import { agentBadge, bandCollapsed, initialView, reduce, reduceAll, applyPatch, makeStamper, settledCount, runClock, agentState, currentCall, runningAgents, runningCount, liveness, turnEnded, failureList, failureStep, failureSentence, type View } from "../agui-web/src/reducer";
 import fixture from "../agui-web/src/fixture.json";
-const KP = "HIMMEL";
 
 const events = fixture as Array<Record<string, any>>;
 const upTo = (pred: (e: Record<string, any>) => boolean) => reduceAll(events.slice(0, events.findIndex(pred) + 1));

@@ -291,7 +291,6 @@ focus_refresh() {
     budget="${FOCUS_REFRESH_BUDGET:-480}"
     case "$budget" in '' | *[!0-9]*) budget=480 ;; esac
     tmo="${WM_FOCUS_TIMEOUT:-$((10#$budget + 30))}"
-    # swallow-ok: only the focus= line and the exit code decide; a missing line prints FAILED:rc<n>
     got="$(timeout -k 5 "$tmo" "${FOCUS[@]}" --doc "$DOC" ${MIRROR_FRESH:+--mirror-fresh "$MIRROR_FRESH"} 2>/dev/null)"; rc=$?  # gnu-ok: Linux-only kit
     case "$rc" in 124|137) echo "focus=FAILED:timeout"; return 0 ;; esac
     got="$(printf '%s\n' "$got" | tail -n 1)"

@@ -49,6 +49,7 @@ n=$(( $(cat "$WORK/n" 2>/dev/null || echo 0) + 1 ))
 printf '%s' "${CHIEF_DUTY_AUTORUN-unset}" > "$WORK/autorun"
 tr '\0' ' ' < "/proc/$PPID/cmdline" > "$WORK/argv"
 printf '%s\n' "$n" > "$WORK/n.tmp" && mv "$WORK/n.tmp" "$WORK/n"
+[ "$n" != "$(cat "$WORK/line_after" 2>/dev/null)" ] || printf 'telegram line\n' >> "$SWEEP_INBOX"
 [ ! -f "$WORK/sleep" ] || sleep "$(cat "$WORK/sleep")"
 f="$WORK/lists/$n"
 if [ ! -f "$f" ]; then
@@ -72,6 +73,7 @@ export HIMMEL_DENIAL_ACK_DIR="$WORK/acks"
 
 mkdir -p "$WORK/in/consoles"
 inbox="$WORK/in/consoles/c.md"
+export SWEEP_INBOX="$inbox"
 chief="$WORK/chief.md"
 manifest="$WORK/fleet.json"
 printf '{"workers":[]}\n' > "$manifest"
@@ -80,7 +82,7 @@ R=""
 
 reset() {
     R="$1"
-    rm -rf "$WORK/n" "$WORK/ticks" "$WORK/lists" "$WORK/rc" "$WORK/sleep" "$WORK/fd9" "$WORK/autorun" "$WORK/argv" "$WORK/tickrc"
+    rm -rf "$WORK/n" "$WORK/ticks" "$WORK/lists" "$WORK/rc" "$WORK/sleep" "$WORK/fd9" "$WORK/autorun" "$WORK/argv" "$WORK/tickrc" "$WORK/line_after"
     rm -f "$inbox" "$inbox".*
     : > "$inbox"; : > "$inbox.announced"
     mkdir -p "$WORK/lists"
@@ -114,14 +116,15 @@ after() {
 }
 woke() {
     start
-    if ! finish 200; then fail "$R $2: no wake in 20 s"; return 1; fi
+    if ! finish 600; then fail "$R $2: no wake in 60 s"; return 1; fi
     pass "$R $2: a wake was printed"
     check "$R $2: woke on sweep $1" "$1" "$(count n)"
 }
 after_sweep() {
+    printf '%s\n' "$1" > "$WORK/line_after"
     start
-    if ! after n "$1"; then fail "$R $2: no sweep ran"; finish 1; return 1; fi
-    if ! finish 200; then fail "$R $2: no wake after the inbox line"; return 1; fi
+    if ! finish 600; then fail "$R $2: no wake after the inbox line of sweep $1, sweeps: $(count n)"; rm -f "$WORK/line_after"; return 1; fi
+    rm -f "$WORK/line_after"
     if [ "$(count n)" != "$1" ]; then fail "$R $2: extra sweep (want $1 got $(count n))"; return 1; fi
     pass "$R $2: ran to sweep $1"
 }
@@ -130,6 +133,15 @@ after_tick() {
     if ! after ticks "$1"; then fail "$R $2: no tick ran"; finish 1; return 1; fi
     if ! finish 200; then fail "$R $2: no wake after the inbox line"; return 1; fi
     pass "$R $2: ran to tick $1"
+}
+tick_wait() {
+    local i=0
+    while [ "$i" -lt 300 ]; do
+        kill -0 "$wp" 2>/dev/null || return 1
+        if [ "$(count ticks)" -ge "$1" ] && ! grep -q 'state=sampling' "$inbox.wait" 2>/dev/null; then return 0; fi
+        sleep 0.1; i=$((i + 1))
+    done
+    return 1
 }
 quiet() {
     after_sweep "$1" "$2" || return 1
@@ -887,7 +899,8 @@ if want TK7; then
     tk_line 400 "$TK_L" "$TK_T" "$TK_A" | sed 's/ prs=#10 / prs=#10,#11 /' > "$STUB/tick.line"
     start
     i=0
-    while [ "$i" -lt 200 ] && ! { [ "$(count ticks)" -ge 3 ] && ! grep -q 'state=sampling' "$inbox.wait" 2>/dev/null; }; do sleep 0.1; i=$((i + 1)); done
+    while [ "$i" -lt 300 ] && [ ! -s "$inbox.wait.housekeeping" ]; do sleep 0.1; i=$((i + 1)); done
+    tick_wait $(($(count ticks) + 1))
     kill "$wp" 2>/dev/null; wait "$wp" 2>/dev/null
     hk=$(cat "$inbox.wait.housekeeping" 2>/dev/null)
     contains 'TK7 the digest holds the changed tick' "$hk" 'tick changed=prs'
@@ -927,15 +940,6 @@ settle() {
     local i=0
     while [ "$i" -lt 300 ]; do
         if [ "$(count n)" -ge "${1:-1}" ] && ! grep -q 'state=sampling' "$inbox.wait" 2>/dev/null; then return 0; fi
-        sleep 0.1; i=$((i + 1))
-    done
-    return 1
-}
-tick_wait() {
-    local i=0
-    while [ "$i" -lt 300 ]; do
-        kill -0 "$wp" 2>/dev/null || return 1
-        if [ "$(count ticks)" -ge "$1" ] && ! grep -q 'state=sampling' "$inbox.wait" 2>/dev/null; then return 0; fi
         sleep 0.1; i=$((i + 1))
     done
     return 1

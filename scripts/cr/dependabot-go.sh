@@ -76,7 +76,7 @@ sweep_one() {
     bash "$0" "$pr" "$sha" --check || { skip "not a dependency-only Dependabot PR at $sha"; return 1; }
     state=$("$GH" pr view "$pr" --json mergeStateStatus,headRefOid 2>/dev/null | jq -r '"\(.mergeStateStatus) \(.headRefOid)"' 2>/dev/null) || state=""  # swallow-ok: empty fails the equality below
     [ "$state" = "CLEAN $sha" ] || { skip "GitHub reports '${state:-unreadable}', not CLEAN at $sha"; return 1; }
-    buckets=$("$GH" pr checks "$pr" --required --json bucket --jq '.[].bucket' 2>/dev/null) || { skip "a required check is not pass"; return 1; }  # swallow-ok: a failed read refuses here, never a value
+    buckets=$("$GH" pr checks "$pr" --required --json bucket --jq '.[].bucket' 2>/dev/null) || { skip "a required check is not pass"; return 1; }
     if [ -z "$buckets" ] || grep -qvx pass <<<"$buckets"; then
         skip "a required check is not pass"; return 1
     fi
@@ -94,11 +94,11 @@ sweep_one() {
             rm -f "$q"; skip "the diff is unreadable or too big for one judge question"; return 1
         fi
         route_ask dependabot-judge || { rm -f "$q"; skip "route.mjs gave no model for the judge call, so none ran"; return 1; }
-        { mkdir -p "$judged" && mkdir "$judged/$qid" && { ( set -C; : > "$judged/$qid/owner" ) || { rmdir "$judged/$qid"; false; }; }; } 2>/dev/null || { rm -f "$q"; skip "the head is claimed by another sweep or the claim cannot be made"; return 1; }  # swallow-ok: a failed claim refuses here
+        { mkdir -p "$judged" && mkdir "$judged/$qid" && { ( set -C; : > "$judged/$qid/owner" ) || { rmdir "$judged/$qid"; false; }; }; } 2>/dev/null || { rm -f "$q"; skip "the head is claimed by another sweep or the claim cannot be made"; return 1; }
         if ! jout=$(bash "${DEPENDABOT_JUDGE_CALL:-$ANCHOR/scripts/api-lane/judge-call.sh}" --qid "$qid" --pr "$pr" --head "$sha" --question-file "$q" \
             --model "$ROUTED_MODEL" --max-budget-usd 0.50 --effort "$ROUTED_EFFORT" --timeout 600 --judge dbot-judge 2>&1); then
             rm -f "$q"
-            if { mkdir "$judged/$qid.failed" && rm -f "$judged/$qid/owner" && rmdir "$judged/$qid"; } 2>/dev/null; then  # swallow-ok: a held claim is the safe side
+            if { mkdir "$judged/$qid.failed" && rm -f "$judged/$qid/owner" && rmdir "$judged/$qid"; } 2>/dev/null; then
                 skip "the judge call recorded no verdict, released for one retry: ${jout##*$'\n'}"
             else
                 skip "the judge call recorded no verdict on its retry too, so the head stays claimed: ${jout##*$'\n'}"

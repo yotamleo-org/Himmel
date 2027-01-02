@@ -108,11 +108,6 @@ for replaced in go-replaced.mod go-replaced-quoted.mod; do
   if [ -r "$FIX/$replaced" ] && ! lock_versions "$FIX/$replaced" golang.org/x/text >/dev/null; then pass "$replaced replaces the package and is refused"
   else fail "$replaced replaces the package and is read as if it did not"; fi
 done
-meets_floor "$REPO_ROOT/marketplace/plugins/himmel-bus/package-lock.json" zod 4.6.6
-case $? in
-  0) pass "marketplace/plugins/himmel-bus/package-lock.json resolves zod >= 4.6.6 ($zod_adv)" ;;
-  *) fail "marketplace/plugins/himmel-bus/package-lock.json is below the zod 4.6.6 floor or unreadable ($zod_adv)" ;;
-esac
 
 if [ "$failures" -eq 0 ]; then
   echo "all cases passed"

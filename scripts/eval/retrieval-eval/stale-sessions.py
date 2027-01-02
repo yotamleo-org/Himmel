@@ -32,7 +32,7 @@ def load_json(path):
         with open(path) as fh:
             return json.load(fh)
     except (OSError, ValueError) as e:
-        raise SystemExit("stale-sessions: cannot read %s: %s" % (path, e))
+        raise SystemExit("stale-sessions: cannot read %s: %s" % (path, e)) from e
 
 
 def gold_count(path):
@@ -56,8 +56,8 @@ def spent(out):
         for n, line in enumerate(fh, 1):
             try:
                 total += float(json.loads(line).get("cost_usd") or 0.0)
-            except (ValueError, TypeError, AttributeError):
-                raise SystemExit("stale-sessions: cannot read the spend of %s line %d: %s" % (path, n, line.strip()[:80]))
+            except (ValueError, TypeError, AttributeError) as err:
+                raise SystemExit("stale-sessions: cannot read the spend of %s line %d: %s" % (path, n, line.strip()[:80])) from err
     return total
 
 
