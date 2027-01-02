@@ -57,7 +57,7 @@ parse_report() {
   local re_arrow='([^ ]+) -> ([^ )]+)'
   local re_tag='latest tag ([^;]+); (fork synced to|installed) ([^ ]+)'
   local re_latest='latest ([^ )]+)'
-  local re_verdict='^([^ ]+): (RETIRE|ARCHIVE IT|UNREGISTERED|HOLD INCOMPLETE|HOLD EXPIRED) +\((.*)\)$'
+  local re_verdict='^([^ ]+): (RETIRE|ARCHIVE IT|UNREGISTERED|GONE|HOLD INCOMPLETE|HOLD EXPIRED) +\((.*)\)$'
   local re_fork='fork-behind upstream=([^ ]+) behind=([0-9]+) ahead=([0-9]+) action=(.+)\)$'
   : > "$wd/behind.tsv"; : > "$wd/vendored.txt"; : > "$wd/other.txt"; : > "$wd/wording.txt"
   local carried held
