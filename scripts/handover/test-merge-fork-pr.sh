@@ -137,7 +137,11 @@ rc=0; merge "$FORK" 18 "$SHA" >/dev/null 2>&1 || rc=$?
 check "a NO-GO at an older head does not stop it -> exit 0" "$rc:$(merged)" "0:1"
 rm -r "$VD"; : > "$STUB_LOG"; prview
 VD="${VD%/*}"
-if [ "$(id -u)" -ne 0 ]; then chmod 000 "$VD"; refused "a folder of records that cannot be listed"; chmod 755 "$VD"; fi
+if [ "$(id -u)" -ne 0 ]; then
+  for d in "$VD" "${VD%/*}" "$HANDOVER_DIR/u"; do
+    chmod 000 "$d"; refused "no rights on ${d#"$HANDOVER_DIR/"}, so the records cannot be listed"; chmod 755 "$d"
+  done
+fi
 rmdir "$VD"; : > "$VD"; refused "a file where the folder of records belongs"
 rm "$VD"; : > "$STUB_LOG"
 : > "$LINES"; refused "an empty file"
