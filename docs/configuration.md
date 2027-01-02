@@ -610,6 +610,7 @@ install it starts leaves out the commit rules and names the command for you.
 | `egress.openrouter_salus_blocked` | yes | `scripts/lib/salus-model-blocklist.mjs` | Model vendors or models that never see salus content through OpenRouter. |
 | `graphify` | yes | `scripts/himmelctl/lib/graph-choices.js` | Consents and repos the graphify egress fence reads. |
 | `telegram` | yes | `scripts/telegram/routes.ts` | Telegram chats and routing. |
+| `telegram.bots` | yes | `scripts/telegram/bots.ts` | Further Telegram bots beside your first one. `telegram.bots.<name>.on` switches one on or off; `config set` asks first. See [More than one bot](telegram-bridge.md#more-than-one-bot). |
 | `telegram.project` | yes | `scripts/telegram/routes.ts` | The one project your private chat with the bot reads, as a full path. The bot itself only reads, but the project's own Claude Code hooks run and its environment settings count, so pick only a project you trust; `config set` asks first. See [The bot knows your project](telegram-bridge.md#the-bot-knows-your-project). |
 | `api_lane` | yes | `scripts/api-lane/station-fallback.mjs` | Station owner's API spend grants. |
 | `models` | yes | `scripts/lib/supported-models.cjs` | Preferred model per family. |
