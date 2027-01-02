@@ -253,6 +253,17 @@ if node "$vt/lib/policy.mjs" validate feature beh_row true >/dev/null 2>&1; then
 echo "PASS only an operator-scope flag row is a feature"
 
 cfg=$vcfg
+guard_lists() {
+    local label=$1 text=$2 want=$3 got
+    printf '%s' "$text" > "$cfg" || exit 1
+    got=$(node "$lib/policy.mjs" explain guard guard-worker-wakeup) || { echo "FAIL guard lists: $label exited non-zero"; exit 1; }
+    [ "$got" = "$want" ] || { echo "FAIL guard lists: $label got $got, want $want"; exit 1; }
+    echo "PASS guard lists: $label"
+}
+guard_lists 'non-object guard list -> invalid' '{"policy":{"guards":[]}}' '{"value":"enforce","layer":"error"}'
+guard_lists 'non-object workflow guard list -> invalid' '{"policy":{"workflowGuards":"x"}}' '{"value":"enforce","layer":"error"}'
+guard_lists 'null guard lists -> default' '{"policy":{"guards":null,"workflowGuards":null}}' '{"value":"off","layer":"registry-default"}'
+
 mkdir "$tmp/bin" || exit 1
 printf '#!/bin/sh\necho start >> "%s"\nexec "%s" "$@"\n' "$tmp/git-starts" "$(command -v git)" > "$tmp/bin/git" || exit 1
 chmod +x "$tmp/bin/git" || exit 1
