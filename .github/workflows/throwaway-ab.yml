@@ -12,27 +12,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {side: before, suite: 'scripts/test-adopt.sh', name: 'test-adopt'}
-          - {side: before, suite: 'scripts/test-adopt-features.sh', name: 'test-adopt-features'}
-          - {side: before, suite: 'scripts/test-uninstall-leftovers.sh', name: 'test-uninstall-leftovers'}
-          - {side: before, suite: 'scripts/test-uninstall-provenance.sh', name: 'test-uninstall-provenance'}
-          - {side: after, suite: 'scripts/test-adopt.sh', name: 'test-adopt'}
-          - {side: after, suite: 'scripts/test-adopt-b.sh', name: 'test-adopt-b'}
-          - {side: after, suite: 'scripts/test-adopt-c.sh', name: 'test-adopt-c'}
-          - {side: after, suite: 'scripts/test-adopt-features.sh', name: 'test-adopt-features'}
-          - {side: after, suite: 'scripts/test-adopt-features-b.sh', name: 'test-adopt-features-b'}
-          - {side: after, suite: 'scripts/test-uninstall-leftovers.sh', name: 'test-uninstall-leftovers'}
-          - {side: after, suite: 'scripts/test-uninstall-leftovers-b.sh', name: 'test-uninstall-leftovers-b'}
-          - {side: after, suite: 'scripts/test-uninstall-provenance.sh', name: 'test-uninstall-provenance'}
-          - {side: after, suite: 'scripts/test-uninstall-provenance-b.sh', name: 'test-uninstall-provenance-b'}
           - {side: after, suite: 'scripts/ci/test-run-shell-tests-ledger-fresh.sh', name: 'test-run-shell-tests-ledger-fresh'}
-          - {side: after, suite: 'scripts/ci/test-suite-tiers.sh', name: 'test-suite-tiers'}
-          - {side: after, suite: 'scripts/ci/test-pick-tests.sh', name: 'test-pick-tests'}
-          - {side: after, suite: 'scripts/ci/test-suite-no-row.sh', name: 'test-suite-no-row'}
-          - {side: after, suite: 'scripts/ci/test-pick-parts.sh', name: 'test-pick-parts'}
           - {side: after, suite: 'scripts/ci/test-ledger-drift.sh', name: 'test-ledger-drift'}
-          - {side: after, suite: 'scripts/ci/test-impacted-selection.sh', name: 'test-impacted-selection'}
-          - {side: after, suite: 'scripts/ci/test-run-shell-tests.sh', name: 'test-run-shell-tests'}
+          - {side: after, suite: 'scripts/ci/test-suite-no-row.sh', name: 'test-suite-no-row'}
     runs-on: ubuntu-24.04
     container:
       image: ${{ format('ghcr.io/{0}/himmel-ci@sha256:9afdaacda9c8c72b0f422a10a19fe1be4954ec0fcb8d007c01783fc56f082d43', github.repository_owner) }}
