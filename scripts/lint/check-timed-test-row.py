@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Refuse a new test row that holds measured time against a small limit.
+"""Refuse a new test row that holds measured time against a small limit, or that starts JavaScript tests in a shell test without asking for their end.
 
 Usage: check-timed-test-row.py --range BASE   (from the top of a checkout)
 Judged are the lines that the change adds to test-*.sh and *.test.ts, .js, .mjs, .cjs and .tsx.
 Not judged: a limit of two minutes or more, a limit around a wait (while, until), a lower limit, a here-document,
 and a test with the tier `daily` in scripts/ci/suite-tiers.tsv, which runs in the timing pipeline.
+Not judged for the end of JavaScript tests: the files in OWN_START, each with its reason.
 Exit: 0 clean, 1 findings, 2 cannot evaluate.
 """
 
@@ -22,6 +23,18 @@ ONE_LINE = re.compile(r"(?:^|[;&{(]|\b(?:do|then|else)\b)\s*(?:while|until|for|s
 RED = r"(?:(?:fail|bad|no|die|throw|process\.exit|(?:exit|return) [1-9])\b|(?:echo|printf)\b[^;]*?[\"']\s*FAIL)"
 HEREDOC = re.compile(r"(?<!<)<<(-?)\s*(['\"\\]?)([A-Za-z_]\w*)\2(?!<)")
 ROOM = 120
+QUOTED = re.compile(r"'[^']*'|\"(?:[^\"$\\]|\\.|\$(?!\())*\"")
+JS_START = re.compile(
+    r"(?:^|[;&|({!]|\b(?:then|do|else|if|while|until|exec)\b)\s*(?:(?:env|time|timeout\s+\S+|\w+=\S*)\s+)*"
+    r"(?:node(?:\s+(?:(?:--import|--require|--loader|-r)\s+\S+|-\S+))*?\s+--test|bun\s+test)(?![\w-])"
+)
+OWN_START = {
+    "scripts/ci/test-js-suite-manifest.sh": "tests the program that reads the end of each file",
+    "scripts/ci/test-root-vitest-sandbox.sh": "tests what a plain bun test does to the home folder",
+    "scripts/ci/test-run-bun-tests-flake.sh": "counts the result of a plain bun test itself",
+    "scripts/lib/test-js-tests-end.sh": "tests the program that asks for the end",
+    "scripts/test-keyring-isolation.sh": "counts what a plain bun test wrote",
+}
 
 
 def git(*args):
@@ -133,30 +146,46 @@ def findings(text, shell=True):
                 break
 
 
+def bare_starts(text):
+    """Yield (number, line) for each start of node --test or bun test that nobody asks for its end."""
+    for number, line in enumerate(own(text), 1):
+        if not line.lstrip().startswith("#") and JS_START.search(QUOTED.sub('""', line)):
+            yield number, line.strip()
+
+
 def main(argv):
     if len(argv) != 3 or argv[1] != "--range":
         print("usage: check-timed-test-row.py --range BASE", file=sys.stderr)
         return 2
     base = git("merge-base", argv[2], "HEAD").strip()
     daily = {row.split("\t")[0] for row in git("show", f"HEAD:{TIERS}").split("\n") if row.split("\t")[1:2] == ["daily"]}
-    red = 0
+    slow = bare = 0
     fields = iter(git("diff", "--name-status", "-z", "-M", "--diff-filter=d", base, "HEAD").split("\0")[:-1])
     for status in fields:
         names = [next(fields) for _ in range(2 if status[0] in "RC" else 1)]
         path = names[-1]
-        if path in daily or not TEST.search(path):
+        shell = path.endswith(".sh")
+        timed, starts = path not in daily, shell and path not in OWN_START
+        if not TEST.search(path) or not (timed or starts):
             continue
         new = added(git("diff", "-U0", "-M", base, "HEAD", "--", *names))
-        for number, line in findings(git("show", f"HEAD:{path}"), path.endswith(".sh")):
+        text = git("show", f"HEAD:{path}")
+        for number, line in findings(text, shell) if timed else ():
             if number in new:
                 print(f"{path}:{number}: {line[:300]}")
-                red = 1
-    if red:
+                slow = 1
+        for number, line in bare_starts(text) if starts else ():
+            if number in new:
+                print(f"{path}:{number}: {line[:300]}")
+                bare = 1
+    if bare:
+        print("A JavaScript test file that stops halfway with exit code 0 stays green here. Put `bash scripts/lib/js-tests-end.sh --` in front of `node --test` or `bun test`.")
+    if slow:
         print("This row turns red when the computer is slow, on any change. Choose what fits:")
         print("- Wait for the event: a file, a line of output, the end of the process. Then check what it says.")
         print("- Something must be cut off: let it hang for ten minutes and allow five, or check which limit the program passed on.")
         print(f"- Speed is the subject: put the row into a shell test of its own with the tier `daily` in {TIERS}.")
-    return red
+    return slow or bare
 
 
 if __name__ == "__main__":

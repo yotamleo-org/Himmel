@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Promise: a new test row that holds measured time against a small limit is refused, and a row that waits for an event is not.
+# Promise: a new test row that holds measured time against a small limit is refused, and a row that waits for an event is not; a shell test that starts JavaScript tests asks for their end.
 set -uo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 # shellcheck source=scripts/lib/prim.sh
@@ -109,4 +109,35 @@ judge; say $? "a new line above an old row does not name the old row"
 
 git checkout -q -b moved base && git mv test-old.sh test-moved.sh || exit 2
 judge; say $? "a test that only moves has no new line"
+
+git checkout -q -b starts base || exit 2
+mkdir -p scripts/lib
+cat > test-new.sh <<'EOF'
+node --test a.test.mjs
+bun test ./a.test.ts >"$t/log" 2>&1 || rc=1
+[ "${HIMMEL_JS_JOBS_RUN:-}" = 1 ] || node --test "$here/a.test.mjs"
+if node --test a.test.mjs; then ok; fi
+(cd "$d" && TMPDIR="$t" bun test a.test.ts)
+out="$(cd "$d" && node --max-old-space-size=256 --test a.test.mjs)"
+exec node --import tsx --test a.test.ts
+timeout 60 node --test a.test.mjs
+bash "$here/../lib/js-tests-end.sh" -- node --test a.test.mjs
+[ "${HIMMEL_JS_JOBS_RUN:-}" = 1 ] || exec bash js-tests-end.sh -- bun test ./a.test.ts
+# node --test a.test.mjs
+check "it's (node --test a.test.mjs)" "cd x && bun test"
+printf '{"test":"npm run build && node --test"}' > package.json
+node build.mjs --test
+node --test-only a.mjs
+cat > stub <<'STUB'
+node --test a.test.mjs
+STUB
+EOF
+cp test-new.sh program.sh
+printf 'node --test a.test.mjs\n' > test-speed.sh
+printf 'node --test a.test.mjs\n' > scripts/lib/test-js-tests-end.sh
+judge; [ "$?" = 1 ] && [ "$(named test-new.sh)" = '1 2 3 4 5 6 7 8 ' ] && [ "$(named test-speed.sh)" = '1 ' ] && ! grep -qE '^(program|scripts/lib/test-js-tests-end)[.]sh:' "$t/out" &&
+    grep -qF 'js-tests-end.sh --' "$t/out" && ! grep -qF 'Wait for the event' "$t/out"
+say $? "a new start of JavaScript tests that nobody asks for their end is named, the same words in a text are not"
+git checkout -q -b beside starts && echo true >> test-new.sh || exit 2
+git branch -qf base starts && judge; say $? "an old start does not hold a change beside it"
 exit "$bad"
