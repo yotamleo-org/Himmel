@@ -226,10 +226,10 @@ function copiedPair(cls: string, failure: string, errors: number) {
 test("a rate that counts a left-out copy says so beside the count", async () => {
   const { renderToolHealth } = await import("../public/tool-health.js");
   const data = copiedPair("error/Read", "error", 1);
-  const html = renderToolHealth({ data }, "t");
+  const html = renderToolHealth({ data });
   expect(html).toContain("1 (+1 copied) of 20 calls");
   expect(html).toContain("Read · 1 (+1 copied) of 20 calls");
-  expect(renderToolHealth({ data }, "t", { tool: "Read" })).toContain("1 (+1 copied)");
+  expect(renderToolHealth({ data }, { tool: "Read" })).toContain("1 (+1 copied)");
 });
 
 test("a blocked report two sessions hold is not taken off the failures twice", () => {
@@ -238,14 +238,14 @@ test("a blocked report two sessions hold is not taken off the failures twice", (
 
 test("the trend heading names the since window, not the days switch", async () => {
   const { renderToolHealth } = await import("../public/tool-health.js");
-  const html = renderToolHealth({ data: read(seed(), new URLSearchParams({ since: "2026-09-27T00:00:00Z" })) }, "t", { tool: "Bash" });
+  const html = renderToolHealth({ data: read(seed(), new URLSearchParams({ since: "2026-09-27T00:00:00Z" })) }, { tool: "Bash" });
   expect(html).toContain("11-day trend");
   expect(html).not.toContain("7-day trend");
 });
 
 test("daily charts draw no AFK shift band even if a caller passes a shift object", async () => {
   const { renderToolHealth } = await import("../public/tool-health.js");
-  const html = renderToolHealth({ data: read(seed()), shift: { shift: { opened: "2026-10-07T00:00:00Z", closed: "2026-10-07T12:00:00Z" } } }, "t");
+  const html = renderToolHealth({ data: read(seed()), shift: { shift: { opened: "2026-10-07T00:00:00Z", closed: "2026-10-07T12:00:00Z" } } });
   expect(html).not.toContain("shiftband");
   expect(html).not.toContain("AFK shift");
 });
@@ -297,14 +297,14 @@ test("authenticated read-only route renders the seeded rates and session drilldo
     expect((await fetch(url, { method: "POST", headers: { "X-Himmel-Token": token } })).status).toBe(405);
     const { renderToolHealth } = await import("../public/tool-health.js");
     const data = await res.json();
-    const html = renderToolHealth({ data }, token);
+    const html = renderToolHealth({ data });
     expect(html).toContain("16.0%");
     expect(html).toContain("10.0%");
-    expect(renderToolHealth({ data }, token, { tool: "Bash" })).toContain("48160000-0000-4000-8000-000000000000");
-    expect(renderToolHealth(null, token)).toContain("No recorded tool observations in this window");
-    expect(renderToolHealth({ data: { state: "absent", selected: { days: 7 } } }, token)).toContain('value="30"');
+    expect(renderToolHealth({ data }, { tool: "Bash" })).toContain("48160000-0000-4000-8000-000000000000");
+    expect(renderToolHealth(null)).toContain("No recorded tool observations in this window");
+    expect(renderToolHealth({ data: { state: "absent", selected: { days: 7 } } })).toContain('value="30"');
     data.tools[0].tool = '<img src=x onerror=alert(1)>';
-    const escaped = renderToolHealth({ data }, token);
+    const escaped = renderToolHealth({ data });
     expect(escaped).not.toContain('<img');
     expect(escaped).toContain('&lt;img');
   } finally { s.stop(); }
@@ -389,7 +389,7 @@ test("a same-named plugin from another marketplace does not inflate the profile'
 
 test("the page shows the per-profile table in plain words and labels the unknown bucket", async () => {
   const { renderToolHealth } = await import("../public/tool-health.js");
-  const html = renderToolHealth({ data: read(seedProfiles()) }, "t");
+  const html = renderToolHealth({ data: read(seedProfiles()) });
   expect(html).toContain("Tools by launch profile");
   expect(html).toContain("worker-impl");
   expect(html).toContain("judge");
@@ -397,14 +397,14 @@ test("the page shows the per-profile table in plain words and labels the unknown
   expect(html).toContain("mcp__qmd__query");
   expect(html).toContain("Move to on-demand (drop from default)");
   expect(html).toContain("Keep");
-  const noCost = renderToolHealth({ data: read(seed()) }, "t");
+  const noCost = renderToolHealth({ data: read(seed()) });
   expect(noCost).toContain("not measured");
   expect(noCost).not.toContain("Move to on-demand");
-  const empty = renderToolHealth({ data: { ...read(seed()), profiles: [] } }, "t");
+  const empty = renderToolHealth({ data: { ...read(seed()), profiles: [] } });
   expect(empty).toContain("No per-profile data");
   const evil = read(seedProfiles());
   evil.profiles[0].profile = "<b>x</b>";
-  expect(renderToolHealth({ data: evil }, "t")).not.toContain("<b>x</b>");
+  expect(renderToolHealth({ data: evil })).not.toContain("<b>x</b>");
 });
 
 test("the page renders the role x lane x profile cross-tab and names the unknown remainder", async () => {
@@ -413,7 +413,7 @@ test("the page renders the role x lane x profile cross-tab and names the unknown
   const rows = readFileSync(env.HIMMEL_EVAL_RUNS_LEDGER, "utf8").trim().split("\n").map((l: string) => JSON.parse(l));
   rows[2].lane = "unknown"; rows[2].meta.launch_gap = "release-manager";
   writeFileSync(env.HIMMEL_EVAL_RUNS_LEDGER, rows.map((r: any) => JSON.stringify(r)).join("\n") + "\n");
-  const html = renderToolHealth({ data: read(env) }, "t");
+  const html = renderToolHealth({ data: read(env) });
   expect(html).toContain("Role, lane and profile");
   expect(html).toContain('data-cross-tab="worker native worker-impl"');
   expect(html).toContain('data-cross-tab="judge openrouter console-judge"');
@@ -424,8 +424,8 @@ test("the page renders the role x lane x profile cross-tab and names the unknown
 
 test("Tool health navigation carries tokens only in fragments", () => {
   const token = "a".repeat(64);
-  const link = navLinks({ here: "agui", token, current: "fleet", layers: { toolhealth: true } }).find((r: any) => r.id === "toolhealth");
-  expect(link?.href).toBe(`/#t=${token}&page=toolhealth`);
+  const link = navLinks({ here: "agui", current: "fleet", layers: { toolhealth: true } }).find((r: any) => r.id === "toolhealth");
+  expect(link?.href).toBe("/#/toolhealth");
   expect(parseLanding(`#t=${token}&page=toolhealth`)?.page).toBe("toolhealth");
 });
 
@@ -549,7 +549,7 @@ const readP = (env: object, query = new URLSearchParams()) => (sources as any).r
 const LOADED = Date.parse("2026-10-28T23:59:30Z");
 async function page(data: any, ui: any = {}, extra: any = {}) {
   const { renderToolHealth } = await import("../public/tool-health.js");
-  return renderToolHealth({ data, loadedAt: LOADED, ...extra }, "t", ui) as string;
+  return renderToolHealth({ data, loadedAt: LOADED, ...extra }, ui) as string;
 }
 const kpi = (html: string, id: string) => (new RegExp(`data-kpi="${id}"[^>]*>[\\s\\S]*?<b class="kv">([^<]*)</b>`).exec(html) || [])[1];
 const kpiSub = (html: string, id: string) => (new RegExp(`data-kpi="${id}"[^>]*>[\\s\\S]*?<span class="ks">([^<]*)</span>`).exec(html) || [])[1];
@@ -642,7 +642,7 @@ test("evidence-is-sampled-and-session-ids-are-validated", async () => {
   const data = readP(seedP());
   data.tools.find((t: any) => t.tool === "Bash").sessions.push("not-a-uuid", data.tools[0].sessions[0]);
   const html = await page(data, { tool: "Bash" });
-  expect(html.match(/href="\/agui\/#t=t&amp;run=48160000-[^"]*"/g)).toHaveLength(3);
+  expect(html.match(/href="\/agui\/#run=48160000-[^"]*"/g)).toHaveLength(3);
   expect(html).not.toContain("run=not-a-uuid");
   expect(html).toContain("not-a-uuid");
   expect(html).not.toMatch(/\?t=/);
@@ -721,14 +721,14 @@ test("latest-fetch-wins-with-stale-response-label", async () => {
   const c = loader.load("C"); later.C(new Error("down")); await c;
   expect(loader.state.data.tag).toBe("B");
   const { renderToolHealth } = await import("../public/tool-health.js");
-  const html = renderToolHealth(loader.state, "t", {});
+  const html = renderToolHealth(loader.state, {});
   expect(html).toContain("Tool health could not load. Retry.");
   expect(html).toContain("stale since 09:12 UTC");
   expect(html).toContain("Loaded at 2026-10-28 09:12 UTC");
   expect(html).not.toMatch(/as of/i);
   expect(paints).toBeGreaterThan(0);
-  expect(renderToolHealth({ loading: true }, "t", {})).toContain("Loading recorded observations…");
-  expect(renderToolHealth({ data, loading: true, loadedAt: LOADED }, "t", {})).toContain("Refreshing; showing previous response");
+  expect(renderToolHealth({ loading: true }, {})).toContain("Loading recorded observations…");
+  expect(renderToolHealth({ data, loading: true, loadedAt: LOADED }, {})).toContain("Refreshing; showing previous response");
 });
 
 const INVENTORY = {
@@ -1176,7 +1176,7 @@ test("a call drawer carries the exact call id, the session and what is not recor
   const drawer = /<tr data-chain-event="toolu_C2"[\s\S]*?<details>([\s\S]*?)<\/details>/.exec(html)![1];
   expect(drawer).toContain("toolu_C2");
   expect(drawer).toContain(INV(2));
-  expect(drawer).toContain(`href="/agui/#t=t&amp;run=${sid}"`);
+  expect(drawer).toContain(`href="/agui/#run=${sid}"`);
   expect(drawer).toContain("Changed/stopped after refusal");
   expect(drawer).toMatch(/Changed\/stopped after refusal<\/dt><dd>[^<]*not recorded/);
   const odd = await chainPage({ skip: { state: "ok", rows: [skipRow(2, { sessionId: "sess-chain" })] }, run: { state: "ok", rows: [] } }, GUARD);

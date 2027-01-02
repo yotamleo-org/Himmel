@@ -52,7 +52,7 @@ export function phaseGroups(m, items, held, all) {
   const going = [
     { id: "build", tone: "agent", title: "Build and prove", lead: "The change and its test are being written. Not uploaded yet, or a draft.", rows: [...work("runs"), ...oldest(drafts.map((p) => prRow(p, "open", note(p))))] },
     { id: "checks", tone: "checks", title: "Checks run", lead: "Uploaded. GitHub tests it now.", rows: oldest([...(by.get("checks") ?? []).map((p) => prRow(p, p.ci === "unknown" ? "open" : "running", note(p), p.ci === "unknown" ? null : p.since)), ...fresh.map((p) => prRow(p, "open", note(p)))]) },
-    { id: "green", tone: "go", title: m.handIn ? "Green, not handed in" : "All checks passed", lead: m.handIn ? "Everything passed. It is being read, or waits for somebody to hand it in." : "It can be merged.", rows: oldest(rows("passed", "green")) },
+    { id: "green", tone: "go", title: m.handIn ? "Green, not handed in" : "All checks passed", lead: m.handIn ? "Everything passed. It waits for somebody to hand it in." : "It can be merged.", rows: oldest(rows("passed", "green")) },
     { id: "queue", tone: "go", title: "Waits to be merged", lead: "Goes in by itself as soon as its last check is green.", rows: oldest(rows("queue", "waiting")) },
   ];
   return { stuck: stuck.filter((g) => g.rows.length), going: going.filter((g) => g.rows.length), elsewhere: open.length - mine.length };
