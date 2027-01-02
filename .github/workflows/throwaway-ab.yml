@@ -12,11 +12,20 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {side: before, suite: 'scripts/lib/test-interaction-call.sh', name: 'test-interaction-call'}
           - {side: after, suite: 'scripts/lib/test-interaction-call.sh', name: 'test-interaction-call'}
           - {side: after, suite: 'scripts/lib/test-interaction-call-b.sh', name: 'test-interaction-call-b'}
           - {side: after, suite: 'scripts/lib/test-interaction-call-c.sh', name: 'test-interaction-call-c'}
           - {side: after, suite: 'scripts/lib/test-interaction-call-d.sh', name: 'test-interaction-call-d'}
+          - {side: red, suite: 'scripts/lib/test-interaction-call.sh', name: 'test-interaction-call'}
+          - {side: red, suite: 'scripts/lib/test-interaction-call-b.sh', name: 'test-interaction-call-b'}
+          - {side: red, suite: 'scripts/lib/test-interaction-call-c.sh', name: 'test-interaction-call-c'}
+          - {side: red, suite: 'scripts/lib/test-interaction-call-d.sh', name: 'test-interaction-call-d'}
+          - {side: after, suite: 'scripts/ci/test-ledger-drift.sh', name: 'test-ledger-drift'}
+          - {side: after, suite: 'scripts/ci/test-pick-parts.sh', name: 'test-pick-parts'}
+          - {side: after, suite: 'scripts/ci/test-pick-tests.sh', name: 'test-pick-tests'}
+          - {side: after, suite: 'scripts/ci/test-run-shell-tests-ledger-fresh.sh', name: 'test-run-shell-tests-ledger-fresh'}
+          - {side: after, suite: 'scripts/ci/test-suite-no-row.sh', name: 'test-suite-no-row'}
+          - {side: after, suite: 'scripts/ci/test-suite-tiers.sh', name: 'test-suite-tiers'}
     runs-on: ubuntu-24.04
     container:
       image: ${{ format('ghcr.io/{0}/himmel-ci@sha256:9afdaacda9c8c72b0f422a10a19fe1be4954ec0fcb8d007c01783fc56f082d43', github.repository_owner) }}
@@ -31,7 +40,7 @@ jobs:
       SUITE: ${{ matrix.suite }}
       SIDE: ${{ matrix.side }}
       NAME: ${{ matrix.name }}
-      BEFORE: f4a06b9f61ff5f7e66ed3df0b25ac9c7b03201fa
+      BEFORE: ae2dd752e04046a0769c493553eb4b8b9d21022c
     defaults:
       run:
         shell: bash {0}
