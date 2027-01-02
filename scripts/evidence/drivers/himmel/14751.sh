@@ -33,7 +33,7 @@ brief() {
 lint() {
     : > "$w/asked"
     rc=0
-    ASKED="$w/asked" HOME="$w/home" HIMMEL_CONFIG_DIR="$w/home/none" JIRA_PROJECTS="$KP" JIRA_PROJECT_KEY="$KP" \
+    ASKED="$w/asked" HOME="$w/home" HIMMEL_CONFIG_DIR="$w/no-config" JIRA_PROJECTS="$KP" JIRA_PROJECT_KEY="$KP" \
         BRIEF_LINT_MIRROR="$w/mirror" BRIEF_LINT_JIRA_CLI="$w/jira/index.js" \
         bash scripts/handover/chief-kit/brief-lint.sh "$@" "$w/brief.md" > "$w/out" 2>&1 || rc=$?
 }
@@ -77,7 +77,7 @@ grep -Eq '^\[FAIL\] 23\. .*no ticket key in the title' "$w/out" || fail "a title
 grep -q '^keyless 1$' "$w/out" || fail "the ready check lets a title without a ticket key through"
 
 B=ACME
-kit=scripts/handover/chief-kit
+kit='scripts/handover/chief-kit'
 core=scripts/handover/chief-kit/ready-check.sh
 mkdir -p "$w/bucket" "$w/handovers" "$w/state" "$w/repo/.claude/worktrees"
 : > "$w/state/status-events.jsonl"
@@ -92,7 +92,7 @@ JSON
 bash "$kit/fleet-manifest.sh" control init "$w/bucket/fleet.json" --target 4 > /dev/null
 : > "$w/asked"
 rc=0
-ASKED="$w/asked" HOME="$w/home" HIMMEL_CONFIG_DIR="$w/home/none" LT_FILE="$repo/scripts/jira/src/fixtures/live-test-none.json" \
+ASKED="$w/asked" HOME="$w/home" HIMMEL_CONFIG_DIR="$w/no-config" LT_FILE="$repo/scripts/jira/src/fixtures/live-test-none.json" \
     GEN_BRIEFS_JIRA_CLI="$w/jira/index.js" GEN_BRIEFS_MIRROR="$w/mirror" GEN_BRIEFS_ROUTE_CMD="$w/route.sh" \
     GEN_BRIEFS_GH_CMD="$w/forge-down.sh" GEN_BRIEFS_WORKTREE_CMD="$w/wt.sh" GEN_BRIEFS_NO_WT_CHECK=1 \
     TICKET_STATUS_STATE_DIR="$w/state" BRIEF_LINT_JIRA_CLI="$w/jira/index.js" BRIEF_LINT_MIRROR="$w/mirror" \
@@ -120,7 +120,7 @@ chmod +x "$w/gh-none" "$w/classify"
 rc=0
 ASKED="$w/asked" HOME="$w/home" HANDOVER_DIR="$w/handovers" USER_SLUG=tester TICKET_STATUS_STATE_DIR="$w/state" \
     HIMMEL_ADMISSIONS_LEDGER="$w/no-ledger" NEXT_DISPATCH_BODY_CACHE=off NEXT_DISPATCH_NOW=1796000000 \
-    NEXT_DISPATCH_GIT_DIR="$w/git" NEXT_DISPATCH_MAIN_REF=main NEXT_DISPATCH_MIRROR="$w/list/$B" \
+    NEXT_DISPATCH_GIT_DIR="$w/git" NEXT_DISPATCH_MAIN_REF='main' NEXT_DISPATCH_MIRROR="$w/list/$B" \
     NEXT_DISPATCH_GH_CMD="$w/gh-none" NEXT_DISPATCH_CLASSIFY_CMD="$w/classify" NEXT_DISPATCH_JIRA_CLI="$w/jira/index.js" \
     bash "$kit/next-dispatchable.sh" --workers-from "$w/fleet/fleet.json" --top 5 > "$w/out" 2> "$w/err" || rc=$?
 [ "$rc" = 0 ] || fail "the work list ended with exit $rc"
