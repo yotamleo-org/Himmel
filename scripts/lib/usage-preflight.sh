@@ -1205,12 +1205,12 @@ if is_num "$sd"; then
     _burst_cap="$_burst_default"
   fi
   _burst_now=$(date +%s)
-  _burst_base="$(awk -v lo="$((_burst_now - 3600))" -v hi="$_burst_now" \
-    '$1 ~ /^[0-9]+$/ && $2 ~ /^[0-9]+(\.[0-9]+)?$/ && $1 >= lo && $1 <= hi { if (m == "" || $2 + 0 < m + 0) m = $2 } END { print m }' "$_burst_file" 2>/dev/null)"
+  _burst_base="$(awk -v lo="$((_burst_now - 3600))" -v hi="$_burst_now" -v who="$_row_account" \
+    '$1 ~ /^[0-9]+$/ && $2 ~ /^[0-9]+(\.[0-9]+)?$/ && $1 >= lo && $1 <= hi && (NF < 3 || $3 == who) { if (m == "" || $2 + 0 < m + 0) m = $2 } END { print m }' "$_burst_file" 2>/dev/null)"
   {
     awk -v lo="$((_burst_now - 3600))" -v hi="$_burst_now" \
       '$1 ~ /^[0-9]+$/ && $2 ~ /^[0-9]+(\.[0-9]+)?$/ && $1 >= lo && $1 <= hi' "$_burst_file" 2>/dev/null
-    printf '%s %s\n' "$_burst_now" "$sd"
+    printf '%s %s %s\n' "$_burst_now" "$sd" "$_row_account"
   } | { . "$REPO/scripts/lib/prim.sh" && atomic_write "$_burst_file"; } 2>/dev/null || true
   if [ "$_burst_cap" != off ] && ! is_num "$fh" && [ -n "$_burst_base" ] &&
      awk -v a="$sd" -v b="$_burst_base" -v c="$_burst_cap" 'BEGIN{exit !(a-b>c)}'; then

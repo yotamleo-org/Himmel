@@ -65,9 +65,13 @@ out="$(run_at 2980 12:33)"; rc=$?
 check 'unchanged state while already below 24h is silent' '' "$out"
 check 'silent observation still exits successfully' 0 "$rc"
 
-sample 65 27
+sample 99 27
+out="$(run_at 3040 12:34)"; rc=$?
+check 'a five-hour window with something left does not say park' '' "$out"
+
+sample 100 27
 out="$(run_at 3100 12:35)"; rc=$?
-case "$out" in *'state=park'*) pass 'five-hour threshold changes state to park' ;; *) fail "five-hour threshold changes state to park (out='$out')" ;; esac
+case "$out" in *'state=park'*) pass 'a used-up five-hour window changes state to park' ;; *) fail "a used-up five-hour window changes state to park (out='$out')" ;; esac
 
 sample 5 3
 out="$(run_at 3400 12:40)"; rc=$?
@@ -118,7 +122,7 @@ check 'resumed sampling ages out old measurements' 1 "$(wc -l < "$USAGE_MONITOR_
 export USAGE_MONITOR_STATE_FILE="$W/five-reset-state"
 sample 60 20
 run_at 1000 12:00 >/dev/null
-sample 65 25
+sample 100 25
 run_at 1900 12:15 >/dev/null
 sample 5 30
 out="$(run_at 2800 12:30)"

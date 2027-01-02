@@ -70,7 +70,7 @@ LB_BRIEF="$(bash "$HERE/../lib/handover-path.sh" subdir "$BUCKET" cloud-brief)" 
 if [ -n "${LIBRARIAN_HIMMEL_DIR:-}" ]; then
   LB_HIMMEL="$LIBRARIAN_HIMMEL_DIR"
 else
-  LB_HIMMEL="$(git -C "$HERE" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || LB_HIMMEL=""  # swallow-ok: an empty checkout path makes K8 print SKIP unreadable K8 and keep every non-session file
+  LB_HIMMEL="$(git -C "$HERE" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || LB_HIMMEL=""
   LB_HIMMEL="${LB_HIMMEL%/.git}"
 fi
 export LB_BUCKET_PASS LB_ARCHIVE LB_LAUNCH LB_BRIEF LB_HIMMEL LB_QUEUE_LOCK="$HERE/queue-lock.sh"

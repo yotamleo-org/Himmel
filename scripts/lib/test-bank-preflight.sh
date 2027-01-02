@@ -1051,6 +1051,15 @@ printf '%s 19\n' "$(date +%s)" > "$burst_dir/usage-burst-history.tsv"
 check "burst: later history changes the next verdict -> PROCEED" PROCEED "$(burst_decide "$burst_dir")"
 check "burst: later history leaves the original baseline in the receipt" true \
   "$(sed -n "${burst_receipt_line}p" "$W/burst-ledger.jsonl" | jq '.burst_base == 8.5')"
+burst_switch() {
+  local d now; now=$(date +%s); d="$(mktemp -d "$W/burst.XXXXXX")" || return 1
+  printf '%s 16 %s\n' "$((now - 600))" "$1" > "$d/usage-burst-history.tsv"
+  printf '{"account":"%s","five_hour":{},"seven_day":{"utilization":60,"resets_at":"%s"},"primaries_refreshed_at":%s}' \
+    "$ACCT" "$RESET_ISO" "$now" > "$d/c.json"
+  printf '%s %s' "$(burst_decide "$d")" "$(awk 'END { print NR, $3 }' "$d/usage-burst-history.tsv")"
+}
+check "burst: 16% of another account, then 60% of this one -> PROCEED" "PROCEED 2 $ACCT" "$(burst_switch 0123456789abcdef)"
+check "burst: 16%, then 60% of the same account -> SKIPPED-BANK" "SKIPPED-BANK 2 $ACCT" "$(burst_switch "$ACCT")"
 check "burst: cap from the environment is honoured -> PROCEED" PROCEED "$(CADENCE_USAGE_BURST_CAP=12 burst_verdict null 20 10)"
 check "burst: explicit off lets a degraded burst through -> PROCEED" PROCEED \
   "$(CADENCE_USAGE_BURST_CAP=off burst_verdict null 20 10)"

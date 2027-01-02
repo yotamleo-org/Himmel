@@ -40,7 +40,7 @@ case "$now" in ''|*[!0-9]*) echo "verdict-retention: HIMMEL_VERDICT_NOW must be 
 # shellcheck source=scripts/lib/load-dotenv.sh
 # shellcheck disable=SC1091
 . "$HERE/../../lib/load-dotenv.sh" || { echo "verdict-retention: cannot load scripts/lib/load-dotenv.sh" >&2; exit 3; }
-load_dotenv --root "$(_load_dotenv_primary_for "$HERE/../../.." 2>/dev/null)" HANDOVER_DIR 2>/dev/null || true # swallow-ok: an unreadable .env leaves the resolver's own fallback, as before
+load_dotenv --root "$(_load_dotenv_primary_for "$HERE/../../.." 2>/dev/null)" HANDOVER_DIR 2>/dev/null || true
 
 iso_epoch() {
     local e
@@ -98,7 +98,6 @@ pr_state() {
     if [ -n "$hit" ]; then
         res="${hit#*|"$1"|}"
     else
-        # swallow-ok: a failed lookup is memoized as `-` and keeps the dir in place
         res=$(pr_state_raw "$1" 2>/dev/null) || res="-"
         [ -n "$res" ] || res="-"
         memo="$memo|$1|$res"$'\n'

@@ -101,7 +101,7 @@ CI=$(GH_READ_NO_MAIN_FALLBACK=1 ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 2 60} bash "$
 # shellcheck disable=SC2329  # go-gate.sh calls it through GH
 listed_title() { [ "$1 $2" = "pr view" ] && awk -F'\t' -v p="$3" '$1 == p { print $7; f = 1 } END { exit !f }' <<< "$CI"; }
 
-ROOT=$(go_resolve_root "$ANCHOR" 2>/dev/null) && SCOPE=$(go_verdict_scope "$ANCHOR") && V="$ROOT/$SCOPE/verdicts" || V=""  # swallow-ok: an empty folder name becomes V_WHY, every row is UNKNOWN
+ROOT=$(go_resolve_root "$ANCHOR" 2>/dev/null) && SCOPE=$(go_verdict_scope "$ANCHOR") && V="$ROOT/$SCOPE/verdicts" || V=""
 V_WHY=""
 [ -n "$V" ] && [ -d "$V" ] && [ -r "$V" ] && [ -x "$V" ] || V_WHY="cannot read the verdict folder ${V:-(unresolved)}"
 
@@ -254,7 +254,7 @@ scan_verdicts_once() {
     go_pr_qids() {
         local files rc=0
         [ -n "$PR_QIDS" ] || return 0
-        files=$(grep -rlE --include='*.md' -e "^pr: $2"$'\r'"?\$|for head \`$3\`" "${PR_DIRS[@]}" 2>/dev/null) || rc=$?  # swallow-ok: a status above 1 is refused on the next line
+        files=$(grep -rlE --include='*.md' -e "^pr: $2"$'\r'"?\$|for head \`$3\`" "${PR_DIRS[@]}" 2>/dev/null) || rc=$?
         [ "$rc" -le 1 ] || { printf 'cannot read the verdict directory %s\n' "$1"; return 2; }
         awk -v v="$1/" 'NF { q = substr($0, length(v) + 1); if (gsub("/", "/", q) == 1) { sub("/.*", "", q); print q } }' <<< "$files" | LC_ALL=C sort -u
     }
@@ -265,7 +265,7 @@ if [ -z "$V_WHY" ] && [ -n "$DB" ]; then
     branches=$(cut -f3 <<< "$OPEN" | sed 's/[][\.*^$+?(){}|]/\\&/g' | paste -sd '|' -)
     days=$(jq -rn --argjson n "$WINDOW_DAYS" '[range(0; $n + 1) as $d | now - $d * 86400 | strftime("%Y-%m-%d")] | join("|")')
     SINCE=$(jq -rn --argjson n "$WINDOW_DAYS" 'now - $n * 86400 | strftime("%Y-%m-%dT%H:%M:%SZ")')
-    rc=0; files=$(grep -rlE --include='*.md' -e "^written-at: ($days)T|^branch: ($branches)\$" "$V" 2>/dev/null) || rc=$?  # swallow-ok: a status above 1 becomes V_WHY on the next line
+    rc=0; files=$(grep -rlE --include='*.md' -e "^written-at: ($days)T|^branch: ($branches)\$" "$V" 2>/dev/null) || rc=$?
     [ "$rc" -le 1 ] || V_WHY="cannot read every file in the verdict folder $V"
     # shellcheck disable=SC2016  # an awk program, not shell expansions
     BRANCH_FILES=$(tr '\n' '\0' <<< "$files" | xargs -0 awk '/^branch: / { print substr($0, 9) "\t" FILENAME }' /dev/null | sort -u)
