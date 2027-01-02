@@ -123,7 +123,8 @@ it('the folder decides which project counts, not GIT_DIR of the environment', as
   expect(ours.got).toEqual([]);
 });
 
-it('the saved Confluence key does not go to another address of the environment', async () => {
+it.each(['a saved address', 'no saved address'])('the saved Confluence key does not go to the address and key of the environment, with %s', async (saved) => {
+  if (saved === 'no saved address') writeFileSync(join(dir, 'home', '.himmel', 'himmel.conf'), 'JIRA_PROJECT_KEY=OUR\n');
   keys.put('CONFLUENCE_API_TOKEN', 'our-confluence-key');
   await jira(theirs.host, { JIRA_BASE_URL: `http://${theirs.host}`, JIRA_EMAIL: 'shell@example.invalid', JIRA_API_TOKEN: 'shell-key' }, [process.execPath, join(dirname(CLI), 'confluence.js'), 'page', 'get', '1']);
   expect(new Set(theirs.got)).toEqual(new Set([basic('shell@example.invalid', 'shell-key')]));
