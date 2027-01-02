@@ -306,6 +306,19 @@ eq "(h) list luna exits 0 under a moved HOME" 0 "$rc"
 has "(h) and warns about it" "is not your passwd home" "$out"
 
 reset_cfg
+PTY_INPUT=$'\n' at_pty set telegram.project /work/shop
+eq "(k) a project is not taken over without a yes" 3 "$rc"
+has "(k) the hooks are named before the question" "hooks) run here too" "${out%%"[y/N]"*}"
+has "(k) and the environment settings" "environment settings count" "${out%%"[y/N]"*}"
+eq "(k) and writes nothing" "$before" "$(bytes)"
+PTY_INPUT=$'\n' at_pty set telegram '{"project":"/work/shop"}' --json
+eq "(k) nor through the section above it" "3 $before" "$rc $(bytes)"
+PTY_INPUT=$'y\n' at_pty set telegram.project /work/shop
+eq "(k) a yes writes it" "0 /work/shop" "$rc $(jq -r '.telegram.project' "$CFG")"
+at_pty reset telegram.project
+eq "(k) taking it back needs no question" "0 null" "$rc $(jq -r '.telegram.project' "$CFG")"
+
+reset_cfg
 at_pty set policy.limits.subagentCaps.spawnDepth 3
 eq "(i) a nested limit can be set" 0 "$rc"
 marked get policy.limits.subagentCaps.spawnDepth

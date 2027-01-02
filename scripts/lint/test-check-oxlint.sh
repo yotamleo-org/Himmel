@@ -67,6 +67,7 @@ check --all; [ "$?" = 1 ] && [ "$(wc -l < "$t/out")" -eq 2 ] && grep -q '^tools/
 start strict && mkdir -p scripts/lanes && echo 'export const b = () => { throw "x"; };' | tee scripts/lanes/new.mjs > tools/new.mjs && keep
 check --all; [ "$?" = 1 ] && [ "$(wc -l < "$t/out")" -eq 1 ] && grep -q '^scripts/lanes/new.mjs:1:.*no-throw-literal' "$t/out"; say $? "the whole tree holds the folders without old findings to every rule"
 
+change answer tools/new.mjs 'export const b = 1;'
 mkdir "$t/bin" || exit 2
 printf '#!/bin/sh\ncat "%s"\n' "$t/answer" > "$t/bin/bun" && chmod +x "$t/bin/bun" || exit 2
 for answer in '' '{"diagnostics":[],"number_of_files":0}'; do

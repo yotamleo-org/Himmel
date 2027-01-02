@@ -22,9 +22,9 @@ const HOLD_LIST = [...HOLD_STEPS, "wf/hold"];
 const STAGES = [
   { id: "todo", at: "ready", label: "To do", step: ["todo/backlog", ...READY_LIST, ...HOLD_LIST].join(",") },
   { id: "agent", at: "build", label: "Building", step: "agent/building" },
+  { id: "built", at: "read", label: "Reviewing", step: "", openStage: true },
   { id: "review", at: "upload", label: "Pull request", step: "wf/upload,wf/conflict" },
   { id: "checks", at: "checks", label: "PR checks", step: "wf/checks,wf/red-check" },
-  { id: "built", at: "read", label: "Reviewing", step: "", openStage: true },
   { id: "go", at: "merge", label: "Ready to merge", step: "wf/passed,wf/queue,wf/operator" },
   { id: "done", at: "full", label: "On main", step: "done/merged" },
 ].map((s) => ({ ...s, ...(({ t, d }) => ({ gate: t, gateWhy: d }))(entry(s.at)) }));
@@ -33,18 +33,18 @@ export const STATES = [
   { id: "backlog", at: "ready.backlog", c: "todo", col: 0, row: 0, who: ["Chief"], where: ["local"], steps: ["todo/backlog"] },
   { id: "ready", at: "ready", c: "todo", col: 0, row: 1, who: ["Chief"], where: ["local"], steps: READY_LIST },
   { id: "build", at: "build", c: "agent", col: 0, row: 2, who: ["Worker"], where: ["worktree", "host"], steps: ["agent/building"] },
-  { id: "upload", at: "upload", c: "review", col: 0, row: 3, who: ["Worker"], where: ["local", "github"], steps: ["wf/upload"] },
-  { id: "checks", at: "checks", c: "checks", col: 0, row: 4, who: ["GitHub"], where: ["ci"], steps: ["wf/checks"] },
-  { id: "review", at: "read", c: "built", col: 0, row: 5, who: ["Reviewer", "Judge"], where: ["worktree"], steps: [] },
-  { id: "passed", at: "merge.wait", t: "Green, not handed in", why: "All checks are green. Once the code review and the judge found nothing, the chief hands it in.", c: "go", col: 0, row: 6, who: ["Chief"], where: ["github"], steps: ["wf/passed"] },
+  { id: "review", at: "read", c: "built", col: 0, row: 3, who: ["Reviewer", "Judge"], where: ["worktree"], steps: [] },
+  { id: "upload", at: "upload", c: "review", col: 0, row: 4, who: ["Worker"], where: ["local", "github"], steps: ["wf/upload"] },
+  { id: "checks", at: "checks", c: "checks", col: 0, row: 5, who: ["GitHub"], where: ["ci"], steps: ["wf/checks"] },
+  { id: "passed", at: "merge.wait", t: "Green, not handed in", why: "All checks are green. The code review and the judge found nothing before the upload, so the chief can hand it in.", c: "go", col: 0, row: 6, who: ["Chief"], where: ["github"], steps: ["wf/passed"] },
   { id: "queue", at: "merge.hand", fix: entry("merge").fix, c: "go", col: 0, row: 7, who: ["Merge service"], where: ["local"], steps: ["wf/queue"] },
   { id: "merged", at: "merge.main", c: "done", col: 0, row: 8, who: ["Merge service"], where: ["github"], steps: ["done/merged"] },
   { id: "full-ci", at: "full", c: "done", col: 0, row: 9, who: ["GitHub"], where: ["ci"], steps: [] },
   { id: "hold", at: "hold", c: "todo", col: 1, row: 1, who: ["Chief"], where: ["local"], steps: HOLD_LIST },
-  { id: "operator", at: "approval", c: "go", col: 1, row: 3, who: ["You"], where: ["github"], steps: ["wf/operator"] },
-  { id: "red-check", at: "red", c: "checks", col: 1, row: 4, bad: true, who: ["Worker"], where: ["worktree"], steps: ["wf/red-check"] },
-  { id: "finding", at: "finding", c: "built", col: 1, row: 6, who: ["Worker"], where: ["worktree"], steps: [] },
-  { id: "conflict", at: "clash", c: "review", col: 1, row: 5, bad: true, who: ["Worker"], where: ["worktree"], steps: ["wf/conflict"] },
+  { id: "finding", at: "finding", c: "built", col: 1, row: 3, who: ["Worker"], where: ["worktree"], steps: [] },
+  { id: "operator", at: "approval", c: "go", col: 1, row: 4, who: ["You"], where: ["github"], steps: ["wf/operator"] },
+  { id: "red-check", at: "red", c: "checks", col: 1, row: 5, bad: true, who: ["Worker"], where: ["worktree"], steps: ["wf/red-check"] },
+  { id: "conflict", at: "clash", c: "review", col: 1, row: 6, bad: true, who: ["Worker"], where: ["worktree"], steps: ["wf/conflict"] },
   { id: "red-main", at: "redmain", c: "done", col: 1, row: 9, bad: true, who: ["Worker"], where: ["worktree"], steps: [] },
 ].map((s) => {
   const { t, d, step, fix, to, ret } = entry(s.at);
@@ -274,7 +274,7 @@ function drawChart(data, ui, go, fits, choose) {
   for (const st of STAGES) drawStage(stages, st, rowY(Math.min(...STATES.filter((x) => x.c === st.id && x.col === 0).map((x) => x.row))), data, ui, go);
 
   const edges = svgEl("g", { class: "pele-edges" });
-  const mainLabels = { 3: "opened", 5: "nothing found", 6: "handed in", 7: "reviewed, green", 8: entry("full.start").t };
+  const mainLabels = { 3: "nothing found", 4: "opened", 6: "handed in", 7: "reviewed, green", 8: entry("full.start").t };
   for (let r = 0; r < MAIN_ROWS; r++) {
     const y1 = rowY(r) + NH;
     const y2 = rowY(r + 1);
@@ -301,7 +301,7 @@ function drawChart(data, ui, go, fits, choose) {
   out("operator", 12, "needs you");
   drawArrow(edges, `M${sideCx},${under}C${sideCx},${under + 26} ${midX + 20},${under + 26} ${x1 + 5},${yAsked}`, arrowLeft(x1, yAsked), "pele-edge w21-edge-back", { x: sideCx + 30, y: under + 20, text: "approved" });
   const toWorker = STATES.filter((s) => s.col === 1 && s.to === "build"), yBuild = at.build + 37;
-  for (const [id, dy, text] of [["red-check", 52, "red"], ["finding", 62, "finding"], ["conflict", 62, "clash"]]) out(id, dy, text);
+  for (const [id, dy, text] of [["red-check", 52, "red"], ["finding", 37, "finding"], ["conflict", 62, "clash"]]) out(id, dy, text);
   for (const s of toWorker) {
     const g = svgEl("g", { class: "pele-edge w21-edge-back" }), y = at[s.id] + 37;
     g.append(svgEl("path", { d: `M${rightX + NW},${y}L${lane},${y}` }));

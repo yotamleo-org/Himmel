@@ -309,6 +309,8 @@ scripts/eval/retrieval-eval/test-answer-ab.sh	local	behaviour suite, new eval wi
 scripts/eval/retrieval-eval/test-retrieval-eval.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/eval/review-panel/test-review-panel-b.sh	pr	trust-path
 scripts/eval/review-panel/test-review-panel.sh	pr	trust-path
+scripts/eval/review-panel/test-review-panel-c.sh	pr	trust-path
+scripts/eval/review-panel/test-review-panel-d.sh	pr	trust-path
 scripts/eval/sandbox-poc/test-probe.sh	pr	guard
 scripts/eval/scrape-bench/test-scrape-bench.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/eval/test-autocompact-ab.sh	local	behaviour suite, 0 catches in the 400-PR audit window
@@ -389,6 +391,9 @@ scripts/handover/chief-kit/test-gen-briefs.sh	pr	catch:2887
 scripts/handover/chief-kit/test-gen-judge-brief.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/handover/chief-kit/test-gh-read.sh	pr	trust-path
 scripts/handover/chief-kit/test-go.sh	pr	trust-path
+scripts/handover/chief-kit/test-go-b.sh	pr	trust-path
+scripts/handover/chief-kit/test-go-c.sh	pr	trust-path
+scripts/handover/chief-kit/test-go-d.sh	pr	trust-path
 scripts/handover/chief-kit/test-grant-round.sh	pr	trust-path
 scripts/handover/chief-kit/test-handoff-facts.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/handover/chief-kit/test-handover-token-grammar.sh	local	new since the audit, behaviour suite
