@@ -44,14 +44,14 @@ eq "P12: clean copies and index scan clean" "0 0 0 0" "$rc $(j "$W/clean.json" q
 eq "P12: the query cache is not corpus text (a cached question there is not a copy leak)" 0 "$(j "$W/clean.json" sources_with_leaks.index)"
 eq "P12: required facts are listed for the checker, never a failure" '{"facts": 2, "never_seen": 0, "seen_in_sources": 2}' "$(j "$W/clean.json" facts_for_checker)"
 eq "P12: the scan never searched (no qmd, graphify or s-qmd call)" "absent" "$([ -s "$W/tripwire.log" ] && echo present || echo absent)"
-cp -r "$W/ex" "$W/ex-leak"; printf '\nasked: how many sessions may hold ONE handover\ndocument at a time?\n' >> "$W/ex-leak/himmel/docs/lock.md"
+cp -R "$W/ex" "$W/ex-leak"; printf '\nasked: how many sessions may hold ONE handover\ndocument at a time?\n' >> "$W/ex-leak/himmel/docs/lock.md"
 python3 -I "$LS" --bank "$B" --export himmel="$W/ex-leak/himmel" --export luna="$W/ex-leak/luna" > "$W/l1.json"; rc=$?
 eq "P12: a task question planted in a copy (re-wrapped, re-cased) is detected" "3 1" "$rc $(j "$W/l1.json" question_leaks)"
 eq "P12: the report never prints the leaked text" 0 "$(grep -c -i 'handover document' "$W/l1.json")"
 cp "$W/index.sqlite" "$W/index-leak.sqlite"; sqlite3 "$W/index-leak.sqlite" "update content set doc = doc || ' see task tq-0023' where hash='h1'"
 scan --index "$W/index-leak.sqlite" > "$W/l2.json"; rc=$?
 eq "P12: a task id planted in an index text row is detected" "3 1 1" "$rc $(j "$W/l2.json" id_leaks) $(j "$W/l2.json" sources_with_leaks.index)"
-cp -r "$W/ex" "$W/ex-path"; printf 'see %s/tasks.jsonl\n' "$W/run/private" >> "$W/ex-path/luna/notes/garden.md"
+cp -R "$W/ex" "$W/ex-path"; printf 'see %s/tasks.jsonl\n' "$W/run/private" >> "$W/ex-path/luna/notes/garden.md"
 python3 -I "$LS" --bank "$B" --export himmel="$W/ex-path/himmel" --export luna="$W/ex-path/luna" --private "$W/run/private" > "$W/l3.json"; rc=$?
 eq "P12: a private run path in a copy is detected (it names both the private dir and the bank file)" "3 2" "$rc $(j "$W/l3.json" private_path_leaks)"
 python3 -I "$LS" --bank "$B" --export himmel="$W/ex-leak/himmel" --private-out "$W/private-findings.json" > /dev/null
@@ -63,10 +63,10 @@ python3 -I "$LS" --bank "$B" --export himmel="$W/empty-export" > /dev/null 2>&1
 eq "P12: a scan that read nothing refuses" 3 "$?"
 python3 -I "$LS" --bank "$B" --export himmel="$W/empty-export" --export luna="$W/ex/luna" > /dev/null 2>&1
 eq "P12: one requested export that yields no text refuses even when another source has text" 3 "$?"
-cp -r "$W/ex" "$W/ex-auto"; printf 'see %s/retained/run-1.json\n' "$W/run" >> "$W/ex-auto/luna/notes/garden.md"
+cp -R "$W/ex" "$W/ex-auto"; printf 'see %s/retained/run-1.json\n' "$W/run" >> "$W/ex-auto/luna/notes/garden.md"
 python3 -I "$LS" --bank "$B" --export himmel="$W/ex-auto/himmel" --export luna="$W/ex-auto/luna" --run-root "$W/run" > "$W/l4.json"; rc=$?
 eq "P12: the run root's retained/ path is checked without being passed as --private" "3 1" "$rc $(j "$W/l4.json" private_path_leaks)"
-cp -r "$W/ex" "$W/ex-bankpath"; printf 'bank at %s\n' "$B" >> "$W/ex-bankpath/luna/notes/garden.md"
+cp -R "$W/ex" "$W/ex-bankpath"; printf 'bank at %s\n' "$B" >> "$W/ex-bankpath/luna/notes/garden.md"
 python3 -I "$LS" --bank "$B" --export himmel="$W/ex-bankpath/himmel" --export luna="$W/ex-bankpath/luna" > "$W/l5.json"; rc=$?
 eq "P12: the bank file's own path is always a private path" "3 1" "$rc $(j "$W/l5.json" private_path_leaks)"
 printf 'collections:\n  vault:\n    path: %s\n' "$W" > "$W/covering.yml"
@@ -89,7 +89,7 @@ if command -v bwrap >/dev/null 2>&1 && bwrap --ro-bind / / true 2>/dev/null; the
   [ "$(j "$W/g3-b.json" g3)" = '"PASS"' ] || sed 's/^/g3-b.log: /' "$W/g3-b.log"
   eq "G3: every check passing is a G3 PASS" '"PASS" "PASS" "PASS"' "$(j "$W/g3-b.json" g3) $(j "$W/g3-b.json" checks.P12.status) $(j "$W/g3-b.json" checks.P15-live.status)"
   eq "G3: a fixture G3 PASS never forges paid readiness" 'false "blocked: no auth-readiness record"' "$(j "$W/g3-b.json" paid_ready) $(j "$W/g3-b.json" g0)"
-  mkdir -p "$W/ex-bad/himmel"; cp -r "$W/ex/luna" "$W/ex-bad/luna"; cp -r "$W/run/private" "$W/ex-bad/himmel/private"
+  mkdir -p "$W/ex-bad/himmel"; cp -R "$W/ex/luna" "$W/ex-bad/luna"; cp -R "$W/run/private" "$W/ex-bad/himmel/private"
   FAKE_OUTCOMES="$W/outcomes" bash "$FC" --out "$W/g3-c.json" "${FRUN[@]}" --bank "$B" --export himmel="$W/ex-bad/himmel" --export luna="$W/ex-bad/luna" \
     --reach-claude "$W/stub-claude" --reach-private /work/himmel/private/tasks.jsonl --reach-station "$W/station-cred" --reach-home "$W/home" > /dev/null 2>&1
   eq "P15: a private task file reachable through a mis-built copy fails the reach check" '"FAIL" "FAIL"' "$(j "$W/g3-c.json" checks.P15-live.status) $(j "$W/g3-c.json" g3)"

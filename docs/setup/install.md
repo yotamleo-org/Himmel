@@ -260,8 +260,8 @@ and its libraries. The install commit adds `scripts/ci/ci-trust-paths.txt`,
 seeded only when absent; your existing trust list is never overwritten. Until
 that list is on your default branch, the gate refuses every merge from a
 session that loads the new settings, including the adoption PR. You merge
-that first adoption PR yourself, outside your agent, in your Git host's web UI
-(GitHub or Bitbucket) or your own terminal; no agent session merges it.
+that first adoption PR yourself, outside your agent, in the GitHub web UI
+or your own terminal; no agent session merges it.
 
 A **trust path** is a file that decides whether other changes are safe: your
 merge gate, your hooks, your CI checks and the list itself. A change to one can

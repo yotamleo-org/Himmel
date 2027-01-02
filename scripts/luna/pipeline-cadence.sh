@@ -447,8 +447,8 @@ CRON_RUNNER_SYNTH="$BAT_DIR/pipeline-synthesize.sh"
 CRON_RUNNER_HEALTH="$BAT_DIR/pipeline-health.sh"
 
 cron_escape() {
-    if printf '%s' "$1" | grep -qP '[[:cntrl:]]' 2>/dev/null \
-       || printf '%s' "$1" | LC_ALL=C grep -q $'[\x01-\x1f\x7f]'; then
+    if grep -qP '[[:cntrl:]]' 2>/dev/null <<< "$1" \
+       || LC_ALL=C grep -q $'[\x01-\x1f\x7f]' <<< "$1"; then
         echo "ERR pipeline-cadence: cron_escape: argument contains control characters — rejected" >&2
         return 2
     fi
