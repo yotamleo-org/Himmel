@@ -42,7 +42,8 @@ _unwire_codex_pat() {
 }
 _UNWIRE_PRE_PAT="$(_unwire_list_pat trio 2>/dev/null || true)"
 _UNWIRE_CHAIN_PAT="$(_unwire_list_pat chain 2>/dev/null || true)"
-_UNWIRE_SS_PAT='scripts/hooks/inject-initiative[.]sh'
+_UNWIRE_SS_PAT='scripts/hooks/(inject-initiative|project-notes)[.]sh'
+_UNWIRE_NOTES_PAT='scripts/hooks/project-notes[.]sh'
 _UNWIRE_SE_PAT='scripts/hooks/end-session-wiki[.]sh'
 
 unwire_pretooluse_hooks() {
@@ -154,7 +155,7 @@ unwire_codex_hooks() {
 }
 
 unwire_sessionstart_hook() {
-  local settings="$1" dry_run="${2:-0}" base
+  local settings="$1" dry_run="${2:-0}" pat="${3:-$_UNWIRE_SS_PAT}" base
   command -v jq >/dev/null 2>&1 || { echo "unwire-pretooluse-hooks: jq required" >&2; return 1; }
   settings_link_refused "$settings" && return 1
   if [ ! -f "$settings" ]; then
@@ -171,10 +172,10 @@ unwire_sessionstart_hook() {
     return 1
   fi
   if [ "$dry_run" -eq 1 ]; then
-    echo "DRY: remove himmel SessionStart inject-initiative hook from $settings"
+    echo "DRY: remove himmel SessionStart hooks from $settings"
     return 0
   fi
-  if printf '%s' "$base" | jq --arg ss "$_UNWIRE_SS_PAT" '
+  if printf '%s' "$base" | jq --arg ss "$pat" '
     if (type == "object") and ((.hooks | type) == "object") and ((.hooks.SessionStart | type) == "array") then
       .hooks.SessionStart = (.hooks.SessionStart
         | map(.hooks = ((.hooks // []) | map(select((.command // "") | test($ss) | not))))
@@ -198,6 +199,11 @@ if [ "${BASH_SOURCE[0]}" = "${0}" ]; then
   if [ "${1:-}" = "--codex" ]; then
     [ "$#" -ge 2 ] || { echo "usage: unwire-pretooluse-hooks.sh --codex <hooks.json> [<dry_run>]" >&2; exit 2; }
     unwire_codex_hooks "$2" "${3:-0}"
+    exit $?
+  fi
+  if [ "${1:-}" = "--notes" ]; then
+    [ "$#" -ge 2 ] || { echo "usage: unwire-pretooluse-hooks.sh --notes <settings> [<dry_run>]" >&2; exit 2; }
+    unwire_sessionstart_hook "$2" "${3:-0}" "$_UNWIRE_NOTES_PAT"
     exit $?
   fi
   if [ "${1:-}" = "--sessionstart" ]; then

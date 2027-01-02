@@ -22,7 +22,7 @@ seed_keys() {
     { env: $env, statusLine: $sl, marketplaces: ["himmel"],
       hooks: {
         PreToolUse: ("scripts/hooks/(" + ([$set[] | .name, .aliases[]] | join("|")) + ")[.]sh"),
-        SessionStart: "scripts/hooks/inject-initiative[.]sh",
+        SessionStart: "scripts/hooks/(inject-initiative|project-notes)[.]sh",
         SessionEnd: "scripts/hooks/end-session-wiki[.]sh" } }'
 }
 

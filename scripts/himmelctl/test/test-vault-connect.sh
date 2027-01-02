@@ -89,7 +89,7 @@ install "$p1" --dry-run --from-profile "$work/profile.json" || { cat "$work/out"
 said "session notes of this project go into $vault/Himmel. Nothing else in $vault is changed." "b: the preview does not name the folder"
 [ ! -e "$vault/Himmel" ] || fail "b: the preview wrote into the vault"
 install "$p1" --from-profile "$work/profile.json" || { cat "$work/out" >&2; fail "b: the install failed"; }
-[ "$(connected "$p1")" = "$vault/Himmel" ] || fail "b: the project is connected to $(connected "$p1")"
+[ "$(connected "$p1")" = "$vault/Himmel/projects/p1" ] || fail "b: the project is connected to $(connected "$p1")"
 [ "$(sums "$vault")" = "$before" ] || fail "b: the install changed a file of the vault"
 [ ! -e "$work/qmd.log" ] || fail "b: the search was touched without the choice: $(cat "$work/qmd.log")"
 grep -qF "$vault" "$HOME/.himmel/himmel.conf" "$HIMMEL_LUNA_CONFIG_PATH" 2>/dev/null && fail "b: the vault was written for the whole computer"
@@ -102,7 +102,7 @@ done > "$work/transcript.jsonl"
 hook=$(jq -r '[.hooks.SessionEnd[].hooks[].command][0]' "$p1/.claude/settings.local.json")
 jq -n --arg t "$work/transcript.jsonl" --arg c "$p1" '{transcript_path: $t, cwd: $c, session_id: "s1", reason: "other", hook_event_name: "SessionEnd"}' |
   CLAUDE_PROJECT_DIR="$p1" LUNA_VAULT_PATH="$(connected "$p1")" bash -c "$hook" > "$work/out" 2>&1
-note=$(find "$vault/Himmel/sessions" -name '*.md')
+note=$(find "$vault/Himmel/projects/p1/sessions" -name '*.md')
 { [ -f "$note" ] && grep -q 'the made-up session is over' "$note"; } || { cat "$work/out" >&2; fail "c: no session note in $vault/Himmel"; }
 [ "$(sums "$vault")" = "$before" ] || fail "c: the session note changed a file of the vault"
 ok "c: a session note lands in Himmel's own folder"
@@ -110,7 +110,7 @@ ok "c: a session note lands in Himmel's own folder"
 mkdir -p "$HOME/.himmel"
 printf 'LUNA_VAULT_PATH=%s\n' "$work/second" > "$HOME/.himmel/himmel.conf"
 bash "$repo_root/scripts/lib/station-env.sh" write "$p1/.claude/settings.local.json" > "$work/out" 2>&1 || fail "d: station-env.sh failed"
-[ "$(connected "$p1")" = "$vault/Himmel" ] || fail "d: an update moved the project to $(connected "$p1")"
+[ "$(connected "$p1")" = "$vault/Himmel/projects/p1" ] || fail "d: an update moved the project to $(connected "$p1")"
 rm "$HOME/.himmel/himmel.conf"
 ok "d: an update keeps the vault chosen for the project"
 
@@ -123,12 +123,12 @@ said "$theirs/Himmel is there already and is not Himmel's. Nothing was written."
 [ -z "$(git -C "$p2" status --porcelain --ignored)" ] || fail "e: the refused install changed the project"
 profile "$work/profile2.json" "$theirs" '{"folder": "Agent notes"}'
 install "$p2" --from-profile "$work/profile2.json" || { cat "$work/out" >&2; fail "e: the install with another name failed"; }
-[ "$(connected "$p2")" = "$theirs/Agent notes" ] || fail "e: connected to $(connected "$p2")"
+[ "$(connected "$p2")" = "$theirs/Agent notes/projects/p2" ] || fail "e: connected to $(connected "$p2")"
 [ "$(cd "$theirs" && find . -type f ! -path './Agent notes/*' -exec "$_SHA256_CMD" {} + | LC_ALL=C sort)" = "$all" ] || fail "e: a file of the vault changed"
 ok "e: a folder Himmel of the user's own is never used; another name works"
 
 in_project "$p2" vault connect "$vault" --with-search || { cat "$work/out" >&2; fail "f: vault connect failed"; }
-[ "$(connected "$p2")" = "$vault/Himmel" ] || fail "f: connected to $(connected "$p2")"
+[ "$(connected "$p2")" = "$vault/Himmel/projects/p2" ] || fail "f: connected to $(connected "$p2")"
 grep -q "^collection add $vault --name my-notes-" "$work/qmd.log" || fail "f: the vault was not given to the search: $(cat "$work/qmd.log")"
 new_repo "$work/p3"
 in_project "$work/p3" vault connect "$vault" && fail "f: a project without himmel was connected"
@@ -137,7 +137,72 @@ ok "f: a second project shares the vault, with the search when it is chosen"
 
 in_project "$p2" vault disconnect || { cat "$work/out" >&2; fail "g: vault disconnect failed"; }
 [ "$(connected "$p2")" = none ] || fail "g: still connected to $(connected "$p2")"
-jq -e '[.hooks.SessionEnd[]?] == []' "$p2/.claude/settings.local.json" >/dev/null || fail "g: the session hook is still there"
-[ "$(connected "$p1")" = "$vault/Himmel" ] || fail "g: the other project lost its vault"
+jq -e '[.hooks.SessionEnd[]?, (.hooks.SessionStart[]?.hooks[]? | select(.command | test("project-notes")))] == []' "$p2/.claude/settings.local.json" >/dev/null || fail "g: a notes hook is still there"
+[ "$(connected "$p1")" = "$vault/Himmel/projects/p1" ] || fail "g: the other project lost its vault"
 { [ -f "$note" ] && [ "$(sums "$vault")" = "$before" ]; } || fail "g: the vault changed"
 ok "g: disconnect changes this project only and leaves the vault as it is"
+
+hint() {
+  local cmd
+  cmd=$(jq -r '[.hooks.SessionStart[]?.hooks[]?.command | select(test("project-notes"))][0] // "true"' "$1/.claude/settings.local.json")
+  LUNA_VAULT_PATH="$(connected "$1")" CLAUDE_PROJECT_DIR="$1" bash -c "$cmd" > "$work/out" 2>&1 <<< '{"hook_event_name":"SessionStart"}' || fail "$2: the hint failed"
+}
+in_project "$p1" vault connect "$vault" --read Nowhere && fail "h: a folder that is not there was taken"
+in_project "$p1" vault connect "$vault" --read ../second && fail "h: a folder outside the vault was taken"
+in_project "$p1" vault connect "$vault" --read Diary || { cat "$work/out" >&2; fail "h: vault connect --read failed"; }
+printf 'I use pnpm\n' > "$vault/Himmel/For all projects.md"
+in_project "$p1" vault connect "$vault" --read Diary || fail "h: a second connect failed"
+hint "$p1" h
+said "- Notes of the user: $vault/Diary" "h: the agent is not told the picked folder"
+said "- Earlier sessions of this project: $vault/Himmel/projects/p1/sessions" "h: the agent is not told the session notes"
+said "I use pnpm" "h: the user's own page is not read, or the second connect wrote over it"
+[ "$(grep -c 'Notes of the user' "$work/out")" -eq 1 ] || fail "h: a folder is named twice"
+[ "$(sums "$vault")" = "$before" ] || fail "h: a file of the vault changed"
+ok "h: a session starts with the picked folder, the earlier sessions and the user's own page"
+
+twin="$work/elsewhere/p1"; mkdir -p "${twin%/*}"; new_repo "$twin"
+git -C "$twin" commit -q --allow-empty --amend -m "another project" || fail "cannot change $twin"
+profile "$work/profile4.json" "$vault"
+install "$twin" --from-profile "$work/profile4.json" || { cat "$work/out" >&2; fail "i: the install failed"; }
+[ "$(connected "$twin")" = "$vault/Himmel/projects/p1-2" ] || fail "i: two projects of one name share $(connected "$twin")"
+ok "i: two projects of the same name keep their notes apart"
+
+seed="$work/seed"; new_vault "$seed"; new_repo "$seed"
+{ git -C "$seed" add -A && git -C "$seed" commit -q -m notes && git clone -q --bare "$seed" "$work/remote/our-game/team-notes.git"; } || fail "cannot make the team's repository"
+git config --global "url.$work/remote/.insteadOf" "https://git.example.invalid/"
+p4="$work/p4"; new_repo "$p4"
+install "$p4" --from-profile "$repo_root/docs/setup/profiles/adopter-project.install-profile.json" || { cat "$work/out" >&2; fail "j: the install failed"; }
+in_project "$p4" vault connect git.example.invalid/our-game/team-notes --read Diary --pull --dry-run || { cat "$work/out" >&2; fail "j: the preview failed"; }
+said "is put in $HOME/Notes/team-notes" "j: the preview does not say where the repository goes"
+[ ! -e "$HOME/Notes" ] || fail "j: the preview wrote something"
+in_project "$p4" vault connect git.example.invalid/our-game/team-notes --read Diary --pull || { cat "$work/out" >&2; fail "j: the connect failed"; }
+team="$HOME/Notes/team-notes"
+[ "$(connected "$p4")" = "$HOME/Notes/Himmel/projects/p4" ] || fail "j: own sessions go to $(connected "$p4")"
+[ -z "$(git -C "$team" status --porcelain --ignored)" ] || fail "j: Himmel wrote into the team's notes"
+printf 'scores are locked first\n' > "$seed/Diary/two.md"
+{ git -C "$seed" add -A && git -C "$seed" commit -q -m two && git -C "$seed" push -q "$work/remote/our-game/team-notes.git" HEAD; } || fail "cannot push the team's note"
+hint "$p4" j
+[ -f "$team/Diary/two.md" ] || fail "j: the team's new note did not arrive"
+said "- Notes of the user: $team/Diary" "j: the agent is not told the team's folder"
+ok "j: a team's repository is fetched by its address, kept up to date, and own sessions stay out of it"
+
+git -C "$team" commit -q --allow-empty -m mine
+{ git -C "$seed" commit -q --allow-empty -m theirs && git -C "$seed" push -q "$work/remote/our-game/team-notes.git" HEAD; } || fail "cannot push"
+at=$(git -C "$team" rev-parse HEAD)
+hint "$p4" k
+[ "$(git -C "$team" rev-parse HEAD)" = "$at" ] || fail "k: Himmel merged by itself"
+said "newest notes could not be fetched" "k: the agent is not told that the notes are older"
+ok "k: when a pull needs a merge, Himmel changes nothing and says so"
+
+in_project "$p4" vault connect "$team" --team --read Diary || { cat "$work/out" >&2; fail "l: connect --team failed"; }
+[ "$(connected "$p4")" = "$team/Himmel/projects/p4" ] || fail "l: sessions go to $(connected "$p4")"
+hint "$p4" l
+said "- Notes of the user: $team/Diary" "l: the agent is not told the folder"
+grep -rq "$HOME" "$team/Himmel" && fail "l: a path of this computer stands in the team's notes"
+in_project "$p1" vault connect "$vault" --team && fail "l: --team was taken for a folder that nobody shares"
+ok "l: sessions go to the team only when that is chosen, without a path of this computer"
+
+in_project "$p4" vault connect --no-sessions || { cat "$work/out" >&2; fail "m: connect without a folder failed"; }
+[ "$(connected "$p4")" = "$HOME/Notes/Himmel/projects/p4" ] || fail "m: connected to $(connected "$p4")"
+jq -e '[.hooks.SessionEnd[]?] == []' "$p4/.claude/settings.local.json" >/dev/null || fail "m: a note would still be written"
+ok "m: a new notes folder, and looking up without writing"

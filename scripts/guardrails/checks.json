@@ -1174,6 +1174,7 @@
       "inject-worktree-nudge.sh",
       "jira-nudge-on-end.sh",
       "notify-chief-on-prompt.sh",
+      "project-notes.sh",
       "qmd-staleness-notice.sh",
       "refresh-where-are-we-on-end.sh",
       "remarks-hook.sh",

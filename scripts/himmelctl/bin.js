@@ -171,11 +171,18 @@ commands:
   projects remove <path>  operator-only: unwire a given project's station items,
                           strip its local files, drop it from the list
   vault list [--json]     the notes vaults Obsidian knows on this computer
-  vault connect <vault> [--name <folder>] [--with-search] [--dry-run]
-                          session notes of this project go into one folder of
-                          himmel's own in that vault (default: Himmel); nothing
-                          else in the vault is changed. --with-search also lets
-                          agents search the whole vault
+  vault connect [<vault>] [--read <folder>]... [--no-sessions] [--team] [--pull]
+                [--name <folder>] [--with-search] [--dry-run]
+                          <vault> is a folder, or the address of a git repository
+                          that is not here yet (it is put in ~/Notes); without
+                          one, a new folder ~/Notes is made. Session notes go into
+                          one folder of himmel's own there (default: Himmel) and
+                          nothing else is changed. In a git repository with a
+                          remote they stay in ~/Notes/Himmel, unless --team.
+                          --read: a folder agents may read, as often as needed;
+                          --pull: get the team's newest notes when a session
+                          starts; --no-sessions: only look up; --with-search also
+                          lets agents search the whole vault
   vault disconnect        takes the connection out of this project; the vault
                           stays as it is, with the notes written so far
   ensure                  converge this target toward its desired manifest state:
@@ -390,7 +397,7 @@ const ALLOWED_OPTIONS = {
   scope: ['yes', 'dryRun'],
   bridge: ['dryRun'],
   gaps: ['fromProfile', 'preset', 'json'],
-  vault: ['json', 'name', 'withSearch', 'dryRun'],
+  vault: ['json', 'name', 'read', 'team', 'pull', 'noSessions', 'withSearch', 'dryRun'],
 };
 const DEPS_VERB_ALLOWED_OPTIONS = {
   status: ['json'],
@@ -408,7 +415,7 @@ const OPTION_FLAGS = {
   guard: '--guard',
   writeTracked: '--write-tracked',
   preset: '--preset',
-  name: '--name',
+  name: '--name', read: '--read', team: '--team', pull: '--pull', noSessions: '--no-sessions',
   purgeState: '--purge-state',
   port: '--port',
   allowAgentSession: '--allow-agent-session',
@@ -472,6 +479,10 @@ function parseArgs(argv) {
     afkId: null,
     withModels: false,
     withSearch: false,
+    read: [],
+    team: false,
+    pull: false,
+    noSessions: false,
     withoutSearch: false,
     lanes: null,
     withCodex: false,
@@ -820,6 +831,18 @@ function parseArgs(argv) {
           return args;
         }
         break;
+      case '--read':
+        i += 1;
+        if (argv[i] === undefined) {
+          console.error('himmelctl: --read requires a folder inside the vault');
+          process.exitCode = 2;
+          return args;
+        }
+        args.read.push(argv[i]);
+        break;
+      case '--team': args.team = true; break;
+      case '--pull': args.pull = true; break;
+      case '--no-sessions': args.noSessions = true; break;
       case '--preset':
         args.preset = argv[++i];
         if (args.preset === undefined) {
@@ -3063,21 +3086,29 @@ function applyPluginStep(answers) {
   return { rc: 0, failed: [], total: 0 };
 }
 
-function vaultPreview({ path: vault, folder, search }) {
-  return `notes vault: session notes of this project go into ${folder}. Nothing else in ${vault} is changed.`
-    + (search ? ' The local search reads the whole vault.' : '');
+function vaultPreview({ plan: p, search }) {
+  const lines = [];
+  if (p.clone) lines.push(`${p.clone} is put in ${p.vault}, with your own git sign-in.`);
+  if (p.sessions) lines.push(`session notes of this project go into ${p.folder}.`);
+  else lines.push('no session notes are written.');
+  if (p.shared) lines.push(p.team ? 'Everybody who has the repository can read them once they are pushed.' : 'The repository is shared, so they stay on this computer.');
+  lines.push(`Nothing else in ${p.vault} is changed.`);
+  if (p.read.length > 0) lines.push(`Agents in this project may read there: ${p.read.join(', ')}.`);
+  if (p.pull) lines.push(`When a session starts, git pull gets the newest notes, only if that needs no merge.`);
+  if (search) lines.push('The local search reads the whole vault.');
+  return `notes vault: ${lines.join(' ')}`;
 }
 
-function connectOwnVault({ path: vault, name, search }, project) {
-  const r = vaultsLib.connect(project, vault, name);
+function connectOwnVault({ plan, source, name, search }, project) {
+  const r = vaultsLib.connect(project, plan);
   if (r.error) {
     console.error(`himmelctl: ${r.error}.`);
     return 1;
   }
   console.log(`himmelctl: connected ${r.folder}. To undo it, in this project: himmelctl vault disconnect`);
-  if (search && !vaultsLib.addToSearch(vault)) {
-    const again = ['himmelctl', 'vault', 'connect', shellQuote(vault), ...(name ? ['--name', shellQuote(name)] : []), '--with-search'];
-    console.error(`himmelctl: the local search does not hold ${vault} yet. Try again in this project: ${again.join(' ')}`);
+  if (search && !vaultsLib.addToSearch(plan.vault)) {
+    const again = ['himmelctl', 'vault', 'connect', shellQuote(source), ...(name ? ['--name', shellQuote(name)] : []), '--with-search'];
+    console.error(`himmelctl: the local search does not hold ${plan.vault} yet. Try again in this project: ${again.join(' ')}`);
     return 1;
   }
   return 0;
@@ -3094,13 +3125,13 @@ async function runPlan(answers, args) {
     if (isStampedLunaVault(vaultPath)) {
       existingVaultPlan = deriveExistingVaultPlan(answers);
     } else {
-      const own = vaultsLib.ownFolder(vaultPath, answers.vault.folder);
+      const own = vaultsLib.plan(vaultPath, { name: answers.vault.folder });
       const refused = answers.scope === 'user' ? 'a vault of your own is connected to one project: install with --scope project' : own.error;
       if (refused) {
         console.error(`himmelctl: ${refused}.`);
         return 1;
       }
-      ownVault = { path: vaultPath, name: answers.vault.folder, folder: own.folder, search: answers.qmd === true };
+      ownVault = { plan: own, source: vaultPath, name: answers.vault.folder, search: answers.qmd === true };
       answers.vault = { mode: 'none', path: '' };
       console.log(vaultPreview(ownVault));
     }
@@ -4081,22 +4112,22 @@ function cmdVault(args) {
     else console.log(r.folder ? `himmelctl: disconnected. ${r.folder} stays as it is.` : 'himmelctl: no vault is connected to this project.');
     return r.error ? 1 : 0;
   }
-  if (args.vaultVerb !== 'connect' || !args.vaultPath) {
-    console.error('himmelctl: usage: himmelctl vault list | connect <vault> [--name <folder>] [--with-search] | disconnect');
+  if (args.vaultVerb !== 'connect') {
+    console.error('himmelctl: usage: himmelctl vault list | connect [<vault>] [--read <folder>]... [--no-sessions] [--team] [--pull] [--name <folder>] [--with-search] | disconnect');
     return 2;
   }
   if (stateLib.listTargets({ forDir: project }).length === 0) {
     console.error(`himmelctl: himmel is not installed in ${project}. Go to the folder of your project first.`);
     return 2;
   }
-  const vault = path.resolve(expandHome(args.vaultPath));
+  const source = args.vaultPath ? expandHome(args.vaultPath) : '';
   const name = args.name || undefined;
-  const own = vaultsLib.ownFolder(vault, name);
-  if (own.error) {
-    console.error(`himmelctl: ${own.error}${own.state === 'taken' ? ' with --name <folder>' : ''}.`);
+  const plan = vaultsLib.plan(source, { name, read: args.read, team: args.team, pull: args.pull, sessions: !args.noSessions });
+  if (plan.error) {
+    console.error(`himmelctl: ${plan.error}${plan.state === 'taken' ? ' with --name <folder>' : ''}.`);
     return 1;
   }
-  const choice = { path: vault, name, folder: own.folder, search: args.withSearch };
+  const choice = { plan, source, name, search: args.withSearch };
   console.log(vaultPreview(choice));
   if (args.dryRun) return 0;
   provOpen(args);

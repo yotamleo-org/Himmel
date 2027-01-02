@@ -9,7 +9,9 @@ const { resolveBash } = require('./helpers.js');
 
 const FOLDER = 'Himmel';
 const MARKER = '.himmel';
-const lib = path.join(__dirname, '..', '..', 'lib');
+const NOTES_HOOK = 'project-notes.sh';
+const root = path.join(__dirname, '..', '..', '..');
+const lib = path.join(root, 'scripts', 'lib');
 
 const isDir = (p) => Boolean(fs.statSync(p, { throwIfNoEntry: false })?.isDirectory());
 
@@ -42,9 +44,7 @@ function isStampedLunaVault(vaultPath) {
 }
 
 function ownFolder(vault, name = FOLDER) {
-  if (!path.isAbsolute(vault) || !isDir(vault)) return { error: `there is no folder ${vault}` };
   if (!/^[^./\\\p{Cc}][^/\\\p{Cc}]*$/u.test(name)) return { error: `"${name}" cannot be the name of a folder` };
-  if (isStampedLunaVault(vault)) return { folder: vault, state: 'template' };
   const folder = path.join(vault, name);
   if (!fs.lstatSync(folder, { throwIfNoEntry: false })) return { folder, state: 'new' };
   if (isDir(folder) && fs.existsSync(path.join(folder, MARKER))) return { folder, state: 'ours' };
@@ -52,6 +52,121 @@ function ownFolder(vault, name = FOLDER) {
 }
 
 const projectSettings = (project) => path.join(project, '.claude', 'settings.local.json');
+const notesBase = (home = os.homedir()) => path.join(home, 'Notes');
+const git = (...args) => spawnSync('git', args, { encoding: 'utf8' });
+
+function cloneAddress(source) {
+  const m = /^(?:https:\/\/|ssh:\/\/git@|git@)?([\w.-]+\.[a-z]+)[/:]((?:[\w.-]+\/)+)([\w-][\w.-]*?)(?:\.git)?\/?$/i.exec(source);
+  if (!m || fs.existsSync(source)) return null;
+  return { url: /^(https|ssh|git@)/.test(source) ? source : `https://${source}`, name: m[3] };
+}
+
+function hasRemote(folder) {
+  const r = git('-C', folder, 'remote');
+  return r.status === 0 && r.stdout.trim() !== '';
+}
+
+function readFolders(vault, read) {
+  for (const r of read) {
+    const at = path.relative(vault, path.resolve(vault, r));
+    if (at.startsWith('..') || path.isAbsolute(at) || !isDir(path.join(vault, at))) return { error: `there is no folder ${r} in ${vault}` };
+  }
+  return { read: read.map((r) => path.relative(vault, path.resolve(vault, r)) || '.') };
+}
+
+function plan(source, { name, read = [], team = false, pull = false, sessions = true } = {}) {
+  const clone = source ? cloneAddress(source) : null;
+  const vault = clone ? path.join(notesBase(), clone.name) : path.resolve(source || notesBase());
+  if (clone && fs.existsSync(vault) && git('-C', vault, 'remote', 'get-url', 'origin').stdout.trim() !== clone.url) {
+    return { error: `${vault} is there already and is not a copy of ${clone.url}. Nothing was written` };
+  }
+  const fetch = Boolean(clone) && !fs.existsSync(vault);
+  const made = vault === notesBase();
+  if (!fetch && !made && !isDir(vault)) return { error: `there is no folder ${vault}` };
+  if (!fetch && isStampedLunaVault(vault)) return { vault, folder: vault, state: 'template', shared: false, read: [], sessions };
+  const shared = fetch || hasRemote(vault);
+  if (!shared && (team || pull)) return { error: `${vault} is not a git repository with a remote, so there is no team to share it with` };
+  const home = ownFolder(shared ? notesBase() : vault, name);
+  if (home.error) return home;
+  const place = team ? ownFolder(vault, name) : home;
+  if (place.error) return place;
+  const picked = fetch ? { read } : readFolders(vault, read);
+  if (picked.error) return picked;
+  return { vault, clone: fetch ? clone.url : null, home: home.folder, folder: place.folder, state: place.state, shared, team, pull, sessions, read: picked.read };
+}
+
+const README = `# Himmel
+
+Himmel made this folder. It writes only in here.
+
+- "For all projects.md" is yours: what holds for you in every project. Your agents read it.
+- "projects" has one folder for each project, with a note for each session.
+
+To take it out, run in the project: himmelctl vault disconnect. All notes stay.
+`;
+const PERSONAL = `# For all projects
+
+What holds for you in every project, such as "I use pnpm". Your agents read this page when a session starts.
+`;
+
+function makeOnce(file, text) {
+  try { fs.writeFileSync(file, text, { flag: 'wx' }); } catch (e) { if (e.code !== 'EEXIST') throw e; }
+}
+
+const setting = (file, key) => git('config', '--file', file, '--get', key).stdout.trim();
+
+function projectFolder(root, project) {
+  const first = git('-C', project, 'rev-list', '--max-parents=0', 'HEAD');
+  const id = first.stdout.trim().split('\n').pop();
+  const common = git('-C', project, 'rev-parse', '--path-format=absolute', '--git-common-dir').stdout.trim();
+  const name = path.basename(common.endsWith(`${path.sep}.git`) ? path.dirname(common) : project);
+  for (let n = 1; ; n += 1) {
+    const folder = path.join(root, 'projects', n === 1 ? name : `${name}-${n}`);
+    const marker = path.join(folder, MARKER);
+    if (!fs.existsSync(folder)) {
+      fs.mkdirSync(folder, { recursive: true });
+      git('config', '--file', marker, 'notes.project', id);
+    }
+    if (setting(marker, 'notes.project') === id) return folder;
+  }
+}
+
+function own(folder) {
+  fs.mkdirSync(folder, { recursive: true });
+  makeOnce(path.join(folder, MARKER), '');
+  makeOnce(path.join(folder, 'README.md'), README);
+}
+
+function connect(project, p) {
+  if (p.clone) {
+    fs.mkdirSync(path.dirname(p.vault), { recursive: true });
+    if (spawnSync('git', ['clone', '--', p.clone, p.vault], { stdio: 'inherit' }).status !== 0) return { error: `git could not get ${p.clone}. The project is not connected` };
+    const late = p.team ? ownFolder(p.vault, path.basename(p.folder)) : {};
+    const picked = readFolders(p.vault, p.read);
+    if (late.error || picked.error) return { error: late.error || picked.error };
+  }
+  let folder = p.vault;
+  if (p.state !== 'template') {
+    own(p.home);
+    makeOnce(path.join(p.home, 'For all projects.md'), PERSONAL);
+    const mine = projectFolder(p.home, project);
+    folder = mine;
+    if (p.team) {
+      own(p.folder);
+      folder = projectFolder(p.folder, project);
+    }
+    const file = path.join(mine, MARKER);
+    git('config', '--file', file, '--remove-section', 'from');
+    for (const [key, value] of [['from.home', p.home], ['from.vault', p.vault], ['from.pull', String(p.pull)], ...p.read.map((r) => ['from.read', r])]) {
+      if (git('config', '--file', file, '--add', key, value).status !== 0) return { error: `${file} could not be written` };
+    }
+  }
+  const settings = projectSettings(project);
+  const wired = script('wire-luna-vault.sh', [settings, folder])
+    && script('wire-pretooluse-hooks.sh', ['--sessionstart', settings, root, NOTES_HOOK])
+    && (p.sessions ? script('wire-pretooluse-hooks.sh', ['--sessionend', settings, root]) : script('unwire-pretooluse-hooks.sh', ['--sessionend', settings]));
+  return wired ? { folder } : { error: `the project ${project} could not be connected` };
+}
 
 function connectedFolder(project) {
   let folder;
@@ -61,22 +176,11 @@ function connectedFolder(project) {
 
 const script = (name, args) => spawnSync(resolveBash(), [path.join(lib, name), ...args], { stdio: 'inherit' }).status === 0;
 
-function connect(project, vault, name) {
-  const own = ownFolder(vault, name);
-  if (own.error) return own;
-  if (own.state === 'new') {
-    fs.mkdirSync(own.folder);
-    fs.writeFileSync(path.join(own.folder, MARKER), '');
-  }
-  if (!script('wire-luna-vault.sh', [projectSettings(project), own.folder])) return { error: `the project ${project} could not be connected` };
-  return own;
-}
-
 function disconnect(project) {
   const folder = connectedFolder(project);
   if (!folder) return { folder: null };
   const settings = projectSettings(project);
-  if (!script('unwire-pretooluse-hooks.sh', ['--sessionend', settings]) || !script('unwire-luna-vault.sh', [settings])) {
+  if (!script('unwire-pretooluse-hooks.sh', ['--sessionend', settings]) || !script('unwire-pretooluse-hooks.sh', ['--notes', settings]) || !script('unwire-luna-vault.sh', [settings])) {
     return { error: `the project ${project} could not be disconnected` };
   }
   return { folder };
@@ -92,4 +196,4 @@ function addToSearch(vault) {
     { stdio: 'inherit' }).status === 0;
 }
 
-module.exports = { isStampedLunaVault, knownVaults, ownFolder, connect, disconnect, connectedFolder, searchName, addToSearch };
+module.exports = { isStampedLunaVault, knownVaults, plan, connect, disconnect, connectedFolder, searchName, addToSearch };
