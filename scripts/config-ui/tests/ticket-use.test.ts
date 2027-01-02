@@ -1,11 +1,11 @@
 // Promise: every ticket shows what its agents have used so far, the same for every provider, and the tickets plus "no ticket" add up to the day's total.
 import { afterEach, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Database } from "bun:sqlite";
 import { buildT3Section, readT3Turns } from "../cost";
-import { NO_TICKET, collectTicketUse, readTicketUse, ticketNamer } from "../ticket-use";
+import { NO_TICKET, collectTicketUse, readTicketUse, ticketNamer, useFile } from "../ticket-use";
 
 const cleanups: (() => void)[] = [];
 afterEach(() => { while (cleanups.length) cleanups.pop()!(); });
@@ -64,7 +64,7 @@ test("a turn without a price or without reported use is counted as that, never a
   add({ id: "1", thread: "t", driver: "acpRegistry", model: "model-nobody-knows", at: at("08:00"), tokens: 1000 });
   add({ id: "2", thread: "t", driver: "acpRegistry", at: at("08:10") });
   collectTicketUse(env, Infinity, NOW);
-  expect(readTicketUse(env)!.tickets.get("ACME-5")).toEqual({ usd: 0, tokens: 1000, unpriced: 1, silent: 1, hours: 0 });
+  expect(readTicketUse(env)!.tickets.get("ACME-5")).toEqual({ usd: 0, tokens: 1000, unpriced: 1, silent: 1, hours: 0, reached: null });
 });
 
 test("a further run adds nothing twice, and a turn that is written late still counts", () => {
@@ -81,6 +81,18 @@ test("a further run adds nothing twice, and a turn that is written late still co
   expect(sum().tokens).toBe(3000);
   collectTicketUse(env, Infinity, NOW + 9 * 3_600_000);
   expect(sum().tokens).toBe(3000);
+});
+
+test("the moment of a ticket's first dollar is kept, and a store from before that is filled anew", () => {
+  const { add, env } = station({ t: "ACME-5" });
+  for (const [i, tokens] of [300_000, 300_000, 900_000].entries()) add({ id: `${i}`, thread: "t", driver: "codex", model: "gpt-6.2-sol", at: at(`0${i + 1}:00`), tokens });
+  collectTicketUse(env, Infinity, NOW);
+  expect(readTicketUse(env)!.tickets.get("ACME-5")!.reached).toBe(at("02:00"));
+  const store = JSON.parse(readFileSync(useFile(env), "utf8"));
+  delete store.closed.reached;
+  writeFileSync(useFile(env), JSON.stringify(store));
+  collectTicketUse(env, Infinity, NOW);
+  expect(readTicketUse(env)!.tickets.get("ACME-5")).toMatchObject({ tokens: 1_500_000, reached: at("02:00") });
 });
 
 test("a first fill that runs out of time goes on where it stopped", () => {
