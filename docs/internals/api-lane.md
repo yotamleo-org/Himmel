@@ -157,10 +157,25 @@ For every other failure the launcher:
    router sends to the alerts chat), type `api-lane <class>`:
 
    ```text
-   kind judge, account A, call-failed (exit 1): error_during_execution; fallback: off (HIMMEL_API_FALLBACK unset: default off)
+   kind judge, account A, call-failed (exit 1): error_during_execution
    ```
 
-   - The class is `refused`, `rejected` (exit 6) or `call-failed`.
+   - The class is `refused`, `rejected` (exit 6, the key is refused), `credit-out` (exit 6, all credit is used up) or
+     `call-failed`.
+   - **Used-up credit is one message, when the last account is used up.** While another configured account still has
+     credit, a used-up account is only a line in the log. The names and the number of accounts come from your config.
+     An account without a key file does not count; one whose credit record cannot be read is named in the message. With one account its end is the message.
+
+     ```text
+     All API accounts are used up (A, B). Work that runs on the API stops: reviews, judges, evals and bulk jobs. The next credit comes on 1 February 2027 (A).
+     ```
+
+     The date is the earliest `reset_day` or `reset_at` in the config. Without one the message says that your settings
+     do not name it. The message comes once for all kinds of calls, and again only after a call succeeded in
+     between; the file `credit-out` in the alert directory remembers it. `api-credit-state.mjs credit-left` gives the
+     answer behind it.
+   - **A refused key is a message of its own**, at most one per account and hour for all kinds of calls.
+   - A switched-off fallback is not in the message. It stands in the log, as `claude-api: fallback: off (…)`.
    - **Who is told.** A `call-failed` alert (a per-call budget cap such as
      `error_max_budget_usd`, a call timeout, any other non-zero exit) is the chief's
      to handle, so it is one line, tagged `[api-lane call-failed]`, and no Telegram
@@ -174,19 +189,19 @@ For every other failure the launcher:
      recognised `state=` takes none either). The inbox is `HIMMEL_CONSOLE_NAME`'s when that
      chief is live, else the live chief with the freshest heartbeat across every
      project; the launcher never creates an inbox. With no live chief it pages the
-     operator as below, so an alert is never lost. A `rejected` alert (credit gone,
-     or the key is invalid) and an eval `refused` alert need an operator act and
+     operator as below, so an alert is never lost. A `credit-out` alert,
+     a `rejected` alert (the key is invalid) and an eval `refused` alert need an operator act and
      still page the operator, whatever chief is live. The message class is
      `api-lane-call-failed` (`silent`) in `scripts/telegram/message-classes.json`.
    - **A refusal alerts for the eval only.** The API lane's own use is the eval
      (`HIMMEL_API_KIND=eval`). A `refused` call of any other kind (a critic, a
      judge, a bulk call, and a lane that is off by design) sends no alert: the
      launcher prints `claude-api: alert: none sent` on stderr and the refusal line
-     stands. `rejected` and `call-failed` still alert for every kind.
+     stands. `rejected`, `credit-out` and `call-failed` still alert for every kind.
    - The reason is one line of at most 200 characters. The key, any key the caller
      holds and anything shaped like `sk-ant-…` become `[key]`. The call's result
      text is never included.
-   - At most one alert per run kind and class per hour. The stamp is written only
+   - At most one alert per run kind and class per hour; `rejected` and `credit-out` follow the two rules above. The stamp is written only
      after the sender exits 0, so a failed send does not mute the next failure.
      The stamp files live in `~/.himmel/state/api-lane-alerts/`.
    - The sender runs with every `ANTHROPIC_*`, `LQ_API_*` and
@@ -225,7 +240,7 @@ For every other failure the launcher:
 `HIMMEL_API_FALLBACK` is **off by default** (operator decision 1140, which
 supersedes the earlier default-on contract). Only the exact value `on`
 opts a caller in; unset, empty, `off` and any other value are off. The failure
-still alerts and the original exit code stands; the alert says which off it was:
+still alerts and the original exit code stands; the log says which off it was:
 `fallback: off (HIMMEL_API_FALLBACK unset: default off)`,
 `fallback: off (HIMMEL_API_FALLBACK=off)` or
 `fallback: off (HIMMEL_API_FALLBACK=<value> is not on)`. No caller sets `on`.

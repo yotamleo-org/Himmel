@@ -83,7 +83,7 @@ codex_shell() {
 
     at "$w"
 
-    entry() { jq -r '.hooks.PreToolUse[] | select(.matcher == "Bash") | .hooks[].command // empty' "$1"; }
+    entry() { jq -r '.hooks.PreToolUse[] | select(.matcher == "Bash" or .matcher == ".*") | .hooks[].command // empty' "$1"; }
     side() {
         local table="$1" payload="$2" hook="" out="" rc=0 verdict=allow seen=0
         while IFS= read -r hook; do

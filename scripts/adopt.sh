@@ -386,7 +386,7 @@ say_agent_checks() {
     unreadable) echo "$none, because $CODEX_HOOKS or its folder is a link, or it is not a valid hook file. It was left as it is; fix it and run this install again." ;;
     *) echo "$none, because a step failed (see above). Run this install again." ;;
   esac
-  echo "Antigravity, Grok Build, Copilot: the installer sets up no Himmel checks for them."
+  echo "Gemini (Antigravity), Grok Build, Copilot: the installer sets up no Himmel checks for them; the git hooks still check every commit."
 }
 
 seed_merge_trust_paths() {
@@ -2163,16 +2163,22 @@ keep_history() {
     || echo "  WARNING: the session history period was not set; without it Claude Code deletes sessions after 30 days." >&2
 }
 
+end_record() {
+  if [[ $1 -eq 0 ]]; then prov_end ok; else prov_end failed; fi || true
+}
+
 do_core() {
   chain_floor_install_gate adopt.sh "$DRY_RUN" || exit 1
   print_machine_footprint
   require_tools
+  prov_begin --writer adopt.sh --target "$TARGET" || true
+  trap 'end_record $?' EXIT
   keep_history
   if [[ "$SCOPE" == "project" ]]; then
     plan_codex
     snapshot_user_edits
     remember_written
-    trap 'INSTALL_RC=$?; release_index_lock; [[ $INSTALL_RC -eq 0 ]] || mark_install_pending' EXIT
+    trap 'INSTALL_RC=$?; release_index_lock; [[ $INSTALL_RC -eq 0 ]] || mark_install_pending; end_record "$INSTALL_RC"' EXIT
     local -a private=(.claude/settings.local.json .claude/worktrees/ .env .single-writer)
     [[ "$CODEX_STATE" != ready ]] || private+=(.claude/logs/)
     ensure_git_exclude "${private[@]}" || exit 1

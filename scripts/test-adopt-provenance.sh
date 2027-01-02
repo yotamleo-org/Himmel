@@ -88,6 +88,9 @@ fi
 [ "$(jq -sr '[.[]|select(.kind=="file" and .manifest_row=="adopter-scripts")]|length' "$p4led/provenance.jsonl")" = "$p4rows" ] \
   || fail "S4: expected $p4rows file rows (the list in adopt.sh, each skill in two places, the trust policy seed, and the Codex files with codex and node on PATH or the Claude-only overlay seed without codex)"
 echo "ok: S4 copy_portable records create + replace rows; the user's bytes and mode are backed up"
+[ "$(jq -sr '[([.[]|select(.op=="install-begin")]|length),([.[]|select(.op=="install-end")|.status]|join("+")),(map(.iid)|unique|length)]|join(",")' "$p4led/provenance.jsonl")" = "1,ok,1" ] \
+  || fail "S4: one install must be one session in the record, with one begin and one end"
+echo "ok: S4 one install is one session in the record"
 
 p4bk_count="$(find "$p4led/provenance-backups" -type f | wc -l | tr -d ' ')"
 HOME="$p4home" HIMMEL_PROVENANCE_DIR="$p4led" bash "$adopt" --profile core --scope project --target "$p4proj" >/dev/null

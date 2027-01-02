@@ -4,8 +4,8 @@ import { readCodexBankCache } from "../../lanes/bank-status-core.mjs";
 import { cacheReadWeight, DEFAULT_CACHE_READ } from "../../lib/burn-weights.mjs";
 import { SUITE } from "./journal-mapper.ts";
 
-export type Lane = "native" | "openrouter" | "cloud";
-export const LANES: readonly Lane[] = ["native", "openrouter", "cloud"];
+export type Lane = "native" | "openrouter";
+export const LANES: readonly Lane[] = ["native", "openrouter"];
 export type LaneFrom = "WORKER_SESSION_LANE" | "launcher" | "config-dir" | "doc" | "default";
 
 const REAL = ["native", "openrouter"] as const;
@@ -55,14 +55,14 @@ export type CostRow = Ids & {
   calls: number; input: number; output: number; cache_read: number; cache_create: number; cost_eq: number | null;
   codex_used_pct_start: number | null; codex_used_pct_end: number | null; codex_used_pct_delta: number | null;
 };
-const BANK = { native: "claude", cloud: "claude", openrouter: "openrouter" } as const;
+const BANK = { native: "claude", openrouter: "openrouter" } as const;
 
 export function costRowOf(a: Ids & { lane: Lane; tally: Tally; codexStart: { pct: number; at: number } | null; codexNow: CodexBank | null }): CostRow {
   const { session, worker, ticket, model, lane, tally: t, codexStart: s, codexNow: n } = a;
   const base = { session, worker, ticket, model, lane, bank: BANK[lane] };
   const counts = { calls: t.calls, input: t.input, output: t.output, cache_read: t.cacheRead, cache_create: t.cacheCreate };
   const none = { codex_used_pct_start: null, codex_used_pct_end: null, codex_used_pct_delta: null };
-  if (lane === "native" || lane === "cloud") {
+  if (lane === "native") {
     const cost_eq = Math.round(t.input * W.input + t.cacheRead * cacheReadWeight(model) + t.cacheCreate * W.cacheCreate + t.output * W.output);
     return { ...base, priced_by: "claude-weights", ...counts, cost_eq, ...none };
   }
