@@ -448,9 +448,6 @@ class FetchHealthTests(RedactedCase):
             clip(root, "_evidence/x.md", "https://x.com/u/status/1", last="2026-11-01")
             clip(root, "_evidence/gone.md", "https://example.com/g", last="2026-11-01", harvest_needs_attention="true")
             clip(root, "_done/old.md", "https://example.com/o", last="2026-11-01")
-            clip(root, "_evidence/login.md", "https://example.com/l", last="2026-11-01")
-            login = root / "Clippings/_evidence/login.md"
-            login.write_text(login.read_text(encoding="utf-8").replace("harvest_status: partial", "harvest_status: needs_login"), encoding="utf-8")
             self.assertEqual(fetch_health.probe_harvest_article_fetch(env, today).status, "ok")
             clip(root, "_evidence/stuck.md", "https://claude.com/resources/articles/x", last="2026-11-08")
             bad = fetch_health.probe_harvest_article_fetch(env, today)
@@ -459,6 +456,30 @@ class FetchHealthTests(RedactedCase):
             self.assertIn("2026-11-08", bad.reason)
             clip(root, "_evidence/never.md", "https://example.com/n")
             self.assertIn("never", fetch_health.probe_harvest_article_fetch(env, today).reason)
+
+    def test_harvest_article_fetch_stays_ok_when_the_page_needs_a_login(self):
+        tool = Path(__file__).resolve().parents[2] / "marketplace/plugins/obsidian-triage/tools/harvest-clip-body-batch.py"
+        spec = importlib.util.spec_from_file_location("harvest_batch", tool)
+        harvest = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(harvest)
+        harvest.TODAY = "2026-11-01"
+
+        class LoginPage:
+            name = "local-headless"
+
+            def scrape(self, url):
+                return "# Members\n\nPlease log in to continue.\n"
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            path = root / "Clippings/_evidence/login.md"
+            path.parent.mkdir(parents=True)
+            path.write_text("---\ntype: article\nsource: https://example.com/post\n---\nshort.\n", encoding="utf-8")
+            harvest.process_clip(path, False, harvest.ScrapeChain([LoginPage()], 5), harvest.UrlRules())
+            self.assertRegex(path.read_text(encoding="utf-8"), r"(?m)^harvest_status: ")
+            today = datetime(2026, 11, 20, tzinfo=timezone.utc)
+            result = fetch_health.probe_harvest_article_fetch({"HOME": tmp, "OBSIDIAN_VAULT_PATH": str(root)}, today)
+            self.assertEqual(result.status, "ok", result.reason)
 
     def test_harvest_article_fetch_counts_only_clips_the_retry_can_reach(self):
         def clip(root, name, source, last):
