@@ -63,7 +63,7 @@ if chosen codex; then names="$(bash "$CODEX" --list 2>&1)"; rc=$?; fi
 if [ "$rc" != 0 ]; then fail codex_list "rc=$rc $(first_line "$names")"; names=""; fi
 if [ -n "$names" ]; then
     out="$(bash "$CODEX" --dry-run 2>&1 >/dev/null)"; rc=$?
-    commands="$(jq -r '.profiles | to_entries[] | .key as $p | [(.value.mcpServers // {})[] | .command // empty] | unique[] | "\($p) \(.)"' "$CODEX_REGISTRY" 2>/dev/null)"
+    commands="$(jq -r '.profiles | to_entries[] | .key as $p | [(.value.mcpServers // {})[] | .command // empty] | unique[] | "\($p) \(.)"' "$CODEX_REGISTRY")" || { fail codex_registry "cannot read $CODEX_REGISTRY"; names=""; }
 fi
 for p in $names; do
     if [ "$rc" = 0 ]; then pass "codex_$p"; else fail "codex_$p" "rc=$rc $(first_line "$out")"; continue; fi

@@ -6439,18 +6439,20 @@ run_heavy() {
 }
 
 heavy_join() {
-    local pid id label rows rc n sev key msg remedy us rs=$'\036' nl=$'\n'
+    local pid id label rows rc n sev key msg remedy parsed us rs=$'\036' nl=$'\n'
     us="$(printf '\037')"
     while IFS='|' read -r pid id label rows; do
         [ -n "$pid" ] || continue
         wait "$pid"; rc=$?
         n=0
+        parsed="$(jq -rR 'fromjson? | [.sev, .id, .msg, .remedy] | map(tostring | gsub("\n"; "\u001e")) | join("\u001f")' "$rows")" || HEAVY_INCOMPLETE=1
         while IFS="$us" read -r sev key msg remedy; do
+            [ -n "$sev" ] || continue
             n=$((n+1))
             case "$msg$remedy" in *"not judged healthy: looked at "*|*"SWEEP-ERROR (sweep) partial"*) HEAVY_INCOMPLETE=1 ;; esac
             msg="${msg//$rs/$nl}" remedy="${remedy//$rs/$nl}"
             emit "$sev" "$key" "$msg" "$remedy"
-        done < <(jq -rR 'fromjson? | [.sev, .id, .msg, .remedy] | map(tostring | gsub("\n"; "\u001e")) | join("\u001f")' "$rows")
+        done <<< "$parsed"
         if [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; then
             HEAVY_INCOMPLETE=1; emit WARN "$label" "TIMEOUT: check $id hung past its ${HEAVY_T}s bound -- skipped, not judged healthy" \
                 "bash scripts/himmel-doctor.sh --only $id   # run it alone; HIMMEL_DOCTOR_HEAVY_TIMEOUT=<secs> raises the bound"

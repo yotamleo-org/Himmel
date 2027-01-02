@@ -598,9 +598,13 @@ run_profiles() {
     [ "$MODE" != smoke ] || run_smoke
 }
 
-run_one() { SELECTED="$1" PROFILE_OPTION=yes WORK="$WORK/each-$1"; mkdir "$WORK" || exit 2; run_profiles; }
 if [ -n "$EACH" ]; then
-    ps_each "$EACH" run_one "$SELECTED"
+    [ -d "$EACH" ] || die 2 "--each needs a folder that exists: $EACH"
+    ps_load
+    for p in $SELECTED; do
+        ( SELECTED="$p" PROFILE_OPTION=yes WORK="$WORK/each-$p"; mkdir "$WORK" || exit 2; run_profiles ) > "$EACH/$p.out" 2> "$EACH/$p.err"
+        printf '%s\n' "$?" > "$EACH/$p.rc" || die 2 "cannot write $EACH/$p.rc"
+    done
     exit 0
 fi
 run_profiles

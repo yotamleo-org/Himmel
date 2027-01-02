@@ -564,9 +564,13 @@ run_profiles() {
     exit "$RC"
 }
 
-run_one() { SELECTED="$1"; run_profiles; }
 if [ -n "$EACH" ]; then
-    ps_each "$EACH" run_one "$SELECTED"
+    [ -d "$EACH" ] || die 2 "--each needs a folder that exists: $EACH"
+    ps_load
+    for p in $SELECTED; do
+        ( SELECTED="$p"; run_profiles ) > "$EACH/$p.out" 2> "$EACH/$p.err"
+        printf '%s\n' "$?" > "$EACH/$p.rc" || die 2 "cannot write $EACH/$p.rc"
+    done
     exit 0
 fi
 run_profiles

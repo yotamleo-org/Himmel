@@ -178,16 +178,6 @@ keep_listed_links() {
     mv "$links.kept" "$links"
 }
 
-ps_each() {
-    local dir="$1" run="$2" all="$3" p
-    [ -d "$dir" ] || die 2 "--each needs a folder that exists: $dir"
-    ps_load
-    for p in $all; do
-        ( "$run" "$p" ) > "$dir/$p.out" 2> "$dir/$p.err"
-        printf '%s\n' "$?" > "$dir/$p.rc" || die 2 "cannot write $dir/$p.rc"
-    done
-}
-
 link_root_skills() {
     local links="$1" target link dir root="$CACHE_ROOT/plugin-roots"
     [ -s "$links" ] || return 0
