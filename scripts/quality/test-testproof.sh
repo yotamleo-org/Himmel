@@ -239,7 +239,7 @@ echo \$\$ >> "$t/pids"
 S
 git rm -q test-gone.sh
 commit hang
-for seconds in 15 60 170; do # more only on a computer too busy to reach the old code
+for seconds in 15 60 170; do
     proof run --base HEAD~1 --head HEAD --test 'bash {files}' --seconds "$seconds"
     grep -Fq "ran out on the new code" "$t/out" || break
 done
