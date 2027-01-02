@@ -11,6 +11,7 @@ setup/profiles/README.md
 setup/new-machine.md
 setup/remote-setup.md
 setup/update.md
+setup/uninstall.md
 setup/updating.md
 setup/migrating.md
 daily-loop.md
@@ -43,6 +44,7 @@ architecture.md
 internals/context-architecture.md
 glossary.md
 what-holds-for-your-agent.md
+every-guardrail.md
 internals/enforcement.md
 internals/stuck-playbook.md
 internals/egress-matrix.md
