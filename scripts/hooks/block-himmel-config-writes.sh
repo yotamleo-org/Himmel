@@ -878,7 +878,7 @@ fi
 if [[ "$lcv" =~ (^|[^a-z0-9_])himmel_lane_policy_path[+]?= ]]; then
     deny "only the operator selects the lane policy file"
 fi
-_helper_verb='himmel-secrets([[:space:]]*(&|[0-9]+|[{][a-z0-9_]+[}])?[<>]+[&|]?[[:space:]]*[^[:space:];|&]+)*[[:space:]]+'
+_helper_verb='himmel-secrets([[:space:]]*(&|[0-9]+|[{][a-z0-9_]+[}])?[<>]+[&|]?[[:space:]]*[^[:space:]]+)*[[:space:]]+'
 if [[ "$lcv" =~ (^|[^a-z0-9_])himmel_approved_helpers_file[+]?= ]] \
     || { [[ "$lcv" =~ (^|[^a-z0-9_])himmel_config_dir[+]?= ]] && [[ "$lcv" =~ ${_helper_verb}(run|approve|revoke)-helper ]]; }; then
     deny "only the operator selects the list of approved helpers"
