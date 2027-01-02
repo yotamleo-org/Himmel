@@ -1137,8 +1137,11 @@ linux("a program the kernel killed is told at once: which agent, when, and that 
   expect(minute(11, null).length).toBe(9);
 
   const newer = line(3_000, `${slice}/${C}`, "claude");
-  expect(minute(12, [], { kernelLog: () => { counted(13); return `${newer}\n`; } }).length).toBe(9);
-  expect(minute(13, [line(1_000, `${slice}/${W}`, "claude"), newer]).slice(9).map((e) => e.threads[0]).sort()).toEqual(["thread-c", "thread-w"]);
+  const both = [line(1_000, `${slice}/${W}`, "claude"), newer];
+  let reads = 0;
+  expect(minute(12, [], { kernelLog: () => { counted(13); return `${both.slice(0, ++reads).join("\n")}\n`; } }).slice(9).map((e) => e.threads[0])).toEqual(["thread-w", "thread-c"]);
+  expect(minute(14, [], { kernelLog: () => { counted(14 + ++reads); return ""; } }).length).toBe(11);
+  counted(13);
 
   writeFileSync(join(b.h.dir, ".himmel", "state", "cgroup-warden", "owners.json"), JSON.stringify({ [W]: [] }));
   expect(minute(14, [line(1_000, `${slice}/${W}`, "claude")], { ownersBefore: { [W]: [{ id: "thread-w", title: "e21-worktrees" }] } }).at(-1).threads).toEqual(["thread-w"]);
