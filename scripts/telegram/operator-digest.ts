@@ -19,7 +19,7 @@ import { loadAccess, operatorChatId } from "./gate";
 import { notePath } from "./needs-you";
 
 const hash = (s: string) => createHash("sha256").update(s).digest("hex");
-type Batch = { sources: string[]; text: string; chat: number; thread: string; rounds?: number[] };
+type Batch = { sources: string[]; text: string; chat: number; thread: string; since?: number[] };
 type State = { delivered: string[]; sent?: Record<string, { last: number; count: number }>; pending?: Batch };
 const DAY = 86_400_000;
 const WAIT_DAYS = [1, 2, 4, 7];
@@ -125,7 +125,7 @@ export async function operatorDigest(bucket: string) {
       const chat = operatorChatId(await loadAccess());
       if (!chat) throw new Error("No operator destination");
       state.pending = { sources: batch.map((a) => a.id), text: message(fresh.map((a) => a.todo), open.map((a) => a.todo)), chat, thread: chief.threadId,
-        ...(open.length ? { rounds: batch.map((a) => state.sent?.[a.id]?.count ?? 0) } : {}) };
+        ...(open.length ? { since: batch.map((a) => state.sent?.[a.id]?.last ?? 0) } : {}) };
       await atomicWrite(file, JSON.stringify(state));
     }
     const batch = state.pending;
@@ -133,7 +133,7 @@ export async function operatorDigest(bucket: string) {
       && batch.sources.every((id) => asks.some((a) => a.id === id));
     const result = await routeReply(root, batch.chat, batch.text, {
       kind: "chief-ask", consoleName: batch.thread, dest: "operator", receiptOnly: !valid,
-      owedIdentity: hash(JSON.stringify(batch.rounds ? [scope, batch.sources, batch.rounds] : [scope, batch.sources])),
+      owedIdentity: hash(JSON.stringify(batch.since ? [scope, batch.sources, batch.since] : [scope, batch.sources])),
     });
     if (result.requests.length) {
       for (const id of result.requests) {

@@ -218,6 +218,28 @@ test("a question that is not answered comes again after 1, 2, 4 and then every 7
   expect(f.seen).toHaveLength(sent);
 });
 
+test("a question that left the list and came back is repeated again", async () => {
+  using f = fixture();
+  f.target(first);
+  f.step("o1", "Choose a date");
+  f.run();
+  await f.flush();
+  later(f, 1);
+  f.run();
+  await f.flush();
+  const ticket = (category: string) => writeFileSync(join(f.home, "ACME-1.md"), `---\nkey: "ACME-1"\nstatus: "${category}"\nstatusCategory: "${category}"\n---\n`);
+  ticket("Done");
+  f.run();
+  ticket("To Do");
+  f.run();
+  await f.flush();
+  expect(f.seen).toHaveLength(2);
+  later(f, 1);
+  f.run();
+  await f.flush();
+  expect(f.seen).toHaveLength(3);
+});
+
 test("a question delivered before the repeats existed waits a day from the first run", async () => {
   using f = fixture();
   f.target(first);
