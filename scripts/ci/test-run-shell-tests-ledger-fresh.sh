@@ -109,7 +109,11 @@ scripts/handover/chief-kit/test-close-wrapped-worker.sh	100
 scripts/handover/chief-kit/test-cr-disposition.sh	214
 scripts/handover/chief-kit/test-doc-reader-agreement.sh	114
 scripts/handover/chief-kit/test-fleet.sh	15
-scripts/handover/chief-kit/test-gen-briefs.sh	606
+scripts/handover/chief-kit/test-gen-briefs.sh	115
+scripts/handover/chief-kit/test-gen-briefs-b.sh	80
+scripts/handover/chief-kit/test-gen-briefs-c.sh	95
+scripts/handover/chief-kit/test-gen-briefs-d.sh	70
+scripts/handover/chief-kit/test-gen-briefs-e.sh	150
 scripts/handover/chief-kit/test-go.sh	78
 scripts/handover/chief-kit/test-go-b.sh	92
 scripts/handover/chief-kit/test-go-c.sh	97
@@ -119,7 +123,12 @@ scripts/handover/chief-kit/test-handover-token-grammar.sh	29
 scripts/handover/chief-kit/test-holds.sh	112
 scripts/handover/chief-kit/test-judge-ladder.sh	13
 scripts/handover/chief-kit/test-live-state.sh	27
-scripts/handover/chief-kit/test-next-dispatchable.sh	814
+scripts/handover/chief-kit/test-next-dispatchable.sh	135
+scripts/handover/chief-kit/test-next-dispatchable-b.sh	135
+scripts/handover/chief-kit/test-next-dispatchable-c.sh	165
+scripts/handover/chief-kit/test-next-dispatchable-d.sh	140
+scripts/handover/chief-kit/test-next-dispatchable-e.sh	120
+scripts/handover/chief-kit/test-next-dispatchable-f.sh	165
 scripts/handover/chief-kit/test-orphan-pr-check.sh	27
 scripts/handover/chief-kit/test-ready-check-i.sh	361
 scripts/handover/chief-kit/test-ready-check-j.sh	271
@@ -232,9 +241,7 @@ scripts/lib/test-qmd-bin.sh	19
 scripts/lib/test-qmd-bounded.sh	21
 scripts/lib/test-red-control-lint.sh	12
 scripts/lib/test-sandbox-run.sh	21
-scripts/lib/test-suite-semaphore.sh	117
-scripts/lib/test-suite-semaphore-b.sh	124
-scripts/lib/test-suite-semaphore-c.sh	94
+scripts/lib/test-suite-semaphore.sh	335
 scripts/lib/test-timeout-bin.sh	14
 scripts/lib/test-wire-pretooluse-hooks.sh	11
 scripts/lib/test-wire-statusline.sh	29

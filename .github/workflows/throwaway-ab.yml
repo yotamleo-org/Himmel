@@ -12,19 +12,17 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {side: before, suite: 'scripts/lib/test-suite-semaphore.sh', name: 'test-suite-semaphore'}
-          - {side: after, suite: 'scripts/lib/test-suite-semaphore.sh', name: 'test-suite-semaphore'}
-          - {side: after, suite: 'scripts/lib/test-suite-semaphore-b.sh', name: 'test-suite-semaphore-b'}
-          - {side: after, suite: 'scripts/lib/test-suite-semaphore-c.sh', name: 'test-suite-semaphore-c'}
-          - {side: red, suite: 'scripts/lib/test-suite-semaphore.sh', name: 'test-suite-semaphore'}
-          - {side: red, suite: 'scripts/lib/test-suite-semaphore-b.sh', name: 'test-suite-semaphore-b'}
-          - {side: red, suite: 'scripts/lib/test-suite-semaphore-c.sh', name: 'test-suite-semaphore-c'}
-          - {side: after, suite: 'scripts/ci/test-ledger-drift.sh', name: 'test-ledger-drift'}
-          - {side: after, suite: 'scripts/ci/test-pick-parts.sh', name: 'test-pick-parts'}
-          - {side: after, suite: 'scripts/ci/test-pick-tests.sh', name: 'test-pick-tests'}
-          - {side: after, suite: 'scripts/ci/test-run-shell-tests-ledger-fresh.sh', name: 'test-run-shell-tests-ledger-fresh'}
-          - {side: after, suite: 'scripts/ci/test-suite-no-row.sh', name: 'test-suite-no-row'}
-          - {side: after, suite: 'scripts/ci/test-suite-tiers.sh', name: 'test-suite-tiers'}
+          - {side: before, suite: 'scripts/handover/chief-kit/test-gen-briefs.sh', name: 'test-gen-briefs'}
+          - {side: after, suite: 'scripts/handover/chief-kit/test-gen-briefs.sh', name: 'test-gen-briefs'}
+          - {side: after, suite: 'scripts/handover/chief-kit/test-gen-briefs-b.sh', name: 'test-gen-briefs-b'}
+          - {side: after, suite: 'scripts/handover/chief-kit/test-gen-briefs-c.sh', name: 'test-gen-briefs-c'}
+          - {side: after, suite: 'scripts/handover/chief-kit/test-gen-briefs-d.sh', name: 'test-gen-briefs-d'}
+          - {side: after, suite: 'scripts/handover/chief-kit/test-gen-briefs-e.sh', name: 'test-gen-briefs-e'}
+          - {side: red, suite: 'scripts/handover/chief-kit/test-gen-briefs.sh', name: 'test-gen-briefs'}
+          - {side: red, suite: 'scripts/handover/chief-kit/test-gen-briefs-b.sh', name: 'test-gen-briefs-b'}
+          - {side: red, suite: 'scripts/handover/chief-kit/test-gen-briefs-c.sh', name: 'test-gen-briefs-c'}
+          - {side: red, suite: 'scripts/handover/chief-kit/test-gen-briefs-d.sh', name: 'test-gen-briefs-d'}
+          - {side: red, suite: 'scripts/handover/chief-kit/test-gen-briefs-e.sh', name: 'test-gen-briefs-e'}
     runs-on: ubuntu-24.04
     container:
       image: ${{ format('ghcr.io/{0}/himmel-ci@sha256:9afdaacda9c8c72b0f422a10a19fe1be4954ec0fcb8d007c01783fc56f082d43', github.repository_owner) }}
@@ -39,7 +37,7 @@ jobs:
       SUITE: ${{ matrix.suite }}
       SIDE: ${{ matrix.side }}
       NAME: ${{ matrix.name }}
-      BEFORE: 6c578e1e63a6dbf82a127fab53c3245bd5cef37c
+      BEFORE: 00a72eef19ebbfd1b2bc28e3cbb354c8e4e602b4
     defaults:
       run:
         shell: bash {0}

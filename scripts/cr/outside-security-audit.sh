@@ -43,7 +43,6 @@ git_env_scrub
 . "$lib/prim.sh" 2>/dev/null || die 2 "cannot load scripts/lib/prim.sh"
 # shellcheck source=../lib/maintainer-except-contexts.sh
 . "$lib/maintainer-except-contexts.sh" 2>/dev/null || die 2 "cannot load scripts/lib/maintainer-except-contexts.sh"
-# swallow-ok: a target outside a work tree refuses on the same line (exit 2)
 if ! top=$(cd -- "$target" 2>/dev/null && git rev-parse --show-toplevel 2>/dev/null) || [ -z "$top" ] || ! cd -- "$top"; then
     die 2 "the target ($target) is not inside a git work tree"
 fi
@@ -59,7 +58,6 @@ work=$(tmpdir) || die 2 "cannot make a temp dir"
 trap 'rm -rf "$work"' EXIT
 
 unset GH_REPO
-# swallow-ok: a failed or malformed read refuses in this branch (exit 2)
 if ! repo=$("$_TIMEOUT_BIN" -k 5 20 "$gh_cmd" repo view --json owner,name,defaultBranchRef 2>/dev/null </dev/null) \
     || ! r=$(printf '%s' "$repo" | jq -er '[.owner.login, .name, (.defaultBranchRef.name // "")]
         | select(all(.[0:2][]; type == "string" and test("^[A-Za-z0-9._-]+$"))
@@ -72,7 +70,6 @@ outside_origin_matches "$GH_REPO" || exit 2
 # swallow-ok: any answer but yes is refused on the same line (exit 2)
 rc_out=$(bash "$anchor/scripts/handover/chief-kit/ready-check.sh" --target "$top" --outside "$PR" 2>/dev/null </dev/null) || rc_out="${rc_out:-nothing}"
 [ "$rc_out" = "outside-pr: yes" ] || die 2 "PR #$PR is not confirmed outside (ready-check.sh --outside said '$rc_out')"
-# swallow-ok: a failed or malformed read refuses in this branch (exit 2)
 if ! view=$("$_TIMEOUT_BIN" -k 5 20 "$gh_cmd" pr view "$PR" --json headRefOid,headRefName,baseRefName,state 2>/dev/null </dev/null) \
     || ! f=$(printf '%s' "$view" | jq -er '[.headRefName, .baseRefName, .headRefOid, .state]
         | select(all(.[]; type == "string" and length > 0 and (test("[\t\n]") | not))) | @tsv' 2>/dev/null); then

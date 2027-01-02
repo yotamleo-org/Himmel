@@ -51,8 +51,6 @@ scripts/lib/test-resolve-user-home.sh
 scripts/lib/test-runtime-preflight.sh
 scripts/lib/test-setup-wire.sh
 scripts/lib/test-suite-semaphore.sh
-scripts/lib/test-suite-semaphore-b.sh
-scripts/lib/test-suite-semaphore-c.sh
 scripts/lib/test-unwire-pretooluse-hooks.sh
 scripts/lib/test-vm-guest-excludes.sh
 scripts/lib/test-wire-luna-vault.sh
@@ -69,6 +67,9 @@ scripts/handover/chief-kit/test-go-c.sh
 scripts/handover/chief-kit/test-go-d.sh
 scripts/handover/chief-kit/test-ready-check-b.sh
 scripts/handover/chief-kit/test-ready-check-c.sh
+scripts/handover/chief-kit/test-ready-check-c-b.sh
+scripts/handover/chief-kit/test-ready-check-c-c.sh
+scripts/handover/chief-kit/test-ready-check-c-d.sh
 scripts/handover/chief-kit/test-ready-check-d.sh
 scripts/handover/chief-kit/test-ready-check-e.sh
 scripts/handover/chief-kit/test-ready-check-i.sh

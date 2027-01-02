@@ -382,6 +382,10 @@ scripts/handover/chief-kit/test-doc-reader-agreement.sh	local	behaviour suite, n
 scripts/handover/chief-kit/test-fleet-manifest.sh	pr	static-gate
 scripts/handover/chief-kit/test-fleet.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/handover/chief-kit/test-gen-briefs.sh	pr	catch:2887
+scripts/handover/chief-kit/test-gen-briefs-b.sh	pr	catch:2887
+scripts/handover/chief-kit/test-gen-briefs-c.sh	pr	catch:2887
+scripts/handover/chief-kit/test-gen-briefs-d.sh	pr	catch:2887
+scripts/handover/chief-kit/test-gen-briefs-e.sh	pr	catch:2887
 scripts/handover/chief-kit/test-gen-judge-brief.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/handover/chief-kit/test-gh-read.sh	pr	trust-path
 scripts/handover/chief-kit/test-go.sh	pr	trust-path
@@ -406,6 +410,11 @@ scripts/handover/chief-kit/test-worker-jira-status.sh	pr	trust-path
 scripts/handover/chief-kit/test-live-state.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/handover/chief-kit/test-live-subagents.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/handover/chief-kit/test-next-dispatchable.sh	local	behaviour suite, 0 catches in the 400-PR audit window
+scripts/handover/chief-kit/test-next-dispatchable-b.sh	local	behaviour suite, 0 catches in the 400-PR audit window
+scripts/handover/chief-kit/test-next-dispatchable-c.sh	local	behaviour suite, 0 catches in the 400-PR audit window
+scripts/handover/chief-kit/test-next-dispatchable-d.sh	local	behaviour suite, 0 catches in the 400-PR audit window
+scripts/handover/chief-kit/test-next-dispatchable-e.sh	local	behaviour suite, 0 catches in the 400-PR audit window
+scripts/handover/chief-kit/test-next-dispatchable-f.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/handover/chief-kit/test-ops-run.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/handover/chief-kit/test-orphan-loops.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/handover/chief-kit/test-orphan-pr-check.sh	local	behaviour suite for the open-PR gate; no audit window yet
@@ -416,6 +425,9 @@ scripts/handover/chief-kit/test-queue-prune.sh	local	behaviour suite, new
 scripts/handover/chief-kit/test-read-version.sh	pr	trust-path
 scripts/handover/chief-kit/test-ready-check-b.sh	pr	trust-path
 scripts/handover/chief-kit/test-ready-check-c.sh	pr	trust-path
+scripts/handover/chief-kit/test-ready-check-c-b.sh	pr	trust-path
+scripts/handover/chief-kit/test-ready-check-c-c.sh	pr	trust-path
+scripts/handover/chief-kit/test-ready-check-c-d.sh	pr	trust-path
 scripts/handover/chief-kit/test-ready-check-d.sh	pr	trust-path
 scripts/handover/chief-kit/test-ready-check-e.sh	pr	trust-path
 scripts/handover/chief-kit/test-ready-check-h.sh	pr	trust-path
@@ -809,8 +821,6 @@ scripts/lib/test-sha256-bin.sh	pr	trust-path
 scripts/lib/test-shared-branch-lock.sh	pr	trust-path
 scripts/lib/test-status-marker.sh	pr	trust-path
 scripts/lib/test-suite-semaphore.sh	pr	trust-path
-scripts/lib/test-suite-semaphore-b.sh	pr	trust-path
-scripts/lib/test-suite-semaphore-c.sh	pr	trust-path
 scripts/lib/test-telemetry.sh	pr	trust-path
 scripts/lib/test-ticket-id-internal.sh	pr	trust-path
 scripts/lib/test-ticket-status.sh	pr	trust-path
