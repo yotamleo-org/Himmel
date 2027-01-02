@@ -76,6 +76,16 @@ test("usage sums each API call once (a call's records share its message id), pri
   });
 });
 
+test("a forked session does not count the calls it copied from its parent, and they still fill its context", () => {
+  const parent = turn("m1", { input_tokens: 10, output_tokens: 100, cache_read_input_tokens: 49000, cache_creation_input_tokens: 990 });
+  const copy = JSON.stringify({ ...JSON.parse(parent), forkedFrom: { sessionId: "parent" } });
+  const own = turn("m2", { input_tokens: 2, output_tokens: 40, cache_read_input_tokens: 50000, cache_creation_input_tokens: 998 });
+  const on = { autocompact: "", model: "opus" };
+  expect(usageOf([copy, own], on)).toMatchObject({ calls: 1, input: 2, output: 40, cacheRead: 50000, cacheCreate: 998, fill: 5.1 });
+  expect(usageOf([own, copy], on)).toMatchObject({ calls: 1, resident: 50000 });
+  expect(usageOf([copy], on)).toMatchObject({ calls: 0, cacheRead: 0, resident: 50000, fill: 5 });
+});
+
 test("the ceiling: the model's real window (1m for [1m], Fable, the aliases and Claude 5 or later, 200k for an older model), never --autocompact", () => {
   const lines = [turn("m1", { input_tokens: 1, output_tokens: 1, cache_read_input_tokens: 99999, cache_creation_input_tokens: 0 })];
   expect(usageOf(lines, { autocompact: "auto", model: "claude-opus-5-5[1m]" })).toMatchObject({ ceiling: 1000000, ceilingFrom: "window", fill: 10 });
