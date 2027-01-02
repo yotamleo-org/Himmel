@@ -364,7 +364,7 @@ _ql_slug_for_root() {
         esac
     fi
     p=$(printf '%s' "$p" | sed 's#/#__#g')
-    printf '%s' "$p" | tr -c 'A-Za-z0-9_-' '-'
+    printf '%s' "$p" | LC_ALL=C tr -c 'A-Za-z0-9_-' '-'
 }
 
 _ql_slug() {
