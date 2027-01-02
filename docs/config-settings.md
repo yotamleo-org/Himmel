@@ -50,7 +50,8 @@ himmelctl config reset <path> [--yes] [--layer <l>] [--dry-run]
 - `project`: `.himmel/project.conf` of the project you are in. It wins over both,
   and only the settings marked below can stand there.
 - `project-local`: `.himmel/project.conf.local` beside it, for you in this
-  project and never shared. It wins over the other three.
+  project and never shared. It wins over the other three and takes the settings a
+  project can hold, and your Luna vault path.
 
 Without `--layer` the value goes where it stands on this computer now, else to
 `computer`, never to a file of the project. The `commit.*` settings are the exception: in the folder of a project
