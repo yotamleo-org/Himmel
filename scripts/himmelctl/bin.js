@@ -5823,6 +5823,20 @@ function cmdConfigReset(keys, args) {
   return writeConfigDoc('reset', dotted, (doc) => { dropLeaf(doc, keys); }, args, `${dotted} removed`);
 }
 
+function printCommitChoices() {
+  console.log('\nTickets and commits in this folder. Change one with `himmelctl config set <name> <value>`:');
+  for (const name of Object.keys(COMMIT_EXPLAINED)) printConfigRow({ path: name, ...confValue(CONF_GET_KEYS[name]) });
+}
+
+function cmdConfigHelp() {
+  console.log(`himmelctl config list [<prefix>]        every setting, its value and where the value comes from
+himmelctl config get <name>             one setting
+himmelctl config set <name> <value>     change it
+himmelctl config reset <name>           back to what Himmel comes with`);
+  printCommitChoices();
+  return 0;
+}
+
 function cmdConfigHandoff() {
   const r = uiServiceLib.url('config');
   if (r.ok) {
@@ -5831,8 +5845,7 @@ function cmdConfigHandoff() {
     console.log('Configure himmel in the UI. Open it with `himmelctl ui` (prints the link), or keep it running with `himmelctl ui --service install`.');
   }
   console.log('Scripts can still use `himmelctl config list|get|set|reset`; they read and write the same settings the UI shows.');
-  console.log('\nTickets and commits in this folder. Change one with `himmelctl config set <name> <value>`:');
-  for (const name of Object.keys(COMMIT_EXPLAINED)) printConfigRow({ path: name, ...confValue(CONF_GET_KEYS[name]) });
+  printCommitChoices();
   return 0;
 }
 
@@ -5855,6 +5868,7 @@ async function cmdConfig(argv) {
   args.json = seen.includes('--json');
   args.yes = seen.includes('--yes');
   if (positional.length === 0) return cmdConfigHandoff();
+  if (action === 'help') return cmdConfigHelp();
   if (action === 'list') {
     if (positional.length > 2) {
       console.error('himmelctl: config list takes at most one <prefix>');
