@@ -153,7 +153,7 @@ const { readOwed } = await import(process.argv[2]);
 const o = readOwed(process.env);
 console.log(o.state, JSON.stringify(o.items ?? o.reason));
 JS
-HOME="$w/home" HIMMEL_CONFIG_DIR="$w/home/none" HIMMEL_JIRA_MIRROR="$w/list/$B" HIMMEL_BUCKET_DIR="$w/owed" JIRA_PROJECT_KEY="$B" \
+HOME="$w/home" HIMMEL_CONFIG_DIR="$w/no-config" HIMMEL_JIRA_MIRROR="$w/list/$B" HIMMEL_BUCKET_DIR="$w/owed" JIRA_PROJECT_KEY="$B" \
     bun "$w/owed.mjs" "$repo/scripts/config-ui/board.ts" > "$w/out" 2>&1 || fail "the page cannot read what waits"
 grep -q 'approve the held spend' "$w/out" || fail "the page does not show an open question"
 if grep -q "$B-31" "$w/out"; then fail "the page says that a design waits for a signature"; fi
