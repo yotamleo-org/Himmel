@@ -331,6 +331,20 @@ if [ "$OPT_IN" -eq 1 ] && ! (
     exit 0
 fi
 
+_SN_LIB="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../lib/session-note.sh"
+# shellcheck source=/dev/null
+. "$_SN_LIB"
+
+for _folder in "$SESSION_CWD" "$PROJECT_DIR"; do
+    if without_left_out_paths "$_folder" inside </dev/null; then
+        none="no session note: this session ran inside a folder marked to stay out of the notes"
+        log_msg "skipped: $none"
+        echo "end-session-wiki: $none" >&2
+        HOOK_OK=1
+        exit 0
+    fi
+done
+
 STOP_NOTE_RECORD=""
 STOP_SUFFIX=""
 if [ "$HOOK_EVENT" = "Stop" ] && [ -n "$SESSION_ID" ]; then
@@ -659,10 +673,6 @@ if [ -n "$STOP_NOTE_RECORD" ] && [ "$CFG_DRY_RUN" != "true" ] &&
         exit 0
     fi
 fi
-
-_SN_LIB="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../lib/session-note.sh"
-# shellcheck source=/dev/null
-. "$_SN_LIB"
 
 WORKTREE_ABS="${SESSION_CWD//\\//}"
 
