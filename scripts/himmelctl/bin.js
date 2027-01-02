@@ -148,10 +148,6 @@ commands:
                           FAIL <unit> <property> <want> <got>, exit 1);
                           check --rollback compares with the capture taken
                           before the step. --class is reserved.
-  main-rule [show|set|remove]
-                          whether GitHub refuses a change to the main branch
-                          while a check is red; set and remove the rule for it
-                          after your yes, only in your own terminal
   skill-scan [--stage2] [--report-dir <dir>] [<path>...]
                           SkillSpector scan of every skill directory under each
                           path (default: here). Stage 1 static + OSV by default;
@@ -3526,10 +3522,11 @@ async function cmdInstall(args) {
   return rc;
 }
 
-async function cmdInstallAndOffer(args) {
+async function cmdInstallAndLook(args) {
   const rc = await cmdInstall(args);
-  if (rc === 0 && !args.dryRun && !args.declined && !args.fromProfile && loadProfile(cachePath()).scope !== 'user') {
-    await require('./lib/main-rule.js').offer({ ask: askLineSafe });
+  if (rc === 0 && !args.dryRun && !args.declined && loadProfile(cachePath()).scope !== 'user') {
+    const main = require('./lib/main-branch.js').look(process.cwd());
+    if (main && main.notice) console.log(`himmelctl: ${main.notice}`);
   }
   return rc;
 }
@@ -3685,8 +3682,6 @@ async function cmdUninstallProject(args) {
       ? `himmelctl: himmel is out of ${dir}. It is still in: ${left.join(', ')}`
       : `himmelctl: himmel is out of ${dir}, and no other project is on its list. To take it off this computer too: himmelctl uninstall`);
     console.log('  Commit the result in this project.');
-    const rule = require('./lib/main-rule.js').line(dir);
-    if (rule && rule.ours !== null) console.log('  The rule at GitHub stays: a change with a red check is refused there. To take it out, in your own terminal: himmelctl main-rule remove');
   };
   return uninstallWrapperLib.runUninstallWrapper(args, { bashPath: resolveBash(), repoRoot: repoRoot(), header, afterRun });
 }
@@ -3694,8 +3689,6 @@ async function cmdUninstallProject(args) {
 async function cmdUninstall(args) {
   if (args.scope) return cmdUninstallProject(args);
   let offboard = null;
-  let projects = [];
-  try { projects = stateLib.listTargets().map((p) => p.path); } catch (_e) { }
   const header = (purgeState) => {
     console.log('himmelctl: this will offboard himmel from this machine —');
     console.log('  plugins, scheduled jobs, git hooks, and settings.json wiring.');
@@ -3710,10 +3703,6 @@ async function cmdUninstall(args) {
   };
   const afterRun = () => {
     if (offboard) checkUninstallCompleteness(offboard.unwireItems);
-    for (const dir of projects) {
-      const rule = require('./lib/main-rule.js').line(dir);
-      if (rule && rule.ours !== null) console.log(`  The rule at GitHub stays for ${dir}: a change with a red check is refused there. To take it out: ${rule.page}`);
-    }
   };
   return uninstallWrapperLib.runUninstallWrapper(args, { bashPath: resolveBash(), repoRoot: repoRoot(), header, afterRun });
 }
@@ -3912,8 +3901,6 @@ async function cmdStatus(args) {
   const notSetUp = report.items.filter((r) => r.desired === true && r.severity === 'n/a').length;
   console.log(`${report.summary.red} red, ${report.summary.degraded} degraded, ${report.summary.green} green, ${report.summary.na} n/a${notSetUp > 0 ? ` (${notSetUp} of them desired but not set up: see the n/a rows above)` : ''}`);
   printOrphanedBundleInfo();
-  const rule = scope === 'project' && !fromClone ? require('./lib/main-rule.js').line() : null;
-  if (rule) console.log(rule.required.length > 0 ? `GitHub refuses a change while one of these is red: ${rule.required.join(', ')}` : 'GitHub does not wait for your checks: himmelctl main-rule');
   return 0;
 }
 
@@ -6394,8 +6381,8 @@ async function main() {
       session: (fn) => provSession(() => { provOpen({}); provStep = 'migrate-scopes'; return fn(); }),
     });
   }
-  if (['cgroup', 'main-rule'].includes(argv[0])) {
-    return await require(`./lib/${argv[0]}.js`).run(argv.slice(1), undefined, { ask: askLineSafe });
+  if (argv[0] === 'cgroup') {
+    return require('./lib/cgroup.js').run(argv.slice(1));
   }
   if (argv[0] === 'skill-scan') {
     return require('./lib/skill-scan.js').runSkillScan(argv.slice(1), { repoRoot: repoRoot() });
@@ -6414,7 +6401,7 @@ async function main() {
     return 0;
   }
   if (args.subcommand === 'install') {
-    return await provSession(() => cmdInstallAndOffer(args));
+    return await provSession(() => cmdInstallAndLook(args));
   }
   if (args.subcommand === 'uninstall') {
     return await cmdUninstall(args);

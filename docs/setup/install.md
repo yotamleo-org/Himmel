@@ -85,10 +85,8 @@ No remote: finish with the next two lines. With a remote: push the branch and op
 
 6. Check each project and show me every line that is red:
     node ~/himmel/scripts/himmelctl/bin.js status
-For a project on GitHub, run this too, which only looks:
-    node ~/himmel/scripts/himmelctl/bin.js main-rule
-If it names a command that sets a rule, ask me: "GitHub has a Merge button. Shall Himmel lock it while a test is red? Then nobody can merge a change with a red test by accident, not even you. Every change then goes through a pull request. You can unlock it at any time." If I say yes, give me the command for my own terminal. Do not run it yourself.
 Then tell me how to see it work. With Claude Code: I start it in a project and ask it to change a tracked file with its Edit tool. It must refuse and name a worktree. With Codex: I open it there, type /hooks and approve the checks. With every agent git checks my commits: I ask it to commit something on main or master, and git must refuse. If the project's main branch has another name, tell me that this protection does not cover it. In a project with its own .pre-commit-config.yaml git runs only that list, unless the installer said "falling back to native gates": tell me that, and that this page names the Himmel hooks to add.
+If the install said that my main branch is not protected, or that no check is required, tell me so and give me the page it named.
 End with a short table: project, vault or none, committed or waiting for my merge, anything red.
 ```
 
@@ -308,31 +306,13 @@ bash ~/himmel/scripts/handover/code-review.sh set review off
 
 The other choices are in [Lead and worker](../guide/lead-and-worker.md#cross-family-code-review).
 
-## Let GitHub wait for your checks (optional)
+## A merge at GitHub itself
 
-The checks above run on your computer. A click on **Merge** at GitHub passes them by. GitHub itself can refuse
-a change while a check is red, whoever merges it. In your project:
-
-```bash
-# which checks ran on your last changes, and whether GitHub waits for them
-node ~/himmel/scripts/himmelctl/bin.js main-rule
-```
-
-To change it:
-
-```bash
-himmelctl main-rule set      # asks you, then sets the rule
-himmelctl main-rule remove   # asks you, then takes it out again
-```
-
-- The install asks the same question in your own terminal, when your project has checks that GitHub could wait for
-  and no such rule yet.
-- The rule asks for a pull request and for the checks that ran on every one of the last five merged pull requests.
-  A check that runs only for some changes is left out, because GitHub would wait for it forever.
-- `set` and `remove` work only in your own terminal and only for an admin of the repository. A rule of your own
-  stays as it is.
-- GitHub offers such rules for public repositories, and for private ones with a paid plan.
-- Uninstalling Himmel leaves the rule in place and says how to take it out.
+The checks above run on your computer. A click on **Merge** at GitHub passes them by. Whether GitHub refuses a
+change with a red test is your own setting there, and Himmel does not change it. It tells you when nothing
+protects your main branch, or when no check is required: once at the end of the install, and then in
+`bash ~/himmel/scripts/himmel-doctor.sh --only C158` and on the Health page. The message names the page at GitHub
+where you can change it. For private projects GitHub offers this only with a paid plan.
 
 ## A notes vault for this project (optional)
 

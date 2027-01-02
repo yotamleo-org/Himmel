@@ -4808,6 +4808,21 @@ check_c65_git_gates() {
     fi
 }
 
+check_c158_project_main() {
+    local id=C158-project-main out path notice unread ok waits=0 rest=0
+    command -v jq >/dev/null 2>&1 || { emit INFO "$id" "not checked: jq is missing"; return; }
+    out="$(node "$REPO_ROOT/scripts/himmelctl/lib/main-branch.js" 2>&1)" && out="$(jq -r '.[] | [.path, .notice // "-", .unread // "-", .ok // false] | @tsv' <<< "$out" 2>&1)" \
+        || { emit INFO "$id" "not checked: $(head -n 1 <<< "$out" | cut -c1-160)"; return; }
+    while IFS=$'\t' read -r path notice unread ok; do
+        [ -n "$path" ] || continue
+        if [ "$notice" != - ]; then rest=$((rest+1)); emit INFO "$id" "${path##*/}: $notice"
+        elif [ "$unread" != - ]; then rest=$((rest+1)); emit INFO "$id" "${path##*/}: GitHub could not be asked about the main branch: $unread" "gh auth status"
+        elif [ "$ok" = true ]; then waits=$((waits+1)); fi
+    done <<< "$out"
+    if [ "$waits" -gt 0 ]; then emit OK "$id" "in $waits of your projects GitHub waits for a check before a merge into the main branch"
+    elif [ "$rest" -eq 0 ]; then emit OK "$id" "none of your projects is on GitHub"; fi
+}
+
 _c77_fmt() {
     date -d "@$1" '+%F %H:%M' 2>/dev/null || date -r "$1" '+%F %H:%M' 2>/dev/null  # gnu-ok: BSD date -r follows on this same line
 }
@@ -6578,6 +6593,7 @@ run_check C154 check_c154_t3_entries
 run_check C155 check_c155_programs
 run_check C156 check_c156_history_retention
 run_check C157 check_c157_go_answers
+run_heavy C158 check_c158_project_main C158-project-main
 heavy_join
 echo
 printf 'Summary: %s%d FAIL%s  %s%d WARN%s  %s%d INFO%s\n' "$C_RED" "$n_fail" "$C_0" "$C_YEL" "$n_warn" "$C_0" "$C_DIM" "$n_info" "$C_0"
