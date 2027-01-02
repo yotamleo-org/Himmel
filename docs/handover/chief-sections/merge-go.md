@@ -6,7 +6,7 @@ A worker reports `READY <pr> <head> GREEN`. Verify:
 `bash scripts/handover/chief-kit/ready-check.sh --contract yes|no <pr> <full-head-sha>` (`run_in_background`; all check-runs success
 at that head, zero unresolved threads, trailers in a non-merge commit; the diff stays
 your judgement). Where no judge is owed, read `## Proof` in the PR text yourself and accept only a proof that is the real thing, fits the change and could have failed. Two more reads belong to it:
-`bash scripts/handover/chief-kit/cr-disposition.sh check <pr> <head>` (no Critical or Important finding left without a decision) and
+`bash scripts/handover/chief-kit/cr-disposition.sh check <pr> <head> --trust-path yes|no` (no Critical or Important finding left without a decision; `yes` when the change touches a trust path, and then a follow-up needs the trust judge) and
 `bash scripts/handover/chief-kit/chain-plan-core.sh --pred-check <pr>` (no open predecessor ticket). Nothing is signed after that:
 GitHub merges a himmel change once its checks are green (`AGENTS.md`, step 6). The worker reports `MERGED #<n> → <sha>`; pull the primary.
 
