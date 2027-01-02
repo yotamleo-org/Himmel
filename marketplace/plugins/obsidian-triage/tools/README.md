@@ -5,7 +5,7 @@ Batch tooling for the obsidian-triage plugin. Several flavors:
 - **Pure-Python harvest** (`harvest-clip-body-batch.py`) — marks clip-body harvest
   frontmatter and fetches the page text of a thin **article/web** clip (X/github/
   youtube/instagram excluded — owned by their own paths) with no flag: the free
-  rungs of the scrape chain (local headless, then Jina), written as a
+  rung of the scrape chain (local headless), written as a
   `## Harvested content` section (`harvest_skill` names the rung). Bounded:
   `--fetch-budget N` / `HARVEST_FETCH_BUDGET` (default 20) caps the clips fetched per run,
   one unit per clip however many rungs of the chain it tries, failures included; a failed, empty or capped fetch stays a retryable partial. A

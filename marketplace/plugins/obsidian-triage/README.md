@@ -37,7 +37,7 @@ leave room for later projects. To dismiss a project manually, run
 plugin directory. A GitHub 404 is reported each time it is encountered until
 access is restored or the project is dismissed.
 
-### Cookie-backed media paths removed
+### No cookies, no logins
 
 The Instagram, X, YouTube and Reddit cookie paths are gone, along with the
 `HIMMEL_MEDIA_COOKIES` switch that gated them: `gallery-dl --cookies`,
@@ -46,8 +46,12 @@ the cookie-backed X thread enricher, `reddit-enrich.mjs`, `playwright-auth-save.
 `youtube-state-from-chrome.py` and `lib/cookie-jar.mjs`. Every media fetch is
 Scrapling (plus yt-dlp subtitles) and no cookie is sent anywhere. A Scrapling miss is
 recorded as deferred with the error `scrapling:<reason>`; with no Scrapling venv
-the preflight exits 2 naming `scrapling-venv`. Cookie and storage-state files
-from earlier setups are no longer read; delete them by hand if present.
+the preflight exits 2 naming `scrapling-venv`.
+
+The article harvest sends no cookie either: the folder `~/.luna/cookies` and the
+setting `HARVEST_COOKIE_DIR` are not used any more. Cookie and storage-state files
+from earlier setups are never read and never deleted; delete them by hand if
+present. A page that needs a login is marked `harvest_status: needs_login`.
 
 ### Daily fetch health
 
