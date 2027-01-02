@@ -331,9 +331,7 @@ m_applies() {
   return 0
 }
 m_what() {
-  local _w="${M_WHAT[$1]}"
-  _w="${_w// + the HimmelTelegramBridge logon task/}"
-  printf '%s\n' "$_w"
+  printf '%s\n' "${M_WHAT[$1]}"
 }
 
 load_manifest || exit 2

@@ -542,7 +542,7 @@ the mechanical actions after the promotion, at most 5 a night (`--actions-limit`
 
 ## Why a plugin
 
-A sibling task ships the install pipeline (Web Clipper extension + JSON templates landed in luna PR #11, see `_Templates/Web-Clipper/import/`). Without triage, clips become a bookmark graveyard inside the vault — the exact failure the source article called out. This plugin owns the triage rhythm.
+The Web Clipper saves pages into the vault; its setup is in `docs/setup/new-machine.md`, section 5a. Without triage, clips become a bookmark graveyard inside the vault — the exact failure the source article called out. This plugin owns the triage rhythm.
 
 The clip-ingest brief (tracked in the operator's private handover repo) documents three approach options (A manual / B interactive / C scheduled). This implements **B autonomous** — no per-clip confirmations, but on-demand rather than nightly cron.
 
@@ -731,6 +731,5 @@ content to send there.
 
 ## Cross-refs
 
-- Templates landed in luna: `_Templates/Web-Clipper/` + `_Templates/Web-Clipper/import/`
-- Reference page: luna `30-Resources/Tech/Obsidian Web Clipper Templates.md`
+- Web Clipper setup: `docs/setup/new-machine.md`, section 5a
 - Source article (the *why*): Kanika (@KanikaBK) — "fill in Related Notes before closing the clip"

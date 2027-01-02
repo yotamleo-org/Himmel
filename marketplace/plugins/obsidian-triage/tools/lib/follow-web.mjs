@@ -174,6 +174,33 @@ function parkedFold(env) {
 
 const FIRECRAWL_SEARCH_COST = 1;
 
+async function readErrorBody(r) {
+  try { return String(await r.text()).slice(0, 500); } catch { return ""; }
+}
+
+function firecrawlCreditsInfo(data) {
+  const unreadable = !!data && typeof data === "object" && "creditsUsed" in data && !Number.isInteger(data.creditsUsed);
+  const credits = data && Number.isInteger(data.creditsUsed) ? data.creditsUsed : FIRECRAWL_SEARCH_COST;
+  const ok = !!data && data.success !== false;
+  return { unreadable, credits, ok };
+}
+
+function extractFirecrawlHit(data) {
+  const results = Array.isArray(data.data)
+    ? data.data
+    : data.data && Array.isArray(data.data.web)
+      ? data.data.web
+      : [];
+  const top = results[0];
+  if (!top || !top.url) return { found: false };
+  return {
+    found: true,
+    url: top.url,
+    title: top.title || "",
+    snippet: top.description || top.snippet || top.markdown || "",
+  };
+}
+
 /**
  * Build a firecrawl-backed `webFn(query) -> {found,url,title,snippet}`.
  * Returns null when `apiKey` is falsy (web rung disabled). Budget-capped:
@@ -202,6 +229,14 @@ export function makeFirecrawlWebFn({ apiKey, baseUrl, budget = FIRECRAWL_DEFAULT
     console.error(`follow-web: search unavailable: ${what} (ceiling ${maxCredits}); firecrawl search disabled for the rest of this run`);
   };
 
+  const markUnavailable = (reason, query) => {
+    unavailable = reason;
+    remaining = 0;
+    console.error(`follow-web: firecrawl unavailable (${reason}); search disabled for the rest of this run, queries parked (deferred: firecrawl-unavailable)`);
+    parkedAppend("unavailable", { call_site: "follow-web", reason });
+    park(query);
+  };
+
   return async function firecrawlWebFn(query) {
     if (unavailable) { park(query); return { found: false }; }
     if (remaining <= 0) return { found: false };
@@ -223,17 +258,9 @@ export function makeFirecrawlWebFn({ apiKey, baseUrl, budget = FIRECRAWL_DEFAULT
       });
       if (!r.ok) {
         ledgered = true;
-        let errBody = "";
-        try { errBody = String(await r.text()).slice(0, 500); } catch { }
-        const reason = classifyUnavailable(r.status, errBody);
+        const reason = classifyUnavailable(r.status, await readErrorBody(r));
         ledgerAppend("follow-web", "/v2/search", 0, false, process.env, reason);
-        if (reason) {
-          unavailable = reason;
-          remaining = 0;
-          console.error(`follow-web: firecrawl unavailable (${reason}); search disabled for the rest of this run, queries parked (deferred: firecrawl-unavailable)`);
-          parkedAppend("unavailable", { call_site: "follow-web", reason });
-          park(query);
-        }
+        if (reason) markUnavailable(reason, query);
         return { found: false };
       }
       let data;
@@ -246,36 +273,17 @@ export function makeFirecrawlWebFn({ apiKey, baseUrl, budget = FIRECRAWL_DEFAULT
         return { found: false };
       }
       ledgered = true;
-      const unreadable = !!data && typeof data === "object" && "creditsUsed" in data && !Number.isInteger(data.creditsUsed);
-      const credits = data && Number.isInteger(data.creditsUsed) ? data.creditsUsed : FIRECRAWL_SEARCH_COST;
-      ledgerAppend("follow-web", "/v2/search", credits, !!data && data.success !== false);
-      if (unreadable) tripCeiling("a firecrawl search reported a non-integer creditsUsed");
-      else if (credits > maxCredits) tripCeiling(`a firecrawl search cost ${credits} credits`);
-      if (data && data.success === false) {
-        const reason = classifyUnavailable(null, JSON.stringify(data).slice(0, 500));
-        if (reason) {
-          unavailable = reason;
-          remaining = 0;
-          console.error(`follow-web: firecrawl unavailable (${reason}); search disabled for the rest of this run, queries parked (deferred: firecrawl-unavailable)`);
-          parkedAppend("unavailable", { call_site: "follow-web", reason });
-          park(query);
-        }
+      const info = firecrawlCreditsInfo(data);
+      ledgerAppend("follow-web", "/v2/search", info.credits, info.ok);
+      if (info.unreadable) tripCeiling("a firecrawl search reported a non-integer creditsUsed");
+      else if (info.credits > maxCredits) tripCeiling(`a firecrawl search cost ${info.credits} credits`);
+      if (!info.ok) {
+        const reason = data ? classifyUnavailable(null, JSON.stringify(data).slice(0, 500)) : null;
+        if (reason) markUnavailable(reason, query);
+        return { found: false };
       }
-      if (!data || data.success === false) return { found: false };
       if (wasUnavailable) { wasUnavailable = false; parkedAppend("available", { call_site: "follow-web" }); }
-      const results = Array.isArray(data.data)
-        ? data.data
-        : data.data && Array.isArray(data.data.web)
-          ? data.data.web
-          : [];
-      const top = results[0];
-      if (!top || !top.url) return { found: false };
-      return {
-        found: true,
-        url: top.url,
-        title: top.title || "",
-        snippet: top.description || top.snippet || top.markdown || "",
-      };
+      return extractFirecrawlHit(data);
     } catch {
       if (!ledgered) ledgerAppend("follow-web", "/v2/search", 0, false);
       return { found: false };
