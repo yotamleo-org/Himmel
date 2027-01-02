@@ -136,9 +136,11 @@ eq "the other project keeps its local list" 'LOCAL-1' "$(ticket new 'Mend the do
 eq "and GitHub heard nothing of it" 3 "$(state 'String(s.issues.length)')"
 eq "himmelctl ticket reads it too" "$(printf 'LOCAL-1\tTo Do\tMend the door')" "$(node "$ROOT/scripts/himmelctl/bin.js" ticket list)"
 unset TRACKER_STORE
+git config user.name t
+git config user.email t@example.invalid
 eq "a project that never had a ticket: an empty list" 'rc=0' "$(ticket list 2>&1; echo "rc=$?")"
 eq "and its first ticket" 'LOCAL-1' "$(ticket new 'Oil the hinge' 2>&1)"
-git -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m start
+git commit -q --allow-empty -m start
 git worktree add -q "$T/shed-2"
 eq "a worker's worktree sees the same list" "$(printf 'LOCAL-1\tTo Do\tOil the hinge')" "$(cd "$T/shed-2" && ticket list)"
 out=$(TRACKER=none ticket list 2>&1); rc=$?
