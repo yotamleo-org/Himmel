@@ -321,7 +321,7 @@ if [ "$GLOBAL" -eq 0 ]; then
         done
         shopt -u nullglob
     fi
-    printf 'SKIPPED     : the global Antigravity backstop is opt-in; run with --enable-global to wire ~/.gemini and the provider homes; until then a luna or medical vault and an adopted repo have no Antigravity hooks outside a Himmel Antigravity profile or an account folder that already holds them\n'
+    printf 'SKIPPED     : the global Antigravity backstop is opt-in; run with --enable-global to wire ~/.gemini and the provider homes; until then a luna or medical vault has no Antigravity hooks outside a Himmel Antigravity profile or an account folder that already holds them\n'
     exit "$rc"
 fi
 
