@@ -297,7 +297,7 @@ What the guards do for you is on [Every guardrail](every-guardrail.md).
 
 These take one value only, so there is nothing to change: `policy.guards.block-edit-on-main`, `policy.guards.block-git-stash`, `policy.guards.block-jira-compound-write`, `policy.guards.block-new-comment-edit`, `policy.guards.block-t3code-unwatch-open-pr`, `policy.guards.block-whole-disk-search`, `policy.guards.block-worker-askuserquestion`, `policy.guards.check-write-hold`, `policy.guards.guard-chief-foreground`, `policy.guards.guard-decision-number`, `policy.guards.guard-worker-context-handoff`, `policy.guards.guard-worker-milestone-message`, `policy.guards.orchestrator-inline-guard`, `policy.guards.read-clamp`, `policy.guards.redirect-webfetch-walled-hosts`, `policy.guards.steer-t3-tool-calls`, `policy.guards.stop-chief-ask-mirror`, `policy.guards.stop-chief-idle-guard`, `policy.guards.stop-chief-telegram-reply`.
 
-The other 127 guards always enforce. `config list` counts them and does not list them.
+All other guards always enforce. `config list` counts them and does not list them.
 
 <!-- config-guards:end -->
 
