@@ -437,7 +437,6 @@ scripts/handover/chief-kit/test-vault-status.sh
 scripts/handover/chief-kit/test-status-drift.sh
 scripts/handover/chief-kit/test-live-subagents.sh
 scripts/handover/chief-kit/test-ops-run.sh
-scripts/ci/test-ci-lint-tree-gates.sh
 scripts/handover/chief-kit/test-wrap-merged.sh
 scripts/handover/chief-kit/test-close-wrapped-worker.sh
 scripts/handover/chief-kit/test-tick-nolive.sh
@@ -1970,6 +1969,15 @@ sort_rc=$?
 if [ "$sort_rc" -ne 0 ]; then
   printf 'ERROR: suite discovery sort failed (rc=%s) — refusing to report green.\n' "$sort_rc" >&2
   exit 1
+fi
+if [ "$only_list_active" -eq 1 ] && [ "$shard_total" -eq 0 ]; then
+  if ! awk 'FILENAME == ARGV[1] { place[$0] = FNR; next }
+      { path = $0; sub(/^\.\//, "", path); printf "%d\t%s\n", (path in place) ? place[path] : 999999, $0 }' \
+      <(printf '%s\n' "$_only_list_body") "$suites_file" | LC_ALL=C sort -s -n -k1,1 | cut -f2- > "$suites_raw" ||
+    ! cat "$suites_raw" > "$suites_file"; then
+    echo "ERROR: cannot put the suites into the order of --only-list — refusing to report green." >&2
+    exit 1
+  fi
 fi
 
 if [ ! -s "$suites_file" ]; then

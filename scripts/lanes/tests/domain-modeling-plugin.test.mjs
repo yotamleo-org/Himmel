@@ -14,7 +14,7 @@ const REG = JSON.parse(readFileSync(REG_PATH, 'utf8'));
 const MP = JSON.parse(readFileSync(join(ROOT, 'marketplace', '.claude-plugin', 'marketplace.json'), 'utf8'));
 const PLUGIN = join(ROOT, 'marketplace', 'plugins', 'domain-modeling');
 const ID = 'domain-modeling@himmel';
-const PIN = '49dd158d1076134a641b33efb035946536778336';
+const PIN = '558baad362af1352fb24c7998d758ba15ed8d581';
 
 test('domain-modeling@himmel is enabled by the design profile and creative and no other profile, base or floor', () => {
   assert.ok(!REG.base.includes(ID), 'base would put it in every worker');
