@@ -32,6 +32,8 @@ PART = re.compile(r"^== (?:bun:)?((?:package:)?[\w.-]+/[\w./-]+)$")
 PULL = re.compile(r"refs/(?:remotes/)?pull/(\d+)/merge")
 GO = re.compile(r"^(ok|FAIL)\s+(\S+/\S+)\s+[0-9.(]")
 CHECK = re.compile(r"^(PASS|FAIL) \d+ s: (.+)$")
+CUT_SHORT = re.compile(r"^(home-canary: FAIL|\[(NEVER-RAN|STILL-RUNNING)\] )")
+STEP_FAILED = "##[error]Process completed with exit code"
 BAD = re.compile(r"\bFAIL(ED)?\b|^not ok|\(fail\)|[✗✖]")
 COUNTS = re.compile(r"^\W*(\d+ fail(ed)?|fail(ed|s|ures)?\W+\d+|.*\bpass(ed)?\b.*\bfail(ed)?\b.*|.*\b\d+ (failed|failures?|failure\(s))\W*$", re.IGNORECASE)
 VARIES = re.compile(r"/(home|tmp|__w)/\S+|\b[0-9a-f]{7,64}\b|\b[0-9.]+ ?m?s\b")
@@ -64,9 +66,20 @@ def failing(lines):
     return found
 
 
+def plain(text):
+    return [COLOUR.sub("", x[29:]) for x in text.splitlines()]
+
+
+def more_failed(text):
+    """The job failed in a way that no test of it names: a run cut short, a broken rule of the runner, a second red step."""
+    lines = plain(text)
+    return any(CUT_SHORT.match(x) for x in lines) or sum(x.startswith(STEP_FAILED) for x in lines) > 1
+
+
 def read_log(text):
     """The tests that passed in one job, and each that failed with its failing lines. No lines: nobody can compare it."""
-    lines = [COLOUR.sub("", x[29:]) for x in text.splitlines()]
+    lines = plain(text)
+    at_end = any(x.startswith("red: ") or x.endswith("test files or packages, all green") for x in lines)
     passed, failed, part, name = set(), {}, {}, ""
     for i, line in enumerate(lines):
         if m := SHELL.match(line):
@@ -99,7 +112,7 @@ def read_log(text):
     for check, rows in part.items():
         if check.startswith("check ") and rows[:1] and CHECK.match(rows[0]):
             failed[check] = failing(rows[1:])
-        elif check and not check.startswith(("check ", "go")) and check not in failed:
+        elif at_end and check and not check.startswith(("check ", "go")) and check not in failed:
             passed.add(check)
     return passed - failed.keys(), failed
 
@@ -119,7 +132,8 @@ def read_run(row):
                    '.jobs[]|select(.conclusion|IN("success","skipped","neutral")|not)|.name').splitlines()
         red = [j for j in jobs if j not in SUMMARY]
         for job in red:
-            if not read_log(logs.get(job.replace("/", "_"), ""))[1]:
+            text = logs.get(job.replace("/", "_"), "")
+            if not read_log(text)[1] or more_failed(text):
                 failed[f"job {job}"] = set()
     base, change = row["head"], 0
     if row["flow"] == "pr.yml":
@@ -323,7 +337,7 @@ def join_one(pr, head, names, a):
     git("fetch", "-q", "origin", "+refs/heads/main:refs/remotes/origin/main", f"refs/pull/{pr}/head")
     parents = git("show", "-s", "--format=%P", new).split()
     pure = (len(parents) == 2 and parents[0] == head and not git("rev-list", "-n", "1", parents[1], "^origin/main")
-            and git("merge-tree", "--write-tree", "--no-messages", *parents, ok=(0, 1)).splitlines()[0] == git("rev-parse", f"{new}^{{tree}}"))
+            and git("merge-tree", "--write-tree", "--no-messages", *parents) == git("rev-parse", f"{new}^{{tree}}"))
     if not pure:
         return f"has the new version {new}, which is no plain join with main; its builder hands it in"
     hand_in(pr, new, names)
@@ -340,13 +354,13 @@ def join():
     for note in sorted((SERVICE / "back").glob("[0-9]*")):
         path = STATE / "answers" / f"{note.name}.json"
         text = note.read_text(encoding="utf-8").splitlines()
-        if not path.exists() or not re.fullmatch(r"back: \d+ checks are red", text[-1]):
+        if not path.exists() or not text or not re.fullmatch(r"back: \d+ checks are red", text[-1]):
             continue
         a = json.loads(path.read_text(encoding="utf-8"))
-        said = dict(re.findall(r"^(reader|judge|guard reader) (\S+): none$", "\n".join(text), re.MULTILINE))
+        said = dict(re.findall(r"^(reader|judge|guard reader) (.+): none$", "\n".join(text), re.MULTILINE))
         if a["head"] == text[0] and a["ended"] and {"reader", "judge"} <= said.keys():
             try:
-                print(f"#{note.name} {join_one(note.name, text[0], list(said.values()), a)}")
+                print(f"#{note.name} {join_one(note.name, text[0], [said[who] for who in ("reader", "judge", "guard reader") if who in said], a)}")
             except (RuntimeError, subprocess.TimeoutExpired) as e:
                 print(f"#{note.name} not joined: {e}", file=sys.stderr)
 

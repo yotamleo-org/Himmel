@@ -84,7 +84,10 @@ run 14 54 5 failure "$(red $A L3 x.sh:62)
 $(red $B L9 own.sh:1)"
 run 15 55 5 failure "$(red $A L3 x.sh:62)
 [FAIL] $B (rc=1, 3s)"
+run 28 65 5 failure "$(red $A L3 x.sh:62)
+[NEVER-RAN] scripts/test-z.sh"
 look
+has "a run that was cut short beside main's failure: its own" "$(says 65)" "yours to repair: job tests 1_2"
 has "a second change with the same lines: not yours" "$(says 52)" "not yours. main is broken"
 has "the first one learns it too" "$(says 51)" "not yours. main is broken"
 has "the merges since the last pass are named" "$(says 51)" "broken by one of: #3, #4"
@@ -118,6 +121,17 @@ run 27 64 2 failure "$(red scripts/test-e.sh S1 z)"
 look
 has "two changes that stand on each other share the fault: their own" "$(says 63)" "yours to repair: scripts/test-e.sh"
 
+U=scripts/u.test.ts
+run 30 0 3 failure "== $U
+✗ u1 z
+red: $U"
+run 31 66 3 failure "== $U
+✗ u1 z
+red: $U"
+run 32 0 4 failure "== $U"
+look
+has "a test that a cut run only started has not passed" "$(says 66)" "not yours. main is broken"
+
 run 20 59 1 success "$(green $D)"
 run 21 0 2 failure "$(red $D M1 y)"
 run 22 60 2 failure "$(red $D M1 y)"
@@ -133,7 +147,8 @@ head="$(g rev-parse HEAD)"
 g checkout -q main
 g push -q origin "$head:refs/pull/52/head"
 mkdir -p "$STATE/merge-green/back"
-printf '%s\nreader m1: none\njudge m2: none\nguard reader m3: none\nback: 2 checks are red\n' "$head" > "$STATE/merge-green/back/52"
+printf '%s\nguard reader the chief: none\njudge m2: none\nreader m1: none\nback: 2 checks are red\n' "$head" > "$STATE/merge-green/back/52"
+: > "$STATE/merge-green/back/53"
 join() {
     : > "$GH_DIR/added"
     : > "$GH_DIR/asked"
@@ -174,7 +189,7 @@ rm "$GH_DIR/more"
 has "a join that holds something else is named" "$out" "no plain join with main"
 is "and not handed in" "$(cat "$GH_DIR/added")" ""
 join
-is "a plain join is handed in with the same reviewers" "$(cat "$GH_DIR/added")" "add 52 $(cat "$GH_DIR/new-head") m1 m2 m3"
+is "a plain join is handed in with the same reviewers" "$(cat "$GH_DIR/added")" "add 52 $(cat "$GH_DIR/new-head") m1 m2 the chief"
 case "$(cat "$GH_DIR/asked")" in *"pr merge"* | *"/merge "*) bad "nothing is merged" "$(cat "$GH_DIR/asked")" ;; *) ok "nothing is merged" ;; esac
 
 [ "$fails" = 0 ] || { echo "$fails FAILED"; exit 1; }
