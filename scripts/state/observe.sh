@@ -2,6 +2,7 @@
 # usage: observe.sh --repo-dir D --read-ok 0|1 --limit N --tick-elapsed S --mono0 UPTIME --doc DOC --grace MIN --tick-unowned LIST --owner-keys LIST [--ingest-now]
 # Platform guard: Linux only (/proc/uptime, flock, GNU stat).
 set -uo pipefail
+case "$OSTYPE" in linux*) ;; *) echo "observe.sh: runs on Linux only" >&2; exit 2 ;; esac
 export LC_ALL=C TZ=UTC
 umask 077
 
@@ -243,7 +244,7 @@ write_drop() {
     done
     json_str "$reason" || jstr='"drop"'
     body="{\"generation\":$generation,\"at\":\"$iso\",\"boot\":\"$boot_now\",\"mono\":$up,\"reason\":$jstr,\"scopes\":[$scopes]}"
-    tmp="$spool/.$stem.drop.tmp"
+    tmp="$spool/.$stem.$$.drop.tmp"
     if printf '%s' "$body" >"$tmp" 2>/dev/null && mv -f -- "$tmp" "$spool/$stem.drop" 2>/dev/null; then :; else rm -f -- "$tmp"; make_overflow; fi
 }
 staged_scopes() {
@@ -270,7 +271,7 @@ expire_tmp() {
     for p in "${olds[@]}"; do
         stem="${p##*/}"
         case "$stem" in
-            .*.drop.tmp) stem="${stem#.}"; stem="${stem%.drop.tmp}"; rm -f -- "$p"; write_drop "$stem" tmp-expired ;;
+            .*.drop.tmp) stem="${stem#.}"; stem="${stem%.*.drop.tmp}"; rm -f -- "$p"; write_drop "$stem" tmp-expired ;;
             *.tmp)
                 stem="${stem%.tmp}"
                 staged_scopes "$p/meta.json"

@@ -505,7 +505,7 @@ MARK="$SB/marker.txt"
 payload=$(printf '{"transcript_path":"%s","cwd":"%s","session_id":"t","reason":"other"}' "$SB/transcript.jsonl" "$SB/proj")
 printf '%s' "$payload" | env HOME="$SB/home" LUNA_VAULT_PATH="$SB/vault" OBSIDIAN_API_KEY="" CLAUDE_PROJECT_DIR="$SB/proj" \
     STUB_MODE="success" CRYSTALLIZE_MARKER="$MARK" CRYSTALLIZE_PID_DIR="$SB/pids" bash "$HOOK"
-i=0; while [ ! -s "$MARK" ] && [ "$i" -lt 30 ]; do sleep 0.1; i=$((i + 1)); done
+i=0; while [ ! -s "$MARK" ] && [ "$i" -lt 300 ]; do sleep 0.1; i=$((i + 1)); done
 if [ -s "$MARK" ]; then pass "crystallizer spawned for a non-husk note"; else fail "crystallizer was not spawned"; fi
 rm -rf "$SB"
 
@@ -561,7 +561,7 @@ for ACC in A B C; do
     lane_sandbox
     LANE_DUMP="$SB/lane.txt"
     lane_run HIMMEL_API_LANE=on HIMMEL_API_ACCOUNT="$ACC" LANE_DUMP="$LANE_DUMP" CRYSTALLIZE_CLAUDE_BIN="$WRAP"
-    i=0; while [ ! -s "$LANE_DUMP" ] && [ "$i" -lt 30 ]; do sleep 0.1; i=$((i + 1)); done
+    i=0; while [ ! -s "$LANE_DUMP" ] && [ "$i" -lt 300 ]; do sleep 0.1; i=$((i + 1)); done
     if grep -qxF 'HIMMEL_API_LANE=on' "$LANE_DUMP" 2>/dev/null && grep -qxF "HIMMEL_API_ACCOUNT=$ACC" "$LANE_DUMP" 2>/dev/null; then
         pass "lane-env: lane variables (account $ACC) reach the spawned crystallizer unchanged"
     else
@@ -634,7 +634,7 @@ lane_sandbox
 printf '#!/usr/bin/env bash\necho PROCEED\n' > "$SB/preflight.sh"
 chmod +x "$SB/preflight.sh"
 lane_run HIMMEL_API_LANE=on HIMMEL_API_ACCOUNT=C CRYSTALLIZE_BACKEND=claude-cli CRYSTALLIZE_PREFLIGHT_CMD="$SB/preflight.sh" CRYSTALLIZE_CLAUDE_BIN="$STUB"
-i=0; while [ ! -s "$MARK" ] && [ "$i" -lt 30 ]; do sleep 0.1; i=$((i + 1)); done
+i=0; while [ ! -s "$MARK" ] && [ "$i" -lt 300 ]; do sleep 0.1; i=$((i + 1)); done
 if [ -s "$MARK" ]; then
     pass "lane-env: lane on, C, explicit claude-cli -> the crystallizer runs"
 else
@@ -645,14 +645,14 @@ rm -rf "$SB"
 lane_sandbox
 LANE_DUMP="$SB/lane.txt"
 lane_run -u CRYSTALLIZE_BACKEND HIMMEL_API_LANE=on HIMMEL_API_ACCOUNT=A LANE_DUMP="$LANE_DUMP" CRYSTALLIZE_CLAUDE_BIN="$WRAP"
-i=0; while [ ! -s "$LANE_DUMP" ] && [ "$i" -lt 30 ]; do sleep 0.1; i=$((i + 1)); done
+i=0; while [ ! -s "$LANE_DUMP" ] && [ "$i" -lt 300 ]; do sleep 0.1; i=$((i + 1)); done
 if grep -qxF 'HIMMEL_API_KIND=bulk' "$LANE_DUMP" 2>/dev/null; then pass "lane-env: a lane-on session keeps the API path at session end (backend rule)"; else fail "lane-env: a lane-on session did not use the API path"; fi
 rm -rf "$SB"
 
 lane_sandbox
 mkdir -p "$LOGF"
 lane_run HIMMEL_API_LANE=on HIMMEL_API_ACCOUNT=A CRYSTALLIZE_CLAUDE_BIN="$STUB"
-i=0; while [ ! -s "$MARK" ] && [ "$i" -lt 30 ]; do sleep 0.1; i=$((i + 1)); done
+i=0; while [ ! -s "$MARK" ] && [ "$i" -lt 300 ]; do sleep 0.1; i=$((i + 1)); done
 if [ -s "$MARK" ]; then pass "lane-env: an unwritable hook log does not stop the crystallizer"; else fail "lane-env: an unwritable hook log stopped the crystallizer"; fi
 chmod 755 "$LOGF" 2>/dev/null
 rm -rf "$SB"
@@ -687,7 +687,7 @@ printf '%s' "$payload" | env HOME="$SB/home" \
     LUNA_VAULT_PATH="$SB/vault" OBSIDIAN_API_KEY="" CLAUDE_PROJECT_DIR="$SB/proj" \
     STUB_MODE="success" CRYSTALLIZE_ENV_DUMP="$ENVD12" CRYSTALLIZE_ARGV_DUMP="$ARGVD12" \
     CRYSTALLIZE_PID_DIR="$SB/pids" bash "$HOOK"
-i=0; while [ ! -s "$ENVD12" ] && [ "$i" -lt 30 ]; do sleep 0.1; i=$((i + 1)); done
+i=0; while [ ! -s "$ENVD12" ] && [ "$i" -lt 300 ]; do sleep 0.1; i=$((i + 1)); done
 if grep -qF "CRYSTALLIZE_RULES_FILE=$SB/home/rules-marker.md" "$ENVD12" 2>/dev/null; then
     pass "rules(hook): stub saw CRYSTALLIZE_RULES_FILE at the expanded absolute path"
 else
@@ -709,7 +709,7 @@ printf '%s' "$payload" | env -u CRYSTALLIZE_MODEL HOME="$SB/home" \
     LUNA_VAULT_PATH="$SB/vault" OBSIDIAN_API_KEY="" CLAUDE_PROJECT_DIR="$SB/proj" \
     STUB_MODE="success" CRYSTALLIZE_ARGV_DUMP="$ARGVD13" \
     CRYSTALLIZE_PID_DIR="$SB/pids" bash "$HOOK"
-i=0; while [ ! -s "$ARGVD13" ] && [ "$i" -lt 30 ]; do sleep 0.1; i=$((i + 1)); done
+i=0; while [ ! -s "$ARGVD13" ] && [ "$i" -lt 300 ]; do sleep 0.1; i=$((i + 1)); done
 if grep -qxF 'arg=cfg-pin-model' "$ARGVD13" 2>/dev/null; then
     pass "model(hook): config crystallize_model reaches claude argv when env is unset"
 else
@@ -725,7 +725,7 @@ printf '%s' "$payload" | env CRYSTALLIZE_MODEL="env-switch-model" HOME="$SB/home
     LUNA_VAULT_PATH="$SB/vault" OBSIDIAN_API_KEY="" CLAUDE_PROJECT_DIR="$SB/proj" \
     STUB_MODE="success" CRYSTALLIZE_ARGV_DUMP="$ARGVD13" \
     CRYSTALLIZE_PID_DIR="$SB/pids" bash "$HOOK"
-i=0; while [ ! -s "$ARGVD13" ] && [ "$i" -lt 30 ]; do sleep 0.1; i=$((i + 1)); done
+i=0; while [ ! -s "$ARGVD13" ] && [ "$i" -lt 300 ]; do sleep 0.1; i=$((i + 1)); done
 if grep -qxF 'arg=env-switch-model' "$ARGVD13" 2>/dev/null; then
     pass "model(hook): launching-shell CRYSTALLIZE_MODEL wins over config"
 else

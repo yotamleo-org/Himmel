@@ -11,6 +11,8 @@ CRONTAB_BIN="${QMD_LUNA_CRONTAB:-crontab}"
 LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" && pwd)"
 # shellcheck source=../lib/qmd-bin.sh
 . "$LIB_DIR/qmd-bin.sh"
+# shellcheck source=../lib/flock.sh
+. "$LIB_DIR/flock.sh" || exit 1
 
 MODE="${1:-}"
 [ $# -gt 0 ] && shift
@@ -59,7 +61,7 @@ watermark_field() {
 lock_watermark() {
     local rc=0
     exec 7>"$STATE_DIR/qmd-luna-watermark.lock" || return 2
-    flock -w 10 7 || rc=$? # prim-ok: a bounded wait for the other tier's short write
+    himmel_flock -w 10 7 || rc=$? # prim-ok: a bounded wait for the other tier's short write
     [ "$rc" -le 1 ] || { echo "ERR qmd-luna: cannot take the watermark lock (lock call exit $rc)" >&2; return 2; }
     return "$rc"
 }
@@ -89,12 +91,12 @@ lock_tier() {
     else
         exec 9>"$STATE_DIR/$name.lock" || { echo "ERR qmd-luna-tier1: cannot open $STATE_DIR/$name.lock" >&2; return 2; }
     fi
-    flock -n "$fd" || rc=$? # prim-ok: a non-blocking skip, with_lock would wait for the holder
+    himmel_flock -n "$fd" || rc=$? # prim-ok: a non-blocking skip, with_lock would wait for the holder
     [ "$rc" -le 1 ] || { echo "ERR qmd-luna-tier1: cannot take $STATE_DIR/$name.lock (lock call exit $rc)" >&2; return 2; }
     [ "$rc" -eq 0 ] || { echo "$name: another run holds the lock"; exit 0; }
     mkdir -p "$dir" || return 2
     exec 6>>"$dir/qmd-reindex.log.refresh.lock" || return 2
-    flock -s -n 6 || rc=$? # prim-ok: both tiers can run, the daily writer takes this lock exclusively
+    himmel_flock -s -n 6 || rc=$? # prim-ok: both tiers can run, the daily writer takes this lock exclusively
     [ "$rc" -le 1 ] || { echo "ERR $name: cannot take $dir/qmd-reindex.log.refresh.lock (lock call exit $rc)" >&2; return 2; }
     pid=$(cat "$dir/qmd-reindex.log.lock/pid" 2>/dev/null) || pid=""
     if [ "$rc" -eq 1 ] || { [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; }; then

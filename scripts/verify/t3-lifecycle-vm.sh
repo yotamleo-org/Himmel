@@ -26,6 +26,7 @@ CANARY_KEYS="JIRA_API_TOKEN ANTHROPIC_API_KEY OPENROUTER_API_KEY TELEGRAM_BOT_TO
 GUEST_TREE=""
 STAGE_TIMEOUT="${HIMMEL_T3_STAGE_TIMEOUT:-1800}"
 . "$REPO_ROOT/scripts/lib/prim.sh"
+. "$REPO_ROOT/scripts/lib/flock.sh"
 
 INSTALL_CMD="${HIMMEL_T3_INSTALL_CMD:-HIMMEL_USER_SCOPE_INSTALL=1 node scripts/himmelctl/bin.js install --scope user}"
 UPGRADE_CMD="${HIMMEL_T3_UPGRADE_CMD:-$INSTALL_CMD}"
@@ -233,7 +234,7 @@ slot_open() {
 
 slot_flock() {
     # prim-ok: takes or converts both locks of a slot on fds held for the whole run; with_lock only blocks inside a subshell
-    flock "$@" "$SLOT_FD" && { [ -z "$SLOT_OLD_FD" ] || flock "$@" "$SLOT_OLD_FD"; }
+    himmel_flock "$@" "$SLOT_FD" && { [ -z "$SLOT_OLD_FD" ] || himmel_flock "$@" "$SLOT_OLD_FD"; }
 }
 
 lx_slot_lock() {

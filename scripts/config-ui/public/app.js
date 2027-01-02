@@ -4,7 +4,6 @@ import { renderHealth, verdict, parseView, projectVerdict, chiefLiveFor } from "
 import { renderToolHealth, toolHealthLoader, toolHealthHref } from "/tool-health.js";
 import { renderCost, sizeBars } from "/cost.js";
 import { renderChecks } from "/checks.js";
-import { renderSoaks } from "/soaks.js";
 import { renderJudges } from "/judges.js";
 import { statusPage } from "/status-page.js";
 import { bellPanel, loadNeeds, newAsks, settingsPanel } from "/status-notes.js";
@@ -98,7 +97,6 @@ let agentSetup = null, agentSetupErr = false, agentSetupGen = 0;
 const costView = { open: [] };
 let checksModel = null, checksErr = false, checksGen = 0;
 const checksOpen = new Set();
-let soaksModel = null, soaksErr = false, soaksGen = 0;
 const onSettings = () => currentPage.id === "config" && state.tile === "project";
 const paintLuna = () => { if (onSettings()) { if ($('#set-for-t[aria-expanded="true"]')) setTimeout(paintLuna, 300); else paint(); } };
 const settings = settingsPage({ get: getJson, post, paint: () => paint(), open: onSettings, login: loginHref, luna: lunaPage({ get: getJson, post, paint: paintLuna, address: addressOf }) });
@@ -114,7 +112,6 @@ const PAGES = [
   { id: "agentsetup", label: "Agent setup", needsFeed: false, render: () => (agentSetupErr && !agentSetup ? renderAgentSetup({ state: "error", rows: [], sources: [] }) : (agentSetupErr ? `<p class="sub">The scan could not be read just now; this is the last good read.</p>` : "") + renderAgentSetup(agentSetup)), onVisit: () => loadAgentSetup() },
   { id: "cost", label: "Cost", needsFeed: false, render: () => (costErr ? `<p class="sub">The cost could not be read just now${costModel ? "; this is the last good read" : ""}.</p>` : "") + renderCost(costModel, { ...costView, err: costErr }), onVisit: () => loadCost(), afterPaint: () => costMount() },
   { id: "status", label: "Status", needsFeed: false, render: () => statusView().render(), onVisit: () => statusView().load(), afterPaint: () => statusMount() },
-  { id: "soaks", label: "Soaks & Rollouts", needsFeed: false, render: () => (soaksErr ? `<p class="sub">The soaks could not be read just now${soaksModel ? "; this is the last good read" : ""}.</p>` : "") + renderSoaks(soaksModel, { err: soaksErr }), onVisit: () => loadSoaks() },
   { id: "checks", label: "Checks", needsFeed: false, render: () => renderChecks(checksModel, { err: checksErr, open: checksOpen }), onVisit: () => loadChecks(), afterPaint: () => checksMount() },
   { id: "judges", label: "Judges", needsFeed: false, render: () => renderJudges(judgesModel, judgesView), onVisit: () => loadJudges(), afterPaint: () => judgesMount() },
 ];
@@ -123,6 +120,7 @@ let currentPage = PAGES[0];
 const probeStatus = () => (lastProbe ? renderProbe(lastProbe) : `<p class="sub" id="status">loading…</p>`);
 
 const OLD_ROUTES = { setup: "secrets", configure: null };
+const MOVED = { __proto__: null, shift: "#/status?view=live", report: "#/status?view=now", soaks: "#/health" };
 const TILE_IDS = ["project", "secrets", "review", "tracker", "scope", "remote"];
 
 function routeToolHealth(tab, q) {
@@ -144,12 +142,9 @@ function route() {
     hash = "#/status?view=workflow";
     history.replaceState(null, "", location.pathname + location.search + hash);
   }
-  if (/^#\/shift(?![\w-])/.test(hash)) {
-    hash = "#/status?view=live";
-    history.replaceState(null, "", location.pathname + location.search + hash);
-  }
-  if (/^#\/report(?![\w-])/.test(hash)) {
-    hash = "#/status?view=now";
+  const moved = MOVED[/^#\/(\w+)(?![\w-])/.exec(hash)?.[1]];
+  if (moved) {
+    hash = moved;
     history.replaceState(null, "", location.pathname + location.search + hash);
   }
   const m = /^#\/(\w+)(?:\/([^/?#]+))?(?:\?([^#]*))?/.exec(hash) || [];
@@ -673,17 +668,6 @@ async function loadChecks() {
 /** What is open stays open when the page is drawn again. */
 function checksMount() {
   for (const d of document.querySelectorAll("details[data-check]")) d.addEventListener("toggle", () => { checksOpen[d.open ? "add" : "delete"](d.dataset.check); });
-}
-async function loadSoaks() {
-  const gen = ++soaksGen;
-  try {
-    const r = await fetch("/api/soaks", { headers: { "X-Himmel-Token": token }, cache: "no-store" });
-    if (!r.ok) throw new Error(`the server answered ${r.status}`);
-    const m = await r.json();
-    if (gen !== soaksGen) return;
-    soaksModel = m; soaksErr = false;
-  } catch (_) { if (gen !== soaksGen) return; soaksErr = true; }
-  if (currentPage.id === "soaks") paint();
 }
 const escSel = (v) => (typeof CSS !== "undefined" && CSS.escape ? CSS.escape(v) : String(v).replace(/["\\]/g, "\\$&"));
 const paperSig = (p) => JSON.stringify(p);

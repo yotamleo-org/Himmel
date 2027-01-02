@@ -654,7 +654,7 @@ function mountJudgesApp(onJudges: (headers: Record<string, string>) => MockReply
     renderHealth: () => "", verdict: () => ({ cls: "off", word: "No data" }), parseView: () => ({ mode: "project", project: null, tab: "broken", row: null }), projectVerdict: () => ({ word: "All clear" }), chiefLiveFor: () => undefined,
     renderToolHealth: () => "", toolHealthLoader: () => ({}), toolHealthHref: () => "",
     boardAddress: () => "",
-    renderWorkflow: () => "", parseWorkflowRoute: () => null, renderCost: () => "", renderChecks: () => "", renderSoaks: () => "", renderJudges,
+    renderWorkflow: () => "", parseWorkflowRoute: () => null, renderCost: () => "", renderChecks: () => "", renderJudges,
     statusPage: () => ({ render: () => "", mount: () => () => {}, load: async () => {} }), newAsks: () => [], loadNeeds: async () => null, bellPanel: () => null, settingsPanel: () => null, sizeBars: () => {}, barControls: () => ({ set() {}, read() {}, stop() {} }), openArea: () => {}, shareKey: () => {}, scrollLinks: () => {}, renderAgentSetup: () => "",
     settingsPage: () => ({ html: () => "", drawn() {}, load: async () => {}, route() {}, tracker: () => null }), apiRolesDraft: () => null, render: () => "",
     fleetDot: () => ({ cls: "off", title: "" }), healthDot: () => ({ cls: "off", title: "" }), navLinks: () => [], parseLanding: () => null, railMarkup: () => "",

@@ -25,6 +25,7 @@
 ^scripts/handover/chief-kit/test-tick-state-db\.sh$	scripts/handover/chief-kit/test-tick-state-db-b.sh scripts/handover/chief-kit/test-tick-state-db-c.sh
 ^scripts/handover/chief-kit/test-chief-wait-r0\.sh$	scripts/handover/chief-kit/test-chief-wait-r0-b.sh scripts/handover/chief-kit/test-chief-wait-r0-c.sh scripts/handover/chief-kit/test-chief-wait-r0-d.sh
 ^scripts/evidence/test-gate\.sh$	scripts/evidence/test-gate-b.sh
+^scripts/handover/chief-kit/test-next-dispatchable\.sh$	scripts/handover/chief-kit/test-next-dispatchable-b.sh scripts/handover/chief-kit/test-next-dispatchable-c.sh scripts/handover/chief-kit/test-next-dispatchable-d.sh scripts/handover/chief-kit/test-next-dispatchable-e.sh scripts/handover/chief-kit/test-next-dispatchable-f.sh
 ^scripts/cr/test-impacted-suites\.sh$	scripts/cr/test-impacted-suites-b.sh
 ^scripts/ci/run-shell-tests\.sh$	scripts/ci/test-run-shell-tests*.sh
 ^scripts/ci/pick-tests\.tsv$	scripts/ci/test-pick-tests.sh scripts/cr/test-pr-check-prepublish.sh
@@ -70,7 +71,6 @@
 ^\.gitleaks\.toml$	scripts/ci/test-check-packed-files.sh
 ^scripts/lint/shell-lint-baseline\.tsv$	scripts/luna/test-post-merge-refresh.sh	wide
 ^scripts/(lib/js-tests-end\.sh|ci/node-suite-reporter\.mjs)$	package:scripts/himmel-run
-^scripts/hooks/test-block-edit-live-settings(-[bc])?\.sh$	scripts/hooks/test-block-edit-live-settings*.sh
 ^scripts/hooks/test-block-read-secrets(-[bc])?\.sh$	scripts/hooks/test-block-read-secrets*.sh
 ^scripts/hooks/test-block-destructive-commands-[a-d]\.sh$	scripts/ci/test-corpus-sandbox.sh	wide
 ^scripts/hooks/run-hook-with-bash\.js$	go:core
