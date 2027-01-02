@@ -1715,7 +1715,7 @@ for w in none empty blank; do
     assert_contains "a request with the reason $w names what is missing" "say why with --why" "$ARLAST"
     assert_eq "a request with the reason $w sends no card" "" "$(tg notice sendMessage text)"
 done
-FAKE_ACTION=none ar 4 --no-wait "${AR[@]}" -- true
+FAKE_ACTION=none ar 4 --no-wait "${AR[@]:0:6}" --why "$(printf '%300s' '')restarts the demo service" -- true
 assert_eq "the same request with a reason is filed" 75 "$ARRC"
 assert_contains "the card carries the reason" "restarts the demo service" "$(tg notice sendMessage text)"
 new_root arun; cfg "$ALL" true

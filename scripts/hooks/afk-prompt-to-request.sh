@@ -65,7 +65,7 @@ ticket="$(git_clean -C "$cwd" symbolic-ref --short -q HEAD 2>/dev/null | grep -o
 lib="$(cd "$here/../lib" 2>/dev/null && pwd)" || exit 0  # swallow-ok: fail-open hook, no decision on error
 why=""
 if { [ -r "$lib/redact.sh" ] && . "$lib/redact.sh"; } 2>/dev/null; then
-    why="$(redact "$(printf '%s' "$input" | jq -r '.tool_input.description // "" | tostring | split("\n")[0] // ""')")" || why=""
+    why="$(redact "$(printf '%s' "$input" | jq -r '.tool_input.description // "" | tostring | split("\n")[0] // ""')")" && why="$(redact_high "$why")" || why=""
 fi
 ask_why=""
 [[ $why =~ [^[:space:]] ]] || { why=""; ask_why="Write in --why, in one line, why you need this command: without a reason nothing is sent. "; }

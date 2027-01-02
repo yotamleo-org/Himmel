@@ -103,6 +103,7 @@ DESC="Restart the demo's web server" denies_with "the description goes along as 
     "$RUN --session S-1 --ticket ACME-8067 --blocked-by prompt --cwd $T/wt --why $(printf '%q' "Restart the demo's web server") -- id" \
     Bash "id"
 case "$(msg "$(DESC="Restart it" run Bash "id")")" in *"Write in --why"*) bad "a call with a description does not ask again" ;; *) ok "a call with a description does not ask again" ;; esac
+case "$(DESC="Read https://demo:hunter2pass@db.example/x" run Bash "id")" in *hunter2pass*) bad "a password in an address in the description is taken out" ;; *db.example*) ok "a password in an address in the description is taken out" ;; *) bad "a password in an address in the description is taken out (no reason at all)" ;; esac
 token="ghp_$(printf 'Q7XRk3m4p5q6W8e9T2y1U0iOpAsDfGhJkLz')"
 case "$(DESC="Push with $token" run Bash "id")" in *"$token"*) bad "a token in the description is taken out" ;; *REDACTED*) ok "a token in the description is taken out" ;; *) bad "a token in the description is taken out (no reason at all)" ;; esac
 

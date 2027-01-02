@@ -104,7 +104,8 @@ while [ $# -gt 0 ]; do
     esac
 done
 [ -n "$session" ] && [ -n "$ticket" ] && [ -n "$blocked" ] && [ $# -gt 0 ] || usage
-[[ $why =~ [^[:space:]] ]] || { echo "afk-run: refused, nothing was sent: say why with --why" >&2; exit 2; }
+why="${why#"${why%%[![:space:]]*}"}"
+[ -n "$why" ] || { echo "afk-run: refused, nothing was sent: say why with --why" >&2; exit 2; }
 [ -r "$stdin_file" ] || { echo "afk-run: cannot read --stdin-file $stdin_file" >&2; exit 2; }
 
 req=(run-request --session "$session" --ticket "$ticket" --blocked-by "$blocked" --cwd "$cwd" --why="$why")
