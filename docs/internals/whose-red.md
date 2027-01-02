@@ -19,7 +19,8 @@ Each failed test is judged alone. It is main's when all of this is true:
 - The test did not pass on a main between the two. One pass by one change does not count, because the change that
   repairs main passes before it is merged.
 
-Anything else is the change's own, and so is a change with one failed test of its own beside main's. When in doubt the
+Anything else is the change's own, and so is a change with one failed test of its own beside main's, or with a red check
+of another workflow, whose log is not read. When in doubt the
 builder looks, so a fault is not passed on to main.
 
 A break has ended when main or two changes passed the test on a later main, or when the change that passed it was merged.
@@ -27,8 +28,8 @@ A break has ended when main or two changes passed the test on a later main, or w
 ## Which merge broke main
 
 The merges between the last main on which the test passed and the first on which it failed. The less often a test runs,
-the more names stand there. When it is one name and Git can take it out without a conflict, `look` prints the command
-that prepares it (`scripts/handover/take-back.sh open <pr>`). Whether to take it back is for a person to say.
+the more names stand there. `look` says for each name whether Git can take it out without a conflict, and prints the
+command that prepares it (`scripts/handover/take-back.sh open <pr>`). Whether to take it back is for a person to say.
 
 ## Joining again
 

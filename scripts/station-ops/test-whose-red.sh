@@ -52,6 +52,7 @@ for n in 1 2 3 4 5; do merge "$n"; done
 : > "$GH_DIR/ci.yml"
 echo "${sha[1]}" > "$GH_DIR/on-main"
 printf '%040d...%040d --jq .merge_base_commit.sha\n' 63 64 64 63 > "$GH_DIR/stacked"
+view() { jq -n --arg h "$2" --arg other "$1" '{state: "OPEN", headRefOid: $h, baseRefName: "main", mergeable: "MERGEABLE", statusCheckRollup: [{name: "tests 1_2", conclusion: "FAILURE"}, {name: "tests", conclusion: "FAILURE"}, {name: "docs", conclusion: $other}]}' > "$GH_DIR/view"; }
 run() {
     local id="$1" change="$2" base="${sha[$3]}" conclusion="$4" log="$5" flow=pr.yml head
     head="$(printf '%040d' "$change")"
@@ -68,6 +69,8 @@ look() { out="$(python3 "$W/scripts/station-ops/whose-red.py" look 2>&1)"; rc=$?
 says() { python3 "$W/scripts/station-ops/whose-red.py" say "$1" 2>&1; }
 
 A=scripts/test-a.sh B=scripts/test-b.sh C=scripts/test-c.sh D=scripts/test-d.sh
+made_up="$(printf '%040d' 52)"
+view SUCCESS "$made_up"
 run 10 50 2 success "$(green $A)"
 run 11 51 4 failure "$(red $A L3 x.sh:62)"
 look
@@ -89,6 +92,11 @@ has "other lines in the same test: its own" "$(says 53)" "yours to repair: $A"
 has "one more red test of its own: its own" "$(says 54)" "yours to repair: $B"
 has "a failure without lines: its own" "$(says 55)" "yours to repair: $B"
 has "the open break is named" "$out" "main is broken: $A"
+has "each suspect that Git can take out is named" "$out" "can be taken back without a conflict: #3, #4,"
+view FAILURE "$made_up"
+look
+has "a red check of another workflow: its own" "$(says 52)" "yours to repair: check docs"
+view SUCCESS "$made_up"
 
 run 16 56 5 success "$(green $A)"
 look
@@ -115,7 +123,7 @@ run 21 0 2 failure "$(red $D M1 y)"
 run 22 60 2 failure "$(red $D M1 y)"
 look
 has "main's own full run is enough" "$(says 60)" "not yours"
-has "a single suspect that Git can take out is only named" "$out" "#2 can be taken back: bash scripts/handover/take-back.sh open 2"
+has "a single suspect too" "$out" "can be taken back without a conflict: #2,"
 
 g checkout -q -b change "${sha[4]}"
 echo c > "$W/c"
@@ -126,7 +134,6 @@ g checkout -q main
 g push -q origin "$head:refs/pull/52/head"
 mkdir -p "$STATE/merge-green/back"
 printf '%s\nreader m1: none\njudge m2: none\nguard reader m3: none\nback: 2 checks are red\n' "$head" > "$STATE/merge-green/back/52"
-view() { jq -n --arg h "$head" --arg other "$1" '{state: "OPEN", headRefOid: $h, baseRefName: "main", mergeable: "MERGEABLE", statusCheckRollup: [{name: "tests 1_2", conclusion: "FAILURE"}, {name: "tests", conclusion: "FAILURE"}, {name: "docs", conclusion: $other}]}' > "$GH_DIR/view"; }
 join() {
     : > "$GH_DIR/added"
     : > "$GH_DIR/asked"
@@ -142,19 +149,21 @@ echo "$new" > "$GH_DIR/new-head"
 git push -q origin "HEAD:refs/heads/joined-$$" && git -C "$ORIGIN" update-ref refs/pull/52/head "$new"
 git checkout -q main
 UP
-view SUCCESS
+view SUCCESS "$head"
 join
 is "main still broken: nothing is asked of GitHub" "$(cat "$GH_DIR/added" "$GH_DIR/asked")" ""
 
+echo later >> "$W/f2"
 merge 6
 run 23 0 6 success "$(green $A)"
 look
+has "a suspect that later work stands on cannot be taken back" "$out" "cannot be taken back without a conflict: #2"
 has "main passes again: repaired" "$(says 52)" "main is repaired"
-view FAILURE
+view FAILURE "$head"
 join
 has "another red check: not joined" "$out" "has other open or red checks: docs"
 is "and not handed in" "$(cat "$GH_DIR/added")" ""
-view SUCCESS
+view SUCCESS "$head"
 touch "$STATE/merge-green/github-queue"
 join
 rm "$STATE/merge-green/github-queue"

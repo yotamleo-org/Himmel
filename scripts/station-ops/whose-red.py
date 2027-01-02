@@ -23,6 +23,8 @@ STATE = Path.home() / ".himmel/state/whose-red"
 SERVICE = Path.home() / ".himmel/state/merge-green"
 HOURS = 12
 SUMMARY = {"tests", "ci-gate"}
+GOOD = {"SUCCESS", "SKIPPED", "NEUTRAL"}
+OPEN = {None, "", "PENDING", "EXPECTED"}
 COLOUR = re.compile(r"\x1b\[[0-9;]*m")
 TESTED_WITH = re.compile(r"^HEAD is now at \w+ Merge [0-9a-f]{40} into ([0-9a-f]{40})", re.MULTILINE)
 SHELL = re.compile(r"^\[(PASS|FAIL|FLAKE|TIMEOUT|CAP EXCEEDED)\] (\S+)")
@@ -196,6 +198,23 @@ def answer(run, runs, main):
     return {"head": run["head"], "jobs": run["jobs"], "own": own, "breaks": breaks, "ended": bool(breaks) and not own and all(b["ended"] for b in breaks)}
 
 
+def checks(pr):
+    """The change as GitHub has it now, and how each of its checks ended."""
+    now = json.loads(call("gh", "pr", "view", str(pr), "--json", "state,headRefOid,baseRefName,mergeable,statusCheckRollup"))
+    return now, {c.get("name") or c.get("context"): c.get("conclusion") or c.get("state") for c in now["statusCheckRollup"]}
+
+
+def other_reds(pr, a):
+    """The red checks of this version that the read runs do not hold: nobody compared them, so they are the change's own."""
+    try:
+        now, ends = checks(pr)
+    except RuntimeError:
+        return ["its other checks, which could not be read"]
+    if now["headRefOid"] != a["head"]:
+        return []
+    return sorted(f"check {n}" for n, end in ends.items() if end not in GOOD | OPEN and n not in SUMMARY | set(a["jobs"]))
+
+
 def suspects(b):
     who = b["suspects"]
     if not who:
@@ -268,23 +287,27 @@ def look():
     for pr, run in newest.items():
         path = STATE / "answers" / f"{pr}.json"
         if pr and run["conclusion"] != "success" and pr not in main.merged:
-            save(path, json.dumps(answer(run, runs, main)))
+            a = answer(run, runs, main)
+            if not a["own"] and (own := other_reds(pr, a)):
+                a |= {"own": own, "ended": False}
+            save(path, json.dumps(a))
         else:
             path.unlink(missing_ok=True)
     breaks = open_breaks(runs, main)
     for b in breaks:
         print(f"main is broken: {b['test']}, seen in {', '.join(f'#{c}' if c else 'a full run' for c in b['seen'])}; one of: {suspects(b)}")
-        if len(b["suspects"]) == 1 and isinstance(b["suspects"][0], int):
-            change = b["suspects"][0]
-            print(f"  #{change} can be taken back: bash scripts/handover/take-back.sh open {change}" if reversible(change, main) else f"  #{change} cannot be taken back without a conflict, repair it")
+        exact = {c: reversible(c, main) for c in b["suspects"] if isinstance(c, int)}
+        if back := [f"#{c}" for c, can in exact.items() if can]:
+            print(f"  can be taken back without a conflict: {', '.join(back)}, with: bash scripts/handover/take-back.sh open <pr>")
+        if stuck := [f"#{c}" for c, can in exact.items() if not can]:
+            print(f"  cannot be taken back without a conflict: {', '.join(stuck)}")
     print(f"{len(rows)} runs read, {len(breaks)} open breaks")
 
 
 def join_one(pr, head, names, a):
     """The handed-in change, joined with main by GitHub and handed in again once Git shows that the join holds nothing else."""
-    now = json.loads(call("gh", "pr", "view", pr, "--json", "state,headRefOid,baseRefName,mergeable,statusCheckRollup"))
-    red = {c.get("name") or c.get("context") for c in now["statusCheckRollup"]
-           if (c.get("conclusion") or c.get("state")) not in ("SUCCESS", "SKIPPED", "NEUTRAL")}
+    now, ends = checks(pr)
+    red = {n for n, end in ends.items() if end not in GOOD}
     if (now["state"], now["headRefOid"], now["baseRefName"], now["mergeable"]) != ("OPEN", head, "main", "MERGEABLE"):
         return "is not as it was handed in, left alone"
     if other := red - set(a["jobs"]) - SUMMARY:

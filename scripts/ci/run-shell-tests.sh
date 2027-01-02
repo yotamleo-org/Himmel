@@ -3422,7 +3422,7 @@ ${suite_key#"$manifest_root"/}
       if _log_has_skip_line "$log" || { [ -n "$first_log" ] && _log_has_skip_line "$first_log"; }; then
         printf '[RED-SKIP] %s\n' "$suite"
       fi
-      earlier=$(awk 'NR == FNR { all = NR; next } FNR > all - 100 || rows == 40 { exit }
+      earlier=$(LC_ALL=C awk 'NR == FNR { all = NR; next } FNR > all - 100 || rows == 40 { exit }
         /(^|[^[:alnum:]_])(FAIL|FAILED|not ok)([^[:alnum:]_]|$)/ { print; rows++; below = 1; next }
         below && /^[[:space:]]/ { print } { below = 0 }' "$log" "$log")
       [ -z "$earlier" ] || printf '%s\n' '----- earlier failing lines -----' "$earlier" | sed '2,$s/^/    /'
