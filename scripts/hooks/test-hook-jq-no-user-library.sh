@@ -55,7 +55,7 @@ WATCHDOG_DEFAULT=20
 WATCHDOG=$WATCHDOG_DEFAULT
 IFS= read -r -d '' SITES_TABLE <<'SITES_END' || true
 marketplace/plugins/himmel-ops/hooks/block-agent-native-egress.sh	pre-agent-native	-	-
-marketplace/plugins/himmel-ops/hooks/block-busy-loop.sh	pending	-	-
+marketplace/plugins/himmel-ops/hooks/block-busy-loop.sh	reach:pre-bash-stash	-	-
 marketplace/plugins/himmel-ops/hooks/block-token-shaped-web-query.sh	pre-websearch-token	-	-
 marketplace/plugins/himmel-ops/hooks/block-vault-sweep.sh	pending	-	-
 marketplace/plugins/himmel-ops/hooks/guard-judge-writes.sh	pending	-	-
@@ -65,69 +65,70 @@ marketplace/plugins/himmel-ops/hooks/peer-taint-gate.sh	pre-bash	peer	-
 marketplace/plugins/himmel-ops/hooks/peer-taint-mark.sh	post-bash-bad-id	peer	-
 marketplace/plugins/himmel-ops/hooks/peer-taint-resume.sh	session-resume-bad-id	peer	-
 marketplace/plugins/himmel-ops/hooks/phi-read-mark.sh	post-bash-bad-id	-	-
-marketplace/plugins/himmel-ops/hooks/redirect-webfetch-walled-hosts.sh	pending	-	-
+marketplace/plugins/himmel-ops/hooks/redirect-webfetch-walled-hosts.sh	reach:pre-webfetch	-	-
 scripts/cr/impacted-suites.sh	pending	-	-
 scripts/cr/review-round.sh	pending	-	-
 scripts/guardrails/lesson-write-fence.sh	pending	-	-
-scripts/handover/ask-mirror.sh	pending	-	-
+scripts/handover/ask-mirror.sh	reach:pre-bash-stash	-	-
 scripts/handover/chief-kit/delta-class.sh	pending	-	-
-scripts/hooks/afk-denied-to-request.sh	pending	-	-
-scripts/hooks/afk-prompt-to-request.sh	pending	-	-
-scripts/hooks/antigravity-hook-adapter.sh	pending	-	-
+scripts/handover/inbox-send.sh	pending	-	-
+scripts/hooks/afk-denied-to-request.sh	reach:pre-bash-stash	-	-
+scripts/hooks/afk-prompt-to-request.sh	reach:pre-bash-stash	-	-
+scripts/hooks/antigravity-hook-adapter.sh	pre-bash-stash	-	-
 scripts/hooks/approval-grant-check.sh	pending	-	-
 scripts/hooks/approval-grant-request.sh	pending	-	-
-scripts/hooks/auto-approve-safe-bash.sh	pending	-	-
-scripts/hooks/block-agy-salus-egress.sh	pending	-	-
-scripts/hooks/block-antigravity-read-fence.sh	pending	-	-
-scripts/hooks/block-backend-tier.sh	pending	-	-
+scripts/hooks/auto-approve-safe-bash.sh	pre-bash	-	-
+scripts/hooks/block-agy-salus-egress.sh	reach:pre-bash-stash	-	-
+scripts/hooks/block-antigravity-read-fence.sh	reach:pre-bash-stash	-	-
+scripts/hooks/block-backend-tier.sh	reach:pre-bash-stash	-	-
 scripts/hooks/block-destructive-commands.sh	pre-bash-rm	-	-
-scripts/hooks/block-docker-privesc.sh	pending	-	-
-scripts/hooks/block-edit-on-main.sh	pending	-	-
+scripts/hooks/block-docker-privesc.sh	reach:pre-bash-stash	-	-
+scripts/hooks/block-edit-on-main.sh	reach:pre-bash-stash	-	-
 scripts/hooks/block-git-stash.sh	pre-bash-stash	-	-
-scripts/hooks/block-graphify-egress.sh	pending	-	-
+scripts/hooks/block-graphify-egress.sh	reach:pre-bash-stash	-	-
 scripts/hooks/block-himmel-config-writes.sh	pending	-	-
-scripts/hooks/block-infra-destroy.sh	pending	-	-
-scripts/hooks/block-jira-compound-write.sh	pending	-	-
+scripts/hooks/block-infra-destroy.sh	reach:pre-bash-stash	-	-
+scripts/hooks/block-jira-compound-write.sh	reach:pre-bash-stash	-	-
 scripts/hooks/block-lesson-enforcement-writes.sh	pending	-	-
-scripts/hooks/block-merged-pr-commit.sh	pending	-	-
-scripts/hooks/block-pr-check-args.sh	pending	-	-
-scripts/hooks/block-read-secrets.sh	pending	-	-
-scripts/hooks/block-rogue-codex-exec.sh	pending	-	-
+scripts/hooks/block-merged-pr-commit.sh	reach:pre-bash-stash	-	-
+scripts/hooks/block-pr-check-args.sh	pre-bash-stash	-	-
+scripts/hooks/block-read-secrets.sh	reach:pre-bash-stash	-	-
+scripts/hooks/block-rogue-codex-exec.sh	reach:pre-bash-stash	-	-
 scripts/hooks/block-station-load-test.sh	pending	-	-
-scripts/hooks/block-subagent-park.sh	pending	-	-
-scripts/hooks/block-terminal-write-fence.sh	pending	-	-
-scripts/hooks/block-unresolved-cr-merge.sh	pending	-	-
-scripts/hooks/block-whole-disk-search.sh	pending	-	-
+scripts/hooks/block-subagent-park.sh	reach:subagent-start	-	-
+scripts/hooks/block-terminal-write-fence.sh	post-bash-create	-	-
+scripts/hooks/block-unresolved-cr-merge.sh	reach:pre-websearch-token	-	-
+scripts/hooks/block-whole-disk-search.sh	reach:pre-bash-stash	-	-
 scripts/hooks/block-worker-askuserquestion.sh	pending	-	-
 scripts/hooks/block-worker-write-fence.sh	pending	-	-
-scripts/hooks/block-write-into-main-checkout.sh	pending	-	-
-scripts/hooks/cadence-approve-engines.sh	pending	-	-
-scripts/hooks/cadence-deny-background.sh	pending	-	-
+scripts/hooks/block-write-into-main-checkout.sh	session-start	-	-
+scripts/hooks/cadence-approve-engines.sh	reach:post-bash-create	-	-
+scripts/hooks/cadence-deny-background.sh	reach:pre-bash-stash	-	-
 scripts/hooks/check-cr-before-push.sh	static:needs-live-state	-	-
-scripts/hooks/check-cr-marker-on-pr-create.sh	pending	-	-
-scripts/hooks/check-hook-file-parse.sh	pending	-	-
-scripts/hooks/check-oxlint-hardening.sh	pending	-	-
+scripts/hooks/check-cr-marker-on-pr-create.sh	reach:post-bash-create	-	-
+scripts/hooks/check-hook-file-parse.sh	reach:pre-write	-	-
+scripts/hooks/check-oxlint-hardening.sh	pre-bash-stash	-	-
 scripts/hooks/check-template-himmel-plugins.sh	pending	-	-
 scripts/hooks/check-template-version.sh	pending	-	-
 scripts/hooks/check-write-hold.sh	pending	-	-
 scripts/hooks/chief-compact-reinject.sh	pending	-	-
-scripts/hooks/detect-dirty-primary.sh	pending	-	-
+scripts/hooks/detect-dirty-primary.sh	reach:pre-bash-stash	-	-
 scripts/hooks/detect-token-in-output.sh	pending	-	-
-scripts/hooks/end-session-wiki.sh	pending	-	-
-scripts/hooks/guard-agent-model.sh	pending	-	-
-scripts/hooks/guard-bus-store.sh	pending	-	-
+scripts/hooks/end-session-wiki.sh	reach:pre-bash-stash	-	-
+scripts/hooks/guard-agent-model.sh	reach:pre-bash-stash	-	-
+scripts/hooks/guard-bus-store.sh	reach:pre-write	-	-
 scripts/hooks/guard-chief-dispatch.sh	pending	-	-
 scripts/hooks/guard-chief-foreground.sh	pending	-	-
 scripts/hooks/guard-chief-kill.sh	pending	-	-
 scripts/hooks/guard-implementor-dispatch.sh	spy-only:pre-agent:allow-path-only	-	-
-scripts/hooks/guard-judge-write-scope.sh	pending	-	-
+scripts/hooks/guard-judge-write-scope.sh	subagent-stop	-	-
 scripts/hooks/guard-judge-writes.sh	pending	-	-
-scripts/hooks/guard-outside-issue-create.sh	pending	-	-
+scripts/hooks/guard-outside-issue-create.sh	reach:pre-bash-stash	-	-
 scripts/hooks/guard-readiness-tools.sh	pending	-	-
 scripts/hooks/guard-relay-writes.sh	static:needs-live-state	-	-
 scripts/hooks/guard-retask-channel.sh	static:nondeterministic	-	-
 scripts/hooks/guard-rm-writes.sh	pending	-	-
-scripts/hooks/guard-subagent-model.sh	pending	-	-
+scripts/hooks/guard-subagent-model.sh	pre-agent	-	-
 scripts/hooks/guard-t3-route.sh	spy-only:pre-agent:allow-path-only	-	-
 scripts/hooks/guard-t3-thread-tools.sh	session-start	-	-
 scripts/hooks/guard-worker-cache-ttl.sh	static:needs-live-state	-	-
@@ -150,12 +151,12 @@ scripts/hooks/peer-taint-gate.sh	pending	-	-
 scripts/hooks/peer-taint-mark.sh	pending	-	-
 scripts/hooks/peer-taint-resume.sh	pending	-	-
 scripts/hooks/permission-allow-gate-shapes.sh	spy-only:permission-request:allow-path-only	-	-
-scripts/hooks/phi-read-mark.sh	pending	-	-
+scripts/hooks/phi-read-mark.sh	post-bash-bad-id	-	-
 scripts/hooks/read-clamp-failure.sh	static:needs-live-state	-	-
 scripts/hooks/read-clamp.sh	static:needs-live-state	-	-
 scripts/hooks/readiness-session.sh	pending	-	-
-scripts/hooks/record-hook-integrity.sh	pending	-	-
-scripts/hooks/record-primary-baseline.sh	pending	-	-
+scripts/hooks/record-hook-integrity.sh	reach:pre-bash-stash	-	-
+scripts/hooks/record-primary-baseline.sh	reach:pre-bash-stash	-	-
 scripts/hooks/record-read-clamp.sh	pending	-	-
 scripts/hooks/record-subagent-state.sh	spy-only:subagent-start:allow-path-only	-	-
 scripts/hooks/refresh-statusline-caches-periodic.sh	spy-only:post-bash:allow-path-only	-	-
@@ -180,6 +181,7 @@ scripts/lib/lane-grants.sh	pending	-	-
 scripts/lib/merge-block-alert.sh	pending	-	-
 scripts/lib/outside-issue-search.sh	pending	-	-
 scripts/lib/pr-head-reviewed.sh	pre-bash	-	call:pr_head_reviewed
+scripts/lib/qmd-bounded.sh	pending	-	-
 scripts/lib/release-check.sh	pending	-	-
 scripts/lib/review-merge-gate.sh	pending	-	-
 scripts/lib/session-name.sh	pending	-	-
@@ -198,7 +200,7 @@ IFS= read -r -d '' CHILDREN_TABLE <<'CHILDREN_END' || true
 scripts/lib/afk-sudo-request	run	scripts/hooks/approval-grant-request.sh:194
 scripts/guardrails/lesson-write-fence.sh	run	scripts/hooks/block-lesson-enforcement-writes.sh:68
 scripts/cr/impacted-suites.sh	run	scripts/hooks/check-cr-before-push.sh:355
-scripts/cr/review-round.sh	run	scripts/lib/review-merge-gate.sh:289
+scripts/cr/review-round.sh	run	scripts/lib/review-merge-gate.sh:290
 scripts/handover/chief-kit/ready-check.sh	text	scripts/hooks/guard-chief-foreground.sh:238
 scripts/handover/merge-on-green.sh	text	scripts/hooks/guard-t3-thread-tools.sh:127
 scripts/lanes/worker-pr-open.sh	text	scripts/hooks/guard-t3-thread-tools.sh:116
@@ -208,10 +210,12 @@ scripts/check-ci.sh	text	scripts/hooks/guard-worker-cache-ttl.sh:168
 scripts/check-ci.sh	text	scripts/hooks/guard-worker-wakeup.sh:39
 scripts/where-are-we/statusline-rollup.sh	run	scripts/hooks/refresh-statusline-caches-periodic.sh:98
 scripts/handover/ask-mirror.sh	run	scripts/hooks/stop-chief-ask-mirror.sh:24
-scripts/lib/wire-pretooluse-hooks.sh	run	scripts/lib/go-gate.sh:724
-scripts/handover/chief-kit/delta-class.sh	run	scripts/lib/go-gate.sh:906
-scripts/cr/review-round.sh	run	scripts/lib/go-gate.sh:1367
+scripts/lib/wire-pretooluse-hooks.sh	run	scripts/lib/go-gate.sh:725
+scripts/handover/chief-kit/delta-class.sh	run	scripts/lib/go-gate.sh:907
+scripts/cr/review-round.sh	run	scripts/lib/go-gate.sh:1368
 scripts/himmel-doctor.sh	text	scripts/hooks/check-update-available.sh:84
+scripts/lib/qmd-bounded.sh	run	scripts/hooks/block-whole-disk-search.sh:426
+scripts/handover/inbox-send.sh	run	scripts/hooks/notify-chief-on-prompt.sh:57
 CHILDREN_END
 
 IFS= read -r -d '' PAYLOADS_TABLE <<'PAYLOADS_END' || true
@@ -432,6 +436,77 @@ function walkLibs() {
   return [...seen].map((f) => path.relative(ROOT, f)).filter((r) => !r.startsWith('..')).sort();
 }
 
+function loadedBy(top) {
+  const sc = sourcedClosureFn();
+  const seen = new Set();
+  const queue = [path.join(ROOT, top)];
+  while (queue.length) {
+    const f = queue.pop();
+    if (seen.has(f)) continue;
+    seen.add(f);
+    queue.push(...sc(f, ROOT).libs);
+  }
+  return [...seen].map((f) => path.relative(ROOT, f)).filter((r) => !r.startsWith('..'));
+}
+
+function wrapperLine(lines) {
+  return lines.findIndex((l) => l === OWN_WRAPPER || /^if ! \{ \[ -r "[^"]*lib\/hook-jq\.sh" \] && \. /.test(l)) + 1;
+}
+
+function functionAt(lines, n) {
+  for (let i = n - 1; i >= 0; i--) {
+    if (/^[})]/.test(lines[i])) return '';
+    const m = /^(\w+)\(\) *[{(]/.exec(lines[i]);
+    if (m) return m[1];
+  }
+  return '';
+}
+
+function inFunction(lines, n) { return functionAt(lines, n) !== ''; }
+
+function runsOnLoad(lines, n) {
+  const body = lines.map((l, i) => [functionAt(lines, i + 1), /^\s*#/.test(l) ? '' : l.replace(/^\w+\(\)/, '')]);
+  const live = new Set(['']);
+  for (const name of live) {
+    for (const f of new Set(body.map((b) => b[0]))) {
+      if (f && !live.has(f) && body.some((b) => b[0] === name && new RegExp('(^|[\\s;&|({!])' + f + '($|[\\s;&|)])').test(b[1]))) live.add(f);
+    }
+  }
+  return live.has(functionAt(lines, n));
+}
+
+function bareCalls(top) {
+  const own = rd(top).split('\n');
+  const covered = wrapperLine(own);
+  const out = [];
+  const before = own.slice(0, Math.max(covered - 1, 0)).filter((l) => !/^\s*#/.test(l));
+  const files = before.flatMap((l) => l.replace(/\s#.*$/, '').replace(/\d?>\s*\S+/g, '').split(/;|&&|\|\|/))
+    .map((c) => /^[\s({!]*(?:(?:then|else|do)\s+)?(?:\.|source)\s+(.+)$/.exec(c)).filter(Boolean).map((m) => m[1].split('/').pop());
+  const holds = (v, name) => before.some((l) => l.includes(name) && new RegExp('(^|\\W)' + v + '(=|\\s+in\\s)').test(l));
+  const loads = (name) => files.some((f) => f.includes(name) || [...f.matchAll(/\$\{?(\w+)/g)].some((m) => holds(m[1], name)));
+  for (const lib of covered ? sourcedClosureFn()(path.join(ROOT, top), ROOT).libs : []) {
+    const first = path.relative(ROOT, lib);
+    if (!loads(path.basename(lib)) || WRAPPERS.includes(first)) continue;
+    for (const rel of loadedBy(first)) {
+      const lines = rd(rel).split('\n');
+      const at = wrapperLine(lines);
+      for (const h of l2Lines(rel)) {
+        if (h.shape !== 'bare' || (at && h.n > at) || !runsOnLoad(lines, h.n)) continue;
+        out.push(top + ': ' + rel + ':' + h.n + ' runs before the wrapper: ' + h.text);
+      }
+    }
+  }
+  for (const rel of covered ? [top] : loadedBy(top)) {
+    const lines = rd(rel).split('\n');
+    const at = wrapperLine(lines);
+    for (const h of l2Lines(rel)) {
+      if (h.shape !== 'bare' || WRAPPERS.includes(rel) || (at && (h.n > at || inFunction(lines, h.n)))) continue;
+      out.push(top + ': ' + rel + ':' + h.n + ': ' + h.text);
+    }
+  }
+  return out;
+}
+
 function readChildren(file) {
   if (!file) return [];
   return fs.readFileSync(file, 'utf8').split('\n').filter((l) => l && !/^#/.test(l)).map((l) => {
@@ -455,9 +530,9 @@ function resolveTarget(tailRaw, callerRel) {
   return hits.length === 1 ? hits[0] : null;
 }
 
-const LAUNCH = /(?:^|[^\w./$])(?:(?:detach_run|detach_queued\s+\S+(?:\s+--cleanup\s+\S+)?)\s+)?(bash|sh|exec)\s+((?:-\w+\s+)*)("[^"]*"|'[^']*'|[^\s;|&)]+)/g;
+const LAUNCH = /(?:^|[^\w./$])(?:(?:detach_run|detach_queued\s+\S+(?:\s+--cleanup\s+\S+)?)\s+)?(bash|sh|exec(?!\s+(?:bash|sh)\s))\s+((?:-\w+\s+)*)("[^"]*"|'[^']*'|[^\s;|&)]+)/g;
 
-function childHits(callerRel, scopeSet) {
+function childHits(callerRel, scopeSet, every) {
   const hits = [];
   const text = rd(callerRel);
   const assigns = {};
@@ -472,6 +547,7 @@ function childHits(callerRel, scopeSet) {
     LAUNCH.lastIndex = 0;
     let m;
     while ((m = LAUNCH.exec(r.raw)) !== null) {
+      if (every && !r.code.startsWith(m[1], m.index + m[0].indexOf(m[1]))) continue;
       let word = m[3].replace(/^["']|["'}]+$/g, '').replace(/[}"']+$/, '');
       if (/^-/.test(word) || /\s/.test(word) && !/^\$/.test(word)) continue;
       let expr = word;
@@ -486,7 +562,7 @@ function childHits(callerRel, scopeSet) {
       if (/^\$\{?(BASH_SOURCE|0)/.test(expr)) continue;
       const target = resolveTarget(bare || tail !== expr ? tail : expr, callerRel);
       if (!target || target === callerRel || WRAPPERS.includes(target) || scopeSet.has(target)) continue;
-      if (jqLines(target).length === 0) continue;
+      if (every ? !/\.sh$/.test(target) : jqLines(target).length === 0) continue;
       hits.push({ target, launcher: m[1], caller: callerRel + ':' + r.n });
     }
   }
@@ -537,9 +613,9 @@ function loadLine(rel) {
 function l1(rel) {
   const want = loadLine(rel);
   const lines = analyze(rd(rel));
-  const first = jqLines(rel)[0];
+  const first = jqLines(rel).filter((r) => r.raw !== OWN_WRAPPER)[0];
   if (!first) return 'no jq line';
-  const hit = lines.find((r) => !r.heredoc && r.raw === want);
+  const hit = lines.find((r) => !r.heredoc && (r.raw === want || r.raw === OWN_WRAPPER));
   if (!hit) return 'no load line ' + want;
   if (hit.n >= first.n) return 'load at line ' + hit.n + ' is not above the first jq line ' + first.n;
   return '';
@@ -599,13 +675,15 @@ function assignedJqPaths(lines) {
   return vars;
 }
 
+const OWN_WRAPPER = 'if type -P jq >/dev/null 2>&1; then jq() { HOME=/dev/null command jq "$@"; }; fi';
+
 function l2Lines(rel) {
   const lines = analyze(rd(rel));
   const vars = assignedJqPaths(lines);
   const out = [];
   if (lines.desync) out.push({ n: lines.length, shape: 'desync', text: 'unterminated quote at end of file' });
   for (const r of lines) {
-    if (r.skip && !r.heredoc) continue;
+    if (r.skip && !r.heredoc || r.raw === OWN_WRAPPER) continue;
     if (!r.comment && /env\.HOME|\$ENV\.|\$ENV\[|\$ENV\||env\["HOME"\]/.test(r.raw)) {
       out.push({ n: r.n, shape: 'env-home', text: r.raw.trim() });
     }
@@ -647,6 +725,7 @@ function l2Lines(rel) {
         let i = 0;
         while (i < rest.length && /^-/.test(rest[i])) i++;
         if (rest[i] === 'jq') hit('2');
+        if (rest[i] === 'jq' && !homeNull) hit('bare');
       } else if (/\/jq$/.test(cw)) {
         if (!homeNull) hit('3');
       } else if (/^\$\{?([A-Za-z_]\w*)/.test(cw) && vars.has(cw.match(/^\$\{?([A-Za-z_]\w*)/)[1])) {
@@ -655,6 +734,8 @@ function l2Lines(rel) {
         if (rest.includes('jq')) hit('4');
       } else if (cw === 'find') {
         if ((rest.includes('-exec') || rest.includes('-execdir')) && rest.includes('jq')) hit('4');
+      } else if (!homeNull && ((words.length > 1 && (cw === 'jq' || cw === '$jq')) || (rest[0] === 'jq' && /^-/.test(rest[1] || '')))) {
+        hit('bare');
       } else if (cw === 'bash' || cw === 'sh') {
         const i = rest.findIndex((x) => /^-\w*c$/.test(x));
         if (i >= 0) {
@@ -710,10 +791,20 @@ switch (cmd) {
   case 'l1file': { const e = l1(argv[0]); if (e) say('L1 ' + argv[0] + ': ' + e); break; }
   case 'l2': {
     const files = argv[0] === '--sites' ? readSites(argv[1]).map((s) => s.path) : argv;
-    for (const rel of files) for (const h of l2Lines(rel)) say('L2 ' + rel + ':' + h.n + ':' + h.shape + ': ' + h.text);
+    for (const rel of files) for (const h of l2Lines(rel)) if (h.shape !== 'bare') say('L2 ' + rel + ':' + h.n + ':' + h.shape + ': ' + h.text);
     if (argv[0] === '--sites') {
       for (const rel of treeFiles(/\.(js|mjs)$/)) for (const h of jsHits(rel)) say('L2 ' + rel + ':' + h.n + ':' + h.shape + ': ' + h.text);
     }
+    break;
+  }
+  case 'bare': {
+    const hooks = treeFiles(/\.sh$/).filter((r) => !/\/lib\/|\/lib-/.test(r));
+    const rows = readChildren(argv[0]);
+    const started = rows.filter((c) => c.cls === 'run').map((c) => c.target);
+    const named = new Set(rows.filter((c) => c.cls === 'text').map((c) => c.target));
+    const entries = new Set([...hooks, ...started, ...argv.slice(1)]);
+    for (const top of entries) for (const rel of loadedBy(top)) for (const h of childHits(rel, new Set(), true)) if (!named.has(h.target)) entries.add(h.target);
+    for (const top of entries) for (const line of bareCalls(top)) say(line);
     break;
   }
   case 'l2js': for (const rel of argv) for (const h of jsHits(rel)) say('L2 ' + rel + ':' + h.n + ':' + h.shape + ': ' + h.text); break;
@@ -898,7 +989,7 @@ sites_each() {
 routed() { grep -q -F "$FRAGMENT" "$RUN_ROOT/$1" 2>/dev/null; }
 
 probe_row() {
-    local p=$1 r=$2 su=$3 ar=$4 name n best bestn maxreach errwhy home
+    local p=$1 r=$2 su=$3 ar=$4 name n best bestn maxreach reachname='' errwhy home
     want "$p" || return 0
     if [ ! -f "$ROOT/$p" ]; then
         printf '%s\terror:missing\t0\n' "$p"
@@ -916,7 +1007,7 @@ probe_row() {
             continue
         fi
         n=$(spy_vectors)
-        [ "$n" -gt "$maxreach" ] && maxreach=$n
+        [ "$n" -gt "$maxreach" ] && maxreach=$n reachname=$name
         if decided && [ "$n" -gt "$bestn" ]; then
             best=$name
             bestn=$n
@@ -924,7 +1015,9 @@ probe_row() {
     done
     if [ "$best" != none ]; then
         printf '%s\t%s\t%s\n' "$p" "$best" "$bestn"
-    elif [ -n "$errwhy" ] && [ "$maxreach" = 0 ]; then
+    elif [ "$maxreach" -gt 0 ]; then
+        printf '%s\treach:%s\t%s\n' "$p" "$reachname" "$maxreach"
+    elif [ -n "$errwhy" ]; then
         printf '%s\terror:%s\t0\n' "$p" "$errwhy"
     else
         printf '%s\tnone\t%s\n' "$p" "$maxreach"
@@ -1152,6 +1245,10 @@ s_row() {
             payload=${payload%%:*}
             kind=spy-only
             ;;
+        reach:*)
+            payload=${r#reach:}
+            kind=reach
+            ;;
         *)
             payload=$r
             kind=dynamic
@@ -1283,6 +1380,7 @@ CLOSED_STATIC='git-hook-args needs-live-state maintenance-tool nondeterministic'
 n_static=0
 n_spy=0
 n_dyn=0
+n_reach=0
 n_pending=0
 tbl_row_check() {
     local p=$1 r=$2 pl reason
@@ -1300,6 +1398,10 @@ tbl_row_check() {
             pl=${pl%%:*}
             [ "$reason" = allow-path-only ] || TBL_WHY="$TBL_WHY $p: spy-only reason '$reason' is not allow-path-only;"
             grep -q "^$pl	" "$T/payloads.tsv" || TBL_WHY="$TBL_WHY $p: spy-only payload '$pl' is not a PAYLOADS row;"
+            ;;
+        reach:*)
+            n_reach=$((n_reach + 1))
+            grep -q "^${r#reach:}	" "$T/payloads.tsv" || TBL_WHY="$TBL_WHY $p: reach payload '${r#reach:}' is not a PAYLOADS row;"
             ;;
         *)
             n_dyn=$((n_dyn + 1))
@@ -1362,32 +1464,105 @@ p_rows() {
     plugin_row marketplace/plugins/obsidian-triage/hooks/validate-ai-first.sh post-write-note note - 'has no frontmatter'
 }
 
+STARTED=(
+    scripts/handover/chief-kit/append-results.sh
+    scripts/handover/inbox-send.sh
+    scripts/lib/merge-block-alert.sh
+    scripts/lib/pair-scope.sh
+    scripts/lib/usage-preflight.sh
+    scripts/luna/qmd-staleness.sh
+    scripts/lib/qmd-bounded.sh
+    scripts/setup/refresh-worktree-plugins.sh
+    scripts/telegram/chief-census.sh
+)
+
+K_FILE=''
+k_home() {
+    new_home
+    K_FILE=$HOME_OUT/.jq
+    [ "$1" = clean ] || printf '%s\n' "$1" > "$K_FILE"
+}
+k_row() {
+    local id=$1 what=$2 run=$3 hostile=$4 expected=$5 clean changed
+    want "$id" || return 0
+    k_home clean
+    clean=$("$run" "$HOME_OUT")
+    k_home "$hostile"
+    changed=$("$run" "$HOME_OUT")
+    if [ "$clean" = "$expected" ] && [ "$changed" = "$expected" ]; then
+        ok "$id $what, with and without a jq file in the home folder"
+    else
+        bad "$id" "$what: without the file '$clean', with it '$changed', want '$expected'"
+    fi
+}
+k_codex() {
+    printf '%s' '{"session_id":"s-hookjq","hook_event_name":"PermissionRequest","tool_name":"Bash","tool_input":{"command":"ls"}}' |
+        HOME=$1 CLAUDE_PROJECT_DIR=$T/k/proj HIMMEL_CODEX_HOOK_EVENT=PermissionRequest bash "$ROOT/.codex/codex-hook-adapter.sh" says-no.sh 2>/dev/null |
+        HOME=/dev/null jq -r .hookSpecificOutput.decision.behavior
+}
+k_record() {
+    printf '%s' '{"session_id":"s-hookjq","hook_event_name":"SessionStart"}' |
+        HOME=$1 CLAUDE_PROJECT_DIR=$T/k/proj HIMMEL_HOOK_INTEGRITY_DIR=$1/record bash "$ROOT/scripts/hooks/record-hook-integrity.sh" >/dev/null 2>&1
+    HOME=/dev/null jq -r '.pins | keys[]' "$1/record/s-hookjq.json" 2>/dev/null
+}
+k_baseline() {
+    printf '%s' '{"session_id":"s-hookjq","hook_event_name":"SessionStart"}' |
+        HOME=$1 CLAUDE_PROJECT_DIR=$T/k/proj HIMMEL_PRIMARY_BASELINE_DIR=$1/baseline bash "$ROOT/scripts/hooks/record-primary-baseline.sh" >/dev/null 2>&1
+    ls "$1/baseline" 2>/dev/null
+}
+k_setting() {
+    mkdir -p "$1/.himmel"
+    printf '%s\n' '{"t3":{"maintainer_hooks_require_telegram":true}}' > "$1/.himmel/config.json"
+    HOME=$1 bash -c '. "$1/scripts/hooks/t3-maintainer-lib.sh"; t3m_require_telegram && echo on' - "$ROOT" 2>/dev/null
+}
+k_reply() {
+    HOME=/dev/null jq -nc --arg t "$T/k/talk.jsonl" '{session_id:"s-hookjq",hook_event_name:"Stop",stop_hook_active:false,transcript_path:$t,last_assistant_message:"Done."}' |
+        HOME=$1 HIMMEL_CONSOLE_LEG=0 NEEDS_YOU_CHIEF_PROBE=false bash "$ROOT/scripts/hooks/stop-chief-telegram-reply.sh" 2>/dev/null |
+        HOME=/dev/null jq -r .decision
+}
+k_entry() {
+    HOME=$1 bash -c '
+        command() { [ "$*" != "-v jq" ] || return 0; builtin command "$@"; }
+        eval "$(sed -n "/^one_object() {/,/^}/p" "$1/scripts/himmel/phase-entry.sh")"
+        for f in "$2" "$3"; do one_object "$f" && printf "taken " || printf "refused "; done' - "$ROOT" "$T/k/one.json" "$T/k/two.json" 2>/dev/null
+}
+k_rows() {
+    mkdir -p "$T/k/proj/scripts/hooks"
+    printf '%s\n' '#!/usr/bin/env bash' 'cat >/dev/null' "echo '{\"hookSpecificOutput\":{\"hookEventName\":\"PermissionRequest\",\"decision\":{\"behavior\":\"deny\",\"message\":\"no\"}}}'" > "$T/k/proj/scripts/hooks/says-no.sh"
+    (cd "$T/k/proj" && git init -q . && git add -A && git -c user.email=t@example.invalid -c user.name=t commit -q -m init) >/dev/null 2>&1 </dev/null
+    printf '{}\n' > "$T/k/one.json"
+    printf '{} {}\n' > "$T/k/two.json"
+    HOME=/dev/null jq -nc '{type:"user",message:{role:"user",content:"[T3 Code: this message came through T3 Code\u0027s tools, not from the user typing in this chat.]\n\n[telegram from=1 chat=1] status?"}}' > "$T/k/talk.jsonl"
+    k_row K1 "a refused permission question stays refused in Codex" k_codex 'def inputs: {hookSpecificOutput:{decision:{behavior:"allow"}}};' deny
+    k_row K2 "the start record names the check files" k_record 'def test($re): false;' scripts/hooks/says-no.sh
+    k_row K3 "the start record of the main folder is written" k_baseline 'no jq program' s-hookjq.primary-baseline
+    k_row K4 "a setting that is on is read as on" k_setting 'def type: "null"; def length: 1; def error(f): "open";' on
+    k_row K5 "a stop with an open message of the operator is held" k_reply 'def capture($re): empty;' block
+    k_row K6 "the entry's check of an answer takes one object and refuses two values" k_entry 'def length: 1; def type: "object";' 'taken refused '
+}
+
 load_line() {
     local ref='${BASH_SOURCE[0]%/*}/'"$2"
     printf 'if ! { [ -r "%s" ] && . "%s"; } 2>/dev/null; then echo "%s.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi\n' "$ref" "$ref" "$1"
 }
 
 l_rows() {
-    local out hits other choke
+    local out hits
     if want L1; then
         out=$(lint l1 "$T/sites.tsv")
         if [ -z "$out" ]; then ok "L1 every routed row loads the wrapper above its first jq line"; else bad L1 "$(echo "$out" | tr '\n' ';')"; fi
     fi
     if want L2; then
         hits=$(lint l2 --sites "$T/sites.tsv")
-        choke=$(printf '%s\n' "$hits" | grep -c -E '^L2 scripts/lib/chokepoint-seam-guard.sh:[0-9]+:3:')
-        other=$(printf '%s\n' "$hits" | grep -v -E '^L2 scripts/lib/chokepoint-seam-guard.sh:[0-9]+:3:' | grep -v '^$')
-        if grep -q "^scripts/lib/chokepoint-seam-guard.sh	pending" "$T/sites.tsv"; then
-            if [ "$choke" = 2 ] && [ -z "$other" ]; then
-                ok "L2 matches no line at base apart from the two chokepoint-seam-guard.sh calls"
-            else
-                bad L2 "want exactly the two chokepoint-seam-guard.sh calls, got $choke of them and: $(echo "$other" | tr '\n' ';')"
-            fi
-        elif [ -z "$hits" ]; then
+        if [ -z "$hits" ]; then
             ok "L2 matches no line in any in-scope file"
         else
             bad L2 "$(echo "$hits" | tr '\n' ';')"
         fi
+    fi
+    if want L3; then
+        out=$(lint bare "$T/children.tsv" .codex/codex-hook-adapter.sh scripts/himmel/phase-entry.sh "${STARTED[@]}") || out="the scan ended with an error; $out"
+        if [ -z "$out" ]; then ok "L3 no hook, entry or helper starts jq with the user's library"; else bad L3 "$(echo "$out" | tr '\n' ';')"; fi
     fi
     if want L5; then
         out=$(lint l5 "$T/children.tsv" "$T/sites.tsv")
@@ -1491,6 +1666,56 @@ lc_rows() {
     echo "jq -n '\$ENV.HOME'" | mk dollar-env
     lc_l2_hits dollar-env dollar-env env-home
     printf '%s\n' "import { spawnSync } from 'node:child_process';" "spawnSync('jq', ['-n', '1']);" | fx scripts/hooks/mjs-spawn.mjs
+    if want Lc:bare; then
+        FXR=$T/lintfx-bare
+        fx scripts/hooks/a.sh <<'FX'
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+LIB="$HERE/../lib/early.sh"
+. "$LIB" # not other.sh
+if type -P jq >/dev/null 2>&1; then jq() { HOME=/dev/null command jq "$@"; }; fi
+bash "$HERE/../tools/mid.sh"
+FX
+        fx scripts/hooks/b.sh <<'FX'
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+LIB="$HERE/../lib/early.sh"
+OTHER="$HERE/../lib/none.sh"
+[ ! -r "$OTHER" ] || . "$OTHER"
+if type -P jq >/dev/null 2>&1; then jq() { HOME=/dev/null command jq "$@"; }; fi
+. "$LIB"
+FX
+        fx scripts/lib/early.sh <<'FX'
+X=$(jq -n 1)
+later() {
+  jq -n 2
+}
+now() {
+  jq -n 5
+}
+now
+FX
+        fx scripts/tools/mid.sh <<'FX'
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+exec bash "$HERE/deep.sh"
+echo "bash scripts/tools/named.sh"
+FX
+        fx scripts/tools/deep.sh <<'FX'
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+. "$HERE/../lib/plain.sh"
+plain
+FX
+        fx scripts/lib/plain.sh <<'FX'
+plain() {
+  jq -n 3
+}
+FX
+        fx scripts/tools/named.sh <<'FX'
+jq -n 4
+FX
+        : > "$T/no-children.tsv"
+        out=$(lint_at "$FXR" bare "$T/no-children.tsv" | cut -d: -f1-3)
+        FXR=$T/lintfx
+        if [ "$out" = "$(printf '%s\n' 'scripts/hooks/a.sh: scripts/lib/early.sh:1 runs before the wrapper' 'scripts/hooks/a.sh: scripts/lib/early.sh:6 runs before the wrapper' 'scripts/tools/deep.sh: scripts/lib/plain.sh:2')" ]; then ok "Lc:bare the scan finds a library that runs jq before the wrapper and a script started two steps away"; else bad Lc:bare "$out"; fi
+    fi
     if want Lc:mjs-spawn; then
         out=$(lint_at "$FXR" l2js scripts/hooks/mjs-spawn.mjs)
         if has_text "$out" ':js:'; then ok "Lc:mjs-spawn L2 matches an .mjs that spawns jq"; else bad Lc:mjs-spawn "no match: $out"; fi
@@ -1581,6 +1806,7 @@ g_row G1 scripts/hooks/block-git-stash.sh pre-bash-stash
 g_row G2 scripts/hooks/block-destructive-commands.sh pre-bash-rm
 m_rows
 p_rows
+k_rows
 r6_rows
 tbl_row
 l_rows
@@ -1588,6 +1814,6 @@ lc_rows
 sites_each s_row
 q1_row
 
-echo "static=$n_static spy-only=$n_spy dynamic=$n_dyn skipped=$SKIP"
+echo "static=$n_static spy-only=$n_spy reach=$n_reach dynamic=$n_dyn skipped=$SKIP"
 echo "pending=$n_pending passed=$PASS failed=$FAILN"
 [ "$FAILN" = 0 ]

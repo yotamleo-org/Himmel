@@ -28,7 +28,7 @@ _csg_settings_get() {
     local out
     [ -r "$1" ] || return 1
     # shellcheck disable=SC2016 # a jq program, not shell
-    out=$("$(_csg_bin jq)" -j --arg n "$2" 'if (.env|type)=="object" and (.env|has($n)) then "1" + (.env[$n]|tostring) else "0" end' "$1" 2>/dev/null; printf x)
+    out=$(HOME=/dev/null "$(_csg_bin jq)" -j --arg n "$2" 'if (.env|type)=="object" and (.env|has($n)) then "1" + (.env[$n]|tostring) else "0" end' "$1"; printf x)
     case "$out" in
         1*) out="${out#1}"; printf '%s' "${out%x}"; return 0 ;;
     esac
@@ -139,7 +139,7 @@ EOF
 
 _csg_registry_seams() {
     # shellcheck disable=SC2016 # a jq program, not shell
-    "$(_csg_bin jq)" -er --arg k "$2" '.[$k] | select(. != null) | ((.seam_env_vars // []) - (.internal_seams // [])) | join(" ")' "$1" 2>/dev/null
+    HOME=/dev/null "$(_csg_bin jq)" -er --arg k "$2" '.[$k] | select(. != null) | ((.seam_env_vars // []) - (.internal_seams // [])) | join(" ")' "$1" 2>/dev/null
 }
 
 # Only the two settings files of each scope may add to the baseline. Managed settings, a --settings

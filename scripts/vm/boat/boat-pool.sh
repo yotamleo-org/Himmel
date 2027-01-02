@@ -5,6 +5,7 @@
 # shellcheck disable=SC2015,SC2016
 set -uo pipefail
 export LC_ALL=C
+if type -P jq >/dev/null 2>&1; then jq() { HOME=/dev/null command jq "$@"; }; fi
 
 HERE="$(CDPATH='' cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$HERE/../../.." && pwd)"
@@ -21,11 +22,13 @@ SELF="$HERE/boat-pool.sh"
 . "$REPO_ROOT/scripts/lib/review-default-base.sh" || exit 2
 
 USAGE="usage: boat-pool.sh acquire [--count N] | run --worktree <wt> | --payload <dir> [--wait-secs S] -- <cmd...> | fanout --worktree <wt> --suites-file <file>
-    | scan --payload <dir> [--commits <sha>..<sha>] [-- <words...>] | status [--json] | reap [--watch [--interval S]] | drain
+    | lint-machine --worktree <wt> | scan --payload <dir> [--commits <sha>..<sha>] [-- <words...>] | status [--json] | reap [--watch [--interval S]] | drain
   options: --billed --pool <name> --max-sandboxes N --idle-ttl-secs S --max-starts-per-day N|place --timeout S
     --type small|default --environment <name> | --from <snapshot> --no-watch --boat-only (run stays off InstaBox) --no-boat (run stays off Boat)
   exit: run returns the remote command's exit code (124 on its timeout), or 125 when the pool could not run it;
     a payload run gets the plain files of <dir> as its working folder, and its sandbox is deleted unless the command exits 0;
+    lint-machine prints the one InstaBox machine that all ShellChecks share and the commit that may go there, started when there is none and gone after twelve quiet minutes;
+      125 when the change in <wt> may not go there or InstaBox gives none;
     scan asks a run's secret scan about <dir>, the words and the commits, sends nothing, and exits 125 on a finding or when it could not look;
     fanout exits 4 when it could lease no sandbox and 125 when a leased one could not run a suite; otherwise 0 ok, 1 a fanout suite failed,
     2 usage, refusal or malformed state, 4 no start admitted or the start failed, 6 cleanup incomplete"
@@ -1573,9 +1576,7 @@ instabox_eligible() {
     [ -z "$SEND_TREE" ] || instabox_pack || { log "instabox refused: cannot pack the change"; return 1; }
 }
 
-offer_instabox() {
-    local config org snapshot ticket rc
-    log "starting instabox"
+instabox_entry() {
     # shellcheck source=lib/provider-instabox.sh
     . "$HERE/lib/provider-instabox.sh" || die 125 "cannot load the second service"
     config=$(bash "$PLACES_READER" entry instabox) && config=$(jq -ce '
@@ -1586,7 +1587,12 @@ offer_instabox() {
             and (.repository | type == "string" and test("^https://github.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")))' <<<"$config" 2>/dev/null) ||
         { log "instabox refused: the vm.places entry needs org, repository, policyDir, atOnce and startsPerDay"; return 1; }
     org=$(jq -r .org <<<"$config") snapshot=$(jq -r '.snapshot // empty' <<<"$config") url=$(jq -r .repository <<<"$config")
-    instabox_eligible "$@" || return 1
+}
+
+offer_instabox() {
+    local config org snapshot ticket rc
+    log "starting instabox"
+    instabox_entry && instabox_eligible "$@" || return 1
     if [ -z "$snapshot" ]; then
         snapshot=$TEST_IMAGE
         instabox_has_image "$org" "$snapshot" ||
@@ -1609,6 +1615,34 @@ offer_instabox() {
     [ "$rc" = 0 ] || { USED=""; return 1; }
     instabox_runs "$machine" || die 125 "instabox start unclear for $machine; no retry"
     log "started instabox-$machine (slot $INSTA_ID)"
+}
+
+lint_machine() {
+    local kept="$POOL_ROOT/lint-machine" id rc
+    if id=$(cat "$kept" 2>/dev/null) && INSTA_CLI_SECS=30 instabox_cli delete-after "$id" 12m --yes </dev/null >/dev/null; then
+        printf '%s %s\n' "$id" "$HEAD_ID"
+        return
+    fi
+    instabox_start "$1" "$2" "" "$3" --template ci --vcpus 8 --mem-mib 16384 --delete-after 12m
+    rc=$?
+    [ "$rc" = 0 ] || return "$rc"
+    read -r INSTA_ID <"$SCRATCH/id" && instabox_runs "$1" && printf '%s\n' "$INSTA_ID" >"$kept" && printf '%s %s\n' "$INSTA_ID" "$HEAD_ID" || return 3
+}
+
+cmd_lint_machine() {
+    local config org snapshot ticket rc head="" url="" SEND_TREE=""
+    [ "$BILLED" = 1 ] || die 2 "a pool run needs --billed or HIMMEL_BILLED_OK=1"
+    worktree_root
+    read_places
+    [[ "$PLACES" == *instabox* ]] || die 125 "vm.places does not name InstaBox"
+    setup
+    check_worktree
+    instabox_entry && instabox_eligible || exit 125
+    INSTA_PENDING="shellcheck-$(od -An -tx1 -N10 /dev/urandom | tr -d ' \n')"
+    with_lock "$POOL_ROOT/lint-machine.lock" lint_machine "$INSTA_PENDING" "$org" "$config"
+    rc=$?
+    [ "$rc" -gt 2 ] || INSTA_PENDING=""
+    [ "$rc" = 0 ] || die 125 "no InstaBox machine for ShellCheck"
 }
 
 cmd_scan() {
@@ -1953,6 +1987,7 @@ case "$verb" in
     acquire) cmd_acquire ;;
     run) cmd_run "$@" ;;
     scan) cmd_scan "$@" ;;
+    lint-machine) cmd_lint_machine ;;
     fanout) cmd_fanout ;;
     status) cmd_status ;;
     reap) cmd_reap ;;
