@@ -179,7 +179,7 @@ def _openrouter_key():
          "--", "bash", "-c", 'printf %s "$OPENROUTER_TEST_API_KEY"'],
         stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, check=False)
     if r.returncode != 0 or not r.stdout:
-        raise VMError(f"a Claude session on a test machine runs on OpenRouter: store {name} on this computer, then start it again")
+        raise VMError(f"a Claude session on a test machine runs on OpenRouter: store the key on this computer with scripts/lib/himmel-secrets put {name}, then start it again")
     return r.stdout
 
 
@@ -1151,6 +1151,7 @@ class VM:
         src = Path(handover).resolve()
         if not src.is_file():
             raise VMError(f"trigger: handover file not found: {handover}")
+        _openrouter_key()
         data = src.read_bytes()
         tag = hashlib.sha1(str(src).encode()).hexdigest()[:8]
         digest = hashlib.sha1(data).hexdigest()[:8]

@@ -252,7 +252,7 @@ acct_run() { LAUNCH_GUEST_ACCOUNT=acct-x runo "$LEDGER" "$@"; }
 fresh; rm -f "$LEDGER"
 rc=0; out="$(NO_KEY=1 acct_run ubuntu_new "$P" 2>"$tmp/k1.err")" || rc=$?
 check "K1 no key on this computer: exit 2" "$rc" "2"
-contains "K1 no key: the message names it" "$(cat "$tmp/k1.err")" "OPENROUTER_TEST_API_KEY"
+contains "K1 no key: the message names it" "$(cat "$tmp/k1.err")" "himmel-secrets put OPENROUTER_TEST_API_KEY"
 check "K1 no key: no ssh and no row" "$([ -e "$SSH_LOG" ] && echo ran || echo none)$(rows)" "none0"
 
 mkdir -p "$tmp/guest/himmel" "$tmp/guest/.claude" "$tmp/guest-bin"

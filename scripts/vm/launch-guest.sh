@@ -85,8 +85,8 @@ case "$VERDICT" in
     SKIPPED-*) echo "launch-guest: bank preflight said $VERDICT - not launching a guest session" >&2; exit 2 ;;
 esac
 SECRETS=("${LAUNCH_GUEST_SECRETS:-$HERE/../lib/himmel-secrets}" exec --require --keys OPENROUTER_TEST_API_KEY --root "$HERE/../.." --)
-if ! "${SECRETS[@]}" true; then
-    echo "launch-guest: a session on a test machine runs on OpenRouter: store OPENROUTER_TEST_API_KEY on this computer, then run launch-guest.sh $VM $PROMPT again" >&2
+if ! "${SECRETS[@]}" true < /dev/null; then
+    echo "launch-guest: a session on a test machine runs on OpenRouter: store the key on this computer with scripts/lib/himmel-secrets put OPENROUTER_TEST_API_KEY, then run launch-guest.sh $VM $PROMPT again" >&2
     exit 2
 fi
 LRC=0; TO="$(command -v timeout || command -v gtimeout)"

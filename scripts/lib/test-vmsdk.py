@@ -2407,6 +2407,14 @@ class TestTriggerClaude(unittest.TestCase):
         self.addCleanup(lambda: __import__("shutil").rmtree(self.tmp, ignore_errors=True))
         self.local = Path(self.tmp) / "next-session-1.md"
         self.local.write_text("# handover\n")
+        _stub_openrouter(self)
+
+    def test_a_computer_without_the_key_copies_nothing_to_the_guest(self):
+        vm = self._vm()
+        with mock.patch.object(vmsdk, "_openrouter_key", side_effect=vmsdk.VMError("no key")), \
+                mock.patch.object(vm, "push_file") as push, self.assertRaises(vmsdk.VMError):
+            vm.trigger_claude(str(self.local))
+        push.assert_not_called()
 
     def _vm(self):
         with mock.patch.dict(os.environ,
