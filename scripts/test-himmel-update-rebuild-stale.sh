@@ -138,6 +138,14 @@ assert_eq "second run: rc 0" "0" "$rs_rc"
 assert_eq "second run: no build, restart or sync call" "" "$rs_log"
 assert_contains "second run: rows say current" "config_ui  *current" "$rs_out"
 
+echo "Test 2b: a Jira CLI that was never built is no stale component"
+make_rs_repo
+rm "$CHECKOUT_DIR/scripts/jira/dist/index.js" "$RS_HOME/.himmel/state/jira_cli-built-tree"
+run_rs
+assert_eq "never built: rc 0" "0" "$rs_rc"
+if none_called 'npm\|'; then assert_pass "never built: no npm call"; else assert_fail "never built: built anyway: $rs_log"; fi
+assert_contains "never built: the row says so" "jira_cli  *skipped  *never built here" "$rs_out"
+
 echo "Test 3: uncommitted edits under scripts/config-ui — config_ui is deferred, the others still rebuild"
 make_rs_repo
 printf 'unsaved server work\n' > "$CHECKOUT_DIR/scripts/config-ui/server.ts"

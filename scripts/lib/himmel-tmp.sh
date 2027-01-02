@@ -102,7 +102,7 @@ himmel_tmp_mkdir() {
     fi
     real="$(cd "$root" 2>/dev/null && pwd -P)" || return 1
     himmel_tmp_ram "$real" && return 1
-    dir="$(mktemp -d "$root/$1.XXXXXX" 2>/dev/null)" || return 1 # prim-ok: the dir must sit under the disk temp root, which tmpdir (TMPDIR) does not choose
+    dir="$(mktemp -d "$root/$1.XXXXXX" 2>/dev/null)" || return 1
     if [ "${2:-}" = tree ] && command -v own_tree_swap >/dev/null 2>&1; then
         own_tree_swap "$dir" || return 1
     fi

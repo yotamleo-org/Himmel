@@ -54,7 +54,7 @@ re_cmd='^/[A-Za-z0-9._/-]{1,250}$'
 exec_ok() {
     local p=$1 real d top=${ROOT:-/}
     [ -f "$p" ] && [ -x "$p" ] || return 1
-    real=$(readlink -f -- "$p") || return 1 # prim-ok: self-contained root-owned op, sources no libs # gnu-ok: Linux only
+    real=$(readlink -f -- "$p") || return 1 # gnu-ok: Linux only
     [ "$real" = "$p" ] || return 1
     d=$p
     while :; do
@@ -101,7 +101,6 @@ if [ "$action" = set ]; then
     if [ $check -eq 1 ]; then say would-change "will write $file: $schedule $cuser $command"; exit 0; fi
     mkdir -p "$ROOT/etc/cron.d" || die "cannot create /etc/cron.d"
     tmp="$ROOT/etc/cron.d/.himmel-$tag.$$"
-    # prim-ok: installed standalone as root, so prim.sh is not there; same-directory temp then rename, and cron skips dot-files
     if ! { printf '%s' "$desired" > "$tmp" && chmod 0644 "$tmp" && mv -f "$tmp" "$file"; }; then rm -f "$tmp"; die "cannot write $file"; fi
     say changed "wrote $file: $schedule $cuser $command"
 else

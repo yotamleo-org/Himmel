@@ -21,7 +21,7 @@
 #
 # Wiring (himmel-ops plugin hooks.json SessionStart, exec-if-exists) — editing
 # .claude/settings.json directly is a HARD-vetoed self-mod, so this ships via the
-# plugin like block-docker-privesc / block-merged-pr-commit.
+# plugin like block-docker-privesc.
 #
 # Test seams (used only by test-inject-where-are-we.sh):
 #   WHERE_ARE_WE_STATE_DIR            override the state dir (default $root/.where-are-we)

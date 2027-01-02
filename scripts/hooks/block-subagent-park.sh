@@ -22,10 +22,7 @@
 # `agent_id` ONLY when the hook fires inside a subagent (Agent-tool
 # dispatched) call (code.claude.com/docs/en/hooks, "Common Input Fields":
 # "Present only when the hook fires inside a subagent call."). Present =>
-# subagent session; absent => main-thread/parent. This hook uses the SAME
-# extraction idiom as orchestrator-inline-guard.sh's worker exemption, at the
-# INVERSE polarity:
-# there, `agent_id` present EXEMPTS a worker from a parent-only gate; here,
+# subagent session; absent => main-thread/parent. Here,
 # `agent_id` present is the PRECONDITION for firing at all.
 #
 # WHAT IS DENIED (subagent sessions only — agent_id present):
