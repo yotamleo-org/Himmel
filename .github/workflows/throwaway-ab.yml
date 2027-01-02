@@ -12,23 +12,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {side: after, suite: 'scripts/test-check-ci.sh', name: 'test-check-ci'}
-          - {side: after, suite: 'scripts/test-check-ci-b.sh', name: 'test-check-ci-b'}
-          - {side: after, suite: 'scripts/test-check-ci-c.sh', name: 'test-check-ci-c'}
-          - {side: before, suite: 'scripts/test-check-ci.sh', name: 'test-check-ci'}
-          - {side: after, suite: 'scripts/handover/test-suite-coverage.sh', name: 'test-suite-coverage'}
-          - {side: after, suite: 'scripts/evidence/drivers/himmel/14112.sh', name: '14112'}
-          - {side: after, suite: 'scripts/evidence/drivers/himmel/12948.sh', name: '12948'}
-          - {side: after, suite: 'scripts/probe-check-ci-forks.sh', name: 'probe-check-ci-forks'}
-          - {side: after, suite: 'scripts/ci/test-ledger-drift.sh', name: 'test-ledger-drift'}
-          - {side: after, suite: 'scripts/ci/test-pick-parts.sh', name: 'test-pick-parts'}
-          - {side: after, suite: 'scripts/ci/test-pick-tests.sh', name: 'test-pick-tests'}
-          - {side: after, suite: 'scripts/ci/test-run-shell-tests-ledger-fresh.sh', name: 'test-run-shell-tests-ledger-fresh'}
-          - {side: after, suite: 'scripts/ci/test-suite-no-row.sh', name: 'test-suite-no-row'}
-          - {side: after, suite: 'scripts/ci/test-suite-tiers.sh', name: 'test-suite-tiers'}
-          - {side: after, suite: 'scripts/ci/test-daily-suites.sh', name: 'test-daily-suites'}
           - {side: after, suite: 'scripts/ci/test-run-shell-tests.sh', name: 'test-run-shell-tests'}
-          - {side: red, suite: 'scripts/handover/test-suite-coverage.sh', name: 'test-suite-coverage'}
+          - {side: after, suite: 'scripts/ci/test-pick-tests.sh', name: 'test-pick-tests'}
+          - {side: after, suite: 'scripts/cr/test-pr-check-offbox.sh', name: 'test-pr-check-offbox'}
+          - {side: after, suite: 'scripts/ci/test-suite-no-row.sh', name: 'test-suite-no-row'}
     runs-on: ubuntu-24.04
     container:
       image: ${{ format('ghcr.io/{0}/himmel-ci@sha256:9afdaacda9c8c72b0f422a10a19fe1be4954ec0fcb8d007c01783fc56f082d43', github.repository_owner) }}
@@ -43,7 +30,7 @@ jobs:
       SUITE: ${{ matrix.suite }}
       SIDE: ${{ matrix.side }}
       NAME: ${{ matrix.name }}
-      BEFORE: 0afb10d8812b1fc0166e0cf4537db2a34defe85f
+      BEFORE: 84eaf5080554317be68934c67d67df9729b572ef
     defaults:
       run:
         shell: bash {0}
