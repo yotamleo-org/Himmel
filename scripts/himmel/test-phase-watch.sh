@@ -83,6 +83,10 @@ look $((t + 7500)) $((t + 7490)) $((t + 7490))
 ok "hours without work, then the first check: silent" "$(sent)" 0
 
 fresh
+for m in 5 10 15 20; do look $((t + m * 60)) $((t + 120)) "$t"; done
+ok "the last check of the day got no answer, then nobody works: silent" "$(sent)" 0
+
+fresh
 echo abc > "$DUE"
 look "$t" "$t" "$t"
 : > "$DUE"
