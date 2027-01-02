@@ -235,8 +235,8 @@ phase_step() {
     json=$(ts_jira get "$KEY" --json 2>/dev/null) || json=""  # swallow-ok: an unread ticket is one phase-miss stage=get row below
     p0="" cat=""
     if [ -n "$json" ]; then
-        p0=$(jq -r '[.fields.labels[]? | select(type == "string" and startswith("phase:")) | .[6:]] | join(" ")' <<<"$json" 2>/dev/null) || json=""  # swallow-ok: an unparsable ticket is the same stage=get miss
-        cat=$(jq -r '.fields.status.statusCategory.key // ""' <<<"$json" 2>/dev/null) || json=""  # swallow-ok: an unparsable ticket is the same stage=get miss
+        p0=$(jq -r '[.fields.labels[]? | select(type == "string" and startswith("phase:")) | .[6:]] | join(" ")' <<<"$json" 2>/dev/null) || json=""
+        cat=$(jq -r '.fields.status.statusCategory.key // ""' <<<"$json" 2>/dev/null) || json=""
     fi
     if [ -z "$json" ]; then
         phase_row result=phase-miss stage=get

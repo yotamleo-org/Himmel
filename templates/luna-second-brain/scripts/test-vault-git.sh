@@ -61,7 +61,7 @@ make_vault() {
     "$v"/40-Archive "$v"/50-Journal "$v"/60-Maps "$v"/_Templates
 }
 
-run_setup() { (cd "$1" && HANDOVER_DIR="$1/handovers" bash "$1/scripts/setup.sh" >/dev/null 2>&1); }
+run_setup() { (cd "$1" && HANDOVER_DIR="$1/handovers" bash "$1/scripts/setup.sh" >"$1.setup.out" 2>&1) || { local rc=$?; tail -n 20 "$1.setup.out" >&2; return "$rc"; }; }
 git_in() { git -C "$1" "${@:2}"; }
 
 VA="$TMP/gate"

@@ -198,8 +198,8 @@ the stdio test calls no network tool.
 `bash scripts/lint/check-mcp-sdk-v1.sh` refuses a tracked `package.json`
 dependency on, a lockfile entry for (npm, bun, yarn, pnpm; direct or
 transitive), or an import/require of `@modelcontextprotocol/sdk`. It runs as
-the `no-mcp-sdk-v1` pre-commit hook, as doctor row **C58-mcp-sdk-v1** (WARN),
-and `scripts/lint/test-check-mcp-sdk-v1.sh` runs it on the real tree in the
+the `no-mcp-sdk-v1` pre-commit hook, and
+`scripts/lint/test-check-mcp-sdk-v1.sh` runs it on the real tree in the
 shell suite. Every first-party server is on v2, so the gate is global.
 
 Vendored third-party bundles (`*/.obsidian/plugins/*`) are not scanned as

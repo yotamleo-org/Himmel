@@ -17,8 +17,7 @@
       "override_env": "HIMMEL_FIRECRAWL_PARKED",
       "writer": "marketplace/plugins/obsidian-triage/tools/harvest-clip-body-batch.py",
       "readers": [
-        "marketplace/plugins/obsidian-triage/tools/lib/follow-web.mjs",
-        "scripts/himmel-doctor.sh"
+        "marketplace/plugins/obsidian-triage/tools/lib/follow-web.mjs"
       ],
       "format": "jsonl",
       "rotation": "none",

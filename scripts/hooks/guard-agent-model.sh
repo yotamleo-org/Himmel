@@ -146,7 +146,7 @@ fi
 
 lead="$what with no reason"
 [ "$status" != "weak" ] || lead="$what with a reason that was not counted ($source)"
-legacy=$(printf '%s' "$input" | jq -r '[.tool_input.prompt | strings | split("\n")[] | select(test("^[ \\t]*(DELTA-JUDGE|ESCALATION):"))] | length' 2>/dev/null)  # swallow-ok: an unreadable count only drops the retired-marker note
+legacy=$(printf '%s' "$input" | jq -r '[.tool_input.prompt | strings | split("\n")[] | select(test("^[ \\t]*(DELTA-JUDGE|ESCALATION):"))] | length' 2>/dev/null)
 [ "${legacy:-0}" = "0" ] || remedy="$remedy The DELTA-JUDGE and ESCALATION lines are retired and are not counted; use the ROUTE line or a REASON line."
 deny_msg="agent-model-deny: ${lead}. ${remedy} To dispatch anyway add a line of its own 'REASON: <why>' to the prompt with a real reason, not empty and not a placeholder such as 'test' or 'n/a'. Never leave the model out: guard-subagent-model.sh denies a dispatch with no model."
 

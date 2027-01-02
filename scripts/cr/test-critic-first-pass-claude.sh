@@ -483,6 +483,11 @@ for sp in api subscription; do
     check "14e a broken overlay, base provider $sp: exits 5 SKIPPED" 5 "$RC"
     check "14e a broken overlay, base provider $sp: no Claude critic ran" no "$([ -e "$REC/argv" ] && echo yes || echo no)"
 done
+fresh_rec 14g; bank 10
+RC=0; printf '%s\n' "$DIFF" | CRITICS_BASE_JSON="$W/missing14.json" CRITICS_LOCAL_JSON="$W/none14.json" \
+    bash "$CFP" --model claude-opus-5-5 --slug claude --provider claude-api >"$W/out" 2>"$W/err" || RC=$?
+check "14g a list of reviewers that cannot be read: the run reviews with medium" "0 medium" "$RC $(effort_of)"
+has "14g and says so" "the list of reviewers could not be read" "$W/err"
 printf '%s\n' '{"claude_floor":{"slug":"claude","model":"claude-opus-5-5","provider":"claude-subscription","effort":"high","when":"codex-exhausted"}}' > "$W/local-floor14.json"
 fresh_rec 14f; bank 10
 RC=0; printf '%s\n' "$DIFF" | CRITICS_BASE_JSON="$REPO/scripts/handover/critics.json" CRITICS_LOCAL_JSON="$W/local-floor14.json" \

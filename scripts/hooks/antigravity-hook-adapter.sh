@@ -59,12 +59,12 @@ gnu_canon() {
 canon_path() {
     local p="$1" out=""
     [ -n "$p" ] || return 1
-    if out=$(gnu_canon -- "$p") && [ -n "$out" ]; then # swallow-ok: falls back to python3 below
+    if out=$(gnu_canon -- "$p") && [ -n "$out" ]; then
         printf '%s' "${out%/}"
         return 0
     fi
     if command -v python3 >/dev/null 2>&1; then
-        out=$(python3 -I -c 'import sys,pathlib;print(pathlib.Path(sys.argv[1]).resolve(strict=False).as_posix())' "$p" 2>/dev/null) && [ -n "$out" ] && { # swallow-ok: canon_path returns 1 on failure and callers fail closed
+        out=$(python3 -I -c 'import sys,pathlib;print(pathlib.Path(sys.argv[1]).resolve(strict=False).as_posix())' "$p" 2>/dev/null) && [ -n "$out" ] && {
             printf '%s' "${out%/}"
             return 0
         }
@@ -95,7 +95,7 @@ resolve_primary_root() {
         return 0
     fi
     if command -v git >/dev/null 2>&1; then
-        common="$(git -C "$base" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || common="" # swallow-ok: non-git fallback resolves relative to script dir below
+        common="$(git -C "$base" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || common=""
         if [ -n "$common" ] && [ -d "$common" ]; then
             root="$(dirname "$common")"
             if [ -f "$root/scripts/hooks/antigravity-hook-adapter.sh" ]; then
@@ -336,7 +336,7 @@ resolve_deferred_taint() {
         step="${f##*.pending.agy-}"
         case "$step" in '' | *[!0-9]*) continue ;; esac
         nok=false
-        case "$(cat -- "$f" 2>/dev/null)" in update_steps | exit_plan_mode | ask_question | send_message) nok=true ;; esac # swallow-ok: an unreadable mark reads as no tool, which keeps the null-content hold
+        case "$(cat -- "$f" 2>/dev/null)" in update_steps | exit_plan_mode | ask_question | send_message) nok=true ;; esac
         # shellcheck disable=SC2016
         payload="$(step_lines "$tr" "$step" "$art" "$nok" | jq -nRc --argjson s "$step" --arg sid "$sid" --arg k "$STEP_NONCE" --argjson nok "$nok" "$STEP_JQ"'
             collect($s; $nok; $k) | select(.found)
@@ -1328,7 +1328,7 @@ case "$RAW_TOOL" in
                 /*) ;;
                 *) emit_deny "antigravity-hook-adapter: invoke_subagent Workspace branch needs an absolute session folder to stay inside the guarded tree" ;;
             esac
-            SUB_TOP="$(git -C "$AGENT_CWD" rev-parse --show-toplevel 2>/dev/null)" || SUB_TOP="" # swallow-ok: a non-git session folder is refused just below
+            SUB_TOP="$(git -C "$AGENT_CWD" rev-parse --show-toplevel 2>/dev/null)" || SUB_TOP=""
             [ -n "$SUB_TOP" ] || emit_deny "antigravity-hook-adapter: invoke_subagent Workspace branch is refused: the session folder is not a git checkout, so its copy is outside the guarded tree"
             SUB_TOP="$(canon_path "$SUB_TOP")" || emit_deny "antigravity-hook-adapter: cannot canonicalize the session checkout — fail closed"
             # shellcheck disable=SC2016

@@ -19,7 +19,6 @@ cat > "$w/jira.js" <<'EOF' || broke "jira stub"
 const a = process.argv.slice(2);
 const after = (n) => a.slice(a.indexOf(n) + 2);
 if (a[1] === 'core-check') for (const k of a.slice(a.indexOf('--key') + 1)) console.log('NOT-CORE ' + k);
-else if (a[1] === 'spec-check') for (const k of after('--mirror')) console.log('NO-SPEC ' + k);
 else if (a[1] === 'bucket-check') for (const k of after('--mirror')) console.log('IN ' + k + ' current=v1.1.3 via=mirror');
 else if (a[0] === 'live-test') process.stdout.write(require('fs').readFileSync(process.env.LT_FILE, 'utf8'));
 EOF

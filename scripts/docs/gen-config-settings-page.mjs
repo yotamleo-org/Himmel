@@ -82,6 +82,13 @@ function otherLines() {
     [...ctl.PLAIN_KEYS.values()].map((k) => [code(k.name), cell(k.explanation), inProject(k.name)]));
 }
 
+function clips() {
+  const { pages } = sections.find((s) => s.kind === 'clips');
+  return table(['Setting', 'What it does', 'Values', 'Stored as'], pages.map((p) => [code(p.path), cell(p.explanation),
+    p.options ? codes(p.options.map((o) => o.value)) : 'text, up to 3000 characters from the page',
+    p.options ? '`.clip-settings.json` in your vault' : `\`.clip-templates/${p.path.split('.').at(-1)}.md\` in your vault`]));
+}
+
 const JSON_FLAG = 'with `--json`';
 const TYPES = {
   string: () => 'text',
@@ -187,6 +194,7 @@ const BLOCKS = {
   usage,
   behaviour,
   lines: otherLines,
+  clips,
   open: () => configJson(false),
   protected: () => configJson(true),
   policy: policyValues,

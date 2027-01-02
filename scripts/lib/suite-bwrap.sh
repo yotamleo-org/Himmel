@@ -289,7 +289,7 @@ _sandbox_setup() {
     --tmpfs "$(_sb_sysdir tmp)" --tmpfs /run --ro-bind-data 3 "$(_sb_marker_path)")
   _sbx_base=() _sbx_mask=()
   IFS=: read -ra _path <<< "$PATH"
-  _common=$(git -C "$_root" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || _common=""  # swallow-ok: a root that is not a repo has no common dir
+  _common=$(git -C "$_root" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || _common=""
   case "$_common" in /?*) ;; *) _common="" ;; esac
   _primary=""
   case "$_common/" in "$_root"/*|/) ;; *) _primary="${_common%/.git}" ;; esac
