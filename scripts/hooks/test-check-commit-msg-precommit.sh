@@ -68,7 +68,8 @@ for required in "$HOOK" "$LOADER" "$CONFIG" "$ENV_EXAMPLE"; do
     [ -f "$required" ] || { echo "FAIL: missing fixture input $required" >&2; exit 1; }
 done
 
-TMP_ROOT=$(mktemp -d "${TMPDIR:-/tmp}/cr-commit-msg.XXXXXX") || { echo "FAIL: mktemp -d failed" >&2; exit 1; }
+tmp_raw=$(mktemp -d "${TMPDIR:-/tmp}/cr-commit-msg.XXXXXX") || { echo "FAIL: mktemp -d failed" >&2; exit 1; }
+TMP_ROOT="$tmp_raw"
 
 : > "$TMP_ROOT/gitconfig-empty"
 export GIT_CONFIG_GLOBAL="$TMP_ROOT/gitconfig-empty"

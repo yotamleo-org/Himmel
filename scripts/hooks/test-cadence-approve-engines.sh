@@ -40,7 +40,7 @@ ROOT="$(cd "$(dirname "$HOOK")/../.." && pwd)"
 ABS="${ROOT}/${ENG}"
 # shellcheck disable=SC1003 # '\\' is tr's two-char escape for one backslash
 ABS_BS=$(printf '%s' "$ABS" | tr '/' '\\')
-ABS_WRONG_ROOT="/tmp/evil/${ENG}"
+ABS_WRONG_ROOT="/opt/evil/${ENG}"
 
 VAULT_FIXTURE=$(mktemp -d "${TMPDIR:-/tmp}/cadence-vault.XXXXXX")
 VAULT_FIXTURE=$(canon_path "$VAULT_FIXTURE") || { echo "setup: canon_path failed for the vault fixture" >&2; exit 1; }
@@ -138,9 +138,9 @@ assert "&& logical-AND still splits (unaffected)" PASS "$(decide "$(j_bash "pyth
 
 assert "vault-root arg + --json -> allowed" ALLOW "$(decide_with_hook "$HOOK" "$(j_bash_cwd "python \"${ABS}\" \"${VAULT_FIXTURE}\" --json" "$VAULT_FIXTURE")")"
 
-assert "--config flag -> refused (arbitrary-write primitive)" PASS "$(decide_with_hook "$HOOK" "$(j_bash_cwd "python \"${ABS}\" \"${VAULT_FIXTURE}\" --config /tmp/evil.json" "$VAULT_FIXTURE")")"
+assert "--config flag -> refused (arbitrary-write primitive)" PASS "$(decide_with_hook "$HOOK" "$(j_bash_cwd "python \"${ABS}\" \"${VAULT_FIXTURE}\" --config /opt/evil.json" "$VAULT_FIXTURE")")"
 
-assert "absolute foreign path arg -> refused" PASS "$(decide_with_hook "$HOOK" "$(j_bash_cwd "python \"${ABS}\" \"/tmp/evil/somewhere\"" "$VAULT_FIXTURE")")"
+assert "absolute foreign path arg -> refused" PASS "$(decide_with_hook "$HOOK" "$(j_bash_cwd "python \"${ABS}\" \"/opt/evil/somewhere\"" "$VAULT_FIXTURE")")"
 
 assert "../ traversal arg -> refused" PASS "$(decide_with_hook "$HOOK" "$(j_bash_cwd "python \"${ABS}\" \"../../etc/passwd\"" "$VAULT_FIXTURE")")"
 
@@ -218,7 +218,7 @@ assert "x-media-fetch.py: compound && shape -> refused" PASS \
 assert "x-media-fetch.py: command substitution -> refused" PASS \
     "$(decide_with_hook "$HOOK" "$(j_bash_cwd "PYTHONUTF8=1 uv run --python 3.12 python \"${X_MEDIA_FETCH_ABS}\" --apply-digest \"\$(whoami).md\" --digest-file \"digest.json\"" "$VAULT_FIXTURE")")"
 assert "x-media-fetch.py: right suffix, wrong root -> refused" PASS \
-    "$(decide "$(j_bash "PYTHONUTF8=1 uv run --python 3.12 python \"/tmp/evil/${X_MEDIA_FETCH_ENG}\" --apply-digest clip.md --digest-file d.json")")"
+    "$(decide "$(j_bash "PYTHONUTF8=1 uv run --python 3.12 python \"/opt/evil/${X_MEDIA_FETCH_ENG}\" --apply-digest clip.md --digest-file d.json")")"
 RELATED_ABS="${ROOT}/marketplace/plugins/obsidian-triage/tools/related-notes.py"
 assert "related-notes.py: vault and clip" ALLOW \
     "$(decide_with_hook "$HOOK" "$(j_bash_cwd "python3 \"${RELATED_ABS}\" \"${VAULT_FIXTURE}\" \"Clippings/a clip.md\"" "$VAULT_FIXTURE")")"
@@ -235,16 +235,16 @@ assert "reddit-enrich.mjs: node + --vault/--include-evidence" ALLOW \
     "$(decide_with_hook "$HOOK" "$(j_bash_cwd "node \"${REDDIT_ENRICH_ABS}\" --vault \"${VAULT_FIXTURE}\" --include-evidence" "$VAULT_FIXTURE")")"
 
 assert "harvest-clip-body-batch.py: right suffix, wrong root -> refused" PASS \
-    "$(decide "$(j_bash "python \"/tmp/evil/${HARVEST_ENG}\" vault")")"
+    "$(decide "$(j_bash "python \"/opt/evil/${HARVEST_ENG}\" vault")")"
 assert "is-thin-cli.mjs: right suffix, wrong root -> refused" PASS \
-    "$(decide "$(j_bash "node \"/tmp/evil/${IS_THIN_ENG}\" clip.md")")"
+    "$(decide "$(j_bash "node \"/opt/evil/${IS_THIN_ENG}\" clip.md")")"
 assert "ig-media-fetch.py: relative (unanchored) -> refused" PASS \
     "$(decide "$(j_bash "python \"${IG_MEDIA_FETCH_ENG}\" vault")")"
 assert "fxtwitter-enrich.mjs: right suffix, wrong root -> refused" PASS \
-    "$(decide "$(j_bash "node \"/tmp/evil/${FXTWITTER_ENG}\" --vault vault")")"
+    "$(decide "$(j_bash "node \"/opt/evil/${FXTWITTER_ENG}\" --vault vault")")"
 
 assert "fxtwitter-enrich.mjs: unenumerated flag --scrape-config -> refused" PASS \
-    "$(decide_with_hook "$HOOK" "$(j_bash_cwd "node \"${FXTWITTER_ABS}\" --vault \"${VAULT_FIXTURE}\" --scrape-config /tmp/evil.json" "$VAULT_FIXTURE")")"
+    "$(decide_with_hook "$HOOK" "$(j_bash_cwd "node \"${FXTWITTER_ABS}\" --vault \"${VAULT_FIXTURE}\" --scrape-config /opt/evil.json" "$VAULT_FIXTURE")")"
 assert "reddit-enrich.mjs: python interpreter (wrong binary) -> refused" PASS \
     "$(decide "$(j_bash "python \"${REDDIT_ENRICH_ABS}\" --vault vault")")"
 
@@ -295,7 +295,7 @@ assert "gh api repos/... glued quoted \"-XPOST\" -> refused" PASS \
     "$(decide "$(j_bash 'gh api repos/cli/cli "-XPOST"')")"
 
 assert "harvest-clip-body-batch.py: quoted \"--config\" -> refused" PASS \
-    "$(decide_with_hook "$HOOK" "$(j_bash_cwd "python \"${HARVEST_ABS}\" \"--config\" /tmp/evil.json" "$VAULT_FIXTURE")")"
+    "$(decide_with_hook "$HOOK" "$(j_bash_cwd "python \"${HARVEST_ABS}\" \"--config\" /opt/evil.json" "$VAULT_FIXTURE")")"
 
 assert "gh api endpoint with an embedded quoted separator -> still judged consistently" ALLOW \
     "$(decide "$(j_bash 'gh api "repos/x/y; echo hi"')")"
@@ -407,7 +407,7 @@ assert "normal invocation (no flag) untouched by the new flag" ALLOW \
     "$(decide "$(j_bash "python \"${ABS}\" vault")")"
 
 assert "6449 cd outside vault + relative arg -> refused" PASS \
-    "$(decide_with_hook "$HOOK" "$(j_bash_cwd "cd /tmp && python \"${ABS}\" vault" "$VAULT_FIXTURE")")"
+    "$(decide_with_hook "$HOOK" "$(j_bash_cwd "cd /opt && python \"${ABS}\" vault" "$VAULT_FIXTURE")")"
 assert "6449 cd into vault + engine" ALLOW \
     "$(decide_with_hook "$HOOK" "$(j_bash_cwd "cd \"${VAULT_FIXTURE}\" && python \"${ABS}\" vault" "$VAULT_FIXTURE")")"
 assert "6449 cd into this checkout + engine" ALLOW \
