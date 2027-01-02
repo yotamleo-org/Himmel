@@ -566,6 +566,10 @@ below, such as `commit.tracker` for `TRACKER`. `--layer` says where the value st
 - `project`: `.himmel/project.conf` of the project you are in, for everybody who
   works on it. It wins over both, and only settings that belong to a project
   allow it.
+- `project-local`: `.himmel/project.conf.local` beside it, for you in this
+  project. It wins over the other three, takes the same settings and your Luna
+  vault path, and is never shared: the command tells git to leave it out, and a
+  copy that git tracks is not read.
 
 Without `--layer` the value goes where your own value stands now, else to
 `computer`, and `config reset` clears it on this computer. `config list --json`

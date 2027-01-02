@@ -20,7 +20,8 @@ const CONF_CLASS_KEYS = new Set(
   require('./config-keys.json').keys.filter((k) => k.class === 'config' && !k.envOnly).map((k) => k.name),
 );
 const PROJECT_KEYS = new Set(require('./config-keys.json').keys.filter((k) => k.project).map((k) => k.name));
-const LAYERS = ['computer', 'local', 'project'];
+const PERSON_KEYS = new Set(require('./config-keys.json').keys.filter((k) => k.project || k.person).map((k) => k.name));
+const LAYERS = ['computer', 'local', 'project', 'project-local'];
 
 function projectConfPath(cwd = process.cwd()) {
   const r = spawnSync('git', ['rev-parse', '--git-common-dir'], { cwd, encoding: 'utf8' });
@@ -28,10 +29,35 @@ function projectConfPath(cwd = process.cwd()) {
   return common ? path.join(path.resolve(cwd, common), '..', '.himmel', 'project.conf') : null;
 }
 
-const layersOf = (key) => LAYERS.filter((layer) => layer !== 'project' || PROJECT_KEYS.has(key));
+const layersOf = (key) => LAYERS.filter((layer) => (layer === 'project' ? PROJECT_KEYS : layer === 'project-local' ? PERSON_KEYS : CONF_CLASS_KEYS).has(key));
+
+const gitEnv = () => Object.fromEntries(Object.entries(process.env).filter(([k]) => !['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE'].includes(k)));
+
+function ownConfProblem(file) {
+  const root = path.dirname(path.dirname(file));
+  const r = spawnSync('git', ['ls-files', '--', ':(icase).himmel'], { cwd: root, encoding: 'utf8', env: gitEnv() });
+  if (r.status !== 0) return 'git cannot say whether it is shared';
+  return /^\.himmel(\/project\.conf\.local)?$/im.test(r.stdout) ? 'git tracks it, and this file is for one person only (git rm --cached takes it out)' : '';
+}
+
+function keepOwnConfOut(file) {
+  const root = path.dirname(path.dirname(file));
+  const opts = { cwd: root, encoding: 'utf8', env: gitEnv() };
+  if (spawnSync('git', ['check-ignore', '-q', '.himmel/project.conf.local'], opts).status === 0) return;
+  const r = spawnSync('git', ['rev-parse', '--git-path', 'info/exclude'], opts);
+  if (r.status !== 0) throw new Error(`git names no exclude file: ${r.stderr.trim()}`);
+  const exclude = path.resolve(root, r.stdout.trim());
+  fs.mkdirSync(path.dirname(exclude), { recursive: true });
+  const old = fs.existsSync(exclude) ? fs.readFileSync(exclude, 'utf8') : '';
+  fs.appendFileSync(exclude, `${old && !old.endsWith('\n') ? '\n' : ''}/.himmel/project.conf.local\n`);
+}
 
 function layerFile(layer, options) {
   if (layer === 'project') return projectConfPath();
+  if (layer === 'project-local') {
+    const shared = projectConfPath();
+    return shared && `${shared}.local`;
+  }
   return layer === 'local' ? confLocalPath(options) : confPath(options);
 }
 
@@ -163,6 +189,8 @@ function writeTarget(key) {
 function explain(key, legacyEnvFile, options) {
   const local = confLocalPath(options);
   const conf = confPath(options);
+  const own = PERSON_KEYS.has(key) ? layerFile('project-local') : null;
+  if (own && sets(own, key) && !ownConfProblem(own)) return { value: readConf(own)[key], layer: 'project.conf.local', file: own };
   const project = PROJECT_KEYS.has(key) ? projectConfPath() : null;
   if (project && sets(project, key)) return { value: readConf(project)[key], layer: 'project.conf', file: project };
   for (const { file, read } of layers(options, key, legacyEnvFile)) {
@@ -239,4 +267,4 @@ function confPathOk(v) {
   return CONF_PATH_RE.test(v) && path.posix.normalize(v) === v;
 }
 
-module.exports = { confPath, confLocalPath, configFiles, readConfigVar, envOrConf, layersSetting, profileLayer, writeTarget, upsertConfEntries, confPathOk, explain, sets, LAYERS, layersOf, layerFile, valueFits };
+module.exports = { confPath, confLocalPath, configFiles, readConfigVar, envOrConf, layersSetting, profileLayer, writeTarget, upsertConfEntries, confPathOk, explain, sets, LAYERS, layersOf, layerFile, valueFits, ownConfProblem, keepOwnConfOut };

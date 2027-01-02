@@ -56,7 +56,8 @@
 # a worker must not change its own repo's settings. The same Bash, file-tool and
 # apply_patch rules apply with `project.conf` (or `project.c*`, `project.*`,
 # `proj*`) as the name; a file-tool or patch path is refused when it is named,
-# or resolves to, any `.himmel/project.conf`, in any repo or worktree.
+# or resolves to, any `.himmel/project.conf`, in any repo or worktree, and the
+# same for `.himmel/project.conf.local`, one person's own settings there.
 # ALSO GUARDS station himmel.conf, himmel.conf.local and profiles/*.conf,
 # including HIMMEL_CONFIG_DIR and the resolved himmel.conf link target's sibling
 # profiles directory. File-tool and patch paths resolve symlink aliases; Bash
@@ -209,6 +210,7 @@ station_path() {
     fold_to "$1"
     case "$FOLDED" in
         */.himmel/state/lane-policy.json|.himmel/state/lane-policy.json|"$F_POLICY_CFG"|"$F_ACCOUNT_POLICY") return 0 ;;
+        */.himmel/project.conf.local|.himmel/project.conf.local) return 0 ;;
         */.himmel/himmel.conf|.himmel/himmel.conf|*/.himmel/himmel.conf.local|.himmel/himmel.conf.local|*/.himmel/profiles/*.conf|.himmel/profiles/*.conf) return 0 ;;
         "$F_STATION_DIR/himmel.conf"|"$F_STATION_DIR/himmel.conf.local"|"$F_STATION_DIR"/profiles/*.conf|"$F_STATION_DIR_R"/himmel.conf|"$F_STATION_DIR_R"/himmel.conf.local|"$F_STATION_DIR_R"/profiles/*.conf|"$F_STATION_CONF"|"$F_STATION_LOCAL"|"$F_STATION_PROFILES"/*.conf) return 0 ;;
     esac

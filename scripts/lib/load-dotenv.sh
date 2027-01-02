@@ -366,6 +366,25 @@ _himmel_project_conf() {
     printf '%s/.himmel/project.conf' "$_pc_root"
 }
 
+_himmel_person_scope() {
+    [ "$1" = LUNA_VAULT_PATH ] || _himmel_project_scope "$1"
+}
+
+_himmel_project_conf_own() {
+    local _po_file="$1" _po_root _po_git
+    [ -n "$_po_file" ] && [ -f "$_po_file.local" ] || return 0
+    _po_root="${_po_file%/.himmel/project.conf}"
+    if ! _po_git=$(env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE git -C "$_po_root" ls-files -- ':(icase).himmel' 2>/dev/null); then
+        printf 'himmel: ignoring %s: git cannot say whether it is shared\n' "$_po_file.local" >&2
+        return 0
+    fi
+    if grep -Eiq '^\.himmel(/project\.conf\.local)?$' <<< "$_po_git"; then
+        printf 'himmel: ignoring %s: git tracks it, and this file is for one person only (git rm --cached takes it out)\n' "$_po_file.local" >&2
+        return 0
+    fi
+    printf '%s' "$_po_file.local"
+}
+
 _himmel_policy_strict() {
     local _ps_v
     _ps_v=$(_load_dotenv_trim "$(printf '%s' "$2" | tr '[:upper:]' '[:lower:]')")
@@ -473,8 +492,8 @@ _himmel_policy_json() {
 }
 
 _himmel_config_layers() {
-    local _hc_dir _hc_key _hc_line _hc_val _hc_file _hc_found=" " _hc_first=1
-    local _hc_cfg=() _hc_pol=() _hc_proj=() _hc_keys=()
+    local _hc_dir _hc_key _hc_line _hc_val _hc_file _hc_shared _hc_found=" " _hc_nth=0
+    local _hc_cfg=() _hc_pol=() _hc_proj=() _hc_own=() _hc_keys=()
     _hc_dir=$(_himmel_config_dir)
     for _hc_key in "$@"; do
         case "$(_himmel_key_class "$_hc_key")" in
@@ -483,19 +502,24 @@ _himmel_config_layers() {
                 _hc_cfg[${#_hc_cfg[@]}]="$_hc_key"
                 if _himmel_project_scope "$_hc_key"; then
                     _hc_proj[${#_hc_proj[@]}]="$_hc_key"
+                fi
+                if _himmel_person_scope "$_hc_key"; then
+                    _hc_own[${#_hc_own[@]}]="$_hc_key"
                 fi ;;
             policy) _hc_pol[${#_hc_pol[@]}]="$_hc_key" ;;
         esac
     done
     if [ "${#_hc_cfg[@]}" -gt 0 ]; then
-        for _hc_file in "$(_himmel_project_conf)" "$_hc_dir/himmel.conf.local" "$(_himmel_profile_conf)" "$_hc_dir/himmel.conf"; do
-            if [ "$_hc_first" = 1 ]; then
-                _hc_first=0
-                [ "${#_hc_proj[@]}" -gt 0 ] || continue
-                _hc_keys=("${_hc_proj[@]}")
-            else
-                _hc_keys=("${_hc_cfg[@]}")
-            fi
+        _hc_shared=$(_himmel_project_conf)
+        for _hc_file in "$([ "${#_hc_own[@]}" = 0 ] || _himmel_project_conf_own "$_hc_shared")" "$_hc_shared" "$_hc_dir/himmel.conf.local" "$(_himmel_profile_conf)" "$_hc_dir/himmel.conf"; do
+            _hc_nth=$((_hc_nth + 1))
+            case "$_hc_nth" in
+                1) [ "${#_hc_own[@]}" -gt 0 ] || continue
+                    _hc_keys=("${_hc_own[@]}") ;;
+                2) [ "${#_hc_proj[@]}" -gt 0 ] || continue
+                    _hc_keys=("${_hc_proj[@]}") ;;
+                *) _hc_keys=("${_hc_cfg[@]}") ;;
+            esac
             [ -n "$_hc_file" ] && [ -f "$_hc_file" ] || continue
             while IFS= read -r _hc_line || [ -n "$_hc_line" ]; do
                 _hc_key="${_hc_line%%=*}"

@@ -194,9 +194,12 @@ commands:
                             them and says what each one does
                           --layer says where such a setting stands: computer
                             (himmel.conf), local (himmel.conf.local, never
-                            shared) or project (.himmel/project.conf, shared
-                            with the project; a few settings only). Without it:
-                            where your own value stands now, else computer
+                            shared), project (.himmel/project.conf, shared
+                            with the project) or project-local (the same with
+                            .local at the end: you, in this project, never
+                            shared); the last two take a few settings only.
+                            Without it: where your own value stands now, else
+                            computer
                           config.json paths (policy.*, features.*, overlays.*,
                             reports.*, ...) are listed by config list; a
                             protected one is set only from your own terminal.
@@ -5029,6 +5032,7 @@ function writeConfigVar(key, value, args, targets) {
       continue;
     }
     try {
+      if (args.layer === 'project-local') behaviourConfigLib.keepOwnConfOut(target);
       behaviourConfigLib.upsertConfEntries(target, [[key, value]]);
     } catch (e) {
       console.error(`himmelctl: failed to write ${key} to ${target}: ${e.message}`);
@@ -5445,12 +5449,19 @@ function refuseConfWrite(verb, keys, args) {
       console.error(`himmelctl: config ${verb}: ${dotted} ${key ? `can stand in: ${allowed.join(', ')}` : 'has one place only; leave --layer out'}`);
       return 2;
     }
-    if (!behaviourConfigLib.layerFile(args.layer)) {
-      console.error(`himmelctl: config ${verb}: --layer project needs a git project; run it in the project's folder`);
+    const file = behaviourConfigLib.layerFile(args.layer);
+    if (!file) {
+      console.error(`himmelctl: config ${verb}: --layer ${args.layer} needs a git project; run it in the project's folder`);
+      return 2;
+    }
+    const problem = args.layer === 'project-local' && verb === 'set' && behaviourConfigLib.ownConfProblem(file);
+    if (problem) {
+      console.error(`himmelctl: config set: ${file} is not read: ${problem}`);
       return 2;
     }
   }
-  if (args.dryRun || !(plain || args.layer === 'project')) return 0;
+  const project = (args.layer || '').startsWith('project');
+  if (args.dryRun || !(plain || project)) return 0;
   const gate = require('./lib/operator-gate.js').check();
   if (gate.ok) return 0;
   console.error(`himmelctl: config ${verb}: ${dotted}${plain ? '' : ' for a project'} is operator-only: ${gate.reasons.join('; ')}`);

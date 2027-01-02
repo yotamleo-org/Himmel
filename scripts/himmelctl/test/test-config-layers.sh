@@ -40,7 +40,7 @@ is "config list names every setting of himmel.conf" "" "$missing"
 is "and each once" "" "$(jq -r '.rows[].key // empty' <<< "$rows" | sort | uniq -d)"
 is "every one with a word on what it does" "" "$(jq -r '.rows[] | select(.key and (.explanation | not)) | .key' <<< "$rows")"
 has "the list says it in the terminal too" "$(jq -r '.keys[] | select(.name == "CR_PROFILE") | .explanation' "$HERE/../lib/config-keys.json")" "$(run list CR_PROFILE)"
-is "a setting of a project can stand in three places" "computer,local,project" "$(jq -r '.rows[] | select(.key == "CR_PROFILE") | .layers | join(",")' <<< "$rows")"
+is "a setting of a project can stand in four places" "computer,local,project,project-local" "$(jq -r '.rows[] | select(.key == "CR_PROFILE") | .layers | join(",")' <<< "$rows")"
 is "a setting of the computer in two" "computer,local" "$(jq -r '.rows[] | select(.key == "USER_SLUG") | .layers | join(",")' <<< "$rows")"
 
 run set CR_PROFILE free > /dev/null
@@ -70,6 +70,31 @@ is "also in the local file" 1 "$(line HIMMEL_TRACKER_TEAM_MODE=on "$conf/himmel.
 
 out=$(run set USER_SLUG me --layer project); rc=$?
 is "a setting of the computer is refused for a project" 2 "$rc"
+own="$tmp/project/.himmel/project.conf.local"
+load() { (cd "$tmp/project" && unset "$1" && HOME="$tmp/home" HIMMEL_CONFIG_DIR="$conf" bash -c '. "$1"; load_dotenv --root "$2" "$3"; echo "${!3-}"' _ "$HERE/../../lib/load-dotenv.sh" "$tmp/outside" "$1" 2> "$tmp/load.err"); }
+run set CR_PROFILE none --layer project > /dev/null
+run_in "$tmp/tree" set CR_PROFILE free --layer project-local > /dev/null
+is "one person's own file of the project is written, also from a worktree" 1 "$(line CR_PROFILE=free "$own")"
+has "and wins over the project" "CR_PROFILE: free (layer: project.conf.local)" "$(run get CR_PROFILE)"
+is "the loader reads it too" free "$(load CR_PROFILE)"
+is "git does not offer the file" "" "$(git -C "$tmp/project" status --porcelain -- .himmel/project.conf.local)"
+run set LUNA_VAULT_PATH "$tmp/outside" --layer project-local > /dev/null
+is "a vault for one project" "$tmp/outside" "$(load LUNA_VAULT_PATH)"
+run set USER_SLUG me --layer project-local > /dev/null
+is "a setting that means nothing per project is refused there" 2 "$?"
+printf 'USER_SLUG=planted\n' >> "$own"
+is "and not read from there" "" "$(load USER_SLUG)"
+run reset CR_PROFILE --layer project-local > /dev/null
+has "reset clears only the own file" "CR_PROFILE: none (layer: project.conf)" "$(run get CR_PROFILE)"
+run set CR_PROFILE free --layer project-local > /dev/null
+git -C "$tmp/project" add -f .himmel/project.conf.local
+is "a file that git shares is not read" none "$(load CR_PROFILE)"
+has "and the loader says why" "git tracks it" "$(cat "$tmp/load.err")"
+has "the command neither" "CR_PROFILE: none (layer: project.conf)" "$(run get CR_PROFILE)"
+run set CR_PROFILE paid --layer project-local > /dev/null
+is "nor written" 2 "$?"
+git -C "$tmp/project" rm -q --cached .himmel/project.conf.local
+run reset CR_PROFILE --layer project > /dev/null
 has "with the places it can have" "USER_SLUG can stand in: computer, local" "$out"
 run_in "$tmp/outside" set CR_PROFILE free --layer project > /dev/null
 is "no project, no project file" 2 "$?"
