@@ -16,6 +16,11 @@ let dir = "", password = "", base = "";
 let env: Record<string, string> = {};
 let stop: (() => void) | null = null;
 
+async function keyringRead() {
+  const ask = () => fetch(`${base}/api/none`, { headers: { "x-himmel-token": PAGE } });
+  while ((await ask()).status === 503) await Bun.sleep(50);
+}
+
 beforeEach(async () => {
   before = Object.fromEntries(SEAMS.map((k) => [k, process.env[k]]));
   dir = mkdtempSync(join(tmpdir(), "own-keys-"));
@@ -28,7 +33,7 @@ beforeEach(async () => {
   const s = startServer({ onIdle: () => {}, port: 0, token: PAGE, env });
   stop = () => s.stop();
   base = `http://127.0.0.1:${s.port}`;
-  while ((await fetch(`${base}/api/none`, { headers: { "x-himmel-token": PAGE } })).status === 503) await Bun.sleep(50);
+  await keyringRead();
 });
 afterEach(() => {
   stop?.(); stop = null;
