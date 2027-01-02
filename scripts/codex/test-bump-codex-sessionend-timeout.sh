@@ -49,7 +49,7 @@ chk "dry-run reports WOULD BUMP" "yes" "$(grep -q "WOULD BUMP" <<< "$out" && ech
 run_rc=0
 CLAUDE_CONFIG_DIR="$CFG" bash "$BUMPER" > "$TMP/run.out" 2>&1 || run_rc=$?
 chk "skipped (unparseable) file makes the run exit 1" "1" "$run_rc"
-chk "skipped run does not end with OK" "no" "$(tail -n1 "$TMP/run.out" | grep -q '^OK' && echo yes || echo no)"
+chk "skipped run does not end with OK" "no" "$(grep -q '^OK' < <(tail -n1 "$TMP/run.out") && echo yes || echo no)"
 chk "skipped run reports the skip count" "yes" "$(grep -q 'skipped 1' "$TMP/run.out" && echo yes || echo no)"
 chk "1.0.5 SessionEnd raised to 30" "30" "$(end_t 1.0.5)"
 chk "1.0.6 SessionEnd raised to 30" "30" "$(end_t 1.0.6)"

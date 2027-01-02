@@ -59,7 +59,7 @@ file_persisting_warns() {
             break
         done
         found="$(JIRA_PROJECT_KEY="$proj" "${J[@]}" list --jql "$query" 2>/dev/null)" || continue
-        found="$(printf '%s\n' "$found" | grep -oE -m1 '^[A-Z][A-Z0-9]*-[0-9]+')" || found=""
+        found="$(grep -oE -m1 '^[A-Z][A-Z0-9]*-[0-9]+' <<< "$found")" || found=""
         h2="##"
         desc="## Impact
 The station has a persistent tool-health warning ($id).

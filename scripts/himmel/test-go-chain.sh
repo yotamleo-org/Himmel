@@ -29,7 +29,7 @@ if gen "$TMP/chain" --with-chain; then
   if cmp -s "$TMP/chain/hooks.json" "$STORED"; then ok "the stored table is what the generator makes"; else bad "the stored table is stale: run go-phase.mjs --with-chain"; fi
   if cmp -s "$TMP/chain/idx/shell-chain.json" "$INDEX" && cmp -s "$TMP/chain/idx/shell-chain.checks" "$CHECKS"; then ok "the stored index and list are what the generator makes"; else bad "the stored index or list is stale"; fi
   if cmp -s "$TMP/chain/idx/read-checks.json" "$HERE/phase/read-checks.json" && cmp -s "$TMP/chain/idx/read-checks.checks" "$HERE/phase/read-checks.checks"; then ok "read-checks: the stored index and list are what the generator makes"; else bad "read-checks: the stored index or list is stale"; fi
-  if node "$ROOT/scripts/hooks/wire-hook-bash.mjs" --check "$TMP/chain/table.json" 2>&1 | grep -q 'already wired'; then ok "the wirer reads the wrapped chain as today's"; else bad "the wirer does not read the wrapped chain as today's"; fi
+  if said="$(node "$ROOT/scripts/hooks/wire-hook-bash.mjs" --check "$TMP/chain/table.json" 2>&1)" && grep -q 'already wired' <<< "$said"; then ok "the wirer reads the wrapped chain as today's"; else bad "the wirer does not read the wrapped chain as today's"; fi
   jq '(.. | .command? | strings) |= (sub("127[)] echo \"himmel: this call is refused[.].*?;; "; "") | sub(" \\(this drops your own changes to it\\): git checkout HEAD -- "; ": git checkout -- ") | sub("git checkout HEAD -- "; "git checkout -- "))' "$TMP/chain/table.json" > "$TMP/was.json"
   if ! cmp -s "$TMP/was.json" "$TMP/chain/table.json" && node "$ROOT/scripts/hooks/wire-hook-bash.mjs" --check "$TMP/was.json" 2>&1 | grep 'already wired' > /dev/null && gen "$TMP/upgraded" --with-chain --settings "$TMP/was.json" && cmp -s "$TMP/upgraded/table.json" "$TMP/chain/table.json"; then ok "a table with the ending text of before is read, and brought up to date"; else bad "a table with the ending text of before is not read"; fi
   jq '(.hooks.PreToolUse[] | select(.matcher | IN("Bash", "Read|Grep")) | .hooks[0].timeout) = 180' "$TMP/was.json" > "$TMP/was180.json"
@@ -207,9 +207,9 @@ pin_form() {
   local h='[0-9a-f]{64}' rest
   rest=$(awk -v per="^export PHASE_PIN_PROGRAM_[a-z0-9]+_[a-z0-9_]+=[0-9a-f]+$" \
     'NR > 2 && !past && $0 ~ per && length($0) - index($0, "=") == 64 { next } NR > 2 { past = 1 } { print }' "$1")
-  sed -n 1p <<<"$rest" | grep -qx '# shellcheck shell=bash' &&
-    sed -n 2p <<<"$rest" | grep -qE "^export PHASE_PIN_PROGRAM=$h\$" &&
-    sed -n 3p <<<"$rest" | grep -qE "^export PHASE_PIN_WRAPPER=$h\$" &&
+  grep -qx '# shellcheck shell=bash' < <(sed -n 1p <<<"$rest") &&
+    grep -qE "^export PHASE_PIN_PROGRAM=$h\$" < <(sed -n 2p <<<"$rest") &&
+    grep -qE "^export PHASE_PIN_WRAPPER=$h\$" < <(sed -n 3p <<<"$rest") &&
     [ "$(sed 1,3d <<<"$rest" | grep -cvE "^export PHASE_PIN_ENTRY='[A-Za-z0-9._-]+ $h $h'\$")" = 0 ]
 }
 pin_row() {
@@ -243,7 +243,7 @@ told() {
   local name=$1 check=$2 p=$TMP/left h=$TMP/left-home
   rm -rf "$p" "$h"
   mkdir -p "$p" "$h/.himmel/phase" "$h/integrity"
-  cp -r "$ROOT/scripts" "$p/scripts"
+  cp -R "$ROOT/scripts" "$p/scripts"
   mkdir -p "$p/scripts/hooks/lib"
   # shellcheck disable=SC2016
   printf '#!/bin/sh\nprintf "%%s\\n" "$*" >> "$HOME/args"\ncat >/dev/null\nexit 44\n' > "$h/.himmel/phase/himmel"
