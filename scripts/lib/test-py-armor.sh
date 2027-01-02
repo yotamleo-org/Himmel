@@ -87,7 +87,7 @@ chmod +x "$tmpdir/bin/python3"
 out="$(run_with_fakes -- 'PY_ARMOR_OUT=stale-from-last-call; py_armor_capture -c "x"; printf "rc=%s out=[%s]" "$?" "$PY_ARMOR_OUT"')"
 assert "rc=0 and PY_ARMOR_OUT empty (stale value cleared)" test "$out" = "rc=0 out=[]"
 
-if timeout --version 2>/dev/null | grep -qi coreutils; then
+if grep -qi coreutils < <(timeout --version 2>/dev/null); then
   echo "[test-py-armor] hang armor: TERM-ignoring interpreter gets SIGKILLed (bounded)"
   cat > "$tmpdir/bin/python3" <<'EOF'
 #!/usr/bin/env bash

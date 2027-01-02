@@ -40,7 +40,7 @@ while [ "$#" -gt 0 ]; do
         --judge)   shift; SCOPE_JUDGE="${1:-}"
                    case "$SCOPE_JUDGE" in ''|*[!0-9]*) usage >&2; exit 2 ;; esac ;;
         --session) shift; SCOPE_SESSION="${1:-}"
-                   printf '%s\n' "$SCOPE_SESSION" | grep -qE '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' || { usage >&2; exit 2; } ;;
+                   grep -qE '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' <<< "$SCOPE_SESSION" || { usage >&2; exit 2; } ;;
         *) usage >&2; exit 2 ;;
     esac
     shift
@@ -566,7 +566,7 @@ if [ -d "$CLAUDE_ROOT" ]; then
     for d in "$CLAUDE_ROOT"/-*/*; do
         [ -d "$d" ] || continue
         id="${d##*/}"
-        printf '%s\n' "$id" | grep -qE '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' || continue
+        grep -qE '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' <<< "$id" || continue
         [ "$SCOPED" = 0 ] || [ "$id" = "$SCOPE_SESSION" ] || continue
         live=0
         if session_live "$id"; then live=1; elif session_unread "$id" "$d"; then live=3; fi

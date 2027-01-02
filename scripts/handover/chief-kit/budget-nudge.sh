@@ -83,7 +83,7 @@ if [ -n "${HIMMEL_BUS_NAME:-}" ]; then
 fi
 
 limit="${BUDGET_NUDGE_BUS_TIMEOUT:-15}"; t0=$SECONDS
-wait_for=""; command -v timeout >/dev/null 2>&1 && wait_for=timeout
+wait_for=""; command -v timeout >/dev/null 2>&1 && wait_for="timeout"
 sent=0; total=0
 rows="$(jq -r "$JQ_W"'W[] | select(.lockless == true | not) | [.label, ((.lane // "") | if . == "" then "unknown" else . end), .doc] | @tsv' "$manifest")" || { echo "budget-nudge: unreadable fleet manifest $manifest" >&2; exit 2; }
 while IFS=$'\t' read -r label lane ldoc; do

@@ -461,7 +461,7 @@ else
     echo "SKIP PyYAML not installed — textual assertion above stands alone"
 fi
 
-if find "$TMP" -name '*.iso' | grep -q .; then
+if grep -q . < <(find "$TMP" -name '*.iso'); then
     echo "FAIL --dry-run wrote an ISO file"
     FAILED=$((FAILED + 1))
 else

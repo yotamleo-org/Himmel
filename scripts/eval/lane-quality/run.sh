@@ -483,7 +483,7 @@ run_task() {
   if [ "$arc" -eq 124 ] && [ "$ON_TIMEOUT" = record ]; then acost="$outer"; fi
   if [ -n "$GRANT_FILE" ]; then
     st=settled; usd="$acost"
-    if [ "$arc" -eq 124 ]; then st=timeout; usd="$outer"
+    if [ "$arc" -eq 124 ]; then st="timeout"; usd="$outer"
     elif [ "$acost" = null ]; then st=unknown; usd="$outer"; fi
     with_lock "$SPEND_FILE.lock" grant_settle "$call_id" "$st" "$usd" \
       || echo "lane-quality: WARNING could not settle $call_id on $SPEND_FILE; its reservation was not replaced by the real cost" >&2
@@ -499,7 +499,7 @@ run_task() {
     if $rc == 124 then "timeout" elif $nj == 1 then "no-json"
     elif (.subtype // "") | test("^error_max_(budget|turns)") then "truncated"
     elif .is_error == true then "api-error" else "" end' "$res")"
-  [ "$arc" -eq 124 ] && rowstatus=timeout
+  [ "$arc" -eq 124 ] && rowstatus="timeout"
   if [ "$plumbing" = api-error ] && jq -e '(.api_error_status | type) == "number"' "$res" >/dev/null 2>&1; then
     refused=1; rowstatus=api-error
   fi

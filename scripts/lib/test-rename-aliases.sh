@@ -620,7 +620,7 @@ scripts/lanes/leg-pr-open.sh|scripts/lanes/worker-pr-open.sh|1|Usage: worker-pr-
 FORWARDERS
 
 mkdir -p "$FT/action-zero/root" "$FT/action-zero/tree/scripts/handover/chief-kit" "$FT/action-zero/tree/scripts/lib"
-cp -r "$ROOT/scripts/lib/flock.sh" "$ROOT/scripts/lib/flock-fallback" "$FT/action-zero/tree/scripts/lib/"
+cp -R "$ROOT/scripts/lib/flock.sh" "$ROOT/scripts/lib/flock-fallback" "$FT/action-zero/tree/scripts/lib/"
 az_mutant="$FT/action-zero/tree/scripts/handover/chief-kit/mutant.sh"
 az_doc="$FT/action-zero/root/chief.md"
 printf '# chief\n\n## Live state\nlegs: none\n' > "$az_doc"

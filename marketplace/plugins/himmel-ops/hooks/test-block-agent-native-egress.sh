@@ -335,7 +335,7 @@ if [ "$out_rc" = 2 ]; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "FA
 
 matcher=$(jq -r '[.hooks.PreToolUse[] | select(any(.hooks[]; .command | contains("block-agent-native-egress.sh"))) | .matcher] | join("|")' "$HOOKS_JSON" 2>/dev/null)
 if [ -n "$matcher" ] && grep -Eq "^(${matcher})$" <<< "$TOOL" \
-    && ! printf '%s\n' 'mcp__plugin_context7_context7__query-docs' | grep -Eq "^(${matcher})$"; then
+    && ! grep -Eq "^(${matcher})$" < <(printf '%s\n' 'mcp__plugin_context7_context7__query-docs'); then
     pass=$((pass + 1))
 else
     fail=$((fail + 1)); echo "FAIL: hooks.json does not route $TOOL to block-agent-native-egress.sh (matcher='$matcher')"

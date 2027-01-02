@@ -87,10 +87,10 @@ echo "   exit $rc"
 [ "$rc" -eq 0 ] || fail "the harness did not run get.ts to the end"
 
 line() { printf '%s\n' "$out" | grep -F "[$1] $2="; }
-has() { line "$1" "$2" | grep -qF -- "$3"; }
+has() { grep -qF -- "$3" < <(line "$1" "$2"); }
 
-printf '%s\n' "$out" | grep -qF -- '--no-comments' || fail "get registers no --no-comments flag"
-printf '%s\n' "$out" | grep -qF -- '--all-comments' || fail "get registers no --all-comments flag"
+grep -qF -- '--no-comments' <<< "$out" || fail "get registers no --no-comments flag"
+grep -qF -- '--all-comments' <<< "$out" || fail "get registers no --all-comments flag"
 has default out 'Comments: 2, oldest first' || fail "the default output carries no comments header"
 has default out '\n  note 2' || fail "the default output carries no indented comment body"
 has no-comments paths ',comment' && fail "--no-comments still asks for the comment field"

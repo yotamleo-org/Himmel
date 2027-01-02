@@ -1491,7 +1491,7 @@ receipt-reused-or-unwritable)
     ok "zero key resolutions" test ! -e "$CASE/proxy-env" ;;
 model-case-digest | model-dataset-invalid-is-setup-failure)
     mkdir -p "$CASE/co"
-    cp -r "$BOAT/../.." "$CASE/co/scripts"
+    cp -R "$BOAT/../.." "$CASE/co/scripts"
     copy="$CASE/co/scripts/vm/boat"
     echo 'not json' >"$copy/model-case.jsonl"
     model_setup

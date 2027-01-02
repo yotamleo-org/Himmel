@@ -248,7 +248,7 @@ else
                 "the fake guard never published a native winpid"
         else
             sleep 1
-            if tasklist //FI "PID eq $native_winpid" 2>/dev/null | grep -q "$native_winpid"; then
+            if grep -q "$native_winpid" < <(tasklist //FI "PID eq $native_winpid" 2>/dev/null); then
                 fail "the wedged NATIVE descendant is killed too" \
                     "winpid $native_winpid survived the timeout"
             else

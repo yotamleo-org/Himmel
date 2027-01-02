@@ -90,7 +90,7 @@ _wa_out="$("$_wa_node" "$_wa_root/scripts/where-are-we/dock.mjs" \
     --stale-flag-file "$_wa_flag" 2>/dev/null || true)"
 
 if [ -n "$_wa_out" ]; then
-    _wa_first_h1="$(printf '%s\n' "$_wa_out" | grep -m1 '^# ' || true)"
+    _wa_first_h1="$(grep -m1 '^# ' <<< "$_wa_out" || true)"
     if [ "$_wa_first_h1" = '# Where are we' ]; then
         _wa_latest="$_wa_dir/latest.md"
         _wa_persisted=0

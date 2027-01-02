@@ -59,11 +59,11 @@ is_exempt() {
 # match line (`# headless-gemini-ok: <reason>`). Both forms allow a
 has_optin_marker() {
     local file="$1" line_no="$2"
-    if sed -n "${line_no}p" 2>/dev/null <"$file" | grep -q 'headless-gemini-ok'; then
+    if grep -q 'headless-gemini-ok' < <(sed -n "${line_no}p" 2>/dev/null <"$file"); then
         return 0
     fi
     if [ "$line_no" -gt 1 ]; then
-        if sed -n "$((line_no - 1))p" 2>/dev/null <"$file" | grep -q 'headless-gemini-ok'; then
+        if grep -q 'headless-gemini-ok' < <(sed -n "$((line_no - 1))p" 2>/dev/null <"$file"); then
             return 0
         fi
     fi

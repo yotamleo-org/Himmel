@@ -42,7 +42,7 @@ mkdir -p "$PRIMARY" "$BACKUPS"
 ) || { echo "test-restore-to-head: repo setup failed" >&2; exit 2; }
 
 if [ -f "$SUT" ]; then
-    if grep -v '^[[:space:]]*#' "$SUT" | grep -q 'checkout HEAD -- '; then
+    if grep -q 'checkout HEAD -- ' < <(grep -v '^[[:space:]]*#' "$SUT"); then
         pass "(h) script carries the internal checkout call as executable code, not just a comment"
     else
         fail "(h) script does not contain the expected internal checkout call outside of comments"

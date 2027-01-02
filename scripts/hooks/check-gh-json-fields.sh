@@ -104,7 +104,7 @@ for f in "${files[@]}"; do
         sub=$(printf '%s' "$text" \
             | sed -E 's/.*(^|[^A-Za-z0-9_-])gh[[:space:]]+//' \
             | sed -E 's/^([a-z][a-z-]*( [a-z][a-z-]*)*).*/\1/')
-        printf '%s' "$sub" | grep -qE '^[a-z][a-z-]*( [a-z][a-z-]*)*$' || continue
+        grep -qE '^[a-z][a-z-]*( [a-z][a-z-]*)*$' <<< "$sub" || continue
         csv=$(printf '%s' "$text" | sed -E 's/.*--json[[:space:]]+//' | sed -E 's/[^A-Za-z0-9_,].*//')
         [ -n "$csv" ] || continue
 

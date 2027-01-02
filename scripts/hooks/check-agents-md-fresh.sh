@@ -26,7 +26,7 @@ for file in AGENTS.md CLAUDE.md GEMINI.md; do
         exit 1
     fi
 done
-git show :CLAUDE.md | grep -Fxq '@AGENTS.md' || { echo "CLAUDE.md must load AGENTS.md with the line '@AGENTS.md'." >&2; exit 1; }
+grep -Fxq '@AGENTS.md' < <(git show :CLAUDE.md) || { echo "CLAUDE.md must load AGENTS.md with the line '@AGENTS.md'." >&2; exit 1; }
 
 gemini_text=$(git show :GEMINI.md) || exit 2
 grep -Fq "In standalone Gemini CLI, read the repository’s root \`AGENTS.md\` before starting" <<< "$gemini_text" || { echo "GEMINI.md must send the reader to AGENTS.md." >&2; exit 1; }

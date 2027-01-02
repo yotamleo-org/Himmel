@@ -135,7 +135,7 @@ mkdir -p "$dry_out_dir"
 out=$(HANDOVER_DIR="$dry_out_dir" bash "$SCRIPT" --rows "$ROWS" --dry-run)
 assert_contains "dry-run marker" "DRY morning-report: would write to" "$out"
 assert_contains "dry-run body"   "ACME-330"                         "$out"
-if find "$dry_out_dir" -name 'overnight-report-*.md' | grep -q .; then
+if grep -q . < <(find "$dry_out_dir" -name 'overnight-report-*.md'); then
     fail "--dry-run wrote a file"
 else
     pass "no file written under --dry-run"

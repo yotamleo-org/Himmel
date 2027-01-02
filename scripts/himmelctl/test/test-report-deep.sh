@@ -116,7 +116,7 @@ run_report --deep > /dev/null 2>&1; rc=$?
 [ "$rc" -eq 2 ] || fail "report --deep without --json rc=$rc, want 2"
 pass "f --deep without --json refused"
 
-stageRepo="$work/stage-repo"; cp -r "$fixtureRepo" "$stageRepo"
+stageRepo="$work/stage-repo"; cp -R "$fixtureRepo" "$stageRepo"
 cat > "$stageRepo/.pre-commit-config.yaml" <<'YAML'
 default_stages: [pre-push]
 repos:
@@ -136,7 +136,7 @@ REPO="$stageRepo" run_report --json --deep > "$work/stage.json" 2>/dev/null || f
 [ "$(sinst precommit:gamma-hook)" = present ] || fail "gamma-hook not present once pre-push launcher exists"
 pass "g hook without stages follows default_stages"
 
-foreignRepo="$work/foreign-repo"; cp -r "$fixtureRepo" "$foreignRepo"
+foreignRepo="$work/foreign-repo"; cp -R "$fixtureRepo" "$foreignRepo"
 printf '#!/usr/bin/env bash\necho some other tool\n' > "$foreignRepo/.git/hooks/pre-commit"
 REPO="$foreignRepo" run_report --json --deep > "$work/foreign.json" 2> "$work/foreign.err" || { cat "$work/foreign.err" >&2; fail "foreign report failed"; }
 for id in precommit:alpha-hook git-hook:pre-commit; do

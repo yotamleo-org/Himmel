@@ -43,7 +43,7 @@ if gen "$TABLE" "$LIST"; then
   unwrap "$TMP/out/table.json" > "$TMP/back.json"
   if cmp -s "$TMP/back.json" "$TABLE"; then ok "without the wrappers the table is today's byte for byte"; else bad "unwrapped table differs from today's"; fi
   if cmp -s "$TMP/out/table.json" "$TABLE"; then bad "no entry was wrapped"; else ok "the listed entries are wrapped"; fi
-  if node "$ROOT/scripts/hooks/wire-hook-bash.mjs" --check "$TMP/out/table.json" 2>&1 | grep -q 'already wired'; then ok "the wirer reads the wrapped table as today's"; else bad "the wirer does not read the wrapped table as today's"; fi
+  if said="$(node "$ROOT/scripts/hooks/wire-hook-bash.mjs" --check "$TMP/out/table.json" 2>&1)" && grep -q 'already wired' <<< "$said"; then ok "the wirer reads the wrapped table as today's"; else bad "the wirer does not read the wrapped table as today's"; fi
   if cmp -s "$TMP/out/hooks.json" "$STORED"; then ok "the stored table is what the generator makes"; else bad "the stored table is stale: run go-phase.mjs"; fi
   if diff -r -x list -x later -x live -x speaks-once -x chain -x 'shell-chain.*' -x 'read-checks.*' "$TMP/out/idx" "$HERE/phase" > "$TMP/diff" 2>&1; then ok "the stored indexes are what the generator makes"; else bad "stored indexes differ: $(head -5 "$TMP/diff")"; fi
 else
@@ -119,7 +119,7 @@ unmatched_checks() {
 }
 out=$(unmatched_checks "$HERE/phase")
 if [ -z "$out" ]; then ok "beside each index stand its check file names, in order"; else bad "$out"; fi
-rm -rf "$TMP/i" && cp -r "$HERE/phase" "$TMP/i" && : > "$TMP/i/detect-token-in-output.checks"
+rm -rf "$TMP/i" && cp -R "$HERE/phase" "$TMP/i" && : > "$TMP/i/detect-token-in-output.checks"
 case "$(unmatched_checks "$TMP/i")" in
   *"detect-token-in-output: the list of checks differs"*) ok "a check taken out of a list of checks is named" ;;
   *) bad "a check taken out of a list of checks is named" ;;
@@ -153,7 +153,7 @@ for pair in "PermissionRequest permission-allow-gate-shapes PermissionRequest.pe
 done > "$TMP/live.want"
 if node "$HERE/go-phase.mjs" --settings "$TABLE" --registry "$REG" --list "$LIST" --index-dir "$TMP/all/idx2" --hooks-out "$TMP/all/hooks2.json" --live "$TMP/live" --live-out "$TMP/live.out" --program-sha256 "$prog" && cmp -s "$TMP/live.out" "$TMP/live.want"; then ok "the placed live list carries the program, the index and the check's blob"; else bad "the placed live list differs"; fi
 
-copy() { rm -rf "$TMP/i" && cp -r "$HERE/phase" "$TMP/i"; }
+copy() { rm -rf "$TMP/i" && cp -R "$HERE/phase" "$TMP/i"; }
 copy && jq '.groups[0].members = []' "$HERE/phase/detect-token-in-output.json" > "$TMP/i/detect-token-in-output.json"
 red "a check taken out of an index is named" "detect-token-in-output: checks differ" "$TABLE" "$STORED" "$TMP/i" "$LIST"
 copy && rm "$TMP/i/detect-token-in-output.json"

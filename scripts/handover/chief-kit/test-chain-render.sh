@@ -219,7 +219,7 @@ same 'a dispositions file adds the dispatchable count and the drops by reason' "
     'v1.1.3 drain: open 5 · in-chain 2 · standalone 1 · unchained 2 '"$KP"'-9025 '"$KP"'-9026 · dispatchable 1 · dropped {blocker 1, collision 2, in-flight 1}'
 same 'the chains stay first in the file and the drain is the last row' "$(python3 -I -c 'import json, sys
 r = json.load(open(sys.argv[1])); print(len(r), "drain" in r[-1], all("steps" in c for c in r[:-1]))' "$W/drain-full.json")" '3 True True'
-cp -r "$M3" "$W/mirror4"
+cp -R "$M3" "$W/mirror4"
 printf -- '---\nkey: "'"$KP"'-9029"\nstatusCategory: "To Do"\nlabels: []\nfixVersions: ["v1.1.3"\n---\n' > "$W/mirror4/$KP-9029.md"
 python3 -I "$SUT" --graph "$W/graph.json" --mirror "$W/mirror4" --registry "$W/reg3.json" --version v1.1.3 --drain --out "$W/drain-bad.json" >/dev/null 2>&1; rc=$?
 same 'malformed mirror metadata fails the drain render (exit 2)' "$rc" 2

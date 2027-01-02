@@ -151,7 +151,7 @@ eq "ledger: one steering-cull row" "$(python3 -c 'import json,sys
 r=[json.loads(l) for l in open(sys.argv[1])]; print(len(r), r[0]["eval"], r[0]["status"], sorted(r[0]["cases"])[0])' "$HIMMEL_EVAL_RUNS_LEDGER" 2>&1)" "1 steering-cull partial l65-spec-home"
 eq "ledger: the row validates" "$(python3 "$HERE/../lib/eval_runs.py" validate "$HIMMEL_EVAL_RUNS_LEDGER" >/dev/null 2>&1; echo $?)" "0"
 
-cp -r "$TMP/out" "$TMP/part"
+cp -R "$TMP/out" "$TMP/part"
 rm -f "$TMP/part/r2-first-commit/cut/2.summary.json" "$TMP/part/l65-spec-home/baseline/2.summary.json"
 rep="$(python3 "$CULL" report --runs "$TMP/part" --sessions "$TMP/sessions" --no-agents 2>/dev/null)"
 eq "verdict: a CUT arm short of its configured reps -> PENDING" "$(verdict r2-trailers)" "PENDING"
@@ -229,7 +229,7 @@ run_error_case uncapped claude-nousage
 eq "run: an uncapped sweep completes even with missing usage" "$?" "0"
 has "run: a missing cost is still unknown without a ceiling" "$(cat "$TMP/uncapped.run")" "spent unknown cost-eq"
 
-cp -r "$TMP/out" "$TMP/stale"
+cp -R "$TMP/out" "$TMP/stale"
 python3 -c 'import json,sys; s=json.load(open(sys.argv[1])); s["checks_sha"]="0"; json.dump(s, open(sys.argv[1],"w"))' "$TMP/stale/r2-first-commit/baseline/1.summary.json"
 eq "report: a summary scored under other checks is refused until rescore" "$(python3 "$CULL" report --runs "$TMP/stale" --sessions "$TMP/sessions" --no-agents >/dev/null 2>&1; echo $?)" "2"
 eq "valid: so is the RED-first gate" "$(python3 "$CULL" valid --runs "$TMP/stale" >/dev/null 2>&1; echo $?)" "2"

@@ -283,7 +283,7 @@ run_fence allow no "$HIMMEL" "himmel-code x claude-cli(lowercase cowork flag) ->
     "graphify update $HIMMEL/scripts/thing.sh --backend claude-cli" claude_code_use_cowork_plugins=1
 run_fence allow no "$HIMMEL" "himmel-code x claude-cli(lowercase bedrock empty) -> allow (empty = off)" \
     "graphify update $HIMMEL/scripts/thing.sh --backend claude-cli" claude_code_use_bedrock=
-if locale -a 2>/dev/null | grep -qi '^tr_TR'; then
+if grep -qi '^tr_TR' < <(locale -a 2>/dev/null); then
     tr_loc=$(locale -a 2>/dev/null | grep -i '^tr_TR' | head -1)
     run_fence deny no "$HIMMEL" "luna x claude-cli(lowercase anthropic_aws under $tr_loc) -> hard deny (locale-independent match)" \
         "graphify update $LUNA/journal-2026.md --backend claude-cli" claude_code_use_anthropic_aws=1 LANG="$tr_loc" LC_CTYPE="$tr_loc"

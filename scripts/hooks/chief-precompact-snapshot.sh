@@ -116,7 +116,7 @@ EOF
         # shellcheck disable=SC2012  # GO filenames are <pr>.<sha>, always [0-9a-f.]
         newest=""
         while IFS= read -r f; do
-            if printf '%s\n' "$f" | grep -qE '^[0-9]+\.[0-9a-f]{40}$'; then newest="$f"; break; fi
+            if grep -qE '^[0-9]+\.[0-9a-f]{40}$' <<< "$f"; then newest="$f"; break; fi
         done <<EOF
 $(ls -t "$root/.locks/go" 2>/dev/null)
 EOF

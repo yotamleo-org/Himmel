@@ -173,7 +173,7 @@ assert "--dry-run bad-YAML clip left byte-identical" "$bad_before" "$bad_after"
 
 mkdir -p "$tmpdir/noyaml"
 cp "$SCRIPT" "$tmpdir/noyaml/fxtwitter-enrich.mjs"
-cp -r "$TOOLS_DIR/lib" "$tmpdir/noyaml/"
+cp -R "$TOOLS_DIR/lib" "$tmpdir/noyaml/"
 node "$tmpdir/noyaml/fxtwitter-enrich.mjs" --vault "$fake_vault" --limit 1 --dry-run >/dev/null 2>"$tmpdir/ny.err"
 ny_rc=$?
 assert "--dry-run without js-yaml exits 3 (failed)" "3" "$ny_rc"
@@ -1135,10 +1135,10 @@ assert "Test26: dry run writes nothing" "$t26_before" "$(sha256sum "$t26_vault/C
 assert "Test26: a tiny reply is skipped with its reason" "yes" "$(grep -q 'tiny.md.*skipped.*below-threshold' "$tmpdir/t26-dry.out" && echo yes || echo no)"
 assert "Test26: a clip with no thread is skipped with its reason" "yes" "$(grep -q 'nothread.md.*skipped.*no-thread' "$tmpdir/t26-dry.out" && echo yes || echo no)"
 assert "Test26: a new link keeps the clip" "yes" "$(grep -q 'links.md.*kept.*new-links' "$tmpdir/t26-dry.out" && echo yes || echo no)"
-assert "Test26: a fresh clip is left for its normal first triage, not triage-skipped" "yes" "$(grep -q 'fresh.md.*fresh.*first-triage' "$tmpdir/t26-dry.out" && ! grep 'fresh.md' "$tmpdir/t26-dry.out" | grep -q triage-skipped && echo yes || echo no)"
+assert "Test26: a fresh clip is left for its normal first triage, not triage-skipped" "yes" "$(grep -q 'fresh.md.*fresh.*first-triage' "$tmpdir/t26-dry.out" && ! grep -q triage-skipped < <(grep 'fresh.md' "$tmpdir/t26-dry.out") && echo yes || echo no)"
 assert "Test26: the kept file lists the two kept triaged clips, never the fresh one" "2 no" "$(wc -l <"$tmpdir/t26-kept.txt" | tr -d ' ') $(grep -q 'fresh.md' "$tmpdir/t26-kept.txt" && echo yes || echo no)"
 assert "Test26: the batched command is printed when a kept file was written" "yes" "$(grep -q '^synthesis-batch:.*t26-kept.txt' "$tmpdir/t26-dry.out" && echo yes || echo no)"
-assert "Test26: no batched command is printed without a kept file" "no" "$(node "$PLAN" --vault "$t26_vault" | grep -q '^synthesis-batch:' && echo yes || echo no)"
+assert "Test26: no batched command is printed without a kept file" "no" "$(plan="$(node "$PLAN" --vault "$t26_vault")" && grep -q '^synthesis-batch:' <<< "$plan" && echo yes || echo no)"
 node "$PLAN" --vault "$t26_vault" --apply --kept-file "$tmpdir/t26-kept.txt" >"$tmpdir/t26-apply.out" 2>&1
 t26_links="$t26_vault/Clippings/_evidence/links.md"
 assert "Test26: apply keeps the triage fields (processed stays true)" "yes" "$(grep -q '^processed: true$' "$t26_links" && echo yes || echo no)"
@@ -1150,13 +1150,13 @@ t26_after="$(sha256sum "$t26_links" | cut -d' ' -f1)"
 node "$PLAN" --vault "$t26_vault" --apply >"$tmpdir/t26-apply2.out" 2>&1
 assert "Test26: a second apply is idempotent" "$t26_after" "$(sha256sum "$t26_links" | cut -d' ' -f1)"
 assert "Test26: a re-plan after apply still keeps the link clip (derived fields are not 'already in the clip')" "yes" \
-    "$(node "$PLAN" --vault "$t26_vault" | grep -q 'links.md.*kept.*new-links' && echo yes || echo no)"
+    "$(plan="$(node "$PLAN" --vault "$t26_vault")" && grep -q 'links.md.*kept.*new-links' <<< "$plan" && echo yes || echo no)"
 mkdir -p "$tmpdir/vault-t26b/Clippings"
 printf -- '---\nsource: https://notx.com/jack/status/1?u=twitter.com\nprocessed: true\n---\n# t\n' >"$tmpdir/vault-t26b/Clippings/other.md"
 mkdir -p "$tmpdir/vault-t26c/Clippings"
 printf -- "---\nsource: 'https://x.com/jack/status/31'\nprocessed: 'true'\n---\n# t\n" >"$tmpdir/vault-t26c/Clippings/quoted.md"
 assert "Test26: single-quoted source and processed values are read like unquoted ones" "yes" \
-    "$(node "$PLAN" --vault "$tmpdir/vault-t26c" | grep -q 'quoted.md.*skipped.*no-thread' && echo yes || echo no)"
+    "$(plan="$(node "$PLAN" --vault "$tmpdir/vault-t26c")" && grep -q 'quoted.md.*skipped.*no-thread' <<< "$plan" && echo yes || echo no)"
 if [ "$(id -u)" != "0" ]; then
     mkdir -p "$tmpdir/vault-t26b/Clippings/locked"
     chmod 000 "$tmpdir/vault-t26b/Clippings/locked"
@@ -1170,7 +1170,7 @@ if [ "$(id -u)" != "0" ]; then
     assert "Test26: a partial plan does not write the kept file" "no" \
         "$([ -e "$tmpdir/t26-partial-kept.txt" ] && echo yes || echo no)"
     assert "Test26: a partial plan counts the unreadable directory in the summary" "yes" \
-        "$(grep '^summary:' "$tmpdir/t26-partial.out" | grep -q 'unreadable-dirs=1' && echo yes || echo no)"
+        "$(grep -q 'unreadable-dirs=1' < <(grep '^summary:' "$tmpdir/t26-partial.out") && echo yes || echo no)"
     chmod 755 "$tmpdir/vault-t26b/Clippings/locked"
 fi
 node "$PLAN" --vault "$t26_vault" --kept-file >/dev/null 2>&1; t26_nov=$?
@@ -1192,7 +1192,7 @@ assert "Test26: dangling symlink into Clippings/ is refused without creating tar
 t26_abs_vault="$(cd "$t26_vault" && pwd -P)"
 t26_abs_kept="$(cd "$tmpdir" && pwd -P)/t26-rel-kept.txt"
 assert "Test26: printed synthesis-batch uses resolved paths" "yes yes no" \
-    "$(grep '^synthesis-batch:' "$tmpdir/t26-rel.out" | grep -qF "$t26_abs_vault" && echo yes || echo no) $(grep '^synthesis-batch:' "$tmpdir/t26-rel.out" | grep -qF "$t26_abs_kept" && echo yes || echo no) $(grep '^synthesis-batch:' "$tmpdir/t26-rel.out" | grep -qF './vault-t26' && echo yes || echo no)"
+    "$(grep -qF "$t26_abs_vault" < <(grep '^synthesis-batch:' "$tmpdir/t26-rel.out") && echo yes || echo no) $(grep -qF "$t26_abs_kept" < <(grep '^synthesis-batch:' "$tmpdir/t26-rel.out") && echo yes || echo no) $(grep -qF './vault-t26' < <(grep '^synthesis-batch:' "$tmpdir/t26-rel.out") && echo yes || echo no)"
 mkdir -p "$tmpdir/vault-t26e/Clippings"
 t26e_thread=$'\n## Thread\n<!-- fxtwitter thread -->\n\n**@jack** (author) https://x.com/jack/status/59\n\n> see https://example.com/yaml-scalar for details'
 printf -- '---\nsource: >-\n  https://x.com/jack/status/51\nprocessed: |-\n  true\n---\n# t\n%s\n' "$t26e_thread" >"$tmpdir/vault-t26e/Clippings/block-scalar.md"
@@ -1211,7 +1211,7 @@ assert "Test26: apply drops unindented items across a comment, keeps the comment
 t26e_un_sum="$(sha256sum "$t26e_un" | cut -d' ' -f1)"
 node "$PLAN" --vault "$tmpdir/vault-t26e" --apply >/dev/null 2>&1; t26e_rc2=$?
 assert "Test26: a second apply after dropping unindented items exits 0 and is idempotent" "0 $t26e_un_sum" "$t26e_rc2 $(sha256sum "$t26e_un" | cut -d' ' -f1)"
-assert "Test26: the printed command says it is paid and held for the operator" "yes" "$(grep '^synthesis-batch:' "$tmpdir/t26-dry.out" | grep -q 'paid' && grep '^synthesis-batch:' "$tmpdir/t26-dry.out" | grep -q 'held for the operator' && echo yes || echo no)"
+assert "Test26: the printed command says it is paid and held for the operator" "yes" "$(grep -q 'paid' < <(grep '^synthesis-batch:' "$tmpdir/t26-dry.out") && grep -q 'held for the operator' < <(grep '^synthesis-batch:' "$tmpdir/t26-dry.out") && echo yes || echo no)"
 assert "Test26: a look-alike host is not an X clip" "summary: seen=0 kept=0 skipped=0 fresh=0 triage-skipped=0 to-synthesise=0" \
     "$(node "$PLAN" --vault "$tmpdir/vault-t26b" | grep '^summary:')"
 t26d="$tmpdir/vault-t26d/Clippings"

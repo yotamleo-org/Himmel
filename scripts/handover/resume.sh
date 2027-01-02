@@ -110,10 +110,10 @@ if [ "$mode" = "list" ]; then
 fi
 
 raw="${id#\#}"
-if printf '%s' "$raw" | grep -qiE '^[A-Za-z][A-Za-z0-9-]*-[0-9]+$'; then
+if grep -qiE '^[A-Za-z][A-Za-z0-9-]*-[0-9]+$' <<< "$raw"; then
   key="$(printf '%s' "$raw" | tr '[:lower:]' '[:upper:]')"
   forms=("$key")
-elif printf '%s' "$raw" | grep -qE '^[0-9]+$'; then
+elif grep -qE '^[0-9]+$' <<< "$raw"; then
   forms=("${jira_uc}-${raw}" "#${raw}")
 else
   echo "resume.sh: invalid ID '$id' (want #N, ${jira_uc}-N, or a bare number)" >&2

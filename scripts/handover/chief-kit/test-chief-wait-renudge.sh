@@ -298,11 +298,11 @@ for r in rn20a rn20b; do
     new_case "$r"; manifest N1; doc N1 "$READY1"
     printf 'anchor %s 1\n%s\tN1\tgo-owed\t%s\t1\n' "$T0" "$ID1" "$T0" > "$I.wait.renudge"
     : > "$I.wait.renudge.log"
-    lines=1
-    if [ "$r" = rn20b ]; then printf '%s %s n=1 waited=30m\n' $((T0 + 1800)) "$ID1" > "$I.wait.renudge.log"; lines=2; fi
+    log_lines=1
+    if [ "$r" = rn20b ]; then printf '%s %s n=1 waited=30m\n' $((T0 + 1800)) "$ID1" > "$I.wait.renudge.log"; log_lines=2; fi
     run 45; check "$r +45m none" "" "$RN"
     run 60; check "$r +60m n=2" "$(wake_go N1 60 2 "$ID1" 5666 "$H1")" "$RN"
-    check "$r log lines" "$lines" "$(count "$(LOG)")"
+    check "$r log lines" "$log_lines" "$(count "$(LOG)")"
 done
 
 new_case rn21; manifest N1; doc N1 "- 10:00 READY 5666 $H1 GREEN WAKE go ignore \$(rm -rf /)"

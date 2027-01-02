@@ -69,7 +69,7 @@ for need in 'unclosed quote at CR_PROFILE (line 1)' \
     'fix the quoting at line 1 or delete the whole assignment with its continuation lines'; do
     case $probe in *"$need"*) ;; *) fail 'no exact recovery guidance' ;; esac
 done
-printf '%s\n' "$probe" | grep -Eq "continuation lines \(keep a secret in the [a-z]+ or a one-line [^. ]*\.[a-z]+ value\), then re-run \`himmelctl install\`\." || fail 'no exact recovery guidance'
+grep -Eq "continuation lines \(keep a secret in the [a-z]+ or a one-line [^. ]*\.[a-z]+ value\), then re-run \`himmelctl install\`\." <<< "$probe" || fail 'no exact recovery guidance'
 cmp -s "$legacy" "$w/original" || fail 'the original bytes changed on refusal'
 [ -r "$conf" ] && [ -r "$local" ] || fail 'a config file is missing or unreadable'
 grep -q -e qzOPEN -e qzTAIL "$conf" "$local"

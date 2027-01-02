@@ -136,7 +136,7 @@ probe_version() {
   local cmd_arr out
   read -r -a cmd_arr <<< "$VERSION_COMMAND"
   command -v "${cmd_arr[0]}" >/dev/null 2>&1 || return 1
-  if command -v timeout >/dev/null 2>&1 && timeout --help 2>&1 | grep -qi 'coreutils\|GNU'; then
+  if command -v timeout >/dev/null 2>&1 && grep -qi 'coreutils\|GNU' < <(timeout --help 2>&1); then
     out=$(timeout 20 "${cmd_arr[@]}" 2>&1)
   else
     out=$("${cmd_arr[@]}" 2>&1)

@@ -111,24 +111,24 @@ r="$(run --refresh 2>&1)"; rc=$?
 [ "$(cat "$out/.fp")" = "$(cat "$W/fp.keep")" ] && pass "collection elsewhere: fingerprint not advanced" || fail "fingerprint advanced on wrong collection path"
 printf '%s\n' "$out/docs" > "$calls.registered"
 
-cp -r "$plan" "$W/plan2"
+cp -R "$plan" "$W/plan2"
 printf '../../escape\t1\t1\t1\t3\tv1\tc\t\tbugs\tx\n' >> "$W/plan2/stage3/placement.tsv"
 r="$(ROADMAP_QMD_BIN="$W/qmd" bash "$SUT" --refresh --plan-dir "$W/plan2" --out "$W/out2" 2>&1)"; rc=$?
 [ "$rc" != 0 ] && pass "bad ticket key: refresh non-zero" || fail "bad ticket key rc=0"
 [ ! -e "$W/out2/escape.md" ] && pass "bad ticket key: nothing written outside docs" || fail "path-traversal key wrote a file"
 
-cp -r "$plan" "$W/plan3"
+cp -R "$plan" "$W/plan3"
 sed -i.bak 's/Knowledge substrate/Guard-safety/' "$W/plan3/stage1/C01.tsv"; rm -f "$W/plan3/stage1/C01.tsv.bak"
 ROADMAP_QMD_BIN="$W/qmd" bash "$SUT" --refresh --plan-dir "$W/plan3" --out "$W/out3" >/dev/null 2>&1
 [ "$(find "$W/out3/docs" -name 'theme-*.md' | wc -l)" -eq 2 ] && pass "slug collision: both theme docs kept" || fail "slug collision overwrote a theme doc"
 
-cp -r "$plan" "$W/plan4"; before4="$(cd "$W/plan4" && find . -type f | sort | xargs sha256sum | sha256sum)"
+cp -R "$plan" "$W/plan4"; before4="$(cd "$W/plan4" && find . -type f | sort | xargs sha256sum | sha256sum)"
 ROADMAP_QMD_BIN="$W/qmd" bash "$SUT" --refresh --plan-dir "$W/plan4" --out "$W/plan4/stage1/.." >/dev/null 2>&1; rc2=$?
 [ "$rc2" != 0 ] && pass "out overlapping the plan dir: refresh non-zero" || fail "overlapping out rc=0"
 [ "$before4" = "$(cd "$W/plan4" && find . -type f | sort | xargs sha256sum | sha256sum)" ] && pass "overlapping out: plan dir intact" || fail "overlapping out destroyed the plan dir"
 
 for rel in docs docs.new; do
-    mkdir -p "$W/pg-o-$rel"; cp -r "$plan" "$W/pg-o-$rel/$rel"
+    mkdir -p "$W/pg-o-$rel"; cp -R "$plan" "$W/pg-o-$rel/$rel"
     pb="$(cd "$W/pg-o-$rel/$rel" && find . -type f | sort | xargs sha256sum | sha256sum)"
     ROADMAP_QMD_BIN="$W/qmd" bash "$SUT" --refresh --plan-dir "$W/pg-o-$rel/$rel" --out "$W/pg-o-$rel" >/dev/null 2>&1
     [ "$pb" = "$(cd "$W/pg-o-$rel/$rel" && find . -type f | sort | xargs sha256sum | sha256sum)" ] && pass "plan dir named $rel under out survives a refresh" || fail "plan dir named $rel was destroyed"

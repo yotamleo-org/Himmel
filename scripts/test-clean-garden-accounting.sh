@@ -155,7 +155,7 @@ run_clean() {
 
 assert_line() {
     local name="$1" output="$2" first="$3" second="${4:-}"
-    if printf '%s\n' "$output" | grep -F "$first" | grep -Fq "$second"; then
+    if grep -Fq "$second" < <(printf '%s\n' "$output" | grep -F "$first"); then
         pass "$name"
     else
         fail "$name" "$output"

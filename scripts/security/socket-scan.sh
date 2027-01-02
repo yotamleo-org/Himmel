@@ -52,7 +52,7 @@ fi
 
 key="${SOCKET_DEV_API_KEY:-}"
 if [ -z "$key" ]; then
-    line="$("$SECRETS" get --no-dotenv SOCKET_DEV_API_KEY 2>/dev/null | grep -m1 '^SOCKET_DEV_API_KEY=')" || line=""
+    line="$("$SECRETS" get --no-dotenv SOCKET_DEV_API_KEY 2>/dev/null)" && line="$(grep -m1 '^SOCKET_DEV_API_KEY=' <<< "$line")" || line=""
     key="${line#SOCKET_DEV_API_KEY=}"
 fi
 if [ -z "$key" ]; then

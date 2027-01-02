@@ -69,7 +69,7 @@ eq "check: a remote URL in the Q config refuses" 3 "$(python3 -I "$QL" check --r
 python3 -I "$HERE/pins.py" disposable "$W/q/q-master.sqlite" "$W/qcopy.sqlite" --seal "$W/q/q-master.seal.json" >/dev/null
 sqlite3 "$W/qcopy.sqlite" "update documents set title='x' where id=1"
 eq "check: a changed Q digest on a disposable copy refuses" 3 "$(python3 -I "$QL" "${QC[@]}" --copy "$W/qcopy.sqlite" >/dev/null 2>&1; echo $?)"
-cp -r "$W/models" "$W/models2"; printf 'swapped\n' >> "$W/models2/hf_ggml-org_qwen3-reranker-0.6b-q8_0.gguf"
+cp -R "$W/models" "$W/models2"; printf 'swapped\n' >> "$W/models2/hf_ggml-org_qwen3-reranker-0.6b-q8_0.gguf"
 eq "check: a changed pinned weight refuses" 3 "$(python3 -I "$QL" check --ready "$R" --master "$W/q/q-master.sqlite" --config-dir "$W/cfg-q" --models-dir "$W/models2" >/dev/null 2>&1; echo $?)"
 python3 -I -c 'import json,sys; r=json.load(open(sys.argv[1])); r["q_source_manifest_sha256"]="0"*64; json.dump(r, open(sys.argv[2],"w"))' "$R" "$W/q-ready-extra.json"
 eq "check: a Q-ready source manifest with an extra Q-only doc refuses" 3 "$(python3 -I "$QL" check --ready "$W/q-ready-extra.json" --master "$W/q/q-master.sqlite" --config-dir "$W/cfg-q" --models-dir "$W/models" >/dev/null 2>&1; echo $?)"

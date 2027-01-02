@@ -344,7 +344,7 @@ meta_rc=0
 meta=$(gh_pr_view --json state,url,number,headRefOid,baseRefName,headRefName \
         --jq '"\(.state)|\(.url)|\(.number)|\(.headRefOid)|\(.baseRefName)|\(.headRefName)"' 2>&1) || meta_rc=$?
 if [ "$meta_rc" -ne 0 ]; then
-    if printf '%s' "$meta" | grep -qi 'no pull requests found'; then
+    if grep -qi 'no pull requests found' <<< "$meta"; then
         echo "merge-on-green: no open PR for the target — nothing to merge."
         audit "NOOP reason=no-open-pr selector=${selector:-<cwd-branch>}"
         exit 0

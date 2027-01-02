@@ -24,7 +24,7 @@ pass() { printf 'ok - %s\n' "$1"; }
 fail() { printf 'FAIL - %s\n' "$1"; fails=$((fails + 1)); }
 has() {
     [ -r "$1" ] || return 1
-    tr '\n' ' ' < "$1" | LC_ALL=C grep -qiE "$2"
+    LC_ALL=C grep -qiE "$2" < <(tr '\n' ' ' < "$1")
 }
 
 if has "$PREFACE" 'default-if-no-ruling \(<N> min\)'; then

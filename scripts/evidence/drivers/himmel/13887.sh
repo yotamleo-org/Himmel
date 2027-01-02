@@ -77,7 +77,7 @@ calls="$work/calls"
 mkdir -p "$settings" "$work/none" "$primary/scripts"
 printf '{"policy":{"DOCTORCAD_WORKTREE_PRUNE":"off"}}\n' >"$settings/config.json"
 git init -q "$primary"
-cp -r "$repo/scripts/lib" "$primary/scripts/lib"
+cp -R "$repo/scripts/lib" "$primary/scripts/lib"
 cp "$repo/scripts/doctor-cadence.sh" "$repo/scripts/doctor-counts.sh" "$primary/scripts/"
 # shellcheck disable=SC2016  # the stubs expand these when they run
 printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$1" >>"$CALLS"\n[ "$1" != pr-cache ] || echo row\n' >"$primary/scripts/worktree.sh"

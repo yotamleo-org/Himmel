@@ -203,9 +203,9 @@ printf -- '---\ntype: daily\ndate: %s\n---\n\n# %s\n' "$BD" "$BD"     > "$tmp/50
 printf -- '---\ntype: daily\ndate: %s\n---\n\n# %s\n' "$BUTC" "$BUTC" > "$tmp/50-Journal/Daily/$BUTC.md"
 node "$TOOL" --vault "$tmp" --date "$BD"   >/dev/null 2>&1
 node "$TOOL" --vault "$tmp" --date "$BUTC" >/dev/null 2>&1
-if grep -F 'Promoted → subjects:' "$tmp/50-Journal/Daily/$BD.md" | grep -qF '[[30-Resources/Concepts/Boundary-Subject]]'; then f=yes; else f=no; fi
+if grep -qF '[[30-Resources/Concepts/Boundary-Subject]]' < <(grep -F 'Promoted → subjects:' "$tmp/50-Journal/Daily/$BD.md"); then f=yes; else f=no; fi
 assert "promotion lands in the LOCAL-day note ($BD)" "yes" "$f"
-if grep -F 'Promoted → subjects:' "$tmp/50-Journal/Daily/$BUTC.md" | grep -qF 'Boundary-Subject'; then f=leaked; else f=excluded; fi
+if grep -qF 'Boundary-Subject' < <(grep -F 'Promoted → subjects:' "$tmp/50-Journal/Daily/$BUTC.md"); then f=leaked; else f=excluded; fi
 assert "promotion does NOT appear in the UTC-day note ($BUTC)" "excluded" "$f"
 
 echo "Test 14: triage + synthesize runbooks wire daily-timeline.mjs"

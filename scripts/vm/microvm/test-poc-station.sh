@@ -223,7 +223,7 @@ sut LIFETIME='43200\tSTOP'
 [ "$rc" = 1 ] && [ "$(phases)" = first-up ] && gone && ok "a missing lifetime flag fails first-up" || bad "lifetime STOP passed first-up (rc=$rc)"
 
 sut SIGNAL_AT=ssh-poc
-grep -E 'instances delete|^FINISHED' <<< "$log" | head -1 | grep -q 'instances delete' && early=1 || early=0
+grep -q 'instances delete' < <(grep -E 'instances delete|^FINISHED' <<< "$log" | head -1) && early=1 || early=0
 [ "$rc" = 143 ] && [ "$(phases)" = first-up,spike,poc ] && torn && gone && [ "$(count ' delete ')" = 2 ] && [ "$early" = 1 ] \
     && ok "SIGTERM mid-poc tears down once, without waiting for the phase" || bad "SIGTERM mid-poc: rc=$rc early=$early log=$log"
 sleep 2

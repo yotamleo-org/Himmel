@@ -1166,7 +1166,7 @@ for pair in "codex-rollout.jsonl:Codex" "antigravity-steps.jsonl:Antigravity"; d
     cp "$(dirname "$HOOK")/testdata/transcripts/${pair%%:*}" "$SB/transcript.jsonl"
     run_hook "$SB" Stop >/dev/null
     NOTE="$(find "$SB/vault" -name '*.md' -print)"
-    if [ -f "$NOTE" ] && note_section "$NOTE" "Files Touched" | grep -Fxq -- "- \`unrelated.txt\`"; then
+    if [ -f "$NOTE" ] && grep -Fxq -- "- \`unrelated.txt\`" < <(note_section "$NOTE" "Files Touched"); then
         pass "${pair##*:} keeps the working-tree diff for Files Touched"
     else
         fail "${pair##*:} lost the working-tree diff for Files Touched"

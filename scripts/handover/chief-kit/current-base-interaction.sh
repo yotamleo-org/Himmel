@@ -65,7 +65,7 @@ sg() { env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_COMMON_DIR git -
 sgt() { GIT_TERMINAL_PROMPT=0 ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" 300} env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_COMMON_DIR git -C "$S/repo" -c core.hooksPath=/dev/null "$@"; }
 ag() { env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_COMMON_DIR git -C "$ANCHOR" "$@"; }
 sha256_stdin() { _go_sha256; }
-is_suite() { printf '%s\n' "$1" | grep -qE "$SUITE_RE"; }
+is_suite() { grep -qE "$SUITE_RE" <<< "$1"; }
 is_js_suite() { case "$1" in *.test.mjs|*.test.js|*.test.ts) return 0 ;; esac; return 1; }
 
 tleft() {
@@ -273,7 +273,7 @@ rb_nwo() {
         *) return 1 ;;
     esac
     url="${url%.git}"; url="${url#*github.com[:/]}"
-    printf '%s\n' "$url" | grep -qE '^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$' || return 1
+    grep -qE '^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$' <<< "$url" || return 1
     printf '%s' "$url"
 }
 
@@ -283,7 +283,7 @@ rb_gh() {
     local out="$1" pid left lim n=0
     shift
     left=$((RB_DEADLINE - SECONDS))
-    if [ "$left" -lt 1 ]; then RB_WHY=timeout; return 1; fi
+    if [ "$left" -lt 1 ]; then RB_WHY="timeout"; return 1; fi
     RB_READS=$((RB_READS + 1))
     lim=$((left * 10))
     "$INTERACTION_GH" "$@" > "$out" 2> /dev/null < /dev/null &
@@ -296,7 +296,7 @@ rb_gh() {
             while kill -0 "$pid" 2> /dev/null && [ "$n" -lt 10 ]; do sleep 0.1; n=$((n + 1)); done
             kill -KILL "$pid" 2> /dev/null || true  # swallow-ok: the job may have just exited
             { wait "$pid"; } 2> /dev/null || true  # swallow-ok: reaping the killed job
-            RB_WHY=timeout
+            RB_WHY="timeout"
             return 1
         fi
         sleep 0.1
@@ -308,7 +308,7 @@ rb_gh() {
 
 rb_tick() {
     [ "$SECONDS" -lt "$RB_DEADLINE" ] && return 0
-    RB_WHY=timeout
+    RB_WHY="timeout"
     return 1
 }
 
@@ -324,8 +324,8 @@ rb_cache_valid() {
     [ "$(rec_field "$f" schema)" = himmel-interaction-ci-base-v1 ] || return 1
     [ "$(rec_field "$f" pr)" = "$PR" ] && [ "$(rec_field "$f" head_sha)" = "$H" ] || return 1
     [ "$(rec_field "$f" run_id)" = "$RB_RID" ] && [ "$(rec_field "$f" run_attempt)" = "$RB_ATT" ] || return 1
-    for k in merge_sha ci_base tree_sha; do rec_field "$f" "$k" | grep -qE '^[0-9a-f]{40}$' || return 1; done
-    rec_field "$f" plan_job_id | grep -qE '^[1-9][0-9]*$' || return 1
+    for k in merge_sha ci_base tree_sha; do grep -qE '^[0-9a-f]{40}$' < <(rec_field "$f" "$k") || return 1; done
+    grep -qE '^[1-9][0-9]*$' < <(rec_field "$f" plan_job_id) || return 1
     [ "$(rec_field "$f" run_created_at)" = "$RB_CREATED" ]
 }
 
@@ -661,7 +661,7 @@ rec_carried() {
     rec_core "$f" "$b1" "$judge" v3 && [ "$(rec_field "$f" result)" = PASS ] || return 1
     sg cat-file -e "$b1^{commit}" 2>/dev/null && sg merge-base --is-ancestor "$b1" "$B" 2>/dev/null || return 1
     rb0=$(rec_field "$f" b0)
-    printf '%s\n' "$rb0" | grep -qE '^[0-9a-f]{40}$' || return 1
+    grep -qE '^[0-9a-f]{40}$' <<< "$rb0" || return 1
     if [ "$rb0" != "$B0" ]; then
         sg cat-file -e "$rb0^{commit}" 2>/dev/null && sg merge-base --is-ancestor "$rb0" "$B0" 2>/dev/null || return 1
     fi
@@ -869,7 +869,7 @@ exec_floor() {
                             esac ;;
                     esac ;;
             esac
-            if [ "$st_final" = flaky ] && prior_flaky "$rec" "$s"; then st_final=timeout; fi
+            if [ "$st_final" = flaky ] && prior_flaky "$rec" "$s"; then st_final="timeout"; fi
             case "$st_final" in
                 fail) any_fail=1 ;;
                 unrun|refused|flaky) any_retry=1; [ -n "$reason" ] && [ "$reason" != "-" ] || reason="$st_final:$s" ;;

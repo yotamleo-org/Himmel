@@ -41,7 +41,7 @@ if [ "$rc" = 1 ] && [[ "$out" == *"--delta"* ]] && [[ "$out" != *"--gamma"* ]]; 
 
 printf '# keep me\n' > bl2.tsv
 bash "$lint" --baseline bl2.tsv --write-baseline > /dev/null
-if head -1 bl2.tsv | grep -q '^# keep me' && grep -q -- '--gamma' bl2.tsv; then ok "4 --write-baseline keeps #-lines"; else bad "4 write-baseline"; fi
+if grep -q '^# keep me' < <(head -1 bl2.tsv) && grep -q -- '--gamma' bl2.tsv; then ok "4 --write-baseline keeps #-lines"; else bad "4 write-baseline"; fi
 
 git add -A && git commit -qm drift
 echo 'x' >> README.txt && git add README.txt

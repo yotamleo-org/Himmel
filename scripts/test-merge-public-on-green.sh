@@ -127,7 +127,7 @@ assert_checkci_has() {
 }
 merge_line() { grep -E '^pr merge( |$)' "$LAST_GH_LOG" 2>/dev/null; }
 assert_merge_has() {
-    if merge_line | grep -qF -- "$2"; then pass
+    if grep -qF -- "$2" < <(merge_line); then pass
     else fail "$1 (pr merge invocation lacks '$2'; got: $(merge_line 2>/dev/null || echo '<no pr merge call>'))"; fi
 }
 

@@ -205,7 +205,7 @@ fresh; out=$(vm_maintain STUB_REFUSE_UNSCANNED=1 2>&1); rc=$?
 check "R10b the vmsdk that refuses an unscanned snapshot still takes a normal run" scanned_run_check
 planted_check() {
     [ "$rc" -ne 0 ] && grep -q "FAILED secret-scan" <<<"$out" && grep -qF "/home/osboxes/himmel/.env" <<<"$out" \
-      && ! grep FAILED <<<"$out" | grep -qF -e "--no-secret-scan" && [ ! -s "$WORK/state/newest-good.tsv" ] \
+      && ! grep -qF -e "--no-secret-scan" < <(grep FAILED <<<"$out") && [ ! -s "$WORK/state/newest-good.tsv" ] \
       && [ "$(grep '^sdk' "$LOG" | tail -n1)" = "sdk $VM down" ]
 }
 fresh; out=$(vm_maintain STUB_PLANTED_SECRET=1 2>&1); rc=$?
