@@ -309,8 +309,6 @@ scripts/eval/retrieval-eval/test-answer-ab.sh	local	behaviour suite, new eval wi
 scripts/eval/retrieval-eval/test-retrieval-eval.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/eval/review-panel/test-review-panel-b.sh	pr	trust-path
 scripts/eval/review-panel/test-review-panel.sh	pr	trust-path
-scripts/eval/review-panel/test-review-panel-c.sh	pr	trust-path
-scripts/eval/review-panel/test-review-panel-d.sh	pr	trust-path
 scripts/eval/sandbox-poc/test-probe.sh	pr	guard
 scripts/eval/scrape-bench/test-scrape-bench.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/eval/test-autocompact-ab.sh	local	behaviour suite, 0 catches in the 400-PR audit window
@@ -391,9 +389,6 @@ scripts/handover/chief-kit/test-gen-briefs.sh	pr	catch:2887
 scripts/handover/chief-kit/test-gen-judge-brief.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/handover/chief-kit/test-gh-read.sh	pr	trust-path
 scripts/handover/chief-kit/test-go.sh	pr	trust-path
-scripts/handover/chief-kit/test-go-b.sh	pr	trust-path
-scripts/handover/chief-kit/test-go-c.sh	pr	trust-path
-scripts/handover/chief-kit/test-go-d.sh	pr	trust-path
 scripts/handover/chief-kit/test-grant-round.sh	pr	trust-path
 scripts/handover/chief-kit/test-handoff-facts.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/handover/chief-kit/test-handover-token-grammar.sh	local	new since the audit, behaviour suite
@@ -595,6 +590,8 @@ scripts/hooks/test-block-destructive-commands-c.sh	pr	guard
 scripts/hooks/test-block-destructive-commands-d.sh	pr	guard
 scripts/hooks/test-block-docker-privesc.sh	pr	guard
 scripts/hooks/test-block-edit-live-settings.sh	pr	guard
+scripts/hooks/test-block-edit-live-settings-b.sh	pr	guard
+scripts/hooks/test-block-edit-live-settings-c.sh	pr	guard
 scripts/hooks/test-block-edit-on-main.sh	pr	guard
 scripts/hooks/test-block-fork-sync-pr.sh	pr	guard
 scripts/hooks/test-block-git-stash.sh	pr	guard
@@ -603,6 +600,8 @@ scripts/hooks/test-block-himmel-config-writes.sh	pr	guard
 scripts/hooks/test-block-infra-destroy.sh	pr	guard
 scripts/hooks/test-block-pr-check-args.sh	pr	guard
 scripts/hooks/test-block-read-secrets.sh	pr	guard
+scripts/hooks/test-block-read-secrets-b.sh	pr	guard
+scripts/hooks/test-block-read-secrets-c.sh	pr	guard
 scripts/hooks/test-block-rogue-codex-exec.sh	pr	guard
 scripts/hooks/test-block-unresolved-cr-merge.sh	pr	guard
 scripts/hooks/test-block-vault-sweep.sh	pr	guard

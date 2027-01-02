@@ -1092,6 +1092,8 @@ else
   check_os_timeout_2267 Linux "scripts/hooks/test-block-edit-live-settings.sh" "600"
   check_os_timeout_2267 Darwin "scripts/hooks/test-block-edit-live-settings.sh" "3600"
   check_os_timeout_2267 Darwin "/repo/scripts/hooks/test-block-edit-live-settings.sh" "3600"
+  check_os_timeout_2267 Darwin "scripts/hooks/test-block-edit-live-settings-b.sh" "3600"
+  check_os_timeout_2267 Darwin "/repo/scripts/hooks/test-block-edit-live-settings-c.sh" "3600"
   check_os_timeout_2267 Linux "scripts/test-adopt-sequences.sh" "600"
   check_os_timeout_2267 Darwin "scripts/test-adopt-sequences.sh" "1200"
   check_os_timeout_2267 Darwin "/repo/scripts/test-adopt-sequences.sh" "1200"

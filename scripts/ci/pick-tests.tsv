@@ -11,8 +11,7 @@
 ^scripts/eval/qmd-quality/golden/.*\.jsonl$	scripts/eval/qmd-quality/test-qmd-quality.sh
 ^scripts/state/alerts\.mjs$	scripts/cleanup/test-retire-map-jobs.sh
 ^scripts/lib/provenance-read\.sh$	scripts/test-uninstall-provenance*.sh
-^scripts/lib/go-gate\.sh$	scripts/handover/chief-kit/test-go.sh scripts/handover/chief-kit/test-go-b.sh scripts/handover/chief-kit/test-go-c.sh scripts/handover/chief-kit/test-go-d.sh scripts/handover/test-merge-on-green*.sh
-^scripts/handover/chief-kit/test-go\.sh$	scripts/handover/chief-kit/test-go-b.sh scripts/handover/chief-kit/test-go-c.sh scripts/handover/chief-kit/test-go-d.sh
+^scripts/lib/go-gate\.sh$	scripts/handover/chief-kit/test-go.sh scripts/handover/test-merge-on-green*.sh
 ^scripts/cr/test-impacted-suites\.sh$	scripts/cr/test-impacted-suites-b.sh
 ^scripts/ci/run-shell-tests\.sh$	scripts/ci/test-run-shell-tests*.sh
 ^scripts/ci/pick-tests\.tsv$	scripts/ci/test-pick-tests.sh scripts/cr/test-pr-check-prepublish.sh
@@ -40,9 +39,9 @@
 ^(scripts|plugins|marketplace)/.*\.(sh|mjs|py)$	scripts/lint/test-check-state-db-writes.sh	wide
 ^(\.claude/settings\.json|docs/internals/lane-parity\.md)$	scripts/lanes/test-lane-parity-check.sh scripts/antigravity/test-antigravity-hook-parity.sh
 ^marketplace/plugins/[^/]+/hooks/	scripts/lanes/test-lane-parity-check.sh scripts/antigravity/test-antigravity-hook-parity.sh	wide
-^\.github/workflows/[^/]+\.ya?ml$	scripts/ci/test-ci-container-jobs.sh scripts/ci/test-ci-main-cron.sh scripts/ci/test-workflow-red-workflow.sh scripts/ci/test-jira-live-workflow.sh scripts/ci/test-model-nightly-workflow.sh scripts/ci/test-check-run-timelines.sh scripts/ci/test-ship-gate-Judge-and-settle.sh scripts/upstreams/test-ci-tool-pins.sh scripts/handover/chief-kit/test-tick-fields-late-holds.sh
+^\.github/workflows/[^/]+\.ya?ml$	scripts/ci/test-ci-container-jobs.sh scripts/ci/test-ci-gate.sh scripts/ci/test-ci-job-timeouts.sh scripts/ci/test-touched.sh scripts/ci/test-ci-main-cron.sh scripts/ci/test-workflow-red-workflow.sh scripts/ci/test-jira-live-workflow.sh scripts/ci/test-model-nightly-workflow.sh scripts/ci/test-check-run-timelines.sh scripts/ci/test-ship-gate-Judge-and-settle.sh scripts/upstreams/test-ci-tool-pins.sh scripts/handover/chief-kit/test-tick-fields-late-holds.sh
 ^\.github/workflows/ci\.yml$	scripts/vm/boat/test-boat-run*.sh
-^\.github/workflows/pr\.yml$	scripts/ci/test-pick-tests.sh scripts/ci/test-pick-parts.sh scripts/ci/test-ci-container-jobs.sh
+^\.github/workflows/pr\.yml$	scripts/ci/test-pr-title-step.sh scripts/ci/test-pick-tests.sh scripts/ci/test-pick-parts.sh scripts/ci/test-ci-container-jobs.sh
 ^scripts/config-ui/(status-(github|types)\.ts|tests/test-status-page-flow\.sh)$	scripts/evidence/test-driver-key-store.sh
 ^scripts/evidence/drivers/.*\.sh$	scripts/evidence/test-driver-key-store.sh	wide
 ^scripts/luna/qmd-staleness\.sh$	scripts/eval/retrieval-eval/test-retrieval-eval.sh	wide
@@ -57,6 +56,8 @@
 ^\.gitleaks\.toml$	scripts/ci/test-check-packed-files.sh
 ^scripts/lint/shell-lint-baseline\.tsv$	scripts/luna/test-post-merge-refresh.sh	wide
 ^scripts/(lib/js-tests-end\.sh|ci/node-suite-reporter\.mjs)$	package:marketplace/plugins/himmel-bus package:scripts/himmel-run
+^scripts/hooks/test-block-edit-live-settings\.sh$	scripts/hooks/test-block-edit-live-settings-b.sh scripts/hooks/test-block-edit-live-settings-c.sh
+^scripts/hooks/test-block-read-secrets\.sh$	scripts/hooks/test-block-read-secrets-b.sh scripts/hooks/test-block-read-secrets-c.sh
 ^scripts/hooks/test-block-destructive-commands-[a-d]\.sh$	scripts/ci/test-corpus-sandbox.sh	wide
 ^scripts/hooks/run-hook-with-bash\.js$	go:core
 ^scripts/lint/staticcheck/	go:core go:controlplane

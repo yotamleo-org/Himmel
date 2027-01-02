@@ -281,7 +281,7 @@ _suite_timeout_for() {
         printf '1800'; return 0 ;;
       scripts/cr/test-pr-check-rounds.sh|scripts/cr/test-pr-check-rounds-[bc].sh|*/scripts/cr/test-pr-check-rounds.sh|*/scripts/cr/test-pr-check-rounds-[bc].sh)
         printf '3400'; return 0 ;;
-      scripts/hooks/test-block-edit-live-settings.sh|*/scripts/hooks/test-block-edit-live-settings.sh)
+      scripts/hooks/test-block-edit-live-settings.sh|scripts/hooks/test-block-edit-live-settings-[bc].sh|*/scripts/hooks/test-block-edit-live-settings.sh|*/scripts/hooks/test-block-edit-live-settings-[bc].sh)
         printf '3600'; return 0 ;;
     esac
     printf '%s' $(( $(_suite_timeout_for "$1" linux) * darwin_cap_mult ))
@@ -921,7 +921,11 @@ suite_lock_queue_leave() {
 
 _suite_lock_queue_ticket_dead() {
   local dir="$1" o_pid o_host o_started o_seen o_ts o_stale_after now_ns age=-1 dated=0 same_host=0 probe_rc=0
-  _suite_lock_wait_brand "$dir" || return 0
+  if ! _suite_lock_wait_brand "$dir"; then
+    _suite_lock_probe_pid "${dir##*/}" || probe_rc=$?
+    [ "$probe_rc" -eq 1 ] || [ ! -d "$dir" ] || [ -n "$(find "$dir" -maxdepth 0 -mmin +1)" ]
+    return
+  fi
   o_pid=$(_suite_lock_owner_field "$dir/owner" pid)
   case "$o_pid" in *[!0-9]*) o_pid='' ;; esac
   o_host=$(_suite_lock_owner_field "$dir/owner" host)
