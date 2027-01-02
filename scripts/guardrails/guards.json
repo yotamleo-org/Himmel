@@ -179,7 +179,7 @@
     {"id": "claude:PermissionDenied:0", "table": "claude", "harness": "claude", "event": "PermissionDenied", "matcher": "Bash", "timeoutS": 60, "options": []},
     {"id": "claude:PermissionRequest:0", "table": "claude", "harness": "claude", "event": "PermissionRequest", "matcher": null, "timeoutS": 10, "options": []},
     {"id": "claude:PermissionRequest:1", "table": "claude", "harness": "claude", "event": "PermissionRequest", "matcher": null, "timeoutS": 30, "options": []},
-    {"id": "claude:Notification:0", "table": "claude", "harness": "claude", "event": "Notification", "matcher": null, "timeoutS": 10, "options": []},
+    {"id": "claude:Notification:0", "table": "claude", "harness": "claude", "event": "Notification", "matcher": null, "timeoutS": 40, "options": []},
     {"id": "claude:SessionEnd:0", "table": "claude", "harness": "claude", "event": "SessionEnd", "matcher": null, "timeoutS": 10, "command": "node \"$CLAUDE_PROJECT_DIR/scripts/hooks/stop-queue.mjs\" enqueue --key session-run-end -- bun \"$CLAUDE_PROJECT_DIR/scripts/observability/session-run-hook.ts\" session-end"},
     {"id": "codex:PreToolUse:0", "table": "codex", "harness": "codex", "event": "PreToolUse", "matcher": "Bash", "timeoutS": 60, "options": ["--sandbox"]},
     {"id": "codex:PreToolUse:1", "table": "codex", "harness": "codex", "event": "PreToolUse", "matcher": "Bash", "timeoutS": 180, "options": ["--sandbox"]},
