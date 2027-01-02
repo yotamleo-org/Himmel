@@ -26,10 +26,10 @@ How used: installed from the pin, or vendored in-tree where the pin links a vend
 | cook | https://github.com/Leonxlnx/cook | Leonxlnx | MIT | b23cac6fd9439dfddcab61b14808e7bf72549b46 |
 | design-dna | https://github.com/zanwei/design-dna | zanwei | MIT | 593e39bc9e3652734653bd75544a333d7d43615e |
 | design-md | https://github.com/NousResearch/hermes-agent | Nous Research | MIT | v2026.9.24 |
-| diagram-design | https://github.com/cathrynlavery/diagram-design | cathrynlavery | MIT | 987b52658a9dd4f1677a9fdd44c26c41d259bda4 |
+| diagram-design | https://github.com/cathrynlavery/diagram-design | cathrynlavery | MIT | d11bed3ec1e1da14d7c35999b493090a4f28f69a |
 | domain-modeling | https://github.com/mattpocock/skills | Matt Pocock (upstream) / yotamleo (vendor) | MIT | [Vendoring pin](../marketplace/plugins/domain-modeling/VENDORED.md) |
-| emilkowalski-skills | https://github.com/emilkowalski/skills | Emil Kowalski | MIT | 82d613b20ae1ef6e8c1951232d8f8edabf784f95 |
-| find-docs | https://github.com/upstash/context7 | Upstash | MIT | 3925157a3b3e931f5e8fc8538d2c6ba73568f2b8 |
+| emilkowalski-skills | https://github.com/emilkowalski/skills | Emil Kowalski | MIT | 68bb9f8d35d914dc699e2e2e0540ab88d80f3717 |
+| find-docs | https://github.com/upstash/context7 | Upstash | MIT | b289978345e11765b8e84b1875c701c222ccfee3 |
 | frontend-slides | https://github.com/zarazhangrui/frontend-slides | zarazhangrui | MIT | v2.1.0 |
 | gsap-skills | https://github.com/greensock/gsap-skills | greensock | MIT | aed9cfd3277740755f6bfc1155c7aa645403b760 |
 | hallmark | https://github.com/Nutlope/hallmark | Nutlope | MIT | 04977e15f3dfd6ee4b74c887dac3eb52665d6c92 |
