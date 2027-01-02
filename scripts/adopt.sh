@@ -724,6 +724,7 @@ copy_portable() {
       *.sh|scripts/lib/flock-fallback/flock) copy_recorded "$f" exec ;;
       *)    copy_recorded "$f" ;;
     esac
+    prov_begin --writer adopt.sh --target "$TARGET" || true
     echo "  $f"
   done
 }
@@ -2171,8 +2172,6 @@ do_core() {
   chain_floor_install_gate adopt.sh "$DRY_RUN" || exit 1
   print_machine_footprint
   require_tools
-  prov_begin --writer adopt.sh --target "$TARGET" || true
-  trap 'end_record $?' EXIT
   keep_history
   if [[ "$SCOPE" == "project" ]]; then
     plan_codex
