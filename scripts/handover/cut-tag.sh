@@ -152,7 +152,7 @@ if [ "$IS_PRE" -eq 1 ]; then
     N="$_vn"
 fi
 
-NWO=$("$GH_RD" repo view --json owner,name --jq '"\(.owner.login)/\(.name)"' 2>/dev/null)  # swallow-ok: an empty result is refused on the next line
+NWO=$("$GH_RD" repo view --json owner,name --jq '"\(.owner.login)/\(.name)"' 2>/dev/null)
 if [ -z "$NWO" ]; then
     echo "cut-tag: cannot resolve owner/repo (gh repo view --json owner,name failed)" >&2
     exit 1

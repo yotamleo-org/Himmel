@@ -32,7 +32,7 @@ fi
 
 state=""
 while :; do
-    state=$(bounded "$SYSTEMCTL" --user is-active "$UNIT" 2>/dev/null || true) # swallow-ok: is-active exits non-zero for every non-active state; the printed state is judged
+    state=$(bounded "$SYSTEMCTL" --user is-active "$UNIT" 2>/dev/null || true)
     elapsed=$(( $(date +%s) - start ))
     if [ "$state" = "active" ]; then
         echo "OK $UNIT active (elapsed=${elapsed}s)"
