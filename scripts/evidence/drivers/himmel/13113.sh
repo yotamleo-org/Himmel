@@ -37,7 +37,7 @@ db="$w/db/himmel-state.db"
 before="$(sha256sum "$db")" && [ -n "$before" ] || fail "no checksum of the database"
 
 cat >"$w/check.ts" <<'TS'
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 const [, , dir, repo] = process.argv;
 const seed = (name: string) => JSON.parse(readFileSync(join(dir, name), "utf8"))["env"];
@@ -85,7 +85,7 @@ try {
     for (const m of (await r.text()).matchAll(/(?:from|import)\s*\(?\s*"\.?\/([\w-]+\.js)"/g)) if (!files.includes(m[1])) files.push(m[1]);
   }
   check("Status modules reached from app.js", files.filter((f) => f.startsWith("status")).map((f) => f.slice(0, -3)).sort(),
-    ["status", "status-alerts", "status-breakdown", "status-dropped", "status-flow-list", "status-items", "status-live", "status-notes", "status-now", "status-page", "status-start", "status-ticket", "status-waves", "status-workflow"]);
+    readdirSync(join(repo, "scripts/config-ui/public")).filter((f) => /^status.*\.js$/.test(f)).map((f) => f.slice(0, -3)).sort());
   check("modules refused", refused, []);
 } finally {
   s.stop();

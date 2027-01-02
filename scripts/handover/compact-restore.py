@@ -114,7 +114,7 @@ def restore(doc, hook, end, gate):
             raise Refused("pack", state)
         if run_hop(["verify", "--pack", pack, "--transcript", transcript, "--upto", str(upto), "--chiefs", chiefs], end) != 0:
             raise Refused("pack", state)
-        tok = "your RETASK token is `%s`" % token if token else "your RETASK token could not be read from your brief"
+        tok = "your RETASK nonce is `%s`" % token if token else "your RETASK nonce could not be read from your brief"
         if unresolved:
             who = "the chief is unresolved (the proven relays reach `%s`; your record names `%s`)" % (chief, recorded[-1] if recorded else "?")
         else:

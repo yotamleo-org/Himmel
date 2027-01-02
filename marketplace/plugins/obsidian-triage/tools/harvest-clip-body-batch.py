@@ -226,7 +226,7 @@ def canonicalize(url: str):
         new_path = ("/" + "/".join(parts)) if parts else ""
         return urlunparse(("https", "www.reddit.com", new_path.rstrip("/"), "", "", ""))
 
-    if host.endswith("medium.com"):
+    if host == "medium.com" or host.endswith(".medium.com"):
         params = [(k, v) for (k, v) in parse_qsl(query) if k != "source"]
         return urlunparse((p.scheme, host, path, "", urlencode(params), ""))
 

@@ -3,6 +3,7 @@ import { collectOpenPrs, isHoldTicket, isQueuedPr, link, make, many, prBucket, p
 import { CLEAR } from "./status-breakdown.js";
 import { btn, pick, tint } from "./status-live.js";
 import { WRONG, entry } from "./status-flow-list.js";
+import { gates } from "./status-gates.js";
 
 const openBreakdown = (go, step) => go({ ...CLEAR, view: "breakdown", step });
 
@@ -34,8 +35,8 @@ export const STATES = [
   { id: "build", at: "build", c: "agent", col: 0, row: 2, who: ["Worker"], where: ["worktree", "host"], steps: ["agent/building"] },
   { id: "upload", at: "upload", c: "review", col: 0, row: 3, who: ["Worker"], where: ["local", "github"], steps: ["wf/upload"] },
   { id: "checks", at: "checks", c: "checks", col: 0, row: 4, who: ["GitHub"], where: ["ci"], steps: ["wf/checks"] },
-  { id: "review", at: "read", c: "built", col: 0, row: 5, who: ["Reader", "Judge"], where: ["worktree"], steps: [] },
-  { id: "passed", at: "merge.wait", t: "Green, not handed in", why: "All checks are green. Once the reader and the judge found nothing, the chief hands it in.", c: "go", col: 0, row: 6, who: ["Chief"], where: ["github"], steps: ["wf/passed"] },
+  { id: "review", at: "read", c: "built", col: 0, row: 5, who: ["Reviewer", "Judge"], where: ["worktree"], steps: [] },
+  { id: "passed", at: "merge.wait", t: "Green, not handed in", why: "All checks are green. Once the code review and the judge found nothing, the chief hands it in.", c: "go", col: 0, row: 6, who: ["Chief"], where: ["github"], steps: ["wf/passed"] },
   { id: "queue", at: "merge.hand", fix: entry("merge").fix, c: "go", col: 0, row: 7, who: ["Merge service"], where: ["local"], steps: ["wf/queue"] },
   { id: "merged", at: "merge.main", c: "done", col: 0, row: 8, who: ["Merge service"], where: ["github"], steps: ["done/merged"] },
   { id: "full-ci", at: "full", c: "done", col: 0, row: 9, who: ["GitHub"], where: ["ci"], steps: [] },
@@ -53,12 +54,12 @@ const MAIN_ROWS = Math.max(...STATES.map((s) => s.row));
 const STATE_BY_ID = Object.fromEntries(STATES.map((s) => [s.id, s]));
 const STAGE_BY_ID = Object.fromEntries(STAGES.map((s) => [s.id, s]));
 const ROLES = [
-  ["Chief", "Decides what is built next and what goes to main.", ["Gives each ticket to one worker", "Hands a change in once it is read and green"]],
-  ["Worker", "Owns one ticket in its own worktree until it is on main.", ["Writes the change with a test that fails before and passes after", "Runs the proof on a test machine and shows it works end to end", "Uploads it, repairs what the checks or the readers find, joins main when both changed the same lines"]],
-  ["Reader", "Read-only, from another model family than the worker.", ["Looks for faults in the finished version", "Looks again at the repair of what it found"]],
-  ["Judge", "Read-only, beside the reader.", ["Says whether the change does what the ticket asks and the proof shows it"]],
+  ["Chief", "Decides what is built next and what goes to main.", ["Gives each ticket to one worker", "Hands a change in once it is reviewed and green"]],
+  ["Worker", "Owns one ticket in its own worktree until it is on main.", ["Writes the change with a test that fails before and passes after", "Runs the proof on a test machine and shows it works end to end", "Uploads it, repairs what the checks or the reviews find, joins main when both changed the same lines"]],
+  ["Reviewer", "Read-only, from another model family than the author.", ["Reviews the diff of the finished version for bugs", "Reviews again only the fix of what it found"]],
+  ["Judge", "Read-only, beside the reviewer.", ["Says whether the change does what the ticket asks and the proof shows it"]],
   ["GitHub", "Automatic checks on pull requests and on main.", ["Runs the seven checks on each new version", "Runs every test there is on main"]],
-  ["Merge service", "A small program on the chief’s computer.", ["Puts a change on main when it is read, green and unchanged", "Hands it back with the reason when one of these is missing"]],
+  ["Merge service", "A small program on the chief’s computer.", ["Puts a change on main when it is reviewed, green and unchanged", "Hands it back with the reason when one of these is missing"]],
   ["You", "Decide what only you can decide.", ["Approve pull requests from outside authors or robot accounts", "Answer what is under Needs you"]],
 ];
 
@@ -273,7 +274,7 @@ function drawChart(data, ui, go, fits, choose) {
   for (const st of STAGES) drawStage(stages, st, rowY(Math.min(...STATES.filter((x) => x.c === st.id && x.col === 0).map((x) => x.row))), data, ui, go);
 
   const edges = svgEl("g", { class: "pele-edges" });
-  const mainLabels = { 3: "opened", 5: "nothing found", 6: "handed in", 7: "read, green", 8: entry("full.start").t };
+  const mainLabels = { 3: "opened", 5: "nothing found", 6: "handed in", 7: "reviewed, green", 8: entry("full.start").t };
   for (let r = 0; r < MAIN_ROWS; r++) {
     const y1 = rowY(r) + NH;
     const y2 = rowY(r + 1);
@@ -531,6 +532,7 @@ function placePopover(pop, at, stage, id) {
     pop.style.setProperty("top", `${Math.max(0, a.bottom - box.top + 8)}px`);
     pop.style.setProperty("left", `${Math.max(0, Math.min(a.left - box.left - 40, box.width - pop.offsetWidth))}px`);
     pop.classList.add("w21-placed");
+    if (fresh) pop.scrollIntoView?.({ block: "nearest" });
   });
 }
 
@@ -540,6 +542,10 @@ function fill(root, model, ui, go) {
   const choose = (id) => go({ wn: ui.wn === id ? "" : id, ws: "", wa: "" });
 
   const kids = [
+    ...gates(model.prChecks, (id) => ({ count: data.items[id].count, why: unreadReason(STATE_BY_ID[id], model), red: data.items["red-check"].count }), (id) => {
+      lastPop = "";
+      go({ wn: id, ws: "", wa: "" });
+    }),
     ...renderBar(ui, go),
     make("div", "w21-wfnote", `${statusNote(model, data.prs)} Click a step or a state to open its tickets, pull requests or runs.`),
   ];
