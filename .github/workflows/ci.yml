@@ -155,7 +155,7 @@ jobs:
     # --init: an init as PID 1 reaps orphaned descendants, as on the host.
     # --privileged: bwrap and unshare need user namespaces inside the container.
     container:
-      image: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) && (vars.CI_IMAGE || 'ghcr.io/yotamleo-org/himmel-ci@sha256:b359585a42bb00324df58fb3df0ef1e400b88bd62e86c6274ea6d6f7352a1dd9') || '' }} # env-literal-ok: the CI image's own GHCR path, pinned by digest
+      image: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) && (vars.CI_IMAGE || 'ghcr.io/yotamleo-org/himmel-ci@sha256:9708a9775ff681c4f3d52f53b7d9c3eb3a1fdad0999e21f99902c7c3f3e0394c') || '' }} # env-literal-ok: the CI image's own GHCR path, pinned by digest
       credentials:
         username: ${{ github.actor }}
         password: ${{ github.token }}
@@ -776,7 +776,7 @@ jobs:
     # container) and the setup steps gated on !job.container.id install the
     # same tools on the host.
     container:
-      image: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) && (vars.CI_IMAGE || 'ghcr.io/yotamleo-org/himmel-ci@sha256:b359585a42bb00324df58fb3df0ef1e400b88bd62e86c6274ea6d6f7352a1dd9') || '' }} # env-literal-ok: the CI image's own GHCR path, pinned by digest
+      image: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) && (vars.CI_IMAGE || 'ghcr.io/yotamleo-org/himmel-ci@sha256:9708a9775ff681c4f3d52f53b7d9c3eb3a1fdad0999e21f99902c7c3f3e0394c') || '' }} # env-literal-ok: the CI image's own GHCR path, pinned by digest
       credentials:
         username: ${{ github.actor }}
         password: ${{ github.token }}
@@ -1130,7 +1130,7 @@ jobs:
     # container) and the setup steps gated on !job.container.id install the
     # same tools on the host.
     container:
-      image: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) && (vars.CI_IMAGE || 'ghcr.io/yotamleo-org/himmel-ci@sha256:b359585a42bb00324df58fb3df0ef1e400b88bd62e86c6274ea6d6f7352a1dd9') || '' }} # env-literal-ok: the CI image's own GHCR path, pinned by digest
+      image: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) && (vars.CI_IMAGE || 'ghcr.io/yotamleo-org/himmel-ci@sha256:9708a9775ff681c4f3d52f53b7d9c3eb3a1fdad0999e21f99902c7c3f3e0394c') || '' }} # env-literal-ok: the CI image's own GHCR path, pinned by digest
       credentials:
         username: ${{ github.actor }}
         password: ${{ github.token }}
@@ -1205,7 +1205,7 @@ jobs:
     name: hook-lib-suites
     runs-on: ubuntu-24.04
     container:
-      image: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) && (vars.CI_IMAGE || 'ghcr.io/yotamleo-org/himmel-ci@sha256:b359585a42bb00324df58fb3df0ef1e400b88bd62e86c6274ea6d6f7352a1dd9') || '' }} # env-literal-ok: the CI image's own GHCR path, pinned by digest
+      image: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) && (vars.CI_IMAGE || 'ghcr.io/yotamleo-org/himmel-ci@sha256:9708a9775ff681c4f3d52f53b7d9c3eb3a1fdad0999e21f99902c7c3f3e0394c') || '' }} # env-literal-ok: the CI image's own GHCR path, pinned by digest
       credentials:
         username: ${{ github.actor }}
         password: ${{ github.token }}
@@ -1264,7 +1264,7 @@ jobs:
     name: observability-and-himmelctl-suites
     runs-on: ubuntu-24.04
     container:
-      image: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) && (vars.CI_IMAGE || 'ghcr.io/yotamleo-org/himmel-ci@sha256:b359585a42bb00324df58fb3df0ef1e400b88bd62e86c6274ea6d6f7352a1dd9') || '' }} # env-literal-ok: the CI image's own GHCR path, pinned by digest
+      image: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) && (vars.CI_IMAGE || 'ghcr.io/yotamleo-org/himmel-ci@sha256:9708a9775ff681c4f3d52f53b7d9c3eb3a1fdad0999e21f99902c7c3f3e0394c') || '' }} # env-literal-ok: the CI image's own GHCR path, pinned by digest
       credentials:
         username: ${{ github.actor }}
         password: ${{ github.token }}
@@ -1449,7 +1449,7 @@ jobs:
     # container) and the setup steps gated on !job.container.id install the
     # same tools on the host.
     container:
-      image: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) && (vars.CI_IMAGE || 'ghcr.io/yotamleo-org/himmel-ci@sha256:b359585a42bb00324df58fb3df0ef1e400b88bd62e86c6274ea6d6f7352a1dd9') || '' }} # env-literal-ok: the CI image's own GHCR path, pinned by digest
+      image: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) && (vars.CI_IMAGE || 'ghcr.io/yotamleo-org/himmel-ci@sha256:9708a9775ff681c4f3d52f53b7d9c3eb3a1fdad0999e21f99902c7c3f3e0394c') || '' }} # env-literal-ok: the CI image's own GHCR path, pinned by digest
       credentials:
         username: ${{ github.actor }}
         password: ${{ github.token }}
@@ -1621,7 +1621,7 @@ jobs:
     # container) and the setup steps gated on !job.container.id install the
     # same tools on the host.
     container:
-      image: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) && (vars.CI_IMAGE || 'ghcr.io/yotamleo-org/himmel-ci@sha256:b359585a42bb00324df58fb3df0ef1e400b88bd62e86c6274ea6d6f7352a1dd9') || '' }} # env-literal-ok: the CI image's own GHCR path, pinned by digest
+      image: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) && (vars.CI_IMAGE || 'ghcr.io/yotamleo-org/himmel-ci@sha256:9708a9775ff681c4f3d52f53b7d9c3eb3a1fdad0999e21f99902c7c3f3e0394c') || '' }} # env-literal-ok: the CI image's own GHCR path, pinned by digest
       credentials:
         username: ${{ github.actor }}
         password: ${{ github.token }}
@@ -1778,7 +1778,7 @@ jobs:
     # --init: an init as PID 1 reaps orphaned descendants, as on the host.
     # --privileged: bwrap and unshare need user namespaces inside the container.
     container:
-      image: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository || vars.HIMMEL_VM_RUNNER == 'on' || vars.CI_GCP == 'on') && (vars.CI_IMAGE || 'ghcr.io/yotamleo-org/himmel-ci@sha256:b359585a42bb00324df58fb3df0ef1e400b88bd62e86c6274ea6d6f7352a1dd9') || '' }} # env-literal-ok: the CI image's own GHCR path, pinned by digest
+      image: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository || vars.HIMMEL_VM_RUNNER == 'on' || vars.CI_GCP == 'on') && (vars.CI_IMAGE || 'ghcr.io/yotamleo-org/himmel-ci@sha256:9708a9775ff681c4f3d52f53b7d9c3eb3a1fdad0999e21f99902c7c3f3e0394c') || '' }} # env-literal-ok: the CI image's own GHCR path, pinned by digest
       credentials:
         username: ${{ github.actor }}
         password: ${{ github.token }}
