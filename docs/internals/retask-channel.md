@@ -247,7 +247,7 @@ icebox project included, for RETASK plaintext token), the recorded disposition
 of the panel finding that raised it (`deferred`, not `disproved` — the finding
 is correct).
 
-**Where a worker's current token lives.** For a worker whose brief `gen-briefs.py` or `drift-brief.py`
+**Where a worker's current token lives.** For a worker whose brief `gen-briefs.py`
 wrote, `chief-kit/worker-token.sh` is the one owner. Its record (`worker-tokens.jsonl` in the worker
 doc's bucket) holds generations only, never a token or a digest of one: each token is derived from the
 chief's GO key per worker doc and generation, so the GO key is the secret to guard. A `v:2` generation
@@ -258,8 +258,8 @@ current only through the worker's own `SUCCESSION accepted` bullet naming its ch
 row (the proof the fresh token was handed over, written by `relay-batch.sh` or `worker-token.sh sent`),
 or the chief's `set` after a quote-back it saw. After a mismatched relay `worker-token.sh reissue`
 records the next generation, pending to nobody: no bullet or `sent` confirms it (the bullet was in
-the doc before the token), only `set` does, after the worker's `PROBE` bullet answers a relay that quotes the token it holds and the reissued one as the fresh token. `relay-batch.sh`, `go-batch.sh` and `auto-go.sh` ask
-`worker-token.sh current` first and fall back to the `## Live state` span and the brief only when the
+the doc before the token), only `set` does, after the worker's `PROBE` bullet answers a relay that quotes the token it holds and the reissued one as the fresh token. `relay-batch.sh` asks
+`worker-token.sh current` first and falls back to the `## Live state` span and the brief only when the
 worker has no usable record. For a live worker with a usable record, `chief.sh next` writes `@record`
 (no token) in place of a missing span or a well-formed `NONCE-UNKNOWN` span. `worker-token.sh`
 refuses inside a chief-spawned worker or relay. A same-uid process that can read the GO key can derive

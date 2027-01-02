@@ -176,7 +176,6 @@ class FetchHealthTests(RedactedCase):
         with tempfile.TemporaryDirectory() as tmp:
             env = {"HOME": tmp, "PATH": ""}
             forbidden_http = lambda *args, **kwargs: self.fail("network should not run")
-            forbidden_command = lambda *args, **kwargs: self.fail("command should not run")
             self.assertEqual(fetch_health.probe_firecrawl(env, forbidden_http).status, "auth-or-cookie-expired")
 
     def test_reddit_is_probed_cookieless_and_validates_listing(self):
@@ -329,7 +328,7 @@ class FetchHealthTests(RedactedCase):
         ):
             seen = {}
 
-            def http(url, **kwargs):
+            def http(url, seen=seen, **kwargs):
                 seen.update(url=url)
                 return fetch_health.HttpResult(200, b'{"success":true,"data":{"remainingCredits":1}}')
             with tempfile.TemporaryDirectory() as tmp:
@@ -953,7 +952,6 @@ class InstagramGuardTests(RedactedCase):
         self.assertEqual(self.calls, 1)
 
     def test_a_cooldown_run_exits_zero_and_is_not_a_failure(self):
-        import contextlib
         self.env["HIMMEL_IG_DAILY_CAP"] = "0"
         with patch.dict(os.environ, self.env, clear=False), patch.object(fetch_health, "primary_repo_root", return_value=self.tmp):
             buf = io.StringIO()
@@ -1061,7 +1059,7 @@ class StationIsolationTests(RedactedCase):
             for argv in ([], ["--json"], ["--probe", "firecrawl"]):
                 out = io.StringIO()
                 with self.subTest(label, argv=argv), patch.dict(os.environ, env, clear=True), \
-                        patch.object(fetch_health.urllib.request, "build_opener", lambda *a: opener), \
+                        patch.object(fetch_health.urllib.request, "build_opener", lambda *a, opener=opener: opener), \
                         redirect_stdout(out), redirect_stderr(out):
                     self.assertEqual(fetch_health.main([*argv, "--state", str(state)]), 1)
                     written = out.getvalue() + state.read_text() + ledger.read_text()

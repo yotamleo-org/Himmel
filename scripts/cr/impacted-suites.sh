@@ -505,6 +505,9 @@ run_suite() {
             esac
             eval "$cmd"
             return $? ;;
+        *.mjs|*.js)
+            if grep -q -- "[\"']node:test[\"']" "$path"; then node --test -- "$path"; else node -- "$path"; fi
+            return $? ;;
         *)
             bash "$path"
             return $? ;;

@@ -91,7 +91,7 @@ docs/internals/script-runtime-practices.md	## 2. What it costs — MSYS spawn ec
 docs/internals/script-runtime-practices.md	> Historical: measured on the Windows MSYS host, which is no longer supported.
 docs/internals/worker-spawn-matrix.md	- `scripts/telegram/phi-egress-guard.ts` (renamed from `glm-guard.ts`)
 docs/internals/lane-calibration.md	| `glm` — GLM lane | impl | — | — | — | removed: dropped, registry row and dispatcher deleted |
-docs/setup/footprint.md	| The personal or medical vault you declare, so local guards keep it away from cloud backends | `~/.config/claude-glm/phi-roots` | user | himmel | Not removed yet: uninstall leaves these lines in place | `phi-roots` |
+docs/setup/footprint.md	| The personal or medical vault you declare, so local guards keep it away from cloud backends | `~/.config/claude-glm/phi-roots` | user | himmel | Removed: only the line setup added, and the file when himmel made it and nothing else is in it; a line you wrote stays | `phi-roots` |
 docs/setup/install.md	> **Windows is not supported**. himmel runs on Linux and macOS.
 docs/setup/new-machine.md	| **Not supported** | Windows | Windows is not supported. |
 docs/setup/new-machine.md	in `~/.config/claude-glm/phi-roots` (the harness-wide PHI config directory; the

@@ -160,9 +160,11 @@ project_mode_commit_rule() {
 }
 
 project_mode_conventional() {
-    case "$(printf '%s' "${CONVENTIONAL_COMMITS:-}" | tr '[:upper:]' '[:lower:]')" in
-        0|false|off|no) return 1 ;;
-        pull-requests) [ "${1:-commit}" = pull-request ] ;;
+    local value="${CONVENTIONAL_COMMITS:-}"
+    while [[ "$value" = *$'\n' ]]; do value="${value%?}"; done
+    case "$value" in
+        0|[Ff][Aa][Ll][Ss][Ee]|[Oo][Ff][Ff]|[Nn][Oo]) return 1 ;;
+        [Pp][Uu][Ll][Ll]-[Rr][Ee][Qq][Uu][Ee][Ss][Tt][Ss]) [ "${1:-commit}" = pull-request ] ;;
         '') [ -z "$(project_mode_commit_rule)" ] ;;
     esac
 }

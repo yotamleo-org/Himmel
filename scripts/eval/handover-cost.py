@@ -74,15 +74,15 @@ def parse_ts(s):
 def iso_arg(s):
     try:
         return parse_ts(s)
-    except ValueError:
-        raise argparse.ArgumentTypeError("not an ISO 8601 timestamp: %r" % s)
+    except ValueError as err:
+        raise argparse.ArgumentTypeError("not an ISO 8601 timestamp: %r" % s) from err
 
 
 def regex_arg(s):
     try:
         re.compile(s)
     except re.error as e:
-        raise argparse.ArgumentTypeError("not a valid regular expression: %r (%s)" % (s, e))
+        raise argparse.ArgumentTypeError("not a valid regular expression: %r (%s)" % (s, e)) from e
     return s
 
 
