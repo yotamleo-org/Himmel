@@ -4,7 +4,7 @@ import { createRequire } from 'node:module';
 import policyHome from '../policy-home.cjs';
 
 const [verb, name] = process.argv.slice(2);
-const config = process.env.HIMMEL_LUNA_CONFIG_PATH || policyHome.policyConfigPath();
+const config = policyHome.policyConfigPath();
 const settings = (existsSync(config) && JSON.parse(readFileSync(config, 'utf8')).keys) || {};
 const store = settings.store || 'keyring';
 const vaultUrl = new URL(`./${store}/store.mjs`, import.meta.url);
