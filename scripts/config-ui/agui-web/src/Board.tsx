@@ -174,7 +174,7 @@ function Series({ card }: { card: TrendCard }) {
   </div>;
 }
 
-function Weekly({ rollup }: { rollup: Rollup | null }) {
+function Weekly({ rollup }: { rollup: Exclude<Rollup, { state: "off" }> | null }) {
   if (!rollup) return <p className="quiet">Loading the weekly roll-up…</p>;
   if (rollup.state !== "ok") return <p className="bd-nod"><b>By week</b>: {rollup.reason}</p>;
   const cards = rollup.cards as unknown as TrendCard[], live = cards.filter((c) => c.running);
@@ -242,11 +242,13 @@ function Stuck({ board, onCard }: { board: Board; onCard: (c: CardId) => void })
 }
 
 export function Trends({ board, boardError, rollup, chief, onCard }: { board: Board | null; boardError: string | null; rollup: Rollup | null; chief: string | null; onCard: (c: CardId) => void }) {
-  const gone = !chief ? <p className="bd-nod"><b>Today</b> and <b>Where workers got stuck</b> read a live chief's board. No chief is live: start one, or read the weekly band above.</p>
+  const gone = !chief ? <p className="bd-nod"><b>Today</b> and <b>Where workers got stuck</b> read a live chief's board. No chief is live: start one{rollup?.state === "off" ? "." : ", or read the weekly band above."}</p>
     : <p className="quiet">{boardError ? `The board could not be read: ${boardError}.` : "Loading the board…"}</p>;
   return <section className="bd-tp" aria-label="Trends">
-    <div className="bd-gh">By week <span><span title="GET /api/rollup, which reads ~/.himmel/state/rollup/weekly.jsonl">finished weeks, from the weekly roll-up</span></span></div>
-    <Weekly rollup={rollup} />
+    {rollup?.state !== "off" && <>
+      <div className="bd-gh">By week <span><span title="GET /api/rollup, which reads ~/.himmel/state/rollup/weekly.jsonl">finished weeks, from the weekly roll-up</span></span></div>
+      <Weekly rollup={rollup} />
+    </>}
     {board ? <><Today board={board} onCard={onCard} /><Stuck board={board} onCard={onCard} /></> : gone}
     <p className="bd-foot">Workers by state are on the Fleet tab · usage budget on Health → Usage · cost on Cost · version progress on Board</p>
   </section>;

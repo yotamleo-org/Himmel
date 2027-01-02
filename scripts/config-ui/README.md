@@ -35,8 +35,8 @@ holds the verdict strip (the word, its inputs, `checked N ago`, the fail/warn/sh
 Checks, Usage, Scheduled jobs and Search. A tile opens its panel under the strip, one at a time; the open
 tile closes it again. Checks opens by itself only when the verdict is Act now or Needs a look. The open tile rides
 the hash (`#/health?tile=checks|usage|jobs|search`; `tile=none` keeps a self-opened Checks shut; `tab=all` or
-`row=` open Checks). With no feed yet each tile says `waiting for the doctor feed`. Trends and How good are our
-reviewers? always follow. The Project mode card is gone from Health: the tracker and forge facts live on
+`row=` open Checks). With no feed yet each tile says `waiting for the doctor feed`. With the operator's view on,
+Trends follows. The Project mode card is gone from Health: the tracker and forge facts live on
 Configure ▸ Tracker.
 
 | Panel (tile) | Source | `No data` means |
@@ -69,7 +69,8 @@ answers each project from its own cached feed (`~/.himmel/state/config-ui/feeds/
 that ran in it) or `not checked`; it never runs a doctor. `GET /api/feed?project=<name>` answers one of them
 (404 `not-checked` otherwise). A project's data is only as fresh as its own last UI run.
 
-The **Trends** section is fed by `GET /api/rollup` (token-gated, GET
+The **Trends** section shows only with the operator's view on (`status.operatorView`), as the operator's part of Status
+does; without it the route answers `{state: off}`. It is fed by `GET /api/rollup` (token-gated, GET
 only), which reads `~/.himmel/state/rollup/weekly.jsonl` (`$WEEKLY_ROLLUP_FILE`
 overrides) as written by `scripts/eval/weekly-rollup.py` and returns
 `{state: ok, cards: [velocity, cost, health]}` (each with the by-week sparkline, the
@@ -77,7 +78,7 @@ stored week and version deltas and one sentence) or `{state: absent, reason}` wh
 file is missing. The deltas are the writer's; nothing is recomputed. The Fleet page's
 Trends tab shows the same cards.
 
-The **How good are our reviewers?** section is fed by `GET /api/reviewers` (token-gated, GET
+**How good are our reviewers?** is the Reviewers tab of Tool health, under the same switch. It is fed by `GET /api/reviewers` (token-gated, GET
 only), which returns `{state: ok, text, writtenAt}` from `~/.himmel/state/review-page/review-page.md`
 (`REVIEW_PAGE_FILE` overrides) as rendered by `scripts/eval/review-page.py` (the weekly
 `judge-accuracy-cadence.sh` writes it) or `{state: absent, reason}` when the file is missing. The browser

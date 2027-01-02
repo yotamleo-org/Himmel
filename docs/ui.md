@@ -165,7 +165,7 @@ This is the full set of `POST` routes, each mapped to the code that handles it:
   opens its panel, one at a time, and Checks opens by itself only when something is wrong. The Checks panel holds
   What is broken and Every item checked as two tabs, the checks grouped by bundle; each failing row and each firing
   alert has one answer to who fixes it, and a chief row says **chief is on it** only while a chief session is live
-  (**for the chief · none running** when none is). There is no Project mode card on Health. A Trends section with
+  (**for the chief · none running** when none is). There is no Project mode card on Health. With the operator's view on, a Trends section with
   Velocity, Cost and Health cards from the weekly roll-up follows, see below; the page's project picker
   switches to another registered project or to **All my projects**, where the Shared problems (the machine, not a
   project) show once above each project worst first; a legacy Inventory stays below until its tests move), `#/toolhealth` (Tool health
@@ -227,8 +227,8 @@ This is the full set of `POST` routes, each mapped to the code that handles it:
   Deep link: `&k=s.<worker>.<stage>`. `GET /api/agui/brief?worker=<doc name>` returns that
   worker's handover doc as redacted text. Both routes look a doc up by name under
   `HANDOVER_DIR`, never by a path from the request.
-- **Weekly roll-up trends.** The Health page's Trends section and the top of the Fleet page's
-  Trends tab show three cards: Velocity (merges), Cost (cost per ticket) and Health (red-main
+- **Weekly roll-up trends.** With the operator's view on (`status.operatorView`, see the Status page below), the
+  Health page's Trends section and the top of the Fleet page's Trends tab show three cards: Velocity (merges), Cost (cost per ticket) and Health (red-main
   incidents). Each has a sparkline by finished week, the change against the previous week and
   the previous version, and one plain sentence such as "Faster than last week and costlier
   than last version". The server serves the roll-up read-only at `GET /api/rollup` from
@@ -236,7 +236,7 @@ This is the full set of `POST` routes, each mapped to the code that handles it:
   `python3 scripts/eval/weekly-rollup.py write`; the browser recomputes nothing, and without
   the file the section says "no data yet".
 
-- **How good are our reviewers?** The Health page shows the reviewer page the weekly judge-accuracy
+- **How good are our reviewers?** With the operator's view on, the Reviewers tab of Tool health shows the reviewer page the weekly judge-accuracy
   cadence renders: how often the codex critic, CodeRabbit and the judges are right, with ranges, the
   five open evals questions and each change with its before and after. The server serves it read-only at
   `GET /api/reviewers`: by default it builds the report with `scripts/eval/review-page.py` from the eval and
@@ -334,7 +334,8 @@ number that depends on it (with a step picked that is still being read, the grou
 count either), and asks again after two seconds.
 
 Most people see the Status page without the part that is only for the operator of an install: no **Needs you** and no bell, no
-promises, no owed proofs and no Fleet health. The server leaves these out of its answer, and Breakdown starts from the epics and areas.
+promises, no owed proofs and no Fleet health. Health has no weekly
+trends and Tool health no **Reviewers** tab then. The server leaves these out of its answer, and Breakdown starts from the epics and areas.
 `himmelctl config set status.operatorView on` switches the operator's part on; not set means off.
 
 **Needs you** (`#/status?view=needs`) shows your own list where the state database holds it: every point in its order,

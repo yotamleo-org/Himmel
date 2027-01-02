@@ -201,4 +201,4 @@ export type RollupCard = {
   id: "velocity" | "cost" | "health"; title: string; metric: string; unit: string; state: "ok" | "nodata";
   spark: { key: string; value: number }[]; week: RollupCompared | null; version: RollupCompared | null; sentence: string;
 };
-export type Rollup = { state: "ok"; cards: RollupCard[] } | { state: "absent"; reason: string };
+export type Rollup = { state: "ok"; cards: RollupCard[] } | { state: "absent"; reason: string } | { state: "off" };

@@ -39,7 +39,7 @@ import { judgesFilesStamp, judgesT3Stamp, readFaults, readJudgePaper, readJudges
 import { judgesDbFile, stateDbJudgesWatermark } from "../state/verdicts.mjs";
 import { t3File } from "./t3-tool-health";
 import { UnknownVersion } from "./status-model";
-import { createStatusReader, noPaths } from "./status-reader";
+import { createStatusReader, noPaths, operatorViewOn } from "./status-reader";
 import { readStart } from "./status-start";
 import { toolHealthRunner } from "./tool-health-runner";
 import { readReviewers } from "./reviewers";
@@ -1118,6 +1118,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
       }
       if (path === "/api/rollup") {
         if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
+        if (!operatorViewOn(statusEnv())) return json({ state: "off" });
         return json(redactOut(await readRollupWithJob(env, join(env.HIMMEL_REPORT_CADENCE_ROOT ?? root, "scripts", "eval", "rollup-cadence.sh"))));
       }
       if (path === "/api/layers") {
@@ -1151,6 +1152,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
       }
       if (path === "/api/reviewers") {
         if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
+        if (!operatorViewOn(statusEnv())) return json({ state: "off" });
         const common = env.CR_LEDGER ? "" : gitCommonDir(root);
         return json(redactOut(await readReviewers(env, { crLedger: common ? join(common, "cr-critic-scores.jsonl") : "", now })));
       }

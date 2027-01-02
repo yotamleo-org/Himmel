@@ -89,6 +89,13 @@ test("1b. with no live chief the tab says so, still draws the weekly band, and d
   await expect(page.locator(".bd-aside")).toHaveCount(0);
 });
 
+test("1c. without the operator's view the tab draws no weekly band and keeps the chief's own sections", async ({ page }) => {
+  await open(page, board(), { state: "off" });
+  await expect(page.locator(".bd-gh", { hasText: "Where workers got stuck" })).toBeVisible();
+  await expect(page.locator(".bd-gh", { hasText: "By week" })).toHaveCount(0);
+  await expect(page.locator(".bd-wk")).toHaveCount(0);
+});
+
 test("2. a one-week roll-up draws its dot and says the line starts with the second", async ({ page }) => {
   await open(page, board(), rollup(false));
   await expect(page.locator(".bd-wk svg.bd-wline")).toHaveCount(0);
