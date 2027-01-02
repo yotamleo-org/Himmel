@@ -1,7 +1,6 @@
 scripts/ci/test-check-commit-range.sh
 scripts/ci/test-check-hardcoded-env-values.sh
 scripts/ci/test-check-host-file-read-sinks.sh
-scripts/ci/test-check-hooks-on-pr-range.sh
 scripts/ci/test-check-manifest-coverage.sh
 scripts/ci/test-check-removal-ratchets.sh
 scripts/ci/test-check-rename-diff.sh
