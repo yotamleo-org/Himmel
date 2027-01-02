@@ -165,19 +165,30 @@ printf '#!/usr/bin/env bash\nexit 0\n' > "$wt_dir/stub/off.sh"
 printf '#!/usr/bin/env bash\nexit 2\n' > "$wt_dir/stub/budget-off.sh"
 printf '#!/usr/bin/env bash\nprintf "# pool=0/7,LOW\\nPOOL-EMPTY\\n"\n' > "$wt_dir/stub/dispatch.sh"
 chmod +x "$wt_dir/stub/"*.sh
-wt_arm() {
+wt_start() {
     CHIEF_WAIT_TICK="$wt_dir/stub/tick.sh" CHIEF_WAIT_USAGE="$wt_dir/stub/bank.sh" CHIEF_WAIT_DISPATCH="$wt_dir/stub/dispatch.sh" \
     CHIEF_WAIT_PAGE_CMD="$wt_dir/stub/off.sh" CHIEF_WAIT_BUDGET="$wt_dir/stub/budget-off.sh" WAIT_SWEEP_CMD="$wt_dir/stub/off.sh" WAIT_FOCUS_CMD="$wt_dir/stub/off.sh" \
     CHIEF_WAIT_INTERVAL=1 CHIEF_WAIT_POLL_SEC=0.2 CHIEF_WAIT_FAIL_WAKE=1000 HIMMEL_DENIAL_ACK_DIR="$wt_dir/acks" \
-        timeout "${2:-40}" bash "$HERE/chief-wait.sh" "$wt_inbox" --workers "N1.md" > "$1" 2>/dev/null  # gnu-ok: Linux-only kit
-    wt_rc=$?
+        timeout 300 bash "$HERE/chief-wait.sh" "$wt_inbox" --workers "N1.md" > "$1" 2>/dev/null &  # gnu-ok: Linux-only kit
+    wt_pid=$!
 }
 printf '%s\n' '## Live state' 'pool-disposition: '"$KP"'-7120 slice '"$KP"'-904 then the rest' > "$pc_doc"
 wt_ticks() { if [ -f "$wt_dir/ticks" ]; then wc -l < "$wt_dir/ticks" | tr -d ' '; else echo 0; fi; }
-wt_quiet() { local t0; wt_quiet_ok=no; : > "$1"; for _ in 1 2 3 4 5; do t0="$(wt_ticks)"; wt_arm "$1.arm" 12; cat "$1.arm" >> "$1"; if [ "$wt_rc" -eq 124 ] && [ "$(( $(wt_ticks) - t0 ))" -ge 2 ]; then wt_quiet_ok=yes; break; fi; done; }
-wt_stale() { : > "$1"; for _ in 1 2 3 4; do wt_arm "$1.arm" 20; cat "$1.arm" >> "$1"; grep -q '^WAKE pool-stale' "$1.arm" && break; done; }
+wt_until_wake_or_three_ticks() {
+    local t0
+    t0="$(wt_ticks)"; wt_woke=yes
+    wt_start "$1.arm"
+    while kill -0 "$wt_pid" 2>/dev/null; do
+        if [ "$(( $(wt_ticks) - t0 ))" -ge 3 ]; then wt_woke=no; kill "$wt_pid" 2>/dev/null; break; fi
+        sleep 0.1
+    done
+    wait "$wt_pid" 2>/dev/null
+    cat "$1.arm" >> "$1"
+}
+wt_quiet() { wt_quiet_ok=no; : > "$1"; for _ in 1 2 3 4 5; do wt_until_wake_or_three_ticks "$1"; [ "$wt_woke" = yes ] || { wt_quiet_ok=yes; break; }; done; }
+wt_stale() { : > "$1"; for _ in 1 2 3 4; do wt_until_wake_or_three_ticks "$1"; grep -q '^WAKE pool-stale' "$1.arm" && break; done; }
 wt_quiet "$W/wt0.out"
-[ "$wt_quiet_ok" = yes ] && pass 'the warm-up drains every non-stale wake' || fail 'the warm-up drains every non-stale wake'
+[ "$wt_quiet_ok" = yes ] && pass 'the warm-up drains every non-stale wake' || fail "the warm-up drains every non-stale wake (last: $(tail -n 1 "$W/wt0.out"))"
 printf '%s\n' '## Live state' 'pool-disposition: '"$KP"'-7120 slice '"$KP"'-911 then the rest' > "$pc_doc"
 wt_stale "$W/wt1.out"
 contains 'the real tick makes the waiter wake for a stale disposition' "$(cat "$W/wt1.out")" 'WAKE pool-stale '"$KP"'-7120'

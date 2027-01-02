@@ -502,20 +502,31 @@ rm -rf "$SB"
 SB="$(mktemp -d)"
 NOTE="$SB/note.md"; TR="$SB/t.jsonl"; MARK="$SB/marker.txt"; PIDS="$SB/pids"
 write_note "$NOTE"; printf '{}\n' > "$TR"
+GATED="$SB/gated-stub.sh"
+cat > "$GATED" <<EOF
+#!/usr/bin/env bash
+: > "$SB/started"
+for _ in \$(seq 600); do [ ! -e "$SB/go" ] || break; sleep 0.1; done
+exec "$STUB" "\$@"
+EOF
+chmod +x "$GATED"
 (
     if command -v setsid >/dev/null 2>&1; then
-        env CRYSTALLIZE_CLAUDE_BIN="$STUB" STUB_MODE=slow CRYSTALLIZE_MARKER="$MARK" CRYSTALLIZE_PID_DIR="$PIDS" \
+        env CRYSTALLIZE_CLAUDE_BIN="$GATED" STUB_MODE=success CRYSTALLIZE_MARKER="$MARK" CRYSTALLIZE_PID_DIR="$PIDS" \
             setsid bash "$CRYS" "$NOTE" "$TR" </dev/null >/dev/null 2>&1 &
     else
-        ( env CRYSTALLIZE_CLAUDE_BIN="$STUB" STUB_MODE=slow CRYSTALLIZE_MARKER="$MARK" CRYSTALLIZE_PID_DIR="$PIDS" \
+        ( env CRYSTALLIZE_CLAUDE_BIN="$GATED" STUB_MODE=success CRYSTALLIZE_MARKER="$MARK" CRYSTALLIZE_PID_DIR="$PIDS" \
             bash "$CRYS" "$NOTE" "$TR" </dev/null >/dev/null 2>&1 & )
     fi
 ) &
 subpid=$!
-sleep 0.3
+i=0; while [ ! -e "$SB/started" ] && [ "$i" -lt 600 ]; do sleep 0.1; i=$((i + 1)); done
+if [ -e "$SB/started" ]; then pass "detach: the crystallizer runs before the kill"; else fail "detach: the crystallizer never started"; fi
+child="$(cat "$PIDS"/*.pid 2>/dev/null)"
 kill -- "-${subpid}" 2>/dev/null || kill "$subpid" 2>/dev/null || true
 if [ -s "$MARK" ]; then fail "detach: marker already present before window (test invalid)"; fi
-i=0; while [ ! -s "$MARK" ] && [ "$i" -lt 30 ]; do sleep 0.1; i=$((i + 1)); done
+: > "$SB/go"
+while [ ! -s "$MARK" ] && kill -0 "$child" 2>/dev/null; do sleep 0.1; done
 if [ -s "$MARK" ]; then pass "detach: crystallizer survived the process-group kill"; else fail "detach: child died with the hook's process group"; fi
 rm -rf "$SB"
 
