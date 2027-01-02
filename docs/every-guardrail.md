@@ -319,6 +319,16 @@ A change from somebody who may not write to the project is merged only after the
 - **Without it:** A change from outside can be merged without a look at it.
 - **Runs:** on a pull request
 
+#### A change shows that it works
+
+A change to a page or to code is merged only when its pull request shows it before and after, or says why that makes no sense.
+
+- **Example:** A change to a page comes without pictures. It waits until they are attached.
+- **When it stops you:** Attach a before and after of the newest commit, or write the line "Before/after: not needed, because" and your reason into the pull request. The message says `before-after`.
+- **Without it:** A change can be merged although nobody has seen that it works.
+- **Not covered:** It sees that something is attached, not whether that shows the change. A person or another agent still has to look.
+- **Runs:** on a pull request
+
 #### No brand-new or known-bad package
 
 A package that came out in the last three days or has a known fault is noticed before the merge.
