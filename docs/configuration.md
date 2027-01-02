@@ -556,8 +556,9 @@ path marked protected is changed only from your own terminal: a command run by
 an agent session is refused, and so is one typed behind a `!` prefix. Anything
 not under an unprotected path below is protected.
 
-Every setting of `himmel.conf` is a path too, most of them by their own name:
-`himmelctl config set CR_PROFILE paid`. `--layer` says where the value stands:
+Every setting of `himmel.conf` is a path too, by its own name:
+`himmelctl config set CR_PROFILE paid`. A few also have a path in the table
+below, such as `commit.tracker` for `TRACKER`. `--layer` says where the value stands:
 
 - `computer`: `~/.himmel/himmel.conf`, for everything on this computer.
 - `local`: `~/.himmel/himmel.conf.local`, for this computer only and never
@@ -568,8 +569,8 @@ Every setting of `himmel.conf` is a path too, most of them by their own name:
 
 Without `--layer` the value goes where your own value stands now, else to
 `computer`, and `config reset` clears it on this computer. `config list --json`
-names the places each setting allows. An agent session cannot set a setting by
-its own name, and cannot change the file of a project.
+names the places each setting allows, and marks with `operatorOnly` the ones an
+agent session cannot set. It cannot change the file of a project either.
 
 | Path | Protected | Owner | What it holds |
 |---|---|---|---|

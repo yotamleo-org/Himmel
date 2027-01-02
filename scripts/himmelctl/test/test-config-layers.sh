@@ -63,7 +63,10 @@ run set commit.tracker local --layer project > /dev/null
 is "a setting with its own path takes the place too" 1 "$(line TRACKER=local "$tmp/project/.himmel/project.conf")"
 run set commit.ticketIdRequired on --layer project > /dev/null
 is "one that asks for a tracker finds the tracker of the project" 1 "$(line TICKET_ID_REQUIRED=1 "$tmp/project/.himmel/project.conf")"
-run set tracker.teamMode on --layer local > /dev/null
+has "a setting with a path of its own is found by its name too" "commit.tracker: local (layer: project.conf)" "$(run get TRACKER)"
+has "a setting only the operator sets says so" "[operator-only]" "$(run list CR_PROFILE)"
+has "and one with a path says what it does" "$(jq -r '.keys[] | select(.name == "HIMMEL_TRACKER_TEAM_MODE") | .explanation' "$HERE/../lib/config-keys.json")" "$(run get tracker.teamMode)"
+run set HIMMEL_TRACKER_TEAM_MODE on --layer local > /dev/null
 is "also in the local file" 1 "$(line HIMMEL_TRACKER_TEAM_MODE=on "$conf/himmel.conf.local")"
 
 out=$(run set USER_SLUG me --layer project); rc=$?

@@ -189,8 +189,8 @@ commands:
                             config get <path>
                             config set <path> <value> [--json] [--layer <l>] [--dry-run]
                             config reset <path> [--yes] [--layer <l>] [--dry-run]
-                          every setting of himmel.conf is a path, most by their
-                            own name, such as CR_PROFILE; config list shows them
+                          every setting of himmel.conf is a path by its own
+                            name, such as CR_PROFILE; config list shows them
                           --layer says where such a setting stands: computer
                             (himmel.conf), local (himmel.conf.local, never
                             shared) or project (.himmel/project.conf, shared
@@ -5473,8 +5473,10 @@ function isBehaviourPath(keys) {
     || dotted === 'tracker.teamMode' || dotted === 'status.operatorView' || dotted === 'jira.testProject';
 }
 
+const PATH_OF = new Map(Object.entries(RESET_KEYS).map(([name, key]) => [key, name]));
+
 function configKeys(text) {
-  const keys = text.split('.');
+  const keys = (PATH_OF.get(text) || text).split('.');
   return keys[0] === 'critics' ? ['overlays', 'critics', ...keys.slice(1)] : keys;
 }
 
@@ -5536,7 +5538,10 @@ async function cmdConfigGetPath(keys) {
     console.log(`${dotted}: ${shown(got.value)} (layer: ${got.layer})`);
     return 0;
   }
-  if (isBehaviourPath(keys)) return cmdConfigGet(keys);
+  if (isBehaviourPath(keys)) {
+    if (RESET_KEYS[dotted]) console.log(CONF_KEYS.get(RESET_KEYS[dotted]).explanation);
+    return cmdConfigGet(keys);
+  }
   const target = await registryTarget(keys);
   if (!lunaConfigLib.pathSpec(keys) || (target && !target.known)) {
     console.error(`himmelctl: unknown config path: ${dotted}`);
@@ -5619,7 +5624,7 @@ async function cmdConfigList(prefix, args) {
   }
   for (const name of [...PLAIN_KEYS.keys()].filter(match)) {
     const got = confValue(name);
-    add(name, got.value, got.layer, { protected: false, ...confFacts(name) });
+    add(name, got.value, got.layer, { protected: false, operatorOnly: true, ...confFacts(name) });
   }
   if (rows.length === 0 && want) {
     if (!lunaConfigLib.pathSpec(keys)) {
@@ -5636,7 +5641,7 @@ async function cmdConfigList(prefix, args) {
   }
   for (const row of rows) {
     const guard = row.tier ? ` tier=${row.tier} mustRun=${row.mustRun}` : '';
-    console.log(`${row.path}: ${shown(row.value === null ? undefined : row.value)} (layer: ${row.layer})${guard}${row.protected ? ' [operator-only]' : ''}`);
+    console.log(`${row.path}: ${shown(row.value === null ? undefined : row.value)} (layer: ${row.layer})${guard}${row.protected || row.operatorOnly ? ' [operator-only]' : ''}`);
   }
   if (hardGuards) console.log(`hard guards: ${hardGuards} (always enforce; not listed)`);
   for (const entry of invalid) console.log(`invalid: ${entry.path}: ${entry.reason}`);
