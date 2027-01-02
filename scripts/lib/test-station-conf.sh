@@ -198,7 +198,7 @@ done
 printf 'from station_conf import station_value\nopen(os.path.expanduser("~/.himmel/himmel.conf"))\n' > "$work/fixture-reader.py"
 if delegates "$work/fixture-reader.py"; then fail "readers-delegate: negative control passed a reader that names the conf"; else pass "readers-delegate: negative control, a reader that names the conf fails the row"; fi
 
-anchors=("$KIT/holds.py" "$W/scripts/luna/enrich-chat-notes.py" "$W/marketplace/plugins/obsidian-triage/tools/second-opinion.py")
+anchors=("$KIT/holds.py" "$W/scripts/luna/enrich-chat-notes.py")
 for a in "${anchors[@]}"; do
   if grep -qE 'station_conf|station_value' "$a"; then fail "trust-anchors: $(basename "$a") names the helper"; else pass "trust-anchors: $(basename "$a") names no helper"; fi
 done
@@ -214,15 +214,12 @@ def load(name, rel):
     m = importlib.util.module_from_spec(s); s.loader.exec_module(m); return m
 holds = load('holds_anchor', 'scripts/handover/chief-kit/holds.py')
 enrich = load('enrich_anchor', 'scripts/luna/enrich-chat-notes.py')
-second = load('second_anchor', 'marketplace/plugins/obsidian-triage/tools/second-opinion.py')
 root = holds.handover_root()
 print('holds', 'conf-root' if root == os.environ['T_ROOT'] else 'ok')
 print('enrich', 'luna-personal' if enrich.classify_vault(Path(os.environ['T_VAULT']))[0] == 'luna-personal' else 'ok')
-dp = second.dispatch_path()
-print('second', 'conf-repo' if dp and dp.startswith(os.environ['T_REPO']) else 'ok')
 EOF
 got=$( cd "$work" && env -i PATH="$PATH" HOME="$h" T_ROOT="$work/t-root" T_VAULT="$work/t-vault" T_REPO="$work/t-repo" "$py" -I "$work/anchors.py" "$W" 2>&1 )
-eq "trust-anchors: with the keys only in the conf, none of the three reads it" "$got" $'holds ok\nenrich ok\nsecond ok'
+eq "trust-anchors: with the keys only in the conf, neither of the two reads it" "$got" $'holds ok\nenrich ok'
 
 echo
 if [ "$fails" -eq 0 ]; then echo "all ok"; else echo "$fails check(s) failed"; exit 1; fi

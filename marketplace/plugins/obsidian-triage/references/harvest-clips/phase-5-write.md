@@ -13,15 +13,17 @@ The write sequence is **atomic** — all steps must succeed OR the clip is rever
 3. **G-3 invariant check (BODY-ONLY SCOPE, both paths — assertion differs).** Both paths run this check; the assertion shape differs:
    - **github-ingest:** re-diff the file's BODY against the Phase 1 body baseline (everything from the closing `---` to EOF). Assert exactly ONE new H2-level section was added; no existing body sections were modified.
    - **clip-body:** re-diff the body against the Phase 1 baseline; assert ZERO body changes (byte-identical). The body should be untouched because step 2 was skipped for this path — this check is the defensive backstop against an accidental write.
-   - **Both paths:** the G-3 diff scope is body-only. Frontmatter mutation in step 4 is whitelisted (only the `harvest_*` keys — the four below plus the optional `harvest_flag` + `harvest_flag_detail` pair from Phase 4.5 — may be added; no existing frontmatter keys may be modified).
+   - **Both paths:** the G-3 diff scope is body-only. Frontmatter mutation in step 4 is whitelisted (only the `harvest_*` keys — the five below plus the optional `harvest_flag` + `harvest_flag_detail` pair from Phase 4.5 — may be added; no existing frontmatter keys may be modified).
    - On failure (either assertion): revert the file via the Phase 1 baseline content; log `✗ <clip> — failed (G-3): single-section-add invariant violated`. State-file: `harvest_status: failed`, `last_error: g3_invariant`. Stop.
-4. **Frontmatter write (both paths).** Add these four keys as top-level zero-indent YAML entries, after every existing top-level key + block-list (Phase 7 placement contract from `/triage-clips`):
+4. **Frontmatter write (both paths).** Add these five keys as top-level zero-indent YAML entries, after every existing top-level key + block-list (Phase 7 placement contract from `/triage-clips`):
    ```yaml
    harvested_at: $TODAY
    harvest_skill: clip-body | obsidian-triage:luna-ingest
    harvest_url_canonical: <canonical>
    harvest_status: ok | partial | failed
+   harvest_look: not-looked-at
    ```
+   Leave `harvest_look: orders` as it is when the clip already says so. The batch tool replaces `not-looked-at` at the end of the run (Phase 4.5, page look).
    If Phase 4.5 flagged the clip (or fail-closed on a screen error), add two more keys: `harvest_flag: injection-suspect` + `harvest_flag_detail: <class1>,<class2>` (comma-joined scanner classes; `screen-error` on the fail-closed path). For clip-body path, `harvest_skill: clip-body`. For github-ingest, `harvest_skill: obsidian-triage:luna-ingest`. No other frontmatter keys are touched. If an existing `harvest_*` key is present (from a prior partial run): replace it in place; do NOT duplicate.
 5. **Final parse-validate.** Re-parse the full frontmatter as YAML. If invalid: revert to Phase 1 baseline; log `✗ <clip> — failed (frontmatter-yaml-write): proposed frontmatter unparseable`. State-file: `harvest_status: failed`, `last_error: frontmatter_yaml`.
 

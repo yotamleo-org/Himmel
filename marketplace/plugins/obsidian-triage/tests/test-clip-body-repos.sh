@@ -2,6 +2,7 @@
 # Tests: marketplace/plugins/obsidian-triage/tools/lib/clip_body_repos.py, marketplace/plugins/obsidian-triage/tools/ingest-clip-repos.py
 # Promise: clip body GitHub repo extraction scans Clippings including _done and _evidence for harvested clips only, resolves redirects and 404s without false non-tool stem matches, ranks by distinct authors/mentions/stars/verdict preserving prior mentions, stamps under clip lock only with --resolve-redirects up to --stamp-limit, and defers truncated or transiently failed clips.
 set -uo pipefail
+export HARVEST_PAGE_LOOK=off
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 TOOL="$HERE/../tools/harvest-clip-body-batch.py"
