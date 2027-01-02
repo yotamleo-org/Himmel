@@ -1108,7 +1108,7 @@ linux("a program the kernel killed is told at once: which agent, when, and that 
   expect(b.told).toEqual([]);
 
   const at = clock(41_000), gone = "t3code-claude-ab12.scope";
-  const old = line(-1000, `${slice}/${C}`, "claude");
+  const old = line(-61_000, `${slice}/${C}`, "claude");
   const seen = minute(7, [old, line(41_000, `${slice}/${W}`, "claude"), line(41_000, `${slice}/${gone}`, "claude"), line(41_000, `${slice}/${W}`, "bun"), line(41_000, `${slice}/t3code-acp-chief.scope`, "copilot"), line(41_000, `${ROOT}/app.slice/call the chief.service`, "x")],
     { ownersBefore: { [gone]: [{ id: "thread-g", title: "e21-parity: same everywhere" }] } });
   const woken = "Its turn and its background commands ended: wake it with a message to its thread.";
