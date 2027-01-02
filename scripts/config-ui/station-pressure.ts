@@ -152,6 +152,11 @@ export function readSampleHistory<T = Record<string, unknown>>(path: string, row
   return out.reverse();
 }
 
+function deskFigures(path: string) {
+  const [row] = readSampleHistory(path, 1);
+  return row ? { ts: row.ts, startsPerS: row.starts_per_s ?? null, starts: row.starts ?? null, pushedOut: row.desktop_out ?? null } : null;
+}
+
 function sumGroups(p: Probes, dirs: string[]): Group | null {
   const parts = dirs.map((d) => readGroup(p, d)).filter((g): g is Omit<Group, "members"> => g !== null);
   if (!parts.length) return null;
@@ -240,7 +245,7 @@ function darwinMemory(p: Probes) {
   return val;
 }
 
-export function readStationPressure(_env: Env = process.env, override: Partial<Probes> = {}): Section {
+export function readStationPressure(env: Env = process.env, override: Partial<Probes> = {}): Section {
   const p: Probes = { ...defaultProbes(), ...override };
   const ts = p.now();
   if (p.platform === "linux") {
@@ -250,7 +255,8 @@ export function readStationPressure(_env: Env = process.env, override: Partial<P
     const rest = fixedFiles(p);
     const any = Object.values(psi).some(Boolean) || mem || Object.values(cgroups).some(Boolean) || rest.tmpReap || rest.files.ledger || rest.files.t3Db || rest.disk.root || rest.disk.home;
     if (!any) return { state: "absent", reason: "no pressure source readable" };
-    return { state: "ok", platform: "linux", ts, psi, mem, cgroups, ...rest };
+    const desk = deskFigures(env.HIMMEL_CGROUP_SAMPLES || join(p.home, ".himmel", "cgroup-samples.jsonl"));
+    return { state: "ok", platform: "linux", ts, psi, mem, cgroups, desk, ...rest };
   }
   if (p.platform === "darwin") {
     const mac = darwinMemory(p);
