@@ -331,7 +331,7 @@ Handover bucket paths (`<state-root>/<USER_SLUG>/...`), registry.json
 Resolved by `scripts/lib/user-slug.sh`:
 
 1. `$USER_SLUG` env var (preferred — explicit operator intent).
-2. The forge username (GitHub login or Bitbucket nickname, via the forge
+2. The forge username (GitHub login, via the forge
    seam), slugified (the slug is the forge user id; one network call, gated
    behind `$USER_SLUG`).
 3. `git config user.name` slugified (kebab-case, lowercase, non-alnum
