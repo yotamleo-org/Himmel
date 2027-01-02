@@ -28,6 +28,8 @@ export type StatusReader = {
   read(version?: string): Promise<StatusModel>; closed(version?: string): Promise<{ tag: string; tickets: Closed[] }>;
   /** The version a page without one in its address shows; null before the first read. */
   running(): string | null;
+  /** How many milliseconds the last answer was built. */
+  took(): number;
   ticket(key: string): Promise<TicketMore | null>; needs(): Promise<OperatorPart | { userView: true }>;
 };
 
@@ -362,7 +364,7 @@ export const operatorViewOn = (env: Env): boolean => env.HIMMEL_STATUS_OPERATOR_
 
 export function createStatusReader(o: ReaderOpts): StatusReader {
   let shared: { what: string; key: string; at: number; until: number; out: Promise<ReturnType<typeof buildStatus>> } | null = null;
-  let running: string | null = null;
+  let running: string | null = null, took = 0;
   const jira = new Source<Facts["jira"] & {}>(HOUR, o), db = new Source<Facts["db"] & {}>(HOUR, o), git = new Source<GitRead>(24 * HOUR, o);
   const t3 = new Source<Facts["t3"] & {}>(null, o), workers = new Source<Facts["workers"] & {}>(null, o), owed = new Source<OwedRead>(null, o), github = new Source<Facts["github"] & {}>(HOUR, o);
   const promises = new Map<string, Source<Facts["promises"] & {}>>();
@@ -602,12 +604,13 @@ export function createStatusReader(o: ReaderOpts): StatusReader {
       result.model.notes.unshift(...auditNotes(join(o.env.HOME || homedir(), ".himmel/state/station-checks/nightly"), o.now()));
       return operator ? result : { ...result, model: userAnswer(result.model) as StatusModel };
     }) };
-    run.out.then(() => { const now = o.now(); run.until = now - from < 1_000 ? now : now + 10 * (now - from); }, drop);
+    run.out.then(() => { const now = o.now(); took = now - from; run.until = now - from < 1_000 ? now : now + 10 * (now - from); }, drop);
     return (shared = run).out;
   };
   return {
     read: async (version) => (await build(version)).model,
     running: () => running,
+    took: () => took,
     closed: async (version) => (await build(version)).closed,
     ticket: async (key) => {
       const { f } = await facts(undefined, key), more = ticketMore(f, key);

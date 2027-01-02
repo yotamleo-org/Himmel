@@ -59,7 +59,7 @@ async function adoptToken() {
   } catch (_) { return false; }
 }
 if (landing) history.replaceState(null, "", location.pathname + location.search + "#/" + landing.page + (landing.tile ? "?tile=" + landing.tile : landing.q ? "?" + landing.q : ""));
-let fleet = { data: null, error: null };
+let fleet = { data: null, error: null }, fleetAsked = false;
 
 let health = null;
 let projects = null;
@@ -160,7 +160,7 @@ function route() {
   if (old || id !== currentPage.id) history.replaceState(null, "", location.pathname + location.search + "#/" + currentPage.id + (state.tile ? "?tile=" + state.tile : ""));
   if (unmountPage) { unmountPage(); unmountPage = null; }
   renderPages();
-  loadFleet();
+  if (currentPage.id !== "status") loadFleet();
   if (currentPage.onVisit) currentPage.onVisit();
   if (feed || currentPage.needsFeed === false) paint();
   else { $("#main").innerHTML = probeStatus(); $("#nav").innerHTML = ""; }
@@ -261,7 +261,9 @@ async function loadOther() {
   } catch (_) { if (g === otherGen) { otherFeed = "none"; if (currentPage.id === "health") paint(); } }
 }
 
+/** Reads every agent's log after a start of the server, so the Status page shows its content first. */
 async function loadFleet() {
+  fleetAsked = true;
   try {
     const r = await fetch("/api/agui/fleet", { headers: { "X-Himmel-Token": token }, cache: "no-store" });
     fleet = r.ok ? { data: await r.json(), error: null } : { data: null, error: r.status === 401 ? (token ? STALE_LINK : "the token was refused") : `the server answered ${r.status}` };
@@ -665,7 +667,7 @@ async function loadCost() {
   if (currentPage.id === "cost") paint();
 }
 function statusView() {
-  statusPageOf ??= statusPage({ get token() { return token; }, onNeeds: (n) => bar.set(n) });
+  statusPageOf ??= statusPage({ get token() { return token; }, onNeeds: (n) => { bar.set(n); if (!fleetAsked) loadFleet(); } });
   return statusPageOf;
 }
 function statusMount() { return statusView().mount(); }

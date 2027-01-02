@@ -77,6 +77,8 @@ const POSTS = new Set(["/api/settings", "/api/step/preview", "/api/step/run", "/
 const LITERALS_WAIT_MS = 1_500;
 /** So long a page without content waits for the fresh Status before it gets the last known one. */
 const LAST_KNOWN_AFTER_MS = 300;
+/** A Status that took so long the last time is not even begun before the last known one is out. */
+const SLOW_STATUS_MS = 1_000;
 const SECRET_NAMES = [...secretsManifest.secrets, ...secretsManifest.stationSecrets].map((s: { name: string }) => s.name);
 const PROBE_LINE = "himmel-probe ";
 const PROBE_SOURCE = /^[\w ,.:@-]{1,80}$/;
@@ -922,12 +924,13 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
       }
       if (part === "closed") { const body = maskLiterals(JSON.stringify(await status.closed(version))); return cached(req, weakEtag(url, body), () => body); }
       if (part !== null) return json({ error: "no such part" }, 400);
-      const about = JSON.stringify([projectsNow().current, trackerRoot, operatorViewOn(statusEnv()), jiraBase()]), reading = status.read(version);
+      const about = JSON.stringify([projectsNow().current, trackerRoot, operatorViewOn(statusEnv()), jiraBase()]);
       const old = req.headers.has("x-himmel-last-known") ? lastStatus.read(about, version) : null;
-      if (old && !(await Promise.race([reading.then(() => true, () => true), new Promise<boolean>((r) => { setTimeout(() => r(false), LAST_KNOWN_AFTER_MS); })]))) {
+      const reading = old && old.took >= SLOW_STATUS_MS ? null : status.read(version);
+      if (old && !(reading && await Promise.race([reading.then(() => true, () => true), new Promise<boolean>((r) => { setTimeout(() => r(false), LAST_KNOWN_AFTER_MS); })]))) {
         return new Response(old.body, { headers: { "content-type": "application/json", "cache-control": "no-store", "x-himmel-last-known": old.at, "x-himmel-sources-at": JSON.stringify(old.times) } });
       }
-      const model = await reading, base = jiraBase(), held = [redaction(), projectsNow().current, base].join("\0");
+      const model = await reading!, base = jiraBase(), held = [redaction(), projectsNow().current, base].join("\0");
       let hit = statusServed.get(url.search);
       if (!hit || hit.from !== model || hit.redaction !== held) {
         const { generatedAt, ...rest } = model;
@@ -941,7 +944,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
       }
       const { etag, body } = hit, times = Object.fromEntries(Object.entries(model.sources).flatMap(([id, s]) => (s.at ? [[id, s.at]] : [])));
       const shownVersion = model.version?.name ?? "";
-      if (shownVersion === (status.running() ?? "") && model.sources.github.state !== "reading" && !model.owed?.reading) lastStatus.write({ of: about, version: shownVersion, at: model.generatedAt, times, body });
+      if (shownVersion === (status.running() ?? "") && model.sources.github.state !== "reading" && !model.owed?.reading) lastStatus.write({ of: about, version: shownVersion, at: model.generatedAt, times, took: status.took(), body });
       const res = cached(req, etag, () => body);
       res.headers.set("x-himmel-sources-at", JSON.stringify(times));
       return res;

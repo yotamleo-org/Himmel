@@ -2,9 +2,10 @@
 // no number that rests on it. A failed read stays failed. A page without content gets the last known answer, also from before a restart.
 import { test, expect, afterEach, beforeEach } from "bun:test";
 import { execFileSync, spawn } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { gunzipSync, gzipSync } from "node:zlib";
 import { startServer } from "../server";
 import type { StatusModel } from "../status-types";
 import { breakdown } from "../public/status-breakdown.js";
@@ -253,11 +254,12 @@ test("13445 the bell asks again until the questions are read", async () => {
 /** Every later read of the git history waits for release(). */
 function slowGit() {
   const dir = mkdtempSync(join(realpathSync(tmpdir()), "status-git-")), gate = join(dir, "release"), path = process.env.PATH!, real = Bun.which("git")!;
-  writeFileSync(join(dir, "git"), `#!/bin/sh\ncase " $* " in *" log "*) while [ ! -e '${gate}' ]; do [ -d '${dir}' ] || exit 1; sleep 0.05; done ;; esac\nexec '${real}' "$@"\n`, { mode: 0o755 });
+  writeFileSync(join(dir, "git"), `#!/bin/sh\ncase " $* " in *" log "*) : > '${dir}/begun'; while [ ! -e '${gate}' ]; do [ -d '${dir}' ] || exit 1; sleep 0.05; done ;; esac\nexec '${real}' "$@"\n`, { mode: 0o755 });
   process.env.PATH = `${dir}:${path}`;
   undo.push(() => { process.env.PATH = path; rmSync(dir, { recursive: true, force: true }); });
-  return () => writeFileSync(gate, "");
+  return { release: () => writeFileSync(gate, ""), begun: () => existsSync(join(dir, "begun")) };
 }
+const keep = (file: string, change: object) => writeFileSync(file, gzipSync(JSON.stringify({ ...JSON.parse(gunzipSync(Buffer.from(readFileSync(file, "utf8"), "base64")).toString()), ...change })).toString("base64"));
 const LAST = { "x-himmel-last-known": "1" };
 
 test("14990 after a restart a page without content gets the last known answer at once, and every other read waits for the fresh one", async () => {
@@ -265,7 +267,7 @@ test("14990 after a restart a page without content gets the last known answer at
   one.release();
   const known = await one.settled(), file = join(one.home, ".himmel/state/ui-status-last");
   expect(statSync(file).mode & 0o777).toBe(0o600);
-  const release = slowGit(), two = one.restart(), from = performance.now(), r = await two("", LAST), took = performance.now() - from;
+  const { release } = slowGit(), two = one.restart(), from = performance.now(), r = await two("", LAST), took = performance.now() - from;
   console.log(`last known answer: ${Math.round(took)} ms`);
   expect(took).toBeLessThan(LIMIT_MS);
   expect(Date.parse(r.headers.get("x-himmel-last-known")!)).toBe(Date.parse(((await r.json()) as StatusModel).generatedAt));
@@ -279,13 +281,26 @@ test("14990 after a restart a page without content gets the last known answer at
   expect([fresh.status, fresh.headers.get("x-himmel-last-known")]).toEqual([200, null]);
 });
 
+test("14990 where the last answer took a second or more, the last known one goes out before a new one is begun", async () => {
+  const one = boot();
+  one.release();
+  await one.settled();
+  keep(join(one.home, ".himmel/state/ui-status-last"), { took: 1_000 });
+  const git = slowGit(), ask = one.restart();
+  expect((await ask("", LAST)).headers.get("x-himmel-last-known")).not.toBeNull();
+  expect(git.begun()).toBe(false);
+  git.release();
+  expect((await ask()).headers.get("x-himmel-last-known")).toBeNull();
+  expect(git.begun()).toBe(true);
+});
+
 test("14990 a last known answer with a value that is secret now is not given out", async () => {
   const one = boot();
   one.release();
   const word = (await one.settled()).tickets[0].title;
   slowGit();
   const ask = one.restart({ JIRA_API_TOKEN: word });
-  expect(await ask("", LAST, AbortSignal.timeout(800)).then(() => "answered", () => "waits")).toBe("waits");
+  expect(await ask("", LAST, AbortSignal.timeout(800)).then((r) => [r.status, r.headers.get("x-himmel-last-known")], () => "waits")).toBe("waits");
 });
 
 test("14990 the page shows the last known state with its age, reads again at once, and then says no more of it", async () => {

@@ -4,8 +4,8 @@ import { gunzipSync, gzipSync } from "node:zlib";
 import { readPrivateFile, writePrivateFile } from "./token-file";
 
 const EVERY_MS = 60_000;
-/** of: what the answer is about; another project, tracker or reader never gets it. times: the age of each source. */
-export type Kept = { of: string; version: string; at: string; times: Record<string, string>; body: string };
+/** of: what the answer is about; another project, tracker or reader never gets it. times: the age of each source. took: how long it was built. */
+export type Kept = { of: string; version: string; at: string; times: Record<string, string>; took: number; body: string };
 
 /** hidden: the values that must not leave, as known now. A failed write or read keeps nothing and breaks nothing. */
 export function keptStatus(home: string | undefined, now: () => number, hidden: () => string[]) {
