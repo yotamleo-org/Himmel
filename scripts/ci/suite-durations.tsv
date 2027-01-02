@@ -1666,6 +1666,7 @@ scripts/himmel/test-memory-guardprompt.sh	0
 scripts/himmel/test-memory-ticket.sh	0
 scripts/himmel/test-phase-entry.sh	156
 scripts/himmel/test-phase-program.sh	3
+scripts/himmel/test-phase-watch.sh	5
 scripts/himmel/test-phase-twice.sh	1
 scripts/himmel/test-route-replay.sh	0
 scripts/himmel/test-runtime-install.sh	3

@@ -50,11 +50,11 @@ git init -q -b main "$frepo" || exit 1
 fb="$(git -C "$frepo" rev-parse main)"; fh="$(git -C "$frepo" rev-parse HEAD)"
 fd="$(git -C "$frepo" -c core.abbrev=10 diff --no-color --no-ext-diff "$fb...$fh" | git hash-object --stdin)"
 export CR_FLOOR_KEY_DIR="$WORK/keys"
-node "$REPO/scripts/cr/claude-floor.mjs" init-key >/dev/null 2>&1 || exit 1
+node "$REPO/scripts/handover/claude-floor.mjs" init-key >/dev/null 2>&1 || exit 1
 printf '{"schema":2,"head":"%s","base":"%s","diff_hash":"%s","session_id":"s-1","dispatch_id":"d-1","model":"claude-floor","family":"claude","findings":[]}\n' "$fh" "$fb" "$fd" > "$WORK/art.json"
 printf '{"id":"d-1","status":"completed","outcome":{"is_error":false,"session_id":"s-1"}}\n' > "$WORK/row.json"
 mkdir -p "$frepo/.git/cr-floor"
-node "$REPO/scripts/cr/claude-floor.mjs" sign "$WORK/art.json" "$WORK/row.json" > "$frepo/.git/cr-floor/$fh.json" || exit 1
+node "$REPO/scripts/handover/claude-floor.mjs" sign "$WORK/art.json" "$WORK/row.json" > "$frepo/.git/cr-floor/$fh.json" || exit 1
 gate_floor() { (cd "$frepo" && . "$REPO/scripts/lib/review-merge-gate.sh" && if _crg_single_floor "$fh"; then echo "pass:$_CRG_SF_FAMILY"; else echo refused; fi); }
 printf '%s\n' '{"policy":{}}' > "$HOME/.himmel/config.json"
 check "S7 merge gate: a signed floor artifact with no declared family is not a pass" "$(gate_floor)" "refused"
