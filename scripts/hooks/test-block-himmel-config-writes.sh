@@ -438,7 +438,7 @@ for c in "himmel-secrets approve-helper x $T/x.sh --keys A_KEY" "bash scripts/li
     "HIMMEL_CONFIG_DIR=$T/mine himmel-secrets 2>/dev/null run-helper x" "HIMMEL_APPROVED_HELPERS_FILE=$T/mine.json himmel-secrets run-helper x" "export HIMMEL_APPROVED_HELPERS_FILE=$T/mine.json" "HIMMEL_CONFIG_DIR=$T/mine himmel-secrets run-helper x"; do
     bash_case "13092 ${c//$T/T} -> block" block "$c"
 done
-for c in "himmel-secrets run-helper x" "himmel-secrets run-helper approve-helper" "himmel-secrets run-helper x -- revoke-helper" "himmel-secrets 2>/dev/null run-helper approve-helper" "HIMMEL_CONFIG_DIR=$T/mine bash tools/run-helper.sh" "scripts/lib/himmel-secrets run-helper x -- --dry-run" "himmel-secrets list-helpers" "himmel-secrets status" "HIMMEL_CONFIG_DIR=$T/mine bash scripts/himmel-doctor.sh"; do
+for c in "himmel-secrets run-helper x" "himmel-secrets run-helper approve-helper" "himmel-secrets run-helper x -- revoke-helper" "himmel-secrets 2>/dev/null run-helper approve-helper" "himmel-secrets >/dev/null;# revoke-helper is operator-only" "HIMMEL_CONFIG_DIR=$T/mine bash tools/run-helper.sh" "scripts/lib/himmel-secrets run-helper x -- --dry-run" "himmel-secrets list-helpers" "himmel-secrets status" "HIMMEL_CONFIG_DIR=$T/mine bash scripts/himmel-doctor.sh"; do
     bash_case "13092 ${c//$T/T} -> allow" allow "$c"
 done
 
