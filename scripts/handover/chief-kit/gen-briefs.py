@@ -1910,7 +1910,7 @@ def _git_rc(gdir, *args):
     try:
         return subprocess.run(['git', '-C', gdir] + list(args), capture_output=True, timeout=60, env=env).returncode
     except (OSError, subprocess.SubprocessError) as e:
-        raise OSError('git %s failed: %s' % (args[0], e))
+        raise OSError('git %s failed: %s' % (args[0], e)) from e
 
 
 def checked_main_ok(sha, base, evidence, git_dir):
@@ -2230,8 +2230,8 @@ def _merge_rows():
         try:
             eff = subprocess.run([sys.executable, '-I', os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'lib', 'merge-rows-effective.py'), log],
                                  capture_output=True, text=True, timeout=120)
-        except subprocess.TimeoutExpired:
-            raise OSError('merge-rows-effective timed out')
+        except subprocess.TimeoutExpired as err:
+            raise OSError('merge-rows-effective timed out') from err
         if eff.returncode != 0:
             raise OSError(eff.stderr.strip() or 'merge-rows-effective failed')
         rows = []
