@@ -8,12 +8,7 @@ thread itself with
 (`fixed <sha>` | `followup HIMMEL-<n>` | `rejected <why>`), `<primary>` the
 primary checkout, the value of `$HIMMEL_REPO` typed out as an absolute path
 (never relative, a worktree, `$CLAUDE_PROJECT_DIR` or the variable).
-`allow-thread-resolve.sh` auto-allows exactly that shape for
-`yotamleo-org/Himmel` as one literal command, reason in double or single
-quotes, so the classifier never sees it. A relative or worktree CLI path, or a
-reason outside the three forms, is denied with the corrected command for one
-retry; any other variation (chained, redirected, another repo, an extra flag)
-gets no allow. When the call is denied anyway the worker sends
+When the call is denied the worker sends
 `BLOCKED resolve <pr> <thread ids>`, and the waiter wakes you with
 `WAKE resolve <worker> pr=<n> threads=<ids>`. **The operator is never asked to
 resolve a thread:** it is yours, never an operator item. For each thread, check the fix, ticket or
@@ -56,25 +51,23 @@ the worker `cd`s out, sends `WRAPPED` and releases its lock. A merge that exits
 non-zero is not `MERGED`: send the worker the exit and reason instead, and it
 stays held. Native workers merge themselves on your GO.
 
-**Native workers: `go.sh` delivers the GO.** A himmel merge GO (plain or
-`--trust-reviewed`) is sent to the PR's worker as a himmel-bus record,
+**Native workers: `go.sh` prints the GO message.** A himmel merge GO (plain or
+`--trust-reviewed`) prints the message for the PR's worker,
 `GO <pr> <head> - merge with: bash <merge script> --jira-transition --go <GO file>`
 quoting the worker's token (your `workers:` span when usable, else its brief's RETASK line),
 through `chief-kit/go-deliver.sh`.
-Run `go.sh --doc <this chief doc>` (without it, the doc
-named by your `HIMMEL_BUS_NAME` is read). Before the GO path, `go.sh` prints one line:
-`SENT <pr> <head8> to <label> bus=#<n>` (nothing more to do), or `NOT-SENT <pr> <head8> reason=<slug>`:
+Run `go.sh --doc <this chief doc>`. Before the GO path, `go.sh` prints one line,
+`NOT-SENT <pr> <head8> reason=<slug>`:
 - `no-chief-doc`, `no-manifest`, `no-manifest-worker`: the doc, its `.fleet.json` or a manifest
   row whose doc's newest `READY` or `MERGED` bullet names the PR is missing. Fix that and
   re-run `go.sh`, or send the GO by hand.
 - `lane-<lane>`: a non-native or unknown-lane worker; you merge for it (above).
 - `no-token <label>`: no usable token in your span or the brief; send the GO by hand.
-- `no-session <label> (<n> live matches)` or `bus-failed <why>`: `go.sh` then prints a
+- `by-hand <label>` or `no-session <label> (<n> live matches)`: `go.sh` then prints a
   `SENDMESSAGE to=<worker> :: <message>` line; send it as printed.
 - `no-library`: `go-deliver.sh` did not load; the GO stands, send it by hand.
 
-A brief marked `Merge: chief` is GOed by hand through `go.sh`, which delivers it.
-Re-running `go.sh` sends again. A chief worker's
+A brief marked `Merge: chief` is GOed by hand through `go.sh`. A chief worker's
 `merge-on-green.sh`, and for a himmel change anyone's, exits 17 without `--go`, or with the file of another PR or
 head, and prints the verified GO evidence, so the merge command shows the
 review it relies on (a merge with no visible review was denied as
@@ -193,14 +186,11 @@ itself, `main` moved it only from that same old version to that same new one,
 and no commit since the merge-base touched `VERSION`, so two PRs that raced from
 one base both merge with no re-push. A release cut stays strictly above `main`.
 While it lasts, `main` holds several contents under that version until a higher
-one ships: `himmel-update` reinstalls the cache, a marketplace install does not. The
-release-cut PR (the one that changes the root `VERSION` file) raises the
-version of every plugin changed since the last tag
-(`git diff --name-only <last tag> HEAD -- marketplace/plugins/`), each strictly
-above `main`'s, in the same commit as the `VERSION` change (the pre-commit hook
-sees one commit at a time); the gates check that every plugin the cut touches
-is raised above `main`, not that every plugin changed since the last tag is in
-the cut, so the cut's author lists them.
+one ships: `himmel-update` renews the installed copy, a marketplace install does not. A
+release raises the numbers by program: the pull request that prepares it holds the
+result of `bash scripts/release/plugin-versions.sh raise <last release>`, which raises
+each plugin that changed since that release and still has its number. `cut-tag.sh`
+and `cut-next-pre.sh` stop while one is missing and name it.
 
 To cut a pre-release tag yourself, run `bash scripts/handover/cut-tag.sh <version> <sha>` (`--dry-run` first to see the plan): it creates the tag through the GitHub API, never `git tag`, so it needs no operator `!` step. Its header lists what it refuses and the `--version-override <reason>` case.
 For the next pre-release in one go, run `bash scripts/handover/cut-next-pre.sh <mac-run program> <report file>` (`--dry-run` shows the tag and its notes): it takes the newest green full run of main, tries the install on throwaway Macs, cuts the tag and writes one line to the report file.

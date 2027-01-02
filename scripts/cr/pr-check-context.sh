@@ -525,7 +525,7 @@ gitd() { git --no-replace-objects -c core.fsmonitor=false -c core.untrackedCache
 cr_guarded="scripts/cr scripts/lib scripts/api-lane scripts/ledger scripts/peer-bridge/untaint.sh scripts/guardrails/lib.sh scripts/guardrails/phi-egress-lib.sh scripts/check-ci.sh scripts/ci/check-pr-body-local.sh scripts/handover/resolve-active-item.sh
 scripts/ci/home-canary.sh scripts/ci/run-shell-tests.sh scripts/ci/live-witness.sh scripts/ci/suite-ledger.sh scripts/ci/impacted-selection.sh scripts/handover/fleet-slice-exec.sh scripts/verify/llm-health-budget.mjs scripts/lanes/model-price.mjs scripts/lanes/lib/model-prices.tsv
 scripts/eval/cr-ledger/cr_ledger_eval.py scripts/eval/lib/eval_runs.py
-scripts/handover/cr-scores.sh scripts/handover/cr-tune.sh scripts/handover/coderabbit-count.mjs scripts/handover/standards-cadence.sh scripts/handover/known-findings.sh scripts/handover/known-findings.json scripts/handover/critics.json scripts/handover/perspectives/evidence-claim.md scripts/handover/perspectives/outside-security.md scripts/handover/install-cr-gate.sh scripts/handover/set-impl-family.sh scripts/handover/blast-scope.cjs scripts/handover/critic-pair.cjs scripts/handover/single-family.sh scripts/handover/claude-floor.mjs
+scripts/handover/code-review.sh scripts/handover/record-review.sh scripts/handover/cr-scores.sh scripts/handover/cr-tune.sh scripts/handover/coderabbit-count.mjs scripts/handover/standards-cadence.sh scripts/handover/known-findings.sh scripts/handover/known-findings.json scripts/handover/critics.json scripts/handover/perspectives/evidence-claim.md scripts/handover/perspectives/outside-security.md scripts/handover/install-cr-gate.sh scripts/handover/set-impl-family.sh scripts/handover/blast-scope.cjs scripts/handover/critic-pair.cjs scripts/handover/single-family.sh scripts/handover/claude-floor.mjs
 scripts/handover/resolve-active-item-report.sh scripts/handover/chief-kit/cr-disposition.sh
 scripts/handover/append-cr-findings.sh scripts/handover/append-cr-bugs.sh scripts/handover/bug.sh
 scripts/handover/merge-on-green.sh scripts/handover/take-back.sh scripts/handover/queue-lock.sh
@@ -547,7 +547,7 @@ scripts/telegram/chief-route.ts scripts/telegram/live-chief.ts scripts/telegram/
 scripts/telegram/lockdown.ts scripts/telegram/peer-notify-route.ts
 scripts/telegram/chief-heartbeat-watch.ts
 scripts/telegram/router.ts scripts/telegram/auto-action.ts scripts/telegram/telegram-api.ts scripts/telegram/session-status.ts
-scripts/telegram/log-timestamp.ts scripts/telegram/gate.ts scripts/telegram/afk-sudo-route.ts scripts/telegram/run.ts scripts/telegram/routes.ts scripts/telegram/reply-chat.ts scripts/telegram/profiles.ts scripts/telegram/profiles.json
+scripts/telegram/log-timestamp.ts scripts/telegram/gate.ts scripts/telegram/afk-sudo-route.ts scripts/telegram/run.ts scripts/telegram/routes.ts scripts/telegram/seen.ts scripts/telegram/reply-chat.ts scripts/telegram/profiles.ts scripts/telegram/profiles.json
 scripts/jira/src/release/pinned.ts scripts/jira/src/release/verbatim.ts scripts/jira/src/release/fence-ancestry.ts scripts/jira/src/release/chief-thread.ts scripts/jira/src/env-file.ts scripts/jira/src/handover-root.ts scripts/jira/src/release/paths.ts scripts/jira/src/release/process-mark.ts scripts/jira/src/release/sign-lint.ts scripts/jira/src/release/engine-core.ts scripts/jira/src/release/signer.ts scripts/jira/src/release/spec-sign.ts
 scripts/jira/src/release/admits.ts scripts/jira/src/release/core.ts scripts/jira/src/release/filing-rules.ts scripts/jira/src/release/judge-input.ts scripts/jira/src/release/ledger.ts scripts/jira/src/release/lines.ts scripts/jira/src/release/operator-acts.ts scripts/jira/src/release/operator-work.ts scripts/jira/src/release/pin-seal.ts scripts/jira/src/release/reducer.ts scripts/jira/src/release/types.ts scripts/jira/src/release/version-writes.ts
 scripts/jira/src/commands/admissions-ledger.ts scripts/jira/src/live-test-guard.ts scripts/jira/src/mirror-cursor.ts
@@ -599,7 +599,7 @@ cr_pathspecs=(':(top)scripts/cr/' ':(top)scripts/lib/' ':(top)scripts/api-lane/'
     ':(top)scripts/telegram/auto-action.ts' ':(top)scripts/telegram/telegram-api.ts'
     ':(top)scripts/telegram/session-status.ts'
     ':(top)scripts/telegram/log-timestamp.ts' ':(top)scripts/telegram/gate.ts' ':(top)scripts/telegram/afk-sudo-route.ts'
-    ':(top)scripts/telegram/run.ts' ':(top)scripts/telegram/routes.ts' ':(top)scripts/telegram/reply-chat.ts' ':(top)scripts/telegram/profiles.ts' ':(top)scripts/telegram/profiles.json'
+    ':(top)scripts/telegram/run.ts' ':(top)scripts/telegram/routes.ts' ':(top)scripts/telegram/seen.ts' ':(top)scripts/telegram/reply-chat.ts' ':(top)scripts/telegram/profiles.ts' ':(top)scripts/telegram/profiles.json'
     ':(top)scripts/jira/src/release/pinned.ts'
     ':(top)scripts/jira/src/release/verbatim.ts'
     ':(top)scripts/jira/src/release/fence-ancestry.ts'
@@ -642,7 +642,7 @@ cr_pathspecs=(':(top)scripts/cr/' ':(top)scripts/lib/' ':(top)scripts/api-lane/'
     ':(top)scripts/qmd/qmd-jina-gate.mjs' ':(top)scripts/qmd/vocab-expand.py' ':(top)scripts/station-ops/reap-orphan-scopes.sh'
     ':(top)scripts/evidence/required.sh' ':(top)scripts/evidence/verify.py'
     ':(top)scripts/eval/cr-ledger/cr_ledger_eval.py' ':(top)scripts/eval/lib/eval_runs.py'
-    ':(top)scripts/handover/cr-scores.sh' ':(top)scripts/handover/cr-tune.sh' ':(top)scripts/handover/coderabbit-count.mjs' ':(top)scripts/handover/standards-cadence.sh' ':(top)scripts/handover/known-findings.sh' ':(top)scripts/handover/known-findings.json' ':(top)scripts/handover/critics.json' ':(top)scripts/handover/perspectives/evidence-claim.md' ':(top)scripts/handover/perspectives/outside-security.md' ':(top)scripts/handover/install-cr-gate.sh' ':(top)scripts/handover/set-impl-family.sh' ':(top)scripts/handover/blast-scope.cjs' ':(top)scripts/handover/critic-pair.cjs' ':(top)scripts/handover/single-family.sh' ':(top)scripts/handover/claude-floor.mjs'
+    ':(top)scripts/handover/code-review.sh' ':(top)scripts/handover/record-review.sh' ':(top)scripts/handover/cr-scores.sh' ':(top)scripts/handover/cr-tune.sh' ':(top)scripts/handover/coderabbit-count.mjs' ':(top)scripts/handover/standards-cadence.sh' ':(top)scripts/handover/known-findings.sh' ':(top)scripts/handover/known-findings.json' ':(top)scripts/handover/critics.json' ':(top)scripts/handover/perspectives/evidence-claim.md' ':(top)scripts/handover/perspectives/outside-security.md' ':(top)scripts/handover/install-cr-gate.sh' ':(top)scripts/handover/set-impl-family.sh' ':(top)scripts/handover/blast-scope.cjs' ':(top)scripts/handover/critic-pair.cjs' ':(top)scripts/handover/single-family.sh' ':(top)scripts/handover/claude-floor.mjs'
     ':(top,exclude,glob)scripts/**/__pycache__/**')
 cr_manifest() {
     local root=$1 odd files execs oids modes p d present=()

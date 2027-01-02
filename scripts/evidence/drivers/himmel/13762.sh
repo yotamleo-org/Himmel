@@ -25,7 +25,7 @@ row() {
     [ "$rc:$named" = "$want" ] || { bad="$bad [$label]"; echo "   expected exit ${want%%:*}, named: ${want#*:}"; }
 }
 direct() { node --test --test-reporter="$reporter" --test-reporter-destination="$w/direct.jsonl" --test-reporter=spec --test-reporter-destination=stdout "$@"; }
-bus() { NODE_OPTIONS="$options" node --test "$@"; }
+step() { node --test "${options[@]}" "$@"; }
 
 echo "node $(node --version)"
 echo "1. test files run with the reporter"
@@ -33,10 +33,11 @@ row "a file that reports its end" 0: direct "$w/complete.test.mjs"
 row "a file without its end record" 1:incomplete direct "$w/incomplete.test.mjs"
 row "both in one run" 1:incomplete direct "$w/complete.test.mjs" "$w/incomplete.test.mjs"
 
-echo "2. the same with the options of the himmel-bus step in ci.yml"
-options="$(awk '/^      - / { bus = index($0, "matrix.pkg == \047himmel-bus\047") } bus && sub(/^ +NODE_OPTIONS: /, "")' .github/workflows/ci.yml |
-    sed -e "s#\${{ github.workspace }}#$PWD#" -e "s#\${{ runner.temp }}#$w#")"
-row "the step, a file that reports its end" 0: bus "$w/complete.test.mjs"
-row "the step, a file without its end record" 1:incomplete bus "$w/incomplete.test.mjs"
+echo "2. the same with the options of the luna-mcp step in ci.yml"
+read -ra options <<<"$(sed -n 's#^.* --label node-suites/luna-mcp -- node --test \(--test-reporter=.*\) [^ ]*$#\1#p' .github/workflows/ci.yml |
+    sed -e 's#"##g' -e "s#\$GITHUB_WORKSPACE#$PWD#" -e "s#\$RUNNER_TEMP/js-suite-report#$w#")"
+[ "${#options[@]}" -gt 0 ] || { echo "setup: ci.yml has no luna-mcp step with a reporter"; exit 2; }
+row "the step, a file that reports its end" 0: step "$w/complete.test.mjs"
+row "the step, a file without its end record" 1:incomplete step "$w/incomplete.test.mjs"
 
 if [ -z "$bad" ]; then echo "EVIDENCE-CLAIM holds"; else echo "EVIDENCE-CLAIM fails: not as claimed:$bad"; exit 1; fi

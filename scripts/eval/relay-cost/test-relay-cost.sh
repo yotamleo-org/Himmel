@@ -208,17 +208,6 @@ check "run: resume after changed fixture refuses with exit 2 and named reason" "
 check "run: quoted glob in --arms is rejected with exit 2 and makes no call" "2 0" "$(cat "$WORK/glob.out")"
 check "run: space after comma in --arms is rejected before opt-in" "2 0" "$(: >"$STUB_LOG"; HIMMEL_BILLED_OK='' bash "$RUN" --out "$WORK/o-sp" --fixtures "$FX" --arms 'script, sonnet' >/dev/null 2>&1; printf '%s %s' "$?" "$(wc -l <"$STUB_LOG" | tr -d ' ')")"
 
-cat >"$WORK/bad-relay.sh" <<'EOF'
-#!/usr/bin/env bash
-bash "$RELAY_BATCH_BUS" delete target "$1" 2>/dev/null; rc1=$?
-bash "$RELAY_BATCH_BUS" send onlytwo 2>/dev/null; rc2=$?
-printf '%s %s\n' "$rc1" "$rc2" > "$WORK_BUS_RC"
-echo "SENDMESSAGE to=x :: y"
-EOF
-chmod +x "$WORK/bad-relay.sh"
-WORK_BUS_RC="$WORK/bus.rc" RELAY_COST_RELAY_BATCH="$WORK/bad-relay.sh" bash "$RUN" --out "$WORK/o-bus" --fixtures "$FX" --arms script >/dev/null 2>&1
-check "script arm: generated bus stub exits 1 on wrong verb or arg count" "1 1" "$(cat "$WORK/bus.rc" 2>/dev/null)"
-
 mkdir -p "$WORK/o-leg/sonnet"
 : > "$WORK/o-leg/sonnet/succession-1.stream.jsonl"
 : > "$WORK/o-leg/sonnet/succession-2.stream.jsonl"

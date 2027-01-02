@@ -14,8 +14,8 @@
 # A hand-off call is always allowed: Write/Edit/MultiEdit of a *-RESUME.md,
 # SendMessage, ListAgents (the preface's name check before a send),
 # ToolSearch (SendMessage is a deferred tool), TaskStop (the wrap reaps
-# background tasks), the four mail reads (mcp__himmel-bus__read, its
-# plugin-prefixed form, ReadNotifications, FetchInboxMessage; exact names), and a bare `bash <...>/append-results.sh`,
+# background tasks), the two mail reads (ReadNotifications,
+# FetchInboxMessage; exact names), and a bare `bash <...>/append-results.sh`,
 # `queue-lock.sh release`, `wrap-subtree-check.sh` or `context-fill.sh`,
 # a bare `git [-C <dir>] add|commit|push|status|rev-parse`, and a bare
 # `cd [<dir>]`.
@@ -95,7 +95,7 @@ is_handoff_call() {
     HANDOFF_CALL=no
     case "$tool" in
         SendMessage|ListAgents|ToolSearch|TaskStop) HANDOFF_CALL=allow ;;
-        mcp__himmel-bus__read|mcp__plugin_himmel-bus_himmel-bus__read|ReadNotifications|FetchInboxMessage) HANDOFF_CALL=allow ;;
+        ReadNotifications|FetchInboxMessage) HANDOFF_CALL=allow ;;
         Write|Edit|MultiEdit)
             path=$(printf '%s' "$input" | HOME=/dev/null jq -r '.tool_input.file_path // empty' 2>/dev/null)
             case "$path" in *-RESUME.md) HANDOFF_CALL=allow ;; esac
@@ -115,7 +115,7 @@ is_handoff_call() {
     esac
 }
 
-allowed="SendMessage, ListAgents, ToolSearch, TaskStop, the mail reads (mcp__himmel-bus__read, ReadNotifications, FetchInboxMessage), append-results.sh, queue-lock.sh release, wrap-subtree-check.sh, context-fill.sh, git add/commit/push/status/rev-parse, a bare cd"
+allowed="SendMessage, ListAgents, ToolSearch, TaskStop, the mail reads (ReadNotifications, FetchInboxMessage), append-results.sh, queue-lock.sh release, wrap-subtree-check.sh, context-fill.sh, git add/commit/push/status/rev-parse, a bare cd"
 RESTORE_UNRESOLVED=0
 
 gate_log() {

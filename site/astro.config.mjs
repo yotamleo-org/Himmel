@@ -128,6 +128,7 @@ export default defineConfig({
           items: [
             { label: 'Slash commands', slug: 'commands-catalog' },
             { label: 'The himmelctl command', slug: 'himmelctl' },
+            { label: 'Every setting', slug: 'config-settings' },
             { label: 'Settings & configuration', slug: 'configuration' },
             { label: 'Jira integration', slug: 'internals/jira-plugin' },
             { label: 'What changes on your machine', slug: 'setup/footprint' },
@@ -191,7 +192,6 @@ export default defineConfig({
                   label: 'Optional subsystems',
                   items: [
                     { label: 'Jarvis subsystems', slug: 'jarvis-subsystems' },
-                    { label: 'himmel-bus (early)', slug: 'himmel-bus' },
                   ],
                 },
                 { label: 'Orchestration patterns', slug: 'orchestration-patterns' },
