@@ -69,7 +69,7 @@ test("a key of the user's own is saved, listed, replaced, handed to a script by 
 
 test("a name that Himmel uses, or that does not read like a key, is refused", async () => {
   const start = ring();
-  for (const name of ["HIMMEL_UI_LOGIN", "HIMMELCTL_SUDO_PASSWORD", "HIMMEL_OTHER_TOKEN", "TELEGRAM_BRIDGE_BOT_TOKEN", "XAI_API_KEY", "ANTHROPIC_AUTH_TOKEN", "GH_TOKEN", "NPM_TOKEN", "SLACK_BOT_TOKEN", "BOAT_API_KEY", "HA_TOKEN", "LQ_API_KEY", "SOCKET_DEV_API_KEY", "QMD_OPENAI_API_KEY", "JIRA_PROJECT_KEY", "NODE_OPTIONS", "PATH", "ARMAUTOMERGE", "shop_key", "SHOP_KEY=1", ""]) {
+  for (const name of ["HIMMEL_UI_LOGIN", "HIMMELCTL_SUDO_PASSWORD", "HIMMEL_OTHER_TOKEN", "TELEGRAM_BRIDGE_BOT_TOKEN", "XAI_API_KEY", "ANTHROPIC_AUTH_TOKEN", "GH_TOKEN", "NPM_TOKEN", "SLACK_BOT_TOKEN", "BOAT_API_KEY", "HA_TOKEN", "LQ_API_KEY", "SOCKET_DEV_API_KEY", "CLOUDSDK_AUTH_ACCESS_TOKEN", "QMD_OPENAI_API_KEY", "JIRA_PROJECT_KEY", "NODE_OPTIONS", "PATH", "ARMAUTOMERGE", "shop_key", "SHOP_KEY=1", ""]) {
     expect([name, (await save(name, "shop-value")).status]).toEqual([name, 400]);
   }
   expect((await save("SHOP_STATS_KEY", "two words")).status).toBe(400);
