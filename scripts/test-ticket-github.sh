@@ -12,7 +12,7 @@ FAILED=0
 eq() { if [ "$2" = "$3" ]; then echo "PASS: $1"; else echo "FAIL: $1: want [$2] got [$3]"; FAILED=1; fi; }
 has() { case "$3" in *"$2"*) echo "PASS: $1" ;; *) echo "FAIL: $1: [$2] not in [$3]"; FAILED=1 ;; esac; }
 
-unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR TRACKER FORGE TICKET_ID_PATTERN TICKET_ID_REQUIRED JIRA_PROJECT_KEY GH_CMD TRACKER_STORE HIMMEL_PROFILE
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR TRACKER FORGE TICKET_ID_PATTERN TICKET_ID_REQUIRED JIRA_PROJECT_KEY GH_CMD TRACKER_STORE HIMMEL_PROFILE HANDOVER_DIR USER_SLUG
 mkdir "$T/home" "$T/config" "$T/garden" "$T/shed"
 export HOME="$T/home" HIMMEL_CONFIG_DIR="$T/config" GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null GH_STATE="$T/gh.json"
 
@@ -99,6 +99,8 @@ eq "no second label was made" 'bug,Status: Doing,Needs review' "$(state 's.label
 eq "the list names both" "$(printf '#1\tDone\tWater the roses\n#2\tIn Review\tCut the grass')" "$(ticket list)"
 eq "the list of one status" "$(printf '#2\tIn Review\tCut the grass')" "$(ticket list 'status=In Review')"
 
+eq "himmelctl ticket is the same command" "$(ticket list)" "$(node "$ROOT/scripts/himmelctl/bin.js" ticket list)"
+
 state 's.issues.push({number:3,pull:true,title:"a change",body:"",state:"OPEN",labels:[],comments:[]}),""'
 out=$(ticket comment '#3' "$T/body.md" 2>&1); rc=$?
 eq "a pull request is no ticket: exit" 3 "$rc"
@@ -132,6 +134,32 @@ cd "$T/shed" || exit 1
 export TRACKER_STORE="$T/list"
 eq "the other project keeps its local list" 'LOCAL-1' "$(ticket new 'Mend the door')"
 eq "and GitHub heard nothing of it" 3 "$(state 'String(s.issues.length)')"
+eq "himmelctl ticket reads it too" "$(printf 'LOCAL-1\tTo Do\tMend the door')" "$(node "$ROOT/scripts/himmelctl/bin.js" ticket list)"
+unset TRACKER_STORE
+git config user.name t
+git config user.email t@example.invalid
+eq "a project that never had a ticket: an empty list" 'rc=0' "$(ticket list 2>&1; echo "rc=$?")"
+eq "and its first ticket" 'LOCAL-1' "$(ticket new 'Oil the hinge' 2>&1)"
+git commit -q --allow-empty -m start
+git worktree add -q "$T/shed-2"
+eq "a worker's worktree sees the same list" "$(printf 'LOCAL-1\tTo Do\tOil the hinge')" "$(cd "$T/shed-2" && ticket list)"
+mkdir "$T/shed-2/handovers"
+eq "also when the worktree has a folder of that name" 'LOCAL-2' "$(cd "$T/shed-2" && ticket new 'Paint the gate')"
+git init -q --separate-git-dir "$T/barn-git" "$T/barn"
+git -C "$T/barn" config user.name t
+eq "Git's data stands elsewhere: the first ticket" 'LOCAL-1' "$(cd "$T/barn" && ticket new 'Sweep the floor' 2>&1)"
+eq "and the list is in the project" 1 "$(find "$T/barn/handovers" -name LOCAL-1.md | wc -l | tr -d ' ')"
+mkdir "$T/meta"
+git init -q --separate-git-dir "$T/meta/.git" "$T/mill"
+git -C "$T/mill" config user.name t
+git -C "$T/mill" config user.email t@example.invalid
+git -C "$T/mill" config core.worktree "$T/mill"
+git -C "$T/mill" commit -q --allow-empty -m start
+git -C "$T/mill" worktree add -q "$T/mill-2"
+out=$(cd "$T/mill-2" && ticket new 'Grease the wheel' 2>&1); rc=$?
+eq "a worktree that cannot know the main folder: exit" 2 "$rc"
+has "says what to set" 'set HANDOVER_DIR' "$out"
+eq "and writes nothing beside Git's data" '' "$(find "$T/meta/handovers" 2>/dev/null)"
 out=$(TRACKER=none ticket list 2>&1); rc=$?
 eq "no tickets: exit" 4 "$rc"
 

@@ -54,7 +54,7 @@ HEAD40=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 cat > "$work/gh" <<STUB || exit 1
 #!/usr/bin/env bash
 case "\$1 \$2" in
-  'pr view') printf '%s\n' '{"number":42,"headRefOid":"$HEAD40","url":"https://github.com/adopter/project/pull/42"}' ;;
+  'pr view') printf '%s\n' '{"number":42,"title":"fix: a softer jump","headRefOid":"$HEAD40","url":"https://github.com/adopter/project/pull/42"}' ;;
   'repo view')
     case "\$*" in
       *defaultBranchRef*) echo main ;;

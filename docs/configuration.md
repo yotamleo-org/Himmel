@@ -370,7 +370,7 @@ the local hooks; CI still runs the pull-request checks.
 | `shellcheck` | before the upload, and CI | HARD | fix the script |
 | `artifact-leakage` — blocks stray generated files (`scripts/hooks/check-artifact-leakage.sh`) | pre-commit | HARD | remove or unstage the artifact |
 | `leak-classes` — home-path, MAC, private LAN IP, hostname, Telegram token (`scripts/guardrails/leak-classes.sh`) | pre-commit and PR CI | HARD | fix the finding; inline `# leak-allow: <class> <reason>` on the same line, or a path prefix in `.leak-classes-ignore` |
-| Changed-file lints (`scripts/ci/lint-changed.sh`): `history-comments`, `new-ticket-ids`, `new-comments`, `go-comments`, `env-values`, `platform-dropped`, `no-tmp-literal`, `no-npx-test-tools`, `skill-size`, `oxlint`, `test-honesty`, `shell-lint`, `flag-parity`, `exit-parity`, `pip-hashes`, `test-ratchet`, `git-env-scrub`, `ruff` (Python) | PR CI | HARD | fix the finding; `flag-parity`, `exit-parity`, `shell-lint`, and `ruff` read shrink-only baseline files under `scripts/lint/` |
+| Changed-file lints (`scripts/ci/lint-changed.sh`): `history-comments`, `new-ticket-ids`, `new-comments`, `go-comments`, `env-values`, `platform-dropped`, `no-tmp-literal`, `no-npx-test-tools`, `skill-size`, `oxlint`, `test-honesty`, `shell-lint`, `flag-parity`, `exit-parity`, `pip-hashes`, `test-ratchet`, `git-env-scrub`, `ruff` (Python) | PR CI | HARD | fix the finding; `flag-parity`, `exit-parity` and `shell-lint` read shrink-only baseline files under `scripts/lint/` |
 | Generated catalog and invariant checks (`gen-commands-catalog.mjs`, `gen-secrets-doc.mjs`, `gen-tooling-catalog.sh`, `gen-profiles-catalog.sh`, `check-test-honesty.sh`) and affected test suites | PR CI | HARD | regenerate the page or fix the failing check |
 | Test-record check (`scripts/qa/qa-test-record.mjs`) | QA / release check | HARD when run | add or update the feature record for the test |
 
@@ -812,13 +812,12 @@ commit names one like `#12`. Himmel uses the sign-in of GitHub's own tool
 its issues. Work with them in the folder of the project:
 
 ```bash
-T="$HIMMEL_REPO/scripts/ticket.sh"
-bash "$T" new "The player falls through the floor"
-bash "$T" list
-bash "$T" get 12
-bash "$T" comment 12 "The floor has an edge now"
-bash "$T" status 12 "In Progress"
-bash "$T" status 12 Done
+himmelctl ticket new "The player falls through the floor"
+himmelctl ticket list
+himmelctl ticket get 12
+himmelctl ticket comment 12 note.md
+himmelctl ticket status 12 "In Progress"
+himmelctl ticket status 12 Done
 ```
 
 An issue in work carries the label `in progress`, one that waits for a look the
@@ -838,7 +837,10 @@ Commits and pull request titles have the form `type: what changed`. This is
 the history stays clear and release notes can be made from it. It is on by
 default, which means: when nobody chose. A choice for the whole computer counts for
 new projects too, and a project can choose otherwise. Switch it off with
-`himmelctl config set commit.conventional off` in the folder of the project. A project with its own commit rule (commitlint or
+`himmelctl config set commit.conventional off` in the folder of the project, or
+keep it for pull requests only with `himmelctl config set commit.conventional pull-requests`:
+commits may then have any title, and the title of a pull request is checked before
+an agent merges it, because a squash merge makes that title the commit. A project with its own commit rule (commitlint or
 gitlint) keeps that rule: Himmel then does not check the form, unless you turn
 it on.
 
