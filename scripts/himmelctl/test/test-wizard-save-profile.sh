@@ -67,7 +67,7 @@ stage() {
 }
 
 BASE_ANSWERS=(starter project none inline none no none no no "" none no)
-config_questions=$("$node_bin" -e 'const rows = require(process.argv[1]).keys; console.log(rows.filter(r => r.class === "config" && !r.envOnly && !["TRACKER", "TICKET_ID_REQUIRED", "TICKET_ID_PATTERN"].includes(r.name)).length)' "$repo_root/scripts/himmelctl/lib/config-keys.json")
+config_questions=$("$node_bin" -e 'const rows = require(process.argv[1]).keys; console.log(rows.filter(r => r.class === "config" && !r.envOnly && !["TRACKER", "TICKET_ID_REQUIRED", "TICKET_ID_PATTERN", "CONVENTIONAL_COMMITS"].includes(r.name)).length)' "$repo_root/scripts/himmelctl/lib/config-keys.json")
 for ((i=0; i<config_questions; i++)); do BASE_ANSWERS+=(""); done
 BASE_ANSWERS+=("")
 
