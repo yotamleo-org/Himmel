@@ -221,6 +221,13 @@ run
 check "and the clock starts anew for it" '[ "$(sent)" = 5 ]'
 reset; printf 'STALL 8 failing - head=abc\n' >"$TMP/stalls"; STUB_ALERT_RC=6 run; hour_later; run; run
 check "a thread that could not be reached for 60 minutes: the thread and the chief hear of it" '[ "$(sent)" = 2 ] && [ "$(chief_got)" = 1 ]'
+reset; printf 'STALL 8 failing - head=abc\n' >"$TMP/stalls"; run; hour_later; STUB_ALERT_RC=1 run
+check "a report after 60 minutes that did not reach the chief is marked for the doctor" 'grep -q "^1 station finding(s) not delivered" "$TMP/state/undelivered"'
+run; run
+check "and goes out on the next run, once" '[ "$(chief_got)" = 1 ] && [ "$(sent)" = 2 ] && [ ! -e "$TMP/state/undelivered" ]'
+reset; printf 'STALL 8 ci-slow - 2 check(s) in flight, oldest 50m queue=1 head=abc\n' >"$TMP/stalls"; run
+printf 'STALL 8 failing - 1 check(s) failed: lint head=abc\n' >"$TMP/stalls"; run
+check "slow checks that then fail are the same version" '[ "$(sent)" = 1 ]'
 reset; printf 'STALL 8 failing - head=abc\n' >"$TMP/stalls"; T3CODE_HOME="$TMP/no-t3" run
 check "the list of threads cannot be read: the chief hears of it" '[ "$(chief_got)" = 1 ]'
 reset; for n in 1 2 3 4 5 6 7; do echo "STALL $n idle - no update for 5h"; done >"$TMP/stalls"

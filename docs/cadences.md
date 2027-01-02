@@ -158,8 +158,11 @@ a finding that clears before it could be sent is only logged.
 
 A stuck pull request goes first to the T3 thread that made it. The chief hears of it
 only when that thread is settled or gone, or when it is still stuck on the same
-version after 60 minutes, and then of all of them in one message. A
-check that cannot be read
+version after 60 minutes, and then of all of them in one message. Another trouble on
+the same version is no new message, and only a chief who had heard of it is told when
+it is over.
+
+A check that cannot be read
 three times in a row is a finding of its own. The Google check needs
 `GCP_WORKER_PROJECT` set in the shell that runs `arm`, and it cannot tell a
 machine in use from a forgotten one, so it names every long-running machine with

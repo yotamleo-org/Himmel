@@ -133,8 +133,8 @@ send_stalls() {
         [ -z "$why" ] || printf '%s\n' "$id" >>"$WORK.chief" || return 1
     done <"$NEW" # read-sink-ok: the script's own new-state file, a fixed name in its state directory
     told=0
-    [ -z "$all" ] || ! deliver "Pull requests that nobody brings on:$all" "station-check:$name:chief:$(tag_of "$keys")" || told=1
-    awk -F'\t' -v OFS='\t' -v told="$told" 'FILENAME == ARGV[1] { chief[$1] = 1; next } told && ($1 in chief) { if ($4 == 5) next; $4 = 4 } { print }' "$WORK.chief" "$WORK" >"$NEW" && mv -f "$NEW" "$WORK" && rm -f "$WORK.chief"
+    [ -z "$all" ] || ! deliver "Stuck pull requests:$all" "station-check:$name:chief:$(tag_of "$keys")" || told=1
+    awk -F'\t' -v OFS='\t' -v told="$told" 'FILENAME == ARGV[1] { chief[$1] = 1; next } told && ($1 in chief) { if ($4 == 5) next; $4 = 4 } !told && ($1 in chief) && $4 == 1 { $4 = 6 } { print }' "$WORK.chief" "$WORK" >"$NEW" && mv -f "$NEW" "$WORK" && rm -f "$WORK.chief"
 }
 
 run_check() {
@@ -148,7 +148,7 @@ run_check() {
         fails=0
         [ "$BAD" = 0 ] || { unsaved "$what"; return 1; }
         awk -F'\t' -v name="$name" 'FILENAME == ARGV[1] { have[$1] = 1; next } $4 == 0 && $3 >= $7 && $6 != 1 && !($1 in have) { print "station-checks: found, NOT sent, cause gone " name " " $1 " " $8 }' "$NEW" "$OLD" || { unsaved "$what"; return 1; }
-        awk -F'\t' -v OFS='\t' 'FILENAME == ARGV[1] { seen[$1] = 1; next } $1 in seen { next } $6 == 1 && $4 == 0 { print; next } $6 != 1 && $4 > 0 { $4 = $4 >= 4 ? 5 : 2; print }' "$NEW" "$OLD" >"$WORK" || { unsaved "$what"; return 1; }
+        awk -F'\t' -v OFS='\t' 'FILENAME == ARGV[1] { seen[$1] = 1; next } $1 in seen { next } $6 == 1 && $4 == 0 { print; next } $6 != 1 && $4 > 0 { $4 = $4 == 4 || $4 == 5 ? 5 : 2; print }' "$NEW" "$OLD" >"$WORK" || { unsaved "$what"; return 1; }
     else
         fails=$((fails + 1))
         TRIED=""
@@ -402,7 +402,7 @@ run_check gcp-runners "Google CI runner check" read_gcp_runners
 run_check failed-jobs "timer job check" read_failed_jobs
 run_check red-why "red main postmortem" read_red_why
 
-owed="$(awk -F'\t' '$4 == 2 || $4 == 5 || (($4 == 0 || $4 == 3) && $3 >= $7) { n++ } END { print n + 0 }' "$STATE_DIR"/*.tsv)" || { owed=unknown; RC=1; }
+owed="$(awk -F'\t' '$4 == 2 || $4 == 5 || $4 == 6 || (($4 == 0 || $4 == 3) && $3 >= $7) { n++ } END { print n + 0 }' "$STATE_DIR"/*.tsv)" || { owed=unknown; RC=1; }
 why=""
 [ ! -s "$STATE_DIR/send.why" ] || why="$(cat "$STATE_DIR/send.why")"
 if [ "$owed" != 0 ]; then
