@@ -300,7 +300,7 @@ for one in a b; do
   in_project "$work/two/$one/fresh" vault connect || { cat "$work/out" >&2; fail "r: a project without a commit was not connected"; }
 done
 [ "$(connected "$work/two/a/fresh") $(connected "$work/two/b/fresh")" = "$HOME/Notes/10-Projects/fresh $HOME/Notes/10-Projects/fresh-2" ] || fail "r: two projects without a commit share a folder"
-git -C "$work/two/a/fresh" commit -q --allow-empty -m "feat: the first commit" || fail "r: the first commit was refused"
+git -C "$work/two/a/fresh" switch -q -c start; git -C "$work/two/a/fresh" commit -q --allow-empty -m "feat: the first commit" || fail "r: the first commit was refused"
 in_project "$work/two/a/fresh" vault connect --weekly-check || fail "r: the project was not connected again"
 [ "$(connected "$work/two/a/fresh")" = "$HOME/Notes/10-Projects/fresh" ] || fail "r: the first commit gave the project another folder"
 ok "r: a project without a commit has its own folder and keeps it after the first commit"

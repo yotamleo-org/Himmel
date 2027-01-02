@@ -1,4 +1,4 @@
-import { lunaArgs, lunaChoice, lunaGroup, lunaInput, unread } from "./luna.js";
+import { lunaArgs, lunaChoice, lunaGroup, lunaInput, lunaPower, unread } from "./luna.js";
 import { previewStep, runStep } from "./settings.js";
 
 const RUNS_EVERY_MS = 700;
@@ -67,6 +67,11 @@ export function lunaPage({ get, post, paint, every = RUNS_EVERY_MS }) {
       if (input.id === "luna-dir") void take(c.dir.trim());
       else paint();
       return true;
+    },
+    flip(id, value) {
+      const next = c && status.state !== "saving" ? lunaPower(data, c, id, value === "on") : null;
+      if (next) { c = next; status = {}; paint(); }
+      return Boolean(next);
     },
     click(button) {
       const { luna, lunaAt, lunaDir } = button.dataset;

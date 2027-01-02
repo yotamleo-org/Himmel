@@ -1,3 +1,4 @@
+import { example } from "./example.js";
 import { logo } from "./logos.js";
 
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
@@ -17,7 +18,7 @@ const join = (list) => list.join(", ").replace(/, ([^,]*)$/, " and $1");
 
 export function lunaChoice(data) {
   const now = data.connected, first = data.vaults[0];
-  const none = { address: "", dir: "", name: "", read: [], also: [], sessions: true, team: false, pull: Boolean(first?.shared), weekly: false, search: false, pick: null, error: "" };
+  const none = { address: "", dir: "", name: "", was: "", read: [], also: [], sessions: true, team: false, pull: Boolean(first?.shared), weekly: false, search: false, pick: null, error: "" };
   return now ? { ...none, ...now, place: now.vault } : { ...none, place: first ? first.path : "none" };
 }
 
@@ -66,8 +67,7 @@ export function lunaGroup(data, c, status = {}) {
   const ask = (title, body, help = "") => `<section class="q"><h3>${title}</h3>${help ? `<p>${help}</p>` : ""}${body}</section>`;
   const facts = (rows) => `<dl class="facts">${rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("")}</dl>`;
   const know = (rows) => `<dl class="know">${rows.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join("")}</dl>`;
-  const qa = (q, a, src) => `<div class="qa"><p><b>${q}</b></p><p class="say">${a}</p><p>${src}</p></div>`;
-  const tree = (lines) => `<div class="term"><pre>${lines.map(([t, fresh]) => (fresh ? `<span class="new">${esc(t)}</span>` : esc(t))).join("\n")}</pre></div>`;
+  const tree = (lines) => `<div class="term"><pre>${lines.map(([t, fresh, note]) => (fresh ? `<span class="new">${esc(t)}</span>` : esc(t)) + (note ? `   ${esc(note)}` : "")).join("\n")}</pre></div>`;
   const button = (id, text, main, off) => `<button class="w21-btn${main ? " pri" : ""}" type="button" data-luna="${id}"${off ? " disabled" : ""}>${text}</button>`;
   const part = (state, body, go) => `<div class="save" data-state="${state}"${state === "saving" ? ' aria-busy="true"' : ""}>${body}<div class="go">${go}</div></div>`;
   const save = () => {
@@ -77,10 +77,9 @@ export function lunaGroup(data, c, status = {}) {
     if (status.state === "saved") return part("saved", `<p role="status"><b>Saved.</b> New sessions in ${esc(data.project)} use it. Sessions that are open now keep the old settings.</p>`, "");
     return part("clean", "", `${button("save", "Save", true, true)}<p role="status">Nothing to save.</p>`);
   };
-  const body = (left, title, example, rows) => `<div class="set-cols"><div>${left}${save()}</div><aside><h3>${title}</h3>${example}${facts(rows)}</aside></div>`;
-  const without = () => body(ask("Pick a vault first", "", "This works once the project has a vault."), "Without a vault", "", [["Your agents", "Know your code and your commits, not what an earlier session tried or why"], ["The guardrails", "Work the same"]]);
-  const old = body(ask("Nothing to set here", "", "This vault was made with Himmel’s template and keeps its own layout."), "Good to know", "", [["Session notes", "Go into its folder sessions/"]]);
-  const inner = (made) => (!w.ready ? without() : w.template ? old : made());
+  const body = (left, eg, rows) => `<div class="set-cols"><div>${left}${save()}</div><aside>${example(...eg)}<h3>What it takes</h3>${facts(rows)}</aside></div>`;
+  const off = (why = "It is off. What you picked here is kept for when you switch it on again.") => `<section class="q"><p class="set-off">${why}</p></section>`;
+  const inner = (made) => (w.ready && !w.template ? made() : off(w.template ? "Nothing to set here. This vault was made with Himmel’s template and keeps its own layout." : "This works once the project has a vault."));
   const changed = (...names) => names.some((n) => changes.some(([name]) => name.startsWith(n)));
   const state = (on, ...names) => (changed(...names) ? "unsaved" : on ? "on" : "off");
 
@@ -93,8 +92,7 @@ export function lunaGroup(data, c, status = {}) {
   const places = data.vaults.map((v, i) => opt("place", v.path, c.place === v.path, esc(v.name), `${esc(w.short(v.path))}, ${count(v)}${v.shared ? ". A git repository with a remote, so others read it too." : ""}`, { tag: !now && i === 0 ? "picked for you" : "" })).join("")
     + (data.vaults.some((v) => w.short(v.path) === NOTES) ? "" : opt("place", "new", c.place === "new", "Make a vault", "A new folder, ~/Notes, with a structure for several projects."))
     + opt("place", "folder", c.place === "folder", data.vaults.length ? "Another folder" : "A folder on this computer", "An Obsidian vault or any folder with Markdown files.") + (c.place === "folder" ? chooser() : "")
-    + opt("place", "address", c.place === "address", `${logo("GitHub")}GitHub repository, not on this computer yet`, "") + (c.place === "address" ? address() : "")
-    + opt("place", "none", c.place === "none", "No vault", now ? "The connection goes. Every note stays." : "Nothing is made. You can add one later.", { tag: !now && !data.vaults.length ? "picked for you" : "" });
+    + opt("place", "address", c.place === "address", `${logo("GitHub")}GitHub repository, not on this computer yet`, "") + (c.place === "address" ? address() : "");
   const inside = c.place === "new"
     ? ask("What is in it", know(STRUCTURE.map(([a, b]) => [a, b])), "You can rename and add folders as you like. Obsidian can open it, but is not needed.")
     : (w.taken ? ask("What should Himmel’s folder be called?", `<div class="fld"><input id="luna-name" value="${esc(w.name)}" spellcheck="false"></div>`, "Your vault already has a folder “Himmel” of your own. It stays as it is.") : "")
@@ -102,37 +100,57 @@ export function lunaGroup(data, c, status = {}) {
   const same = w.made ? [] : w.folders.map((f) => f.name).filter((n) => SAME.test(n));
 
   const mine = esc(data.project), first = w.projects[0], other = esc(first ?? (data.project === "website" ? "game" : "website")), common = w.made ? "30-Resources" : "shared";
-  const projects = () => ask("Two projects in one vault", tree([[`${w.home}/`], ["  For all projects.md", !w.known], [`  ${w.folder}/`, !w.known],
-    [`    ${data.project}/`, !w.held], ["      About.md", !w.held], ["      sessions/", !w.held], [`    ${first ?? other}/`], ["      About.md"], ["      sessions/"], [`  ${common}/`, !w.known]]),
+  const projects = () => ask("Two projects in one vault", tree([[`${w.home}/`], ["  For all projects.md", !w.known, "yours: what holds everywhere"], [`  ${w.folder}/`, !w.known],
+    [`    ${data.project}/`, !w.held], ["      About.md", !w.held, "what it is, what is going on"], ["      sessions/", !w.held, "one note for each session"], [`    ${first ?? other}/`], ["      About.md"], ["      sessions/"], [`  ${common}/`, !w.known, "what more than one project needs"]]),
   first ? "Each project has its own folder." : `${mine} is yours, ${other} is an example. Each project you connect gets its own folder.`)
     + ask(`What an agent in ${mine} reads`, know([["Always", `${mine}/, “For all projects.md” and ${common}/`], [`The notes of ${other}`, c.also.includes(first) ? "Yes, you allowed it" : "No, unless you allow it"]])
       + w.projects.map((p) => opt("also", p, c.also.includes(p), `Also read the notes of ${esc(p)}`, "For projects that belong together.", { type: "checkbox" })).join(""));
 
+  const undo = (what) => ["To undo it", `Switch it off. ${what}`];
+  const flip = (on) => (on ? "on" : "off");
   const items = [
-    { id: "luna", sign: logo("Luna"), name: "Vault", state: state(now, "Vault", "Folders"), now: w.ready ? esc(w.vault) : c.place === "none" ? "No vault" : "Not picked yet", lead: "Your agents forget a session when it ends. With Luna, their second brain, the next one can look up what was done and why.",
-      body: body(ask("Where is your vault?", places) + inside, "What you get",
-        qa("Why does the jump not use the physics engine?", "You tried it on 3 December. The player slid off moving platforms, so the jump is computed by hand.", "An agent, a month later. It found the note of that session."),
-        [["What a vault is", "A folder of plain Markdown files, outside your project"], ["Himmel writes", w.ready ? `Only in ${esc(w.template ? `${w.vault}/sessions` : w.shared && c.team ? `${w.home} and ${w.vault}/Himmel` : w.made && w.known ? `${w.home}/${w.folder}` : w.home)}` : "Nothing"], ...(same.length ? [["Stays yours", `${esc(join(same))}. Himmel puts nothing in there.`]] : []), ["Leaves this computer", "Only what your agent opens, to its provider"], ["To undo it", "Pick “No vault”. All notes stay."]]) },
+    { id: "luna", sign: logo("Luna"), name: "Vault", power: flip(c.place !== "none"), state: state(now, "Vault", "Folders"), now: w.ready ? esc(w.vault) : c.place === "none" ? "No vault" : "Not picked yet", lead: "Your agents forget a session when it ends. With Luna, their second brain, the next one can look up what was done and why.",
+      body: body(c.place === "none" ? off(now || c.was ? undefined : "No vault was found on this computer. Switch it on to make one or to take a folder you have.") : ask("Where is your vault?", places) + inside,
+        [[["You, in a new session", "Can we use the physics engine for the jump?", "me"], ["Your agent, after reading the note of 3 December", "You tried that a month ago. The player slid off moving platforms, so you went back to computing it by hand."]], `When a session ends, Himmel writes a note into your vault${w.ready ? `, here ${w.own}/sessions/` : ""}. The next session can look there and knows what you tried.`],
+        [["Himmel writes", w.ready ? `Only in ${esc(w.template ? `${w.vault}/sessions` : w.shared && c.team ? `${w.home} and ${w.vault}/Himmel` : w.made && w.known ? `${w.home}/${w.folder}` : w.home)}` : "Nothing"], ...(same.length ? [["Stays yours", `${esc(join(same))}. Himmel puts nothing in there.`]] : []), ["Leaves this computer", "Only what your agent opens, to its provider"], undo("All notes stay.")]) },
     { id: "luna-projects", sign: logo("Luna"), name: "Projects", state: state(w.held, "Vault", "Other projects"), now: w.projects.length ? `${mine} and ${w.projects.length} more` : mine, lead: "One vault holds all your projects. What belongs to one lies in its folder, what belongs to you lies there once.",
-      body: inner(() => body(projects(), "Which file for what", "", [["For all projects.md", "You write it: what holds everywhere, such as “I use pnpm”"], ["About.md", "What this project is and what is going on now"], ["sessions/", "One note for each session, written by Himmel"], [`${common}/`, "What more than one project needs"]])) },
-    { id: "luna-sessions", sign: logo("Claude Code"), name: "Session notes", state: state(w.ready && c.sessions, "Session notes"), now: w.ready && c.sessions ? "Written when a session ends" : "Not written", lead: "What was done, which files and commits, which commands.",
-      body: w.ready ? body(ask("Write a note when a session ends?", opt("sessions", "on", c.sessions, "On", "The next session can look up what this one did.", { tag: "default" }) + opt("sessions", "off", !c.sessions, "Off", "Your agents only look things up."))
-        + (w.shared && c.sessions ? ask("Who may read them?", opt("team", "off", !c.team, "Only you", `They stay on this computer, in ${esc(w.home)}.`, { tag: "default" }) + opt("team", "on", c.team, "The team", "They go into the shared vault. Everybody who has it reads them once they are pushed."), "They hold the commands you ran.") : ""),
-        "Good to know", "", [["Written by", "Claude Code. The other agents follow."], ["File", `${esc(w.own)}/sessions/`], ["Passwords and keys", "Taken out first. If that check cannot run, no note is saved."], ["Leaves this computer", "Nothing"], ["Cost", "None, no model is used"]]) : without() },
+      body: inner(() => body(projects(),
+        [[["You, in the project website", "What is new in the game?", "me"], ["Your agent, after reading the notes of game", "Two levels and a level editor. Shall I put both on the download page?"]], "An agent reads the notes of its own project. Those of another one only if you allow it here."],
+        [["Leaves this computer", "Only what your agent opens, to its provider"], ["Cost", "None"], ["To undo it", "Untick the other project. All notes stay."]])) },
+    { id: "luna-sessions", sign: logo("Claude Code"), name: "Session notes", ...(w.ready ? { power: flip(c.sessions) } : {}), state: state(w.ready && c.sessions, "Session notes"), now: w.ready && c.sessions ? "Written when a session ends" : "Not written", lead: "What was done, which files and commits, which commands.",
+      body: w.ready ? body(!c.sessions ? off() : ask("How it works", know([["When", "A session of Claude Code ends. The other agents follow."], ["Where", `${esc(w.own)}/sessions/`], ["Passwords and keys", "Taken out first. If that check cannot run, no note is saved."]]))
+        + (w.shared ? ask("Who may read them?", opt("team", "off", !c.team, "Only you", `They stay on this computer, in ${esc(w.home)}.`, { tag: "default" }) + opt("team", "on", c.team, "The team", "They go into the shared vault. Everybody who has it reads them once they are pushed."), "They hold the commands you ran.") : ""),
+        [[["You, in a session", "Fix the double jump.", "me"], ["The note Himmel writes at the end", "Fix the double jump. Changed: player.ts, player.test.ts. Commit: “fix: one jump per key press”. Ran: npm test."]], "The note lies in the folder of this project. The next session finds it there."],
+        [["Leaves this computer", "Nothing"], ["Cost", "None, no model is used"], undo("Notes that are there stay.")]) : inner() },
     { id: "luna-search", sign: logo("Luna"), name: "Search", state: state(w.ready, "Vault", "Search"), now: c.search ? "On this computer, by meaning" : "The agent looks it up itself", lead: "How your agents find something in the vault.",
       body: inner(() => body(ask("How do they search?", opt("search", "off", !c.search, "The agent looks it up itself", "It searches for words and opens the notes that fit.", { tag: "default" }) + opt("search", "on", c.search, "A search on this computer", "Finds notes by meaning, also when they use other words. Downloads about 3 GB."))
         + ask("Models", know([["Reads the notes in", "Embedding Gemma, on this computer"]]) + opt("model", "provider", false, `${logo("OpenRouter")}OpenRouter, OpenAI or Google`, "Larger models. Your notes would be sent to the provider you pick.", { soon: true })),
-        "What it takes", "", c.search ? [["Good for", "Hundreds of notes or more"], ["Download", "About 3 GB, once"], ["Memory", "About 3 GB while it searches"], ["Kept up to date", "When a session starts"], ["Leaves this computer", "Only the passages it finds, to your agent’s provider"], ["Cost", "None per search"]] : [["Good for", "Notes you know the words of"], ["Download", "None"], ["Leaves this computer", "Only what the agent opens, to its provider"], ["Cost", "Tokens of your agent, more for broad questions"]])) },
-    ...(w.shared ? [{ id: "luna-team", sign: logo("GitHub"), name: "Working together", state: state(c.pull, "Git pull", "Session notes for the team"), now: c.pull ? "New notes when a session starts" : "You run git pull yourself", lead: "This vault is a git repository that others use too.",
-      body: body(ask("Get the newest notes?", opt("pull", "on", c.pull, "When a session starts", "A git pull, only if it needs no merge.", { tag: "default" }) + opt("pull", "off", !c.pull, "I do it myself", "Himmel never pulls.")), "How it goes", "", [["Two people change a note", "Different lines: git joins them. The same lines: a person decides, never Himmel."], ["Commits and pushes", "Himmel does neither by itself"], ["Cannot be taken back", "What was pushed: others have it"]]) }] : []),
-    { id: "luna-check", sign: logo("Luna"), name: "Weekly check", state: state(w.ready && c.weekly, "Weekly"), now: c.weekly ? "Once a week" : "No report", lead: "Finds links that lead nowhere and notes nothing links to.",
-      body: inner(() => body(ask("Check the vault once a week?", opt("weekly", "on", c.weekly, "On", "When a session starts and the last check is a week old.") + opt("weekly", "off", !c.weekly, "Off", "", { tag: "default" })), "What it does", "", [["Writes", "One report, in its own file"], ["Repairs", "Nothing"], ["Leaves this computer", "Nothing"], ["Cost", "None, no model is used"]]) ) },
+        c.search ? [[["You ask your agent", "When do players lose their progress?", "me"], ["Your agent, after the search", "When the game closes while it writes the file. See the note “Crash on level 4”."]], "The note says neither “lose” nor “progress”. The search finds it by its meaning."]
+          : [[["You ask your agent", "What did we decide about save files?", "me"], ["Your agent, after looking for “save file”", "One file for each slot, written when a level ends. See the note of 9 December."]], "Your agent searches the notes for words, like it searches your code."],
+        c.search ? [["Good for", "Hundreds of notes or more"], ["Download", "About 3 GB, once"], ["Memory", "About 3 GB while it searches"], ["Kept up to date", "When a session starts"], ["Leaves this computer", "Only the passages it finds, to your agent’s provider"], ["Cost", "None per search"]]
+          : [["Good for", "Notes you know the words of"], ["Download", "None"], ["Leaves this computer", "Only what the agent opens, to its provider"], ["Cost", "Tokens of your agent, more for broad questions"]])) },
+    ...(w.shared ? [{ id: "luna-team", sign: logo("GitHub"), name: "Team notes", power: flip(c.pull), state: state(c.pull, "Git pull"), now: c.pull ? "When a session starts" : "You run git pull yourself", lead: "This vault is a git repository that others use too.",
+      body: body(c.pull ? ask("How it works", know([["When", "A session starts"], ["How", "A git pull, only if it needs no merge"], ["If it needs a merge", "Himmel changes nothing and says so"], ["Commits and pushes", "Himmel does neither by itself"]])) : off("It is off. You run git pull yourself."),
+        [[["Priya, in the evening", "I added “restart the queue first” to Runbooks/Outage.md and pushed it.", "me"], ["Jonas’ agent, the next morning", "The runbook now says to restart the queue first. Shall I?"]], "When a session starts, Himmel gets the notes the others have pushed."],
+        [["Leaves this computer", "Nothing, it only fetches"], ["Cost", "None"], undo("Notes that are there stay.")]) }] : []),
+    { id: "luna-check", sign: logo("Luna"), name: "Weekly check", ...(w.ready && !w.template ? { power: flip(c.weekly) } : {}), state: state(w.ready && c.weekly, "Weekly"), now: c.weekly ? "Once a week" : "No report", lead: "Finds links that lead nowhere and notes nothing links to.",
+      body: inner(() => body(c.weekly ? ask("How it works", know([["When", "A session starts and the last check is a week old"], ["Writes", "One report, in a file of its own"], ["Repairs", "Nothing. You or your agent do that."]])) : off("It is off. No report is written."),
+        [[["The report says", "Home links to “Level ideas”, and that note is gone. Nothing links to “Old prices”."], ["You ask your agent", "Repair what is in the report.", "me"]], "Once a week Himmel looks through the vault and writes a report. It changes no note."],
+        [["Leaves this computer", "Nothing"], ["Cost", "None, no model is used"], undo("Reports that are there stay.")])) },
     { id: "luna-more", sign: logo("Luna"), name: "More jobs", state: "soon", now: "Compounding, clips, sync, daily note", lead: "Not there yet. Nothing to set for now.",
       body: know([["Compounding", "Turns what your agents learned into notes you can keep."], ["Daily clips", "Summarises saved pages and finds themes."], ["Save and sync", "Commits and pushes the vault by itself."], ["Your daily note", "Himmel adds its lines to the note you keep for the day."]]) }];
   return { name: "Luna", items };
 }
 
 export const unread = (why) => ({ name: "Luna", items: [{ id: "luna", sign: logo("Luna"), name: "Vault", state: "off", now: "Could not be read", lead: esc(why), body: "" }] });
+
+const SWITCH = { "luna-sessions": "sessions", "luna-team": "pull", "luna-check": "weekly" };
+
+export function lunaPower(data, c, id, on) {
+  if (SWITCH[id]) return { ...c, [SWITCH[id]]: on };
+  if (id !== "luna" || on === (c.place !== "none")) return null;
+  return on ? { ...c, place: c.was || data.vaults[0]?.path || "new", was: "" } : { ...c, place: "none", was: c.place };
+}
 
 export function lunaInput(input, c) {
   const key = /^luna-/.test(input.name || input.id) ? (input.name || input.id).slice(5) : null;
