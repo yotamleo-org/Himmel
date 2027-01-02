@@ -96,7 +96,7 @@ By default a bot answers only you, the owner of this computer's subscription: th
 of your first bot. That also holds for a further bot you make for somebody else.
 
 Others in a group are read along: when you ask, the bot knows what they wrote before (the newest 100 to 200 messages).
-Links they send to a chat that saves links are saved, and warnings reach the group as before. Somebody who
+Links they send to the group that saves links (`clippings`) are saved, and warnings reach the group as before. Somebody who
 asks and gets no answer is told why, once per chat.
 
 To let others ask too: `himmelctl config set telegram.othersMayAsk true`, or `telegram.bots.work.othersMayAsk` for

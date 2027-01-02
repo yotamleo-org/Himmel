@@ -333,7 +333,7 @@ A re-routed line keeps its chief in the send receipt, so a reply in its group fi
 | `general` | bounded run | Read, Grep, Glob, Bash, WebFetch, WebSearch, qmd | the last 10 turns and the note |
 | `front-desk` | bounded run | Read, Grep, Glob and `gh pr view/list/checks`, `git log/status`; no web, no edits, no auto-allowed Bash | the last 20 turns and the note |
 | `chief-inbox` | no model: appends to the replied-to, `/chief`-named or default chief's inbox | — | the replied-to line |
-| `clip` | no model: runs `telegram-clip.mjs`, answers `saved: <title>` | — | the message only |
+| `clip` | no model: runs `telegram-clip.mjs`, answers `saved: <title>`; of other members of the group only messages with a link are saved, without their files | — | the message only |
 
 A profile only narrows: `loadProfiles` refuses a tool that an unprofiled run does not have (`Bash`, `WebFetch`, `WebSearch` or a `Bash(<prefix>:*)` rule), and `bridgeEnvelope` takes the allow list from the profile. The cwd is the same, so vault mode is not triggered. Under `--setting-sources ""` no CLAUDE.md loads, user or project (only the auto-memory `MEMORY.md` did, in a probe against a local capture server), so a profile's rules ride in the prompt.
 
@@ -534,8 +534,8 @@ bridge-persistence install step is re-run. Recipe:
 
 - `~/.claude/channels/telegram/.env` with `TELEGRAM_BOT_TOKEN=...`
 - `~/.claude/channels/telegram/access.json` with `{"allowFrom":["<your-id>"]}`
-  — hand-authored; the allowlist is a prompt-injection surface (anyone it
-  admits can drive bounded runs), so it is never written automatically. `bun
+  — hand-authored; the allowlist is a prompt-injection surface (what
+  anyone it admits writes reaches a run, and with `othersMayAsk` starts one), so it is never written automatically. `bun
   scripts/telegram/onboard.ts` (see Components above) exists to make the ids
   safe to *find*: it prints a one-time nonce, waits for it to come back in a
   message, and reports the `chat.id`/`chat.type`/`from.id` it arrived on —

@@ -535,7 +535,7 @@ control the admin list.
 Be precise about what the flag does and does not change:
 
 - It does **not** widen who can reach the bridge. Allow-listing the group already
-  lets every member submit work to it (see the trust warning below). What the
+  lets every member write to it (see "Who starts a run" below). What the
   flag changes is that an opted-in group's anonymous posts count as the
   operator's: any admin gets `work on`, `stop`, the `model:` tag and, where the
   chat has a vault, attachment filing into it (the poller stamps

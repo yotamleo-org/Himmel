@@ -292,7 +292,8 @@ Security properties (all in `scripts/telegram/poller.ts` / `gate.ts` /
 `auto-action.ts`):
 
 - A non-allowlisted sender is dropped at ingest; allowlisting a **group**
-  trusts every member of that group for ordinary chat/dispatch — but every
+  lets every member write there, while by default only the owner of this
+  computer [gets answers](telegram-bridge.md#who-gets-answers) — and every
   typed auto op (`/arm`, `/mergepub`, `/restart` and the rest of the
   `auto-action.ts` op table) additionally requires the sender to be the
   globally allowlisted operator.
