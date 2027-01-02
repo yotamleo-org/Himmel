@@ -21,7 +21,7 @@ out="$(bash scripts/lib/test-policy.sh 2>&1)"
 rc=$?
 got=0
 for row in "non-object guard list -> invalid" "non-object workflow guard list -> invalid" "null guard lists -> default"; do
-    case "$out" in *"PASS signer: $row"*) got=$((got + 1)) ;; esac
+    case "$out" in *"PASS guard lists: $row"*) got=$((got + 1)) ;; esac
 done
 echo "   policy test: $got of 3 rows pass, exit $rc"
 [ "$got" -eq 3 ] || bad="$bad policy-rows"

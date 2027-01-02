@@ -33,7 +33,6 @@ export NODE_MAJOR_DRIFT_OK=1
 
 export DOCTOR_C65_SKIP=1
 
-export DOCTOR_ORPHAN_SCAN_SKIP=1
 
 HIMMEL_DOCTOR_PROC_BASE="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-noproc.XXXXXX")" || { echo "FAIL: mktemp -d failed"; exit 1; }
 export HIMMEL_DOCTOR_PROC="$HIMMEL_DOCTOR_PROC_BASE/no-proc"
@@ -67,16 +66,13 @@ printf '#!/bin/sh\necho Linux\n' > "$FAKEBIN/uname"; chmod +x "$FAKEBIN/uname"
 export HIMMEL_DOCTOR_QMD_CURL="$FAKEROOT/no-such-curl"
 export HIMMEL_DOCTOR_QMD_PIDFILE="$FAKEROOT/no-such-pidfile"
 export HIMMEL_DOCTOR_RUNAWAY_PS="$FAKEROOT/no-such-ps"
-export HIMMEL_DOCTOR_HOOK_REAPER="$FAKEROOT/no-such-reaper"
 export HIMMEL_DOCTOR_TMP_DF="$FAKEROOT/no-such-df"
-export HIMMEL_DOCTOR_VERDICT_CACHE="$FAKEROOT/no-such-verdict-cache"
 export HIMMEL_DOCTOR_BUN_SCAN_DIRS="$FAKEROOT/no-such-bin"
 export HIMMEL_DOCTOR_ENV_FILE="$FAKEROOT/no-such-env"
 export HIMMEL_SECRETS_KEYRING=off
 export HIMMEL_DOCTOR_QMD_INDEX="$FAKEROOT/no-such-index.sqlite"
 export QMD_FORK_DIR="$FAKEROOT/no-such-qmd-fork"
 unset QMD_FORK_REF
-export HIMMEL_FIRECRAWL_PARKED="$FAKEROOT/no-such-parked.jsonl"
 export HIMMEL_DOCTOR_GRAPHIFY_VENV="$FAKEROOT/no-such-graphify-venv"
 export HIMMEL_DOCTOR_VM_PROBE="$FAKEROOT/no-such-vm-probe"
 export CODEX_USAGE_CACHE="$FAKEROOT/no-such-codex-bank.json"

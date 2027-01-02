@@ -109,7 +109,6 @@ cleanup stages:
 | Handing over | [`chief-sections/handing-over-runbook.md`](chief-sections/handing-over-runbook.md) |
 | Account switch | [`chief-sections/account-switch.md`](chief-sections/account-switch.md) |
 | Docker and VM runner | [`chief-sections/docker-and-vm-runner.md`](chief-sections/docker-and-vm-runner.md) |
-| Capped carry | [`chief-sections/capped-carry.md`](chief-sections/capped-carry.md) |
 | T3 threads | [`chief-sections/t3-threads.md`](chief-sections/t3-threads.md) |
 
 ## See also

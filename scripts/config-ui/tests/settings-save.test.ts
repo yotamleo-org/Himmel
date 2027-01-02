@@ -8,7 +8,7 @@ import { join, resolve } from "node:path";
 import { startServer } from "../server";
 import { SettingsError, readChanges, reasonOf, type Page } from "../settings";
 // @ts-ignore plain browser ES module, no types
-import { choose, putBack, saveChanges, shown, undoOf } from "../public/settings.js";
+import { choose, putBack, saveChanges, shown, typedForm, undoOf } from "../public/settings.js";
 // @ts-ignore plain browser ES module, no types
 import { newUi, renderSettings } from "../public/settings-page.js";
 
@@ -265,6 +265,7 @@ test("Undo brings back the own value, and does not write down one that came from
   const ok = [{ path: "a.b", ok: true }, { path: "a.c", ok: true }];
   expect(undoOf(rows, [{ ...rows[0], layer: "project.conf" }, { ...rows[1], choice: "/b" }], ok)).toEqual({ "a.b": null, "a.c": "/a" });
   expect(undoOf(rows, [{ ...rows[1], layer: "project.conf", choice: "/b" }], [ok[1]])).toEqual({ "a.c": null });
+  expect(undoOf(rows, [{ ...rows[1], layer: "default", choice: null }], [ok[1]])).toEqual({ "a.c": "/a" });
 });
 
 for (const [start, pick, layer, tracker, must] of [["", "local", "default", null, null], ["TRACKER=jira\nTICKET_ID_REQUIRED=0\n", "none", "project.conf", "jira", "off"]]) {
@@ -284,4 +285,54 @@ for (const [start, pick, layer, tracker, must] of [["", "local", "default", null
 test("a command that failed is answered with its reason, not with a warning that stands before it", () => {
   const stderr = "himmelctl: WARN: HOME (/a) is not your passwd home (/b)\nhimmelctl: config list: lanes.local.json cannot be read\n";
   expect(reasonOf({ rc: 1, stdout: "", stderr, timedOut: false } as any)).toContain("lanes.local.json cannot be read");
+});
+
+test("a clip source and a form of one's own are saved in the vault, stand in the history and are put back", async () => {
+  const h = boot();
+  const vault = join(h.home, "vault"), file = (name: string) => join(vault, name);
+  mkdirSync(vault);
+  mkdirSync(join(h.home, ".himmel"), { recursive: true });
+  writeFileSync(join(h.home, ".himmel", "himmel.conf"), `LUNA_VAULT_PATH=${vault}\n`);
+  const form = "---\n# {{title}}\n{{link}}", all = (path: string, value: string | null) => ({ project: null, path, value });
+  const r = await h.save({ project: "*", changes: [all("clips.x", "off"), all("clips.form.x", form)] });
+  expect(r.j.results).toEqual([{ project: null, path: "clips.x", ok: true }, { project: null, path: "clips.form.x", ok: true }]);
+  expect(row(r.j, "clips.form.x").choice).toBe(form);
+  expect(JSON.parse(readFileSync(file(".clip-settings.json"), "utf8"))).toEqual({ sources: { x: false } });
+  const back = await h.save({ project: "*", changes: [all("clips.x", null), all("clips.form.x", null)] });
+  expect(row(back.j, "clips.x").choice).toBeNull();
+  expect([existsSync(file(".clip-templates/x.md")), row(back.j, "clips.form.x").page.default.includes("{{sent}}")]).toEqual([false, true]);
+  const [gone] = await h.history();
+  expect(gone).toMatchObject({ path: "clips.form.x", layer: "vault", source: "page", from: form, to: null, fromLabel: "Your own", canPutBack: true });
+  expect(row((await h.save({ project: "*", putBack: [gone.id] })).j, "clips.form.x").choice).toBe(form);
+  for (const word of ["--json", "-h"]) expect((await h.save({ changes: [all("clips.form.x", word)] })).status).toBe(400);
+  const key = `ghp_${"a1B2".repeat(9)}`;
+  await h.save({ project: "*", changes: [all("clips.form.x", `{{title}} ${key}`)] });
+  expect(readFileSync(join(h.home, ".himmel", "state", "config-ui", "actions.jsonl"), "utf8")).not.toContain(key);
+  const long = '"'.repeat(2990) + "{{title}}";
+  await h.save({ project: "*", changes: [all("clips.form.reddit", long)] });
+  await h.save({ project: "*", changes: [all("clips.form.reddit", null)] });
+  expect((await h.history())[0]).toMatchObject({ path: "clips.form.reddit", from: long, canPutBack: true });
+  rmSync(vault, { recursive: true });
+  expect((await h.history()).filter((line: { layer: string }) => line.layer === "vault").some((line: { canPutBack: boolean }) => line.canPutBack)).toBe(false);
+});
+
+test("a form has a field with lines, and the list of changes says whose it is instead of printing it", () => {
+  const page: Page = { path: "a.d", section: "S", item: "Form", title: "Form", input: "lines", default: "as it comes" };
+  const himmel = { path: "a.d", layer: "default", protected: false, choice: null, page }, own = { ...himmel, layer: "vault", choice: "one\ntwo" };
+  const draw = (r: unknown, ui = {}) => renderSettings({ project: null, projects: [], own: {}, rows: [r] }, { ...newUi(), section: "form", open: true, ...ui });
+  expect(draw(himmel)).toContain("as it comes</textarea>");
+  expect(draw(own)).toContain("one\ntwo</textarea>");
+  expect(draw(own, { typed: { "a.d": "" }, changes: choose([], own, null, null, "Form") })).toContain(">\n</textarea>");
+  const cleared = choose([], own, null, null, "Form").map((c: object) => ({ ...c, typed: "" }));
+  expect(draw(own, { changes: cleared, state: "failed" })).toContain(">\n</textarea>");
+  const wrong = draw({ ...own, page: { ...page, broken: "x.md: {{titel}} is not known" } });
+  expect([wrong.includes(">\none\ntwo</textarea><p>Himmel cannot use this form: x.md: {{titel}} is not known"), wrong.includes("disabled>\n")]).toEqual([true, false]);
+  const broken = draw({ ...himmel, page: { ...page, default: undefined, blocked: "x.md is empty. Repair the file first." } });
+  expect([broken.includes(" disabled>\n</textarea><p>x.md is empty."), broken.includes("Not available")]).toEqual([true, true]);
+  const first = choose([], himmel, null, typedForm(himmel, "<b>mine\n"), "Form");
+  expect(first).toMatchObject([{ from: "Himmel's own", to: "Your own", value: "<b>mine\n" }]);
+  expect(draw(himmel, { changes: first }).split("&lt;b&gt;mine").length).toBe(2);
+  expect(choose([], own, null, typedForm(own, "one\nthree"), "Form")).toMatchObject([{ from: "Your own", to: "Changed" }]);
+  expect(choose([], own, null, typedForm(own, " "), "Form")).toMatchObject([{ value: null, to: "Himmel's own" }]);
+  expect([choose([], himmel, null, typedForm(himmel, "as it comes\n"), "Form"), choose([], own, null, typedForm(own, "one\ntwo\n"), "Form")]).toEqual([[], []]);
 });
