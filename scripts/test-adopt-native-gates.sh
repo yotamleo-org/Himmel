@@ -172,6 +172,19 @@ grepq "$out" "Direct push to 'main' is not allowed" \
   || fail "no-config: a direct push to main was not refused by the push gate (rc=$rc): $out"
 HOME="$pchome" git -C "$gtarget" push -q origin HEAD:refs/heads/feat/gates-3306 >/dev/null 2>&1 \
   || fail "no-config: a feature-branch push was refused"
+mkdir -p "$gtarget/.himmel"
+printf 'TRACKER=github\n' > "$gtarget/.himmel/project.conf"
+set +e
+out=$(HOME="$pchome" git -C "$gtarget" commit --allow-empty -m 'test: a softer jump' 2>&1); rc=$?
+set -e
+[ "$rc" -ne 0 ] || fail "no-config: a commit that names no issue succeeded: $out"
+grepq "$out" 'Commit refused: it names no ticket.' \
+  || fail "no-config: the placed check does not read the ticket choice of the project (rc=$rc): $out"
+HOME="$pchome" git -C "$gtarget" commit -q --allow-empty -m 'test: a softer jump (#12)' >/dev/null 2>&1 \
+  || fail "no-config: a commit that names the issue was refused"
+printf 'TRACKER=github\nCONVENTIONAL_COMMITS=0\n' > "$gtarget/.himmel/project.conf"
+out=$(HOME="$pchome" git -C "$gtarget" commit --allow-empty -m 'a softer jump (#12)' 2>&1) \
+  || fail "no-config: with the commit form switched off a free message was refused: $out"
 before=$(cat "$gtarget/.git/hooks/commit-msg.himmel-backup")
 HOME="$pchome" PATH="$pcbin:$work/bin:$native_free_path" bash "$adopt" --profile core --scope project --target "$gtarget" >/dev/null 2>&1 \
   || fail "no-config: re-adopt failed"

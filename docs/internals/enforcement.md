@@ -264,7 +264,7 @@ runs it; the check before the upload does not.
 
 The working-tree caveat above is sharper at **pre-push** time, because the
 pusher's working tree and the pushed content are routinely different trees.
-pre-commit's pre-push hooks (shellcheck, gitleaks, the attestation gates) lint
+pre-commit's pre-push hooks (gitleaks, the attestation gates) lint
 the tree at the pusher's cwd, never the commits on the wire — so pushing a
 worktree branch from the primary checkout, which sits on `main` by design for
 the whole lane workflow, lints **main's** copy of every file the branch touched.
@@ -1420,6 +1420,15 @@ stay unstamped and local.
 (`~/.himmel/cr-floor-key`), which the operator copies there from that
 station's `signing.pub`. A v2 stamp verifies only against the local key.
 `floor-provenance.sh --stamp-line` prints which station and key verified.
+
+**Floor trust boundary.** The headless reviewer has the tools Read, Grep, Glob
+and Write and no Bash, and its working directory is the snapshot. The signer
+signs only after it read its own completed dispatch row, and the signature
+covers the dispatch id and the session id of that row. The verifier needs the
+public key only. The snapshot holds the raw bytes of every tracked file, with
+no filter and no line-end conversion, and a symlink becomes a plain file that
+holds its target. `claude-floor.mjs init-key` creates the key directory once
+and never overwrites a key.
 
 **Station bundles.** `claude-floor.mjs bundle-export <head> <branch> <ledger>
 <out>` writes the in-scope ledger rows and the floor artifact, signed by this

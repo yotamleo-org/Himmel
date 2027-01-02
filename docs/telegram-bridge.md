@@ -76,7 +76,7 @@ By default your private chat with the bot runs in Himmel's own folder, or in the
 himmelctl config set telegram.project /full/path/to/your/project
 ```
 
-Run it in your own terminal: an agent cannot change it. The command says what follows from it and writes
+Run it in your own terminal, T3 Code's included: an agent cannot change it. The command says what follows from it and writes
 only after your yes. It counts from the next message, without a restart.
 
 The bot itself only reads. Commands this project starts by itself in Claude Code (hooks) run here too, and its environment settings count.
@@ -312,6 +312,8 @@ Every chat is optional; a line whose chat is unset goes to your DM.
 **From the Configure page instead of pasting:** for each of needs you, errors, go grants, sign in and spec copy, (1) in Telegram create a group, (2) add the bridge bot and post any message, (3) run `bun scripts/telegram/routes.ts discover` and copy the group's id (a minus sign and digits, like `-1001234567890`), (4) open Configure, Project scope, Telegram groups, log in, paste it into that group's row and press save. An empty row sends that kind of line to your DM. Restart the bridge after a save. The page writes only `telegram.chats.<group>` in `~/.himmel/config.json`: the id, plus the group's default `state` when the group is new; front desk, direct chief and clippings, the access.json `groups` lines and the monitor env line stay as described above.
 
 In a **reply** chat (needs you, errors, go grants, sign in) your typed reply to a chief's line goes to that chief word for word, and any other line to `default_chief`. No command or run starts there, and a line that is only a code is held; a code-shaped number inside a longer line is replaced with `[number held]` and the rest is delivered. `go CODE` in go grants answers the bypass ask. In **front desk** a narrow run answers from recorded state and passes anything for a chief on in your own words; **direct chief** sends what you type to a chief with no model; **clippings** saves each message as a clip and answers `saved: <title>`. The DM keeps web search and its tools. Detail: [reply chats](internals/telegram-bridge.md#reply-chats), [profiles](internals/telegram-bridge.md#profiles).
+
+A question that stays open under Needs you comes again in that chat under `Still open`: after one day, then after 2 and 4 days, then every 7 days. It stops when the question is closed.
 
 The afk-sudo facts card goes to the sudo asks group once `notice_chat_id` is set in `/etc/himmel/afk-sudo.json` (`sudoedit`, then re-install afk-sudo as root). To get the Approve / Deny card there too, add the bridge bot to that group and list the group under `groups` in access.json with your id in its `allowFrom`; `routes.ts discover` does not print that line for it, and the bridge ignores messages from unlisted groups. Where each card goes, where a tap asks for the nonce and why `himmel-doctor` reports the bridge bot as a third member: [sudo asks](internals/telegram-bridge.md#sudo-asks).
 

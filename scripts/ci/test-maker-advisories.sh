@@ -25,6 +25,7 @@ if [ "$1" = api ]; then
     file="$STAND/answers/${maker//\//_}"
     if [ -e "$file" ]; then cat "$file"; else echo '[[]]'; fi
     [ ! -e "$file.fails" ] || { echo "gh: private words (HTTP 403)" >&2; exit 1; }
+  elif [[ "$words" = *"/git/trees/v0.14.1:skills/"*"?recursive=1" ]]; then cat "$STAND/tree"
   elif [[ "$words" = *"/commits/$OLD_COMMIT"* ]]; then echo '[{"commit": {"committer": {"date": "2026-07-01T00:00:00Z"}}}]'
   elif [[ "$words" = *"/commits/"* ]]; then echo '[{"commit": {"committer": {"date": "2026-12-20T00:00:00Z"}}}]'
   else exit 1; fi
@@ -50,7 +51,7 @@ carry() {
   printf 'Source: `jarrodwatts/claude-hud` at %s\n' "$1" > "$HUD/VENDORED.md"
 }
 version() { jq -n --arg v "$1" '{"claude-hud": {upstream_repo: "jarrodwatts/claude-hud", synced_base: $v}}' > "$R/scripts/plugin-upstreams.json"; }
-fault() { jq -nc --arg id "$1" --arg range "$2" --arg state "${3:-published}" '{ghsa_id: $id, state: $state, severity: "high", published_at: "2026-11-02T10:00:00Z", vulnerabilities: [{vulnerable_version_range: $range, patched_versions: "0.15.0"}]}'; }
+fault() { jq -nc --arg id "$1" --arg range "$2" --arg state "${3:-published}" --arg fixed "${4:-0.15.0}" '{ghsa_id: $id, state: $state, severity: "high", published_at: "2026-11-02T10:00:00Z", vulnerabilities: [{vulnerable_version_range: $range, patched_versions: $fixed}]}'; }
 answer() { jq -sc '[.]' > "$W/answers/jarrodwatts_claude-hud"; }
 both() { { fault GHSA-f7gq-pcm8-rxr4 '< 0.15.0'; fault GHSA-25hg-g83m-4w35 '>= 0.9.0, <= 0.14.1'; } | answer; }
 ask() { : > "$W/writes"; python3 "$SCRIPT" "$R" > "$W/out" 2>&1; rc=$?; }
@@ -68,13 +69,19 @@ git -C "$R" add .
 
 echo '{}' > "$R/scripts/plugin-upstreams.json"
 ask
-yes "a commit older than both advisories names both in one issue, held back or not" '[ "$rc" = 0 ] && [ "$(writes create)" = 1 ] && grep -q "GHSA-f7gq-pcm8-rxr4.*please read" "$W/body" && grep -q "GHSA-25hg-g83m-4w35.*please read" "$W/body"'
+yes "a commit older than both advisories names both in one issue, held back or not" '[ "$rc" = 0 ] && [ "$(writes create)" = 1 ] && grep -q "^issue|create|.*|--label|maker-security|" "$W/writes" && grep -q "GHSA-f7gq-pcm8-rxr4.*please read" "$W/body" && grep -q "GHSA-25hg-g83m-4w35.*please read" "$W/body"'
 still_open
 ask
 yes "the same answer leaves the open issue as it is" '[ "$rc" = 0 ] && [ ! -s "$W/writes" ]'
 fault GHSA-f7gq-pcm8-rxr4 '< 0.15.0' | answer
 ask
 yes "another answer refreshes the same issue and opens no second one" '[ "$rc" = 0 ] && [ "$(writes edit.7)" = 1 ] && [ "$(writes create)" = 0 ]'
+still_open
+jq '.[0].body |= gsub("GHSA-25hg-g83m-4w35"; "")' "$W/open" > "$W/open.new"
+mv "$W/open.new" "$W/open"
+both
+ask
+yes "a fault the open issue does not name opens a fresh issue with all of them, then closes the old one" '[ "$rc" = 0 ] && [ "$(writes edit)" = 0 ] && [ "$(grep "^issue" "$W/writes" | cut -d"|" -f2 | paste -sd" " -)" = "create close" ] && [ "$(writes close.7)" = 1 ] && grep -q GHSA-25hg "$W/body" && grep -q GHSA-f7gq "$W/body"'
 both
 carry "$NEW"
 ask
@@ -87,9 +94,27 @@ yes "version 0.14.1 lies in both ranges" '[ "$rc" = 0 ] && [ "$(grep -c "^FAULT.
 version v0.23.1
 ask
 yes "version 0.23.1 lies in none" '[ "$rc" = 0 ] && ! grep -q GHSA "$W/out" && [ ! -s "$W/writes" ]'
-fault GHSA-f7gq-pcm8-rxr4 '0.1 and 0.2 @someone [x](http://y) www.example.com' | answer
+fault GHSA-f7gq-pcm8-rxr4 '0.1 and 0.2 @someone [x](http://y) www.example.com' published 'none yet' | answer
 ask
 yes "a range nobody can compare asks for a reader, mentions nobody and links nowhere" '[ "$rc" = 0 ] && grep -q "GHSA-f7gq-pcm8-rxr4.*please read" "$W/body" && ! grep -Eq "@|\[|\(http" "$W/body" && grep -q "\`[^\`]*www.example.com\`" "$W/body"'
+fault GHSA-f7gq-pcm8-rxr4 '0.1 and 0.2' published '0.15.0 [Beta] and above' | answer
+ask
+yes "a fault repaired in an older version than ours raises nothing, also with an unreadable range" '[ "$rc" = 0 ] && ! grep -q "^FAULT" "$W/out" && [ ! -s "$W/writes" ]'
+fault GHSA-f7gq-pcm8-rxr4 '0.1 and 0.2' published 'not repaired in 0.15.0' | answer
+ask
+yes "a text that only mentions a version quiets nothing" '[ "$rc" = 0 ] && grep -q "^FAULT.*GHSA-f7gq-pcm8-rxr4" "$W/out"'
+fault GHSA-f7gq-pcm8-rxr4 '0.1 and 0.2' published '0.15.0 and above' | answer
+version v0.14.9
+ask
+yes "and it speaks when we carry a version below the repaired one" '[ "$rc" = 0 ] && grep -q "^FAULT.*GHSA-f7gq-pcm8-rxr4" "$W/out"'
+echo '{}' > "$R/scripts/plugin-upstreams.json"
+echo 'HUD_VERSION="0.14.1"' > "$R/pins.sh"
+jq '.entries[0] |= (del(.pinned_commit) + {installed_pin: {file: "pins.sh", template: "HUD_VERSION=\"{version}\""}})' "$R/scripts/upstreams.json" > "$W/upstreams"
+mv "$W/upstreams" "$R/scripts/upstreams.json"
+both
+ask
+yes "a tool without a recorded version is compared by the version the installer takes" '[ "$rc" = 0 ] && [ "$(grep -c "^FAULT: claude-hud .*0.14.1.*yes$" "$W/out")" = 2 ]'
+carry "$NEW"
 for pair in 'v2026.9.24|<= 0.23.3' 'v0.14.5|<= 0.14.x' 'v0.15.0-beta.1|< 0.15.0' '|< 0.15.0'; do
   version "${pair%%|*}"
   fault GHSA-f7gq-pcm8-rxr4 "${pair#*|}" | answer
@@ -110,10 +135,34 @@ yes "an unpublished report is never named" '[ "$rc" = 0 ] && ! grep -q GHSA "$W/
 
 version v0.14.1
 both
-echo '{"reads": [{"advisory": "GHSA-f7gq-pcm8-rxr4", "reason": "that part is not carried"}]}' > "$R/scripts/upstreams/advisory-reads.json"
+echo '{"reads": [{"advisory": "GHSA-f7gq-pcm8-rxr4", "reason": "that part is not carried", "carried": ["claude-hud", "marketplace/plugins/claude-hud/VENDORED.md"]}]}' > "$R/scripts/upstreams/advisory-reads.json"
 ask
 yes "an advisory that somebody read alerts no more, the other one still does" '[ "$rc" = 0 ] && grep -q "read before: GHSA-f7gq" "$W/out" && ! grep -q GHSA-f7gq "$W/body" && grep -q GHSA-25hg "$W/body"'
-echo '{"reads": [{"advisory": "GHSA-f7gq-pcm8-rxr4", "reason": " "}]}' > "$R/scripts/upstreams/advisory-reads.json"
+touch "$HUD/new.js"
+git -C "$R" add .
+ask
+yes "a file more from that maker, and the same advisory alerts again" '[ "$rc" = 0 ] && grep -q "read before, but that list is not what we carry now: GHSA-f7gq" "$W/out" && grep -q GHSA-f7gq "$W/body"'
+git -C "$R" rm -q --cached marketplace/plugins/claude-hud/new.js
+rm "$HUD/new.js"
+jq -n '{plugins: [{name: "hud-skill", source: {source: "git-subdir", url: "https://github.com/jarrodwatts/claude-hud.git", path: "skills/hud", ref: "v0.14.1"}}]}' > "$R/marketplace/.claude-plugin/marketplace.json"
+echo '{"truncated": false, "tree": [{"type": "blob", "path": "SKILL.md"}]}' | jq -s . > "$W/tree"
+jq '.reads[0].carried += ["hud-skill: skills/hud/SKILL.md"]' "$R/scripts/upstreams/advisory-reads.json" > "$W/reads"
+mv "$W/reads" "$R/scripts/upstreams/advisory-reads.json"
+ask
+yes "a skill taken from the maker counts with its files" '[ "$rc" = 0 ] && grep -q "read before: GHSA-f7gq" "$W/out" && ! grep -q "^FAULT.*GHSA-f7gq" "$W/out"'
+market="$R/marketplace/.claude-plugin/marketplace.json"
+sed -i.hud 's|skills/hud|skills/other|' "$market"
+ask
+yes "the same file from another folder of the maker, and the advisory alerts again" '[ "$rc" = 0 ] && grep -q "^FAULT.*GHSA-f7gq" "$W/out"'
+mv "$market.hud" "$market"
+echo '{"truncated": false, "tree": [{"type": "blob", "path": "SKILL.md"}, {"type": "blob", "path": "run.py"}]}' | jq -s . > "$W/tree"
+ask
+yes "a file more in that skill, and the advisory alerts again" '[ "$rc" = 0 ] && grep -q "^FAULT.*GHSA-f7gq" "$W/out"'
+echo no > "$W/tree"
+ask
+yes "files that GitHub does not list read not checked, and the advisory alerts" '[ "$rc" = 1 ] && grep -q "^not checked: jarrodwatts/claude-hud: GitHub does not list" "$W/out" && grep -q "^FAULT.*GHSA-f7gq" "$W/out"'
+echo '{"plugins": []}' > "$R/marketplace/.claude-plugin/marketplace.json"
+echo '{"reads": [{"advisory": "GHSA-f7gq-pcm8-rxr4", "reason": " ", "carried": ["claude-hud"]}]}' > "$R/scripts/upstreams/advisory-reads.json"
 ask
 yes "a row without a reason is an error" '[ "$rc" = 2 ] && [ ! -s "$W/writes" ]'
 echo '{"reads": []}' > "$R/scripts/upstreams/advisory-reads.json"
@@ -140,6 +189,16 @@ rm "$W/list-fails"
 echo 'Copied from somewhere.' > "$HUD/VENDORED.md"
 ask
 yes "a carried folder that names no maker is reported" '[ "$rc" = 1 ] && grep -q "^not checked: marketplace/plugins/claude-hud/VENDORED.md: names no maker" "$W/out"'
+yes "with something not checked and nothing new, the same issue says so" '[ "$rc" = 1 ] && [ "$(writes edit.7)" = 1 ] && [ "$(writes create)" = 0 ] && grep -q "Not checked: marketplace" "$W/writes"'
+row() { printf '| %s | high | https://github.com/%s/security/advisories/%s | 1.0 | `< 2` | `2` | yes |\n' "$1" "$2" "$3"; }
+{ row other some/other GHSA-aaaa-bbbb-cccc; row claude-hud jarrodwatts/claude-hud GHSA-dddd-eeee-ffff; row marketplace/plugins/claude-hud old/maker GHSA-gggg-hhhh-jjjj; } > "$W/body"
+still_open
+jq '.entries += [{name: "other", tracked_repo: "some/other", pinned_commit: "1.0"}]' "$R/scripts/upstreams.json" > "$W/upstreams"
+mv "$W/upstreams" "$R/scripts/upstreams.json"
+touch "$W/answers/some_other" "$W/answers/some_other.fails"
+ask
+yes "a fresh issue keeps the faults of a maker and of a folder that were not checked" '[ "$rc" = 1 ] && [ "$(writes create)" = 1 ] && [ "$(writes close.7)" = 1 ] && grep -q "^| other | high | .*GHSA-aaaa-bbbb-cccc" "$W/body" && grep -q GHSA-gggg-hhhh-jjjj "$W/body" && grep -q GHSA-25hg "$W/body"'
+yes "and drops the one of a maker that answered and names it no more" '! grep -q GHSA-dddd-eeee-ffff "$W/body"'
 
 [ "$fails" -eq 0 ] || { echo "$fails check(s) failed"; exit 1; }
 echo "all cases passed"

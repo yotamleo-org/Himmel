@@ -4,7 +4,7 @@
 set -uo pipefail
 export OXLINT_FAIL_CLOSED=1
 lints=(history-comments new-ticket-ids new-comments go-comments env-values platform-dropped no-tmp-literal no-npx-test-tools
-    skill-size oxlint test-honesty shell-lint flag-parity exit-parity pip-hashes test-ratchet git-env-scrub swallowed-errors quiet-grep-pipe ruff)
+    skill-size oxlint test-honesty shell-lint flag-parity exit-parity pip-hashes test-ratchet git-env-scrub swallowed-errors quiet-grep-pipe timed-test-row ruff)
 
 die() { echo "lint-changed: $*" >&2; exit 2; }
 from_rules() {
@@ -86,6 +86,8 @@ run_lint() {
             from_rules scripts/lint/check-swallowed-errors.sh scripts/lib/prim.sh && bash "$gate/scripts/lint/check-swallowed-errors.sh" --range "$base" ;;
         quiet-grep-pipe)
             from_rules scripts/lint/check-quiet-grep-pipe.py && python3 -I "$gate/scripts/lint/check-quiet-grep-pipe.py" --range "$base" ;;
+        timed-test-row)
+            from_rules scripts/lint/check-timed-test-row.py && python3 -I "$gate/scripts/lint/check-timed-test-row.py" --range "$base" ;;
         ruff)
             from_rules scripts/lint/{check-ruff.mjs,brought.mjs,ruff.toml} && node "$gate/scripts/lint/check-ruff.mjs" --base "$base" ;;
         *) echo "no lint has this name" >&2; return 2 ;;
