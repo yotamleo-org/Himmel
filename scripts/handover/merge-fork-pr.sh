@@ -100,8 +100,10 @@ if ! . "$HERE/../lib/handover-path.sh" || ! ROOT=$(go_resolve_root "$ANCHOR") ||
     exit 8
 fi
 RECORDS="$ROOT/$SCOPE/verdicts"
-if [ -e "$RECORDS" ] && ! ls "$RECORDS/." >/dev/null; then
-    echo "merge-fork-pr: refusing $NWO PR #$PR at $SHA - $RECORDS cannot be listed, so a NO-GO there cannot be ruled out. Nothing merged." >&2
+NEAR="$RECORDS"
+until [ -e "$NEAR" ]; do NEAR=$(dirname "$NEAR"); done
+if ! ls "$NEAR/." >/dev/null; then
+    echo "merge-fork-pr: refusing $NWO PR #$PR at $SHA - $NEAR cannot be listed, so a NO-GO there cannot be ruled out. Nothing merged." >&2
     exit 8
 fi
 for Q in "$RECORDS"/*/; do
