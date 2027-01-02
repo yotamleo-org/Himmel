@@ -250,7 +250,14 @@ STATE_FEED_ALARM_AFTER=1 feed cut cut
 check "the number of misses before the alarm is a setting" '[ "$(sent)" = 1 ]'
 STATE_FEED_ALARM_AFTER=5 bash "$CAD" arm --force >/dev/null 2>&1
 check "the armed runner carries the alarm setting" 'grep -q "^STATE_FEED_ALARM_AFTER=5$" "$TMP/runner/state-feed-cadence.sh"'
-bash "$CAD" arm --force >/dev/null 2>&1
+GCP_WORKER_PROJECT="a b" bash "$CAD" arm --force >/dev/null 2>&1
+rm -f "$TMP/runner/state-checks-cadence.sh"
+bash "$CAD" arm --force >"$TMP/kept.out" 2>&1
+check "arm --force keeps the values the shell does not name, in every runner" '[ "$(grep -lx "GCP_WORKER_PROJECT=a\\\\ b" "$TMP"/runner/*.sh | wc -l)" = 3 ] && [ "$(grep -lx "STATE_FEED_ALARM_AFTER=5" "$TMP"/runner/*.sh | wc -l)" = 3 ]'
+check "arm --force says which values it kept" 'grep -qx "state-feed: kept from the runner before: GCP_WORKER_PROJECT STATE_FEED_ALARM_AFTER" "$TMP/kept.out"'
+STATE_FEED_ALARM_AFTER=7 GCP_WORKER_PROJECT='' bash "$CAD" arm --force >"$TMP/named.out" 2>&1
+check "a value the shell names wins, and an empty one takes it out" '[ "$(grep -h "^STATE_FEED_ALARM_AFTER=" "$TMP/runner/state-feed-cadence.sh")" = STATE_FEED_ALARM_AFTER=7 ] && ! grep -q "^GCP_WORKER_PROJECT=" "$TMP"/runner/*.sh && ! grep -q "kept from" "$TMP/named.out"'
+STATE_FEED_ALARM_AFTER='' bash "$CAD" arm --force >/dev/null 2>&1
 
 printf 'require("fs").appendFileSync(process.env.STUB_STATE_CALLS, process.argv.slice(2).join(" ") + "\\n");\nprocess.exit(Number(process.env.STUB_STATE_RC || 0));\n' >"$STUB/state.js"
 export STATE_FEED_STATE_CLI="$STUB/state.js" STUB_STATE_CALLS="$TMP/state.calls" STATE_FEED_MIGRATE_SWITCH="$TMP/on.state-migrate"

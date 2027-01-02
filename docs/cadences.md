@@ -125,6 +125,8 @@ line naming it. It stays open when the text has a line `completes-ticket: no` or
 another open pull request, or when it carries an operator label; what Jira refuses is tried again on the next run. A failed pull request read is tried once more in the same run; the
 alert rings only after `STATE_FEED_ALARM_AFTER` runs in a row without an answer
 (default 3; `arm` carries the setting into the runner).
+`arm --force` keeps the settings of the runner it replaces when the shell does not name them, and says which
+ones it kept; name one with an empty value to take it out.
 The same run records the pull requests GitHub reports as merged, with one call, from
 30 December 2026 22:08 (Europe/Berlin) on. A pull request that already has a record keeps it;
 only a record from GitHub gives way to a later one from the status log, and keeps its merge commit.
