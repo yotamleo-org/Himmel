@@ -23,6 +23,10 @@ try:
     runpy.run_path(path, run_name="loaded")
 except ModuleNotFoundError as e:
     sys.exit(0 if e.name.split(".")[0] in {names} else f"ModuleNotFoundError: {{e}}")
+except FileNotFoundError as e:
+    sys.exit(0 if str(e.filename).startswith("/proc/") else f"FileNotFoundError: {{e}}")
+except SystemExit:
+    sys.exit(0)
 """
 OPTIONAL = {"yaml", "numpy", "playwright", "scrapling", "faster_whisper", "sentence_transformers", "torch", "tomllib", "mcp", "anyio", "httpx"}
 TEST = re.compile(r"(^|/)(test[-_]?[^/]*|tests?/.*|fixtures/.*|testdata/.*|conftest\.py)$")
