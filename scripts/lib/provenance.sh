@@ -152,14 +152,9 @@ _prov_refuse_symlink() {
     done
 }
 
-_prov_bytes() {
-    local LC_ALL=C
-    printf '%s' "${#1}"
-}
-
 _PROV_ONE_WRITE=1000
 _prov_append() {
-    local dir ledger tmp size row="${1:-}"
+    local dir ledger tmp size=0 line row="${1:-}"
     [ -n "$row" ] || { _prov_err "refusing to append an empty row"; return 1; }
     dir=$(prov_dir) || return 1
     ledger="$dir/provenance.jsonl"
@@ -171,9 +166,9 @@ _prov_append() {
     if [ -s "$ledger" ] && [ -n "$(tail -c1 "$ledger")" ]; then
         ( umask 077; printf '\n' >> "$ledger" ) || return 1
     fi
-    size=$(_prov_bytes "$row")
+    printf -v line '%s\n%n' "$row" size
     if [ "$size" -lt "$_PROV_ONE_WRITE" ] && [ -w "$dir" ]; then
-        ( umask 077; printf '%s\n' "$row" >> "$ledger" ) || { _prov_err "cannot append to $ledger"; return 1; }
+        ( umask 077; printf '%s' "$line" >> "$ledger" ) || { _prov_err "cannot append to $ledger"; return 1; }
         return 0
     fi
     tmp=$( umask 077; mktemp "$dir/.append.XXXXXX" ) || { _prov_err "cannot create a temp file in $dir"; return 1; }
