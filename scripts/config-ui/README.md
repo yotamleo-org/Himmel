@@ -340,7 +340,7 @@ A finished row links its PR to this checkout's GitHub origin
 **One app.** The console and the AG-UI pages share one top bar, called the
 rail in this file, and one theme (`public/nav.js`, `public/theme.css`). The bar
 has three areas, and its second row lists the pages of the open one: **Status**
-(one page, so it has no second row), **Configuration** (Configure, Agent setup) and **Telemetry**
+(one page, so it has no second row), **Configuration** (Configure, Checks, Agent setup) and **Telemetry**
 (Fleet, plus Run on a run page, Tool health,
 Cost, Health, Judges). Fleet is the Chief page; Tool health and
 Cost are the Maintainer pages. Old `#/shift` and `#/report` links redirect to
