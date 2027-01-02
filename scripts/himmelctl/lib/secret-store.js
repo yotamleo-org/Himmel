@@ -198,6 +198,28 @@ function fileWrite(name, value, ctx) {
   return held ? { ...done, removed: true } : done;
 }
 
+function editedLines(existing, name, value) {
+  const eol = existing.includes('\r\n') ? '\r\n' : '\n';
+  const lines = existing === '' ? [] : existing.split('\n');
+  const keyLine = new RegExp('^\\s*(?:export\\s+)?' + name + '\\s*=');
+  let placed = false;
+  const out = [];
+  let matched = false;
+  for (const l of lines) {
+    if (keyLine.test(l)) {
+      matched = true;
+      if (value === null) continue;
+      if (!placed) { out.push(name + '=' + value + (l.endsWith('\r') ? '\r' : '')); placed = true; } continue; }
+    out.push(l);
+  }
+  if (value === null && !matched) return null;
+  if (value !== null && !placed) {
+    if (out.length && out[out.length - 1] === '') out.pop();
+    out.push(name + '=' + value + (eol === '\r\n' ? '\r' : ''), '');
+  }
+  return out;
+}
+
 function fileEdit(name, value, file, ctx) {
   const dir = path.dirname(file);
   if (value === null && !fs.existsSync(file)) return { ok: true, path: file, tightened: false, removed: false };
@@ -225,24 +247,8 @@ function fileEdit(name, value, file, ctx) {
     } finally { fs.closeSync(rfd); }
     if (existing.includes('�')) refuse('store file is not valid UTF-8, refusing to rewrite it');
   }
-  const eol = existing.includes('\r\n') ? '\r\n' : '\n';
-  const lines = existing === '' ? [] : existing.split('\n');
-  const keyLine = new RegExp('^\\s*(?:export\\s+)?' + name + '\\s*=');
-  let placed = false;
-  const out = [];
-  let matched = false;
-  for (const l of lines) {
-    if (keyLine.test(l)) {
-      matched = true;
-      if (value === null) continue;
-      if (!placed) { out.push(name + '=' + value + (l.endsWith('\r') ? '\r' : '')); placed = true; } continue; }
-    out.push(l);
-  }
-  if (value === null && !matched) return { ok: true, path: file, tightened: false, removed: false };
-  if (value !== null && !placed) {
-    if (out.length && out[out.length - 1] === '') out.pop();
-    out.push(name + '=' + value + (eol === '\r\n' ? '\r' : ''), '');
-  }
+  const out = editedLines(existing, name, value);
+  if (!out) return { ok: true, path: file, tightened: false, removed: false };
   const tmp = path.join(dir, '.' + path.basename(file) + '.' + process.pid + '.' + Math.random().toString(36).slice(2) + '.tmp');
   const flags = fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL | (fs.constants.O_NOFOLLOW || 0);
   const fd = fs.openSync(tmp, flags, 0o600);
