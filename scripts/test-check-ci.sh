@@ -2209,6 +2209,13 @@ assert_rc 3 "14921 nothing set: a finding in its review text blocks"
 CR_APP_OVERRIDE=""
 run_in_repo "$CR_YAML_UNARMED_REPO" body-outside --threads-only
 assert_rc 3 "14921 nothing set: also with --threads-only"
+CR_APP_OVERRIDE=""
+run_in_repo "$CR_YAML_UNARMED_REPO" body-error
+assert_rc 2 "14921 nothing set: a review text that cannot be read is not clean"
+CR_APP_OVERRIDE=""
+HEAD_OVERRIDE=moving
+run_in_repo "$CR_YAML_UNARMED_REPO" register-then-green --threads-only
+assert_rc 2 "14921 nothing set: --threads-only sees a head that moved"
 git -C "$CR_YAML_UNARMED_REPO" config --local himmel.coderabbit false
 CR_APP_OVERRIDE=""; THREADS_OVERRIDE=2
 run_in_repo "$CR_YAML_UNARMED_REPO" cr-completed
@@ -3557,6 +3564,6 @@ fi
 
 echo
 echo "ran $COUNT cases; PASS=$PASS FAIL=$FAIL"
-case "$PART" in a) want=137 ;; b) want=131 ;; c) want=118 ;; esac
+case "$PART" in a) want=137 ;; b) want=133 ;; c) want=118 ;; esac
 if [ "$COUNT" -ne "$want" ]; then echo "CASE-COUNT MISMATCH: part $PART ran $COUNT want $want"; exit 1; fi
 [ "$FAIL" -eq 0 ] || exit 1

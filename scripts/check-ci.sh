@@ -1319,7 +1319,7 @@ cr_body_gate() {
         [ "$CR_MODE" = unset ] || return 0
         local found found_rc=0
         found=$(cr_body_findings "$owner" "$repo" "$num" "$head0" 2>/dev/null) || found_rc=$?
-        case "$found_rc:$found" in 2:*|0:*outside=[1-9]*) ;; *) return 0 ;; esac
+        case "$found_rc:$found" in 0:*outside=[1-9]*) ;; 0:*) return 0 ;; esac
     fi
 
     _cr_body_read
@@ -1764,19 +1764,18 @@ merge_state_gate() {
 }
 
 if [ "$THREADS_ONLY" -eq 1 ]; then
-    if [ "$CR_ARMED" -eq 1 ]; then
+    if [ "$CR_ARMED" -eq 1 ] || [ "$CR_MODE" = unset ]; then
         head0="$initial_head"
         if [ -z "$head0" ]; then
             echo "check-ci: cannot read the PR head SHA — cannot bind the verdict; re-run" >&2
             exit 2
         fi
-        cr_signal_gate
-
-        review_state_gate
-        silent_resolved_gate
-
-        cr_parity_gate
-
+        if [ "$CR_ARMED" -eq 1 ]; then
+            cr_signal_gate
+            review_state_gate
+            silent_resolved_gate
+            cr_parity_gate
+        fi
         cr_body_gate
 
         head1=$(pr_view --json headRefOid --jq .headRefOid 2>/dev/null)
@@ -1784,9 +1783,6 @@ if [ "$THREADS_ONLY" -eq 1 ]; then
             echo "check-ci: PR head moved during the run (${head0} → ${head1:-unreadable}) — checks certified a different commit; re-run" >&2
             exit 2
         fi
-    elif [ -n "$initial_head" ]; then
-        head0="$initial_head"
-        cr_body_gate
     fi
     _not_gating_report
     echo "check-ci: $thread_summary (PR #$num)$(_cbg_note)"

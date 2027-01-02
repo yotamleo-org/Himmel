@@ -216,7 +216,7 @@ cr_answer() {
     if [ "$state" = limit ] || [ "$state" = skipped ]; then comments=$(_crs_bot_comments "$owner" "$name" "$pr") || comments='[]'; fi
     case "$state" in
         paged)
-            printf 'unreadable|||the commit has more than 100 status rows, and none of the newest 100 is from it\n'
+            printf 'unreadable|||the commit has 100 status rows or more, and none of the newest 100 is from it\n'
             return 0 ;;
         limit)
             at=$(_crs_limit_until "$comments")
