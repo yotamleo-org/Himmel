@@ -49,6 +49,7 @@ n=$(( $(cat "$WORK/n" 2>/dev/null || echo 0) + 1 ))
 printf '%s' "${CHIEF_DUTY_AUTORUN-unset}" > "$WORK/autorun"
 tr '\0' ' ' < "/proc/$PPID/cmdline" > "$WORK/argv"
 printf '%s\n' "$n" > "$WORK/n.tmp" && mv "$WORK/n.tmp" "$WORK/n"
+[ "$n" != "$(cat "$WORK/line_after" 2>/dev/null)" ] || printf 'telegram line\n' >> "$SWEEP_INBOX"
 [ ! -f "$WORK/sleep" ] || sleep "$(cat "$WORK/sleep")"
 f="$WORK/lists/$n"
 if [ ! -f "$f" ]; then
@@ -56,7 +57,6 @@ if [ ! -f "$f" ]; then
     f="$WORK/lists/$last"
 fi
 [ ! -f "$f" ] || cat "$f"
-[ "$n" != "$(cat "$WORK/line_after" 2>/dev/null)" ] || printf 'telegram line\n' >> "$SWEEP_INBOX"
 exit "$(cat "$WORK/rc" 2>/dev/null || echo 0)"
 EOF
 printf '#!/usr/bin/env bash\necho PROCEED\n' > "$STUB/bank.sh"
