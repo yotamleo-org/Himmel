@@ -1922,6 +1922,11 @@ case_nothing_leaves() {
     git -C "$ANCHOR" restore --staged .
     long=$(printf 'x%.0s' $(seq 240))
     for n in 1 2; do echo long >"$ANCHOR/long-$n$long"; done
+    mkdir "$ANCHOR/a$long" && echo long >"$ANCHOR/a$long/b$long"
+    git -C "$ANCHOR" add "a$long"
+    ask google
+    check "nothing-leaves: a name that does not fit is counted" nothing 75 "the himmel copy in use has changed or staged files: 1 with long names -> in $ANCHOR run git restore --staged . (it deletes no file), then git stash if a file is still changed"
+    git -C "$ANCHOR" restore --staged .
     git -C "$ANCHOR" add "long-1$long" "long-2$long"
     ask google
     check "nothing-leaves: long names are whole or counted" nothing 75 "the himmel copy in use has changed or staged files: A  long-1$long and 1 more -> in $ANCHOR run git restore --staged . (it deletes no file), then git stash if a file is still changed"
