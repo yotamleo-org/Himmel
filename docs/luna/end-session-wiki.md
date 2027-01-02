@@ -42,7 +42,7 @@ bash scripts/luna/t3-notes-cadence.sh arm      # or: disarm, status, run
 
 - Every five minutes it asks T3 Code which threads have finished a turn. There is one note per thread, updated after each turn. T3 Code has to be running; a turn that ends while the job is off is picked up later.
 - It reads only projects Himmel is set up in and that have a vault (`LUNA_VAULT_PATH` in the project's or your own Claude settings).
-- No note: sub-agent threads, threads that have not run since the job was switched on, and threads in a folder marked to stay out of the notes. For those folders the thread's text is not read at all.
+- No note: threads shorter than `min_duration_seconds` from their start to their last turn, sub-agent threads, threads that have not run since the job was switched on, and threads in a folder marked to stay out of the notes. For those folders the thread's text is not read at all.
 - The note is the one described above, with the same secret scan and opt-outs, and no model is called. `## Files Touched` lists the working-tree diff against `HEAD` and the commits made since the thread began. `## Commands` is empty, because T3 Code's command line does not hand out the commands an agent ran.
 - While the job runs, the hooks of Claude Code and Codex leave their T3 Code sessions to it, so no session gets two notes. An agent you start yourself in a terminal keeps its hook.
 

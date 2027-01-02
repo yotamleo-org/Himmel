@@ -480,7 +480,11 @@ fi
 NOW_EPOCH="$(date -u +%s)"
 NOW_ISO="$(date -u +"%Y-%m-%dT%H:%M:%SZ")"
 
-compute_duration "$FIRST_TS" "$NOW_EPOCH"
+ENDED="$NOW_EPOCH"
+if [ "$TRANSCRIPT_FORMAT" = t3 ]; then
+    ENDED="$(jq -rn --arg t "$LAST_TS" '$t | sub("\\.[0-9]+"; "") | fromdate')" || ENDED="$NOW_EPOCH"
+fi
+compute_duration "$FIRST_TS" "$ENDED"
 
 if [ -n "$FIRST_TS" ] && [ "$DURATION_SECONDS" -lt "$CFG_MIN_DUR" ] 2>/dev/null; then
     log_msg "skipped: duration ${DURATION_SECONDS}s < min ${CFG_MIN_DUR}s"

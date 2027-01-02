@@ -55,8 +55,8 @@ thread() {
     jq --arg t "$2" --arg r "$3" --arg s "$4" --arg a "$5" --arg p "id-$1" --arg now "${UPDATED:-$now}" \
         'map(select(.threadId != $t)) + [{threadId:$t,latestRunId:$r,status:$s,providerInstanceId:$a,projectId:$p,settled:false,updatedAt:$now}]' \
         "$list" > "$list.new" && mv "$list.new" "$list"
-    jq -n --arg m "$6" --arg w "${7:-}" --arg now "$now" \
-        '{thread:{createdAt:"2026-06-17T00:00:00.000Z",updatedAt:$now,worktreePath:(if $w == "" then null else $w end)},
+    jq -n --arg m "$6" --arg w "${7:-}" --arg now "${UPDATED:-$now}" --arg start "${STARTED:-2026-06-17T00:00:00.000Z}" \
+        '{thread:{createdAt:$start,updatedAt:$now,worktreePath:(if $w == "" then null else $w end)},
           messages:[{role:"user",text:"please do it"},{role:"assistant",text:$m}]}' > "$TMP/t3/show-$2.json"
 }
 set_up() { node "$ROOT/scripts/himmelctl/lib/state.js" add-target "$TMP/$1" >/dev/null || fail "setup: $1 is not on the list"; }
@@ -104,6 +104,13 @@ run; [ "$(grep -c ' show \|^thread show' "$TMP/asked")" -eq 0 ]; check "d: a sec
 thread game t-grok run-2 completed grok "The second grok turn is done."
 run; [ "$(note_with "The second grok turn is done." | wc -l)" -eq 1 ] && [ -z "$(note_with "The grok work is done.")" ] \
     && [ "$(threads)" = "$ALL" ]; check "d: the next turn updates the same note"
+
+ago() { jq -rn --argjson s "$1" 'now - $s | floor | todate | sub("Z"; ".000Z")'; }
+ago 400 > "$STATE/since"
+STARTED="$(ago 300)" UPDATED="$(ago 290)" thread game t-short run-1 completed codex "Ten seconds of work."
+STARTED="$(ago 300)" UPDATED="$(ago 200)" thread game t-long run-1 completed codex "A hundred seconds of work."
+run; [ -z "$(note_with "Ten seconds of work.")" ] && [ -n "$(note_with "A hundred seconds of work.")" ] \
+    && grep -q '^duration_minutes: 2$' "$(note_with "A hundred seconds of work.")"; check "d: the length of a session ends with its last turn, not when the job runs"
 
 mkdir -p "$TMP/noscan" && printf '#!/bin/sh\ncat >/dev/null\nexit 3\n' > "$TMP/noscan/gitleaks" && chmod +x "$TMP/noscan/gitleaks"
 thread game t-codex run-2 completed codex "Written after the scan works."
