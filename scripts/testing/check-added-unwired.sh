@@ -275,7 +275,7 @@ judge() {
         echo "not under .claude/skills, .agents/skills or a plugin with .claude-plugin/plugin.json"
       else
         case "$plug" in marketplace/plugins/*)
-          grep -qF "\"./plugins/${plug##*/}\"" < <(show marketplace/.claude-plugin/marketplace.json) \
+          { listed="$(show marketplace/.claude-plugin/marketplace.json)" && grep -qF "\"./plugins/${plug##*/}\"" <<< "$listed"; } \
             || echo "plugin ${plug##*/} is not listed in marketplace/.claude-plugin/marketplace.json" ;;
         esac
       fi ;;
