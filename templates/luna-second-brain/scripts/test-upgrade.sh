@@ -525,7 +525,7 @@ case "$out3" in *"partial plugin install"*) pass "T28b partial install is report
 T="$TMP/t29-tmpl"; V="$TMP/t29-vault"
 make_template "$T" "0.9.0"
 printf 'gitleaks-content-v1\n' > "$T/.gitleaks.toml"
-mkdir -p "$V"; cp -r "$T/." "$V/"; rm -f "$V/marketplace/.claude-plugin/marketplace.json"
+mkdir -p "$V"; cp -R "$T/." "$V/"; rm -f "$V/marketplace/.claude-plugin/marketplace.json"
 stamp_vault "$V" "0.9.0"
 git -C "$V" init -q
 git -C "$V" config user.email "test@example.com"
@@ -571,7 +571,7 @@ assert_eq "T29 stamp NOT advanced while a local edit is withheld" "0.9.0" "$t29_
 T="$TMP/t30-tmpl"; V="$TMP/t30-vault"
 make_template "$T" "0.9.0"
 printf 'gitleaks-content-v1\n' > "$T/.gitleaks.toml"
-mkdir -p "$V"; cp -r "$T/." "$V/"; rm -f "$V/marketplace/.claude-plugin/marketplace.json"
+mkdir -p "$V"; cp -R "$T/." "$V/"; rm -f "$V/marketplace/.claude-plugin/marketplace.json"
 stamp_vault "$V" "0.1.0"
 git -C "$V" init -q
 git -C "$V" config user.email "test@example.com"
@@ -610,7 +610,7 @@ if [ "$t30_rc" -ne 0 ]; then pass "T30 apply exits non-zero (not a clean upgrade
 T="$TMP/t31-tmpl"; V="$TMP/t31-vault"
 make_template "$T" "0.9.0"
 printf 'gitleaks-content-v1\n' > "$T/.gitleaks.toml"
-mkdir -p "$V"; cp -r "$T/." "$V/"; rm -f "$V/marketplace/.claude-plugin/marketplace.json"
+mkdir -p "$V"; cp -R "$T/." "$V/"; rm -f "$V/marketplace/.claude-plugin/marketplace.json"
 stamp_vault "$V" "0.9.0"
 git -C "$V" init -q
 git -C "$V" config user.email "test@example.com"
@@ -649,7 +649,7 @@ if [ "$t31_rc" -ne 0 ]; then pass "T31 apply exits non-zero (not a clean upgrade
 T="$TMP/t32-tmpl"; V="$TMP/t32-vault"
 make_template "$T" "1.0.0"
 printf 'gitleaks-content-v2\n' > "$T/.gitleaks.toml"
-mkdir -p "$V"; cp -r "$T/." "$V/"
+mkdir -p "$V"; cp -R "$T/." "$V/"
 printf 'gitleaks-content-v1\n' > "$V/.gitleaks.toml"
 stamp_vault "$V" "0.9.0"
 git -C "$V" init -q
@@ -667,7 +667,7 @@ assert_eq "T32 first upgrade of a commitless vault exits 0" "0" "$t32_rc"
 T="$TMP/t33-tmpl"; V="$TMP/t33-vault"
 make_template "$T" "0.9.0"
 printf 'gitleaks-content-v1\n' > "$T/.gitleaks.toml"
-mkdir -p "$V"; cp -r "$T/." "$V/"; rm -f "$V/marketplace/.claude-plugin/marketplace.json"
+mkdir -p "$V"; cp -R "$T/." "$V/"; rm -f "$V/marketplace/.claude-plugin/marketplace.json"
 stamp_vault "$V" "0.9.0"
 git -C "$V" init -q
 git -C "$V" config user.email "test@example.com"
@@ -709,7 +709,7 @@ if [ "$t33_rc" -ne 0 ]; then pass "T33 apply exits non-zero (not a clean upgrade
 T="$TMP/t34-tmpl"; V="$TMP/t34-vault"
 make_template "$T" "0.9.0"
 printf 'gitleaks-content-v1\n' > "$T/.gitleaks.toml"
-mkdir -p "$V"; cp -r "$T/." "$V/"
+mkdir -p "$V"; cp -R "$T/." "$V/"
 stamp_vault "$V" "0.1.0"
 bash "$UPGRADE" --template-dir "$T" --vault-dir "$V" --yes >/dev/null 2>&1
 t34_files_before=$("$PY" -c 'import json,sys; print(len(json.load(open(sys.argv[1])).get("files",{})))' "$V/.vault-template.json" 2>/dev/null)
@@ -763,7 +763,7 @@ t35_fixture() {
     local t="$1" v="$2"
     make_template "$t" "0.9.0"
     printf 'gitleaks-content-v1\n' > "$t/.gitleaks.toml"
-    mkdir -p "$v"; cp -r "$t/." "$v/"
+    mkdir -p "$v"; cp -R "$t/." "$v/"
     stamp_vault "$v" "0.1.0"
     bash "$UPGRADE" --template-dir "$t" --vault-dir "$v" --yes >/dev/null 2>&1
     printf '{"metadata":{"version":"1.0.0"}}\n' > "$t/marketplace/.claude-plugin/marketplace.json"
@@ -803,7 +803,7 @@ if [ "$t36_rc" -ne 0 ]; then pass "T36 exits non-zero rather than stamping"; els
 T="$TMP/t37-tmpl"; V="$TMP/t37-vault"
 make_template "$T" "0.9.0"
 printf 'gitleaks-content-v1\n' > "$T/.gitleaks.toml"
-mkdir -p "$V"; cp -r "$T/." "$V/"; rm -f "$V/marketplace/.claude-plugin/marketplace.json"
+mkdir -p "$V"; cp -R "$T/." "$V/"; rm -f "$V/marketplace/.claude-plugin/marketplace.json"
 stamp_vault "$V" "0.1.0"
 git -C "$V" init -q
 git -C "$V" config user.email "test@example.com"
@@ -842,7 +842,7 @@ if [ "$t37_rc" -ne 0 ]; then pass "T37 apply exits non-zero (not a clean upgrade
 T="$TMP/t37b-tmpl"; V="$TMP/t37b-vault"
 make_template "$T" "0.9.0"
 printf 'gitleaks-content-v1\n' > "$T/.gitleaks.toml"
-mkdir -p "$V"; cp -r "$T/." "$V/"; rm -f "$V/marketplace/.claude-plugin/marketplace.json"
+mkdir -p "$V"; cp -R "$T/." "$V/"; rm -f "$V/marketplace/.claude-plugin/marketplace.json"
 stamp_vault "$V" "0.9.0"
 git -C "$V" init -q
 git -C "$V" config user.email "test@example.com"
@@ -1052,7 +1052,7 @@ esac
 T="$TMP/t58-tmpl"; V="$TMP/t58-vault"
 make_template "$T" "0.9.0"
 printf '{"promptDelete":false}\n' > "$T/.obsidian/appearance.json"
-mkdir -p "$V"; cp -r "$T/." "$V/"; rm -f "$V/marketplace/.claude-plugin/marketplace.json"
+mkdir -p "$V"; cp -R "$T/." "$V/"; rm -f "$V/marketplace/.claude-plugin/marketplace.json"
 stamp_vault "$V" "0.9.0"
 git -C "$V" init -q
 git -C "$V" config user.email "test@example.com"
@@ -1323,7 +1323,7 @@ t63_expect_withheld "T63l leading-space pattern" .gitignore "$t63_pre"
 
 T="$TMP/t64-tmpl"; V="$TMP/t64-vault"
 make_template "$T" "1.0.0"
-mkdir -p "$V"; cp -r "$T/." "$V/"
+mkdir -p "$V"; cp -R "$T/." "$V/"
 stamp_vault "$V" "0.9.0"
 printf 'DEFAULT_X=1\r\n' > "$V/.env.example"
 t64_pre=$(sha_of "$V/.env.example")
@@ -1344,7 +1344,7 @@ assert_eq "T64 stamp advances" "1.0.0" "$(t53_stamp_version)"
 T="$TMP/t65-tmpl"; V="$TMP/t65-vault"
 make_template "$T" "1.0.0"
 printf '# template doc v1\n' > "$T/docs/guide.md"
-mkdir -p "$V"; cp -r "$T/." "$V/"
+mkdir -p "$V"; cp -R "$T/." "$V/"
 stamp_vault "$V" "0.1.0"
 run_upgrade --yes >/dev/null 2>&1
 t65_snap=$("$PY" -c 'import json,sys; print(json.load(open(sys.argv[1])).get("files",{}).get("docs/guide.md",""))' "$V/.vault-template.json" 2>/dev/null)
@@ -1426,7 +1426,7 @@ fi
 
 T="$TMP/t70-tmpl"; V="$TMP/t70-vault"
 make_template "$T" "1.0.0"
-mkdir -p "$V"; cp -r "$T/." "$V/"
+mkdir -p "$V"; cp -R "$T/." "$V/"
 stamp_vault "$V" "0.9.0"
 printf 'DEFAULT_X=1\r' > "$V/.env.example"
 t70_dry=$(run_upgrade --dry-run 2>&1)
@@ -1542,7 +1542,7 @@ printf 'new AGENTS.md\n' > "$T/AGENTS.md"; printf 'old AGENTS.md\n' > "$V/AGENTS
 run_upgrade --yes >/dev/null 2>&1
 assert_eq "T74 a stale vault AGENTS.md is refreshed" "$(sha_of "$T/AGENTS.md")" "$(sha_of "$V/AGENTS.md")"
 SETUP_SH="$HERE/setup.sh"; REAL_AGENTS="$HERE/../AGENTS.md"
-if grep -E 'README\.md.*_CLAUDE\.md' "$SETUP_SH" | grep -q 'AGENTS\.md'; then pass "T74 setup.sh initial commit list includes AGENTS.md"; else fail "T74 setup.sh initial commit list includes AGENTS.md" "AGENTS.md absent from the _p list"; fi
+if grep -q 'AGENTS\.md' < <(grep -E 'README\.md.*_CLAUDE\.md' "$SETUP_SH"); then pass "T74 setup.sh initial commit list includes AGENTS.md"; else fail "T74 setup.sh initial commit list includes AGENTS.md" "AGENTS.md absent from the _p list"; fi
 if grep -q '_CLAUDE\.md' "$REAL_AGENTS" && grep -q 'scripts/lib/qmd-bounded\.sh' "$REAL_AGENTS" && grep -qi 'antigravity' "$REAL_AGENTS"; then pass "T74 template AGENTS.md keeps the _CLAUDE.md pointer and has the Antigravity addendum"; else fail "T74 template AGENTS.md keeps the _CLAUDE.md pointer and has the Antigravity addendum" "missing pointer, qmd-bounded or Antigravity"; fi
 if [ ! -e "$HERE/../.agents/hooks.json" ]; then pass "T74 the template ships no .agents/hooks.json"; else fail "T74 the template ships no .agents/hooks.json" "present"; fi
 
@@ -1596,7 +1596,7 @@ assert_eq "T78 no migrated temp file is left behind when a later temp file canno
 ver() { printf '{"metadata":{"version":"%s"}}\n' "$2" > "$1/marketplace/.claude-plugin/marketplace.json"; }
 stamp_field() { "$PY" -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d.get(sys.argv[2],{}).get(sys.argv[3],""))' "$V/.vault-template.json" "$1" "$2"; }
 kept_then_deleted_fixture() {
-    T="$TMP/$1-tmpl"; V="$TMP/$1-vault"; make_template "$T" "1.0.0"; mkdir -p "$V"; cp -r "$T/." "$V/"
+    T="$TMP/$1-tmpl"; V="$TMP/$1-vault"; make_template "$T" "1.0.0"; mkdir -p "$V"; cp -R "$T/." "$V/"
     stamp_vault "$V" "0.1.0"; run_upgrade --yes >/dev/null 2>&1
     printf 'my own note\n' > "$V/docs/guide.md"; ver "$T" 1.1.0
     printf '# template doc v2\n' > "$T/docs/guide.md"
@@ -1615,7 +1615,7 @@ for t79_case in unchanged changed rekeep; do
 done
 
 for t80_flag in --take --take-all --take-template; do
-    T="$TMP/t80$t80_flag-tmpl"; V="$TMP/t80$t80_flag-vault"; make_template "$T" "1.0.0"; mkdir -p "$V"; cp -r "$T/." "$V/"
+    T="$TMP/t80$t80_flag-tmpl"; V="$TMP/t80$t80_flag-vault"; make_template "$T" "1.0.0"; mkdir -p "$V"; cp -R "$T/." "$V/"
     stamp_vault "$V" "0.1.0"; run_upgrade --yes >/dev/null 2>&1
     printf 'my own note\n' > "$V/docs/guide.md"; ver "$T" 1.1.0
     printf '# template doc v2\n' > "$T/docs/guide.md"
@@ -1670,7 +1670,7 @@ for f in scripts/hooks/mine.local.sh scripts/mine.local CLAUDE.local.md; do
 done
 if git -C "$T81_REPO" check-ignore -q "30-Resources/printer.local.md"; then fail "T81 a note with .local in its name stays tracked" "ignored"; else pass "T81 a note with .local in its name stays tracked"; fi
 
-T="$TMP/t82-repo/templates/x"; V="$TMP/t82-vault"; make_template "$T" "1.0.0"; mkdir -p "$V"; cp -r "$T/." "$V/"; stamp_vault "$V" "0.1.0"
+T="$TMP/t82-repo/templates/x"; V="$TMP/t82-vault"; make_template "$T" "1.0.0"; mkdir -p "$V"; cp -R "$T/." "$V/"; stamp_vault "$V" "0.1.0"
 t82_git() { git -C "$TMP/t82-repo" -c user.email=t@t -c user.name=t "$@"; }
 t82_git init -q; t82_git add -A; t82_git commit -qm v1
 run_upgrade --yes >/dev/null 2>&1
@@ -1686,7 +1686,7 @@ run_upgrade --yes --take-template >/dev/null 2>&1; rc=$?
 assert_eq "T82 --take-template rc" "0" "$rc"
 assert_eq "T82 --take-template resolves the older template copy" "$(sha_of "$T/docs/guide.md")" "$(sha_of "$V/docs/guide.md")"
 
-T="$TMP/t83-repo/templates/x"; V="$TMP/t83-vault"; make_template "$T" "1.0.0"; mkdir -p "$V"; cp -r "$T/." "$V/"; stamp_vault "$V" "0.1.0"
+T="$TMP/t83-repo/templates/x"; V="$TMP/t83-vault"; make_template "$T" "1.0.0"; mkdir -p "$V"; cp -R "$T/." "$V/"; stamp_vault "$V" "0.1.0"
 t83_git() { git -C "$TMP/t83-repo" -c user.email=t@t -c user.name=t "$@"; }
 t83_git init -q; t83_git add -A; t83_git commit -qm v1
 printf '# template doc v2\n' > "$T/docs/guide.md"; t83_git commit -qam v2
@@ -1701,7 +1701,7 @@ assert_eq "T83 the rolled-back file is left alone" "$t83_mine" "$(sha_of "$V/doc
 run_upgrade --yes --take docs/./guide.md >/dev/null 2>&1; rc=$?
 assert_eq "T83 --take with a non-canonical path is a usage error" "2" "$rc"
 
-T="$TMP/t84-repo/templates/x"; V="$TMP/t84-vault"; make_template "$T" "1.0.0"; mkdir -p "$V"; cp -r "$T/." "$V/"; stamp_vault "$V" "0.1.0"
+T="$TMP/t84-repo/templates/x"; V="$TMP/t84-vault"; make_template "$T" "1.0.0"; mkdir -p "$V"; cp -R "$T/." "$V/"; stamp_vault "$V" "0.1.0"
 t84_git() { git -C "$TMP/t84-repo" -c user.email=t@t -c user.name=t "$@"; }
 t84_git init -q; t84_git add -A; t84_git commit -qm a
 cp "$T/docs/guide.md" "$TMP/t84-a.md"

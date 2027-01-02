@@ -1217,6 +1217,8 @@ HIMMEL_UNINSTALL_[^A-Za-z]{0,3}REAL_HOME|scripts/test-uninstall-real-home-caller
 himmel[-]state\.db|scripts/lint/test-check-state-db-writes.sh
 HIMMEL[_]STATE_DB_DIR|scripts/lint/test-check-state-db-writes.sh
 himmel[-]state|scripts/handover/chief-kit/test-tick-state-db.sh
+himmel[-]state|scripts/handover/chief-kit/test-tick-state-db-b.sh
+himmel[-]state|scripts/handover/chief-kit/test-tick-state-db-c.sh
 EOF
 }
 content_rules > "$work/content-rules" || io_fail "writing the content rules"

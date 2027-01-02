@@ -244,7 +244,7 @@ do
     if banner_hit "$s"; then fail "banner FALSE POSITIVE: $s"; else pass "benign line not matched: ${s:0:38}"; fi
 done
 
-if grep -q 'DEMO-PROJECT.md' "$SMOKE" && ! sed -n '/^PROMPT=/,/DONE.$/p' "$SMOKE" | grep -q 'README'
+if grep -q 'DEMO-PROJECT.md' "$SMOKE" && ! grep -q 'README' < <(sed -n '/^PROMPT=/,/DONE.$/p' "$SMOKE")
 then pass "prompt reads the runner-authored DEMO-PROJECT.md, not a tracked file"
 else fail "prompt points the agent at branch-controlled content"; fi
 
@@ -426,7 +426,7 @@ if grep -qF -- '--billed' <<<"$FLAT" && grep -qF -- '--openrouter-key' <<<"$FLAT
 then pass "--help names both options and the risk to the key"; else fail "--help lacks an option or the warning: $OUT"; fi
 
 FIXNH="$TMP/fixture-nohooks"
-cp -r "$FIX" "$FIXNH"
+cp -R "$FIX" "$FIXNH"
 git -C "$FIXNH" rm -q .codex/hooks.json
 git -C "$FIXNH" -c user.email=t@t -c user.name=t commit -qm "no hooks file"
 set +e
@@ -437,7 +437,7 @@ then pass "a clone without .codex/hooks.json is a FAIL naming the file"; else fa
 if [ "$RC" -ne 0 ]; then pass "a clone without .codex/hooks.json exits non-zero"; else fail "no-hooks-file clone exited 0: $OUT"; fi
 
 FIXDIAG="$TMP/fixture-diagtext"
-cp -r "$FIX" "$FIXDIAG"
+cp -R "$FIX" "$FIXDIAG"
 echo '{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"echo see not-a-project-hook.sh; bash .codex/run-hook.sh --sandbox fixture-guard.sh"}]}]}}' > "$FIXDIAG/.codex/hooks.json"
 git -C "$FIXDIAG" -c user.email=t@t -c user.name=t commit -qam "hooks file names a script only in text"
 set +e
@@ -467,7 +467,7 @@ set -e
 assert_rc 1 "a list with a line that cannot be read is not a pass" "codex-chain with a broken line: $OUT"
 
 FIXCFG="$TMP/fixture-codexconfig"
-cp -r "$FIX" "$FIXCFG"
+cp -R "$FIX" "$FIXCFG"
 echo 'model_reasoning_effort = "low"' > "$FIXCFG/.codex/config.toml"
 git -C "$FIXCFG" add -A
 git -C "$FIXCFG" -c user.email=t@t -c user.name=t commit -qm "checkout carries Codex settings"
@@ -495,7 +495,7 @@ if grep -q "cannot remove the checkout's Codex settings" <<<"$OUT" && ! grep -q 
 then pass "the run stops before Codex sees the settings"; else fail "Codex ran with settings that could not be removed: $OUT"; fi
 
 FIXPRE="$TMP/fixture-preplanted"
-cp -r "$FIX" "$FIXPRE"
+cp -R "$FIX" "$FIXPRE"
 echo forged-by-the-branch.sh > "$FIXPRE/.smoke-codex-hooks.log"
 echo keep > "$TMP/victim"
 ln -s "$TMP/victim" "$FIXPRE/.smoke-run-hook.new"
@@ -510,7 +510,7 @@ if [ "$(cat "$TMP/victim")" = keep ]
 then pass "a branch symlink at a runner scratch path is not written through"; else fail "a branch symlink was written through: $(cat "$TMP/victim")"; fi
 
 FIXDIR="$TMP/fixture-dirplant"
-cp -r "$FIX" "$FIXDIR"
+cp -R "$FIX" "$FIXDIR"
 mkdir "$FIXDIR/.smoke-codex-hooks.log"
 echo x > "$FIXDIR/.smoke-codex-hooks.log/keep"
 git -C "$FIXDIR" add -A
@@ -522,7 +522,7 @@ if grep -qE '^codex-exec +PASS.*hook fired: fixture-guard.sh' <<<"$OUT"
 then pass "a directory planted at the witness path is cleared, not left to break the witness"; else fail "planted directory broke the witness: $OUT"; fi
 
 FIXLNK="$TMP/fixture-codexlink"
-cp -r "$FIX" "$FIXLNK"
+cp -R "$FIX" "$FIXLNK"
 mkdir "$TMP/outside-codex"
 cp "$FIX/.codex/hooks.json" "$FIX/.codex/run-hook.sh" "$TMP/outside-codex/"
 git -C "$FIXLNK" rm -r -q .codex
