@@ -43,6 +43,8 @@
     {"glob":"scripts/clean-garden.sh","audience":"adopter","why":"v1 PORTABLE_FILES (adopt.sh), non-guard"},
     {"glob":"scripts/clean.sh","audience":"adopter","why":"v1 PORTABLE_FILES (adopt.sh), non-guard"},
     {"glob":"scripts/handover/reader-models.tsv","audience":"adopter","why":"v1 PORTABLE_FILES (adopt.sh), non-guard"},
+    {"glob":"scripts/handover/measured-models.tsv","audience":"adopter","why":"v1 PORTABLE_FILES (adopt.sh), non-guard"},
+    {"glob":"scripts/handover/own-review.py","audience":"adopter","why":"v1 PORTABLE_FILES (adopt.sh), non-guard"},
     {"glob":"scripts/handover/code-review.sh","audience":"adopter","why":"v1 PORTABLE_FILES (adopt.sh), non-guard"},
     {"glob":"scripts/cr/ledger-append.sh","audience":"adopter","why":"v1 PORTABLE_FILES (adopt.sh), non-guard"},
     {"glob":"scripts/handover/record-review.sh","audience":"adopter","why":"v1 PORTABLE_FILES (adopt.sh), non-guard"},
