@@ -129,8 +129,16 @@ has_not "d: a user-wide install gets no warning for them" "$out" "WARN C133"
 user_wide gone-plugin user
 has "d: a plugin himmel no longer ships is WARN, with the command" "$out" "claude plugin uninstall gone-plugin@himmel --scope user"
 has_not "d: the entries of the install stay quiet beside it" "$out" "himmel entry at user scope"
+has_not "d: a warning about a plugin comes without an OK" "$out" "OK   C133"
 user_wide "$shipped" project
 has "d: a project install still reports user entries" "$out" "WARN C133-user-residue: himmel entry at user scope"
+printf '{"enabledPlugins":"gone-plugin@himmel"}\n' > "$HOME/.claude/settings.json"
+printf '{"scope":"user"}\n' > "$work/answers/install-profile.json"
+out=$(HIMMELCTL_CACHE_DIR="$work/answers" doc "$listed" C133) || fail "d: C133 exited non-zero: $out"
+has "d: a plugin list that cannot be read is WARN" "$out" "WARN C133-user-residue: could not compare the plugins"
+printf '{}\n' > "$HOME/.claude/settings.json"
+user_wide gone-plugin user
+has "d: the plugin himmel no longer ships is found as the only entry too" "$out" "claude plugin uninstall gone-plugin@himmel --scope user"
 printf '{"theme":"dark"}\n' > "$HOME/.claude/settings.json"
 out=$(doc "$listed" C133)
 has "d: a clean user file is OK" "$out" "OK   C133-user-residue"

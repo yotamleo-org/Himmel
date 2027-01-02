@@ -1230,13 +1230,13 @@ if grepq "$out" -F 'WARN C73-bun-compiled' && grepq "$out" -F "$c73_t/links/stal
 out="$(c73_run "$c73_t/no-such-dir")"
 if grepq "$out" -F 'OK   C73-bun-compiled'; then pass "C73 absent scan dir -> OK"; else fail "C73 absent -> $(printf '%s' "$out" | head -3)"; fi
 mkdir -p "$c73_t/snz"
-c73_stub "$c73_t/snz/cr" 1.4.2
+c73_stub "$c73_t/snz/acked-tool" 1.4.2
 out="$(c73_run "$c73_t/snz")"
 if grepq "$out" -F 'WARN C73-bun-compiled' && grepq "$out" -F 'C73-bun-compiled' && grepq "$out" -F "$c73_t/ack.txt"; then pass "C73 no ack line -> WARN, remedy names the ack file"; else fail "C73 no ack -> $(printf '%s' "$out" | head -3)"; fi
-printf 'C73-bun-compiled %s 1.4.2\n' "$c73_t/snz/cr" > "$c73_t/ack.txt"
+printf 'C73-bun-compiled %s 1.4.2\n' "$c73_t/snz/acked-tool" > "$c73_t/ack.txt"
 out="$(c73_run "$c73_t/snz")"
-if grepq "$out" -F 'INFO C73-bun-compiled' && grepq "$out" -F "$c73_t/snz/cr" && ! grepq "$out" -F 'WARN C73'; then pass "C73 ack line matching path and embedded version -> INFO, no WARN"; else fail "C73 ack match -> $(printf '%s' "$out" | head -3)"; fi
-printf 'C73-bun-compiled %s 1.4.1\n' "$c73_t/snz/cr" > "$c73_t/ack.txt"
+if grepq "$out" -F 'INFO C73-bun-compiled' && grepq "$out" -F "$c73_t/snz/acked-tool" && ! grepq "$out" -F 'WARN C73'; then pass "C73 ack line matching path and embedded version -> INFO, no WARN"; else fail "C73 ack match -> $(printf '%s' "$out" | head -3)"; fi
+printf 'C73-bun-compiled %s 1.4.1\n' "$c73_t/snz/acked-tool" > "$c73_t/ack.txt"
 out="$(c73_run "$c73_t/snz")"
 if grepq "$out" -F 'WARN C73-bun-compiled' && ! grepq "$out" -F 'INFO C73-bun-compiled'; then pass "C73 ack line for an older embedded version -> still WARN"; else fail "C73 ack older -> $(printf '%s' "$out" | head -3)"; fi
 printf 'C73-bun-compiled %s/other 1.4.2\n' "$c73_t/snz" > "$c73_t/ack.txt"

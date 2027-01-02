@@ -2803,6 +2803,11 @@ if grepq "$out" -F 'rule=old-rule instance=- count=1 in the last 7 days' && ! gr
 rm -f "$t/rows.jsonl"; C101_AGE=8 c101_row old-rule ''
 out="$(c101_run)"
 if grepq "$out" -F 'OK   C101-guard-refusals: no guard refusal in the last 7 days (1 older kind(s)'; then pass "C101 only old rows -> OK, and the line says so"; else fail "C101 only old -> $out"; fi
+for c101_ts in '' - 1798848000 "$(date -u +%Y-%m-%d)T00:00:00-05:00"; do
+    jq -cn --arg ts "$c101_ts" '{ts:$ts, kind:"refusal", guard:"guard-t3-thread-tools", rule:"no-date"}' > "$t/rows.jsonl"
+    out="$(c101_run)"
+    if grepq "$out" -F 'WARN C101-guard-refusals: guard refusal class with no owning open ticket: guard=guard-t3-thread-tools rule=no-date'; then pass "C101 a row whose time cannot be read ('$c101_ts') is judged"; else fail "C101 time '$c101_ts' -> $out"; fi
+done
 rm -f "$t/rows.jsonl"; c101_row non-string-instance '{"apiKey": "hunter2 value"}'
 cp "$t/rows.jsonl" "$t/home/.himmel/state/guard-refusals.jsonl"
 out="$(c101_run "")"

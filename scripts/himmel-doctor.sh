@@ -3383,7 +3383,7 @@ check_c73_bun_compiled() {
                     snoozed=$((snoozed+1))
                     continue
                 fi
-                newest="$(_c73_newest_release_of_maker "$f")"
+                newest="$(_c73_newest_release_of_maker "$f")" || newest=""
                 if [ -n "$newest" ] && have="$("$f" --version 2>/dev/null </dev/null)" && [ "$have" = "$newest" ]; then
                     emit INFO C73-bun-compiled "$f embeds Bun $emb, older than .bun-version $pin; $have is the newest release its maker offers, so there is nothing to update yet"
                     snoozed=$((snoozed+1))
@@ -5236,7 +5236,7 @@ check_c132_given_scopes() {
 }
 
 check_c133_user_residue() {
-    local id=C133-user-residue node_bin rows keys k market="$REPO_ROOT/marketplace/.claude-plugin/marketplace.json"
+    local id=C133-user-residue node_bin rows keys k gone="" scope market="$REPO_ROOT/marketplace/.claude-plugin/marketplace.json"
     command -v jq >/dev/null 2>&1 || { emit INFO "$id" "jq not on PATH -- user residue scan skipped"; return 0; }
     node_bin="$(resolve_node 2>/dev/null)" || { emit INFO "$id" "no node -- user residue scan skipped"; return 0; }
     [ -r "$SETTINGS" ] || { emit OK "$id" "no user settings file"; return 0; }
@@ -5251,17 +5251,24 @@ check_c133_user_residue() {
         k="$(printf '%s' "$keys" | sed 's/^ARMAUTOMERGE$/ARMAUTOMERGE (live: merge-on-green reads it)/' | tr '\n' ',' | sed 's/,$//; s/,/, /g')"
         emit INFO "$id" "operator-set keys in the user env, which himmel never moves: $k"
     fi
+    scope="$(install_answer '.scope // empty')"
+    if [ "$scope" = user ]; then
+        gone="$(jq -r --slurpfile m "$market" '($m[0].plugins | map(.name + "@himmel")) as $now
+            | (.enabledPlugins // {}) | to_entries[] | select(.value == true) | .key | select(endswith("@himmel")) | select(. as $k | $now | index($k) | not)' "$SETTINGS" 2>/dev/null)" \
+            || { emit WARN "$id" "could not compare the plugins in $SETTINGS with the ones himmel ships ($market)" "look whether both files are there and hold valid JSON"; return 0; }
+        if [ -n "$gone" ]; then
+            while IFS= read -r k; do
+                emit WARN "$id" "himmel no longer ships the plugin $k, and it is still switched on for this user" \
+                    "claude plugin uninstall $k --scope user"
+            done <<<"$gone"
+            return 0
+        fi
+    fi
     if [ -z "$rows" ]; then
         emit OK "$id" "no himmel entry in the user settings file"
         return 0
     fi
-    if [ "$(install_answer '.scope // empty')" = user ]; then
-        while IFS= read -r k; do
-            [ -n "$k" ] || continue
-            emit WARN "$id" "himmel no longer ships the plugin $k, and it is still switched on for this user" \
-                "claude plugin uninstall $k --scope user"
-        done <<<"$(jq -r --slurpfile m "$market" '($m[0].plugins | map(.name + "@himmel")) as $now
-            | (.enabledPlugins // {}) | to_entries[] | select(.value == true) | .key | select(endswith("@himmel")) | select(. as $k | $now | index($k) | not)' "$SETTINGS" 2>/dev/null)"
+    if [ "$scope" = user ]; then
         emit OK "$id" "himmel is installed for the whole user here, so its entries in the user settings file belong to it"
         return 0
     fi
@@ -5396,7 +5403,7 @@ check_c101_guard_refusals() {
         def token: if type != "string" then "non-token" elif . == "" then "-" elif test("\\A[A-Za-z0-9_.,:-]{1,120}\\z") then . else "non-token" end;
         fromjson? | objects | select(.kind == "refusal" and has("guard") and has("rule"))
         | .rule |= (if type == "string" then sub(" \\((env|session-db)\\)\\z"; "") else . end)
-        | [(.guard | token), (.rule | token), (.instance // "" | token), (if (.ts | type) == "string" and .ts < (now - 604800 | todate) then "old" else "new" end)] | @tsv' "$file" 2>/dev/null)"; then
+        | [(.guard | token), (.rule | token), (.instance // "" | token), (if ((.ts | fromdateiso8601?) // now) < (now - 604800) then "old" else "new" end)] | @tsv' "$file" 2>/dev/null)"; then
         emit INFO C101-guard-refusals "$file could not be read -- not judged"
         return 0
     fi
