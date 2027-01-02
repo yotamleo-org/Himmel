@@ -865,7 +865,9 @@ scripts/lib/test-session-note.sh	0
 scripts/lib/test-setup-wire.sh	25
 scripts/lib/test-sha256-bin.sh	0
 scripts/lib/test-shared-branch-lock.sh	1
-scripts/lib/test-suite-semaphore.sh	335
+scripts/lib/test-suite-semaphore.sh	117
+scripts/lib/test-suite-semaphore-b.sh	124
+scripts/lib/test-suite-semaphore-c.sh	94
 scripts/lib/test-telemetry.sh	0
 scripts/lib/test-ticket-id-internal.sh	0
 scripts/lib/test-ticket-status.sh	42
@@ -1373,7 +1375,6 @@ scripts/eval/lane-quality/test-stage.sh	15
 scripts/eval/review-panel/test-disjoint-subject.sh	19
 scripts/evidence/test-compose.sh	159
 scripts/evidence/test-proofs-join.sh	1
-scripts/evidence/test-proofs-new.sh	1
 scripts/evidence/test-prove.sh	20
 scripts/evidence/test-record.sh	25
 scripts/evidence/test-render.sh	11
