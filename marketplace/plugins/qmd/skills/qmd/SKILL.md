@@ -141,8 +141,8 @@ Re-run it before changing this advice.
 ## CLI
 
 A himmel session runs the search verbs (`query`, `search`, `vsearch`) through
-`scripts/lib/qmd-bounded.sh`, which kills the whole process group on a timeout;
-a bare call is refused by the `block-bare-qmd-query` hook. The other verbs run
+`scripts/lib/qmd-bounded.sh`, which kills the whole process group on a timeout.
+The other verbs run
 as they are.
 
 ```bash

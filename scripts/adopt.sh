@@ -243,6 +243,7 @@ PORTABLE_FILES=(
   scripts/lib/interaction-call.sh
   scripts/cr/anchor-handoff.sh
   scripts/cr/ledger-amend-auth.js
+  scripts/cr/ledger-append.sh
   scripts/lib/station-id.cjs
   scripts/lib/model-family.cjs
   scripts/cr/cr-scores.sh
@@ -254,6 +255,9 @@ PORTABLE_FILES=(
   scripts/handover/known-findings.sh
   scripts/handover/known-findings.json
   scripts/cr/standards-cadence.sh
+  scripts/handover/code-review.sh
+  scripts/handover/record-review.sh
+  scripts/handover/reader-models.tsv
   .claude/commands/cr-scores.md
   .claude/commands/cr-tune.md
   .claude/commands/cr-learnings-refresh.md

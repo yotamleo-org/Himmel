@@ -124,7 +124,7 @@ test("settingsEffect has plain words for every action in the table", () => {
 });
 
 test("the rail names the page Configure and keeps its #/config route", () => {
-  const l = navLinks({ here: "console", token: "a".repeat(64), current: "config" }).find((x) => x.id === "config")!;
+  const l = navLinks({ here: "console", current: "config" }).find((x) => x.id === "config")!;
   expect(l).toMatchObject({ label: "Configure", href: "#/config", current: true });
 });
 
