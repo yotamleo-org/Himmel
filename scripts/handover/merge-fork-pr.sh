@@ -99,7 +99,12 @@ if ! . "$HERE/../lib/handover-path.sh" || ! ROOT=$(go_resolve_root "$ANCHOR") ||
     echo "merge-fork-pr: refusing $NWO PR #$PR at $SHA - the folder of the judges' records is not known, so a NO-GO there cannot be ruled out. Nothing merged." >&2
     exit 8
 fi
-for Q in "$ROOT/$SCOPE/verdicts"/*/; do
+RECORDS="$ROOT/$SCOPE/verdicts"
+if [ -e "$RECORDS" ] && ! ls "$RECORDS/." >/dev/null; then
+    echo "merge-fork-pr: refusing $NWO PR #$PR at $SHA - $RECORDS cannot be listed, so a NO-GO there cannot be ruled out. Nothing merged." >&2
+    exit 8
+fi
+for Q in "$RECORDS"/*/; do
     [ -d "$Q" ] || continue
     if ! NOGO=$(go_nogo_records "${Q%/}" "$PR"); then
         echo "merge-fork-pr: refusing $NWO PR #$PR at $SHA - $NOGO. Nothing merged." >&2
