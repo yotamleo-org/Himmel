@@ -32,7 +32,7 @@ PART = re.compile(r"^== (?:bun:)?((?:package:)?[\w.-]+/[\w./-]+)$")
 PULL = re.compile(r"refs/(?:remotes/)?pull/(\d+)/merge")
 GO = re.compile(r"^(ok|FAIL)\s+(\S+/\S+)\s+[0-9.(]")
 CHECK = re.compile(r"^(PASS|FAIL) \d+ s: (.+)$")
-CUT_SHORT = re.compile(r"^(home-canary: FAIL|\[(NEVER-RAN|STILL-RUNNING)\] )")
+CUT_SHORT = re.compile(r"^(home-canary: FAIL (?!runner exited rc=1$)|\[(NEVER-RAN|STILL-RUNNING)\] )")
 STEP_FAILED = "##[error]Process completed with exit code"
 BAD = re.compile(r"\bFAIL(ED)?\b|^not ok|\(fail\)|[✗✖]")
 COUNTS = re.compile(r"^\W*(\d+ fail(ed)?|fail(ed|s|ures)?\W+\d+|.*\bpass(ed)?\b.*\bfail(ed)?\b.*|.*\b\d+ (failed|failures?|failure\(s))\W*$", re.IGNORECASE)

@@ -58,7 +58,7 @@ run() {
     head="$(printf '%040d' "$change")"
     [ "$change" != 0 ] || { flow=ci.yml; head="$base"; }
     jq -n --argjson i "$id" --arg h "$head" --arg c "$conclusion" '{id: $i, run_attempt: 1, conclusion: $c, head_sha: $h, event: "x", updated_at: "2027-01-02T00:00:\($i)Z"}' >> "$GH_DIR/$flow"
-    { echo "From x refs/pull/$change/merge"; echo "HEAD is now at 1234567 Merge $head into $base"; printf '%s\n' "$log"; } | sed 's/^/2027-01-02T00:00:00.0000000Z /' > "$T/log"
+    { echo "From x refs/pull/$change/merge"; echo "HEAD is now at 1234567 Merge $head into $base"; printf '%s\n' "$log"; [ "$conclusion" = success ] || echo "home-canary: FAIL runner exited rc=1"; } | sed 's/^/2027-01-02T00:00:00.0000000Z /' > "$T/log"
     python3 -c 'import sys, zipfile
 with zipfile.ZipFile(sys.argv[1], "w") as z: z.write(sys.argv[2], "0_tests 1_2.txt")' "$GH_DIR/logs/$id.zip" "$T/log"
     jq -n --arg c "$conclusion" '{jobs: [{name: "tests 1_2", conclusion: $c}, {name: "tests", conclusion: $c}]}' > "$GH_DIR/logs/$id.jobs"
