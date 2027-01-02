@@ -132,12 +132,24 @@ GEN="$REPO/scripts/t3/provider-instances.sh"
 RGEN="$REALREPO/scripts/t3/provider-instances.sh"
 
 CHIEF_ARGS="--settings /x/291b/chief.json --mcp-config /x/m/chief.mcp.json --strict-mcp-config"
+CFG="$HOME/.himmel/config.json"
+narrow_part() { sed -n '/^# add to \.t3\.instance_narrow/,$p' <<<"$1"; }
+set_cfg() { jq -c '.t3.instance_narrow //= []' <<<"$1" > "$CFG"; }
+
 S="$T/settings.json"
 cat > "$S" <<'JSON'
 {"idleCompaction":true,"providerInstances":{"claudeAgent_claude_chief":{"driver":"claudeAgent","displayName":"Claude (chief)","enabled":true,"config":{"launchArgs":"--settings /x/291b/chief.json --mcp-config /x/m/chief.mcp.json --strict-mcp-config"}},"mine":{"driver":"codex","enabled":true}}}
 JSON
 cp "$S" "$T/orig.json"
 
+for cfg in '' '{"t3":{}}'; do
+    rm -f "$CFG"; [ -z "$cfg" ] || printf '%s' "$cfg" > "$CFG"
+    out="$(bash "$GEN" --settings-file "$S" 2>&1)"; rc=$?
+    expect_eq "no list in the config ('$cfg'): rc 0" "$rc" 0
+    expect_ok "no list in the config ('$cfg'): the proposed entries are still shown" grep -q '^+.*claudeAgent_alpha' <<<"$out"
+    expect_fail "no list in the config ('$cfg'): nothing is said about one" grep -qE 'instance_narrow|^(claudeAgent_alpha|mine)$' <<<"$out"
+done
+set_cfg '{}'
 out="$(bash "$GEN" --settings-file "$S" 2>&1)"; rc=$?
 expect_eq "dry-run exits 0" "$rc" 0
 expect_ok "dry-run leaves file untouched" cmp -s "$S" "$T/orig.json"
@@ -148,6 +160,18 @@ expect_fail "no allowlist id for a profile already covered" grep -q '^claudeAgen
 expect_ok "dry-run names .t3.instance_narrow" grep -q 'add to \.t3\.instance_narrow in ' <<<"$out"
 expect_fail "dry-run never names the dead .t3.instance_allowlist key" grep -q 'instance_allowlist' <<<"$out"
 expect_ok "dry-run prints an enabled non-Claude instance (mine)" grep -q '^mine$' <<<"$out"
+offered="$(sed '1,/^# add to /d' <<<"$out")"
+expect_eq "control: an empty list lacks more than one id" "$([ "$(grep -c . <<<"$offered")" -gt 1 ] && echo yes)" yes
+set_cfg "$(jq -Rsc '{t3:{instance_narrow:(split("\n") | map(select(. != "" and . != "mine")))}}' <<<"$offered")"
+out="$(bash "$GEN" --settings-file "$S" 2>&1)"
+expect_eq "a list that lacks one id: only that id is printed" "$(sed '1,/^# add to /d' <<<"$out")" mine
+set_cfg "$(jq -Rsc '{t3:{instance_narrow:split("\n")}}' <<<"$offered")"
+expect_fail "a list that holds every id: nothing is said about it" grep -q 'instance_narrow' <<<"$(bash "$GEN" --settings-file "$S" 2>&1)"
+printf '{"t3":{"instance_narrow":[]}} {' > "$CFG"
+out="$(bash "$GEN" --settings-file "$S" 2>&1)"
+expect_ok "a config that cannot be read is named, not taken for no list" grep -q 'config.json cannot be read; the ids missing from .t3.instance_narrow are not named' <<<"$out"
+expect_eq "a config that cannot be read: no id is offered" "$(narrow_part "$out")" ""
+set_cfg '{}'
 N="$T/narrow.json"
 cat > "$N" <<'JSON'
 {"providerInstances":{"grok":{"driver":"grok","enabled":true},"cursor":{"driver":"cursor","enabled":true},"antigravity":{"driver":"antigravity","enabled":true},"antigravity_design":{"driver":"antigravity","enabled":true},"acpRegistry_github_copilot":{"driver":"acpRegistry","enabled":true},"codex":{"driver":"codex"},"offprov":{"driver":"cursor","enabled":false},"claudeAgent_old":{"driver":"claudeAgent","enabled":true}}}
@@ -400,10 +424,6 @@ expect_eq "no backup made for malformed file" "$nbad" 0
 expect_fail "missing settings file refused" bash "$GEN" --apply --settings-file "$T/nope.json"
 expect_fail "missing --settings-file refused" bash "$GEN" --apply
 
-CFG="$HOME/.himmel/config.json"
-set_cfg() { printf '%s' "$1" > "$CFG"; }
-rm -f "$CFG"
-
 R1="$T/relay1.json"
 cat > "$R1" <<'JSON'
 {"providerInstances":{"claudeAgent_alpha":{"driver":"claudeAgent","displayName":"Claude (alpha)","enabled":true,"config":{"launchArgs":"--settings /old/alpha.json"}},"claudeAgent_alpha_relay":{"driver":"claudeAgent","displayName":"Claude (alpha) + chief relay","enabled":true,"config":{"launchArgs":"--settings /old/alpha.json"}}}}
@@ -454,6 +474,7 @@ rm -f "$CFG"
 R="$T/off.json"; printf '{"providerInstances":{}}' > "$R"
 env PI_STUB=2 T3_PI_PROFILES=alpha bash "$GEN" --apply --settings-file "$R" >/dev/null 2>&1
 expect_eq "no _relay id with no config file" "$(jq -r '.providerInstances|"\(has("claudeAgent_alpha")) \([keys[]|select(endswith("_relay"))]|length)"' "$R")" "true 0"
+set_cfg '{}'
 
 printf '{"t3":{"relay_instances":["claudeAgent_alpha"]}}' > "$T/other.json"
 R="$T/seam.json"; printf '{"providerInstances":{}}' > "$R"
@@ -499,7 +520,7 @@ out="$(env PI_STUB=2 T3_PI_PROFILES=alpha bash "$GEN" --apply --settings-file "$
 expect_eq "bypass base with relay: rc 3" "$rc" 3
 expect_ok "bypass refusal names the copy" grep -q 'evil_relay' <<<"$out"
 expect_ok "bypass refusal leaves file untouched" cmp -s "$R" "$T/evil.orig"
-rm -f "$CFG"
+set_cfg '{}'
 
 settings_of() { launch_args "$1" "$2" | sed -n 's/^--settings \([^ ]*\).*/\1/p'; }
 artifact_of() { jq -r '(.permissions.deny // []) | index("Artifact") | tostring' "$1" 2>/dev/null || echo unreadable; }
@@ -530,7 +551,6 @@ PI_DIR="$HOME/.himmel/launch-profiles"
 sha12() { if command -v sha256sum >/dev/null 2>&1; then printf '%s\n' "$1" | sha256sum | cut -c1-12; else printf '%s\n' "$1" | shasum -a 256 | cut -c1-12; fi; }
 MH_OFF="$T/mh-off"; mkdir -p "$MH_OFF"
 mh_run() { env -u CLAUDECODE T3_PI_PROFILES=user HANDOVER_DIR="${MH_HD:-$MH_OFF}" bash "$RGEN" "$@"; }
-narrow_part() { sed -n '/^# add to \.t3\.instance_narrow/,$p' <<<"$1"; }
 S0_ENTRY='{"driver":"claudeAgent","displayName":"Claude (maintainer-hooks, operator only)","enabled":true,"config":{"launchArgs":"--settings /old/h/maintainer-hooks.json --mcp-config /old/mcp-h/maintainer-hooks.mcp.json --strict-mcp-config","usageLimits":false}}'
 S0_OFF='{"driver":"claudeAgent","displayName":"Claude (maintainer-hooks, operator only)","enabled":false,"config":{"launchArgs":"--settings /old/h/maintainer-hooks.json --mcp-config /old/mcp-h/maintainer-hooks.mcp.json --strict-mcp-config","usageLimits":false}}'
 entry_of() { jq -c --arg id "$MID" '.providerInstances[$id]' "$1"; }
@@ -618,7 +638,7 @@ for variant in plain flag; do
     expect_ok "P6 ($variant) the narrow-list block is printed" grep -q '^# add to \.t3\.instance_narrow' <<<"$out"
     expect_eq "P6 ($variant) the narrow-list block never prints a maintainer id" "$(narrow_part "$out" | grep -ci 'maintainer')" 0
 done
-rm -f "$CFG"
+set_cfg '{}'
 
 MP7="$T/mh-p7.json"
 jq -cn --argjson e "$S0_ENTRY" '{providerInstances:{"claudeAgent_maintainer-hooks":$e}}' > "$MP7"
@@ -662,7 +682,7 @@ expect_eq "P2 no relay copy of an instance on maintainer-hooks.json" "$(jq -r '.
 expect_eq "P2 no relay copy of an instance on maintainer-billed.json" "$(jq -r '.providerInstances | has("claudeAgent_billed_relay")' "$RP2")" false
 expect_ok "P2 stderr names the renamed instance" grep -q "skip relay copy of denied role 'claudeAgent_renamed'" <<<"$out"
 expect_eq "P2 control: a worker-impl.json instance still gets its copy" "$(jq -r '.providerInstances | has("claudeAgent_plain_relay")' "$RP2")" true
-rm -f "$CFG"
+set_cfg '{}'
 
 U="$T/userargs.json"
 printf '{"providerInstances":{"claudeAgent":{"driver":"claudeAgent","enabled":true,"config":{"launchArgs":"--model my-own"}}}}' > "$U"
@@ -786,7 +806,7 @@ expect_ok "R6 a warning names the skipped relay id" grep -q "skip relay copy of 
 fresh_as
 out="$(env T3_PI_PROFILES=alpha PI_STUB=2 STUB_RC=1 bash "$GEN" --apply --settings-file "$AS" 2>&1)"
 expect_eq "R6 a not-ready profile: no relay copy either" "$(jq -r '.providerInstances|has("antigravity_design_relay")' "$AS")" false
-rm -f "$CFG"
+set_cfg '{}'
 
 fresh_as
 SOUT="$T/loose-settings.json"; printf '{"providerInstances":{}}' > "$SOUT"
@@ -809,7 +829,7 @@ set_cfg '{"t3":{"relay_instances":["antigravity_design"]}}'
 printf '{"providerInstances":{"antigravity_design":{"driver":"antigravity","enabled":true}}}' > "$SOUT"
 out="$(env T3_PI_PROFILES=alpha PI_STUB=2 STUB_RC=0 bash "$GEN" --apply --settings-file "$SOUT" 2>&1)"
 expect_eq "R6 a settings file outside userdata/: no relay copy" "$(jq -r '.providerInstances|has("antigravity_design_relay")' "$SOUT")" false
-rm -f "$CFG"
+set_cfg '{}'
 
 fresh_as; cp "$AS" "$T/as.orig"
 agy_run STUB_RC=1 STUB_OUT="NOT OK antigravity_design2; home missing" >/dev/null; rc=$?
@@ -823,7 +843,7 @@ set_cfg '{"t3":{"relay_instances":["antigravity_gone"]}}'
 fresh_as '{"providerInstances":{"antigravity_gone":{"driver":"antigravity","enabled":true}}}'
 out="$(agy_run STUB_RC=0)"
 expect_eq "no relay copy of an antigravity_ id whose profile left the registry" "$(jq -r '.providerInstances|has("antigravity_gone_relay")' "$AS")" false
-rm -f "$CFG"
+set_cfg '{}'
 
 mkdir -p "$T/agyhome"
 REAL_AP="$AGYREPO/scripts/t3/antigravity-profiles.sh"
@@ -855,7 +875,7 @@ for role in signer maintainer-hooks maintainer-billed chief-relay t3-relay relea
     expect_eq "denied Antigravity profile $role does not abort generation" "$rc" 0
     expect_eq "denied Antigravity profile $role is not emitted" "$(jq -r --arg id "antigravity_$role" '.providerInstances | has($id)' "$AS")" false
 done
-rm -f "$CFG"
+set_cfg '{}'
 for alias in agy_worker custom-agy; do
     fresh_as "$(jq -cn --arg id "$alias" '{providerInstances:{($id):{driver:"antigravity",enabled:true}}}')"
     set_cfg "$(jq -cn --arg id "$alias" '{t3:{relay_instances:[$id]}}')"
@@ -863,7 +883,7 @@ for alias in agy_worker custom-agy; do
     expect_eq "Antigravity alias $alias generator succeeds" "$rc" 0
     expect_eq "Antigravity alias $alias gets no relay copy" "$(jq -r --arg id "${alias}_relay" '.providerInstances | has($id)' "$AS")" false
 done
-rm -f "$CFG"
+set_cfg '{}'
 for want in 0 1; do
     fresh_as
     agy_run STUB_PROFILE=worker STUB_RC="$want" >/dev/null; rc=$?
@@ -1168,7 +1188,7 @@ jq -n '{providerInstances:{codex_work:{driver:"codex",enabled:true,config:{homeP
 out="$(codex_run CSTUB_LIST=design)"; rc=$?
 expect_eq "CX7 a standalone codex_work with a custom home: rc 0" "$rc" 0
 expect_eq "CX7 an unlisted codex_work keeps its relay copy" "$(jq -r '.providerInstances | has("codex_work_relay")' "$AS")" true
-rm -f "$CFG"
+set_cfg '{}'
 for args in '--dangerously-bypass-approvals-and-sandbox' '--dangerously-bypass-hook-trust' '-c sandbox_mode=danger-full-access' '-c sandbox_mode="danger-full-access"' "-c 'sandbox_mode=\"danger-full-access\"'"; do
     jq -n --arg a "$args" '{providerInstances:{codex_design:{driver:"codex",enabled:true,config:{homePath:"/h",launchArgs:$a}}}}' > "$AS"
     cp "$AS" "$T/cx.orig"
@@ -1451,7 +1471,7 @@ NB_S="$NB/settings.json"; printf '{"providerInstances":{}}' > "$NB_S"
 printf '{"t3":{"relay_instances":["claudeAgent_worker-impl"]}}' > "$CFG"
 env T3_PI_PROFILES="$(printf '%s' "$NB_WORKERS t3-relay" | tr ' ' ',')" bash "$RGEN" --apply --settings-file "$NB_S" >/dev/null 2>&1
 expect_eq "lists: apply with the real profiles exits 0" "$?" 0
-rm -f "$CFG"
+set_cfg '{}'
 mcp_of() { launch_args "$NB_S" "$1" | sed -n 's/.*--mcp-config \([^ ]*\) --strict-mcp-config.*/\1/p'; }
 servers_of() { jq -c '.mcpServers | keys | sort' "$(mcp_of "$1")" 2>/dev/null; }
 want_of() { (cd "$REALREPO" && env -u CLAUDECODE node scripts/lanes/plugin-profiles.mjs "$1" --mcp-config) | jq -c '.mcpServers | keys | sort'; }
@@ -1951,11 +1971,13 @@ out="$(env HIMMEL_TMP_ROOT="$T/wdisk" T3_PI_PROFILES=alpha,beta bash "$T/tree/sc
 w_part "Wm-d a profile would be removed and works" "1 waits, because its sessions work: gone (1)." gone
 expect_eq "Wm-d the idle one is removed" "$(w_is gone2 "$WS")" '"none"'
 
+set_cfg '{}'
 w_three
 w_reset broken
 out="$(w_run --apply)"; rc=$?
 w_waits "Wd T3 runs and its state is unreadable" "Nothing is written. 3 profiles wait, because it cannot be told whether a T3 session is working (thread-list: thread-list census database: DatabaseError"
 expect_eq "Wd no id is offered for the narrow list when nothing is written" "$(narrow_part "$out")" ""
+rm -f "$CFG"
 w_reset broken
 out="$(env HIMMEL_TMP_ROOT="$T/wdisk" T3_PI_PROFILES=worker-impl bash "$RGEN" --apply --compose worker-impl,design-motion --reason "animate the status page under the build worker limits" --settings-file "$WS" 2>&1)"; rc=$?
 cmd="$(sed -n 's/^provider-instances: .* close those sessions: //p' <<<"$out")"
