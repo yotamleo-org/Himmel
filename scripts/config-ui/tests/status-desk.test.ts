@@ -26,16 +26,16 @@ const shown = (desk: object | null | undefined) => {
 
 test("a busy computer gives three lines: what programs wait for, how many start, and what comes back slowly", () => {
   expect(shown(sample())).toEqual([
-    ["", "Programs waited 12% of the last minute for the processor, 0% for memory"],
-    ["warn", "Programs started per second: 2,300", "Many from 1,000 on. Most come from check-many.sh, git."],
-    ["warn", "Slowest to come back: chat, about 2.3 seconds", "2,000 MB of it are pushed out of memory."],
+    ["", "Programs waited 12% of the last minute for the processor", "For memory: 0%."],
+    ["warn", "2,300 programs started per second", "More than 1,000 is a lot. Most come from check-many.sh and git."],
+    ["warn", "Slowest to answer: chat, about 2.3 seconds", "2,000 MB of it were moved out of fast memory."],
   ]);
 });
 
 test("a calm computer warns of nothing", () => {
   expect(shown(sample({ startsPerS: 120, starts: null, pushedOut: { name: "chat", mb: 0, back_ms: 0 } }))).toEqual([
-    ["", "Programs waited 12% of the last minute for the processor, 0% for memory"],
-    ["", "Programs started per second: 120", "Many from 1,000 on."],
+    ["", "Programs waited 12% of the last minute for the processor", "For memory: 0%."],
+    ["", "120 programs started per second", "More than 1,000 is a lot."],
   ]);
 });
 

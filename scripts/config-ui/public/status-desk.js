@@ -18,9 +18,9 @@ function row(id, warn, text, small) {
 export function deskLines({ desk }) {
   if (!desk) return null;
   const { processor, memory, startsPerS, from, pushedOut } = desk, rows = [];
-  if (processor !== null && memory !== null) rows.push(row("waits", false, `Programs waited ${whole(processor)}% of the last minute for the processor, ${whole(memory)}% for memory`));
-  if (startsPerS !== null) rows.push(row("starts", startsPerS >= STARTS_MANY, `Programs started per second: ${whole(startsPerS)}`, `Many from ${whole(STARTS_MANY)} on.${from.length ? ` Most come from ${from.join(", ")}.` : ""}`));
-  if (pushedOut?.mb) rows.push(row("back", pushedOut.back_ms >= SLOW_MS, `Slowest to come back: ${pushedOut.name}, about ${(pushedOut.back_ms / 1000).toFixed(1)} seconds`, `${whole(pushedOut.mb)} MB of it are pushed out of memory.`));
+  if (processor !== null && memory !== null) rows.push(row("waits", false, `Programs waited ${whole(processor)}% of the last minute for the processor`, `For memory: ${whole(memory)}%.`));
+  if (startsPerS !== null) rows.push(row("starts", startsPerS > STARTS_MANY, `${whole(startsPerS)} programs started per second`, `More than ${whole(STARTS_MANY)} is a lot.${from.length ? ` Most come from ${from.join(", ").replace(/, (?=[^,]*$)/, " and ")}.` : ""}`));
+  if (pushedOut?.mb) rows.push(row("back", pushedOut.back_ms >= SLOW_MS, `Slowest to answer: ${pushedOut.name}, about ${(pushedOut.back_ms / 1000).toFixed(1)} seconds`, `${whole(pushedOut.mb)} MB of it were moved out of fast memory.`));
   if (!rows.length) return null;
   const list = make("ul");
   list.append(...rows);
