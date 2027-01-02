@@ -684,7 +684,7 @@ rm -rf "$sb26"
 fi
 
 echo "== Case 27: --only-list runs the suites in the order of the list =="
-sb27=$(mktemp -d "${TMPDIR:-/tmp}/rst-case27.XXXXXX") || { fail "27: mktemp failed"; sb27=""; }
+sb27=$(tmpdir) || { fail "27: no scratch folder"; sb27=""; }
 if [ -n "$sb27" ]; then
 mkdir -p "$sb27/scripts"
 for n in a b c d; do printf '#!/usr/bin/env bash\necho %s >> "%s/ran"\n' "$n" "$sb27" > "$sb27/scripts/test-$n.sh"; done
