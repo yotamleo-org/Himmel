@@ -28,9 +28,9 @@ const T3_SQL = `
   CREATE TABLE orchestration_v2_projection_run_attempts (attempt_id TEXT PRIMARY KEY, run_id TEXT);
   CREATE TABLE orchestration_v2_projection_provider_sessions (provider_session_id TEXT PRIMARY KEY, model TEXT);
   CREATE TABLE orchestration_v2_projection_provider_threads (provider_thread_id TEXT PRIMARY KEY, provider_session_id TEXT, payload_json TEXT);
-  CREATE TABLE orchestration_v2_projection_provider_turns (thread_id TEXT, provider_thread_id TEXT, run_attempt_id TEXT, completed_at TEXT, payload_json TEXT);
+  CREATE TABLE orchestration_v2_projection_provider_turns (provider_turn_id TEXT PRIMARY KEY, thread_id TEXT, provider_thread_id TEXT, run_attempt_id TEXT, completed_at TEXT, payload_json TEXT);
   CREATE TABLE orchestration_v2_projection_turn_items (turn_item_id TEXT PRIMARY KEY, thread_id TEXT, provider_thread_id TEXT, type TEXT, status TEXT, updated_at TEXT, payload_json TEXT);
-  INSERT INTO orchestration_v2_projection_provider_turns VALUES ('t-review', 'pt', NULL, '${DAY}T10:00:00.000Z', '${JSON.stringify({
+  INSERT INTO orchestration_v2_projection_provider_turns VALUES ('turn-1', 't-review', 'pt', NULL, '${DAY}T10:00:00.000Z', '${JSON.stringify({
     model: "claude-opus-5-5", nativeTurnRef: { driver: "claudeAgent" }, turnTokenUsage: { usageStatus: "complete", inputTokens: 1000000, cachedInputTokens: 0, cacheCreationTokens: 0, outputTokens: 10000 },
   })}');
   INSERT INTO orchestration_v2_projection_turn_items VALUES ('i1', 't-review', 'pt', 'command_execution', 'completed', '${DAY}T10:00:00.000Z', '{}');`;

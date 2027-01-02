@@ -76,17 +76,24 @@ test("1. twenty merged workers draw the 8 longest and a link for the other 12", 
   for (let i = 0; i < 12; i++) expect(await total(`N${9100 + i}`), `N${9100 + i} is one of the 12 shorter workers`).toBeLessThan(180);
 });
 
-test("1b. with no live chief the tab says so, still draws the weekly band, and draws no Today or stuck section", async ({ page }) => {
+test("1b. with no live chief the tab says so, still draws the weekly band, and draws no merged or stuck section", async ({ page }) => {
   await open(page, board({}, merged(20)), rollup(), false);
   await expect(page.locator(".bd-nod", { hasText: "read a live chief's board" })).toContainText("No chief is live: start one, or read the weekly band above.");
-  await expect(page.locator(".bd-nod b", { hasText: "Today" })).toBeVisible();
+  await expect(page.locator(".bd-nod b", { hasText: "Merged workers today" })).toBeVisible();
   await expect(page.locator(".bd-nod b", { hasText: "Where workers got stuck" })).toBeVisible();
   await expect(page.locator(".bd-gh", { hasText: "By week" })).toBeVisible();
   await expect(page.locator(".bd-wk svg.bd-wline")).toHaveCount(3);
-  await expect(page.locator(".bd-gh", { hasText: "Today" })).toHaveCount(0);
+  await expect(page.locator(".bd-gh", { hasText: "Merged workers today" })).toHaveCount(0);
   await expect(page.locator(".bd-gh", { hasText: "Where workers got stuck" })).toHaveCount(0);
   await expect(page.locator(".bd-gt")).toHaveCount(0);
   await expect(page.locator(".bd-aside")).toHaveCount(0);
+});
+
+test("1c. without the operator's view the tab draws no weekly band and keeps the chief's own sections", async ({ page }) => {
+  await open(page, board(), { state: "off" });
+  await expect(page.locator(".bd-gh", { hasText: "Where workers got stuck" })).toBeVisible();
+  await expect(page.locator(".bd-gh", { hasText: "By week" })).toHaveCount(0);
+  await expect(page.locator(".bd-wk")).toHaveCount(0);
 });
 
 test("2. a one-week roll-up draws its dot and says the line starts with the second", async ({ page }) => {
@@ -105,21 +112,20 @@ test("2b. a roll-up with only a running week labels its value as the running wee
   await expect(page.locator(".bd-v small").first()).toHaveText("2026-W44, running week");
 });
 
-test("3. a null CI or merged-today count says it could not be read, never 0", async ({ page }) => {
-  await open(page, board({ ci: null, headline: { live: 1, cap: 15, merged_today: null, needs_you: 0, blocked: 0 } }), rollup());
-  await expect(page.locator(".bd-nod", { hasText: "Merged today" })).toContainText("could not be read");
-  await expect(page.locator(".bd-nod", { hasText: "Open PRs by CI" })).toContainText("could not be read");
-  await expect(page.locator(".bd-big", { hasText: "merged today" })).toHaveCount(0);
-  await expect(page.locator(".bd-big", { hasText: "open PR" })).toHaveCount(0);
+test("3. the tab keeps this chief's merged workers and leaves the counts of merged and open pull requests to Status", async ({ page }) => {
+  await open(page, board(), rollup());
+  await expect(page.locator(".bd-gh", { hasText: "Merged workers today" })).toBeVisible();
+  await expect(page.locator(".bd-gt .bd-track")).toHaveCount(5);
+  await expect(page.locator(".bd-tp")).not.toContainText("69 PRs");
+  await expect(page.locator(".bd-tp")).not.toContainText("13 open PRs");
+  await expect(page.locator(".bd-foot")).toContainText("what merged today and the open pull requests on Status");
 });
 
-test("4. a version delta names both versions, and the merged count says it is today's", async ({ page }) => {
+test("4. a version delta names both versions", async ({ page }) => {
   await open(page, board(), rollup());
   await expect(page.getByText("v1.1.2: 86, -142 vs v1.1.1")).toBeVisible();
   await expect(page.getByText("-258 vs W43")).toBeVisible();
   await expect(page.getByText("W45 so far: 402 merges, 5 red main")).toBeVisible();
-  await expect(page.locator(".bd-big", { hasText: "69 PRs merged today" })).toContainText("calendar day");
-  await expect(page.locator(".bd-td")).not.toContainText("24 h");
   await expect(page.getByText("vs last version")).toHaveCount(0);
 });
 

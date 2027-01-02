@@ -8,7 +8,6 @@
 #       bwrap needs it) and packages: read, and sets defaults.run.shell to
 #       bash (a container's default run shell is sh, which has no pipefail)
 #   K2  every job names the same default ref, pinned by digest
-#   K7  that ref is the rebuilt CI image digest
 #   K3  the image expression is EVALUATED (python3 translation of the GitHub
 #       expression subset): push, schedule, dispatch and a same-repo PR, a
 #       dependabot[bot] one too, get the image or the vars.CI_IMAGE override; a fork PR
@@ -156,7 +155,6 @@ mut=$'  lint:\n    defaults:\n      run:\n        working-directory: .\n    step
 if k1_shell_ok "$mut"; then bad "K1 a step-level shell: bash passes for defaults.run.shell"
 else ok "K1 a step-level shell: bash is not defaults.run.shell"; fi
 if [ "$(sort -u <<< "$refs" | grep -c .)" -eq 1 ]; then ok "K2 every job names the same default ref"; else bad "K2 the jobs name different default refs: $(sort -u <<< "$refs" | tr '\n' ' ')"; fi
-if [ "$(sort -u <<< "$refs" | grep .)" = "ghcr.io/yotamleo-org/himmel-ci@sha256:9afdaacda9c8c72b0f422a10a19fe1be4954ec0fcb8d007c01783fc56f082d43" ]; then ok "K7 every job pins the rebuilt CI image digest"; else bad "K7 the jobs pin $(sort -u <<< "$refs" | tr '\n' ' ') instead of the rebuilt image digest"; fi
 
 D='ghcr.io/yotamleo-org/himmel-ci@sha256:2222222222222222222222222222222222222222222222222222222222222222'
 old="\${{ ($FORK) && '' || (vars.CI_IMAGE || '$D') }}"

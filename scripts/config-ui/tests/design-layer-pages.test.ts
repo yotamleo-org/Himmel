@@ -20,7 +20,7 @@ test("the main-column grid carries the mockup body size, and the group panel is 
 
 test("Health's project view: strip and tiles straight in the grid, the open tile as a group panel, no boxed sections", () => {
   const feed = { generatedAt: "2026-10-31T10:00:00Z", target: { project: "himmel" }, rows: [{ id: "g", source: "item", bundle: "guards", health: "fail", installed: { detail: "d" }, fix: { remedy: "", owner: "user" }, control: { class: "display-only" } }] };
-  const html = renderHealth(feed, null, { now: Date.parse("2026-10-31T10:05:00Z") });
+  const html = renderHealth(feed, { rollup: { state: "absent" } }, { now: Date.parse("2026-10-31T10:05:00Z") });
   expect(html.startsWith('<div class="pg">')).toBe(true);
   expect(html).not.toMatch(/<section[^>]*class="box/);
   expect(html).toMatch(/<section id="verdict" class="sec"[\s\S]*?class="vhead strip v-fail"/);
