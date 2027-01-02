@@ -75,6 +75,7 @@ def off_reason(sources, fm):
 
 
 @functools.cache
+@functools.cache
 def x_api_chosen():
     """True when the user chose X's own interface (lib/x-api.mjs): then nothing
     asks FxTwitter. Also True when that cannot be read."""
