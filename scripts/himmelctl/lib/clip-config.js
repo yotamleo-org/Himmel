@@ -1,8 +1,8 @@
 'use strict';
 
-const fs = require('fs');
-const path = require('path');
-const { pathToFileURL } = require('url');
+const fs = require('node:fs');
+const path = require('node:path');
+const { pathToFileURL } = require('node:url');
 
 const LIB = path.join(__dirname, '..', '..', '..', 'marketplace', 'plugins', 'obsidian-triage', 'tools', 'lib');
 const settings = () => import(pathToFileURL(path.join(LIB, 'clip-settings.mjs')).href);

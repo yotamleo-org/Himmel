@@ -5660,6 +5660,13 @@ function clipPage(name, got) {
   return { page: { ...page, ...(options ? { options } : {}), ...(got.default ? { default: got.default } : {}), ...(got.from ? { from: got.from } : {}) }, choice: got.value };
 }
 
+async function addClips(match, add, json) {
+  for (const { path: name, explanation } of CLIP_PAGES.filter((page) => match(page.path))) {
+    const got = await clipRow(name);
+    if (!got.blocked || !clipConfigLib.isForm(name)) add(name, got.value, got.layer, { explanation, ...(json ? clipPage(name, got) : {}) });
+  }
+}
+
 function guardRegistry() {
   return JSON.parse(fs.readFileSync(path.join(repoRoot(), 'scripts', 'guardrails', 'guards.json'), 'utf8'));
 }
@@ -5821,15 +5828,9 @@ async function cmdConfigList(prefix, args) {
       }
       continue;
     }
-    if (section.kind === 'clips') {
-      for (const { path: name } of section.pages.filter((page) => match(page.path))) {
-        const got = await clipRow(name);
-        if (!got.blocked || !clipConfigLib.isForm(name)) add(name, got.value, got.layer, { explanation: PAGE_SETTINGS.get(name).explanation, ...(args.json ? clipPage(name, got) : {}) });
-      }
-      continue;
-    }
-    if (match(section.path)) fromDoc(section.path);
+    if (section.kind !== 'clips' && match(section.path)) fromDoc(section.path);
   }
+  await addClips(match, add, args.json);
   for (const name of [...PLAIN_KEYS.keys()].filter(match)) {
     const got = confValue(name);
     add(name, got.value, got.layer, { protected: false, operatorOnly: true, ...confFacts(name) });
