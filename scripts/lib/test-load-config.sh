@@ -311,7 +311,7 @@ for k in $conf_keys; do
     [ "$(run '_himmel_key_class "$k"')" = config ] || bad="$bad $k"
 done
 assert_eq_fp "(f) himmel.conf.example names only behaviour keys" "yes|" "$([ -n "$conf_keys" ] && echo yes)|$bad"
-registry_conf_keys=$(awk '/^_himmel_class\(\)/{f=1} f&&/_HIMMEL_CLASS=config/{exit} f' "$LIB" \
+registry_conf_keys=$(awk '/^_himmel_key_class\(\)/{f=1} f&&/printf .config./{exit} f' "$LIB" \
     | sed -n '/HANDOVER_DIR/,$p' | tr -d ' \\)' | tr '|' '\n' | sed '/^$/d' | sort -u)
 assert_eq_fp "(f) himmel.conf.example names every behaviour key" "$registry_conf_keys" "$conf_keys"
 bad=""

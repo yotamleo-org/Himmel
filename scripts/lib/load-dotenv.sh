@@ -17,25 +17,19 @@ _load_dotenv_root() {
 }
 
 _load_dotenv_primary_for() {
-    local dir="${1:-}" refs common="" primary dir_abs toplevel="" gitdir="" dir_phys
+    local dir="${1:-}" common primary dir_abs toplevel gitdir dir_phys
     [ -n "$dir" ] || dir="$(_load_dotenv_root)"
     [ -f "$dir/.env" ] && { printf '%s' "$dir"; return 0; }
-    refs=$(git -C "$dir" rev-parse --git-common-dir --git-dir --show-toplevel 2>/dev/null) || refs=""
-    {
-        IFS= read -r common
-        IFS= read -r gitdir
-        IFS= read -r toplevel
-    } <<EOF
-$refs
-EOF
-    if [ -z "$toplevel" ] || [ "$gitdir" = "$common" ]; then printf '%s' "$dir"; return 0; fi
-    case "$common" in /*) primary="$common/.." ;; *) primary="$dir/$common/.." ;; esac
-    if [ -f "$primary/.env" ]; then
-        primary=$(cd "$primary" 2>/dev/null && pwd) || primary=""
-        dir_abs=$(cd "$dir" && pwd)
+    dir_abs=$(cd "$dir" 2>/dev/null && pwd) || { printf '%s' "$dir"; return 0; }
+    if common=$(cd "$dir" && git rev-parse --git-common-dir 2>/dev/null) && [ -n "$common" ]; then
+        primary=$(cd "$dir" && cd "$common/.." 2>/dev/null && pwd) || primary=""
         dir_phys=$(cd "$dir" && pwd -P)
-        toplevel=$(cd "$toplevel" && pwd -P)
-        if [ -n "$primary" ] && [ "$toplevel" = "$dir_phys" ] && [ "$primary" != "$dir_abs" ]; then
+        toplevel=$(cd "$dir" && git rev-parse --show-toplevel 2>/dev/null) || toplevel=""
+        [ -n "$toplevel" ] && toplevel=$(cd "$toplevel" 2>/dev/null && pwd -P)
+        gitdir=$(cd "$dir" && git rev-parse --git-dir 2>/dev/null) || gitdir=""
+        if [ -n "$primary" ] && [ -n "$toplevel" ] && [ "$toplevel" = "$dir_phys" ] \
+           && [ -n "$gitdir" ] && [ "$gitdir" != "$common" ] \
+           && [ "$primary" != "$dir_abs" ] && [ -f "$primary/.env" ]; then
             echo "load-dotenv: .env absent under worktree '$dir_abs' — reading the primary checkout's .env at '$primary'." >&2
             printf '%s' "$primary"
             return 0
@@ -69,7 +63,7 @@ load_dotenv() {
     fi
     [ "${1:-}" = "--root" ] && _ldp_first=3
     for _ldp_key in "${@:$_ldp_first}"; do
-        if _himmel_class "$_ldp_key"; [ "$_HIMMEL_CLASS" = policy ]; then
+        if [ "$(_himmel_key_class "$_ldp_key")" = policy ]; then
             _ldp_pol[${#_ldp_pol[@]}]="$_ldp_key"
         fi
     done
@@ -85,7 +79,7 @@ _load_dotenv_conf_only() {
     [ "$#" -gt 0 ] || return 0
     for _lc_key in "$@"; do
         unset "$_lc_key" 2>/dev/null || true
-        _himmel_class "$_lc_key"; [ "$_HIMMEL_CLASS" != policy ] || _lc_pol[${#_lc_pol[@]}]="$_lc_key"
+        [ "$(_himmel_key_class "$_lc_key")" != policy ] || _lc_pol[${#_lc_pol[@]}]="$_lc_key"
     done
     if ! _lc_found=$(_himmel_config_layers "$@"); then
         printf 'himmel: ~/.himmel/config.json is unreadable; its policy keys stay unset\n' >&2
@@ -147,7 +141,7 @@ EOF
         && { [ -n "${CREDENTIALS_DIRECTORY:-}" ] || command -v secret-tool >/dev/null 2>&1 \
             || { [ "$(uname -s)" = Darwin ] && command -v security >/dev/null 2>&1; }; }; then
         for _ld_key in "${_ld_pending[@]}"; do
-            _himmel_class "$_ld_key"; [ "$_HIMMEL_CLASS" = secret ] && _ld_secret[${#_ld_secret[@]}]="$_ld_key"
+            [ "$(_himmel_key_class "$_ld_key")" = secret ] && _ld_secret[${#_ld_secret[@]}]="$_ld_key"
         done
     fi
     if [ "${#_ld_secret[@]}" -gt 0 ]; then
@@ -183,7 +177,7 @@ EOF
         _ld_key="${_ld_line%%=*}"
         _ld_val=$(_load_dotenv_trim "${_ld_line#*=}")
         if declare -F _himmel_key_class >/dev/null 2>&1 \
-            && { _himmel_class "$_ld_key"; [ "$_HIMMEL_CLASS" = secret ] || _himmel_chat_key "$_ld_key"; }; then
+            && { [ "$(_himmel_key_class "$_ld_key")" = secret ] || _himmel_chat_key "$_ld_key"; }; then
             if [ -z "$_ld_tracked" ]; then
                 _ld_tracked=0
                 if _load_dotenv_tracked "$_ld_envfile"; then
@@ -269,13 +263,11 @@ _load_dotenv_extract() {
         ' "$@"
 }
 
-_himmel_key_class() { _himmel_class "$1"; printf '%s' "$_HIMMEL_CLASS"; }
-
-_himmel_class() {
+_himmel_key_class() {
     case "$1" in
         CR_REQUIRE_CROSS_MODEL|CR_FLOOR_FALLBACK|ARMAUTOMERGE|ENV_MIGRATION_CONSENT|\
         HIMMEL_FLEET_CAP|CR_IMPL_FAMILY_SINCE)
-            _HIMMEL_CLASS=policy ;;
+            printf 'policy' ;;
         HANDOVER_DIR|USER_SLUG|LUNA_VAULT_PATH|LUNA_VAULT_AUTOCOMMIT|HIMMEL_DOC_FRESHNESS|\
         HIMMEL_INITIATIVE|HIMMEL_INITIATIVE_AFK|HIMMEL_AFK|\
         HIMMEL_WHERE_ARE_WE|HIMMEL_WHERE_ARE_WE_STALE_HOURS|\
@@ -290,9 +282,9 @@ _himmel_class() {
         CLAUDE_END_SESSION_WIKI|SKILL_INDEX_DIR|\
         JIRA_BASE_URL|TELEGRAM_CHAT_ID|TELEGRAM_GROUP_CHAT_ID|TELEGRAM_ALERTS_CHAT_ID|\
         TELEGRAM_STATUS_CHAT_ID|FIRECRAWL_BASE_URL|WHISPER_MODEL)
-            _HIMMEL_CLASS=config ;;
+            printf 'config' ;;
         *)
-            _HIMMEL_CLASS=secret ;;
+            printf 'secret' ;;
     esac
 }
 
@@ -502,9 +494,9 @@ _himmel_policy_json() {
 _himmel_config_layers() {
     local _hc_dir _hc_key _hc_line _hc_val _hc_file _hc_shared _hc_found=" " _hc_nth=0
     local _hc_cfg=() _hc_pol=() _hc_proj=() _hc_own=() _hc_keys=()
+    _hc_dir=$(_himmel_config_dir)
     for _hc_key in "$@"; do
-        _himmel_class "$_hc_key"
-        case "$_HIMMEL_CLASS" in
+        case "$(_himmel_key_class "$_hc_key")" in
             config)
                 ! _himmel_env_only_key "$_hc_key" || continue
                 _hc_cfg[${#_hc_cfg[@]}]="$_hc_key"
@@ -518,7 +510,6 @@ _himmel_config_layers() {
         esac
     done
     if [ "${#_hc_cfg[@]}" -gt 0 ]; then
-        _hc_dir=$(_himmel_config_dir)
         _hc_shared=$(_himmel_project_conf)
         for _hc_file in "$([ "${#_hc_own[@]}" = 0 ] || _himmel_project_conf_own "$_hc_shared")" "$_hc_shared" "$_hc_dir/himmel.conf.local" "$(_himmel_profile_conf)" "$_hc_dir/himmel.conf"; do
             _hc_nth=$((_hc_nth + 1))
@@ -564,7 +555,7 @@ load_policy() {
     fi
 
     for _lp_key in "$@"; do
-        if _himmel_class "$_lp_key"; [ "$_HIMMEL_CLASS" != policy ]; then
+        if [ "$(_himmel_key_class "$_lp_key")" != policy ]; then
             printf 'load_policy: %s is not a policy key\n' "$_lp_key" >&2
             return 1
         fi

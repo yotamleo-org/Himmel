@@ -152,7 +152,7 @@ async function main() {
   });
   await test('metadata covers exactly reader keys and preserves existing secret-store compatibility', () => {
     const rows = require(path.join(root, 'scripts/himmelctl/lib/config-keys.json')).keys;
-    const source = read(path.join(root, 'scripts/lib/load-dotenv.sh')).split('_himmel_class() {')[1].split('\n}')[0];
+    const source = read(path.join(root, 'scripts/lib/load-dotenv.sh')).split('_himmel_key_class() {')[1].split('\n}')[0];
     const classified = [...source.matchAll(/\b[A-Z][A-Z0-9_]+\b/g)].map(m => m[0]);
     assert.deepEqual(rows.map(r => r.name).sort(), [...new Set(classified)].sort());
     const loader = path.join(root, 'scripts/lib/load-dotenv.sh');
