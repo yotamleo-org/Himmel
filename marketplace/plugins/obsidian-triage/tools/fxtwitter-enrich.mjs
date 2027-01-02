@@ -1767,6 +1767,7 @@ async function writeEnrichment({ clipPath, rel, text, baselineSha, fmRaw, body: 
       .filter((line) => !RESET_FM_KEYS.some((k) => new RegExp(`^${k}:`).test(line)))
       .join("\n");
   }
+  if (section || threadSection) fmForMarkers = fmForMarkers.replace(/^harvest_look:[ \t]*clean[ \t]*$/m, "harvest_look: not-looked-at");
   const newFm = upsertEnrichMarkers(fmForMarkers, markers);
   const newText = `---\n${newFm}\n---\n${newBody}`;
 

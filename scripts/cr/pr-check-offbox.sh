@@ -121,7 +121,7 @@ else
     [ "$mode" = judge ] || common=$(git rev-parse --path-format=absolute --git-common-dir) || exit 2
     tmp=$(umask 077 && mkdir -p "$home/.himmel/state" && TMPDIR="$home/.himmel/state" tmpdir) || die "no scratch directory"
 fi
-mkdir "$tmp/payload" && : >"$tmp/list" && : >"$tmp/verdicts" && : >"$tmp/stderr" || exit 2
+mkdir "$tmp/payload" && mkfifo "$tmp/tick" && : >"$tmp/list" && : >"$tmp/verdicts" && : >"$tmp/stderr" || exit 2
 mkdir "$out" || { rm -rf "$tmp"; die "--out must be a new directory"; }
 
 tree="" reason=interrupted refusal=75 pool_pid="" place="" machine="" address="" about="" last="" unsaved="" begun=""
@@ -664,6 +664,7 @@ write_payload() {
     mkdir "$out/sent" && cp "$tmp/payload/jobs" "$out/sent/jobs" || refuse "cannot write the result"
     sent="$out/sent"
 }
+rest() { read -r -t 1 <>"$tmp/tick" || :; }
 relay() {
     local part="" alive=1 line
     while [ "$alive" = 1 ]; do
@@ -672,7 +673,7 @@ relay() {
             line=$part$line part=""
             case "$line" in "google-pool: "* | "boat-pool: "*) printf '%s\n' "$(printf '%s' "$line" | plain 7<&-)" >&2 ;; esac
         done <&7
-        [ "$alive" = 0 ] || sleep 1 7<&-
+        [ "$alive" = 0 ] || rest
     done 7<"$tmp/stderr"
 }
 boat_open() {
