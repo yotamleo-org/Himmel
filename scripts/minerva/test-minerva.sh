@@ -105,13 +105,15 @@ eq "a large ticket of tests and docs only: goes on" 0 "$(minerva start "$(new 'M
 eq "a ticket that is not there: fails" 1 "$(minerva start LOCAL-99 "${small[@]}")"
 eq "and it is not taken for begun" 3 "$(rc_of ctl ticket status LOCAL-99 'In Progress')"
 
-mkdir -p .github/workflows scripts/ci
+mkdir -p .github/workflows scripts/ci scripts/release
 printf 'jobs:\n  x:\n    steps:\n      - with:\n          paths: |\n            src/**\n            !**/test-*\n' > .github/workflows/before-after.yml
 printf '# guards\n^src/door[.]js$\n' > scripts/ci/ci-trust-paths.txt
+echo '{"default":"internal","rows":[{"glob":"src/player.js","audience":"adopter"}]}' > scripts/release/audience.json
 g=$(new 'The door opens twice')
 eq "a small change that its upload will ask for more: goes on" 0 "$(minerva start "$g" "${small[@]}" src/door.js)"
 has "it says at the start that a before and after is needed" '- a before and after (src/player.js changes): record how it is now' "$(cat "$T/out")"
 has "and who has to read a guard file" '- a guard reader (src/door.js is a guard or trust file)' "$(cat "$T/out")"
+has "and that a release note is needed" '- a release note (it touches what a user can notice)' "$(cat "$T/out")"
 minerva start "$(new 'A test')" --lines 9 --two-writers no --undo yes --sure seen --new no "${said[@]}" src/test-door.js > /dev/null
 eq "a test alone is asked for nothing" 0 "$(grep -c 'Before the upload' "$T/out")"
 rm -r .github scripts
