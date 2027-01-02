@@ -156,8 +156,8 @@ Env overrides (tests):
   HIMMELCTL_CACHE_DIR  — default $HOME/.claude/himmel (the [8/8] target;
                          same var himmelctl itself honors)
   HIMMEL_OBSERVABILITY_CONFIG — default $HOME/.himmel/observability.json
-  HIMMEL_PROFILE_SETTINGS_DIR — default $HOME/.himmel/launch-profiles
                          (the [8/8] observability registry target)
+  HIMMEL_PROFILE_SETTINGS_DIR — default $HOME/.himmel/launch-profiles
   HIMMEL_UNINSTALL_REPO_ROOT — fixture repo for scripts (
                          default is this script's repo), and also for
                          HOOKS_REPO_ROOT below (the [5/8] git-hooks target)
