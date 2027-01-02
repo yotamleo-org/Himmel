@@ -32,6 +32,7 @@
     "unicorn/prefer-node-protocol": "warn"
   },
   "overrides": [
-    { "files": ["**/.claude/workflows/*.js"], "globals": { "agent": "readonly", "parallel": "readonly", "pipeline": "readonly", "phase": "readonly", "args": "readonly" } }
+    { "files": ["**/.claude/workflows/*.js"], "globals": { "agent": "readonly", "parallel": "readonly", "pipeline": "readonly", "phase": "readonly", "args": "readonly" } },
+    { "files": ["**/scripts/{lanes,jira/src,telegram,luna-vitals,himmel-run}/**", "**/scripts/{hooks,observability}/*.{js,mjs}"], "rules": { "accessor-pairs": "error", "array-callback-return": "error", "no-constructor-return": "error", "no-return-assign": "error", "no-throw-literal": "error", "no-unmodified-loop-condition": "error", "no-unreachable-loop": "error", "oxc/bad-bitwise-operator": "error", "unicorn/no-instanceof-builtins": "error", "unicorn/no-object-as-default-parameter": "error", "unicorn/prefer-node-protocol": "error" } }
   ]
 }
