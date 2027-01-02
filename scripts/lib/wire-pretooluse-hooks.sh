@@ -18,6 +18,10 @@ WIRE_HOOK_CMD_JQ='
     | "if [ -f \"" + $p + "\" ]; then bash \"" + $p
       + "\"; else echo \"himmel: hook script missing (" + $p
       + ") -- re-run the install (himmelctl install) or unwire it (himmelctl uninstall)\" >&2; exit 0; fi";
+  def usercmd($pfx; $node; $bash; $rel):
+    (shesc($pfx) + "/scripts/hooks/guardrail-skip-in-himmel.js") as $skip
+    | "if [ -x \"" + shesc($node) + "\" ] && [ -f \"" + $skip + "\" ]; then GUARDRAIL_BASH=\"" + shesc($bash) + "\" \""
+      + shesc($node) + "\" \"" + $skip + "\" \"" + shesc($pfx) + "/scripts/hooks/" + shesc($rel) + "\"; el" + hookcmd($pfx; $rel);
   def started($check):
     "$CLAUDE_PROJECT_DIR/scripts/hooks/lib/project-check.sh" as $starter
     | "if [ -f \"" + $starter + "\" ]; then bash \"" + $starter + "\" " + $check
@@ -268,6 +272,30 @@ wire_pretooluse_hooks() {
     "DRY: merge 3 PreToolUse hook stanzas into $settings (prefix: $prefix)"
 }
 
+wire_user_hooks() {
+  local settings="$1" clone="$2" dry_run="${3:-0}" node bashp specs
+  command -v jq >/dev/null 2>&1 || { echo "wire-pretooluse-hooks: jq required" >&2; return 1; }
+  node="$(command -v node || true)"; bashp="$(command -v bash || true)"
+  case "$node" in
+    ''|/usr/bin/node|/bin/node|/usr/local/bin/node|/opt/homebrew/bin/node) ;;
+    *) node="$("$node" -p 'process.execPath.split(path.sep).join("/")' 2>/dev/null || true)" ;;
+  esac
+  if [[ -z "$node" ]]; then
+    wire_pretooluse_hooks "$settings" "$clone" "$dry_run" || return 1
+    wire_sessionstart_hook "$settings" "$clone" inject-initiative.sh "$dry_run"
+    return
+  fi
+  # shellcheck disable=SC1003
+  local pfx="${clone//'\'//}"
+  # shellcheck disable=SC2016  # a jq program: $pfx/$node/$bash/$gate/$cmd are jq bindings
+  specs=$(wire_chain_specs "$clone" | jq -c --arg gate "$WIRE_MERGE_GATE_NAME" --arg pfx "$pfx" --arg node "$node" --arg bash "$bashp" \
+    "$WIRE_HOOK_CMD_JQ"'map(select(.name != $gate) | usercmd($pfx; $node; $bash; .name + ".sh") as $cmd
+      | .cmd = $cmd | .stanza.hooks[0].command = $cmd)') || return 1
+  _wire_pretooluse_specs "$settings" "$specs" "$dry_run" \
+    "DRY: merge 3 PreToolUse hook stanzas into $settings (prefix: $clone)" || return 1
+  wire_sessionstart_hook "$settings" "$clone" inject-initiative.sh "$dry_run" "$node" "$bashp"
+}
+
 wire_anchor_trio() {
   local settings="$1" anchor="$2" node="$3" bashp="$4" dry_run="${5:-0}" specs
   command -v jq >/dev/null 2>&1 || { echo "wire-pretooluse-hooks: jq required" >&2; return 1; }
@@ -359,7 +387,7 @@ _wire_pretooluse_specs() {
 }
 
 wire_sessionstart_hook() {
-  local settings="$1" prefix="$2" basename="$3" dry_run="${4:-0}"
+  local settings="$1" prefix="$2" basename="$3" dry_run="${4:-0}" node="${5:-}" bashp="${6:-}"
   command -v jq >/dev/null 2>&1 || { echo "wire-pretooluse-hooks: jq required" >&2; return 1; }
   # shellcheck disable=SC1003
   local pfx="${prefix//'\'//}"
@@ -377,9 +405,9 @@ wire_sessionstart_hook() {
   fi
   [ -z "$(printf '%s' "$base" | tr -d '[:space:]')" ] && base="{}"
   # shellcheck disable=SC2016  # a jq program: $pfx/$hook/$cmd are jq bindings
-  if printf '%s' "$base" | jq --arg pfx "$pfx" --arg hook "$basename" \
+  if printf '%s' "$base" | jq --arg pfx "$pfx" --arg hook "$basename" --arg node "$node" --arg bash "$bashp" \
     "$WIRE_HOOK_CMD_JQ"'
-    hookcmd($pfx; $hook) as $cmd
+    (if $node == "" then hookcmd($pfx; $hook) else usercmd($pfx; $node; $bash; $hook) end) as $cmd
     | ("scripts/hooks/" + shesc($hook)) as $needle
     | ("scripts/hooks/" + $hook) as $legacy
     | .hooks = (.hooks // {})
@@ -395,10 +423,10 @@ wire_sessionstart_hook() {
   ' | atomic_settings_write "$settings"; then
     local rows
     # shellcheck disable=SC2016  # a jq program: $pre/$pfx/$hook/$cmd/$old/$new are jq bindings
-    rows=$(jq -c --argjson pre "$base" --arg pfx "$pfx" --arg hook "$basename" \
+    rows=$(jq -c --argjson pre "$base" --arg pfx "$pfx" --arg hook "$basename" --arg node "$node" --arg bash "$bashp" \
       "$WIRE_HOOK_CMD_JQ"'
       def objs($doc): [($doc.hooks.SessionStart // [])[] | (.hooks // [])[]];
-      hookcmd($pfx; $hook) as $cmd
+      (if $node == "" then hookcmd($pfx; $hook) else usercmd($pfx; $node; $bash; $hook) end) as $cmd
       | ("scripts/hooks/" + shesc($hook)) as $needle
       | ("scripts/hooks/" + $hook) as $legacy
       | (objs($pre) | map(select((.command // "") | (contains($needle) or contains($legacy)))) | .[0]) as $old
@@ -495,6 +523,13 @@ if [ "${BASH_SOURCE[0]}" = "${0}" ]; then
       exit 2
     fi
     wire_sessionstart_hook "$1" "$2" "$3" "${4:-0}"
+  elif [ "${1:-}" = "--user" ]; then
+    shift
+    if [ "$#" -lt 2 ]; then
+      echo "usage: wire-pretooluse-hooks.sh --user <settings> <clone> [<dry_run>]" >&2
+      exit 2
+    fi
+    wire_user_hooks "$1" "$2" "${3:-0}"
   else
     if [ "$#" -lt 2 ]; then
       echo "usage: wire-pretooluse-hooks.sh <settings-json-path> <command-prefix> [<dry_run>]" >&2

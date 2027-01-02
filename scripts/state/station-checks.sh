@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# station-checks.sh — red main, stuck pull requests and forgotten machines, reported to the live chief; reads only, Linux only.
+# station-checks.sh — red main, stuck pull requests, forgotten machines and failed timer jobs, reported to the live chief; reads only, Linux only.
 # usage: station-checks.sh run [--repo DIR]
 # shellcheck disable=SC2016,SC2329
 set -uo pipefail
@@ -308,6 +308,25 @@ read_machines() {
     return 0
 }
 
+read_failed_jobs() {
+    local out="$STATE_DIR/jobs.read" run="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}" unit active id look row
+    [ -n "${STATION_CHECK_SYSTEMCTL:-}" ] || [ -S "$run/systemd/private" ] || return 0
+    XDG_RUNTIME_DIR="$run" timeout -k 5 "$(limit 20)" "${STATION_CHECK_SYSTEMCTL:-systemctl}" --user list-units --type=service --state=failed,activating --plain --no-legend --no-pager >"$out" </dev/null || return 1
+    whole "$out" || return 1
+    while read -r unit _ active _; do
+        case "$unit" in *.service) ;; *) continue ;; esac
+        id="$unit"; look="Read why with journalctl --user -u $unit -n 50."
+        safe "$unit" || { id="unusual-$(tag_of "$unit")"; unit="with an unusual name"; look="Look at it in systemctl --user --failed."; }
+        if [ "$active" = failed ]; then
+            finding "$id" failed 1 "Job $unit of this computer failed on its last run. $look"
+        else
+            row="$(awk -F'\t' -v id="$(key_part "$id")" '$1 == id' "$OLD")" || { BAD=1; continue; }
+            [ -z "$row" ] || printf '%s\n' "$row" >>"$NEW" || BAD=1
+        fi
+    done <"$out"
+    return 0
+}
+
 usage() { echo "Usage: station-checks.sh run [--repo DIR]" >&2; exit 1; }
 [ "${1:-}" = run ] || usage
 shift
@@ -334,6 +353,7 @@ run_check stalled-prs "stuck pull request check" read_stall
 run_check vbox "VirtualBox machine check" read_vbox
 run_check gcp "Google machine check" read_gcp
 run_check gcp-runners "Google CI runner check" read_gcp_runners
+run_check failed-jobs "timer job check" read_failed_jobs
 run_check red-why "red main postmortem" read_red_why
 
 owed="$(awk -F'\t' '$4 == 2 || (($4 == 0 || $4 == 3) && $3 >= $7) { n++ } END { print n + 0 }' "$STATE_DIR"/*.tsv)" || { owed=unknown; RC=1; }
