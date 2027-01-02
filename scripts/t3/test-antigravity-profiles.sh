@@ -1183,6 +1183,30 @@ miss=0
 while read -r d n; do [ -f "$d/$n/SKILL.md" ] || miss=$((miss+1)); done <<<"$out"
 expect_eq "RS2 every printed dir/name has a SKILL.md" "$miss" 0
 bash "$GEN" --resolve >/dev/null 2>&1; expect_eq "RS3 resolve without --profile exits 2" "$?" 2
+
+jq '.profiles.second = .profiles.design | .profiles.broken = (.profiles.design + {skillAllow: ["nowhere-skill"]})' "$T/registry.json" > "$T/reg-each.json"
+mkdir -p "$T/count-bin" "$T/each-resolve" "$T/each-check"
+cat > "$T/count-bin/jq" <<STUB
+#!/bin/sh
+printf '%s\n' "\$*" >> "$T/jq-calls"
+exec "$(command -v jq)" "\$@"
+STUB
+chmod +x "$T/count-bin/jq"
+each_env() { env T3_AP_REGISTRY="$T/reg-each.json" "$@"; }
+for mode in resolve check; do
+    : > "$T/jq-calls"
+    each_env PATH="$T/count-bin:$PATH" bash "$GEN" "--$mode" --each "$T/each-$mode" >/dev/null 2>&1; expect_eq "RS4 --$mode --each exits 0" "$?" 0
+    expect_eq "RS4 --$mode --each reads a plugin once for three profiles" "$(grep -cF "$T/plug/b/.claude-plugin/plugin.json" "$T/jq-calls")" 1
+    for p in design second broken; do
+        each_env bash "$GEN" "--$mode" --profile "$p" >"$T/single.out" 2>"$T/single.err"; rc=$?
+        expect_eq "RS4 --$mode --each gives $p the exit code of its own run" "$(cat "$T/each-$mode/$p.rc")" "$rc"
+        expect_ok "RS4 --$mode --each gives $p the answer of its own run" cmp "$T/single.out" "$T/each-$mode/$p.out"
+        expect_ok "RS4 --$mode --each gives $p the messages of its own run" cmp "$T/single.err" "$T/each-$mode/$p.err"
+    done
+done
+expect_eq "RS4 a broken profile keeps its own error" "$(cat "$T/each-resolve/broken.rc")" 2
+bash "$GEN" --apply --each "$T/each-check" >/dev/null 2>&1; expect_eq "RS4 --each with --apply exits 2" "$?" 2
+bash "$GEN" --check --each "$T/no-such-folder" >/dev/null 2>&1; expect_eq "RS4 --each without its folder exits 2" "$?" 2
 bash "$GEN" --resolve --profile design --profile design >/dev/null 2>&1; expect_eq "RS3 resolve with two profiles exits 2" "$?" 2
 bash "$GEN" --resolve --apply --profile design >/dev/null 2>&1; expect_eq "RS3 resolve with --apply exits 2" "$?" 2
 bash "$GEN" --resolve --profile nope >/dev/null 2>&1; expect_eq "RS3 resolve of an unknown profile exits 2" "$?" 2

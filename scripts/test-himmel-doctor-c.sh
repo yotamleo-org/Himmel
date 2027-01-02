@@ -2522,9 +2522,11 @@ printf '%s\n' "$*" >> "$C104_ARGV"
 case "$1" in
     --list) printf '%s\n' "${C104_LIST_OUT-design}"; exit "${C104_LIST_RC:-0}" ;;
     --check)
-        [ -z "${C104_CHECK_ERR:-}" ] || printf '%s\n' "$C104_CHECK_ERR" >&2
-        [ -z "${C104_CHECK_OUT:-}" ] || printf '%s\n' "$C104_CHECK_OUT"
-        exit "${C104_CHECK_RC:-0}" ;;
+        case "${C104_CHECK_RC:-0}" in
+            0|1) printf '%s\n' "${C104_CHECK_RC:-0}" > "$3/design.rc"; printf '%s\n' "${C104_CHECK_OUT:-}" > "$3/design.out"; : > "$3/design.err" ;;
+            *) printf '%s\n' "${C104_CHECK_ERR:-}" >&2; exit "$C104_CHECK_RC" ;;
+        esac
+        exit 0 ;;
 esac
 exit 9
 STUB
@@ -2537,7 +2539,7 @@ c104_run() {
 }
 c104_clean() {
     local g
-    grep -q -v -x -E -e '--list' -e '--check --profile [A-Za-z0-9._-]+' "$c104_t/argv"; g=$?
+    grep -q -v -x -E -e '--list' -e '--check --each [^ ]+' "$c104_t/argv"; g=$?
     if [ "$g" = 1 ] && [ "$(c104_hash)" = "$c104_before" ]; then
         pass "$1: only --list/--check, T3 home unchanged"
     else
@@ -2614,9 +2616,11 @@ printf '%s\n' "$*" >> "$C107_ARGV"
 case "$1" in
     --list) printf '%s\n' "${C107_LIST_OUT-design}"; exit "${C107_LIST_RC:-0}" ;;
     --check)
-        [ -z "${C107_CHECK_ERR:-}" ] || printf '%s\n' "$C107_CHECK_ERR" >&2
-        [ -z "${C107_CHECK_OUT:-}" ] || printf '%s\n' "$C107_CHECK_OUT"
-        exit "${C107_CHECK_RC:-0}" ;;
+        case "${C107_CHECK_RC:-0}" in
+            0|1) printf '%s\n' "${C107_CHECK_RC:-0}" > "$3/design.rc"; printf '%s\n' "${C107_CHECK_OUT:-}" > "$3/design.out"; : > "$3/design.err" ;;
+            *) printf '%s\n' "${C107_CHECK_ERR:-}" >&2; exit "$C107_CHECK_RC" ;;
+        esac
+        exit 0 ;;
 esac
 exit 9
 STUB
@@ -2650,7 +2654,7 @@ echo "== C107 E-OK: the shared skills exist, --check rc 0 -> OK =="
 mkdir -p "$c107_t/shared/skills/himmel-roles"
 out="$(C107_CHECK_RC=0 C107_CHECK_OUT='OK codex_design' c107_run)"
 if grepq "$out" -F 'OK   C107-codex-profiles: codex_design: shared role skills current' && ! grepq "$out" -F 'WARN C107'; then pass "E-OK -> OK row"; else fail "E-OK -> $(printf '%s' "$out" | grep -A1 C107)"; fi
-if ! grep -q -v -x -E -e '--list' -e '--check --profile [A-Za-z0-9._-]+' "$c107_t/argv"; then pass "E-OK only --list and --check ran"; else fail "E-OK argv=$(cat "$c107_t/argv")"; fi
+if ! grep -q -v -x -E -e '--list' -e '--check --each [^ ]+ --profile design' "$c107_t/argv"; then pass "E-OK only --list and --check ran"; else fail "E-OK argv=$(cat "$c107_t/argv")"; fi
 
 echo "== C107 E-STALE: --check rc 1 -> WARN with the --apply fix =="
 out="$(C107_CHECK_RC=1 C107_CHECK_OUT='NOT OK codex_design; skill a1 differs from what apply would write' c107_run)"

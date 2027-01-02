@@ -28,6 +28,7 @@ die() { echo "antigravity-profiles: $2" >&2; exit "$1"; }
 
 MODE=""
 SELECTED=""
+EACH=""
 while [ $# -gt 0 ]; do
     case "$1" in
         --dry-run|--apply|--check|--list|--purposes|--flag-on|--smoke|--resolve)
@@ -46,6 +47,7 @@ Usage: antigravity-profiles.sh [mode] [--profile <name>]...     (default: --dry-
   --smoke     one PASS or FAIL line per thing a thread needs: login, hooks, skills, MCP servers, instance
   --resolve   print <skill dir><TAB><name> per skill of exactly one --profile; it may add links in the skill
               cache; a pinned skill that is not fetched yet is printed too and named on stderr
+  --each <folder>  with --check or --resolve: every profile for itself, in one run; writes <profile>.rc, .out and .err there
   --list      print the profile names; exit 2 on a reserved name (relay, or ending in _relay)
   --purposes  print the profiles' purposes as JSON
   --flag-on   exit 0 when the agy_design_profile flag is on, 1 when it is off, 2 on a bad value
@@ -55,12 +57,14 @@ Exit codes: 0 ok, 1 --check or --smoke failed, or --flag-on is off, 2 usage, bad
 step, 3 a skill path the himmel fence refuses, 96 seam guard refusal.
 USAGE
             exit 0 ;;
+        --each) [ $# -ge 2 ] && [ -n "$2" ] || die 2 "--each needs a folder"; EACH="$2"; shift 2 ;;
         --profile) [ $# -ge 2 ] || die 2 "--profile needs a name"; SELECTED="$SELECTED $2"; shift 2 ;;
-        *) die 2 "usage: antigravity-profiles.sh [--dry-run | --apply | --check | --list | --purposes | --smoke | --resolve | --flag-on] [--profile <name>]... (got '$1')" ;;
+        *) die 2 "usage: antigravity-profiles.sh [--dry-run | --apply | --check | --list | --purposes | --smoke | --resolve | --flag-on] [--each <folder>] [--profile <name>]... (got '$1')" ;;
     esac
 done
 MODE="${MODE:-dry-run}"
-[ "$MODE" != resolve ] || [ "$(printf '%s' "$SELECTED" | wc -w | tr -d ' ')" -eq 1 ] || die 2 "--resolve needs exactly one --profile <name>"
+[ -z "$EACH" ] || [ "$MODE" = check ] || [ "$MODE" = resolve ] || die 2 "--each goes with --check or --resolve"
+[ "$MODE" != resolve ] || [ -n "$EACH" ] || [ "$(printf '%s' "$SELECTED" | wc -w | tr -d ' ')" -eq 1 ] || die 2 "--resolve needs exactly one --profile <name>"
 
 if [ "$MODE" = flag-on ]; then
     [ -z "$SELECTED" ] || die 2 "--flag-on takes no --profile"
@@ -138,14 +142,16 @@ trap 'rm -rf "$WORK"' EXIT
 
 canon() {
     local p="$1" rest=""
+    while [ "${p%/}" != "$p" ] && [ "$p" != / ]; do p="${p%/}"; done
     while [ ! -e "$p" ] && [ "$p" != "/" ] && [ "$p" != "." ]; do
-        rest="/$(basename "$p")$rest"
-        p="$(dirname "$p")"
+        rest="/${p##*/}$rest"
+        parent_of "$p"; p="$PARENT"
     done
     if [ -d "$p" ]; then
         p="$(cd -P "$p" && pwd -P)" || return 1
     else
-        p="$(cd -P "$(dirname "$p")" && pwd -P)/$(basename "$p")" || return 1
+        parent_of "$p"
+        p="$(cd -P "$PARENT" && pwd -P)/${p##*/}" || return 1
     fi
     printf '%s%s' "${p%/}" "$rest"
 }
@@ -448,110 +454,119 @@ smoke_cli() {
 }
 [ "$MODE" != smoke ] || run_smoke
 
-for p in $SELECTED; do
-    resolve_plugins "$p" "$WORK/$p.pairs"
-    fence_pairs "$WORK/$p.pairs"
-    : > "$WORK/$p.notes"
-    keep_listed_links "$WORK/$p.pairs" "$WORK/$p.pairs.links"
-    { [ "$MODE" != apply ] && [ "$MODE" != resolve ]; } || link_root_skills "$WORK/$p.pairs.links"
-    resolve_pins "$p" "$WORK/$p.pairs" "$WORK/$p.notes"
-    resolve_root_pins "$p" "$WORK/$p.pairs" "$WORK/$p.notes"
-    { [ "$MODE" != apply ] && [ "$MODE" != resolve ]; } || link_root_skills "$WORK/$p.pairs.links"
-    resolve_locals "$p" "$WORK/$p.pairs"
-    fence_pairs "$WORK/$p.pairs"
-    if [ "$MODE" = resolve ]; then
-        missing="$(jq -r --arg p "$p" '(.profiles[$p].skillAllow // [])[]' "$REGISTRY" | awk -F'\t' 'FILENAME == ARGV[1] { have[$2] = 1; next } !($0 in have)' "$WORK/$p.pairs" - | tr '\n' ' ')"
-        [ -z "$missing" ] || die 2 "profile '$p': skillAllow names with no skill on disk: $missing(install the plugin that carries each, or pin it in pinnedSkills or rootPinnedSkills)"
-        cat "$WORK/$p.notes" >&2
-        cat "$WORK/$p.pairs"
-        exit 0
-    fi
-    build_skills_json "$WORK/$p.pairs" > "$WORK/$p.skills.json" || die 2 "cannot build skills.json for '$p'"
-    build_mcp_json "$p" "$WORK/$p.mcp.json"
-    if { [ "$p" = worker ] || [ "$p" = chief ]; } && ! jq -e --arg p "$p" --slurpfile reg "$REGISTRY" --rawfile via "$WORK/$p.pairs.allowed" '
-        [.entries[].include_only[]] | sort as $actual
-        | ($reg[0].profiles[$p] | (.skillAllow + [.localSkills[]?.include[]]) | sort) as $wanted
-        | ([$via | split("\n")[] | split("\t")[1] // empty] - $wanted) as $along
-        | ($actual - $along) == $wanted and ($wanted | length > 0 and length <= 22) and ($actual | length == (unique | length))' "$WORK/$p.skills.json" >/dev/null; then
-        [ "$MODE" != apply ] || die 2 "worker operational skills are missing, duplicated or exceed the ceiling"
-        printf '%s\n' "worker operational skills are missing, duplicated or exceed the ceiling" > "$WORK/$p.incomplete"
-    fi
-done
+run_profiles() {
+    for p in $SELECTED; do
+        resolve_plugins "$p" "$WORK/$p.pairs"
+        fence_pairs "$WORK/$p.pairs"
+        : > "$WORK/$p.notes"
+        keep_listed_links "$WORK/$p.pairs" "$WORK/$p.pairs.links"
+        { [ "$MODE" != apply ] && [ "$MODE" != resolve ]; } || link_root_skills "$WORK/$p.pairs.links"
+        resolve_pins "$p" "$WORK/$p.pairs" "$WORK/$p.notes"
+        resolve_root_pins "$p" "$WORK/$p.pairs" "$WORK/$p.notes"
+        { [ "$MODE" != apply ] && [ "$MODE" != resolve ]; } || link_root_skills "$WORK/$p.pairs.links"
+        resolve_locals "$p" "$WORK/$p.pairs"
+        fence_pairs "$WORK/$p.pairs"
+        if [ "$MODE" = resolve ]; then
+            missing="$(jq -r --arg p "$p" '(.profiles[$p].skillAllow // [])[]' "$REGISTRY" | awk -F'\t' 'FILENAME == ARGV[1] { have[$2] = 1; next } !($0 in have)' "$WORK/$p.pairs" - | tr '\n' ' ')"
+            [ -z "$missing" ] || die 2 "profile '$p': skillAllow names with no skill on disk: $missing(install the plugin that carries each, or pin it in pinnedSkills or rootPinnedSkills)"
+            cat "$WORK/$p.notes" >&2
+            cat "$WORK/$p.pairs"
+            exit 0
+        fi
+        build_skills_json "$WORK/$p.pairs" > "$WORK/$p.skills.json" || die 2 "cannot build skills.json for '$p'"
+        build_mcp_json "$p" "$WORK/$p.mcp.json"
+        if { [ "$p" = worker ] || [ "$p" = chief ]; } && ! jq -e --arg p "$p" --slurpfile reg "$REGISTRY" --rawfile via "$WORK/$p.pairs.allowed" '
+            [.entries[].include_only[]] | sort as $actual
+            | ($reg[0].profiles[$p] | (.skillAllow + [.localSkills[]?.include[]]) | sort) as $wanted
+            | ([$via | split("\n")[] | split("\t")[1] // empty] - $wanted) as $along
+            | ($actual - $along) == $wanted and ($wanted | length > 0 and length <= 22) and ($actual | length == (unique | length))' "$WORK/$p.skills.json" >/dev/null; then
+            [ "$MODE" != apply ] || die 2 "worker operational skills are missing, duplicated or exceed the ceiling"
+            printf '%s\n' "worker operational skills are missing, duplicated or exceed the ceiling" > "$WORK/$p.incomplete"
+        fi
+    done
 
-RC=0
-for p in $SELECTED; do
-    id="antigravity_$p"
-    hex="$(printf '%s' "$id" | sha256_hex)" || die 2 "sha256 failed"
-    home="$AGY_RAW/$hex"
-    cur="$home/config/skills.json"
-    new="$WORK/$p.skills.json"
-    case "$MODE" in
-        dry-run)
-            hooks=absent; hooks_present "$home" && hooks=present
-            printf '== %s\nhome: %s\nhooks: backstop %s\n' "$id" "$home" "$hooks"
-            cat "$WORK/$p.notes"
-            plan_root_links "$WORK/$p.pairs.links"
-            login_plan "$home"
-            printf 'skills.json (%s):\n' "$cur"
-            cat "$new"
-            if [ -s "$WORK/$p.mcp.json" ]; then
-                printf 'mcp_config.json (%s):\n' "$home/config/mcp_config.json"
-                cat "$WORK/$p.mcp.json"
-            fi
-            ;;
-        check)
-            why=""
-            [ -d "$home" ] || why="$why; home missing"
-            if [ -L "$home" ] || [ -L "$home/config" ]; then why="$why; home or its config dir is a symlink"; fi
-            hooks_present "$home" || why="$why; hooks.json lacks $BACKSTOP_KEY"
-            [ -s "$WORK/$p.notes" ] && why="$why; pinned checkout not fetched"
-            [ -z "$(plan_root_links "$WORK/$p.pairs.links")" ] || why="$why; root skill link missing or stale (run --apply)"
-            if [ -s "$WORK/$p.incomplete" ]; then why="$why; $(cat "$WORK/$p.incomplete")"; fi
-            if bare_login_present && ! login_ok "$home"; then
-                why="$why; login not shared (run --apply to link the bare antigravity login)"
-            fi
-            if [ ! -f "$cur" ] || [ -L "$cur" ]; then
-                why="$why; skills.json is not a regular file"
-            elif ! cmp -s "$new" "$cur"; then
-                why="$why; skills.json differs from what apply would write"
-            elif [ "$(mode_of "$cur")" != 600 ]; then
-                why="$why; skills.json mode is not 600"
-            fi
-            if [ -s "$WORK/$p.mcp.json" ]; then
-                mcur="$home/config/mcp_config.json"
-                if [ ! -f "$mcur" ] || [ -L "$mcur" ]; then
-                    why="$why; mcp_config.json is not a regular file"
-                elif ! cmp -s "$WORK/$p.mcp.json" "$mcur"; then
-                    why="$why; mcp_config.json differs from what apply would write"
-                elif [ "$(mode_of "$mcur")" != 600 ]; then
-                    why="$why; mcp_config.json mode is not 600"
+    RC=0
+    for p in $SELECTED; do
+        id="antigravity_$p"
+        hex="$(printf '%s' "$id" | sha256_hex)" || die 2 "sha256 failed"
+        home="$AGY_RAW/$hex"
+        cur="$home/config/skills.json"
+        new="$WORK/$p.skills.json"
+        case "$MODE" in
+            dry-run)
+                hooks=absent; hooks_present "$home" && hooks=present
+                printf '== %s\nhome: %s\nhooks: backstop %s\n' "$id" "$home" "$hooks"
+                cat "$WORK/$p.notes"
+                plan_root_links "$WORK/$p.pairs.links"
+                login_plan "$home"
+                printf 'skills.json (%s):\n' "$cur"
+                cat "$new"
+                if [ -s "$WORK/$p.mcp.json" ]; then
+                    printf 'mcp_config.json (%s):\n' "$home/config/mcp_config.json"
+                    cat "$WORK/$p.mcp.json"
                 fi
-            fi
-            if [ -z "$why" ]; then echo "OK $id"; else echo "NOT OK $id${why}"; RC=1; fi
-            ;;
-        apply)
-            [ ! -L "$home" ] && [ ! -L "$home/config" ] || die 2 "$home or its config dir is a symlink; refusing"
-            if ! mkdir -p "$home" || ! chmod 700 "$home"; then die 2 "cannot create $home"; fi
-            "$BACKSTOP" --home "$home" > "$WORK/backstop.out" 2>&1 || { cat "$WORK/backstop.out" >&2; die 2 "backstop installer failed; skills.json not written for $id"; }
-            hooks_present "$home" || die 2 "$home/config/hooks.json has no $BACKSTOP_KEY after the backstop ran; skills.json not written for $id"
-            share_login "$id" "$home"
-            if [ -s "$WORK/$p.mcp.json" ]; then
-                mcur="$home/config/mcp_config.json"
-                if [ -f "$mcur" ] && [ ! -L "$mcur" ] && cmp -s "$WORK/$p.mcp.json" "$mcur" && [ "$(mode_of "$mcur")" = 600 ]; then
-                    echo "UNCHANGED $mcur"
+                ;;
+            check)
+                why=""
+                [ -d "$home" ] || why="$why; home missing"
+                if [ -L "$home" ] || [ -L "$home/config" ]; then why="$why; home or its config dir is a symlink"; fi
+                hooks_present "$home" || why="$why; hooks.json lacks $BACKSTOP_KEY"
+                [ -s "$WORK/$p.notes" ] && why="$why; pinned checkout not fetched"
+                [ -z "$(plan_root_links "$WORK/$p.pairs.links")" ] || why="$why; root skill link missing or stale (run --apply)"
+                if [ -s "$WORK/$p.incomplete" ]; then why="$why; $(cat "$WORK/$p.incomplete")"; fi
+                if bare_login_present && ! login_ok "$home"; then
+                    why="$why; login not shared (run --apply to link the bare antigravity login)"
+                fi
+                if [ ! -f "$cur" ] || [ -L "$cur" ]; then
+                    why="$why; skills.json is not a regular file"
+                elif ! cmp -s "$new" "$cur"; then
+                    why="$why; skills.json differs from what apply would write"
+                elif [ "$(mode_of "$cur")" != 600 ]; then
+                    why="$why; skills.json mode is not 600"
+                fi
+                if [ -s "$WORK/$p.mcp.json" ]; then
+                    mcur="$home/config/mcp_config.json"
+                    if [ ! -f "$mcur" ] || [ -L "$mcur" ]; then
+                        why="$why; mcp_config.json is not a regular file"
+                    elif ! cmp -s "$WORK/$p.mcp.json" "$mcur"; then
+                        why="$why; mcp_config.json differs from what apply would write"
+                    elif [ "$(mode_of "$mcur")" != 600 ]; then
+                        why="$why; mcp_config.json mode is not 600"
+                    fi
+                fi
+                if [ -z "$why" ]; then echo "OK $id"; else echo "NOT OK $id${why}"; RC=1; fi
+                ;;
+            apply)
+                [ ! -L "$home" ] && [ ! -L "$home/config" ] || die 2 "$home or its config dir is a symlink; refusing"
+                if ! mkdir -p "$home" || ! chmod 700 "$home"; then die 2 "cannot create $home"; fi
+                "$BACKSTOP" --home "$home" > "$WORK/backstop.out" 2>&1 || { cat "$WORK/backstop.out" >&2; die 2 "backstop installer failed; skills.json not written for $id"; }
+                hooks_present "$home" || die 2 "$home/config/hooks.json has no $BACKSTOP_KEY after the backstop ran; skills.json not written for $id"
+                share_login "$id" "$home"
+                if [ -s "$WORK/$p.mcp.json" ]; then
+                    mcur="$home/config/mcp_config.json"
+                    if [ -f "$mcur" ] && [ ! -L "$mcur" ] && cmp -s "$WORK/$p.mcp.json" "$mcur" && [ "$(mode_of "$mcur")" = 600 ]; then
+                        echo "UNCHANGED $mcur"
+                    else
+                        atomic_write "$mcur" < "$WORK/$p.mcp.json" || die 2 "cannot write $mcur"
+                        echo "WROTE $mcur"
+                    fi
+                fi
+                if [ -f "$cur" ] && [ ! -L "$cur" ] && cmp -s "$new" "$cur" && [ "$(mode_of "$cur")" = 600 ]; then
+                    echo "UNCHANGED $cur"
                 else
-                    atomic_write "$mcur" < "$WORK/$p.mcp.json" || die 2 "cannot write $mcur"
-                    echo "WROTE $mcur"
+                    atomic_write "$cur" < "$new" || die 2 "cannot write $cur"
+                    echo "WROTE $cur"
                 fi
-            fi
-            if [ -f "$cur" ] && [ ! -L "$cur" ] && cmp -s "$new" "$cur" && [ "$(mode_of "$cur")" = 600 ]; then
-                echo "UNCHANGED $cur"
-            else
-                atomic_write "$cur" < "$new" || die 2 "cannot write $cur"
-                echo "WROTE $cur"
-            fi
-            ;;
-    esac
-done
-[ "$MODE" != apply ] || share_cli_login
-exit "$RC"
+                ;;
+        esac
+    done
+    [ "$MODE" != apply ] || share_cli_login
+    exit "$RC"
+}
+
+run_one() { SELECTED="$1"; run_profiles; }
+if [ -n "$EACH" ]; then
+    ps_each "$EACH" run_one "$SELECTED"
+    exit 0
+fi
+run_profiles
