@@ -127,7 +127,7 @@ fi
 
 # shellcheck disable=SC2016
 FIELDS="$(printf '%s' "$INPUT" | jq -r '
-    def str: if type == "string" then sub("\\n+\\z"; "") else "" end;
+    def str: if type == "string" then (explode | map(select(. != 0)) | implode | sub("\\n+\\z"; "")) else "" end;
     def any: if . == null or . == false then "" elif type == "string" then str else tojson end;
     if type != "object" then error("shape") else . end
     | (.toolCall | if type == "object" then . else {} end) as $tc
@@ -918,6 +918,7 @@ for path in sys.argv[1:]:
 '
 canon_part() {
     if gnu_canon -z -- "$@"; then printf 'whole\0'; return 0; fi
+    if gnu_canon -z -- / >/dev/null; then return 1; fi
     printf 'again\0'
     python3 -I -c "$CANON_MANY_PY" "$@" 2>/dev/null && printf 'whole\0'
 }
