@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# evidence: a project still set to Bitbucket gets one plain sentence and is then found as if nothing were set, in the shell program and the JavaScript one, and the handover merge says it once; Himmel's GitHub plugin asks gh alone, also in a project whose address is on bitbucket.org, and names no Bitbucket key; Luna keeps a bitbucket.org link as an ordinary page, calls that source GitHub, still refuses a GitHub link when it is switched off, no text or program of the two plugins names Bitbucket; the installer and the settings offer no Bitbucket tool or key, and the set-up removes the build the old tool left behind
+# evidence: a project still set to Bitbucket gets one plain sentence and is then found as if nothing were set, in the shell program and the JavaScript one, and the handover merge says it once; Himmel's GitHub plugin asks gh alone, also in a project whose address is on bitbucket.org, and names no Bitbucket key; Luna keeps a bitbucket.org link as an ordinary page, calls that source GitHub, still refuses a GitHub link when it is switched off, no text or program of the two plugins names Bitbucket; the installer and the settings offer no Bitbucket tool or key, and the set-up removes the build the old tool left behind; no guard knows the Bitbucket tool any more, and a direct merge through the host layer is refused as before
 # verify: fix
-# mutate: scripts/setup.sh::rm -rf "$tool/dist" "$tool/node_modules" "$tool/bun.lock"
-# mutate-with: rm -rf "$tool/dist" "$tool/bun.lock"
+# mutate: scripts/hooks/block-unresolved-cr-merge.sh::forge_merge_hit=$(_norm "$cmd" ';'
+# mutate-with: forge_merge_hit=""
 # not-shown: a real sign-in with gh, a reply or resolve on a real pull request, and a whole nightly run over saved links
 set -u
 
@@ -84,4 +84,17 @@ sed -n '/^remove_old_bitbucket_build() {/,/^remove_old_bitbucket_build$/p' scrip
 REPO_ROOT="$box/checkout" bash "$box/clean-up.sh" || fail "the clean-up fails"
 [ ! -e "$box/checkout/scripts/bitbucket" ] && [ -d "$box/checkout/scripts" ] || fail "the clean-up leaves the old build"
 echo "the old build: removed"
+merge_guard() { jq -cn --arg c "$1" '{tool_name: "Bash", tool_input: {command: $c}}' | (cd "$box/project" && HOME="$box" bash "$himmel/scripts/hooks/block-unresolved-cr-merge.sh" 2>&1); }
+out="$(merge_guard "bitbucket pr merge 7")"; rc=$?
+echo "the merge guard, asked about the old tool (rc=$rc): $out"
+[ "$rc" = 0 ] || fail "the merge guard still has a rule for the Bitbucket tool"
+out="$(merge_guard "forge_pr_merge 7")"; rc=$?
+echo "the merge guard, asked about a direct merge through the host layer (rc=$rc): $out"
+case "$rc $out" in "2 "*scripts/handover/pr-merge.sh*) ;; *) fail "the merge guard no longer refuses a direct merge through the host layer" ;; esac
+hits="$(grep -rli bitbucket scripts/hooks scripts/backends.json scripts/guardrails/guards.json scripts/himmelctl/lib/bypass-flags.json scripts/lib/override-env.sh --exclude-dir=node_modules)"
+case $? in
+    1) echo "the guards and their lists: none names Bitbucket" ;;
+    0) fail "a guard or its list still names Bitbucket: $(printf '%s\n' "$hits" | sed 's#.*/##' | sort | paste -sd' ' -)" ;;
+    *) fail "the guards cannot be read" ;;
+esac
 echo "EVIDENCE-CLAIM holds"
