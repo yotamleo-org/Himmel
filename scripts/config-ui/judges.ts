@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { stat } from "node:fs/promises";
+import { Worker, isMainThread, parentPort, workerData } from "node:worker_threads";
 import { Database } from "bun:sqlite";
 import { mayExist, openReadOnly } from "../state/open-readonly.mjs";
 
@@ -91,16 +92,16 @@ function readT3JudgesWatermark(file: string): string | null {
     }
     if (threads.length > 0) {
       const items = db.query(`SELECT thread_id, count(*) AS n, coalesce(max(ordinal), -1) AS ord,
-          coalesce(max(updated_at), '') AS at, coalesce(sum(length(payload_json)), 0) AS bytes
+          coalesce(max(updated_at), '') AS at
         FROM orchestration_v2_projection_turn_items
         WHERE thread_id IN (SELECT value FROM json_each(?))
           AND type IN ('user_message', 'assistant_message')
         GROUP BY thread_id
         ORDER BY thread_id`).all(JSON.stringify(threads.map((t) => t.thread_id))) as {
-          thread_id: string; n: number; ord: number; at: string; bytes: number;
+          thread_id: string; n: number; ord: number; at: string;
         }[];
       for (const it of items) {
-        h.update(`i:${it.thread_id}\0${it.n}\0${it.ord}\0${it.at}\0${it.bytes}\n`);
+        h.update(`i:${it.thread_id}\0${it.n}\0${it.ord}\0${it.at}\n`);
       }
     }
     return `t3:sql:${threads.length}:${h.digest("hex")}`;
@@ -111,7 +112,16 @@ function readT3JudgesWatermark(file: string): string | null {
   }
 }
 
+/** In a thread of its own: the judges' messages can lie cold on the disk, and the page's own thread would answer nobody while it waits for them. */
+const watermarkApart = (file: string) => new Promise<string | null>((done) => {
+  const w = new Worker(new URL(import.meta.url), { workerData: { judgesT3: file } });
+  w.once("message", done);
+  w.once("error", () => done(null));
+  w.once("exit", () => done(null));
+});
 export async function judgesT3Stamp(file: string): Promise<string> {
-  const sql = readT3JudgesWatermark(file);
+  const sql = await watermarkApart(file);
   return sql ?? `t3:raw:${await judgesFilesStamp([file, `${file}-wal`])}`;
 }
+
+if (!isMainThread && workerData?.judgesT3 !== undefined) parentPort!.postMessage(readT3JudgesWatermark(workerData.judgesT3));
