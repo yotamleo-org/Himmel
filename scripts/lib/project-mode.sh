@@ -146,7 +146,8 @@ project_mode_id_pattern() {
 
 project_mode_commit_rule() {
     local top f
-    top=$(git rev-parse --show-toplevel 2>/dev/null) || return 0
+    git rev-parse --git-dir >/dev/null 2>&1 || return 0
+    top=$(git rev-parse --show-toplevel) || return 1
     for f in "$top"/commitlint.config.* "$top"/.commitlintrc* "$top"/.gitlint "$top"/.czrc "$top"/.cz.* "$top"/cz.*; do
         [ ! -f "$f" ] || { printf '%s\n' "${f##*/}"; return 0; }
     done

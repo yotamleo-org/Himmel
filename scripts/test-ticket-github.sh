@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The tickets of a project are its GitHub issues: the ticket command, the commit check, and a second project beside it.
+# Promise: a project can use its GitHub issues as tickets, its commits must name one, and the project beside it keeps its own ticket system.
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

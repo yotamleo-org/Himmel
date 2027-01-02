@@ -20,7 +20,7 @@ _tracker_github_run() {
     }
     repo=$(_cmg_local_nwo) || { echo "This project has no address on GitHub, so it has no GitHub issues." >&2; return 1; }
     [ -z "$_TIMEOUT_BIN" ] || bound=("$_TIMEOUT_BIN" -k 2 "${TRACKER_GITHUB_TIMEOUT_SECS:-30}")
-    err=$(mktemp "${TMPDIR:-/tmp}/tracker-github-err.XXXXXX") || return 1
+    err=$(mktemp) || return 1
     GH_PROMPT_DISABLED=1 ${bound[@]+"${bound[@]}"} "$cmd" "$@" --repo "$repo" </dev/null 2>"$err"
     rc=$?
     said=$(cat "$err"); rm -f "$err"
@@ -110,7 +110,7 @@ _tracker_github_comment() {
 
 _tracker_github_link() {
     local f rc
-    f=$(mktemp "${TMPDIR:-/tmp}/tracker-link.XXXXXX") || return 1
+    f=$(mktemp) || return 1
     printf 'Link: %s\n' "$2" > "$f"
     _tracker_github_comment "$1" "$f"; rc=$?
     rm -f "$f"

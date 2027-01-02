@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # Validates commit message format.
-# Required: conventional commit  type[(scope)]: message, unless CONVENTIONAL_COMMITS=0
-# or the project has its own commit rule (project_mode_commit_rule)
+# Required: conventional commit  type[(scope)]: message, when project_mode_conventional says so
 # A ticket reference is required by DEFAULT; TICKET_ID_REQUIRED=0
 # opts out. The pattern comes from TICKET_ID_PATTERN, else JIRA_PROJECT_KEY
 # (PROJECT-N), else himmel's own `#N` enumeration — the no-Jira ticket system
