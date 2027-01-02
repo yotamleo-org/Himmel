@@ -1559,7 +1559,6 @@ scripts/docs/test-vendored-skill-links.sh	0
 scripts/eval/lane-quality/test-stage-verdict.sh	2
 scripts/eval/prose-ablation/test-measure.sh	3
 scripts/eval/prose-ablation/test-prose-ablation.sh	5
-scripts/eval/relay-cost/test-real-bus-delivery.sh	8
 scripts/eval/retrieval-eval/pilot/test-contentless-compat.sh	2
 scripts/eval/test-cache-probe-summary.sh	1
 scripts/eval/test-guard-fp-eval.sh	4
