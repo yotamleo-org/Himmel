@@ -43,8 +43,6 @@ plugins/himmel-gh/package-lock.json
 plugins/himmel-gh/package.json
 plugins/himmel-jira/package-lock.json
 plugins/himmel-jira/package.json
-scripts/bitbucket/package-lock.json
-scripts/bitbucket/package.json
 scripts/config-ui/agui-web/bun.lock
 scripts/config-ui/agui-web/package.json
 scripts/config-ui/tests/e2e/bun.lock

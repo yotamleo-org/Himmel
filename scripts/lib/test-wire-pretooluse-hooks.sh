@@ -162,6 +162,33 @@ check "project scope: SessionStart keeps the literal too" \
   "$(jq -r '.hooks.SessionStart[0].hooks[0].command' "$s8g2")" \
   "$(hookcmd_expect '$CLAUDE_PROJECT_DIR/scripts/hooks/inject-initiative.sh')"
 
+u="$td/user.json"; clone="$(cd "$here/../.." && pwd)"
+printf '%s' '{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"bash \"/old/scripts/hooks/auto-approve-safe-bash.sh\""}]}],"SessionStart":[{"hooks":[{"type":"command","command":"bash \"/old/scripts/hooks/inject-initiative.sh\""}]}]}}' > "$u"
+bash "$wire" --user "$u" "$clone" >/dev/null; first="$(cat "$u")"; bash "$wire" --user "$u" "$clone" >/dev/null
+check "user: each hook once, all through the wrapper" \
+  "$(jq -r '[.hooks[][].hooks[].command] | "\(length) \(map(select(contains("guardrail-skip-in-himmel.js"))) | length) \(map(select(contains("/old/"))) | length)"' "$u")" "4 4 0"
+check "user: a second run changes nothing" "$(cat "$u")" "$first"
+mkdir -p "$td/links"; real="$(node -p 'process.execPath.split(path.sep).join("/")')"; ln -s "$real" "$td/links/node"
+PATH="$td/links:$PATH" bash "$wire" --user "$td/links.json" "$clone" >/dev/null
+check "user: a link to node is written as the program behind it" \
+  "$(jq -r '[.hooks[][].hooks[].command | capture("^if \\[ -x \"(?<n>[^\"]+)\"").n] | unique | join(",")' "$td/links.json")" "$real"
+mkdir -p "$td/names/.claude" "$td/silent/.claude" "$td/fake/scripts/hooks/lib"
+echo '{"hooks":"inject-initiative.sh block-edit-on-main.sh"}' > "$td/names/.claude/settings.json"; echo '{}' > "$td/silent/.claude/settings.json"
+cp "$clone/scripts/hooks/guardrail-skip-in-himmel.js" "$td/fake/scripts/hooks/"; cp -R "$clone/scripts/hooks/lib/." "$td/fake/scripts/hooks/lib/"
+for h in inject-initiative block-edit-on-main; do printf 'cat >/dev/null; echo ran; exit 2\n' > "$td/fake/scripts/hooks/$h.sh"; done
+f="$td/fake.json"; bash "$wire" --user "$f" "$td/fake" >/dev/null
+for h in inject-initiative block-edit-on-main; do
+  c="$(jq -r --arg h "$h" '.hooks[][].hooks[].command | select(contains($h))' "$f")"
+  for p in names silent; do
+    out="$(echo '{"tool_name":"Edit","tool_input":{}}' | CLAUDE_PROJECT_DIR="$td/$p" bash -c "$c" 2>/dev/null)"; rc=$?
+    want="ran 2"; [ "$p" = silent ] || want=" 0"
+    check "user: $h in a project that is $p" "$out $rc" "$want"
+  done
+  gone="$(printf '%s' "$c" | sed "s#\"[^\"]*/node\"#\"$td/no/node\"#g")"
+  out="$(echo '{"tool_name":"Edit","tool_input":{}}' | CLAUDE_PROJECT_DIR="$td/silent" bash -c "$gone" 2>/dev/null)"; rc=$?
+  check "user: $h still runs when that node is gone" "$out $rc" "ran 2"
+done
+
 s9="$td/s9.json"
 printf '%s' 'nope {' > "$s9"
 if bash "$wire" "$s9" "/srv/himmel" >/dev/null 2>&1; then

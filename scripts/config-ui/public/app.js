@@ -263,12 +263,12 @@ async function loadOther() {
   } catch (_) { if (g === otherGen) { otherFeed = "none"; if (currentPage.id === "health") paint(); } }
 }
 
-/** The first read after a start of the server goes through every agent's log, so the Status page shows its content first. */
+/** The read starts a program, so the Status page shows its content first. */
 function fleetFor(id) { if (id !== "status") loadFleet(); }
 async function loadFleet() {
   fleetAsked = true;
   try {
-    const r = await fetch("/api/agui/fleet", { headers: { "X-Himmel-Token": token }, cache: "no-store" });
+    const r = await fetch("/api/agui/fleet?part=chiefs", { headers: { "X-Himmel-Token": token }, cache: "no-store" });
     fleet = r.ok ? { data: await r.json(), error: null } : { data: null, error: r.status === 401 ? (token ? STALE_LINK : "the token was refused") : `the server answered ${r.status}` };
   } catch (_) { fleet = { data: null, error: "server unreachable" }; }
   renderPages();
