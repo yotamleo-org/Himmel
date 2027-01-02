@@ -83,7 +83,7 @@ def shown(repo, head, items):
     return code
 
 
-def ask(repo, head, items, work, ticket):
+def ask(repo, head, items, work):
     """The model's verdict and reason, or None when it gave no usable answer. An @ goes over escaped: claude opens the file that a plain one names."""
     first = items[0]['locations'][0]['physicalLocation']
     try:
@@ -93,20 +93,22 @@ def ask(repo, head, items, work, ticket):
         return None
     (work / 'prompt').write_text(json.dumps({'rule': items[0]['ruleId'], 'scanner says': items[0]['message']['text'], 'flagged file': first['artifactLocation']['uri'],
                                              'flagged lines': [item['locations'][0]['physicalLocation']['region']['startLine'] for item in items], 'files': code}, indent=1).replace('@', '\\u0040'), encoding='utf-8')
-    (work / 'order').write_text(ORDER, encoding='utf-8')
-    (work / 'schema').write_text(json.dumps(SCHEMA), encoding='utf-8')
-    answer = work / 'answer.json'
-    answer.unlink(missing_ok=True)
-    done = subprocess.run(['bash', str(HERE.parent / 'lib/claude-headless.sh'), '--role', 'snyk-medium', '--ticket', ticket, '--worktree', str(work), '--artifact', str(answer),
-                           '--permission-mode', 'dontAsk', '--prompt-file', str(work / 'prompt'), '--system-prompt-file', str(work / 'order'), '--json-schema-file', str(work / 'schema'),
-                           '--no-tools', '--isolated', '--max-turns', '4', '--model', MODEL], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors='replace', check=False)
     try:
-        said = json.loads(answer.read_text(encoding='utf-8')) if done.returncode == 0 else {}
-    except (OSError, ValueError):
+        with open(work / 'prompt', encoding='utf-8') as prompt:
+            done = subprocess.run(['bash', str(HERE.parent / 'lib/plan-claude.sh'), '--model', MODEL, '--system-prompt', ORDER, '--json-schema', json.dumps(SCHEMA), '--output-format', 'json',
+                                   '--tools', '', '--strict-mcp-config', '--safe-mode', '--no-session-persistence', '--permission-mode', 'dontAsk', '--max-turns', '4'],
+                                  cwd=work, stdin=prompt, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, errors='replace', timeout=600, check=False)
+    except subprocess.TimeoutExpired:
+        print('no answer: the model did not answer within ten minutes')
+        return None
+    try:
+        answer = json.loads(done.stdout)
+        said = dict(answer['structured_output']) if done.returncode == 0 and answer['is_error'] is False else {}
+    except (KeyError, TypeError, ValueError):
         said = {}
     reason = ' '.join(''.join(c if c.isprintable() else ' ' for c in str(said.get('reason', ''))).split())
     if said.get('verdict') not in ('harmless', 'danger') or not 10 <= len(reason) <= 600:
-        print(f"no answer: {said or done.stdout.strip()[-300:]}")
+        print(f"no answer: {said or (done.stderr or done.stdout).strip()[-300:]}")
         return None
     return said['verdict'], reason
 
@@ -217,7 +219,7 @@ def night(repo, report_file, state_dir, ticket, hand_on=None):
                 continue
             was = known['seen'].get(f'{name} {mark}', {'nights': 0})
             if 'verdict' not in was:
-                answer = ask(report['repo'], report['head'], found[name], Path(place), ticket) if mark else None
+                answer = ask(report['repo'], report['head'], found[name], Path(place)) if mark else None
                 was = {'verdict': answer[0], 'reason': answer[1], 'date': today} if answer else {'nights': was['nights'] + 1}
             seen[f'{name} {mark}'] = was
             line = found[name][0]['locations'][0]['physicalLocation']['region']['startLine']

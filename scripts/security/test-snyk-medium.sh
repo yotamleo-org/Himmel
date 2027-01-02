@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # test-snyk-medium.sh: the real program on a small repository with its own origin; the model, gh, the upload check and the alert are stubs.
 # Promise: only a medium finding that the model calls harmless reaches the list, as one proven pull request; a danger, a high one or any other change never does, and a finding or a night without an answer is told.
-# selector: names snyk-medium.py snyk-triage.py claude-headless.sh
+# selector: names snyk-medium.py snyk-triage.py plan-claude.sh
 set -uo pipefail
 DIR="$(cd "$(dirname "$0")" && pwd)"
 W="$(mktemp -d "${TMPDIR:?}/snyk-medium-test.XXXXXX")" || exit 1
@@ -9,19 +9,14 @@ trap 'rm -rf "$W"' EXIT
 passed=0 failed=0
 check() { if [ "$2" = "$3" ]; then echo "PASS $1"; passed=$((passed + 1)); else echo "FAIL $1 (want '$2', got '$3')"; failed=$((failed + 1)); fi; }
 
-export HOME="$W/home" HIMMEL_REGISTRY_DIR="$W/registry" GIT_CONFIG_GLOBAL="$W/gitconfig" GIT_CONFIG_NOSYSTEM=1
+export HOME="$W/home" GIT_CONFIG_GLOBAL="$W/gitconfig" GIT_CONFIG_NOSYSTEM=1
 mkdir -p "$HOME" "$W/bin" "$W/state" "$W/repo/scripts/security" "$W/repo/scripts/cr" "$W/repo/src"
 git config --file "$GIT_CONFIG_GLOBAL" user.name t
 git config --file "$GIT_CONFIG_GLOBAL" user.email t@example.com
 export CADENCE_ALERT_FILE="$W/alerts" CADENCE_ALERT_DEDUPE_DIR="$W/sent" CADENCE_ALERT_SEND_FAILED_MARK="$W/send-failed" CADENCE_ALERT_SEND_CMD=true
-export CADENCE_USAGE_SKIP_REFRESH=1 CADENCE_USAGE_LEDGER="$W/bank.jsonl" CADENCE_USAGE_LANE=native CADENCE_USAGE_CACHE="$W/bank.json" FLEET_PS_CMD=true HIMMEL_FLEET_SLOTS="$W/slots" HIMMEL_FLEET_CAP=4
-printf '%s' '{"oauthAccount":{"accountUuid":"uuid-snyk-medium-test"}}' > "$HOME/.claude.json"
-# shellcheck source=../lib/usage-cache-identity.sh
-. "$DIR/../lib/usage-cache-identity.sh"
-printf '{"account":"%s","five_hour":{"utilization":10},"seven_day":{"utilization":20},"primaries_refreshed_at":%s}\n' "$(current_account_hash)" "$(date +%s)" > "$CADENCE_USAGE_CACHE"
 
-export HIMMEL_CLAUDE_BIN="$W/bin/claude" STUB="$W"
-cat > "$HIMMEL_CLAUDE_BIN" <<'SH'
+export STUB="$W"
+cat > "$W/bin/claude" <<'SH'
 #!/usr/bin/env bash
 printf '<%s>\n' "$@" > "$STUB/argv"
 cat > "$STUB/prompt"

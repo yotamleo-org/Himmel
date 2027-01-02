@@ -40,7 +40,6 @@ usage: claude-headless.sh [options] < prompt-on-stdin, or --prompt-file <path>
   --json-schema-file <path>  optional --json-schema payload (file contents passed inline)
   --system-prompt-file <path> optional --system-prompt-file (REPLACES the default system prompt)
   --tools <list>             optional --tools value (the ONLY built-in tools the session gets)
-  --no-tools                 no tool at all; the answer that fits --json-schema-file is written to --artifact
   --isolated                 add --safe-mode --strict-mcp-config --no-session-persistence:
                              no CLAUDE.md, memory, skills, plugins, hooks or MCP reach the
                              session, and it is never saved (context-free floor)
@@ -59,7 +58,7 @@ need_arg() { if [ $# -lt 2 ] || [ -z "$2" ]; then die "$1 requires a value"; fi;
 
 ROLE=""; TICKET=""; WORKTREE=""; ARTIFACT=""; PERMISSION_MODE=""
 PROMPT_FILE=""; CWD=""; MAX_TURNS="2"; MODEL=""; ALLOWED_TOOLS=""; SETTINGS=""
-JSON_SCHEMA_FILE=""; SYSTEM_PROMPT_FILE=""; TOOLS=""; NO_TOOLS=0; ISOLATED=0
+JSON_SCHEMA_FILE=""; SYSTEM_PROMPT_FILE=""; TOOLS=""; ISOLATED=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --role) need_arg "$@"; ROLE="$2"; shift 2 ;;
@@ -76,7 +75,6 @@ while [ $# -gt 0 ]; do
     --json-schema-file) need_arg "$@"; JSON_SCHEMA_FILE="$2"; shift 2 ;;
     --system-prompt-file) need_arg "$@"; SYSTEM_PROMPT_FILE="$2"; shift 2 ;;
     --tools) need_arg "$@"; TOOLS="$2"; shift 2 ;;
-    --no-tools) NO_TOOLS=1; shift ;;
     --isolated) ISOLATED=1; shift ;;
     -h|--help) usage; exit 0 ;;
     *) die "unknown option: $1" ;;
@@ -94,7 +92,6 @@ case "$MAX_TURNS" in *[!0-9]*|0|1) die "--max-turns must be an integer >= 2 (got
 [ -z "$PROMPT_FILE" ] || [ -r "$PROMPT_FILE" ] || die "--prompt-file not readable: $PROMPT_FILE"
 [ -z "$JSON_SCHEMA_FILE" ] || [ -r "$JSON_SCHEMA_FILE" ] || die "--json-schema-file not readable: $JSON_SCHEMA_FILE"
 [ -z "$SYSTEM_PROMPT_FILE" ] || [ -r "$SYSTEM_PROMPT_FILE" ] || die "--system-prompt-file not readable: $SYSTEM_PROMPT_FILE"
-[ "$NO_TOOLS" = 0 ] || { [ -n "$JSON_SCHEMA_FILE" ] && [ -z "$TOOLS$ALLOWED_TOOLS" ]; } || die "--no-tools needs --json-schema-file and no other tool option"
 [ -n "$CWD" ] || CWD="$WORKTREE"
 command -v jq >/dev/null 2>&1 || die "jq is required"
 command -v node >/dev/null 2>&1 || die "node is required"
@@ -440,7 +437,6 @@ CMD+=(--model "$MODEL")
 [ -z "$JSON_SCHEMA" ] || CMD+=(--json-schema "$JSON_SCHEMA")
 [ -z "$SYSTEM_PROMPT_FILE" ] || CMD+=(--system-prompt-file "$SYSTEM_PROMPT_FILE")
 [ -z "$TOOLS" ] || CMD+=(--tools "$TOOLS")
-[ "$NO_TOOLS" = 0 ] || CMD+=(--tools "" --strict-mcp-config)
 [ "$ISOLATED" = "0" ] || CMD+=(--safe-mode --strict-mcp-config --no-session-persistence)
 
 STDERR_FILE="$(mktemp "${TMPDIR:-${TEMP:-/tmp}}/claude-headless-stderr.XXXXXX")"
@@ -489,7 +485,6 @@ else
     '{rc:$rc, is_error:true, permission_denials:[], num_turns:null, session_id:null, structured_output:null, parse_error:"invalid or empty JSON envelope", stderr_tail:($stderr | .[-500:])}')"
 fi
 rm -f "$STDERR_FILE"
-if [ "$NO_TOOLS" = 1 ]; then jq -ce 'select(.is_error == false) | .structured_output | objects' <<<"$OUTCOME" > "$ARTIFACT" || rm -f "$ARTIFACT"; fi
 
 artifact_present() {
   local path="$1" pre_mtime="$2" post_mtime
