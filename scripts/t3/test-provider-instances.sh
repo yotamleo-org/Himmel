@@ -838,7 +838,7 @@ real_env env T3_PI_PROFILES=alpha bash "$AGYREPO/scripts/t3/provider-instances.s
 expect_eq "R8 after the home is applied: rc 0" "$rc" 0
 expect_eq "R8 after the home is applied: the key is present" "$(jq -r '.providerInstances|has("antigravity_design")' "$AS")" true
 
-for role in signer maintainer-hooks maintainer-billed chief-relay t3-relay release-manager operator user console-judge; do
+for role in maintainer-hooks maintainer-billed chief-relay t3-relay release-manager operator user console-judge; do
     for driver in codex antigravity; do
         id="${driver}_$role"
         jq -n --arg id "$id" --arg d "$driver" '{providerInstances:{($id):{driver:$d,enabled:true}}}' > "$AS"
@@ -1007,8 +1007,8 @@ for bad in '"env":{"HIMMEL_CONSOLE_LEG":"t3"}' '"config":{"env":{"HIMMEL_CONSOLE
 done
 agy_refused "the T3 mark in config.environment of a worker" '{"providerInstances":{"claudeAgent_worker-impl":{"driver":"claudeAgent","config":{"environment":[{"name":"HIMMEL_CONSOLE_LEG","value":"t3"}]}}}}'
 
-EXEMPT="auditor chief chief-relay console-judge operator readiness release-manager signer t3-relay telegram user maintainer-hooks maintainer-billed"
-expect_eq "marks: the exempt profiles are exactly these thirteen" "$(sed -n "s/^MARK_EXEMPT='\(.*\)'$/\1/p" "$GEN" | jq -r 'join(" ")')" "$EXEMPT"
+EXEMPT="auditor chief chief-relay console-judge operator readiness release-manager t3-relay telegram user maintainer-hooks maintainer-billed"
+expect_eq "marks: the exempt profiles are exactly these twelve" "$(sed -n "s/^MARK_EXEMPT='\(.*\)'$/\1/p" "$GEN" | jq -r 'join(" ")')" "$EXEMPT"
 fresh_as "$(jq -n -c --arg ex "$EXEMPT" '
   def inst($d; $a): {driver: $d, enabled: true} + (if $a == "" then {} else {config: {launchArgs: "--settings /stable/h1/\($a).json"}} end);
   {providerInstances: (([$ex | split(" ")[] | {key: "claudeAgent_\(.)", value: inst("claudeAgent"; .)}] | from_entries) + {
@@ -1149,7 +1149,7 @@ expect_eq "CX5 a failing --list: rc 2" "$rc" 2
 codex_run CSTUB_LIST="bad/name" >/dev/null; rc=$?
 expect_eq "CX5 a bad profile name: rc 2" "$rc" 2
 fresh_as
-out="$(codex_run CSTUB_LIST="operator signer design")"
+out="$(codex_run CSTUB_LIST="operator user design")"
 expect_eq "CX6 a denied role gets no codex instance" "$(jq -c '.providerInstances | [keys[] | select(startswith("codex_"))]' "$AS")" '["codex_design"]'
 fresh_as
 set_cfg '{"t3":{"relay_instances":["codex_design","codex"]}}'

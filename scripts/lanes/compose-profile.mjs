@@ -11,7 +11,7 @@ import { reasonProblem } from './route.mjs';
 import { isMain } from '../lib/is-main.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-export const NEVER_PARTS = [...NON_ADDITIVE_PROFILES, 'signer', 'auditor', 'user', 't3-relay', 'telegram', 'worker-vm'];
+export const NEVER_PARTS = [...NON_ADDITIVE_PROFILES, 'auditor', 'user', 't3-relay', 'telegram', 'worker-vm'];
 const LISTING_ONLY = new Set(['skillListingBudgetFraction', 'skillOverrides']);
 
 export function renderProfile(name) {

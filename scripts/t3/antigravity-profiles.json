@@ -4,7 +4,6 @@
     "graphify"
   ],
   "deniedRoles": [
-    "signer",
     "maintainer-hooks",
     "chief-relay",
     "t3-relay",

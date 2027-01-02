@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: a change to a core script with no signed plan is listed as work, gets its brief, starts its worker, opens its pull request and passes the ready check, nothing asks Jira for a signature, and neither the doctor, the station pulse nor the Status page reports a design as unsigned; a worker may write that its design is done without a signature check, and a ticket that carries the old label for a needed plan is no longer core; a left-over signer mark changes nothing in the guards, and only a decision in force for the ticket opens a maintainer session; a finished ticket, a worker in the main folder and a title without a ticket key are still refused
+# evidence: a change to a core script with no signed plan is listed as work, gets its brief, starts its worker, opens its pull request and passes the ready check, nothing asks Jira for a signature, and neither the doctor, the station pulse nor the Status page reports a design as unsigned; a worker may write that its design is done without a signature check, and a ticket that carries the old label for a needed plan is no longer core; a left-over signer mark changes nothing in the guards, and only a decision in force for the ticket opens a maintainer session; design work goes only to workers whose profile exists, and there is no profile for a signer; a finished ticket, a worker in the main folder and a title without a ticket key are still refused
 # verify: fix
 # mutate: scripts/hooks/t3-maintainer-lib.sh::return name.startswith("decision ") and ruled(
 # mutate-with: return ruled(bucket, int(name[9:]), key) if name.startswith("decision ") else True
@@ -188,6 +188,21 @@ rc=0
 HIMMEL_SIGNER=1 bash -c '. scripts/lib/go-gate.sh && chief_worker' > "$w/out" 2>&1 || rc=$?
 [ "$rc" = 1 ] || fail "a signer mark still makes a session a worker"
 echo "left-over signer mark: no rule follows from it"
+cat > "$w/profiles.mjs" <<'JS'
+import { readFileSync } from 'node:fs';
+const { resolveProfileByName } = await import(`${process.argv[2]}/scripts/lanes/plugin-profiles.mjs`);
+const kinds = JSON.parse(readFileSync(`${process.argv[2]}/scripts/lanes/routing-table.json`, 'utf8')).claude_instances;
+for (const [kind, instances] of Object.entries(kinds)) for (const i of instances) {
+    try { resolveProfileByName(i.replace('claudeAgent_', '')); } catch { console.log(`${kind}: no profile for ${i}`); }
+}
+console.log(`design: ${kinds.design}`);
+try { resolveProfileByName('signer'); console.log('signer: a profile'); } catch { console.log('signer: unknown'); }
+JS
+HOME="$w/home" HIMMEL_CONFIG_DIR="$w/no-config" bun "$w/profiles.mjs" "$repo" > "$w/out" 2>&1 || fail "the worker profiles cannot be read"
+grep -q '^signer: unknown' "$w/out" || fail "a signer still has a profile of its own"
+if grep -q ': no profile for ' "$w/out"; then fail "work is routed to a worker whose profile does not exist"; fi
+grep -qx 'design: claudeAgent_worker-impl' "$w/out" || fail "design work no longer goes to a worker"
+echo "design work: goes to a worker, no signer profile"
 records="$w/records/specs/decisions"
 mkdir -p "$records" "$w/records/release/v1"
 echo '{}' > "$w/records/release/v1/release.json"

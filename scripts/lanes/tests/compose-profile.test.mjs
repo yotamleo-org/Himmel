@@ -73,7 +73,7 @@ test("a part's tool server with another definition is refused", () => {
 });
 
 test('a chief, judge or maintainer part is refused', () => {
-  for (const part of ['chief', 'console-judge', 'auditor', 'signer', 'maintainer-hooks', 'worker-vm']) {
+  for (const part of ['chief', 'console-judge', 'auditor', 'maintainer-hooks', 'worker-vm']) {
     assert.equal(compose({ parts: ['worker-impl', part], reason: REASON, home: home() }).refused, `${part} is never a part`);
   }
 });
