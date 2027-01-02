@@ -104,8 +104,8 @@ STUB
         [ "$nrc" -ne 0 ] || fail "behaviour: unticketed commit landed"
         ! git -C "$ntarget" rev-parse --verify HEAD >/dev/null 2>&1 \
           || fail "behaviour: rejected commit created HEAD"
-        if HOME="$pchome" git -C "$ntarget" -c commit.gpgsign=false commit --allow-empty -m 'test: missing ticket' >/dev/null 2>&1; then
-          fail "behaviour: conventional unticketed commit landed"
+        if TRACKER=local HOME="$pchome" git -C "$ntarget" -c commit.gpgsign=false commit --allow-empty -m 'test: missing ticket' >/dev/null 2>&1; then
+          fail "behaviour: conventional unticketed commit landed with a ticket system chosen"
         fi
         HOME="$pchome" git -C "$ntarget" -c commit.gpgsign=false commit --allow-empty -m 'test: ACME-2771 [#2771] native gates' >/dev/null 2>&1 \
           || fail "behaviour: ticketed commit refused"
