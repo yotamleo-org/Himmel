@@ -59,7 +59,7 @@ else
 fi
 
 for c in "$cmd" "$cmd_succ"; do
-  if matching_rules "$c" | grep -qxF -- "$waiter_rule"; then
+  if rules="$(matching_rules "$c")" && grep -qxF -- "$waiter_rule" <<< "$rules"; then
     ok "the waiter rule matches: $c"
   else
     bad "the waiter rule does not match the step-10 command: $c"

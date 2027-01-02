@@ -63,7 +63,13 @@ ticket="$(git_clean -C "$cwd" symbolic-ref --short -q HEAD 2>/dev/null | grep -o
 [ -n "$ticket" ] || ticket=none
 
 lib="$(cd "$here/../lib" 2>/dev/null && pwd)" || exit 0  # swallow-ok: fail-open hook, no decision on error
-line="$(printf '%q ' "$lib/afk-run" --session "$session" --ticket "$ticket" --blocked-by prompt --cwd "$cwd" --)"
+why=""
+if { [ -r "$lib/redact.sh" ] && . "$lib/redact.sh"; } 2>/dev/null; then
+    why="$(redact "$(printf '%s' "$input" | jq -r '.tool_input.description // "" | tostring | split("\n")[0] // ""')")" && why="$(redact_high "$why")" || why=""
+fi
+ask_why=""
+[[ $why =~ [^[:space:]] ]] || { why=""; ask_why="Write in --why, in one line, why you need this command: without a reason nothing is sent. "; }
+line="$(printf '%q ' "$lib/afk-run" --session "$session" --ticket "$ticket" --blocked-by prompt --cwd "$cwd" --why "$why" --)"
 first=${cmd%% *}
 if [[ $cmd =~ ^[A-Za-z0-9_./:=@%+,-]+(\ [A-Za-z0-9_./:=@%+,-]+)*$ ]] && [[ $first != *=* ]] \
     && [ "$(type -t -- "$first" 2>/dev/null)" = file ]; then  # swallow-ok: an unknown name is not a file, so it runs as bash -c
@@ -81,6 +87,6 @@ case " $mode " in *" mode=allowlist "*)
 esac
 
 msg="operator is AFK: file \`$line\`
-That asks the operator on Telegram, waits up to 9 minutes and, if approved, runs the command once as the operator's user and prints its output and exit status; do not retry the command itself. Exit 75: still pending, re-attach with the afk-run wait line it prints. Exit 76: this session already has a request pending or the sessions' two slots are taken; run the same line again later. Bypass: AFK_PROMPT_TO_REQUEST_OFF=1 in the launching shell opens the dialog as before."
+${ask_why}That asks the operator on Telegram, waits up to 9 minutes and, if approved, runs the command once as the operator's user and prints its output and exit status; do not retry the command itself. Exit 75: still pending, re-attach with the afk-run wait line it prints. Exit 76: this session already has a request pending or the sessions' two slots are taken; run the same line again later. Bypass: AFK_PROMPT_TO_REQUEST_OFF=1 in the launching shell opens the dialog as before."
 jq -cn --arg m "$msg" '{hookSpecificOutput:{hookEventName:"PermissionRequest",decision:{behavior:"deny",message:$m}}}'
 exit 0
