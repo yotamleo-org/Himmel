@@ -68,8 +68,8 @@ commit check sees the staged change. GitHub sees a clean machine. The merge
 comes last because it needs the result of all of them.
 
 **What differs between agents.** In your project Claude Code, Codex and
-Antigravity get the checks before a tool call, and Claude Code and Codex also
-the merge check; Codex runs them once you approve them there. The harmless
+Antigravity get the checks before a tool call and the merge check; Codex runs
+them once you approve them there. The harmless
 commands that run without a question are for Claude Code only. Grok Build gets
 the same checks as Claude Code in T3 Code threads with full access. Copilot
 gets no checks before a call. The checks at commit and push hold for every agent

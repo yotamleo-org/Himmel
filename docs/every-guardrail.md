@@ -27,7 +27,7 @@ plugin `himmel-guard` comes from Himmel's marketplace:
 | [Nothing is destroyed](#nothing-is-destroyed) | if switched on | no | no | no |
 | [No edit on main](#no-edit-on-main) | yes | yes | yes | with full access |
 | [Main is safe](#main-is-safe) | yes | yes | yes | yes |
-| [No merge with open findings](#no-merge-with-open-findings) | yes | yes | no | with full access |
+| [No merge with open findings](#no-merge-with-open-findings) | yes | yes | yes | with full access |
 | [No half-finished merge](#no-half-finished-merge) | yes | yes | yes | yes |
 | [Commit text in the agreed form](#commit-text-in-the-agreed-form) | yes | yes | yes | yes |
 | [Private folders stay here](#private-folders-stay-here) | partly | if switched on | no | no |
@@ -147,7 +147,7 @@ An agent cannot merge a change while a check is red or its review is not settled
 - **Without it:** An agent can merge a change that somebody has already found a fault in.
 - **Not covered:** It reads the remarks of CodeRabbit. An open remark of a person alone does not stop the merge. A merge that you click on GitHub is not checked.
 - **Runs:** on a merge
-- **Agents:** Claude yes, Codex yes, Gemini no, Grok with full access
+- **Agents:** Claude yes, Codex yes, Gemini yes, Grok with full access
 - **For a new user:** on. Start the agent with `CR_MERGE_GATE_OK=1` and `CI_MERGE_GATE_OK=1` to switch it off for that session.
 
 ## Off until you switch it on

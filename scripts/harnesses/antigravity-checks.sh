@@ -31,7 +31,9 @@ plan="$(jq -rs --slurpfile harness "$tools" --arg home "${HOME:-}" '
       no("this call names no tool, arguments or folder that the checks can read")
     elif $tools | has($name) then
       ($tools[$name].keys // {}) as $keys
-      | if all($keys | keys[]; $args[.] | text) then
+      | if any($keys | to_entries[]; .value == "file_path" and ($args[.key] | text and test("^file:"; "i"))) then
+          no("\($name) names its file as an address, not as a plain path")
+        elif all($keys | keys[]; $args[.] | text) then
           $tools[$name].claude,
           ({hook_event_name: "PreToolUse", session_id: (.conversationId // ""), tool_use_id: (.toolCall.id // ""),
             cwd: $cwd, tool_name: $tools[$name].claude,
@@ -42,7 +44,7 @@ plan="$(jq -rs --slurpfile harness "$tools" --arg home "${HOME:-}" '
                   else $cwd + "/" + . end)))} | tojson)
         else no("\($name) came without \($keys | keys | join(", "))") end
     elif ($name | startswith("mcp_")) or ($name | IN("call_mcp_tool", "list_resources", "search_web", "send_message",
-        "ask_question", "exit_plan_mode", "update_steps", "schedule", "swarm", "define_subagent", "manage_subagents")) then "pass"
+        "ask_question", "exit_plan_mode", "update_steps", "schedule", "swarm", "run_workflow", "define_subagent", "manage_subagents")) then "pass"
     elif $name == "manage_task" and ($args.Action | IN("list", "status", "kill")) then "pass"
     elif $name == "read_resource" and ($args.Uri | text and test("^(?!file:)[a-z][a-z0-9+.-]*:"; "i")) then "pass"
     else no("the checks of this project cannot read a \($name) call like this one") end

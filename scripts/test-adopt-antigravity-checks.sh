@@ -8,7 +8,7 @@ REALPATH="$PATH"
 
 KEY=himmel-project-checks
 STARTER=scripts/harnesses/antigravity-checks.sh
-IN_PLACE='^Antigravity: checks are in place, except the one before a merge\.$'
+IN_PLACE='^Antigravity: checks are in place\.$'
 LEFT_ALONE='^Antigravity: this install set up no checks, because .agents/hooks.json is a link or not a valid hook file\.'
 
 ok() { echo "PASS $1"; }
@@ -83,7 +83,7 @@ passes() {
 }
 
 case_checks() {
-  local want got f t
+  local want got f t merge
   new_case
   if install_it --commit-install; then
     says "checks: the closing text says what Antigravity has" "$IN_PLACE"
@@ -108,6 +108,19 @@ case_checks() {
     ask "$P" "$P" read_file "$(path_args "$P/notes.txt")"
     passes "checks: an ordinary read passes"
 
+    git -C "$P" remote add origin https://github.com/adopter/project.git || bad "checks: fixture remote"
+    for f in codex claude; do printf '{"kind":"avail","head":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","model":"%s","status":"ok"}\n' "$f"; done > "$P/.git/cr-critic-scores.jsonl"
+    git -C "$P" config --local himmel.coderabbit true
+    merge="$(run_args 'gh pr merge 42 --squash --match-head-commit aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa')"
+    ASKPATH="$R/scripts/tests/merge-gate-bin:$REALPATH"
+    printf 'false\n' > "$P/.git/fixture-resolved"
+    ask "$P" "$P" run_command "$merge"
+    answers "checks: a merge with an open review comment is denied, and the answer names the comment" 'contains("unresolved CodeRabbit review thread")'
+    printf 'true\n' > "$P/.git/fixture-resolved"
+    ask "$P" "$P" run_command "$merge"
+    passes "checks: the same merge passes once the comment is resolved"
+    ASKPATH="$REALPATH"
+
     printf 'def has(k): false; def startswith(s): true;\n' > "$X/home/.jq"
     ask "$P" "$P" run_command "$(run_args 'cat .env')"
     rm "$X/home/.jq"
@@ -125,7 +138,7 @@ case_checks() {
     names_the_install "checks: nor a program beside a git folder that lies apart"
     rm -r "$X/home/scripts" "$X/home/gits" "$X/home/apart"
 
-    for t in search_web update_steps invoke_subagent mcp_docs_search; do
+    for t in search_web update_steps swarm run_workflow invoke_subagent mcp_docs_search; do
       ask "$P" "$P" "$t" '{"Query":"x"}'
       passes "checks: $t passes"
     done
@@ -135,6 +148,10 @@ case_checks() {
     refused "checks: text typed into a running task is refused"
     ask "$P" "$P" read_resource "$(jq -nc --arg u "file://$P/.env" '{Uri: $u}')"
     refused "checks: a resource that is a file is refused"
+    for t in read_file edit_file write_file; do
+      ask "$P" "$P" "$t" "$(path_args "File://$P/notes.txt")"
+      answers "checks: $t with an address in place of a path is refused and asks for the path" 'contains("not as a plain path")'
+    done
     ask "$P" "$P" read_resource '{"Uri":"docs://page"}'
     passes "checks: a resource of a server passes"
     ask "$P" "$P" view_file "$(jq -nc --arg p "$P/notes.txt" '{AbsolutePath: $p}')"
@@ -147,7 +164,7 @@ case_checks() {
     start_entry "$P"
     refused "checks: a call that cannot be read is refused"
 
-    want="$(bash "$R/scripts/lib/wire-pretooluse-hooks.sh" --print-trio /h | jq -c '[.[] | [.stanza.matcher, .name]]')"
+    want="$(bash "$R/scripts/lib/wire-pretooluse-hooks.sh" --print-hook-set | jq -c '[.[] | [.matcher, .name]]')"
     got="$(jq -c --arg k "$KEY" '[.[$k].PreToolUse[].hooks[].command | scan("\u0027([^\u0027=]+)=([^\u0027=]+)[.]sh\u0027")]' "$P/.agents/hooks.json")"
     if [ -n "$want" ] && [ "$got" = "$want" ]; then ok "checks: Antigravity has the checks of the one list, each once"
     else bad "checks: the entry has $got, the list $want"; fi
@@ -292,6 +309,13 @@ EOF
     install_it
     jq --arg k "$KEY" '.[$k].PreToolUse[0].hooks[0].command += " \u0027Other=other.sh\u0027"' "$X/hooks.ours" > "$P/.agents/hooks.json"
     if install_it && cmp -s "$X/hooks.ours" "$P/.agents/hooks.json"; then ok "edited: an entry of ours with another list of checks is brought up to date"; else bad "edited: another list of checks"; fi
+    jq --arg k "$KEY" '.[$k].PreToolUse[0].hooks[0] |= (.timeout = 60 | .command |= sub(" \u0027Bash=block-unresolved-cr-merge[.]sh\u0027$"; ""))' "$X/hooks.ours" > "$X/hooks.older"
+    if cmp -s "$X/hooks.ours" "$X/hooks.older" || grep -q cr-merge "$X/hooks.older"; then bad "edited: fixture of the older entry"; fi
+    cp "$X/hooks.older" "$P/.agents/hooks.json"
+    if install_it && cmp -s "$X/hooks.ours" "$P/.agents/hooks.json"; then ok "edited: the entry from before the merge check is brought up to date"; else bad "edited: the entry from before the merge check"; fi
+    cp "$X/hooks.older" "$P/.agents/hooks.json"
+    uninstall_rule
+    if ! grep -q "$KEY" "$P/.agents/hooks.json"; then ok "edited: the uninstall takes the entry from before the merge check out"; else bad "edited: the uninstall of the entry from before: $(head -c 300 "$X/un.edited")"; fi
   fi
   echo DONE
 }

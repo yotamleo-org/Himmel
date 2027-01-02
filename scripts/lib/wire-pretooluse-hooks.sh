@@ -99,15 +99,15 @@ WIRE_ANTIGRAVITY_OURS_JQ='
     | ($cmd | sub("( \u0027[^\u0027]*\u0027)+\\z"; "")) as $head
     | (.PreToolUse?[0]?.hooks?[0]?.command? // "") as $own
     | ($own | type == "string" and startswith($head) and (.[($head | length):] | test("\\A( \u0027[^\u0027]*\u0027)+\\z")))
-      and ((try (.PreToolUse[0].hooks[0].command = $cmd) catch null) == $spec);
+      and ((try (.PreToolUse[0].hooks[0] |= (.command = $cmd | if .timeout == 60 then .timeout = $spec.PreToolUse[0].hooks[0].timeout else . end)) catch null) == $spec);
 '
-# shellcheck disable=SC2016  # a jq program: $set/$gate are jq bindings, the rest is text for sh
+# shellcheck disable=SC2016  # a jq program: $set is a jq binding, the rest is text for sh
 WIRE_ANTIGRAVITY_SPEC_JQ='
   "sh -c \u0027{ g=\"$(git rev-parse --path-format=absolute --git-common-dir)\"; for r in \"$(git rev-parse --show-toplevel)\" \"$g/..\"; do [ -n \"$g\" ] && [ -f \"$r/scripts/harnesses/antigravity-checks.sh\" ] && [ \"$(git -C \"$r\" rev-parse --path-format=absolute --git-common-dir)\" = \"$g\" ] && break; r=; done; } 2>/dev/null; "
   + "bash \"$r/scripts/harnesses/antigravity-checks.sh\" \"$@\" || printf \"%s\\n\" \"{\\\"decision\\\":\\\"deny\\\",\\\"reason\\\":\\\"himmel: the checks of this project could not run here, so the call was refused. Run the himmel install for this project again.\\\"}\"\u0027"
   + " antigravity-checks.sh"
-  + ([ $set[] | select(.name != $gate) | " \u0027\(.matcher)=\(.script | sub("^.*/"; ""))\u0027" ] | add)
-  | { PreToolUse: [ { matcher: "*", hooks: [ { type: "command", command: ., timeout: 60 } ] } ] }
+  + ([ $set[] | " \u0027\(.matcher)=\(.script | sub("^.*/"; ""))\u0027" ] | add)
+  | { PreToolUse: [ { matcher: "*", hooks: [ { type: "command", command: ., timeout: 180 } ] } ] }
 '
 
 wire_chain_specs() {
@@ -129,7 +129,7 @@ wire_codex_specs() {
 }
 
 wire_antigravity_spec() {
-  jq -nc --argjson set "$WIRE_HOOK_SET_JSON" --arg gate "$WIRE_MERGE_GATE_NAME" "$WIRE_ANTIGRAVITY_SPEC_JQ"
+  jq -nc --argjson set "$WIRE_HOOK_SET_JSON" "$WIRE_ANTIGRAVITY_SPEC_JQ"
 }
 
 # shellcheck disable=SC2016  # a jq program: $spec/$st/$h/$r/$acc/$m/$specs are jq bindings, not shell expansions
