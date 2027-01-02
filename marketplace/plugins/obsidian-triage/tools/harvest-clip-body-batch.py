@@ -1029,7 +1029,8 @@ class NeedsLogin(Exception):
         return "needs a login, not read"
 
 
-_LOGIN_PATH_RE = re.compile(r"/(?:wp-)?(?:log[-_]?in|sign[-_]?in|sso|oauth2?|authwall|servicelogin)(?:[/.]|$)", re.IGNORECASE)
+_LOGIN_PATH_RE = re.compile(r"/(?:wp-)?(?:log[-_]?in|sign[-_]?in|authwall|servicelogin)(?:[/.]|$)", re.IGNORECASE)
+_SIGN_ON_PATH_RE = re.compile(r"/(?:sso|oauth2?)(?:[/.]|$)", re.IGNORECASE)
 _LOGIN_TEXT_RE = re.compile(
     r"\b(?:log|sign) ?in to (?:continue|view|read|see|access)\b|\bplease (?:log|sign) ?in\b"
     r"|\byou (?:must|need to|have to) (?:be (?:logged|signed) in|(?:log|sign) in)\b|\blog-?in (?:is )?required\b",
@@ -1152,12 +1153,19 @@ class LocalHeadlessClient:
         if refused:
             raise RuntimeError(f"local-headless: redirected to a private host, {refused}")
         status = getattr(page, "status", 200)
-        final_path = urlparse(str(getattr(page, "url", "") or url)).path
-        if status == 401 or (_LOGIN_PATH_RE.search(final_path) and not _LOGIN_PATH_RE.search(urlparse(url).path)):
+        final = urlparse(str(getattr(page, "url", "") or url))
+
+        def sent_to(path_re):
+            return path_re.search(final.path) and not path_re.search(urlparse(url).path)
+        # Documentation has folders named oauth2 and sso too, so that name alone is no login.
+        sign_on = sent_to(_SIGN_ON_PATH_RE)
+        if status == 401 or sent_to(_LOGIN_PATH_RE) or (sign_on and (final.query or status >= 400)):
             raise NeedsLogin()
         if status >= 400:
             raise RuntimeError(f"local-headless: HTTP {status}")
         md = to_markdown(page)
+        if sign_on and len(re.findall(r"\w+", md)) <= BOT_CHECK_MAX_WORDS:
+            raise NeedsLogin()
         if not md.strip():
             raise RuntimeError("local-headless returned empty markdown")
         return _trim_blank_lines(md)
