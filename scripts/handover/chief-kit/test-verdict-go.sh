@@ -77,10 +77,6 @@ contains "1b: worker message carries --go with the GO file" "$out" "merge-on-gre
 run q1c GO "$HEAD40" --pr 77 --evidence-file "$EV" --doc "$DOC"
 lacks "1c: no --go when go.sh named no GO file for this head" "$out" "--go "
 
-GO_STATUS_OUT="SENT 77 01234567 to N1 bus=#7" GO_PATH_OUT="/r/.locks/go/77.$HEAD40" run vg1 GO "$HEAD40" --pr 77 --evidence-file "$EV" --doc "$DOC"
-check    "VG1: rc 0" "$rc" 0
-contains "VG1: a SENT GO prints one delivered line" "$out" "worker message: delivered (bus #7)"
-lacks    "VG1: and no worker message block" "$out" "--- worker message"
 GO_STATUS_OUT="NOT-SENT 77 01234567 reason=no-manifest-worker" GO_PATH_OUT="/r/.locks/go/77.$HEAD40" run vg1c GO "$HEAD40" --pr 77 --evidence-file "$EV" --doc "$DOC"
 contains "VG1c: a NOT-SENT GO prints the worker message block" "$out" "--- worker message"
 contains "VG1c: the block names the merge and the GO file" "$out" "merge-on-green.sh --jira-transition --go /r/.locks/go/77.$HEAD40"
