@@ -100,22 +100,6 @@ EOF
     chmod +x "$1"
 }
 
-make_claude_reinstall_stub() {
-    cat > "$1" <<EOF
-#!/bin/sh
-[ "\${1:-}" != --version ] || { echo "2.1.357 (Claude Code)"; exit 0; }
-echo "\$@" >> "$2"
-case "\$*" in "plugin install "*|"plugin uninstall "*) pwd >> "$2.cwd" ;; esac
-case "\$*" in
-  "plugin install "*@himmel|"plugin install "*"@himmel --scope "*)
-    n="\${3%@himmel}"
-    cp -R "\$DRIFT_STUB_TREE/\$n/." "\$HOME/.claude/plugins/cache/himmel/\$n/1.0.0/" ;;
-esac
-exit 0
-EOF
-    chmod +x "$1"
-}
-
 make_claude_bump_stub() {
     cat > "$1" <<EOF
 #!/bin/sh
@@ -130,7 +114,7 @@ EOF
     chmod +x "$1"
 }
 
-echo "Test: a same-version @himmel plugin whose cache differs from the checkout is reinstalled"
+echo "Test: a same-version @himmel plugin whose copy differs from the checkout is renewed in place"
 drift_main_matcher='"matcher": "Bash|mcp__.*[Aa][Gg][Ee][Nn][Tt][-_][Nn][Aa][Tt][Ii][Vv][Ee].*"'
 drift_cache_matcher='"matcher": "mcp__.*[Aa][Gg][Ee][Nn][Tt][-_][Nn][Aa][Tt][Ii][Vv][Ee].*"'
 make_drift_scenario() {
@@ -148,7 +132,6 @@ make_drift_scenario() {
 }
 EOF
     DRIFT_HOME="$TMP/fake-home-drift-$1"
-    export DRIFT_STUB_TREE="$CHECKOUT_DIR/marketplace/plugins"
     mkdir -p "$DRIFT_HOME/.claude/plugins"
     local n tree cache inst=""
     for n in p1 same remote nosrc; do
@@ -183,22 +166,21 @@ make_drift_scenario apply
 log_drift="$TMP/claude-invocations-drift.log"
 : > "$log_drift"
 claude_stub_drift="$TMP/claude-logging-stub-drift"
-make_claude_reinstall_stub "$claude_stub_drift" "$log_drift"
+make_claude_logging_stub "$claude_stub_drift" "$log_drift"
 rc=0
 out_drift=$(HOME="$DRIFT_HOME" HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub_drift" \
       CLAUDE_USER_SETTINGS="$DRIFT_HOME/.claude/settings.json" \
       bash "$CHECKOUT_DIR/scripts/himmel-update.sh" 2>&1) || rc=$?
 log_drift_content="$(cat "$log_drift")"
 if [ "$rc" -eq 0 ]; then assert_pass "drift run completed (rc=$rc)"; else assert_fail "drift run completed (rc=$rc) — out: $out_drift"; fi
-assert_contains "(11344-d4) drifted p1 is uninstalled (data kept)" "plugin uninstall --keep-data p1@himmel" "$log_drift_content"
-assert_contains "drifted p1 is installed again" "plugin install p1@himmel" "$log_drift_content"
-un_pos="${log_drift_content%%plugin uninstall --keep-data p1@himmel*}"
-in_pos="${log_drift_content%%plugin install p1@himmel*}"
-if [ "${#un_pos}" -lt "${#in_pos}" ]; then assert_pass "uninstall runs before install"; else assert_fail "uninstall runs before install — log: $log_drift_content"; fi
-assert_not_contains "an identical cache is left alone" "same@himmel" "$log_drift_content"
-assert_not_contains "a url-sourced plugin is never uninstalled" "plugin uninstall --keep-data remote@himmel" "$log_drift_content"
-assert_not_contains "a url-sourced plugin is never reinstalled" "plugin install remote@himmel" "$log_drift_content"
-assert_not_contains "a plugin with no marketplace source is never reinstalled" "nosrc@himmel" "$log_drift_content"
+assert_not_contains "no plugin is uninstalled for it" "plugin uninstall" "$log_drift_content"
+assert_not_contains "and p1 is not installed again" "plugin install p1@himmel" "$log_drift_content"
+copy_of() { printf '%s/.claude/plugins/cache/himmel/%s/1.0.0/hooks/hooks.json' "$DRIFT_HOME" "$1"; }
+if cmp -s "$CHECKOUT_DIR/marketplace/plugins/p1/hooks/hooks.json" "$(copy_of p1)"; then assert_pass "the copy of p1 equals the checkout"; else assert_fail "the copy of p1 is still old — out: $out_drift"; fi
+assert_not_contains "an identical copy is left alone" "renew the installed copy of same@himmel" "$out_drift"
+for n in remote nosrc; do
+    if grep -qF "$drift_cache_matcher" "$(copy_of "$n")"; then assert_pass "$n, which the checkout does not hold, keeps its copy"; else assert_fail "the copy of $n was changed"; fi
+done
 
 echo "Test: check mode names the drifted cache and invokes nothing"
 make_drift_scenario check
@@ -206,30 +188,10 @@ make_drift_scenario check
 out_drift_check=$(HOME="$DRIFT_HOME" HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub_drift" \
       CLAUDE_USER_SETTINGS="$DRIFT_HOME/.claude/settings.json" \
       bash "$CHECKOUT_DIR/scripts/himmel-update.sh" --check 2>&1) || true
-assert_contains "check mode lists the drifted plugin" "would reinstall p1@himmel" "$out_drift_check"
-assert_not_contains "check mode does not list the identical plugin" "would reinstall same@himmel" "$out_drift_check"
+assert_contains "check mode lists the drifted plugin" "would renew the installed copy of p1@himmel: hooks/hooks.json" "$out_drift_check"
+assert_not_contains "check mode does not list the identical plugin" "would renew the installed copy of same@himmel" "$out_drift_check"
 if [ -z "$(cat "$log_drift")" ]; then assert_pass "check mode never invoked claude for the drift"; else assert_fail "check mode invoked claude: $(cat "$log_drift")"; fi
-
-echo "Test: an install that fails after the uninstall is loud and fails the run"
-make_drift_scenario failinst
-log_drift_fail="$TMP/claude-invocations-drift-fail.log"
-: > "$log_drift_fail"
-claude_stub_drift_fail="$TMP/claude-install-failing-stub"
-cat > "$claude_stub_drift_fail" <<EOF
-#!/bin/sh
-[ "\${1:-}" != --version ] || { echo "2.1.357 (Claude Code)"; exit 0; }
-echo "\$@" >> "$log_drift_fail"
-[ "\$*" = "plugin install p1@himmel" ] && exit 1
-exit 0
-EOF
-chmod +x "$claude_stub_drift_fail"
-rc=0
-out_drift_fail=$(HOME="$DRIFT_HOME" HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub_drift_fail" \
-      CLAUDE_USER_SETTINGS="$DRIFT_HOME/.claude/settings.json" \
-      bash "$CHECKOUT_DIR/scripts/himmel-update.sh" 2>&1) || rc=$?
-if [ "$rc" -ne 0 ]; then assert_pass "a failed reinstall fails the run (rc=$rc)"; else assert_fail "a failed reinstall left rc=0 — out: $out_drift_fail"; fi
-assert_contains "the failure names the plugin and says it is uninstalled" "ERROR: p1@himmel was uninstalled but the reinstall failed" "$out_drift_fail"
-assert_contains "the failure prints the recovery command" "claude plugin install p1@himmel" "$out_drift_fail"
+if grep -qF "$drift_cache_matcher" "$(copy_of p1)"; then assert_pass "check mode leaves the copy as it was"; else assert_fail "check mode changed the copy"; fi
 
 echo "Test: --only plugin-refresh runs just the cache repair and returns its outcome"
 make_drift_scenario only
@@ -240,83 +202,8 @@ out_only=$(HOME="$DRIFT_HOME" HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub_drift" \
       bash "$CHECKOUT_DIR/scripts/himmel-update.sh" --only plugin-refresh 2>&1) || rc=$?
 log_only="$(cat "$log_drift")"
 if [ "$rc" -eq 0 ]; then assert_pass "--only plugin-refresh succeeds (rc=$rc)"; else assert_fail "--only plugin-refresh rc=$rc — out: $out_only"; fi
-assert_contains "--only plugin-refresh reinstalls the drifted plugin" "plugin uninstall --keep-data p1@himmel" "$log_only"
-assert_contains "--only plugin-refresh installs it again" "plugin install p1@himmel" "$log_only"
-assert_not_contains "--only plugin-refresh runs no marketplace refresh" "marketplace update" "$log_only"
-assert_not_contains "--only plugin-refresh runs no plugin update" "plugin update" "$log_only"
-
-make_drift_scenario onlyfail
-: > "$log_drift_fail"
-rc=0
-out_only_fail=$(HOME="$DRIFT_HOME" HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub_drift_fail" \
-      CLAUDE_USER_SETTINGS="$DRIFT_HOME/.claude/settings.json" \
-      bash "$CHECKOUT_DIR/scripts/himmel-update.sh" --only plugin-refresh 2>&1) || rc=$?
-if [ "$rc" -ne 0 ]; then assert_pass "--only plugin-refresh exits nonzero when the reinstall fails (rc=$rc)"; else assert_fail "--only plugin-refresh rc=0 after a failed reinstall — out: $out_only_fail"; fi
-assert_contains "--only plugin-refresh failure is loud" "ERROR: p1@himmel was uninstalled but the reinstall failed" "$out_only_fail"
-
-echo "Test: an uninstall that fails leaves the stale cache and fails the run"
-make_drift_scenario failuninst
-claude_stub_drift_un="$TMP/claude-uninstall-failing-stub"
-log_drift_un="$TMP/claude-invocations-drift-un.log"
-: > "$log_drift_un"
-cat > "$claude_stub_drift_un" <<EOF
-#!/bin/sh
-[ "\${1:-}" != --version ] || { echo "2.1.357 (Claude Code)"; exit 0; }
-echo "\$@" >> "$log_drift_un"
-case "\$*" in "plugin uninstall --keep-data p1@himmel") exit 1 ;; esac
-exit 0
-EOF
-chmod +x "$claude_stub_drift_un"
-rc=0
-out_drift_un=$(HOME="$DRIFT_HOME" HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub_drift_un" \
-      CLAUDE_USER_SETTINGS="$DRIFT_HOME/.claude/settings.json" \
-      bash "$CHECKOUT_DIR/scripts/himmel-update.sh" --only plugin-refresh 2>&1) || rc=$?
-if [ "$rc" -ne 0 ]; then assert_pass "a failed uninstall fails --only plugin-refresh (rc=$rc)"; else assert_fail "a failed uninstall left rc=0 — out: $out_drift_un"; fi
-assert_contains "the failure names the plugin and says the stale cache stays" "ERROR: uninstall of p1@himmel failed" "$out_drift_un"
-assert_contains "the uninstall was attempted" "plugin uninstall --keep-data p1@himmel" "$(cat "$log_drift_un")"
-assert_not_contains "no install follows a failed uninstall" "plugin install p1@himmel" "$(cat "$log_drift_un")"
-
-echo "Test: a skills-only drift (hooks identical) is detected and repaired"
-make_drift_scenario skills
-printf '{ %s }\n' "$drift_main_matcher" > "$DRIFT_HOME/.claude/plugins/cache/himmel/p1/1.0.0/hooks/hooks.json"
-mkdir -p "$CHECKOUT_DIR/marketplace/plugins/p1/skills/s" "$DRIFT_HOME/.claude/plugins/cache/himmel/p1/1.0.0/skills/s"
-printf 'new\n' > "$CHECKOUT_DIR/marketplace/plugins/p1/skills/s/SKILL.md"
-printf 'old\n' > "$DRIFT_HOME/.claude/plugins/cache/himmel/p1/1.0.0/skills/s/SKILL.md"
-log_drift_skills="$TMP/claude-invocations-drift-skills.log"
-: > "$log_drift_skills"
-claude_stub_drift_skills="$TMP/claude-reinstall-stub-skills"
-make_claude_reinstall_stub "$claude_stub_drift_skills" "$log_drift_skills"
-rc=0
-out_drift_skills=$(HOME="$DRIFT_HOME" HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub_drift_skills" \
-      CLAUDE_USER_SETTINGS="$DRIFT_HOME/.claude/settings.json" \
-      bash "$CHECKOUT_DIR/scripts/himmel-update.sh" --only plugin-refresh 2>&1) || rc=$?
-if [ "$rc" -eq 0 ]; then assert_pass "skills-only drift refresh succeeds (rc=$rc)"; else assert_fail "skills-only drift refresh rc=$rc — out: $out_drift_skills"; fi
-assert_contains "a skills-only drift triggers the reinstall" "plugin uninstall --keep-data p1@himmel" "$(cat "$log_drift_skills")"
-assert_contains "the reinstall delivers the new skill" "new" "$(cat "$DRIFT_HOME/.claude/plugins/cache/himmel/p1/1.0.0/skills/s/SKILL.md")"
-
-echo "Test: a reinstall that leaves the cache differing fails the run"
-make_drift_scenario stale
-log_drift_stale="$TMP/claude-invocations-drift-stale.log"
-claude_stub_drift_stale="$TMP/claude-logging-stub-stale"
-make_claude_logging_stub "$claude_stub_drift_stale" "$log_drift_stale"
-rc=0
-out_drift_stale=$(HOME="$DRIFT_HOME" HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub_drift_stale" \
-      CLAUDE_USER_SETTINGS="$DRIFT_HOME/.claude/settings.json" \
-      bash "$CHECKOUT_DIR/scripts/himmel-update.sh" --only plugin-refresh 2>&1) || rc=$?
-if [ "$rc" -ne 0 ]; then assert_pass "a reinstall that leaves drift fails --only plugin-refresh (rc=$rc)"; else assert_fail "stale cache after reinstall left rc=0 — out: $out_drift_stale"; fi
-assert_contains "the failure names the plugin and the recovery command" "p1@himmel still differs from the checkout after the reinstall" "$out_drift_stale"
-
-echo "Test: a disabled plugin with same-version drift is left alone"
-make_drift_scenario disabled
-printf '%s\n' '{ "enabledPlugins": { "p1@himmel": false, "same@himmel": true } }' > "$DRIFT_HOME/.claude/settings.json"
-: > "$log_drift"
-rc=0
-out_disabled=$(HOME="$DRIFT_HOME" HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub_drift" \
-      CLAUDE_USER_SETTINGS="$DRIFT_HOME/.claude/settings.json" \
-      bash "$CHECKOUT_DIR/scripts/himmel-update.sh" --only plugin-refresh 2>&1) || rc=$?
-log_disabled="$(cat "$log_drift")"
-if [ "$rc" -eq 0 ]; then assert_pass "disabled-plugin run completed (rc=$rc)"; else assert_fail "disabled-plugin run rc=$rc — out: $out_disabled"; fi
-assert_not_contains "a disabled plugin with a differing cache is never uninstalled" "p1@himmel" "$log_disabled"
+if cmp -s "$CHECKOUT_DIR/marketplace/plugins/p1/hooks/hooks.json" "$(copy_of p1)"; then assert_pass "--only plugin-refresh renews the drifted copy"; else assert_fail "--only plugin-refresh left the old copy — out: $out_only"; fi
+if [ -z "$log_only" ]; then assert_pass "--only plugin-refresh needs no claude call for it"; else assert_fail "--only plugin-refresh called claude: $log_only"; fi
 
 make_drift_scenario lag
 printf '{"name":"p1","version":"1.0.1"}\n' > "$CHECKOUT_DIR/marketplace/plugins/p1/.claude-plugin/plugin.json"
@@ -556,21 +443,19 @@ drift_run() {
     log_d="$(cat "$log_drift")"
 }
 drift_same_alone() {
-    assert_contains "$1 (the refresh ran)" "plugin install p1@himmel" "$log_d"
-    assert_not_contains "$1" "same@himmel" "$log_d"
+    assert_contains "$1 (the refresh ran)" "renew the installed copy of p1@himmel" "$out_d"
+    assert_not_contains "$1" "same@himmel" "$out_d"
 }
 
-echo "Test: (11344-d1) a same-version commands/ change reinstalls once"
+echo "Test: (11344-d1) a same-version commands/ change is brought over once"
 drift_new d1; drift_p1_equal
 drift_put "$p1t/commands/c.md" new; drift_put "$p1c/commands/c.md" old
 drift_run
-assert_contains "(11344-d1) p1 is uninstalled" "plugin uninstall --keep-data p1@himmel" "$log_d"
-assert_contains "(11344-d1) p1 is installed again" "plugin install p1@himmel" "$log_d"
 if cmp -s "$p1t/commands/c.md" "$p1c/commands/c.md"; then assert_pass "(11344-d1) the cache carries the checkout's commands/c.md"; else assert_fail "(11344-d1) cache still differs — out: $out_d"; fi
 drift_run
-assert_not_contains "(11344-d1) a second run reinstalls nothing for p1" "p1@himmel" "$log_d"
+assert_contains "(11344-d1) a second run has nothing to do" "every @himmel plugin is current" "$out_d"
 
-echo "Test: (11344-d2) install artifacts never trigger a reinstall"
+echo "Test: (11344-d2) install artifacts are no difference"
 drift_new d2
 drift_put "$samec/node_modules/x/index.js" x
 drift_run
@@ -584,7 +469,6 @@ echo "Test: (11344-d3) a file the checkout deleted leaves the cache"
 drift_new d3; drift_p1_equal
 drift_put "$p1c/bin/old" gone
 drift_run
-assert_contains "(11344-d3) p1 is reinstalled" "plugin install p1@himmel" "$log_d"
 if [ ! -e "$p1c/bin/old" ] && [ "$rc_d" -eq 0 ]; then assert_pass "(11344-d3) the cache no longer has bin/old"; else assert_fail "(11344-d3) bin/old stays (rc=$rc_d) — out: $out_d"; fi
 
 echo "Test: (11344-d10) removing a space-prefixed extra never takes its ignored namesake"
@@ -601,7 +485,7 @@ drift_put "$samet/cache/kp.json" one; drift_put "$samec/cache/kp.json" two
 drift_run
 drift_same_alone "(11344-d5) an ignored file differing is no drift"
 
-echo "Test: (11344-d6) an incomplete compare reinstalls, removes nothing and fails the run"
+echo "Test: (11344-d6) an incomplete compare changes nothing and fails the run"
 if [ "$(id -u)" -eq 0 ]; then
     echo "  SKIP: (11344-d6) running as root"
 else
@@ -611,9 +495,7 @@ else
     chmod 000 "$p1t/scripts"
     drift_run
     chmod 755 "$p1t/scripts"
-    assert_contains "(11344-d6) the failed compare is named" "compare failed for p1@himmel; reinstalling" "$out_d"
-    assert_contains "(11344-d6) the install is attempted" "plugin install p1@himmel" "$log_d"
-    assert_contains "(11344-d6) the post-reinstall compare is loud" "p1@himmel still differs from the checkout after the reinstall" "$out_d"
+    assert_contains "(11344-d6) the failed compare is named" "ERROR: p1@himmel: .* cannot be compared with the checkout" "$out_d"
     if [ "$rc_d" -ne 0 ]; then assert_pass "(11344-d6) the run fails (rc=$rc_d)"; else assert_fail "(11344-d6) rc=0 — out: $out_d"; fi
     if [ -f "$p1c/bin/keep" ]; then assert_pass "(11344-d6) nothing is removed from the cache"; else assert_fail "(11344-d6) a cache file was removed"; fi
 fi
@@ -628,8 +510,7 @@ echo "Test: (11344-d8) a file the checkout added is delivered"
 drift_new d8; drift_p1_equal
 drift_put "$p1t/commands/new.md" new
 drift_run
-assert_contains "(11344-d8) p1 is reinstalled" "plugin install p1@himmel" "$log_d"
-assert_not_contains "(11344-d8) it is not reported as a failed compare" "compare failed" "$out_d"
+assert_not_contains "(11344-d8) it is not reported as a failed compare" "cannot be compared" "$out_d"
 if [ -f "$p1c/commands/new.md" ]; then assert_pass "(11344-d8) the cache has the new file"; else assert_fail "(11344-d8) new file missing — out: $out_d"; fi
 
 echo "Test: (11344-d9) a UTF-8 locale does not disturb the set compare"
@@ -886,67 +767,114 @@ out_rec=$(enable_run "$TMP/stub-ok")
 assert_contains "(14389) a machine with no install record still installs" "p-one@himmel" "$(jq -c '.plugins | keys' "$EN_HOME/.claude/plugins/installed_plugins.json")"
 if [ ! -e "$EN_HOME/.himmel/provenance.jsonl" ]; then assert_pass "(14389) and no record is started there"; else assert_fail "(14389) a record appeared: $(cat "$EN_HOME/.himmel/provenance.jsonl")"; fi
 
-echo "Test: (14495) at an equal number a one-project entry is reinstalled in its project"
+echo "Test: (8030) the copy is renewed wherever the plugin is switched on, and no switch is touched"
+p1_is_new() { if cmp -s "$p1t/hooks/hooks.json" "$p1c/hooks/hooks.json" && [ "$rc_d" -eq 0 ] && [ -z "$log_d" ]; then assert_pass "$1"; else assert_fail "$1 (rc=$rc_d, calls: $log_d) — out: $out_d"; fi; }
+drift_new off
+printf '%s\n' '{ "enabledPlugins": { "p1@himmel": false, "same@himmel": true } }' > "$DRIFT_HOME/.claude/settings.json"
+cp "$DRIFT_HOME/.claude/settings.json" "$TMP/off-before.json"
+drift_run
+p1_is_new "(8030) off for the user (a job's own settings may have it on): renewed"
+if cmp -s "$TMP/off-before.json" "$DRIFT_HOME/.claude/settings.json"; then assert_pass "(8030) and it stays off"; else assert_fail "(8030) the settings changed: $(cat "$DRIFT_HOME/.claude/settings.json")"; fi
+drift_new nosettings
+rm -f "$DRIFT_HOME/.claude/settings.json"
+drift_run
+p1_is_new "(8030) no user settings at all (a profile has it on): renewed"
+if [ ! -e "$DRIFT_HOME/.claude/settings.json" ]; then assert_pass "(8030) and no settings file is made"; else assert_fail "(8030) a settings file appeared"; fi
 project_new() {
     drift_new "$1"
     PROJ="$TMP/proj-$1"
     mkdir -p "$PROJ/.claude"
     printf '{ "enabledPlugins": { "p1@himmel": true } }\n' > "$PROJ/.claude/settings.json"
-    jq -n --arg c "$p1c" --arg p "$PROJ" --arg s "${2:-project}" \
+    jq -n --arg c "$p1c" --arg p "$PROJ" --arg s "$2" \
         '{version:2,plugins:{"p1@himmel":[{scope:$s,projectPath:$p,installPath:$c,version:"1.0.0"}]}}' \
         > "$DRIFT_HOME/.claude/plugins/installed_plugins.json"
 }
-project_new u1
-: > "$log_drift.cwd"
+for scope in project local; do
+    project_new "u1$scope" "$scope"
+    cp "$DRIFT_HOME/.claude/plugins/installed_plugins.json" "$TMP/u1-registry.json"
+    drift_run
+    p1_is_new "(8030) installed at $scope scope only: renewed"
+    if cmp -s "$TMP/u1-registry.json" "$DRIFT_HOME/.claude/plugins/installed_plugins.json"; then assert_pass "(8030) and the install record is as it was"; else assert_fail "(8030) the install record changed"; fi
+done
+project_new u1both project
+mkdir -p "${p1c%/*}/other"
+cp -R "$p1c/." "${p1c%/*}/other/"
+jq --arg c "${p1c%/*}/other" '.plugins["p1@himmel"] += [{scope:"user",installPath:$c,version:"1.0.0"}]' \
+    "$DRIFT_HOME/.claude/plugins/installed_plugins.json" > "$TMP/u1both.json" && cp "$TMP/u1both.json" "$DRIFT_HOME/.claude/plugins/installed_plugins.json"
+printf '%s\n' '{ "enabledPlugins": { "p1@himmel": false } }' > "$DRIFT_HOME/.claude/settings.json"
 drift_run
-assert_contains "(U1) the project copy is uninstalled" "plugin uninstall --keep-data p1@himmel --scope project" "$log_d"
-assert_contains "(U1) and installed again" "plugin install p1@himmel --scope project" "$log_d"
-if [ "$rc_d" -eq 0 ]; then assert_pass "(U1) the refresh ends with 0"; else assert_fail "(U1) rc=$rc_d — out: $out_d"; fi
-if cmp -s "$p1t/hooks/hooks.json" "$p1c/hooks/hooks.json"; then assert_pass "(U1) the kept copy equals the checkout"; else assert_fail "(U1) the kept copy is still old"; fi
-if [ "$(grep -c 'proj-u1$' "$log_drift.cwd")" -eq 2 ] && [ "$(grep -c . "$log_drift.cwd")" -eq 2 ]; then assert_pass "(U1) both calls run in the project's folder"; else assert_fail "(U1) calls ran in: $(cat "$log_drift.cwd")"; fi
-project_new u1gone
-mv "$p1c" "$TMP/u1gone-copy"
+p1_is_new "(8030) off for the user and on in a project: the project's copy is renewed"
+if cmp -s "$p1t/hooks/hooks.json" "${p1c%/*}/other/hooks/hooks.json"; then assert_pass "(8030) and so is the user's"; else assert_fail "(8030) the user's copy is old — out: $out_d"; fi
+drift_new gone
+mv "$p1c" "$TMP/gone-copy"
 drift_run
-assert_contains "(U1) a missing kept copy is installed again" "plugin install p1@himmel --scope project" "$log_d"
-if [ "$rc_d" -eq 0 ] && cmp -s "$p1t/hooks/hooks.json" "$p1c/hooks/hooks.json"; then assert_pass "(U1) and it is back"; else assert_fail "(U1) rc=$rc_d, no copy — out: $out_d"; fi
-project_new u1fail
-cat > "$TMP/claude-install-fails" <<'EOF'
+p1_is_new "(8030) a copy that is gone is there again"
+drift_new outside
+cp -R "$p1c" "$TMP/outside-copy"
+jq --arg c "$TMP/outside-copy" '.plugins["p1@himmel"][0].installPath = $c' "$DRIFT_HOME/.claude/plugins/installed_plugins.json" > "$TMP/outside.json" && cp "$TMP/outside.json" "$DRIFT_HOME/.claude/plugins/installed_plugins.json"
+drift_run
+assert_contains "(8030) a copy outside the plugin folder is named" "its copy is not in Claude Code's plugin folder" "$out_d"
+if grep -qF "$drift_cache_matcher" "$TMP/outside-copy/hooks/hooks.json"; then assert_pass "(8030) and left as it is"; else assert_fail "(8030) a folder outside was written"; fi
+
+drift_new worktree
+git -C "$CHECKOUT_DIR" add -A
+git -C "$CHECKOUT_DIR" commit --quiet -m "the plugins"
+git -C "$CHECKOUT_DIR" worktree add --quiet -b unmerged "$CHECKOUT_DIR-wt"
+main_checkout="$CHECKOUT_DIR"; CHECKOUT_DIR="$CHECKOUT_DIR-wt"
+drift_run
+CHECKOUT_DIR="$main_checkout"
+assert_contains "(8030) started in a linked worktree: the step says so" "p1@himmel differs from this checkout, but this is a linked worktree" "$out_d"
+if grep -qF "$drift_cache_matcher" "$p1c/hooks/hooks.json"; then assert_pass "(8030) and no branch's files reach the installed copy"; else assert_fail "(8030) a branch's files were written — out: $out_d"; fi
+drift_run
+p1_is_new "(8030) the main folder renews it"
+
+echo "Test: (8030) a hook script never goes missing while its copy is renewed"
+drift_new swap
+drift_put "$p1t/hooks/run.sh" new; drift_put "$p1c/hooks/run.sh" old
+mkdir -p "$TMP/swap-bin"
+for tool in cp mv rm mkdir; do
+    cat > "$TMP/swap-bin/$tool" <<EOF
 #!/bin/sh
-[ "${1:-}" != --version ] || { echo "2.1.357 (Claude Code)"; exit 0; }
-case "$*" in "plugin install "*) exit 1 ;; esac
-exit 0
+there() { [ -f "$p1c/hooks/run.sh" ] || echo gone >> "$TMP/swap-gone"; echo seen >> "$TMP/swap-seen"; }
+there
+"$(command -v "$tool")" "\$@"; rc=\$?
+there
+exit \$rc
 EOF
-chmod +x "$TMP/claude-install-fails"
-stub_keep="$claude_stub_drift"; claude_stub_drift="$TMP/claude-install-fails"
-drift_run
-claude_stub_drift="$stub_keep"
-if [ "$rc_d" -ne 0 ]; then assert_pass "(U1) a failed reinstall fails the run"; else assert_fail "(U1) failed reinstall ended with 0 — out: $out_d"; fi
-assert_contains "(U1) and names the command and the folder" "run in $PROJ: claude plugin install p1@himmel --scope project" "$out_d"
-project_new u1local local
-drift_run
-assert_contains "(U1) a local entry keeps its scope" "plugin install p1@himmel --scope local" "$log_d"
-project_new u1off
-printf '{ "enabledPlugins": { "p1@himmel": false } }\n' > "$PROJ/.claude/settings.local.json"
-drift_run
-assert_not_contains "(U1) switched off in the local settings: no call" "p1@himmel" "$log_d"
+    chmod +x "$TMP/swap-bin/$tool"
+done
+drift_run PATH="$TMP/swap-bin:$PATH"
+if [ -s "$TMP/swap-seen" ] && [ ! -e "$TMP/swap-gone" ] && [ "$(cat "$p1c/hooks/run.sh")" = new ]; then assert_pass "(8030) the script is there before and after every step, and new at the end"; else assert_fail "(8030) the script was missing in between — out: $out_d"; fi
 
-project_new u1shared
-printf '{ "enabledPlugins": { "p1@himmel": false } }\n' > "$PROJ/.claude/settings.json"
-printf '{ "enabledPlugins": { "p1@himmel": true } }\n' > "$PROJ/.claude/settings.local.json"
+echo "Test: (8030) packages go with a changed package list only"
+drift_new packages
+drift_put "$p1t/tools/package.json" '{"v":2}'; drift_put "$p1c/tools/package.json" '{"v":1}'
+drift_put "$p1c/tools/node_modules/x/index.js" x; drift_put "$p1c/other/node_modules/x/index.js" x
 drift_run
-assert_not_contains "(U1) off in the shared settings: a project entry gets no call" "p1@himmel" "$log_d"
-project_new u1string
-printf '{ "enabledPlugins": { "p1@himmel": "true" } }\n' > "$PROJ/.claude/settings.json"
-drift_run
-assert_not_contains "(U1) a string is not switched on: no call" "p1@himmel" "$log_d"
+p1_is_new "(8030) the copy with packages is renewed"
+if [ ! -e "$p1c/tools/node_modules" ]; then assert_pass "(8030) the packages of the old list are gone"; else assert_fail "(8030) the packages of the old list are still there"; fi
+if [ -e "$p1c/other/node_modules/x/index.js" ]; then assert_pass "(8030) other packages stay"; else assert_fail "(8030) other packages are gone"; fi
 
-echo "Test: (14495) with an entry for the user the project gets no call"
-project_new u2
-cp -R "$p1c" "$TMP/u2-project-copy"
-jq --arg c "$p1c" --arg o "$TMP/u2-project-copy" '.plugins["p1@himmel"][0].installPath = $o | .plugins["p1@himmel"] += [{scope:"user",installPath:$c,version:"1.0.0"}]' \
-    "$DRIFT_HOME/.claude/plugins/installed_plugins.json" > "$TMP/u2.json" && cp "$TMP/u2.json" "$DRIFT_HOME/.claude/plugins/installed_plugins.json"
+echo "Test: (8030) a file that became a folder, and a folder that became a file"
+drift_new shape
+drift_put "$p1t/a/b" new; drift_put "$p1c/a" old
+drift_put "$p1t/c" new; drift_put "$p1c/c/d" old
 drift_run
-assert_not_contains "(U2) no call with a project scope" "scope project" "$log_d"
+p1_is_new "(8030) the copy with both is renewed"
+if [ -f "$p1c/a/b" ] && [ -f "$p1c/c" ]; then assert_pass "(8030) both have the new shape"; else assert_fail "(8030) old shape left — out: $out_d"; fi
+
+echo "Test: (8030) a copy that cannot be written is loud and fails the run"
+if [ "$(id -u)" -eq 0 ]; then
+    echo "  SKIP: (8030) running as root"
+else
+    drift_new readonly
+    chmod 555 "$p1c/hooks"
+    drift_run
+    chmod 755 "$p1c/hooks"
+    if [ "$rc_d" -ne 0 ]; then assert_pass "(8030) the run fails (rc=$rc_d)"; else assert_fail "(8030) rc=0 — out: $out_d"; fi
+    assert_contains "(8030) the plugin is named" "ERROR: p1@himmel still differs from the checkout" "$out_d"
+    if grep -qF "$drift_cache_matcher" "$p1c/hooks/hooks.json"; then assert_pass "(8030) the old file is whole"; else assert_fail "(8030) the old file is damaged"; fi
+fi
 
 echo "Test: (14495) a failed Codex installer ends the update with 1, after the later steps"
 make_drift_scenario u3

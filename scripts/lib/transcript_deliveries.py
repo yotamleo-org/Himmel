@@ -234,7 +234,7 @@ def chief_names(doc_text):
     """The worker's chain of chiefs, oldest first: the doc's chief clause, then each accepted succession
     after `## Results` (to the end of the doc) whose replaced name is already in the chain."""
     chain = []
-    for line in doc_text.splitlines():
+    for line in doc_text.split("\n"):
         if line.startswith("> | "):
             continue
         m = CHIEF_CLAUSE_RE.search(line)
@@ -244,7 +244,7 @@ def chief_names(doc_text):
     if not chain:
         return []
     seen = False
-    for line in doc_text.splitlines():
+    for line in doc_text.split("\n"):
         if re.match(r"^## Results(\s|$)", line):
             seen = True
             continue

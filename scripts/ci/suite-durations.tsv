@@ -387,7 +387,9 @@ scripts/eval/qmd-quality/test-qmd-quality.sh	1
 scripts/eval/retrieval-eval/test-answer-ab.sh	26
 scripts/eval/retrieval-eval/test-retrieval-eval.sh	40
 scripts/eval/review-panel/test-review-panel-b.sh	285
-scripts/eval/review-panel/test-review-panel.sh	854
+scripts/eval/review-panel/test-review-panel.sh	125
+scripts/eval/review-panel/test-review-panel-c.sh	70
+scripts/eval/review-panel/test-review-panel-d.sh	78
 scripts/eval/sandbox-poc/test-probe.sh	4
 scripts/eval/scrape-bench/test-scrape-bench.sh	0
 scripts/eval/test-autocompact-ab.sh	5
@@ -459,7 +461,10 @@ scripts/handover/chief-kit/test-focus-refresh-chains.sh	54
 scripts/handover/chief-kit/test-gen-briefs.sh	606
 scripts/handover/chief-kit/test-gen-judge-brief.sh	65
 scripts/handover/chief-kit/test-gh-read.sh	38
-scripts/handover/chief-kit/test-go.sh	372
+scripts/handover/chief-kit/test-go.sh	78
+scripts/handover/chief-kit/test-go-b.sh	92
+scripts/handover/chief-kit/test-go-c.sh	97
+scripts/handover/chief-kit/test-go-d.sh	75
 scripts/handover/chief-kit/test-grant-round.sh	41
 scripts/handover/chief-kit/test-handoff-facts.sh	1
 scripts/handover/chief-kit/test-himmel-gate.sh	1
@@ -761,7 +766,7 @@ scripts/lanes/test-profile-settings.sh	2
 scripts/lanes/test-plugin-profiles-automode.sh	1
 scripts/lanes/tests/test-cache-read-weights.sh	1
 scripts/lanes/tests/test-worker-burn.sh	1
-scripts/lanes/tests/test-stop-worker.sh	25
+scripts/lanes/tests/test-stop-worker.sh	7
 scripts/lib/test-api-credit-state.sh	11
 scripts/lib/test-bank-attribution.sh	0
 scripts/lib/test-bank-monitor.sh	11

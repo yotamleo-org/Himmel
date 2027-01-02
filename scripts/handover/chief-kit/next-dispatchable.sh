@@ -261,6 +261,11 @@
 set -u
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO="$(cd "$HERE/../../.." && pwd)"
+if [ -z "${TMPDIR:-}" ] && [ -r "$REPO/scripts/lib/himmel-tmp.sh" ]; then
+    # shellcheck source=scripts/lib/himmel-tmp.sh
+    TMPDIR="$(. "$REPO/scripts/lib/himmel-tmp.sh" && root="$(himmel_tmp_root)" && umask 077 && mkdir -p "$root" && printf '%s\n' "$root")" || TMPDIR=""
+    [ -z "$TMPDIR" ] || export TMPDIR
+fi
 
 # shellcheck source=../../lib/jira-project.sh
 . "$REPO/scripts/lib/jira-project.sh"
