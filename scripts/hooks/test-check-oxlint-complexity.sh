@@ -61,18 +61,7 @@ assert_says() {
     fi
 }
 
-HARDENING_GATE="$SCRIPT_DIR/check-oxlint-hardening.sh"
-if grep -q '^OXLINT_VERSION=1\.99\.0$' "$GATE"; then
-    echo "PASS gate pins OXLINT_VERSION=1.99.0"
-else
-    echo "FAIL gate must pin OXLINT_VERSION=1.99.0"
-    FAILED=$((FAILED + 1))
-fi
-
-complexity_pin=$(grep -oE '^OXLINT_VERSION=.*$' "$GATE")
-hardening_pin=$(grep -oE '^OXLINT_VERSION=.*$' "$HARDENING_GATE")
-assert_eq "complexity gate's OXLINT_VERSION matches the hardening gate's" \
-  "$hardening_pin" "$complexity_pin"
+PIN=$(node -p 'require(process.argv[1]).dependencies.oxlint' "$SCRIPT_DIR/../lint/landmines/package.json") || exit 1
 
 BUN_ONLY=$(fixture_mktemp_dir) || exit 1
 mkdir -p "$BUN_ONLY/scripts/lanes"
@@ -101,11 +90,22 @@ out=$(cd "$BUN_ONLY" && PATH="$BUN_ONLY_BIN" "$BASH_ABS" "$GATE" 2>&1) || rc=$?
 assert_eq "bun without bunx → gate passes (exit 0)" "0" "$rc"
 rec=$(cat "$BUN_ONLY/record.txt" 2>/dev/null || true)
 assert_says "bun without bunx → ran oxlint through bun x" "arg=x" "$rec"
-assert_says "bun without bunx → pinned package" "arg=oxlint@1.99.0" "$rec"
+assert_says "bun without bunx → pinned package" "arg=oxlint@$PIN" "$rec"
 rm -f "$BUN_ONLY/record.txt"
 rc=0
 out=$(cd "$BUN_ONLY" && OXLINT_STUB_REGRESSION=1 OXLINT_COMPLEXITY_MAX=22 PATH="$BUN_ONLY_BIN" "$BASH_ABS" "$GATE" 2>&1) || rc=$?
 assert_eq "bun without bunx → a regression still blocks (exit 1)" "1" "$rc"
+mkdir -p "$BUN_ONLY/scripts/hooks" "$BUN_ONLY/scripts/lint/landmines"
+cp "$GATE" "$BUN_ONLY/scripts/hooks/"
+printf '{\n  "dependencies": {\n    "oxlint": "9.8.7"\n  }\n}\n' > "$BUN_ONLY/scripts/lint/landmines/package.json"
+(cd "$BUN_ONLY" && PATH="$BUN_ONLY_BIN" "$BASH_ABS" scripts/hooks/check-oxlint-complexity.sh --files scripts/lint/landmines/package.json > out.txt 2>&1)
+rec=$(cat "$BUN_ONLY/record.txt" "$BUN_ONLY/out.txt")
+assert_says "a new version in package.json is the one that runs" "arg=oxlint@9.8.7" "$rec"
+assert_says "a new version looks at the whole surface" "arg=scripts/lanes" "$rec"
+echo '{}' > "$BUN_ONLY/scripts/lint/landmines/package.json"
+rc=0
+(cd "$BUN_ONLY" && PATH="$BUN_ONLY_BIN" "$BASH_ABS" scripts/hooks/check-oxlint-complexity.sh > /dev/null 2>&1) || rc=$?
+assert_eq "no version in package.json → refused (exit 2)" "2" "$rc"
 rm -rf "$BUN_ONLY" "$BUN_ONLY_BIN"
 
 FILES_FX=$(fixture_mktemp_dir) || exit 1
@@ -165,7 +165,7 @@ CRASH_BIN=$(fixture_mktemp_dir) || exit 1
 ln -s "$(command -v grep)" "$CRASH_BIN/grep"
 cat > "$CRASH_BIN/bun" <<EOF
 #!$BASH_ABS
-echo 'error: failed to fetch oxlint@1.99.0' >&2
+echo 'error: failed to fetch oxlint' >&2
 exit 1
 EOF
 chmod +x "$CRASH_BIN/bun"

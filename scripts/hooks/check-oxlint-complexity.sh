@@ -29,7 +29,13 @@
 set -uo pipefail
 
 OXLINT_COMPLEXITY_MAX="${OXLINT_COMPLEXITY_MAX:-58}"
-OXLINT_VERSION=1.99.0
+OXLINT_VERSION=$(< "${BASH_SOURCE[0]%/*}/../lint/landmines/package.json")
+OXLINT_VERSION=${OXLINT_VERSION##*\"oxlint\": \"}
+OXLINT_VERSION=${OXLINT_VERSION%%\"*}
+if ! [[ "$OXLINT_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    echo "check-oxlint-complexity: no oxlint version in scripts/lint/landmines/package.json" >&2
+    exit 2
+fi
 
 SURFACE_RE='^(scripts/(lanes|jira/src|telegram|luna-vitals|himmel-run)/|scripts/(hooks|observability)/[^/]+\.(mjs|js)$)'
 EXCLUDE_RE='(^|/)(dist|node_modules|fixtures|__fixtures__)/'
@@ -39,7 +45,7 @@ if [ "${1:-}" = "--files" ]; then
     files_mode=1
     shift
     for f in "$@"; do
-        case "$f" in .pre-commit-config.yaml|.oxlintrc.json|scripts/hooks/check-oxlint-complexity.sh) files_mode=0; break ;; esac
+        case "$f" in .pre-commit-config.yaml|.oxlintrc.json|scripts/hooks/check-oxlint-complexity.sh|scripts/lint/landmines/package.json) files_mode=0; break ;; esac
         [[ "$f" =~ $SURFACE_RE ]] || continue
         [[ "$f" =~ $EXCLUDE_RE ]] && continue
         case "$f" in *.js|*.mjs|*.cjs|*.jsx|*.ts|*.mts|*.cts|*.tsx) ;; *) continue ;; esac
