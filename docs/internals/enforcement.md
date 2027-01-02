@@ -5119,7 +5119,7 @@ It **always exits 0** — a broken warn-only hook must never stall a session.
 **In the small checks, with no setting:** `scripts/ci/lint-changed.sh` ends with the
 user pages to read for the change (`scripts/docs/pages-for-change.py`). It names the
 pages from the `advise` rows, and the pages that changed in at least a third of the
-earlier commits that changed the same program. It stops nothing. On 80 merged changes
+earlier commits that changed the same program, and at least twice. It stops nothing. On 80 merged changes
 it spoke up 33 times and named the right page for 6 of the 12 that left a user page
 wrong; the reader is asked for the rest.
 
