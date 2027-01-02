@@ -4,7 +4,6 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { checkWords, decisionsDirFor, GLOSS_OPENERS, parseQuestion, renderQuestion, resolveDecision, shortAnswer } from './verbatim.js';
-const KP = "HIMMEL";
 
 const FILE = 'Operator, verbatim:\n\n"Approved one more round"\n\nAnswering the ask on ACME-1: stop and park.\n';
 
