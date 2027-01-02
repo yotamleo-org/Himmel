@@ -83,7 +83,9 @@ scripts/eval/mcp-tasks-probe/test-probe.sh	10
 scripts/eval/qmd-quality/test-qmd-burst-proof.sh	10
 scripts/eval/relay-cost/test-relay-cost.sh	16
 scripts/eval/retrieval-eval/test-retrieval-eval.sh	40
-scripts/eval/review-panel/test-review-panel.sh	854
+scripts/eval/review-panel/test-review-panel.sh	125
+scripts/eval/review-panel/test-review-panel-c.sh	70
+scripts/eval/review-panel/test-review-panel-d.sh	78
 scripts/eval/routing/test-score.sh	17
 scripts/eval/steering-cull/test-steering-cull.sh	12
 scripts/eval/test-eval-runs.sh	16
@@ -198,7 +200,7 @@ scripts/hooks/test-session-end-timeout-budget.sh	12
 scripts/hooks/test-stop-chief-idle-guard.sh	20
 scripts/hooks/test-telegram-session-end.sh	16
 scripts/lanes/test-worker-pr-open.sh	64
-scripts/lanes/tests/test-stop-worker.sh	20
+scripts/lanes/tests/test-stop-worker.sh	7
 scripts/lib/test-afk-sudo.sh	113
 scripts/lib/test-api-credit-state.sh	23
 scripts/lib/test-bank-monitor.sh	9

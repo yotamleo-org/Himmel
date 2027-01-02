@@ -484,7 +484,7 @@ mkdir -p "$YD/bus" "$YD/gh-pr-checks" "$YD/plain" "$YD/quoted" "$YD/block" "$YD/
 cat > "$YD/bus/SKILL.md" <<'EOF'
 ---
 name: bus
-description: Use when you hold or send himmel-bus messages (bus #n from <name>, send/read tools, bus wait) — the protocol in short.
+description: Use when you hold or send session messages (bus #n from <name>, send/read tools, bus wait) — the protocol in short.
 ---
 
 body
@@ -575,7 +575,7 @@ assert_contains "Y1: [desc-truncated] reports the cut" "[desc-truncated]" "$OUTY
 OUTY2A="$(ylint "$YD/bus/SKILL.md")"
 OUTY2B="$(ylint "$YD/gh-pr-checks/SKILL.md")"
 OUTY2C="$(ylint "$YD/cmds/clip-relevance-weekly.md")"
-assert_contains "Y2: base himmel-bus bus file is [desc-truncated]" "[desc-truncated]" "$OUTY2A"
+assert_contains "Y2: base bus skill file is [desc-truncated]" "[desc-truncated]" "$OUTY2A"
 assert_contains "Y2: base gh-pr-checks file is [desc-truncated]" "[desc-truncated]" "$OUTY2B"
 assert_contains "Y2: base clip-relevance-weekly command is [desc-yaml-error]" "[desc-yaml-error]" "$OUTY2C"
 
