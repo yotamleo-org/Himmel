@@ -323,8 +323,10 @@ function mergePrintedProblems({ command, worker }) {
 test('every printed merge-on-green and merge-fork-pr command matches one allow pattern of the profile it is printed for', () => {
   const spans = docSpans(MERGE_SCRIPT, MERGE_SCAN_ROOTS, MERGE_SPAN_EXCLUDES).map((s) => ({ ...s, worker: WORKER_FACING_DOCS.includes(s.where.split(':')[0]) }));
   const printfs = mergePrintfCommands();
-  assert.ok(spans.some((s) => s.worker) && spans.some((s) => !s.worker), 'anti-vacuity: worker-facing and chief-facing doc spans');
-  assert.ok(spans.length >= 4, `anti-vacuity: expected the doc spans, got ${spans.length}`);
+  assert.ok(spans.some((s) => !s.worker), 'anti-vacuity: chief-facing doc spans');
+  const workerPages = new Set(spans.filter((s) => s.worker).map((s) => s.where.split(':')[0]));
+  assert.deepEqual([...workerPages], ['docs/handover/afk-mode.md'], 'only the page on a run in a project of your own prints a merge command; a himmel worker never merges');
+  assert.ok(spans.length >= 2, `anti-vacuity: expected the doc spans, got ${spans.length}`);
   assert.equal(printfs.length, 2, 'anti-vacuity: the worker GO message go-deliver.sh words for go.sh, with and without --go');
   const bad = [];
   for (const hit of [...spans, ...printfs]) {
@@ -338,7 +340,7 @@ test('the merge printed-form check refuses the retired relative worker spelling 
   assert.notDeepEqual(mergePrintedProblems({ command: 'bash scripts/handover/merge-on-green.sh --jira-transition', worker: true }), []);
   assert.notDeepEqual(mergePrintedProblems({ command: 'bash <anchor>/scripts/handover/merge-fork-pr.sh o/r 1 a', worker: false }), []);
   assert.notDeepEqual(mergePrintedProblems({ command: 'timeout 90 bash scripts/handover/merge-on-green.sh 1', worker: false }), []);
-  assert.deepEqual(mergePrintedProblems({ command: 'bash <anchor>/scripts/handover/merge-on-green.sh --jira-transition --go f', worker: true }), []);
+  assert.deepEqual(mergePrintedProblems({ command: 'bash <anchor>/scripts/handover/merge-on-green.sh --jira-transition', worker: true }), []);
   assert.deepEqual(mergePrintedProblems({ command: 'bash scripts/handover/merge-fork-pr.sh o/r 1 a', worker: false }), []);
 });
 

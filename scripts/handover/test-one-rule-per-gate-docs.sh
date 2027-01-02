@@ -61,7 +61,7 @@ lacks 'D1 configuration: the run-mode wait is not foreground' "$config" 'Run the
 lacks 'D1 configuration: run_in_background is not forbidden' "$config" "poll loop or use \`run_in_background\`"
 has 'D1 configuration: a long wait runs with run_in_background' "$config" "run a long wait with \`run_in_background\`"
 lacks 'D7 check-ci: merge is not "an operator action"' "$checkci" 'merge stays an operator action'
-has 'D7 check-ci: a chief worker merges on the GO' "$checkci" 'merges only on the chief'"'"'s GO'
+has 'D7 check-ci: a chief worker merges nothing' "$checkci" 'A chief worker never merges'
 
 gates="$(cat "$GATES")"
 lacks 'D7 validation-gates: no "operator retains the physical merge"' "$gates" 'retains the physical'
@@ -69,7 +69,7 @@ lacks 'D7 validation-gates: no "merge (operator)" checkpoint' "$gates" 'merge (o
 lacks 'D7 validation-gates: no "operator merge" chain step' "$gates" '→ operator merge'
 claude_row="$(grep -F '| Code diff (Claude lane) |' "$GATES")"
 has 'D7 validation-gates: the Claude-lane row merges on the chief GO' "$claude_row" 'chief GO at the reviewed head'
-has 'D7 validation-gates: the Claude-lane row merges with merge-on-green.sh' "$claude_row" 'merge-on-green.sh'
+has 'D7 validation-gates: the Claude-lane row ends with GitHub merging' "$claude_row" 'GitHub merges'
 owner="$(printf '%s\n' "$gates" | awk '/^\*\*Verdict owner:\*\*/ { f = 1 } f && /^$/ { exit } f { print }')"
 has 'D7 validation-gates: the verdict owner paragraph names go.sh' "$owner" 'go.sh'
 graph="$(section "$GATES" '^## The gate graph')"

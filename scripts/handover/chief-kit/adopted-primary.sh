@@ -35,7 +35,7 @@ dir="${1:-}"
 [ -d "$dir" ] || exit 1
 command -v node >/dev/null 2>&1 || exit 1
 
-abs="$(cd -P "$dir" 2>/dev/null && pwd -P)" || exit 1 # swallow-ok: an unresolvable dir is no match (exit 1)
+abs="$(cd -P "$dir" 2>/dev/null && pwd -P)" || exit 1
 top="$(git -C "$abs" rev-parse --show-toplevel 2>/dev/null)" || top="" # swallow-ok: empty top fails the match
 top="$(cd -P "$top" 2>/dev/null && pwd -P)" || top="" # swallow-ok: same, an unresolvable top is never matched
 harness_common="$(git -C "$(dirname "$0")" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || harness_common="" # swallow-ok: no harness root, no registry, no match

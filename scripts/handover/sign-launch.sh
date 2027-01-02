@@ -33,7 +33,7 @@ jira() {
 
 
 mirror_dir() {
-    (. "$REPO/scripts/lib/jira-project.sh" 2>/dev/null && jira_mirror_dir 2>/dev/null) || true  # swallow-ok: no mirror path means no closed-key filter
+    (. "$REPO/scripts/lib/jira-project.sh" 2>/dev/null && jira_mirror_dir 2>/dev/null) || true
 }
 
 
