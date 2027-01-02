@@ -10,7 +10,8 @@
     "HIMMEL-WeeklyRollup",
     "HIMMEL-SecurityAudit",
     "HIMMEL-UpstreamWatch",
-    "HIMMEL-VaultStall"
+    "HIMMEL-VaultStall",
+    "HIMMEL-T3Notes"
   ],
   "stopFiles": [
     { "id": "holds:write", "file": ".himmel/state/holds/OFF", "off": "rm ~/.himmel/state/holds/OFF", "on": "mkdir -p ~/.himmel/state/holds && touch ~/.himmel/state/holds/OFF" },

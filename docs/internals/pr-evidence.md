@@ -2,30 +2,45 @@
 
 A behaviour PR shows what it changes with a Before | After recording of one committed driver, and the recording is tied to the proof the ticket owes. The Before side runs the driver at the PR base, the After side at the PR head. Both sides run the same driver bytes. A merged PR can be re-recorded at its merge commit to close the owed proof.
 
-## A change of a page
+## Before and after on a pull request
 
-A page is shown with the separate tool `before-after`, not with the recorder below, which shows terminal text only. The tool runs one command on the old and on the new version and puts the two results side by side. What counts as proof, and who judges it, stays here: [the table of proofs](../handover/worker-sections/shell-and-tests.md#tests).
+The separate, public tool [before-after](https://github.com/yotamleo-org/before-after) runs one command on the old and on the new version and puts the two results side by side on the pull request: pictures, a video, or what the command printed. It carries the proof of a page and of code. What counts as proof, and who judges it, stays here: [the table of proofs](../handover/worker-sections/shell-and-tests.md#tests). The recorder described below is the older way.
 
-Commit first, then record. For the web pages a ready command takes pictures of the pages you name, wide and on a phone, with made-up data:
+Get it once: clone the repository and run `npm link` in the clone, or start `node <clone>/bin/before-after.mjs` in place of `before-after`. Its README lists the programs it needs.
+
+Commit first, then record, then attach once the pull request is open. A new commit needs a new recording.
+
+**A page.** A ready command takes pictures of the web pages you name, wide and on a phone, with made-up data:
 
 ```bash
 before-after run --on instabox --with scripts/config-ui/tests/e2e -- \
   "bash scripts/config-ui/tests/e2e/record-pages.sh config 'status?view=workflow'"
+before-after attach --pr <number>
 ```
 
-A change that shows only after a click needs a script of its own; the tool's own example is a start. Look at the pictures before you send them: they must show the change.
+A change that shows only after a click needs a script of its own; the tool's example is a start. Look at the pictures before you attach them: they must show the change.
 
-After the pull request is open, one command attaches them, from the main checkout:
+**Code.** The command is the one test that fails before the change and passes after it. `--with` lays the new test over the old version, `--git` gives the copy a repository:
+
+```bash
+before-after run --on instabox --git --with <test file> -- "bash <test file>"
+```
+
+The pull request then says "The command failed before and passes after". Read the old side: it must fail for the reason you expect. One command of a few minutes, no long suite; the output becomes part of the pull request's text, so keep it short.
+
+**On the Jira ticket too.** One command, from the main checkout, attaches the recording to the pull request and, when you want that, to the ticket:
 
 ```bash
 node <primary checkout>/scripts/before-after/attach.mjs <pull request number> <ticket> [folder]
 ```
 
-- The pictures go into the text of the pull request. A new commit needs a new recording.
-- They go on the Jira ticket too when `himmelctl config set jira.attachProof on` was said. It is off by default, and then nothing is sent to Jira.
+It sends files to the ticket only after `himmelctl config set jira.attachProof on`. The setting is off by default, and then nothing is sent to Jira.
+
+**Limits**
+
 - `--on instabox` sends the committed code to a rented machine. An unpublished change to a guard or a trust file (`scripts/ci/ci-trust-paths.txt`) never goes there: record it after the push, or on a computer of your own with `--on local`.
 - No scan finds a key inside a picture. Record made-up data only, never a page of your own installation.
-- No picture makes sense? The pull request says so in one line: `Before/after: not needed, because <reason>`.
+- No before and after makes sense? The pull request says so in one line: `Before/after: not needed, because <reason>`.
 
 ## Invocation
 

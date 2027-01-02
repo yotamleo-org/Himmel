@@ -347,7 +347,7 @@ _suite_timeout_for() {
       printf '1200' ;;
     scripts/handover/chief-kit/test-gen-briefs.sh|*/scripts/handover/chief-kit/test-gen-briefs.sh)
       printf '900' ;;
-    scripts/evidence/test-gate.sh|*/scripts/evidence/test-gate.sh)
+    scripts/evidence/test-gate.sh|scripts/evidence/test-gate-b.sh|*/scripts/evidence/test-gate.sh|*/scripts/evidence/test-gate-b.sh)
       printf '900' ;;
     scripts/handover/test-merge-on-green-b.sh|*/scripts/handover/test-merge-on-green-b.sh)
       printf '900' ;;
@@ -474,6 +474,7 @@ scripts/handover/chief-kit/test-chief-wait-unclosed.sh  # prim-ok: skip-list rea
 scripts/handover/chief-kit/test-quota-no-hang.sh  # prim-ok: skip-list reason text, no path is canonicalised here
 scripts/evidence/test-compose.sh
 scripts/evidence/test-gate.sh
+scripts/evidence/test-gate-b.sh
 scripts/evidence/test-prove.sh
 scripts/evidence/test-publish.sh
 scripts/evidence/test-record.sh
