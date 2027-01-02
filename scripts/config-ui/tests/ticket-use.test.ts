@@ -116,6 +116,13 @@ test("a turn that was still at work when its successors were counted is counted 
     collectTicketUse(env, Infinity, NOW + later);
     expect(sums()).toEqual({ "ACME-5": 2000, "ACME-6": 2000 });
   }
+  db.exec("DELETE FROM orchestration_v2_projection_provider_turns WHERE provider_turn_id = 'new'");
+  collectTicketUse(env, Infinity, NOW + 2);
+  add(turn("same number", "u", "19:20"));
+  for (const later of [3, 4]) {
+    collectTicketUse(env, Infinity, NOW + later);
+    expect(sums()).toEqual({ "ACME-5": 2000, "ACME-6": 3000 });
+  }
 });
 
 test("only known projects are tickets, and a message that names several says nothing", () => {

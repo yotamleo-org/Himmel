@@ -16,7 +16,7 @@ const HOUR = 3_600_000, BLOCK = 300_000, OPEN = HOUR / 4, FIRST_DAYS = 35, PAGE 
 /** silent: turns whose provider reported no use; unpriced: turns whose model has no price. Neither is 0 dollars. */
 export type UseRow = { day: string; ticket: string; provider: string; usd: number; tokens: number; turns: number; unpriced: number; silent: number };
 type Sums = { rows: Record<string, UseRow>; blocks: Record<string, number[]> };
-/** closed holds turns that are never read again. last is the newest turn looked at, by id too, as compacting T3 Code's store can number its rows anew.
+/** closed holds turns that are never read again. last is the newest turn looked at, by id too: compacting T3 Code's store can number its rows anew, and a new turn takes the number of a deleted last one.
  *  late names the turns up to there that had not ended or ended in the last quarter of an hour: each run looks at them again and counts the ended ones in open. */
 type Store = { until: string; last: { id: string; row: number }; late: string[]; named: Record<string, string>; closed: Sums; open: Sums };
 
@@ -121,7 +121,7 @@ export function collectTicketUse(env: Env, budgetMs = Infinity, now = Date.now()
       const turns = new Map(read.map((t) => [t.id, t]));
       for (const k of page) {
         if (performance.now() > stop) return false;
-        if (k.row > store.last.row) store.last = { id: k.id, row: k.row };
+        if (k.row >= store.last.row) store.last = { id: k.id, row: k.row };
         const t = k.ended ? turns.get(k.id) : undefined, seen = k.ended ?? k.began;
         late.delete(k.id);
         if ((seen && seen < first) || (k.ended && !t)) continue;
@@ -136,12 +136,15 @@ export function collectTicketUse(env: Env, budgetMs = Infinity, now = Date.now()
       }
       return true;
     };
-    store.last.row = (db.query(`${key} WHERE provider_turn_id = ?`).get(store.last.id) as Key | null)?.row ?? store.last.row;
+    const last = db.query(`${key} WHERE provider_turn_id = ?`).get(store.last.id) as Key | null;
+    if (last) store.last.row = last.row;
     let done = count(db.query(`${key} WHERE provider_turn_id IN (SELECT value FROM json_each(?)) ORDER BY rowid`).all(JSON.stringify(store.late)) as Key[]);
+    let after = last ? last.row : store.last.row - 1;
     while (done) {
-      const page = db.query(`${key} WHERE rowid > ? ORDER BY rowid LIMIT ${PAGE}`).all(store.last.row) as Key[];
+      const page = db.query(`${key} WHERE rowid > ? ORDER BY rowid LIMIT ${PAGE}`).all(after) as Key[];
       if (!page.length) break;
       done = count(page);
+      after = page.at(-1)!.row;
     }
     store.open = open;
     store.late = [...late];
