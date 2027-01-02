@@ -441,7 +441,7 @@ expect_eq "L1 --list on a profile named relay exits 2" "$rc" 2
 printf '{"profiles":{"design":{},"x_relay":{}}}\n' > "$T/reg-relay2.json"
 env T3_AP_REGISTRY="$T/reg-relay2.json" bash "$GEN" --list >/dev/null 2>&1; rc=$?
 expect_eq "L1 --list on a profile ending _relay exits 2" "$rc" 2
-for role in signer maintainer-hooks maintainer-billed chief-relay t3-relay release-manager operator user console-judge; do
+for role in maintainer-hooks maintainer-billed chief-relay t3-relay release-manager operator user console-judge; do
     jq -n --arg role "$role" '{profiles:{($role):{resolve:"addon",fromProfiles:["design"]}}}' > "$T/denied-reg.json"
     env T3_AP_REGISTRY="$T/denied-reg.json" bash "$GEN" --list >/dev/null 2>&1; rc=$?
     expect_eq "denied Antigravity registry role $role" "$rc" 2
@@ -1007,8 +1007,8 @@ expect_eq "chief-not-denied: --list on the shipped registry names it" "$(env T3_
 jq -n '{profiles:{chief:{resolve:"addon",fromProfiles:["design"]}}}' > "$T/chief-ok-reg.json"
 env T3_AP_REGISTRY="$T/chief-ok-reg.json" bash "$GEN" --list >/dev/null 2>&1; rc=$?
 expect_eq "chief-not-denied: a registry role chief is accepted" "$rc" 0
-expect_eq "denied-kept: deniedRoles is the base list minus chief" "$(jq -c '.deniedRoles' "$REAL_REGISTRY")" '["signer","maintainer-hooks","chief-relay","t3-relay","release-manager","operator","user","console-judge"]'
-for role in signer maintainer-hooks maintainer-billed chief-relay t3-relay release-manager operator user console-judge chief_relay; do
+expect_eq "denied-kept: deniedRoles is the base list minus chief" "$(jq -c '.deniedRoles' "$REAL_REGISTRY")" '["maintainer-hooks","chief-relay","t3-relay","release-manager","operator","user","console-judge"]'
+for role in maintainer-hooks maintainer-billed chief-relay t3-relay release-manager operator user console-judge chief_relay; do
     jq -n --arg role "$role" '{profiles:{worker:{resolve:"addon",fromProfiles:[$role]}}}' > "$T/denied-kept.json"
     env T3_AP_REGISTRY="$T/denied-kept.json" bash "$GEN" --list >/dev/null 2>&1; rc=$?
     expect_eq "denied-kept: $role as a fromProfile" "$rc" 2
@@ -1016,9 +1016,9 @@ for role in signer maintainer-hooks maintainer-billed chief-relay t3-relay relea
     env T3_AP_REGISTRY="$T/denied-kept.json" bash "$GEN" --list >/dev/null 2>&1; rc=$?
     expect_eq "denied-kept: $role as a registry role" "$rc" 2
 done
-jq -n '{profiles:{worker:{resolve:"addon",fromProfiles:["signer"]}}}' > "$T/denied-kept.json"
+jq -n '{profiles:{worker:{resolve:"addon",fromProfiles:["user"]}}}' > "$T/denied-kept.json"
 env T3_AP_REGISTRY="$T/denied-kept.json" bash "$GEN" --list >/dev/null 2>&1; rc=$?
-expect_eq "denied-kept: signer in fromProfiles" "$rc" 2
+expect_eq "denied-kept: user in fromProfiles" "$rc" 2
 for prof in design creative worker other; do
     jq -n --arg p "$prof" '{profiles:{($p):{resolve:"addon",fromProfiles:["chief"]}}}' > "$T/chief-only.json"
     env T3_AP_REGISTRY="$T/chief-only.json" bash "$GEN" --list >/dev/null 2>&1; rc=$?
@@ -1033,7 +1033,7 @@ expect_eq "chief-only: the shipped design profile gaining fromProfiles chief is 
 jq -n '{profiles:{chief:{resolve:"addon",fromProfiles:["chief"]}}}' > "$T/chief-only.json"
 env T3_AP_REGISTRY="$T/chief-only.json" bash "$GEN" --list >/dev/null 2>&1; rc=$?
 expect_eq "chief-only: the profile named chief may use fromProfiles chief" "$rc" 0
-jq -n '{profiles:{chief:{resolve:"addon",fromProfiles:["chief","signer"]}}}' > "$T/chief-only.json"
+jq -n '{profiles:{chief:{resolve:"addon",fromProfiles:["chief","user"]}}}' > "$T/chief-only.json"
 env T3_AP_REGISTRY="$T/chief-only.json" bash "$GEN" --list >/dev/null 2>&1; rc=$?
 expect_eq "chief-only: the chief profile still refuses a denied role beside chief" "$rc" 2
 
@@ -1282,7 +1282,7 @@ expect_eq "D7 and the refusal exits 2" "$rc" 2
 rm -rf "$HOME/.gemini"
 
 write_installed
-printf '%s\n' '{"base":["c@mp","b@mp"],"floor":["g@mp"],"profiles":{"worker-docs":{"drop":["b@mp"],"enable":["d@mp"]},"signer":{}}}' > "$T/pp-resolve.json"
+printf '%s\n' '{"base":["c@mp","b@mp"],"floor":["g@mp"],"profiles":{"worker-docs":{"drop":["b@mp"],"enable":["d@mp"]},"user":{}}}' > "$T/pp-resolve.json"
 res() { env T3_AP_REGISTRY="$1" T3_AP_PLUGIN_PROFILES="$T/pp-resolve.json" bash "$GEN" --resolve --profile "$2" 2>/dev/null | cut -f2 | LC_ALL=C sort | tr '\n' ' '; }
 printf '%s\n' '{"profiles":{"zeta":{"resolve":"role","fromProfiles":["worker-docs"]},"worker":{"resolve":"addon","fromProfiles":["worker-docs"]}}}' > "$T/reg-resolve.json"
 fresh
@@ -1324,7 +1324,7 @@ vrow "a non-boolean generated exits 2" '.profiles.zeta.generated = "yes"' 2
 vrow "a string allowPluginSkills exits 2" '.profiles.zeta.allowPluginSkills = "d@mp"' 2
 vrow "a generated entry without fromProfiles exits 2" 'del(.profiles.zeta.fromProfiles)' 2
 vrow "a generated entry without resolve exits 2" 'del(.profiles.zeta.resolve)' 2
-vrow "denied generated entry refused" '.profiles.zeta.fromProfiles = ["signer"]' 2
+vrow "denied generated entry refused" '.profiles.zeta.fromProfiles = ["user"]' 2
 
 M="$T/mirror"
 mkdir -p "$M/scripts/lanes" "$M/scripts/t3" "$M/scripts/codex" "$M/scripts/verify" "$M/scripts/docs" "$M/.agents/skills"
@@ -1343,7 +1343,7 @@ jq -n '
               "worker-impl":{antigravity:{state:"hand",via:"worker"},codex:off},
               "worker-docs":{antigravity:{state:"generate",resolve:"role"},codex:off}},
    pluginPortability:{"a@mp":row(["a1","a2"]),"b@mp":row(["b1"]),"d@mp":row(["higgsfield-generate","higgsfield-soul-id"]),"g@mp":row(["g1"])}}' > "$M/scripts/lanes/profile-matrix.json"
-printf '%s\n' '{"deniedRoles":["signer"],"profiles":{"design":{"resolve":"addon","fromProfiles":["design"],"excludeSkills":["higgsfield-soul-id"],"localSkills":[{"path":"scripts/t3/agy-skills/skills","include":["gemini-prompting"]}]},"worker":{"resolve":"role","fromProfiles":["worker-impl"],"skillAllow":["a1","b1"],"localSkills":[{"path":"scripts/t3/agy-skills/skills","include":["gemini-prompting"]}]}}}' > "$M/scripts/t3/antigravity-profiles.json"
+printf '%s\n' '{"deniedRoles":["user"],"profiles":{"design":{"resolve":"addon","fromProfiles":["design"],"excludeSkills":["higgsfield-soul-id"],"localSkills":[{"path":"scripts/t3/agy-skills/skills","include":["gemini-prompting"]}]},"worker":{"resolve":"role","fromProfiles":["worker-impl"],"skillAllow":["a1","b1"],"localSkills":[{"path":"scripts/t3/agy-skills/skills","include":["gemini-prompting"]}]}}}' > "$M/scripts/t3/antigravity-profiles.json"
 printf '{"profiles":{}}\n' > "$M/scripts/codex/codex-profiles.json"
 node "$HERE/../lanes/profile-matrix.mjs" --write --root "$M" >/dev/null 2>"$T/mirror.err"; expect_eq "generator mirror equals resolver: the fixture matrix writes" "$?" 0
 node "$HERE/../lanes/profile-matrix.mjs" --json --root "$M" > "$T/mirror.json" 2>>"$T/mirror.err"

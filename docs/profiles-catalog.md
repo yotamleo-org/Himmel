@@ -46,7 +46,6 @@ A route's model column is its resolved class (leaf, standard, deep, top); severa
 | operator | launch | - | - | enable: -; deny: - | - | default | `<no settings overlay: profile-settings.sh writes no file for it; start claude without --settings>` |
 | readiness | launch | - | - | enable: -; deny: - | - | default | `claude --settings "$(bash scripts/lanes/profile-settings.sh readiness)" --mcp-config "$(bash scripts/lanes/profile-settings.sh readiness --mcp-config)" --strict-mcp-config` |
 | release-manager | launch | - | - | enable: -; deny: - | qmd | default | `claude --settings "$(bash scripts/lanes/profile-settings.sh release-manager)" --mcp-config "$(bash scripts/lanes/profile-settings.sh release-manager --mcp-config)" --strict-mcp-config` |
-| signer | launch | - | - | enable: -; deny: NotebookEdit, DesignSync, CronCreate, CronDelete, CronList, ScheduleWakeup, ReportFindings, RemoteTrigger, Artifact, AskUserQuestion, SendFeedback, WebFetch, WebSearch | - | default | `claude --settings "$(bash scripts/lanes/profile-settings.sh signer)" --mcp-config "$(bash scripts/lanes/profile-settings.sh signer --mcp-config)" --strict-mcp-config` |
 | t3-relay | launch | - | - | enable: -; deny: Agent, Task | qmd | default | `claude --settings "$(bash scripts/lanes/profile-settings.sh t3-relay)" --mcp-config "$(bash scripts/lanes/profile-settings.sh t3-relay --mcp-config)" --strict-mcp-config` |
 | telegram | launch | - | - | enable: obsidian-triage@himmel; deny: - | qmd | default | `claude --settings "$(bash scripts/lanes/profile-settings.sh telegram)" --mcp-config "$(bash scripts/lanes/profile-settings.sh telegram --mcp-config)" --strict-mcp-config` |
 | user | launch | - | - | enable: lean-skills@himmel, find-docs@himmel, pstack@himmel; deny: - | - | default | `claude --settings "$(bash scripts/lanes/profile-settings.sh user)"` |
@@ -162,7 +161,6 @@ UI-only instances are for UI/UX and visual or creative work, not for Minerva spe
 | `claudeAgent_maintainer-hooks` | Claude | maintainer-hooks | no | maintainer-hooks, operator only |
 | `claudeAgent_readiness` | Claude | readiness | no | Restricted readiness probe |
 | `claudeAgent_release-manager` | Claude | release-manager | no | Jira release manager |
-| `claudeAgent_signer` | Claude | signer | no | Slim spec signer |
 | `claudeAgent_t3-relay` | Claude | t3-relay | no | T3 thread relay |
 | `claudeAgent_telegram` | Claude | telegram | no | Telegram bridge session |
 | `claudeAgent_user` | Claude | user | no | Interactive operator full toolkit |
