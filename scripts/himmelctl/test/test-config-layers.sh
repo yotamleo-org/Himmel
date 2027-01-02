@@ -39,7 +39,7 @@ missing=$(names '.class == "config" and (.envOnly | not)' | while read -r k; do
 is "config list names every setting of himmel.conf" "" "$missing"
 is "and each once" "" "$(jq -r '.rows[].key // empty' <<< "$rows" | sort | uniq -d)"
 is "every one with a word on what it does" "" "$(jq -r '.rows[] | select(.key and (.explanation | not)) | .key' <<< "$rows")"
-has "get says it too" "$(jq -r '.keys[] | select(.name == "CR_PROFILE") | .explanation' "$HERE/../lib/config-keys.json")" "$(run get CR_PROFILE)"
+has "the list says it in the terminal too" "$(jq -r '.keys[] | select(.name == "CR_PROFILE") | .explanation' "$HERE/../lib/config-keys.json")" "$(run list CR_PROFILE)"
 is "a setting of a project can stand in three places" "computer,local,project" "$(jq -r '.rows[] | select(.key == "CR_PROFILE") | .layers | join(",")' <<< "$rows")"
 is "a setting of the computer in two" "computer,local" "$(jq -r '.rows[] | select(.key == "USER_SLUG") | .layers | join(",")' <<< "$rows")"
 
@@ -65,7 +65,6 @@ run set commit.ticketIdRequired on --layer project > /dev/null
 is "one that asks for a tracker finds the tracker of the project" 1 "$(line TICKET_ID_REQUIRED=1 "$tmp/project/.himmel/project.conf")"
 has "a setting with a path of its own is found by its name too" "commit.tracker: local (layer: project.conf)" "$(run get TRACKER)"
 has "a setting only the operator sets says so" "[operator-only]" "$(run list CR_PROFILE)"
-has "and one with a path says what it does" "$(jq -r '.keys[] | select(.name == "HIMMEL_TRACKER_TEAM_MODE") | .explanation' "$HERE/../lib/config-keys.json")" "$(run get tracker.teamMode)"
 run set HIMMEL_TRACKER_TEAM_MODE on --layer local > /dev/null
 is "also in the local file" 1 "$(line HIMMEL_TRACKER_TEAM_MODE=on "$conf/himmel.conf.local")"
 

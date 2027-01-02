@@ -551,7 +551,7 @@ loop; run a long wait with `run_in_background`.
 ### config.json sections
 
 `himmelctl config list` shows every setting with its value and where the value
-comes from; `config get`, `config set` and `config reset` work on one path. A
+comes from, and what each setting of `himmel.conf` does; `config get`, `config set` and `config reset` work on one path. A
 path marked protected is changed only from your own terminal: a command run by
 an agent session is refused, and so is one typed behind a `!` prefix. Anything
 not under an unprotected path below is protected.

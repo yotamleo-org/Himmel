@@ -190,7 +190,8 @@ commands:
                             config set <path> <value> [--json] [--layer <l>] [--dry-run]
                             config reset <path> [--yes] [--layer <l>] [--dry-run]
                           every setting of himmel.conf is a path by its own
-                            name, such as CR_PROFILE; config list shows them
+                            name, such as CR_PROFILE; config list shows
+                            them and says what each one does
                           --layer says where such a setting stands: computer
                             (himmel.conf), local (himmel.conf.local, never
                             shared) or project (.himmel/project.conf, shared
@@ -5534,14 +5535,10 @@ async function cmdConfigGetPath(keys) {
   if (Object.prototype.hasOwnProperty.call(CONF_GET_KEYS, dotted) || PLAIN_KEYS.has(dotted)) {
     warnMovedHome();
     const got = confValue(confKeyOf(keys));
-    console.log(CONF_KEYS.get(confKeyOf(keys)).explanation);
     console.log(`${dotted}: ${shown(got.value)} (layer: ${got.layer})`);
     return 0;
   }
-  if (isBehaviourPath(keys)) {
-    if (RESET_KEYS[dotted]) console.log(CONF_KEYS.get(RESET_KEYS[dotted]).explanation);
-    return cmdConfigGet(keys);
-  }
+  if (isBehaviourPath(keys)) return cmdConfigGet(keys);
   const target = await registryTarget(keys);
   if (!lunaConfigLib.pathSpec(keys) || (target && !target.known)) {
     console.error(`himmelctl: unknown config path: ${dotted}`);
@@ -5642,6 +5639,7 @@ async function cmdConfigList(prefix, args) {
   for (const row of rows) {
     const guard = row.tier ? ` tier=${row.tier} mustRun=${row.mustRun}` : '';
     console.log(`${row.path}: ${shown(row.value === null ? undefined : row.value)} (layer: ${row.layer})${guard}${row.protected || row.operatorOnly ? ' [operator-only]' : ''}`);
+    if (row.explanation) console.log(`    ${row.explanation}`);
   }
   if (hardGuards) console.log(`hard guards: ${hardGuards} (always enforce; not listed)`);
   for (const entry of invalid) console.log(`invalid: ${entry.path}: ${entry.reason}`);
