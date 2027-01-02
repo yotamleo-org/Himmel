@@ -1,7 +1,7 @@
 // thin DOM glue. All markup comes from render.js.
 import { renderInventory, renderHeader, renderProbe, reviewGateDraft } from "/render.js";
 import { renderHealth, verdict, parseView, projectVerdict, chiefLiveFor } from "/health.js";
-import { renderToolHealth, toolHealthLoader, toolHealthHref, wantsRead } from "/tool-health.js";
+import { renderToolHealth, toolHealthLoader, toolHealthHref } from "/tool-health.js";
 import { renderCost, sizeBars } from "/cost.js";
 import { renderChecks } from "/checks.js";
 import { renderJudges } from "/judges.js";
@@ -614,7 +614,7 @@ async function saveSecret(name, op, input) {
 function loadToolHealth(force = false) {
   const { health: toolHealth, inventory: toolInventory, reviewers: toolReviewers } = thLoaders();
   const q = new URLSearchParams(thUi.filters).toString();
-  if (force || q !== thQuery || wantsRead(toolHealth.state)) { thQuery = q; toolHealth.load(q); }
+  if (force || q !== thQuery || (!toolHealth.state.loading && (!toolHealth.state.data || toolHealth.state.data.keptAt))) { thQuery = q; toolHealth.load(q); }
   if (force || (!toolInventory.state.data && !toolInventory.state.loading)) toolInventory.load("");
   if (force || (!toolReviewers.state.data && !toolReviewers.state.loading)) toolReviewers.load("");
 }
