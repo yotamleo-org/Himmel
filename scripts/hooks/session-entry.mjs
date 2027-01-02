@@ -37,8 +37,7 @@ function mainCheckout() {
 }
 
 function chiefInT3() {
-  if (env.NEEDS_YOU_CHIEF_PROBE) return true;
-  if (!env.T3CODE_THREAD_ID) return false;
+  if (env.NEEDS_YOU_CHIEF_PROBE || !env.T3CODE_THREAD_ID) return true;
   try {
     const { chiefs } = JSON.parse(readFileSync(join(userInfo().homedir, ".himmel/state/cp/chief-target.json"), "utf8"));
     return Object.values(chiefs).some((chief) => chief?.threadId === env.T3CODE_THREAD_ID);
