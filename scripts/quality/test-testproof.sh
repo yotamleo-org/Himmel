@@ -135,11 +135,18 @@ says "and names the line to add" "Unit test, because <reason>"
 says_why "Unit test, because <reason>"
 refuse HEAD~3
 refused "the line with nothing filled in is no reason"
-printf 'check() { [ "$1" = "$2" ] || exit 1; }\ncheck a a\ncheck b b\n' > test-pair.sh
+cat > test-pair.sh <<'S'
+check() { [ "$1" = "$2" ] || exit 1; }
+check a a
+check b b
+S
 commit pair
 refuse HEAD~1
 passed "a new test in shell is let through"
-printf 'check() { [ "$1" = "$2" ] || exit 1; }\ncheck a a\n' > test-pair.sh
+cat > test-pair.sh <<'S'
+check() { [ "$1" = "$2" ] || exit 1; }
+check a a
+S
 commit weaker
 refuse HEAD~1
 refused "a test that lost a check is refused"
