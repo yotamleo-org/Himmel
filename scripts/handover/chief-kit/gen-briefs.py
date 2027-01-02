@@ -229,7 +229,7 @@ def fit_slug(key, label, slug, date):
 RM_MODEL = 'claude-opus-5-6'
 RM_TEMPLATE = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', '..', 'docs', 'handover', 'rm-brief-template.md')
 HOOK_LINE = ("> - **Native lane.** Your maintainer thread carries the hook-integrity bypass flag because this ticket edits a hook file or a file a hook sources; "
-             "that flag covers ONLY the integrity pin and the worker write fence's pin-dir and anchor fences. No other `*_OK=1` bypass. Probe a guard only by feeding JSON to the worktree "
+             "that flag covers ONLY the integrity pin. No other `*_OK=1` bypass. Probe a guard only by feeding JSON to the worktree "
              "copy (as its test file does); keep payloads in fixture files, never on your own Bash command line.")
 PLAIN_LINE = "> - **Native lane, no bypass.**"
 HOOK_PROFILE = 'maintainer-hooks'

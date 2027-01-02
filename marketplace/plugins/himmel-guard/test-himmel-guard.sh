@@ -191,6 +191,8 @@ want 2 "$(translate "$foreign_rm" "$dg")" "12116 a jq library in the home folder
 # shellcheck disable=SC2016 # jq text, not shell
 printf '%s\n' 'def test($r): true;' > "$tmp/jq-home/.jq"
 want 2 "$(translate "$privileged" --himmel-skip "$docker_guard")" "12116 a jq library in the home folder that redefines test: a project hook for Write does not switch the docker check off for Bash"
+want 0 "$(translate "$privileged" --himmel-skip "$GUARD/hooks/fences/hooks/block-busy-loop.sh")" "14727 an older hook list that still names the deleted block-busy-loop goes on"
+want "2 for another reason" "$(translate "$privileged" --himmel-skip "$GUARD/hooks/fences/hooks/no-such-check.sh")" "14727 any other missing check still refuses"
 fence_rc() {
     local rc=0
     printf '%s' "$2" | env HOME="$tmp/jq-home" bash "$GUARD/hooks/fences/hooks/$1.sh" >/dev/null 2>&1 || rc=$?

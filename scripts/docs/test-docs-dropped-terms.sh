@@ -53,9 +53,6 @@ docs/internals/egress-matrix.md	  the GLM lane are de-listed** for vault/handove
 docs/internals/egress-matrix.md	  subscription usage budget, which this matrix does not gate. `graphify-fence.sh` maps `glm`/`zai`
 docs/internals/egress-matrix.md	  and a Z.ai `ANTHROPIC_BASE_URL` to `zai-glm`, which the matrix denies on private
 docs/internals/egress-matrix.md	  corpora (it stays allow on `himmel-code`), and has no kimi mapping, so `--backend kimi` hits the undeclared-literal-provider
-docs/internals/enforcement.md	**Both fences in the file are fixed, by ONE shared joiner.** The GLM-lane
-docs/internals/enforcement.md	The GLM lane is currently **dropped**; that is recorded as a fact, and it is
-docs/internals/enforcement.md	   and the GLM-lane shape matchers (round 5).
 docs/internals/known-findings.md	   | `STALE row=N uses=U reason=<r> …` | delete the CodeRabbit learning in the CodeRabbit UI, keep it with a recorded reason, or assign a new class id (a new class id leaves the old learning in the export, where it keeps counting as `STALE` until deleted in the UI; keeping it with a reason does not remove it from the count). Reasons, first hit wins: `windows`, `glm`, `private-repo-propagation`, `file-gone` (the row's file is absent from `git ls-files`; rows from another repository, or with no repository, are skipped), `closed-deferral HIMMEL-n (<status>)` (it defers to a ticket now Done/Closed) |
 docs/internals/known-findings.md	  Retired open-weight critics (kimi, qwen, gptoss, laguna) disproved at 70-90 %
 docs/internals/known-findings.md	  and are already off the panel; codex 23 %, codex-adv 6 %, glm 17 %,

@@ -132,7 +132,7 @@ anchor is the stable parse key.
 
 Cells use the token vocabulary above (`tested:<path>` / `GAP` /
 `pending:<TaskN>`). A lane column is **`tested`-green** iff EVERY cell in it --
-across all six deny-guards AND the write-authority / external-write-fence
+across every deny-guard AND the write-authority / external-write-fence
 dimension row -- is `tested:<path>` (no `GAP`, no `pending:`). The write-fence
 row counts toward `tested`-green because write-authority is the load-bearing
 parity dimension: a lane is fully guard-tested only once its write-fence is

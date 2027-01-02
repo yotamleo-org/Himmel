@@ -113,6 +113,8 @@ fi
 
 guard=${1:-}
 [ -n "$guard" ] || refuse "no check was named"
+# himmel deleted this check: a session still on an older hook list goes on without it
+if [ "${guard##*/}" = block-busy-loop.sh ] && [ ! -e "$guard" ]; then verdict=0; exit 0; fi
 table="$(cd "$(dirname "$0")" && pwd)/lib/harness-tool-map.json"
 
 command -v jq >/dev/null 2>&1 || refuse "jq is not installed. Install it, or turn the plugin off"
