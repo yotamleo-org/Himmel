@@ -51,7 +51,8 @@ himmelctl config reset <path> [--yes] [--layer <l>] [--dry-run]
   and only the settings marked below can stand there.
 
 Without `--layer` the value goes where your own value stands now, else to
-`computer`.
+`computer`. The `commit.*` settings are the exception: in the folder of a project
+they are set and cleared for that project.
 
 `config list` also says where each value comes from. `--dry-run` shows what would
 be written and changes nothing. `--json` in `config set` takes the value as JSON,
@@ -64,7 +65,8 @@ counts again. `himmelctl config` alone prints the link to the settings page of t
 Each is one line in `himmel.conf`, under the name in the column "Stored as"; that
 name works as a path too. Lanes and plugins are kept elsewhere, as the same column
 says. A setting nobody has set has no value, and the program that reads it uses its
-own. You or an agent can change them; only you can with `--layer project`.
+own. You or an agent can change them; only you can for a project, so with
+`--layer project`, and `commit.*` in the folder of a project.
 
 `config get` reads all of them except the plugins. `config reset` works for all
 except a single step, a lane or a plugin: there, set `on` or `off`.
@@ -76,8 +78,9 @@ except a single step, a lane or a plugin: there, set `on` or `off`.
 | `initiative` | Comma-separated workflow steps to perform proactively. | `off` or steps with commas between them | `HIMMEL_INITIATIVE` | no |
 | `initiative.<name>` | Workflow steps performed proactively. | `on` or `off` | `HIMMEL_INITIATIVE` | no |
 | `lanes.<name>` | Lane switches. | `on` or `off` | `scripts/lanes/lanes.local.json` in the Himmel checkout | no |
-| `commit.tracker` | Ticket tracker: jira, local or none. | `jira`, `local` or `none` | `TRACKER` | yes |
-| `commit.ticketIdRequired` | Require a ticket ID in commit messages. | `on` or `off` | `TICKET_ID_REQUIRED` | yes |
+| `commit.tracker` | Where the tickets are: jira, github (the GitHub issues of this project), local (a local list) or none. | `jira`, `github`, `local` or `none` | `TRACKER` | yes |
+| `commit.ticketIdRequired` | on (1): a commit must name a ticket. off (0): it may leave it out. Unset means on once a ticket system is chosen. | `on` or `off` | `TICKET_ID_REQUIRED` | yes |
+| `commit.conventional` | on (1): commit and pull request titles start with words like fix: or feat: (Conventional Commits). off (0): any title is fine. On by default means: when nobody chose, and the project has no commit rule of its own. A choice for the whole computer counts for new projects too. | `on` or `off` | `CONVENTIONAL_COMMITS` | yes |
 | `hooks.plugin.<name>` | Plugin hook switches. | `on` or `off` | Claude Code's own plugin settings | no |
 | `handover.root` | Directory holding task handover state. | an absolute path with no '.' or '..' part, quote, '#', '$', backslash or control character | `HANDOVER_DIR` | no |
 | `luna.vaultPath` | Absolute path of your luna vault. | an absolute path with no '.' or '..' part, quote, '#', '$', backslash or control character; the folder must exist | `LUNA_VAULT_PATH` | no |
