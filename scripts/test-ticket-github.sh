@@ -143,6 +143,12 @@ eq "and its first ticket" 'LOCAL-1' "$(ticket new 'Oil the hinge' 2>&1)"
 git commit -q --allow-empty -m start
 git worktree add -q "$T/shed-2"
 eq "a worker's worktree sees the same list" "$(printf 'LOCAL-1\tTo Do\tOil the hinge')" "$(cd "$T/shed-2" && ticket list)"
+mkdir "$T/shed-2/handovers"
+eq "also when the worktree has a folder of that name" 'LOCAL-2' "$(cd "$T/shed-2" && ticket new 'Paint the gate')"
+git init -q --separate-git-dir "$T/barn-git" "$T/barn"
+git -C "$T/barn" config user.name t
+eq "Git's data stands elsewhere: the first ticket" 'LOCAL-1' "$(cd "$T/barn" && ticket new 'Sweep the floor' 2>&1)"
+eq "and the list is in the project" 1 "$(find "$T/barn/handovers" -name LOCAL-1.md | wc -l | tr -d ' ')"
 out=$(TRACKER=none ticket list 2>&1); rc=$?
 eq "no tickets: exit" 4 "$rc"
 

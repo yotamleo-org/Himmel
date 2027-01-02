@@ -7,7 +7,7 @@ _TRACKER_LOCAL_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$_TRACKER_LOCAL_DIR/prim.sh" || return 1
 
 _tracker_local_store() {
-    local root slug common bucket
+    local root slug common bucket main
     if [ -n "${TRACKER_STORE:-}" ]; then
         printf '%s\n' "$TRACKER_STORE"
         return 0
@@ -29,8 +29,13 @@ _tracker_local_store() {
     if [ -n "${HANDOVER_DIR:-}" ]; then
         root=$(handover_root) || { echo "tracker(local): no handover root (set TRACKER_STORE or HANDOVER_DIR)" >&2; return 2; }
     else
-        root="$(git rev-parse --show-toplevel)/handovers" || return 2
-        [ -d "$root" ] || root="$(dirname "$common")/handovers"
+        if [ "$(git rev-parse --absolute-git-dir)" = "$common" ]; then
+            main=$(git rev-parse --show-toplevel) || return 2
+        else
+            main=$(dirname "$common")
+            [ "$common" = "$main/.git" ] || { echo "tracker(local): cannot find the main folder of this project (set HANDOVER_DIR)" >&2; return 2; }
+        fi
+        root="$main/handovers"
     fi
     bucket=$(basename "$(dirname "$common")" | tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z0-9]+/-/g; s/^-+//; s/-+$//')
     printf '%s/%s/%s/tracker\n' "$root" "$slug" "$bucket"
