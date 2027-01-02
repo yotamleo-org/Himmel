@@ -528,12 +528,12 @@ test("GET /api/status reads active ci.yml runs on main and reconciles red-main w
     v: 1, seq: 2, repo: "o/n",
     episodes: [
       { id: "e1", first: HEAD, runs: [{ id: 8800, attempt: 1, wf: "ci.yml" }], checks: ["old"], state: "past" },
-      { id: "e2", first: HEAD, runs: [{ id: 8810, attempt: 1, wf: "ci.yml" }], checks: [`fail at ${b.dir}/secret.sh`], state: "open" },
+      { id: "e2", first: HEAD, runs: [{ id: 8810, attempt: 1, wf: "ci.yml" }], checks: [`fail at ${b.dir}/secret.sh`, "scripts/calendar/test-month.sh", `${b.dir}/test-week.sh`, "suites (week, ubuntu)"], state: "open" },
     ],
   }));
   const { raw, m } = await waitMainCi(b);
   expect(m.mainCi?.running).toEqual([{ id: 9050, workflow: "ci.yml", status: "in_progress", at: "2026-01-15T11:55:00.000Z" }]);
-  expect(m.mainCi?.red).toEqual([{ id: "e2", runId: 8810, workflow: "ci.yml", commit: HEAD.slice(0, 9), checks: ["fail at (file)"] }]);
+  expect(m.mainCi?.red).toEqual([{ id: "e2", runId: 8810, workflow: "ci.yml", commit: HEAD.slice(0, 9), checks: ["fail at (file)", "test-month.sh", "test-week.sh", "suites (week, ubuntu)"] }]);
   expect(raw).not.toContain(HEAD);
   expect(raw).not.toContain(b.dir);
 
