@@ -31,13 +31,13 @@ noted() { jq -r '[.branch, .head, .model, .status, .responding_model, .writer_mo
 say() {
   python3 - "$tmp/t3/userdata/statev2.sqlite" "$task" "$@" <<'PY'
 import json, sqlite3, sys
-store, task, thread, model, text, *working = sys.argv[1:]
+store, task, thread, model, text, *more = sys.argv[1:]
 c = sqlite3.connect(store)
 c.executescript("""CREATE TABLE IF NOT EXISTS orchestration_v2_projection_runs (run_id TEXT, thread_id TEXT, ordinal INTEGER, completed_at TEXT, payload_json TEXT);
 CREATE TABLE IF NOT EXISTS orchestration_v2_projection_messages (thread_id TEXT, run_id TEXT, role TEXT, streaming INTEGER, created_at TEXT, payload_json TEXT);""")
 n = c.execute("SELECT count(*) FROM orchestration_v2_projection_messages").fetchone()[0]
-c.execute("INSERT INTO orchestration_v2_projection_runs VALUES (?, ?, ?, ?, ?)", (f"run{n}", thread, n, None if working else "then", json.dumps({"modelSelection": {"model": model}})))
-c.execute("INSERT INTO orchestration_v2_projection_messages VALUES (?, ?, 'user', 0, ?, ?)", (thread, f"run{n}", "%05d" % n, json.dumps({"text": f"Read {task} and do what it says."})))
+c.execute("INSERT INTO orchestration_v2_projection_runs VALUES (?, ?, ?, ?, ?)", (f"run{n}", thread, n, None if "working" in more else "then", json.dumps({"modelSelection": {"model": model}})))
+c.execute("INSERT INTO orchestration_v2_projection_messages VALUES (?, ?, 'user', 0, ?, ?)", (thread, f"run{n}", "%05d" % n, json.dumps({"text": "Thanks, and now another thing." if "other" in more else f"Read {task} and do what it says."})))
 c.execute("INSERT INTO orchestration_v2_projection_messages VALUES (?, ?, 'assistant', 0, ?, ?)", (thread, f"run{n}", "%05d" % n, json.dumps({"text": text})))
 c.commit()
 PY
@@ -115,15 +115,29 @@ has "the same review is not answered twice" "$(own answer "$number" t3)" "there 
 is "no folder is left" "$(ls .git/himmel-review; git worktree list | wc -l | tr -d ' ')" "1"
 is "the user's file is as it was" "$(git hash-object agents/strict.md) $(git status --porcelain)" "$file "
 
-begin; begin
-is "a new review of a branch takes the place of one without an answer" "$(ls .git/himmel-review)" "$number"
+begin
+say t4 gpt-9-y "a.txt:1: wrong
+$head"
+say t4 gpt-9-y "none
+$head" other
+is "a later answer of the same agent to another request does not count" "$(own answer "$number" t4)" "a.txt:1: wrong
+rc 1"
+begin
+has "a second review of the same branch waits for the first" "$(own start work "$head" "$tmp/request" claude-a-1)" "review $number of this branch has no answer yet"
+is "and the first keeps its folder" "$(ls .git/himmel-review)" "$number"
 own drop "$number" > /dev/null
 is "a review that is given up leaves no folder" "$(ls .git/himmel-review; git worktree list | wc -l | tr -d ' ')" "1"
 
 cr own agents/strict.md claude-b-1 judge > /dev/null
 has "a judge of the same family is named so" "$(own start work "$head" "$tmp/request" claude-a-1)" "claude-b-1 same family"
+own drop "$(ls .git/himmel-review)" > /dev/null
 git config --local himmel.codeReview cross-family-only
 has "and does not count when only another family may" "$(own start work "$head" "$tmp/request" claude-a-1)" "its review would not count"
+cr own agents/strict.md anthropic/claude-b-1 reader > /dev/null
+has "the family is the one the merge check sees" "$(cr next claude-a-1)" "gpt-6.2-sol other family"
+has "also at the start" "$(own start work "$head" "$tmp/request" claude-a-1)" "of the same family as claude-a-1"
+cr own agents/strict.md my-model-1 reader > /dev/null
+has "a family the merge check does not know does not count either" "$(own start work "$head" "$tmp/request" claude-a-1)" "of no family Himmel knows"
 git config --local --unset himmel.codeReview
 cr own agents/strict.md gpt-9-y reader > /dev/null
 

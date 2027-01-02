@@ -138,8 +138,10 @@ set_one() {
   settings
 }
 
+family_of() { node "$here/../lib/model-family.cjs" family "$1" 2>/dev/null; }
+
 order() {
-  local family="$1" setting="$2" own row="" key models m kind
+  local family="$1" setting="$2" own row="" key models m kind known wrote
   own="$(own_setting)" || return 2
   while IFS=$'\t' read -r key models; do
     if [ "$key" = "$family" ] || { [ "$key" = '*' ] && [ -z "$row" ]; }; then row="$models"; fi
@@ -151,7 +153,11 @@ order() {
   for m in $row; do
     kind="other family"
     key="${m#own:}"
-    [ "${key%%-*}" != "$family" ] || kind="same family"
+    if [ "$key" = "$m" ]; then known="${m%%-*}" wrote="$family"
+    else known="$(family_of "$key")" wrote="$(family_of "$family")"
+    fi
+    [ "${known:-${key%%-*}}" != "${wrote:-$family}" ] || kind="same family"
+    [ "$setting$known" != cross-family-only ] || continue
     [ "$setting $kind" != "cross-family-only same family" ] || continue
     case "$m" in own:*) echo "own $key $kind" ;; *) echo "$m $kind" ;; esac
   done

@@ -9,7 +9,7 @@ Usage: own-review.py check <file> [<model>]                            the model
 
 Only the text and the model of the file are used. It is never changed or copied.
 Exit: 0 the reviewer answered none, and it is noted; 1 findings; 2 no review, the reason is printed; 3 unreadable, ask once more;
-      4 the reviewer is still working.
+      4 the reviewer is still working, or a review of this branch is open.
 """
 import json
 import os
@@ -19,7 +19,6 @@ import shutil
 import sqlite3
 import subprocess
 import sys
-import time
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -95,6 +94,11 @@ def main_branch():
     stop("no main branch was found to compare with")
 
 
+def family_of(model):
+    """The family as the merge check sees it, empty when it knows none."""
+    return subprocess.run(["node", str(HERE.parent / "lib/model-family.cjs"), "family", model], capture_output=True, text=True, check=False).stdout.strip()
+
+
 def clear(room):
     git("worktree", "remove", "--force", str(room / "tree"), ok=(0, 128))
     shutil.rmtree(room)
@@ -117,21 +121,27 @@ def start(branch, commit, request, writer):
         stop("no reviewer of your own is set")
     if git("rev-parse", "--verify", "-q", f"refs/heads/{branch}", ok=(0, 1)) != commit:
         stop(f"{commit} is not the last full commit of the branch {branch}")
+    if not MODEL.fullmatch(writer):
+        stop(f"{writer} is no exact model name of the one who wrote the change")
     path = find(name)
     text, model = read_file(path, config("himmel.reviewerModel"))
-    family = "same" if model.split("-")[0] == writer.split("-")[0] else "other"
+    known = family_of(model)
+    family = "same" if (known or model.split("-")[0]) == (family_of(writer) or writer.split("-")[0]) else "other"
     rule = subprocess.run(["bash", str(HERE / "code-review.sh"), "setting"], capture_output=True, text=True, check=False)
     if rule.returncode:
         stop(rule.stderr.strip())
-    if family == "same" and rule.stdout.strip() == "cross-family-only":
-        stop(f"{model} is of the same family as {writer}, and himmel.codeReview is cross-family-only, so its review would not count")
+    if (family == "same" or not known) and rule.stdout.strip() == "cross-family-only":
+        stop(f"{model} is {'of the same family as ' + writer if known else 'of no family Himmel knows'}, and himmel.codeReview is cross-family-only, so its review would not count")
     base = git("merge-base", main_branch(), commit)
     changed = [(common().parent / p).resolve() for p in git("diff", "--name-only", "--no-renames", "-z", base, commit).split("\0") if p]
     if path in changed:
         stop("this change edits the reviewer's own file, so that reviewer cannot review it. Take the next model of Himmel's list")
     asked = Path(request).read_text(encoding="utf-8").strip()
     for old in (common() / "himmel-review").glob("*/state.json"):
-        if json.loads(old.read_text())["branch"] == branch or time.time() - old.stat().st_mtime > 86400:
+        other = json.loads(old.read_text())["branch"]
+        if other == branch:
+            stop(f"review {old.parent.name} of this branch has no answer yet. Read its answer, or give it up: own-review.py drop {old.parent.name}", 4)
+        if not git("rev-parse", "--verify", "-q", f"refs/heads/{other}", ok=(0, 1)):
             clear(old.parent)
     number = secrets.token_hex(4)
     room = common() / "himmel-review" / number
@@ -159,15 +169,16 @@ def answer_of(thread, task):
     if not store.is_file():
         stop("T3 Code's record is not on this computer, so the answer cannot be read")
     db = sqlite3.connect(f"{store.as_uri()}?mode=ro", uri=True, timeout=20)
-    asked = db.execute("SELECT 1 FROM orchestration_v2_projection_messages WHERE thread_id = ? AND role = 'user'"
-                       " AND instr(json_extract(payload_json, '$.text'), ?) LIMIT 1", (thread, task)).fetchone()
-    run = db.execute("SELECT run_id, completed_at, json_extract(payload_json, '$.modelSelection.model') FROM orchestration_v2_projection_runs WHERE thread_id = ? ORDER BY ordinal DESC LIMIT 1", (thread,)).fetchone()
+    run = db.execute("SELECT r.run_id, r.completed_at, json_extract(r.payload_json, '$.modelSelection.model') FROM orchestration_v2_projection_runs r"
+                     " JOIN orchestration_v2_projection_messages m ON m.thread_id = r.thread_id AND m.run_id = r.run_id"
+                     " WHERE r.thread_id = ? AND m.role = 'user' AND instr(json_extract(m.payload_json, '$.text'), ?)"
+                     " ORDER BY r.ordinal DESC LIMIT 1", (thread, task)).fetchone()
     said = run and db.execute("SELECT json_extract(payload_json, '$.text') FROM orchestration_v2_projection_messages WHERE thread_id = ? AND run_id = ?"
                               " AND role = 'assistant' AND streaming = 0 ORDER BY created_at DESC LIMIT 1", (thread, run[0])).fetchone()
     db.close()
-    if not asked:
+    if not run:
         stop(f"T3 Code has no thread {thread} that was given this review")
-    if not run or not run[1]:
+    if not run[1]:
         stop("the reviewer is still working, ask again when it has answered", 4)
     return run[2], run[0], (said and said[0]) or ""
 
@@ -190,12 +201,12 @@ def answer(number, thread):
     if model != state["model"]:
         stop(f"that thread runs on {model}, not on {state['model']}")
     if run == state.get("run"):
-        stop("there is no new answer yet since the last one that could not be read", 4)
+        stop("there is no new answer yet to the sentence that asks for it once more", 4)
     touched = not tree.is_dir() or git("rev-parse", "HEAD", cwd=tree) != commit or git("status", "--porcelain", "--ignored", cwd=tree)
     found = None if touched else findings(text, commit)
     if not touched and found is None and "run" not in state:
         (room / "state.json").write_text(json.dumps(dict(state, run=run)))
-        stop(f"the answer cannot be read. Ask the same agent once more: only lines `<file>:<line>: <what goes wrong>` or `none`, and as last line {commit}", 3)
+        stop(f"the answer cannot be read. Send the same agent this sentence: Your answer could not be read. Read {room / 'task.md'} once more and answer exactly in the form at its end.", 3)
     clear(room)
     if touched:
         stop("the reviewer changed the commit or the files of its folder, so this is no review")
