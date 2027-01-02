@@ -389,7 +389,7 @@ step_ticket_use() {
         use=("$bun" run "$repo/scripts/config-ui/ticket-use.ts")
     fi
     key="$(. "$repo/scripts/lib/jira-project.sh" >/dev/null 2>&1 && jira_project_key 2>/dev/null)" || key=""
-    step_run ticket_use 240 env JIRA_PROJECT_KEY="$key" HIMMEL_USAGE_STORE="${HIMMEL_USAGE_STORE:-$STATE_DIR/usage}" nice -n 10 "${use[@]}" --budget-seconds 120
+    step_run ticket_use 90 env JIRA_PROJECT_KEY="$key" HIMMEL_USAGE_STORE="${HIMMEL_USAGE_STORE:-$STATE_DIR/usage}" nice -n 10 "${use[@]}" --budget-seconds 45
 }
 
 step_chief_load() {
