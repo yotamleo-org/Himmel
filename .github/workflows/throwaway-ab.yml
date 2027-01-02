@@ -12,9 +12,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {side: after, suite: 'scripts/ci/test-run-shell-tests-ledger-fresh.sh', name: 'test-run-shell-tests-ledger-fresh'}
-          - {side: after, suite: 'scripts/ci/test-ledger-drift.sh', name: 'test-ledger-drift'}
-          - {side: after, suite: 'scripts/ci/test-suite-no-row.sh', name: 'test-suite-no-row'}
+          - {side: before, suite: 'scripts/eval/review-panel/test-review-panel-b.sh', name: 'test-review-panel-b'}
+          - {side: after, suite: 'scripts/eval/review-panel/test-review-panel-b.sh', name: 'test-review-panel-b'}
+          - {side: red, suite: 'scripts/eval/review-panel/test-review-panel-b.sh', name: 'test-review-panel-b'}
+          - {side: red, suite: 'scripts/evidence/test-gate.sh', name: 'test-gate'}
+          - {side: red, suite: 'scripts/evidence/test-gate-b.sh', name: 'test-gate-b'}
     runs-on: ubuntu-24.04
     container:
       image: ${{ format('ghcr.io/{0}/himmel-ci@sha256:9afdaacda9c8c72b0f422a10a19fe1be4954ec0fcb8d007c01783fc56f082d43', github.repository_owner) }}
@@ -29,7 +31,7 @@ jobs:
       SUITE: ${{ matrix.suite }}
       SIDE: ${{ matrix.side }}
       NAME: ${{ matrix.name }}
-      BEFORE: 088426c8c88d7c99d507f11b1e3043076a395444
+      BEFORE: a6983a072c33f25145c3edee28e384eb5f3b81e2
     defaults:
       run:
         shell: bash {0}

@@ -281,7 +281,7 @@ _suite_timeout_for() {
         printf '1800'; return 0 ;;
       scripts/cr/test-pr-check-rounds.sh|scripts/cr/test-pr-check-rounds-[bc].sh|*/scripts/cr/test-pr-check-rounds.sh|*/scripts/cr/test-pr-check-rounds-[bc].sh)
         printf '3400'; return 0 ;;
-      scripts/hooks/test-block-edit-live-settings.sh|*/scripts/hooks/test-block-edit-live-settings.sh)
+      scripts/hooks/test-block-edit-live-settings.sh|scripts/hooks/test-block-edit-live-settings-[bc].sh|*/scripts/hooks/test-block-edit-live-settings.sh|*/scripts/hooks/test-block-edit-live-settings-[bc].sh)
         printf '3600'; return 0 ;;
     esac
     printf '%s' $(( $(_suite_timeout_for "$1" linux) * darwin_cap_mult ))
@@ -313,15 +313,15 @@ _suite_timeout_for() {
       printf '1200' ;;
     scripts/test-uninstall.sh|scripts/test-uninstall-b.sh|*/scripts/test-uninstall.sh|*/scripts/test-uninstall-b.sh)
       printf '1200' ;;
-    scripts/test-uninstall-provenance.sh|scripts/test-uninstall-provenance-qmd-ask.sh|*/scripts/test-uninstall-provenance.sh|*/scripts/test-uninstall-provenance-qmd-ask.sh)
+    scripts/test-uninstall-provenance.sh|scripts/test-uninstall-provenance-b.sh|scripts/test-uninstall-provenance-qmd-ask.sh|*/scripts/test-uninstall-provenance.sh|*/scripts/test-uninstall-provenance-b.sh|*/scripts/test-uninstall-provenance-qmd-ask.sh)
       printf '1200' ;;
     scripts/test-himmel-doctor.sh|scripts/test-himmel-doctor-[bc].sh|*/scripts/test-himmel-doctor.sh|*/scripts/test-himmel-doctor-[bc].sh)
       printf '1200' ;;
     scripts/cr/test-pr-check-rounds.sh|scripts/cr/test-pr-check-rounds-[bc].sh|*/scripts/cr/test-pr-check-rounds.sh|*/scripts/cr/test-pr-check-rounds-[bc].sh)
       printf '1200' ;;
-    scripts/test-adopt.sh|*/scripts/test-adopt.sh)
+    scripts/test-adopt.sh|scripts/test-adopt-[bc].sh|*/scripts/test-adopt.sh|*/scripts/test-adopt-[bc].sh)
       printf '1200' ;;
-    scripts/test-adopt-features.sh|*/scripts/test-adopt-features.sh)
+    scripts/test-adopt-features.sh|scripts/test-adopt-features-b.sh|*/scripts/test-adopt-features.sh|*/scripts/test-adopt-features-b.sh)
       printf '1200' ;;
     scripts/test-check-ci.sh|*/scripts/test-check-ci.sh)
       printf '3600' ;;
@@ -347,7 +347,7 @@ _suite_timeout_for() {
       printf '1200' ;;
     scripts/handover/chief-kit/test-gen-briefs.sh|*/scripts/handover/chief-kit/test-gen-briefs.sh)
       printf '900' ;;
-    scripts/evidence/test-gate.sh|*/scripts/evidence/test-gate.sh)
+    scripts/evidence/test-gate.sh|scripts/evidence/test-gate-b.sh|*/scripts/evidence/test-gate.sh|*/scripts/evidence/test-gate-b.sh)
       printf '900' ;;
     scripts/handover/test-merge-on-green-b.sh|*/scripts/handover/test-merge-on-green-b.sh)
       printf '900' ;;
@@ -433,7 +433,12 @@ scripts/handover/chief-kit/test-tick.sh
 scripts/handover/chief-kit/test-tick-fields.sh
 scripts/handover/chief-kit/test-tick-fields-b.sh
 scripts/handover/chief-kit/test-tick-b.sh
+scripts/handover/chief-kit/test-tick-b-b.sh
+scripts/handover/chief-kit/test-tick-b-c.sh
 scripts/handover/chief-kit/test-chief-wait-r0.sh
+scripts/handover/chief-kit/test-chief-wait-r0-b.sh
+scripts/handover/chief-kit/test-chief-wait-r0-c.sh
+scripts/handover/chief-kit/test-chief-wait-r0-d.sh
 scripts/handover/chief-kit/test-vault-status.sh
 scripts/handover/chief-kit/test-status-drift.sh
 scripts/handover/chief-kit/test-live-subagents.sh
@@ -469,6 +474,7 @@ scripts/handover/chief-kit/test-chief-wait-unclosed.sh  # prim-ok: skip-list rea
 scripts/handover/chief-kit/test-quota-no-hang.sh  # prim-ok: skip-list reason text, no path is canonicalised here
 scripts/evidence/test-compose.sh
 scripts/evidence/test-gate.sh
+scripts/evidence/test-gate-b.sh
 scripts/evidence/test-prove.sh
 scripts/evidence/test-publish.sh
 scripts/evidence/test-record.sh

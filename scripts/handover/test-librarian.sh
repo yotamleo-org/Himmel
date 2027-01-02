@@ -446,22 +446,6 @@ if [ "$NOROOT" = 1 ]; then
   check "apply with an unreadable pinned doc: the non-session control stays" yes "$(here "$FB/other-wave.json")"
 fi
 
-now_iso() { python3 -I -c 'import sys,time; print(time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime(time.time()+int(sys.argv[1]))))' "$1"; }
-fresh; mk cloud-brief-PROJ-7.md 8h; mk cloud-brief-PROJ-8.md 8h; mk cloud-briefs/cloud-brief-PROJ-9.md 8h
-printf '{"ticket":"PROJ-7","brief":"%s/cloud-brief-PROJ-7.md","time":"%s"}\n' "$FB" "$(now_iso -86400)" > "$FB/cloud-route.jsonl"
-printf '{"ticket":"PROJ-9","brief":"%s/cloud-briefs/cloud-brief-PROJ-9.md","time":"%s"}\n' "$FB" "$(now_iso -3600)" >> "$FB/cloud-route.jsonl"
-printf '{"ticket":"PROJ-8","brief":"%s/cloud-brief-PROJ-8.md","time":"%s"}\n' "$FB" "$(now_iso -864000)" >> "$FB/cloud-route.jsonl"
-seal; out="$(lib)"
-check "K12 a cloud brief named by a route row of the last 7 days stays (top-level path)" yes "$(yn has_keep cloud-brief-PROJ-7.md K12)"
-check "K12 and one recorded under the folder path stays (basename match)" yes "$(yn has_keep cloud-briefs/cloud-brief-PROJ-9.md K12)"
-check "K12 a brief whose route row is 10 days old reports MOVE" yes "$(yn has_move cloud-brief-PROJ-8.md)"
-fresh; mk cloud-brief-PROJ-7.md 8h; printf 'garbage\n' > "$FB/cloud-route.jsonl"; setat 2026-01-01 "$FB/cloud-route.jsonl"; seal; out="$(lib)"
-check "a malformed cloud-route row keeps every cloud brief" yes "$(yn has_keep cloud-brief-PROJ-7.md K12)"
-out="$(lib --apply)"
-check "apply with a malformed cloud-route row: the brief stays" yes "$(here "$FB/cloud-brief-PROJ-7.md")"
-fresh; mk cloud-brief-PROJ-7.md 8h; seal; out="$(lib)"
-check "an absent cloud-route.jsonl pins nothing" yes "$(yn has_move cloud-brief-PROJ-7.md)"
-
 printf 'launch\tlaunch-x\ncloud-brief\tbriefs-x\narchive\tarchive-x\n' > "$W/table.tsv"
 fresh; mk launch-x/launch-N9.sh 8h; mk briefs-x/cloud-brief-PROJ-7.md 8h; mk launch/launch-N8.sh 8h; seal
 out="$(HANDOVER_LAYOUT_TABLE="$W/table.tsv" lib --apply)"

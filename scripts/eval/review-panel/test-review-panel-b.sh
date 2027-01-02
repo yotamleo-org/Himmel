@@ -8,7 +8,23 @@ n_seeded=$(find "$FIX_ALL" -name 'real-*.patch' ! -name 'real-*-clean.patch' | w
 n_clean=$(find "$FIX_ALL" -name 'real-*-clean.patch' | wc -l | tr -d ' ')
 eq "real corpus: 30 escapes and 30 clean twins" "$n_seeded:$n_clean" "30:30"
 eq "real corpus: every case carries an intent file" "$(find "$FIX_ALL" -name 'real-*.intent.md' | wc -l | tr -d ' ')" "60"
-out=$(python3 "$SCORE" lint --fixtures "$FIX_ALL" --key "$KEY_ALL" --min-real 60 2>&1); rc=$?
+out=$(python3 -B - "$SCORE" "$FIX_ALL" "$KEY_ALL" 2>&1 <<'PY'
+import json, os, sys
+from concurrent.futures import ThreadPoolExecutor
+
+score_py, fixtures, key = sys.argv[1:]
+sys.path.insert(0, os.path.dirname(score_py))
+import score
+
+build, src = score.apply_problem, score.toplevel()
+with open(key) as fh:
+    based = [cid for cid, case in json.load(fh)["cases"].items() if case.get("base")]
+with ThreadPoolExecutor(4) as pool:
+    built = dict(zip(based, pool.map(lambda cid: build(fixtures, key, cid, src), based)))
+score.apply_problem = lambda _fixtures, _key, cid, _src: built[cid]
+sys.exit(score.main(["lint", "--fixtures", fixtures, "--key", key, "--min-real", "60"]))
+PY
+); rc=$?
 eq "real corpus: lint --min-real 60 (30 pairs) passes on the shipped set" "$rc" "0"
 [ "$rc" = 0 ] || echo "$out"
 eq "real corpus: classes of the escapes, at least 4 cross-file and 4 spec-miss" \
