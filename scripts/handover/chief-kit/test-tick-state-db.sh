@@ -88,12 +88,30 @@ edit_pinned_copy_like_tick() {
         -e 's/^when the sweep outran its bound (/when a pull request could not be read or the sweep outran its bound (/' \
         -e '/^    case "\$cf_val" in /s/:,\._#-\]\*) ;;/:,._#-]*) crfirst_tail=" crfirst=?" ;;/' "$1"
 }
+edit_locks_like_tick() {
+    cat > "$SCR/tk8-flock-source" <<'LOCK'
+# shellcheck source=../../lib/flock.sh
+. "$HERE/../../lib/flock.sh"
+LOCK
+    cat > "$SCR/tk8-realpath" <<'LOCK'
+realpath_m() {
+    realpath -m -- "$1" 2>/dev/null || python3 -I -c 'import os, sys; print(os.path.realpath(sys.argv[1]))' "$1"  # gnu-ok: python3 is the fallback where realpath has no -m
+}
+
+LOCK
+    sed -e "/^HERE=/r $SCR/tk8-flock-source" \
+        -e 's/realpath -m "/realpath_m "/g' -e 's/ && flock -w / \&\& himmel_flock -w /' \
+        -e 's/^\(    if \[ "$dbot_age" -ge "$dbot_gap" \]\) /\1 \&\& type -P flock setsid >\/dev\/null /' \
+        -e 's/^\(        && command -v node >\/dev\/null 2>&1\) \(&& \[ -f "$HERE\/board.mjs" \]\)/\1 \&\& type -P flock setsid >\/dev\/null \2/' "$1" |
+        awk -v add="$SCR/tk8-realpath" '/^pool_stale_file\(\) \{$/ { while ((getline l < add) > 0) print l } { print }'
+}
 BASE_SUT="$BASE/scripts/handover/chief-kit/tick.sh"
 if [ "$HAVE_BASE" = 1 ]; then
     edit_pinned_copy_like_tick "$BASE_SUT" > "$BASE_SUT.edited" && cat "$BASE_SUT.edited" > "$BASE_SUT" || { echo "FAIL - TK8 the pinned copy took no edits"; exit 1; }
     sed -n '/^tick_title_index() {$/,/^}$/p' "$WT/scripts/handover/chief-kit/tick.sh" > "$BASE_SUT.title"
     awk -v repl="$BASE_SUT.title" '/^tick_title_index\(\) \{$/ { while ((getline l < repl) > 0) print l; skip = 1; next } skip { if ($0 == "}") skip = 0; next } { print }' "$BASE_SUT" > "$BASE_SUT.spliced" && [ -s "$BASE_SUT.title" ] && cat "$BASE_SUT.spliced" > "$BASE_SUT" || { echo "FAIL - TK8 base splice found no tick_title_index function"; exit 1; }
     { sed -n 1p "$BASE_SUT"; echo "# shellcheck shell=bash extended-analysis=false"; sed -n '2,$p' "$BASE_SUT"; } > "$BASE_SUT.directive" && cat "$BASE_SUT.directive" > "$BASE_SUT"
+    edit_locks_like_tick "$BASE_SUT" > "$BASE_SUT.locks" && cat "$BASE_SUT.locks" > "$BASE_SUT" || { echo "FAIL - TK8 the pinned copy took no lock edits"; exit 1; }
     sed -e '/^busedge_tail=""$/,/^fi$/d' -e '/^    \[ -z "\$busedge_tail" \]/d' -e 's/\$busedge_tail//' "$BASE_SUT" > "$BASE_SUT.nobus" && cat "$BASE_SUT.nobus" > "$BASE_SUT"
 fi
 
@@ -583,7 +601,7 @@ POOL
     tick_section_refresh "$ow_base" "$ow_gap" 'out="$(timeout -k 5 300 bash "$2" --resume-only --top 1000 --owners "$3" 2>/dev/null)" || exit 0; { printf "# tick-resume-scan ok\n"; printf "%s\n" "$out"; } >"$1.rows.$$" && mv -f "$1.rows.$$" "$1.rows"; rm -f "$1.rows.$$"' _ "$ow_base" "$HERE/next-dispatchable.sh" "$owner_keys"
 POOL
     cat > "$SCR/tk8-pool11.new" <<'POOL'
-    if [ "$pd_age" -ge "$pd_gap" ] && [ "${TICK_NO_SCAN:-0}" != 1 ] && mkdir -p "$pd_dir" 2>/dev/null; then
+    if [ "$pd_age" -ge "$pd_gap" ] && [ "${TICK_NO_SCAN:-0}" != 1 ] && type -P flock setsid >/dev/null && mkdir -p "$pd_dir" 2>/dev/null; then
 POOL
     cat > "$SCR/tk8-pool11.old" <<'POOL'
     if [ "$pd_age" -ge "$pd_gap" ] && mkdir -p "$pd_dir" 2>/dev/null; then
@@ -629,7 +647,7 @@ ciguard_rc=1
 if [ -n "$ciguard_base" ]; then
     (
         exec 9>>"$ciguard_base.lock" || exit 73
-        flock -n 9 || exit $?  # prim-ok: a held lock only delays the queue a tick; gnu-ok: chief kit is Linux-only
+        himmel_flock -n 9 || exit $?  # prim-ok: a held lock only delays the queue a tick; gnu-ok: chief kit is Linux-only
         mv -f "$ciguard_base.alerts" "$ciguard_base.alerts.$$" || exit 1  # swallow-ok: no queue or failed move, retry next tick
     ) 2>/dev/null
     ciguard_rc=$?
@@ -671,8 +689,6 @@ LOCK
     cat > "$SCR/tk8-pool23.new" <<'LOCK'
     # shellcheck source=../../lib/portable-time.sh
     . "$HERE/../../lib/portable-time.sh"
-    # shellcheck source=../../lib/flock.sh
-    . "$HERE/../../lib/flock.sh"
     tried="$(portable_mtime "$base.tried")"
 LOCK
     cat > "$SCR/tk8-pool23.old" <<'LOCK'
