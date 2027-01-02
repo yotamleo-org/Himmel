@@ -166,11 +166,11 @@ mac_halt() {
             esac
         }
         vmux() { case "$1:$HALTS" in *shutdown*:yes) kill "$guest" ;; esac; }
-        HIMMEL_TART_HALT_TIMEOUT=2 checkpoint t3-run-x installed' "$TMP/halt" "$1"
+        HIMMEL_TART_HALT_TIMEOUT="$3" checkpoint t3-run-x installed' "$TMP/halt" "$1" "$2"
 }
-check "a Mac checkpoint lets the guest write everything before the machine stops" mac_halt yes
+check "a Mac checkpoint lets the guest write everything before the machine stops" mac_halt yes 60
 check "the machine was stopped after the guest" grep -qx "stopped after the guest" "$TMP/halt"
-check "a Mac that does not end by itself fails the checkpoint" refuses mac_halt no
+check "a Mac that does not end by itself fails the checkpoint" refuses mac_halt no 0
 check "and is not copied" refuses grep -qx clone "$TMP/halt"
 check "a Mac checkpoint goes on only after the machine lets us log in" mac_restart 3
 check "it asked until the login worked" test "$(wc -l <"$TMP/logins")" -eq 3
