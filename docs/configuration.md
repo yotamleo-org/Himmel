@@ -839,28 +839,38 @@ merge.
 
 #### Planning before building
 
-Before the first line of code an agent tells Himmel which files it will change,
-about how many new lines, and answers three questions: do two programs write the
-same record, can data or money be lost, is it something that does not exist yet?
-Himmel answers with a level:
+Before the first line of code an agent tells Himmel which files it will change and
+about how many new lines, and answers four questions: do two programs write the same
+record, does putting the old version back undo it, how does it know that the plan is
+right (seen, read or a guess), is it something that does not exist yet? It also writes
+down the check: how one sees, from end to end, that the change does what the ticket
+asks, and what that check shows today. A fault is made to happen first, and
+nothing starts on a guess. Himmel answers with a level:
 
 | Level | When | What happens |
 |---|---|---|
-| 1 | small, and nothing risky in it | the agent goes on at once |
-| 2 | 200 new lines or more, or 50 in installing, setting up and updating, or a yes to one of the first two questions | a plan of at most a page, read once by another model |
-| 3 | 200 new lines or more, and also spread over ten files in three folders, 300 lines of a page that users see, or a possible loss | the same, and the plan says what a small try showed when it is something new |
+| 1 | everything else | the agent goes on at once |
+| 2 | 200 new lines or more; or 50 when it touches installing, setting up or updating, or when two programs write the same record | a plan of at most a page, read once by another model |
+| 3 | 200 new lines or more, and also ten files in three folders, 300 lines of a page that users see, or something that putting the old version back does not undo | the same, after a small try when it is something new |
+
+The plan also says what could stop the ticket later: a place to test, a sign-in, a
+decision that only you can take, another open change on the same files. The agent asks
+for those before it builds, not at the end.
 
 ```bash
 himmelctl plan                     # what to answer
-himmelctl plan start 12 --lines 40 --two-writers no --loss no --new no src/player.js
+himmelctl plan start 12 --lines 40 --two-writers no --undo yes --sure seen --new no \
+  --check "walk over the gap: the player jumps" --today "the player falls" src/player.js
 himmelctl plan check 12            # has the change become larger than planned?
+himmelctl plan show 12             # level, answers and the check, as JSON
 ```
 
-`plan start` writes the level, the plan and the answer of the other model on the
+`plan start` writes the level, the check, the plan and the answer of the other model on the
 ticket and sets it to `In Progress`. Without it `himmelctl ticket status 12 "In Progress"`
 says what is missing. Tests and docs do not count as program code. It is on by
 default. Switch it off on the Configuration page, or with
-`himmelctl config set planning.gate off` in the folder of the project.
+`himmelctl config set planning.gate off`; with `--layer project` behind it, typed in
+the folder of a project, for that project only.
 
 #### Conventional Commits
 

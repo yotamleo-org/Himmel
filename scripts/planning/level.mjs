@@ -6,7 +6,7 @@ import { readFileSync, realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 const LARGE = 200;
-const LARGE_IN_SETUP = 50;
+const LARGE_IF_RISKY = 50;
 const SPREAD_FILES = 10;
 const SPREAD_FOLDERS = 3;
 const LARGE_PAGE = 300;
@@ -18,7 +18,7 @@ const PAGE = /\.(html|css|scss|tsx|jsx|vue|svelte)$|(^|\/)(public|site|web|[^/]*
 
 export const isProgram = (path) => !TEST.test(path) && !NO_PROGRAM.test(path);
 
-export function planningLevel({ files, lines, twoWriters = false, loss = false }) {
+export function planningLevel({ files, lines, twoWriters = false, stays = false }) {
   const program = files.filter(([path]) => isProgram(path));
   const added = lines ?? program.reduce((sum, [, n]) => sum + n, 0);
   const folders = new Set(program.map(([path]) => path.split('/').slice(0, 2).join('/'))).size;
@@ -26,16 +26,17 @@ export function planningLevel({ files, lines, twoWriters = false, loss = false }
     ? program.filter(([path]) => PAGE.test(path)).reduce((sum, [, n]) => sum + n, 0)
     : program.some(([path]) => PAGE.test(path)) ? lines : 0;
   const large = added >= LARGE;
+  const risky = added >= LARGE_IF_RISKY;
   const why = [];
   if (large) why.push(`${added} new lines of program code`);
   const spread = program.length >= SPREAD_FILES && folders >= SPREAD_FOLDERS;
   if (large && spread) why.push(`${program.length} program files in ${folders} folders`);
   if (large && pageLines >= LARGE_PAGE) why.push('most of it in a page that users see');
-  const setup = added >= LARGE_IN_SETUP && program.some(([path]) => SETUP.test(path));
+  const setup = risky && program.some(([path]) => SETUP.test(path));
   if (setup && !large) why.push(`${added} new lines, and it touches installing, setting up or updating`);
-  if (twoWriters) why.push('two programs write the same record');
-  if (loss) why.push('data or money can be lost');
-  const level = large && (spread || pageLines >= LARGE_PAGE || loss) ? 3 : why.length ? 2 : 1;
+  if (risky && twoWriters) why.push('two programs write the same record, or one waits for the other');
+  if (large && stays) why.push('putting the old version back does not undo it');
+  const level = large && (spread || pageLines >= LARGE_PAGE || stays) ? 3 : why.length ? 2 : 1;
   return { level, why: why.join('; ') || 'small, and nothing risky in it', lines: added, files: program.length };
 }
 

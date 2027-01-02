@@ -5,22 +5,32 @@ set -uo pipefail
 usage() {
     cat <<'TXT'
 usage: himmelctl plan <command>     (run it inside the project)
-  start <ticket> --lines <n> --two-writers yes|no --loss yes|no --new yes|no <file>...
+  start <ticket> --lines <n> --two-writers yes|no --undo yes|no
+        --sure seen|read|guess --new yes|no --check <text> --today <text> <file>...
         before the first line of code: the files you will change, about how many new
-        lines, and three answers. Do two programs, or two runs, write the same record?
-        Can a user lose data or money? Is it a page, program or service that does not
-        exist yet? Prints the level; at 1 you go on at once.
-        Level 2 and 3 also need:
+        lines, and
+          --two-writers  do two programs, or two runs, write the same record, or does
+                         one wait for the other?
+          --undo         does putting the old version back undo it? no: something that
+                         was written, deleted or sent stays wrong
+          --sure         how do you know that the plan is right? seen: a run or a number
+                         shows it. read: you read it in the code. guess: neither;
+                         then look or try first, it does not start on a guess
+          --new          is it a page, program or service that does not exist yet?
+          --check        how one sees, from end to end, that it does what the ticket
+                         asks. It stays as you write it here; do not weaken it later
+          --today        what that check shows now. Make a fault happen first
+        Prints the level; at 1 you go on at once. Level 2 and 3 also need:
           --page <file>      the plan, at most a page, with the headings it names
           --reading <file>   what another model answered that read the plan once
           --reader <model>   its name
         --level <1-3>        set the level by hand; lower also needs --because <reason>
-        It writes level, plan and answer on the ticket and sets it to In Progress.
+        It writes level, check and plan on the ticket and sets it to In Progress.
   check <ticket> [--base <branch>]
         before the reviews: is the real change larger than it was planned?
   show <ticket>              the record as JSON
 The user can switch it off on the Configuration page or with:
-  himmelctl config set planning.gate off
+  himmelctl config set planning.gate off [--layer project]
 Exit: 0 go on, 1 it failed, 2 wrong use, 3 the plan is missing.
 TXT
 }

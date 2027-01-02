@@ -227,8 +227,8 @@ commands:
                             project only (its .himmel/project.conf), elsewhere
                             for the whole computer (~/.himmel/himmel.conf)
                           planning.gate <on|off>: ask for a planning level before
-                            the first line of code; counts for the project you
-                            stand in, like the commit rules
+                            the first line of code; --layer project sets it
+                            for the project you stand in only
                           set-only: handover.root <dir> (HANDOVER_DIR, created
                             if missing), luna.vaultPath <dir> (LUNA_VAULT_PATH,
                             an existing directory), himmel.repo <dir>

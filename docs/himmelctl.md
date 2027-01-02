@@ -149,7 +149,7 @@ The accepted value depends on the path:
 | `lanes.<id>` | `on` / `off` | Delegation lanes |
 | `tracker.teamMode` | `on` / `off` | `HIMMEL_TRACKER_TEAM_MODE`, the board's team-mode switch; `config get` prints `on` or `off` |
 | `status.operatorView` | `on` / `off` | `HIMMEL_STATUS_OPERATOR_VIEW`, shows the operator's part of the Status page too (Needs you, promises, owed proofs, Fleet health), the weekly trends on Health and the Reviewers tab of Tool health; not set means `off`; `config get` prints `on` or `off` |
-| `planning.gate` | `on` / `off` | `HIMMEL_PLAN_GATE`, whether a ticket needs a planning level before it may be `In Progress`; not set means `on`; in the folder of a project it counts for that project only |
+| `planning.gate` | `on` / `off` | `HIMMEL_PLAN_GATE`, whether a ticket needs a planning level before it may be `In Progress`; not set means `on`; `--layer project` in the folder of a project sets it for that project only |
 | `hooks.plugin.<name>` | `on` / `off` | Opt-in hook plugins; set-only, runs `claude plugin enable` or `disable` |
 | `commit.tracker` | `jira` / `github` / `local` / `none` | The ticket system. In the folder of a project it counts for that project only (`.himmel/project.conf` there), elsewhere for the whole computer; `github` only in a project whose address is on GitHub |
 | `commit.ticketIdRequired` | `on` / `off` | Whether a commit needs a ticket reference; saved in the same place |

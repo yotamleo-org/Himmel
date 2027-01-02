@@ -12,9 +12,12 @@ FAILED=0
 eq() { if [ "$2" = "$3" ]; then echo "PASS: $1"; else echo "FAIL: $1: want [$2] got [$3]"; FAILED=1; fi; }
 has() { case "$3" in *"$2"*) echo "PASS: $1" ;; *) echo "FAIL: $1: [$2] not in [$3]"; FAILED=1 ;; esac; }
 
-unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR TRACKER FORGE TICKET_ID_PATTERN TICKET_ID_REQUIRED JIRA_PROJECT_KEY TRACKER_STORE HIMMEL_PROFILE HANDOVER_DIR USER_SLUG HIMMEL_PLAN_GATE
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR TRACKER FORGE TICKET_ID_PATTERN TICKET_ID_REQUIRED JIRA_PROJECT_KEY HIMMEL_PROFILE HANDOVER_DIR USER_SLUG HIMMEL_PLAN_GATE
 mkdir "$T/home" "$T/config"
-export HOME="$T/home" HIMMEL_CONFIG_DIR="$T/config" HIMMELCTL_CACHE_DIR="$T/cache" GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
+printf '#!/bin/sh\ncat "%s/open.json"\n' "$T" > "$T/gh"
+chmod +x "$T/gh"
+echo '[]' > "$T/open.json"
+export HOME="$T/home" HIMMEL_CONFIG_DIR="$T/config" HIMMELCTL_CACHE_DIR="$T/cache" GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null HIMMEL_POLICY_FOLLOWS_HOME=1 HIMMEL_CONFIG_AUDIT_ENV_FILE="$T/no.env" TRACKER_STORE="$T/store" GH_CMD="$T/gh"
 git init -q -b main "$T/game"
 cd "$T/game" || exit 1
 git config user.name t; git config user.email t@example.invalid
@@ -26,23 +29,30 @@ ctl() { node "$ROOT/scripts/himmelctl/bin.js" "$@" 2>&1; }
 rc_of() { "$@" > "$T/out" 2>&1; echo $?; }
 new() { ctl ticket new "$1"; }
 status() { ctl ticket get "$1" | node -e 'process.stdout.write(JSON.parse(require("fs").readFileSync(0,"utf8")).status)'; }
-comments() { ctl ticket get "$1"; }
+comments() { cat "$T/store/$1.md"; }
 plan() { rc_of ctl plan "$@"; }
-small=(--lines 20 --two-writers no --loss no --new no src/player.js)
+said=(--check 'start the game and walk over the gap' --today 'the player falls')
+small=(--lines 20 --two-writers no --undo yes --sure seen --new no "${said[@]}" src/player.js)
 
 a=$(new 'The player falls through the floor')
 eq "begun without a level: refused" 3 "$(rc_of ctl ticket status "$a" 'In Progress')"
 has "and it names the command" "himmelctl plan start $a" "$(cat "$T/out")"
 eq "and the ticket did not move" 'To Do' "$(status "$a")"
-eq "a question left out is an error" 2 "$(plan start "$a" --lines 20 --two-writers no --loss no src/player.js)"
+eq "a question left out is an error" 2 "$(plan start "$a" --lines 20 --two-writers no --undo yes --sure seen "${said[@]}" src/player.js)"
+eq "a fault that nobody made happen is an error" 2 "$(plan start "$a" --lines 20 --two-writers no --undo yes --sure seen --new no --check 'walk over the gap' src/player.js)"
 eq "small: goes on" 0 "$(plan start "$a" "${small[@]}")"
 has "small: says so" 'Level 1' "$(cat "$T/out")"
+has "small: the check written down first is on the ticket" 'walk over the gap' "$(comments "$a")"
+has "and a program can read it" '"today":"the player falls"' "$(ctl plan show "$a")"
 eq "small: the ticket is in progress" 'In Progress' "$(status "$a")"
 ctl ticket status "$a" 'In Review' > /dev/null
 eq "sent back from review: not asked twice" 0 "$(rc_of ctl ticket status "$a" 'In Progress')"
 
 b=$(new 'Two players can save')
-risky=(--lines 40 --two-writers yes --loss no --new yes src/save.js)
+eq "two writers in a few lines: goes on" 0 "$(plan start "$(new 'A word')" --lines 20 --two-writers yes --undo no --sure read --new no "${said[@]}" src/save.js)"
+eq "a guess does not start" 3 "$(plan start "$b" --lines 5 --two-writers no --undo yes --sure guess --new no "${said[@]}" src/save.js)"
+has "it is told to look first" 'Read the code, or try' "$(cat "$T/out")"
+risky=(--lines 60 --two-writers yes --undo yes --sure seen --new yes "${said[@]}" src/save.js)
 eq "two writers, no plan: stopped" 3 "$(plan start "$b" "${risky[@]}")"
 has "level 2" 'Level 2: two programs write the same record' "$(cat "$T/out")"
 has "it names a missing part" 'the part "Who else writes or reads it"' "$(cat "$T/out")"
@@ -50,16 +60,21 @@ has "something new: it asks for the try" 'the part "What the try showed"' "$(cat
 has "it asks for the reading" 'another model that read the plan once' "$(cat "$T/out")"
 eq "and the ticket did not move" 'To Do' "$(status "$b")"
 {
-    for part in 'What the try showed' 'What and where' 'Who else writes or reads it' 'What is already there, and a stop half way' 'What we accept as not solved'; do
+    for part in 'What the try showed' 'What and where' 'Who else writes or reads it' 'What is already there, and a stop half way' 'What we accept as not solved' 'The chart'; do
         printf '## %s\n\nThe text of this part.\n\n' "$part"
     done
-    printf '## How it is shown\n'
+    printf '## What could stop it later\n'
 } > "$T/page.md"
 echo 'The second save can win over the first.' > "$T/reading.md"
 eq "an empty part does not count" 3 "$(plan start "$b" "${risky[@]}" --page "$T/page.md" --reading "$T/reading.md" --reader some-model)"
-has "only that part is missing" '- the part "How it is shown" of the plan' "$(grep '^- ' "$T/out")"
+has "only that part is missing" '- the part "What could stop it later" of the plan' "$(grep '^- ' "$T/out")"
 eq "and nothing else" 1 "$(grep -c '^- ' "$T/out")"
-echo 'Two saves at once, both are there.' >> "$T/page.md"
+echo 'Nothing that I can see.' >> "$T/page.md"
+open=(--page "$T/page.md" --reading "$T/reading.md" --reader some-model)
+echo '[{"number":7,"title":"Save faster","headRefName":"other","files":[{"path":"src/save.js"}]},{"number":8,"title":"Sounds","headRefName":"more","files":[{"path":"src/sound.js"}]}]' > "$T/open.json"
+eq "another open change on the same file: stopped" 3 "$(plan start "$b" "${risky[@]}" "${open[@]}")"
+eq "it names that change and no other" '- under "What could stop it later": the open change #7 (Save faster) touches the same files; who goes first?' "$(grep '^- ' "$T/out")"
+echo 'Two saves at once, both are there. #7 goes first.' >> "$T/page.md"
 eq "a plan nobody read does not count" 3 "$(plan start "$b" "${risky[@]}" --page "$T/page.md")"
 eq "with plan and reading: goes on" 0 "$(plan start "$b" "${risky[@]}" --page "$T/page.md" --reading "$T/reading.md" --reader some-model)"
 eq "the ticket is in progress" 'In Progress' "$(status "$b")"
@@ -67,8 +82,8 @@ has "the plan is on the ticket" 'Two saves at once' "$(comments "$b")"
 has "and what the other model found" 'The second save can win' "$(comments "$b")"
 
 c=$(new 'A large change')
-large=(--lines 400 --two-writers no --loss yes --new no src/store.js)
-eq "large with a loss, no plan: stopped" 3 "$(plan start "$c" "${large[@]}")"
+large=(--lines 400 --two-writers no --undo no --sure read --new no "${said[@]}" src/store.js)
+eq "large and it cannot be undone, no plan: stopped" 3 "$(plan start "$c" "${large[@]}")"
 has "level 3" 'Level 3' "$(cat "$T/out")"
 eq "lower without a reason: refused" 2 "$(plan start "$c" "${large[@]}" --level 1)"
 eq "lower with a reason: goes on" 0 "$(plan start "$c" "${large[@]}" --level 1 --because 'the lines are a moved table')"
@@ -90,10 +105,10 @@ eq "check: lowered by hand with a reason stays" 0 "$(plan check "$c" --base main
 eq "check: without a main branch it asks for it" 2 "$(plan check "$a")"
 
 d=$(new 'With the switch off')
-eq "the switch is on by itself" on "$(ctl config list planning.gate --json | node -e 'process.stdout.write(JSON.parse(require("fs").readFileSync(0,"utf8")).rows[0].page.default)')"
+eq "the switch is on by itself" on "$(ctl config list planning.gate --json | grep "^{" | node -e 'process.stdout.write(JSON.parse(require("fs").readFileSync(0,"utf8")).rows[0].page.default)')"
 eq "a third value is refused" 2 "$(rc_of ctl config set planning.gate maybe)"
 ctl config set planning.gate off > /dev/null
-has "the switch stands with the project" 'HIMMEL_PLAN_GATE=off' "$(cat .himmel/project.conf)"
+has "the switch is in himmel.conf" 'HIMMEL_PLAN_GATE=off' "$(cat "$T/config/himmel.conf")"
 eq "off: begun without a level" 0 "$(rc_of ctl ticket status "$d" 'In Progress')"
 ctl config reset planning.gate > /dev/null
 has "reset: it asks again" 'himmelctl plan start' "$(ctl ticket status "$(new 'Once more')" 'In Progress')"
