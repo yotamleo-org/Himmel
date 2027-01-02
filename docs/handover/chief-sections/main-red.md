@@ -64,10 +64,11 @@ looks for updates, and the open security alerts.
   the chief gets one list: what is green, and what is red with the names of the red
   checks. The approval that is still missing does not count as red. Without a newly
   green one the chief gets nothing. The green ones are one question to the operator.
-- A newly red one, and a Dependabot run that failed in the newest round of its
-  ecosystem, go once to the builder of the package updates. That is the thread whose
-  id stands in `~/.himmel/state/cp/updates-thread`; without that file they go to the
-  chief. The builder repairs it, or holds it back with a reason in
+- A newly red one goes once to the builder of the package updates, and so does a
+  Dependabot run that failed in the newest round of its ecosystem, for a folder that
+  `.github/dependabot.yml` still names. The builder is the thread whose id stands in
+  `~/.himmel/state/cp/updates-thread`; without that file they go to the chief. The
+  builder repairs it, or holds it back with a reason in
   `scripts/upstreams/pin-holds.json`.
 - A new security alert is one line of its own and does not wait for the list.
   GitHub has no alerts for Bun's lock file. There the nightly `fork-drift` run opens
