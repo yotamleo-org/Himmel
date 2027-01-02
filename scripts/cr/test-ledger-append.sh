@@ -2029,7 +2029,7 @@ check "I6 the old place imports a whole bundle like the new one" "$(floor_import
 check "I6 its three rows are in the ledger" "$(grep -c '"kind":"avail"' "$tmp/floor-old/cr-critic-scores.jsonl")" "3"
 check "I6 the old place refuses an unknown command" "$(node "$OLD_FL" no-such-command 2>&1; echo "rc=$?")" "$(node "$FL" no-such-command 2>&1; echo "rc=2")"
 check "I6 loaded, the old place prints nothing and has the same exports" \
-  "$(PROGRAM="$OLD_FL" node --input-type=module -e 'const m = await import(process.env.PROGRAM); console.log(Object.keys(m).join(" "));' 2>&1)" "checkBundle eachBlob inScope snapshotPath"
+  "$(PROGRAM="$OLD_FL" node --input-type=module -e 'const m = await import(process.env.PROGRAM); console.log(Object.keys(m).join(" "));' no-such-file 2>&1)" "checkBundle eachBlob inScope snapshotPath"
 snap_tree="$(printf '100644 blob %s\tkept.txt\n' "$(echo kept | git -C "$REPO3" hash-object -w --stdin)" | git -C "$REPO3" mktree)"
 for at in "$OLD_FL" "$FL"; do
   snap_to="$tmp/snap-$(basename "$(dirname "$at")")"; mkdir "$snap_to"

@@ -5,7 +5,8 @@ import { fileURLToPath } from "node:url";
 
 export * from "../handover/claude-floor.mjs";
 
-if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
+const isCli = (() => { try { return realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url)); } catch { return false; } })();
+if (isCli) {
   const target = fileURLToPath(new URL("../handover/claude-floor.mjs", import.meta.url));
   process.exitCode = spawnSync(process.execPath, [target, ...process.argv.slice(2)], { stdio: "inherit" }).status ?? 1;
 }
