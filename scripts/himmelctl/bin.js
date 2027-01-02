@@ -198,8 +198,8 @@ commands:
                             with the project) or project-local (the same with
                             .local at the end: you, in this project, never
                             shared); the last two take a few settings only.
-                            Without it: where your own value stands now, else
-                            computer
+                            Without it: where the value stands on this
+                            computer now, else computer; never a project's file
                           config.json paths (policy.*, features.*, overlays.*,
                             reports.*, ...) are listed by config list; a
                             protected one is set only from your own terminal.

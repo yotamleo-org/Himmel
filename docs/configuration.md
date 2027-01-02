@@ -571,8 +571,8 @@ below, such as `commit.tracker` for `TRACKER`. `--layer` says where the value st
   vault path, and is never shared: the command tells git to leave it out, and a
   copy that git tracks is not read.
 
-Without `--layer` the value goes where your own value stands now, else to
-`computer`, and `config reset` clears it on this computer. `config list --json`
+Without `--layer` the value goes where it stands on this computer now, else to
+`computer`, and never into the files of a project, and `config reset` clears it on this computer. `config list --json`
 names the places each setting allows, and marks with `operatorOnly` the ones an
 agent session cannot set. It cannot change the file of a project either.
 
