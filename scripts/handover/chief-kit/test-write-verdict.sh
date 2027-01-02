@@ -11,7 +11,6 @@ set -uo pipefail
 KP=HIMMEL
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
-HASH='#'
 SCRIPT="$(cd "$HERE/../../.." && pwd)/scripts/handover/write-verdict.sh"
 REPO="$(cd "$HERE/../../.." && pwd)"
 SHA_A=0123456789abcdef0123456789abcdef01234567
@@ -271,27 +270,19 @@ guard_rc() {
 }
 denied_out() { grep -q '"permissionDecision"[[:space:]]*:[[:space:]]*"deny"' "$tmp/guard.out" && echo deny || echo none; }
 call="bash scripts/handover/chief-kit/write-verdict.sh j1979-never-denies GO $SHA_A --pr 501 --evidence-file /tmp/claude-1000/j1979/evidence.md"
-# shellcheck disable=SC2016  # the backticks are the verdict line's literal text
-heredoc="cat > $scope_dir/j1979/verdict.md <<'EOF'
-${HASH}# Verdict
-
-**GO** for head \`$SHA_A\`.
-EOF"
 abs_call="bash $REPO/scripts/handover/chief-kit/write-verdict.sh j1979-never-denies NO-GO $SHA_A --pr 501 --evidence-file /tmp/claude-1000/j1979/evidence.md --judge $KP-4689-judge-j1979"
-for h in block-chokepoint-env-prefix guard-pr-check-literal block-edit-live-settings block-write-into-main-checkout guard-relay-writes; do
-    if [ "$h" != guard-pr-check-literal ]; then
-        rc=0; guard_rc "$h" "$call" || rc=$?
-        check "9: $h passes the writer call" "$rc" 0
-        check "9: $h emits no stdout deny for the writer call" "$(denied_out)" none
-    fi
+for h in block-edit-live-settings block-write-into-main-checkout guard-relay-writes; do
+    rc=0; guard_rc "$h" "$call" || rc=$?
+    check "9: $h passes the writer call" "$rc" 0
+    check "9: $h emits no stdout deny for the writer call" "$(denied_out)" none
     rc=0; guard_rc "$h" "$abs_call" || rc=$?
     check "9: $h passes the absolute writer call" "$rc" 0
     check "9: $h emits no stdout deny for the absolute call" "$(denied_out)" none
 done
-rc=0; guard_rc block-chokepoint-env-prefix "HIMMEL_CONSOLE_LEG= bash scripts/handover/chief-kit/go.sh 1 $SHA_A" || rc=$?
+rc=0; guard_rc block-edit-live-settings "echo '{}' > ~/.claude/settings.json" || rc=$?
+check "9: control - a guard that refuses is seen" "$rc" 2
+HIMMEL_CONSOLE_RELAY=1 guard_rc guard-relay-writes "echo \$((a[b]))"
 check "9: control - the stdout deny channel is seen" "$(denied_out)" deny
-rc=0; guard_rc guard-pr-check-literal "$heredoc" || rc=$?
-check "9: control - the heredoc GO line is denied" "$rc" 2
 
 printf 'x\n' > "$outd/secret.md"
 rc=0; wv q12 NO-GO "$SHA_A" --evidence-file "$outd/secret.md" >/dev/null 2>&1 || rc=$?

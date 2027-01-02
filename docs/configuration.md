@@ -435,7 +435,7 @@ own (`peer-taint-gate`, `block-agent-native-egress`). Full per-hook behavior:
 | `rogue_codex_exec` | the refusal of a raw `codex exec`, where the Codex shim (`scripts/codex/codex-exec-shim.sh`) is on the `PATH` |
 | `worktree_ceiling` | the worktree ceiling |
 
-All of them default to OFF. Five more keys (`chief_dispatch`, `implementor_lane_steering`, `subagent_park`, `worker_wakeup`, `rogue_claude_schedule`) belong to checks that no hook list starts, so they change nothing today. Any other key is ON. A guard that cannot load `scripts/lib/workflow-guards.sh` enforces. A config file that cannot be parsed leaves every key at its default. `bash scripts/lib/workflow-guards.sh status` prints the effective state.
+All of them default to OFF. Four more keys (`chief_dispatch`, `implementor_lane_steering`, `subagent_park`, `worker_wakeup`) belong to checks that no hook list starts, so they change nothing today. Any other key is ON. A guard that cannot load `scripts/lib/workflow-guards.sh` enforces. A config file that cannot be parsed leaves every key at its default. `bash scripts/lib/workflow-guards.sh status` prints the effective state.
 
 The switches never touch the security fences: patient-data egress, the peer-taint gate, secret reads, merge approval, and the Codex shim's refusal of flags that widen the sandbox, config, profile, hooks or workspace. A session without the shim has no such refusal.
 
