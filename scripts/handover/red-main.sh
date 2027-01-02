@@ -8,7 +8,6 @@ ROOT="$(cd "$HERE/../.." && pwd -P)"
 . "$ROOT/scripts/lib/prim.sh" || { echo "red-main: cannot load scripts/lib/prim.sh" >&2; exit 1; }
 GH_READ_BIN="$ROOT/scripts/lib/gh-read.sh"
 SEND="${RED_MAIN_SEND:-$ROOT/scripts/t3/t3-send.sh}"
-ROBOTS="${RED_MAIN_ROBOTS:-$ROOT/.github/dependabot.yml}"
 CP_DIR="${CP_STATE_DIR:-$HOME/.himmel/state/cp}"
 FILE="$CP_DIR/red-main.json"
 LIST="$CP_DIR/red-episodes.tsv"
@@ -276,7 +275,8 @@ robot_changes() {
 
 robot_runs() {
     local named
-    named="$(sed -nE 's#^[[:space:]]*(-|directory:)[[:space:]]*["'"'"']?(/[A-Za-z0-9._/-]*).*#"\2"#p' "$ROBOTS" | tr '\n' ',')" && [ -n "$named" ] || return 1
+    named="$("$GH_READ_BIN" api "repos/$REPO/contents/.github/dependabot.yml" --jq '.content | gsub("\n"; "") | @base64d
+        | [split("\n")[] | capture("^\\s*(-|directory:)\\s*[\"\u0027]?(?<d>/[^\"\u0027\\s]*)").d] | tojson')" && [ "${named:-[]}" != "[]" ] || return 1
     "$GH_READ_BIN" api "repos/$REPO/actions/runs?event=dynamic&per_page=100" --jq '[.workflow_runs[]
         | select(.path == "dynamic/dependabot/dependabot-updates" and .status == "completed")
         | select((.created_at | fromdate) > now - 8 * 86400)
@@ -284,7 +284,7 @@ robot_runs() {
         | .kind = (if .what | test(" for ") then .what else (.what | split(" in ")[0]) end)]
         | group_by(.kind)[] | (map(.created_at | fromdate) | max) as $last | map(select((.created_at | fromdate) > $last - 3600))
         | group_by(.what)[] | max_by(.id) | select(.conclusion != "success")
-        | select((.what | capture(" in (?<d>/[^ ]*)") // {d: "/"} | .d | sub("^/[.]$"; "/")) | IN('"${named%,}"'))
+        | select((.what | capture(" in (?<d>/[^ ]*)") // {d: "/"} | .d | sub("^/[.]$"; "/")) | IN('"$named"'[]))
         | "Dependabot could not look for \(.what | gsub("[^A-Za-z0-9 ._/@,-]"; "") | .[0:120]): run \(.id)"'
 }
 

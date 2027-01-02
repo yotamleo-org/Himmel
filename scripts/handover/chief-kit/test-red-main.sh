@@ -39,8 +39,8 @@ SH
 chmod +x "$W/bin/gh"
 : > "$W/.env"
 export GH_READ_ENV_ROOT="$W" GH_READ_QUIET=1 HIMMEL_QUOTA_DIR="$W/quota"
-export GH_STAND="$W/gh" PATH="$W/bin:$PATH" CP_STATE_DIR="$W/cp" RED_MAIN_SLUG=o/r RED_MAIN_SEND="$W/bin/send" RED_MAIN_ROBOTS="$W/dependabot.yml"
-printf '%s\n' '# not "/gone"' '      - "/a"' "      - '/b/c'" '      - /d' '    directory: "/x"' '    directory: "/"' > "$RED_MAIN_ROBOTS"
+export GH_STAND="$W/gh" PATH="$W/bin:$PATH" CP_STATE_DIR="$W/cp" RED_MAIN_SLUG=o/r RED_MAIN_SEND="$W/bin/send"
+printf '%s\n' '# not "/gone"' '      - "/a"' "      - '/b/c'" '      - /d' '      - "/gone+more"' '    directory: "/x"' '    directory: "/"' | jq -Rs '{content: (@base64 | .[:20] + "\n" + .[20:])}' > "$W/gh/contents__github_dependabot_yml"
 
 SHA=1111111111111111111111111111111111111111
 GOOD=2222222222222222222222222222222222222222
