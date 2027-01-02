@@ -36,6 +36,10 @@ if [ "$took" -gt 5 ]; then
     echo "slow"; exit 1
 fi
 [ $((SECONDS - t0)) -gt 5 ] && { echo FAIL; exit 1; }
+while read -r n; do
+    echo "$n"
+done < <(jq -r '.[] | select(.a)' "$file")
+[ $((SECONDS - t0)) -gt 5 ] && fail "slow"
 EOF
 cat > test-plain.sh <<'EOF'
 SECONDS=0
@@ -51,7 +55,7 @@ expect(took).toBeLessThan(1_000);
 expect(Date.now() - t0).toBeLessThan(8_000);
 assert.ok(Date.now() - t0 < 1600, `late`);
 EOF
-judge; [ "$?" = 1 ] && [ "$(named test-old.sh)" = '3 5 6 7 9 10 11 14 ' ] && [ "$(named test-plain.sh)" = '4 5 ' ] && [ "$(named a.test.ts)" = '3 4 5 ' ]
+judge; [ "$?" = 1 ] && [ "$(named test-old.sh)" = '3 5 6 7 9 10 11 14 18 ' ] && [ "$(named test-plain.sh)" = '4 5 ' ] && [ "$(named a.test.ts)" = '3 4 5 ' ]
 say $? "each new row that measures is named with its line, the old one is not"
 grep -qF 'Wait for the event' "$t/out" && grep -qF 'suite-tiers.tsv' "$t/out"; say $? "the answer says what to do"
 

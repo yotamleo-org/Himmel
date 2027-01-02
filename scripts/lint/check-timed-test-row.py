@@ -18,6 +18,7 @@ CLOCK = r"(?:\$?\bSECONDS\b|\$?\bEPOCHSECONDS\b|\$\(\s*date \+%s\w*%?\w*\s*\)|\b
 SET = re.compile(r"(?:^|[\s;({])(?:local |const |let |var )?(\w+)(?:: number)?\s*=\s*(?=(.+))")
 WAIT = re.compile(r"(?:^|[;&|{(]|\b(?:do|then|else)\b)\s*(?:while|until)\b.*?(?:;\s*do\b|$)|\bsleep \"?\$\(\(.*?\)\)")
 LOOP = re.compile(r"^\s*(?:while|until|for|select)\b(?!.*\bdone\b)")
+ONE_LINE = re.compile(r"(?:^|[;&{(]|\b(?:do|then|else)\b)\s*(?:while|until|for|select)\b.*;\s*done\b")
 RED = r"(?:(?:fail|bad|no|die|throw|process\.exit|(?:exit|return) [1-9])\b|(?:echo|printf)\b[^;]*?[\"']\s*FAIL)"
 HEREDOC = re.compile(r"(?<!<)<<(-?)\s*(['\"\\]?)([A-Za-z_]\w*)\2(?!<)")
 ROOM = 120
@@ -82,10 +83,11 @@ def waits(lines):
     """For each line, whether it stands in the body of a loop that waits."""
     loops = []
     for line in lines:
-        if re.search(r"(?:^|;)\s*done\b", line) and not re.search(r"\b(?:while|until|for|select)\b", line) and loops:
+        opens = LOOP.match(line)
+        if not opens and loops and re.search(r"(?:^|;)\s*done\b", line) and not ONE_LINE.search(line):
             loops.pop()
         yield any(loops)
-        if LOOP.match(line):
+        if opens:
             loops.append(not re.match(r"\s*(?:for|select)\b", line))
 
 
