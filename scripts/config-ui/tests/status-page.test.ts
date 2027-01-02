@@ -1551,7 +1551,7 @@ test("Now names every pull request on hold across repos, running CI, otherLive, 
 test("14991: done and open are counted in tickets, so they add up to the version, and the work without a ticket stands beside them", () => {
   const ticket = fixture.model.tickets[0], of = (key: string) => ({ ...ticket, key, prs: [] });
   const m = {
-    ...withWork({ running: [], waiting: [], dropped: [], faster: [], over: 511, unstarted: [piece("a", { key: "PROJ-1", state: "open" }), piece("b", { state: "open" })] }),
+    ...withWork({ running: [], waiting: [], dropped: [], faster: [], over: 511, lists: { ledger: ago(50) }, unstarted: [piece("a", { key: "PROJ-1", state: "open" }), piece("b", { state: "open" })] }),
     version: model.version, tickets: ["PROJ-1", "PROJ-2", "PROJ-3"].map(of), order: { title: "The order of work", rows: [{ title: "One line, two tickets", keys: ["PROJ-1", "PROJ-2"], place: "front", state: "waiting" }] },
     counts: { ...model.counts, done: 6, open: 3, total: 9 }, closed: null,
   };
@@ -1560,6 +1560,8 @@ test("14991: done and open are counted in tickets, so they add up to the version
   expect(s.runs + s.waits + s.nobody).toBe(4);
   const viz = (nowView(m, { all: "", nb: "order" }, () => {}, NOW) as unknown as El).marked("now", "viz")[0];
   expect(viz.marked("vizLink", "open")[0].textContent).toBe("3 open and 1 piece of work without an open ticket");
+  expect(viz.textContent).toContain("67% of the tickets done");
+  expect(viz.textContent).toContain("The list of open work was last written 2 days ago. It is old, so this may not be true any more. The chief writes it by hand.");
   expect(viz.textContent).toContain("511 rows of that list name only closed tickets, so they are not shown.");
 });
 

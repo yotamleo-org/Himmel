@@ -754,7 +754,7 @@ function topDrawingWarnings(m, now) {
   else {
     const lost = lostWords(m);
     if (lost) warns.push(lost);
-    else if (now - Date.parse(work.lists.ledger) > OLD.ledger) warns.push(writtenLine(work, "ledger", now).textContent);
+    else if (now - Date.parse(work.lists.ledger) > OLD.ledger) warns.push(`${writtenLine(work, "ledger", now).textContent} The chief writes it by hand.`);
   }
   const behind = behindWords(m);
   if (behind) warns.push(behind);
@@ -765,6 +765,8 @@ function topDrawingWarnings(m, now) {
   return warns;
 }
 
+/** The share of the tickets, as the choice of the version counts it; work without a ticket belongs to no total. */
+const doneShare = ({ done, tickets, total }) => (tickets ? `${pct(done, done + tickets)} of the tickets done` : total ? `${pct(done, total)} done` : "No work recorded");
 const openWords = ({ open, tickets, pieces }) => (tickets && pieces ? `${fmt(tickets)} open and ${fmt(pieces)} ${pieces === 1 ? "piece" : "pieces"} of work without an open ticket` : `${fmt(open)} open`);
 function topDrawing(m, summary, ui, go, now) {
   const box = make("section", "w21-now-viz");
@@ -780,7 +782,7 @@ function topDrawing(m, summary, ui, go, now) {
 
   const head = make("div", "w21-now-viz-head");
   const left = make("div", "w21-now-viz-title");
-  left.append(make("h2", "", verTitle), make("span", "w21-now-pct", unreadableOpen ? "Open work not read" : summary.total ? `${pct(summary.done, summary.total)} done` : "No work recorded"));
+  left.append(make("h2", "", verTitle), make("span", "w21-now-pct", unreadableOpen ? "Open work not read" : doneShare(summary)));
   const right = make("div", "w21-now-viz-tot");
   const doneLink = btn("w21-lnk", `${fmt(summary.done)} done`, () => pickBucket("done"));
   doneLink.dataset.vizLink = "done";
