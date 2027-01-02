@@ -105,7 +105,7 @@ function ownTerminal() {
   return false;
 }
 
-async function run(argv, { ask, cwd = process.cwd() }) {
+async function run(argv, _env, { ask, cwd = process.cwd() }) {
   const verb = argv[0] || 'show';
   if (argv.length > 1 || !['show', 'set', 'remove'].includes(verb)) {
     (['help', '--help', '-h'].includes(verb) ? console.log : console.error)(USAGE);

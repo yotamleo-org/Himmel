@@ -6389,7 +6389,7 @@ async function main() {
     });
   }
   if (['cgroup', 'main-rule'].includes(argv[0])) {
-    return await require(`./lib/${argv[0]}.js`).run(argv.slice(1), { ask: askLineSafe });
+    return await require(`./lib/${argv[0]}.js`).run(argv.slice(1), undefined, { ask: askLineSafe });
   }
   if (argv[0] === 'skill-scan') {
     return require('./lib/skill-scan.js').runSkillScan(argv.slice(1), { repoRoot: repoRoot() });
