@@ -860,6 +860,46 @@ else
     fail "real policy live smoke: rc=$rc out=$out"
 fi
 
+ln -s "$REPO" "$WS/way"
+ln -s ../scripts/hooks "$REPO/docs/inside"
+ln -s ../scripts/hooks/y.sh "$REPO/docs/one"
+ln -s one "$REPO/docs/two"
+ln -s ../scripts/lanes "$REPO/docs/deep"
+ln -s internals "$REPO/docs/pages"
+ln -s ../README.md "$REPO/docs/readme"
+ln -s loop "$REPO/docs/loop"
+mkdir "$REPO/docs/hooks"
+ln -s deep/../hooks/y.sh "$REPO/docs/odd"
+linked_call() {
+    case "$1" in
+        Write) write_json "$2" "$3" ;;
+        Edit|MultiEdit) printf '{"tool_name":"%s","tool_input":{"file_path":"%s"},"cwd":"%s"}' "$1" "$2" "$3" ;;
+        NotebookEdit) printf '{"tool_name":"NotebookEdit","tool_input":{"notebook_path":"%s"},"cwd":"%s"}' "$2" "$3" ;;
+        "apply_patch Add"|"apply_patch Update") apply_patch_json "*** Begin Patch"$'\n'"*** ${1#* } File: $2"$'\n'"*** End Patch" "$3" ;;
+        rm) bash_json "rm $2" "$3" ;;
+        redirect) bash_json "echo x > $2" "$3" ;;
+    esac
+}
+linked_rows() {
+    local top tool form
+    for top in "$REPO" "$WS/way"; do
+        for tool in Write Edit MultiEdit NotebookEdit "apply_patch Add" "apply_patch Update" rm redirect; do
+            for form in scripts/hooks/y.sh scripts/hooks/new.sh "$top/scripts/hooks/y.sh" docs/inside/new.sh docs/one docs/two docs/odd docs/deep/../hooks/y.sh docs/loop docs/loop/x; do
+                run_hook deny "34 $1 ${top##*/}: $tool ${form#"$WS/"}" "$(linked_call "$tool" "$form" "$top")" 1
+            done
+            for form in README.md docs/readme docs/pages/new.md "$top/docs/pages/x.md"; do
+                run_hook allow "34 $1 ${top##*/}: $tool ${form#"$WS/"}" "$(linked_call "$tool" "$form" "$top")" 1
+            done
+        done
+    done
+}
+echo "== 34: one file, one answer, also through links =="
+linked_rows bash
+run_check_batch "$WS/way" \
+    "34: check mode, protected, relative" deny "scripts/hooks/y.sh" \
+    "34: check mode, protected, whole path" deny "$WS/way/scripts/hooks/y.sh" \
+    "34: check mode, a page" allow "README.md"
+
 echo "== 33: the same cleaned paths under bash 3.2 =="
 BASH32_BIN=""
 for c in "${BASH32:-}" /bin/bash "$HOME/.local/opt/bash-3.2.57/bash"; do
@@ -885,6 +925,7 @@ else
         "$(bash_json "echo x > >(tee scripts//hooks/a.sh)" "$REPO")" 1
     run_hook allow "33 control: bash 3.2 inline write, double slash outside the policy" \
         "$(bash_json "python3 -c \"open('docs//x.md','w')\"" "$REPO")" 1
+    linked_rows "bash 3.2"
     BASH_BIN="$BASH_BIN_DEFAULT"
 fi
 
