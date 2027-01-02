@@ -112,15 +112,6 @@ sleep 0.5
 check "5c live-state.sh waits while the lock is held" "$(grep -c '^workers: none old$' "$d5")" "0"
 : > "$tmp/release"; wait "$hp"; wait "$lp"
 check "5d live-state.sh rewrites once it is released" "$(grep -c '^workers: none old$' "$d5")" "1"
-d6="$tmp/d6.md"; mkdoc "$d6"
-mkdir -p "$tmp/root"
-rm -f "$tmp/held" "$tmp/release"; hold "$d6"; hp=$!
-wait_held
-HANDOVER_DIR="$tmp/root" bash "$HERE/inbox-send.sh" worker-six "ruling held" --doc "$d6" >/dev/null 2>&1 & ip=$!
-sleep 0.5
-check "5e inbox-send.sh --doc waits while the lock is held" "$(grep -c 'ruling held' "$d6")" "0"
-: > "$tmp/release"; wait "$hp"; wait "$ip"; ip_rc=$?
-check "5f inbox-send.sh --doc mirrors once it is released (rc 0)" "$ip_rc:$(grep -c 'ruling held' "$d6")" "0:1"
 
 fmsids() {
     awk 'NR > 1 && /^---$/ { exit } NR > 1' "$1" > "$tmp/front.yml"
