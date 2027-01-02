@@ -12,6 +12,9 @@ host=$(bash "$here/pr-check-offbox.sh" lint-at) || { echo "the setting for the l
 git_env_scrub
 no() { echo "$host gives no answer for the lints: $1" >&2; exit 75; }
 [[ "${1:-}" =~ ^https://[A-Za-z0-9._/-]+$ ]] || no "the repository has no plain https address"
+if ! { own=$(git config user.email) && by=$(git log --format='%ae%n%ce' 'HEAD^1..HEAD^2'); } || grep -vxF -- "$own" <<< "$by" > /dev/null; then
+    no "the change holds commits of somebody else, and only your own go there"
+fi
 t=$(tmpdir) || no "no scratch folder"
 trap 'rm -rf "$t"' EXIT
 d=.himmel-lint.$(date +%s).$$

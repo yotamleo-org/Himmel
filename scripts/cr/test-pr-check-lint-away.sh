@@ -64,6 +64,8 @@ make late good3 && run late
 without late 'mymac gives no answer'; say $? "a connection that breaks is no verdict, also after the last line" late
 make nokey bad && run nokey
 ended nokey 3 && [ ! -e "$top/nokey.asked" ]; say $? "without the setting no connection is made" nokey
+GIT_AUTHOR_EMAIL=somebody@example.com make outside bad && run outside
+without outside 'the change holds commits of somebody else' && [ ! -e "$top/outside.asked" ]; say $? "a change from outside is not sent" outside
 make private bad && run private 'git@example.com:me/mine.git'
 without private 'no plain https address' && [ ! -e "$top/private.asked" ]; say $? "an address that is not a public one is not sent" private
 make full bad
