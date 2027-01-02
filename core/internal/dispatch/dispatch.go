@@ -380,7 +380,7 @@ func (r *run) failClosed(reason string) Decision {
 }
 
 func (r *run) integrityFailure(path string, v integrity.Verdict) Decision {
-	msg := integrity.Message(path, v)
+	msg := integrity.Message(path, v) + integrity.ClosingLine(v, r.event, r.call.Tool)
 	if IsBlocking(r.event) {
 		return r.refuse(msg)
 	}
@@ -854,7 +854,7 @@ func (r *run) memberIntegrityFailure(m member, v integrity.Verdict, res *groupRe
 		}
 		return false
 	}
-	msg := integrity.Message(m.script, v)
+	msg := integrity.Message(m.script, v) + integrity.ClosingLine(v, r.event, r.call.Tool)
 	if IsBlocking(r.event) {
 		if text != "" {
 			res.stderr = append(res.stderr, text)

@@ -1799,6 +1799,43 @@ test('changed while it ran, in the chain of a session: a block in JSON arrives a
   });
 });
 
+test('a changed guard file refuses the call and gives the line a worker ends its turn with', () => {
+  const files = { [STARTER]: FROM_PART + 'exit 0\n', [PART]: 'part=1\n' };
+  withStarted(files, [], ({ dir, at, write }) => {
+    const call = (event) => spawnSync(process.execPath, [LAUNCHER, at(STARTER)], {
+      cwd: dir,
+      encoding: 'utf8',
+      input: JSON.stringify({ session_id: 'started', hook_event_name: 'PreToolUse', ...event }),
+    });
+    const edit = { tool_name: 'Edit', tool_input: { file_path: at('a.txt'), old_string: 'a', new_string: 'b' } };
+    const bash = { tool_name: 'Bash', tool_input: { command: 'echo hi' } };
+    assert.equal(call(edit).status, 0, 'an unchanged guard lets the call through');
+    for (const changed of [STARTER, PART]) {
+      write(changed, `${files[changed]}# changed\n`);
+      for (const event of [edit, bash]) {
+        const run = call(event);
+        assert.equal(run.status, 2, run.stderr);
+        assert.ok(run.stderr.includes(`BLOCKED hook-integrity: ${changed} changed, ${event.tool_name} refused\n`), run.stderr);
+      }
+      write(changed, files[changed]);
+    }
+  });
+});
+
+test('a guard file that changes while the check runs gets no line to end the turn with', () => {
+  const files = swapTree(SWAPS['a file it loads is changed'][0]);
+  withStarted(files, [], ({ dir, at }) => {
+    const run = spawnSync(process.execPath, [LAUNCHER, at(STARTER)], {
+      cwd: dir,
+      encoding: 'utf8',
+      input: JSON.stringify({ session_id: 'started', hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'echo hi' } }),
+    });
+    assert.equal(run.status, 2, run.stderr);
+    assert.match(run.stderr, /changed while the check ran/);
+    assert.ok(!run.stderr.includes('BLOCKED hook-integrity'), run.stderr);
+  });
+});
+
 test('changed while it ran: guard data that is put right is verified again for the next check', () => {
   const files = { [STARTER]: 'exit 0\n', [DATA]: '{}\n' };
   withStarted(files, [], ({ at, write }) => {

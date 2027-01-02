@@ -386,6 +386,13 @@ func IsPinDrift(reason string) bool {
 	return true
 }
 
+func ClosingLine(v Verdict, event, tool string) string {
+	if event != "PreToolUse" || tool == "" || !IsPinDrift(v.Reason) {
+		return ""
+	}
+	return fmt.Sprintf(" If that does not help, end your turn with exactly this line, so that whoever gave you the work sees it: BLOCKED hook-integrity: %s changed, %s refused", v.RelPath, tool)
+}
+
 func Message(script string, v Verdict) string {
 	name := filepath.Base(script)
 	reason, never := strings.CutPrefix(v.Reason, neverBypass)
