@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Promise: the scratch repo of every real case is built, has two commits, and holds nothing of the key or the results.
+# selector: names run.sh
 # shellcheck disable=SC2034,SC2153,SC2154  # state and helpers are shared through the sourced lib
 set -u
 # shellcheck source=test_review_panel_lib.sh
