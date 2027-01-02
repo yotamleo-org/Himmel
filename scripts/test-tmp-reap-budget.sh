@@ -137,8 +137,9 @@ exists "a .local/share drop-in survives when XDG_DATA_HOME equals it" "$DK/sessi
 echo "== a temp root reached through a symlink is swept =="
 mkdir -p "$T/real-root/session.lnk"; printf 'x\n' > "$T/real-root/session.lnk/f"; old "$T/real-root"
 ln -s "$T/real-root" "$T/link-root"
-HIMMEL_TMP_ROOT="$T/link-root" reap >/dev/null
+HIMMEL_TMP_ROOT="$T/link-root" reap > "$T/link.out"
 absent "a dead dir under a symlinked temp root is reaped" "$T/real-root/session.lnk"
+[ ! -e "$T/real-root/session.lnk" ] || sed 's/^/  reaper: /' "$T/link.out"
 
 echo "== an unreadable at queue does not freeze run dirs =="
 printf '#!/bin/sh\nexit 1\n' > "$T/bad-atq"; chmod 755 "$T/bad-atq"

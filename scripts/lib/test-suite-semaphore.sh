@@ -1945,7 +1945,8 @@ env -u HIMMEL_SUITE_SLOT_HELD -u HIMMEL_HEAVY_LINT_HELD -u HIMMEL_HEAVY_LINT_WAI
     bash -c "date() { echo \$((SECONDS * 2000)); }; . '$SEM_LIB'; suite_sem_heavy_acquire heavy-lint hint && : > '$SCRATCH/heavy-long.up'" >/dev/null 2>"$SCRATCH/heavy-long.err" &
 LONG=$!
 BG_PIDS="$BG_PIDS $LONG"
-sleep 3
+LN=0
+while [ "$LN" -lt 600 ] && kill -0 "$LONG" 2>/dev/null && [ "$(grep -c 'busy; waiting' "$SCRATCH/heavy-long.err")" -lt 2 ]; do sleep 0.1; LN=$((LN + 1)); done
 LONG_STATE=gone
 if kill -0 "$LONG" 2>/dev/null && [ ! -e "$SCRATCH/heavy-long.up" ]; then LONG_STATE=waits; fi
 env -u HIMMEL_SUITE_SLOT_HELD HIMMEL_SUITE_SEMAPHORE_DIR="$SEM" HIMMEL_SUITE_SLOTS=1 SUITE_LOCK_WAIT=0 \
