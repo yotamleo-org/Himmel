@@ -162,6 +162,7 @@ project_mode_commit_rule() {
 project_mode_conventional() {
     case "$(printf '%s' "${CONVENTIONAL_COMMITS:-}" | tr '[:upper:]' '[:lower:]')" in
         0|false|off|no) return 1 ;;
+        pull-requests) [ "${1:-commit}" = pull-request ] ;;
         '') [ -z "$(project_mode_commit_rule)" ] ;;
     esac
 }
