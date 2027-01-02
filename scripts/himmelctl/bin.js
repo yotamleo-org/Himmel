@@ -1009,9 +1009,11 @@ function commitRulesPatternOk(p) {
 
 function newListPrefix(cr) {
   const project = commitProjectConf();
-  if (!project || cr.tracker !== 'local' || readCommitVar('TRACKER').value === 'local') return '';
+  if (!project || cr.tracker !== 'local') return '';
   const set = spawnSync('git', ['config', '--get', 'himmel.trackerPrefix'], { cwd: projectTargetDir(), encoding: 'utf8' });
   if (set.status === 0) return '';
+  const listed = spawnSync('bash', [path.join(__dirname, '..', 'ticket.sh'), 'list'], { cwd: projectTargetDir(), env: { ...process.env, TRACKER: 'local' }, encoding: 'utf8' });
+  if (listed.status === 0 && listed.stdout.trim() !== '') return '';
   return path.basename(path.dirname(path.dirname(project))).toUpperCase().replace(/[^A-Z0-9]/g, '').replace(/^[0-9]+/, '').slice(0, 8);
 }
 
@@ -5590,6 +5592,13 @@ function printConfigRow(row) {
   if (PAGE_SETTINGS.has(row.path)) console.log(`    ${PAGE_SETTINGS.get(row.path).line}`);
 }
 
+function unsetMeans(name) {
+  if (name === 'commit.conventional') return projectMode('commit-rule') ? 'off' : 'on';
+  if (name !== 'commit.ticketIdRequired') return null;
+  const chosen = Object.fromEntries(['TRACKER', 'JIRA_PROJECT_KEY', 'TICKET_ID_PATTERN'].map((key) => [key, readCommitVar(key).value || '']));
+  return projectMode('required', { ...chosen, TICKET_ID_REQUIRED: '' }) === '1' ? 'on' : 'off';
+}
+
 function pageOf(name, value) {
   const page = PAGE_SETTINGS.get(name);
   if (!page) return {};
@@ -5597,8 +5606,9 @@ function pageOf(name, value) {
   const blocked = {};
   if (name === 'commit.tracker' && !projectOnGithub()) blocked.github = NOT_ON_GITHUB;
   if (name === 'commit.ticketIdRequired' && readCommitVar('TRACKER').value === 'none') blocked.on = 'There is no ticket to name. Choose where the tickets are first.';
+  const unset = unsetMeans(name);
   const options = page.options && page.options.map((o) => (blocked[o.value] ? { ...o, blocked: blocked[o.value] } : o));
-  return { page: { ...page, ...(options ? { options } : {}) }, choice: (onOff && { 1: 'on', 0: 'off' }[value]) || value || null };
+  return { page: { ...page, ...(options ? { options } : {}), ...(unset ? { default: unset } : {}) }, choice: (onOff && { 1: 'on', 0: 'off' }[value]) || value || null };
 }
 
 
@@ -5796,7 +5806,7 @@ function cmdConfigReset(keys, args) {
         continue;
       }
       try {
-        behaviourConfigLib.upsertConfEntries(target, [], [key]);
+        behaviourConfigLib.upsertConfEntries(target, [], key === 'TRACKER' && own.layer === 'project.conf' ? [key, 'TICKET_ID_PATTERN'] : [key]);
       } catch (e) {
         console.error(`himmelctl: config reset: could not remove ${key} from ${target}: ${e.message}`);
         return 1;

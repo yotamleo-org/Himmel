@@ -125,7 +125,7 @@ export function projectModeIdPattern(o) {
 export function projectModeCommitRule(o) {
   const top = git(['rev-parse', '--show-toplevel'], opts(o));
   if (!top) return '';
-  const own = readdirSync(top).sort().find((f) => /^(commitlint\.config\.|\.commitlintrc|\.gitlint$|\.czrc$|\.?cz\.)/.test(f));
+  const own = readdirSync(top).sort().find((f) => /^(commitlint\.config\.|\.commitlintrc|\.gitlint$)/.test(f));
   if (own) return own;
   const pkg = join(top, 'package.json');
   return existsSync(pkg) && /^\s*"commitlint"\s*:/m.test(readFileSync(pkg, 'utf8')) ? 'package.json' : '';
@@ -137,7 +137,9 @@ export function projectModeIdRequired(o) {
     if (/[\n\t]/.test(o.env.TICKET_ID_REQUIRED)) throw refuse('TICKET_ID_REQUIRED carries a newline or TAB (expected 1|0)');
     return o.env.TICKET_ID_REQUIRED;
   }
-  return projectModeTracker(o) === 'none' ? '0' : '1';
+  if (projectModeTracker(o) === 'none') return '0';
+  const chosen = o.env.TRACKER || o.env.JIRA_PROJECT_KEY || o.env.TICKET_ID_PATTERN || git(['config', '--get', 'himmel.tracker'], o) || git(['config', '--get', 'himmel.trackerPrefix'], o);
+  return chosen ? '1' : '0';
 }
 
 export function projectModePhases(o) {

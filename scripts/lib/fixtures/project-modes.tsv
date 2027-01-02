@@ -46,12 +46,20 @@ pattern	-	JIRA_PROJECT_KEY=HIMMEL TICKET_ID_PATTERN=X-[0-9]+	-	X-[0-9]+
 pattern	-	TRACKER=github	-	(^|[^0-9A-Za-z_])#[0-9]+([^0-9A-Za-z_]|$)
 pattern	-	TRACKER=none	-	<empty>
 pattern	-	TRACKER=none TICKET_ID_PATTERN=X-[0-9]+	-	X-[0-9]+
-# --- ID required: explicit env value verbatim > none -> 0 > 1
-required	-	-	-	1
+# --- ID required: explicit env value verbatim > nothing chosen or none -> 0 > 1
+required	-	-	-	0
+required	https://github.com/o/r	-	-	0
+required	-	TRACKER=local	-	1
+required	-	-	himmel.tracker=local	1
+required	-	-	himmel.trackerPrefix=ACME	1
+required	-	-	himmel.tracker=	0
+required	-	-	himmel.tracker=none	0
+required	-	TICKET_ID_PATTERN=X-[0-9]+	-	1
+required	-	TICKET_ID_REQUIRED=1	-	1
 required	-	TRACKER=none	-	0
 required	-	TRACKER=none TICKET_ID_REQUIRED=1	-	1
 required	-	TICKET_ID_REQUIRED=False	-	False
-env	-	-	-	TRACKER=local\tFORGE=local-git\tTICKET_ID_REQUIRED=1\tTICKET_ID_PATTERN=(^|[^0-9A-Za-z_])(#|LOCAL-)[0-9]+([^0-9A-Za-z_]|$)
+env	-	-	-	TRACKER=local\tFORGE=local-git\tTICKET_ID_REQUIRED=0\tTICKET_ID_PATTERN=(^|[^0-9A-Za-z_])(#|LOCAL-)[0-9]+([^0-9A-Za-z_]|$)
 env	NOGIT	TRACKER=none	-	TRACKER=none\tFORGE=none\tTICKET_ID_REQUIRED=0\tTICKET_ID_PATTERN=
 env	https://github.com/o/r	FORGE=local-git	-	EXIT2
 # --- forge precedence: env > git config > detection

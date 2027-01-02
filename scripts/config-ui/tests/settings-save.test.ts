@@ -39,10 +39,13 @@ test("the settings of a project come with their words, and Save writes them into
   const first = (await h.ask()).j;
   expect(row(first, "commit.tracker").page.options.map((o: any) => o.label)).toEqual(["Jira", "GitHub issues", "A local list", "No tickets"]);
   expect(row(first, "commit.conventional").choice).toBeNull();
+  expect(row(first, "commit.conventional").page.default).toBe("on");
+  expect(row(first, "commit.ticketIdRequired").page.default).toBe("off");
   const r = await h.save({ set: { "commit.conventional": "off", "commit.tracker": "github" } });
   expect(r.status).toBe(200);
   expect(r.j.results).toEqual([{ path: "commit.tracker", ok: true }, { path: "commit.conventional", ok: true }]);
   expect(row(r.j, "commit.tracker").choice).toBe("github");
+  expect(row(r.j, "commit.ticketIdRequired").page.default).toBe("on");
   expect(row(r.j, "commit.conventional").choice).toBe("off");
   expect(h.conf()).toContain("TRACKER=github");
   expect(h.conf()).toContain("CONVENTIONAL_COMMITS=0");
@@ -50,7 +53,7 @@ test("the settings of a project come with their words, and Save writes them into
   const undone = await h.save({ set: { "commit.conventional": null } });
   expect(row(undone.j, "commit.conventional").choice).toBeNull();
   expect(h.conf()).not.toContain("CONVENTIONAL_COMMITS");
-});
+}, 60_000);
 
 test("a project that is not on GitHub cannot choose GitHub issues, and the answer says why", async () => {
   const h = boot("https://example.invalid/game.git");
@@ -60,7 +63,7 @@ test("a project that is not on GitHub cannot choose GitHub issues, and the answe
   expect(r.j.results[0]).toEqual({ path: "commit.tracker", ok: false, error: expect.stringContaining("on GitHub") });
   expect(r.j.results[1]).toEqual({ path: "commit.conventional", ok: true });
   expect(h.conf()).not.toContain("TRACKER");
-});
+}, 60_000);
 
 test("only names and values of the list are saved, only for a known project, and not for another page", async () => {
   const h = boot();

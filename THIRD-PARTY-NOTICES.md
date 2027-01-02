@@ -66,7 +66,8 @@ The config UI serves two typefaces from `scripts/config-ui/public/fonts/`, both 
 
 `scripts/config-ui/public/logos.js` holds the logos of Telegram, GitHub, Jira and
 Obsidian as paths from [Simple Icons](https://github.com/simple-icons/simple-icons)
-16.42.0 (**CC0-1.0**). They only name the product a setting is about. The logos
+16.42.0 (**CC0-1.0**), and the flame symbol of Firecrawl, unchanged, from its
+[brand page](https://www.firecrawl.dev/press-brand). They only name the product a setting is about. The logos
 and names are trademarks of their owners; himmel is not made, endorsed or
 sponsored by them. Every other sign in that file is himmel's own.
 

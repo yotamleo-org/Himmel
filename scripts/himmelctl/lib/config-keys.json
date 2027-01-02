@@ -54,7 +54,7 @@
         "section": "Tickets and commits",
         "item": "Tickets",
         "title": "Must a commit name a ticket?",
-        "line": "on (1): a commit must name a ticket. off (0): it may leave it out.",
+        "line": "on (1): a commit must name a ticket. off (0): it may leave it out. Unset means on once a ticket system is chosen.",
         "options": [
           {
             "value": "on",
@@ -67,7 +67,6 @@
             "help": "A commit may leave it out."
           }
         ],
-        "default": "on",
         "effect": "your next commit"
       } },
     { "name": "TICKET_ID_PATTERN", "class": "config", "explanation": "Regular expression matching a ticket ID.", "effect": "The commit-message gate uses this pattern instead of its tracker default." },
@@ -79,7 +78,7 @@
         "item": "Commit titles",
         "title": "Conventional Commits",
         "help": "Commits and pull request titles start with what kind of change it is, like “fix:” or “feat:”. It is the common standard: the history stays clear, and release notes can be made from it.",
-        "line": "on (1): commit and pull request titles start with words like fix: or feat: (Conventional Commits). off (0): any title is fine. Unset means on, unless the project has a commit rule of its own.",
+        "line": "on (1): commit and pull request titles start with words like fix: or feat: (Conventional Commits). off (0): any title is fine. Unset means on, unless the project has a commit rule of its own. A choice for the whole computer counts for new projects too.",
         "options": [
           {
             "value": "on",
@@ -92,7 +91,6 @@
             "help": "Any title is fine."
           }
         ],
-        "default": "on",
         "effect": "your next commit"
       } },
     { "name": "HIMMEL_TRACKER_TEAM_MODE", "class": "config", "explanation": "Team mode for the tracker board: on or off (default off).", "effect": "Off: any real status-drift row is a doctor warning. On: fresh, readable real status-drift rows are shown as information; unknown, stale, or unreadable drift data remains a doctor warning." },
