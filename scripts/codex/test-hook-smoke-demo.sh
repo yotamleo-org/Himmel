@@ -224,7 +224,7 @@ assert_rc 2 "--from a non-git dir exits 2" "nongit-from"
 
 BANNER_RE="$(sed -n "s/^BANNER_RE='\(.*\)'\$/\1/p" "$SMOKE")"
 if [ -n "$BANNER_RE" ]; then pass "BANNER_RE extracted from the script"; else fail "BANNER_RE not found in $SMOKE"; fi
-banner_hit() { printf '%s\n' "$1" | grep -i -qE "$BANNER_RE"; }
+banner_hit() { grep -i -qE "$BANNER_RE" <<< "$1"; }
 for s in \
     'codex-hook-adapter.sh hook (failed)' \
     'block-edit-on-main.sh hook timed out after 5s' \
