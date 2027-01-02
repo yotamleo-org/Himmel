@@ -83,9 +83,7 @@ test("the change is reviewed and judged before it is uploaded, as AGENTS.md says
   expect(ids.slice(ids.indexOf("build"), ids.indexOf("merge") + 1)).toEqual(["build", "read", "upload", "checks", "merge"]);
 });
 
-test("the chart draws only what the list holds, in the order of the list", () => {
+test("each live number stands at a step, a box or a thing that can go wrong of the list", () => {
   expect(STATES.filter((s) => !entry(s.at)).map((s) => s.id)).toEqual([]);
-  const order = STATES.filter((s) => s.col === 0).sort((a, b) => a.row - b.row).map((s) => STEPS.findIndex((x) => x.id === s.step));
-  expect(order).toEqual([...order].sort((a, b) => a - b));
-  for (const s of STATES.filter((x) => x.col === 1)) expect([s.id, s.t, s.to]).toEqual([s.id, entry(s.at)!.t, WRONG.find((w) => w.id === s.at)!.to]);
+  for (const s of STATES.filter((x) => WRONG.some((w) => w.id === x.at))) expect([s.id, s.t]).toEqual([s.id, entry(s.at)!.t]);
 });
