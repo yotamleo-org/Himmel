@@ -115,7 +115,7 @@ const maxHops = 40
 
 func (p proof) secretOnTheWay(s string) bool {
 	at := strings.TrimRight(s, "/")
-	for range maxHops {
+	for range maxHops + 1 {
 		to, err := os.Readlink(at)
 		if err != nil {
 			return false

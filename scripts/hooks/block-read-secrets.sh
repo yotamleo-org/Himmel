@@ -524,7 +524,8 @@ g4_link_names_secret() {
         to="${to%$'\n'x}"
         [ -n "$to" ] || return 0
         case "$to" in /*) ;; *) to="${at%/*}/$to" ;; esac
-        seen=$(_guard_collapse_dotdot / "$to")
+        seen=$(_guard_collapse_dotdot / "$to" && printf x) || return 0
+        seen="${seen%x}"
         if is_secret_basename "$seen" || g4_secret_path "$seen" resolved; then return 0; fi
         at="$to"
     done
