@@ -11,12 +11,12 @@ const TOKEN = "t".repeat(64), STUB = join(import.meta.dir, "stub-himmelctl.js"),
 const cleanups: (() => void)[] = [];
 afterEach(() => { while (cleanups.length) cleanups.pop()!(); });
 
-function boot(on = true) {
-  const home = mkdtempSync(join(tmpdir(), "ui-look-")), count = join(home, "checks-started"), clock = { ahead: 0, on };
+function boot(on: boolean | null = true) {
+  const home = mkdtempSync(join(tmpdir(), "ui-look-")), count = join(home, "checks-started"), clock = { ahead: 0, on: !!on };
   mkdirSync(join(home, ".claude/projects/p"), { recursive: true });
   writeFileSync(join(home, ".claude/projects/p", `${RUN}.jsonl`), JSON.stringify({ type: "user", message: { role: "user", content: "a private sentence" } }) + "\n");
   const env = { PATH: process.env.PATH, HOME: home, CONFIG_UI_HIMMELCTL: STUB, STUB_FEED_COUNT: count, CONFIG_UI_IDLE_MS: "60000", HIMMEL_SECRETS_KEYRING: "off", HANDOVER_DIR: join(home, "none"), T3CODE_HOME: join(home, "none"), HIMMEL_JIRA_MIRROR: join(home, "none") };
-  const s = startServer({ onIdle: () => {}, port: 0, token: TOKEN, root: home, projectRoot: home, env, fleetScript: "/bin/true", lookOn: () => clock.on, now: () => Date.now() + clock.ahead });
+  const s = startServer({ onIdle: () => {}, port: 0, token: TOKEN, root: home, projectRoot: home, env, fleetScript: "/bin/true", ...(on === null ? {} : { lookOn: () => clock.on }), now: () => Date.now() + clock.ahead });
   cleanups.push(() => { s.stop(); rmSync(home, { recursive: true, force: true }); });
   const base = `http://127.0.0.1:${s.port}`;
   const ask = (path: string, key: string, init: RequestInit = {}) => fetch(base + path, { ...init, headers: { origin: base, "content-type": "application/json", "x-himmel-token": key } });
@@ -64,6 +64,11 @@ test("asking for the report starts no check", async () => {
   const b = boot(), { key } = mintLook(b.env);
   expect((await b.ask("/api/feed?refresh=1", key)).status).toBe(502);
   expect(existsSync(b.count)).toBe(false);
+});
+
+test("it is off as long as nobody switched it on", async () => {
+  const b = boot(null), { key } = mintLook(b.env);
+  expect((await b.ask("/api/mode", key)).status).toBe(401);
 });
 
 test("nobody gets in while it is off, after its time, with an ended or a made-up key, or through a file others can read or with a longer time", async () => {
