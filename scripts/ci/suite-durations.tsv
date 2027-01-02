@@ -449,10 +449,10 @@ scripts/handover/chief-kit/test-chief-wait-d.sh	210
 scripts/handover/chief-kit/test-chief-wait-e.sh	226
 scripts/handover/chief-kit/test-chief-wait-pool.sh	361
 scripts/handover/chief-kit/test-chief-wait-pool-b.sh	384
-scripts/handover/chief-kit/test-chief-wait-r0.sh	36
-scripts/handover/chief-kit/test-chief-wait-r0-b.sh	68
-scripts/handover/chief-kit/test-chief-wait-r0-c.sh	100
-scripts/handover/chief-kit/test-chief-wait-r0-d.sh	116
+scripts/handover/chief-kit/test-chief-wait-r0.sh	37
+scripts/handover/chief-kit/test-chief-wait-r0-b.sh	58
+scripts/handover/chief-kit/test-chief-wait-r0-c.sh	50
+scripts/handover/chief-kit/test-chief-wait-r0-d.sh	162
 scripts/handover/chief-kit/test-chief-wait.sh	296
 scripts/handover/chief-kit/test-cut-tag.sh	3
 scripts/handover/chief-kit/test-delta-class.sh	6

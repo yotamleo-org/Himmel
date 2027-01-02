@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # scripts/lib/merge-block-alert.sh — the ONE alert for "GitHub blocks this merge".
+if type -P jq >/dev/null 2>&1; then jq() { HOME=/dev/null command jq "$@"; }; fi
 
 _MBA_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 

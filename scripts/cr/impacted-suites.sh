@@ -180,6 +180,7 @@
 set -uo pipefail
 case "${BASH_SOURCE[0]}" in */*) _ah_d="${BASH_SOURCE[0]%/*}" ;; *) _ah_d=. ;; esac
 . "$_ah_d/anchor-handoff.sh" || exit 2
+if type -P jq >/dev/null 2>&1; then jq() { HOME=/dev/null command jq "$@"; }; fi
 export GIT_NO_REPLACE_OBJECTS=1
 FAST_LOCAL_MAX_SECS=15
 FAST_LOCAL_FLOOR="
@@ -1216,6 +1217,8 @@ HIMMEL_UNINSTALL_[^A-Za-z]{0,3}REAL_HOME|scripts/test-uninstall-real-home-caller
 himmel[-]state\.db|scripts/lint/test-check-state-db-writes.sh
 HIMMEL[_]STATE_DB_DIR|scripts/lint/test-check-state-db-writes.sh
 himmel[-]state|scripts/handover/chief-kit/test-tick-state-db.sh
+himmel[-]state|scripts/handover/chief-kit/test-tick-state-db-b.sh
+himmel[-]state|scripts/handover/chief-kit/test-tick-state-db-c.sh
 EOF
 }
 content_rules > "$work/content-rules" || io_fail "writing the content rules"

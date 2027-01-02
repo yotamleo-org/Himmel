@@ -4,6 +4,7 @@
 # a push that needs it.
 # Platform guard: POSIX bash 3.2+; needs git, jq (ledger rows only).
 set -u
+if ! { [ -r "${BASH_SOURCE[0]%/*}/../../hooks/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/../../hooks/lib/hook-jq.sh"; } 2>/dev/null; then echo "delta-class.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 
 case "${1:-}" in
 -h|--help)
