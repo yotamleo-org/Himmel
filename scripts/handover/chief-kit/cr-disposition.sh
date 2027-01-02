@@ -167,7 +167,7 @@ drift_findings_ok() {
         case "$f" in
             disproved) ;;
             follow-up:*)
-                printf '%s' "${f#follow-up:}" | grep -qE '^[A-Z][A-Z0-9]*-[0-9]+$' \
+                grep -qE '^[A-Z][A-Z0-9]*-[0-9]+$' < <(printf '%s' "${f#follow-up:}") \
                     || { DRIFT_WHY="follow-up needs a Jira key like PROJ-1 (got '$f')"; return 1; } ;;
             fixed@*)
                 fix=$(printf '%s' "${f#fixed@}" | grep -xE '[0-9a-f]{7,40}') || { DRIFT_WHY="fixed needs a 7-40 hex sha (got '$f')"; return 1; }
@@ -251,7 +251,7 @@ if [ "$VERB" = record ]; then
         fix-here) ATTEST="" ;;
         follow-up:*)
             FKEY=${DISP#follow-up:}
-            printf '%s' "$FKEY" | grep -qE '^[A-Z][A-Z0-9]*-[0-9]+$' \
+            grep -qE '^[A-Z][A-Z0-9]*-[0-9]+$' < <(printf '%s' "$FKEY") \
                 || { echo "cr-disposition: follow-up needs a Jira key like PROJ-1 (got '$DISP')" >&2; exit 2; }
             ATTEST=$(printf '%s' "$ATTEST" | tr ',' '\n' | sort -u | paste -sd, -)
             [ "$ATTEST" = "$ATTEST_ALL" ] || {
@@ -319,10 +319,10 @@ judge_ruled() {
         fi
         if [ "${3:-}" != d1 ]; then
             [ "${3:-}" != pb ] || ! grep -qx 'delta: no-op' <<< "$text" || continue
-            printf '%s\n' "$text" | awk '/^## / { if (!seen && /^## Verdict[[:space:]]*$/) { p = 1; seen = 1; next } p = 0 } p' | grep -qxF -e "$2" -e "- $2" && return 0
+            line=$(printf '%s\n' "$text" | awk '/^## / { if (!seen && /^## Verdict[[:space:]]*$/) { p = 1; seen = 1; next } p = 0 } p') && grep -qxF -e "$2" -e "- $2" < <(printf '%s' "$line") && return 0
             continue
         fi
-        ! printf '%s\n' "$text" | grep -qx 'delta: no-op' || continue
+        ! grep -qx 'delta: no-op' < <(printf '%s\n' "$text") || continue
         keys="$keys$(printf '%s\n' "$text" | D1_PRE="$2 follow-up:" D1_SUF=" attest:$ATTEST_ALL" awk '
             /^## / { if (!seen && /^## Verdict[[:space:]]*$/) { p = 1; seen = 1; next } p = 0 }
             !p { next }
@@ -577,7 +577,7 @@ while IFS="$TAB" read -r fid fhead sev disp src attest mac dto art persp; do
                 esac
             fi
             keys=$(judge_ruled "$q" "$fid@$fhead" d1) || continue
-            if printf '%s\n' "$keys" | grep -qxF -e "$dkey"; then hit=$q; break; fi
+            if grep -qxF -e "$dkey" < <(printf '%s\n' "$keys"); then hit=$q; break; fi
             [ -n "$other" ] || other="judge $q rules follow-up:$(printf '%s\n' "$keys" | head -n 1) but the finding is deferred to $dkey"
         done
         if [ -n "$hit" ]; then

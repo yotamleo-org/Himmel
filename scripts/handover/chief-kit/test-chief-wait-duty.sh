@@ -134,6 +134,15 @@ after_tick() {
     if ! finish 200; then fail "$R $2: no wake after the inbox line"; return 1; fi
     pass "$R $2: ran to tick $1"
 }
+tick_wait() {
+    local i=0
+    while [ "$i" -lt 300 ]; do
+        kill -0 "$wp" 2>/dev/null || return 1
+        if [ "$(count ticks)" -ge "$1" ] && ! grep -q 'state=sampling' "$inbox.wait" 2>/dev/null; then return 0; fi
+        sleep 0.1; i=$((i + 1))
+    done
+    return 1
+}
 quiet() {
     after_sweep "$1" "$2" || return 1
     contains "$R $2: ends on the inbox wake" "$OUT" 'WAKE telegram'
@@ -890,7 +899,8 @@ if want TK7; then
     tk_line 400 "$TK_L" "$TK_T" "$TK_A" | sed 's/ prs=#10 / prs=#10,#11 /' > "$STUB/tick.line"
     start
     i=0
-    while [ "$i" -lt 200 ] && ! { [ "$(count ticks)" -ge 3 ] && ! grep -q 'state=sampling' "$inbox.wait" 2>/dev/null; }; do sleep 0.1; i=$((i + 1)); done
+    while [ "$i" -lt 300 ] && [ ! -s "$inbox.wait.housekeeping" ]; do sleep 0.1; i=$((i + 1)); done
+    tick_wait $(($(count ticks) + 1))
     kill "$wp" 2>/dev/null; wait "$wp" 2>/dev/null
     hk=$(cat "$inbox.wait.housekeeping" 2>/dev/null)
     contains 'TK7 the digest holds the changed tick' "$hk" 'tick changed=prs'
@@ -930,15 +940,6 @@ settle() {
     local i=0
     while [ "$i" -lt 300 ]; do
         if [ "$(count n)" -ge "${1:-1}" ] && ! grep -q 'state=sampling' "$inbox.wait" 2>/dev/null; then return 0; fi
-        sleep 0.1; i=$((i + 1))
-    done
-    return 1
-}
-tick_wait() {
-    local i=0
-    while [ "$i" -lt 300 ]; do
-        kill -0 "$wp" 2>/dev/null || return 1
-        if [ "$(count ticks)" -ge "$1" ] && ! grep -q 'state=sampling' "$inbox.wait" 2>/dev/null; then return 0; fi
         sleep 0.1; i=$((i + 1))
     done
     return 1

@@ -1,12 +1,13 @@
 /**
- * telegram-clip.mjs — pure message→clip mapping for the telegram
- * ingestion entry point. No I/O, no network. Mirrors the slug + frontmatter
- * conventions used across obsidian-triage tools.
+ * telegram-clip.mjs — message→clip mapping for the telegram ingestion entry
+ * point. No network; it reads only Himmel's own forms (clip-template.mjs).
+ * Mirrors the slug + frontmatter conventions used across obsidian-triage tools.
  *
  * A telegram message (text / bare URL / forward) is mapped to a
  * Web-Clipper-shaped clip note so /harvest-clips can ingest it on its next
  * pass. Provenance (sender, ts, msg-id) is preserved in frontmatter.
  */
+import { fillForm, himmelForm, kindOf, whyOf } from "./clip-template.mjs";
 
 /** Recognised clip types this entry point can emit. */
 export const CLIP_TYPES = Object.freeze([
@@ -183,8 +184,6 @@ export function buildClip({ sender, ts, msgId, chatId, text, type, source, today
     "---",
   ];
   const bodyText = String(text || "").trim();
-  const parts = [fm.join("\n"), "", `# ${title}`, ""];
-  if (bodyText) parts.push(bodyText, "");
-  if (source) parts.push("## Source", `[${source}](${source})`, "");
-  return parts.join("\n");
+  const values = { title, link: source || "", date: today, why: whyOf(bodyText), sent: bodyText, text: "" };
+  return `${fm.join("\n")}\n\n${fillForm(himmelForm(kindOf(source) || "note"), values)}\n`;
 }
