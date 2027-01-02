@@ -201,19 +201,21 @@ row('a6 a first Jira URL write creates the config file', () => {
 });
 
 row('b write: 0600 under a permissive umask, other lines byte-for-byte, no temp/.bak left', () => {
-  const ctx = mk(); const v = '12345678:' + crypto.randomBytes(26).toString('base64url').slice(0, 35);
-  const dir = path.join(ctx.home, '.claude/channels/telegram'); const f = path.join(dir, '.env');
-  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-  const before = '# keep\r\nOTHER=1\r\nTELEGRAM_MONITOR_CHAT_ID=-1001\r\n\r\nTAIL=z';
-  fs.writeFileSync(f, before);
-  const prev = process.umask(0o022);
-  try { store.write('TELEGRAM_MONITOR_CHAT_ID', '-1002', ctx); store.write('TELEGRAM_BOT_TOKEN', v, ctx); } finally { process.umask(prev); }
-  eq(modeOf(f), '600', 'mode');
-  const raw = fs.readFileSync(f, 'utf8');
-  ok(raw.startsWith('# keep\r\nOTHER=1\r\nTELEGRAM_MONITOR_CHAT_ID=-1002\r\n\r\nTAIL=z'), 'lines preserved: ' + JSON.stringify(raw.replace(v, '<v>')));
-  ok(raw.includes('TELEGRAM_BOT_TOKEN=' + v), 'appended');
-  eq((raw.match(/TELEGRAM_MONITOR_CHAT_ID=/g) || []).length, 1, 'no duplicate key');
-  eq(fs.readdirSync(dir).join(','), '.env', 'only .env remains');
+  const v = fake();
+  const written = (before) => {
+    const ctx = mk(); const f = path.join(ctx.himmelRoot, '.env');
+    fs.writeFileSync(f, before);
+    const prev = process.umask(0o022);
+    try { store.write('JIRA_API_TOKEN', v, ctx); } finally { process.umask(prev); }
+    eq(modeOf(f), '600', 'mode');
+    eq(fs.readdirSync(ctx.himmelRoot).join(','), '.env', 'only .env remains');
+    return fs.readFileSync(f, 'utf8').replace(v, '<v>');
+  };
+  const replaced = written('# keep\r\nOTHER=1\r\nJIRA_API_TOKEN=old\r\n\r\nTAIL=z');
+  ok(replaced.startsWith('# keep\r\nOTHER=1\r\nJIRA_API_TOKEN=<v>\r\n\r\nTAIL=z'), 'lines preserved: ' + JSON.stringify(replaced));
+  eq((replaced.match(/JIRA_API_TOKEN=/g) || []).length, 1, 'no duplicate key');
+  const appended = written('# keep\r\nOTHER=1\r\n\r\nTAIL=z');
+  ok(appended.startsWith('# keep\r\nOTHER=1\r\n\r\nTAIL=z') && appended.includes('JIRA_API_TOKEN=<v>'), 'appended: ' + JSON.stringify(appended));
 });
 
 row('b2 write creates a missing file at 0600 (and a missing bridge dir at 0700)', () => {
