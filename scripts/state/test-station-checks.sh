@@ -79,13 +79,18 @@ case "\$*" in
     *) [ -z "\${STUB_WORKER_FAIL:-}" ] || exit 1; cat "$TMP/machines" 2>/dev/null || echo '[]' ;;
 esac
 EOF
+cat >"$STUB/systemctl" <<EOF
+#!/usr/bin/env bash
+[ -z "\${STUB_JOBS_FAIL:-}" ] || exit 1
+cat "$TMP/jobs" 2>/dev/null || :
+EOF
 chmod +x "$STUB"/*
 
 export STATION_CHECK_STATE_DIR="$TMP/state" STATION_CHECK_GH="$STUB/gh" STATION_CHECK_POSTMORTEM="$STUB/postmortem" \
-    STATION_CHECK_STALL="$STUB/stall" STATION_CHECK_VMLEASE="$STUB/vmlease" GCLOUD="$STUB/gcloud" \
+    STATION_CHECK_STALL="$STUB/stall" STATION_CHECK_VMLEASE="$STUB/vmlease" STATION_CHECK_SYSTEMCTL="$STUB/systemctl" GCLOUD="$STUB/gcloud" \
     STATION_CHECK_SEND="$STUB/send" STATION_CHECK_CHIEFS="$TMP/chiefs.json" GCP_WORKER_PROJECT=example-project GCP_RUNNERS_PROJECT=example-runners GCP_RUNNERS_SA=ci@example.invalid
 
-reset() { rm -rf "$TMP/state" "$HOME/.himmel"; rm -f "$TMP"/{sent,runs,runs.json,stalls,orphans,machines,runner-machines,pm.out,pm.calls,gh.calls,vm.calls,gcloud.calls,stall.calls}; : >"$TMP/sent"; }
+reset() { rm -rf "$TMP/state" "$HOME/.himmel"; rm -f "$TMP"/{sent,jobs,runs,runs.json,stalls,orphans,machines,runner-machines,pm.out,pm.calls,gh.calls,vm.calls,gcloud.calls,stall.calls}; : >"$TMP/sent"; }
 run() { bash "$CHECKS" run --repo "$TMP" >"$TMP/run.out" 2>&1; }
 sent() { wc -l <"$TMP/sent" | tr -d ' '; }
 last() { tail -n 1 "$TMP/sent" | cut -f3; }
@@ -126,6 +131,18 @@ check "it goes out on a later run and the mark is removed" '[ "$(sent)" = 2 ] &&
 reset; printf '900\tabc\tfailure\n' >"$TMP/runs"; run; printf '902\tdddd\tsuccess\n' >"$TMP/runs"; STUB_ALERT_RC=1 run
 printf '903\tabc\tfailure\n902\tdddd\tsuccess\n' >"$TMP/runs"; run; run
 check "a finding back before its end was sent stays silent" '[ "$(sent)" = 1 ]'
+
+reset; echo 'drive-sync.service loaded failed failed Two-way sync' >"$TMP/jobs"; run; run
+check "a failed job of this computer is reported once" '[ "$(sent)" = 1 ] && last | grep -q "^Job drive-sync.service of this computer failed on its last run"'
+echo 'drive-sync.service loaded activating start Two-way sync' >"$TMP/jobs"; run
+echo 'drive-sync.service loaded failed failed Two-way sync' >"$TMP/jobs"; run
+check "a new try that fails again sends nothing" '[ "$(sent)" = 1 ]'
+rm -f "$TMP/jobs"; run
+check "a good run says once that it is over" '[ "$(sent)" = 2 ] && last | grep -q "^This is over, the check no longer finds it: Job drive-sync.service"'
+reset; echo 'slow.service loaded activating start Starts' >"$TMP/jobs"; run
+check "a job that only runs is no finding" '[ "$(sent)" = 0 ]'
+reset; STATION_CHECK_SYSTEMCTL="$TMP/no-such-program" run; rc=$?
+check "a computer without systemd gets no finding" '[ "$rc" = 0 ] && [ "$(sent)" = 0 ]'
 
 reset; export STUB_GH_RC=1; run; run; rc=$?
 check "two failed readings stay silent" '[ "$rc" = 0 ] && [ "$(sent)" = 0 ]'

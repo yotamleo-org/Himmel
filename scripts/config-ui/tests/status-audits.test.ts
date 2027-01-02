@@ -3,7 +3,7 @@ import { test, expect } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { auditNotes } from "../status-reader";
+import { auditNotes, failedJobNotes } from "../status-reader";
 
 test("station audit results expire independently of the clock that wrote them", () => {
   const dir = mkdtempSync(join(tmpdir(), "audit-notes-"));
@@ -39,5 +39,21 @@ test("station audit results expire independently of the clock that wrote them", 
     expect(auditNotes(dir, now * 1000, workers)).toEqual([]);
     set("incomplete", 0);
     expect(auditNotes(dir, now * 1000, workers)[0].text).toContain("incomplete");
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("a failed timer job stands on the Status page as a count, without its name", () => {
+  const dir = mkdtempSync(join(tmpdir(), "job-notes-"));
+  const row = (id: string, sig: string, sent: number) => [id, sig, 1, sent, 1, 0, 1, "private-name"].join("\t") + "\n";
+  try {
+    expect(failedJobNotes(dir)).toEqual([]);
+    writeFileSync(join(dir, "failed-jobs.tsv"), "");
+    expect(failedJobNotes(dir)).toEqual([]);
+    writeFileSync(join(dir, "failed-jobs.tsv"), row("private-name.service", "failed", 1) + row("over.service", "failed", 2));
+    const notes = failedJobNotes(dir);
+    expect(notes[0]?.text).toContain("1 job failed");
+    expect(JSON.stringify(notes)).not.toContain("private-name");
+    writeFileSync(join(dir, "failed-jobs.tsv"), row("unreadable", "unreadable", 1));
+    expect(failedJobNotes(dir)[0]?.text).toContain("could not be read");
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
