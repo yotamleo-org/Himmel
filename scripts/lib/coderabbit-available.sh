@@ -16,11 +16,9 @@ _cr_setting() {
 
 _cra_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-# the value of CODERABBIT for the project in <dir>: its project.conf, then this computer's himmel.conf; empty when nobody chose. With "project" as second word only the project's own file counts
 cr_chosen() {
     [ -f "$_cra_dir/load-dotenv.sh" ] || return 0
-    # shellcheck source=scripts/lib/load-dotenv.sh
-    # shellcheck disable=SC1091
+    # shellcheck source=/dev/null
     (
         cd "${1:-$PWD}" 2>/dev/null && . "$_cra_dir/load-dotenv.sh" || exit 0
         if [ "${2:-}" != project ]; then _himmel_config_layers CODERABBIT; exit; fi
@@ -69,7 +67,6 @@ cr_app_configured() {
     [ "$(cr_app_state "${1:-$PWD}")" = "armed" ]
 }
 
-# Himmel writes a comment to CodeRabbit only where this project chose it: a value for the whole computer never posts anywhere.
 cr_app_chosen_here() {
     cr_app_configured "$PWD" || return 1
     [ "${CR_APP:-}" = 1 ] || [ "$(_cr_setting "$PWD" --bool --get himmel.coderabbit)" = true ] || [ -n "$(cr_chosen "$PWD" project)" ]

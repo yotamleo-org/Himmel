@@ -746,7 +746,7 @@ _crg_eval() {
         [ -n "$slug" ] || continue
         if [ "$prov" = github-app ]; then
             cr_row=1
-            [ "$_CRG_CR_MODE:$mode" != best-effort:hard ] || _CRG_CR_MODE=wait
+            [ "$_CRG_CR_MODE:$mode" != best-effort:hard ] || _CRG_CR_MODE="wait"
         else
             crit="$crit $slug"
         fi

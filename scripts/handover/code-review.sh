@@ -73,7 +73,7 @@ rabbit_setting() {
   case "$mode:$row" in
     off:*|unset:none|best-effort:none) mode=off ;;
     unset:*) mode=best-effort ;;
-    best-effort:hard) mode=wait ;;
+    best-effort:hard) mode="wait" ;;
   esac
   printf '%s\n' "$mode"
 }
