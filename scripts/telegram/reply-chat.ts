@@ -1,7 +1,7 @@
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { isAllowed, operatorChatId, type Access } from "./gate";
+import { isAllowed, isGroupAllowed, operatorChatId, type Access } from "./gate";
 import { consoleReplyTarget, routeApprove, routeToConsole, staleConsoleCommand, type ConsoleReplyFn, type ConsoleRouteGate } from "./chief-route";
 import { ROUTE_GROUPS, groupChat, type RouteGroup, type Routes } from "./routes";
 import { classify } from "./router";
@@ -102,10 +102,11 @@ export type ClipRun = (args: string[], text: string) => Promise<{ code: number; 
 
 export async function dispatchClip(d: ReplyChatDeps, msg: ClipMsg, vault: string | null, clip: ClipRun): Promise<void> {
   const access = d.access();
-  const op = operatorChatId(access);
-  if (op === null || msg.from !== op || !isAllowed(access, msg.from) || msg.sender_chat !== undefined || d.locked()) return;
+  const own = isFromOperator(access, msg);
+  const othersLink = msg.chat_id < 0 && msg.sender_chat === undefined && isGroupAllowed(access, msg.chat_id, msg.from) && /https?:\/\/\S/i.test(msg.text);
+  if ((!own && !othersLink) || d.locked()) return;
   const say = async (line: string) => { try { await d.gate.reply(msg.chat_id, line, undefined, msg.message_id); } catch (e) { d.log(`[clip] reply not delivered: ${e}`); } };
-  const files = [msg.image_path, msg.document_path].filter((f): f is string => typeof f === "string" && f !== "");
+  const files = (own ? [msg.image_path, msg.document_path] : []).filter((f): f is string => typeof f === "string" && f !== "");
   const raw = [msg.text, ...files.map((f) => `attachment: ${f}${f === msg.document_path && msg.document_name ? ` (${msg.document_name})` : ""}`)].filter(Boolean).join("\n");
   const screen = screenSudoCode(raw);
   if (screen.hold) { await say("⚠️ held: a line with a code in it is never saved as a clipping; nothing was filed. An afk-sudo approval goes in your private chat with the bot."); return; }

@@ -6,7 +6,7 @@ import { homedir, tmpdir } from "node:os";
 import { currentNs, hostNsFile } from "../jira/src/release/fence-ancestry";
 import { appendLine, appendOutboxLine, atomicWrite, bridgeRoot, chatSession, ensureSession, openChat, settleModes, readMeta, writeMeta, sessionDir, peekNewLines, commitCursorPos, repairCursorBeyondEof, truncateFullyConsumed, rotateConsumedLedger, type Meta, type OnCursorReset } from "./bus";
 import { classify, isTicketKey, type Route } from "./router";
-import { ROUTE_GROUPS, groupChat, readBotProject, type BotProject } from "./routes";
+import { ROUTE_GROUPS, groupChat, othersMayAsk, readBotProject, type BotProject } from "./routes";
 import { rememberSeen } from "./seen";
 import { routeToConsole, routeApprove, staleConsoleCommand, consoleReplyTarget, consoleInboxPath, rememberSent, indexOwedReceipt, sentSince, owedSendReceipt, owedReceiptSnapshot, withOwedOutboxLock, makeChiefTap, sendWaiting, noteLockdown, kindChat, readRoutes, loadClassTable, resolveKind, spoolMonitor, type OwedReceipt, type ConsoleRouteGate, type ConsoleReplyFn } from "./chief-route";
 import { dispatchReplyChat, dispatchChiefInbox, dispatchClip, refuseProfile, replyGroupOf, spawnClip, toDefaultChief, type ClipRun, type ReplyChatDeps } from "./reply-chat";
@@ -16,9 +16,9 @@ import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { getUpdates, getMe, sendMessage, sendDocument, sendChatAction, answerCallbackQuery, getFile, downloadFile, redactChatId, setMessageReaction } from "./telegram-api";
 import { installTimestampedLogging } from "./log-timestamp";
 import { lockdownEnabled } from "./lockdown";
-import { botKey, botName, firstEnvPath, readBots, warnFirstBot } from "./bots";
+import { botKey, botName, firstAccessPath, firstEnvPath, readBots, warnFirstBot } from "./bots";
 import { resolveSecretsAsync } from "../lib/resolve-secrets.mjs";
-import { cwdForChat, isAllowed, isGroupAllowed, isOperatorIdentity, loadAccess, operatorChatId, requireMentionForChat, vaultForChat, type Access } from "./gate";
+import { cwdForChat, GROUP_ANONYMOUS_BOT_ID, isAllowed, isGroupAllowed, isOperatorIdentity, loadAccess, operatorChatId, requireMentionForChat, vaultForChat, type Access } from "./gate";
 import { runSession, buildPrompt, isLegacyBridgeChat, BASH_BIN, NO_MODEL, REPO_ROOT, type BridgeSpawn, type RunObserver, type BusPaths, type PermissionMode, type PromptContext } from "./run";
 import { transcribe } from "./transcribe";
 import { makeAfkSudoGate, makeAfkSudoCallback, makeAfkSudoPrompts, dispatchAfkCallbacks, operatorIdFromConfig, noticeChatFromConfig, assertSudoChatNotReplyChat, helperInstalled, spawnHelper } from "./afk-sudo-route";
@@ -294,18 +294,28 @@ async function readHandledHighWater(hwFile: string): Promise<number | undefined>
   return Number.isSafeInteger(id) && Number.isSafeInteger(at) && Date.now() - at < HANDLED_HW_MAX_AGE_MS ? id : undefined;
 }
 
-async function appendInboxOnce(inboxFile: string, hwFile: string, line: string, msg: DeliveredMsg, fromOperator: boolean): Promise<boolean> {
+async function appendInboxOnce(inboxFile: string, hwFile: string, line: string, msg: DeliveredMsg, fromOperator: boolean, fromOwner = false): Promise<boolean> {
   const id = msg.update_id;
   const hw = typeof id === "number" ? await readHandledHighWater(hwFile) : undefined;
   if (typeof id === "number" && hw !== undefined && id <= hw) return false;
   if (await inboxHasUpdate(inboxFile, id, hw === undefined ? undefined : HANDLED_HW_INBOX_TAIL_BYTES)) return false;
-  await appendLine(inboxFile, JSON.stringify({ text: line, from: msg.from, ts: msg.ts ?? 0, ...(fromOperator ? { operator: true } : {}), ...(typeof id === "number" ? { update_id: id } : {}), ...(msg.image_path ? { image_path: msg.image_path } : {}), ...(msg.document_path ? { document_path: msg.document_path, document_name: msg.document_name } : {}) }));
+  await appendLine(inboxFile, JSON.stringify({ text: line, from: msg.from, ts: msg.ts ?? 0, ...(fromOperator ? { operator: true } : {}), ...(fromOwner ? { owner: true } : {}), ...(typeof id === "number" ? { update_id: id } : {}), ...(msg.image_path ? { image_path: msg.image_path } : {}), ...(msg.document_path ? { document_path: msg.document_path, document_name: msg.document_name } : {}) }));
   if (typeof id === "number") { try { await atomicWrite(hwFile, id + " " + Date.now()); } catch (e) { console.error("[poller] could not persist handled-update high-water mark: " + e); await unlink(hwFile).catch(() => {}); } }
   return true;
 }
 export type ModelOverride = "haiku" | "sonnet" | "opus";
 export type RunFn = (session: string, modelOverride?: ModelOverride) => Promise<void>;
 export type OperatorFn = (fromId: number, chatId: number, senderChatId?: number) => boolean;
+/** The owner is whose subscription pays for the answers: the first person of the first bot, also when a further bot is made for somebody else. */
+export type WhoAsks = { isOwner: OperatorFn; othersMayAsk: () => boolean };
+const EVERYBODY_ASKS: WhoAsks = { isOwner: () => false, othersMayAsk: () => true };
+/** The bot's list as every right of the operator reads it: only the owner stands in it, unless others may ask. */
+export const rightsList = (owner: number | null, access: Access, mayAsk: () => boolean = othersMayAsk): Access =>
+  mayAsk() ? access : { ...access, allowFrom: owner !== null && isAllowed(access, owner) ? [String(owner)] : [] };
+export function whoAsks(owner: number | null, access: Access, mayAsk: () => boolean = othersMayAsk): WhoAsks {
+  const onlyOwner = rightsList(owner, access, () => false);
+  return { othersMayAsk: mayAsk, isOwner: (from, chat, senderChat) => (owner !== null && from === owner) || (from === GROUP_ANONYMOUS_BOT_ID && isOperatorIdentity(onlyOwner, from, chat, senderChat)) };
+}
 
 export type AutoFire = (msg: DeliveredMsg, route: Extract<Route, { kind: "auto" }>) => void;
 export type AutoGate = { enabledOps: Set<string>; authorize: (from: number, chat_id: number) => boolean; fire: AutoFire; afkSudo?: (msg: DeliveredMsg) => boolean; configRestore?: (msg: DeliveredMsg) => boolean; peerReply?: (msg: DeliveredMsg) => Promise<boolean> };
@@ -441,6 +451,15 @@ async function handleConsolePolicy(root: string, msg: DeliveredMsg, route: Route
   return false;
 }
 
+async function sayOnlyOwner(root: string, session: string, msg: DeliveredMsg, notifyChat?: NotifyChatFn): Promise<void> {
+  const told = join(sessionDir(root, session), "only-owner.told");
+  if (!notifyChat || msg.from <= 0 || existsSync(told)) return;
+  try {
+    await notifyChat(msg.chat_id, `I answer only the owner of this computer.${msg.chat_id < 0 ? " What others write here I read along when the owner asks me something." : ""}`);
+    await atomicWrite(told, "");
+  } catch (e) { logRedacted(`[poller] the note about who is answered could not be delivered for chat ${redactChatId(msg.chat_id)}: ${e}`); }
+}
+
 async function handleStop(root: string, msg: DeliveredMsg, ticket: string, fromOperator: boolean, notifyChat?: NotifyChatFn): Promise<void> {
   if (!fromOperator) {
     if (notifyChat) {
@@ -481,17 +500,30 @@ async function startedInOtherPrivateChat(root: string, msg: DeliveredMsg, ticket
   return true;
 }
 
-export async function handleInbound(root: string, msg: DeliveredMsg, run: InboundRunFn, auto?: AutoGate, isOperator: OperatorFn = () => false, notifyChat?: NotifyChatFn, requireMention: RequireMentionFn = () => false, botUsername?: string | null, consoleRoute?: ConsoleRouteGate): Promise<void> {
+async function openForLine(root: string, msg: DeliveredMsg, asked: string, own: boolean, route: Route, mayAsk: boolean): Promise<{ session: string; meta: Meta }> {
+  let session = asked, meta: Meta | null;
+  if (own) ({ session, meta } = await openChat(root, msg.chat_id));
+  else { await ensureSession(root, session); meta = await readMeta(root, session); }
+  if (meta && !(meta.status === "failed" && mayAsk)) return { session, meta };
+  meta = meta ? { ...meta, status: "idle", fail_count: null }
+    : { chat_id: msg.chat_id, status: "idle", last_run_pid: null, last_run_at: null, task_name: route.kind === "dispatch" ? route.ticket : null, retry_at: null };
+  await writeMeta(root, session, meta);
+  return { session, meta };
+}
+
+export async function handleInbound(root: string, msg: DeliveredMsg, run: InboundRunFn, auto?: AutoGate, isOperator: OperatorFn = () => false, notifyChat?: NotifyChatFn, requireMention: RequireMentionFn = () => false, botUsername?: string | null, consoleRoute?: ConsoleRouteGate, who: WhoAsks = EVERYBODY_ASKS): Promise<void> {
   if (await takenBeforeRouting(root, auto, msg, consoleRoute)) return;
   const fromOperator = isOperator(msg.from, msg.chat_id, msg.sender_chat);
+  const fromOwner = who.isOwner(msg.from, msg.chat_id, msg.sender_chat);
+  const mayAsk = fromOwner || who.othersMayAsk();
   const NO_TAG = { model: null as ModelOverride | null, rest: msg.text, unknown: false };
   const tag = fromOperator ? parseModelTag(msg.text) : NO_TAG;
   const tagged = tag.model !== null || tag.unknown;
   const route = classify(tag.rest, botUsername);
   const ownSession = await chatSession(root, msg.chat_id);
-  let session = "ticket" in route ? route.ticket : ownSession;
+  const asked = "ticket" in route ? route.ticket : ownSession;
   if (msg.chat_id < 0 && botUsername && requireMention(msg.chat_id) && !mentionsBot(msg.text, botUsername)) {
-    logRedacted(`[poller] require-mention drop for ${session}`);
+    logRedacted(`[poller] require-mention drop for ${asked}`);
     return;
   }
   if (await handleConsolePolicy(root, msg, route, tagged, fromOperator, consoleRoute, auto, notifyChat)) return;
@@ -513,19 +545,10 @@ export async function handleInbound(root: string, msg: DeliveredMsg, run: Inboun
   }
   if ("ticket" in route && await startedInOtherPrivateChat(root, msg, route.ticket, notifyChat)) return;
   if ("ticket" in route && !fromOperator) { await handleMemberTicketRoute(root, msg, route, notifyChat); return; }
-  let meta: Meta | null;
-  if (session === ownSession) ({ session, meta } = await openChat(root, msg.chat_id));
-  else { await ensureSession(root, session); meta = await readMeta(root, session); }
-  if (!meta) {
-    meta = { chat_id: msg.chat_id, status: "idle", last_run_pid: null, last_run_at: null,
-             task_name: route.kind === "dispatch" ? route.ticket : null, retry_at: null };
-    await writeMeta(root, session, meta);
-  } else if (meta.status === "failed") {
-    meta = { ...meta, status: "idle", fail_count: null };
-    await writeMeta(root, session, meta);
-  }
+  const { session, meta } = await openForLine(root, msg, asked, asked === ownSession, route, mayAsk);
   const line = route.kind === "followup" ? route.text : tag.rest;
-  if (!(await appendInboxOnce(join(sessionDir(root, session), "inbox.jsonl"), join(root, "handled-update.hw"), line, msg, fromOperator))) { logRedacted("[poller] update " + msg.update_id + " already handled for " + session + " — replay skipped"); return; }
+  if (!(await appendInboxOnce(join(sessionDir(root, session), "inbox.jsonl"), join(root, "handled-update.hw"), line, msg, fromOperator, fromOwner))) { logRedacted("[poller] update " + msg.update_id + " already handled for " + session + " — replay skipped"); return; }
+  if (!mayAsk) { await sayOnlyOwner(root, session, msg, notifyChat); return; }
   if (meta.status === "idle" || meta.status === "done") {
     try {
       await run(session, tag.model ?? undefined);
@@ -1073,6 +1096,14 @@ export async function peekPending(root: string, session: string): Promise<{ coun
   return { count: lines.length, nextPos };
 }
 
+const READ_ALONG_LINES = 100;
+/** Nobody may be answered yet: the lines wait for the owner's next question, the newest ones only. */
+async function keepReadAlong(root: string, session: string, count: number, nextPos: number): Promise<void> {
+  if (count <= 2 * READ_ALONG_LINES) return;
+  const lines = (await readFile(join(sessionDir(root, session), "inbox.pending.jsonl"), "utf8")).split("\n").filter((l) => l.trim());
+  await commitPending(root, session, nextPos - Buffer.byteLength(lines.slice(-READ_ALONG_LINES).join("\n") + "\n", "utf8"));
+}
+
 export async function commitPending(root: string, session: string, nextPos: number): Promise<void> {
   await atomicWrite(join(sessionDir(root, session), "inbox.jsonl.consumed"), String(nextPos));
 }
@@ -1217,7 +1248,7 @@ async function resolveTelegramProfileSettings(cwd: string, lanesDir: string): Pr
   return settings === null ? undefined : JSON.stringify(settings);
 }
 
-export type ProfileRunDeps = { profileOf?: (chat: number | null) => Profile | null; preflight?: () => Promise<string>; project?: () => BotProject };
+export type ProfileRunDeps = { profileOf?: (chat: number | null) => Profile | null; preflight?: () => Promise<string>; project?: () => BotProject; othersMayAsk?: () => boolean };
 type ProfileRun = { profile: Profile | null; memory?: boolean; skip: boolean; ctx?: PromptContext; outboxBefore: number; startedAt: number; inTurns: Turn[]; operatorWords: string[] };
 
 async function prepareProfileRun(root: string, sd: string, session: string, chat: number | null, deps: ProfileRunDeps): Promise<ProfileRun> {
@@ -1324,10 +1355,13 @@ export function makeRunFn(root: string, repoCwd: string, runImpl: (prompt: strin
     try { await notify(session, retryAtIso, kind); }
     catch (e) { logRedacted("[poller] " + kind + " notify failed for " + session + ": " + e); }
   };
-  const pendingHasOperatorLine = async (sd: string, skip: number): Promise<boolean> => {
+  const pendingHas = async (sd: string, mark: "operator" | "owner", skip: number): Promise<boolean> => {
     const pending = await readFile(join(sd, "inbox.pending.jsonl"), "utf8");
-    return pending.split("\n").filter((l) => l.trim()).slice(skip).some((l) => { try { return JSON.parse(l).operator === true; } catch { return false; } });
+    return pending.split("\n").filter((l) => l.trim()).slice(skip).some((l) => { try { return JSON.parse(l)[mark] === true; } catch { return false; } });
   };
+  const onlyOwnerAsks = () => !(profileRun.othersMayAsk ?? EVERYBODY_ASKS.othersMayAsk)();
+  const somebodyMayAsk = async (sd: string, isTicket: boolean, skip: number): Promise<boolean> =>
+    (!isTicket || await pendingHas(sd, "operator", skip)) && (!onlyOwnerAsks() || await pendingHas(sd, "owner", skip));
   const pendingAllOperator = async (sd: string): Promise<boolean> => {
     const lines = (await readFile(join(sd, "inbox.pending.jsonl"), "utf8")).split("\n").filter((l) => l.trim());
     return lines.length > 0 && lines.every((l) => { try { return JSON.parse(l).operator === true; } catch { return false; } });
@@ -1360,7 +1394,7 @@ export function makeRunFn(root: string, repoCwd: string, runImpl: (prompt: strin
     };
     if (existsSync(join(sd, "stop"))) { await settleStopped(); return; }
     const isTicket = isTicketKey(session);
-    if (isTicket && !(await pendingHasOperatorLine(sd, 0))) return;
+    if (!(await somebodyMayAsk(sd, isTicket, 0))) { await keepReadAlong(root, session, count, nextPos); return; }
     const chat = parked?.chat_id ?? null;
     const legacy = legacyFor(chat);
     const project = privateProject(session, chat, legacy, access, profileRun.project);
@@ -1387,7 +1421,7 @@ export function makeRunFn(root: string, repoCwd: string, runImpl: (prompt: strin
       const releaseWrite = !botName() && chat !== null && chat === operatorChatId(access) && await pendingAllOperator(sd);
       if (lockedNow(root)) { lockedAtSpawn = true; return { code: 0, capped: false, pid: 0, tail: "locked, reset at the station" }; }
       const bridgeSpawn: BridgeSpawn = { session, chat, routed: !!routedCwd, releaseWrite, legacy, profile: pr.profile ?? undefined };
-      return withDeadline(runImpl(buildPrompt(session, paths, filingVault, !!routedCwd, parked?.chat_id, pr.ctx, project.problem), sessionCwd, spawnMode, undefined, modelOverride, settings, { cancelReason }, { ...(extraEnv ?? {}), HIMMEL_BRIDGE_CHAT: String(chat ?? ""), ...(legacy ? { HIMMEL_BRIDGE_LEGACY: "1" } : {}) }, mcpConfig, bridgeSpawn), deadlineMs);
+      return withDeadline(runImpl(buildPrompt(session, paths, filingVault, !!routedCwd, parked?.chat_id, pr.ctx, project.problem, onlyOwnerAsks()), sessionCwd, spawnMode, undefined, modelOverride, settings, { cancelReason }, { ...(extraEnv ?? {}), HIMMEL_BRIDGE_CHAT: String(chat ?? ""), ...(legacy ? { HIMMEL_BRIDGE_LEGACY: "1" } : {}) }, mcpConfig, bridgeSpawn), deadlineMs);
     }, undefined, retryAt);
     const logHead = `[${new Date().toISOString()}] session=${session} code=${res.code} capped=${res.capped} blocked=${res.blocked ?? false} pid=${res.pid}\n`;
     await atomicWrite(join(sd, "run.log"), logHead + (res.tail ?? "(no output captured — run hung or was killed at the deadline)") + "\n");
@@ -1416,7 +1450,7 @@ export function makeRunFn(root: string, repoCwd: string, runImpl: (prompt: strin
     const fails = (m.fail_count ?? 0) + 1;
     if (fails >= maxRetries) {
       const again = await peekPending(root, session);
-      if (again.count > count && (!isTicket || await pendingHasOperatorLine(sd, count))) {
+      if (again.count > count && await somebodyMayAsk(sd, isTicket, count)) {
         await writeMeta(root, session, { ...m, status: "idle", fail_count: null });
         noticed.delete(session);
         return;
@@ -1902,6 +1936,9 @@ export async function main(): Promise<void> {
   const bridgeEnv = await loadBridgeEnv({ wait: true });
   const token = bridgeEnv.TELEGRAM_BOT_TOKEN!;
   const access = await loadAccess();
+  const owner = operatorChatId(bot ? await loadAccess(firstAccessPath()) : access);
+  const who = whoAsks(owner, access);
+  const rights = () => rightsList(owner, access);
   const allow = makeAllow(access);
   assertSudoChatNotReplyChat(noticeChatFromConfig(), access);
   let botUsername = await getMe(token);
@@ -1929,7 +1966,7 @@ export async function main(): Promise<void> {
   let isHeldRef: (s: string) => boolean = () => false;
   const profiles = loadProfiles();
   const profileOf = (chat: number | null) => profileFor(chat, access, readRoutes(), profiles);
-  const runFn = makeRunFn(root, repoCwd, undefined, undefined, notify, undefined, vaultFor, (s) => isHeldRef(s), cwdFor, undefined, access, undefined, { profileOf, preflight: usagePreflight, project: readBotProject });
+  const runFn = makeRunFn(root, repoCwd, undefined, undefined, notify, undefined, vaultFor, (s) => isHeldRef(s), cwdFor, undefined, access, undefined, { profileOf, preflight: usagePreflight, project: readBotProject, othersMayAsk });
   const repeatedFailureAlert: RepeatedFailureAlert = bot
     ? (session, error, count) => warnFirstBot(`⚠️ your bot ${bot}: ${session} has failed ${count} times in a row with the same error, and it keeps retrying:\n${error}`)
     : makeRepeatedFailureAlert(root, () => operatorChatId(access), kindChat);
@@ -1998,7 +2035,7 @@ export async function main(): Promise<void> {
     void handleAutoCommand(root, msg, route, { runScript, reply: (chat, text) => replyViaOutbox(root, chat, text), audit: auditFn, restart, enabledOps })
       .catch((e) => console.error(`[poller] auto-action failed for op ${route.op}: ${e}`));
   };
-  const afkSudoDeps = { access: () => access, installed: helperInstalled, runHelper: spawnHelper, reply: (chat: number, text: string, markup?: object) => replyViaOutbox(root, chat, text, undefined, undefined, markup), log: logRedacted };
+  const afkSudoDeps = { access: rights, installed: helperInstalled, runHelper: spawnHelper, reply: (chat: number, text: string, markup?: object) => replyViaOutbox(root, chat, text, undefined, undefined, markup), log: logRedacted };
   const afkPrompts = makeAfkSudoPrompts();
   const afkSudo = makeAfkSudoGate(afkSudoDeps, afkPrompts);
   const afkTap = makeAfkSudoCallback({
@@ -2012,11 +2049,11 @@ export async function main(): Promise<void> {
     answer: (id, text) => answerCallbackQuery(token, id, text),
     replyChat: (chat) => chat < 0 && replyGroupOf(chat, access, readRoutes()) !== null,
   }, afkPrompts);
-  const configRestore = makeConfigRestoreGate({ access: () => access, enrolled: configRestoreEnrolled, run: spawnConfigRestore, reply: (chat: number, text: string) => replyViaOutbox(root, chat, text), log: logRedacted });
+  const configRestore = makeConfigRestoreGate({ access: rights, enrolled: configRestoreEnrolled, run: spawnConfigRestore, reply: (chat: number, text: string) => replyViaOutbox(root, chat, text), log: logRedacted });
   const peerReply = makeLegacyPeerReply({ root, operatorChat: () => operatorChatId(access), reply: (chat, text) => replyViaOutbox(root, chat, text) });
-  const autoGate: AutoGate = bot ? { enabledOps, authorize: () => false, fire: () => {} } : { enabledOps, authorize: (from, chat_id) => isAllowed(access, from) && allow(from, chat_id), fire: autoFire, afkSudo, configRestore, peerReply };
+  const autoGate: AutoGate = bot ? { enabledOps, authorize: () => false, fire: () => {} } : { enabledOps, authorize: (from, chat_id) => isAllowed(rights(), from) && allow(from, chat_id), fire: autoFire, afkSudo, configRestore, peerReply };
   const consoleGate: ConsoleRouteGate = { authorize: autoGate.authorize, reply: (chat, text, name, replyTo) => replyViaOutbox(root, chat, text, name, replyTo) };
-  const replyDeps: ReplyChatDeps = { root, access: () => access, routes: readRoutes, gate: consoleGate, locked: () => lockedNow(root), log: logRedacted };
+  const replyDeps: ReplyChatDeps = { root, access: rights, routes: readRoutes, gate: consoleGate, locked: () => lockedNow(root), log: logRedacted };
   const chatRoutes: ChatRoutes = {
     reply: async (msg) => {
       const group = msg.chat_id < 0 ? replyGroupOf(msg.chat_id, access, readRoutes()) : null;
@@ -2065,7 +2102,7 @@ export async function main(): Promise<void> {
     const notifiedChats = new Set<number>();
     await ingestBatch(
       root,
-      (i) => routeInbound(inboundToDelivered(i), chatRoutes, (m) => handleInbound(root, m, coalesce, autoGate, (from, chat_id, sender_chat) => !bot && isOperatorIdentity(access, from, chat_id, sender_chat), (chatId, text) => sendMessage(token, chatId, text).then(() => undefined), requireMentionFor, botUsername, consoleGate)),
+      (i) => routeInbound(inboundToDelivered(i), chatRoutes, (m) => handleInbound(root, m, coalesce, autoGate, (from, chat_id, sender_chat) => !bot && isOperatorIdentity(rights(), from, chat_id, sender_chat), (chatId, text) => sendMessage(token, chatId, text).then(() => undefined), requireMentionFor, botUsername, consoleGate, who)),
       (i) => {
         if (notifiedChats.has(i.chat_id)) {
           logRedacted(`[poller] drop notice suppressed (chat already notified this batch) for update ${i.update_id} chat ${redactChatId(i.chat_id)}`);

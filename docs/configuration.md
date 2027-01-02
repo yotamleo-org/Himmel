@@ -293,7 +293,8 @@ Security properties (all in `scripts/telegram/poller.ts` / `gate.ts` /
 `auto-action.ts`):
 
 - A non-allowlisted sender is dropped at ingest; allowlisting a **group**
-  trusts every member of that group for ordinary chat/dispatch — but every
+  lets every member write there, while by default only the owner of this
+  computer [gets answers](telegram-bridge.md#who-gets-answers) — and every
   typed auto op (`/arm`, `/mergepub`, `/restart` and the rest of the
   `auto-action.ts` op table) additionally requires the sender to be the
   globally allowlisted operator.
@@ -617,6 +618,7 @@ install it starts leaves out the commit rules and names the command for you.
 | `graphify` | yes | `scripts/himmelctl/lib/graph-choices.js` | Consents and repos the graphify egress fence reads. |
 | `telegram` | yes | `scripts/telegram/routes.ts` | Telegram chats and routing. |
 | `telegram.bots` | yes | `scripts/telegram/bots.ts` | Further Telegram bots beside your first one. `telegram.bots.<name>.on` switches one on or off; `config set` asks first. See [More than one bot](telegram-bridge.md#more-than-one-bot). |
+| `telegram.othersMayAsk` | yes | `scripts/telegram/routes.ts` | Let others than the owner of this computer's subscription get answers from the first bot; for a further bot it is `telegram.bots.<name>.othersMayAsk`. Off by default; `config set` asks first. See [Who gets answers](telegram-bridge.md#who-gets-answers). |
 | `telegram.project` | yes | `scripts/telegram/routes.ts` | The one project your private chat with the bot reads, as a full path. The bot itself only reads, but the project's own Claude Code hooks run and its environment settings count, so pick only a project you trust; `config set` asks first. See [The bot knows your project](telegram-bridge.md#the-bot-knows-your-project). |
 | `api_lane` | yes | `scripts/api-lane/station-fallback.mjs` | Station owner's API spend grants. |
 | `models` | yes | `scripts/lib/supported-models.cjs` | Preferred model per family. |
@@ -1122,7 +1124,7 @@ change; token and access config live *outside* the repo):
 | Knob | Default | Set in | Effect |
 |---|---|---|---|
 | `TELEGRAM_BOT_TOKEN` | — | the keyring (as `TELEGRAM_BRIDGE_BOT_TOKEN`), then `~/.claude/channels/telegram/.env` (`TELEGRAM_ENV` names one file that replaces both) | bot auth. A *separate* copy in the repo `.env` feeds only the opt-in jira-nudge / session-status relays |
-| `access.json` (`TELEGRAM_ACCESS_PATH`) | — | `~/.claude/channels/telegram/access.json` | the allowlist: `allowFrom` (DM senders), `groups` (chat-id keys), per-group `allowFrom`/`vault`, `defaultVault`. Fails closed |
+| `access.json` (`TELEGRAM_ACCESS_PATH`) | — | `~/.claude/channels/telegram/access.json` | who may write to the bot: `allowFrom` (DM senders; the first one is the owner, who alone [gets answers](telegram-bridge.md#who-gets-answers) by default), `groups` (chat-id keys), per-group `allowFrom`/`vault`, `defaultVault`. Fails closed |
 | `TELEGRAM_MONITOR_BOT_TOKEN` | unset | the keyring, then the bridge .env | token of a second bot that posts monitor-class lines to the monitoring group. It must differ from `TELEGRAM_BOT_TOKEN` (the same token is refused). Unset or refused: monitor lines stay on the station in `<bridge root>/monitor/outbox.jsonl`, and escalations still reach the operator. The poller logs `monitoring: ok`, `unset` or `refused <reason>` at start. Set it and the chat id together with `bash scripts/remote-setup/remote-setup.sh monitor`, never by hand: it asks for both without showing them, checks that the bot works and can read the group, writes neither unless both pass, and ends with `monitoring: ok <group>` or the reason. Restart the bridge after it. See [message classes](internals/telegram-bridge.md#message-classes) |
 | `TELEGRAM_MONITOR_CHAT_ID` | unset | bridge .env only | the monitoring group's chat id (a group or supergroup, negative; a channel or private chat is refused). Needs `TELEGRAM_MONITOR_BOT_TOKEN` too, and is set with it by `remote-setup.sh monitor` |
 | `TELEGRAM_AUTO_ACTIONS` | OFF | bridge .env *or* process env (process wins) | enables privileged bridge ops one by one, e.g. `/arm` (`arm-resume`, which sends the handover to the T3 chief thread), `/restart` (`restart`), `/mergepub` (`merge-public`) and the break-glass ops; the full op list is in the [bridge guide](telegram-bridge.md#emergency-lockdown) and [`scripts/telegram/README.md`](../scripts/telegram/README.md#break-glass-ops). The whole-value aliases `1`/`all`/`on`/`yes`/`true` enable only `arm-resume` + `restart`; every other op, `merge-public` included, must be named explicitly. An unrecognized token parses to nothing (the poller warns at startup, naming the dropped tokens) |

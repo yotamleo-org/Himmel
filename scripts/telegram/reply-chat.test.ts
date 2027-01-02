@@ -254,6 +254,24 @@ test("a record appended while the ledger is being pruned is kept", async () => {
   for (let i = 0; i < 5; i++) expect(ids).toContain(90_000 + i);
 });
 
+test("in the group that saves links, a link of somebody else is saved too, but nothing else they send", async () => {
+  const said: string[] = [], clips: [string, string][] = [];
+  const clip: ClipRun = async (args, text) => { clips.push([args[1], text]); return { code: 0, out: "", title: "t" }; };
+  const access = { allowFrom: [String(OP)], groups: { "-70": {}, "-71": { allowFrom: [String(OP)] } } };
+  const gate = { authorize: () => false, reply: async (_c: number, t: string) => { said.push(t); } };
+  const deps = { root: "/nonexistent-clip-root", access: () => access, routes: () => ROUTES(), gate, locked: () => false, log: () => {} };
+  const send = (text: string, more: object) => dispatchClip(deps, msg(text, { from: 77, chat_id: -70, ...more }), null, clip);
+  await send("good read https://example.org/a", { document_path: "/x/a.pdf" });
+  expect([clips, said]).toEqual([[["77", "good read https://example.org/a"]], ["saved: t"]]);
+  await send("nice weather", {});
+  await send("look", { image_path: "/x/a.png" });
+  await send("https://example.org/b", { chat_id: -71 });
+  await send("https://example.org/c", { chat_id: -72 });
+  await send("https://example.org/d", { chat_id: 77 });
+  await send("https://example.org/e", { sender_chat: -70 });
+  expect([clips.length, said.length]).toEqual([1, 1]);
+});
+
 test("dispatchClip holds a line that is only a code and saves a code inside other text masked", async () => {
   const said: string[] = []; const clips: string[] = [];
   const gate: ConsoleRouteGate = { authorize: () => true, reply: async (_c, text) => { said.push(text); return 1; } } as any;

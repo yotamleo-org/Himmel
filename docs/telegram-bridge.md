@@ -105,10 +105,32 @@ question, so your yes is the answer. Pick only a project you trust.
   as before and the answer says why. The same holds for a chat in `telegram.bridgeLegacyChats`.
 - Back to before: `himmelctl config reset telegram.project`.
 
+### Who gets answers
+
+By default a bot answers only you, the owner of this computer's subscription: the first number in `allowFrom`
+of your first bot. That also holds for a further bot you make for somebody else.
+
+Others in a group are read along: when you ask, the bot knows what they wrote before (the newest 100 to 200 messages).
+In a group with `requireMention` it knows only messages that name the bot.
+Links they send to the group that saves links (`clippings`) are saved, and warnings reach the group as before. Somebody who
+asks and gets no answer is told why, once per chat.
+
+A second number in `allowFrom` of your first bot is also somebody else: that person can write to the bot, but `stop`, `work on`,
+`/chief`, `/op`, `/config`, `/lockdown` and approvals are yours alone while the setting below is off.
+
+To let others ask too: `himmelctl config set telegram.othersMayAsk true`, or `telegram.bots.work.othersMayAsk` for
+a further bot named `work`. Run it in your own terminal; it asks first and counts from the next message. The
+providers' terms mostly allow only you to use your own subscription, and a key from the provider does not settle that by
+itself. This is not legal advice.
+
+A post in a channel, or one sent with "Remain anonymous", does not say who wrote it, so it counts as somebody else's. For
+anonymous posts in a group you run, `trustAnonymousAdmins` changes that.
+
 ### More than one bot
 
 One bot already serves many groups and projects. A second one keeps, for example, work and
-private apart. Each further bot has a name, a key, a list of people, chats and messages of its own. Give it a
+private apart. Each further bot has a name, a key, a list of people who may write to it, chats and messages of its own.
+It also [answers only you](#who-gets-answers) unless you let others ask. Give it a
 name of small letters and digits; here it is `work`.
 
 Whoever may write to a bot can have it read the files on this computer, except the messages and the key file of
@@ -119,9 +141,9 @@ too. Switch on only bots whose people you trust.
    `bash scripts/lib/himmel-secrets put TELEGRAM_BOT_TOKEN_WORK`
 2. Switch it on: `himmelctl config set telegram.bots.work.on true`
    Run it in your own terminal. It tells you the risk and writes only after your yes.
-3. Let its people write to it once. The bot answers nobody yet. This lists who wrote, with their numbers:
+3. Write to it once, and let those write who may write to it. The bot answers nobody yet. This lists who wrote, with their numbers:
    `bun scripts/telegram/routes.ts seen --bot work`
-4. Put the numbers of those it may answer into
+4. Put your number, and the numbers of others who may write to it, into
    `~/.claude/channels/telegram/bots/work/access.json`, in the same form as the file of your first bot:
    `{"allowFrom":["<number>"],"groups":{"<group number>":{"requireMention":true}}}`
    Then switch the bot off, wait ten seconds and switch it on again.

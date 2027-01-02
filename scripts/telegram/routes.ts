@@ -103,6 +103,12 @@ export function projectSettingsFiles(cwd: string): string[] {
     .flatMap((r) => [join(r, ".claude", "settings.json"), join(r, ".claude", "settings.local.json")]);
 }
 
+/** Only the owner of this computer's subscription starts an answer; the owner can let others ask, for each bot. */
+export function othersMayAsk(dir = configDir()): boolean {
+  try { return (botSection(JSON.parse(readFileSync(join(dir, "config.json"), "utf8"))) as Record<string, unknown> | undefined)?.othersMayAsk === true; }
+  catch { return false; }
+}
+
 export type BotProject = { path: string | null; problem: string | null };
 export function readBotProject(dir = configDir(), home = homedir()): BotProject {
   const file = join(dir, "config.json");

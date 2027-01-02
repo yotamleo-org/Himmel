@@ -474,6 +474,7 @@ dropped) OR the chat is allowlisted: its chat_id is a key in `groups` in
 
 A non-empty per-group `allowFrom` (the fork's GroupPolicy shape) restricts
 which senders are accepted in that group; a bare key admits every member.
+Accepted means read, not answered: see "Who starts a run" below.
 Text-less service messages and stickers are dropped at ingest (photos are
 ingested as `[photo]`, caption or not).
 
@@ -536,7 +537,7 @@ control the admin list.
 Be precise about what the flag does and does not change:
 
 - It does **not** widen who can reach the bridge. Allow-listing the group already
-  lets every member submit work to it (see the trust warning below). What the
+  lets every member write to it (see "Who starts a run" below). What the
   flag changes is that an opted-in group's anonymous posts count as the
   operator's: any admin gets `work on`, `stop`, the `model:` tag and, where the
   chat has a vault, attachment filing into it (the poller stamps
@@ -572,10 +573,16 @@ the chat_id key matches exactly (including the leading `-`) and that the restart
 actually reloaded. A `requireMention` group cannot use this check: the command
 cannot carry the mention.
 
-**Trust warning:** allowing a group trusts EVERY member of it, any member
-can drive the bridge: chat text spawns bounded claude runs (prompt-injection
-risk), and `work on <TICKET>` / `stop <TICKET>` verbs dispatch/halt ticket
-sessions. Only allowlist groups whose full membership you control.
+**Who starts a run:** only the owner, the first `allowFrom` number of the first
+bot, unless `telegram.othersMayAsk` (for a further bot
+`telegram.bots.<name>.othersMayAsk`) is `true`. The poller stamps
+`"owner":true` on the owner's inbox lines; a session whose waiting lines carry
+none starts no run, and the prompt tells a run to answer only those lines.
+An opted-in group's anonymous posts count as the owner's.
+
+**Trust warning:** every member's text still reaches the run that answers the
+owner (prompt-injection risk), and with `othersMayAsk` every member starts runs.
+Only allowlist groups whose full membership you control.
 
 Operator-side requirements:
 
@@ -778,8 +785,10 @@ still get through.
 
 ## Group messages
 
-Every plain message in an allowed group/channel is enqueued. When the session is
-idle it starts a run at the default model, or at the one the operator tags
+Every plain message of the owner in an allowed group is enqueued; those of others and
+channel posts are only read along unless `telegram.othersMayAsk` is on ([who gets
+answers](../../docs/telegram-bridge.md#who-gets-answers)). When the session is idle an
+enqueued message starts a run at the default model, or at the one the operator tags
 (`model:<name>`). A message that arrives while the session is running waits in
 the queue and is delivered at the default model, even when it carries a tag. A
 group run is framed as untrusted (see above). Old `TELEGRAM_TRIAGE*` settings
@@ -789,8 +798,9 @@ are ignored, and `requireMention` is how to keep a group quiet.
 many sources through one allowlisted chat, forward/post their content INTO a
 single allowed channel. Forwards arrive as ordinary channel posts, so the
 source groups need no allowlisting and the bot doesn't need to join them.
-Channel posts are anonymous (gating is chat-only), anyone with post rights
-drives the bridge, so keep the channel's post rights tight.
+Channel posts are anonymous (gating is chat-only), so they count as somebody else's
+and get no answer by default. With `telegram.othersMayAsk` on, anyone with post
+rights drives the bridge, so keep the channel's post rights tight.
 
 ## Voice transcription (one-time machine setup)
 

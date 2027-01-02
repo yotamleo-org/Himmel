@@ -269,7 +269,7 @@
       "turn_on": "with a vault, the installer asks whether to configure the Telegram bridge; you create a bot token and the two files below.",
       "outcome": "You send your bot a message or a link, and Claude answers in the chat or files it into the vault.",
       "components": [
-        { "id": "telegram-bridge", "name": "Telegram bridge", "status": "shipped", "plugin": "telegram-himmel@himmel", "detail": "<p>A small supervisor on your machine relays your messages to Claude Code and the replies back. Only the Telegram user ids in <code>access.json</code> are answered.</p>" },
+        { "id": "telegram-bridge", "name": "Telegram bridge", "status": "shipped", "plugin": "telegram-himmel@himmel", "detail": "<p>A small supervisor on your machine relays your messages to Claude Code and the replies back. Only the people listed in <code>access.json</code> can write to it, and by default it answers only you.</p>" },
         { "id": "bridge-health-checks", "name": "Bridge health checks", "status": "shipped", "detail": "<p>The supervisor restarts the bridge when it stops answering, and <code>himmelctl status</code> reports whether it runs.</p>" },
         { "id": "capture-from-chat", "name": "Capture from chat", "status": "shipped", "detail": "<p>Send a link or a note; it lands in the vault for the pipeline to summarize and link.</p>" },
         { "id": "alerts", "name": "Alerts", "status": "shipped", "detail": "<p>Scheduled jobs and health checks send their alerts to the same chat.</p>" },

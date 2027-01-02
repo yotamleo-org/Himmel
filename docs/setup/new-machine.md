@@ -431,7 +431,8 @@ can read, as one line `TELEGRAM_BOT_TOKEN=<your bot token>`:
 ```
 
 **Step 2. List who may talk to the bot.** Create `~/.claude/channels/telegram/access.json`. Put
-your Telegram user id in `allowFrom`. To allow a group, add its chat id under `groups`. The
+your Telegram user id in `allowFrom`. To allow a group, add its chat id under `groups`; the bot reads the
+others there along and [answers only you](../telegram-bridge.md#who-gets-answers). The
 [configuration page](../configuration.md) lists every key.
 
 ```json
