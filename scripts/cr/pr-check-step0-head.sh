@@ -9,7 +9,7 @@ step0_toplevel() {
 
 step0_abs_common_dir() {
     local raw
-    raw="$(git rev-parse --git-common-dir 2>/dev/null)" || return 1  # swallow-ok: outside a repository there is no record path (rc 1)
+    raw="$(git rev-parse --git-common-dir 2>/dev/null)" || return 1
     [ -n "$raw" ] || return 1
     case "$raw" in
         /*) printf '%s\n' "$raw" ;;
@@ -21,7 +21,7 @@ step0_head_path() {
     local common key
     [ -n "${1:-}" ] || return 1
     common="$(step0_abs_common_dir)" || return 1
-    key="$(printf '%s' "$1" | git hash-object --stdin 2>/dev/null)" || return 1  # swallow-ok: a failed hash names no record path (rc 1)
+    key="$(printf '%s' "$1" | git hash-object --stdin 2>/dev/null)" || return 1
     [ -n "$key" ] || return 1
     printf '%s/cr-step0-head/%s\n' "$common" "$key"
 }
@@ -42,7 +42,7 @@ step0_head_write() {
     mkdir -p "$d" 2>/dev/null || return 1
     ! _step0_dir_bad "$d" || return 1
     if [ -L "$p" ] || { [ -e "$p" ] && [ ! -f "$p" ]; }; then return 1; fi
-    tmpf="$(mktemp "$d/.tmp.XXXXXX" 2>/dev/null)" || return 1  # swallow-ok: a failed mktemp is a failed write (rc 1), which the caller warns about
+    tmpf="$(mktemp "$d/.tmp.XXXXXX" 2>/dev/null)" || return 1
     if printf 'branch=%s\nhead=%s\ntoplevel=%s\n' "$1" "$2" "$top" > "$tmpf" && mv -f "$tmpf" "$p"; then  # prim-ok: the temp file sits in the record's own directory, so mv is one rename; a sourced library the fixture suites copy alone, without prim.sh
         return 0
     fi
