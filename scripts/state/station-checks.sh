@@ -3,6 +3,7 @@
 # usage: station-checks.sh run [--repo DIR]
 # shellcheck disable=SC2016,SC2329
 set -uo pipefail
+case "$OSTYPE" in linux*) ;; *) echo "station-checks: runs on Linux only" >&2; exit 1 ;; esac
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"

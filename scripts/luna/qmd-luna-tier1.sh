@@ -2,6 +2,7 @@
 # qmd-luna-tier1.sh — fast lexical QMD refresh of the luna collection for new clips, plus a bounded embed drain.
 # Usage: qmd-luna-tier1.sh tier1|tier2|print-cron|enqueue <path>|arm|status|disarm [--vault D] [--state-dir D] [--collection NAME] [--qmd-bin P [--qmd-js J]] [--every-minutes N] [--dry-run]
 set -uo pipefail
+case "$OSTYPE" in linux*) ;; *) echo "qmd-luna-tier1: runs on Linux only" >&2; exit 1 ;; esac
 
 TIER2_MAX_DOCS=50
 TIER2_TIMEOUT_MIN=2

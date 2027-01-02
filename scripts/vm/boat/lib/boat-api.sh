@@ -2,6 +2,7 @@
 # boat-api.sh — the only code that talks to boat.dev.
 # Usage (under himmel-secrets exec, request body on stdin): boat-api.sh <METHOD> <path> [idempotency-key] [confirm-delete-id]
 set -u
+case "$OSTYPE" in linux*) ;; *) echo "boat-api: runs on Linux only" >&2; exit 2 ;; esac
 
 [ "$#" -ge 2 ] || { echo "boat-api: usage" >&2; exit 2; }
 method="$1" path="$2" idem="${3:-}" confirm="${4:-}"

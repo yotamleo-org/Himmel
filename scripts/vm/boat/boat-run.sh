@@ -3,6 +3,7 @@
 # standalone-cli: operator — T0 live runs and diagnosis
 # Usage: boat-run.sh run --plan trial|paid20|paid100 --waves <n>[,<n>] --billed [--model-check] [--guard-proof] --log <file>|preflight|rebind-ledger|enroll|enroll-key [--successor]|recover|teardown --run <id>|release --record <file>|reconcile --run <id>|restore|gate-check --run <id> --action model [--hold]
 set -uo pipefail
+case "$OSTYPE" in linux*) ;; *) echo "boat-run: runs on Linux only" >&2; exit 2 ;; esac
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$HERE/../../.." && pwd)"

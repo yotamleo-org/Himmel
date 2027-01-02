@@ -2,6 +2,7 @@
 # boat-ledger.sh — account journal, derived state, start history, admission and the cost ledger (sourced).
 # The journal beside the account record is authoritative; files under BOAT_STATE are derived from it.
 # Callers set BOAT_STATE, BOAT_ACCOUNTS_DIR, BOAT_ACCOUNT and BOAT_NOW.
+case "$OSTYPE" in linux*) ;; *) echo "boat-ledger: runs on Linux only" >&2; return 2 ;; esac
 
 boat_account_record() { printf '%s/%s.json' "$BOAT_ACCOUNTS_DIR" "$BOAT_ACCOUNT"; }
 boat_journal() { printf '%s/%s.journal.jsonl' "$BOAT_ACCOUNTS_DIR" "$BOAT_ACCOUNT"; }

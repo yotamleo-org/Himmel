@@ -2,6 +2,7 @@
 # standalone-cli: chief — run one worktree's check on the shared warm T2 VM
 # Usage: t2.sh --ticket KEY-N [--vm NAME] [--repo DIR] [--base REF] [--system] -- CMD... (--system: root, no sandbox, alone on the VM, snapshot restored after) | --receipt --ticket KEY-N --proof ID (main's vm row ID over an export of HEAD) | --verify-receipt FILE --head SHA --key KEY-N --id ID [--repo DIR] | Exit: 0 passed; 1 CMD, harness, assertion or receipt field failed; 2 usage or unreadable receipt; 3 no free VM; 4 setup failed (no artifact); 5 dirty tree; 6 id not on main.
 set -uo pipefail
+case "$OSTYPE" in linux*) ;; *) echo "t2.sh: runs on Linux only" >&2; exit 2 ;; esac
 
 # shellcheck source=t3-lifecycle-vm.sh
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/t3-lifecycle-vm.sh"
