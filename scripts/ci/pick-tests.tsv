@@ -18,6 +18,7 @@
 ^scripts/test-adopt-features\.sh$	scripts/test-adopt-features-b.sh
 ^scripts/test-uninstall-leftovers\.sh$	scripts/test-uninstall-leftovers-b.sh
 ^scripts/test-uninstall-provenance\.sh$	scripts/test-uninstall-provenance-b.sh
+^scripts/lib/test-interaction-call\.sh$	scripts/lib/test-interaction-call-b.sh scripts/lib/test-interaction-call-c.sh scripts/lib/test-interaction-call-d.sh
 ^scripts/handover/chief/test-chief-c\.sh$	scripts/handover/chief/test-chief-c-b.sh scripts/handover/chief/test-chief-c-c.sh scripts/handover/chief/test-chief-c-d.sh
 ^scripts/handover/chief/test-chief-b\.sh$	scripts/handover/chief/test-chief-b-b.sh
 ^scripts/handover/chief-kit/test-tick-b\.sh$	scripts/handover/chief-kit/test-tick-b-b.sh scripts/handover/chief-kit/test-tick-b-c.sh
@@ -25,7 +26,6 @@
 ^scripts/handover/chief-kit/test-tick-state-db\.sh$	scripts/handover/chief-kit/test-tick-state-db-b.sh scripts/handover/chief-kit/test-tick-state-db-c.sh
 ^scripts/handover/chief-kit/test-chief-wait-r0\.sh$	scripts/handover/chief-kit/test-chief-wait-r0-b.sh scripts/handover/chief-kit/test-chief-wait-r0-c.sh scripts/handover/chief-kit/test-chief-wait-r0-d.sh
 ^scripts/evidence/test-gate\.sh$	scripts/evidence/test-gate-b.sh
-^scripts/lib/test-interaction-call\.sh$	scripts/lib/test-interaction-call-b.sh scripts/lib/test-interaction-call-c.sh scripts/lib/test-interaction-call-d.sh
 ^scripts/handover/chief-kit/test-next-dispatchable\.sh$	scripts/handover/chief-kit/test-next-dispatchable-b.sh scripts/handover/chief-kit/test-next-dispatchable-c.sh scripts/handover/chief-kit/test-next-dispatchable-d.sh scripts/handover/chief-kit/test-next-dispatchable-e.sh scripts/handover/chief-kit/test-next-dispatchable-f.sh
 ^scripts/cr/test-impacted-suites\.sh$	scripts/cr/test-impacted-suites-b.sh
 ^scripts/ci/run-shell-tests\.sh$	scripts/ci/test-run-shell-tests*.sh
