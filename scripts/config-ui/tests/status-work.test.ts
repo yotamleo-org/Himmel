@@ -52,6 +52,9 @@ test("14991: a row whose tickets are all closed is no open work, unless somebody
   const w = workOf(rows, [], asIs, NOW, { busy: new Set(), prs: null, closed: (key) => key === "PROJ-1" })!;
   expect([w.over, ids(w.unstarted), ids(w.running), ids(w.waiting)]).toEqual([1, ["both"], ["busy"], ["free"]]);
   expect(workOf(rows, [], asIs, NOW)!.over).toBeUndefined();
+  const late = [list("ledger", 50), { ...row("proof", "waiting", { where: "PROJ-1" }), owner: "builder-1" }, row("second", "waiting", { where: "PROJ-1, #77" })];
+  const kept = workOf(late, [], asIs, NOW, { busy: new Set(), prs: [{ number: 77, ticket: null }], closed: () => true })!;
+  expect([kept.over ?? 0, ids(kept.waiting).sort()]).toEqual([0, ["proof", "second"]]);
 });
 
 test("each open piece is in one of dropped, not started, running and waiting, and only one without an owner is dropped", () => {

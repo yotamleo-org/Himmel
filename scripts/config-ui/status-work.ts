@@ -48,8 +48,12 @@ export function workOf(rows: DbRow[], merged: Work["merged"], plain: (s: string)
   if (!rows.some((r) => r.type === "list" || r.type === "work" || r.type === "line")) return null;
   const failed = Object.fromEntries(rows.filter((r) => r.type === "list" && text(r.body.failed)).map((r) => [text(r.body.text), text(r.body.failed)]));
   const live = rows.filter((r) => r.type === "work" && ["open", "claimed", "running", "waiting"].includes(r.state));
-  /** A list written by hand keeps a row after its tickets are closed. Nobody has to do it any more, so it is not open work. */
-  const isOver = (r: DbRow) => { const keys = text(r.body.where).match(KEY_G); return !!keys && !!links.closed && ["open", "waiting"].includes(r.state) && keys.every(links.closed); };
+  /** A list written by hand keeps a row after its tickets are closed. With no owner and no open pull request nobody has to do it any more, so it is not open work. */
+  const openPr = (where: string, keys: string[]) => { const named = numbersIn(where); return (links.prs ?? []).some((p) => named.includes(p.number) || (!!p.ticket && keys.includes(p.ticket))); };
+  const isOver = (r: DbRow) => {
+    const where = text(r.body.where), keys = where.match(KEY_G);
+    return !!keys && !!links.closed && ["open", "waiting"].includes(r.state) && !r.owner && keys.every(links.closed) && !openPr(where, keys);
+  };
   const over = live.filter(isOver).length;
   const say = (v: unknown) => plain(text(v)), work = live.filter((r) => !isOver(r))
     .map((r) => ({ ...r, state: r.state === "claimed" ? "running" : r.state, body: { ...r.body, who: r.owner ?? r.body.who, since: r.owner ? r.changed : r.body.since || (r.body.src ? "" : r.changed) } }));

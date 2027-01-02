@@ -668,21 +668,21 @@ export function nowItems(m) {
 export const doneItems = (m) => (Array.isArray(m.closed) ? m.closed.filter((t) => t.step === "done/merged") : null);
 
 /** For how much open work a row stands: each open ticket of this version counts once, on the first row that names it, and a row without one counts as one piece. */
-function weigher(m) {
+export function weighWork(m) {
   const mine = new Set((m.tickets ?? []).filter((t) => stageOf(t.step) !== "done").map((t) => t.key)), left = new Set(mine);
   return (item) => (item.keys.some((k) => mine.has(k)) ? { tickets: item.keys.filter((k) => left.delete(k)).length, pieces: 0 } : { tickets: 0, pieces: 1 });
 }
 
 /** The counts of the top drawing: done and open are tickets, and the pieces of work without one stand beside them. */
 export function nowSummary(m, items = nowItems(m)) {
-  const weigh = weigher(m);
+  const weigh = weighWork(m);
   let tickets = 0, pieces = 0;
   const closedDone = doneItems(m);
   const done = closedDone ? closedDone.length : (m.counts?.done ?? 0);
   let runs = 0, waits = 0, nobody = 0, parked = 0;
   for (const item of items) {
+    if (item.bucket === "parked") { parked++; continue; }
     const of = weigh(item), n = of.tickets + of.pieces;
-    if (item.bucket === "parked") { parked += n; continue; }
     tickets += of.tickets;
     pieces += of.pieces;
     if (item.bucket === "runs") runs += n;
@@ -707,8 +707,8 @@ function matchesPlace(item, np) {
   return String(item.place) === np;
 }
 
-/** Filters the unified list by Now place (np), search query (nq), and state bucket (nf). */
-export function filterNowItems(items, ui = {}) {
+/** Filters the unified list by Now place (np), search query (nq), and state bucket (nf). With a weigher the counts are those of the top drawing, without one they are rows. */
+export function filterNowItems(items, ui = {}, weigh = () => ({ tickets: 0, pieces: 1 })) {
   const q = String(ui.nq ?? "").trim().toLowerCase();
   const np = String(ui.np ?? ui.place ?? "");
   const nf = String(ui.nf ?? "");
@@ -717,8 +717,9 @@ export function filterNowItems(items, ui = {}) {
   for (const item of base) {
     if (item.bucket === "parked") counts.parked++;
     else {
-      counts.all++;
-      counts[item.bucket]++;
+      const of = weigh(item), n = of.tickets + of.pieces;
+      counts.all += n;
+      counts[item.bucket] += n;
     }
   }
   const validNf = ["runs", "waits", "nobody", "parked", "done"].includes(nf) ? nf : "";
@@ -1057,7 +1058,7 @@ function openListElement(visible, now, m) {
 }
 
 function unifiedListBlock(m, items, summary, ui, go, now) {
-  const { shown, counts, nf, np } = filterNowItems(items, ui);
+  const { shown, counts, nf, np } = filterNowItems(items, ui, weighWork(m));
   const q = String(ui.nq ?? "").trim().toLowerCase();
   const closedDone = doneItems(m);
   const matchedDone = closedDone
@@ -1070,7 +1071,7 @@ function unifiedListBlock(m, items, summary, ui, go, now) {
   const headTitle = nf === "parked" ? "Parked or let go" : nf === "done" ? "Done" : "Work in order";
   const headCount = nf === "done"
     ? (closedDone === null ? "–" : fmt(doneCount))
-    : (summary.ledgerUnread && shown.length === 0 ? "–" : fmt(shown.length));
+    : (summary.ledgerUnread && shown.length === 0 ? "–" : fmt(shown.length) + (shown.length === counts[nf || "all"] ? "" : shown.length === 1 ? " row" : " rows"));
   const head = make("h2", "", headTitle);
   head.append(" ", make("span", "w21-count", headCount));
   box.append(head);

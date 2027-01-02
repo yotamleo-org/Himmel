@@ -9,7 +9,7 @@ import { bellPanel, fleetHealth, needsPage } from "../public/status-notes.js";
 import { statusPage } from "../public/status-page.js";
 import { droppedRows } from "../public/status-dropped.js";
 import { STALE_LINK } from "../public/nav.js";
-import { ageWords, filterNowItems, heldPullRequests, listCounts, nowItems, nowSummary, nowView, nowWords, orderChanged, parseFrontNote, plainTitle, writtenLine } from "../public/status-now.js";
+import { ageWords, filterNowItems, heldPullRequests, listCounts, nowItems, nowSummary, nowView, nowWords, orderChanged, parseFrontNote, plainTitle, weighWork, writtenLine } from "../public/status-now.js";
 import { droppedBlock } from "../public/status-dropped.js";
 import { userAnswer } from "../status-model";
 import fixture from "./fixtures/status-model.json";
@@ -1563,6 +1563,11 @@ test("14991: done and open are counted in tickets, so they add up to the version
   expect(viz.textContent).toContain("67% of the tickets done");
   expect(viz.textContent).toContain("The list of open work was last written 2 days ago. It is old, so this may not be true any more. The chief writes it by hand.");
   expect(viz.textContent).toContain("511 rows of that list name only closed tickets, so they are not shown.");
+  const counted = filterNowItems(nowItems(m), {}, weighWork(m)).counts;
+  expect([counted.all, counted.runs, counted.waits, counted.nobody]).toEqual([s.open, s.runs, s.waits, s.nobody]);
+  expect((nowView(m, { all: "", nb: "order" }, () => {}, NOW) as unknown as El).marked("block", "now-list")[0].tags("h2")[0].textContent).toBe("Work in order 3 rows");
+  const parkedToo = { ...m, order: { title: "The order of work", rows: [{ title: "Later", keys: ["PROJ-3"], place: "parked", state: "waiting" }, ...m.order.rows] } }, p = nowSummary(parkedToo);
+  expect([p.done + p.tickets, p.parked]).toEqual([9, 1]);
 });
 
 test("every count in the top drawing and filter bar opens the exact number of matching rows and keeps Now place separate from Live", () => {
