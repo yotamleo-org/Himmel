@@ -130,7 +130,8 @@ never the project file. Outside a git repo there is no project file.
   and `apply_patch` on any `.himmel/project.conf`, in any repo or worktree, and
   a Bash command that names one, except a plain read. A session therefore
   cannot change its own repo's settings; the maintainers change the file by
-  hand, and through review like any other tracked file.
+  hand or with `himmelctl config set <path> <value> --layer project`, which
+  refuses an agent session, and through review like any other tracked file.
 
 ### Station profiles
 
@@ -414,6 +415,7 @@ Behaviour config (`himmel.conf`): `HANDOVER_DIR`, `USER_SLUG`,
 
 Non-secret Jira and service identifiers also belong in `himmel.conf`:
 `JIRA_EMAIL`, `JIRA_PROJECTS`, `JIRA_PROJECT_KEY`, `JIRA_CLOUD_ID`,
+`FLEET_ASSIGNEES`,
 `GCP_CI_PROJECT_ID`, `SNYK_ORG_ID`,
 `SNYK_ORG_SLUG`, `VERCEL_TEAM_ID`, `VERCEL_USER_ID`, `ANTHROPIC_API_ORG_ID_A`,
 `ANTHROPIC_API_ORG_ID_B`, `ANTHROPIC_API_ORG_ID_C`, `ANTHROPIC_API_ORG_ID_D`. Their meanings and defaults are unchanged;

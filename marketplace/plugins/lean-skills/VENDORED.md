@@ -7,7 +7,7 @@ upstream_repo/upstream_path/upstream_sha256 triple per plugin and would only
 ever check one of the 14 files below). The two sources use different references.
 
     superpowers-skills   obra/superpowers      synced_base 7.1.0
-    mattpocock-skills    mattpocock/skills     ref 688f28b1fffc493a91d0d92f4a41ec1a8a853194
+    mattpocock-skills    mattpocock/skills     ref 558baad362af1352fb24c7998d758ba15ed8d581
 
 A release-level check suits superpowers because we vendor whole skill
 DIRECTORIES (SKILL.md plus its companion prompts and scripts), not single
@@ -37,7 +37,7 @@ vendored (3 of 15): using-superpowers (its SessionStart injection is the
 vendored references it, diagnosing-superpowers — transcript analysis for
 filing issues on superpowers itself.
 
-vendored_from=mattpocock/skills@688f28b1fffc493a91d0d92f4a41ec1a8a853194 path=skills/productivity/grilling
+vendored_from=mattpocock/skills@558baad362af1352fb24c7998d758ba15ed8d581 path=skills/productivity/grilling
 
 This revision requires every fact to be looked up before the interview ends,
 and no longer asks questions while a helper is still looking facts up. The one

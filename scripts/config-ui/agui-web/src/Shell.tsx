@@ -78,7 +78,7 @@ export function Shell({ token, run, fleet, children }: { token: string | null; r
             <small id="where">{token ? `${location.host} · ${feed ? feed.target?.scope ?? "?" : "?"} scope` : location.host}</small>
           </div>
         </div>
-        {token && <nav className="pages" id="pages" aria-label="Pages" onClick={onRail} dangerouslySetInnerHTML={{ __html: railMarkup({ here: "agui", token, current, run, layers, theme, dots: { fleet: dot } }) }} />}
+        {token && <nav className="pages" id="pages" aria-label="Pages" onClick={onRail} dangerouslySetInnerHTML={{ __html: railMarkup({ here: "agui", current, run, layers, theme, dots: { fleet: dot } }) }} />}
         {token && <div className="w21-tools" id="w21-tools" ref={tools} />}
         {token && <div id="w21-pop" ref={pop} />}
         {!token && <p className="w21-hint">Open the URL printed by <code>himmelctl ui</code> to reach Config, Health, Fleet and the other pages.</p>}
