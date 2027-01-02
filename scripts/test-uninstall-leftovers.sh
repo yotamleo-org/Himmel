@@ -1,6 +1,14 @@
 #!/usr/bin/env bash
 # test-uninstall-leftovers.sh — uninstall removes what himmel made and left empty, and nothing else.
 set -u
+part=a
+if [ "${1:-}" = --part ]; then
+  case "${2:-}" in
+    a|b) part="$2" ;;
+    *) echo "test-uninstall-leftovers.sh: --part takes a or b" >&2; exit 1 ;;
+  esac
+  shift 2
+fi
 # shellcheck source=tests/testlib-adopt-sequences.sh
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/tests/testlib-adopt-sequences.sh"
 
@@ -87,6 +95,7 @@ program_files() {
   for stem in answered.log fallback.log today.log composed-profiles.jsonl; do : > "$1/log/$stem" || exit 1; done
 }
 
+if [ "$part" = a ]; then
 new_case
 mkdir -p "$X/home/proj/scripts/guardrails"
 if install_and_uninstall own_leftovers; then
@@ -277,7 +286,9 @@ if install_and_uninstall linked_parent; then
   there "d: nothing behind a linked profiles folder is removed" "$HOME/aside/launch-profiles/${profile_dir##*/}/chief.json"
   there "d: uninstall leaves a linked archive folder alone" "$HOME/.himmel/tmp-reap.log.d/run.12345678.gz"
 fi
+fi
 
+if [ "$part" = b ]; then
 lost_record() {
   mkdir -p "$X/stuck-bin"
   cat > "$X/stuck-bin/jq" <<EOF
@@ -321,6 +332,7 @@ if install_and_uninstall stuck_folder; then
   if [ "$un_rc" -ne 0 ] && grep -q 'himmel_tmp could not be removed' "$X/un.out"; then
     ok "c: a folder that cannot be removed leaves the uninstall incomplete"
   else bad "c: rc $un_rc, no incomplete step for the folder: $(tail -n 8 "$X/un.out")"; fi
+fi
 fi
 
 echo "RESULT: $failed failed"
