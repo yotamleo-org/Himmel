@@ -1,5 +1,5 @@
 ---
-description: Himmel checkout; start or recover a chief from its handover page. Use when asked to run, start, or hand over a chief session.
+description: Himmel checkout; start or recover a chief. Use when asked to run or hand over a chief session.
 argument-hint: new|start|recover|next [--doc <path>] [--bucket <slug>] [--name <slug>] [--dry-run] [--model <m>] [--project <dir>]
 ---
 
