@@ -62,10 +62,10 @@ change docs notes.md 'text'
 green; say $? "a change without such a file"
 
 change tree tools/new.js 'export const b = (x) => x === x;'
-check --all; [ "$?" = 1 ] && [ "$(wc -l < "$t/out")" -eq 1 ] && grep -q '^tools/new.js:1:.*no-self-compare' "$t/out"; say $? "the whole tree shows the rules that hold everywhere, and only these"
+check --all; [ "$?" = 1 ] && [ "$(wc -l < "$t/out")" -eq 2 ] && grep -q '^tools/new.js:1:.*no-self-compare' "$t/out" && grep -q "^tools/old.mjs:1:.*'old'" "$t/out"; say $? "the whole tree shows the rules that hold everywhere, and only these"
 
 start strict && mkdir -p scripts/lanes && echo 'export const b = () => { throw "x"; };' | tee scripts/lanes/new.mjs > tools/new.mjs && keep
-check --all; [ "$?" = 1 ] && [ "$(wc -l < "$t/out")" -eq 1 ] && grep -q '^scripts/lanes/new.mjs:1:.*no-throw-literal' "$t/out"; say $? "the whole tree holds the folders without old findings to every rule"
+check --all; [ "$?" = 1 ] && [ "$(wc -l < "$t/out")" -eq 2 ] && grep -q '^scripts/lanes/new.mjs:1:.*no-throw-literal' "$t/out" && grep -q "^tools/old.mjs:1:.*'old'" "$t/out"; say $? "the whole tree holds the folders without old findings to every rule"
 
 change answer tools/new.mjs 'export const b = 1;'
 mkdir "$t/bin" || exit 2

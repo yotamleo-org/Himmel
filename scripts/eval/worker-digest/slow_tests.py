@@ -69,7 +69,7 @@ def gh(a, args):
     try:
         r = subprocess.run([a.gh_bin] + args, capture_output=True, timeout=300, cwd=a.repo)
     except (OSError, subprocess.SubprocessError) as e:
-        raise GitHubError(fr.excerpt(str(e)))
+        raise GitHubError(fr.excerpt(str(e))) from e
     if r.returncode != 0:
         raise GitHubError(fr.excerpt(r.stderr.decode("utf-8", "replace")) or "gh exit %d" % r.returncode)
     return r.stdout
@@ -79,7 +79,7 @@ def pages(a, url, key):
     try:
         return [x for page in json.loads(gh(a, ["api", "--paginate", "--slurp", url])) for x in page[key]]
     except (ValueError, KeyError, TypeError) as e:
-        raise GitHubError("unexpected answer: " + fr.excerpt(str(e)))
+        raise GitHubError("unexpected answer: " + fr.excerpt(str(e))) from e
 
 
 def own_runs(a, now):
@@ -132,7 +132,7 @@ def fetch(a, art, top, limit, pattern):
                     return None
                 lines += data.decode("utf-8", "replace").split("\n")
     except Exception as e:
-        raise GitHubError("unreadable artifact: " + fr.excerpt(str(e)))
+        raise GitHubError("unreadable artifact: " + fr.excerpt(str(e))) from e
     return [ln for ln in lines if ln]
 
 
