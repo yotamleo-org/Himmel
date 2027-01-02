@@ -669,7 +669,8 @@ Retained wake rows/blocks still govern replay and `GAP` reconciliation.
     means `gen-briefs.py` wrote a brief whose Writes project past a size band (`estimate`) or took a
     `bulk: mechanical` one (`bulk`), or `worker-pr-open.sh` measured a real PR past the hard or CodeRabbit
     band (`real`; `refuse` is an old row). The detail starts `band=<band> ref=<branch>`, and a row for the same
-    kind, key, label, band and branch is written once. Each new row shows once (`<inbox>.wait.size` holds the
+    kind, key, label, band and branch is written once. `rows=unread` means the list itself cannot be read, and it comes
+    once until it can be read again. Each new row shows once (`<inbox>.wait.size` holds the
     total shown, and a waiter's first sample on a new inbox is a silent baseline). Nothing is refused: every
     size case is yours. Split the ticket or the PR, or keep it whole and sign `size-override.sh record`.
 
