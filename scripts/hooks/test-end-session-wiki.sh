@@ -1384,7 +1384,7 @@ if [ "$(printf '%s\n' "$talk" | filtered note)" = "$talk" ]; then
 else
     fail "a note that only talks about the filter says that a private folder was left out"
 fi
-if [ "$(printf 'see /tmp\nwrote %s/x.md\n' "$SB/far/away/Listed One" | python3 -I -B "$(dirname "$HOOK")/../lib/left_out_paths.py" 1 "$SB/far/away/Listed One" "")" = "see /tmp
+if [ "$(printf 'see /usr\nwrote %s/x.md\n' "$SB/far/away/Listed One" | python3 -I -B "$(dirname "$HOOK")/../lib/left_out_paths.py" 1 "$SB/far/away/Listed One" "")" = "see /usr
 (folder left out)" ]; then
     pass "without a session folder the listed folders are still left out"
 else
