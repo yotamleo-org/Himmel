@@ -6226,6 +6226,8 @@ async function cmdDeps(args) {
   return cmdDepsUpgrade(args);
 }
 
+const SCRIPT_VERBS = { ticket: 'ticket.sh', 't3-update-compare': path.join('t3', 't3-update-compare.sh') };
+
 async function main() {
   const argv = process.argv.slice(2);
   if (argv.length === 0 || argv.indexOf('-h') !== -1 || argv.indexOf('--help') !== -1) {
@@ -6270,12 +6272,8 @@ async function main() {
   if (argv[0] === 'skill-scan') {
     return require('./lib/skill-scan.js').runSkillScan(argv.slice(1), { repoRoot: repoRoot() });
   }
-  if (argv[0] === 't3-update-compare') {
-    const script = path.join(repoRoot(), 'scripts', 't3', 't3-update-compare.sh');
-    return runSpawn({ argv: [resolveBash(), script, ...argv.slice(1)] });
-  }
-  if (argv[0] === 'ticket') {
-    return runSpawn({ argv: [resolveBash(), path.join(repoRoot(), 'scripts', 'ticket.sh'), ...argv.slice(1)] });
+  if (Object.hasOwn(SCRIPT_VERBS, argv[0])) {
+    return runSpawn({ argv: [resolveBash(), path.join(repoRoot(), 'scripts', SCRIPT_VERBS[argv[0]]), ...argv.slice(1)] });
   }
   if (argv[0] === 't3-compact') {
     return require('./lib/t3-compact.js').run(argv.slice(1));

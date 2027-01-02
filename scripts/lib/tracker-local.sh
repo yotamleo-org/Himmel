@@ -29,7 +29,8 @@ _tracker_local_store() {
     if [ -n "${HANDOVER_DIR:-}" ]; then
         root=$(handover_root) || { echo "tracker(local): no handover root (set TRACKER_STORE or HANDOVER_DIR)" >&2; return 2; }
     else
-        root=$(handover_root 2>/dev/null) || root="$(dirname "$common")/handovers"
+        root="$(git rev-parse --show-toplevel)/handovers" || return 2
+        [ -d "$root" ] || root="$(dirname "$common")/handovers"
     fi
     bucket=$(basename "$(dirname "$common")" | tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z0-9]+/-/g; s/^-+//; s/-+$//')
     printf '%s/%s/%s/tracker\n' "$root" "$slug" "$bucket"
