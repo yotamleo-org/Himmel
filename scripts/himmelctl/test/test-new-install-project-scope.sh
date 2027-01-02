@@ -113,6 +113,7 @@ mkdir "$work/node"; for t in node npm python3; do ln -s "$(command -v "$t")" "$w
 for t in t3 claude codex agy gemini grok; do mkdir -p "$work/$t"; printf '#!/bin/sh\necho "2.1.400 (Claude Code)"\n' >"$work/$t/$t"; chmod +x "$work/$t/$t"; done
 no_agents=$work/t3:$work/git:$(scrub_path "$PATH" claude codex)
 agent_line='an agent: Claude Code (https://claude.com/claude-code), Codex (https://developers.openai.com/codex/cli), Gemini (https://antigravity.google/product/antigravity-cli) or Grok (https://docs.x.ai/build/overview)'
+if [ "$(uname -s)" = Darwin ]; then git_line='git (xcode-select --install)'; else git_line='git (https://git-scm.com/downloads)'; fi
 bare_ctl() { local path="$1"; shift; ( T3CODE_HOME="${T3_PLACES-$work/bare-home/.t3}" PATH="$path:${TOOLS-$work/tools}:$bare" ctl_in "$work/bare-home" "$work/adopter" "$@" ); }
 
 stops_without() {
@@ -125,9 +126,9 @@ stops_without() {
   echo "ok: $label stops before writing"
 }
 stops_without "T3 Code missing" "$work/git:$work/claude" "T3 Code (https://t3.codes)"
-stops_without "git missing" "$work/t3:$work/claude" "git (https://git-scm.com/downloads)"
+stops_without "git missing" "$work/t3:$work/claude" "$git_line"
 stops_without "every agent missing" "$work/t3:$work/git" "$agent_line"
-stops_without "all missing" "$work/tools" "T3 Code (https://t3.codes), and git (https://git-scm.com/downloads), and $agent_line"
+stops_without "all missing" "$work/tools" "T3 Code (https://t3.codes), and $git_line, and $agent_line"
 if [ "$(uname -s)" = Darwin ]; then line='brew install'; else line='sudo apt-get install -y'; fi
 mkdir "$work/pkg"; for t in brew apt-get; do printf '#!/bin/sh\nexit 9\n' >"$work/pkg/$t"; chmod +x "$work/pkg/$t"; done
 TOOLS=$work/git stops_without "T3 Code and three programs missing" "$work/claude:$work/pkg:$work/node" "T3 Code (https://t3.codes), and jq gitleaks shfmt ($line jq gitleaks shfmt)"
@@ -148,7 +149,7 @@ rc=0; out=$(bare_ctl "$work/git" install --scope project --dry-run) || rc=$?
 grep -qF "Install T3 Code (https://t3.codes), and $agent_line;" <<<"$out" || fail "preview with parts missing: no clear sentence: $out"
 echo "ok: the preview says it and shows the plan"
 rc=0; out=$(bare_ctl "$work/t3:$work/claude" install --scope project --dry-run) || rc=$?
-grep -qF 'Install git (https://git-scm.com/downloads);' <<<"$out" || fail "preview without git: no clear sentence: $out"
+grep -qF "Install $git_line;" <<<"$out" || fail "preview without git: no clear sentence: $out"
 grep -q '^derived:' <<<"$out" || fail "preview without git: no plan, rc=$rc: $out"
 echo "ok: the preview without git says it and shows the plan"
 
@@ -165,6 +166,42 @@ rmdir "$work/bare-home/.t3"
 mkdir -p "$work/bare-home/Applications/T3 Code (Beta).app"
 T3_PLACES='' goes_on "the app of T3 Code on a Mac, never opened, git and only codex" "$work/git:$work/codex"
 rmdir "$work/bare-home/Applications/T3 Code (Beta).app" "$work/bare-home/Applications"
+
+mkdir -p "$work/mac" "$work/apple/usr/bin"
+printf '#!/bin/sh\necho Darwin\n' >"$work/mac/uname"
+cat >"$work/mac/xcode-select" <<'E'
+#!/bin/sh
+[ -n "$APPLE" ] && echo "$APPLE"
+E
+cat >"$work/stand-ins.sh" <<'E'
+git() { echo "git $*" >>"$CALLED"; }
+python3() { echo "python3 $*" >>"$CALLED"; }
+E
+chmod +x "$work/mac/uname" "$work/mac/xcode-select"
+for t in git python3; do [ -x "/usr/bin/$t" ] || fail "/usr/bin/$t required"; ln -s "/usr/bin/$t" "$work/apple/usr/bin/$t"; done
+printf '%s\n' "Object.defineProperty(process, 'platform', { value: 'darwin' });" >"$work/darwin.js"
+mac_path=$work/pkg:$work/t3:$work/claude:$work/mac:/usr/bin
+without_apple() ( export CALLED="$work/called" BASH_ENV="$work/stand-ins.sh"; "$@" )
+not_called() { [ ! -e "$work/called" ] || fail "$1: started Apple's stand-in: $(cat "$work/called")"; }
+for APPLE in "" "$work/gone"; do
+  export APPLE
+  for preview in "" --dry-run; do
+    label="a Mac without Apple's tools, folder '${APPLE##*/}' $preview"
+    rc=0; out=$(NODE_OPTIONS="-r $work/darwin.js" without_apple bare_ctl "$mac_path" install --scope project ${preview:+"$preview"}) || rc=$?
+    if [ "$rc" -ne 1 ] || ! grep -qF 'Nothing was installed. Install git (xcode-select --install), and python3 (brew install python3);' <<<"$out"; then fail "$label: want the stop, got $rc: $out"; fi
+    not_called "$label"
+  done
+  for hooks in "" --only-hooks; do
+    label="adopt.sh $hooks on a Mac without Apple's tools"
+    rc=0; out=$(PATH="$mac_path:$work/tools:$bare" HOME="$work/bare-home" CLAUDE_CONFIG_DIR="" without_apple bash "$repo_root/scripts/adopt.sh" --profile core --scope project --target "$work/adopter" ${hooks:+"$hooks"} 2>&1 </dev/null) || rc=$?
+    want='git python3'; [ -z "$hooks" ] || want=git
+    if [ "$rc" -ne 1 ] || ! grep -qx "ERROR: missing required tools: $want" <<<"$out" || ! grep -qF 'xcode-select --install' <<<"$out"; then fail "$label: want the stop, got $rc: $out"; fi
+    not_called "$label"
+  done
+done
+echo "ok: on a Mac without Apple's tools git and python3 are named and not started"
+APPLE=$work/apple NODE_OPTIONS="-r $work/darwin.js" goes_on "a Mac with Apple's tools" "$mac_path"
+unset APPLE
 
 mkdir -p "$work/bare-home/.claude/himmel"
 cp "$repo_root/docs/setup/profiles/adopter-project.install-profile.json" "$work/bare-home/.claude/himmel/install-profile.json"

@@ -136,6 +136,11 @@ if [ "$rc" -ne 1 ] || ! grepq "$out" -F 'Nothing was installed. Install git ('; 
 rmdir "$work/empty-home/Applications/T3 Code (Beta).app" "$work/empty-home/Applications"
 echo "ok: $label -> T3 Code is not named as missing"
 
+mkdir "$work/mac"; printf '#!/bin/sh\necho Darwin\n' > "$work/mac/uname"; chmod +x "$work/mac/uname"
+label="caseG a Mac without git"; without_node "$work/mac:$no_node"
+if [ "$rc" -ne 1 ] || ! grepq "$out" -F 'and git (xcode-select --install), and '; then fail "$label: got rc=$rc: $out"; fi
+echo "ok: $label -> Apple's own line for git"
+
 rm "$stub/apt-get" "$stub/brew"
 label="caseE no package manager that we know"; without_node "$needs:$(scrub_path "$no_node" apt-get brew)"
 if [ "$(uname -s)" = Darwin ]; then want='(Homebrew from https://brew.sh, then brew install node)'; else want='nodejs npm (with the package manager of your computer)'; fi
