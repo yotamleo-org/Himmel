@@ -14,7 +14,7 @@ operator's installed CLIs.
 script cannot tell "already the newest release" from "the upgrade silently did
 nothing" — both look like an rc-0 command and an unchanged version — so it
 reports rc 1 with the claim marked unverified instead of guessing. With the
-target it knows, and not reaching it is a hard rc 4.
+target it knows, and not reaching it is a hard rc 4, unless the release is still too young (rc 3).
 
 **Always pass `--unattended`.** It is the policy gate: it refuses any entry not
 marked `upgrade.unattended: true` in the registry. Dropping the flag would
@@ -35,14 +35,15 @@ supported way to return rtk to operator-triggered — expect an rc 3 SKIP then.
 | 1 | already current | continue |
 | 2 | usage / registry / **tool not installed** | report, continue with the others — this script upgrades, it never bootstraps |
 | 3 | SKIP — no `upgrade` block, or operator-triggered only | report it in the run summary with the version gap so the operator can decide; do NOT re-run without `--unattended` |
+| 3, last line has `eligible at` | SKIP — the release is still too young | put it under `skipped:` with that time; nobody has to act, a later run takes it |
 | 4 | ran but the version did NOT advance | **report loudly** — the toolchain is now suspect; name the tool and the version it is stuck on |
 
-An rc 3 is not a failure — it means the entry is gated to the operator. Surface
-it as a line they can act on:
+An rc 3 is not a failure. Without an `eligible at` line it means the entry is gated to the operator. Surface
+only that kind as a line they can act on:
 `<tool> <old> -> <new> available; operator-triggered: bash scripts/upstreams/apply-tool-upgrade.sh <tool>`
 
 No entry is gated today (rtk is `unattended: true`), so rc 3
-should not appear from the cadence — if it does, someone gated an entry
+without an `eligible at` line should not appear from the cadence — if it does, someone gated an entry
 deliberately and the run summary is how they learn it fired.
 
 Never edit `scripts/upstreams.json` to flip an entry's `unattended` flag to get

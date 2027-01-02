@@ -338,7 +338,7 @@ load_manifest || exit 2
 if [ "$ONLY_PROJECT" -eq 1 ]; then
   for _i in "${!M_ID[@]}"; do
     case "${M_ID[$_i]}" in
-      git-hooks|git-hook-backups|git-exclude|project-settings|project-leftovers|workspace-trust|plugins|marketplaces) ;;
+      git-hooks|git-hook-backups|git-exclude|review-settings|project-settings|project-leftovers|workspace-trust|plugins|marketplaces) ;;
       *) M_CLASS[_i]=keep ;;
     esac
   done
