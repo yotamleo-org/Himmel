@@ -98,7 +98,6 @@ function chosenStore(): string {
   return named === "1password" || named === "bitwarden" ? named : "keyring";
 }
 
-const chosenStore = (): string => (inspectFull().raw as { keys?: { store?: string } })?.keys?.store ?? "keyring";
 const PLACES: Record<string, string> = { env: "environment", credentials: "environment", "live-env": "environment", dotenv: "file", store: "file", op: "1password" };
 
 export async function keyList(o: KeyOpts): Promise<Record<string, unknown>> {
