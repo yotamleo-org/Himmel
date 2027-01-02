@@ -148,8 +148,6 @@
     {"id": "claude:SessionStart:2", "table": "claude", "harness": "claude", "event": "SessionStart", "matcher": null, "timeoutS": 10, "command": "bun \"$CLAUDE_PROJECT_DIR/scripts/observability/session-run-hook.ts\" session-start"},
     {"id": "claude:SessionStart:3", "table": "claude", "harness": "claude", "event": "SessionStart", "matcher": "startup|resume|compact", "timeoutS": 20, "options": []},
     {"id": "claude:Stop:0", "table": "claude", "harness": "claude", "event": "Stop", "matcher": null, "timeoutS": 10, "options": []},
-    {"id": "claude:Stop:1", "table": "claude", "harness": "claude", "event": "Stop", "matcher": null, "timeoutS": 10, "options": []},
-    {"id": "claude:Stop:2", "table": "claude", "harness": "claude", "event": "Stop", "matcher": null, "timeoutS": 10, "options": []},
     {"id": "claude:PostToolUseFailure:0", "table": "claude", "harness": "claude", "event": "PostToolUseFailure", "matcher": "Bash|Read", "timeoutS": 60, "options": []},
     {"id": "claude:PermissionDenied:0", "table": "claude", "harness": "claude", "event": "PermissionDenied", "matcher": "Bash", "timeoutS": 60, "options": []},
     {"id": "claude:PermissionRequest:0", "table": "claude", "harness": "claude", "event": "PermissionRequest", "matcher": null, "timeoutS": 10, "options": []},
