@@ -20,7 +20,7 @@ Your first capture in a vault is an *orphan* (no inbound links) until you build 
 
 On every `SessionEnd` event, a hook runs `scripts/hooks/end-session-wiki.sh`. It reads the session transcript + git metadata, renders a session note matching the schema, and writes it into the Luna vault at `sessions/YYYY/MM/YYYY-MM-DD-HHMM-<repo>-<branch>.md`. The hook is silent on success and never blocks session end.
 
-**Enabled once wired.** Once a vault install has wired the hook, it runs automatically on every session end it covers, with no other setup, and a stock install writes into `~/Documents/luna`. Opt out per-session or per-repo (see [How to opt out](#how-to-opt-out)); sessions shorter than `min_duration_seconds` (default 60s) are skipped so accidental opens aren't captured.
+**Enabled once wired.** Once a vault install has wired the hook, it runs automatically on every session end it covers, with no other setup, and a stock install writes into `~/Documents/luna`. Opt out per-session or per-repo (see [How to opt out](#how-to-opt-out)); sessions shorter than `min_duration_seconds` (default 60s) are skipped so accidental opens aren't captured. A session in a folder marked to stay out of the notes gets no note either, and the hook says so in one line.
 
 **What the note contains.** Frontmatter (repo, branch, worktree, timestamps, `duration_minutes`, `files_touched`, tags) plus six fixed sections: Summary, Decisions, Files Touched, Commands, Follow-ups, Raw Conversation (full shape: [`end-session-wiki-schema.md`](./end-session-wiki-schema.md)). Two things to expect, so a sparse note doesn't read as a bug:
 

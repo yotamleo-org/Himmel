@@ -2,7 +2,8 @@
 """Hide lines that name a left-out folder or anything in it: a folder with a .salus
 or .salus-profile mark, or one of the listed folders. Text on stdin and stdout.
 
-left_out_paths.py <lists could be read: 1|0> <listed folders, one a line> <folder of the session> [drop]
+left_out_paths.py <lists could be read: 1|0> <listed folders, one a line> <folder of the session> [drop|inside]
+inside: no text, exit 0 when the folder of the session is left out, else 10
 """
 import functools
 import os
@@ -124,6 +125,8 @@ class Folders:
 
 def main():
     folders = Folders(sys.argv[1] == '1', sys.argv[2], sys.argv[3])
+    if sys.argv[4:] == ['inside']:
+        sys.exit(0 if sys.argv[3] and folders.left_out(os.path.normpath(sys.argv[3])) else 10)
     drop = sys.argv[4:] == ['drop']
     for stream in (sys.stdin, sys.stdout):
         stream.reconfigure(encoding='utf-8', errors='surrogateescape', newline='')
