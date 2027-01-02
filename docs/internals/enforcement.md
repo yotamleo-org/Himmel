@@ -6236,8 +6236,7 @@ It reads the chief doc named by `HIMMEL_CONSOLE_DOC` and writes an immutable
 overwritten and a torn write is never visible). The snap is `sha256=<hex of the
 body>` then `lock=` (the queue-lock owner token, read from `.locks/queue/`,
 never written), `workers=` / `queue=` / `last-go=` / `acked=` (the doc's
-`## Live state` lines, backticks stripped), `go-file=<pr>.<sha7>` (newest file
-in `.locks/go/`), `trigger=` (from stdin when present), and a verbatim
+`## Live state` lines, backticks stripped), `trigger=` (from stdin when present), and a verbatim
 `--- tick` tail when `<workdir>/last-tick.txt` exists. The work dir is created
 0700 and refused when it is a symlink or not owned by the caller, since the snap
 carries RETASK nonces and lock tokens.
@@ -6256,8 +6255,8 @@ gate treats as a loss — preservation unverified is never a pass. Known
 simplifications: `## Live state` is read with a
 plain fence toggle and single-line `key: value` lines, so a wrapped value is
 truncated to its first line (G11 then reports LOSS, it does not hide it);
-`lock` and `go-file` are recorded for forensics but not compared, because the
-shipped bullet carries neither; and nothing writes `last-tick.txt` yet, so the
+`lock` is recorded for forensics but not compared, because the
+shipped bullet does not carry it; and nothing writes `last-tick.txt` yet, so the
 `--- tick` tail is normally absent.
 
 ## Claude SessionEnd Hooks

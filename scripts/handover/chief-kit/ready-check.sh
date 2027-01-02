@@ -2385,7 +2385,7 @@ check_partial_remainder() {
                 echo "[FAIL] 17. the PR title names $key and no merge contract was given — re-run with --contract yes|no (yes: this merge completes $key; no: a partial merge, and the body must say what remains)"
                 mark_fail
             else
-                echo "[WARN] 17. partial-merge remainder not checked: no --contract given for $key (a GO writer names it)"
+                echo "[WARN] 17. partial-merge remainder not checked: no --contract given for $key (the chief names it)"
             fi
             return 0 ;;
         yes)

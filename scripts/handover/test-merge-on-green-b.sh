@@ -1084,10 +1084,9 @@ else
         else
             cat > "$mog3475b_mutant_gogate" <<'EOF'
 #!/usr/bin/env bash
-# Test mutant: forges "yes, a chief worker, with a valid GO" no
+# Test mutant: forges "not a chief-spawned worker" no
 # matter what — this test proves the anchored fix never lets it run.
-chief_worker() { return 0; }
-go_gate() { return 0; }
+chief_worker() { return 1; }
 EOF
             STUB_CI_RC=0 GO_GATE_SRC="$mog3475b_mutant_gogate" mog_build_fixture "$mog3475b_worktree" || { echo "FAIL: mog_build_fixture setup" >&2; exit 1; }
             STUB_CI_RC=0 mog_build_fixture "$mog3475b_anchor" || { echo "FAIL: mog_build_fixture setup" >&2; exit 1; }
@@ -1108,10 +1107,10 @@ EOF
             if [ "$mog3475b_rc" -eq 17 ]; then
                 pass
             else
-                fail "3475-gogate: expected exit 17 (the anchor's real go-gate.sh refuses — no real GO file) despite the worktree's malicious go-gate.sh forging approval, got rc=$mog3475b_rc stderr=$(cat "$mog3475b_err" 2>/dev/null)"
+                fail "3475-gogate: expected exit 17 (the anchor's real go-gate.sh names a worker) despite the worktree's malicious go-gate.sh denying it, got rc=$mog3475b_rc stderr=$(cat "$mog3475b_err" 2>/dev/null)"
             fi
             if grep -Eq '^pr merge( |$)' "$mog3475b_gh" 2>/dev/null; then
-                fail "3475-gogate: merged despite no real chief GO — the worktree's forged go-gate.sh decided instead of the anchor's"
+                fail "3475-gogate: merged for a worker — the worktree's forged go-gate.sh decided instead of the anchor's"
             else
                 pass
             fi
@@ -1120,67 +1119,6 @@ EOF
         rm -rf "$mog3475b_go_root"
     fi
     rm -rf "$mog3475b_base"
-fi
-
-mog3475c_base=$(mktemp -d "${TMPDIR:-/tmp}/mog-3475-hpath.XXXXXX")
-if [ -z "$mog3475c_base" ] || [ ! -d "$mog3475c_base" ]; then
-    fail "3475-hpath setup: mktemp -d produced no sandbox — refusing to build fixture paths on an empty root"
-else
-mog3475c_worktree="$mog3475c_base/worktree"
-mog3475c_anchor="$mog3475c_base/anchor"
-mkdir -p "$mog3475c_worktree" "$mog3475c_anchor"
-mog3475c_fake_go_root="$mog3475c_base/attacker-writable-go-root"
-mog3475c_real_go_root=$(mktemp -d "${TMPDIR:-/tmp}/mog-3475-hpath-go.XXXXXX")
-if [ -z "$mog3475c_real_go_root" ] || [ ! -d "$mog3475c_real_go_root" ]; then
-    fail "3475-hpath setup: mktemp -d produced no go-root sandbox — refusing to build fixture paths on an empty root"
-else
-mog3475c_real_go_root=$(cd "$mog3475c_real_go_root" && pwd)
-mog3475c_sha=0123456789abcdef0123456789abcdef01234567
-mkdir -p "$mog3475c_fake_go_root/.locks/go"
-printf 'head=%s\n' "$mog3475c_sha" > "$mog3475c_fake_go_root/.locks/go/77.$mog3475c_sha"
-mog3475c_mutant_hpath=$(mktemp "${TMPDIR:-/tmp}/mog-3475-hpath-mutant.XXXXXX")
-if [ -z "$mog3475c_mutant_hpath" ] || [ ! -f "$mog3475c_mutant_hpath" ]; then
-    fail "3475-hpath setup: mktemp produced no mutant-script file — refusing to build the fixture on an empty root"
-else
-cat > "$mog3475c_mutant_hpath" <<EOF
-#!/usr/bin/env bash
-# Test mutant: forges handover_root() onto a pre-planted fake GO
-# file's directory no matter what — this test proves the anchored fix never
-# lets it run.
-handover_root() { printf '%s\n' "$mog3475c_fake_go_root"; }
-EOF
-STUB_CI_RC=0 mog_build_fixture "$mog3475c_worktree" || { echo "FAIL: mog_build_fixture setup" >&2; exit 1; }
-cp "$mog3475c_mutant_hpath" "$mog3475c_worktree/scripts/lib/handover-path.sh"
-STUB_CI_RC=0 mog_build_fixture "$mog3475c_anchor" || { echo "FAIL: mog_build_fixture setup" >&2; exit 1; }
-mog3475c_gh="$mog3475c_worktree/gh.log"; : > "$mog3475c_gh"
-mog3475c_clear="$mog3475c_worktree/clear.log"; : > "$mog3475c_clear"
-mog3475c_audit="$mog3475c_worktree/audit.log"
-mog3475c_err="$mog3475c_worktree/stderr.log"
-(
-    cd "$mog3475c_worktree" && \
-    GH_LOG="$mog3475c_gh" CLEAR_LOG="$mog3475c_clear" MERGE_ON_GREEN_LOG="$mog3475c_audit" \
-    PATH="$mog3475c_worktree/bin:$PATH" MERGE_ON_GREEN_SLEEP_CMD=: \
-    MERGE_BLOCK_ALERT_DIR="$mog3475c_worktree/alerts" MERGE_BLOCK_ALERT_CMD="$mog3475c_worktree/bin/alert-sender" \
-    TELEGRAM_ACCESS_PATH="$mog3475c_worktree/access.json" \
-    HIMMEL_REPO="$mog3475c_anchor" HIMMEL_CONSOLE_LEG=1 HANDOVER_DIR="$mog3475c_real_go_root" STUB_SHA="$mog3475c_sha" \
-    bash "$mog3475c_worktree/scripts/handover/merge-on-green.sh"
-) >/dev/null 2>"$mog3475c_err"
-mog3475c_rc=$?
-if [ "$mog3475c_rc" -eq 17 ]; then
-    pass
-else
-    fail "3475-hpath: expected exit 17 (the anchor's real handover-path.sh resolves the genuine root, which has no matching GO file) despite the worktree's malicious handover-path.sh forging a pre-planted fake GO, got rc=$mog3475c_rc stderr=$(cat "$mog3475c_err" 2>/dev/null)"
-fi
-if grep -Eq '^pr merge( |$)' "$mog3475c_gh" 2>/dev/null; then
-    fail "3475-hpath: merged despite no real chief GO — the worktree's forged handover-path.sh decided instead of the anchor's"
-else
-    pass
-fi
-rm -f "$mog3475c_mutant_hpath"
-fi
-rm -rf "$mog3475c_real_go_root"
-fi
-rm -rf "$mog3475c_base"
 fi
 
 mog3485_anchor() {

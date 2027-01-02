@@ -115,7 +115,7 @@ NOTE 26. not re-run (status read)
 [PASS] 10. no workflow files touched — workflow_dispatch run not applicable
 [PASS] 11. the PR adds no files — added-but-unwired not applicable
 [PASS] 12. trust path: none
-[WARN] 17. partial-merge remainder not checked: no --contract given for $KP-100 (a GO writer names it)
+[WARN] 17. partial-merge remainder not checked: no --contract given for $KP-100 (the chief names it)
 [PASS] 18. no blocking or undecided finding at the head the merge gates on (read as the merge reads it, with and without the GO)
 [PASS] 20. conflicts resolved: no hand-resolved merge conflict in origin/main..${SHA:0:7}
 [PASS] 22. lane gate: not owed — no worker launch record names branch feat/${kpl}-100-thing, so it reads as Claude-built
@@ -456,7 +456,7 @@ contains "17l contract yes passes a handed-off body" "$R17_OUT" "[PASS] 17."
 RUN_FLAGS="--contract no --require-contract"
 RUN_FLAGS="--require-contract"
 R17_RC=0; R17_OUT="$(run)" || R17_RC=$?
-check "17f a keyed title with no contract named, from a GO writer: exit 1" "$R17_RC" "1"
+check "17f a keyed title with no contract named, from a chief: exit 1" "$R17_RC" "1"
 contains "17f: item 17 fails" "$R17_OUT" "[FAIL] 17."
 contains "17f: says to name the contract" "$R17_OUT" "--contract yes|no"
 RUN_FLAGS=""
