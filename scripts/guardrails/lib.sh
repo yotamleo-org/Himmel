@@ -96,7 +96,6 @@ is_main_ref() {
     [ "${1:-}" = "refs/heads/main" ] || [ "${1:-}" = "refs/heads/master" ]
 }
 
-# The names under protectedBranches in one checkout, read the way scripts/precommit-packs/run.sh reads them.
 _protected_setting() {
     local rest="" v=""
     if [ -f "$1/.himmel/config.json" ]; then
@@ -112,23 +111,21 @@ _protected_setting() {
     printf '%s' "$v"
 }
 
-# main and master are always protected; the setting adds names. A linked
-# worktree also obeys the setting of the primary checkout.
 is_protected_branch() {
-    local branch="${1:-}" dir="${2:-.}" raw top="" common="" pat
+    local branch="${1:-}" dir="${2:-.}" raw top common pat
     local -a pats=()
     case "$branch" in "") return 1 ;; main|master) return 0 ;; esac
     raw="${HIMMEL_PROTECTED_BRANCHES:-}"
     if [ -z "$raw" ]; then
-        { IFS= read -r top; IFS= read -r common; } <<< "$(git -C "$dir" rev-parse --show-toplevel --git-common-dir 2>/dev/null)"
-        [ -n "$top" ] || return 1
+        top=$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null) || return 1
+        common=$(git -C "$dir" rev-parse --git-common-dir 2>/dev/null) || return 1
         raw=$(_protected_setting "$top")
         case "$common" in
             /*/.git|[A-Za-z]:*/.git)
                 [ "${common%/.git}" = "$top" ] || raw="$raw $(_protected_setting "${common%/.git}")" ;;
         esac
     fi
-    IFS=$', \t\r\n' read -r -d '' -a pats <<< "$raw" || true
+    IFS=$', \t' read -r -a pats <<< "${raw//[$'\r\n']/ }"
     for pat in ${pats[@]+"${pats[@]}"}; do
         # shellcheck disable=SC2254
         case "$branch" in $pat) return 0 ;; esac
