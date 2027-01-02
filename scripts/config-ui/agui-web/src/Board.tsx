@@ -1,5 +1,5 @@
 import { createContext, Fragment, useContext, useEffect, useMemo, useReducer, useRef, useState } from "react";
-import { applyKey, BOARD_URL, BRIEF_IDLE, BRIEF_URL, briefNext, ciCount, failKind, incomingQueueView, normalizeBoard, openAt, ROLLUP_URL, stageSegments, STAGES, type Board, type BoardQueue,type BoardWorker, type Drawer, type Joined, type Rollup, type RollupCard, type RollupCompared, type Section, type Stage } from "./board-model";
+import { applyKey, BOARD_URL, BRIEF_IDLE, BRIEF_URL, briefNext, failKind, incomingQueueView, normalizeBoard, openAt, ROLLUP_URL, stageSegments, STAGES, type Board, type BoardQueue,type BoardWorker, type Drawer, type Joined, type Rollup, type RollupCard, type RollupCompared, type Section, type Stage } from "./board-model";
 import { runHash } from "./fleet-model";
 import { startPoll } from "./poll";
 
@@ -174,7 +174,7 @@ function Series({ card }: { card: TrendCard }) {
   </div>;
 }
 
-function Weekly({ rollup }: { rollup: Rollup | null }) {
+function Weekly({ rollup }: { rollup: Exclude<Rollup, { state: "off" }> | null }) {
   if (!rollup) return <p className="quiet">Loading the weekly roll-up…</p>;
   if (rollup.state !== "ok") return <p className="bd-nod"><b>By week</b>: {rollup.reason}</p>;
   const cards = rollup.cards as unknown as TrendCard[], live = cards.filter((c) => c.running);
@@ -184,31 +184,13 @@ function Weekly({ rollup }: { rollup: Rollup | null }) {
   </>;
 }
 
-function Today({ board, onCard }: { board: Board; onCard: (c: CardId) => void }) {
-  const read = hm(board.generated_at), merged = board.headline.merged_today, ci = board.ci;
+function MergedToday({ board, onCard }: { board: Board; onCard: (c: CardId) => void }) {
   const rows = board.trends.worker_time.today.filter((l) => l.live_at && l.merged_at);
   const open = () => onCard("workers");
   return <>
-    <div className="bd-gh">Today <span><span title={`Merged today (the calendar day) and open PRs: GitHub, read by the chief board at ${read}`}>from GitHub, now</span></span>
+    <div className="bd-gh">{TITLE.workers} <span>this chief's, by the time each stage took</span>
       {rows.length > 0 && <button type="button" className="bd-link" onClick={open}>all merged workers →</button>}</div>
-    <div className="bd-td">
-      <div>
-        {merged === null
-          ? <p className="bd-nod"><b>Merged today</b>: GitHub could not be read at {read}, so there is no count.</p>
-          : <div className="bd-big">{`${plural(merged, "PR")} merged today`}<small>GitHub count, calendar day</small></div>}
-        {rows.length > 0 ? <Gantt board={board} rows={rows} more={open} />
-          : merged === 0 ? <p className="bd-nod">The bars appear with the first merge of this chief's workers.</p>
-          : merged !== null && <p className="quiet">No worker of this chief merged today yet.</p>}
-      </div>
-      <div>
-        {ci === null
-          ? <p className="bd-nod"><b>Open PRs by CI</b>: GitHub could not be read at {read}, so there is no count.</p>
-          : <><div className="bd-big">{plural(ci.open, "open PR")}<small>by CI, now</small></div>
-            <Bar parts={(["green", "pending", "red", "no_checks"] as const).map((c) => ({ n: ciCount(board, c) ?? 0, color: tone(board, "ci", c), title: label(board, "ci", c) }))} />
-            <div className="bd-rows">{(["green", "pending", "red", "no_checks"] as const).map((c) => <Fragment key={c}>
-              <b>{ciCount(board, c) ?? 0}</b><span><i style={{ color: tone(board, "ci", c) }}>■</i> {label(board, "ci", c)}</span></Fragment>)}</div></>}
-      </div>
-    </div>
+    {rows.length > 0 ? <Gantt board={board} rows={rows} more={open} /> : <p className="quiet">No worker of this chief merged today yet.</p>}
   </>;
 }
 
@@ -242,13 +224,15 @@ function Stuck({ board, onCard }: { board: Board; onCard: (c: CardId) => void })
 }
 
 export function Trends({ board, boardError, rollup, chief, onCard }: { board: Board | null; boardError: string | null; rollup: Rollup | null; chief: string | null; onCard: (c: CardId) => void }) {
-  const gone = !chief ? <p className="bd-nod"><b>Today</b> and <b>Where workers got stuck</b> read a live chief's board. No chief is live: start one, or read the weekly band above.</p>
+  const gone = !chief ? <p className="bd-nod"><b>{TITLE.workers}</b> and <b>Where workers got stuck</b> read a live chief's board. No chief is live: start one{rollup?.state === "off" ? "." : ", or read the weekly band above."}</p>
     : <p className="quiet">{boardError ? `The board could not be read: ${boardError}.` : "Loading the board…"}</p>;
   return <section className="bd-tp" aria-label="Trends">
-    <div className="bd-gh">By week <span><span title="GET /api/rollup, which reads ~/.himmel/state/rollup/weekly.jsonl">finished weeks, from the weekly roll-up</span></span></div>
-    <Weekly rollup={rollup} />
-    {board ? <><Today board={board} onCard={onCard} /><Stuck board={board} onCard={onCard} /></> : gone}
-    <p className="bd-foot">Workers by state are on the Fleet tab · usage budget on Health → Usage · cost on Cost · version progress on Board</p>
+    {rollup?.state !== "off" && <>
+      <div className="bd-gh">By week <span><span title="GET /api/rollup, which reads ~/.himmel/state/rollup/weekly.jsonl">finished weeks, from the weekly roll-up</span></span></div>
+      <Weekly rollup={rollup} />
+    </>}
+    {board ? <><MergedToday board={board} onCard={onCard} /><Stuck board={board} onCard={onCard} /></> : gone}
+    <p className="bd-foot">Workers by state are on the Fleet tab · usage budget on Health → Usage · cost on Cost · what merged today and the open pull requests on Status</p>
   </section>;
 }
 
