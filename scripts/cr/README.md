@@ -44,7 +44,8 @@ It names everything that is red in one go:
    and the text;
 4. the light lints of the changed lines (`scripts/ci/lint-changed.sh`), on the change joined with the newest main. A missing tool is red too, and named.
 
-These run on your computer and take seconds. Only when they are green ShellCheck follows, in the
+These run on your computer and take seconds; when `PREPUBLISH_LINT_AT` names a machine of your own, the light lints run there
+(`pr-check-lint-away.sh`), and here when it gives no answer. Only when they are green ShellCheck follows, in the
 version GitHub is pinned to, over the changed files and the ones that load them:
 
 - on one rented InstaBox machine that all checks share, when `PREPUBLISH_LEFT_OUT` allows rented machines, `vm.places` names

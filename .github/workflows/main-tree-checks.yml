@@ -31,6 +31,10 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: core/go.mod
+          cache: false
       - name: Run the quick suites of tree-invariant-suites.txt
         env:
           TREE_SUITE_SKIP: >-
@@ -42,6 +46,10 @@ jobs:
             scripts/handover/chief-kit/test-next-dispatchable-f.sh
             scripts/cr/test-impacted-suites.sh
             scripts/handover/chief-kit/test-gen-briefs.sh
+            scripts/handover/chief-kit/test-gen-briefs-b.sh
+            scripts/handover/chief-kit/test-gen-briefs-c.sh
+            scripts/handover/chief-kit/test-gen-briefs-d.sh
+            scripts/handover/chief-kit/test-gen-briefs-e.sh
             scripts/handover/chief-kit/test-append-results.sh
             scripts/handover/chief-kit/test-fleet-fill.sh
             scripts/handover/chief-kit/test-go.sh

@@ -1,0 +1,7 @@
+{
+  "none": {},
+  "state": {"dirs": ["house/.himmel/peer-bridge"]},
+  "keys": {"dirs": ["house/.config/himmel/peer-bridge"]},
+  "file": {"files": {"house/.himmel/peer-bridge": "x"}},
+  "link": {"dirs": ["elsewhere"], "links": {"house/.himmel/peer-bridge": "@ROOT@/elsewhere"}}
+}

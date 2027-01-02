@@ -24,7 +24,10 @@ class El {
   setAttribute(k: string, v: string) { this.attrs[k] = v; }
   addEventListener(type: string, fn: () => void) { if (type === "click") this.onclick = fn; }
   get lastChild() { return this.children.at(-1); }
-  querySelector(tag: string) { return this.find((e) => e.tag === tag)[0] ?? null; }
+  querySelector(want: string) {
+    const [, id] = /^\[data-id="(.+)"\]$/.exec(want) ?? [];
+    return this.find((e) => (id ? e.dataset.id === id : e.tag === want))[0] ?? null;
+  }
   set innerHTML(_: string) { throw new Error("markup was set as HTML"); }
   set textContent(v: string) { this.children = [v]; }
   get textContent(): string { return this.children.map((c) => (typeof c === "string" ? c : c.textContent)).join(""); }
@@ -558,6 +561,14 @@ test("the first view answers three questions in sentences", () => {
   blind.sources.git = { state: "error", stale: false } as never;
   expect(nowWords(blind, NOW).now).toEndWith("What was merged today cannot be read here.");
   expect((nowView(blind, { all: "", nb: "order" }, () => {}, NOW) as unknown as El).marked("block", "merged")[0].tags("h2")[0].textContent).toBe("Merged today –");
+});
+
+test("a list of open work that nobody keeps is neither missed nor called old", () => {
+  const m = withWork({ lists: { ledger: "none" }, dropped: [], running: [], waiting: [], faster: [], merged: [] }), el = nowView(m, { all: "", nb: "order" }, () => {}, NOW) as unknown as El;
+  expect(el.marked("now", "viz")[0].textContent).not.toMatch(/The list of open work|Open work not read/);
+  expect(nowWords(m, NOW).now).not.toContain("The list of open work");
+  const pieces = [{ id: "x#a", audit: "x", key: "a", text: "Share a month", worth: 3, state: "nobody", who: "", waits: "", next: "", note: "" }];
+  expect((droppedBlock({ ...m.work, audit: { missing: 0, pieces } }, { all: "" }, () => {}, NOW) as unknown as El).textContent).not.toContain("The list of open work");
 });
 
 test("a list that is missing, not read or old never reads as good news", () => {
@@ -1329,11 +1340,11 @@ test("Workflow load, state clicks and drill-downs add zero extra /api/status rea
   };
 
   const breakdownUrls = await callsFor("#/status?view=breakdown&v=v0.9.1", () => {});
-  const workflowUrls = await callsFor("#/status?view=workflow&v=v0.9.1&q=zzz&prio=Highest&type=Bug&blocked=1&owed=1", (host) => {
-    const checksStage = host.find((e) => e.tag === "g" && e.dataset.stage === "checks")[0];
-    checksStage.onclick!();
+  const workflowUrls = await callsFor("#/status?view=workflow&wm=all&v=v0.9.1&q=zzz&prio=Highest&type=Bug&blocked=1&owed=1", (host) => {
+    host.find((e) => e.className === "w21-way-n" && e.dataset.id === "red-check")[0].onclick!();
+    host.find((e) => e.tag === "button" && e.textContent === "Open in Breakdown")[0].onclick!();
     expect(host.dataset.view).toBe("breakdown");
-    expect(host.find((e) => e.className.includes("w21-pr-row"))).toHaveLength(2);
+    expect(host.find((e) => e.className.includes("w21-pr-row"))).toHaveLength(1);
     expect(host.textContent).not.toContain("Jira priority");
   });
   expect(workflowUrls.filter((u) => u.includes("/api/status"))).toEqual(breakdownUrls.filter((u) => u.includes("/api/status")));

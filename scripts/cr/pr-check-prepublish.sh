@@ -204,9 +204,21 @@ join_main() {
 }
 lint_runs() { (cd "$tmp/merged" && bash "$tmp/lint-changed.sh" "$tmp/lint" HEAD^1 HEAD^1 "$@") < /dev/null > "$tmp/linted" 2>&1; }
 light_lints() {
+    local rc=3 address
     join_main || return
     git show "$newest:scripts/ci/lint-changed.sh" > "$tmp/lint-changed.sh" || { broke lint "main has no scripts/ci/lint-changed.sh"; return; }
-    if SHELL_LINT_SKIP_SHELLCHECK=1 lint_runs; then return; fi
+    address=$(git remote get-url origin)
+    if [ "$failed" = 0 ]; then
+        rc=0
+        (cd "$tmp/merged" && bash "$anchor/cr/pr-check-lint-away.sh" "$address") < /dev/null > "$tmp/linted" 2> "$tmp/there.said" || rc=$?
+    fi
+    case "$rc" in
+        0) return ;;
+        1) ;;
+        *)
+            [ "$rc" = 3 ] || echo "NOTE lint: $(tail -n 1 "$tmp/there.said"); they run here"
+            if SHELL_LINT_SKIP_SHELLCHECK=1 lint_runs; then return; fi ;;
+    esac
     if grep -qE '^FAIL [a-z0-9-]+ \(exit 1\):$' "$tmp/linted"; then show_lint "$tmp/linted"
     elif grep -q '^FAIL ' "$tmp/linted"; then broke lint "a lint could not run:"; failed_lints "$tmp/linted"
     else broke lint "it did not run: $(tail -n 1 "$tmp/linted")"; fi
