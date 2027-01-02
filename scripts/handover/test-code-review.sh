@@ -9,7 +9,7 @@ tmp="$(mktemp -d -t code-review.XXXXXX)" || exit 1
 trap 'rm -rf "$tmp"' EXIT
 fixture_enter_git_init_dir "$tmp" || exit 1
 git init -q -b main . && git config user.name t && git config user.email t@t && git commit -q --allow-empty -m one || exit 1
-mkdir -p scripts/cr scripts/lib scripts/handover home/.himmel && cp "$root/scripts/handover/code-review.sh" "$root/scripts/handover/record-review.sh" "$root/scripts/handover/reader-models.tsv" scripts/handover/ || exit 1
+mkdir -p scripts/cr scripts/lib scripts/handover home/.himmel && cp "$root/scripts/handover/code-review.sh" "$root/scripts/handover/record-review.sh" "$root/scripts/handover/reader-models.tsv" "$root/scripts/handover/measured-models.tsv" "$root/scripts/handover/own-review.py" scripts/handover/ || exit 1
 cp "$root"/scripts/lib/*.sh "$root"/scripts/lib/*.cjs scripts/lib/ && cp "$root/scripts/cr/ledger-append.sh" "$root/scripts/cr/anchor-handoff.sh" "$root/scripts/cr/ledger-amend-auth.js" scripts/cr/ && cp "$root/scripts/handover/critics.json" scripts/handover/ || exit 1
 export HOME="$tmp/home" HIMMEL_POLICY_FOLLOWS_HOME=1
 unset CR_PROFILE CR_REQUIRE_CROSS_MODEL CRITICS_JSON CRITICS_BASE_JSON CRITICS_LOCAL_JSON HIMMELCTL_CACHE_DIR
@@ -24,16 +24,16 @@ all() { bash scripts/handover/code-review.sh settings 2>&1; }
 put() { bash scripts/handover/code-review.sh set "$@" 2>/dev/null; echo "rc $?"; }
 
 is "never set: on" "$(setting)" "cross-family"
-is "never set: all of them" "$(all)" '{"review":"cross-family","from":"default","judge":"auto","coderabbit":"best-effort"}'
-is "the page sets the review" "$(put review cross-family-only)" '{"review":"cross-family-only","from":"project","judge":"auto","coderabbit":"best-effort"}
+is "never set: all of them" "$(all)" '{"review":"cross-family","from":"default","judge":"auto","coderabbit":"best-effort","own":null}'
+is "the page sets the review" "$(put review cross-family-only)" '{"review":"cross-family-only","from":"project","judge":"auto","coderabbit":"best-effort","own":null}
 rc 0'
-is "the page sets the judge" "$(put judge always)" '{"review":"cross-family-only","from":"project","judge":"always","coderabbit":"best-effort"}
+is "the page sets the judge" "$(put judge always)" '{"review":"cross-family-only","from":"project","judge":"always","coderabbit":"best-effort","own":null}
 rc 0'
 echo CODERABBIT=wait > home/.himmel/himmel.conf
-is "the CodeRabbit choice of the computer is shown" "$(all)" '{"review":"cross-family-only","from":"project","judge":"always","coderabbit":"wait"}'
+is "the CodeRabbit choice of the computer is shown" "$(all)" '{"review":"cross-family-only","from":"project","judge":"always","coderabbit":"wait","own":null}'
 rm home/.himmel/himmel.conf
 is "a value nobody knows is not written" "$(put judge maybe; all)" 'rc 2
-{"review":"cross-family-only","from":"project","judge":"always","coderabbit":"best-effort"}'
+{"review":"cross-family-only","from":"project","judge":"always","coderabbit":"best-effort","own":null}'
 git config --local --remove-section himmel
 git config --local himmel.codeReview off
 is "switched off" "$(setting) $(ask claude-opus-5-6)" "off off"
@@ -65,8 +65,12 @@ is "a newer list counts without a new answer of the user" "$(ask claude-opus-5-6
 git worktree add -q -b work "$tmp/work" || exit 1
 is "another work folder has the same setting" "$(cd "$tmp/work" && bash "$tmp/scripts/handover/code-review.sh" next claude-opus-5-6)" "gpt-2 other family"
 is "and says it in one word" "$(cd "$tmp/work" && bash "$tmp/scripts/handover/code-review.sh" setting 2>&1)" "cross-family"
+is "a model Himmel has not measured is refused" "$(bash scripts/handover/code-review.sh set review my-model-1 2>&1 | grep -c 'name a reviewer file of your own'; git config --local --get himmel.codeReview)" "1
+cross-family"
 git config --local himmel.codeReview my-model-1
-is "the user's own model comes first" "$(ask claude-opus-5-6)" "my-model-1 other family"
+is "also when somebody wrote it into the setting" "$(setting | grep -c 'has not measured the model my-model-1')" "1"
+printf 'my-model-1\t80\t40\t2027-01-01\n' >> scripts/handover/measured-models.tsv
+is "a measured model the user picked comes first" "$(ask claude-opus-5-6)" "my-model-1 other family"
 is "without it the list goes on" "$(ask claude-opus-5-6 my-model-1)" "gpt-2 other family"
 git config --local himmel.codeReview cross-family-only
 is "only another family: it reads" "$(ask claude-opus-5-6)" "gpt-2 other family"
