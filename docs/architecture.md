@@ -70,10 +70,10 @@ comes last because it needs the result of all of them.
 **What differs between agents.** In your project Claude Code, Codex and
 Antigravity get the checks before a tool call, and Claude Code and Codex also
 the merge check; Codex runs them once you approve them there. The harmless
-commands that run without a question are for Claude Code only. In T3 Code
-threads with full access Grok Build is refused an edit on your main branch, but
-it can read a secrets file and merge unchecked. Copilot gets no checks before a
-call. The checks at commit and push hold for every agent and for you. The table is in
+commands that run without a question are for Claude Code only. Grok Build gets
+the same checks as Claude Code in T3 Code threads with full access. Copilot
+gets no checks before a call. The checks at commit and push hold for every agent
+and for you. The table is in
 [the install guide](setup/install.md#which-agents-are-checked-in-your-project).
 
 **What you can add.** The `himmel-guard` plugin refuses destructive commands in

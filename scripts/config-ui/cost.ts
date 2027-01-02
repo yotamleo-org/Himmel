@@ -224,7 +224,8 @@ function tokensOf(usage: string | null) {
   return { avail, partial: avail && partial, helpers: otherIn + otherOut > 0, ownInput: own, in: fresh, out, cache_read: read, cache_write: wrote };
 }
 
-export function readT3Turns(env: Env, since = ""): T3Turn[] | null {
+/** ids: only these turns, each read by its key. */
+export function readT3Turns(env: Env, ids?: string[]): T3Turn[] | null {
   const file = t3File(env);
   if (!file || !existsSync(file)) return null;
   let db: Database | undefined;
@@ -246,8 +247,8 @@ export function readT3Turns(env: Env, since = ""): T3Turn[] | null {
        LEFT JOIN orchestration_v2_projection_provider_sessions s ON s.provider_session_id = pt.provider_session_id
        LEFT JOIN orchestration_v2_projection_run_attempts a ON a.attempt_id = t.run_attempt_id
        LEFT JOIN orchestration_v2_projection_runs r ON r.run_id = a.run_id
-       WHERE t.completed_at > ?`,
-    ).all(since) as { id: string; run: string | null; thread: string; title: string | null; session: string | null; driver: string | null; at: string; model: string | null; usage: string | null; ttl: number | null }[];
+       WHERE t.completed_at > ''${ids ? " AND t.provider_turn_id IN (SELECT value FROM json_each(?))" : ""}`,
+    ).all(...(ids ? [JSON.stringify(ids)] : [])) as { id: string; run: string | null; thread: string; title: string | null; session: string | null; driver: string | null; at: string; model: string | null; usage: string | null; ttl: number | null }[];
     const turns: T3Turn[] = [];
     const dayOf = localDay(env.TZ);
     for (const r of rows) {

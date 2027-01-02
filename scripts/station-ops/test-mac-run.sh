@@ -174,6 +174,31 @@ mr G 2>/dev/null
 check "a wrong call runs nothing" "$?" 2
 check "each run is measured" "$(grep -c '"waited_s": [0-9]*, "ran_s": [0-9]*, "rc": ' "$W/state/runs.jsonl")" 17
 
+cat > "$W/stopped.py" <<'PY'
+import os, runpy, signal, subprocess, sys
+child, run = sys.argv[1:]
+start = subprocess.Popen.__init__
+def stopped(self, argv, *a, **k):
+    start(self, argv, *a, **k)
+    if "sleep" in argv:
+        open(child, "w").write(str(self.pid))
+        os.kill(os.getpid(), signal.SIGTERM)
+subprocess.Popen.__init__ = stopped
+sys.argv = [run, "P", "--", "sleep", "300"]
+runpy.run_path(run, run_name="__main__")
+PY
+python3 -I "$W/stopped.py" "$W/p.child" "$HERE/mac-run.py" 2>/dev/null
+check "a run that is stopped in the moment its program starts ends with 143" "$?" 143
+check "and the program is not left behind" "$(until_true gone "$(cat "$W/p.child")")" yes
+
+mkdir "$W/above"
+# shellcheck disable=SC2016 # the script itself
+printf '#!/bin/sh\ncase "$*" in *pcpu*) echo "$PPID 990011 0.0 python3"; cat "$ROOM/above/rows" ;; *) PATH=/bin:/usr/bin exec ps "$@" ;; esac\n' > "$W/above/ps"
+chmod +x "$W/above/ps"
+below_this() { printf '%s\n' "$@" "1 0 0.0 launchd" > "$W/above/rows"; PATH="$W/above:$PATH" SSH_CONNECTION=x python3 -I "$HERE/mac-run.py" Q -- echo started 2>&1; }
+check "a run whose ssh is gone before the first look does not start" "$(below_this "990011 1 0.0 zsh")" "mac-run: Q ended: the ssh connection is gone"
+check "one in a window that outlives its ssh does" "$(below_this "990011 990012 0.0 -zsh" "990012 1 0.0 tmux")" started
+
 load() { python3 -I -c '
 import os, runpy, sys
 os.cpu_count = lambda: 12
@@ -245,7 +270,7 @@ if command -v zsh >/dev/null && [ -x /usr/bin/python3 ]; then
     mr --shell-line > "$W/z/.zshenv"
     # shellcheck disable=SC2016 # the script itself
     echo 'echo "$HIMMEL_MAC_RUN"' > "$W/inner_tmp/TICKET-2/prove.sh"
-    over_ssh() { ZDOTDIR="$W/z" SSH_CONNECTION=x zsh -c "$1"; }
+    over_ssh() { HIMMEL_MAC_RUN_CALLER=$$ ZDOTDIR="$W/z" SSH_CONNECTION=x zsh -c "$1"; }
     check "a test run over ssh takes its turn by itself, under its folder's name" "$(over_ssh "bash $W/inner_tmp/TICKET-2/prove.sh")" "$(folder "$W/inner_tmp/TICKET-2")"
     chmod +x "$W/inner_tmp/TICKET-2/prove.sh"
     check "so does a test that is started without bash" "$(over_ssh "cd / && $W/inner_tmp/TICKET-2/prove.sh")" "$(folder "$W/inner_tmp/TICKET-2")"

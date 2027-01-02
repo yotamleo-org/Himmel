@@ -77,6 +77,16 @@ test("a project that is not on GitHub is told why it cannot choose GitHub issues
   expect(github.blocked).toContain("on GitHub");
 });
 
+test("a project without tickets cannot ask for a ticket in each commit", async () => {
+  const h = boot();
+  const none = await h.save({ set: { "commit.tracker": "none" } });
+  expect(row(none.j, "commit.ticketIdRequired").page.options.find((o: any) => o.value === "on").blocked).toContain("no ticket to name");
+  const before = h.conf();
+  const r = await h.save({ set: { "commit.ticketIdRequired": "on" } });
+  expect(r.j.results).toMatchObject([{ path: "commit.ticketIdRequired", ok: false, error: expect.stringContaining("needs a tracker") }]);
+  expect(h.conf()).toBe(before);
+});
+
 test("a choice that cannot be saved does not hold up the other one", async () => {
   const h = boot("https://example.invalid/game.git");
   const r = await h.save({ set: { "commit.tracker": "github", "commit.conventional": "off" } });

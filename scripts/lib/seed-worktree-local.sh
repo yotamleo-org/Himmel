@@ -62,7 +62,6 @@ write_json() {
   now=$(read_json "$f") || { rm -f "$tmp"; exit 1; }
   [ "$(printf '%s' "$now" | jq -cS .)" = "$(printf '%s' "$3" | jq -cS .)" ] \
     || { rm -f "$tmp"; die "$f changed while seeding -- re-run"; }
-  # prim-ok: the temp is a sibling of the target, so the rename is atomic
   if ! { printf '%s\n' "$2" > "$tmp" && mv "$tmp" "$f"; }; then
     rm -f "$tmp"
     die "cannot write $f"
