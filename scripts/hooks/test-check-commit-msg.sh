@@ -71,6 +71,9 @@ expect_rc "mixed-case True accepts a ticketed message (twin parity)" 0 "feat: [#
 expect_rc "an unrecognised TICKET_ID_REQUIRED fails closed" 1 "feat: [#12] add feature" \
   TICKET_ID_REQUIRED=maybe
 expect_rc "malformed conventional commit still rejects" 1 "not conventional"
+expect_rc "a commit may have any title when only pull requests are checked" 0 "not conventional #12" \
+  TRACKER=local CONVENTIONAL_COMMITS=pull-requests
+expect_rc "and still names its ticket" 1 "not conventional" TRACKER=local CONVENTIONAL_COMMITS=pull-requests
 expect_rc "garbage rejected under explicit opt-out" 1 "not conventional" TICKET_ID_REQUIRED=0
 expect_rc "garbage rejected under Jira posture" 1 "not conventional" \
   TICKET_ID_REQUIRED=1 JIRA_PROJECT_KEY=ACME

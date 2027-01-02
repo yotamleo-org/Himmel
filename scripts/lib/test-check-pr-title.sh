@@ -56,6 +56,13 @@ if [ "$rc_x3" -ne 0 ]; then pass "yotamleo, ticketless title refused"; else fail
 TICKET_ID_TRUSTED_AUTHOR='' bash "$SUT" "fix(x): unknown author no ticket" >/dev/null 2>&1; rc_x4=$?
 if [ "$rc_x4" -ne 0 ]; then pass "empty login, ticketless title refused (fail-safe)"; else fail "empty login, ticketless title refused (fail-safe)" "got rc=$rc_x4"; fi
 
+echo "TEST: the form of titles can be asked for pull requests only"
+for form in '1 refused' 'pull-requests refused' '0 passes'; do
+    CONVENTIONAL_COMMITS=${form% *} bash "$SUT" "[ACME-1] foo" >/dev/null 2>&1; rc=$?
+    if [ "$rc" -eq 0 ]; then got=passes; else got=refused; fi
+    if [ "$got" = "${form#* }" ]; then pass "a free title with CONVENTIONAL_COMMITS=$form"; else fail "a free title with CONVENTIONAL_COMMITS=$form" "got rc=$rc"; fi
+done
+
 echo "TEST: usage error on no argument"
 err_d=$(bash "$SUT" 2>&1); rc_d=$?
 if [ "$rc_d" -ne 0 ]; then pass "no-arg refused (rc!=0)"; else fail "no-arg refused (rc!=0)" "got rc=$rc_d"; fi

@@ -39,7 +39,7 @@ TMP="$(mktemp "${TMPDIR:-/tmp}/check-pr-title.XXXXXX")" || { echo "check-pr-titl
 trap 'rm -f "$TMP"' EXIT
 printf '%s\n' "$TITLE" > "$TMP"
 
-if ! OUT=$(bash "$CHECK_MSG" ${ticket_args[@]+"${ticket_args[@]}"} "$TMP" 2>&1); then
+if ! OUT=$(bash "$CHECK_MSG" --pull-request ${ticket_args[@]+"${ticket_args[@]}"} "$TMP" 2>&1); then
     echo "check-pr-title: PR title fails the conventional-commit + ticket gate:" >&2
     printf '%s\n' "$OUT" >&2
     echo "  Got title: ${TITLE}" >&2

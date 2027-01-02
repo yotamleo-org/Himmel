@@ -246,9 +246,9 @@ _go_view() {
     go_meta=""
     [ -n "$go_tmp" ] || return 1
     if [ -n "${2:-}" ]; then
-        _gate4_bounded "$(_budget_left 10)" "$go_tmp" gh pr view "$1" --repo "$2" --json number,headRefOid,url,reviewDecision,baseRefName || return 1
+        _gate4_bounded "$(_budget_left 10)" "$go_tmp" gh pr view "$1" --repo "$2" --json number,headRefOid,url,reviewDecision,baseRefName,title || return 1
     else
-        _gate4_bounded "$(_budget_left 10)" "$go_tmp" gh pr view "$1" --json number,headRefOid,url,reviewDecision,baseRefName || return 1
+        _gate4_bounded "$(_budget_left 10)" "$go_tmp" gh pr view "$1" --json number,headRefOid,url,reviewDecision,baseRefName,title || return 1
     fi
     go_meta=$(cat "$go_tmp" 2>/dev/null) || go_meta=""
 }
@@ -484,6 +484,13 @@ fi
 pr_repo_root=""
 if [ -n "$pr_dir" ] && pr_common=$(git -C "$pr_dir" rev-parse --path-format=absolute --git-common-dir); then
     pr_repo_root=$(dirname "$pr_common")
+fi
+
+if [ -n "$pr_repo_root" ] && [ "$own_fork" != "1" ]; then
+    pr_title=$(printf '%s' "$go_meta" | jq -r '.title // empty') || pr_title=""
+    title_why=$(cd "$pr_dir" && TICKET_ID_REQUIRED=0 bash "$SCRIPT_DIR/../lib/check-pr-title.sh" "$pr_title" 2>&1) \
+        || _deny "the title of PR #$go_num needs the form this project chose, like 'fix: the player no longer falls through the floor'. Change it, then merge again: gh pr edit $go_num --title '<new title>'
+$title_why"
 fi
 
 if [ "$is_worker" -eq 1 ] || for_himmel; then
