@@ -91,7 +91,7 @@ assert "the note names the way" "yes no" "$(has "enrichment_source: x-api" "$tex
 assert "the spending is written down, without the key" "1 no" "$(lines) $(has made-up "$(cat "$LEDGER")")"
 vault gone; note post paylane/status/404
 enrich row; enrich row
-assert "a deleted post is asked for once, and the note says so" "api.x.com  yes" "$(asked) $(has "last_error: post_not_found" "$(cat "$V/Clippings/post.md")")"
+assert "a deleted post is asked for once, and the note says so" "api.x.com/2/tweets/404  yes" "$(asked) $(has "last_error: post_not_found" "$(cat "$V/Clippings/post.md")")"
 vault full; note post paylane/status/111
 enrich row
 assert "above the limit nobody is asked" " 2 yes" "$(asked) $(lines) $(has "the limit of 2 posts a month is reached" "$out")"
@@ -104,7 +104,7 @@ text="$(cat "$V/Clippings/post.md")"
 assert "the note says what was left out, and claims nothing about a quoted post" "yes no" "$(has "enrichment_left_out: " "$text") $(has tweet_has_quote "$text")"
 vault article; note post paylane/status/333
 enrich row; enrich row
-assert "an article is paid for once, and the note says it was not read" "api.x.com yes" "$(asked | sed 's/ $//') $(has "last_error: article_not_read" "$(cat "$V/Clippings/post.md")")"
+assert "an article is paid for once, and the note says it was not read" "api.x.com/2/tweets/333 yes" "$(asked | sed 's/ $//') $(has "last_error: article_not_read" "$(cat "$V/Clippings/post.md")")"
 vault quote; note post paylane/status/111 $'enriched_at: 2026-12-01\nenrichment_source: fxtwitter\ntweet_has_quote: true\n'
 printf '\n## Crawled content\n<!-- enriched 2026-12-01 via fxtwitter (quote-context) -->\n\nkept words\n' >> "$V/Clippings/post.md"; before="$(sum)"
 NODE_OPTIONS="--import=$tmp/fetch.mjs" node "$tmp/row/$TOOLS/fxtwitter-enrich.mjs" --vault "$V" --reenrich-quote-only > "$tmp/quote.out" 2>&1
@@ -120,7 +120,7 @@ vault lost; note post paylane/status/111
 installed ""
 assert "without Himmel's folder nobody is asked" " yes" "$(asked) $(has "set HIMMEL_REPO to it" "$(cat "$tmp/installed.out")")"
 installed "$tmp/row"
-assert "with it the post is read through X" "api.x.com " "$(asked)"
+assert "with it the post is read through X" "api.x.com/2/tweets/111 " "$(asked)"
 
 echo "two runs for the last free post"
 rm "$LEDGER"; chosen 1
@@ -132,7 +132,7 @@ for n in 1 2 3 4; do
   NODE_OPTIONS="--import=$tmp/fetch.mjs" LUNA_STATE_DIR="$tmp/race$n.state" node "$tmp/row/$TOOLS/fxtwitter-enrich.mjs" --vault "$tmp/race$n" > "$tmp/race$n.out" 2>&1 &
 done
 wait
-assert "only one is sent" "api.x.com " "$(asked)"
+assert "only one is sent" "api.x.com/2/tweets/111 " "$(asked)"
 
 echo "the other steps"
 cat > "$tmp/fxt" <<'EOF'
