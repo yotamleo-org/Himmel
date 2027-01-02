@@ -108,8 +108,8 @@ mkclip "$vault" writeclip "$writeclip"
 mkclip "$vault" oversize "$docs"
 mkclip "$vault" ignoreclip "$ignoreclip"
 "$PY" -I -c 'import sys; open(sys.argv[1], "a").write("padding line of harmless text\n" * 2000)' "$vault/Clippings/oversize.md"
-cp -r "$vault" "$tmp/vault-red"
-cp -r "$vault" "$tmp/vault-nobill"
+cp -R "$vault" "$tmp/vault-red"
+cp -R "$vault" "$tmp/vault-nobill"
 
 fmval() { awk '/^---$/{c++; next} c==1' "$1" | sed -n "s/^$2:[ \t]*//p"; }
 

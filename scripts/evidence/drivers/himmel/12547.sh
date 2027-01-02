@@ -32,11 +32,7 @@ cat > "$w/gh" <<'SH'
 case "$1 $2" in "pr list") exit 0 ;; "pr view") exit 1 ;; esac
 exit 64
 SH
-cat > "$w/classify" <<'SH'
-#!/usr/bin/env bash
-for k in "$@"; do printf '%s\tLOCAL-NATIVE\tstub\n' "$k"; done
-SH
-chmod +x "$w/gh" "$w/classify"
+chmod +x "$w/gh"
 printf '{"schema":1,"workers":[]}\n' > "$w/b/fleet.json"
 printf 'v1.0.1\tfalse\t\n' > "$mirror.versions.tsv"
 
@@ -69,7 +65,6 @@ nd MAIN_REF main
 nd JIRA_CLI "$w/jira.js"
 nd MIRROR "$mirror"
 nd GH_CMD "$w/gh"
-nd CLASSIFY_CMD "$w/classify"
 out="$(bash "$kit/next-dispatchable.sh" --workers-from "$w/b/fleet.json" --owners "$P-999" --top 30 2>/dev/null)" || fail "the dispatcher ended with exit $?"
 listed="$(awk -F'\t' '$1 == "# close-track" && $2 == "MERGED-NOT-CLOSED" { print $3 }' <<<"$out" | sort | tr '\n' ' ')"
 cited="$(awk -F'\t' '$1 == "# close-track" && $2 == "CITED-DONE" { print $3 }' <<<"$out" | sort | tr '\n' ' ')"
