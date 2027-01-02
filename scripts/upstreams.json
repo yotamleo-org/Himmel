@@ -26,7 +26,8 @@
     { "fork_repo": "yotamleo-org/graphify", "branch": "himmel-main", "exclude": true, "reason": "env-literal-ok: fork identity registry; in use: our open pull requests upstream come from it and the installed graphify program is built from it; not synced, himmel ships no graphify" },
     { "fork_repo": "yotamleo-org/core", "branch": "dev", "exclude": true, "reason": "env-literal-ok: fork identity registry; Home Assistant voice fork belongs to the voice add-on, not a himmel version" },
     { "fork_repo": "t3code", "owner": "personal", "role": "upstream-contribution" },
-    { "fork_repo": "t3-boat-usage", "owner": "personal", "role": "first-party" }
+    { "fork_repo": "t3-boat-usage", "owner": "personal", "role": "first-party" },
+    { "fork_repo": "open-surround", "owner": "personal", "role": "upstream-contribution", "upstream-pr": "giacomomicoli/open-surround#49" }
   ],
   "model_wording": {
     "_comment": "Read by scripts/check-plugin-drift.sh --model-wording. A model id in one of the registries that known_ids does not hold, or a page whose sha256 changed, lists the wording sites of that family. Add the id, or set the new sha256, only after those sites are re-checked.",
@@ -173,7 +174,7 @@
         "families": [
           "gpt"
         ],
-        "sha256": "310df0b8a239b4ee65d620d82877a24cf8a4f3338b542e9d33d37264c0bb3d13"
+        "sha256": "372c15ee4dcb395f8a9c09cebf9b0a1f22aadc8ebb1156f463a5283423ecdb00"
       },
       {
         "name": "openai-model-list",

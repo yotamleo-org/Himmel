@@ -94,6 +94,7 @@ export const WORKFLOWS = {
   "main-tree-checks.yml": { at: "full", starts: "push:main workflow_dispatch", jobs: "tree-checks" },
   "main-sweep-red.yml": { at: "full", starts: "workflow_run:CI workflow_dispatch", jobs: "main-sweep-red rerun-once<main-sweep-red" },
   "release.yml": { at: "release", starts: "push:v*", jobs: "tarball" },
+  "before-after.yml": { beside: "says on each pull request whether a before and after is attached, and stops nothing" },
   "core-release.yml": { beside: "publishes the program himmel on its own tag" },
   "lint-results.yml": { beside: "keeps the lint results of main for the next full run, and reads every file when a change raises a lint program" },
   "queue-touched.yml": { beside: "only for a merge queue, and none is switched on" },
