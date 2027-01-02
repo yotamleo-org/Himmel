@@ -363,7 +363,7 @@ forge_rows() {
             { split($0, f, "\t"); if (!(f[1] in have) && (f[2] in pr)) print $0 "\tTIPMERGED\t" pr[f[2]] }' "$pairs_file" > "$work_dir/inside"
         cat "$work_dir/inside" >> "$work_dir/forge"
     fi
-    awk -F'\t' 'NR == FNR { have[$1]; next } $3 == "CLOSED" && !($1 in have)' "$work_dir/forge" "$lookup_file" > "$work_dir/closed"
+    awk -F'\t' -v known="$work_dir/forge" 'BEGIN { while ((getline l < known) > 0) { split(l, f, "\t"); have[f[1]] } } $3 == "CLOSED" && !($1 in have)' "$lookup_file" > "$work_dir/closed"
     cat "$work_dir/closed" >> "$work_dir/forge"
 }
 
