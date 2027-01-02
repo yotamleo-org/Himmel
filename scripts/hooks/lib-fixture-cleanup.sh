@@ -26,7 +26,7 @@ fixture_sweep_stale() {
                 case "${rest#*-}" in *-*) continue ;; esac
                 if [ -d "$d/.fixture-suite-$suite" ]; then
                     :
-                elif [ -z "$(ls -A "$d" 2>/dev/null)" ]; then  # swallow-ok: an unlistable folder reads as empty and only rmdir touches it
+                elif [ -z "$(ls -A "$d" 2>/dev/null)" ]; then
                     empty=1
                 else
                     continue
@@ -35,7 +35,7 @@ fixture_sweep_stale() {
                 ;;
             ??????)
                 { [ -n "$legacy_entry" ] && [ -d "$d/$legacy_entry" ]; } || continue
-                [ -n "$(find "$d" -maxdepth 0 -mmin +60 2>/dev/null)" ] || continue  # swallow-ok: a failed find leaves the folder in place
+                [ -n "$(find "$d" -maxdepth 0 -mmin +60 2>/dev/null)" ] || continue
                 ;;
             *) continue ;;
         esac

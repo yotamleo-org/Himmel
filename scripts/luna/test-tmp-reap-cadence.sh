@@ -156,6 +156,12 @@ assert_rc "a symlink at the log file still permits the run" 7 "$RC"
 [ "$OUT" = ran ] && [ "$(cat "$linked_log")" = after ] &&
     pass "logging leaves the symlink target intact" || fail "logging leaves the symlink target intact"
 
+echo "== a user without a crontab gets one with this row alone =="
+mv "$CSTATE/crontab" "$CSTATE/kept"
+run arm
+[ "$(rows)" = 1 ] && [ "$(wc -l <"$CSTATE/crontab")" -eq 1 ] && pass "the row is the only line of a new crontab" || fail "the row is the only line of a new crontab" "$(cat "$CSTATE/crontab")"
+mv "$CSTATE/kept" "$CSTATE/crontab"
+
 echo "== a second arm is a no-op, a moved path is replaced =="
 cp "$CSTATE/crontab" "$CSTATE/before"
 run arm

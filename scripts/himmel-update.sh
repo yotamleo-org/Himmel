@@ -1794,6 +1794,18 @@ pull_floor_gate() {
     esac
 }
 
+codex_entries_hold() {
+    local config="${CODEX_HOME:-$HOME/.codex}/config.toml" rc=0
+    git merge-base --is-ancestor HEAD "$1" || return 1
+    ! git diff --quiet HEAD "$1" -- .codex/hooks.json 2>/dev/null || return 1
+    [ "${HIMMEL_UPDATE_CODEX_APPROVE:-}" != 1 ] || return 1
+    [ -e "$config" ] || return 1
+    grep -E '[/\\]\.codex[/\\]+hooks\.json:' "$config" >/dev/null 2>&1 || rc=$?
+    [ "$rc" -ne 1 ] || return 1
+    echo "update: nothing was pulled. The new version changes how Codex starts Himmel's checks, and Codex uses them only after your approval. Close Codex, run: HIMMEL_UPDATE_CODEX_APPROVE=1 bash \"$ROOT/scripts/himmel-update.sh\" and then open codex in $ROOT, run /hooks and approve before you go on working in Codex." >&2
+    STATUS_pull="failed"; DETAIL_pull="held: the new version needs your approval in Codex — see the message above"
+}
+
 update_pull() {
     local before after autostash="" channel
     pull_floor_gate || return 1
@@ -1816,6 +1828,7 @@ update_pull() {
         || ! tip=$(git rev-parse --verify -q 'FETCH_HEAD^{commit}'); then
         pull_rc=1
     else
+        ! codex_entries_hold "$tip" || return 1
         sync_rc=0
         _sync_locked_runtime "$tip" "$autostash" || sync_rc=$?
         case "$sync_rc" in
@@ -4379,6 +4392,7 @@ _channel_follow() {
             DETAIL_pull="checkout has uncommitted changes — refusing to switch onto $tag with a dirty tree; commit or stash your changes, then re-run.$(lock_change_hint)"
             return 1
         fi
+        ! codex_entries_hold "$tag_commit" || return 1
         before="$describe"
         local was sync_rc=0
         was=$(git symbolic-ref --quiet --short HEAD 2>/dev/null) || was=""
@@ -4654,6 +4668,8 @@ branch upstream; HIMMEL_UPDATE_AUTOSTASH=1 autostashes a dirty tree around the p
 HIMMEL_UPDATE_EXTERNAL_TTL_HOURS=<n> (default 24, 0 = every run) is how long an
 external item waits before it is retried; its rows live in
 ~/.himmel/state/external-refresh.tsv.
+HIMMEL_UPDATE_CODEX_APPROVE=1 pulls a version that changes a Codex hook entry you
+approved; without it the pull is held. Approve in Codex (/hooks) right after.
 HIMMEL_UPDATE_VM_ACK=<rollback point> is the operator ack for a VM-proof roll
 (toolchain) under vm.mode=none, honoured only with --only toolchain; under a
 vm.mode config error nothing rolls (docs/setup/vm-mode.md).
@@ -5549,7 +5565,7 @@ report_codex_hook_trust() {
     echo ""
     echo "==> attention: codex hook approval"
     echo "    WARNING: $CODEX_HOOKS_UNAPPROVED himmel hook entries are not approved in Codex, so Codex does not run them. Where an older version was approved, Codex refuses every shell command until you approve the new one, in running threads too."
-    echo "    Fix: open codex in the primary checkout ($primary), run /hooks, review and approve. An open Codex thread then goes on; restart it only if it is still refused."
+    echo "    Fix: open codex in the primary checkout ($primary), run /hooks, review and approve. Then start every open Codex again and resume its thread: a running one keeps the old state."
 }
 
 ensure_state_dirs() {

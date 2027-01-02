@@ -93,7 +93,7 @@ flowchart TD
         P2["2 · commit<br/>no commit on main · no secrets<br/>message form and ticket number"]
         P3["3 · push<br/>no direct push to main<br/>no force push to main"]
         P4["4 · your own CI"]
-        P5["5 · a merge Claude starts<br/>CI green · review comments resolved<br/>no change to the guards themselves"]
+        P5["5 · a merge an agent starts<br/>CI green · review comments resolved<br/>no change to the guards themselves"]
         P1 --> P2 --> P3 --> P4 --> P5
     end
 
@@ -116,8 +116,8 @@ commit check sees the staged change. GitHub sees a clean machine. The merge
 comes last because it needs the result of all of them.
 
 **What differs between agents.** In your project Claude Code, Codex and
-Antigravity get the checks before a tool call, and Claude Code and Codex also
-the merge check; Codex runs them once you approve them there. The harmless
+Antigravity get the checks before a tool call and the merge check; Codex runs
+them once you approve them there. The harmless
 commands that run without a question are for Claude Code only. Grok Build gets
 the same checks as Claude Code in T3 Code threads with full access. Copilot
 gets no checks before a call. The checks at commit and push hold for every agent

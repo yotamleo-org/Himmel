@@ -256,7 +256,7 @@ case_others() {
     new_case
     rm "$X/bin/claude" && stub "$a" || exit 1
     if install_it; then
-      says "others: only $a: Antigravity has the checks" '^Antigravity: checks are in place, except the one before a merge\.$'
+      says "others: only $a: Antigravity has the checks" '^Antigravity: checks are in place\.$'
       says "others: only $a: the closing text names the agent without checks" '^Copilot: the installer sets up no Himmel checks for it; the git hooks still check every commit\.$'
       says "others: only $a: Claude Code is not called ready" '^Claude Code: checks are in place, but Claude Code was not found on this computer\.$'
       says "others: only $a: Codex has none" '^Codex: this install set up no checks, because Codex was not found\.'

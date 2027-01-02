@@ -174,7 +174,7 @@ if [ "$n_commits" = 1 ]; then
         rv_dir=$(mktemp -d "${TMPDIR:?}/check26-rv.XXXXXX" 2>/dev/null) || rv_dir=""  # swallow-ok: no scratch skips the exemption and the PR is judged on its merits
         rv_tree=""
         if [ -n "$rv_dir" ]; then
-            rv_tree=$(GIT_INDEX_FILE="$rv_dir/idx" git read-tree "$base" 2>/dev/null && git diff --binary --no-textconv --src-prefix=a/ --dst-prefix=b/ "$rv^" "$rv" 2>/dev/null | GIT_INDEX_FILE="$rv_dir/idx" git apply -R --cached 2>/dev/null && GIT_INDEX_FILE="$rv_dir/idx" git write-tree 2>/dev/null) || rv_tree=""  # swallow-ok: a failed reverse apply means no exemption
+            rv_tree=$(GIT_INDEX_FILE="$rv_dir/idx" git read-tree "$base" 2>/dev/null && git diff --binary --no-textconv --src-prefix=a/ --dst-prefix=b/ "$rv^" "$rv" 2>/dev/null | GIT_INDEX_FILE="$rv_dir/idx" git apply -R --cached 2>/dev/null && GIT_INDEX_FILE="$rv_dir/idx" git write-tree 2>/dev/null) || rv_tree=""
             rm -rf -- "$rv_dir"
         fi
         [ -z "$rv_tree" ] || [ "$rv_tree" != "$(git rev-parse "$head^{tree}" 2>/dev/null)" ] || finish not-required "revert" "not required (revert of a main commit)"
@@ -184,7 +184,7 @@ fi
 [ "$(uname -s)" = Linux ] || finish unread "" "platform"
 command -v flock >/dev/null 2>&1 || finish unread "" "no-flock"
 
-scratch=$(mktemp -d "${TMPDIR:?}/check26.XXXXXX" 2>/dev/null) || finish unread "" "scratch-unavailable"  # swallow-ok: no scratch reads as unread scratch-unavailable
+scratch=$(mktemp -d "${TMPDIR:?}/check26.XXXXXX" 2>/dev/null) || finish unread "" "scratch-unavailable"
 printf '%s\n' "$title" > "$scratch/title"
 verify="$anchor/scripts/evidence/verify.py"
 [ -f "$verify" ] || finish unread "" "toolchain-missing"
@@ -222,7 +222,7 @@ while IFS=' ' read -r tag key verdict _ reason; do
     esac
 done < "$scratch/verify.out"
 [ "$seen" -eq 1 ] || finish unread "" "verify-failed"
-classes=$(jq -r '[.[] | .cls // empty] | unique | join("+")' "$scratch/report.json" 2>/dev/null) || classes=""  # swallow-ok: the class column is a ledger label only
+classes=$(jq -r '[.[] | .cls // empty] | unique | join("+")' "$scratch/report.json" 2>/dev/null) || classes=""
 
 [ -z "$fail_msg" ] || finish fail "$classes" "$fail_msg"
 [ -z "$unread_msg" ] || finish unread "$classes" "$unread_msg"

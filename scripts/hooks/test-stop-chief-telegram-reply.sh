@@ -16,7 +16,7 @@ bad()  { fail=$((fail+1)); printf '  FAIL %s\n' "$1"; }
 TMP="$(mktemp -d -t stop-chief-telegram-reply-test.XXXXXX)" || { echo "setup: mktemp -d failed" >&2; exit 1; }
 trap 'rm -rf "$TMP"' EXIT
 OUTDIR="$TMP/tasks"
-mkdir -p "$OUTDIR"
+mkdir -p "$OUTDIR" "$TMP/main/.git"
 P="$TMP/payload.json"
 
 AQ_LINE2='- 08:30 from=__chat__ (operator upd 240464007): operator is BACK at keyboard. Send any owed asks/sudo codes now and a short status (16AP readiness answer, 5431 conflict, 5470 review, N6412).'
@@ -84,7 +84,7 @@ mkpayload() {
         '{session_id:"s-10258",transcript_path:$tp,cwd:"/x",permission_mode:"default",hook_event_name:"Stop",stop_hook_active:$sa,last_assistant_message:$lm}' > "$P"
 }
 run_hook() {
-    OUT="$(env -u HIMMEL_CONSOLE_LEG "$@" bash "$HOOK" < "$P" 2>"$TMP/err")"
+    OUT="$(env -u HIMMEL_CONSOLE_LEG CLAUDE_PROJECT_DIR="$TMP/main" "$@" node "$HOOKS/session-entry.mjs" "$HOOK" < "$P" 2>"$TMP/err")"
     RC=$?
 }
 expect_block() {
@@ -196,7 +196,7 @@ a_bash "git status"; u_result "clean"; a_text "Done."
 mkpayload "$T"; run_hook
 expect_none "R9b a wake before the last stop_hook_summary does not block"
 
-OUT="$(env -u HIMMEL_CONSOLE_LEG bash "$HOOK" < /dev/null 2>/dev/null)"; RC=$?
+OUT="$(env -u HIMMEL_CONSOLE_LEG CLAUDE_PROJECT_DIR="$TMP/main" node "$HOOKS/session-entry.mjs" "$HOOK" < /dev/null 2>/dev/null)"; RC=$?
 expect_none "R10 empty stdin"
 printf 'not json' > "$P"; run_hook
 expect_none "R10 a payload that is not JSON"
@@ -210,7 +210,7 @@ NOJQ="$TMP/nojq-bin"; mkdir -p "$NOJQ"
 for tool in bash env date tail head wc cat timeout grep tr dirname sleep; do
     tp="$(command -v "$tool" 2>/dev/null)" && ln -s "$tp" "$NOJQ/$tool"
 done
-mkpayload "$R1_T"; run_hook PATH="$NOJQ"
+mkpayload "$R1_T"; OUT="$(env -u HIMMEL_CONSOLE_LEG PATH="$NOJQ" bash "$HOOK" < "$P" 2>"$TMP/err")"; RC=$?
 expect_none "R10 jq off PATH"
 real="$(ofile r10real "WAKE telegram" "$BRIDGE_LINE")"
 new_t r10real; u_notif "$real" 10; r1_tail; mkpayload "$T"; run_hook

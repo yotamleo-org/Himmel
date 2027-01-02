@@ -84,6 +84,8 @@ const POSTS = new Set(["/api/settings", "/api/step/preview", "/api/step/run", "/
 const LITERALS_WAIT_MS = 1_500;
 /** So long a page without content waits for the fresh Status before it gets the last known one. */
 const LAST_KNOWN_AFTER_MS = 300;
+/** Whether it is finished before the last known answer is given instead. */
+const soon = (p: Promise<unknown>): Promise<boolean> => Promise.race([p.then(() => true, () => true), new Promise<boolean>((r) => { setTimeout(() => r(false), LAST_KNOWN_AFTER_MS); })]);
 /** No source of Cost or Tool health failed or is only partly read. */
 const isWhole = (b: any): boolean => ![b.state, b.t3?.state, b.chain?.state, b.guard_fp?.state, b.coverage?.t3?.state, b.coverage?.rtk?.state].some((s) => s === "error" || s === "incomplete");
 /** A Status that took so long the last time is not even begun before the last known one is out. */
@@ -640,7 +642,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
         for (const { project, changes, inView } of places) for (const c of changes) {
           const r = await settingsChild(c.argv, inView ? folder : folderOf(project)!, lock);
           results.push({ project, path: c.path, ...(r.rc === 0 ? { ok: true } : { ok: false, error: reasonOf(r) }) });
-          appendAudit(auditPath, { time: new Date(now()).toISOString(), action: "settings.save", target: c.path, value: c.value, argv: c.argv, rc: r.rc, before: null, after: null });
+          appendAudit(auditPath, redactOut({ time: new Date(now()).toISOString(), action: "settings.save", target: c.path, value: c.value, argv: c.argv, rc: r.rc, before: null, after: null }));
         }
       } finally { lock.release(); invalidateLiterals(); dropFeed(); }
       return json(redactOut({ results, ...(await shownNow()) }));
@@ -980,6 +982,8 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
   };
   type FleetSnap = { fleet: Fleet; paths: string[]; stamp: string; at: number; checked: number; restUntil: number; asOf: number };
   let fleetSnap: FleetSnap | null = null;
+  /** The first reading after a start opens every running session's log from its beginning; once it ended, also without a list, nobody gets the last known one. */
+  let fleetRead = false;
   let fleetSnapRun: Promise<FleetSnap> | null = null;
   const readSnapshot = async (): Promise<FleetSnap> => {
     const held = fleetSnap, t = performance.now();
@@ -999,6 +1003,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
     const rest = Math.min(FLEET_REST_PER_BUILD * (done - t), FLEET_MAX_AGE_MS);
     const snap = { fleet, paths, stamp, at: t, checked: done, restUntil: rest > FLEET_TTL_MS ? done + rest : 0, asOf: fleet.generatedAt };
     fleetSnap = fleet.census === "unavailable" ? null : snap;
+    fleetRead = true;
     return snap;
   };
   type Served = { from: unknown; redaction: string; body: string; etag: string };
@@ -1006,12 +1011,16 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
   async function fleetRoute(req: Request): Promise<Response> {
     const url = new URL(req.url);
     if (url.searchParams.get("part") === "chiefs") return json(redactOut(await chiefsOnce()));
-    const { fleet, asOf } = await (fleetSnapRun ??= readSnapshot().finally(() => { fleetSnapRun = null; }));
+    const reading = (fleetSnapRun ??= readSnapshot().finally(() => { fleetSnapRun = null; }));
+    const last = lastOf.get("fleet")!, old = fleetRead ? null : last.read(lastAbout(), undefined);
+    if (old && !(await soon(reading))) return new Response(old.body, { headers: { "content-type": "application/json", "cache-control": "no-store", "x-himmel-age-ms": String(now() - Date.parse(old.at)) } });
+    const { fleet, asOf } = await reading;
     const key = url.search;
     let hit = fleetServed.get(key);
     if (!hit || hit.from !== fleet || hit.redaction !== redaction()) {
       const body = maskLiterals(JSON.stringify(fleet));
       hit = remember(fleetServed, key, { from: fleet, redaction: redaction(), body, etag: weakEtag(url, body.replace(`"generatedAt":${fleet.generatedAt}`, "")) });
+      if (fleet.census === "ok") last.write({ of: lastAbout(), version: "", at: new Date(asOf).toISOString(), times: {}, took: 0, body });
     }
     const { etag, body } = hit;
     const res = cached(req, etag, () => body);
@@ -1073,24 +1082,25 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
     if (!old) return status.read(version);
     if (old.took < SLOW_STATUS_MS) {
       const reading = status.read(version);
-      if (await Promise.race([reading.then(() => true, () => true), new Promise<boolean>((r) => { setTimeout(() => r(false), LAST_KNOWN_AFTER_MS); })])) return reading;
+      if (await soon(reading)) return reading;
     }
     return new Response(old.body, { headers: { "content-type": "application/json", "cache-control": "no-store", "x-himmel-last-known": old.at, "x-himmel-sources-at": JSON.stringify(old.times) } });
   }
-  const lastOf = new Map(["toolhealth", "cost", "judges"].map((view) => [view, keptStatus(env.HOME, now, secretLiterals, !readOnly, view)]));
+  const lastOf = new Map(["toolhealth", "cost", "judges", "fleet"].map((view) => [view, keptStatus(env.HOME, now, secretLiterals, !readOnly, view)]));
+  const lastAbout = (): string => JSON.stringify([projectsNow().current, trackerRoot, operatorViewOn(statusEnv()), jiraBase()]);
   /** Answers of Judges for which one of the readings failed; the body does not say so. */
   const partial = new WeakSet<Response>();
   /** The whole view without a choice of its own: the last known answer for a page without content when the fresh one is slow. The fresh one goes on, and the page's next question gets it. */
   async function lastOrFresh(req: Request, view: string, answer: () => Promise<Response>): Promise<Response> {
     if (new URL(req.url).search) return answer();
-    const kept = lastOf.get(view)!, about = JSON.stringify([projectsNow().current, trackerRoot, operatorViewOn(statusEnv()), jiraBase()]), from = now();
+    const kept = lastOf.get(view)!, about = lastAbout(), from = now();
     const old = req.headers.has("x-himmel-last-known") ? kept.read(about, undefined) : null;
     const fresh = answer().then(async (r) => {
       const body = r.status === 200 ? await r.clone().text() : "";
       if (body && !partial.has(r) && isWhole(JSON.parse(body))) kept.write({ of: about, version: "", at: new Date(now()).toISOString(), times: {}, took: now() - from, body });
       return r;
     });
-    if (!old || await Promise.race([fresh.then(() => true, () => true), new Promise<boolean>((r) => { setTimeout(() => r(false), LAST_KNOWN_AFTER_MS); })])) return fresh;
+    if (!old || await soon(fresh)) return fresh;
     return new Response(old.body, { headers: { "content-type": "application/json", "cache-control": "no-store", "x-himmel-last-known": old.at } });
   }
   /** Only a whole answer about the running version is kept. */

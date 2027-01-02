@@ -134,7 +134,7 @@ record)
     esac
     REASON=$(clean "$REASON")
     [ -n "$(printf '%s' "$REASON" | tr -d '[:space:]')" ] || { echo "size-override: --reason is required (why keep the brief whole)" >&2; exit 2; }
-    SRC="console:$(printf '%s' "${CHIEF_SESSION_NAME:-${USER:-unknown}@$(hostname 2>/dev/null || uname -n)}" | tr -c 'A-Za-z0-9._@-' '_')"  # swallow-ok: hostname is only a label fallback
+    SRC="console:$(printf '%s' "${CHIEF_SESSION_NAME:-${USER:-unknown}@$(hostname 2>/dev/null || uname -n)}" | tr -c 'A-Za-z0-9._@-' '_')"
     MAC=$(override_mac "$SRC" "$REASON") || { echo "size-override: cannot sign the row (GO key at $(go_key_file) unreadable)" >&2; exit 2; }
     append "$(printf 'SIZE-OVERRIDE\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s' "$(date +%s)" "$KEY" "$LABEL" "$FILES" "$LINES" "$TRUST" "$SRC" "$REASON" "$MAC")"
     echo "size-override: recorded for $KEY $LABEL ($FILES files) by $SRC"

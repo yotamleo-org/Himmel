@@ -157,9 +157,11 @@ The accepted value depends on the path:
 | `handover.root` | an absolute directory | `HANDOVER_DIR`, created if missing |
 | `luna.vaultPath` | an existing absolute directory | `LUNA_VAULT_PATH` |
 | `himmel.repo` | an existing absolute directory | `HIMMEL_REPO` |
+| `clips.all`, `clips.browser`, `clips.telegram`, `clips.x`, `clips.reddit`, `clips.repos` | `on` / `off` | Which clips are saved and read, written to `.clip-settings.json` in the vault (`luna.vaultPath`). All are on until you switch one off |
+| `clips.form.page`, `clips.form.x`, `clips.form.reddit`, `clips.form.repos` | a text | Your own form for the note of this kind of link, written to `.clip-templates/<kind>.md` in the vault; `config reset` takes it away, and the vault's form for all kinds or Himmel's own counts again. The words you can use: [the clip forms](../marketplace/plugins/obsidian-triage/README.md) |
 | `jira.testProject` | a Jira project key (`^[A-Z][A-Z0-9]+$`) the live-test verb accepts | `JIRA_TEST_PROJECT`, the project live tests and audits write to; read back to confirm |
 
-Every path except `lanes.<id>` and `hooks.plugin.<name>` writes
+Every path except `lanes.<id>`, `hooks.plugin.<name>` and `clips.*` writes
 `~/.himmel/himmel.conf`, or `himmel.conf.local` when that file already sets the
 key.
 

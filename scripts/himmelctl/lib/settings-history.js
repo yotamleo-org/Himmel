@@ -8,7 +8,7 @@ const { redact } = require('./redact.js');
 const configAudit = () => require('../../lib/config-audit.cjs');
 
 const HALF = 256 * 1024;
-const LONGEST = 2000;
+const LONGEST = 6002;
 const CONFIG_NAMES = new Set(require('./config-keys.json').keys.filter((k) => k.class === 'config').map((k) => k.name));
 
 const stationDir = ({ home = os.homedir(), env = process.env } = {}) => env.HIMMEL_CONFIG_DIR || path.join(home, '.himmel');
@@ -22,8 +22,8 @@ const idOf = (line) => crypto.createHash('sha256').update(JSON.stringify(line)).
 const withId = (line) => ({ id: idOf(line), ...line });
 
 function lineOf(change, source, ts) {
-  const { name, layer, project, keys, wasDefault } = change;
-  const line = { v: 1, ts, host: os.hostname(), source, kind: 'setting', name, layer, project, keys, ...(wasDefault ? { wasDefault } : {}) };
+  const { name, layer, project, vault, keys, wasDefault } = change;
+  const line = { v: 1, ts, host: os.hostname(), source, kind: 'setting', name, layer, project, vault, keys, ...(wasDefault ? { wasDefault } : {}) };
   const both = [text(change.from), text(change.to)];
   if (change.secret || both.some((t) => redact(t) !== t)) return { ...line, secret: change.secret || wordFor(change) };
   return both.some((t) => t.length > LONGEST) ? { ...line, tooLong: true } : { ...line, from: given(change.from), to: given(change.to) };

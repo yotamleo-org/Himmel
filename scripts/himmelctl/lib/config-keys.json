@@ -178,7 +178,6 @@
     { "path": "policy.limits", "protected": true, "owner": "scripts/lib/policy.mjs", "kind": "registry", "explanation": "Numeric policy limits." },
     { "path": "policy.workflowGuards", "protected": true, "owner": "scripts/lib/policy.mjs", "kind": "registry", "explanation": "Optional workflow guards, on or off." },
     { "path": "policy.peer_taint_scope", "protected": true, "owner": "scripts/hooks/peer-taint-gate.sh", "kind": "schema", "explanation": "Which sessions the peer-taint gate binds." },
-    { "path": "policy.specSignerPolicy", "protected": true, "owner": "scripts/lib/policy.mjs", "kind": "schema", "explanation": "Who signs routine specs: chief-default, explicit-only or always-operator." },
     { "path": "features", "protected": true, "owner": "scripts/lib/policy.mjs", "kind": "registry", "explanation": "Operator feature switches." },
     { "path": "t3", "protected": true, "owner": "scripts/hooks/guard-t3-thread-tools.sh", "kind": "record", "explanation": "T3 Code instance settings." },
     { "path": "egress", "protected": true, "owner": "scripts/guardrails/egress-matrix-eval.mjs", "kind": "schema", "explanation": "Egress consents and endpoints." },
@@ -203,6 +202,176 @@
     { "path": "minerva.gate", "protected": false, "owner": "scripts/himmelctl/bin.js", "kind": "behaviour", "explanation": "Before the first line of code." },
     { "path": "tracker.teamMode", "protected": false, "owner": "scripts/himmelctl/bin.js", "kind": "behaviour", "explanation": "Team mode for the tracker board." },
     { "path": "status.operatorView", "protected": false, "owner": "scripts/himmelctl/bin.js", "kind": "behaviour", "explanation": "Operator view of the Status page." },
-    { "path": "jira.testProject", "protected": false, "owner": "scripts/himmelctl/bin.js", "kind": "behaviour", "explanation": "Jira project the live tests may write to." }
+    { "path": "jira.testProject", "protected": false, "owner": "scripts/himmelctl/bin.js", "kind": "behaviour", "explanation": "Jira project the live tests may write to." },
+    { "path": "clips", "protected": false, "owner": "scripts/himmelctl/lib/clip-config.js", "kind": "clips", "explanation": "Which clips are saved and the form of their notes, kept in the vault.",
+      "pages": [
+        {
+          "path": "clips.all",
+          "section": "Links and clips",
+          "item": "Clips",
+          "title": "Save clips",
+          "help": "These choices belong to the vault, so they also count for other projects that use the same one.",
+          "options": [
+            {
+              "value": "on",
+              "label": "On",
+              "help": "Pages and posts you send or clip become notes in your vault."
+            },
+            {
+              "value": "off",
+              "label": "Off",
+              "help": "Nothing new is saved or fetched. Your notes stay."
+            }
+          ],
+          "default": "on",
+          "effect": "your next clip",
+          "explanation": "on: pages and posts become notes in the vault. off: nothing new is saved or fetched."
+        },
+        {
+          "path": "clips.browser",
+          "section": "Links and clips",
+          "item": "Clips",
+          "title": "Clips from the browser",
+          "options": [
+            {
+              "value": "on",
+              "label": "On",
+              "help": "Himmel completes what the browser saved."
+            },
+            {
+              "value": "off",
+              "label": "Off",
+              "help": "Himmel leaves them as they are. The browser still saves them."
+            }
+          ],
+          "default": "on",
+          "effect": "your next clip",
+          "explanation": "on: Himmel completes what the browser saved. off: it leaves those notes as they are."
+        },
+        {
+          "path": "clips.telegram",
+          "section": "Links and clips",
+          "item": "Clips",
+          "title": "Links sent to the bot",
+          "options": [
+            {
+              "value": "on",
+              "label": "On",
+              "help": "A link you send to the Telegram bot becomes a note."
+            },
+            {
+              "value": "off",
+              "label": "Off",
+              "help": "The bot says that it did not save the link."
+            }
+          ],
+          "default": "on",
+          "effect": "your next clip",
+          "explanation": "on: a link sent to the Telegram bot becomes a note. off: the bot says that it did not save it."
+        },
+        {
+          "path": "clips.x",
+          "section": "Links and clips",
+          "item": "Clips",
+          "title": "Posts on X",
+          "options": [
+            {
+              "value": "on",
+              "label": "On",
+              "help": "Posts are saved and read."
+            },
+            {
+              "value": "off",
+              "label": "Off",
+              "help": "Posts are neither saved nor read."
+            }
+          ],
+          "default": "on",
+          "effect": "your next clip",
+          "explanation": "on: posts on X are saved and read. off: neither."
+        },
+        {
+          "path": "clips.reddit",
+          "section": "Links and clips",
+          "item": "Clips",
+          "title": "Reddit",
+          "options": [
+            {
+              "value": "on",
+              "label": "On",
+              "help": "Posts are saved and read."
+            },
+            {
+              "value": "off",
+              "label": "Off",
+              "help": "Posts are neither saved nor read."
+            }
+          ],
+          "default": "on",
+          "effect": "your next clip",
+          "explanation": "on: posts on Reddit are saved and read. off: neither."
+        },
+        {
+          "path": "clips.repos",
+          "section": "Links and clips",
+          "item": "Clips",
+          "title": "GitHub",
+          "options": [
+            {
+              "value": "on",
+              "label": "On",
+              "help": "Code projects are saved and looked up."
+            },
+            {
+              "value": "off",
+              "label": "Off",
+              "help": "They are neither saved nor looked up."
+            }
+          ],
+          "default": "on",
+          "effect": "your next clip",
+          "explanation": "on: code projects are saved and looked up. off: neither."
+        },
+        {
+          "path": "clips.form.page",
+          "section": "Links and clips",
+          "item": "Form of a note",
+          "title": "A note of a page",
+          "explanation": "Your own form for the note of a page that the Telegram bot saves. Unset means Himmel's own form.",
+          "help": "Himmel fills in {{title}}, {{link}}, {{date}}, {{sent}} (all you sent), {{why}} (the same without the link) and {{text}} (the text that was read). A note in your own form stays as it is: nothing is added to it at night. Empty the field to take your own form away.",
+          "input": "lines",
+          "effect": "your next clip"
+        },
+        {
+          "path": "clips.form.x",
+          "section": "Links and clips",
+          "item": "Form of a note",
+          "title": "A note of a post on X",
+          "explanation": "Your own form for the note of a post on X that the Telegram bot saves. Unset means Himmel's own form.",
+          "help": "Himmel fills in {{title}}, {{link}}, {{date}}, {{sent}} (all you sent), {{why}} (the same without the link) and {{text}} (the text that was read). A note in your own form stays as it is: nothing is added to it at night. Empty the field to take your own form away.",
+          "input": "lines",
+          "effect": "your next clip"
+        },
+        {
+          "path": "clips.form.reddit",
+          "section": "Links and clips",
+          "item": "Form of a note",
+          "title": "A note of a post on Reddit",
+          "explanation": "Your own form for the note of a post on Reddit that the Telegram bot saves. Unset means Himmel's own form.",
+          "help": "Himmel fills in {{title}}, {{link}}, {{date}}, {{sent}} (all you sent), {{why}} (the same without the link) and {{text}} (the text that was read). A note in your own form stays as it is: nothing is added to it at night. Empty the field to take your own form away.",
+          "input": "lines",
+          "effect": "your next clip"
+        },
+        {
+          "path": "clips.form.repos",
+          "section": "Links and clips",
+          "item": "Form of a note",
+          "title": "A note of a code project",
+          "explanation": "Your own form for the note of a code project on GitHub that the Telegram bot saves. Unset means Himmel's own form.",
+          "help": "Himmel fills in {{title}}, {{link}}, {{date}}, {{sent}} (all you sent), {{why}} (the same without the link) and {{text}} (the text that was read). A note in your own form stays as it is: nothing is added to it at night. Empty the field to take your own form away.",
+          "input": "lines",
+          "effect": "your next clip"
+        }
+      ] }
   ]
 }

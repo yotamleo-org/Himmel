@@ -174,7 +174,7 @@ IFS= read -r -d '' go_setup <<'SH' || true
 use='(^|[^A-Za-z0-9_./-])go (-C |build|env|fmt|generate|get|install|list|mod|run|test|tool|version|vet)|(command -v|type -P|which) go($|[^A-Za-z0-9_-])|check-go-'
 names="$(git diff --name-only $base...$head)"
 code="$(git show $head:$driver 2>/dev/null | grep -v '^[[:space:]]*#' || true)"
-if grep -qE '(\.go|(^|/)go\.(mod|sum))$|^(core|controlplane)/' <<<"$names" || grep -qE "$use" <<<"$code"; then
+if grep -qE '(\.go|(^|/)go\.(mod|sum))$|^core/' <<<"$names" || grep -qE "$use" <<<"$code"; then
     v="$(for ref in $base $head; do git ls-tree -r --name-only $ref | { grep -E '(^|/)go\.mod$' | grep -vE 'testdata|fixtures' || true; } | while read -r f; do git show "$ref:$f"; done; done | sed -n 's/^go \([0-9][0-9.]*\)[[:space:]]*$/\1/p' | sort -V | tail -n 1)"
     if [ -n "$v" ]; then
         [[ $v =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || v="$v.0"

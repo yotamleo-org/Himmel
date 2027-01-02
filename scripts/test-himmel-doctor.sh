@@ -20,11 +20,17 @@ out="$(RESOLVE_NODE_PROBE_DIRS="$FAKENODE" CLAUDE_DIR="$t/claude" HOME="$t/home"
 if [ "$rc" -eq 0 ]; then pass "clean -> rc0"; else fail "clean -> rc=$rc; $(printf '%s' "$out" | grep FAIL)"; fi
 rm -rf "$t"
 
+echo "== checks that left the doctor are unknown to it =="
+for gone in C17 C25 C27 C36 C37 C43 C51 C54 C55 C57 C58 C71 C98 C102; do
+    out="$(bash "$DOC" --only "$gone" --no-color 2>&1)"; rc=$?
+    if [ "$rc" -eq 2 ] && grepq "$out" "known check ids"; then pass "$gone is unknown"; else fail "$gone still answers -> rc=$rc; $(printf '%s' "$out" | tail -1)"; fi
+done
+
 echo "== counts file: full run writes it, subset run does not =="
 t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-counts.XXXXXX")" || { echo "FAIL: mktemp -d failed"; exit 1; }; write_settings "$t/claude" "$WRAPPER"
 sub_out="$(RESOLVE_NODE_PROBE_DIRS="$FAKENODE" CLAUDE_DIR="$t/claude" HOME="$t/home" HIMMEL_DOCTOR_STATE_DIR="$t/sub" bash "$DOC" --no-color 2>&1)"
 if grepq "$sub_out" 'Summary:' && [ ! -e "$t/sub/counts" ]; then pass "subset run (SKIP seams set) reaches its Summary and writes no counts"; else fail "subset run: no Summary or wrote counts: $(printf '%s' "$sub_out" | tail -3)"; fi
-out="$(RESOLVE_NODE_PROBE_DIRS="$FAKENODE" CLAUDE_DIR="$t/claude" HOME="$t/home" HIMMEL_DOCTOR_STATE_DIR="$t/full" DOCTOR_OBSERVABILITY_SKIP=0 DOCTOR_ORPHAN_SCAN_SKIP=0 bash "$DOC" --no-color 2>&1)"
+out="$(RESOLVE_NODE_PROBE_DIRS="$FAKENODE" CLAUDE_DIR="$t/claude" HOME="$t/home" HIMMEL_DOCTOR_STATE_DIR="$t/full" DOCTOR_OBSERVABILITY_SKIP=0 bash "$DOC" --no-color 2>&1)"
 want="$(printf '%s\n' "$out" | sed -n -E 's/^Summary: ([0-9]+) FAIL +([0-9]+) WARN.*/fail=\1 warn=\2/p')"
 if [ -n "$want" ] && [ "$(cat "$t/full/counts" 2>/dev/null)" = "$want" ]; then pass "full run writes counts matching its Summary ($want)"; else fail "full run counts '$(cat "$t/full/counts" 2>/dev/null)' != '$want'"; fi
 echo "== report.json: every answer of a full run, and a run of single checks renews only its own =="
@@ -33,7 +39,7 @@ saved_ids() { jq -r '.rows[] | "\(.sev) \(.id)"' "$1" | sort; }
 if [ -n "$want" ] && [ "$(saved_ids "$t/full/report.json")" = "$(printf '%s\n' "$out" | sed -n -E 's/^(OK|INFO|WARN|FAIL) +([^ :]+):.*/\1 \2/p' | sort)" ]; then pass "a full run saves every answer it prints"; else fail "the saved answers are not the printed ones"; fi
 jq '.at = "2020-01-01T00:00:00Z" | .rows |= map(.at = "2020-01-01T00:00:00Z" | .msg = "old" | .remedy = "x" * 9000)' "$t/full/report.json" > "$t/r" && mv "$t/r" "$t/full/report.json"
 before_ids="$(saved_ids "$t/full/report.json")"
-one_check() { RESOLVE_NODE_PROBE_DIRS="$FAKENODE" CLAUDE_DIR="$t/claude" HOME="$t/home" HIMMEL_DOCTOR_STATE_DIR="$1" DOCTOR_OBSERVABILITY_SKIP=0 DOCTOR_ORPHAN_SCAN_SKIP=0 bash "$DOC" --only C39 --no-color >/dev/null 2>&1; }
+one_check() { RESOLVE_NODE_PROBE_DIRS="$FAKENODE" CLAUDE_DIR="$t/claude" HOME="$t/home" HIMMEL_DOCTOR_STATE_DIR="$1" DOCTOR_OBSERVABILITY_SKIP=0 bash "$DOC" --only C39 --no-color >/dev/null 2>&1; }
 one_check "$t/full"
 if [ "$(jq -r '[.rows[] | select(.msg != "old") | .id] | unique | join(" ")' "$t/full/report.json")" = C39-gtimeout-darwin ] && [ "$(jq -r .at "$t/full/report.json")" = 2020-01-01T00:00:00Z ] && [ "$(saved_ids "$t/full/report.json")" = "$before_ids" ]; then pass "--only renews its own answer and leaves the others and the time of the full run"; else fail "--only changed more or less than its own answer"; fi
 one_check "$t/none"
@@ -64,9 +70,9 @@ WTD="$t/wt"
 if git -C "$REPO_ROOT" worktree add -q --detach "$WTD" HEAD 2>/dev/null; then
     cp "$REPO_ROOT/scripts/himmel-doctor.sh" "$REPO_ROOT/scripts/doctor-counts.sh" "$WTD/scripts/"
     cp "$REPO_ROOT/scripts/lib/himmel-secrets" "$REPO_ROOT/scripts/lib/load-dotenv.sh" "$WTD/scripts/lib/"
-    (cd "$WTD" && RESOLVE_NODE_PROBE_DIRS="$FAKENODE" CLAUDE_DIR="$t/claude" HOME="$t/home" HIMMEL_DOCTOR_STATE_DIR="$t/wtstate" DOCTOR_OBSERVABILITY_SKIP=0 DOCTOR_ORPHAN_SCAN_SKIP=0 bash "$WTD/scripts/himmel-doctor.sh" --no-color >/dev/null 2>&1)
+    (cd "$WTD" && RESOLVE_NODE_PROBE_DIRS="$FAKENODE" CLAUDE_DIR="$t/claude" HOME="$t/home" HIMMEL_DOCTOR_STATE_DIR="$t/wtstate" DOCTOR_OBSERVABILITY_SKIP=0 bash "$WTD/scripts/himmel-doctor.sh" --no-color >/dev/null 2>&1)
     if [ -n "$want" ] && [ "$(cat "$t/wtstate/counts" 2>/dev/null)" = "$want" ] && cmp -s "$t/full/last.tsv" "$t/wtstate/last.tsv"; then pass "a worktree run publishes the same counts and last.tsv as the primary run"; else fail "worktree run state differs from the primary run: '$(cat "$t/wtstate/counts" 2>/dev/null)' vs '$want'"; fi
-    root_out="$(cd "$WTD" && RESOLVE_NODE_PROBE_DIRS="$FAKENODE" CLAUDE_DIR="$t/claude" HOME="$t/home" HIMMEL_DOCTOR_STATE_DIR="$t/rootstate" DOCTOR_OBSERVABILITY_SKIP=0 DOCTOR_ORPHAN_SCAN_SKIP=0 bash "$WTD/scripts/himmel-doctor.sh" --no-color --root "$WTD" 2>&1)"
+    root_out="$(cd "$WTD" && RESOLVE_NODE_PROBE_DIRS="$FAKENODE" CLAUDE_DIR="$t/claude" HOME="$t/home" HIMMEL_DOCTOR_STATE_DIR="$t/rootstate" DOCTOR_OBSERVABILITY_SKIP=0 bash "$WTD/scripts/himmel-doctor.sh" --no-color --root "$WTD" 2>&1)"
     if grepq "$root_out" 'Summary:' && [ ! -e "$t/rootstate/counts" ] && [ ! -e "$t/rootstate/last.tsv" ]; then pass "a --root run completes its report and publishes no counts and no last.tsv"; else fail "a --root run: no Summary or wrote state"; fi
     git -C "$REPO_ROOT" worktree remove --force "$WTD" >/dev/null 2>&1; worktree_prune_under "$REPO_ROOT" "$WTD"
 else fail "could not create the worktree fixture"; fi
@@ -420,99 +426,6 @@ t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c26.XXXXXX")"; mkdir -p "$t/claude
 write_settings "$t/claude" "$WRAPPER"
 out="$(DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C26 --no-color 2>&1)"
 if grepq "$out" 'OK   C26-salus-marker' && grepq "$out" 'PHI guards are armed'; then pass "C26 -> OK (both markers present)"; else fail "C26 both-markers -> $(printf '%s' "$out" | grep C26)"; fi
-rm -rf "$t"
-
-echo "== C27: no claude-glm config dir -> OK skipped =="
-t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c27.XXXXXX")"; mkdir -p "$t/claude"; write_settings "$t/claude" "$WRAPPER"
-out="$(DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C27 --no-color 2>&1)"
-if grepq "$out" 'OK   C27-guard-signals' && grepq "$out" 'declared here'; then pass "C27 -> OK (no config dir)"; else fail "C27 no-dir -> $(printf '%s' "$out" | grep C27)"; fi
-rm -rf "$t"
-
-echo "== C27: config dir present, no phi-roots/egress-denylist files -> OK skipped =="
-t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c27.XXXXXX")"; mkdir -p "$t/claude"; mkdir -p "$t/home/.config/claude-glm"
-write_settings "$t/claude" "$WRAPPER"
-out="$(DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C27 --no-color 2>&1)"
-if grepq "$out" 'OK   C27-guard-signals' && grepq "$out" 'readable regular files'; then pass "C27 -> OK (nothing declared)"; else fail "C27 empty-dir -> $(printf '%s' "$out" | grep C27)"; fi
-rm -rf "$t"
-
-echo "== C27: readable phi-roots + egress-denylist -> OK =="
-t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c27.XXXXXX")"; mkdir -p "$t/claude"; mkdir -p "$t/home/.config/claude-glm"
-: > "$t/home/.config/claude-glm/phi-roots"; : > "$t/home/.config/claude-glm/egress-denylist"
-write_settings "$t/claude" "$WRAPPER"
-out="$(DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C27 --no-color 2>&1)"
-if grepq "$out" 'OK   C27-guard-signals' && grepq "$out" 'readable regular files'; then pass "C27 -> OK (both readable)"; else fail "C27 readable -> $(printf '%s' "$out" | grep C27)"; fi
-rm -rf "$t"
-
-echo "== C27: phi-roots exists but is a directory (not a readable regular file) -> WARN (inert signal) =="
-t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c27.XXXXXX")"; mkdir -p "$t/claude"
-mkdir -p "$t/home/.config/claude-glm/phi-roots"
-write_settings "$t/claude" "$WRAPPER"
-out="$(DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C27 --no-color 2>&1)"
-if grepq "$out" 'WARN C27-guard-signals' && grepq "$out" 'not a readable regular file'; then pass "C27 -> WARN (phi-roots is a directory)"; else fail "C27 unreadable -> $(printf '%s' "$out" | grep C27)"; fi
-rm -rf "$t"
-
-c27_row() {
-    HIMMEL_DOCTOR_ROOT="$REPO_ROOT" DOCTOR_MCP_PLUGINS_GLOB="$1/none/*.mcp.json" CLAUDE_DIR="$1/claude" HOME="$1/home" bash "$DOC" --only C27 --no-color 2>&1 | grep -A1 'C27-guard-signals'
-}
-c27_fixture() {
-    local d
-    d="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c27.XXXXXX")" || exit 1
-    mkdir -p "$d/claude" "$d/home/.config/claude-glm" "$d/home/.config/himmel/phi"
-    write_settings "$d/claude" "$WRAPPER"
-    printf '%s' "$d"
-}
-
-echo "== C27: a root only under the old path -> WARN that forbids removing it =="
-t="$(c27_fixture)" || exit 1; rmdir "$t/home/.config/himmel/phi"; printf '/synthetic/phi\n' > "$t/home/.config/claude-glm/phi-roots"
-out="$(c27_row "$t")"
-if grepq "$out" 'WARN C27-guard-signals' && grepq "$out" 'stays authoritative' && grepq "$out" 'Do NOT move or remove' && grepq "$out" 'no action is needed' && ! grepq "$out" -i 'copy'; then pass "C27 -> WARN (old only, keep it, no copy advice)"; else fail "C27 old-only -> $out"; fi
-rm -rf "$t"
-
-echo "== C27: a root only under the neutral dir -> FAIL, not enforced =="
-t="$(c27_fixture)" || exit 1; printf '/synthetic/phi\n' > "$t/home/.config/himmel/phi/phi-roots"
-out="$(c27_row "$t")"
-if grepq "$out" 'FAIL C27-guard-signals' && grepq "$out" 'NOT enforced' && grepq "$out" '1 PHI root'; then pass "C27 -> FAIL (neutral only)"; else fail "C27 neutral-only -> $out"; fi
-rm -rf "$t"
-
-echo "== C27: both dirs but the neutral list has an extra root -> FAIL counts it =="
-t="$(c27_fixture)" || exit 1; printf '/synthetic/phi\n/synthetic/extra\n' > "$t/home/.config/himmel/phi/phi-roots"; printf '/synthetic/phi\n' > "$t/home/.config/claude-glm/phi-roots"
-out="$(c27_row "$t")"
-if grepq "$out" 'FAIL C27-guard-signals' && grepq "$out" '1 PHI root'; then pass "C27 -> FAIL (extra neutral root)"; else fail "C27 extra-root -> $out"; fi
-rm -rf "$t"
-
-echo "== C27: no list entry appears anywhere in the doctor's output (--file-issue can post it) =="
-t="$(c27_fixture)" || exit 1; printf '/synthetic/phi\n/synthetic/extra\n' > "$t/home/.config/himmel/phi/phi-roots"; printf '/synthetic/phi\n' > "$t/home/.config/claude-glm/phi-roots"
-out="$(HIMMEL_DOCTOR_ROOT="$REPO_ROOT" DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --no-color 2>&1)"
-if grepq "$out" 'FAIL C27-guard-signals' && ! grepq "$out" '/synthetic/'; then pass "C27 -> no list entry in the output"; else fail "C27 entry-leak -> $(printf '%s' "$out" | grep -A1 C27)"; fi
-rm -rf "$t"
-
-echo "== C27: both dirs hold the same roots -> OK =="
-t="$(c27_fixture)" || exit 1; printf '/synthetic/phi\n' > "$t/home/.config/himmel/phi/phi-roots"; printf '/synthetic/phi\n' > "$t/home/.config/claude-glm/phi-roots"
-out="$(c27_row "$t")"
-if grepq "$out" 'OK   C27-guard-signals' && grepq "$out" 'readable regular files'; then pass "C27 -> OK (mirrored)"; else fail "C27 mirrored -> $out"; fi
-rm -rf "$t"
-
-echo "== C27: an unreadable neutral list -> FAIL =="
-t="$(c27_fixture)" || exit 1; mkdir -p "$t/home/.config/himmel/phi/phi-roots"
-out="$(c27_row "$t")"
-if grepq "$out" 'FAIL C27-guard-signals' && grepq "$out" 'cannot be read'; then pass "C27 -> FAIL (unreadable neutral list)"; else fail "C27 unreadable-neutral -> $out"; fi
-rm -rf "$t"
-
-echo "== C27: a plain file where the neutral dir belongs -> FAIL, never skipped =="
-t="$(c27_fixture)" || exit 1; rm -rf "$t/home/.config/claude-glm"; rmdir "$t/home/.config/himmel/phi"; : > "$t/home/.config/himmel/phi"
-out="$(c27_row "$t")"
-if grepq "$out" 'FAIL C27-guard-signals' && grepq "$out" 'cannot be read'; then pass "C27 -> FAIL (neutral dir is a file)"; else fail "C27 neutral-file -> $out"; fi
-rm -rf "$t"
-
-echo "== C27: a locked parent of the neutral dir and no old dir -> FAIL, never skipped =="
-t="$(c27_fixture)" || exit 1; rm -rf "$t/home/.config/claude-glm"; rmdir "$t/home/.config/himmel/phi"
-if chmod 000 "$t/home/.config/himmel" 2>/dev/null && [ ! -x "$t/home/.config/himmel" ]; then
-    out="$(c27_row "$t")"
-    if grepq "$out" 'FAIL C27-guard-signals' && grepq "$out" 'cannot be read'; then pass "C27 -> FAIL (locked parent of the neutral dir)"; else fail "C27 locked-parent -> $out"; fi
-else
-    echo "  SKIP  C27 locked-parent case (chmod 000 did not deny access on this fs/user)"
-fi
-chmod 755 "$t/home/.config/himmel" 2>/dev/null
 rm -rf "$t"
 
 echo "== C6: bare-interpreter MCP server -> WARN =="
@@ -1265,92 +1178,6 @@ if command -v node >/dev/null 2>&1 && command -v jq >/dev/null 2>&1; then
 else
     pass "C16 severity discrimination -> (skipped: node/jq not both available on this host)"
 fi
-
-echo "== C17: skill not enabled -> OK (nothing to check, no false-positive) =="
-t="$(mktemp -d)"; mkdir -p "$t/claude" "$t/claude/commands"; write_settings "$t/claude" "$WRAPPER"
-out="$(DOCTOR_WORKTREE_ROOT="$C14_WT_ROOT" DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" \
-    CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C17 --no-color 2>&1)"; rc=$?
-if grepq "$out" 'OK   C17-dep-readiness' && [ "$rc" -eq 0 ]; then
-    pass "C17 -> OK (no declared skill enabled)"
-else
-    fail "C17 not-enabled -> rc=$rc; $(printf '%s' "$out" | grep C17)"
-fi
-rm -rf "$t"
-
-echo "== C17: enabled + keyed + doc clean -> OK C17-dep-readiness =="
-t="$(mktemp -d)"; mkdir -p "$t/claude" "$t/claude/commands" "$t/home/.config/obsidian-second-brain"
-write_settings "$t/claude" "$WRAPPER"
-printf 'x-read command\n' > "$t/claude/commands/x-read.md"
-printf 'XAI_API_KEY=abc123\n' > "$t/home/.config/obsidian-second-brain/.env"
-printf 'nothing stale here\n' > "$t/catalog.md"
-out="$(DEP_READY_CATALOG="$t/catalog.md" DOCTOR_WORKTREE_ROOT="$C14_WT_ROOT" DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" \
-    CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C17 --no-color 2>&1)"; rc=$?
-if grepq "$out" 'OK   C17-dep-readiness' && [ "$rc" -eq 0 ]; then
-    pass "C17 -> OK (enabled, keyed, doc clean)"
-else
-    fail "C17 clean -> rc=$rc; $(printf '%s' "$out" | grep C17)"
-fi
-rm -rf "$t"
-
-echo "== C17: enabled but key absent -> WARN C17-dep-readiness (key-missing) =="
-t="$(mktemp -d)"; mkdir -p "$t/claude" "$t/claude/commands" "$t/home/.config/obsidian-second-brain"
-write_settings "$t/claude" "$WRAPPER"
-printf 'x-read command\n' > "$t/claude/commands/x-read.md"
-printf 'SOME_OTHER_KEY=x\n' > "$t/home/.config/obsidian-second-brain/.env"
-printf 'nothing stale here\n' > "$t/catalog.md"
-out="$(DEP_READY_CATALOG="$t/catalog.md" DOCTOR_WORKTREE_ROOT="$C14_WT_ROOT" DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" \
-    CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C17 --no-color 2>&1)"; rc=$?
-if grepq "$out" 'WARN C17-dep-readiness' && grepq "$out" 'x-read is enabled but XAI_API_KEY is absent/blank' && [ "$rc" -eq 0 ]; then
-    pass "C17 -> WARN (key-missing, never-fatal)"
-else
-    fail "C17 key-missing -> rc=$rc; $(printf '%s' "$out" | grep -A4 C17)"
-fi
-rm -rf "$t"
-
-echo "== C17: enabled + keyed but catalog still says disabled -> WARN (doc-disabled) =="
-t="$(mktemp -d)"; mkdir -p "$t/claude" "$t/claude/commands" "$t/home/.config/obsidian-second-brain"
-write_settings "$t/claude" "$WRAPPER"
-printf 'x-read command\n' > "$t/claude/commands/x-read.md"
-printf 'XAI_API_KEY=abc123\n' > "$t/home/.config/obsidian-second-brain/.env"
-printf '**Research toolkit:** disabled (needs XAI + Perplexity API keys)\n' > "$t/catalog.md"
-out="$(DEP_READY_CATALOG="$t/catalog.md" DOCTOR_WORKTREE_ROOT="$C14_WT_ROOT" DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" \
-    CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C17 --no-color 2>&1)"; rc=$?
-if grepq "$out" 'WARN C17-dep-readiness' && grepq "$out" 'x-read is enabled+keyed but a doc still marks its toolkit disabled' && [ "$rc" -eq 0 ]; then
-    pass "C17 -> WARN (doc-disabled, never-fatal)"
-else
-    fail "C17 doc-disabled -> rc=$rc; $(printf '%s' "$out" | grep -A4 C17)"
-fi
-rm -rf "$t"
-
-echo "== C17: enabled but key is quoted-empty (KEY=\"\") -> WARN (key-missing) =="
-t="$(mktemp -d)"; mkdir -p "$t/claude" "$t/claude/commands" "$t/home/.config/obsidian-second-brain"
-write_settings "$t/claude" "$WRAPPER"
-printf 'x-read command\n' > "$t/claude/commands/x-read.md"
-printf 'XAI_API_KEY=""\n' > "$t/home/.config/obsidian-second-brain/.env"
-printf 'nothing stale here\n' > "$t/catalog.md"
-out="$(DEP_READY_CATALOG="$t/catalog.md" DOCTOR_WORKTREE_ROOT="$C14_WT_ROOT" DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" \
-    CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C17 --no-color 2>&1)"; rc=$?
-if grepq "$out" 'WARN C17-dep-readiness' && grepq "$out" 'x-read is enabled but XAI_API_KEY is absent/blank' && [ "$rc" -eq 0 ]; then
-    pass "C17 -> WARN (quoted-empty value treated as missing)"
-else
-    fail "C17 quoted-empty -> rc=$rc; $(printf '%s' "$out" | grep -A4 C17)"
-fi
-rm -rf "$t"
-
-echo "== C17: enabled but key is quoted whitespace-only (KEY=\"   \") -> WARN (key-missing) =="
-t="$(mktemp -d)"; mkdir -p "$t/claude" "$t/claude/commands" "$t/home/.config/obsidian-second-brain"
-write_settings "$t/claude" "$WRAPPER"
-printf 'x-read command\n' > "$t/claude/commands/x-read.md"
-printf 'XAI_API_KEY="   "\n' > "$t/home/.config/obsidian-second-brain/.env"
-printf 'nothing stale here\n' > "$t/catalog.md"
-out="$(DEP_READY_CATALOG="$t/catalog.md" DOCTOR_WORKTREE_ROOT="$C14_WT_ROOT" DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" \
-    CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C17 --no-color 2>&1)"; rc=$?
-if grepq "$out" 'WARN C17-dep-readiness' && grepq "$out" 'x-read is enabled but XAI_API_KEY is absent/blank' && [ "$rc" -eq 0 ]; then
-    pass "C17 -> WARN (quoted whitespace-only value treated as missing)"
-else
-    fail "C17 quoted-whitespace -> rc=$rc; $(printf '%s' "$out" | grep -A4 C17)"
-fi
-rm -rf "$t"
 
 have_jq_c19=0
 command -v jq >/dev/null 2>&1 && have_jq_c19=1
@@ -2403,113 +2230,13 @@ t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c24-nocron.XXXXXX")" || { fail "C2
 mkdir -p "$t/claude" "$t/home/.himmel" "$t/probe"; write_settings "$t/claude" "$WRAPPER"
 printf '{"flows":[],"expected_tasks":["HimmelTelegramBridge"]}\n' > "$t/home/.himmel/observability.json"
 fake_systemctl "$t/probe" busfail
-out="$(PATH="$FAKEBIN:$t/probe:$NOGH" HIMMEL_DOCTOR_SYSTEMCTL="$t/probe/systemctl" DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C24,C25 --no-color 2>&1)"
+out="$(PATH="$FAKEBIN:$t/probe:$NOGH" HIMMEL_DOCTOR_SYSTEMCTL="$t/probe/systemctl" DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C24 --no-color 2>&1)"
 if ! grepq "$out" 'WARN C24-cadence-registry' && grepq "$out" 'INFO C24-cadence-registry' && grepq "$out" -F 'HimmelTelegramBridge has UNDETERMINED enablement — neither backend could answer' && grepq "$out" -F 'systemctl --user is-enabled telegram-bridge.service, and crontab -l'; then
     pass "C24 -> HimmelTelegramBridge INDETERMINATE names BOTH backends (systemd unknown + crontab unreachable), recommends both remedies"
 else
     fail "C24 both-causes -> $(printf '%s' "$out" | grep C24)"
 fi
 rm -rf "$t"
-
-C25DIR="$FAKEROOT/c25"; mkdir -p "$C25DIR"
-cat > "$C25DIR/fixture-orphans" <<'EOF'
-100|99|bash /home/x/.claude/projects/sess-1/watch-branches.sh
-99|98|bash --live-session
-4242|9999|bash /home/x/.claude-glm/projects/sess-2/poll.sh
-5150|4242|sleep 5
-6200|6100|bash run.sh | tee /home/x/.claude/projects/sess-3/watch.log
-EOF
-printf '#!/bin/sh\ncat "%s"\n' "$C25DIR/fixture-orphans" > "$C25DIR/shim-orphans"
-chmod +x "$C25DIR/shim-orphans"
-
-echo "== C25: scratchpad watcher with a dead parent -> WARN naming the dead parent =="
-t="$(mktemp -d)"; mkdir -p "$t/claude"; write_settings "$t/claude" "$WRAPPER"
-out="$(RESOLVE_NODE_PROBE_DIRS="$FAKENODE" DOCTOR_ORPHAN_SCAN_SKIP=0 DOCTOR_ORPHAN_SCAN_SHIM="$C25DIR/shim-orphans" \
-    DOCTOR_WORKTREE_ROOT="$C14_WT_ROOT" DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" \
-    CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C25 --no-color 2>&1)"; rc=$?
-if [ "$rc" -eq 0 ] && grepq "$out" 'WARN C25-orphans' \
-    && grepq "$out" 'pid 4242 (parent pid 9999 is dead)' \
-    && grepq "$out" 'pid 6200 (parent pid 6100 is dead)' \
-    && grepq "$out" 'sess-2/poll.sh'; then
-    pass "C25 -> WARN names each dead parent (9999, 6100), never-fatal"
-else
-    fail "C25 orphan -> rc=$rc; $(printf '%s' "$out" | grep C25)"
-fi
-if grepq "$out" 'watch-branches.sh'; then
-    fail "C25 flagged pid 100 whose parent (99) is alive"
-else
-    pass "C25 -> live-parent watcher (pid 100) not flagged"
-fi
-rm -rf "$t"
-
-echo "== C25: a | inside the command line survives the field split =="
-t="$(mktemp -d)"; mkdir -p "$t/claude"; write_settings "$t/claude" "$WRAPPER"
-out="$(RESOLVE_NODE_PROBE_DIRS="$FAKENODE" DOCTOR_ORPHAN_SCAN_SKIP=0 DOCTOR_ORPHAN_SCAN_SHIM="$C25DIR/shim-orphans" \
-    DOCTOR_WORKTREE_ROOT="$C14_WT_ROOT" DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" \
-    CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C25 --no-color 2>&1)"
-if grepq "$out" 'pid 6200' && grepq "$out" 'watch.log'; then
-    pass "C25 -> text after an embedded | in a command line is still scanned"
-else
-    fail "C25 -> command line truncated at an embedded |: $(printf '%s' "$out" | grep C25)"
-fi
-rm -rf "$t"
-
-echo "== C25: no scratchpad watchers -> OK =="
-cat > "$C25DIR/fixture-clean" <<'EOF'
-100|99|bash /usr/bin/top
-200|199|node /opt/app/server.js
-300|299|bash /c/Users/x/projects/himmel/scripts/lib/watch-loop.sh
-EOF
-printf '#!/bin/sh\ncat "%s"\n' "$C25DIR/fixture-clean" > "$C25DIR/shim-clean"
-chmod +x "$C25DIR/shim-clean"
-t="$(mktemp -d)"; mkdir -p "$t/claude"; write_settings "$t/claude" "$WRAPPER"
-out="$(RESOLVE_NODE_PROBE_DIRS="$FAKENODE" DOCTOR_ORPHAN_SCAN_SKIP=0 DOCTOR_ORPHAN_SCAN_SHIM="$C25DIR/shim-clean" \
-    DOCTOR_WORKTREE_ROOT="$C14_WT_ROOT" DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" \
-    CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C25 --no-color 2>&1)"; rc=$?
-if grepq "$out" 'OK   C25-orphans' && ! grepq "$out" 'WARN C25-orphans' && [ "$rc" -eq 0 ]; then
-    pass "C25 -> OK (no scratchpad references at all)"
-else
-    fail "C25 clean -> rc=$rc; $(printf '%s' "$out" | grep C25)"
-fi
-rm -rf "$t"
-
-echo "== C25: scan failure -> loud WARN, never a false clean =="
-printf '#!/bin/sh\nexit 3\n' > "$C25DIR/shim-fail"; chmod +x "$C25DIR/shim-fail"
-t="$(mktemp -d)"; mkdir -p "$t/claude"; write_settings "$t/claude" "$WRAPPER"
-out="$(RESOLVE_NODE_PROBE_DIRS="$FAKENODE" DOCTOR_ORPHAN_SCAN_SKIP=0 DOCTOR_ORPHAN_SCAN_SHIM="$C25DIR/shim-fail" \
-    DOCTOR_WORKTREE_ROOT="$C14_WT_ROOT" DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" \
-    CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C25 --no-color 2>&1)"
-if grepq "$out" 'WARN C25-orphans' && grepq "$out" 'cannot evaluate'; then
-    pass "C25 -> scan failure emits a loud cannot-evaluate WARN"
-else
-    fail "C25 scan-failure -> $(printf '%s' "$out" | grep C25)"
-fi
-rm -rf "$t"
-
-echo "== C25: skip seam -> OK skipped =="
-t="$(mktemp -d)"; mkdir -p "$t/claude"; write_settings "$t/claude" "$WRAPPER"
-out="$(RESOLVE_NODE_PROBE_DIRS="$FAKENODE" DOCTOR_ORPHAN_SCAN_SKIP=1 \
-    DOCTOR_WORKTREE_ROOT="$C14_WT_ROOT" DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" \
-    CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C25 --no-color 2>&1)"
-if grepq "$out" 'OK   C25-orphans' && grepq "$out" 'skipped by test seam'; then
-    pass "C25 -> skip seam reports OK skipped"
-else
-    fail "C25 skip -> $(printf '%s' "$out" | grep C25)"
-fi
-rm -rf "$t"
-
-echo "== C25 STATIC: check_c25 body must not terminate processes itself =="
-_c25_body="$(awk '/^check_c25\(\)/{found=1} found{print} found && /^\}$/{exit}' "$DOC")"
-_static25=0
-for _verb in "Stop-Process" "kill -"; do
-    if grepq "$_c25_body" -F "$_verb"; then
-        fail "C25 STATIC: found forbidden verb '$_verb' in check_c25 body"
-        _static25=1
-    fi
-done
-if [ "$_static25" -eq 0 ]; then
-    pass "C25 STATIC: no self-terminate verbs in check_c25 body"
-fi
 
 c29_mkproc() {
     local root="$1" pid="$2" name="$3" comm="$4"; shift 4
@@ -3486,51 +3213,6 @@ else
 fi
 rm -rf "$t"
 
-if [ "$(uname -s)" != Linux ] || ! find /dev/null -maxdepth 0 -printf '' >/dev/null 2>&1; then
-    if [ "$(uname -s)" = Linux ]; then fail "11819 site 2: this Linux host's find has no -printf, which the C25 scan needs"; else echo "  SKIP  11819 site 2: the C25 cwd add-on reads procfs, which is Linux-only"; fi
-    if [ "$failures" -eq 0 ]; then echo "ALL PASS"; exit 0; else echo "$failures FAILURE(S)"; exit 1; fi
-fi
-echo "== site 2: the C25 cwd add-on gives the same rows =="
-t="$(mktemp -d -t himmel-doctor-c25n.XXXXXX)" || { fail "11819 site 2: mktemp -d failed"; exit 1; }
-write_settings "$t/claude" "$WRAPPER"
-c11819_proc "$t/proc" 3
-for pid in 99 100 101 102; do mkdir -p "$t/proc/$pid"; done
-ln -s /home/x/.claude/projects/s9/work "$t/proc/99/cwd"
-ln -s /home/x/.claude-glm/projects/s1/work "$t/proc/100/cwd"
-ln -s /home/x/plain/dir "$t/proc/101/cwd"
-ln -s /home/x/.claude/projects/s2/work "$t/proc/102/cwd"
-cat > "$t/ps-table" <<'PS'
-99|9001|sleep 60
-100|9002|sleep 60
-101|9003|sleep 60
-102|1|sleep 60
-PS
-printf '#!/bin/sh\ncat "%s"\n' "$t/ps-table" > "$t/shim"; chmod +x "$t/shim"
-run25() { PATH="${1:-$PATH}" RESOLVE_NODE_PROBE_DIRS="$FAKENODE" DOCTOR_ORPHAN_SCAN_SKIP=0 DOCTOR_ORPHAN_SCAN_SHIM="$t/shim" \
-    HIMMEL_DOCTOR_PROC="$t/proc" DOCTOR_WORKTREE_ROOT="$C14_WT_ROOT" DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" \
-    CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C25 --no-color 2>&1; }
-out="$(run25)"
-want25='· pid 99 (parent pid 9001 is dead): (cwd) /home/x/.claude/projects/s9/work       · pid 102 (parent pid 1 is dead): (cwd) /home/x/.claude/projects/s2/work       · pid 100 (parent pid 9002 is dead): (cwd) /home/x/.claude-glm/projects/s1/work'
-if grepq "$out" 'WARN C25-orphans: 3 orphaned' && grepq "$out" -F "$want25"; then
-    pass "11819 site 2: the three scratchpad holders are reported in the old order"
-else
-    fail "11819 site 2 rows -> $(printf '%s' "$out" | grep -A5 C25)"
-fi
-
-echo "== site 2: a bigger process table starts no more programs =="
-c11819_wrap "$t/w" "$t/starts" readlink grep find sort
-run25 "$t/w:$PATH" >/dev/null
-r3="$(c11819_n "$t/starts" readlink)"; g3="$(c11819_n "$t/starts" grep)"; : > "$t/starts"
-c11819_proc "$t/proc" 60
-run25 "$t/w:$PATH" >/dev/null
-r60="$(c11819_n "$t/starts" readlink)"; g60="$(c11819_n "$t/starts" grep)"
-if [ "$r3" -eq "$r60" ] && [ "$g3" -eq "$g60" ]; then
-    pass "11819 site 2: readlink starts $r3, grep starts $g3 for 7 and for 64 processes"
-else
-    fail "11819 site 2: starts grow with the process table: readlink $r3 then $r60, grep $g3 then $g60"
-fi
-rm -rf "$t"
-
 echo "== C79: a version-behind @himmel plugin warns, in user and in live project scopes =="
 t="$(mktemp -d -t c79.XXXXXX)" || { echo "FAIL: mktemp -d failed"; exit 1; }
 mkdir -p "$t/root/marketplace/.claude-plugin" "$t/root/marketplace/plugins/pp/.claude-plugin" "$t/claude/plugins" "$t/proj" "$t/home"
@@ -3704,7 +3386,7 @@ out="$(c23_partial bash "$DOC" --root "$t/root" --only C23 --no-color)"
 if grepq "$out" -F 'WARN C23-unlanded: unlanded-work scan ran out of time, not judged healthy: looked at 3 of 9' && ! grepq "$out" 'OK   C23' && [ "$(cat "$t/seen")" = unset ]; then pass "C23 alone: no budget set, a PARTIAL answer -> WARN"; else fail "C23 partial -> seen=$(cat "$t/seen" 2>/dev/null); $(printf '%s' "$out" | grep C23)"; fi
 if [ -n "${_TIMEOUT_BIN:-}" ]; then
     : > "$t/seen"
-    out="$(c23_partial HIMMEL_DOCTOR_HEAVY_TIMEOUT=30 DOCTOR_OBSERVABILITY_SKIP=1 DOCTOR_ORPHAN_SCAN_SKIP=1 "$_TIMEOUT_BIN" -k 2 170 bash "$DOC" --root "$t/root" --no-color)"
+    out="$(c23_partial HIMMEL_DOCTOR_HEAVY_TIMEOUT=30 DOCTOR_OBSERVABILITY_SKIP=1 "$_TIMEOUT_BIN" -k 2 170 bash "$DOC" --root "$t/root" --no-color)"
     if grepq "$out" -F 'WARN C23-unlanded: unlanded-work scan ran out of time' && grep -qx 20 "$t/seen"; then pass "C23 in a full run gets two thirds of the bound"; else fail "C23 budget -> seen=$(cat "$t/seen"); $(printf '%s' "$out" | grep C23)"; fi
 else
     echo "  SKIP: heavy budget — no timeout binary"
@@ -3719,7 +3401,7 @@ if [ -n "${_TIMEOUT_BIN:-}" ]; then
     mkdir -p "$t/root/scripts" "$t/claude" "$t/home"
     ln -s "$REPO_ROOT/scripts/lib" "$t/root/scripts/lib"
     printf '%s\n' 'sleep 30' > "$t/root/scripts/unlanded-work.sh"
-    out="$(CLAUDE_DIR="$t/claude" HOME="$t/home" HIMMEL_DOCTOR_HEAVY_TIMEOUT=2 DOCTOR_OBSERVABILITY_SKIP=1 DOCTOR_ORPHAN_SCAN_SKIP=1 DOCTOR_UNLANDED_DIR="$t/root" "$_TIMEOUT_BIN" -k 2 170 bash "$DOC" --root "$t/root" --no-color 2>&1 < /dev/null)"
+    out="$(CLAUDE_DIR="$t/claude" HOME="$t/home" HIMMEL_DOCTOR_HEAVY_TIMEOUT=2 DOCTOR_OBSERVABILITY_SKIP=1 DOCTOR_UNLANDED_DIR="$t/root" "$_TIMEOUT_BIN" -k 2 170 bash "$DOC" --root "$t/root" --no-color 2>&1 < /dev/null)"
     if grepq "$out" -E 'WARN C23-unlanded: TIMEOUT: check C23 hung past its 2s bound' && ! grepq "$out" 'INFO C23-unlanded'; then pass "C23 a hung scan -> WARN naming the check and the bound"; else fail "C23 timeout -> $(printf '%s' "$out" | grep C23)"; fi
     rm -rf "$t"
 else
