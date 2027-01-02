@@ -9,9 +9,6 @@ import {
   pull, rmRun, standing,
   type Ctx, type JiraPort, type Judge,
 } from './engine.js';
-import { execFileSync, spawnSync } from 'node:child_process';
-import * as pinned from './pinned.js';
-import * as ledger from './ledger.js';
 import { renderQuestion } from './verbatim.js';
 
 const afterMinerva = vi.hoisted(() => ({ fn: null as null | (() => void) }));

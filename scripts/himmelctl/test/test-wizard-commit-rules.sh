@@ -19,6 +19,7 @@ export HIMMELCTL_BASH=bash
 . "$repo_root/scripts/lib/hermetic-path.sh"
 
 work=$(mktemp -d "${TMPDIR:-/tmp}/wizard-commit-rules.XXXXXX") || fail "mktemp -d failed"
+work=$(cd "$work" && pwd -P) || fail "the work folder is gone"
 trap 'rm -rf "$work"' EXIT
 cwd="$work/cwd"; mkdir -p "$cwd"; cd "$cwd" || exit 1
 HIMMELCTL_BIN_DIR="$work/isolated-bin"
@@ -328,7 +329,7 @@ grepq "$out" 'Where are the tickets of this project?' || fail "case8: the questi
 grepq "$out" '^ *[0-9]*) GitHub issues' && fail "case8: GitHub issues must not be offered without an address on GitHub: $out"
 git -C "$gq" remote add origin git@github.com:someone/game.git
 out=$(ask_in_game 2) || fail "case8: wizard failed on GitHub: $out"
-grepq "$out" '^  2) GitHub issues — the issues of this project on GitHub; commits name one like #12$' || fail "case8: GitHub issues must be the second choice: $out"
+grepq "$out" '^  2) GitHub issues — The issues of this project on GitHub\. Commits name one like #12\.$' || fail "case8: GitHub issues must be the second choice: $out"
 grepq "$out" 'follow Conventional Commits' || fail "case8: the commit form must be explained: $out"
 grepq "$out" 'ticket ID pattern' && fail "case8: GitHub has one form, so no pattern is asked: $out"
 grepq "$out" "would write TRACKER=github, TICKET_ID_REQUIRED=1 to .*/game/\.himmel/project\.conf" || fail "case8: the choice must go to the project: $out"

@@ -89,6 +89,8 @@ odd=$(find "$programs/anchor" "$programs/bin" "$programs/node" ! -type l ! -perm
 mkdir -p "$spool/crontabs" "$spool/atjobs" && echo "echo late >\"$PWD/late.txt\"" | tee "$spool/crontabs/job" >"$spool/atjobs/job"'
     js_file timed-bun.test.ts "import { spawnSync } from 'node:child_process';" "import { expect, test } from 'bun:test';" \
         "test('one', () => { expect(spawnSync('bash', ['$T/test-timed.sh'], { stdio: 'inherit' }).status).toBe(0); });"
+    js_file test-plain.mjs "// one's own checks" "console.log('1 pass');"
+    js_file test-cases.mjs "import { test } from 'node:test';" "test('one', () => {});"
     js_file good.test.mjs "import { test } from 'node:test';" "test('one', () => {});" "test('two', () => {});"
     js_file programs.test.mjs "import assert from 'node:assert';" "import { spawnSync } from 'node:child_process';" "import { test } from 'node:test';" \
         "test('one', () => { assert.equal(spawnSync('bash', ['$T/test-programs.sh', 'scripts/testing/test-documented-commands.sh'], { stdio: 'inherit' }).status, 0); });"
@@ -278,7 +280,8 @@ while [ "$#" -gt 1 ]; do [ "$1" != -u ] || number=$2; shift; done
 mkdir -p "$machine/users/$name" && echo "$number" >>"$machine/numbers" && echo user >>"$machine/order" &&
     printf "%s:x:%s:%s::%s:/bin/bash\n" "$name" "$number" "$number" "$machine/users/$name" >>"$machine/passwd" &&
     printf "[url \"file://'"$WORK"'/public.git\"]\n\tinsteadOf = https://github.com/acme/repo.git\n[protocol \"file\"]\n\tallow = always\n" >"$machine/users/$name/.gitconfig" &&
-    if [ -d "$machine/new-home" ]; then cp -R "$machine/new-home/." "$machine/users/$name" && cat "$machine/new-home/more" >>"$machine/users/$name/.gitconfig"; fi'
+    if [ -d "$machine/new-home" ]; then cp -R "$machine/new-home/." "$machine/users/$name" && cat "$machine/new-home/more" >>"$machine/users/$name/.gitconfig"; fi
+[ ! -e "$machine/break-user" ] || kill -TERM "$PPID"'
     program "$login/userdel" 'machine="$HOME/.machine"
 [ ! -e "$machine/user-stays" ] || exit 1
 [ ! -e "$machine/late-mount" ] || echo "none /srv/late ext4 rw 0 0" >>"$machine/table"
@@ -892,7 +895,7 @@ answer_here() {
     local kind name sign
     rm -rf "$CASE/sent" "$CASE/judged" && mkdir "$CASE/sent" || exit 1
     while IFS=$'\t' read -r kind name; do
-        case "$kind:$name" in js:*vitest*) sign=vitest ;; js:*bun*) sign=bun ;; js:*) sign=node ;; *) sign="" ;; esac
+        case "$kind:$name" in js:*vitest*) sign=vitest ;; js:*bun*) sign=bun ;; js:*/test-plain.mjs) sign=script ;; js:*) sign=node ;; *) sign="" ;; esac
         printf '%s\t%s%s\n' "$kind" "$name" "${sign:+$'\t'$sign}"
     done <"$CASE/jobs" >"$CASE/sent/jobs"
     printf '%s=%s\n' nonce 11112222333344445555666677778888 head "$BASE" tree "$BASE" >"$CASE/sent/meta"
@@ -990,6 +993,16 @@ line_of() { if [ "$1" = scripts/t/test-ok.sh ]; then echo "[FAIL] $1 (rc=7, 1s)"
     done
     answer_here 'body() { printf "ok   one\nFAIL two\n"; }'
     check "code-against-log: documented commands with exit 0 and a FAIL line" says commands red 125 "exit 0, but the log has a FAIL line"
+}
+case_plain_script_sign() {
+    stand_in_pools
+    left_out_on
+    jobs_are test-plain.mjs test-cases.mjs good.test.mjs good-bun.test.ts
+    ask boat
+    check "plain-script-sign: only a plain script is sent without a runner" test "$(cut -f 3 "$STUB/sent/jobs" | paste -sd ' ' -)" = "script node node bun"
+    check "plain-script-sign: its exit 0 is a pass" says test-plain.mjs pass 0
+    answer_here 'body() { printf "# pass 1\n# fail 1\n"; }'
+    check "plain-script-sign: its exit 0 with a counted failure is red" says test-plain.mjs red 125 "exit 0, but a summary line counts a failure"
 }
 case_stopped_early_signs() {
     jobs_are good.test.mjs good-bun.test.ts good-vitest.test.ts
@@ -2739,7 +2752,18 @@ case_next_machine() {
     check "next-machine: the lost one is named" grep -q '^google-pool: the connection to g1 was lost$' "$CASE/err"
     for _ in $(seq 600); do ! clean_machine "$M1" || [ -s "${M1%/*}/.offbox-uid" ] && clean_machine "$M1" && break; sleep 0.2; done
     check "next-machine: the lost one had begun" test -s "${M1%/*}/.offbox-uid"
+    clean_machine "$M1" || find "$M1/passwd" "$M1/users" "$M1"/kept-* "${M1%/*}/.offbox-unclean" -maxdepth 1 -size +0 2>/dev/null
     check "next-machine: the lost one cleans up by itself" clean_machine "$M1"
+}
+case_user_broken_off() {
+    real_places
+    no_boat
+    jobs_are ok
+    : >"$M1/break-user"
+    ask google
+    check "user-broken-off: a run that ends while its user is made doesn't count" rc_is 75
+    check "user-broken-off: the user had been made" test -s "$M1/numbers"
+    check "user-broken-off: the machine is clean" clean_machine "$M1"
 }
 case_shell_isolation() {
     real_places
@@ -3466,14 +3490,14 @@ case_real_boat_program() {
 }
 
 STATION_CASES="raw-kept all-busy list-broken raw-kept-patched listed change-over left-out-no-start replay-job shipped-rows-are-sent recorded-session broken-logs start-refused test-variable-refused order code-against-log boat-hours
-left-out-boat-only foreign-code deny-list left-out-answers result-argument-refused raw-key-named rows-are-sound suite-missing stopped-early-signs js-logs commands-end log-too-large skips fast-record limit-cut late-loss
+left-out-boat-only foreign-code deny-list left-out-answers result-argument-refused raw-key-named rows-are-sound suite-missing plain-script-sign stopped-early-signs js-logs commands-end log-too-large skips fast-record limit-cut late-loss
 boat-not-measured tests-here nothing-leaves off-is-silent batch-named-second env-does-not-enable symlinked-config-is-off login-in-origin branch-row-ignored fenced-quoted-name diff-fails place account-setting second-try
 left-out-setting"
 STATION_ALONE_CASES="real-account-setting"
 GUEST_CASES="plugin-packages-limit lint-job guest-limit vanishing-folder js-writes timed-jobs unclean-machine setup-git install-guest plugin-packages-guest plugin-packages js-again-limit left-repository js-wave-limit
 js-clean-limit js-wave-cut old-runner-cut js-setup-limit js-restore-limit next-machine plugin-packages-mark shell-look-limit plugin-packages-output programs-way mounted-places machine-tools js-claim machine-refused google-run red-jobs programs-apart programs-copy
 programs-links daily-batch cached-tool-changed shell-stop warm-other-worktree replay-machine edited-suite-stays stopped-early js-one-lane replay-own-box unlisted-stays audit-line interrupted boat-run own-lines js-setup
-js-setup-fails install-fails all-skipped shell-isolation replay-box programs-modes root-guest-refused plugin-packages-fail"
+js-setup-fails install-fails all-skipped shell-isolation replay-box programs-modes root-guest-refused plugin-packages-fail user-broken-off"
 ACCOUNT_CASES="real-machine-list real-boat-program real-home-kept"
 run_cases() {
     local c

@@ -1,7 +1,7 @@
 import { parseStructured } from "./src/parse";
 import { mergeRows } from "./src/merge";
 import { writeSeries } from "./src/writeSeries";
-import { readArtifact, writeArtifact, type ExtractedRow, type ReviewArtifact } from "./src/types";
+import { readArtifact, writeArtifact, type ExtractedRow } from "./src/types";
 
 const DEFAULT_METRICS = ["migraine", "skin_flare", "sleep_hours", "hrv_ms", "rhr_bpm"];
 

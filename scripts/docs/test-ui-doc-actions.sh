@@ -13,9 +13,9 @@ fail=0
 ok() { pass=$((pass + 1)); }
 bad() { echo "FAIL: $*" >&2; fail=$((fail + 1)); }
 
-routes=$(grep -E 'return new Response\("not found", \{ status: 404 \}\)' "$SERVER" | grep -oE '"/api/[^"]+"' | tr -d '"' | sort -u)
+routes=$(grep -E '^const POSTS = new Set\(' "$SERVER" | grep -oE '"/api/[^"]+"' | tr -d '"' | sort -u)
 if [ -z "$routes" ]; then
-  bad "no POST routes found in scripts/config-ui/server.ts (the guard line moved?)"
+  bad "no POST routes found in scripts/config-ui/server.ts (the list POSTS moved?)"
 fi
 
 for r in $routes; do
