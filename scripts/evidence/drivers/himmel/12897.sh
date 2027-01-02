@@ -31,7 +31,7 @@ out=$(HIMMEL_DOCTOR_SYSTEMCTL="$work/probe/systemctl" CLAUDE_DIR="$work/claude" 
 printf '%s\n' "$out" | grep -A1 'C77-bridge-stale'
 
 grep -q 'WARN C77-bridge-stale' <<< "$out" || { echo 'EVIDENCE-CLAIM fails: no stale-bridge warning'; exit 1; }
-grep -qF 'restart-telegram-bridge.sh' <<< "$out" || { echo 'EVIDENCE-CLAIM fails: the hint does not name the restart script'; exit 1; }
+grep -qF 'bash scripts/handover/restart-telegram-bridge.sh' <<< "$out" || { echo 'EVIDENCE-CLAIM fails: the hint does not name the restart script'; exit 1; }
 grep -qF 'this check never restarts it' <<< "$out" || { echo 'EVIDENCE-CLAIM fails: the hint lost the never-restarts statement'; exit 1; }
 grep -qF 'systemctl --user restart' <<< "$out" && { echo 'EVIDENCE-CLAIM fails: the hint still names a raw systemctl restart'; exit 1; }
 echo 'EVIDENCE-CLAIM holds'

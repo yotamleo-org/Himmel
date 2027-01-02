@@ -14,6 +14,7 @@ held=""
 [ ! -d "$real" ] || held="$(ls -A "$real")" || setup "the home folder of the account cannot be read"
 if [ -n "$held" ]; then
     if [ -n "${EV_HOME_HIDDEN:-}" ] || ! command -v bwrap >/dev/null; then setup "the real home folder is visible, so this does not run here"; fi
+    case "$PWD/" in "$real"/*) setup "the checkout lies in the home folder that has to be hidden" ;; esac
     EV_HOME_HIDDEN=1 exec bwrap --die-with-parent --dev-bind / / --tmpfs "$real" bash "$0"
 fi
 
