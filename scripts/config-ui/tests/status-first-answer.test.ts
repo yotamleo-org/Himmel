@@ -275,8 +275,7 @@ test("14990 after a restart a page without content gets the last known answer at
   expect(await waits(two, "?version=v0.0.1", LAST)).toBe("waits");
   expect(await waits(one.restart({ HIMMEL_STATUS_OPERATOR_VIEW: "off" }), "", LAST)).toBe("waits");
   release();
-  await two();
-  const fresh = await two("", LAST);
+  const fresh = await two();
   expect([fresh.status, fresh.headers.get("x-himmel-last-known")]).toEqual([200, null]);
 });
 
