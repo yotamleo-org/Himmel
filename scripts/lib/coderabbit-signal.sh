@@ -158,7 +158,16 @@ _crs_silent_for() {
 }
 
 _crs_seen_lately() {
-    _crs_gh api "search/issues?q=repo:$1/$2+type:pr+commenter:app/coderabbitai+updated:%3E$(jq -rn 'now - 2592000 | strftime("%Y-%m-%d")')&per_page=1" --jq .total_count 2>/dev/null
+    local found heads head rows
+    found=$(_crs_gh api "search/issues?q=repo:$1/$2+type:pr+commenter:app/coderabbitai+updated:%3E$(jq -rn 'now - 2592000 | strftime("%Y-%m-%d")')&per_page=1" --jq .total_count 2>/dev/null)
+    [ "$found" = 0 ] || return 0
+    heads=$(_crs_gh api "repos/$1/$2/pulls?state=all&sort=updated&direction=desc&per_page=3" --jq '.[].head.sha' 2>/dev/null) || return 0
+    while IFS= read -r head; do
+        [ -n "$head" ] || continue
+        rows=$(_crs_rows "$1" "$2" "$head" </dev/null) || return 0
+        [ "$rows" = "[]" ] || return 0
+    done <<<"$heads"
+    return 1
 }
 
 cr_answer() {
@@ -220,7 +229,7 @@ cr_answer() {
         ''|*[!0-9]*) printf 'unreadable|||its answer could not be read from GitHub\n'; return 0 ;;
     esac
     if [ "$age" -le "$_CRS_FIRST_SIGN_S" ]; then printf 'working|||it has not started yet (the commit is %s minutes old on GitHub)\n' "$((age / 60))"; return 0; fi
-    if ! _crs_installed "$suites" && [ "$(_crs_seen_lately "$owner" "$name")" = 0 ]; then
+    if ! _crs_installed "$suites" && ! _crs_seen_lately "$owner" "$name"; then
         printf 'not-installed|||the CodeRabbit app is not installed on this repository, as far as can be seen: nothing from it on any pull request of the last 30 days\n'
     else
         printf 'down||yes|it does not answer: no sign of it %s minutes after the commit came to GitHub\n' "$((age / 60))"

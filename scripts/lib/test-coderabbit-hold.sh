@@ -23,9 +23,11 @@ case "$1 $2" in
   "pr view") echo '{"number":42,"headRefOid":"abc123","headRefName":"feat/x","author":{"login":"dev"},"baseRefOid":"","url":"https://github.com/o/r/pull/42"}' ;;
   "api graphql") file threads '{"data":{"repository":{"pullRequest":{"reviewThreads":{"pageInfo":{"hasNextPage":false},"nodes":[]}}}}}' ;;
   "api repos/o/r/commits/abc123/statuses"*) [ ! -f "$S/broken" ] || exit 1; file statuses '[]' ;;
-  "api repos/o/r/commits/abc123/check-runs"*) file runs '{"check_runs":[]}' ;;
+  "api repos/o/r/commits/abc123/check-runs"*) [ ! -f "$S/runs-now" ] || { cat "$S/runs-now"; exit; }; file runs '{"check_runs":[]}' ;;
   "api repos/o/r/commits/abc123/check-suites"*) file suites '{"check_suites":[]}' ;;
   "api repos/o/r/commits/abc123"*) echo '{"commit":{"committer":{"date":"2027-01-01T00:00:00Z"}}}' ;;
+  "api repos/o/r/commits/older/check-runs"*) file runs '{"check_runs":[]}' ;;
+  "api repos/o/r/pulls?"*) echo older ;;
   "api repos/o/r/pulls/42") printf '{"created_at":"%s"}\n' "$(cat "$S/opened")" ;;
   "api repos/o/r/issues/42/comments"*) file comments '[]' ;;
   "api search/issues"*) file seen 3 ;;
@@ -101,7 +103,9 @@ ago 2 > "$S/opened"
 is "no sign of it right after the push" "$(state)" "working"
 fresh; echo 0 > "$S/seen"
 is "not installed" "$(state) $(each)" "not-installed goes goes goes goes"
-installed
+echo '{"check_runs":[]}' > "$S/runs-now"; run completed success Finished
+is "silent, and its check is on an earlier pull request" "$(state) $(each)" "down goes goes waits goes"
+rm "$S/runs-now" "$S/runs"; installed
 is "installed but silent, also where it never wrote a comment" "$(state) $(each)" "down goes goes waits goes"
 set_to ""; has "not set: the reason is named where the app is installed" "$(merge)" "NOTE: CodeRabbit has not reviewed commit abc123 of PR #42: it does not answer"
 comment "$limit_text"
