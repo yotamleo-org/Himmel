@@ -42,7 +42,7 @@ shell_files() {
 }
 files=()
 if ! { mkdir -p "$folder/send/away/scripts/cr" "$folder/send/away/scripts/lib" "$HOME/.himmel/state" && printf '%s\n' "$root" > "$folder/root" &&
-    cp "$anchor/scripts/cr/shellcheck-away-there.sh" "$anchor/scripts/cr/pinned-shellcheck.sh" "$folder/send/away/scripts/cr/" && cp "$anchor/scripts/lib/prim.sh" "$folder/send/away/scripts/lib/" &&
+    cp "$anchor/scripts/cr/shellcheck-away-there.sh" "$anchor/scripts/cr/shellcheck-away-run.py" "$anchor/scripts/cr/pinned-shellcheck.sh" "$folder/send/away/scripts/cr/" && cp "$anchor/scripts/lib/prim.sh" "$folder/send/away/scripts/lib/" &&
     git show "$packed:.github/ci-image/requirements-shellcheck.txt" > "$folder/send/away/requirements-shellcheck.txt" &&
     shell_files > "$folder/files" && while IFS= read -r -d '' one; do files+=("${one#"$packed":}"); done < "$folder/files" &&
     GIT_LITERAL_PATHSPECS=1 git archive --format=tar.gz -o "$folder/send/tree.tgz" "$packed" -- "${files[@]}" && tar -cf "$folder/send.tar" -C "$folder/send" away tree.tgz; }; then
@@ -86,13 +86,17 @@ if [ -s "\$folder/touched" ]; then
     for one; do ! grep -qxF -- "\${one#"\$root"/}" "\$folder/touched" || touched=1; done
     if [ -z "\$touched" ]; then echo left >> "\$folder/left"; echo '[]'; exit 0; fi
 fi
+seconds=560; [ "\$(cat "\$folder/kind")" != ssh ] || seconds=1800
 $(declare -f there)
 for try in 1 2; do
-    said=\$(for one; do printf '%s\\0' "\${one#"\$root"/}"; done | there "bash '\$copy/$far' run '\$copy' \$places")
+    said=\$(for one; do printf '%s\\0' "\${one#"\$root"/}"; done | there "bash '\$copy/$far' run '\$copy' \$places \$seconds" 2> >(exec > /dev/null; while IFS= read -r one; do
+        if [[ "\$one" = "ShellCheck waits "* ]]; then echo "\$one" >> "\$folder/waits"; else echo "\$one" >&2; fi
+    done))
     rc=\$?
     if [ "\$rc" -le 1 ] && HOME=/dev/null jq -ce --arg root "\$root/" --argjson rc "\$rc" 'if type == "array" and (length > 0) == (\$rc == 1) then map(.file = \$root + .file) else error("the result and the exit do not agree") end' <<< "\$said"; then
         exit "\$rc"
     fi
+    [ "\$rc" != 75 ] || break
     sleep "\$try"
 done
 [ "\$rc" -gt 1 ] || rc=2

@@ -52,7 +52,6 @@ updates:
       - "/marketplace/plugins/telegram-himmel"
       - "/plugins/himmel-gh"
       - "/plugins/himmel-jira"
-      - "/marketplace/plugins/himmel-bus"
       - "/marketplace/plugins/luna-mcp"
       - "/scripts/config-ui/agui-web"
       - "/scripts/config-ui/tests/e2e"

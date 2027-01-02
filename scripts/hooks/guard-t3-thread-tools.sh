@@ -250,7 +250,7 @@ if [ -n "$driver_only" ]; then
 fi
 
 MAINT_ID=claudeAgent_maintainer-hooks
-RETASK_MARKER='> RETASK (maintainer): himmel-bus carries halt or narrow only; anything wider arrives as a message in this T3 thread'
+RETASK_MARKER='> RETASK (maintainer): every new instruction, a halt or a wider scope included, arrives as a message in this T3 thread'
 chief_maint_ok=0
 maint_route="" maint_checked=0 caller_sid=""
 
@@ -360,7 +360,7 @@ if [ "$needs_lib" = 1 ]; then
                 *) inherit_refused=1 ;;
             esac
             if [ "$inherit_refused" = 1 ]; then
-                refuse "$tool from a maintainer session (rule maintainer-inherit ($maint_route))" "a maintainer-hooks session never starts a thread without naming a non-maintainer instance, never schedules, and never acts on its own thread with a T3 tool (a child or continuation would keep the maintainer instance and its hook-integrity bypass). Name a non-maintainer instance, or report over himmel-bus." "maintainer-inherit ($maint_route)"
+                refuse "$tool from a maintainer session (rule maintainer-inherit ($maint_route))" "a maintainer-hooks session never starts a thread without naming a non-maintainer instance, never schedules, and never acts on its own thread with a T3 tool (a child or continuation would keep the maintainer instance and its hook-integrity bypass). Name a non-maintainer instance, or end your turn with the report in this thread." "maintainer-inherit ($maint_route)"
             fi
         fi
     fi
@@ -378,7 +378,7 @@ if [ "$needs_lib" = 1 ]; then
                   elif $t == "delegate_task" and ((($in.target | objects | .environmentId) // null) != null) then "a remote target.environmentId is not allowed"
                   elif ($prompt | type) != "string" then "the prompt must be a string"
                   elif ($prompt | split("\n") | any(test("^> \\*\\*Maintainer:\\*\\* hook-edit — .+")) | not) then "the prompt lacks the \"> **Maintainer:** hook-edit — <reason>\" line"
-                  elif ($prompt | split("\n") | any(. == $marker) | not) then "the prompt lacks the exact RETASK (maintainer) marker line"
+                  elif ($prompt | split("\n") | any(. == $marker) | not) then "the prompt lacks this exact line: \($marker)"
                   else empty end' <<<"$input" 2>/dev/null) \
                 || refuse "$tool" "Its tool_input could not be walked, so it cannot be checked." walk-failed
             if [ -n "$shape" ]; then

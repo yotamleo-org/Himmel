@@ -86,7 +86,7 @@ printf '#!/bin/sh\necho "%s"\n' "$k/$KP-1-N1-work-2027-01-01.md" > "$w/bin/list"
 cat > "$w/bin/approve" <<'APPROVE'
 #!/bin/sh
 echo asked >> "$APPROVED"
-echo "GO-SENT 77 1111111111111111111111111111111111111111 to N1 bus=#1 qid=go-pr-77"
+echo "GO-WRITTEN 77 1111111111111111111111111111111111111111 qid=go-pr-77"
 APPROVE
 chmod +x "$w/bin/list" "$w/bin/approve"
 : > "$w/approved"

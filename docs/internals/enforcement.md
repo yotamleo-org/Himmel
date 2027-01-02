@@ -72,12 +72,16 @@ Stages wired (a selection; `.pre-commit-config.yaml` holds the full set):
 - **Guardrail + fail-open-shape lints (pre-commit):** guardrail-matrices
   (egress invariants), fail-open-lint
   (fails-open-on-unknown shape lint).
-- **Oxlint ratchets (pre-commit):** oxlint-complexity-ratchet (no NEW
-  function above the audited max),
-  oxlint-hardening-zero-violations (bug-class hardening — zero violations;
-  pinned oxlint 1.94.0, with root/cwd diagnostics; findings and tool/JSON
-  failures block, while only a missing `bunx` fails open),
-  test-honesty-ratchet (`scripts/lint/check-test-honesty.sh` — refuses a
+- **Oxlint:** `scripts/lint/check-oxlint.mjs` with the rules in
+  `scripts/lint/oxlintrc.json`: a complexity of at most 30, unused and undefined
+  names and bug-class rules, in every JavaScript and TypeScript file and every Node program without an ending, except build output,
+  fixtures and folders whose `VENDORED.md` is already on the base. The `oxlint` lint of
+  `scripts/ci/lint-changed.sh` runs the base copy of both, so a change cannot
+  weaken them for itself, and refuses only findings the base version of a
+  touched file did not have; an older function above 30 may not grow. The full run on main (`--all`) refuses the rules
+  of severity `error` anywhere. The pinned version is the one in
+  `scripts/lint/landmines/package.json`; a run that cannot be read is red.
+- **Test honesty:** test-honesty-ratchet (`scripts/lint/check-test-honesty.sh` — refuses a
   NEW inline fixed sleep, raised test timeout or unsignaled poll in a JS/TS
   test file, a disable directive aimed at those rules, and a config change
   that switches them off; in the per-file allow maps in
@@ -423,8 +427,7 @@ See [`docs/luna/pr-lane-guard.md`](../luna/pr-lane-guard.md) for the consumer se
 Covers both prompt-stage events: `UserPromptSubmit` (fires on submit, sees the
 raw typed text) and `UserPromptExpansion` (fires when a slash command expands,
 can block the expansion, and matches on `command_name`). **Neither event is
-wired in either lane today** — the one script written against either ships
-unwired, deliberately, because `.claude/settings.json` is operator-only.
+wired in either lane today**, and no script in the repository uses one.
 
 **Neither `.claude/settings.json` nor `.codex/hooks.json` has a
 `UserPromptSubmit` key** — no hook fires on prompt submit in either lane.
@@ -434,68 +437,6 @@ leftover Codex copy, which cost several processes on every
 Codex prompt to reach a guaranteed `exit 0`. (`inject-initiative.sh` is a real
 Claude-lane hook, but it fires on `SessionStart`, not `UserPromptSubmit` — see
 below.)
-
-### `block-pr-check-args.sh` — `/pr-check` no-argument fence, SHIPPED UNWIRED
-
-The one script in the repo written against a prompt-stage event. It refuses
-`/pr-check` carrying any argument, so a stale `/pr-check <repo-path>` cannot
-review the CURRENT repo — and clear ITS marker — instead of the one meant.
-It fires on **`UserPromptExpansion`**, not `UserPromptSubmit`: that event
-carries `command_args` as a first-class field, so the hook reads the argument
-the harness already split out rather than parsing raw prompt text.
-
-**CLAUDE LANE ONLY.** `UserPromptExpansion` is a Claude Code harness event.
-`.codex/hooks.json` supports only `PreToolUse`, `PostToolUse`, `SessionStart`,
-`SessionEnd` and `Stop` — there is **no prompt-stage event in the Codex lane at
-all**, so this hook has nothing to attach to there and `/pr-check <path>` stays
-silently ignored under Codex even after the Claude side is wired. The Codex
-twin says so in its own words rather than inheriting the Claude runbook's
-"refused" wording. Closing that half needs a Codex-side event that does not
-exist today, or a different mechanism; it is tracked as unfinished, not done.
-
-**It is INERT until an operator wires it** — `.claude/settings.json` is not
-agent-writable, and as of this writing neither lane has a
-`UserPromptExpansion` key either, so an unwired checkout still silently
-ignores arguments:
-
-```json
-"UserPromptExpansion": [
-  { "matcher": "pr-check",
-    "hooks": [ { "type": "command",
-                 "command": "bash \"$HIMMEL_REPO/scripts/hooks/block-pr-check-args.sh\"" } ] }
-]
-```
-
-**Anchored on `HIMMEL_REPO`, deliberately not `CLAUDE_PROJECT_DIR`.** The rest
-of the hook stack is wired through `$CLAUDE_PROJECT_DIR` because those hooks
-guard work happening *in himmel*. This one does not: `/pr-check`'s supported
-foreign-repo lane is a session whose cwd IS the repo under
-review, so there `CLAUDE_PROJECT_DIR` resolves to the REVIEWED repo — and
-wiring a security hook through it would either execute a crafted repo's own
-`scripts/hooks/block-pr-check-args.sh` as a hook, or point at a path that does
-not exist so the guard silently never fires. `HIMMEL_REPO` arrives from outside
-any repo (adopt/setup writes it into settings.json `env`) and a reviewed repo
-cannot forge it. Same reasoning as `/pr-check`'s `<himmel_dir>`
-resolution: a guard must not be located by the thing it guards against.
-
-Fails **closed** (security fence, not a workflow nudge): missing `jq`, invalid
-JSON, or any unexpected rc exits 2. Wired with its matcher it only ever runs
-for `/pr-check`, so that bounds the blast radius to that one command. Bypass:
-`PR_CHECK_ARGS_OK=1` in the launching shell.
-
-**Why a hook and not runbook prose:** two in-prompt fixes were tried and
-both were rejected on review. Anything that lets the runbook OBSERVE the
-argument has already brought the untrusted value inside the boundary it is
-defending — so the refusal has to happen before the prompt is assembled.
-
-**Event-schema note for the next hook author (verified against `claude.exe`
-2.1.251, which disagrees with the published docs on two points that each
-produce a hook that silently never fires):** the payload fields are
-`command_args` and `prompt` — there is no `command_input` and no
-`expanded_prompt`; blocking is top-level `{"decision":"block"}` or exit 2,
-because `hookSpecificOutput.permissionDecision: "deny"` is **PreToolUse-only**;
-and the matcher compares against the bare `command_name` (`pr-check`, no
-leading slash).
 
 ## Claude PreToolUse Hooks
 
@@ -3147,7 +3088,7 @@ that hook, for a file it sources, for its guard data or for the runner's input
 translation (`harness-tool-translate.js`, `harness-tool-map.json`), the runner
 denies instead of honouring the bypass, with a `never-bypass:` reason. After the
 first edit to those files every T3 MCP call in that session is denied, so such a
-worker uses `gh` and himmel-bus until the PR merges. Other hooks, the Bash chain
+worker uses `gh` and its Results bullets until the PR merges. Other hooks, the Bash chain
 included, keep the bypass. The set acts only on a failed check: a session that
 forges integrity state (repoints the local `origin/main`, writes its pin record,
 deletes its record) is not stopped, nor is a runner self-edit, nor the raw T3 API.
@@ -4251,8 +4192,8 @@ command through every runner the model lists, for a position the model cannot se
 that names a listed script and whenever the model cannot answer (no `shfmt`, a parse
 failure, a timeout): a workflow nudge falls back to the regex there. Each guard that calls
 `bash-ast.sh` picks its own answer to rc 2 (`shfmt` or `jq` missing) and rc 5 (the model ran
-past its time bound): it denies, or it reads the command with an older scan of its own, as
-`guard-bus-store.sh` does. That bound must stay inside the hook runner's
+past its time bound): it denies, or it reads the command with an older scan of its own.
+That bound must stay inside the hook runner's
 member window; a standalone hook with its own entry timeout caps it with `BASH_AST_MAX_S`.
 
 A **detached** run (`&`, `coproc`, `nohup`, `setsid`, `systemd-run`) is denied even with
@@ -4535,13 +4476,11 @@ to ask either.
 
 ### `guard-worker-milestone-message.sh` — chief-spawned worker milestone-as-message deny
 
-PreToolUse, matcher `SendMessage|mcp__himmel-bus__send|mcp__plugin_himmel-bus_himmel-bus__send`
-(the bus tool under both of its names), keyed on `HIMMEL_CONSOLE_LEG=1` like the
+PreToolUse, matcher `SendMessage`, keyed on `HIMMEL_CONSOLE_LEG=1` like the
 two worker guards above. A worker's `READY`, `MERGED`, `WRAPPED`, `LIVE`, `RESOLVED`
 or `CHECKPOINT` is a Results bullet: the chief's waiter already wakes the chief on
 the bullet, so the same text sent as a message costs the chief a second turn.
-The text read is `tool_input.message` for `SendMessage` and `tool_input.b` for the
-bus tool; a text that is absent or not a string passes. It is refused when its
+The text read is `tool_input.message`; a text that is absent or not a string passes. It is refused when its
 first word, after leading whitespace, is exactly one of the six markers (case
 sensitive; `READY-TO-SIGN`, `ready`, and a pasted bullet `- 21:30 READY …` pass).
 The deny names `scripts/handover/chief-kit/append-results.sh` and names no bypass.
@@ -4557,25 +4496,14 @@ not a security fence: fails open on missing `jq`, malformed or empty stdin.
 Off switch: `MILESTONE_MESSAGE_OK=1` in the launching shell (a per-call prefix
 does not reach the hook process).
 
-**The Bash path.** `bus send <to> <body-file>` is refused by
-`marketplace/plugins/himmel-bus/bin/bus` itself, which reads the body file's bytes
-after the shell is done with them, so no quoting or expansion shape reaches it
-unparsed. It uses the same six markers, exemptions, off switch and refusal text, and
-a refused send appends no record and no ack. No Bash-matcher entry runs the hook.
-
 **Limits.**
-- The bus half is accident prevention: both halves read the caller's environment,
-  so a per-call change to it (`env -u HIMMEL_CONSOLE_LEG bus send …`) or a direct
-  write of the bus record passes. A ceilings-ledger row records it.
-- A bus body over 1500 bytes is delivered as its summary `s`, which is not checked.
 - A marker that is not the first word passes.
 - Older refusal texts still tell a worker to "send READY to your chief"
   (`go-gate.sh`, `merge-on-green.sh`, `go.sh`, `merge-fork-pr.sh`,
   `guard-t3-thread-tools.sh`); a worker that obeys one is refused once and the
   refusal text corrects it.
 
-Claude lane only: `SendMessage` and the himmel-bus MCP tool are Claude-session
-tools. Suite: `marketplace/plugins/himmel-bus/tests/test-cli.sh`.
+Claude lane only: `SendMessage` is a Claude-session tool.
 
 ### `redirect-webfetch-walled-hosts.sh` — WebFetch redirect for walled hosts
 
@@ -6346,7 +6274,7 @@ boundary an agent runs under.
 The Jira auto-transition is opt-in per merge: without `--jira-transition` `merge-on-green.sh` merges, then only records `jira-transition=skip=partial key=<KEY> status-unchanged` on the `MERGED` audit line and posts the PR body's `Remaining:` line as a Jira comment — the ticket status is never changed — so the caller decides (a worker reads its brief's `completes-ticket: yes|no` line, `docs/handover/worker-preface.md` § Shipping); with the flag it comments and transitions the ticket named by the PR title's `[PROJ-N]` tag (never an Epic — a Story is transitioned like a Task; any unreadable step degrades to a `skip=…` result, never a failed merge). It stays opt-in rather than heuristic because no "no other open PR" check can detect sibling work still owed. A PR carrying two ticket tags transitions only the first.
 It also exits 17 for a chief-spawned worker (`policy-refused phase=chief-worker`: `HIMMEL_CONSOLE_LEG` is set, as on every T3 worker instance) and for a himmel change (`phase=himmel-change`), which GitHub merges once its checks are green; a broken or truncated GO library refuses too (`phase=worker-lib`). Both are asked before the marker clear, so a refused call changes nothing and a dry run reports the refusal. No file lifts them. `scripts/chokepoints.json` registers the marker, so a per-call `HIMMEL_CONSOLE_LEG=` prefix is denied. On the direct `gh pr merge` path, `go_gate` also refuses while a judge NO-GO stands at the pull request's head, at a later head, or at an earlier head that no later judge GO covers, by the same `go_nogo_pair` rule the chokepoint applies, and refuses when the verdicts or the harness checkout's `origin` cannot be read, or when `origin` names another repository than the pull request's while that checkout holds the head commit. When no `verdicts/` folder exists under the handover root there is nothing to read, so it allows. `chief_worker` also counts a session with the `HIMMEL_CONSOLE_JUDGE` marker, so a judge is blocked from writing its own `GO` by this same gate. That marker also drives the write fence below.
 
-**Plugin-bump recheck.** A PR that changes files under `marketplace/plugins/<p>/` raises `<p>`'s `.claude-plugin/plugin.json` version above the base's, so `himmel-update` refreshes the version-keyed install caches at once; one equal case passes, stated below; a plugin new to the base or removed whole has no version to compare. A version edit with no other change in that plugin is refused (a manifest edit beyond `version` counts as a change). A release cut, the PR that changes the root `VERSION` file, has its own rule: no plugin it touches may end at or below the version the base already ships, a bump-only plugin included. In range mode a version equal to the base tip's passes for a non-release PR only when the plugin has a manifest at the merge-base, the PR raised it from there, every first-parent commit since the merge-base that touches that manifest carries the same old or the same new version, and none touches `VERSION`, so two PRs that raced from one base both merge without a re-push; a release cut stays strictly above the tip the gate fetched, and no PR is accepted at an equal version after a commit since its merge-base touched `VERSION`. Until a higher version of that plugin ships, the base can hold several contents under one version: `himmel-update` reinstalls such a cache (`scripts/lib/plugin-cache-drift.sh`), a marketplace install keeps the first content of that version. The merge-on-green audit line names an accepted equal version as `equal=<plugin>@<version>`. The checker is `scripts/check-plugin-drift.sh --bump-required`: the pre-commit hook `plugin-version-bump-required` runs it on the staged diff, judged against the branch base so a later commit needs no second bump, except a commit that changes `VERSION`, which is judged against `HEAD`; the CI job `plugin-version-bump` runs the base tip's copy over the PR range. `chief-kit/ready-check.sh` item 9 applies the same rule inline. `merge-on-green.sh` exits 23 when a PR touching `marketplace/plugins/` fails the rule against the live base, so a sibling's bump merged after CI ran still counts. It runs the checker from a freshly fetched base-tip copy (with `scripts/lib/vm-mode.sh`); a checker blob that cannot be read OR is empty refuses (an empty script exits 0), and a checker that exits 0 without one of its fixed success lines (`every changed plugin carries a version bump above the base` / `no plugin version changed outside a release cut`, kept so an older base-tip checker still reads as a verdict / `release cut: every changed plugin version is above the base` / `no plugin files changed`, whole line) refuses too, so a newline-only or unrelated-output stub is no verdict. `scripts/check-plugin-drift.sh` is in `ci-trust-paths.txt` because the gate executes it (`vm-mode.sh` is covered by `^scripts/lib/`). Residual window: a sibling PR merging between the recheck and `gh pr merge` is not seen; closing it needs a server-side merge queue or required up-to-date branch, like the base-retarget window.
+**Plugin-bump recheck.** A PR that changes files under `marketplace/plugins/<p>/` raises `<p>`'s `.claude-plugin/plugin.json` version above the base's, so `himmel-update` refreshes the version-keyed install caches at once; one equal case passes, stated below; a plugin new to the base or removed whole has no version to compare. A version edit with no other change in that plugin is refused (a manifest edit beyond `version` counts as a change). A release cut, the PR that changes the root `VERSION` file, has its own rule: no plugin it touches may end at or below the version the base already ships, a bump-only plugin included. In range mode a version equal to the base tip's passes for a non-release PR only when the plugin has a manifest at the merge-base, the PR raised it from there, every first-parent commit since the merge-base that touches that manifest carries the same old or the same new version, and none touches `VERSION`, so two PRs that raced from one base both merge without a re-push; a release cut stays strictly above the tip the gate fetched, and no PR is accepted at an equal version after a commit since its merge-base touched `VERSION`. Until a higher version of that plugin ships, the base can hold several contents under one version: `himmel-update` renews such an installed copy (`scripts/lib/plugin-cache-drift.sh`), a marketplace install keeps the first content of that version. The merge-on-green audit line names an accepted equal version as `equal=<plugin>@<version>`. The checker is `scripts/check-plugin-drift.sh --bump-required`: the pre-commit hook `plugin-version-bump-required` runs it on the staged diff, judged against the branch base so a later commit needs no second bump, except a commit that changes `VERSION`, which is judged against `HEAD`; the CI job `plugin-version-bump` runs the base tip's copy over the PR range. `chief-kit/ready-check.sh` item 9 applies the same rule inline. `merge-on-green.sh` exits 23 when a PR touching `marketplace/plugins/` fails the rule against the live base, so a sibling's bump merged after CI ran still counts. It runs the checker from a freshly fetched base-tip copy (with `scripts/lib/vm-mode.sh`); a checker blob that cannot be read OR is empty refuses (an empty script exits 0), and a checker that exits 0 without one of its fixed success lines (`every changed plugin carries a version bump above the base` / `no plugin version changed outside a release cut`, kept so an older base-tip checker still reads as a verdict / `release cut: every changed plugin version is above the base` / `no plugin files changed`, whole line) refuses too, so a newline-only or unrelated-output stub is no verdict. `scripts/check-plugin-drift.sh` is in `ci-trust-paths.txt` because the gate executes it (`vm-mode.sh` is covered by `^scripts/lib/`). Residual window: a sibling PR merging between the recheck and `gh pr merge` is not seen; closing it needs a server-side merge queue or required up-to-date branch, like the base-retarget window.
 
 **Solo mode.** An adopted project with one person and no chief selects it with `git config himmel.mergeMode solo` in the anchor's local config; `adopt.sh` ships `merge-on-green.sh` and the files it needs (`check-pr-title.sh`, `ticket-id-internal.sh`, `ticket-id-internal-authors.txt`, `chokepoints.json`). Solo mode relaxes no gate an adopted project can run: green checks with every review thread resolved (check-ci), the trust-path, main-red and privacy gates, and `ARMAUTOMERGE` all still apply, and a PR touching a trust path is refused. For the `gh pr merge` hook only a himmel chief signs that GO for an adopted project (`go.sh --repo <owner/name> --trust-reviewed <qid>`), and only for a repo listed with `merge_allowed` true in `scripts/guardrails/himmel-adopted.json` on the harness repo's default branch (shipped empty), on a judge record written with `write-verdict.sh --repo <owner/name>`. `merge-on-green.sh` refuses such a PR for every caller, with or without that GO; the operator merges it in the forge web UI or with a raw `gh pr merge`, both of which bypass the script and so nothing enforces the list there. The optional forge branch rules are the way to enforce it on those paths. The one skip is in the static re-check: an adopted project carries none of the harness's registries, so a check whose script is absent from the merge result is skipped and audited per check (`STATIC-RECHECK skipped check=<name> reason=solo-absent`), while a script that is present still runs and still fails closed (exit 24); outside solo mode a missing script is still exit 24. A chief-spawned worker and a himmel change are refused in solo mode too (exit 17), and any value other than `solo` fails closed (`phase=solo-invalid-mode`). A solo merge's MERGING and MERGED audit lines end in `mode=solo`; without the config nothing changes.
 
@@ -6531,39 +6459,6 @@ signal; **second** drift is a structural escalation due — don't wait for the
 third, by then the rule has lost authority and Claude is rationalising
 bypasses. `default-rule` is fine as the FIRST layer; its next layer after
 drift is structural, not "stronger CLAUDE.md prose." Prose does not enforce.
-
-### himmel-bus store guard: no hook list starts it
-
-`guard-bus-store.sh` stays in the repository, and no hook list starts it any
-more. A session's own shell can reach the message store; the hash chain shows a
-direct write to a message log afterwards, within the limits the revision channel
-names, and a bus message is never an authority by itself
-([revision channel §4](retask-channel.md#4-what-this-does-not-do-residual-risk-priced)).
-Preventing a direct write needs a second system user (phase 2). When it is
-started, the program refuses:
-
-| Denied | Matched as |
-|---|---|
-| any Bash command that names the bus root (read or write) | `himmel/bus` followed by `/`, end of word or any char outside `[A-Za-z0-9_.-]` (so `himmel/bus.json` is not the root), and not preceded by `[A-Za-z0-9_-]`, in any spelling of the state home |
-| any Bash command whose `.cwd` is under the bus root, or is the himmel state dir (`$XDG_STATE_HOME/himmel` normalised after appending `/himmel`) while the command has a bounded `bus` token with or without a slash (`grep -r . bus`, `tar cf - bus`) | the payload `cwd` (text and `readlink -m`); `bus status` run from the state dir is over-denied on purpose |
-| a command that names the state dir (`state/himmel`, `$XDG_STATE_HOME/himmel`, `${XDG_STATE_HOME}/himmel`) and a bounded `bus` token anywhere | closes the in-command `cd ~/.local/state/himmel && cat bus/log/x` form |
-| a `bus` call split over lines with backslash-newline (`b\<nl>us`, `reg\<nl>ister`) | continuations are joined (the pair removed, as bash does) before the segment split |
-| a verb that can spell `register`/`bind`/`rebind` without writing it (`$'reg\x69ster'`, `$'\162egister'`, `reg$x`, `r?gister`, `reg[i]ster`, `re${x}ister`, `reg$(printf i)ster`) after a `bus`-able word in the segment | same normaliser as the `bus` side: ANSI-C escapes and expansions become `*`, the whole word is glob-matched against the three verbs, and a bare `$x` (no literal character) is not a verb, so `bus send c $BODY` stays allowed; a bare variable-held verb is a residual |
-| a word that can spell `bus` without writing it: `b''us`, `b?s`, `b[u]s`, `b*s`, `b{u,x}s`, `b${x}us`, `$'\x62'us`, `b$(true)us`, ``b`true`us``, `b""us`; a glob or expansion right under `himmel/` | per path component, quotes and parens dropped, each expansion or command substitution replaced by `*`, then glob-matched against `bus`; the early exit lets any payload with a quote (a JSON-escaped `\"` included), backtick, `$`, glob character, backslash or brace through to these rules |
-| a substitution body (`$(bus register x)`, `echo "$(bus rebind z)"`, `cat <(bus bind y)`, backticks) | an opener left open by the word split (`$(`, `<(`, `>(`, backtick, `${`) ends its word and the text after it starts a segment of its own; an opener alone is never a `bus` or verb candidate, so `diff <(sort a) <(sort b)`, `gh pr create --title "$(git log -1) ..." --body "$(cat f)"` and `echo $((a + b)) $((c + d))` stay allowed; an opener glued to a word (`b$(printf u)s`) keeps the segment; a body is nested: the outer state is saved when it opens and OR-ed back at its `)` or closing backtick (a close never lowers it), so `bus $(true) register x`, `bus <(:) rebind x`, `( bus --summary ')' register x )` and ``echo `bus --summary \) bind x 1` `` still pair `bus` with the verb; a body inherits the outer state, a close never found keeps the rest of the segment outer (fail closed), and parens are counted without modelling quotes (store access by permission or ownership is the structural answer) |
-| a path spelled with `//` or `/./` (`himmel//bus`, `himmel/./bus`) | repeated slashes and `/./` are collapsed before matching |
-| `bus register`, `bus bind`, `bus rebind` | a bounded `bus` word, then a bounded verb later in the same segment (split on `;` `&` `|` newline), so `bin/bus register`, `bus --role judge register x`, `bus 'register' x` and `"bus" register x` count; `bus send c /tmp/register.txt` does not |
-| assigning `HIMMEL_BUS_*` (`X=1 cmd`, `export`, `env`) | `HIMMEL_BUS_<name>=` (`+=` too) in the raw text and in the quote- and backslash-stripped text (`HIMMEL_BUS_"NAME"=x`, `HIMMEL_BUS_NA\ME=x`); a non-plain word holding `=` is run through the same normaliser, and its name part (before the first `=`) is denied when it glob-matches a `HIMMEL_BUS_*` variable the repo uses or the pattern `HIMMEL_BUS_*` (`HIMMEL_BUS_${x}=1`, `HIM${y}EL_BUS_NAME=x`, `$'HIMMEL_BUS_NAME=x'`); a name with no literal character (`env "$K=$V" cmd`) is a residual; reading one is not an assignment |
-| Write/Edit/MultiEdit/NotebookEdit on a path under the bus root | the path text, or its `readlink -m` resolution |
-
-`bus status|peers|wait|send|adopt` and everything else stay allowed, silently.
-**Fails closed only for its subject:** a payload it cannot parse (missing `jq`,
-bad JSON, a non-string command) is scanned as raw text and denied when it names
-the bus root; otherwise it is allowed, so a hook bug never locks a session out.
-Bypass when it is started: `BUS_STORE_GUARD_OK=1` in the launching shell.
-It reads text, not a parsed shell command, so it can miss a write and it can
-refuse a command that only quotes the store's path. Suite:
-`scripts/hooks/test-guard-bus-store.sh`.
 
 ### Hook-integrity pin: monotonic re-pin + anchor-tamper fence
 

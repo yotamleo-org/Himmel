@@ -182,11 +182,11 @@ fence_pairs() {
 build_mcp_json() {
     local p="$1" out="$2" n
     jq -e --arg p "$p" '.profiles[$p]
-        | (if has("mcpServers") then (.mcpServers | type == "object" and all(.[]; type == "object") and all(keys[]; test("^[A-Za-z0-9._-]+$"))) else true end)
-        and (if has("optionalMcpServers") then (.optionalMcpServers | type == "array" and all(.[]; type == "string" and test("^[A-Za-z0-9._-]+$"))) else true end)
-        and (if has("catalogMcpServers") then (.catalogMcpServers | type == "array" and all(.[]; type == "string" and test("^[A-Za-z0-9._-]+$"))) else true end)
+        | (if has("mcpServers") then (.mcpServers | type == "object" and all(.[]; type == "object") and all(keys[]; test("^[A-Za-z0-9.-]+$"))) else true end)
+        and (if has("optionalMcpServers") then (.optionalMcpServers | type == "array" and all(.[]; type == "string" and test("^[A-Za-z0-9.-]+$"))) else true end)
+        and (if has("catalogMcpServers") then (.catalogMcpServers | type == "array" and all(.[]; type == "string" and test("^[A-Za-z0-9.-]+$"))) else true end)
         and (if has("mcpEnv") then (.mcpEnv | type == "object" and all(.[]; type == "object" and all(.[]; type == "string") and all(keys[]; test("^[A-Za-z_][A-Za-z0-9_]*$")))) else true end)' "$REGISTRY" >/dev/null 2>&1 \
-        || die 2 "profile '$p': mcpServers must be an object of server objects, optionalMcpServers and catalogMcpServers lists of names, every name made of letters, digits, . _ -; mcpEnv must map a server name to an object of string variables"
+        || die 2 "profile '$p': mcpServers must be an object of server objects, optionalMcpServers and catalogMcpServers lists of names, every name made of letters, digits, . -; mcpEnv must map a server name to an object of string variables"
     for n in $(jq -r --arg p "$p" --slurpfile pp "$PLUGIN_PROFILES" '(.profiles[$p].optionalMcpServers // [])[] as $n
         | select((($pp[0].mcpCatalog // {})[$n]) == null or ((($pp[0].mcpCatalog // {})[$n] | tostring) | contains("${"))) | $n' "$REGISTRY"); do
         echo "antigravity-profiles: skip optional MCP server '$n': not in mcpCatalog, or it needs a checkout path" >&2
@@ -428,12 +428,6 @@ run_smoke() {
             smoke_line PASS instance "$id is an enabled instance in T3's settings"
         else
             smoke_line FAIL instance "T3's settings has no enabled $id (run himmel-update with the agy_design_profile flag on, or provider-instances.sh --apply)"
-        fi
-        t="$HOME/.himmel/config.json"
-        if [ -f "$t" ] && jq -e --arg i "$id" '(.t3.instance_narrow // null) | type == "array" and index($i) != null' "$t" >/dev/null 2>&1; then
-            smoke_line PASS allowlist "$id is in .t3.instance_narrow"
-        else
-            smoke_line FAIL allowlist "$id is not in .t3.instance_narrow of ~/.himmel/config.json (paste the line himmel-update printed)"
         fi
     done
     echo "== local CLIs (optional, INFO only)"

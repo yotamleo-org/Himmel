@@ -60,8 +60,6 @@
 ^scripts/handover/chief-kit/go-deliver\.sh$
 ^scripts/lanes/lib/claude-sessions\.sh$
 ^scripts/telegram/chief-census\.sh$
-^marketplace/plugins/himmel-bus/bin/bus$
-^marketplace/plugins/himmel-bus/lib/
 # Programs that approved or merged by themselves. They are gone; a change that brings one back still needs the trust review.
 ^scripts/handover/chief-kit/auto-go\.sh$
 ^scripts/handover/(chief-kit/)?silent-go-merge\.sh$

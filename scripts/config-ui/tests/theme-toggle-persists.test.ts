@@ -22,7 +22,7 @@ describe("test-theme-toggle-persists", () => {
     expect(first.theme).toBe("dark");
     expect(first.root.dataset.theme).toBeUndefined();
     expect(css("tokens.css")).toMatch(/:root\[data-theme="light"\]/);
-    expect(n.railMarkup({ token: "a", current: "config" })).toContain('data-theme-toggle aria-pressed="false"');
+    expect(n.railMarkup({ current: "config" })).toContain('data-theme-toggle aria-pressed="false"');
   });
 
   test("choosing light persists across a reload, and choosing dark again persists too", () => {
@@ -33,7 +33,7 @@ describe("test-theme-toggle-persists", () => {
     const reload = load(storage);
     expect(reload.theme).toBe("light");
     expect(reload.root.dataset.theme).toBe("light");
-    expect(n.railMarkup({ token: "a", current: "config", theme: reload.theme })).toContain('aria-pressed="true"');
+    expect(n.railMarkup({ current: "config", theme: reload.theme })).toContain('aria-pressed="true"');
     n.toggleTheme(reload.root, storage);
     expect(load(storage).theme).toBe("dark");
   });
