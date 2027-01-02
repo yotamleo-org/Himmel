@@ -51,4 +51,7 @@ STUB
 EOF
 printf 'program | grep -q a\n' >> plain.sh
 judge; say $? "here-strings, files, fixed texts, comments, other programs' text and scripts without pipefail are fine"
+
+git checkout -q -b moved base && git mv old.sh moved.sh || exit 2
+judge; say $? "a script that only moves has no new line"
 exit "$bad"

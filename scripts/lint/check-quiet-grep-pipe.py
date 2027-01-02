@@ -65,10 +65,11 @@ def main(argv):
         return 2
     base = git("merge-base", argv[2], "HEAD").strip()
     red = 0
-    for path in git("diff", "--name-only", "-z", "--diff-filter=d", base, "HEAD", "--", "*.sh", "*.bash").split("\0"):
-        if not path:
-            continue
-        new = added(git("diff", "-U0", "-M", base, "HEAD", "--", path))
+    fields = iter(git("diff", "--name-status", "-z", "-M", "--diff-filter=d", base, "HEAD", "--", "*.sh", "*.bash").split("\0")[:-1])
+    for status in fields:
+        names = [next(fields) for _ in range(2 if status[0] in "RC" else 1)]
+        path = names[-1]
+        new = added(git("diff", "-U0", "-M", base, "HEAD", "--", *names))
         for number, line in findings(git("show", f"HEAD:{path}")):
             if number in new:
                 print(f"{path}:{number}: {line}")
