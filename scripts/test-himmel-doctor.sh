@@ -1079,10 +1079,9 @@ if command -v node >/dev/null 2>&1 && command -v jq >/dev/null 2>&1; then
     t="$(mktemp -d)"; mkdir -p "$t/claude"; write_settings "$t/claude" "$WRAPPER"
 
     fixtureRepo="$t/fixture-repo"
-    mkdir -p "$fixtureRepo/scripts/install" "$fixtureRepo/scripts/jira/dist" "$fixtureRepo/scripts/bitbucket/dist" "$fixtureRepo/scripts/lib"
+    mkdir -p "$fixtureRepo/scripts/install" "$fixtureRepo/scripts/jira/dist" "$fixtureRepo/scripts/lib"
     cp "$REPO_ROOT/scripts/install/manifest.json" "$fixtureRepo/scripts/install/manifest.json"
     : > "$fixtureRepo/scripts/jira/dist/index.js"
-    : > "$fixtureRepo/scripts/bitbucket/dist/index.js"
     : > "$fixtureRepo/scripts/lib/doc-guard-map.sh"
 
     targetC16="$t/target"

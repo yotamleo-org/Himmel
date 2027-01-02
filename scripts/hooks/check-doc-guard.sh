@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Doc-guard: block ADDING a himmel command/skill without updating its catalog.
+# Doc-guard: block a new command/skill without its catalog, and a user-facing change without a look at llms.txt.
 # himmel-contributor-only (gated by .himmel-dev). pre-commit = staged set;
 # --pre-push = push range. rc: 0 pass | 1 violation | 2 cannot-evaluate.
 set -euo pipefail
@@ -44,24 +44,30 @@ else
     added=$(git diff --cached --name-only --diff-filter=A)
     touched=$(git diff --cached --name-only)
 fi
-[ -z "$added" ] && exit 0
+[ -z "$touched" ] && exit 0
 
 violations=""
-while IFS=$'\t' read -r re doc; do
-    [ -f "$doc" ] || continue
-    if grep -qE "$re" <<<"$added"; then
-        if ! grep -qxF "$doc" <<<"$touched"; then
-            hit=$(printf '%s\n' "$added" | grep -E "$re" | head -1)
+check_rows() {
+    local files="$2" looked="${3:-}" re doc hit
+    while IFS=$'\t' read -r re doc; do
+        [ -f "$doc" ] || continue
+        hit=$(grep -m1 -E "$re" <<<"$files") || continue
+        grep -qxF "$doc" <<<"$touched" || grep -qxF "$doc: still true" <<<"$looked" ||
             violations="${violations}     ${hit}  →  must also update ${doc}"$'\n'
-        fi
-    fi
-done < <(dgm_rows "$MAP" block add)
+    done < <(dgm_rows "$MAP" block "$1")
+}
+check_rows add "$added"
+if [ "$mode" = "--pre-push" ]; then
+    check_rows modify "$touched" "$(git log --format=%B "$base..HEAD")"
+fi
 
 [ -z "$violations" ] && exit 0
 cat >&2 <<EOF
-⛔ doc-guard: a command/skill was ADDED without updating its catalog.
+⛔ doc-guard: a page that has to keep up with this change was not touched.
 $violations
-   Fix: update the named doc in this change, or bypass for a doc-irrelevant
-   add with  DOC_GUARD_OK=1 git commit ...  (per-session env, not a prefix).
+   Fix: update the named doc in this change. For llms.txt: read it against your
+   change and repair what is no longer true. Nothing to repair: write the line
+       llms.txt: still true
+   into a commit message of this change. Bypass for a doc-irrelevant add with  DOC_GUARD_OK=1 git commit ...  (per-session env, not a prefix).
 EOF
 exit 1

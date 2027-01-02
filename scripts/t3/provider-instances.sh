@@ -894,7 +894,7 @@ if [ "$DROP" != '[]' ]; then
     if OPENED="$(bash "$HERE/thread-list.sh" --open "$drop_dir" 2>"$WORK/open.err")" \
         && printf '%s' "$OPENED" | jq -e '.instances | type == "object"' >/dev/null 2>&1; then
         printf '%s' "$OPENED" | jq -r --argjson drop "$DROP" '.instances as $o | $drop[] | select($o[.] != null)
-            | "provider-instances: \(.) is kept, because these threads on it are not settled: \($o[.] | join("; "))"' >&2
+            | "provider-instances: \(.) is kept, because these threads on it are not settled or still work: \($o[.] | join("; "))"' >&2
         KEPT="$(printf '%s' "$OPENED" | jq -r --argjson drop "$DROP" '.instances as $o | [$drop[] | select($o[.] != null)] | length')" || die 2 "jq failed"
         DROP="$(printf '%s' "$OPENED" | jq -c --argjson drop "$DROP" '.instances as $o | [$drop[] | select($o[.] == null)]')" || die 2 "jq failed"
     else

@@ -247,25 +247,22 @@ craft() {
   local d="$tmp/craft-$1" a="$tmp/art-$1"
   mkdir -p "$d" "$a"
   tar -xzf "$tgz" -C "$d" || return 1
-  mkdir -p "$d/himmel-9.9.9/scripts/jira/dist" "$d/himmel-9.9.9/scripts/jira/node_modules/dep" \
-           "$d/himmel-9.9.9/scripts/bitbucket/dist" "$d/himmel-9.9.9/scripts/bitbucket/node_modules"
+  mkdir -p "$d/himmel-9.9.9/scripts/jira/dist" "$d/himmel-9.9.9/scripts/jira/node_modules"
   echo 'console.log(1)' > "$d/himmel-9.9.9/scripts/jira/dist/index.js"
-  echo 'console.log(2)' > "$d/himmel-9.9.9/scripts/bitbucket/dist/index.js"
-  echo '{}' > "$d/himmel-9.9.9/scripts/jira/node_modules/dep/package.json"
-  [ "$2" = file ] && echo '{}' > "$d/himmel-9.9.9/scripts/bitbucket/node_modules/.package-lock.json"
+  [ "$2" = file ] && echo '{}' > "$d/himmel-9.9.9/scripts/jira/node_modules/.package-lock.json"
   tar -czf "$a/himmel-9.9.9-linux.tar.gz" -C "$d" himmel-9.9.9 || return 1
   ( cd "$a" && sha256sum himmel-9.9.9-linux.tar.gz > himmel-9.9.9-linux.tar.gz.sha256 )
 }
 if craft built file && craft emptynm empty; then
   env STUB_MODE= bash "$BODY" --work "$tmp/w-built" --tarball "$tmp/art-built/himmel-9.9.9-linux.tar.gz" --bundle "$art/fx.bundle" >"$tmp/built.log" 2>&1; rc=$?
   [ "$rc" -eq 0 ] && ok "T12 GREEN: a tarball carrying the built outputs passes the no-npm control (default paths)" || bad "T12 built tarball rejected" "rc=$rc: $(grep -E '^FAIL' "$tmp/built.log" | tr '\n' '|')"
-  has "$tmp/built.log" 'PASS  tarball carries prebuilt scripts/jira/dist/index.js' && has "$tmp/built.log" 'PASS  tarball carries prebuilt scripts/bitbucket/node_modules' \
+  has "$tmp/built.log" 'PASS  tarball carries prebuilt scripts/jira/dist/index.js' && has "$tmp/built.log" 'PASS  tarball carries prebuilt scripts/jira/node_modules' \
     && ok "T12 the control checked the real default paths, not a stand-in" || bad "T12 default paths were not checked"
   env STUB_MODE= bash "$BODY" --work "$tmp/w-nobuild" --tarball "$tgz" --bundle "$art/fx.bundle" >"$tmp/nobuild.log" 2>&1; rc=$?
   [ "$rc" -ne 0 ] && has "$tmp/nobuild.log" 'FAIL  tarball lacks prebuilt scripts/jira/dist/index.js \(adopter would need npm\)' \
     && ok "T12 RED: a --no-build tarball (no dist/, no node_modules/) FAILS the no-npm control" || bad "T12 no-build tarball accepted" "rc=$rc"
   env STUB_MODE= bash "$BODY" --work "$tmp/w-emptynm" --tarball "$tmp/art-emptynm/himmel-9.9.9-linux.tar.gz" --bundle "$art/fx.bundle" >"$tmp/emptynm.log" 2>&1; rc=$?
-  [ "$rc" -ne 0 ] && has "$tmp/emptynm.log" 'FAIL  tarball lacks prebuilt scripts/bitbucket/node_modules ' && ! has "$tmp/emptynm.log" 'FAIL  tarball lacks prebuilt scripts/jira' \
+  [ "$rc" -ne 0 ] && has "$tmp/emptynm.log" 'FAIL  tarball lacks prebuilt scripts/jira/node_modules ' && ! has "$tmp/emptynm.log" 'FAIL  tarball lacks prebuilt scripts/jira/dist' \
     && ok "T12 RED: an EMPTY node_modules/ FAILS, and only that path is named" || bad "T12 empty node_modules accepted or misreported" "rc=$rc"
 else
   bad "T12 could not build the crafted tarballs (controls would be vacuous)"
