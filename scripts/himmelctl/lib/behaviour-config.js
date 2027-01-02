@@ -198,8 +198,8 @@ function writeTarget(key) {
 function explain(key, legacyEnvFile, options, { own = true } = {}) {
   const local = confLocalPath(options);
   const conf = confPath(options);
-  const mine = own && PERSON_KEYS.has(key) ? layerFile('project-local') : null;
-  if (mine && sets(mine, key) && !ownConfProblem(mine)) return { value: readConf(mine)[key], layer: 'project.conf.local', file: mine };
+  const person = own && PERSON_KEYS.has(key) ? layerFile('project-local') : null;
+  if (person && sets(person, key) && !ownConfProblem(person)) return { value: readConf(person)[key], layer: 'project.conf.local', file: person };
   const project = own && PROJECT_KEYS.has(key) ? projectConfPath() : null;
   if (project && sets(project, key)) return { value: readConf(project)[key], layer: 'project.conf', file: project };
   for (const { file, read } of layers(options, key, legacyEnvFile)) {

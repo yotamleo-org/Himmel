@@ -23,7 +23,7 @@ const sign = (state) => (SIGN[state] ? `<svg class="sg" viewBox="0 0 14 14" aria
 const mark = (state) => `<span class="st" data-s="${state}">${sign(state)}${WORD[state]}</span>`;
 const button = (title, act, kind = "", off = false) => `<button class="btn ${kind}" data-variant="${LOOK[kind]}" type="button" data-do="${esc(act)}"${off ? " disabled" : ""}>${esc(title)}</button>`;
 const count = (n) => `${n} ${n === 1 ? "change" : "changes"}`;
-const whose = (c) => (c.project ? `Only ${c.project}` : "All projects");
+const whose = (c) => (c.person ? `Only for you in ${c.project}` : c.project ? `Only ${c.project}` : "All projects");
 const turned = (c) => `<p class="turned">${c.from ? `<span class="was">${esc(c.from)}</span><span aria-label="becomes">→</span>` : ""}<span>${esc(c.to)}</span></p>`;
 const section = (title, whom, inside, mine = false) => `<section class="ask"><header><h3>${esc(title)}</h3>${whom ? `<em class="whom${mine ? " mine" : ""}">${esc(whom)}</em>` : ""}</header>${inside}</section>`;
 
@@ -83,16 +83,17 @@ function list(model, ui, items, is, last, unfolded) {
 }
 
 function question(model, ui, item, row, off) {
-  const p = model.project, { path, title, help, options } = row.page, face = FACES[item.name] ?? {}, is = shown(row, p, ui.changes), fixed = p !== null && !row.perProject;
+  const p = model.project, { path, title, help, options } = row.page, face = FACES[item.name] ?? {}, is = shown(row, p, ui.changes), fixed = p !== null && (!row.perProject || is.person);
   const others = p === null ? model.projects.filter((x) => shownOwn(model, ui, x, path)) : [];
-  const whom = p === null ? (others.length ? `All projects except ${others.length > 2 ? others.length : others.join(", ")}` : "All projects") : is.own ? `Only ${p}` : fixed ? "All projects" : AS_ALL;
+  const whom = p === null ? (others.length ? `All projects except ${others.length > 2 ? others.length : others.join(", ")}` : "All projects") : is.own ? whose({ person: is.person, project: p }) : fixed ? "All projects" : AS_ALL;
   const offered = face.power === path ? options.filter((o) => o.value !== "off") : options;
   const rows = offered.map((o) => `<label class="opt${o.blocked ? " no-go" : ""}"><input class="input" type="radio" name="${esc(path)}" data-setting="${esc(path)}" value="${esc(o.value)}"${o.value === is.value ? " checked" : ""}${o.blocked || fixed || off ? " disabled" : ""}>
     <b>${logo(o.logo)}${esc(o.label)}</b>${o.value === row.page.default ? "<em>default</em>" : ""}<small>${esc([o.help, o.ask, o.blocked].filter(Boolean).join(" "))}</small></label>`).join("");
   const body = offered.length === 1 ? `<p>${esc(offered[0].help)}</p>` : `${help && !face.lead ? `<p>${esc(help)}</p>` : ""}<div class="rows" role="radiogroup" aria-label="${esc(title)}">${rows}</div>`;
-  const same = is.own ? button("Same as all projects again", `same:${path}`, "link") : "";
+  const person = is.person ? "<p>Set for you alone, in <code>.himmel/project.conf.local</code> of this project. Change it there.</p>" : "";
+  const same = is.own && !is.person ? button("Same as all projects again", `same:${path}`, "link") : "";
   const different = others.length ? section("Different for a project", "", `<div class="rows">${others.map((x) => `<a class="opt thing" href="${esc(addressOf(item.id, x))}">${FOLDER}<b>${esc(x)}</b><small>Has its own setting</small><i class="go"></i></a>`).join("")}</div>`) : "";
-  return section(face.heading ?? title, whom, body + same, is.own) + different;
+  return section(face.heading ?? title, whom, person + body + same, is.own) + different;
 }
 
 const shownOwn = (model, ui, project, path) => { const c = ui.changes.find((x) => x.project === project && x.path === path); return c ? c.value !== null : Boolean(model.own[project]?.includes(path)); };
@@ -105,7 +106,7 @@ function historyPage(model, ui, history) {
   const now = new Date(), days = Map.groupBy ? Map.groupBy(rows, (r) => dayOf(r.time, now)) : rows.reduce((m, r) => { const d = dayOf(r.time, now); return m.set(d, [...(m.get(d) ?? []), r]); }, new Map());
   const say = (r, side) => r[`${side}Label`] ?? r[side] ?? (r.projectName ? AS_ALL : "Himmel's default");
   const change = (r) => (r.secret ? { to: r.secret === "replaced" ? "Replaced" : "Removed" } : r.tooLong ? { to: "Changed, too long to show" } : { from: String(say(r, "from")), to: String(say(r, "to")) });
-  const line = (r) => `<li><time datetime="${esc(r.time)}">${clock(r.time)}</time><div><b>${esc(r.item ?? r.title ?? r.path)}</b><small>${esc(whose({ project: r.projectName }))}</small></div>${turned(change(r))}<small>${r.source === "page" ? "In the browser" : "By command"}</small>${r.canPutBack ? button("Put back", `put:${r.id}`, "", ui.changes.some((c) => c.id === r.id)) : "<i></i>"}</li>`;
+  const line = (r) => `<li><time datetime="${esc(r.time)}">${clock(r.time)}</time><div><b>${esc(r.item ?? r.title ?? r.path)}</b><small>${esc(whose({ person: r.layer === "project-local", project: r.projectName }))}</small></div>${turned(change(r))}<small>${r.source === "page" ? "In the browser" : "By command"}</small>${r.canPutBack ? button("Put back", `put:${r.id}`, "", ui.changes.some((c) => c.id === r.id)) : "<i></i>"}</li>`;
   return `<div class="set-wide"${ui.state === "saving" ? " inert" : ""}><div class="hist">${[...days].map(([day, of]) => section(day, "", `<ol class="rows">${of.map(line).join("")}</ol>`)).join("")}</div></div>`;
 }
 
@@ -153,7 +154,7 @@ export function renderSettings(model, ui, { history = null, login = "", unfolded
   const still = ui.state === "saving" ? " inert" : "", body = past ? historyPage(model, ui, history) : bodyOf(model, ui, item, powerRow, powerRow && !on, still);
   return `<div class="w21-setup"><div class="w21-status"><div class="set"${p ? ` data-for="${esc(p)}"` : ""} data-view="${ui.section ? "detail" : "list"}">${list(model, ui, items, past ? "history" : item.id, lastSaved(history), unfolded)}
     <a class="set-back" href="${esc(addressOf("", p))}">‹ All settings</a>
-    <div class="set-head"><h2 id="set-name" tabindex="-1">${past ? "History" : esc(item.name)}${p ? ` <span>for ${esc(p)}</span>` : ""}</h2>${powerOf(item, powerRow, on, fixed, still)}</div>
+    <div class="set-head"><h2 id="set-name" tabindex="-1">${past ? "History" : esc(item.name)}${p ? ` <span>for ${esc(p)}</span>` : ""}</h2>${powerOf(item, powerRow, on, fixed || (powerRow && shown(powerRow, p, ui.changes).person), still)}</div>
     <p class="set-lead">${esc(item?.lead ?? leadOf({ past, fixed, p, face }))}</p>${body}${saveBar(ui, login)}${ui.leave ? leaving([...ui.changes, ...ui.parts]) : ""}</div></div></div>`;
 }
 

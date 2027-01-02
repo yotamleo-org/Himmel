@@ -4604,12 +4604,16 @@ if [ "$DRY_RUN" -eq 0 ]; then
     step_skipped "${M_STEP[$_mi]}" && continue
     _mp="$(strip_trailing_slash "$(m_path "$_mi")")"
     case $'\n'"$_INDEX_KEPT" in *$'\n'"$_mp"$'\n'*) continue ;; esac
-    if [ -e "$_mp" ] || [ -L "$_mp" ]; then
-      echo "  ERROR: $_mp is still present after uninstall" >&2
-      STEPS_INCOMPLETE+=("read-back: ${M_ID[$_mi]} $_mp still present")
-    else
-      echo "  verified: absent $_mp"
-    fi
+    _older=""
+    [ "${M_ID[$_mi]}" != settings-history ] || _older="$_mp.1"
+    for _rb in "$_mp" ${_older:+"$_older"}; do
+      if [ -e "$_rb" ] || [ -L "$_rb" ]; then
+        echo "  ERROR: $_rb is still present after uninstall" >&2
+        STEPS_INCOMPLETE+=("read-back: ${M_ID[$_mi]} $_rb still present")
+      else
+        echo "  verified: absent $_rb"
+      fi
+    done
   done
   if [ "${#STEPS_INCOMPLETE[@]}" -gt 0 ]; then
     echo "Uninstall INCOMPLETE — read-back found residue:" >&2
