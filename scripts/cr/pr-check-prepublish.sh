@@ -78,11 +78,17 @@ verify() {
 if [ "$verb" = verify ]; then verify; fi
 [ "$verb" = check ] || die "expected active, check or verify"
 
-failed=0 tests_at=none tested=0 linted=0 lint_why="" lint_secs="" small_red=0 tests_red=0 before_tests=0 recorded=0 machine_pid="" tail_pid="" push_first=""
+failed=0 tests_at=none tested=0 linted=0 lint_why="" lint_secs="" small_red=0 cause="" tests_red=0 before_tests=0 recorded=0 machine_pid="" tail_pid="" push_first=""
 broke() { printf 'FAIL %s: %s\n' "$1" "$2"; failed=1; }
 fail() {
     broke "$1" "$2"
-    if [ "$1" = tests ]; then tests_red=1; else small_red=1; fi
+    if [ "$1" = tests ]; then tests_red=1; return; fi
+    small_red=1
+    case "$cause $1" in
+        *" secret-scan" | *" leak-scan" | secret\ *) cause=secret ;;
+        *" lint" | lint\ *) cause=lint ;;
+        *) cause=text ;;
+    esac
 }
 pass() { printf 'PASS %s\n' "$1"; }
 tmp=$(tmpdir) || die "no scratch directory"
@@ -343,7 +349,7 @@ record_answers() {
     if [ "$small_red" = 1 ]; then small=no; fi
     if [ "$tested" = 0 ] || [ -s "$tmp/open" ]; then proof=none; fi
     if [ "$tests_red" = 1 ]; then proof=no; fi
-    set -- "small:$small:${lint_secs:-$SECONDS}"
+    set -- "small:$small:${lint_secs:-$SECONDS}${cause:+:$cause}"
     if [ "$tests_at" != none ]; then set -- "$@" "proof:$proof:$((SECONDS - before_tests))"; fi
     timeout 20 node --no-warnings "$anchor/state/gates.mjs" "$branch" "$tip" "$(git remote get-url origin)" "$@" > /dev/null 2>&1
 }

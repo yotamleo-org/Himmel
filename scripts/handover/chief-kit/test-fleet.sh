@@ -194,7 +194,7 @@ cat > "$W/open.json" <<'JSON'
  {"number":2003,"title":"feat(z): [@@KP@@-9003] gamma","headRefName":"feat/acme-9003","isDraft":false,
   "statusCheckRollup":[{"conclusion":"ACTION_REQUIRED","status":"COMPLETED"}]}]
 JSON
-sed -i.kpbak "s/@@KP@@/$KP/g" "$W/open.json"; rm -f "$W/open.json".kpbak  # prim-ok: test fixture placeholder fill
+sed -i.kpbak "s/@@KP@@/$KP/g" "$W/open.json"; rm -f "$W/open.json".kpbak
 
 run() {
     FLEET_QUEUE_LOCK="${FLEET_QUEUE_LOCK:-$W/bin/queue-lock}" FLEET_BANK="${FLEET_BANK:-$W/bin/bank}" \

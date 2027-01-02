@@ -20,8 +20,11 @@ cat >"$T/agy.sh" <<'STUB'
 case "$1" in
   --list) printf '%s\n' design creative ;;
   --resolve)
-    if [ -n "${STUB_AGY_MISSING:-}" ] && [ "$3" = creative ]; then
-      echo "antigravity-profiles: profile 'creative': skillAllow names with no skill on disk: $STUB_AGY_MISSING" >&2; exit 2
+    [ -z "${STUB_AGY_DEAD:-}" ] || { echo "antigravity-profiles: malformed registry" >&2; exit 2; }
+    for p in design creative; do echo 0 > "$3/$p.rc"; : > "$3/$p.err"; done
+    if [ -n "${STUB_AGY_MISSING:-}" ]; then
+      echo 2 > "$3/creative.rc"
+      echo "antigravity-profiles: profile 'creative': skillAllow names with no skill on disk: $STUB_AGY_MISSING" > "$3/creative.err"
     fi ;;
 esac
 STUB
@@ -30,7 +33,8 @@ cat >"$T/codex.sh" <<'STUB'
 case "$1" in
   --list) printf '%s\n' design creative ;;
   --dry-run)
-    if [ -n "${STUB_CODEX_MISSING:-}" ] && [ "$3" = creative ]; then
+    echo run >> "$STUB_CODEX_RUNS"
+    if [ -n "${STUB_CODEX_MISSING:-}" ]; then
       echo "codex-profiles: profile 'creative': required skill '$STUB_CODEX_MISSING' is not among the skills the Antigravity profile resolves" >&2; exit 2
     fi ;;
 esac
@@ -42,7 +46,9 @@ STUB
 printf '{"profiles":{"design":{"mcpServers":{"a":{"command":"sh"}}},"creative":{"mcpServers":{"a":{"command":"sh"}}}}}' >"$T/reg-ok.json"
 printf '{"profiles":{"design":{"mcpServers":{"a":{"command":"sh"}}},"creative":{"mcpServers":{"a":{"command":"no-such-mcp-cmd-12709"}}}}}' >"$T/reg-bad.json"
 
+export STUB_CODEX_RUNS="$T/codex-runs"
 run_e2e() {
+    : > "$STUB_CODEX_RUNS"
     T3_PE_MCP_STARTS="$T/plugin.mjs" T3_PE_PLUGIN_PROFILES="$T/plugin.mjs" T3_PE_AGY="$T/agy.sh" T3_PE_CODEX="$T/codex.sh" \
         T3_PE_CODEX_REGISTRY="${REG:-$T/reg-ok.json}" bash "$E2E" "$@" 2>&1
 }
@@ -51,11 +57,15 @@ out="$(run_e2e)"; rc=$?
 expect_eq "clean profiles pass" "$rc" 0
 expect_has "clean run reports every harness" "$out" "PASS antigravity_creative"
 expect_has "clean run reports codex" "$out" "PASS codex_creative_mcp"
+expect_eq "one Codex run answers for every profile" "$(grep -c run "$STUB_CODEX_RUNS")" 1
 
 out="$(STUB_AGY_MISSING=cook run_e2e)"; rc=$?
 expect_eq "a missing Antigravity skill fails closed" "$rc" 1
 expect_has "the missing skill is named" "$out" "FAIL antigravity_creative: rc=2 antigravity-profiles: profile 'creative': skillAllow names with no skill on disk: cook"
 expect_has "other profiles still pass" "$out" "PASS antigravity_design"
+out="$(STUB_AGY_DEAD=1 run_e2e)"; rc=$?
+expect_eq "a run that ends before any answer fails closed" "$rc" 1
+expect_has "and every profile says why" "$out" "FAIL antigravity_design: rc=2 antigravity-profiles: malformed registry"
 
 out="$(STUB_CODEX_MISSING=higgsfield-generate run_e2e)"; rc=$?
 expect_eq "a missing Codex skill fails closed" "$rc" 1
