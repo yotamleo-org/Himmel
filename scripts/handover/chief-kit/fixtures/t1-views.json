@@ -4,12 +4,6 @@
     { "key": "@@KP@@-2", "text": "operator words: approve the paid spend grant", "actor": "operator" },
     { "key": "@@KP@@-5", "text": "operator sign-off: ordinary spec hygiene", "actor": "chief" }
   ],
-  "specs": [
-    { "key": "@@KP@@-1", "marker": "", "actor": "chief" },
-    { "key": "@@KP@@-2", "marker": "OPERATOR-CRITICAL: spend-grant", "actor": "operator" },
-    { "key": "@@KP@@-5", "marker": "OPERATOR-CRITICAL: reverses-ruling", "actor": "operator" },
-    { "key": "@@KP@@-7", "marker": "asks_operator: true", "actor": "chief" }
-  ],
   "holds": [
     { "key": "@@KP@@-1", "class": "no-authority", "actor": "chief" },
     { "key": "@@KP@@-2", "class": "authority", "words": "Hold until I decide", "actor": "operator" },

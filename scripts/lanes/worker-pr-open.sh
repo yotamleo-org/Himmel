@@ -193,7 +193,7 @@ body_contract_check() {
         partial=yes
     fi
     [ "$partial" = yes ] && [ -n "$title_key" ] || return 0
-    ans=$(printf '%s' "${body//$'\r'/}" | python3 -I "$HERE/../lib/pr_remainder.py" "$title_key" 2>/dev/null) || ans="" # swallow-ok: no answer refuses below
+    ans=$(printf '%s' "${body//$'\r'/}" | python3 -I "$HERE/../lib/pr_remainder.py" "$title_key" 2>/dev/null) || ans=""
     case "${ans%%$'\t'*}" in
         remaining|owed) return 0 ;;
         handed-off) echo "ERR worker-pr-open: every remaining ask is deferred to another ticket, so this merge would complete $title_key but the brief says it is partial. Add a 'Remaining: <what stays on $title_key>' line." >&2 ;;
@@ -322,7 +322,7 @@ holds_set_body_line() {
 holds_narrow_apply() {
     local pr="$1" key="${HIMMEL_HOLD_KEY:-}" doc="${HIMMEL_HOLD_DOC:-}" repo
     if [ -z "$key" ] || [ -z "$doc" ] || ! command -v python3 >/dev/null 2>&1 || [ ! -r "$holds_py" ]; then return 0; fi
-    repo=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || return 0 # swallow-ok: no repo identity means no rows, and narrowing never fails a PR
+    repo=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || return 0
     python3 -I "$holds_py" narrow --apply --key "$key" --label "${HIMMEL_HOLD_LABEL:-}" --doc "$doc" --repo "${repo%/.git}" --pr "$pr" --base "$BASE" >/dev/null || true
 }
 
@@ -444,7 +444,7 @@ if [ -z "$existing_pr" ]; then
         echo "ERR worker-pr-open: /pr-check is still pending for branch '$branch' (cr-pending marker present) — finish /pr-check until it clears the marker, then open the PR" >&2
         exit 1
     fi
-    harness_common=$(git -C "$HERE" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || harness_common="" # swallow-ok: unresolvable harness root leaves the record check in force
+    harness_common=$(git -C "$HERE" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || harness_common=""
     toplevel=$(git rev-parse --show-toplevel)
     # shellcheck disable=SC2016 # JS template literal, not a shell expansion
     fork_payload=$(WT_BASE="$BASE" WT_HEAD="$branch" WT_CWD="$toplevel" node -e '

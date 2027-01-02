@@ -4,7 +4,7 @@ import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { closeT3Stores } from "../agui/fleet";
+import { closeT3Stores, t3StoreStats } from "../agui/fleet";
 import { foundSomething, gateOfTitle, gateTurns, mergeTurns } from "../gate-turns";
 // @ts-ignore the fixture is plain ESM
 import { noStateDb, seedSources, seedStatusDb } from "../../state/tests/status-fixture.mjs";
@@ -63,6 +63,19 @@ test("both stores are read for the shown project, a second read counts nothing t
     t3.close();
     const alone = gateTurns(() => ({ script: join(dir, "a", "b", "fleet.sh"), env: { ...env, ...noStateDb(dir) } }), () => now);
     expect((await alone()).map((a) => a.gate).sort()).toEqual(["judge", "review", "security"]);
+  } finally {
+    closeT3Stores();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("the page's own thread reads no answer of a gate: it stays free while the store is read", async () => {
+  const dir = mkdtempSync(join(realpathSync(tmpdir()), "gate-thread-"));
+  try {
+    const src = seedSources(dir), env = { PATH: process.env.PATH, T3_SEND_PROJECT: "/repo", ...noStateDb(dir), ...src.env };
+    closeT3Stores();
+    await gateTurns(() => ({ script: join(dir, "a", "b", "fleet.sh"), env }), () => Date.parse("2026-01-15T12:00:00Z"))();
+    expect(t3StoreStats(src.store)).toBe(null);
   } finally {
     closeT3Stores();
     rmSync(dir, { recursive: true, force: true });

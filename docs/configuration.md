@@ -601,8 +601,6 @@ install it starts leaves out the commit rules and names the command for you.
 | `jira.sectorField` | no | `scripts/jira/src/commands/sector.ts` | Jira custom field that holds the sector. |
 | `jira.sectorAreas` | yes | `scripts/jira/src/commands/sector-areas.ts` | Your own list of areas, once you change the recommended ones. |
 | `reports` | no | `scripts/himmelctl/lib/config-keys.json` | Report day zone and shift cut rule. |
-| `overlays.lanes` | no | `scripts/lanes/resolve.mjs` | Account-level lane overrides. |
-| `overlays.critics` | yes | `scripts/cr/critics-config.sh` | Account-level review critic overrides. |
 | `policy` | yes | `scripts/lib/load-dotenv.sh` | Gate policy scalars. |
 | `policy.FUNDED_MAX_PCT_CODEX` | yes | `scripts/lanes/funded-max-pct.mjs` | Used percent at which the Codex bank counts as spent, 1 to 100. |
 | `policy.guards` | yes | `scripts/lib/policy.mjs` | Mode of each registered guard. |
@@ -630,6 +628,7 @@ install it starts leaves out the commit rules and names the command for you.
 | `handover.root` | no | `scripts/himmelctl/bin.js` | Directory holding handover state. |
 | `luna.vaultPath` | no | `scripts/himmelctl/bin.js` | Absolute path of the luna vault. |
 | `himmel.repo` | no | `scripts/himmelctl/bin.js` | Absolute path of the himmel checkout. |
+| `minerva.gate` | no | `scripts/himmelctl/bin.js` | Before the first line of code. |
 | `tracker.teamMode` | no | `scripts/himmelctl/bin.js` | Team mode for the tracker board. |
 | `status.operatorView` | no | `scripts/himmelctl/bin.js` | Operator view of the Status page. |
 | `jira.testProject` | no | `scripts/himmelctl/bin.js` | Jira project the live tests may write to. |
@@ -744,6 +743,7 @@ sites are changed here.
 | Handover tools, graphify fence, overnight report, config-ui fleet/workers, statusline, lane-cost rows | `HANDOVER_DIR`; hop and worker-timeline additionally `USER_SLUG`; chief additionally `JIRA_PROJECT_KEY` |
 | GO gate, user-slug setup probe | `USER_SLUG` (GO gate separately reads `HANDOVER_DIR`) |
 | Chief ready-check | `TICKET_ID_PATTERN`, `JIRA_PROJECT_KEY` |
+| What a ticket needs first (`scripts/minerva/minerva.sh`) | `HIMMEL_MINERVA_GATE`, `TRACKER`, `JIRA_PROJECT_KEY` |
 | Commit-message hook | `TICKET_ID_REQUIRED`, `TICKET_ID_PATTERN`, `TICKET_ID_EXEMPT_AUTHORS`, `JIRA_PROJECT_KEY`, `TRACKER`, `CONVENTIONAL_COMMITS` |
 | Session injection hooks | Initiative: `HIMMEL_INITIATIVE`, `HIMMEL_AFK`, `HIMMEL_INITIATIVE_AFK`; freshness: `HIMMEL_DOC_FRESHNESS`; position: `HIMMEL_WHERE_ARE_WE`, `HIMMEL_WHERE_ARE_WE_STALE_HOURS`; worktree nudge: `HIMMEL_WORKTREE_NUDGE` |
 | Bank preflight | `HIMMEL_FLEET_CAP` (default 4): gate policy, set by hand in `~/.himmel/config.json` `.policy.HIMMEL_FLEET_CAP`. An exported or launcher-line value is ignored; a legacy `.env` line still applies, with a `DEPRECATED` notice. The config UI shows it read-only |
@@ -835,6 +835,43 @@ Every commit and the title of the pull request name the issue, like
 `fix: the player no longer falls through the floor (#12)`. The text of the pull
 request says `Fixes #12`: GitHub then links the two and closes the issue at the
 merge.
+
+#### Minerva: before the first line of code
+
+Before the first line of code an agent tells Himmel which files it will change and
+about how many new lines, and answers four questions: do two programs write the same
+record, does putting the old version back undo it, how does it know that the plan is
+right (seen, read or a guess), is it something that does not exist yet? It also writes
+down the check: how one sees, from end to end, that the change does what the ticket
+asks, and what that check shows today. A fault is made to happen first, and
+nothing starts on a guess. Himmel answers with a level:
+
+| Level | When | What happens |
+|---|---|---|
+| 1 | everything else | the agent goes on at once |
+| 2 | 200 new lines or more; or 50 when it touches installing, setting up or updating, or when two programs write the same record | a plan of at most a page, read once by another model |
+| 3 | 200 new lines or more, and also ten files in three folders, 300 lines of a page that users see, or something that putting the old version back does not undo | the same, after a small try when it is something new |
+
+When two programs write the same record or one waits for the other, the plan also has
+a small TLA+ model of it, or the bad orders walked through by hand where no checker
+is there. The plan also says what could stop the ticket later: a place to test, a sign-in, a
+decision that only you can take, another open change on the same files. The agent asks
+for those before it builds, not at the end.
+
+```bash
+himmelctl minerva                     # what to answer
+himmelctl minerva start 12 --lines 40 --two-writers no --undo yes --sure seen --new no \
+  --check "walk over the gap: the player jumps" --today "the player falls" src/player.js
+himmelctl minerva check 12            # has the change become larger than you said?
+himmelctl minerva show 12             # level, answers and the check, as JSON
+```
+
+`minerva start` writes the level, the check, the plan and the answer of the other model on the
+ticket and sets it to `In Progress`. Without it `himmelctl ticket status 12 "In Progress"`
+says what is missing. Tests and docs do not count as program code. It is on by
+default. Switch it off on the Configuration page, or with
+`himmelctl config set minerva.gate off`: in the folder of a project for that project
+only, elsewhere for the whole computer.
 
 #### Conventional Commits
 
@@ -1052,7 +1089,7 @@ each push, and every thread it posts must be resolved before GitHub merges.
 |---|---|---|---|
 | `AUTO_ARM_DISABLE` | unset | shell | `1` switches the cap watchdog (`scripts/hooks/auto-arm-on-cap.sh`) off, only where the Mac setup script added it; elsewhere nothing starts it |
 | `AUTO_ARM_THRESHOLD` (+ `AUTO_ARM_CHECK_INTERVAL`, `AUTO_ARM_CACHE`, `AUTO_ARM_STATE_DIR`, `AUTO_ARM_STALE_*`) | 90% five-hour, 100% week (60s, …) | env | the usage at which the watchdog blocks one tool call; outside T3 Code it also writes a snapshot and asks for a handover and a wind-down. It schedules nothing. Must be 0-100; a non-numeric or out-of-range value falls back to the defaults silently |
-| `CADENCE_USAGE_BURST_CAP` | 3 percentage points | launching shell | When the five-hour reading is unavailable, bank preflight refuses a weekly usage rise above this cap within the last hour. Set `CADENCE_USAGE_BURST_CAP=off` to skip this hourly check. `0` refuses any rise. An invalid value emits a warning and uses the default. |
+| `CADENCE_USAGE_BURST_CAP` | 3 percentage points | launching shell | When the five-hour reading is unavailable, bank preflight refuses a weekly usage rise of the same account above this cap within the last hour. Set `CADENCE_USAGE_BURST_CAP=off` to skip this hourly check. `0` refuses any rise. An invalid value emits a warning and uses the default. |
 | Recurring vault cadence | — | `scripts/luna/pipeline-cadence.sh arm` | daily harvest/synthesize + weekly health runs, per-job cheap model pins, `HIMMEL-Pipeline-*` dedup |
 
 
@@ -1089,7 +1126,7 @@ change; token and access config live *outside* the repo):
 | `TELEGRAM_AUTO_ACTIONS` | OFF | bridge .env *or* process env (process wins) | enables privileged bridge ops one by one, e.g. `/arm` (`arm-resume`, which sends the handover to the T3 chief thread), `/restart` (`restart`), `/mergepub` (`merge-public`) and the break-glass ops; the full op list is in the [bridge guide](telegram-bridge.md#emergency-lockdown) and [`scripts/telegram/README.md`](../scripts/telegram/README.md#break-glass-ops). The whole-value aliases `1`/`all`/`on`/`yes`/`true` enable only `arm-resume` + `restart`; every other op, `merge-public` included, must be named explicitly. An unrecognized token parses to nothing (the poller warns at startup, naming the dropped tokens) |
 | `TELEGRAM_CLAUDE_MODEL` | `route.mjs`, kind `telegram-run` | own .env | model pin for bounded bridge runs (never inherits your default) |
 | `TELEGRAM_MAX_CONCURRENT_RUNS` / `TELEGRAM_RETRY_MS` / `TELEGRAM_MAX_RETRIES` / `RUN_TIMEOUT_MS` | 2 / 15min / 3 / 30min | own .env | run concurrency/retry/deadline |
-| `WHISPER_MODEL` (+ `WHISPER_DIR`, `WHISPER_CLI`, `FFMPEG_BIN`, `TRANSCRIBE_TIMEOUT_MS`) | `ggml-small.bin` inside `WHISPER_DIR` (default `~/.himmel/whisper`) | environment of the bridge process (its `.env` file does not set it) | local voice transcription (whisper.cpp — audio never leaves the machine) |
+| `WHISPER_MODEL` (+ `WHISPER_DIR`, `WHISPER_CLI`, `FFMPEG_BIN`, `TRANSCRIBE_TIMEOUT_MS`) | `ggml-small.bin` inside `WHISPER_DIR` (default `~/.himmel/whisper`) | environment of the bridge process (its `.env` file does not set it); `WHISPER_MODEL` also in `himmel.conf` | local voice transcription (whisper.cpp — audio never leaves the machine) |
 | `TELEGRAM_ATTACHMENT_RETENTION_MS` | 7 days | own .env | attachment GC age |
 | `BRIDGE_ROOT` | `~/.claude/handover/bridge` | env | bridge session-state root |
 | `CR_PUBLIC_REPO` | `yotamleo-org/Himmel` | env | the pinned public repo `/mergepub` may merge into |

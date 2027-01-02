@@ -123,11 +123,16 @@ def substantive_fail(texts):
 def fix_commit_after(key, epoch):
     repo = os.environ.get('PROOF_MAIN_REPO') or str(HERE)
     ref = os.environ.get('PROOF_MAIN_REF') or 'origin/main'
-    result = subprocess.run(['git', '-C', repo, 'log', ref, '--fixed-strings', '--grep', '[' + key + ']', '--format=%ct'],
+    result = subprocess.run(['git', '-C', repo, 'log', ref, '--fixed-strings', '--grep', '[' + key + ']', '--format=%ct %H'],
                             capture_output=True, text=True, env=GIT_CHILD_ENV)
     if result.returncode:
         raise ValueError('cannot read the commits of %s to tell whether %s has new code: %s' % (ref, key, result.stderr.strip()))
-    return any(int(stamp) > epoch for stamp in result.stdout.split())
+    commits = [line.split() for line in result.stdout.splitlines()]
+    if not commits or any(int(stamp) > epoch for stamp, _ in commits):
+        return bool(commits)
+    landed = subprocess.run(['bash', str(HERE.parent / 'lib' / 'landed-at.sh'), repo, commits[0][1], str(epoch)],
+                            check=True, capture_output=True, text=True, env=GIT_CHILD_ENV).stdout
+    return int(landed) > epoch
 
 
 PR_REPO = 'yotamleo-org/Himmel'  # env-literal-ok: the canonical slug, read the way next-dispatchable.sh reads it
