@@ -210,7 +210,7 @@ ended nomachine 0 && told nomachine 'GitHub runs them on the pull request' && to
 [ "$#" != 0 ] || { ended starting 0 && told starting '1 green on a rented machine'; say $? "a machine that is being started may take longer than that" starting; }
 
 left() { [ "$(cat "$t/$1.gates")" = "fix/count $(git -C "$t/$1" rev-parse HEAD) $t/origin.git $2" ]; }
-left clean 'small:yes proof:yes' && left secret 'small:no' && left text 'small:no' && left lint 'small:no proof:yes' && left red 'small:yes proof:no' && left lintslow 'small:none proof:yes' && left light 'small:no' && left nomachine 'small:yes proof:none' && left notests 'small:yes'
+left clean 'small:yes proof:yes' && left secret 'small:no' && left text 'small:no' && left lint 'small:no proof:yes' && left red 'small:yes proof:no' && left lintslow 'small:none proof:yes' && left light 'small:no' && left tool 'small:none' && left nomachine 'small:yes proof:none' && left notests 'small:yes'
 say $? "the small checks and the proof each leave their answer, and a failed write does not stop the check"
 ended nochoice 1 && left alonebad 'small:none proof:none' && left nochoice 'small:yes proof:none' && ended norun 1 && left norun 'small:yes proof:none' && ended stopped 143 && left stopped 'small:yes proof:none' && ended partly 0 && told partly 'no result there for scripts/x/test-two.sh' && left partly 'small:yes proof:none'
 say $? "a check that could not run, was stopped or got only a part of its answers counts neither as yes nor as no"

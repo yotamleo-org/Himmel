@@ -179,10 +179,13 @@ choose_tests() {
 }
 left_to_github() { printf 'NOTE tests: %s; GitHub runs them on the pull request or at night\n' "$1"; }
 lint_open() { lint_why="$lint_why${lint_why:+; }$1"; }
+failed_lints() {
+    awk '/^PASS /{show=0} /^FAIL /{show=1} /^OFFBOX-/{show=0} show' "$1" | head -n 200 | sed "s#$tmp/merged/##g; s/^/    /"
+}
 show_lint() {
     linted=1
     fail lint "GitHub will refuse these lines:"
-    awk '/^PASS /{show=0} /^FAIL /{show=1} /^OFFBOX-/{show=0} show' "$1" | head -n 200 | sed "s#$tmp/merged/##g; s/^/    /"
+    failed_lints "$1"
 }
 join_main() {
     local tree joined
@@ -197,7 +200,9 @@ light_lints() {
     join_main || return
     git show "$newest:scripts/ci/lint-changed.sh" > "$tmp/lint-changed.sh" || { broke lint "main has no scripts/ci/lint-changed.sh"; return; }
     if SHELL_LINT_SKIP_SHELLCHECK=1 lint_runs; then return; fi
-    if grep -q '^FAIL ' "$tmp/linted"; then show_lint "$tmp/linted"; else broke lint "it did not run: $(tail -n 1 "$tmp/linted")"; fi
+    if grep -qE '^FAIL [a-z0-9-]+ \(exit 1\):$' "$tmp/linted"; then show_lint "$tmp/linted"
+    elif grep -q '^FAIL ' "$tmp/linted"; then broke lint "a lint could not run:"; failed_lints "$tmp/linted"
+    else broke lint "it did not run: $(tail -n 1 "$tmp/linted")"; fi
 }
 shellcheck_with() {
     if PATH="$1:$PATH" lint_runs shell-lint; then linted=1; pass lint
