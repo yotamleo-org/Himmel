@@ -79,8 +79,8 @@
         "options": [
           {
             "value": "on",
-            "label": "On",
-            "help": "Himmel checks every commit and pull request title."
+            "label": "Commits and pull requests",
+            "help": "Himmel checks every title."
           },
           {
             "value": "pull-requests",

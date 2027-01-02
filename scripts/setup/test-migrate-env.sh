@@ -2,6 +2,15 @@
 # Tests for migrate-env.sh, the one-step .env migration the update runs.
 set -uo pipefail
 
+PART=a
+if [ "${1:-}" = --part ]; then
+    case "${2:-}" in
+        a|b|c) PART="$2" ;;
+        *) echo "test-migrate-env.sh: --part takes a, b or c" >&2; exit 1 ;;
+    esac
+fi
+_part() { [ "$PART" = "$1" ]; }
+
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "$HERE/../.." && pwd)"
 
@@ -56,6 +65,7 @@ unset CLAUDECODE
 
 canary() { printf 'CANARY-%s-%s' "$1" "$(od -An -N4 -tx1 /dev/urandom | tr -d ' \n')"; }
 
+if _part a; then
 mkdir -p "$TMP/real"
 names=$(sed -n 's/^#\{0,1\}[[:space:]]*\([A-Z][A-Z0-9_]*\)=.*/\1/p' "$REPO/.env.example" | awk '!seen[$0]++')
 { for k in $names; do printf '%s=%s\n' "$k" "$(canary "$k")"; done
@@ -84,6 +94,7 @@ if cmp -s "$TMP/real/.env" "$TMP/real.orig" && [ ! -e "$HOME/.himmel" ] && [ ! -
     pass "the dry run writes nothing"
 else
     fail "the dry run wrote something"
+fi
 fi
 
 FX="$TMP/fx"
@@ -227,7 +238,15 @@ fixture_env() {
 }
 
 fxval() { sed -n "s/^$1=//p" "$TMP/st/.env"; }
+store="$HOME/.config/secrets/himmel.env"
+consent_fixture() {
+    fixture_env
+    cp -p "$TMP/st/.env" "$FX/.env"
+    fxput "$HOME/.himmel/config.json" '%s\n' "$1"
+}
+kitem() { fxadd "$KSTUB_STORE" 'service=himmel key=%s scope=user\t%s\n' "$1" "$2"; }
 
+if _part a; then
 fixture_env
 out=$(bash "$SCRIPT" --env "$TMP/st/.env" < /dev/null 2>&1)
 rc=$?
@@ -272,7 +291,6 @@ pol=$(node -e 'const p = JSON.parse(require("fs").readFileSync(process.argv[1], 
 if [ "$pol" = 1 ]; then pass "the policy key moved to config.json with its value"; else fail "config.json .policy.CR_REQUIRE_CROSS_MODEL is '$pol'"; fi
 cap=$(node -e 'const p = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).policy || {}; process.stdout.write(String(p.HIMMEL_FLEET_CAP))' "$HOME/.himmel/config.json" 2>/dev/null)
 if [ "$cap" = 7 ]; then pass "the legacy fleet cap moved to config.json .policy"; else fail "config.json .policy.HIMMEL_FLEET_CAP is '$cap'"; fi
-store="$HOME/.config/secrets/himmel.env"
 for k in UNREAD_SECRET READ_SECRET BITBUCKET_API_TOKEN; do
     got=$("$FX/scripts/lib/himmel-secrets" get --no-dotenv "$k" 2>/dev/null)
     case "$got" in "$k=CANARY-"*) pass "R1 $k reads back from the keyring" ;; *) fail "R1 $k is not served by the keyring" ;; esac
@@ -491,11 +509,6 @@ has "R11 an apply that exits 4 is incomplete, and the update does not fail" "rc=
 out=$(bash "$TMP/r11-step.sh" check 2>&1)
 has "R11 the dry run still maps to pending" "rc=0 status=pending" "$out"
 
-consent_fixture() {
-    fixture_env
-    cp -p "$TMP/st/.env" "$FX/.env"
-    fxput "$HOME/.himmel/config.json" '%s\n' "$1"
-}
 consent_fixture '{"version":1,"policy":{"ENV_MIGRATION_CONSENT":"1"}}'
 out=$(CLAUDECODE=1 bash "$TMP/update-step.sh" apply < /dev/null 2>&1)
 has "(a) consent applies with no terminal, in an agent session" "rc=0 status=updated" "$out"
@@ -885,7 +898,9 @@ mv "$FX/scripts/lib/himmel-secrets.real" "$FX/scripts/lib/himmel-secrets"
 if [ "$rc" = 1 ]; then pass "R18 a failing names list stops the run (exit 1)"; else fail "R18 a failing names list exited $rc: $out"; fi
 has "R18 the run says it could not read the secret names" "cannot read the secret names" "$out"
 if cmp -s "$TMP/st/.env" "$TMP/r18.env.orig"; then pass "R18 .env is untouched"; else fail "R18 .env changed"; fi
+fi
 
+if _part b; then
 fixture_env
 r19v=$(fxval BITBUCKET_API_TOKEN)
 apply_tty y
@@ -988,7 +1003,6 @@ env_only() {
     fxput "$TMP/st/.env" '# station .env\n%s\nHIMMEL_FLEET_CAP=7\n' "$1"
     chmod 600 "$TMP/st/.env"
 }
-kitem() { fxadd "$KSTUB_STORE" 'service=himmel key=%s scope=user\t%s\n' "$1" "$2"; }
 fresh_backup() { find "$HOME/.himmel/env-backups" -name 'env.*' -newer "$TMP/st.orig" -type f | sort | tail -n 1; }
 
 r20n=0
@@ -1297,7 +1311,9 @@ fxput "$TMP/st/.env.migrate.$$" 'dummy\n'
 apply_tty y
 if [ ! -e "$TMP/st/.env.migrate.$p7dead" ]; then pass "P7 the dead run's copy is gone"; else fail "P7 the dead run's copy stays"; fi
 if [ -e "$TMP/st/.env.migrate.$$" ]; then pass "P7 a live run's copy stays"; else fail "P7 a live run's copy was removed"; fi
+fi
 
+if _part c; then
 fixture_env
 grep -v -E '^(HANDOVER_DIR=|USER_SLUG=|CR_|HIMMEL_FLEET_CAP=)' "$TMP/st/.env" > "$TMP/st/.env.new" && mv "$TMP/st/.env.new" "$TMP/st/.env"
 kreset
@@ -1844,6 +1860,7 @@ if [ "$rc" = 0 ] && [ "$wrc" = 0 ]; then pass "a policy move and a concurrent re
 # shellcheck disable=SC2016
 both=$(node -e 'const d = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")); process.stdout.write(`${d.reports?.report_day} ${d.policy?.CR_REQUIRE_CROSS_MODEL}`)' "$HOME/.himmel/config.json" 2>/dev/null)
 if [ "$both" = "utc 1" ]; then pass "both writers' keys hold"; else fail "after the race config.json holds '$both'"; fi
+fi
 
 if [ "$FAILED" -gt 0 ]; then
     echo "test-migrate-env: $FAILED FAILED"
