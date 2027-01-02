@@ -12,7 +12,8 @@ import sys
 GONE = '(folder left out)'
 TOKEN = re.compile(r'(?:\\+ |[^\s"\'`()<>|;&=,\[\]{}:\\])+')
 QUOTED = re.compile(r'(["\'`])(.+?)\1')
-PREFIX = re.compile(r'(?:> |- |worktree: )*')
+PLAIN = re.compile(r'[^/\s"\'`\\]{1,255}')
+PREFIX = re.compile(r'(?:> |- )*(?:(?:date|repo|branch|worktree|session_id|source): )?')
 HOME = os.path.expanduser('~')
 
 
@@ -21,6 +22,8 @@ class Folders:
         self.known = known
         self.left_out = functools.lru_cache(maxsize=None)(self._left_out)
         self.names_one = functools.lru_cache(maxsize=None)(self._names_one)
+        self.spaced = functools.lru_cache(maxsize=None)(self._spaced)
+        self.is_folder = functools.lru_cache(maxsize=None)(os.path.isdir)
         listed = [os.path.expanduser(line) for line in listed.split('\n') if line]
         self.listed = {f for line in listed for f in (line, os.path.realpath(line))}
         self.in_text = [re.compile(re.escape(f) + r'(?![\w-]|\.\w)') for f in self.listed if f != '/']
@@ -45,7 +48,7 @@ class Folders:
 
     def _names_one(self, word):
         word = re.sub(r'\\+ ', ' ', word).rstrip('.,!?')
-        if '\0' in word or not word:
+        if '\0' in word or not re.search(r'\w', word):
             return False
         word = os.path.expanduser(word)
         like_a_path = '/' in word or re.search(r'\w\.\w{1,8}$', word)
@@ -59,13 +62,45 @@ class Folders:
                 return True
         return False
 
+    def _spaced(self, folder):
+        try:
+            with os.scandir(folder) as found:
+                return sorted((e.name for e in found if ' ' in e.name and e.is_dir()), key=len, reverse=True)
+        except OSError:
+            return []
+
+    def starts_with_one(self, text, start):
+        """True when a path through a left-out folder starts there; its names may hold spaces."""
+        for folder in ['/'] if text.startswith('/', start) else self.bases:
+            at = start
+            while True:
+                while text.startswith('/', at):
+                    at += 1
+                plain = PLAIN.match(text, at)
+                name = next((n for n in self.spaced(folder) if text.startswith(n, at)
+                             and not re.match(r'[\w-]', text[at + len(n):at + len(n) + 1])), plain and plain[0])
+                if not name:
+                    break
+                folder = os.path.normpath(os.path.join(folder, name))
+                at += len(name)
+                if not self.is_folder(folder):
+                    break
+                if self.left_out(folder) or self.left_out(os.path.realpath(folder)):
+                    return True
+                if not text.startswith('/', at):
+                    break
+        return False
+
     def in_line(self, line):
         line = line.replace('${HOME}', HOME).replace('$HOME', HOME)
-        for text in {line, re.sub(r'\\+', '/', line)}:
+        line = re.sub(r'(?<![\w/])~(?=/)', lambda _: HOME, line)
+        for text in {line, re.sub(r'\\+[nrt]', ' ', line), re.sub(r'\\+', '/', line)}:
             if any(f.search(text) for f in self.in_text):
                 return True
             words = TOKEN.findall(text) + [q[2] for q in QUOTED.finditer(text) if '/' in q[2]]
             if any(self.names_one(w) for w in words):
+                return True
+            if ' ' in text and any(self.starts_with_one(text, t.start()) for t in TOKEN.finditer(text)):
                 return True
         return False
 
@@ -77,7 +112,7 @@ def main():
         stream.reconfigure(encoding='utf-8', errors='surrogateescape', newline='')
     last = ''
     for line in sys.stdin:
-        if folders.in_line(line):
+        if folders.in_line(line) or (drop and folders.names_one(line.rstrip('\r\n'))):
             if drop:
                 continue
             line = PREFIX.match(line)[0] + GONE + '\n'

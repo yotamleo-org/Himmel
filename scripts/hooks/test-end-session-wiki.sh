@@ -1191,22 +1191,26 @@ left_out_sandbox() {
     SB="$(make_repo_sandbox)"
     mkdir -p "$SB/listed dir" "$SB/proj/marked/deep" "$SB/home/.config/claude-glm"
     : > "$SB/proj/marked/.salus"
+    mkdir -p "$SB/proj/two words"
+    : > "$SB/proj/two words/.salus"
+    printf 'x\n' > "$SB/proj/two words/namesix.md"
     printf '%s\n' "$SB/listed dir" > "$SB/home/.config/claude-glm/phi-roots"
     printf 'x\n' > "$SB/proj/marked/deep/nameone.md"
-    (cd "$SB/proj" && git add marked && git -c user.name=t -c user.email=t@example.invalid commit -q -m "add") || return 1
+    (cd "$SB/proj" && git add marked "two words" && git -c user.name=t -c user.email=t@example.invalid commit -q -m "add") || return 1
     printf 'y\n' > "$SB/proj/marked/deep/nameone.md"
+    printf 'y\n' > "$SB/proj/two words/namesix.md"
     printf 'u1\n' > "$SB/proj/unrelated.txt"
 }
 left_out_transcript() {
     local agent="$1" text
-    text="$(printf 'All done.\nI read %s/listed dir/namefour.md too.\nSee "marked/deep/namefive.md".\nThe rest is in docs/plan.md.' "$SB")"
+    text="$(printf 'All done.\nI read %s/listed dir/namefour.md too.\nSee "marked/deep/namefive.md".\nAnd two words/nameseven.md as well.\nAnd %s/proj/two words.\nThe rest is in docs/plan.md.' "$SB" "$SB")"
     set -- "cat $SB/proj/marked/deep/nameone.md" "cp '$SB/listed dir/nametwo.md' ." \
         "cat marked/deep/namethree.md" "git status --short"
     case "$agent" in
         Claude) jq -cn --arg t "$text" '
             {timestamp:"2026-06-17T00:00:00Z",type:"user",message:{role:"user",content:"start"}},
             ($ARGS.positional[] | {timestamp:"2026-06-17T00:00:01Z",type:"assistant",message:{role:"assistant",content:[{type:"tool_use",name:"Bash",input:{command:.}}]}}),
-            {timestamp:"2026-06-17T00:00:02Z",type:"assistant",message:{role:"assistant",content:[{type:"tool_use",name:"Edit",input:{file_path:"marked/deep/nameone.md"}},{type:"tool_use",name:"Edit",input:{file_path:"unrelated.txt"}},{type:"text",text:$t}]}}' --args "$@" ;;
+            {timestamp:"2026-06-17T00:00:02Z",type:"assistant",message:{role:"assistant",content:[{type:"tool_use",name:"Edit",input:{file_path:"marked/deep/nameone.md"}},{type:"tool_use",name:"Edit",input:{file_path:"two words/namesix.md"}},{type:"tool_use",name:"Edit",input:{file_path:"unrelated.txt"}},{type:"text",text:$t}]}}' --args "$@" ;;
         Codex) jq -cn --arg t "$text" '
             {timestamp:"2026-06-17T00:00:00Z",type:"session_meta",payload:{id:"made-up"}},
             ($ARGS.positional[] | {timestamp:"2026-06-17T00:00:01Z",type:"response_item",payload:{type:"function_call",name:"exec_command",arguments:({cmd:.}|tojson)}}),
@@ -1222,10 +1226,10 @@ for agent in Claude Codex Antigravity; do
     left_out_transcript "$agent"
     run_hook "$SB" Stop >/dev/null
     NOTE="$(find "$SB/vault" -name '*.md' -print)"
-    if [ -f "$NOTE" ] && ! grep -Eq 'name(one|two|three|four|five)|listed dir|marked' "$NOTE"; then
+    if [ -f "$NOTE" ] && ! grep -Eq 'name(one|two|three|four|five|six|seven)|listed dir|two words|marked' "$NOTE"; then
         pass "$agent: no section of the note names a left-out folder"
     else
-        fail "$agent: the note names a left-out folder: $(grep -En 'name(one|two|three|four|five)|listed dir|marked' "$NOTE" 2>&1)"
+        fail "$agent: the note names a left-out folder: $(grep -En 'name(one|two|three|four|five|six|seven)|listed dir|two words|marked' "$NOTE" 2>&1)"
     fi
     if [ -f "$NOTE" ] && note_section "$NOTE" "Files Touched" | grep -Fxq -- "- \`unrelated.txt\`" && grep -Fxq 'files_touched: 1' "$NOTE" &&
         grep -Fxq 'git status --short' "$NOTE" && grep -Fxq '> All done.' "$NOTE" && grep -Fxq '> The rest is in docs/plan.md.' "$NOTE" &&
@@ -1237,15 +1241,17 @@ for agent in Claude Codex Antigravity; do
     rm -rf "$SB"
 done
 
-left_out_sandbox && left_out_transcript Codex
-run_hook "$SB" Stop "$SB/proj/marked" >/dev/null
-NOTE="$(find "$SB/vault" -name '*.md' -print)"
-if [ -f "$NOTE" ] && grep -Fxq 'worktree: (folder left out)' "$NOTE" && ! grep -Fq 'proj/marked' "$NOTE"; then
-    pass "a session inside a left-out folder does not name it"
-else
-    fail "a session inside a left-out folder names it"
-fi
-rm -rf "$SB"
+for folder in marked "two words"; do
+    left_out_sandbox && left_out_transcript Codex && git -C "$SB/proj" checkout -q -b fix/x
+    run_hook "$SB" Stop "$SB/proj/$folder" >/dev/null
+    NOTE="$(find "$SB/vault" -name '*.md' -print)"
+    if [ -f "$NOTE" ] && grep -Fxq 'worktree: (folder left out)' "$NOTE" && grep -Fxq "branch: (folder left out)" "$NOTE" && ! grep -Fq "proj/$folder" "$NOTE"; then
+        pass "a session inside a left-out folder ($folder) does not name it"
+    else
+        fail "a session inside a left-out folder ($folder) names it"
+    fi
+    rm -rf "$SB"
+done
 
 left_out_sandbox && left_out_transcript Codex
 rm -f "$SB/home/.config/claude-glm/phi-roots" && mkdir "$SB/home/.config/claude-glm/phi-roots"
