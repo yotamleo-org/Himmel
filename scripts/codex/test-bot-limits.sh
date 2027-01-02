@@ -47,7 +47,7 @@ mkdir -p "$USER_HOME/packages/bin"; cp "$T/codex" "$USER_HOME/packages/bin/codex
 limits() { printf '{"cwd":"%s","closed":[%s],"write":[%s],"hosts":[%s]}\n' "$1" "$2" "$3" "$4" > "$T/limits.json"; }
 good() { limits "$WORK" "\"$CLOSED\"" "\"$OUTBOX\"" '"github.com","api.github.com"'; }
 run() {
-  rm -f "$SEEN"/*
+  rm -f "${SEEN:?}"/*
   OUT="$(printf 'the question\n' | CODEX_HOME="$USER_HOME" CODEX_BIN="${PROGRAM:-$T/codex}" CODEX_JOBS_DIR="$T/jobs" CODEX_REAP_HELPER="$T/reap" \
     HIMMEL_FLOW_RUNS_LEDGER="$T/ledger.jsonl" LEAK="${LEAK:-}" bash "$DISPATCH" --bot-limits "$T/limits.json" "$@" 2>&1)"
   RC=$?
