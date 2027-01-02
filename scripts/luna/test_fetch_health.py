@@ -92,6 +92,7 @@ assert SPEC and SPEC.loader
 fetch_health = importlib.util.module_from_spec(SPEC)
 sys.modules[SPEC.name] = fetch_health
 SPEC.loader.exec_module(fetch_health)
+fetch_health.clip_settings._egress = dict
 _REAL_PRIMARY_REPO_ROOT = fetch_health.primary_repo_root
 fetch_health.primary_repo_root = lambda: _HOME
 
