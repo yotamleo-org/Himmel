@@ -323,18 +323,25 @@ The checks above run on your computer. A click on **Merge** at GitHub passes the
 a change while a check is red, whoever merges it. In your project:
 
 ```bash
-himmelctl main-rule          # which checks ran on your last changes, and whether GitHub waits for them
+# which checks ran on your last changes, and whether GitHub waits for them
+node ~/himmel/scripts/himmelctl/bin.js main-rule
+```
+
+To change it:
+
+```bash
 himmelctl main-rule set      # asks you, then sets the rule
 himmelctl main-rule remove   # asks you, then takes it out again
 ```
 
-- The install asks the same question once, when your project has checks that GitHub could wait for.
+- The install asks the same question in your own terminal, when your project has checks that GitHub could wait for
+  and no such rule yet.
 - The rule asks for a pull request and for the checks that ran on every one of the last five merged pull requests.
   A check that runs only for some changes is left out, because GitHub would wait for it forever.
 - `set` and `remove` work only in your own terminal and only for an admin of the repository. A rule of your own
   stays as it is.
 - GitHub offers such rules for public repositories, and for private ones with a paid plan.
-- Uninstalling Himmel leaves the rule in place and names the command that takes it out.
+- Uninstalling Himmel leaves the rule in place and says how to take it out.
 
 ## A notes vault for this project (optional)
 

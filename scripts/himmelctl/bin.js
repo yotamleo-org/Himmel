@@ -3528,7 +3528,7 @@ async function cmdInstall(args) {
 
 async function cmdInstallAndOffer(args) {
   const rc = await cmdInstall(args);
-  if (rc === 0 && !args.dryRun && !args.declined && shouldPrompt(args) && loadProfile(cachePath()).scope !== 'user') {
+  if (rc === 0 && !args.dryRun && !args.declined && !args.fromProfile && loadProfile(cachePath()).scope !== 'user') {
     await require('./lib/main-rule.js').offer({ ask: askLineSafe });
   }
   return rc;
@@ -3694,6 +3694,7 @@ async function cmdUninstallProject(args) {
 async function cmdUninstall(args) {
   if (args.scope) return cmdUninstallProject(args);
   let offboard = null;
+  const projects = stateLib.listTargets().map((p) => p.path);
   const header = (purgeState) => {
     console.log('himmelctl: this will offboard himmel from this machine —');
     console.log('  plugins, scheduled jobs, git hooks, and settings.json wiring.');
@@ -3708,6 +3709,10 @@ async function cmdUninstall(args) {
   };
   const afterRun = () => {
     if (offboard) checkUninstallCompleteness(offboard.unwireItems);
+    for (const dir of projects) {
+      const rule = require('./lib/main-rule.js').line(dir);
+      if (rule && rule.ours !== null) console.log(`  The rule at GitHub stays for ${dir}: a change with a red check is refused there. To take it out: ${rule.page}`);
+    }
   };
   return uninstallWrapperLib.runUninstallWrapper(args, { bashPath: resolveBash(), repoRoot: repoRoot(), header, afterRun });
 }
@@ -3906,7 +3911,7 @@ async function cmdStatus(args) {
   const notSetUp = report.items.filter((r) => r.desired === true && r.severity === 'n/a').length;
   console.log(`${report.summary.red} red, ${report.summary.degraded} degraded, ${report.summary.green} green, ${report.summary.na} n/a${notSetUp > 0 ? ` (${notSetUp} of them desired but not set up: see the n/a rows above)` : ''}`);
   printOrphanedBundleInfo();
-  const rule = scope === 'project' ? require('./lib/main-rule.js').line() : null;
+  const rule = scope === 'project' && !fromClone ? require('./lib/main-rule.js').line() : null;
   if (rule) console.log(rule.required.length > 0 ? `GitHub refuses a change while one of these is red: ${rule.required.join(', ')}` : 'GitHub does not wait for your checks: himmelctl main-rule');
   return 0;
 }

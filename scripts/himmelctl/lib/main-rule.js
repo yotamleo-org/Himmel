@@ -54,7 +54,7 @@ function checksOfEveryChange({ name, branch }) {
   const merged = gh(['api', `repos/${name}/pulls?state=closed&sort=updated&direction=desc&per_page=50&base=${encodeURIComponent(branch)}`])
     .filter((p) => p.merged_at).slice(0, LOOK_BACK);
   const each = merged.map((p) => new Map([
-    ...gh(['api', `repos/${name}/commits/${p.head.sha}/check-runs?per_page=100`]).check_runs.map((c) => [c.name, { context: c.name, integration_id: c.app.id }]),
+    ...gh(['api', `repos/${name}/commits/${p.head.sha}/check-runs?per_page=100`]).check_runs.map((c) => [c.name, { context: c.name, ...(c.app && { integration_id: c.app.id }) }]),
     ...gh(['api', `repos/${name}/commits/${p.head.sha}/status`]).statuses.map((s) => [s.context, { context: s.context }]),
   ]));
   if (each.length === 0) return [];
@@ -69,9 +69,12 @@ function look(cwd) {
   return { repo, there, checks, possible };
 }
 
+const settingsPage = (name) => `https://github.com/${name}/settings/rules`;
+
 function describe({ repo, there, checks, possible }) {
   if (there.required.length > 0) return `GitHub refuses a change to ${repo.branch} while one of these is red: ${there.required.join(', ')}`;
   if (!there.offered) return WORDS.plan;
+  if (there.ours !== null) return `Himmel's rule is there but not in force on ${repo.branch}. Look at it: ${settingsPage(repo.name)}. To start again, in your own terminal: himmelctl main-rule remove, then himmelctl main-rule set`;
   if (checks.length === 0) return WORDS.noChecks;
   const ran = `GitHub does not wait for a check on ${repo.branch}. These ran on each of the last merged pull requests: ${checks.map((c) => c.context).join(', ')}`;
   return possible ? `${ran}\nTo let GitHub wait for them, in your own terminal: himmelctl main-rule set` : `${ran}\n${WORDS.notAdmin}`;
@@ -92,7 +95,7 @@ function set({ repo, checks }) {
   const now = rulesThere(repo);
   if (!checks.every((c) => now.required.includes(c.context))) throw new GhError('GitHub took the rule but does not show it on the branch; look at the repository\'s settings under Rules');
   console.log(`Done. ${describe({ repo, there: now, checks })}`);
-  console.log(`To change it: https://github.com/${repo.name}/settings/rules. To take it out: himmelctl main-rule remove`);
+  console.log(`To change it: ${settingsPage(repo.name)}. To take it out: himmelctl main-rule remove`);
 }
 
 const yes = (answer) => /^y(es)?$/i.test(answer.trim());
@@ -162,8 +165,9 @@ async function offer({ ask, cwd = process.cwd() }) {
 function line(cwd = process.cwd()) {
   if (!githubProject(cwd)) return null;
   try {
-    const { required, ours } = rulesThere(repository(cwd));
-    return { required, ours };
+    const repo = repository(cwd);
+    const { required, ours } = rulesThere(repo);
+    return { required, ours, page: settingsPage(repo.name) };
   } catch (e) {
     if (!(e instanceof GhError)) throw e;
     return null;

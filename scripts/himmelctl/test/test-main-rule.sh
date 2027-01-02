@@ -77,6 +77,26 @@ if [ "$(jq -c '[.[].name]' "$work/github/rulesets")" = '["mine"]' ]; then ok "a 
 in_terminal y remove
 says "and is not removed" "A rule of your own stays"
 
+fresh
+echo '[{"id":7,"name":"Himmel: checks before the main branch","rules":[]}]' > "$work/github/rulesets"
+rule; says "a rule of ours that was switched off at GitHub is named, not blamed on missing rights" "is there but not in force"
+
+mkdir -p "$work/home" "$work/cache" "$work/launchers" "$work/fixture/scripts"
+git init -q "$work/fixture" && printf '.env\n' > "$work/fixture/.gitignore"
+for s in adopt setup uninstall; do printf '#!/usr/bin/env bash\nexit 0\n' > "$work/fixture/scripts/$s.sh"; done
+chmod 755 "$work/fixture/scripts/"*.sh
+himmelctl_in_fixture() {
+  ( cd "$work/project" && PTY_INPUT="$1
+" HOME="$work/home" CLAUDE_CONFIG_DIR="$work/home/.claude" HIMMELCTL_CACHE_DIR="$work/cache" HIMMELCTL_BIN_DIR="$work/launchers" HIMMEL_LUNA_CONFIG_PATH="$work/cache/luna-config.json" HIMMEL_PROVENANCE_DIR="$work/cache/records" HIMMELCTL_REPO_ROOT="$work/fixture" HIMMELCTL_UI_HANDOFF=0 HIMMELCTL_OPERATOR_PROC="$root/scripts/himmelctl/test/fixtures/operator-proc-clean" python3 "$root/scripts/himmelctl/test/pty-run.py" 120 node "$root/scripts/himmelctl/bin.js" "${@:2}" ) > "$work/out" 2>&1
+}
+fresh
+himmelctl_in_fixture y install --scope project
+says "the documented install asks in the user's own terminal" "Turn this on? [y/N]"
+if [ "$(rules)" = 1 ]; then ok "and a yes there sets the rule"; else bad "the yes at the install"; fi
+HIMMELCTL_CACHE_DIR="$work/cache" node "$root/scripts/himmelctl/lib/state.js" add-target "$work/project" > "$work/out" 2>&1 || bad "the project is not on the list"
+himmelctl_in_fixture "" uninstall --yes
+says "taking Himmel off the computer says where the rule can be taken out" "To take it out: https://github.com/someone/thing/settings/rules"
+
 fresh; : > "$work/github/free"
 if rule; then says "a private project on the free plan gets a sentence" "only with a paid plan"; else bad "the free plan is an error"; fi
 fresh; echo '{"check_runs":[]}' > "$work/github/runs-a"
