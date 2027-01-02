@@ -7,7 +7,7 @@ import { breakdown, depth, rowsOf, trailOf } from "../public/status-breakdown.js
 import { ticketPage, ticketTop } from "../public/status-ticket.js";
 import { bellPanel, fleetHealth, needsPage } from "../public/status-notes.js";
 import { statusPage } from "../public/status-page.js";
-import { droppedRows, dropsFor, listsDropped } from "../public/status-dropped.js";
+import { droppedRows } from "../public/status-dropped.js";
 import { STALE_LINK } from "../public/nav.js";
 import { ageWords, filterNowItems, heldPullRequests, listCounts, nowItems, nowSummary, nowView, nowWords, orderChanged, parseFrontNote, plainTitle, writtenLine } from "../public/status-now.js";
 import { droppedBlock } from "../public/status-dropped.js";
@@ -182,7 +182,7 @@ async function onPage(hash: string, reply: (url: string) => Promise<Response>, b
   put("history", { replaceState() {}, pushState() {} });
   put("localStorage", { getItem: () => null, setItem() {} });
   put("scrollX", 0); put("scrollY", 0); put("scrollTo", () => {}); put("addEventListener", () => {}); put("removeEventListener", () => {});
-  put("fetch", (url: string) => (url === "/api/machines" ? Promise.resolve(Response.json({ listed: true, machines: [] })) : url.includes("part=closed") ? Promise.resolve(Response.json(fixture.closed)) : reply(url)));
+  put("fetch", (url: string) => (url === "/api/desk" ? Promise.resolve(Response.json({ desk: null })) : url === "/api/machines" ? Promise.resolve(Response.json({ listed: true, machines: [] })) : url.includes("part=closed") ? Promise.resolve(Response.json(fixture.closed)) : reply(url)));
   page.document = { createElement: (tag: string) => new El(tag), createElementNS: (_: string, tag: string) => new El(tag), getElementById: () => host, addEventListener() {}, removeEventListener() {}, visibilityState: "visible", activeElement: null };
   try {
     await body(host, (next) => { reply = next; });
@@ -223,6 +223,25 @@ test("Status retries after two seconds across a remount", async () => {
     } finally {
       unmount();
       globalThis.setTimeout = original;
+    }
+  });
+});
+
+test("the closed Fleet health line says what this computer feels", async () => {
+  await onPage("#/status?v=v0.9.1", async () => Response.json(fixture.model), async (host) => {
+    const world = globalThis as unknown as { fetch: (url: string, init?: unknown) => Promise<Response> };
+    const through = world.fetch;
+    const desk = { processor: 12, memory: 0, startsPerS: 2300, from: ["git"], pushedOut: null };
+    world.fetch = (url, init) => (url === "/api/desk" ? Promise.resolve(Response.json({ desk })) : through(url, init));
+    const status = statusPage({ token: "t", onNeeds: () => {} }), unmount = status.mount();
+    try {
+      await status.load();
+      while (!host.find((e) => !!e.dataset.desk).length) await new Promise((done) => setTimeout(done, 1));
+      const box = host.find((e) => e.tag === "details" && !!e.dataset.health)[0];
+      expect(box.find((e) => e.tag === "summary")[0].textContent).toContain("2,300 programs started per second.");
+      expect(box.find((e) => !!e.dataset.desk).map((l) => l.dataset.desk)).toEqual(["waits", "starts"]);
+    } finally {
+      unmount();
     }
   });
 });

@@ -1666,7 +1666,7 @@ def gc_sweep(repo, deadline, listing, keep_aged=False):
             if not m:
                 continue
             gkey = m.group(0).rsplit('.', 1)[1]
-            orphan = lambda verified: not rows_for(d, unescape(n[:m.start()])) or (
+            orphan = lambda verified, d=d, n=n, m=m, gkey=gkey: not rows_for(d, unescape(n[:m.start()])) or (
                 full and key_state.get(gkey) == 'dead' and not (verified and may_hold_row(listing, gkey)))
             if not orphan(False):
                 continue
@@ -2108,7 +2108,7 @@ def narrow_context(a):
         if os.path.realpath(primary_of(cwd)) != os.path.realpath(repo):
             raise Unavailable('worktree %s does not belong to %s' % (cwd, repo))
     except RepoFault as e:
-        raise Unavailable(str(e))
+        raise Unavailable(str(e)) from e
     base = (git_text(['rev-parse', '--verify', '-q', 'refs/remotes/origin/' + a.base], cwd) or '').strip()
     if not base:
         raise Unavailable('origin/%s is not fetched' % a.base)
@@ -2123,7 +2123,7 @@ def narrow_context(a):
     try:
         text = open(a.doc, encoding='utf-8', errors='replace').read()
     except OSError as e:
-        raise Unavailable('cannot read the hold doc: %s' % (e.strerror or e))
+        raise Unavailable('cannot read the hold doc: %s' % (e.strerror or e)) from e
     if not has_writes(text) and 'RESUME' in os.path.basename(a.doc):
         text = fallback_text(Judge(repo), a.doc, a.key) or text
     pairs = parse_text(text, repo)
