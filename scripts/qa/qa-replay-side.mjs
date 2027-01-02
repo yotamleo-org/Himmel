@@ -1,6 +1,6 @@
 import { cpSync, existsSync, lstatSync, mkdirSync, realpathSync, rmSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { isAbsolute, join, relative } from 'node:path';
+import { dirname, isAbsolute, join, relative } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { REPO, blobOf, cleanEnv, diffPaths, fail, git, runBounded } from './qa-lib.mjs';
 import { SELF as PROXY, serveProxy } from './qa-install-proxy.mjs';
@@ -23,9 +23,11 @@ export function sandbox({ writable, readable, own = null }) {
   const home = homedir();
   const within = (p, dir) => { const r = relative(dir, p); return !r.startsWith('..') && !isAbsolute(r); };
   const tools = (process.env.PATH ?? '').split(':').filter((p) => isAbsolute(p) && !within(home, p) && (within(p, home) || !SYSTEM.some((d) => within(p, d))));
+  // npm is a link out of its bin folder, to the package beside it.
+  const npm = tools.map((p) => join(p, 'npm')).filter((p) => existsSync(p)).map((p) => dirname(dirname(realpathSync(p))));
   const see = (paths) => paths.flatMap((p) => ['--ro-bind-try', p, p]);
   const args = [...see(SYSTEM), '--dev', '/dev', '--proc', '/proc', '--tmpfs', '/run', ...(own ? ['--bind', own.TMPDIR, SCRATCH, '--bind', own.HOME, home] : ['--tmpfs', home]),
-    ...see([...tools, ...readable]),
+    ...see([...tools, ...npm, ...readable]),
     ...writable.flatMap((p) => ['--bind', p, p]), ...(own ? ['--setenv', 'HOME', home, '--setenv', 'TMPDIR', SCRATCH] : []), '--unshare-net', '--unshare-pid', '--unshare-ipc', '--die-with-parent'];
   return spawnSync('bwrap', [...args, 'true'], { env: cleanEnv() }).status === 0 ? ['bwrap', ...args, '--'] : null;
 }
