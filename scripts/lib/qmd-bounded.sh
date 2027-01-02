@@ -284,7 +284,7 @@ if [ "${BASH_SOURCE[0]}" = "$0" ] && [ -z "${_QMD_BOUNDED_MAIN:-}" ]; then
   _qmd_cb_note=""
   if [ "$_qmd_cb_ttl" -gt 0 ] && _qmd_query_can_short_circuit "$@"; then
     if _qmd_cb_stamp="$(_qmd_embed_circuit_file)" && [ -f "$_qmd_cb_stamp" ] && [ ! -L "$_qmd_cb_stamp" ]; then
-      IFS= read -r _qmd_cb_ts <"$_qmd_cb_stamp" 2>/dev/null || _qmd_cb_ts="" # read-sink-ok: reads only the integer epoch stamp at the per-user qmd cache path
+      IFS= read -r _qmd_cb_ts <"$_qmd_cb_stamp" 2>/dev/null || _qmd_cb_ts=""
       _qmd_cb_now="$(date +%s 2>/dev/null)" || _qmd_cb_now=""
       case "$_qmd_cb_ts" in '' | *[!0-9]*) _qmd_cb_ts="" ;; esac
       case "$_qmd_cb_now" in '' | *[!0-9]*) _qmd_cb_now="" ;; esac

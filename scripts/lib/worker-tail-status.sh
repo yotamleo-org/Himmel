@@ -46,7 +46,7 @@
 worker_doc_lines() {
     local doc line mark i j n=0 close=-1 fre='^ {0,3}(`{3,}|~{3,})(.*)$'
     local -a all
-    doc=$(< "$1") || return 1  # read-sink-ok: caller-supplied worker document, read-only
+    doc=$(< "$1") || return 1
     case $doc in *'```'*|*'~~~'*) ;; *) printf '%s\n' "$doc"; return 0 ;; esac
     while IFS= read -r line; do all[n]=$line; n=$((n + 1)); done <<< "$doc"
     for ((i = 0; i < n; i++)); do

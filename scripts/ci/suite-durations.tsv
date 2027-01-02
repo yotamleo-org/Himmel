@@ -192,7 +192,6 @@ scripts/ci/test-check-commit-range.sh	5
 scripts/ci/test-check-doc-literals.sh	0
 scripts/ci/test-check-flags.sh	20
 scripts/ci/test-check-hardcoded-env-values.sh	2
-scripts/ci/test-check-host-file-read-sinks.sh	2
 scripts/ci/test-check-lockfile-release-age.sh	2
 scripts/ci/test-check-macos-nightly-health.sh	0
 scripts/ci/test-check-manifest-coverage.sh	7

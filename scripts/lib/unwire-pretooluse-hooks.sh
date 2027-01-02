@@ -102,7 +102,7 @@ unwire_sessionend_hook() {
     [ "$dry_run" -eq 1 ] && echo "DRY: $settings absent -> no-op"
     return 0
   fi
-  base=$(cat "$settings") # read-sink-ok: the caller-named settings.json under the operator-selected target, rewritten in place
+  base=$(cat "$settings")
   if [ -z "$(printf '%s' "$base" | tr -d '[:space:]')" ]; then
     [ "$dry_run" -eq 1 ] && echo "DRY: $settings empty -> no-op"
     return 0
@@ -193,7 +193,7 @@ unwire_sessionstart_hook() {
     [ "$dry_run" -eq 1 ] && echo "DRY: $settings absent -> no-op"
     return 0
   fi
-  base=$(cat "$settings") || return 1 # read-sink-ok: the caller-named settings.json under the operator-selected target, rewritten in place
+  base=$(cat "$settings") || return 1
   if [ -z "$(printf '%s' "$base" | tr -d '[:space:]')" ]; then
     [ "$dry_run" -eq 1 ] && echo "DRY: $settings empty -> no-op"
     return 0

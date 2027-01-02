@@ -71,7 +71,7 @@ _go_agy_home_ok() {
     while IFS= read -r -d '' tok || [ -n "$tok" ]; do
         [ "$prev" = --gemini-dir ] && [ "${tok##*/}" = "$_GO_AGY_CHIEF_HOME" ] && ok=0
         prev="$tok"
-    done < "$1" 2>/dev/null  # read-sink-ok: $1 is only ever a /proc/<pid>/cmdline path built by _go_agy_role_at, parsed for --gemini-dir, never emitted
+    done < "$1" 2>/dev/null
     return "$ok"
 }
 

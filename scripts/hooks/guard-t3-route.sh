@@ -181,7 +181,6 @@ worktree_in_use_denial
 
 drivers='{}'
 if [ -f "$t3_settings" ] && [ -r "$t3_settings" ] && [ ! -L "$t3_settings" ]; then
-    # read-sink-ok: reads only providerInstances[id].driver strings from T3 settings to map custom instance IDs to their driver; never executed or sent anywhere
     drivers=$(jq -c '(.providerInstances // {}) | if type == "object" then with_entries(.value |= (if type == "object" and (.driver | type == "string") then .driver else null end)) else {} end' "$t3_settings" 2>/dev/null) || drivers='{}'  # swallow-ok: unreadable optional settings file falls back to empty driver map
 fi
 

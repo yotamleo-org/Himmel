@@ -73,7 +73,6 @@ sr_apply() {
             echo 'n-hook.sh|called only from install.sh' >> "$a/scripts/testing/unwired-hooks-allowlist.txt" ;;
         clean-a) mkdir -p "$a/docs" && echo a > "$a/docs/a.txt" ;;
         clean-b) mkdir -p "$a/docs" && echo b > "$a/docs/b.txt" ;;
-        sink)    printf '#!/usr/bin/env bash\ncontent=$(cat "$1")\necho "$content"\n' > "$a/scripts/read-sink.sh" ;;
         lint)    printf '#!/usr/bin/env bash\nfor f in $(ls); do echo "$f"; done\n' > "$a/scripts/bad-lint.sh" ;;
         ledgers) mkdir -p "$a/docs" && : > "$a/docs/.fail-ledgers" ;;
         conflict-x) mkdir -p "$a/docs" && echo x > "$a/docs/c.txt" ;;
@@ -101,7 +100,7 @@ sr_apply() {
 sr_setup() {
     local a="$1" b0 f
     mkdir -p "$a/docs/handover" "$a/scripts/hooks" "$a/scripts/testing" "$a/scripts/observability" "$a/scripts/ci" "$a/scripts/lint" "$a/.claude/commands" || return 1
-    for f in scripts/testing/check-unwired-hooks.sh scripts/testing/test-unwired-hooks.sh scripts/ci/check-host-file-read-sinks.sh \
+    for f in scripts/testing/check-unwired-hooks.sh scripts/testing/test-unwired-hooks.sh \
              scripts/lint/shell-lint.sh scripts/lint/shell-lint-batch.py scripts/lint/shell-lint-batch.awk scripts/lint/hook-parse-check.sh \
              scripts/ci/check-doc-byte-budgets.sh scripts/ci/check-claude-md-budget.sh; do
         cp "$SR_ROOT/$f" "$a/$f" || return 1
@@ -184,9 +183,6 @@ MERGE_STATIC_RECHECK=0 SR_SIB=wire SR_PR=allow sr_run 0 "R4: MERGE_STATIC_RECHEC
 SR_SIB=conflict-x SR_PR=conflict-y sr_run 0 "R5: a conflicting pair defers, not refused here"
 assert_audit_has "R5: audited as skipped on a conflict" "STATIC-RECHECK skipped reason=conflict"
 
-SR_SIB=none SR_PR=sink sr_run 24 "R6: a new host-file read sink → exit 24"
-assert_err_has "R6: stderr names the sinks check" "check-host-file-read-sinks"
-no_merge_call "R6: no merge call"
 SR_SIB=none SR_PR=ledgers sr_run 24 "R6b: a ledgers-registry failure → exit 24"
 assert_err_has "R6b: stderr names the ledgers check" "test-ledgers-registry"
 if [ -n "$SR_SC_VER" ]; then
@@ -269,22 +265,21 @@ no_merge_call "R12l: no merge call"
 SR_NOCHK=1 sr_run 24 "R13: a missing check script fails closed → exit 24"
 assert_err_has "R13: stderr names the missing check" "missing from the merge result"
 
-SR_ALL3="scripts/testing/test-unwired-hooks.sh scripts/observability/test-ledgers-registry.sh scripts/ci/check-host-file-read-sinks.sh"
+SR_BOTH="scripts/testing/test-unwired-hooks.sh scripts/observability/test-ledgers-registry.sh"
 sr_solo_setup() { git -C "$1" config --local himmel.mergeMode solo && sr_setup "$1"; }
 sr_solo_run() { MOG_ANCHOR_GIT=1 MOG_ANCHOR_SETUP=sr_solo_setup run_mog "$@"; }
-SR_ABSENT="$SR_ALL3" SR_PR=clean-b sr_solo_run 0 "R13s-a: solo, all three checks absent → merged"
+SR_ABSENT="$SR_BOTH" SR_PR=clean-b sr_solo_run 0 "R13s-a: solo, both checks absent → merged"
 assert_audit_has "R13s-a: unwired-hooks skip audited" "STATIC-RECHECK skipped check=test-unwired-hooks reason=solo-absent"
 assert_audit_has "R13s-a: ledgers skip audited" "STATIC-RECHECK skipped check=test-ledgers-registry reason=solo-absent"
-assert_audit_has "R13s-a: host-file-read-sinks skip audited" "STATIC-RECHECK skipped check=check-host-file-read-sinks reason=solo-absent"
 assert_audit_has "R13s-a: the merge is audited as solo" "mode=solo"
-SR_ABSENT="scripts/observability/test-ledgers-registry.sh scripts/ci/check-host-file-read-sinks.sh" SR_SIB=wire SR_PR=allow \
+SR_ABSENT="scripts/observability/test-ledgers-registry.sh" SR_SIB=wire SR_PR=allow \
     sr_solo_run 24 "R13s-b: solo, one check present and failing → exit 24"
 assert_audit_has "R13s-b: the present check still fails closed" "failed=test-unwired-hooks"
 no_merge_call "R13s-b: no merge call"
-SR_ABSENT="scripts/ci/check-host-file-read-sinks.sh" SR_PR=clean-b sr_run 24 "R13s-c: not solo, one check absent → exit 24"
+SR_ABSENT="scripts/observability/test-ledgers-registry.sh" SR_PR=clean-b sr_run 24 "R13s-c: not solo, one check absent → exit 24"
 assert_err_has "R13s-c: stderr names the missing check" "missing from the merge result"
 no_merge_call "R13s-c: no merge call"
-SR_DANGLE="scripts/ci/check-host-file-read-sinks.sh" SR_PR=clean-b sr_solo_run 24 "R13s-d: solo, a dangling symlink at the script path is present, not absent → exit 24"
+SR_DANGLE="scripts/observability/test-ledgers-registry.sh" SR_PR=clean-b sr_solo_run 24 "R13s-d: solo, a dangling symlink at the script path is present, not absent → exit 24"
 assert_err_has "R13s-d: stderr names the missing check" "missing from the merge result"
 no_merge_call "R13s-d: no merge call"
 

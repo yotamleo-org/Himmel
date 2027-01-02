@@ -36,7 +36,7 @@ _ucm_publish_block() (
     [ ! -L "$dir" ] && ln "$staged" "$dir/" || return 1
   else
     [ -f "$target" ] && [ ! -L "$target" ] && [ ! -L "${target%/*}" ] || return 1
-    live_sum=$(cksum < "$target") && [ "$live_sum" = "$original_sum" ] || return 1 # read-sink-ok: fixed opt-in Claude/Codex/Gemini rule file; compare local checksums to preserve personal edits
+    live_sum=$(cksum < "$target") && [ "$live_sum" = "$original_sum" ] || return 1
     mv -f -- "$staged" "$dir/" || return 1
   fi
 )
@@ -69,7 +69,7 @@ wire_user_claude_md() {
   fi
   if [ -f "$target" ]; then
     local original_sum
-    original_sum=$(cksum < "$target") || return 1 # read-sink-ok: fixed opt-in Claude/Codex/Gemini rule file; compare local checksums to preserve personal edits
+    original_sum=$(cksum < "$target") || return 1
     local unwire="$_UCM_LIB_DIR/unwire-user-claude-md.sh" ext ext_rc=0
     if [ ! -f "$unwire" ]; then
       echo "  user CLAUDE.md: $unwire not found — leaving $target unchanged" >&2

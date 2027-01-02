@@ -110,7 +110,6 @@ path_gone() {
 
 one_line() {
     local r sz LC_ALL=C
-    # read-sink-ok: only a worktree's own .git or admin gitdir file is read here, parsed as one line and never executed
     { r="$(cat -- "$1" 2>/dev/null && printf x)" || return 1; } 2>/dev/null
     r="${r%x}"
     sz="$(wc -c < "$1" 2>/dev/null)" || return 1

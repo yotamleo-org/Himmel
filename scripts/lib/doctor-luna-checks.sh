@@ -145,7 +145,7 @@ luna_check_clip_relevance() {
 _luna_pending_scan() {
     local vault="$1"
     [ -d "$vault/Clippings" ] || return 0
-    local cap="${HIMMEL_DOCTOR_ENRICH_MAX_FILES:-2000}" # read-sink-ok: a file-count cap, never a path
+    local cap="${HIMMEL_DOCTOR_ENRICH_MAX_FILES:-2000}"
     grep -rlE --include='*.md' '^(pending_stages: *([^[ ]|\[ *[^] ]|$)|needs_thread: *true|x_media_pending: *true|evidence_pending: *true|ig_media_pending: *true|[a-z_]+: *slides-pending-digest)' "$vault/Clippings" 2>/dev/null \
         | head -n "$cap" \
         | while IFS= read -r f; do

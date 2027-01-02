@@ -96,7 +96,6 @@ worker_description() {
         fi
     fi
     if [ -z "$val" ] && [ -r "$doc" ]; then
-        # read-sink-ok: $doc is the handover doc the caller asks about, read-only
         pr="$(awk '/^## Results/ { inr = 1; next } inr && /^## / { inr = 0 } inr' < "$doc" \
             | grep -E '^- ([0-9]{1,2}:[0-9]{2} +)?(LIVE *(-|–|—|:)? *PR *#?[0-9]{2,} +open|READY +#?[0-9]{2,} +[0-9a-f]{7,}|MERGED +#[0-9]{2,})' \
             | tail -n 1 | sed -E 's/^- ([0-9]{1,2}:[0-9]{2} +)?//' | grep -oE '[0-9]{2,}' | head -n 1)" || pr=""
@@ -129,5 +128,5 @@ worker_doc_has_run() {
         inr && /^## / { inr = 0 }
         inr && /^- / { found = 1; exit }
         END { exit found ? 0 : 1 }
-    ' < "$1"  # read-sink-ok: $1 is the handover doc the caller asks about
+    ' < "$1"
 }

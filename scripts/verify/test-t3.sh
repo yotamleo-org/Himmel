@@ -24,7 +24,7 @@ inlib() { bash -c '. "$1"; snippet="$2"; shift 2; eval "$snippet"' _ "$LIFE" "$@
 check "sourcing the lifecycle script runs nothing" test -z "$(inlib ':' 2>&1)"
 mkdir -p "$TMP/home" "$TMP/old" "$TMP/vm/lib"
 printf '. %q\nvm_legacy_tmp() { printf "%%s\\n" %q; }\n' "$HERE/../vm/lib/vm-clone.sh" "$TMP/old" > "$TMP/vm/lib/vm-clone.sh"
-inslot() { HOME="$TMP/home" HIMMEL_VM_AR_LOCK_DIR="" VMS="$TMP/vm" OLD="$TMP/old" T2="$HERE/t2.sh" inlib '. "$T2"; VM_DIR="$VMS"; NEW="$HOME/.himmel/state/vm-locks"; '"$1"; } # read-sink-ok: sources t2.sh beside this suite
+inslot() { HOME="$TMP/home" HIMMEL_VM_AR_LOCK_DIR="" VMS="$TMP/vm" OLD="$TMP/old" T2="$HERE/t2.sh" inlib '. "$T2"; VM_DIR="$VMS"; NEW="$HOME/.himmel/state/vm-locks"; '"$1"; }
 check "the clone-slot lock file comes from vm-clone.sh" test "$(inslot 'slot_lock_file himmel-vm-ar-1.lock')" = "$TMP/home/.himmel/state/vm-locks/himmel-vm-ar-1.lock"
 if command -v flock >/dev/null 2>&1 && bash -c '[ "${BASH_VERSINFO[0]}" -ge 4 ]'; then
     for take in 'lx_slot_lock himmel-ar-1' 'lx_slot_lock_shared himmel-ar-1 -s'; do

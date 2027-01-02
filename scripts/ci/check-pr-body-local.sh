@@ -7,7 +7,7 @@ if [ "$#" -ne 2 ]; then
     exit 2
 fi
 here=$(cd "$(dirname "$0")" && pwd) || exit 2
-title=$(cat -- "$1" && printf x) || exit 2 # read-sink-ok: caller PR title file for local lint
+title=$(cat -- "$1" && printf x) || exit 2
 title=${title%x}
 title=${title%$'\n'}
 title=${title%$'\r'}

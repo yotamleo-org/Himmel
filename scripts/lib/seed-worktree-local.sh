@@ -71,7 +71,7 @@ write_json() {
 read_json() {
   local c=""
   if [ -f "$1" ]; then
-    c=$(cat "$1") || die "cannot read $1" # read-sink-ok: a settings.local.json of the project being seeded
+    c=$(cat "$1") || die "cannot read $1"
   fi
   [ -n "$(printf '%s' "$c" | tr -d '[:space:]')" ] || c='{}'
   printf '%s' "$c" | jq -ce 'select(type == "object")' 2>/dev/null || die "$1 is not a JSON object -- left as it is"

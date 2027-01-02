@@ -52,7 +52,7 @@ world() {
     export W HIMMEL_VERIFY_HOME="$W/verify" HIMMEL_VM_AR_LOCK_DIR="$W"
     : >"$W/log"
 }
-inlib() { bash -c '. "$1"; . "$2"; snippet="$3"; shift 3; eval "$snippet"' _ "$T2" "$FAKE" "$@"; } # read-sink-ok: sources t2.sh and the suite-owned scratch fake
+inlib() { bash -c '. "$1"; . "$2"; snippet="$3"; shift 3; eval "$snippet"' _ "$T2" "$FAKE" "$@"; }
 logged() { grep -q "^$1" "$W/log"; }
 count() { grep -c "^$1" "$W/log"; }
 
@@ -234,7 +234,7 @@ key_home() {
 }
 receipt() {
     local id="${1:-vm-a}" ticket="${2:-TEST-1}"
-    bash -c '. "$1"; . "$2"; t2_main --receipt --ticket "$4" --proof "$5" --repo "$3"' _ "$T2" "$FAKE2" "$RR" "$ticket" "$id" >"$W/out" 2>&1 # read-sink-ok: sources t2.sh and the suite-owned scratch fake
+    bash -c '. "$1"; . "$2"; t2_main --receipt --ticket "$4" --proof "$5" --repo "$3"' _ "$T2" "$FAKE2" "$RR" "$ticket" "$id" >"$W/out" 2>&1
 }
 RF() { echo "$HIMMEL_VERIFY_HOME/$(r rev-parse HEAD)/t2/${1:-TEST-1}/vm-a.json"; }
 REAL_HOME="$HOME"
@@ -282,7 +282,7 @@ check "t2-receipt: a missing assertion exits 1" test $? -eq 1
 r checkout -q --detach "$BASE"
 
 sign() {
-    bash -c '. "$1"; j="$(jq -cS "del(.mac)" "$2")"; jq --arg m "$(t2_receipt_mac "$j")" ".mac=\$m" "$2" >"$2.new" && mv "$2.new" "$2"' _ "$T2" "$1" # read-sink-ok: sources t2.sh
+    bash -c '. "$1"; j="$(jq -cS "del(.mac)" "$2")"; jq --arg m "$(t2_receipt_mac "$j")" ".mac=\$m" "$2" >"$2.new" && mv "$2.new" "$2"' _ "$T2" "$1"
 }
 verify() {
     V="$(bash "$T2" --verify-receipt "${1:-$F}" --head "${2:-$BASE}" --key TEST-1 --id vm-a --repo "$RR" 2>/dev/null)"

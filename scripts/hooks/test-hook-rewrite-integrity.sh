@@ -668,7 +668,6 @@ OFFLINE='disk bytes are not on the first-parent anchor line within 256 commits'
 PINOFF='pinned blob is not on the first-parent anchor line within 256 commits'
 
 expect_record_same() {
-  # read-sink-ok: every caller passes a record the suite wrote under its own mktemp dir
   if [ "$1" = "$(cat "$2")" ]; then ok "$3"; else bad "$3 — the record changed to $(cat "$2")"; fi
 }
 

@@ -19,7 +19,7 @@ cu_usage() { cu_say "usage: cgroup-units.sh arm [--enforce] | disarm | nice-reci
 cu_ours() {
   local first=""
   [ -f "$1" ] && [ ! -L "$1" ] || return 1
-  IFS= read -r first < "$1" || : # read-sink-ok: first line of one of the four unit files, only compared with the marker
+  IFS= read -r first < "$1" || :
   [ "$first" = "$CU_MARK" ]
 }
 

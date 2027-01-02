@@ -36,7 +36,7 @@ worker_doc_add_session_id() {
     printf '%s' "$_ls_sid" | grep -qE '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' || return 1
     doc_lock "$_ls_doc" worker-doc-lock || _ls_lock=$?
     [ "$_ls_lock" -eq 1 ] && return 1
-    _ls_sum="$(cksum < "$_ls_doc" 2>/dev/null)"  # read-sink-ok: the handover doc the caller holds the lock on
+    _ls_sum="$(cksum < "$_ls_doc" 2>/dev/null)"
     if _ls_tmp="$(mktemp "$_ls_doc.sid.XXXXXX")" \
         && cp -p "$_ls_doc" "$_ls_tmp" \
         && awk -v sid="$_ls_sid" '
@@ -45,7 +45,6 @@ worker_doc_add_session_id() {
             fm && /^---$/ { if (!done) print "session_ids: " sid; fm = 0 }
             { print }' "$_ls_doc" > "$_ls_tmp" \
         && grep -q "^session_ids:.*$_ls_sid" "$_ls_tmp" &&
-        # read-sink-ok: the handover doc the caller holds the lock on
         [ "$(cksum < "$_ls_doc" 2>/dev/null)" = "$_ls_sum" ] \
         && mv -f "$_ls_tmp" "$_ls_doc"; then
         _ls_rc=0

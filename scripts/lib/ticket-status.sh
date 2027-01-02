@@ -237,19 +237,18 @@ _ts_snap_required_set() {
     now=$(date +%s)
     if [ ! -e "$f" ] && [ ! -e "$f.fail" ]; then
         at=""
-        [ "$ttl" -le 0 ] || [ ! -s "$kept" ] || { IFS= read -r at <"$kept"; }  # read-sink-ok: our own state file, a bare epoch
+        [ "$ttl" -le 0 ] || [ ! -s "$kept" ] || { IFS= read -r at <"$kept"; }
         case "$at" in ''|*[!0-9]*) at="" ;; esac
         if [ -n "$at" ] && [ $((now - at)) -ge 0 ] && [ $((now - at)) -lt "$ttl" ]; then
             tail -n +2 "$kept" >"$f"
         elif ts_required_set "$1" >"$f.t" 2>/dev/null; then
             mv "$f.t" "$f"
             if [ "$ttl" -gt 0 ] && mkdir -p "${kept%/*}" 2>/dev/null; then
-                { printf '%s\n' "$now"; cat "$f"; } >"$kept.$$" && mv "$kept.$$" "$kept"  # read-sink-ok: our own snapshot file
+                { printf '%s\n' "$now"; cat "$f"; } >"$kept.$$" && mv "$kept.$$" "$kept"
             fi
         else rm -f "$f.t"; : >"$f.fail"; fi
     fi
     [ -e "$f" ] || return 1
-    # read-sink-ok: $f is under the sweep's own snapshot dir, built from a base ref name, never from argv or a record
     cat "$f"
 }
 
@@ -348,8 +347,8 @@ ts_marker_newest() {
         if [ -d "$dir" ] && [ -x "$dir" ]; then return 2; fi
     fi
     [ -f "$1" ] && [ -r "$1" ] || return 1
-    [ "$(tr -d '\000' < "$1" | wc -c)" -eq "$(wc -c < "$1")" ] 2>/dev/null || return 1 # read-sink-ok: $1 is a worker handover doc path (the worker record, --doc, or status-drift's <key>-N*.md scan under --docs-dir or the handover root), only byte counts come out
-    bullets=$(grep -a '^-' -- "$1" 2>/dev/null) && rc=0 || rc=$? # read-sink-ok: $1 is a worker handover doc path (the worker record, --doc, or status-drift's <key>-N*.md scan under --docs-dir or the handover root), bullet lines only, only a marker word comes out
+    [ "$(tr -d '\000' < "$1" | wc -c)" -eq "$(wc -c < "$1")" ] 2>/dev/null || return 1
+    bullets=$(grep -a '^-' -- "$1" 2>/dev/null) && rc=0 || rc=$?
     [ "$rc" -le 1 ] || return 1
     marks=$(while IFS= read -r line || [ -n "$line" ]; do
         if [[ "$line" =~ $succession_re ]]; then line=SUCCESSION; fi

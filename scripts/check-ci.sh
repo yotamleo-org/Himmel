@@ -156,7 +156,7 @@ _refused_clear() { [ -z "${CHECK_CI_REFUSED:-}" ] || : > "$CHECK_CI_REFUSED" 2>/
 _quota_report() {
     local tok="" bucket="" why="" key ref
     [ -n "${CHECK_CI_REFUSED:-}" ] && [ -s "$CHECK_CI_REFUSED" ] || return 0
-    read -r tok bucket why < "$CHECK_CI_REFUSED" 2>/dev/null || true  # read-sink-ok: our own mktemp refused file, never caller text; swallow-ok: a row without a newline still fills the fields, an empty file leaves why empty and returns below
+    read -r tok bucket why < "$CHECK_CI_REFUSED" 2>/dev/null || true  # swallow-ok: a row without a newline still fills the fields, an empty file leaves why empty and returns below
     [ -n "$why" ] || return 0
     if [ -n "${initial_url:-}" ]; then
         key="${initial_url##*/}"; ref="${initial_head:-unknown}"
@@ -175,7 +175,7 @@ _quota_report() {
 _check_ci_exit() {
     [ "${1:-0}" -ne 2 ] || _quota_report
     [ -n "${CHECK_CI_REFUSED:-}" ] || return 0
-    if [ -n "$CHECK_CI_REFUSED_OUTER" ] && [ -s "$CHECK_CI_REFUSED" ]; then cat "$CHECK_CI_REFUSED" >> "$CHECK_CI_REFUSED_OUTER" 2>/dev/null; fi  # read-sink-ok: our own mktemp refused file
+    if [ -n "$CHECK_CI_REFUSED_OUTER" ] && [ -s "$CHECK_CI_REFUSED" ]; then cat "$CHECK_CI_REFUSED" >> "$CHECK_CI_REFUSED_OUTER" 2>/dev/null; fi
     rm -f "$CHECK_CI_REFUSED"
     return 0
 }
@@ -610,7 +610,7 @@ _producer_rows() {
     out=$(gh_read api "repos/$owner/$repo/commits/$head0/check-runs?per_page=100" --paginate \
         --jq '.check_runs[] | if .id == null then error("check-run with no id") else "\(if .status != "completed" then "pending" elif (.conclusion == "success" or .conclusion == "neutral" or .conclusion == "skipped") then "pass" elif .conclusion == "cancelled" then "cancel" else "fail" end)\t\(.name)\t\(.app.id // "")\t\(.started_at // "")\t\(.id)" end' 2>"$errf") && rc=0 || rc=$?
     if [ "$rc" -ne 0 ]; then
-        if _read_paused "$(cat "$errf")"; then rc=3; else rc=1; fi  # read-sink-ok: our own mktemp buffer
+        if _read_paused "$(cat "$errf")"; then rc=3; else rc=1; fi
         rm -f "$errf"
         return "$rc"
     fi

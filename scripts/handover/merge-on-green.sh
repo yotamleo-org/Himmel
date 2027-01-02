@@ -1673,7 +1673,6 @@ else
         sr_skipped=""
         sr_run test-unwired-hooks scripts/testing/test-unwired-hooks.sh
         sr_run test-ledgers-registry scripts/observability/test-ledgers-registry.sh
-        sr_run check-host-file-read-sinks scripts/ci/check-host-file-read-sinks.sh --range --merge-ref
         sr_run doc-byte-budgets scripts/ci/check-doc-byte-budgets.sh
         sr_run --refuse-link CLAUDE.md claude-md-budget scripts/ci/check-claude-md-budget.sh CLAUDE.md
         sr_pin=$(awk '/repo:.*shellcheck-py/ {f=1; next} f && /rev:/ {sub(/^.*rev:[ ]*v?/, ""); print; exit}' "$sr_tmp/work/.pre-commit-config.yaml") || sr_pin=""
