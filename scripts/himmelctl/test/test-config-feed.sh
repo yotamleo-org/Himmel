@@ -340,7 +340,7 @@ done
 if grep -q 'config-presence.example.invalid\|fixture@example.invalid' "$work/g-jira.json"; then fail "g Jira config value leaked into report"; fi
 pass "g Jira config-only presence agrees with CLI without emitting values"
 printf 'model' > "$work/conf-model.bin"
-printf 'WHISPER_MODEL=%s\n' "$work/conf-model.bin" > "$homeDir/.himmel/himmel.conf"
+printf 'WHISPER_MODEL=%s\n' "$work/conf-model.bin" >> "$homeDir/.himmel/himmel.conf"
 WHISPER_MODEL='' WHISPER_DIR="$work/no-whisper" HIMMEL_PROFILE='' HIMMEL_CONFIG_DIR='' run_report --items secret:WHISPER_MODEL > "$work/g-whisper.json" 2>/dev/null || fail "g whisper report failed"
 [ "$(sec WHISPER_MODEL "$work/g-whisper.json")" = present ] || fail "g the model named in himmel.conf not present"
 pass "g the speech model named in himmel.conf reads present"
