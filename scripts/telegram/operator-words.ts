@@ -41,7 +41,7 @@ async function recordsFor(root: string, updateId: number): Promise<LogRecord[]> 
 }
 
 const onlyOperator = (access: Access): boolean =>
-  (access.dmPolicy ?? "allowlist") === "allowlist" && Array.isArray(access.allowFrom) && access.allowFrom.length === 1 && operatorChatId(access) !== null;
+  (access.dmPolicy === undefined || access.dmPolicy === "allowlist") && Array.isArray(access.allowFrom) && access.allowFrom.length === 1 && operatorChatId(access) !== null;
 
 export async function verify(updateId: number, o: VerifyOptions = {}): Promise<VerifiedLine> {
   const off = new Set<Check>(o.disable ?? []);

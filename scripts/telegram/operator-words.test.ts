@@ -131,6 +131,7 @@ test.each([
   ["an empty allowFrom", { dmPolicy: "allowlist", allowFrom: [] }],
   ["an allowFrom that is a bare string", { dmPolicy: "allowlist", allowFrom: "111" }],
   ["a negative allowFrom id", { dmPolicy: "allowlist", allowFrom: ["-100500"] }],
+  ["a dmPolicy that is null", { dmPolicy: null, allowFrom: ["111"] }],
   ["no dmPolicy and two ids", { allowFrom: ["111", "222"] }],
   ["no dmPolicy and no id", {}],
 ])("T6b: %s refuses", async (_n, body) => {
