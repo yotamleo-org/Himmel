@@ -730,7 +730,7 @@ case_i3_version_mismatch() {
         assert_eq "i3-version-mismatch-$dep exits 1" 1 "$GATE_RC"
         assert_has "i3-version-mismatch-$dep prints a version-mismatch line" "version mismatch: $dep" "$GATE_OUT"
     done <<'EOF'
-oxlint 1.99.0 1.99.1
+oxlint 1.100.0 1.100.1
 @interfere/landmines 0.1.1 0.1.2
 @babel/parser 8.1.9 8.1.10
 EOF
@@ -751,7 +751,7 @@ case_package_shape_gate() {
     run_gate "$REPO" 0 "$PATH"
     assert_eq "package-shape-gate extra dependency exits 1" 1 "$GATE_RC"
     assert_has "package-shape-gate extra dependency is refused at the shape line" "lint package.json shape" "$GATE_OUT"
-    edit_pkg 'delete p.dependencies.extra; p.dependencies.oxlint = "^1.99.0";'
+    edit_pkg 'delete p.dependencies.extra; p.dependencies.oxlint = "^1.100.0";'
     run_gate "$REPO" 0 "$PATH"
     assert_eq "package-shape-gate inexact pin exits 1" 1 "$GATE_RC"
     assert_has "package-shape-gate inexact pin is refused at the shape line" "lint package.json shape" "$GATE_OUT"
@@ -1159,7 +1159,7 @@ case_i3_step_order() {
     mk_repo || { fail "i3-version-mismatch-no-directives (no temp repo)"; return; }
     link_install "$REPO"
     node_recorder
-    sed 's/"1.99.0"/"1.99.1"/' "$REPO/scripts/lint/landmines/package.json" > "$REPO/pkg.tmp"
+    sed 's/"1.100.0"/"1.100.1"/' "$REPO/scripts/lint/landmines/package.json" > "$REPO/pkg.tmp"
     mv "$REPO/pkg.tmp" "$REPO/scripts/lint/landmines/package.json"
     run_gate "$REPO" 0 "$REPO/bin:$PATH"
     assert_eq "i3-version-mismatch-no-directives exits 1" 1 "$GATE_RC"
