@@ -82,12 +82,12 @@ export const ENDS = [
 
 /** Every workflow file: the step it belongs to with what starts it and its jobs ("job<the jobs it waits for"; none named: every test there is), or why it stands beside the way. */
 export const WORKFLOWS = {
-  "pr.yml": { at: "checks", starts: "pull_request", jobs: "secret-scan leak-classes security-scan lint pick go<pick part<pick arch-package<pick program<pick model-run<pick models<model-run tests<pick,part,go,arch-package,program" },
+  "pr.yml": { at: "checks", starts: "pull_request workflow_dispatch", jobs: "secret-scan leak-classes security-scan lint pick go<pick part<pick arch-package<pick program<pick model-run<pick models<model-run tests<pick,part,go,arch-package,program" },
   "codeowner-review-gate.yml": { at: "checks", starts: "pull_request pull_request_review", jobs: "gate" },
   "lockfile-release-age.yml": { at: "checks", starts: "pull_request workflow_dispatch", jobs: "lockfile-release-age" },
-  "config-ui-e2e.yml": { at: "checks", starts: "pull_request workflow_dispatch schedule", jobs: "e2e" },
+  "config-ui-e2e.yml": { at: "checks", starts: "pull_request workflow_dispatch schedule", jobs: "part e2e<part" },
   "socket-scan.yml": { at: "checks", starts: "pull_request workflow_dispatch", jobs: "scan" },
-  "core.yml": { at: "checks", starts: "pull_request push:core/v* workflow_dispatch schedule", jobs: "plan race<plan test<plan,race build<race,test release<build" },
+  "core.yml": { at: "checks", starts: "pull_request push:core/v* workflow_dispatch schedule", jobs: "plan race<plan test<plan packages<plan,race build release<race,test,packages,build" },
   "controlplane.yml": { at: "checks", starts: "pull_request workflow_dispatch schedule", jobs: "controlplane-test" },
   "main-full.yml": { at: "full", starts: "push:main schedule", jobs: "count" },
   "ci.yml": { at: "full", starts: "workflow_dispatch" },

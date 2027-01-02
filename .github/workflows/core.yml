@@ -63,9 +63,10 @@ jobs:
           one="$(go list ./internal/guards/block-destructive-commands \
             ./internal/guards/block-write-into-main-checkout)"
           two="$(go list ./internal/guards/block-read-secrets)"
+          three="$(go list ./internal/cli ./internal/chain ./internal/dispatch)"
           all="$(go list ./...)"
-          rest="$(grep -Fxv -e "$one"$'\n'"$two" <<< "$all")"
-          parts="$(jq -cn --arg a "$one" --arg b "$two" --arg c "$rest" '[$a, $b, $c] | map(gsub("\n"; " "))')"
+          rest="$(grep -Fxv -e "$one"$'\n'"$two"$'\n'"$three" <<< "$all")"
+          parts="$(jq -cn --arg a "$one" --arg b "$two" --arg c "$three" --arg d "$rest" '[$a, $b, $c, $d] | map(gsub("\n"; " "))')"
           echo "parts=$parts" >> "$GITHUB_OUTPUT"
 
   race:
@@ -75,7 +76,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [0, 1, 2]
+        part: [0, 1, 2, 3]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -129,8 +130,7 @@ jobs:
           overwrite: true
 
   test:
-    needs: [plan, race]
-    if: ${{ !cancelled() }}
+    needs: plan
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -171,6 +171,20 @@ jobs:
           printf '%s\n' "$out"
           if [ "$rc" != 0 ] || grep '^SKIP' <<< "$out"; then exit 1; fi
 
+  packages:
+    needs: [plan, race]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: core/go.mod
+          cache-dependency-path: core/go.sum
+
       - name: Every package was tested once and every part passed
         working-directory: core
         env:
@@ -182,7 +196,6 @@ jobs:
           diff <(go list ./... | sort) <(printf '%s\n' "$listed")
 
   build:
-    needs: [race, test]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -298,7 +311,7 @@ jobs:
 
   release:
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/core/v')
-    needs: build
+    needs: [race, test, packages, build]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
