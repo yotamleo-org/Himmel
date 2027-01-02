@@ -161,7 +161,7 @@ mac_halt() {
         tart_bin() {
             case "$1" in
                 ip) echo 192.0.2.7 ;;
-                stop) if kill -0 "$guest" 2>/dev/null; then echo "cut off"; else echo "stopped after the guest"; fi >>"$O" ;;
+                stop) if kill -0 "$guest" 2>/dev/null; then echo "cut off"; else echo "stopped after the guest"; fi >>"$O"; kill "$guest" 2>/dev/null ;;
                 clone) echo clone >>"$O" ;;
             esac
         }
