@@ -220,8 +220,8 @@ forge_run_batch() {
 }
 
 forge_news() {
-    local since="$1" after="" page out more
-    for page in 1 2 3 4 5 6 7 8 9 10; do
+    local since="$1" after="" out more
+    for _ in 1 2 3 4 5 6 7 8 9 10; do
         out="$(${tcmd:+"$tcmd" "$FORGE_TIMEOUT"} "$GH_BIN" api graphql -F 'owner=:owner' -F 'name=:repo' ${after:+-f "after=$after"} \
             -f "query=query(\$owner:String!,\$name:String!,\$after:String){repository(owner:\$owner,name:\$name){pullRequests(first:100,after:\$after,orderBy:{field:UPDATED_AT,direction:DESC}){pageInfo{hasNextPage endCursor} nodes{updatedAt $FORGE_PR_FIELDS}}}}" 2>/dev/null)" || return 1
         printf '%s' "$out" | jq -ec --argjson since "$since" '
