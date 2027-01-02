@@ -20,7 +20,11 @@ case $? in
 esac
 echo "the judge desk: no program, test, fixture or mention left"
 
+if [ ! -e .git ]; then
+    { git init -q . && git remote add origin https://github.com/o/r.git; } || fail "no git checkout"
+fi
 . scripts/lib/himmel-tmp.sh || fail "scripts/lib/himmel-tmp.sh is missing"
+himmel_tmp_root >/dev/null || export HIMMEL_TMP_ROOT="$PWD/.evidence-tmp"
 made="$(himmel_tmp_mkdir evidence-desk)" || fail "no scratch folder on a disk"
 D="$(cd "$made" && pwd -P)" || fail "the scratch folder cannot be entered"
 trap 'rm -rf "$D"' EXIT
