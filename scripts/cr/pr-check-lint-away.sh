@@ -22,8 +22,8 @@ if ! { base=$(git rev-parse --verify -q 'HEAD^1') &&
     cp "$here/pr-check-lint-there.py" "$t/$d/"; }; then no "the change cannot be packed"; fi
 # shellcheck disable=SC2016
 there='find "$HOME" -maxdepth 1 -name ".himmel-lint.*" -mtime +0 -exec rm -rf {} +; tar -xf - -C "$HOME" && PATH="/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin:$HOME/.bun/bin:$PATH" SHELL_LINT_SKIP_SHELLCHECK=1 python3 -I "$HOME/$d/pr-check-lint-there.py" "$HOME/$d"'
-tar -cf - -C "$t" "$d" |
-    timeout -k 2 300 ssh -o BatchMode=yes -o ConnectTimeout=5 -o ServerAliveInterval=5 "$host" "d=$d; $there $base $commit $1" > "$t/said" 2> "$t/err"
+if ! tar -cf - -C "$t" "$d" |
+    timeout -k 2 300 ssh -o BatchMode=yes -o ConnectTimeout=5 -o ServerAliveInterval=5 "$host" "d=$d; $there $base $commit $1" > "$t/said" 2> "$t/err"; then no "$(tail -n 1 "$t/err" | cut -c1-200)"; fi
 case "$(tail -n 1 "$t/said")" in
     "LINTED 0") rc=0 ;;
     "LINTED 1") rc=1 ;;

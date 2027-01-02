@@ -25,6 +25,7 @@ echo "$1" >> "$top/$CASE.asked"
 case "$CASE" in
     gone) echo 'ssh: connect to host mymac port 22: Connection timed out' >&2; exit 255 ;;
     cut) HOME=$top/far bash -c "$2" | sed '$d'; exit 255 ;;
+    late) HOME=$top/far bash -c "$2"; exit 255 ;;
 esac
 HOME=$top/far exec bash -c "$2"
 FAKE
@@ -59,6 +60,8 @@ make gone good2 && run gone
 without gone 'Connection timed out'; say $? "a machine that does not answer is no verdict, and the reason is named" gone
 make cut bad && run cut
 without cut 'mymac gives no answer'; say $? "an answer that is cut off is no verdict" cut
+make late good3 && run late
+without late 'mymac gives no answer'; say $? "a connection that breaks is no verdict, also after the last line" late
 make nokey bad && run nokey
 ended nokey 3 && [ ! -e "$top/nokey.asked" ]; say $? "without the setting no connection is made" nokey
 make private bad && run private 'git@example.com:me/mine.git'

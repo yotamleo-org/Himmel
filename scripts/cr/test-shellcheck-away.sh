@@ -80,7 +80,9 @@ forget; hold 0
 sleep 1; SECONDS=0
 "$t/a/shellcheck" -- "$t/work/lib/a.sh" > /dev/null && [ "$SECONDS" -lt 10 ]; say "with one place taken it takes the free one"
 { echo slowly && head -c 200000 /dev/zero | tr '\0' '#'; } > lib/big.sh && commit && bash "$away" open "$t/m" > /dev/null
-"$t/m/shellcheck" -- "$t/work/lib/big.sh" > /dev/null & waits=$!
+for n in $(jobs -p); do kill "$n"; done
+hold 0
+sleep 1; "$t/m/shellcheck" -- "$t/work/lib/big.sh" > /dev/null & waits=$!
 sleep 3; kill -0 "$waits" 2> /dev/null && [ ! -e "$t/slow" ]; say "a big file does not take it: only one of them is read at a time"
 for n in $(jobs -p); do kill "$n"; done
 "$t/m/shellcheck" -- "$t/work/lib/big.sh" > /dev/null & waits=$!

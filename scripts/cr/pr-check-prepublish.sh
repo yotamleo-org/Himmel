@@ -198,11 +198,14 @@ join_main() {
 }
 lint_runs() { (cd "$tmp/merged" && bash "$tmp/lint-changed.sh" "$tmp/lint" HEAD^1 HEAD^1 "$@") < /dev/null > "$tmp/linted" 2>&1; }
 light_lints() {
-    local rc=0 address
+    local rc=3 address
     join_main || return
     git show "$newest:scripts/ci/lint-changed.sh" > "$tmp/lint-changed.sh" || { broke lint "main has no scripts/ci/lint-changed.sh"; return; }
     address=$(git remote get-url origin)
-    (cd "$tmp/merged" && bash "$anchor/cr/pr-check-lint-away.sh" "$address") < /dev/null > "$tmp/linted" 2> "$tmp/there.said" || rc=$?
+    if [ "$failed" = 0 ]; then
+        rc=0
+        (cd "$tmp/merged" && bash "$anchor/cr/pr-check-lint-away.sh" "$address") < /dev/null > "$tmp/linted" 2> "$tmp/there.said" || rc=$?
+    fi
     case "$rc" in
         0) return ;;
         1) ;;

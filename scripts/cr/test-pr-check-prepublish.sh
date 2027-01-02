@@ -213,6 +213,7 @@ ended alonebroke 1 && told alonebroke 'ShellCheck broke off (here)' && told alon
 ended farclean 0 && told farclean 'PASS lint' && ! grep -q :all "$t/farclean.lints" && grep -q '^0:shell-lint' "$t/farclean.lints" && [ "$(cat "$t/farclean.sent")" = "$(git -C "$t/farclean" rev-parse HEAD; echo "$t/origin.git")" ]; say $? "light lints that are clean on the own machine do not run here again" farclean
 ended farred 1 && told farred 'foo.sh:9: a far finding' && ! told farred 'PASS one' && [ ! -e "$t/farred.lints" ] && [ ! -e "$t/farred.away" ]; say $? "a finding there is refused and shown like one from here" farred
 ended fargone 0 && told fargone 'NOTE lint: mymac gives no answer for the lints: timed out; they run here' && grep -q '^1:all' "$t/fargone.lints"; say $? "without an answer from there the lints run here, and the check says so" fargone
+ended secret 1 && ended private 1 && [ -e "$t/clean.sent" ] && ! [ -e "$t/secret.sent" ] && ! [ -e "$t/private.sent" ]; say $? "a change with a secret or private text does not go to the own machine" secret
 ! told clean 'they run here'; say $? "without an own machine the check says nothing about one" clean
 told lintclash 'the change cannot be merged with main at 0123'; say $? "the reason is shown" lintclash
 ended notests 0 && told notests 'none for a rented machine' && told notests 'PASS lint' && told notests GREEN && [ ! -e "$t/notests.asked" ]; say $? "a change without tests is linted too, and rents no machine" notests
