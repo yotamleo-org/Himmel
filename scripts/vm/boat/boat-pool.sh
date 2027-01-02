@@ -5,6 +5,7 @@
 # shellcheck disable=SC2015,SC2016
 set -uo pipefail
 export LC_ALL=C
+if type -P jq >/dev/null 2>&1; then jq() { HOME=/dev/null command jq "$@"; }; fi
 
 HERE="$(CDPATH='' cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$HERE/../../.." && pwd)"
