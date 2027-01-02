@@ -242,7 +242,7 @@ t3m_child_parent() {
     out=$(_t3m_query field "$1" '$.lineage') || return 2
     jq=$(_t3m_bin jq) || return 2
     # shellcheck disable=SC2016 # a jq program, not shell
-    out=$("$jq" -r 'if type != "object" or (has("relationshipToParent") | not) then error("lineage")
+    out=$(HOME=/dev/null "$jq" -r 'if type != "object" or (has("relationshipToParent") | not) then error("lineage")
         elif .relationshipToParent == "subagent" and (.parentThreadId | type) == "string" then .parentThreadId
         else "" end' <<<"$out" 2>/dev/null) || return 2
     [ -n "$out" ] || return 1
@@ -273,7 +273,7 @@ _t3m_instances() {
     f="${1:-$(_t3m_settings)}"
     { [ -f "$f" ] && [ ! -L "$f" ] && [ -r "$f" ]; } || return 1
     # shellcheck disable=SC2016 # a jq program, not shell
-    "$jq" -rs '
+    HOME=/dev/null "$jq" -rs '
         def maint: split(" ") as $t
             | any(range(0; $t | length);
                 (if $t[.] == "--settings" then ($t[. + 1] // "")
@@ -374,7 +374,7 @@ t3m_require_telegram() {
     [ -e "$cfg" ] || return 1
     { [ -f "$cfg" ] && [ -r "$cfg" ]; } || return 2
     # shellcheck disable=SC2016 # a jq program, not shell
-    v=$("$jq" -rs '
+    v=$(HOME=/dev/null "$jq" -rs '
         if length != 1 then error("not one JSON document") else .[0] end
         | if type != "object" then error("not an object")
           elif .t3 == null then "open"
@@ -596,8 +596,8 @@ _t3m_linked_name() {
     [ "$?" != 2 ] || return 1
     jq=$(_t3m_bin jq) || return 1
     # shellcheck disable=SC2016 # a jq program, not shell
-    "$jq" -er --arg e "$1" '.t3.linked_computers | objects | .[$e] | strings | select(test("\\A[A-Za-z0-9][A-Za-z0-9._-]*\\z"))' \
-        "$HOME/.himmel/config.json" 2>/dev/null
+    HOME=/dev/null "$jq" -er --arg e "$1" '.t3.linked_computers | objects | .[$e] | strings | select(test("\\A[A-Za-z0-9][A-Za-z0-9._-]*\\z"))' \
+        2>/dev/null < "$HOME/.himmel/config.json"
 }
 
 t3m_ask_linked() {

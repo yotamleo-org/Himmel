@@ -18,8 +18,7 @@ on:
       - 'scripts/lib/policy-home.cjs'
       - 'scripts/hooks/lib/harness-tool-map.json'
       - 'scripts/guardrails/guards.json'
-  push:
-    tags: ['core/v*']
+  workflow_call:
   workflow_dispatch:
   schedule:
     - cron: '23 1 * * *'
@@ -68,9 +67,10 @@ jobs:
             ./internal/guards/block-bank-lift-writes \
             ./internal/guards/block-bare-qmd-query \
             ./internal/guards/guard-pr-check-literal)"
+          three="$(go list ./internal/cli ./internal/chain ./internal/dispatch)"
           all="$(go list ./...)"
-          rest="$(grep -Fxv -e "$one"$'\n'"$two" <<< "$all")"
-          parts="$(jq -cn --arg a "$one" --arg b "$two" --arg c "$rest" '[$a, $b, $c] | map(gsub("\n"; " "))')"
+          rest="$(grep -Fxv -e "$one"$'\n'"$two"$'\n'"$three" <<< "$all")"
+          parts="$(jq -cn --arg a "$one" --arg b "$two" --arg c "$three" --arg d "$rest" '[$a, $b, $c, $d] | map(gsub("\n"; " "))')"
           echo "parts=$parts" >> "$GITHUB_OUTPUT"
 
   race:
@@ -80,7 +80,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [0, 1, 2]
+        part: [0, 1, 2, 3]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -134,8 +134,7 @@ jobs:
           overwrite: true
 
   test:
-    needs: [plan, race]
-    if: ${{ !cancelled() }}
+    needs: plan
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -176,6 +175,20 @@ jobs:
           printf '%s\n' "$out"
           if [ "$rc" != 0 ] || grep '^SKIP' <<< "$out"; then exit 1; fi
 
+  packages:
+    needs: [plan, race]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: core/go.mod
+          cache-dependency-path: core/go.sum
+
       - name: Every package was tested once and every part passed
         working-directory: core
         env:
@@ -187,7 +200,6 @@ jobs:
           diff <(go list ./... | sort) <(printf '%s\n' "$listed")
 
   build:
-    needs: [race, test]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -300,36 +312,3 @@ jobs:
             dist/
             release/
           if-no-files-found: error
-
-  release:
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/core/v')
-    needs: build
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      contents: write
-      id-token: write
-      attestations: write
-    steps:
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: himmel
-
-      - name: Attest build provenance
-        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
-        with:
-          subject-path: |
-            release/himmel-*.tar.gz
-            dist/himmel-*
-
-      - name: Publish the release
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          TAG: ${{ github.ref_name }}
-        run: |
-          flags=(--latest=false)
-          case "$TAG" in *-*) flags+=(--prerelease) ;; esac
-          gh release create "$TAG" --verify-tag --title "himmel ${TAG#core/}" \
-            --notes "himmel ${TAG#core/}: static linux-amd64 and linux-arm64, ad-hoc signed darwin-arm64. SHA256SUMS.bin lists the binaries and runtime manifests inside the tarballs." \
-            "${flags[@]}" release/*.tar.gz release/SHA256SUMS release/SHA256SUMS.bin

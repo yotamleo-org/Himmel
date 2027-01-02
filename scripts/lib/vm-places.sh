@@ -3,6 +3,7 @@
 # standalone-cli: operator — `list` shows the chosen places
 # Usage: vm-places.sh list | entry <kind> | exit 0 listed or set (empty list: nothing is rented), 1 kind not listed, 2 usage or a bad list, 3 vm.places not set.
 
+if type -P jq >/dev/null 2>&1; then jq() { HOME=/dev/null command jq "$@"; }; fi
 # shellcheck source=lane-grants.sh
 . "$(dirname -- "${BASH_SOURCE[0]}")/lane-grants.sh" || return 2 2>/dev/null || exit 2
 

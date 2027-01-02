@@ -7,7 +7,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { stubKeyring } from "../keyring-stub";
-import { CLOUD, FLEET, PRIOR_CHIEF } from "../agui-fleet-fixture";
+import { FLEET, PRIOR_CHIEF } from "../agui-fleet-fixture";
 import { aguiBuilt, bootAgui, denseRun, J, play, type AguiHarness } from "./agui-fixtures";
 import { shortName } from "../../agui-web/src/fleet-model";
 import { computedToken, openPage, railLabels, tokenValue } from "./nav-helper";
@@ -409,15 +409,21 @@ test("orphans section, and a lane filter that narrows the page and is kept", asy
   await expect(page.locator(".top .meta")).toContainText("2 orphaned");
   await expect(page.locator("#fleet-sec-running")).not.toContainText(shortName(FLEET.worker.name));
 
-  const lane = page.getByRole("group", { name: "Filters" }).getByRole("button", { name: /^cloud/ });
+  const lane = page.getByRole("group", { name: "Filters" }).getByRole("button", { name: /^t3/ });
   await lane.click();
   await expect(lane).toHaveAttribute("aria-pressed", "true");
   await expect(page.locator(".top .meta")).toContainText("(filters on)");
   await expect(page.locator(".fleet .fleet-row:not(.finished)")).toHaveCount(0);
   await page.reload();
-  await expect(page.getByRole("group", { name: "Filters" }).getByRole("button", { name: /^cloud/ })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("group", { name: "Filters" }).getByRole("button", { name: /^t3/ })).toHaveAttribute("aria-pressed", "true");
   await page.getByRole("button", { name: "clear filters" }).click();
   await expect(page.locator(".fleet .fleet-row:not(.finished)")).toHaveCount(2);
+
+  await expect(page.getByRole("group", { name: "Filters" }).getByRole("button", { name: /^cloud/ })).toHaveCount(0);
+  await page.evaluate(() => localStorage.setItem("fleet-filters", JSON.stringify({ lanes: ["cloud"], states: [], text: "", finished: false })));
+  await page.reload();
+  await expect(page.locator(".fleet .fleet-row:not(.finished)")).toHaveCount(2);
+  await expect(page.locator(".top .meta")).not.toContainText("(filters on)");
 });
 
 test("12. two-chief group headers, deep-linked page, and a row drill-in", async ({ page }) => {
@@ -429,7 +435,7 @@ test("12. two-chief group headers, deep-linked page, and a row drill-in", async 
     const console = body.sessions.find((r: any) => r.name === FLEET.console.name);
     body.sessions.push({ ...console, name: other, console: other, predecessor: null });
     const child = body.sessions.find((r: any) => r.name === FLEET.idle.name);
-    Object.assign(child, { role: "worker", parent: other, console: other, lane: "cloud" });
+    Object.assign(child, { role: "worker", parent: other, console: other });
     await route.fulfill({ response, json: body });
   });
   await page.goto(`${h.url}&console=${other}`);
@@ -447,32 +453,6 @@ test("12. two-chief group headers, deep-linked page, and a row drill-in", async 
   await worker.locator("a.fleet-head").click();
   await expect(page.locator(".top .run")).toHaveText(`run ${FLEET.worker.run}`);
   await expect(page.locator(".call", { hasText: "Push" })).toBeVisible();
-});
-
-test("11. cloud sessions: a node under the console, its shepherd under it, tokens not measured", async ({ page }) => {
-  h = await bootAgui("", { fleet: true, cloud: true });
-  await page.goto(h.url);
-  const live = page.locator(".fleet .fleet-row:not(.finished)");
-  const done = card(page, `cloud-${KP}-905`);
-  await expect(done.locator(".fleet-chip")).toHaveText(`${KP}-905`);
-  await expect(done.locator("> .fleet-line .state")).toHaveText("shepherded");
-  await expect(card(page, `cloud-${KP}-906`).locator("> .fleet-line .state")).toHaveText("working");
-  await expect(done.locator("> .fleet-line a.fleet-head")).toHaveAttribute("href", CLOUD.url);
-  await expand(page, `cloud-${KP}-905`);
-  await expand(page, `cloud-${KP}-906`);
-  await expect(done.locator(".fleet-role")).toHaveText("cloud · cloud usage budget");
-  await expect(done.locator(".fleet-cloud-phase")).toHaveText("PR 1905 · CLOUD-DONE, shepherd's turn · cloud session");
-  await expect(done.locator("a.fleet-cloud")).toHaveAttribute("href", CLOUD.url);
-  await expect(done.locator(".fleet-context")).toHaveText("tokens not measured (cloud)");
-  await expect(done.locator(".fleet-usage")).toHaveText("tokens not measured: a cloud session keeps no local journal and no source exposes its usage");
-  await expect(done.locator(".fleet-graph")).toHaveText(`operator › ${shortName(FLEET.console.name)} › cloud-${KP}-905`);
-  await expect(page.getByRole("list", { name: `Under cloud-${KP}-905` }).locator(".fleet-row")).toHaveText([new RegExp(shortName(CLOUD.shepherd.name))]);
-  await expect(card(page, `cloud-${KP}-906`).locator(".fleet-cloud-phase")).toHaveText("no CLOUD-DONE yet");
-  await expect(page.locator("#fleet-sec-attention")).toHaveCount(0);
-  await expect(page.locator("#fleet-sec-orphans")).toHaveCount(0);
-  await expect(live.filter({ has: page.locator(`[title="cloud-${KP}-907"]`) })).toHaveCount(0);
-  await page.locator("details.fleet-closed > summary").click();
-  await expect(page.getByRole("list", { name: "Finished sessions" }).locator(`[id="fleet-cloud-${KP}-907"] .fleet-meta`)).toHaveText("PR merged · PR 1907");
 });
 
 for (const [width, tallest] of [[1280, 120], [390, 180]] as const) {

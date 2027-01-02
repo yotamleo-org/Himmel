@@ -123,12 +123,13 @@ Stages wired (a selection; `.pre-commit-config.yaml` holds the full set):
   non-fatal WARN under `$CI`/`$GITHUB_ACTIONS` and by the bypass
   `NODE_MAJOR_DRIFT_OK=1`. The doctor never edits `.nvmrc` and never switches a
   runtime.
-- **Commit-msg / PR traceability (default-on, adopters included):**
+- **Commit-msg / PR traceability (on once a tracker is chosen):**
   conventional-commit-msg validates conventional format and requires a ticket
   matching `TICKET_ID_PATTERN`, else the derived `JIRA_PROJECT_KEY-N` form,
   else `#[0-9]+` — himmel's own `#N` enumeration, which is the ticket system
   for a repo without Jira rather than a relaxed fallback. The ticket half is
-  **ON by default**, including for an adopter with no `.env` at all;
+  on once `TRACKER`, git config `himmel.tracker`, `JIRA_PROJECT_KEY` or
+  `TICKET_ID_PATTERN` is set; an adopter who chose nothing is not asked;
   `TICKET_ID_REQUIRED=0` is the explicit opt-out. Merge/revert commits and the configurable comma-list
   `TICKET_ID_EXEMPT_AUTHORS` (default `dependabot[bot],dependabot`) are exempt.
   **CI applies the ticket-ID half to internal committers only:**
@@ -4470,6 +4471,19 @@ to 600 s from the start and ends the adapter's process group. It prints one line
 The list holds no marker and adds nothing to the critic ledger. A held lock is
 waited for, up to 9 minutes; then the review reads `busy`.
 
+**On a finished pull request.** The last step of the station pulse runs
+`node scripts/cr/coderabbit-green.mjs`. It gives each of our own open, green,
+non-draft pull requests one look per finished version, guard changes first, until
+the included reviews are used up or five minutes have passed. A push that only
+joins main is no new version. Critical, major and minor points stand in a file
+under `<git-common-dir>/cr-coderabbit-points/`; one message with only our own
+words names it to the T3 thread that opened the pull request. When no open thread
+owns it, that message is one line in the chief's inbox, which wakes nobody; without that inbox file it
+looks at nothing and the alert says so. The look is no check,
+holds nothing back, and is neither reader nor judge. When changes waited and no look ended for a day, the Status page shows
+the alert `coderabbit-look`; the next good pass ends it. Without the command, or
+in another repository, the step does nothing.
+
 **The count.** The adapter writes its own file,
 `<git-common-dir>/cr-coderabbit-reviews.jsonl`: one row when it starts, one when it
 ends, with the head and either the findings by rank and line or the reason it did
@@ -4596,6 +4610,13 @@ keeps the full guard-corpus replay (`proofs-nightly.yml`).
   or no check-run exists at the sha.
 - **Tag cuts** need a run at the exact tip, green,
   before `cut-tag.sh`.
+- **A release asks once more.** The first step of `release.yml` (`scripts/release/full-run-green.sh`)
+  goes on only when the newest full run of main at the tagged commit is finished and green, however
+  the tag was set. When the job stopped there, nothing was published:
+  - The run was red for a reason that is not the code, or is still going: start its failed part again
+    or wait, then `gh run rerun <release run> --failed`.
+  - The commit has no run, or its run is red because of the code: delete the tag, get a green run
+    on main (repair it first) and cut the tag there with `cut-tag.sh`.
 
 ### CI-green merge gate
 

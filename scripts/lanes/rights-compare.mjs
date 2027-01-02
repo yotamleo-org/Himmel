@@ -10,7 +10,7 @@ import { isMain } from '../lib/is-main.mjs';
 const HERE = dirname(fileURLToPath(import.meta.url));
 const INERT = new Set(['$schema', 'name', 'version', 'description', 'author', 'homepage', 'repository', 'license', 'keywords', 'displayName', 'category', 'tags', 'source', 'strict', 'skills', 'commands', 'agents', 'outputStyles']);
 const SERVER_KEYS = { mcpServers: '.mcp.json', lspServers: '.lsp.json' };
-const SETTINGS_KEYS = new Set(['enabledPlugins', 'permissions', 'disableWorkflows', 'autoMode', 'env', 'hooks']);
+const SETTINGS_KEYS = new Set(['enabledPlugins', 'permissions', 'disableWorkflows', 'syncClaudeAiSkills', 'autoMode', 'env', 'hooks']);
 const AGY_KEYS = new Set(['purpose', 'uiProfile', 'generated', 'resolve', 'fromProfiles', 'allowPluginSkills', 'excludePlugins', 'excludeSkills', 'localSkills', 'pinnedSkills', 'rootPinnedSkills', 'skillAllow', 'mcpServers', 'optionalMcpServers', 'catalogMcpServers', 'mcpEnv', 't3Entry', 'replacedBy']);
 const AGY_GUARDED = new Set(['chief', 'worker']);
 
@@ -99,6 +99,7 @@ function claudeRights(registry, name, ctx) {
     for (const rule of rules) (key === 'allow' ? has : limits).add(`${key} ${rule}`);
   }
   if (settings.disableWorkflows) limits.add('disableWorkflows');
+  if (settings.syncClaudeAiSkills === false) limits.add("the account's skills off");
   if (!ctx.exempt.has(name)) limits.add('worker mark');
   for (const [key, rows] of Object.entries(settings.autoMode ?? {})) for (const row of rows) has.add(`autoMode.${key} ${row}`);
   for (const [key, value] of Object.entries(settings.env ?? {})) has.add(`env ${key}=${value}`);

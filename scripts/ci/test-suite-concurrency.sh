@@ -2121,7 +2121,7 @@ else
   pass "W10bc: the stale ticket directory is gone"
 fi
 
-echo "== Case W11: two real waiters, the older wins =="
+echo "== Case W11: two real waiters, the older wins, also when the younger one is slow to write its ticket =="
 sbw11a=$(new_sandbox)
 sbw11b=$(new_sandbox)
 orderw11="$WORK/w11-order"
@@ -2164,7 +2164,14 @@ if [ -z "$ticket_a" ]; then
   wait "$w11a_pid" 2>/dev/null
 else
   w11_wait_started "$ticket_a"
-  SUITE_LOCK_DIR="$lockw11" SUITE_LOCK_WAIT=60 SUITE_LOCK_WAIT_INTERVAL=1 \
+  mkdir -p "$WORK/w11-bin"
+  cat > "$WORK/w11-bin/mv" <<'SHEOF'
+#!/usr/bin/env bash
+case "${*: -1}" in */owner) mkdir "$0.slept" 2>/dev/null && sleep 4 ;; esac
+exec /bin/mv "$@"
+SHEOF
+  chmod +x "$WORK/w11-bin/mv"
+  PATH="$WORK/w11-bin:$PATH" SUITE_LOCK_DIR="$lockw11" SUITE_LOCK_WAIT=60 SUITE_LOCK_WAIT_INTERVAL=1 \
     bash "$RUNNER" "$sbw11b" >"$sbw11b/waiter.log" 2>&1 &
   w11b_pid=$!
 
