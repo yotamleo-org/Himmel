@@ -812,14 +812,14 @@ PATH="$tmp/no-start:$PATH" run allow PreToolUse
 pinned_out "the copy cannot be started" status
 install_fake
 left=$HOME/.himmel/phase/.call
-mkdir -p "$left.99999999.1" "$left.99999998.2" "$left.$$.3"
+mkdir -p "$left.99999999.1" "$left.99999998.2" "$left.$$.3" "$left.99999999.1.kept"
 : > "$left.99999999.1/himmel"
 : > "$left.99999999.1.late"
-touch -t 202601010000 "$left.99999999.1" "$left.99999999.1.late" "$left.$$.3"
+touch -t 202601010000 "$left.99999999.1" "$left.99999999.1.late" "$left.$$.3" "$left.99999999.1.kept"
 run allow PreToolUse
 today_not_run "a folder of a killed call stands there"
-check "a session's first call removes the old folder of a killed call, not a new one and not one whose call still runs" "$([ -e "$left.99999999.1" ] || [ -e "$left.99999999.1.late" ] || echo gone) $([ -e "$left.99999998.2" ] && echo new) $([ -e "$left.$$.3" ] && echo runs)" "gone new runs"
-rm -rf "$left.99999998.2" "$left.$$.3"
+check "a session's first call removes the old folder of a killed call, not a new one, not one whose call still runs and not one with another name" "$([ -e "$left.99999999.1" ] || [ -e "$left.99999999.1.late" ] || echo gone) $([ -e "$left.99999998.2" ] && echo new) $([ -e "$left.$$.3" ] && echo runs) $([ -e "$left.99999999.1.kept" ] && echo named)" "gone new runs named"
+rm -rf "$left.99999998.2" "$left.$$.3" "$left.99999999.1.kept"
 
 out=$(bash -p "$WRAP" PreToolUse shell-chain 9 <<< "$PAYLOAD" 2>/dev/null); check "no command given, blocking event: exit 2" "$?" "2"
 out=$(bash -p "$WRAP" PostToolUse shell-chain 9 <<< "$PAYLOAD" 2>/dev/null); check "no command given elsewhere: exit 0" "$?" "0"
