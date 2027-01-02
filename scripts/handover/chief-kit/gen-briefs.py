@@ -1477,11 +1477,9 @@ def ship_completes(worker):
               '`- <ask>: owed → chief|operator|proof by YYYY-MM-DD`, at most 14 days out; executable read-only work owes proof, only a signature/release operator step/refused station step owes chief')
     if found == 'no':
         ct = 'completes-ticket: no (leave the ticket In Progress after the merge)' + shapes
-        cmd = '`bash scripts/handover/merge-on-green.sh` (bare, without the Jira-transition flag, typed exactly so as one bare command from the directory you are in, never after `cd` or joined with `&&`, then `--go <the GO file the chief\'s GO message names>`)'
     else:
         ct = 'completes-ticket: yes' + shapes
-        cmd = '`bash scripts/handover/merge-on-green.sh --jira-transition` (typed exactly so as one bare command from the directory you are in, never after `cd` or joined with `&&`, then `--go <the GO file the chief\'s GO message names>`)'
-    return ct, 'Merge only on GO with %s. After the merge (no message), `cd` out, WRAPPED, release the lock,' % cmd
+    return ct, 'You do not merge: READY goes to your chief, and GitHub merges. After the merge (no message), `cd` out, WRAPPED, release the lock,'
 
 
 def fm_scalar(text):

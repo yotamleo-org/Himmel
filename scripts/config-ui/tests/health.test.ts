@@ -47,9 +47,9 @@ test("renderHealth escapes every feed, ledger and alert string", () => {
   expect(html).toContain('&lt;img src=x onerror=alert(1)&gt;</span>');
 });
 
-test("renderHealth with no feed and no health still renders the strip, the tiles and the trends", () => {
+test("renderHealth with no feed and no health still renders the strip and the tiles, and no trends before their answer", () => {
   const html = renderHealth(null, null);
-  expect([...html.matchAll(/<h2 [^>]*>(?:<a [^>]*>)?([^<]*)</g)].map((m) => m[1])).toEqual(["Trends"]);
+  expect([...html.matchAll(/<h2 [^>]*>(?:<a [^>]*>)?([^<]*)</g)].map((m) => m[1])).toEqual([]);
   expect([...html.matchAll(/data-act="health-tile"/g)].length).toBe(4);
   expect(html).toContain("waiting for the doctor feed");
   expect(html).not.toContain('id="workers"');
@@ -57,9 +57,9 @@ test("renderHealth with no feed and no health still renders the strip, the tiles
 });
 
 test("the Trends section header links to the Fleet page's Trends tab, keeping the session token", () => {
-  const plain = renderHealth(null, null);
+  const plain = renderHealth(null, { bank: { state: "absent" }, workers: { state: "absent" }, monitoring: { state: "absent" }, mode: { state: "absent" } });
   expect(plain).toMatch(/<h2 id="h-trends"><a href="\/agui\/#tab=trends"[^>]*>Trends<\/a><\/h2>/);
-  const authed = renderHealth(null, null, { fleetHref: "/agui/" });
+  const authed = renderHealth(null, { bank: { state: "absent" }, workers: { state: "absent" }, monitoring: { state: "absent" }, mode: { state: "absent" } }, { fleetHref: "/agui/" });
   expect(authed).toMatch(/<h2 id="h-trends"><a href="\/agui\/#tab=trends"[^>]*>Trends<\/a><\/h2>/);
 });
 
@@ -169,9 +169,9 @@ test("a firing alert carries one who-fixes-it answer, the chief's", () => {
 test("one tile panel is open at a time, and Checks opens by itself only on a problem", () => {
   const h2s = (html: string) => [...html.matchAll(/<h2 [^>]*>(?:<a [^>]*>)?([^<]*)</g)].map((m) => m[1]);
   const bad = feed(own("a", "fail"), r("cadence:qmd", "ok", { source: "cadence", scope: "shared" }), r("qmd-index", "ok", { bundle: "search", scope: "shared" }));
-  expect(h2s(renderHealth(bad, null))).toEqual(["Checks", "Trends"]);
+  expect(h2s(renderHealth(bad, null))).toEqual(["Checks"]);
   const calm = feed(own("a", "ok"));
-  expect(h2s(renderHealth(calm, null))).toEqual(["Trends"]);
+  expect(h2s(renderHealth(calm, null))).toEqual([]);
   expect(renderHealth(calm, null)).toContain("nothing broken");
   expect(h2s(renderHealth(bad, null, { tile: "jobs" }))).toContain("Scheduled jobs");
   expect(h2s(renderHealth(bad, null, { tile: "jobs" }))).not.toContain("Checks");
@@ -228,7 +228,7 @@ test("the who-fixes-it box opens on the chosen row only", () => {
 test("Every item checked lists all rows with a result, and a problem bundle opens by itself", () => {
   const f = feed(own("a", "ok"), own("b", "fail"), r("c", "ok", { scope: "project", bundle: "search" }));
   const html = renderHealth(f, null, { tab: "all" });
-  const all = html.slice(html.indexOf('id="tab-all"'), html.indexOf('id="trends"'));
+  const all = html.slice(html.indexOf('id="tab-all"'), html.length);
   expect([...all.matchAll(/<tr><td><span class="pill/g)].length).toBe(3);
   expect(all).toMatch(/<details class="bundle" open><summary><b>guards<\/b>/);
   expect(all).toMatch(/<details class="bundle"><summary><b>search<\/b>/);
