@@ -735,7 +735,7 @@ _qmd_egress_ok() {
   done
   case "$-" in *x*) key_trace=1 ;; *) key_trace=0 ;; esac
   set +x
-  key="$cfg|$idx|$dbsig|$explicit|$(pwd -P)|${QMD_EMBED_MODEL:-}|${QMD_RERANK_MODEL:-}|${QMD_GENERATE_MODEL:-}|${QMD_OPENAI_BASE_URL:-}|${QMD_GATE_REQUIRE_KEY:-}|${QMD_OPENAI_API_KEY:-}|${JINA_API_KEY:-}|${JINA_API:-}|$glm|$lists|$cont"
+  key="$cfg|$idx|$dbsig|$explicit|$(pwd -P)|${QMD_EMBED_MODEL:-}|${QMD_RERANK_MODEL:-}|${QMD_GENERATE_MODEL:-}|${QMD_OPENAI_BASE_URL:-}|${QMD_GATE_REQUIRE_KEY:-}|${QMD_OPENAI_API_KEY:-}|$glm|$lists|$cont"
   if command -v sha256sum >/dev/null 2>&1; then key="$(printf '%s' "$key" | sha256sum)"
   elif command -v shasum >/dev/null 2>&1; then key="$(printf '%s' "$key" | shasum -a 256)"
   else key=""; fi
