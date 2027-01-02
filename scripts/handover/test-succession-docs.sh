@@ -444,7 +444,7 @@ contains 'retask 3c: one shard retiring touches no other' "$shard" "One shard's 
 contains 'retask 3c: the successor resumes the shard alone from the checkpoint' "$shard" 'resumes that shard alone, from the checkpoint'
 contains 'retask 3c: a stale checkpoint is BLOCKED, not rebuilt' "$shard" "a missing or stale checkpoint is \`BLOCKED\`, never rebuilt from memory"
 contains 'retask 3c: escalation goes one step up only' "$shard" 'one step up only'
-contains 'retask 3c: main-fleet GO and merge stay with the main chief' "$shard" 'main-fleet GO and the merge stay with the main chief'
+contains 'retask 3c: the main fleet merges stay with the main chief' "$shard" "The main fleet's merges stay with the main chief"
 contains 'retask 3c: provider lane authority is retained' "$shard" 'Provider lane authority is retained'
 contains 'retask 3c: the pause threshold is 3 untransferred approvals' "$shard" 'at 3 untransferred approvals the sub-chief pauses'
 contains 'retask 3c: a sub-chief records an approval as SHARD-APPROVAL' "$shard" "\`SHARD-APPROVAL shard=<id> pr=<n>\`"
