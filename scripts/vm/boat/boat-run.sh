@@ -508,6 +508,13 @@ final_inventory() {
     save_run
 }
 
+run_lock() {
+    local rc
+    himmel_flock -n "$1"
+    rc=$?
+    [ "$rc" -le 1 ] || log "the lock call for run $2 failed with exit code $rc; nobody is known to hold the run"
+    return "$rc"
+}
 cleanup_lock() {
     local secs=600
     [ "$TEST" = 0 ] || secs="${HIMMEL_BOAT_LOCK_SECS:-600}"
@@ -532,7 +539,7 @@ rebind_run_key() {
 }
 
 cmd_cleanup() {
-    local target="$1" mode="${2:-}" f run id open work=() remain=0 rc i fd run_plan first_bound unreadable=""
+    local target="$1" mode="${2:-}" f run id open work=() remain=0 rc i fd run_plan first_bound unreadable="" lock_failed=""
     LOCKED=" "
     load_config
     run_plan="$PLAN"
@@ -548,7 +555,7 @@ cmd_cleanup() {
         [ -n "$open" ] || [ "$(jq -r '.inventory // empty' <<<"$run")" != clear ] || obligations || continue
         remain=1
         exec {fd}>"$(dirname "$BOAT_STATE")/boat-run-$id.lock" || die 2 "run lock"
-        himmel_flock -n "$fd" || continue
+        run_lock "$fd" "$id" || { [ "$?" = 1 ] || lock_failed="$lock_failed $id"; continue; }
         LOCKED+="$id "
         boat_cleanup_authority "$(jq -r .plan <<<"$run")" "$(jq -c .grant <<<"$run")" && work+=("$id")
     done
@@ -558,6 +565,7 @@ cmd_cleanup() {
     fi
     if [ "${#work[@]}" = 0 ] && [ "$mode" != run ]; then
         [ "$remain" = 0 ] && die 2 "nothing to clean"
+        [ -z "$lock_failed" ] || die 6 "the lock call failed for run(s)$lock_failed; nothing was cleaned"
         die 6 "entries in scope have no cleanup authority or a live owner"
     fi
     first_bound=""
@@ -597,6 +605,7 @@ cmd_cleanup() {
             *) remain=1 ;;
         esac
     done
+    [ -z "$lock_failed" ] || die 6 "the lock call failed for run(s)$lock_failed; not cleaned, and nothing was started"
     if [ "$mode" = run ]; then
         [ -z "$unreadable" ] || die 6 "no readable key for run(s)$unreadable; nothing was started"
         PLAN="$run_plan"
@@ -1000,7 +1009,10 @@ resolve_intents() {
                 continue
             fi
             exec {fd}>"$(dirname "$BOAT_STATE")/boat-run-$RUN_ID.lock" || die 2 "run lock"
-            [[ "$LOCKED" == *" $RUN_ID "* ]] || himmel_flock -n "$fd" || continue
+            [[ "$LOCKED" == *" $RUN_ID "* ]] || run_lock "$fd" "$RUN_ID" || {
+                [ "$?" = 1 ] || die 6 "the awaiting create of run $RUN_ID is not replayed"
+                continue
+            }
             dispatch "$i" || die 6 "an awaiting create intent is unresolved"
             cleanup_lock || die 6 "account lock"
             set_entry "$i" '{"resolved_by_replay":true}'

@@ -173,6 +173,22 @@ seed_live100() {
     boat_append run "$(jq -c '.plan = "paid100"' "$CASE/state/runs/run1.json")"
 }
 hold_lock() { (exec 8>"$CASE/boat-account-$ACCT.lock"; flock 8; : >"$CASE/held"; exec sleep "$1") >/dev/null 2>&1 & for _ in $(seq 100); do [ -e "$CASE/held" ] && break; sleep 0.05; done; }
+# flock_codes <code>...: the next run-lock calls (flock -n) end with these codes; after them the real flock answers.
+REAL_FLOCK="$(type -P flock)"
+flock_codes() {
+    printf '%s\n' "$@" >"$CASE/flock.codes"
+    cat >"$CASE/stubs/flock" <<EOF
+#!/bin/bash
+if [ "\$1" = -n ] && read -r code <'$CASE/flock.codes'; then
+    sed 1d '$CASE/flock.codes' >'$CASE/flock.rest'; mv '$CASE/flock.rest' '$CASE/flock.codes'
+    exit "\$code"
+fi
+exec '$REAL_FLOCK' "\$@"
+EOF
+    chmod +x "$CASE/stubs/flock"
+}
+lock_failure_named() { [ "$(grep -c 'lock call' "$CASE/err")" -gt 0 ]; }
+no_lock_failure_named() { ! lock_failure_named; }
 run_setup() {
     local plan="${1:-trial}" s
     for s in a b c d e f; do printf 'scripts/%s/test-%s.sh\n' "$s" "$s"; done >"$CASE/inputs/poc-suites.txt"
@@ -746,6 +762,7 @@ external-teardown-locked-run)
     flock 8
     boat teardown --run run1
     ok "exit 6" rc_is 6
+    ok "a held lock is no failed call" no_lock_failure_named
     ok "zero calls" no_requests ;;
 release-deleted-dashboard)
     seed_live false
@@ -1955,6 +1972,64 @@ paid100-b13-lock-never-free)
     ok "exit 2" rc_is 2
     ok "named" said "account lock"
     ok "nothing deleted" test "$(count_req DELETE)" = 0 ;;
+cleanup-failed-lock-call-is-reported)
+    seed_live true
+    lib
+    boat_append run "$(jq -c '.run_id = "run2" | .entries[0].id = "sbx_000002"' "$CASE/state/runs/run1.json")"
+    fake '.sandboxes += [{id: "sbx_000002", labels: {"himmel-run": "run2", "himmel-role": "golden"}, createdByApiKey: {id: "key_1"}}]
+        | .usage.sbx_000002 = .usage.sbx_000001'
+    flock_codes 65
+    boat teardown --run run1
+    ok "teardown: exit 6" rc_is 6
+    ok "teardown: named with its exit code" said "the lock call for run run1 failed with exit code 65"
+    ok "teardown: no call" no_requests
+    flock_codes 65
+    boat recover
+    ok "recover: exit 6" rc_is 6
+    ok "recover: named" said "the lock call failed for run(s) run1"
+    ok "recover: run1 stays live" test "$(entry state)" = live
+    ok "recover: the other run is cleaned" test "$(jq -r '.entries[0].state' "$CASE/state/runs/run2.json")" = settled
+    boat recover
+    ok "with a working lock: cleaned" test "$rc:$(entry state)" = 0:settled ;;
+run-failed-lock-call-starts-nothing)
+    seed_live true
+    fake '.seq = 1'
+    flock_codes 65
+    boat run --plan trial --waves 1 --billed --log "$CASE/run.log"
+    ok "exit 6" rc_is 6
+    ok "named" said "the lock call for run run1 failed with exit code 65"
+    ok "nothing is started" test "$(count_req POST)" = 0 ;;
+run-held-lock-is-passed-over)
+    seed_live true
+    fake '.seq = 1'
+    exec 8>"$CASE/boat-run-run1.lock"
+    flock 8
+    boat run --plan trial --waves 1 --billed --log "$CASE/run.log"
+    ok "exit 0" rc_is 0
+    ok "a held lock is no failed call" no_lock_failure_named
+    ok "the held run stays live" test "$(entry state)" = live ;;
+run-awaiting-create-and-the-run-lock)
+    run_setup
+    fake '.faults = [{method: "POST", path: "^/sandboxes$", status: 500, times: 3}]'
+    boat run --plan trial --waves 2 --billed --log "$CASE/run.log"
+    ok "awaiting" test "$(jq -r '.entries[0].state' "$CASE"/state/runs/*.json)" = awaiting
+    first="$(ls "$CASE"/state/runs/*.json)"
+    id="$(basename "$first" .json)"
+    echo $((T0 + 1200)) >"$CASE/clock"
+    : >"$CASE/requests.jsonl"
+    exec 8>"$CASE/boat-run-$id.lock"
+    flock 8
+    boat run --plan trial --waves 2 --billed --log "$CASE/run2.log"
+    ok "held: exit 6" rc_is 6
+    ok "held: as before" said "an earlier run holds an entry; no new start"
+    ok "held: no failed call is named" no_lock_failure_named
+    exec 8>&-
+    flock_codes 1 65
+    boat run --plan trial --waves 2 --billed --log "$CASE/run3.log"
+    ok "failed call: exit 6" rc_is 6
+    ok "failed call: named" said "the lock call for run $id failed with exit code 65"
+    ok "failed call: says what is left" said "the awaiting create of run $id is not replayed"
+    ok "no start of any kind" test "$(count_req POST)" = 0 ;;
 *) echo "bad $NAME: unknown case"; bad=1 ;;
 esac
 exit "$bad"
