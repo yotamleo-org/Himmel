@@ -7,6 +7,7 @@ getting-started.md
 setup/install.md
 setup/footprint.md
 setup/profiles/README.md
+profiles.md
 setup/new-machine.md
 setup/remote-setup.md
 setup/update.md
@@ -20,6 +21,7 @@ configuration.md
 config-settings.md
 cadences.md
 ui.md
+guide/settings.md
 guide/lead-and-worker.md
 guide/second-model-review.md
 launchers.md

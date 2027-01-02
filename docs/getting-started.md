@@ -222,7 +222,7 @@ git push -u origin feat/try-himmel
 | understand a refusal | [When a guardrail stops you](internals/stuck-playbook.md) |
 | understand another message | [Troubleshooting](troubleshooting.md) |
 | see a whole working day | [The daily loop](daily-loop.md) |
-| change a setting | [Settings](configuration.md) |
+| change a setting | [Settings](guide/settings.md) |
 | update himmel | [Updating](setup/updating.md) |
 | take himmel out again | [Undo the install](setup/updating.md#undo-the-install) |
 
