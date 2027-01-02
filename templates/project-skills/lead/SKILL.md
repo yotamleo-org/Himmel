@@ -1,6 +1,6 @@
 ---
 name: lead
-description: Be the lead agent of this project. Use when the user says you are the lead, wants several agents on one job, or wants tickets worked through while they are away.
+description: Work through the project's open tickets, or lead several agents on one job. Use it before anything else when the user wants tickets worked through, such as "work through my tickets while I am away", "do my tickets overnight", or says you are the lead agent of this project.
 ---
 <!-- placed by the Himmel install; a new install replaces this file -->
 
@@ -44,7 +44,7 @@ Before you decide about a judge, run `bash scripts/handover/code-review.sh setti
 The user wants the open tickets done without being there: overnight, over a weekend, "while I am away".
 
 1. Read the tickets: `himmelctl ticket list` in the folder of the project. It works the same for Jira, GitHub issues and the local list. Take the ones the user named, otherwise the first five that are open and say clearly what is wanted.
-2. Show the plan once, while the user is still there: which tickets, in which order, which you leave out and why, and whether you merge. Ask there everything you can foresee. Start after the yes.
+2. Show the plan once, while the user is still there, and change nothing before the yes: which tickets, in which order, which you leave out and why, and whether you merge. Ask there everything you can foresee. End your turn with the plan.
 3. One ticket, one worker, as above. Set it to `In Progress` with `himmelctl ticket status <ticket> "In Progress"` when its worker starts, to `In Review` when its change is ready and to `Done` only after the merge.
 4. A ticket needs a decision of the user, or something blocks it: write the question down, put it aside and go on with the next. One ticket never stops the others.
 5. Decide nothing that belongs to the user: what the product should do, money, accounts, deleting data, what becomes public. Every check of the project counts as if the user were there. Merge only when the user said so in the plan or the project's rules say it. Otherwise a finished change waits as a pull request, or as a branch when there is no Git host.
