@@ -1913,8 +1913,13 @@ case_nothing_leaves() {
     git -C "$ANCHOR" reset -q --hard HEAD~1
     echo '# changed' >>"$ANCHOR/scripts/ci/suite-reasons.tsv"
     ask google
-    check "nothing-leaves: changed files in use" nothing 75 "the himmel copy in use has changed files, first  M scripts/ci/suite-reasons.tsv"
+    check "nothing-leaves: changed files in use" nothing 75 "the himmel copy in use has changed or staged files:  M scripts/ci/suite-reasons.tsv -> in $ANCHOR run git restore --staged . (it deletes no file), then commit or stash what is still changed"
     git -C "$ANCHOR" checkout -q -- .
+    for n in 1 2 3 4 5 6 7; do echo loose >"$ANCHOR/loose-$n"; done
+    git -C "$ANCHOR" add loose-1 loose-2 loose-3 loose-4 loose-5 loose-6 loose-7
+    ask google
+    check "nothing-leaves: staged files in use are named" nothing 75 "the himmel copy in use has changed or staged files: A  loose-1, A  loose-2, A  loose-3, A  loose-4, A  loose-5 and 2 more -> in $ANCHOR run git restore --staged . (it deletes no file), then commit or stash what is still changed"
+    git -C "$ANCHOR" restore --staged .
     printf 'shell\n' >"$CASE/jobs"
     ask google
     check "nothing-leaves: a malformed list of jobs" nothing 75 "the jobs are malformed"
@@ -1923,6 +1928,13 @@ case_nothing_leaves() {
     ask google
     check "nothing-leaves: a fenced path has a code of its own" test "$rc" = 4
     check "nothing-leaves: no call" asked 0 0
+}
+case_loose_files() {
+    stand_in_pools
+    jobs_are ok
+    echo loose >"$ANCHOR/loose"
+    ask google
+    check "loose-files: a loose file in the copy in use stops nothing" test "$rc" = 0
 }
 case_foreign_code() {
     local n
@@ -3528,7 +3540,7 @@ case_real_boat_program() {
 }
 
 STATION_CASES="relay-starts-nothing raw-kept all-busy list-broken raw-kept-patched listed change-over left-out-no-start replay-job shipped-rows-are-sent recorded-session broken-logs start-refused test-variable-refused order code-against-log boat-hours
-left-out-boat-only foreign-code deny-list left-out-answers result-argument-refused raw-key-named rows-are-sound suite-missing plain-script-sign stopped-early-signs js-logs commands-end log-too-large skips fast-record limit-cut late-loss
+left-out-boat-only loose-files foreign-code deny-list left-out-answers result-argument-refused raw-key-named rows-are-sound suite-missing plain-script-sign stopped-early-signs js-logs commands-end log-too-large skips fast-record limit-cut late-loss
 boat-not-measured tests-here nothing-leaves off-is-silent batch-named-second env-does-not-enable symlinked-config-is-off login-in-origin branch-row-ignored fenced-quoted-name diff-fails place account-setting second-try
 left-out-setting lint-at-setting"
 STATION_ALONE_CASES="real-account-setting"
