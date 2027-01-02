@@ -309,9 +309,10 @@ read_machines() {
 }
 
 read_failed_jobs() {
-    local out="$STATE_DIR/jobs.read" ctl="${STATION_CHECK_SYSTEMCTL:-systemctl}" unit active id look row
-    command -v "$ctl" >/dev/null 2>&1 || return 0
-    timeout -k 5 "$(limit 20)" "$ctl" --user list-units --type=service --state=failed,activating --plain --no-legend --no-pager >"$out" </dev/null || return 1
+    local out="$STATE_DIR/jobs.read" run="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}" unit active id look row
+    # No systemd of the user is running here, so there are no such jobs. Cron sets no XDG_RUNTIME_DIR.
+    [ -n "${STATION_CHECK_SYSTEMCTL:-}" ] || [ -S "$run/systemd/private" ] || return 0
+    XDG_RUNTIME_DIR="$run" timeout -k 5 "$(limit 20)" "${STATION_CHECK_SYSTEMCTL:-systemctl}" --user list-units --type=service --state=failed,activating --plain --no-legend --no-pager >"$out" </dev/null || return 1
     whole "$out" || return 1
     while read -r unit _ active _; do
         case "$unit" in *.service) ;; *) continue ;; esac

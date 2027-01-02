@@ -3,7 +3,7 @@ import { test, expect } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { auditNotes, failedJobNotes } from "../status-reader";
+import { auditNotes, createStatusReader } from "../status-reader";
 
 test("station audit results expire independently of the clock that wrote them", () => {
   const dir = mkdtempSync(join(tmpdir(), "audit-notes-"));
@@ -42,18 +42,25 @@ test("station audit results expire independently of the clock that wrote them", 
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
-test("a failed timer job stands on the Status page as a count, without its name", () => {
+test("a failed timer job stands on the Status page as a count, without its name, and leaves when it is over", async () => {
   const dir = mkdtempSync(join(tmpdir(), "job-notes-"));
   const row = (id: string, sig: string, sent: number) => [id, sig, 1, sent, 1, 0, 1, "private-name"].join("\t") + "\n";
   try {
-    expect(failedJobNotes(dir)).toEqual([]);
-    writeFileSync(join(dir, "failed-jobs.tsv"), "");
-    expect(failedJobNotes(dir)).toEqual([]);
-    writeFileSync(join(dir, "failed-jobs.tsv"), row("private-name.service", "failed", 1) + row("over.service", "failed", 2));
-    const notes = failedJobNotes(dir);
-    expect(notes[0]?.text).toContain("1 job failed");
-    expect(JSON.stringify(notes)).not.toContain("private-name");
-    writeFileSync(join(dir, "failed-jobs.tsv"), row("unreadable", "unreadable", 1));
-    expect(failedJobNotes(dir)[0]?.text).toContain("could not be read");
+    const checks = join(dir, ".himmel/state/station-checks"), file = join(checks, "failed-jobs.tsv");
+    mkdirSync(checks, { recursive: true });
+    const env = { HOME: dir, HIMMEL_STATUS_OPERATOR_VIEW: "on", HIMMEL_JIRA_MIRROR: join(dir, "jira"), HIMMEL_STATE_DIR: join(dir, "state") };
+    const line = async () => {
+      const reader = createStatusReader({ env, senv: () => env, repo: dir, now: () => 1_000_000, redact: (s) => s });
+      const notes = (await reader.needs()).notes;
+      expect(JSON.stringify(notes)).not.toContain("private-name");
+      return notes.find((n) => n.id === "failed-jobs")?.text;
+    };
+    expect(await line()).toBeUndefined();
+    writeFileSync(file, row("private-name.service", "failed", 1) + row("over.service", "failed", 2));
+    expect(await line()).toContain("1 job failed");
+    writeFileSync(file, row("unreadable", "unreadable", 1));
+    expect(await line()).toContain("could not be read");
+    writeFileSync(file, row("unreadable", "unreadable", 2));
+    expect(await line()).toBeUndefined();
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });

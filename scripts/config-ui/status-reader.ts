@@ -171,13 +171,12 @@ export function auditNotes(dir: string, now: number, workers = join(import.meta.
 }
 
 /** Count only: a job's name can say something private. */
-export function failedJobNotes(dir: string): StatusModel["notes"] {
-  const file = join(dir, "failed-jobs.tsv");
+export function failedJobNotes(file: string): StatusModel["notes"] {
   if (!existsSync(file)) return [];
   let text = "the last check could not be read", n = 1;
   try {
-    const rows = readFileSync(file, "utf8").split("\n").filter(Boolean).map((line) => line.split("\t"));
-    const failed = rows.filter((row) => row[1] === "failed" && row[3] !== "2").length;
+    const rows = readFileSync(file, "utf8").split("\n").filter(Boolean).map((line) => line.split("\t")).filter((row) => row[3] !== "2");
+    const failed = rows.filter((row) => row[1] === "failed").length;
     if (failed) { n = failed; text = failed + (failed === 1 ? " job" : " jobs") + " failed on the last run; see systemctl --user --failed"; }
     else if (!rows.some((row) => row[0] === "unreadable")) return [];
   } catch { /* the text above says it */ }
@@ -190,10 +189,12 @@ const FAILED_CONCLUSION = new Set(["failure", "timed_out", "startup_failure"]);
 function mainCiFiles(env: Env) {
   const home = env.HOME || homedir();
   const state = env.TICK_STATE_DIR || join(home, ".himmel/state");
+  const checks = env.STATION_CHECK_STATE_DIR || join(home, ".himmel/state/station-checks");
   return {
     cadence: env.CI_CADENCE_STATE || join(state, "ci-cadence.cache"),
     redJson: join(env.CP_STATE_DIR || join(home, ".himmel/state/cp"), "red-main.json"),
-    redTsv: join(env.STATION_CHECK_STATE_DIR || join(home, ".himmel/state/station-checks"), "red-main.tsv"),
+    redTsv: join(checks, "red-main.tsv"),
+    jobsTsv: join(checks, "failed-jobs.tsv"),
   };
 }
 
@@ -607,7 +608,7 @@ export function createStatusReader(o: ReaderOpts): StatusReader {
     try { dbFile = resolveRoot({ env: o.env }).dbPath; } catch { dbFile = null; }
     const ciFiles = mainCiFiles(env);
     return stampOf([mirrorDir, mirrorDir && join(mirrorDir, ".cursor.json"), bucket && join(bucket, "owed.jsonl"), dbFile, dbFile && dbFile + "-wal", dbFile && join(dbFile, "../chief-order.json"), orderFile, t3File, t3File && t3File + "-wal",
-      join(env.TICKET_STATUS_STATE_DIR || join(env.HOME || homedir(), ".himmel/state"), "workers"), ciFiles.cadence, ciFiles.redJson, ciFiles.redTsv, handInDir(env), join(env.HOME || homedir(), ".himmel/state/state-feed/waiting-threads.json")]);
+      join(env.TICKET_STATUS_STATE_DIR || join(env.HOME || homedir(), ".himmel/state"), "workers"), ciFiles.cadence, ciFiles.redJson, ciFiles.redTsv, ciFiles.jobsTsv, handInDir(env), join(env.HOME || homedir(), ".himmel/state/state-feed/waiting-threads.json")]);
   }
   const build = (asked?: string) => {
     const { slug, named, copy } = settings(), operator = forOperator(), what = JSON.stringify([asked ?? null, slug, named, copy, operator]), key = what + stamps(), from = o.now();
@@ -618,8 +619,7 @@ export function createStatusReader(o: ReaderOpts): StatusReader {
       if (reading) drop();
       const result = buildStatus(f, version, o.now());
       result.model.notes.unshift(...stuckNotes(join(o.env.HOME || homedir(), ".himmel/state/state-feed/waiting-threads.json"), o.now()));
-      const checks = join(o.env.HOME || homedir(), ".himmel/state/station-checks");
-      result.model.notes.unshift(...failedJobNotes(checks), ...auditNotes(join(checks, "nightly"), o.now()));
+      result.model.notes.unshift(...failedJobNotes(mainCiFiles(settings().env).jobsTsv), ...auditNotes(join(o.env.HOME || homedir(), ".himmel/state/station-checks/nightly"), o.now()));
       return operator ? result : { ...result, model: userAnswer(result.model) as StatusModel };
     }) };
     run.out.then(() => { const now = o.now(); took = now - from; run.until = now - from < 1_000 ? now : now + 10 * (now - from); }, drop);

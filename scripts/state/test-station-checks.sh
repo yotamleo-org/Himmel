@@ -81,7 +81,7 @@ esac
 EOF
 cat >"$STUB/systemctl" <<EOF
 #!/usr/bin/env bash
-[ -z "\${STUB_JOBS_FAIL:-}" ] || exit 1
+[ -n "\${XDG_RUNTIME_DIR:-}" ] || exit 1
 cat "$TMP/jobs" 2>/dev/null || :
 EOF
 chmod +x "$STUB"/*
@@ -132,8 +132,9 @@ reset; printf '900\tabc\tfailure\n' >"$TMP/runs"; run; printf '902\tdddd\tsucces
 printf '903\tabc\tfailure\n902\tdddd\tsuccess\n' >"$TMP/runs"; run; run
 check "a finding back before its end was sent stays silent" '[ "$(sent)" = 1 ]'
 
-reset; echo 'drive-sync.service loaded failed failed Two-way sync' >"$TMP/jobs"; run; run
-check "a failed job of this computer is reported once" '[ "$(sent)" = 1 ] && last | grep -q "^Job drive-sync.service of this computer failed on its last run"'
+reset; echo 'drive-sync.service loaded failed failed Two-way sync' >"$TMP/jobs"
+(unset XDG_RUNTIME_DIR DBUS_SESSION_BUS_ADDRESS; run; run)
+check "a failed job of this computer is reported once, also from cron without a session" '[ "$(sent)" = 1 ] && last | grep -q "^Job drive-sync.service of this computer failed on its last run"'
 echo 'drive-sync.service loaded activating start Two-way sync' >"$TMP/jobs"; run
 echo 'drive-sync.service loaded failed failed Two-way sync' >"$TMP/jobs"; run
 check "a new try that fails again sends nothing" '[ "$(sent)" = 1 ]'
@@ -141,7 +142,8 @@ rm -f "$TMP/jobs"; run
 check "a good run says once that it is over" '[ "$(sent)" = 2 ] && last | grep -q "^This is over, the check no longer finds it: Job drive-sync.service"'
 reset; echo 'slow.service loaded activating start Starts' >"$TMP/jobs"; run
 check "a job that only runs is no finding" '[ "$(sent)" = 0 ]'
-reset; STATION_CHECK_SYSTEMCTL="$TMP/no-such-program" run; rc=$?
+reset
+(unset STATION_CHECK_SYSTEMCTL DBUS_SESSION_BUS_ADDRESS; export XDG_RUNTIME_DIR="$TMP/no-session"; run; run; run); rc=$?
 check "a computer without systemd gets no finding" '[ "$rc" = 0 ] && [ "$(sent)" = 0 ]'
 
 reset; export STUB_GH_RC=1; run; run; rc=$?
