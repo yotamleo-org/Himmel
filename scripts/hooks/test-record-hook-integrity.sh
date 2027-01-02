@@ -582,6 +582,33 @@ else
 fi
 rm -rf "$LOCK20"
 
+mkdir "$LOCK20"
+(hil_lock_acquire "$REC20") 2>/dev/null
+rc20d=$?
+if [ "$rc20d" -ne 0 ] && [ -d "$LOCK20" ]; then
+  ok "row20d: a lock folder made just now and not signed yet stays"
+else
+  bad "row20d: rc=$rc20d (want non-zero), the fresh folder was taken"
+fi
+touch -t 202001010000 "$LOCK20"
+(hil_lock_acquire "$REC20") 2>/dev/null
+rc20e=$?
+if [ "$rc20e" -eq 0 ] && grep -q "^pid=$$\$" "$LOCK20/owner"; then
+  ok "row20e: an old lock folder without an owner is left over and is taken"
+else
+  bad "row20e: rc=$rc20e (want 0), the folder without an owner blocks the record"
+fi
+printf 'half' > "$LOCK20/owner"
+touch -t 202001010000 "$LOCK20"
+(hil_lock_acquire "$REC20") 2>/dev/null
+rc20f=$?
+if [ "$rc20f" -ne 0 ] && [ "$(cat "$LOCK20/owner")" = half ]; then
+  ok "row20f: an old lock folder that is not empty is never taken"
+else
+  bad "row20f: rc=$rc20f (want non-zero), a folder with an unreadable owner was taken"
+fi
+rm -rf "$LOCK20"
+
 P21="$(new_fixture row21 main)"
 OUT21="$T/row21/out"
 MARKER21="$T/row21/TAMPER-EXECUTED"

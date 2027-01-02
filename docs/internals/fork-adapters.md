@@ -36,7 +36,9 @@ refuses a row with no tier or an unknown tier, and checks the `CORE` set.
 Roles: a runtime dependency is installed or loaded by himmel; an upstream
 contribution keeps the upstream PR flow (no upstream PRs where there are no
 external contributors); a vendored source is copied into himmel; a dormant fork
-is listed and marked, never deleted. Every fork is registered, archived or
+is listed and marked. A fork nothing uses any more loses its row first and is
+then deleted by the operator; a row whose repository is gone reads `GONE` in the
+drift check. Every other fork is registered, archived or
 not; only a fork himmel carries a delta on and merges into, or a first-party repo, has `merge_allowed`
 true, so an archived or contribution-only fork stays false. A first-party repo
 is a `yotamleo-org` repo that is not a fork (for example `himmel-voice`): it
@@ -65,8 +67,8 @@ role bypasses with mode `always`. That bypass is the operator account that runs
 `resync-fork.sh --sync` (a `--force-with-lease` push to the himmel branch and
 `gh repo sync`) and `merge-fork-pr.sh`. Approvals stay at 0 because
 `go_fork_ready` needs `mergeStateStatus` CLEAN, which an unmet required review
-never gives and the one account cannot approve its own PR; the chief GO and the
-trust judge are the review. The same run sets `pull_request_creation_policy` to
+never gives and the one account cannot approve its own PR; the reader and the
+judge are the review. The same run sets `pull_request_creation_policy` to
 `collaborators_only`. Archived forks are read-only already and are skipped.
 `--apply` refuses unless `HIMMEL_FORK_PROTECT_RULING` carries the chief's ruling
 reference; `--only <owner/repo>` limits a run to one fork.

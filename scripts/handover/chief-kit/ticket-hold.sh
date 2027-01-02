@@ -37,7 +37,7 @@ usage() {
     echo "usage: ticket-hold.sh <KEY> --reason <text> --owner <who> [--until <YYYY-MM-DD>] [--kind <kind>] [--on <KEY>] [--thread <id>] [--park-worker]" >&2
     echo "       --park-worker: a hold on a ticket with a running worker (live, idle, idle-held, an unreadable lock) is refused (exit 3, no label) unless it is given;" >&2
     echo "       with it the worker is told to stop and its record is set to parked before the label, and a park that fails is exit 1 with no hold" >&2
-    echo "       seam: TICKET_HOLD_PARK_CMD (default bash <here>/inbox-send.sh), called as <cmd> <session name> <text>; a T3 thread is sent the text on stdin by t3-send.sh <thread> -" >&2
+    echo "       the worker's T3 thread gets the text on stdin from t3-send.sh <thread> - (seam: TICKET_HOLD_T3_SEND); a worker with no T3 thread cannot be parked" >&2
     echo "       a --thread (or the record's t3_thread) that thread-list.sh shows running, or cannot read, counts as a running worker; a T3 worker with no thread in the record or on the command line is not found;" >&2
     echo "       with --park-worker a --thread the list lacks is refused (exit 1, no hold); only a thread the list shows settled holds without a send" >&2
     echo "       kind: chain-order | gate | file-collision | operator | date" >&2
@@ -82,8 +82,8 @@ if [ -n "$OWNER" ]; then
 fi
 if [ -n "$UNTIL" ]; then
     [[ "$UNTIL" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || usage
-    e=$(date -u -d "$UNTIL" +%s 2>/dev/null || date -u -j -f %Y-%m-%d "$UNTIL" +%s 2>/dev/null) || usage # swallow-ok: the BSD form follows
-    [ "$(date -u -d "@$e" +%Y-%m-%d 2>/dev/null || date -u -r "$e" +%Y-%m-%d 2>/dev/null)" = "$UNTIL" ] || usage # swallow-ok: the BSD form follows
+    e=$(date -u -d "$UNTIL" +%s 2>/dev/null || date -u -j -f %Y-%m-%d "$UNTIL" +%s 2>/dev/null) || usage
+    [ "$(date -u -d "@$e" +%Y-%m-%d 2>/dev/null || date -u -r "$e" +%Y-%m-%d 2>/dev/null)" = "$UNTIL" ] || usage
 fi
 command -v jq >/dev/null 2>&1 || { echo "ticket-hold: jq not found" >&2; exit 1; }
 
@@ -118,13 +118,13 @@ chain_log() {
 
 t3_thread_state() {
     local out
-    # gnu-ok: chief kit is Linux-only; swallow-ok: an unreadable list reads as unreadable, which the caller treats as running
+    # gnu-ok: chief kit is Linux-only
     out=$(timeout -k 2 "${TICKET_HOLD_T3_TIMEOUT:-20}" bash "${TICKET_HOLD_T3_LIST:-${STATUS_DRIFT_T3_LIST:-$HERE/../../t3/thread-list.sh}}" --no-procs 2>/dev/null) || { echo unreadable; return 0; }
     jq -r --arg t "$1" '.threads | if type == "array" then ([.[] | select(.threadId == $t) | .state] | first // "absent") else "unreadable" end' <<<"$out" 2>/dev/null || echo unreadable
 }
 
 park_worker() {
-    local rstate leg doc msg parkcmd census session thread tstate target sent running=0
+    local rstate leg doc msg parkcmd thread tstate sent running=0
     local given=""
     [ "$PARK" -eq 1 ] && [ -n "$THREAD" ] && given=$(t3_thread_state "$THREAD")
     if [ "$given" = absent ]; then
@@ -168,31 +168,16 @@ park_worker() {
         echo "ticket-hold: $KEY: refused: worker ${leg:-?} is running and would keep changing the branch; re-run with --park-worker to stop it first" >&2
         exit 3
     fi
-    session="" target=""
-    if [ -n "$doc" ]; then
-        # shellcheck source=go-deliver.sh
-        # shellcheck disable=SC1091
-        . "$HERE/go-deliver.sh" || { echo "ticket-hold: cannot load go-deliver.sh" >&2; exit 1; }
-        census=$(gd_census "${TICKET_HOLD_PARK_CENSUS:-}")
-        gd_session "$doc" "$census"
-        [ "$GD_HITS" -ne 1 ] || session=$GD_SESSION
-    fi
     msg="HOLD on $KEY by $OWNER: stop work now, commit nothing more and do not push; wait for the hold to be released. Reason: $ROWREASON"
     sent=0
-    if [ -n "$session" ]; then
-        target=$session
-        parkcmd="${TICKET_HOLD_PARK_CMD:-bash $HERE/inbox-send.sh}"
-        # shellcheck disable=SC2086  # the seam is a command line
-        if $parkcmd "$target" "$msg" >/dev/null 2>&1; then sent=1; fi
-    elif [ -n "$thread" ]; then
-        target=$thread
+    if [ -n "$thread" ]; then
         parkcmd="${TICKET_HOLD_T3_SEND:-bash $HERE/../../t3/t3-send.sh}"
         # shellcheck disable=SC2086  # the seam is a command line
-        if printf '%s\n' "$msg" | $parkcmd "$target" - >/dev/null 2>&1; then sent=1; fi
+        if printf '%s\n' "$msg" | $parkcmd "$thread" - >/dev/null 2>&1; then sent=1; fi
     fi
-    if [ -z "$target" ] || [ "$sent" -ne 1 ] || ! ts_record_write "$KEY" "$(jq -c '.state = "parked"' <<<"$TS_REC")"; then
+    if [ "$sent" -ne 1 ] || ! ts_record_write "$KEY" "$(jq -c '.state = "parked"' <<<"$TS_REC")"; then
         row result=miss stage=park
-        echo "ticket-hold: $KEY: the worker ${leg:-?} could not be parked (no session name or T3 thread resolved, or the send failed); no hold was placed" >&2
+        echo "ticket-hold: $KEY: the worker ${leg:-?} could not be parked (no T3 thread resolved, or the send failed); no hold was placed" >&2
         exit 1
     fi
     status_event event=worker-park key="$KEY" leg="$leg" owner="$OWNER" result=parked
@@ -213,7 +198,6 @@ if [ "$RELEASE" -eq 1 ]; then
 else
     jqf='(.fields.labels | type == "array") and (.fields.labels | index("held") != null)'
 fi
-# swallow-ok: anything but a literal true is the miss branch
 if [ "$(jq -r "$jqf" <<<"$json" 2>/dev/null)" != true ]; then
     row result=miss stage=readback
     echo "ticket-hold: $KEY: the held label did not read back" >&2
@@ -222,10 +206,8 @@ fi
 
 FROMST="" MOVEFAIL=0
 if [ "$RELEASE" -eq 0 ]; then
-    # swallow-ok: an unreadable status is not In Progress, so the ticket is left as it is
     st=$(jq -r '.fields.status.name // ""' <<<"$json" 2>/dev/null)
     if [ "$st" = "In Progress" ]; then
-        # swallow-ok: an unreadable status after the move is no proof it moved
         if ts_jira transition "$KEY" "To Do" >/dev/null 2>&1 && [ "$(ts_jira get "$KEY" --json 2>/dev/null | jq -r '.fields.status.name // ""' 2>/dev/null)" = "To Do" ]; then FROMST=$st; else MOVEFAIL=1; fi
     fi
 fi

@@ -98,7 +98,6 @@ GUEOF
     gu_n=0
     while :; do
         gu_rc=0
-        # swallow-ok: a refusal or error keeps the round counted and says nothing; the redirect sits outside $(...) so the abort's parent stays this script, the caller its start recorded
         { gu_out="$(bash "$round_script" abort --unanswered --branch "$branch" --head "$docs_audit_head" ${gu_ev[@]+"${gu_ev[@]}"})"; } 2>/dev/null || gu_rc=$?
         gu_n=$((gu_n + 1))
         [ "$gu_rc" -eq 9 ] && [ "$gu_n" -lt 2 ] || break
@@ -157,14 +156,14 @@ else
     # shellcheck disable=SC1091
     . "$HIMMEL_ROOT/scripts/cr/base-resolver.sh"
     # shellcheck disable=SC1091
-    db=$(. "$HIMMEL_ROOT/scripts/guardrails/lib.sh" 2>/dev/null && default_branch || echo main) # swallow-ok: main is the documented default
-    review_root=$(git rev-parse --show-toplevel 2>/dev/null) || review_root="" # swallow-ok: the empty value aborts just below
+    db=$(. "$HIMMEL_ROOT/scripts/guardrails/lib.sh" 2>/dev/null && default_branch || echo main)
+    review_root=$(git rev-parse --show-toplevel 2>/dev/null) || review_root=""
     if [ -z "$review_root" ] || ! cr_fetch_base "$review_root" "$db"; then
         echo "docs-audit-panel ABORT - could not fetch origin/$db, so the current diff base cannot be pinned safely. Nothing was reviewed and nothing was recorded. Re-run /pr-check from step 1." >&2
         exit 7
     fi
     base_ref=$(cr_resolve_base_ref "$review_root" "$db")
-    db_sha=$(git -C "$review_root" rev-parse --verify --quiet "$base_ref^{commit}" 2>/dev/null) || db_sha="" # swallow-ok: the empty value aborts just below
+    db_sha=$(git -C "$review_root" rev-parse --verify --quiet "$base_ref^{commit}" 2>/dev/null) || db_sha=""
     if [ -z "$db_sha" ]; then
         echo "docs-audit-panel ABORT - diff base $base_ref does not resolve to a commit. Nothing was reviewed and nothing was recorded. Re-run /pr-check from step 1." >&2
         exit 7

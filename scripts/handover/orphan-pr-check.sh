@@ -119,13 +119,13 @@ head_segments() {
 
 held_entries() {
     [ -r "$doc" ] || unavailable "the chief doc could not be read"
-    head_segments held < "$doc" 2>/dev/null || unavailable "the chief doc's queue: line could not be read"  # swallow-ok: a read failure exits as unavailable, never as an empty queue
+    head_segments held < "$doc" 2>/dev/null || unavailable "the chief doc's queue: line could not be read"
 }
 
 stale_key_done() {
     local f="$stale_mirror/$1.md" v
     [ -f "$f" ] && [ -r "$f" ] || return 2
-    v="$(head -c 4096 "$f" 2>/dev/null | LC_ALL=C sed -n 's/^statusCategory: "\{0,1\}\([^"]*\)"\{0,1\}$/\1/p' | head -n 1)"  # gnu-ok: head -c is in the Linux-only kit; swallow-ok: an unreadable file reads as not Done; read-sink-ok: the path is <mirror>/<KEY>.md for a key the reader matched as ^[A-Z][A-Z0-9_]*-[0-9]+$, and only the Done comparison reaches a verdict, never a prompt
+    v="$(head -c 4096 "$f" 2>/dev/null | LC_ALL=C sed -n 's/^statusCategory: "\{0,1\}\([^"]*\)"\{0,1\}$/\1/p' | head -n 1)"  # gnu-ok: head -c is in the Linux-only kit; read-sink-ok: the path is <mirror>/<KEY>.md for a key the reader matched as ^[A-Z][A-Z0-9_]*-[0-9]+$, and only the Done comparison reaches a verdict, never a prompt
     v="${v#"${v%%[![:space:]]*}"}"; v="${v%"${v##*[![:space:]]}"}"
     [ "$v" = Done ] && return 0
     return 1
@@ -159,22 +159,22 @@ stale_report() {
         printf 'input=%s\n' "$input"
         return 0
     fi
-    rows="$(head_segments all <<< "$text")" || unavailable "the chief doc's queue: line could not be read"  # swallow-ok: a read failure exits as unavailable, never as an empty queue
+    rows="$(head_segments all <<< "$text")" || unavailable "the chief doc's queue: line could not be read"
     need_prs="$(awk -F'\t' '$1 != "other" && $8 == 0 && $9 ~ /#/ { f = 1 } END { print f + 0 }' <<< "$rows")"
     pr_states=""
     if [ "$need_prs" = 1 ]; then
         if [ -n "${ORPHAN_PR_CHECK_PRS_ALL:-}" ]; then
-            prs_json="$(cat "$ORPHAN_PR_CHECK_PRS_ALL" 2>/dev/null)" || prs_json=""  # read-sink-ok: a test seam for the gh output, parsed as JSON and never used as a prompt; swallow-ok: an empty read exits as unavailable below, never as a flag
+            prs_json="$(cat "$ORPHAN_PR_CHECK_PRS_ALL" 2>/dev/null)" || prs_json=""  # read-sink-ok: a test seam for the gh output, parsed as JSON and never used as a prompt
         elif [ -n "${ORPHAN_PR_CHECK_PRS:-}" ]; then
             unavailable "only the open-PR seam is set, so the all-states PR list could not be read"
         else
             ts_scan_gate orphan-pr-check graphql || unavailable "the PR list could not be read"
-            prs_json="$(cd "$repo" 2>/dev/null && GH_READ_NO_MAIN_FALLBACK=1 timeout -k 2 "${ORPHAN_PR_CHECK_TIMEOUT:-30}" "$GH_READ_BIN" pr list --state all --limit 1000 --json number,state 2>/dev/null)" || prs_json=""  # gnu-ok: Linux-only kit; swallow-ok: an empty read exits as unavailable below, never as a flag
+            prs_json="$(cd "$repo" 2>/dev/null && GH_READ_NO_MAIN_FALLBACK=1 timeout -k 2 "${ORPHAN_PR_CHECK_TIMEOUT:-30}" "$GH_READ_BIN" pr list --state all --limit 1000 --json number,state 2>/dev/null)" || prs_json=""  # gnu-ok: Linux-only kit
         fi
         [ -n "$prs_json" ] || unavailable "the PR list could not be read"
         printf '%s\n' "$prs_json" | jq -e 'type == "array" and all(.[]; type == "object" and (.number | type == "number") and (.state | type == "string"))' >/dev/null 2>&1 \
-            || unavailable "the PR list is not an array of PRs"  # swallow-ok: a malformed list exits as unavailable, never as a flag
-        pr_states="$(printf '%s\n' "$prs_json" | jq -r '.[] | "\(.number) \(.state)"' 2>/dev/null)" || unavailable "the PR list could not be filtered"  # swallow-ok: a filter failure exits as unavailable, never as a flag
+            || unavailable "the PR list is not an array of PRs"
+        pr_states="$(printf '%s\n' "$prs_json" | jq -r '.[] | "\(.number) \(.state)"' 2>/dev/null)" || unavailable "the PR list could not be filtered"
     fi
     stale_mirror="$mirror_arg"
     [ -n "$stale_mirror" ] || stale_mirror="${NEXT_DISPATCH_MIRROR:-}"
@@ -234,17 +234,17 @@ if [ "$mode" = held ]; then
 fi
 
 if [ -n "${ORPHAN_PR_CHECK_PRS:-}" ]; then
-    prs_json="$(cat "$ORPHAN_PR_CHECK_PRS" 2>/dev/null)" || prs_json=""  # read-sink-ok: a test seam for the gh output, parsed as JSON and never used as a prompt; swallow-ok: an empty read exits as unavailable below, never as an orphan
+    prs_json="$(cat "$ORPHAN_PR_CHECK_PRS" 2>/dev/null)" || prs_json=""  # read-sink-ok: a test seam for the gh output, parsed as JSON and never used as a prompt
 else
     ts_scan_gate orphan-pr-check graphql || unavailable "the open-PR list could not be read"
-    prs_json="$(cd "$repo" 2>/dev/null && GH_READ_NO_MAIN_FALLBACK=1 timeout -k 2 30 "$GH_READ_BIN" pr list --state open --limit 1000 --json number,headRefName,isCrossRepository,author 2>/dev/null)" || prs_json=""  # gnu-ok: Linux-only kit; swallow-ok: an empty read exits as unavailable below, never as an orphan
+    prs_json="$(cd "$repo" 2>/dev/null && GH_READ_NO_MAIN_FALLBACK=1 timeout -k 2 30 "$GH_READ_BIN" pr list --state open --limit 1000 --json number,headRefName,isCrossRepository,author 2>/dev/null)" || prs_json=""  # gnu-ok: Linux-only kit
 fi
 [ -n "$prs_json" ] || unavailable "the open-PR list could not be read"
 printf '%s\n' "$prs_json" | jq -e 'type == "array" and all(.[]; type == "object" and (.number | type == "number") and (.headRefName | type == "string"))' >/dev/null 2>&1 \
-    || unavailable "the open-PR list is not an array of PRs"  # swallow-ok: a malformed list exits as unavailable, never as an orphan
+    || unavailable "the open-PR list is not an array of PRs"
 
 if [ "$mode" = gone ]; then
-    open_nums="$(printf '%s\n' "$prs_json" | jq -r '[.[].number | tostring] | join(" ")' 2>/dev/null)" || unavailable "the open-PR list could not be filtered"  # swallow-ok: a filter failure exits as unavailable, never as a drop
+    open_nums="$(printf '%s\n' "$prs_json" | jq -r '[.[].number | tostring] | join(" ")' 2>/dev/null)" || unavailable "the open-PR list could not be filtered"
     held="$(held_entries)" || exit 3
     while IFS="$(printf '\t')" read -r subj trig res names seg; do
         [ "$trig" != - ] && [ "$res" != - ] || continue
@@ -273,7 +273,7 @@ owned_by_record() {
     local rec_state
     [ -e "$(ts_record_path "$1")" ] || return 1
     ts_record_read "$1" || return 0
-    rec_state="$(printf '%s\n' "$TS_REC" | jq -r '.state // "none"' 2>/dev/null)" || return 0  # swallow-ok: an unreadable state cannot show the PR unowned
+    rec_state="$(printf '%s\n' "$TS_REC" | jq -r '.state // "none"' 2>/dev/null)" || return 0
     case "$rec_state" in wrapped|none) return 1 ;; esac
     return 0
 }

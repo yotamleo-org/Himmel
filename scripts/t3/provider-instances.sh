@@ -366,7 +366,6 @@ fi
 
 if [ -n "$TMP_BASE" ] && WORK="$(himmel_tmp_mkdir t3pi)"; then :
 else
-    # prim-ok: no usable disk temp root, so the scratch dir falls back to the system default
     WORK="$(mktemp -d -t t3pi.XXXXXX)" || die 2 "mktemp failed"
 fi
 trap 'rm -rf "$WORK"' EXIT
@@ -895,7 +894,7 @@ if [ "$DROP" != '[]' ]; then
     if OPENED="$(bash "$HERE/thread-list.sh" --open "$drop_dir" 2>"$WORK/open.err")" \
         && printf '%s' "$OPENED" | jq -e '.instances | type == "object"' >/dev/null 2>&1; then
         printf '%s' "$OPENED" | jq -r --argjson drop "$DROP" '.instances as $o | $drop[] | select($o[.] != null)
-            | "provider-instances: \(.) is kept, because these threads on it are not settled: \($o[.] | join("; "))"' >&2
+            | "provider-instances: \(.) is kept, because these threads on it are not settled or still work: \($o[.] | join("; "))"' >&2
         KEPT="$(printf '%s' "$OPENED" | jq -r --argjson drop "$DROP" '.instances as $o | [$drop[] | select($o[.] != null)] | length')" || die 2 "jq failed"
         DROP="$(printf '%s' "$OPENED" | jq -c --argjson drop "$DROP" '.instances as $o | [$drop[] | select($o[.] == null)]')" || die 2 "jq failed"
     else
@@ -1078,7 +1077,6 @@ if [ "$MODE" = apply ] && [ "$WRITE" = 1 ]; then
     BAK="$FILE.bak.$STAMP"
     cp -p "$FILE" "$BAK" || die 2 "cannot write backup $BAK"
     TMP="$FILE.tmp.$$"
-    # prim-ok: temp lives beside the target and is renamed over it (same-filesystem atomic replace)
     if ! printf '%s' "$NEW" | jq '.' > "$TMP" || ! mv -f "$TMP" "$FILE"; then
         rm -f "$TMP"
         die 2 "cannot replace $FILE (backup kept at $BAK)"

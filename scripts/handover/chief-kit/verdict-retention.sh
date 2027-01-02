@@ -40,11 +40,10 @@ case "$now" in ''|*[!0-9]*) echo "verdict-retention: HIMMEL_VERDICT_NOW must be 
 # shellcheck source=scripts/lib/load-dotenv.sh
 # shellcheck disable=SC1091
 . "$HERE/../../lib/load-dotenv.sh" || { echo "verdict-retention: cannot load scripts/lib/load-dotenv.sh" >&2; exit 3; }
-load_dotenv --root "$(_load_dotenv_primary_for "$HERE/../../.." 2>/dev/null)" HANDOVER_DIR 2>/dev/null || true # swallow-ok: an unreadable .env leaves the resolver's own fallback, as before
+load_dotenv --root "$(_load_dotenv_primary_for "$HERE/../../.." 2>/dev/null)" HANDOVER_DIR 2>/dev/null || true
 
 iso_epoch() {
     local e
-    # swallow-ok: GNU date rejects BSD syntax and vice versa; both failing returns 1, never a value
     e=$(date -u -d "$1" +%s 2>/dev/null) || e=$(date -u -j -f '%Y-%m-%dT%H:%M:%SZ' "$1" +%s 2>/dev/null) || return 1
     printf '%s' "$e"
 }
@@ -99,7 +98,6 @@ pr_state() {
     if [ -n "$hit" ]; then
         res="${hit#*|"$1"|}"
     else
-        # swallow-ok: a failed lookup is memoized as `-` and keeps the dir in place
         res=$(pr_state_raw "$1" 2>/dev/null) || res="-"
         [ -n "$res" ] || res="-"
         memo="$memo|$1|$res"$'\n'
@@ -122,7 +120,6 @@ head_in_repo() {
     if [ -n "$hit" ]; then
         res="${hit#*|"$1"|}"
     else
-        # swallow-ok: a head that cannot be confirmed is memoized as `no` and keeps the dir in place
         if head_check_raw "$1" >/dev/null 2>&1; then res=yes; else res=no; fi
         hmemo="$hmemo|$1|$res"$'\n'
     fi

@@ -87,6 +87,25 @@ d=$(make_dir - -) || fixture_fail "unreadable config"
 printf '[himmel\n' > "$d/.git/config"
 check "unreadable git config -> refused" EXIT2 "$(resolve "$d" - required)"
 
+echo "TEST: a project still set to Bitbucket gets one plain sentence and goes on"
+said() {
+    (
+        cd "$1" || exit 99
+        shift
+        unset FORGE
+        export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
+        # shellcheck source=project-mode.sh
+        # shellcheck disable=SC1091
+        . "$LIB" || exit 99
+        { "$@" >/dev/null; } 2>&1
+    )
+}
+d=$(make_dir - himmel.forge=bitbucket) || fixture_fail "dropped host"
+check "the sentence" "Himmel no longer works with Bitbucket and ignores this setting. To stop this line, remove FORGE=bitbucket or run git config --unset himmel.forge (with --global if it is set for all projects)." "$(said "$d" project_mode_forge)"
+check "quiet says nothing" "" "$(said "$d" project_mode_forge --quiet)"
+d=$(make_dir https://bitbucket.org/o/r -) || fixture_fail "no setting"
+check "no setting, only the line for any other host" "project-mode: origin (bitbucket.org) is not on github.com — forge is local-git (set FORGE or git config himmel.forge to choose)" "$(said "$d" project_mode_forge)"
+
 echo "TEST: every origin of fixtures/forge-origins.tsv (none -> local-git inside a work tree)"
 origins=0
 while IFS=$'\t' read -r want url; do

@@ -46,18 +46,18 @@ RD_ROOT="" RD_ROOT_ERR=""
 if [ -n "${HIMMEL_RELEASE_STATE_DIR:-}" ]; then
     RD_ROOT="$HIMMEL_RELEASE_STATE_DIR"
 else
-    RD_COMMON="$(git_clean -C "$HERE" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || RD_COMMON="" # swallow-ok: no git leaves the checkout two levels above this kit as the primary
+    RD_COMMON="$(git_clean -C "$HERE" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || RD_COMMON=""
     if [ -n "$RD_COMMON" ]; then RD_PRIMARY="$(dirname "$RD_COMMON")"; else RD_PRIMARY="$(cd "$HERE/../../.." && pwd)"; fi
-    load_dotenv --root "$(_load_dotenv_primary_for "$HERE/../../.." 2>/dev/null)" HANDOVER_DIR USER_SLUG 2>/dev/null || true # swallow-ok: an unreadable .env leaves USER_SLUG unset, which exits 3 below
+    load_dotenv --root "$(_load_dotenv_primary_for "$HERE/../../.." 2>/dev/null)" HANDOVER_DIR USER_SLUG 2>/dev/null || true
     if [ -z "${USER_SLUG:-}" ]; then
         RD_ROOT_ERR="USER_SLUG is set in no layer (environment, ~/.himmel/himmel.conf, the primary checkout's .env) and HIMMEL_RELEASE_STATE_DIR is unset: no release root"
-    elif RD_HR="$(cd "$RD_PRIMARY" && handover_root 2>/dev/null)"; then # swallow-ok: a failed resolve takes the else branch below, which exits 3 with its own message
+    elif RD_HR="$(cd "$RD_PRIMARY" && handover_root 2>/dev/null)"; then
         RD_ROOT="$RD_HR/$USER_SLUG/$(basename "$RD_PRIMARY")/release"
     else
         RD_ROOT_ERR="the handover root cannot be resolved from $RD_PRIMARY: no release root"
     fi
 fi
-RD_BY_DEFAULT="$(current_session_name 2>/dev/null)" || RD_BY_DEFAULT="" # swallow-ok: an unnamed session leaves by empty, and append then exits 2 unless --by is given
+RD_BY_DEFAULT="$(current_session_name 2>/dev/null)" || RD_BY_DEFAULT=""
 RD_MIRROR_DEFAULT="${NEXT_DISPATCH_MIRROR:-$(jira_mirror_dir)}"
 export RD_ROOT RD_ROOT_ERR RD_BY_DEFAULT RD_MIRROR_DEFAULT
 

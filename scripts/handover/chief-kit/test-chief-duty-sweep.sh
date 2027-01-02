@@ -127,7 +127,6 @@ set_answer() {
     awk -v a="$1" '/^## Results/ && !d { printf "> **Completes ticket:** %s\n\n", a; d = 1 } { print }' "$DOC1" > "$DOC1.new" && mv "$DOC1.new" "$DOC1"
 }
 go_owed() { printf '%s\n' "$OUT" | grep '^DUTY go-owed '; }
-merge_owed() { printf '%s\n' "$OUT" | grep '^DUTY merge-owed '; }
 COMPARE=" :: next: first compare with the PR text (gh pr view 101 --json body --jq .body) and take no when it says completes-ticket: no or leaves a remainder; then bash "
 for ans in yes no; do
     world; set_tail "- 10:05 READY 101 $H1 GREEN"; set_answer "$ans"
@@ -165,34 +164,8 @@ hasnt "go-owed: a READY at a head the PR no longer has is not listed" "go-owed" 
 world; set_tail "- 10:05 READY 101 $H1 GREEN"
 touch_at "$((NOW - 660))" "$WORK/w/go/.locks/go/101.$H1"
 sweep
-has "merge-owed: t3 lane, GO file 11 min old" "DUTY merge-owed 101@$H7_1 :: " "$OUT"
-hasnt "merge-owed: and no go-owed beside it" "go-owed" "$OUT"
-for pair in "yes yes 1" "yes no 0" "no yes 1" "no no 0"; do
-    read -r ans signed want <<< "$pair"
-    world; set_tail "- 10:05 READY 101 $H1 GREEN"; set_answer "$ans"
-    printf 'contract=%s\n' "$signed" > "$WORK/w/go/.locks/go/101.$H1"
-    touch_at "$((NOW - 660))" "$WORK/w/go/.locks/go/101.$H1"
-    sweep
-    check "merge-owed: doc $ans, GO $signed: the closing flag is printed $want time(s)" "$want" "$(merge_owed | grep -c -- ' 101 --jira-transition ')"
-done
-for ans in yes no none; do
-    world; set_tail "- 10:05 READY 101 $H1 GREEN"; [ "$ans" = none ] || set_answer "$ans"
-    touch_at "$((NOW - 660))" "$WORK/w/go/.locks/go/101.$H1"
-    sweep
-    hasnt "merge-owed: doc $ans, GO without a contract: no merge is printed" "merge-on-green.sh 101" "$(merge_owed)"
-    case "$ans" in
-        yes) has "merge-owed: doc yes, GO without a contract: the comparison comes first" "$COMPARE" "$(merge_owed)" ;;
-        none) has "merge-owed: neither has an answer: finding it is the next step" " :: next: find the answer: does PR 101 finish its ticket?" "$(merge_owed)" ;;
-    esac
-    [ "$ans" = none ] || has "merge-owed: doc $ans, GO without a contract: go.sh is the next step" "/go.sh --contract $ans 101 $H1 (" "$(merge_owed)"
-done
-world; set_tail "- 10:05 READY 101 $H1 GREEN"
-touch_at "$((NOW - 540))" "$WORK/w/go/.locks/go/101.$H1"
-sweep
-hasnt "merge-owed: GO file 9 min old waits" "merge-owed" "$OUT"
-touch_at "$((NOW - 660))" "$WORK/w/go/.locks/go/101.$H1"; set_lane native
-sweep
-hasnt "merge-owed: a native worker merges itself" "merge-owed" "$OUT"
+hasnt "a GO file, also an old one, gives the chief no merge to run" "merge-on-green.sh" "$OUT"
+hasnt "and no go-owed" "go-owed" "$OUT"
 
 world; set_tail "- 10:05 FINDING — which path do you want?"
 sweep
@@ -254,6 +227,11 @@ printf '%s\n' "$((NOW - 300))" > "$WORK/w/pace"
 CHIEF_DUTY_AUTORUN=0 sweep
 has "ci-masked: drain beats autorun off" "held: drain 5m ago" "$OUT"
 world; masked_runs success cancelled 1
+mkdir "$WORK/w/pace"
+sweep
+has "ci-masked: an unreadable pace file holds the rerun" "held: pace file unread" "$OUT"
+check "ci-masked: an unreadable pace file makes no gh call" "" "$(cat "$STUB/gh-calls")"
+world; masked_runs success cancelled 1
 sweep_env >"$WORK/w/p1" 2>&1 &
 sweep_env >"$WORK/w/p2" 2>&1 &
 wait
@@ -308,11 +286,6 @@ world
 printf '# '"$KP"'-9100 — worker N1\n\n## Notes\n- BLOCKED — an example quoted from the brief\n\n## Results (newest at the bottom)\n- 10:00 LIVE — working\n' > "$DOC1"
 sweep
 hasnt "a marker above the Results section is not read" "answer-owed" "$OUT"
-world; mkdir -p "$B/a b"; DOC1="$B/a b/doc.md"; set_tail "- 10:05 READY 101 $H1 GREEN"; set_lane t3
-printf 'contract=no\n' > "$WORK/w/go/.locks/go/101.$H1"
-touch_at "$((NOW - 660))" "$WORK/w/go/.locks/go/101.$H1"
-sweep
-has "a path with a space is quoted in the printed merge command" "--worker-doc $B/a\\ b/doc.md " "$OUT"
 world; masked_runs success cancelled 1
 printf 'reserve %s 101 %s 12\n' "$NOW" "$H1" > "$WORK/w/state/chief-duty-sweep-reruns"
 sweep
@@ -417,10 +390,6 @@ printf '# open PRs unknown (the PR list failed)\n# disposition '"$KP"'-9201 list
 sweep
 has "dispatch-owed: open PRs unknown reads as pool unread" "DUTY? pool unread" "$OUT"
 hasnt "dispatch-owed: open PRs unknown lists no ticket" "dispatch-owed" "$OUT"
-printf '# core-check failed: the classifier could not run\n# disposition '"$KP"'-9201 listed LOCAL tier 2\n' > "$WORK/w/dispositions.txt"
-sweep
-has "dispatch-owed: core-check failed reads as pool unread" "DUTY? pool unread" "$OUT"
-hasnt "dispatch-owed: core-check failed lists no ticket" "dispatch-owed" "$OUT"
 printf '# disposition '"$KP"'-9201 listed LOCAL tier 2\n' > "$WORK/w/dispositions.txt"
 touch_at "$(( $(date +%s) - 1860 ))" "$WORK/w/dispositions.txt"
 sweep
@@ -891,7 +860,7 @@ OUT=$(USER_SLUG=u HANDOVER_DIR="$WORK/w/hd" CHIEF_DUTY_SWEEP_NOW="$NOW" CHIEF_DU
     CHIEF_DUTY_SWEEP_MIRROR="$WORK/w/mirror" CHIEF_DUTY_SWEEP_DISPOSITIONS="$WORK/w/dispositions.txt" CHIEF_DUTY_SWEEP_GH="$STUB/seam-gh" \
     CHIEF_DUTY_SWEEP_DELTA="$STUB/delta" TICK_STATE_DIR="$WORK/w/state" CANCEL_RUNS_PACE_STATE="$WORK/w/pace" HIMMEL_GUARD_REFUSALS_LOG="$WORK/w/refusals.jsonl" \
     bash "$SWEEP" --doc "$CHIEF" --workers-from "$WORK/w/fleet.json" --bucket "$B" 2>"$WORK/w/err")
-has "ds-r6: the GO root resolves through the library" "DUTY merge-owed 101@$H7_1" "$OUT"
+hasnt "ds-r6: the GO root resolves through the library, so its GO file clears the line" "go-owed" "$OUT"
 
 world; set_tail "- 10:05 READY 101 $H1 GREEN"
 verdict j101a 101 "$H2" GO
@@ -1015,7 +984,7 @@ check "project: and its list is read from this checkout" "$(cd "$HERE/../../.." 
 check "project: and its rerun names this checkout's remote" "run rerun 12 --failed -R $want_slug" "$(sed -n 1p "$STUB/gh-calls")"
 
 sx_chief() { printf '# chief\n\n## Results (newest at the bottom)\n%s\n' "$1" > "$CHIEF"; }
-SX_LIVE='- 10:10 SILENT-ACT N1 live-silent (pid 4, never ended) owed=o3 last="the hook table is stale; run bash fix.sh" silent=95m signal=capped-waker'
+SX_LIVE='- 10:10 SILENT-ACT N1 live-silent (pid 4, never ended) owed=o3 last="the hook table is stale; run bash fix.sh" silent=95m signal=succession-partial'
 world; sx_chief "$SX_LIVE"
 sweep
 has "silent-owed: a live-silent worker with no act recorded is listed" "DUTY silent-owed N1 :: " "$OUT"
@@ -1050,15 +1019,15 @@ sweep
 has "silent-owed: an act recorded BEFORE the live-silent sighting does not clear it" "DUTY silent-owed N1 :: " "$OUT"
 sx_chief "$SX_LIVE
 - 10:30 SILENT-ACTED N1 unblocked: first time
-- 11:40 SILENT-ACT N1 live-silent (pid 4, never ended) owed=o4 last=\"stuck again\" silent=95m signal=capped-waker"
+- 11:40 SILENT-ACT N1 live-silent (pid 4, never ended) owed=o4 last=\"stuck again\" silent=95m signal=succession-partial"
 sweep
 has "silent-owed: a second live-silent sighting after the act lists it again" "stuck again" "$OUT"
-sx_chief "- 10:10 SILENT-ACT N1 nudged owed=o3 silent=50m signal=capped-waker
-- 10:11 SILENT-ACT N1 relaunched silent=95m signal=capped-waker
-- 10:12 SILENT-ACT N1 relaunch=failed owed=o5 silent=95m signal=capped-waker"
+sx_chief "- 10:10 SILENT-ACT N1 nudged owed=o3 silent=50m signal=succession-partial
+- 10:11 SILENT-ACT N1 relaunched silent=95m signal=succession-partial
+- 10:12 SILENT-ACT N1 relaunch=failed owed=o5 silent=95m signal=succession-partial"
 sweep
 hasnt "silent-owed: a nudge, a relaunch or a failed relaunch is not a live-silent duty" "silent-owed" "$OUT"
-sx_chief "- 10:10 SILENT-ACT N1 nudge=failed (bus send: the worker was live-silent last hour) owed=o3 silent=50m signal=capped-waker"
+sx_chief "- 10:10 SILENT-ACT N1 nudge=failed (bus send: the worker was live-silent last hour) owed=o3 silent=50m signal=succession-partial"
 sweep
 hasnt "silent-owed: a failure detail that says live-silent in prose is not a live-silent duty" "silent-owed" "$OUT"
 sx_chief "$SX_LIVE
@@ -1178,6 +1147,12 @@ OUT=$(CHIEF_DUTY_SWEEP_T3_TIMEOUT=1 HOME="$D1/home" sweep_env 2>/dev/null); RC=$
 rm -f "$STUB/t3-list.sleep"
 check "D1: a thread list that times out exits 0" 0 "$RC"
 has "D1: a thread list that times out prints one visible unstamped line" "DUTY unstamped ? :: the thread list timed out or was killed, so no thread was checked :: next: bash scripts/t3/impl-family-sweep.sh" "$OUT"
+world
+rm -f "$d1_ledger"; mkdir "$d1_ledger"
+printf '{"threads":[{"threadId":"ta","state":"waiting","worktreePath":"%s"}],"owned":[]}\n' "$D1/wt-a" > "$STUB/t3-list.out"
+OUT=$(HOME="$D1/home" sweep_env 2>/dev/null); RC=$?
+rmdir "$d1_ledger"
+check "D1: an unreadable ledger marks cr-ledger unread" "0/DUTY? cr-ledger unread" "$RC/$OUT"
 
 SC_HANDOFF="$WORK/sc-handoff.md"; printf 'handoff\n' > "$SC_HANDOFF"; touch_at "$((NOW - 600))" "$SC_HANDOFF"
 SC_RETIRE="- 10:30 SUBCHIEF-RETIRING handoff=$SC_HANDOFF"
@@ -1309,6 +1284,21 @@ hasnt "shard: approvals are counted per shard, never summed across shards" "PAUS
 world; sc_chief "$SC_RETIRE
 - 10:50 SUBCHIEF-STARTED s1 shard=a"; sweep
 has "shard: a shard-tagged STARTED never closes the unsharded retire duty" "DUTY subchief-successor-owed " "$OUT"
+world; CHIEF="$B/no-such-chief.md"; sweep
+has "shard: an unreadable chief doc marks shard-state unread" "DUTY? shard-state unread" "$OUT"
+FK_SH="$WORK/fk-shard"
+mkdir -p "$FK_SH/scripts/handover/chief-kit"
+for f in "$RROOT"/scripts/*; do b="$(basename "$f")"; [ "$b" = handover ] || ln -s "$f" "$FK_SH/scripts/$b"; done
+for f in "$RROOT"/scripts/handover/*; do b="$(basename "$f")"; [ "$b" = chief-kit ] || ln -s "$f" "$FK_SH/scripts/handover/$b"; done
+for f in "$RROOT"/scripts/handover/chief-kit/*; do b="$(basename "$f")"; case "$b" in chief-duty-sweep.sh | shard_state.py) ;; *) ln -s "$f" "$FK_SH/scripts/handover/chief-kit/$b" ;; esac; done
+for f in "$RROOT"/* "$RROOT"/.claude; do b="$(basename "$f")"; [ "$b" = scripts ] || [ -e "$FK_SH/$b" ] || ln -s "$f" "$FK_SH/$b"; done
+cp "$SWEEP" "$FK_SH/scripts/handover/chief-kit/chief-duty-sweep.sh"
+printf 'import sys\nsys.exit(1)\n' > "$FK_SH/scripts/handover/chief-kit/shard_state.py"
+world; sc_chief "$(sh_ret a "$SH_A")"
+SWEEP_REAL="$SWEEP"; SWEEP="$FK_SH/scripts/handover/chief-kit/chief-duty-sweep.sh"
+sweep
+SWEEP="$SWEEP_REAL"
+check "shard: a failing shard_state.py marks shard-state unread" "DUTY? shard-state unread" "$OUT"
 
 check "no gh call outside the seam" "" "$(cat "$STUB/path-gh-calls")"
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Tests for the forge-dispatch seam: forge_detect across every
-# remote-URL shape + verb routing to each backend via the GH_CMD / BITBUCKET_CMD
-# stub seams.
+# remote-URL shape + verb routing to each backend via the GH_CMD
+# stub seam.
 # shellcheck disable=SC2119
 set -uo pipefail
 
@@ -35,7 +35,6 @@ export CR_TRIGGER_LEDGER_PATH="$TMP_ROOT/cr-triggered-heads"
 
 echo "TEST: forge_detect honors FORGE override"
 assert_eq "FORGE=github"    "github"    "$(FORGE=github forge_detect)"
-assert_eq "FORGE=bitbucket" "bitbucket" "$(FORGE=bitbucket forge_detect)"
 rc=0; FORGE=gitlab forge_detect >/dev/null 2>&1 || rc=$?
 assert_eq "FORGE=bogus → rc 2" "2" "$rc"
 
@@ -51,9 +50,6 @@ detect_for() {
 assert_eq "github https .git"  "github"    "$(detect_for 'https://github.com/owner/repo.git')"
 assert_eq "github https"       "github"    "$(detect_for 'https://github.com/owner/repo')"
 assert_eq "github ssh"         "github"    "$(detect_for 'git@github.com:owner/repo.git')"
-assert_eq "bitbucket https"    "bitbucket" "$(detect_for 'https://bitbucket.org/ws/repo.git')"
-assert_eq "bitbucket https usr" "bitbucket" "$(detect_for 'https://user@bitbucket.org/ws/repo.git')"
-assert_eq "bitbucket ssh"      "bitbucket" "$(detect_for 'git@bitbucket.org:ws/repo.git')"
 assert_eq "uppercase host"     "github"    "$(detect_for 'https://GitHub.com/owner/repo')"
 
 echo "TEST: forge_detect anchors on the host (fixtures/forge-origins.tsv)"
@@ -142,95 +138,6 @@ assert_eq "gh pr_mergeable unresolvable head → UNKNOWN" "UNKNOWN" \
 assert_eq "gh pr_mergeable gh-error → empty" "" \
     "$(cd "$MREPO" && FORGE=github GH_CMD=/no/such/gh forge_pr_mergeable feat/x)"
 
-echo "TEST: bitbucket verbs route through BITBUCKET_CMD"
-BB_STUB="$TMP_ROOT/bb-stub.sh"
-cat >"$BB_STUB" <<'STUB'
-#!/usr/bin/env bash
-case "$* " in
-    "auth status"*)   exit 0 ;;
-    "repo view"*)     echo '{"workspace":"ws","repo_slug":"repo","full_name":"ws/repo","default_branch":"main"}' ;;
-    "user --slug"*)   echo "nick" ;;
-    "pr list"*MERGED*) echo '[{"id":1},{"id":2}]' ;;
-    "pr list"*OPEN*)  echo '[{"id":7}]' ;;
-    "pr create"*)     echo '{"id":9,"url":"https://bitbucket.org/ws/repo/pull-requests/9","state":"OPEN"}' ;;
-    "pr edit"*)       echo '{"id":7,"url":"https://bitbucket.org/ws/repo/pull-requests/7","state":"OPEN"}' ;;
-    "pr merge"*)      exit 0 ;;
-    "pr get 7"*)      echo '{"id":7,"title":"T","state":"OPEN","source_branch":"feat/x","destination_branch":"main","head_commit":"abc123def456"}' ;;
-    "pr statuses 7"*) echo '{"statuses":[{"name":"build","key":"b","state":"SUCCESSFUL"}],"truncated":false,"pages":1}' ;;
-    "issue create"*)  echo '{"id":5,"title":"A nit","url":"https://bitbucket.org/ws/repo/issues/5"}' ;;
-    *) echo "stub: unhandled bb args: $*" >&2; exit 99 ;;
-esac
-STUB
-chmod +x "$BB_STUB"
-
-assert_eq "bb auth_status rc0"  "0" "$(FORGE=bitbucket BITBUCKET_CMD="$BB_STUB" forge_auth_status; echo $?)"
-assert_eq "bb repo_nwo"         "ws/repo" "$(FORGE=bitbucket BITBUCKET_CMD="$BB_STUB" forge_repo_nwo)"
-assert_eq "bb default_branch"   "main" "$(FORGE=bitbucket BITBUCKET_CMD="$BB_STUB" forge_default_branch)"
-assert_eq "bb user_slug"        "nick" "$(FORGE=bitbucket BITBUCKET_CMD="$BB_STUB" forge_user_slug)"
-assert_eq "bb pr_find_open"     "7" "$(FORGE=bitbucket BITBUCKET_CMD="$BB_STUB" forge_pr_find_open feat/x)"
-assert_eq "bb pr_create url"    "https://bitbucket.org/ws/repo/pull-requests/9" "$(FORGE=bitbucket BITBUCKET_CMD="$BB_STUB" forge_pr_create T B main feat/x)"
-assert_eq "bb pr_has_merged"    "2" "$(FORGE=bitbucket BITBUCKET_CMD="$BB_STUB" forge_pr_has_merged feat/x)"
-assert_eq "bb pr_mergeable UNKNOWN (non-blocking, §5.1)" "UNKNOWN" "$(FORGE=bitbucket BITBUCKET_CMD="$BB_STUB" forge_pr_mergeable 7)"
-assert_eq "bb pr_merge rc0"     "0" "$(FORGE=bitbucket BITBUCKET_CMD="$BB_STUB" forge_pr_merge 7 >/dev/null; echo $?)"
-assert_eq "bb pr_merge pinned to the current head rc0" "0" "$(FORGE=bitbucket BITBUCKET_CMD="$BB_STUB" forge_pr_merge 7 abc123def456 >/dev/null; echo $?)"
-assert_eq "bb pr_merge refuses a moved head rc4" "4" "$(FORGE=bitbucket BITBUCKET_CMD="$BB_STUB" forge_pr_merge 7 000000000000 >/dev/null 2>&1; echo $?)"
-assert_eq "bb checks rows" "$(printf 'pass\tbuild')" "$(FORGE=bitbucket BITBUCKET_CMD="$BB_STUB" forge_checks 7)"
-
-echo "TEST: bitbucket backend propagates CLI failure (no silent empty)"
-BB_FAIL="$TMP_ROOT/bb-fail.sh"
-printf '#!/usr/bin/env bash\nexit 1\n' >"$BB_FAIL"; chmod +x "$BB_FAIL"
-assert_eq "bb default_branch CLI-fail → rc1" "1" "$(FORGE=bitbucket BITBUCKET_CMD="$BB_FAIL" forge_default_branch >/dev/null 2>&1; echo $?)"
-assert_eq "bb pr_find_open CLI-fail → rc1"   "1" "$(FORGE=bitbucket BITBUCKET_CMD="$BB_FAIL" forge_pr_find_open feat/x >/dev/null 2>&1; echo $?)"
-
-echo "TEST: bitbucket pr_merge conflict (CLI exit 2) → failure"
-BB_CONFLICT="$TMP_ROOT/bb-conflict.sh"
-printf '#!/usr/bin/env bash\ncase "$* " in "pr merge"*) exit 2;; *) exit 0;; esac\n' >"$BB_CONFLICT"; chmod +x "$BB_CONFLICT"
-rc=0; FORGE=bitbucket BITBUCKET_CMD="$BB_CONFLICT" forge_pr_merge 7 >/dev/null 2>&1 || rc=$?
-assert_eq "bb pr_merge conflict → rc4" "4" "$rc"
-
-echo "TEST: bitbucket pr_create arg mapping + pr_set_body best-effort"
-BB_ARGS="$TMP_ROOT/bb-args.sh"
-ARGS_LOG="$TMP_ROOT/bb-args.log"
-cat >"$BB_ARGS" <<STUB
-#!/usr/bin/env bash
-echo "\$*" > "$ARGS_LOG"
-echo '{"id":1,"url":"u"}'
-STUB
-chmod +x "$BB_ARGS"
-FORGE=bitbucket BITBUCKET_CMD="$BB_ARGS" forge_pr_create "My Title" "Body" main feat/x >/dev/null
-args=$(cat "$ARGS_LOG")
-case "$args" in
-    *"--source feat/x"*"--destination main"*) pass "pr_create maps --source HEAD --destination BASE" ;;
-    *) fail "pr_create arg mapping" "got: $args" ;;
-esac
-
-echo "TEST: bitbucket pr_set_body routes through the pr edit verb (title+body)"
-assert_eq "bb pr_set_body rc0 on success" "0" "$(FORGE=bitbucket BITBUCKET_CMD="$BB_STUB" forge_pr_set_body 7 "My Title" "Body" >/dev/null 2>&1; echo $?)"
-FORGE=bitbucket BITBUCKET_CMD="$BB_ARGS" forge_pr_set_body 7 "My Title" "Body" >/dev/null
-args=$(cat "$ARGS_LOG")
-case "$args" in
-    "pr edit 7 --title My Title --body Body"*) pass "pr_set_body maps NUMBER --title --body" ;;
-    *) fail "pr_set_body arg mapping" "got: $args" ;;
-esac
-assert_eq "bb pr_set_body CLI-fail → rc1" "1" "$(FORGE=bitbucket BITBUCKET_CMD="$BB_FAIL" forge_pr_set_body 7 T B >/dev/null 2>&1; echo $?)"
-
-echo "TEST: bitbucket issue_create — url on success, rc3 on issues-disabled"
-assert_eq "bb issue_create url" "https://bitbucket.org/ws/repo/issues/5" "$(FORGE=bitbucket BITBUCKET_CMD="$BB_STUB" forge_issue_create ws/repo "A nit" "Fix it." cr-deferred)"
-
-BB_NOISSUES="$TMP_ROOT/bb-noissues.sh"
-printf '#!/usr/bin/env bash\ncase "$* " in "issue create"*) exit 3;; *) exit 0;; esac\n' >"$BB_NOISSUES"; chmod +x "$BB_NOISSUES"
-rc=0; FORGE=bitbucket BITBUCKET_CMD="$BB_NOISSUES" forge_issue_create ws/repo T B cr-deferred >/dev/null 2>&1 || rc=$?
-assert_eq "bb issue_create issues-disabled → rc3" "3" "$rc"
-rc=0; FORGE=bitbucket BITBUCKET_CMD="$BB_FAIL" forge_issue_create ws/repo T B cr-deferred >/dev/null 2>&1 || rc=$?
-assert_eq "bb issue_create generic-fail → rc1" "1" "$rc"
-
-FORGE=bitbucket BITBUCKET_CMD="$BB_ARGS" forge_issue_create ws/repo "My Title" "Body" cr-deferred >/dev/null
-args=$(cat "$ARGS_LOG")
-case "$args" in
-    "issue create --title My Title --body Body"*) pass "issue_create maps --title --body, drops REPO/LABEL" ;;
-    *) fail "issue_create arg mapping" "got: $args" ;;
-esac
-
 echo "TEST: github seam triggers CodeRabbit once per head SHA"
 TRIG_LOG="$TMP_ROOT/trigger-comments.log"
 : > "$TRIG_LOG"
@@ -284,11 +191,14 @@ assert_eq "CR_PROFILE=none posts nothing" "3" "$(trig_count)"
 FORGE=github GH_CMD="$TRIG_STUB" CR_APP=0 TRIG_HEAD=sha-eee forge_pr_create T B main feat/x >/dev/null 2>&1
 assert_eq "an unarmed repo posts nothing" "3" "$(trig_count)"
 
-FORGE=bitbucket BITBUCKET_CMD="$BB_STUB" CR_APP=1 forge_pr_create T B main feat/x >/dev/null 2>&1
-assert_eq "bitbucket create posts no trigger" "3" "$(trig_count)"
-
 assert_eq "pr_create stdout is still just the URL" "https://github.com/acme/widget/pull/42" \
     "$(FORGE=github GH_CMD="$TRIG_STUB" CR_APP=1 TRIG_HEAD=sha-fff forge_pr_create T B main feat/x 2>/dev/null)"
+
+echo "TEST: a project still set to Bitbucket is found as if nothing were set, and its address is not shown"
+git -C "$REPO" remote set-url origin https://user:tok@bitbucket.org/ws/repo.git
+assert_eq "FORGE=bitbucket, bitbucket.org origin" \
+    "forge_detect: origin (bitbucket.org) is not on github.com — set FORGE=github|local-git|none rc=3" \
+    "$(cd "$REPO" && { FORGE=bitbucket forge_detect 2>&1 | tr '\n' ' '; printf 'rc=%s' "${PIPESTATUS[0]}"; })"
 
 echo "TEST: FORGE=local-git derives the change id from the branch"
 LG_REPO="$TMP_ROOT/lg-repo"

@@ -135,6 +135,7 @@ row('a4 Jira URL writes replace the effective station layer and removal clears i
   const value = 'https://updated.atlassian.net';
   eq(store.write('JIRA_BASE_URL', value, ctx).path, profile, 'effective profile target');
   ok(fs.readFileSync(profile, 'utf8').includes('JIRA_BASE_URL=' + value), 'profile changed');
+  ok(fs.readFileSync(path.join(conf, 'state/settings-history.jsonl'), 'utf8').includes('"name":"JIRA_BASE_URL","layer":"other"'), 'the history beside the config in use has the line');
   ok(!fs.readFileSync(legacy, 'utf8').includes(value), 'new URL stays out of .env');
   const local = path.join(conf, 'himmel.conf.local');
   fs.writeFileSync(local, 'JIRA_BASE_URL=https://local.atlassian.net\n');
@@ -201,18 +202,21 @@ row('a6 a first Jira URL write creates the config file', () => {
 });
 
 row('b write: 0600 under a permissive umask, other lines byte-for-byte, no temp/.bak left', () => {
-  const ctx = mk(); const v = fake();
-  const f = path.join(ctx.himmelRoot, '.env');
-  const before = '# keep\r\nOTHER=1\r\nBITBUCKET_EMAIL=old@example.com\r\n\r\nTAIL=z';
-  fs.writeFileSync(f, before);
-  const prev = process.umask(0o022);
-  try { store.write('BITBUCKET_EMAIL', 'new@example.com', ctx); store.write('JIRA_API_TOKEN', v, ctx); } finally { process.umask(prev); }
-  eq(modeOf(f), '600', 'mode');
-  const raw = fs.readFileSync(f, 'utf8');
-  ok(raw.startsWith('# keep\r\nOTHER=1\r\nBITBUCKET_EMAIL=new@example.com\r\n\r\nTAIL=z'), 'lines preserved: ' + JSON.stringify(raw.replace(v, '<v>')));
-  ok(raw.includes('JIRA_API_TOKEN=' + v), 'appended');
-  eq((raw.match(/BITBUCKET_EMAIL=/g) || []).length, 1, 'no duplicate key');
-  eq(fs.readdirSync(ctx.himmelRoot).join(','), '.env', 'only .env remains');
+  const v = fake();
+  const written = (before) => {
+    const ctx = mk(); const f = path.join(ctx.himmelRoot, '.env');
+    fs.writeFileSync(f, before);
+    const prev = process.umask(0o022);
+    try { store.write('JIRA_API_TOKEN', v, ctx); } finally { process.umask(prev); }
+    eq(modeOf(f), '600', 'mode');
+    eq(fs.readdirSync(ctx.himmelRoot).join(','), '.env', 'only .env remains');
+    return fs.readFileSync(f, 'utf8').replace(v, '<v>');
+  };
+  const replaced = written('# keep\r\nOTHER=1\r\nJIRA_API_TOKEN=old\r\n\r\nTAIL=z');
+  ok(replaced.startsWith('# keep\r\nOTHER=1\r\nJIRA_API_TOKEN=<v>\r\n\r\nTAIL=z'), 'lines preserved: ' + JSON.stringify(replaced));
+  eq((replaced.match(/JIRA_API_TOKEN=/g) || []).length, 1, 'no duplicate key');
+  const appended = written('# keep\r\nOTHER=1\r\n\r\nTAIL=z');
+  ok(appended.startsWith('# keep\r\nOTHER=1\r\n\r\nTAIL=z') && appended.includes('JIRA_API_TOKEN=<v>'), 'appended: ' + JSON.stringify(appended));
 });
 
 row('b2 write creates a missing file at 0600 (and a missing bridge dir at 0700)', () => {
@@ -226,9 +230,9 @@ row('b2 write creates a missing file at 0600 (and a missing bridge dir at 0700)'
 row('c write tightens a looser mode and says so', () => {
   const ctx = mk(); const f = path.join(ctx.himmelRoot, '.env');
   fs.writeFileSync(f, 'A=1\n', { mode: 0o644 }); fs.chmodSync(f, 0o644);
-  const r = store.write('BITBUCKET_EMAIL', 'a@example.com', ctx);
+  const r = store.write('JIRA_API_TOKEN', 'a@example.com', ctx);
   eq(modeOf(f), '600'); eq(r.tightened, true);
-  eq(store.write('BITBUCKET_EMAIL', 'b@example.com', ctx).tightened, false, 'already 0600');
+  eq(store.write('JIRA_API_TOKEN', 'b@example.com', ctx).tightened, false, 'already 0600');
 });
 
 row('d write refuses a symlinked target and leaves the link target untouched', () => {
@@ -243,7 +247,7 @@ row('d write refuses a symlinked target and leaves the link target untouched', (
 row('e write refuses a target owned by another user', () => {
   const ctx = mk(); fs.writeFileSync(path.join(ctx.himmelRoot, '.env'), 'X=1\n');
   ctx.uid = process.getuid() + 1;
-  let msg = ''; try { store.write('BITBUCKET_EMAIL', 'a@example.com', ctx); } catch (e) { msg = e.message; }
+  let msg = ''; try { store.write('JIRA_API_TOKEN', 'a@example.com', ctx); } catch (e) { msg = e.message; }
   ok(/owned by another user/.test(msg), 'refused: ' + msg);
 });
 
@@ -267,10 +271,10 @@ row('f2 git guard end to end against real git check-ignore', () => {
   spawnSync('git', ['init', '-q', d]);
   const chk = (file) => { const r = spawnSync('git', ['-C', path.dirname(file), 'check-ignore', '-q', file]); return r.status === 0; };
   ctx.gitCheckIgnore = chk;
-  let msg = ''; try { store.write('BITBUCKET_EMAIL', 'a@example.com', ctx); } catch (e) { msg = e.message; }
+  let msg = ''; try { store.write('JIRA_API_TOKEN', 'a@example.com', ctx); } catch (e) { msg = e.message; }
   ok(/ignored/i.test(msg), 'unignored refused: ' + msg);
   fs.writeFileSync(path.join(d, '.gitignore'), '.env\n');
-  store.write('BITBUCKET_EMAIL', 'a@example.com', ctx);
+  store.write('JIRA_API_TOKEN', 'a@example.com', ctx);
 });
 
 row('g detect: placeholder, unset, set, live env, mcp store; never returns the value', () => {
@@ -292,7 +296,7 @@ row('g detect: placeholder, unset, set, live env, mcp store; never returns the v
 
 row('h validate: rule names only, never the input', () => {
   const bad = {
-    JIRA_BASE_URL: 'http://' + fake() + '.atlassian.net', BITBUCKET_EMAIL: fake(), JIRA_API_TOKEN: 'has space ' + fake(),
+    JIRA_BASE_URL: 'http://' + fake() + '.atlassian.net', JIRA_EMAIL: fake(), JIRA_API_TOKEN: 'has space ' + fake(),
     JIRA_PROJECT_KEY: 'lower' + fake(), TELEGRAM_BOT_TOKEN: fake(),
   };
   for (const [k, v] of Object.entries(bad)) {
@@ -303,7 +307,7 @@ row('h validate: rule names only, never the input', () => {
     ok(msg && !msg.includes(v), k + ' write error echoed the input: ' + msg);
   }
   eq(store.validate('JIRA_BASE_URL', 'https://example.atlassian.net').ok, true);
-  eq(store.validate('BITBUCKET_EMAIL', 'a@example.com').ok, true);
+  eq(store.validate('JIRA_EMAIL', 'a@example.com').ok, true);
   eq(store.validate('JIRA_PROJECT_KEY', 'HIMMEL').ok, true);
   eq(store.validate('TELEGRAM_BOT_TOKEN', '123456789:' + 'A'.repeat(35)).ok, true);
   eq(store.validate('JIRA_API_TOKEN', fake()).ok, true);
@@ -338,16 +342,16 @@ row('h5 unwritable guard: a value new URL() or a lax rule would pass is refused 
 
 row('h6 write never rewrites bytes it cannot decode: refused, file untouched', () => {
   const ctx = mk(); const f = path.join(ctx.himmelRoot, '.env');
-  const before = Buffer.concat([Buffer.from('# caf'), Buffer.from([0xe9]), Buffer.from('\nOTHER_KEY=ab'), Buffer.from([0xe9]), Buffer.from('cd\nBITBUCKET_EMAIL=old@example.com\n')]);
+  const before = Buffer.concat([Buffer.from('# caf'), Buffer.from([0xe9]), Buffer.from('\nOTHER_KEY=ab'), Buffer.from([0xe9]), Buffer.from('cd\nJIRA_API_TOKEN=old@example.com\n')]);
   fs.writeFileSync(f, before);
-  let msg = ''; try { store.write('BITBUCKET_EMAIL', 'new@example.com', ctx); } catch (e) { msg = e.message; }
+  let msg = ''; try { store.write('JIRA_API_TOKEN', 'new@example.com', ctx); } catch (e) { msg = e.message; }
   ok(/utf-?8/i.test(msg), 'refused: ' + msg);
   ok(fs.readFileSync(f).equals(before), 'bytes changed');
 });
 
 row('h7 write refuses a store directory other users can write to', () => {
   const ctx = mk(); fs.chmodSync(ctx.himmelRoot, 0o777);
-  let msg = ''; try { store.write('BITBUCKET_EMAIL', 'a@example.com', ctx); } catch (e) { msg = e.message; }
+  let msg = ''; try { store.write('JIRA_API_TOKEN', 'a@example.com', ctx); } catch (e) { msg = e.message; }
   ok(/writable/.test(msg), 'refused: ' + msg);
   ok(!fs.existsSync(path.join(ctx.himmelRoot, '.env')), 'nothing written');
 });
@@ -379,11 +383,11 @@ row('h9 directory mode: group-write passes only for the user\'s private group; w
     fs.chownSync(ctx.himmelRoot, -1, g);
   };
   const refused = (ctx, why) => {
-    let msg = ''; try { store.write('BITBUCKET_EMAIL', 'a@example.com', ctx); } catch (e) { msg = e.message; }
+    let msg = ''; try { store.write('JIRA_API_TOKEN', 'a@example.com', ctx); } catch (e) { msg = e.message; }
     ok(/writable/.test(msg), why + ': ' + msg);
   };
   const ctx = mk(); acct(ctx, [], [me]); fs.chmodSync(ctx.himmelRoot, 0o775);
-  store.write('BITBUCKET_EMAIL', 'a@example.com', ctx);
+  store.write('JIRA_API_TOKEN', 'a@example.com', ctx);
   ok(fs.existsSync(path.join(ctx.himmelRoot, '.env')), 'private group 0775 writes');
   const c2 = mk(); acct(c2, ['other'], [me]); fs.chmodSync(c2.himmelRoot, 0o775); refused(c2, 'shared group member');
   const c3 = mk(); acct(c3, [], [me, 'other']); fs.chmodSync(c3.himmelRoot, 0o775); refused(c3, 'shared primary group');
@@ -427,8 +431,8 @@ row('l one store interface: a registered backend takes the write (vault seam)', 
   const seen = [];
   store.registerBackend('vault-test', { detect: () => ({ status: 'set', source: 'vault-test' }), write: (name) => { seen.push(name); return { ok: true }; } });
   const ctx = mk(); ctx.backend = 'vault-test';
-  store.write('BITBUCKET_EMAIL', 'a@example.com', ctx);
-  eq(seen.join(','), 'BITBUCKET_EMAIL'); eq(store.detect('BITBUCKET_EMAIL', ctx).source, 'vault-test');
+  store.write('JIRA_API_TOKEN', 'a@example.com', ctx);
+  eq(seen.join(','), 'JIRA_API_TOKEN'); eq(store.detect('JIRA_API_TOKEN', ctx).source, 'vault-test');
   ok(!fs.existsSync(path.join(ctx.himmelRoot, '.env')), 'file backend bypassed');
 });
 
@@ -441,12 +445,11 @@ row('m himmel-env resolves to the primary checkout from a linked worktree, as th
   const c2 = { ...ctx, himmelRoot: wt, projectRoot: wt };
   const d = store.detect('JIRA_API_TOKEN', c2); eq(d.status, 'set'); eq(d.source, 'store');
   eq(store.detect('JIRA_PROJECT_KEY', c2).status, 'set');
-  eq(store.detect('BITBUCKET_EMAIL', c2).status, 'not-set');
   let checked = null;
   c2.gitCheckIgnore = (file) => { checked = file; return true; };
-  store.write('BITBUCKET_EMAIL', 'a@example.com', c2);
+  store.write('JIRA_API_TOKEN', 'a@example.com', c2);
   eq(checked, path.join(fs.realpathSync(primary), '.env'));
-  ok(fs.readFileSync(path.join(primary, '.env'), 'utf8').includes('BITBUCKET_EMAIL=a@example.com'), 'write went to the primary .env');
+  ok(fs.readFileSync(path.join(primary, '.env'), 'utf8').includes('JIRA_API_TOKEN=a@example.com'), 'write went to the primary .env');
   ok(!fs.existsSync(path.join(wt, '.env')), 'no .env created in the worktree');
   eq(store.detect('JIRA_API_TOKEN', { ...mk(), himmelRoot: path.join(tmp, 'nogit') }).status, 'not-set');
 });
@@ -505,11 +508,11 @@ for (const tool of ['secret-tool', 'busctl', ...(darwin ? ['security'] : [])]) {
 }
 // Run fn with the stub keyring switched on (locked or not), then restore the environment.
 function withKeyring(opts, fn) {
-  const names = ['PATH', 'HIMMEL_SECRETS_KEYRING', 'CREDENTIALS_DIRECTORY', 'DBUS_SESSION_BUS_ADDRESS', 'KSTUB_STORE', 'KSTUB_LOG', 'KSTUB_LOCKED', 'KSTUB_STORE_FAIL', 'KSTUB_LOOKUP_FAIL', 'HIMMEL_CONFIG_DIR', 'JIRA_API_TOKEN', 'BITBUCKET_API_TOKEN', 'HOME', 'SSTUB_STORE', 'SSTUB_LOG', 'SSTUB_LOCKED'];
+  const names = ['PATH', 'HIMMEL_SECRETS_KEYRING', 'CREDENTIALS_DIRECTORY', 'DBUS_SESSION_BUS_ADDRESS', 'KSTUB_STORE', 'KSTUB_LOG', 'KSTUB_LOCKED', 'KSTUB_STORE_FAIL', 'KSTUB_LOOKUP_FAIL', 'HIMMEL_CONFIG_DIR', 'JIRA_API_TOKEN', 'HOME', 'SSTUB_STORE', 'SSTUB_LOG', 'SSTUB_LOCKED'];
   const saved = Object.fromEntries(names.map((n) => [n, process.env[n]]));
   fs.writeFileSync(kstore, opts.items || ''); fs.writeFileSync(klog, '');
   // An exported token would be served by the resolver before the keyring stub is asked.
-  for (const k of ['HIMMEL_SECRETS_KEYRING', 'CREDENTIALS_DIRECTORY', 'JIRA_API_TOKEN', 'BITBUCKET_API_TOKEN']) delete process.env[k];
+  for (const k of ['HIMMEL_SECRETS_KEYRING', 'CREDENTIALS_DIRECTORY', 'JIRA_API_TOKEN']) delete process.env[k];
   Object.assign(process.env, { PATH: kbin + ':' + process.env.PATH, DBUS_SESSION_BUS_ADDRESS: 'unix:path=' + path.join(kdir, 'bus'), KSTUB_STORE: kstore, KSTUB_LOG: klog, HIMMEL_CONFIG_DIR: path.join(kdir, 'conf'), KSTUB_LOCKED: opts.locked ? 'true' : 'false' });
   for (const k of ['KSTUB_STORE_FAIL', 'KSTUB_LOOKUP_FAIL']) { if (opts[k]) process.env[k] = '1'; else delete process.env[k]; }
   if (darwin) Object.assign(process.env, { HOME: dhome, SSTUB_STORE: kstore, SSTUB_LOG: klog, SSTUB_LOCKED: opts.locked ? 'true' : 'false' });
@@ -601,11 +604,12 @@ row('S0-R8 removing a token the keyring does not hold still removes the .env lin
   ok(!fs.readFileSync(envOf(ctx), 'utf8').includes('JIRA_API_TOKEN'), 'the .env line is gone');
 });
 
-row('S0-R8 unlocked: a non-secret name (BITBUCKET_EMAIL) still goes to .env', () => {
-  const ctx = mk();
-  ctx.gitCheckIgnore = () => true;
-  withKeyring({}, () => { store.write('BITBUCKET_EMAIL', 'a@example.com', ctx); eq(held('BITBUCKET_EMAIL').length, 0); });
-  ok(fs.readFileSync(envOf(ctx), 'utf8').includes('BITBUCKET_EMAIL=a@example.com'), 'the .env holds it');
+row('S0-R8 unlocked: a name that is no token (JIRA_BASE_URL) still goes to the config file', () => {
+  const ctx = mk(); const conf = path.join(ctx.home, 'custom-conf'); const value = 'https://first.atlassian.net';
+  fs.mkdirSync(conf);
+  ctx.env = { HIMMEL_CONFIG_DIR: conf };
+  withKeyring({}, () => { store.write('JIRA_BASE_URL', value, ctx); eq(held('JIRA_BASE_URL').length, 0); });
+  ok(fs.readFileSync(path.join(conf, 'himmel.conf'), 'utf8').includes('JIRA_BASE_URL=' + value), 'the config file holds it');
 });
 
 // ── detect asks the resolver before the .env file, the order the resolver serves ──

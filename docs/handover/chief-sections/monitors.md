@@ -31,9 +31,7 @@ unknown/error values remain visible. Missing `tick=` still means UNKNOWN,
 never proof that a monitor is running. `--verbose` keeps the explicit labels.
 
 `inbox=<label>:<bytes>/<cursor>` lists only inboxes with unread complete lines;
-no `inbox=` means none. It uses the follower's `<inbox>.cursor`, unless
-a `.cursor/<session>` of the removed inbox hook is still there: that one goes
-first and no longer moves, so lines already read can show as unread. Empty,
+no `inbox=` means none. It uses the follower's `<inbox>.cursor`. Empty,
 consumed and partial-line-only inboxes are omitted. Reading the snapshot never advances a
 cursor.
 
@@ -131,7 +129,7 @@ side, `tick.sh --burn` suffixes a worker's `burn=` token with `!SOFT` or `!HARD`
 (`burn=N77:32.3k/100.0k!SOFT`); a plain tick is unchanged. Treat `!HARD` like any wrap
 request: ask the worker to hand off.
 
-**Stuck PRs.** The tick's `prs=` field does not say why a PR is stuck. Run `<kit>/pr-stall.sh --manifest <fleet manifest>` by hand for one `STALL <pr> <class> <worker> <detail>` line per stuck PR (classes: `conflict`, `failing`, `no-ci`, `ci-slow`, `idle`, `unknown`; `failing` is a failed newest run of a check with none still running, `unknown` a PR whose checks GitHub did not hand out in full, read again at the next run). `--notify` messages the owning worker about `conflict` and `no-ci`; add `--chief <session>` to also tell that chief about PRs with no known worker (`conflict`, `failing`, `no-ci`), once per head. The tick carries `stall=<pr>:<class>,...` (`tick.sh` header) and the waiter wakes once per new `conflict` or `no-ci` token; `failing`, `ci-slow`, `idle` and `unknown` never wake: run the command for the detail.
+**Stuck PRs.** The tick's `prs=` field does not say why a PR is stuck. Run `<kit>/pr-stall.sh --manifest <fleet manifest>` by hand for one `STALL <pr> <class> <worker> <detail>` line per stuck PR (classes: `conflict`, `failing`, `no-ci`, `ci-slow`, `idle`, `unknown`; `failing` is a failed newest run of a check with none still running, `unknown` a PR whose checks GitHub did not hand out in full, read again at the next run). The tick carries `stall=<pr>:<class>,...` (`tick.sh` header) and the waiter wakes once per new `conflict` or `no-ci` token; `failing`, `ci-slow`, `idle` and `unknown` never wake: run the command for the detail.
 
 **Stuck tickets.** The tick's `orphans-wip=` field counts In Progress / In Review
 tickets nobody holds. To see every stuck In Progress / In Review / IN CI ticket with

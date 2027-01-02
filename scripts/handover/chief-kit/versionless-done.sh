@@ -46,13 +46,13 @@ project="${JIRA_PROJECT_KEY:-HIMMEL}"
 if [ -n "${HIMMEL_JIRA_CLI:-}" ]; then
     read -r -a jira <<<"$HIMMEL_JIRA_CLI"
 else
-    anchor="$(cd "$HERE" && git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)"  # swallow-ok: an unresolved anchor fails the jira call below, which reads unknown
+    anchor="$(cd "$HERE" && git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)"
     jira=(node "${anchor%/.git}/scripts/jira/dist/index.js")
 fi
 
 unknown() { echo unknown; exit 1; }
 
-versions="$(JIRA_PROJECT_KEY="$project" "${jira[@]}" versions --project "$project" 2>/dev/null)" || unknown  # swallow-ok: a failed read prints unknown, not a count
+versions="$(JIRA_PROJECT_KEY="$project" "${jira[@]}" versions --project "$project" 2>/dev/null)" || unknown
 last_release="$(printf '%s\n' "$versions" | awk -F'\t' '$2 == "true" && $3 != "" && $3 > m { m = $3 } END { print m }')"
 current="$(printf '%s\n' "$versions" | awk -F'\t' '
     $2 == "false" && $1 != "" {
@@ -65,7 +65,7 @@ limit="${VERSIONLESS_DONE_LIMIT:-500}"
 jql="project = $project AND status = Done AND fixVersion is EMPTY AND issuetype != Epic"
 [ -z "$last_release" ] || jql="$jql AND resolved >= \"$last_release\""
 
-rows="$(JIRA_PROJECT_KEY="$project" "${jira[@]}" list --jql "$jql" --limit "$limit" 2>/dev/null)" || unknown  # swallow-ok: a failed read prints unknown, not a count
+rows="$(JIRA_PROJECT_KEY="$project" "${jira[@]}" list --jql "$jql" --limit "$limit" 2>/dev/null)" || unknown
 rows="$(printf '%s\n' "$rows" | grep -E '^[A-Z][A-Z0-9]*-[0-9]+')" || rows=""
 truncated=0
 [ -z "$rows" ] || [ "$(printf '%s\n' "$rows" | wc -l | tr -d ' ')" -lt "$limit" ] || truncated=1

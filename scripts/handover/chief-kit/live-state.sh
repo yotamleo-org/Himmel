@@ -171,7 +171,7 @@ jira() {
     if [ -n "${LIVE_STATE_JIRA_CMD:-}" ]; then
         cmd=("$LIVE_STATE_JIRA_CMD")
     else
-        common="$(. "$HERE/../../lib/git-clean.sh" && git_env_scrub && git -C "$HERE" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || return 2  # swallow-ok: no checkout, no jira CLI: the pair is tried again next render
+        common="$(. "$HERE/../../lib/git-clean.sh" && git_env_scrub && git -C "$HERE" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || return 2
         cmd=(env "JIRA_PROJECT_KEY=${JIRA_PROJECT_KEY:-${2%%-*}}" node "$(dirname "$common")/scripts/jira/dist/index.js")
     fi
     timeout -k 5 "$t" "${cmd[@]}" "$@" < /dev/null
@@ -185,24 +185,25 @@ after_pairs="$(awk '
     }' "$doc")"
 link_after_pairs() {
     local seen_dir seen on key pair links open k st err
-    seen_dir="${TMPDIR:-/tmp}/himmel-chain-links-$UID"
+    seen_dir="${TMPDIR:-$(dirname "$(mktemp -u -t himmel.XXXXXX)")}/himmel-chain-links-$UID"
     # shellcheck disable=SC2174 # only the final, per-user directory is ours
     if ! mkdir -m 700 -p "$seen_dir" 2>/dev/null || [ -L "$seen_dir" ] || [ ! -O "$seen_dir" ]; then
         echo "live-state: no private record dir $seen_dir: no Jira link written" >&2
         return
     fi
     # prim-ok: the record key follows the doc file's own symlink, as doc_lock's does
-    seen="$seen_dir/$(realpath -- "$doc" | sha256sum | cut -d' ' -f1)"
+    seen="$(realpath -- "$doc")" || { echo "live-state: cannot resolve $doc: no Jira link written" >&2; return; }
+    seen="$seen_dir/$(printf '%s\n' "$seen" | sha256sum | cut -d' ' -f1)"
     : >> "$seen" || { echo "live-state: cannot write $seen: no Jira link written" >&2; return; }
     doc_lock "$seen" live-state || { echo "live-state: no lock on $seen: no Jira link written" >&2; return; }
     while read -r on key; do
         pair="$on blocks $key"
         grep -qxF "$pair" "$seen" && continue
-        links="$(jira links "$key" 2>/dev/null)" || { echo "live-state: cannot read $key's Jira links: $pair not written" >&2; continue; }  # swallow-ok: an unread link list writes no link and says so; the pair is tried again next render
+        links="$(jira links "$key" 2>/dev/null)" || { echo "live-state: cannot read $key's Jira links: $pair not written" >&2; continue; }
         if ! awk -F'\t' -v i="inward=$on" -v o="outward=$key" '$2 == "Blocks" && $3 == i && $4 == o { f = 1 } END { exit !f }' <<< "$links"; then
             open=yes
             for k in "$on" "$key"; do
-                st="$(jira get "$k" 2>/dev/null | awk -F'\t' 'NR == 1 { print $3 }')"  # swallow-ok: an unread status is empty, which writes no link and is read again next render
+                st="$(jira get "$k" 2>/dev/null | awk -F'\t' 'NR == 1 { print $3 }')"
                 if [ -z "$st" ]; then open=unread; break; fi
                 if [[ "$st" =~ $DONE_RE ]]; then open="$k is $st"; break; fi
             done

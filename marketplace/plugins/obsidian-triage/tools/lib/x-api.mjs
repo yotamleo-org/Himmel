@@ -9,23 +9,14 @@
 import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync } from "node:fs";
-import { createRequire } from "node:module";
-import { homedir } from "node:os";
 import { dirname, join } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { pathToFileURL } from "node:url";
 import { classifyVaultCorpus, clipFileEgressClear } from "./follow-web.mjs";
+import { ROOT, configFile } from "./himmel-config.mjs";
 
-const OWN = fileURLToPath(new URL("../../../../../", import.meta.url));
-/** Himmel's folder: the one this file stands in, or HIMMEL_REPO for an installed copy of the plugin. */
-const ROOT = existsSync(join(OWN, "scripts/guardrails/egress-matrix-eval.mjs")) ? OWN : process.env.HIMMEL_REPO || OWN;
-const KEY = "X_API_BEARER_TOKEN";
+const X_SETTING = "X_API_BEARER_TOKEN";
 const TIMEOUT_MS = 15000;
 const FIELDS = "created_at,note_post,article_title,entities,attachments,public_metrics";
-
-function configFile() {
-  const home = join(ROOT, "scripts/lib/policy-home.cjs");
-  return existsSync(home) ? createRequire(import.meta.url)(home).policyConfigPath() : join(homedir(), ".himmel", "config.json");
-}
 
 /** The monthly limit, or null while X's interface is not chosen. */
 export function xApiLimit() {
@@ -87,7 +78,7 @@ export async function readPostViaXApi(canon, vault, clip, limit) {
   const no = refusal(vault, clip);
   if (no) return { ok: false, error: no };
   const { resolveSecrets } = await import(pathToFileURL(join(ROOT, "scripts/lib/resolve-secrets.mjs")).href);
-  const key = resolveSecrets(ROOT, [KEY])[KEY];
+  const key = resolveSecrets(ROOT, [X_SETTING])[X_SETTING];
   if (!key) return { ok: false, error: "the key for X's interface is missing" };
   try {
     if (!book(id, limit)) return { ok: false, error: `the limit of ${limit} posts a month is reached` };

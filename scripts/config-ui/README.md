@@ -3,10 +3,16 @@
 `himmelctl ui` serves the config UI on `127.0.0.1` (Bun, loopback only,
 per-launch token). Operator-only: it refuses to start inside a Claude session.
 
+The colours stand in `public/tokens.css`. How a page that explains something
+looks: [docs/internals/page-design.md](../../docs/internals/page-design.md).
+
 ## The config feed
 
 The Config page reads `GET /api/feed`: one `himmelctl report --json` shared by
-every request (about two minutes on the station, most of it the doctor).
+every request. Its doctor rows are the ones the last full run saved
+(`~/.himmel/state/doctor-cadence/report.json`, each with its own time); only six quick checks run
+anew. Where that file is missing or more than a day old, the report runs the whole doctor once,
+which can take minutes.
 
 - **Progress.** The report runs under `probe-progress.cjs` (`node --require`),
   which writes one stderr line per source as it starts:
@@ -35,8 +41,8 @@ holds the verdict strip (the word, its inputs, `checked N ago`, the fail/warn/sh
 Checks, Usage, Scheduled jobs and Search. A tile opens its panel under the strip, one at a time; the open
 tile closes it again. Checks opens by itself only when the verdict is Act now or Needs a look. The open tile rides
 the hash (`#/health?tile=checks|usage|jobs|search`; `tile=none` keeps a self-opened Checks shut; `tab=all` or
-`row=` open Checks). With no feed yet each tile says `waiting for the doctor feed`. Trends and How good are our
-reviewers? always follow. The Project mode card is gone from Health: the tracker and forge facts live on
+`row=` open Checks). With no feed yet each tile says `waiting for the doctor feed`. With the operator's view on,
+Trends follows. The Project mode card is gone from Health: the tracker and forge facts live on
 Configure ▸ Tracker.
 
 | Panel (tile) | Source | `No data` means |
@@ -69,7 +75,8 @@ answers each project from its own cached feed (`~/.himmel/state/config-ui/feeds/
 that ran in it) or `not checked`; it never runs a doctor. `GET /api/feed?project=<name>` answers one of them
 (404 `not-checked` otherwise). A project's data is only as fresh as its own last UI run.
 
-The **Trends** section is fed by `GET /api/rollup` (token-gated, GET
+The **Trends** section shows only with the operator's view on (`status.operatorView`), as the operator's part of Status
+does; without it the route answers `{state: off}`. It is fed by `GET /api/rollup` (token-gated, GET
 only), which reads `~/.himmel/state/rollup/weekly.jsonl` (`$WEEKLY_ROLLUP_FILE`
 overrides) as written by `scripts/eval/weekly-rollup.py` and returns
 `{state: ok, cards: [velocity, cost, health]}` (each with the by-week sparkline, the
@@ -77,7 +84,7 @@ stored week and version deltas and one sentence) or `{state: absent, reason}` wh
 file is missing. The deltas are the writer's; nothing is recomputed. The Fleet page's
 Trends tab shows the same cards.
 
-The **How good are our reviewers?** section is fed by `GET /api/reviewers` (token-gated, GET
+**How good are our reviewers?** is the Reviewers tab of Tool health, under the same switch. It is fed by `GET /api/reviewers` (token-gated, GET
 only), which returns `{state: ok, text, writtenAt}` from `~/.himmel/state/review-page/review-page.md`
 (`REVIEW_PAGE_FILE` overrides) as rendered by `scripts/eval/review-page.py` (the weekly
 `judge-accuracy-cadence.sh` writes it) or `{state: absent, reason}` when the file is missing. The browser
@@ -294,7 +301,8 @@ live Claude session (chief, worker, judge or interactive) with its ticket and PR
 state (running, idle, waiting for GO, wrapped), latest tool call and its age,
 subagent counts and failure count. Wrapped workers sit in a closed section, never
 in the live list. Clicking a row's name opens that session's run page. The page polls
-`GET /api/agui/fleet` (token-gated, GET only, read-only, `agui/fleet.ts`),
+`GET /api/agui/fleet` (token-gated, GET only, read-only, `agui/fleet.ts`; the other
+pages ask `?part=chiefs`, which opens no session log),
 whose census is `fleet.sh`: `claude_sessions` plus each worker doc's last marker
 (`worker_tail_status`). A session whose journal has been quiet for an hour is left
 out.
@@ -307,7 +315,6 @@ heartbeat.
 
 **Sections, orphans and filters.** Empty attention lists are hidden:
 
-- **Needs you** is for reasons only the operator can settle; no session reason is one yet.
 - **Needs the chief** lists chief actions, by severity:
   - a `BLOCKED` or `FINDING` marker;
   - context at 85 % or more of the session's real window (the launch's declared
@@ -340,11 +347,11 @@ A finished row links its PR to this checkout's GitHub origin
 **One app.** The console and the AG-UI pages share one top bar, called the
 rail in this file, and one theme (`public/nav.js`, `public/theme.css`). The bar
 has three areas, and its second row lists the pages of the open one: **Status**
-(one page, so it has no second row), **Configuration** (Configure, Agent setup) and **Telemetry**
+(one page, so it has no second row), **Configuration** (Configure, Checks, Agent setup) and **Telemetry**
 (Fleet, plus Run on a run page, Tool health,
 Cost, Health, Judges). Fleet is the Chief page; Tool health and
 Cost are the Maintainer pages. Old `#/shift` and `#/report` links redirect to
-`#/status?view=live` and `#/status?view=now`. `GET /api/layers` (`layers.ts`) answers, for each
+`#/status?view=live` and `#/status?view=now`, and old `#/soaks` links to `#/health`. `GET /api/layers` (`layers.ts`) answers, for each
 Chief and Maintainer page, whether the files that page reads exist (it never
 reads them, so every page load gets an answer at once): Chief pages need
 `HANDOVER_DIR`, Tool health the eval-runs ledger or the T3 state store, Cost a
@@ -352,8 +359,7 @@ usage store or the T3 state store.
 An entry shows only when present, so an adopter machine sees no Chief or
 Maintainer page; the page you are on stays on the
 rail while the answer is pending or failed. A `page=` landing on a hidden page
-opens Configure, unless you moved to another page before the answer came. Soaks & Rollouts is off the
-rail (`#/soaks` still answers until slice A10 deletes it). The theme is dark by
+opens Configure, unless you moved to another page before the answer came. The theme is dark by
 default; the rail's "Light theme" toggle is kept per browser in `localStorage`
 (`himmel-theme`) and applied at load by both documents.
 Plain `himmelctl ui` prints ONE URL. It opens Status once Himmel is set up for a project or
@@ -479,9 +485,9 @@ imports, so its suite runs in CI without an install.
   Fleet to a run and back over the shared rail, and checks no request line
   carries the token.
 - Trends tab e2e (`trends.e2e.ts`, same opt-in suite): needs `agui-web/dist` built. The test answers the
-  board and roll-up routes itself, so each of the three bands is drawn from data it picks: the 8 longest
-  merged workers and a link for the rest, a one-week dot, a null CI or merged-today count that says it could
-  not be read, a version delta naming both versions, the failure chip kind from the legend, and the 390 px
+  board and roll-up routes itself, so each band is drawn from data it picks: the 8 longest
+  merged workers and a link for the rest, a one-week dot, no count of merged or open pull requests (those are on
+  Status), no weekly band without the operator's view, a version delta naming both versions, the failure chip kind from the legend, and the 390 px
   layout with no sideways scroll.
 - Docs link and tokens e2e (`docs-link.e2e.ts`, same opt-in suite): the rail
   ends with a Docs link to the public site in a new tab with

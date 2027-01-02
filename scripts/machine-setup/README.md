@@ -92,6 +92,12 @@ It is called from `scripts/himmel-update.sh` (so both `/himmel-ops:himmel-update
 `himmelctl update` carry it), from `himmelctl update` on a release tarball
 install (`--obsidian-only`: all but caveman), and from the `himmelctl install` pluginSet=full path.
 
+The three design guides that left the himmel marketplace (`popular-web-designs@himmel`,
+`design-md@himmel` and `hermes-artifact-design@himmel`) are removed without a question
+as long as the user settings have them switched off, as himmel installed them; a guide
+switched on for one project only goes as well. Whoever switched one on for the user is
+asked, and keeps it unless the answer is yes. The plugin's saved data stays.
+
 `himmel-bus@himmel` is removed without a question, with or without a terminal:
 the user-scope install and its `enabledPlugins` row in the user's
 `settings.json`. A project-scope install and the message log in

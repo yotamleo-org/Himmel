@@ -1,18 +1,13 @@
 #!/usr/bin/env bash
-# Shared ledger + post-once helper for CodeRabbit trigger hooks.
+# Shared ledger + post-once helper for the CodeRabbit trigger comment.
 #
 # CodeRabbit's `auto_review` is OFF (.coderabbit.yaml), so the
-# App reviews a PR ONLY on an explicit `@coderabbitai review` comment. Two
-# PostToolUse hooks post that comment structurally:
-#   - trigger-cr-on-pr-create.sh  fires on `gh pr create`
-#   - trigger-cr-on-push.sh       fires on `git push`
-# Both match the BASH COMMAND STRING, so a PR opened or advanced from INSIDE
-# a script matches neither. scripts/lib/forge-github.sh is the
-# third caller: it triggers from the create/edit seam every such script
-# already routes through. scripts/handover/merge-on-green.sh is the fourth:
+# App reviews a PR ONLY on an explicit `@coderabbitai review` comment.
+# scripts/lib/forge-github.sh posts it from the create/edit seam, and
+# scripts/handover/merge-on-green.sh is the second caller:
 # before a merge it attempts to post the trigger when the ledger lacks the head. Every
 # caller obeys the SAME invariant: trigger at most
-# ONCE per (repo, PR, head SHA) — so the seam and the hooks can never
+# ONCE per (repo, PR, head SHA) — so the two can never
 # double-post for one head. This file is the shared, load-bearing dedup —
 # sourced by every caller, never run directly.
 #

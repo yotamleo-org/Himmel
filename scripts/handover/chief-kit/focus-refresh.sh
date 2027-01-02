@@ -41,7 +41,7 @@ fi
 # shellcheck source=../../lib/load-dotenv.sh
 # shellcheck disable=SC1091
 . "$HERE/../../lib/load-dotenv.sh"
-load_dotenv --root "$(_load_dotenv_primary_for "$HERE/../../.." 2>/dev/null)" HANDOVER_DIR USER_SLUG 2>/dev/null || true # swallow-ok: an unreadable .env leaves the resolver's own fallback, which chains_skip_visible reports below
+load_dotenv --root "$(_load_dotenv_primary_for "$HERE/../../.." 2>/dev/null)" HANDOVER_DIR USER_SLUG 2>/dev/null || true
 
 usage() {
     echo "usage: focus-refresh.sh --doc <chief doc> [--mirror-fresh <dir>] [--repo <owner/repo>] | --status | --mark-dirty" >&2
@@ -115,7 +115,6 @@ fi
 if [ "$MODE" = dirty ]; then
     [ -n "$S_dirty" ] || S_dirty=$(now)
     save_state
-    # swallow-ok: an unwritable marker only loses the request that a running refresh stays DIRTY
     now > "$AGAIN" 2>/dev/null
     exit 0
 fi
@@ -133,7 +132,7 @@ BUDGET="${FOCUS_REFRESH_BUDGET:-480}"
 case "$BUDGET" in '' | *[!0-9]*) BUDGET=480 ;; esac
 
 MIR="${TICK_TRACKER_MIRROR_DIR:-$HOME/.himmel/state/jira-mirror/${JIRA_PROJECT_KEY:-HIMMEL}}"
-mkdir -p "${MIR%/*}" 2>/dev/null # swallow-ok: an unwritable mirror parent fails the mirror step by name
+mkdir -p "${MIR%/*}" 2>/dev/null
 
 if [ -z "${FOCUS_REFRESH_LOCK_HELD:-}" ]; then
     if command -v himmel_flock >/dev/null 2>&1; then
@@ -144,7 +143,6 @@ if [ -z "${FOCUS_REFRESH_LOCK_HELD:-}" ]; then
             echo "focus-refresh: cannot take $MIR.lock (lock call exit $lock_rc)" >&2
             failed lock
         elif [ "$lock_rc" -eq 1 ]; then
-            # swallow-ok: an unwritable marker only loses the request to re-run, the state file is unaffected
             now > "$AGAIN" 2>/dev/null
             echo "focus=busy"
             exit 0
@@ -166,7 +164,6 @@ origin_slug() { git -C "$HERE" remote get-url origin | sed -E 's#^.*[:/]([^/:]+/
 [[ "$REPO" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || { echo "focus-refresh: '$REPO' is not an owner/repo" >&2; exit 2; }
 export GH_REPO="$REPO"
 
-# swallow-ok: no git checkout leaves PRIMARY empty, and the mirror stage then fails by name
 PRIMARY=$(git -C "$HERE" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) && PRIMARY="${PRIMARY%/.git}" || PRIMARY=""
 if [ -n "${FR_JIRA:-}" ]; then JIRA=("$FR_JIRA"); else JIRA=(node "$PRIMARY/scripts/jira/dist/index.js"); fi
 if [ -n "${FR_SWEEP:-}" ]; then SWEEP=("$FR_SWEEP"); else SWEEP=(bash "$HERE/status-sweep.sh"); fi
@@ -187,10 +184,8 @@ if [ "$VER" = auto ]; then
     rel_fail() { echo "focus-refresh: WARN: focus-version: auto: $1; the page is not rendered" >&2; failed release; }
     [[ "$REL" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || rel_fail "no release: line in the chief doc"
     rc=0
-    # swallow-ok: stderr is dropped, the exit code is checked on the next line and rel_fail names it
     rs=$(JIRA_PROJECT_KEY="${JIRA_PROJECT_KEY:-HIMMEL}" bounded 60 "${JIRA[@]}" release state "$REL" --json 2>/dev/null) || rc=$?
     case "$rc" in 0 | 3) ;; *) rel_fail "release state $REL failed (rc$rc)" ;; esac
-    # swallow-ok: unparseable output leaves VER empty and rel_fail names it
     VER=$(printf '%s' "$rs" | python3 -I -c 'import json,sys; v=json.load(sys.stdin)["versions"][0]; assert isinstance(v,str); print(v)' 2>/dev/null)
     [[ "$VER" =~ ^[A-Za-z0-9._-]+$ ]] || rel_fail "release $REL names no current version"
 fi
@@ -200,7 +195,6 @@ NEWGEN=$((S_gen + 1))
 [ -n "$S_dirty" ] || S_dirty=$(now)
 save_state
 
-# swallow-ok: a failed sweep only leaves the stale folder for the next run
 find "$DIR" -maxdepth 1 -type d -name '.focus-stage.*' -mmin +15 -exec rm -rf {} + 2>/dev/null # gnu-ok: BSD find has -maxdepth and -mmin too
 stage=$(mktemp -d "$DIR/.focus-stage.${FOCUS_REFRESH_IN_BUDGET:-$$}.XXXXXX") || failed stage  # prim-ok: the stage must share the doc dir's filesystem for the atomic mv
 trap 'rm -rf "$stage"' EXIT
@@ -241,13 +235,13 @@ GH_READ_NO_MAIN_FALLBACK=1 GH_READ_TIMEOUT=60 "${prs_gh[@]}" pr list --state ope
 CHAINS_NEW="" CHAINS_WARN="" DRAIN_UNCHAINED="" CHAINS_INTEGRITY=""
 chains_registry() {
     local root slug
-    root=$(handover_root 2>/dev/null) || return 1 # swallow-ok: no handover root means no registry configured
-    slug=$(cd "$HERE/../../.." && user_slug 2>/dev/null) || return 1 # swallow-ok: no user slug means no registry configured
+    root=$(handover_root 2>/dev/null) || return 1
+    slug=$(cd "$HERE/../../.." && user_slug 2>/dev/null) || return 1
     printf '%s/%s/himmel/chains.json' "$root" "$slug"
 }
 chains_fail() {
     CHAINS_WARN="chains $1"
-    # swallow-ok: an unreadable detail file leaves the WARN detail empty; the reason class is already set. read-sink-ok: the detail file is one of this script's own stage files
+    # read-sink-ok: the detail file is one of this script's own stage files
     echo "focus-refresh: WARN: chains $1: $(head -n 1 "$2" 2>/dev/null | tr -c 'A-Za-z0-9 ._:/=,-' '_' | cut -c1-200); focus-chains.json is as it was" >&2
 }
 version_loops_and_unknown_links() {
@@ -263,14 +257,13 @@ print(", ".join(p for p in (part("cycle", [k for c in d["cycles"] for k in c]),
 chains_reg=$(chains_registry) || chains_reg=""
 chains_skip_visible() {
     local cfg slug
-    cfg=$(unset HANDOVER_DIR; load_dotenv --root "$(_load_dotenv_primary_for "$HERE/../../.." 2>/dev/null)" HANDOVER_DIR 2>/dev/null; printf '%s' "${HANDOVER_DIR:-}") || return 0 # swallow-ok: no configured root means nothing to compare
-    slug=$(cd "$HERE/../../.." && user_slug 2>/dev/null) || return 0 # swallow-ok: no slug, no registry path to compare
+    cfg=$(unset HANDOVER_DIR; load_dotenv --root "$(_load_dotenv_primary_for "$HERE/../../.." 2>/dev/null)" HANDOVER_DIR 2>/dev/null; printf '%s' "${HANDOVER_DIR:-}") || return 0
+    slug=$(cd "$HERE/../../.." && user_slug 2>/dev/null) || return 0
     [ -n "$cfg" ] && [ -f "$cfg/$slug/himmel/chains.json" ] || return 0
     CHAINS_WARN="chains root"
     echo "focus-refresh: WARN: chains root: $cfg/$slug/himmel/chains.json exists but the resolved handover root is ${chains_reg:-unresolved}; focus-chains.json is as it was" >&2
 }
 if [ -z "$chains_reg" ] || [ ! -f "$chains_reg" ]; then chains_skip_visible; fi
-# swallow-ok: the dispositions are best effort; without them the drain line leaves out the dispatchable and dropped parts
 bounded 60 "${DISPO[@]}" --mirror "$MIR" --doc "$DOC" --dispositions --queue > "$stage/dispositions.txt" 2>/dev/null || rm -f "$stage/dispositions.txt"
 if [ -n "$chains_reg" ] && [ -f "$chains_reg" ]; then
     if ! bounded 30 node "$HERE/chain-state.mjs" --json --registry "$chains_reg" --mirror "$MIR" > "$stage/chain-state.json" 2> "$stage/chains.err"; then
@@ -286,12 +279,11 @@ print(",".join(dict.fromkeys(k for c in json.load(open(sys.argv[1]))["chains"] f
         [ -n "$members" ] || echo '{"nodes":[],"edges":[]}' > "$stage/chain-graph.json"
         set -- --graph "$stage/chain-graph.json" --registry "$chains_reg" --mirror "$MIR" --version "$VER" --drain --out "$stage/focus-chains.json"
         [ ! -s "$stage/dispositions.txt" ] || set -- "$@" --dispositions "$stage/dispositions.txt"
-        dispo_pause=$(grep -m 1 -E '^# (quota-pause|gh-stall) ' "$stage/dispositions.txt" 2>/dev/null)  # swallow-ok: no file is no pause
+        dispo_pause=$(grep -m 1 -E '^# (quota-pause|gh-stall) ' "$stage/dispositions.txt" 2>/dev/null)
         if [ -n "$dispo_pause" ]; then
             echo "focus-refresh: ${dispo_pause#\# }; focus-chains.json is as it was" >&2
         elif bounded 60 python3 -I "$HERE/chain-render.py" "$@" > /dev/null 2> "$stage/chains.err" && [ -f "$stage/focus-chains.json" ]; then
             CHAINS_NEW="$stage/focus-chains.json"
-            # swallow-ok: an unreadable drain row leaves the unchained count empty
             DRAIN_UNCHAINED=$(python3 -I -c 'import json, re, sys
 for c in json.load(open(sys.argv[1])):
     m = re.search(r"unchained (\d+)", c.get("drain", ""))
@@ -350,7 +342,6 @@ elif [ -f "$DIR/focus-drift.txt" ]; then stale_src="$DIR/focus-drift.txt"; fi
 printf 'state\tunknown\n' > "$stage/stale.tsv"
 S_STALE_NEW=unknown S_DELIVERED_NEW=unknown
 if [ -n "$stale_src" ]; then
-    # swallow-ok: a summary that fails or prints nothing usable leaves the feed at state unknown, which the tracker and the tick both show
     if stale_json=$(bounded 30 "${DSUM[@]}" --json --drift "$stale_src" --mirror-dir "$MIR" 2>/dev/null) \
         && stale_line=$(printf '%s' "$stale_json" | python3 -I -c 'import json, re, sys
 d = json.load(sys.stdin)

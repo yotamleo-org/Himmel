@@ -77,7 +77,7 @@ source_fields() {
 ROOT="$(himmel_tmp_root 2>/dev/null)" || ROOT="${TMPDIR:-}"
 [ -n "$ROOT" ] || die "no scratch root"
 mkdir -p "$ROOT" || die "cannot create scratch root"
-WORK="$(mktemp -d "$ROOT/transcript-archive.XXXXXX")" || die "cannot create scratch folder" # prim-ok: scratch root comes from himmel_tmp_root, not RAM
+WORK="$(mktemp -d "$ROOT/transcript-archive.XXXXXX")" || die "cannot create scratch folder"
 trap 'rm -rf "$WORK"' EXIT
 
 LEDGER="$DEST/ledger.tsv"
@@ -214,7 +214,7 @@ while IFS=$'\t' read -r rel size mtime srel zflag; do
             echo "[$i/$TOTAL] FAILED $srel: the database backup failed: $(tail -n 1 "$WORK/backup.err")"
             rm -f "$bak"; failed=$((failed + 1)); continue
         fi
-        if [ "$(sqlite3 -init /dev/null -readonly "$bak" 'PRAGMA integrity_check' 2>/dev/null)" != ok ]; then
+        if [ "$(cd "$WORK" && sqlite3 -init /dev/null -readonly 'file:backup.db?immutable=1' 'PRAGMA integrity_check' 2>/dev/null)" != ok ]; then
             echo "[$i/$TOTAL] FAILED $srel: the backup did not open cleanly, not recorded"
             rm -f "$bak"; failed=$((failed + 1)); continue
         fi

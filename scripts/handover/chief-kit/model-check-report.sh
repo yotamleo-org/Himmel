@@ -98,7 +98,7 @@ runner="$(existing_file "${STATECHART:-}")" || error 'set STATECHART to the pinn
 [ -x "$runner" ] || error 'STATECHART is not executable'
 case "$runner" in
     */marketplace/plugins/pstack/skills/statechart/scripts/statechart)
-        approved_tree=aef38c1bfb2f9ec88759c73a07ba2fbbdc145843e7ce3542698349f1fd686eee ;;
+        approved_tree=eb3e43e2c2f3012aa2637015398cda508a2fe5bc358ea7983c643a1d18f37f83 ;;
     *) approved_tree=bdaaae64c31c8a71f50d76f2168379d728ea6744007b70453e6f8865791b13d6 ;;
 esac
 cp -R "$(dirname "$runner")" "$work/statechart" || error 'cannot snapshot statechart tree'
@@ -154,7 +154,6 @@ bucket="$root/$slug/himmel/model-check"
 p="$bucket"
 while [ "$p" != / ]; do [ ! -L "$p" ] || error "symlink output component: $p"; p="$(dirname "$p")"; done
 mkdir -p "$bucket" || error 'cannot create report bucket'
-# prim-ok: durable evidence needs a PR/head-prefixed name in its bucket, not a generic scratch tmpdir.
 run="$(mktemp -d "$bucket/pr-$pr-$head-$target.XXXXXX")" || error 'cannot create report directory'
 mkdir "$run/inputs" || error 'cannot create input directory'
 cp "$spec" "$run/inputs/$(basename "$spec")" || error 'cannot snapshot model'

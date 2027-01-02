@@ -71,7 +71,7 @@ need_item() {
     has_item "$1" || refuse "no such item in $LEDGER: $1"
 }
 
-PRIMARY="$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || fail "not in a git repository"   # swallow-ok: the failure is reported by fail
+PRIMARY="$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || fail "not in a git repository"
 PRIMARY="${PRIMARY%/.git}"
 
 wt_dirty() { local s; s="$(git -C "$1" status --porcelain)" || return 0; [ -n "$s" ]; }
@@ -99,17 +99,17 @@ drift_lines() {
 cmd_status() {
     local k st wip cut pb ahead pr rows n state oid root short prevst="" gos=""
     echo "SERIES $(top sid) writer=$(top writer)"
-    root="$(. "$HERE/../../lib/handover-path.sh" 2>/dev/null && . "$HERE/../../lib/load-dotenv.sh" 2>/dev/null && { load_dotenv --root "$(_load_dotenv_primary_for "$HERE/../../.." 2>/dev/null)" HANDOVER_DIR 2>/dev/null || true; } && handover_root 2>/dev/null)" || root=""   # swallow-ok: no handover root means no GO-FILE rows, never a wrong path
+    root="$(. "$HERE/../../lib/handover-path.sh" 2>/dev/null && . "$HERE/../../lib/load-dotenv.sh" 2>/dev/null && { load_dotenv --root "$(_load_dotenv_primary_for "$HERE/../../.." 2>/dev/null)" HANDOVER_DIR 2>/dev/null || true; } && handover_root 2>/dev/null)" || root=""
     while IFS= read -r k; do
         st="$(field "$k" state)"; wip="$(field "$k" wip)"; cut="$(field "$k" cut_from)"; pb="$(field "$k" publish_branch)"
         ahead="-"
         if [ -n "$wip" ] && [ -n "$cut" ]; then
-            ahead="$(git -C "$PRIMARY" rev-list --count "$cut..$wip" 2>/dev/null)" || ahead="-"   # swallow-ok: an unreadable range shows "-", and drift_lines is the loud signal
+            ahead="$(git -C "$PRIMARY" rev-list --count "$cut..$wip" 2>/dev/null)" || ahead="-"
             [ -n "$ahead" ] || ahead="-"
         fi
         pr="-"
         if [ -n "$pb" ]; then
-            if rows="$("$GH" pr list --head "$pb" --state all --limit 100 --json number,state,headRefOid --jq '.[] | [.number, .state, .headRefOid] | @tsv' 2>/dev/null)"; then   # swallow-ok: a gh failure takes the else branch and shows pr=unknown
+            if rows="$("$GH" pr list --head "$pb" --state all --limit 100 --json number,state,headRefOid --jq '.[] | [.number, .state, .headRefOid] | @tsv' 2>/dev/null)"; then
                 pr=""
                 while IFS=$'\t' read -r n state oid; do
                     [ -n "$n" ] || continue
@@ -159,7 +159,7 @@ cmd_start() {
     me="$(rp "$DOC")"
     mkdir -p "$LEDGER.starts.d" || fail "cannot create $LEDGER.starts.d"
     CLAIM="$LEDGER.starts.d/$(python3 -I -c 'import hashlib,sys; print(hashlib.sha1(sys.argv[1].encode()).hexdigest())' "$me")"
-    if ! ( set -o noclobber; printf '%s\n' "$me" > "$CLAIM" ) 2>/dev/null; then   # swallow-ok: a failed claim is the one-item-per-leg refusal below
+    if ! ( set -o noclobber; printf '%s\n' "$me" > "$CLAIM" ) 2>/dev/null; then
         refuse "one item per leg: hand off at READY ($DOC has already started an item; run series-next.sh pass)"
     fi
     KEEP_CLAIM=0
@@ -177,7 +177,7 @@ cmd_start() {
         i=$((i - 1))
     done
     if [ -z "$cut" ]; then
-        def="$(git -C "$PRIMARY" symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null)" || def=""   # swallow-ok: no origin/HEAD falls back to origin/main
+        def="$(git -C "$PRIMARY" symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null)" || def=""
         [ -n "$def" ] || def="origin/main"
         git -C "$PRIMARY" fetch --quiet origin "${def#origin/}" 2>/dev/null || echo "series-next: WARN git fetch origin ${def#origin/} failed; cutting from the local $def" >&2
         cut="$(git -C "$PRIMARY" rev-parse --verify --quiet "$def^{commit}")" || fail "cannot resolve $def"

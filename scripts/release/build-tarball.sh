@@ -10,7 +10,7 @@
 #                     NOT an installable himmel and must never be published)
 # ENV:
 #   RELEASE_NODE_PKGS   space-separated package dirs to build (relative to the
-#                       tree root); default "scripts/jira scripts/bitbucket"
+#                       tree root); default "scripts/jira"
 #
 # Exit: 0 = both assets written AND self-verified; 2 = usage; 1 = build/verify failure.
 set -euo pipefail
@@ -57,7 +57,7 @@ tree="$stage/$top"
 printf '%s\n' "$version" > "$tree/VERSION"
 
 if [ "$build" -eq 1 ]; then
-  for pkg in ${RELEASE_NODE_PKGS:-scripts/jira scripts/bitbucket}; do
+  for pkg in ${RELEASE_NODE_PKGS:-scripts/jira}; do
     [ -f "$tree/$pkg/package.json" ] || die "package '$pkg' has no package.json in the tree"
     ( cd "$tree/$pkg" && npm ci --silent --no-audit --no-fund && npm run build --silent && npm prune --omit=dev --silent --no-audit --no-fund ) \
       || die "node build failed in $pkg"

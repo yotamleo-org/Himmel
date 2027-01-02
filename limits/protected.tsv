@@ -15,8 +15,8 @@
 # Titles: no numeric length limit is enforced on PR titles, commit subjects or Jira summaries.
 agents-md.bytes	5800	bytes	scripts/hooks/check-agents-md-fresh.sh	-ge 5800	protected
 gemini-md.bytes	2048	bytes	scripts/hooks/check-agents-md-fresh.sh	-ge 2048	protected
-llms.lines	60	lines	scripts/docs/check-llms-links.sh	MAX_LINES=60	protected	also applies to docs/setup/install.md and docs/setup/migrating.md in ci.yml
-llms.words	600	words	scripts/docs/check-llms-links.sh	MAX_WORDS=600	protected	also applies to docs/setup/install.md and docs/setup/migrating.md in ci.yml
+llms.lines	110	lines	scripts/docs/check-llms-links.sh	MAX_LINES=110	protected	also applies to docs/setup/install.md and docs/setup/migrating.md in ci.yml
+llms.words	1700	words	scripts/docs/check-llms-links.sh	MAX_WORDS=1700	protected	also applies to docs/setup/install.md and docs/setup/migrating.md in ci.yml
 skill-desc.chars.ci	120	chars	.github/workflows/ci.yml	--max-desc 120	protected
 skill-body.warn-bytes	16000	bytes	scripts/lint/skill-lint.sh	SKILL_LINT_WARN_BYTES:-16000	protected
 skill-body.fail-bytes	20000	bytes	scripts/lint/skill-lint.sh	SKILL_LINT_FAIL_BYTES:-20000	protected

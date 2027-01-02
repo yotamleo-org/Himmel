@@ -364,7 +364,7 @@ _ql_slug_for_root() {
         esac
     fi
     p=$(printf '%s' "$p" | sed 's#/#__#g')
-    printf '%s' "$p" | tr -c 'A-Za-z0-9_-' '-'
+    printf '%s' "$p" | LC_ALL=C tr -c 'A-Za-z0-9_-' '-'
 }
 
 _ql_slug() {
@@ -736,14 +736,14 @@ EOF
 _ql_halted_marker() {
     local doc="$1" session="$2" how="$3" tail=""
     [ -n "$doc" ] && [ -f "$doc" ] || return 0
-    tail=$( . "$_QL_SCRIPT_DIR/../lib/worker-tail-status.sh" 2>/dev/null && worker_tail_status "$doc" ) || tail=""  # swallow-ok: an unreadable tail reads as no marker, so no HALTED is written
+    tail=$( . "$_QL_SCRIPT_DIR/../lib/worker-tail-status.sh" 2>/dev/null && worker_tail_status "$doc" ) || tail=""
     case "$tail" in ''|WRAPPED|HALTED) return 0 ;; esac
     local tmo="${QUEUE_LOCK_HALTED_TIMEOUT_SECS:-10}"
     case "$tmo" in ''|*[!0-9]*) tmo=10 ;; esac
     [ "$((10#$tmo))" -gt 0 ] || tmo=10
     # shellcheck source=../lib/timeout-bin.sh
     # shellcheck disable=SC1091
-    . "$_QL_SCRIPT_DIR/../lib/timeout-bin.sh" 2>/dev/null || true  # swallow-ok: no timeout binary leaves _TIMEOUT_BIN empty and the append runs unbounded, as the ponytail below says
+    . "$_QL_SCRIPT_DIR/../lib/timeout-bin.sh" 2>/dev/null || true
     if ! ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 2 "$tmo"} bash "$_QL_SCRIPT_DIR/chief-kit/append-results.sh" "$doc" \
         "HALTED — its queue lock (session=${session:-unknown}) was freed by $how with the holder provably dead and no wrap marker written" >/dev/null 2>&1; then
         echo "WARN queue-lock: could not append the HALTED bullet to '$doc' (timed out after ${tmo}s or refused; the lock is freed anyway)" >&2
@@ -1048,11 +1048,11 @@ _ql_with_queue_mutation() (
 _ql_takeover_remove_if_unchanged() {
     local lockdir="$1" raw="$2" gen="$3" claim_token="$4"
     local current_raw current_claim
-    current_raw=$(cat "$lockdir/owner.json" 2>/dev/null) || return 2  # swallow-ok: a missing owner record refuses deletion
+    current_raw=$(cat "$lockdir/owner.json" 2>/dev/null) || return 2
     if [ "$current_raw" != "$raw" ] || [ "$(_ql_read_gen "$lockdir")" != "$gen" ]; then
         return 2
     fi
-    current_claim=$(cat "$lockdir.claim/owner" 2>/dev/null) || return 2  # swallow-ok: a missing claim refuses deletion
+    current_claim=$(cat "$lockdir.claim/owner" 2>/dev/null) || return 2
     [ "$current_claim" = "$claim_token" ] || return 2
     rm -rf "$lockdir" 2>/dev/null
 }
@@ -1109,7 +1109,6 @@ _ql_claim_take() {
     local claim="${lockdir}.claim" created=0
     if [ -n "$now_epoch" ] && [ -d "$claim" ]; then
         local claim_mtime claim_owner
-        # swallow-ok: an unreadable brand is release-unverified, so expiry refuses rather than deleting an unknown claim
         claim_owner=$(cat "$claim/owner" 2>/dev/null) || claim_owner="release-unverified"
         case "$claim_owner" in
             ''|release-*)
@@ -1137,7 +1136,7 @@ _ql_claim_take() {
 
 _ql_force_claim_cleanup() {
     [ -n "${_QL_FORCE_CLAIM:-}" ] || return 0
-    _ql_takeover_claim_release "$_QL_FORCE_CLAIM" "${_QL_FORCE_TOKEN:-}" || true  # swallow-ok: a brand that no longer names us means the claim is already gone or another taker's, which is not ours to remove
+    _ql_takeover_claim_release "$_QL_FORCE_CLAIM" "${_QL_FORCE_TOKEN:-}" || true
     return 0
 }
 
@@ -1691,11 +1690,11 @@ queue_lock_release() {
         case "$f_ttl" in ''|*[!0-9]*) f_ttl=21600 ;; esac
         if _ql_owner_provably_dead "$lockdir" "$f_ttl"; then
             f_doc=$(_ql_json_field "$lockdir/owner.json" handover)
-            f_raw=$(cat "$lockdir/owner.json" 2>/dev/null) || f_raw=""  # swallow-ok: an unreadable owner.json leaves f_raw empty, so the re-check below writes no HALTED
+            f_raw=$(cat "$lockdir/owner.json" 2>/dev/null) || f_raw=""
         fi
         _ql_test_pause forced-proved
         [ -z "$_QL_FORCE_ABORT" ] || return "$_QL_FORCE_ABORT"
-        [ "$(cat "$lockdir/owner.json" 2>/dev/null)" = "$f_raw" ] || f_doc=""  # swallow-ok: an unreadable owner.json differs from f_raw, so no HALTED is written
+        [ "$(cat "$lockdir/owner.json" 2>/dev/null)" = "$f_raw" ] || f_doc=""
         _ql_halted_marker "$f_doc" "$f_session" "a forced release (QUEUE_LOCK_FORCE_RELEASE=1)"
         [ -z "$_QL_FORCE_ABORT" ] || return "$_QL_FORCE_ABORT"
         _ql_release_remove "$lockdir" "" "" 1 "$f_claim_token" || f_rc=$?

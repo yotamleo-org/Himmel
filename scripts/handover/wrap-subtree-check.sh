@@ -66,7 +66,6 @@ fi
 procdir="${WRAP_SUBTREE_PROC:-/proc}"
 cwds=""
 for gp in $(printf '%s\n' "$ps_out" | awk '$4 ~ /(^|\/)git(-remote-https)?$/ { print $1 }'); do
-    # swallow-ok: an unreadable cwd is recorded UNKNOWN, which is never exempt, so the row withholds
     gc="$(readlink "$procdir/$gp/cwd" 2>/dev/null)"
     cwds="$cwds$gp ${gc:-UNKNOWN}"$'\n'
 done
@@ -209,7 +208,6 @@ if [ -z "$found" ] || [ -z "$count" ] || [ -z "$ignored" ]; then
 fi
 if [ "$count" -eq 0 ] && [ -n "$qdoc" ]; then
     ql="${WRAP_SUBTREE_QUEUE_LOCK:-$(dirname "${BASH_SOURCE[0]}")/queue-lock.sh}"
-    # swallow-ok: qrc is captured and any status other than rc 0 + "free" withholds
     qout="$(bash "$ql" status "$qdoc" 2>/dev/null)"; qrc=$?
     if [ "$qrc" -eq 0 ] && [ "$qout" = "free" ]; then
         :

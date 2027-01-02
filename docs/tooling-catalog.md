@@ -21,7 +21,7 @@ All tools, scripts, plugins, skills, hooks, and integrations in active use.
 <!-- BEGIN GENERATED permissions -->
 _Generated from `.claude/settings.json` by `scripts/docs/gen-tooling-catalog.sh`. Edit those files, not this table._
 
-`permissions.deny` (58 entries, always blocked; entries for platforms himmel no longer supports are left out):
+`permissions.deny` (60 entries, always blocked; entries for platforms himmel no longer supports are left out):
 
 ```text
 Bash(git push --force)
@@ -67,6 +67,8 @@ Bash(rm -r *)
 Bash(rm -R *)
 Bash(rm -rf *)
 Bash(rm -Rf *)
+Edit(~/.claude/settings.json)
+Edit(~/Documents/github/himmel/.claude/settings.json)
 Edit(.claude/worktrees/**/.env)
 Edit(.claude/worktrees/**/.env.local)
 Edit(.claude/worktrees/**/.env.*.local)
@@ -84,7 +86,7 @@ Bash(rtk git stash drop*)
 Bash(rtk git stash clear*)
 ```
 
-`permissions.allow` has 141 entries; read them in `.claude/settings.json`.
+`permissions.allow` has 140 entries; read them in `.claude/settings.json`.
 <!-- END GENERATED permissions -->
 
 ---
@@ -136,7 +138,6 @@ _Generated from `marketplace/.claude-plugin/marketplace.json`, `scripts/lanes/pl
 | `builder-visual` | Builder.io skills: all upstream skills load, including visual-plan and visual-recap. strict:true because upstream ships a plugin.json: strict:false plus a marketplace skills list is a manifest conflict that loads nothing. | `BuilderIO/skills` sha `19f45ceeab` | ON-DEMAND | `creative`, `design`, `design-diagram` |
 | `cook` | Cook Loop: long autonomous iteration of a visual build against reference images with a quality bar (single root SKILL.md, one local node script, no network). | `Leonxlnx/cook` sha `b23cac6fd9` | ON-DEMAND | `creative`, `design` |
 | `design-dna` | Design-DNA extraction from reference URLs/screenshots (local node scripts). | `zanwei/design-dna` sha `593e39bc9e` | ON-DEMAND | `design-reference` |
-| `design-md` | Hermes-bundled design skill design-md: author, lint and export Google's DESIGN.md token spec (the spec is Apache-2.0, google-labs-code/design.md; the skill is Hermes-authored MIT). | `NousResearch/hermes-agent` tag `v2026.9.24`, path `skills/creative/design-md` | ON-DEMAND | `design-reference` |
 | `diagram-design` | Diagram design skill + 5 slash commands (upstream plugin manifest). | `cathrynlavery/diagram-design` sha `d11bed3ec1` | ON-DEMAND | `creative`, `design-diagram` |
 | `domain-modeling` | One skill from mattpocock/skills, pinned at 49dd158d1076134a641b33efb035946536778336 (domain-modeling: keep docs/glossary.md to one definition per term). | in this repo: `marketplace/plugins/domain-modeling/` | ON-DEMAND | `creative`, `design` |
 | `emilkowalski-skills` | Emil Kowalski's design-engineering and animation skills: all 18 upstream skills load (the web ones, including improve-animations, plus animate-expo, mobile-native, write-swift; a marketplace skills list cannot exclude any). | `emilkowalski/skills` sha `68bb9f8d35` | ON-DEMAND | `creative`, `design-motion` |
@@ -145,7 +146,6 @@ _Generated from `marketplace/.claude-plugin/marketplace.json`, `scripts/lanes/pl
 | `gsap-skills` | Official GreenSock GSAP skills (core, timeline, ScrollTrigger, plugins, utils, react, frameworks, performance). strict:true because upstream ships a plugin.json (strict:false plus a marketplace skills list is a manifest conflict that loads nothing). | `greensock/gsap-skills` sha `aed9cfd327` | ON-DEMAND | `creative`, `design-motion` |
 | `hallmark` | Hallmark design skill (90 MB clone). | `Nutlope/hallmark` sha `04977e15f3` | ON-DEMAND | `design-trial` |
 | `handover` | Handover tracking system — manages epics, tasks, standalones, and session handovers | in this repo: `marketplace/plugins/handover/` | ALWAYS (floor) | all |
-| `hermes-artifact-design` | Hermes-bundled design skill claude-design: one-off HTML design artifacts (landing, deck, prototype) in CLI/API mode, by BadTechBandit. | `NousResearch/hermes-agent` tag `v2026.9.24`, path `skills/creative/claude-design` | ON-DEMAND | `design-reference` |
 | `higgsfield-prompting` | Himmel-authored Higgsfield general and per-model prompting guide (Seedance, Kling, MAGI-2, HappyWan/Wan, Cinema Studio/Soul, Nano Banana, Veo, Grok, FLUX, Seedream). | in this repo: `marketplace/plugins/higgsfield-prompting/` | ON-DEMAND | `creative`, `design-imagegen` |
 | `higgsfield-skills` | Higgsfield image and video generation skills; they drive the `higgsfield` CLI through Bash (the operator installs the CLI and signs in: `bash scripts/machine-setup/install-higgsfield.sh`, `higgsfield auth login`); the skills' own `curl \| sh` CLI bootstrap is unpinned and must never be run, install only by that script. | `higgsfield-ai/skills` sha `2700040207` | ON-DEMAND | `creative`, `design-imagegen` |
 | `himmel-guard` | Standalone himmel safety guards, installable with no himmel checkout. | in this repo: `marketplace/plugins/himmel-guard/` | ON-DEMAND | none |
@@ -159,7 +159,6 @@ _Generated from `marketplace/.claude-plugin/marketplace.json`, `scripts/lanes/pl
 | `obsidian-triage` | Autonomous triage + cross-clip synthesis for Obsidian Web Clipper output. | in this repo: `marketplace/plugins/obsidian-triage/` | ON-DEMAND | `lane-content`, `telegram` |
 | `plannotator-effective-html` | Effective HTML annotation/plugin tooling. | `plannotator/effective-html` sha `f285e00857` | ON-DEMAND | `creative`, `design` |
 | `platform-design-skills` | Platform design guidelines skills (all 8 upstream platforms load; a marketplace skills list cannot subset them). | `ehmo/platform-design-skills` sha `571fd52e2d` | ON-DEMAND | `design-a11y` |
-| `popular-web-designs` | Hermes-bundled design skill popular-web-designs: 54 brand design systems (Stripe, Linear, Vercel, ...) as HTML/CSS, templates sourced from VoltAgent/awesome-design-md (MIT). | `NousResearch/hermes-agent` tag `v2026.9.24`, path `skills/creative/popular-web-designs` | ON-DEMAND | `design-reference` |
 | `pstack` | Thirteen opt-in skills from cursor/plugins pstack, including /reframe, /sharpen, /statechart, /create-formal-verification-skill and /maintain-formal-verification-skill. | in this repo: `marketplace/plugins/pstack/` | ON-DEMAND | `user` |
 | `qmd` | Local markdown search plugin re-pointed at a SHARED HTTP MCP server (http://localhost:8181/mcp) instead of a per-session stdio server, so every Claude session addresses ONE qmd index runtime. | in this repo: `marketplace/plugins/qmd/` | ALWAYS (floor) | all |
 | `shadcn-mcp` | shadcn/ui registry MCP server for the design profile. | in this repo: `marketplace/plugins/shadcn-mcp/` | ON-DEMAND | `creative`, `design` |
@@ -174,7 +173,7 @@ Evaluated for the design kit and NOT added (static review only: the
 usage POC was not run, because external code runs VM-first and no VM was free):
 `alchaincyf/huashu-design` v3.0.0 (MIT; Chinese-language skill, HTML prototypes,
 decks and MP4/GIF/PPTX export that need Playwright, pptxgenjs and sharp installed;
-overlaps `impeccable`, `frontend-design` and `hermes-artifact-design`) and
+overlaps `impeccable` and `frontend-design`) and
 `alchaincyf/huashu-motion` v0.3.1 (MIT; motion-graphics skill whose `bin/om` runs
 the repo's own `cli/om.js`, needs Node 22, Chrome and ffmpeg, bundles GSAP under its
 no-charge licence, one unlicensed cartoon likeness, macOS-tested only; a `git-subdir`
@@ -422,8 +421,7 @@ Smaller community plugins (qmd) keep the opposite posture —
 pin-or-better plus a drift advisory (`scripts/check-plugin-drift.sh` /
 `scripts/plugin-upstreams.json`); qmd is the carried fork. The
 SessionEnd `Hook cancelled` 5s-timeout noise is tracked upstream
-at openai/codex-plugin-cc#474. The `yotamleo/codex-plugin-cc` fork and tag
-`v1.0.6-himmel.1` remain parked, unreferenced by any marketplace entry.
+at openai/codex-plugin-cc#474.
 
 **RETIRED:** the companion's `adversarial-review` mode was integrated into `/pr-check` step 3.1 as an availability-gated extra cross-model pass, dormant until its removal; removed 2026-09-29 (same OpenAI subscription usage budget as the panel `codex` critic, 6 % agreed vs 23 %).
 **Codex reasoning-effort knob:** `scripts/codex/dispatch-codex-exec.sh`
@@ -617,7 +615,7 @@ through unrewritten because `rtk find` rejects them at runtime.
 
 The `/himmel-doctor` diagnostic. Read-only except `--fix`. Checks (a subset —
 `scripts/himmel-doctor.sh` is the source of truth for the full check set, where C28 is retired and ids are not renumbered): C1-guardrail (report only), C3 dirty
-single-writer luna vault, C4 Bitbucket-remote-where-`gh`-fails, C5 repo not in the
+single-writer luna vault, C4 a Git host setting that Himmel ignores, C5 repo not in the
 handover registry, C6 PATH-fragile bare-interpreter MCP servers (uvx/bun — same
 GUI-launch failure class as the node hook), C7 lingering merged-PR worktrees, C8
 stale pipeline-cadence runners, C9 scheduler backend (reads
@@ -728,9 +726,9 @@ an audit-then-convert pass, never a blind find-and-replace.
 
 Displays: model, context %, git branch, rate-limit bars (current/weekly/extra), cache TTL countdown, per-session and all-sessions cache read/write/hit/savings. The hud renderer above only has the cache-expiry line so far — the read/write/hit-rate/net/cost lines stay bash-bar-only (opt-in/rollback) until a planned follow-up ports them.
 
-**Source fork:** `yotamleo/claude-statusline` — **ARCHIVED**; superseded as the renderer by the vendored claude-hud fork (see the claude-hud entry). The bar (`scripts/statusline/bin/statusline.sh`) is retained in-tree as the rollback fallback but is no longer wired or re-vendored, so the fork-sync path is closed.
+**Status:** superseded as the renderer by the vendored claude-hud fork (see the claude-hud entry). The bar (`scripts/statusline/bin/statusline.sh`) is retained in-tree as the rollback fallback but is no longer wired or re-vendored, so the fork-sync path is closed.
 **Patch applied:** cache-metrics patch (record kept in the state repo `specs/decisions/`)
-**Upstream:** `nilbuild/claude-statusline` (fork now archived; no PR path)
+**Upstream:** `nilbuild/claude-statusline` (our fork is retired; no PR path)
 
 ---
 
@@ -1116,12 +1114,12 @@ on demand; nothing here runs automatically.
   (`GRAPHIFY_LEDGER`); `deepseek`/`codex` use OpenAI chat/completions, `claude` uses the Anthropic Messages API. DeepSeek off-peak advisory. `--dry-run` first.
 - `scripts/luna/fetch-health.py` — Daily no-LLM health probes for luna
   clip-source fetch integrations. The registry (`build_probe_registry`) carries
-  **ten** source ids, several per platform, none cookie-backed: `reddit`
+  **nine** source ids, several per platform, none cookie-backed: `reddit`
   (plain `.json` GET), `x-fxtwitter`, `x-scrapling`, `instagram-embed`,
   `instagram-scrapling` (the Scrapling path, run with the scrapling venv),
   `youtube-scrapling` (metadata via Scrapling and the transcript via yt-dlp
   subtitles),
-  `github`, `bitbucket`, `firecrawl` (probes the free
+  `github`, `firecrawl` (probes the free
   `/v2/team/credit-usage`, spends no credit, and ledgers credits 0 to
   `firecrawl-ledger.jsonl`), and
   `harvest-article-fetch` (not a route: it reads the vault and fails when a thin
@@ -1140,9 +1138,9 @@ on demand; nothing here runs automatically.
   the seam `himmelctl install`'s secrets walk and the `luna-sources` manifest
   probe (above) call to verify one configured source without waiting for the
   next scheduled run. Note the two source sets are **not** identical: the
-  manifest's `luna-sources` list carries five of this registry's eleven ids
-  (`reddit`, `x-fxtwitter`, `instagram-embed`, `firecrawl`, `bitbucket`), so
-  `himmelctl status` never probes the other six even though `--probe <id>`
+  manifest's `luna-sources` list carries four of this registry's nine ids
+  (`reddit`, `x-fxtwitter`, `instagram-embed`, `firecrawl`), so
+  `himmelctl status` never probes the other five even though `--probe <id>`
   works for each.
 
 ---
@@ -1206,7 +1204,8 @@ signalled it. The runner and the scheduler are two scripts.
 - `scripts/luna/qmd-luna-tier1.sh` — the daytime refresh of the `luna` collection
   between two daily reindexes, with no claude session. `tier1` runs
   `qmd update -c luna` only when a clip was queued or changed; `tier2` runs a
-  bounded, niced `qmd embed -c luna`. Both pass the qmd egress gate first and skip
+  bounded, niced `qmd embed -c luna`, until qmd says nothing is left, then not
+  again before the next refresh. Both pass the qmd egress gate first and skip
   while the daily reindex holds its lock. `arm [--every-minutes N]` writes two
   crontab entries, `HIMMEL-LunaQmd-Tier1` (default every 2 minutes, at most 15,
   because doctor C137 warns at 15 minutes of lag) and `HIMMEL-LunaQmd-Tier2`
@@ -1436,8 +1435,10 @@ no resident poller and no tokens. Pure bash + `gh` +
   keeps `last.tsv` / `alerted.tsv` / `counts` under
   `~/.himmel/state/doctor-cadence/` (`himmel-doctor.sh` itself
   judges the primary checkout from any cwd and a full run there writes
-  `last.tsv` + `counts` together; `--root <path>` judges another checkout and
-  writes nothing). A FAIL, or a WARN id absent from `alerted.tsv` (the set this
+  `last.tsv` + `counts` together, and every answer to `report.json`, which the
+  page and the chief's tick read instead of running the doctor again; a run with
+  `--only` renews its rows there, an update removes the file; `--root <path>`
+  judges another checkout and writes nothing). A FAIL, or a WARN id absent from `alerted.tsv` (the set this
   script last alerted on; an ad-hoc doctor run never moves it), goes to Telegram through `scripts/luna/cadence-alert.sh`; the
   first-ever run is a baseline (FAILs only); a doctor that prints no Summary
   line alerts too. `hud-custom-lines.sh` shows `himmel-doctor  N FAIL  M WARN` from
@@ -1552,7 +1553,7 @@ scheduled sweeps.
 - `scripts/ci/orphan-census.sh` — **read-only** census of orphaned himmel suite/probe processes (dead parent + a command line naming a script inside *this* checkout + older than `--min-age`, default 10 min). The checkout anchor is the primary root, derived from the script's own location with any `.claude/worktrees/<name>` suffix stripped, so it covers the primary and every worktree. The script must be root-prefixed, or named relative to a `cd` into the root on the same line (`cd <root> && bash scripts/…`, the live shape), and in both cases actually run by an interpreter — an editor or scanner holding a suite file open is not a suite process; a same-layout foreign repo, a foreign absolute script that merely shares the line, and a bare relative invocation with the root nowhere on the line are all left unclassified. It reads processes via `ps`; `check-ci` / `merge-on-green` watchers are listed as `WATCHER` and never reaped. `--reap` exists but is **operator-run** — the destructive-command hook denies process termination from a Claude session. `--reap` re-reads each PID's creation time immediately before signalling and skips with a WARN if it changed, which narrows the PID-reuse window from minutes to the microseconds between that read and the signal — it does not close it (bash signals by PID, not by handle). A live run prints the selection and `selected=<n>`; `--reap` writes it to `reap-selection.txt`, caps it (`--expect`/`--max`, default 16), and exits 2 without signalling on a floor process or a cap miss. `ORPHAN_CENSUS_INPUT=<file>` feeds the classifier a canned `pid|ppid|pgid|comm|age_seconds|start_token|cmdline` table (test seam; refuses to combine with `--reap`). It also lists leaked Claude session shells (a shell-snapshot shell leading its own process group with no live claude ancestor) as `SESSION`, reapable like `ORPHAN`. Suite: `scripts/ci/test-orphan-census.sh`.
 - `scripts/lib/proc-tree.sh` — terminates a background job **and its descendants** on POSIX: process-group TERM → grace → KILL, then verifies the group is actually empty. Callers must spawn under `set -m` so the job owns a process group. Used by the suite runner's per-suite cap; covered by `scripts/ci/test-suite-concurrency.sh`.
 
-**Jobs** include `secret-scan` (check-no-secrets), `lint` (shellcheck --severity=warning over `scripts/**/*.sh`), `node-suites` (npm matrix: jira/bitbucket/himmel-run), `bun-suites` (luna-vitals bun test) and `shell-unit` (run-shell-tests.sh); `.github/workflows/ci.yml` is the full job inventory.
+**Jobs** include `secret-scan` (check-no-secrets), `lint` (shellcheck --severity=warning over `scripts/**/*.sh`), `node-suites` (npm matrix: jira/himmel-run), `bun-suites` (luna-vitals bun test) and `shell-unit` (run-shell-tests.sh); `.github/workflows/ci.yml` is the full job inventory.
 
 Full reference: [`scripts/ci/README.md`](../scripts/ci/README.md).
 
@@ -1564,7 +1565,7 @@ Shell scripts that implement `/pr-check` sub-steps. Called by the `/pr-check` co
 
 - `scripts/cr/file-deferred-issues.sh` — reads `/pr-review-toolkit:review-pr` output, dedupes low-severity findings by content hash, and files them on the repo's tracker, tagged `cr-deferred`: one Jira ticket per run when Jira is configured, forge issues otherwise, nothing remote with no tracker (prints `tracker=jira|forge|none`). Called by `/pr-check` step 7. Idempotent; `--dry-run` mode for inspection.
 - `scripts/cr/critic-first-pass.sh` — generic model-parametrized automated reviewer (supersedes retired `gemini-first-pass.sh`): diff on stdin → findings with stable `[<slug>-N]` IDs; an `openai-codex` row runs `scripts/codex/dispatch-codex-exec.sh` review mode (confined), claude rows run the claude CLI or API, gemini rows the gemini API; an unknown provider is skipped (exit 5) and a missing one fails closed (exit 2). `--model`/`--slug` flags select the model. Tests: `scripts/cr/test-critic-first-pass.sh` (deterministic).
-- `scripts/cr/critic-panel.sh` + `scripts/handover/critics.json` — NIM critic panel (roster defined in `critics.json`). **`critics.json`'s `panel` holds two rows — `codex`/`gpt-6.2-sol` (tier `paid`, mode `hard`, required) and `coderabbit` (the GitHub app, `best-effort`, never dispatched by the panel) — and NO free critics; a separate `claude_floor` entry (`claude`/`claude-opus-5-6`, effort `medium`) runs only when codex is exhausted.** The free lane was **removed deliberately** — it made more trouble than it was worth: gptoss + kimi dropped 2026-07-03 (their 12%/13% ledger agreed-rate was noise), and the surviving qwen3coder anchor kept erroring rc=1. Paid-by-default is the intended posture, not drift. So `/pr-check` **auto-runs the PAID codex anchor by default** (~2min, bounded by the 240 s per-member timeout): an unset `CR_PROFILE` **AND** unset `CRITIC_PANEL_TIERS` resolve to tier filter `free` (`CRITIC_PANEL_TIERS` is the low-level override, honored ONLY when `CR_PROFILE` is unset), which matches zero rows, so the panel falls back to the paid anchor — **spending the OpenAI subscription usage budget on any default run that actually runs the panel** — skipped, and therefore free, on an empty diff or `CR_PROFILE=none` (an accepted cost). Note this fallback also bypasses the triviality gate, which only fires when `paid` is already IN the tier filter. `CR_PROFILE=none` = instant claude-only (skip panel). `CR_PROFILE=thorough` = adds the `thorough` tier (currently EMPTY — kept for future heavier critics). `CR_PROFILE=paid` / `free,paid` = the paid codex critic. Any other value is the tier filter verbatim. **`CR_PROFILE` is authoritative:** `/pr-check` loads it from `.env` and the panel derives its tiers from it directly — it wins over the low-level `CRITIC_PANEL_TIERS` override (honored only when `CR_PROFILE` is unset). This closed a drift where a run hand-scoped the panel to free-only and silently dropped the paid critic. Retired the gemini-only CR lane. Per-member hang protection via `CRITIC_TIMEOUT_SECS` — default **240 s**, which is ALSO the fallback when the supplied value is non-numeric or ≤0 (the panel warns and uses 240 rather than failing). It was raised from 150 s after codex + qwen3coder were seen clipping at 150 s. It needs the `timeout` binary, but does not *require* it: when `timeout` is absent the panel prints "per-member hang protection disabled" and runs each member **unbounded**.
+- `scripts/cr/critic-panel.sh` + `scripts/handover/critics.json` — NIM critic panel (roster defined in `critics.json`). **`critics.json`'s `panel` holds two rows — `codex`/`gpt-6.2-sol` (tier `paid`, mode `hard`, required) and `coderabbit` (the GitHub app, `best-effort`, never dispatched by the panel) — and NO free critics; a separate `claude_floor` entry (`claude`, the Opus that Himmel's model list names, effort `medium`) runs only when codex is exhausted.** The free lane was **removed deliberately** — it made more trouble than it was worth: gptoss + kimi dropped 2026-07-03 (their 12%/13% ledger agreed-rate was noise), and the surviving qwen3coder anchor kept erroring rc=1. Paid-by-default is the intended posture, not drift. So `/pr-check` **auto-runs the PAID codex anchor by default** (~2min, bounded by the 240 s per-member timeout): an unset `CR_PROFILE` **AND** unset `CRITIC_PANEL_TIERS` resolve to tier filter `free` (`CRITIC_PANEL_TIERS` is the low-level override, honored ONLY when `CR_PROFILE` is unset), which matches zero rows, so the panel falls back to the paid anchor — **spending the OpenAI subscription usage budget on any default run that actually runs the panel** — skipped, and therefore free, on an empty diff or `CR_PROFILE=none` (an accepted cost). Note this fallback also bypasses the triviality gate, which only fires when `paid` is already IN the tier filter. `CR_PROFILE=none` = instant claude-only (skip panel). `CR_PROFILE=thorough` = adds the `thorough` tier (currently EMPTY — kept for future heavier critics). `CR_PROFILE=paid` / `free,paid` = the paid codex critic. Any other value is the tier filter verbatim. **`CR_PROFILE` is authoritative:** `/pr-check` loads it from `.env` and the panel derives its tiers from it directly — it wins over the low-level `CRITIC_PANEL_TIERS` override (honored only when `CR_PROFILE` is unset). This closed a drift where a run hand-scoped the panel to free-only and silently dropped the paid critic. Retired the gemini-only CR lane. Per-member hang protection via `CRITIC_TIMEOUT_SECS` — default **240 s**, which is ALSO the fallback when the supplied value is non-numeric or ≤0 (the panel warns and uses 240 rather than failing). It was raised from 150 s after codex + qwen3coder were seen clipping at 150 s. It needs the `timeout` binary, but does not *require* it: when `timeout` is absent the panel prints "per-member hang protection disabled" and runs each member **unbounded**.
 - `scripts/cr/ledger-append.sh` — appends `finding` / `avail` / `usage` records to the CR ledger (`cr-critic-scores.jsonl`); called by `/pr-check` adjudication step. The `usage` kind records a chars/4 **estimated** token count for a critic (the launch paths' real usage is not read here); written best-effort by `critic-first-pass.sh` when `CR_USAGE_LOG=1`. The `score` kind is one row per COMPLETED critic run (rc 0 or the all-dropped rc 4; a failed run writes none): `critical`/`important`/`suggestions` counts (+ `dropped`), `model`, `head`, and `raw_path` — so a clean 0/0/0 verdict is distinguishable from a non-run. `critic-first-pass.sh` writes it, and keeps the raw critic response at `raw_path` under `cr-panel-raw/` beside the ledger (`<head12>.<slug>.<diff|artifact>.<UTC ts>.<pid>.raw`, mode 0600); files older than `CR_RAW_RETAIN_DAYS` (default 30) are pruned on each write — no separate sweeper process. Fail-open: a raw/ledger write failure warns and never changes the critic's stdout or exit code. Every ledger reader filters on `kind`, so a `score` row changes no gate verdict.
 - `scripts/cr/cr-scores.sh` — generates a per-critic correctness scorecard from the ledger; surfaced via `/cr-scores`. Adds an estimated-token Usage section (per-model + cumulative) when the ledger holds `usage` records.
 - `scripts/cr/export-cr-training-data.py` + `scripts/cr/prefilter-rerank.py` — offline CR dataset exporter and post-critic shadow-mode confidence annotator (`Alibaba-NLP/gte-reranker-modernbert-base` INT8 ONNX under `~/.himmel/models/cr-prefilter/`; `crit`, `imp`, and escape-class findings are structurally protected, and missing weights degrade to a clean no-op). Tests: `scripts/cr/test-export-cr-training-data.py`, `scripts/cr/test-prefilter-rerank.sh`. Reference: [internals/colab-gpu-lane.md](internals/colab-gpu-lane.md).

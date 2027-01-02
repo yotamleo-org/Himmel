@@ -3,7 +3,7 @@
 // Nothing is computed in the browser and nothing is written.
 import { execFileSync } from "node:child_process";
 import { closeSync, existsSync, openSync, readFileSync, readSync, readdirSync, statSync } from "node:fs";
-import { open, stat } from "node:fs/promises";
+import { open, stat, type FileHandle } from "node:fs/promises";
 import { Worker, isMainThread, parentPort, workerData } from "node:worker_threads";
 import { StringDecoder } from "node:string_decoder";
 import { basename, dirname, join } from "node:path";
@@ -177,7 +177,7 @@ const t3Vendor = (model: string | null) => T3_VENDORS.find(([re]) => re.test(mod
 const t3ModelPlan = (t: T3Turn) => `${t3ModelName(t.model)} · ${t3Plan(t.driver)}`;
 const T3_THREAD_CAP = 30;
 
-export type T3Turn = { day: string; thread: string; title: string; session: string | null; driver: string; model: string | null; avail: boolean; in: number; out: number; cache_read: number; cache_write: number; ttl1h: boolean; partial: boolean; helpers: boolean; ownInput: number };
+export type T3Turn = { id: string; run: string | null; ended: string; day: string; thread: string; title: string; session: string | null; driver: string; model: string | null; avail: boolean; in: number; out: number; cache_read: number; cache_write: number; ttl1h: boolean; partial: boolean; helpers: boolean; ownInput: number };
 export type T3Line = { id: string; name: string; note: string; turns: number; in: number; out: number; cache_read: number; cache_write: number; usd: number | null; share: number | null; mark: Mark; incomplete: boolean };
 export type T3Section = {
   state: "ok" | "nodata" | "nostore" | "error"; day: string | null; days: string[]; usd: number | null; full: number | null; mark: Mark; fullMark: Mark; fullUnpriced: number; turns: number;
@@ -185,7 +185,7 @@ export type T3Section = {
 };
 const T3_EMPTY = { usd: null, full: null, mark: "nocount" as Mark, fullMark: "nocount" as Mark, fullUnpriced: 0, turns: 0, providers: [], vendors: [], models: [], threads: [], moreThreads: 0, basis: T3_BASIS };
 
-const t3File = (env: Env) => {
+export const t3File = (env: Env) => {
   const home = env.T3CODE_HOME || (env.HOME ? join(env.HOME, ".t3") : "");
   return home ? join(home, "userdata", "statev2.sqlite") : "";
 };
@@ -203,7 +203,29 @@ function localDay(zone: string | undefined): (at: string) => string | null {
   };
 }
 
-export function readT3Turns(env: Env): T3Turn[] | null {
+/** One turn's tokens; what its helpers used is added, split between new and cached input like the turn's own. */
+function tokensOf(usage: string | null) {
+  let u: Record<string, unknown> | null = null;
+  try { u = usage ? JSON.parse(usage) : null; } catch { u = null; }
+  const partial = u?.usageStatus === "partial";
+  let avail = u?.usageStatus === "complete";
+  const helper = (u?.otherUsage ?? null) as { inputTokens?: unknown; outputTokens?: unknown } | null;
+  if (partial && [u!.inputTokens, u!.outputTokens, u!.cachedInputTokens, u!.cacheCreationTokens, helper?.inputTokens, helper?.outputTokens].some((n) => count(n) > 0)) avail = true;
+  const input = avail ? count(u!.inputTokens) : 0, cached = avail ? count(u!.cachedInputTokens) : 0, written = avail ? count(u!.cacheCreationTokens) : 0;
+  let fresh = Math.max(0, input - cached - written), read = cached, wrote = written, out = avail ? count(u!.outputTokens) : 0;
+  const other = avail ? helper : null;
+  const otherIn = Math.floor(count(other?.inputTokens)), otherOut = Math.floor(count(other?.outputTokens));
+  const own = fresh + cached + written;
+  if (otherIn) {
+    const moreRead = own ? Math.round((otherIn * cached) / own) : 0, moreWrote = own ? Math.min(Math.round((otherIn * written) / own), otherIn - moreRead) : 0;
+    read += moreRead; wrote += moreWrote; fresh += otherIn - moreRead - moreWrote;
+  }
+  out += otherOut;
+  return { avail, partial: avail && partial, helpers: otherIn + otherOut > 0, ownInput: own, in: fresh, out, cache_read: read, cache_write: wrote };
+}
+
+/** ids: only these turns, each read by its key. span: only the turns that ended between these two times. */
+export function readT3Turns(env: Env, ids?: string[], span?: [from: string, to: string]): T3Turn[] | null {
   const file = t3File(env);
   if (!file || !existsSync(file)) return null;
   let db: Database | undefined;
@@ -211,7 +233,7 @@ export function readT3Turns(env: Env): T3Turn[] | null {
     db = openReadOnly(Database, file) as Database;
     db.exec("PRAGMA busy_timeout = 3000");
     const rows = db.query(
-      `SELECT t.thread_id AS thread, th.title AS title, json_extract(pt.payload_json, '$.nativeThreadRef.nativeId') AS session, json_extract(t.payload_json, '$.nativeTurnRef.driver') AS driver, t.completed_at AS at,
+      `SELECT t.provider_turn_id AS id, a.run_id AS run, t.thread_id AS thread, th.title AS title, json_extract(pt.payload_json, '$.nativeThreadRef.nativeId') AS session, json_extract(t.payload_json, '$.nativeTurnRef.driver') AS driver, t.completed_at AS at,
         CASE WHEN json_array_length(t.payload_json, '$.turnTokenUsage.models') > 1 THEN NULL ELSE
           coalesce(CASE WHEN json_type(t.payload_json, '$.model') = 'text' THEN nullif(json_extract(t.payload_json, '$.model'), '') END,
             CASE WHEN json_array_length(t.payload_json, '$.turnTokenUsage.models') = 1 AND json_type(t.payload_json, '$.turnTokenUsage.models[0]') = 'text'
@@ -225,36 +247,25 @@ export function readT3Turns(env: Env): T3Turn[] | null {
        LEFT JOIN orchestration_v2_projection_provider_sessions s ON s.provider_session_id = pt.provider_session_id
        LEFT JOIN orchestration_v2_projection_run_attempts a ON a.attempt_id = t.run_attempt_id
        LEFT JOIN orchestration_v2_projection_runs r ON r.run_id = a.run_id
-       WHERE t.completed_at IS NOT NULL`,
-    ).all() as { thread: string; title: string | null; session: string | null; driver: string | null; at: string; model: string | null; usage: string | null; ttl: number | null }[];
+       WHERE t.completed_at > ''${ids ? " AND t.provider_turn_id IN (SELECT value FROM json_each(?))" : ""}${span ? " AND t.completed_at BETWEEN ? AND ?" : ""}`,
+    ).all(...(ids ? [JSON.stringify(ids)] : []), ...(span ?? [])) as { id: string; run: string | null; thread: string; title: string | null; session: string | null; driver: string | null; at: string; model: string | null; usage: string | null; ttl: number | null }[];
     const turns: T3Turn[] = [];
     const dayOf = localDay(env.TZ);
     for (const r of rows) {
       const day = dayOf(String(r.at));
       if (!day || !DAY_RE.test(day) || typeof r.driver !== "string" || !r.driver) continue;
-      let u: Record<string, unknown> | null = null;
-      try { u = r.usage ? JSON.parse(r.usage) : null; } catch { u = null; }
-      const partial = u?.usageStatus === "partial";
-      let avail = u?.usageStatus === "complete";
-      const helper = (u?.otherUsage ?? null) as { inputTokens?: unknown; outputTokens?: unknown } | null;
-      if (partial && [u!.inputTokens, u!.outputTokens, u!.cachedInputTokens, u!.cacheCreationTokens, helper?.inputTokens, helper?.outputTokens].some((n) => count(n) > 0)) avail = true;
-      const input = avail ? count(u!.inputTokens) : 0, cached = avail ? count(u!.cachedInputTokens) : 0, written = avail ? count(u!.cacheCreationTokens) : 0;
-      let fresh = Math.max(0, input - cached - written), read = cached, wrote = written, out = avail ? count(u!.outputTokens) : 0;
-      const other = avail ? helper : null;
-      const otherIn = Math.floor(count(other?.inputTokens)), otherOut = Math.floor(count(other?.outputTokens));
-      const own = fresh + cached + written;
-      if (otherIn) {
-        const moreRead = own ? Math.round((otherIn * cached) / own) : 0, moreWrote = own ? Math.min(Math.round((otherIn * written) / own), otherIn - moreRead) : 0;
-        read += moreRead; wrote += moreWrote; fresh += otherIn - moreRead - moreWrote;
-      }
-      out += otherOut;
       turns.push({
-        day, thread: r.thread, title: r.title ?? "", session: typeof r.session === "string" && r.session ? r.session : null, driver: r.driver, model: typeof r.model === "string" && r.model ? r.model : null, avail,
-        partial: avail && partial, helpers: otherIn + otherOut > 0, ownInput: own, in: fresh, out, cache_read: read, cache_write: wrote, ttl1h: (r.ttl ?? 0) >= 3_600_000,
+        id: r.id, run: r.run, ended: String(r.at), day, thread: r.thread, title: r.title ?? "", session: typeof r.session === "string" && r.session ? r.session : null, driver: r.driver, model: typeof r.model === "string" && r.model ? r.model : null,
+        ...tokensOf(r.usage), ttl1h: (r.ttl ?? 0) >= 3_600_000,
       });
     }
     return turns;
   } catch { return null; } finally { db?.close(); }
+}
+
+export function t3Dollars(t: T3Turn, prices: ReturnType<typeof loadPrices>): number | null {
+  const row = t.avail ? priceFor(t.model ?? "", prices, t.ownInput) : null;
+  return row ? (t.in * row.input + t.out * row.output + t.cache_read * row.cacheRead + t.cache_write * (t.ttl1h ? row.cacheWrite1h : row.cacheWrite5m)) / 1e6 : null;
 }
 
 type Priced = T3Turn & { usd: number | null; full: number | null; unpriced: boolean; inphase: boolean };
@@ -271,20 +282,44 @@ function t3Line(id: string, name: string, ts: Priced[], total: number | null, ex
   const sumOf = (k: "in" | "out" | "cache_read" | "cache_write") => ts.reduce((a, t) => a + t[k], 0);
   return { id, name, note, turns: ts.length, in: sumOf("in"), out: sumOf("out"), cache_read: sumOf("cache_read"), cache_write: sumOf("cache_write"), usd, share: pct(usd, total), mark, incomplete: ts.some((t) => !t.inphase && (!t.avail || t.partial)) };
 }
+export type T3Day = { turns: T3Turn[]; days: string[] };
+/** The turns of one day, without a day those of the newest, and every day that has some. Whole turns are long, so only those of the day are read. */
+export function readT3Day(env: Env, day?: string): T3Day | null {
+  const file = t3File(env);
+  if (!file || !existsSync(file)) return null;
+  let db: Database | undefined, parts: { first: string; last: string }[];
+  try {
+    db = openReadOnly(Database, file) as Database;
+    db.exec("PRAGMA busy_timeout = 3000");
+    parts = db.query("SELECT min(completed_at) AS first, max(completed_at) AS last FROM orchestration_v2_projection_provider_turns WHERE completed_at > '' GROUP BY substr(completed_at, 1, 15) ORDER BY 1").all() as { first: string; last: string }[];
+  } catch { return null; } finally { db?.close(); }
+  const dayOf = localDay(env.TZ), spans = new Map<string, [string, string]>();
+  for (const { first, last } of parts) for (const at of [first, last]) {
+    const d = dayOf(at);
+    if (d && DAY_RE.test(d)) spans.set(d, [spans.get(d)?.[0] ?? first, last]);
+  }
+  for (;;) {
+    const days = [...spans.keys()].sort().reverse(), picked = day ?? days[0], span = spans.get(picked);
+    if (!span) return { turns: [], days };
+    const turns = readT3Turns(env, undefined, span)?.filter((t) => t.day === picked);
+    if (!turns) return null;
+    if (turns.length) return { turns, days };
+    spans.delete(picked);
+  }
+}
+
 const byBiggest = (a: T3Line, b: T3Line) => (b.usd ?? -1) - (a.usd ?? -1) || T3_RANK[a.mark] - T3_RANK[b.mark] || a.name.localeCompare(b.name);
 
-export function buildT3Section(turns: T3Turn[] | null, day?: string, phaseSessions: ReadonlySet<string> = new Set()): T3Section {
+export function buildT3Section(turns: T3Turn[] | null, day?: string, phaseSessions: ReadonlySet<string> = new Set(), days = [...new Set((turns ?? []).map((t) => t.day))].sort().reverse()): T3Section {
   if (!turns) return { state: "nostore", day: day ?? null, days: [], ...T3_EMPTY };
-  const days = [...new Set(turns.map((t) => t.day))].sort().reverse();
   const picked = day ?? days[0];
   if (!picked || !days.includes(picked)) return { state: "nodata", day: picked ?? null, days, ...T3_EMPTY };
   let prices: ReturnType<typeof loadPrices> = [];
   try { prices = loadPrices(); } catch { prices = []; }
   const mine: Priced[] = turns.filter((t) => t.day === picked).map((t) => {
     const inphase = t.driver === "claudeAgent" && t.session != null && phaseSessions.has(t.session);
-    const row = t.avail ? priceFor(t.model ?? "", prices, t.ownInput) : null;
-    const full = row ? (t.in * row.input + t.out * row.output + t.cache_read * row.cacheRead + t.cache_write * (t.ttl1h ? row.cacheWrite1h : row.cacheWrite5m)) / 1e6 : null;
-    return { ...t, usd: inphase ? null : full, full, unpriced: t.avail && !inphase && !row, inphase };
+    const full = t3Dollars(t, prices);
+    return { ...t, usd: inphase ? null : full, full, unpriced: t.avail && !inphase && full == null, inphase };
   });
   const full = mine.some((t) => t.full != null) ? round(mine.reduce((a, t) => a + (t.full ?? 0), 0), 4) : null;
   const total = mine.some((t) => t.usd != null) ? round(mine.reduce((a, t) => a + (t.usd ?? 0), 0), 4) : null;
@@ -638,29 +673,37 @@ const CHUNK = 1 << 20;
 const NONE: StoreRows = { phase: [], calls: [] };
 const cached = new Map<string, Stamp & { rows: StoreRows }>();
 const inflight = new Map<string, Promise<StoreRows>>();
-let scans = 0;
+let scans = 0, bytesRead = 0;
 export const storeScans = () => scans;
+export const storeBytes = () => bytesRead;
 
+const KINDS = [Buffer.from('"phase-cost"'), Buffer.from('"route-call"')], NEWLINE = 10;
+/** Keeps the last row of each call. Most lines are of other kinds, so the kinds are looked for in the bytes and only their lines become text. */
 function folder() {
   const phase = new Map<string, PhaseCostRow>(), routes = new Map<string, RouteCallRow>();
-  const dec = new StringDecoder("utf8");
-  let rest = "";
+  let rest: Buffer = Buffer.alloc(0);
   const line = (l: string) => {
-    const isPhase = l.includes('"phase-cost"'), isRoute = l.includes('"route-call"');
-    if (!isPhase && !isRoute) return;
     let r;
     try { r = JSON.parse(l); } catch { return; }
-    if (isPhase && r?.kind === "phase-cost") phase.set(`${r.day}|${r.session}|${r.phase}|${r.account ?? "unknown"}`, r);
-    if (isRoute && r?.kind === "route-call" && typeof r.session === "string" && typeof r.day === "string" && DAY_RE.test(r.day)) routes.set(`${r.session}|${r.tool_use_id ?? ""}`, r);
+    if (r?.kind === "phase-cost") phase.set(`${r.day}|${r.session}|${r.phase}|${r.account ?? "unknown"}`, r);
+    if (r?.kind === "route-call" && typeof r.session === "string" && typeof r.day === "string" && DAY_RE.test(r.day)) routes.set(`${r.session}|${r.tool_use_id ?? ""}`, r);
+  };
+  const lines = (buf: Buffer) => {
+    for (const kind of KINDS) for (let at = buf.indexOf(kind); at >= 0;) {
+      const end = buf.indexOf(NEWLINE, at), stop = end < 0 ? buf.length : end;
+      line(buf.toString("utf8", buf.lastIndexOf(NEWLINE, at) + 1, stop));
+      at = buf.indexOf(kind, stop);
+    }
   };
   return {
     feed(buf: Buffer) {
-      const parts = (rest + dec.write(buf)).split("\n");
-      rest = parts.pop() ?? "";
-      for (const l of parts) line(l);
+      const all = rest.length ? Buffer.concat([rest, buf]) : buf, whole = all.lastIndexOf(NEWLINE) + 1;
+      lines(all.subarray(0, whole));
+      rest = Buffer.from(all.subarray(whole));
     },
+    /** What is known so far; more can be fed afterwards. */
     done(): StoreRows {
-      line(rest + dec.end());
+      lines(rest);
       return {
         phase: [...phase.keys()].sort().map((k) => phase.get(k)!)
           .filter((r) => typeof r.day === "string" && DAY_RE.test(r.day) && typeof r.phase === "string" && Number.isFinite(r.calls) && r.calls > 0),
@@ -697,6 +740,29 @@ function readStore(env: Env): StoreRows {
   return rows;
 }
 
+/** Where the last read of a store ended, and its last bytes there: a store that only grew is read on from that place. */
+const ended = new Map<string, { ino: number; at: number; end: Buffer; f: ReturnType<typeof folder> }>();
+const END_BYTES = 256;
+async function readOn(file: string, ino: number, h: FileHandle): Promise<StoreRows> {
+  let from = ended.get(file);
+  ended.delete(file);
+  if (from) {
+    const same = Buffer.alloc(from.end.length), got = await h.read(same, 0, same.length, from.at - same.length);
+    if (from.ino !== ino || got.bytesRead !== same.length || !same.equals(from.end)) from = undefined;
+  }
+  const f = from?.f ?? folder(), buf = Buffer.allocUnsafe(CHUNK);
+  let at = from?.at ?? 0, end: Buffer = from?.end ?? Buffer.alloc(0);
+  for (let n = (await h.read(buf, 0, CHUNK, at)).bytesRead; n > 0; n = (await h.read(buf, 0, CHUNK, at)).bytesRead) {
+    const part = buf.subarray(0, n);
+    f.feed(part);
+    at += n;
+    bytesRead += n;
+    end = Buffer.concat([end, part.subarray(-END_BYTES)]).subarray(-END_BYTES);
+  }
+  ended.set(file, { ino, at, end, f });
+  return f.done();
+}
+
 async function readStoreAsync(env: Env): Promise<StoreRows> {
   const file = storeFile(env), st = stampOf(file);
   if (!st) return NONE;
@@ -707,14 +773,11 @@ async function readStoreAsync(env: Env): Promise<StoreRows> {
   if (!p) {
     scans++;
     p = (async () => {
-      const f = folder();
-      let h;
+      let h, rows;
       try {
         h = await open(file, "r");
-        const buf = Buffer.allocUnsafe(CHUNK);
-        for (let r = await h.read(buf, 0, CHUNK, null); r.bytesRead > 0; r = await h.read(buf, 0, CHUNK, null)) f.feed(buf.subarray(0, r.bytesRead));
+        rows = await readOn(file, st.ino, h);
       } catch { return NONE; } finally { await h?.close(); }
-      const rows = f.done();
       cached.set(file, { ...st, rows });
       return rows;
     })().finally(() => inflight.delete(key));
@@ -754,10 +817,11 @@ function dailyCost(base: CostModel, t3: T3Section, phaseRows: PhaseCostRow[]): C
   return { usd, providers, gaps };
 }
 
-function costFrom(env: Env, day: string | undefined, rows: StoreRows, stored: boolean, ledger: LedgerRow[], turns: T3Turn[] | null, verdict: VerdictRow[]): CostModel {
+function costFrom(env: Env, day: string | undefined, rows: StoreRows, stored: boolean, ledger: LedgerRow[], used: T3Day | null, verdict: VerdictRow[]): CostModel {
+  const turns = used?.turns ?? null;
   if (!day) {
     for (const r of rows.phase) if (!day || r.day > day) day = r.day;
-    for (const t of turns ?? []) if (!day || t.day > day) day = t.day;
+    for (const d of used?.days ?? []) if (!day || d > day) day = d;
   }
   const base: CostModel = stored
     ? buildCostModel(rows.phase, day)
@@ -769,7 +833,7 @@ function costFrom(env: Env, day: string | undefined, rows: StoreRows, stored: bo
   const fable: FableSection = stored
     ? { ...buildFableByLogin(rows.phase, verdict, { calls: rows.calls, ledger }, null), logins: buildLoginWeeks(verdict, Date.now() / 1000) }
     : { state: "nostore", reading: null, rows: [], logins: [], basis: FABLE_BASIS };
-  let t3: T3Section = buildT3Section(turns, base.day ?? day, phaseSessions);
+  let t3: T3Section = buildT3Section(turns, base.day ?? day, phaseSessions, used?.days);
   const t3Db = t3File(env);
   if (!turns && t3Db && mayExist(t3Db)) t3 = { ...t3, state: "error", reason: "the T3 Code database is there but cannot be read" };
   const copied = base.state === "ok" && base.day! >= T3_COPIES_EARLIER_CALLS_SINCE && copiesMayRemain(env, base.day!) && (turns === null ? (!!t3Db && mayExist(t3Db)) : t3.providers.some((p) => p.id === "claudeAgent"));
@@ -780,7 +844,7 @@ function costFrom(env: Env, day: string | undefined, rows: StoreRows, stored: bo
 }
 
 export const readCost = (env: Env, day?: string): CostModel =>
-  costFrom(env, day, readStore(env), existsSync(storeFile(env)), readRouteLedger(env), readT3Turns(env), readVerdictLedger(env));
+  costFrom(env, day, readStore(env), existsSync(storeFile(env)), readRouteLedger(env), readT3Day(env, day), readVerdictLedger(env));
 
 const slots = new Map<string, { key: string; val: unknown }>();
 const flights = new Map<string, Promise<unknown>>();
@@ -836,26 +900,26 @@ export async function readRouteLedgerAsync(env: Env): Promise<LedgerRow[]> {
 
 let t3Scans = 0;
 export const t3Reads = () => t3Scans;
-const t3InWorker = (env: Env) => new Promise<T3Turn[] | null>((done, fail) => {
+const t3InWorker = (env: Env, day?: string) => new Promise<T3Day | null>((done, fail) => {
   t3Scans++;
   try {
-    const w = new Worker(new URL(import.meta.url), { workerData: { t3env: { T3CODE_HOME: env.T3CODE_HOME, HOME: env.HOME, TZ: env.TZ } } });
-    w.once("message", (m) => done(m as T3Turn[] | null));
+    const w = new Worker(new URL(import.meta.url), { workerData: { t3env: { T3CODE_HOME: env.T3CODE_HOME, HOME: env.HOME, TZ: env.TZ }, day } });
+    w.once("message", (m) => done(m as T3Day | null));
     w.once("error", fail);
     w.once("exit", () => fail(new Error("t3 worker ended without an answer")));
   } catch (e) { fail(e); }
 });
-export async function readT3TurnsAsync(env: Env): Promise<T3Turn[] | null> {
+export async function readT3DayAsync(env: Env, day?: string): Promise<T3Day | null> {
   const file = t3File(env);
   if (!file) return null;
   const [main, wal] = await Promise.all([stampKey(file), stampKey(`${file}-wal`)]);
-  return main ? once("t3", `${file}|${main}|${wal}`, () => t3InWorker(env)).catch(() => null) : null;
+  return main ? once("t3", `${file}|${main}|${wal}|${day ?? ""}`, () => t3InWorker(env, day)).catch(() => null) : null;
 }
 
 export async function readCostAsync(env: Env, day?: string): Promise<CostModel> {
   const stored = (await stampKey(storeFile(env))) !== null;
-  const [rows, ledger, turns, verdict] = await Promise.all([readStoreAsync(env), stored ? readRouteLedgerAsync(env) : [], readT3TurnsAsync(env), stored ? readVerdictLedgerAsync(env) : []]);
-  return costFrom(env, day, rows, stored, ledger, turns, verdict);
+  const [rows, ledger, used, verdict] = await Promise.all([readStoreAsync(env), stored ? readRouteLedgerAsync(env) : [], readT3DayAsync(env, day), stored ? readVerdictLedgerAsync(env) : []]);
+  return costFrom(env, day, rows, stored, ledger, used, verdict);
 }
 
-if (!isMainThread && workerData?.t3env) parentPort!.postMessage(readT3Turns(workerData.t3env));
+if (!isMainThread && workerData?.t3env) parentPort!.postMessage(readT3Day(workerData.t3env, workerData.day));

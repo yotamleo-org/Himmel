@@ -25,3 +25,24 @@ doctor_state_publish() {
     fi
     return 1
 }
+
+_doctor_report_write() {
+    local file="$1" rows="$2" only="$3" old=/dev/null out
+    if [ -n "$only" ]; then
+        [ -f "$file" ] || return 0
+        old="$file"
+    fi
+    out="$(jq -Rsc --arg only "$only" --slurpfile old "$old" --arg now "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '
+        [split("\u001e")[] | select(. != "") | split("\u001f")
+            | {sev: .[0], id: .[1], msg: .[2], remedy: .[3], scope: .[4], at: $now}] as $new
+        | {at: (if $only == "" then $now else $old[0].at end),
+           rows: ([$old[].rows[] | select(("," + (.id | split("-")[0]) + ",") as $c | $only | contains($c) | not)] + $new)}' "$rows")" || return 1
+    printf '%s\n' "$out" | atomic_write "$file"
+}
+
+doctor_report_save() {
+    local dir="$1"
+    command -v jq >/dev/null 2>&1 || return 0
+    mkdir -p "$dir" || return 1
+    with_lock "$dir/report.lock" _doctor_report_write "$dir/report.json" "$2" "$3"
+}

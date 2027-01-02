@@ -49,7 +49,7 @@ doctorLog="$work/doctor.calls"
 stubDoctor="$work/stub-doctor.sh"
 cat > "$stubDoctor" <<STUB
 #!/usr/bin/env bash
-echo called >> "$doctorLog"
+printf '%s\n' "\$*" >> "$doctorLog"
 printf '%s\n' '{"sev":"OK","id":"C1-guardrail","msg":"guardrail ok","remedy":"","scope":"shared"}'
 printf '%s\n' '{"sev":"WARN","id":"C3-luna","msg":"luna dirty (execute,pr)","remedy":"commit it","scope":"project","repo":"himmel"}'
 printf '%s\n' '{"sev":"FAIL","id":"C9-leak","msg":"token is $CANARY here","remedy":"rotate"}'
@@ -250,6 +250,35 @@ DOCTOR_STUB="$deadDoctor" run_report --items doctor:C1-guardrail > "$work/dead2.
 jq -e '[.rows[]|select(.id=="doctor:run")]|length==1' "$work/dead2.json" >/dev/null || fail "--items filter hid the doctor:run failure row"
 pass "e4 an --items filter keeps the doctor:run failure row"
 
+saved="$homeDir/.himmel/state/doctor-cadence/report.json"
+save_report() {
+  jq -n --argjson age "$1" '(now - $age | floor | todate) as $at | {at: $at, rows: [
+    {sev: "WARN", id: "C8-cadence", msg: "a saved finding", remedy: "do it", scope: "project", at: $at},
+    {sev: "WARN", id: "C48-tmp-usage", msg: "an old quick answer", remedy: "", scope: "project", at: $at}]}' > "$saved"
+}
+quickDoctor="$work/quick-doctor.sh"
+cat > "$quickDoctor" <<STUB
+#!/usr/bin/env bash
+printf '%s\n' "\$*" >> "$doctorLog"
+printf '%s\n' '{"sev":"OK","id":"C48-tmp-usage","msg":"a new quick answer","remedy":""}'
+STUB
+chmod +x "$quickDoctor"
+save_report 3600; rm -f "$doctorLog"
+DOCTOR_STUB="$quickDoctor" run_report > "$work/saved.json" 2> "$work/saved.err" || fail "report exited non-zero with saved answers"
+[ "$(cat "$doctorLog")" = "--json --no-color --only C13,C45,C47,C48,C77,C148" ] || fail "e7 with saved answers the doctor ran as: $(cat "$doctorLog")"
+jq -e '[.rows[]|select(.source=="doctor")|[.id,.title]] == [["doctor:C8-cadence","a saved finding"],["doctor:C48-tmp-usage","a new quick answer"]]' "$work/saved.json" >/dev/null || fail "e7 the saved and the quick answers are not joined"
+[ "$(jq -r '.rows[]|select(.id=="doctor:C8-cadence").probedAt' "$work/saved.json")" = "$(jq -r .at "$saved")" ] || fail "e7 a saved answer does not carry its own time"
+pass "e7 a report of today is shown, and only the quick checks run"
+save_report 97200; rm -f "$doctorLog"
+run_report > /dev/null 2>&1 || fail "report exited non-zero with old answers"
+[ "$(cat "$doctorLog")" = "--json --no-color" ] || fail "e8 with answers of 27 hours ago the doctor ran as: $(cat "$doctorLog")"
+pass "e8 answers older than 26 hours start one full run"
+save_report 3600; rm -f "$doctorLog"
+run_report --items doctor:C9-leak > /dev/null 2>&1 || fail "--items report exited non-zero with saved answers"
+[ "$(cat "$doctorLog")" = "--json --no-color --only C9" ] || fail "e9 a named check ran the doctor as: $(cat "$doctorLog")"
+pass "e9 a check asked for by its id runs alone"
+rm -f "$saved"
+
 envDoctor="$work/env-doctor.sh"
 cat > "$envDoctor" <<'STUB'
 #!/usr/bin/env bash
@@ -294,13 +323,13 @@ if "$node_bin" "$lint" --root "$lintRoot" >/dev/null 2>"$work/lint3.err"; then f
 grep -q GHOST_OK "$work/lint3.err" || fail "lint failure does not name GHOST_OK"
 pass "f2 lint fails on an unregistered flag and on a ghost entry"
 
-printf 'TELEGRAM_BOT_TOKEN=repo-root-other-bot-aaaa\nFIRECRAWL_API_KEY=repo-env-firecrawl-bbbb\nBITBUCKET_API_TOKEN=bb-fixture-token-cccc\n' >> "$fixtureRepo/.env"
+printf 'TELEGRAM_BOT_TOKEN=repo-root-other-bot-aaaa\nFIRECRAWL_API_KEY=repo-env-firecrawl-bbbb\n' >> "$fixtureRepo/.env"
 mkdir -p "$homeDir/.claude/channels/telegram"
 sec() { jq -r --arg n "secret:$1" '.rows[]|select(.id==$n)|.installed.state' "$2"; }
-WHISPER_MODEL='' WHISPER_DIR='' FIRECRAWL_API_KEY='' TELEGRAM_ENV='' run_report --items secret:TELEGRAM_BOT_TOKEN,secret:FIRECRAWL_API_KEY,secret:BITBUCKET_API_TOKEN,secret:WHISPER_MODEL > "$work/g1.json" 2>/dev/null || fail "g report exited non-zero"
+WHISPER_MODEL='' WHISPER_DIR='' FIRECRAWL_API_KEY='' TELEGRAM_ENV='' run_report --items secret:TELEGRAM_BOT_TOKEN,secret:FIRECRAWL_API_KEY,secret:JIRA_API_TOKEN,secret:WHISPER_MODEL > "$work/g1.json" 2>/dev/null || fail "g report exited non-zero"
 [ "$(sec TELEGRAM_BOT_TOKEN "$work/g1.json")" = absent ] || fail "g1 TELEGRAM_BOT_TOKEN read as present from the repo-root .env (bridge file absent)"
 [ "$(sec FIRECRAWL_API_KEY "$work/g1.json")" = absent ] || fail "g1 FIRECRAWL_API_KEY (process-env only) read as present from the repo-root .env"
-[ "$(sec BITBUCKET_API_TOKEN "$work/g1.json")" = present ] || fail "g1 BITBUCKET_API_TOKEN (repo .env is its source) not present"
+[ "$(sec JIRA_API_TOKEN "$work/g1.json")" = present ] || fail "g1 JIRA_API_TOKEN (repo .env is its source) not present"
 [ "$(sec WHISPER_MODEL "$work/g1.json")" = absent ] || fail "g1 WHISPER_MODEL present with no model file"
 printf 'TELEGRAM_BOT_TOKEN=bridge-own-token-dddd\n' > "$homeDir/.claude/channels/telegram/.env"
 mkdir -p "$homeDir/.himmel/whisper"; printf 'model' > "$homeDir/.himmel/whisper/ggml-small.bin"
@@ -318,16 +347,19 @@ pass "g secret presence per consumer source, no values emitted, manifest fully c
 if [ "$(uname -s)" = Darwin ]; then
 echo "SKIP: g5 — the resolver skips the keyring on Darwin (macOS Keychain backend is a follow-up)"
 else
-HIMMEL_SECRETS_KEYRING='' WHISPER_MODEL='' WHISPER_DIR='' run_report --items secret:BITBUCKET_EMAIL > "$work/g5a.json" 2>/dev/null || fail "g5 report exited non-zero"
-[ "$(sec BITBUCKET_EMAIL "$work/g5a.json")" = absent ] || fail "g5 BITBUCKET_EMAIL read as present with no .env line and an empty keyring"
-printf 'service=himmel key=BITBUCKET_EMAIL scope=user\tkeyring-only-email-ffff\n' > "$KSTUB_STORE"; : > "$KSTUB_LOG"
-HIMMEL_SECRETS_KEYRING='' WHISPER_MODEL='' WHISPER_DIR='' run_report --items secret:BITBUCKET_EMAIL > "$work/g5b.json" 2>/dev/null || fail "g5 report exited non-zero"
-[ "$(sec BITBUCKET_EMAIL "$work/g5b.json")" = present ] || fail "g5 a keyring-only BITBUCKET_EMAIL did not read as present (S0-R8)"
-grep -q 'secret-tool lookup .*BITBUCKET_EMAIL' "$KSTUB_LOG" || fail "g5 the stub log shows no lookup argv (got: $(cat "$KSTUB_LOG"))"
-if grep -q 'keyring-only-email-ffff' "$KSTUB_LOG" "$work/g5b.json"; then fail "g5 the keyring value reached the log or the feed"; fi
-KSTUB_LOOKUP_FAIL=1 HIMMEL_SECRETS_KEYRING='' WHISPER_MODEL='' WHISPER_DIR='' run_report --items secret:BITBUCKET_EMAIL > "$work/g5c.json" 2>/dev/null || fail "g5 report exited non-zero"
-[ "$(sec BITBUCKET_EMAIL "$work/g5c.json")" = absent ] || fail "g5 a failing keyring lookup must read as absent, not present"
+envBefore=$(cat "$fixtureRepo/.env")
+printf 'HIMMEL_INITIATIVE=execute,pr\n' > "$fixtureRepo/.env"
+HIMMEL_SECRETS_KEYRING='' WHISPER_MODEL='' WHISPER_DIR='' run_report --items secret:JIRA_API_TOKEN > "$work/g5a.json" 2>/dev/null || fail "g5 report exited non-zero"
+[ "$(sec JIRA_API_TOKEN "$work/g5a.json")" = absent ] || fail "g5 JIRA_API_TOKEN read as present with no .env line and an empty keyring"
+printf 'service=himmel key=JIRA_API_TOKEN scope=user\tkeyring-only-token-ffff\n' > "$KSTUB_STORE"; : > "$KSTUB_LOG"
+HIMMEL_SECRETS_KEYRING='' WHISPER_MODEL='' WHISPER_DIR='' run_report --items secret:JIRA_API_TOKEN > "$work/g5b.json" 2>/dev/null || fail "g5 report exited non-zero"
+[ "$(sec JIRA_API_TOKEN "$work/g5b.json")" = present ] || fail "g5 a keyring-only JIRA_API_TOKEN did not read as present (S0-R8)"
+grep -q 'secret-tool lookup .*JIRA_API_TOKEN' "$KSTUB_LOG" || fail "g5 the stub log shows no lookup argv (got: $(cat "$KSTUB_LOG"))"
+if grep -q 'keyring-only-token-ffff' "$KSTUB_LOG" "$work/g5b.json"; then fail "g5 the keyring value reached the log or the feed"; fi
+KSTUB_LOOKUP_FAIL=1 HIMMEL_SECRETS_KEYRING='' WHISPER_MODEL='' WHISPER_DIR='' run_report --items secret:JIRA_API_TOKEN > "$work/g5c.json" 2>/dev/null || fail "g5 report exited non-zero"
+[ "$(sec JIRA_API_TOKEN "$work/g5c.json")" = absent ] || fail "g5 a failing keyring lookup must read as absent, not present"
 : > "$KSTUB_STORE"
+printf '%s\n' "$envBefore" > "$fixtureRepo/.env"
 pass "g5 a keyring-only repo-.env secret reads present (value never emitted); a failing lookup reads absent"
 fi
 
@@ -339,6 +371,11 @@ for n in JIRA_BASE_URL JIRA_EMAIL JIRA_PROJECT_KEY; do
 done
 if grep -q 'config-presence.example.invalid\|fixture@example.invalid' "$work/g-jira.json"; then fail "g Jira config value leaked into report"; fi
 pass "g Jira config-only presence agrees with CLI without emitting values"
+printf 'model' > "$work/conf-model.bin"
+printf 'WHISPER_MODEL=%s\n' "$work/conf-model.bin" >> "$homeDir/.himmel/himmel.conf"
+WHISPER_MODEL='' WHISPER_DIR="$work/no-whisper" HIMMEL_PROFILE='' HIMMEL_CONFIG_DIR='' run_report --items secret:WHISPER_MODEL > "$work/g-whisper.json" 2>/dev/null || fail "g whisper report failed"
+[ "$(sec WHISPER_MODEL "$work/g-whisper.json")" = present ] || fail "g the model named in himmel.conf not present"
+pass "g the speech model named in himmel.conf reads present"
 
 redact_js="$repo_root/scripts/himmelctl/lib/redact.js"
 probes_js="$repo_root/scripts/himmelctl/lib/probes.js"
@@ -364,17 +401,17 @@ pass "h2c secret values are matched literally"
 o=$(rj 'const raw="API_SECRET=\"say \\\"hi\nescapedtailsecret\"\n";const l=r.envValues(raw,p.parseDotEnv);process.stdout.write(r.redact("x escapedtailsecret y",{literals:l}))') || fail "h2b node redaction run failed"
 case "$o" in *escapedtailsecret*) fail "h2b escaped-quote multiline value leaked its tail: $o";; esac
 pass "h2b escaped quote does not end a multiline value"
-printf 'BITBUCKET_API_TOKEN=\nOTHER=value\n' > "$work/empty-assign.env"
-o=$("$node_bin" -e 'const c=require(process.argv[1]);process.stdout.write(String(c.envFileHasKey(process.argv[2],"BITBUCKET_API_TOKEN")))' "$repo_root/scripts/himmelctl/lib/config-feed.js" "$work/empty-assign.env") || fail "h2c node run failed"
+printf 'JIRA_API_TOKEN=\nOTHER=value\n' > "$work/empty-assign.env"
+o=$("$node_bin" -e 'const c=require(process.argv[1]);process.stdout.write(String(c.envFileHasKey(process.argv[2],"JIRA_API_TOKEN")))' "$repo_root/scripts/himmelctl/lib/config-feed.js" "$work/empty-assign.env") || fail "h2c node run failed"
 [ "$o" = false ] || fail "h2c empty assignment read as present (got $o)"
-printf 'BITBUCKET_API_TOKEN="\nmultilinevalue"\n' > "$work/ml-assign.env"
-o=$("$node_bin" -e 'const c=require(process.argv[1]);process.stdout.write(String(c.envFileHasKey(process.argv[2],"BITBUCKET_API_TOKEN")))' "$repo_root/scripts/himmelctl/lib/config-feed.js" "$work/ml-assign.env") || fail "h2c node run failed"
+printf 'JIRA_API_TOKEN="\nmultilinevalue"\n' > "$work/ml-assign.env"
+o=$("$node_bin" -e 'const c=require(process.argv[1]);process.stdout.write(String(c.envFileHasKey(process.argv[2],"JIRA_API_TOKEN")))' "$repo_root/scripts/himmelctl/lib/config-feed.js" "$work/ml-assign.env") || fail "h2c node run failed"
 [ "$o" = true ] || fail "h2c multiline quoted assignment read as absent (got $o)"
-printf 'BITBUCKET_API_TOKEN=""\r\n' > "$work/crlf-empty.env"
-o=$("$node_bin" -e 'const c=require(process.argv[1]);process.stdout.write(String(c.envFileHasKey(process.argv[2],"BITBUCKET_API_TOKEN")))' "$repo_root/scripts/himmelctl/lib/config-feed.js" "$work/crlf-empty.env") || fail "h2c node run failed"
+printf 'JIRA_API_TOKEN=""\r\n' > "$work/crlf-empty.env"
+o=$("$node_bin" -e 'const c=require(process.argv[1]);process.stdout.write(String(c.envFileHasKey(process.argv[2],"JIRA_API_TOKEN")))' "$repo_root/scripts/himmelctl/lib/config-feed.js" "$work/crlf-empty.env") || fail "h2c node run failed"
 [ "$o" = false ] || fail "h2c CRLF empty quoted assignment read as present (got $o)"
-printf 'BITBUCKET_API_TOKEN="\n\nmultilinevalue"\n' > "$work/ml-blank.env"
-o=$("$node_bin" -e 'const c=require(process.argv[1]);process.stdout.write(String(c.envFileHasKey(process.argv[2],"BITBUCKET_API_TOKEN")))' "$repo_root/scripts/himmelctl/lib/config-feed.js" "$work/ml-blank.env") || fail "h2c node run failed"
+printf 'JIRA_API_TOKEN="\n\nmultilinevalue"\n' > "$work/ml-blank.env"
+o=$("$node_bin" -e 'const c=require(process.argv[1]);process.stdout.write(String(c.envFileHasKey(process.argv[2],"JIRA_API_TOKEN")))' "$repo_root/scripts/himmelctl/lib/config-feed.js" "$work/ml-blank.env") || fail "h2c node run failed"
 [ "$o" = true ] || fail "h2c multiline quoted assignment with a blank first line read as absent (got $o)"
 pass "h2c empty assignment is not present (LF and CRLF); multiline quoted one is, blank first line included"
 unreadRepo="$work/unread-repo"; mkdir -p "$unreadRepo/scripts/install" "$unreadRepo/scripts/lanes" "$unreadRepo/.env"
@@ -387,6 +424,18 @@ cp "$fixtureRepo/scripts/install/manifest.json" "$unreadRepo/scripts/install/"; 
 [ "$(jq -r '.redaction.env' "$work/unread.json")" = unreadable ] || fail "h3 unreadable .env not reported in the envelope (got $(jq -c '.redaction' "$work/unread.json"))"
 [ "$(jq -r '.redaction.env' "$out")" = ok ] || fail "h3 readable .env not reported ok"
 pass "h3 an unreadable .env is stated in the envelope"
+mkdir -p "$work/unread-home"
+( cd "$target" && unset JIRA_BASE_URL JIRA_EMAIL JIRA_PROJECT_KEY JIRA_API_TOKEN HIMMEL_PROFILE HIMMEL_CONFIG_DIR && HOME="$work/unread-home" \
+    HIMMELCTL_CACHE_DIR="$cacheDir" HIMMELCTL_REPO_ROOT="$unreadRepo" \
+    HIMMEL_LUNA_CONFIG_PATH="$cacheDir-luna-config.json" \
+    HIMMEL_REPORT_DOCTOR="$stubDoctor" HIMMEL_REPORT_CADENCE_ROOT="$scriptRoot" \
+    PATH="$fakeBin:$PATH" "$node_bin" "$wizard" report --json ) > "$work/unread-nojira.json" 2> "$work/unread-nojira.err" \
+  || fail "h3 no report with an unreadable .env and no Jira settings: $(cat "$work/unread-nojira.err")"
+for n in JIRA_BASE_URL JIRA_EMAIL JIRA_PROJECT_KEY JIRA_API_TOKEN; do
+  jq -e --arg id "secret:$n" --arg f "$unreadRepo/.env" '.rows[]|select(.id==$id)|.installed.detail == "not known: cannot read \($f)" and (.fix.remedy|contains($f))' "$work/unread-nojira.json" >/dev/null \
+    || fail "h3 $n does not say which file could not be read: $(jq -c --arg id "secret:$n" '.rows[]|select(.id==$id)' "$work/unread-nojira.json")"
+done
+pass "h3 a report without Jira settings works beside an unreadable .env and names the file"
 ( cd "$target" && HIMMEL_REPORT_NO_REDACT=1 HOME="$homeDir" \
       HIMMELCTL_CACHE_DIR="$cacheDir" HIMMELCTL_REPO_ROOT="$fixtureRepo" \
       HIMMEL_LUNA_CONFIG_PATH="$cacheDir-luna-config.json" \

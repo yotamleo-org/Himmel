@@ -10,7 +10,7 @@ HOLD="$HERE/ticket-hold.sh"
 AUTO="$HERE/hold-auto-release.sh"
 KP=HIMMEL
 
-tmp="$(mktemp -d "${TMPDIR:?}/ticket-hold-test.XXXXXX")" || { echo "FAIL: mktemp -d failed" >&2; exit 1; } # prim-ok: the suite's own private temp root, removed by the EXIT trap below
+tmp="$(mktemp -d "${TMPDIR:?}/ticket-hold-test.XXXXXX")" || { echo "FAIL: mktemp -d failed" >&2; exit 1; }
 trap 'rm -rf "$tmp"' EXIT
 fails=0
 check() { [ "$2" = "$3" ] && echo "ok - $1" || { echo "FAIL - $1: [$2]!=[$3]"; fails=$((fails + 1)); }; }
@@ -35,11 +35,6 @@ case "$cmd" in
     *) exit 2 ;;
 esac
 EOS
-cat >"$tmp/park-stub.sh" <<'EOS'
-#!/usr/bin/env bash
-echo "$1|$2" >> "$FX/park.log"
-[ ! -e "$FX/park.fail" ]
-EOS
 cat >"$tmp/lock-stub.sh" <<'EOS'
 #!/usr/bin/env bash
 rc=$(cat "$FX/lock.rc" 2>/dev/null || echo 0)
@@ -48,11 +43,6 @@ rc=$(cat "$FX/lock.rc" 2>/dev/null || echo 0)
 hb=$(date -u -d "@$(( $(date -u +%s) - $(cat "$FX/lock.age" 2>/dev/null || echo 0) ))" +%Y-%m-%dT%H:%M:%SZ)
 printf '{\n  "session": "s",\n  "heartbeat": "%s"\n}\nstatus: FRESH\n' "$hb"
 exit "$rc"
-EOS
-cat >"$tmp/census-stub.sh" <<'EOS'
-#!/usr/bin/env bash
-cat "$FX/census" 2>/dev/null
-exit 0
 EOS
 cat >"$tmp/t3send-stub.sh" <<'EOS'
 #!/usr/bin/env bash
@@ -65,16 +55,14 @@ cat >"$tmp/t3list-stub.sh" <<'EOS'
 [ ! -e "$FX/t3.unreadable" ] || exit 2
 printf '{"threads":[%s],"owned":[]}\n' "$(cat "$FX/t3.threads" 2>/dev/null)"
 EOS
-chmod +x "$tmp/jira-stub.sh" "$tmp/park-stub.sh" "$tmp/lock-stub.sh" "$tmp/census-stub.sh" "$tmp/t3send-stub.sh" "$tmp/t3list-stub.sh"
+chmod +x "$tmp/jira-stub.sh" "$tmp/lock-stub.sh" "$tmp/t3send-stub.sh" "$tmp/t3list-stub.sh"
 
 FX="$tmp/fx"
 export FX
 export TICKET_STATUS_QUEUE_LOCK="$tmp/lock-stub.sh"
-export TICKET_HOLD_PARK_CENSUS="$tmp/census-stub.sh"
 export TICKET_HOLD_T3_SEND="$tmp/t3send-stub.sh"
 export TICKET_HOLD_T3_LIST="$tmp/t3list-stub.sh"
 export WORKER_SESSION_JIRA_CLI="$tmp/jira-stub.sh"
-export TICKET_HOLD_PARK_CMD="$tmp/park-stub.sh"
 export TICKET_STATUS_STATE_DIR="$tmp/state"
 export HOLD_AUTO_RELEASE_HOLD_CMD="bash $HOLD"
 
@@ -89,7 +77,7 @@ mkdoc() {
     printf '# worker\n\n## Results (newest at the bottom)\n- 10:00 %s — x\n' "$2" > "$1"
 }
 worker_doc() {
-    printf '{"leg":"%s","state":"%s","doc":"%s"}\n' "$2" "$3" "$4" > "$tmp/state/workers/$1.json"
+    printf '{"leg":"%s","state":"%s","doc":"%s","t3_thread":"%s"}\n' "$2" "$3" "$4" "${5-th-9001}" > "$tmp/state/workers/$1.json"
 }
 rows() { jq -r "$1" "$tmp/state/status-events.jsonl" 2>/dev/null; }
 hold() { bash "$HOLD" "$@" >"$tmp/out" 2>&1; }
@@ -101,31 +89,29 @@ worker $K w-9001 live
 hold $K --reason r --owner op; rc=$?
 check "park 1: a hold on a ticket with a live worker is refused" "$rc" 3
 check "park 1: no label is written" "$(cat "$FX/labels.$K" 2>/dev/null)" ""
-check "park 1: the worker is not told anything" "$(cat "$FX/park.log" 2>/dev/null)" ""
+check "park 1: the worker is not told anything" "$(cat "$FX/t3.log" 2>/dev/null)" ""
 check "park 1: the refusal is a hold row with result=refused" "$(rows 'select(.event == "hold") | .result + ":" + .stage')" "refused:worker"
 check "park 1: the record stays live" "$(jq -r .state "$tmp/state/workers/$K.json")" live
 
 D1="$tmp/$K-N4207-2026-12-21-slug.md"
-S1="${D1##*/}"; S1="${S1%.md}"
 held_worker() {
     reset
     mkdoc "$D1" "$1"
     worker_doc $K N4207 "${2:-live}" "$D1"
     echo "${3:-11}" > "$FX/lock.rc"
-    printf '4242\t%s\t\t\n' "$S1" > "$FX/census"
 }
 
 held_worker READY idle
 hold $K --reason r --owner op --park-worker; rc=$?
 check "park 2: --park-worker holds an idle worker's ticket" "$rc" 0
-check "park 2: the worker is told through its full session name, not its short leg id" "$(cut -d'|' -f1 "$FX/park.log")" "$S1"
-check "park 2: the notice names the key and the reason" "$(grep -c "HOLD on $K by op: stop work.*Reason: r" "$FX/park.log")" 1
+check "park 2: the worker is told through its T3 thread" "$(cat "$FX/t3.log")" "th-9001 -"
+check "park 2: the notice names the key and the reason" "$(grep -c "HOLD on $K by op: stop work.*Reason: r" "$FX/t3.stdin")" 1
 check "park 2: the record is set to parked" "$(jq -r .state "$tmp/state/workers/$K.json")" parked
 check "park 2: a worker-park row is logged" "$(rows 'select(.event == "worker-park") | .leg + ":" + .result')" "N4207:parked"
 check "park 2: the label is written" "$(cat "$FX/labels.$K")" held
 
 held_worker LIVE live
-touch "$FX/park.fail"
+touch "$FX/t3.fail"
 hold $K --reason r --owner op --park-worker; rc=$?
 check "park 3: a park that fails is exit 1" "$rc" 1
 check "park 3: no label is written" "$(cat "$FX/labels.$K" 2>/dev/null)" ""
@@ -142,7 +128,7 @@ reset
 worker $K w-9001 parked
 hold $K --reason r --owner op; rc=$?
 check "park 5: an already parked worker needs no flag" "$rc" 0
-check "park 5: and is not told again" "$(cat "$FX/park.log" 2>/dev/null)" ""
+check "park 5: and is not told again" "$(cat "$FX/t3.log" 2>/dev/null)" ""
 
 reset
 hold $K --reason r --owner op; rc=$?
@@ -187,7 +173,7 @@ check "park 13: a running session whose record state is none is refused" "$rc" 3
 held_worker LIVE none 11
 hold $K --reason r --owner op --park-worker; rc=$?
 check "park 13: and --park-worker parks it" "$rc" 0
-check "park 13: through its full session name" "$(cut -d'|' -f1 "$FX/park.log")" "$S1"
+check "park 13: through its T3 thread" "$(cat "$FX/t3.log")" "th-9001 -"
 
 held_worker LIVE none 2
 hold $K --reason r --owner op; rc=$?
@@ -196,26 +182,25 @@ check "park 17: an unreadable lock under a record whose state is none is refused
 held_worker LIVE parked 11
 hold $K --reason r --owner op; rc=$?
 check "park 18: a retry after a failed label edit, with the record already parked, is not refused" "$rc" 0
-check "park 18: and the worker is not told twice" "$(cat "$FX/park.log" 2>/dev/null)" ""
+check "park 18: and the worker is not told twice" "$(cat "$FX/t3.log" 2>/dev/null)" ""
 
 held_worker LIVE live 11
-: > "$FX/census"
+worker_doc $K N4207 live "$D1" ""
 hold $K --reason r --owner op --park-worker; rc=$?
-check "park 14: a worker with no resolvable session is a failed park" "$rc" 1
+check "park 14: a worker with no T3 thread is a failed park" "$rc" 1
 check "park 14: no label is written" "$(cat "$FX/labels.$K" 2>/dev/null)" ""
-check "park 14: nothing is sent" "$(cat "$FX/park.log" 2>/dev/null)" ""
+check "park 14: nothing is sent" "$(cat "$FX/t3.log" 2>/dev/null)" ""
 check "park 14: the record stays live" "$(jq -r .state "$tmp/state/workers/$K.json")" live
 
 t3thread() { printf '%s{"threadId":"%s","state":"%s"}' "$([ -s "$FX/t3.threads" ] && echo ,)" "$1" "$2" >> "$FX/t3.threads"; }
 
 held_worker LIVE live 11
-: > "$FX/census"
+worker_doc $K N4207 live "$D1" ""
 t3thread th-9001 running
 hold $K --reason r --owner op --park-worker --thread th-9001; rc=$?
-check "park 15: a T3 worker with no census session is parked through its thread" "$rc" 0
+check "park 15: a worker is parked through the --thread it is given" "$rc" 0
 check "park 15: t3-send.sh gets the thread id and - as its two arguments" "$(cat "$FX/t3.log")" "th-9001 -"
 check "park 15: the stop notice arrives on its stdin" "$(grep -c "HOLD on $K by op: stop work" "$FX/t3.stdin")" 1
-check "park 15: the session sender is not used" "$(cat "$FX/park.log" 2>/dev/null)" ""
 
 reset
 worker $K "" none
@@ -314,18 +299,26 @@ check "park 29: a running --thread with an unreadable worker record is exit 1" "
 check "park 29: no label is written" "$(cat "$FX/labels.$K" 2>/dev/null)" ""
 check "park 29: nothing is sent" "$(cat "$FX/t3.log" 2>/dev/null)" ""
 
-if command -v flock >/dev/null 2>&1 && [ "$(uname -s)" = Linux ]; then
-    held_worker LIVE live 11
-    ho="$tmp/ho"; mkdir -p "$ho" "$tmp/xdg" "$tmp/rundir" "$tmp/t"
-    chmod 700 "$tmp/xdg"
-    (
-        unset TICKET_HOLD_PARK_CMD
-        export HANDOVER_DIR="$ho" XDG_RUNTIME_DIR="$tmp/xdg" HIMMEL_CONSOLE_RUNDIR="$tmp/rundir" TMPDIR="$tmp/t"
-        bash "$HOLD" $K --reason r --owner op --park-worker >"$tmp/out" 2>&1
-    ); rc=$?
-    check "park 16: the default send delivers through inbox-send.sh" "$rc" 0
-    check "park 16: the inbox is named for the full session" "$(ls "$ho/inbox")" "$S1.md"
-fi
+held_worker LIVE live 11
+mkdir -p "$tmp/home/.t3/bin" "$tmp/home/.t3/userdata"
+printf '{"providerInstances":{}}\n' > "$tmp/home/.t3/userdata/settings.json"
+cat >"$tmp/home/.t3/bin/t3" <<'EOS'
+#!/usr/bin/env bash
+t='{"threadId":"th-9001","title":"worker","status":"idle","settled":false,"latestRunId":"run-1"}'
+case "$1 $2" in
+    "thread list") printf '[%s]\n' "$t" ;;
+    "thread show") printf '{"thread":%s,"messages":[]}\n' "$t" ;;
+    "thread send") echo "$3" > "$FX/t3.log"; cat > "$FX/t3.stdin" ;;
+esac
+EOS
+chmod +x "$tmp/home/.t3/bin/t3"
+(
+    unset TICKET_HOLD_T3_SEND T3_SEND_BIN T3_SEND_DB T3_SEND_PROJECT T3_SEND_LEDGER T3_SEND_LOCKDIR T3_ACP_MCP_NODE T3_ACP_MCP_ENTRYPOINT T3CODE_HOME
+    export HOME="$tmp/home" XDG_STATE_HOME="$tmp/home/state"
+    hold $K --reason r --owner op --park-worker
+); rc=$?
+check "park 30: without a stand-in for the sender the worker is parked too" "$rc" 0
+check "park 30: T3 Code gets the stop notice for the worker's thread" "$(cat "$FX/t3.log" 2>/dev/null):$(grep -c "HOLD on $K by op: stop work" "$FX/t3.stdin" 2>/dev/null)" "th-9001:1"
 
 reset
 hold $K --reason r --owner op --kind date --until 2026-12-30

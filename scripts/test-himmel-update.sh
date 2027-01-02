@@ -92,7 +92,11 @@ update_with_claude_exit() {
     HIMMEL_UPDATE_CLAUDE_BIN="$TMP/proof-claude" HIMMEL_UPDATE_AUTOSTASH='' \
         bash "$CHECKOUT_DIR/scripts/himmel-update.sh" >/dev/null 2>&1 || rc=$?
 }
+doctor_report="$HOME/.himmel/state/doctor-cadence/report.json"
+mkdir -p "$(dirname "$doctor_report")"
+echo '{}' > "$doctor_report"
 update_with_claude_exit 0
+assert_eq "an update drops the doctor's saved answers, so the next look runs it" "gone" "$([ -e "$doctor_report" ] && echo there || echo gone)"
 assert_eq "a successful update exits 0 although the proof runner exits 1" "0" "$rc"
 assert_eq "a successful update calls the proof runner once" "$CHECKOUT_DIR/scripts/proof/run.sh" "$(cat "$PROOF_CALLS")"
 update_with_claude_exit 3

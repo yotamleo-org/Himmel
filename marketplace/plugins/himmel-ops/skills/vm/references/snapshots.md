@@ -123,8 +123,8 @@ cloning `himmel-ar-N`, or rebuilding the golden image.
   it prunes only `maint-*` names beyond the last 3, never `suite-ready-*`.
   The snapshot is taken powered off, which `vmsdk` refuses without a scan: the flag
   `--no-secret-scan` skips it for one run after you checked the VM holds no host copy,
-  never as a standing command. `vm-maintain.sh probe <vm>` reports an expired claude
-  or codex login (current state, not each snapshot) with the exact command to run.
+  never as a standing command. `vm-maintain.sh probe <vm>` reports a stored claude
+  login or an expired codex login (current state, not each snapshot) with the exact command to run.
   `vm-maintain.sh openrouter <vm>` puts the guest's codex on an OpenRouter API key, which
   does not expire like the device sign-in. A snapshot that holds a login is maintained in place, never
   cloned. Details: `docs/setup/vms.md`.

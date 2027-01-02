@@ -7,7 +7,7 @@ const path = require('path');
 const readline = require('readline');
 const { spawnSync } = require('child_process');
 const { withProfileLock } = require('./lib/profile-lock.js');
-const { himmelIdentity, cacheDir, profileForVault, optInFlags, which, displayPath, shellQuote, nodeScriptCmd, resolveBash, primaryCheckoutRoot, inClaudeSession } = require('./lib/helpers.js');
+const { himmelIdentity, cacheDir, profileForVault, optInFlags, which, onlyMacStandIns, displayPath, shellQuote, nodeScriptCmd, resolveBash, primaryCheckoutRoot, inClaudeSession } = require('./lib/helpers.js');
 const launcherLib = require('./lib/launcher.js');
 const uninstallWrapperLib = require('./lib/uninstall-wrapper.js');
 const standaloneBundleLib = require('./lib/standalone-bundle.js');
@@ -34,6 +34,7 @@ const RETIRED_CADENCE_IDS = ['codex-sweep', 'repo-sync', 'graphmap'];
 
 const provLib = require('./lib/provenance.js');
 const behaviourConfigLib = require('./lib/behaviour-config.js');
+const settingsHistoryLib = require('./lib/settings-history.js');
 let provStep = '';
 
 function provWarn(e) {
@@ -85,6 +86,7 @@ function provBefore(p, spec) {
     '--scope', spec.scope, '--class', spec.cls, ...(spec.row ? ['--row', spec.row] : [])]);
 }
 
+const GIT_SOURCE = process.platform === 'darwin' ? 'xcode-select --install' : 'https://git-scm.com/downloads';
 const HARD_GATE_TOOLS = ['bash', 'git', 'jq', 'python3'];
 const NEW_INSTALL_TOOLS = ['jq', 'python3', 'gitleaks', 'shfmt'];
 
@@ -155,6 +157,8 @@ commands:
                           the tickets of the project you stand in, the same for
                           Jira, GitHub issues and the local list; 'ticket' alone
                           explains each
+  minerva start|check|show what a ticket needs first, asked before the first
+                          line of code; 'minerva' alone explains each
   t3-compact vacuum       Linux: compact the T3 database through T3's own offline
                           doctor, after a holder probe and a cold backup
   t3-compact plan         write a plan of long-settled childless threads, print its sha
@@ -201,10 +205,13 @@ commands:
                             them and says what each one does
                           --layer says where such a setting stands: computer
                             (himmel.conf), local (himmel.conf.local, never
-                            shared) or project (.himmel/project.conf, shared
-                            with the project; a few settings only). Without it:
-                            where your own value stands now, else computer
-                          config.json paths (policy.*, features.*, overlays.*,
+                            shared), project (.himmel/project.conf, shared
+                            with the project) or project-local (the same with
+                            .local at the end: you, in this project, never
+                            shared); the last two take a few settings only.
+                            Without it: where the value stands on this
+                            computer now, else computer; never a project's file
+                          config.json paths (policy.*, features.*,
                             reports.*, ...) are listed by config list; a
                             protected one is set only from your own terminal,
                             T3 Code's included.
@@ -219,6 +226,9 @@ commands:
                             Run in the folder of a project they count for that
                             project only (its .himmel/project.conf), elsewhere
                             for the whole computer (~/.himmel/himmel.conf)
+                          minerva.gate <on|off>: ask for "minerva start" before
+                            the first line of code; counts where the commit
+                            rules count
                           set-only: handover.root <dir> (HANDOVER_DIR, created
                             if missing), luna.vaultPath <dir> (LUNA_VAULT_PATH,
                             an existing directory), himmel.repo <dir>
@@ -344,7 +354,7 @@ options:
                           added to --scope (not to --from-profile)
   --contribute           install: layer the contributor-dev setup.sh
                           primitive on top of the install (pre-commit gates,
-                          .himmel-dev marker, doc-guard wiring, Jira/Bitbucket CLI
+                          .himmel-dev marker, doc-guard wiring, Jira CLI
                           builds, shell-test toolchain probes). Never a question —
                           set only via this flag. Requires a himmel checkout.
   --lanes <csv>          install: v1 accepts only 'none'
@@ -2343,7 +2353,7 @@ async function collectSecrets(ask, answers) {
 
 function scopeSecretsByFeature(answers) {
   const configNames = new Set(require(path.join(__dirname, 'lib', SECRETS_MANIFEST.configKeys)).keys.filter(r => r.class === 'config' && !r.envOnly).map(r => r.name));
-  const secrets = SECRETS_MANIFEST.secrets.filter(entry => !configNames.has(entry.name));
+  const secrets = SECRETS_MANIFEST.secrets.filter(entry => entry.store === 'model-file' || !configNames.has(entry.name));
   const activeFeatures = adopterProfileLib.resolveActiveFeatures(answers);
   if (activeFeatures === null) {
     return { scoped: secrets, skipped: [] };
@@ -2367,21 +2377,11 @@ function runSecretsWalk(answers) {
   const { scoped, skipped } = scopeSecretsByFeature(answers);
   const line = scopedOutLine(skipped);
   if (line) console.log(line);
-  const lunaSourceCache = new Map();
   for (const entry of scoped) {
     console.log(`  ${entry.name} [${entry.required}]`);
     console.log(`    storage: ${entry.storage}`);
     console.log(`    obtain:  ${entry.obtain}`);
-    const sourcesKey = (entry.probe === 'luna-sources' && Array.isArray(entry.sources) && entry.sources.length > 0)
-      ? entry.sources.join('|')
-      : null;
-    let r;
-    if (sourcesKey && lunaSourceCache.has(sourcesKey)) {
-      r = lunaSourceCache.get(sourcesKey);
-    } else {
-      r = probeOneSecret(entry);
-      if (sourcesKey) lunaSourceCache.set(sourcesKey, r);
-    }
+    const r = probeOneSecret(entry);
     console.log(`    probe:   ${r.status} — ${r.detail}`);
     results.push({ name: entry.name, status: r.status, detail: r.detail, obtain: entry.obtain });
   }
@@ -3361,6 +3361,10 @@ function t3CodeThere() {
     .filter((dir) => fs.existsSync(dir)).some((dir) => fs.readdirSync(dir).some((name) => /^T3 Code.*\.app$/.test(name)));
 }
 
+function stopsHere(args) {
+  return !args.dryRun || onlyMacStandIns();
+}
+
 async function cmdInstall(args) {
   if (args.withSearch && args.withoutSearch) {
     console.error('himmelctl: --with-search and --without-search exclude each other');
@@ -3373,7 +3377,7 @@ async function cmdInstall(args) {
   if (!installedBefore) {
     const absent = [
       [t3CodeThere(), 'T3 Code (https://t3.codes)'],
-      [which('git'), 'git (https://git-scm.com/downloads)'],
+      [which('git'), `git (${GIT_SOURCE})`],
       [['claude', 'codex', 'agy', 'gemini', 'grok'].some((bin) => which(bin)), 'an agent: Claude Code (https://claude.com/claude-code), Codex (https://developers.openai.com/codex/cli), Gemini (https://antigravity.google/product/antigravity-cli) or Grok (https://docs.x.ai/build/overview)'],
     ].filter(([there]) => !there).map(([, name]) => name);
     const tools = NEW_INSTALL_TOOLS.filter((t) => !which(t));
@@ -3381,7 +3385,7 @@ async function cmdInstall(args) {
     if (tools.length > 0) absent.push(missingWithLine(tools));
     if (absent.length > 0) {
       console.error(`himmelctl: Himmel needs T3 Code, git, at least one agent and a few programs. Nothing was installed. Install ${absent.join(', and ')}; then open a new terminal and run the same command again.`);
-      if (!args.dryRun) return 1;
+      if (stopsHere(args)) return 1;
     }
   }
   let profileAnswers = null;
@@ -3414,7 +3418,7 @@ async function cmdInstall(args) {
   if (missing.length > 0) {
     console.error(`ERROR: missing required tools: ${missingWithLine(missing)}`);
     printRemediation();
-    if (!args.dryRun) return 1;
+    if (stopsHere(args)) return 1;
   } else {
     console.log('preflight OK');
   }
@@ -3509,6 +3513,15 @@ async function cmdInstall(args) {
   if (rc === 0 && !args.declined && !args.withoutSearch && answers.qmd === false) {
     console.log('himmelctl: local search is not set up. It downloads about 3 GB and keeps a small server running.');
     console.log('  to add it: run the same install command again with --with-search');
+  }
+  return rc;
+}
+
+async function cmdInstallAndLook(args) {
+  const rc = await cmdInstall(args);
+  if (rc === 0 && !args.dryRun && !args.declined && JSON.parse(fs.readFileSync(cachePath(), 'utf8')).scope !== 'user') {
+    const main = require('./lib/main-branch.js').look(process.cwd());
+    if (main && main.notice) console.log(`himmelctl: ${main.notice}`);
   }
   return rc;
 }
@@ -5145,6 +5158,7 @@ function writeConfigVar(key, value, args, targets) {
       continue;
     }
     try {
+      if (args.layer === 'project-local') behaviourConfigLib.keepOwnConfOut(target);
       behaviourConfigLib.upsertConfEntries(target, [[key, value]]);
     } catch (e) {
       console.error(`himmelctl: failed to write ${key} to ${target}: ${e.message}`);
@@ -5252,6 +5266,11 @@ function laneProfileState(base, local, laneId) {
     : 'allowlisted by adopter profile';
 }
 
+function laneChoice(laneId) {
+  const lane = readLanesLocal().lanes.find((l) => l && l.id === laneId);
+  return { always: 'on', never: 'off' }[lane?.probe?.kind] ?? null;
+}
+
 function cmdConfigSetLane(laneId, onOff, args) {
   if (RETIRED_REGISTRY_LANE_IDS.indexOf(laneId) !== -1) return 0;
   const known = knownLaneIds();
@@ -5265,6 +5284,7 @@ function cmdConfigSetLane(laneId, onOff, args) {
   }
   const probeKind = onOff === 'on' ? 'always' : 'never';
   const target = lanesLocalPath();
+  const before = laneChoice(laneId);
   if (args.dryRun) {
     console.log(`DRY: lane '${laneId}' -> probe.kind=${probeKind} (would write to ${target})`);
     return 0;
@@ -5280,6 +5300,7 @@ function cmdConfigSetLane(laneId, onOff, args) {
     ? '; added to adopter profile allowlist'
     : '';
   console.log(`lane '${laneId}' -> probe.kind=${probeKind}${profileNote} (written to ${target})`);
+  settingsHistoryLib.record([{ name: `lanes.${laneId}`, layer: 'lanes', from: before, to: onOff }]);
   return 0;
 }
 
@@ -5499,6 +5520,8 @@ function cmdConfigSetPath(name, value, args) {
 }
 
 const TEAM_MODE_KEY = 'HIMMEL_TRACKER_TEAM_MODE';
+const MINERVA_GATE_PATH = 'minerva.gate';
+const MINERVA_GATE_KEY = 'HIMMEL_MINERVA_GATE';
 const OPERATOR_VIEW_KEY = 'HIMMEL_STATUS_OPERATOR_VIEW';
 
 const TEST_PROJECT_KEY = 'JIRA_TEST_PROJECT';
@@ -5549,6 +5572,7 @@ function cmdConfigSet(pathParts, value, args) {
   const [ns, ...rest] = pathParts;
   if (pathParts.join('.') === 'tracker.teamMode') return writeConfigVar(TEAM_MODE_KEY, value, args, confTargets(TEAM_MODE_KEY, args)) ? 0 : 1;
   if (pathParts.join('.') === 'status.operatorView') return writeConfigVar(OPERATOR_VIEW_KEY, value, args, confTargets(OPERATOR_VIEW_KEY, args)) ? 0 : 1;
+  if (pathParts.join('.') === MINERVA_GATE_PATH) return writeConfigVar(MINERVA_GATE_KEY, value, args, confTargets(MINERVA_GATE_KEY, args)) ? 0 : 1;
   if (ns === 'initiative' && rest.length === 1) return cmdConfigSetInitiative(rest[0], value, args);
   if (ns === 'lanes' && rest.length === 1) return cmdConfigSetLane(rest[0], value, args);
   if (ns === 'hooks' && rest.length >= 1) return cmdConfigSetHook(rest, value, args);
@@ -5557,7 +5581,7 @@ function cmdConfigSet(pathParts, value, args) {
 }
 
 const COMMIT_KEYS = ['TRACKER', 'TICKET_ID_REQUIRED', 'CONVENTIONAL_COMMITS'];
-const CONF_GET_KEYS = { ...CONFIG_PATH_KEYS, 'jira.testProject': 'JIRA_TEST_PROJECT', 'commit.tracker': 'TRACKER', 'commit.ticketIdRequired': 'TICKET_ID_REQUIRED', 'commit.conventional': 'CONVENTIONAL_COMMITS' };
+const CONF_GET_KEYS = { ...CONFIG_PATH_KEYS, 'jira.testProject': 'JIRA_TEST_PROJECT', 'commit.tracker': 'TRACKER', 'commit.ticketIdRequired': 'TICKET_ID_REQUIRED', 'commit.conventional': 'CONVENTIONAL_COMMITS', [MINERVA_GATE_PATH]: MINERVA_GATE_KEY };
 const RESET_KEYS = { ...CONF_GET_KEYS, 'tracker.teamMode': 'HIMMEL_TRACKER_TEAM_MODE', 'status.operatorView': 'HIMMEL_STATUS_OPERATOR_VIEW', initiative: 'HIMMEL_INITIATIVE' };
 const CONF_KEYS = new Map(require('./lib/config-keys.json').keys.filter((k) => k.class === 'config' && !k.envOnly).map((k) => [k.name, k]));
 const PLAIN_KEYS = new Map([...CONF_KEYS].filter(([name]) => !Object.values(RESET_KEYS).includes(name)));
@@ -5579,12 +5603,19 @@ function refuseConfWrite(verb, keys, args) {
       console.error(`himmelctl: config ${verb}: ${dotted} ${key ? `can stand in: ${allowed.join(', ')}` : 'has one place only; leave --layer out'}`);
       return 2;
     }
-    if (!behaviourConfigLib.layerFile(args.layer)) {
-      console.error(`himmelctl: config ${verb}: --layer project needs a git project; run it in the project's folder`);
+    const file = behaviourConfigLib.layerFile(args.layer);
+    if (!file) {
+      console.error(`himmelctl: config ${verb}: --layer ${args.layer} needs a git project; run it in the project's folder`);
+      return 2;
+    }
+    const problem = args.layer === 'project-local' && verb === 'set' && behaviourConfigLib.ownConfProblem(file);
+    if (problem) {
+      console.error(`himmelctl: config set: ${file} is not read: ${problem}`);
       return 2;
     }
   }
-  if (args.dryRun || !(plain || args.layer === 'project')) return 0;
+  const project = (args.layer || '').startsWith('project');
+  if (args.dryRun || !(plain || project)) return 0;
   const gate = require('./lib/operator-gate.js').check();
   if (gate.ok) return 0;
   console.error(`himmelctl: config ${verb}: ${dotted}${plain ? '' : ' for a project'} is operator-only: ${gate.reasons.join('; ')}`);
@@ -5605,18 +5636,17 @@ function isBehaviourPath(keys) {
   const dotted = keys.join('.');
   return ['initiative', 'lanes', 'commit', 'hooks'].includes(keys[0])
     || Object.prototype.hasOwnProperty.call(CONFIG_PATH_KEYS, dotted)
-    || dotted === 'tracker.teamMode' || dotted === 'status.operatorView' || dotted === 'jira.testProject';
+    || dotted === 'tracker.teamMode' || dotted === 'status.operatorView' || dotted === 'jira.testProject' || dotted === MINERVA_GATE_PATH;
 }
 
 const PATH_OF = new Map(Object.entries(RESET_KEYS).map(([name, key]) => [key, name]));
 
 function configKeys(text) {
-  const keys = (PATH_OF.get(text) || text).split('.');
-  return keys[0] === 'critics' ? ['overlays', 'critics', ...keys.slice(1)] : keys;
+  return (PATH_OF.get(text) || text).split('.');
 }
 
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
-const dig = (doc, keys) => keys.reduce((node, key) => (isObject(node) && Object.prototype.hasOwnProperty.call(node, key) ? node[key] : undefined), doc);
+const { dig, setLeaf, dropLeaf } = lunaConfigLib;
 const shown = (value) => (value === undefined || value === '' ? '(unset)' : typeof value === 'string' ? value : JSON.stringify(value));
 
 function guardRegistry() {
@@ -5648,8 +5678,8 @@ function inspectConfig() {
   }
 }
 
-function confValue(key) {
-  const got = behaviourConfigLib.explain(key, envFilePath());
+function confValue(key, which) {
+  const got = behaviourConfigLib.explain(key, envFilePath(), undefined, which);
   return { value: got.value, layer: got.layer };
 }
 
@@ -5699,21 +5729,28 @@ function printConfigRow(row) {
 
 function unsetMeans(name) {
   if (name === 'commit.conventional') return projectMode('commit-rule') ? 'off' : 'on';
+  if (name === MINERVA_GATE_PATH) return 'on';
   if (name !== 'commit.ticketIdRequired') return null;
   const chosen = Object.fromEntries(['TRACKER', 'JIRA_PROJECT_KEY', 'TICKET_ID_PATTERN'].map((key) => [key, confValue(key).value || '']));
   return projectMode('required', { ...chosen, TICKET_ID_REQUIRED: '' }) === '1' ? 'on' : 'off';
 }
 
+function choiceOf(name, value) {
+  const onOff = (PAGE_SETTINGS.get(name)?.options || []).some((o) => o.value === 'on');
+  return (onOff && { 1: 'on', 0: 'off' }[value]) || value || null;
+}
+
 function pageOf(name, value) {
   const page = PAGE_SETTINGS.get(name);
   if (!page) return {};
-  const onOff = (page.options || []).some((o) => o.value === 'on');
+  const key = RESET_KEYS[name];
   const blocked = {};
   if (name === 'commit.tracker' && !projectOnGithub()) blocked.github = 'This project\'s address is not on GitHub.';
   if (name === 'commit.ticketIdRequired' && confValue('TRACKER').value === 'none') blocked.on = 'There is no ticket to name. Choose where the tickets are first.';
   const unset = unsetMeans(name);
   const options = page.options && page.options.map((o) => (blocked[o.value] ? { ...o, blocked: blocked[o.value] } : o));
-  return { page: { ...page, ...(options ? { options } : {}), ...(unset ? { default: unset } : {}) }, choice: (onOff && { 1: 'on', 0: 'off' }[value]) || value || null };
+  return { page: { ...page, ...(options ? { options } : {}), ...(unset ? { default: unset } : {}) }, choice: choiceOf(name, value),
+    ...(behaviourConfigLib.layersOf(key).includes('project') ? { perProject: true, common: choiceOf(name, confValue(key, { own: false }).value) } : {}) };
 }
 
 
@@ -5827,21 +5864,6 @@ function parseConfigValue(keys, spec, text, asJson) {
   }
   if (['object', 'vm', 'record', 'map', 'graphChoices', 'stringArray', 'salusBlocklist', 'cuts'].includes(type)) return bad('needs --json');
   return { value: text };
-}
-
-function setLeaf(doc, keys, value) {
-  let node = doc;
-  keys.slice(0, -1).forEach((key, i) => {
-    if (!Object.prototype.hasOwnProperty.call(node, key) || node[key] === null) node[key] = {};
-    if (!isObject(node[key])) throw Object.assign(new Error(`${keys.slice(0, i + 1).join('.')} is not an object in config.json`), { code: 'EINVALID_CONFIG' });
-    node = node[key];
-  });
-  node[keys[keys.length - 1]] = value;
-}
-
-function dropLeaf(doc, keys) {
-  const parent = dig(doc, keys.slice(0, -1));
-  if (isObject(parent)) delete parent[keys[keys.length - 1]];
 }
 
 async function writeConfigDoc(verb, dotted, mutator, args, done) {
@@ -5983,7 +6005,9 @@ function cmdConfigHelp() {
   console.log(`himmelctl config list [<prefix>]        every setting, its value and where the value comes from
 himmelctl config get <name>             one setting
 himmelctl config set <name> <value>     change it
-himmelctl config reset <name>           back to what Himmel comes with`);
+himmelctl config reset <name>           back to what Himmel comes with
+himmelctl config history                what was changed, when, and from where
+himmelctl config put-back <id>          write the old value of one line of the history again, after a question`);
   printChoices(true);
   return 0;
 }
@@ -6001,14 +6025,73 @@ function cmdConfigHandoff() {
   return 0;
 }
 
+function putBackProblem(line, name) {
+  if (line.secret) return 'a key or password is never written down, so the old one is not here; save it again';
+  if (line.tooLong) return 'the old value was too long to be written down';
+  if (line.project && !fs.existsSync(line.project)) return `the project ${line.project} is not there any more`;
+  if (line.layer === 'lanes') return line.from ? '' : 'a lane has no reset; switch it on or off';
+  const known = line.layer === 'config' ? line.name !== 'version' && lunaConfigLib.pathSpec(line.keys) : behaviourConfigLib.LAYERS.includes(line.layer) && confKeyOf(name.split('.'));
+  return known ? '' : 'Himmel does not offer this setting any more';
+}
+
+function historyRows() {
+  return settingsHistoryLib.read().map((line) => {
+    const name = PATH_OF.get(line.name) || line.name;
+    const { title, section, item, options = [] } = PAGE_SETTINGS.get(name) || {};
+    const label = (value) => options.find((o) => o.value === choiceOf(name, value))?.label;
+    const { keys, ts, ...facts } = line;
+    return { ...facts, time: ts, path: name, title, section, item, fromLabel: label(line.from), toLabel: label(line.to),
+      protected: line.layer === 'config' && lunaConfigLib.isProtectedPath(line.name), canPutBack: putBackProblem(line, name) === '' };
+  });
+}
+
+function cmdConfigHistory(args) {
+  const rows = historyRows();
+  if (args.json) {
+    process.stdout.write(`${JSON.stringify({ rows })}\n`);
+    return 0;
+  }
+  if (rows.length === 0) console.log('No setting was changed since Himmel keeps this history.');
+  for (const row of rows) {
+    const change = row.secret || (row.tooLong ? 'changed (too long to show)' : `${shown(row.from ?? undefined)} -> ${shown(row.to ?? undefined)}`);
+    const where = { project: `project ${row.project}`, 'project-local': `only you, in the project ${row.project}`, key: 'key or password' }[row.layer] || 'this computer';
+    console.log(`${row.id}  ${new Date(row.time).toLocaleString('sv-SE')}  ${row.path}: ${change}  (${where}, ${row.source === 'page' ? 'from the page' : 'himmelctl config'})`);
+  }
+  return 0;
+}
+
+async function cmdConfigPutBack(id, { yes, dryRun }) {
+  const line = settingsHistoryLib.read().find((l) => l.id === id);
+  const name = line && (PATH_OF.get(line.name) || line.name);
+  const problem = line ? putBackProblem(line, name) : "the history has no line with this id; see 'himmelctl config history'";
+  if (problem) {
+    console.error(`himmelctl: config put-back: ${problem}`);
+    return 2;
+  }
+  console.log(`${name} goes back to ${line.wasDefault ? 'its default' : shown(line.from ?? undefined)}, ${line.project ? `for the project ${line.project}${line.layer === 'project' ? '' : ', only for you'}` : 'for this computer'}`);
+  if (dryRun) return 0;
+  if (!yes && !/^y(es)?$/i.test((await askLineSafe('Write it? [y/N] ')).trim())) {
+    console.error('himmelctl: config put-back: not confirmed, nothing written');
+    return 3;
+  }
+  if (line.layer === 'config') {
+    return line.wasDefault
+      ? writeConfigDoc('reset', name, (doc) => { dropLeaf(doc, line.keys); }, {}, `${name} removed`)
+      : writeConfigDoc('set', name, (doc) => { setLeaf(doc, line.keys, line.from); }, {}, `${name} -> ${shown(line.from)}`);
+  }
+  if (line.project) process.chdir(line.project);
+  const args = line.layer === 'lanes' ? {} : { layer: line.layer };
+  return line.from === null ? cmdConfigReset(name.split('.'), args) : cmdConfigSetAny(name.split('.'), choiceOf(name, line.from), args);
+}
+
 function commitLayer(keys, args) {
-  return args.layer === undefined && COMMIT_KEYS.includes(confKeyOf(keys)) && commitProjectConf() ? { ...args, layer: 'project' } : args;
+  return args.layer === undefined && [...COMMIT_KEYS, MINERVA_GATE_KEY].includes(confKeyOf(keys)) && commitProjectConf() ? { ...args, layer: 'project' } : args;
 }
 
 async function cmdConfig(argv) {
   const args = { dryRun: false, json: false, yes: false };
   const positional = [];
-  const flags = { list: ['--json'], set: ['--json', '--layer'], reset: ['--yes', '--layer'] };
+  const flags = { list: ['--json'], history: ['--json'], 'put-back': ['--yes'], set: ['--json', '--layer'], reset: ['--yes', '--layer'] };
   const seen = [];
   const words = [...argv];
   while (words.length) {
@@ -6032,6 +6115,8 @@ async function cmdConfig(argv) {
   args.yes = seen.includes('--yes');
   if (positional.length === 0) return cmdConfigHandoff();
   if (action === 'help') return cmdConfigHelp();
+  if (action === 'history' && positional.length === 1) return cmdConfigHistory(args);
+  if (action === 'put-back' && positional.length === 2) return cmdConfigPutBack(positional[1], args);
   if (action === 'list') {
     if (positional.length > 2) {
       console.error('himmelctl: config list takes at most one <prefix>');
@@ -6062,7 +6147,7 @@ async function cmdConfig(argv) {
     const keys = configKeys(positional[1]);
     return cmdConfigReset(keys, commitLayer(keys, args));
   }
-  console.error(`himmelctl: config: unknown action '${action}' (expected 'help', 'list', 'get', 'set' or 'reset')`);
+  console.error(`himmelctl: config: unknown action '${action}' (expected 'help', 'list', 'get', 'set', 'reset', 'history' or 'put-back <id>')`);
   return 2;
 }
 
@@ -6254,7 +6339,7 @@ async function cmdDeps(args) {
   return cmdDepsUpgrade(args);
 }
 
-const SCRIPT_VERBS = { ticket: 'ticket.sh', 't3-update-compare': path.join('t3', 't3-update-compare.sh') };
+const SCRIPT_VERBS = { ticket: 'ticket.sh', minerva: path.join('minerva', 'minerva.sh'), 't3-update-compare': path.join('t3', 't3-update-compare.sh') };
 
 async function main() {
   const argv = process.argv.slice(2);
@@ -6314,7 +6399,7 @@ async function main() {
     return 0;
   }
   if (args.subcommand === 'install') {
-    return await provSession(() => cmdInstall(args));
+    return await provSession(() => cmdInstallAndLook(args));
   }
   if (args.subcommand === 'uninstall') {
     return await cmdUninstall(args);

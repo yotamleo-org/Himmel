@@ -21,7 +21,17 @@ cat > "$t/himmel/scripts/cr/pinned-shellcheck.sh" <<'FAKE'
 if [ "${PWD##*/}" = alonebad ]; then echo 'no pip here' >&2; exit 1; fi
 mkdir -p "$PWD.pinned" && echo "$PWD.pinned"
 FAKE
-for f in "$root"/scripts/cr/*; do case "${f##*/}" in pr-check-offbox.sh | shellcheck-away.sh | pinned-shellcheck.sh) ;; *) ln -s "$f" "$t/himmel/scripts/cr/" ;; esac; done
+for f in "$root"/scripts/cr/*; do case "${f##*/}" in pr-check-offbox.sh | pr-check-lint-away.sh | shellcheck-away.sh | pinned-shellcheck.sh) ;; *) ln -s "$f" "$t/himmel/scripts/cr/" ;; esac; done
+cat > "$t/himmel/scripts/cr/pr-check-lint-away.sh" <<'FAKE'
+#!/usr/bin/env bash
+git rev-parse HEAD^2 > "$t/$CASE.sent" && echo "$1" >> "$t/$CASE.sent"
+case "$CASE" in
+    farclean) echo 'PASS one' ;;
+    farred) printf 'PASS one\nFAIL two (exit 1):\n    foo.sh:9: a far finding\n'; exit 1 ;;
+    fargone) echo 'mymac gives no answer for the lints: timed out' >&2; exit 75 ;;
+    *) exit 3 ;;
+esac
+FAKE
 cat > "$t/himmel/scripts/cr/shellcheck-away.sh" <<'FAKE'
 #!/usr/bin/env bash
 echo "$1" >> "$t/$CASE.away"
@@ -35,7 +45,7 @@ FAKE
 for f in "$root"/scripts/state/*; do [ "${f##*/}" = gates.mjs ] || ln -s "$f" "$t/himmel/scripts/state/"; done
 cat > "$t/himmel/scripts/state/gates.mjs" <<'FAKE'
 import fs from 'node:fs';
-fs.writeFileSync(`${process.cwd()}.gates`, process.argv.slice(2).join(' ').replace(/:\d+(?= |$)/g, ''));
+fs.writeFileSync(`${process.cwd()}.gates`, process.argv.slice(2).join(' ').replace(/:\d+(?=[ :]|$)/g, ''));
 process.exit(1);
 FAKE
 cat > "$t/himmel/scripts/cr/pr-check-offbox.sh" <<'FAKE'
@@ -115,6 +125,8 @@ case "$CASE:${4:-all}" in
 esac
 echo PASS
 FAKE
+    cp "$root/scripts/ci/check-before-after.mjs" scripts/ci/ && mkdir -p .github/workflows &&
+    printf 'jobs:\n  x:\n    steps:\n      - with:\n          paths: |\n            shown/**/*.sh\n            !**/test-*\n' > .github/workflows/before-after.yml &&
     echo old > scripts/cr/pr-check-prepublish.sh && git add -f -A && git commit -qm "chore(x): $id start" &&
     git clone -q --bare . "$t/origin.git" || { echo "cannot make the fixture"; exit 2; }
 
@@ -130,7 +142,7 @@ make() {
     git add -A && git commit -qm "fix(x): $id the count is right" -m "${3-$model}" || exit 2
 }
 export t SHELL_LINT_SKIP_SHELLCHECK=1
-run() { cd "$t/$1" && CASE=$1 bash "$check" check --title-file "${2:-$t/title}" --body-file "${3:-$t/body}" > "$t/$1.out" 2>&1; echo "$?" > "$t/$1.rc"; }
+run() { cd "$t/$1" && CASE=$1 bash "$check" "${4:-check}" --title-file "${2:-$t/title}" --body-file "${3:-$t/body}" > "$t/$1.out" 2>&1; echo "$?" > "$t/$1.rc"; }
 bad=0
 say() { if [ "$1" = 0 ]; then echo "PASS $2"; else echo "FAIL $2"; [ -z "${3:-}" ] || sed 's/^/    /' "$t/$3.out"; bad=1; fi; }
 ended() { [ "$(cat "$t/$1.rc")" = "$2" ]; }
@@ -144,8 +156,13 @@ make private "cat /home/$(printf 'somebody')/notes.md"
 make lint 'cd nowhere'
 make lintlate
 make lintkilled
-for w in lintbroke lintclash lintcut lintslow lintother light tool heavy alone alonebad alonebroke alonered; do make "$w"; done
+for w in lintbroke lintclash lintcut lintslow lintother light tool heavy alone alonebad alonebroke alonered farclean farred fargone; do make "$w"; done
 git clone -q "$t/origin.git" "$t/notests" && cd "$t/notests" && git checkout -q -b fix/count && echo more > notes.md && git add -A && git commit -qm "docs(x): $id more notes" -m "$model" || exit 2
+for w in shown unasked recorded; do make "$w"; done
+for w in shown unasked recorded; do cd "$t/$w" && mkdir -p shown/.hooks && echo 'echo 1' > "shown/.hooks/$([ "$w" != unasked ] || echo test-)a.sh" && git add -A && git commit -qm "fix(x): $id shown" -m "$model" || exit 2; done
+mkdir "$t/recording" && printf '{"head":"%s"}\n' "$(git -C "$t/recorded" rev-parse HEAD)" > "$t/recording/record.json"
+mkdir -p "$t/recorded/.git/cr-prepublish/fix" && echo earlier > "$t/recorded/.git/cr-prepublish/fix/count" || exit 2
+{ cat "$t/body" && printf '\nBefore/after: not needed, because nothing on a page changes.\n'; } > "$t/reasonbody"
 make red
 make hang
 make dirty
@@ -170,21 +187,33 @@ mkdir "$t/quick" && printf '#!/bin/sh\nexec /bin/sleep 0.01\n' > "$t/quick/sleep
 make locked
 make held
 for w in locked held; do mkdir -p "$t/$w/.git/refs/remotes/origin" && : > "$t/$w/.git/refs/remotes/origin/main.lock" || exit 2; done
+sed 's|^rest() .*|rest() { sleep 1; }|' "$root/scripts/cr/pr-check-prepublish.sh" > "$t/himmel/scripts/cr/quick-prepublish.sh" || exit 2
+mkdir "$t/counted" && printf '#!/bin/sh\necho "$@" >> "%s/naps"\nexec /bin/sleep "$@"\n' "$t/counted" > "$t/counted/sleep" && chmod +x "$t/counted/sleep" || exit 2
 mkdir "$t/unlock" && printf '#!/bin/sh\nrm -f "%s"\nexec /bin/sleep "$@"\n' "$t/locked/.git/refs/remotes/origin/main.lock" > "$t/unlock/sleep" && chmod +x "$t/unlock/sleep" || exit 2
 make long
 echo 'echo 2' | tee -a scripts/vm/boat/boat-run.sh >> scripts/x/bar.sh && git commit -qam "fix(x): $id the other count" -m "$model" || exit 2
 newer=$(git -C "$t/origin.git" commit-tree "main^{tree}" -p main -m newer) && git -C "$t/origin.git" update-ref refs/heads/main "$newer" || exit 2
-runs="long clean secret private lint lintlate lintkilled lintbroke lintclash lintcut lintslow lintother light tool heavy alone alonebad alonebroke alonered notests red hang dirty nocopy nocopynorun othercopy nomachine unpushed guarded pushed nochoice norun stopped partly"
-[ "$#" != 0 ] || { make busy; runs="$runs busy"; }
+runs="long clean secret private lint lintlate lintkilled lintbroke lintclash lintcut lintslow lintother light tool heavy alone alonebad alonebroke alonered farclean farred fargone notests red hang dirty nocopy nocopynorun othercopy nomachine unpushed guarded pushed nochoice norun stopped partly"
+[ "$#" != 0 ] || make busy
 for w in $runs; do run "$w" & done
 run text "$t/badtitle" "$t/badbody" &
+for w in shown unasked; do run "$w" "" "" small & done
+(cd "$t/recorded" && CASE=recorded bash "$check" small --title-file "$t/title" --body-file "$t/body" --recording "$t/recording" > "$t/recorded.out" 2>&1; echo "$?" > "$t/recorded.rc") &
 PATH="$t/unlock:$PATH" run locked &
 PATH="$t/quick:$PATH" run held &
-if [ "$#" = 0 ]; then PATH="$t/quick:$PATH" run silent & PATH="$t/quick:$PATH" run starting & fi
+if [ "$#" = 0 ]; then
+    PATH="$t/counted:$PATH" run busy &
+    for w in silent starting; do PATH="$t/quick:$PATH" check=$HIMMEL_REPO/scripts/cr/quick-prepublish.sh run "$w" & done
+fi
 wait
 
 grep -q owed "$t/clean/.git/cr-pending/fix/count"; say $? "a green check leaves an old mark that a review is owed"
 ended clean 0 && told clean GREEN && told clean 'PASS lint' && told clean '1 green on a rented machine'; say $? "a clean change passes" clean
+ended unasked 0 && told unasked 'SMALL CHECKS GREEN' && [ ! -e "$t/unasked.asked" ] && [ ! -e "$t/unasked.away" ] && [ ! -e "$t/unasked.gates" ] && [ ! -e "$t/unasked/.git/cr-prepublish/fix/count" ]; say $? "the small checks rent no machine and give no permission to upload" unasked
+grep -qx earlier "$t/recorded/.git/cr-prepublish/fix/count"; say $? "the small checks leave an earlier permission alone" recorded
+ended shown 1 && told shown 'FAIL before-after: shown/.hooks/a.sh changes'; say $? "a missing before and after is said before the reviews" shown
+ended unasked 0 && ended recorded 0 && told recorded 'PASS before-after'; say $? "it is not asked for a test, and a recording of this version is enough" recorded
+run shown "" "$t/reasonbody" small; ended shown 0; say $? "a line with the reason is enough too" shown
 told clean 'NOTE lint: ShellCheck waits for a free place, 30 s so far'; say $? "a ShellCheck that waits says so while it waits" clean
 ended long 0 && told long '1 green on a rented machine' && told long 'scripts/x/test-bar.sh (long)' && told long 'scripts/vm/boat/test-boat-run.sh (long)' && told long 'SOME TESTS NOT RUN' && ! told long GREEN; say $? "a long test that is left out is said in the last line" long
 [ -f "$t/clean.at-github" ] && [ ! -s "$t/clean.at-github" ] && printf '%s\n' scripts/vm/boat/test-boat-run.sh scripts/x/test-bar.sh | cmp -s - <(sort "$t/long.at-github"); say $? "the rented machine is told which tests GitHub runs instead" long
@@ -208,6 +237,11 @@ ended alone 0 && told alone 'PASS lint' && grep -q '^0:shell-lint:.*/alone\.pinn
 ended alonered 1 && told alonered 'foo.sh:3: a shell finding' && [ ! -e "$t/alonered.asked" ]; say $? "a finding of it stops the check before a machine is rented" alonered
 ended alonebad 1 && told alonebad 'the upload waits for it' && told alonebad 'no pip here'; say $? "and without that version there is no upload" alonebad
 ended alonebroke 1 && told alonebroke 'ShellCheck broke off (here)' && told alonebroke 'cut off'; say $? "a ShellCheck that breaks off is no pass" alonebroke
+ended farclean 0 && told farclean 'PASS lint' && ! grep -q :all "$t/farclean.lints" && grep -q '^0:shell-lint' "$t/farclean.lints" && [ "$(cat "$t/farclean.sent")" = "$(git -C "$t/farclean" rev-parse HEAD; echo "$t/origin.git")" ]; say $? "light lints that are clean on the own machine do not run here again" farclean
+ended farred 1 && told farred 'foo.sh:9: a far finding' && ! told farred 'PASS one' && [ ! -e "$t/farred.lints" ] && [ ! -e "$t/farred.away" ]; say $? "a finding there is refused and shown like one from here" farred
+ended fargone 0 && told fargone 'NOTE lint: mymac gives no answer for the lints: timed out; they run here' && grep -q '^1:all' "$t/fargone.lints"; say $? "without an answer from there the lints run here, and the check says so" fargone
+ended secret 1 && ended private 1 && [ -e "$t/clean.sent" ] && ! [ -e "$t/secret.sent" ] && ! [ -e "$t/private.sent" ]; say $? "a change with a secret or private text does not go to the own machine" secret
+! told clean 'they run here'; say $? "without an own machine the check says nothing about one" clean
 told lintclash 'the change cannot be merged with main at 0123'; say $? "the reason is shown" lintclash
 ended notests 0 && told notests 'none for a rented machine' && told notests 'PASS lint' && told notests GREEN && [ ! -e "$t/notests.asked" ]; say $? "a change without tests is linted too, and rents no machine" notests
 [ "$(cat "$t/clean.main")" = "$newer" ] && [ "$(paste -sd ' ' "$t/clean.joined")" = "$newer $(git -C "$t/clean" rev-parse HEAD)" ]; say $? "the lint gets the newest main, also when the branch is older, here and on the rented machine"
@@ -226,10 +260,11 @@ told guarded 'BRANCH ALONE' && ended pushed 0 && ! told pushed 'BRANCH ALONE' &&
 told unpushed 'NOTE tests: this change starts scripts/x/test-foo.sh'; say $? "the tests of the change are named before a machine is asked" unpushed
 [ "$#" != 0 ] || { ended silent 0 && told silent 'the rented machine gave no answer within ten minutes' && told silent 'TESTS NOT RUN'; say $? "a machine that never answers does not hold the upload" silent; }
 [ "$#" != 0 ] || { ended busy 0 && told busy 'no machine was free within a minute' && told busy 'TESTS NOT RUN'; say $? "the check waits a minute at most for a machine" busy; }
+[ "$#" != 0 ] || { [ "$(sort -u "$t/counted/naps")" = 300 ]; say $? "the check starts nothing while it waits for a machine"; }
 [ "$#" != 0 ] || { ended starting 0 && told starting '1 green on a rented machine'; say $? "a machine that is being started may take longer than that" starting; }
 
 left() { [ "$(cat "$t/$1.gates")" = "fix/count $(git -C "$t/$1" rev-parse HEAD) $t/origin.git $2" ]; }
-left clean 'small:yes proof:yes' && left secret 'small:no' && left text 'small:no' && left lint 'small:no proof:yes' && left red 'small:yes proof:no' && left lintslow 'small:none proof:yes' && left light 'small:no' && left tool 'small:none' && left nomachine 'small:yes proof:none' && left notests 'small:yes'
+left clean 'small:yes proof:yes' && left secret 'small:no:secret' && left text 'small:no:text' && left lint 'small:no:lint proof:yes' && left red 'small:yes proof:no' && left lintslow 'small:none proof:yes' && left light 'small:no:lint' && left tool 'small:none' && left nomachine 'small:yes proof:none' && left notests 'small:yes'
 say $? "the small checks and the proof each leave their answer, and a failed write does not stop the check"
 ended nochoice 1 && left alonebad 'small:none proof:none' && left nochoice 'small:yes proof:none' && ended norun 1 && left norun 'small:yes proof:none' && ended stopped 143 && left stopped 'small:yes proof:none' && ended partly 0 && told partly 'no result there for scripts/x/test-two.sh' && left partly 'small:yes proof:none'
 say $? "a check that could not run, was stopped or got only a part of its answers counts neither as yes nor as no"

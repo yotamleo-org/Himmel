@@ -3,7 +3,6 @@ scripts/evidence/drivers/himmel/10056.sh	settings
 scripts/evidence/drivers/himmel/10311.sh	handover
 scripts/evidence/drivers/himmel/10345.sh	jira
 scripts/evidence/drivers/himmel/10370.sh	handover
-scripts/evidence/drivers/himmel/10380.sh	docs
 scripts/evidence/drivers/himmel/10412.sh	handover
 scripts/evidence/drivers/himmel/10455.sh	review
 scripts/evidence/drivers/himmel/10540.sh	install
@@ -41,7 +40,6 @@ scripts/evidence/drivers/himmel/12513.sh	guards
 scripts/evidence/drivers/himmel/12519.sh	install
 scripts/evidence/drivers/himmel/12522.sh	install
 scripts/evidence/drivers/himmel/12523.sh	shell-lib
-scripts/evidence/drivers/himmel/12561.sh	guards
 scripts/evidence/drivers/himmel/12565.sh	guards
 scripts/evidence/drivers/himmel/12585.sh	state
 scripts/evidence/drivers/himmel/12593.sh	review

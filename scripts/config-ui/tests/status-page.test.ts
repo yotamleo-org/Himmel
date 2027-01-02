@@ -9,7 +9,7 @@ import { bellPanel, fleetHealth, needsPage } from "../public/status-notes.js";
 import { statusPage } from "../public/status-page.js";
 import { droppedRows } from "../public/status-dropped.js";
 import { STALE_LINK } from "../public/nav.js";
-import { ageWords, filterNowItems, heldPullRequests, listCounts, nowItems, nowSummary, nowView, nowWords, orderChanged, parseFrontNote, plainTitle, writtenLine } from "../public/status-now.js";
+import { ageWords, filterNowItems, heldPullRequests, listCounts, nowItems, nowSummary, nowView, nowWords, orderChanged, parseFrontNote, plainTitle, weighWork, writtenLine } from "../public/status-now.js";
 import { droppedBlock } from "../public/status-dropped.js";
 import { userAnswer } from "../status-model";
 import fixture from "./fixtures/status-model.json";
@@ -24,7 +24,10 @@ class El {
   setAttribute(k: string, v: string) { this.attrs[k] = v; }
   addEventListener(type: string, fn: () => void) { if (type === "click") this.onclick = fn; }
   get lastChild() { return this.children.at(-1); }
-  querySelector(tag: string) { return this.find((e) => e.tag === tag)[0] ?? null; }
+  querySelector(want: string) {
+    const [, id] = /^\[data-id="(.+)"\]$/.exec(want) ?? [];
+    return this.find((e) => (id ? e.dataset.id === id : e.tag === want))[0] ?? null;
+  }
   set innerHTML(_: string) { throw new Error("markup was set as HTML"); }
   set textContent(v: string) { this.children = [v]; }
   get textContent(): string { return this.children.map((c) => (typeof c === "string" ? c : c.textContent)).join(""); }
@@ -558,6 +561,14 @@ test("the first view answers three questions in sentences", () => {
   blind.sources.git = { state: "error", stale: false } as never;
   expect(nowWords(blind, NOW).now).toEndWith("What was merged today cannot be read here.");
   expect((nowView(blind, { all: "", nb: "order" }, () => {}, NOW) as unknown as El).marked("block", "merged")[0].tags("h2")[0].textContent).toBe("Merged today –");
+});
+
+test("a list of open work that nobody keeps is neither missed nor called old", () => {
+  const m = withWork({ lists: { ledger: "none" }, dropped: [], running: [], waiting: [], faster: [], merged: [] }), el = nowView(m, { all: "", nb: "order" }, () => {}, NOW) as unknown as El;
+  expect(el.marked("now", "viz")[0].textContent).not.toMatch(/The list of open work|Open work not read/);
+  expect(nowWords(m, NOW).now).not.toContain("The list of open work");
+  const pieces = [{ id: "x#a", audit: "x", key: "a", text: "Share a month", worth: 3, state: "nobody", who: "", waits: "", next: "", note: "" }];
+  expect((droppedBlock({ ...m.work, audit: { missing: 0, pieces } }, { all: "" }, () => {}, NOW) as unknown as El).textContent).not.toContain("The list of open work");
 });
 
 test("a list that is missing, not read or old never reads as good news", () => {
@@ -1329,11 +1340,11 @@ test("Workflow load, state clicks and drill-downs add zero extra /api/status rea
   };
 
   const breakdownUrls = await callsFor("#/status?view=breakdown&v=v0.9.1", () => {});
-  const workflowUrls = await callsFor("#/status?view=workflow&v=v0.9.1&q=zzz&prio=Highest&type=Bug&blocked=1&owed=1", (host) => {
-    const checksStage = host.find((e) => e.tag === "g" && e.dataset.stage === "checks")[0];
-    checksStage.onclick!();
+  const workflowUrls = await callsFor("#/status?view=workflow&wm=all&v=v0.9.1&q=zzz&prio=Highest&type=Bug&blocked=1&owed=1", (host) => {
+    host.find((e) => e.className === "w21-way-n" && e.dataset.id === "red-check")[0].onclick!();
+    host.find((e) => e.tag === "button" && e.textContent === "Open in Breakdown")[0].onclick!();
     expect(host.dataset.view).toBe("breakdown");
-    expect(host.find((e) => e.className.includes("w21-pr-row"))).toHaveLength(2);
+    expect(host.find((e) => e.className.includes("w21-pr-row"))).toHaveLength(1);
     expect(host.textContent).not.toContain("Jira priority");
   });
   expect(workflowUrls.filter((u) => u.includes("/api/status"))).toEqual(breakdownUrls.filter((u) => u.includes("/api/status")));
@@ -1546,6 +1557,28 @@ test("Now names every pull request on hold across repos, running CI, otherLive, 
   const unreadHolds = (nowView(unreadDb, { all: "", nb: "order" }, () => {}, NOW) as unknown as El).marked("now", "holds")[0];
   expect(unreadHolds.tags("h2")[0].textContent).toBe("Pull requests on hold –");
   expect(unreadHolds.textContent).not.toContain("No pull requests on hold.");
+});
+
+test("14991: done and open are counted in tickets, so they add up to the version, and the work without a ticket stands beside them", () => {
+  const ticket = fixture.model.tickets[0], of = (key: string) => ({ ...ticket, key, prs: [] });
+  const m = {
+    ...withWork({ running: [], waiting: [], dropped: [], faster: [], over: 511, lists: { ledger: ago(50) }, unstarted: [piece("a", { key: "PROJ-1", state: "open" }), piece("b", { state: "open" })] }),
+    version: model.version, tickets: ["PROJ-1", "PROJ-2", "PROJ-3"].map(of), order: { title: "The order of work", rows: [{ title: "One line, two tickets", keys: ["PROJ-1", "PROJ-2"], place: "front", state: "waiting" }] },
+    counts: { ...model.counts, done: 6, open: 3, total: 9 }, closed: null,
+  };
+  const s = nowSummary(m);
+  expect([s.done + s.tickets, s.tickets, s.pieces]).toEqual([9, 3, 1]);
+  expect(s.runs + s.waits + s.nobody).toBe(4);
+  const viz = (nowView(m, { all: "", nb: "order" }, () => {}, NOW) as unknown as El).marked("now", "viz")[0];
+  expect(viz.marked("vizLink", "open")[0].textContent).toBe("3 open and 1 piece of work without an open ticket");
+  expect(viz.textContent).toContain("67% of the tickets done");
+  expect(viz.textContent).toContain("The list of open work was last written 2 days ago. It is old, so this may not be true any more. The chief writes it by hand.");
+  expect(viz.textContent).toContain("511 rows of that list name only closed tickets, so they are not shown.");
+  const counted = filterNowItems(nowItems(m), {}, weighWork(m)).counts;
+  expect([counted.all, counted.runs, counted.waits, counted.nobody]).toEqual([s.open, s.runs, s.waits, s.nobody]);
+  expect((nowView(m, { all: "", nb: "order" }, () => {}, NOW) as unknown as El).marked("block", "now-list")[0].tags("h2")[0].textContent).toBe("Work in order 3 rows");
+  const parkedToo = { ...m, order: { title: "The order of work", rows: [{ title: "Later", keys: ["PROJ-3"], place: "parked", state: "waiting" }, ...m.order.rows] } }, p = nowSummary(parkedToo);
+  expect([p.done + p.tickets, p.parked]).toEqual([9, 1]);
 });
 
 test("every count in the top drawing and filter bar opens the exact number of matching rows and keeps Now place separate from Live", () => {

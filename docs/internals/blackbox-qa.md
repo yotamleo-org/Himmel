@@ -28,7 +28,7 @@ No model is called. The same paths always give the same answer, with the rule, t
 | Q2 | Rerun the model and replay it on real code | A source path in `model-registry.json` |
 | Q3 | Run the proof in a real session, daemon or VM before the go | `qa-triggers.json` and `scripts/verify/live-targets.json` |
 
-A change can need several levels. `level` is the highest and `levels` lists them all. The selector misses some bugs: on the frozen benchmark it reaches 13 of 21, and the manifest marks the eight it misses.
+A change can need several levels. `level` is the highest and `levels` lists them all. The selector misses some bugs: on the frozen benchmark it reaches 12 of 21, and the manifest marks the nine it misses.
 
 ## The verdict contract
 
@@ -58,15 +58,15 @@ Before a fix starts, run the reported failure on unpatched code.
 node scripts/qa/qa-reproduce.mjs --ticket <KEY> --rev <rev> --expected <text> --symptom <regex> --class <class> --out <new dir> [--cwd <dir>] [--timeout <s>] [--json] -- <command...>
 ```
 
-The command runs twice, each time in its own clean checkout of the commit with its own home and scratch, and uncommitted edits never reach it. `--class` is the caller's reading of the kind of bug. `--symptom` is matched against the whole output, so it may span lines, and `^` and `$` match at each line. CRLF line ends are read as plain ones, so a symptom cannot match their carriage return, and an empty match at the very end of the output does not count. For a pattern made of a bare newline, the line the verdict quotes is the next one. Without `bwrap` the command runs with the caller's own access.
+The command runs twice, each time in its own clean checkout of the commit with its own empty home folder and `/tmp`, which are deleted afterwards. The real home folder cannot be read, and uncommitted edits never reach the run. `--class` is the caller's reading of the kind of bug. `--symptom` is matched against the whole output, so it may span lines, and `^` and `$` match at each line. CRLF line ends are read as plain ones, so a symptom cannot match their carriage return, and an empty match at the very end of the output does not count. For a pattern made of a bare newline, the line the verdict quotes is the next one. Without `bwrap` the command runs with the caller's own access.
 
 | Exit | Verdict | What the worker does |
 |---|---|---|
 | 0 | `PREEXISTING`, with `base` and `head` both that commit | The bug is real there and a fix may start. The root cause is not diagnosed |
 | 1 | `NOT-REPRODUCED` | Stop and write no fix |
-| 2 | `INCONCLUSIVE`, or an error | Flaky, cannot start, killed, out of time or no suite slot. Never read it as not reproduced |
+| 2 | `INCONCLUSIVE`, or an error | Flaky, failed without the symptom, cannot start, killed, out of time or no suite slot. Never read it as not reproduced |
 
-A command that fails for a reason other than the symptom, such as a wrong path given to it, still counts as finished and ends as `NOT-REPRODUCED`. The verdict then says so, and its logs must be read before it is accepted. Exit 126 or 127, or a kill, is `INCONCLUSIVE`.
+A command that fails without the symptom, for example because of a wrong path, is `INCONCLUSIVE`: it may never have reached the bug. Read its logs, repair the command and run it again. `NOT-REPRODUCED` needs two runs that end with exit code 0.
 
 ## Model replay
 
@@ -102,14 +102,15 @@ The result covers the model's bounds and the suites that ran, and nothing beyond
 | The check `formal models` | Meaning |
 |---|---|
 | green | Every touched model holds, its planted faults break, and the real code passes |
-| red | The real code breaks: a suite fails twice on the change and passes on the base, or a path check ends with 1 |
-| grey (skipped) | Nothing was touched, or something was **not checked**. Then a warning on the run names the model and the reason |
+| red, `BROKEN` | The real code breaks: a suite fails twice on the change and passes on the base, or a path check ends with 1 |
+| red, `OLD` | The change moved the code and left the model behind. The run names the files and what to do. Bring the model in step in the same pull request; when no step of the model differs, the `--note` of `sync` says why |
+| grey (skipped) | Nothing was touched, or a model that lives here was **not checked**. Then a warning on the run names the model and the reason |
 
-Not checked: the model is not in this repository or has no replay, it was matched to older code, it shows a known fault, Java or the checker is missing, or the time ran out. The job `formal models started, answer: see formal models` is green as soon as they were started; it is no answer.
+Not checked: the model has no replay, it shows a known fault, Java or the checker is missing, a planted copy of the code cannot start, or the time ran out. A model that is still kept in the state repo cannot run there: a warning names it, and it does not hide the answer of the others. The job `formal models started, answer: see formal models` is green as soon as they were started; it is no answer.
 
-The check is not on the list of required checks. No other program refuses a merge for a model, and the check before the upload starts none.
+The check is not on the list of required checks, but the merge service gives back a change with any red check. Where GitHub's merge queue is on, it refuses an entry that is `BROKEN` or `OLD`. The check before the upload starts no model.
 
-**Path checks** are the stronger kind. A replay runs the suites that exist anyway. A path check takes the bad path that the model finds for a planted fault and drives the real code along it, step by step. An entry names `id`, `sources` (a folder ends with `/`) and `cmd`; the command ends with 0 when the code follows the model, 1 when it does not, and anything else when it could not tell. Write a new model this way.
+**Path checks** are the stronger kind. A replay runs the suites that exist anyway. A path check takes the bad path that the model finds for a planted fault and drives the real code along it, step by step. An entry names `id`, `sources` (a folder ends with `/`) and `cmd`; the command ends with 0 when the code follows the model, 1 when it does not, 4 when the code has moved away from the model, and anything else when it could not tell. Write a new model this way.
 
 The judge brief still names a result that somebody made by hand and kept as `qa-replay/<head>.json` in the common git folder.
 
@@ -121,9 +122,9 @@ Every replayed suite of a model has a row for each of the model's sources in `sc
 
 What to expect today:
 
-- **Many models are behind the code.** Such a model, even one that holds, gives `INCONCLUSIVE` until someone re-reads the code against it and runs `sync`. `sync` reruns the model, its controls and the suites, and writes the new blobs only when all of them pass.
+- **A model is kept only where two programs write one record or wait for each other.** The others went out on 2 January 2027; `not_registered` holds the reason for each.
+- **The models that are still in the state repo are behind the code.** They give `INCONCLUSIVE`. They go out or move here; a new model is never put there.
 - **Some checks have a known witness** (`expect: witness` in the registry). They were kept because they found a bug or describe an open risk. They give `MODEL-ONLY` when the suites pass, and the reason says `known` or `NEW`.
-- **Two have no planted control** (`fleet-fill`, `workflow-guards`) and `given-scopes` has no replay suite. They cannot give `CLEAR-BOUNDED` until those exist.
 
 ### Registering a model
 

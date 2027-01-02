@@ -1,7 +1,7 @@
 // the Health page. Pure rendering, no DOM: renderHealth(feed, health, view) → HTML.
-// feed = the doctor feed (null until it lands); health = GET /api/health ({bank, workers, monitoring, mode}),
+// feed = the doctor feed (null until it lands); health = GET /api/health ({bank, monitoring, mode}),
 // null while loading. Every value shown comes from its owner (I1): the feed's rows, the bank ledger
-// row, workers.sh, Prometheus. The one verdict lives here (I6) and only counts what those sources say.
+// row, Prometheus. The one verdict lives here (I6) and only counts what those sources say.
 import { esc } from "./render.js";
 import { docsHref } from "./nav.js";
 
@@ -334,6 +334,6 @@ export function renderHealth(feed, health, view = {}) {
     `<header class="ph"><h1>Health · ${esc(name)}</h1><p>Is himmel working here, what is broken and who fixes it, from the doctor feed and the monitoring tier.</p></header>`,
     `<section id="verdict" class="sec" aria-label="Is this project working right now?">${verdictHtml(feed, own, view.now ?? Date.now())}${tilesHtml(feed, own, open)}</section>`,
     panel ? panel() : "",
-    `<section id="trends" class="sec" aria-labelledby="h-trends"><h2 id="h-trends"><a href="${esc(fleetTrendsHref(view))}" target="_blank" rel="noopener noreferrer">Trends</a></h2><p class="sub">Velocity, cost and health by week, from the weekly roll-up; read-only.</p>${trendsHtml(health)}</section>`,
+    health && health.rollup?.state !== "off" ? `<section id="trends" class="sec" aria-labelledby="h-trends"><h2 id="h-trends"><a href="${esc(fleetTrendsHref(view))}" target="_blank" rel="noopener noreferrer">Trends</a></h2><p class="sub">Velocity, cost and health by week, from the weekly roll-up; read-only.</p>${trendsHtml(health)}</section>` : "",
   ].join("\n")}</div>`;
 }

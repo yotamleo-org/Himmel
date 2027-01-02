@@ -15,88 +15,6 @@
   },
   "models": [
     {
-      "id": "succession-relay",
-      "spec": "scripts/qa/models/SuccessionTally.tla",
-      "config": "scripts/qa/models/SuccessionTally.cfg",
-      "sha256": [
-        {
-          "path": "scripts/qa/models/SuccessionTally.tla",
-          "sha256": "2c97c903b651e790038c8b6ba2d70bf9da75cc82f4a9633da1ae9e285e780dd7"
-        },
-        {
-          "path": "scripts/qa/models/SuccessionTally.cfg",
-          "sha256": "7fe3a5977d2f66384696fd423253816477062ded6bed7049848937f34ca017a2"
-        },
-        {
-          "path": "scripts/qa/models/SuccessionTally-relayed.cfg",
-          "sha256": "fc4ea82e45e49cb3f0fb4c959c09dc015b8ab1317c6b437195e9daa4ed889de5"
-        },
-        {
-          "path": "scripts/qa/models/SuccessionTally-lock.cfg",
-          "sha256": "2cd0d321c9cda9e2358f7903e07d5cc2f91900db9db90c54dd3af5ee4af435f9"
-        },
-        {
-          "path": "scripts/qa/models/SuccessionTally-newest.cfg",
-          "sha256": "1ce7d4f23a617f3dcf710d9e53733df9cd6f56a2d4f86d8ca0cb0142d3b4ef98"
-        },
-        {
-          "path": "scripts/qa/models/SuccessionTally-empty.cfg",
-          "sha256": "f9d10167d29b8a08de3dfcf8c29e8290c89965ee8b5ac89ee9102b981ec487d6"
-        }
-      ],
-      "expect": "holds",
-      "violates": [],
-      "controls": [
-        {
-          "spec": "scripts/qa/models/SuccessionTally.tla",
-          "config": "scripts/qa/models/SuccessionTally-relayed.cfg"
-        },
-        {
-          "spec": "scripts/qa/models/SuccessionTally.tla",
-          "config": "scripts/qa/models/SuccessionTally-lock.cfg"
-        },
-        {
-          "spec": "scripts/qa/models/SuccessionTally.tla",
-          "config": "scripts/qa/models/SuccessionTally-newest.cfg"
-        },
-        {
-          "spec": "scripts/qa/models/SuccessionTally.tla",
-          "config": "scripts/qa/models/SuccessionTally-empty.cfg"
-        }
-      ],
-      "synced": {
-        "commit": "d67da56d385b615ed13b9edaa106180413bfbd46",
-        "blobs": [
-          {
-            "path": "scripts/handover/chief-kit/succession-tracker.sh",
-            "blob": "69cefaa008c1d262141223afb4e1bf258347f0a2"
-          },
-          {
-            "path": "scripts/lib/worker-successor.sh",
-            "blob": "941c84348d0a5bb39163fc6444e8349dc5a3bfbb"
-          },
-          {
-            "path": "scripts/lib/worker-tail-status.sh",
-            "blob": "7f692efe2913b2082035aa7e541d29b226a0eac9"
-          },
-          {
-            "path": "scripts/lib/succession-bullet.sh",
-            "blob": "9b6bbe36718b8e74a4979b8007cf9956cd109958"
-          }
-        ],
-        "note": "Re-read the diff: comments, how a bullet is read (fenced lines, a comma before hand-off) and one grep; which worker counts as closed, replaced, live or quoted is the same"
-      },
-      "replay": [
-        {
-          "cmd": [
-            "bash",
-            "scripts/handover/chief-kit/test-succession-tracker.sh"
-          ]
-        }
-      ],
-      "report_target": "succession-tracker"
-    },
-    {
       "id": "chief-lock",
       "spec": "model-check/protocol-chief-lock-b3af8ed25135de3001d8a16d19713960d8e9c140.5kojtloh/inputs/Model.tla",
       "config": "model-check/protocol-chief-lock-b3af8ed25135de3001d8a16d19713960d8e9c140.5kojtloh/inputs/Model.cfg",
@@ -168,6 +86,36 @@
         {
           "cmd": [
             "bash",
+            "scripts/handover/chief-kit/test-next-dispatchable-b.sh"
+          ]
+        },
+        {
+          "cmd": [
+            "bash",
+            "scripts/handover/chief-kit/test-next-dispatchable-c.sh"
+          ]
+        },
+        {
+          "cmd": [
+            "bash",
+            "scripts/handover/chief-kit/test-next-dispatchable-d.sh"
+          ]
+        },
+        {
+          "cmd": [
+            "bash",
+            "scripts/handover/chief-kit/test-next-dispatchable-e.sh"
+          ]
+        },
+        {
+          "cmd": [
+            "bash",
+            "scripts/handover/chief-kit/test-next-dispatchable-f.sh"
+          ]
+        },
+        {
+          "cmd": [
+            "bash",
             "scripts/lib/test-go-gate.sh"
           ]
         }
@@ -213,14 +161,6 @@
             "blob": "92271b2f9cc6deaf34acd8bdf3b52922dd8c4f21"
           },
           {
-            "path": "scripts/handover/chief-kit/inbox-send.sh",
-            "blob": "a2553f07ea00341ee704d7e50004b016b033d910"
-          },
-          {
-            "path": "scripts/handover/inbox-send.sh",
-            "blob": null
-          },
-          {
             "path": "scripts/handover/chief-kit/append-results.sh",
             "blob": "f82fe3581a2d58d0ee8993b98b7baa91654973e3"
           }
@@ -238,85 +178,6 @@
           "cmd": [
             "bash",
             "scripts/handover/chief-kit/test-append-results.sh"
-          ]
-        },
-        {
-          "cmd": [
-            "bash",
-            "scripts/handover/chief-kit/test-inbox-send.sh"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "retask-inbox-leak",
-      "spec": "model-check/protocol-retask-nonce-leak-b3af8ed25135de3001d8a16d19713960d8e9c140.mllagvif/inputs/Model.tla",
-      "config": "model-check/protocol-retask-nonce-leak-b3af8ed25135de3001d8a16d19713960d8e9c140.mllagvif/inputs/Model.cfg",
-      "sha256": [
-        {
-          "path": "model-check/protocol-retask-nonce-leak-b3af8ed25135de3001d8a16d19713960d8e9c140.mllagvif/inputs/Model.tla",
-          "sha256": "6d6f313988940233cb0a0e0bb03a329a94b67a86e4ac0a63e35ebec1c7b3497d"
-        },
-        {
-          "path": "model-check/protocol-retask-nonce-leak-b3af8ed25135de3001d8a16d19713960d8e9c140.mllagvif/inputs/Model.cfg",
-          "sha256": "5658d262bd2a1599aeaa7d5509b4b13835d5c333cc13885e17ffd52834ff6f88"
-        },
-        {
-          "path": "model-check/protocol-retask-nonce-control-b3af8ed25135de3001d8a16d19713960d8e9c140.83wiuzi7/inputs/Model.tla",
-          "sha256": "6d6f313988940233cb0a0e0bb03a329a94b67a86e4ac0a63e35ebec1c7b3497d"
-        },
-        {
-          "path": "model-check/protocol-retask-nonce-control-b3af8ed25135de3001d8a16d19713960d8e9c140.83wiuzi7/inputs/Model.cfg",
-          "sha256": "b12caf086c8bcbcf87e6cc2a166a2213413826f54ea164e8363b476e6a546938"
-        }
-      ],
-      "expect": "witness",
-      "violates": [
-        "AttackerNeverExpands"
-      ],
-      "controls": [
-        {
-          "spec": "model-check/protocol-retask-nonce-control-b3af8ed25135de3001d8a16d19713960d8e9c140.83wiuzi7/inputs/Model.tla",
-          "config": "model-check/protocol-retask-nonce-control-b3af8ed25135de3001d8a16d19713960d8e9c140.83wiuzi7/inputs/Model.cfg"
-        }
-      ],
-      "synced": {
-        "commit": "b3af8ed25135de3001d8a16d19713960d8e9c140",
-        "blobs": [
-          {
-            "path": "scripts/handover/chief-kit/relay-batch.sh",
-            "blob": "92271b2f9cc6deaf34acd8bdf3b52922dd8c4f21"
-          },
-          {
-            "path": "scripts/handover/chief-kit/inbox-send.sh",
-            "blob": "a2553f07ea00341ee704d7e50004b016b033d910"
-          },
-          {
-            "path": "scripts/handover/inbox-send.sh",
-            "blob": null
-          },
-          {
-            "path": "scripts/handover/chief-kit/append-results.sh",
-            "blob": "f82fe3581a2d58d0ee8993b98b7baa91654973e3"
-          },
-          {
-            "path": "scripts/handover/chief-kit/inbox-audit.sh",
-            "blob": "ccfe4fb647a4e6b37d5280a81b164b554e700fcc"
-          }
-        ],
-        "note": "its code moved again with #8404 (dbccc4df10) and it is not matched since"
-      },
-      "replay": [
-        {
-          "cmd": [
-            "bash",
-            "scripts/handover/chief-kit/test-inbox-audit.sh"
-          ]
-        },
-        {
-          "cmd": [
-            "bash",
-            "scripts/handover/chief-kit/test-inbox-send.sh"
           ]
         }
       ]
@@ -361,14 +222,6 @@
             "blob": "92271b2f9cc6deaf34acd8bdf3b52922dd8c4f21"
           },
           {
-            "path": "scripts/handover/chief-kit/inbox-send.sh",
-            "blob": "a2553f07ea00341ee704d7e50004b016b033d910"
-          },
-          {
-            "path": "scripts/handover/inbox-send.sh",
-            "blob": null
-          },
-          {
             "path": "scripts/handover/chief-kit/append-results.sh",
             "blob": "f82fe3581a2d58d0ee8993b98b7baa91654973e3"
           }
@@ -380,12 +233,6 @@
           "cmd": [
             "bash",
             "scripts/handover/chief-kit/test-relay-batch.sh"
-          ]
-        },
-        {
-          "cmd": [
-            "bash",
-            "scripts/handover/chief-kit/test-inbox-send.sh"
           ]
         }
       ]
@@ -428,14 +275,6 @@
           {
             "path": "scripts/handover/chief-kit/relay-batch.sh",
             "blob": "92271b2f9cc6deaf34acd8bdf3b52922dd8c4f21"
-          },
-          {
-            "path": "scripts/handover/chief-kit/inbox-send.sh",
-            "blob": "a2553f07ea00341ee704d7e50004b016b033d910"
-          },
-          {
-            "path": "scripts/handover/inbox-send.sh",
-            "blob": null
           },
           {
             "path": "scripts/handover/chief-kit/append-results.sh",
@@ -529,61 +368,6 @@
           "cmd": [
             "bash",
             "scripts/handover/chief-kit/test-status-drift-b.sh"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "ticket-flow",
-      "spec": "specs/audits/2026-12-21-ticket-flow-statechart/TicketFlow.tla",
-      "config": "specs/audits/2026-12-21-ticket-flow-statechart/TicketFlow.cfg",
-      "sha256": [
-        {
-          "path": "specs/audits/2026-12-21-ticket-flow-statechart/TicketFlow.tla",
-          "sha256": "6d5d526e46f9eb0a13f30c64afa15ffd143bde0e05a13b7c3b304479de22c2d5"
-        },
-        {
-          "path": "specs/audits/2026-12-21-ticket-flow-statechart/TicketFlow.cfg",
-          "sha256": "1039faa6e2181d86f9f0070988b2bf8207fd34d1c1d1c4b1f581d7c61a4cdbc2"
-        }
-      ],
-      "expect": "witness",
-      "violates": [
-        "WaitingForGoShowsInJira"
-      ],
-      "controls": [],
-      "synced": {
-        "commit": "46ade3bf7c45fda27497558f6ea42452dfca6d4c",
-        "blobs": [
-          {
-            "path": "scripts/lib/ticket-status.sh",
-            "blob": "dd3f5b17359944234a0c268b2968a861664395d6"
-          },
-          {
-            "path": "scripts/handover/chief-kit/worker-jira-status.sh",
-            "blob": "5b6db3a5994966429a6c42054d0372c67674fcf1"
-          },
-          {
-            "path": "scripts/handover/merge-on-green.sh",
-            "blob": "f77fe2cfdac8fa48afbd23beae82269e5e541066"
-          },
-          {
-            "path": "scripts/handover/chief-kit/status-drift.sh",
-            "blob": "8391de1776af6bf43ad3e943f9bdfcdf26fc81aa"
-          }
-        ]
-      },
-      "replay": [
-        {
-          "cmd": [
-            "bash",
-            "scripts/lib/test-ticket-status.sh"
-          ]
-        },
-        {
-          "cmd": [
-            "bash",
-            "scripts/handover/chief-kit/test-worker-jira-status.sh"
           ]
         }
       ]
@@ -714,402 +498,6 @@
       ]
     },
     {
-      "id": "every-merge-go",
-      "spec": "specs/designs/HIMMEL_10488_every_merge_go.tla",
-      "config": "specs/designs/HIMMEL_10488_every_merge_go.cfg",
-      "sha256": [
-        {
-          "path": "specs/designs/HIMMEL_10488_every_merge_go.tla",
-          "sha256": "8590ff0a691ea5bef4a2f7e044fdcf5f7f7369f6a3b0f7b95a985a7ef533c3f8"
-        },
-        {
-          "path": "specs/designs/HIMMEL_10488_every_merge_go.cfg",
-          "sha256": "d8cd8f93014ea88c15cd53a3a42cef644440dfbb067fc0b30b8cbfaf24a1b43f"
-        },
-        {
-          "path": "specs/designs/*-10488-model-controls/red-I1-no-pin.cfg",
-          "sha256": "cc381e1fe90a0fe81bf02febe2912bba4d6bc2bce31504fabcbba00f2840e62d"
-        },
-        {
-          "path": "specs/designs/*-10488-model-controls/red-I2-bind-all.cfg",
-          "sha256": "a2c32e7b7b494c9d423caa9564eed564bba2c1fc72d8d8b87672b1e71d0d2f87"
-        },
-        {
-          "path": "specs/designs/*-10488-model-controls/red-I3-silent-refusal.cfg",
-          "sha256": "17044ac2780d8ecc1f5d83c75c17ca3fbd35e7030eb93b9756d7a6bd01c127ac"
-        }
-      ],
-      "expect": "holds",
-      "violates": [],
-      "controls": [
-        {
-          "spec": "specs/designs/HIMMEL_10488_every_merge_go.tla",
-          "config": "specs/designs/*-10488-model-controls/red-I1-no-pin.cfg"
-        },
-        {
-          "spec": "specs/designs/HIMMEL_10488_every_merge_go.tla",
-          "config": "specs/designs/*-10488-model-controls/red-I2-bind-all.cfg"
-        },
-        {
-          "spec": "specs/designs/HIMMEL_10488_every_merge_go.tla",
-          "config": "specs/designs/*-10488-model-controls/red-I3-silent-refusal.cfg"
-        }
-      ],
-      "synced": {
-        "commit": "a82ee0f11b198d4da7fabfbf4631c94175bc90bd",
-        "blobs": [
-          {
-            "path": "scripts/handover/merge-on-green.sh",
-            "blob": "cc69efa0cdab29c2a4fc50353a521a2336304493"
-          },
-          {
-            "path": "scripts/handover/chief-kit/go.sh",
-            "blob": "76b03c34a0cf2207fc54c3ef5cb6c274e185f6d6"
-          },
-          {
-            "path": "scripts/handover/pr-merge.sh",
-            "blob": "f3ba4889445fd0daf1d5ebb14bbef8659324a5e8"
-          }
-        ]
-      },
-      "replay": [
-        {
-          "cmd": [
-            "bash",
-            "scripts/handover/test-pr-merge.sh"
-          ]
-        },
-        {
-          "cmd": [
-            "bash",
-            "scripts/handover/test-merge-on-green-static-recheck.sh"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "live-family-hold",
-      "spec": "specs/designs/HIMMEL_10557_live_family_hold.tla",
-      "config": "specs/designs/HIMMEL_10557_live_family_hold.cfg",
-      "sha256": [
-        {
-          "path": "specs/designs/HIMMEL_10557_live_family_hold.tla",
-          "sha256": "4a0fd0f6bc50857874c704e054a6763aa6ae127b7e618dbb46bdedf214b21230"
-        },
-        {
-          "path": "specs/designs/HIMMEL_10557_live_family_hold.cfg",
-          "sha256": "b9524bdfde094beee65d79a0850e06d7f4a300550ffb187bd898e693c9b2af1a"
-        },
-        {
-          "path": "specs/designs/*-10557-model-controls/red-I1-no-family-fallback.cfg",
-          "sha256": "2a4182d694de6ab29d352cb0127b78fd99d7e40644a934a57880e1bced37ea13"
-        },
-        {
-          "path": "specs/designs/*-10557-model-controls/red-I2-pseudo-key-seed.cfg",
-          "sha256": "78f46254e2f9ee1b3c3ad8a3e49b2061bee24a30ea102cf3050b62691321b0c5"
-        },
-        {
-          "path": "specs/designs/*-10557-model-controls/red-I3-gate-keys-unread.cfg",
-          "sha256": "dd938fd00b1662035792c30adfbbaa7859d9ddaa09a6bc9e6a693c4aa1c43ed2"
-        }
-      ],
-      "expect": "holds",
-      "violates": [],
-      "controls": [
-        {
-          "spec": "specs/designs/HIMMEL_10557_live_family_hold.tla",
-          "config": "specs/designs/*-10557-model-controls/red-I1-no-family-fallback.cfg"
-        },
-        {
-          "spec": "specs/designs/HIMMEL_10557_live_family_hold.tla",
-          "config": "specs/designs/*-10557-model-controls/red-I2-pseudo-key-seed.cfg"
-        },
-        {
-          "spec": "specs/designs/HIMMEL_10557_live_family_hold.tla",
-          "config": "specs/designs/*-10557-model-controls/red-I3-gate-keys-unread.cfg"
-        }
-      ],
-      "synced": {
-        "commit": "74748d7b174fbc334ccc7a16b197f649ec70faf6",
-        "blobs": [
-          {
-            "path": "scripts/handover/chief-kit/next-dispatchable.sh",
-            "blob": "3a1cf26042c46602ad9b9bb7dcc8d5361c83d76b"
-          },
-          {
-            "path": "scripts/lib/fleet_runtime.py",
-            "blob": "0116006d0d462381841981f458b9879742a67d3d"
-          }
-        ]
-      },
-      "replay": [
-        {
-          "cmd": [
-            "bash",
-            "scripts/handover/chief-kit/test-next-dispatchable.sh"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "write-hold-barrier",
-      "spec": "specs/designs/HIMMEL_10561_gen_briefs_file_gates.tla",
-      "config": "specs/designs/HIMMEL_10561_gen_briefs_file_gates.cfg",
-      "sha256": [
-        {
-          "path": "specs/designs/HIMMEL_10561_gen_briefs_file_gates.tla",
-          "sha256": "6b5ea6874bc98937569088827625c8c77a0a2e61f7a9fe35e0c519cbf999fdec"
-        },
-        {
-          "path": "specs/designs/HIMMEL_10561_gen_briefs_file_gates.cfg",
-          "sha256": "1a185ba059f68b019f4c996a45ce8f64cade54efc4f3e21ac4e783456aff2c86"
-        },
-        {
-          "path": "specs/designs/*-10561-model-controls/red-I1-delete-drops-bucket.cfg",
-          "sha256": "a4cc8ce2f2a1633e4130538396f7cedad12df24f0ca17c08273797a0e57b66e4"
-        },
-        {
-          "path": "specs/designs/*-10561-model-controls/red-I2-no-stub-relaunch-guard.cfg",
-          "sha256": "670134ea5848248ad015d2f489f8bcbc50352c8993e590229ec13cd903e8e369"
-        },
-        {
-          "path": "specs/designs/*-10561-model-controls/red-I3-off-holds-repo.cfg",
-          "sha256": "9180cd6f945314de316592a178c0ac1666fa8f675e9d0a0ce493680e3f2a9c0c"
-        }
-      ],
-      "expect": "holds",
-      "violates": [],
-      "controls": [
-        {
-          "spec": "specs/designs/HIMMEL_10561_gen_briefs_file_gates.tla",
-          "config": "specs/designs/*-10561-model-controls/red-I1-delete-drops-bucket.cfg"
-        },
-        {
-          "spec": "specs/designs/HIMMEL_10561_gen_briefs_file_gates.tla",
-          "config": "specs/designs/*-10561-model-controls/red-I2-no-stub-relaunch-guard.cfg"
-        },
-        {
-          "spec": "specs/designs/HIMMEL_10561_gen_briefs_file_gates.tla",
-          "config": "specs/designs/*-10561-model-controls/red-I3-off-holds-repo.cfg"
-        }
-      ],
-      "synced": {
-        "commit": "74748d7b174fbc334ccc7a16b197f649ec70faf6",
-        "blobs": [
-          {
-            "path": "scripts/hooks/check-write-hold.sh",
-            "blob": "ce2300e28738419c852d7c20896698a3cd535192"
-          },
-          {
-            "path": "scripts/handover/chief-kit/holds.py",
-            "blob": "841b6e387a73d6c1834a89baaa692562c2c900e8"
-          },
-          {
-            "path": "scripts/handover/chief-kit/gen-briefs.py",
-            "blob": "358c7d28a4411e427062a1a9f7b7bef5fc23beeb"
-          }
-        ],
-        "note": "its code moved again with #8404 (dbccc4df10) and it is not matched since"
-      },
-      "replay": [
-        {
-          "cmd": [
-            "bash",
-            "scripts/hooks/test-check-write-hold.sh"
-          ]
-        },
-        {
-          "cmd": [
-            "bash",
-            "scripts/handover/chief-kit/test-holds.sh"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "given-scopes",
-      "spec": "specs/designs/HIMMEL_10314_given_scopes.tla",
-      "config": "specs/designs/HIMMEL_10314_given_scopes.cfg",
-      "sha256": [
-        {
-          "path": "specs/designs/HIMMEL_10314_given_scopes.tla",
-          "sha256": "f78ff400bd90415839c331c31048585228192528b00f7659240a16aeb1d81744"
-        },
-        {
-          "path": "specs/designs/HIMMEL_10314_given_scopes.cfg",
-          "sha256": "e7fc9ab1c08be6909d5cf65508af160283848b943a8db80e739e8beaeb790f8e"
-        },
-        {
-          "path": "specs/designs/*-10314-model-controls/red-I2-primary-only.cfg",
-          "sha256": "c56fb84e69f470984ab16ad1bdc72cf5802fc07b62c7da82f40256d694c88c7f"
-        },
-        {
-          "path": "specs/designs/*-10314-model-controls/red-I4-no-a30.cfg",
-          "sha256": "4fc123e93b1e33c72b0099959d89186c39b3c861be43e4210b0bdda244efa5ec"
-        },
-        {
-          "path": "specs/designs/*-10314-model-controls/red-I8-default-strip.cfg",
-          "sha256": "d75080954c869d0eee2818680952d5d15d018f68f18e79be8a571588faff8671"
-        },
-        {
-          "path": "specs/designs/*-10314-model-controls/red-I9-drop-keys.cfg",
-          "sha256": "aa48edfbd29e5fc9044981a6b1e2095eacfb86e2587f25e4ab4987b1d5fc6d16"
-        }
-      ],
-      "expect": "holds",
-      "violates": [],
-      "controls": [
-        {
-          "spec": "specs/designs/HIMMEL_10314_given_scopes.tla",
-          "config": "specs/designs/*-10314-model-controls/red-I2-primary-only.cfg"
-        },
-        {
-          "spec": "specs/designs/HIMMEL_10314_given_scopes.tla",
-          "config": "specs/designs/*-10314-model-controls/red-I4-no-a30.cfg"
-        },
-        {
-          "spec": "specs/designs/HIMMEL_10314_given_scopes.tla",
-          "config": "specs/designs/*-10314-model-controls/red-I8-default-strip.cfg"
-        },
-        {
-          "spec": "specs/designs/HIMMEL_10314_given_scopes.tla",
-          "config": "specs/designs/*-10314-model-controls/red-I9-drop-keys.cfg"
-        }
-      ],
-      "synced": {
-        "commit": "446124201caf6be69a38f607d0dfd606e59fedf9",
-        "blobs": [
-          {
-            "path": "scripts/adopt.sh",
-            "blob": "e610963475cc91e1dfd25c82d291ffe4baf19666"
-          },
-          {
-            "path": "scripts/himmelctl/lib/migrate-scopes.js",
-            "blob": null
-          },
-          {
-            "path": "scripts/himmelctl/lib/helpers.js",
-            "blob": "557bc2a96f2fb00f3031e9fbb6661f4311973d3f"
-          }
-        ]
-      },
-      "replay": []
-    },
-    {
-      "id": "fleet-fill",
-      "spec": "specs/designs/*-11041-fleet-fill.statechart/FleetFillRun.tla",
-      "config": "specs/designs/*-11041-fleet-fill.statechart/FleetFillRun.cfg",
-      "sha256": [
-        {
-          "path": "specs/designs/*-11041-fleet-fill.statechart/FleetFillRun.tla",
-          "sha256": "d4db12a3b43c17788bff4c9824cf6353c65d60ffff78b51308bf76bc7529fdf9"
-        },
-        {
-          "path": "specs/designs/*-11041-fleet-fill.statechart/FleetFillRun.cfg",
-          "sha256": "d6d8080aebd3fc5fbaa00cdaae9a14b8c38679147e9c45f55683ba13f6908255"
-        }
-      ],
-      "expect": "holds",
-      "violates": [],
-      "controls": [],
-      "synced": {
-        "commit": "10355ae80923ca8a46367dfdbf0d7841f26a39a7",
-        "blobs": [
-          {
-            "path": "scripts/handover/chief-kit/fleet-fill.sh",
-            "blob": null
-          },
-          {
-            "path": "scripts/handover/chief-kit/fill_plan.py",
-            "blob": null
-          },
-          {
-            "path": "scripts/handover/chief-kit/fill_pool.py",
-            "blob": null
-          }
-        ]
-      },
-      "replay": [
-        {
-          "cmd": [
-            "bash",
-            "scripts/handover/chief-kit/test-fleet-fill.sh"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "workflow-guards",
-      "spec": "specs/designs/statechart-*-12739/WorkflowGuards.tla",
-      "config": "specs/designs/statechart-*-12739/WorkflowGuards.cfg",
-      "sha256": [
-        {
-          "path": "specs/designs/statechart-*-12739/WorkflowGuards.tla",
-          "sha256": "8811193815f543a84e527069c3da08be959408ef0286a7ae924caf06ff05b2a1"
-        },
-        {
-          "path": "specs/designs/statechart-*-12739/WorkflowGuards.cfg",
-          "sha256": "07db0dfd6de5d3452c520877f2a4d9db820f747fced86ee9cadcf4a6c0086144"
-        }
-      ],
-      "expect": "holds",
-      "violates": [],
-      "controls": [],
-      "synced": {
-        "commit": "8010b454ad0ca2206db66d626cac2a0156f72e5d",
-        "blobs": [
-          {
-            "path": "scripts/lib/workflow-guards.sh",
-            "blob": null
-          },
-          {
-            "path": "scripts/hooks/antigravity-hook-adapter.sh",
-            "blob": "6ced4190eae4361372f9c90d600e799b1575296b"
-          },
-          {
-            "path": "scripts/hooks/block-rogue-codex-exec.sh",
-            "blob": "a3d0cce19136168fa5563aebd09963d514b0ca59"
-          },
-          {
-            "path": "scripts/codex/codex-exec-shim.sh",
-            "blob": "4d20a764f6a15e986719032e978264157f214b19"
-          },
-          {
-            "path": "scripts/lib/worktree-ceiling.sh",
-            "blob": "5f88bbb322d654f93c21f31e6bdd2560c82d242a"
-          },
-          {
-            "path": "scripts/lanes/pool-budget.mjs",
-            "blob": "67fc0e11d26e4c6f0d731f2a5c08bf8eb1ceb18b"
-          },
-          {
-            "path": "scripts/handover/chief-kit/fill_plan.py",
-            "blob": "15e17469e3f98293921cfa11132a6e0b62cc051d"
-          }
-        ]
-      },
-      "replay": [
-        {
-          "cmd": [
-            "bash",
-            "scripts/lib/test-workflow-guards.sh"
-          ]
-        },
-        {
-          "cmd": [
-            "bash",
-            "scripts/hooks/test-block-rogue-codex-exec.sh"
-          ]
-        },
-        {
-          "cmd": [
-            "bash",
-            "scripts/lib/test-worktree-ceiling.sh"
-          ]
-        }
-      ]
-    },
-    {
       "id": "api-credit-ledger",
       "spec": "scripts/qa/models/SpendLedger.tla",
       "config": "scripts/qa/models/SpendLedger.cfg",
@@ -1144,18 +532,18 @@
         }
       ],
       "synced": {
-        "commit": "d67da56d385b615ed13b9edaa106180413bfbd46",
+        "commit": "2c45d6927ce77d2d32b0836176611cad4d173594",
         "blobs": [
           {
             "path": "scripts/lib/api-credit-state.mjs",
-            "blob": "c5a95a60c49c53f401e000f7ff70ba2d4590286f"
+            "blob": "d3de7d336443a74b0a332d6c9205872dc4bba984"
           },
           {
             "path": "scripts/jira/src/release/allowance.ts",
             "blob": "9807c84ea5a7caeea0f57d3b561160855806433c"
           }
         ],
-        "note": "Re-read the code: reserve and settle still read, check and save under the one lock. Settle can also book the late price of a timed-out job; that belongs to the sweep the model leaves out"
+        "note": "Re-read the diff: one new command that reads what is left on each account and prints it. Reserve, settle and the one lock are the same. Settle can also book the late price of a timed-out job; that belongs to the sweep the model leaves out"
       },
       "replay": [
         {
@@ -1242,6 +630,10 @@
       "reason": "control draft that holds, so it controls nothing"
     },
     {
+      "spec": "model-check/protocol-retask-nonce-leak-*/inputs/*.tla",
+      "reason": "the message file it modelled was removed"
+    },
+    {
       "spec": "model-check/protocol-retask-nonce-retire-*.jw8peisv/inputs/*.tla",
       "reason": "exceeds the 60 s bound; retask-chief-retire is the bounded run"
     },
@@ -1307,11 +699,11 @@
     },
     {
       "spec": "model-check/pr-4233-25b930b619c5df43a51e2a6daebede5a54d76e2b-succession-tracker.BKvYok/inputs/Succession.tla",
-      "reason": "the tally before it knew closed, replaced and relaunched workers; replaced by scripts/qa/models/SuccessionTally.tla"
+      "reason": "the tally before it knew closed, replaced and relaunched workers; replaced by specs/models/succession-relay/SuccessionTally.tla"
     },
     {
       "spec": "model-check/pr-4233-25b930b619c5df43a51e2a6daebede5a54d76e2b-succession-tracker.gHkBzk/inputs/Succession.tla",
-      "reason": "the tally before it knew closed, replaced and relaunched workers; replaced by scripts/qa/models/SuccessionTally.tla"
+      "reason": "the tally before it knew closed, replaced and relaunched workers; replaced by specs/models/succession-relay/SuccessionTally.tla"
     },
     {
       "spec": "specs/designs/HIMMEL_10444_merge_and_go_gates.tla",
@@ -1324,6 +716,58 @@
     {
       "spec": "model-check/pr-4144-*.T8SGlM/inputs/*.tla",
       "reason": "replaced by scripts/handover/queue-lock-model/QueueLock.tla"
+    },
+    {
+      "spec": "specs/models/succession-relay/SuccessionTally.tla",
+      "reason": "taken out of the register on 2 January 2027: the hand-over from worker to worker is being taken out"
+    },
+    {
+      "spec": "specs/audits/2026-12-21-ticket-flow-statechart/TicketFlow.tla",
+      "reason": "taken out of the register on 2 January 2027: a ticket no longer waits for a signed yes"
+    },
+    {
+      "spec": "specs/designs/HIMMEL_10488_every_merge_go.tla",
+      "reason": "taken out of the register on 2 January 2027: the signed yes before a merge was taken out"
+    },
+    {
+      "spec": "specs/designs/HIMMEL_10557_live_family_hold.tla",
+      "reason": "taken out of the register on 2 January 2027: one program reads and decides, nothing is written by two"
+    },
+    {
+      "spec": "specs/designs/HIMMEL_10561_gen_briefs_file_gates.tla",
+      "reason": "taken out of the register on 2 January 2027: the file holds are switched off and go"
+    },
+    {
+      "spec": "specs/designs/HIMMEL_10314_given_scopes.tla",
+      "reason": "taken out of the register on 2 January 2027: one installer, one writer"
+    },
+    {
+      "spec": "specs/designs/*-11041-fleet-fill.statechart/FleetFillRun.tla",
+      "reason": "taken out of the register on 2 January 2027: one program plans and starts"
+    },
+    {
+      "spec": "specs/designs/statechart-*-12739/WorkflowGuards.tla",
+      "reason": "taken out of the register on 2 January 2027: it only answers yes or no and shares no record"
+    },
+    {
+      "spec": "specs/models/every-merge-go/EveryMergeGo.tla",
+      "reason": "taken out of the register on 2 January 2027: the signed yes before a merge was taken out"
+    },
+    {
+      "spec": "specs/audits/2026-11-18-recovery-statechart/LaunchAttempt093.tla",
+      "reason": "taken out of the register on 2 January 2027: it describes the worker start of 18 November 2026"
+    },
+    {
+      "spec": "specs/designs/HIMMEL_10717_hook_file_bypass_at_dispatch.tla",
+      "reason": "taken out of the register on 2 January 2027: it describes one fault that was repaired"
+    },
+    {
+      "spec": "specs/designs/HIMMEL_10718_start_signal.tla",
+      "reason": "taken out of the register on 2 January 2027: it describes one fault that was repaired"
+    },
+    {
+      "spec": "specs/audits/2026-12-28-quality-layer-statechart/**.tla",
+      "reason": "taken out of the register on 2 January 2027: models of a plan, never of code"
     }
   ]
 }

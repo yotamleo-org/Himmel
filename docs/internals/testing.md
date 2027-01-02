@@ -552,6 +552,15 @@ to match the language.
 - `# billed-daemon: <capIdentifier>` names the cap a long-running daemon
   uses to bound its calls.
 
+A call that only uses the signed-in Claude plan needs no header when it goes through
+`bash scripts/lib/plan-claude.sh [claude options] < prompt`. That starter removes
+every key from the environment, reads none of the user's or the project's settings
+files, and refuses an option that could bring a key back. On a test machine that
+runs on a paid key it refuses to start. It does not decide how the user is signed
+in (an account billed by use stays billed by use) or what an organisation's managed
+settings say. A direct `claude -p` keeps its header, because its text cannot show
+which key it will find.
+
 Run `bash scripts/ci/test-billed-optin.sh --lint` to check the headers.
 The lint looks for each declared option or cap in the code. Test the
 refusal path too, so a missing opt-in cannot trigger a billed call.
@@ -630,7 +639,10 @@ worker never types `ssh`; `launch-guest.sh` is the one exception, because it
 runs the session over its own known_hosts-pinned ssh. It launches
 `claude -p --permission-mode acceptEdits` on the guest, never a skip-permissions
 flag, after a usage preflight; a `SKIPPED-*` verdict refuses with exit 2 and no
-session. A quota or 429 stops the run; there is no retry. Add `--dry-run` to
+session. The session runs on OpenRouter with the `OPENROUTER_TEST_API_KEY` of this
+computer, which is the first line of ssh's input and is on no command line, in no
+log and in no guest file; without the key it refuses with exit 2, and a Claude
+login stored in the guest stops it with exit 4. A quota or 429 stops the run; there is no retry. Add `--dry-run` to
 print the command without any preflight. Every launch pins ssh to
 `~/.himmel/vm/known_hosts/<vm>`. The unit rows are in
 `scripts/vm/test-launch-guest.sh`.

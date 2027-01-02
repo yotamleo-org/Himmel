@@ -102,45 +102,6 @@ function slash_breaks(s, i, n,   c, q, depth, rep) {
     return 0
 }
 
-function scan_prim_ok(s, start_q, require_code,   n, i, c, q, p, endp, saw_code) {
-    n = length(s)
-    q = start_q
-    saw_code = (require_code ? 0 : 1)
-    for (i = 1; i <= n; i++) {
-        c = substr(s, i, 1)
-        if (q == "'") {
-            if (c == "'") q = ""
-        } else if (q == "$'") {
-            if (c == "\\") { i++; continue }
-            if (c == "'") q = ""
-        } else if (q == "\"") {
-            if (c == "\\") { i++; continue }
-            if (c == "$" && substr(s, i + 1, 1) == "(") {
-                endp = scan_cmdsub(s, i, n)
-                if (substr(s, endp, 1) == ")") { i = endp; continue }
-            }
-            if (c == "`") {
-                endp = scan_backtick(s, i, n)
-                if (substr(s, endp, 1) == "`") { i = endp; continue }
-            }
-            if (c == "\"") q = ""
-        } else {
-            if (c == "\\") { saw_code = 1; i++; continue }
-            if (c == "$" && substr(s, i + 1, 1) == "'") { saw_code = 1; q = "$'"; i++; continue }
-            if (c == "'" || c == "\"") { saw_code = 1; q = c; continue }
-            if (c == "#") {
-                p = (i == 1) ? "" : substr(s, i - 1, 1)
-                if (i == 1 || p ~ /[[:space:];&|()]/) {
-                    if (saw_code && substr(s, i) ~ /(^|[[:space:]])# prim-ok:[[:space:]]*[^[:space:]]/) return "OK"
-                    return ""
-                }
-            }
-            if (c !~ /[[:space:]]/) saw_code = 1
-        }
-    }
-    return q
-}
-
 function broken_tmpdir(s,   found, word) {
     while (match(s, ENVIRON["PLAIN_TMPDIR"])) {
         found = substr(s, RSTART, RLENGTH)
@@ -154,11 +115,83 @@ function broken_tmpdir(s,   found, word) {
     return s ~ ENVIRON["PRIM_TMPDIR"]
 }
 
-function has_prim_ok(s,   r) {
-    r = scan_prim_ok(s, "", 0)
-    if (r == "OK") return 1
-    if (r == "'" || r == "\"") return (scan_prim_ok(s, r, 1) == "OK")
-    if (r == "" && match(s, /^[[:space:]]*['"]/)) return (scan_prim_ok(s, substr(s, RLENGTH, 1), 1) == "OK")
+function hold_finding(tag, line, raw) {
+    held[++held_n] = file[FILENAME] OFS tag OFS line OFS raw
+}
+
+function release_held(   i) {
+    for (i = 1; i <= held_n; i++) if (!linux_known) print held[i]
+    held_n = 0
+}
+
+function note_temps(s,   name, value, flags) {
+    while (match(s, /(^|[[:space:];&|({])[A-Za-z_][A-Za-z0-9_]*=/)) {
+        name = substr(s, RSTART, RLENGTH - 1)
+        sub(/^[^A-Za-z_]/, "", name)
+        s = value = substr(s, RSTART + RLENGTH)
+        sub(/^"/, "", value)
+        delete temp[name]
+        if (value ~ /^[$]\([[:space:]]*(tmpdir|mktemp)([[:space:]]|\))/) {
+            value = substr(value, 1, scan_cmdsub(value, 1, length(value)) - 1)
+            sub(/^[$]\([[:space:]]*(tmpdir|mktemp)/, "", value)
+            flags = ""
+            while (match(value, /^[[:space:]]+-[A-Za-z]+/)) { flags = flags substr(value, RSTART, RLENGTH); value = substr(value, RLENGTH + 1) }
+            sub(/^[[:space:]]+/, "", value)
+            if (flags ~ /t/ || value ~ /^--tmpdir([[:space:])]|$)/ || value !~ /^["']?[^[:space:]"'0-9<>|&;)]/) temp[name] = "far"
+            sub(/^["']/, "", value)
+            if (value ~ /^\// || temp[leading_var(value)] == "far") temp[name] = "far"
+        } else if (value ~ /^["']?\/[[:alnum:]]/) temp[name] = "far"
+        else if (temp[leading_var(value)] ~ /far|own/) temp[name] = temp[leading_var(value)]
+        else {
+            sub(/[[:space:];"'|&)].*/, "", value)
+            if (value ~ /[$][$]|[$][(]|PID|RANDOM|NONCE/ || names_own(value)) temp[name] = "own"
+            else if (value ~ /[$].*[\/.]|^[[:alnum:]._]/) temp[name] = "fixed"
+        }
+    }
+}
+
+function names_own(s,   name) {
+    while (match(s, /[$][{]?[A-Za-z_][A-Za-z0-9_]*/)) {
+        name = substr(s, RSTART, RLENGTH)
+        sub(/^[$][{]?/, "", name)
+        if (temp[name] == "own") return 1
+        s = substr(s, RSTART + RLENGTH)
+    }
+    return 0
+}
+
+function leading_var(s) {
+    if (!match(s, /^["']?[$][{]?[A-Za-z_][A-Za-z0-9_]*/)) return ""
+    s = substr(s, 1, RLENGTH)
+    sub(/^["']?[$][{]?/, "", s)
+    return s
+}
+
+function torn_replace(s,   name, to) {
+    while (match(s, /(^|[^[:alnum:]_-])mv[[:space:]]+(-[A-Za-z-]*[[:space:]]+)*["']?[$][{]?[A-Za-z_]*([Tt][Mm][Pp]|[Tt][Ee][Mm][Pp])[A-Za-z0-9_]*/)) {
+        name = substr(s, RSTART, RLENGTH)
+        sub(/.*[$][{]?/, "", name)
+        s = to = substr(s, RSTART + RLENGTH)
+        sub(/^[^[:space:]]*[[:space:]]+/, "", to)
+        if (temp[name] == "fixed") return 1
+        if (temp[name] == "far" && temp[leading_var(to)] != "far") return 1
+    }
+    return 0
+}
+
+function handled(before, after) {
+    sub(/;.*/, "", after)
+    if (after ~ /[|][|][[:space:]]*(true|:)([[:space:];)"]|$)/) return 0
+    return before ~ /(^|[^[:alnum:]_-])(if|elif|while|until)[[:space:]][^;]*$/ || after ~ /[|][|]|&&/
+}
+
+function lone_path(s,   before) {
+    while (match(s, /(^|[^[:alnum:]_.\/-])(readlink[[:space:]]+-f|realpath)[[:space:]]/)) {
+        before = substr(s, 1, RSTART)
+        s = substr(s, RSTART + RLENGTH)
+        if (s ~ /^(-[A-Za-z]+[[:space:]]+)*\/nonexist/) path_known = 1
+        if (!path_known && !handled(before, s)) return 1
+    }
     return 0
 }
 
@@ -2129,6 +2162,11 @@ FNR == 1 {
     mkdir_chain = ""
     for (v in tracked) delete tracked[v]
     for (v in scratch) delete scratch[v]
+    for (v in temp) delete temp[v]
+    release_held()
+    linux_known = (FILENAME ~ /\/evidence\/drivers\//)
+    flock_known = path_known = 0
+    temp["TMPDIR"] = "far"
     for (v in bash_var) delete bash_var[v]
     has_bash_var = 0
     st = 0
@@ -2153,7 +2191,7 @@ FNR == 1 {
     delete hd_strip_q
     delete hd_quoted_q
     delete hd_skip_q
-    primitives = FILENAME !~ /\/(prim\.sh|canon-path\.sh|test-[^\/]*|tests\/.*|fixtures\/.*)$/
+    primitives = FILENAME !~ /\/(prim\.sh|canon-path\.sh|test-[^\/]*|tests\/.*|fixtures\/.*|testdata\/.*)$/
     advisory = FILENAME !~ /scripts\/lint\/(test-)?shell-lint\.sh$/
     testfile = FILENAME ~ /(^|\/)(test(lib)?-[^\/]*|tests\/.*)$/ && FILENAME !~ /(^|\/)fixtures\//
     mkdir_advisory = primitives && !testfile && FILENAME !~ /\/evidence\/drivers\//
@@ -2253,6 +2291,8 @@ FNR == 1 {
     if ($0 ~ ENVIRON["REGEX_CLASS_CMD"] && $0 ~ ENVIRON["PCRE_CLASS"]) finding("regex-class", FNR, $0)
     if ($0 ~ ENVIRON["BASH32"] || quoted_slash_subst($0)) finding("bash32", FNR, $0)
     if ($0 ~ ENVIRON["ECHO_FLAG"]) finding("echo-e", FNR, $0)
+    if (!hd_skip_cur && $0 ~ /(^|[^[:alnum:]_.\/-])cd[[:space:]]+(-[LPe]+[[:space:]]+|--[[:space:]]+)*"?([$][(]|`)[[:space:]]*([A-Za-z_]+=[^[:space:]]*[[:space:]]+)*([^[:space:]()`"]*\/)?(mktemp|tmpdir|himmel_tmp_root)([^[:alnum:]_-]|$)/)
+        finding("cd-temp", FNR, $0 " <- when no folder can be made, cd \"\" stays in the current one before bash 5.3, and the cleanup then removes that: take the folder first, t=$(mktemp -d ...) && t=$(cd \"$t\" && pwd -P) || exit 1")
     if (lang_first && /^\[ -n "[$][{]LC_ALL:-[}][$][{]LANG:-[}]" \] [|][|] export LANG=C[[:space:]]*(#.*)?$/) lang_at_start = 1
     if (/[^[:space:]]/) lang_first = 0
     if (!lang_at_start && !hd_skip_cur && index($0, "$(") && /(LC_[A-Z]+|LANG)=/) {
@@ -2262,14 +2302,18 @@ FNR == 1 {
     if (ENVIRON["PRIM_PROBE"] != "") while (sub(ENVIRON["PRIM_PROBE"], " ", code)) {}
     if (code ~ ENVIRON["MKTEMP_NOARG"]) finding("mktemp", FNR, $0)
     if (testfile && $0 ~ ENVIRON["COPIED_PROGRAM"]) finding("copied-program", FNR, $0)
-    if (primitives && !has_prim_ok($0) && !has_prim_ok(previous)) {
-        if (broken_tmpdir(code)) finding("prim-tmpdir", FNR, $0)
-        if (code ~ ENVIRON["PRIM_LOCK"]) finding("prim-lock", FNR, $0)
-        if (code ~ ENVIRON["PRIM_ATOMIC"]) finding("prim-atomic", FNR, $0)
-        if (code ~ ENVIRON["PRIM_CANON"]) finding("prim-canon", FNR, $0)
+    if (primitives) {
+        code = strip_unquoted_comment(code)
+        note_temps(code)
+        if (code ~ /(uname|OSTYPE).*([^!]=[[:space:]]*["']?[Ll]inux[*"']*[[:space:]]*\]+[[:space:]]*[|][|]|!=[[:space:]]*["']?[Ll]inux).*(exit|die)([^[:alnum:]_]|$)|(uname|OSTYPE)[^|]*[[:space:](][Ll]inux[*]?\)[[:space:]]*;;[[:space:]]*[*]\).*(exit|die)([^[:alnum:]_]|$)/) linux_known = 1
+        if (strip_unquoted_comment($0) ~ /(command[[:space:]]+-v|type[[:space:]]+(-[pPt][[:space:]]+)?|which)[[:space:]]*flock/) flock_known = 1
+        if (FILENAME !~ /\/evidence\/drivers\// && broken_tmpdir(code)) finding("prim-tmpdir", FNR, $0)
+        if (!flock_known && code ~ /(^|[^[:alnum:]_.\/-])flock[[:space:]]+(-|[0-9]|["']?[$\/])/) hold_finding("prim-lock", FNR, $0)
+        if (torn_replace(code) || code ~ /(^|[^[:alnum:]_-])sed[[:space:]]+-i[[:space:]]*(''|"")/) finding("prim-atomic", FNR, $0)
+        if (lone_path(code)) hold_finding("prim-canon", FNR, $0)
     }
     octal_arith()
     kill_after()
 }
 
-END { finish_mkdir_claim("") }
+END { finish_mkdir_claim(""); release_held() }

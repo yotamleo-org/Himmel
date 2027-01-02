@@ -51,7 +51,7 @@ command -v jq >/dev/null 2>&1 || { echo "known-bugs-sync: jq not found" >&2; exi
 if [ -n "${KBS_JIRA:-}" ]; then
     JIRA=("$KBS_JIRA")
 else
-    PRIMARY=$(git -C "$HERE" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) && PRIMARY="${PRIMARY%/.git}" || PRIMARY="" # swallow-ok: no checkout leaves the CLI path empty and the first read fails by name
+    PRIMARY=$(git -C "$HERE" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) && PRIMARY="${PRIMARY%/.git}" || PRIMARY=""
     JIRA=(node "$PRIMARY/scripts/jira/dist/index.js")
 fi
 export JIRA_PROJECT_KEY="${JIRA_PROJECT_KEY:-HIMMEL}"
@@ -72,8 +72,8 @@ epoch() {
 }
 iso() { date -u -d "@$1" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -r "$1" +%Y-%m-%dT%H:%M:%SZ; } # gnu-ok: GNU date -d first, BSD date -r after
 
-links=$("${JIRA[@]}" links "$CHECKER" 2>/dev/null) || { echo "known-bugs-sync: jira links $CHECKER failed" >&2; exit 1; } # swallow-ok: a failed read exits 1 by name, nothing is written
-hist=$("${JIRA[@]}" history "$CHECKER" --json 2>/dev/null) || { echo "known-bugs-sync: jira history $CHECKER failed" >&2; exit 1; } # swallow-ok: a failed read exits 1 by name, nothing is written
+links=$("${JIRA[@]}" links "$CHECKER" 2>/dev/null) || { echo "known-bugs-sync: jira links $CHECKER failed" >&2; exit 1; }
+hist=$("${JIRA[@]}" history "$CHECKER" --json 2>/dev/null) || { echo "known-bugs-sync: jira history $CHECKER failed" >&2; exit 1; }
 
 jira_keys=$(printf '%s\n' "$links" | awk -F'\t' -v c="$CHECKER" '
     $2 == "Relates" { for (i = 3; i <= 4; i++) { sub(/^(inward|outward)=/, "", $i); if ($i != c) print $i } }')

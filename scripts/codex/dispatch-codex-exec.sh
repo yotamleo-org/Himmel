@@ -942,7 +942,7 @@ _probe_fail() {
         done
         [ -z "${REVIEW_HOME:-}" ] || reason="${reason//"$REVIEW_HOME"/<review-home>}"
         [ -z "${WORKTREE:-}" ] || reason="${reason//"$WORKTREE"/<workspace>}"
-        [ -z "${HOME:-}" ] || reason="${reason//"$HOME"/"$_tilde"}"
+        [ -z "${HOME:-}" ] || reason="${reason//"$HOME"/$_tilde}"
         reason="$(printf '%s' "$reason" | tr '\r\n' '  ' | sed -e 's/[[:space:]]\{1,\}/ /g' -e 's/^ //; s/ $//' | cut -c1-300)"
     fi
     if [ -n "$reason" ]; then

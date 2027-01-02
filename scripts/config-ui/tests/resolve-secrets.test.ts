@@ -139,15 +139,15 @@ test("a page read during a slow re-read waits for it and masks a newly listed va
 
 const WORDED = "made-up-listed-value";
 for (const [where, place] of [
-  ["the .env", (b: ReturnType<typeof boot>) => { writeFileSync(join(dir, "root", ".env"), `BITBUCKET_EMAIL=${WORDED}\n`); }],
-  ["the keyring", (b: ReturnType<typeof boot>) => { b.k.put("BITBUCKET_EMAIL", WORDED); }],
+  ["the .env", (b: ReturnType<typeof boot>) => { writeFileSync(join(dir, "root", ".env"), `CONFLUENCE_EMAIL=${WORDED}\n`); }],
+  ["the keyring", (b: ReturnType<typeof boot>) => { b.k.put("CONFLUENCE_EMAIL", WORDED); }],
   ["the Telegram bridge's .env", () => { mkdirSync(join(dir, "home", ".claude", "channels", "telegram"), { recursive: true }); writeFileSync(join(dir, "home", ".claude", "channels", "telegram", ".env"), `TELEGRAM_BOT_TOKEN=${WORDED}\n`); }],
-  ["the MCP secret folder", () => { mkdirSync(join(dir, "home", ".config", "himmel", "mcp-secrets", "made-up"), { recursive: true }); writeFileSync(join(dir, "home", ".config", "himmel", "mcp-secrets", "made-up", "BITBUCKET_EMAIL"), `${WORDED}\n`); }],
+  ["the MCP secret folder", () => { mkdirSync(join(dir, "home", ".config", "himmel", "mcp-secrets", "made-up"), { recursive: true }); writeFileSync(join(dir, "home", ".config", "himmel", "mcp-secrets", "made-up", "CONFLUENCE_EMAIL"), `${WORDED}\n`); }],
   ["himmel.conf", () => { mkdirSync(join(dir, "home", ".himmel"), { recursive: true }); writeFileSync(join(dir, "home", ".himmel", "himmel.conf"), `TELEGRAM_CHAT_ID=${WORDED}\n`); }],
 ] as const) {
   test(`a listed secret is masked whatever its name or store: ${where}`, async () => {
     let t = Date.now();
-    const b = boot(() => t, { STUB_LEAK: WORDED, BITBUCKET_EMAIL: "" });
+    const b = boot(() => t, { STUB_LEAK: WORDED, CONFLUENCE_EMAIL: "" });
     expect(await (await b.preview()).text()).toContain(WORDED);
     place(b);
     t += 6_000;
@@ -166,7 +166,7 @@ test("a listed secret held only in the environment is masked whatever its name",
 
 for (const [where, path] of [
   ["the Telegram bridge's .env", [".claude", "channels", "telegram", ".env"]],
-  ["a key in the MCP secret folder", [".config", "himmel", "mcp-secrets", "made-up", "BITBUCKET_EMAIL"]],
+  ["a key in the MCP secret folder", [".config", "himmel", "mcp-secrets", "made-up", "CONFLUENCE_EMAIL"]],
   ["himmel.conf", [".himmel", "himmel.conf"]],
 ] as const) {
   test(`${where} that cannot be read gives no answer`, async () => {
@@ -472,7 +472,7 @@ storing("the roll-up's answer masks a value stored while its job probe ran", asy
     const file = join(d, "weekly.jsonl");
     writeFileSync(file, JSON.stringify({ kind: "week", key: SECRET, partial: false, since: "a", until: "b", delta: { merges: null, cost_eq_per_ticket: null, red_main: null }, merges: 10, cost_eq_per_ticket: 100, red_main: 1 }) + "\n");
     script(join("cad", "scripts", "eval", "rollup-cadence.sh"), GATED_SH("echo ARMED"));
-    return { WEEKLY_ROLLUP_FILE: file };
+    return { WEEKLY_ROLLUP_FILE: file, HIMMEL_STATUS_OPERATOR_VIEW: "on" };
   };
   const b = boot(undefined, {}, rollup);
   await masked(await whileStored(b, () => b.get("/api/rollup")));

@@ -86,7 +86,7 @@ if [ "${#_missing[@]}" -gt 0 ]; then
       node)    echo "    node      — https://nodejs.org (need v18+; nvm or fnm also works)" >&2 ;;
       npm)     echo "    npm       — bundled with node 18+; if missing, reinstall node" >&2 ;;
       bun)     echo "    bun       — https://bun.sh (runs handover armed-resume, qmd search, the Telegram bridge, obsidian-triage tools)" >&2 ;;
-      python3) echo "    python3   — 3.10+; system python on most distros, brew install python on macOS" >&2 ;;
+      python3) echo "    python3   — 3.9+; system python on most distros and macOS, or brew install python" >&2 ;;
       jq)      echo "    jq        — brew install jq (macOS) | install jq with your Linux package manager" >&2 ;;
       gh)      echo "    gh        — https://cli.github.com (GitHub CLI v2.x)" >&2 ;;
       mktemp)  echo "    mktemp    — usually bundled with coreutils; reinstall coreutils" >&2 ;;
@@ -173,7 +173,7 @@ if ! bash "$REPO_ROOT/scripts/hooks/install-main-ref-transaction.sh"; then
 fi
 bash "$REPO_ROOT/scripts/hooks/install-worktree-owner-hook.sh" || echo "  WARNING: worktree owner hook not installed. Setup continues without owner records." >&2
 
-echo "[3/9] Installing Jira + Bitbucket CLIs..."
+echo "[3/9] Installing the Jira CLI..."
 if command -v node &>/dev/null; then
   if [ -d "$REPO_ROOT/scripts/jira/node_modules" ] && [ -f "$REPO_ROOT/scripts/jira/dist/index.js" ]; then
     echo "  jira CLI already built (node_modules + dist present) -- skipping install + build"
@@ -183,6 +183,8 @@ if command -v node &>/dev/null; then
       && npm ci --silent \
       && npm run build --silent \
       && NPM_CONFIG_PREFIX="$HOME/.local" npm link)
+    ( HIMMEL_UPDATE_LIB=1 . "$REPO_ROOT/scripts/himmel-update.sh" && _rs_stamp_built jira_cli "$(_rs_source_stamp jira_cli)" ) \
+      || echo "  WARNING: could not note what the jira CLI was built from; the page Health will ask for a rebuild." >&2
     echo "  jira CLI installed. Run: jira --help"
   fi
 else
@@ -190,15 +192,13 @@ else
   echo "  cd scripts/jira && npm ci && npm run build && NPM_CONFIG_PREFIX=\"\$HOME/.local\" npm link"
 fi
 
-if command -v node &>/dev/null && [ -f "$REPO_ROOT/scripts/bitbucket/package.json" ]; then
-  if [ -d "$REPO_ROOT/scripts/bitbucket/node_modules" ] && [ -f "$REPO_ROOT/scripts/bitbucket/dist/index.js" ]; then
-    echo "  Bitbucket CLI already built (node_modules + dist present) -- skipping."
-  elif (cd "$REPO_ROOT/scripts/bitbucket" && npm ci --silent && npm run build --silent); then
-    echo "  Bitbucket CLI built (used only when the repo origin is a Bitbucket Cloud remote)."
-  else
-    echo "  WARNING: Bitbucket CLI build failed -- continuing (only needed for a Bitbucket forge)." >&2
-  fi
-fi
+remove_old_bitbucket_build() {
+  local tool="$REPO_ROOT/scripts/bitbucket"
+  [ -d "$tool" ] && [ ! -e "$tool/package.json" ] || return 0
+  rm -rf "$tool/dist" "$tool/node_modules" "$tool/bun.lock"
+  rmdir "$tool" || echo "  $tool still holds files that are not Himmel's -- left alone."
+}
+remove_old_bitbucket_build
 
 echo "[4/9] Registering qmd collection 'himmel'..."
 bash "$REPO_ROOT/scripts/lib/fix-qmd-stub.sh" || echo "  WARNING: fix-qmd-stub failed — continuing." >&2
@@ -271,10 +271,8 @@ if [ "$_user_scope" -eq 1 ]; then
   if ! bash "$REPO_ROOT/scripts/lib/wire-himmel-repo.sh" "$_user_settings" "$REPO_ROOT"; then
     echo "  WARNING: wire-himmel-repo failed; setup continues." >&2
   fi
-  bash "$REPO_ROOT/scripts/lib/wire-pretooluse-hooks.sh" "$_user_settings" "$REPO_ROOT" \
+  bash "$REPO_ROOT/scripts/lib/wire-pretooluse-hooks.sh" --user "$_user_settings" "$REPO_ROOT" \
     || echo "  WARNING: wire-pretooluse-hooks failed; setup continues." >&2
-  bash "$REPO_ROOT/scripts/lib/wire-pretooluse-hooks.sh" --sessionstart "$_user_settings" "$REPO_ROOT" "inject-initiative.sh" \
-    || echo "  WARNING: wire SessionStart inject-initiative failed; setup continues." >&2
   if ! bash "$REPO_ROOT/scripts/lib/detect-hook-dup.sh" "$_user_settings" "$REPO_ROOT/.claude/settings.json" "$REPO_ROOT"; then
     :
   fi

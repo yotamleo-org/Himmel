@@ -26,6 +26,7 @@ CANARY_KEYS="JIRA_API_TOKEN ANTHROPIC_API_KEY OPENROUTER_API_KEY TELEGRAM_BOT_TO
 GUEST_TREE=""
 STAGE_TIMEOUT="${HIMMEL_T3_STAGE_TIMEOUT:-1800}"
 . "$REPO_ROOT/scripts/lib/prim.sh"
+. "$REPO_ROOT/scripts/lib/flock.sh"
 
 INSTALL_CMD="${HIMMEL_T3_INSTALL_CMD:-HIMMEL_USER_SCOPE_INSTALL=1 node scripts/himmelctl/bin.js install --scope user}"
 UPGRADE_CMD="${HIMMEL_T3_UPGRADE_CMD:-$INSTALL_CMD}"
@@ -52,6 +53,9 @@ INV_ALLOW_HOME_DIRS=(
     'npm creates its home when claude plugin install runs it; theirs::\.npm(/_logs)?$'
     'pre-commit creates its shared cache directory on pre-commit install; theirs::\.cache/pre-commit$'
 )
+INV_ALLOW_TMP_DIRS=(
+    'claude plugin install makes an empty session folder for each call when the plugin is already there; theirs::claude-[0-9]+/-[A-Za-z0-9-]+(/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}(/started)?)?$'
+)
 INV_ALLOW_TMP=(
     'bun, node-gyp and Claude Code scratch in the system temp dir::bunx-[0-9]+-node-gyp@latest(/bun\.lock$|/package\.json$|/node_modules(/|$)|$)|\.[0-9a-f]+-C4\.node-gyp(/node-gyp)?$|claude-[0-9]+$'
     'Claude Code writes its certificate and git settings scratch when himmel install runs claude plugin commands; theirs::claude-host-[0-9]+(/command-git-[0-9a-f]+\.gitconfig|/command-ca-[0-9a-f]+(\.pem|\.d(/[^/]+)?))?$'
@@ -75,9 +79,10 @@ inv_allow_default() {
     printf '^(/(home/[^/]+|root)/(%s)|/t[m]p/(%s)%s)' "${home#|}" "${tmp#|}" "$etc"
 }
 inv_allow_dirs_default() {
-    local e home=""
+    local e home="" tmp=""
     for e in "${INV_ALLOW_HOME_DIRS[@]}"; do home="$home|${e#*::}"; done
-    printf '^(/(home/[^/]+|root)/(%s))' "${home#|}"
+    for e in "${INV_ALLOW_TMP_DIRS[@]}"; do tmp="$tmp|${e#*::}"; done
+    printf '^(/(home/[^/]+|root)/(%s)|/t[m]p/(%s))' "${home#|}" "${tmp#|}"
 }
 INV_ALLOW="${HIMMEL_T3_INV_ALLOW-$(inv_allow_default)}"
 INV_ALLOW_DIRS="${HIMMEL_T3_INV_ALLOW_DIRS-$([ -n "${HIMMEL_T3_INV_ALLOW+x}" ] || inv_allow_dirs_default)}"
@@ -233,7 +238,7 @@ slot_open() {
 
 slot_flock() {
     # prim-ok: takes or converts both locks of a slot on fds held for the whole run; with_lock only blocks inside a subshell
-    flock "$@" "$SLOT_FD" && { [ -z "$SLOT_OLD_FD" ] || flock "$@" "$SLOT_OLD_FD"; }
+    himmel_flock "$@" "$SLOT_FD" && { [ -z "$SLOT_OLD_FD" ] || himmel_flock "$@" "$SLOT_OLD_FD"; }
 }
 
 lx_slot_lock() {

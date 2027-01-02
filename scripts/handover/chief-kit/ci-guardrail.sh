@@ -62,7 +62,7 @@ command -v jq >/dev/null 2>&1 || unknown
 [ -f "$METRICS" ] || unknown
 
 if [ -n "$NOW_ISO" ]; then
-  NOW="$(jq -rn --arg n "$NOW_ISO" '$n | fromdateiso8601' 2>/dev/null)" || unknown  # swallow-ok: a bad --now reads unknown on this line
+  NOW="$(jq -rn --arg n "$NOW_ISO" '$n | fromdateiso8601' 2>/dev/null)" || unknown
 else
   NOW="$(date -u +%s)"
 fi
@@ -77,21 +77,21 @@ NOW_ISO="$(jq -rn --argjson n "$NOW" '$n | todate')"
 . "$HERE/../../lib/git-clean.sh" || unknown
 # shellcheck source=../../lib/timeout-bin.sh
 # shellcheck disable=SC1091
-. "$HERE/../../lib/timeout-bin.sh" 2>/dev/null  # swallow-ok: no timeout binary leaves _TIMEOUT_BIN empty, the slice read then runs unbounded
+. "$HERE/../../lib/timeout-bin.sh" 2>/dev/null
 
 WORK="$(tmpdir)" || unknown
 trap 'rm -rf "$WORK"' EXIT
 [ -z "$RUNS" ] || [ "$STATE_GIVEN" = 1 ] || STATE_DIR="$WORK/state"
-mkdir -p "$STATE_DIR" 2>/dev/null || true  # swallow-ok: an unwritable state dir only costs the once-per-crossing memory
+mkdir -p "$STATE_DIR" 2>/dev/null || true
 
 fetch_runs() {
   local out="$1" jobs_out="$2" remaining slug url i a b c
-  remaining="$(bash "$BUDGET" 2>/dev/null | sed -n 's#^gh-api: remaining=\([0-9][0-9]*\)/.*#\1#p')"  # swallow-ok: no parsable remaining count returns 1 on the next line
+  remaining="$(bash "$BUDGET" 2>/dev/null | sed -n 's#^gh-api: remaining=\([0-9][0-9]*\)/.*#\1#p')"
   case "$remaining" in ''|*[!0-9]*) return 1 ;; esac
   [ "$remaining" -ge "$MIN_REMAINING" ] || return 1
   slug="${CIGUARD_REPO:-}"
   if [ -z "$slug" ]; then
-    url="$(git_clean -C "$ROOT" remote get-url origin 2>/dev/null)" || return 1  # swallow-ok: a failed lookup returns 1, the read is unknown
+    url="$(git_clean -C "$ROOT" remote get-url origin 2>/dev/null)" || return 1
     slug="$(printf '%s' "$url" | sed -E 's#^.*[:/]([^/:]+/[^/]+)$#\1#; s#\.git$##')"
   fi
   [ -n "$slug" ] || return 1
@@ -120,11 +120,11 @@ fetch_runs() {
 if [ -z "$RUNS" ]; then
   cache="$STATE_DIR/tick-ciguard-runs.json"
   jcache="$STATE_DIR/tick-ciguard-jobs.json"
-  if [ -s "$cache" ] && [ -s "$jcache" ] && [ -n "$(find "$cache" -mmin "-$TTL_MIN" 2>/dev/null)" ]; then  # swallow-ok: a failed find reads as a stale cache and refetches
+  if [ -s "$cache" ] && [ -s "$jcache" ] && [ -n "$(find "$cache" -mmin "-$TTL_MIN" 2>/dev/null)" ]; then
     RUNS="$cache"; JOBS="$jcache"
   else
     fetch_runs "$WORK/runs.json" "$WORK/jobs.json" && [ -s "$WORK/runs.json" ] && [ -s "$WORK/jobs.json" ] || unknown
-    { cp "$WORK/jobs.json" "$jcache" && cp "$WORK/runs.json" "$cache"; } 2>/dev/null || rm -f "$cache" "$jcache" 2>/dev/null || true  # swallow-ok: a failed cache write drops both files, so the next read refetches instead of pairing fresh runs with stale jobs
+    { cp "$WORK/jobs.json" "$jcache" && cp "$WORK/runs.json" "$cache"; } 2>/dev/null || rm -f "$cache" "$jcache" 2>/dev/null || true
     RUNS="$WORK/runs.json"; JOBS="$WORK/jobs.json"
   fi
 fi
@@ -138,8 +138,8 @@ fi
 mkdir -p "$WORK/data"
 cp "$RUNS" "$WORK/data/runs.json"
 if [ -n "$JOBS" ]; then cp "$JOBS" "$WORK/data/jobs.json"; else echo '[]' > "$WORK/data/jobs.json"; fi
-report2="$(bash "$METRICS" --data-dir "$WORK/data" --now "$NOW_ISO" --hours 2 2>/dev/null)" || unknown  # swallow-ok: a failed report reads unknown
-report24="$(bash "$METRICS" --data-dir "$WORK/data" --now "$NOW_ISO" --hours 24 2>/dev/null)" || unknown  # swallow-ok: a failed report reads unknown
+report2="$(bash "$METRICS" --data-dir "$WORK/data" --now "$NOW_ISO" --hours 2 2>/dev/null)" || unknown
+report24="$(bash "$METRICS" --data-dir "$WORK/data" --now "$NOW_ISO" --hours 24 2>/dev/null)" || unknown
 
 row() {
   printf '%s\n' "$1" | awk -F'|' -v l="$2" '
@@ -181,7 +181,7 @@ case "$bn" in ''|*[!0-9]*) unknown ;; esac
 rows="${rows}branch-day"$'\t'"$bn"$'\t'"$bb"$'\t'"info"$'\t'"$BRANCH_REF"$'\n'
 
 state="$STATE_DIR/tick-ciguard-state"
-alerted="$(cat "$state" 2>/dev/null)" || alerted=""  # swallow-ok: no state file means nothing has alerted yet
+alerted="$(cat "$state" 2>/dev/null)" || alerted=""
 over="" ; alerts="" ; keep="" ; infos=""
 while IFS=$'\t' read -r metric count where status line; do
   [ -n "$metric" ] || continue

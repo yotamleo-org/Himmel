@@ -2,6 +2,7 @@
 # fleet-fill.sh --doc <chief doc> --workers-from <fleet manifest> [--parent <station doc>] [--plan-only]
 # fleet-fill.sh slots --doc <station doc> --workers-from <fleet manifest>
 set -u
+case "$OSTYPE" in linux*) ;; *) echo "fleet-fill: runs on Linux only" >&2; exit 2 ;; esac
 KIT="$(cd "${BASH_SOURCE[0]%/*}" && pwd -P)"
 # shellcheck source=../../lib/git-clean.sh
 . "$KIT/../../lib/git-clean.sh"
@@ -31,7 +32,7 @@ LEDGER="$BUCKET/fill-ledger.jsonl"
 
 PLAN_CMD=(python3 -I "$KIT/fill_plan.py")
 [ -z "${FLEET_FILL_PLAN_CMD:-}" ] || read -r -a PLAN_CMD <<< "$FLEET_FILL_PLAN_CMD"
-PRIMARY="$(git -C "$KIT" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)"  # swallow-ok: an empty primary is refused by fill_plan.py's usage check (exit 2)
+PRIMARY="$(git -C "$KIT" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)"
 PRIMARY="${PRIMARY%/*}"
 MIRROR_DIR="${NEXT_DISPATCH_MIRROR:-${HIMMEL_JIRA_MIRROR:-${HOME:-}/.himmel/state/jira-mirror/${JIRA_PROJECT_KEY:-HIMMEL}}}"
 COMMON=(--doc "$DOC" --manifest "$MANIFEST" --bucket "$BUCKET" --primary "$PRIMARY" --kit "$KIT")

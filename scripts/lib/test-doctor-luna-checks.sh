@@ -10,7 +10,7 @@ trap 'rm -rf "$W"' EXIT
 export HOME="$W/home" HIMMEL_STATE_DIR="$W/state" HIMMEL_JOBS_DIR="$W/state/jobs" LUNA_VAULT_PATH="$W/vault"
 mkdir -p "$HOME" "$HIMMEL_JOBS_DIR" "$LUNA_VAULT_PATH/Clippings"
 NOW=1800000000
-export HIMMEL_DOCTOR_NOW=$NOW
+export HIMMEL_DOCTOR_NOW=$NOW LANDED_AT_GH="$W/landed-gh"
 fails=0
 contains() { case "$2" in *"$3"*) echo "ok - $1" ;; *) echo "FAIL - $1: [$2] does not contain [$3]"; fails=$((fails+1)) ;; esac; }
 lacks()    { case "$2" in *"$3"*) echo "FAIL - $1: [$2] contains [$3]"; fails=$((fails+1)) ;; *) echo "ok - $1" ;; esac; }
@@ -179,6 +179,35 @@ enrichment_state: degraded_terminal
 terminal_reason: thread_unreadable"
 contains "4 an unreadable thread does not hide media that still waits" "$(doctor C136)" "thread queue 1, media queue 2"
 rm -f "$LUNA_VAULT_PATH/Clippings/k.md"
+clip r 7000 "x_media_pending: true
+media_enrichment_status: deferred"
+clip s 7000 "x_media_pending: true
+media_enrichment_status: failed"
+out="$(doctor C136)"
+case "$out" in *"FAIL C136"*) fail_old=yes ;; *) fail_old=no ;; esac
+contains "4 clips that wait for another try at their media do not count as stuck" "$fail_old" "no"
+contains "4 and the queue line without them stays as it was" "$out" "3 notes still enriching"
+clip r 7000 "x_media_pending: true
+needs_thread: true
+media_enrichment_status: deferred"
+contains "4 a failed media try does not hide a thread that is never fetched" "$(doctor C136)" "FAIL C136-luna-enrichment-sla"
+for stages in " [media, visual_digest]" " visual_digest" "
+  - media
+  - visual_digest"; do
+    clip r 7000 "x_media_pending: true
+pending_stages:$stages
+media_enrichment_status: deferred"
+    contains "4 a failed media try does not hide another stage that waits:$stages" "$(doctor C136)" "FAIL C136-luna-enrichment-sla"
+done
+for stages in " [media]" "
+  - media"; do
+    clip r 7000 "x_media_pending: true
+pending_stages:$stages
+media_enrichment_status: deferred"
+    out="$(doctor C136)"
+    contains "4 a clip whose only stage is its media does not count as stuck:$stages" "$out" "3 notes still enriching"
+done
+rm -f "$LUNA_VAULT_PATH/Clippings/r.md" "$LUNA_VAULT_PATH/Clippings/s.md"
 enriching() { doctor C136 | sed -n 's/.* \([0-9][0-9]*\) notes still enriching.*/\1/p'; }
 before_evidence="$(enriching)"
 clip v 30 "evidence_pending: true
@@ -280,6 +309,15 @@ if git -C "$ROOT" rev-parse -q --verify origin/main >/dev/null 2>&1 && git -C "$
     contains "6 RED control: a watermark 100 commits behind, 2h after the tip, must FAIL" "$(HIMMEL_DOCTOR_NOW=$((tip + 7200)) doctor C138)" "FAIL C138-himmel-index-freshness: qmd index is"
     git -C "$ROOT" rev-parse origin/main > "$PMR_STATE/qmd_head_sha"
 fi
+git init -q "$W/queue" && ln -s "$ROOT/scripts" "$W/queue/scripts"
+built() { GIT_COMMITTER_DATE="@$1 +0000" git -C "$W/queue" -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m "$2"; }
+built $((NOW - 90000)) base; git -C "$W/queue" rev-parse HEAD > "$PMR_STATE/qmd_head_sha"
+built $((NOW - 4200)) "one (#77)"; built $((NOW - 120)) "two (#78)"; git -C "$W/queue" update-ref refs/remotes/origin/main HEAD
+queue() { bash "$ROOT/scripts/himmel-doctor.sh" --only C138 --no-color --root "$W/queue" 2>&1; }
+contains "6 RED control: GitHub does not answer, the commit's own time counts" "$(queue)" "FAIL C138-himmel-index-freshness: qmd index is 70m behind"
+echo "echo $((NOW - 300))" > "$W/landed-gh"
+contains "6 a commit that waited in the queue counts from its merge" "$(queue)" "OK   C138-himmel-index-freshness: qmd index is 5m behind"
+rm "$W/landed-gh"
 printf '%s\n' 0000000000000000000000000000000000000000 > "$PMR_STATE/qmd_head_sha"
 contains "6 a watermark sha this checkout cannot resolve is INFO, not a fabricated lag" "$(doctor C138)" "INFO C138-himmel-index-freshness: qmd watermark"
 rm -f "$PMR_STATE/qmd_head_sha"
