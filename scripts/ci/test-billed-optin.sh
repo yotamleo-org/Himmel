@@ -19,7 +19,7 @@
 #                                                 exit 0 clean / 1 violations / 2 usage.
 #
 # Rules (a source file is *.sh *.py *.mjs *.js *.ts, minus docs/, fixtures/, dist/, hooks/, *.test.*):
-#   - a non-comment line matching the billed-call pattern needs a header; a call through scripts/lib/plan-claude.sh does not match: no key reaches it. How the user is signed in (a plan, or an account billed by use) that starter does not decide;
+#   - a non-comment line matching the billed-call pattern needs a header; a call through scripts/lib/plan-claude.sh does not match: no key reaches it. How the user is signed in (a plan, or an account billed by use) and the settings an organisation manages that starter does not decide;
 #   - a suite (test-*.sh) is only linted when its name ends -live (a hermetic suite stubs the
 #     binary, so its fixtures would match the pattern); a -live suite always needs a header;
 #   - `billed-opt-in:` names only --billed and/or HIMMEL_BILLED_OK, and the file must test each
@@ -251,6 +251,10 @@ done
 mkdir -p "$tmp/alone"; cp "$REPO_ROOT/$PLAN_STARTER" "$tmp/alone/"; rm -f "$tmp/seen"
 env PATH="$planbin:$PATH" PLAN_SEEN="$tmp/seen" "$BASH" "$tmp/alone/plan-claude.sh" > "$tmp/out" 2>&1 < /dev/null; rc=$?
 if [ "$rc" -eq 90 ] && [ ! -e "$tmp/seen" ]; then pass "RED: without the key remover -> refused, no call"; else fail "the plan starter alone -> rc=$rc, expected 90 and no call"; fi
+
+cp "$REPO_ROOT/scripts/lib/native-auth-pin.sh" "$tmp/alone/"; printf 'native_auth_pin_guest_key() { return 0; }\n' >> "$tmp/alone/native-auth-pin.sh"
+env PATH="$planbin:$PATH" PLAN_SEEN="$tmp/seen" "$BASH" "$tmp/alone/plan-claude.sh" > "$tmp/out" 2>&1 < /dev/null; rc=$?
+if [ "$rc" -eq 92 ] && [ ! -e "$tmp/seen" ]; then pass "RED: on a test machine with its paid key -> refused, no call"; else fail "the plan starter with the test machine's key -> rc=$rc, expected 92 and no call"; fi
 
 echo "== refusal rows: a marked script run WITHOUT the opt-in makes no call"
 stubs="$tmp/stubs"; mkdir -p "$stubs" "$tmp/home"

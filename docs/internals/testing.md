@@ -554,10 +554,12 @@ to match the language.
 
 A call that only uses the signed-in Claude plan needs no header when it goes through
 `bash scripts/lib/plan-claude.sh [claude options] < prompt`. That starter removes
-every key from the environment, reads no settings file and refuses an option that
-could bring a key back. It does not decide how the user is signed in: an account
-that is billed by use stays billed by use. A direct `claude -p` keeps its header, because its text
-cannot show which key it will find.
+every key from the environment, reads none of the user's or the project's settings
+files, and refuses an option that could bring a key back. On a test machine that
+runs on a paid key it refuses to start. It does not decide how the user is signed
+in (an account billed by use stays billed by use) or what an organisation's managed
+settings say. A direct `claude -p` keeps its header, because its text cannot show
+which key it will find.
 
 Run `bash scripts/ci/test-billed-optin.sh --lint` to check the headers.
 The lint looks for each declared option or cap in the code. Test the
