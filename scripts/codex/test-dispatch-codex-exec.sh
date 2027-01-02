@@ -841,7 +841,7 @@ for ((i=0; i<100; i++)); do
   [ "\$(wc -c < "$TMP/large.stdout")" -eq 6291456 ] && break
   sleep 0.05
 done
-wc -c "\$TMPDIR"/* > "$TMP/presence-sizes"
+wc -c "\$TMPDIR"/tmp.* > "$TMP/presence-sizes"
 exit \${LARGE_CHILD_RC:-0}
 EOF
 for child_rc in 0 7; do
