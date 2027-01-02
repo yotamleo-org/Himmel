@@ -203,12 +203,16 @@ done
 guard_unwrap "${BASH_SOURCE[0]}" "$cmd" || exit 2
 
 _rm_scratch_only() {
-    local c=$1 w p pre part rem end_opts=0 nops=0
+    local c=$1 w p pre part rem end_opts=0 nops=0 session=""
     local homes="${HOME:-}"
     [ "$tool" = Bash ] || return 1
     [ -n "$homes" ] || return 1
     c="${c%"${c##*[![:space:]]}"}"
     [[ $c =~ ^rm(\ [-A-Za-z0-9_./~]+)+$ ]] || return 1
+    if [[ $c == */scratchpad/* ]]; then
+        session=$(jq -r '.session_id | strings' <<<"$input") || return 1
+        [[ $session =~ ^[A-Za-z0-9_-]+$ ]] || session=""
+    fi
     for w in ${c#rm }; do
         if [ "$end_opts" = 0 ]; then
             case "$w" in
@@ -224,6 +228,7 @@ _rm_scratch_only() {
         case "$p/" in *//*|*/./*|*/../*) return 1 ;; esac
         local ok=0
         [[ $p =~ ^"$homes"/himmel_tmp/[A-Za-z0-9._-]+(/.*)?$ ]] && ok=1
+        [ -n "$session" ] && [[ $p =~ ^(/private)?/tmp/claude-"$UID"/[A-Za-z0-9._-]+/"$session"/scratchpad/[A-Za-z0-9._-]+(/.*)?$ ]] && ok=1
         [ "$ok" = 1 ] || return 1
         pre=""
         rem=${p#/}

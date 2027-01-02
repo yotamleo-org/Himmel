@@ -166,6 +166,24 @@ func TestNoAnswerForBuildFolders(t *testing.T) {
 	}
 }
 
+func TestNoAnswerForTheScratchpad(t *testing.T) {
+	for cmd, handed := range map[string]bool{
+		"rm -rf /x/scratchpad/a":         true,
+		"rm -rf /x/scratchpad":           false,
+		"ls && rm -rf /x/scratchpad/a":   false,
+		"find /x/scratchpad/a -name '*'": false,
+	} {
+		_, err := Check(guards.Input{
+			Payload: []byte(`{"tool_name":"Bash","tool_input":{"command":"` + cmd + `"}}`),
+			Env:     []string{"PATH=" + os.Getenv("PATH")},
+			Script:  suite(t).Script,
+		})
+		if errors.Is(err, guards.ErrNoAnswer) != handed {
+			t.Errorf("%q: %v; handed to the script = %v wanted", cmd, err, handed)
+		}
+	}
+}
+
 func TestNoAnswerForOtherWhiteSpace(t *testing.T) {
 	spaces := []rune{'\v', '\f', 0x85, 0xa0, 0x1680, 0x2000, 0x2006, 0x2007, 0x2008, 0x200a, 0x2028, 0x202f, 0x205f, 0x3000}
 	for _, r := range spaces {

@@ -498,6 +498,28 @@ _n1_script="mkdir -p \"\$HOME/himmel_tmp/n1lnk\" && ln -s /var \"\$HOME/himmel_t
 _rc=$(printf '%s' "$(j_bash 'rm -rf ~/himmel_tmp/n1lnk/away/x')" | bash "$(cd "$(dirname "$HOOK")/../lib" && pwd)/sandbox-run.sh" -- bash -c "$_n1_script" _ "$HOOK")
 assert_rc "N1 control: a symlinked component under himmel_tmp denies" 2 "$_rc"
 
+_sid=0f5e1c52-9a0b-4c11-8d37-1f1f1f1f1f1f
+_pad="/tmp/claude-$UID/-srv-u-app/$_sid/scratchpad"
+case "$(uname -s)" in Darwin) _pad="/private$_pad" ;; esac
+sid_json() { j_bash "$1" | jq -c --arg s "${2-$_sid}" '. + {session_id: $s}'; }
+for c in "rm -rf $_pad/sub" "rm -rf $_pad/sub/deep/" "rm -r -f -- $_pad/a $_pad/b" "rm -rf $_pad/a ~/himmel_tmp/tkt-1" "rm -rf /private${_pad#/private}/sub"; do
+    assert_rc "12444 allows: $c" 0 "$(run_case "$(sid_json "$c")")"
+done
+for c in "rm -rf $_pad" "rm -rf $_pad/" "rm -rf $_pad/." "rm -rf $_pad/.." "rm -rf $_pad/../.." "rm -rf $_pad/x/../../.." "rm -rf $_pad/*" "rm -rf $_pad//x" \
+    "rm -rf ${_pad%/*}" "rm -rf ${_pad%/*/*}" "rm -rf ${_pad%/*/*/*}" "rm -rf ${_pad%/*/*/*/*}" "rm -rf ${_pad%/*}/tasks/x" "rm -rf $_pad/a ~/Documents" "rm -rf $_pad/a; rm -rf ~" \
+    "cd $_pad && rm -rf sub" "rm -rf \"$_pad/\$X\"" "rm -rf /srv$_pad/sub" "rm -rf ${_pad/claude-$UID/claude-$((UID + 1))}/sub"; do
+    assert_rc "12444 refuses: $c" 2 "$(run_case "$(sid_json "$c")")"
+done
+for s in another-session '' '.*' '..' $'x\n'"$_sid"; do
+    assert_rc "12444 refuses the folder of another session: $(printf %q "$s")" 2 "$(run_case "$(sid_json "rm -rf $_pad/sub" "$s")")"
+done
+assert_rc "12444 refuses without a session in the request" 2 "$(run_case "$(j_bash "rm -rf $_pad/sub")")"
+if [ "$(uname -s)" = Linux ]; then
+    _pad_script="mkdir -p \"\$2\" && ln -s /var \"\$2/away\" && bash \"\$1\" >/dev/null 2>&1; echo \$?"
+    _rc=$(printf '%s' "$(sid_json "rm -rf $_pad/away/x")" | bash "$(cd "$(dirname "$HOOK")/../lib" && pwd)/sandbox-run.sh" -- bash -c "$_pad_script" _ "$HOOK" "$_pad")
+    assert_rc "12444 refuses through a link in the folder" 2 "$_rc"
+fi
+
 _long="echo$(printf ' a%.0s' {1..4000})"
 for l in LC_ALL= LC_ALL=C LC_ALL=C.UTF-8; do
     for c in \

@@ -2442,7 +2442,9 @@ re-scanned: `eval 'cat .env'` is allowed, as it was before.
 Fires on Bash. Shared floor with the Codex lane — ports the
 command classes of the retired parity fence — blocking catastrophic/
 shared-machine/irreversible shapes at COMMAND POSITION regardless of
-tool-permission config: recursive `rm`,
+tool-permission config: recursive `rm` (a plain `rm` alone in its command may
+clear written-out folders below `~/himmel_tmp/` and, in Claude Code, below the
+scratchpad of the running session, never that folder itself or through a link),
 disk mutation (`mkfs`), process termination (`kill -9`), system
 shutdown, `git push --force`/`-f`,
 `git reset --hard`, `git clean -f`, `git filter-branch`, and remote-exec
