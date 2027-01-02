@@ -49,9 +49,11 @@ himmelctl config reset <path> [--yes] [--layer <l>] [--dry-run]
 - `local`: `~/.himmel/himmel.conf.local`, never shared. It wins over `computer`.
 - `project`: `.himmel/project.conf` of the project you are in. It wins over both,
   and only the settings marked below can stand there.
+- `project-local`: `.himmel/project.conf.local` beside it, for you in this
+  project and never shared. It wins over the other three.
 
-Without `--layer` the value goes where your own value stands now, else to
-`computer`. The `commit.*` settings are the exception: in the folder of a project
+Without `--layer` the value goes where it stands on this computer now, else to
+`computer`, never to a file of the project. The `commit.*` settings are the exception: in the folder of a project
 they are set and cleared for that project.
 
 `config list` also says where each value comes from. `--dry-run` shows what would

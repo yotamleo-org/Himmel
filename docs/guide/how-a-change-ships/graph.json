@@ -343,7 +343,7 @@
             },
             {
               "k": "destroy",
-              "q": "A destructive command: `rm -rf`, `git reset --hard`, `git clean -f`, a force push?",
+              "q": "A destructive command: `rm -rf` of anything but build and cache folders Git ignores, `git reset --hard`, `git clean -f`, a force push?",
               "by": "the destructive-command guard",
               "outcome": {
                 "kind": "refuse",
@@ -398,7 +398,7 @@
             },
             {
               "hit": "destroy",
-              "label": "Claude runs rm -rf build"
+              "label": "Claude runs rm -rf src"
             },
             {
               "hit": "safe",
