@@ -613,13 +613,13 @@ _crg_pair() {
         anchor="$_cmg_dir/../.."
     fi
     root=$(git rev-parse --show-toplevel 2>/dev/null) || root="$PWD"
-    printf '%s' "$head" | grep -Eq '^[0-9a-f]{40}$' || ask=0000000000000000000000000000000000000000
+    grep -Eq '^[0-9a-f]{40}$' <<<"$head" || ask=0000000000000000000000000000000000000000
     _crg_pair_scope_line() {
         line=""
         [ -n "$anchor" ] || return 0
         line=$(bash "$anchor/scripts/lib/pair-scope.sh" --root "$root" --branch "$_CRG_PAIR_BRANCH" --head "$1" --default "$_CRG_PAIR_DEFAULT" 2>/dev/null) || line=""
         case "$line" in *$'\n'*) line="" ;; esac
-        printf '%s\n' "$line" | grep -Eq '^(single off|single base=[0-9a-f]{40}|pair (blast|trust) base=[0-9a-f]{40} [^[:cntrl:]]+|pair refused base=([0-9a-f]{40}|none) [^[:cntrl:]]+)$' || line=""
+        grep -Eq '^(single off|single base=[0-9a-f]{40}|pair (blast|trust) base=[0-9a-f]{40} [^[:cntrl:]]+|pair refused base=([0-9a-f]{40}|none) [^[:cntrl:]]+)$' <<<"$line" || line=""
     }
     _crg_pair_scope_line "$ask"
     case "$line" in "single off"|"single base="*) return 0 ;; esac

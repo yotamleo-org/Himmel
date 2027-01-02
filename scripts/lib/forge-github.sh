@@ -112,7 +112,7 @@ gh_forge_issue_create() {
 }
 
 _gh_is_cosmetic_branch_delete() {
-    printf '%s' "$1" | grep -qE "failed to run git: fatal: '?main'? is already used by worktree"
+    grep -qE "failed to run git: fatal: '?main'? is already used by worktree" <<<"$1"
 }
 
 gh_forge_pr_merge() {
