@@ -13,6 +13,8 @@ Complete checklist for getting a new machine to full working state.
 | **Beta** | macOS (Apple Silicon) | himmel installs and runs on a Mac with Apple Silicon: see [macOS clean install](#macos-clean-install-end-to-end). Intel Macs are not supported. The test suites are run on a Mac by hand, not on every PR. Some suites need Linux-only tools (`flock`, `/proc`, GNU `sed`) and do not pass on macOS. The README support matrix uses the same tiers. |
 | **Not supported** | Windows | Windows is not supported. |
 
+**Git host:** himmel works with GitHub, with plain local git, or with no Git host.
+
 **Install channels:** release tarball (`himmel-<version>-linux.tar.gz` + `.sha256`, Linux): **supported**, download from the [releases page](https://github.com/yotamleo-org/Himmel/releases), updating in [updating.md](updating.md); `git clone` + `himmelctl install`: supported; plugin marketplace (`marketplace/plugins/*`): supported, through the Claude Code plugin marketplace (`claude plugin install/update/uninstall`), not `himmelctl`; Arch: a recipe to build the package yourself, in [`packaging/aur/`](../../packaging/aur/), **not on the AUR yet**; brew: not supported, reopens only if a shared macOS/Linux tap becomes worthwhile; nix / deb / rpm: not supported, reopen on user-driven demand.
 
 See [`docs/internals/harness-compat.md`](../internals/harness-compat.md) for the
@@ -237,11 +239,8 @@ and `himmelctl status` goes green on them.
 lists rows for opt-in capabilities that were never selected. Reds for
 `rtk` and `telegram-bridge` simply mean those
 optional pieces are not set up; none of them blocks the core loop. A clean
-starter install's optional Jira (`jira-env-keys`) and Bitbucket
-(`bitbucket-cli-build`, unless the repo's `origin` is on Bitbucket Cloud or
-`FORGE=bitbucket`, where an unbuilt CLI stays red) rows, and a not-yet-created
-inline `handovers/` dir
-(`handover-wiring`), read `n/a`, not red; the
+starter install's optional Jira row (`jira-env-keys`) and a not-yet-created
+inline `handovers/` dir (`handover-wiring`) read `n/a`, not red; the
 `himmelctl status` count line says how many `n/a` rows were wanted but not set
 up.
 
@@ -720,7 +719,7 @@ pin, checked (advisory, never a hard fail) by `/himmel-doctor`.
 | macOS | `launchctl setenv OLLAMA_NO_CLOUD 1` (current login session) — also add `export OLLAMA_NO_CLOUD=1` to your shell profile so it survives reboots |
 | Linux | Add `export OLLAMA_NO_CLOUD=1` to your shell profile, or if `ollama` runs as a systemd user service, a drop-in: `systemctl --user edit ollama.service` → `Environment=OLLAMA_NO_CLOUD=1` |
 
-For the full inventory (optional Bitbucket, Confluence and VM keys,
+For the full inventory (optional Confluence and VM keys,
 the automated review / `pr-check` critic profile (`CR_PROFILE`), handover/AFK (unattended) mode tuning,
 Telegram bridge flags, and the SESSION-ONLY guardrail-bypass list), read the
 annotated [`.env.example`](../../.env.example); it is the single source of
@@ -1009,17 +1008,16 @@ himmel for every project it also installs the plugins and wires the statusline,
 (user scope; see §4b); on a new computer it sets only the session history period in your user settings.
 
 > **Build artifacts are gitignored: build them after cloning.**
-> `scripts/jira/dist/index.js` and `scripts/bitbucket/dist/index.js` are TypeScript
-> build outputs, NOT tracked. A fresh clone has no `dist/`, so a direct
+> `scripts/jira/dist/index.js` is a TypeScript
+> build output, NOT tracked. A fresh clone has no `dist/`, so a direct
 > `node scripts/jira/dist/index.js list` dies with `MODULE_NOT_FOUND`. `bash scripts/setup.sh`
-> builds them (step `[3/9]`, Jira + Bitbucket CLIs). If you skip setup, build by hand:
+> builds it (step `[3/9]`). If you skip setup, build by hand:
 > ```bash
 > cd ~/himmel
 > # with bun instead of npm: bun install && bun run build
 > cd scripts/jira && npm ci && npm run build && cd ../..
 > # verify
 > node scripts/jira/dist/index.js list
-> # same shape for the Bitbucket CLI: cd scripts/bitbucket && npm ci && npm run build
 > ```
 > (Needs Node 18+ with npm, OR bun; see [§1](#1-required-environment).)
 

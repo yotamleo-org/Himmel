@@ -67,6 +67,29 @@ allowlisted-operator check; see the auto-action docs in
 for what's enabled and how it's authorized. A forwarded message can never
 trigger one of these commands.
 
+### The bot knows your project
+
+By default your private chat with the bot runs in Himmel's own folder, or in the vault you set as
+`defaultVault`. To ask about your own code, name one project:
+
+```bash
+himmelctl config set telegram.project /full/path/to/your/project
+```
+
+Run it in your own terminal: an agent cannot change it. The command says what follows from it and writes
+only after your yes. It counts from the next message, without a restart.
+
+The bot itself only reads. Commands this project starts by itself in Claude Code (hooks) run here too, and its environment settings count.
+Claude Code asks whether you trust a folder when you open it for the first time; the bot has no such
+question, so your yes is the answer. Pick only a project you trust.
+
+- While a project is set, the bot files nothing into your vault from this chat.
+- It is one project for this computer and only for your private chat. Groups do not follow it, and a
+  project's own files cannot set it.
+- If the folder is gone, holds your whole home folder, or has settings that cannot be read, the chat runs
+  as before and the answer says why. The same holds for a chat in `telegram.bridgeLegacyChats`.
+- Back to before: `himmelctl config reset telegram.project`.
+
 <a id="messaging-a-running-chief"></a>
 
 ## Messaging a running chief
@@ -283,6 +306,8 @@ Every chat is optional; a line whose chat is unset goes to your DM.
 1. Create the groups you want (needs you, errors, go grants, sign in requests, spec copy, front desk, direct chief, clippings), add the bridge bot and post anything in each.
 2. Run `bun scripts/telegram/routes.ts discover`. It prints the `telegram` section for `~/.himmel/config.json`, the access.json `groups` lines, the monitor env line and the root sudo line. Paste them yourself; the example with every key is [`docs/setup/telegram.example.json`](setup/telegram.example.json).
 3. Restart the bridge, then `bun scripts/telegram/routes.ts show` and `routes.ts ping`.
+
+`bun scripts/telegram/routes.ts seen` lists the people and groups that wrote to the bot, newest first, and says who is allowed. The bot keeps their number, name, user name and the time, also of people it does not answer, in `~/.claude/handover/bridge/seen.json` on your computer: at most 50 people and 50 groups. Who wrote last more than 30 days ago is no longer shown, and leaves the file with the next message. It never keeps the words of a message there, and being in the list allows nobody.
 
 **From the Configure page instead of pasting:** for each of needs you, errors, go grants, sign in and spec copy, (1) in Telegram create a group, (2) add the bridge bot and post any message, (3) run `bun scripts/telegram/routes.ts discover` and copy the group's id (a minus sign and digits, like `-1001234567890`), (4) open Configure, Project scope, Telegram groups, log in, paste it into that group's row and press save. An empty row sends that kind of line to your DM. Restart the bridge after a save. The page writes only `telegram.chats.<group>` in `~/.himmel/config.json`: the id, plus the group's default `state` when the group is new; front desk, direct chief and clippings, the access.json `groups` lines and the monitor env line stay as described above.
 
