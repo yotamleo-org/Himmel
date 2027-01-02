@@ -26,7 +26,7 @@ USAGE="usage: boat-pool.sh acquire [--count N] | run --worktree <wt> | --payload
     --type small|default --environment <name> | --from <snapshot> --no-watch --boat-only (run stays off InstaBox) --no-boat (run stays off Boat)
   exit: run returns the remote command's exit code (124 on its timeout), or 125 when the pool could not run it;
     a payload run gets the plain files of <dir> as its working folder, and its sandbox is deleted unless the command exits 0;
-    lint-machine prints the one InstaBox machine that all ShellChecks share, started when there is none and gone after twelve quiet minutes;
+    lint-machine prints the one InstaBox machine that all ShellChecks share and the commit that may go there, started when there is none and gone after twelve quiet minutes;
       125 when the change in <wt> may not go there or InstaBox gives none;
     scan asks a run's secret scan about <dir>, the words and the commits, sends nothing, and exits 125 on a finding or when it could not look;
     fanout exits 4 when it could lease no sandbox and 125 when a leased one could not run a suite; otherwise 0 ok, 1 a fanout suite failed,
@@ -1619,13 +1619,13 @@ offer_instabox() {
 lint_machine() {
     local kept="$POOL_ROOT/lint-machine" id rc
     if id=$(cat "$kept" 2>/dev/null) && INSTA_CLI_SECS=30 instabox_cli delete-after "$id" 12m --yes </dev/null >/dev/null; then
-        printf '%s\n' "$id"
+        printf '%s %s\n' "$id" "$HEAD_ID"
         return
     fi
     instabox_start "$1" "$2" "" "$3" --template ci --vcpus 8 --mem-mib 16384 --delete-after 12m
     rc=$?
     [ "$rc" = 0 ] || return "$rc"
-    read -r INSTA_ID <"$SCRATCH/id" && instabox_runs "$1" && printf '%s\n' "$INSTA_ID" >"$kept" && printf '%s\n' "$INSTA_ID" || return 3
+    read -r INSTA_ID <"$SCRATCH/id" && instabox_runs "$1" && printf '%s\n' "$INSTA_ID" >"$kept" && printf '%s %s\n' "$INSTA_ID" "$HEAD_ID" || return 3
 }
 
 cmd_lint_machine() {

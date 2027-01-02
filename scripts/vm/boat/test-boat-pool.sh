@@ -4177,13 +4177,13 @@ SH
     check "the caller's word reaches the policy" grep -qx open "$CASE/policy/word"
     : >"$F/second"
     pool lint-machine --billed --worktree "$WT"
-    check "a machine for ShellCheck: started and named" test "$rc:$(cat "$CASE/out")" = 0:i_demo
+    check "a machine for ShellCheck: started and named, with the commit that may go there" test "$rc:$(cat "$CASE/out")" = "0:i_demo $(git -C "$WT" rev-parse HEAD)"
     check "a machine for ShellCheck: it ends by itself" grep -qE '^create .*--delete-after 12m .*--no-vault --secrets none' "$F/second"
     check "a machine for ShellCheck: it is left running" test "$(grep -c '^rm ' "$F/second")" = 0
     echo i_demo >"$F/there"
     : >"$F/second"
     pool lint-machine --billed --worktree "$WT"
-    check "the next one for ShellCheck: the same machine, and no start" test "$rc:$(cat "$CASE/out"):$(grep -c '^create ' "$F/second")" = 0:i_demo:0
+    check "the next one for ShellCheck: the same machine, and no start" test "$rc:$(cat "$CASE/out"):$(grep -c '^create ' "$F/second")" = "0:i_demo $(git -C "$WT" rev-parse HEAD):0"
     rm "$F/there"
     : >"$F/starting"
     : >"$F/second"

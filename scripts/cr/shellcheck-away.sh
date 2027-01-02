@@ -60,15 +60,14 @@ named_machine() {
     [[ "$host" =~ ^[A-Za-z0-9_][A-Za-z0-9._-]*$ ]] || { echo "the machine name in $registry is not a plain ssh name" >&2; return 1; }
     copy_to ssh "$host" 2
 }
-same_commit() {
-    local now
-    now=$(git -C "$worktree" rev-parse HEAD) && case "$now" in "$packed" | "$joined") return ;; esac
-    echo "the worktree moved on, its files do not go to a rented machine" >&2
-    return 1
-}
 rented_machine() {
+    local id approved
     [ -n "$worktree" ] || return 1
-    bash "$HIMMEL_REPO/scripts/vm/boat/boat-pool.sh" lint-machine --billed --worktree "$worktree" > "$folder/rented" && same_commit && copy_to instabox "$(cat "$folder/rented")" 8
+    bash "$HIMMEL_REPO/scripts/vm/boat/boat-pool.sh" lint-machine --billed --worktree "$worktree" > "$folder/rented" && read -r id approved < "$folder/rented" || return 1
+    case "$approved" in
+        "$packed" | "${joined:-none}") copy_to instabox "$id" 8 ;;
+        *) echo "the worktree moved on, its files do not go to a rented machine" >&2; return 1 ;;
+    esac
 }
 rented_machine || named_machine || exit "$?"
 cat > "$folder/shellcheck" <<SHIM
