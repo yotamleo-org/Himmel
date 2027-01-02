@@ -3264,6 +3264,12 @@ function claudeVersionOk() {
   return r.status === 0;
 }
 
+function t3CodeThere() {
+  const apps = ['/Applications', path.join(os.homedir(), 'Applications')].filter((dir) => fs.existsSync(dir));
+  return Boolean(which('t3')) || fs.existsSync(process.env.T3CODE_HOME || path.join(os.homedir(), '.t3'))
+    || apps.some((dir) => fs.readdirSync(dir).some((name) => /^T3 Code.*\.app$/.test(name)));
+}
+
 async function cmdInstall(args) {
   if (args.withSearch && args.withoutSearch) {
     console.error('himmelctl: --with-search and --without-search exclude each other');
@@ -3275,7 +3281,7 @@ async function cmdInstall(args) {
   try { installedBefore = installedBefore || stateLib.listTargets({ forDir: process.cwd() }).length > 0; } catch (_e) { }
   if (!installedBefore) {
     const absent = [
-      [which('t3') || fs.existsSync(process.env.T3CODE_HOME || path.join(os.homedir(), '.t3')), 'T3 Code (https://t3.codes)'],
+      [t3CodeThere(), 'T3 Code (https://t3.codes)'],
       [which('git'), 'git (https://git-scm.com/downloads)'],
       [['claude', 'codex', 'agy', 'gemini', 'grok'].some((bin) => which(bin)), 'an agent: Claude Code (https://claude.com/claude-code), Codex (https://developers.openai.com/codex/cli), Gemini (https://antigravity.google/product/antigravity-cli) or Grok (https://docs.x.ai/build/overview)'],
     ].filter(([there]) => !there).map(([, name]) => name);

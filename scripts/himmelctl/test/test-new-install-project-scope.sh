@@ -162,6 +162,9 @@ for t in claude codex agy gemini grok; do goes_on "T3 Code, git and only $t" "$w
 mkdir "$work/bare-home/.t3"
 goes_on "the folder of T3 Code, git and only codex" "$work/git:$work/codex"
 rmdir "$work/bare-home/.t3"
+mkdir -p "$work/bare-home/Applications/T3 Code (Beta).app"
+goes_on "the app of T3 Code on a Mac, never opened, git and only codex" "$work/git:$work/codex"
+rmdir "$work/bare-home/Applications/T3 Code (Beta).app" "$work/bare-home/Applications"
 
 mkdir -p "$work/bare-home/.claude/himmel"
 cp "$repo_root/docs/setup/profiles/adopter-project.install-profile.json" "$work/bare-home/.claude/himmel/install-profile.json"
