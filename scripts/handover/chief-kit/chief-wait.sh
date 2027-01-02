@@ -2566,7 +2566,7 @@ intake_wake() {
     if [ -n "${CHIEF_WAIT_RMLEASE:-}" ]; then
         out="$(timeout -k 2 "${CHIEF_WAIT_RMLEASE_TIMEOUT:-30}" bash "$CHIEF_WAIT_RMLEASE" "$rel" --json </dev/null 2>/dev/null 9>&-)" || true  # gnu-ok: Linux-only kit
     elif [ -n "$anchor" ] && [ -f "$cli" ]; then
-        out="$(JIRA_PROJECT_KEY="$pk" timeout -k 2 "${CHIEF_WAIT_RMLEASE_TIMEOUT:-30}" node "$cli" release state "$rel" --json </dev/null 2>/dev/null 9>&-)" || true  # gnu-ok: Linux-only kit; swallow-ok: as above
+        out="$(JIRA_PROJECT_KEY="$pk" timeout -k 2 "${CHIEF_WAIT_RMLEASE_TIMEOUT:-30}" node "$cli" release state "$rel" --json </dev/null 2>/dev/null 9>&-)" || true  # gnu-ok: Linux-only kit
     else
         return 1
     fi
@@ -2578,6 +2578,13 @@ try:
 except Exception:
     pass
 ' 2>/dev/null)"
+    if [ -z "$held" ]; then
+        [ ! -e "$intake_file.unread" ] || return 1
+        : > "$intake_file.unread"
+        printf 'WAKE rm-intake INTAKE=%s: whether release %s is held could not be read, so no intake run is asked for\n' "$n" "$rel"
+        return 0
+    fi
+    rm -f "$intake_file.unread"
     [ "$held" = no ] || return 1
     printf '%s\n%s\n' "$first" "$now" > "$intake_file" 2>/dev/null
     # shellcheck disable=SC2016  # the backticks in the wake text are literal
@@ -2832,12 +2839,13 @@ review_wake() {
     printf 'review %s %s\n' "$day" "$reasons"
 }
 drift_held() {
-    local by="" heads gh_cmd="${CHIEF_WAIT_GH:-$GH_READ_BIN}" re="-drift-([0-9]+-)?$1"
+    local by="" heads unread="" gh_cmd="${CHIEF_WAIT_GH:-$GH_READ_BIN}" re="-drift-([0-9]+-)?$1"
     if [ -n "$legs_from" ] && [ -r "$legs_from" ]; then
         by="$(jq -r --arg re "$re\\.md\$" "$JQ_W"'[W[]? | select((.doc // "") | test($re)) | (.label // "drift")][0] // empty' "$legs_from" 2>/dev/null)"
     fi
     if [ -z "$by" ]; then
-        heads="$(cd "$GATE_DIR" && timeout -k 2 20 env GH_READ_NO_MAIN_FALLBACK=1 "$gh_cmd" pr list --state open --limit 1000 --json number,headRefName -q '.[] | "#\(.number) \(.headRefName)"' </dev/null 2>/dev/null 9>&-)" || heads=""  # gnu-ok: Linux-only kit; swallow-ok: as above
+        heads="$(cd "$GATE_DIR" && timeout -k 2 20 env GH_READ_NO_MAIN_FALLBACK=1 "$gh_cmd" pr list --state open --limit 1000 --json number,headRefName -q '.[] | "#\(.number) \(.headRefName)"' </dev/null 2>/dev/null 9>&-)" || unread=1  # gnu-ok: Linux-only kit
+        [ -z "$unread" ] || return 2
         by="$(printf '%s\n' "$heads" | grep -E -m1 -e "$re\$" | cut -d' ' -f1)"
     fi
     [ -n "$by" ] || return 1
@@ -2846,7 +2854,7 @@ drift_held() {
 drift_file="$inbox.wait.drift"
 drift_claim_key() { printf '%s-%s' "${1//[!A-Za-z0-9._-]/_}" "$(printf '%s' "$1" | cksum | cut -d' ' -f1)"; }
 drift_wake() {
-    local today dir claim by bucket
+    local today dir claim by bucket held_rc=0
     case "$1" in ''|*[!0-9]*) return 1 ;; esac
     [ "$((10#$1))" -gt 0 ] || return 1
     today="$(date -u +%F)"
@@ -2855,14 +2863,15 @@ drift_wake() {
     dir="${TICK_STATE_DIR:-${HOME:-/tmp}/.himmel/state}"
     claim="$dir/drift-wake-$(drift_claim_key "$bucket")"
     [ ! -e "$claim.$today" ] || return 1
-    if by="$(drift_held "$today")"; then
+    by="$(drift_held "$today")" || held_rc=$?
+    if [ "$held_rc" -eq 0 ]; then
         printf 'drift-actionable %s held-by %s\n' "$1" "$by" > "$drift_file.held" 2>/dev/null
         return 1
     fi
     mkdir -p "$dir" 2>/dev/null
     (set -C; : > "$claim.$today") 2>/dev/null || return 1
     find "$dir" -maxdepth 1 -name "${claim##*/}.*" -mtime +7 -delete 2>/dev/null  # gnu-ok: console kit is Linux-only
-    printf 'drift-actionable %s\n' "$1"
+    printf 'drift-actionable %s%s\n' "$1" "$([ "$held_rc" -ne 2 ] || echo ' (the open pull requests could not be read: look for one of today first)')"
 }
 tracker_stale_file="$inbox.wait.trackerstale"
 tracker_stale_wake() { stale_streak_wake "$1" "$tracker_stale_file" "${CHIEF_WAIT_TRACKER_STALE_MIN:-$(rule_rewake tracker)}" "$(rule_rewake tracker)"; }
@@ -2925,14 +2934,23 @@ sweep_sec="${WAIT_SWEEP_SEC:-900}"
 sweep_timeout="${WAIT_SWEEP_TIMEOUT:-60}"
 warn_loop_key_set() { printf '%s\n' "${1#WARN:}" | sed 's/, /\n/g' | grep -E '^(cycle|unknown) ' | paste -sd, -; }
 sweep_wake() {
-    local last now out moved fstat age
+    local last now out moved fstat age src=0
     [ -n "$console_doc" ] || return 1
     now="$(date +%s)"
     last="$(cat "$sweep_file" 2>/dev/null)"
     case "$last" in ''|*[!0-9]*) printf '%s\n' "$now" > "$sweep_file" 2>/dev/null; return 1 ;; esac
     [ $((now - last)) -ge "$sweep_sec" ] || return 1
     printf '%s\n' "$now" > "$sweep_file" 2>/dev/null
-    out="$(TICKET_STATUS_SWEEP_BUDGET=50 TICKET_STATUS_SWEEP_GRACE=5 timeout -k 2 "$sweep_timeout" bash "$sweep_cmd" 2>/dev/null 9>&-)" || out=""  # gnu-ok: Linux-only kit; swallow-ok: a cut-off or failed sweep logs its own miss row and wakes nothing here
+    out="$(TICKET_STATUS_SWEEP_BUDGET=50 TICKET_STATUS_SWEEP_GRACE=5 timeout -k 2 "$sweep_timeout" bash "$sweep_cmd" 2>/dev/null 9>&-)" || src=$?  # gnu-ok: Linux-only kit
+    case "$src" in
+        0) rm -f "$sweep_file.failed" ;;
+        124|137) out="" ;;
+        *)  out=""
+            if [ ! -e "$sweep_file.failed" ]; then
+                : > "$sweep_file.failed"
+                out="status-sweep: stopped with exit $src before it looked at a ticket wake=1"
+            fi ;;
+    esac
     out="$(printf '%s\n' "$out" | tail -n 1)"
     moved="$(printf '%s\n' "$out" | sed -n 's/.* moved=\([0-9][0-9]*\).*/\1/p')"
     case "$out" in *"wake=1"*) moved=1 ;; esac
@@ -3644,8 +3662,20 @@ size_wake() {
     printf 'WAKE size rows=%s\n%s\n' "$total" "$(printf '%s\n' "$out" | tail -n +2)"
 }
 prwatch_at_file="$inbox.wait.prwatch.at"
+prwatch_unread_file="$inbox.wait.prwatch.unread"
+prwatch_third_miss() {
+    local n
+    n="$(grep -cxF -- "$1" "$prwatch_unread_file" 2>/dev/null)"
+    [ "${n:-0}" -lt 3 ] || return 1
+    printf '%s\n' "$1" >> "$prwatch_unread_file"
+    [ "${n:-0}" -eq 2 ]
+}
+prwatch_read_again() {
+    grep -qxF -- "$1" "$prwatch_unread_file" 2>/dev/null || return 0
+    awk -v k="$1" '$0 != k' "$prwatch_unread_file" > "$prwatch_unread_file.tmp" && mv -f "$prwatch_unread_file.tmp" "$prwatch_unread_file"
+}
 pr_watch_wake() {
-    local rows now last pr head com rev repo st pj rj nh nc nr ns detail repo_arg repo_tag gh_cmd="${CHIEF_WAIT_GH:-$GH_READ_BIN}"
+    local rows now last pr head com rev repo st pj rj unread nh nc nr ns detail repo_arg repo_tag gh_cmd="${CHIEF_WAIT_GH:-$GH_READ_BIN}"
     [ -n "$legs_from" ] && [ -r "$legs_from" ] || return 1
     rows="$(jq -r '(.watch // [])[]? | [.pr, (.head // "-"), (.comments // "-"), (.reviews // "-"), (.repo // "{owner}/{repo}"), (.state // "-")] | @tsv' "$legs_from" 2>/dev/null)" || return 1
     [ -n "$rows" ] || return 1
@@ -3658,16 +3688,23 @@ pr_watch_wake() {
         [ -n "$pr" ] || continue
         repo_arg=(); repo_tag=""
         [ "$repo" = '{owner}/{repo}' ] || { repo_arg=(--repo "$repo"); repo_tag=" repo=$repo"; }
-        pj="$(cd "$GATE_DIR" && timeout -k 2 20 env GH_READ_NO_MAIN_FALLBACK=1 "$gh_cmd" api "repos/$repo/pulls/$pr" </dev/null 2>/dev/null 9>&-)" || continue  # gnu-ok: Linux-only kit; swallow-ok: a failed read is retried next interval, never a wake
-        rj="$(cd "$GATE_DIR" && timeout -k 2 20 env GH_READ_NO_MAIN_FALLBACK=1 "$gh_cmd" api "repos/$repo/pulls/$pr/reviews?per_page=100" </dev/null 2>/dev/null 9>&-)" || continue  # gnu-ok: Linux-only kit; swallow-ok: as above
+        pj=""; rj=""; unread=""
+        pj="$(cd "$GATE_DIR" && timeout -k 2 20 env GH_READ_NO_MAIN_FALLBACK=1 "$gh_cmd" api "repos/$repo/pulls/$pr" </dev/null 2>/dev/null 9>&-)" || unread=1  # gnu-ok: Linux-only kit
+        [ -n "$unread" ] || rj="$(cd "$GATE_DIR" && timeout -k 2 20 env GH_READ_NO_MAIN_FALLBACK=1 "$gh_cmd" api "repos/$repo/pulls/$pr/reviews?per_page=100" </dev/null 2>/dev/null 9>&-)" || unread=1  # gnu-ok: Linux-only kit
         nh="$(printf '%s' "$pj" | jq -r '.head.sha // empty' 2>/dev/null)"
         nc="$(printf '%s' "$pj" | jq -r 'if (.comments | type) == "number" and (.review_comments | type) == "number" then .comments + .review_comments else empty end' 2>/dev/null)"
         nr="$(printf '%s' "$rj" | jq -r 'if type == "array" then length else empty end' 2>/dev/null)"
-        ns="$(printf '%s' "$pj" | jq -r 'if .merged == true then "merged" elif .state == "closed" then "closed" elif .state == "open" then "open" else empty end' 2>/dev/null)"  # swallow-ok: as above
-        case "$nh" in ''|*[!0-9a-f]*) continue ;; esac
-        case "$nc" in ''|*[!0-9]*) continue ;; esac
-        case "$nr" in ''|*[!0-9]*) continue ;; esac
-        [ -n "$ns" ] || continue
+        ns="$(printf '%s' "$pj" | jq -r 'if .merged == true then "merged" elif .state == "closed" then "closed" elif .state == "open" then "open" else empty end' 2>/dev/null)"
+        case "$nh" in ''|*[!0-9a-f]*) unread=1 ;; esac
+        case "$nc" in ''|*[!0-9]*) unread=1 ;; esac
+        case "$nr" in ''|*[!0-9]*) unread=1 ;; esac
+        [ -n "$ns" ] || unread=1
+        if [ -n "$unread" ]; then
+            prwatch_third_miss "$repo#$pr" || continue
+            printf 'WAKE pr-watch %s%s unread: three reads in a row failed, so nothing that changes there is seen\n' "$pr" "$repo_tag"
+            return 0
+        fi
+        prwatch_read_again "$repo#$pr"
         detail=""
         [ "$head" = - ] || [ "$head" = "$nh" ] || detail="$detail head ${head:0:7}→${nh:0:7}"
         [ "$com" = - ] || [ "$com" = "$nc" ] || detail="$detail comments $com→$nc"

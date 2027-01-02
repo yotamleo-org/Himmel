@@ -153,6 +153,16 @@ fleet_watch() {
     printf '{"schema":1,"workers":[{"doc":"%s","label":"N1"}],"watch":[{"pr":7,"head":"%s","comments":1,"reviews":0,"repo":"%s","state":"open"}]}\n' "$FW" "$HEAD40" "$2" > "$FM"
     I="$(new_inbox "$1")"
 }
+fleet_watch unread acme/app; register_active "$I"
+CHIEF_WAIT_GH=false CHIEF_WAIT_PR_WATCH_SEC=0 start "$I" "$WORK/unread.out" --doc "$FD" --workers-from "$FM"
+wait_exit "$WPID" 100
+check "(unread) a watched pull request that cannot be read three times wakes" "WAKE pr-watch 7 repo=acme/app unread: three reads in a row failed, so nothing that changes there is seen" "$(grep '^WAKE pr-watch' "$WORK/unread.out" | head -n 1)"
+check "(unread) after exactly three reads" "3" "$(grep -c . "$I.wait.prwatch.unread")"
+stop_waiter "$WPID"
+CHIEF_WAIT_GH=false CHIEF_WAIT_PR_WATCH_SEC=0 start "$I" "$WORK/unread2.out" --doc "$FD" --workers-from "$FM"
+sleep 3
+check "(unread) and not again while it stays unread" "0" "$(grep -c '^WAKE pr-watch' "$WORK/unread2.out")"
+stop_waiter "$WPID"
 rm -f "$STUB/gh.calls"
 fleet_watch cov acme/app; poll_state; register_active "$I"
 CHIEF_WAIT_PR_WATCH_REST=0 start "$I" "$WORK/cov.out" --doc "$FD" --workers-from "$FM"
