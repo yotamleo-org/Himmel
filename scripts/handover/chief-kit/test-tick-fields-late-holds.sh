@@ -418,9 +418,9 @@ contains 'verbose labels the field' "$(cg_tick --verbose)" 'ci cadence: main-ful
 cg_n="$(wc -l < "$cg9247/calls" | tr -d ' ')"
 cg_tick >/dev/null
 same 'a second tick inside the interval makes no gh call' "$(wc -l < "$cg9247/calls" | tr -d ' ')" "$cg_n"
-same 'the first read made one call per workflow' "$cg_n" '16'
+same 'the first read made one call per workflow' "$cg_n" '15'
 CI_CADENCE_INTERVAL_SEC=0 CG_DIR="$cg9247" CI_CADENCE_GH="$cg9247/gh" CI_CADENCE_STATE="$cg9247/cache" bash "$SUT" >/dev/null 2>&1
-same 'interval 0 reads again' "$(wc -l < "$cg9247/calls" | tr -d ' ')" '32'
+same 'interval 0 reads again' "$(wc -l < "$cg9247/calls" | tr -d ' ')" '30'
 cg_seed; cg_row pages.yml completed skipped '4 hours' 204
 contains 'a skipped scheduled run reads SKIP' "$(cg_tick | cadence_of)" 'pages:skipped:4h:204:SKIP'
 cg_seed; cg_row snyk-weekly.yml completed success '3 days' 205
