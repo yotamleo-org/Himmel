@@ -3,7 +3,7 @@
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
-T="$(mktemp -d "${TMPDIR:-/tmp}/whose-red.XXXXXX")" && T="$(cd "$T" && pwd -P)" || exit 1
+T="$(mktemp -d "${TMPDIR:?}/whose-red.XXXXXX")" && T="$(cd "$T" && pwd -P)" || exit 1
 trap 'rm -rf "$T"' EXIT
 fails=0
 ok() { echo "ok - $1"; }
@@ -17,7 +17,10 @@ W="$T/main" ORIGIN="$T/o/r.git" GH_DIR="$T/gh" STATE="$HOME/.himmel/state"
 export W ORIGIN GH_DIR PATH="$T/bin:$PATH"
 mkdir -p "$HOME" "$T/bin" "$GH_DIR/logs" "$W/scripts/station-ops"
 cp "$HERE/whose-red.py" "$W/scripts/station-ops/" || exit 1
-printf '#!/usr/bin/env bash\necho "$*" >> "$GH_DIR/added"\n' > "$W/scripts/station-ops/merge-green.sh"
+cat > "$W/scripts/station-ops/merge-green.sh" <<'ADD'
+#!/usr/bin/env bash
+echo "$*" >> "$GH_DIR/added"
+ADD
 
 cat > "$T/bin/gh" <<'GH'
 #!/usr/bin/env bash
@@ -49,16 +52,15 @@ for n in 1 2 3 4 5; do merge "$n"; done
 : > "$GH_DIR/ci.yml"
 echo "${sha[1]}" > "$GH_DIR/on-main"
 printf '%040d...%040d --jq .merge_base_commit.sha\n' 63 64 64 63 > "$GH_DIR/stacked"
-# run <id> <change, 0 for main> <merge of main it was tested with> <success|failure> <log of the test job>
 run() {
-    local flow=pr.yml head
-    head="$(printf '%040d' "$2")"
-    [ "$2" != 0 ] || { flow=ci.yml; head="${sha[$3]}"; }
-    jq -n --argjson i "$1" --arg h "$head" --arg c "$4" '{id: $i, run_attempt: 1, conclusion: $c, head_sha: $h, event: "x", updated_at: "2027-01-02T00:00:\($i)Z"}' >> "$GH_DIR/$flow"
-    { echo "From x refs/pull/$2/merge"; echo "HEAD is now at 1234567 Merge $head into ${sha[$3]}"; printf '%s\n' "$5"; } | sed 's/^/2027-01-02T00:00:00.0000000Z /' > "$T/log"
+    local id="$1" change="$2" base="${sha[$3]}" conclusion="$4" log="$5" flow=pr.yml head
+    head="$(printf '%040d' "$change")"
+    [ "$change" != 0 ] || { flow=ci.yml; head="$base"; }
+    jq -n --argjson i "$id" --arg h "$head" --arg c "$conclusion" '{id: $i, run_attempt: 1, conclusion: $c, head_sha: $h, event: "x", updated_at: "2027-01-02T00:00:\($i)Z"}' >> "$GH_DIR/$flow"
+    { echo "From x refs/pull/$change/merge"; echo "HEAD is now at 1234567 Merge $head into $base"; printf '%s\n' "$log"; } | sed 's/^/2027-01-02T00:00:00.0000000Z /' > "$T/log"
     python3 -c 'import sys, zipfile
-with zipfile.ZipFile(sys.argv[1], "w") as z: z.write(sys.argv[2], "0_tests 1_2.txt")' "$GH_DIR/logs/$1.zip" "$T/log"
-    jq -n --arg c "$4" '{jobs: [{name: "tests 1_2", conclusion: $c}, {name: "tests", conclusion: $c}]}' > "$GH_DIR/logs/$1.jobs"
+with zipfile.ZipFile(sys.argv[1], "w") as z: z.write(sys.argv[2], "0_tests 1_2.txt")' "$GH_DIR/logs/$id.zip" "$T/log"
+    jq -n --arg c "$conclusion" '{jobs: [{name: "tests 1_2", conclusion: $c}, {name: "tests", conclusion: $c}]}' > "$GH_DIR/logs/$id.jobs"
 }
 red() { printf '[FAIL] %s (rc=1, 3s)\n----- last 100 lines -----\n    ok 1\n    FAIL row %s\n           in %s\n    1 FAILED\n--------------------------' "$1" "$2" "$3"; }
 green() { printf '[PASS] %s (3s)' "$1"; }
@@ -125,21 +127,21 @@ g push -q origin "$head:refs/pull/52/head"
 mkdir -p "$STATE/merge-green/back"
 printf '%s\nreader m1: none\njudge m2: none\nguard reader m3: none\nback: 2 checks are red\n' "$head" > "$STATE/merge-green/back/52"
 view() { jq -n --arg h "$head" --arg other "$1" '{state: "OPEN", headRefOid: $h, baseRefName: "main", mergeable: "MERGEABLE", statusCheckRollup: [{name: "tests 1_2", conclusion: "FAILURE"}, {name: "tests", conclusion: "FAILURE"}, {name: "docs", conclusion: $other}]}' > "$GH_DIR/view"; }
-# The made-up run of #52 has a made-up version; the answer gets the real one.
 join() {
     : > "$GH_DIR/added"
     : > "$GH_DIR/asked"
     jq --arg h "$head" '.head = $h' "$STATE/whose-red/answers/52.json" > "$T/a" && mv "$T/a" "$STATE/whose-red/answers/52.json"
     out="$(python3 "$W/scripts/station-ops/whose-red.py" join 2>&1)"
 }
+export head
 cat > "$GH_DIR/update" <<'UP'
-cd "$W" && git checkout -q --detach origin/change-start && git merge -q --no-edit origin/main || exit 1
+cd "$W" && git checkout -q --detach "$head" && git merge -q --no-edit origin/main || exit 1
 [ ! -e "$GH_DIR/more" ] || { echo x > more; git add -A; git commit -q --amend --no-edit; }
-git rev-parse HEAD > "$GH_DIR/new-head"
-git push -q origin "HEAD:refs/heads/joined-$$" && git -C "$ORIGIN" update-ref refs/pull/52/head HEAD-PLACE
+new="$(git rev-parse HEAD)"
+echo "$new" > "$GH_DIR/new-head"
+git push -q origin "HEAD:refs/heads/joined-$$" && git -C "$ORIGIN" update-ref refs/pull/52/head "$new"
+git checkout -q main
 UP
-sed -i.bak -e "s|origin/change-start|$head|" -e 's|HEAD-PLACE|"$(cat "$GH_DIR/new-head")"|' "$GH_DIR/update"
-echo 'git checkout -q main' >> "$GH_DIR/update"
 view SUCCESS
 join
 is "main still broken: nothing is asked of GitHub" "$(cat "$GH_DIR/added" "$GH_DIR/asked")" ""
