@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, afterEach } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { markdownToAdf } from './adf.js';
 
 describe('markdownToAdf', () => {
