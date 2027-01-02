@@ -698,6 +698,12 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
     if (r.status === 200) forgetTest(keyOpts, String(r.body.name));
     return r;
   }
+  const settingReads: Record<string, () => { status: number; body: unknown } | Promise<{ status: number; body: unknown }>> = {
+    "/api/vm": () => readVm(),
+    "/api/review-gate": () => readGate(env),
+    "/api/fleet-cap": () => readCap(capEnvFile(), env),
+    "/api/api-roles": () => readRoles(env),
+  };
   const settingWrites: Record<string, (b: Record<string, unknown>, session: boolean) => Response | Promise<Response>> = {
     "/api/review-gate": (b) => locked(() => saved(writeGate(env, b))),
     "/api/api-roles": (b) => locked(async () => saved(await saveRoles(b, env))),
@@ -1228,10 +1234,8 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
       if (path === "/api/keys" && req.method === "GET") return json(redactOut(await keyList(keyOpts)));
       if (path === "/api/step" && req.method === "GET") { const r = steps.read(new URL(req.url).searchParams.get("run")); return json(redactOut(r.body), r.status); }
       if (/^\/api\/settings(\/history)?$/.test(path) && req.method === "GET") return settingsGet(path, new URL(req.url).searchParams.get("project"), session);
-      if (path === "/api/vm" && req.method === "GET") { const v = readVm(); return json(redactOut(v.body), v.status); }
-      if (path === "/api/review-gate" && req.method === "GET") { const g = readGate(env); return json(redactOut(g.body), g.status); }
-      if (path === "/api/fleet-cap" && req.method === "GET") { const c = readCap(capEnvFile(), env); return json(redactOut(c.body), c.status); }
-      if (path === "/api/api-roles" && req.method === "GET") { const r = await readRoles(env); return json(redactOut(r.body), r.status); }
+      const read = req.method === "GET" && settingReads[path];
+      if (read) { const r = await read(); return json(redactOut(r.body), r.status); }
       if (!POSTS.has(path)) return new Response("not found", { status: 404 });
       if (req.method !== "POST") return new Response("method not allowed", { status: 405 });
       if (req.headers.get("origin") !== origin) return new Response("bad origin", { status: 403 });
