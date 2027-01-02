@@ -621,6 +621,9 @@ mkdir -p "$FX_PROJ/.himmel"
 printf 'TRACKER=github\nTICKET_ID_REQUIRED=1\n' > "$FX_PROJ/.himmel/project.conf"
 run_uninstall --yes --skip-tasks --skip-plugins
 assert_exists "C6 a default uninstall keeps the project's ticket choice" "$FX_PROJ/.himmel/project.conf"
+fixture c6b
+mkdir -p "$FX_PROJ/.himmel"
+printf 'TRACKER=local\nTICKET_ID_REQUIRED=1\n' > "$FX_PROJ/.himmel/project.conf"
 git -C "$FX_PROJ" config himmel.trackerPrefix GAME
 run_uninstall --yes --skip-tasks --skip-plugins --purge-state
 assert_rc "C6 --purge-state with a ticket choice in the project" 0 "$rc"

@@ -706,6 +706,11 @@ in_q8 game set commit.tracker local
 gate_q8 game 'fix: a softer jump GAME-3' >/dev/null || fail "caseQ8: a commit with GAME-3 should pass"
 gate_q8 game 'fix: a softer jump (#3)' >/dev/null && fail "caseQ8: #3 stays for GitHub, a list with its own name refuses it"
 gate_q8 game 'a softer jump GAME-3' >/dev/null && fail "caseQ8: Conventional Commits should be on at first"
+in_q8 game
+[ "$CFG_RC" -eq 0 ] || fail "caseQ8: config alone should exit 0 (got rc=$CFG_RC): $CFG_OUT"
+for _wQ8 in 'commit.tracker: local (layer: project.conf)' 'Where the tickets are: jira, github' 'commit.conventional: (unset)' '(Conventional Commits). off (0): any title is fine.'; do
+  grepq "$CFG_OUT" -F "$_wQ8" || fail "caseQ8: config alone should list and explain the choices of the project: [$_wQ8] is missing (got: $CFG_OUT)"
+done
 in_q8 game set commit.conventional off
 gate_q8 game 'a softer jump GAME-3' >/dev/null || fail "caseQ8: switched off, any form should pass"
 in_q8 game reset commit.conventional

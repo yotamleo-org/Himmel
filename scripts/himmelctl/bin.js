@@ -984,13 +984,15 @@ function readCommitVar(key) {
   return own[key] ? { value: own[key], layer: 'project.conf', file: project } : behaviourConfigLib.explain(key, envFilePath());
 }
 
+const listPrefixEnv = (prefix) => (prefix ? { GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'himmel.trackerPrefix', GIT_CONFIG_VALUE_0: prefix } : {});
+
 function commitRulesEntries(cr) {
   const entries = [['TRACKER', cr.tracker]];
   const inherited = (key) => commitProjectConf() !== null && readConfigVar(key).value !== '';
   if (cr.tracker !== 'none') {
     entries.push(['TICKET_ID_REQUIRED', cr.ticketIdRequired ? '1' : '0']);
     const pattern = cr.ticketIdPattern
-      || (inherited('TICKET_ID_PATTERN') ? projectMode('pattern', { TRACKER: cr.tracker, TICKET_ID_PATTERN: '' }) : '');
+      || (inherited('TICKET_ID_PATTERN') ? projectMode('pattern', { TRACKER: cr.tracker, TICKET_ID_PATTERN: '', ...listPrefixEnv(newListPrefix(cr)) }) : '');
     if (pattern) entries.push(['TICKET_ID_PATTERN', pattern]);
   } else if (inherited('TICKET_ID_REQUIRED')) entries.push(['TICKET_ID_REQUIRED', '0']);
   return entries;
@@ -1068,6 +1070,7 @@ async function askCommitRules(ask, other = ask) {
   const cr = { tracker: tracker };
   const own = projectMode('commit-rule');
   console.log(own ? `  This project has its own commit rule (${own}). Himmel keeps it.` : CONVENTIONAL_TEXT);
+  console.log(`  Another ticket system later: himmelctl config set commit.tracker <${TRACKERS.join('|')}>`);
   if (tracker !== 'none') {
     cr.ticketIdRequired = (await askNumberedEnum(other, 'ticket ID required', ['yes', 'no'], 'yes', TICKET_REQUIRED_HELP)) === 'yes';
     while (tracker !== 'github') {
@@ -5491,6 +5494,11 @@ function cmdConfigSet(pathParts, value, args) {
 const COMMIT_KEYS = ['TRACKER', 'TICKET_ID_REQUIRED', 'CONVENTIONAL_COMMITS'];
 const CONF_GET_KEYS = { ...CONFIG_PATH_KEYS, 'jira.testProject': 'JIRA_TEST_PROJECT', 'commit.tracker': 'TRACKER', 'commit.ticketIdRequired': 'TICKET_ID_REQUIRED', 'commit.conventional': 'CONVENTIONAL_COMMITS' };
 const RESET_KEYS = { ...CONF_GET_KEYS, 'tracker.teamMode': 'HIMMEL_TRACKER_TEAM_MODE', 'status.operatorView': 'HIMMEL_STATUS_OPERATOR_VIEW', initiative: 'HIMMEL_INITIATIVE' };
+const COMMIT_EXPLAINED = {
+  'commit.tracker': 'Where the tickets are: jira, github (the GitHub issues of this project), local (a local list) or none.',
+  'commit.ticketIdRequired': 'on (1): a commit must name a ticket. off (0): it may leave it out.',
+  'commit.conventional': 'on (1): commit and pull request titles start with words like fix: or feat: (Conventional Commits). off (0): any title is fine. Unset means on, unless the project has a commit rule of its own.',
+};
 const REGISTRY_PREFIXES = { guard: 'policy.guards', limit: 'policy.limits', feature: 'features' };
 
 function isBehaviourPath(keys) {
@@ -5581,6 +5589,12 @@ async function cmdConfigGetPath(keys) {
   return 0;
 }
 
+function printConfigRow(row) {
+  const guard = row.tier ? ` tier=${row.tier} mustRun=${row.mustRun}` : '';
+  console.log(`${row.path}: ${shown(row.value === null ? undefined : row.value)} (layer: ${row.layer})${guard}${row.protected ? ' [operator-only]' : ''}`);
+  if (COMMIT_EXPLAINED[row.path]) console.log(`    ${COMMIT_EXPLAINED[row.path]}`);
+}
+
 async function cmdConfigList(prefix, args) {
   const keys = prefix ? configKeys(prefix) : [];
   const want = keys.join('.');
@@ -5656,10 +5670,7 @@ async function cmdConfigList(prefix, args) {
     process.stdout.write(`${JSON.stringify({ rows, hardGuards, invalid, unknown: inspected.unknown })}\n`);
     return 0;
   }
-  for (const row of rows) {
-    const guard = row.tier ? ` tier=${row.tier} mustRun=${row.mustRun}` : '';
-    console.log(`${row.path}: ${shown(row.value === null ? undefined : row.value)} (layer: ${row.layer})${guard}${row.protected ? ' [operator-only]' : ''}`);
-  }
+  rows.forEach(printConfigRow);
   if (hardGuards) console.log(`hard guards: ${hardGuards} (always enforce; not listed)`);
   for (const entry of invalid) console.log(`invalid: ${entry.path}: ${entry.reason}`);
   for (const entry of inspected.unknown) console.log(`unknown key: ${entry}`);
@@ -5820,6 +5831,8 @@ function cmdConfigHandoff() {
     console.log('Configure himmel in the UI. Open it with `himmelctl ui` (prints the link), or keep it running with `himmelctl ui --service install`.');
   }
   console.log('Scripts can still use `himmelctl config list|get|set|reset`; they read and write the same settings the UI shows.');
+  console.log('\nTickets and commits in this folder. Change one with `himmelctl config set <name> <value>`:');
+  for (const name of Object.keys(COMMIT_EXPLAINED)) printConfigRow({ path: name, ...confValue(CONF_GET_KEYS[name]) });
   return 0;
 }
 
