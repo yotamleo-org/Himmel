@@ -61,6 +61,7 @@ refused() {
 T="$X/home/trunk"
 passes 'nothing named: a commit on trunk passes' commit "$T"
 BRANCH_NAME_OK=1 passes 'nothing named: a push to trunk passes' push "$T" trunk
+commit "$T" || fail 'trunk has nothing left to push'
 for a in claude codex; do passes "nothing named: an edit on trunk passes ($a)" edit "$a" "$T"; done
 
 mkdir -p "$P/.himmel"
@@ -72,7 +73,7 @@ for from in config.json packs.conf; do
   esac
   refused "$from: a commit on trunk is refused" "Committing directly on 'trunk' is not allowed" commit "$T"
   refused "$from: a commit on release/1 is refused" "Committing directly on 'release/1' is not allowed" commit "$X/home/release"
-  refused "$from: a push to trunk is refused" "Direct push to 'trunk' is not allowed" push "$X/home/feat" trunk
+  refused "$from: a push to trunk is refused" "Direct push to 'trunk' is not allowed" push "$T" trunk
   refused "$from: a push over the history of trunk is refused" "Force-push to 'trunk' is not allowed" push "$X/home/feat" trunk --force
   for a in claude codex; do
     refused "$from: an edit on trunk is refused ($a)" "'trunk', a protected branch" edit "$a" "$T"
