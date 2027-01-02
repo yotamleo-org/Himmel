@@ -178,15 +178,16 @@ run_node_launcher() {
 }
 
 program_entry() {
-    local g="" list="" f=""
+    local g="" list="" f="" pin=""
     PROGRAM_ENTRY=""
-    [ -e "${HOME:-}/.himmel/phase/himmel" ] && [ -f "$PRIMARY_ROOT/scripts/himmel/phase-entry.sh" ] && [ -f "$PRIMARY_ROOT/scripts/hooks/lib/phase-pin.sh" ] || return 1
+    [ -e "${HOME:-}/.himmel/phase/himmel" ] && [ -f "$PRIMARY_ROOT/scripts/himmel/phase-entry.sh" ] || return 1
+    { pin="$(<"$PRIMARY_ROOT/scripts/hooks/lib/phase-pin.sh")"; } 2>/dev/null || return 1
     for g in "$@"; do list="$list${list:+$'\n'}$g"; done
     for f in "$PRIMARY_ROOT"/scripts/himmel/phase/agy-*.checks; do
         [ -f "$f" ] && [ "$(<"$f")" = "$list" ] || continue
         f="${f##*/}"
         PROGRAM_ENTRY="${f%.checks}"
-        [[ "$(<"$PRIMARY_ROOT/scripts/hooks/lib/phase-pin.sh")" == *"export PHASE_PIN_ENTRY='$PROGRAM_ENTRY "* ]]
+        [[ "$pin" == *"export PHASE_PIN_ENTRY='$PROGRAM_ENTRY "* ]]
         return
     done
     return 1

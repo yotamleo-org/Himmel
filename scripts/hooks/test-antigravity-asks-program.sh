@@ -66,6 +66,12 @@ expect "no program is placed: today's chains run" "" "$rows_today$(chain agy-she
 ask PreToolUse run_command
 expect "the placed program does not know the lists of Antigravity yet: today's chains run" "" "$rows_today$(chain agy-shell)"
 for f in "$FX"/scripts/himmel/phase/agy-*.checks; do f="${f##*/}"; echo "export PHASE_PIN_ENTRY='${f%.checks} a b'" >> "$pin"; done
+if [ "$(id -u)" = 0 ]; then echo "skip a pin file that cannot be read: root reads every file"; else
+  chmod 000 "$pin"
+  ask PreToolUse run_command
+  expect "a pin file that cannot be read: today's chains run" "" "$rows_today$(chain agy-shell)"
+  chmod 644 "$pin"
+fi
 ask PreToolUse run_command
 expect "a command: one question for the new rows, one for the checks, and not one byte is printed" "" "asked PostToolUse agy-rows;asked PreToolUse agy-shell;"
 ask PreToolUse read_file
