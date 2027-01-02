@@ -445,7 +445,7 @@ if [ "$prs_ok" = 1 ] && [ "$runs_ok" = 1 ]; then
         [ -n "$pr" ] || continue
         [ "$draft" = false ] && [ "$fork" = false ] && [ "$base" = main ] || continue
         case "$pr" in ''|*[!0-9]*) continue ;; esac
-        printf '%s' "$head" | grep -qE '^[0-9a-f]{40}$' || continue
+        grep -qE '^[0-9a-f]{40}$' <<< "$head" || continue
         row=$(jq -r --arg h "$head" '
             [ .[] | select(.name == "CI" and .event == "pull_request" and .head_sha == $h) ] | sort_by(.created_at) as $r
             | if ($r | length) < 2 then empty
@@ -536,7 +536,7 @@ fi
 dispo=$(cat "$dispo_path" 2>/dev/null) || dispo=""  # swallow-ok: an unreadable copy reads as unread below
 if [ -n "$dispo" ]; then
     dispo_age=$(( $(date +%s) - $(stat -c %Y "$dispo_path" 2>/dev/null || stat -f %m "$dispo_path" 2>/dev/null || echo 0) ))  # gnu-ok: Linux-only kit; swallow-ok: an unreadable copy reads as old, which is unread below
-    if [ "$dispo_age" -gt 1800 ] || printf '%s\n' "$dispo" | grep -qE 'open PRs unknown|core-check failed'; then dispo=""; fi
+    if [ "$dispo_age" -gt 1800 ] || grep -qE 'open PRs unknown|core-check failed' <<< "$dispo"; then dispo=""; fi
 fi
 [ -n "$dispo" ] || unread "pool"
 if [ -n "$dispo" ]; then
@@ -555,7 +555,7 @@ if [ -n "$dispo" ]; then
             t3_ids=$(jq -er '(.threads | arrays)[] | select(.state | IN("running", "waiting", "blocked")) | .threadId | strings' <<<"$t3_json" 2>/dev/null) || t3_ids=""  # swallow-ok: an unreadable list proves no owner live
             while IFS=$'\t' read -r t3_id t3_doc; do
                 [ -n "$t3_id" ] || continue
-                printf '%s\n' "$t3_ids" | grep -qxF -- "$t3_id" || continue
+                grep -qxF -- "$t3_id" <<< "$t3_ids" || continue
                 case "$(basename "$t3_doc")" in [A-Za-z]*-[0-9]*-N[0-9]*-t3-*) ;; *) continue ;; esac
                 t3_live="$t3_live$(ticket_key "$(basename "$t3_doc")") "
             done <<< "$t3_rows"
@@ -565,7 +565,7 @@ if [ -n "$dispo" ]; then
             mf="$mirror/$key.md"
             [ -f "$mf" ] || continue
             grep -qE '^status: "To Do"' "$mf" 2>/dev/null || continue
-            grep -E '^labels:' "$mf" 2>/dev/null | grep -q '"operator-directed"' || continue
+            grep -qE '^labels:.*"operator-directed"' "$mf" 2>/dev/null || continue
             printf 'DUTY dispatch-owed %s :: operator-directed To Do ticket, the dispatcher says %s :: next: bash %s/next-dispatchable.sh --doc %s --workers-from %s --why, then dispatch it\n' "$key" "$rest" "$(q "$kit")" "$(q "$doc")" "$(q "$from")"
         done)
         items="$items$dispatch_lines"$'\n'
@@ -723,7 +723,7 @@ if [ "$prs_ok" = 1 ] && [ "$fleet_ok" = 1 ]; then
                     PARKED-*)
                         blocker="owner parked ($omark)" ;;
                     *)
-                        if printf '%s' "$lb" | grep -qi 'operator'; then blocker="an operator ask"
+                        if grep -qi 'operator' <<< "$lb"; then blocker="an operator ask"
                         elif [ "$omark" = LIVE ]; then blocker="worker idle (last marker LIVE)"
                         else blocker="none named (last marker $omark)"; fi ;;
                 esac
@@ -740,7 +740,7 @@ if [ "$held_ok" = 1 ] && [ "$fleet_ok" = 1 ]; then
             case "$htrig" in done:?*) ;; *) continue ;; esac
             hkey="${htrig#done:}"
             [ -z "$(live_owner "$hkey")" ] || continue
-            printf '%s\n' "$dispo" | grep -qE "^# disposition $hkey listed " && continue
+            grep -qE "^# disposition $hkey listed " <<< "$dispo" && continue
             [ -d "${mirror:-}" ] || continue
             [ ! -e "$mirror/$hkey.md" ] || [ -r "$mirror/$hkey.md" ] || continue
             ! grep -qs '^statusCategory: "Done"' "$mirror/$hkey.md" || continue

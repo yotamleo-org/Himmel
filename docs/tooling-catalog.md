@@ -240,8 +240,7 @@ Installed via `extraKnownMarketplaces` in `settings.json`.
 > demand or arm it like `pipeline-cadence`. It also scans
 > every third-party pin in the repo (`scripts/upstreams/pin-scan.py`): npm/bun
 > dependencies at their lockfile version, pre-commit revs, the gitleaks `ver=`
-> literal, workflow `pip install pkg==ver` pins and `OXLINT_VERSION=` in
-> `scripts/hooks`. Discovery is by scanning, so a new pin is watched with no
+> literal and workflow `pip install pkg==ver` pins. Discovery is by scanning, so a new pin is watched with no
 > registry edit; a bump held back on purpose goes in
 > `scripts/upstreams/pin-holds.json` (reads `HELD` until upstream ships
 > something newer than the release reviewed).
