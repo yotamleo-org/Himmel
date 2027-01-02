@@ -267,7 +267,7 @@ check_c4() {
     # shellcheck disable=SC1091
     . "$REPO_ROOT/scripts/lib/forge.sh"
     local dropped; dropped="$(project_mode_dropped)"
-    [ -z "$dropped" ] || emit INFO C4-forge "$dropped" "remove FORGE=bitbucket, or git config --unset himmel.forge"
+    [ -z "$dropped" ] || emit INFO C4-forge "$dropped" "remove FORGE=bitbucket, or git config --unset himmel.forge (with --global if it is set for all projects)"
 }
 
 check_c5() {
@@ -4830,7 +4830,7 @@ _c77_fmt() {
 
 check_c77_bridge_stale() {
     local systemctl_bin="${HIMMEL_DOCTOR_SYSTEMCTL:-systemctl}" unit="telegram-bridge.service"
-    local started started_ts commit_ts subject started_fmt commit_fmt
+    local started started_ts newest commit_ts subject started_fmt commit_fmt
     command -v "$systemctl_bin" >/dev/null 2>&1 || return 0
     [ "$(_systemd_user_unit_state "$systemctl_bin" "$unit")" = enabled ] || return 0
     started="$("$systemctl_bin" --user show "$unit" -p ActiveEnterTimestamp --value 2>/dev/null)" || return 0
@@ -4862,8 +4862,9 @@ check_c77_bridge_stale() {
                 "verify manually: $systemctl_bin --user show $unit -p ActiveEnterTimestamp --value"
             return 0 ;;
     esac
-    commit_ts="$(git -C "$REPO_ROOT" log -1 --format=%ct -- scripts/telegram scripts/lanes scripts/lib 2>/dev/null)" || return 0
-    [ -n "$commit_ts" ] || return 0
+    newest="$(git -C "$REPO_ROOT" log -1 --format=%H -- scripts/telegram scripts/lanes scripts/lib)" || { emit INFO C77-bridge-stale "the newest commit of the bridge's code cannot be read, so its age is undetermined" "git -C $REPO_ROOT log -1"; return 0; }
+    [ -n "$newest" ] || return 0
+    commit_ts="$(bash "$SELF_DIR/lib/landed-at.sh" "$REPO_ROOT" "$newest" "$started_ts")" || return 0
     if [ "$commit_ts" -gt "$started_ts" ]; then
         subject="$(git -C "$REPO_ROOT" log -1 --format=%s -- scripts/telegram scripts/lanes scripts/lib 2>/dev/null)"
         started_fmt="$(_c77_fmt "$started_ts")"
@@ -5228,7 +5229,7 @@ $(_c81_rows "plugin:$name" "$f" | _c81_drop_quiet "${f%/hooks.json}")"
         return 0
     fi
     emit WARN C81-hook-layers "hook script(s) wired from more than one layer, so they run twice per matching call: $dups" \
-        "keep one owner per hook (docs/setup/install.md#hook-owner). A raw user entry: running twice is slower but harmless, so leave it until the given-scopes migration removes it; unwiring it by hand first leaves projects without it. A plugin entry: disable the plugin"
+        "keep one owner per hook (docs/setup/install.md#hook-owner). A raw user entry: running twice is slower but harmless; to replace it, run: bash $STATION_ROOT/scripts/lib/wire-pretooluse-hooks.sh --user $SETTINGS $STATION_ROOT (unwiring it by hand leaves projects without it). A plugin entry: disable the plugin"
 }
 
 check_c132_given_scopes() {
