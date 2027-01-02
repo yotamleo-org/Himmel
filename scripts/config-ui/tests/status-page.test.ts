@@ -227,6 +227,25 @@ test("Status retries after two seconds across a remount", async () => {
   });
 });
 
+test("the closed Fleet health line says what this computer feels", async () => {
+  await onPage("#/status?v=v0.9.1", async () => Response.json(fixture.model), async (host) => {
+    const world = globalThis as unknown as { fetch: (url: string, init?: unknown) => Promise<Response> };
+    const through = world.fetch;
+    const desk = { processor: 12, memory: 0, startsPerS: 2300, from: ["git"], pushedOut: null };
+    world.fetch = (url, init) => (url === "/api/desk" ? Promise.resolve(Response.json({ desk })) : through(url, init));
+    const status = statusPage({ token: "t", onNeeds: () => {} }), unmount = status.mount();
+    try {
+      await status.load();
+      await new Promise((done) => setTimeout(done, 20));
+      const box = host.all("details").find((d) => d.dataset.health)!;
+      expect(box.all("summary")[0].textContent).toContain("2,300 programs started per second.");
+      expect(box.all("li").map((l) => l.dataset.desk).filter(Boolean)).toEqual(["waits", "starts"]);
+    } finally {
+      unmount();
+    }
+  });
+});
+
 test("a remount with a pending read cancels its retry and still asks for what the view needs", async () => {
   const pending = { ...fixture.model, owed: { state: "ok", reading: ["github"] } };
   await onPage("#/status?view=breakdown&v=v0.9.1", async () => Response.json(pending, { headers: { ETag: "e1" } }), async (_, serve) => {

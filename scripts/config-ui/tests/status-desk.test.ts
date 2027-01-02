@@ -1,6 +1,10 @@
 // Promise: the Status page says what the person at this computer feels, and without a fresh sample it says nothing instead of a zero.
 import { test, expect, afterEach, beforeEach } from "bun:test";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { readDesk } from "../health-sources";
+import { startServer } from "../server";
 import { deskLines } from "../public/status-desk.js";
 
 class El {
@@ -21,13 +25,13 @@ const sample = (x = {}) => ({ ts: "2027-01-08T11:59:10Z", startsPerS: 2300, star
 const pressure = (desk: object | null | undefined) => ({ state: "ok" as const, psi: { cpu: { some: { avg60: 12.4 } }, memory: { some: { avg60: 0 } } }, desk });
 const shown = (desk: object | null | undefined) => {
   const lines = deskLines(readDesk({}, NOW, pressure(desk)));
-  return lines && (lines as unknown as El[])[1].all("li").map((l) => [l.dataset.tone ?? "", ...l.all("span").map((s) => s.textContent), ...l.all("small").map((s) => s.textContent)]);
+  return lines && (lines.rows as unknown as El[])[1].all("li").map((l) => [l.dataset.tone ?? "", ...l.all("span").map((s) => s.textContent), ...l.all("small").map((s) => s.textContent)]);
 };
 
 test("a busy computer gives three lines: what programs wait for, how many start, and what comes back slowly", () => {
   expect(shown(sample())).toEqual([
     ["", "Programs waited 12% of the last minute for the processor", "For memory: 0%."],
-    ["warn", "2,300 programs started per second", "More than 1,000 is a lot. Most come from check-many.sh and git."],
+    ["warn", "2,300 programs started per second", "1,000 or more is a lot. Most come from check-many.sh and git."],
     ["warn", "Slowest to answer: chat, about 2.3 seconds", "2,000 MB of it were moved out of fast memory."],
   ]);
 });
@@ -35,8 +39,31 @@ test("a busy computer gives three lines: what programs wait for, how many start,
 test("a calm computer warns of nothing", () => {
   expect(shown(sample({ startsPerS: 120, starts: null, pushedOut: { name: "chat", mb: 0, back_ms: 0 } }))).toEqual([
     ["", "Programs waited 12% of the last minute for the processor", "For memory: 0%."],
-    ["", "120 programs started per second", "More than 1,000 is a lot."],
+    ["", "120 programs started per second", "1,000 or more is a lot."],
   ]);
+});
+
+test("the closed box names what is marked, and the mark goes with the figure shown", () => {
+  const early = (x: object) => deskLines(readDesk({}, NOW, pressure(sample(x))))!.early;
+  expect(early({})).toBe("2,300 programs started per second. Slowest to answer: chat, about 2.3 seconds.");
+  expect(early({ startsPerS: 1035, pushedOut: null })).toBe("1,000 programs started per second.");
+  expect(early({ startsPerS: 940, pushedOut: null })).toBe("");
+});
+
+test("the server answers with the last sample, and only with the token", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "desk-route-")), samples = join(dir, "samples.jsonl"), token = "t".repeat(64), now = Date.now();
+  writeFileSync(samples, `${JSON.stringify({ ts: new Date(now).toISOString(), starts_per_s: 2300, starts: [{ name: "git" }], desktop_out: null })}\n`);
+  const s = startServer({ onIdle: () => {}, port: 0, token, now: () => now, env: { PATH: process.env.PATH, CONFIG_UI_HIMMELCTL: join(import.meta.dir, "stub-himmelctl.js"), HOME: dir, HANDOVER_DIR: dir, HIMMEL_CGROUP_SAMPLES: samples } });
+  try {
+    const ask = (headers: Record<string, string>) => fetch(`http://127.0.0.1:${s.port}/api/desk`, { headers });
+    expect((await ask({})).ok).toBe(false);
+    const { desk } = await (await ask({ "X-Himmel-Token": token })).json();
+    if (process.platform === "linux") expect(desk).toMatchObject({ startsPerS: 2300, from: ["git"], pushedOut: null });
+    else expect(desk).toBeNull();
+  } finally {
+    s.stop();
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test("figures that differ only a little give the same answer, so the page is not drawn again", () => {

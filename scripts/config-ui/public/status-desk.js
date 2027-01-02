@@ -14,17 +14,21 @@ function row(id, warn, text, small) {
   return li;
 }
 
-/** The heading with its lines. Null without a fresh sample. */
+/** The heading with its lines, and what the closed box says of them. Null without a fresh sample. */
 export function deskLines({ desk }) {
   if (!desk) return null;
-  const { processor, memory, startsPerS, from, pushedOut } = desk, rows = [];
-  if (processor !== null && memory !== null) rows.push(row("waits", false, `Programs waited ${whole(processor)}% of the last minute for the processor`, `For memory: ${whole(memory)}%.`));
-  if (startsPerS !== null) rows.push(row("starts", startsPerS > STARTS_MANY, `${whole(startsPerS)} programs started per second`, `More than ${whole(STARTS_MANY)} is a lot.${from.length ? ` Most come from ${from.join(", ").replace(/, (?=[^,]*$)/, " and ")}.` : ""}`));
-  if (pushedOut?.mb) rows.push(row("back", pushedOut.back_ms >= SLOW_MS, `Slowest to answer: ${pushedOut.name}, about ${(pushedOut.back_ms / 1000).toFixed(1)} seconds`, `${whole(pushedOut.mb)} MB of it were moved out of fast memory.`));
+  const { processor, memory, startsPerS, from, pushedOut } = desk, rows = [], early = [];
+  const add = (id, warn, text, small) => {
+    rows.push(row(id, warn, text, small));
+    if (warn) early.push(`${text}.`);
+  };
+  if (processor !== null && memory !== null) add("waits", false, `Programs waited ${whole(processor)}% of the last minute for the processor`, `For memory: ${whole(memory)}%.`);
+  if (startsPerS !== null) add("starts", startsPerS >= STARTS_MANY, `${whole(startsPerS)} programs started per second`, `${whole(STARTS_MANY)} or more is a lot.${from.length ? ` Most come from ${from.join(", ").replace(/, (?=[^,]*$)/, " and ")}.` : ""}`);
+  if (pushedOut?.mb) add("back", pushedOut.back_ms >= SLOW_MS, `Slowest to answer: ${pushedOut.name}, about ${(pushedOut.back_ms / 1000).toFixed(1)} seconds`, `${whole(pushedOut.mb)} MB of it were moved out of fast memory.`);
   if (!rows.length) return null;
   const list = make("ul");
   list.append(...rows);
-  return [make("h3", "", "This computer"), list];
+  return { rows: [make("h3", "", "This computer"), list], early: early.join(" ") };
 }
 
 /** Reads the figures at most once a minute and calls changed only when they differ. */

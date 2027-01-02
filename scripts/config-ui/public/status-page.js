@@ -326,8 +326,8 @@ export function statusPage(page) {
   function health() {
     const needs = needsOf();
     if (needs.owed.state === "off") return [];
-    const plans = machines.lines(), feels = desk.lines();
-    const rented = plans || feels ? { early: plans?.early ?? "", rows: [...(feels ?? []), ...(plans?.rows ?? [])] } : null;
+    const parts = [desk.lines(), machines.lines()].filter(Boolean);
+    const rented = parts.length ? { early: parts.map((p) => p.early).filter(Boolean).join(" "), rows: parts.flatMap((p) => p.rows) } : null;
     if (needs.owed.state === "absent" && !needs.notes.length && !needs.notReady.length && !rented) return [];
     const box = fleetHealth(needs, rented);
     box.open = ui.health === "1";
