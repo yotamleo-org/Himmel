@@ -2,14 +2,18 @@
 # path<TAB>run<TAB>seconds: run at every final check; a red scan or one without a pass stops the check.
 # path<TAB>long<TAB>seconds<TAB>reason: not run by the final check.
 # Seconds: one remote run at 39ee163092; rows added on 2026-12-28 carry medians of full main runs.
+# Rows added on 2027-01-02: tests of up to 10 seconds that opened over 1,000 files in the night of 2 January (test-record.yml), so no changed file names them.
 marketplace/plugins/himmel-ops/scripts/test-add-model-skill.sh	run	3
+marketplace/plugins/obsidian-triage/tests/test-scrape-backends.sh	run	1
 scripts/api-lane/test-auto-callers.sh	run	3
 scripts/ci/test-billed-optin.sh	long	44	over 5 seconds
 scripts/ci/test-check-doc-literals.sh	run	1
+scripts/ci/test-check-double-start.sh	run	4
 scripts/ci/test-check-manifest-coverage.sh	long	11	over 5 seconds
 scripts/ci/test-check-no-absent-search-tools.sh	run	2
 scripts/ci/test-check-packed-files.sh	long	23	over 5 seconds
 scripts/ci/test-check-removal-ratchets.sh	run	3
+scripts/ci/test-corpus-sandbox.sh	run	6
 scripts/ci/test-impacted-selection.sh	long	35	over 5 seconds
 scripts/ci/test-js-suite-manifest.sh	run	4
 scripts/ci/test-ledger-drift.sh	run	3
@@ -19,6 +23,7 @@ scripts/ci/test-pick-tests.sh	run	1
 scripts/ci/test-plan-shards.sh	run	5
 scripts/ci/test-pr-plan.sh	long	6	over 5 seconds
 scripts/ci/test-run-shell-tests-cap-alert.sh	long	120	over 5 seconds
+scripts/ci/test-run-shell-tests-git-guard.sh	run	3
 scripts/ci/test-run-shell-tests-ledger-fresh.sh	long	150	over 5 seconds
 scripts/ci/test-run-shell-tests-retry.sh	long	88	over 5 seconds
 scripts/ci/test-run-shell-tests.sh	long	189	over 5 seconds
@@ -31,6 +36,7 @@ scripts/ci/test-timing-daily.sh	long	11	over 5 seconds
 scripts/cr/test-anchor-handoff.sh	run	1
 scripts/cr/test-cr-guarded-closure.sh	long	20	over 5 seconds
 scripts/cr/test-impacted-suites.sh	long	191	over 5 seconds
+scripts/cr/test-pr-check-run.sh	run	9
 scripts/cr/test-suite-file-selection.sh	long	6	over 5 seconds
 scripts/docs-site/test-site-build.sh	long	2	builds the docs site when site/node_modules exists
 scripts/docs/test-check-diagram-paths.sh	run	3
@@ -40,15 +46,24 @@ scripts/docs/test-docs-dropped-terms.sh	long	26	over 5 seconds
 scripts/docs/test-generate-credits.sh	run	3
 scripts/docs/test-positioning-words.sh	run	0
 scripts/docs/test-profiles-catalog.sh	long	8	over 5 seconds
+scripts/docs/test-site-guides.sh	run	2
 scripts/docs/test-skill-home-path.sh	run	2
 scripts/docs/test-team-page.sh	run	1
 scripts/docs/test-tooling-catalog.sh	long	6	over 5 seconds
+scripts/docs/test-troubleshooting-page.sh	run	1
 scripts/docs/test-vendored-skill-links.sh	run	1
+scripts/eval/deps/test-deps.sh	run	5
 scripts/eval/retrieval-eval/test-staleness-fixture.sh	long	31	over 5 seconds
+scripts/eval/test-deferred-outcome.sh	run	1
+scripts/eval/test-eval-feedback.sh	run	9
+scripts/eval/test-profile-openings.sh	run	1
 scripts/eval/worker-digest/test-failure-review.sh	long	22	over 5 seconds
+scripts/evidence/test-mutate-targets.sh	run	10
 scripts/evidence/test-verify.sh	long	108	over 5 seconds
 scripts/handover/chief-kit/test-append-results.sh	long	48	over 5 seconds
+scripts/handover/chief-kit/test-board-section.sh	run	3
 scripts/handover/chief-kit/test-chief-doc-one-read.sh	long	63	over 5 seconds
+scripts/handover/chief-kit/test-chief-load-row.sh	run	10
 scripts/handover/chief-kit/test-fleet-fill.sh	long	31	over 5 seconds
 scripts/handover/chief-kit/test-gen-briefs.sh	long	125	over 5 seconds
 scripts/handover/chief-kit/test-gen-briefs-b.sh	long	105	over 5 seconds
@@ -74,7 +89,12 @@ scripts/handover/chief-kit/test-status-drift-b.sh	long	67	over 5 seconds
 scripts/handover/chief-kit/test-status-drift.sh	long	78	over 5 seconds
 scripts/handover/chief-kit/test-succession-tracker.sh	long	13	over 5 seconds
 scripts/handover/chief-kit/test-tick-vmorphan.sh	long	53	over 5 seconds
+scripts/handover/chief-kit/test-vault-status.sh	run	4
+scripts/handover/chief-kit/test-verdict-retention.sh	run	6
 scripts/handover/chief-kit/test-worker-jira-status.sh	long	181	over 5 seconds
+scripts/handover/chief/test-chief-next-seed.sh	run	10
+scripts/handover/test-fleet-slice-exec.sh	run	10
+scripts/handover/test-jira-dist-primary-4456.sh	run	4
 scripts/handover/test-merge-on-green-interaction.sh	long	122	over 5 seconds
 scripts/handover/test-merge-on-green-static-recheck.sh	long	88	over 5 seconds
 scripts/handover/test-merge-on-green-summary.sh	run	4
@@ -82,6 +102,10 @@ scripts/handover/test-pr-merge.sh	long	268	over 5 seconds
 scripts/handover/test-queue-lock.sh	long	90	over 5 seconds
 scripts/handover/test-runbook-split.sh	run	1
 scripts/handover/test-workflow-chain-e2e.sh	long	27	over 5 seconds
+scripts/himmel/test-go-chain.sh	run	4
+scripts/himmel/test-runtime-release-pack.sh	run	2
+scripts/himmelctl/test/test-config-write-home.sh	run	6
+scripts/himmelctl/test/test-given-scopes-single-reader.sh	run	5
 scripts/himmelctl/test/test-report-deep.sh	run	4
 scripts/hooks/bench-hook-stack.test.mjs	long	-	not a shell suite: the check cannot run it
 scripts/hooks/test-block-rogue-codex-exec.sh	long	44	over 5 seconds
@@ -89,10 +113,15 @@ scripts/hooks/test-check-npm-audit.sh	run	1
 scripts/hooks/test-check-npm-licenses.sh	run	1
 scripts/hooks/test-check-tooling-catalog-drift.sh	long	6	over 5 seconds
 scripts/hooks/test-check-write-hold.sh	long	27	over 5 seconds
+scripts/hooks/test-codex-adapter-e2e.sh	run	1
+scripts/hooks/test-detect-token-in-output.sh	run	2
 scripts/hooks/test-fixture-cleanup.sh	run	4
 scripts/hooks/test-hook-jq-no-user-library.sh	long	16	over 5 seconds
 scripts/hooks/test-hook-rewrite-integrity.sh	long	56	over 5 seconds
 scripts/hooks/test-launcher-lifecycle-integrity.sh	run	3
+scripts/hooks/test-log-classifier-denial.sh	run	10
+scripts/hooks/test-missing-shfmt-message.sh	run	4
+scripts/hooks/test-wired-hooks-integrity-resolution.sh	run	6
 scripts/install/test-optional-tools.sh	run	3
 scripts/jira/src/release/allowance.test.ts	long	-	not a shell suite: the check cannot run it
 scripts/lanes/test-launch-site-guard.sh	run	1
@@ -102,6 +131,7 @@ scripts/lanes/tests/profile-matrix.test.mjs	long	-	not a shell suite: the check 
 scripts/lanes/tests/pstack-plugin.test.mjs	long	-	not a shell suite: the check cannot run it
 scripts/lib/api-credit-state.test.mjs	long	-	not a shell suite: the check cannot run it
 scripts/lib/test-go-gate.sh	long	230	over 5 seconds
+scripts/lib/test-impacted-suites-runner.sh	run	1
 scripts/lib/test-override-env.sh	run	2
 scripts/lib/test-python-start-folder.sh	run	3
 scripts/lib/test-red-control-extraction-lint.sh	long	8	over 5 seconds
@@ -109,9 +139,13 @@ scripts/lib/test-seed-worktree-local.sh	long	84	over 5 seconds
 scripts/lib/test-subagent-caps.sh	long	7	over 5 seconds
 scripts/lib/test-ticket-status.sh	long	41	over 5 seconds
 scripts/lib/test-user-scope-writers.sh	run	1
+scripts/lib/test-vm-guest-excludes.sh	run	5
 scripts/lib/test-workflow-guards.sh	run	5
 scripts/lib/test-worktree-ceiling.sh	run	3
 scripts/lib/test-worktree-creators-seed.sh	run	1
+scripts/lib/test-worktree-inuse.sh	run	2
+scripts/lint/test-check-mcp-sdk-v1.sh	run	1
+scripts/lint/test-check-skillspector-source.sh	run	1
 scripts/lint/test-check-state-db-writes.sh	long	173	over 5 seconds
 scripts/lint/test-check-test-honesty.sh	long	46	over 5 seconds
 scripts/lint/test-shell-lint.sh	long	58	over 5 seconds
@@ -137,4 +171,5 @@ scripts/telegram/test-message-classes.sh	long	34	over 5 seconds
 scripts/telegram/test-sender-routes.sh	long	35	over 5 seconds
 scripts/test-quiet-run.sh	long	67	over 5 seconds
 scripts/testing/test-flow-commit-push.sh	long	15	over 5 seconds
+scripts/vm/test-upgrade-path-stage.sh	run	5
 scripts/vm/test-worktree-seed-vm.sh	run	4

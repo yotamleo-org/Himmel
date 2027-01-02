@@ -233,7 +233,7 @@ docs/internals/lane-calibration.md scripts/models/test-wording-sites.sh scripts/
 docs/launchers.md scripts/models/test-wording-sites.sh
 scripts/models/wording-sites.json scripts/models/test-wording-sites.sh
 LICENSE scripts/handover/test-workflow-chain-e2e.sh scripts/testing/test-flow-commit-push.sh
-.github/workflows/test-record.yml scripts/ci/test-ci-container-jobs.sh
+.github/workflows/test-record.yml scripts/ci/test-ci-container-jobs.sh scripts/config-ui/tests/status-flow-list.test.ts
 .github/workflows/zz-new-workflow.yml scripts/ci/test-ci-container-jobs.sh scripts/ci/test-ci-gate.sh scripts/ci/test-ci-main-cron.sh scripts/ci/test-workflow-red-workflow.sh scripts/ci/test-jira-live-workflow.sh scripts/ci/test-model-nightly-workflow.sh scripts/ci/test-check-run-timelines.sh scripts/ci/test-ship-gate-Judge-and-settle.sh scripts/upstreams/test-ci-tool-pins.sh scripts/handover/chief-kit/test-tick-fields-late-holds.sh
 .github/workflows/zz-new-workflow.yaml scripts/upstreams/test-ci-tool-pins.sh
 ROWS
@@ -670,6 +670,10 @@ for changed in scripts/hooks/test-guard-unwrap-blanks.sh scripts/eval/routing/ru
 done
 for suite in scripts/docs/test-docs-dropped-terms.sh scripts/ci/test-billed-optin.sh; do
     if grep -qxF "$suite" <<< "$short"; then pass "$suite, which turned main red unseen, is one of them"; else fail "$suite is not one of them"; fi
+done
+lint_runs=$(awk -F'\t' '$2 == "run" { print $1 }' "$repo/scripts/ci/final-check-scans.txt")
+for suite in scripts/hooks/test-wired-hooks-integrity-resolution.sh scripts/cr/test-pr-check-run.sh scripts/himmelctl/test/test-given-scopes-single-reader.sh scripts/docs/test-troubleshooting-page.sh; do
+    if grep -qxF "$suite" <<< "$lint_runs"; then pass "$suite, which turned main red unseen, runs in the lint job"; else fail "$suite does not run in the lint job"; fi
 done
 
 [ "$failures" -eq 0 ] || { echo "FAIL: $failures case(s) failed"; exit 1; }
