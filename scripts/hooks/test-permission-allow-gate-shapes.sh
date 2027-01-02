@@ -64,6 +64,14 @@ expect "append-results absolute spelling passes through" pass "$WT" Bash "bash $
 expect "impacted-suites --check --from-file" allow "$WT" Bash "bash scripts/cr/impacted-suites.sh --check $SHA..$SHA --from-file .tmp/v.txt"
 expect "review-round promote" allow "$WT" Bash "bash scripts/cr/review-round.sh promote --branch 'feat/acme-1-x' --head $SHA"
 expect "write-verdicts aggregate" allow "$WT" Bash "bash scripts/cr/write-verdicts.sh aggregate --branch feat/acme-1-x --from-file .tmp/v.txt"
+mkdir "$T/bin"
+cat > "$T/bin/git" << EOF
+#!/usr/bin/env bash
+"$(command -v git)" "\$@" || exit
+case " \$* " in *" worktree list "*) sleep 1; echo "worktree $T/late" ;; esac
+EOF
+chmod +x "$T/bin/git"
+PATH="$T/bin:$PATH" expect "a list of worktrees that goes on after ours" allow "$WT" Bash "bash scripts/cr/write-verdicts.sh aggregate --branch feat/acme-1-x --from-file .tmp/v.txt"
 expect "check-ci (source set unbounded) passes through" pass "$WT" Bash "bash scripts/check-ci.sh 123 --max-wait 600"
 expect "SKIP=no-history-comments commit" allow "$WT" Bash "SKIP=no-history-comments git commit -F .tmp/msg.txt"
 
