@@ -1,0 +1,11 @@
+[Unit]
+Description=himmel merge service: one round over the changes the chief handed in
+
+[Service]
+Type=oneshot
+WorkingDirectory=@HIMMEL_ROOT@
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+Environment=LC_ALL=C
+ExecStart=/usr/bin/env bash @HIMMEL_ROOT@/scripts/station-ops/merge-green.sh run
+ExecStopPost=/usr/bin/env bash @HIMMEL_ROOT@/scripts/station-ops/merge-green.sh ended
+TimeoutStartSec=10min
