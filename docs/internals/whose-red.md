@@ -17,7 +17,8 @@ Each failed test is judged alone. It is main's when all of this is true:
 - The log shows lines that say what failed. A test that only says "red", or only counts its failures, cannot be compared.
 - Main's own run, or a change that shares no commit with this one, failed the same test with at least the same lines.
 - The test did not pass on a main between the two. One pass by one change does not count, because the change that
-  repairs main passes before it is merged.
+  repairs main passes before it is merged. On the very same main only main's own pass counts, because several changes
+  can carry the repair.
 
 Anything else is the change's own, and so is a change with one failed test of its own beside main's, or with a red check
 of another workflow, whose log is not read. When in doubt the

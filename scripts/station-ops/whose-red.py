@@ -182,7 +182,8 @@ def find_break(name, lines, run, runs, main):
     """main's break behind one failure, or None when it may be the change's own fault.
 
     Main itself or a change that shares no commit with this one failed with the same lines, and the test did not pass on a main between the two.
-    One pass between them is allowed: the change that repairs main passes before it is merged.
+    One pass between them is allowed: the change that repairs main passes before it is merged. On the very same main only
+    main's own pass counts: several changes can carry the repair.
     """
     here = main.place.get(run["base"])
     if here is None or not lines:
@@ -194,7 +195,11 @@ def find_break(name, lines, run, runs, main):
         who = {change for at, change in good if low <= at <= high}
         return 0 in who or len(who) > 1
 
-    seen = [(at, r["change"], r["head"]) for at, r in others if r is not run and set(lines) <= set(r["failed"].get(name, ())) and not passed(min(at, here), max(at, here))]
+    def between(one, two):
+        low, high = sorted((one, two))
+        return passed(low + 1, high - 1) or any(change == 0 and at in (low, high) for at, change in good)
+
+    seen = [(at, r["change"], r["head"]) for at, r in others if r is not run and set(lines) <= set(r["failed"].get(name, ())) and not between(at, here)]
     if run["change"] and not any(c == 0 for _, c, _ in seen) and all(stacked(run["head"], head, main) for _, _, head in seen):
         return None
     first, last = min([here, *(at for at, _, _ in seen)]), max([here, *(at for at, _, _ in seen)])

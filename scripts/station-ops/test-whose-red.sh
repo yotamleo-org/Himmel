@@ -105,6 +105,11 @@ run 16 56 5 success "$(green $A)"
 look
 has "one pass alone, perhaps the repair itself, ends nothing" "$(says 52)" "not yours. main is broken"
 
+run 33 67 5 success "$(green $A)"
+run 34 68 5 success "$(green $A)"
+look
+has "two changes that carry the repair on the same main: still main's" "$(says 52)" "not yours. main is broken"
+
 run 17 57 2 failure "$(red $C R1 same)"
 run 18 0 3 success "$(green $C)"
 run 19 58 4 failure "$(red $C R1 same)"
