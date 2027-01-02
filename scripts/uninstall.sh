@@ -3811,9 +3811,9 @@ write_project_rest() { printf '%s\n' "$_project_rest" > "$2"; }
 strip_project_tickets() {
   local f="$1"
   [ -f "$f" ] && [ ! -L "$f" ] && [ ! -L "$(dirname -- "$f")" ] || return 0
-  grep -Eq '^[[:space:]]*(TRACKER|TICKET_ID_REQUIRED|TICKET_ID_PATTERN|CONVENTIONAL_COMMITS)[[:space:]]*=' "$f" || return 0
+  grep -Eq '^[[:space:]]*(TRACKER|TICKET_ID_REQUIRED|TICKET_ID_PATTERN|CONVENTIONAL_COMMITS|HIMMEL_GATE_(SETUP|LINT|TESTS|CHANGE_TESTS))[[:space:]]*=' "$f" || return 0
   ! keep_for_index "$f" || return 0
-  if ! _project_rest="$(sed -E '/^[[:space:]]*(TRACKER|TICKET_ID_REQUIRED|TICKET_ID_PATTERN|CONVENTIONAL_COMMITS)[[:space:]]*=/d' "$f")"; then
+  if ! _project_rest="$(sed -E '/^[[:space:]]*(TRACKER|TICKET_ID_REQUIRED|TICKET_ID_PATTERN|CONVENTIONAL_COMMITS|HIMMEL_GATE_(SETUP|LINT|TESTS|CHANGE_TESTS))[[:space:]]*=/d' "$f")"; then
     fail_step "[8/8] project tickets: $f could not be read"
   elif [ -z "$_project_rest" ]; then
     remove_own_file "$f"
@@ -3941,6 +3941,13 @@ else
   if [ "$SKIP_SETTINGS" -ne 1 ]; then
     if _gitdir="$(git -C "$PWD" rev-parse --absolute-git-dir 2>/dev/null)"; then
       remove_own_file "$_gitdir/himmel-install-pending"
+    fi
+    if _gate="$(git -C "$PWD" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)/himmel-gate" && [ -d "$_gate" ] && [ ! -L "$_gate" ] && ! keep_for_index "$_gate"; then
+      if guarded run rm -rf -- "$_gate"; then
+        [ "$DRY_RUN" -eq 1 ] || echo "  removed: $_gate"
+      else
+        fail_step "[8/8] leftovers: $_gate could not be removed"
+      fi
     fi
     if [ "$LEDGER_OK" -eq 1 ]; then
       _proj="$(canon_path_native "$PWD" 2>/dev/null)" || _proj="$PWD"

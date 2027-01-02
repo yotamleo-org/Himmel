@@ -121,6 +121,10 @@ code 3.
 | `HIMMEL_UPDATE_AUTOSTASH` | Automatic named stash during an update. | no |
 | `CR_PROFILE` | Comma-separated code-review panel selection. | yes |
 | `CR_CLAUDE_AGENTS` | Claude reviewer agents for the review panel. | yes |
+| `HIMMEL_GATE_SETUP` | What a fresh copy of the project needs before its checks can run, such as npm ci. | yes |
+| `HIMMEL_GATE_LINT` | The lint command of the project. | yes |
+| `HIMMEL_GATE_TESTS` | The command that runs all tests of the project. | yes |
+| `HIMMEL_GATE_CHANGE_TESTS` | The command for the tests that belong to a change; {files} stands for the changed files, {base} for the commit where the branch left main. | yes |
 | `TICKET_ID_PATTERN` | Regular expression matching a ticket ID. | yes |
 | `TICKET_ID_EXEMPT_AUTHORS` | Authors exempt from the ticket-ID check. | yes |
 | `JIRA_EMAIL` | Atlassian account email paired with your Jira token. | no |

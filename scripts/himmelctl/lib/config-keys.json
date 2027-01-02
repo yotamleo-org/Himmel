@@ -67,6 +67,10 @@
         ],
         "effect": "your next commit"
       } },
+    { "name": "HIMMEL_GATE_SETUP", "class": "config", "project": true, "explanation": "What a fresh copy of the project needs before its checks can run, such as npm ci.", "effect": "The quality gate runs it before it tries the commands on your main branch." },
+    { "name": "HIMMEL_GATE_LINT", "class": "config", "project": true, "explanation": "The lint command of the project.", "effect": "The quality gate runs it for each change; not set means no lint." },
+    { "name": "HIMMEL_GATE_TESTS", "class": "config", "project": true, "explanation": "The command that runs all tests of the project.", "effect": "The quality gate runs it for a change when no smaller command is set or fits." },
+    { "name": "HIMMEL_GATE_CHANGE_TESTS", "class": "config", "project": true, "explanation": "The command for the tests that belong to a change; {files} stands for the changed files, {base} for the commit where the branch left main.", "effect": "The quality gate runs it in place of all tests." },
     { "name": "TICKET_ID_PATTERN", "class": "config", "project": true, "explanation": "Regular expression matching a ticket ID.", "effect": "The commit-message gate uses this pattern instead of its tracker default." },
     { "name": "TICKET_ID_EXEMPT_AUTHORS", "class": "config", "project": true, "explanation": "Authors exempt from the ticket-ID check.", "effect": "Listed authors may commit without a ticket ID." },
     { "name": "CONVENTIONAL_COMMITS", "class": "config", "project": true, "explanation": "on (1): commit and pull request titles start with words like fix: or feat: (Conventional Commits). pull-requests: only the titles of pull requests do. off (0): any title is fine. On by default means: when nobody chose, and the project has no commit rule of its own. A choice for the whole computer counts for new projects too.", "effect": "1 asks for the form type: what changed; pull-requests asks for it in the title of a pull request only, checked before an agent merges it; 0 turns it off; not set means on, unless the project has its own commit rule.",

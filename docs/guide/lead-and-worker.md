@@ -49,6 +49,7 @@ the decisions that wait for you at the top.
 | `worker` | does one task on its own branch and shows that it works |
 | `reader` | reads a finished change for faults |
 | `judge` | says whether the change does what was asked |
+| `qa` | finds the checks that fit your project, and tries a change like a user: see [Quality gate](quality-gate.md) |
 
 They are text files in `.claude/skills` and `.agents/skills` of the project,
 because the agents look in different places. Nothing goes into your home folder

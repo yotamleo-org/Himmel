@@ -264,6 +264,7 @@ PORTABLE_FILES=(
   scripts/handover/reader-models.tsv
   scripts/handover/measured-models.tsv
   scripts/handover/own-review.py
+  scripts/quality/gate.py
   .claude/commands/cr-scores.md
   .claude/commands/cr-tune.md
   .claude/commands/cr-learnings-refresh.md
@@ -308,7 +309,7 @@ recorded_sha() {
   jq -R -r --arg path "$path" 'fromjson? | objects | select(.path == $path) | .post.sha // empty' "$(prov_ledger_path)" | tail -n 1
 }
 
-PROJECT_SKILLS=(lead worker reader judge)
+PROJECT_SKILLS=(lead worker reader judge qa)
 project_skill_source() { echo "$HIMMEL_ROOT/templates/project-skills/$(basename "$(dirname "$1")")/SKILL.md"; }
 skill_as_himmel_wrote_it() {
   local f="$TARGET/$1" sha

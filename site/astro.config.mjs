@@ -93,6 +93,7 @@ export default defineConfig({
           items: [
             { label: 'The daily loop', slug: 'daily-loop' },
             { label: 'Cross-family code review', slug: 'guide/second-model-review' },
+            { label: 'Quality gate', slug: 'guide/quality-gate' },
             { label: 'How a change ships', link: '/guide/how-a-change-ships.html' },
             { label: 'Every guardrail', slug: 'every-guardrail' },
             { label: 'When a guardrail stops you', slug: 'internals/stuck-playbook' },
