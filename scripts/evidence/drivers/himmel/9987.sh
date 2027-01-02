@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # evidence: the unused program that wrote folder trust into Claude Code's config file beside the shared helper is gone with its test and its list rows, every other program in its row of the trust path list is still guarded, and the helper keeps both entries when a second writer finishes while the first is about to write
 # verify: fix
-# mutate: scripts/ci/ci-trust-paths.txt::^scripts/handover/(console|chief)-kit/(verdict-go|write-verdict
-# mutate-with: ^scripts/handover/(console|chief)-kit/(verdict-go)\.
+# mutate: scripts/ci/suite-tiers.tsv::scripts/handover/chief-kit/test-worker-jira-status.sh
+# mutate-with: scripts/handover/chief-kit/test-worker-pretrust.sh	pr	guard
 # not-shown: a real Claude Code start (https://code.claude.com/docs/en/settings); the config file is a made-up one
 set -u
 
