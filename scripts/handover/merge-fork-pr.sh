@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # scripts/handover/merge-fork-pr.sh - the chief's one way to merge a PR on a
 # himmel adapter (a fork we own, scripts/guardrails/himmel-adapters.json).
-# Platform guard: POSIX bash 3.2+, same as go.sh.
+# Platform guard: POSIX bash 3.2+.
 # Exit: 0 merged, 1 go-gate, 2 usage, 3 worker or relay, 6 repo not allowed, 7 PR state or merge, 8 no reader and judge lines.
 set -u
 case "${BASH_SOURCE[0]}" in */*) _ah_d="${BASH_SOURCE[0]%/*}" ;; *) _ah_d=. ;; esac

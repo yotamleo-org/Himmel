@@ -9,7 +9,7 @@
 #   5. a piped stdout refuses, except a lone --help.
 #   6. a relative entry from a linked worktree runs the anchor's gate, not the
 #      branch's.
-#   7. a dirty file the gate runs or sources refuses (HG1: go.sh's delivery library and the bus).
+#   7. a dirty file the gate runs or sources refuses.
 #
 # Platform guard: POSIX bash 3.2+.
 set -uo pipefail
@@ -44,15 +44,10 @@ cp "$SRC/scripts/hooks/lib/anchor-bytes.sh" "$ORIGIN/scripts/hooks/lib/"
 # shellcheck disable=SC2016 # written verbatim into the fixture
 printf '%s\n' '#!/usr/bin/env bash' 'echo "copy=anchor argv=$* cwd=$PWD"' 'exit "${GATE_RC:-0}"' >"$ORIGIN/scripts/cr/orphan-check.sh"
 mkdir -p "$ORIGIN/scripts/guardrails"
-for f in scripts/cr/pr-check-context.sh scripts/cr/pr-check-env.sh scripts/cr/cr-scores.sh scripts/cr/known-findings.sh scripts/handover/chief-kit/go.sh; do
+for f in scripts/cr/pr-check-context.sh scripts/cr/pr-check-env.sh scripts/cr/cr-scores.sh scripts/cr/known-findings.sh; do
     cp "$ORIGIN/scripts/cr/orphan-check.sh" "$ORIGIN/$f"
 done
-GO_DEPS="scripts/lib/timeout-bin.sh scripts/handover/chief-kit/go-deliver.sh scripts/handover/chief-kit/close-facts.sh
-    scripts/lib/worker-identity.sh scripts/lanes/lib/claude-sessions.sh scripts/lib/session-name.sh
-    marketplace/plugins/himmel-bus/bin/bus marketplace/plugins/himmel-bus/lib/store.mjs scripts/telegram/bus.ts"
-mkdir -p "$ORIGIN/scripts/lanes/lib" "$ORIGIN/marketplace/plugins/himmel-bus/bin" "$ORIGIN/marketplace/plugins/himmel-bus/lib" "$ORIGIN/scripts/telegram"
-# shellcheck disable=SC2086 # GO_DEPS is a space-free path list
-for f in scripts/cr/sibling.sh scripts/guardrails/lib.sh scripts/lib/load-dotenv.sh scripts/lib/go-gate.sh scripts/lib/handover-path.sh $GO_DEPS; do
+for f in scripts/cr/sibling.sh scripts/guardrails/lib.sh scripts/lib/load-dotenv.sh; do
     echo ': dependency' >"$ORIGIN/$f"
 done
 g -C "$ORIGIN" add -A
@@ -111,7 +106,7 @@ contains "6. relative entry runs the anchor's gate" "$out" "copy=anchor argv=3"
 case "$out" in *copy=branch*) echo "FAIL 6. the branch's gate ran"; FAILED=$((FAILED + 1)) ;; esac
 
 for row in pr-check-context:scripts/guardrails/lib.sh pr-check-context:scripts/cr/sibling.sh \
-    pr-check-env:scripts/lib/load-dotenv.sh go:scripts/lib/go-gate.sh go:scripts/lib/handover-path.sh; do
+    pr-check-env:scripts/lib/load-dotenv.sh; do
     echo ': tampered' >>"$ANCHOR/${row#*:}"
     runf "$WT" env HIMMEL_REPO="$ANCHOR" bash "$GATE" "${row%%:*}"
     check "7. ${row%%:*} with a dirty ${row#*:} refuses" 2 "$rc"
@@ -119,15 +114,6 @@ for row in pr-check-context:scripts/guardrails/lib.sh pr-check-context:scripts/c
 done
 runf "$WT" env HIMMEL_REPO="$ANCHOR" bash "$GATE" pr-check-context
 check "7. pr-check-context on a clean anchor runs" 0 "$rc"
-# shellcheck disable=SC2086 # GO_DEPS is a space-free path list
-for f in scripts/lib/git-clean.sh $GO_DEPS; do
-    echo ': tampered' >>"$ANCHOR/$f"
-    runf "$WT" env HIMMEL_REPO="$ANCHOR" bash "$GATE" go
-    check "HG1. go with a dirty $f refuses" 2 "$rc"
-    g -C "$ANCHOR" checkout -q -- "$f"
-done
-runf "$WT" env HIMMEL_REPO="$ANCHOR" bash "$GATE" go
-check "HG1c. go on a clean anchor runs" 0 "$rc"
 echo ': tampered' >>"$ANCHOR/scripts/lib/load-dotenv.sh"
 runf "$WT" env HIMMEL_REPO="$ANCHOR" bash "$GATE" orphan-check
 check "7. orphan-check is held to itself, not the pr-check set" 0 "$rc"

@@ -429,22 +429,6 @@ def stop_checks(d, tr_cache=None):
                 return p, 'a verdict record cannot be read, so a stop check cannot run'
             if s is not None and (s in ('unknown', 'invalid') or s in sessions):
                 return p, 'a verdict record written since the desk start has writer-session %s' % s
-    godir = os.path.join(d.root, '.locks', 'go')
-    t = now()
-    gofiles, bad = listing(godir)
-    if bad:
-        return bad
-    for fn in gofiles:
-        m = re.fullmatch(r'(\d+)\.([0-9a-f]{40})', fn)
-        p = os.path.join(godir, fn)
-        if not m or not os.path.isfile(p):
-            continue
-        mtime = os.path.getmtime(p)
-        if mtime <= since or t - mtime <= GRACE_SECONDS:
-            continue
-        rec = os.path.join(d.root, d.user, '*', 'verdicts', 'go-pr-%s' % m.group(1), 'chief-go-%s.md' % m.group(2))
-        if not any(os.path.isfile(r) for r in glob.glob(rec)):
-            return p, 'a GO file has no chief-go record'
     pdir = d.desk_project_dir()
     pnames, bad = listing(pdir)
     if bad:
@@ -721,19 +705,17 @@ def cmd_draft_go(o):
     pr, head = claim['pr'], claim['head']
     doc = next((r.get('worker_doc') for r in d.requests() if r.get('pr') == pr and r.get('head') == head), None)
     ready = ready_head(doc, pr) if doc else ''
-    go_line = None
     if verdict == 'NO-GO':
         draft = 'HOLD-DRAFT'
     elif verdict == 'GO' and ready == head:
         draft = 'GO-DRAFT'
-        go_line = 'bash <primary>/scripts/handover/chief-kit/go.sh --trust-reviewed %s %d %s' % (claim['qid'], pr, head)
     else:
         draft = 'WAIT-DRAFT'
     with d.locked():
         if os.path.exists(d.stop_file):
             die('STOP is present; nothing drafted')
-        d.append({'schema': 1, 'kind': 'draft', 'run': run, 'draft': draft, 'go_line': go_line, 'at': iso_local(now())})
-    print(draft + (' ' + go_line if go_line else ''))
+        d.append({'schema': 1, 'kind': 'draft', 'run': run, 'draft': draft, 'at': iso_local(now())})
+    print(draft)
     return 0
 
 

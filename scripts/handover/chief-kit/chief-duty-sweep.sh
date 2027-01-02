@@ -295,7 +295,6 @@ while IFS=$'\t' read -r label ldoc lane; do
     pr="${rd%% *}"; head="${rd#* }"
     [ "$(pr_field "$pr" 3)" = "$head" ] || continue
     id="$pr@$(short "$head")"
-    [ -z "$go_root" ] || [ ! -e "$go_root/.locks/go/$pr.$head" ] || continue
     [ -n "$go_root" ] || continue
     if [ "$jp_scope_read" = 0 ]; then
         jp_scope_read=1
@@ -399,11 +398,11 @@ while IFS=$'\t' read -r label ldoc lane; do
     fi
     qkit=$(q "$kit") ct=$(doc_contract "$ldoc")
     if [ -n "$ct" ]; then
-        nx="$(contract_compare "$ct" "$pr")bash $qkit/ready-check.sh --contract $ct $pr $head, then the judge or trust review, then bash $qkit/go.sh --contract $ct $pr $head (merges.md)"
+        nx="$(contract_compare "$ct" "$pr")bash $qkit/ready-check.sh --contract $ct $pr $head, then the reader, the judge and on a trust path the guard reader, then the merge (merges.md)"
     else
-        nx="$(contract_find "$pr" "$ldoc")ready-check.sh and, after the judge or trust review, go.sh in $qkit, both with --contract yes or --contract no before $pr $head (merges.md)"
+        nx="$(contract_find "$pr" "$ldoc")ready-check.sh in $qkit with --contract yes or --contract no before $pr $head, then the reader, the judge and on a trust path the guard reader, then the merge (merges.md)"
     fi
-    legitems="$legitems$(printf 'DUTY go-owed %s :: READY holds at the PR head with no GO file (lane %s) :: next: %s' "$id" "$lane" "$nx")"$'\n'
+    legitems="$legitems$(printf 'DUTY go-owed %s :: READY holds at the PR head and it is not merged (lane %s) :: next: %s' "$id" "$lane" "$nx")"$'\n'
 done <<< "$fleet_rows"
 items="$items$legitems"
 silent_rows="$(silent_owed_rows)"
@@ -691,8 +690,7 @@ if [ "$prs_ok" = 1 ] && [ "$fleet_ok" = 1 ]; then
             cirow=$([ "$runs_ok" = 1 ] && jq -r --arg h "$head" '[ .[] | select(.name == "CI" and .event == "pull_request" and .head_sha == $h) ] | sort_by(.created_at) | if length == 0 then empty else (.[-1] | [.status, (.conclusion // "")] | @tsv) end' "$runs_file" 2>/dev/null)  # swallow-ok: an unreadable runs cache names no CI blocker
             if [ -n "$ask" ]; then blocker="a ruling owed (open $ask)"
             elif [ -n "$rd" ] && [ "${rd#* }" = "$head" ]; then
-                if [ -n "$go_root" ] && [ -e "$go_root/.locks/go/$pr.$head" ]; then blocker="the merge (GO given at this head)"
-                elif verdict_heads "$pr" | awk -v h="$head" '$2 == h { f = 1 } END { exit !f }'; then blocker="a GO owed (READY at this head, judged)"; else blocker="a judge or GO owed (READY at this head)"; fi
+                if verdict_heads "$pr" | awk -v h="$head" '$2 == h { f = 1 } END { exit !f }'; then blocker="the merge owed (READY at this head, judged)"; else blocker="a judge or the merge owed (READY at this head)"; fi
             elif [ -n "$cirow" ] && [ "$(printf '%s' "$cirow" | cut -f1)" != completed ]; then blocker="CI running"
             elif [ -n "$cirow" ] && [ "$(printf '%s' "$cirow" | cut -f2)" = failure ]; then blocker="CI red"
             else

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Promise: line-board.sh says MERGE only for a head with a GO file of go.sh at that head whose checks pass again, a source that is missing is named, and a run changes no file.
+# Promise: line-board.sh says MERGE? only for a head with a judge's signed GO whose checks pass, a source that is missing is named, and a run changes no file.
 set -uo pipefail
 CLAIM=0
 [ "${1:-}" != --claim ] || CLAIM=1
@@ -16,7 +16,7 @@ trap 'rm -rf "$T"' EXIT
 T="$(cd "$T" && pwd -P)"
 LOG="$T.calls"
 trap 'rm -rf "$T" "$LOG"' EXIT
-mkdir -p "$T/tmp" "$T/bin" "$T/root/.locks/go" "$T/himmel/scripts/handover/chief-kit"
+mkdir -p "$T/tmp" "$T/bin" "$T/root" "$T/himmel/scripts/handover/chief-kit"
 mkdir -m 700 "$T/scratch" "$T/scratch/home" "$T/scratch/db"
 export TMPDIR="$T/tmp" HOME="$T/scratch/home" HANDOVER_DIR="$T/root" USER_SLUG=u
 export HIMMEL_TMP_ROOT="$T/scratch" HIMMEL_STATE_DB_DIR="$T/scratch/db"
@@ -105,10 +105,6 @@ launch() {
     mkdir -p "${f%/*}"
     printf 'headed-arm-worker: profile=console-judge lane=claude-t3 model=claude-opus-5-6 role=judge session=%s session_id=t3:x launched=%s route_id=0123456789ab asked_effort=high provider=p head=%s branch=%s\n' "$1" "$at" "$2" "$3" > "$f"
 }
-go_file() {
-    printf 'head=%s\ntrust-reviewed=%s\ncontract=yes\nmac=%s\n' "$2" "${4:-}" "$3" > "$T/root/.locks/go/$1.$2"
-}
-
 GH="[]" PRS="[]"
 pr() {
     local n="$1" branch="$2" merge="$3" checks="$4" live
@@ -140,14 +136,13 @@ pr 111 fix/proj-11-older CLEAN "$GREEN"; verdict j111 GO "$OLD" 111 fix/proj-11-
 pr 112 fix/proj-12-unjudged CLEAN "$GREEN"
 approved 113 fix/proj-13-running BLOCKED "$RUN"
 approved 114 fix/proj-14-computing UNKNOWN "$GREEN"
-approved 115 fix/proj-15-forged-go CLEAN "$GREEN"; go_file 115 "$HEAD_" "$(printf '%064d' 2)"
 approved 116 no-ticket-here CLEAN "$GREEN"
 approved 117 fix/proj-17-unlisted unlisted "$GREEN"
 approved 118 fix/proj-18-stopped CLEAN "$GREEN"; : > "$HOME/.himmel/state/cp/off.pr-118"
 approved 119 fix/proj-19-branch-nogo CLEAN "$GREEN"; verdict j119b NO-GO "$HEAD_" - fix/proj-19-branch-nogo
 approved 120 fix/proj-1-second-pr UNSTABLE "$RED"
 pr 121 fix/proj-21-bad-marker CLEAN "$GREEN"; echo junk > "$T/root/u/himmel/judge-pending/121.$HEAD_.j121"
-approved 122 fix/proj-22-go-signed UNSTABLE "$RERUN"; go_file 122 "$HEAD_" "$(go_mac 122 "$HEAD_" acme/himmel "" yes)"
+approved 122 fix/proj-22-rerun UNSTABLE "$RERUN"
 approved 123 fix/proj-23-no-checks CLEAN "[]"
 approved 124 fix/proj-24-behind BEHIND "$GREEN"
 approved 125 fix/proj-25-red-but-clean CLEAN "$RED"
@@ -165,10 +160,7 @@ verdict j128b NO-GO "$(g commit-tree "$TREE" -p "$HEAD_" -m "after the head")" -
 superseded_nogo 129 fix/proj-29-ruled authority "ruling: 7"
 mkdir -p "$T/root/u/himmel/specs/decisions"
 echo '{"id": 7, "reserved": false, "status": "in-force", "replaces": [], "tickets": ["PROJ-29"]}' > "$T/root/u/himmel/specs/decisions/rulings-in-force.jsonl"
-pr 135 fix/proj-45-plain-go CLEAN "$GREEN"; go_file 135 "$HEAD_" "$(go_mac 135 "$HEAD_" acme/himmel "" yes)"
-approved 137 fix/proj-46-trust-go CLEAN "$GREEN"; go_file 137 "$HEAD_" "$(go_mac 137 "$HEAD_" acme/himmel j137 yes)" j137
 approved 138 fix/proj-47-ci-nogo CLEAN "$GREEN"; EXTRA="nogo-cause: ci" verdict j138b NO-GO "$HEAD_" 138 fix/proj-47-ci-nogo 5
-approved 139 fix/proj-48-judged-plain-go CLEAN "$GREEN"; go_file 139 "$HEAD_" "$(go_mac 139 "$HEAD_" acme/himmel "" yes)"
 KEEP="$PRS"; approved 130 fix/proj-30-only-github CLEAN "$GREEN"; verdict j130b GO "$HEAD_" - fix/proj-30-only-github; PRS="$KEEP"
 pr 131 fix/proj-41-t3-judge CLEAN "$GREEN"; launch j131 "$HEAD_" fix/proj-41-t3-judge 20
 approved 132 fix/proj-42-t3-answered CLEAN "$GREEN"; launch j132 "$HEAD_" fix/proj-42-t3-answered 50
@@ -190,7 +182,7 @@ if [ "$CLAIM" -eq 1 ]; then
     GH=$(jq -c --argjson w "$want" 'map(select(.number | IN($w[])))' <<< "$GH")
     PRS=$(jq -c --argjson w "$want" 'map(select(.n | IN($w[])))' <<< "$PRS")
     for d in "$V"/*; do
-        case "${d##*/}" in j31 | j33 | j101 | j104 | j105 | j108 | j111 | j115 | j122 | j126? | j127 | j127b | j130 | j130b) ;; *) rm -rf "$d" ;; esac
+        case "${d##*/}" in j31 | j33 | j101 | j104 | j105 | j108 | j111 | j122 | j126? | j127 | j127b | j130 | j130b) ;; *) rm -rf "$d" ;; esac
     done
 fi
 printf '%s\n' "$GH" > "$STUB_GH_JSON"
@@ -224,11 +216,11 @@ OUT=""
 board() { OUT="$(PATH="$T/bin:$PATH" "$BASH" "$BOARD" --tsv "$@" 2>"$LOG.err")"; RC=$?; }
 field() { awk -F'\t' -v p="$1" -v f="$2" '$3 == p { print $f }' <<< "$OUT"; }
 row() {
-    local why; why="$(field "$1" 9)"
+    local why; why="$(field "$1" 8)"
     same "#$1: $2" "$(field "$1" 1)" "$2"
     case "$why" in *"$3"*) ok "#$1 says why: $3" ;; *) bad "#$1: [$why] does not say [$3]" ;; esac
 }
-branch_row() { awk -F'\t' -v b="($1)" '$3 == "-" && index($9, b) { print $1 "\t" $9 }' <<< "$OUT"; }
+branch_row() { awk -F'\t' -v b="($1)" '$3 == "-" && index($8, b) { print $1 "\t" $8 }' <<< "$OUT"; }
 none_moves() { same "$1: every row is UNKNOWN" "$(awk -F'\t' '/^#/ || $1 == "act" { next } { print $1 }' <<< "$OUT" | sort -u)" UNKNOWN; }
 finish() {
     rm -f "$LOG.err"
@@ -249,23 +241,18 @@ if [ "$CLAIM" -eq 1 ]; then
     row 105 UNKNOWN "no valid mac"
     row 108 WAIT "CI red unit"
     row 111 NEW-HEAD "older head"
-    row 115 UNKNOWN "GO file"
-    row 122 'MERGE?' "go.sh signed this head; not read again"
+    row 122 'MERGE?' "not checked"
     row 126 'MERGE?' "not checked"
     row 127 'MERGE?' "not checked"
     row 130 UNKNOWN "not in the state database yet"
     row 131 WAIT "judge j131 started 20 min ago"
-    same "no row says MERGE without ready-check" "$(cut -f1 <<< "$OUT" | grep -cx MERGE)" 0
     export STUB_READY_RC=0 STUB_READY_TEXT='READY-CHECK PASS'
     board --ready-check
-    row 122 MERGE "go.sh signed this head; ready-check, findings and predecessor pass now"
-    same "only the head that go.sh signed says MERGE" "$(awk -F'\t' '$1 == "MERGE" { print $3 }' <<< "$OUT")" 122
+    row 122 'MERGE?' "ready-check, findings and predecessor pass; not checked: contract"
     STUB_FINDINGS_RC=1 board --ready-check
     row 122 WAIT "open finding"
     STUB_PRED=open board --ready-check
     row 122 WAIT "PROJ-1 PROJ-99 open"
-    STUB_READY_TEXT='TRUST-PATH: yes\nREADY-CHECK PASS' board --ready-check
-    row 122 WAIT "trust path, the GO names no judge"
     STUB_READY_RC=1 STUB_READY_TEXT='[FAIL] 7. coverage' board --ready-check
     row 122 WAIT "[FAIL] 7. coverage"
     HIMMEL_STATE_NOW="$(ago -40)" board
@@ -306,10 +293,9 @@ row 113 WAIT "CI running"
 row 124 WAIT "CI behind"
 row 125 WAIT "CI red unit"
 row 114 UNKNOWN "no merge state"
-row 115 UNKNOWN "GO file"
 row 116 UNKNOWN "no ticket"
 row 101 'MERGE?' "not checked: ready-check, findings, predecessor, contract"
-row 122 'MERGE?' "go.sh signed this head; not read again"
+row 122 'MERGE?' "not checked"
 row 126 'MERGE?' "not checked"
 row 127 'MERGE?' "not checked"
 row 128 WAIT "NO-GO at or after this head"
@@ -320,15 +306,11 @@ row 131 WAIT "judge j131 started 20 min ago"
 row 132 'MERGE?' "not checked"
 row 133 JUDGE "no answer"
 row 134 WAIT "open thread, approval or a required check"
-row 135 'MERGE?' "go.sh signed this head; not read again"
-row 137 'MERGE?' "go.sh signed this head; not read again"
 row 106 WAIT "the owner owes a new one"
 row 138 WAIT "cause ci"
-same "#138 asks for no new head" "$(field 138 9 | grep -c 'owes a new')" 0
-same "#122 shows its signed GO" "$(field 122 8)" signed
+same "#138 asks for no new head" "$(field 138 8 | grep -c 'owes a new')" 0
 same "two PRs of one ticket are two rows" "$(awk -F'\t' '$2 == "PROJ-1"' <<< "$OUT" | wc -l | tr -d ' ')" 2
 row 120 WAIT "CI red"
-same "no row says MERGE without ready-check" "$(cut -f1 <<< "$OUT" | grep -cx MERGE)" 0
 same "one GitHub read, no ready-check" "$(cat "$LOG")" "gh pr list"
 
 echo "== judged branches without a PR"
@@ -343,29 +325,21 @@ for gone in 36-pr-gone 37-deleted 38-in-main 39-long-ago 49-just-outside; do sam
 echo "== ready-check"
 export STUB_READY_RC=0 STUB_READY_TEXT='READY-CHECK PASS'
 : > "$LOG"; board --ready-check
-row 122 MERGE "go.sh signed this head; ready-check, findings and predecessor pass now"
+row 122 'MERGE?' "ready-check, findings and predecessor pass; not checked: contract"
 row 101 'MERGE?' "not checked: contract, strength of the judge, check 26"
-same "only the head that go.sh signed says MERGE" "$(awk -F'\t' '$1 == "MERGE" { print $3 }' <<< "$OUT" | sort | tr '\n' ' ')" "122 135 137 139 "
-same "ready-check runs only for the MERGE? rows" "$(sed -n 's/^ready-check .* \([0-9]*\) [0-9a-f]*$/\1/p' "$LOG" | tr '\n' ' ')" "101 122 126 127 129 132 135 137 139 "
-same "a signed head is checked with its contract" "$(grep -c '^ready-check --require-contract --contract yes 122 ' "$LOG")" 1
+same "ready-check runs only for the MERGE? rows" "$(sed -n 's/^ready-check .* \([0-9]*\) [0-9a-f]*$/\1/p' "$LOG" | tr '\n' ' ')" "101 122 126 127 129 132 "
 same "no TRUST-PATH yes: the findings check is told no" "$(grep -c '^findings check 101 [0-9a-f]* --trust-path no$' "$LOG")" 1
 export STUB_READY_TEXT='TRUST-PATH: yes\nREADY-CHECK PASS'
 : > "$LOG"; board --ready-check
 same "TRUST-PATH yes reaches the findings check" "$(grep -c '^findings check 101 [0-9a-f]* --trust-path yes$' "$LOG")" 1
-row 135 WAIT "trust path, the GO names no judge"
-row 139 WAIT "trust path, the GO names no judge"
-row 137 MERGE "go.sh signed this head"
 row 101 'MERGE?' "not checked: contract"
 export STUB_READY_TEXT='TRUST-PATH: no\nREADY-CHECK PASS'
-board --ready-check
-row 135 MERGE "go.sh signed this head"
 STUB_FINDINGS_RC=1 board --ready-check
 row 122 WAIT "open finding"
 STUB_FINDINGS_RC=2 board --ready-check
 row 122 UNKNOWN "findings could not be read"
 STUB_PRED=open board --ready-check
 row 122 WAIT "PROJ-1 PROJ-99 open"
-row 122 WAIT "go.sh signed this head, perhaps with --pred-override"
 STUB_PRED=unreadable board --ready-check
 row 122 UNKNOWN "predecessor ticket could not be read"
 export STUB_READY_RC=1 STUB_READY_TEXT='[PASS] 1. x\n[FAIL] 7. coverage\nREADY-CHECK FAIL'

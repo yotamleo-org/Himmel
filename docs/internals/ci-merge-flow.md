@@ -113,12 +113,12 @@ The chief's three steps, for the merged PR `<n>`:
 
 1. `bash scripts/handover/take-back.sh open <n>`: GitHub opens the reversal and prints its
    number and head.
-2. `go.sh --take-back <n> --why "<one line>" <reversal-pr> <head>`.
-3. GitHub merges the reversal once its checks are green.
+2. `bash scripts/handover/take-back.sh prove <n> <head>`, and write the one line why on the reversal.
+3. `gh pr merge <reversal-pr> --squash --auto`: GitHub merges it once its checks are green.
 
 `take-back.sh prove` works out from Git that the head is the exact reverse of that one merge
-on today's main and holds nothing else; both programs ask it, so no judge, recording or
-upload check is needed. It refuses by name: `not-exact`, `conflicts`, `protected`, `plugin`
+on today's main and holds nothing else, so no judge, recording or upload check is needed.
+It refuses by name: `not-exact`, `conflicts`, `protected`, `plugin`
 (the version bump check refuses an exact reversal), `nothing-to-take-back`, `not-merged`,
 `not-squash`.
 GitHub's required checks still apply and nothing passes branch protection; if no run

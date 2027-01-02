@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
-# shellcheck disable=SC2015  # A && B || C is intentional in check()/contains(), as in test-go.sh
+# shellcheck disable=SC2015  # A && B || C is intentional in check()/contains()
 # scripts/handover/chief-kit/test-cr-disposition.sh - suite for
-# cr-disposition.sh and the go.sh refusal it drives (exit 9): a Critical or
-# Important finding the worker deferred on its own never gets a GO.
-#   1. a worker-deferred Important (shaped like a real CR ledger row) -> exit 9.
+# cr-disposition.sh: a Critical or Important finding the worker deferred on
+# its own stays open (exit 1).
+#   1. a worker-deferred Important (shaped like a real CR ledger row) -> exit 1.
 #   2. record: refused from a worker, follow-up needs all three attests.
-#   3. a chief follow-up naming a key that does not exist -> exit 9.
-#   4. a chief follow-up with three attests and a real key -> GO written.
-#   5. a disposition at another head, a tampered row, fix-here -> exit 9.
+#   3. a chief follow-up naming a key that does not exist -> exit 1.
+#   4. a chief follow-up with three attests and a real key -> exit 0.
+#   5. a disposition at another head, a tampered row, fix-here -> exit 1.
 #   6. a Critical needs a judge source whose GO verdict rules this head.
 #   7. an Important on a trust-path PR needs a judge source too.
 #
@@ -17,7 +17,6 @@ set -uo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/../../lib/testlib-stand-in-program.sh"
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
-GOSH="$HERE/go.sh"
 DISP="$HERE/cr-disposition.sh"
 LA="$HERE/../../cr/ledger-append.sh"
 unset HIMMEL_CONSOLE_LEG HIMMEL_CONSOLE_RELAY CHIEF_SESSION_NAME 2>/dev/null || true
@@ -103,13 +102,12 @@ defer_finding() {
 defer_finding census-reset-1 imp "Fleet census rerender recreates source and resets active transcript"
 HDIR="$tmp/root"; mkdir -p "$HDIR"
 export HANDOVER_DIR="$HDIR"
-gos() { rc=0; out="$(bash "$GOSH" --contract yes "$@" 2>&1)" || rc=$?; }
-nogo() { check "$1 -> nothing written" "$(find "$HDIR/.locks" -type f ! -path '*/.locks/interaction/*' 2>/dev/null | wc -l | tr -d ' ')" "0"; }
+chk() { rc=0; out="$(bash "$DISP" check "$@" 2>&1)" || rc=$?; }
+rules() { if [ -n "${READY_STUB_TRUST_FILE:-}" ]; then chk "$@" --trust-path yes; else chk "$@" --trust-path no; fi; }
 
-gos 90 "$SHA"
-check    "1: worker-deferred Important -> exit 9" "$rc" "9"
+rules 90 "$SHA"
+check    "1: worker-deferred Important -> exit 1" "$rc" "1"
 contains "1: names the finding at its head" "$out" "census-reset-1@$FHEAD"
-nogo     "1: worker-deferred Important"
 
 rc=0; HIMMEL_CONSOLE_LEG=1 bash "$DISP" record 90 "$SHA" "census-reset-1@$FHEAD" follow-up:"$KP"-6352 \
   --source chief --attest ci-green,no-data-loss,no-weakened-guard >/dev/null 2>&1 || rc=$?
@@ -132,68 +130,63 @@ check "2: refusals append nothing" "$(grep -c '"disposition"' "$LEDGER")" "0"
 
 bash "$DISP" record 90 "$SHA" "census-reset-1@$FHEAD" follow-up:"$KP"-999999 \
   --source chief --attest ci-green,no-data-loss,no-weakened-guard >/dev/null 2>&1
-gos 90 "$SHA"
-check    "3: follow-up to a missing key -> exit 9" "$rc" "9"
+rules 90 "$SHA"
+check    "3: follow-up to a missing key -> exit 1" "$rc" "1"
 contains "3: says the key does not exist" "$out" "$KP-999999 does not exist"
-nogo     "3: missing key"
 
 rc=0; CHIEF_SESSION_NAME=chief-x bash "$DISP" record 90 "$SHA" "census-reset-1@$FHEAD" follow-up:"$KP"-6352 \
   --source chief --attest no-weakened-guard --attest ci-green --attest no-data-loss >/dev/null 2>&1 || rc=$?
 check "4: record follow-up with repeated --attest -> exit 0" "$rc" "0"
 contains "4: the source names CHIEF_SESSION_NAME over its old name" "$(cat "$LEDGER")" "console:chief-x"
-gos 90 "$SHA"
+rules 90 "$SHA"
 check "4: judged follow-up with three attests -> exit 0" "$rc" "0"
-check "4: the GO is written (its path is go.sh's last line)" "${out##*$'\n'}" "$HDIR/.locks/go/90.$SHA"
-rm -rf "$HDIR/.locks"
 
 ready_pass_ledger "$REPO" "$SHA2"
-READY_STUB_HEAD="$SHA2" gos 90 "$SHA2"
-check "5: disposition recorded at another head -> exit 9" "$rc" "9"
+READY_STUB_HEAD="$SHA2" rules 90 "$SHA2"
+check "5: disposition recorded at another head -> exit 1" "$rc" "1"
 cp "$LEDGER" "$tmp/ledger.bak"
 sed -i.x 's/"disposition":"follow-up:'"$KP"'-6352"/"disposition":"follow-up:'"$KP"'-6353"/' "$LEDGER"
-gos 90 "$SHA"
-check    "5: an edited disposition row -> exit 9" "$rc" "9"
+rules 90 "$SHA"
+check    "5: an edited disposition row -> exit 1" "$rc" "1"
 contains "5: names the bad mac" "$out" "mac"
 cp "$tmp/ledger.bak" "$LEDGER"
 bash "$DISP" record 90 "$SHA" "census-reset-1@$FHEAD" fix-here --source chief >/dev/null 2>&1
-gos 90 "$SHA"
-check    "5: a later fix-here on a still-deferred finding -> exit 9" "$rc" "9"
+rules 90 "$SHA"
+check    "5: a later fix-here on a still-deferred finding -> exit 1" "$rc" "1"
 contains "5: says fix-here" "$out" "fix-here"
 cp "$tmp/ledger.bak" "$LEDGER"
-nogo     "5: refusals"
 
 defer_finding codex-9 crit "A deferred Critical"
-gos 90 "$SHA"
-check "6: worker-deferred Critical -> exit 9" "$rc" "9"
+rules 90 "$SHA"
+check "6: worker-deferred Critical -> exit 1" "$rc" "1"
 bash "$DISP" record 90 "$SHA" "codex-9@$FHEAD" follow-up:"$KP"-6352 \
   --source chief --attest ci-green,no-data-loss,no-weakened-guard >/dev/null 2>&1
-gos 90 "$SHA"
-check    "6: chief follow-up on a Critical -> exit 9" "$rc" "9"
+rules 90 "$SHA"
+check    "6: chief follow-up on a Critical -> exit 1" "$rc" "1"
 contains "6: says a judge must rule" "$out" "judge"
 rc=0; bash "$DISP" record 90 "$SHA" "codex-9@$FHEAD" follow-up:"$KP"-6352 \
   --source judge:JD1 --attest ci-green,no-data-loss,no-weakened-guard >/dev/null 2>&1 || rc=$?
 check "6: record judge source -> exit 0" "$rc" "0"
-gos 90 "$SHA"
-check "6: judge source with no GO verdict on this head -> exit 9" "$rc" "9"
+rules 90 "$SHA"
+check "6: judge source with no GO verdict on this head -> exit 1" "$rc" "1"
 verdict "$HDIR" JD1 "**GO** for head \`$SHA\`." 90
-gos 90 "$SHA"
-check    "6: a GO verdict that does not rule the finding -> exit 9" "$rc" "9"
+rules 90 "$SHA"
+check    "6: a GO verdict that does not rule the finding -> exit 1" "$rc" "1"
 contains "6: says the verdict does not rule it" "$out" "does not rule"
 JDIR="$HDIR/$VSCOPE/verdicts/JD1"
 { cat "$JDIR/$KP-1-judge-JD1.md"; printf -- '- codex-9@%s follow-up:'"$KP"'-6352\n' "$FHEAD"; } > "$JDIR/forged.md"
 verdict "$HDIR" JD1 "**GO** for head \`$SHA2\`." 90 "- codex-9@$FHEAD follow-up:$KP-6352" other
 verdict "$HDIR" JD1 "**GO** for head \`$SHA\`." 91 "- codex-9@$FHEAD follow-up:$KP-6352" otherpr
-gos 90 "$SHA"
-check "6: a ruling only in an unsigned, other-head or other-PR file -> exit 9" "$rc" "9"
+rules 90 "$SHA"
+check "6: a ruling only in an unsigned, other-head or other-PR file -> exit 1" "$rc" "1"
 rm -f "$JDIR/forged.md" "$JDIR/other.md" "$JDIR/otherpr.md"
 verdict "$HDIR" JD1 "**GO** for head \`$SHA\`." 90 reason evid "- codex-9@$FHEAD follow-up:$KP-6352"
-gos 90 "$SHA"
-check "6: a ruling only under Evidence checked -> exit 9" "$rc" "9"
+rules 90 "$SHA"
+check "6: a ruling only under Evidence checked -> exit 1" "$rc" "1"
 rm -f "$JDIR/evid.md"
 verdict "$HDIR" JD1 "**GO** for head \`$SHA\`." 90 "- codex-9@$FHEAD follow-up:$KP-6352"
-gos 90 "$SHA"
+rules 90 "$SHA"
 check "6: judge source with a GO verdict ruling the finding -> exit 0" "$rc" "0"
-rm -rf "$HDIR/.locks"
 
 TA="$tmp/anchor"; TO="$tmp/origin.git"
 git init -q --bare "$TO"; git init -q "$TA"
@@ -206,12 +199,12 @@ git -C "$TA" remote add origin "$TO"; git -C "$TA" push -q origin HEAD:refs/head
 git -C "$TO" symbolic-ref HEAD refs/heads/main
 export READY_CHECK_ANCHOR="$TA" READY_STUB_TRUST_FILE=scripts/lib/status-marker.sh
 verdict "$HDIR" JT1 "**GO** for head \`$SHA\`." 90 "census-reset-1@$FHEAD follow-up:$KP-6352"
-gos --trust-reviewed JT1 90 "$SHA"
-check    "7: chief follow-up on a trust-path Important -> exit 9" "$rc" "9"
+rules 90 "$SHA"
+check    "7: chief follow-up on a trust-path Important -> exit 1" "$rc" "1"
 contains "7: names the trust path" "$out" "trust path"
 bash "$DISP" record 90 "$SHA" "census-reset-1@$FHEAD" follow-up:"$KP"-6352 \
   --source judge:JT1 --attest ci-green,no-data-loss,no-weakened-guard >/dev/null 2>&1
-gos --trust-reviewed JT1 90 "$SHA"
+rules 90 "$SHA"
 check "7: judge follow-up on a trust-path Important -> exit 0" "$rc" "0"
 unset READY_CHECK_ANCHOR READY_STUB_TRUST_FILE
 
@@ -383,12 +376,11 @@ D1BOTH="$(d1 t14-imp)"$'\n'"$(d1 t14-crit)"
 t14_reset() {
   [ ! -d "$VD" ] || chmod 755 "$VD"
   cp "$tmp/ledger.bak14" "$LEDGER"
-  rm -rf "$VD"/JV* "$HDIR/.locks"
+  rm -rf "$VD"/JV*
   export READY_STUB_BRANCH=t14 READY_CHECK_ANCHOR="$TA" READY_STUB_TRUST_FILE=scripts/lib/env-alias.sh \
     READY_PASS_JIRA_NEXT="$tmp/bin/jira" HANDOVER_DIR="$HDIR"
   verdict "$HDIR" JV1 "**GO** for head \`$SHA\`." 93
 }
-chk() { rc=0; out="$(bash "$DISP" check "$@" 2>&1)" || rc=$?; }
 wv() {
   local wvout
   wvout=$(env -u HIMMEL_CONSOLE_LEG -u HIMMEL_CONSOLE_JUDGE -u HIMMEL_CONSOLE_RELAY HANDOVER_DIR="$HDIR" CLAUDE_CODE_SESSION_ID=sess-judge \
@@ -413,13 +405,11 @@ one_line() {
   contains "$1: it names $2" "$out" "$2"
   contains "$1: it says it is not a GitHub wait" "$out" "(not a GitHub wait"
 }
-gofile() { find "$HDIR/.locks/go" -type f 2>/dev/null | wc -l | tr -d ' '; }
 
 t14_reset
-gos --trust-reviewed JV1 93 "$SHA"
-check "14 NC: a GO that rules nothing -> go.sh exit 9" "$rc" "9"
+rules 93 "$SHA"
+check "14 NC: a GO that rules nothing -> exit 1" "$rc" "1"
 both_open "14 NC"
-nogo  "14 NC"
 chk 93 "$SHA" --trust-path yes
 for f in imp:t14-imp crit:t14-crit; do
   contains "14 NC: ${f#*:}'s reason names the ruling line (R5-F45)" "$out" \
@@ -427,28 +417,26 @@ for f in imp:t14-imp crit:t14-crit; do
 done
 
 t14_reset; jv2
-gos --trust-reviewed JV2 93 "$SHA"
-check "14 R1: a judge GO through the real writer ruling both -> go.sh exit 0" "$rc" "0"
-check "14 R1: the GO file is written" "$([ -f "$HDIR/.locks/go/93.$SHA" ] && gofile)" "1"
+rules 93 "$SHA"
+check "14 R1: a judge GO through the real writer ruling both -> exit 0" "$rc" "0"
 chk 93 "$SHA" --trust-path yes
 contains "14 R1: t14-imp is cleared by JV2" "$out" "[OK] imp t14-imp@$FHEAD: follow-up:$KP-6352 (verdict:JV2)"
 contains "14 R1: t14-crit is cleared by JV2" "$out" "[OK] crit t14-crit@$FHEAD: follow-up:$KP-6352 (verdict:JV2)"
 
 t14_reset; jv2
-gos --trust-reviewed JV1 93 "$SHA"
-check "14 R1b: JV2 rules them while go.sh trusts JV1 -> exit 0" "$rc" "0"
+rules 93 "$SHA"
+check "14 R1b: JV2 rules them while JV1 rules nothing -> exit 0" "$rc" "0"
 
 t14_reset; chief_rows
-gos --trust-reviewed JV1 93 "$SHA"
-check    "14 R2: a chief coverage row clears no trust-path Important or Critical (the bounded exception) -> exit 9" "$rc" "9"
+rules 93 "$SHA"
+check    "14 R2: a chief coverage row clears no trust-path Important or Critical (the bounded exception) -> exit 1" "$rc" "1"
 contains "14 R2: names the trust path" "$out" "trust path"
 both_open "14 R2"
-nogo     "14 R2"
 
 t14_reset; jv2
 mkdir -p "$VD/JV4"; mv "$VD/JV2"/*.md "$VD/JV4/"; rm -rf "$VD/JV2"
-gos --trust-reviewed JV1 93 "$SHA"
-check "14 R3: JV2's record moved under JV4 -> exit 9" "$rc" "9"
+rules 93 "$SHA"
+check "14 R3: JV2's record moved under JV4 -> exit 1" "$rc" "1"
 both_open "14 R3"
 
 for c in a b c d e f; do
@@ -498,10 +486,9 @@ both_open "14 R5b"
 t14_reset
 for f in t14-imp t14-crit; do bash "$DISP" record 93 "$SHA" "$f@$FHEAD" fix-here --source chief >/dev/null 2>&1; done
 jv2
-gos --trust-reviewed JV2 93 "$SHA"
-check    "14 R6 (a): a fix-here row stays open whatever JV2 rules -> exit 9" "$rc" "9"
+rules 93 "$SHA"
+check    "14 R6 (a): a fix-here row stays open whatever JV2 rules -> exit 1" "$rc" "1"
 contains "14 R6 (a): says fix-here" "$out" "[OPEN] imp t14-imp@$FHEAD: the ruling is fix-here"
-nogo     "14 R6 (a)"
 t14_reset
 bash "$DISP" record 93 "$SHA" "t14-imp@$FHEAD" follow-up:"$KP"-6352 --source chief \
   --attest ci-green,no-data-loss,no-weakened-guard >/dev/null 2>&1
@@ -509,21 +496,21 @@ tail -n 1 "$LEDGER" | sed 's/,"mac":"[0-9a-f]*"//' > "$tmp/unsigned14.jsonl"
 check "14 R6 (b): the raw row carries no mac" "$(grep -c '"mac"' "$tmp/unsigned14.jsonl")" "0"
 cat "$tmp/unsigned14.jsonl" >> "$LEDGER"
 jv2
-gos --trust-reviewed JV2 93 "$SHA"
-check    "14 R6 (b): an unsigned latest row stays open whatever JV2 rules -> exit 9" "$rc" "9"
+rules 93 "$SHA"
+check    "14 R6 (b): an unsigned latest row stays open whatever JV2 rules -> exit 1" "$rc" "1"
 contains "14 R6 (b): says no valid mac" "$out" "[OPEN] imp t14-imp@$FHEAD: its disposition row carries no valid mac"
 
 t14_reset
 printf '%s\n%s\n\n## Evidence checked\n\n- read the diff\n' "$(d1 t14-imp | sed "s/$FUKEY/$OTHERKEY/")" "$(d1 t14-crit)" > "$evd/r7-ev.md"
 wv JV2 93 "$evd/r7-ev.md"
-gos --trust-reviewed JV2 93 "$SHA"
-check "14 R7 (a): a ruling for another key -> exit 9" "$rc" "9"
+rules 93 "$SHA"
+check "14 R7 (a): a ruling for another key -> exit 1" "$rc" "1"
 chk 93 "$SHA" --trust-path yes
 contains "14 R7 (a): the reason names both keys" "$out" "judge JV2 rules follow-up:$KP-6353 but the finding is deferred to $KP-6352"
 t14_reset; jv2
 printf '#!/usr/bin/env bash\nexit 1\n' > "$tmp/bin/jira-miss"; chmod +x "$tmp/bin/jira-miss"
-READY_PASS_JIRA_NEXT="$tmp/bin/jira-miss" gos --trust-reviewed JV2 93 "$SHA"
-check    "14 R7 (b): the ruled key is not in Jira -> exit 9" "$rc" "9"
+READY_PASS_JIRA_NEXT="$tmp/bin/jira-miss" rules 93 "$SHA"
+check    "14 R7 (b): the ruled key is not in Jira -> exit 1" "$rc" "1"
 contains "14 R7 (b): says the key does not exist" "$out" "$KP-6352 does not exist"
 t14_reset
 defer_finding t14-nokey imp "A deferral with no follow-up ticket" t14n -
@@ -548,8 +535,8 @@ printf '\0' >> "$VD/JV7/$KP-1-judge-JV7.md"
 chk 93 "$SHA" --trust-path yes
 check   "14 R8 (a): a NUL-bearing record under a listed qid -> exit 2" "$rc" "2"
 one_line "14 R8 (a)" "$VD/JV7/$KP-1-judge-JV7.md"
-gos --trust-reviewed JV2 93 "$SHA"
-check   "14 R8 (f): through go.sh -> exit 11" "$rc" "11"
+rules 93 "$SHA"
+check   "14 R8 (f): a second ask -> exit 2" "$rc" "2"
 t14_reset; jv2
 verdict "$HDIR" JV7 "**GO** for head \`$SHA2\`." 93
 : > "$VD/JV7/empty.md"
@@ -676,12 +663,12 @@ check    "14 R16 (e): no ledger at all does not lift it -> exit 1" "$rc" "1"
 rm -rf "$VD/JVK" "$VD/JVJ" "$HDIR/$VSCOPE/specs"
 
 t14_reset; chief_rows; jv2
-gos --trust-reviewed JV2 93 "$SHA"
+rules 93 "$SHA"
 check "14 R9: chief coverage rows do not block the judge's ruling -> exit 0" "$rc" "0"
 t14_reset
 wv JV6 95 "$evd/jv2-ev.md"
-READY_STUB_TRUST_FILE='' gos 95 "$SHA"
-check "14 R11: off a trust path a plain go.sh with JV6 ruling both -> exit 0" "$rc" "0"
+READY_STUB_TRUST_FILE='' rules 95 "$SHA"
+check "14 R11: off a trust path JV6 ruling both -> exit 0" "$rc" "0"
 t14_reset
 defer_finding t14b-imp imp "One deferred Important off a trust path" t14b
 READY_STUB_BRANCH=t14b bash "$DISP" record 96 "$SHA" "t14b-imp@$FHEAD" follow-up:"$KP"-6352 --source chief \
@@ -798,18 +785,17 @@ check    "16a: crit and imp pushbacks with no judge ruling -> exit 1" "$rc" "1"
 contains "16a: the Critical awaits a ruling" "$out" "[OPEN] crit pb-crit@$FHEAD: pushback awaits a judge ruling"
 contains "16a: the Important awaits a ruling" "$out" "[OPEN] imp pb-imp@$FHEAD: pushback awaits a judge ruling"
 contains "16a: the Suggestion pushback is not counted" "$out" "(2 of 2 open"
-gos --trust-reviewed JV1 93 "$SHA"
-check    "16b: go.sh refuses a GO over an unruled pushback -> exit 9" "$rc" "9"
-contains "16b: go.sh names the pushback" "$out" "pushback"
-nogo     "16b"
+rules 93 "$SHA"
+check    "16b: an unruled pushback stays open -> exit 1" "$rc" "1"
+contains "16b: the output names the pushback" "$out" "pushback"
 pb_ruling JVP "pb-crit@$FHEAD pushback-upheld"$'\n'"pb-imp@$FHEAD pushback-fixed"
 chk 93 "$SHA" --trust-path yes
 check    "16c: a judge GO ruling upheld and fixed clears both -> exit 0" "$rc" "0"
 contains "16c: the Critical is cleared as upheld" "$out" "[OK] crit pb-crit@$FHEAD: pushback-upheld (verdict:JVP)"
 contains "16c: the Important is cleared as fixed" "$out" "[OK] imp pb-imp@$FHEAD: pushback-fixed (verdict:JVP)"
-gos --trust-reviewed JVP 93 "$SHA"
-check    "16c: go.sh writes the GO once the judge ruled -> exit 0" "$rc" "0"
-rm -rf "$VD"/JVP "$HDIR/.locks"
+rules 93 "$SHA"
+check    "16c: a second ask after the ruling -> exit 0" "$rc" "0"
+rm -rf "$VD"/JVP
 pb_ruling JVP "pb-crit@$FHEAD pushback-rejected"$'\n'"pb-imp@$FHEAD agreed"
 chk 93 "$SHA" --trust-path yes
 check    "16d: a ruling that is neither upheld nor fixed clears nothing -> exit 1" "$rc" "1"
@@ -821,7 +807,7 @@ check    "16e: a ruling on one finding leaves the other open -> exit 1" "$rc" "1
 contains "16e: the ruled Critical is cleared" "$out" "[OK] crit pb-crit@$FHEAD: pushback-upheld (verdict:JVP)"
 contains "16e: the unruled Important stays open" "$out" "[OPEN] imp pb-imp@$FHEAD"
 
-rm -rf "$VD"/JVP "$HDIR/.locks"
+rm -rf "$VD"/JVP
 rc=0; CR_LEDGER="$LEDGER" bash "$LA" amend --branch t16 --head "$FHEAD" --id pb-crit --set verdict=disproved \
   --reason "scripts/cr/x.sh:42 already guards the case" >/dev/null 2>&1 || rc=$?
 check    "16f: the amend to disproved is written" "$rc" "0"
@@ -833,7 +819,7 @@ chk 93 "$SHA" --trust-path yes
 check    "16f: the judge line clears the disproved finding -> exit 0" "$rc" "0"
 contains "16f: it passes as upheld" "$out" "[OK] crit pb-crit@$FHEAD: pushback-upheld (verdict:JVP)"
 
-rm -rf "$VD"/JVP "$HDIR/.locks"
+rm -rf "$VD"/JVP
 pb_ruling JVN "pb-imp@$FHEAD pushback-fixed"
 verdict "$HDIR" JVN "**GO** for head \`$SHA\`." 93 "pb-crit@$FHEAD pushback-upheld" judge-noop e "" "delta: no-op"
 chk 93 "$SHA" --trust-path yes
@@ -841,18 +827,18 @@ check    "16g: a delta no-op record never rules a pushback, a real GO of the sam
 contains "16g: the Critical in the no-op record stays open" "$out" "[OPEN] crit pb-crit@$FHEAD"
 contains "16g: the Important in the real GO passes" "$out" "[OK] imp pb-imp@$FHEAD: pushback-fixed (verdict:JVN)"
 
-rm -rf "$VD"/JVN "$HDIR/.locks"
+rm -rf "$VD"/JVN
 k14
 verdict "$HDIR" JVJ "**GO** for head \`$SHA\`." 93 "pb-crit@$FHEAD pushback-upheld"$'\n'"pb-imp@$FHEAD pushback-fixed" judge e "$T2_14" "supersedes: JVK/judge:$KS14"
 chk 93 "$SHA" --trust-path yes
 check    "16h: a GO that supersedes a ci NO-GO rules the pushbacks -> exit 0" "$rc" "0"
 contains "16h: the Critical passes" "$out" "[OK] crit pb-crit@$FHEAD: pushback-upheld (verdict:JVJ)"
-rm -rf "$VD"/JVJ "$HDIR/.locks"
+rm -rf "$VD"/JVJ
 verdict "$HDIR" JVJ "**GO** for head \`$SHA\`." 93 "pb-crit@$FHEAD pushback-upheld"$'\n'"pb-imp@$FHEAD pushback-fixed" judge e "$T2_14"
 chk 93 "$SHA" --trust-path yes
 check    "16h: a GO that names no supersede stays vetoed by the NO-GO -> exit 1" "$rc" "1"
 contains "16h: the reason names the NO-GO" "$out" "judge JVK holds a NO-GO for PR 93 at or after $SHA"
-rm -rf "$VD"/JVJ "$HDIR/.locks"
+rm -rf "$VD"/JVJ
 verdict "$HDIR" JVJ "**GO** for head \`$SHA\`." 93 "pb-crit@$FHEAD pushback-upheld"$'\n'"pb-imp@$FHEAD pushback-fixed" judge-old e 2026-11-01T12:00:00Z
 verdict "$HDIR" JVJ "**GO** for head \`$SHA\`." 93 "pb-imp@$FHEAD pushback-fixed" judge e "$T2_14" "supersedes: JVK/judge:$KS14"
 chk 93 "$SHA" --trust-path yes

@@ -1,21 +1,7 @@
 #!/usr/bin/env bash
-# go-gate.sh — shared predicates for the chief-GO merge gate.
-#
-# Extracted so merge-on-green.sh and block-unresolved-cr-merge.sh
-# enforce the exact same rule instead of drifting. Before this, only
-# merge-on-green.sh consulted `.locks/go/` — a chief-spawned worker that ran
-# `gh pr merge` directly never consulted it at all, so the chief's GO was
-# advisory on that path (PR #798 merged with no GO file anywhere).
-#
-# chief_worker() closes the outer half: the test for whether the
-# caller's session IS a chief-spawned worker (HIMMEL_CONSOLE_LEG truthy) was
-# hand-copied at merge-on-green.sh's _truthy(), block-unresolved-cr-merge.sh's
-# gate 3, and go.sh's own inline check — byte-identical today, but nothing
-# kept them that way. go_gate() below is reached only once chief_worker() has
-# already said yes; call chief_worker() first — go_gate() does not re-check it.
-#
-# Both functions: sourceable from hooks and scripts, `return`-only (never
-# `exit`), no `set -e` toggling. bash 3.2-safe.
+# go-gate.sh — shared predicates for the sessions of a fleet and the verdicts of its judges: who a session is,
+# which judge's answer counts for a head, and whether a change touches a CI trust path.
+# Sourceable from hooks and scripts, `return`-only (never `exit`), no `set -e` toggling. bash 3.2-safe.
 
 [ -n "${LC_ALL:-}${LANG:-}" ] || export LANG=C
 
@@ -203,199 +189,10 @@ go_head_nogo() {
 
 _GO_GATE_DIR=$(CDPATH='' cd -- "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd -P)
 
-go_gate() {
-    local reason="" rc=0
-    reason=$(_go_gate_verify "$@") || rc=$?
-    if [ "$rc" -eq 0 ]; then
-        case "$1" in br-*) return 0 ;; esac
-        reason=$(_go_gate_nogo "$@") || rc=$?
-    fi
-    [ "$rc" -eq 0 ] || [ -z "$reason" ] || printf '%s\n' "$reason"
-    return "$rc"
-}
-
-_go_gate_nogo() (
-    LC_ALL=C
-    unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_CEILING_DIRECTORIES GIT_CONFIG GIT_OBJECT_DIRECTORY
-    pr="$1" sha="$2" root="$3" nwo="$4" ng_lib="$_GO_GATE_DIR" ng_nwo=""
-    refuse() {
-        printf 'PR #%s at %s: %s, so a judge NO-GO at this head cannot be ruled out; fix that and re-run, or send BLOCKED to your chief.\n' "$pr" "$sha" "$1"
-        exit 2
-    }
-    if [ -n "${HIMMEL_REPO:-}" ] && [ -d "$HIMMEL_REPO/scripts/lib" ] && ! _go_in_harness "$ng_lib" "$HIMMEL_REPO"; then
-        ng_anchor="$HIMMEL_REPO"
-    else
-        ng_anchor="$ng_lib/../.."
-    fi
-    ng_anchor=$(CDPATH='' cd -- "$ng_anchor" 2>/dev/null && pwd -P) || refuse "the harness checkout cannot be resolved"
-    found=$(find -L "$root" -mindepth 3 -maxdepth 3 -name verdicts 2>/dev/null) || refuse "the handover root $root cannot be searched for verdict folders"
-    [ -n "$found" ] || exit 0
-    want=$(printf '%s' "$nwo" | LC_ALL=C tr '[:upper:]' '[:lower:]') || refuse "the repository name $nwo cannot be lower-cased"
-    cwd_repo=""
-    common=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) && cwd_repo=$(dirname "$common")
-    own=$(go_origin_slug "$ng_anchor") || refuse "the origin of $ng_anchor cannot be read, so himmel cannot be told from an adopted repository"
-    if [ "$own" = "$want" ]; then
-        scope=$(go_verdict_scope "$ng_anchor") || scope=""
-        at="$ng_anchor"
-        [ -z "$cwd_repo" ] || ! _go_in_harness "$cwd_repo" "$ng_anchor" || at="$cwd_repo"
-    else
-        urls=$(git -C "$ng_anchor" config --get-regexp '^remote\..*\.url$') || refuse "the remotes of $ng_anchor cannot be read"
-        urls=$(printf '%s' "$urls" | LC_ALL=C tr '[:upper:]' '[:lower:]') || refuse "the remotes of $ng_anchor cannot be lower-cased"
-        while read -r _ url; do
-            url=${url%/}; url=${url%.git}
-            case "$url" in */"$want"|*:"$want") refuse "$nwo is a remote of $ng_anchor but not its origin, so himmel cannot be told from an adopted repository" ;; esac
-        done <<< "$urls"
-        ! git -C "$ng_anchor" cat-file -e "$sha^{commit}" 2>/dev/null \
-            || refuse "$nwo is not the origin of $ng_anchor but the head is a commit there, so himmel cannot be told from an adopted repository"
-        scope=$(go_verdict_scope "$ng_anchor" "$nwo") || scope=""
-        at="${cwd_repo:-$ng_anchor}"
-        ng_nwo=$nwo
-    fi
-    [ -n "$scope" ] || refuse "the verdict scope for $nwo cannot be resolved"
-    rc=0
-    why=$(go_nogo_pair "$root" "$scope" "$pr" "$at" "$sha" "$ng_anchor" "$ng_nwo") || rc=$?
-    case "$rc" in
-        0) return 0 ;;
-        1) printf 'PR #%s at %s: %s — the GO does not stand over a judge NO-GO; send READY to your chief for a new judge round.\n' "$pr" "$sha" "$why"
-           return 2 ;;
-        *) refuse "$why" ;;
-    esac
-)
-
-_go_gate_verify() {
-    local LC_ALL=C
-    local pr_num="$1" head_sha="$2" go_root="$3" nwo="$4"
-    local go_file="${go_root:-<unresolved handover root>}/.locks/go/$pr_num.$head_sha"
-    local body="" want="" got="" trust="" contract="" what="PR #$1"
-    case "$pr_num" in
-        br-?*)
-            what="change $pr_num"
-            case "${pr_num#br-}" in *[!a-z0-9._-]*) pr_num="" ;; esac ;;
-        ''|*[!0-9]*) pr_num="" ;;
-    esac
-    if [ -z "$pr_num" ]; then
-        printf 'change id '"'"'%s'"'"' is neither a PR number nor a br-<branch> id (^([0-9]+|br-[a-z0-9._-]+)$) — refusing; no GO can be matched to it.\n' "$1"
-        return 2
-    fi
-    if [ -n "$go_root" ]; then body=$(cat "$go_file" 2>/dev/null) || body=""; fi
-    if [ -z "$go_root" ] || ! grep -qxF "head=$head_sha" <<< "$body"; then
-        printf '%s at %s has no chief GO (%s) — this is a chief-spawned worker; send READY to your chief and wait for GO; a GO for an older head is stale, never reuse it.\n' "$what" "$head_sha" "$go_file"
-        return 2
-    fi
-    trust=$(printf '%s\n' "$body" | sed -n 's/^trust-reviewed=//p' | head -n 1)
-    contract=$(printf '%s\n' "$body" | sed -n 's/^contract=//p' | head -n 1)
-    case "$contract" in
-        ''|yes|no) ;;
-        *)
-            printf '%s at %s: the GO file (%s) carries contract=%s, which is neither yes nor no — not written by the chief'"'"'s go.sh; send BLOCKED to your console: the chief re-runs go.sh %s %s.\n' "$what" "$head_sha" "$go_file" "$contract" "$pr_num" "$head_sha"
-            return 2 ;;
-    esac
-    if ! want=$(go_mac "$pr_num" "$head_sha" "$nwo" "$trust" "$contract"); then
-        printf '%s at %s: cannot verify the chief GO (%s) — no readable GO key at %s, or openssl is missing; send BLOCKED to your chief (the chief re-runs go.sh, which mints the key).\n' "$what" "$head_sha" "$go_file" "$(go_key_file)"
-        return 2
-    fi
-    got=$(printf '%s\n' "$body" | sed -n 's/^mac=//p' | head -n 1)
-    if [ -z "$got" ] || [ "$got" != "$want" ]; then
-        printf '%s at %s: the GO file (%s) has no/invalid mac — not written by the chief'"'"'s go.sh (or written before GO files carried a mac); send BLOCKED to your console: the chief re-runs go.sh %s %s.\n' "$what" "$head_sha" "$go_file" "$pr_num" "$head_sha"
-        return 2
-    fi
-    printf '%s\n' "$trust"
-}
-
-go_gate_contract() {
-    local LC_ALL=C pr_num="$1" head_sha="$2" go_root="$3" nwo="$4" body="" trust="" contract="" want="" got=""
-    [ -n "$go_root" ] || return 2
-    case "$pr_num" in ''|*[!0-9]*) return 2 ;; esac
-    body=$(cat "$go_root/.locks/go/$pr_num.$head_sha" 2>/dev/null) || return 2
-    grep -qxF "head=$head_sha" <<< "$body" || return 2
-    trust=$(printf '%s\n' "$body" | sed -n 's/^trust-reviewed=//p' | head -n 1)
-    contract=$(printf '%s\n' "$body" | sed -n 's/^contract=//p' | head -n 1)
-    case "$contract" in ''|yes|no) ;; *) return 2 ;; esac
-    want=$(go_mac "$pr_num" "$head_sha" "$nwo" "$trust" "$contract") || return 2
-    got=$(printf '%s\n' "$body" | sed -n 's/^mac=//p' | head -n 1)
-    [ -n "$got" ] && [ "$got" = "$want" ] || return 2
-    printf '%s\n' "${contract:-legacy}"
-}
-
 go_trust_id_ok() {
     local LC_ALL=C
     case "$1" in ''|*[!A-Za-z0-9._:-]*) return 1 ;; esac
     [ "${#1}" -le 128 ]
-}
-
-go_trust_gate() {
-    local pr_num="$1" head_sha="$2" go_root="$3" nwo="$4" reason="" trust="" what="PR #$1"
-    local go_file="${go_root:-<unresolved handover root>}/.locks/go/$pr_num.$head_sha"
-    case "$pr_num" in br-*) what="change $pr_num" ;; esac
-    if ! trust=$(_go_gate_verify "$pr_num" "$head_sha" "$go_root" "$nwo"); then
-        reason=$trust
-        printf '%s\n' "${reason:-$what at $head_sha: no valid chief GO ($go_file)}"
-        return 2
-    fi
-    if ! go_trust_id_ok "$trust"; then
-        printf '%s at %s touches a CI trust path, and its GO (%s) is not trust-reviewed — an independent judge must review the trust-path change; send READY to your chief, which grants it with go.sh --trust-reviewed <reviewer-id> %s %s.\n' "$what" "$head_sha" "$go_file" "$pr_num" "$head_sha"
-        return 2
-    fi
-    printf '%s\n' "$trust"
-}
-
-go_fixred_file() {
-    printf '%s/.locks/go/fix-main-red.%s.%s.%s\n' "$1" "$2" "$3" "$4"
-}
-
-go_fixred_gate() {
-    local pr_num="$1" head_sha="$2" go_root="$3" nwo="$4" run_id="$5"
-    local go_file body="" want="" got=""
-    go_file=$(go_fixred_file "${go_root:-<unresolved handover root>}" "$pr_num" "$head_sha" "$run_id")
-    case "$run_id" in
-        ''|*[!0-9]*)
-            printf 'no valid red run id (got %s), so no fix-GO can be matched.\n' "'$run_id'"
-            return 2 ;;
-    esac
-    if [ -n "$go_root" ]; then body=$(cat "$go_file" 2>/dev/null) || body=""; fi
-    if [ -z "$go_root" ] || [ -z "$nwo" ] \
-            || ! grep -qxF "head=$head_sha" <<< "$body" \
-            || ! grep -qxF "fix-main-red-run=$run_id" <<< "$body"; then
-        printf 'PR #%s at %s has no fix-GO for red run %s (%s).\n' "$pr_num" "$head_sha" "$run_id" "$go_file"
-        return 2
-    fi
-    want=$(go_msg_mac himmel-go-fixred-v1 "$nwo|$pr_num|$head_sha|$run_id") || {
-        printf 'PR #%s at %s: cannot verify the fix-GO (%s) — no readable GO key, or openssl is missing.\n' "$pr_num" "$head_sha" "$go_file"
-        return 2
-    }
-    got=$(printf '%s\n' "$body" | sed -n 's/^mac=//p' | head -n 1)
-    if [ -z "$got" ] || [ "$got" != "$want" ]; then
-        printf 'PR #%s at %s: the fix-GO (%s) has no/invalid mac — not written by the chief'"'"'s go.sh --fix-main-red.\n' "$pr_num" "$head_sha" "$go_file"
-        return 2
-    fi
-}
-
-go_takeback_file() {
-    printf '%s/.locks/go/take-back.%s.%s\n' "$1" "$2" "$3"
-}
-
-go_takeback_gate() {
-    local pr_num="$1" head_sha="$2" go_root="$3" nwo="$4"
-    local go_file body="" merged="" why="" want="" got=""
-    go_file=$(go_takeback_file "${go_root:-<unresolved handover root>}" "$pr_num" "$head_sha")
-    if [ -n "$go_root" ]; then body=$(cat "$go_file" 2>/dev/null) || body=""; fi
-    merged=$(sed -n 's/^take-back=//p' <<< "$body")
-    why=$(sed -n 's/^why=//p' <<< "$body")
-    if [ -z "$go_root" ] || [ -z "$nwo" ] || [ -z "$why" ] || ! [[ $merged =~ ^[1-9][0-9]*$ ]] \
-            || ! grep -qxF "pr=$pr_num" <<< "$body" || ! grep -qxF "head=$head_sha" <<< "$body"; then
-        printf 'PR #%s at %s has no take-back approval (%s).\n' "$pr_num" "$head_sha" "$go_file"
-        return 2
-    fi
-    want=$(go_msg_mac himmel-go-takeback-v1 "$nwo|$pr_num|$head_sha|$merged|$why") || {
-        printf 'PR #%s at %s: cannot verify the take-back approval (%s).\n' "$pr_num" "$head_sha" "$go_file"
-        return 2
-    }
-    got=$(sed -n 's/^mac=//p' <<< "$body")
-    if [ -z "$got" ] || [ "$got" != "$want" ]; then
-        printf 'PR #%s at %s: the take-back approval (%s) was not written by go.sh --take-back.\n' "$pr_num" "$head_sha" "$go_file"
-        return 2
-    fi
-    printf '%s\n' "$merged"
 }
 
 go_origin_slug() (
@@ -928,39 +725,6 @@ go_head_go() (
         _go_same "$live/$q" "$v/$q"; return
     done <<< "$qids"
     return 1
-)
-
-go_judge_pending_holds() (
-    _go_scrub || return 2
-    local LC_ALL=C m h l x rc why out="" seen=" "
-    why=$(go_judge_pending "$1/$2" "$3" "$5" "$7") || { printf '%s\n' "$why"; return 2; }
-    for m in "$1/$2/judge-pending/$3".*; do
-        [ -e "$m" ] || [ -L "$m" ] || continue
-        h=${m##*/}; h=${h#"$3".}; h=${h%%.*}
-        case "$seen" in *" $h "*) continue ;; esac
-        seen="$seen$h "
-        why=$(go_judge_pending "$1/$2" "$3" "$h" "$7") || { printf '%s\n' "$why"; return 2; }
-        while IFS= read -r l; do
-            [ -n "$l" ] || continue
-            if [ "$h" = "$5" ]; then printf '%s %s\n' "$h" "$l"; return 1; fi
-            out="$out$h $l"$'\n'
-        done <<< "$why"
-    done
-    [ -n "$out" ] || return 0
-    rc=0; why=$(go_head_go "$1" "$2" "$3" "$4" "$5" "$6" real) || rc=$?
-    [ "$rc" -ne 0 ] || return 0
-    [ "$rc" -eq 1 ] || { printf '%s\n' "$why"; return 2; }
-    while IFS= read -r l; do
-        [ -n "$l" ] || continue
-        x=${l%% *}
-        rc=0; why=$(go_covering_go "$1" "$2" "$3" "$4" "$x" "$5" "$6" real) || rc=$?
-        case "$rc" in
-            0) ;;
-            1) printf '%s\n' "$l"; return 1 ;;
-            *) printf '%s\n' "$why"; return 2 ;;
-        esac
-    done <<< "$out"
-    return 0
 )
 
 go_earlier_nogo() (
@@ -1631,34 +1395,6 @@ go_noop_carry() (
     [ -z "$sup" ] || printf '%s' "$sup"
 )
 
-go_merge_only() (
-    _go_scrub >/dev/null || return 1
-    export GIT_NO_REPLACE_OBJECTS=1
-    local at="$3" line gm_tree main base ours theirs f
-    local -a p names=(--name-only --no-renames --no-relative --ignore-submodules=none)
-    [ "$2" != "$3" ] || return 1
-    main=$'\n'$(git -C "$1" rev-list --first-parent refs/remotes/origin/main 2>/dev/null)$'\n' || return 1
-    while [ "$at" != "$2" ]; do
-        line=$(git -C "$1" rev-list --parents -n 1 "$at" 2>/dev/null) || return 1
-        read -r -a p <<< "$line"
-        [ "${#p[@]}" -eq 3 ] || return 1
-        [[ $main == *$'\n'"${p[2]}"$'\n'* ]] || return 1
-        gm_tree=$(git -C "$1" merge-tree --write-tree "${p[1]}" "${p[2]}" 2>/dev/null) || return 1
-        [ "$gm_tree" = "$(git -C "$1" rev-parse "$at^{tree}" 2>/dev/null)" ] || return 1
-        base=$(git -C "$1" merge-base "${p[1]}" "${p[2]}" 2>/dev/null) || return 1
-        ours=$(git -C "$1" diff "${names[@]}" "$base" "${p[1]}" 2>/dev/null) || return 1
-        theirs=$(git -C "$1" log --first-parent --diff-merges=first-parent "${names[@]}" --format= "$base..${p[2]}" 2>/dev/null) || return 1
-        while IFS= read -r f; do
-            [ -z "$f" ] || [[ $'\n'"$theirs"$'\n' != *$'\n'"$f"$'\n'* ]] || return 1
-        done <<< "$ours"
-        at=${p[1]}
-    done
-)
-
-go_carry_gate() {
-    go_trust_verdict "$1" "$3" "$5" "$7" "$4" "${8:-}" "$6" "" "${9:-unread}" || return 1
-}
-
 go_stop_file() {
     local dir="${HOME:-}" n part
     [ -n "$dir" ] || { printf 'HOME is unset\n'; return 0; }
@@ -1676,53 +1412,6 @@ go_stop_file() {
     done
     return 1
 }
-
-go_pr_hold() {
-    _go_pr_hold "$1" "$2" "$3" "${4-}"
-}
-
-_go_pr_hold() (
-    keyless=0
-    [ "${1:-}" != --keyless-ok ] || { keyless=1; shift; }
-    nwo=$1 pr=$2 anchor=$3 doc=${4-}
-    held() { printf '%s\n' "$1"; exit 0; }
-    title=$("${GH:-gh}" pr view "$pr" -R "$nwo" --json title --jq .title 2>/dev/null) || held "cannot read PR $pr's title from GitHub"
-    keys=$(printf '%s' "$title" | grep -oE '[A-Z][A-Z0-9]*-[0-9]+' | sort -u)
-    [ -n "$keys" ] || [ "$keyless" -eq 1 ] || held "PR $pr's title carries no ticket key, so its labels cannot be read"
-    for key in $keys; do
-        if [ -n "${JIRA_CMD:-}" ]; then
-            jira=("$JIRA_CMD")
-        else
-            common=$(git -C "$anchor" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) \
-                || held "cannot read $key from Jira"
-            jira=(env JIRA_PROJECT_KEY="${JIRA_PROJECT_KEY:-HIMMEL}" node "$(dirname "$common")/scripts/jira/dist/index.js")
-        fi
-        if ! out=$("${jira[@]}" get "$key" --json 2>/dev/null); then held "cannot read $key from Jira"; fi
-        if ! labels=$(printf '%s\n' "$out" | jq -nr --arg k "$key" 'input | if .key == $k and (.fields.labels | type == "array" and all(type == "string")) then .fields.labels[] else error("data") end' 2>/dev/null); then
-            held "Jira's answer for $key is not the ticket's data"
-        fi
-        for label in $labels; do
-            case "$label" in
-                held|operator-gated|operator-decision|operator|operator-present) held "$key carries the label $label" ;;
-            esac
-        done
-    done
-    [ "$#" -ge 4 ] || exit 1
-    [ -f "$doc" ] || held "the chief doc $doc is not a regular file"
-    [ -r "$doc" ] || held "cannot read the chief doc $doc"
-    holds=$(awk '$0 == "## Live state" { s = 1; next } s && /^## / { s = 0 }
-                 s && /^[[:space:]]*([-*+][[:space:]]+)?merge-hold:/ { sub(/^[^:]*:[[:space:]]*/, ""); print }' "$doc") \
-        || held "cannot read the chief doc $doc"
-    for tok in $(printf '%s\n' "$holds" | tr -d '`' | tr ',;' '  '); do
-        tok="${tok#\#}"
-        [ "$tok" = all ] && held "the chief doc's Live state holds all merges (merge-hold: all)"
-        [ "$tok" = "$pr" ] && held "the chief doc's Live state holds PR $pr (merge-hold:)"
-        for key in $keys; do
-            [ "$tok" = "$key" ] && held "the chief doc's Live state holds $key (merge-hold:)"
-        done
-    done
-    exit 1
-)
 
 pr_files() (
     nwo=$1 pr=$2 sha=$3 gh_bin=${GH:-gh}
@@ -1753,25 +1442,6 @@ pr_files() (
 MERGE_CLASSES="tests"
 # shellcheck disable=SC2034
 MERGE_CLASSES+=" code"
-
-pr_class() (
-    LC_ALL=C
-    rc=0
-    out=$(trust_path_check "$1" "$2" "$3" "$4" "$5") || rc=$?
-    case "$rc:${out%% *}" in
-        0:none|0:hit|0:not-adopted|2:anchor) ;;
-        *) exit 1 ;;
-    esac
-    [ "$rc:${out%% *}" = 0:none ] || { printf 'trust\n'; exit 0; }
-    files=$(pr_files "$1" "$2" "$3") || exit 1
-    paths=$(printf '%s\n' "$files" | tr '\t' '\n' | grep -v '^$')
-    class=code
-    if [ -n "$paths" ] && ! grep -q '^docs/' <<< "$paths" \
-        && ! grep -qvE '^scripts/evidence/drivers/|(^|/)(test|tests|fixtures)/|(^|/)test[-_][^/]*$|\.test\.[^./]+$' <<< "$paths"; then
-        class=tests
-    fi
-    printf '%s\n' "$class"
-)
 
 trust_path_check() (
     tp_nwo=$1 tp_pr=$2 tp_sha=$3 tp_branch=$4 anchor=$5 gh_bin=${GH:-gh}
@@ -1963,36 +1633,6 @@ go_key_ensure() {
         || { echo "go_key_ensure: no valid GO key at $key (absent, or not 64 lowercase hex chars)" >&2; return 1; }
 }
 
-go_mac() {
-    local nwo="$3"
-    [ -n "$nwo" ] || return 1
-    case "$1" in
-        br-*)
-            if [ -n "${4:-}" ]; then
-                go_msg_mac himmel-go-br-trust-v1 "$nwo|$1|$2|$4"
-            else
-                go_msg_mac himmel-go-br-v1 "$nwo|$1|$2"
-            fi
-            return ;;
-    esac
-    case "${5:-}" in
-        '') ;;
-        yes|no)
-            if [ -n "${4:-}" ]; then
-                go_msg_mac himmel-go-ct-trust-v1 "$nwo|$1|$2|$4|$5"
-            else
-                go_msg_mac himmel-go-ct-v1 "$nwo|$1|$2|$5"
-            fi
-            return ;;
-        *) return 1 ;;
-    esac
-    if [ -n "${4:-}" ]; then
-        go_msg_mac himmel-go-trust-v1 "$nwo|$1|$2|$4"
-    else
-        go_msg_mac himmel-go-v2 "$nwo|$1|$2"
-    fi
-}
-
 go_msg_mac() {
     local key="" kfile i b hx ipad="" opad="" inner="" msg
     [ -n "${1:-}" ] && [ -n "${2:-}" ] || return 1
@@ -2169,44 +1809,6 @@ go_adapter_entry() {
             return 2 ;;
     esac
     printf '%s\n' "$br"
-}
-
-go_adopted_entry() {
-    local LC_ALL=C
-    local anchor="$1" target="$2" gh_bin=${GH:-gh} ref nwo dbranch raw ok tbranch
-    case "$target" in
-        */*/*|/*|*/|*[!A-Za-z0-9._/-]*|'') target="" ;;
-        */*) ;;
-        *) target="" ;;
-    esac
-    if [ -z "$target" ]; then
-        printf 'the repo '"'"'%s'"'"' is not an owner/name.\n' "$2"
-        return 2
-    fi
-    if ! ref=$(_go_harness_ref "$anchor"); then
-        printf 'cannot resolve the harness repo from the origin remote of %s and its default branch, so the himmel-adopted allowlist cannot be read.\n' "$anchor"
-        return 2
-    fi
-    nwo=${ref%% *} dbranch=${ref#* }
-    if [ "$(printf '%s' "$target" | LC_ALL=C tr '[:upper:]' '[:lower:]')" = "$(printf '%s' "$nwo" | LC_ALL=C tr '[:upper:]' '[:lower:]')" ]; then
-        printf '%s is the harness repo itself, not an adopted repo - its PRs go through go.sh and merge-on-green.sh.\n' "$target"
-        return 2
-    fi
-    raw=$("$gh_bin" api "repos/$nwo/contents/scripts/guardrails/himmel-adopted.json?ref=$dbranch" \
-        -H 'Accept: application/vnd.github.raw' 2>/dev/null) || raw=""
-    ok=$(printf '%s' "$raw" | jq -r --arg n "$target" \
-        'if type == "array" then ([.[] | select(type == "object" and .nwo == $n)] | if length == 1 and .[0].merge_allowed == true then "yes" else "" end) else "" end' 2>/dev/null) || ok=""
-    if [ "$ok" != yes ]; then
-        printf '%s is not an adopted repo with merge_allowed true in scripts/guardrails/himmel-adopted.json on %s@%s (missing, unreadable, not an array, or the repo is listed twice) - the chief signs only allowlisted repos.\n' "$target" "$nwo" "$dbranch"
-        return 2
-    fi
-    tbranch=$("$gh_bin" repo view "$target" --json defaultBranchRef --jq '.defaultBranchRef.name // ""' 2>/dev/null) || tbranch=""
-    case "$tbranch" in
-        ''|[!A-Za-z0-9]*|*[!A-Za-z0-9._/-]*|*..*)
-            printf 'cannot read the default branch of %s, the only base its GO may land on.\n' "$target"
-            return 2 ;;
-    esac
-    printf '%s\n' "$tbranch"
 }
 
 go_fork_ready() {

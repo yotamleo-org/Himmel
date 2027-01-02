@@ -216,14 +216,13 @@
 #                               before; a slot is spent by its first sampled pass whether or not anything is due, at most
 #                               once. It names every such item in one block, then the tick line; another wake of a sampled
 #                               pass ends its block with the due lines. An item stops on a bullet that changes what the
-#                               worker is owed, on a GO file for its READY id and head (not on a t3_kind ask row), on an
-#                               open owe.sh `ruling` row whose source_label and source_id are its label and hold id, or
+#                               worker is owed, on an open owe.sh `ruling` row whose source_label and source_id are its label and hold id, or
 #                               when its row leaves the manifest; an unreadable doc or manifest drops nothing. Never in
 #                               stream or handover mode. The line carries no bullet text. State: <inbox>.wait.renudge
 #                               (line 1 `anchor <epoch> <last slot>`, then tab-separated hold id, label, kind, first-seen
 #                               epoch, count); send log: <inbox>.wait.renudge.log (`<epoch> <hold id> n=<n> waited=<m>m`).
 #                               A failed state write sends nothing. Test seams (HIMMEL_TEST_FIXTURE=1 only):
-#                               CHIEF_WAIT_NOW, CHIEF_WAIT_NOW_FILE, CHIEF_OWED_GO_ROOT, CHIEF_WAIT_RENUDGE_KILL_AT.
+#                               CHIEF_WAIT_NOW, CHIEF_WAIT_NOW_FILE, CHIEF_WAIT_RENUDGE_KILL_AT.
 #   WAKE worker-doc-missing <label> <path> [writes=<original>]  with --workers-from, once per path:
 #                               a manifest row whose doc does not exist, or a -RESUME doc with no
 #                               marker bullet whose original beside it holds a newer one.
@@ -260,7 +259,7 @@
 #                               saved key, so it wakes nothing. out= is <inbox>.wait.ready-<pr>,
 #                               the three outputs, tokens scrubbed; the payload carries no
 #                               bullet text. The tick line follows and its key is saved. The
-#                               chief reads the diff and rules; GO stays go.sh. Seams (tests):
+#                               chief reads the diff and rules. Seams (tests):
 #                               CHIEF_WAIT_READY_CHECK, CHIEF_WAIT_CI (prints the CI word),
 #                               CHIEF_WAIT_DISPOSITION.
 #   quota-back <key> <ref> caller=<gate> [quota=unknown]   look-only (housekeeping digest; with
@@ -4042,8 +4041,6 @@ marker_carry() {
     worker_marker_wake any || return 0
 }
 renudge_file="$inbox.wait.renudge"; renudge_log="$inbox.wait.renudge.log"; renudge_secs=1800
-renudge_go_root="$(chief_owed_go_root "$REPO")" || renudge_go_root=""
-[ -n "$renudge_go_root" ] || echo "renudge: no GO root resolved; no GO file stops a re-nudge" >&2
 renudge_sampled=""
 renudge_items() {
     [ -n "$legs_from" ] || return 3
@@ -4057,7 +4054,6 @@ renudge_items() {
             case "$f1" in
                 ready)
                     [[ $f2 =~ ^[0-9a-z._-]+$ && $f3 =~ ^[0-9a-f]{7,40}$ && $f4 =~ ^[0-9]+$ ]] || continue
-                    [ "$t3" = ask ] || [ -z "$renudge_go_root" ] || [ ! -e "$renudge_go_root/.locks/go/$f2.$f3" ] || continue
                     printf '%s:go:%s:%s:%s\t%s\tgo-owed\t%s\t%s\t%s\n' "$label" "$f2" "$f3" "$f4" "$label" "$f2" "$f3" "$t3" ;;
                 ask)
                     [[ $f2 =~ ^(BLOCKED|FINDING)$ && $f3 =~ ^[0-9]+$ ]] || continue

@@ -230,7 +230,7 @@ handling worker messages meanwhile and read the result when the notification lan
 
 A bounded run is allowed in the foreground: make \`timeout 90\` (1 to 90 s) the outermost command, e.g.
   timeout 90 bash scripts/handover/chief-kit/ready-check.sh <args>
-chief-wait.sh and suites stay background. Short scripts (append-results.sh, go.sh, write-verdict.sh,
+chief-wait.sh and suites stay background. Short scripts (append-results.sh, write-verdict.sh,
 fleet-manifest.sh, worker-event.sh) are not on the list and stay foreground. The list is scripts/handover/chief-kit/long-running.txt.
 
 Bypass for one session: relaunch with CHIEF_FG_OK=1 in the launching

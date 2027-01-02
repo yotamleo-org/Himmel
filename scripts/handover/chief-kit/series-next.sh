@@ -17,7 +17,7 @@ fail()   { echo "series-next: $*" >&2; exit 1; }
 usage() {
     cat >&2 <<'TEXT'
 USAGE (run from any checkout or worktree of the repo; git state is read from the current directory)
-  series-next.sh status  --ledger P                       read-only: one ITEM row per item, drift, abandoned parents, GO files
+  series-next.sh status  --ledger P                       read-only: one ITEM row per item, drift, abandoned parents
   series-next.sh start   --ledger P --doc DOC KEY         the writer's one start per worker: worktree, lock, ledger, item scope
   series-next.sh commit  --ledger P --doc DOC KEY         record the authoring item's worktree HEAD as wip, state committed
   series-next.sh pass    --ledger P --doc DOC RESUME-DOC  hand the series on; refuses unrecorded or drifted work
@@ -97,9 +97,8 @@ drift_lines() {
 }
 
 cmd_status() {
-    local k st wip cut pb ahead pr rows n state oid root short prevst="" gos=""
+    local k st wip cut pb ahead pr rows n state short prevst=""
     echo "SERIES $(top sid) writer=$(top writer)"
-    root="$(. "$HERE/../../lib/handover-path.sh" 2>/dev/null && . "$HERE/../../lib/load-dotenv.sh" 2>/dev/null && { load_dotenv --root "$(_load_dotenv_primary_for "$HERE/../../.." 2>/dev/null)" HANDOVER_DIR 2>/dev/null || true; } && handover_root 2>/dev/null)" || root=""   # swallow-ok: no handover root means no GO-FILE rows, never a wrong path
     while IFS= read -r k; do
         st="$(field "$k" state)"; wip="$(field "$k" wip)"; cut="$(field "$k" cut_from)"; pb="$(field "$k" publish_branch)"
         ahead="-"
@@ -109,14 +108,11 @@ cmd_status() {
         fi
         pr="-"
         if [ -n "$pb" ]; then
-            if rows="$("$GH" pr list --head "$pb" --state all --limit 100 --json number,state,headRefOid --jq '.[] | [.number, .state, .headRefOid] | @tsv' 2>/dev/null)"; then   # swallow-ok: a gh failure takes the else branch and shows pr=unknown
+            if rows="$("$GH" pr list --head "$pb" --state all --limit 100 --json number,state --jq '.[] | [.number, .state] | @tsv' 2>/dev/null)"; then   # swallow-ok: a gh failure takes the else branch and shows pr=unknown
                 pr=""
-                while IFS=$'\t' read -r n state oid; do
+                while IFS=$'\t' read -r n state; do
                     [ -n "$n" ] || continue
                     pr="${pr:+$pr, }#$n $state"
-                    if [ -n "$root" ] && [ -n "$oid" ] && [ -e "$root/.locks/go/$n.$oid" ]; then
-                        gos="$gos"$'\n'"GO-FILE $n $root/.locks/go/$n.$oid"
-                    fi
                 done <<< "$rows"
                 [ -n "$pr" ] || pr="none"
             else
@@ -129,7 +125,6 @@ cmd_status() {
         prevst="$st"
     done < <(keys)
     drift_lines
-    [ -z "$gos" ] || printf '%s\n' "${gos#$'\n'}"
 }
 
 print_scope() {

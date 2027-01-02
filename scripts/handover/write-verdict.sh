@@ -521,7 +521,7 @@ if [ -n "$SKIPS" ]; then
     done <<< "$SKIPS"
 fi
 ANCHOR="$(cd "$HERE/../.." && pwd)"
-ROOT=$(go_resolve_root "$ANCHOR") || { echo "write-verdict: cannot resolve the handover root go.sh reads" >&2; exit 3; }
+ROOT=$(go_resolve_root "$ANCHOR") || { echo "write-verdict: cannot resolve the handover root" >&2; exit 3; }
 DESK_SCOPE=$(go_verdict_scope "$ANCHOR" "") || { echo "write-verdict: cannot resolve the harness bucket to read judge-desk/sessions; nothing written" >&2; exit 3; }
 DESK_REG="$ROOT/$DESK_SCOPE/judge-desk/sessions"
 if [ -e "$DESK_REG" ] || [ -L "$DESK_REG" ]; then
@@ -789,7 +789,7 @@ if [ "$VERIFY_ROUTE" -eq 1 ]; then
         [ -z "$PR" ] || vr_args+=(--pr "$PR")
         if ! vr_out=$(in_reviewed node "$ANCHOR/scripts/lib/verify-judge-route.mjs" "${vr_args[@]}" 2>&1); then
             printf '%s\n' "$vr_out" >&2
-            echo "write-verdict: --verify-route refused - go.sh --trust-reviewed would refuse this T3 verdict; nothing written" >&2
+            echo "write-verdict: --verify-route refused - the trust check refuses this T3 verdict; nothing written" >&2
             exit 2
         fi
     fi
@@ -928,7 +928,7 @@ for f in "$dir"/*.md; do
     word=$(printf '%s\n' "$line" | sed -nE 's/^\*\*(GO|NO-GO)\*\* for head `[0-9a-f]{40}`\.?$/\1/p')
     head=$(printf '%s\n' "$line" | sed -nE 's/^\*\*(GO|NO-GO)\*\* for head `([0-9a-f]{40})`\.?$/\2/p')
     if [ -z "$word" ] || [ -z "$head" ]; then
-        echo "write-verdict: refusing - '$f' does not parse as a verdict (go.sh would refuse the qid); fix or remove it first" >&2
+        echo "write-verdict: refusing - '$f' does not parse as a verdict (the trust check would refuse the qid); fix or remove it first" >&2
         exit 4
     fi
     if [ "$head" = "$HEAD" ] && [ "$word" = NO-GO ]; then
@@ -941,7 +941,7 @@ for f in "$dir"/*.md; do
             exit 4
         fi
         if [ "$old_route" != none ] && [ "$old_route" != "$ROUTE_ID" ]; then
-            echo "write-verdict: refusing to change the existing route id for head $HEAD; have an independent judge record a fresh verdict under a new qid, then pass that qid to go.sh --trust-reviewed" >&2
+            echo "write-verdict: refusing to change the existing route id for head $HEAD; have an independent judge record a fresh verdict under a new qid" >&2
             exit 4
         fi
     fi
@@ -1049,7 +1049,7 @@ elif [ "$ANSWER" = NO-GO ]; then
     echo "write-verdict: warning - NO-GO written without a mac (no readable GO key); it vetoes but buys no delta round" >&2
     SIGNED=0
 else
-    echo "write-verdict: cannot sign the verdict - no readable GO key at $(go_key_file) (go.sh mints it on the chief's first GO), or openssl is missing; nothing written" >&2
+    echo "write-verdict: cannot sign the verdict - no readable GO key at $(go_key_file) (worker-token.sh makes it with the chief's first worker), or openssl is missing; nothing written" >&2
     exit 3
 fi
 # prim-ok: the verdict is staged in a file because the mac signs its bytes, then the mac line is appended before the rename

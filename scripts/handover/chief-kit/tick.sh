@@ -2522,8 +2522,7 @@ for leg in $WORKERS_SPLIT; do
             ready_pr="$(printf '%s\n' "$ready_line" | sed -nE 's/^.*READY[^0-9a-f]*([0-9]+)[[:space:]]+([0-9a-f]{40}).*$/\1/p')"
             ready_head="$(printf '%s\n' "$ready_line" | sed -nE 's/^.*READY[^0-9a-f]*([0-9]+)[[:space:]]+([0-9a-f]{40}).*$/\2/p')"
             ready_m="$(stat -c %Y "$leg_doc" 2>/dev/null)" || ready_m=""  # gnu-ok: Linux-only kit
-            if [ -n "$ready_pr" ] && [ -n "$ready_head" ] && [ -n "$root" ] \
-                && [ ! -e "$root/.locks/go/$ready_pr.$ready_head" ]; then
+            if [ -n "$ready_pr" ] && [ -n "$ready_head" ]; then
                 case "$ready_m" in
                     ''|*[!0-9]*) ;;
                     *) if [ $(( $(date +%s) - ready_m )) -ge $(( go_stale_min * 60 )) ]; then tail_status="READY!stale"; fi ;;

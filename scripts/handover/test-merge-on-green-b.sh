@@ -1875,7 +1875,7 @@ MOG_ANCHOR_GIT=1 MOG_ANCHOR_SETUP=solo_clone_setup STUB_SHA="solo7001d" \
     run_mog 17 "7001-d: solo config in the himmel clone → exit 17"
 assert_audit_has "7001-d: audited as a himmel change" "phase=himmel-change"
 no_merge_call "7001-d: no merge call"
-for solo_sign in go.sh chief-wait.sh ready-check.sh worker-token.sh; do
+for solo_sign in chief-wait.sh ready-check.sh worker-token.sh; do
     solo_one_setup() { solo_cfg_setup "$1" && : > "$1/scripts/handover/chief-kit/$solo_sign"; }
     MOG_ANCHOR_GIT=1 MOG_ANCHOR_SETUP=solo_one_setup STUB_SHA="solo7001m" \
         run_mog 17 "7001-d2: a himmel clone with only $solo_sign left of the kit is still one → exit 17"

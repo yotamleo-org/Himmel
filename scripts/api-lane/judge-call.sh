@@ -209,7 +209,7 @@ if [ -n "$ROUTE_ID" ]; then
     "$EFFORT" "$BRANCH" "$QID" "$WRITER" "${PR:--}" ${LANE:+"$LANE"} 2>&1)" || usage "$PRE"
   case "$PRE" in ""|same_family_fallback=true) ;; *) usage "unexpected judge preflight response" ;; esac
 elif [ "$PROVIDER" != anthropic ]; then
-  echo "judge-call: no --route-id: go.sh will refuse this $PROVIDER verdict as merge trust" >&2
+  echo "judge-call: no --route-id: this $PROVIDER verdict counts for no trust-path merge" >&2
 fi
 
 JD=""
@@ -449,7 +449,7 @@ record_provenance() {
   ( umask 077 && printf '%s mac=%s\n' "$line" "$mac" > "$LOGS/api-judge-$QID.log" )
 }
 if [ "$STATUS" = RECORDED ] && [ -n "$ROUTE_ID" ] && ! record_provenance; then
-  STATUS=ERROR REASON="the verdict is written but its API provenance record failed; go.sh will refuse it"
+  STATUS=ERROR REASON="the verdict is written but its API provenance record failed; it counts for no merge"
   write_artifact
 fi
 if [ "$STATUS" = RECORDED ] && [ "${CAUSE:-}" = thin-question ] && [ -n "$PR" ]; then

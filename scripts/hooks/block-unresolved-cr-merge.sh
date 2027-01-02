@@ -385,7 +385,7 @@ if [ "$ci_rc" = "2" ]; then
     exit 2
 fi
 
-unset -f agy_lane_role _go_agy_role_at _go_agy_role_ps _go_agy_kind _go_agy_exe _go_agy_env_has _go_agy_home_ok go_gate chief_worker go_mac go_key_file go_resolve_root _go_in_harness 2>/dev/null || true
+unset -f agy_lane_role _go_agy_role_at _go_agy_role_ps _go_agy_kind _go_agy_exe _go_agy_env_has _go_agy_home_ok chief_worker go_resolve_root _go_in_harness 2>/dev/null || true
 # shellcheck source=scripts/lib/go-gate.sh
 # shellcheck disable=SC1091
 if [ ! -r "$SCRIPT_DIR/../lib/go-gate.sh" ]; then
@@ -397,7 +397,7 @@ declare -F agy_lane_role >/dev/null 2>&1 || agy_lane_role() { printf none; }
 is_worker=1
 # shellcheck disable=SC2218
 if [ -n "${HIMMEL_CONSOLE_LEG:-}" ] || [ "$(agy_lane_role)" = worker ]; then
-    unset -f agy_lane_role _go_agy_role_at _go_agy_role_ps _go_agy_kind _go_agy_exe _go_agy_env_has _go_agy_home_ok go_gate chief_worker go_mac go_key_file go_resolve_root _go_in_harness 2>/dev/null || true
+    unset -f agy_lane_role _go_agy_role_at _go_agy_role_ps _go_agy_kind _go_agy_exe _go_agy_env_has _go_agy_home_ok chief_worker go_resolve_root _go_in_harness 2>/dev/null || true
     # shellcheck source=scripts/lib/go-gate.sh
     # shellcheck disable=SC1091
     if ! . "$SCRIPT_DIR/../lib/go-gate.sh" 2>/dev/null || ! declare -F chief_worker >/dev/null 2>&1; then
@@ -453,7 +453,7 @@ go_nwo=$go_canon
 
 holds_chief_kit() {
     local f
-    for f in go.sh chief-wait.sh ready-check.sh worker-token.sh; do
+    for f in chief-wait.sh ready-check.sh worker-token.sh; do
         [ ! -e "$1/scripts/handover/chief-kit/$f" ] || return 0
     done
     return 1
@@ -486,53 +486,26 @@ if [ -n "$pr_dir" ] && pr_common=$(git -C "$pr_dir" rev-parse --path-format=abso
     pr_repo_root=$(dirname "$pr_common")
 fi
 
-if [ "$is_worker" -eq 1 ] || for_himmel; then
-    go_root=""
-    # shellcheck source=scripts/lib/handover-path.sh
-    # shellcheck disable=SC1091
-    if . "$SCRIPT_DIR/../lib/handover-path.sh" 2>/dev/null && declare -F go_resolve_root >/dev/null 2>&1 \
-            && declare -F _go_in_harness >/dev/null 2>&1; then
-        go_root=$(go_resolve_root "$(gate_anchor)" 2>/dev/null) || go_root=""
-    fi
-    if ! declare -F go_gate >/dev/null 2>&1 || ! declare -F go_mac >/dev/null 2>&1; then
-        echo "block-unresolved-cr-merge: scripts/lib/go-gate.sh sourced but go_gate is not defined (truncated file?) — refusing (the chief-GO gate must fail closed, not silently no-op)" >&2
-        exit 2
-    fi
-    go_reason=""
-    go_rc=0
-    go_reason=$(go_gate "$go_num" "$go_sha" "$go_root" "$go_nwo") || go_rc=$?
-    if [ "$go_rc" -ne 0 ]; then
-        if [ -z "$go_reason" ]; then
-            go_reason="go_gate for PR #$go_num at $go_sha returned an unexpected exit code ($go_rc) — this is a chief-spawned worker; send READY to your chief and wait for GO"
-        fi
-        if [ "$is_worker" -eq 0 ]; then
-            go_reason="${go_reason/ — this is a chief-spawned worker; send READY to your chief and wait for GO/} PR #$go_num is a himmel change: GitHub merges it once its checks are green (AGENTS.md, step 6)."
-        fi
-        echo "block-unresolved-cr-merge: $go_reason" >&2
-        exit 2
-    fi
-
-    if [ -z "$match_head" ]; then
-        echo "block-unresolved-cr-merge: a merge on a chief GO must pin --match-head-commit $go_sha (the head the GO for PR #$go_num was bound to) — none was given" >&2
-        exit 2
-    fi
-    if [ "$match_head" != "$go_sha" ]; then
-        echo "block-unresolved-cr-merge: --match-head-commit $match_head does not match the GO-bound head $go_sha for PR #$go_num — refusing" >&2
-        exit 2
-    fi
+if [ "$is_worker" -eq 1 ]; then
+    echo "block-unresolved-cr-merge: this is a chief-spawned worker, and a worker merges no PR directly (PR #$go_num) — send READY to your chief" >&2
+    exit 2
+fi
+if for_himmel; then
+    echo "block-unresolved-cr-merge: PR #$go_num is a himmel change: GitHub merges it once its checks are green (AGENTS.md, step 6)." >&2
+    exit 2
 fi
 
 gate4_refuse() {
     echo "block-unresolved-cr-merge: $1" >&2
     exit 2
 }
-unset -f agy_lane_role _go_agy_role_at _go_agy_role_ps _go_agy_kind _go_agy_exe _go_agy_env_has _go_agy_home_ok trust_path_check go_trust_gate go_trust_id_ok go_gate _go_gate_verify chief_worker go_mac go_key_file go_resolve_root _go_in_harness 2>/dev/null || true
+unset -f agy_lane_role _go_agy_role_at _go_agy_role_ps _go_agy_kind _go_agy_exe _go_agy_env_has _go_agy_home_ok trust_path_check chief_worker go_resolve_root _go_in_harness 2>/dev/null || true
 # shellcheck source=scripts/lib/go-gate.sh
 # shellcheck disable=SC1091
 if ! { [ -r "$SCRIPT_DIR/../lib/go-gate.sh" ] && . "$SCRIPT_DIR/../lib/go-gate.sh"; } 2>/dev/null \
-        || ! declare -F trust_path_check >/dev/null 2>&1 || ! declare -F go_trust_gate >/dev/null 2>&1 \
+        || ! declare -F trust_path_check >/dev/null 2>&1 \
         || ! declare -F _go_in_harness >/dev/null 2>&1; then
-    gate4_refuse "cannot load trust_path_check and go_trust_gate from scripts/lib/go-gate.sh — refusing (the CI trust-path gate must fail closed, not silently no-op)"
+    gate4_refuse "cannot load trust_path_check from scripts/lib/go-gate.sh — refusing (the CI trust-path gate must fail closed, not silently no-op)"
 fi
 trust_anchor=$(gate_anchor) || trust_anchor=""
 [ -n "$trust_anchor" ] || gate4_refuse "cannot resolve the harness anchor for the CI trust-path check of PR #$go_num — refusing"
@@ -561,18 +534,7 @@ fi
 case "$trust_out" in
     none|not-adopted) ;;
     "hit "?*)
-        trust_hit=${trust_out#hit }
-        trust_root=""
-        # shellcheck source=scripts/lib/handover-path.sh
-        # shellcheck disable=SC1091
-        if . "$SCRIPT_DIR/../lib/handover-path.sh" 2>/dev/null && declare -F go_resolve_root >/dev/null 2>&1; then
-            trust_root=$(go_resolve_root "$trust_anchor" 2>/dev/null) || trust_root=""
-        fi
-        trust_id=$(go_trust_gate "$go_num" "$go_sha" "$trust_root" "$go_nwo") \
-            || gate4_refuse "PR #$go_num touches CI trust path $trust_hit and needs a trust-reviewed GO: ${trust_id:-go_trust_gate refused with no reason}"
-        if [ "$match_head" != "$go_sha" ]; then
-            gate4_refuse "PR #$go_num touches CI trust path $trust_hit — the merge must pin --match-head-commit $go_sha (the head its trust-reviewed GO $trust_id is bound to); got '${match_head:-none}'"
-        fi
+        gate4_refuse "PR #$go_num touches CI trust path ${trust_out#hit } — no program merges it: after a review, a person merges it on GitHub"
         ;;
     *) gate4_refuse "CI trust-path check gave an unrecognised answer for PR #$go_num — refusing" ;;
 esac

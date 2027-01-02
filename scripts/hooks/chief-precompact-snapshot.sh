@@ -19,7 +19,6 @@
 #   sha256=<hex of everything after this line>
 #   lock=<queue-lock owner token>       (read from <root>/.locks/queue/, never written)
 #   workers= / queue= / last-go= / acked=  (the doc's `## Live state` lines, backticks stripped)
-#   go-file=<pr>.<sha7>                 (newest file in <root>/.locks/go/)
 #   trigger=<manual|auto>               (from stdin when present)
 #   [--- tick]                          (verbatim <workdir>/last-tick.txt, when present)
 # A snap is IMMUTABLE: written to a temp name and hard-linked into place, so an
@@ -87,7 +86,7 @@ main() {
     fi
     [ -d "$WORK" ] && [ ! -L "$WORK" ] && [ -O "$WORK" ] && [ -w "$WORK" ] || return 0
 
-    local lock="" root="" lockroot="" gofile="" primary="" candidates="" slug="" owner="" r
+    local lock="" primary="" candidates="" slug="" owner="" r
     # shellcheck disable=SC1091
     if . "$REPO/scripts/lib/load-dotenv.sh" 2>/dev/null; then load_dotenv HANDOVER_DIR 2>/dev/null || true; fi
     # shellcheck source=scripts/lib/handover-path.sh
@@ -104,34 +103,17 @@ $(_ql_candidate_roots 2>/dev/null)"
         owner="$r/.locks/queue/$slug.lock/owner.json"
         if [ -n "$slug" ] && [ -f "$owner" ]; then
             lock="$(_ql_json_field "$owner" session 2>/dev/null)"
-            lockroot="$r"
             break
         fi
     done <<EOF
 $candidates
 EOF
-    root="${lockroot:-$primary}"
-    if [ -n "$root" ] && [ -d "$root/.locks/go" ]; then
-        local newest pr sha f
-        # shellcheck disable=SC2012  # GO filenames are <pr>.<sha>, always [0-9a-f.]
-        newest=""
-        while IFS= read -r f; do
-            if printf '%s\n' "$f" | grep -qE '^[0-9]+\.[0-9a-f]{40}$'; then newest="$f"; break; fi
-        done <<EOF
-$(ls -t "$root/.locks/go" 2>/dev/null)
-EOF
-        if [ -n "$newest" ]; then
-            pr="${newest%%.*}"; sha="${newest#*.}"
-            gofile="$pr.${sha:0:7}"
-        fi
-    fi
 
     local body
     body="lock=$lock
 workers=$(live_field workers)
 queue=$(live_field queue)
 last-go=$(live_field 'last GO')
-go-file=$gofile
 acked=$(live_field acked)
 trigger=$trigger"
     if [ -f "$WORK/last-tick.txt" ]; then
