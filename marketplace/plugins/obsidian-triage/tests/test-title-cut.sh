@@ -21,7 +21,6 @@ assert() {
 LETTERS="$(printf 'a%.0s' $(seq 1 79))"
 LONG="$LETTERS😀 and more"
 
-# enrich <name> <tweet json>: an empty Telegram clip filled from a saved answer
 enrich() {
     mkdir -p "$TMP/$1/Clippings"
     printf -- '---\ntitle: "tweet from x.com/i/status/1"\nsource: https://x.com/i/status/1\ntype: tweet\ntags: []\nclipped_via: telegram\n---\n# tweet from x.com/i/status/1\n\nhttps://x.com/i/status/1\n' > "$TMP/$1/Clippings/clip.md"

@@ -43,7 +43,6 @@ PYEOF
 
 VAULT="$TMP/a vault"
 CLIP="Clippings/my clip.md"
-# page <path> <frontmatter line> <text>
 page() {
     mkdir -p "$VAULT/$(dirname "$1")"
     printf -- '---\ntitle: a page\n%s\n---\n%s\n' "$2" "$3" > "$VAULT/$1"
