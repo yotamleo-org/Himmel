@@ -35,6 +35,8 @@ ok "the install brings the gate"
 printf '#!/bin/sh\nexec node "%s/scripts/himmelctl/bin.js" "$@"\n' "$R" > "$X/bin/himmelctl"
 cat > "$X/bin/gitleaks" <<'S'
 #!/bin/sh
+[ "$1 $2" != "git --help" ] || exit "$(cat "$0.old" 2>/dev/null || echo 0)"
+[ ! -f "$0.old" ] || [ "$1" = detect ] || exit 9
 for a in "$@"; do case "$a" in --log-opts=*) range="${a#--log-opts=}" ;; esac; done
 ! git log -p "$range" | grep 'PLANTED VALUE'
 S
@@ -74,6 +76,9 @@ says "the main branch itself is no change" 2 'on the main branch already' run
 if ! { git -C "$P" checkout -q -b good && echo new > "$P/a new file.txt" && git -C "$P" add -A && git -C "$P" commit -q -m "a file with spaces in its name"; }; then fail "fixture change good"; fi
 says "a commit that never ran has no result" 1 'did not go through the quality gate' check
 says "a good change is green" 0 'is green' run
+echo 1 > "$X/bin/gitleaks.old"
+says "an older gitleaks finds the same" 0 'is green' run
+rm "$X/bin/gitleaks.old"
 says "its note says so" 0 'is green: secrets, lint, change_tests' check
 change_on_top_of_good lint 'BAD LINT'
 says "the green note does not count for the next commit" 1 'did not go through the quality gate' check
@@ -92,6 +97,6 @@ says "what is not committed is not looked at" 2 'not committed' run
 git -C "$P" commit -qam loose || fail "fixture last commit"
 
 ( cd "$P" && env HOME="$X/home" HIMMEL_UNINSTALL_REAL_HOME=1 bash "$R/scripts/uninstall.sh" --yes --skip-tasks --purge-state </dev/null ) > "$X/un.out" 2>&1 || bad "uninstall: $(tail -n 4 "$X/un.out")"
-if [ ! -e "$P/scripts/quality/gate.py" ] && ! grep -qs HIMMEL_GATE "$P/.himmel/project.conf"; then ok "the uninstall takes the gate and its commands away"
+if [ ! -e "$P/scripts/quality/gate.py" ] && [ ! -e "$P/.git/himmel-gate" ] && ! grep -qs HIMMEL_GATE "$P/.himmel/project.conf"; then ok "the uninstall takes the gate and its commands away"
 else bad "left after the uninstall: $(ls "$P/scripts/quality" "$P/.himmel" 2>&1)"; fi
 exit "$BAD"

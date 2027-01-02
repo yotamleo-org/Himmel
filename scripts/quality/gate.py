@@ -160,7 +160,8 @@ def scan(base, where, log):
     if not shutil.which("gitleaks"):
         stop("gitleaks was not found, and without it no secret scan runs; install it and try again")
     rules = [p for p in (where / ".gitleaks.toml", where / ".himmel/gitleaks.toml", HERE.parent / "precommit-packs/gitleaks-default.toml") if p.is_file()]
-    words = ["gitleaks", "git", "--redact", "--no-banner", f"--log-opts={base}..HEAD", *(["--config", str(rules[0])] if rules else [])]
+    newer = subprocess.run(["gitleaks", "git", "--help"], capture_output=True, check=False).returncode == 0
+    words = ["gitleaks", "git" if newer else "detect", "--redact", "--no-banner", f"--log-opts={base}..HEAD", *(["--config", str(rules[0])] if rules else [])]
     return step("secrets", shlex.join(words), where, log)
 
 
@@ -177,6 +178,7 @@ def run():
     if not tests and chosen.get("change_tests"):
         stop(f"this change only deletes files, and the tests for a change take files; set {KEYS['tests']} to the command for all tests", 1)
     notes().mkdir(exist_ok=True)
+    (notes() / f"{commit}.json").unlink(missing_ok=True)
     log = notes() / f"{commit}.log"
     log.write_bytes(b"")
     steps = [scan(base, where, log)]

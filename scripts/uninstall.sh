@@ -3942,6 +3942,13 @@ else
     if _gitdir="$(git -C "$PWD" rev-parse --absolute-git-dir 2>/dev/null)"; then
       remove_own_file "$_gitdir/himmel-install-pending"
     fi
+    if _gate="$(git -C "$PWD" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)/himmel-gate" && [ -d "$_gate" ] && [ ! -L "$_gate" ] && ! keep_for_index "$_gate"; then
+      if guarded run rm -rf -- "$_gate"; then
+        [ "$DRY_RUN" -eq 1 ] || echo "  removed: $_gate"
+      else
+        fail_step "[8/8] leftovers: $_gate could not be removed"
+      fi
+    fi
     if [ "$LEDGER_OK" -eq 1 ]; then
       _proj="$(canon_path_native "$PWD" 2>/dev/null)" || _proj="$PWD"
       if [ ! -L "$_proj/.claude" ] && [ ! -L "$_proj/.claude/logs" ] && [ -n "$(prov_read_units --path "$_proj/.codex/codex-hook-adapter.sh" --row adopter-scripts)" ]; then
