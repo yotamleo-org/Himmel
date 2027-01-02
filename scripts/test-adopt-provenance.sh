@@ -32,25 +32,27 @@ after_a=$(jq -Sc '.hooks.PreToolUse[0]' "$s2892")
   || fail "(a): the foreign PreToolUse stanza was not preserved byte-for-byte at its original index — before=$before_a after=$after_a"
 
 before_b=$(jq -Sc '.hooks.PreToolUse[1].hooks[1]' "$work/2892-seed.json")
-after_b=$(jq -Sc '.hooks.PreToolUse[1].hooks[1]' "$s2892")
+after_b=$(jq -Sc '.hooks.PreToolUse[1].hooks[0]' "$s2892")
 [ "$before_b" = "$after_b" ] \
   || fail "(b): the co-located foreign hook entry was not preserved byte-for-byte in place — before=$before_b after=$after_b"
+[ "$(jq -c '.hooks.PreToolUse[1] | [.matcher, (.hooks | length)]' "$s2892")" = '["Edit|Write|MultiEdit|NotebookEdit|Glob",1]' ] \
+  || fail "(b): the co-located foreign hook did not keep the tools it had, alone (got: $(jq -c '.hooks.PreToolUse[1]' "$s2892"))"
 
-[ "$(jq -r '.hooks.PreToolUse[1].matcher' "$s2892")" = "Edit|Write|MultiEdit|NotebookEdit|Glob" ] \
-  || fail "(c): the adopter's matcher was collapsed to the canonical one (got: $(jq -r '.hooks.PreToolUse[1].matcher' "$s2892"))"
-[ "$(jq -r '.hooks.PreToolUse[1].hooks[0].timeout' "$s2892")" = "60" ] \
-  || fail "(c): the adopter's timeout was reset (got: $(jq -r '.hooks.PreToolUse[1].hooks[0].timeout' "$s2892"))"
-c2892=$(jq -r '.hooks.PreToolUse[1].hooks[0].command' "$s2892")
+[ "$(jq -r '.hooks.PreToolUse[2].matcher' "$s2892")" = "Edit|Write|MultiEdit|NotebookEdit|Glob|StrReplace|Delete|EditNotebook" ] \
+  || fail "(c): the adopter's tools did not stay beside those of Grok Build (got: $(jq -r '.hooks.PreToolUse[2].matcher' "$s2892"))"
+[ "$(jq -r '.hooks.PreToolUse[2].hooks[0].timeout' "$s2892")" = "60" ] \
+  || fail "(c): the adopter's timeout was reset (got: $(jq -r '.hooks.PreToolUse[2].hooks[0].timeout' "$s2892"))"
+c2892=$(jq -r '.hooks.PreToolUse[2].hooks[0].command' "$s2892")
 # shellcheck disable=SC2016  # literal $CLAUDE_PROJECT_DIR (the project-scope prefix), not an expansion
 case "$c2892" in
-  'if [ -f "$CLAUDE_PROJECT_DIR/scripts/hooks/block-edit-on-main.sh" ]; then bash "$CLAUDE_PROJECT_DIR/scripts/hooks/block-edit-on-main.sh"; else echo "himmel: hook script missing ($CLAUDE_PROJECT_DIR/scripts/hooks/block-edit-on-main.sh) -- re-run the install (himmelctl install) or unwire it (himmelctl uninstall)" >&2; exit 0; fi') : ;;
+  'if [ -f "$CLAUDE_PROJECT_DIR/scripts/hooks/block-edit-on-main.sh" ]; then if [ -f "$CLAUDE_PROJECT_DIR/scripts/hooks/lib/project-check.sh" ]; then bash "$CLAUDE_PROJECT_DIR/scripts/hooks/lib/project-check.sh" "$CLAUDE_PROJECT_DIR/scripts/hooks/block-edit-on-main.sh"; else echo "himmel: $CLAUDE_PROJECT_DIR/scripts/hooks/lib/project-check.sh is missing, so the call was refused. Run the himmel install for this project again." >&2; exit 2; fi; else echo "himmel: hook script missing ($CLAUDE_PROJECT_DIR/scripts/hooks/block-edit-on-main.sh) -- re-run the install (himmelctl install) or unwire it (himmelctl uninstall)" >&2; exit 0; fi') : ;;
   *) fail "(c): the himmel-owned command was not repointed at this install's prefix (got: $c2892)" ;;
 esac
 
 [ "$(jq -r '[.hooks.PreToolUse[].hooks[].command | select(test("block-edit-on-main"))] | length' "$s2892")" = "1" ] \
   || fail "(d): expected exactly one block-edit-on-main entry after the merge"
-[ "$(jq '.hooks.PreToolUse | length' "$s2892")" = "5" ] \
-  || fail "(d): expected 5 PreToolUse stanzas (2 seeded + the 3 genuinely-absent himmel hooks appended), got $(jq '.hooks.PreToolUse | length' "$s2892")"
+[ "$(jq '.hooks.PreToolUse | length' "$s2892")" = "7" ] \
+  || fail "(d): expected 7 PreToolUse stanzas (2 seeded, one of them split in two, + the 4 genuinely-absent himmel hooks appended), got $(jq '.hooks.PreToolUse | length' "$s2892")"
 echo "ok: the hook block merges into an existing settings.json (foreign matcher + co-located entry + adopter matcher/timeout preserved; himmel command repointed in place)"
 
 prov_sha() { if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | cut -d' ' -f1; else shasum -a 256 "$1" | cut -d' ' -f1; fi; }

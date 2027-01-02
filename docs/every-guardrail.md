@@ -21,14 +21,14 @@ plugin `himmel-guard` comes from Himmel's marketplace:
 
 | Guardrail | Claude | Codex | Gemini | Grok |
 |---|---|---|---|---|
-| [Secrets are not read](#secrets-are-not-read) | yes | yes | yes | no |
+| [Secrets are not read](#secrets-are-not-read) | yes | yes | yes | with full access |
 | [No key in a web search](#no-key-in-a-web-search) | if switched on | no | no | no |
 | [No secret in a commit](#no-secret-in-a-commit) | yes | yes | yes | yes |
-| [Nothing is destroyed](#nothing-is-destroyed) | yes | yes | yes | no |
+| [Nothing is destroyed](#nothing-is-destroyed) | yes | yes | yes | with full access |
 | [Servers and databases stay](#servers-and-databases-stay) | if switched on | no | no | no |
 | [No edit on main](#no-edit-on-main) | yes | yes | yes | with full access |
 | [Main is safe](#main-is-safe) | yes | yes | yes | yes |
-| [No merge with open findings](#no-merge-with-open-findings) | yes | yes | no | no |
+| [No merge with open findings](#no-merge-with-open-findings) | yes | yes | no | with full access |
 | [No half-finished merge](#no-half-finished-merge) | yes | yes | yes | yes |
 | [Commit text in the agreed form](#commit-text-in-the-agreed-form) | yes | yes | yes | yes |
 | [Private folders stay here](#private-folders-stay-here) | partly | if switched on | no | no |
@@ -49,7 +49,7 @@ An agent cannot open or print the files that usually hold passwords and keys.
 - **Without it:** An agent can copy your keys into a chat, a log or a file without noticing.
 - **Not covered:** It knows the files by their name and place, for example .env. A password inside an ordinary note is not noticed.
 - **Runs:** before a tool call
-- **Agents:** Claude yes, Codex yes, Gemini yes, Grok no
+- **Agents:** Claude yes, Codex yes, Gemini yes, Grok with full access
 - **For a new user:** on. Start the agent with `READ_SECRETS_OK=1` to switch it off for that session.
 
 ### Nothing is destroyed
@@ -61,7 +61,7 @@ An agent cannot delete whole folders, overwrite your history or kill programs by
 - **Without it:** One wrong command of an agent can delete work that no undo brings back.
 - **Not covered:** Build and cache folders such as node_modules may still be deleted. A program or script that deletes files by itself is not noticed.
 - **Runs:** before a tool call
-- **Agents:** Claude yes, Codex yes, Gemini yes, Grok no
+- **Agents:** Claude yes, Codex yes, Gemini yes, Grok with full access
 - **For a new user:** on. To change it, set `policy.destructive_check` in `~/.himmel/config.json`.
 
 ### No edit on main
@@ -160,7 +160,7 @@ An agent cannot merge a change while a check is red or its review is not settled
 - **Without it:** An agent can merge a change that somebody has already found a fault in.
 - **Not covered:** It reads the remarks of CodeRabbit. An open remark of a person alone does not stop the merge. A merge that you click on GitHub is not checked.
 - **Runs:** on a merge
-- **Agents:** Claude yes, Codex yes, Gemini no, Grok no
+- **Agents:** Claude yes, Codex yes, Gemini no, Grok with full access
 - **For a new user:** on. Start the agent with `CR_MERGE_GATE_OK=1` and `CI_MERGE_GATE_OK=1` to switch it off for that session.
 
 ## Off until you switch it on

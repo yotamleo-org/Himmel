@@ -47,7 +47,7 @@
         "claude": "yes",
         "codex": "yes",
         "antigravity": "yes",
-        "grok": "no"
+        "grok": "with-full-access"
       },
       "needs": [
         "jq"
@@ -211,7 +211,7 @@
         "claude": "yes",
         "codex": "yes",
         "antigravity": "yes",
-        "grok": "no"
+        "grok": "with-full-access"
       },
       "needs": [
         "jq"
@@ -405,7 +405,7 @@
         "claude": "yes",
         "codex": "yes",
         "antigravity": "no",
-        "grok": "no"
+        "grok": "with-full-access"
       },
       "needs": [
         "jq",

@@ -74,7 +74,9 @@ wired_by_project() {
         | select((.matcher // "") as $m | $m == "" or $m == "*" or ($t | test("^(" + $m + ")$")))
         | .hooks[]? | select(has("if") | not) | select(.async != true) | .command | strings
         | select(contains("BODY") | not) | split($body) | join("BODY")
-        | sub("; else echo \"himmel: hook script missing [^\"`\\\\]*\" >&2; exit 0; fi\\z"; "; fi") | select(test($started)) | scan($path)' "$settings" 2>/dev/null)
+        | sub("; else echo \"himmel: hook script missing [^\"`\\\\]*\" >&2; exit 0; fi\\z"; "; fi")
+        | sub("if \\[ -f (?<s>\"[$]CLAUDE_PROJECT_DIR/scripts/hooks/lib/project-check[.]sh\") \\]; then bash \\k<s> (?<f>\"[^\"]*\"); else echo \"himmel: [^\"`\\\\]* is missing, so the call was refused[^\"`\\\\]*\" >&2; exit 2; fi"; "bash \(.f)")
+        | select(test($started)) | scan($path)' "$settings" 2>/dev/null)
     return "$found"
 }
 
