@@ -177,7 +177,7 @@ const t3Vendor = (model: string | null) => T3_VENDORS.find(([re]) => re.test(mod
 const t3ModelPlan = (t: T3Turn) => `${t3ModelName(t.model)} · ${t3Plan(t.driver)}`;
 const T3_THREAD_CAP = 30;
 
-export type T3Turn = { day: string; thread: string; title: string; session: string | null; driver: string; model: string | null; avail: boolean; in: number; out: number; cache_read: number; cache_write: number; ttl1h: boolean; partial: boolean; helpers: boolean; ownInput: number };
+export type T3Turn = { id: string; run: string | null; ended: string; day: string; thread: string; title: string; session: string | null; driver: string; model: string | null; avail: boolean; in: number; out: number; cache_read: number; cache_write: number; ttl1h: boolean; partial: boolean; helpers: boolean; ownInput: number };
 export type T3Line = { id: string; name: string; note: string; turns: number; in: number; out: number; cache_read: number; cache_write: number; usd: number | null; share: number | null; mark: Mark; incomplete: boolean };
 export type T3Section = {
   state: "ok" | "nodata" | "nostore" | "error"; day: string | null; days: string[]; usd: number | null; full: number | null; mark: Mark; fullMark: Mark; fullUnpriced: number; turns: number;
@@ -185,7 +185,7 @@ export type T3Section = {
 };
 const T3_EMPTY = { usd: null, full: null, mark: "nocount" as Mark, fullMark: "nocount" as Mark, fullUnpriced: 0, turns: 0, providers: [], vendors: [], models: [], threads: [], moreThreads: 0, basis: T3_BASIS };
 
-const t3File = (env: Env) => {
+export const t3File = (env: Env) => {
   const home = env.T3CODE_HOME || (env.HOME ? join(env.HOME, ".t3") : "");
   return home ? join(home, "userdata", "statev2.sqlite") : "";
 };
@@ -203,7 +203,7 @@ function localDay(zone: string | undefined): (at: string) => string | null {
   };
 }
 
-export function readT3Turns(env: Env): T3Turn[] | null {
+export function readT3Turns(env: Env, since = ""): T3Turn[] | null {
   const file = t3File(env);
   if (!file || !existsSync(file)) return null;
   let db: Database | undefined;
@@ -211,7 +211,7 @@ export function readT3Turns(env: Env): T3Turn[] | null {
     db = openReadOnly(Database, file) as Database;
     db.exec("PRAGMA busy_timeout = 3000");
     const rows = db.query(
-      `SELECT t.thread_id AS thread, th.title AS title, json_extract(pt.payload_json, '$.nativeThreadRef.nativeId') AS session, json_extract(t.payload_json, '$.nativeTurnRef.driver') AS driver, t.completed_at AS at,
+      `SELECT t.provider_turn_id AS id, a.run_id AS run, t.thread_id AS thread, th.title AS title, json_extract(pt.payload_json, '$.nativeThreadRef.nativeId') AS session, json_extract(t.payload_json, '$.nativeTurnRef.driver') AS driver, t.completed_at AS at,
         CASE WHEN json_array_length(t.payload_json, '$.turnTokenUsage.models') > 1 THEN NULL ELSE
           coalesce(CASE WHEN json_type(t.payload_json, '$.model') = 'text' THEN nullif(json_extract(t.payload_json, '$.model'), '') END,
             CASE WHEN json_array_length(t.payload_json, '$.turnTokenUsage.models') = 1 AND json_type(t.payload_json, '$.turnTokenUsage.models[0]') = 'text'
@@ -225,8 +225,8 @@ export function readT3Turns(env: Env): T3Turn[] | null {
        LEFT JOIN orchestration_v2_projection_provider_sessions s ON s.provider_session_id = pt.provider_session_id
        LEFT JOIN orchestration_v2_projection_run_attempts a ON a.attempt_id = t.run_attempt_id
        LEFT JOIN orchestration_v2_projection_runs r ON r.run_id = a.run_id
-       WHERE t.completed_at IS NOT NULL`,
-    ).all() as { thread: string; title: string | null; session: string | null; driver: string | null; at: string; model: string | null; usage: string | null; ttl: number | null }[];
+       WHERE t.completed_at > ?`,
+    ).all(since) as { id: string; run: string | null; thread: string; title: string | null; session: string | null; driver: string | null; at: string; model: string | null; usage: string | null; ttl: number | null }[];
     const turns: T3Turn[] = [];
     const dayOf = localDay(env.TZ);
     for (const r of rows) {
@@ -249,12 +249,17 @@ export function readT3Turns(env: Env): T3Turn[] | null {
       }
       out += otherOut;
       turns.push({
-        day, thread: r.thread, title: r.title ?? "", session: typeof r.session === "string" && r.session ? r.session : null, driver: r.driver, model: typeof r.model === "string" && r.model ? r.model : null, avail,
+        id: r.id, run: r.run, ended: String(r.at), day, thread: r.thread, title: r.title ?? "", session: typeof r.session === "string" && r.session ? r.session : null, driver: r.driver, model: typeof r.model === "string" && r.model ? r.model : null, avail,
         partial: avail && partial, helpers: otherIn + otherOut > 0, ownInput: own, in: fresh, out, cache_read: read, cache_write: wrote, ttl1h: (r.ttl ?? 0) >= 3_600_000,
       });
     }
     return turns;
   } catch { return null; } finally { db?.close(); }
+}
+
+export function t3Dollars(t: T3Turn, prices: ReturnType<typeof loadPrices>): number | null {
+  const row = t.avail ? priceFor(t.model ?? "", prices, t.ownInput) : null;
+  return row ? (t.in * row.input + t.out * row.output + t.cache_read * row.cacheRead + t.cache_write * (t.ttl1h ? row.cacheWrite1h : row.cacheWrite5m)) / 1e6 : null;
 }
 
 type Priced = T3Turn & { usd: number | null; full: number | null; unpriced: boolean; inphase: boolean };
@@ -282,9 +287,8 @@ export function buildT3Section(turns: T3Turn[] | null, day?: string, phaseSessio
   try { prices = loadPrices(); } catch { prices = []; }
   const mine: Priced[] = turns.filter((t) => t.day === picked).map((t) => {
     const inphase = t.driver === "claudeAgent" && t.session != null && phaseSessions.has(t.session);
-    const row = t.avail ? priceFor(t.model ?? "", prices, t.ownInput) : null;
-    const full = row ? (t.in * row.input + t.out * row.output + t.cache_read * row.cacheRead + t.cache_write * (t.ttl1h ? row.cacheWrite1h : row.cacheWrite5m)) / 1e6 : null;
-    return { ...t, usd: inphase ? null : full, full, unpriced: t.avail && !inphase && !row, inphase };
+    const full = t3Dollars(t, prices);
+    return { ...t, usd: inphase ? null : full, full, unpriced: t.avail && !inphase && full == null, inphase };
   });
   const full = mine.some((t) => t.full != null) ? round(mine.reduce((a, t) => a + (t.full ?? 0), 0), 4) : null;
   const total = mine.some((t) => t.usd != null) ? round(mine.reduce((a, t) => a + (t.usd ?? 0), 0), 4) : null;
