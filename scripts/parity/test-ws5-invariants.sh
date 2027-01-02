@@ -172,7 +172,7 @@ const red = (why) => {
   process.exit(1);
 };
 try {
-  const { unwrap, wrap, entryKey, declaredSeconds, SINGLE, CHAIN, CHAINS } = await import(pathToFileURL(lib).href);
+  const { unwrap, wrap, pluginToday, entryKey, declaredSeconds, SINGLE, CHAIN, CHAINS } = await import(pathToFileURL(lib).href);
   const read = (text) => {
     const doc = JSON.parse(text);
     if (!doc || typeof doc !== 'object' || Array.isArray(doc)) throw new Error('not a table');
@@ -193,7 +193,14 @@ try {
   const nameOf = (matcher, command) =>
     String(command).match(SINGLE)?.[1] ?? (CHAIN.test(command) ? CHAINS[`${event} ${matcher}`] : undefined);
 
+  for (const { hook } of [...base.list, ...head.list]) {
+    const today = pluginToday(String(hook.command));
+    if (today === hook.command) continue;
+    if (!hook.command.includes(`/ask-program.sh" ${event} himmel-ops-before ${hook.timeout} '`)) red('a plugin entry that asks the program for another event, name or time limit');
+    hook.command = today;
+  }
   head.list.forEach(({ matcher, hook }, i) => {
+    if (pluginToday(String(written.list[i].hook.command)) === hook.command) return;
     const raw = written.list[i].hook;
     if (raw.command === hook.command) return;
     const name = nameOf(matcher, hook.command);
