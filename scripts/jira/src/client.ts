@@ -78,10 +78,10 @@ export function loadEnvFile(envPath: string): void {
     return;
   }
   const station = stationJiraBaseUrl(confDir, { profileFromEnv: true, envPath });
-  const elsewhere = !!given.JIRA_BASE_URL && !!station && !sameJiraBase(given.JIRA_BASE_URL, station);
-  const ownLogin = !!given.JIRA_BASE_URL && !!given.JIRA_API_TOKEN && !station;
+  const notSaved = !!given.JIRA_BASE_URL && !(station && sameJiraBase(given.JIRA_BASE_URL, station));
+  const elsewhere = notSaved && !!station;
   if (elsewhere && !given.JIRA_API_TOKEN) {
-    keyRefused = `JIRA_BASE_URL of the environment names ${siteOf(given.JIRA_BASE_URL ?? '') || 'no address'}, and the saved key belongs to ${siteOf(station)}. ` +
+    keyRefused = `JIRA_BASE_URL of the environment names ${siteOf(given.JIRA_BASE_URL ?? '') || 'no address'}, and the saved key belongs to ${siteOf(station ?? '')}. ` +
       'Set JIRA_EMAIL and JIRA_API_TOKEN for it in the environment too, or take JIRA_BASE_URL out. Nothing was sent.';
   }
   if (station) process.env.JIRA_BASE_URL ||= station;
@@ -92,7 +92,7 @@ export function loadEnvFile(envPath: string): void {
   readEnvFile(join(confDir, 'himmel.conf'), CONFIG_KEYS);
   if (own) readEnvFile(join(own.top, '.env'), new Set(['JIRA_PROJECT_KEY']));
   const forJira = (k: string): boolean => !k.startsWith('CONFLUENCE_');
-  resolveFromKeyring(dirname(envPath), elsewhere || ownLogin ? RESOLVED_KEYS.filter(forJira) : RESOLVED_KEYS);
+  resolveFromKeyring(dirname(envPath), notSaved ? RESOLVED_KEYS.filter(forJira) : RESOLVED_KEYS);
   readEnvFile(envPath, elsewhere ? new Set([...DOTENV_KEYS].filter(forJira)) : DOTENV_KEYS);
 }
 

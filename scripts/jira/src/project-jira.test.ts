@@ -123,9 +123,12 @@ it('the folder decides which project counts, not GIT_DIR of the environment', as
   expect(ours.got).toEqual([]);
 });
 
-it.each(['a saved address', 'no saved address'])('the saved Confluence key does not go to the address and key of the environment, with %s', async (saved) => {
-  if (saved === 'no saved address') writeFileSync(join(dir, 'home', '.himmel', 'himmel.conf'), 'JIRA_PROJECT_KEY=OUR\n');
+const LOGIN = { JIRA_EMAIL: 'shell@example.invalid', JIRA_API_TOKEN: 'shell-key' };
+it.each<[string, boolean, Record<string, string>]>([
+  ['and its login, beside a saved one', true, LOGIN], ['and its login, with none saved', false, LOGIN], ['alone, with none saved', false, { JIRA_EMAIL: 'shell@example.invalid' }],
+])('the saved Confluence key does not go to an address of the environment %s', async (_what, saved, more) => {
+  if (!saved) writeFileSync(join(dir, 'home', '.himmel', 'himmel.conf'), 'JIRA_PROJECT_KEY=OUR\n');
   keys.put('CONFLUENCE_API_TOKEN', 'our-confluence-key');
-  await jira(theirs.host, { JIRA_BASE_URL: `http://${theirs.host}`, JIRA_EMAIL: 'shell@example.invalid', JIRA_API_TOKEN: 'shell-key' }, [process.execPath, join(dirname(CLI), 'confluence.js'), 'page', 'get', '1']);
-  expect(new Set(theirs.got)).toEqual(new Set([basic('shell@example.invalid', 'shell-key')]));
+  await jira(theirs.host, { JIRA_BASE_URL: `http://${theirs.host}`, ...more }, [process.execPath, join(dirname(CLI), 'confluence.js'), 'page', 'get', '1']);
+  expect(new Set(theirs.got)).toEqual(new Set([basic('shell@example.invalid', more.JIRA_API_TOKEN ?? 'our-key')]));
 });
