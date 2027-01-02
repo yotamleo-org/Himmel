@@ -153,7 +153,11 @@ const heldBy = (el) => {
 export function settingsPage({ get, post, paint, open, login }) {
   let ui = newUi(), model = null, history = null, gen = 0, held = null, scrolled = 0, went = null;
   const read = async (path, lost) => { const { ok, status, j } = await get(path); return ok && !j.error ? j : { error: j.error || lost, wait: status === 503 }; };
-  const draw = () => { if (open()) paint(); };
+  const draw = () => {
+    if (!open()) return;
+    if (document.querySelector('#set-for-t[aria-expanded="true"]')) setTimeout(draw, 300);
+    else paint();
+  };
   async function load() {
     const mine = ++gen, [now, past] = await Promise.all([read(`/api/settings?project=${encodeURIComponent(ui.view ?? "*")}`, "the settings could not be read"), read("/api/settings/history", "the history could not be read")]);
     if (mine !== gen) return;
@@ -184,7 +188,7 @@ export function settingsPage({ get, post, paint, open, login }) {
     again: () => set(ui.gone),
     back: (at) => set(ui.changes.filter((_, n) => n !== Number(at))),
     same: (path) => pick(path, null),
-    put: (id) => { const line = history.rows.find((r) => r.id === id); set(putBack(ui.changes, line, model.rows.find((r) => r.path === line.path)), { open: true }); },
+    put: (id) => { const line = history.rows.find((r) => r.id === id); set(putBack(ui.changes, line, model.rows.find((r) => r.path === line.path), model.project), { open: true }); },
     stay: () => { ui.leave = null; held = went; paint(); },
     "leave-discard": () => { const to = ui.leave; ui = { ...newUi(), view: ui.view, section: ui.section }; location.href = to; },
     "leave-save": async () => { const to = ui.leave; if (await save(ui.changes)) location.href = to; },

@@ -266,6 +266,7 @@ test("J7. Settings: a switch waits for Save, Save writes it, Undo takes it back,
   await seen(page.locator(".hist li")).toHaveCount(2);
   await page.locator(".hist li").nth(1).locator("button").click();
   await seen(page.locator(".keep-what")).toHaveText("1 change");
+  await seen(page.locator("#chg")).toContainText("Commits and pull requests→Himmel's default");
   await shot(page, "history");
 });
 
