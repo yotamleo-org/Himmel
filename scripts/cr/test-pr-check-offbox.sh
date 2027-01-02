@@ -2754,7 +2754,7 @@ case "$dir/" in "$root"/run.*) ;; *) exit 1 ;; esac
     check "shell-isolation: the machine is clean" clean_machine "$MB"
 }
 case_js_setup() {
-    local ready=scripts/handover/chief-kit/readiness-tools.test.mjs
+    local paths_test=$T/places.test.mjs ready=scripts/handover/chief-kit/readiness-tools.test.mjs
     real_places
     program "$MB/tools/npm" 'case "$1 $2" in
         "ci --ignore-scripts") touch installed.log ;;
@@ -2773,20 +2773,24 @@ test("C0 fixture sanity", () => {
         try { accessSync(cli); } catch { throw Error("PREREQUISITE-ABSENT: the built primary Jira CLI is required at " + cli); }
     }
     accessSync("scripts/jira/built.log");
-    accessSync(`${process.env.HIMMEL_REPO}/scripts/jira/built.log`);
-    if (process.env.HIMMEL_TMP_ROOT !== process.env.HOME.replace(/\/himmel-offbox\/run\/home$/, "/himmel_tmp")) throw Error("wrong scratch root");
 });
 describe('C0s2 adopted ownership', () => {
     for (let i = 1; i < 20; i++) test("reporter row " + i, () => accessSync("scripts/jira/built.log"));
 });
 READY
+    write "$paths_test" 'import { test } from "node:test";
+import { accessSync } from "node:fs";
+test("checkout and scratch", () => {
+    accessSync(`${process.env.HIMMEL_REPO}/scripts/jira/built.log`);
+    if (process.env.HIMMEL_TMP_ROOT !== process.env.HOME.replace(/\/himmel-offbox\/run\/home$/, "/himmel_tmp")) throw Error("wrong scratch root");
+});'
     write scripts/jira/package.json '{}'
-    printf 'js\t%s\n' "$ready" >"$CASE/jobs"
+    printf 'js\t%s\n' "$paths_test" "$ready" >"$CASE/jobs"
     left_out_on
     ask boat
     check "js-setup: the build and the isolated reporter" ran_at boat
     check "js-setup: the readiness adapter checked the run" grep -Fxq 'PASS - readiness-adapter-suite.sh' "$OUT/logs/scripts_handover_chief-kit_readiness-tools.test.mjs.log"
-    check "js-setup: the suite passes" test "$(awk -F '\t' '$2 == "pass" {n++} END {print n+0}' "$OUT/verdicts")" = 1
+    check "js-setup: both suites pass" test "$(awk -F '\t' '$2 == "pass" {n++} END {print n+0}' "$OUT/verdicts")" = 2
     check "js-setup: nothing is left" clean_machine "$MB"
 }
 PLUGIN=marketplace/plugins/obsidian-triage

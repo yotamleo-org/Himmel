@@ -134,6 +134,9 @@ __pycache__/
 # Vitest's own reporter output dir (any tracked `vitest run`
 # invocation mints it), same class of noise as __pycache__ above.
 .vitest/
+# What the removed Bitbucket tool left in an older checkout, until the next set-up
+# clears it.
+scripts/bitbucket/
 # A stray that the claude-hud plugin writes locally: pure noise, never ours to
 # commit.
 .claude/plugins/claude-hud/config.json

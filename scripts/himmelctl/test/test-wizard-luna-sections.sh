@@ -721,27 +721,27 @@ grepq "$(printf '%s\n' "$manualBlock" | grep -F 'FIRECRAWL_API_KEY')" -F -- 'unc
   && fail "caseSecretsProbe: a configured-but-broken source must NEVER be reported as unconfigured (got: $manualBlock)"
 echo "ok: caseSecretsProbe a configured source whose probe fails (firecrawl=blocked-or-rate-limited) surfaces the probe's own reason, never flattened to unconfigured"
 
-stubDedup="$work/stubDedup"; mkdir -p "$stubDedup"
-make_python_stub "$stubDedup"
-pathDedup=$(build_path "$stubDedup" bash jq python3 npm -- python)
-make_git_stub "$stubDedup" "https://github.com/someone/other-repo.git"
-homeDedup="$work/homeDedup"; mkdir -p "$homeDedup"
+stubHealthy="$work/stubHealthy"; mkdir -p "$stubHealthy"
+make_python_stub "$stubHealthy"
+pathHealthy=$(build_path "$stubHealthy" bash jq python3 npm -- python)
+make_git_stub "$stubHealthy" "https://github.com/someone/other-repo.git"
+homeHealthy="$work/homeHealthy"; mkdir -p "$homeHealthy"
 
-fixtureRepoDedup="$work/fixture-repo-dedup"; mkdir -p "$fixtureRepoDedup/scripts/luna"
-printf '#!/usr/bin/env bash\nexit 0\n' > "$fixtureRepoDedup/scripts/adopt.sh"
-chmod +x "$fixtureRepoDedup/scripts/adopt.sh"
-: > "$fixtureRepoDedup/scripts/luna/fetch-health.py"
+fixtureRepoHealthy="$work/fixture-repo-healthy"; mkdir -p "$fixtureRepoHealthy/scripts/luna"
+printf '#!/usr/bin/env bash\nexit 0\n' > "$fixtureRepoHealthy/scripts/adopt.sh"
+chmod +x "$fixtureRepoHealthy/scripts/adopt.sh"
+: > "$fixtureRepoHealthy/scripts/luna/fetch-health.py"
 
-configPathDedup="$work/config-dedup.json"
-probeLogDedup="$work/probe-invocations-dedup.log"
-rm -f "$probeLogDedup"
+configPathHealthy="$work/config-healthy.json"
+probeLogHealthy="$work/probe-invocations-healthy.log"
+rm -f "$probeLogHealthy"
 
-vaultPathDedup="$work/vaultDedup"
-profileDedup="$work/profileDedup.json"
-cat > "$profileDedup" <<JSON
+vaultPathHealthy="$work/vaultHealthy"
+profileHealthy="$work/profileHealthy.json"
+cat > "$profileHealthy" <<JSON
 {
   "role": "adopter", "tier": "standard", "scope": "user",
-  "vault": { "mode": "default-template", "path": "$vaultPathDedup" },
+  "vault": { "mode": "default-template", "path": "$vaultPathHealthy" },
   "handover": { "mode": "inline", "path": "" },
   "pluginSet": "lean", "lanes": [], "lanesMeaningful": true, "alwaysOn": false,
   "luna": { "cadenceEnabled": false, "phiDeclared": false },
@@ -757,25 +757,25 @@ cat > "$profileDedup" <<JSON
 JSON
 
 set +e
-outDedup=$(PATH="$pathDedup" HOME="$homeDedup" HIMMELCTL_INTERACTIVE=0 \
-  HIMMELCTL_REPO_ROOT="$fixtureRepoDedup" \
-  HIMMEL_LUNA_CONFIG_PATH="$configPathDedup" \
-  HIMMELCTL_CACHE_DIR="$work/cache-dedup" \
-  HIMMELCTL_BIN_DIR="$work/bin-dedup" \
-  PROBE_INVOCATION_LOG="$probeLogDedup" PROBE_FIRECRAWL=ok \
-  "$node_bin" "$wizard" install --from-profile "$profileDedup" </dev/null 2>&1)
-rcDedup=$?
+outHealthy=$(PATH="$pathHealthy" HOME="$homeHealthy" HIMMELCTL_INTERACTIVE=0 \
+  HIMMELCTL_REPO_ROOT="$fixtureRepoHealthy" \
+  HIMMEL_LUNA_CONFIG_PATH="$configPathHealthy" \
+  HIMMELCTL_CACHE_DIR="$work/cache-healthy" \
+  HIMMELCTL_BIN_DIR="$work/bin-healthy" \
+  PROBE_INVOCATION_LOG="$probeLogHealthy" PROBE_FIRECRAWL=ok \
+  "$node_bin" "$wizard" install --from-profile "$profileHealthy" </dev/null 2>&1)
+rcHealthy=$?
 set -e
-[ "$rcDedup" -eq 0 ] || fail "caseSecretsProbeDedup: run should exit 0 (got rc=$rcDedup): $outDedup"
+[ "$rcHealthy" -eq 0 ] || fail "caseSecretsProbeHealthy: run should exit 0 (got rc=$rcHealthy): $outHealthy"
 
-[ -f "$probeLogDedup" ] || fail "caseSecretsProbeDedup: expected the probe invocation log at $probeLogDedup (got run output: $outDedup)"
-callsDedup=$(grep -c -F -- 'firecrawl' "$probeLogDedup" || true)
-[ "$callsDedup" -eq 1 ] \
-  || fail "caseSecretsProbeDedup: firecrawl should be probed EXACTLY ONCE per walk (got $callsDedup calls; log: $(cat "$probeLogDedup"))"
-installedDedup=$(printf '%s' "$outDedup" | sed -n '/^installed:$/,/^$/p')
-grepq "$(grep -F 'FIRECRAWL_API_KEY' <<< "$installedDedup")" -i 'configured' \
-  || fail "caseSecretsProbeDedup: a configured+healthy source (FIRECRAWL_API_KEY, stub replies ok) should report configured under installed: (got: $installedDedup)"
-echo "ok: caseSecretsProbeDedup a healthy source is probed once and reports configured under installed:"
+[ -f "$probeLogHealthy" ] || fail "caseSecretsProbeHealthy: expected the probe invocation log at $probeLogHealthy (got run output: $outHealthy)"
+callsHealthy=$(grep -c -F -- 'firecrawl' "$probeLogHealthy" || true)
+[ "$callsHealthy" -eq 1 ] \
+  || fail "caseSecretsProbeHealthy: the walk should ask the probe of firecrawl once (got $callsHealthy calls; log: $(cat "$probeLogHealthy"))"
+installedHealthy=$(printf '%s' "$outHealthy" | sed -n '/^installed:$/,/^$/p')
+grepq "$(grep -F 'FIRECRAWL_API_KEY' <<< "$installedHealthy")" -i 'configured' \
+  || fail "caseSecretsProbeHealthy: a configured+healthy source (FIRECRAWL_API_KEY, stub replies ok) should report configured under installed: (got: $installedHealthy)"
+echo "ok: caseSecretsProbeHealthy a healthy source is asked and reports configured under installed:"
 
 stubNB="$work/stubNB"; mkdir -p "$stubNB"
 pathNB=$(build_path "$stubNB" bash jq python3 npm bun -- python)

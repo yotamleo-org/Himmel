@@ -601,10 +601,12 @@ row('S0-R8 removing a token the keyring does not hold still removes the .env lin
   ok(!fs.readFileSync(envOf(ctx), 'utf8').includes('JIRA_API_TOKEN'), 'the .env line is gone');
 });
 
-row('S0-R8 unlocked: a name of the Telegram bridge still goes to its own file', () => {
-  const ctx = mk();
-  withKeyring({}, () => { store.write('TELEGRAM_MONITOR_CHAT_ID', '-1002', ctx); eq(held('TELEGRAM_MONITOR_CHAT_ID').length, 0); });
-  ok(fs.readFileSync(path.join(ctx.home, '.claude/channels/telegram/.env'), 'utf8').includes('TELEGRAM_MONITOR_CHAT_ID=-1002'), 'the bridge file holds it');
+row('S0-R8 unlocked: a name that is no token (JIRA_BASE_URL) still goes to the config file', () => {
+  const ctx = mk(); const conf = path.join(ctx.home, 'custom-conf'); const value = 'https://first.atlassian.net';
+  fs.mkdirSync(conf);
+  ctx.env = { HIMMEL_CONFIG_DIR: conf };
+  withKeyring({}, () => { store.write('JIRA_BASE_URL', value, ctx); eq(held('JIRA_BASE_URL').length, 0); });
+  ok(fs.readFileSync(path.join(conf, 'himmel.conf'), 'utf8').includes('JIRA_BASE_URL=' + value), 'the config file holds it');
 });
 
 // ── detect asks the resolver before the .env file, the order the resolver serves ──

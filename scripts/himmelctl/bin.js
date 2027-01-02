@@ -2361,21 +2361,11 @@ function runSecretsWalk(answers) {
   const { scoped, skipped } = scopeSecretsByFeature(answers);
   const line = scopedOutLine(skipped);
   if (line) console.log(line);
-  const lunaSourceCache = new Map();
   for (const entry of scoped) {
     console.log(`  ${entry.name} [${entry.required}]`);
     console.log(`    storage: ${entry.storage}`);
     console.log(`    obtain:  ${entry.obtain}`);
-    const sourcesKey = (entry.probe === 'luna-sources' && Array.isArray(entry.sources) && entry.sources.length > 0)
-      ? entry.sources.join('|')
-      : null;
-    let r;
-    if (sourcesKey && lunaSourceCache.has(sourcesKey)) {
-      r = lunaSourceCache.get(sourcesKey);
-    } else {
-      r = probeOneSecret(entry);
-      if (sourcesKey) lunaSourceCache.set(sourcesKey, r);
-    }
+    const r = probeOneSecret(entry);
     console.log(`    probe:   ${r.status} — ${r.detail}`);
     results.push({ name: entry.name, status: r.status, detail: r.detail, obtain: entry.obtain });
   }
