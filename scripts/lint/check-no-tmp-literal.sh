@@ -94,12 +94,15 @@ awk -F'\t' -v allowfile="$allow" -v pathre="$PATH_RE" -v list="$list" '
         close(allowfile)
         if (r < 0) unreadable = 1
     }
-    function harmless(p, t,   tmp, said) {
-        if (t ~ /^[ \t]*(#([^!]|$)|\/\/|\/?\*)/) return 1
+    function harmless(p, raw, t,   tmp, said) {
+        if (raw ~ /^[ \t]*(#([^!]|$)|\/\/|\/?\*)/) return 1
         tmp = "(/tmp|/var/tmp|/dev/shm)([^A-Za-z0-9_-]|$)"
-        if (t ~ ("^[ \t]*[(]?[^ \t=\"\x27$()]*" tmp "[^=\"\x27$()]*[)]")) return 1
+        if (match(t, "^[ \t]*[(]?[^ \t=\"\x27$()]*" tmp "[^=\"\x27$()]*[)]")) {
+            t = substr(t, RSTART + RLENGTH)
+            if (t !~ tmp) return 1
+        }
         if (t ~ ("(>|=|:-)[ \t]*[\"\x27]?" tmp) || t ~ ("(TMP|TEMP|HOME|[Dd]ir|DIR|[Rr]oot|ROOT)[A-Za-z_]*[\"\x27]?[ \t]*[:,][ \t]*[\"\x27]?" tmp)) return 0
-        if (t ~ /(mktemp|mkdtemp|mkdir|touch|tee|cp|mv|ln|install|cd|pushd|write[A-Za-z]*|append[A-Za-z]*|join|resolve|open)[A-Za-z]*[ \t(]/) return 0
+        if (t ~ /(mkd?temp|mkdir|touch|tee|cp|mv|ln|install|cd|pushd|write[A-Za-z]*|append[A-Za-z]*|join|resolve|open)[A-Za-z]*[ \t(]/) return 0
         said = t; gsub(/"[^"]*"|\x27[^\x27]*\x27/, "", said)
         if (said ~ tmp || t ~ /[$][(]|`/ && p !~ testre) return 0
         return p ~ testre || t ~ /^[ \t]*(echo|fail|pass|die|warn|log)[ \t]+["\x27][^"\x27]* /
@@ -119,7 +122,7 @@ awk -F'\t' -v allowfile="$allow" -v pathre="$PATH_RE" -v list="$list" '
             if (path != "" && path !~ /\.md$/) {
                 t = substr($0, 2)
                 flat = t; gsub(/\/\/+/, "/", flat)
-                if (flat ~ pathre && !harmless(path, flat) && !allowed(path, t)) { s = t; sub(/^[ \t]+/, "", s); printf (list == "" ? "%s:%d: literal tmp path: %s\n" : "%s\t%d\t%s\n"), path, ln, s; bad = 1 }
+                if (flat ~ pathre && !harmless(path, t, flat) && !allowed(path, t)) { s = t; sub(/^[ \t]+/, "", s); printf (list == "" ? "%s:%d: literal tmp path: %s\n" : "%s\t%d\t%s\n"), path, ln, s; bad = 1 }
             }
             ln++
             next
