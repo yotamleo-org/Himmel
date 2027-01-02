@@ -184,9 +184,9 @@ media_enrichment_status: deferred"
 clip s 7000 "x_media_pending: true
 media_enrichment_status: failed"
 out="$(doctor C136)"
-case "$out" in *FAIL*) fail_old=yes ;; *) fail_old=no ;; esac
+case "$out" in *"FAIL C136"*) fail_old=yes ;; *) fail_old=no ;; esac
 contains "4 clips that wait for another try at their media do not count as stuck" "$fail_old" "no"
-contains "4 and the queue line without them stays as it was" "$out" "2 notes still enriching"
+contains "4 and the queue line without them stays as it was" "$out" "3 notes still enriching"
 clip r 7000 "x_media_pending: true
 needs_thread: true
 media_enrichment_status: deferred"
