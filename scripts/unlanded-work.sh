@@ -694,7 +694,7 @@ lost_scan() {
         if [ -n "$oid" ] && git cat-file -e "${oid}^{commit}" 2>/dev/null; then
             k="$(git rev-list --count "$tip" "^$oid" "^$BASE" 2>/dev/null)" || k=""
             case "$k" in ''|*[!0-9]*) unknown_n="$n"; continue ;; esac
-            if [ "$k" -eq 0 ]; then healthy=1; printf '%s\n' "$tip" >> "$work_dir/sound-tips.$shard"; break; fi
+            if [ "$k" -eq 0 ]; then healthy=1; printf '%s\t%s\n' "$tip" "$info" >> "$work_dir/sound-tips.$shard"; break; fi
             d="$work_dir/lost-delta.$shard"
             if git diff --binary "$oid" "$tip" > "$d" 2>/dev/null && { [ ! -s "$d" ] || reverse_applies "$d"; }; then healthy=1; break; fi
             if [ -z "$best_k" ] || [ "$k" -lt "$best_k" ]; then best_k="$k"; best_n="$n"; fi
@@ -726,8 +726,8 @@ lost_shard() {
 
 keep_sound() {
     [ -n "$STORE" ] || return 0
-    printf '%s\n' "$STORE_MARK" > "$work_dir/new-sound" \
-        && cat "$work_dir"/sound-tips* | awk -F'\t' 'NR == FNR { here[$2]; next } $0 in here' "$work_dir/candidates" - >> "$work_dir/new-sound" \
+    printf '%s %s\n' "$STORE_MARK" "$BASE_OID" > "$work_dir/new-sound" \
+        && cat "$work_dir"/sound-tips* | awk -F'\t' 'NR == FNR { here[$2 FS $3]; next } $0 in here' "$work_dir/candidates" - >> "$work_dir/new-sound" \
         && atomic_write "$STORE.sound" < "$work_dir/new-sound" || true
 }
 
@@ -776,10 +776,11 @@ if [ "$HEALTH" = 1 ]; then
             refs_total="$(printf '%s\n' "$candidates" | head -n 1)"
             printf '%s\n' "$candidates" | sed '1d' > "$work_dir/candidates"
             : > "$work_dir/sound-tips"
-            if [ -n "$STORE" ] && cp "$STORE.sound" "$work_dir/old-sound" 2>/dev/null && [ "$(head -n 1 "$work_dir/old-sound")" = "$STORE_MARK" ]; then
+            if [ -n "$STORE" ] && cp "$STORE.sound" "$work_dir/old-sound" 2>/dev/null && read -r mark old < "$work_dir/old-sound" \
+                && [ "$mark" = "$STORE_MARK" ] && git merge-base --is-ancestor "$old" "$BASE_OID" 2>/dev/null; then
                 sed '1d' "$work_dir/old-sound" > "$work_dir/sound-tips"
             fi
-            awk -F'\t' -v sound="$work_dir/sound-tips" 'BEGIN { while ((getline l < sound) > 0) have[l] } $1 != "" && !($2 in have)' "$work_dir/candidates" > "$work_dir/picked"
+            awk -F'\t' -v sound="$work_dir/sound-tips" 'BEGIN { while ((getline l < sound) > 0) have[l] } $1 != "" && !(($2 FS $3) in have)' "$work_dir/candidates" > "$work_dir/picked"
             left="$(grep -c . "$work_dir/picked" || true)"
             total=$((total + refs_total))
             for shard in 0 1 2 3; do lost_shard "$shard" & done

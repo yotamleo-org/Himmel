@@ -891,7 +891,7 @@ if [ "$(searched)" = "$seen" ] && [ "$out" = "$(plain --tsv)" ] && grepq "$(tsv_
 git -C "$t/repo" checkout -q -b feat/pair main; commit_dated "$t/repo" 17 late.md six; commit_dated "$t/repo" 17 pair.md pair; git -C "$t/repo" checkout -q main
 commit_dated "$t/repo" 16 late.md seven "chore: late"; out="$(again --tsv)"
 commit_dated "$t/repo" 15 late.md eight "chore: late"; out="$(again --tsv)"
-if [ "$(compared)" = feat/late,feat/pair ] && ! grep -q 'log --no-merges -p .* pair\.md' "$t/git.log" && ! grep -q '^merge-base main feat/pair\|^diff .*feat/pair' "$t/git.log" && [ "$out" = "$(plain --tsv)" ]; then pass "remember: no search when no new commit has all files of the branch, and one program reads all differences"; else fail "remember pair: $(compared) -> $out"; fi
+if [ "$(compared)" = feat/late,feat/pair ] && ! grep -q 'log --no-merges -p .* pair\.md' "$t/git.log" && ! grep -qE '^merge-base main feat/pair|^diff .*feat/pair' "$t/git.log" && [ "$out" = "$(plain --tsv)" ]; then pass "remember: no search when no new commit has all files of the branch, and one program reads all differences"; else fail "remember pair: $(compared) -> $out"; fi
 jq -n --arg o "$(git -C "$t/repo" rev-parse feat/moved)" '[{headRefName:"feat/moved",number:302,state:"OPEN",headRefOid:$o,baseRefName:"main"}]' > "$t/stub/news.json"
 out="$(again --tsv)"
 if grepq "$(tsv_row "$out" feat/moved)" '^ACTIVE.*open PR #302'; then pass "remember: a pull request opened since the last run is seen"; else fail "remember news -> $out"; fi
@@ -915,6 +915,10 @@ jq -n --arg o "$head" '[{headRefName:"feat/behind",number:303,state:"MERGED",hea
 counted() { grep -c "^rev-list --count $behind \^$head" "$t/git.log"; }
 out="$(again --health)"; first="$(counted)"; out="$out$(again --health)"
 if [ "$first" = 1 ] && [ "$(counted)" = 0 ] && [ -z "$out" ]; then pass "remember: a branch that lies inside its merged pull request is counted once"; else fail "remember inside: $first then $(counted) -> $out"; fi
+git -C "$t/repo" branch feat/beside feat/behind
+jq -n --arg o "$head" --arg p "$(git -C "$t/repo" rev-parse main~1)" '[{headRefName:"feat/behind",number:303,state:"MERGED",headRefOid:$o,baseRefName:"main"},{headRefName:"feat/beside",number:304,state:"MERGED",headRefOid:$p,baseRefName:"main"}]' > "$t/stub/news.json"
+out="$(again --health)"
+if [ "$out" = "LOST-COMMITS feat/beside pr#304 ahead=1" ]; then pass "remember: another branch on the same commit is judged by its own pull request"; else fail "remember beside -> $out"; fi
 rm -rf "$t"
 
 echo "== --health cannot combine with --tsv/--class =="
