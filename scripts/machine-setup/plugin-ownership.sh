@@ -3,7 +3,7 @@
 _PLUGIN_OWNERSHIP_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 
 _plugin_ownership_read() {
-  local scope="$1" list owned other units u spec why verdict since ledger inst late file paths p here gone lines
+  local scope="$1" list owned other units judged u spec why verdict since ledger inst late file paths p here gone lines
   set +e +u
   set +o pipefail
   # shellcheck source=../lib/provenance-read.sh
@@ -71,34 +71,23 @@ _plugin_ownership_read() {
   other='{}'
   units="$(prov_read_units --kind plugin)" || return 1
   units="$(jq -c --arg s "$scope" 'select((.fields.cli_scope // "") == $s)' <<<"$units")" || return 1
-  while IFS= read -r u; do
+  judged="$(jq -sc --argjson lines "$lines" --argjson owned "$owned" --argjson since "$since" --argjson late "$late" '
+    map((.unit // "") as $k | {k: $k, u: ., why: (
+      if (.fields.preexisted | type) != "boolean" then "the install record does not say whether it was there before himmel"
+      elif $lines.elsewhere | has($k) then $lines.elsewhere[$k]
+      elif .ours != true or ($lines.before | index([$k])) != null then "it was there before himmel"
+      elif $since | has($k) | not then "himmel has not installed it since it was last uninstalled"
+      elif ($owned | index($k)) == null then null
+      else $late[$k] end)})' <<<"$units")" || return 1
+  units="$(jq -r '.[] | select(.why == null) | "\(.k)\t\(.u | tojson)"' <<<"$judged")" || return 1
+  while IFS=$'\t' read -r spec u; do
     [ -n "$u" ] || continue
-    spec="$(jq -r '.unit // ""' <<<"$u")" || return 1
-    spec=${spec%$'\r'}
-    why=""
-    if [ "$(jq -r '.fields.preexisted | type' <<<"$u" | tr -d '\r')" != boolean ]; then
-      why="the install record does not say whether it was there before himmel"
-    elif jq -e --arg k "$spec" '.elsewhere | has($k)' <<<"$lines" >/dev/null; then
-      why="$(jq -r --arg k "$spec" '.elsewhere[$k]' <<<"$lines")" || return 1
-      why=${why%$'\r'}
-    elif [ "$(jq -r '.ours' <<<"$u" | tr -d '\r')" != true ]; then
-      why="it was there before himmel"
-    elif jq -e --arg k "$spec" '.before | index([$k]) != null' <<<"$lines" >/dev/null; then
-      why="it was there before himmel"
-    elif ! jq -e --arg k "$spec" 'has($k)' <<<"$since" >/dev/null; then
-      why="himmel has not installed it since it was last uninstalled"
-    elif ! jq -e --arg k "$spec" 'index($k) != null' <<<"$owned" >/dev/null; then
-      verdict="$(prov_read_verdict "$u" 2>/dev/null)"
-      why="the install record no longer matches it (${verdict:-unreadable})"
-    else
-      why="$(jq -r --arg k "$spec" '.[$k]' <<<"$late")" || return 1
-      why=${why%$'\r'}
-    fi
-    [ -n "$why" ] || continue
-    owned="$(jq -c --arg k "$spec" 'map(select(. != $k))' <<<"$owned")"
-    other="$(jq -c --arg k "$spec" --arg w "$why" '.[$k] = $w' <<<"$other")"
+    verdict="$(prov_read_verdict "${u%$'\r'}" 2>/dev/null)"
+    other="$(jq -c --arg k "$spec" --arg w "the install record no longer matches it (${verdict:-unreadable})" '.[$k] = $w' <<<"$other")"
   done <<<"$units"
-  jq -cn --argjson o "$owned" --argjson x "$other" '{why:"", owned:$o, other:$x}'
+  jq -c --argjson o "$owned" --argjson x "$other" '
+    (map(select(.why != null and .why != "") | {key: .k, value: .why}) | from_entries + $x) as $other
+    | {why: "", owned: ($o | map(select(. as $k | $other | has($k) | not))), other: $other}' <<<"$judged"
 }
 
 plugin_ownership_json() {
