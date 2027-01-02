@@ -70,6 +70,7 @@ printf '0 3 * * * echo keep-me # HIMMEL-Other\n' >"$CSTATE/crontab"
 run arm
 assert_rc "arm exits 0" 0 "$RC"
 assert_contains "arm reports armed" "armed HIMMEL-TmpReap hourly" "$OUT"
+[ "$(wc -l <"$CSTATE/crontab")" -eq 1 ] && pass "the row is the only line of a new crontab" || fail "the row is the only line of a new crontab" "$(cat "$CSTATE/crontab")"
 [ "$(rows)" = 1 ] && pass "one HIMMEL-TmpReap row" || fail "one HIMMEL-TmpReap row" "$(cat "$CSTATE/crontab")"
 ROW="$(grep '# HIMMEL-TmpReap$' "$CSTATE/crontab")"
 assert_contains "row is hourly" "17 * * * * " "$ROW"
