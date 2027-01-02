@@ -373,7 +373,12 @@ function ticketsFolder(project, made) {
   if (!folder || !isDir(folder)) return null;
   const mine = ownRecord(folder) || (hasRemote(folder) ? null : settingsOf(folder));
   if (mine) return path.join(path.dirname(mine), 'tickets');
-  return isStampedLunaVault(folder) ? path.join(projectFolder(folder, project), 'tickets') : null;
+  if (!isStampedLunaVault(folder)) return null;
+  const shared = hasRemote(folder);
+  const home = shared ? homeOf({ vault: folder, made: false, shared }, {}) : { folder };
+  if (home.error) return null;
+  if (shared) own(home.folder);
+  return path.join(projectFolder(home.folder, project), 'tickets');
 }
 
 module.exports = { isStampedLunaVault, knownVaults, plan, connect, disconnect, connectedFolder, ticketsFolder, connection, survey, preview, searchName, addToSearch };

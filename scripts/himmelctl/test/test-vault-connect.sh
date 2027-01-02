@@ -396,6 +396,13 @@ jq --arg p "$work/Made" '.vault = {mode: "default-template", path: $p} | .commit
   "$repo_root/docs/setup/profiles/adopter-project.install-profile.json" > "$work/made.json" || fail "s: cannot write the profile"
 install "$work/two/planned" --from-profile "$work/made.json" || { cat "$work/out" >&2; fail "s: the install with a new vault failed"; }
 [ "$(store "$work/two/planned")" = "$work/Made/10-Projects/planned/tickets" ] || { cat "$work/out" >&2; fail "s: with a vault made by the install the tickets go to $(store "$work/two/planned")"; }
+new_repo "$work/two/remote"
+{ git -C "$work/Made" init -q && git -C "$work/Made" remote add origin "$work/nowhere.git"; } || fail "s: cannot share the vault"
+in_project "$work/two/remote" config set commit.tracker local --layer computer || fail "s: the choice for the computer failed"
+install "$work/two/remote" --from-profile "$repo_root/docs/setup/profiles/adopter-project.install-profile.json" || { cat "$work/out" >&2; fail "s: the install beside the shared vault failed"; }
+in_project "$work/two/remote" vault connect "$work/Made" || { cat "$work/out" >&2; fail "s: the shared vault was not connected"; }
+case "$(store "$work/two/remote")" in "$HOME/Notes/"*/remote/tickets) ;; *) cat "$work/out" >&2; fail "s: with a shared vault of Himmel the tickets go to $(store "$work/two/remote")" ;; esac
+[ ! -e "$work/Made/10-Projects/remote" ] || fail "s: a ticket folder stands in the shared vault"
 new_repo "$work/two/later"
 install "$work/two/later" --from-profile "$repo_root/docs/setup/profiles/adopter-project.install-profile.json" || { cat "$work/out" >&2; fail "s: the install failed"; }
 in_project "$work/two/later" vault connect || { cat "$work/out" >&2; fail "s: the vault was not connected"; }

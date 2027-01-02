@@ -347,6 +347,10 @@ grepq "$out" 'himmelctl config set commit.tracker local' || fail "case9: the ref
 out=$(cd "$gq" && run_apply "$work/h9" '{"tracker":"local","ticketIdRequired":true}') && fail "case9: a list in the notes was taken without a notes vault: $out"
 grepq "$out" 'himmelctl vault connect' || fail "case9: the refusal must say what to do: $out"
 [ ! -e "$gq/.himmel/project.conf" ] || fail "case9: the refused list was written: $(cat "$gq/.himmel/project.conf")"
+sed 's|"path":""|"path":"/old/notes"|' "$work/profile-h9.json" > "$work/profile-old.json"
+out=$(cd "$gq" && PATH="$tpath" HOME="$work/h9" HIMMELCTL_CACHE_DIR="$work/h9.cache" HIMMEL_LUNA_CONFIG_PATH="$work/h9.cache/luna-config.json" HIMMELCTL_INTERACTIVE=0 \
+  HIMMELCTL_REPO_ROOT="$fixture" "$node_bin" "$wizard" install --from-profile "$work/profile-old.json" </dev/null 2>&1) && fail "case9: an old path took the place of a vault: $out"
+[ ! -e "$gq/.himmel/project.conf" ] || fail "case9: the list was written for an old path"
 mkdir -p "$gq/.claude"
 printf '{"env":{"LUNA_VAULT_PATH":"%s"}}\n' "$work/notes" > "$gq/.claude/settings.local.json"
 out=$(cd "$gq" && run_apply "$work/h9" '{"tracker":"local","ticketIdRequired":true}') || fail "case9: the same install by the user failed: $out"

@@ -1106,6 +1106,8 @@ function localTickets() {
   return listed.status === 0 ? listed.stdout.trim() : '';
 }
 
+const vaultOf = (answers) => (answers.vault && answers.vault.mode !== 'none' ? answers.vault.path : '');
+
 function keepTicketsInNotes(rc, made = '') {
   if (rc !== 0 || commitProjectConf() === null || confValue('TRACKER').value !== 'local') return rc;
   const git = (...args) => spawnSync('git', ['config', '--local', ...args], { cwd: projectTargetDir(), encoding: 'utf8' });
@@ -1120,7 +1122,7 @@ function keepTicketsInNotes(rc, made = '') {
   }
   const now = git('--get', 'himmel.trackerStore').stdout.trim();
   if (now) console.log(`himmelctl: the tickets of this project are files in ${now}. Make one: himmelctl ticket new "<title>"`);
-  else if (empty) console.log('himmelctl: the tickets of this project are not in your notes yet, because no notes vault is connected. Connect one: himmelctl vault connect');
+  else if (empty) console.log('himmelctl: the tickets of this project are not in your notes yet. Connect a notes vault: himmelctl vault connect');
   return 0;
 }
 
@@ -1153,7 +1155,7 @@ function applyCommitRulesStep(answers) {
     console.error(`himmelctl: ${NOT_ON_GITHUB}`);
     return { rc: 1 };
   }
-  if (answers.commitRules.tracker === 'local' && !answers.vault?.path && listNeedsNotes()) {
+  if (answers.commitRules.tracker === 'local' && !vaultOf(answers) && listNeedsNotes()) {
     console.error(`himmelctl: ${NOT_WITHOUT_NOTES} The ticket choice was not written. In this project: himmelctl vault connect, then himmelctl config set commit.tracker local`);
     return { rc: 1 };
   }
@@ -3448,7 +3450,7 @@ async function runPlan(answers, args) {
   await printContributorProfile(answers, overlayCmd ? displayCommand(overlayCmd) : undefined, args.dryRun);
   await printAdopterEpilogue(answers, displayCommand(cmd), args.dryRun, pluginResult, vaultScaffolded, lunaResult);
   printUninstallFooter();
-  const rulesRc = keepTicketsInNotes(commitRulesResult.rc, answers.vault.path);
+  const rulesRc = keepTicketsInNotes(commitRulesResult.rc, vaultOf(answers));
   const finalRc = pluginResult.rc || lunaResult.rc || rulesRc || (shimOk ? 0 : 1);
   if (finalRc !== 0) provStep = pluginResult.rc ? 'plugins' : lunaResult.rc ? 'luna' : rulesRc ? 'commit-rules' : 'shim';
   return finalRc;
