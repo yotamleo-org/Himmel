@@ -14,7 +14,7 @@ himmel_commit_slot() {
         echo "commit-slot: flock is missing, the checks run without a slot" >&2
         return 0
     fi
-    dir="$(git_clean rev-parse --git-common-dir 2>/dev/null)" || return 0 # swallow-ok: outside a repository there is nothing to slot
+    dir="$(git_clean rev-parse --git-common-dir 2>/dev/null)" || return 0
     for i in 1 2 3 4; do
         if ! { true >>"$dir/himmel-commit-slot.$i"; } 2>/dev/null; then
             echo "commit-slot: cannot write the lock files in $dir, the checks run without a slot" >&2
@@ -42,7 +42,7 @@ himmel_commit_slot() {
             fi
         done
         if [ "$n" -eq 3 ]; then
-            who="$(cat "$dir"/himmel-commit-slot.[1-4] 2>/dev/null | tr '\n' ' ')" # swallow-ok: the names are only a hint in the wait message
+            who="$(cat "$dir"/himmel-commit-slot.[1-4] 2>/dev/null | tr '\n' ' ')"
             echo "commit-slot: four commits are running their checks, waiting for one of: $who" >&2
         fi
         sleep 1

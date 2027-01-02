@@ -325,7 +325,7 @@ check_read_path() {
 
     [ -f "$CLASSIFY" ] || deny "graphify-classify.sh missing at $CLASSIFY — fail closed"
     local cls="" crc=0
-    cls="$(bash "$CLASSIFY" "$real" 2>/dev/null)" || crc=$? # swallow-ok: crc checked immediately below
+    cls="$(bash "$CLASSIFY" "$real" 2>/dev/null)" || crc=$?
     if [ "$crc" -ne 0 ]; then
         deny "graphify-classify failed (rc=$crc) for $real — fail closed"
     fi

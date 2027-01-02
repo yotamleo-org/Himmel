@@ -2123,7 +2123,7 @@ memo_write() {
     local tmp sum
     [ -n "$memo_file" ] || return 0
     sum=$({ printf 'dropped %s\n' "$dropped_comment_only"; cat "$impacted"; } | memo_sum) || return 0
-    tmp=$(mktemp "$memo_dir/.tmp.XXXXXX" 2>/dev/null) || return 0  # prim-ok: the memo entry must be renamed inside its own directory; swallow-ok: no temp file means no memo write
+    tmp=$(mktemp "$memo_dir/.tmp.XXXXXX" 2>/dev/null) || return 0  # prim-ok: the memo entry must be renamed inside its own directory
     if printf 'impacted-memo v1\nlines %s\nsha256 %s\ndropped %s\n---\n' "$(wc -l < "$impacted" | tr -d ' ')" "$sum" "$dropped_comment_only" > "$tmp" \
        && cat "$impacted" >> "$tmp" && mv -f -- "$tmp" "$memo_file"; then
         return 0
@@ -2692,7 +2692,7 @@ fl_lock_telemetry() {
     fi
     [ ! -L "$path" ] || return 0
     mkdir -p "$(dirname "$path")" 2>/dev/null || return 0
-    host=$(hostname 2>/dev/null) || host=unknown # swallow-ok: the host is a label on a best-effort telemetry line
+    host=$(hostname 2>/dev/null) || host=unknown
     if [ -n "$fl_lock_hold_start" ]; then hold=$((SECONDS - fl_lock_hold_start)); fi
     wait_s="${SUITE_SEM_WAITED:-0}"
     case "$wait_s" in ''|*[!0-9]*) wait_s=0 ;; esac
@@ -3063,8 +3063,8 @@ fl_base_refusal() {
     if ! text=$(git show "$mb:scripts/ci/run-shell-tests.sh" 2>/dev/null); then
         echo base-runner-protocol-unknown; return 0
     fi
-    n=$(grep -cxE 'readonly HIMMEL_SUITE_HOST_LOCK_PROTOCOL=[0-9]*' <<< "$text") || :  # swallow-ok: grep -c exits 1 on a zero count, which refuses as legacy
-    first=$(grep -m1 -vE '^[[:space:]]*(#|$)' <<< "$text") || :  # swallow-ok: no code line leaves first empty, which refuses as protocol unknown
+    n=$(grep -cxE 'readonly HIMMEL_SUITE_HOST_LOCK_PROTOCOL=[0-9]*' <<< "$text") || :
+    first=$(grep -m1 -vE '^[[:space:]]*(#|$)' <<< "$text") || :
     if [ "$n" = 0 ]; then echo base-runner-legacy
     elif [ "$n" != 1 ] || [ "$first" != 'readonly HIMMEL_SUITE_HOST_LOCK_PROTOCOL=2' ]; then echo base-runner-protocol-unknown
     fi
@@ -3737,9 +3737,9 @@ rec_list() {
         rec_why="cannot hash the list"; return 1
     fi
     f="$dir/$id.txt"
-    if [ -f "$f" ] && [ ! -L "$f" ] && [ "$(git hash-object --no-filters -- "$f" 2>/dev/null)" = "$id" ]; then  # swallow-ok: an unreadable file is not reused, it is written again
+    if [ -f "$f" ] && [ ! -L "$f" ] && [ "$(git hash-object --no-filters -- "$f" 2>/dev/null)" = "$id" ]; then
         touch -c -- "$f" 2>/dev/null || true
-        if [ -f "$f" ] && [ ! -L "$f" ] && [ "$(git hash-object --no-filters -- "$f" 2>/dev/null)" = "$id" ]; then  # swallow-ok: a file a prune removed is written again
+        if [ -f "$f" ] && [ ! -L "$f" ] && [ "$(git hash-object --no-filters -- "$f" 2>/dev/null)" = "$id" ]; then
             rec_blob="$id"; return 0
         fi
     fi

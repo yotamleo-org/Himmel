@@ -60,7 +60,7 @@ runner="$here/run-node.sh"
 
 rc=0
 out=""
-out=$(command -p sh "$runner" "$marker" verify --key-file "$KEY" < "$tp" 2>/dev/null) || rc=$? # swallow-ok: rc and out both decide; any unknown outcome keeps the mark
+out=$(command -p sh "$runner" "$marker" verify --key-file "$KEY" < "$tp" 2>/dev/null) || rc=$?
 case "$rc:$out" in
     0:verified) : > "$S/taint/$sid" && rm -f "$own" ;;
     1:unverified) rm -f "$own" ;;

@@ -190,12 +190,12 @@ if { [ -r "$chan_lib" ] && . "$chan_lib"; } 2>/dev/null; then
     fi
 fi
 if [ -n "$CHAN" ]; then
-    chan_names=$(git -C "$ROOT" for-each-ref --format='%(refname)' refs/himmel-update/tags 2>/dev/null | sed 's|^refs/himmel-update/tags/||') || chan_names=""  # swallow-ok: no private tags yet reads as no release; this hook fails open
+    chan_names=$(git -C "$ROOT" for-each-ref --format='%(refname)' refs/himmel-update/tags 2>/dev/null | sed 's|^refs/himmel-update/tags/||') || chan_names=""
     CHAN_TAG=$(_channel_best_tag "$CHAN" "$chan_names") || CHAN_TAG=""
     chan_behind=0
     if [ -n "$CHAN_TAG" ]; then
-        tag_commit=$(git -C "$ROOT" rev-parse --verify --quiet "refs/himmel-update/tags/$CHAN_TAG^{commit}" 2>/dev/null) || tag_commit=""  # swallow-ok: an unresolvable tag reads as silent; this hook fails open
-        head_commit=$(git -C "$ROOT" rev-parse --verify --quiet 'HEAD^{commit}' 2>/dev/null) || head_commit=""  # swallow-ok: an unborn HEAD reads as silent; this hook fails open
+        tag_commit=$(git -C "$ROOT" rev-parse --verify --quiet "refs/himmel-update/tags/$CHAN_TAG^{commit}" 2>/dev/null) || tag_commit=""
+        head_commit=$(git -C "$ROOT" rev-parse --verify --quiet 'HEAD^{commit}' 2>/dev/null) || head_commit=""
         if [ -n "$tag_commit" ] && [ -n "$head_commit" ] && [ "$tag_commit" != "$head_commit" ] \
             && git -C "$ROOT" merge-base --is-ancestor "$head_commit" "$tag_commit" 2>/dev/null; then
             chan_behind=1

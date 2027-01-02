@@ -82,8 +82,8 @@ chain_s2() {
     exit 1
   fi
   view="$("$GH_READ_BIN" pr view --json number,headRefOid 2>/dev/null)" || view=""  # swallow-ok: an unread PR leaves num empty, which REFUSEs below
-  num="$(jq -r '.number // ""' <<< "$view" 2>/dev/null)" || num=""  # swallow-ok: unparsable JSON leaves num empty, which REFUSEs below
-  hro="$(jq -r '.headRefOid // ""' <<< "$view" 2>/dev/null)" || hro=""  # swallow-ok: an empty head never equals HEAD, which REFUSEs below
+  num="$(jq -r '.number // ""' <<< "$view" 2>/dev/null)" || num=""
+  hro="$(jq -r '.headRefOid // ""' <<< "$view" 2>/dev/null)" || hro=""
   if [ -z "$num" ]; then
     echo "REFUSE — cannot read HEAD's PR (gh pr view on the current branch): PR $cpr is not bound to this worktree. Do not merge forward."
     exit 1
@@ -97,9 +97,9 @@ chain_s2() {
     exit 1
   fi
   view="$("$GH_READ_BIN" pr view "$pred" --json state,mergeCommit,headRefOid 2>/dev/null)" || view=""  # swallow-ok: an unread PR leaves state empty, which REFUSEs below
-  state="$(jq -r '.state // ""' <<< "$view" 2>/dev/null)" || state=""  # swallow-ok: an empty state is not MERGED, which REFUSEs below
-  moid="$(jq -r '.mergeCommit.oid // ""' <<< "$view" 2>/dev/null)" || moid=""  # swallow-ok: an empty merge commit REFUSEs below
-  phead="$(jq -r '.headRefOid // ""' <<< "$view" 2>/dev/null)" || phead=""  # swallow-ok: an empty premerge head REFUSEs below
+  state="$(jq -r '.state // ""' <<< "$view" 2>/dev/null)" || state=""
+  moid="$(jq -r '.mergeCommit.oid // ""' <<< "$view" 2>/dev/null)" || moid=""
+  phead="$(jq -r '.headRefOid // ""' <<< "$view" 2>/dev/null)" || phead=""
   if [ "$state" != MERGED ] || [ -z "$moid" ] || ! [[ "$phead" =~ ^[0-9a-f]{40}$ ]]; then
     echo "REFUSE — PR #$pred is ${state:-unknown}, not MERGED with a merge commit and a premerge head: the chain-s2 reason runs only after the predecessor merges. Do not merge forward."
     exit 1
@@ -119,12 +119,12 @@ chain_s2() {
     echo "REFUSE — chain-graph.py --pair $pred@$phead $cpr failed: $(head -c 300 "$sd/err"). The pair is unknown. Do not merge forward."
     exit 1
   fi
-  ghead="$(jq -r --arg id "#$cpr" '.nodes[] | select(.id == $id) | .head // ""' "$sd/graph.json" 2>/dev/null)" || ghead=""  # swallow-ok: an unread head is empty, which REFUSEs below
+  ghead="$(jq -r --arg id "#$cpr" '.nodes[] | select(.id == $id) | .head // ""' "$sd/graph.json" 2>/dev/null)" || ghead=""
   if [ "$ghead" != "$head" ]; then
     echo "REFUSE — the pair graph has PR #$cpr at ${ghead:-unknown}, but HEAD is $head: the PR moved while the pair was rebuilt. Re-run the check. Do not merge forward."
     exit 1
   fi
-  jl="$(jq -r '.jira_links // "unknown"' "$sd/graph.json" 2>/dev/null)" || jl=unknown  # swallow-ok: an unparsable graph reads as unknown, which REFUSEs below
+  jl="$(jq -r '.jira_links // "unknown"' "$sd/graph.json" 2>/dev/null)" || jl=unknown
   if [ "$jl" != ok ]; then
     echo "REFUSE — the pair graph's Jira links are $jl: an unread Blocks link between #$pred and #$cpr would make the pair H1. Do not merge forward."
     exit 1
@@ -134,7 +134,7 @@ chain_s2() {
     exit 1
   fi
   if ! grep -Eq "^MERGE-FORWARD $cpr after $pred( |\$)" <<< "$out"; then
-    edge="$(jq -r '.edges[0] | .kind + " " + .det + " (" + .evidence + ")"' "$sd/graph.json" 2>/dev/null)"  # swallow-ok: names the pair in a REFUSE message only; empty reads as unknown
+    edge="$(jq -r '.edges[0] | .kind + " " + .det + " (" + .evidence + ")"' "$sd/graph.json" 2>/dev/null)"
     echo "REFUSE — the derived plan has no MERGE-FORWARD line for PR $cpr after #$pred: the pair rebuilt from #$pred's premerge head $phead is ${edge:-unknown}, not an S2 pair with $cpr second. Do not merge forward."
     exit 1
   fi

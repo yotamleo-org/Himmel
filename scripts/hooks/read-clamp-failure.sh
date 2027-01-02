@@ -48,7 +48,7 @@ row=$(jq -r '
        ($c.n // "-"), ($c.m // "-"), ($ti.offset // "" | if . == "" then "-" else int end),
        ($ti.limit // "" | if . == "" then "-" else int end)]
     | join("\t")' <<<"$input" 2>/dev/null) || exit 0
-fp=$(jq -r '.tool_input.file_path // empty | strings' <<<"$input" 2>/dev/null) || exit 0  # swallow-ok: no path means no guidance
+fp=$(jq -r '.tool_input.file_path // empty | strings' <<<"$input" 2>/dev/null) || exit 0
 
 IFS=$'\t' read -r tool sid tid atype aid over n m off lim <<EOF
 $row
@@ -65,7 +65,7 @@ start=1
 if [ "$lim" != "-" ]; then
     tried=$lim
 else
-    total=$( { [ -f "$fp" ] && wc -l < "$fp"; } 2>/dev/null | tr -d ' ')  # swallow-ok: an uncountable file falls back to the native 2000-line page; fail-open-ok: guidance only, never a decision
+    total=$( { [ -f "$fp" ] && wc -l < "$fp"; } 2>/dev/null | tr -d ' ')
     case "$total" in ''|*[!0-9]*) tried=2000 ;; *) tried=$((total - start + 1)); [ "$tried" -le 2000 ] || tried=2000 ;; esac
 fi
 [ "$tried" -ge 1 ] || tried=1

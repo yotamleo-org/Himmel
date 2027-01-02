@@ -303,7 +303,7 @@ usage_alert() {
     local diag="${SS_USAGE_DIAG_DIR:-$store}"
     now="${SS_USAGE_NOW:-$(date +%s)}"
     if [ "${4:-}" != 0 ] && [ -f "$diag/sync-failures" ]; then
-        n="$(cat "$diag/sync-failures" 2>/dev/null)" || n=0 # swallow-ok: an unreadable counter restarts at one
+        n="$(cat "$diag/sync-failures" 2>/dev/null)" || n=0
     fi
     case "$n" in ''|*[!0-9]*) n=0 ;; esac
     if [ "$rc" = 0 ]; then
@@ -320,8 +320,8 @@ usage_alert() {
     mt="$(_sh_mtime "$store/records.jsonl")"
     if [ -n "$mt" ] && [ $((now - mt)) -gt 86400 ]; then stale="records_age=$((now - mt))s"; fi
     if [ -f "$store/build-checkpoint.json" ]; then
-        lw="$(jq -r '.last_window // empty' "$store/build-checkpoint.json" 2>/dev/null)" || lw="" # swallow-ok: an unreadable checkpoint is judged by records age alone
-        yday="$(date -u -d "@$((now - 86400))" +%F 2>/dev/null || date -u -r "$((now - 86400))" +%F)" # gnu-ok: BSD date -r is the fallback; swallow-ok: GNU date failing selects the BSD form
+        lw="$(jq -r '.last_window // empty' "$store/build-checkpoint.json" 2>/dev/null)" || lw=""
+        yday="$(date -u -d "@$((now - 86400))" +%F 2>/dev/null || date -u -r "$((now - 86400))" +%F)" # gnu-ok: BSD date -r is the fallback
         case "$lw" in [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]) if [ "$lw" \< "$yday" ]; then stale="${stale:+$stale,}last_window=$lw"; fi ;; esac
     fi
     [ "$n" -ge 2 ] || [ -n "$stale" ] || return 0
@@ -551,7 +551,6 @@ step_unsigned() {
     rows="$("$TO" 60 "${doctor[@]}" --only C119,C120 --json --no-color 2>>"$LOG" </dev/null)"; rc=$?
     case "$rc" in 0|1) rc=0 ;; *) fail="the doctor call failed rc=$rc" ;; esac
     { printf '== %s %s rc=%s\n' "$(date -u +%FT%TZ)" "$id" "$rc"; printf '%s\n' "$rows" | tail -n 40; } >> "$LOG" 2>/dev/null
-    # swallow-ok: an absent or unreadable told file only tells the open ones once more
     old="$(jq -c 'select(.v == 1)' "$told" 2>/dev/null)" && [ -n "$old" ] || old='{"v":1,"threads":{}}'
     plan="$(jq -cn --arg rows "$rows" --arg fail "$fail" --arg tid "$tid" --arg repo "$repo" --argjson live "$live" --argjson old "$old" "$UNSIGNED_PLAN" 2>>"$LOG")" \
         || { step_done "$id" 1 "cannot judge the doctor output"; return 0; }

@@ -43,10 +43,10 @@ command -v jq >/dev/null 2>&1 || exit 0
 export LC_ALL=C
 
 input=""
-IFS= read -r -d '' input 2>/dev/null || true  # swallow-ok: read -d '' returns 1 at EOF on every input; empty input is allowed below
+IFS= read -r -d '' input 2>/dev/null || true
 [ -n "$input" ] || exit 0
 if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh"; } 2>/dev/null; then echo "block-station-load-test.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
-fields=$(jq -r '(.tool_name // "") + "\n" + (.cwd // "") + "\n" + (.tool_input.command // "")' <<<"$input" 2>/dev/null) || exit 0  # swallow-ok: a workflow guard allows a call it cannot parse
+fields=$(jq -r '(.tool_name // "") + "\n" + (.cwd // "") + "\n" + (.tool_input.command // "")' <<<"$input" 2>/dev/null) || exit 0
 tool=${fields%%$'\n'*}
 rest=${fields#*$'\n'}
 call_cwd=${rest%%$'\n'*}
@@ -244,7 +244,7 @@ scan_shapes() {
 readable_script() {
     local p=$1
     [ -f "$p" ] && [ -r "$p" ] || return 1
-    [ "$(wc -c <"$p" 2>/dev/null | tr -d ' ')" -le 1048576 ] 2>/dev/null || return 1  # read-sink-ok: a script the command itself runs, only sized and matched for load shapes, never sent anywhere  # swallow-ok: an unsizable script is skipped, not read
+    [ "$(wc -c <"$p" 2>/dev/null | tr -d ' ')" -le 1048576 ] 2>/dev/null || return 1  # read-sink-ok: a script the command itself runs, only sized and matched for load shapes, never sent anywhere
     grep -Iq . "$p" 2>/dev/null || return 1
     unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_PREFIX GIT_IMPLICIT_WORK_TREE GIT_GRAFT_FILE GIT_REPLACE_REF_BASE GIT_SHALLOW_FILE GIT_CONFIG GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT
     if command -v git >/dev/null 2>&1 &&
@@ -291,7 +291,7 @@ if ! scan_shapes "$cmd"; then
         read_count=$((read_count + 1))
         case $tok in /*) p=$tok ;; *) p=$base/$tok ;; esac
         readable_script "$p" || continue
-        ftext=$(cat "$p" 2>/dev/null) || continue  # swallow-ok: an unreadable script is skipped, not scanned
+        ftext=$(cat "$p" 2>/dev/null) || continue
         if scan_shapes "$ftext"; then
             detail="$(basename "$p"): $detail"
             shape=script-file

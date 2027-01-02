@@ -631,7 +631,7 @@ if [ "$PRBIND" -eq 1 ]; then
         exit 2
     fi
     BIND_FROM="$SOURCE_QID/${bsrc##*/}"
-    BIND_SHA=$(printf '%s' "$bsnap" | { sha256sum 2>/dev/null || shasum -a 256 2>/dev/null; } | cut -d' ' -f1) # swallow-ok: an empty digest is refused just below
+    BIND_SHA=$(printf '%s' "$bsnap" | { sha256sum 2>/dev/null || shasum -a 256 2>/dev/null; } | cut -d' ' -f1)
     BRANCH=$(bind_field "$bsnap" branch) MODEL=$(bind_field "$bsnap" model) EFFORT=$(bind_field "$bsnap" effort) PROVIDER=$(bind_field "$bsnap" provider)
     if [ -z "$BIND_SHA" ] || [ -z "$MODEL" ] || [ -z "$EFFORT" ]; then
         echo "write-verdict: --bind refused - the source $BIND_FROM carries no model, effort or readable bytes; nothing written" >&2
@@ -734,7 +734,7 @@ if [ -n "$DNOOP" ]; then
         echo "write-verdict: --delta-noop refused - the judged head has no GO from $QID: $dn_why" >&2
         exit 2
     fi
-    dn_class=$(in_reviewed bash "$ANCHOR/scripts/handover/chief-kit/delta-class.sh" --qid "$QID" "$DNOOP" "$HEAD" 2>/dev/null) || dn_class=trust # swallow-ok: a failed classifier reads trust, which refuses, on this line
+    dn_class=$(in_reviewed bash "$ANCHOR/scripts/handover/chief-kit/delta-class.sh" --qid "$QID" "$DNOOP" "$HEAD" 2>/dev/null) || dn_class=trust
     if [ "$dn_class" != none ]; then
         echo "write-verdict: --delta-noop refused - delta-class.sh classifies $DNOOP..$HEAD as '$dn_class', not none; a judge must rule on it (run from the repo under review); nothing written" >&2
         exit 2
@@ -801,7 +801,7 @@ if [ -n "$PR" ] && [ -z "$DNOOP" ]; then
         CEILINGS_BLOCK="CEILINGS: not read (no scripts/ledger/ceiling-lookup.sh at $ANCHOR)"
     else
         lk_rc=0
-        CEILINGS_BLOCK=$(in_reviewed bash "$ANCHOR/scripts/ledger/ceiling-lookup.sh" --ids ${VREPO:+--repo "$VREPO"} --range "origin/main...$HEAD" </dev/null 2>/dev/null) || lk_rc=$?  # swallow-ok: a failed lookup is recorded as not read with its rc below
+        CEILINGS_BLOCK=$(in_reviewed bash "$ANCHOR/scripts/ledger/ceiling-lookup.sh" --ids ${VREPO:+--repo "$VREPO"} --range "origin/main...$HEAD" </dev/null 2>/dev/null) || lk_rc=$?
         case "$CEILINGS_BLOCK" in
             CEILINGS:*) ;;
             *) CEILINGS_BLOCK="CEILINGS: not read (ceiling-lookup.sh failed, rc=$lk_rc)" ;;
@@ -1068,7 +1068,7 @@ case "${PR:+$jd_seg}" in
         { [ -L "$SCRATCH/$jd_seg/.verdict-written" ] || : > "$SCRATCH/$jd_seg/.verdict-written"; } 2>/dev/null || true ;;
 esac
 if [ -n "$THREAD_ID" ] && [ -n "$EVIDENCE_ORIG" ]; then
-    t3_rhash=$(printf '%s' "$THREAD_ID" | { sha256sum 2>/dev/null || shasum -a 256 2>/dev/null; } | cut -d' ' -f1 | cut -c1-16) # swallow-ok: an empty hash skips best-effort .verdict-written release; the verdict is already on disk
+    t3_rhash=$(printf '%s' "$THREAD_ID" | { sha256sum 2>/dev/null || shasum -a 256 2>/dev/null; } | cut -d' ' -f1 | cut -c1-16)
     t3_rpre=$(printf '%s' "$THREAD_ID" | LC_ALL=C tr '[:upper:]' '[:lower:]' | LC_ALL=C tr -c 'a-z0-9' '-' | sed -E 's/^-+//; s/-+$//; s/-+/-/g' | cut -c1-16)
     t3_rpre=${t3_rpre%-}
     [ -n "$t3_rpre" ] || t3_rpre=thread

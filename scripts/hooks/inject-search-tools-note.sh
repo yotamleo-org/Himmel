@@ -13,12 +13,12 @@ marker="${TMPDIR:-${HOME:-}/himmel_tmp}/himmel-search-note.$sid${agent:+.$agent}
 
 if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh"; } 2>/dev/null; then echo "inject-search-tools-note.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 command -v jq >/dev/null 2>&1 || exit 0
-transcript=$(printf '%s' "$payload" | jq -r '.transcript_path // empty' 2>/dev/null) || exit 0 # swallow-ok: fail-open nudge, a bad payload prints nothing
+transcript=$(printf '%s' "$payload" | jq -r '.transcript_path // empty' 2>/dev/null) || exit 0
 [ -z "$agent" ] || transcript="${transcript%.jsonl}/subagents/agent-$agent.jsonl"
 [ -f "$transcript" ] && [ -r "$transcript" ] || exit 0
 
 # read-sink-ok: bounded head of the hook-supplied transcript, only tool names are matched; nothing read is printed or sent
-tools=$(head -c 1048576 "$transcript" | jq -R -r 'fromjson? | select(.type? == "api-request-shape") | [.shape.tools[]?.name] | select(index("Bash")) | join(" ")' 2>/dev/null) # swallow-ok: no readable shape stays silent and unmarked, so a later call retries
+tools=$(head -c 1048576 "$transcript" | jq -R -r 'fromjson? | select(.type? == "api-request-shape") | [.shape.tools[]?.name] | select(index("Bash")) | join(" ")' 2>/dev/null)
 tools=${tools%%$'\n'*}
 [ -n "$tools" ] || exit 0
 { mkdir -p "${marker%/*}" && mkdir "$marker"; } 2>/dev/null || exit 0

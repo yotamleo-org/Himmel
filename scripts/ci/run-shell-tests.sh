@@ -2450,9 +2450,9 @@ case "$_sb_dec" in
   *) echo "run-shell-tests.sh: unreadable sandbox decision [$_sb_dec]" >&2; exit 2 ;;
 esac
 _home_bad=0
-_home_real=$(cd -P "${HOME:-/}" 2>/dev/null && pwd -P) || _home_real="${HOME:-}"  # swallow-ok: an unresolvable HOME is judged by its raw text
+_home_real=$(cd -P "${HOME:-/}" 2>/dev/null && pwd -P) || _home_real="${HOME:-}"
 _root_real=$(cd -P "$REPO_ROOT" && pwd -P) || _root_real="$REPO_ROOT"
-_prim=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || _prim=""  # swallow-ok: a scan tree that is not a repo has no primary checkout
+_prim=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || _prim=""
 _prim="${_prim%/.git}"
 [ -n "$_prim" ] || _prim="$_root_real"
 for _h in "${HOME:-}" "$_home_real"; do
@@ -2466,7 +2466,7 @@ if [ "$sandbox_active" -eq 1 ] && [ "$_home_bad" -eq 1 ]; then
   fi
   sandbox_active=0 sandbox_why="HOME cannot be made private"
 fi
-_ncpu=$(getconf _NPROCESSORS_ONLN 2>/dev/null) || _ncpu=1  # swallow-ok: an unknown CPU count runs serial
+_ncpu=$(getconf _NPROCESSORS_ONLN 2>/dev/null) || _ncpu=1
 case "$_ncpu" in ''|*[!0-9]*) _ncpu=1 ;; esac
 _suite_slot_default() {
   if [ "$1" -ge 20 ] && [ "$2" -ge 25165824 ]; then echo 4
@@ -2590,7 +2590,7 @@ _suite_jobs_decide() {
   if [ -n "${SUITE_JOBS:-}" ]; then
     suite_jobs=$(_suite_num SUITE_JOBS "$SUITE_JOBS" 1)
   elif [ "${GITHUB_ACTIONS:-}" = true ] && [ "${HIMMEL_TEST_FIXTURE:-}" != 1 ]; then
-    suite_jobs=$(getconf _NPROCESSORS_ONLN 2>/dev/null) || suite_jobs=1  # swallow-ok: an unknown CPU count runs serial
+    suite_jobs=$(getconf _NPROCESSORS_ONLN 2>/dev/null) || suite_jobs=1
     suite_jobs=$(_suite_num "the CPU count" "$suite_jobs" 1)
     [ "$suite_jobs" -le 4 ] || suite_jobs=4
   elif [ "$sandbox_active" -eq 1 ] && [ "$_ncpu" -ge 8 ]; then
@@ -2823,7 +2823,6 @@ _live_check() {
     done
     if [ -n "$_members" ]; then
       for _e in $_members; do
-        # swallow-ok: the args are a label; a pid that exited meanwhile prints none
         live_msgs="${live_msgs}process survived the suite: pid $_e ($(ps -o args= -p "$_e" 2>/dev/null | cut -c1-120))
 "
       done
@@ -3479,7 +3478,7 @@ _lane_launch() {
 }
 _lane_recover_live() {
   local _f="" _k _grc _entries _nl=$'\n'
-  _entries=$(env -u CLICOLOR -u CLICOLOR_FORCE -u LS_COLORS QUOTING_STYLE=literal LC_ALL=C ls -1A -- "$1" 2>/dev/null) || return 0 # swallow-ok: an unreadable lane directory fails closed, nothing is recovered
+  _entries=$(env -u CLICOLOR -u CLICOLOR_FORCE -u LS_COLORS QUOTING_STYLE=literal LC_ALL=C ls -1A -- "$1" 2>/dev/null) || return 0
   for _k in 2.3 2.2 2.1 1.3 1.2 1.1; do
     case "$_nl$_entries$_nl" in
       *"${_nl}live.${_k}${_nl}"*) ;;

@@ -165,7 +165,7 @@ follow_gitpath() {
         printf '%s\n' "$abs"; return 0
     fi
     if [ -f "$p" ]; then
-        IFS= read -r line < "$p" || true # swallow-ok: an unreadable file leaves line empty, which matches no gitdir: case and fails closed
+        IFS= read -r line < "$p" || true
         line="${line%$'\r'}"
         case "$line" in
             "gitdir: "?*)

@@ -81,7 +81,7 @@ command -v himmel_flock >/dev/null 2>&1 || die 6 "flock is required"  # prim-ok:
 stem="${doc##*/}"; stem="${stem%.md}"
 [ -n "$stem" ] || usage
 case "$doc" in */*) docdir="${doc%/*}" ;; *) docdir=. ;; esac
-bucket="$(cd "${docdir:-/}" 2>/dev/null && pwd -P)" || bucket=""  # swallow-ok: an empty bucket is handled just below, per subcommand
+bucket="$(cd "${docdir:-/}" 2>/dev/null && pwd -P)" || bucket=""
 if [ -z "$bucket" ]; then
     absent "${docdir:-/}" || die 6 "cannot enter the doc's directory: $docdir"
     case "$sub" in
@@ -94,7 +94,7 @@ fi
 legacy_key() {
     local root
     root="$(handover_root)" || die 6 "cannot resolve the handover root"
-    root="$(cd "$root" 2>/dev/null && pwd -P)" || die 6 "cannot enter the handover root"  # swallow-ok: a failed cd exits 6 with its own line
+    root="$(cd "$root" 2>/dev/null && pwd -P)" || die 6 "cannot enter the handover root"
     case "$bucket" in
         "$root") printf '.' ;;
         "$root"/*) printf '%s' "${bucket#"$root"/}" ;;
