@@ -500,6 +500,24 @@ looked=$(grep -cx 7 "$TMP_ROOT/pauses")
 trees=$(git -C "$REPO" worktree list | wc -l)
 expect "10c: --pause waits before the closer looks, not before the 16 folders that plainly stay ($looked of $trees)" "$out" test "$looked" -gt 0 -a "$looked" -le $((trees - 17))
 expect "10c: a project that gets the clean-up gets its look ahead too" "" grep -qx "  scripts/lib/worktree-lookahead.py" "$SCRIPT_DIR/adopt.sh"
+if [ -d /proc/self ]; then
+    SLOW_BIN="$TMP_ROOT/slow-bin"; mkdir -p "$SLOW_BIN"
+    cat > "$SLOW_BIN/sleep" <<STUB
+#!/bin/sh
+: > "$TMP_ROOT/pausing"
+while [ ! -e "$TMP_ROOT/entered" ]; do /bin/sleep 0.1; done
+STUB
+    chmod +x "$SLOW_BIN/sleep"
+    (
+        RACE_PATH="$SLOW_BIN" run_wt prune --dry-run --no-accounting --pause 1 > "$TMP_ROOT/entered.log" 2>&1 & p=$!
+        while [ ! -e "$TMP_ROOT/pausing" ] && kill -0 "$p" 2>/dev/null; do sleep 0.1; done
+        cd "$WT_HOME/fresh1" || echo "could not enter"; : > "$TMP_ROOT/entered"
+        wait "$p"
+    )
+    out=$(cat "$TMP_ROOT/entered.log")
+    expect "10c: a folder that a parent process enters during the run stays" "$out" grepq "$out" -F "KEEP clean-garden: feat/fresh1 ($WT_HOME/fresh1): the caller's own working directory, or one of its parent processes"
+    expect "10c: another merged one goes in that run" "$out" grepq "$out" -F "would prune feat/fresh2"
+fi
 out=$(run_wt prune --pause soon)
 expect "10c: --pause wants a number" "$out" grepq "$out" -F -- "--pause: needs whole seconds"
 for n in 1 2 3 4; do

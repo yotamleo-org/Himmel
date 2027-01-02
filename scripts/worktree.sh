@@ -2169,6 +2169,7 @@ CALLER_CWD=$(pwd -P)
 ANCESTOR_CWDS=()
 load_ancestor_cwds() {
     local pid=$$ dir
+    ANCESTOR_CWDS=()
     [ -d /proc/self ] || return 0
     while [ -n "$pid" ] && [ "$pid" -gt 1 ] 2>/dev/null; do
         dir=$(readlink "/proc/$pid/cwd" 2>/dev/null) || dir=""
@@ -2280,6 +2281,7 @@ if [ "$ACCOUNTING_ONLY" -eq 0 ]; then
             log "  skip primary: $wt"
             continue
         fi
+        load_ancestor_cwds
         if caller_inside "$wt_norm"; then
             keep_class "$wt" live
             echo "KEEP clean-garden: ${br:-detached} ($wt): the caller's own working directory, or one of its parent processes, is inside it"
