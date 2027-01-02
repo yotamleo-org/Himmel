@@ -242,6 +242,21 @@ if install_and_uninstall unrecorded_list; then
   if grep -qF "$phi — no install record" "$X/un.out"; then ok "i: and is named"; else bad "i: the list is not named"; fi
 fi
 
+hourly_cleaner() {
+  own_leftovers
+  mkdir -p "$X/cron-bin"
+  printf '#!/bin/sh\n[ "$1" = -l ] && echo "17 * * * * clean # HIMMEL-TmpReap"\n' > "$X/cron-bin/crontab"
+  chmod +x "$X/cron-bin/crontab"
+  STUB_BIN="$X/cron-bin"
+}
+new_case
+if install_and_uninstall hourly_cleaner; then
+  [ "$un_rc" -eq 0 ] || bad "j: uninstall rc $un_rc: $(tail -n 8 "$X/un.out")"
+  there "j: a cleaner that stays in the crontab keeps its lock file" "$HOME/himmel_tmp/locks/tmp-reap-cadence.lock"
+  gone "j: the cleaner's log still goes" "$HOME/.himmel/tmp-reap.log"
+fi
+STUB_BIN=""
+
 linked_parent() {
   mkdir -p "$X/home/proj/elsewhere/afk"
   mv "$X/home/proj/scripts" "$X/scripts-aside"

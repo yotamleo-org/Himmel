@@ -1867,15 +1867,15 @@ ledger_job_markers() {
 
 ledger_job_kept_markers() {
   [ "$LEDGER_OK" -eq 1 ] || return 0
-  local _uj _verdict
+  local _uj _verdict _units
+  _units=$(prov_read_units --kind job) || return 1
+  _units=$(jq -c --arg s "$1" 'select((.fields.scheduler // "") == $s)' <<<"$_units") || return 1
   while IFS= read -r _uj; do
     [ -z "$_uj" ] && continue
-    _verdict=$(prov_read_verdict "$_uj") || continue
+    _verdict=$(prov_read_verdict "$_uj") || _verdict=""
     [ "${_verdict%% *}" = "remove" ] && continue
-    printf '%s' "$_uj" | jq -r '.unit // empty'
-  done <<EOF2
-$(prov_read_units --kind job | jq -c --arg s "$1" 'select((.fields.scheduler // "") == $s)')
-EOF2
+    printf '%s' "$_uj" | jq -r '.unit // empty' || return 1
+  done <<<"$_units"
 }
 
 ledger_job_report_kept() {
@@ -1883,7 +1883,7 @@ ledger_job_report_kept() {
   _units=$(prov_read_units --kind job)
   while IFS= read -r _unit_json; do
     [ -z "$_unit_json" ] && continue
-    _verdict=$(prov_read_verdict "$_unit_json") || continue
+    _verdict=$(prov_read_verdict "$_unit_json") || _verdict="keep identity-unreadable"
     _action="${_verdict%% *}"; _reason="${_verdict#* }"
     [ "$_action" = "remove" ] && continue
     _marker=$(printf '%s' "$_unit_json" | jq -r '.unit // empty')
@@ -1914,8 +1914,11 @@ EOF
 cron_strip_recorded() {
   local _line
   while IFS= read -r _line || [ -n "$_line" ]; do
+    if job_line_marker "$_line" HIMMEL-TmpReap >/dev/null; then
+      [ "$2" -eq 1 ] || printf '%s\n' "$_line"
+      continue
+    fi
     case "$_line" in *HIMMEL-Resume-*) continue ;; esac
-    [ "$2" -eq 1 ] && job_line_marker "$_line" HIMMEL-TmpReap >/dev/null && continue
     job_line_marker "$_line" "$1" >/dev/null && continue
     printf '%s\n' "$_line"
   done
@@ -2189,8 +2192,11 @@ else
   _query_failed=0
   _rec_cron=$(ledger_job_markers cron)
   _rec_at=$(ledger_job_markers at)
-  _kept_cron=$(ledger_job_kept_markers cron)
   _strip_tmpreap=1
+  if ! _kept_cron=$(ledger_job_kept_markers cron); then
+    _strip_tmpreap=0
+    echo "  kept cron line HIMMEL-TmpReap, if there is one (the install record could not be read)"
+  fi
   case $'\n'"$_kept_cron"$'\n' in *$'\n'HIMMEL-TmpReap$'\n'*) _strip_tmpreap=0 ;; esac
   [ "$LEDGER_OK" -eq 1 ] && ledger_job_report_kept
   if command -v atq >/dev/null 2>&1; then
@@ -2257,14 +2263,16 @@ $_rec_cron
 EOF
       _cron_do=0
       _cron_tmpreap=0
+      _cron_resume=0
       while IFS= read -r _l; do
-        if job_line_marker "$_l" HIMMEL-TmpReap >/dev/null; then _cron_tmpreap=1; break; fi
+        if job_line_marker "$_l" HIMMEL-TmpReap >/dev/null; then _cron_tmpreap=1; continue; fi
+        case "$_l" in *HIMMEL-Resume-*) _cron_resume=1 ;; esac
       done <<EOF
 $_cron_out
 EOF
       [ "$_strip_tmpreap" -eq 1 ] || _cron_tmpreap=0
       [ "$_cron_tmpreap" -eq 1 ] && _cron_do=1
-      case "$_cron_out" in *HIMMEL-Resume-*) _cron_do=1 ;; esac
+      [ "$_cron_resume" -eq 1 ] && _cron_do=1
       [ -n "$_cron_hit" ] && _cron_do=1
       if [ "$_cron_do" -eq 1 ]; then
         _found=1
@@ -2283,7 +2291,7 @@ EOF
           _cron_now=$(crontab_rows 2>/dev/null) || _cron_changed=1
           [ "$_cron_now" = "$_cron_snap" ] || _cron_changed=1
           if [ "$_cron_changed" -eq 0 ] && printf '%s\n' "$_cron_out" | cron_strip_recorded "$_rec_cron" "$_strip_tmpreap" | crontab -; then
-            case "$_cron_out" in *HIMMEL-Resume-*) echo "  stripped HIMMEL-Resume-* lines from crontab" ;; esac
+            [ "$_cron_resume" -eq 1 ] && echo "  stripped HIMMEL-Resume-* lines from crontab"
             [ "$_cron_tmpreap" -eq 1 ] && echo "  stripped the HIMMEL-TmpReap row from crontab"
             while IFS= read -r _m; do
               [ -n "$_m" ] || continue
@@ -3775,7 +3783,11 @@ else
       remove_if_empty "$_reap.d"
     fi
     remove_own_file "${_reap%/*}/state/tmp-reap-last.json"
-    remove_own_file "$_htmp/locks/tmp-reap-cadence.lock"
+    if command -v crontab >/dev/null 2>&1 && grep -qE '# HIMMEL-TmpReap[[:space:]]*$' <<<"$(crontab -l 2>/dev/null)"; then
+      echo "  kept: $_htmp/locks/tmp-reap-cadence.lock — the hourly cleaner is still in your crontab and uses it"
+    else
+      remove_own_file "$_htmp/locks/tmp-reap-cadence.lock"
+    fi
     remove_if_empty "$_htmp/locks"
     remove_if_empty "$_htmp"
     _phase="$(m_path "$_ix_phase")"
