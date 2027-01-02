@@ -13,7 +13,6 @@ PROMPTS=(
   .claude/agents/auditor.md
   .claude/commands/claude-md-audit.md
   .claude/commands/prose-audit.md
-  .claude/skills/test-audit/SKILL.md
 )
 
 PASS=0

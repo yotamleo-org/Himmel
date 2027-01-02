@@ -34,7 +34,7 @@ bash "$HOT_DIGEST" "$V" "$TMP/body.md" 2026-12-02; rc=$?
 assert_eq "H1 digest update rc" "0" "$rc"
 section "$V/hot.md" '## Active Context' > "$TMP/active.after"
 assert_eq "H2 the Active Context section is byte-identical" "$(sha_of "$TMP/active.before")" "$(sha_of "$TMP/active.after")"
-if section "$V/hot.md" '## Pipeline Digest' | grep -q 'harvest: 5 ok'; then pass "H3 the digest carries the new body"; else fail "H3 the digest carries the new body" "new line absent"; fi
+if grep -q 'harvest: 5 ok' < <(section "$V/hot.md" '## Pipeline Digest'); then pass "H3 the digest carries the new body"; else fail "H3 the digest carries the new body" "new line absent"; fi
 if grep -q 'stale digest line' "$V/hot.md"; then fail "H4 the old digest body is replaced" "stale line survived"; else pass "H4 the old digest body is replaced"; fi
 assert_eq "H5 frontmatter updated: is set" "1" "$(grep -c '^updated: 2026-12-02$' "$V/hot.md")"
 assert_eq "H6 one digest heading" "1" "$(grep -c '^## Pipeline Digest$' "$V/hot.md")"

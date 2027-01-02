@@ -7,7 +7,8 @@ case "${1:-}" in
   cat <<'EOF'
 touched.sh: name each of the given checks that the change <base>..HEAD touches, as <check>=true.
 Usage: touched.sh <base> <check>...
-Checks: core, controlplane, config-ui-e2e (the paths in the workflow of that name), arch, program.
+Checks: core, controlplane, config-ui-e2e (the paths in the workflow of that name), arch, program,
+  lint-tools (what decides which lint program runs over the whole tree, and with which rules).
 Exit: 0 answered, 2 usage, or the base or a list cannot be read.
 EOF
   exit 2 ;;
@@ -38,6 +39,10 @@ for check in "$@"; do
       while IFS= read -r f; do files+=("$f"); done < <(listed "$check")
       say "$check" ${files[@]+"${files[@]}"} ;;
     arch) say arch :/packaging/aur :/scripts/release/build-tarball.sh :/.github/workflows/pr.yml ;;
+    lint-tools)
+      say lint-tools :/.pre-commit-config.yaml ':(top,glob)**/.shellcheckrc' ':(top,glob)**/shellcheckrc' :/.github/workflows/lint-results.yml \
+        :/.github/ci-image/requirements-ruff.txt :/scripts/ci/shellcheck-pr-range.sh :/scripts/lint/landmines/package.json \
+        :/scripts/lint/check-oxlint.mjs :/scripts/lint/oxlintrc.json :/scripts/lint/check-ruff.mjs :/scripts/lint/ruff.toml :/scripts/lint/brought.mjs ;;
     program)
       rc=0; bash "$here/check-phase-program.sh" needed "$base" || rc=$?
       case "$rc" in 0) echo program=true ;; 1) ;; *) die "the program check gave no answer" ;; esac ;;

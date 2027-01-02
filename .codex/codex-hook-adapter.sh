@@ -237,6 +237,7 @@ removed_check() {
     block-bank-lift-writes.sh|\
     block-bare-qmd-query.sh|\
     block-chokepoint-env-prefix.sh|\
+    block-edit-live-settings.sh|\
     block-leg-askuserquestion.sh|\
     block-rogue-claude-schedule.sh|\
     block-tail-pipe-on-gates.sh|\
@@ -246,6 +247,7 @@ removed_check() {
     claudex-inbox-sessionstart.sh|\
     console-compact-reinject.sh|\
     console-precompact-snapshot.sh|\
+    guard-bus-store.sh|\
     guard-identical-denied-retry.sh|\
     guard-leg-context-handoff.sh|\
     guard-leg-wakeup.sh|\

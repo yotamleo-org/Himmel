@@ -1,8 +1,6 @@
 .github/scripts/apt-install.sh	mktemp	1
 marketplace/plugins/handover/scripts/migrate-v1-to-v2.sh	mktemp	4
 marketplace/plugins/handover/scripts/test-migrate-v1-to-v2.sh	mktemp	2
-marketplace/plugins/himmel-bus/tests/test-cli.sh	copied-program	2	pre-existing lint finding on main baselined after main merge regeneration
-marketplace/plugins/himmel-bus/tests/test-cli.sh	gnu-flag	5	The Linux peer fixtures read process start ticks. The capability check at marketplace/plugins/himmel-bus/tests/test-cli.sh:60 selects the procfs cases, including :79, :159, :279 and :350.
 marketplace/plugins/himmel-guard/hooks/block-destructive-commands.sh	errexit	1
 marketplace/plugins/himmel-guard/hooks/fences/hooks/block-docker-privesc.sh	gnu-flag	1	The line compares a mount path with the list of protected folders. It opens nothing in procfs, so it answers the same on every system.
 marketplace/plugins/himmel-guard/test-himmel-guard.sh	mktemp	1
@@ -166,7 +164,6 @@ scripts/eval/lane-quality/tasks/dispatch-chores/reference/lq-work/chores/b.sh	er
 scripts/eval/lane-quality/tasks/dispatch-chores/reference/lq-work/chores/c.sh	errexit	1
 scripts/eval/lane-quality/test-trajectory.sh	gnu-flag	1
 scripts/eval/qmd-quality/backfill-ledger.sh	mktemp	1
-scripts/eval/relay-cost/test-real-bus-delivery.sh	gnu-flag	1	The test registers peers with real Linux process start ticks. It skips on other platforms at scripts/eval/relay-cost/test-real-bus-delivery.sh:4.
 scripts/eval/retrieval-eval/pilot/fixtures/run/stub-claude	gnu-flag	1	The fixture reads Linux PID 1 to verify the isolated namespace. The real namespace test requires working bwrap at scripts/eval/retrieval-eval/pilot/test-run-pilot.sh:202.
 scripts/eval/scrape-bench/vm-run-local.sh	gnu-flag	1	The scrape benchmark reads Linux MemAvailable to estimate provider memory. It stops before launching the provider when the initial sample is unavailable at scripts/eval/scrape-bench/vm-run-local.sh:15.
 scripts/eval/test-burst-cost.sh	gnu-flag	1	The live fork-count case requires readable Linux system counters at scripts/eval/test-burst-cost.sh:69. The synthetic-counter cases still run without procfs.
@@ -235,7 +232,6 @@ scripts/handover/chief-kit/test-tick-state-db.sh	gnu-flag	11	These fixtures read
 scripts/handover/chief-kit/tick.sh	gnu-flag	2	Linux uptime and boot time support state observation and run freshness. Unavailable uptime is cleared at scripts/handover/chief-kit/tick.sh:26 and rejected for observation at scripts/state/observe.sh:368. The run freshness check uses boot time only when numeric at scripts/handover/chief-kit/tick.sh:3749.
 scripts/handover/chief-kit/tick.sh	mktemp	1
 scripts/handover/chief-kit/worker-digest-step.sh	gnu-flag	9	renamed from leg-digest-step.sh with its 10 findings; the old path is a forwarder, so git sees no rename
-scripts/handover/chief/chief-bus-exec.sh	kill-after	1
 scripts/handover/chief/chief.sh	errexit	1
 scripts/handover/fixtures/red-control/merge-on-green.pre-rc127-fix.sh	gnu-flag	2	The historical red control inspects live suite processes through Linux procfs. The check returns early when procfs is absent at scripts/handover/fixtures/red-control/merge-on-green.pre-rc127-fix.sh:852.
 scripts/handover/fixtures/red-control/merge-on-green.pre-rc4-fix.sh	gnu-flag	2	The historical red control inspects live suite processes through Linux procfs. The check returns early when procfs is absent at scripts/handover/fixtures/red-control/merge-on-green.pre-rc4-fix.sh:861.
@@ -243,7 +239,7 @@ scripts/handover/fleet-slice-exec.sh	gnu-flag	1	The Linux fleet launcher verifie
 scripts/handover/flush.sh	errexit	1
 scripts/handover/hop.sh	errexit	1
 scripts/handover/hop.sh	gnu-flag	1	Linux process command-line fallback already on main
-scripts/handover/merge-on-green.sh	gnu-flag	2	The search for a live suite run walks Linux processes. It ends before the walk when procfs is absent at scripts/handover/merge-on-green.sh:2407.
+scripts/handover/merge-on-green.sh	gnu-flag	2	The search for a live suite run walks Linux processes. It ends before the walk when procfs is absent at scripts/handover/merge-on-green.sh:2406.
 scripts/handover/pr-merge.sh	errexit	1
 scripts/handover/pr-open.sh	errexit	1
 scripts/handover/queue-lock.sh	gnu-flag	1	The stale-lock scan supplements command arguments with Linux process environment when readable at scripts/handover/queue-lock.sh:722.
@@ -365,13 +361,10 @@ scripts/hooks/block-backend-tier.sh	errexit	1
 scripts/hooks/block-destructive-commands.sh	errexit	1
 scripts/hooks/block-docker-privesc.sh	errexit	1
 scripts/hooks/block-docker-privesc.sh	gnu-flag	1	The line compares a mount path with the list of protected folders. It opens nothing in procfs, so it answers the same on every system.
-scripts/hooks/block-edit-live-settings.sh	errexit	1
-scripts/hooks/block-edit-live-settings.sh	gnu-flag	3	A set CANON_FORCE names the way to resolve paths at scripts/hooks/block-edit-live-settings.sh:590. Without it the guard tries GNU realpath -m once at :593, takes Python at :596 or :598 when that try fails, and refuses at :601 when there is no Python. The calls at :628 and :681 run only in the realpath mode.
 scripts/hooks/block-edit-on-main.sh	errexit	1
 scripts/hooks/block-edit-on-main.sh	gnu-flag	2	GNU realpath is tried once on every host with a missing path, and is used only when the answer is right at scripts/hooks/block-edit-on-main.sh:85. Otherwise Python resolves the path, chosen at scripts/hooks/block-edit-on-main.sh:87, and without Python the guard refuses at scripts/hooks/block-edit-on-main.sh:92.
 scripts/hooks/block-git-stash.sh	errexit	1
 scripts/hooks/block-himmel-config-writes.sh	bash32	1	pre-existing lint finding on main baselined after main merge regeneration
-scripts/hooks/block-pr-check-args.sh	errexit	1
 scripts/hooks/block-read-secrets.sh	errexit	1	the hook is run, never sourced; its set line is old and was hidden by a here-string in a comment
 scripts/hooks/block-read-secrets.sh	gnu-flag	2	Both lines match the name of a process environment file in text and return the answer; the callers decide what happens. They open nothing in procfs.
 scripts/hooks/block-terminal-write-fence.sh	errexit	1
@@ -420,8 +413,6 @@ scripts/hooks/test-auto-approve-safe-bash.sh	echo-e	3
 scripts/hooks/test-auto-approve-safe-bash.sh	gnu-flag	1
 scripts/hooks/test-auto-approve-safe-bash.sh	mktemp	1
 scripts/hooks/test-auto-arm-on-cap.sh	mktemp	1
-scripts/hooks/test-block-edit-live-settings.sh	gnu-flag	26
-scripts/hooks/test-block-edit-live-settings.sh	regex-class	1
 scripts/hooks/test-block-edit-on-main.sh	mktemp	6
 scripts/hooks/test-block-infra-destroy.sh	mktemp	2
 scripts/hooks/test-block-read-secrets.sh	gnu-flag	4
@@ -443,7 +434,6 @@ scripts/hooks/test-codex-plugin-security-hooks.sh	mktemp	1
 scripts/hooks/test-codex-run-hook.sh	mktemp	1
 scripts/hooks/test-end-session-wiki.sh	mktemp	2
 scripts/hooks/test-fork-precommit-core.sh	mktemp	1
-scripts/hooks/test-guard-bus-store.sh	mktemp	1
 scripts/hooks/test-hook-rewrite-integrity.sh	gnu-flag	1	The lock fixture records the Linux start time of its own process. It reads procfs only where it is readable, at scripts/hooks/test-hook-rewrite-integrity.sh:1208; other hosts record no start time.
 scripts/hooks/test-inject-initiative.sh	errexit	1
 scripts/hooks/test-inject-initiative.sh	mktemp	1
@@ -526,7 +516,6 @@ scripts/lib/test-mcp-gate.sh	mktemp	1
 scripts/lib/test-observability-registry.sh	errexit	1
 scripts/lib/test-observability-registry.sh	mktemp	1
 scripts/lib/test-policy.sh	gnu-flag	1	The test simulates absent procfs descriptors to select the policy fallback. Its capability stub is at scripts/lib/test-policy.sh:77.
-scripts/lib/test-provenance-identity.sh	shellcheck	1
 scripts/lib/test-py-armor.sh	mktemp	1
 scripts/lib/test-qmd-bin.sh	mktemp	1
 scripts/lib/test-register-auto-arm-hook.sh	mktemp	2
@@ -553,7 +542,6 @@ scripts/lib/test-wire-luna-vault.sh	mktemp	1
 scripts/lib/test-wire-pretooluse-hooks.sh	mktemp	1
 scripts/lib/test-wire-statusline.sh	errexit	1
 scripts/lib/test-wire-statusline.sh	mktemp	1
-scripts/lib/test-worktree-inuse.sh	shellcheck	1
 scripts/lib/ticket-status.sh	gnu-flag	4	Live-session ownership checks enumerate Linux processes. Without procfs, session preload leaves the cache unset at scripts/lib/ticket-status.sh:463 and the absence check refuses to certify a free document at :480.
 scripts/lib/unwire-handover-dir.sh	errexit	1
 scripts/lib/unwire-himmel-repo.sh	errexit	1
@@ -655,7 +643,7 @@ scripts/setup/test-setup-preflight.sh	mktemp	1
 scripts/skill-index/build-skill-index.sh	bash32	1
 scripts/skill-index/build-skill-index.sh	mktemp	1
 scripts/state/observe.sh	gnu-flag	6	The state hook runs on Linux only. It ends when the kernel uptime cannot be read at scripts/state/observe.sh:365 or the boot ID at scripts/state/observe.sh:366, before it resolves a path with GNU realpath.
-scripts/state/state-feed-cadence.sh	gnu-flag	2	The Linux uptime probe falls back to an empty value and the memory probe to unknown when procfs cannot be read. See scripts/state/state-feed-cadence.sh:139 and scripts/state/state-feed-cadence.sh:325.
+scripts/state/state-feed-cadence.sh	gnu-flag	2	The Linux uptime probe falls back to an empty value and the memory probe to unknown when procfs cannot be read. See scripts/state/state-feed-cadence.sh:140 and scripts/state/state-feed-cadence.sh:327.
 scripts/state/test-state-observe-foreground.sh	gnu-flag	8	The detached ingest proof compares Linux process groups and cgroups using uptime markers. It skips non-Linux hosts at scripts/state/test-state-observe-foreground.sh:5.
 scripts/t3/harness-links.sh	gnu-flag	8	The link helpers use Linux directory descriptors when available at scripts/t3/harness-links.sh:453 and :553. Without procfs, apply requires Python at :57 and dispatches to the Python helpers at :534 and :711.
 scripts/t3/prepare-t3-resume.sh	gnu-flag	1	The Antigravity export uses a Linux in-memory file descriptor. The capability check at scripts/t3/prepare-t3-resume.sh:217 requires Linux, memfd and the procfs descriptor directory.
@@ -774,7 +762,6 @@ templates/luna-second-brain/scripts/test-upgrade-pyresolve.sh	mktemp	1
 templates/luna-second-brain/scripts/test-upgrade.sh	mktemp	3
 templates/luna-second-brain/scripts/test-vault-git.sh	mktemp	1
 templates/luna-second-brain/scripts/upgrade.sh	mktemp	5
-templates/luna-second-brain/scripts/upgrade.sh	prim-atomic	1
 tests/fixtures/quota-gauge/atomicity-probe.sh	errexit	1
 tests/fixtures/quota-gauge/atomicity-probe.sh	mktemp	1
 marketplace/plugins/obsidian-triage/tools/ensure-deps.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
@@ -797,7 +784,6 @@ scripts/evidence/publish.sh	mkdir-claim	1	pre-existing directory creation flagge
 scripts/evidence/record-on-boat.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
 scripts/evidence/record.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
 scripts/handover/artifact-sync.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
-scripts/handover/chief-kit/auto-go.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
 scripts/handover/chief-kit/chief-duty-sweep.sh	mkdir-claim	2	pre-existing directory creation flagged when adding the lock-claim check
 scripts/handover/chief-kit/close-sweep.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
 scripts/handover/chief-kit/current-base-interaction.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
@@ -809,7 +795,6 @@ scripts/handover/chief-kit/size-override.sh	mkdir-claim	1	pre-existing directory
 scripts/handover/chief-kit/status-sweep.sh	mkdir-claim	2	pre-existing directory creation flagged when adding the lock-claim check
 scripts/handover/chief-kit/tick.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
 scripts/handover/chief-kit/worker-jira-status.sh	mkdir-claim	3	pre-existing directory creation flagged when adding the lock-claim check
-scripts/handover/chief-kit/worker-pretrust.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
 scripts/handover/write-verdict.sh	mkdir-claim	2	pre-existing directory creation flagged when adding the lock-claim check
 scripts/handover/chief/chief.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
 scripts/handover/queue-lock.sh	mkdir-claim	3	pre-existing directory creation flagged when adding the lock-claim check

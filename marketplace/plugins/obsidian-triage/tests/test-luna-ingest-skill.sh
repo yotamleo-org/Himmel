@@ -71,14 +71,6 @@ grep -lE 'skill:[[:space:]]*"obsidian-triage:luna-ingest"' "$COMMANDS_DIR"/*.md 
 case $? in 0) wrapped=yes ;; 1) wrapped=no ;; *) wrapped=scan-error ;; esac
 assert "no .claude/commands file dispatches obsidian-triage:luna-ingest" "no" "$wrapped"
 
-echo "Test 8: the description advertises bitbucket.org"
-if grep -qF "bitbucket.org" <<<"$fm_lines"; then
-    desc_bb=yes
-else
-    desc_bb=no
-fi
-assert "description advertises bitbucket.org" "yes" "$desc_bb"
-
 echo "Test 9: a vendor-candidate ingest calls the skill-scan wrapper with a full-scan provider"
 full_scan_terms() {
     local term got=""

@@ -22,6 +22,8 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 tmp="$(fixture_mktemp_dir)" || exit 1
 trap 'rm -rf "$tmp"' EXIT
 fails=0
+mkdir "$tmp/home" || exit 1
+export HOME="$tmp/home" HIMMEL_POLICY_FOLLOWS_HOME=1
 export HIMMEL_VERDICT_MODEL=claude-opus-5-6 HIMMEL_VERDICT_EFFORT=high
 export HIMMEL_CEILINGS_LEDGER="$tmp/no-ceilings-ledger.tsv"
 case "${HIMMEL_CEILINGS_LEDGER:-}" in "$tmp"/*) ;; *) echo "FAIL: the ceilings ledger is not pinned inside the temp dir"; exit 1 ;; esac
@@ -49,7 +51,7 @@ cp "$HERE/../lib/station-id.cjs" "$HERE/../lib/policy-home.cjs" "$HERE/../lib/co
 cp "$HERE/ledger-append.sh" "$fx/scripts/cr/ledger-append.sh"
 cp "$HERE/write-verdicts.sh" "$fx/scripts/cr/write-verdicts.sh"
 cp "$HERE/clear-review-marker.sh" "$fx/scripts/cr/clear-review-marker.sh"
-cp "$HERE/blast-scope.cjs" "$fx/scripts/cr/blast-scope.cjs"
+mkdir -p "$fx/scripts/handover" && cp "$HERE/../handover/blast-scope.cjs" "$fx/scripts/handover/blast-scope.cjs"
 cp "$HERE/ledger-amend-auth.js" "$fx/scripts/cr/ledger-amend-auth.js"
 mkdir -p "$fx/scripts/handover" && cp "$HERE/../handover/known-findings.sh" "$HERE/../handover/known-findings.json" "$fx/scripts/handover/"
 cp "$HERE/critic-pre-existing-tag.py" "$fx/scripts/cr/"

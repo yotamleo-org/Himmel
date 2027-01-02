@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: An exit code the header does not list is refused at commit (the old clear-review-marker.sh header lacks exit 96), and so is a new baseline row.
+# evidence: An exit code the header does not list is refused by the small checks of a change (the old clear-review-marker.sh header lacks exit 96), and so is a new baseline row.
 # verify: feature
 # mutate: scripts/lint/exit-parity.sh::for (c in used) if
 # not-shown: The CI step, which runs the same script over the merge range (https://docs.github.com/en/actions).
@@ -9,12 +9,11 @@ fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
 cd "${EVIDENCE_REPO:-.}" || fail "no checkout"
 lint="$PWD/scripts/lint/exit-parity.sh"
-entry='bash scripts/lint/exit-parity.sh --staged --baseline scripts/lint/exit-parity-baseline.tsv'
 w="$(mktemp -d "${TMPDIR:?}/ev-10853.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$w"' EXIT
 
 [ -f "$lint" ] || fail "no check compares a script's Exit header with its exit codes"
-grep -qF "entry: $entry" .pre-commit-config.yaml || fail "pre-commit does not run the check"
+grep -qE "^ *(skill-size .*)?exit-parity( |$)" scripts/ci/lint-changed.sh || fail "the small checks do not run it"
 node scripts/lanes/lane-guide-parity.mjs || fail "the lane facts disagree with the lane list"
 
 git init -q "$w/repo" || fail "setup: git init"

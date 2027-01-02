@@ -27,6 +27,18 @@ test("the Morning report page: day selector, five tiles, per-shift spend, an emp
   }
 });
 
+test("an old address of Soaks & Rollouts opens Health, and the page with its data is gone", async ({ page }) => {
+  h = await boot();
+  const { origin, hash } = new URL(h.url);
+  await page.goto(`${h.url}&page=soaks`);
+  await expect(page.locator('nav.pages a[aria-current="page"]')).toHaveAttribute("data-page", "health");
+  await page.evaluate(() => { location.hash = "#/status"; });
+  await expect(page.locator('nav.pages a[aria-current="page"]')).toHaveAttribute("data-page", "status");
+  await page.evaluate(() => { location.hash = "#/soaks"; });
+  await expect.poll(() => page.evaluate(() => location.hash)).toBe("#/health");
+  for (const path of ["/soaks.js", "/api/soaks"]) expect([path, (await fetch(`${origin}${path}`, { headers: { "X-Himmel-Token": new URLSearchParams(hash.slice(1)).get("t")! } })).status]).toEqual([path, 404]);
+});
+
 test("the five tiles share one line at 1280 px and fold to two columns at 760 px", async ({ page }) => {
   h = await boot();
   await page.setViewportSize({ width: 1280, height: 900 });

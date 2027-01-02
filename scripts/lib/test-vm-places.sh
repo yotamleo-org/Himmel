@@ -95,6 +95,11 @@ for bad in 0 -1 '"9"'; do
     check "himmelctl refuses maxCredit $bad" bad "$(js "$(with_credit "$bad")")"
 done
 
+check "himmelctl takes a Mac image and its minutes" good "$(js '{"vm":{"rentedMac":{"snapshot":"mac-1","minutesPerDay":50}}}')"
+for bad in '[]' '{"snapshot":"mac-1"}' '{"minutesPerDay":50}' '{"snapshot":"a b","minutesPerDay":50}' '{"snapshot":"mac-1","minutesPerDay":0}'; do
+    check "himmelctl refuses rentedMac $bad" bad "$(js "{\"vm\":{\"rentedMac\":$bad}}")"
+done
+
 put 'not json'
 check "a broken file is not 'not set'" "2:" "$(places list)"
 put "$good"

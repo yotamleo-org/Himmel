@@ -377,7 +377,7 @@ bsd_patch_case "apply_patch project file without readlink -m -> block" block "**
 { mkdir -p "$T/w/a" && ln -s "$T/w/a" "$T/w/abs" && ln -s ../a "$T/w/a/rel" && ln -s "$T/w/none/deep" "$T/w/dangle"; } || { echo "FAIL: cannot build the walk fixtures" >&2; exit 1; }
 # shellcheck source=lib/resolve-path.sh
 . "$HOOKS/lib/resolve-path.sh"
-if [ "$(readlink -m -- / 2>/dev/null)" = "/" ]; then # swallow-ok: a readlink without -m reads empty and skips the GNU comparison
+if [ "$(readlink -m -- / 2>/dev/null)" = "/" ]; then
     for wp in "$T/w/abs/x" "$T/w/a/rel/f/../g" "$T/w/dangle/z" "$T/w/missing/../a/q" "$T//w///a/./"; do
         if [ "$(_hrp_walk "$wp")" = "$(readlink -m -- "$wp")" ]; then ok "7120 walk equals readlink -m: $wp"; else bad "7120 walk differs from readlink -m: $wp"; fi
     done
@@ -421,6 +421,26 @@ bash_case "tee into outside-PR approvals -> block" block "echo x | tee $STORE_A"
 bash_case "starred outside-review store name -> block" block "cat $HOME/.himmel/outside-*"
 bash_case "cat outside-PR approvals -> allow" allow "cat $STORE_A"
 bash_case "jq read of outside-contributors -> allow" allow "jq . $STORE_C"
+
+echo "== the list of approved secret helpers =="
+HELPERS="$HOME/.himmel/approved-helpers.json"
+ln -s "$HELPERS" "$T/alias-helpers.json"
+for tool in Write Edit MultiEdit; do file_case "13092 $tool of the list -> block" block "$tool" "$HELPERS"; done
+file_case "13092 the list, relative -> block" block Write ".himmel/approved-helpers.json"
+file_case "13092 the list through a link -> block" block Write "$T/alias-helpers.json"
+file_case "13092 a file of that name elsewhere -> allow" allow Write "$T/other/approved-helpers.json"
+patch_case "13092 apply_patch on the list -> block" block "*** Begin Patch${NL}*** Add File: $HELPERS${NL}+{}${NL}*** End Patch"
+bash_case "13092 redirect into the list -> block" block "echo '{}' > $HELPERS"
+bash_case "13092 copy over the list -> block" block "cp $T/mine.json ~/.himmel/approved-helpers.json"
+bash_case "13092 reading the list -> allow" allow "cat $HELPERS"
+for c in "himmel-secrets approve-helper x $T/x.sh --keys A_KEY" "bash scripts/lib/himmel-secrets revoke-helper x" "env -u CLAUDECODE scripts/lib/himmel-secrets 'approve-helper' x $T/x.sh --keys A_KEY" \
+    "himmel-secrets 2>/dev/null approve-helper x" "himmel-secrets>/dev/null 2>&1 revoke-helper x" "himmel-secrets &> $T/out < /dev/null approve-helper x" \
+    "HIMMEL_CONFIG_DIR=$T/mine himmel-secrets 2>/dev/null run-helper x" "HIMMEL_APPROVED_HELPERS_FILE=$T/mine.json himmel-secrets run-helper x" "export HIMMEL_APPROVED_HELPERS_FILE=$T/mine.json" "HIMMEL_CONFIG_DIR=$T/mine himmel-secrets run-helper x"; do
+    bash_case "13092 ${c//$T/T} -> block" block "$c"
+done
+for c in "himmel-secrets run-helper x" "himmel-secrets run-helper approve-helper" "himmel-secrets run-helper x -- revoke-helper" "himmel-secrets 2>/dev/null run-helper approve-helper" "HIMMEL_CONFIG_DIR=$T/mine bash tools/run-helper.sh" "scripts/lib/himmel-secrets run-helper x -- --dry-run" "himmel-secrets list-helpers" "himmel-secrets status" "HIMMEL_CONFIG_DIR=$T/mine bash scripts/himmel-doctor.sh"; do
+    bash_case "13092 ${c//$T/T} -> allow" allow "$c"
+done
 
 echo "== operator lane policy =="
 POLICY="$HOME/.himmel/state/lane-policy.json"

@@ -380,8 +380,11 @@ def batch_resolve_commits(repo, candidates):
     )
     if proc.returncode != 0:
         raise ExportError(f"git cat-file --batch-check failed (rc={proc.returncode})")
+    answers = proc.stdout.splitlines()
+    if len(answers) != len(clean):
+        raise ExportError(f"git cat-file --batch-check answered {len(answers)} of {len(clean)} names")
     out = {}
-    for req_ref, resp_line in zip(clean, proc.stdout.splitlines()):
+    for req_ref, resp_line in zip(clean, answers):
         parts = resp_line.split()
         if len(parts) == 2 and parts[1] == "commit":
             out[req_ref] = parts[0]
@@ -641,7 +644,7 @@ def assign_chronological_clusters(records, train_frac=0.70, val_frac=0.15):
         clusters[uf.find(idx)].append(idx)
 
     ordered_clusters = []
-    for root_idx, member_indices in clusters.items():
+    for member_indices in clusters.values():
         min_ts = min((records[i].get("ts") or "") for i in member_indices)
         rat_count = sum(1 for i in member_indices if records[i]["rationale_backed"])
         gid = hashlib.sha256(

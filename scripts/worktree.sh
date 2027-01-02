@@ -93,6 +93,12 @@ Flags:
   --merged-idle-hours <n>
                         (prune) Keep a merged tree until it had no git activity
                         for <n> hours. Without it a merged tree goes at once.
+                        With it a tree in the scratch folder (himmel_tmp) that
+                        was not merged goes too, after <n> hours and never
+                        before 24, when its tip is on main or pushed; its
+                        branch stays.
+  --pause <secs>        (prune) Wait <secs> before each tree that needs the closer
+                        look, so that a long run leaves the computer to others.
   --lock-wait <secs>    (prune) Wait up to <secs> for another prune to finish
                         instead of skipping at once. Not with --only.
   --no-accounting      (prune) Only clean: the removals and the marker and
@@ -118,9 +124,10 @@ Flags:
 Fleet prune (no --only): the parked and detached arms remove a tree only when
 its tip is on origin at the same branch name or has no commits beyond main
 (a detached tree: no commits beyond main), write refs/checkpoints/<slug>-reclaim
-first, and act only on trees under <primary>/.claude/worktrees/ and on T3 thread
+first, and act only on trees under <primary>/.claude/worktrees/, on T3 thread
 worktrees (/.t3/worktrees/ in the path, or under ~/.t3/worktrees/ or
-$T3CODE_HOME/worktrees/, links followed). A T3 thread worktree stays while an open
+$T3CODE_HOME/worktrees/, links followed), with --merged-idle-hours also on trees
+in the scratch folder. A T3 thread worktree stays while an open
 T3 thread owns it, and when the T3 threads cannot be read. Without a merged PR it
 goes only when a settled, archived or deleted T3 thread names it, no open PR has
 its branch or commit, and it holds no new file; --only waits the idle hours for it too. An ignored review-packet.md does not
@@ -206,6 +213,7 @@ INCLUDE_LANDED=0
 MAX_REMOVALS=""
 LOCK_WAIT=""
 MERGED_IDLE_HOURS=""
+PAUSE_SECS=""
 VERBOSE=0
 HEALTH=0
 ORPHANS=0
@@ -252,6 +260,11 @@ while [ $# -gt 0 ]; do
                 ''|*[!0-9]*|??????*) echo "ERR worktree: --merged-idle-hours: needs whole hours (at most 5 digits)" >&2; exit 2 ;;
             esac
             MERGED_IDLE_HOURS="$((10#$2))"; shift 2 ;;
+        --pause)
+            case "${2:-}" in
+                ''|*[!0-9]*|???*) echo "ERR worktree: --pause: needs whole seconds (at most 2 digits)" >&2; exit 2 ;;
+            esac
+            PAUSE_SECS="$((10#$2))"; shift 2 ;;
         --lock-wait)
             case "${2:-}" in
                 ''|*[!0-9]*|??????????*) echo "ERR worktree: --lock-wait: needs whole seconds (at most 9 digits)" >&2; exit 2 ;;
@@ -325,6 +338,10 @@ if { [ "$HEALTH" -eq 1 ] || [ "$ORPHANS" -eq 1 ]; } && { [ "$APPLY" -eq 1 ] || [
 fi
 if [ -n "$LOCK_WAIT" ] && { [ "$SUBCMD" != "prune" ] || [ -n "$ONLY_TARGET" ] || [ "$HEALTH" -eq 1 ] || [ "$ORPHANS" -eq 1 ]; }; then
     echo "ERR worktree: --lock-wait belongs to a fleet prune (worktree.sh prune ...)" >&2
+    exit 2
+fi
+if [ -n "$PAUSE_SECS" ] && { [ "$SUBCMD" != "prune" ] || [ -n "$ONLY_TARGET" ] || [ "$HEALTH" -eq 1 ] || [ "$ORPHANS" -eq 1 ] || [ "$ACCOUNTING_ONLY" -eq 1 ]; }; then
+    echo "ERR worktree: --pause belongs to a fleet prune (worktree.sh prune ...)" >&2
     exit 2
 fi
 if [ -n "$MERGED_IDLE_HOURS" ] && { [ "$SUBCMD" != "prune" ] || [ -n "$ONLY_TARGET" ] || [ "$HEALTH" -eq 1 ] || [ "$ORPHANS" -eq 1 ] || [ "$ACCOUNTING_ONLY" -eq 1 ]; }; then
@@ -1045,6 +1062,21 @@ tip_preserved() {
     [ -n "$remote_sha" ] && [ "$remote_sha" = "$tip" ]
 }
 
+SCRATCH_ROOT=""
+if command -v himmel_tmp_root >/dev/null && SCRATCH_ROOT="$(himmel_tmp_root)" && [ -d "$SCRATCH_ROOT" ]; then
+    SCRATCH_ROOT="$(cd "$SCRATCH_ROOT" && pwd -P)" || SCRATCH_ROOT=""
+fi
+scratch_ready() {
+    local wt="$1" br="$2" tip="$3" real idle
+    [ -n "$MERGED_IDLE_HOURS" ] && [ -n "$SCRATCH_ROOT" ] && [ -n "$tip" ] || return 1
+    real=$(cd "$wt" 2>/dev/null && pwd -P) || return 1
+    case "$real/" in "$SCRATCH_ROOT"/*/) ;; *) return 1 ;; esac
+    idle=$(wt_idle_secs "$wt")
+    [ "$idle" -ge 86400 ] && [ "$idle" -ge $((MERGED_IDLE_HOURS * 3600)) ] || return 1
+    [ "$(commits_not_on_main "$tip")" != "0" ] || return 0
+    [ -n "$br" ] && [ "$(git -C "$PRIMARY_WORKTREE" rev-parse --verify -q "refs/remotes/origin/$br")" = "$tip" ]
+}
+
 counted_tree() {
     case "$1" in "$PRIMARY_WORKTREE"/.claude/worktrees/*) return 0 ;; esac
     return 1
@@ -1515,11 +1547,15 @@ ORPHAN_SECS=$(( $(num_or "${WORKTREE_ORPHAN_HOURS:-}" 6) * 3600 ))
 RESUME_HOLD_DAYS=$(num_or "${WORKTREE_RESUME_HOLD_DAYS:-}" 7)
 
 wt_idle_secs() {
-    local wt="$1" gd f m newest=0 now
+    local wt="$1" gd f m entry newest=0 now
     gd=$(git -C "$wt" rev-parse --absolute-git-dir 2>/dev/null) || gd=""
     for f in "$wt" "$gd/index" "$gd/HEAD" "$gd/logs/HEAD"; do
         m=$(stat -c %Y "$f" 2>/dev/null || stat -f %m "$f" 2>/dev/null) || continue
         case "$m" in ''|*[!0-9]*) continue ;; esac
+        if [ "$f" = "$gd/logs/HEAD" ]; then
+            entry=$(tail -n 1 "$f" | awk -F'\t' '{ n = split($1, a, " "); print a[n - 1] }') || entry=""
+            case "$entry" in ''|*[!0-9]*) ;; *) [ "$entry" -ge "$m" ] || m="$entry" ;; esac
+        fi
         [ "$m" -le "$newest" ] || newest="$m"
     done
     now=$(date +%s)
@@ -2130,15 +2166,58 @@ if [ "$ORPHANS" -eq 1 ]; then
 fi
 
 CALLER_CWD=$(pwd -P)
-ancestor_inside() {
+ANCESTOR_CWDS=()
+load_ancestor_cwds() {
     local pid=$$ dir
-    [ -d /proc/self ] || return 1
+    ANCESTOR_CWDS=()
+    [ -d /proc/self ] || return 0
     while [ -n "$pid" ] && [ "$pid" -gt 1 ] 2>/dev/null; do
         dir=$(readlink "/proc/$pid/cwd" 2>/dev/null) || dir=""
-        case "$dir/" in "$1"/*) return 0 ;; esac
+        ANCESTOR_CWDS+=("$dir")
         pid=$(awk '{ sub(/^.*\) /, ""); print $2 }' "/proc/$pid/stat" 2>/dev/null) || pid=""
     done
+}
+caller_inside() {
+    local dir
+    for dir in "$CALLER_CWD" ${ANCESTOR_CWDS[@]+"${ANCESTOR_CWDS[@]}"}; do
+        case "$dir/" in "$1"/*) return 0 ;; esac
+    done
     return 1
+}
+WT_AHEAD=()
+WT_AHEAD_PR=()
+look_ahead() {
+    local i why state t3_folders
+    [ -z "$ONLY_TARGET" ] && [ "$VERBOSE" -eq 0 ] && [ "$INCLUDE_LANDED" -eq 0 ] || return 0
+    [ "$HAVE_FORGE" -eq 1 ] && [ "$FORGE_KIND" = "github" ] && [ "$ORIGIN_PR_CACHE_OK" -eq 1 ] || return 0
+    t3_folders=("${HOME:-}/.t3/worktrees")
+    [ -z "${T3CODE_HOME:-}" ] || t3_folders+=("${T3CODE_HOME%/}/worktrees")
+    while IFS=$'\t' read -r i why state; do
+        WT_AHEAD[i]="$why"
+        WT_AHEAD_PR[i]="$state"
+    done < <({
+        printf '%s\n.\n' "$ORIGIN_PR_CACHE"
+        for i in "${!WT_PATHS[@]}"; do
+            printf '%s\t%s\t%s\t%s\t%s\n' "$i" "${WT_PATHS[$i]}" "${WT_BRANCHES[$i]}" "${WT_HEADS[$i]}" "${WT_LOCKED[$i]}"
+        done
+    } | python3 -I "$SCRIPT_DIR/lib/worktree-lookahead.py" "$PRIMARY_WORKTREE" "$ORIGIN_NWO" "$MAIN_REF" "$ORPHAN_SECS" "$SUPERSEDED_MIN_AGE_SECS" \
+        "$MERGED_IDLE_HOURS" "$SCRATCH_ROOT" "${t3_folders[@]}")
+}
+kept_ahead() {
+    local wt="$1" br="$2"
+    case "$3" in
+        outside) keep_class "$wt" outside ;;
+        quiet) [ "$4" = open ] || keep_class "$wt" live ;;
+        t3)
+            [ "$4" = open ] || keep_class "$wt" live
+            echo "KEEP clean-garden: $br ($wt): T3 worktree, PR is $4 / not merged at this head"
+            SKIPPED=$((SKIPPED+1)) ;;
+        fresh)
+            keep_class "$wt" live
+            echo "KEEP clean-garden: $br ($wt): merged, but it had git activity within $MERGED_IDLE_HOURS hours" >&2
+            SKIPPED=$((SKIPPED+1)) ;;
+        *) return 1 ;;
+    esac
 }
 PRUNED=0
 PARTIAL=0
@@ -2167,6 +2246,8 @@ fi
 if [ "$NO_PRUNE" -eq 0 ]; then
 if [ "$ACCOUNTING_ONLY" -eq 0 ]; then
     log "clean-garden: prune phase — scanning ${#WT_PATHS[@]} worktrees"
+    load_ancestor_cwds
+    look_ahead
     for i in "${!WT_PATHS[@]}"; do
         wt="${WT_PATHS[$i]}"
         br="${WT_BRANCHES[$i]}"
@@ -2182,6 +2263,10 @@ if [ "$ACCOUNTING_ONLY" -eq 0 ]; then
             break
         fi
         [ -n "$ONLY_TARGET" ] || [ "$wt" = "$PRIMARY_WORKTREE" ] || VISITED_KEYS="${VISITED_KEYS}${wt}"$'\n'"${br}"$'\n'
+        if [ -n "${WT_AHEAD[$i]:-}" ] && ! caller_inside "$wt"; then
+            kept_ahead "$wt" "$br" "${WT_AHEAD[$i]}" "${WT_AHEAD_PR[$i]}" && continue
+        fi
+        [ -z "$PAUSE_SECS" ] || [ "$wt" = "$PRIMARY_WORKTREE" ] || sleep "$PAUSE_SECS"
 
         wt_norm=$(cd "$wt" 2>/dev/null && pwd || echo "$wt")
         if [ -n "$ONLY_TARGET" ]; then
@@ -2196,7 +2281,8 @@ if [ "$ACCOUNTING_ONLY" -eq 0 ]; then
             log "  skip primary: $wt"
             continue
         fi
-        if case "$CALLER_CWD/" in "$wt_norm"/*) true ;; *) ancestor_inside "$wt_norm" ;; esac; then
+        load_ancestor_cwds
+        if caller_inside "$wt_norm"; then
             keep_class "$wt" live
             echo "KEEP clean-garden: ${br:-detached} ($wt): the caller's own working directory, or one of its parent processes, is inside it"
             SKIPPED=$((SKIPPED+1))
@@ -2204,7 +2290,7 @@ if [ "$ACCOUNTING_ONLY" -eq 0 ]; then
         fi
         REVIEW_PACKET_IGNORED=0
         if [ -z "$br" ]; then
-            if [ -z "$ONLY_TARGET" ] && ! counted_tree "$wt" && ! t3_tree "$wt"; then
+            if [ -z "$ONLY_TARGET" ] && ! counted_tree "$wt" && ! t3_tree "$wt" && ! scratch_ready "$wt" "" "${WT_HEADS[$i]}"; then
                 keep_class "$wt" outside
                 log "  keep detached (outside .claude/worktrees): $wt"
                 continue
@@ -2250,6 +2336,7 @@ if [ "$ACCOUNTING_ONLY" -eq 0 ]; then
             fi
             if [ -z "$ONLY_TARGET" ] && ! counted_tree "$wt"; then
                 keep_class "$wt" outside
+                ! scratch_ready "$wt" "$br" "$br_tip" || reclaim_parked "$wt" "$br" "$locked"
                 continue
             fi
             reclaim_superseded "$wt" "$br" || reclaim_parked "$wt" "$br" "$locked"
