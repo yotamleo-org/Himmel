@@ -618,10 +618,10 @@ cl8 2
 rm -f "$SHIM/mktemp"
 check "IC8l a slow start of the per-call folder is no reason to refuse" "$IC_RESULT" pass
 le "IC8l within 2 + 15" "$EL" 17
-printf '#!/bin/sh\nsleep 0.8\nexec "%s" "$@"\n' "$(command -v wc)" > "$SHIM/wc"; chmod +x "$SHIM/wc"
-cl8 2
+printf '#!/bin/sh\nif rm "%s" 2>/dev/null; then sleep 0.8; fi\nexec "%s" "$@"\n' "$TOP/wc.slow" "$(command -v wc)" > "$SHIM/wc"; chmod +x "$SHIM/wc"
+: > "$TOP/wc.slow"; cl8 2
 check "IC8m a slow read of the capture is no reason to refuse" "$IC_RESULT" pass
-set_gate enforce 'sleep 30'; cl8 2
+set_gate enforce 'sleep 30'; : > "$TOP/wc.slow"; cl8 2
 rm -f "$SHIM/wc"
 check "IC8m a slow read after a timeout: reason and f19" "$IC_REASON $(gl 19)" "blocked-retry:gate-timeout none"
 set_gate enforce "$PASS_BODY"
