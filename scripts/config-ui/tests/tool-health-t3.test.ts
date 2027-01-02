@@ -136,6 +136,45 @@ test("a changed store is rescanned once however many reads arrive, and a store t
   expect(await readT3ToolRowsAsync({ HOME: home }, { stale: true })).toBeNull();
 });
 
+const storeOf = (home: string) => join(home, ".t3", "userdata", "statev2.sqlite");
+const change = (home: string, sql: string, ...values: (string | number)[]) => { const db = new Database(storeOf(home)); db.run(sql, values); db.close(); };
+const calls = (home: string, since: string | null = null) => readT3ToolRows({ HOME: home }, since)?.reduce((n, r) => n + r.n, 0);
+const ITEMS = "orchestration_v2_projection_turn_items", BROKEN = "not json, so whoever reads this row fails";
+
+test("a later reading takes only the new calls and the ones that were not finished, and keeps no text of a call", () => {
+  const home = fixture(), before = calls(home)!, kept = join(home, ".himmel", "state", "ui-t3-tools");
+  change(home, `INSERT INTO ${ITEMS} SELECT 'late', thread_id, run_id, node_id, provider_thread_id, provider_turn_id, parent_item_id, 50, 'command_execution', 'running', updated_at, '{}' FROM ${ITEMS} LIMIT 1`);
+  expect(calls(home)).toBe(before + 1);
+  expect(statSync(kept).mode & 0o777).toBe(0o600);
+  expect(readFileSync(kept, "utf8")).not.toMatch(/boom|refusing a command/);
+  change(home, `UPDATE ${ITEMS} SET payload_json = ? WHERE turn_item_id <> 'late'`, BROKEN);
+  change(home, `UPDATE ${ITEMS} SET status = 'failed', payload_json = ? WHERE turn_item_id = 'late'`, JSON.stringify({ output: refusal("read-clamp") }));
+  const rows = readT3ToolRows({ HOME: home })!;
+  expect(rows.reduce((n, r) => n + r.n, 0)).toBe(before + 1);
+  expect(rows.filter((r) => r.head === "read-clamp").map((r) => [r.status, r.n])).toEqual([["failed", 1]]);
+});
+
+test("a reading that was stopped goes on where it ended", () => {
+  const home = fixture(), before = calls(home)!, many = 45_000;
+  rmSync(join(home, ".himmel"), { recursive: true });
+  change(home, `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ${many})
+    INSERT INTO ${ITEMS} SELECT 'many' || i, 'thread-w', NULL, NULL, 'pt-w', NULL, NULL, i, 'dynamic_tool', 'completed', '${DAY}T13:00:00.000Z', '{"toolName":"Glob"}' FROM n`);
+  change(home, `UPDATE ${ITEMS} SET payload_json = ? WHERE turn_item_id = 'many1'`, BROKEN);
+  expect(calls(home)).toBeUndefined();
+  change(home, `UPDATE ${ITEMS} SET payload_json = '{"toolName":"Glob"}' WHERE turn_item_id = 'many1'`);
+  change(home, `UPDATE ${ITEMS} SET payload_json = ? WHERE turn_item_id = 'many${many}'`, BROKEN);
+  expect(calls(home)).toBe(before + many);
+});
+
+test("an older day is read when it is asked for, and a store that was written anew is counted anew", () => {
+  const at = (day: string) => item({ thread: "t", pthread: "p", type: "command_execution", status: "completed", day });
+  const home = t3Home(["2026-09-01", "2026-09-20", "2026-10-06", DAY].map(at), {}, {});
+  expect([calls(home, "2026-10-05"), calls(home, "2026-09-10"), calls(home, "2026-10-05"), calls(home)]).toEqual([2, 3, 2, 4]);
+  const other = t3Home([at(DAY), at(DAY), at(DAY)], {}, {});
+  writeFileSync(storeOf(home), readFileSync(storeOf(other)));
+  expect(calls(home, "2026-10-05")).toBe(3);
+});
+
 test("the async read is cached on the store's stamp, runs off-thread, and never writes the store", async () => {
   const home = fixture(), file = join(home, ".t3", "userdata", "statev2.sqlite");
   const before = { bytes: readFileSync(file), mtime: statSync(file).mtimeMs };

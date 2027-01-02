@@ -37,8 +37,8 @@ The chief writes no code itself. It runs in the Himmel checkout while recording
   via `scripts/handover/queue-lock.sh`. A second start on a held page is
   refused. Record the printed `release-token:` line in the chief's first
   `## Results` bullet; releasing at wrap requires it.
-- **Scoped names.** `--name` must be `chief` or end in `-chief` (for example
-  `--name night-chief`).
+- **Your own name.** Call a chief what you like: `--name anna`. Its page and its
+  session are then called `anna-chief`, so that the guards know it is a chief.
 - **Compaction and recovery.** After compaction, re-read `## Live state` and
   `## Current direction` on the page. To roll over cleanly to a new page, run
   `/chief recover <page>`.
@@ -109,7 +109,6 @@ cleanup stages:
 | Handing over | [`chief-sections/handing-over-runbook.md`](chief-sections/handing-over-runbook.md) |
 | Account switch | [`chief-sections/account-switch.md`](chief-sections/account-switch.md) |
 | Docker and VM runner | [`chief-sections/docker-and-vm-runner.md`](chief-sections/docker-and-vm-runner.md) |
-| Capped carry | [`chief-sections/capped-carry.md`](chief-sections/capped-carry.md) |
 | T3 threads | [`chief-sections/t3-threads.md`](chief-sections/t3-threads.md) |
 
 ## See also

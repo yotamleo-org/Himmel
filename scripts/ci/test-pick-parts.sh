@@ -42,8 +42,8 @@ parts test-{1..12}.py
 if [[ "$got" == *' parts=["others 1/1"] '* ]]; then pass "twelve unlisted tests fit"; else fail "too many parts: $got"; fi
 parts test-{1..13}.py
 if [[ "$got" == *' parts=["others 1/2","others 2/2"] '* ]]; then pass "thirteen unlisted tests split"; else fail "wrong default duration: $got"; fi
-parts go:core go:controlplane
-is "Go alone needs no runner of the shell tests" 'picked=[] parts=[] go=core controlplane '
+parts go:core
+is "Go alone needs no runner of the shell tests" 'picked=[] parts=[] go=core '
 mkdir -p "$fx/ci" "$fx/lib"
 cp "$here"/*.sh "$fx/ci/"; cp "$here/../lib/"*.sh "$fx/lib/"; cp "$here/suite-tiers.tsv" "$fx/ci/"
 printf '#!/usr/bin/env bash\n' > "$fx/ci/run-shell-tests.sh"

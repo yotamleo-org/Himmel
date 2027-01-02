@@ -16,26 +16,6 @@ For Jira ops in this repo, use the local CLI at
 `scripts/jira/dist/index.js`. The Atlassian MCP server
 (`mcp__plugin_atlassian_atlassian__*`) is denied for Jira, reads included.
 
-Details: `jira release sign-check --help` (`scripts/jira/src/commands/release.ts`).
-
-`release operator spec <release>` accepts optional `--source-root <path>` when
-source citations refer to work in an unmerged branch. The physical directory
-must be primary or a currently registered live linked worktree sharing primary's
-Git common directory. Validation uses the unchanged minerva scripts from primary,
-the verified source root as the trace lint's cwd, and the spec's repository
-(normally the state repo) as the alternate citation root. Omitting the option
-keeps primary as the citation root. The lint also looks in the spec's own repository
-and beside its `specs` folder by itself, so a run during review and the one at
-signing accept the same citations.
-
-Explicit roots add canonical `source_root` and `source_head` fields to the signed
-spec record. Git registration, physical identity and HEAD are checked around
-validation and again under the append lock; a changed root or HEAD refuses the
-record. Operator fencing and spec, plan and verdict hash checks still apply.
-These fields describe validation provenance, not authority over future source
-code or a claim that every working file is committed. Existing records without
-the fields retain their normal interpretation.
-
 **Live-proof allowance** (`scripts/jira/src/release/allowance.ts`): a version's
 paid-proof spend allowance is a signed `allowance` row in a release's
 `operator.jsonl`, with `allowance-top-up` rows adding to it.
@@ -180,6 +160,16 @@ environment, from the himmel checkout or any other repo.
 A `JIRA_PROJECT_KEY` *unset in your shell* is irrelevant and is **not**
 the cause of a `projectKey()` error; check the repo-root `.env` instead.
 Only pass `--project FOO` for a one-off call against a different project.
+
+**A project can have a Jira of its own.** When `.himmel/project.conf.local` or `.himmel/project.conf`
+of the project names `JIRA_BASE_URL` or `JIRA_EMAIL`, address, email and key all come from that
+project, never from the settings of the computer. The key is saved for the project on the keys page,
+in one entry with the host of the address (`<host> <key>`), and goes only to that host: when the file names another
+address later, nothing is sent until a key is saved for it. With one of the three missing the
+command stops and says which. `jira config` in the project's folder shows what it uses. The
+environment goes first only when it has address, email and key together. A shell script that loads
+its settings with `load_dotenv` gets the address and the email of such a project, but no Jira key:
+only the jira command uses it.
 
 ## Optional deterministic ticket-body normalization
 
@@ -551,9 +541,9 @@ default; two ops have no v2 equivalent and stay on **v1**
 
 **Auth:** a *scoped* Jira API token returns `401` against
 Confluence (`/wiki`). The confluence CLI
-uses `CONFLUENCE_EMAIL` / `CONFLUENCE_API_TOKEN` when **both** are set
-(point them at a Confluence-capable, i.e. scopeless/full-account, Atlassian
-token); otherwise it falls back to `JIRA_EMAIL` / `JIRA_API_TOKEN` (which
+uses `CONFLUENCE_API_TOKEN` when it is set, from the keyring too, with
+`CONFLUENCE_EMAIL` or else `JIRA_EMAIL` (point it at a Confluence-capable,
+i.e. scopeless/full-account, Atlassian token); otherwise it falls back to `JIRA_EMAIL` / `JIRA_API_TOKEN` (which
 works only if that token covers Confluence too).
 
 | Op            | Plugin (`node scripts/jira/dist/confluence.js …`)                    | MCP                                  |

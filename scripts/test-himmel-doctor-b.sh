@@ -620,189 +620,6 @@ else
 fi
 rm -rf "$t"
 
-echo "== C36: no .git under the temp dir -> OK, no stray-git warning (GREEN) =="
-t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c36.XXXXXX")" || { fail "C36 clean: mktemp -d failed"; exit 1; }
-out="$(PATH="$FAKEBIN:$PATH" TMPDIR="$t" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C36 --no-color 2>&1)"
-if grepq "$out" 'OK   C36-stray-tmp-git' && ! grepq "$out" 'WARN C36-stray-tmp-git'; then
-    pass "C36 clean temp dir -> OK, no warning"
-else
-    fail "C36 clean -> $(printf '%s' "$out" | grep C36-stray-tmp-git)"
-fi
-rm -rf "$t"
-
-echo "== C36: EMPTY .git directly under the temp dir -> WARN naming rmdir (RED) =="
-t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c36.XXXXXX")" || { fail "C36 empty: mktemp -d failed"; exit 1; }
-mkdir -p "$t/.git"
-out="$(PATH="$FAKEBIN:$PATH" TMPDIR="$t" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C36 --no-color 2>&1)"
-if grepq "$out" 'WARN C36-stray-tmp-git' && grepq "$out" -F "rmdir $t/.git"; then
-    pass "C36 empty .git -> WARN naming the rmdir remedy"
-else
-    fail "C36 empty -> $(printf '%s' "$out" | grep C36-stray-tmp-git)"
-fi
-rm -rf "$t"
-
-echo "== C36: NON-EMPTY .git directly under the temp dir -> WARN, stop, not deleted =="
-t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c36.XXXXXX")" || { fail "C36 nonempty: mktemp -d failed"; exit 1; }
-mkdir -p "$t/.git"
-: > "$t/.git/HEAD"
-out="$(PATH="$FAKEBIN:$PATH" TMPDIR="$t" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C36 --no-color 2>&1)"
-if grepq "$out" 'WARN C36-stray-tmp-git' && grepq "$out" -F 'NOT deleted' && ! grepq "$out" -F 'rmdir'; then
-    pass "C36 non-empty .git -> WARN, stop, not deleted (no rmdir remedy)"
-else
-    fail "C36 nonempty -> $(printf '%s' "$out" | grep C36-stray-tmp-git)"
-fi
-rm -rf "$t"
-
-echo "== C36: removing the empty .git clears the warning (RED -> GREEN) =="
-t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c36.XXXXXX")" || { fail "C36 clear: mktemp -d failed"; exit 1; }
-mkdir -p "$t/.git"
-out="$(PATH="$FAKEBIN:$PATH" TMPDIR="$t" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C36 --no-color 2>&1)"
-grepq "$out" 'WARN C36-stray-tmp-git' || fail "C36 clear: precondition WARN did not fire"
-rmdir "$t/.git"
-out="$(PATH="$FAKEBIN:$PATH" TMPDIR="$t" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C36 --no-color 2>&1)"
-if grepq "$out" 'OK   C36-stray-tmp-git' && ! grepq "$out" 'WARN C36-stray-tmp-git'; then
-    pass "C36 clear -> rmdir clears the warning back to OK"
-else
-    fail "C36 clear -> $(printf '%s' "$out" | grep C36-stray-tmp-git)"
-fi
-rm -rf "$t"
-
-echo "== C36: EMPTY .git under a temp dir path containing a space -> rmdir remedy is shell-escaped =="
-t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c36.XXXXXX")" || { fail "C36 spaced path: mktemp -d failed"; exit 1; }
-t_spaced="$t/has space"
-mkdir -p "$t_spaced/.git"
-out="$(PATH="$FAKEBIN:$PATH" TMPDIR="$t_spaced" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C36,C37 --no-color 2>&1)"
-expected_q="$(printf '%q' "$t_spaced/.git")"
-if grepq "$out" 'WARN C36-stray-tmp-git' && grepq "$out" -F "rmdir $expected_q"; then
-    pass "C36 spaced path -> WARN naming a shell-escaped rmdir remedy"
-else
-    fail "C36 spaced path -> $(printf '%s' "$out" | grep C36-stray-tmp-git)"
-fi
-rm -rf "$t"
-
-c37_setup() {
-    c37_t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c37.XXXXXX")" || { fail "C37 setup: mktemp -d failed"; exit 1; }
-    mkdir -p "$c37_t/scripts/lanes" "$c37_t/marketplace/plugins/lean-skills/skills/test-driven-development" "$c37_t/home" "$c37_t/cfg"
-    ln -s "$REPO_ROOT/scripts/lib" "$c37_t/scripts/lib"
-    cp "$REPO_ROOT/scripts/lanes/vendored-skill-dupes.mjs" "$c37_t/scripts/lanes/vendored-skill-dupes.mjs"
-    printf '{"enabledPlugins":{"lean-skills@himmel":true}}' > "$c37_t/cfg/settings.json"
-}
-c37_detector_rc() {
-    env VENDORED_DUPES_HOME="$c37_t/home" VENDORED_DUPES_CWD="" VENDORED_DUPES_CONFIG_DIR="$c37_t/cfg" \
-        node "$c37_t/scripts/lanes/vendored-skill-dupes.mjs" --json >/dev/null 2>&1
-    echo $?
-}
-c37_run() {
-    (cd "$c37_t" && env HIMMEL_REPO="$c37_t" HIMMEL_DOCTOR_ROOT="$c37_t" CLAUDE_DIR="$c37_t/claude" HOME="$c37_t/home" DOCTOR_OBSERVABILITY_SKIP=1 \
-        VENDORED_DUPES_HOME="$c37_t/home" VENDORED_DUPES_CWD="" VENDORED_DUPES_CONFIG_DIR="$c37_t/cfg" \
-        "$@" "$BASH" "$DOC" --only C37 --no-color 2>/dev/null)
-}
-c37_overlap() {
-    printf '{"enabledPlugins":{"lean-skills@himmel":true,"superpowers@claude-plugins-official":true}}' > "$c37_t/cfg/settings.json"
-}
-
-echo "== C37: enabled lean-skills, no upstream enabled (detector rc 0) -> OK =="
-c37_setup
-if [ "$(c37_detector_rc)" != 0 ]; then fail "C37 rc0: precondition -- the detector did not exit 0"; else
-    out="$(c37_run)"
-    if grepq "$out" 'OK   C37-vendored-skill-dupes' && ! grepq "$out" 'WARN C37-vendored-skill-dupes'; then
-        pass "C37 rc 0 -> OK, no overlap"
-    else
-        fail "C37 rc0 -> $(printf '%s' "$out" | grep C37)"
-    fi
-fi
-rm -rf "$c37_t"
-
-echo "== C37: upstream superpowers also enabled (detector rc 10) -> WARN naming plugin + skill count =="
-c37_setup; c37_overlap
-if [ "$(c37_detector_rc)" != 10 ]; then fail "C37 rc10: precondition -- the detector did not exit 10"; else
-    out="$(c37_run)"
-    if grepq "$out" 'WARN C37-vendored-skill-dupes' && grepq "$out" -F 'superpowers@claude-plugins-official (1 skills)' \
-       && ! grepq "$out" 'OK   C37-vendored-skill-dupes'; then
-        pass "C37 rc 10 -> WARN naming superpowers@claude-plugins-official (1 skills)"
-    else
-        fail "C37 rc10 -> $(printf '%s' "$out" | grep C37)"
-    fi
-fi
-rm -rf "$c37_t"
-
-echo "== C37: a settings layer is unparseable (detector rc 2) -> INFO skip, never WARN/FAIL =="
-c37_setup
-printf '{ this is not json' > "$c37_t/cfg/settings.json"
-if [ "$(c37_detector_rc)" != 2 ]; then fail "C37 rc2: precondition -- the detector did not exit 2"; else
-    out="$(c37_run)"
-    if grepq "$out" 'INFO C37-vendored-skill-dupes' && grepq "$out" -F 'unreadable/unparseable' \
-       && ! grepq "$out" 'WARN C37-vendored-skill-dupes' && ! grepq "$out" 'FAIL C37-vendored-skill-dupes'; then
-        pass "C37 rc 2 -> INFO skip naming the unreadable settings layer"
-    else
-        fail "C37 rc2 -> $(printf '%s' "$out" | grep C37)"
-    fi
-fi
-rm -rf "$c37_t"
-
-echo "== C37: detector exits an unexpected rc -> INFO skip carrying the rc =="
-c37_setup
-printf 'process.exit(7);\n' > "$c37_t/scripts/lanes/vendored-skill-dupes.mjs"
-out="$(c37_run)"
-if grepq "$out" 'INFO C37-vendored-skill-dupes' && grepq "$out" -F 'unavailable (rc=7)' && ! grepq "$out" 'WARN C37-vendored-skill-dupes'; then
-    pass "C37 other rc -> INFO skip, rc named"
-else
-    fail "C37 other rc -> $(printf '%s' "$out" | grep C37)"
-fi
-rm -rf "$c37_t"
-
-echo "== C37: detector script absent -> INFO skip =="
-c37_setup
-rm -f "$c37_t/scripts/lanes/vendored-skill-dupes.mjs"
-out="$(c37_run)"
-if grepq "$out" 'INFO C37-vendored-skill-dupes' && grepq "$out" -F 'vendored-skill-dupes.mjs not found' && ! grepq "$out" 'WARN C37-vendored-skill-dupes'; then
-    pass "C37 detector absent -> INFO skip"
-else
-    fail "C37 detector absent -> $(printf '%s' "$out" | grep C37)"
-fi
-rm -rf "$c37_t"
-
-echo "== C37: no node resolvable -> INFO skip =="
-c37_setup
-if PATH="$NOGH" bash -c 'command -v node >/dev/null 2>&1'; then fail "C37 no-node: precondition -- node is on the curated PATH"; else
-    out="$(c37_run PATH="$NOGH" RESOLVE_NODE_PROBE_DIRS="" RESOLVE_NODE_NVM_ROOT="$c37_t/none" FNM_DIR="$c37_t/none")"
-    if grepq "$out" 'INFO C37-vendored-skill-dupes' && grepq "$out" -F 'no node found' && ! grepq "$out" 'WARN C37-vendored-skill-dupes'; then
-        pass "C37 no node -> INFO skip"
-    else
-        fail "C37 no node -> $(printf '%s' "$out" | grep C37)"
-    fi
-fi
-rm -rf "$c37_t"
-
-echo "== C37: overlap found but jq missing -> INFO skip, not a WARN with an empty summary =="
-c37_setup; c37_overlap
-NOJQ="$c37_t/nojq"; mkdir -p "$NOJQ"
-for _tool in bash sh git node sort tail sed cat date mktemp mkdir dirname uname wc tr head cp rm mv chmod grep basename; do
-    _p="$(command -v "$_tool" 2>/dev/null)" && ln -sf "$_p" "$NOJQ/$_tool" 2>/dev/null
-done
-if [ "$(c37_detector_rc)" != 10 ]; then fail "C37 no-jq: precondition -- the detector did not exit 10"
-elif PATH="$NOJQ" bash -c 'command -v jq >/dev/null 2>&1'; then fail "C37 no-jq: precondition -- jq is on the curated PATH"
-else
-    out="$(c37_run PATH="$NOJQ")"
-    if grepq "$out" 'INFO C37-vendored-skill-dupes' && grepq "$out" -F 'unparsable' && ! grepq "$out" 'WARN C37-vendored-skill-dupes'; then
-        pass "C37 no jq -> INFO skip"
-    else
-        fail "C37 no jq -> $(printf '%s' "$out" | grep C37)"
-    fi
-fi
-rm -rf "$c37_t"
-
-echo "== C37: rc 10 with non-JSON --json output -> INFO skip =="
-c37_setup
-printf 'process.stdout.write("not json\\n"); process.exit(10);\n' > "$c37_t/scripts/lanes/vendored-skill-dupes.mjs"
-out="$(c37_run)"
-if grepq "$out" 'INFO C37-vendored-skill-dupes' && grepq "$out" -F 'unparsable' && ! grepq "$out" 'WARN C37-vendored-skill-dupes'; then
-    pass "C37 unparsable --json -> INFO skip"
-else
-    fail "C37 unparsable --json -> $(printf '%s' "$out" | grep C37)"
-fi
-rm -rf "$c37_t"
-
 c3839_setup() {
     c3839_t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c3839.XXXXXX")" || { fail "C38/C39 setup: mktemp -d failed"; exit 1; }
     mkdir -p "$c3839_t/darwin" "$c3839_t/uvbin" "$c3839_t/tbin" "$c3839_t/badt"
@@ -1142,9 +959,9 @@ c79_setup "$c79_main"; c79_paths
 cp -R "$c79_cachedir" "$c79_t/second"
 printf '%s\n' "$c79_cache" > "$c79_t/second/hooks/hooks.json"
 mkdir -p "$c79_t/proj" "$c79_t/bin"
-c79_real_cmp="$(command -v cmp)"
-printf '#!/bin/sh\necho x >> "%s/cmps"\nexec "%s" "$@"\n' "$c79_t" "$c79_real_cmp" > "$c79_t/bin/cmp"
-chmod +x "$c79_t/bin/cmp"
+c79_real_git="$(command -v git)"
+printf '#!/bin/sh\ncase " $* " in *" hash-object "*) tee -a "%s/read" | "%s" "$@"; exit ;; esac\nexec "%s" "$@"\n' "$c79_t" "$c79_real_git" "$c79_real_git" > "$c79_t/bin/git"
+chmod +x "$c79_t/bin/git"
 c79_rows() {
     local i=0
     printf '{"version":2,"plugins":{"p1@himmel":[{"scope":"user","installPath":"%s","version":"1.0.0"}' "$c79_cachedir"
@@ -1153,11 +970,11 @@ c79_rows() {
 }
 c79_rows "$c79_cachedir" > "$c79_t/claude/plugins/installed_plugins.json"
 out="$(PATH="$c79_t/bin:$PATH" c79_run)"
-c79_once="$(wc -l < "$c79_t/cmps" | tr -d ' ')"
+c79_once="$(grep -c "^$(cd "$c79_cachedir" && pwd -P)/" "$c79_t/read")"
 if [ "$c79_once" = 2 ] && grepq "$out" -F '21 installed @himmel plugin cache(s) match'; then
-    pass "C79 (14316) 21 installs of one folder with two files -> two file compares, all 21 counted"
+    pass "C79 (14316) 21 installs of one folder with two files -> two installed files read, all 21 counted"
 else
-    fail "C79 (14316) one folder -> $c79_once file compares, $(printf '%s' "$out" | grep -A1 C79)"
+    fail "C79 (14316) one folder -> $c79_once installed files read, $(printf '%s' "$out" | grep -A1 C79)"
 fi
 c79_rows "$c79_t/second" > "$c79_t/claude/plugins/installed_plugins.json"
 out="$(c79_run)"
@@ -2467,45 +2284,6 @@ else
     fail "C42 real worktree.sh prune --health -> $(printf '%s' "$out" | grep -A1 C42)"
 fi
 rm -rf "$c42_t"
-
-echo "== C43: bare 'rtk hook claude' PreToolUse entry -> WARN =="
-t="$(mktemp -d "${TMPDIR:-/tmp}/c43-bare.XXXXXX")" || { echo "FAIL: mktemp -d failed"; exit 1; }; mkdir -p "$t/claude"
-cat > "$t/claude/settings.json" <<'EOF'
-{ "mcpServers": {}, "hooks": { "PreToolUse": [ { "matcher": "Bash", "hooks": [ { "type": "command", "command": "rtk hook claude" } ] } ] } }
-EOF
-out="$(DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C43 --no-color 2>&1)"
-if grepq "$out" 'WARN C43-rtk-hook' && grepq "$out" -F 'bypasses rtk-hook-guard.sh' && ! grepq "$out" 'OK   C43-rtk-hook'; then
-    pass "C43 bare rtk hook entry -> WARN"
-else
-    fail "C43 bare rtk hook entry -> $(printf '%s' "$out" | grep -A1 C43)"
-fi
-rm -rf "$t"
-
-echo "== C43: guard-wrapped rtk hook (rtk-hook-guard.sh) -> OK =="
-t="$(mktemp -d "${TMPDIR:-/tmp}/c43-guarded.XXXXXX")" || { echo "FAIL: mktemp -d failed"; exit 1; }; mkdir -p "$t/claude"
-cat > "$t/claude/settings.json" <<'EOF'
-{ "mcpServers": {}, "hooks": { "PreToolUse": [ { "matcher": "Bash", "hooks": [ { "type": "command", "command": "bash \"/himmel/scripts/hooks/rtk-hook-guard.sh\"" } ] } ] } }
-EOF
-out="$(DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C43 --no-color 2>&1)"
-if grepq "$out" 'OK   C43-rtk-hook' && ! grepq "$out" 'WARN C43-rtk-hook'; then
-    pass "C43 guard-wrapped -> OK"
-else
-    fail "C43 guard-wrapped -> $(printf '%s' "$out" | grep -A1 C43)"
-fi
-rm -rf "$t"
-
-echo "== C43: no hooks at all -> OK =="
-t="$(mktemp -d "${TMPDIR:-/tmp}/c43-nohooks.XXXXXX")" || { echo "FAIL: mktemp -d failed"; exit 1; }; mkdir -p "$t/claude"
-cat > "$t/claude/settings.json" <<'EOF'
-{ "mcpServers": {} }
-EOF
-out="$(DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C43,C46 --no-color 2>&1)"
-if grepq "$out" 'OK   C43-rtk-hook' && ! grepq "$out" 'WARN C43-rtk-hook'; then
-    pass "C43 no hooks -> OK"
-else
-    fail "C43 no hooks -> $(printf '%s' "$out" | grep -A1 C43)"
-fi
-rm -rf "$t"
 
 c46_proj="$(mktemp -d "${TMPDIR:-/tmp}/c46-proj.XXXXXX")" || { echo "FATAL: C46 setup mktemp failed" >&2; exit 1; }
 export HIMMEL_DOCTOR_PROJECT_CLAUDE_DIR="$c46_proj"

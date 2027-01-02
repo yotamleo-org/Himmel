@@ -167,7 +167,7 @@ done << 'ROWS'
 .claude/settings.json scripts/guardrails/test-hook-probe.sh
 .claude/settings.json go:core
 scripts/hooks/run-hook-with-bash.js go:core
-scripts/lint/staticcheck/go.mod go:controlplane
+scripts/lint/staticcheck/go.mod go:core
 scripts/lint/gohygiene/main.go go:core
 .claude/agents/auditor.md scripts/test-agent-web-tools.sh
 scripts/himmel/phase/live scripts/himmel/test-phase-twice.sh
@@ -178,6 +178,9 @@ scripts/hooks/initiative-runbook.md scripts/hooks/test-inject-initiative.sh
 scripts/lib/provenance-read.sh scripts/test-uninstall-provenance.sh
 scripts/cr/test-impacted-suites.sh scripts/cr/test-impacted-suites-b.sh
 scripts/evidence/drivers/himmel/14349.sh scripts/evidence/test-driver-key-store.sh
+scripts/config-ui/public/app.js scripts/evidence/test-driver-key-store.sh
+scripts/config-ui/tests/fixtures/agui/happy-path.jsonl scripts/evidence/test-driver-key-store.sh
+scripts/docs/check-llms-links.sh scripts/ci/test-protected-limits.sh
 scripts/jira/src/release/chief-thread.ts scripts/cr/test-cr-guarded-closure.sh
 scripts/luna/qmd-reindex.sh scripts/cr/test-cr-guarded-closure.sh
 scripts/jira/src/client.ts scripts/handover/chief-kit/test-proof-transition.py
@@ -641,14 +644,12 @@ for broken in run-shell-tests.sh gen-commands-catalog.mjs gen-secrets-doc.mjs ge
     elif [ "$(grep -c '^FAIL ' "$fx/log")" = 1 ] && grep '^FAIL ' "$fx/log" | grep -F "$named" > /dev/null; then pass "red when $broken is, and only for it"
     else fail "red, but not for $broken alone: $(grep '^FAIL ' "$fx/log")"; fi
 done
-for module in core controlplane; do
-    if awk '/^[a-z]/ { on = 0 } /^on:/ { on = 1 } on && /^  [a-z_]+:/ { pr = ($1 == "pull_request:") } on && pr && $0 == "      - \047" m "/**\047" { found = 1 } END { exit !found }' m="$module" "$repo/.github/workflows/$module.yml" \
-        && grep -q 'go test' "$repo/.github/workflows/$module.yml"; then
-        pass "$module.yml runs go test for a pull request that changes $module/"
-    else
-        fail "nothing runs go test for a pull request that changes $module/"
-    fi
-done
+if awk '/^[a-z]/ { on = 0 } /^on:/ { on = 1 } on && /^  [a-z_]+:/ { pr = ($1 == "pull_request:") } on && pr && $0 == "      - \047core/**\047" { found = 1 } END { exit !found }' "$repo/.github/workflows/core.yml" \
+    && grep -q 'go test' "$repo/.github/workflows/core.yml"; then
+    pass "core.yml runs go test for a pull request that changes core/"
+else
+    fail "nothing runs go test for a pull request that changes core/"
+fi
 
 floor=scripts/lanes/test-keep-floor.sh
 got=$(cd "$repo" && bash "$pick" scripts/lib/override-env.sh 2> /dev/null | cut -f1)

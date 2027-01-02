@@ -37,6 +37,7 @@ updates:
       - "/scripts/himmel-run"
       - "/scripts/hooks"
       - "/scripts/hooks/license-scanner"
+      - "/scripts/lib/key-stores/1password"
       - "/marketplace/plugins/himmel-ops/hooks"
       - "/marketplace/plugins/obsidian-triage/tools"
       - "/plugins/himmel-gh"
@@ -85,7 +86,6 @@ updates:
       prefix: "chore(deps)"
     directories:
       - "/core"
-      - "/controlplane"
       - "/scripts/lint/gohygiene"
       - "/scripts/lint/staticcheck"
     schedule:

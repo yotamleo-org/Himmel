@@ -416,17 +416,18 @@ the [Telegram bridge](../telegram-bridge.md) page.
 mkdir -p ~/.claude/channels/telegram
 ```
 
-Create the file so that only you can read it, then open it in an editor. This keeps a file you
-already have:
+Run this in your own terminal and paste the token when it asks. It goes into the keyring of your
+computer:
+
+```bash
+bash scripts/lib/himmel-secrets put --bridge TELEGRAM_BOT_TOKEN
+```
+
+If the computer has no keyring, the command says so. Then put the token into a file that only you
+can read, as one line `TELEGRAM_BOT_TOKEN=<your bot token>`:
 
 ```bash
 (umask 077; touch ~/.claude/channels/telegram/.env) && chmod 600 ~/.claude/channels/telegram/.env
-```
-
-Add one line to the file:
-
-```bash
-TELEGRAM_BOT_TOKEN=<your bot token>
 ```
 
 **Step 2. List who may talk to the bot.** Create `~/.claude/channels/telegram/access.json`. Put
@@ -1805,7 +1806,7 @@ The steps for each scope are in the marketplace README: [remove, or move between
 
 Every Claude Code session is auto-captured to the Luna vault as a structured note under `sessions/YYYY/MM/YYYY-MM-DD-HHMM-<repo>-<branch>.md` via a `SessionEnd` hook. Full schema + opt-out in [`docs/luna/end-session-wiki.md`](../luna/end-session-wiki.md).
 
-A session under 60 s writes no note; the threshold is `min_duration_seconds` (default `60`) in the repo's `.claude/end-session-wiki.json`, which the install does not create, so set it there to change it.
+A short session writes a note too. To leave short ones out, set `min_duration_seconds` in the repo's `.claude/end-session-wiki.json`, which the install does not create.
 
 A vault install wires this hook for you: `adopt.sh --profile all` or `luna` (a vault install, not the way to install himmel into one project, which is [`--scope project` with the default `core` profile](install.md)), and the wizard's existing-vault step. The per-repo tiers of `/end-session-wiki-setup` write only `.claude/end-session-wiki.json`, so for those, and for a machine installed before the install wired it, add the block to `~/.claude/settings.json` yourself (back the file up first):
 

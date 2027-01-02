@@ -38,7 +38,7 @@ finish() {
     local sid chief=1 home all
     case "$payload" in
         *[Nn][Ee][Ee][Dd][Ss]' '[Yy][Oo][Uu]*|*'?'*)
-            sid="$(printf '%s' "$payload" | HOME=/dev/null _bounded jq -r '.session_id // "" | tostring' 2>/dev/null)" || sid=""  # swallow-ok: no session id is no chief
+            sid="$(printf '%s' "$payload" | HOME=/dev/null _bounded jq -r '.session_id // "" | tostring' 2>/dev/null)" || sid=""
             if [ -n "$sid" ] && command -v bun >/dev/null 2>&1; then
                 if [ -n "${NEEDS_YOU_CHIEF_PROBE:-}" ]; then
                     "$NEEDS_YOU_CHIEF_PROBE" "$sid" && chief=0
@@ -70,7 +70,7 @@ transcript="${fields#*$'\n'}"
 [ -f "$transcript" ] && [ -r "$transcript" ] || exit 0
 
 WINDOW=8388608
-size="$(_bounded wc -c < "$transcript" 2>/dev/null | tr -d ' ')" || exit 0  # swallow-ok: an unreadable transcript is let through
+size="$(_bounded wc -c < "$transcript" 2>/dev/null | tr -d ' ')" || exit 0
 case "$size" in ''|*[!0-9]*) exit 0 ;; esac
 
 # shellcheck disable=SC2016  # $-names belong to jq

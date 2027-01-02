@@ -1,5 +1,3 @@
-controlplane/internal/auth/fakes_test.go	fakes and the env helper for the auth tests; no test function
-controlplane/internal/route/fakes_test.go	in-memory fakes and request helpers; no test function
 core/internal/cli/pins_test.go	pin helpers for the report tests; no test function
 scripts/eval/review-panel/test_review_panel_lib.sh	sourced library of helpers; no test rows
 scripts/evidence/drivers/himmel/12838.check.py	helper that the proof script 12838.sh starts

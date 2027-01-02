@@ -608,6 +608,13 @@ Today `.codex/hooks.json` has five entries, one per moment, and
   never read as one. `scripts/codex/test-codex-hook-chains.sh` pins the text of
   every entry, and programs read the members through
   `scripts/codex/hook-chains.mjs`.
+- **Antigravity's adapter asks the same program.** `scripts/himmel/phase/antigravity`
+  names its questions and their checks: a shell command, a file read, the new
+  rows of the transcript, and the three checks after a call. The adapter asks
+  only when its own list is the same and `phase-pin.sh` names the entry, which the
+  change that names the next build of the program does. Before a call an allow still prints
+  nothing at all; after a fault of the program the chain runs as before. Its own
+  rules and the reading of the transcript stay in the adapter.
 - **The separator is `+`, never `,`.** A chain cut at a comma would run only
   its first guardrail, with nothing downstream able to detect it, so
   `test-codex-hook-parity.sh` refuses a comma outright.

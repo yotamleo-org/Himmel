@@ -519,7 +519,7 @@ _pair_setup() {
     _PAIR_HIT="${_ps_rest#* }"
     [ "$_PAIR_BASE" != none ] || _PAIR_BASE=""
     _PAIR=1
-    _PAIR_RUN="$(od -An -N16 -tx1 /dev/urandom 2>/dev/null | tr -d ' \n')"  # swallow-ok: a short run id falls back to a hash
+    _PAIR_RUN="$(od -An -N16 -tx1 /dev/urandom 2>/dev/null | tr -d ' \n')"
     grep -qE '^[0-9a-f]{32}$' <<< "$_PAIR_RUN" || _PAIR_RUN="$(printf '%s%s' "$$" "$(date +%s)" | sha256sum | cut -c1-32)"
     _PM_RUN="$_PAIR_RUN"
 
@@ -553,7 +553,7 @@ _pair_setup() {
 
     _PAIR_CTX="$PANEL_SPOOL_DIR/ctx.json"
     declare -F critics_config_resolve >/dev/null 2>&1 || . "$SCRIPT_DIR/../lib/critics-config.sh" 2>/dev/null
-    _ps_origin="$(git -C "$REVIEW_ROOT" config --get remote.origin.url 2>/dev/null)" || _ps_origin=""  # swallow-ok: an empty origin fails the context verb closed
+    _ps_origin="$(git -C "$REVIEW_ROOT" config --get remote.origin.url 2>/dev/null)" || _ps_origin=""
     if [ -z "$_PAIR_CFG" ]; then
         if critics_config_resolve "$SCRIPT_DIR" > "$PANEL_SPOOL_DIR/slot.json" 2>/dev/null \
             && node "$_PAIR_PY" context --root "$REVIEW_ROOT" --branch "$REVIEW_BRANCH" --head "$REVIEW_HEAD" \
@@ -562,7 +562,7 @@ _pair_setup() {
             CTX="$_PAIR_CTX" _pair_js slotdig > "$PANEL_SPOOL_DIR/slotdig.tsv" 2>/dev/null || : > "$PANEL_SPOOL_DIR/slotdig.tsv"
         else
             _PAIR_CFG="config-error"
-            _PAIR_CFG_WHY="$(head -n 1 "$PANEL_SPOOL_DIR/ctx.err" 2>/dev/null)"  # swallow-ok: the diagnostic is optional detail
+            _PAIR_CFG_WHY="$(head -n 1 "$PANEL_SPOOL_DIR/ctx.err" 2>/dev/null)"
         fi
     fi
     return 0
@@ -587,7 +587,7 @@ _pair_loop() {
         _pl_acc="$(_pair_a_arg)"
         if ! _pl_list="$(node "$_PAIR_PY" candidates --context "$_PAIR_CTX" --accepted "$_pl_acc" 2> "$PANEL_SPOOL_DIR/cand.err" | _pair_js candslugs)" \
             || [ -s "$PANEL_SPOOL_DIR/cand.err" ]; then
-            _PAIR_CFG_WHY="$(head -n 1 "$PANEL_SPOOL_DIR/cand.err" 2>/dev/null)"  # swallow-ok: the diagnostic is optional detail
+            _PAIR_CFG_WHY="$(head -n 1 "$PANEL_SPOOL_DIR/cand.err" 2>/dev/null)"
             case "$_PAIR_CFG_WHY" in
                 *"disabled by the overlay"*) _PAIR_CFG="pair-row-disabled" ;;
                 *) _PAIR_CFG="config-error" ;;
@@ -609,12 +609,12 @@ _pair_loop() {
         _pl_rec="$PANEL_SPOOL_DIR/rec-${_pl_next//\//_}.json"
         if ! node "$_PAIR_PY" dispatch --context "$_PAIR_CTX" --slug "$_pl_next" > "$_pl_rec" 2> "$PANEL_SPOOL_DIR/disp.err"; then
             _PAIR_CFG="config-error"
-            _PAIR_CFG_WHY="$(head -n 1 "$PANEL_SPOOL_DIR/disp.err" 2>/dev/null)"  # swallow-ok: the diagnostic is optional detail
+            _PAIR_CFG_WHY="$(head -n 1 "$PANEL_SPOOL_DIR/disp.err" 2>/dev/null)"
             echo "critic-panel.sh: config-error: ${_PAIR_CFG_WHY:-no dispatch record for $_pl_next}" >&2
             break
         fi
         IFS="$_TAB" read -r _pl_model _pl_prov _pl_chain _pl_fbprov _pl_trig _pl_disp <<< "$(REC="$_pl_rec" _pair_js rec)"
-        IFS="$_TAB" read -r _pl_persp _pl_rtimeout <<< "$(PY="$_PAIR_PY" ANCHOR="$_pair_anchor" SLUG="$_pl_next" _pair_js rowinfo 2>/dev/null)"  # swallow-ok: empty row info keeps the defaults
+        IFS="$_TAB" read -r _pl_persp _pl_rtimeout <<< "$(PY="$_PAIR_PY" ANCHOR="$_pair_anchor" SLUG="$_pl_next" _pair_js rowinfo 2>/dev/null)"
         [ "$_pl_chain" = "-" ] && _pl_chain=""
         [ "$_pl_fbprov" = "-" ] && _pl_fbprov=""
         [ "$_pl_trig" = "-" ] && _pl_trig=""
@@ -757,11 +757,11 @@ _pair_split_stage() {
         return 0
     fi
     _PAIR_SPLIT=1
-    _ss_wrote="$(printf '%s' "$_ss_sum" | node -e 'process.stdout.write(String(JSON.parse(require("fs").readFileSync(0, "utf8")).wrote))' 2>/dev/null)"  # swallow-ok: an unparsed summary reads as zero
+    _ss_wrote="$(printf '%s' "$_ss_sum" | node -e 'process.stdout.write(String(JSON.parse(require("fs").readFileSync(0, "utf8")).wrote))' 2>/dev/null)"
     if [ "$_ss_wrote" != true ]; then
         echo "critic-panel.sh: the advisory side file could not be written; suggestions stay on the ledger as findings" >&2
     else
-        _ss_n="$(printf '%s' "$_ss_sum" | node -e 'process.stdout.write(String(JSON.parse(require("fs").readFileSync(0, "utf8")).withheld))' 2>/dev/null)"  # swallow-ok: an unparsed summary reads as zero
+        _ss_n="$(printf '%s' "$_ss_sum" | node -e 'process.stdout.write(String(JSON.parse(require("fs").readFileSync(0, "utf8")).withheld))' 2>/dev/null)"
         _PAIR_WITHHELD="${_ss_n:-0}"
         if [ -s "$PANEL_SPOOL_DIR/withheld.ids" ]; then
             while IFS= read -r _ss_id; do
@@ -1186,17 +1186,17 @@ _fork_upstream_base() {
     _fk_upl="$(printf '%s' "$_fk_up" | tr '[:upper:]' '[:lower:]')"
     _fk_remote=""
     for _r in $(git -C "$1" remote); do
-        case "$(git -C "$1" remote get-url "$_r" 2>/dev/null | tr '[:upper:]' '[:lower:]')" in  # swallow-ok: fork detection is best effort; a failure keeps the normal base...head review
+        case "$(git -C "$1" remote get-url "$_r" 2>/dev/null | tr '[:upper:]' '[:lower:]')" in
             *"/$_fk_upl"|*"/$_fk_upl.git"|*":$_fk_upl"|*":$_fk_upl.git") _fk_remote="$_r"; break ;;
         esac
     done
     [ -n "$_fk_remote" ] || return 0
-    _fk_bmb="$(git -C "$1" merge-base "$2" "$3" 2>/dev/null)" || return 0  # swallow-ok: fork detection is best effort; a failure keeps the normal base...head review
+    _fk_bmb="$(git -C "$1" merge-base "$2" "$3" 2>/dev/null)" || return 0
     _ref="$(git -C "$1" symbolic-ref -q "refs/remotes/$_fk_remote/HEAD")" || return 0
-    _mb="$(git -C "$1" merge-base "$_ref" "$3" 2>/dev/null)" || return 0  # swallow-ok: fork detection is best effort; a failure keeps the normal base...head review
+    _mb="$(git -C "$1" merge-base "$_ref" "$3" 2>/dev/null)" || return 0
     [ "$_mb" != "$_fk_bmb" ] || return 0
     git -C "$1" merge-base --is-ancestor "$_fk_bmb" "$_mb" 2>/dev/null || return 0
-    _fk_n="$(git -C "$1" rev-list --count "$_fk_bmb..$_mb" 2>/dev/null)" || return 0  # swallow-ok: fork detection is best effort; a failure keeps the normal base...head review
+    _fk_n="$(git -C "$1" rev-list --count "$_fk_bmb..$_mb" 2>/dev/null)" || return 0
     echo "critic-panel.sh: fork PR — reviewing only our authored delta; $_fk_n upstream-authored commit(s) excluded (${_ref#refs/remotes/})" >&2
     printf '%s\n' "$_mb"
 }
@@ -1290,7 +1290,7 @@ if [ "${_SKIP_LEDGER:-0}" != "1" ]; then
     fi
     export REVIEW_ROOT CR_TARGET_HEAD="$REVIEW_HEAD" CR_TARGET_BRANCH="$REVIEW_BRANCH" CR_LEDGER="$PANEL_LEDGER"
     if [ -z "${CR_TARGET_PR:-}" ]; then
-        CR_TARGET_PR="$(gh pr list --state open --head "$REVIEW_BRANCH" --json number --jq '.[0].number' 2>/dev/null || true)"  # swallow-ok: no PR (or no gh) leaves the key empty
+        CR_TARGET_PR="$(gh pr list --state open --head "$REVIEW_BRANCH" --json number --jq '.[0].number' 2>/dev/null || true)"
     fi
     export CR_TARGET_PR
 fi
@@ -2388,7 +2388,7 @@ total=$((total + _fm_total))
 
 _floor_local=""
 if [ -z "${CRITICS_JSON:-}" ] && command -v _ccfg_local_path >/dev/null 2>&1; then
-    _floor_local="$(_ccfg_local_path "$SCRIPT_DIR" 2>/dev/null)" || _floor_local=""  # swallow-ok: no overlay path leaves the base floor
+    _floor_local="$(_ccfg_local_path "$SCRIPT_DIR" 2>/dev/null)" || _floor_local=""
     [ -f "$_floor_local" ] || _floor_local=""
 fi
 _floor="$(FLOOR_SRC="${CRITICS_JSON:-$_REG_BASE}" FLOOR_LOCAL="$_floor_local" REG="$REG" node -e '
@@ -2443,7 +2443,7 @@ fi
 _fl_class=critics-unavailable
 [ "$_fl_why" != "codex ran out" ] || _fl_class=codex-exhausted
 if [ -n "$_fl_why" ]; then
-    _sf_line="$(bash "$SCRIPT_DIR/single-family.sh" 2>/dev/null)" || _sf_line=""  # swallow-ok: an unreadable resolver declares no family, so the existing floor logic runs
+    _sf_line="$(bash "$SCRIPT_DIR/single-family.sh" 2>/dev/null)" || _sf_line=""
     case "$_sf_line" in
         "mode=declared "*family=claude)
             echo "critic-panel.sh: single review family ${_sf_line##*family=} is declared - the unsigned panel floor is skipped; floor-review.sh runs the signed floor review" >&2

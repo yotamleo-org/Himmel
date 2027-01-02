@@ -59,12 +59,12 @@ gnu_canon() {
 canon_path() {
     local p="$1" out=""
     [ -n "$p" ] || return 1
-    if out=$(gnu_canon -- "$p") && [ -n "$out" ]; then # swallow-ok: falls back to python3 below
+    if out=$(gnu_canon -- "$p") && [ -n "$out" ]; then
         printf '%s' "${out%/}"
         return 0
     fi
     if command -v python3 >/dev/null 2>&1; then
-        out=$(python3 -I -c 'import sys,pathlib;print(pathlib.Path(sys.argv[1]).resolve(strict=False).as_posix())' "$p" 2>/dev/null) && [ -n "$out" ] && { # swallow-ok: canon_path returns 1 on failure and callers fail closed
+        out=$(python3 -I -c 'import sys,pathlib;print(pathlib.Path(sys.argv[1]).resolve(strict=False).as_posix())' "$p" 2>/dev/null) && [ -n "$out" ] && {
             printf '%s' "${out%/}"
             return 0
         }
@@ -95,7 +95,7 @@ resolve_primary_root() {
         return 0
     fi
     if command -v git >/dev/null 2>&1; then
-        common="$(git -C "$base" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || common="" # swallow-ok: non-git fallback resolves relative to script dir below
+        common="$(git -C "$base" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || common=""
         if [ -n "$common" ] && [ -d "$common" ]; then
             root="$(dirname "$common")"
             if [ -f "$root/scripts/hooks/antigravity-hook-adapter.sh" ]; then
@@ -177,6 +177,30 @@ run_node_launcher() {
     node "$launcher" "$@"
 }
 
+program_entry() {
+    local g="" list="" f="" pin=""
+    PROGRAM_ENTRY=""
+    [ -e "${HOME:-}/.himmel/phase/himmel" ] && [ -f "$PRIMARY_ROOT/scripts/himmel/phase-entry.sh" ] || return 1
+    { pin="$(<"$PRIMARY_ROOT/scripts/hooks/lib/phase-pin.sh")"; } 2>/dev/null || return 1
+    for g in "$@"; do list="$list${list:+$'\n'}$g"; done
+    for f in "$PRIMARY_ROOT"/scripts/himmel/phase/agy-*.checks; do
+        [ -f "$f" ] && [ "$(<"$f")" = "$list" ] || continue
+        f="${f##*/}"
+        PROGRAM_ENTRY="${f%.checks}"
+        [[ "$pin" == *"export PHASE_PIN_ENTRY='$PROGRAM_ENTRY "* ]]
+        return
+    done
+    return 1
+}
+
+program_silent() {
+    local payload="$1" said=""
+    shift
+    program_entry "$@" || return 1
+    said="$(printf '%s' "$payload" | HIMMEL_ENTRY_VERDICT=1 bash -p "$PRIMARY_ROOT/scripts/himmel/phase-entry.sh" PostToolUse "$PROGRAM_ENTRY" 30 'exit 75' 2>&1)"
+    [ "$?" = 90 ] && [ -z "$said" ]
+}
+
 run_chain_with_payload() {
     local mode="$1" payload="$2"
     shift 2
@@ -211,8 +235,20 @@ run_chain_with_payload() {
         return 0
     fi
 
-    captured="$( { printf '%s' "$payload" | run_node_launcher --chain "${paths[@]}" 2>&1; printf 'EXIT:%s' "${PIPESTATUS[1]}"; } )"
-    code="${captured##*EXIT:}"
+    if [ "$mode" = gate ] && program_entry "$@"; then
+        # shellcheck disable=SC2016
+        local today='command -p sh "$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh" "$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js" --chain'
+        for g in "$@"; do today="$today \"\$CLAUDE_PROJECT_DIR/scripts/hooks/$g\""; done
+        captured="$( { printf '%s' "$payload" | HIMMEL_ENTRY_VERDICT=1 bash -p "$PRIMARY_ROOT/scripts/himmel/phase-entry.sh" PreToolUse "$PROGRAM_ENTRY" 60 "$today" 2>&1; printf 'EXIT:%s' "${PIPESTATUS[1]}"; } )"
+        case "${captured##*EXIT:}" in
+            90) code=0 ;;
+            2) code=2 ;;
+        esac
+    fi
+    if [ -z "$code" ]; then
+        captured="$( { printf '%s' "$payload" | run_node_launcher --chain "${paths[@]}" 2>&1; printf 'EXIT:%s' "${PIPESTATUS[1]}"; } )"
+        code="${captured##*EXIT:}"
+    fi
     out="${captured%EXIT:*}"
     out="${out%$'\n'}"; out="${out%$'\r'}"
 
@@ -300,14 +336,18 @@ resolve_deferred_taint() {
         step="${f##*.pending.agy-}"
         case "$step" in '' | *[!0-9]*) continue ;; esac
         nok=false
-        case "$(cat -- "$f" 2>/dev/null)" in update_steps | exit_plan_mode | ask_question | send_message) nok=true ;; esac # swallow-ok: an unreadable mark reads as no tool, which keeps the null-content hold
+        case "$(cat -- "$f" 2>/dev/null)" in update_steps | exit_plan_mode | ask_question | send_message) nok=true ;; esac
         # shellcheck disable=SC2016
         payload="$(step_lines "$tr" "$step" "$art" "$nok" | jq -nRc --argjson s "$step" --arg sid "$sid" --arg k "$STEP_NONCE" --argjson nok "$nok" "$STEP_JQ"'
             collect($s; $nok; $k) | select(.found)
-            | {hook_event_name: "PostToolUse", session_id: $sid, tool_name: "", tool_input: {},
+            | {session_id: $sid, hook_event_name: "PostToolUse", tool_name: "transcript", tool_input: {},
                tool_response: {stdout: .text, error: ""}}')" || continue
         [ -n "$payload" ] || continue
         [ -f "$PRIMARY_ROOT/scripts/hooks/peer-taint-mark.sh" ] || continue
+        if program_silent "$payload" peer-taint-mark.sh detect-token-in-output.sh; then
+            rm -f -- "$f"
+            continue
+        fi
         captured="$( { printf '%s' "$payload" | run_node_launcher --chain "$PRIMARY_ROOT/scripts/hooks/peer-taint-mark.sh" 2>&1; printf 'EXIT:%s' "${PIPESTATUS[1]}"; } )"
         if [ -n "${captured%EXIT:*}" ]; then printf '%s\n' "${captured%EXIT:*}" >&2; fi
         [ "${captured##*EXIT:}" = 0 ] && rm -f -- "$f"
@@ -363,11 +403,15 @@ sweep_new_rows() {
             [inputs | fromjson? | select(type == "object" and .content != null and .type != "USER_INPUT" and .type != "PLANNER_RESPONSE")
              | .content | if type == "string" then . else tojson end] as $t
             | if ($t | length) > 0 then
-                {hook_event_name: "PostToolUse", session_id: $sid, tool_name: "", tool_input: {},
+                {session_id: $sid, hook_event_name: "PostToolUse", tool_name: "transcript", tool_input: {},
                  tool_response: {stdout: ($t | join("\n")), error: ""}}
               else empty end')" || { assume_peer_taint "$sid" "the transcript rows after byte $off could not be read for a scan" ""; return 0; }
         if [ -n "$payload" ]; then
             [ -f "$PRIMARY_ROOT/scripts/hooks/peer-taint-mark.sh" ] || return 0
+            if program_silent "$payload" peer-taint-mark.sh detect-token-in-output.sh; then
+                off=$((off + used))
+                continue
+            fi
             captured="$( { printf '%s' "$payload" | run_node_launcher --chain "$PRIMARY_ROOT/scripts/hooks/peer-taint-mark.sh" 2>&1; printf 'EXIT:%s' "${PIPESTATUS[1]}"; } )"
             if [ -n "${captured%EXIT:*}" ]; then printf '%s\n' "${captured%EXIT:*}" >&2; fi
             if [ "${captured##*EXIT:}" != 0 ]; then
@@ -408,8 +452,8 @@ run_post_markers() {
            elif $mt == "Read" then {file_path: ($a.Path // "")}
            else $a end) as $ti
         | $c.found, {
-            hook_event_name: "PostToolUse",
             session_id: ($in.conversationId // ""),
+            hook_event_name: "PostToolUse",
             tool_use_id: ($in.toolCall.id // ""),
             tool_name: $mt,
             tool_input: $ti,
@@ -422,6 +466,10 @@ run_post_markers() {
     if [ "$found" != "true" ]; then
         why="no finished transcript record for this step in '$tr' (file missing or unreadable, no record, or the record is still running with no task log or output file to read)"
     fi
+    case "$tool" in
+        edit_file | write_file) ;;
+        *) if [ -z "$why" ] && program_silent "$payload" phi-read-mark.sh peer-taint-mark.sh detect-token-in-output.sh; then return 0; fi ;;
+    esac
     run_chain_with_payload post "$payload" phi-read-mark.sh
     case "$tool" in
         edit_file | write_file) return 0 ;;
@@ -1039,8 +1087,8 @@ build_claude_payload() {
            elif $mode == "lazy" then ($a.Arguments // {})
            else $a end) as $ti
         | {
-            hook_event_name: "PreToolUse",
             session_id: ($in.conversationId // ""),
+            hook_event_name: "PreToolUse",
             tool_use_id: ($in.toolCall.id // ""),
             tool_name: $mt,
             tool_input: $ti,
@@ -1280,7 +1328,7 @@ case "$RAW_TOOL" in
                 /*) ;;
                 *) emit_deny "antigravity-hook-adapter: invoke_subagent Workspace branch needs an absolute session folder to stay inside the guarded tree" ;;
             esac
-            SUB_TOP="$(git -C "$AGENT_CWD" rev-parse --show-toplevel 2>/dev/null)" || SUB_TOP="" # swallow-ok: a non-git session folder is refused just below
+            SUB_TOP="$(git -C "$AGENT_CWD" rev-parse --show-toplevel 2>/dev/null)" || SUB_TOP=""
             [ -n "$SUB_TOP" ] || emit_deny "antigravity-hook-adapter: invoke_subagent Workspace branch is refused: the session folder is not a git checkout, so its copy is outside the guarded tree"
             SUB_TOP="$(canon_path "$SUB_TOP")" || emit_deny "antigravity-hook-adapter: cannot canonicalize the session checkout — fail closed"
             # shellcheck disable=SC2016

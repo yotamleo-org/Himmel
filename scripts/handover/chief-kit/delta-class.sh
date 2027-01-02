@@ -134,8 +134,8 @@ if git merge-base --is-ancestor "$J" "$N" 2>/dev/null; then anc=1; else [ "$?" -
 if [ "$anc" -eq 1 ]; then
     git rev-list --merges "$J..$N" > "$work/merges.txt" 2>/dev/null || trust "cannot list the merges of $J..$N"
     if [ -s "$work/merges.txt" ]; then
-        mbN=$(git merge-base origin/main "$N" 2>/dev/null) || trust "no merge base of origin/main and $N" # swallow-ok: no merge base fails closed to trust on this line
-        mbJ=$(git merge-base origin/main "$J" 2>/dev/null) || trust "no merge base of origin/main and $J" # swallow-ok: no merge base fails closed to trust on this line
+        mbN=$(git merge-base origin/main "$N" 2>/dev/null) || trust "no merge base of origin/main and $N"
+        mbJ=$(git merge-base origin/main "$J" 2>/dev/null) || trust "no merge base of origin/main and $J"
         : > "$work/authored.txt"
         while IFS= read -r m; do
             mline=$(git rev-list --parents -n 1 "$m" 2>/dev/null) || trust "cannot read merge $m" # swallow-ok: an unreadable merge fails closed to trust on this line
@@ -200,7 +200,7 @@ for f in "${VFILES[@]}"; do
 done
 
 if [ -z "$LEDGER" ]; then
-    common=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || trust "cannot find the git common dir" # swallow-ok: no git dir fails closed to trust on this line
+    common=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || trust "cannot find the git common dir"
     LEDGER="$common/cr-critic-scores.jsonl"
 fi
 [ -r "$LEDGER" ] || trust "ledger $LEDGER is unreadable"
@@ -240,7 +240,7 @@ done < "$work/numstat.z"
 while IFS=$'\t' read -r fp lo hi; do
     [ -n "$fp" ] || continue
     case "/$fp/" in */./*|*/../*|//*) trust "finding path '$fp' is not a plain repo-root path" ;; esac
-    [ "$(git cat-file -t "$J:$fp" 2>/dev/null)" = blob ] || trust "finding path '$fp' is not a file at $J" # swallow-ok: an unreadable path fails closed to trust on this line
+    [ "$(git cat-file -t "$J:$fp" 2>/dev/null)" = blob ] || trust "finding path '$fp' is not a file at $J"
     if [ -z "$lo" ]; then
         grep -qxF -- "$fp" "$work/names.txt" && fin finding
     fi

@@ -757,7 +757,7 @@ Open a PR from a worktree branch instead.</code></pre></div>
 <tr><td><code>pipeline</code></td><td>Daily: pulls in what you clipped and writes summaries into the vault. Uses your Claude usage.</td><td>a vault exists</td></tr>
 <tr><td><code>qmd</code></td><td>Daily: re-indexes the vault for search. No model usage.</td><td>a vault exists</td></tr>
 <tr><td><code>vault-stall</code></td><td>Every 15 minutes: notices when the vault stops saving itself to git, clears a few known harmless causes, and alerts you.</td><td>a vault exists</td></tr>
-<tr><td><code>t3-notes</code></td><td>Every 5 minutes: writes a session note into the vault for each T3 Code thread that finished a turn.</td><td>a vault exists</td></tr>
+<tr><td><code>t3-notes</code></td><td>Every 5 minutes: writes a session note into the vault for each session of every agent, in T3 Code or in a terminal.</td><td>a vault exists</td></tr>
 <tr><td><code>doctor</code></td><td>Daily health check of your install; reports, fixes nothing.</td><td>always</td></tr>
 </tbody>
 </table>
@@ -849,7 +849,6 @@ Open a PR from a worktree branch instead.</code></pre></div>
   <div class="wrap">
     <p>himmel is open source. Questions and bugs: the issue tracker on GitHub.</p>
     <nav aria-label="More">
-      <a href="why-himmel/">Why himmel</a>
       <a href="getting-started/">Getting started</a>
       <a href="setup/install/">Install</a>
       <a href="daily-loop/">The daily loop</a>

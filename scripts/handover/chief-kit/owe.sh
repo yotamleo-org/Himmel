@@ -110,7 +110,7 @@ not_a_commit() {
     key="$(printf '%s' "$1" | tr 'A-F' 'a-f')"
     while read -r id; do
         n=$((n + 1))
-        kind="$(git_clean -C "$dir" cat-file -t "$id" 2>/dev/null)"  # swallow-ok: a failed lookup leaves no kind, so the key is refused
+        kind="$(git_clean -C "$dir" cat-file -t "$id" 2>/dev/null)"
     done < <(git_clean -C "$dir" rev-parse --disambiguate="$key" 2>/dev/null)
     [ "$n" -eq 1 ] && [ "$kind" = commit ] && return 1
     return 0
@@ -123,7 +123,7 @@ on_origin_main() {
     local key id
     [[ $1 =~ ^[0-9a-fA-F]{7,40}$ ]] || return 1
     key="$(printf '%s' "$1" | tr 'A-F' 'a-f')"
-    id="$(git_clean -C "$KIT" rev-parse --disambiguate="$key" 2>/dev/null)"  # swallow-ok: a failed lookup leaves no id, so the key is refused
+    id="$(git_clean -C "$KIT" rev-parse --disambiguate="$key" 2>/dev/null)"
     git_clean -C "$KIT" show-ref --verify --quiet refs/remotes/origin/main || return 1
     git_clean -C "$KIT" merge-base --is-ancestor "$id" refs/remotes/origin/main 2>/dev/null
 }
@@ -134,7 +134,7 @@ mirror_status() {
 fix_newer_on_main() {
     local repo="${OWE_MAIN_REPO:-$KIT}" ref="${OWE_MAIN_REF:-origin/main}" ct
     [[ $1 =~ ^[0-9a-fA-F]{7,40}$ ]] || return 1
-    [ "$(git_clean -C "$repo" cat-file -t "$1" 2>/dev/null)" = commit ] || return 1  # swallow-ok: a failed lookup refuses the sha
+    [ "$(git_clean -C "$repo" cat-file -t "$1" 2>/dev/null)" = commit ] || return 1
     git_clean -C "$repo" merge-base --is-ancestor "$1" "$ref" 2>/dev/null || return 1
     ct="$(bash "$KIT/../../lib/landed-at.sh" "$repo" "$1" "$2")" || return 1
     [ "$ct" -gt "$2" ]
