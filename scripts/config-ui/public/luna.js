@@ -85,13 +85,13 @@ const tree = (lines) => `<div class="show show-tree"><pre>${lines.map(([text, fr
 const opt = (key, value, on, title, help, { tag = "", soon = false, type = "radio", sign = "" } = {}) => `<label class="opt${soon ? " no-go" : ""}"><input class="input" type="${type}" name="luna-${key}" data-luna="${key}" value="${esc(value)}"${on ? " checked" : ""}${soon ? " disabled" : ""}><b>${logo(sign)}${esc(title)}</b>${soon ? "<em>Coming soon</em>" : tag ? `<em>${esc(tag)}</em>` : ""}${help ? `<small>${esc(help)}</small>` : ""}</label>`;
 const rows = (label, options, role = "radiogroup") => `<div class="rows" role="${role}" aria-label="${esc(label)}">${options.join("")}</div>`;
 const button = (text, act, kind = "outline") => `<button class="btn" data-variant="${kind}" type="button" data-do="${esc(`luna:${act}`)}">${esc(text)}</button>`;
-const field = (id, label, value, more = "") => `<div class="luna-field"><label for="luna-${id}">${esc(label)}</label><input class="input" type="text" id="luna-${id}" name="luna-${id}" data-luna="${id}" value="${esc(value)}" spellcheck="false" autocomplete="off">${more}</div>`;
+const field = (id, label, value, more = "") => `<div class="field"><label for="luna-${id}">${esc(label)}</label><input class="input" type="text" id="luna-${id}" name="luna-${id}" data-luna="${id}" value="${esc(value)}" spellcheck="false" autocomplete="off">${more}</div>`;
 const NO_MODEL = "None, no model is used", TO_PROVIDER = "Only what your agent opens, to its provider", OFF = "Switch it off. Notes that are there stay.";
 
 function chooser(w, c) {
   const p = c.pick;
   const folder = (f) => `<div class="opt thing">${logo("Luna")}<b>${esc(f.name)}</b>${button("Open", `at=${f.path}`)}<small>${esc(count(f))}</small></div>`;
-  const inside = p ? `<div class="luna-dirs"><header><b>${esc(w.short(p.at))}</b>${p.up ? button("Up", `at=${p.up}`) : ""}${button("Take this folder", `take=${p.at}`)}</header>${p.folders.length ? rows("Folders", p.folders.map(folder), "group") : "<p>No folders in here.</p>"}</div>` : "";
+  const inside = p ? `<div class="dirs"><header><b>${esc(w.short(p.at))}</b>${p.up ? button("Up", `at=${p.up}`) : ""}${button("Take this folder", `take=${p.at}`)}</header>${p.folders.length ? rows("Folders", p.folders.map(folder), "group") : "<p>No folders in here.</p>"}</div>` : "";
   return `${field("dir", "Folder", c.dir, button("Choose folder", "pick"))}${c.error ? `<p class="none" role="alert">${esc(c.error)}</p>` : ""}${inside}`;
 }
 
@@ -106,7 +106,7 @@ function vaultMain(data, c, w) {
     opt("place", "folder", c.place === "folder", data.vaults.length ? "Another folder" : "A folder on this computer", "An Obsidian vault or any folder with Markdown files."),
     opt("place", "address", c.place === "address", "GitHub repository, not on this computer yet", "Himmel puts it in ~/Notes, with your own git sign-in. If git may not read it, nothing is made.", { sign: "GitHub" })];
   const more = c.place === "folder" ? chooser(w, c) : c.place === "address" ? field("address", "Address, like github.com/our-team/notes", c.address) : "";
-  return ask("Where is your vault?", rows("Where is your vault?", places) + more) + vaultInside(c, w) + (invites(data, c) ? ask("Ready?", `<p>${button("Switch Luna on", "on", "primary")}</p>`, "Nothing is made or changed before you click Save.") : "");
+  return ask("Where is your vault?", rows("Where is your vault?", places) + more) + (invites(data, c) ? ask("Ready?", `<p>${button("Switch Luna on", "on", "primary")}</p>`, "Nothing is made or changed before you click Save.") : "") + vaultInside(c, w);
 }
 
 function vaultInside(c, w) {
@@ -127,8 +127,8 @@ function vaultSide(data, c, w) {
 function projectsMain(data, c, w) {
   const mine = data.project, first = w.projects[0], other = first ?? (mine === "website" ? "game" : "website"), common = w.made ? "30-Resources" : "shared";
   const also = w.projects.map((p) => opt("also", p, c.also.includes(p), `Also read the notes of ${p}`, "For projects that belong together.", { type: "checkbox" }));
-  return ask("Two projects in one vault", tree([[`${w.home}/`], ["  For all projects.md", !w.known, "yours: what holds everywhere"], [`  ${w.folder}/`, !w.known],
-    [`    ${mine}/`, !w.held], ["      About.md", !w.held, "what it is, what is going on"], ["      sessions/", !w.held, "one note for each session"], [`    ${other}/`], ["      About.md"], ["      sessions/"], [`  ${common}/`, !w.known, "what more than one project needs"]]),
+  return ask("Two projects in one vault", tree([[`${w.home}/`], ["  For all projects.md", !w.known, "holds everywhere"], [`  ${w.folder}/`, !w.known],
+    [`    ${mine}/`, !w.held], ["      About.md", !w.held, "what it is, what is new"], ["      sessions/", !w.held, "one note for each session"], [`    ${other}/`], ["      About.md"], ["      sessions/"], [`  ${common}/`, !w.known, "for several projects"]]),
   first ? "Each project has its own folder." : `${mine} is yours, ${other} is an example. Each project you connect gets its own folder.`)
     + ask(`What an agent in ${mine} reads`, facts({ Always: `${mine}/, “For all projects.md” and ${common}/`, [`The notes of ${other}`]: c.also.includes(first) ? "Yes, you allowed it" : "No, unless you allow it" }) + (also.length ? rows("Other projects", also, "group") : ""));
 }
@@ -172,7 +172,7 @@ const KINDS = {
   "Team notes": { lead: "This vault is a git repository that others use too.", main: teamMain, side: teamSide, now: (_data, c) => (c.pull ? "When a session starts" : "You run git pull yourself") },
   "Weekly check": { lead: "Finds links that lead nowhere and notes nothing links to.", main: checkMain, side: checkSide, now: (_data, c) => (c.weekly ? "Once a week" : "No report") },
 };
-const SOON = { group: "Luna", name: "More jobs", id: "more-jobs", sign: "Luna", state: "soon", now: "Compounding, clips, sync, daily note", lead: "Not there yet. Nothing to set for now.", side: "",
+const SOON = { group: "Luna", name: "More jobs", id: "more-jobs", sign: "Luna", state: "soon", power: null, now: "Compounding, clips, sync, daily note", lead: "Not there yet. Nothing to set for now.", side: "",
   main: ask("What comes", facts({ Compounding: "Turns what your agents learned into notes you can keep.", "Daily clips": "Summarises saved pages and finds themes.", "Save and sync": "Commits and pushes the vault by itself.", "Your daily note": "Himmel adds its lines to the note you keep for the day." })) };
 const closed = (why) => `<section class="ask"><p class="none">${esc(why)}</p></section>`;
 
