@@ -1852,7 +1852,10 @@ def write_look(path: Path, verdict: str, seen: str | None = None) -> str:
             if verdict == "orders" and not fm.get("harvest_flag", "").startswith("injection-"):
                 pairs += [("harvest_flag", "harvest_flag: injection-suspect"),
                           ("harvest_flag_detail", "harvest_flag_detail: hidden-orders")]
-            _atomic_write(path, f"---\n{insert_frontmatter_pairs(fm_raw, pairs)}\n---\n{body}")
+            marked = f"---\n{insert_frontmatter_pairs(fm_raw, pairs)}\n---\n{body}"
+            if marked == text:
+                return verdict
+            _atomic_write(path, marked)
             _fm, _raw, disk_body, disk_ok = parse_frontmatter(path.read_text(encoding="utf-8"))
             if not disk_ok or disk_body != body:
                 _atomic_write(path, text)

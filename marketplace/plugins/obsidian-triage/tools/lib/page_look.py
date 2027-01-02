@@ -156,7 +156,7 @@ def look(text, model):
     text = OWN_WORDS.sub("", OWN_MARKS.sub("", text))
     windows = [text[i:i + WINDOW] for i in range(0, max(len(text) - OVERLAP, 1), WINDOW - OVERLAP)]
     if len(windows) > MAX_WINDOWS:
-        return "not-looked-at", [f"the page is longer than {WINDOW * MAX_WINDOWS} characters"]
+        return "not-looked-at", ["the page is too long"]
     missed = ""
     for window in windows:
         try:

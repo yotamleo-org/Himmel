@@ -122,7 +122,7 @@ done
 echo "playwright-crawl-youtube"
 vault yt
 note="$V/Clippings/y.md"
-printf -- '---\ntitle: y\nsource: https://www.youtube.com/watch?v=abcdefghijk\ntype: youtube\nharvest_skill: clip-body\nharvested_at: 2026-12-12\n---\n\n# y\n' > "$note"
+printf -- '---\ntitle: y\nsource: https://www.youtube.com/watch?v=abcdefghijk\ntype: youtube\nharvest_skill: clip-body\nharvest_look: clean\nharvested_at: 2026-12-12\n---\n\n# y\n' > "$note"
 cat > "$tmp/py" <<'EOF'
 #!/usr/bin/env bash
 echo '{"status":"ok","title":"y","channel":"c","duration":"1:00","transcript":"words from the video transcript, plenty of them here"}'
@@ -131,6 +131,7 @@ chmod +x "$tmp/py"
 YT_SCRAPLING_PYTHON="$tmp/py" node "$TOOLS/playwright-crawl-youtube.mjs" --vault "$V" >/dev/null 2>&1
 assert "queued" yes "$(queued "$note")"
 assert "state field written" yes "$([ -n "$(field "$note" enrichment_state)" ] && echo yes || echo no)"
+assert "the added words are not looked at yet" not-looked-at "$(field "$note" harvest_look)"
 
 echo "harvest-clip-body-batch"
 vault hv
