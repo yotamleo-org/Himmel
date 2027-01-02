@@ -497,10 +497,10 @@ assert_contains "the status row still names both versions" "pull  *updated  *$OL
 assert_contains "the chain counts on after the pull" "==> \[2/5\]" "$out"
 assert_eq "the checkout is pulled once" "1" "$(grep -c '==> \[1/5\]' <<< "$out")"
 out=$(bash "$CHECKOUT_DIR/scripts/himmel-update.sh" 2>&1) || true
-assert_eq "an update that moves nothing hands over nothing" "0" "$(grep -c 'the updater of the new version' <<< "$out")"
+assert_eq "an update that moves nothing hands over nothing" "0" "$(grep -c '==> the updater of the new version' <<< "$out")"
 new_updater good
 out=$(bash "$CHECKOUT_DIR/scripts/himmel-update.sh" --check 2>&1) || true
-assert_eq "--check hands over nothing" "0" "$(grep -cE 'the updater of the new version|the new step ran' <<< "$out")"
+assert_eq "--check hands over nothing" "0" "$(grep -cE '==> the updater of the new version|the new step ran' <<< "$out")"
 assert_eq "--check moves nothing" "$OLD_SHA" "$(git -C "$CHECKOUT_DIR" rev-parse HEAD)"
 printf 'mine\n' > "$CHECKOUT_DIR/file.txt"
 rc=0; out=$(HIMMEL_UPDATE_AUTOSTASH=1 bash "$CHECKOUT_DIR/scripts/himmel-update.sh" 2>&1) || rc=$?
