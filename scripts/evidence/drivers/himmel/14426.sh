@@ -53,7 +53,6 @@ changed=(
     scripts/handover/chief-kit/test-chief-kit-e2e.sh
     scripts/handover/chief-kit/test-cr-disposition.sh
     scripts/handover/chief-kit/test-gen-judge-brief.sh
-    scripts/handover/chief-kit/test-go.sh
     scripts/handover/chief-kit/test-write-verdict.sh
     scripts/handover/test-merge-on-green.sh
     scripts/himmelctl/test/test-operator-gate.sh

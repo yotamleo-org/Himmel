@@ -9,7 +9,7 @@ export ARMAUTOMERGE=1 USER_SLUG=u
 
 TB="$SCRIPT_DIR/take-back.sh"
 T="$MOG_SUITE_TMP/take-back"
-mkdir -p "$T/bin" "$T/root/.locks/go" || exit 1
+mkdir -p "$T/bin" || exit 1
 export GH_READ_ENV_ROOT="$T"
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.invalid GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.invalid
 printf '#!/usr/bin/env bash\ncase "$1 $2" in\n "repo view") printf owner/repo ;;\n "pr view") cat "%s/view" ;;\n "api "*"/pulls") [ ! -f "%s/prev" ] || cat "%s/prev" ;;\n "api graphql") cat "%s/opened"; printf "%%s\\n" "$@" > "%s/graphql.args" ;;\n "api "*"/git/commits/"*) cat "%s/tree" ;;\n "api "*"/git/commits") printf "%%s\\n" "$@" > "%s/commit.args"; printf newsha ;;\n "api -X") printf "%%s\\n" "$@" > "%s/ref.args" ;;\n *) exit 91 ;;\nesac\n' "$T" "$T" "$T" "$T" "$T" "$T" "$T" "$T" > "$T/bin/gh"
@@ -119,7 +119,6 @@ own_list_case() {
 }
 own_list_case takebackprog scripts/handover/take-back.sh
 own_list_case gatelib scripts/lib/go-gate.sh
-own_list_case approvalprog scripts/handover/chief-kit/go.sh
 own_list_case mergeprog scripts/handover/merge-on-green.sh
 if bash "$SCRIPT_DIR/../lib/check-pr-title.sh" 'Revert "fix(x): [ACME-1] broken (#12)"' >/dev/null 2>&1; then pass; else fail "GitHub's revert title passes check-pr-title.sh"; fi
 
@@ -163,24 +162,6 @@ if grep -Eq '^Promise:[[:space:]]*[^[:space:]]+([[:space:]]+[^[:space:]]+){2,}' 
 if grep -qx 'force=false' "$T/ref.args"; then pass; else fail "the branch is not moved without force"; fi
 sed -n '/^body=/,/^query=/p' "$T/graphql.args" | sed '1s/^body=//; /^query=/d' > "$T/body"
 if python3 -I "$SCRIPT_DIR/../lib/pr_user_summary.py" "$T/body" >/dev/null 2>&1; then pass; else fail "the body fails the user summary check"; fi
-
-setup_case go app.txt
-go_take() { (cd "$W" && PATH="$T/bin:$PATH" HIMMEL_REPO="$W" HANDOVER_DIR="$T/root" bash "$SCRIPT_DIR/chief-kit/go.sh" "$@" 2>"$T/go.err"); }
-gate() { (. "$SCRIPT_DIR/../lib/go-gate.sh" && go_takeback_gate 77 "$HEAD_SHA" "$T/root" owner/repo); }
-file="$T/root/.locks/go/take-back.77.$HEAD_SHA"
-out=$(go_take --take-back 12 --why 'main is red, nothing builds on it' 77 "$HEAD_SHA")
-check_eq "go.sh writes the take-back approval ($(cat "$T/go.err"))" "$out" "$file"
-check_eq "the approval verifies and names the merged PR" "$(gate)" 12
-sed -i.bak 's/^why=.*/why=other words/' "$file"
-if gate >/dev/null; then fail "an edited why line still verifies"; else pass; fi
-for field in pr head take-back; do
-    sed "s/^$field=.*/$field=99/" "$file.bak" > "$file"
-    if gate >/dev/null; then fail "an edited $field still verifies"; else pass; fi
-done
-cp "$file.bak" "$file"
-if (. "$SCRIPT_DIR/../lib/go-gate.sh" && go_takeback_gate 77 "$HEAD_SHA" "$T/root" other/repo) >/dev/null; then fail "another repo verifies"; else pass; fi
-if go_take --take-back 12 77 "$HEAD_SHA" >/dev/null; then fail "go.sh took a take-back with no why line"; else pass; fi
-if HIMMEL_CONSOLE_LEG=1 go_take --take-back 12 --why x 77 "$HEAD_SHA" >/dev/null; then fail "a worker wrote a take-back approval"; else pass; fi
 
 echo "test-take-back: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

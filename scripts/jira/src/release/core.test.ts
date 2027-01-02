@@ -72,9 +72,9 @@ describe('coreMatch', () => {
   });
 
   it('core-check passes --change-class through and refuses any other class', async () => {
-    await run('core-check', '--paths', 'scripts/handover/chief-kit/go.sh', '--change-class', 'rename',
+    await run('core-check', '--paths', 'scripts/handover/chief-kit/worker-token.sh', '--change-class', 'rename',
       '--mirror', mirrorOf([{ key: 'K-1' }]), '--key', 'K-1');
-    expect(out).toEqual(['REVIEW K-1 scripts/handover/chief-kit/go.sh rename']);
+    expect(out).toEqual(['REVIEW K-1 scripts/handover/chief-kit/worker-token.sh rename']);
     await expect(run('core-check', '--paths', 'a', '--change-class', 'move', '--key', 'K-1'))
       .rejects.toThrow(/--change-class is rename or bulk/);
   });
@@ -93,8 +93,8 @@ describe('coreMatch', () => {
   });
 
   it('gives REVIEW for a rename when the old core path is passed with the new one', () => {
-    expect(coreMatch(['scripts/handover/chief-kit/go.sh', 'scripts/handover/chief-kit/go-v2.sh'], ['K-1'], { patterns, changeClass: 'rename' }))
-      .toEqual(['REVIEW K-1 scripts/handover/chief-kit/go.sh rename']);
+    expect(coreMatch(['scripts/handover/chief-kit/worker-token.sh', 'scripts/handover/chief-kit/worker-token-v2.sh'], ['K-1'], { patterns, changeClass: 'rename' }))
+      .toEqual(['REVIEW K-1 scripts/handover/chief-kit/worker-token.sh rename']);
   });
 
   it('gives REVIEW, never CORE or NOT-CORE, for a rename or bulk change that touches a core path', () => {
@@ -106,8 +106,8 @@ describe('coreMatch', () => {
   });
 
   it('reads a ./-prefixed path as the same repository path', () => {
-    expect(coreMatch(['./scripts/handover/chief-kit/go.sh'], ['K-1'], { patterns }))
-      .toEqual(['CORE K-1 scripts/handover/chief-kit/go.sh']);
+    expect(coreMatch(['./scripts/handover/chief-kit/worker-token.sh'], ['K-1'], { patterns }))
+      .toEqual(['CORE K-1 scripts/handover/chief-kit/worker-token.sh']);
   });
 
   it('treats the core list itself as core', () => {
@@ -115,8 +115,8 @@ describe('coreMatch', () => {
   });
 
   it('resolves .. segments before matching', () => {
-    expect(coreMatch(['scripts/handover/../handover/chief-kit/go.sh'], ['K-1'], { patterns }))
-      .toEqual(['CORE K-1 scripts/handover/chief-kit/go.sh']);
+    expect(coreMatch(['scripts/handover/../handover/chief-kit/worker-token.sh'], ['K-1'], { patterns }))
+      .toEqual(['CORE K-1 scripts/handover/chief-kit/worker-token.sh']);
   });
 
   it('keeps tests and fixtures out of core even under a whole-directory core line', () => {
@@ -131,8 +131,8 @@ describe('coreMatch', () => {
   });
 
   it('decides every key of the worker the same way', () => {
-    expect(coreMatch(['scripts/handover/chief-kit/go.sh'], ['K-1', 'K-2'], { patterns }))
-      .toEqual(['CORE K-1 scripts/handover/chief-kit/go.sh', 'CORE K-2 scripts/handover/chief-kit/go.sh']);
+    expect(coreMatch(['scripts/handover/chief-kit/worker-token.sh'], ['K-1', 'K-2'], { patterns }))
+      .toEqual(['CORE K-1 scripts/handover/chief-kit/worker-token.sh', 'CORE K-2 scripts/handover/chief-kit/worker-token.sh']);
   });
 });
 

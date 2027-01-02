@@ -58,10 +58,6 @@
             "blob": "cd6ef4cf60bdcc78ebf6503f1d612155f9451866"
           },
           {
-            "path": "scripts/handover/chief-kit/go.sh",
-            "blob": "522cbfecf47e777c30c09298fde7310725c00836"
-          },
-          {
             "path": "scripts/lib/go-gate.sh",
             "blob": "918ea5cd4fe9e86ae0bbe2d345ca70d4bdb414b3"
           },
@@ -434,10 +430,6 @@
         "commit": "1aff0e6820b5e30cf220a31cfc7d3905133ae49a",
         "blobs": [
           {
-            "path": "scripts/handover/chief-kit/go.sh",
-            "blob": "2eaff08e5eb7bc73ae9b3d5241b3d018ec60105e"
-          },
-          {
             "path": "scripts/handover/chief-kit/write-verdict.sh",
             "blob": "133982c28b8a139383ab103082c016e00e0f9ae6"
           },
@@ -468,25 +460,7 @@
         {
           "cmd": [
             "bash",
-            "scripts/handover/chief-kit/test-go.sh"
-          ]
-        },
-        {
-          "cmd": [
-            "bash",
-            "scripts/handover/chief-kit/test-go-b.sh"
-          ]
-        },
-        {
-          "cmd": [
-            "bash",
-            "scripts/handover/chief-kit/test-go-c.sh"
-          ]
-        },
-        {
-          "cmd": [
-            "bash",
-            "scripts/handover/chief-kit/test-go-d.sh"
+            "scripts/lib/test-go-gate.sh"
           ]
         },
         {

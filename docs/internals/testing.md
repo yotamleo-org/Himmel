@@ -52,7 +52,7 @@ The current example is `scripts/one-shot/check-leg-term.sh`, the worker-term swe
 
 The gate keys on a directory and a filename and never reads shell text. A
 ratchet renamed to dodge the `test-no-*` key is a new suite, and a new suite
-needs no `suite-tiers.tsv` row, so it no longer reaches a trust-reviewed GO
+needs no `suite-tiers.tsv` row, so it no longer reaches the trust review
 through its row. Nothing else catches that rename. Ongoing invariants are not
 removal ratchets and stay as gates:
 `check-mcp-sdk-v1.sh`, swallowed-errors and shell-lint.

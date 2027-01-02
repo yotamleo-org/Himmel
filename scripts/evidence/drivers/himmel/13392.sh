@@ -2,7 +2,7 @@
 # evidence: after a judge or the critics read version J, only a clean merge of main into J is accepted as the same change, and the answer names the merged main commit; a code, test-only or comment-only commit, a resolved conflict and one extra byte in the merge are each refused
 # verify: fix
 # mutate: scripts/lib/go-gate.sh::if ! cd "$1" || ! m=$(bash "$lib/../cr/review-round.sh" clean-merge-forward::+2
-# not-shown: a signed approval, go.sh, the merge command, the critics' ledger, a real pull request or remote (https://github.com/yotamleo-org/Himmel)
+# not-shown: the merge command, the critics' ledger, a real pull request or remote (https://github.com/yotamleo-org/Himmel)
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }

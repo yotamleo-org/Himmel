@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# shellcheck disable=SC2015  # A && B || C is intentional in check()/contains(), as in test-go.sh
+# shellcheck disable=SC2015  # A && B || C is intentional in check()/contains()
 # scripts/handover/chief-kit/test-append-results.sh - suite for
 # append-results.sh, the helper that appends a worker's marker
 # bullet at a handover doc's true EOF so it can never land mid-doc (the

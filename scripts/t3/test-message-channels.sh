@@ -17,7 +17,7 @@ row M6 'cp-events|native-waiter'
 row M8 'sendText|bus-idle-waker'
 row M11 'inbox-send\.sh|inbox-audit\.sh'
 row M13 'wakerstate|capped-waker|bus wakers:'
-row M12 'SENDMESSAGE to=|gd_sendmessage_line'
+row M12 'SENDMESSAGE to='
 
 excluded() {
     case "$1" in

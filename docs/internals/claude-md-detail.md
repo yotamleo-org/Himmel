@@ -21,8 +21,8 @@ read correctly (for example what the Git-workflow approval is). It is not preloa
     - merge-on-green merges nothing for a chief-spawned worker (`HIMMEL_CONSOLE_LEG` is set, as on
       every T3 worker instance) and no himmel change: GitHub merges that.
     - A PR that touches a path in `scripts/ci/ci-trust-paths.txt` is not merged by
-      merge-on-green (exit 21), and the `gh pr merge` hook (`block-unresolved-cr-merge.sh`) asks for a
-      trust-reviewed GO, for every caller.
+      merge-on-green (exit 21), and the `gh pr merge` hook (`block-unresolved-cr-merge.sh`) refuses it
+      too, for every caller.
     - The cross-model review is the /pr-check panel, recorded in the local CR ledger
       (`<git-common-dir>/cr-critic-scores.jsonl`).
     - The CodeRabbit review is best effort. `check-ci.sh` prints a NOTE on any CodeRabbit state

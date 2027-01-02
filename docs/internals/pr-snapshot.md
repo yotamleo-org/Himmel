@@ -32,7 +32,7 @@ The offline test in `scripts/handover/chief-kit/test-ready-check-i.sh` allows **
 
 `ready-check.sh --only 7` retains its body-only lint path, without requiring unrelated CI/commit/thread data: it runs check 24, the release note. The full ready-check consumes the shared snapshot for checks 1, 2 and 3. An unreadable snapshot fails all those checks. The review readings (note 4) remain local.
 
-Tick and board migration is a separate follow-up slice: their open/recent-merged/epic discovery queries and historical worker PR-state lookups need a shared or REST-backed discovery strategy. `merge-on-green.sh`, `go.sh`, `chief-wait.sh`, `gh-ci-cache.sh`, and `check-ci-watch.sh` are unchanged.
+Tick and board migration is a separate follow-up slice: their open/recent-merged/epic discovery queries and historical worker PR-state lookups need a shared or REST-backed discovery strategy. `merge-on-green.sh`, `chief-wait.sh`, `gh-ci-cache.sh`, and `check-ci-watch.sh` are unchanged.
 
 ## Offline verification
 

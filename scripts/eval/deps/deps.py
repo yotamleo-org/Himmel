@@ -8,7 +8,7 @@ The file is <ledger>/deps/<kind>-<pr or key>-<head12 or ->-<key>-<on>.json and h
 same event keeps the first file. Without --ledger-dir the directory is judge_accuracy.ledger_dir's rule with the subdir
 swapped to deps, as conflicts.py does it.
 
-Exit: 0, except kind override: 1 when no row records it (go.sh then refuses the override); 2 on a usage error.
+Exit: 0, except kind override: 1 when no row records it; 2 on a usage error.
 go-refused and found-late exit 0 on a failed write, with one line on stderr.
 
   week [--days N] [--mirror DIR] [--registry FILE] [--ledger-dir L] [--now ISO]

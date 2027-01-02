@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Promise: go_step_record writes one GO pipeline step into the state DB per PR head, repeats collapse, and every failure (no ticket, no DB, bad step) stays silent and exits 0 so a GO or a merge is never blocked; go.sh and merge-on-green.sh call it at their GO-written and merged points.
+# Promise: go_step_record writes one GO pipeline step into the state DB per PR head, repeats collapse, and every failure (no ticket, no DB, bad step) stays silent and exits 0 so a GO or a merge is never blocked; merge-on-green.sh calls it at its merged point.
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "$HERE/../.." && pwd)"
@@ -57,10 +57,6 @@ check "switch =0 still records" "$(st go-step get T-4 11 | jq -r .step)" ready
 go_step_record T-5 12 "$SHA" recorded
 check "the published recording step arrives" "$(st go-step get T-5 12 | jq -r .step)" recorded
 
-for f in scripts/handover/chief-kit/go.sh scripts/handover/merge-on-green.sh; do
-  if grep -q 'go_step_record' "$REPO/$f"; then ok "$f calls go_step_record"; else bad "$f calls go_step_record"; fi
-done
-if grep -q 'go_step_record.* go-signed' "$REPO/scripts/handover/chief-kit/go.sh"; then ok "go.sh records go-signed"; else bad "go.sh records go-signed"; fi
 if grep -q 'go_step_record.* merged' "$REPO/scripts/handover/merge-on-green.sh"; then ok "merge-on-green records merged"; else bad "merge-on-green records merged"; fi
 if grep -q 'go_step_record.* recorded' "$REPO/scripts/evidence/publish.sh"; then ok "publish records the recording"; else bad "publish records the recording"; fi
 if [ "$fails" -eq 0 ]; then echo "all passed"; exit 0; fi

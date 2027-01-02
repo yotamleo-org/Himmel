@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # scripts/handover/chief-kit/cr-disposition.sh - the disposition record for a
-# deferred Critical or Important CR finding, and the check go.sh runs on it.
+# deferred Critical or Important CR finding, and the check that it is closed.
 # Platform guard: POSIX bash 3.2+.
 # Exit: 0 recorded or passed, 1 check refused, 2 usage or cannot evaluate, 3 record or drift from a chief worker or relay.
 set -u

@@ -17,8 +17,8 @@ usage: line-board.sh [--tsv] [--ready-check]
 One row per open PR, and per branch with a verdict of the last 3 days and no PR.
 A view, never a permission: no gate, hook or script reads it. It writes, sends, signs and starts nothing.
   --tsv          tab-separated lines with full heads
-  --ready-check  for each row that would say MERGE?, run what go.sh runs before it signs: ready-check.sh, the
-                 finding dispositions and the predecessor check. ready-check.sh fetches origin into the primary checkout.
+  --ready-check  for each row that would say MERGE?, run ready-check.sh, the finding dispositions and the
+                 predecessor check. ready-check.sh fetches origin into the primary checkout.
 Exit: 0 every source was read, 2 usage or a missing tool, 3 the board was printed but a source was missing.
 TXT
     exit 2
@@ -47,9 +47,9 @@ cd "$ANCHOR" || exit 2
 
 ROWS=""
 row() {
-    local act="$1" ticket="$2" pr="$3" head="$4" judge="$5" ci="$6" hold="$7" go="$8" why
-    why=$(printf '%s' "$9" | tr '\n\t' '  ' | LC_ALL=C tr -d '\000-\037\177' | cut -c1-200)
-    ROWS="$ROWS$act"$'\t'"$ticket"$'\t'"$pr"$'\t'"$head"$'\t'"$judge"$'\t'"$ci"$'\t'"$hold"$'\t'"$go"$'\t'"$why"$'\n'
+    local act="$1" ticket="$2" pr="$3" head="$4" judge="$5" ci="$6" hold="$7" why
+    why=$(printf '%s' "$8" | tr '\n\t' '  ' | LC_ALL=C tr -d '\000-\037\177' | cut -c1-200)
+    ROWS="$ROWS$act"$'\t'"$ticket"$'\t'"$pr"$'\t'"$head"$'\t'"$judge"$'\t'"$ci"$'\t'"$hold"$'\t'"$why"$'\n'
 }
 
 # shellcheck disable=SC2016  # a node program, not shell expansions
@@ -174,7 +174,7 @@ note_nogo() {
     esac
     return 1
 }
-go_sh_would_name() {
+go_counts() {
     local q="$1" pr="$2" head="$3" real superseding out rc=0
     real=$(go_newest_real_go "$V/$q" "$head" "$SCOPE") || { note_nogo 2 "$real"; return; }
     [ -n "$real" ] || return 0
@@ -201,7 +201,7 @@ read_pr_answers() {
     out=$(GH=listed_title go_head_nogo "$V" "$pr" "$ANCHOR" "$head" "$SCOPE") || rc=$?
     if note_nogo "$rc" "$out"; then
         for q in $approvals; do
-            if go_sh_would_name "$q" "$pr" "$head"; then JUDGE_GO=$q NOGO=""; break; fi
+            if go_counts "$q" "$pr" "$head"; then JUDGE_GO=$q NOGO=""; break; fi
         done
     fi
     read_branch_answers "$branch" "$head" "$pr"
@@ -223,27 +223,22 @@ open_hold() {
     if [ -z "$why" ] && [ -n "$pr" ] && stop=$(go_stop_file merge "pr-$pr"); then why="stop file $stop"; fi
     printf '%s' "$why"
 }
-act_from_go_sh_checks() {
-    local pr="$1" head="$2" contract="$3" signed="$4" judged="$5" out rc=0 scratch trust=no
-    local args=(--observe) override=""
-    [ "$signed" != signed ] || override="go.sh signed this head, perhaps with --pred-override; "
-    [ -z "$contract" ] || args=(--require-contract --contract "$contract")
+act_from_checks() {
+    local pr="$1" head="$2" out rc=0 scratch trust=no
     scratch=$(tmpdir) || { printf 'UNKNOWN\tno scratch folder for ready-check'; return; }
     out=$(GH_PR_SNAPSHOT_CACHE_DIR="$scratch/snapshot" READY_CHECK_FAIL_LEDGER="$scratch/ci-failures.jsonl" \
-        bash "$HERE/ready-check.sh" "${args[@]}" "$pr" "$head" 2>&1 </dev/null) || rc=$?
+        bash "$HERE/ready-check.sh" --observe "$pr" "$head" 2>&1 </dev/null) || rc=$?
     rm -rf "$scratch"
     if [ "$rc" -eq 1 ]; then printf 'WAIT\tready-check: %s' "$(grep -m1 '^\[FAIL\]' <<< "$out")"; return; fi
     if [ "$rc" -ne 0 ] || ! grep -qx 'READY-CHECK PASS' <<< "$out"; then printf 'UNKNOWN\tready-check gave no verdict: %s' "$(tail -n 1 <<< "$out")"; return; fi
     ! grep -qx 'TRUST-PATH: yes' <<< "$out" || trust=yes
-    if [ "$trust" = yes ] && [ "$signed" = signed ] && [ "$judged" != yes ]; then printf 'WAIT\ttrust path, the GO names no judge'; return; fi
     out=$(${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 2 120} bash "$HERE/cr-disposition.sh" check "$pr" "$head" --trust-path "$trust" 2>&1 </dev/null) || rc=$?
     if [ "$rc" -eq 1 ]; then printf 'WAIT\topen finding: %s' "$(tail -n 1 <<< "$out")"; return; fi
     if [ "$rc" -ne 0 ]; then printf 'UNKNOWN\tthe findings could not be read: %s' "$(tail -n 1 <<< "$out")"; return; fi
     out=$(${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 2 120} bash "$HERE/chain-plan-core.sh" --pred-check "$pr" 2>&1 </dev/null) || rc=$?
-    if [ "$rc" -eq 1 ] && grep -qE '^REFUSE-PAIR .* open$' <<< "$out"; then printf 'WAIT\t%spredecessor ticket: %s' "$override" "$(grep -m1 -E '^REFUSE-PAIR .* open$' <<< "$out")"; return; fi
+    if [ "$rc" -eq 1 ] && grep -qE '^REFUSE-PAIR .* open$' <<< "$out"; then printf 'WAIT\tpredecessor ticket: %s' "$(grep -m1 -E '^REFUSE-PAIR .* open$' <<< "$out")"; return; fi
     if [ "$rc" -ne 0 ]; then printf 'UNKNOWN\tthe predecessor ticket could not be read: %s' "$(tail -n 1 <<< "$out")"; return; fi
-    if [ -n "$contract" ]; then printf 'MERGE\tgo.sh signed this head; ready-check, findings and predecessor pass now'
-    else printf 'MERGE?\tready-check, findings and predecessor pass; not checked: contract, strength of the judge, check 26'; fi
+    printf 'MERGE?\tready-check, findings and predecessor pass; not checked: contract, strength of the judge, check 26'
 }
 
 scan_verdicts_once() {
@@ -274,22 +269,14 @@ fi
 ticket_of() { grep -oiE '[a-z][a-z0-9]*-[0-9]+' <<< "$1" | head -n 1 | tr '[:lower:]' '[:upper:]'; }
 forget_answers() { NEWEST_AT="" JUDGE_GO="" NOGO="" BAD="" BRANCH_GO="" OLD="" OLD_AT="" act="" why="" judge="-"; }
 
-[ -n "$DB" ] || row UNKNOWN - - - - - - - "$DB_WHY"
+[ -n "$DB" ] || row UNKNOWN - - - - - - "$DB_WHY"
 while IFS=$'\t' read -r _ pr branch ticket head <&3; do
     [ -n "$pr" ] || continue
-    IFS=$'\t' read -r _ live draft nwo ci _ <<< "$(awk -F'\t' -v p="$pr" '$1 == p' <<< "$CI")"
+    IFS=$'\t' read -r _ live draft _ ci _ <<< "$(awk -F'\t' -v p="$pr" '$1 == p' <<< "$CI")"
     hold=$(open_hold "$ticket" "$pr")
     forget_answers
     if [ -n "$V_WHY" ]; then BAD=$V_WHY; else read_pr_answers "$pr" "$head" "$branch"; fi
     if [ -n "$BAD" ]; then judge="?"; elif [ -n "$NOGO" ]; then judge="NO-GO $NOGO"; elif [ -n "$JUDGE_GO" ]; then judge="GO $JUDGE_GO"; elif [ -n "$BRANCH_GO" ]; then judge="branch GO $BRANCH_GO"; elif [ -n "$OLD" ]; then judge=$OLD; fi
-    go="-" contract="" judged=""
-    if [ -n "$ROOT" ] && { [ -e "$ROOT/.locks/go/$pr.$head" ] || [ -L "$ROOT/.locks/go/$pr.$head" ]; }; then
-        if [ -n "${nwo:-}" ] && go_gate "$pr" "$head" "$ROOT" "$nwo" >/dev/null; then
-            go=signed contract=$(go_gate_contract "$pr" "$head" "$ROOT" "$nwo")
-            case "$contract" in yes | no) ;; *) contract="" ;; esac
-            ! go_trust_gate "$pr" "$head" "$ROOT" "$nwo" >/dev/null || judged=yes
-        else go="?"; fi
-    fi
     asked="" asked_rc=0
     [ -n "$V_WHY" ] || asked=$(go_judge_pending "$ROOT/$SCOPE" "$pr" "$head" "$(date +%s)") || asked_rc=$?
     if [ -n "$asked" ] && [ "$asked_rc" -eq 0 ]; then asked=$(awk 'NR == 1 { printf "judge %s asked %d min ago", $1, $3 / 60 }' <<< "$asked"); fi
@@ -306,25 +293,23 @@ while IFS=$'\t' read -r _ pr branch ticket head <&3; do
     elif [ "${ci%% *}" = red ]; then act=WAIT why="CI $ci"
     elif [ "$asked_rc" -ne 0 ]; then act=UNKNOWN why=$asked
     elif [ -n "$asked" ]; then act=WAIT why=$asked
-    elif [ "$go" != signed ] && [ -z "$JUDGE_GO" ] && [ -n "$BRANCH_GO" ]; then act=JUDGE why="the GO of $BRANCH_GO names the branch, not the PR"
-    elif [ "$go" != signed ] && [ -z "$JUDGE_GO" ] && [ -n "$OLD" ]; then act=NEW-HEAD why="the last answer is for an older head"
-    elif [ "$go" != signed ] && [ -z "$JUDGE_GO" ]; then act=JUDGE why="no answer for this PR yet"
+    elif [ -z "$JUDGE_GO" ] && [ -n "$BRANCH_GO" ]; then act=JUDGE why="the GO of $BRANCH_GO names the branch, not the PR"
+    elif [ -z "$JUDGE_GO" ] && [ -n "$OLD" ]; then act=NEW-HEAD why="the last answer is for an older head"
+    elif [ -z "$JUDGE_GO" ]; then act=JUDGE why="no answer for this PR yet"
     elif [ "$ci" = none ] || [ "$ci" = running ] || [ "$ci" = behind ]; then act=WAIT why="CI $ci"
     elif [ "$ci" = blocked ]; then act=WAIT why="GitHub blocks the merge although the checks are green: open thread, approval or a required check that has not started"
     elif [ "$ci" != green ]; then act=UNKNOWN why="GitHub gives no merge state yet"
-    elif [ "$go" = "?" ]; then act=UNKNOWN why="the GO file at this head does not verify"
     elif [ "$ticket" = - ]; then act=UNKNOWN why="no ticket in the branch name, so its holds cannot be looked up"
     elif [ "$READY" -eq 0 ]; then
         act="MERGE?" why="not checked: ready-check, findings, predecessor, contract, strength of the judge, check 26"
-        [ -z "$contract" ] || why="go.sh signed this head; not read again: ready-check, findings, predecessor"
-    else IFS=$'\t' read -r act why <<< "$(act_from_go_sh_checks "$pr" "$head" "$contract" "$go" "$judged")"; fi
-    row "$act" "$ticket" "$pr" "$head" "$judge" "${ci:-?}" "${hold:+yes}" "$go" "$why"
+    else IFS=$'\t' read -r act why <<< "$(act_from_checks "$pr" "$head")"; fi
+    row "$act" "$ticket" "$pr" "$head" "$judge" "${ci:-?}" "${hold:+yes}" "$why"
 done 3<<< "$OPEN"
 while IFS=$'\t' read -r pr head _ _ ci branch _ <&3; do
     [ -n "$pr" ] || continue
     ! awk -F'\t' -v p="$pr" '$2 == p { f = 1 } END { exit !f }' <<< "$OPEN" || continue
     ticket=$(ticket_of "$branch")
-    row UNKNOWN "$ticket" "$pr" "$head" - "$ci" - - "${DB_WHY:-open on GitHub, not in the state database yet; the next feed run settles it} ($branch)"
+    row UNKNOWN "$ticket" "$pr" "$head" - "$ci" - "${DB_WHY:-open on GitHub, not in the state database yet; the next feed run settles it} ($branch)"
 done 3<<< "$CI"
 
 while IFS= read -r branch <&3; do
@@ -348,17 +333,17 @@ while IFS= read -r branch <&3; do
     elif asked=$(running_judge "$head") && [ -n "$asked" ]; then act=WAIT why=$asked
     elif [ -n "$BRANCH_GO" ]; then act=WAIT why="no PR yet"
     else act=NEW-HEAD why="the last answer is for an older head"; fi
-    row "$act" "${ticket:--}" - "$head" "$judge" - "${hold:+yes}" - "$why ($branch)"
+    row "$act" "${ticket:--}" - "$head" "$judge" - "${hold:+yes}" "$why ($branch)"
 done 3<<< "$(cut -f1 <<< "$BRANCH_FILES" | sort -u)"
 
-echo "# A VIEW, NO PERMISSION: only go.sh and merge-on-green.sh decide a merge. Reading began $MADE, the state database was read ${PR_AGE:-?} s before."
+echo "# A VIEW, NO PERMISSION: GitHub's checks and merge-on-green.sh decide a merge. Reading began $MADE, the state database was read ${PR_AGE:-?} s before."
 missing=0
 for reason in "$DB_WHY" "$GH_WHY" "$V_WHY" "$LAUNCH_WHY"; do
     [ -z "$reason" ] || { echo "# MISSING: $reason"; missing=3; }
 done
 {
-    printf 'act\tticket\tpr\thead\tjudge\tci\thold\tgo\treason\n'
-    for act in MERGE 'MERGE?' JUDGE NEW-HEAD UNKNOWN WAIT; do
+    printf 'act\tticket\tpr\thead\tjudge\tci\thold\treason\n'
+    for act in 'MERGE?' JUDGE NEW-HEAD UNKNOWN WAIT; do
         awk -F'\t' -v OFS='\t' -v a="$act" '$1 == a { for (i = 1; i <= NF; i++) if ($i == "") $i = "-"; print }' <<< "$ROWS"
     done
 } | if [ "$TSV" -eq 1 ]; then cat; else awk -F'\t' -v OFS='\t' 'NR > 1 { $4 = substr($4, 1, 10) } { print }' | column -t -s $'\t'; fi

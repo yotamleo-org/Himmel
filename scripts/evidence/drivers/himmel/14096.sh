@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: in an agent session a merge of a himmel pull request is refused until an approval for its head exists; with one, or for another repository, it passes.
+# evidence: in an agent session a merge of a himmel pull request is refused and names GitHub as the one that merges it; for another repository it passes.
 # verify: fix
 # mutate: scripts/hooks/block-unresolved-cr-merge.sh::himmel_repo=$(gate_anchor)
 # not-shown: a real merge and the real gh client (https://cli.github.com/manual/gh_pr_merge); a stand-in answers for gh.
@@ -12,7 +12,7 @@ repo=$PWD
 . scripts/lib/prim.sh || exit 2
 w=$(tmpdir) || exit 2
 trap 'rm -rf "$w"' EXIT
-mkdir -p "$w/u/.config/himmel" "$w/bin" "$w/project" "$w/harness" "$w/records/.locks/go" || exit 2
+mkdir -p "$w/u/.config/himmel" "$w/bin" "$w/project" "$w/harness" "$w/records" || exit 2
 ln -s "$repo/scripts" "$w/harness/scripts" || exit 2
 git -C "$w/harness" init -q || exit 2
 git -C "$w/harness" remote add origin https://github.com/o/r.git || exit 2
@@ -41,8 +41,6 @@ case "$*" in
 esac
 EOF
 chmod +x "$w/bin/gh" || exit 2
-( umask 077; printf '%064d\n' 3543 >"$w/u/.config/himmel/go-hmac.key" ) || exit 2
-mac=$(HOME="$w/u" bash -c '. "$1"; go_mac 42 abc123 o/r' _ "$repo/scripts/lib/go-gate.sh") || exit 2
 
 bad=""
 run() {
@@ -54,13 +52,10 @@ run() {
     echo "$label: exit $rc"
     [ "$rc" = "$want" ] || { bad="$bad $label"; grep -o 'block-[a-z-]*: .*' "$w/out" | sed "s|$w|W|g; s|$repo|R|g" | cut -c1-200; }
 }
-run himmel-no-approval 2
+run himmel 2
 grep -q 'GitHub merges it once its checks are green' "$w/out" || bad="$bad refusal-names-no-way-on"
-printf 'pr=42\nhead=abc123\nby=test\nat=now\nmac=%s\n' "$mac" >"$w/records/.locks/go/42.abc123"
-run himmel-with-approval 0
-rm -f "$w/records/.locks/go/42.abc123"
 git -C "$w/harness" remote set-url origin https://github.com/h/elsewhere.git || exit 2
-run other-repository-no-approval 0
+run other-repository 0
 if [ -z "$bad" ]; then
     echo 'EVIDENCE-CLAIM holds'
     exit 0

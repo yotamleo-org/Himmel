@@ -5,9 +5,8 @@ Read on demand from the chief doc's `## On demand` (a WRAPPED the waiter did not
 ## Wrapping a worker
 
 **The waiter wraps workers; do not run `worker-event` / `close-wrapped-worker` by hand;
-run any other bounded script as `timeout 90` in the foreground.** The gate scripts
-(`go.sh`, `ready-check.sh`) take no prefix, and `ready-check.sh` runs in
-the background. A waiter started
+run any other bounded script as `timeout 90` in the foreground.** `ready-check.sh`
+takes no prefix and runs in the background. A waiter started
 with `--doc` and `--workers-from` runs `worker-event.sh` itself on every new `WRAPPED`
 or `MERGED` worker (`waiter.md`, the script relay) and wakes you only with
 `WAKE worker-event <line> out=<file>` when it could not. A `worker-event.sh` re-run on a

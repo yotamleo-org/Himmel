@@ -186,7 +186,7 @@ lib_ok=0
 if { [ -r "$here/t3-maintainer-lib.sh" ] && . "$here/t3-maintainer-lib.sh"; } 2>/dev/null && declare -F t3m_instance_ok >/dev/null 2>&1; then lib_ok=1; fi
 
 load_go_gate() {
-    unset -f agy_lane_role _go_agy_role_at _go_agy_role_ps _go_agy_kind _go_agy_exe _go_agy_env_has _go_agy_home_ok go_gate chief_worker chief_nearest_ok go_mac go_key_file go_resolve_root _go_in_harness 2>/dev/null || true
+    unset -f agy_lane_role _go_agy_role_at _go_agy_role_ps _go_agy_kind _go_agy_exe _go_agy_env_has _go_agy_home_ok chief_worker chief_nearest_ok go_resolve_root _go_in_harness 2>/dev/null || true
     # shellcheck source=scripts/lib/go-gate.sh
     # shellcheck disable=SC1091
     if ! { [ -r "$here/../lib/go-gate.sh" ] && . "$here/../lib/go-gate.sh"; } 2>/dev/null || ! declare -F agy_lane_role >/dev/null 2>&1; then

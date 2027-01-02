@@ -202,12 +202,11 @@ naming this chief as the incoming session gives `nonces=RELAYED:<worker>` (an un
 incident); none gives `nonces=UNCONFIRMED:<worker>`. It never asserts a worker is
 stranded, which it cannot observe, and both reads are self-reported by the worker.
 
-**Severity is bounded — say so, do not describe a worker as lost.** The GO file (merge approval) is a
-file (`chief-kit/go.sh`, checked by `merge-on-green.sh`), so it needs no
-nonce, and halt/narrowing need none by design. A stranded worker can be finished
+**Severity is bounded — say so, do not describe a worker as lost.** GitHub merges a himmel change
+once its checks are green, so a merge needs no nonce, and halt/narrowing need none by design. A stranded worker can be finished
 and merged; only EXPANSION and REDIRECT are lost, so it cannot be re-scoped.
-The worker system prompt says a stranded worker keeps working, keeps accepting halt/narrowing
-and a GO file, declines EXPANSION/REDIRECT out loud (a message to the claimant
+The worker system prompt says a stranded worker keeps working, keeps accepting halt/narrowing,
+declines EXPANSION/REDIRECT out loud (a message to the claimant
 and a `FINDING succession-unverified` bullet the tick tails show), and never
 parks.
 
@@ -287,8 +286,8 @@ main chief keep running; a missing or stale checkpoint is `BLOCKED`, never rebui
 to the main chief as one Results line (`BLOCKED ...` or `OPERATOR-ASK ...`); the main chief takes it to
 the operator. A sub-chief never writes to another shard's workers or the operator.
 
-**Approval authority.** The main-fleet GO and the merge stay with the main chief; a sub-chief's GO covers
-only its own shard's PRs, through the same `go.sh` and `merge-on-green.sh` gates. Provider lane authority
+**Approval authority.** The main fleet's merges stay with the main chief; a sub-chief decides
+only on its own shard's PRs, through the same `ready-check.sh` and `merge-on-green.sh` checks. Provider lane authority
 is retained: a sub-chief widens no scope and holds no right the lane's provider rules withhold. Each
 approval a sub-chief records that the main chief has not seen counts as untransferred; at 3
 untransferred approvals the sub-chief pauses new approvals and raises `OPERATOR-ASK`
@@ -306,8 +305,7 @@ refuses a duplicate shard, a manifest naming another shard or handed to the wron
 
 ## 3b. Messages between a chief and its workers
 
-A message between a chief and its workers is a T3 thread message. A GO is the GO file
-(`go.sh`) checked by `merge-on-green.sh`; no message substitutes for it.
+A message between a chief and its workers is a T3 thread message. No message approves a merge.
 
 ## 4. What this does NOT do (residual risk, priced)
 

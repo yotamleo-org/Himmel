@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# shellcheck disable=SC2015  # A && B || C is intentional in check()/contains(), as in test-go.sh
+# shellcheck disable=SC2015  # A && B || C is intentional in check()/contains()
 # scripts/handover/test-merge-fork-pr.sh - suite for the chief's fork-merge path
 # Platform guard: POSIX bash 3.2+.
 set -uo pipefail

@@ -279,10 +279,6 @@ out="$(check_trust j14 "$SHA_CODEX" 101 2>&1)"; rc=$?
 check "14. NO-GO from Gemini judge at head blocks (rc 2)" "$rc" 2
 has "14. refusal names NO-GO" "$out" "NO-GO"
 
-out="$(bash "$REPO/scripts/handover/chief-kit/go.sh" --trust-reviewed go-pr-101 101 "$SHA_CODEX" 2>&1)"; rc=$?
-check "15. go-pr-* qid is refused by go.sh --trust-reviewed (rc 2)" "$rc" 2
-has "15. refusal names persisted chief GO" "$out" "persisted chief GO"
-
 j16_dir="$(bash "$JUDGE_DIR" 101 c)" || { bad "16. judge-dir setup failed"; exit 1; }
 printf 'chief persisted audit at %s\n' "$SHA_CODEX" > "$j16_dir/ev.md" || exit 1
 CLAUDE_CODE_SESSION_ID="11111111-2222-3333-4444-555555555555" \

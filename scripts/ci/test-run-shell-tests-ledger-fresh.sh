@@ -117,10 +117,6 @@ scripts/handover/chief-kit/test-gen-briefs-b.sh	105
 scripts/handover/chief-kit/test-gen-briefs-c.sh	100
 scripts/handover/chief-kit/test-gen-briefs-d.sh	85
 scripts/handover/chief-kit/test-gen-briefs-e.sh	135
-scripts/handover/chief-kit/test-go.sh	78
-scripts/handover/chief-kit/test-go-b.sh	92
-scripts/handover/chief-kit/test-go-c.sh	97
-scripts/handover/chief-kit/test-go-d.sh	75
 scripts/handover/chief-kit/test-grant-round.sh	62
 scripts/handover/chief-kit/test-handover-token-grammar.sh	29
 scripts/handover/chief-kit/test-holds.sh	111

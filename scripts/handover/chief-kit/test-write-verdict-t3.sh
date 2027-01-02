@@ -145,7 +145,7 @@ check "1b. a verified T3 Claude GO is written (rc 0)" "$rc" 0 "$out"
 v1="$(written w1)"
 check "1. ...and the verdict file exists" "$([ -f "$v1" ] && echo "${v1##*/}" || echo "$v1")" judge.md
 check_trust w1 "$SHA_CODEX" 101 >/dev/null 2>&1; rc=$?
-check "1. ...and go_trust_verdict (go.sh --trust-reviewed) accepts it" "$rc" 0
+check "1. ...and go_trust_verdict accepts it" "$rc" 0
 has "1. ...the signed header carries the route id" "$(cat "$(written w1)")" "route_id: $R1"
 cat > "$TMP/bin/gh" <<'EOF'
 #!/usr/bin/env bash
@@ -234,7 +234,7 @@ check "8b. ...and the veto file exists" "$([ -f "$v8b" ] && echo "${v8b##*/}" ||
 has "8b. ...and it records NO-GO" "$(cat "$v8b" 2>&1)" "**NO-GO** for head"
 
 out="$(wv w9 GO "$SHA_CODEX" judge-codex-5 codex gpt-6.2-sol "$R5")"; rc=$?
-check "9. without --verify-route a same-family GO is still written (go.sh stays the authority)" "$rc" 0 "$out"
+check "9. without --verify-route a same-family GO is still written (the reader of the record stays the authority)" "$rc" 0 "$out"
 check_trust w9 "$SHA_CODEX" 101 >/dev/null 2>&1; rc=$?
 check "9. ...and go_trust_verdict refuses it" "$rc" 2
 

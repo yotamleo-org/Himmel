@@ -27,7 +27,7 @@ awk -F '\t' '/^# not caught/ { skip = 1; next } /^#/ || !NF { next }
 grep -qF 'scripts/handover/merge-on-green.sh::audit "REFUSED reason=policy-refused phase=chief-worker::+1' "$w/rows" || fail "missing merge audit fault"
 total="$(grep -c . "$w/rows")"
 echo "faults the list calls caught: $total"
-[ "$total" -ge 7 ] || fail "the list calls fewer than 7 ticket-to-merge faults caught"
+[ "$total" -ge 6 ] || fail "the list calls fewer than 6 ticket-to-merge faults caught"
 
 g=(git -c user.name=ev -c user.email=fixture -c commit.gpgsign=false -c core.hooksPath=/dev/null)
 mkdir "$w/base" || fail "scratch tree"

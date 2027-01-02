@@ -124,8 +124,7 @@ comes first in the message, so the coordinator's bounded activity read can find 
 
 T3 gives every session `pull_request_*` tools and tells it to prefer them over `gh`. Three of them would skip
 himmel's gates, which all sit on the shell route: the review marker a push writes and `/pr-check` clears, the
-chief's GO, the trust-reviewed GO for a CI trust path, and `merge-on-green.sh` with its ledger and chief-doc
-records. `scripts/hooks/guard-t3-thread-tools.sh` therefore refuses these three on every harness, under rule
+refusal of a CI trust path, and `merge-on-green.sh` with its ledger records. `scripts/hooks/guard-t3-thread-tools.sh` therefore refuses these three on every harness, under rule
 `t3-pr-route`, whatever their input holds:
 
 | Tool | Why it is refused | The route the deny names |

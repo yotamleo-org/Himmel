@@ -226,7 +226,7 @@ This is the full set of `POST` routes, each mapped to the code that handles it:
   where workers got stuck (failure classes, exploration before the first edit); each opens its table in
   the side drawer. What merged today, the open pull requests by check, what needs you and the step of each running
   ticket are on the Status page. Clicking a goal opens that worker's drill-in in the drawer (run header, six stages:
-  dispatch, live, PR, ready, go, merged, with their times, transcript, the finding for the chief with its exact `go.sh` command). Keys: left
+  dispatch, live, PR, ready, go, merged, with their times, transcript, the finding for the chief with its exact command). Keys: left
   and right move between stages, up and down between workers, Backspace goes back, Esc closes.
   Deep link: `&k=s.<worker>.<stage>`. `GET /api/agui/brief?worker=<doc name>` returns that
   worker's handover doc as redacted text. Both routes look a doc up by name under

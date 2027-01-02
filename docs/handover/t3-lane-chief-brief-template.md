@@ -21,7 +21,6 @@ and from the deterministic tools, not from your own reasoning. So:
   [wake rules](chief-sections/t3-threads.md#waking-the-launcher-of-a-top-level-t3-thread) for that run.
 - You route results, run the tools (`{{HIMMEL_DIR}}/scripts/handover/chief-kit/gen-briefs.py`,
   `{{HIMMEL_DIR}}/scripts/handover/chief-kit/ready-check.sh`,
-  `{{HIMMEL_DIR}}/scripts/handover/chief-kit/go.sh`,
   `{{HIMMEL_DIR}}/scripts/handover/merge-on-green.sh`) and keep your Results lines current. Keep your own
   turns short.
 - Every `t3_thread_launch` brief and `delegate_task` opens with a valid `ROUTE: <kind>` first line,

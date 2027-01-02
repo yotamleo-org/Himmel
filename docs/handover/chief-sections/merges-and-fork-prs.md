@@ -6,13 +6,13 @@ Read on demand from [`../running-a-chief.md`](../running-a-chief.md): read when 
 
 `READY <pr> <head> GREEN` → the chief verifies independently (all check-runs
 green at that exact head, zero unresolved review threads, attestation trailers
-in a non-merge commit) → `GO` → the worker merges and writes `WRAPPED`; the relay wraps it (non-native lane: the chief merges and sends the worker `MERGED #<n> → <sha>`) and the next wake shows `merged=<n> (#<pr>)`.
+in a non-merge commit) → GitHub merges it once its checks are green → the worker writes `WRAPPED`; the relay wraps it and the next wake shows `merged=<n> (#<pr>)`.
 
 <!-- mem:d21a0c8458ad -->
 A worker's `READY`, or a predecessor's note that a PR is clean, is not
-evidence: the chief is the reviewer of record, so it runs the checks before
-every GO. A successor that takes over a PR mid-`READY` re-verifies it instead
-of trusting the predecessor's GO.
+evidence: the chief is the reviewer of record, so it runs the checks itself
+each time. A successor that takes over a PR mid-`READY` re-verifies it instead
+of trusting the predecessor's word.
 
 The Jira close is the worker's call from the brief, not a default:
 `merge-on-green.sh` transitions the ticket only on `--jira-transition`,
@@ -27,7 +27,7 @@ mechanizes that independent verification: it re-runs checks
 1-6 (head match + clean merge state, statusCheckRollup all green, zero
 unresolved review threads, an automated review ledger row for that head, attestation
 trailers in a non-merge commit, a ticket ID on every commit subject) and
-prints `READY-CHECK PASS|FAIL`. It is read-only (no ledger rows, GO files,
+prints `READY-CHECK PASS|FAIL`. It is read-only (no ledger rows
 or PR comments) and it does **not** read the three-dot diff; that judgement
 call stays the chief's own, which the script says on its last line. On a
 PR that is already `MERGED`, GitHub reports `mergeStateStatus: UNKNOWN`
@@ -58,15 +58,9 @@ found is not READY; for the general `GATE ... <status> <date>` shape (every
 lever except the autocompact lever), a found line whose status is not PASS is also not READY.
 The chief pulls the primary and the worker wraps (closing its ticket only if the
 brief's `completes-ticket: yes` says the PR completes it).
-The chief sends the GO file (merge approval) by first running `bash scripts/handover/chief-kit/go.sh
---contract yes|no <pr> <full head sha>`, or `go.sh --contract yes|no --trust-reviewed <qid> <pr> <full head sha>`
-on a trust path. `--contract` is the brief's `Completes ticket:` answer. The file IS the GO; the SendMessage is the
-notification: a worker carries
-`HIMMEL_CONSOLE_LEG`, and `merge-on-green.sh` refuses it (exit 17) always.
-`go.sh` runs `ready-check.sh` itself and writes nothing unless
-it passes (exit 4); a PR titled with a ticket key and no `--contract` fails its item 17.
-A `--trust-reviewed <qid>` GO also needs the
-judge's ``**GO** for head `<sha>`.`` verdict under `verdicts/<qid>/` (exit 5).
+`ready-check.sh --contract yes|no` takes the brief's `Completes ticket:` answer; a PR titled with a ticket key
+and no `--contract` fails its item 17. A worker carries `HIMMEL_CONSOLE_LEG`, and `merge-on-green.sh` refuses it
+(exit 17) always.
 
 An opt-in auto-merge stops at "awaiting approval" wherever branch protection requires
 a review the automation identity cannot give. On a single-maintainer repo the

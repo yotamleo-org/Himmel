@@ -2,7 +2,7 @@
 # scripts/lib/test-attest-trailers.sh - suite for scripts/lib/attest-trailers.sh.
 # Every git case runs in a throw-away repo under mktemp.
 # Platform guard: POSIX bash 3.2+; git and jq.
-# shellcheck disable=SC2015  # A && B || C is intentional in check(), as in test-go.sh
+# shellcheck disable=SC2015  # A && B || C is intentional in check()
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"

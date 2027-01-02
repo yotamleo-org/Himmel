@@ -24,8 +24,8 @@
 #   --contract yes|no names the merge contract for check 17: yes when the merge
 #   completes the ticket (merge-on-green.sh --jira-transition), no for a partial
 #   merge. A keyed title with no --contract FAILs by default. --observe opts
-#   into a warn-only read for callers that write no GO. --require-contract
-#   stays accepted for compatibility (go.sh passes it).
+#   into a warn-only read. --require-contract stays accepted for
+#   compatibility.
 #
 # Checks:
 #   1. Shared snapshot: headRefOid == <head-sha> (full 40 chars); mergeStateStatus
@@ -112,7 +112,7 @@
 # 12. Trust path: trust_path_check (scripts/lib/go-gate.sh, shared with
 #      merge-on-green) against the PR's files and the default
 #      branch's scripts/ci/ci-trust-paths.txt. Prints `TRUST-PATH: yes|no` just
-#      before the READY-CHECK line; go.sh refuses a plain GO on `yes`. A refusal
+#      before the READY-CHECK line; `yes` asks for the guard reader. A refusal
 #      (unreadable list, unresolvable default branch, moved head) FAILs and prints
 #      no TRUST-PATH line. The anchor is the primary checkout of the script's own
 #      tree (git rev-parse --git-common-dir), so a run from a linked worktree
@@ -191,7 +191,7 @@
 #
 # Owner/repo are derived from `gh repo view --json owner,name`, never hard-
 # coded (so this runs the same in any clone/fork). It writes no CR ledger rows,
-# no GO files and no PR comments. Its writes are: `git fetch` into the repo it runs in
+# no PR comments. Its writes are: `git fetch` into the repo it runs in
 # (pr_fetch updates refs/remotes/origin/main and, when the head is not there, fetches
 # refs/pull/<pr>/head, so it runs in a checkout where that is fine) and temp dirs
 # (removed on exit).
@@ -203,7 +203,7 @@
 #       stalled (the one QUOTA-PAUSE / GH-STALL line, no rows, a marker for the waiter), or the
 #       READY_CHECK_DEADLINE cut (nothing was judged). A FAIL row from a refused read is never exit 1.
 #
-# Platform guard: POSIX bash 3.2+, same as go.sh. No mapfile.
+# Platform guard: POSIX bash 3.2+. No mapfile.
 set -u
 
 SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -2384,7 +2384,7 @@ check_partial_remainder() {
                 echo "[FAIL] 17. the PR title names $key and no merge contract was given — re-run with --contract yes|no (yes: this merge completes $key; no: a partial merge, and the body must say what remains)"
                 mark_fail
             else
-                echo "[WARN] 17. partial-merge remainder not checked: no --contract given for $key (a GO writer names it)"
+                echo "[WARN] 17. partial-merge remainder not checked: no --contract given for $key (the chief names it)"
             fi
             return 0 ;;
         yes)

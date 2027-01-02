@@ -1,16 +1,14 @@
 # shellcheck shell=bash
 # git-env-ok: test fixture; its only git call is `git -C` on a suite-owned temp repo
 # scripts/handover/chief-kit/testlib-ready-pass.sh - shared fixture for the
-# suites that run go.sh for real. go.sh now runs ready-check.sh
-# itself and refuses unless it passes, so a suite that only needs a GO written
-# must make ready-check pass: a gh that answers ready-check's queries green, and
-# an ok CR-ledger row for the head in the repo go.sh runs from.
+# suites that need ready-check.sh to pass: a gh that answers its queries
+# green, and an ok CR-ledger row for the head in the repo it runs from.
 # Sourced, never run. bash 3.2-safe.
 
 # ready_pass_bin <dir> - write <dir>/gh. It answers ready-check.sh's queries
-# green for head $READY_STUB_HEAD (export it before go.sh runs), and hands every
+# green for head $READY_STUB_HEAD (export it first), and hands every
 # other call to the next gh on PATH, so a suite's own gh stub keeps working.
-# Prepend <dir> to PATH for the go.sh call only.
+# Prepend <dir> to PATH for that one call only.
 KP=${KP:-HIMMEL}
 ready_pass_bin() {
     export GH_PR_SNAPSHOT_CACHE_DIR="$1/snapshot-cache"
@@ -71,7 +69,7 @@ case "$*" in
     "pr view "*" -R "*"--json title --jq .title")
         [ "${READY_STUB_TITLE_FAIL:-0}" != 1 ] || { echo "boom" >&2; exit 1; }
         printf '%s\n' "${READY_STUB_HOLD_TITLE-${READY_STUB_TITLE-$DEFAULT_TITLE}}"; exit 0 ;;
-    # cr-disposition.sh check (go.sh): the PR's head branch.
+    # cr-disposition.sh check: the PR's head branch.
     "pr view "*"--json headRefName"*) printf '%s\n' "${READY_STUB_BRANCH:-b}"; exit 0 ;;
     # trust_path_check (ready-check check 12): the default branch's list, then the
     # PR's head + file count and its file listing. Default = no trust path.

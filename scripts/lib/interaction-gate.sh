@@ -65,23 +65,15 @@ _ig_refuse() {
 }
 
 interaction_gate() {
-    local nwo="${1:-}" pr="${2:-}" head="${3:-}" base_ref="${4:-}" go_base="${5:-}" go_inter="${6:-}"
+    local nwo="${1:-}" pr="${2:-}" head="${3:-}" base_ref="${4:-}"
     local helper out rc live class proof moves=0 tip line reason next
     INTERACTION_AUDIT="" INTERACTION_REASON="" INTERACTION_NEXT=""
     interaction_target "$nwo" "$pr" "$base_ref" || return 0
     helper="$(_ig_anchor)/scripts/handover/chief-kit/current-base-interaction.sh"
     [ -r "$helper" ] || { _ig_refuse "blocked-retry:helper-missing"; return $?; }
-    if [ "$go_base" = --go-no-base ]; then
-        if [ "$INTERACTION_GATE" = enforce ]; then _ig_refuse no-base "re-mint the GO with go.sh so it carries base= and interaction="; return $?; fi
-        go_base="" go_inter=""
-    fi
     while :; do
         rc=0
-        if [ -n "$go_base" ]; then
-            out=$(bash "$helper" status "$pr" "$head" --b0 "$go_base" --proof "$go_inter" 2>/dev/null) || rc=$?
-        else
-            out=$(bash "$helper" status "$pr" "$head" 2>/dev/null) || rc=$?
-        fi
+        out=$(bash "$helper" status "$pr" "$head" 2>/dev/null) || rc=$?
         if [ "$rc" -ne 0 ]; then
             line=$(printf '%s\n' "$out" | sed -n 's/^INTERACTION-REFUSED reason=//p' | head -n 1)
             next=$(printf '%s\n' "$out" | sed -n 's/^NEXT: //p' | head -n 1)
@@ -98,10 +90,6 @@ interaction_gate() {
         moves=$((moves + 1))
         if [ "$moves" -ge 2 ]; then _ig_refuse main-moving "retry once main stops moving"; return $?; fi
     done
-    if [ -n "$go_base" ]; then
-        INTERACTION_AUDIT="INTERACTION carry base=$go_base live=$live class=${class:-?} proof=${proof:--}"
-    else
-        INTERACTION_AUDIT="INTERACTION ok class=${class:-?} live=$live proof=${proof:--}"
-    fi
+    INTERACTION_AUDIT="INTERACTION ok class=${class:-?} live=$live proof=${proof:--}"
     return 0
 }

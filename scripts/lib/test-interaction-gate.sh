@@ -66,15 +66,10 @@ esac
 STUBEOF
 export STUB_ARGS="$TOP/args" STUB_ORIGIN="$ORIGIN"
 H40=$(printf 'b%.0s' $(seq 40))
-B40=$(printf 'c%.0s' $(seq 40))
 
 : > "$STUB_ARGS"; STUB_MODE=ok interaction_gate acme/widgets 12 "$H40" main
 check "full form passes and audits ok" "$?:${INTERACTION_AUDIT%% proof*}" "0:INTERACTION ok class=DISJOINT live=$(tip)"
 check "full form passes no --b0" "$(grep -c -- '--b0' "$STUB_ARGS")" 0
-
-: > "$STUB_ARGS"; STUB_MODE=ok interaction_gate acme/widgets 12 "$H40" main "$B40" none
-check "GO-bound form passes --b0 and --proof" "$(cat "$STUB_ARGS")" "status 12 $H40 --b0 $B40 --proof none"
-case "$INTERACTION_AUDIT" in "INTERACTION carry base=$B40 live=$(tip) "*) echo "ok - GO-bound audit is carry" ;; *) echo "FAIL - audit: $INTERACTION_AUDIT"; fails=$((fails+1)) ;; esac
 
 STUB_MODE=refuse interaction_gate acme/widgets 12 "$H40" main
 check "shadow never refuses, it audits" "$?:$INTERACTION_AUDIT:$INTERACTION_REASON" "0:INTERACTION shadow reason=interaction:interaction"
@@ -83,12 +78,7 @@ INTERACTION_GATE=enforce
 STUB_MODE=refuse interaction_gate acme/widgets 12 "$H40" main
 check "enforce refuses with exit 30" "$?:$INTERACTION_AUDIT" "30:INTERACTION refused reason=interaction"
 
-: > "$STUB_ARGS"; STUB_MODE=ok interaction_gate acme/widgets 12 "$H40" main --go-no-base
-check "enforce refuses a GO with no base=" "$?:$INTERACTION_REASON" "30:no-base"
 INTERACTION_GATE=shadow
-: > "$STUB_ARGS"; STUB_MODE=ok interaction_gate acme/widgets 12 "$H40" main --go-no-base
-check "shadow continues in the full form on a GO with no base=" "$?:$(grep -c -- '--b0' "$STUB_ARGS")" "0:0"
-
 : > "$STUB_ARGS"; STUB_ADVANCE=1 STUB_MODE=ok interaction_gate acme/widgets 12 "$H40" main
 check "one tip move is reclassified and passes" "$?:$(wc -l < "$STUB_ARGS" | tr -d ' ')" "0:2"
 INTERACTION_GATE=enforce

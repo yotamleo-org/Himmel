@@ -26,7 +26,7 @@ Nothing here redefines the adoption bar.
 ## 1. The lane gate (merge review for Codex branches)
 
 **Placement:** a **validating-session review** run by a Claude-family session on
-the worker's head, given before the chief's GO and checked by ready-check item 22
+the worker's head, checked by ready-check item 22
 at readiness (the review may still run before PR creation).
 
 **Provenance precondition — positive markers, not inferred absence.** A PR is
@@ -58,11 +58,10 @@ adjudication + marker clear) PLUS the lane rubric (R1-R4, §2) reviewed by the
 validating session.
 
 **Verdict owner:** the Claude-family validating session
-applying the lane rubric owns the lane verdict, which is not merge trust; the
-chief's GO stays the merge trust. Panel findings stay
+applying the lane rubric owns the lane verdict, which is not merge trust. Panel findings stay
 ADVISORY blocking-candidates (junior models advise, Claude adjudicates; the
 gate stays Claude-only). The chief re-checks the PR at the exact reviewed head
-and writes a GO file with `chief-kit/go.sh` on the operator's authority. The
+with `chief-kit/ready-check.sh` on the operator's authority. The
 operator can tell the chief to hold any PR. GitHub merges a
 himmel change once its checks are green; `merge-on-green.sh` merges none (exit 17). An adapter-repo worker stops at
 `READY`; the chief merges its PR with `merge-fork-pr.sh`.
@@ -78,8 +77,8 @@ never a PASS input (a worker never grades its own work;
 exact head with `write-verdict.sh lane-pr<n> GO|NO-GO <head> --lane --pr <n>
 --evidence-file <file> --model <id> --effort <level>`, a signed record at
 `<go root>/lane/<user>/<bucket>/verdicts/lane-pr<n>/lane.md` carrying the header
-line `lane-rubric: R1-R4`. It is not merge trust: no merge-trust reader (go.sh
-`--trust-reviewed`, cr-disposition) reads under
+line `lane-rubric: R1-R4`. It is not merge trust: no merge-trust reader (`go_trust_verdict`,
+cr-disposition) reads under
 `<go root>/lane/`. The trust-tier count (§5) reads these records + git history
 (NOT the CR ledger, which carries critic findings, not lane verdicts).
 
@@ -90,9 +89,7 @@ panel/automated review half. For a himmel PR, ready-check item 22 requires a jud
 signed GO at the exact head from a session that is no author, with no lane NO-GO there; or the
 lane verdict at the exact head, or at an earlier one with only clean
 merges of main since (a signed GO with `lane-rubric: R1-R4`,
-a `claude-*` model, no NO-GO for that head and no no-op carry), so `go.sh`, which
-runs ready-check, writes no GO without it. `go.sh --repo` (an adopted repo) does
-not run ready-check and is not covered. The `model:` line is what the writer
+a `claude-*` model, no NO-GO for that head and no no-op carry). The `model:` line is what the writer
 declares, not a proof of the model; the R1-R4 judgement stays the validating
 session's.
 
@@ -103,9 +100,9 @@ mechanic invoked is a shipped instrument.
 
 | Artifact class | Chain (shipped instruments only) | Posture (panel avail. / verdict presence) | Human checkpoint |
 |---|---|---|---|
-| Code diff (Claude lane) | pre-push deterministic gates → `/pr-check` full lane → chief GO at the reviewed head → GitHub merges | panel fail-open; verdict/marker fail-closed | chief's GO (on the operator's authority) |
-| Code diff (Codex lane) | lane gate = full lane + lane rubric, validating session adjudicates and records the lane verdict, checked by ready-check item 22 → chief GO at the reviewed head → GitHub merges | panel fail-open; verdict/marker fail-closed (verdict-presence axis — §3) | chief's GO (on the operator's authority) |
-| Docs-only diff | docs-audit lane (never-zero-CR) → chief GO at the reviewed head → GitHub merges | verdict/marker fail-closed | chief's GO (on the operator's authority) |
+| Code diff (Claude lane) | pre-push deterministic gates → `/pr-check` full lane → ready-check at the reviewed head → GitHub merges | panel fail-open; verdict/marker fail-closed | chief (on the operator's authority) |
+| Code diff (Codex lane) | lane gate = full lane + lane rubric, validating session adjudicates and records the lane verdict, checked by ready-check item 22 at the reviewed head → GitHub merges | panel fail-open; verdict/marker fail-closed (verdict-presence axis — §3) | chief (on the operator's authority) |
+| Docs-only diff | docs-audit lane (never-zero-CR) → ready-check at the reviewed head → GitHub merges | verdict/marker fail-closed | chief (on the operator's authority) |
 | Spec/plan artifacts (minerva) | Stage-2/4 adversarial critics (same-family today — known blind spot; a cross-model artifact critic is not built yet) | critics advisory; orchestrator gates advance (fail-closed on a missing critic round) | operator ratifies open design choices |
 | Handover state | exempt — no gate | exempt — no gate | none |
 
@@ -210,7 +207,7 @@ joins any panel until the operator enables per-token billing.
 
 ## 4. Human checkpoints (first-class, bounded)
 
-- **Merge needs the chief's GO on the operator's authority** (§1). The lane-gate verdict feeds it, never replaces it.
+- **The chief decides a merge on the operator's authority** (§1). The lane-gate verdict feeds that, never replaces it.
   `--admin` and any gate bypass remain HARD-vetoed.
 - **`/code-review ultra`** stays the operator-triggered top escalation, recorded
   as a one-action operator step.
@@ -471,7 +468,7 @@ changed. The costs and rates were measured over the 663 PRs merged from
 | G4 judge on the diff | the whole change at the head (`git diff origin/main...<head>`), prior findings, the coverage section; after an earlier verdict also what is new since it. The GO counts for that head only | 6.5 min median from request to verdict, 27.5 p90 | 42% of first verdicts are NO-GO | nothing on a clean merge of main after a GO (`delta-class.sh` prints `none` and `review-round.sh clean-merge-forward` proves the merge, a carry); else a delta judge: Sonnet on `finding` (a `none` delta after a NO-GO counts as `finding`), Opus on `none`, `trust` or a failed read |
 | G5 full CI | the head's tree | 17.9 min median, plus about 2 min queue | about 36% of runs have a failed job | always (the floor) |
 | G6 record check, `ready-check.sh --only 7 <pr>` | the PR body, commits and ticket | seconds | 5% of NO-GO bodies name only record items | always |
-| G7 GO | G4 (or no judge required), G5 green, ready-check at the exact head | 14 min median from READY to merge | n/a | always: a GO binds one head |
+| G7 merge | G4 (or no judge required), G5 green, ready-check at the exact head | 14 min median from READY to merge | n/a | always: an answer counts for one head |
 
 **The start rule.** Before a push: G0, then G1, then G2, and a local failure stops
 the push. At the push (the PR opening or a new head), G3, G5 and G6 start. G4
@@ -531,11 +528,10 @@ The re-judge is dispatched through `gen-judge-brief.py --dispatch-json` with the
 refuses unless every one carries a supersedable cause; it renders each as `--supersedes <qid>/<name>:<sha256>` on the
 judge's `write-verdict.sh` line. The writer refuses the GO if a named record's bytes changed since the brief, if its
 cause is not supersedable, if the qid holds another NO-GO at the head that the GO does not name, or if the GO's
-evidence does not name the qid; otherwise it signs one `supersedes:` header line per record. `go.sh --trust-reviewed`,
-the no-op carry (`go_noop_carry`), the plain-GO and merge-time NO-GO read (`go_head_nogo`, after `go_earlier_nogo` for the PR's other heads) and
+evidence does not name the qid; otherwise it signs one `supersedes:` header line per record. The trust check (`go_trust_verdict`),
+the no-op carry (`go_noop_carry`), the NO-GO read (`go_head_nogo`) and
 `cr-disposition.sh` skip a same-head NO-GO only when a newest real signed GO at that head names it, its bytes and
-cause still match and it is strictly older than that GO; `go.sh` prints `go: NO-GO of <qid> (<name>) at <head8>
-superseded by <qid> (written <t>)`. No GO supersedes a NO-GO it does not name, and a GO written later is not one that
+cause still match and it is strictly older than that GO. No GO supersedes a NO-GO it does not name, and a GO written later is not one that
 saw the NO-GO.
 
 The supersede is safe for a `ci` NO-GO only because merge-on-green's CI gate still blocks a red head, and a red caused

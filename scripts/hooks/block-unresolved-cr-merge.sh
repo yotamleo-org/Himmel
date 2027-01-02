@@ -10,33 +10,26 @@
 #      CI — no failing/pending check-run, no failing/pending combined status.
 #      This repo has NO branch protection, so GitHub will not otherwise block a
 #      merge over red/pending CI (operator rule: "ready to merge" requires green).
-#   3. Chief-GO gate: for a himmel PR in EVERY session, and for any PR of a
-#      chief-spawned worker (HIMMEL_CONSOLE_LEG truthy, exported by headed-arm-worker.sh), the PR's
-#      head SHA must have a matching GO file under the handover root's
-#      `.locks/go/` (chief-kit/go.sh writes it — "the file IS the GO"). Before
-#      this gate existed, a worker merging via `gh pr merge` directly (instead of
-#      merge-on-green.sh) never consulted `.locks/go/` at all, so the GO was
-#      advisory rather than binding on that path (PR #798). No bypass env var —
-#      same as merge-on-green.sh's own chief-GO gate, which this one shares
-#      its predicate with (scripts/lib/go-gate.sh) so the two cannot drift.
+#   3. Himmel and worker gate: a chief-spawned worker (HIMMEL_CONSOLE_LEG truthy,
+#      exported by headed-arm-worker.sh) merges no PR, and no session merges a
+#      himmel PR by hand: GitHub merges it once its checks are green.
 #      for_himmel, copied from merge-on-green.sh, tells a himmel PR; a
 #      non-worker's PR of any other repository skips the gate whole.
 #   4. CI trust-path gate: for EVERY session, a PR touching a CI
-#      trust path (scripts/ci/ci-trust-paths.txt on the default branch) needs a
-#      trust-reviewed chief GO (go.sh --trust-reviewed) and a merge pinned
-#      to its head — merge-on-green.sh's rule, asked through the
+#      trust path (scripts/ci/ci-trust-paths.txt on the default branch) is
+#      refused — merge-on-green.sh's rule, asked through the
 #      same trust_path_check in scripts/lib/go-gate.sh. Fails closed.
 # Gates 3 and 4 anchor at the harness repo: HIMMEL_REPO when this copy runs
 # from an adopted repo (HIMMEL_REPO names another checkout), else this copy's
-# own repo. So an adopter's hook reads the GO root, the core trust list and the
-# origin the harness's go.sh and merge-on-green.sh use.
+# own repo. So an adopter's hook reads the core trust list and the
+# origin the harness's merge-on-green.sh uses.
 # Sibling of check-cr-marker-on-pr-create.sh.
 #
 # Exit: 0 allow, 2 block (stderr shown to model). On a real merge a missing
 # jq/gh or a failed PR, CI or review-thread read fails CLOSED.
 # Bypass: CR_MERGE_GATE_OK=1 and/or CI_MERGE_GATE_OK=1 in the LAUNCHING shell
 # (each gates its own check independently). CR_PROFILE=none skips the CR gate.
-# The chief-GO and trust-path gates have no bypass (see gates 3 and 4 above).
+# Gates 3 and 4 have no bypass.
 set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -385,7 +378,7 @@ if [ "$ci_rc" = "2" ]; then
     exit 2
 fi
 
-unset -f agy_lane_role _go_agy_role_at _go_agy_role_ps _go_agy_kind _go_agy_exe _go_agy_env_has _go_agy_home_ok go_gate chief_worker go_mac go_key_file go_resolve_root _go_in_harness 2>/dev/null || true
+unset -f agy_lane_role _go_agy_role_at _go_agy_role_ps _go_agy_kind _go_agy_exe _go_agy_env_has _go_agy_home_ok chief_worker go_resolve_root _go_in_harness 2>/dev/null || true
 # shellcheck source=scripts/lib/go-gate.sh
 # shellcheck disable=SC1091
 if [ ! -r "$SCRIPT_DIR/../lib/go-gate.sh" ]; then
@@ -397,7 +390,7 @@ declare -F agy_lane_role >/dev/null 2>&1 || agy_lane_role() { printf none; }
 is_worker=1
 # shellcheck disable=SC2218
 if [ -n "${HIMMEL_CONSOLE_LEG:-}" ] || [ "$(agy_lane_role)" = worker ]; then
-    unset -f agy_lane_role _go_agy_role_at _go_agy_role_ps _go_agy_kind _go_agy_exe _go_agy_env_has _go_agy_home_ok go_gate chief_worker go_mac go_key_file go_resolve_root _go_in_harness 2>/dev/null || true
+    unset -f agy_lane_role _go_agy_role_at _go_agy_role_ps _go_agy_kind _go_agy_exe _go_agy_env_has _go_agy_home_ok chief_worker go_resolve_root _go_in_harness 2>/dev/null || true
     # shellcheck source=scripts/lib/go-gate.sh
     # shellcheck disable=SC1091
     if ! . "$SCRIPT_DIR/../lib/go-gate.sh" 2>/dev/null || ! declare -F chief_worker >/dev/null 2>&1; then
@@ -453,7 +446,7 @@ go_nwo=$go_canon
 
 holds_chief_kit() {
     local f
-    for f in go.sh chief-wait.sh ready-check.sh worker-token.sh; do
+    for f in chief-wait.sh ready-check.sh worker-token.sh; do
         [ ! -e "$1/scripts/handover/chief-kit/$f" ] || return 0
     done
     return 1
@@ -497,53 +490,26 @@ if [ -n "$pr_repo_root" ] && [ "$own_fork" != "1" ]; then
     fi
 fi
 
-if [ "$is_worker" -eq 1 ] || for_himmel; then
-    go_root=""
-    # shellcheck source=scripts/lib/handover-path.sh
-    # shellcheck disable=SC1091
-    if . "$SCRIPT_DIR/../lib/handover-path.sh" 2>/dev/null && declare -F go_resolve_root >/dev/null 2>&1 \
-            && declare -F _go_in_harness >/dev/null 2>&1; then
-        go_root=$(go_resolve_root "$(gate_anchor)" 2>/dev/null) || go_root=""
-    fi
-    if ! declare -F go_gate >/dev/null 2>&1 || ! declare -F go_mac >/dev/null 2>&1; then
-        echo "block-unresolved-cr-merge: scripts/lib/go-gate.sh sourced but go_gate is not defined (truncated file?) — refusing (the chief-GO gate must fail closed, not silently no-op)" >&2
-        exit 2
-    fi
-    go_reason=""
-    go_rc=0
-    go_reason=$(go_gate "$go_num" "$go_sha" "$go_root" "$go_nwo") || go_rc=$?
-    if [ "$go_rc" -ne 0 ]; then
-        if [ -z "$go_reason" ]; then
-            go_reason="go_gate for PR #$go_num at $go_sha returned an unexpected exit code ($go_rc) — this is a chief-spawned worker; send READY to your chief and wait for GO"
-        fi
-        if [ "$is_worker" -eq 0 ]; then
-            go_reason="${go_reason/ — this is a chief-spawned worker; send READY to your chief and wait for GO/} PR #$go_num is a himmel change: GitHub merges it once its checks are green (AGENTS.md, step 6)."
-        fi
-        echo "block-unresolved-cr-merge: $go_reason" >&2
-        exit 2
-    fi
-
-    if [ -z "$match_head" ]; then
-        echo "block-unresolved-cr-merge: a merge on a chief GO must pin --match-head-commit $go_sha (the head the GO for PR #$go_num was bound to) — none was given" >&2
-        exit 2
-    fi
-    if [ "$match_head" != "$go_sha" ]; then
-        echo "block-unresolved-cr-merge: --match-head-commit $match_head does not match the GO-bound head $go_sha for PR #$go_num — refusing" >&2
-        exit 2
-    fi
+if [ "$is_worker" -eq 1 ]; then
+    echo "block-unresolved-cr-merge: this is a chief-spawned worker, and a worker merges no PR directly (PR #$go_num) — send READY to your chief" >&2
+    exit 2
+fi
+if for_himmel; then
+    echo "block-unresolved-cr-merge: PR #$go_num is a himmel change: GitHub merges it once its checks are green (AGENTS.md, step 6)." >&2
+    exit 2
 fi
 
 gate4_refuse() {
     echo "block-unresolved-cr-merge: $1" >&2
     exit 2
 }
-unset -f agy_lane_role _go_agy_role_at _go_agy_role_ps _go_agy_kind _go_agy_exe _go_agy_env_has _go_agy_home_ok trust_path_check go_trust_gate go_trust_id_ok go_gate _go_gate_verify chief_worker go_mac go_key_file go_resolve_root _go_in_harness 2>/dev/null || true
+unset -f agy_lane_role _go_agy_role_at _go_agy_role_ps _go_agy_kind _go_agy_exe _go_agy_env_has _go_agy_home_ok trust_path_check chief_worker go_resolve_root _go_in_harness 2>/dev/null || true
 # shellcheck source=scripts/lib/go-gate.sh
 # shellcheck disable=SC1091
 if ! { [ -r "$SCRIPT_DIR/../lib/go-gate.sh" ] && . "$SCRIPT_DIR/../lib/go-gate.sh"; } 2>/dev/null \
-        || ! declare -F trust_path_check >/dev/null 2>&1 || ! declare -F go_trust_gate >/dev/null 2>&1 \
+        || ! declare -F trust_path_check >/dev/null 2>&1 \
         || ! declare -F _go_in_harness >/dev/null 2>&1; then
-    gate4_refuse "cannot load trust_path_check and go_trust_gate from scripts/lib/go-gate.sh — refusing (the CI trust-path gate must fail closed, not silently no-op)"
+    gate4_refuse "cannot load trust_path_check from scripts/lib/go-gate.sh — refusing (the CI trust-path gate must fail closed, not silently no-op)"
 fi
 trust_anchor=$(gate_anchor) || trust_anchor=""
 [ -n "$trust_anchor" ] || gate4_refuse "cannot resolve the harness anchor for the CI trust-path check of PR #$go_num — refusing"
@@ -572,18 +538,7 @@ fi
 case "$trust_out" in
     none|not-adopted) ;;
     "hit "?*)
-        trust_hit=${trust_out#hit }
-        trust_root=""
-        # shellcheck source=scripts/lib/handover-path.sh
-        # shellcheck disable=SC1091
-        if . "$SCRIPT_DIR/../lib/handover-path.sh" 2>/dev/null && declare -F go_resolve_root >/dev/null 2>&1; then
-            trust_root=$(go_resolve_root "$trust_anchor" 2>/dev/null) || trust_root=""
-        fi
-        trust_id=$(go_trust_gate "$go_num" "$go_sha" "$trust_root" "$go_nwo") \
-            || gate4_refuse "PR #$go_num touches CI trust path $trust_hit and needs a trust-reviewed GO: ${trust_id:-go_trust_gate refused with no reason}"
-        if [ "$match_head" != "$go_sha" ]; then
-            gate4_refuse "PR #$go_num touches CI trust path $trust_hit — the merge must pin --match-head-commit $go_sha (the head its trust-reviewed GO $trust_id is bound to); got '${match_head:-none}'"
-        fi
+        gate4_refuse "PR #$go_num touches CI trust path ${trust_out#hit } — no program merges it: after a review, a person merges it on GitHub"
         ;;
     *) gate4_refuse "CI trust-path check gave an unrecognised answer for PR #$go_num — refusing" ;;
 esac
@@ -612,18 +567,6 @@ if [ "$ic_loaded" -eq 1 ]; then
         else
             _deny "$ic_msg (target=$IC_TARGET phase=$ic_phase)"
         fi
-    fi
-elif [ -n "$ic_anchor" ] && holds_chief_kit "$ic_anchor"; then
-    ic_url=$(git -C "$ic_anchor" config --local --get remote.origin.url 2>/dev/null || true)  # swallow-ok: an unreadable origin counts as the harness repo and denies
-    ic_url=${ic_url%/}; ic_url=${ic_url%.git}
-    case "$ic_url" in
-        https://github.com/*) ic_onwo=${ic_url#https://github.com/} ;;
-        ssh://git@github.com/*) ic_onwo=${ic_url#ssh://git@github.com/} ;;
-        git@github.com:*) ic_onwo=${ic_url#git@github.com:} ;;
-        *) ic_onwo="" ;;
-    esac
-    if [ -z "$ic_onwo" ] || [ "$(printf '%s' "$ic_onwo" | tr '[:upper:]' '[:lower:]')" = "$(printf '%s' "$go_nwo" | tr '[:upper:]' '[:lower:]')" ]; then
-        _deny "$ic_msg (the interaction library cannot be loaded from $SCRIPT_DIR/../lib)"
     fi
 fi
 

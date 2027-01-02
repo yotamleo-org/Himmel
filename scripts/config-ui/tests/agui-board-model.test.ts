@@ -35,8 +35,8 @@ test("joinBoard: the board's short label (N2339) meets the fleet row whose doc n
 });
 
 test("joinBoard: a worker needing you carries its verb and action", () => {
-  const j = joinBoard([], board([worker("a")], [{ worker: "a", verb: "go", action: "judge and GO PR #1", detail: "", command: "bash go.sh 1 abc", since: null }]));
-  expect(j[0].need).toMatchObject({ verb: "go", command: "bash go.sh 1 abc" });
+  const j = joinBoard([], board([worker("a")], [{ worker: "a", verb: "go", action: "judge and merge PR #1", detail: "", command: "bash ready-check.sh 1 abc", since: null }]));
+  expect(j[0].need).toMatchObject({ verb: "go", command: "bash ready-check.sh 1 abc" });
 });
 
 test("applyKey: left/right move between stages, up/down between workers, Esc closes", () => {

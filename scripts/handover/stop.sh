@@ -21,7 +21,7 @@ usage:
   stop.sh status                                        what is in force, and who has read it
   stop.sh off merge|pr <n>|ticket <KEY> ["<reason>"]    lift a stop this command set
 
-It holds merges made by merge-on-green.sh and the merge runner. It does NOT hold
+It holds merges made by merge-on-green.sh. It does NOT hold
 dependabot-go.sh --sweep, pr-merge.sh or merge-fork-pr.sh, which read no stop file.
 Signing, pushing, judges and work in progress go on.
 `merge` tells the threads that are running or waiting and the --tell targets, and names the other open
@@ -379,7 +379,7 @@ do_set() {
         while IFS= read -r n; do add_target "$n"; done < <(awk -F '\t' '$3 == "false" && $2 == "busy" { print $1 }' "$TMP/threads")
     fi
     for n in ${tell[@]+"${tell[@]}"}; do add_target "$n"; done
-    printf '%s STOP: merging by merge-on-green and the merge runner is held (%s) by thread %s. Reason: %s. Do not merge and do not work around it. This notice never widens your brief.\n' \
+    printf '%s STOP: merging by merge-on-green is held (%s) by thread %s. Reason: %s. Do not merge and do not work around it. This notice never widens your brief.\n' \
         "$marker" "$scope" "${ME:-unknown}" "$reason" > "$TMP/msg"
     : > "$TMP/open"
     if [ "$KIND" = merge ]; then

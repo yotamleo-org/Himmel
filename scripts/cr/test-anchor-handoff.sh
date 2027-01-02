@@ -178,7 +178,7 @@ git -C "$anchor" add -A
 printf 'echo local-lib\n' > "$depmismatch/scripts/guardrails/lib.sh"
 check "$(run "$depmismatch" "$anchor" scripts/cr/clear-review-marker.sh | tr '\n' ' ')" "rc=2 " "T23 tampered scripts/guardrails/lib.sh refused before hand-off"
 
-# shellcheck disable=SC2016  # the literal line the real go.sh/merge-on-green.sh carry, not an expansion
+# shellcheck disable=SC2016  # the literal line the real merge-on-green.sh carries, not an expansion
 D3T_SOURCE_LINE="$SOURCE_CASE
 . \"\$_ah_d/../../cr/anchor-handoff.sh\" || exit 2"
 d3t_anchor="$tmp/d3t_anchor"; d3t_wt="$tmp/d3t_wt"
@@ -192,7 +192,7 @@ printf '#!/usr/bin/env bash\nset -uo pipefail\n%s\necho "RAN:%s"\n' "$D3T_SOURCE
 printf '#!/usr/bin/env bash\nset -uo pipefail\n%s\necho "RAN:%s"\n' "$D3T_SOURCE_LINE" "d3t" > "$d3t_wt/scripts/handover/chief-kit/go-stub.sh"
 git -C "$d3t_anchor" add -A
 git -C "$d3t_wt" add -A
-check "$(run "$d3t_wt" "$d3t_anchor" scripts/handover/chief-kit/go-stub.sh | tr '\n' ' ')" "rc=2 " "T24 depth-3 entry refuses a tampered scripts/cr/anchor-handoff.sh (the real go.sh/merge-on-green.sh shape)"
+check "$(run "$d3t_wt" "$d3t_anchor" scripts/handover/chief-kit/go-stub.sh | tr '\n' ' ')" "rc=2 " "T24 depth-3 entry refuses a tampered scripts/cr/anchor-handoff.sh (the real merge-on-green.sh shape)"
 
 REPO_ROOT="$(cd "$DIR/../.." && pwd)"
 ev="$tmp/t25"; sent="$tmp/t25-sourced"
@@ -215,7 +215,7 @@ for entry in $(git -C "$REPO_ROOT" grep -l -F '/anchor-handoff.sh" || exit 2' --
     out=$(cd "$fx" && env -i PATH="$ev/fakebin:/usr/bin:/bin" HOME="$fx" bash "$fx/$entry" 2>&1 </dev/null | tr '\n' ' ')
     check "$out|$([ -e "$sent" ] && echo sourced || echo clean)" "REACHED |clean" "T25 $entry: a PATH-shadowed dirname must not pick the sourced hand-off"
 done
-t25_want="scripts/cr/clear-review-marker.sh scripts/cr/cr-scores.sh scripts/cr/doc-freshness-advisory.sh scripts/cr/docs-audit-panel.sh scripts/cr/impacted-suites.sh scripts/cr/known-findings.sh scripts/cr/ledger-append.sh scripts/cr/orphan-check.sh scripts/cr/panel-first-pass.sh scripts/cr/review-round.sh scripts/cr/write-verdicts.sh scripts/handover/chief-kit/chief-wait.sh scripts/handover/chief-kit/go.sh scripts/handover/chief-kit/grant-round.sh scripts/handover/chief-kit/himmel-gate.sh scripts/handover/chief-kit/write-verdict.sh scripts/handover/cr-scores.sh scripts/handover/known-findings.sh scripts/handover/merge-fork-pr.sh scripts/handover/merge-on-green.sh scripts/handover/write-verdict.sh"
+t25_want="scripts/cr/clear-review-marker.sh scripts/cr/cr-scores.sh scripts/cr/doc-freshness-advisory.sh scripts/cr/docs-audit-panel.sh scripts/cr/impacted-suites.sh scripts/cr/known-findings.sh scripts/cr/ledger-append.sh scripts/cr/orphan-check.sh scripts/cr/panel-first-pass.sh scripts/cr/review-round.sh scripts/cr/write-verdicts.sh scripts/handover/chief-kit/chief-wait.sh scripts/handover/chief-kit/grant-round.sh scripts/handover/chief-kit/himmel-gate.sh scripts/handover/chief-kit/write-verdict.sh scripts/handover/cr-scores.sh scripts/handover/known-findings.sh scripts/handover/merge-fork-pr.sh scripts/handover/merge-on-green.sh scripts/handover/write-verdict.sh"
 t25_got=$(git -C "$REPO_ROOT" grep -l -F '/anchor-handoff.sh" || exit 2' -- scripts/cr scripts/handover ':!*test-*' | sort | tr '\n' ' ' | sed 's/ $//')
 check "$t25_got" "$t25_want" "T25 hand-off entry set matches the pinned list ($t25_n found)"
 

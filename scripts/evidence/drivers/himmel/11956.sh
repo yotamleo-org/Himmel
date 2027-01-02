@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# evidence: an unanswered judge marker or an uncovered NO-GO at an earlier head holds the newer head, and a signed judge GO between the two clears it
+# evidence: an uncovered judge NO-GO at an earlier head holds the newer head, and a signed judge GO between the two clears it
 # verify: fix
-# mutate: scripts/lib/go-gate.sh::why=$(go_covering_go "$1" "$2" "$3" "$4" "$x" "$5" "$6" real)
+# mutate: scripts/lib/go-gate.sh::why=$(go_covering_go "$1" "$2" "$3" "$4" "$x" "$5" "$6" "${7:-}") || rc=$?
 # not-shown: a live judge on a live PR and the merge call itself (https://cli.github.com/manual/gh_pr_merge)
 set -uo pipefail
 umask 077
@@ -14,7 +14,7 @@ trap 'rm -rf "$work"' EXIT
 export HOME="$work/home" USER_SLUG=u GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 mkdir -p "$HOME"
 go_key_ensure || exit 2
-repo="$work/fx"; root="$work/root"; now=1800000060
+repo="$work/fx"; root="$work/root"
 g() { git -C "$repo" -c user.name=fixture -c user.email=fixture -c commit.gpgsign=false "$@"; }
 git init -q "$repo" || exit 2
 c() { g commit -q --allow-empty -m "$1" && g rev-parse HEAD; }
@@ -37,15 +37,8 @@ want() {
     printf '%s -> exit %s %s\n' "$what" "$rc" "$out"
     [ "$rc" = "$rc_want" ] || { echo "EVIDENCE-CLAIM fails: $what, wanted exit $rc_want, got $rc"; exit 1; }
 }
-holds() { go_judge_pending_holds "$root" "$scope" 77 "$repo" "$y" "$repo" "$now"; }
 nogo() { go_earlier_nogo "$root" "$scope" 77 "$repo" "$y" "$repo"; }
 
-mkdir -p "$dir/judge-pending"
-printf 'qid: qx\npr: 77\nhead: %s\ndispatched-at: 2027-01-15T08:00:00Z\ndispatched-epoch: 1800000000\nspec: /s/qx.json\n' "$x" > "$dir/judge-pending/77.$x.qx"
-want "L1 a judge still runs on the earlier head" 1 holds
-verdict qg GO "$z"
-want "L2 a judge GO between the two heads covers it" 0 holds
-rm -rf "$dir"
 verdict qn NO-GO "$x"
 want "N1 a NO-GO at the earlier head, no later GO" 1 nogo
 verdict qg GO "$z"

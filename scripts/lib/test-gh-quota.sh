@@ -320,9 +320,9 @@ check "F1 control: a script that spells it is caught" "./copy.sh " "$(spells "$W
 
 fresh line
 STUB_MAIN=out ghq_refresh
-check "L1 a gate's line omits a row older than its refusal, and any floor" "QUOTA-PAUSE github graphql token=main caller=go.sh nothing-was-judged" "$(ghq_line main graphql scripts/handover/chief-kit/go.sh rate-limit $(( $(date +%s) + 5 )))"
-has "L2 a gate's line names a row observed after its refusal" "QUOTA-PAUSE github graphql token=main remaining=0 reset=" "$(ghq_line main graphql go.sh rate-limit 1)"
-lacks "L2b and never a floor" "floor=" "$(ghq_line main graphql go.sh rate-limit 1)"
+check "L1 a gate's line omits a row older than its refusal, and any floor" "QUOTA-PAUSE github graphql token=main caller=ready-check.sh nothing-was-judged" "$(ghq_line main graphql scripts/handover/chief-kit/ready-check.sh rate-limit $(( $(date +%s) + 5 )))"
+has "L2 a gate's line names a row observed after its refusal" "QUOTA-PAUSE github graphql token=main remaining=0 reset=" "$(ghq_line main graphql ready-check.sh rate-limit 1)"
+lacks "L2b and never a floor" "floor=" "$(ghq_line main graphql ready-check.sh rate-limit 1)"
 check "L3 the stall line" "GH-STALL github read timed out after 120s token=read caller=ready-check nothing-was-judged" "$(ghq_line read graphql ready-check stall)"
 
 payload() { grep -v '^# ' "$1"; }
@@ -398,7 +398,7 @@ check "H1 nothing was written under the scratch HOME's live quota path" "no" "$(
 names_i1() {
     grep -oE 'ghq_read|ghq_scan_gate|ghq_refresh|prs_row|prs_list|quota\.tsv' "$1" 2>/dev/null | sort -u | tr '\n' ' '
 }
-GATES_I1="scripts/handover/chief-kit/ready-check.sh scripts/handover/chief-kit/go.sh scripts/handover/chief-kit/cr-disposition.sh scripts/handover/merge-on-green.sh scripts/check-ci.sh scripts/lib/gh-ci-cache.sh scripts/lib/check-ci-watch.sh"
+GATES_I1="scripts/handover/chief-kit/ready-check.sh scripts/handover/chief-kit/cr-disposition.sh scripts/handover/merge-on-green.sh scripts/check-ci.sh scripts/lib/gh-ci-cache.sh scripts/lib/check-ci-watch.sh"
 for g_i1 in $GATES_I1; do
     if [ -f "$REPO/$g_i1" ]; then
         check "I1 $g_i1 names none of the quota readers" "" "$(names_i1 "$REPO/$g_i1")"

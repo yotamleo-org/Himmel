@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: write-verdict.sh --verify-route refuses a forged T3 judge GO (a same-family judge, a launch bound to another head) before it is written, and writes a valid cross-family GO that go.sh --trust-reviewed accepts.
+# evidence: write-verdict.sh --verify-route refuses a forged T3 judge GO (a same-family judge, a launch bound to another head) before it is written, and writes a valid cross-family GO that the shared trust check accepts.
 # not-shown: a real T3 judge thread (a recording stub answers thread show), the live proof owed to the ticket and the --bind path
 # not-shown: the missing route id, model mismatch, non-T3 session and NO-GO rows (test-write-verdict-t3.sh) and macOS
 set -u
@@ -137,7 +137,7 @@ if [ -n "$v" ]; then
         go_trust_verdict "$HANDOVER_DIR" f3 "$sha_codex" "$repo" 101 "" >/dev/null 2>&1
     )
     trc=$?
-    echo "   go.sh --trust-reviewed check on the verdict: exit $trc"
+    echo "   the shared trust check on the verdict: exit $trc"
     [ "$trc" -eq 0 ] || bad="$bad valid-not-trusted"
 fi
 

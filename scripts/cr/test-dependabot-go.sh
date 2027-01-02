@@ -436,7 +436,7 @@ dg_build() {
     rm -rf "$DGROOT"; mkdir -p "$DGA/scripts/handover/chief-kit"
     cp -R "$HERE/../lib" "$DGA/scripts/lib"; cp -R "$HERE" "$DGA/scripts/cr"
     cp "$HERE/../handover/critics.json" "$DGA/scripts/handover/"
-    : > "$DGA/scripts/handover/chief-kit/go.sh"
+    : > "$DGA/scripts/handover/chief-kit/chief-wait.sh"
     dg_gate_stub "$DGA"
     git init -q "$DGA"; git -C "$DGA" remote add origin https://github.com/o/r.git
     git -C "$DGA" symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main
@@ -607,7 +607,7 @@ dg7_build() {
     for f in ci/home-canary.sh ci/live-witness.sh ci/run-shell-tests.sh handover/suite-coverage.sh handover/chief-kit/current-base-interaction.sh; do
         mkdir -p "$DG7_SEED/scripts/$(dirname "$f")"; cp "$HERE/../$f" "$DG7_SEED/scripts/$f"
     done
-    : > "$DG7_SEED/scripts/handover/chief-kit/go.sh"
+    : > "$DG7_SEED/scripts/handover/chief-kit/chief-wait.sh"
     printf 'scripts/lint/test-scan.sh\t^scripts/cfg/.*\\.json$\n' > "$DG7_SEED/scripts/ci/tree-invariant-suites.txt"
     printf '# suite\treason\n' > "$DG7_SEED/scripts/ci/interaction-x3-exclusions.txt"
     printf '# suite\tseconds\n' > "$DG7_SEED/scripts/ci/suite-durations.tsv"

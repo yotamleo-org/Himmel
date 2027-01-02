@@ -34,7 +34,7 @@ A judge writes a merge-question verdict with `bash <primary checkout>/scripts/ha
 among named options. This is the field the chief acts on.
 For a merge question, the first line is exactly **GO** for head `<40-hex sha>`.
 or **NO-GO** for head `<40-hex sha>`. with the reason on the following lines.
-`go.sh --trust-reviewed <qid>` parses only that line and refuses on anything
+The trust check parses only that line and refuses on anything
 else. For a merge question a `pr: <n>` line follows two lines
 below it.>
 

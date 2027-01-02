@@ -23,7 +23,7 @@ export HOME="$tmp/home"; mkdir -p "$HOME"
 export XDG_CONFIG_HOME="$HOME/.config" GIT_CONFIG_NOSYSTEM=1 FORGE=github
 unset GIT_CONFIG_GLOBAL GIT_CONFIG_SYSTEM GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_OBJECT_DIRECTORY \
     GIT_ALTERNATE_OBJECT_DIRECTORIES SERIES_LEDGER_LOCK_TIMEOUT HIMMEL_FLAG_STACKED_SERIES
-export HANDOVER_DIR="$tmp/handovers"; mkdir -p "$HANDOVER_DIR/.locks/go"
+export HANDOVER_DIR="$tmp/handovers"; mkdir -p "$HANDOVER_DIR"
 
 git init -q --bare --template= "$tmp/origin.git"
 git --git-dir="$tmp/origin.git" symbolic-ref HEAD refs/heads/main

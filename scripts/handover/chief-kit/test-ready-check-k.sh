@@ -64,7 +64,7 @@ contains "11356-threads-only: the thread is a possible blocker" "$out" "may bloc
 contains "11356-threads-only: the unexplained BLOCKED still gets the fallback" "$out" "blocked by: no unmet required check or review found"
 
 reset_stubs
-STUB_FILES="scripts/handover/chief-kit/go.sh"
+STUB_FILES="scripts/handover/chief-kit/worker-token.sh"
 c23_before=$(cd "$REPO" && git status --porcelain --untracked-files=all)
 out="$(run)" || true
 contains "23 a core script, no signed plan: passes and names the key" "$out" "[PASS] 23. ticket key: $KP-100"

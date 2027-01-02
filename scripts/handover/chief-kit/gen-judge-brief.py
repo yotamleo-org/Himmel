@@ -14,8 +14,8 @@ alias opus, sonnet or fable), the complete prompt, run_in_background false. Diag
 stderr. It writes no bucket document, queue lock, RESUME file or scratch dir, so the same qid can be
 rerun. For a spec with pr and head (and without --no-persist) it writes one file, the judge's pending
 marker <root>/<user>/<bucket>/judge-pending/<pr>.<head>.<qid> (go-gate.sh go_judge_pending_file),
-before it prints the object; go.sh refuses that head until the judge's verdict at it answers the
-marker, and a rerun re-marks it. When that marker cannot be written it prints nothing and exits 1.
+before it prints the object; the duty sweep reads that head as judged-pending until the judge's
+verdict at it answers the marker, and a rerun re-marks it. When that marker cannot be written it prints nothing and exits 1.
 For a spec with pr and head the prompt names the judge's own write-verdict.sh line
 (qid, head, PR, model and the effort of .claude/agents/judge-ro.md filled in), so the judge persists its
 verdict itself; with no head it says the verdict is the reply. The prompt carries a fresh RETASK nonce with the direct-parent authority
@@ -64,7 +64,7 @@ tip on origin or the remote lacks the branch; such a brief is marked unpublished
 other head is refused. The judge's write line is `write-verdict.sh <qid> GO <head> --branch <branch>`
 (write-verdict.sh takes no NO-GO without a PR, so a NO-GO is the reply), its judge dir is `judge-dir.sh <first 8 hex
 of the head as a number>` (judge-dir.sh and its guard want a number), and no judge-pending marker is written (that
-gates PR heads in go.sh). Effort follows the branch diff from its merge base like a PR's. A branch spec
+is for PR heads). Effort follows the branch diff from its merge base like a PR's. A branch spec
 takes no delta_class finding, supersedes or ruling (each needs a pr).
 
 A spec with pr and head is refused when the head is not the PR's live head (`gh pr view <pr> --json

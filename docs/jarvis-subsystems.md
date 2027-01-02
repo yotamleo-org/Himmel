@@ -64,8 +64,8 @@ steer the fleet by messaging the chief.
 - **The reader and the judge.** Each worker has its own change looked at before
   the pull request opens: a reader looks for faults, a judge checks the ticket
   and the proof. In Himmel's own repository GitHub then merges when its checks
-  are green. In your project the merge gate asks a worker that a chief started
-  for the chief's go-ahead: [How a change ships](guide/how-a-change-ships.html).
+  are green. In your project a worker that a chief started merges nothing itself;
+  it reports to the chief: [How a change ships](guide/how-a-change-ships.html).
 - **The revision channel.** The chief changes a worker's scope only by a direct
   message that quotes the worker's token, and a change never widens the
   worker's permissions: [internals/retask-channel.md](internals/retask-channel.md).

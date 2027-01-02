@@ -52,10 +52,6 @@ jobs:
             scripts/handover/chief-kit/test-gen-briefs-e.sh
             scripts/handover/chief-kit/test-append-results.sh
             scripts/handover/chief-kit/test-fleet-fill.sh
-            scripts/handover/chief-kit/test-go.sh
-            scripts/handover/chief-kit/test-go-b.sh
-            scripts/handover/chief-kit/test-go-c.sh
-            scripts/handover/chief-kit/test-go-d.sh
             scripts/handover/chief-kit/test-holds.sh
             scripts/handover/chief-kit/test-relay-batch.sh
             scripts/handover/chief-kit/test-status-drift-b.sh

@@ -29,7 +29,7 @@ loads `CLAUDE.md`. The [startup probes](harness-compat.md#turn-0-load-probed-202
 record which files the tested harnesses actually loaded.
 
 **The index shows the lane verdict; it is NOT the trust gate.** The lane
-verdict, which is not merge trust (the chief's GO is), is given by the lane gate in
+verdict, which is not merge trust, is given by the lane gate in
 [`validation-gates.md`](validation-gates.md); the lane-verdict column only names
 that gate (`gate-owned`) and no suite reads it. "Row green" is a composite, not
 a trust ruling.
