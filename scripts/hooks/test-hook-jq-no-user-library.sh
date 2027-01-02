@@ -71,7 +71,6 @@ scripts/cr/review-round.sh	pending	-	-
 scripts/guardrails/lesson-write-fence.sh	pending	-	-
 scripts/handover/ask-mirror.sh	reach:pre-bash-stash	-	-
 scripts/handover/chief-kit/delta-class.sh	pending	-	-
-scripts/handover/inbox-send.sh	pending	-	-
 scripts/hooks/afk-denied-to-request.sh	reach:pre-bash-stash	-	-
 scripts/hooks/afk-prompt-to-request.sh	reach:pre-bash-stash	-	-
 scripts/hooks/antigravity-hook-adapter.sh	pre-bash-stash	-	-
@@ -212,7 +211,6 @@ scripts/handover/chief-kit/delta-class.sh	run	scripts/lib/go-gate.sh:907
 scripts/cr/review-round.sh	run	scripts/lib/go-gate.sh:1368
 scripts/himmel-doctor.sh	text	scripts/hooks/check-update-available.sh:84
 scripts/lib/qmd-bounded.sh	run	scripts/hooks/block-whole-disk-search.sh:426
-scripts/handover/inbox-send.sh	run	scripts/hooks/notify-chief-on-prompt.sh:57
 CHILDREN_END
 
 IFS= read -r -d '' PAYLOADS_TABLE <<'PAYLOADS_END' || true
@@ -1463,7 +1461,6 @@ p_rows() {
 
 STARTED=(
     scripts/handover/chief-kit/append-results.sh
-    scripts/handover/inbox-send.sh
     scripts/lib/merge-block-alert.sh
     scripts/lib/pair-scope.sh
     scripts/lib/usage-preflight.sh

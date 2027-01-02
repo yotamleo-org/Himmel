@@ -98,6 +98,7 @@ function gitStdout(result) {
 const LOCK_MAX_WAIT_MS = 200;
 const LOCK_WAIT_BUDGET_MS = 1000;
 const LOCK_POLL_MS = 10;
+const LOCK_LEFT_OVER_MS = 5000;
 
 function lockNamespace() {
   return 'posix';
@@ -134,9 +135,19 @@ function parseLockOwner(lockDir) {
   return { pid, namespace: fields.pid_namespace, startTime: fields.start_time };
 }
 
+function removeIfLeftOver(lockDir) {
+  try {
+    if (Date.now() - fs.statSync(lockDir).mtimeMs < LOCK_LEFT_OVER_MS) return false;
+    fs.rmdirSync(lockDir);
+    return true;
+  } catch (_e) {
+    return false;
+  }
+}
+
 function reclaimIfDead(lockDir) {
   const owner = parseLockOwner(lockDir);
-  if (!owner) return false;
+  if (!owner) return removeIfLeftOver(lockDir);
   if (owner.namespace !== lockNamespace()) return false;
   let alive = true;
   try {
