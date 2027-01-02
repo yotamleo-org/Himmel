@@ -1,0 +1,3 @@
+# The models a user can pick by name: those with 30 or more judged findings. Columns: model, percent that were right, judged findings, last day counted.
+gpt-6.2-sol	67	19196	2026-12-30
+claude-opus-5-6	83	127	2026-12-30

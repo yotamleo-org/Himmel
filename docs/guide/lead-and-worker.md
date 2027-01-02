@@ -45,7 +45,7 @@ reviewing agent. You configure it per project with `git config --local`:
 |---|---|---|
 | `himmel.codeReview` | `cross-family` (default) | another family if one is installed and has quota, otherwise the same family, and the report says so |
 | | `cross-family-only` | no fallback: if no other family can review, the agent says so at once and does not merge |
-| | a model name | this model first, then the default order |
+| | a measured model | this model first, then the default order. `code-review.sh models` lists them with their numbers; another name is refused |
 | | `off` | no code review |
 | `himmel.codeReviewJudge` | `auto` (default) | for a large or risky change a second agent also checks the change against the request |
 | | `always`, `never` | for every change, or for none |
@@ -55,6 +55,22 @@ reviewing agent. You configure it per project with `git config --local`:
 ```bash
 git config --local himmel.codeReview cross-family-only
 ```
+
+**A reviewer of your own.** Any other model works through a file of yours: an agent file of
+Claude Code (`.md`), one of Codex (`.toml`) or a skill (`SKILL.md`).
+
+```bash
+bash scripts/handover/code-review.sh own .claude/agents/strict.md claude-opus-5-6 reader
+bash scripts/handover/code-review.sh own off
+```
+
+Put `-` in place of the model to take the one in the file, and `judge` in place of `reader` to
+have it check the change against the request. Himmel uses only the text and the model of the
+file, not its tools, servers, hooks or rights, and never changes or copies it. The reviewer
+works in a folder of its own. Its answer counts only when a program can read it and the commit
+and the files are as before. A change that edits the reviewer's own file goes to the next model
+of the list, and so does one when the file is gone. Is it of the same family as the writer, the
+report says so; under `cross-family-only` it does not count.
 
 A merge by an agent without a recorded review goes on, with a note that names what is
 missing. Only `cross-family-only` makes it wait for the review.

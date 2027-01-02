@@ -1,0 +1,124 @@
+#!/usr/bin/env bash
+# Promise: a review by the user's own reviewer file counts as "none" only when a program could read that answer, from the named model, with commit and files untouched, and the user's file stays as it is.
+set -uo pipefail
+root="$(cd "$(dirname "$0")/../.." && pwd)" || exit 1
+# shellcheck source=../lib/fixture-tempdir.sh
+# shellcheck disable=SC1091
+. "$root/scripts/lib/fixture-tempdir.sh" || exit 1
+tmp="$(cd "$(mktemp -d -t own-review.XXXXXX)" && pwd -P)" || exit 1
+trap 'rm -rf "$tmp"' EXIT
+mkdir -p "$tmp/p" && fixture_enter_git_init_dir "$tmp/p" || exit 1
+git init -q -b main . && git config user.name t && git config user.email t@t || exit 1
+mkdir -p scripts/cr scripts/lib scripts/handover agents "$tmp/home/.himmel" "$tmp/t3/userdata" "$tmp/t3/caches"
+cp "$root"/scripts/handover/{code-review.sh,record-review.sh,own-review.py,reader-models.tsv,measured-models.tsv,critics.json} scripts/handover/ || exit 1
+cp "$root"/scripts/lib/*.sh "$root"/scripts/lib/*.cjs scripts/lib/ && cp "$root"/scripts/cr/{ledger-append.sh,anchor-handoff.sh,ledger-amend-auth.js} scripts/cr/ || exit 1
+export HOME="$tmp/home" T3CODE_HOME="$tmp/t3" HIMMEL_POLICY_FOLLOWS_HOME=1
+unset CR_PROFILE CR_REQUIRE_CROSS_MODEL CRITICS_JSON CRITICS_BASE_JSON CRITICS_LOCAL_JSON HIMMELCTL_CACHE_DIR
+printf -- '---\nname: strict\nmodel: opus\ntools: Bash, Write\n---\nLook for wrong sums.\n' > agents/strict.md
+printf 'model = "gpt-9-x"\ndeveloper_instructions = """\nLook for lost money.\n"""\n' > agents/strict.toml
+echo one > a.txt; git add -A; git commit -q -m one
+git checkout -q -b work; echo two > a.txt; git commit -qam two
+head="$(git rev-parse HEAD)"
+echo "Say two in a.txt." > "$tmp/request"
+file="$(git hash-object agents/strict.md)"
+
+bad=0
+is() { if [ "$2" = "$3" ]; then echo "PASS $1"; else echo "FAIL $1: wanted [$3], got [$2]"; bad=1; fi; }
+has() { case "$2" in *"$3"*) echo "PASS $1" ;; *) echo "FAIL $1: [$3] is not in [$2]"; bad=1 ;; esac; }
+cr() { bash scripts/handover/code-review.sh "$@" 2>&1; echo "rc $?"; }
+own() { python3 scripts/handover/own-review.py "$@" 2>&1; echo "rc $?"; }
+noted() { jq -r '[.branch, .head, .model, .status, .responding_model, .writer_model] | join(" ")' .git/cr-critic-scores.jsonl 2>/dev/null; }
+say() {
+  python3 - "$tmp/t3/userdata/statev2.sqlite" "$@" <<'PY'
+import json, sqlite3, sys
+store, thread, model, text = sys.argv[1:]
+c = sqlite3.connect(store)
+c.executescript("""CREATE TABLE IF NOT EXISTS orchestration_v2_projection_threads (thread_id TEXT, payload_json TEXT);
+CREATE TABLE IF NOT EXISTS orchestration_v2_projection_messages (thread_id TEXT, role TEXT, streaming INTEGER, created_at TEXT, payload_json TEXT);""")
+c.execute("DELETE FROM orchestration_v2_projection_threads WHERE thread_id = ?", (thread,))
+c.execute("INSERT INTO orchestration_v2_projection_threads VALUES (?, ?)", (thread, json.dumps({"modelSelection": {"model": model}})))
+n = c.execute("SELECT count(*) FROM orchestration_v2_projection_messages").fetchone()[0]
+c.execute("INSERT INTO orchestration_v2_projection_messages VALUES (?, 'assistant', 0, ?, ?)", (thread, "%05d" % n, json.dumps({"text": text})))
+c.commit()
+PY
+}
+begin() { read -r number model task < <(python3 scripts/handover/own-review.py start work "$head" "$tmp/request"); }
+
+has "a model of no exact name is refused" "$(cr own agents/strict.md - reader)" "names only opus: choose an exact model"
+has "a missing file is refused" "$(cr own agents/none.md gpt-9-x reader)" "cannot be read"
+has "another kind of file is refused" "$(cr own a.txt gpt-9-x reader)" "a reviewer is an agent file"
+has "no reviewer set, no review" "$(own start work "$head" "$tmp/request")" "no reviewer of your own is set"
+has "the file and its model are set" "$(cr own agents/strict.toml - judge)" '"own":{"file":"agents/strict.toml","model":"gpt-9-x","for":"judge"}}'
+is "as a judge it is not the reader" "$(cr next claude-a-1)" "gpt-6.2-sol other family
+rc 0"
+has "one at a time: now the reader" "$(cr own agents/strict.md gpt-9-y reader)" '"own":{"file":"agents/strict.md","model":"gpt-9-y","for":"reader"}}'
+is "the own reviewer comes first" "$(cr next claude-a-1)" "own gpt-9-y other family
+rc 0"
+is "the same family is said" "$(cr next gpt-6.2-sol)" "own gpt-9-y same family
+rc 0"
+is "without it the list goes on" "$(cr next claude-a-1 own)" "gpt-6.2-sol other family
+rc 0"
+git config --local himmel.codeReview cross-family-only
+has "only another family: the same one does not count" "$(cr next gpt-6.2-sol)" "claude-sonnet-5-6 other family"
+git config --local --unset himmel.codeReview
+
+begin
+is "the model is the chosen one" "$model" "gpt-9-y"
+has "the task holds the text of the file" "$(cat "$task")" "Look for wrong sums."
+is "but none of its settings" "$(grep -c 'tools:\|Write$' "$task")" "0"
+has "and the request" "$(cat "$task")" "Say two in a.txt."
+say t1 gpt-other "none
+$head"
+has "another model's answer does not count" "$(own answer "$number" t1 claude-a-1)" "runs on gpt-other"
+say t1 gpt-9-y "I found nothing worth a remark."
+has "an answer outside the form is asked for once more" "$(own answer "$number" t1 claude-a-1)" "rc 3"
+say t1 gpt-9-y "All fine, none.
+$head"
+has "the second time it is no review" "$(own answer "$number" t1 claude-a-1)" "so this is no review
+rc 2"
+is "and nothing was noted" "$(noted)" ""
+
+begin
+say t2 gpt-9-y "none
+${head:0:12}"
+has "a short commit as last line is not enough" "$(own answer "$number" t2 claude-a-1)" "rc 3"
+say t2 gpt-9-y "a.txt:1: says two, and three was asked
+$head"
+is "findings are handed on" "$(own answer "$number" t2 claude-a-1)" "a.txt:1: says two, and three was asked
+rc 1"
+
+begin
+echo changed > "$(dirname "$task")/tree/a.txt"
+say t3 gpt-9-y "none
+$head"
+has "changed files are no review" "$(own answer "$number" t3 claude-a-1)" "changed the commit or the files"
+begin
+git -C "$(dirname "$task")/tree" commit -q --allow-empty -m more
+has "a moved commit is no review" "$(own answer "$number" t3 claude-a-1)" "changed the commit or the files"
+is "still nothing noted" "$(noted)" ""
+
+begin
+has "none is noted" "$(own answer "$number" t3 claude-a-1)" "rc 0"
+is "as the record the merge check reads" "$(noted)" "work $head reader ok gpt-9-y claude-a-1"
+has "the same review is not answered twice" "$(own answer "$number" t3 claude-a-1)" "there is no open review"
+is "no folder is left" "$(ls .git/himmel-review; git worktree list | wc -l | tr -d ' ')" "1"
+is "the user's file is as it was" "$(git hash-object agents/strict.md) $(git status --porcelain)" "$file "
+
+echo "Say yes." >> agents/strict.md; git commit -qam three; head="$(git rev-parse HEAD)"
+has "a change of the reviewer's own file is not reviewed by it" "$(own start work "$head" "$tmp/request")" "edits the reviewer's own file"
+git mv agents/strict.md agents/other.md; git commit -qm four; head="$(git rev-parse HEAD)"
+has "the file is gone: said, no review" "$(own start work "$head" "$tmp/request")" "cannot be read"
+has "taken back" "$(cr own off)" '"own":null}'
+
+now="$(date -u +%Y-%m-%dT%H:%M:%S.000Z)"
+entry() { printf '{"instanceId":"%s","driver":"%s","displayName":"N","enabled":%s,"installed":true,"status":"ready","checkedAt":"%s","auth":{"email":"secret"},"models":[{"slug":"%s","name":"M","isDefault":true,"isCustom":false}]}' "$@"; }
+entry codex codex true "$now" gpt-9-y > "$tmp/t3/caches/codex.json"
+entry codex_two codex true "$now" gpt-9-y > "$tmp/t3/caches/codex_two.json"
+entry off grok false "$now" grok-1-a > "$tmp/t3/caches/off.json"
+entry old gemini true 2020-01-01T00:00:00.000Z gem-1-a > "$tmp/t3/caches/old.json"
+echo broken > "$tmp/t3/caches/broken.json"
+is "the models T3 Code offers, each once, and nothing of the account" "$(bash scripts/handover/code-review.sh models | jq -c .offered)" \
+  '[{"entry":"codex","name":"N","driver":"codex","models":[{"slug":"gpt-9-y","name":"M","isDefault":true,"isCustom":false}]}]'
+rm "$tmp"/t3/caches/*.json
+is "without T3 Code the measured ones are left" "$(bash scripts/handover/code-review.sh models | jq -c '[(.measured | length > 0), .offered]')" '[true,[]]'
+exit "$bad"
