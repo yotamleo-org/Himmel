@@ -297,7 +297,7 @@ assert_eq "S4 a key is found by its folder alone, from anywhere" "TEST_HS_P=fake
 assert_eq "S4 put --project stores a project override" "service=himmel key=TEST_HS_P project=$PROJ	fake-proj" "$(cat "$KSTUB_STORE")"
 got=$(cd / && printf x | "$HS" put --stdin --kept-for "$PROJ" TEST_HS_P 2>/dev/null; echo "rc=$?")
 (cd / && "$HS" put --remove --kept-for "$PROJ" TEST_HS_P >/dev/null)
-assert_eq "S4 by its folder alone a key can be removed, not saved" "rc=2|" "${got##*$'\n'}|$(cat "$KSTUB_STORE")"
+assert_eq "S4 by its folder alone a key can be removed, not saved" "rc=2|0" "${got##*$'\n'}|$(grep -c '^service=himmel key=' "$KSTUB_STORE")"
 
 kreset
 printf 'FIRECRAWL_API_KEY=fake-first\nfake frag ment=fake-tail\n' >"$TMP/in-ml.env"

@@ -129,8 +129,8 @@ export async function keyList(o: KeyOpts, project?: Project): Promise<Record<str
 }
 
 /** Keys of a project whose folder is gone or moved: nothing gets them any more, until they are saved again for the new folder. */
-export async function lostKeys(env: KeyOpts["env"], stands: (folder: string) => boolean): Promise<{ name: string; folder: string }[]> {
-  const gone = (await keyringProjects(env)).filter((folder) => !stands(folder));
+export async function lostKeys(env: KeyOpts["env"], isGone: (folder: string) => boolean): Promise<{ name: string; folder: string }[]> {
+  const gone = (await keyringProjects(env)).filter(isGone);
   return (await Promise.all(gone.map(async (folder) => (await keyringNames("/", env, undefined, ["--kept-for", folder])).filter(ownName).map((name) => ({ name, folder }))))).flat();
 }
 

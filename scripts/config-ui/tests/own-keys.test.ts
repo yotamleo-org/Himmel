@@ -112,6 +112,8 @@ test("the key of a project whose folder moved is shown as lost, and can be remov
   await save("SHOP_STATS_KEY", "shop-value-own", password, "shop");
   expect(await lost()).toEqual([]);
   expect((await save("SHOP_STATS_KEY", null, password, undefined, shop)).status).toBe(400);
+  renameSync(join(shop, ".git", "HEAD"), join(dir, "HEAD"));
+  expect(await lost()).toEqual([]);
   renameSync(shop, `${shop}-moved`);
   expect(await lost()).toEqual([{ name: "SHOP_STATS_KEY", folder: shop }]);
   for (const [value, folder] of [["shop-value", shop], [null, blog]]) expect((await save("SHOP_STATS_KEY", value, password, undefined, folder!)).status).toBe(400);

@@ -638,6 +638,13 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
   const isItself = (path: string): boolean => {
     try { return realpathSync(path) === path && realpathSync(dirname(gitCommonDir(path, setupOpts.env))) === path; } catch { return false; }
   };
+  /** Only a certain answer counts: a folder that cannot be read, or a git that fails, makes no key a lost one. */
+  const isGone = (path: string): boolean => {
+    try { if (realpathSync(path) !== path || !existsSync(join(path, ".git"))) return true; }
+    catch (e) { return ["ENOENT", "ENOTDIR"].includes((e as NodeJS.ErrnoException).code ?? ""); }
+    const common = gitCommonDir(path, setupOpts.env);
+    try { return common !== "" && realpathSync(dirname(common)) !== path; } catch { return false; }
+  };
   type FeedRun = {
     startedAt: number; done: boolean; body?: string; error?: string; at: number; promise: Promise<void>;
     epoch: number; progress: Progress | null; waiters: (() => void)[];
@@ -1172,7 +1179,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
         const asked = new URL(req.url).searchParams.get("project"), project = projectsNow().list.find((p) => p.name === asked);
         if (asked !== null && !project) return json({ error: "unknown project" }, 400);
         if (project && !isItself(project.path)) return json({ error: "the folder of this project is gone, has no Git or leads to another place; set the project up again" }, 409);
-        const [list, lost] = await Promise.all([keyList(keyOpts, project), lostKeys(setupOpts.env, isItself)]);
+        const [list, lost] = await Promise.all([keyList(keyOpts, project), lostKeys(setupOpts.env, isGone)]);
         return json(redactOut({ ...list, lost }));
       }
       if (path === "/api/vm" && req.method === "GET") { const v = readVm(); return json(redactOut(v.body), v.status); }
@@ -1204,7 +1211,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
         if (path === "/api/config/key") {
           const { project: asked, folder, name, value } = b as Record<string, unknown>, project = projectsNow().list.find((p) => p.name === asked);
           if (folder !== undefined) {
-            const lost = value === null && asked == null && (await lostKeys(setupOpts.env, isItself)).find((k) => k.name === name && k.folder === folder);
+            const lost = value === null && asked == null && (await lostKeys(setupOpts.env, isGone)).find((k) => k.name === name && k.folder === folder);
             if (!lost) return json({ error: "no key of this name is kept for a folder that is gone" }, 400);
             return setupWriteRoute(() => keyWrite({ name, value }, setupOpts, [], { name: basename(lost.folder), path: lost.folder, gone: true }));
           }
