@@ -20,6 +20,11 @@ import sys
 from datetime import datetime, timedelta
 from pathlib import Path
 
+for name in ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY",
+             "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_PREFIX", "GIT_IMPLICIT_WORK_TREE", "GIT_GRAFT_FILE",
+             "GIT_REPLACE_REF_BASE", "GIT_SHALLOW_FILE", "GIT_CONFIG", "GIT_CONFIG_PARAMETERS", "GIT_CONFIG_COUNT"):
+    os.environ.pop(name, None)
+
 HERE = Path(__file__).resolve().parent
 T3 = Path(os.environ.get("T3CODE_HOME") or Path.home() / ".t3")
 MODEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9._/:-]*-[A-Za-z0-9._/:-]*")
@@ -32,8 +37,7 @@ def stop(why, code=2):
 
 
 def git(*args, ok=(0,), cwd=None):
-    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
-    done = subprocess.run(["git", *args], cwd=cwd, env=env, capture_output=True, text=True, errors="replace", check=False)
+    done = subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, errors="replace", check=False)
     if done.returncode not in ok:
         stop(f"git {args[0]} failed: {done.stderr.strip()[-200:]}")
     return done.stdout.strip()
