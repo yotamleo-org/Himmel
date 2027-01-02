@@ -56,7 +56,6 @@ cmd_run() {
     command -v node >/dev/null 2>&1 || { alert_fail "node is not installed"; return 1; }
     command -v flock >/dev/null 2>&1 || { alert_fail "the file-lock tool is not installed"; return 1; }
     exec 8>"$STATE_DIR/state-ledger.lock"
-    # prim-ok: a pass in flight owns the ledger; a second one exits quietly
     flock -n 8; lock_rc=$?
     case "$lock_rc" in 0) ;; 1) return 0 ;; *) alert_fail "the lock could not be taken (rc=$lock_rc)"; return 1 ;; esac
     [ ! -f "$LOG" ] || [ "$(wc -c < "$LOG")" -lt 1000000 ] || mv -f "$LOG" "$LOG.prev"

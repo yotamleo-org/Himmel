@@ -55,7 +55,7 @@ case "$cmd" in
         f=$(_crl_alerts) || exit 2
         if command -v himmel_flock >/dev/null 2>&1; then
             (
-                himmel_flock -w 30 9 || exit 3  # prim-ok: guarded by command -v himmel_flock with an unlocked fallback below
+                himmel_flock -w 30 9 || exit 3
                 grep -qxF -- "$key" "$f" 2>/dev/null && exit 1
                 printf '%s\n' "$key" >> "$f" || exit 3
                 exit 0
@@ -74,7 +74,7 @@ case "$cmd" in
         [ -f "$f" ] || exit 0
         if command -v himmel_flock >/dev/null 2>&1; then
             (
-                himmel_flock -w 30 9 || exit 3  # prim-ok: guarded by command -v himmel_flock with an unlocked fallback below
+                himmel_flock -w 30 9 || exit 3
                 _crl_clear "$f" "$1"
             ) 9>>"$f.lock"
         else

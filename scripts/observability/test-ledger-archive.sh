@@ -4,7 +4,7 @@ set -uo pipefail
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)" || exit 1
 scratch="${HIMMEL_TMP_ROOT:-$HOME/himmel_tmp/archive-tests}"
 mkdir -p "$scratch" || exit 1
-root="$(mktemp -d "$scratch/archive-suite.XXXXXX")" || exit 1 # prim-ok: isolated archive fixture root
+root="$(mktemp -d "$scratch/archive-suite.XXXXXX")" || exit 1
 root="$(cd "$root" && pwd -P)" || exit 1
 trap 'rm -rf -- "$root"' EXIT
 mkdir "$root/home" "$root/tmp" "$root/t3" || exit 1

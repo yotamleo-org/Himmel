@@ -49,7 +49,6 @@ die() { echo "gcp-runners: $1" >&2; exit "${2:-1}"; }
 take_lock() {
     mkdir -p "$(dirname "$LOCKFILE")" || die "cannot create the lock directory for $LOCKFILE"
     exec 9> "$LOCKFILE" || die "cannot open lock $LOCKFILE"
-    # prim-ok: a non-blocking try-lock held on fd 9 for the whole command; with_lock blocks and wraps a single command, so a second runner would wait instead of refusing
     flock -n 9 || die "$1: another gcp-runners up or reap is already running, refusing to race it"
 }
 

@@ -54,7 +54,6 @@ for pkg in "${pkgs[@]}"; do
         fi
     fi
     if [ -z "$scanner_dir" ]; then
-        # prim-ok: fixed external root must not honor an inspected-tree TMPDIR
         scanner_dir=$(mktemp -d /tmp/himmel-license-checker.XXXXXX) || exit 1
         scanner_dir=$(cd "$scanner_dir" && pwd -P) || exit 1
         cp "$SCRIPT_DIR/license-scanner/package.json" "$SCRIPT_DIR/license-scanner/package-lock.json" "$scanner_dir/"

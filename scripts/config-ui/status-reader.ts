@@ -6,11 +6,12 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { mayExist } from "../state/open-readonly.mjs";
 import { t3Nodes, t3StoreFile, t3TicketRuns } from "./agui/fleet";
+import { gateTurns } from "./gate-turns";
 import { inHandoverRoot, newestChiefDoc, readLedger, readPrs, repoSlug, type OwedItem } from "./board";
 import { runningVersion } from "./roadmap";
 import { pointerThere } from "../state/chief-order.mjs";
 import { resolveRoot } from "../state/db.mjs";
-import { readBranches, readDbFacts, readTicketRuns } from "./status-db";
+import { readBranches, readDbFacts, readTicketRuns, type GateAnswer } from "./status-db";
 import { readGithub, readMainCiRuns, readPrChecks, type GhMainCiRun } from "./status-github";
 import { createHistory } from "./status-history";
 import { createMirror, readPromises } from "./status-jira";
@@ -26,10 +27,14 @@ type Env = Record<string, string | undefined>;
 export type ReaderOpts = { env: Env; senv: () => Env; repo: string; project?: string; now: () => number; redact: (s: string) => string };
 export type StatusReader = {
   read(version?: string): Promise<StatusModel>; closed(version?: string): Promise<{ tag: string; tickets: Closed[] }>;
+  /** The version a page without one in its address shows; null before the first read. */
+  running(): string | null;
+  /** How many milliseconds the last answer was built. */
+  took(): number;
   ticket(key: string): Promise<TicketMore | null>; needs(): Promise<OperatorPart | { userView: true }>;
 };
 
-const REUSE_MS = 5_000, HOUR = 3_600_000, GITHUB_MS = 60_000, PR_CHECKS_MS = 1_800_000, QUESTIONS_MS = 120_000, QUESTIONS_LIMIT_MS = 30_000, ORDER_MS = 30_000, KEEP_MS = 60_000;
+const REUSE_MS = 5_000, HOUR = 3_600_000, GITHUB_MS = 60_000, PR_CHECKS_MS = 1_800_000, QUESTIONS_MS = 120_000, QUESTIONS_LIMIT_MS = 30_000, ORDER_MS = 30_000, TURNS_MS = 600_000, KEEP_MS = 60_000;
 const stampOf = (paths: (string | false | null | undefined)[]) => paths.map((p) => { try { const s = p ? statSync(p, { throwIfNoEntry: false }) : undefined; return s ? [s.mtimeMs, s.size].join(":") : "-"; } catch { return "?"; } }).join("|");
 const turn = () => new Promise<void>((r) => setImmediate(r));
 const PRIORITY = join(import.meta.dir, "../handover/chief-kit/priority.sh");
@@ -148,21 +153,19 @@ export function auditNotes(dir: string, now: number, workers = join(import.meta.
   for (const [name, title] of [["dropped-work", "Dropped work"], ["own-limits", "Public account details"], ["fleet-report", "Fleet cost"]]) {
     const file = join(dir, name + ".json");
     let text = "the last check was incomplete";
-    let tone: "bad" | "info" = "bad";
     try {
       if (!existsSync(file) && !(existsSync(dirname(dir)) && existsSync(join(workers, name + ".py")))) continue;
       const { state, count, complete, report } = JSON.parse(readFileSync(file, "utf8"));
       const age = now - complete * 1000;
       if (!Number.isSafeInteger(complete) || !complete || age < 0 || age >= 48 * HOUR) text = "no complete check in two days";
-      else if (state === "ok" && count === 0) continue;
-      else if (state === "unset") { text = "not set up"; tone = "info"; }
+      else if (state === "unset" || (state === "ok" && count === 0)) continue;
       else if (state === "found" && Number.isSafeInteger(count) && count > 0) {
         text = count + (count === 1 ? " item needs review" : " items need review");
         if (name === "dropped-work") text += newDroppedWork(report?.kinds);
       }
       if (name === "dropped-work" && state === "found") text += "; full list in ~/.himmel/state/station-checks/nightly/dropped-work-all.txt";
     } catch { text = "the report could not be read"; }
-    notes.push({ id: "audit-" + name, kind: "audit", tone, text: title + " — " + text, n: 1, refs: [] });
+    notes.push({ id: "audit-" + name, kind: "audit", tone: "bad", text: title + " — " + text, n: 1, refs: [] });
   }
   return notes;
 }
@@ -358,8 +361,12 @@ export function stuckNotes(file: string, now: number): StatusModel["notes"] {
 
 export const operatorViewOn = (env: Env): boolean => env.HIMMEL_STATUS_OPERATOR_VIEW?.trim().toLowerCase() === "on";
 
+/** The version a page without one in its address shows. */
+const runningOf = (j: Facts["jira"]): string | null => (j ? j.current ?? NO_VERSION : null);
+
 export function createStatusReader(o: ReaderOpts): StatusReader {
   let shared: { what: string; key: string; at: number; until: number; out: Promise<ReturnType<typeof buildStatus>> } | null = null;
+  let running: string | null = null, took = 0;
   const jira = new Source<Facts["jira"] & {}>(HOUR, o), db = new Source<Facts["db"] & {}>(HOUR, o), git = new Source<GitRead>(24 * HOUR, o);
   const t3 = new Source<Facts["t3"] & {}>(null, o), workers = new Source<Facts["workers"] & {}>(null, o), owed = new Source<OwedRead>(null, o), github = new Source<Facts["github"] & {}>(HOUR, o);
   const promises = new Map<string, Source<Facts["promises"] & {}>>();
@@ -450,6 +457,7 @@ export function createStatusReader(o: ReaderOpts): StatusReader {
   }
   const plain = (s: unknown) => noPaths(o.redact(String(s)));
   const unshare = () => { shared = null; };
+  const allTurns = gateTurns(() => t3Opts(), o.now), readTurns = behind<GateAnswer[]>(TURNS_MS, o.now, async () => ({ value: await allTurns() }), unshare);
   const readQuestions = behind<Questions>(QUESTIONS_MS, o.now, () => new Promise((done, fail) => {
     const { env } = settings();
     execFile(process.execPath, [ASKS], { env: Object.fromEntries(ASKS_ENV.map((k) => [k, env[k]])) as NodeJS.ProcessEnv, timeout: QUESTIONS_LIMIT_MS, maxBuffer: 16 * 1024 * 1024 }, (err, out) => {
@@ -560,7 +568,8 @@ export function createStatusReader(o: ReaderOpts): StatusReader {
     const w = await workers.read(() => readWorkers(env));
     await turn();
     const waits = operator ? await reuse("waits", async () => readWaits(env)) : undefined;
-    const version = j ? asked ?? j.current ?? NO_VERSION : null;
+    running = runningOf(j);
+    const version = j ? asked ?? running : null;
     let promised = promises.get(version ?? "");
     if (!promised) promised = new Source<Facts["promises"] & {}>(null, o);
     const p = await promised.read(() => (operator ? readPromised(env, version ?? "") : notShown));
@@ -568,7 +577,7 @@ export function createStatusReader(o: ReaderOpts): StatusReader {
     const sources: Record<SrcId, Src> = { ...early, db: db.src(), t3: t3.src(), workers: workers.src(), promises: promised.src() };
     const mainUnavailable = mr.state === "reading" || mr.state === "error";
     const mainCi = readMainCi(env, slug, plain, mr.value, mainUnavailable);
-    return { f: { userView: !operator, branches: reuse("branches", () => readBranches(o.env)), jira: j, tracker: kind, db: d, git: tied ? new Map([...(g?.of ?? []), ...tied]) : g?.of ?? null, recent: g?.recent, mainCi, prChecks: pc.value, redact: o.redact, plain, t3: s, workers: w, promises: p, owed: l?.rows ?? null, questions: l?.questions, outsideMissing: l?.outsideMissing, outsideReading: l?.outsideReading, specsRead: l?.specsRead, waits, github: h, handedIn: readHandedIn(env), order, sources, slug }, version, reading: ordered.state === "reading" || !!l?.outsideReading || Object.values(sources).some((x) => x.state === "reading") };
+    return { f: { userView: !operator, branches: reuse("branches", () => readBranches(o.env)), jira: j, tracker: kind, db: d, git: tied ? new Map([...(g?.of ?? []), ...tied]) : g?.of ?? null, recent: g?.recent, mainCi, prChecks: pc.value, redact: o.redact, plain, t3: s, workers: w, promises: p, owed: l?.rows ?? null, questions: l?.questions, outsideMissing: l?.outsideMissing, outsideReading: l?.outsideReading, specsRead: l?.specsRead, waits, github: h, handedIn: readHandedIn(env), order, sources, slug, turns: await readTurns().then((t) => t.value, () => null) }, version, reading: ordered.state === "reading" || !!l?.outsideReading || Object.values(sources).some((x) => x.state === "reading") };
   }
   const runsOf = (key: string): TicketRuns | null => {
     try {
@@ -590,7 +599,7 @@ export function createStatusReader(o: ReaderOpts): StatusReader {
     const { slug, named, copy } = settings(), operator = forOperator(), what = JSON.stringify([asked ?? null, slug, named, copy, operator]), key = what + stamps(), from = o.now();
     if (shared && shared.what === what && Math.abs(o.now() - shared.at) < KEEP_MS && (shared.key === key || from < shared.until)) return shared.out;
     const drop = () => { if (shared === run) shared = null; };
-    /** until: who asks while it is being built, or within the same time again when that took a second or more, gets this one. */
+    /** until: who asks while it is being built, or within ten times as long again when that took a second or more, gets this one. */
     const run = { what, key, at: o.now(), until: Infinity, out: facts(asked).then(({ f, version, reading }) => {
       if (reading) drop();
       const result = buildStatus(f, version, o.now());
@@ -598,11 +607,13 @@ export function createStatusReader(o: ReaderOpts): StatusReader {
       result.model.notes.unshift(...auditNotes(join(o.env.HOME || homedir(), ".himmel/state/station-checks/nightly"), o.now()));
       return operator ? result : { ...result, model: userAnswer(result.model) as StatusModel };
     }) };
-    run.out.then(() => { const now = o.now(); run.until = now - from < 1_000 ? now : 2 * now - from; }, drop);
+    run.out.then(() => { const now = o.now(); took = now - from; run.until = now - from < 1_000 ? now : now + 10 * (now - from); }, drop);
     return (shared = run).out;
   };
   return {
     read: async (version) => (await build(version)).model,
+    running: () => running,
+    took: () => took,
     closed: async (version) => (await build(version)).closed,
     ticket: async (key) => {
       const { f } = await facts(undefined, key), more = ticketMore(f, key);

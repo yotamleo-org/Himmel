@@ -321,6 +321,7 @@ scripts/cr/test-pr-check-collect.sh	1
 scripts/cr/test-pr-check-context.sh	212
 scripts/cr/test-pr-check-env.sh	1
 scripts/cr/test-pr-check-finish.sh	1
+scripts/cr/test-pr-check-lint-away.sh	8
 scripts/cr/test-pr-check-outside.sh	5
 scripts/cr/test-pr-check-pair.sh	2
 scripts/cr/test-pr-check-prepublish.sh	117
@@ -465,9 +466,7 @@ scripts/handover/chief-kit/test-grant-round.sh	41
 scripts/handover/chief-kit/test-handoff-facts.sh	1
 scripts/handover/chief-kit/test-himmel-gate.sh	1
 scripts/handover/chief-kit/test-hook-copy-reaper.sh	0
-scripts/handover/chief-kit/test-inbox-audit.sh	0
 scripts/handover/chief-kit/test-inbox-follow.sh	1
-scripts/handover/chief-kit/test-inbox-send.sh	1
 scripts/handover/chief-kit/test-json-writers-final-newline.sh	1
 scripts/handover/chief-kit/test-judge-ladder.sh	11
 scripts/handover/chief-kit/test-worker-budget.sh	2
@@ -1423,7 +1422,6 @@ scripts/handover/chief-kit/test-ready-check-ledger-differential.sh	52
 scripts/handover/chief-kit/test-ready-check-live.sh	67
 scripts/handover/chief-kit/test-ready-check-fetch.sh	23
 scripts/handover/chief-kit/test-red-main-postmortem.sh	11
-scripts/handover/chief-kit/test-sign-launch.sh	14
 scripts/handover/chief-kit/test-silent-worker-act.sh	13
 scripts/handover/chief-kit/test-stop-worker-processes.sh	10
 scripts/handover/chief-kit/test-tick-cpu-caches.sh	74
@@ -1438,7 +1436,6 @@ scripts/handover/chief-kit/test-worker-token.sh	92
 scripts/handover/chief-kit/test-write-verdict-t3.sh	11
 scripts/handover/test-compact-restore.sh	21
 scripts/handover/test-merge-on-green-interaction.sh	107
-scripts/handover/test-pr-merge-bitbucket.sh	15
 scripts/handover/test-workflow-chain-e2e.sh	23
 scripts/himmelctl/test/test-adopt-guard-optin.sh	292
 scripts/himmelctl/test/test-adopt-shared-file-clean.sh	105
