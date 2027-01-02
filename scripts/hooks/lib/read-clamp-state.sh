@@ -50,7 +50,7 @@ rc_id_ok() {
 
 rc_hash_str() {
     local h
-    h=$(printf '%s' "$1" | sha256_hex 2>/dev/null) || return 1  # swallow-ok: no hash means no tracking, the caller allows
+    h=$(printf '%s' "$1" | sha256_hex 2>/dev/null) || return 1
     [ "${#h}" -ge 32 ] || return 1
     printf '%s\n' "${h:0:32}"
 }
@@ -82,7 +82,7 @@ rc_key() {
     d="${p%/*}"; b="${p##*/}"
     [ -n "$d" ] || d=/
     [ -n "$b" ] || return 1
-    canon="$(cd "$d" 2>/dev/null && pwd -P)" || return 1  # swallow-ok: an unresolvable dir skips tracking
+    canon="$(cd "$d" 2>/dev/null && pwd -P)" || return 1
     canon="${canon%/}/$b"
     rc_hash_str "$canon"$'\037'"$2"$'\037'"$3"
 }
@@ -90,7 +90,7 @@ rc_key() {
 rc_content_hash() {
     local f="$1" size
     [ -f "$f" ] && [ -r "$f" ] || return 1
-    size=$(wc -c < "$f" 2>/dev/null | tr -d ' ') || return 1  # swallow-ok: an unreadable size skips tracking
+    size=$(wc -c < "$f" 2>/dev/null | tr -d ' ') || return 1
     case "$size" in ''|*[!0-9]*) return 1 ;; esac
     [ "$size" -le "$RC_HASH_MAX_BYTES" ] || return 1
     if [ "$size" -gt 0 ]; then

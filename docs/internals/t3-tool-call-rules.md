@@ -132,7 +132,7 @@ records. `scripts/hooks/guard-t3-thread-tools.sh` therefore refuses these three 
 |---|---|---|
 | `pull_request_create` | it pushes the thread's branch and opens the PR in one call, so no review marker is checked | push, `/pr-check`, then from the worktree root `bash scripts/lanes/worker-pr-open.sh <title-file> <body-file>` (a chief's worker) or `gh pr create` (any other session) |
 | `pull_request_review` | it submits a review outside himmel's routes | `gh pr review <pr> ...` |
-| `pull_request_merge` | it merges without the merge gates; `auto` merges at a later head and `stack` merges other PRs | a chief's worker does not merge: it sends READY and its chief merges the PR. A chief runs `bash scripts/handover/merge-on-green.sh <pr> --go <GO file>` from the worktree root. Any other session leaves the merge to the operator |
+| `pull_request_merge` | it merges without the merge gates; `auto` merges at a later head and `stack` merges other PRs | a chief's worker does not merge: it sends READY to its chief. GitHub merges a himmel change once its checks are green (`AGENTS.md`, step 6). Any other session leaves the merge to the operator |
 
 After a shell `gh pr create`, link the PR to the thread with `link_pull_request` and the PR's URL, in any thread.
 `watch_pull_request` also links, but it tells the thread to end its turn, so keep it for T3's own PR monitoring,
