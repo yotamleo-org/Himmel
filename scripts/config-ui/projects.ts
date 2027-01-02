@@ -113,7 +113,7 @@ export function loadFeed(env: Env, list: Project[], name: string): { body: strin
   const owner = list.find((p) => p.name === name);
   if (!owner) return null;
   try {
-    const keyed = cacheFile(env, name, owner.path), file = existsSync(keyed) ? keyed : cacheFile(env, name);
+    const keyed = cacheFile(env, owner.name, owner.path), file = existsSync(keyed) ? keyed : cacheFile(env, owner.name);
     const body = readFileSync(file, "utf8");
     const { rows, checkout } = JSON.parse(body);
     if (!Array.isArray(rows) || checkout !== owner.path) return null;

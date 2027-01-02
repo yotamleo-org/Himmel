@@ -380,8 +380,11 @@ def batch_resolve_commits(repo, candidates):
     )
     if proc.returncode != 0:
         raise ExportError(f"git cat-file --batch-check failed (rc={proc.returncode})")
+    answers = proc.stdout.splitlines()
+    if len(answers) != len(clean):
+        raise ExportError(f"git cat-file --batch-check answered {len(answers)} of {len(clean)} names")
     out = {}
-    for req_ref, resp_line in zip(clean, proc.stdout.splitlines()):
+    for req_ref, resp_line in zip(clean, answers):
         parts = resp_line.split()
         if len(parts) == 2 and parts[1] == "commit":
             out[req_ref] = parts[0]
