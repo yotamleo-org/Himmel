@@ -141,13 +141,15 @@ function scan_prim_ok(s, start_q, require_code,   n, i, c, q, p, endp, saw_code)
     return q
 }
 
-function broken_tmpdir(s,   found) {
+function broken_tmpdir(s,   found, word) {
     while (match(s, ENVIRON["PLAIN_TMPDIR"])) {
         found = substr(s, RSTART, RLENGTH)
-        if (found ~ /[[:space:]]-[dq]*t/ && found ~ /\//) return 1
         s = substr(s, 1, RSTART - 1) " " substr(s, RSTART + RLENGTH)
-        while (sub(/mktemp[[:space:]]+-[dqt]+[[:space:]]+/, "mktemp ", found)) {}
-        if (found ~ /mktemp ["']?-/) return 1
+        word = found
+        sub(/^.?mktemp/, "", word)
+        while (sub(/^[[:space:]]+-[dqt]+[[:space:]]+/, " ", word)) {}
+        sub(/[[:space:]]*[0-9]*[<>].*/, "", word)
+        if ((word ~ /^ ["']?-/ || (found ~ /[[:space:]]-[dq]*t/ && word ~ /\//)) && found ~ ENVIRON["PRIM_TMPDIR"]) return 1
     }
     return s ~ ENVIRON["PRIM_TMPDIR"]
 }

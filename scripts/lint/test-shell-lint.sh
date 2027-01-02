@@ -1035,6 +1035,7 @@ t=$(mktemp -d -t x.XXXXXX 2>/dev/null) || exit 1
 t=$(mktemp -dq "$TMPDIR"/x.XXXXXXXX) || exit 1
 t=`mktemp -d '/var/x.XXXXXX'`; u=$(mktemp -d "$t/y.XXXXXX") || exit 1
 mktemp -d "$TMPDIR/x.XXXXXX"
+f=$(mktemp -t x.XXXXXX 2>/dev/null) || exit 1
 PRIMEOF
 OUT15X="$(bash "$LINT" "$PRIM_PLAIN" 2>&1)"
 if grepq "$OUT15X" -F '[prim-'; then fail "15p a plain temporary folder with a name pattern is no finding" "$OUT15X"; else pass "15p a plain temporary folder with a name pattern is no finding"; fi
