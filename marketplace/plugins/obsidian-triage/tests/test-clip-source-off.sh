@@ -86,7 +86,7 @@ out="$(node "$TOOLS/fxtwitter-enrich.mjs" --vault "$V" 2>&1)"
 assert "the post is not read" "0 yes" "$(fetched) $(has "posts on X are switched off" "$out")"
 out="$(python3 -IB "$TOOLS/harvest-clip-body-batch.py" "$V" 2>&1)"; rc=$?
 assert "the nightly run ends well" 0 "$rc"
-for w in "post.md -- skipped (source off): posts on X" "repo.md -- skipped (source off): GitHub and Bitbucket" "sent.md -- skipped (source off): clips from Telegram"; do
+for w in "post.md -- skipped (left alone): posts on X" "repo.md -- skipped (left alone): GitHub and Bitbucket" "sent.md -- skipped (left alone): clips from Telegram"; do
   assert "it names $w" yes "$(has "$w" "$out")"
 done
 assert "no note is changed" "$before" "$(sum)"

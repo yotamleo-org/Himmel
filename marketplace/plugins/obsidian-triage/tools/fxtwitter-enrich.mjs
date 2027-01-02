@@ -790,7 +790,7 @@ async function followOne(clipPath, vault, apply, opts) {
   if (!canon) return { kind: "skip", chars: 0, message: `${rel} -- no canonical X url` };
   const wantLinks = !!opts.links;
   const off = noteOff(vault, fm);
-  if (off) return { kind: "skip", chars: 0, message: `${rel} -- source off: ${off}` };
+  if (off) return { kind: "skip", chars: 0, message: `${rel} -- left alone: ${off}` };
   const haveParents = IN_REPLY_SECTION_RE.test(body);
   const haveLinks = LINKED_SECTION_RE.test(body);
   if (haveParents && (!wantLinks || haveLinks)) return { kind: "no-new-text", chars: 0, message: `${rel} -- already followed` };
@@ -1344,7 +1344,7 @@ async function enrichClip(clipPath, vault, dryRun, opts) {
   const { fm, fmRaw, body, present } = parseFrontmatter(text);
   if (!present) return { glyph: "o", message: `${rel} -- skipped (no closing ---)` };
   const off = isXSource(fm.source || "") && noteOff(vault, fm);
-  if (off) return { glyph: "o", message: `${rel} -- skipped (source off): ${off}` };
+  if (off) return { glyph: "o", message: `${rel} -- skipped (left alone): ${off}` };
 
   if (opts.reflag) {
     const src = fm.source || "";
@@ -1625,7 +1625,7 @@ async function rethreadOne(clipPath, vault, apply, opts) {
   const canon = canonicalXUrl(fm.harvest_url_canonical || fm.source) || canonicalXUrl(fm.source);
   if (!canon) return { kind: "skip", chars: 0, message: `${rel} -- no canonical X url` };
   const off = noteOff(vault, fm);
-  if (off) return { kind: "skip", chars: 0, message: `${rel} -- source off: ${off}` };
+  if (off) return { kind: "skip", chars: 0, message: `${rel} -- left alone: ${off}` };
 
   const res = await fetchThreadAny(canon, rel, opts);
   const failed = async (why, answered, shown = false) => {
@@ -1741,7 +1741,7 @@ async function recoverOne(clipPath, vault, opts) {
   const marker = present && isXSource(fm.source || "") ? body.match(LEGACY_ARTICLE_RE) : null;
   if (!marker) return { glyph: "o", message: `${rel} -- skipped (recover: no pre-fix article section)` };
   const off = noteOff(vault, fm);
-  if (off) return { glyph: "o", message: `${rel} -- skipped (source off): ${off}` };
+  if (off) return { glyph: "o", message: `${rel} -- skipped (left alone): ${off}` };
   const canon = canonicalXUrl(fm.harvest_url_canonical || fm.source) || canonicalXUrl(fm.source);
   const fxtUrl = canon && fxtUrlFor(canon);
   if (!fxtUrl) return { glyph: "x", message: `${rel} -- failed (recover canonicalize)` };

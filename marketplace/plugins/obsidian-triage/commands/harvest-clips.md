@@ -36,7 +36,7 @@ Every per-clip outcome MUST emit exactly one line to stdout BEFORE the final sum
 - Skip (idempotent): `⊘ <clip-filename.md> — skipped (already-harvested): harvested_at=<date> via <skill>`
 - Skip (dedup): `⊘ <clip-filename.md> — skipped (url-dedup): canonical URL matches [[Clippings/<other-clip>]]`
 - Skip (G-1 privacy): `⊘ <clip-filename.md> — skipped (sensitivity): URL matched <vault>/.harvest-deny or default-deny list`
-- Skip (source off): `⊘ <clip-filename.md> — skipped (source off): <what is off>`. The user switched it off in `<vault>/.clip-settings.json`; the batch tool names these clips. Do not dispatch any skill for them, luna-ingest included.
+- Skip (left alone): `⊘ <clip-filename.md> — skipped (left alone): <reason>`. The user switched the source off in `<vault>/.clip-settings.json`, or the note has the user's own form (`clip_form: own`); the batch tool names these clips. Do not dispatch any skill for them, luna-ingest included.
 - Skip (frontmatter): `⊘ <clip-filename.md> — skipped (frontmatter): <reason>`
 - Partial: `~ <clip-filename.md> — partial (<skill>): <reason — e.g. rate_limited>, retry_count={K}, harvest_status=partial`
 - Failed: `✗ <clip-filename.md> — failed (<skill>): <reason>, retry_count={K}, harvest_status=failed`

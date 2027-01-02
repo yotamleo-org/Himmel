@@ -1932,10 +1932,9 @@ def _stamp_refused(path: Path, text: str, fm_raw: str, body: str, canonical: str
 
 
 def switched_off(clips, sources) -> dict:
-    """{clip: words} for the unharvested clips whose source the user switched off."""
+    """{clip: words} for the unharvested clips that are left alone: the source is off, or the
+    note has the user's own form."""
     off = {}
-    if False not in sources.values():
-        return off
     for clip in sorted(clips):
         try:
             fm, fm_raw, body, present = parse_frontmatter(clip.read_text(encoding="utf-8"))
@@ -2830,7 +2829,7 @@ def main():
     newly_parked = []
     ok = partial = failed = 0
     for clip, why in off_clips.items():
-        print(f"SKIP {clip.relative_to(args.vault).as_posix()} -- skipped (source off): {why}")
+        print(f"SKIP {clip.relative_to(args.vault).as_posix()} -- skipped (left alone): {why}")
     skipped = len(off_clips)
     processed_count = 0
     flagged = []

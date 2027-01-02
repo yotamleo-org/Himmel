@@ -353,7 +353,7 @@ async function processClip(clipPath, vault, dryRun) {
   const sourceVal = fm.source || "";
   if (!isIgSource(sourceVal)) return { glyph: "o", message: `${rel} -- skipped (not instagram source)` };
   const off = noteOff(vault, fm);
-  if (off) return { glyph: "o", message: `${rel} -- skipped (source off): ${off}` };
+  if (off) return { glyph: "o", message: `${rel} -- skipped (left alone): ${off}` };
 
   const parsed = parseIgUrl(sourceVal);
   if (!parsed) return { glyph: "x", message: `${rel} -- failed (parse ig url): ${sourceVal}` };

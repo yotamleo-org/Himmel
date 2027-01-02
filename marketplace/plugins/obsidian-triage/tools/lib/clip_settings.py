@@ -14,6 +14,7 @@ NAMES = {
     "reddit": "Reddit",
     "repos": "GitHub and Bitbucket",
 }
+OWN_FORM = "the note has your own form and stays as it is"
 HOSTS = (
     ("x", ("x.com", "twitter.com")),
     ("reddit", ("reddit.com", "redd.it")),
@@ -61,7 +62,10 @@ def _first_off(sources, kinds):
 
 def off_reason(sources, fm):
     """The words for what is switched off for this note, or None. A note without
-    clipped_via came from the browser."""
+    clipped_via came from the browser. A note in the user's own form is finished:
+    nothing is added to it."""
+    if fm.get("clip_form") == "own":
+        return OWN_FORM
     via = str(fm.get("clipped_via") or "").strip().strip("\"'")
     origin = ("telegram" if via == "telegram" else None) if via else "browser"
     return _first_off(sources, ("all", origin, _site_of(fm.get("source"))))

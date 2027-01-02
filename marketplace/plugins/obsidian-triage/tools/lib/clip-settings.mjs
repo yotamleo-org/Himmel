@@ -17,6 +17,7 @@ const NAMES = {
   reddit: "Reddit",
   repos: "GitHub and Bitbucket",
 };
+const OWN_FORM = "the note has your own form and stays as it is";
 const HOSTS = [
   ["x", ["x.com", "twitter.com"]],
   ["reddit", ["reddit.com", "redd.it"]],
@@ -67,7 +68,9 @@ export function offReason(sources, { source, via }) {
   return hit ? `${NAMES[hit]} ${hit === "reddit" ? "is" : "are"} switched off` : null;
 }
 
-/** The same for a note that exists, from its frontmatter. */
+/** The same for a note that exists, from its frontmatter. A note in the user's
+ * own form (clip-template.mjs) is finished: nothing is added to it. */
 export function noteOff(vault, fm) {
+  if (fm.clip_form === "own") return OWN_FORM;
   return offReason(loadSources(vault), { source: fm.source, via: (fm.clipped_via || "").replace(/^["']|["']$/g, "") });
 }

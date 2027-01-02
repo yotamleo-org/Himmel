@@ -606,6 +606,28 @@ Put a file `.clip-settings.json` at the top of the vault and name what you do no
 
 What is off is neither saved nor fetched, and the bot's answer and the nightly run name it. Notes that exist stay as they are. A name you leave out is on. If the file cannot be read or holds an unknown name, nothing is saved or fetched until it is repaired. `tests/test-clip-source-off.sh` covers this.
 
+## Your own form for a note
+
+Put a file `.clip-template.md` at the top of the vault, and each link you send to the bot is saved in that form:
+
+```markdown
+# {{title}}
+{{link}}
+
+## Why
+{{why}}
+
+{{text}}
+```
+
+| Word | What stands there |
+|---|---|
+| `{{title}}` `{{link}}` `{{date}}` | Title, address and day |
+| `{{why}}` | The words you sent with the link |
+| `{{text}}` | The text of the post, for posts on X. Empty for other pages |
+
+The block at the top of a note, between the two `---`, always stays: Himmel finds the clip by it. A note in your own form is finished, so the nightly run adds nothing to it. Notes that exist stay as they are, and the browser's Web Clipper has templates of its own. With an unknown word in the file nothing is saved, and the bot says which one. `tests/test-clip-template.sh` covers this.
+
 ## Vault-first link reading
 
 When a link (X post, article, repo URL) is handed to the agent, read it from
