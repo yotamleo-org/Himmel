@@ -538,6 +538,14 @@ else
     fail "guard_canon_path_nofollow: entry through symlinked ancestor -> expected rc=0+$GC_BASE_REAL/a/symdir-real/entry-link (real ancestor, entry name kept) got rc=$rc_nofollow out=[$out_nofollow] (entry name kept, ancestor resolved)"
 fi
 
+if [ "$(id -u)" != 0 ]; then
+    mkdir -p "$GC_BASE/a/shut/in"
+    chmod 000 "$GC_BASE/a/shut"
+    out=$(guard_canon_path "$GC_BASE/a/shut/in/x" 2>&1); rc=$?
+    chmod 700 "$GC_BASE/a/shut"
+    if [ "$rc" -eq 1 ] && [ -z "$out" ]; then pass "guard_canon_path: a folder that cannot be entered fails without a word"; else fail "guard_canon_path: a folder that cannot be entered -> expected rc=1 and no output, got rc=$rc out=[$out]"; fi
+fi
+
 out=$(guard_canon_path "C:/win-repo/file.txt" 2>/dev/null); rc=$?
 case "$out" in
     "$PWD"|"$PWD"/*) fail "guard_canon_path: Windows drive path -> got \$PWD-prefixed [$out] (codex-7)" ;;

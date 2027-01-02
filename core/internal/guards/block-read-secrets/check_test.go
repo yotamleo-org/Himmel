@@ -209,6 +209,37 @@ func bash(command string) string { return encode("Bash", map[string]string{"comm
 
 var suiteCall = regexp.MustCompile(`j_(bash|read|grep) '([^']*)'`)
 
+// A file is judged where the system opens it, by the script and by Go.
+func TestFileBehindAFolderLink(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs the script")
+	}
+	w := build(t)
+	for _, d := range []string{"home/.himmel/secrets/deep", "work/docs/deep"} {
+		if err := os.Mkdir(filepath.Join(w.root, d), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for link, to := range map[string]string{
+		"side": w.home + "/.himmel/secrets/deep", "entry.md": "side/../x", "plain": "docs/deep", "plain.md": "plain/../a.txt",
+	} {
+		if err := os.Symlink(to, filepath.Join(w.work, link)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for command, want := range map[string]int{
+		"cat entry.md": 2, "cat side/../x": 2, "cat side/..": 2, "cat plain.md": 0, "cat plain/../a.txt": 0,
+	} {
+		code, _, _ := w.script(t, bash(command))
+		if code != want {
+			t.Errorf("%s: the script ended with %d, want %d", command, code, want)
+		}
+		if _, err := Check(w.input(bash(command))); err == nil && want != 0 {
+			t.Errorf("%s: answered as allowed in Go", command)
+		}
+	}
+}
+
 func payloads(t *testing.T, w world) map[string][]string {
 	t.Helper()
 	out := map[string][]string{}

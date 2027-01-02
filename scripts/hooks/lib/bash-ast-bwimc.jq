@@ -95,15 +95,16 @@ def home_op: if $E.home_taint then {k: "amb", raw: "~", ak: "home-reassigned", w
 # redirect other than fd 0-2 to /dev/null, a relative target under the CDPATH
 # taint, `-P` with `..`, a target that is not a searchable directory, or one
 # an earlier command in this call removed, moved or chmod-ed (`mut`). Whether
-# a path is a directory comes from $E.dirs ({path: {d, c}}, c = canonical);
+# a path is a directory comes from $E.dirs ({path: {d, c, w}}, c = canonical,
+# w = where the shell stands after a cd to it);
 # an unknown path prints `needpath PATH` for the guard to look up and run the
 # predicate again.
 def nullredir:
   ((.fd // "1") | IN("0", "1", "2")) and (.op | IN(">", ">>", "<", "&>", ">|"))
   and ([.w | operands] | length == 1 and .[0].k == "lit" and .[0].v == "/dev/null");
 def muthit($p; $st):
-  (($E.dirs // {})[$p].c // $p) as $c
-  | any(($st.mut // [])[]; . == "*" or (. as $m | [$m, (($E.dirs // {})[$m].c // $m)] | any(.[]; . as $x | any($p, $c; (. + "/") | startswith($x + "/")))));
+  (($E.dirs // {})[$p] // {}) as $d | ($d.c // $p) as $c | ($d.w // $p) as $w
+  | any(($st.mut // [])[]; . == "*" or (. as $m | [$m, (($E.dirs // {})[$m].c // $m)] | any(.[]; . as $x | any($p, $c, $w; (. + "/") | startswith($x + "/")))));
 def cdgo($o; $st; $phys; $extra; $R):
   ($st + {unres: true}) as $u
   | if $st.jail or $o.k != "lit" or $o.g then {r: [], st: $u}
@@ -116,7 +117,7 @@ def cdgo($o; $st; $phys; $extra; $R):
       | [$T[] | select(($E.dirs // {})[.] == null)] as $need
       | if ($need | length) > 0 then {r: [$need[] | ["needpath", .]], st: $u}
         elif any($T[]; $E.dirs[.].d != true) or any($T[]; muthit(.; $st)) then {r: [], st: $u}
-        else {r: [], st: ($st + {cwds: $T, unres: false})} end
+        else {r: [], st: ($st + {cwds: [$T[] | $E.dirs[.].w], unres: false})} end
     end;
 
 # The paths a simple command removes, moves or chmods, for muthit: the

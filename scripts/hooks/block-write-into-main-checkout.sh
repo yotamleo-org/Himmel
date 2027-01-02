@@ -1935,6 +1935,21 @@ _bwimc_fsmut_hit() {
     return 1
 }
 _BWIMC_KEEP_CMDS='echo printf cat tee touch rm mkdir rmdir cp mv ln install sed awk grep head tail sort uniq wc cut tr paste diff cmp comm find xargs tar gzip gunzip zip unzip make python3 node git ls stat test [ true false read sleep chmod basename dirname date jq sha256sum md5sum od hexdump base64 seq expr for done fi esac } )'
+_bwimc_cd_place() {
+    local plain="" rest="${1#/}/" comp
+    _BWIMC_CDP="$1"
+    case "$1/" in /*/../*) ;; *) return 0 ;; esac
+    while [ -n "$rest" ]; do
+        comp="${rest%%/*}"; rest="${rest#*/}"
+        case "$comp" in
+            ''|.) ;;
+            ..) [ -d "${plain:-/}" ] || return 0
+                plain="${plain%/*}" ;;
+            *) plain="$plain/$comp" ;;
+        esac
+    done
+    { [ ! -d "${plain:-/}" ] || [ ! -x "${plain:-/}" ]; } || _BWIMC_CDP="${plain:-/}"
+}
 _bwimc_ecwd_track() {
     local toks=() t tu i n r carg cabs craw piped="${2:-0}" j cmdi cdphys=0 cs cdkeep=0 first="${_bwimc_ecwd_first:-0}"
     _bwimc_ecwd_first=0
@@ -2006,14 +2021,17 @@ _bwimc_ecwd_track() {
                         elif _bwimc_cd_would_fail "$cabs" "$carg" "$_bwimc_ecwd" "${toks[@]:$((i+1))}"; then
                             if [ "$_BWIMC_CDW_MISSING" = 1 ] && [ "${_bwimc_ecwd_pure:-0}" = 1 ] \
                                && [ "$_bwimc_ecwd_unres" = 0 ] && [ "$_bwimc_ecwd" = "$_bwimc_cwd" ] \
-                               && r=$(_bwimc_resolve_abs "$carg" "$_bwimc_ecwd") && ! _bwimc_fsmut_hit "$r"; then
-                                _bwimc_ecwd="$r"
+                               && r=$(_bwimc_resolve_abs "$carg" "$_bwimc_ecwd") && ! _bwimc_fsmut_hit "$r" \
+                               && { _bwimc_cd_place "$r"; ! _bwimc_fsmut_hit "$_BWIMC_CDP"; }; then
+                                _bwimc_ecwd="$_BWIMC_CDP"
                             else
                                 _bwimc_ecwd_unres=1
                             fi
                         elif [ "$cdphys" = 1 ] && case "/$carg/" in */../*) true ;; *) false ;; esac; then
                             _bwimc_ecwd_unres=1
-                        elif r=$(_bwimc_resolve_abs "$carg" "$_bwimc_ecwd") && ! _bwimc_fsmut_hit "$r"; then
+                        elif r=$(_bwimc_resolve_abs "$carg" "$_bwimc_ecwd") && ! _bwimc_fsmut_hit "$r" \
+                            && { _bwimc_cd_place "$r"; ! _bwimc_fsmut_hit "$_BWIMC_CDP"; }; then
+                            r=$_BWIMC_CDP
                             _bwimc_ecwd="$r"; _bwimc_ecwd_unres=0
                             [ "$first" = 1 ] && [ "$cmdi" = 0 ] && [ "$piped" = 0 ] \
                                 && [ "${_bwimc_orig_dynamic:-1}" = 0 ] \
@@ -2612,7 +2630,8 @@ _bwimc_ast_run() {
             p="${rec#*$'\037'}"; d=false
             [ -d "$p" ] && [ -x "$p" ] && d=true
             c=$(guard_canon_path "$p" 2>/dev/null) || c="$p" # swallow-ok: an uncanonical path only narrows the mut match
-            dirs=$(jq -c --arg p "$p" --arg c "${c%/}" --argjson d "$d" '. + {($p): {d: $d, c: $c}}' <<< "$dirs") \
+            _bwimc_cd_place "$p"
+            dirs=$(jq -c --arg p "$p" --arg c "${c%/}" --arg w "$_BWIMC_CDP" --argjson d "$d" '. + {($p): {d: $d, c: $c, w: $w}}' <<< "$dirs") \
                 || _bwimc_deny "ast-unresolved" "$p" "(directory lookup)" ""
             need=1
         done
@@ -3058,15 +3077,16 @@ def home_op: if $E.home_taint then {k: "amb", raw: "~", ak: "home-reassigned", w
 # redirect other than fd 0-2 to /dev/null, a relative target under the CDPATH
 # taint, `-P` with `..`, a target that is not a searchable directory, or one
 # an earlier command in this call removed, moved or chmod-ed (`mut`). Whether
-# a path is a directory comes from $E.dirs ({path: {d, c}}, c = canonical);
+# a path is a directory comes from $E.dirs ({path: {d, c, w}}, c = canonical,
+# w = where the shell stands after a cd to it);
 # an unknown path prints `needpath PATH` for the guard to look up and run the
 # predicate again.
 def nullredir:
   ((.fd // "1") | IN("0", "1", "2")) and (.op | IN(">", ">>", "<", "&>", ">|"))
   and ([.w | operands] | length == 1 and .[0].k == "lit" and .[0].v == "/dev/null");
 def muthit($p; $st):
-  (($E.dirs // {})[$p].c // $p) as $c
-  | any(($st.mut // [])[]; . == "*" or (. as $m | [$m, (($E.dirs // {})[$m].c // $m)] | any(.[]; . as $x | any($p, $c; (. + "/") | startswith($x + "/")))));
+  (($E.dirs // {})[$p] // {}) as $d | ($d.c // $p) as $c | ($d.w // $p) as $w
+  | any(($st.mut // [])[]; . == "*" or (. as $m | [$m, (($E.dirs // {})[$m].c // $m)] | any(.[]; . as $x | any($p, $c, $w; (. + "/") | startswith($x + "/")))));
 def cdgo($o; $st; $phys; $extra; $R):
   ($st + {unres: true}) as $u
   | if $st.jail or $o.k != "lit" or $o.g then {r: [], st: $u}
@@ -3079,7 +3099,7 @@ def cdgo($o; $st; $phys; $extra; $R):
       | [$T[] | select(($E.dirs // {})[.] == null)] as $need
       | if ($need | length) > 0 then {r: [$need[] | ["needpath", .]], st: $u}
         elif any($T[]; $E.dirs[.].d != true) or any($T[]; muthit(.; $st)) then {r: [], st: $u}
-        else {r: [], st: ($st + {cwds: $T, unres: false})} end
+        else {r: [], st: ($st + {cwds: [$T[] | $E.dirs[.].w], unres: false})} end
     end;
 
 # The paths a simple command removes, moves or chmods, for muthit: the
@@ -4940,10 +4960,13 @@ _bwimc_git_clause() {
     esac
     case "$tu" in
         cd|pushd)
+            local phys=0
             i=$((i+1))
             while [ "$i" -lt "$n" ]; do
                 _bwimc_unqv "${toks[$i]}"; case "$_BWIMC_UNQ" in
-                    -L|-P|-e|-@) i=$((i+1)) ;;
+                    -P) phys=1; i=$((i+1)) ;;
+                    -L) phys=0; i=$((i+1)) ;;
+                    -e|-@) i=$((i+1)) ;;
                     --) i=$((i+1)); break ;;
                     *) break ;;
                 esac
@@ -4953,6 +4976,7 @@ _bwimc_git_clause() {
             elif _bwimc_unq_eq "${toks[$i]}" "-"; then
                 _bwimc_gcwd_unres=1
             elif r=$(_bwimc_resolve_abs "${toks[$i]}" "$cwd"); then
+                [ "$phys" = 1 ] || { _bwimc_cd_place "$r"; r=$_BWIMC_CDP; }
                 _bwimc_gcwd="$r"; _bwimc_gcwd_unres=0
             else
                 _bwimc_gcwd_unres=1

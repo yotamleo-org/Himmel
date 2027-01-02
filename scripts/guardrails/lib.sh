@@ -319,77 +319,57 @@ _guard_collapse_dotdot() {
     printf '%s' "$base"
 }
 
-_guard_resolve_existing_prefix() {
-    local existing="${1:-}" tail="${2:-}" comp prev=""
-    [ -n "$existing" ] || return 1
-    while [ ! -d "$existing" ] && [ "$existing" != "$prev" ] && [ "$existing" != "/" ] \
-          && ! _guard_is_drive_root "$existing"; do
-        _basename_set "$existing" || return 1
-        comp="$_BASENAME_OUT"
-        tail="$comp/$tail"
-        prev="$existing"
-        _dirname_set "$existing" && existing="$_DIRNAME_OUT" || existing="$prev"
-    done
-
-    local resolved
-    if _guard_is_drive_root "$existing" && [ ! -d "$existing" ]; then
-        resolved="$existing"
-    else
-        resolved=$(cd "$existing" 2>/dev/null && pwd -P) || return 1
-    fi
-    [ -n "$resolved" ] || return 1
-
-    _guard_collapse_dotdot "$resolved" "$tail"
-}
-
 _guard_canon_path_impl() {
-    local path="${1:-}" follow="${2:-1}"
-    [ -n "$path" ] || return 1
-    case "$path" in
+    local p="${1:-}" follow="${2:-1}" rest target hops=0
+    [ -n "$p" ] || return 1
+    case "$p" in
         /*|[A-Za-z]:/*|[A-Za-z]:\\*) : ;;
-        *) path="$PWD/$path" ;;
+        *) p="$PWD/$p" ;;
     esac
-
-    local existing="$path" tail="" comp
-
-    if [ "$follow" = "0" ] && [ -L "$existing" ]; then
-        comp=$(basename "$existing")
-        tail="$comp/"
-        existing=$(dirname "$existing") || existing="$path"
-    fi
-
-    local resolved
-    resolved=$(_guard_resolve_existing_prefix "$existing" "$tail") || return 1
-
-    if [ "$follow" = "1" ]; then
-        local _guard_symlink_max_hops=40
-        local _guard_symlink_depth=0 _guard_link_target _guard_link_dir _guard_link_realdir
-        while [ "$_guard_symlink_depth" -lt "$_guard_symlink_max_hops" ] && [ -L "$resolved" ]; do
-            _guard_link_target=$(readlink "$resolved" 2>/dev/null) || break
-            [ -n "$_guard_link_target" ] || break
-            case "$_guard_link_target" in
-                /*|[A-Za-z]:/*|[A-Za-z]:\\*)
-                    resolved="$_guard_link_target"
-                    ;;
-                *)
-                    _guard_link_dir="${resolved%/*}"
-                    [ -n "$_guard_link_dir" ] || _guard_link_dir="/"
-                    resolved=$(_guard_collapse_dotdot "$_guard_link_dir" "$_guard_link_target")
-                    ;;
-            esac
-            _guard_link_realdir=$(_guard_resolve_existing_prefix "$resolved")
-            if [ -n "$_guard_link_realdir" ]; then
-                resolved="$_guard_link_realdir"
-            fi
-            _guard_symlink_depth=$((_guard_symlink_depth+1))
-        done
-
-        if [ "$_guard_symlink_depth" -ge "$_guard_symlink_max_hops" ] && [ -L "$resolved" ]; then
-            return 1
+    case "$p" in */) follow=1 ;; esac
+    while :; do
+        rest=""
+        if [ "$follow" = "0" ] && [ -L "$p" ]; then
+            rest="/${p##*/}"
+            p="${p%/*}/"
         fi
-    fi
-
-    printf '%s\n' "$resolved"
+        while :; do
+            while [[ "$p" == ?*/ ]]; do p="${p%/}"; done
+            if [ -L "$p" ]; then
+                hops=$((hops+1))
+                [ "$hops" -le 40 ] || return 1
+                target=$({ readlink "$p" && printf x; } 2>/dev/null) || return 1
+                target="${target%$'\n'x}"
+                case "$target" in
+                    /*|[A-Za-z]:/*|[A-Za-z]:\\*) p="$target" ;;
+                    *) p="${p%/*}/$target" ;;
+                esac
+            elif [ -d "$p" ]; then
+                target=$({ cd -P -- "$p" && pwd -P && printf x; } 2>/dev/null) || return 1
+                p="${target%$'\n'x}"
+                break
+            elif _guard_is_drive_root "$p"; then
+                break
+            else
+                case "$p" in */*) ;; *) p="./$p" ;; esac
+                rest="/${p##*/}$rest"
+                p="${p%/*}"
+                [ -n "$p" ] || p=/
+            fi
+        done
+        [ -n "$rest" ] || break
+        case "$rest/" in
+            */../*)
+                rest="$rest/"
+                p=$(_guard_collapse_dotdot "$p" "${rest%%/../*}")
+                rest="${rest#*/../}"
+                p="${p%/*}/${rest%/}" ;;
+            *)
+                p=$(_guard_collapse_dotdot "$p" "$rest")
+                break ;;
+        esac
+    done
+    printf '%s\n' "$p"
 }
 
 guard_canon_path() {

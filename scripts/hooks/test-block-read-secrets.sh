@@ -1717,6 +1717,16 @@ ln -s "$m10k_dir/inner/.himmel/secrets" "$m10k_dir/inner/way" || exit 1
 : > "$m10k_dir/inner/.himmel/secrets/deep/note.txt"
 assert_rc "9580 a proven parent from outside is not believed" 2 \
     "$(run_case "$(j_bash "cat $m10k_dir/inner/way/deep/note.txt")" "_CP_REAL=$m10k_dir/inner/way")"
+mkdir -p "$m10k_dir/inner/open/deep" || exit 1
+: > "$m10k_dir/inner/.himmel/secrets/note.txt" && : > "$m10k_dir/inner/note.txt" && : > "$m10k_dir/inner/open/note.txt" || exit 1
+ln -s .himmel/secrets/deep "$m10k_dir/inner/side" && ln -s side/../note.txt "$m10k_dir/inner/entry.md" || exit 1
+ln -s open/deep "$m10k_dir/inner/plain" && ln -s plain/../note.txt "$m10k_dir/inner/plain.md" || exit 1
+for m10k_cmd in "cat $m10k_dir/inner/entry.md" "cat $m10k_dir/inner/side/../note.txt" "cat $m10k_dir/inner/side/.."; do
+    assert_rc "14956 a file is judged where the system opens it ($m10k_cmd)" 2 "$(run_case "$(j_bash "$m10k_cmd")")"
+done
+for m10k_cmd in "cat $m10k_dir/inner/plain.md" "cat $m10k_dir/inner/plain/../note.txt"; do
+    assert_rc "14956 control: an ordinary file behind the same kind of link allows ($m10k_cmd)" 0 "$(run_case "$(j_bash "$m10k_cmd")")"
+done
 mkdir -p "$m10k_dir/inner/.codex/auth.json"$'\n' || exit 1
 assert_rc "9580 a folder named like a saved login and a line break denies" 2 \
     "$(run_case "$(j_bash "grep -r x $m10k_dir/inner/.codex/*/")")"

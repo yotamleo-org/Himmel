@@ -114,8 +114,7 @@ func TestGitCommonDir(t *testing.T) {
 	}
 }
 
-// guard_canon_path uses a logical cd on the deepest existing directory,
-// then collapses the missing tail against that physical directory.
+// guard_canon_path names the file the system opens, or fails.
 func TestCanonical(t *testing.T) {
 	base, err := filepath.EvalSymlinks(t.TempDir())
 	check(t, err)
@@ -124,19 +123,45 @@ func TestCanonical(t *testing.T) {
 	check(t, os.Mkdir(cwd, 0700))
 	check(t, os.Symlink("../main/a", cwd+"/alias"))
 	check(t, os.Symlink("alias/not/yet", cwd+"/dangling"))
+	check(t, os.Symlink("alias/../b", cwd+"/entry"))
+	check(t, os.Symlink("missing/../alias/x", cwd+"/later"))
+	check(t, os.Symlink("missing/../alias/../b", cwd+"/behind"))
+	check(t, os.Symlink("loop", cwd+"/loop"))
 	drive, err := Canonical(cwd, "C:/repo/file", true)
 	check(t, err)
 	if drive != "C:/repo/file" {
 		t.Errorf("drive path anchored at cwd: %q", drive)
 	}
+	shut := ""
+	if os.Geteuid() == 0 {
+		shut = "work/b"
+	}
+	check(t, os.Mkdir(cwd+"/shut", 0))
 	for _, tc := range []struct {
 		path   string
 		follow bool
 		want   string
 	}{
-		{"alias/../b", true, "work/b"},
+		{"shut/../b", true, shut},
+		{"alias/../b", true, "main/b"},
+		{"alias/../b", false, "main/b"},
+		{"alias/..", true, "main"},
+		{"entry", true, "main/b"},
+		{"entry", false, "work/entry"},
+		{"later", true, "main/a/x"},
+		{"missing/../entry", false, "work/entry"},
+		{"missing/../alias/../b", true, "main/b"},
+		{"missing/./sub/../../alias/..", true, "main"},
+		{"behind", true, "main/b"},
+		{"missing/..", true, "work"},
+		{"missing/../alias/", false, "main/a"},
+		{"loop", false, "work/loop"},
+		{"loop", true, ""},
+		{"loop/x", true, ""},
+		{"loop/../x", true, ""},
+		{"loop/x", false, ""},
 		{"alias/missing/../../b", true, "main/b"},
-		{"missing/../alias/file", true, "work/alias/file"},
+		{"missing/../alias/file", true, "main/a/file"},
 		{"alias", false, "work/alias"},
 		{"alias/", false, "main/a"},
 		{"dangling", true, "main/a/not/yet"},
@@ -147,9 +172,15 @@ func TestCanonical(t *testing.T) {
 			fn = "guard_canon_path_nofollow"
 		}
 		oracle := exec.Command("bash", "-c", `source ../../../scripts/guardrails/lib.sh && cd "$1" && "$2" "$3"`, "_", cwd, fn, tc.path)
-		live, err := oracle.Output()
-		check(t, err)
+		live, liveErr := oracle.Output()
 		got, err := Canonical(cwd, tc.path, tc.follow)
+		if tc.want == "" {
+			if err == nil || liveErr == nil || len(live) > 0 {
+				t.Errorf("%s follow=%t: got %q and %q, want a failure", tc.path, tc.follow, got, live)
+			}
+			continue
+		}
+		check(t, liveErr)
 		check(t, err)
 		if got != base+"/"+tc.want || string(live) != got+"\n" {
 			t.Errorf("%s follow=%t: got %q, want %q", tc.path, tc.follow, got, tc.want)

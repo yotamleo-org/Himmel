@@ -65,6 +65,9 @@ func Resolve(cwd, path string, followFinal bool) (string, error) {
 		case "", ".":
 			continue
 		case "..":
+			if _, err := os.Lstat(dir + "/."); errors.Is(err, os.ErrPermission) {
+				return "", err
+			}
 			dir = filepath.Dir(dir)
 			continue
 		}
@@ -158,52 +161,11 @@ func pointer(path, prefix string) (string, error) {
 	return dir, nil
 }
 
-// Canonical mirrors guard_canon_path and guard_canon_path_nofollow. Bash
-// uses logical cd on the longest existing directory prefix, then pwd -P,
-// then collapses a possibly missing tail. Resolve separately gives the
-// physical target when '..' follows a directory symlink.
+// Canonical mirrors guard_canon_path and guard_canon_path_nofollow.
 func Canonical(cwd, path string, followFinal bool) (string, error) {
 	// Like the guard's drive-root fixture, never prefix a drive path with cwd.
 	if len(path) >= 3 && path[1] == ':' && (path[2] == '/' || path[2] == '\\') && (path[0] >= 'A' && path[0] <= 'Z' || path[0] >= 'a' && path[0] <= 'z') {
 		return path[:2] + filepath.Clean("/"+path[3:]), nil
 	}
-	p, err := absolute(cwd, path)
-	if err != nil {
-		return "", err
-	}
-	prefix, tail := p, ""
-	if !followFinal && !strings.HasSuffix(p, "/") {
-		if info, err := os.Lstat(p); err == nil && info.Mode()&os.ModeSymlink != 0 {
-			prefix, tail = filepath.Split(p)
-		}
-	}
-	for {
-		info, err := os.Stat(prefix)
-		if err == nil && info.IsDir() {
-			break
-		}
-		if err != nil && !errors.Is(err, os.ErrNotExist) {
-			return "", err
-		}
-		parent, name := filepath.Split(strings.TrimRight(prefix, "/"))
-		if parent == "" {
-			return "", os.ErrInvalid
-		}
-		prefix, tail = parent, name+"/"+tail
-	}
-	head, err := filepath.EvalSymlinks(filepath.Clean(prefix))
-	if err != nil {
-		return "", err
-	}
-	full := filepath.Join(head, tail)
-	if followFinal {
-		info, err := os.Lstat(full)
-		if err != nil && !errors.Is(err, os.ErrNotExist) {
-			return "", err
-		}
-		if err == nil && info.Mode()&os.ModeSymlink != 0 {
-			return Resolve("/", full, true)
-		}
-	}
-	return full, nil
+	return Resolve(cwd, path, followFinal)
 }
