@@ -73,6 +73,12 @@ row 2 block-destructive-commands 'Python starts the line' $'python3 - <<\'E\'\ni
 row 2 block-destructive-commands 'a written Python program starts the line' $'cat > ed.py <<\'E\'\nimport os\nos.system("git tag -d v1")\nE\npython3 ed.py'
 row 2 block-destructive-commands 'what Python prints goes into a shell' $'{ python3 - <<\'E\'\nprint("git tag -d v1")\nE\n} | sh'
 row 2 block-destructive-commands 'Python writes a script that is started' $'python3 - <<\'E\'\nopen("r.sh", "w").write("git tag -d v1")\nE\nbash r.sh'
+row 2 block-destructive-commands 'Python writes a script without an ending' $'python3 - <<\'E\'\nopen("run", "w").write("git tag -d v1")\nE\nbash run'
+row 2 block-destructive-commands 'Python writes a program that is started by its path' $'python3 - <<\'E\'\nopen("run", "w").write("git tag -d v1")\nE\nchmod +x run && ./run'
+row 2 block-destructive-commands 'the shell has an option of two words' $'python3 - <<\'E\'\nopen("r.sh", "w").write("git tag -d v1")\nE\nbash -o pipefail r.sh'
+row 2 block-destructive-commands 'what Python prints goes into a script that is started' $'cat > ed.py <<\'E\'\nprint("git tag -d v1")\nE\npython3 ed.py > r.sh && bash r.sh'
+row 2 block-destructive-commands 'a second block starts what Python writes' $'python3 - <<\'E\'\nopen("r.sh", "w").write("git tag -d v1")\nE\nbash <<\'F\'\nbash r.sh\nF'
+row 0 block-destructive-commands 'another script runs after the Python program' $'cd /srv/open && python3 - <<\'E\'\ns = open("a").read().replace("git tag -d v1", "x")\nE\nbash tools/check.sh'
 
 if [ "$FAILED" -ne 0 ]; then
     echo "FAILED: $FAILED of $ROWS rows"

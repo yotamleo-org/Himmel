@@ -413,10 +413,22 @@ guard_drop_rtk() {
 }
 
 _GU_TEXT_AWK='function q(re) { gsub("@", "\047", re); return re }
+function at_start() {
+  return "(^|[;&|(){}!\140\n]|(^|[ \t;\n])(then|do|else|nohup|exec|env|sudo|time|command|builtin|nice|setsid|timeout[ \t]+[^ \t\n]+)[ \t])[ \t]*([A-Za-z_][A-Za-z0-9_]*=[^ \t\n]*[ \t]+)*"
+}
+function starts_next(h, f, named, filled,    g) {
+  if (named && f ~ /\.[A-Za-z]+$/ && h ~ /(^|[;&|({ \t\n])[.~\/][^ \t\n;&|]*$/) return 1
+  g = f; gsub(/\./, "\\.", g)
+  if (!named && filled !~ ("(>|(^|[;&|({ \t\n])(tee|cp|mv|ln|install|rsync)[ \t]([^\n;&|]*[ \t])?)[ \t]*[\"]?([^ \t\n;&|\"]*/)?" g "([^A-Za-z0-9_.-]|$)")) return 0
+  sub(/^.*[\n;&|]/, "&\n", h); sub(/^.*\n/, "\n", h)
+  return h ~ /(^|[^A-Za-z0-9_.-])((ba|z|da|k|a|fi|c|tc)?sh|source|node|bun|perl|ruby)(([ \t]+([-+][oO]|--(rcfile|init-file)))?[ \t]+[^ \t\n;&|<"\047][^ \t\n;&|]*)*[ \t]*<[ \t]*["]?[^ \t\n;&|]*$/ ||
+    h ~ /(^|[^A-Za-z0-9_.-])((ba|z|da|k|a|fi|c|tc)?sh|source|node|bun|perl|ruby)([ \t]+([-+][oO]|--(rcfile|init-file))[ \t]+[^ \t\n;&|]+|[ \t]+[-+][^ \t\n;&|]*)*[ \t]+["]?[^- \t\n;&|][^ \t\n;&|]*$|(^|[^A-Za-z0-9_.-])((ba|z|da|k|a|fi|c|tc)?sh|source|node|bun|perl|ruby)([ \t]+([-+][oO]|--(rcfile|init-file))[ \t]+[^ \t\n;&|]+|[ \t]+[-+][^ \t\n;&|]*)*[ \t]+["]?$/ ||
+    h ~ (at_start() "[.][ \t]+[\"]?[^ \t\n;&|]*$") || h ~ (at_start() "[\"]?[.~\/][^ \t\n;&|]*$")
+}
 function runs_unknown(t,    at, last, opt) {
   gsub(/(ba|z)?sh[ \t]+-n[ \t]+[^-+ \t\n][^ \t\n;&|]*/, "", t)
   gsub(/node[ \t]+--check[ \t]+[^- \t\n][^ \t\n;&|]*/, "", t)
-  at = "(^|[;&|(){}!\140\n]|(^|[ \t;\n])(then|do|else|nohup|exec|env|sudo|time|command|builtin|nice|setsid|timeout[ \t]+[^ \t\n]+)[ \t])[ \t]*([A-Za-z_][A-Za-z0-9_]*=[^ \t\n]*[ \t]+)*"
+  at = at_start()
   opt = "([ \t]+-[oO][ \t]+[^ \t\n]+|[ \t]+-[^ \t\n]*)*[ \t]+(<[ \t]*)?"
   last = "[\"]?[^ \t\n;&|\"]*[$*?\140[{][^ \t\n;&|\"/]*([ \t\n;&|)\"]|$)"
   return t ~ ("(^|[^A-Za-z0-9_.-])(ba|z|da|k|a|fi|c|tc)?sh" opt last) ||
@@ -528,15 +540,19 @@ BEGIN {
       else if (mode == "all" && f ~ /\.py$/ && !can_start(part[i]) && !grouped(kept)) {
         t = others; g = f; gsub(/\./, "\\.", g)
         m = gsub("(^|[;&|({ \t\n])python[0-9.]*([ \t]+-[IBEsu]+)*[ \t]+([A-Za-z0-9_./~$}{-]*/)?" g "([ \t;\n]|$)", "&", t)
-        if (m == n - 1) { body = part[i]; ok = 1; cut[i] = 2 }
+        if (m == n - 1) cut[i] = 2
       }
     } else if (mode == "all" && !early[i] && !can_start(part[i]) && !unknown) cut[i] = 2
   }
   for (i = 1; i <= np0; i++) if (cut[i] == 2) {
-    t = kept; h = ""
+    others = kept
+    for (j = 1; j <= np0; j++) if (j != i && !cut[j] && (kind[j] == "w" && name[j] ~ /^[^.]*$|[.](ba|z)?sh$/ || kind[j] == "b" && opener[j] !~ /python/)) others = others part[j]
+    gsub(/#![^\n]*/, "", others); others = only_looked_at(others)
+    filled = others; gsub(/cat[ \t]*(<<-?[ \t]*[^ \t\n]+[ \t]*)?>>?[ \t]*[^ \t\n]+/, "", filled)
+    t = others; h = ""
     while (match(t, /[A-Za-z0-9_.-]+/)) {
       h = h substr(t, 1, RSTART - 1); f = substr(t, RSTART, RLENGTH); t = substr(t, RSTART + RLENGTH)
-      if (f ~ /\.[A-Za-z]+$/ && f !~ /\.py$/ && index(part[i], f) > 0 && h ~ /(^|[;&|({ \t\n])((ba|z|da|k)?sh|\.|source|node|bun|perl|ruby)([ \t]+-[^ \t\n]*)*[ \t]+["]?[^ \t\n;&|]*$|(^|[;&|({ \t\n])[.~\/][^ \t\n;&|]*$/) { cut[i] = 0; break }
+      if (f ~ /^[^-]*[A-Za-z0-9]/ && f !~ /\.py$/ && t !~ /^\// && h !~ /([$]|[$][{]|>[ \t]*["]?[^ \t\n;&|]*)$/ && starts_next(h, f, index(part[i], f) > 0, filled)) { cut[i] = 0; break }
       h = h f
     }
   }

@@ -22,6 +22,8 @@ const (
 
 var textOpener = regexp.MustCompile(`(?:cat[ \t]*>>?[ \t]*"?([^"<]*)"?[ \t]*|cat[ \t]*|python[0-9.]*[ \t][-IBEsu \t]*)<<(-?)[ \t]*["']([A-Za-z0-9_]+)["'][ \t]*(?:>>?[ \t]*"?([^"]*)"?)?$`)
 
+var dotName = regexp.MustCompile(`(?:^|/)\.[A-Za-z]`)
+
 type check struct {
 	env    []string
 	dir    string
@@ -102,7 +104,7 @@ func textBlock(cmd string) bool {
 	lines := strings.Split(cmd, "\n")
 	for i, line := range lines {
 		m := textOpener.FindStringSubmatch(line)
-		if m == nil || m[1]+m[4] == "" && !strings.Contains(line, "python") || strings.HasPrefix(m[1]+m[4], ".") || strings.Contains(m[1]+m[4], "/.") {
+		if m == nil || m[1]+m[4] == "" && !strings.Contains(line, "python") || dotName.MatchString(m[1]+m[4]) {
 			continue
 		}
 		for _, end := range lines[i+1:] {

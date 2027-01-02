@@ -171,6 +171,8 @@ func TestNoAnswerForTextBlocks(t *testing.T) {
 		"cat > a/n.md <<'E'\ngit tag -d v1\nE":             true,
 		"cd a && cat >> n.md <<-'E'\n\tgit tag -d v1\n\tE": true,
 		"python3 - <<'E'\ngit tag -d v1\nE":                true,
+		"cat > ./n.md <<'E'\ngit tag -d v1\nE":             true,
+		"cat > ../n.md <<'E'\ngit tag -d v1\nE":            true,
 		"cat > r.sh <<'E'\ngit tag -d v1\nE\nbash r.sh":    true,
 		"cat <<'E'\ngit tag -d v1\nE":                      false,
 		"bash <<'E'\ngit tag -d v1\nE":                     false,
