@@ -5,6 +5,7 @@ const os = require('os');
 const path = require('path');
 const manifest = require('./secrets-manifest.json');
 const behaviourConfig = require('./behaviour-config.js');
+const settingsHistory = require('./settings-history.js');
 const configNames = new Set(require('./config-keys.json').keys.filter((k) => k.class === 'config' && !k.envOnly).map((k) => k.name));
 
 const PLACEHOLDER = /^(?:<.*>|your[_-].*|changeme|change[_-]me|xxx+|todo|replace[_-]?me)$/i;
@@ -197,6 +198,28 @@ function fileWrite(name, value, ctx) {
   return held ? { ...done, removed: true } : done;
 }
 
+function editedLines(existing, name, value) {
+  const eol = existing.includes('\r\n') ? '\r\n' : '\n';
+  const lines = existing === '' ? [] : existing.split('\n');
+  const keyLine = new RegExp('^\\s*(?:export\\s+)?' + name + '\\s*=');
+  let placed = false;
+  const out = [];
+  let matched = false;
+  for (const l of lines) {
+    if (keyLine.test(l)) {
+      matched = true;
+      if (value === null) continue;
+      if (!placed) { out.push(name + '=' + value + (l.endsWith('\r') ? '\r' : '')); placed = true; } continue; }
+    out.push(l);
+  }
+  if (value === null && !matched) return null;
+  if (value !== null && !placed) {
+    if (out.length && out[out.length - 1] === '') out.pop();
+    out.push(name + '=' + value + (eol === '\r\n' ? '\r' : ''), '');
+  }
+  return out;
+}
+
 function fileEdit(name, value, file, ctx) {
   const dir = path.dirname(file);
   if (value === null && !fs.existsSync(file)) return { ok: true, path: file, tightened: false, removed: false };
@@ -224,24 +247,8 @@ function fileEdit(name, value, file, ctx) {
     } finally { fs.closeSync(rfd); }
     if (existing.includes('�')) refuse('store file is not valid UTF-8, refusing to rewrite it');
   }
-  const eol = existing.includes('\r\n') ? '\r\n' : '\n';
-  const lines = existing === '' ? [] : existing.split('\n');
-  const keyLine = new RegExp('^\\s*(?:export\\s+)?' + name + '\\s*=');
-  let placed = false;
-  const out = [];
-  let matched = false;
-  for (const l of lines) {
-    if (keyLine.test(l)) {
-      matched = true;
-      if (value === null) continue;
-      if (!placed) { out.push(name + '=' + value + (l.endsWith('\r') ? '\r' : '')); placed = true; } continue; }
-    out.push(l);
-  }
-  if (value === null && !matched) return { ok: true, path: file, tightened: false, removed: false };
-  if (value !== null && !placed) {
-    if (out.length && out[out.length - 1] === '') out.pop();
-    out.push(name + '=' + value + (eol === '\r\n' ? '\r' : ''), '');
-  }
+  const out = editedLines(existing, name, value);
+  if (!out) return { ok: true, path: file, tightened: false, removed: false };
   const tmp = path.join(dir, '.' + path.basename(file) + '.' + process.pid + '.' + Math.random().toString(36).slice(2) + '.tmp');
   const flags = fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL | (fs.constants.O_NOFOLLOW || 0);
   const fd = fs.openSync(tmp, flags, 0o600);
@@ -268,6 +275,11 @@ const backendOf = (ctx) => backends[ctx.backend || 'file'] || refuse('unknown ba
 
 function detect(name, ctx) { return backendOf(ctx).detect(name, ctx); }
 
+function recorded(name, secret, ctx, result) {
+  if (!confSetting(name) && result.removed !== false) settingsHistory.record([{ name, layer: 'key', secret }], settingsHistory.stationDir(ctx));
+  return result;
+}
+
 function write(name, value, ctx) {
   if (!KEY_RE.test(name)) refuse('secret name is not a valid env key');
   const e = entryOf(name);
@@ -275,7 +287,7 @@ function write(name, value, ctx) {
   if (e.collect !== 'file') refuse('card entry: the wizard shows its status but never collects it');
   const v = validate(name, value);
   if (!v.ok) refuse('value failed rule "' + v.rule + '"');
-  return backendOf(ctx).write(name, value, ctx);
+  return recorded(name, 'replaced', ctx, backendOf(ctx).write(name, value, ctx));
 }
 
 function remove(name, ctx) {
@@ -283,7 +295,7 @@ function remove(name, ctx) {
   const e = entryOf(name);
   if (!e) refuse('unknown secret');
   if (e.collect !== 'file') refuse('card entry: the wizard shows its status but never collects it');
-  return backendOf(ctx).write(name, null, ctx);
+  return recorded(name, 'removed', ctx, backendOf(ctx).write(name, null, ctx));
 }
 
 function probePlan(name, values) {

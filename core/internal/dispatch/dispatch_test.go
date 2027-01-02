@@ -315,6 +315,7 @@ func TestFailDirection(t *testing.T) {
 		{"workflow guard missing refuses", []string{"wf-missing.sh"}, true, "chain member not found"},
 		{"unknown member is hard", []string{"not-in-registry.sh"}, true, "chain member not found"},
 		{"a check that himmel deleted is passed over", []string{"guard-memory-capture.sh"}, false, ""},
+		{"a deleted check that had to run is passed over", []string{"guard-chief-ctl-role.sh"}, false, ""},
 		{"hard crash denies", []string{"hard-crash.sh"}, true, "exited rc=7"},
 		{"must-run workflow crash in enforce denies", []string{"wf-crash-must.sh"}, true, "a must-run guard that cannot run denies"},
 	}
@@ -586,12 +587,20 @@ func TestSessionIntegrity(t *testing.T) {
 	if !d.Deny || !strings.Contains(d.Stderr, "no longer matches the git-committed version") {
 		t.Fatalf("a worktree edit to a guard must deny: %+v", d)
 	}
+	if !strings.Contains(d.Stderr, "BLOCKED hook-integrity: scripts/hooks/allow.sh changed, Bash refused") {
+		t.Fatalf("the refusal must give the closing line: %+v", d)
+	}
 	d = f.dispatch(f.opts("claude", "Stop", "allow.sh"), call("Stop", "s1"))
 	if d.Deny || !strings.Contains(d.Stderr, "was NOT run on Stop") {
 		t.Fatalf("a non-blocking event skips the member: %+v", d)
 	}
+	if strings.Contains(d.Stderr, "BLOCKED hook-integrity") {
+		t.Fatalf("an event without a tool gets no closing line: %+v", d)
+	}
 	if d := f.dispatch(f.opts("claude", "PreToolUse", "secrets.sh"), call("PreToolUse", "s1")); !d.Deny || !strings.Contains(d.Stderr, "earlier integrity failure") {
 		t.Fatalf("the next blocking call must deny with the recorded failure: %+v", d)
+	} else if !strings.Contains(d.Stderr, "BLOCKED hook-integrity: scripts/hooks/allow.sh changed, every call refused") {
+		t.Fatalf("a standing failure must give the closing line: %+v", d)
 	}
 	if _, err := Dispatch(f.opts("claude", "PreToolUse", "allow.sh"), call("PreToolUse", "../escape")); err != nil {
 		t.Fatal(err)

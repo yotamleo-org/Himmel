@@ -8,31 +8,30 @@
 # nwo|pr|sha (plus the contract when --contract names one) under
 # the key this script mints at ~/.config/himmel/go-hmac.key (see
 # scripts/lib/go-gate.sh). A GO binds ONE head: a push after it needs a fresh GO.
-# A himmel merge GO is also delivered to the PR's worker (below), so no second step is owed.
+# For a himmel merge GO it also prints the message for the PR's worker (below); the chief sends it.
 #
 # Usage: go.sh [--contract yes|no] [--trust-reviewed <reviewer-id>] [--doc <chief doc>] [--no-deliver] [--pred-override "<reason>"] <pr-number> <full-40-hex-head-sha>
 #        go.sh --fix-main-red <red-run-id> <pr-number> <full-40-hex-head-sha>
 #        go.sh --repo <owner/repo> [--checkout <dir>] --trust-reviewed <judge-qid> <pr-number> <full-40-hex-head-sha>
 # Prints the written path. It is the last stdout line. Re-running overwrites (idempotent) and
-# delivers again.
+# prints the message again.
 #
 # Delivery (a himmel merge GO, plain or --trust-reviewed; never a fork GO, a FIX-GO or
 # --no-deliver): after the GO file and its verdict record are written, go-deliver.sh finds the
-# PR's worker in the chief's fleet manifest and sends it `GO <pr> <sha> - merge with: ...`
-# quoting its token by himmel-bus record. The chief doc is --doc, else
-# <root>/<user>/<bucket>/$HIMMEL_BUS_NAME.md; its manifest is <doc minus .md>.fleet.json; the
+# PR's worker in the chief's fleet manifest and words its `GO <pr> <sha> - merge with: ...`
+# message, which quotes its token. The chief doc is --doc; its manifest is
+# <doc minus .md>.fleet.json; the
 # worker is the last manifest row whose doc's newest READY or MERGED bullet names the PR; only
-# a native worker is sent to; the token is the chief doc's Live state span when usable, else
+# a native worker gets a message; the token is the chief doc's Live state span when usable, else
 # the brief's RETASK line. Before the path, stdout carries one line:
-#   SENT <pr> <head8> to <label> bus=#<n>
 #   NOT-SENT <pr> <head8> reason=<no-library|no-chief-doc|no-manifest|no-manifest-worker|
-#            lane-<lane>|no-token <label>|no-session <label> (<n> live matches)|bus-failed <why>>
-# and after a no-session or bus-failed line, `SENDMESSAGE to=<session or worker doc stem> :: <msg>`
+#            lane-<lane>|no-token <label>|no-session <label> (<n> live matches)|by-hand <label>>
+# and after a no-session or by-hand line, `SENDMESSAGE to=<session or worker doc stem> :: <msg>`
 # for the chief to send by hand (the only printed line that carries the token). Delivery never
 # changes the exit code and never refuses or undoes the GO: the file is written first.
 # --doc and --no-deliver belong to a himmel merge GO: either with --repo or --fix-main-red is
-# exit 2. go-batch.sh and auto-go.sh pass --no-deliver: they send themselves.
-# Seams (tests): GO_DELIVER_BUS replaces the himmel-bus CLI, GO_DELIVER_CENSUS the process census
+# exit 2.
+# Seam (tests): GO_DELIVER_CENSUS replaces the process census
 # (a script printing claude_sessions rows).
 #
 # Every merge GO (not --fix-main-red) is also persisted as a signed verdict record
@@ -468,7 +467,7 @@ if [ -z "${_GO_ARMED:-}" ]; then
         _TIMEOUT_BIN=""
         # shellcheck source=scripts/lib/timeout-bin.sh
         # shellcheck disable=SC1091
-        . "$HERE/../../lib/timeout-bin.sh" 2>/dev/null || _TIMEOUT_BIN=""  # swallow-ok: an empty _TIMEOUT_BIN runs without the deadline, as ready-check.sh does
+        . "$HERE/../../lib/timeout-bin.sh" 2>/dev/null || _TIMEOUT_BIN=""
         gd_sent=""
         [ -z "$_TIMEOUT_BIN" ] || gd_sent=$(mktemp "${TMPDIR:-/tmp}/go-sentinel.XXXXXX" 2>/dev/null) || gd_sent=""  # swallow-ok: no sentinel runs go.sh unwrapped, as without a deadline
         if [ -n "$gd_sent" ]; then
@@ -641,7 +640,7 @@ _go_strong_snapshot() {
         case "$model" in claude-*|opus|sonnet|fable|haiku) prov=anthropic ;; esac
     fi
     [ -n "$prov" ] && [ -n "$model" ] && [ -n "$effort" ] || return 1
-    cls=$(node "$HERE/../../lib/judge-calibration.mjs" class "$prov" "$model" "$effort" </dev/null 2>/dev/null) || return 1  # swallow-ok: an unreadable class reads as not strong and refuses the GO
+    cls=$(node "$HERE/../../lib/judge-calibration.mjs" class "$prov" "$model" "$effort" </dev/null 2>/dev/null) || return 1
     case "$cls" in deep|top) ;; *) return 1 ;; esac
     go_check_verdict_route "$1" "$ANCHOR" "$2" "$3" "" "$GITDIR" full-floor "$(go_protected_word "$GITDIR" "$ANCHOR" "$SHA")" </dev/null >/dev/null 2>&1
 }
@@ -656,7 +655,7 @@ _go_evidence_dir() {
 _go_carry_merge() {
     local scope f line judged evd out
     scope=$(go_verdict_scope "$ANCHOR" "") || return 0
-    ! grep -qrF "for head \`$SHA\`" "$ROOT/$scope/verdicts/$TRUST" 2>/dev/null || return 0 # swallow-ok: an unreadable or absent directory is refused by go_trust_verdict below
+    ! grep -qrF "for head \`$SHA\`" "$ROOT/$scope/verdicts/$TRUST" 2>/dev/null || return 0
     for f in "$ROOT/$scope/verdicts/$TRUST"/*.md; do
         [ -f "$f" ] || continue
         line=$(go_verdict_line "$f") || return 0
@@ -694,7 +693,7 @@ if [ "$TRUST_SET" -eq 1 ]; then
 fi
 
 # a `delta: no-op` verdict (write-verdict.sh --delta-noop) stands in for a judge only
-# while go-gate.sh's go_noop_carry (the one carry rule auto-go.sh runs too) holds and
+# while go-gate.sh's go_noop_carry holds and
 # the delta of every hop of its chain is still a clean merge of main that classifies none. A real GO at the head is
 # vetoed by any judge's NO-GO at or after it (go_nogo_after). The PR's commits are read
 # in $GITDIR, where delta-class.sh reads them too; a trust or finding delta, a NO-GO
@@ -949,22 +948,13 @@ _go_seen() {
     return 1
 }
 _go_hold_doc() {
-    local reg="${HOME:-}/.himmel/state/cp/chief-target.json" named pick rc=0 name="Name the chief document with --doc"
+    local reg="${HOME:-}/.himmel/state/cp/chief-target.json" pick rc=0 name="Name the chief document with --doc"
     HOLD_DOC=""
     HOLD_NOTE="no chief document is named or registered, so no merge-hold: line was read"
     if [ "$DELIVER_DOC_SET" -eq 1 ]; then
         [ -n "$DELIVER_DOC" ] || _go_refuse13 "--doc was given without a path, so the merge-hold: lines were not read. $name, or leave --doc out"
         HOLD_DOC=$DELIVER_DOC HOLD_NOTE=""
         return 0
-    fi
-    if [ -n "${HIMMEL_BUS_NAME:-}" ]; then
-        named="$ROOT/$HSCOPE/$HIMMEL_BUS_NAME.md"
-        _go_seen "$named" || rc=$?
-        case "$rc" in
-            0) HOLD_DOC=$named HOLD_NOTE=""; return 0 ;;
-            1) rc=0 ;;
-            *) _go_refuse13 "whether the chief document $named exists is unknown, because a folder above it cannot be entered. $name" ;;
-        esac
     fi
     _go_seen "$reg" || rc=$?
     case "$rc" in
@@ -1020,7 +1010,7 @@ if [ "$FORK_SET" -eq 0 ] && [ "$FIX_SET" -eq 0 ]; then
         [ -f "$PSPEC" ] && [ -r "$PSPEC" ] \
             || _go_refuse13 "$PEND. If it died, the chief sends it out again under the same id; its spec $PSPEC is gone, so that needs a new spec with the qid $PQ"
         _go_refuse13 "$PEND. If it died, the chief sends it out again under the same id, with the command on the next line and one Agent call" \
-            "$(printf 'python3 -I %q %q --chief %q --dispatch-json' "$HERE/gen-judge-brief.py" "$PSPEC" "${CHIEF_SESSION_NAME:-${HIMMEL_BUS_NAME:-chief}}")"
+            "$(printf 'python3 -I %q %q --chief %q --dispatch-json' "$HERE/gen-judge-brief.py" "$PSPEC" "${CHIEF_SESSION_NAME:-chief}")"
     fi
     PEND_RC=0
     PEND=$(go_judge_pending_holds "$ROOT" "$HSCOPE" "$PR" "$GITDIR" "$SHA" "$ANCHOR" "$(date +%s)") || PEND_RC=$?
@@ -1042,7 +1032,7 @@ if [ "$FORK_SET" -eq 0 ] && [ "$FIX_SET" -eq 0 ]; then
         PRED_OUT="go: cannot find $PRED_CHECK (the predecessor check)"
     fi
     if [ "$PRED_RC" -ne 0 ]; then
-        PRED_PAIRS=$(printf '%s\n' "$PRED_OUT" | grep -E '^REFUSE-PAIR [^ ]+ [^ ]+ (open|unreadable)$') || PRED_PAIRS=""  # swallow-ok: no pair line is the synthesised unreadable pair on the next line
+        PRED_PAIRS=$(printf '%s\n' "$PRED_OUT" | grep -E '^REFUSE-PAIR [^ ]+ [^ ]+ (open|unreadable)$') || PRED_PAIRS=""
         [ -n "$PRED_PAIRS" ] || { PRED_PAIRS="REFUSE-PAIR - - unreadable"; PRED_OUT="$PRED_OUT"$'\n'"$PRED_PAIRS"; }
         printf '%s\n' "$PRED_OUT" >&2
         _go_pred_event() {
@@ -1058,7 +1048,7 @@ if [ "$FORK_SET" -eq 0 ] && [ "$FIX_SET" -eq 0 ]; then
             if [ "$PRED_OVERRIDE_SET" -eq 1 ]; then
                 _go_pred_event --kind override --pr "$PR" --head "$SHA" --key "$PRED_KEY" --on "$PRED_ON" --why "$PRED_OVERRIDE" >&2 || PRED_FAILED=1
             else
-                _go_pred_event --kind go-refused --pr "$PR" --head "$SHA" --key "$PRED_KEY" --on "$PRED_ON" --why "$PRED_WHY" >&2 || true  # swallow-ok: a failed go-refused row never changes the refusal
+                _go_pred_event --kind go-refused --pr "$PR" --head "$SHA" --key "$PRED_KEY" --on "$PRED_ON" --why "$PRED_WHY" >&2 || true
             fi
         done <<< "$PRED_PAIRS"
         if [ "$PRED_OVERRIDE_SET" -eq 0 ]; then
@@ -1082,7 +1072,7 @@ if [ ! -e "$KEY" ] && ! command -v openssl >/dev/null 2>&1; then
     echo "go: openssl is required to mint the GO key" >&2
     exit 1
 fi
-go_key_ensure 2>/dev/null || true  # swallow-ok: a bad key is named below, any other failure by the signing refusal
+go_key_ensure 2>/dev/null || true
 if [ -e "$KEY" ] && ! grep -qxE '[0-9a-f]{64}' "$KEY" 2>/dev/null; then
     echo "go: the GO key at $KEY exists but is not 64 lowercase hex chars - remedy: remove $KEY (it was left behind by a previously failed mint) and re-run go.sh so it can mint a fresh one (deleting the key strands every recorded worker on today's fallback); no GO written" >&2
     exit 1
@@ -1164,7 +1154,7 @@ BY="${CHIEF_SESSION_NAME:-${USER:-$(id -un 2>/dev/null || echo unknown)}@$(hostn
 BY=$(printf '%s' "$BY" | tr -d '\r\n')
 AT=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 
-_go_announce_dest() { [ -z "${_GO_SENTINEL:-}" ] || printf '%s\n%s\n' "$DEST" "$AT" > "$_GO_SENTINEL" 2>/dev/null || true; }  # swallow-ok: a missing sentinel only turns a late cut into exit 11
+_go_announce_dest() { [ -z "${_GO_SENTINEL:-}" ] || printf '%s\n%s\n' "$DEST" "$AT" > "$_GO_SENTINEL" 2>/dev/null || true; }
 _go_announce_dest
 if ! mkdir -p "$DIR" || ! TMP=$(mktemp "$DIR/.go.XXXXXX"); then
     echo "go: cannot create a temp file under $DIR" >&2
@@ -1229,49 +1219,36 @@ if [ "$FIX_SET" -eq 0 ] && [ "$FORK_SET" -eq 0 ]; then
 fi
 
 _go_deliver() {
-    local h8="${SHA:0:8}" f cdoc scope manifest row label wdoc lane tok msg census cls
+    local h8="${SHA:0:8}" f manifest row label wdoc lane tok msg census
     unset -f gd_token_usable gd_live_token gd_brief_token gd_worker_token gd_worker_map gd_pr_worker \
-        gd_brief_merge_chief gd_census gd_session gd_message gd_send gd_fallback_due \
-        gd_sendmessage_line gd_chief_doc 2>/dev/null || true
+        gd_brief_merge_chief gd_census gd_session gd_message gd_sendmessage_line 2>/dev/null || true
     # shellcheck source=scripts/handover/chief-kit/go-deliver.sh
     # shellcheck disable=SC1091
     . "$HERE/go-deliver.sh" 2>/dev/null || { echo "NOT-SENT $PR $h8 reason=no-library"; return 0; }
-    for f in gd_worker_token gd_pr_worker gd_census gd_session gd_message gd_send gd_fallback_due \
-            gd_sendmessage_line gd_chief_doc; do
+    for f in gd_worker_token gd_pr_worker gd_census gd_session gd_message gd_sendmessage_line; do
         declare -F "$f" >/dev/null 2>&1 || { echo "NOT-SENT $PR $h8 reason=no-library"; return 0; }
     done
-    if [ "$DELIVER_DOC_SET" -eq 1 ]; then
-        cdoc="$DELIVER_DOC"
-        [ -f "$cdoc" ] && [ -r "$cdoc" ] || { echo "NOT-SENT $PR $h8 reason=no-chief-doc"; return 0; }
-    else
-        if ! scope=$(go_verdict_scope "$ANCHOR") || ! cdoc=$(gd_chief_doc "$ROOT" "$scope"); then
-            echo "NOT-SENT $PR $h8 reason=no-chief-doc"; return 0
-        fi
-    fi
-    manifest="${cdoc%.md}.fleet.json"
+    [ -f "$DELIVER_DOC" ] && [ -r "$DELIVER_DOC" ] || { echo "NOT-SENT $PR $h8 reason=no-chief-doc"; return 0; }
+    manifest="${DELIVER_DOC%.md}.fleet.json"
     [ -f "$manifest" ] && [ -r "$manifest" ] || { echo "NOT-SENT $PR $h8 reason=no-manifest"; return 0; }
     row=$(gd_pr_worker "$manifest" "$PR") || { echo "NOT-SENT $PR $h8 reason=no-manifest-worker"; return 0; }
     IFS=$'\t' read -r label wdoc lane <<< "$row"
     [ "$lane" = native ] || { echo "NOT-SENT $PR $h8 reason=lane-$lane"; return 0; }
-    tok=$(gd_worker_token "$cdoc" "$label" "$wdoc" "$ROOT") || { echo "NOT-SENT $PR $h8 reason=no-token $label"; return 0; }
+    tok=$(gd_worker_token "$DELIVER_DOC" "$label" "$wdoc" "$ROOT") || { echo "NOT-SENT $PR $h8 reason=no-token $label"; return 0; }
     msg=$(gd_message "$PR" "$SHA" "$DEST" "$ANCHOR" "${CONTRACT:--}" - "$tok")
     census=$(gd_census "${GO_DELIVER_CENSUS:-}")
     gd_session "$wdoc" "$census"
     if [ "$GD_HITS" -ne 1 ]; then
         echo "NOT-SENT $PR $h8 reason=no-session $label ($GD_HITS live matches)"
-        GD_SESSION=""; cls=no-session
-    elif gd_send "$GD_SESSION" "$msg" "${GO_DELIVER_BUS:-$ANCHOR/marketplace/plugins/himmel-bus/bin/bus}" "$tok"; then
-        echo "SENT $PR $h8 to $label bus=$GD_REF"
-        return 0
+        GD_SESSION=""
     else
-        echo "NOT-SENT $PR $h8 reason=bus-failed $(printf '%s' "$GD_ERR" | tr '\r\n\t' '   ')"
-        cls=bus-failed
+        echo "NOT-SENT $PR $h8 reason=by-hand $label"
     fi
-    if gd_fallback_due "$cls"; then gd_sendmessage_line "${GD_SESSION:-$(basename "$wdoc" .md)}" "$msg"; fi
+    gd_sendmessage_line "${GD_SESSION:-$(basename "$wdoc" .md)}" "$msg"
     return 0
 }
 if [ "$FIX_SET" -eq 0 ] && [ "$FORK_SET" -eq 0 ] && [ "$NO_DELIVER" -eq 0 ]; then
     _go_deliver
 fi
 printf '%s\n' "$DEST"
-[ -z "${_GO_SENTINEL:-}" ] || printf 'printed\n' >> "$_GO_SENTINEL" 2>/dev/null || true  # swallow-ok: the path is already printed; at worst a cut here prints it twice
+[ -z "${_GO_SENTINEL:-}" ] || printf 'printed\n' >> "$_GO_SENTINEL" 2>/dev/null || true

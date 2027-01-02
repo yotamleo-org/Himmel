@@ -102,7 +102,7 @@ def git(repo, *args, ok=(0,)):
     try:
         r = subprocess.run(["git", "-C", repo] + list(args), capture_output=True, timeout=GIT_SECS, env=env)
     except (subprocess.TimeoutExpired, OSError) as e:
-        raise Unknown("git %s: %s" % (args[0], type(e).__name__))
+        raise Unknown("git %s: %s" % (args[0], type(e).__name__)) from e
     if r.returncode not in ok:
         raise Unknown("git %s exit %d" % (args[0], r.returncode))
     return r.returncode, r.stdout

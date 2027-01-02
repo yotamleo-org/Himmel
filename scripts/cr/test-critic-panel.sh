@@ -1005,7 +1005,7 @@ printf '#!/bin/sh\necho 4242\n' > "$PR_BIN/gh"; chmod +x "$PR_BIN/gh"
 PR_DUMP="$tmp/pr-dump.txt"; export PR_DUMP
 PATH="$PR_BIN:$PATH" CR_LEDGER="$tmp/pr-ledger.jsonl" CRITIC_LEDGER_APPEND="$HERE/ledger-append.sh" \
     CRITICS_JSON="$tmp/critics-pin.json" CRITIC_FIRST_PASS="$PR_STUB" \
-    bash "$PANEL" --worktree "$WT_REPO" --head "$wt_head" --branch feature > /dev/null 2>&1 || true  # swallow-ok: asserted on the dump below
+    bash "$PANEL" --worktree "$WT_REPO" --head "$wt_head" --branch feature > /dev/null 2>&1 || true
 check "launch record: the critic receives the branch's open PR number" "$(cat "$PR_DUMP" 2>/dev/null)" "4242"
 check "PIN1: the critic saw the diff of the PINNED range" \
     "$(cat "$PIN_DUMP" 2>/dev/null)" "$(git -C "$WT_REPO" diff "main...$wt_head")"
@@ -2712,7 +2712,7 @@ check "QC5: critic-pair reads the shipped registry: pair roles and every paid ro
   const P = require(process.argv[1]), reg = JSON.parse(require("fs").readFileSync(process.argv[2], "utf8"));
   const pair = reg.standby.filter((x) => P.roles(x, reg).includes("pair"));
   const bad = pair.filter((x) => x.provider === "gemini-api" && !(x.standby_reserve_usd > 0));
-  process.stdout.write([reg.pair_scope, pair.map((x) => x.slug).join(","), bad.length].join("|"));' "$HERE/critic-pair.cjs" "$HERE/../handover/critics.json" 2>&1)" "blast|gemini-api,claude-pair|0"
+  process.stdout.write([reg.pair_scope, pair.map((x) => x.slug).join(","), bad.length].join("|"));' "$HERE/../handover/critic-pair.cjs" "$HERE/../handover/critics.json" 2>&1)" "blast|gemini-api,claude-pair|0"
 
 for fm_url in https://github.com/acme/widgets.git git@github.com:someone/Himmel.git none "$fm/a-local-path"; do
     if [ "$fm_url" = none ]; then fm_repo; else fm_repo "$fm_url"; fi

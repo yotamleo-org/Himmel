@@ -180,7 +180,6 @@ class FetchHealthTests(RedactedCase):
         with tempfile.TemporaryDirectory() as tmp:
             env = {"HOME": tmp, "PATH": ""}
             forbidden_http = lambda *args, **kwargs: self.fail("network should not run")
-            forbidden_command = lambda *args, **kwargs: self.fail("command should not run")
             self.assertEqual(fetch_health.probe_bitbucket(env, forbidden_http).status, "auth-or-cookie-expired")
             self.assertEqual(fetch_health.probe_firecrawl(env, forbidden_http).status, "auth-or-cookie-expired")
 
@@ -349,7 +348,7 @@ class FetchHealthTests(RedactedCase):
         ):
             seen = {}
 
-            def http(url, **kwargs):
+            def http(url, seen=seen, **kwargs):
                 seen.update(url=url)
                 return fetch_health.HttpResult(200, b'{"success":true,"data":{"remainingCredits":1}}')
             with tempfile.TemporaryDirectory() as tmp:
@@ -456,6 +455,30 @@ class FetchHealthTests(RedactedCase):
             self.assertIn("2026-11-08", bad.reason)
             clip(root, "_evidence/never.md", "https://example.com/n")
             self.assertIn("never", fetch_health.probe_harvest_article_fetch(env, today).reason)
+
+    def test_harvest_article_fetch_stays_ok_when_the_page_needs_a_login(self):
+        tool = Path(__file__).resolve().parents[2] / "marketplace/plugins/obsidian-triage/tools/harvest-clip-body-batch.py"
+        spec = importlib.util.spec_from_file_location("harvest_batch", tool)
+        harvest = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(harvest)
+        harvest.TODAY = "2026-11-01"
+
+        class LoginPage:
+            name = "local-headless"
+
+            def scrape(self, url):
+                return "# Members\n\nPlease log in to continue.\n"
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            path = root / "Clippings/_evidence/login.md"
+            path.parent.mkdir(parents=True)
+            path.write_text("---\ntype: article\nsource: https://example.com/post\n---\nshort.\n", encoding="utf-8")
+            harvest.process_clip(path, False, harvest.ScrapeChain([LoginPage()], 5), harvest.UrlRules())
+            self.assertRegex(path.read_text(encoding="utf-8"), r"(?m)^harvest_status: needs_login$")
+            today = datetime(2026, 11, 20, tzinfo=timezone.utc)
+            result = fetch_health.probe_harvest_article_fetch({"HOME": tmp, "OBSIDIAN_VAULT_PATH": str(root)}, today)
+            self.assertEqual(result.status, "ok", result.reason)
 
     def test_harvest_article_fetch_counts_only_clips_the_retry_can_reach(self):
         def clip(root, name, source, last):
@@ -976,7 +999,6 @@ class InstagramGuardTests(RedactedCase):
         self.assertEqual(self.calls, 1)
 
     def test_a_cooldown_run_exits_zero_and_is_not_a_failure(self):
-        import contextlib
         self.env["HIMMEL_IG_DAILY_CAP"] = "0"
         with patch.dict(os.environ, self.env, clear=False), patch.object(fetch_health, "primary_repo_root", return_value=self.tmp):
             buf = io.StringIO()
@@ -1086,7 +1108,7 @@ class StationIsolationTests(RedactedCase):
             for argv in ([], ["--json"], ["--probe", "firecrawl"], ["--probe", "bitbucket"]):
                 out = io.StringIO()
                 with self.subTest(label, argv=argv), patch.dict(os.environ, env, clear=True), \
-                        patch.object(fetch_health.urllib.request, "build_opener", lambda *a: opener), \
+                        patch.object(fetch_health.urllib.request, "build_opener", lambda *a, opener=opener: opener), \
                         redirect_stdout(out), redirect_stderr(out):
                     self.assertEqual(fetch_health.main([*argv, "--state", str(state)]), 1)
                     written = out.getvalue() + state.read_text() + ledger.read_text()

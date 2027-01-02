@@ -21,7 +21,7 @@ All tools, scripts, plugins, skills, hooks, and integrations in active use.
 <!-- BEGIN GENERATED permissions -->
 _Generated from `.claude/settings.json` by `scripts/docs/gen-tooling-catalog.sh`. Edit those files, not this table._
 
-`permissions.deny` (58 entries, always blocked; entries for platforms himmel no longer supports are left out):
+`permissions.deny` (60 entries, always blocked; entries for platforms himmel no longer supports are left out):
 
 ```text
 Bash(git push --force)
@@ -67,6 +67,8 @@ Bash(rm -r *)
 Bash(rm -R *)
 Bash(rm -rf *)
 Bash(rm -Rf *)
+Edit(~/.claude/settings.json)
+Edit(~/Documents/github/himmel/.claude/settings.json)
 Edit(.claude/worktrees/**/.env)
 Edit(.claude/worktrees/**/.env.local)
 Edit(.claude/worktrees/**/.env.*.local)
@@ -136,7 +138,6 @@ _Generated from `marketplace/.claude-plugin/marketplace.json`, `scripts/lanes/pl
 | `builder-visual` | Builder.io skills: all upstream skills load, including visual-plan and visual-recap. strict:true because upstream ships a plugin.json: strict:false plus a marketplace skills list is a manifest conflict that loads nothing. | `BuilderIO/skills` sha `19f45ceeab` | ON-DEMAND | `creative`, `design`, `design-diagram` |
 | `cook` | Cook Loop: long autonomous iteration of a visual build against reference images with a quality bar (single root SKILL.md, one local node script, no network). | `Leonxlnx/cook` sha `b23cac6fd9` | ON-DEMAND | `creative`, `design` |
 | `design-dna` | Design-DNA extraction from reference URLs/screenshots (local node scripts). | `zanwei/design-dna` sha `593e39bc9e` | ON-DEMAND | `design-reference` |
-| `design-md` | Hermes-bundled design skill design-md: author, lint and export Google's DESIGN.md token spec (the spec is Apache-2.0, google-labs-code/design.md; the skill is Hermes-authored MIT). | `NousResearch/hermes-agent` tag `v2026.9.24`, path `skills/creative/design-md` | ON-DEMAND | `design-reference` |
 | `diagram-design` | Diagram design skill + 5 slash commands (upstream plugin manifest). | `cathrynlavery/diagram-design` sha `d11bed3ec1` | ON-DEMAND | `creative`, `design-diagram` |
 | `domain-modeling` | One skill from mattpocock/skills, pinned at 49dd158d1076134a641b33efb035946536778336 (domain-modeling: keep docs/glossary.md to one definition per term). | in this repo: `marketplace/plugins/domain-modeling/` | ON-DEMAND | `creative`, `design` |
 | `emilkowalski-skills` | Emil Kowalski's design-engineering and animation skills: all 18 upstream skills load (the web ones, including improve-animations, plus animate-expo, mobile-native, write-swift; a marketplace skills list cannot exclude any). | `emilkowalski/skills` sha `68bb9f8d35` | ON-DEMAND | `creative`, `design-motion` |
@@ -145,10 +146,8 @@ _Generated from `marketplace/.claude-plugin/marketplace.json`, `scripts/lanes/pl
 | `gsap-skills` | Official GreenSock GSAP skills (core, timeline, ScrollTrigger, plugins, utils, react, frameworks, performance). strict:true because upstream ships a plugin.json (strict:false plus a marketplace skills list is a manifest conflict that loads nothing). | `greensock/gsap-skills` sha `aed9cfd327` | ON-DEMAND | `creative`, `design-motion` |
 | `hallmark` | Hallmark design skill (90 MB clone). | `Nutlope/hallmark` sha `04977e15f3` | ON-DEMAND | `design-trial` |
 | `handover` | Handover tracking system — manages epics, tasks, standalones, and session handovers | in this repo: `marketplace/plugins/handover/` | ALWAYS (floor) | all |
-| `hermes-artifact-design` | Hermes-bundled design skill claude-design: one-off HTML design artifacts (landing, deck, prototype) in CLI/API mode, by BadTechBandit. | `NousResearch/hermes-agent` tag `v2026.9.24`, path `skills/creative/claude-design` | ON-DEMAND | `design-reference` |
 | `higgsfield-prompting` | Himmel-authored Higgsfield general and per-model prompting guide (Seedance, Kling, MAGI-2, HappyWan/Wan, Cinema Studio/Soul, Nano Banana, Veo, Grok, FLUX, Seedream). | in this repo: `marketplace/plugins/higgsfield-prompting/` | ON-DEMAND | `creative`, `design-imagegen` |
 | `higgsfield-skills` | Higgsfield image and video generation skills; they drive the `higgsfield` CLI through Bash (the operator installs the CLI and signs in: `bash scripts/machine-setup/install-higgsfield.sh`, `higgsfield auth login`); the skills' own `curl \| sh` CLI bootstrap is unpinned and must never be run, install only by that script. | `higgsfield-ai/skills` sha `2700040207` | ON-DEMAND | `creative`, `design-imagegen` |
-| `himmel-bus` | Local chained message bus between himmel sessions (chief, workers, paired judge): send and read tools over a stdio MCP server plus the `bus` CLI. | in this repo: `marketplace/plugins/himmel-bus/` | ON-DEMAND | none |
 | `himmel-guard` | Standalone himmel safety guards, installable with no himmel checkout. | in this repo: `marketplace/plugins/himmel-guard/` | ON-DEMAND | none |
 | `himmel-ops` | Harness-meta operational skills for himmel. | in this repo: `marketplace/plugins/himmel-ops/` | ALWAYS (floor) | all |
 | `humanizer` | One opt-in skill from blader/humanizer, pinned at 4440bf266fc1958ed52729e830c0c9139f6dbfc3 (/humanizer: rewrite AI-sounding prose). disable-model-invocation; no hooks, agents or scripts. | in this repo: `marketplace/plugins/humanizer/` | ON-DEMAND | none |
@@ -160,7 +159,6 @@ _Generated from `marketplace/.claude-plugin/marketplace.json`, `scripts/lanes/pl
 | `obsidian-triage` | Autonomous triage + cross-clip synthesis for Obsidian Web Clipper output. | in this repo: `marketplace/plugins/obsidian-triage/` | ON-DEMAND | `lane-content`, `telegram` |
 | `plannotator-effective-html` | Effective HTML annotation/plugin tooling. | `plannotator/effective-html` sha `f285e00857` | ON-DEMAND | `creative`, `design` |
 | `platform-design-skills` | Platform design guidelines skills (all 8 upstream platforms load; a marketplace skills list cannot subset them). | `ehmo/platform-design-skills` sha `571fd52e2d` | ON-DEMAND | `design-a11y` |
-| `popular-web-designs` | Hermes-bundled design skill popular-web-designs: 54 brand design systems (Stripe, Linear, Vercel, ...) as HTML/CSS, templates sourced from VoltAgent/awesome-design-md (MIT). | `NousResearch/hermes-agent` tag `v2026.9.24`, path `skills/creative/popular-web-designs` | ON-DEMAND | `design-reference` |
 | `pstack` | Thirteen opt-in skills from cursor/plugins pstack, including /reframe, /sharpen, /statechart, /create-formal-verification-skill and /maintain-formal-verification-skill. | in this repo: `marketplace/plugins/pstack/` | ON-DEMAND | `user` |
 | `qmd` | Local markdown search plugin re-pointed at a SHARED HTTP MCP server (http://localhost:8181/mcp) instead of a per-session stdio server, so every Claude session addresses ONE qmd index runtime. | in this repo: `marketplace/plugins/qmd/` | ALWAYS (floor) | all |
 | `shadcn-mcp` | shadcn/ui registry MCP server for the design profile. | in this repo: `marketplace/plugins/shadcn-mcp/` | ON-DEMAND | `creative`, `design` |
@@ -175,7 +173,7 @@ Evaluated for the design kit and NOT added (static review only: the
 usage POC was not run, because external code runs VM-first and no VM was free):
 `alchaincyf/huashu-design` v3.0.0 (MIT; Chinese-language skill, HTML prototypes,
 decks and MP4/GIF/PPTX export that need Playwright, pptxgenjs and sharp installed;
-overlaps `impeccable`, `frontend-design` and `hermes-artifact-design`) and
+overlaps `impeccable` and `frontend-design`) and
 `alchaincyf/huashu-motion` v0.3.1 (MIT; motion-graphics skill whose `bin/om` runs
 the repo's own `cli/om.js`, needs Node 22, Chrome and ffmpeg, bundles GSAP under its
 no-charge licence, one unlicensed cartoon likeness, macOS-tested only; a `git-subdir`
@@ -239,8 +237,7 @@ Installed via `extraKnownMarketplaces` in `settings.json`.
 > demand or arm it like `pipeline-cadence`. It also scans
 > every third-party pin in the repo (`scripts/upstreams/pin-scan.py`): npm/bun
 > dependencies at their lockfile version, pre-commit revs, the gitleaks `ver=`
-> literal, workflow `pip install pkg==ver` pins and `OXLINT_VERSION=` in
-> `scripts/hooks`. Discovery is by scanning, so a new pin is watched with no
+> literal and workflow `pip install pkg==ver` pins. Discovery is by scanning, so a new pin is watched with no
 > registry edit; a bump held back on purpose goes in
 > `scripts/upstreams/pin-holds.json` (reads `HELD` until upstream ships
 > something newer than the release reviewed).
@@ -478,7 +475,7 @@ _Generated from `marketplace/plugins/obsidian-triage/skills/*/SKILL.md` by `scri
 |-------|--------------|
 | `obsidian-triage:contra` | Use to contrast recent luna notes with past views, or explore analogies between technical and personal notes. |
 | `obsidian-triage:grow-feed-log` | Record grow-tent feeding, watering or nutrient-label details from Telegram in the feeding log. Use when a message reports a feed, a watering or a nutrient label. |
-| `obsidian-triage:luna-ingest` | Use when saving GitHub repos or issues, or bitbucket.org repos, issues or PRs, as structured luna notes. |
+| `obsidian-triage:luna-ingest` | Use when saving GitHub repos or issues as structured luna notes. |
 | `obsidian-triage:luna-upgrade-all` | Upgrade many luna-second-brain vaults to the current himmel template, dry-run first, per-vault confirm. Use when several vaults need the update. |
 | `obsidian-triage:luna-upgrade` | Use when checking or upgrading one luna-second-brain vault to the current himmel template. |
 | `obsidian-triage:luna-vitals-extract` | Use to backfill salus health series for one luna time-bucket — writes a per-bucket review artifact, never 50-Vitals/. |
@@ -585,7 +582,7 @@ _Generated from `marketplace/plugins/himmel-ops/hooks/hooks.json` by `scripts/do
 
 ## Project skills and agents (`.claude/skills/`, `.claude/agents/`)
 
-`unslop`, `no-comments`, `technical-writing`, `test-audit` and `writing-for-agents`
+`unslop`, `no-comments`, `technical-writing` and `writing-for-agents`
 (skills) and `brief-drafter`, `comment-sicko`, `edit-runner`, `judge`,
 `judge-ro`, `page-reviewer` and `ticket-auditor` (agents) are project-scoped by design: they load
 only in a session opened in this repo and are not entries in
@@ -868,14 +865,6 @@ default projects root `~/.claude/projects`.
 
 ---
 
-## himmel-bus (`marketplace/plugins/himmel-bus/`)
-
-**What:** private chained local message store for session-to-session messages
-(CLI verbs, `send`/`read` MCP tools, `worker-bus` plugin profile). Early status;
-not a `himmelctl` install item. Operator view: [himmel-bus.md](himmel-bus.md).
-
----
-
 <a id="spawn-glm"></a>
 <a id="spawn-glm-scriptstelegramspawn-glmts"></a>
 
@@ -1126,14 +1115,14 @@ on demand; nothing here runs automatically.
   (`GRAPHIFY_LEDGER`); `deepseek`/`codex` use OpenAI chat/completions, `claude` uses the Anthropic Messages API. DeepSeek off-peak advisory. `--dry-run` first.
 - `scripts/luna/fetch-health.py` — Daily no-LLM health probes for luna
   clip-source fetch integrations. The registry (`build_probe_registry`) carries
-  **eleven** source ids, several per platform, none cookie-backed: `reddit`
+  **ten** source ids, several per platform, none cookie-backed: `reddit`
   (plain `.json` GET), `x-fxtwitter`, `x-scrapling`, `instagram-embed`,
   `instagram-scrapling` (the Scrapling path, run with the scrapling venv),
   `youtube-scrapling` (metadata via Scrapling and the transcript via yt-dlp
   subtitles),
   `github`, `bitbucket`, `firecrawl` (probes the free
   `/v2/team/credit-usage`, spends no credit, and ledgers credits 0 to
-  `firecrawl-ledger.jsonl`), `jina-reader` (keyless), and
+  `firecrawl-ledger.jsonl`), and
   `harvest-article-fetch` (not a route: it reads the vault and fails when a thin
   article clip has sat `partial` and untried for over two days, i.e. the routes
   are healthy but the harvest is not calling them; an `_evidence/` partial the
@@ -1240,9 +1229,9 @@ signalled it. The runner and the scheduler are two scripts.
   files (a chief doc with its manifest, sidecars and lock files; a worker doc with its
   `-RESUME*`, `-HANDOFF*`, `-judge-*`, `<stem>.*` siblings and label-joined launcher; or
   one file) moves into `<bucket>/archive/YYYY-MM/` with one `_index.md` line each when no
-  member is pinned (K1 to K12: a held queue lock, a pending arm, a live process, a live
+  member is pinned (K1 to K11: a held queue lock, a pending arm, a live process, a live
   chief's manifest, an open T3 binding, a 30 minute grace, a fixed-path reader in himmel,
-  a ledger in use, a held flock, a doc a live session names, a recent cloud route). The
+  a ledger in use, a held flock, a doc a live session names). The
   dry run prints `KEEP <pins> <file>` or `MOVE <file> -> <dir>/` per file and the
   `top-level: now= projected=` counts. Relative links are rewritten in a moved doc, never
   in one that stays. The `specs/` tree and other folders are never read. Sessions older than 30 days go to
@@ -1322,7 +1311,8 @@ repair runs locally, not in CI.
   it, "already the newest release" and "the upgrade silently did nothing" are
   indistinguishable from inside the script, so an unchanged version reports rc
   `1` with the claim marked unverified instead of guessing; with it, not
-  reaching the target is a hard rc `4`. `--unattended` — which the cadence always
+  reaching the target is a hard rc `4`, unless the release is still too young (rc
+  `3`). `--unattended` — which the cadence always
   passes — refuses any entry not marked `upgrade.unattended: true`. That is the
   structural gate for the per-entry policy; read the registry for who is gated
   rather than trusting this line. As of 2026-07-28 rtk is
@@ -1330,8 +1320,8 @@ repair runs locally, not in CI.
   that day, overriding its Tier B default (the entry's note records the
   reservation and the revert path). Exit codes: `0` upgraded,
   `1` already current, `2` usage/registry/**tool not installed** (it upgrades,
-  it never bootstraps), `3` SKIP (no `upgrade` block, or operator-triggered
-  only), `4` ran but the version did not advance. Hermetic test:
+  it never bootstraps), `3` SKIP (no `upgrade` block, operator-triggered
+  only, or the upgrade command exited `5`: the release is still too young), `4` ran but the version did not advance. Hermetic test:
   `test-apply-tool-upgrade.sh`.
 - `scripts/upstreams/resync-fork.sh <name> [--target <ref>] [--dry-run] [--push]`
   — the FORK counterpart, and the only honest repair for that class. When

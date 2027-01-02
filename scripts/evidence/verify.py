@@ -283,8 +283,8 @@ def read_names(path):
     try:
         with open(path, 'rb') as f:
             raw = f.read()
-    except OSError:
-        raise Unreadable('names-unreadable')
+    except OSError as err:
+        raise Unreadable('names-unreadable') from err
     parts = raw.split(b'\0')
     if parts and parts[-1] == b'':
         parts.pop()
@@ -463,8 +463,8 @@ class Verifier(object):
         d = os.path.join(self.common, 'evidence', name)
         try:
             os.makedirs(d, exist_ok=True)
-        except OSError:
-            raise Unreadable('scratch-unavailable')
+        except OSError as err:
+            raise Unreadable('scratch-unavailable') from err
         return d
 
     def class_match(self, want, path):
@@ -507,8 +507,8 @@ class Verifier(object):
             raise Unreadable('mirror-unreadable')
         try:
             section = json.loads(r.stdout)['Proof']
-        except (ValueError, KeyError, TypeError):
-            raise Unreadable('mirror-unreadable')
+        except (ValueError, KeyError, TypeError) as err:
+            raise Unreadable('mirror-unreadable') from err
         if not isinstance(section, str):
             raise Unreadable('mirror-unreadable')
         return (section.rstrip('\n') + '\n').encode('utf-8')
@@ -789,7 +789,7 @@ class Verifier(object):
     def verify_key(self, key, ctx):
         res = dict(key=key, verdict='unread', reasons=[], receipt='-', category='tool', cls=None, decision=None,
                    input_hash=None, driver=None, sides={}, detail='')
-        head, base = self.a.head, self.a.base
+        head = self.a.head
         path = 'scripts/evidence/drivers/%s/%s.sh' % (key.split('-')[0].lower(), key.split('-', 1)[1])
         replay = self.profile == 'replay'
         ih = ''

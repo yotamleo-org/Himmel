@@ -96,10 +96,12 @@ const cols = opt.cols === null ? null : Number(opt.cols);
 if (opt.only === '3' && cols === null) die('--only-view 3 needs --cols');
 for (const k of ['slug', 'host']) if (opt[k] !== null && !SLUG.test(opt[k])) die(`--${k} must be owner/name`);
 
-const escRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-const repos = [opt.slug, opt.host].filter(Boolean).map(escRe);
-const urlExempt = repos.length === 0 ? null : new RegExp(
-    `^https:\\/\\/github\\.com\\/(?:(?:${repos.join('|')})\\/(?:commit\\/[0-9a-f]{40}|pull\\/[0-9]+(?:#issuecomment-[0-9]+)?|releases\\/download\\/ev-[a-z0-9]+-[0-9]+-[0-9a-f]{12}\\/(?:(?:before|after)-(?:screenshot\\.png|recording\\.mp4|transcript\\.txt)|before-after\\.mp4|driver\\.sh|manifest\\.json))|user-attachments\\/assets\\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$`);
+const repos = [opt.slug, opt.host].filter(Boolean);
+const OWN_URL = /^https:\/\/github\.com\/(?:([A-Za-z0-9._-]+\/[A-Za-z0-9._-]+)\/(?:commit\/[0-9a-f]{40}|pull\/[0-9]+(?:#issuecomment-[0-9]+)?|releases\/download\/ev-[a-z0-9]+-[0-9]+-[0-9a-f]{12}\/(?:(?:before|after)-(?:screenshot\.png|recording\.mp4|transcript\.txt)|before-after\.mp4|driver\.sh|manifest\.json))|user-attachments\/assets\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/;
+function urlExempt(u) {
+    const m = repos.length > 0 && OWN_URL.exec(u);
+    return !!m && (m[1] === undefined || repos.includes(m[1]));
+}
 
 let identFixed = [];
 if (opt.identity !== null) {
@@ -115,7 +117,7 @@ function entropyStart(line) {
     let at = Infinity;
     const rest = line.replace(URL_RE, (m, off) => {
         const u = m.replace(/[.,;]+$/, '');
-        if (!(urlExempt && urlExempt.test(u)) && runsHit(u) !== null) at = Math.min(at, off);
+        if (!urlExempt(u) && runsHit(u) !== null) at = Math.min(at, off);
         return ' '.repeat(m.length);
     });
     for (const word of rest.matchAll(/\S+/g)) {
@@ -132,7 +134,7 @@ function maskLine(l) {
     let out = '', last = 0;
     for (const m of l.matchAll(URL_RE)) {
         out += l.slice(last, m.index).replace(MASK_RE, ' ');
-        out += urlExempt && urlExempt.test(m[0].replace(/[.,;]+$/, '')) ? ' ' : m[0];
+        out += urlExempt(m[0].replace(/[.,;]+$/, '')) ? ' ' : m[0];
         last = m.index + m[0].length;
     }
     return out + l.slice(last).replace(MASK_RE, ' ');

@@ -3168,6 +3168,11 @@ if bh_posix_log_has "show telegram-bridge.service"; then
   echo "$outBHlinuxC" | jq -e '.detail | contains("2 poller")' >/dev/null \
     || fail "bridge-health (Linux): degraded detail should name the count 2 (got: $outBHlinuxC)"
   echo "ok: bridge-health (Linux) — two matching children reads degraded, count 2 (duplicate pollers)"
+  printf '{"version": 1, "telegram": {"bots": {"family": {"on": true}, "work": {"on": false}}}}\n' > "$work/bh-two-bots.json"
+  outBHtwo=$(HIMMEL_LUNA_CONFIG_PATH="$work/bh-two-bots.json" BH_PGREP_N=0 run_bh_posix)
+  echo "$outBHtwo" | jq -e '.actual == "present" and (.detail | contains("one for each bot"))' >/dev/null \
+    || fail "bridge-health (Linux): with one further bot switched on, 2 matching children should read present (got: $outBHtwo)"
+  echo "ok: bridge-health (Linux) — with a further bot switched on, two pollers read present"
 else
   echo "SKIP: bridge-health (Linux) case (c): no evidence in the stub log that systemctl actually spawned on this host"
 fi
@@ -4246,7 +4251,7 @@ probes_src="$repo_root/scripts/himmelctl/lib/probes.js"
 spawnsync_count=$(grep -c 'spawnSync(' "$probes_src")
 [ "$spawnsync_count" -eq 1 ] \
   || fail "probes.js must contain exactly ONE spawnSync( call (the one inside spawnProbeSync, which applies PROBE_TIMEOUT_MS + SIGKILL to the whole family); found $spawnsync_count — a new spawn site is bypassing the shared budget"
-awk '/^function spawnProbeSync/,/^}/' "$probes_src" | grep -q 'spawnSync(' \
+grep -q 'spawnSync(' < <(awk '/^function spawnProbeSync/,/^}/' "$probes_src") \
   || fail "the single spawnSync( call is no longer inside spawnProbeSync — the family budget is not being applied"
 echo "ok: family invariant — every process-spawning probe routes through spawnProbeSync, so PROBE_TIMEOUT_MS applies to all of them"
 

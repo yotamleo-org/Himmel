@@ -27,7 +27,7 @@ block="$(sed -n '/^places=()/,/^for at in /p' "$keeper")"
 eval "${block//\/proc\/self\/mounts/\"\$w/table\"}"
 eval "$(grep -E '^(first=|still\(\))' "$keeper")"
 eval "$(sed -n '/^no_file() {$/,/^}$/p' "$keeper")"
-args="$(sed -n 's/^ *if .*no_file \(.*\); then return 0; else return 1; fi$/\1/p' "$keeper")"
+args="$(sed -n '/^ *no_file /{N;s/^ *no_file \(.*\)\n *look=[$]?$/\1/p;}' "$keeper")"
 [ -n "$args" ] || fail "the last look is not found in the program"
 declare -a look
 eval "look=($args)"
