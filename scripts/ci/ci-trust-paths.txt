@@ -52,6 +52,7 @@
 ^scripts/lib/flock-fallback/flock$
 ^scripts/hooks/lib/
 ^scripts/harnesses/(harness\.schema\.json$|([^t./]|t[^e./]|te[^s./]|tes[^t./]|test[^-_./])[^./]*\.(json|jq|sh|mjs)$)
+^scripts/harnesses/[^/]+\.(json|jq)$
 
 # The merge gate, its GO writer and every helper it runs or sources.
 ^scripts/handover/merge-on-green\.sh$
