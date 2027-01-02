@@ -165,7 +165,7 @@ def load_sources(cr_ledger, verdicts):
         try:
             rows = cr_ledger_eval.load(cr_ledger, None)[0]
             ledger_read = True
-        except (OSError, ValueError):
+        except (OSError, ValueError, SystemExit):
             rows = []
     dated = [t for t in (judge_accuracy.when(str(r.get("ts") or "")) for r in rows) if t]
     recs, verdicts_read, firsts = [], bool(verdicts), []
