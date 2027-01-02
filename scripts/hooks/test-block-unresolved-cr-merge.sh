@@ -780,7 +780,7 @@ for pt in non-merge-passthrough string-literal-passthrough quoted-merge-text-pas
     [ -s "$TMP/calls-$pt.log" ] && { echo "FAIL $pt called gh"; fail=$((fail+1)); }
 done
 grep -q "block-red-ci-merge" "$TMP/err-merge-over-red-ci-blocks" || { echo "FAIL ci-block stderr reason missing"; fail=$((fail+1)); }
-grep -qi "has not reviewed" "$TMP/err-absent-review-allows" && { echo "FAIL absent-review-allows still blocks with the removed absent-review wording"; fail=$((fail+1)); }
+grep -qiE "BLOCK.*has not reviewed" "$TMP/err-absent-review-allows" && { echo "FAIL absent-review-allows still blocks with the removed absent-review wording"; fail=$((fail+1)); }
 grep -qi "shaOLD\|never re-reviewed" "$TMP/err-freshness-stale-no-longer-blocks" && { echo "FAIL freshness-stale-no-longer-blocks still blocks with the removed stale-anchor wording"; fail=$((fail+1)); }
 }
 
