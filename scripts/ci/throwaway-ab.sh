@@ -8,7 +8,10 @@ if [ "$SIDE" = before ]; then
 fi
 if [ "$SIDE" = red ]; then python3 -I scripts/ci/throwaway-red.py; fi
 rm -f .github/workflows/throwaway-ab.yml
-case "$SUITE" in */test-pr-check-context*) sed -i 's/^check() {.*/check() { if [ "$1" = "$2" ]; then echo "PASS $3"; else echo "FAIL: $3 - got $1 want $2"; fail=1; fi; }/' scripts/cr/test-pr-check-context.sh; grep -n '^check()' scripts/cr/test-pr-check-context.sh ;; esac
+cat > "$w/c.sed" <<'SED'
+s/^check() {.*/check() { if [ "$1" = "$2" ]; then echo "PASS $3"; else echo "FAIL: $3 - got $1 want $2"; fail=1; fi; }/
+SED
+case "$SUITE" in */test-pr-check-context*) sed -i -f "$w/c.sed" scripts/cr/test-pr-check-context.sh; grep -n '^check()' scripts/cr/test-pr-check-context.sh ;; esac
 start=$SECONDS
 case "$SUITE" in
   canary/*)
@@ -38,7 +41,7 @@ for f in sys.argv[1:]:
     ev = []
     for l in open(f, errors="replace"):
         m = re.match(r"\++T\|(\d+)[.,](\d+)\|(\d+)\|([^|]*)\|(.*)", l)
-        if m: ev.append((float(m[1] + "." + m[2]), m[4], m[5][:90]))
+        if m: ev.append((float(m[1] + "." + m[2]), m[4].split("/")[-1], m[5][:90]))
     ev.sort(key=lambda e: e[0])
     s = collections.Counter(); n = collections.Counter(); ex = {}
     for x, y in zip(ev, ev[1:]):
@@ -53,7 +56,7 @@ PY
 exec 19>>"$w/trace"
 BASH_XTRACEFD=19
 PE
-  printf '%s\n' "PS4='+T|\$EPOCHREALTIME|\$BASHPID|\${BASH_SOURCE##*/}:\$LINENO|'" 'set -x' >> "$w/prof.env"
+  printf '%s\n' "PS4='+T|\$EPOCHREALTIME|\$BASHPID|\${BASH_SOURCE[0]-c}:\$LINENO|'" 'set -x' >> "$w/prof.env"
   cat "$w/prof.env"
   prof="$w/prof.env"
 fi

@@ -7,7 +7,7 @@ assert t.count(a) == 1
 env = '''cat > "$work/prof.env" <<'PE'
 exec 19>>"$PROF"
 BASH_XTRACEFD=19
-PS4='+T|$EPOCHREALTIME|$BASHPID|${BASH_SOURCE##*/}:$LINENO|'
+PS4='+T|$EPOCHREALTIME|$BASHPID|${BASH_SOURCE[0]-c}:$LINENO|'
 set -x
 PE
 export PROF="$work/adopt.trace" BASH_ENV="$work/prof.env"
@@ -26,7 +26,7 @@ for f in sys.argv[1:]:
     ev = []
     for l in open(f, errors="replace"):
         m = re.match(r"\\++T\\|(\\d+)[.,](\\d+)\\|(\\d+)\\|([^|]*)\\|(.*)", l)
-        if m: ev.append((float(m[1] + "." + m[2]), m[4], m[5][:90]))
+        if m: ev.append((float(m[1] + "." + m[2]), m[4].split("/")[-1], m[5][:90]))
     ev.sort(key=lambda e: e[0])
     s = collections.Counter(); n = collections.Counter(); ex = {}
     for x, y in zip(ev, ev[1:]):
