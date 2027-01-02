@@ -141,6 +141,19 @@ function scan_prim_ok(s, start_q, require_code,   n, i, c, q, p, endp, saw_code)
     return q
 }
 
+function broken_tmpdir(s,   found, word) {
+    while (match(s, ENVIRON["PLAIN_TMPDIR"])) {
+        found = substr(s, RSTART, RLENGTH)
+        s = substr(s, 1, RSTART - 1) " " substr(s, RSTART + RLENGTH)
+        word = found
+        sub(/^.?mktemp/, "", word)
+        while (sub(/^[[:space:]]+-[dqt]+[[:space:]]+/, " ", word)) {}
+        sub(/[[:space:]]*[0-9]*[<>].*/, "", word)
+        if ((word ~ /^ ["']?-/ || (found ~ /[[:space:]]-[dq]*t/ && word ~ /\//)) && found ~ ENVIRON["PRIM_TMPDIR"]) return 1
+    }
+    return s ~ ENVIRON["PRIM_TMPDIR"]
+}
+
 function has_prim_ok(s,   r) {
     r = scan_prim_ok(s, "", 0)
     if (r == "OK") return 1
@@ -2250,7 +2263,7 @@ FNR == 1 {
     if (code ~ ENVIRON["MKTEMP_NOARG"]) finding("mktemp", FNR, $0)
     if (testfile && $0 ~ ENVIRON["COPIED_PROGRAM"]) finding("copied-program", FNR, $0)
     if (primitives && !has_prim_ok($0) && !has_prim_ok(previous)) {
-        if (code ~ ENVIRON["PRIM_TMPDIR"]) finding("prim-tmpdir", FNR, $0)
+        if (broken_tmpdir(code)) finding("prim-tmpdir", FNR, $0)
         if (code ~ ENVIRON["PRIM_LOCK"]) finding("prim-lock", FNR, $0)
         if (code ~ ENVIRON["PRIM_ATOMIC"]) finding("prim-atomic", FNR, $0)
         if (code ~ ENVIRON["PRIM_CANON"]) finding("prim-canon", FNR, $0)
