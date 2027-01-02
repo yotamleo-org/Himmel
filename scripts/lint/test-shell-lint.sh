@@ -914,6 +914,10 @@ for _f in \
     'prim-atomic|tmp="$dest.tmp"; work > "$tmp" && mv "$tmp" "$dest"' \
     'prim-lock|[ "$(uname -s)" = Darwin ] && opt=-x; flock -x 9' \
     'prim-lock|flock -x 9 # command -v flock' \
+    'prim-lock|if [ "$(uname -s)" != Linux ]; then ns=none; fi; flock -x 9' \
+    'prim-lock|lin() { [ "$(uname -s)" = Linux ] || return 1; }; flock -x 9' \
+    'prim-atomic|tmp=/run/x.$$; mv "$tmp" "$dest"' \
+    'prim-atomic|tmp="/run/x.json"; mv "$tmp" "$dest"' \
     'prim-atomic|tmp="${1%/*}/.staged"; work > "$tmp" && mv -f "$tmp" "$1"' \
     'prim-atomic|sed -i"" "s/a/b/" "$dest"' \
     'prim-atomic|sed -i "" "s/a/b/" "$dest" # gnu-ok: BSD spelling' \

@@ -139,8 +139,9 @@ function note_temps(s,   name, value, flags) {
             sub(/^[[:space:]]+/, "", value)
             if (flags ~ /t/ || value ~ /^--tmpdir([[:space:])]|$)/ || value !~ /^["']?[^[:space:]"'0-9<>|&;)]/) temp[name] = "far"
             sub(/^["']/, "", value)
-            if (temp[leading_var(value)] == "far") temp[name] = "far"
-        } else if (temp[leading_var(value)] ~ /far|own/) temp[name] = temp[leading_var(value)]
+            if (value ~ /^\// || temp[leading_var(value)] == "far") temp[name] = "far"
+        } else if (value ~ /^["']?\/[[:alnum:]]/) temp[name] = "far"
+        else if (temp[leading_var(value)] ~ /far|own/) temp[name] = temp[leading_var(value)]
         else {
             sub(/[[:space:];"'|&)].*/, "", value)
             if (value ~ /[$][$]|[$][(]|PID|RANDOM|NONCE/ || names_own(value)) temp[name] = "own"
@@ -2301,7 +2302,7 @@ FNR == 1 {
     if (primitives) {
         code = strip_unquoted_comment(code)
         note_temps(code)
-        if (code ~ /(uname|OSTYPE).*([^!]=[[:space:]]*["']?[Ll]inux[*"']*[[:space:]]*\]+[[:space:]]*[|][|]|!=[[:space:]]*["']?[Ll]inux)|(uname|OSTYPE)[^|]*[[:space:](][Ll]inux[*]?\)[[:space:]]*;;[[:space:]]*[*]\)/) linux_known = 1
+        if (code ~ /(uname|OSTYPE).*([^!]=[[:space:]]*["']?[Ll]inux[*"']*[[:space:]]*\]+[[:space:]]*[|][|]|!=[[:space:]]*["']?[Ll]inux).*(exit|die)([^[:alnum:]_]|$)|(uname|OSTYPE)[^|]*[[:space:](][Ll]inux[*]?\)[[:space:]]*;;[[:space:]]*[*]\).*(exit|die)([^[:alnum:]_]|$)/) linux_known = 1
         if (strip_unquoted_comment($0) ~ /(command[[:space:]]+-v|type[[:space:]]+(-[pPt][[:space:]]+)?|which)[[:space:]]*flock/) flock_known = 1
         if (FILENAME !~ /\/evidence\/drivers\// && broken_tmpdir(code)) finding("prim-tmpdir", FNR, $0)
         if (!flock_known && code ~ /(^|[^[:alnum:]_.\/-])flock[[:space:]]+(-|[0-9]|["']?[$\/])/) hold_finding("prim-lock", FNR, $0)
