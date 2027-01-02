@@ -278,6 +278,12 @@ check "inventory verdict: a directory at a directory-only allowlisted path is al
 check "inventory verdict: a strict HIMMEL_T3_INV_ALLOW override reports that directory too" env HIMMEL_T3_INV_ALLOW='^$' bash -c '. "$1"; grep -q -F -- "$3" <<<"$(inv_offenders "$2")"' _ "$LIFE" "$INV3" "/home/h/.local/bin"
 check "inventory verdict: an empty HIMMEL_T3_INV_ALLOW override reports that directory too" env HIMMEL_T3_INV_ALLOW='' bash -c '. "$1"; grep -q -F -- "$3" <<<"$(inv_offenders "$2")"' _ "$LIFE" "$INV3" "/home/h/.local/bin"
 mk_inv3
+printf '%s\n' 'd	755	0	/home/h/.cache	' 'd	755	0	/home/h/.cache/uv	' 'f	644	1	/home/h/.cache/uv/CACHEDIR.TAG	' 'd	755	0	/home/h/.local/share	' \
+    'd	755	0	/home/h/.local/share/uv	' 'f	644	1	/home/h/.local/share/uv/tools/pre-commit/uv-receipt.toml	' 'l	777	9	/home/h/.local/bin/pre-commit	/home/h/.local/share/uv/tools/pre-commit/bin/pre-commit' >>"$INV3/inv-uninstalled/home.meta"
+check "inventory verdict: what uv keeps after the uninstall is allowed" inlib 'o="$(inv_offenders "$1")" && [ -z "$o" ]' "$INV3"
+printf 'f\t644\t1\t/home/h/.local/share/himmel-planted\t\n' >>"$INV3/inv-uninstalled/home.meta"
+check "inventory verdict: a file of ours beside the uv files is still an offender" inlib '[ "$(inv_offenders "$1")" = /home/h/.local/share/himmel-planted ]' "$INV3"
+mk_inv3
 printf 'f\t644\t1\t/home/h/.local/bin\t\n' >>"$INV3/inv-uninstalled/home.meta"
 check "inventory verdict: a regular file at a directory-only allowlisted path is an offender" inlib 'grep -q -F -- "$2" <<<"$(inv_offenders "$1")"' "$INV3" "/home/h/.local/bin"
 mk_inv3
