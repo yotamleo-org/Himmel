@@ -1328,7 +1328,7 @@ scan_rules() {
 
 scan_run() {
     local out rc=0
-    out=$(gitleaks "$1" --no-color "${@:2}" 2>&1) || rc=$?
+    out=$(GOMAXPROCS=3 gitleaks "$1" --no-color "${@:2}" 2>&1) || rc=$?
     printf '%s\n' "$out"
     [ "$rc" = 0 ] && ! grep -Eq ' ERR | WRN skipping' <<<"$out"
 }
