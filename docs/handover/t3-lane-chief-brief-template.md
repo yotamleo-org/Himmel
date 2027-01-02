@@ -73,8 +73,7 @@ Under the standing rules (`{{STATE_DIR}}/specs/standing-rules.md`), which bind y
   `{{HIMMEL_DIR}}/scripts/cr/review-round.sh judge-go --cross-family --pr <pr> --branch <branch> --head <head> --verdict <verdict-path>`,
   then run `{{HIMMEL_DIR}}/scripts/handover/chief-kit/ready-check.sh`, and switch on GitHub's merge (`AGENTS.md`, "One change, from start to end", step 6). Every gate runs. You are the
   one who runs them.
-- To hold one PR, create `~/.himmel/state/cp/off.pr-<n>`; remove it to lift the hold. If the merge timer pressed
-  first, your press answers "already merged" or exit 28: read the PR, go on if it is merged, else press again later.
+- To hold one PR, create `~/.himmel/state/cp/off.pr-<n>`; remove it to lift the hold.
 - A worker files nothing on a repo we do not own without a fresh `{{HIMMEL_DIR}}/scripts/lib/outside-issue-search.sh` record that chose `new` and a fresh reproduction witness (`--witness`); `guard-outside-issue-create.sh` refuses an outside create otherwise and prints the command to run.
 - Dispatch design or audit threads to write the state-repo specs, plans and audits your work needs. The
   state repo commits to main by design.

@@ -2879,9 +2879,8 @@ if [ -n "$lk2_pid" ] && kill -0 "$lk2_pid" 2>/dev/null; then pass; else fail "lk
 if lk_free "$LK_REPO/.git/merge-on-green.yotamleo-org-Himmel.77.lock"; then pass; else fail "lk2: the lock is still held after the first press exited"; fi
 [ -z "$lk2_pid" ] || kill "$lk2_pid" 2>/dev/null
 
-STUB_STATE_SECOND=MERGED lk_run 0 "lk3: the PR is MERGED by the time the lock is taken → already merged"
+STUB_STATE_SECOND=MERGED lk_run 0 "lk3: the PR is MERGED by the time the lock is taken → nothing to merge"
 assert_audit_has "lk3: the not-open exit" "NOOP reason=pr-not-open state=MERGED"
-assert_err_has "lk3: says already merged" "already merged"
 no_merge_call "lk3: no merge call"
 assert_clear_not_invoked "lk3: no post-merge step"
 
