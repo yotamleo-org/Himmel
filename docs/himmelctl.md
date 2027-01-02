@@ -39,6 +39,7 @@ ones change something.
 | `ui` | yes (unless `--read-only`) | The page can write your config by default; `--read-only` refuses every non-GET/HEAD request. The operator runs it from a terminal. See [ui.md](ui.md) |
 | `migrate-scopes` | `--adopt`, `--remove`, `--undo` (`--dry-run` only prints) | move several projects off a machine-wide install |
 | `cgroup` | see `himmelctl --help` | Linux memory limits for a station |
+| `ticket` | `new`, `status`, `comment`; `list` and `get` only read | [configuration.md](configuration.md#github-issues-as-tickets): the tickets of the project you stand in |
 | `t3-compact` | `apply`, `vacuum`; `plan` writes a plan file | Linux: compact the T3 Code database. `apply` refuses every plan, because the usage store it needs is removed |
 | `--version [--all]` | no | |
 
@@ -132,6 +133,7 @@ settings the UI shows are read and written with:
 ```bash
 himmelctl config get <path>
 himmelctl config set <path> <value>
+himmelctl config help
 himmelctl config list [<prefix>] [--json]
 himmelctl config reset <path> [--yes]
 ```

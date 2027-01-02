@@ -252,3 +252,20 @@ node "$vt/lib/policy.mjs" validate feature op_row true || { echo "FAIL an operat
 if node "$vt/lib/policy.mjs" validate feature beh_row true >/dev/null 2>&1; then echo "FAIL a behaviour row was admitted"; exit 1; fi
 echo "PASS only an operator-scope flag row is a feature"
 
+cfg=$vcfg
+mkdir "$tmp/bin" || exit 1
+printf '#!/bin/sh\necho start >> "%s"\nexec "%s" "$@"\n' "$tmp/git-starts" "$(command -v git)" > "$tmp/bin/git" || exit 1
+chmod +x "$tmp/bin/git" || exit 1
+printf '%s\n' '{"policy":{"guards":{"guard-worker-wakeup":"warn"},"limits":{"fleetCap":3}}}' > "$cfg" || exit 1
+PATH="$tmp/bin:$PATH" node --input-type=module -e '
+import { existsSync, readFileSync } from "node:fs";
+import assert from "node:assert/strict";
+const [lib, starts] = process.argv.slice(1);
+const { explain, explainAll } = await import(lib + "/policy.mjs");
+const { guards, limits } = JSON.parse(readFileSync(lib + "/../guardrails/guards.json", "utf8"));
+const all = [...guards.map((g) => ({ kind: "guard", name: g.id })), ...Object.keys(limits).map((name) => ({ kind: "limit", name })), { kind: "feature", name: "dark" }];
+const found = explainAll(all);
+assert.equal(existsSync(starts) ? readFileSync(starts, "utf8").split("\n").length - 1 : 0, 1);
+assert.deepEqual(found, all.map(({ kind, name }) => explain(kind, name)));
+' "$lib" "$tmp/git-starts" || { echo "FAIL the whole list is read once and says what each single question says"; exit 1; }
+echo "PASS the whole list is read once and says what each single question says"
