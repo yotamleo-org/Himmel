@@ -2,22 +2,26 @@
 # phase-watch.sh look | facts - tell the chief once when, for ten minutes, the placed safety program is not the one main
 # names, or checks are asked and it answers none. `look` asks this computer, and over ssh each host named in
 # ~/.himmel/state/phase-watch.hosts (one a line); `facts` prints what one computer knows.
-# standalone-cli: chief - the state feed runs `look` every five minutes.
 set -uo pipefail
 here="$(cd "$(dirname "$0")" && pwd -P)" || exit 1
 root="$(cd "$here/../.." && pwd -P)" || exit 1
 lasts=600
 
-changed_at() { stat -c %Y "$1" 2>/dev/null || stat -f %m "$1" 2>/dev/null || echo 0; }
+changed_at() { if stat --version > /dev/null 2>&1; then stat -c %Y "$1"; else stat -f %m "$1"; fi; }
 
 facts() {
-    local phase="$HOME/.himmel/phase" due=""
-    due="$(bash "$here/phase-program.sh" due 2>/dev/null)" || due=""
+    local phase="$HOME/.himmel/phase" log="$HOME/.himmel/log/answered.log" behind="" asked=0 answered=0
+    bash "$here/phase-program.sh" due > /dev/null
+    case $? in
+        0) behind=behind ;;
+        3) ;;
+        *) return 1 ;;
+    esac
     if [ -f "$phase/himmel" ]; then
-        echo "${due:+behind} now=$(date +%s) asked=$(changed_at "$phase") answered=$(changed_at "$HOME/.himmel/log/answered.log")"
-    else
-        echo "${due:+behind} now=$(date +%s) asked=0 answered=0"
+        [ -f "$log" ] || log="$phase/himmel"
+        asked="$(changed_at "$phase")" && answered="$(changed_at "$log")" || return 1
     fi
+    echo "$behind now=$(date +%s) asked=$asked answered=$answered"
 }
 
 look_at() {

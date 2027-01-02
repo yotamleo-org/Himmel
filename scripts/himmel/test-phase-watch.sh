@@ -17,6 +17,7 @@ cp "$here/phase-watch.sh" "$repo/scripts/himmel/" || exit 1
 cp "$here/../lib/prim.sh" "$repo/scripts/lib/" || exit 1
 cat > "$repo/scripts/himmel/phase-program.sh" <<'STUB'
 [ "$1" = due ] && [ -s "$DUE" ] || exit 3
+[ "$(cat "$DUE")" != unreadable ] || exit 1
 cat "$DUE"
 STUB
 cat > "$repo/scripts/audits/chief-alert.sh" <<'STUB'
@@ -93,6 +94,11 @@ fresh
 rm "$HOME/.himmel/phase/himmel"
 for m in 0 5 10 15; do look $((t + m * 60)) $((t + m * 60)) $((t - 9000)); done
 ok "a program that is switched off: silent" "$(sent)" 0
+
+fresh
+echo unreadable > "$DUE"
+look "$t" "$t" "$t"
+ok "the checksum cannot be compared: an error, silent for the chief" "$? $(sent)" "1 0"
 
 fresh
 echo abc > "$DUE"
