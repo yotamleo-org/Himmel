@@ -290,7 +290,7 @@
         "hooks/validate-ai-first.sh"
       ],
       "tier": "B",
-      "note": "Vendored at marketplace/plugins/obsidian-triage/hooks/validate-ai-first.sh, compared with v0.24.2; its header names what we leave out."
+      "note": "Vendored at marketplace/plugins/obsidian-triage/hooks/validate-ai-first.sh, compared with v0.24.2; the plugin README names what we take and leave out."
     },
     {
       "name": "codex-hook-schemas",

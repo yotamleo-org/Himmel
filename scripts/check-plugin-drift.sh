@@ -36,8 +36,7 @@
 #           not tracked as a git checkout of upstream (claude-hud). mode
 #           `checkout` takes it from a local git checkout at `checkout_path`
 #           (env-expanded cross-platform) — for editable/installed checkouts.
-#           Drift = the tracked repo advanced past our commit; with `paths`, one of
-#           those files or folders has other content there than at our commit.
+#           Drift = the tracked repo advanced past our commit.
 #        b. tag_release — compare a local version to the tracked repo's latest
 #           STABLE version tag (highest semver via sort -V, prereleases excluded —
 #           same discipline as the fork override in 1b). mode `base`
@@ -982,8 +981,9 @@ PY
           fi
           if [ "$mode" = "pin" ] && [ -n "$v2" ]; then
             tree_q="if .truncated then error(\"truncated\") else .tree[] | select(.path | IN($v2[])) | \"\(.path) \(.sha)\" end"
-            if ! ours="$(gh_read api "repos/$repo/git/trees/$local_sha?recursive=1" --jq "$tree_q" 2>/dev/null)" \
-              || ! theirs="$(gh_read api "repos/$repo/git/trees/HEAD?recursive=1" --jq "$tree_q" 2>/dev/null)"; then
+            ours="$(gh_read api "repos/$repo/git/trees/$local_sha?recursive=1" --jq "$tree_q" 2>/dev/null)"; ours_rc=$?
+            theirs="$(gh_read api "repos/$repo/git/trees/HEAD?recursive=1" --jq "$tree_q" 2>/dev/null)"; api_rc=$?
+            if [ "$ours_rc" -ne 0 ] || [ "$api_rc" -ne 0 ]; then
               echo "  $name: ? the file list of $repo cannot be read — UNCHECKED"
               incomplete=1; continue
             fi
