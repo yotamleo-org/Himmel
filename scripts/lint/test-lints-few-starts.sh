@@ -48,6 +48,6 @@ few 40 scripts/lint/check-new-comments.sh --range main~30
 few 40 scripts/lint/skill-lint.sh --changed main~30..HEAD
 few 50 scripts/guardrails/check-git-env-scrub.sh --files "${changed[@]}"
 few 90 scripts/lint/check-swallowed-errors.sh --range main~30
-few 90 scripts/ci/check-test-ratchet.sh --range main~30
+few 50 scripts/ci/check-test-ratchet.sh --range main~30
 few 250 scripts/ci/check-commit-range.sh main~30
 exit "$bad"
