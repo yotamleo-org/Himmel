@@ -80,8 +80,8 @@ No row, no wake, no worker.
 **Dependabot PRs.** Each one lands alone; no worker folds them together. `WAKE dependabot <prs> oldest=<age>` names the
 open ones; it needs no worker by itself. The look for a red main sorts them (`main-red.md`):
 
-- **Green:** they come to the chief as one list. The operator approves them, and each merges by itself. A new version waits
-  three days first.
+- **Green:** they come to the chief as one list. The operator approves them; then the builder of the
+  updates runs `gh pr merge <n> --squash --auto` for each, because nothing else merges them. A new version waits three days first.
 - **Red:** the builder of the updates gets them once and repairs the cause in a PR of its own; then Dependabot's PR goes on. A PR that cannot go is
   closed with `bash scripts/pr-close.sh close <n> --reason <why>` and its ticket, filed at High or above.
 - **A security release younger than 3 days** gets a line in `scripts/ci/release-age-allow.txt` that names the advisory,
