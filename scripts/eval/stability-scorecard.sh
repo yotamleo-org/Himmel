@@ -289,7 +289,9 @@ cmd_disarm() {
 
 sub="${1:-}"; [ $# -gt 0 ] && shift
 case "$sub" in
-    run) cmd_run "$@" ;;
+    run)
+        python3 -I "$SCRIPT_DIR/review-record.py" update || echo "ERR scorecard: the record of review findings was not updated" >&2
+        cmd_run "$@" ;;
     arm) cmd_arm "$@" ;;
     status) cmd_status ;;
     disarm) cmd_disarm "$@" ;;
