@@ -41,6 +41,8 @@ INV_ALLOW_HOME=(
     'default qmd index and config, kept by default (manifest row qmd-fork, class state; --purge-state is not widened to it)::\.cache/qmd(/index\.sqlite(-shm|-wal)?)?$|\.config/qmd(/index\.yml|/index\.yml\.lock\.sqlite)?$'
     'runtime state under ~/.himmel that uninstall keeps, named file by file::\.himmel$|\.himmel/session-runs\.jsonl$|\.himmel/state(/cadence-alert-send-failed|/cadence-alert-sent|/cadence-alert-sent\.locks(/[A-Za-z0-9_-]+)?|/cadence-alerts\.log)?$|\.himmel/state/config-audit(/audit\.jsonl)?$|\.himmel/state/doctor-cadence(/counts|/last\.tsv)?$|\.himmel/stop-queue(/attempts|/entries|/queue\.jsonl|/running|/t[m]p)?$'
     'pre-commit writes its shared cache index on pre-commit install; other repositories use the same cache, so it stays::\.cache/pre-commit/(\.lock|README|db\.db)$'
+    'uv keeps its download cache and the tools installed with it, pre-commit among them; other programs use them too (manifest rows uv-cache and uv-tools, class keep)::\.cache/uv(/|$)|\.local/share/uv(/|$)|\.local/bin/pre-commit$'
+    'crontab keeps a copy of the last table when the update sets its job; cronie writes it, not himmel::\.cache/crontab(/crontab\.bak)?$'
     'codex CLI writes its own state when the doctor runs it (version check and hook-trust probe); config.toml, hooks.json and skills of ours would still fail::\.codex/(\.tmp(/|$)|tmp(/|$)|skills/\.system(/|$)|installation_id$|(goals|logs|memories|queue|state)_[0-9]+\.sqlite(-shm|-wal)?$)'
     'gh writes its device id when the doctor asks it about workflow runs; it is the gh id of this user, so it stays::\.local/state/gh/device-id$'
 )
@@ -51,6 +53,7 @@ INV_ALLOW_HOME_DIRS=(
     'codex CLI creates its home and skills directory when the doctor runs it; theirs::\.codex(/skills)?$'
     'gh creates its state directory when the doctor runs it; theirs::\.local/state/gh$'
     'npm creates its home when claude plugin install runs it; theirs::\.npm(/_logs)?$'
+    'parent directories of the kept uv files::\.cache$|\.local/share$'
     'pre-commit creates its shared cache directory on pre-commit install; theirs::\.cache/pre-commit$'
 )
 INV_ALLOW_TMP_DIRS=(
@@ -317,7 +320,7 @@ mux_reset() { [ -z "$MUXO" ] || ssh $MUXO -O exit "$GUEST_USER@127.0.0.1" >/dev/
 # shellcheck disable=SC2086,SC2029
 vmux() {
     if [ "$BE" = macos-tart ]; then
-        ssh -i "${HIMMEL_TART_SSH_KEY:-$HOME/.ssh/id_ed25519}" -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR "admin@$TART_IP" "$1"
+        ssh -i "${HIMMEL_TART_SSH_KEY:-$HOME/.ssh/id_ed25519}" -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=15 "admin@$TART_IP" "$1"
     else
         ssh $MUXO "$GUEST_USER@127.0.0.1" "$1"
     fi
@@ -387,12 +390,31 @@ tt_up() {
     TART_RUN=$!
     ip="$(tart_bin ip --wait 180 "$1")" || return 4
     TART_IP="$ip"
+    tt_wait_login
+}
+
+tt_wait_login() {
+    local end=$((SECONDS + ${HIMMEL_TART_BOOT_TIMEOUT:-300}))
+    until vmux true </dev/null 2>/dev/null; do
+        [ "$SECONDS" -lt "$end" ] || { say "$VM has an address but lets nobody log in"; return 4; }
+        sleep 2
+    done
 }
 
 tt_down() {
     tart_bin stop "$1" >/dev/null 2>&1
     [ -z "$TART_RUN" ] || wait "$TART_RUN" 2>/dev/null
     TART_RUN=""
+}
+
+tt_shut_down() {
+    local end=$((SECONDS + ${HIMMEL_TART_HALT_TIMEOUT:-120}))
+    vmux 'sync; sudo -n shutdown -h now' </dev/null >/dev/null 2>&1
+    while kill -0 "$TART_RUN" 2>/dev/null; do
+        [ "$SECONDS" -lt "$end" ] || { say "$1 did not shut down, and a stop from outside loses what it wrote last"; return 1; }
+        sleep 1
+    done
+    tt_down "$1"
 }
 
 tt_bring_up() {
@@ -412,7 +434,7 @@ checkpoint() {
     local name="$1-$2"
     [ "$BE" != macos-tart ] || name="$1-$$-$2"
     if [ "$BE" = macos-tart ]; then
-        tt_down "$VM"
+        tt_shut_down "$VM" || return 1
         tart_bin clone "$VM" "$name" || return 1
         TART_CLONES+=("$name")
         tt_up "$VM"

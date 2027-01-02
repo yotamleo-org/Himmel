@@ -1,5 +1,53 @@
 # himmel architecture — the diagrams
 
+## The whole in one picture
+
+<picture>
+  <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="assets/architecture-phone-dark.png">
+  <source media="(max-width: 600px)" srcset="assets/architecture-phone-light.png">
+  <source media="(prefers-color-scheme: dark)" srcset="assets/architecture-dark.png">
+  <img src="assets/architecture-light.png" width="1440" alt="The whole of himmel: you tell the chief what you want, workers build it, other agents check it, GitHub runs the tests, and himmel's checks watch all of it. The same in words stands below the picture.">
+</picture>
+
+<details>
+<summary>The picture in words</summary>
+
+himmel puts coding agents to work and keeps watch over them. You say what you
+want and make the big decisions. You talk to the chief, the lead agent. The
+chief makes the plan, starts the workers, asks you when it needs a decision, and
+brings you the results.
+
+Each worker is an agent with one task. It works in its own copy of your project
+and gives the result back to the chief. When a change is finished, one agent,
+the reader, looks for mistakes. For a risky change a second agent, the judge,
+asks: is this what you wanted? They change nothing and tell the worker what
+needs fixing. After the review the worker opens a pull request on GitHub. GitHub
+runs the tests you have there. You merge the change, or you allow it to be
+merged for you. If a test fails, the worker fixes it.
+
+All these agents run in T3 Code, a separate app. It connects to the coding tools
+you have: Claude Code, Codex, Gemini or Grok. You need at least one of them.
+
+himmel's checks watch all of this. They are small programs that look at an
+agent's commands, commits, pushes and merges, say no to what is not allowed, and
+tell the agent why. Some coding tools get fewer checks than others.
+
+The agents read and write three things: your project, which is the folder with
+your code; tickets, which say what should change and why, in Jira, on GitHub or
+in a local list; and handover notes, text files that say what is done so far, so
+that the next agent can carry on.
+
+There are extras that you can work without: the himmel page in your browser,
+which shows what is going on and lets you change settings; scheduled jobs, which
+are off until you switch them on; Telegram, to text Claude or the chief from
+your phone; and Luna, a notes folder that you can search. You can also use
+himmel with just one agent. Most checks also work in a plain terminal, without
+T3 Code. The chief and the workers need T3 Code.
+
+</details>
+
+## The parts
+
 Five views of how the harness is wired. For the narrative version (what the
 parts are, how one ticket moves through them and why it is built this way),
 start with [`system-design.md`](system-design.md).
@@ -45,7 +93,7 @@ flowchart TD
         P2["2 · commit<br/>no commit on main · no secrets<br/>message form and ticket number"]
         P3["3 · push<br/>no direct push to main<br/>no force push to main"]
         P4["4 · your own CI"]
-        P5["5 · a merge Claude starts<br/>CI green · review comments resolved<br/>no change to the guards themselves"]
+        P5["5 · a merge an agent starts<br/>CI green · review comments resolved<br/>no change to the guards themselves"]
         P1 --> P2 --> P3 --> P4 --> P5
     end
 
@@ -68,8 +116,8 @@ commit check sees the staged change. GitHub sees a clean machine. The merge
 comes last because it needs the result of all of them.
 
 **What differs between agents.** In your project Claude Code, Codex and
-Antigravity get the checks before a tool call, and Claude Code and Codex also
-the merge check; Codex runs them once you approve them there. The harmless
+Antigravity get the checks before a tool call and the merge check; Codex runs
+them once you approve them there. The harmless
 commands that run without a question are for Claude Code only. Grok Build gets
 the same checks as Claude Code in T3 Code threads with full access. Copilot
 gets no checks before a call. The checks at commit and push hold for every agent
@@ -247,7 +295,7 @@ stays missing rather than being invented.
 ```mermaid
 flowchart TD
     subgraph WRITE["writers — hooks, riding existing chokepoints"]
-        HK["scripts/observability/session-run-hook.ts<br/>SessionStart · SessionEnd · PreToolUse/PostToolUse on Agent"]
+        HK["scripts/observability/session-run-hook.ts<br/>SessionStart · SessionEnd"]
         SL["scripts/observability/session-run-ledger.ts<br/>fixed field order, single O_APPEND write,<br/>rotates at 10MB, never blocks the hook"]
         LED["~/.himmel/session-runs.jsonl"]
         FLOW["~/.himmel/flow-runs.jsonl<br/>flow runs: pipeline and other cadences,<br/>codex dispatch, lane verify-return"]

@@ -108,6 +108,8 @@ function claudeEntry(command) {
     const rest = ws.slice(translate + 1);
     return { options: rest.filter((w) => w.startsWith('--')), members: rest.filter((w) => !w.startsWith('--')).map((w) => basename(w)) };
   }
+  const looks = command.match(/\/session-entry\.mjs" ([^;]+);/);
+  if (looks) return { options: [], members: words(looks[1]).map((w) => basename(w)) };
   for (const [re, name] of DIRECT) {
     const m = command.match(re);
     if (m) return { command, members: [name(m)] };

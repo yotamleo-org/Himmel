@@ -205,7 +205,7 @@ each agent has in this project:
 |---|---|---|
 | Claude Code | The checks are on | Nothing |
 | Codex | The same checks, when Codex or a `.codex` folder is there and Node.js is installed | Open `codex` in the project once, type `/hooks` and approve them. Until then Codex runs without them |
-| Antigravity | The same checks, except the one before a merge | Nothing |
+| Antigravity | The same checks | Nothing |
 | Grok Build | The same checks, in T3 Code threads with full access. They need Node.js | Nothing |
 | Copilot | No Himmel checks | Nothing to approve; the git hooks still check your commits |
 
@@ -286,8 +286,8 @@ An agent that has the merge check cannot merge a PR that touches a listed path. 
 read such a change and merge it yourself, in your Git host's web UI or with
 `gh pr merge` in your own terminal.
 
-These checks run only in the sessions of Claude Code, and of Codex once you
-approved them, and in himmel's merge script (`merge-on-green.sh`) wherever it is run.
+These checks run only in the sessions of an agent that has the merge check, of Codex
+once you approved it, and in himmel's merge script (`merge-on-green.sh`) wherever it is run.
 A merge made another way, in your Git host's web UI or with a raw
 `gh pr merge`, bypasses them and is not checked. To enforce the list on the
 Git host too, turn on the optional branch rules (CODEOWNERS and a required review

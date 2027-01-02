@@ -741,7 +741,7 @@ own hooks keep their entries.
 - **Updates.** Claude Code runs the plugin from the checkout, so its running sessions keep their paths.
   Codex runs a copy and deletes the old one; `install-himmel-codex.sh` puts it back while a Codex process runs,
   so that the turn in progress goes on. From its next message on, a running thread refuses every shell command,
-  and so does a new one, until a person approves the new version with `/hooks`. The running thread then goes on without a restart.
+  and so does a new one, until a person approves the new version with `/hooks`. Then start every open Codex again and resume its thread: a running one keeps the old state.
 - **A member that failed allows nothing.** With an exit code that is no refusal the
   next guard runs, and the failure is shown as a system message. An `allow` with such a code is
   dropped; an `ask` and a context stay.
@@ -4600,10 +4600,31 @@ command still names the same `.sh`/`.ts` script, so
 `scripts/codex/test-codex-hook-parity.sh` sees the same end-side inventory and
 the `CLAUDE_END_ONLY` allowlist is untouched.
 
+### `session-entry.mjs` — one entry for the end of a turn
+
+`.claude/settings.json` has one `Stop` entry. It starts `scripts/hooks/session-entry.mjs`
+with the three scripts below as arguments. That program reads the hook's input once and looks,
+without starting anything, which of them has work:
+
+- `stop-chief-idle-guard.sh`: a file in `$XDG_RUNTIME_DIR/himmel-queue-lock/`. Without that variable
+  (on a Mac) it always starts, as before this entry: the lock then lies in the shared temp folder, where
+  the entry does not look.
+- `stop-chief-ask-mirror.sh`: a `Needs you:` line in the reply, in a T3 thread or beside such a file.
+- `stop-chief-telegram-reply.sh`: in the main checkout (or with `HIMMEL_CONSOLE_DOC`), a Telegram
+  line in the last 8 MiB of the transcript or in an output file it names, or a question in
+  the reply of the thread that `~/.himmel/state/cp/chief-target.json` names as a chief. Without
+  `T3CODE_THREAD_ID` the look cannot tell whose thread it is, so there every question starts it.
+
+Only those start, side by side, through `run-node.sh` and `run-hook-with-bash.js`, which check
+them as before. Each script still decides itself; the look only skips a start that would end
+without a word. A script it has no rule for always starts, and input it cannot read starts all. Two refusals become one, joined by
+`ALSO:`; notices pass through and never hold the turn. On Linux a turn with nothing to do starts 2 programs, the shell and node; on a Mac the idle guard's own
+programs come on top, so the limit of 5 is for Linux only. Spec:
+`scripts/hooks/test-session-entry.sh`.
+
 ### `stop-chief-idle-guard.sh` — a chief may not go structurally dead
 
-A second `Stop` entry in `.claude/settings.json`, deliberately a SIBLING of the
-`stop-queue.mjs` entry and NOT enqueued through it: the queue exists to run
+Started by `session-entry.mjs` and never through `stop-queue.mjs`: the queue exists to run
 end-side work asynchronously and always allows, while this hook must hand
 Claude Code a synchronous `{"decision":"block","reason":"…"}` on stdout before
 the turn ends. Origin: a chief ended its turn with an empty fleet and a
@@ -4633,15 +4654,12 @@ It does not inspect the held Jira/dispatch queue. Test seams:
 
 ### `stop-chief-ask-mirror.sh` — a chief's asks reach Telegram without the chief posting them
 
-A third `Stop` entry in `.claude/settings.json`, through the same launcher as the
-idle guard. A post to Telegram waits for a send receipt, longer than a Stop hook may
+Started by `session-entry.mjs`. A post to Telegram waits for a send receipt, longer than a Stop hook may
 block, so the hook only hands the work to the stop queue and returns. When the
 payload's `last_assistant_message` holds `Needs you:` it pipes the payload to
 `stop-queue.mjs enqueue --key chief-ask-mirror-<16 hex of the reply's sha256> -- bash
 scripts/handover/ask-mirror.sh`, adding `HANDOVER_DIR`, `BRIDGE_ROOT` and
-`TELEGRAM_ACCESS_PATH` to the env names the entry carries (paths, not credentials). The
-wired entry leaves early when no terminal chief holds a queue lock, but never in a T3 thread,
-which has no lock. On Antigravity the adapter reads the reply from the transcript and runs the
+`TELEGRAM_ACCESS_PATH` to the env names the entry carries (paths, not credentials). On Antigravity the adapter reads the reply from the transcript and runs the
 same hook. The
 digest is in the key because the queue keys a waiting entry by (name, session) and a
 newer enqueue replaces it: a plain key would drop a first ask when a second ask-bearing
@@ -4654,8 +4672,7 @@ owns, so it has no `EXPECTED_SCRIPT_ORDER` row. The queue entry holds the reply 
 
 ### `stop-chief-telegram-reply.sh` — a Telegram line a chief took gets a routed reply
 
-A `Stop` entry in `.claude/settings.json` right after the ask mirror's, through the same
-launcher. Like the idle guard it runs synchronously, never through the stop queue
+Started by `session-entry.mjs`. Like the idle guard it runs synchronously, never through the stop queue
 (`SYNC_DECISION_HOOKS` in `scripts/hooks/stop-queue.test.mjs`), because its block must
 reach Claude Code before the turn ends. It catches a chief that answers an operator's
 Telegram ask only in its own session. A send receipt cannot show that miss, because the
