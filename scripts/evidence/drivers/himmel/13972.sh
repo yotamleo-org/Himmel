@@ -10,7 +10,9 @@ setup() { echo "setup: $1"; exit 2; }
 
 real="$(node -e 'process.stdout.write(require("os").userInfo().homedir)')" || setup "the account cannot be read"
 [ -n "$real" ] || setup "the account cannot be read"
-if [ -n "$(ls -A "$real" 2>/dev/null)" ]; then
+held=""
+[ ! -d "$real" ] || held="$(ls -A "$real")" || setup "the home folder of the account cannot be read"
+if [ -n "$held" ]; then
     if [ -n "${EV_HOME_HIDDEN:-}" ] || ! command -v bwrap >/dev/null; then setup "the real home folder is visible, so this does not run here"; fi
     EV_HOME_HIDDEN=1 exec bwrap --die-with-parent --dev-bind / / --tmpfs "$real" bash "$0"
 fi

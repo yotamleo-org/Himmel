@@ -26,7 +26,7 @@ chmod +x "$t/codex" 2>/dev/null || setup_failed "cannot prepare stand-in"
 mkdir -p "$t/state" "$t/codex-conf" 2>/dev/null || setup_failed "cannot prepare state"
 touch "$t/state/himmel-update-check-last" 2>/dev/null || setup_failed "cannot prepare update stamp"
 
-mkdir -p "$t/repo" && cp -R scripts .codex "$t/repo/" 2>/dev/null || setup_failed "cannot copy the checkout"
+{ mkdir -p "$t/repo" && cp -R scripts .codex "$t/repo/"; } || setup_failed "cannot copy the checkout"
 g() { git -C "$t/repo" -c user.name=t -c user.email=t@t "$@"; }
 { g init -q && g add -f .codex && g commit -qm base && g update-ref refs/remotes/origin/main HEAD; } || setup_failed "cannot give the copy a main"
 
