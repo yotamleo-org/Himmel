@@ -7,6 +7,9 @@ set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
+if [ ! -e .git ]; then
+    { git init -q . && git add -Af . && git -c user.name=ev -c user.email=ev -c commit.gpgsign=false commit -qm tree; } || fail "no git checkout"
+fi
 name=controlplane
 hits="$(git grep -lF -e "$name" -e "Control plane" -- . ':!docs/decisions' ':!docs/releases' ':!docs/migration' ':!*CHANGELOG*' ':!scripts/evidence/drivers')"
 case $? in
