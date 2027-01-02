@@ -14,16 +14,13 @@ lib="${BASH_SOURCE[0]%/*}/../lib"
 value() { git config --file "$1" --get "$2"; }
 
 settings="$folder/.himmel"
-if [ -z "$(value "$settings" from.home)" ]; then
-  project=$(value "$settings" notes.project)
-  settings=""
-  for f in "$HOME"/Notes/10-Projects/*/.himmel "$HOME"/Notes/*/projects/*/.himmel; do
-    [ -f "$f" ] && [ "$(value "$f" notes.project)" = "$project" ] || continue
-    case "$folder/" in "$(value "$f" from.vault)"/*) settings="$f"; break ;; esac
-  done
-  [ -n "$settings" ] || exit 0
-fi
+for f in "$HOME"/Notes/10-Projects/*/.himmel "$HOME"/Notes/*/projects/*/.himmel; do
+  [ -f "$f" ] && [ ! -e "${f%/projects/*}/.git" ] && [ "$(value "$f" from.folder)" = "$folder" ] || continue
+  settings="$f"
+  break
+done
 home=$(value "$settings" from.home)
+[ -n "$home" ] || exit 0
 vault=$(value "$settings" from.vault)
 
 late=""

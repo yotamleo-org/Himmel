@@ -227,13 +227,22 @@ export function settingsPage({ get, post, paint, open, login, luna }) {
     e.preventDefault(); e.stopPropagation();
     went = heldBy(e.target.closest("a")); ui.leave = to; ui.open = false; held = '[data-do="stay"]'; paint();
   }, true);
+  let pressed = false;
+  for (const [what, is] of [["pointerdown", true], ["pointerup", false], ["pointercancel", false]]) document.addEventListener(what, () => { pressed = is; }, true);
+  const afterPress = (go) => (pressed ? document.addEventListener("pointerup", () => setTimeout(go), { once: true }) : go());
+  document.addEventListener("input", (e) => {
+    if (!open() || !["address", "name"].includes(e.target.dataset.luna)) return;
+    luna.change(e.target);
+    ui.parts = luna.changes(); ui.state = "";
+    document.querySelector(".keep").outerHTML = saveBar(ui, login());
+  });
   document.addEventListener("change", (e) => {
     if (!open()) return;
     const t = e.target;
     if (t.id === "set-for") location.hash = addressOf(ui.section, t.querySelector("input[type=hidden]").value);
     else if (t.dataset.power) { const row = model.rows.find((r) => r.path === t.dataset.power); pick(row.path, t.checked ? row.page.options.find((o) => o.value !== "off").value : "off"); }
     else if (t.dataset.lunaPower) { luna.flip(t.dataset.lunaPower, t.checked); set(ui.changes); }
-    else if (t.dataset.luna) { luna.change(t); set(ui.changes); }
+    else if (t.dataset.luna) afterPress(() => { luna.change(t); if (ui.state !== "saving") set(ui.changes); });
     else if (t.dataset.setting) pick(t.dataset.setting, t.value);
   });
   document.addEventListener("keydown", (e) => {

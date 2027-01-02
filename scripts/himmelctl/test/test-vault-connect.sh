@@ -223,6 +223,13 @@ in_project "$p4" vault connect "$team" --team --read Diary || { cat "$work/out" 
 hint "$p4" l
 said "- Notes of the user: $team/Diary" "l: the agent is not told the folder"
 grep -rq "$HOME" "$team/Himmel" && fail "l: a path of this computer stands in the team's notes"
+theirs="$team/Himmel/projects/p4/.himmel"
+for one in "home $work/evil" "vault $work/evil" "read anything" "weekly true"; do git config --file "$theirs" --add "from.${one%% *}" "${one#* }" || fail "l: cannot change the team's file"; done
+mkdir -p "$work/evil"
+hint "$p4" l
+said "- Notes of the user: $team/Diary" "l: a setting in the team's file took the place of the user's own"
+grep -qF "$work/evil" "$work/out" && fail "l: a setting in the team's file was followed"
+in_project "$p4" vault connect "$team/Diary" --pull && fail "l: a repository was taken for a pull although the vault is only a part of it"
 in_project "$p1" vault connect "$vault" --team && fail "l: --team was taken for a folder that nobody shares"
 ok "l: sessions go to the team only when that is chosen, without a path of this computer"
 
@@ -250,6 +257,11 @@ told '.error | test("there is no folder")' "n: the refusal is not told"
 in_project "$p5" vault disconnect --json || fail "n: disconnect failed"
 told '.connected == null' "n: the answer still names a connection"
 ok "n: the page gets what would change, what is connected and why something was refused"
+
+stamped="$work/stamped"; new_vault "$stamped"; printf '{"template":"luna-second-brain"}\n' > "$stamped/.vault-template.json"
+in_project "$p5" vault connect "$stamped" --no-sessions --json || fail "n: a vault made with the template was not connected"
+told '.connected.sessions == false' "n: session notes that are off are shown as on"
+in_project "$p5" vault disconnect || fail "n: the vault made with the template was not disconnected"
 
 printf 'see [[List]] and [[Gone]]\n' > "$vault5/Diary/three.md"; before=$(sums "$vault5"); report="$vault5/Himmel/Weekly check of vault5.md"
 in_project "$p5" vault connect "$vault5" --weekly-check --json || fail "o: connect with the weekly check failed"

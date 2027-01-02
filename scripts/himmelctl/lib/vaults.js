@@ -69,6 +69,8 @@ function hasRemote(folder) {
   return r.status === 0 && r.stdout.trim() !== '';
 }
 
+const isTop = (folder) => git('-C', folder, 'rev-parse', '--show-prefix').stdout.trim() === '';
+
 function readFolders(vault, read) {
   for (const r of read) {
     const at = path.relative(vault, path.resolve(vault, r));
@@ -106,6 +108,7 @@ function plan(source, choices = {}) {
   if (!clone && isStampedLunaVault(vault)) return { vault, folder: vault, state: 'template', shared: false, read: [], also: [], sessions: c.sessions };
   const shared = Boolean(clone) || hasRemote(vault);
   if (!shared && (c.team || c.pull)) return { error: `${vault} is not a git repository with a remote, so there is no team to share it with` };
+  if (!clone && c.pull && !isTop(vault)) return { error: `${vault} is only a part of a git repository, so Himmel does not pull it` };
   const home = homeOf({ ...at, shared }, c);
   if (home.error) return home;
   const missing = c.also.find((other) => path.basename(other) !== other || !fs.existsSync(path.join(projectsOf(home.folder), other, MARKER)));
@@ -227,7 +230,7 @@ function connect(project, p) {
     }
     file = path.join(mine, MARKER);
     if (!dropFromSearch(file)) return { error: 'the local search could not be changed' };
-    for (const [key, value] of [['from.home', p.home], ['from.vault', p.vault], ['from.pull', String(p.pull)], ['from.weekly', String(p.weekly)], ...p.read.map((r) => ['from.read', r]), ...p.also.map((a) => ['from.also', a])]) {
+    for (const [key, value] of [['from.folder', folder], ['from.home', p.home], ['from.vault', p.vault], ['from.pull', String(p.pull)], ['from.weekly', String(p.weekly)], ...p.read.map((r) => ['from.read', r]), ...p.also.map((a) => ['from.also', a])]) {
       if (git('config', '--file', file, '--add', key, value).status !== 0) return { error: `${file} could not be written` };
     }
   }
@@ -246,10 +249,12 @@ function connectedFolder(project) {
 
 function connection(project) {
   const folder = connectedFolder(project);
-  const from = folder && settingsOf(folder);
-  if (!from) return folder ? { vault: folder, folder, read: [], also: [], team: false, pull: false, sessions: true, weekly: false, search: false } : null;
-  const all = (key) => git('config', '--file', from, '--get-all', key).stdout.split('\n').filter(Boolean);
+  if (!folder) return null;
   const hooks = JSON.parse(fs.readFileSync(projectSettings(project), 'utf8')).hooks || {};
+  const sessions = JSON.stringify(hooks.SessionEnd || []).includes('end-session-wiki.sh');
+  const from = settingsOf(folder);
+  if (!from) return { vault: folder, folder, read: [], also: [], team: false, pull: false, sessions, weekly: false, search: false };
+  const all = (key) => git('config', '--file', from, '--get-all', key).stdout.split('\n').filter(Boolean);
   return {
     vault: setting(from, 'from.vault'),
     folder,
@@ -257,7 +262,7 @@ function connection(project) {
     also: all('from.also'),
     team: !folder.startsWith(setting(from, 'from.home') + path.sep),
     pull: setting(from, 'from.pull') === 'true',
-    sessions: JSON.stringify(hooks.SessionEnd || []).includes('end-session-wiki.sh'),
+    sessions,
     weekly: setting(from, 'from.weekly') === 'true',
     search: all('from.search').length > 0,
   };
@@ -282,11 +287,12 @@ function survey(project, extra) {
     const is = { name: path.basename(vault), path: vault };
     if (isStampedLunaVault(vault)) return { ...is, template: true, shared: false, home: vault, made: false, taken: false, projects: [] };
     const shared = hasRemote(vault);
+    const pulls = shared && isTop(vault);
     const base = shared || vault === notes ? notes : vault;
     const held = connected && connected.vault === vault && settingsOf(connected.folder);
     const home = held ? setting(held, 'from.home') : fs.existsSync(path.join(base, MARKER)) ? base : path.join(base, FOLDER);
     const taken = home !== base && ownFolder(base, path.basename(home)).state === 'taken';
-    return { ...is, template: false, shared, home, made: projectsOf(home).endsWith('10-Projects'), taken, projects: projectsIn(home, id, connected && connected.folder) };
+    return { ...is, template: false, shared, pulls, home, made: projectsOf(home).endsWith('10-Projects'), taken, projects: projectsIn(home, id, connected && connected.folder) };
   });
   return { project: name, connected, vaults: vaults.sort((a, b) => Boolean(b.projects.length) - Boolean(a.projects.length)) };
 }
@@ -335,16 +341,16 @@ function dropFromSearch(settings) {
   git('config', '--file', settings, '--remove-section', 'from');
   const projects = path.dirname(path.dirname(settings));
   const others = new Set(fs.readdirSync(projects).flatMap((d) => searched(path.join(projects, d, MARKER))));
-  return mine.filter((n) => !others.has(n)).every((n) => script('notes-search.sh', ['drop', settings, n]));
+  return mine.filter((n) => /-[0-9a-f]{6}$/.test(n) && !others.has(n)).every((n) => script('notes-search.sh', ['drop', settings, n]));
 }
 
 function settingsOf(folder) {
+  const notes = notesBase();
+  const layers = isDir(notes) ? fs.readdirSync(notes).filter((d) => !fs.existsSync(path.join(notes, d, '.git'))) : [];
+  const homes = [path.join(notes, '10-Projects'), ...layers.map((d) => path.join(notes, d, 'projects'))].filter(isDir);
+  const mine = homes.flatMap((h) => fs.readdirSync(h).map((d) => path.join(h, d, MARKER))).find((f) => fs.existsSync(f) && setting(f, 'from.folder') === folder);
   const marker = path.join(folder, MARKER);
-  if (setting(marker, 'from.home')) return marker;
-  const id = setting(marker, 'notes.project');
-  const homes = isDir(notesBase()) ? [path.join(notesBase(), '10-Projects'), ...fs.readdirSync(notesBase()).map((d) => path.join(notesBase(), d, 'projects'))].filter(isDir) : [];
-  return homes.flatMap((h) => fs.readdirSync(h).map((d) => path.join(h, d, MARKER)))
-    .find((f) => id && fs.existsSync(f) && setting(f, 'notes.project') === id && folder.startsWith(setting(f, 'from.vault') + path.sep)) || null;
+  return mine || (setting(marker, 'from.home') ? marker : null);
 }
 
 module.exports = { isStampedLunaVault, knownVaults, plan, connect, disconnect, connectedFolder, connection, survey, preview, searchName, addToSearch };

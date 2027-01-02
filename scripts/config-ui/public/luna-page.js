@@ -9,7 +9,8 @@ export function lunaPage({ get, post, paint, address, every = RUNS_EVERY_MS }) {
   const held = new Map();
   let project = null, projects = [], asked = 0, gone = null;
   const is = () => held.get(project);
-  const waits = (h) => (h.data ? lunaWaits(h.data, h.c) : null);
+  const waits = (name) => { const h = held.get(name), one = h?.data && lunaWaits(h.data, h.c); return one ? { ...one, project: name } : null; };
+  const waiting = () => [...held.keys()].filter(waits);
 
   async function read(name, at) {
     const { ok, j } = await get(`/api/vault?${new URLSearchParams({ project: name, ...(at ? { at } : {}) })}`);
@@ -37,7 +38,8 @@ export function lunaPage({ get, post, paint, address, every = RUNS_EVERY_MS }) {
     const step = h.c.on ? ["vault.connect", lunaArgs(h.data, h.c)] : ["vault.disconnect", {}];
     const plan = await previewStep(post, name, ...step);
     const done = plan.error ? { ok: false, error: plan.error } : await runStep(post, get, name, plan.previewId, (lines) => onLine(lines.at(-1)), every);
-    const now = await read(name);
+    let now = await read(name);
+    if (!done.ok && h.c.place.startsWith("/") && !now.vaults?.some((v) => v.path === h.c.place)) now = await read(name, h.c.place);
     if (done.ok) keep(name, now);
     else if (!now.error) h.data = now;
     return done.ok ? null : `${name}: ${done.error}`;
@@ -47,7 +49,7 @@ export function lunaPage({ get, post, paint, address, every = RUNS_EVERY_MS }) {
   return {
     async load(name, all) {
       project = name; projects = all;
-      if (name === null || (is() && waits(is()))) return;
+      if (name === null || waits(name)) return;
       const mine = ++asked, data = await read(name);
       if (mine !== asked) return;
       keep(name, data);
@@ -58,7 +60,7 @@ export function lunaPage({ get, post, paint, address, every = RUNS_EVERY_MS }) {
       const h = is();
       return !h ? [] : h.error ? lunaUnread(h.error) : lunaItems(h.data, h.c);
     },
-    changes: () => [...held.values()].map(waits).filter(Boolean),
+    changes: () => waiting().map(waits),
     change(input) {
       const h = is();
       h.c = lunaInput({ luna: input.dataset.luna, value: input.value, checked: input.checked }, h.c);
@@ -67,13 +69,13 @@ export function lunaPage({ get, post, paint, address, every = RUNS_EVERY_MS }) {
     flip: (name, on) => { is().c = lunaPower(is().c, name, on); },
     act(what) { const cut = what.indexOf("="); void (cut < 0 ? DO[what]() : DO[what.slice(0, cut)](what.slice(cut + 1))); },
     discard(only) {
-      gone = [...held].filter(([name, h]) => waits(h) && (only === undefined || only === name)).map(([name, h]) => [name, h.c]);
+      gone = waiting().filter((name) => only === undefined || only === name).map((name) => [name, held.get(name).c]);
       for (const [name] of gone) held.get(name).c = lunaChoice(held.get(name).data);
     },
     again() { for (const [name, c] of gone ?? []) held.get(name).c = c; },
     async save(onLine = () => {}) {
       const wrong = [];
-      for (const [name, h] of [...held].filter(([, x]) => waits(x))) wrong.push(await saveOne(name, h, onLine));
+      for (const name of waiting()) wrong.push(await saveOne(name, held.get(name), onLine));
       return wrong.filter(Boolean).join(" ");
     },
   };

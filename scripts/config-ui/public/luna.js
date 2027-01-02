@@ -21,7 +21,7 @@ const join = (list) => list.join(", ").replace(/, ([^,]*)$/, " and $1");
 
 export function lunaChoice(data) {
   const now = data.connected, first = data.vaults[0];
-  const none = { address: "", dir: "", name: "", was: "", on: false, read: [], also: [], sessions: true, team: false, pull: Boolean(first?.shared), weekly: false, search: false, pick: null, error: "" };
+  const none = { address: "", dir: "", name: "", was: "", on: false, read: [], also: [], sessions: true, team: false, pull: Boolean(first?.pulls), weekly: false, search: false, pick: null, error: "" };
   return now ? { ...none, ...now, on: true, place: now.vault } : { ...none, place: first ? first.path : "new" };
 }
 
@@ -39,17 +39,17 @@ function placeOf(data, c) {
 
 function where(data, c) {
   const at = placeOf(data, c), { short, found, vault, made, home } = at;
-  const shared = c.place === "address" || Boolean(found?.shared), folder = made ? "10-Projects" : "projects";
+  const shared = c.place === "address" || Boolean(found?.shared), pulls = c.place === "address" || Boolean(found?.pulls), folder = made ? "10-Projects" : "projects";
   const held = Boolean(data.connected && found && data.connected.vault === found.path), projects = found?.projects ?? [];
   const folders = (found?.folders ?? []).filter((f) => short(f.path) !== home && !(made && ["10-Projects", "30-Resources"].includes(f.name)));
   const own = found?.template ? vault : shared && c.team ? `${vault}/Himmel/projects/${data.project}` : `${home}/${folder}/${data.project}`;
-  return { ...at, shared, folder, held, projects, folders, own, template: Boolean(found?.template), taken: Boolean(found?.taken), known: held || projects.length > 0 };
+  return { ...at, shared, pulls, folder, held, projects, folders, own, template: Boolean(found?.template), taken: Boolean(found?.taken), known: held || projects.length > 0 };
 }
 
 export function lunaArgs(data, c) {
   const w = where(data, c), source = c.place === "new" ? {} : { vault: c.place === "address" ? c.address.trim() : c.place };
   if (w.template) return { ...source, sessions: c.sessions };
-  return { ...source, ...(w.name ? { name: w.name } : {}), read: c.read, also: c.also, sessions: c.sessions, team: w.shared && c.team, pull: w.shared && c.pull, weekly: c.weekly, search: c.search };
+  return { ...source, ...(w.name ? { name: w.name } : {}), read: c.read, also: c.also, sessions: c.sessions, team: w.shared && c.team, pull: w.pulls && c.pull, weekly: c.weekly, search: c.search };
 }
 
 export function lunaChanges(data, c) {
@@ -63,7 +63,7 @@ export function lunaChanges(data, c) {
     ["Other projects they may read", list(now?.also ?? []), list(c.also)],
     ["Session notes", flag(now?.sessions), flag(c.sessions)],
     ["Session notes for the team", flag(now?.team), flag(w.shared && c.team)],
-    ["Git pull when a session starts", flag(now?.pull), flag(w.shared && c.pull)],
+    ["Git pull when a session starts", flag(now?.pull), flag(w.pulls && c.pull)],
     ["Weekly check", flag(now?.weekly), flag(c.weekly)],
     ["Search on this computer", flag(now?.search), flag(c.search)]];
   return rows.filter(([what, from, to]) => from !== to && (!w.template || what === "Vault" || what === "Session notes"));
@@ -76,7 +76,7 @@ export function lunaWaits(data, c) {
   const w = where(data, c), [what, from, to] = rows[0], vault = what === "Vault";
   const rest = (vault ? rows.slice(1) : rows).map(([name, , value]) => `${name}: ${value}.`);
   const fresh = !c.on ? ["All notes stay where they are."] : vault && !w.known && !w.template ? [`New folder: ${w.home}.`] : [];
-  return { item: "Vault", title: "Luna", project: data.project, ...(vault ? { from, to } : { to: rest.join(" ") }), ask: (vault ? [...fresh, ...rest] : []).join(" ") };
+  return { item: "Vault", title: "Luna", ...(vault ? { from, to } : { to: rest.join(" ") }), ask: (vault ? [...fresh, ...rest] : []).join(" ") };
 }
 
 const ask = (title, inside, help = "") => `<section class="ask"><header><h3>${esc(title)}</h3></header>${help ? `<p>${esc(help)}</p>` : ""}${inside}</section>`;
@@ -119,7 +119,7 @@ function vaultInside(c, w) {
 
 function vaultSide(data, c, w) {
   const same = w.made ? [] : w.folders.map((f) => f.name).filter((n) => SAME.test(n));
-  const writes = !w.ready ? "Nothing" : `Only in ${w.template ? `${w.vault}/sessions` : w.shared && c.team ? `${w.home} and ${w.vault}/Himmel` : w.made && w.known ? `${w.home}/${w.folder}` : w.home}`;
+  const writes = !w.ready ? "Nothing" : `Only in ${w.template ? `${w.vault}/sessions` : w.shared && c.team ? `${w.home} and ${w.vault}/Himmel` : w.made && w.known && !c.weekly ? `${w.home}/${w.folder}` : w.home}`;
   return side(talk(["You, in a new session", "Can we use the physics engine for the jump?", "me"], ["Your agent, after reading the note of 3 December", "You tried that a month ago. The player slid off moving platforms, so you went back to computing it by hand."]),
     `After a session, Himmel writes a note into your vault${w.ready ? `, here ${w.own}/sessions/` : ""}. The next session can look there and knows what you tried.`,
     { "Himmel writes": writes, ...(same.length ? { "Stays yours": `${join(same)}. Himmel puts nothing in there.` } : {}), "Leaves this computer": TO_PROVIDER, "To undo it": "Switch it off. All notes stay." });
@@ -187,7 +187,7 @@ export function lunaItems(data, c) {
     const state = changed.some((what) => LINES[name].some((l) => what.startsWith(l))) ? "unsaved" : needs ? "needs" : "";
     return { group: "Luna", name, id: name.toLowerCase().replace(" ", "-"), sign: "Luna", lead: kind.lead, now: kind.now(data, c, w), power, state, main, side: kind.side(data, c, w), open: name === "Vault" && invites(data, c) };
   };
-  return [...Object.keys(KINDS).filter((name) => name !== "Team notes" || w.shared).map(item), SOON];
+  return [...Object.keys(KINDS).filter((name) => name !== "Team notes" || w.pulls).map(item), SOON];
 }
 
 /** The group where no single project is picked: each project has its own vault. */
