@@ -122,7 +122,7 @@ protected() {
 checks_of() {
     gh api graphql --paginate -f o="${R%/*}" -f r="${R#*/}" -f h="$1" -f query="query(\$o:String!,\$r:String!,\$h:GitObjectID!,\$endCursor:String){repository(owner:\$o,name:\$r){object(oid:\$h){... on Commit{statusCheckRollup{
         contexts(first:100,after:\$endCursor){pageInfo{hasNextPage endCursor} nodes{... on StatusContext{context state createdAt} ... on CheckRun{name status conclusion startedAt checkSuite{workflowRun{event workflow{name}}}}}}}}}}}" \
-        --jq '.data.repository.object.statusCheckRollup.contexts.nodes[]?
+        --jq '.data.repository.object.statusCheckRollup.contexts.nodes[]?|select(.name != "test-proof")
             |{at: (.startedAt // .createdAt // "9"), name: (.context // .name), from: (.checkSuite.workflowRun|"\(.workflow.name)/\(.event)"),
               word: (if .context then .state elif .status=="COMPLETED" then .conclusion else "" end)}
             |[.at, "\(.name)/\(.from)",

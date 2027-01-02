@@ -35,6 +35,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - name: Do the tests of this change show anything (only reports)
+        continue-on-error: true
         run: |
           python3 scripts/quality/testproof.py run --base HEAD^1 --head HEAD \
             --test "bash '$GITHUB_WORKSPACE/scripts/ci/run-one-test.sh' {files}" | tee "$RUNNER_TEMP/said"

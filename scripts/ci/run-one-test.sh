@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # run-one-test.sh <test file>: starts one test file of the checkout it is called in, with the program that fits it.
-# Exit: the test's own; 127 when nothing here can start it.
+# Exit: the test's own; 2 usage; 127 when nothing here can start it.
 set -uo pipefail
 case "${1:-}" in
 -h|--help|'') echo 'usage: run-one-test.sh <test file>' >&2; exit 2 ;;
