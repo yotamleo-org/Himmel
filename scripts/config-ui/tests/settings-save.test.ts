@@ -105,7 +105,7 @@ test("a save stands in the history as a change from the page, and is put back in
   const h = boot();
   await h.save({ set: { "commit.conventional": "off" } });
   const [line] = await h.history();
-  expect(line).toMatchObject({ path: "commit.conventional", layer: "project", project: realpathSync(h.game), source: "page", from: null, to: "0", title: expect.stringContaining("?"), canPutBack: true });
+  expect(line).toMatchObject({ path: "commit.conventional", layer: "project", project: realpathSync(h.game), source: "page", from: null, to: "0", title: "Conventional Commits", toLabel: "Off", canPutBack: true });
   const r = await h.save({ putBack: [line.id] });
   expect(r.j.results).toEqual([{ path: line.id, ok: true }]);
   expect(h.conf()).not.toContain("CONVENTIONAL_COMMITS");
