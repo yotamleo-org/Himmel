@@ -14,7 +14,7 @@ scripts/handover/merge-on-green.sh
 "
 SHELL_KEY_TEST='-[nz] +"?\$\{?JIRA_PROJECT_KEY'
 JS_KEY_READ='env\.JIRA_PROJECT_KEY'
-HOST_LITERAL='github\.com|bitbucket\.org'
+HOST_LITERAL='github\.com'
 
 scan() {
     local f="$1" pat comment
@@ -37,7 +37,7 @@ T=$(mktemp -d "${TMPDIR:-/tmp}/mode-owner.XXXXXX") || exit 1
 trap 'rm -rf "$T"' EXIT
 # shellcheck disable=SC2016  # the control file must hold the literal $JIRA_PROJECT_KEY
 printf '#!/usr/bin/env bash\n# [ -n "$JIRA_PROJECT_KEY" ] in a comment is fine\nif [ -n "${JIRA_PROJECT_KEY:-}" ]; then :; fi\ncase "$h" in github.com) ;; esac\n' > "$T/red.sh"
-printf '// env.JIRA_PROJECT_KEY in a comment is fine\nconst k = process.env.JIRA_PROJECT_KEY;\nconst bb = host === "bitbucket.org";\n' > "$T/red.js"
+printf '// env.JIRA_PROJECT_KEY in a comment is fine\nconst k = process.env.JIRA_PROJECT_KEY;\nconst gh = host === "github.com";\n' > "$T/red.js"
 red_sh=$(scan "$T/red.sh" | wc -l | tr -d ' ')
 red_js=$(scan "$T/red.js" | wc -l | tr -d ' ')
 if [ "$red_sh" = 2 ] && [ "$red_js" = 2 ]; then

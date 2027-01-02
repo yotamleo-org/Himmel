@@ -11,7 +11,7 @@ fails=0
 ok() { echo "ok - $1"; }
 no() { echo "not ok - $1"; fails=$((fails + 1)); }
 
-w="$(mktemp -d "${TMPDIR:?}/drv-iso.XXXXXX")" || exit 1 # prim-ok: one scratch directory, removed by the trap
+w="$(mktemp -d "${TMPDIR:?}/drv-iso.XXXXXX")" || exit 1
 trap 'rm -rf "$w"' EXIT
 account="$w/account"
 cfg="$account/.him""mel/config.json"
