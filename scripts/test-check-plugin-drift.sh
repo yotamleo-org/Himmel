@@ -80,7 +80,7 @@ PY
 if grepq "$reg_probe" 'qmd|tobi/qmd|tag_release|base'; then ok "qmd entry -> true upstream tobi/qmd, tag_release/base"; else bad "qmd registry entry wrong/missing: $(printf '%s' "$reg_probe" | grep '^qmd')"; fi
 
 audit_out="$(python3 - "$ROOT" "$REG" "$UPS" <<'PY' 2>&1
-import json, pathlib, sys
+import json, pathlib, subprocess, sys
 root = pathlib.Path(sys.argv[1])
 reg = json.load(open(sys.argv[2], encoding='utf-8'))
 ups = json.load(open(sys.argv[3], encoding='utf-8'))
@@ -104,13 +104,16 @@ assert qmd['fork']['upstream_repo'] == 'https://github.com/tobi/qmd.git'
 assert qmd['fork']['pin_file'] == 'scripts/lib/qmd-bin.sh'
 assert 'version_pin' not in qmd
 
-# Vendored trees pinned by commit get a commit_head row whose pin matches the
-# VENDORED.md record.
-for name in ('humanizer',):
-    vend = (root / 'marketplace/plugins' / name / 'VENDORED.md').read_text(encoding='utf-8')
-    e = entries[name]
-    assert e['kind'] == 'commit_head' and e['mode'] == 'pin', name
-    assert e['tracked_repo'] in vend and e['pinned_commit'] in vend, name
+# Every copy of others' work names a commit or version that the watch compares,
+# or a name that the registry leaves out with a reason.
+pins = {e.get('pinned_commit') or e.get('synced_base') for e in entries.values()} | {u.get('ref') for u in ups.values() if isinstance(u, dict)}
+left_out = [row['name'] for row in reg['coverage_audit']['skips']]
+copies = [f for f in subprocess.run(['git', '-C', str(root), 'grep', '-lE', 'Vendored, pinned to a commit|^# .*[Vv]endor', '--', '.claude', '*VENDORED.md'],
+                                    capture_output=True, text=True, check=True).stdout.split()]
+assert len(copies) >= 9, copies
+for copy in copies:
+    text = (root / copy).read_text(encoding='utf-8')
+    assert any(p in text for p in pins if p and len(p) == 40) or any(n in text for n in left_out), copy + ' names no pin of the watch'
 # Forks himmel does not use are excluded from the drift inventory.
 excluded = {f['fork_repo'] for f in reg.get('forks', []) if f.get('exclude') is True}
 for fork in ('yotamleo-org/core', 'yotamleo-org/home-assistant.io', 'yotamleo-org/graphify', 'yotamleo-org/hermes-agent'):
@@ -850,6 +853,10 @@ a="$*"
 [ "$1 $2" = 'repo list' ] && { printf '[]\n'; exit 0; }
 repo=$(printf '%s\n' "$a" | sed -n 's|.*repos/\([^/ ]*/[^/ ]*\)/.*|\1|p')
 case "$a" in
+  *"/git/trees/"*)
+    ref=$(printf '%s\n' "$a" | sed -n 's|.*/git/trees/\([^? ]*\)?recursive=1.*|\1|p')
+    jq -r "${!#}" "$GHSTATE/tree-${repo#*/}-$ref.json"
+    exit ;;
   *"/compare/"*) printf '%s\n' "${FAKE_AHEAD:-5}"; exit 0 ;;
   *"/tags"*)
     grep -E "^${repo}=" "$GHSTATE/tags" 2>/dev/null | head -1 | cut -d= -f2- | tr ',' '\n'
@@ -901,11 +908,26 @@ owner/base-behind=v1.0.0,v2.0.0
 owner/base-held=v1.0.0,v2.0.0
 owner/base-held-expired=v1.0.0,v3.0.0
 TAGS
+P_PIN=aaaabbbbccccdddd000011112222333344445555
+tree7() {
+  printf '{"truncated":%s,"tree":[{"path":"s/one","sha":"%040d"},{"path":"s/two","sha":"%040d"},{"path":"other","sha":"%040d"}]}\n' "$2" "$3" "$4" "$5" >"$W7/state/tree-$1.json"
+}
+tree7 paths-$P_PIN false 1 2 3
+tree7 paths-HEAD false 1 7 8
+tree7 paths-cut-$P_PIN false 1 2 3
+tree7 paths-cut-HEAD true 1 2 3
+P_STATE="$(printf 's/two %040d\n' 7 | git hash-object --stdin)"
 MISSING="$W7/does_not_exist_dir"
 cat >"$W7/upstreams.json" <<JSON
 {"entries":[
  {"name":"pin-full","kind":"commit_head","mode":"pin","tracked_repo":"owner/pin-full","pinned_commit":"aaaabbbbccccdddd000011112222333344445555","tier":"A"},
  {"name":"pin-short","kind":"commit_head","mode":"pin","tracked_repo":"owner/pin-short","pinned_commit":"Short0a","tier":"A"},
+ {"name":"paths-same","kind":"commit_head","mode":"pin","tracked_repo":"owner/paths","pinned_commit":"$P_PIN","paths":["s/one"],"tier":"B"},
+ {"name":"paths-moved","kind":"commit_head","mode":"pin","tracked_repo":"owner/paths","pinned_commit":"$P_PIN","paths":["s/one", "s/two"],"tier":"B"},
+ {"name":"paths-held","kind":"commit_head","mode":"pin","tracked_repo":"owner/paths","pinned_commit":"$P_PIN","paths":["s/two"],"tier":"B"},
+ {"name":"paths-typo","kind":"commit_head","mode":"pin","tracked_repo":"owner/paths","pinned_commit":"$P_PIN","paths":["s/one", "s/none"],"tier":"B"},
+ {"name":"paths-cut","kind":"commit_head","mode":"pin","tracked_repo":"owner/paths-cut","pinned_commit":"$P_PIN","paths":["s/one"],"tier":"B"},
+ {"name":"paths-gone","kind":"commit_head","mode":"pin","tracked_repo":"owner/paths-gone","pinned_commit":"$P_PIN","paths":["s/one"],"tier":"B"},
  {"name":"checkout-ok","kind":"commit_head","mode":"checkout","tracked_repo":"owner/checkout-repo","checkout_path":"$CK1","tier":"B"},
  {"name":"checkout-missing","kind":"commit_head","mode":"checkout","tracked_repo":"owner/x","checkout_path":"$MISSING","tier":"B"},
  {"name":"checkout-expand","kind":"commit_head","mode":"checkout","tracked_repo":"owner/checkout-repo","checkout_path":"\${DRIFT_TEST_UNSET_VAR:-\$DRIFT_TEST_DEFAULT_DIR}","tier":"B"},
@@ -931,8 +953,9 @@ KJSON
 empty_mjson="$W7/empty_mjson.json"
 printf '{"plugins":[]}' >"$empty_mjson"
 printf '{}' >"$W7/empty_ups.json"
-cat >"$W7/holds.json" <<'JSON'
+cat >"$W7/holds.json" <<JSON
 {"holds":[
+ {"eco":"upstream","key":"paths-held","current":"$P_PIN","latest_reviewed":"$P_STATE","reason":"fixture paths hold"},
  {"eco":"upstream","key":"base-held","current":"1.0.0","latest_reviewed":"2.0.0","reason":"fixture upstream hold"},
  {"eco":"upstream","key":"base-held-expired","current":"1.0.0","latest_reviewed":"2.0.0","reason":"fixture upstream hold"}
 ]}
@@ -945,6 +968,16 @@ GHSTATE="$W7/state" PATH="$W7/bin:$PATH" DRIFT_PIN_HOLDS="$W7/holds.json" \
 sec7="$(sed -n '/carried upstreams/,$p' "$W7/out.txt")"
 if grepq "$sec7" '^  pin-full: CURRENT'; then ok "commit_head pin full-SHA -> CURRENT"; else bad "commit_head pin-full not CURRENT; $(printf '%s' "$sec7" | grep pin-full)"; fi
 if grepq "$sec7" '^  pin-short: BEHIND'; then ok "commit_head pin short-SHA resolved -> BEHIND"; else bad "commit_head pin-short not BEHIND; $(printf '%s' "$sec7" | grep pin-short)"; fi
+while IFS='|' read -r row want why; do
+  if grepq "$sec7" "^  $row: $want"; then ok "commit_head with paths: $why"; else bad "$row, $why: $(grep "  $row:" <<< "$sec7")"; fi
+done <<'ROWS'
+paths-same|CURRENT |a change elsewhere in the upstream raises nothing
+paths-moved|BEHIND .*: s/two; state [0-9a-f]\{40\})|a carried path with other content is named
+paths-held|HELD .*fixture paths hold|a reviewed state is held
+paths-typo|? a listed path does not exist|a path the pin lacks is UNCHECKED
+paths-cut|? the file list .* cannot be read|a list cut short is UNCHECKED
+paths-gone|? the file list .* cannot be read|an unreadable upstream is UNCHECKED
+ROWS
 if grepq "$sec7" '^  checkout-ok: CURRENT'; then ok "commit_head checkout present -> CURRENT"; else bad "checkout-ok not CURRENT; $(printf '%s' "$sec7" | grep checkout-ok)"; fi
 if grepq "$(printf '%s' "$sec7" | grep 'checkout-missing')" 'UNCHECKED'; then ok "commit_head checkout absent -> UNCHECKED"; else bad "checkout-missing not UNCHECKED"; fi
 if grepq "$sec7" '^  checkout-expand: CURRENT'; then ok "expand(): \${VAR:-default} with \$VAR inside the default resolves to a real checkout -> CURRENT"; else bad "checkout-expand not CURRENT; $(printf '%s' "$sec7" | grep checkout-expand)"; fi
