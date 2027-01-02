@@ -1,7 +1,7 @@
 # MCP server and client inventory
 
-First-party MCP servers run on the split TypeScript SDK (`@modelcontextprotocol/server`,
-plus `@modelcontextprotocol/client` in `himmel-bus`) rather than the v1 monolith.
+First-party MCP servers run on the split TypeScript SDK (`@modelcontextprotocol/server`)
+rather than the v1 monolith.
 Where this page cites SDK 2.4.0, pins outside `scripts/jira` have moved to 2.6.0;
 what this page reports as read or measured reflects 2.4.0. Protocol revision and
 SDK major are independent; v1 can already negotiate 2025-11-25. The revision
@@ -42,7 +42,6 @@ production implementations have source-derived counts instead.
 | `plugin_builder-visual_agent-native-dispatch` | Policy registry | Hosted Builder.io SDK **unknown** | Hosted transport not recorded | **Unknown**, unenumerated | Provider-owned; egress guard remains authoritative. |
 | `t3-code` / `t3_code` / `t3_code_direct` | Not ours: T3 Code's own MCP server (Claude and Antigravity send `t3-code`, Codex the other two); policy registry | External T3 Code app, SDK **unknown** | Registered by T3 per session; transport not pinned here | **94** policy entries each, every T3 tool this repository names; any other is `unlisted-tool` (observe) | Vendor-owned. `guard-t3-thread-tools.sh` refuses `pull_request_create`, `pull_request_review` and `pull_request_merge` (rule `t3-pr-route`, [T3 tool call rules](t3-tool-call-rules.md#pull-request-tools)); the policy row only classes the calls, and the registry owns the count. |
 | `easel` | Not ours: a built-in plugin of the Claude Code binary, see [Runtime-registered servers](#runtime-registered-servers-easel); policy registry | Not applicable, no tracked implementation | In-process, registered through `$.tool.register` | **1** policy entry (`chart`) | Vendor-owned; the policy row only classes the call. Not configured by the operator. |
-| `himmel-bus` server | Implemented: `marketplace/plugins/himmel-bus/server/index.mjs` | Split server/client **2.6.0** | stdio, Node | **2** (`send`, `read`) | First-party v2 server. |
 
 ## Runtime-registered servers (easel)
 
@@ -109,7 +108,6 @@ How the TypeScript SDK 2.4.0 decides, read in `@modelcontextprotocol/core` and
 | Server | Channel | SDK and entry | Negotiated revision | Source read |
 |---|---|---|---|---|
 | `telegram` (telegram-himmel) | **Yes**: declares `claude/channel` and `claude/channel/permission` under `experimental` | Server 2.4.0 (`bun.lock`); low-level `Server`, `connect(new StdioServerTransport())` | **2025-11-25** | `marketplace/plugins/telegram-himmel/server.ts` L349-L356, L596. **Read from code, not live**: the plugin is disabled on this station, so no session loads it. The live bridge is the standalone `scripts/telegram` poller, and one poller may run per bot token, so a second server was not started just to read it |
-| `himmel-bus` | No | Server 2.4.0 (`package-lock.json`); `McpServer`, `StdioServerTransport` | **2025-11-25**, read live in a Claude Code session log | `marketplace/plugins/himmel-bus/server/index.mjs` L149, L172 |
 | `jira` | No | Server 2.4.0 (`package-lock.json`); low-level `Server`, `StdioServerTransport` | **2025-11-25**; not registered on this station | `scripts/jira/src/mcp.ts` L324, L352-L353 |
 | `luna-correlate` | No | Server 2.4.0 (`bun.lock`); low-level `Server`, `StdioServerTransport` | **2025-11-25**, read live by stdio probe: `initialize` answers 2025-11-25 and `server/discover` answers "Method not found". The plugin is disabled on this station, so no session loads it | `marketplace/plugins/luna-correlate/server.ts` L191, L220 |
 | `luna-mcp` | No | Server 2.4.0 (`package-lock.json`); `createMcpHandler`, Streamable HTTP | **2026-07-28** to a client that asks for it, else the 2025 era; its clients are outside assistants, not Claude Code | `marketplace/plugins/luna-mcp/src/server.ts` L7, L164, L177 |
@@ -161,7 +159,6 @@ input-required elicitation flow; external and hosted servers stay unverified.
 | Server | Tasks | Elicitation | Evidence |
 |---|---|---|---|
 | `qmd` (fork) | Possible: SDK 2.4.0 bundles 2026-07-28 code; not yet returned from a query | Unverified | A query returning a task is not yet verified |
-| `himmel-bus` | No: `send` and `read` are plain calls | No | `marketplace/plugins/himmel-bus/server/index.mjs`, SDK 2.4.0 |
 | `jira` MCP | No: 14 plain tool calls | No | `scripts/jira/src/mcp.ts`, SDK 2.4.0; not registered on this station |
 | `luna-correlate` | No: 5 plain tool calls | No | `marketplace/plugins/luna-correlate/server.ts`, SDK 2.4.0 |
 | `graphify` MCP | Unverified | Unverified | External Python server, SDK unknown |
@@ -177,7 +174,7 @@ input-required elicitation flow; external and hosted servers stay unverified.
 ## First-party v2 server conventions
 
 First-party TypeScript MCP servers pin `@modelcontextprotocol/server` directly
-(exact version pins; `himmel-bus` also pins `@modelcontextprotocol/client`) with
+(exact version pins) with
 no `@modelcontextprotocol/sdk` v1 monolith imports or extra direct SDK packages.
 Existing low-level `Server` handlers (registering literal
 `tools/list` and `tools/call` method names) preserve their JSON schemas, custom

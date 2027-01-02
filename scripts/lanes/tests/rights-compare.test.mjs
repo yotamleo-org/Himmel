@@ -118,9 +118,9 @@ test('Antigravity: an added server and a lost guard scope are wider', (t) => {
   const antigravity = {
     profiles: {
       worker: { replacedBy: 'bus', t3Entry: false },
-      bus: { catalogMcpServers: ['himmel-bus'] },
+      bus: { catalogMcpServers: ['extra-server'] },
     },
   };
   const rows = compare({ registry: { profiles: {} }, antigravity, plugins: fixture(t), exempt: new Set() });
-  assert.deepEqual(rows[0].wider, ['server himmel-bus', 'loses the workflow guards in every folder']);
+  assert.deepEqual(rows[0].wider, ['server extra-server', 'loses the workflow guards in every folder']);
 });
