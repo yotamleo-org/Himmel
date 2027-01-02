@@ -108,7 +108,7 @@ your other bots. Switch on only bots whose people you trust.
 4. Put the numbers of those it may answer into
    `~/.claude/channels/telegram/bots/family/access.json`, in the same form as the file of your first bot:
    `{"allowFrom":["<number>"],"groups":{"<group number>":{"requireMention":true}}}`
-   Then switch the bot off and on again.
+   Then switch the bot off, wait ten seconds and switch it on again.
 
 Good to know:
 

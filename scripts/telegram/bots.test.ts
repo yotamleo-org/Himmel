@@ -143,7 +143,8 @@ globalThis.fetch = (url, init) => real(String(url).replace("https://api.telegram
 const CLAUDE = `#!/bin/sh
 for a in "$@"; do last=$a; done
 out=$(printf '%s' "$last" | grep -o '/[^ ]*outbox\\.jsonl' | head -n 1)
-printf '{"text":"answer of %s"}\\n' "\${TELEGRAM_BOT:-first}" >> "$out"
+who=; grep -q '"operator":true' "$(dirname "$out")/inbox.pending.jsonl" && who=' to its operator'
+printf '{"text":"answer of %s%s"}\\n' "\${TELEGRAM_BOT:-first}" "$who" >> "$out"
 `;
 
 describe("two bots at the same time", () => {
@@ -211,8 +212,8 @@ describe("two bots at the same time", () => {
     rmSync(home, { recursive: true, force: true });
   }
   }, 120_000);
-  test("each answers only its own people", () => {
-    expect(side).toEqual({ first: ["41: answer of first"], family: ["42: answer of family"], further: 1 });
+  test("each answers only its own people, and only the first bot has an operator", () => {
+    expect(side).toEqual({ first: ["41: answer of first to its operator"], family: ["42: answer of family"], further: 1 });
   });
   test("one switched off reads nothing more, and the other goes on", () => {
     expect(off).toEqual({ asked: [off.asked[0], off.asked[0]], family: 1, first: 2 });
