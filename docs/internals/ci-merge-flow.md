@@ -44,7 +44,7 @@ GitHub lets an entry read only the saved ShellCheck results of main, never those
 | `pr.yml` secret-scan, leak-classes, security-scan | The same jobs. leak-classes reads the whole tree there, the other two the files of the entry |
 | `pr.yml` lint | The same job, its cheap checks of the whole tree. Not again: the lints of the change's own lines and the title, which the pull request already passed |
 | `pr.yml` pick, part, go, whole-lint, arch-package, program, queue-touched, tests | The same jobs. `queue-touched` runs only there |
-| `pr.yml` model-run, models | Not run: the pull request shows their answer, and its `tests` does not wait for it either |
+| `pr.yml` model-run, models | Not run: they are no required check, so they could not stop an entry. The pull request already showed their answer |
 | `pr.yml` started-results | Not run: it writes the results of the checks that the robot started for its own proposal as commit statuses, because the merge rule does not count a run started with `workflow_dispatch` |
 | `core.yml` plan, race, test, packages, build | `queue-touched.yml` core |
 | `controlplane.yml` controlplane-test | `queue-touched.yml` controlplane |

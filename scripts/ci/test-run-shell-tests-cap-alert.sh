@@ -220,15 +220,17 @@ fi
 
 list15="$sb/only15.txt"
 printf 'scripts/test-miss.sh\n' > "$list15"
-run15 GITHUB_EVENT_NAME=pull_request
+for event in pull_request merge_group; do
+run15 GITHUB_EVENT_NAME="$event"
 if [ "$rc" -eq 1 ] && grepq "$out" -E '^CAP-FAIL [^ ]*test-miss\.sh' && grepq "$out" -E '\[CAP EXCEEDED\] [^ ]*test-miss\.sh' && ! grepq "$out" -E '^CAP-ALERT'; then
-  pass "CA19: on a pull request a suite named in --only-list that hits its cap twice fails the run and is named"
+  pass "CA19 $event: a suite named in --only-list that hits its cap twice fails the run and is named"
 else
-  fail "CA19: rc=$rc (want rc 1, CAP-FAIL and CAP EXCEEDED for test-miss.sh, no CAP-ALERT) out: $out"
+  fail "CA19 $event: rc=$rc (want rc 1, CAP-FAIL and CAP EXCEEDED for test-miss.sh, no CAP-ALERT) out: $out"
 fi
+done
 run15 GITHUB_EVENT_NAME=push
 if [ "$rc" -eq 0 ] && grepq "$out" -E '^CAP-ALERT [^ ]*test-miss\.sh'; then
-  pass "CA20: outside a pull request the same list keeps the CAP-ALERT, rc 0"
+  pass "CA20: outside a pull request and a merge queue the same list keeps the CAP-ALERT, rc 0"
 else
   fail "CA20: rc=$rc (want rc 0, a CAP-ALERT for test-miss.sh) out: $out"
 fi
