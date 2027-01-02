@@ -4836,7 +4836,7 @@ check_c77_bridge_stale() {
                 "verify manually: $systemctl_bin --user show $unit -p ActiveEnterTimestamp --value"
             return 0 ;;
     esac
-    newest="$(git -C "$REPO_ROOT" log -1 --format=%H -- scripts/telegram scripts/lanes scripts/lib 2>/dev/null)" || return 0
+    newest="$(git -C "$REPO_ROOT" log -1 --format=%H -- scripts/telegram scripts/lanes scripts/lib)" || { emit INFO C77-bridge-stale "the newest commit of the bridge's code cannot be read, so its age is undetermined" "git -C $REPO_ROOT log -1"; return 0; }
     [ -n "$newest" ] || return 0
     commit_ts="$(bash "$SELF_DIR/lib/landed-at.sh" "$REPO_ROOT" "$newest" "$started_ts")" || return 0
     if [ "$commit_ts" -gt "$started_ts" ]; then
