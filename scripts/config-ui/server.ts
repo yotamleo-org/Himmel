@@ -1160,7 +1160,11 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
           .finally(() => { remoting = null; });
         return remoting.then((b) => json(b), () => json({ unavailable: { kind: "spawn" } }));
       }
-      if (path === "/api/keys" && req.method === "GET") return json(redactOut(await keyList(keyOpts)));
+      if (path === "/api/keys" && req.method === "GET") {
+        const asked = url.searchParams.get("project"), project = projectsNow().list.find((p) => p.name === asked);
+        if (asked !== null && !project) return json({ error: "unknown project" }, 400);
+        return json(redactOut(await keyList(keyOpts, project)));
+      }
       if (path === "/api/vm" && req.method === "GET") { const v = readVm(); return json(redactOut(v.body), v.status); }
       if (path === "/api/review-gate" && req.method === "GET") { const g = readGate(env); return json(redactOut(g.body), g.status); }
       if (path === "/api/fleet-cap" && req.method === "GET") { const c = readCap(capEnvFile(), env); return json(redactOut(c.body), c.status); }
@@ -1188,10 +1192,12 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
         }
         if (path === "/api/keys/connect") return locked(async () => saved(await vaultConnect(b as Record<string, unknown>, keyOpts)));
         if (path === "/api/config/key") {
-          const held = await keyringNames(setupOpts.himmelRoot, setupOpts.env);
+          const asked = (b as Record<string, unknown>).project, project = projectsNow().list.find((p) => p.name === asked);
+          if (asked !== undefined && !project) return json({ error: "unknown project" }, 400);
+          const held = project ? await keyringNames(project.path, setupOpts.env, ["--project"]) : await keyringNames(setupOpts.himmelRoot, setupOpts.env);
           return setupWriteRoute(() => {
-            const r = keyWrite(b as Record<string, unknown>, setupOpts, held);
-            if (r.status === 200) forgetTest(keyOpts, String(r.body.name));
+            const r = keyWrite(b as Record<string, unknown>, setupOpts, held, project);
+            if (r.status === 200 && !project) forgetTest(keyOpts, String(r.body.name));
             return r;
           });
         }

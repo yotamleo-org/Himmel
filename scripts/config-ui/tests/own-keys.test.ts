@@ -1,7 +1,7 @@
-// Promise: a key under a name of the user's own is saved only with the page's password, stands in the list without its value, reaches a script that asks for it by name, and no name of Himmel's own is taken.
+// Promise: a key under a name of the user's own, for the computer or for one project, is saved only with the page's password, stands in the list without its value, reaches a script that asks for it by name, and no name of Himmel's own is taken.
 import { test, expect, beforeEach, afterEach, setDefaultTimeout } from "bun:test";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startServer } from "../server";
@@ -12,7 +12,7 @@ const PAGE = "t".repeat(64);
 const TOOL = join(import.meta.dir, "../../lib/himmel-secrets");
 const SEAMS = ["HIMMELCTL_OPERATOR_PROC", "HIMMEL_LUNA_CONFIG_PATH"] as const;
 let before: Record<string, string | undefined> = {};
-let dir = "", password = "", base = "";
+let dir = "", password = "", base = "", shop = "", blog = "";
 let env: Record<string, string> = {};
 let stop: (() => void) | null = null;
 
@@ -27,9 +27,14 @@ beforeEach(async () => {
   const home = join(dir, "home");
   mkdirSync(join(home, ".himmel"), { recursive: true });
   Object.assign(process.env, { HIMMELCTL_OPERATOR_PROC: OPERATOR_CLEAN, HIMMEL_LUNA_CONFIG_PATH: join(home, ".himmel", "config.json") });
+  [shop, blog] = ["shop", "blog"].map((name) => join(realpathSync(dir), name));
+  for (const path of [shop, blog]) execFileSync("git", ["init", "-q", path]);
+  const cache = join(dir, "cache");
+  mkdirSync(cache);
+  writeFileSync(join(cache, "state.json"), JSON.stringify({ targets: Object.fromEntries([shop, blog].map((path) => [path, { adoptedAt: "2027-01-01T00:00:00Z" }])) }));
   const login = sessionStub(dir);
   password = login.password;
-  env = { CONFIG_UI_IDLE_MS: "60000", HIMMEL_CONFIG_DIR: join(home, ".himmel"), ...login.env, HOME: home, HIMMEL_SECRETS_KEYRING: "" };
+  env = { HIMMELCTL_CACHE_DIR: cache, CONFIG_UI_IDLE_MS: "60000", HIMMEL_CONFIG_DIR: join(home, ".himmel"), ...login.env, HOME: home, HIMMEL_SECRETS_KEYRING: "" };
   const s = startServer({ onIdle: () => {}, port: 0, token: PAGE, env });
   stop = () => s.stop();
   base = `http://127.0.0.1:${s.port}`;
@@ -41,8 +46,8 @@ afterEach(() => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-const save = async (name: string, value: unknown, pass = password) => {
-  const r = await fetch(`${base}/api/config/key`, { method: "POST", headers: { "x-himmel-token": PAGE, "content-type": "application/json", origin: base }, body: JSON.stringify({ name, value, password: pass }) });
+const save = async (name: string, value: unknown, pass = password, project?: string) => {
+  const r = await fetch(`${base}/api/config/key`, { method: "POST", headers: { "x-himmel-token": PAGE, "content-type": "application/json", origin: base }, body: JSON.stringify({ name, value, password: pass, project }) });
   const text = await r.text();
   return { status: r.status, text, body: JSON.parse(text) };
 };
@@ -64,6 +69,24 @@ test("a key of the user's own is saved, listed, replaced, handed to a script by 
   expect(said.trim()).toBe("shop-value-2");
   expect((await save("SHOP_STATS_KEY", null)).body.done).toBe("removed");
   expect(await own()).toEqual([]);
+});
+
+test("a key of one project goes before the one for all, and no other project gets it", async () => {
+  const given = (cwd: string) => execFileSync("bash", [TOOL, "exec", "--keys", "SHOP_STATS_KEY", "--", "bash", "-c", "echo ${SHOP_STATS_KEY-none}"], { cwd, env: { ...process.env, ...env }, encoding: "utf8" }).trim();
+  const first = await save("SHOP_STATS_KEY", "shop-value-own", password, "shop");
+  expect({ status: first.status, body: first.body }).toEqual({ status: 200, body: { name: "SHOP_STATS_KEY", project: "shop", stored: true, store: "keyring", done: "saved" } });
+  expect([given(shop), given(blog)]).toEqual(["shop-value-own", "none"]);
+  await save("SHOP_STATS_KEY", "shop-value-all");
+  expect([given(shop), given(blog)]).toEqual(["shop-value-own", "shop-value-all"]);
+  const of = async (project: string) => (await (await fetch(`${base}/api/keys?project=${project}`, { headers: { "x-himmel-token": PAGE } })).json());
+  expect((await of("shop")).projectKeys).toMatchObject([{ name: "SHOP_STATS_KEY", custom: true, kept: "keyring" }]);
+  expect((await of("blog")).projectKeys).toEqual([]);
+  expect((await save("SHOP_STATS_KEY", null, password, "shop")).body.done).toBe("removed");
+  expect(given(shop)).toBe("shop-value-all");
+  const start = ring();
+  for (const [name, project] of [["SHOP_STATS_KEY", "nowhere"], ["SHOP_STATS_KEY", shop], ["OPENAI_API_KEY", "shop"], ["HIMMEL_VAULT_TOKEN", "shop"]]) expect([name, (await save(name, "shop-value", password, project)).status]).toEqual([name, 400]);
+  expect((await save("SHOP_STATS_KEY", "shop-value", "guess", "shop")).status).toBe(401);
+  expect(ring()).toBe(start);
 });
 
 test("a name that Himmel uses, or that does not read like a key, is refused", async () => {

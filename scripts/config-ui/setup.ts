@@ -15,6 +15,7 @@ import { telegramGroups } from "./telegram-groups";
 import { keyringState, keyringUnlocked, putSecret, removeSecret } from "../lib/resolve-secrets.mjs";
 import { projectModeForge, projectModeIdRequired } from "../lib/project-mode.mjs";
 import manifest from "../himmelctl/lib/secrets-manifest.json";
+import type { Project } from "./projects";
 import { REDACTED } from "../himmelctl/lib/redact.js";
 
 const execFileAsync = promisify(execFile);
@@ -240,23 +241,25 @@ const known = new Set([...savable, ...(manifest.stationSecrets as Entry[])].map(
 /** A key under a name of the user's own: no name that Himmel uses itself, and one that reads like a key, so that no setting of another program is stored as one. */
 export const ownName = (name: string): boolean => /^(?!HIMMEL|TELEGRAM_)[A-Z][A-Z0-9_]{0,56}_(KEY|TOKEN|SECRET|PASSWORD)$/.test(name) && !known.has(name);
 
-function keyringWrite(name: string, value: unknown, o: SetupOpts, had = false): SecretResult {
+function keyringWrite(name: string, value: unknown, o: SetupOpts, had = false, project?: Project): SecretResult {
+  const root = project?.path ?? o.himmelRoot, flags = project ? ["--project"] : [], target = project ? `${name} (${project.name})` : name;
   const what = name === VAULT_TOKEN ? "the vault's token" : "this key";
   if (value !== null && (typeof value !== "string" || !/^\S+$/.test(value) || isRedactedSentinel(value))) return fail(400, `${what} is one word without spaces`);
-  const no = (error: string): SecretResult => ({ status: 409, body: { error }, audit: { action: value === null ? "secret.remove" : "secret.set", target: name, ok: false } });
+  const no = (error: string): SecretResult => ({ status: 409, body: { error }, audit: { action: value === null ? "secret.remove" : "secret.set", target, ok: false } });
   if (!keyringUnlocked(o.himmelRoot, o.env)) return no(`${what} is kept only in the keyring, and the keyring is not open; unlock it, then try again`);
-  const done = value === null ? removeSecret(o.himmelRoot, name, o.env) : putSecret(o.himmelRoot, name, value as string, o.env);
+  const done = value === null ? removeSecret(root, name, o.env, flags) : putSecret(root, name, value as string, o.env, flags);
   if (!done) return no("the key store did not take the change; nothing was changed");
-  return { status: 200, body: { name, stored: value !== null, store: value === null ? null : "keyring", done: value === null ? "removed" : had ? "replaced" : "saved" }, audit: { action: value === null ? "secret.remove" : "secret.set", target: name, ok: true } };
+  return { status: 200, body: { name, ...(project ? { project: project.name } : {}), stored: value !== null, store: value === null ? null : "keyring", done: value === null ? "removed" : had ? "replaced" : "saved" }, audit: { action: value === null ? "secret.remove" : "secret.set", target, ok: true } };
 }
 
 /** POST /api/config/key, after the page's password: one key saved (value) or removed (null). The answer says whether a key is stored and where, never its value. */
-export function keyWrite(b: Record<string, unknown>, o: SetupOpts, held: string[]): SecretResult {
+export function keyWrite(b: Record<string, unknown>, o: SetupOpts, held: string[], project?: Project): SecretResult {
   if (typeof b.name !== "string" || b.value === undefined) return fail(400, "name and value are needed");
   const gate = operatorCheck({ requireTty: false });
   if (!gate.ok) return fail(403, `a key is operator-only: ${gate.reasons.join("; ")}`);
+  if (project && !ownName(b.name)) return fail(400, "only a key under a name of your own can belong to one project");
   if (b.name === VAULT_TOKEN) return keyringWrite(b.name, b.value, o);
-  if (ownName(b.name)) return keyringWrite(b.name, b.value, o, held.includes(b.name));
+  if (ownName(b.name)) return keyringWrite(b.name, b.value, o, held.includes(b.name), project);
   if (!savable.some((e) => e.name === b.name)) return fail(400, known.has(b.name) || /^(HIMMEL|TELEGRAM_)/.test(b.name) ? "Himmel uses this name itself; take another one" : "a name has capital letters, digits and _, and ends in _KEY, _TOKEN, _SECRET or _PASSWORD");
   const change = b.value === null ? { name: b.name, op: "remove" } : { name: b.name, op: "set", value: b.value };
   const had = secretState(b.name, ctxOf(o)).stored;

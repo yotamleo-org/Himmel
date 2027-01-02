@@ -106,9 +106,9 @@ export async function keyLayers(root, names, env) {
   return { state, layers };
 }
 
-/** The names, never the values, of every key in the keyring; none while it is locked. */
-export async function keyringNames(root, env) {
-  const { stdout } = await runAsync(['status', '--root', root], env);
+/** The names, never the values, of every key in the keyring, or with --project in flags of every key that belongs to the project at root; none while it is locked. */
+export async function keyringNames(root, env, flags = []) {
+  const { stdout } = await runAsync(['status', '--root', root, ...flags], env);
   return [...stdout.matchAll(/^keyring item: (\w+)$/gm)].map(([, name]) => name);
 }
 
