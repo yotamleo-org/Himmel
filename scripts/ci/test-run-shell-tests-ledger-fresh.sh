@@ -255,7 +255,7 @@ scripts/test-adopt-hooks-chain.sh	72
 scripts/test-adopt-hooks-gates.sh	90
 scripts/test-adopt-merge-gate.sh	119
 scripts/test-adopt-provenance.sh	231
-scripts/test-adopt-sequences.sh	356
+scripts/test-adopt-sequences.sh	74
 scripts/test-check-ci-cache.sh	66
 scripts/test-check-ci-run.sh	14
 scripts/test-check-ci.sh	330
