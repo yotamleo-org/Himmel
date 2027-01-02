@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expandHooks, listBeside } from '../codex/hook-chains.mjs';
-import { unwrap } from '../himmel/go-phase.mjs';
+import { pluginToday, unwrap } from '../himmel/go-phase.mjs';
 import { readPhaseEntry } from '../hooks/wire-hook-bash.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -97,7 +97,7 @@ const DIRECT = [
 ];
 
 function claudeEntry(command) {
-  const ws = words(command);
+  const ws = words(pluginToday(command));
   const engine = engineForm(ws);
   if (engine) {
     const skip = scopeSkip(ws);

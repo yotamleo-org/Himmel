@@ -229,6 +229,12 @@ test("the version is chosen by name, No version is one of them, and an unknown o
   for (const q of ["?version=v7", "?version=", "?version=..%2F..", "?part=closed&version=v7", "?part=wrong"]) expect([q, (await ask(q)).status]).toEqual([q, 400]);
 });
 
+test("part=follow gives what a pull request went through, and no events for one that nobody knows", async () => {
+  const { ask } = boot();
+  expect(await (await ask("?part=follow&pr=o%2Fn%2312")).json()).toMatchObject({ events: [{ step: "upload", text: "Uploaded, the pull request is open" }] });
+  for (const pr of ["o%2Fn%23999", "..%2Fx", ""]) expect(await (await ask(`?part=follow&pr=${pr}`)).json()).toEqual({ events: null });
+});
+
 test("part=ticket gives a ticket of any version, and 404 for a key nobody knows", async () => {
   const { ask } = boot();
   expect(await (await ask("?part=ticket&t=PROJ-1")).json()).toMatchObject({ key: "PROJ-1", version: "v1.9.1", done: true, merged: [{ number: 101, title: "feat(calendar): [PROJ-1] open on today" }] });
