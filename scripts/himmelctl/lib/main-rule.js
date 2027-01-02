@@ -4,7 +4,7 @@ const { spawnSync } = require('node:child_process');
 
 const NAME = 'Himmel: checks before the main branch';
 const WORDS = {
-  question: (branch, checks) => `GitHub can refuse a change to ${branch} while a check is red, also when you click Merge yourself.\nA change then needs a pull request, and these checks must be green:\n${checks.map((c) => `  - ${c.context}`).join('\n')}\nTurn this on? [y/N] `,
+  question: (branch, checks) => `GitHub has a Merge button. Shall Himmel lock it while a test is red? Then nobody can merge a change with a red test by accident, not even you. Every change then goes through a pull request. You can unlock it at any time.\nFor changes to ${branch}, these must be green:\n${checks.map((c) => `  - ${c.context}`).join('\n')}\nLock it? [y/N] `,
   plan: 'GitHub offers this rule for a private repository only with a paid plan. Until then, only the merges that an agent makes are checked, on this computer.',
   noChecks: 'No check ran on every one of the last merged pull requests, so there is nothing that GitHub could wait for. Add a check to the project first, for example its tests.',
   notAdmin: 'Only an admin of the repository can set this rule.',

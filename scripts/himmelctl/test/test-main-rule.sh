@@ -103,7 +103,7 @@ himmelctl_in_fixture() {
 }
 fresh
 himmelctl_in_fixture y install --scope project
-says "the documented install asks in the user's own terminal" "Turn this on? [y/N]"
+says "the documented install asks in the user's own terminal" "GitHub has a Merge button. Shall Himmel lock it while a test is red? Then nobody can merge a change with a red test by accident, not even you. Every change then goes through a pull request. You can unlock it at any time."
 if [ "$(rules)" = 1 ]; then ok "and a yes there sets the rule"; else bad "the yes at the install"; fi
 HIMMELCTL_CACHE_DIR="$work/cache" node "$root/scripts/himmelctl/lib/state.js" add-target "$work/project" > "$work/out" 2>&1 || bad "the project is not on the list"
 himmelctl_in_fixture "" uninstall --yes

@@ -86,7 +86,7 @@ No remote: finish with the next two lines. With a remote: push the branch and op
     node ~/himmel/scripts/himmelctl/bin.js status
 For a project on GitHub, run this too, which only looks:
     node ~/himmel/scripts/himmelctl/bin.js main-rule
-If it names a command that sets a rule, ask me: "Shall GitHub itself refuse a change while a check is red, also when you click Merge yourself?" If I say yes, give me the command for my own terminal. Do not run it yourself.
+If it names a command that sets a rule, ask me: "GitHub has a Merge button. Shall Himmel lock it while a test is red? Then nobody can merge a change with a red test by accident, not even you. Every change then goes through a pull request. You can unlock it at any time." If I say yes, give me the command for my own terminal. Do not run it yourself.
 Then tell me how to see it work. With Claude Code: I start it in a project and ask it to change a tracked file with its Edit tool. It must refuse and name a worktree. With Codex: I open it there, type /hooks and approve the checks. With every agent git checks my commits: I ask it to commit something on main or master, and git must refuse. If the project's main branch has another name, tell me that this protection does not cover it. In a project with its own .pre-commit-config.yaml git runs only that list, unless the installer said "falling back to native gates": tell me that, and that this page names the Himmel hooks to add.
 End with a short table: project, vault or none, committed or waiting for my merge, anything red.
 ```
