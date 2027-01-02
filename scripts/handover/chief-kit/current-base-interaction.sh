@@ -983,24 +983,25 @@ st_lock_stale() {
 }
 
 st_log_step() {
-    local line="$1" dir logf lk nx why="$S/log.why" have=0 n=0 stale=0 sz stamp gen lines sha rc=0
+    local line="$1" dir logf lk nx why="$S/log.why" have=0 cut=0 stale=0 sz stamp gen lines sha rc=0
     dir="$(rec_dir)"
     logf="$dir/status.log" lk="$dir/status.log.lock" nx="$dir/status.log.next"
     if ! mkdir -p "$dir" || [ ! -w "$dir" ]; then printf 'log directory not writable' > "$why"; return 1; fi
     if [ "$PF_SHA" != - ] && [ ! -f "$dir/floors/$PF_SHA" ]; then
         if ! { mkdir -p "$dir/floors" && atomic_write "$dir/floors/$PF_SHA" < "$W/floor.primary"; }; then printf 'floor file not written' > "$why"; rc=1; fi
     fi
-    trap 'if [ "$have" = 1 ]; then rmdir "$lk"; fi; exit 143' TERM
+    trap 'cut=1' TERM
     while ! mkdir "$lk" 2> /dev/null; do
+        if [ "$cut" -eq 1 ]; then printf 'log lock busy' > "$why"; return 1; fi
         if [ "$stale" -eq 0 ]; then
             stale=1
             if st_lock_stale "$lk"; then rmdir "$lk" 2> /dev/null; continue; fi
         fi
-        n=$((n + 1))
-        if [ "$n" -gt 25 ]; then printf 'log lock busy' > "$why"; return 1; fi
         sleep 0.02
     done
     have=1
+    trap 'if [ "$have" = 1 ]; then rmdir "$lk"; fi; exit 143' TERM
+    if [ "$cut" -eq 1 ]; then rmdir "$lk"; printf 'log lock busy' > "$why"; return 1; fi
     if [ "${HIMMEL_TEST:-}" = 1 ] && [ "${INTERACTION_TEST_STALL:-}" = status-log-hold ]; then trap '' TERM; sleep 60; fi
     if [ ! -e "$logf" ] && [ -e "$nx" ]; then
         if ! mv "$nx" "$logf"; then
@@ -1012,10 +1013,8 @@ st_log_step() {
         rm -f "$nx"
     fi
     if [ -f "$logf" ] && [ ! -L "$logf" ]; then
-        sz=$(wc -c < "$logf" | tr -d ' ')
-        stamp=$(date -u +%Y%m%dT%H%M%SZ)
-        gen="$logf.$stamp"
-        if [ "$sz" -gt 5242880 ] && [ ! -e "$gen" ]; then
+        sz=$(wc -c < "$logf")
+        if [ "$sz" -gt 5242880 ] && stamp=$(date -u +%Y%m%dT%H%M%SZ) && gen="$logf.$stamp" && [ ! -e "$gen" ]; then
             lines=$(wc -l < "$logf" | tr -d ' ')
             sha=$(sha256_stdin < "$logf")
             if ! { printf '# prev=%s lines=%s sha256=%s\n' "status.log.$stamp" "$lines" "$sha" > "$nx" && mv "$logf" "$gen" && mv "$nx" "$logf"; }; then
