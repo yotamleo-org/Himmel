@@ -12,8 +12,9 @@ import { makeTmpDir } from '../lib/test-tmpdir.mjs';
 const HERE = dirname(fileURLToPath(import.meta.url));
 const WRAPPER = join(HERE, 'guardrail-skip-in-himmel.js');
 const GUARD = 'block-read-secrets.sh';
+const CURSOR_READ = readFileSync(join(HERE, 'fixtures/harness-tool-translation/cursor-Read.json'), 'utf8');
 
-function runWrapper({ projectDir, declares, bash, script }) {
+function runWrapper({ projectDir, declares, bash, script, input = '{}', guardExit = 0 }) {
   const work = makeTmpDir('gskip-');
   const proj = projectDir ?? join(work, 'proj');
   mkdirSync(join(proj, '.claude'), { recursive: true });
@@ -23,7 +24,7 @@ function runWrapper({ projectDir, declares, bash, script }) {
   );
   const marker = join(work, 'ran.marker');
   const guardPath = script ?? join(work, GUARD);
-  writeFileSync(guardPath, `#!/usr/bin/env bash\necho ran > "${marker.replace(/\\/g, '/')}"\nexit 0\n`);
+  writeFileSync(guardPath, `#!/usr/bin/env bash\necho ran > "${marker.replace(/\\/g, '/')}"\nexit ${guardExit}\n`);
   try { chmodSync(guardPath, 0o755); } catch { }
 
   const env = { ...process.env, CLAUDE_PROJECT_DIR: proj };
@@ -32,7 +33,7 @@ function runWrapper({ projectDir, declares, bash, script }) {
 
   let code = 0;
   try {
-    execFileSync(process.execPath, [WRAPPER, guardPath], { env, input: '{}', stdio: ['pipe', 'ignore', 'ignore'] });
+    execFileSync(process.execPath, [WRAPPER, guardPath], { env, input, stdio: ['pipe', 'ignore', 'ignore'] });
   } catch (e) {
     code = typeof e.status === 'number' ? e.status : -1;
   }
@@ -62,6 +63,27 @@ test('skips (exit 0, no bash spawn) when project settings declare the guardrail'
   const r = runWrapper({ declares: true, bash });
   assert.equal(r.code, 0);
   assert.equal(r.ran, false, 'guardrail must NOT run when project already declares it');
+});
+
+test('runs the guardrail for a Cursor call although the project declares it', () => {
+  const r = runWrapper({ declares: true, bash: '/bin/bash', input: CURSOR_READ });
+  assert.equal(r.code, 0);
+  assert.equal(r.ran, true, 'Cursor may have dropped the project settings, so the guardrail must run');
+});
+
+test('a guardrail that refuses a Cursor call stops it', () => {
+  const r = runWrapper({ declares: true, bash: '/bin/bash', input: CURSOR_READ, guardExit: 2 });
+  assert.equal(r.code, 2);
+});
+
+test('still skips the same call from Claude, and a call it cannot read', () => {
+  const claude = JSON.parse(CURSOR_READ);
+  delete claude.cursor_version;
+  for (const input of [JSON.stringify(claude), 'not json']) {
+    const r = runWrapper({ declares: true, bash: '/bin/bash', input });
+    assert.equal(r.code, 0);
+    assert.equal(r.ran, false);
+  }
 });
 
 test('runs the resolved bash guardrail when the project does not declare it', () => {
