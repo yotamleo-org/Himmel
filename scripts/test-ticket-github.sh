@@ -149,6 +149,17 @@ git init -q --separate-git-dir "$T/barn-git" "$T/barn"
 git -C "$T/barn" config user.name t
 eq "Git's data stands elsewhere: the first ticket" 'LOCAL-1' "$(cd "$T/barn" && ticket new 'Sweep the floor' 2>&1)"
 eq "and the list is in the project" 1 "$(find "$T/barn/handovers" -name LOCAL-1.md | wc -l | tr -d ' ')"
+mkdir "$T/meta"
+git init -q --separate-git-dir "$T/meta/.git" "$T/mill"
+git -C "$T/mill" config user.name t
+git -C "$T/mill" config user.email t@example.invalid
+git -C "$T/mill" config core.worktree "$T/mill"
+git -C "$T/mill" commit -q --allow-empty -m start
+git -C "$T/mill" worktree add -q "$T/mill-2"
+out=$(cd "$T/mill-2" && ticket new 'Grease the wheel' 2>&1); rc=$?
+eq "a worktree that cannot know the main folder: exit" 2 "$rc"
+has "says what to set" 'set HANDOVER_DIR' "$out"
+eq "and writes nothing beside Git's data" '' "$(find "$T/meta/handovers" 2>/dev/null)"
 out=$(TRACKER=none ticket list 2>&1); rc=$?
 eq "no tickets: exit" 4 "$rc"
 

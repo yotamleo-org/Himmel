@@ -32,8 +32,7 @@ _tracker_local_store() {
         if [ "$(git rev-parse --absolute-git-dir)" = "$common" ]; then
             main=$(git rev-parse --show-toplevel) || return 2
         else
-            main=$(dirname "$common")
-            [ "$common" = "$main/.git" ] || { echo "tracker(local): cannot find the main folder of this project (set HANDOVER_DIR)" >&2; return 2; }
+            main=$(git -C "$(dirname "$common")" rev-parse --show-toplevel 2>/dev/null) && [ "$common" = "$main/.git" ] || { echo "tracker(local): cannot find the main folder of this project (set HANDOVER_DIR)" >&2; return 2; }
         fi
         root="$main/handovers"
     fi
