@@ -183,7 +183,7 @@ put_back_late_row() (
 carry_late_rows() {
     local smanifest="${doc%.md}.fleet.json" pmanifest="" pmoved carried_at late ncarry nfail cdoc clabel clane cll carm cargs
     [ -f "$smanifest" ] && [ ! -e "$smanifest.carried" ] || return 0
-    if ! pmanifest="$(jq -r 'if type == "object" and ((.carried_from // "") | type == "string") then .carried_from // empty else error end' "$smanifest" 2>/dev/null)"; then
+    if ! pmanifest="$(jq -r '.carried_from // empty' "$smanifest" 2>/dev/null)"; then
         echo "warning: could not read $smanifest; CARRY skipped"
         return 0
     fi

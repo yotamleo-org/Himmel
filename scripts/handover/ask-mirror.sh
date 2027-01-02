@@ -28,7 +28,7 @@ if . "$REPO/scripts/lib/load-dotenv.sh" 2>/dev/null; then load_dotenv HANDOVER_D
 # shellcheck source=../lib/timeout-bin.sh
 . "$REPO/scripts/lib/timeout-bin.sh"
 if ! root="$(handover_root 2>/dev/null)"; then
-    echo "ask-mirror: no handover root, nothing posted" >&2
+    [ -z "${HANDOVER_DIR:-}" ] || echo "ask-mirror: HANDOVER_DIR is not a folder, nothing posted" >&2
     exit 0
 fi
 [ -n "$root" ] || exit 0
@@ -44,7 +44,7 @@ token_dir="${XDG_RUNTIME_DIR:-/tmp}/himmel-queue-lock"
 chief_doc=""
 [ -n "$own" ] || for lockdir in "$root"/.locks/queue/*-console.lock "$root"/.locks/queue/*-chief.lock; do
     [ -f "$lockdir/owner.json" ] || continue
-    if ! doc="$(jq -r 'if type == "object" and ((.handover // "") | type == "string") then .handover // empty else error end' "$lockdir/owner.json" 2>/dev/null)"; then
+    if ! doc="$(jq -r '.handover // empty' "$lockdir/owner.json" 2>/dev/null)"; then
         echo "ask-mirror: cannot read $lockdir/owner.json" >&2
         continue
     fi
