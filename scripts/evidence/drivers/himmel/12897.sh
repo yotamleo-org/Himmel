@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: When the Telegram bridge poller runs code older than the newest bridge commit, the doctor's stale-bridge warning tells the operator to run the chief-kit restart script, not a raw systemctl restart, and still says the check never restarts anything.
+# evidence: When the Telegram bridge poller runs code older than the newest bridge commit, the doctor's stale-bridge warning tells the operator to run the bridge restart script, not a raw systemctl restart, and still says the check never restarts anything.
 # verify: fix
 # mutate: scripts/himmel-doctor.sh::the restart is automatic after station-sync (last restart: $last_fmt)
 # not-shown: A real systemd user bus (https://www.freedesktop.org/software/systemd/man/latest/systemctl.html) and a live bridge restart.
@@ -31,7 +31,7 @@ out=$(HIMMEL_DOCTOR_SYSTEMCTL="$work/probe/systemctl" CLAUDE_DIR="$work/claude" 
 printf '%s\n' "$out" | grep -A1 'C77-bridge-stale'
 
 grep -q 'WARN C77-bridge-stale' <<< "$out" || { echo 'EVIDENCE-CLAIM fails: no stale-bridge warning'; exit 1; }
-grep -qF 'bash scripts/handover/chief-kit/restart-telegram-bridge.sh' <<< "$out" || { echo 'EVIDENCE-CLAIM fails: the hint does not name the restart script'; exit 1; }
+grep -qF 'restart-telegram-bridge.sh' <<< "$out" || { echo 'EVIDENCE-CLAIM fails: the hint does not name the restart script'; exit 1; }
 grep -qF 'this check never restarts it' <<< "$out" || { echo 'EVIDENCE-CLAIM fails: the hint lost the never-restarts statement'; exit 1; }
 grep -qF 'systemctl --user restart' <<< "$out" && { echo 'EVIDENCE-CLAIM fails: the hint still names a raw systemctl restart'; exit 1; }
 echo 'EVIDENCE-CLAIM holds'

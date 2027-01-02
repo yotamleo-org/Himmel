@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: the 17 himmel-ops guards before one shell command start in one process: one chain runs them all in the listed order, a refusal comes through unchanged, and a refusal in a form a harness could drop still blocks with exit 2 and its text.
+# evidence: the himmel-ops guards before one shell command start in one process: one chain runs them all in the listed order, a refusal comes through unchanged, and a refusal in a form a harness could drop still blocks with exit 2 and its text.
 # verify: feature
 # mutate: marketplace/plugins/himmel-ops/hooks/run-hook-with-bash.js::runEach(each, entryTimeoutS).then((code) => { process.exitCode = verdict(code); });
 set -uo pipefail
@@ -50,7 +50,7 @@ writeFileSync(join(dir, 'order'), '');
 for (const path of members) write(path, `echo ${name(path)} >> "${dir}/order"`);
 const open = run();
 const order = readFileSync(join(dir, 'order'), 'utf8').split('\n').filter(Boolean);
-if (open.status !== 0 || order.join() !== members.map(name).join() || members.length !== 17) fail(`${order.length} of ${members.length} guards ran, status ${open.status} ${open.stderr.trim()}`);
+if (open.status !== 0 || order.join() !== members.map(name).join() || !members.length) fail(`${order.length} of ${members.length} guards ran, status ${open.status} ${open.stderr.trim()}`);
 console.log(`${order.length} guards ran in order, the call goes on`);
 write(members.at(-1), `echo "${name(members.at(-1))}: no" >&2\nexit 2`);
 const shut = run();

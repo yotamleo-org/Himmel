@@ -25,7 +25,7 @@ printf '{"name":"mp","plugins":[]}\n' > "$w/mp/.claude-plugin/marketplace.json"
 printf '{"mp":{"installLocation":"%s/mp"}}\n' "$w" > "$w/sb/.claude/plugins/known_marketplaces.json"
 plug_id="a$(printf '\100')mp"
 jq -n --arg r "$w/plug/a" --arg k "$plug_id" '{version:2,plugins:{($k):[{scope:"user",installPath:$r,version:"1"}]}}' > "$w/sb/.claude/plugins/installed_plugins.json"
-jq -n --arg k "$plug_id" '{floor:[$k],base:[],profiles:{"worker-impl":{enable:[]},"chief":{enable:[]}},mcpCatalog:{"himmel-bus":{command:"npm",args:["--prefix","${HIMMEL_REPO}/marketplace/plugins/himmel-bus","run","--silent","start"]}}}' > "$w/pp.json"
+jq -n --arg k "$plug_id" --slurpfile reg "$reg" '{floor:[$k],base:[],profiles:([$reg[0].profiles | .worker, .chief | .fromProfiles[]] | map({key:.,value:{enable:[]}}) | from_entries),mcpCatalog:{"himmel-bus":{command:"npm",args:["--prefix","${HIMMEL_REPO}/marketplace/plugins/himmel-bus","run","--silent","start"]}}}' > "$w/pp.json"
 
 for sk in $(jq -r '(.profiles.worker.skillAllow + .profiles.chief.skillAllow) | unique[]' "$reg"); do
     mkdir -p "$w/plug/a/skills/$sk"
