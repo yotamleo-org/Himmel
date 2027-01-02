@@ -6,7 +6,7 @@ import { confPathOk, ownConfProblem, projectConfPath, sets } from "../himmelctl/
 import type { ChildResult } from "./lock";
 
 type Option = { value: string; label: string; help?: string; logo?: string; ask?: string; blocked?: string };
-export type Page = { path: string; section: string; item: string; title: string; help?: string; options?: Option[]; input?: "folder" | "text"; default?: string; effect?: string };
+export type Page = { path: string; section: string; item: string; title: string; help?: string; options?: Option[]; input?: "folder" | "text" | "lines"; default?: string; from?: string; blocked?: string; broken?: string; effect?: string };
 export type Row = { path: string; layer: string; protected: boolean; choice: string | null; perProject?: boolean; common?: string | null; name?: string; page: Page };
 export type Change = { path: string; value: string | null; argv: string[] };
 /** project null: the whole computer. `inView`: old values go back from the folder of the project that is shown. */
@@ -14,16 +14,18 @@ export type Place = { project: string | null; changes: Change[]; inView?: boolea
 export type Saved = { project: string | null; path: string; ok: boolean; error?: string };
 export type HistoryRow = { id: string; time: string; path: string; layer: string; project?: string; source: "page" | "command"; from?: unknown; to?: unknown; secret?: "saved" | "replaced" | "removed"; tooLong?: boolean; canPutBack: boolean };
 
-const PAGES: Page[] = (configKeys.keys as { page?: Page }[]).flatMap((k) => (k.page ? [k.page] : []));
+const PAGES: Page[] = [...(configKeys.keys as { page?: Page }[]).flatMap((k) => (k.page ? [k.page] : [])), ...(configKeys.sections as { pages?: Page[] }[]).flatMap((s) => s.pages ?? [])];
 const PER_PROJECT = (configKeys.keys as { name: string; project?: boolean; page?: Page }[]).flatMap((k) => (k.project && k.page ? [{ name: k.name, path: k.page.path }] : []));
 const NAME_OF = new Map((configKeys.keys as { name: string; page?: Page }[]).flatMap((k) => (k.page ? [[k.page.path, k.name] as const] : [])));
 const TEXT_OK = /^(?!--)[^\u0000-\u001f\u007f]{1,500}$/;
+const LINES_OK = /^(?!--?(?!-)\S*$)[^\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]{1,3000}$/;
 
 export class SettingsError extends Error {}
 
 function refusal(page: Page, value: unknown, yes: boolean): string | null {
   if (value === null) return null;
   if (typeof value !== "string") return "the value must be text";
+  if (page.input === "lines") return LINES_OK.test(value) ? null : "cannot be saved like this; write up to 3000 characters, and more than one word with a dash in front";
   if (!page.options) return (page.input === "folder" ? confPathOk(value) : TEXT_OK.test(value)) ? null : page.input === "folder" ? "write the whole path of the folder, from / on" : "this text cannot be saved";
   const option = page.options.find((o) => o.value === value);
   if (!option) return `choose one of: ${page.options.map((o) => o.label).join(", ")}`;

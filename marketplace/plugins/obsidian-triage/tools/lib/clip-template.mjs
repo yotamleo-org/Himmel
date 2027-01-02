@@ -34,25 +34,32 @@ export function ownPlaces(vault, kind) {
   ];
 }
 
-function readOwn({ name, path }) {
-  let form;
-  try {
-    form = readFileSync(path, "utf8").replace(/\r\n/g, "\n").trim();
-  } catch (e) {
-    if (e.code === "ENOENT") return null;
-    throw new Error(`${name} cannot be read (${e.code || e.message})`);
-  }
+export const cleanForm = (text) => text.replace(/\r\n/g, "\n").trim();
+
+/** Throws for a form nothing can be saved with. */
+export function checkForm(name, form) {
   if (!form) throw new Error(`${name} is empty`);
   const known = WORDS.map((w) => `{{${w}}}`).join(" ");
   for (const [word, key] of form.matchAll(WORD_RE)) {
     if (!WORDS.includes(key)) throw new Error(`${name}: ${word} is not known (known: ${known})`);
   }
+}
+
+function readOwn({ name, path }) {
+  let form;
+  try {
+    form = cleanForm(readFileSync(path, "utf8"));
+  } catch (e) {
+    if (e.code === "ENOENT") return null;
+    throw new Error(`${name} cannot be read (${e.code || e.message})`);
+  }
+  checkForm(name, form);
   return form;
 }
 
 /** The user's own form for this kind, { name, form }, or null while Himmel's counts. */
-export function ownForm(vault, kind) {
-  for (const place of kind ? ownPlaces(vault, kind) : []) {
+export function ownForm(vault, kind, places = kind ? ownPlaces(vault, kind) : []) {
+  for (const place of places) {
     const form = readOwn(place);
     if (form) return { name: place.name, form };
   }

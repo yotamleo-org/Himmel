@@ -69,7 +69,7 @@ review works: [Review by a second model](guide/second-model-review.md).
 | Your own forks that a session may merge into with `gh pr merge`. The default is empty: merges into the project's own repository still work, and any other repository is refused | machine · `"HIMMEL_MERGE_OWN_FORKS": "<owner>/<name>"` under `"policy"` in `~/.himmel/config.json`, several separated by commas (the shell cannot set it) | next `gh pr merge` | a merge into a fork you did not list stops with `not the project repo`; a listed one goes on to [the merge checks that apply to a fork](internals/enforcement.md#block-unresolved-cr-mergesh--coderabbit-merge-remark-gate) | remove the key | `scripts/hooks/block-unresolved-cr-merge.sh` |
 | Start no model check of `model-check-report.sh` with a model id on this computer (default: it may start). The check before the upload never starts a test here, with or without this key | machine · `"PREPUBLISH_TESTS_HERE": "off"` under `"policy"` in `~/.himmel/config.json` (the shell cannot set it). One of the two files is enough: the one in the current home or the one in the account's own home. A file that cannot be read, or a value other than `on` and `off`, stops the program too | next `model-check-report.sh`, after `himmelctl config set policy.PREPUBLISH_TESTS_HERE off` | `bash scripts/cr/pr-check-offbox.sh tests-here` prints `off` | `himmelctl config set policy.PREPUBLISH_TESTS_HERE on` | `scripts/handover/chief-kit/model-check-report.sh`, `scripts/cr/pr-check-offbox.sh` |
 | Run the light lints of the check before the upload on a machine of your own (default off: they run here). For Himmel's own repository. The joined change goes there over `ssh` as one commit without its author; the secret scan stays here, and a change with a commit by another mail address than your `git config user.email`, such as one from a fork or a robot account, is not sent. Some lints start helper scripts of the change itself, and these then run on that machine under that account. The machine needs `git`, `python3` and the tools of the lints, and keeps its own copy in `~/.cache/himmel/lint`. When it gives no whole answer, the check says so and the lints run here | machine · `"PREPUBLISH_LINT_AT": "<ssh name>"` under `"policy"` in `~/.himmel/config.json` (the shell cannot set it); it counts only when the config file in the account's own home says the same | next `bash scripts/cr/pr-check-prepublish.sh check` | `bash scripts/cr/pr-check-offbox.sh lint-at` prints the name | remove the key | `scripts/cr/pr-check-lint-away.sh`, `scripts/cr/pr-check-offbox.sh` |
-| Run the tests of the touched piece, and ShellCheck when `vm.places` names InstaBox, on a rented machine in the check before the upload (default off). For Himmel's own repository. The scans and lints of the change run first, and nothing is sent when one of them is red. When the key is off, no machine is free within a minute, or the change may not be sent, the check says so and the tests run on GitHub with the pull request. The key is also the billing consent the sandbox pool asks for (`--billed`); a start that would cost money is refused. When a machine ends a run without a result, its raw output stays in `~/.himmel/state/offbox-lost/` (at most 20 runs). The changed files leave the station before they reach GitHub | machine · `"PREPUBLISH_LEFT_OUT": "boat"` under `"policy"` in `~/.himmel/config.json` (the shell cannot set it); it counts only when the config file in the account's own home says the same, and a symlinked file means off | next `bash scripts/cr/pr-check-prepublish.sh check`, after `himmelctl config set policy.PREPUBLISH_LEFT_OUT boat` | the check prints how many tests were green on a rented machine | remove the key | `scripts/cr/pr-check-prepublish.sh`, `scripts/cr/pr-check-offbox.sh` |
+| Run the tests of the touched piece, and ShellCheck when `vm.places` names InstaBox, on a rented machine in the check before the upload (default off). For Himmel's own repository. The scans and lints of the change run first, and nothing is sent when one of them is red. When the key is off, no start or no money is left, or no rented machine may take the change, the check says so and the tests run on GitHub with the pull request. When every machine is busy the check waits for one, and for any other reason it refuses the upload and names what clears it. The key is also the billing consent the sandbox pool asks for (`--billed`); a start that would cost money is refused. When a machine ends a run without a result, its raw output stays in `~/.himmel/state/offbox-lost/` (at most 20 runs). The changed files leave the station before they reach GitHub | machine · `"PREPUBLISH_LEFT_OUT": "boat"` under `"policy"` in `~/.himmel/config.json` (the shell cannot set it); it counts only when the config file in the account's own home says the same, and a symlinked file means off | next `bash scripts/cr/pr-check-prepublish.sh check`, after `himmelctl config set policy.PREPUBLISH_LEFT_OUT boat` | the check prints how many tests were green on a rented machine | remove the key | `scripts/cr/pr-check-prepublish.sh`, `scripts/cr/pr-check-offbox.sh` |
 | How long a run of the shell suites queues for a busy suite slot (default `0`, refuse at once). The value is a nominal budget for each of two waits in turn, the machine lock and then the station semaphore, so a busy station can queue about twice as long; a spent wait on either ends the run without a result. In the station semaphore wait a batch with a budget stands in the ranked slot queue at rank 5, or at rank 4 when `SUITE_FINAL_CHECK=1` marks it as the final check (any other value counts as unset, and no suite inherits it). The host suite lock wait (`SUITE_HOST_LOCK` row) is separate: `SUITE_LOCK_WAIT` does not limit it, it has no deadline of its own | shell · `SUITE_LOCK_WAIT=<seconds>` | next `bash scripts/ci/run-shell-tests.sh` | `bash scripts/ci/test-run-shell-tests.sh`; a spent wait for the machine lock prints `LOCK-WAIT EXPIRED` and exits 5 | unset the variable | `scripts/ci/run-shell-tests.sh`, `scripts/lib/suite-semaphore.sh` |
 | How many sandboxed shell-suite runs hold a slot at once (default `4` with 20 or more CPUs and 24 GiB or more RAM available, else `3` with 20 or more CPUs and 16 GiB, else `2` with 12 or more CPUs and 12 GiB, else `1`; one run still runs at most 4 suites at once unless `SUITE_JOBS` says otherwise). With a pool above 1 a run of 5 suites or fewer takes one separate fast-lane slot; at 1 there is no fast lane. A pool above 1 needs a usable host suite lock: with no system `flock` (`/usr/bin/flock` or `/bin/flock`) `SUITE_SLOTS` is clamped to 1 with a warning, and with one that cannot be probed or no lock path the runner refuses | shell · `SUITE_SLOTS=<n>` | next `bash scripts/ci/run-shell-tests.sh` | `bash scripts/ci/test-run-shell-tests.sh` | unset the variable | `scripts/ci/run-shell-tests.sh` |
 | Which lock file keeps a run-alone suite (`scripts/ci/parallel-deny.txt`) from overlapping any other suite on the host. Order: `SUITE_HOST_LOCK`, else the parent runner's path, else under a test fixture `$TMPDIR/himmel-shell-suite-host`, else `<account home>/himmel_tmp/locks/himmel-shell-suite-host` (from the account database, never `HOME`). The wait for this lock has no deadline: a run prints `WAITING: host suite lock` and waits until the holders release it. A nested runner that drops `HIMMEL_SUITE_HOST_LOCK_HELD` can wait on its own parent until the parent's suite timeout ends it, so give such a fixture its own `SUITE_HOST_LOCK`. `SUITE_LOCK=0` is the only opt-out (no machine lock, no host lock) and is unsafe for concurrent local runs. fast-local does not recheck a failing suite on a merge base whose runner predates this lock protocol (`base-runner-legacy`): merge main first | shell · `SUITE_HOST_LOCK=<path>` | next `bash scripts/ci/run-shell-tests.sh` | `bash scripts/ci/test-run-shell-tests.sh` | unset the variable | `scripts/ci/run-shell-tests.sh`, `scripts/lib/himmel-tmp.sh`, `scripts/cr/impacted-suites.sh` |
@@ -108,14 +108,6 @@ More tracker and forge keys: [Tracker and forge](#tracker-and-forge).
 | Setting | Scope · store | Takes effect | Verify | Reverse | Read by |
 |---|---|---|---|---|---|
 | Which sessions the peer-taint gate binds | machine · `"peer_taint_scope"` under `"policy"` in `~/.himmel/config.json`: `"off"`, `"all"`, or a list of projects, each the absolute path of a primary checkout or `"himmel"` (the `himmelRoot` in `peers.json`); absent means `["himmel"]`. A session's project is the primary checkout of `CLAUDE_PROJECT_DIR` where the harness sets it (Claude, Codex project hooks), else of the hook payload's `cwd` (Codex plugin hooks), and of the workspace `cwd` on Antigravity, so a `cd` does not move it. Two dirs are one project when they share a git common dir, so every worktree counts as its repository. Under a list (`[]` lists none) or `"all"`, a project dir inside a peer-bridge dir, a session with no project dir and a checkout git cannot read bind; an unreadable or empty config file, a malformed value (`null`, or a list entry that is neither absolute nor `"himmel"`), and a list entry that resolves to no dir (a missing path, or a `himmelRoot` that no longer exists) bind every session. `"off"` binds no session but a peer desk: a peer desk (`PEER_DESK`) is restricted under every value. Outside the scope the gate does nothing, the path floor on the bridge dirs included | the next tool call | a tainted session in an unlisted project runs `git status` | remove the key | `scripts/hooks/peer-taint-gate.sh` (and its plugin copy) |
-
-### Spec signer policy
-
-| Setting | Scope · store | Takes effect | Verify | Reverse | Read by |
-|---|---|---|---|---|---|
-| Who signs routine specs. Under `chief-default` (the default, also when `policy` is absent or `null`) and `explicit-only`, the operator signs only what a sealed mark or station record gives him. Under `always-operator`, every new signature is his | machine · `"specSignerPolicy"` under `"policy"` in `~/.himmel/config.json`: `"chief-default"`, `"explicit-only"` or `"always-operator"` | the next signature | `himmelctl config get policy.specSignerPolicy`, and `jira release signer-check <KEY>` (stderr names the policy) | remove the key | `scripts/lib/policy.mjs`, through `jira release operator spec` and `jira release signer-check` |
-
-Any other value of the key, `null` included, fails closed: the chief cannot sign, and the operator still can. The setting never lifts a sealed mark or station record, and it does not void signatures already made.
 
 ### Session switches
 
@@ -608,7 +600,6 @@ install it starts leaves out the commit rules and names the command for you.
 | `policy.limits` | yes | `scripts/lib/policy.mjs` | Numeric policy limits. |
 | `policy.workflowGuards` | yes | `scripts/lib/policy.mjs` | Optional workflow guards, on or off. |
 | `policy.peer_taint_scope` | yes | `scripts/hooks/peer-taint-gate.sh` | Which sessions the peer-taint gate binds. |
-| `policy.specSignerPolicy` | yes | `scripts/lib/policy.mjs` | Who signs routine specs. |
 | `keys.store` | yes | `scripts/lib/himmel-secrets` | Where your keys live: the keyring or 1Password ([secrets.md](internals/secrets.md#a-password-vault-as-the-home-of-your-keys)). |
 | `features` | yes | `scripts/lib/policy.mjs` | Operator feature switches. |
 | `t3` | yes | `scripts/hooks/guard-t3-thread-tools.sh` | T3 Code instance settings. |
@@ -634,6 +625,7 @@ install it starts leaves out the commit rules and names the command for you.
 | `tracker.teamMode` | no | `scripts/himmelctl/bin.js` | Team mode for the tracker board. |
 | `status.operatorView` | no | `scripts/himmelctl/bin.js` | Operator view of the Status page. |
 | `jira.testProject` | no | `scripts/himmelctl/bin.js` | Jira project the live tests may write to. |
+| `clips` | no | `scripts/himmelctl/lib/clip-config.js` | Which clips are saved and the form of a note, kept in the vault. |
 
 ### 4.1 `.env` — the file-based config
 
@@ -768,12 +760,8 @@ sites are changed here.
 
 Config-ui and himmelctl configuration/redaction readers intentionally inspect
 all entries **without exporting them**: filtering the redactor would expose
-otherwise unknown secret values in child output. The doctor's dotenv-allowlist check
-warns on recognized blanket loaders or empty shell allowlists and lists unused
-key **names** at INFO severity, never values. Its source-pattern inventory is
-an advisory, not an interpreter: a new loader syntax needs a matching audit
-rule. An unused name can be intentional; `TEST_ANTHROPIC_API_KEY` is reserved
-for the future API lane and is not exported by these loaders.
+otherwise unknown secret values in child output. `TEST_ANTHROPIC_API_KEY` is
+reserved for the future API lane and is not exported by these loaders.
 
 **Identity, handover, Jira & Git host**
 
@@ -797,8 +785,8 @@ answer, `scripts/lib/project-mode.sh` (JS twin `project-mode.mjs`); every
 reader asks it rather than testing `JIRA_PROJECT_KEY` or the origin host
 itself. Precedence per key: the env var, then the repo's git config, then
 detection. `bash scripts/setup.sh` asks for both and writes the git config (an
-existing value is the default; Enter keeps it). `himmel-doctor`'s project-mode row
-and the config UI's Health page show the resolved pair.
+existing value is the default; Enter keeps it). The config UI's Health page shows
+the resolved pair.
 
 | Knob | Default | Set in | Effect |
 |---|---|---|---|
@@ -870,7 +858,9 @@ himmelctl minerva show 12             # level, answers and the check, as JSON
 
 `minerva start` writes the level, the check, the plan and the answer of the other model on the
 ticket and sets it to `In Progress`. Without it `himmelctl ticket status 12 "In Progress"`
-says what is missing. Tests and docs do not count as program code. It is on by
+says what is missing. Tests and docs do not count as program code. When your project has
+the checks for it, the start also names what the upload will ask for, by the files you
+name: a before and after, a release note, a second look at a guard file. It is on by
 default. Switch it off on the Configuration page, or with
 `himmelctl config set minerva.gate off`: in the folder of a project for that project
 only, elsewhere for the whole computer.
@@ -1164,6 +1154,7 @@ the statusline segment):
 | `ubuntu_vm_user`/`ubuntu_vm_pass` | — | `.env` | test-VM credentials (deliberately lower-case names) |
 | `HIMMEL_REPO` | auto-resolved | env | pin the himmel checkout used by `/himmel-ops:himmel-update` and the hooks' `.env` bridge |
 | `HIMMEL_UPDATE_AUTOSTASH` | OFF | `himmel.conf` | let `/himmel-ops:himmel-update` stash a dirty checkout |
+| `HIMMEL_UPDATE_CODEX_APPROVE` | OFF | env, for one run | with `1`, the update pulls a version that changes a Codex hook entry you approved; approve it in Codex with `/hooks` right after ([updating](setup/updating.md)) |
 | `LUNA_VAULT_AUTOCOMMIT` | OFF | `himmel.conf` | with `1`, the armed vault-stall cadence (`bash scripts/luna/vault-stall-cadence.sh arm`) commits a vault with no git remote and no sync plugin; quiet notes only, hooks run, never pushed |
 
 ### 4.2 Claude Code settings & hooks

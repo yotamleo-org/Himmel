@@ -483,8 +483,8 @@ if ! git -C "$ROOT" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
     pass "token-literal scan skipped (not a git checkout)"
 else
     g=0
-    lit=$(git -C "$ROOT" grep -lE '(ghs_[0-9A-Za-z_.-]{100,}|gh[opusr]_[0-9A-Za-z]{36}|github_pat_[0-9A-Za-z_]{82}|AIzaSy[A-Za-z0-9_-]{33}|ya29\.[A-Za-z0-9._-]{20,})' -- ':(glob)scripts/**/test-*' ':(glob)scripts/**/*.test.*' marketplace templates controlplane 2>/dev/null) || g=$?
-    if [ "$g" = 1 ]; then pass "no test under scripts/ and no file under marketplace/, templates/ or controlplane/ holds a token-shaped literal"
+    lit=$(git -C "$ROOT" grep -lE '(ghs_[0-9A-Za-z_.-]{100,}|gh[opusr]_[0-9A-Za-z]{36}|github_pat_[0-9A-Za-z_]{82}|AIzaSy[A-Za-z0-9_-]{33}|ya29\.[A-Za-z0-9._-]{20,})' -- ':(glob)scripts/**/test-*' ':(glob)scripts/**/*.test.*' marketplace templates 2>/dev/null) || g=$?
+    if [ "$g" = 1 ]; then pass "no test under scripts/ and no file under marketplace/ or templates/ holds a token-shaped literal"
     elif [ "$g" = 0 ]; then fail "token-shaped literal in: $lit"
     else fail "token-literal scan errored (git grep rc=$g)"; fi
 fi

@@ -85,7 +85,7 @@ expect "recipe: any other refused seal goes to the chief" says "$skill" 'On any 
 expect "recipe: a restore rebuilds the pages" says "$skill" 'run step 4 again for each page already built'
 
 echo "== recipe text =="
-expect "recipe refuses next=signed" says "$skill" 'Refuse the key, before anything is written, when `round-status <KEY>` reports `next=signed`'
+expect "recipe refuses the key before it writes" says "$skill" 'Refuse the key, before anything is written, when `node <himmel>/scripts/jira/dist/index.js get <KEY>`'
 expect "recipe refuses Done or Won't Do" says "$skill" "reads the ticket as Done or Won't Do"
 expect "recipe states the call target" says "$skill" 'at most 10 runner calls for one kind and at most 15 for both kinds with a page'
 expect "recipe builds both packs in one call" says "$skill" "One call builds both kinds' packs"

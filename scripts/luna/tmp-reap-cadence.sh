@@ -159,6 +159,7 @@ cron_install() {
 
 strip_row() {
   local rc=0
+  [ -n "$CRON_TAB" ] || return 0
   printf '%s\n' "$CRON_TAB" | grep -vE "# ${TASK}\$" || rc=$?
   [ "$rc" -le 1 ]
 }

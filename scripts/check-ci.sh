@@ -161,7 +161,7 @@ _quota_report() {
     if [ -n "${initial_url:-}" ]; then
         key="${initial_url##*/}"; ref="${initial_head:-unknown}"
     else
-        key="branch-$(git symbolic-ref --short -q HEAD 2>/dev/null || echo detached)"; ref=unknown  # swallow-ok: no branch name still marks, as branch-detached
+        key="branch-$(git symbolic-ref --short -q HEAD 2>/dev/null || echo detached)"; ref=unknown
     fi
     (
         # shellcheck source=/dev/null

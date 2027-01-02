@@ -52,7 +52,7 @@ live_witness_env() {
 
 _lw_names() {
   local _all _l _out="" _n=0 _pass
-  _all=$(find "$1" -depth -newer "$2" 2>/dev/null) # swallow-ok: a failed find leaves no names and the caller names the root itself
+  _all=$(find "$1" -depth -newer "$2" 2>/dev/null)
   for _pass in files dirs; do
     while IFS= read -r _l; do
       [ -n "$_l" ] || continue

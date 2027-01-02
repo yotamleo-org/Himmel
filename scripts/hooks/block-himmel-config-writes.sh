@@ -362,9 +362,8 @@ passwd_cfg_lookup() {
     [ "$PASSWD_DONE" = 0 ] || return 0
     PASSWD_DONE=1
     local raw
-    raw=$(node "${BASH_SOURCE[0]%/*}/../lib/policy-home.cjs" path 2>/dev/null) || raw="" # swallow-ok: an empty result leaves the $HOME comparison, which already ran
-    [ -n "$raw" ] || return 0
-    raw=$(hook_resolve_m "$raw" 2>/dev/null) || return 0 # swallow-ok: as above; the textual .himmel/config.json rules still deny
+    raw=$(node "${BASH_SOURCE[0]%/*}/../lib/policy-home.cjs" path 2>/dev/null) || deny "the config path of this account could not be read (fail-closed)"
+    raw=$(hook_resolve_m "$raw" 2>/dev/null) || deny "the config path of this account could not be resolved (fail-closed)"
     fold_to "$raw"; PASSWD_CFG="$FOLDED"
 }
 is_passwd_cfg() {
@@ -374,7 +373,7 @@ is_passwd_cfg() {
 }
 deny_passwd_cfg() {
     ATTEMPT=edit ATTEMPT_FILE="$PASSWD_CFG"
-    SESSION=$(printf '%s' "$input" | jq -r '.session_id // ""' 2>/dev/null) || SESSION="" # swallow-ok: audit-row metadata; the deny never reads it
+    SESSION=$(printf '%s' "$input" | jq -r '.session_id // ""' 2>/dev/null) || SESSION=""
     deny "$1"
 }
 
@@ -715,7 +714,7 @@ case "$tool" in
             (.tool_input | type == "object" and keys == ["command"]) and
             (.tool_input.command | type == "string" and (explode | all(. >= 32 or . == 10))) and
             (.cwd == null or (.cwd | type == "string" and (explode | all(. >= 32))))
-        ' >/dev/null 2>&1 && metadata=$(printf '%s' "$input" | jq -c 'del(.tool_input.command)' 2>/dev/null); then # swallow-ok: a failed metadata read leaves canonical_add=0, so guarded mentions deny
+        ' >/dev/null 2>&1 && metadata=$(printf '%s' "$input" | jq -c 'del(.tool_input.command)' 2>/dev/null); then
             metadata_lc=$(printf '%s' "$metadata" | tr '[:upper:]' '[:lower:]')
             if ! names_guarded_file "$metadata" && ! names_guarded_file "$metadata_lc"; then canonical_add=1; fi
         fi
@@ -894,7 +893,7 @@ fi
 deny_cli() {
     [ -z "$RAW_REASON" ] || deny "$1"
     ATTEMPT=config-cli ATTEMPT_FILE="$STATION_DIR/config.json"
-    SESSION=$(printf '%s' "$input" | jq -r '.session_id // ""' 2>/dev/null) || SESSION="" # swallow-ok: audit-row metadata; the deny never reads it
+    SESSION=$(printf '%s' "$input" | jq -r '.session_id // ""' 2>/dev/null) || SESSION=""
     REMEDY="    Run it in your own terminal, not through a session or a ! prefix.
     himmelctl config list and get stay allowed. Text that only mentions such a
     command is passed from a file (a commit -F or --body-file)."
@@ -1281,11 +1280,11 @@ if [[ "$lc" =~ (^|[^a-z0-9_.-])(rm|mv|unlink)([[:space:]]|$) ]]; then
     for _w in $(printf '%s' "$cmd" | tr -d "\"'"); do
         names_guarded_file "$_w" || continue
         _w="${_w%%[;&|<>)]*}"
-        case "$_w" in \~/*) _w="$HOME/${_w#\~/}" ;; /*) ;; *) _w="$(printf '%s' "$input" | jq -r '.cwd // "."' 2>/dev/null)/$_w" ;; esac # swallow-ok: the audit row's path only; the deny below never reads it
+        case "$_w" in \~/*) _w="$HOME/${_w#\~/}" ;; /*) ;; *) _w="$(printf '%s' "$input" | jq -r '.cwd // "."' 2>/dev/null)/$_w" ;; esac
         ATTEMPT_FILE="$_w"; break
     done
     set +f
-    SESSION=$(printf '%s' "$input" | jq -r '.session_id // ""' 2>/dev/null) || SESSION="" # swallow-ok: audit-row metadata; the deny never reads it
+    SESSION=$(printf '%s' "$input" | jq -r '.session_id // ""' 2>/dev/null) || SESSION=""
 fi
 
 LC_ALL=C

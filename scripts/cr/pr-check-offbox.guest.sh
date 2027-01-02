@@ -88,14 +88,13 @@ tree_on_disk() (
     export GIT_INDEX_FILE="$run/index.$1"
     git read-tree "$commit" && git add -A && git write-tree
 )
-for module in core controlplane; do
-    [ -f "$co/$module/go.mod" ] && [ ! -L "$co/$module" ] && [ ! -L "$co/$module/go.mod" ] && [ ! -L "$co/$module/go.sum" ] || continue
-    mkdir "$run/tmp/mod-$module" && cp "$co/$module/go.mod" "$run/tmp/mod-$module/" &&
-        { [ ! -f "$co/$module/go.sum" ] || cp "$co/$module/go.sum" "$run/tmp/mod-$module/"; } || die "cannot copy the Go module files of $module"
-    (cd "$run/tmp/mod-$module" && HOME="$run/home" GOTOOLCHAIN=local GOWORK=off GOFLAGS=-modcacherw GOPROXY=https://proxy.golang.org GOVCS='*:off' GOMODCACHE="$run/bin/gomod" "$run/bin/go" mod download) </dev/null >&2 ||
-        echo "offbox-guest: cannot download the Go modules of $module, its suites run without them" >&2
-    rm -rf "${run:?}/tmp/mod-$module"
-done
+if [ -f "$co/core/go.mod" ] && [ ! -L "$co/core" ] && [ ! -L "$co/core/go.mod" ] && [ ! -L "$co/core/go.sum" ]; then
+    mkdir "$run/tmp/mod-core" && cp "$co/core/go.mod" "$run/tmp/mod-core/" &&
+        { [ ! -f "$co/core/go.sum" ] || cp "$co/core/go.sum" "$run/tmp/mod-core/"; } || die "cannot copy the Go module files of core"
+    (cd "$run/tmp/mod-core" && HOME="$run/home" GOTOOLCHAIN=local GOWORK=off GOFLAGS=-modcacherw GOPROXY=https://proxy.golang.org GOVCS='*:off' GOMODCACHE="$run/bin/gomod" "$run/bin/go" mod download) </dev/null >&2 ||
+        echo "offbox-guest: cannot download the Go modules of core, its suites run without them" >&2
+    rm -rf "${run:?}/tmp/mod-core"
+fi
 before=$(tree_on_disk before) || die "cannot hash the checkout before the suites"
 if [ "$mode" = setup ]; then
     install -m 755 "$root/dl/jq" "$run/bin/jq" && tar -xzf "$root/dl/gitleaks" --no-same-owner -C "$run/bin" gitleaks && ln -s "$(command -v python3)" "$run/bin/python" || die "cannot unpack the tools"

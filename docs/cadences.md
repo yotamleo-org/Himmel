@@ -11,6 +11,11 @@ staleness lint asserts each row's script still exists and still exposes
 `arm`, `status` and `disarm`. The table below is generated from that file by
 `bash scripts/docs/gen-cadence-table.sh`.
 
+The same file holds a second list, `ownJobs`: every other job, timer and service
+of himmel that the installer does not offer. Each row in both lists says what starts
+the job, how often, what it reads and writes, which other one does nearly the same,
+and what takes it out.
+
 ## The common interface
 
 Every cadence script takes the same three verbs:
@@ -80,7 +85,7 @@ _Generated from `scripts/himmelctl/lib/cadence-registry.json` by `scripts/docs/g
 | `rollup` | weekly roll-up | `scripts/eval/rollup-cadence.sh` | always | Weekly (Monday 06:00 local) velocity, cost and health roll-up that the Fleet Trends tab and the Health page read — git and local scripts only, no claude session, no usage. Runs `weekly-rollup.py write --versions 2` from the primary checkout; its first run back-fills 12 weeks. Also accepts `run` and `arm --day 0-6 --time HH:MM`; Configure shows it as a switch, and Trends says whether it is off or on and not run yet |
 | `pull-cadence` | Google Health vitals pull | `scripts/luna-vitals/connectors/pull-cadence.sh` | `GOOGLE_HEALTH_REFRESH_TOKEN` is set | Daily Google Health connector pull to a review artifact — no claude session; only offered once GOOGLE_HEALTH_REFRESH_TOKEN is configured (docs/luna/google-health-connector-setup.md). Setup: [luna/google-health-connector-setup.md](luna/google-health-connector-setup.md) |
 | `vault-stall` | vault auto-commit stall watch | `scripts/luna/vault-stall-cadence.sh` | a vault exists | Every 15 min: detect a stalled vault auto-commit, remediate only known-benign pre-commit refusals under handovers/ (shellcheck/check-json exclude, closed-shape gitleaks allowlist), alert on everything else without the secret. Marked VM-proof gated in the registry. Triggers when paths are staged and either the newest commit is older than `VAULT_STALL_MIN` minutes (default 25), or a path that a pass first saw staged that long ago has been in no commit since, so another writer's commit does not hide the stall; the check's own repair commit restarts that wait. Tells the live chief what it repaired. Works alongside the vault sweeper (`vault-sweep-cadence.sh`), which is the vault's committer. `arm --vault <path>` |
-| `t3-notes` | session notes from T3 Code | `scripts/luna/t3-notes-cadence.sh` | a vault exists | Every 5 min: write a session note into the vault for each T3 Code thread that finished a turn, whichever agent did the work. Marked recommended in the registry. Reads only projects Himmel is set up in that have a vault; no model call. One note per thread, updated after each turn; sub-agent threads, private folders and threads from before the job was switched on get none |
+| `t3-notes` | session notes of every agent | `scripts/luna/t3-notes-cadence.sh` | a vault exists | Every 5 min: write a session note into the vault for each T3 Code thread that finished a turn, whichever agent did the work, and for each session of Codex, Gemini or Grok Build in a terminal. Marked recommended in the registry. Reads only projects Himmel is set up in that have a vault; no model call. One note per session, updated after each turn; sub-agents, runs of a script, private folders and sessions from before the job was switched on get none |
 | `state-pulse` | station state pulse | `scripts/observability/station-state-pulse.sh` | always | Every 15 min: sync the station to main, drain the owed spool, refresh usage, chief load, the Jira copy and the board, and once a day report wrong ticket states and pull requests without an owner; silent on success, a CRITICAL alert on any failed step. User timer, else a cron line |
 | `himmel-update` | hourly rebuild after updates | `scripts/himmel-update-cadence.sh` | installed from a git checkout | Hourly: rebuild and restart the built parts a moved checkout left behind; it pulls nothing. systemd user timer, LaunchAgent or cron. Runs `himmel-update.sh --rebuild-stale` (config UI, Jira CLI, marketplace), and rotates `hook-runs.jsonl` daily by rename (8 days plain, gzipped after, 90 days kept; normal updates run the rotation too). A failed run raises `cadence-alert.sh`. Uninstall does not remove it; run `disarm` first |
 <!-- END GENERATED cadence-table -->
@@ -95,16 +100,16 @@ sent the API credit alert. `doctor` sends it now, so without a scheduled `doctor
 there is no alert: run `bash scripts/doctor-cadence.sh arm`. `himmel-update` names
 both as drift while the old line is there.
 
-`history-archive` (`scripts/history/transcript-archive-cadence.sh`) is not in
-the registry, so the install wizard does not offer it, and nothing
+`history-archive` (`scripts/history/transcript-archive-cadence.sh`) is not one
+of the jobs the install wizard offers, and nothing
 schedules it for you. `arm --dest <folder> [--older-than <days>] [--time HH:MM]`
 installs a daily 03:30 local copy of old session transcripts (it only copies;
 no Claude session, no network). It also accepts `run`. `himmel-doctor` warns when
 the last successful copy is older than the retention minus the copy age. Setup and the arithmetic:
 [setup/session-history.md](setup/session-history.md).
 
-`backlog-reconcile` (`scripts/jira/reconcile-backlog-cadence.sh`) is not in the registry
-either. It reads himmel's own commits and makes proposals only for a project that has a
+`backlog-reconcile` (`scripts/jira/reconcile-backlog-cadence.sh`) is not one of the jobs
+the wizard offers either. It reads himmel's own commits and makes proposals only for a project that has a
 `targetStatus` in `scripts/jira/reconcile-config.json` (today `HIMMEL`). Switch it on by hand:
 `arm --project <KEY> [--day 0-6] [--time HH:MM] [--limit N]` (default Monday 07:00 local,
 10,000 tickets; a run that reaches the limit warns). It runs `reconcile-backlog.mjs --dry-run`,
@@ -112,7 +117,7 @@ changes no ticket and calls no model, and writes `reconcile-<date>.jsonl` and `l
 under `~/.himmel/state/reconcile-backlog/`. A failed run keeps the last `latest.jsonl`;
 `status` shows the exit code of the last run.
 
-`state-feed` (`scripts/state/state-feed-cadence.sh`) is also not in the registry: it
+`state-feed` (`scripts/state/state-feed-cadence.sh`) is also not offered by the wizard: it
 feeds the Linux station's state database. Every 5 minutes it reads the open pull
 requests into `observe.sh --ingest-now`, releases expired date holds
 (`hold-auto-release.sh`), looks for new red runs of main, new issues and package updates (`red-main.sh look`),

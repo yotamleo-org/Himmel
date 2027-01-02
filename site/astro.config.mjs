@@ -11,8 +11,9 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const DOCS = path.resolve(here, '../docs');
 const BASE = '/Himmel';
 const ALLOW = readAllowlist(path.join(here, 'allowlist.txt'));
-const HTML_PASSTHROUGH = ['adoption-trail.html', 'adoption-trail-levels.html', 'adoption-trail-questions.html','guide/installer-journey.html', 'guide/loops-and-graphs.html', 'guide/how-a-change-ships.html'];
-const GUIDE_ASSETS = ['guide/how-a-change-ships/tokens.css', 'guide/how-a-change-ships/how-a-change-ships.js', 'guide/how-a-change-ships/how-a-change-ships.css'];
+const HTML_PASSTHROUGH = ['adoption-trail.html', 'adoption-trail-levels.html', 'adoption-trail-questions.html','guide/installer-journey.html', 'guide/loops-and-graphs.html', 'guide/how-a-change-ships.html', 'internals/page-design/example.html'];
+const GUIDE_ASSETS = ['guide/how-a-change-ships/tokens.css', 'guide/how-a-change-ships/how-a-change-ships.js', 'guide/how-a-change-ships/how-a-change-ships.css', 'internals/page-design/page.js'];
+const UI = path.join(DOCS, '../scripts/config-ui/public');
 
 const RAW_FILES = [
   ...ALLOW,
@@ -30,6 +31,12 @@ const copyPassthrough = {
         const out = path.join(fileURLToPath(dir), rel);
         fs.mkdirSync(path.dirname(out), { recursive: true });
         fs.copyFileSync(path.join(DOCS, rel), out);
+      }
+      const example = path.join(fileURLToPath(dir), 'internals/page-design');
+      fs.cpSync(path.join(UI, 'fonts'), path.join(example, 'ui/fonts'), { recursive: true });
+      for (const [from, name] of [[UI, 'tokens.css'], [UI, 'theme.css'], [path.join(DOCS, 'internals/page-design'), 'page.css'], [path.join(DOCS, 'internals/page-design'), 'example.html']]) {
+        const text = fs.readFileSync(path.join(from, name), 'utf8').replaceAll('../../../scripts/config-ui/public/', 'ui/').replaceAll('url("/fonts/', 'url("fonts/');
+        fs.writeFileSync(path.join(example, from === UI ? 'ui' : '', name), text);
       }
       const pictures = path.join(fileURLToPath(dir), 'architecture/assets');
       fs.mkdirSync(pictures, { recursive: true });
@@ -87,6 +94,7 @@ export default defineConfig({
             { label: 'First steps', slug: 'getting-started' },
             { label: 'Install on your project', slug: 'setup/install' },
             { label: 'What holds for your agent', slug: 'what-holds-for-your-agent' },
+            { label: 'Settings', slug: 'guide/settings' },
             { label: 'Update', slug: 'setup/update' },
             { label: 'Take himmel out', slug: 'setup/uninstall' },
             { label: 'Something is wrong', slug: 'troubleshooting' },
@@ -136,6 +144,7 @@ export default defineConfig({
             { label: 'Jira integration', slug: 'internals/jira-plugin' },
             { label: 'What changes on your machine', slug: 'setup/footprint' },
             { label: 'Install profiles', slug: 'setup/profiles' },
+            { label: 'Profiles for a session', slug: 'profiles' },
             { label: 'Updating, or undoing the install', slug: 'setup/updating' },
             { label: 'Moving from an older install', slug: 'setup/migrating' },
             { label: 'What data leaves your machine', slug: 'internals/egress-matrix' },

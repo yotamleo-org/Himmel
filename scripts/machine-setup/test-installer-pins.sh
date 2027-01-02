@@ -51,7 +51,6 @@ if [ -f "$pins" ]; then
   # shellcheck disable=SC1090
   . "$pins"
   check "go version is the go line of core/go.mod" test "${GO_VERSION:-}" = "$(awk '$1 == "go" { print $2 }' "$repo_root/core/go.mod")"
-  check "go version is the go line of controlplane/go.mod" test "${GO_VERSION:-}" = "$(awk '$1 == "go" { print $2 }' "$repo_root/controlplane/go.mod")"
   check "go linux-x64 sha256" test "${GO_LINUX_X64_SHA256:-}  go${GO_VERSION:-}.linux-amd64.tar.gz" = "174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91  go1.27.5.linux-amd64.tar.gz"
   check "uv sha256"            test "${UV_SHA256:-}  uv-x86_64-unknown-linux-gnu.tar.gz" = "$FIXTURE_UV_SHA256"
   check "uv version 0.14.0"   test "${UV_VERSION:-}" = "0.14.0"

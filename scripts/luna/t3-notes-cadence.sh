@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# t3-notes-cadence.sh — every 5 min: a session note in the vault for each T3 Code thread that finished a turn.
+# t3-notes-cadence.sh — every 5 min: a session note in the vault for each T3 Code thread that finished a turn, and for each session of Codex, Gemini or Grok Build in a terminal.
 # Platform: cron (Linux/macOS).
 # Exit: 0 ok, 1 usage, or a project or note of the run failed, 2 environment, 3 already armed, 4 crontab or runner not written, 77 test-run guard.
 set -uo pipefail

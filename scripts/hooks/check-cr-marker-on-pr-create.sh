@@ -254,7 +254,7 @@ if [ ! -f "$marker" ] && [ "$head_from_short" = "1" ]; then
     if [ -n "$long_head" ]; then
         branch="${long_head##*:}"
     else
-        branch=$(git -C "$repo_dir" branch --show-current 2>/dev/null || true) # swallow-ok: empty branch falls through to allow, same as the no-head path
+        branch=$(git -C "$repo_dir" branch --show-current 2>/dev/null || true)
         resolved_from_head=0
     fi
     marker="${git_dir}/cr-pending/${branch}"

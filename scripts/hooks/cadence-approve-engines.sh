@@ -515,7 +515,7 @@ segment_is_gh_read() {
     return 0
 }
 
-IFS= read -r -d '' _CAE_JQ <<'CAE_JQ_EOF' || true # swallow-ok: read -d '' returns 1 at the heredoc's end
+IFS= read -r -d '' _CAE_JQ <<'CAE_JQ_EOF' || true
 def ctl: test("[\u0001-\u001f\u007f]");
 def okredir:
   .hdoc == false
@@ -567,7 +567,7 @@ if [ -n "$cwd_raw" ]; then
     # shellcheck disable=SC1003 # '\\' is tr's two-char escape for one backslash
     cwd_folded=$(printf '%s' "$cwd_raw" | tr '\\' '/')
     SESSION_CWD_POSIX="$(cd "$cwd_folded" 2>/dev/null && pwd)"
-    SESSION_CWD_PHYS="$(cd -P "$cwd_folded" 2>/dev/null && pwd -P)" # swallow-ok: empty leaves relative args to the lexical check
+    SESSION_CWD_PHYS="$(cd -P "$cwd_folded" 2>/dev/null && pwd -P)"
     if [ -n "$SESSION_CWD_POSIX" ]; then
         if command -v cygpath >/dev/null 2>&1; then
             SESSION_CWD_MIXED=$(cygpath -m "$SESSION_CWD_POSIX" 2>/dev/null || printf '%s' "$SESSION_CWD_POSIX")
@@ -595,14 +595,14 @@ if ! { [ -r "$ast_lib" ] && . "$ast_lib"; } 2>/dev/null; then
     exit 0
 fi
 ast_rc=0
-pos=$(bash_ast_positions "$cmd" 2>/dev/null) || ast_rc=$? # swallow-ok: the rc is read next
+pos=$(bash_ast_positions "$cmd" 2>/dev/null) || ast_rc=$?
 if [ "$ast_rc" -ne 0 ]; then
     if [ "$ast_rc" -eq 2 ]; then
         echo "cadence-approve-engines: shfmt not on PATH, so this command that names a cadence engine or gh api cannot be read and is not auto-approved; it falls through to the normal permission flow. $BASH_AST_SHFMT_INSTALL" >&2
     fi
     exit 0
 fi
-lines=$(printf '%s' "$pos" | jq -r "$_CAE_JQ" 2>/dev/null) || exit 0 # swallow-ok: a jq failure exits 0 with no grant
+lines=$(printf '%s' "$pos" | jq -r "$_CAE_JQ" 2>/dev/null) || exit 0
 [ -n "$lines" ] && [ "$lines" != "REFUSE" ] || exit 0
 
 saw_engine=0

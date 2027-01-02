@@ -185,8 +185,7 @@ each use is written to `main-ref-overrides.log` in the git folder.
 ## Symptom: every edit in a folder is refused with "cannot determine branch for"
 
 A stray `.git` in a folder above the file, often `/tmp/.git`, makes
-`scripts/hooks/block-edit-on-main.sh` take that folder for a repository. `/himmel-doctor`
-finds the one in the temp folder (check C36).
+`scripts/hooks/block-edit-on-main.sh` take that folder for a repository.
 
 **What to do:** look for it from the file upwards:
 
@@ -285,7 +284,7 @@ The guard chain before the command ended without a verdict: its shell was killed
 or ran out of time. The command did not run, and no guard refused it.
 
 **What to do:** send the same command once more, then tell the chief. In Codex, refused again means that the updated plugin waits for approval: a
-person opens `/hooks` and approves. The thread then goes on; restart it only if it is still refused.
+person opens `/hooks` and approves. Then start every open Codex again and resume its thread: a running one keeps the old state.
 In Claude Code, start a new session.
 
 A refusal that begins with `himmel:` comes from the launcher, not from a guard. `Node was not

@@ -70,7 +70,7 @@ step0_head_read() {
             *) bad=1; break ;;
         esac
     done 2>/dev/null < "$p"
-    [ "$bad" -ne 0 ] || [ "$(git rev-parse --verify --quiet "$h^{commit}" 2>/dev/null)" = "$h" ] || bad=1  # swallow-ok: a head= that is not this repo's full id of a commit is malformed (rc 2)
+    [ "$bad" -ne 0 ] || [ "$(git rev-parse --verify --quiet "$h^{commit}" 2>/dev/null)" = "$h" ] || bad=1
     if [ "$bad" -ne 0 ] || [ "$nb" -ne 1 ] || [ "$nh" -ne 1 ] || [ "$nt" -ne 1 ]; then
         printf '%s\n' "$p"
         return 2

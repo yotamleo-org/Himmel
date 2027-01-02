@@ -372,7 +372,7 @@ _ts_date_ok() {
     local e
     [[ "$1" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || return 1
     e=$(date -u -d "$1" +%s 2>/dev/null || date -u -j -f %Y-%m-%d "$1" +%s 2>/dev/null) || return 1
-    [ "$(date -u -d "@$e" +%Y-%m-%d 2>/dev/null || date -u -r "$e" +%Y-%m-%d 2>/dev/null)" = "$1" ] # swallow-ok: the BSD form follows
+    [ "$(date -u -d "@$e" +%Y-%m-%d 2>/dev/null || date -u -r "$e" +%Y-%m-%d 2>/dev/null)" = "$1" ]
 }
 
 _ts_await_secs() {
@@ -601,7 +601,7 @@ ts_owner() {
         *) TS_OWNER_ANS=$(printf 'worker\t%s' "$TS_WORKER_STATE"); printf '%s\n' "$TS_OWNER_ANS"; return 0 ;;
     esac
     if [ -n "${TS_OWNER_ROWS:-}" ]; then
-        rows=$(awk -F'\037' -v k="$key" '$2 == k' "$TS_OWNER_ROWS" 2>/dev/null) # swallow-ok: an unreadable rows file names no wait
+        rows=$(awk -F'\037' -v k="$key" '$2 == k' "$TS_OWNER_ROWS" 2>/dev/null)
     else
         rows=""
         log="$(ts_state_dir)/status-events.jsonl"

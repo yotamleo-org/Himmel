@@ -46,7 +46,7 @@ git_env_scrub
 if ! top=$(cd -- "$target" 2>/dev/null && git rev-parse --show-toplevel 2>/dev/null) || [ -z "$top" ] || ! cd -- "$top"; then
     die 2 "the target ($target) is not inside a git work tree"
 fi
-gcd=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || die 2 "not inside a git repository" # swallow-ok: a failed read refuses on this line (exit 2)
+gcd=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || die 2 "not inside a git repository"
 ledger="$gcd/cr-critic-scores.jsonl"
 persp="$anchor/scripts/handover/perspectives/outside-security.md"
 [ -f "$persp" ] && [ -r "$persp" ] || die 7 "cannot read the perspective $persp"
@@ -67,7 +67,6 @@ fi
 IFS=$'\t' read -r owner name defbranch <<< "$r"
 export GH_REPO="$owner/$name"
 outside_origin_matches "$GH_REPO" || exit 2
-# swallow-ok: any answer but yes is refused on the same line (exit 2)
 rc_out=$(bash "$anchor/scripts/handover/chief-kit/ready-check.sh" --target "$top" --outside "$PR" 2>/dev/null </dev/null) || rc_out="${rc_out:-nothing}"
 [ "$rc_out" = "outside-pr: yes" ] || die 2 "PR #$PR is not confirmed outside (ready-check.sh --outside said '$rc_out')"
 if ! view=$("$_TIMEOUT_BIN" -k 5 20 "$gh_cmd" pr view "$PR" --json headRefOid,headRefName,baseRefName,state 2>/dev/null </dev/null) \
@@ -111,7 +110,7 @@ audit_locked() {
         || die 2 "pr-check-outside.sh --pr $PR --head $H --target $top --fetch-only refused (see above)"
     case "$pco" in "outside-pr: yes $PR $H "*) ;; *) die 2 "pr-check-outside.sh --fetch-only printed '$pco'" ;; esac
     ref="refs/himmel/outside/$PR"
-    [ "$(git rev-parse --verify --quiet "$ref^{commit}" 2>/dev/null)" = "$H" ] || die 2 "$ref is not at $H" # swallow-ok: an unresolved ref differs from H and refuses here (exit 2)
+    [ "$(git rev-parse --verify --quiet "$ref^{commit}" 2>/dev/null)" = "$H" ] || die 2 "$ref is not at $H"
 
     M=$(outside_pr_merge_base "$PR" "$base") || die 7 "cannot compute the merge base of $ref with origin/$base"
     gdiff() { git --no-pager -c core.quotePath=true diff --no-renames --no-ext-diff --no-textconv --no-color "$@"; }

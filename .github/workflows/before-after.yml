@@ -44,7 +44,6 @@ jobs:
             marketplace/**/*.py
             marketplace/**/*.sh
             core/**/*.go
-            controlplane/**/*.go
             scripts/**/*.go
             plugins/**/*.mjs
             templates/**/*.sh

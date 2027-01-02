@@ -362,7 +362,7 @@ sweep_lint() {
   for i in "$sd"/bin.[0-9]*; do
     case "$i" in *.out | *.rc) continue ;; esac
     [ -f "$i.out" ] || [ "$rc" -ne 0 ] || rc=1
-    r=$(cat "$i.rc" 2>/dev/null) || r=1 # swallow-ok: a missing rc is a failed bin
+    r=$(cat "$i.rc" 2>/dev/null) || r=1
     case "$r" in '' | *[!0-9]*) r=1 ;; esac
     [ "$rc" -ne 0 ] || rc=$r
   done
