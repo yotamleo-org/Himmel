@@ -102,6 +102,10 @@ eq "the list of one status" "$(printf '#2\tIn Review\tCut the grass')" "$(ticket
 
 eq "himmelctl ticket is the same command" "$(ticket list)" "$(node "$ROOT/scripts/himmelctl/bin.js" ticket list)"
 
+ln -s "$ROOT" "$T/linked"
+bash "$T/linked/scripts/ticket.sh" status '#2' 'In Progress' 2> "$T/said"
+eq "reached through a linked folder, Himmel still sets the status" 'Status: Doing' "$(state 's.issues[1].labels.join()')"
+
 state 's.issues.push({number:3,pull:true,title:"a change",body:"",state:"OPEN",labels:[],comments:[]}),""'
 out=$(ticket comment '#3' "$T/body.md" 2>&1); rc=$?
 eq "a pull request is no ticket: exit" 3 "$rc"

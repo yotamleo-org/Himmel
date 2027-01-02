@@ -1,10 +1,20 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, readFileSync, copyFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync, readFileSync, copyFileSync, symlinkSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { auditDotenv as audit } from './dotenv-audit.mjs';
+
+test('the check reports when Himmel is reached through a linked folder', () => {
+  const root = mkdtempSync(join(tmpdir(), 'dotenv-audit-'));
+  try {
+    mkdirSync(join(root, 'scripts'));
+    symlinkSync(import.meta.dirname, join(root, 'linked'));
+    const r = spawnSync(process.execPath, [join(root, 'linked/dotenv-audit.mjs'), root], { encoding: 'utf8' });
+    assert.match(r.stdout, /^OK\t/);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
 
 test('doctor warns on an unlisted shell consumer, names unused keys without values', () => {
   const root = mkdtempSync(join(tmpdir(), 'dotenv-audit-'));
