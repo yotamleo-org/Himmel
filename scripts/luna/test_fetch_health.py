@@ -476,7 +476,7 @@ class FetchHealthTests(RedactedCase):
             path.parent.mkdir(parents=True)
             path.write_text("---\ntype: article\nsource: https://example.com/post\n---\nshort.\n", encoding="utf-8")
             harvest.process_clip(path, False, harvest.ScrapeChain([LoginPage()], 5), harvest.UrlRules())
-            self.assertRegex(path.read_text(encoding="utf-8"), r"(?m)^harvest_status: ")
+            self.assertRegex(path.read_text(encoding="utf-8"), r"(?m)^harvest_status: needs_login$")
             today = datetime(2026, 11, 20, tzinfo=timezone.utc)
             result = fetch_health.probe_harvest_article_fetch({"HOME": tmp, "OBSIDIAN_VAULT_PATH": str(root)}, today)
             self.assertEqual(result.status, "ok", result.reason)
