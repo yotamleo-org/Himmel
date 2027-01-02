@@ -45,7 +45,7 @@ const READ = [
 export function thingsIn(body) {
   return [...body.querySelectorAll(ITEMS)].flatMap((el, n) => {
     if (!el.matches(".ask") && el.querySelector("input[type=password]")) return [];
-    const part = el.matches(".ask, .hist li") ? "" : el.closest(".facts") ? "What it takes" : said(el.closest(".ask")?.querySelector("h3"));
+    const part = el.matches(".ask, .hist li") ? "" : said(el.closest(".ask")?.querySelector("h3")) || (el.closest(".facts") ? "What it takes" : "");
     const one = READ.find(([of]) => el.matches(of))[1](el);
     return one.title ? [{ n, part, ...one }] : [];
   });

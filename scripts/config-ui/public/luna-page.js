@@ -10,6 +10,7 @@ export function lunaPage({ get, post, paint, address, every = RUNS_EVERY_MS }) {
   let project = null, projects = [], asked = 0, gone = null;
   const is = () => held.get(project);
   const waits = (name) => { const h = held.get(name), one = h?.data && lunaWaits(h.data, h.c); return one ? { ...one, project: name } : null; };
+  const begun = (name) => { const h = held.get(name); return Boolean(h?.data) && JSON.stringify(h.c) !== JSON.stringify(lunaChoice(h.data)); };
   const waiting = () => [...held.keys()].filter(waits);
 
   async function read(name, at) {
@@ -49,9 +50,9 @@ export function lunaPage({ get, post, paint, address, every = RUNS_EVERY_MS }) {
   return {
     async load(name, all) {
       project = name; projects = all;
-      if (name === null || waits(name)) return;
+      if (name === null || begun(name)) return;
       const mine = ++asked, data = await read(name);
-      if (mine !== asked) return;
+      if (mine !== asked || begun(name)) return;
       keep(name, data);
       paint();
     },

@@ -212,6 +212,18 @@ test("a typed or chosen folder is looked at before it can be saved", async () =>
   expect(ui.changes()).toHaveLength(1);
 });
 
+test("a pick that is not finished stays when the page is read again", async () => {
+  const { ui, put, main } = open();
+  await ui.load("game", ["game"]);
+  const again = ui.load("game", ["game"]);
+  put("place", "address");
+  await again;
+  expect(main()).toContain("Address, like");
+  await ui.load("game", ["game"]);
+  expect(main()).toContain("Address, like");
+  expect(ui.changes()).toEqual([]);
+});
+
 test("a folder that was typed stays picked when Save fails", async () => {
   const { ui } = open({ error: "the folder is full" });
   await ui.load("game", ["game"]);
