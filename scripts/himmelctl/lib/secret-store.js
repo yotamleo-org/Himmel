@@ -19,7 +19,7 @@ const CONFIG_SETTINGS = [
   { name: 'JIRA_EMAIL', obtain: 'The Atlassian account email the JIRA_API_TOKEN was created under.', feature: 'core', required: 'optional', collect: 'file', validate: 'email', store: 'himmel-conf', legacy: 'himmel-env' },
   { name: 'JIRA_PROJECT_KEY', obtain: 'The key prefix of your Jira project: the capital letters before the dash in an issue key.', feature: 'core', required: 'optional', collect: 'file', validate: 'project-key', store: 'himmel-conf', legacy: 'project-env' },
 ];
-const entryOf = (name) => manifest.secrets.find((s) => s.name === name) || CONFIG_SETTINGS.find((s) => s.name === name);
+const entryOf = (name) => manifest.secrets.find((s) => s.name === name) || manifest.stationSecrets.find((s) => s.name === name && s.store) || CONFIG_SETTINGS.find((s) => s.name === name);
 const confSetting = (name) => name === 'JIRA_BASE_URL' || CONFIG_SETTINGS.some((s) => s.name === name);
 const legacyStore = (e) => (e.store === 'himmel-conf' ? e.legacy : e.store);
 
@@ -91,12 +91,19 @@ function resolveSecrets(root, names, env) {
   const lib = keyringLib();
   return lib ? lib.resolveSecrets(root, names, env) : {};
 }
-const keyringStored = (e) => Boolean(e) && e.store === 'himmel-env' && e.validate === 'token-nonempty';
+const bridgeKeyOf = (e, ctx) => e.store === 'bridge-env' && e.validate === 'telegram-token' && !(ctx.env || {}).TELEGRAM_ENV;
+const keyringStored = (e, ctx) => Boolean(e) && ((e.store === 'himmel-env' && e.validate === 'token-nonempty') || bridgeKeyOf(e, ctx));
+function keyringValue(e, ctx) {
+  if (!keyringStored(e, ctx)) return '';
+  if (bridgeKeyOf(e, ctx)) return require('./bot-roles.js').bridgeKeyring(e.name, ctx.home ? { ...ctx.env, HOME: ctx.home } : ctx.env);
+  return resolveSecrets(ctx.himmelRoot, [e.name], ctx.env)[e.name];
+}
+const keyringFlags = (name, ctx) => (bridgeKeyOf(entryOf(name), ctx) ? ['--bridge'] : []);
 function putKeyring(name, value, ctx) {
   const lib = keyringLib();
   if (!lib || !lib.keyringUnlocked(ctx.himmelRoot, ctx.env)) return false;
   const env = ctx.home ? { ...ctx.env, HOME: ctx.home } : ctx.env;
-  if (lib.putSecret(ctx.himmelRoot, name, value, env)) return true;
+  if (value === null ? lib.removeSecret(ctx.himmelRoot, name, env, keyringFlags(name, ctx)) : lib.putSecret(ctx.himmelRoot, name, value, env, keyringFlags(name, ctx))) return true;
   return refuse(`the keyring refused the store; nothing was written; run \`himmel-secrets put ${name}\` in a terminal to see why`);
 }
 
@@ -111,7 +118,7 @@ function fileDetect(name, ctx) {
   const live = (ctx.env || {})[name];
   if (usable(live)) return { status: 'set', source: 'live-env' };
   const e = entryOf(name);
-  if (keyringStored(e) && usable(resolveSecrets(ctx.himmelRoot, [name], ctx.env)[name])) return { status: 'set', source: 'keyring' };
+  if (usable(keyringValue(e, ctx))) return { status: 'set', source: 'keyring' };
   const file = e && storeFile(legacyStore(e), ctx);
   let v = '';
   if (file) {
@@ -159,10 +166,14 @@ function fileWrite(name, value, ctx) {
   const e = entryOf(name);
   const file = e && storeFile(legacyStore(e), ctx);
   if (!file) refuse('secret has no writable file store (card entry)');
-  if (value === null && keyringStored(e) && usable(resolveSecrets(ctx.himmelRoot, [name], ctx.env)[name])) {
-    refuse('the OS keyring still holds this token and himmel-secrets cannot delete it yet; remove the item from the keyring, then retry');
+  const held = value === null && usable(keyringValue(e, ctx));
+  const lib = value === null && !held && keyringStored(e, ctx) && keyringLib();
+  if (lib && lib.keyringLocked(ctx.himmelRoot, ctx.env)) refuse('the OS keyring is locked and may hold this key too; unlock it, then retry');
+  if (held && !putKeyring(name, null, ctx)) refuse('the OS keyring holds this key and is locked; unlock it, then retry');
+  if (value !== null && keyringStored(e, ctx) && putKeyring(name, value, ctx)) {
+    if (bridgeKeyOf(e, ctx)) fileEdit(name, null, file, ctx);
+    return { ok: true, path: 'the OS keyring (himmel-secrets)', tightened: false };
   }
-  if (value !== null && keyringStored(e) && putKeyring(name, value, ctx)) return { ok: true, path: 'the OS keyring (himmel-secrets)', tightened: false };
   if (confSetting(name)) {
     const target = behaviourConfig.readConfigVar(name, undefined, ctx).file;
     const files = value === null ? behaviourConfig.layersSetting(name, file, ctx) : [target];
@@ -183,6 +194,33 @@ function fileWrite(name, value, ctx) {
     }
     return { ok: true, path: target, tightened: false, ...(value === null ? { removed: files.length > 0 } : {}) };
   }
+  const done = fileEdit(name, value, file, ctx);
+  return held ? { ...done, removed: true } : done;
+}
+
+function editedLines(existing, name, value) {
+  const eol = existing.includes('\r\n') ? '\r\n' : '\n';
+  const lines = existing === '' ? [] : existing.split('\n');
+  const keyLine = new RegExp('^\\s*(?:export\\s+)?' + name + '\\s*=');
+  let placed = false;
+  const out = [];
+  let matched = false;
+  for (const l of lines) {
+    if (keyLine.test(l)) {
+      matched = true;
+      if (value === null) continue;
+      if (!placed) { out.push(name + '=' + value + (l.endsWith('\r') ? '\r' : '')); placed = true; } continue; }
+    out.push(l);
+  }
+  if (value === null && !matched) return null;
+  if (value !== null && !placed) {
+    if (out.length && out[out.length - 1] === '') out.pop();
+    out.push(name + '=' + value + (eol === '\r\n' ? '\r' : ''), '');
+  }
+  return out;
+}
+
+function fileEdit(name, value, file, ctx) {
   const dir = path.dirname(file);
   if (value === null && !fs.existsSync(file)) return { ok: true, path: file, tightened: false, removed: false };
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
@@ -209,24 +247,8 @@ function fileWrite(name, value, ctx) {
     } finally { fs.closeSync(rfd); }
     if (existing.includes('�')) refuse('store file is not valid UTF-8, refusing to rewrite it');
   }
-  const eol = existing.includes('\r\n') ? '\r\n' : '\n';
-  const lines = existing === '' ? [] : existing.split('\n');
-  const keyLine = new RegExp('^\\s*(?:export\\s+)?' + name + '\\s*=');
-  let placed = false;
-  const out = [];
-  let matched = false;
-  for (const l of lines) {
-    if (keyLine.test(l)) {
-      matched = true;
-      if (value === null) continue;
-      if (!placed) { out.push(name + '=' + value + (l.endsWith('\r') ? '\r' : '')); placed = true; } continue; }
-    out.push(l);
-  }
-  if (value === null && !matched) return { ok: true, path: file, tightened: false, removed: false };
-  if (value !== null && !placed) {
-    if (out.length && out[out.length - 1] === '') out.pop();
-    out.push(name + '=' + value + (eol === '\r\n' ? '\r' : ''), '');
-  }
+  const out = editedLines(existing, name, value);
+  if (!out) return { ok: true, path: file, tightened: false, removed: false };
   const tmp = path.join(dir, '.' + path.basename(file) + '.' + process.pid + '.' + Math.random().toString(36).slice(2) + '.tmp');
   const flags = fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL | (fs.constants.O_NOFOLLOW || 0);
   const fd = fs.openSync(tmp, flags, 0o600);

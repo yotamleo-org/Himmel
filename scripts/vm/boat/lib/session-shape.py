@@ -186,11 +186,15 @@ def holds(name, data):
     return recorded(data[:WINDOW]) or any(mostly_rows(part) for part in parts(data)) or document(data)
 
 
-def session(name, path):
+def suspect(name, read):
     try:
-        return holds(name, whole(path))
+        return holds(name, read())
     except (OSError, EOFError, ValueError, RuntimeError, zlib.error, zipfile.BadZipFile, tarfile.TarError):
         return True
+
+
+def session(name, path):
+    return suspect(name, lambda: whole(path))
 
 
 def committed(base):
@@ -231,9 +235,10 @@ def main(root, base, listing, copies=None):
     sys.stdout.buffer.write(b"".join(name + b"\0" for name in left))
 
 
-args = [os.fsencode(a) for a in sys.argv[1:]]
-if args[:1] == [b"--one"]:
-    if not session(*args[1:]):
-        print("clean")
-else:
-    main(*args)
+if __name__ == "__main__":
+    args = [os.fsencode(a) for a in sys.argv[1:]]
+    if args[:1] == [b"--one"]:
+        if not session(*args[1:]):
+            print("clean")
+    else:
+        main(*args)
