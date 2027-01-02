@@ -114,7 +114,7 @@ def findings(text):
         elif ITEM.match(line):
             found.append({"file": None, "line": None, "text": line.strip()})
     if said:
-        found.sort(key=lambda f: not f["file"])  # a list line without a place may be only a note
+        found.sort(key=lambda f: not f["file"])
         return found[:sum(said)] if found or not sum(said) else None
     if empty and not any(f["file"] for f in found):
         return []
