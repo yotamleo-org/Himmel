@@ -13,10 +13,10 @@ import { needsOf, workOf } from "./status-work";
 import { alertsOf } from "./status-alerts";
 import { offTrackBlockersOf } from "./status-blockers";
 import { stageOf, waitOf } from "../state/order-tables.mjs";
-import type { Base, Closed, MainCi, MergedPr, Note, Order, OrderPlace, OrderState, OtherLive, Outside, Pr, PrChecks, PrHold, ReviewFinding, Session, Src, SrcId, StatusModel, StepId, Ticket, TicketMore, TrackerKind } from "./status-types";
+import type { Base, Closed, GateRuns, MainCi, MergedPr, Note, Order, OrderPlace, OrderState, OtherLive, Outside, Pr, PrChecks, PrHold, ReviewFinding, Session, Src, SrcId, StatusModel, StepId, Ticket, TicketMore, TrackerKind } from "./status-types";
 import type { Read, Waits } from "./status-waits";
 import { branchesOf } from "./status-branches";
-import type { BranchRow } from "./status-db";
+import type { BranchRow, GateAnswer } from "./status-db";
 import { holdMatch, parkedMap, pullRowFor, pullRowsOf, pullStepOf, recordLines, resolveHead, wayOf } from "./status-way";
 
 export type Issue = {
@@ -408,6 +408,15 @@ function findingsOf(f: Facts, prs: Pr[], tickets: Ticket[], plain: (s: string) =
   return out;
 }
 
+function gateRunsOf(answers: GateAnswer[], slug: string | null): Record<string, GateRuns> {
+  const own = answers.filter((a) => slug && a.repo.toLowerCase() === slug.toLowerCase()), out: Record<string, GateRuns> = {};
+  for (const gate of new Set(own.map((a) => a.gate))) {
+    const of = own.filter((a) => a.gate === gate), took = of.map((a) => a.seconds).sort((a, b) => a - b), at = (share: number) => took[Math.ceil(took.length * share) - 1];
+    out[gate] = { runs: of.length, failed: of.filter((a) => a.failed).length, middle: at(0.5), within: at(0.9) };
+  }
+  return out;
+}
+
 export function buildStatus(f: Facts, version: string | null, now: number): { model: StatusModel; closed: { tag: string; tickets: Closed[] } } {
   const issues = f.jira?.issues ?? new Map<string, Issue>(), list = f.jira?.versions ?? [], db = f.db;
   const versionFor = (i: Issue) => (i.fv.length ? versionOf(i, list) : NO_VERSION);
@@ -665,6 +674,7 @@ export function buildStatus(f: Facts, version: string | null, now: number): { mo
     reviewFindings: findingsOf(f, openPullRequests ?? prs, tickets, plain),
     mainCi: f.mainCi === undefined ? { running: [], red: [] } : f.mainCi,
     prChecks: f.prChecks ?? null,
+    gateRuns: gateRunsOf(f.db?.gates ?? [], f.slug),
     ...(f.jira ? { otherLive } : {}),
     shipped: shippedOf(f, now),
     way: db || f.github ? wayOf(db, prs, (key) => issues.get(key)?.title ?? null, { slug: f.slug, github: f.github, ghFresh: f.sources.github.state === "ok", ghAt: f.sources.github.at, merged: mergedPrs, plain }) : null,
