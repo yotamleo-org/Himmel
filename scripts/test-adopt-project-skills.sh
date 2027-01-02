@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# test-adopt-project-skills.sh: a project install brings the skills lead, worker, reader and judge.
-# Promise: after a project install every agent finds the four skills in the project and nowhere in the home folder, a skill of the user stays, and an uninstall leaves only the user's own.
+# test-adopt-project-skills.sh: a project install brings the skills lead, worker, reader, judge and qa.
+# Promise: after a project install every agent finds the five skills in the project and nowhere in the home folder, a skill of the user stays, and an uninstall leaves only the user's own.
 set -u
 # shellcheck source=tests/testlib-adopt-sequences.sh
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/tests/testlib-adopt-sequences.sh"
@@ -9,7 +9,7 @@ BAD=0
 ok() { echo "PASS $1"; }
 bad() { echo "FAIL $1"; BAD=1; }
 same() { if cmp -s "$1" "$2"; then ok "$3"; else bad "$3"; fi; }
-SKILLS="lead worker reader judge"
+SKILLS="lead worker reader judge qa"
 OURS="$R/templates/project-skills"
 
 X="$(mktemp -d "$TMP/skills.XXXXXX")" || exit 1
@@ -40,7 +40,7 @@ for place in .claude .agents; do
   if [[ "$(grep '^description:' "$lead")" == *"while I am away"* ]] && grep -q '^## While the user is away$' "$lead" && grep -q 'himmelctl ticket list' "$lead"; then ok "$place: the lead covers the time the user is away"; else bad "$place: the lead does not cover the time the user is away"; fi
 done
 if grep -q 'kept .agents/skills/judge/SKILL.md: it is your own' "$X/adopt.out"; then ok "the install says that it kept it"; else bad "the install does not say that it kept the user's skill"; fi
-found="$(cd "$X/home" && find . -path ./proj -prune -o -name SKILL.md -print | grep -E '/(lead|worker|reader|judge)/')"
+found="$(cd "$X/home" && find . -path ./proj -prune -o -name SKILL.md -print | grep -E '/(lead|worker|reader|judge|qa)/')"
 if [ -z "$found" ]; then ok "nothing is placed in the home folder"; else bad "in the home folder: $found"; fi
 open="$(git -C "$P" status --porcelain -- .claude/skills .agents/skills)"
 if [ -z "$open" ]; then ok "the install commit holds the skills"; else bad "not committed: $open"; fi
