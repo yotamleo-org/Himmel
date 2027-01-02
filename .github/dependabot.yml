@@ -169,7 +169,5 @@ updates:
           - "minor"
           - "patch"
     ignore:
-      - dependency-name: "pyee"
-        update-types: ["version-update:semver-major"]
       - dependency-name: "tokenizers"
         update-types: ["version-update:semver-major"]
