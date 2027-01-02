@@ -39,7 +39,7 @@ if [ "${1:-}" = "plugin" ] && [ "${2:-}" = "marketplace" ] && [ "${3:-}" = "add"
   log "marketplace add ${4:-}"; exit 0
 fi
 if [ "${1:-}" = "plugin" ] && [ "${2:-}" = "list" ]; then
-  if [ "${3:-}" != "--disable" ]; then
+  if [ "${3:-} ${4:-}" != "--disable remote_plugin" ]; then
     log "asked the online list"
     [ ! -f "$S/online-stuck" ] || exit 1
   elif [ -f "$S/old-codex" ]; then
@@ -683,6 +683,11 @@ for kind in online-stuck old-codex; do
   assert_log_lacks "$S/calls.log" "plugin add" "S $kind: the plugins count as installed"
 done
 assert_log_lacks "$TMP/S-online-stuck/calls.log" "asked the online list" "S the online list is not asked"
+S="$TMP/S-no-answer"; mk_state "$S"; : > "$S/online-stuck"; : > "$S/old-codex"
+printf 'himmel\n' > "$S/marketplaces.txt"
+rc=0; out="$(run "$S" 2>&1)" || rc=$?
+if [ "$rc" = 1 ] && grepq "$out" -F 'Codex does not name its plugins'; then pass "S without any list the installer stops and says so"; else fail "S no list: rc=$rc, $out"; fi
+assert_log_lacks "$S/calls.log" "plugin add" "S without any list no plugin is added"
 
 echo ""
 if [ "$fails" -eq 0 ]; then echo "ALL PASS"; else echo "$fails FAILED" >&2; exit 1; fi
