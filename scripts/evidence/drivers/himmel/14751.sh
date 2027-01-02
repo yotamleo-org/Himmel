@@ -132,12 +132,18 @@ printf '# T\n\n## Results\n\n- 10:00 LIVE — READY-TO-SIGN keys=%s\n' "$B-41" >
 printf '#!/bin/sh\necho "NO-SPEC %s"\nexit 1\n' "$B-41" > "$w/unsigned"
 printf '#!/bin/sh\nexit 0\n' > "$w/noop"
 chmod +x "$w/unsigned" "$w/noop"
-HOME="$w/home" CLAUDE_DIR="$w/claude" HIMMEL_CONFIG_DIR="$w/no-config" HIMMEL_BUCKET_DIR="$w/design" HIMMEL_JIRA_MIRROR="$w/mirror" \
-    HIMMEL_DOCTOR_SPEC_CHECK_PROBE="$w/unsigned" \
-    bash scripts/himmel-doctor.sh --root "$repo" --only C119,C120,C121 --json --no-color > "$w/out" 2>&1 || true
+doctor() {
+    HOME="$w/home" CLAUDE_DIR="$w/claude" HIMMEL_CONFIG_DIR="$w/no-config" HIMMEL_BUCKET_DIR="$w/design" HIMMEL_JIRA_MIRROR="$w/mirror" \
+        HIMMEL_DOCTOR_SPEC_CHECK_PROBE="$w/unsigned" \
+        bash scripts/himmel-doctor.sh --root "$repo" --only "$1" --json --no-color > "$w/out" 2>&1 || true
+}
+doctor C121
 grep -q '"id":"C121-' "$w/out" || fail "the doctor gives no answer"
-if grep -Eq 'C119-|C120-' "$w/out"; then fail "the doctor reports a design as unsigned"; fi
-echo "doctor, a design nobody signed: nothing to report"
+for id in C119 C120; do
+    doctor "$id"
+    grep -q "takes known check ids" "$w/out" || fail "the doctor still has the check $id for a design nobody signed"
+done
+echo "doctor, a design nobody signed: no check looks for it"
 HOME="$w/home" PULSE_STATE_DIR="$w/pulse" PULSE_CRONTAB="$w/noop" PULSE_SYSTEMCTL="$w/noop" PULSE_UNIT_DIR="$w/pulse" \
     bash scripts/observability/station-state-pulse.sh status > "$w/out" 2>&1 || fail "the station pulse does not list its steps"
 grep -q 'ticket_drift: ' "$w/out" || fail "the station pulse does not list its steps"

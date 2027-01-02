@@ -885,7 +885,7 @@ tk8_diff() {
             if (hit == 2 && left != r2) bad = 1
             if (hit == 3 && left != r3) bad = 1
             if (hit == 4 && left != r4) bad = 1
-            if (left > 0 && h !~ /faults|tick_slack|FLEET_LAUNCH_/ && body != "+    compact_field untracked \"$untracked_summary\"" && body != "+    compact_field close-tracks \"$close_summary\"\n+    compact_field overdue-proofs \"$overdue_summary\"") bad = 1
+            if (left > 0 && h !~ /faults|tick_slack|FLEET_LAUNCH_/ && body != "+    [ -z \"$untracked_lines\" ] || printf \047%s\\n\047 \"$untracked_lines\"" && body != "+    compact_field untracked \"$untracked_summary\"" && body != "+    compact_field close-tracks \"$close_summary\"\n+    compact_field overdue-proofs \"$overdue_summary\"") bad = 1
             if (bad) print h
             h = ""
         }
