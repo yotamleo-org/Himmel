@@ -205,7 +205,7 @@ wait
 grep -q owed "$t/clean/.git/cr-pending/fix/count"; say $? "a green check leaves an old mark that a review is owed"
 ended clean 0 && told clean GREEN && told clean 'PASS lint' && told clean '1 green on a rented machine'; say $? "a clean change passes" clean
 ended unasked 0 && told unasked 'SMALL CHECKS GREEN' && [ ! -e "$t/unasked.asked" ] && [ ! -e "$t/unasked.away" ] && [ ! -e "$t/unasked.gates" ] && [ ! -e "$t/unasked/.git/cr-prepublish/fix/count" ]; say $? "the small checks rent no machine and give no permission to upload" unasked
-[ "$(cat "$t/recorded/.git/cr-prepublish/fix/count")" = earlier ]; say $? "the small checks leave an earlier permission alone" recorded
+grep -qx earlier "$t/recorded/.git/cr-prepublish/fix/count"; say $? "the small checks leave an earlier permission alone" recorded
 ended shown 1 && told shown 'FAIL before-after: shown/.hooks/a.sh changes'; say $? "a missing before and after is said before the reviews" shown
 ended unasked 0 && ended recorded 0 && told recorded 'PASS before-after'; say $? "it is not asked for a test, and a recording of this version is enough" recorded
 run shown "" "$t/reasonbody" small; ended shown 0; say $? "a line with the reason is enough too" shown
