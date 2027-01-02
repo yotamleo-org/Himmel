@@ -21,7 +21,9 @@ export async function open(token, { vault, region, organization }) {
     },
     async remove(name) {
       const known = await find(name);
-      if (known) await client.secrets().delete([known.id]);
+      if (!known) return;
+      const refused = (await client.secrets().delete([known.id])).data.find((d) => d.error);
+      if (refused) throw new Error(refused.error);
     },
   };
 }

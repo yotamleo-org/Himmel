@@ -25,14 +25,17 @@ a copy. Programs read only the copy, so nothing waits for a network or meets a r
 2. Choose it: `himmelctl config set keys.store 1password`. Bitwarden also needs
    `keys.organization`, and `keys.region eu` when the account is on the European server.
 3. `himmel-secrets connect` installs the maker's own package for that vault, asks for the token of
-   the access, names the keys that are not in the vault yet and copies them there after a yes. When
-   the vault and the computer have different values, the vault's wins; the other one is kept for 7 days.
+   the access, names the keys that are not in the vault yet and those with another value there, and
+   asks for a yes. Then the missing ones are copied, and where the values differ the vault's is taken;
+   the other one is kept for 7 days.
+
+Both vaults are new: they were checked with the makers' packages, not yet with a real account.
 
 From then on `put`, `restore` and removing a key change the vault first and then the copy; when the
 vault refuses, nothing changes. `himmel-secrets sync` takes what was changed in the vault. A key
 that was deleted in the vault stays in the copy until it is removed here.
 
-The token stays in the keyring, and no verb hands it out. Saving it and `connect` are refused in an agent's session. The page's password, the sudo password
+The token stays in the keyring, and no verb hands it out. Saving it, removing it, `connect` and `sync` are refused in an agent's session. The page's password, the sudo password
 and keys saved with `--project` belong to this computer and never go to the vault.
 
 A further vault is one folder `scripts/lib/key-stores/<name>/` with its `package.json`, lockfile and a

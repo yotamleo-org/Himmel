@@ -78,7 +78,7 @@ module.exports = {
         get: async (v, id) => { own(v); return item(read().find((i) => i.name === id)); },
         create: async (p) => { own(p.vaultId); save([...read(), { name: p.title, value: p.fields[0].value }]); },
         put: async (p) => { own(p.vaultId); save(read().map((i) => (i.name === p.id ? { ...i, value: p.fields[1].value } : i))); },
-        delete: async (v, id) => { own(v); save(read().filter((i) => i.name !== id)); },
+        delete: async (v, id) => { own(v); if (fs.existsSync(`${process.env.VAULT}.readonly`)) throw new Error('read only'); save(read().filter((i) => i.name !== id)); },
       },
     };
   },
@@ -97,7 +97,11 @@ exports.BitwardenClient = class {
       getByIds: async (ids) => ({ data: [{ key: 'TEST_HV_OTHER', value: 'other-project', projectId: 'p0' }, ...read().filter((i) => ids.includes(i.name)).map((i) => ({ id: i.name, key: i.name, value: i.value, note: '', projectId: 'p1' }))] }),
       create: async (o, key, value, note, p) => { own(o); home(p); save([...read(), { name: key, value }]); },
       update: async (o, id, key, value, note, p) => { own(o); home(p); save(read().map((i) => (i.name === id ? { ...i, value } : i))); },
-      delete: async (ids) => save(read().filter((i) => !ids.includes(i.name))),
+      delete: async (ids) => {
+        const error = fs.existsSync(`${process.env.VAULT}.readonly`) ? 'read only' : null;
+        if (!error) save(read().filter((i) => !ids.includes(i.name)));
+        return { data: ids.map((id) => ({ id, error })) };
+      },
     };
   }
 };
@@ -107,7 +111,7 @@ hs() { (cd "$REPO" && env -u CLAUDECODE "$TMP/tree/scripts/lib/himmel-secrets" "
 put() { printf '%s' "$2" | hs put --stdin "$1"; }
 val() { hs get --no-dotenv "$1" | sed -n "s/^$1=//p"; }
 vault() { "$REAL_NODE" "$TMP/list.js"; }
-choose() { printf '{"version":1,"keys":{"store":"%s","organization":"org-1","region":"eu"}}\n' "$1" >"$HIMMEL_LUNA_CONFIG_PATH"; }
+choose() { printf '{"version":1,"keys":{"store":"%s","organization":"org-1","region":"eu","vault":"Private"}}\n' "$1" >"$HIMMEL_LUNA_CONFIG_PATH"; }
 
 for s in 1password bitwarden; do
     rm -f "$HIMMEL_LUNA_CONFIG_PATH"; kreset; : >"$NODE_LOG"
@@ -148,7 +152,18 @@ for s in 1password bitwarden; do
     assert_eq "$s: a vault that refuses leaves the keyring as it was" "2|a-2|b-vault" "$(grep -c '^rc=2$' <<<"$got")|$(val TEST_HV_A)|$(val TEST_HV_B)"
     assert_eq "$s: and its message names neither token nor value" "0" "$(grep -c 'tok-good\|a-3' <<<"$got")"
 
+    : >"$VAULT.readonly"
+    got=$(hs put --remove TEST_HV_B; echo "rc=$?")
+    rm "$VAULT.readonly"
+    assert_eq "$s: an access that may only read removes nothing here either" "rc=2|b-vault" "${got##*$'\n'}|$(val TEST_HV_B)"
+    got=$(HIMMELCTL_OPERATOR_PROC="$TMP/agent" hs put --remove HIMMEL_VAULT_TOKEN; echo "rc=$?")
+    assert_eq "$s: an agent cannot remove a vault's token" "rc=2|1" "${got##*$'\n'}|$(grep -c 'service=himmel key=HIMMEL_VAULT_TOKEN' "$KSTUB_STORE")"
+
     "$REAL_NODE" -e 'const fs=require("fs"),f=process.env.VAULT;fs.writeFileSync(f,JSON.stringify(JSON.parse(fs.readFileSync(f,"utf8")).filter((i)=>i.name!=="TEST_HV_C").map((i)=>i.name==="TEST_HV_B"?{...i,value:"b-new"}:i)))'
+    got=$(hs connect </dev/null; echo "rc=$?")
+    assert_eq "$s: connect takes no other value without a yes, and names the key" "rc=2|b-vault|1" "${got##*$'\n'}|$(val TEST_HV_B)|$(grep -c 'another value.* TEST_HV_B' <<<"$got")"
+    got=$(HIMMELCTL_OPERATOR_PROC="$TMP/agent" hs sync; echo "rc=$?")
+    assert_eq "$s: an agent cannot take the vault's keys" "rc=2|b-vault" "${got##*$'\n'}|$(val TEST_HV_B)"
     PATH="$TMP/own:$PATH" hs sync >/dev/null
     assert_eq "$s: a node or timeout of somebody's own never gets the token" "0" "$(cat "$TMP/own/took" /dev/null 2>/dev/null | grep -c tok-good)"
     assert_eq "$s: sync takes the vault's change and deletes nothing here" "b-new|c-vault" "$(val TEST_HV_B)|$(val TEST_HV_C)"
