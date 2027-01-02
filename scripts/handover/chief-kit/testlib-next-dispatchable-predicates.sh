@@ -28,7 +28,6 @@ TAB=$'\t'
 export HIMMEL_CONFIG_DIR="$WORK/no-conf"
 : > "$PRS_TSV"
 APP='Edit scripts/config-ui/app.js please.'
-searches() { SEARCHED="$(grep -c -e "--search $1 " "$GH_ARGS")"; }
 
 Q6="$WORK/q6"; mkdir -p "$Q6/realbin" "$Q6/envroot"
 printf '{"schema":1,"workers":[]}\n' > "$Q6/fleet.json"
@@ -78,8 +77,8 @@ EOF
 chmod +x "$WORK/gh-q" "$Q6/realbin/gh" || exit 1
 Q6M="$WORK/q6m/HIMMEL"; mkdir -p "$Q6M"
 M_SAVE="$M"; M="$Q6M"
-mk HIMMEL-9801 "To Do" High '[]' '["v1.0.1"]' '[]' "a free pool ticket" "Edit scripts/q6/free-a.sh only."
-mk HIMMEL-9802 "In Progress" High '[]' '["v1.0.1"]' '[]' "in work, nobody holds it" "Edit scripts/q6/resume-b.sh only."
+mk "$KP-9801" "To Do" High '[]' '["v1.0.1"]' '[]' "a free pool ticket" "Edit scripts/q6/free-a.sh only."
+mk "$KP-9802" "In Progress" High '[]' '["v1.0.1"]' '[]' "in work, nobody holds it" "Edit scripts/q6/resume-b.sh only."
 M="$M_SAVE"
 cp "$fixture_mirror.versions.tsv" "$WORK/q6m/HIMMEL.versions.tsv"
 q6run() {
@@ -98,18 +97,18 @@ q6_paused() {
     [ "$Q6_RC" = 0 ] && pass "T6 $1: rc 0" || fail "T6 $1: rc 0 (got $Q6_RC after ${Q6_SECS}s)"
     has "T6 $1: line 1 is # $2" "$(printf '%s\n' "$Q6_OUT" | sed -n 1p)" "# $2 "
     lacks "T6 $1: no POOL-EMPTY" "$Q6_OUT" "POOL-EMPTY"
-    lacks "T6 $1: no RESUME row" "$Q6_OUT" "HIMMEL-9802"
+    lacks "T6 $1: no RESUME row" "$Q6_OUT" "$KP-9802"
     [ ! -e "$Q6/real-gh-reached" ] && pass "T6 $1: no real gh on PATH was reached" || fail "T6 $1: a gh on PATH was reached"
 }
 Q7="$WORK/q7"; Q7M="$WORK/q7m/HIMMEL"; mkdir -p "$Q7" "$Q7M"
 M_SAVE="$M"; M="$Q7M"
-mk HIMMEL-9811 "To Do" High '[]' '["v1.0.1"]' '[]' "stale a" "Edit scripts/q7/a.sh only."
-mk HIMMEL-9812 "To Do" High '[]' '["v1.0.1"]' '[]' "stale b" "Edit scripts/q7/b.sh only."
-mk HIMMEL-9813 "To Do" High '[]' '["v1.0.1"]' '[]' "stale c" "Edit scripts/q7/c.sh only."
-mk HIMMEL-9814 "To Do" High '[]' '["v1.0.1"]' '[]' "no scope" "Do something nice."
-mk HIMMEL-9815 "In Progress" High '[]' '["v1.0.1"]' '[]' "in work" "Edit scripts/q7/d.sh only."
-mk HIMMEL-9816 "IN CI" High '[]' '["v1.0.1"]' '[]' "in ci" "Edit scripts/q7/e.sh only."
-mk HIMMEL-9817 "To Do" High '[]' '["v1.0.1"]' '["blocked by HIMMEL-9815"]' "blocked in the mirror" "Edit scripts/q7/f.sh only."
+mk "$KP-9811" "To Do" High '[]' '["v1.0.1"]' '[]' "stale a" "Edit scripts/q7/a.sh only."
+mk "$KP-9812" "To Do" High '[]' '["v1.0.1"]' '[]' "stale b" "Edit scripts/q7/b.sh only."
+mk "$KP-9813" "To Do" High '[]' '["v1.0.1"]' '[]' "stale c" "Edit scripts/q7/c.sh only."
+mk "$KP-9814" "To Do" High '[]' '["v1.0.1"]' '[]' "no scope" "Do something nice."
+mk "$KP-9815" "In Progress" High '[]' '["v1.0.1"]' '[]' "in work" "Edit scripts/q7/d.sh only."
+mk "$KP-9816" "IN CI" High '[]' '["v1.0.1"]' '[]' "in ci" "Edit scripts/q7/e.sh only."
+mk "$KP-9817" "To Do" High '[]' '["v1.0.1"]' '["blocked by '"$KP"'-9815"]' "blocked in the mirror" "Edit scripts/q7/f.sh only."
 M="$M_SAVE"
 cp "$fixture_mirror.versions.tsv" "$WORK/q7m/HIMMEL.versions.tsv"
 q7run() { local mode="$1"; shift; q6run "$mode" NEXT_DISPATCH_MIRROR="$Q7M" "$@"; }
@@ -144,7 +143,7 @@ P="$WORK/predicate"; mkdir -p "$P/mirror" "$P/state/workers" "$P/bucket" "$P/bin
 P_MAIN_KEY="HIMMEL-$((11000 + 1))"
 M="$P/mirror"
 printf 'v1.0.1\tfalse\t\nv1.0.2\tfalse\t\nv1.0.0\ttrue\t2026-01-01\n' > "$P/mirror.versions.tsv"
-printf '# chief\n\n## Live state\npriority: HIMMEL-11001\n' > "$P/bucket/chief.md"
+printf '# chief\n\n## Live state\npriority: '"$KP"'-11001\n' > "$P/bucket/chief.md"
 cat > "$P/bin/gh" <<'EOF'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >> "$P_GH_LOG"
@@ -203,10 +202,10 @@ p_tree() {
 }
 p_verdict() {
     [ "$P_RC" = "$2" ] && pass "$1 rc$2" || fail "$1 rc=$P_RC expected $2: $P_OUT"
-    if [ "$2" = 0 ]; then has "$1 READY" "$P_OUT" 'READY HIMMEL-11001'; else lacks "$1 no READY" "$P_OUT" 'READY '; fi
+    if [ "$2" = 0 ]; then has "$1 READY" "$P_OUT" 'READY '"$KP"'-11001'; else lacks "$1 no READY" "$P_OUT" 'READY '; fi
     lacks "$1 no UNKNOWN" "$P_OUT" 'UNKNOWN '
 }
-p_comment() { printf '\n## Comments\n\n### chief — 2026-11-17T00:00:00Z\n%s\n' "$1" >> "$M/HIMMEL-11001.md"; }
+p_comment() { printf '\n## Comments\n\n### chief — 2026-11-17T00:00:00Z\n%s\n' "$1" >> "$M/$KP-11001.md"; }
 p_breadcrumb() { p_comment "PR #$1 ($fixture_repo) merged @ abc as a partial merge; the ticket is not complete. Remaining: $2"; }
 
 if [ "$PART" = c ]; then
