@@ -168,7 +168,7 @@ function guards() {
     ])),
     `These take one value only, so there is nothing to change: ${codes(fixed.map(name))}.`,
     '',
-    `The other ${registry.guards.length - workflow.length} guards always enforce. \`config list\` counts them and does not list them.`,
+    'All other guards always enforce. `config list` counts them and does not list them.',
   ];
 }
 
