@@ -6,7 +6,7 @@ import { homedir, tmpdir } from "node:os";
 import { currentNs, hostNsFile } from "../jira/src/release/fence-ancestry";
 import { appendLine, appendOutboxLine, atomicWrite, bridgeRoot, chatSession, ensureSession, openChat, settleModes, readMeta, writeMeta, sessionDir, readNewLines, peekNewLines, commitCursorPos, repairCursorBeyondEof, truncateFullyConsumed, rotateConsumedLedger, type Meta, type OnCursorReset } from "./bus";
 import { classify, isTicketKey, type Route } from "./router";
-import { ROUTE_GROUPS, groupChat, readBotProject, type BotProject } from "./routes";
+import { ROUTE_GROUPS, groupChat, othersMayAsk, readBotProject, type BotProject } from "./routes";
 import { rememberSeen } from "./seen";
 import { routeToConsole, routeApprove, staleConsoleCommand, consoleReplyTarget, consoleInboxPath, rememberSent, indexOwedReceipt, sentSince, owedSendReceipt, owedReceiptSnapshot, withOwedOutboxLock, makeChiefTap, sendWaiting, noteLockdown, kindChat, readRoutes, loadClassTable, resolveKind, spoolMonitor, type OwedReceipt, type ConsoleRouteGate, type ConsoleReplyFn } from "./chief-route";
 import { dispatchReplyChat, dispatchChiefInbox, dispatchClip, refuseProfile, replyGroupOf, spawnClip, toDefaultChief, type ClipRun, type ReplyChatDeps } from "./reply-chat";
@@ -16,7 +16,7 @@ import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { getUpdates, getMe, sendMessage, sendDocument, sendChatAction, answerCallbackQuery, getFile, downloadFile, redactChatId, setMessageReaction } from "./telegram-api";
 import { installTimestampedLogging } from "./log-timestamp";
 import { lockdownEnabled } from "./lockdown";
-import { botKey, botName, firstEnvPath, readBots, warnFirstBot } from "./bots";
+import { botKey, botName, firstAccessPath, firstEnvPath, readBots, warnFirstBot } from "./bots";
 import { resolveSecretsAsync } from "../lib/resolve-secrets.mjs";
 import { cwdForChat, GROUP_ANONYMOUS_BOT_ID, isAllowed, isGroupAllowed, isOperatorIdentity, loadAccess, operatorChatId, requireMentionForChat, vaultForChat, type Access } from "./gate";
 import { runSession, buildPrompt, isLegacyBridgeChat, BASH_BIN, NO_MODEL, REPO_ROOT, type BridgeSpawn, type RunObserver, type BusPaths, type PermissionMode, type PromptContext } from "./run";
@@ -495,6 +495,17 @@ async function startedInOtherPrivateChat(root: string, msg: DeliveredMsg, ticket
   return true;
 }
 
+async function openForLine(root: string, msg: DeliveredMsg, asked: string, own: boolean, route: Route, mayAsk: boolean): Promise<{ session: string; meta: Meta }> {
+  let session = asked, meta: Meta | null;
+  if (own) ({ session, meta } = await openChat(root, msg.chat_id));
+  else { await ensureSession(root, session); meta = await readMeta(root, session); }
+  if (meta && !(meta.status === "failed" && mayAsk)) return { session, meta };
+  meta = meta ? { ...meta, status: "idle", fail_count: null }
+    : { chat_id: msg.chat_id, status: "idle", last_run_pid: null, last_run_at: null, task_name: route.kind === "dispatch" ? route.ticket : null, retry_at: null };
+  await writeMeta(root, session, meta);
+  return { session, meta };
+}
+
 export async function handleInbound(root: string, msg: DeliveredMsg, run: InboundRunFn, auto?: AutoGate, isOperator: OperatorFn = () => false, notifyChat?: NotifyChatFn, requireMention: RequireMentionFn = () => false, botUsername?: string | null, consoleRoute?: ConsoleRouteGate, who: WhoAsks = EVERYBODY_ASKS): Promise<void> {
   if (await takenBeforeRouting(root, auto, msg, consoleRoute)) return;
   const fromOperator = isOperator(msg.from, msg.chat_id, msg.sender_chat);
@@ -505,9 +516,9 @@ export async function handleInbound(root: string, msg: DeliveredMsg, run: Inboun
   const tagged = tag.model !== null || tag.unknown;
   const route = classify(tag.rest, botUsername);
   const ownSession = await chatSession(root, msg.chat_id);
-  let session = "ticket" in route ? route.ticket : ownSession;
+  const asked = "ticket" in route ? route.ticket : ownSession;
   if (msg.chat_id < 0 && botUsername && requireMention(msg.chat_id) && !mentionsBot(msg.text, botUsername)) {
-    logRedacted(`[poller] require-mention drop for ${session}`);
+    logRedacted(`[poller] require-mention drop for ${asked}`);
     return;
   }
   if (await handleConsolePolicy(root, msg, route, tagged, fromOperator, consoleRoute, auto, notifyChat)) return;
@@ -529,17 +540,7 @@ export async function handleInbound(root: string, msg: DeliveredMsg, run: Inboun
   }
   if ("ticket" in route && await startedInOtherPrivateChat(root, msg, route.ticket, notifyChat)) return;
   if ("ticket" in route && !fromOperator) { await handleMemberTicketRoute(root, msg, route, notifyChat); return; }
-  let meta: Meta | null;
-  if (session === ownSession) ({ session, meta } = await openChat(root, msg.chat_id));
-  else { await ensureSession(root, session); meta = await readMeta(root, session); }
-  if (!meta) {
-    meta = { chat_id: msg.chat_id, status: "idle", last_run_pid: null, last_run_at: null,
-             task_name: route.kind === "dispatch" ? route.ticket : null, retry_at: null };
-    await writeMeta(root, session, meta);
-  } else if (meta.status === "failed" && mayAsk) {
-    meta = { ...meta, status: "idle", fail_count: null };
-    await writeMeta(root, session, meta);
-  }
+  const { session, meta } = await openForLine(root, msg, asked, asked === ownSession, route, mayAsk);
   const line = route.kind === "followup" ? route.text : tag.rest;
   if (!(await appendInboxOnce(join(sessionDir(root, session), "inbox.jsonl"), join(root, "handled-update.hw"), line, msg, fromOperator, fromOwner))) { logRedacted("[poller] update " + msg.update_id + " already handled for " + session + " — replay skipped"); return; }
   if (!mayAsk) { await sayOnlyOwner(root, session, msg, notifyChat); return; }
