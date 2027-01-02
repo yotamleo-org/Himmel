@@ -222,7 +222,7 @@ you. If you install Codex or Node.js later, run the same install again.
 
 ## Persist: commit it before you branch
 
-A project-scope install writes `.claude/`, `scripts/` and, for Codex, `.codex/` into the
+A project-scope install writes `.claude/`, `.agents/`, `scripts/` and, for Codex, `.codex/` into the
 working tree and leaves them **untracked**. A worktree is cut from committed
 history, so one created before the install is committed has none of those
 files: no `.claude/settings.json`, no `scripts/hooks/block-edit-on-main.sh`,
