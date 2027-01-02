@@ -34,6 +34,7 @@ const RETIRED_CADENCE_IDS = ['codex-sweep', 'repo-sync', 'graphmap'];
 
 const provLib = require('./lib/provenance.js');
 const behaviourConfigLib = require('./lib/behaviour-config.js');
+const settingsHistoryLib = require('./lib/settings-history.js');
 let provStep = '';
 
 function provWarn(e) {
@@ -202,9 +203,12 @@ commands:
                             them and says what each one does
                           --layer says where such a setting stands: computer
                             (himmel.conf), local (himmel.conf.local, never
-                            shared) or project (.himmel/project.conf, shared
-                            with the project; a few settings only). Without it:
-                            where your own value stands now, else computer
+                            shared), project (.himmel/project.conf, shared
+                            with the project) or project-local (the same with
+                            .local at the end: you, in this project, never
+                            shared); the last two take a few settings only.
+                            Without it: where the value stands on this
+                            computer now, else computer; never a project's file
                           config.json paths (policy.*, features.*, overlays.*,
                             reports.*, ...) are listed by config list; a
                             protected one is set only from your own terminal,
@@ -5150,6 +5154,7 @@ function writeConfigVar(key, value, args, targets) {
       continue;
     }
     try {
+      if (args.layer === 'project-local') behaviourConfigLib.keepOwnConfOut(target);
       behaviourConfigLib.upsertConfEntries(target, [[key, value]]);
     } catch (e) {
       console.error(`himmelctl: failed to write ${key} to ${target}: ${e.message}`);
@@ -5257,6 +5262,11 @@ function laneProfileState(base, local, laneId) {
     : 'allowlisted by adopter profile';
 }
 
+function laneChoice(laneId) {
+  const lane = readLanesLocal().lanes.find((l) => l && l.id === laneId);
+  return { always: 'on', never: 'off' }[lane?.probe?.kind] ?? null;
+}
+
 function cmdConfigSetLane(laneId, onOff, args) {
   if (RETIRED_REGISTRY_LANE_IDS.indexOf(laneId) !== -1) return 0;
   const known = knownLaneIds();
@@ -5270,6 +5280,7 @@ function cmdConfigSetLane(laneId, onOff, args) {
   }
   const probeKind = onOff === 'on' ? 'always' : 'never';
   const target = lanesLocalPath();
+  const before = laneChoice(laneId);
   if (args.dryRun) {
     console.log(`DRY: lane '${laneId}' -> probe.kind=${probeKind} (would write to ${target})`);
     return 0;
@@ -5285,6 +5296,7 @@ function cmdConfigSetLane(laneId, onOff, args) {
     ? '; added to adopter profile allowlist'
     : '';
   console.log(`lane '${laneId}' -> probe.kind=${probeKind}${profileNote} (written to ${target})`);
+  settingsHistoryLib.record([{ name: `lanes.${laneId}`, layer: 'lanes', from: before, to: onOff }]);
   return 0;
 }
 
@@ -5584,12 +5596,19 @@ function refuseConfWrite(verb, keys, args) {
       console.error(`himmelctl: config ${verb}: ${dotted} ${key ? `can stand in: ${allowed.join(', ')}` : 'has one place only; leave --layer out'}`);
       return 2;
     }
-    if (!behaviourConfigLib.layerFile(args.layer)) {
-      console.error(`himmelctl: config ${verb}: --layer project needs a git project; run it in the project's folder`);
+    const file = behaviourConfigLib.layerFile(args.layer);
+    if (!file) {
+      console.error(`himmelctl: config ${verb}: --layer ${args.layer} needs a git project; run it in the project's folder`);
+      return 2;
+    }
+    const problem = args.layer === 'project-local' && verb === 'set' && behaviourConfigLib.ownConfProblem(file);
+    if (problem) {
+      console.error(`himmelctl: config set: ${file} is not read: ${problem}`);
       return 2;
     }
   }
-  if (args.dryRun || !(plain || args.layer === 'project')) return 0;
+  const project = (args.layer || '').startsWith('project');
+  if (args.dryRun || !(plain || project)) return 0;
   const gate = require('./lib/operator-gate.js').check();
   if (gate.ok) return 0;
   console.error(`himmelctl: config ${verb}: ${dotted}${plain ? '' : ' for a project'} is operator-only: ${gate.reasons.join('; ')}`);
@@ -5709,16 +5728,20 @@ function unsetMeans(name) {
   return projectMode('required', { ...chosen, TICKET_ID_REQUIRED: '' }) === '1' ? 'on' : 'off';
 }
 
+function choiceOf(name, value) {
+  const onOff = (PAGE_SETTINGS.get(name)?.options || []).some((o) => o.value === 'on');
+  return (onOff && { 1: 'on', 0: 'off' }[value]) || value || null;
+}
+
 function pageOf(name, value) {
   const page = PAGE_SETTINGS.get(name);
   if (!page) return {};
-  const onOff = (page.options || []).some((o) => o.value === 'on');
   const blocked = {};
   if (name === 'commit.tracker' && !projectOnGithub()) blocked.github = 'This project\'s address is not on GitHub.';
   if (name === 'commit.ticketIdRequired' && confValue('TRACKER').value === 'none') blocked.on = 'There is no ticket to name. Choose where the tickets are first.';
   const unset = unsetMeans(name);
   const options = page.options && page.options.map((o) => (blocked[o.value] ? { ...o, blocked: blocked[o.value] } : o));
-  return { page: { ...page, ...(options ? { options } : {}), ...(unset ? { default: unset } : {}) }, choice: (onOff && { 1: 'on', 0: 'off' }[value]) || value || null };
+  return { page: { ...page, ...(options ? { options } : {}), ...(unset ? { default: unset } : {}) }, choice: choiceOf(name, value) };
 }
 
 
@@ -5988,7 +6011,9 @@ function cmdConfigHelp() {
   console.log(`himmelctl config list [<prefix>]        every setting, its value and where the value comes from
 himmelctl config get <name>             one setting
 himmelctl config set <name> <value>     change it
-himmelctl config reset <name>           back to what Himmel comes with`);
+himmelctl config reset <name>           back to what Himmel comes with
+himmelctl config history                what was changed, when, and from where
+himmelctl config put-back <id>          write the old value of one line of the history again, after a question`);
   printChoices(true);
   return 0;
 }
@@ -6006,6 +6031,64 @@ function cmdConfigHandoff() {
   return 0;
 }
 
+function putBackProblem(line, name) {
+  if (line.secret) return 'a key or password is never written down, so the old one is not here; save it again';
+  if (line.tooLong) return 'the old value was too long to be written down';
+  if (line.layer === 'project' && !fs.existsSync(line.project)) return `the project ${line.project} is not there any more`;
+  if (line.layer === 'lanes') return line.from ? '' : 'a lane has no reset; switch it on or off';
+  const known = line.layer === 'config' ? line.name !== 'version' && lunaConfigLib.pathSpec(line.keys) : behaviourConfigLib.LAYERS.includes(line.layer) && confKeyOf(name.split('.'));
+  return known ? '' : 'Himmel does not offer this setting any more';
+}
+
+function historyRows() {
+  return settingsHistoryLib.read().map((line) => {
+    const name = PATH_OF.get(line.name) || line.name;
+    const { title, section, item, options = [] } = PAGE_SETTINGS.get(name) || {};
+    const label = (value) => options.find((o) => o.value === choiceOf(name, value))?.label;
+    const { keys, ts, ...facts } = line;
+    return { ...facts, time: ts, path: name, title, section, item, fromLabel: label(line.from), toLabel: label(line.to),
+      protected: line.layer === 'config' && lunaConfigLib.isProtectedPath(line.name), canPutBack: putBackProblem(line, name) === '' };
+  });
+}
+
+function cmdConfigHistory(args) {
+  const rows = historyRows();
+  if (args.json) {
+    process.stdout.write(`${JSON.stringify({ rows })}\n`);
+    return 0;
+  }
+  if (rows.length === 0) console.log('No setting was changed since Himmel keeps this history.');
+  for (const row of rows) {
+    const change = row.secret || (row.tooLong ? 'changed (too long to show)' : `${shown(row.from ?? undefined)} -> ${shown(row.to ?? undefined)}`);
+    const where = { project: `project ${row.project}`, key: 'key or password' }[row.layer] || 'this computer';
+    console.log(`${row.id}  ${new Date(row.time).toLocaleString('sv-SE')}  ${row.path}: ${change}  (${where}, ${row.source === 'page' ? 'from the page' : 'himmelctl config'})`);
+  }
+  return 0;
+}
+
+async function cmdConfigPutBack(id, yes) {
+  const line = settingsHistoryLib.read().find((l) => l.id === id);
+  const name = line && (PATH_OF.get(line.name) || line.name);
+  const problem = line ? putBackProblem(line, name) : "the history has no line with this id; see 'himmelctl config history'";
+  if (problem) {
+    console.error(`himmelctl: config put-back: ${problem}`);
+    return 2;
+  }
+  console.log(`${name} goes back to ${line.wasDefault ? 'its default' : shown(line.from ?? undefined)}, ${line.layer === 'project' ? `for the project ${line.project}` : 'for this computer'}`);
+  if (!yes && !/^y(es)?$/i.test((await askLineSafe('Write it? [y/N] ')).trim())) {
+    console.error('himmelctl: config put-back: not confirmed, nothing written');
+    return 3;
+  }
+  if (line.layer === 'config') {
+    return line.wasDefault
+      ? writeConfigDoc('reset', name, (doc) => { dropLeaf(doc, line.keys); }, {}, `${name} removed`)
+      : writeConfigDoc('set', name, (doc) => { setLeaf(doc, line.keys, line.from); }, {}, `${name} -> ${shown(line.from)}`);
+  }
+  if (line.layer === 'project') process.chdir(line.project);
+  const args = line.layer === 'lanes' ? {} : { layer: line.layer };
+  return line.from === null ? cmdConfigReset(name.split('.'), args) : cmdConfigSetAny(name.split('.'), choiceOf(name, line.from), args);
+}
+
 function commitLayer(keys, args) {
   return args.layer === undefined && COMMIT_KEYS.includes(confKeyOf(keys)) && commitProjectConf() ? { ...args, layer: 'project' } : args;
 }
@@ -6013,7 +6096,7 @@ function commitLayer(keys, args) {
 async function cmdConfig(argv) {
   const args = { dryRun: false, json: false, yes: false };
   const positional = [];
-  const flags = { list: ['--json'], set: ['--json', '--layer'], reset: ['--yes', '--layer'] };
+  const flags = { list: ['--json'], history: ['--json'], 'put-back': ['--yes'], set: ['--json', '--layer'], reset: ['--yes', '--layer'] };
   const seen = [];
   const words = [...argv];
   while (words.length) {
@@ -6037,6 +6120,8 @@ async function cmdConfig(argv) {
   args.yes = seen.includes('--yes');
   if (positional.length === 0) return cmdConfigHandoff();
   if (action === 'help') return cmdConfigHelp();
+  if (action === 'history' && positional.length === 1) return cmdConfigHistory(args);
+  if (action === 'put-back' && positional.length === 2) return cmdConfigPutBack(positional[1], args.yes);
   if (action === 'list') {
     if (positional.length > 2) {
       console.error('himmelctl: config list takes at most one <prefix>');
@@ -6067,7 +6152,7 @@ async function cmdConfig(argv) {
     const keys = configKeys(positional[1]);
     return cmdConfigReset(keys, commitLayer(keys, args));
   }
-  console.error(`himmelctl: config: unknown action '${action}' (expected 'help', 'list', 'get', 'set' or 'reset')`);
+  console.error(`himmelctl: config: unknown action '${action}' (expected 'help', 'list', 'get', 'set', 'reset', 'history' or 'put-back <id>')`);
   return 2;
 }
 

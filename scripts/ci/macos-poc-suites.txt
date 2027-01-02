@@ -63,6 +63,9 @@ scripts/handover/chief-kit/test-chief-kit-e2e.sh
 scripts/handover/chief-kit/test-cut-tag.sh
 scripts/handover/chief-kit/test-ready-check-b.sh
 scripts/handover/chief-kit/test-ready-check-c.sh
+scripts/handover/chief-kit/test-ready-check-c-b.sh
+scripts/handover/chief-kit/test-ready-check-c-c.sh
+scripts/handover/chief-kit/test-ready-check-c-d.sh
 scripts/handover/chief-kit/test-ready-check-d.sh
 scripts/handover/chief-kit/test-ready-check-e.sh
 scripts/handover/chief-kit/test-ready-check-i.sh
