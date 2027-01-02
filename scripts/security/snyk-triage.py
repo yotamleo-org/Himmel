@@ -5,7 +5,8 @@ Usage: snyk-triage.py <report.json> <list.tsv>
 Prints one line per finding, tab separated: id, rule, file, "settled" or "open", the verdict or why it is open, mark.
 The mark stands for the first and the last line of the finding's path; the list can hold it. The scanner gives a
 finding a new id when the code around it moves: then the row with the same rule, file and mark counts, if the scan no
-longer has that row's own id. One row settles one finding. Exit 2: cannot read them.
+longer has that row's own id. One row settles one finding. An id may have several rows, one for each state of its
+code: the one with the finding's mark counts. Exit 2: cannot read them.
 """
 import functools
 import hashlib
@@ -27,7 +28,10 @@ def main(report, listed):
     except (OSError, ValueError) as error:
         print(f'snyk-triage: {error}', file=sys.stderr)
         return 2
-    judged = {row[0]: row + [''] * (7 - len(row)) for row in rows if len(row) > 4}
+    judged = {}
+    for row in rows:
+        if len(row) > 4:
+            judged.setdefault(row[0], []).append(row + [''] * (7 - len(row)))
 
     @functools.lru_cache(maxsize=None)
     def lines(path):
@@ -73,7 +77,7 @@ def main(report, listed):
                 found.append((name, item))
     present = {name for name, _ in found}
     left = {}
-    for row in judged.values():
+    for row in (row for same in judged.values() for row in same):
         if row[0] not in present and row[5]:
             left.setdefault((row[2], row[3], row[5]), []).append(row)
 
@@ -82,8 +86,10 @@ def main(report, listed):
         path = item['locations'][0]['physicalLocation']['artifactLocation']['uri']
         now = mark(item)
         if name not in judged and left.get((item['ruleId'], path, now)):
-            judged[name] = left[item['ruleId'], path, now].pop(0)
-        answer = (*state(judged.get(name), item['ruleId'], path, now), now)
+            judged[name] = [left[item['ruleId'], path, now].pop(0)]
+        same = judged.get(name, [None])
+        row = next((r for r in same if r and r[5] == now), same[0])
+        answer = (*state(row, item['ruleId'], path, now), now)
         key = (name, item['ruleId'], path)
         if key not in said or answer[0] == 'open':
             said[key] = answer

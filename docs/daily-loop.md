@@ -194,7 +194,7 @@ git commit -m "docs: [PROJ-289] toy change for daily-loop walkthrough"
 
 In this repository, `git commit` runs the four pre-commit hooks in
 [`.pre-commit-config.yaml`](../.pre-commit-config.yaml) (`gitleaks`,
-`shellcheck`, `artifact-leakage`, and `leak-classes`). (An adopted project
+`artifact-leakage`, `leak-classes`, and `recorded-sessions`). (An adopted project
 without its own `.pre-commit-config.yaml` gets plain git hooks from
 `himmelctl install`, including a local conventional-commit check.) When you
 open the pull request, `.github/workflows/pr.yml` runs the secret, leak, and
