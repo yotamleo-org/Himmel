@@ -37,7 +37,12 @@ cat >"$TMP/own/node" <<STUB
 #!/usr/bin/env bash
 cat >>"$TMP/own/took"
 STUB
-cp "$TMP/own/node" "$TMP/own/timeout"
+cat >"$TMP/own/timeout" <<STUB
+#!/usr/bin/env bash
+case "\$*" in *run.mjs*) exec cat >>"$TMP/own/took" ;; esac
+shift
+exec "\$@"
+STUB
 cat >"$TMP/show.sh" <<'SH'
 echo "[${HIMMEL_VAULT_TOKEN-none}]"
 SH
