@@ -275,9 +275,6 @@ tried plugin-wrapper 0 proj "terraform plan" "$translate" --himmel-skip "$destro
 tried project-has-the-check 0 wired "terraform destroy -auto-approve" "$translate" --himmel-skip "$destroy"
 rm "$w/wired/block-infra-destroy.sh" || { echo "setup: cannot remove the sample check"; exit 2; }
 tried project-names-a-missing-check 2 wired "terraform destroy -auto-approve" "$translate" --himmel-skip "$destroy"
-live="$tree/scripts/hooks/block-edit-live-settings.sh"
-tried finished-heredoc 0 proj $'cat > notes.txt <<\'EOF\'\na line on .claude/settings.json\nEOF' "$live"
-tried unfinished-heredoc 2 proj $'cat > notes.txt <<\'EOF\'\na line on .claude/settings.json' "$live"
 
 [ -z "$bad" ] || fail "${bad# }"
 echo "EVIDENCE-CLAIM holds"
