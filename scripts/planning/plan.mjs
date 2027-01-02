@@ -68,7 +68,8 @@ function part(page, title) {
   const lines = page.split('\n');
   const at = lines.findIndex((l) => /^#{1,6} /.test(l) && l.replace(/^#+ /, '').trim().toLowerCase() === title.toLowerCase());
   if (at < 0) return '';
-  const end = lines.findIndex((l, i) => i > at && /^#{1,6} /.test(l));
+  const deep = lines[at].indexOf(' ');
+  const end = lines.findIndex((l, i) => i > at && /^#{1,6} /.test(l) && l.indexOf(' ') <= deep);
   return lines.slice(at + 1, end < 0 ? undefined : end).join('\n').trim();
 }
 
@@ -125,6 +126,12 @@ function start() {
   }
   const plan = page ? `\n${page.trim()}\n\n## Read once by ${o.reader}\n\n${reading}\n` : '';
   writeFileSync(out, `Planning level ${found.level}: ${found.why}.\n\nThe check: ${shown.check}\nToday it shows: ${shown.today}\n${plan}`);
+  save({ ...record, missing: ['the note on the ticket'] });
+  return 0;
+}
+
+function written() {
+  const { missing, ...record } = readRecord();
   save(record);
   console.log('Go on and build.');
   return 0;
@@ -160,7 +167,7 @@ function show() {
 }
 
 try {
-  process.exitCode = { start, check, started, show }[verb]();
+  process.exitCode = { start, written, check, started, show }[verb]();
 } catch (e) {
   console.error(`plan: ${e.message}`);
   process.exitCode = e instanceof Wrong ? 2 : 1;

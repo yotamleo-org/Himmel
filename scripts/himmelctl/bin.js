@@ -227,8 +227,8 @@ commands:
                             project only (its .himmel/project.conf), elsewhere
                             for the whole computer (~/.himmel/himmel.conf)
                           planning.gate <on|off>: ask for a planning level before
-                            the first line of code; --layer project sets it
-                            for the project you stand in only
+                            the first line of code; counts where the commit
+                            rules count
                           set-only: handover.root <dir> (HANDOVER_DIR, created
                             if missing), luna.vaultPath <dir> (LUNA_VAULT_PATH,
                             an existing directory), himmel.repo <dir>
@@ -6087,7 +6087,7 @@ async function cmdConfigPutBack(id, { yes, dryRun }) {
 }
 
 function commitLayer(keys, args) {
-  return args.layer === undefined && COMMIT_KEYS.includes(confKeyOf(keys)) && commitProjectConf() ? { ...args, layer: 'project' } : args;
+  return args.layer === undefined && [...COMMIT_KEYS, PLAN_GATE_KEY].includes(confKeyOf(keys)) && commitProjectConf() ? { ...args, layer: 'project' } : args;
 }
 
 async function cmdConfig(argv) {

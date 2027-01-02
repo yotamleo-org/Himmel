@@ -30,7 +30,7 @@ usage: himmelctl plan <command>     (run it inside the project)
         before the reviews: is the real change larger than it was planned?
   show <ticket>              the record as JSON
 The user can switch it off on the Configuration page or with:
-  himmelctl config set planning.gate off [--layer project]
+  himmelctl config set planning.gate off
 Exit: 0 go on, 1 it failed, 2 wrong use, 3 the plan is missing.
 TXT
 }
@@ -75,5 +75,6 @@ node "$HERE/plan.mjs" "$verb" "$common/himmel-plan" "$ticket" "$note" "$@" || ex
 [ "$verb" = start ] || exit 0
 
 kind=$(project_mode_tracker) || exit 1
-[ "$kind" = none ] || tracker_comment "$ticket" "$note" || { echo "plan: the plan could not be written on $ticket; run the same command again" >&2; exit 1; }
+[ "$kind" = none ] || tracker_comment "$ticket" "$note" || { echo "plan: the plan could not be written on $ticket, so it does not start; run the same command again" >&2; exit 1; }
+node "$HERE/plan.mjs" written "$common/himmel-plan" "$ticket" "$note" || exit $?
 in_progress

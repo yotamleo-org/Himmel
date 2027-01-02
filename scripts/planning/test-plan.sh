@@ -17,7 +17,7 @@ mkdir "$T/home" "$T/config"
 printf '#!/bin/sh\ncat "%s/open.json"\n' "$T" > "$T/gh"
 chmod +x "$T/gh"
 echo '[]' > "$T/open.json"
-export HOME="$T/home" HIMMEL_CONFIG_DIR="$T/config" HIMMELCTL_CACHE_DIR="$T/cache" GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null HIMMEL_POLICY_FOLLOWS_HOME=1 HIMMEL_CONFIG_AUDIT_ENV_FILE="$T/no.env" TRACKER_STORE="$T/store" GH_CMD="$T/gh"
+export HOME="$T/home" HIMMEL_CONFIG_DIR="$T/config" HIMMELCTL_CACHE_DIR="$T/cache" GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null HIMMEL_POLICY_FOLLOWS_HOME=1 HIMMEL_LUNA_CONFIG_PATH="$T/config/config.json" HIMMELCTL_OPERATOR_PROC="$ROOT/scripts/himmelctl/test/fixtures/operator-proc-clean" HIMMEL_CONFIG_AUDIT_ENV_FILE="$T/no.env" TRACKER_STORE="$T/store" GH_CMD="$T/gh"
 git init -q -b main "$T/game"
 cd "$T/game" || exit 1
 git config user.name t; git config user.email t@example.invalid
@@ -100,6 +100,10 @@ eq "lower without a reason: refused" 2 "$(plan start "$c" "${large[@]}" --level 
 eq "lower with a reason: goes on" 0 "$(plan start "$c" "${large[@]}" --level 1 --because 'the lines are a moved table')"
 has "the reason is on the ticket" 'the lines are a moved table' "$(comments "$c")"
 
+eq "a large ticket of tests and docs only: goes on" 0 "$(plan start "$(new 'More tests')" --lines 400 --two-writers no --undo yes --sure read --new no "${said[@]}" tests/a.test.js docs/a.md)"
+eq "a ticket that is not there: fails" 1 "$(plan start LOCAL-99 "${small[@]}")"
+eq "and it is not taken for begun" 3 "$(rc_of ctl ticket status LOCAL-99 'In Progress')"
+
 level() { node "$ROOT/scripts/planning/level.mjs" <<< "$1" | node -e 'process.stdout.write(String(JSON.parse(require("fs").readFileSync(0,"utf8")).level))'; }
 eq "ten files of one folder are one place" 2 "$(level "{\"files\":[$(for i in 1 2 3 4 5 6 7 8 9; do printf '["src/%s.js",30],' "$i"; done)[\"src/10.js\",30]]}")"
 eq "ten files of four folders are level 3" 3 "$(level "{\"files\":[$(for i in 1 2 3 4 5 6 7 8 9; do printf '["part%s/a.js",30],' "$((i % 4))"; done)[\"src/10.js\",30]]}")"
@@ -123,7 +127,7 @@ d=$(new 'With the switch off')
 eq "the switch is on by itself" on "$(ctl config list planning.gate --json | grep "^{" | node -e 'process.stdout.write(JSON.parse(require("fs").readFileSync(0,"utf8")).rows[0].page.default)')"
 eq "a third value is refused" 2 "$(rc_of ctl config set planning.gate maybe)"
 ctl config set planning.gate off > /dev/null
-has "the switch is in himmel.conf" 'HIMMEL_PLAN_GATE=off' "$(cat "$T/config/himmel.conf")"
+has "the switch stands with the project" 'HIMMEL_PLAN_GATE=off' "$(cat .himmel/project.conf)"
 eq "off: begun without a level" 0 "$(rc_of ctl ticket status "$d" 'In Progress')"
 f=$(new 'Off, and the worker asks')
 eq "off: the worker's command asks nothing" 0 "$(plan start "$f" src/player.js)"

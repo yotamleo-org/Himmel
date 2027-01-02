@@ -871,8 +871,8 @@ himmelctl plan show 12             # level, answers and the check, as JSON
 ticket and sets it to `In Progress`. Without it `himmelctl ticket status 12 "In Progress"`
 says what is missing. Tests and docs do not count as program code. It is on by
 default. Switch it off on the Configuration page, or with
-`himmelctl config set planning.gate off`; with `--layer project` behind it, typed in
-the folder of a project, for that project only.
+`himmelctl config set planning.gate off`: in the folder of a project for that project
+only, elsewhere for the whole computer.
 
 #### Conventional Commits
 
