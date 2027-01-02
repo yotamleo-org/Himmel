@@ -1095,7 +1095,7 @@ linux("a program the kernel killed is told at once: which agent, when, and that 
   let now = Date.parse(T0);
   const counted = (n: number) => b.f.files.set("/proc/vmstat", `pgfault 9\noom_kill ${n}\n`);
   const slice = HOME_SLICE.replace("/sys/fs/cgroup", "");
-  const line = (after: number, group: string, task: string) => `${(now + after) / 1000} host kernel: oom-kill:constraint=CONSTRAINT_NONE,nodemask=(null),cpuset=session.slice,mems_allowed=0,global_oom,task_memcg=${group},task=${task},pid=77,uid=1000`;
+  const line = (after: number, group: string, task: string) => `${((now + after) / 1000).toFixed(6)} host kernel: oom-kill:constraint=CONSTRAINT_NONE,nodemask=(null),cpuset=session.slice,mems_allowed=0,global_oom,task_memcg=${group},task=${task},pid=77,uid=1000`;
   const minute = (kills: number, log: string[] | null, over = {}) => {
     counted(kills);
     const row = b.pass(1, { kernelLog: () => log && `${log.join("\n")}\n`, ...over });
