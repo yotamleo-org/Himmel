@@ -262,7 +262,7 @@ renew_sum() (
 )
 
 noted() {
-    local head='' session='' dir pin note first='' kept='' body='' system
+    local head='' session='' dir pin note first='' kept='' body='' system machine
     chain || return 1
     IFS= read -r -n 4096 head 2>/dev/null < "$work/in" || [ -n "$head" ] || return 1
     [[ $head =~ ^\{\"session_id\":\"([A-Za-z0-9_-]{1,128})\" ]] || return 1
@@ -276,7 +276,9 @@ noted() {
     [ -n "$body" ] && [ "$kept" = "$body" ] || return 1
     system=$(command -p uname -sm) && [ -n "$system" ] && [ "${first#* * }" = "$system" ] || return 1
     want=${first#* } want=${want%% *}
-    case "${body%%export PHASE_PIN_WRAPPER=*}" in *"=$want"$'\n'*) ;; *) return 1 ;; esac
+    machine=${system#* } system=${system%% *}
+    case "$machine" in x86_64) machine=amd64 ;; aarch64) machine=arm64 ;; esac
+    case "$body" in *PHASE_PIN_PROGRAM_?"${system#?}_$machine=$want"$'\n'*) ;; *PHASE_PIN_PROGRAM_*) return 1 ;; *"PHASE_PIN_PROGRAM=$want"$'\n'*) ;; *) return 1 ;; esac
 }
 
 pinned_ok() {
@@ -301,7 +303,7 @@ pinned_ok() {
     [ -z "$listed" ] || { check_sums "$index" && [ "$listed" = "$want $index ${sums#* }" ]; } || return 12
     own_copy "$want" || return 10
     note=$dir/$session.phase-pin
-    [ -e "$note" ] || find "${work%/*}" -maxdepth 1 -name '.call.*' -mmin +60 -exec rm -rf {} + 2>/dev/null
+    [ -e "$note" ] || find "${work%/*}" -maxdepth 1 -name '.call.*' -mmin +60 -exec sh -c 'for old; do pid=${old##*/.call.}; kill -0 "${pid%%.*}" 2>/dev/null || rm -rf "$old"; done' sh {} + 2>/dev/null
     printf '%s\n%s' "$blob $want $system" "$kept" > "$work/note" && mv -f "$work/note" "$note" || return 10 # prim-ok: the entry runs on machines with no shared lib loaded
 }
 

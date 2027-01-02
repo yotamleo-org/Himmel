@@ -372,10 +372,17 @@ cat "$NOTE.other" > "$NOTE"
 run allow PreToolUse
 today_not_run "a note for another system and digest"
 check "a note for another system and digest: it is written anew" "$(head -n 1 "$NOTE" | cut -d' ' -f2)" "$(sha_of "$BIN")"
-sed "1s/ [0-9a-f]\{64\} / $ZEROS /" "$NOTE" > "$NOTE.new" && mv -f "$NOTE.new" "$NOTE"
+zero_note() {
+    sed "1s/ [0-9a-f]\{64\} / $ZEROS /" "$NOTE" > "$NOTE.new" && mv -f "$NOTE.new" "$NOTE"
+    run allow PreToolUse
+    today_not_run "$1"
+    check "$1: it is written anew" "$(sed -n '1s/^[^ ]* \([^ ]*\) .*/\1/p' "$NOTE")" "$(sha_of "$BIN")"
+}
+zero_note "a note with a digest the pin does not hold"
+system_pin "$ZEROS" "$(every_system "$(sha_of "$BIN")" "$ZEROS")"
+zero_note "a note with the digest of another system"
+pin_program
 run allow PreToolUse
-today_not_run "a note with a digest the pin does not hold"
-check "a note with a digest the pin does not hold: it is written anew" "$(sed -n '1s/^[^ ]* \([^ ]*\) .*/\1/p' "$NOTE")" "$(sha_of "$BIN")"
 run allow PreToolUse
 today_not_run "a later call of the same program"
 sleep 0.1
@@ -804,14 +811,15 @@ pinned_out "the program cannot be copied" pin-changed
 PATH="$tmp/no-start:$PATH" run allow PreToolUse
 pinned_out "the copy cannot be started" status
 install_fake
-mkdir -p "$HOME/.himmel/phase/.call.1.1" "$HOME/.himmel/phase/.call.2.2"
-: > "$HOME/.himmel/phase/.call.1.1/himmel"
-: > "$HOME/.himmel/phase/.call.1.1.late"
-touch -t 202601010000 "$HOME/.himmel/phase/.call.1.1" "$HOME/.himmel/phase/.call.1.1.late"
+left=$HOME/.himmel/phase/.call
+mkdir -p "$left.99999999.1" "$left.99999998.2" "$left.$$.3"
+: > "$left.99999999.1/himmel"
+: > "$left.99999999.1.late"
+touch -t 202601010000 "$left.99999999.1" "$left.99999999.1.late" "$left.$$.3"
 run allow PreToolUse
 today_not_run "a folder of a killed call stands there"
-check "a folder of a killed call goes at a session's first call, a new one stays" "$(cd "$HOME/.himmel/phase" && ls -d .call.1.* .call.2.2 2>/dev/null)" ".call.2.2"
-rm -rf "$HOME/.himmel/phase/.call.2.2"
+check "a session's first call removes the old folder of a killed call, not a new one and not one whose call still runs" "$([ -e "$left.99999999.1" ] || [ -e "$left.99999999.1.late" ] || echo gone) $([ -e "$left.99999998.2" ] && echo new) $([ -e "$left.$$.3" ] && echo runs)" "gone new runs"
+rm -rf "$left.99999998.2" "$left.$$.3"
 
 out=$(bash -p "$WRAP" PreToolUse shell-chain 9 <<< "$PAYLOAD" 2>/dev/null); check "no command given, blocking event: exit 2" "$?" "2"
 out=$(bash -p "$WRAP" PostToolUse shell-chain 9 <<< "$PAYLOAD" 2>/dev/null); check "no command given elsewhere: exit 0" "$?" "0"
