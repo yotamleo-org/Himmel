@@ -151,11 +151,6 @@ EOF
     assert_contains "23e --help documents [kill-after]" "[kill-after]" "$out"
 }
 
-if [ "${1:-}" = --prim-probes ]; then
-    _test_prim_probes
-    printf 'test summary: %d passed, %d failed\n' "$PASS" "$FAIL"
-    [ "$FAIL" -eq 0 ]; exit "$?"
-fi
 if [ "${1:-}" = --kill-after ]; then
     _test_kill_after
     printf 'test summary: %d passed, %d failed\n' "$PASS" "$FAIL"
