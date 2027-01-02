@@ -71,6 +71,7 @@ const postExempt = new Set(process.env.ANTIGRAVITY_POST_EXEMPT.split(/\s+/).filt
 const claudeBashExempt = {
   "auto-approve-safe-bash.sh": "Claude permission auto-approver; Antigravity forbids emitting allow",
   "phase-entry.sh": "The entry that asks the himmel program, with no judgement of its own; the guards behind it are checked here by name",
+  "ask-program.sh": "The plugin entry that starts phase-entry.sh, with no judgement of its own; the guards behind it are checked here by name",
   "block-agent-native-egress.sh": "Plugin-local guard; Antigravity MCP allowlist denies agent-native-dispatch"
 };
 const read = (p) => JSON.parse(fs.readFileSync(p, "utf8"));
