@@ -128,6 +128,7 @@ scripts/ci/run-shell-tests.sh -> scripts/himmelctl/test/test-standalone-bundle.s
 scripts/lanes/worker-pr-open.sh -> scripts/t3/ready-wake.sh x2
 scripts/cr/pr-check-offbox.sh -> scripts/vm/boat/boat-pool.sh x3
 scripts/cr/pr-check-offbox.sh -> scripts/vm/google/google-pool.sh x2
+scripts/cr/shellcheck-away.sh -> scripts/vm/boat/boat-pool.sh x1
 scripts/cr/pr-check-offbox-keeper.sh -> scripts/testing/test-documented-commands.sh x1
 scripts/cr/pr-check-offbox.sh -> scripts/vm/boat/lib/boat-fence.sh x1
 scripts/cr/pr-check-offbox.sh -> scripts/machine-setup/installer-pins.sh x1
@@ -340,6 +341,8 @@ done <<'EOF'
 2 scripts/station-ops/gcp-worker.sh
 1 scripts/qa/qa-model-replay.mjs
 EOF
+# shellcheck disable=SC2016
+check "$(grep -cF '"$HIMMEL_REPO/scripts/vm/boat/boat-pool.sh"' "$DIR/shellcheck-away.sh") $(grep -cF boat-pool.sh "$DIR/shellcheck-away.sh")" "1 1" "shellcheck-away names boat-pool only through the anchor"
 # shellcheck disable=SC2016
 keeper="$(grep -F 'scripts/qa/qa-model-replay.mjs' "$DIR/pr-check-offbox-keeper.sh")"
 # shellcheck disable=SC2016
