@@ -69,7 +69,7 @@ On the Project scope tile, open **Folders: handover notes and the luna vault**. 
 **luna vault path** fields are prefilled from
 `~/.himmel/himmel.conf` (or marked `not set yet`). Select **preview** to see a dry run before you
 confirm. The vault path must be a folder that exists. **Source code host** shows the detected host
-(GitHub, Bitbucket, local git with no host, or none). To change it, set `FORGE` or `git config himmel.forge`
+(GitHub, local git with no host, or none). To change it, set `FORGE` or `git config himmel.forge`
 in the terminal. **Plugin set** and **Auto-ship steps** are on this tile.
 **Models and tools for handed-out work** is on the Review tile.
 
