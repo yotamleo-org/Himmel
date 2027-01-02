@@ -44,6 +44,7 @@ scripts/lib/test-flow-run-ledger-path.sh
 scripts/lib/test-git-test-env.sh
 scripts/lib/test-impacted-suites-runner.sh
 scripts/lib/test-override-env.sh
+scripts/lib/test-python39.sh
 scripts/lib/test-red-control-extraction-lint.sh
 scripts/lib/test-red-control-lint.sh
 scripts/lib/test-resolve-user-home.sh

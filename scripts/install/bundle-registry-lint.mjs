@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const require = createRequire(import.meta.url);
 const { CADENCES, INITIATIVE_WORKERS, DOCTOR_OWNER } = require(path.join(here, '..', 'himmelctl', 'lib', 'config-feed.js'));
-const { loadBundles, matches, UNSORTED } = require(path.join(here, '..', 'himmelctl', 'lib', 'feed-bundles.js'));
+const { loadBundles, matches: covers, UNSORTED } = require(path.join(here, '..', 'himmelctl', 'lib', 'feed-bundles.js'));
 
 const TABLE_REL = 'scripts/himmelctl/lib/feed-bundles.json';
 const EMIT_RE = /(?:^|[\s;)])emit\s+"?\$?\w+"?\s+(C\d+-[a-z0-9-]+)/gm;
@@ -65,7 +65,7 @@ export function lint(root) {
     const hit = [];
     for (const b of bundles) {
       for (const e of b.rows) {
-        if (!matches(e, id)) continue;
+        if (!covers(e, id)) continue;
         used.add(`${b.id}\n${e}`);
         hit.push(b.id);
       }

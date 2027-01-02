@@ -326,6 +326,12 @@ exists "spoofed zombie comm reaps nothing" "$ROOT/mog-run.old"
 printf '300 (x y) Z 1 2 3\n' > "$FP/300/stat"
 out="$(TMP_REAP_UID="$(id -u)" TMP_REAP_PROC="$FP" reap --apply)"; rc=$?
 check "a real zombie is skipped: --apply rc 0" "$rc" 0
+printf '300 (x y) R 999 1 1 0 -1 4194308 0\n' > "$FP/300/stat"
+out="$(TMP_REAP_UID="$(id -u)" TMP_REAP_PROC="$FP" reap --apply)"; rc=$?
+check "a process that is just ending is skipped: --apply rc 0" "$rc" 0
+printf '300 (x y) R 999 1 1 0 -1 4194304 0\n' > "$FP/300/stat"
+out="$(TMP_REAP_UID="$(id -u)" TMP_REAP_PROC="$FP" reap --apply)"; rc=$?
+check "the same process while it runs: --apply rc 2" "$rc" 2
 
 rm -rf "$FP/300"; mkdir -p "$FP/1" "$FP/400" "$FP/401" "$FP/402" "$FP/403"
 fst() { printf '%s (%s) S %s 1 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 %s\n' "$1" "$2" "$3" "$4"; }
