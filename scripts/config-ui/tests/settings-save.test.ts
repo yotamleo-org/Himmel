@@ -6,7 +6,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { startServer } from "../server";
-import { SettingsError, readChanges, type Page } from "../settings";
+import { SettingsError, readChanges, reasonOf, type Page } from "../settings";
 // @ts-ignore plain browser ES module, no types
 import { choose, putBack, saveChanges, shown, undoOf } from "../public/settings.js";
 // @ts-ignore plain browser ES module, no types
@@ -247,3 +247,8 @@ for (const [start, pick, layer, tracker, must] of [["", "local", "default", null
     for (const was of before) expect(row(back, was.path)).toMatchObject(was);
   });
 }
+
+test("a command that failed is answered with its reason, not with a warning that stands before it", () => {
+  const stderr = "himmelctl: WARN: HOME (/a) is not your passwd home (/b)\nhimmelctl: config list: lanes.local.json cannot be read\n";
+  expect(reasonOf({ rc: 1, stdout: "", stderr, timedOut: false } as any)).toContain("lanes.local.json cannot be read");
+});
