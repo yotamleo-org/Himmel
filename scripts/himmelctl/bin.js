@@ -158,7 +158,7 @@ commands:
                           Jira, GitHub issues and the local list; 'ticket' alone
                           explains each
   minerva start|check|show what a ticket needs first, asked before the first
-                          line of code; 'plan' alone explains each
+                          line of code; 'minerva' alone explains each
   t3-compact vacuum       Linux: compact the T3 database through T3's own offline
                           doctor, after a holder probe and a cold backup
   t3-compact plan         write a plan of long-settled childless threads, print its sha
