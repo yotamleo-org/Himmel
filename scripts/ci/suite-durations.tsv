@@ -1340,7 +1340,10 @@ scripts/handover/chief-kit/test-chief-wait-duty.sh	259
 scripts/handover/chief-kit/test-chief-wait-renudge.sh	247
 scripts/handover/chief-kit/test-current-base-interaction-report.sh	117
 scripts/handover/chief-kit/test-current-base-interaction.sh	343
-scripts/handover/chief-kit/test-go-gates.sh	462
+scripts/handover/chief-kit/test-go-gates.sh	97
+scripts/handover/chief-kit/test-go-gates-b.sh	106
+scripts/handover/chief-kit/test-go-gates-c.sh	131
+scripts/handover/chief-kit/test-go-gates-d.sh	128
 scripts/handover/chief-kit/test-tick-pool-close.sh	71
 scripts/handover/chief-kit/test-tick-state-db.sh	33
 scripts/handover/chief-kit/test-tick-state-db-b.sh	50
