@@ -406,7 +406,7 @@ _ic_cleanup() {
 _ic_mkcall() {
     local real="$1" out
     _IC_DIRPATH=""
-    _ic_budget 1 "$2"
+    _ic_budget 4 "$2"
     [ "$_IC_B" -ge 1 ] || return 1
     out=$(_IC_OUT="" _ic_bounded "$_IC_B" 1 _ic_step_mkcall "$real") || true
     out=${out%%"$_IC_NL"*}

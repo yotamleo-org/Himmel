@@ -613,6 +613,11 @@ rm -f "$SHIM/timeout"
 check "IC8h reason" "$IC_REASON" blocked-retry:timeout-tool-missing
 le "IC8h preflight ended at its cap" "$EL" 8
 check "IC8h hanging --version gone" "$(gone_proc 'sleep 31.7' && echo yes)" yes
+printf '#!/bin/sh\nsleep 1.5\nexec "%s" "$@"\n' "$(command -v mktemp)" > "$SHIM/mktemp"; chmod +x "$SHIM/mktemp"
+cl8 2
+rm -f "$SHIM/mktemp"
+check "IC8l a slow start of the per-call folder is no reason to refuse" "$IC_RESULT" pass
+le "IC8l within 2 + 15" "$EL" 17
 printf '#!/bin/sh\nif [ "${1:-}" = +%%s ]; then c=$(cat "%s" 2>/dev/null || echo 0); c=$((c + 1)); echo $c > "%s"; r=$("%s" +%%s); if [ "$c" -ge 4 ]; then echo $((r + 14)); else echo $r; fi; exit 0; fi\nexec "%s" "$@"\n' "$TOP/date.cnt" "$TOP/date.cnt" "$(command -v date)" "$(command -v date)" > "$SHIM/date"; chmod +x "$SHIM/date"
 : > "$STUB_CALLS"; rm -f "$TOP/date.cnt"
 cl8 2
