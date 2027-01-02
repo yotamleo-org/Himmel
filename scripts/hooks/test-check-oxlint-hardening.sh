@@ -288,8 +288,10 @@ out=$(cd "$NOJQ" && PATH="$NOJQ/bin" \
 assert_eq "jq absent with bunx present → gate blocks" "2" "$rc"
 assert_says "jq absent → loud WARN" "WARN check-oxlint-hardening: jq not found" "$out"
 
-NESTED=$(mktemp -d "$SCRIPT_DIR/.oxlint-nested.XXXXXX") || exit 1
-track_cleanup "$NESTED"
+OUTER=$(fixture_mktemp_dir) || exit 1
+track_cleanup "$OUTER"
+git init -q "$OUTER" || exit 1
+NESTED="$OUTER/nested"
 mkdir -p "$NESTED/scripts/lanes" "$NESTED/bin"
 printf '%s\n' 'export const nestedFixture = true;' > "$NESTED/scripts/lanes/input.mjs"
 cp "$CLEAN/bin/bunx" "$NESTED/bin/bunx"
@@ -327,8 +329,7 @@ if command -v bunx >/dev/null 2>&1; then
     out=$(cd "$REAL_IGNORED" && "$BASH_ABS" "$GATE" 2>&1) || rc=$?
     assert_eq "real pinned oxlint → all-ignored fixture blocks as unevaluated" "2" "$rc"
 
-    REAL_NESTED=$(mktemp -d "$SCRIPT_DIR/.oxlint-real-nested.XXXXXX") || exit 1
-    track_cleanup "$REAL_NESTED"
+    REAL_NESTED="$OUTER/real-nested"
     mkdir -p "$REAL_NESTED/scripts/lanes"
     cat > "$REAL_NESTED/scripts/lanes/seeded.mjs" <<'EOF'
 export function seededViolation(value) {

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -uo pipefail
+if type -P jq >/dev/null 2>&1; then jq() { HOME=/dev/null command jq "$@"; }; fi
 
 root=$(git rev-parse --show-toplevel) || exit 2
 cd "$root" || exit 2

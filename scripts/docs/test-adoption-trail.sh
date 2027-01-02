@@ -319,18 +319,18 @@ for pg in "$GS" "$INST" "$PAGE"; do
   else
     bad "$name never shows uninstall --yes (a bare uninstall aborts without a terminal)"
   fi
-  if grep -q -E 'wants a ticket reference|and a ticket reference such as' "$pg"; then
-    ok "$name states the ticket-reference prerequisite"
+  if grep -q -E 'ticket only after you chose a ticket +system' <<<"$(tr '\n' ' ' <"$pg")"; then
+    ok "$name says when the commit gate asks for a ticket"
   else
-    bad "$name never says the installed commit gate wants a ticket reference"
+    bad "$name never says that a commit needs a ticket only after a ticket system was chosen"
   fi
 done
 
 time_re='≈ ?[0-9]+ ?min|about (\*\*)?15 minutes|~15 minutes|in about 15 minutes|15-minute walkthrough|First 5 minutes|first 5 minutes|[Ff]ive-minute'
-if ! printf 'about **15 minutes\n' | grep -q -E "$time_re"; then
+if ! grep -q -E "$time_re" < <(printf 'about **15 minutes\n'); then
   bad "the time-promise matcher no longer matches its own positive control"
 fi
-if ! printf 'The setup takes about 15 minutes\n' | grep -q -E "$time_re"; then
+if ! grep -q -E "$time_re" < <(printf 'The setup takes about 15 minutes\n'); then
   bad "the time-promise matcher misses a plain-text about 15 minutes promise"
 fi
 time_files=("$GS" "${all_pages[@]}")

@@ -17,7 +17,7 @@ found=0
 grep -qxF "$line" "$hook" || found=$?
 [ "$found" -ne 0 ] || exit 0
 [ "$found" -eq 1 ] || exit 1
-if ! head -n 1 "$hook" | grep -qE '^#!( *[^ ]*/env( +-S)?)? *([^ ]*/)?bash( |$)'; then
+if ! grep -qE '^#!( *[^ ]*/env( +-S)?)? *([^ ]*/)?bash( |$)' < <(head -n 1 "$hook"); then
     echo "install-commit-slots: $hook is not a bash script, left as it is" >&2
     exit 1
 fi

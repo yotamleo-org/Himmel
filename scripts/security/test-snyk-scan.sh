@@ -44,6 +44,7 @@ case "$1" in
         if [ -f "$PWD/snyk-stub.json" ]; then cat "$PWD/snyk-stub.json"; exit "$(cat "$PWD/snyk-stub.rc")"; fi
         cat "$STUB_OS"; exit "${STUB_OS_RC:-0}" ;;
     code)
+        { find . -name .git -prune -o -type f -print; git remote get-url origin; } > "$STUB_DIR/code-saw.log" 2>&1
         if [ "$STUB_CODE" = off ]; then
             printf '{\n  "ok": false,\n  "error": "Snyk Code is not supported for your current organization: `stub-org`.",\n  "path": "%s"\n}\n' "$PWD"
             exit 2
@@ -127,6 +128,23 @@ run codehigh
 check "High Code finding exits 1" 1 "$RC"
 has "summary names the Code rule" "javascript/DOMXSS" "$OUTDIR/2026-10-23.summary.md"
 has "Code run uses code test --json" "code test --json" "$W/calls.log"
+
+git -C "$R" remote add origin https://github.com/example/project.git
+printf 'left over\n' > "$R/left-over.js"
+run codeonly --code-only
+check "a code-only run with a High Code finding exits 1" 1 "$RC"
+check "a code-only run spends no Open Source test" 0 "$(grep -c '^[^|]*|test' "$W/calls.log")"
+check "a code-only report says that the packages were not read" null "$(jq -c '.open_source' "$OUTDIR/2026-10-23.json")"
+hasnt "the code scan does not run in the work folder" "$R|code test" "$W/calls.log"
+has "the code scan sees the committed files" "./a/package.json" "$W/code-saw.log"
+hasnt "the code scan does not see an uncommitted file" "left-over.js" "$W/code-saw.log"
+has "the copy carries the project's address" "https://github.com/example/project.git" "$W/code-saw.log"
+SNYK_SCAN_CODE_CAP=0 run codeonlyquota --code-only
+check "a code-only run without a test left exits 2" 2 "$RC"
+STUB_CODE=off run codeonlyoff --code-only
+check "a code-only run with Code switched off exits 2" 2 "$RC"
+rm -f "$R/left-over.js"
+git -C "$R" remote remove origin
 
 export STUB_CODE="$FIX/snyk-code-clean.json" STUB_CODE_RC=0
 run codeclean
@@ -445,6 +463,33 @@ bash "$CAD" run --repo "$R" > "$W/cad-run3.log" 2>&1
 check "cadence run with a failed scan exits 1" 1 "$?"
 has "failed scan raises scan-rc-2" "snyk-scan scan-rc-2" "$W/alerts.log"
 
+cat > "$W/audit.sh" <<'SH'
+#!/usr/bin/env bash
+echo "stub-audit $*"
+exit "$(cat "$STUB_DIR/audit.rc")"
+SH
+export SNYKCAD_AUDIT="$W/audit.sh"
+today="$(date +%w)"; other=$(((today + 1) % 7))
+echo 1 > "$W/scan.rc"; echo 0 > "$W/audit.rc"
+: > "$W/alerts.log"
+bash "$CAD" run --repo "$R" --nightly "$other" > "$W/night1.log" 2>&1
+check "a nightly run exits 0 when the audit has read the findings" 0 "$?"
+has "a nightly run scans the code only" "stub-scan --repo $R --code-only" "$W/night1.log"
+has "a nightly run hands the report to the audit" "stub-audit run --repo $R" "$W/night1.log"
+hasnt "a nightly run leaves the alarm about findings to the audit" "high-findings" "$W/alerts.log"
+bash "$CAD" run --repo "$R" --nightly "$today" > "$W/night2.log" 2>&1
+hasnt "on the named weekday the packages are read too" "--code-only" "$W/night2.log"
+echo 2 > "$W/audit.rc"
+bash "$CAD" run --repo "$R" --nightly "$other" > "$W/night3.log" 2>&1
+check "a nightly run with a failed audit exits 1" 1 "$?"
+has "a failed audit raises its own alert" "snyk-scan audit-failed" "$W/alerts.log"
+echo 2 > "$W/scan.rc"
+bash "$CAD" run --repo "$R" --nightly "$other" > "$W/night4.log" 2>&1
+check "a nightly run with a failed scan exits 1" 1 "$?"
+hasnt "a failed scan is not handed to the audit" "stub-audit" "$W/night4.log"
+bash "$CAD" run --repo "$R" --nightly > "$W/night5.log" 2>&1
+check "a nightly run without its weekday is refused" 64 "$?"
+
 # shellcheck disable=SC2016  # the stub crontab keeps its own $ literal
 # read-sink-ok: printf writes the stub script text; the $TAB reads run inside the stub, on a file under the suite's own temp dir
 printf '#!/usr/bin/env bash\nTAB="%s/crontab.txt"\ncase "$1" in -l) [ -f "$TAB" ] && cat "$TAB" || { echo "no crontab for t" >&2; exit 1; } ;; -) cat > "$TAB" ;; esac\n' "$W" > "$W/crontab"; chmod +x "$W/crontab"
@@ -472,6 +517,11 @@ has "commented-out row reports not armed" "not armed" "$W/status-paused.log"
 cp "$W/crontab.live" "$W/crontab.txt"
 bash "$CAD" arm --day 9 > "$W/arm-bad.log" 2>&1
 check "arm rejects a bad --day" 1 "$?"
+bash "$CAD" arm --nightly --day 2 --time 03:10 --force > "$W/arm-night.log" 2>&1
+check "arm --nightly exits 0" 0 "$?"
+has "arm --nightly installs an entry for every night" "10 03 * * * " "$W/crontab.txt"
+check "arm --nightly replaces the weekly entry" 1 "$(grep -c 'HIMMEL-SnykScan' "$W/crontab.txt")"
+has "the nightly runner names the weekday of the packages" "--nightly 2 >>" "$W/runner/snyk-scan-cadence.sh"
 bash "$CAD" disarm > "$W/disarm.log" 2>&1
 check "disarm exits 0" 0 "$?"
 hasnt "disarm removes exactly the entry" "HIMMEL-SnykScan" "$W/crontab.txt"

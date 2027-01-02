@@ -222,7 +222,7 @@ node ~/himmel/scripts/himmelctl/bin.js uninstall --dry-run
 node ~/himmel/scripts/himmelctl/bin.js uninstall --yes
 ```
 
-No issue tracker? Set `TICKET_ID_REQUIRED=0` in `~/.himmel/himmel.conf`. A
+No issue tracker? Then no commit has to name a ticket. A
 project install copies the `/handover-resume` command and the script that sets
 where cross-session notes live: run
 `bash scripts/handover/set-handover-dir.sh <an existing folder>` in your project. Until you

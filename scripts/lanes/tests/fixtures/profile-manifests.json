@@ -243,7 +243,6 @@
     "enabled": [
       "handover@himmel",
       "himmel-ops@himmel",
-      "lean-skills@himmel",
       "qmd@himmel"
     ],
     "contextBudget": 45000

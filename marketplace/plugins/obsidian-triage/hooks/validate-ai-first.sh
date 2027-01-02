@@ -54,7 +54,7 @@ check_enabled() {
 
 osb_python() {
   local candidate
-  for candidate in python3 python "py -3"; do
+  for candidate in python3 python; do
     if $candidate -I -c "import sys" >/dev/null 2>&1; then
       printf '%s' "$candidate"
       return 0
@@ -65,34 +65,6 @@ osb_python() {
     return 0
   fi
   return 1
-}
-
-normalize_path() {
-  local p="$1"
-  case "$(uname -s 2>/dev/null)" in
-    MINGW*|MSYS*|CYGWIN*)
-      if [[ "$p" =~ ^/cygdrive/([A-Za-z])(/.*)?$ ]]; then
-        p="${BASH_REMATCH[1]}:${BASH_REMATCH[2]:-/}"
-      elif [[ "$p" =~ ^/([A-Za-z])(/.*)?$ ]]; then
-        p="${BASH_REMATCH[1]}:${BASH_REMATCH[2]:-/}"
-      fi
-      local mixed
-      if mixed=$(cygpath -m -- "$p" 2>/dev/null) && [[ -n "$mixed" ]]; then p="$mixed"; fi
-      p="${p//\\//}"
-      local drive
-      if [[ "$p" =~ ^([A-Za-z]):(.*)$ ]]; then
-        drive=$(printf '%s' "${BASH_REMATCH[1]}" | tr '[:upper:]' '[:lower:]')
-        p="${drive}:${BASH_REMATCH[2]}"
-      fi ;;
-  esac
-  printf '%s' "$p"
-}
-
-path_key() {
-  case "$(uname -s 2>/dev/null)" in
-    MINGW*|MSYS*|CYGWIN*) printf '%s' "$1" | tr '[:upper:]' '[:lower:]' ;;
-    *) printf '%s' "$1" ;;
-  esac
 }
 
 INPUT=$(cat)
@@ -114,20 +86,10 @@ if [[ -z "$FILE" ]]; then
   printf 'AI-first hook: fired on %s but found no file path to check (payload keys: %s). The write was NOT validated.\n' "$TOOL" "${KEYS:-none}" >&2
   exit 1
 fi
-FILE=$(normalize_path "$FILE")
-FILE_KEY=$(path_key "$FILE")
-[[ "$FILE_KEY" == *.md ]] || exit 0
+[[ "$FILE" == *.md ]] || exit 0
 [[ -f "$FILE" ]] || exit 0
 
-case "$(uname -s 2>/dev/null)" in
-  MINGW*|MSYS*|CYGWIN*)
-    OSB_WIN=1
-    OSB_HOME="${USERPROFILE:-$HOME}"
-    OSB_HOME="$(cygpath -u "$OSB_HOME" 2>/dev/null || printf '%s' "${OSB_HOME//\\//}")" ;;
-  *) OSB_WIN=0; OSB_HOME="$HOME" ;;
-esac
-ENV_FILE="${OBSIDIAN_ENV_FILE:-$OSB_HOME/.config/obsidian-second-brain/.env}"
-if [[ "$OSB_WIN" = 1 ]]; then ENV_FILE="${ENV_FILE//\\//}"; fi
+ENV_FILE="${OBSIDIAN_ENV_FILE:-$HOME/.config/obsidian-second-brain/.env}"
 
 env_value() {
   [[ -r "$ENV_FILE" ]] || return 0
@@ -142,27 +104,23 @@ VAULT="${OBSIDIAN_VAULT_PATH:-}"
 SKIP_RAW="${AI_FIRST_SKIP_CHECKS:-}"
 [[ -z "$SKIP_RAW" ]] && SKIP_RAW=$(env_value AI_FIRST_SKIP_CHECKS)
 SKIP_CHECKS=",$(printf '%s' "$SKIP_RAW" | tr -d '[:space:]'),"
-VAULT=$(normalize_path "$VAULT")
 VAULT="${VAULT%/}"
-VAULT_KEY=$(path_key "$VAULT")
-case "$FILE_KEY" in
-  "$VAULT_KEY"/*) ;;
+case "$FILE" in
+  "$VAULT"/*) ;;
   *) exit 0 ;;
 esac
 
-case "$(uname -s 2>/dev/null)" in MINGW*|MSYS*|CYGWIN*) shopt -s nocasematch ;; esac
-case "$FILE_KEY" in
-  */raw/*|*/templates/*|*/_export/*|"$VAULT_KEY"/.obsidian/*|*/.git/*|*/.trash/*|*/.claude/*|*/.claude-memory/*|*/boards/*|*/Boards/*|*/Logs/*|*/_CLAUDE.md|*/Home.md|*/index.md|*/log.md|*/catchup.md)
+case "$FILE" in
+  */raw/*|*/templates/*|*/_export/*|"$VAULT"/.obsidian/*|*/.git/*|*/.trash/*|*/.claude/*|*/.claude-memory/*|*/boards/*|*/Boards/*|*/Logs/*|*/_CLAUDE.md|*/Home.md|*/index.md|*/log.md|*/catchup.md)
     exit 0 ;;
 esac
-shopt -u nocasematch
 
 BASENAME=$(basename "$FILE")
 WARNINGS=()
 
 PYTHON=$(osb_python) || PYTHON=""
 if [[ -z "$PYTHON" ]]; then
-  printf 'AI-first hook: no working Python found (tried python3, python, py -3, uv run), so checks 5-7 (substitution characters, secrets, tag syntax) did NOT run on %s.\n' "$BASENAME" >&2
+  printf 'AI-first hook: no working Python found (tried python3, python, uv run), so checks 5-7 (substitution characters, secrets, tag syntax) did NOT run on %s.\n' "$BASENAME" >&2
 fi
 
 READ_FILE="$FILE"

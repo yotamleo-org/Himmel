@@ -164,31 +164,37 @@ function validatePlaces(places) {
   return errors;
 }
 
-function validateVm(vm) {
-  if (vm === undefined) return [];
-  if (!isPlainObject(vm)) return ['vm: must be an object'];
-  const mode = Object.prototype.hasOwnProperty.call(vm, 'mode') ? vm.mode : 'local';
-  if (!VM_MODES.includes(mode)) return [`vm.mode: must be one of [${VM_MODES.join(', ')}] (got ${JSON.stringify(mode)})`];
-  const errors = validatePlaces(vm.places);
-  if (vm.pool !== undefined) {
-    if (!isPlainObject(vm.pool)) errors.push('vm.pool: must be an object');
-    else {
-      for (const k of ['source', 'snapshot', 'prefix']) {
-        if (Object.prototype.hasOwnProperty.call(vm.pool, k) && !(typeof vm.pool[k] === 'string' && VM_POOL_NAME_RE.test(vm.pool[k]))) errors.push(`vm.pool.${k}: must be a plain name of letters, digits, . _ - (got ${JSON.stringify(vm.pool[k])})`);
-      }
-      if (Object.prototype.hasOwnProperty.call(vm.pool, 'max') && !(Number.isInteger(vm.pool.max) && vm.pool.max >= 1)) errors.push(`vm.pool.max: must be a positive integer (got ${JSON.stringify(vm.pool.max)})`);
+function validateVmPool(pool, errors) {
+  if (pool === undefined) return;
+  if (!isPlainObject(pool)) {
+    errors.push('vm.pool: must be an object');
+    return;
+  }
+  for (const k of ['source', 'snapshot', 'prefix']) {
+    if (Object.prototype.hasOwnProperty.call(pool, k) && !(typeof pool[k] === 'string' && VM_POOL_NAME_RE.test(pool[k]))) {
+      errors.push(`vm.pool.${k}: must be a plain name of letters, digits, . _ - (got ${JSON.stringify(pool[k])})`);
     }
   }
-  if (vm.registry !== undefined) {
-    if (!isPlainObject(vm.registry)) errors.push('vm.registry: must be an object');
-    else {
-      for (const [name, e] of Object.entries(vm.registry)) {
-        if (!isPlainObject(e) || typeof e.os !== 'string' || e.os.trim() === '' || !Number.isInteger(e.ssh_port) || e.ssh_port < 1 || e.ssh_port > 65535) errors.push(`vm.registry.${name}: must be an object with a non-empty os and an integer ssh_port 1..65535`);
-      }
+  if (Object.prototype.hasOwnProperty.call(pool, 'max') && !(Number.isInteger(pool.max) && pool.max >= 1)) {
+    errors.push(`vm.pool.max: must be a positive integer (got ${JSON.stringify(pool.max)})`);
+  }
+}
+
+function validateVmRegistry(registry, errors) {
+  if (registry === undefined) return;
+  if (!isPlainObject(registry)) {
+    errors.push('vm.registry: must be an object');
+    return;
+  }
+  for (const [name, e] of Object.entries(registry)) {
+    if (!isPlainObject(e) || typeof e.os !== 'string' || e.os.trim() === '' || !Number.isInteger(e.ssh_port) || e.ssh_port < 1 || e.ssh_port > 65535) {
+      errors.push(`vm.registry.${name}: must be an object with a non-empty os and an integer ssh_port 1..65535`);
     }
   }
-  if (mode !== 'remote') return errors;
-  const r = isPlainObject(vm.remote) ? vm.remote : {};
+}
+
+function validateVmRemote(remote, errors) {
+  const r = isPlainObject(remote) ? remote : {};
   const ssh = typeof r.ssh === 'string' ? r.ssh : '';
   if (ssh === '') errors.push('vm.remote.ssh: must be a non-empty string when vm.mode=remote');
   else if (VM_FORBIDDEN_RE.test(ssh) || ssh.startsWith('-')) errors.push(`vm.remote.ssh: must not contain whitespace, a control character or start with "-" (got ${JSON.stringify(ssh)})`);
@@ -203,6 +209,17 @@ function validateVm(vm) {
     if (x === null) errors.push('vm.remote.identity: ~ needs HOME to be an absolute, existing directory without control characters');
     else if (VM_IDENT_FORBIDDEN_RE.test(x) || x.startsWith('-')) errors.push(`vm.remote.identity: must not contain whitespace, a control character, a glob character (* ? [) or a quote, or start with "-" after ~ expansion (got ${JSON.stringify(ident)})`);
   }
+}
+
+function validateVm(vm) {
+  if (vm === undefined) return [];
+  if (!isPlainObject(vm)) return ['vm: must be an object'];
+  const mode = Object.prototype.hasOwnProperty.call(vm, 'mode') ? vm.mode : 'local';
+  if (!VM_MODES.includes(mode)) return [`vm.mode: must be one of [${VM_MODES.join(', ')}] (got ${JSON.stringify(mode)})`];
+  const errors = validatePlaces(vm.places);
+  validateVmPool(vm.pool, errors);
+  validateVmRegistry(vm.registry, errors);
+  if (mode === 'remote') validateVmRemote(vm.remote, errors);
   return errors;
 }
 
@@ -345,36 +362,8 @@ const RULES = {
   record: [(v) => isPlainObject(v), 'must be an object'],
 };
 
-function checkNode(value, spec, label, errors, unknown, soft) {
+function checkLeafNode(value, spec, label, errors) {
   switch (spec.type) {
-    case 'object': {
-      if (!isPlainObject(value)) {
-        errors.push(`${label}: must be an object`);
-        return;
-      }
-      const allowed = Object.keys(spec.fields);
-      for (const key of allowed) {
-        const fieldSpec = spec.fields[key];
-        if (!Object.prototype.hasOwnProperty.call(value, key)) {
-          if (!fieldSpec.optional) errors.push(`${label}.${key}: missing required field`);
-          continue;
-        }
-        checkNode(value[key], fieldSpec, `${label}.${key}`, fieldSpec.soft ? soft : errors, unknown, soft);
-      }
-      for (const k of Object.keys(value)) {
-        if (allowed.includes(k)) continue;
-        if (spec.upperScalars && /^[A-Z][A-Z0-9_]*$/.test(k)) {
-          if (!['string', 'number', 'boolean'].includes(typeof value[k])) errors.push(`${label}.${k}: must be a string, number or boolean`);
-        } else if (!spec.open) {
-          unknown.push(`${label}.${k}`.replace(/^\$\./, ''));
-        }
-      }
-      break;
-    }
-    case 'map':
-      if (!isPlainObject(value)) errors.push(`${label}: must be an object`);
-      else for (const k of Object.keys(value)) checkNode(value[k], spec.values, `${label}.${k}`, errors, unknown, soft);
-      break;
     case 'registry':
       break;
     case 'graphChoices':
@@ -406,6 +395,41 @@ function checkNode(value, spec, label, errors, unknown, soft) {
       if (!rule) errors.push(`${label}: <internal> unknown schema node type '${spec.type}'`);
       else if (!rule[0](value, spec)) errors.push(`${label}: ${rule[1]} (got ${JSON.stringify(value)})`);
     }
+  }
+}
+
+function checkNode(value, spec, label, errors, unknown, soft) {
+  switch (spec.type) {
+    case 'object': {
+      if (!isPlainObject(value)) {
+        errors.push(`${label}: must be an object`);
+        return;
+      }
+      const allowed = Object.keys(spec.fields);
+      for (const key of allowed) {
+        const fieldSpec = spec.fields[key];
+        if (!Object.prototype.hasOwnProperty.call(value, key)) {
+          if (!fieldSpec.optional) errors.push(`${label}.${key}: missing required field`);
+          continue;
+        }
+        checkNode(value[key], fieldSpec, `${label}.${key}`, fieldSpec.soft ? soft : errors, unknown, soft);
+      }
+      for (const k of Object.keys(value)) {
+        if (allowed.includes(k)) continue;
+        if (spec.upperScalars && /^[A-Z][A-Z0-9_]*$/.test(k)) {
+          if (!['string', 'number', 'boolean'].includes(typeof value[k])) errors.push(`${label}.${k}: must be a string, number or boolean`);
+        } else if (!spec.open) {
+          unknown.push(`${label}.${k}`.replace(/^\$\./, ''));
+        }
+      }
+      break;
+    }
+    case 'map':
+      if (!isPlainObject(value)) errors.push(`${label}: must be an object`);
+      else for (const k of Object.keys(value)) checkNode(value[k], spec.values, `${label}.${k}`, errors, unknown, soft);
+      break;
+    default:
+      checkLeafNode(value, spec, label, errors);
   }
 }
 

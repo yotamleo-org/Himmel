@@ -50,3 +50,35 @@ with open(out, "w") as fh:
         fh.write("\n")
 PY
 }
+
+stub_launcher() {
+  cat > "$1/critic-first-pass.sh" <<'EOF'
+#!/usr/bin/env bash
+slug=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --slug) slug="$2"; shift 2 ;;
+    --model|--provider) shift 2 ;;
+    *) shift ;;
+  esac
+done
+python3 -c 'import json,sys
+row=[r for r in json.load(open(sys.argv[1]))["panel"] if r["slug"]==sys.argv[2]][0]
+print(json.dumps({"path": "hermes", "provider": row.get("route_provider") or row.get("provider"),
+                  "profile": "default", "effort": row.get("effort")}))' "$CRITICS_JSON" "$slug"
+EOF
+}
+mget() { python3 -c 'import json,sys
+v=json.load(open(sys.argv[1]))
+for k in sys.argv[2].split("/"): v=v.get(k) if isinstance(v,dict) else None
+print(json.dumps(v, sort_keys=True) if isinstance(v,(dict,list,bool)) or v is None else v)' "$1/run-manifest.json" "$2" 2>&1; }
+waitfile() { local i=0; while [ ! -s "$1" ] && [ "$i" -lt "${2:-300}" ]; do sleep 0.1; i=$((i + 1)); done; [ -s "$1" ]; }
+gone() { local i=0 p alive; for p in "$@"; do [ -n "$p" ] || return 1; done; while [ "$i" -lt 150 ]; do alive=0; for p in "$@"; do kill -0 "$p" 2>/dev/null && alive=1; done; [ "$alive" = 0 ] && return 0; sleep 0.1; i=$((i + 1)); done; return 1; }
+spawner() {
+  cat > "$1" <<'EOF'
+import signal, subprocess, sys
+p = subprocess.Popen(sys.argv[2:], preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL))
+open(sys.argv[1], "w").write(str(p.pid))
+open(sys.argv[1] + ".rc", "w").write(str(p.wait()))
+EOF
+}

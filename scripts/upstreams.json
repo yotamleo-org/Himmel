@@ -9,7 +9,7 @@
       { "name": "claude-hud", "surface": "claude-hud registry row + scripts/statusline/check-hud-drift.sh vendored-tree hash" },
       { "name": "scripts/lib pinned binaries", "surface": "graphify and qmd registry rows; no other scripts/lib helper carries an upstream pin" },
       { "name": "codex companion and installed marketplaces", "surface": "known_marketplaces.json dynamic discovery" },
-      { "name": "npm/bun deps, pre-commit revs, workflow pip literals, gitleaks ver=, OXLINT_VERSION=", "surface": "scripts/upstreams/pin-scan.py discovers them by scanning the repo, so no registry row is needed; deliberate holds in scripts/upstreams/pin-holds.json" },
+      { "name": "npm/bun deps, pre-commit revs, workflow pip literals, gitleaks ver=", "surface": "scripts/upstreams/pin-scan.py discovers them by scanning the repo, so no registry row is needed; deliberate holds in scripts/upstreams/pin-holds.json" },
       { "name": "installer, runner and tool version literals (installer-pins.sh, .nvmrc, CI runner, bun, gitleaks, Prometheus, Grafana)", "surface": "scripts/upstreams/literal-pins.json, read by pin-scan.py" },
       { "name": "workflow uses:, .github/ci-image Dockerfile and pip, obsidian-triage pip", "surface": "Dependabot (one owner per pin); pin-scan does not scan them" },
       { "name": "adapter forks", "surface": "fork-behind discovery over every scripts/guardrails/himmel-adapters.json owner and himmel_branch" },
@@ -198,7 +198,7 @@
       "kind": "commit_head",
       "mode": "pin",
       "tracked_repo": "blader/humanizer",
-      "pinned_commit": "a32f24407364c74c812b43c15926d638bee1e072",
+      "pinned_commit": "4440bf266fc1958ed52729e830c0c9139f6dbfc3",
       "tier": "B",
       "note": "Vendored at marketplace/plugins/humanizer (VENDORED.md records the same commit). Repair is a reviewed re-copy at the new commit."
     },

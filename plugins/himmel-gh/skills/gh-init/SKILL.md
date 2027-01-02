@@ -5,7 +5,7 @@ description: Bootstrap or verify GitHub CLI auth. Use when asked to set up gh, c
 
 # gh-init
 
-The user wants to verify forge auth (or wants instructions to log in).
+The user wants to verify gh auth (or wants instructions to log in).
 
 Run this block.
 
@@ -19,4 +19,4 @@ Positionals: the block takes none. Replace the whole token, its quotes included,
 
 The rules around the block (what to ask for, what the output means) are in `plugins/himmel-gh/commands/gh-init.md`: read it before running the block.
 
-Output the single one-line summary the block prints. If it exits non-zero with `gh NOT logged in`, tell the user to run `gh auth login --web` from their own terminal — that flow is interactive (browser) and cannot be automated. If it exits non-zero with `bitbucket NOT authenticated`, tell the user to set `BITBUCKET_EMAIL` + `BITBUCKET_API_TOKEN`.
+Output the single one-line summary the block prints. If it exits non-zero with `gh NOT logged in`, tell the user to run `gh auth login --web` from their own terminal — that flow is interactive (browser) and cannot be automated.

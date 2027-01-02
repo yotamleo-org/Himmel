@@ -97,9 +97,8 @@
 #       that never looked is not green, the same false-green class
 #       run-shell-tests.sh closes).
 #
-# bash 3.2-safe (no mapfile, no associative arrays); Git Bash on Windows OK.
-# The whole tree is scanned with three awk invocations total — on Windows a
-# fork costs a quarter-second, so per-file subprocesses are not affordable.
+# bash 3.2-safe (no mapfile, no associative arrays).
+# The whole tree is scanned with three awk invocations total.
 set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
