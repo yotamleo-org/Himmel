@@ -3,6 +3,7 @@ import { test, expect, beforeEach, afterEach, setDefaultTimeout } from "bun:test
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { sections } from "../../himmelctl/lib/luna-config.js";
 import { startServer } from "../server";
 import { stubKeyring } from "./keyring-stub";
 import { OPERATOR_CLEAN, sessionStub } from "./session-stub";
@@ -83,6 +84,26 @@ test("a server that an agent started refuses also with the password", async () =
   expect(r.status).toBe(403);
   expect((await r.json()).error).toContain("operator-only");
   expect(bytes()).toBe(before);
+});
+
+test("a setting that asks for a yes is explained first, also through the section above it", async () => {
+  const b = boot(), before = bytes(), password = b.password, list = sections(), kept = [...list];
+  const asks = [PATH, "telegram.project"].map((path) => ({ path, protected: true, confirm: true, explanation: `what ${path} opens` }));
+  list.splice(0, list.length, ...asks, ...kept.filter((s: { path: string }) => s.path !== "telegram.project"));
+  try {
+    const one = { path: PATH, value: 2, seen: 3, password }, above = { path: "telegram", value: { project: "/work/shop" }, seen: null, password };
+    for (const [change, path] of [[one, PATH], [above, "telegram.project"]] as const) {
+      for (const more of [{}, { confirmed: "yes" }]) {
+        const r = await b.save({ ...change, ...more });
+        expect({ status: r.status, confirm: (await r.json()).confirm }).toEqual({ status: 428, confirm: [{ path, explanation: `what ${path} opens` }] });
+      }
+    }
+    expect(bytes()).toBe(before);
+    expect((await b.save({ ...one, confirmed: true })).status).toBe(200);
+    expect((await b.save({ ...above, confirmed: true })).status).toBe(200);
+    expect([doc().policy.limits.fleetCap, doc().telegram.project]).toEqual([2, "/work/shop"]);
+    expect((await b.save({ path: PATH, value: null, seen: 2, password })).status).toBe(200);
+  } finally { list.splice(0, list.length, ...kept); }
 });
 
 test("a setting that was changed meanwhile is not overwritten", async () => {
