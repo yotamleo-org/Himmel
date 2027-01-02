@@ -46,6 +46,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent / "lib"))
 import ig_throttle  # noqa: E402
 import clip_queue  # noqa: E402
+import clip_settings  # noqa: E402
 
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace", line_buffering=True)
@@ -1285,6 +1286,11 @@ def main():
         sys.exit(1)
     if args.repair_summaries:
         sys.exit(run_repair_summaries(args))
+    try:
+        sources = clip_settings.load_sources(args.vault)
+    except ValueError as e:
+        print(f"ig-media-fetch: {e}", file=sys.stderr)
+        sys.exit(1)
     clips = find_clips(args.vault, args.include_evidence)
     selected = []
     for p in clips:
@@ -1296,7 +1302,7 @@ def main():
         if not present:
             continue
         ig = is_selected(fm, fm_raw, body)
-        if ig:
+        if ig and not clip_settings.off_reason(sources, fm):
             selected.append((p, ig))
     matched_total = len(selected)
     selected = selected[: args.limit] if args.limit > 0 else selected

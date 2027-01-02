@@ -230,7 +230,7 @@ mkdir -p "$FX/scripts/lint" "$FX/scripts/other"
 TICK_PATH=scripts/handover/chief-kit/test-tick-state-db.sh
 mkdir -p "$FX/scripts/handover/chief-kit"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$FX/$SUITE_PATH"
-printf '#!/usr/bin/env bash\nexit 0\n' > "$FX/$TICK_PATH"
+for tick_part in "" -b -c; do printf '#!/usr/bin/env bash\nexit 0\n' > "$FX/${TICK_PATH%.sh}$tick_part.sh"; done
 printf 'echo plain\n' > "$FX/scripts/lint/plain-lint.sh"
 printf 'sqlite3 -readonly "$HIMMEL_STATE_DB_DIR/x" "SELECT 1"\n' > "$FX/scripts/other/dir-reader.sh"
 printf 'sqlite3 -readonly himmel-state.db "SELECT 1"\n' > "$FX/scripts/other/file-reader.sh"
@@ -254,7 +254,7 @@ for c in "add_dir:a new HIMMEL_STATE_DB_DIR reference" "add_file:a new himmel-st
     if fx_select "lg9-${c%%:*}" "fx_${c%%:*}" && [ "$RC" -eq 0 ] && fx_listed "$SUITE_PATH"; then pass "LG9 ${c#*:} selects this suite"; else fail "LG9 ${c#*:} -> rc=$RC: $OUT"; fi
 done
 fx_tick() { printf 'unit=himmel-state-ledger\n' > "$FX/scripts/other/unit.sh"; }
-if fx_select lg9-tick fx_tick && [ "$RC" -eq 0 ] && fx_listed "$TICK_PATH" && ! has "$SUITE_PATH"; then pass "LG9 a himmel-state literal selects the tick suite and not this one"; else fail "LG9 tick literal -> rc=$RC: $OUT"; fi
+if fx_select lg9-tick fx_tick && [ "$RC" -eq 0 ] && fx_listed "$TICK_PATH" && fx_listed "${TICK_PATH%.sh}-b.sh" && fx_listed "${TICK_PATH%.sh}-c.sh" && ! has "$SUITE_PATH"; then pass "LG9 a himmel-state literal selects the three parts of the tick suite and not this one"; else fail "LG9 tick literal -> rc=$RC: $OUT"; fi
 if fx_select lg9-other fx_other && [ "$RC" -eq 0 ] && ! has "$SUITE_PATH" && ! has "$TICK_PATH"; then pass "LG9 an unrelated change does not select it in the fixture"; else fail "LG9 unrelated fixture change -> rc=$RC: $OUT"; fi
 
 echo
