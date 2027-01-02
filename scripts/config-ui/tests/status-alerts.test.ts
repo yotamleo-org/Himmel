@@ -6,7 +6,8 @@ import { join } from "node:path";
 import { readDbFacts } from "../status-db";
 import { alertsOf } from "../status-alerts";
 import type { Alert } from "../status-types";
-import { alertBlock } from "../public/status-alerts.js";
+import { alertBlock, chiefAlerts } from "../public/status-alerts.js";
+import { fleetHealth } from "../public/status-notes.js";
 // @ts-ignore the fixture is plain ESM
 import { seedStatusDb } from "../../state/tests/status-fixture.mjs";
 
@@ -52,6 +53,23 @@ test("a row says what, how often, since when and who has it; what ended is folde
   expect(ended).toEndWith("overended 2 hours ago");
   expect(el.tags("summary").at(-2)!.textContent).toBe("Over within the last day: 1");
   expect(draw([one("c", { over: ago(2) })]).tags("p")[0].textContent).toBe("Nothing is open.");
+});
+
+test("14991: with Fleet health on the page, Now shows only what needs the operator, and what the chief has is one line for each kind there", () => {
+  const alerts = [one("a", { who: "you" }), one("b", { worker: "himmel-doctor", text: "C7-shipped: 498 findings" }), one("c", { worker: "himmel-doctor", text: "C8-cadence: stale" }), one("d"), one("e", { over: ago(2) })];
+  const now = alertBlock(alerts, { all: "" }, () => {}, NOW, true) as unknown as El;
+  expect([now.tags("h2")[0].textContent, now.tags("li").length, now.textContent.includes("C7-shipped")]).toEqual(["Alerts 1", 1, false]);
+  const needs = { asks: [], notReady: [], notes: [], owed: { state: "ok" } }, box = fleetHealth(needs, null, chiefAlerts(alerts, NOW)) as unknown as El;
+  const lines = box.tags("li").filter((li) => li.dataset.note);
+  expect(lines.map((li) => li.tags("span")[0].textContent)).toEqual(["2 findings of the doctor", "1 alert of another check"]);
+  expect(lines[0].tags("details")[0].textContent).toContain("C7-shipped: 498 findings");
+  expect(box.tags("summary")[0].textContent).toContain("2 things for the chief. You need to do nothing here.");
+});
+
+test("14991: a short name in place of a text gives way to its cause, and a real text stays", () => {
+  const said = (text: string, why: string) => alertsOf([{ id: "a", type: "alert", state: "open", owner: null, changed: "", body: body("scan", { text, why }) }], (s: string) => s)[0].text;
+  expect([said("9 new-high-critical-ce55a968", "new or escalated security findings"), said("high-findings", "the scan found high findings"), said("high-findings", ""), said("the feed failed", "old data")])
+    .toEqual(["9 new or escalated security findings", "the scan found high findings", "high-findings", "the feed failed"]);
 });
 
 test("an alert with markup in it is text", () => {

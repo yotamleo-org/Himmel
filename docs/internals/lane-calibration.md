@@ -57,8 +57,9 @@ only and prints the effective balance plus account-wide spend since launch
 `--since` delta can under-report spend; re-read it later. Tick's `or=` labels the limiting source;
 `or=skip` makes no OpenRouter read when no OpenRouter worker is live, and balance
 changes never wake the chief waiter. OpenRouter sessions share their own
-config namespace and can message peers there. Native chiefs use the
-handover document/file inbox bridge, not cross-namespace `SendMessage`.
+config namespace and can message peers there. No message from a native
+chief reaches them: the worker reports in its handover document, and a change
+needs a worker with a new brief.
 
 ### Plugin profiles: `lane-impl` is not the chief profile
 
@@ -1259,8 +1260,7 @@ in the state repo: `specs/research/*-fold-subagents-audit-2026-10-24.md`.
 **Why the worker fleet is not subagent sprawl.** The fleet is split by context,
 not by problem type: one ticket is one worker, one worktree, one PR, and
 each worker is a single main loop that implements its own ticket
-inline. The orchestrator-inline-guard's worker exemption keeps it that way; the
-guard only stops a top-tier parent from doing a worker's job.
+inline.
 
 **Measured mix (himmel sessions, 3 days to 2026-10-24).** 408 subagents across
 434 sessions; judges were 343 (84 %) at ~44M input-token-equivalent, general-purpose

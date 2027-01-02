@@ -230,6 +230,8 @@ scripts/cr/test-file-deferred-issues.sh	pr	trust-path
 scripts/cr/test-finding-reraise.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/cr/test-handover-bridge.sh	pr	trust-path
 scripts/cr/test-impacted-suites-b.sh	pr	trust-path
+scripts/cr/test-impacted-suites-c.sh	pr	trust-path
+scripts/cr/test-impacted-suites-d.sh	pr	trust-path
 scripts/cr/test-impacted-suites.sh	pr	trust-path
 scripts/cr/test-install-cr-gate.sh	pr	trust-path
 scripts/cr/test-known-findings.sh	pr	trust-path
@@ -396,9 +398,7 @@ scripts/handover/chief-kit/test-handover-token-grammar.sh	local	new since the au
 scripts/handover/chief-kit/test-himmel-gate.sh	pr	trust-path
 scripts/handover/chief-kit/test-hook-copy-reaper.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/handover/chief-kit/test-ice-followups.sh	local	new since the audit, behaviour suite
-scripts/handover/chief-kit/test-inbox-audit.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/handover/chief-kit/test-inbox-follow.sh	local	behaviour suite, 0 catches in the 400-PR audit window
-scripts/handover/chief-kit/test-inbox-send.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/handover/chief-kit/test-json-writers-final-newline.sh	local	behaviour suite, new
 scripts/handover/chief-kit/test-judge-ladder.sh	pr	trust-path
 scripts/handover/chief-kit/test-worker-budget.sh	pr	static-gate
@@ -978,6 +978,8 @@ scripts/test-check-ci-cache.sh	pr	trust-path
 scripts/test-check-ci-rest.sh	pr	trust-path
 scripts/test-check-ci-run.sh	pr	trust-path
 scripts/test-check-ci.sh	pr	static-gate
+scripts/test-check-ci-b.sh	pr	static-gate
+scripts/test-check-ci-c.sh	pr	static-gate
 scripts/test-check-marketplace-source-hermetic.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/test-check-plugin-drift.sh	pr	static-gate
 scripts/test-check-tooling-catalog.sh	local	behaviour suite, 0 catches in the 400-PR audit window
