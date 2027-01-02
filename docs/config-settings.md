@@ -357,6 +357,6 @@ The last column has the name that is read today;
 
 <!-- config-features:start -->
 
-Himmel has no feature switch of this kind today, so there is no name to set.
+`on` or `off`, protected: `features.ui_look`.
 
 <!-- config-features:end -->

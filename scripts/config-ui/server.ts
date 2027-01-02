@@ -23,6 +23,7 @@ import { acquireLock, groupAlive, lockLive, runChild, type Busy, type Lock } fro
 import { readFreshness, recordUiBuild } from "./freshness";
 import { readBank, readDesk, readMode, readMonitoring, readPromptCache, readStateHealth } from "./health-sources";
 import { readRagEvalRows } from "./rag-eval";
+import { lookOn, looks, mayLook } from "./look";
 import { createMask } from "./mask";
 import { readQuota } from "./quota-sources";
 import { givenPaths, isProtected, loadFeed, readProjects, saveFeed, summarize, wholeFeed } from "./projects";
@@ -297,7 +298,7 @@ export type ServerOpts = {
   port?: number; token?: string; tokenFromFile?: boolean; hostname?: string; env?: Env; onIdle?: () => void;
   root?: string; projectRoot?: string; now?: () => number; actionTimeoutMs?: number; reprobeBudgetMs?: number; feedWaitMs?: number; feedTimeoutMs?: number; verifyTimeoutMs?: number; remoteTimeoutMs?: number; keyFetch?: typeof fetch; keyTool?: string;
   noIdle?: boolean; fleetTtlMs?: number; fleetMaxAgeMs?: number;
-  readOnly?: boolean; steps?: Step[];
+  readOnly?: boolean; lookOn?: () => boolean; steps?: Step[];
   fleetScript?: string; aguiPollMs?: number; aguiIdleMs?: number; aguiMaxMs?: number; aguiDist?: string; aguiWeb?: string;
 };
 type Preview = Resolved & { expires: number };
@@ -892,11 +893,13 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
       cancel: (why) => reader.cancel(why),
     });
   };
-  async function feedRoute(): Promise<Response> {
-    const run = feedStart();
+  /** looking: whoever may only look gets the last report and starts no check. */
+  async function feedRoute(req: Request, looking: boolean): Promise<Response> {
+    if (!looking && new URL(req.url).searchParams.get("refresh") === "1") dropFeed();
+    const run = looking ? null : feedStart();
     const last = feedLast;
     if (last) return feedBody(last.body);
-    if (!run) return json({ state: "read-only", reason: "there is no report yet, and a read-only page starts no check; open the page without --read-only once" }, 502);
+    if (!run) return json({ state: "read-only", reason: looking ? "there is no report yet, and this sign-in may only look" : "there is no report yet, and a read-only page starts no check; open the page without --read-only once" }, 502);
     let t: ReturnType<typeof setTimeout> | undefined;
     await Promise.race([run.promise, new Promise<void>((r) => { run.waiters.push(r); }), new Promise((r) => { t = setTimeout(r, opts.feedWaitMs ?? FEED_WAIT_MS); })]);
     clearTimeout(t);
@@ -1206,6 +1209,13 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
     return res;
   }
   const gated = new WeakSet<Request>();
+  /** Who asks: the operator, or somebody with the sign-in that may only look. Nobody else gets in. */
+  function admit(req: Request): { session: boolean; looking: boolean } | Response {
+    const session = auth.session(req.headers.get("cookie")) !== null, key = req.headers.get("x-himmel-token");
+    if (session || holds(key)) return { session, looking: false };
+    if (!looks(env, key, now(), opts.lookOn ?? lookOn)) return new Response("unauthorized", { status: 401 });
+    return mayLook(req) ? { session, looking: true } : new Response("this sign-in may only look", { status: 403 });
+  }
   async function route(req: Request): Promise<Response> {
     const origin = `http://${LOOPBACK}:${server.port}`;
     if (req.headers.get("host") === `localhost:${server.port}` && req.method === "GET" && !new URL(req.url).pathname.startsWith("/api/")) {
@@ -1225,11 +1235,12 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
       return new Response(JSON.stringify({ token: newToken() }), { headers: { "content-type": "application/json", "cache-control": "no-store", "referrer-policy": "no-referrer" } });
     }
     if (path.startsWith("/api/")) {
-      const signedAt = loginStamp(), session = auth.session(req.headers.get("cookie")) !== null;
-      if (!session && !holds(req.headers.get("x-himmel-token"))) return new Response("unauthorized", { status: 401 });
+      const signedAt = loginStamp(), who = admit(req);
+      if (who instanceof Response) return who;
+      const { session, looking } = who;
       signedIn.set(req, false);
       bump();
-      if (req.method === "GET" && path === "/api/mode") return new Response(JSON.stringify({ readOnly: !!opts.readOnly }), { headers: { "content-type": "application/json", "cache-control": "no-store", "x-himmel-session": session ? "1" : "0" } });
+      if (req.method === "GET" && path === "/api/mode") return new Response(JSON.stringify({ readOnly: looking || !!opts.readOnly }), { headers: { "content-type": "application/json", "cache-control": "no-store", "x-himmel-session": session ? "1" : "0" } });
       await freshLiterals();
       signedIn.set(req, storeUnread());
       if (!literalsKnown) {
@@ -1251,8 +1262,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
         return c ? feedBody(c.body) : json({ state: "not-checked", project: other }, 404);
       }
       if (req.method === "GET" && path === "/api/feed") {
-        if (new URL(req.url).searchParams.get("refresh") === "1") dropFeed();
-        return feedRoute();
+        return feedRoute(req, looking);
       }
       if (path === "/api/tool-health") {
         if (req.method !== "GET") return new Response("method not allowed", { status: 405 });

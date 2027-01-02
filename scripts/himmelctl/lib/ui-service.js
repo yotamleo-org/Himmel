@@ -169,4 +169,4 @@ function status() {
   return { ok: state === 'active', lines: [`${UNIT_NAME}: ${state} (${enabled})`, installedPort() === null ? 'not installed' : `port ${installedPort()}`] };
 }
 
-module.exports = { UNIT_NAME, DEFAULT_PORT, renderUnit, install, uninstall, status, url, adhocLink, startAdhoc };
+module.exports = { UNIT_NAME, DEFAULT_PORT, installedPort, renderUnit, install, uninstall, status, url, adhocLink, startAdhoc };
