@@ -39,8 +39,7 @@ function usage() {
   return ['```bash', ...commands, '```', '', ...table(['Exit code', 'Meaning'], rows.map((r) => [r[1], cell(r[2])]))];
 }
 
-// Himmelctl names the values a setting takes when it refuses a wrong one.
-function wanted(path) {
+function valuesNamedInRefusal(path) {
   const answer = (value) => himmelctl('config', 'set', path, value, '--dry-run').stderr.trim();
   const said = /(?:must be|refused: not) (.+?)(?: \(got '\?'\))?$/.exec(answer('?'));
   if (!said) fail(`himmelctl config set ${path} does not say which values it takes`);
@@ -63,12 +62,12 @@ function behaviour() {
     for (const path of own) {
       const key = ctl.RESET_KEYS[path];
       const what = confKeys.find((k) => k.name === key)?.explanation ?? section.explanation;
-      rows.push([code(path), cell(what), NAMES[path] ? 'read and reset only; set the steps one by one' : wanted(path), code(key)]);
+      rows.push([code(path), cell(what), NAMES[path] ? 'read and reset only; set the steps one by one' : valuesNamedInRefusal(path), code(key)]);
     }
     const list = NAMES[section.path]?.();
     if (list) {
       const family = `${section.path}.<name>`;
-      rows.push([code(family), cell(section.explanation), wanted(`${section.path}.${list[0]}`), STORES[section.path]]);
+      rows.push([code(family), cell(section.explanation), valuesNamedInRefusal(`${section.path}.${list[0]}`), STORES[section.path]]);
       names.push(`- ${code(family)}: ${codes(list)}`);
     } else if (own.length === 0) fail(`no setting is known for ${section.path}`);
   }

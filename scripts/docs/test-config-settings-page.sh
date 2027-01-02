@@ -31,19 +31,19 @@ for dir in himmelctl lib lanes guardrails machine-setup; do cp -R "$ROOT/scripts
 cp "$ROOT/$PAGE" "$COPY/docs/" || exit 1
 if out=$(node "$GEN" --check --root "$COPY" 2>&1); then ok 'the copy is fresh before a change'; else bad 'the copy is fresh before a change' "$out"; fi
 
-# noticed <what> <file> <old text> <new text> <row on the page>
 noticed() {
+    local what=$1 file=$2 old=$3 new=$4 row=$5
     if ! out=$(node -e 'const f=require("fs"),[p,a,b]=process.argv.slice(1),s=f.readFileSync(p,"utf8");if(s.split(a).length!==2){console.log("not once in "+p+": "+a);process.exit(1)}f.writeFileSync(p,s.split(a).join(b))' \
-        "$COPY/$2" "$3" "$4"); then bad "noticed: $1" "$out"; return; fi
+        "$COPY/$file" "$old" "$new"); then bad "noticed: $what" "$out"; return; fi
     out=$(node "$GEN" --check --root "$COPY" 2>&1)
     case "$?:$out" in
-        1:*"run: node scripts/docs/gen-config-settings-page.mjs"*) ok "noticed: $1" ;;
-        *) bad "noticed: $1" "$out"; return ;;
+        1:*"run: node scripts/docs/gen-config-settings-page.mjs"*) ok "noticed: $what" ;;
+        *) bad "noticed: $what" "$out"; return ;;
     esac
-    if out=$(node "$GEN" --root "$COPY" 2>&1 && node "$GEN" --check --root "$COPY" 2>&1) && grep -qF -- "$5" "$COPY/$PAGE"; then
-        ok "written: $1"
+    if out=$(node "$GEN" --root "$COPY" 2>&1 && node "$GEN" --check --root "$COPY" 2>&1) && grep -qF -- "$row" "$COPY/$PAGE"; then
+        ok "written: $what"
     else
-        bad "written: $1" "$out"
+        bad "written: $what" "$out"
     fi
 }
 # shellcheck disable=SC2016
