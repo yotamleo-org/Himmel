@@ -813,7 +813,6 @@ rm -f "$CG/mode"
 runcg "$CGM" --resume-only > /dev/null
 [ ! -s "$CG/calls.log" ] && pass "(8591) --resume-only never calls the CLI" || fail "(8591) --resume-only called the CLI: $(cat "$CG/calls.log")"
 
-# Promise: two runs are compared without the age of the mirror, which grows by one when a minute ends between them.
 without_age() { sed -E 's/^# source mirror_age_min=-?[0-9]+$/# source mirror_age_min=N/' <<< "$1"; }
 # shellcheck source=scripts/handover/chief-kit/tests/permanent-core-gate.sh
 . "$HERE/tests/permanent-core-gate.sh" || exit 1
