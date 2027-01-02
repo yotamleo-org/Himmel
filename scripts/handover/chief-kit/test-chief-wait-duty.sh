@@ -95,10 +95,19 @@ aged() { seed "$1" "$2" "$3" 2000 1 0; }
 count() { cat "$WORK/$1" 2>/dev/null || echo 0; }
 
 start() { bash "$WAIT" "$inbox" ${ARGS[@]+"${ARGS[@]}"} > "$WORK/out" 2> "$WORK/err" & wp=$!; }
+end_waiter() {
+    local n=0
+    while kill -0 "$wp" 2>/dev/null && [ "$n" -lt 1200 ]; do
+        [ $((n % 10)) -ne 0 ] || kill "$wp" 2>/dev/null
+        sleep 0.1; n=$((n + 1))
+    done
+    if kill -0 "$wp" 2>/dev/null; then fail "$R: the waiter did not end on repeated end signals"; kill -KILL "$wp" 2>/dev/null; fi
+    wait "$wp" 2>/dev/null
+}
 finish() {
     local n=0
     while [ "$n" -lt "$1" ] && kill -0 "$wp" 2>/dev/null; do sleep 0.1; n=$((n + 1)); done
-    if kill -0 "$wp" 2>/dev/null; then kill "$wp" 2>/dev/null; wait "$wp" 2>/dev/null; OUT=$(cat "$WORK/out"); return 1; fi
+    if kill -0 "$wp" 2>/dev/null; then end_waiter; OUT=$(cat "$WORK/out"); return 1; fi
     wait "$wp" 2>/dev/null
     local rc=$?
     OUT=$(cat "$WORK/out")
@@ -901,7 +910,7 @@ if want TK7; then
     i=0
     while [ "$i" -lt 300 ] && [ ! -s "$inbox.wait.housekeeping" ]; do sleep 0.1; i=$((i + 1)); done
     tick_wait $(($(count ticks) + 1))
-    kill "$wp" 2>/dev/null; wait "$wp" 2>/dev/null
+    end_waiter
     hk=$(cat "$inbox.wait.housekeeping" 2>/dev/null)
     contains 'TK7 the digest holds the changed tick' "$hk" 'tick changed=prs'
     contains 'TK7 the queued line is capped, names what was left out, on one line' "$hk" ' | tick: over the 4096-byte TICK cap, left out 400 closed workers'
@@ -945,7 +954,7 @@ settle() {
     return 1
 }
 alive() { if kill -0 "$wp" 2>/dev/null; then echo yes; else echo no; fi; }
-stop() { kill "$wp" 2>/dev/null; wait "$wp" 2>/dev/null; OUT=$(cat "$WORK/out"); }
+stop() { end_waiter; OUT=$(cat "$WORK/out"); }
 hk() { cat "$inbox.wait.housekeeping" 2>/dev/null; }
 present() { if [ -e "$1" ]; then echo present; else echo absent; fi; }
 nonempty() { if [ -s "$1" ]; then echo present; else echo absent; fi; }

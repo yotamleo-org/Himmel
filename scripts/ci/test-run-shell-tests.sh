@@ -174,6 +174,20 @@ if [[ "$excerpt" == *"[PASS] test-pass.sh" ]] && ! grepq "$out2" -F "start of lo
 else
   fail "2: log differs from the documented failure and pass: $excerpt"
 fi
+cat > "$sb2/test-fail.sh" <<'SHEOF'
+#!/usr/bin/env bash
+printf '%s\n' "ok 1" "FAIL row 2: no answer" "     in x.sh:62" "ok 3" "not ok 4 - late"
+for ((i=1; i<=99; i++)); do echo "case $i"; done
+echo "FAIL row 5"
+exit 1
+SHEOF
+out2=$(SUITE_JOBS=1 bash "$RUNNER" "$sb2" 2>&1)
+earlier=$(sed -n '/^\[FAIL\] /,/^----- last 100 lines/p' <<<"$out2" | sed '1d;$d')
+if [ "$earlier" = "$(printf '%s\n' '----- earlier failing lines -----' '    FAIL row 2: no answer' '         in x.sh:62' '    not ok 4 - late')" ]; then
+  pass "2: failing lines above the last 100 are printed too, each with the line below it"
+else
+  fail "2: the failing lines above the last 100 are not printed as expected: $earlier"
+fi
 rm -rf "$sb2"
 fi
 

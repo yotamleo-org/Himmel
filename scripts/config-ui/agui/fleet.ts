@@ -1273,6 +1273,28 @@ async function foldOnce(journal: string, seam: TailSeam, limit: number, replayLi
 }
 export const resetFolds = (): void => { folds.clear(); logTails.clear(); };
 
+function queueLockOf(opts: { script: string; env: Record<string, string | undefined> }, file: string, doc: string): Promise<FleetRow["lock"]> {
+  if (!RECORDED_LOCK.some((re) => re.test(doc))) return Promise.resolve("unknown");
+  return new Promise((ok) => {
+    execFile("bash", [join(dirname(opts.script), "../handover/queue-lock.sh"), "status", file],
+      { env: opts.env as NodeJS.ProcessEnv, timeout: 3000, maxBuffer: 64 * 1024 }, (err, stdout) => {
+        if (!err && stdout.trim() === "free") return ok("released");
+        ok(/status: FRESH/.test(stdout) ? "held" : "unknown");
+      });
+  });
+}
+
+export type Chiefs = { census: Fleet["census"]; sessions: Pick<FleetRow, "name" | "role" | "live" | "lock">[] };
+/** What the navigation and Health need of the fleet: whether the sessions could be read, and which chiefs run. It opens no agent's log. */
+export async function readChiefs(opts: { script: string; env: Record<string, string | undefined> }): Promise<Chiefs> {
+  const { census, sessions } = await runScript(opts.script, opts.env);
+  const chiefs = sessions.filter((c) => c.doc && roleOf(c.name, c.doc) === "console");
+  return { census, sessions: await mapLimit(chiefs, CONSOLE_DOC_CONCURRENCY, async (c) => {
+    const lock = await queueLockOf(opts, c.doc, await readFile(c.doc, "utf8").catch(() => ""));
+    return { name: c.name, role: "console" as const, live: lock === "held", lock };
+  }) };
+}
+
 export async function readFleet(opts: { script: string; env: Record<string, string | undefined>; home: string; now: number; redact: (s: string) => string } & OwnedSeams): Promise<Fleet> {
   const store = t3StoreOf(opts);
   const tree = store ? t3TreeOf(store, opts.env, opts.redact) : null;
@@ -1291,16 +1313,7 @@ export async function readFleet(opts: { script: string; env: Record<string, stri
     const t3 = await t3Read(), t3Threads = t3List(t3.read);
     return { census: "unavailable", generatedAt: opts.now, sessions: [], processOrphans: await processOrphansOf(opts, ownerNamesOf(t3Threads, []), undefined, t3.owned), t3Threads, t3Tree: tree, t3Counts: await t3CountsP, banks };
   }
-  const lockOf = (file: string, doc: string): Promise<FleetRow["lock"]> => {
-    if (!RECORDED_LOCK.some((re) => re.test(doc))) return Promise.resolve("unknown");
-    return new Promise((ok) => {
-      execFile("bash", [join(dirname(opts.script), "../handover/queue-lock.sh"), "status", file],
-        { env: opts.env as NodeJS.ProcessEnv, timeout: 3000, maxBuffer: 64 * 1024 }, (err, stdout) => {
-          if (!err && stdout.trim() === "free") return ok("released");
-          ok(/status: FRESH/.test(stdout) ? "held" : "unknown");
-        });
-    });
-  };
+  const lockOf = (file: string, doc: string) => queueLockOf(opts, file, doc);
   const edges = new Map<string, { console: string; at: number | undefined }>();
   for (const file of census.manifests ?? []) {
     const console = plain(basename(file, ".fleet.json"));

@@ -3,6 +3,7 @@
 # runbook + dispatch table, without invoking the agent.
 
 set -u -o pipefail
+export HARVEST_PAGE_LOOK=off
 
 export HARVEST_SCRAPE_DENY=all
 LUNA_STATE_DIR="$(mktemp -d "${TMPDIR:-/tmp}/luna-state.XXXXXX")" || exit 1
