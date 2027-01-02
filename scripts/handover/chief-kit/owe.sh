@@ -125,18 +125,18 @@ on_origin_main() {
     key="$(printf '%s' "$1" | tr 'A-F' 'a-f')"
     id="$(git_clean -C "$KIT" rev-parse --disambiguate="$key" 2>/dev/null)"  # swallow-ok: a failed lookup leaves no id, so the key is refused
     git_clean -C "$KIT" show-ref --verify --quiet refs/remotes/origin/main || return 1
-    git_clean -C "$KIT" merge-base --is-ancestor "$id" refs/remotes/origin/main 2>/dev/null  # swallow-ok: not on main, or no such ref, refuses the key
+    git_clean -C "$KIT" merge-base --is-ancestor "$id" refs/remotes/origin/main 2>/dev/null
 }
 mirror_status() {
     local dir="${OWE_JIRA_MIRROR:-${HOME:-}/.himmel/state/jira-mirror/${1%%-*}}"
-    sed -n 's/^status: "\(.*\)"$/\1/p' "$dir/$1.md" 2>/dev/null | head -n 1  # swallow-ok: an unreadable mirror means the ticket is not known to be Done
+    sed -n 's/^status: "\(.*\)"$/\1/p' "$dir/$1.md" 2>/dev/null | head -n 1
 }
 fix_newer_on_main() {
     local repo="${OWE_MAIN_REPO:-$KIT}" ref="${OWE_MAIN_REF:-origin/main}" ct
     [[ $1 =~ ^[0-9a-fA-F]{7,40}$ ]] || return 1
     [ "$(git_clean -C "$repo" cat-file -t "$1" 2>/dev/null)" = commit ] || return 1  # swallow-ok: a failed lookup refuses the sha
-    git_clean -C "$repo" merge-base --is-ancestor "$1" "$ref" 2>/dev/null || return 1  # swallow-ok: not on main refuses the sha
-    ct="$(git_clean -C "$repo" show -s --format=%ct "$1" 2>/dev/null)" || return 1  # swallow-ok: no commit time refuses the sha
+    git_clean -C "$repo" merge-base --is-ancestor "$1" "$ref" 2>/dev/null || return 1
+    ct="$(git_clean -C "$repo" show -s --format=%ct "$1" 2>/dev/null)" || return 1
     [ "$ct" -gt "$2" ]
 }
 append_close() {

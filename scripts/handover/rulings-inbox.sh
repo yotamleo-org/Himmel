@@ -45,7 +45,7 @@ default_bucket() (
     # shellcheck source=../lib/handover-path.sh
     . "$HERE/../lib/handover-path.sh" || exit 1
     git_env_scrub
-    if common="$(git -C "$HERE" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)"; then  # swallow-ok: outside a git checkout the script's own tree is the primary, as in chief.sh
+    if common="$(git -C "$HERE" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)"; then
         cd "$(dirname "$common")" || exit 1
     else
         cd "$HERE/../.." || exit 1
@@ -168,7 +168,7 @@ head, gap, text = words.partition(b"\n\n")
 mark = head + b"\nkept as: "
 said, end, rest = done[len(mark):].partition(b"\n")
 answer(gap and done.startswith(mark) and said.strip() and end and rest == b"\n" + text)
-' "$1" "$2" 2>/dev/null)" in kept) return 0 ;; other) return 1 ;; *) return 2 ;; esac  # swallow-ok: no answer is 2, cannot tell
+' "$1" "$2" 2>/dev/null)" in kept) return 0 ;; other) return 1 ;; *) return 2 ;; esac
 }
 
 cmd_list() {

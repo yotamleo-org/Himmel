@@ -53,11 +53,11 @@ case "$max_commits" in '' | *[!0-9]* | ?????*) max_commits=10 ;; esac
 max_runs=$((10#$max_runs))
 max_commits=$((10#$max_commits))
 
-mkdir -p "$(dirname "$state")" 2>/dev/null || { echo "red-main-postmortem: cannot write the seen file $state" >&2; exit 1; }  # swallow-ok: the line on stderr replaces mkdir's
-touch "$state" 2>/dev/null || { echo "red-main-postmortem: cannot write the seen file $state" >&2; exit 1; }  # swallow-ok: the line on stderr replaces touch's
-exec 9> "$state.lock" || exit 0  # swallow-ok: as above
+mkdir -p "$(dirname "$state")" 2>/dev/null || { echo "red-main-postmortem: cannot write the seen file $state" >&2; exit 1; }
+touch "$state" 2>/dev/null || { echo "red-main-postmortem: cannot write the seen file $state" >&2; exit 1; }
+exec 9> "$state.lock" || exit 0
 lock_rc=0
-himmel_flock -n 9 || lock_rc=$?  # prim-ok: nonblocking, a second probe reports nothing this tick; gnu-ok: chief kit is Linux-only; swallow-ok: a held lock means another probe is reporting
+himmel_flock -n 9 || lock_rc=$?  # prim-ok: nonblocking, a second probe reports nothing this tick; gnu-ok: chief kit is Linux-only
 [ "$lock_rc" -ne 1 ] || exit 0
 [ "$lock_rc" -eq 0 ] || { echo "red-main run unknown: the probe lock could not be taken (lock call exit $lock_rc)"; exit 2; }
 
@@ -65,8 +65,8 @@ runs="$(cd "$repo" 2>/dev/null && "$gh_bin" run list --branch main --workflow ci
 [ -n "$runs" ] || exit 0
 
 work="$state.work"
-{ [ ! -L "$work" ] || rm -f "$work"; } && rm -rf "$work/runs" "$work"/dl-* && { [ -d "$work" ] || mkdir -m 700 "$work" 2>/dev/null; } || exit 0  # swallow-ok: no scratch dir, no postmortem this tick
-trap 'rm -rf "$work/runs" "$work"/dl-*; rmdir "$work" 2>/dev/null' EXIT  # swallow-ok: a folder holding a file the probe did not write stays
+{ [ ! -L "$work" ] || rm -f "$work"; } && rm -rf "$work/runs" "$work"/dl-* && { [ -d "$work" ] || mkdir -m 700 "$work" 2>/dev/null; } || exit 0
+trap 'rm -rf "$work/runs" "$work"/dl-*; rmdir "$work" 2>/dev/null' EXIT
 printf '%s\n' "$runs" > "$work/runs"
 
 ids=(); shas=(); concs=()
@@ -91,7 +91,7 @@ while [ "$i" -lt "$n" ] && [ "$done_runs" -lt "$max_runs" ]; do
         dl="$work/dl-$id"
         mkdir -p "$dl"
         red="$dl/shard-red-suites.txt"
-        dlerr="$(cd "$repo" && "$gh_bin" run download "$id" -n selector-miss-ledger -D "$dl" 2>&1 >/dev/null)"; dlrc=$?  # swallow-ok: rc and message decide absent artifact versus a failed read below
+        dlerr="$(cd "$repo" && "$gh_bin" run download "$id" -n selector-miss-ledger -D "$dl" 2>&1 >/dev/null)"; dlrc=$?
         if [ "$dlrc" -ne 0 ] && ! grep -Fq -e 'no valid artifacts' -e 'no artifact matches' <<< "$dlerr"; then
             i=$((i + 1))
             continue
@@ -99,7 +99,7 @@ while [ "$i" -lt "$n" ] && [ "$done_runs" -lt "$max_runs" ]; do
         commits=""
         lrc=0
         if [ -n "$prev" ]; then
-            commits="$(git -C "$repo" log --first-parent --format='%H%x09%s' -n "$((max_commits + 1))" "$prev..$sha" 2>/dev/null)"; lrc=$?  # swallow-ok: lrc is the verdict, an unreadable range prints the unknown line
+            commits="$(git -C "$repo" log --first-parent --format='%H%x09%s' -n "$((max_commits + 1))" "$prev..$sha" 2>/dev/null)"; lrc=$?
         fi
         lost=0
         {
@@ -120,7 +120,7 @@ while [ "$i" -lt "$n" ] && [ "$done_runs" -lt "$max_runs" ]; do
                 [ -n "$c" ] || continue
                 pr="$(printf '%s\n' "$subj" | sed -n 's/.*(#\([0-9][0-9]*\))$/\1/p')"
                 [ -n "$pr" ] || pr='?'
-                out="$(cd "$repo" && bash "$impacted" --selector-miss "$c^..$c" --red-file "$red" 2>/dev/null)"; rc=$?  # swallow-ok: rc is the verdict; any rc but 0 or 1 reads unknown below
+                out="$(cd "$repo" && bash "$impacted" --selector-miss "$c^..$c" --red-file "$red" 2>/dev/null)"; rc=$?
                 case "$rc" in
                     0) while IFS= read -r s || [ -n "$s" ]; do [ -z "$s" ] || printf '%s\t%s\n' "$pr" "$s" >> "$dl/yes"; done < "$red" ;;
                     1) printf '%s\n' "$out" | awk '$1 == "selector-miss:" { print $2 }' | sort -u > "$dl/missed"

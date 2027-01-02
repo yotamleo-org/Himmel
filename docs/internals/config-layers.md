@@ -16,6 +16,7 @@ setting, but never looser.
 | Layer | File | Owner | Tracked? | Holds |
 |---|---|---|---|---|
 | Project override | `<repo>/.himmel/project.conf` | the repo's maintainers (a hook refuses agent writes) | yes, in the adopted repo | project-scope behaviour keys (never station paths or identity), and gate-policy keys that may only tighten |
+| One person in one project | `<repo>/.himmel/project.conf.local` | you, on this machine (the same hook refuses agent writes) | never; a tracked copy is ignored with a line on stderr | the project-scope behaviour keys and `LUNA_VAULT_PATH`; no gate-policy keys |
 | Secrets | the OS keyring through `scripts/lib/himmel-secrets`, then legacy `<primary checkout>/.env` | operator | never (gitignored, unreadable to agents) | API tokens, passwords, credentials, and the keys not yet classified (below) |
 | Behaviour config | `~/.himmel/himmel.conf` | operator, reviewable | yes on a luna install (a link to `<vault>/.himmel/himmel.conf`); a plain file otherwise | non-secret knobs: `HANDOVER_DIR`, `CR_PROFILE`, `HIMMEL_INITIATIVE`, … |
 | Station profile | `<vault>/.himmel/profiles/<name>.conf`, found beside the link target of `~/.himmel/himmel.conf` | operator, reviewable | yes, in the vault | the same behaviour keys, for one named station; `himmel.conf` is the DEFAULT profile |
@@ -36,12 +37,13 @@ every session (fleet manifest, queue locks, ledgers) is state, not config.
 Behaviour keys, read by `load_dotenv` in `scripts/lib/load-dotenv.sh`:
 
 1. the process environment (a non-empty value)
-2. `<repo>/.himmel/project.conf`, project-scope keys only
-3. `~/.himmel/himmel.conf.local`
-4. the active station profile (next section), when one is named
-5. `~/.himmel/himmel.conf`, the DEFAULT profile
-6. legacy `.env`, with a `DEPRECATED` notice on stderr
-7. the consumer's own default
+2. `<repo>/.himmel/project.conf.local`, project-scope keys and `LUNA_VAULT_PATH`
+3. `<repo>/.himmel/project.conf`, project-scope keys only
+4. `~/.himmel/himmel.conf.local`
+5. the active station profile (next section), when one is named
+6. `~/.himmel/himmel.conf`, the DEFAULT profile
+7. legacy `.env`, with a `DEPRECATED` notice on stderr
+8. the consumer's own default
 
 Gate-policy keys, read by `load_policy` in `scripts/lib/load-dotenv.sh`:
 
