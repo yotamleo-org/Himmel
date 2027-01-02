@@ -126,13 +126,14 @@ url"
   || fail "caseD: bin.js requires modules beyond the node-builtin allow-set -- got: $required"
 echo "ok: caseD bin.js requires only node builtins (fs/os/path/readline/child_process/url) -- zero npm deps"
 
-if [ "$(grep -hoF "ticket.sh'" "${script_exec_files[@]}" | grep -c .)" -ne 1 ] || ! grep -qF "'ticket.sh'), 'list'], {" "$wizard"; then
-  fail "caseE: bin.js may start ticket.sh once, and only with 'list'"
+started() { grep -hoF "$1" "${script_exec_files[@]}" | grep -c .; }
+if [ "$(started ticket.sh)" -ne 1 ] || ! grep -qF "'ticket.sh'), 'list'], {" "$wizard"; then
+  fail "caseE: bin.js may name ticket.sh once, and only to start it with 'list'"
 fi
-asked=$(grep -hoE "projectMode\('[a-z-]+'" "$wizard" | sed "s/.*('//; s/'//" | sort -u | tr '\n' ' ')
-[ "$asked" = "commit-rule forge pattern " ] \
+asked=$(grep -hoE 'projectMode\([^,)]*' "${script_exec_files[@]}" | sed 's/.*(//' | LC_ALL=C sort -u | tr '\n' ' ')
+[ "$asked" = "'commit-rule' 'forge' 'pattern' verb " ] \
   || fail "caseE: project-mode.mjs may only be asked commit-rule, forge and pattern -- got: $asked"
-[ "$(grep -hoF "project-mode.mjs'" "${script_exec_files[@]}" | grep -c .)" -eq 1 ] \
+[ "$(started project-mode.mjs)" -eq 1 ] \
   || fail "caseE: bin.js may start project-mode.mjs only through projectMode()"
 echo "ok: caseE ticket.sh and project-mode.mjs are started only to read"
 
