@@ -2108,7 +2108,7 @@ ready_mismatch_scan() {
         v != "" && p != "" && !emitted { print p, h, v; emitted = 1 }' > "$vidx"
     mkdir -p "$cache" 2>/dev/null
     local us=$'\x1f' seen=" " vtext re_ready='^.*READY[^0-9a-f]*([0-9]+)[[:space:]]+([0-9a-f]{40}).*$' re_none
-    re_none='no (ci[- ])?trust[- ]paths?|trust[- ]paths?: (none|no)\b|not a trust path|docs[- ]only|touch(es)? no trust|trust[- ]paths?:? (not touched|untouched)|not touch(es)? (a |any )?(ci[- ])?trust'
+    re_none='no (ci[- ])?trust[- ]paths?|trust[- ]paths?: (none|no)([^[:alnum:]_]|$)|not a trust path|docs[- ]only|touch(es)? no trust|trust[- ]paths?:? (not touched|untouched)|not touch(es)? (a |any )?(ci[- ])?trust'
     vtext="$(<"$vidx")"
     # shellcheck disable=SC2016  # the awk program is single-quoted on purpose
     while IFS="$us" read -r model line; do
