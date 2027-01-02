@@ -298,7 +298,7 @@
           <li class="step auto"><span class="dot" aria-hidden="true">6</span><div><div><b>Fix and re-review</b> <span class="sub">until clean</span><span class="who">on its own</span></div><p>Repeats until the reader and the judge both have no finding left on the same commit.</p></div></li>
           <li class="step manual"><span class="dot" aria-hidden="true">7</span><div><div><b>Pull request</b> <span class="sub">opened</span><span class="who">you</span></div><p>Waits for you.</p></div></li>
           <li class="step gated"><span class="dot" aria-hidden="true">8</span><div><div><b>CodeRabbit</b> <span class="sub">on the pull request</span><span class="who">gate</span></div><p>Reviews the pull request once it opens and posts threads and a commit status. Every thread it posts must be resolved before the merge: fix it, or reply with why and resolve it.</p></div></li>
-          <li class="step gated"><span class="dot" aria-hidden="true">9</span><div><div><b>Review gate</b> <span class="sub">at the head</span><span class="who">gate</span></div><p>Waits until every hard reviewer (codex) passes at the head and every gating finding and review thread is resolved. This counts where reviews were recorded in this clone; /pr-check records none, and with no record at all the gate says so and lets the merge go on. In a clone armed for CodeRabbit it holds instead.</p></div></li>
+          <li class="step gated"><span class="dot" aria-hidden="true">9</span><div><div><b>Review gate</b> <span class="sub">at the head</span><span class="who">gate</span></div><p>Every open finding and every open review thread must be settled first. /pr-check leaves a record of its reader and its judge, and the gate reads it for the newest commit. Without that record the gate says so and lets the merge go on, unless your own settings ask for a review.</p></div></li>
           <li class="step manual"><span class="dot" aria-hidden="true">10</span><div><div><b>Merge</b> <span class="sub">private repo</span><span class="who">you</span></div><p>Not enabled: the run stops at the pull request. With ARMAUTOMERGE off, merge-on-green refuses, so a merge is a plain squash merge.</p></div></li>
           <li class="step manual"><span class="dot" aria-hidden="true">11</span><div><div><b>Close ticket</b> <span class="sub">tracker</span><span class="who">you</span></div><p>A merge does not close the ticket by itself: if the pull request finishes it, you move it to Done.</p></div></li>
           <li class="step manual"><span class="dot" aria-hidden="true">12</span><div><div><b>Handover</b> <span class="sub">next session</span><span class="who">you</span></div><p>Writes the next session’s brief and files follow-up tickets.</p></div></li>
@@ -326,7 +326,7 @@
           <dt class="mono">TICKET_ID_REQUIRED</dt><dd>Whether every commit subject must carry a ticket ID. Set it to 0 if you do not track work in a tracker.</dd>
           <dt class="mono">HANDOVER_DIR</dt><dd>Where session handovers are saved. Unset keeps them in the repo’s handovers/ folder; a path points at a separate state repo that outlives any one clone.</dd>
           <dt class="mono">HIMMEL_WORKTREE_NUDGE</dt><dd>A gentle reminder to start a worktree before editing. Editing on main is refused either way.</dd>
-          <dt class="mono">codex mode</dt><dd>The codex row in critics.json. As shipped it is hard and required: where reviews are recorded it must pass at the head, and absent on a machine it still counts, as unavailable, which holds the merge.</dd>
+          <dt class="mono">codex mode</dt><dd>The codex row in critics.json. In your project the record that /pr-check leaves passes the shipped row, whichever models answered, also where codex is absent. A codex row you write yourself needs an answer from a GPT model.</dd>
           <dt class="mono">claude mode</dt><dd>A Claude row. None ships; the installer adds one as hard when it finds no codex on the machine. Change any mode for one machine in critics.local.json.</dd>
           <dt class="mono">coderabbit mode</dt><dd>The CodeRabbit app’s row. As shipped it is best-effort: an open thread holds the merge, but a missing or rate-limited review is relaxed to a NOTE. Absent means the app is not armed here.</dd>
           <dt class="mono">review</dt><dd>Set "review": "no_code_review" in critics.json to say on purpose that no reviewer gates this repo, so CI alone decides. Without it, a set with no hard reviewer left is a config error and the gate refuses.</dd>
@@ -509,10 +509,7 @@
     if (s.review === 'no_code_review') {
       return { st: 'relaxed', note: 'review: no_code_review says no reviewer gates this repo. The gate prints a NOTE and CI alone decides.' };
     }
-    if (s.mCodex === 'absent') {
-      return { st: 'blocked', note: 'codex is required: absent on this machine it counts as unavailable, and an unavailable hard reviewer holds the merge, with one ALERT per head.' };
-    }
-    var hard = [['codex', s.mCodex], ['claude', s.mClaude], ['coderabbit', s.mRabbit]]
+    var hard = [['codex', s.mCodex === 'absent' ? 'hard' : s.mCodex], ['claude', s.mClaude], ['coderabbit', s.mRabbit]]
       .filter(function (r) { return r[1] === 'hard'; }).map(function (r) { return r[0]; });
     if (!hard.length) {
       return { st: 'blocked', note: 'No hard reviewer is left and the config does not say review: no_code_review. That is a config error: the gate refuses until a reviewer is hard again or the value is set.' };
@@ -521,7 +518,7 @@
     if (limited && s.mRabbit === 'hard') {
       return { st: 'blocked', note: 'CodeRabbit is a hard reviewer and cannot review this head, so the merge holds until it does.' };
     }
-    return { st: 'gated', note: 'Waits until every hard reviewer (' + hard.join(', ') + ') passes at the head and every gating finding and review thread is resolved. This counts where reviews were recorded in this clone; /pr-check records none, and with no record at all the gate says so and lets the merge go on. In a clone armed for CodeRabbit it holds instead.' + (limited ? ' A rate-limited best-effort CodeRabbit is relaxed: a NOTE, not a hold.' : '') };
+    return { st: 'gated', note: 'Every open finding and every open review thread must be settled first. /pr-check leaves a record of its reader and its judge, and the gate reads it for the newest commit. Without that record the gate says so and lets the merge go on, unless your own settings ask for a review.' + (s.mRabbit === 'hard' ? ' CodeRabbit is set to hard, so it must pass at the newest commit too.' : '') + (limited ? ' A rate-limited best-effort CodeRabbit is relaxed: a NOTE, not a hold.' : '') };
   }
 
   function rabbitNode() {
@@ -593,7 +590,7 @@
     automerge: { t: 'ARMAUTOMERGE', d: 'Gate policy. Arms merge-on-green, the one merge path that waits for green CI and confirmed branch protection. Off, merge-on-green refuses.' },
     vault: { t: 'companion vault', d: 'Your installer answer about a second-brain vault. The vault jobs (pipeline, qmd, vault-stall) are offered only with one.' },
     vm: { t: 'vm.mode', d: 'Where steps that need proof on a test VM run: the local VM, a remote one over ssh, or none. With none, arming a VM-gated job needs your explicit pick as an acknowledgement.' },
-    mCodex: { t: 'codex mode', d: 'The codex row in critics.json. As shipped it is hard and required: where reviews are recorded it must pass at the head, and absent on a machine it still counts, as unavailable, which holds the merge.' },
+    mCodex: { t: 'codex mode', d: 'The codex row in critics.json. In your project the record that /pr-check leaves passes the shipped row, whichever models answered, also where codex is absent. A codex row you write yourself needs an answer from a GPT model.' },
     mClaude: { t: 'claude mode', d: 'A Claude row. None ships; the installer adds one as hard when it finds no codex on the machine. Change any mode for one machine in critics.local.json.' },
     mRabbit: { t: 'coderabbit mode', d: 'The CodeRabbit app’s row. As shipped it is best-effort: an open thread holds the merge, but a missing or rate-limited review is relaxed to a NOTE. Absent means the app is not armed here.' },
     review: { t: 'review', d: 'Set "review": "no_code_review" in critics.json to say on purpose that no reviewer gates this repo, so CI alone decides. Without it, a set with no hard reviewer left is a config error and the gate refuses.' },
