@@ -271,7 +271,7 @@ type Env = Record<string, string | undefined>;
 export type ServerOpts = {
   port?: number; token?: string; tokenFromFile?: boolean; hostname?: string; env?: Env; onIdle?: () => void;
   root?: string; projectRoot?: string; now?: () => number; actionTimeoutMs?: number; reprobeBudgetMs?: number; feedWaitMs?: number; feedTimeoutMs?: number; verifyTimeoutMs?: number; remoteTimeoutMs?: number;
-  noIdle?: boolean; fleetTtlMs?: number; fleetMaxAgeMs?: number;
+  noIdle?: boolean; warm?: boolean; fleetTtlMs?: number; fleetMaxAgeMs?: number;
   readOnly?: boolean; steps?: Step[];
   legsScript?: string; legsTimeoutMs?: number; fleetScript?: string; aguiPollMs?: number; aguiIdleMs?: number; aguiMaxMs?: number; aguiDist?: string; aguiWeb?: string;
 };
@@ -1279,6 +1279,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
     },
   });
   bump();
+  if (opts.warm) feedStart();
   return { server, port: server.port, token, stop: () => { clearTimeout(idle); server.stop(true); } };
 }
 
@@ -1447,7 +1448,7 @@ if (import.meta.main) {
     }
   }
   if (process.argv.includes("--build-if-missing")) buildAguiIfMissing((m) => console.error(m), aguiDist, aguiWeb);
-  const { port, token } = startServer({ port: i > 0 ? Number(process.argv[i + 1]) : 0, noIdle: service, token: fixed, tokenFromFile: service, readOnly: process.argv.includes("--read-only"), aguiDist, aguiWeb });
+  const { port, token } = startServer({ port: i > 0 ? Number(process.argv[i + 1]) : 0, noIdle: service, warm: service, token: fixed, tokenFromFile: service, readOnly: process.argv.includes("--read-only"), aguiDist, aguiWeb });
   const run = a > 0 ? process.argv[a + 1] : undefined;
   const agui = a > 0 ? (run && !run.startsWith("--") ? run : "fleet") : undefined;
   const url = launchUrl(`http://${LOOPBACK}:${port}`, token, { landing: landingOf(process.env), agui });

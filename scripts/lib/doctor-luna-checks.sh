@@ -283,6 +283,9 @@ luna_check_index_freshness() {
     [ -f "$pmr/qmd_head_sha" ] || { emit OK C138-himmel-index-freshness "not yet armed: no qmd_head_sha watermark"; return 0; }
     sha=$(head -n 1 "$pmr/qmd_head_sha" 2>/dev/null | tr -d ' \t\r\n')
     if ! lag=$(_luna_head_lag "$sha"); then emit INFO C138-himmel-index-freshness "qmd watermark ${sha:-empty} not comparable with origin/main"; return 0; fi
+    if [ "$lag" -gt 0 ] && [ "$(git -C "$REPO_ROOT" rev-parse HEAD 2>/dev/null)" = "$sha" ]; then
+        remedy="bash $REPO_ROOT/scripts/observability/station-state-pulse.sh status   # the index has all of $REPO_ROOT, the folder itself is behind: the line station_follow says why it was not moved"
+    fi
     if [ "$lag" -gt 3600 ]; then
         emit FAIL C138-himmel-index-freshness "qmd index is $((lag / 60))m behind origin/main (limit 60m)" "$remedy"
     elif [ "$lag" -gt 900 ]; then

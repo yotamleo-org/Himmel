@@ -36,6 +36,14 @@ async function untilFeed(port: number) {
   for (;;) { const x = await timed(port); if (x.r.status !== 202) return x; }
 }
 
+test("the service reads the report at its start, and the first visitor gets that one", async () => {
+  const { port, runs } = boot({}, { warm: true });
+  for (let i = 0; i < 200 && runs() === 0; i++) await Bun.sleep(50);
+  expect(runs()).toBe(1);
+  expect((await untilFeed(port)).r.status).toBe(200);
+  expect(runs()).toBe(1);
+});
+
 test("a 202 names the step being probed, n of N, and comes back as soon as the step changes", async () => {
   const { port } = boot({ STUB_FEED_SLEEP: "3000", STUB_FEED_STEPS: "3", STUB_FEED_JUNK: "1" }, { feedWaitMs: 6000 });
   const seen: { i: number; n: number; source: string }[] = [];

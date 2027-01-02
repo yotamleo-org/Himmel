@@ -15,7 +15,7 @@ TO="${PULSE_TIMEOUT:-timeout}"
 ALERT="${PULSE_ALERT:-$HERE/../luna/cadence-alert.sh}"
 LOG="$STATE_DIR/state-pulse.log"
 RETRY_HELD_SECONDS=2700
-STEPS="node_health station_sync station_heal jira_copy owe_spool usage chief_load board_json branch_list unsigned_designs ticket_drift ticket_use"
+STEPS="node_health station_follow station_sync station_heal jira_copy owe_spool usage chief_load board_json branch_list unsigned_designs ticket_drift ticket_use"
 DAILY_DIR="$STATE_DIR/daily"
 RUN_LIMIT="${PULSE_RUN_LIMIT:-2950}"
 PATH_RE='^/[A-Za-z0-9._/@+-]+$'
@@ -32,6 +32,8 @@ PATH_RE='^/[A-Za-z0-9._/@+-]+$'
 . "$HERE/../lib/resolve-bun.sh" || exit 2
 # shellcheck source=../lib/canon-path.sh
 . "$HERE/../lib/canon-path.sh" || exit 2
+# shellcheck source=../lib/update-channel.sh
+. "$HERE/../lib/update-channel.sh" || exit 2
 # shellcheck source=../cadence-cron.sh
 . "$HERE/../cadence-cron.sh" || exit 2
 
@@ -127,16 +129,50 @@ healable_count() {
     case "$1" in BEHIND:*) printf '%s\n' "${1#BEHIND:}" | tr ',' '\n' | grep -v '_stale$' | grep -Ec '^(plugins|jira_cli|qmd_fork)$' ;; *) echo 0 ;; esac # t13b-ok: bypass_daemon is a component name matched as text, nothing is started
 }
 
-heal_setting() {
-    local cfg="${HOME:-}/.himmel/config.json" v
+station_setting() {
+    local key="$1" cfg="${HOME:-}/.himmel/config.json" v
     [ -e "$cfg" ] || [ -L "$cfg" ] || { echo on; return 0; }
-    v="$(jq -r 'if type != "object" then "bad" elif has("station") | not then "on" elif (.station | type) != "object" then "bad" elif .station | has("heal") | not then "on" elif .station.heal == "on" or .station.heal == "off" then .station.heal else "bad" end' "$cfg" 2>/dev/null)" || v=""
+    v="$(jq -r --arg k "$key" 'if type != "object" then "bad" elif has("station") | not then "on" elif (.station | type) != "object" then "bad" elif .station | has($k) | not then "on" elif .station[$k] == "on" or .station[$k] == "off" then .station[$k] else "bad" end' "$cfg" 2>/dev/null)" || v=""
     case "$v" in
         on) echo on ;;
         off) echo off ;;
-        bad) echo "station.heal is not on or off" ;;
+        bad) echo "station.$key is not on or off" ;;
         *) echo "config.json cannot be read" ;;
     esac
+}
+
+heal_setting() { station_setting heal; }
+
+follow_reason() {
+    local repo="$1" head="$2" v
+    v="$(station_setting follow)"
+    case "$v" in on) ;; off) echo "station.follow is off"; return 0 ;; *) echo "$v"; return 0 ;; esac
+    v="$(_resolve_update_channel 2>&1)" || { echo "the update channel cannot be read"; return 0; }
+    [ -z "$v" ] || { echo "this computer follows the $v releases"; return 0; }
+    v="$("${PULSE_GIT:-git}" -C "$repo" symbolic-ref -q --short HEAD)" || v="no branch"
+    [ "$v" = main ] || { echo "the folder is on $v, not on main"; return 0; }
+    v="$("${PULSE_GIT:-git}" -C "$repo" status --porcelain --untracked-files=no 2>&1)" || { echo "git status failed"; return 0; }
+    [ -z "$v" ] || { echo "the folder has changes that are not committed"; return 0; }
+    "${PULSE_GIT:-git}" -C "$repo" merge-base --is-ancestor HEAD "$head" || { echo "main has commits of its own"; return 0; }
+    "${PULSE_GIT:-git}" -C "$repo" diff --quiet HEAD "$head" -- scripts/himmel/runtime.pointer || echo "this version brings another Go program, run: bash scripts/himmel-update.sh"
+}
+
+step_follow() {
+    local repo="$1" head="$2" from why out rc
+    MOVED_FROM=""
+    if "${PULSE_GIT:-git}" -C "$repo" merge-base --is-ancestor "$head" HEAD; then step_skip station_follow "up to date"; return 0; fi
+    why="$(follow_reason "$repo" "$head")"
+    if [ -n "$why" ]; then
+        printf '== %s station_follow skipped: %s\n' "$(date -u +%FT%TZ)" "$why" >> "$LOG" 2>/dev/null
+        step_skip station_follow "$why"
+        return 0
+    fi
+    from="$("${PULSE_GIT:-git}" -C "$repo" rev-parse HEAD)" || { step_done station_follow 1 "HEAD not readable"; return 0; }
+    out="$("${PULSE_GIT:-git}" -C "$repo" merge -q --ff-only "$head" 2>&1 </dev/null)"; rc=$?
+    printf '== %s station_follow rc=%s %s..%s\n%s\n' "$(date -u +%FT%TZ)" "$rc" "$from" "$head" "$out" >> "$LOG" 2>/dev/null
+    [ "$rc" -eq 0 ] || ! "${PULSE_GIT:-git}" -C "$repo" merge-base --is-ancestor "$head" HEAD || rc=0
+    [ "$rc" -ne 0 ] || MOVED_FROM="$from"
+    step_done station_follow "$rc" "$out"
 }
 
 heal_off() {
@@ -197,6 +233,7 @@ step_station() {
     "$TO" 120 "${PULSE_GIT:-git}" -C "$repo" fetch -q origin main </dev/null >>"$LOG" 2>&1; rc=$?
     if [ "$rc" -ne 0 ]; then step_done station_sync "$rc" "git fetch origin main failed"; return 0; fi
     head="$("${PULSE_GIT:-git}" -C "$repo" rev-parse origin/main 2>/dev/null)" || { step_done station_sync 1 "origin/main not readable"; return 0; }
+    step_follow "$repo" "$head"
     cur="$(cat "$statefile" 2>/dev/null)"
     behind="$(healable_count "$cur")"
     heal="$(heal_setting)"
@@ -216,6 +253,7 @@ step_station() {
         cur="$(cat "$statefile" 2>/dev/null)"
     fi
     rec="$(cat "$STATE_DIR/state-pulse-head" 2>/dev/null)"
+    if [ -n "$MOVED_FROM" ] && { [ -z "$rec" ] || "${PULSE_GIT:-git}" -C "$repo" merge-base --is-ancestor "$MOVED_FROM" "$rec"; }; then rec="$MOVED_FROM"; fi
     if [ -z "$rec" ]; then
         write_cursor "$head" || { cursor_fail; return 0; }
         step_skip station_sync "baseline"

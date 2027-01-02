@@ -906,5 +906,13 @@ run_cfg "$fxA" reset station.heal
 [ "$CFG_RC" -eq 0 ] || fail "caseT: reset should exit 0 (got rc=$CFG_RC): $CFG_OUT"
 jq -e '(has("station") | not) or (.station | type == "object" and (has("heal") | not))' "$jsonT" >/dev/null || fail "caseT: after reset config.json should be readable with no heal leaf (got: $(cat "$jsonT" 2>&1))"
 echo "ok: caseT station.heal is set, read, refused and reset"
+run_cfg "$fxA" set station.follow off
+[ "$CFG_RC" -eq 0 ] || fail "caseT: set station.follow off should exit 0 (got rc=$CFG_RC): $CFG_OUT"
+grep -q '"follow": "off"' "$jsonT" || fail "caseT: config.json should hold follow off (got: $(cat "$jsonT" 2>&1))"
+run_cfg "$fxA" set station.follow maybe
+[ "$CFG_RC" -eq 2 ] || fail "caseT: station.follow maybe should exit 2 (got rc=$CFG_RC): $CFG_OUT"
+run_cfg "$fxA" reset station.follow
+[ "$CFG_RC" -eq 0 ] || fail "caseT: reset station.follow should exit 0 (got rc=$CFG_RC): $CFG_OUT"
+echo "ok: caseT station.follow is set, refused and reset"
 
 echo "PASS"
