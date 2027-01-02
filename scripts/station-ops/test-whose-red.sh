@@ -64,7 +64,7 @@ run() {
     { echo "From x refs/pull/$change/merge"; echo "HEAD is now at 1234567 Merge $head into $base"; printf '%s\n' "$log"; [ "$conclusion" = success ] || echo "home-canary: FAIL runner exited rc=1"; } | sed 's/^/2027-01-02T00:00:00.0000000Z /' > "$T/log"
     python3 -c 'import sys, zipfile
 with zipfile.ZipFile(sys.argv[1], "w") as z: z.write(sys.argv[2], "0_tests 1_2.txt")' "$GH_DIR/logs/$id.zip" "$T/log"
-    jq -n --arg i "S$id" --arg c "${conclusion^^}" '{id: $i, checkRuns: {nodes: [{name: "tests 1_2", conclusion: $c}, {name: "tests", conclusion: $c}]}}' > "$GH_DIR/logs/$id.jobs"
+    jq -n --arg i "S$id" --arg c "$(tr a-z A-Z <<< "$conclusion")" '{id: $i, checkRuns: {nodes: [{name: "tests 1_2", conclusion: $c}, {name: "tests", conclusion: $c}]}}' > "$GH_DIR/logs/$id.jobs"
 }
 red() { printf '[FAIL] %s (rc=1, 3s)\n----- last 100 lines -----\n    ok 1\n    FAIL row %s\n           in %s\n    1 FAILED\n--------------------------' "$1" "$2" "$3"; }
 green() { printf '[PASS] %s (3s)' "$1"; }
@@ -223,7 +223,7 @@ is "a plain join is handed in with the same reviewers" "$(cat "$GH_DIR/added")" 
 case "$(cat "$GH_DIR/asked")" in *"pr merge"* | *"/merge "*) bad "nothing is merged" "$(cat "$GH_DIR/asked")" ;; *) ok "nothing is merged" ;; esac
 
 round() { : > "$GH_DIR/asked"; : > "$GH_DIR/added"; out="$(python3 "$W/scripts/station-ops/whose-red.py" round 2>&1)"; }
-later() { touch -d '11 minutes ago' "$STATE/whose-red/last-look"; }
+later() { python3 -c 'import os, sys, time; os.utime(sys.argv[1], (time.time() - 660,) * 2)' "$STATE/whose-red/last-look"; }
 note() { printf '%s\nreader m1: none\njudge m2: none\nback: %s\n' "$(version "$1")" "$2" > "$STATE/merge-green/back/$1"; }
 rm "$STATE"/merge-green/back/*
 round
