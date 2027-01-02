@@ -1240,10 +1240,9 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
       if (path === "/api/settings" && req.method === "GET") return settingsRoute(new URL(req.url).searchParams.get("project"), null, session);
       if (path === "/api/settings/history" && req.method === "GET") return settingsHistory();
       if (path === "/api/folders" || path === "/api/vault") return vaultRoute(req, path);
-      const reads: Record<string, () => { status: number; body: unknown }> = { "/api/vm": readVm, "/api/review-gate": () => readGate(env) };
+      const reads: Record<string, () => { status: number; body: unknown }> = { "/api/vm": readVm, "/api/review-gate": () => readGate(env), "/api/fleet-cap": () => readCap(capEnvFile(), env) };
       const read = req.method === "GET" && reads[path];
       if (read) { const r = read(); return json(redactOut(r.body), r.status); }
-      if (path === "/api/fleet-cap" && req.method === "GET") { const c = readCap(capEnvFile(), env); return json(redactOut(c.body), c.status); }
       if (path === "/api/api-roles" && req.method === "GET") { const r = await readRoles(env); return json(redactOut(r.body), r.status); }
       if (!POSTS.has(path)) return new Response("not found", { status: 404 });
       if (req.method !== "POST") return new Response("method not allowed", { status: 405 });

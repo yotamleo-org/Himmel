@@ -577,37 +577,6 @@ async function loadSetup() {
   if (currentPage.id === "config") paint();
   if (stale && currentPage.id === "config") toast(`${data.error}: showing the last read, change a setting or reopen the page to retry`);
 }
-async function loadSettings() {
-  const gen = ++settingsGen;
-  let data, again = false;
-  try {
-    const r = await fetch("/api/settings" + (settingsUi.project ? "?project=" + encodeURIComponent(settingsUi.project) : ""), { headers: { "X-Himmel-Token": token }, cache: "no-store" });
-    data = await r.json().catch(() => ({ error: `the settings could not be read (${r.status})` }));
-    again = r.status === 503;
-    if (r.ok) $("#not-ready")?.remove();
-  } catch (_) { data = { error: "server unreachable" }; }
-  if (gen !== settingsGen) return;
-  settings = data;
-  if (currentPage.id === "config") paint();
-  if (again) setTimeout(() => { if (gen === settingsGen && currentPage.id === "config") loadSettings(); }, 2_000);
-}
-async function writeSettings(set, undoing) {
-  const before = settings.rows, rows = before.filter((r) => Object.hasOwn(set, r.path));
-  Object.assign(settingsUi, { saving: true, error: null, results: null, undo: null }); paint();
-  const yes = rows.filter((r) => (r.page.options || []).some((o) => o.ask && o.value === set[r.path])).map((r) => r.path);
-  const r = await saveSettings(post, settings.project, set, yes);
-  settingsUi.saving = false;
-  if (r.error) settingsUi.error = r.error;
-  else {
-    const done = r.results.filter((x) => x.ok).map((x) => x.path);
-    for (const p of done) delete settingsUi.draft[p];
-    settings.rows = r.rows;
-    const effects = [...new Set(rows.filter((x) => done.includes(x.path) && x.page.effect).map((x) => x.page.effect))];
-    Object.assign(settingsUi, { results: r.results, titles: Object.fromEntries(rows.map((x) => [x.path, x.page.title.replace(/\?$/, "")])),
-      effect: effects.length ? `It counts from ${effects.join(" and ")} on.` : "", undo: undoing || !done.length ? null : undoOf(before, r.rows, r.results) });
-  }
-  paint();
-}
 async function loadRemote() {
   const gen = ++remoteGen;
   let data;
@@ -870,17 +839,6 @@ document.addEventListener("change", (e) => {
     const v = e.target.value;
     location.hash = v === "*" ?"#/health?view=all" : projects && v === projects.current ? "#/health" : "#/health?project=" + encodeURIComponent(v);
     return;
-  }
-  if (e.target.matches("[data-settings-project]")) {
-    settingsUi = { ...newUi(), project: e.target.value, section: settingsUi.section };
-    return void loadSettings();
-  }
-  if (e.target.dataset.setting) {
-    settingsUi.open = !!document.querySelector(".save details[open]");
-    Object.assign(settingsUi, { results: null, error: null, undo: null }).draft[e.target.dataset.setting] = e.target.value;
-    const again = e.target.type === "radio" ? `input[name="${e.target.name}"]:checked` : `input[data-setting="${e.target.dataset.setting}"]`;
-    paint();
-    return void document.querySelector(again)?.focus();
   }
   const rgf = e.target.dataset.rg, rgd = state.reviewGate && state.reviewGate.draft;
   if (rgf && rgd) {
