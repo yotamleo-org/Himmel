@@ -6,7 +6,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, wri
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { boot, type Harness } from "./fixtures";
-import { stubKeyring } from "../keyring-stub";
+import { stubKeychain, stubKeyring } from "../keyring-stub";
 
 test.use({ screenshot: "off", trace: "off", video: "off" });
 
@@ -174,6 +174,7 @@ const loginFile = (): string => join(h.home, ".himmel", "state", "ui-login");
 
 test("J5. a created login empties the password fields and leaves the password nowhere", async ({ page }) => {
   await open(page);
+  stubKeychain(h.home);
   const pw = `pw-${randomBytes(12).toString("hex")}`;
   let release: () => void = () => {};
   const held = new Promise<void>((r) => { release = r; });
