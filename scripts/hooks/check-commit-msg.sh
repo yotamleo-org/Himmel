@@ -293,8 +293,7 @@ if [ "$rc" -ne 0 ]; then
     echo "Your tickets are the GitHub issues of this project. Name one, like this:" >&2
     echo "  fix: the player no longer falls through the floor (#12)" >&2
     echo "No ticket yet? Ask your agent to make one." >&2
-    # shellcheck disable=SC2016 # the agent's shell expands HIMMEL_REPO, not this hook
-    ! agent_session || echo 'For the agent: bash "$HIMMEL_REPO/scripts/ticket.sh" --help' >&2
+    ! agent_session || echo 'For the agent: "gh issue list" shows the open tickets, "gh issue create" makes a new one.' >&2
   else
     echo "COMMIT REJECTED: no ticket reference matched: ${TICKET_PATTERN}" >&2
     echo "  That is the only pattern in force. It is chosen in this order:" >&2

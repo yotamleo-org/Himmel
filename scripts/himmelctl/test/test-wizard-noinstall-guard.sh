@@ -23,6 +23,8 @@ work=$(mktemp -d)
 cleanup() { rm -rf "$work"; }
 trap cleanup EXIT
 
+# project-mode.mjs: reads only; says whether the project is on GitHub, which ticket numbers fit and whether the project has its own commit rule (caseE names its calls).
+# ticket.sh: reads only; called with "list" and nothing else, to see whether the local list already holds tickets (caseE).
 allow_full="$work/allow-full.txt"
 cat > "$allow_full" <<'NAMES'
 check-user-slug.sh
@@ -52,6 +54,8 @@ seed-worktree-local.sh
 policy.mjs
 t3-update-compare.sh
 hook-log-rotate.mjs
+project-mode.mjs
+ticket.sh
 NAMES
 
 extract_script_targets() {
@@ -121,5 +125,15 @@ url"
 [ "$required" = "$allow_modules" ] \
   || fail "caseD: bin.js requires modules beyond the node-builtin allow-set -- got: $required"
 echo "ok: caseD bin.js requires only node builtins (fs/os/path/readline/child_process/url) -- zero npm deps"
+
+if [ "$(grep -hoF "ticket.sh'" "${script_exec_files[@]}" | grep -c .)" -ne 1 ] || ! grep -qF "'ticket.sh'), 'list'], {" "$wizard"; then
+  fail "caseE: bin.js may start ticket.sh once, and only with 'list'"
+fi
+asked=$(grep -hoE "projectMode\('[a-z-]+'" "$wizard" | sed "s/.*('//; s/'//" | sort -u | tr '\n' ' ')
+[ "$asked" = "commit-rule forge pattern " ] \
+  || fail "caseE: project-mode.mjs may only be asked commit-rule, forge and pattern -- got: $asked"
+[ "$(grep -hoF "project-mode.mjs'" "${script_exec_files[@]}" | grep -c .)" -eq 1 ] \
+  || fail "caseE: bin.js may start project-mode.mjs only through projectMode()"
+echo "ok: caseE ticket.sh and project-mode.mjs are started only to read"
 
 echo "PASS"
