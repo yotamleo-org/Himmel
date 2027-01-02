@@ -356,6 +356,8 @@ new_repo "$work/two/alone"
 in_project "$work/two/alone" config set commit.tracker local && fail "s: a list in the notes was taken without a notes vault"
 said "Connect one first: himmelctl vault connect" "s: the refusal does not say what to do"
 [ ! -e "$work/two/alone/.himmel" ] || fail "s: the refused choice wrote something"
+in_project "$work/two/alone" config set commit.tracker local --layer computer || { cat "$work/out" >&2; fail "s: the choice for the whole computer was refused"; }
+in_project "$work/two/alone" config reset commit.tracker --layer computer || { cat "$work/out" >&2; fail "s: the choice for the whole computer was not taken back"; }
 in_project "$work/two/game" config set commit.tracker local || { cat "$work/out" >&2; fail "s: the list was not chosen"; }
 said "the tickets of this project are files in $HOME/Notes/10-Projects/game/tickets" "s: the folder of the tickets is not named"
 printf 'She falls through the second step.\n' > "$work/body.md"
@@ -373,6 +375,15 @@ in_project "$p4" config set commit.tracker local || { cat "$work/out" >&2; fail 
 case "$(store "$p4")" in "$HOME/Notes/"*/p4/tickets) ;; *) fail "s: tickets beside a shared vault go to $(store "$p4")" ;; esac
 mkdir -p "$HOME/.himmel"
 printf 'TRACKER=local\n' > "$HOME/.himmel/himmel.conf"
+mkdir -p "$work/elsewhere" && git config --global himmel.trackerStore "$work/elsewhere"
+( cd "$work/two/alone" && TRACKER=local USER_SLUG=kim bash "$repo_root/scripts/ticket.sh" new "Not elsewhere" ) > "$work/out" 2>&1 || { cat "$work/out" >&2; fail "s: no ticket was made without a vault"; }
+[ -z "$(ls -A "$work/elsewhere")" ] || fail "s: a folder from outside the project was taken"
+git config --global --unset himmel.trackerStore
+new_repo "$work/two/planned"
+jq --arg p "$work/Made" '.vault = {mode: "default-template", path: $p} | .commitRules = {tracker: "local", ticketIdRequired: true}' \
+  "$repo_root/docs/setup/profiles/adopter-project.install-profile.json" > "$work/made.json" || fail "s: cannot write the profile"
+install "$work/two/planned" --from-profile "$work/made.json" || { cat "$work/out" >&2; fail "s: the install with a new vault failed"; }
+[ "$(store "$work/two/planned")" = "$work/Made/10-Projects/planned/tickets" ] || { cat "$work/out" >&2; fail "s: with a vault made by the install the tickets go to $(store "$work/two/planned")"; }
 new_repo "$work/two/later"
 install "$work/two/later" --from-profile "$repo_root/docs/setup/profiles/adopter-project.install-profile.json" || { cat "$work/out" >&2; fail "s: the install failed"; }
 in_project "$work/two/later" vault connect || { cat "$work/out" >&2; fail "s: the vault was not connected"; }

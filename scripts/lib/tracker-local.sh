@@ -12,7 +12,7 @@ _tracker_local_store() {
         printf '%s\n' "$TRACKER_STORE"
         return 0
     fi
-    git config --get himmel.trackerStore 2>/dev/null && return 0
+    git config --local --get himmel.trackerStore 2>/dev/null && return 0
     # shellcheck source=scripts/lib/handover-path.sh
     # shellcheck disable=SC1091
     . "$_TRACKER_LOCAL_DIR/handover-path.sh"

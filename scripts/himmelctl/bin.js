@@ -1103,10 +1103,11 @@ function localTickets() {
   return listed.status === 0 ? listed.stdout.trim() : '';
 }
 
-function keepTicketsInNotes(rc = 0) {
+function keepTicketsInNotes(rc, made = '') {
   if (rc !== 0 || commitProjectConf() === null || confValue('TRACKER').value !== 'local') return rc;
-  const git = (...args) => spawnSync('git', ['config', ...args], { cwd: projectTargetDir(), encoding: 'utf8' });
-  const folder = localTickets() === '' ? vaultsLib.ticketsFolder(projectTargetDir()) : null;
+  const git = (...args) => spawnSync('git', ['config', '--local', ...args], { cwd: projectTargetDir(), encoding: 'utf8' });
+  const empty = localTickets() === '';
+  const folder = empty ? vaultsLib.ticketsFolder(projectTargetDir(), expandHome(made)) : null;
   if (folder) {
     const r = git('himmel.trackerStore', folder);
     if (r.status !== 0) {
@@ -1116,6 +1117,7 @@ function keepTicketsInNotes(rc = 0) {
   }
   const now = git('--get', 'himmel.trackerStore').stdout.trim();
   if (now) console.log(`himmelctl: the tickets of this project are files in ${now}. Make one: himmelctl ticket new "<title>"`);
+  else if (empty) console.log('himmelctl: the tickets of this project are not in your notes yet, because no notes vault is connected. Connect one: himmelctl vault connect');
   return 0;
 }
 
@@ -1146,6 +1148,10 @@ function applyCommitRulesStep(answers) {
   }
   if (answers.commitRules.tracker === 'github' && !projectOnGithub()) {
     console.error(`himmelctl: ${NOT_ON_GITHUB}`);
+    return { rc: 1 };
+  }
+  if (answers.commitRules.tracker === 'local' && !answers.vault?.path && listNeedsNotes()) {
+    console.error(`himmelctl: ${NOT_WITHOUT_NOTES} The ticket choice was not written. In this project: himmelctl vault connect, then himmelctl config set commit.tracker local`);
     return { rc: 1 };
   }
   const file = commitRulesPath();
@@ -3435,7 +3441,7 @@ async function runPlan(answers, args) {
   await printContributorProfile(answers, overlayCmd ? displayCommand(overlayCmd) : undefined, args.dryRun);
   await printAdopterEpilogue(answers, displayCommand(cmd), args.dryRun, pluginResult, vaultScaffolded, lunaResult);
   printUninstallFooter();
-  const rulesRc = keepTicketsInNotes(commitRulesResult.rc);
+  const rulesRc = keepTicketsInNotes(commitRulesResult.rc, answers.vault.path);
   const finalRc = pluginResult.rc || lunaResult.rc || rulesRc || (shimOk ? 0 : 1);
   if (finalRc !== 0) provStep = pluginResult.rc ? 'plugins' : lunaResult.rc ? 'luna' : rulesRc ? 'commit-rules' : 'shim';
   return finalRc;
@@ -5663,11 +5669,11 @@ function withTracker(cr, value) {
   return next;
 }
 
-function commitValueProblem(key, value) {
+function commitValueProblem(key, value, layer) {
   if (key === 'conventional') return ['on', 'pull-requests', 'off'].includes(value) ? '' : `value must be 'on', 'pull-requests' or 'off' (got '${value}')`;
   if (key !== 'tracker') return value === 'on' || value === 'off' ? '' : `value must be 'on' or 'off' (got '${value}')`;
   if (!TRACKERS.includes(value)) return `commit.tracker must be 'jira', 'github', 'local' or 'none' (got '${value}')`;
-  if (value === 'local' && listNeedsNotes()) return `${NOT_WITHOUT_NOTES} Connect one first: himmelctl vault connect`;
+  if (value === 'local' && (layer || 'project') === 'project' && listNeedsNotes()) return `${NOT_WITHOUT_NOTES} Connect one first: himmelctl vault connect`;
   return value === 'github' && !projectOnGithub() ? NOT_ON_GITHUB : '';
 }
 
@@ -5678,7 +5684,7 @@ function cmdConfigSetCommit(rest, value, args) {
     console.error(`himmelctl: config set: unknown path 'commit.${key}'`);
     return 2;
   }
-  const problem = commitValueProblem(key, value);
+  const problem = commitValueProblem(key, value, args.layer);
   if (problem) {
     console.error(`himmelctl: config set: ${problem}`);
     return 2;
