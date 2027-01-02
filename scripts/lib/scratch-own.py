@@ -193,7 +193,7 @@ def processes():
         if len(row) < 5:
             continue
         clock = [int(n) for n in re.split('[-:]', row[4]) if n.isdigit()]
-        age = sum(n * f for n, f in zip(reversed(clock), (1, 60, 3600, 86400)))
+        age = sum(n * (1, 60, 3600, 86400)[i] for i, n in enumerate(reversed(clock)))
         found[int(row[0])] = (int(row[1]), int(row[2]), row[3], time.time() - age, row[5] if len(row) > 5 else '')
     if r.returncode or os.getpid() not in found:
         raise Refused('the running programs cannot be listed')
