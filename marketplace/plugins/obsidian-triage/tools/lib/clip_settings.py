@@ -12,13 +12,13 @@ NAMES = {
     "telegram": "clips from Telegram",
     "x": "posts on X",
     "reddit": "Reddit",
-    "repos": "GitHub and Bitbucket",
+    "repos": "GitHub",
 }
 OWN_FORM = "the note has your own form and stays as it is"
 HOSTS = (
     ("x", ("x.com", "twitter.com")),
     ("reddit", ("reddit.com", "redd.it")),
-    ("repos", ("github.com", "bitbucket.org")),
+    ("repos", ("github.com",)),
 )
 
 
@@ -56,7 +56,7 @@ def _site_of(source):
 def _first_off(sources, kinds):
     for kind in kinds:
         if kind and sources.get(kind) is False:
-            return f"{NAMES[kind]} {'is' if kind == 'reddit' else 'are'} switched off"
+            return f"{NAMES[kind]} {'is' if kind in ('reddit', 'repos') else 'are'} switched off"
     return None
 
 
