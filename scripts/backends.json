@@ -11,12 +11,6 @@
     "cli": "scripts/jira/dist/confluence.js",
     "chain": ["cli", "api", "mcp"]
   },
-  "bitbucket": {
-    "enabled": true,
-    "mcp_prefix": null,
-    "cli": "scripts/bitbucket/dist/index.js",
-    "chain": ["cli", "api", "mcp"]
-  },
   "github": {
     "enabled": true,
     "mcp_prefix": null,

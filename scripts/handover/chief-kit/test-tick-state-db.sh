@@ -86,7 +86,8 @@ edit_pinned_copy_like_tick() {
         -e '2357,2359s/printf [^|]* | \(grep .*["'\'']\)/\1 <<< "$newest_bullet"/' -e '2358,2359s/  # pipefail-ok: .*//' \
         -e '2804,2811d' -e '3075,3080d' -e '3784s/leg_owner_keys/owner_keys/' -e '5175d' -e '5255d' -e 's/; `drift-brief.py [a-z]*` writes the worker brief for those rows//' \
         -e 's/^when the sweep outran its bound (/when a pull request could not be read or the sweep outran its bound (/' \
-        -e '/^    case "\$cf_val" in /s/:,\._#-\]\*) ;;/:,._#-]*) crfirst_tail=" crfirst=?" ;;/' "$1"
+        -e '/^    case "\$cf_val" in /s/:,\._#-\]\*) ;;/:,._#-]*) crfirst_tail=" crfirst=?" ;;/' \
+        -e "/^    re_none='no /s/(none|no)\\\\b|/(none|no)([^[:alnum:]_]|\$)|/" "$1"
 }
 edit_locks_like_tick() {
     cat > "$SCR/tk8-flock-source" <<'LOCK'
@@ -131,6 +132,10 @@ if [ "$HAVE_BASE" = 1 ]; then
     edit_pinned_copy_like_tick "$BASE_SUT" > "$BASE_SUT.edited" && cat "$BASE_SUT.edited" > "$BASE_SUT" || { echo "FAIL - TK8 the pinned copy took no edits"; exit 1; }
     sed -n '/^tick_title_index() {$/,/^}$/p' "$WT/scripts/handover/chief-kit/tick.sh" > "$BASE_SUT.title"
     awk -v repl="$BASE_SUT.title" '/^tick_title_index\(\) \{$/ { while ((getline l < repl) > 0) print l; skip = 1; next } skip { if ($0 == "}") skip = 0; next } { print }' "$BASE_SUT" > "$BASE_SUT.spliced" && [ -s "$BASE_SUT.title" ] && cat "$BASE_SUT.spliced" > "$BASE_SUT" || { echo "FAIL - TK8 base splice found no tick_title_index function"; exit 1; }
+    for range in '/^doctor=<id>/,/^$/' '/^doctor_tail=""$/,/^fi$/'; do
+        sed -n "${range}p" "$SUT" > "$BASE_SUT.doctor"
+        [ -s "$BASE_SUT.doctor" ] && sed -e "${range%%,*}{" -e "r $BASE_SUT.doctor" -e '}' -e "${range}d" "$BASE_SUT" > "$BASE_SUT.spliced" && cat "$BASE_SUT.spliced" > "$BASE_SUT" || { echo "FAIL - TK8 the pinned copy took no doctor part"; exit 1; }
+    done
     { sed -n 1p "$BASE_SUT"; echo "# shellcheck shell=bash extended-analysis=false"; sed -n '2,$p' "$BASE_SUT"; } > "$BASE_SUT.directive" && cat "$BASE_SUT.directive" > "$BASE_SUT"
     edit_locks_like_tick "$BASE_SUT" > "$BASE_SUT.locks" && cat "$BASE_SUT.locks" > "$BASE_SUT" || { echo "FAIL - TK8 the pinned copy took no lock edits"; exit 1; }
     edit_landed_like_tick "$BASE_SUT" > "$BASE_SUT.landed" && cat "$BASE_SUT.landed" > "$BASE_SUT" || { echo "FAIL - TK8 the pinned copy took no landed-at edits"; exit 1; }

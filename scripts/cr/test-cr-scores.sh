@@ -68,7 +68,7 @@ lineage_ledger="$tmp/with-lineage.jsonl"
 } > "$lineage_ledger" || exit 1
 check "augmented scorecard fixture contains exactly one lineage row" "$(grep -cF '"kind":"lineage"' "$lineage_ledger")" 1
 lineage_out="$(CR_LEDGER="$lineage_ledger" CR_SCORES_DROP_BELOW=40 CR_SCORES_MIN_N=10 bash "$CS" 2>&1)"
-check "lineage changes neither the scorecard banner nor the scores" "${lineage_out//"$lineage_ledger"/"$L"}" "$out"
+check "lineage changes neither the scorecard banner nor the scores" "${lineage_out//"$lineage_ledger"/$L}" "$out"
 
 not_contains "no drop advice for beta" "$out" "consider dropping beta"
 contains "the all-time table is labelled history" "$out" "=== History: all-time"

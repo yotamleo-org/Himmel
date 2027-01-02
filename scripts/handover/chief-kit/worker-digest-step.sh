@@ -66,7 +66,7 @@ skip() {
 # shellcheck source=scripts/lib/load-dotenv.sh
 # shellcheck disable=SC1091
 if . "$HERE/../../lib/load-dotenv.sh" 2>/dev/null; then
-    load_dotenv --root "$(_load_dotenv_primary_for "$HERE/../../.." 2>/dev/null)" HANDOVER_DIR 2>/dev/null || true # swallow-ok: an unreadable .env leaves the resolver's own fallback, as before
+    load_dotenv --root "$(_load_dotenv_primary_for "$HERE/../../.." 2>/dev/null)" HANDOVER_DIR 2>/dev/null || true
 fi
 # shellcheck source=scripts/handover/chief-kit/worker-transcripts.sh
 # shellcheck disable=SC1091

@@ -66,7 +66,6 @@ fi
 procdir="${WRAP_SUBTREE_PROC:-/proc}"
 cwds=""
 for gp in $(printf '%s\n' "$ps_out" | awk '$4 ~ /(^|\/)git(-remote-https)?$/ { print $1 }'); do
-    # swallow-ok: an unreadable cwd is recorded UNKNOWN, which is never exempt, so the row withholds
     gc="$(readlink "$procdir/$gp/cwd" 2>/dev/null)"
     cwds="$cwds$gp ${gc:-UNKNOWN}"$'\n'
 done
