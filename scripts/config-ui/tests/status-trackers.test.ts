@@ -37,7 +37,7 @@ function machine() {
   return { root, home, shop, git, fixed };
 }
 function boot(m: ReturnType<typeof machine>, extra: Record<string, string> = {}) {
-  const env = { PATH: process.env.PATH, HOME: m.home, CONFIG_UI_IDLE_MS: "60000", CONFIG_UI_HIMMELCTL: join(import.meta.dir, "stub-himmelctl.js"), HIMMEL_SECRETS_KEYRING: "off", HIMMEL_CONFIG_DIR: join(m.home, "conf"), HIMMELCTL_CACHE_DIR: join(m.home, "cache"),
+  const env = { PATH: process.env.PATH, HOME: m.home, CONFIG_UI_IDLE_MS: "60000", HIMMEL_STATUS_OPERATOR_VIEW: "on", CONFIG_UI_HIMMELCTL: join(import.meta.dir, "stub-himmelctl.js"), HIMMEL_SECRETS_KEYRING: "off", HIMMEL_CONFIG_DIR: join(m.home, "conf"), HIMMELCTL_CACHE_DIR: join(m.home, "cache"),
     ...noStateDb(m.root), T3CODE_HOME: join(m.home, "no-t3"), GH_CMD: join(m.home, "no-gh"), ...extra };
   const s = startServer({ onIdle: () => {}, token: TOKEN, env, projectRoot: m.shop } as Parameters<typeof startServer>[0]);
   undo.push(() => s.stop());
@@ -151,7 +151,7 @@ test("an answer of GitHub with a malformed issue keeps the sound ones, and a lab
 });
 
 test("a checkout that moves to another repository shows nothing of the one before", async () => {
-  const m = machine(), env = { PATH: process.env.PATH, HOME: m.home, ...noStateDb(m.root), T3CODE_HOME: join(m.home, "no-t3"), GH_CMD: gh(m) };
+  const m = machine(), env = { PATH: process.env.PATH, HOME: m.home, HIMMEL_STATUS_OPERATOR_VIEW: "on", ...noStateDb(m.root), T3CODE_HOME: join(m.home, "no-t3"), GH_CMD: gh(m) };
   let clock = Date.parse("2027-01-01T10:00:00Z");
   const { read } = createStatusReader({ env, senv: () => env, repo: m.shop, project: m.shop, redact: (s) => s, now: () => clock });
   const settled = async () => { let got = await read(); while (got.sources.github.state === "reading") got = await read(); return got; };

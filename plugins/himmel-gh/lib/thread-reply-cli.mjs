@@ -1,12 +1,10 @@
 #!/usr/bin/env node
-// thread-reply-cli.mjs — forge-routed PR review-thread reply (spec §5.3).
+// thread-reply-cli.mjs — replies to a review thread of a pull request.
 
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { expandPrefix } from './thread-prefix.mjs';
-import { detectForge } from './forge/detect.mjs';
-import { replyThread } from './forge/bitbucket-threads.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const QUERY_FILE = join(__dirname, '..', 'graphql', 'reply-thread.gql');
@@ -66,21 +64,11 @@ if (!expanded.ok) {
   process.exit(1);
 }
 
-if (detectForge() === 'bitbucket') {
-  try {
-    const out = await replyThread({ number: Number(number), id: expanded.id, body });
-    if (out.trim()) process.stdout.write(`${out.trim()}\n`);
-  } catch (e) {
-    process.stderr.write(`${e.message}\n`);
-    process.exit(1);
-  }
-} else {
-  const res = await execGhReply(expanded.id, body);
-  if (res.exitCode !== 0) {
-    process.stderr.write(res.stderr || `gh api graphql reply failed (exit ${res.exitCode})\n`);
-    process.exit(res.exitCode);
-  }
-  if (res.stdout.trim()) process.stdout.write(`${res.stdout.trim()}\n`);
+const res = await execGhReply(expanded.id, body);
+if (res.exitCode !== 0) {
+  process.stderr.write(res.stderr || `gh api graphql reply failed (exit ${res.exitCode})\n`);
+  process.exit(res.exitCode);
 }
+if (res.stdout.trim()) process.stdout.write(`${res.stdout.trim()}\n`);
 
 process.stdout.write('reply: ok\n');
