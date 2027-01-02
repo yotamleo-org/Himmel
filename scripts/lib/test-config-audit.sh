@@ -862,7 +862,7 @@ station16() {
 
 station16; conf16=$(cat "$S16/.himmel/himmel.conf"); cfg16=$(cat "$S16/.himmel/config.json")
 out=$(st16 restore "$b16" --key GOOGLE_API_KEY --script test-restore 2>&1); rc=$?
-eq "16a a --key restore exits 0" 0 "$rc"
+eq "16a a --key restore exits 0" 0 "$rc$([ "$rc" = 0 ] || printf ' %s' "$out")"
 eq "16a it changes only that key in .env" "$(printf 'GEMINI_API_KEY=%s-new\nSHARED=env2\nNEWER_KEY=%s-n\nGOOGLE_API_KEY=%s-g' "$CANARY" "$CANARY" "$CANARY")" "$(cat "$S16/clone/.env")"
 eq "16a himmel.conf is untouched" "$conf16" "$(cat "$S16/.himmel/himmel.conf")"
 eq "16a config.json is untouched" "$cfg16" "$(cat "$S16/.himmel/config.json")"

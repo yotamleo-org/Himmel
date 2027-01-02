@@ -642,7 +642,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
         for (const { project, changes, inView } of places) for (const c of changes) {
           const r = await settingsChild(c.argv, inView ? folder : folderOf(project)!, lock);
           results.push({ project, path: c.path, ...(r.rc === 0 ? { ok: true } : { ok: false, error: reasonOf(r) }) });
-          appendAudit(auditPath, { time: new Date(now()).toISOString(), action: "settings.save", target: c.path, value: c.value, argv: c.argv, rc: r.rc, before: null, after: null });
+          appendAudit(auditPath, redactOut({ time: new Date(now()).toISOString(), action: "settings.save", target: c.path, value: c.value, argv: c.argv, rc: r.rc, before: null, after: null }));
         }
       } finally { lock.release(); invalidateLiterals(); dropFeed(); }
       return json(redactOut({ results, ...(await shownNow()) }));

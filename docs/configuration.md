@@ -109,14 +109,6 @@ More tracker and forge keys: [Tracker and forge](#tracker-and-forge).
 |---|---|---|---|---|---|
 | Which sessions the peer-taint gate binds | machine · `"peer_taint_scope"` under `"policy"` in `~/.himmel/config.json`: `"off"`, `"all"`, or a list of projects, each the absolute path of a primary checkout or `"himmel"` (the `himmelRoot` in `peers.json`); absent means `["himmel"]`. A session's project is the primary checkout of `CLAUDE_PROJECT_DIR` where the harness sets it (Claude, Codex project hooks), else of the hook payload's `cwd` (Codex plugin hooks), and of the workspace `cwd` on Antigravity, so a `cd` does not move it. Two dirs are one project when they share a git common dir, so every worktree counts as its repository. Under a list (`[]` lists none) or `"all"`, a project dir inside a peer-bridge dir, a session with no project dir and a checkout git cannot read bind; an unreadable or empty config file, a malformed value (`null`, or a list entry that is neither absolute nor `"himmel"`), and a list entry that resolves to no dir (a missing path, or a `himmelRoot` that no longer exists) bind every session. `"off"` binds no session but a peer desk: a peer desk (`PEER_DESK`) is restricted under every value. Outside the scope the gate does nothing, the path floor on the bridge dirs included | the next tool call | a tainted session in an unlisted project runs `git status` | remove the key | `scripts/hooks/peer-taint-gate.sh` (and its plugin copy) |
 
-### Spec signer policy
-
-| Setting | Scope · store | Takes effect | Verify | Reverse | Read by |
-|---|---|---|---|---|---|
-| Who signs routine specs. Under `chief-default` (the default, also when `policy` is absent or `null`) and `explicit-only`, the operator signs only what a sealed mark or station record gives him. Under `always-operator`, every new signature is his | machine · `"specSignerPolicy"` under `"policy"` in `~/.himmel/config.json`: `"chief-default"`, `"explicit-only"` or `"always-operator"` | the next signature | `himmelctl config get policy.specSignerPolicy`, and `jira release signer-check <KEY>` (stderr names the policy) | remove the key | `scripts/lib/policy.mjs`, through `jira release operator spec` and `jira release signer-check` |
-
-Any other value of the key, `null` included, fails closed: the chief cannot sign, and the operator still can. The setting never lifts a sealed mark or station record, and it does not void signatures already made.
-
 ### Session switches
 
 These are read by a hook, so they must be set in the shell that **launches**
@@ -608,7 +600,6 @@ install it starts leaves out the commit rules and names the command for you.
 | `policy.limits` | yes | `scripts/lib/policy.mjs` | Numeric policy limits. |
 | `policy.workflowGuards` | yes | `scripts/lib/policy.mjs` | Optional workflow guards, on or off. |
 | `policy.peer_taint_scope` | yes | `scripts/hooks/peer-taint-gate.sh` | Which sessions the peer-taint gate binds. |
-| `policy.specSignerPolicy` | yes | `scripts/lib/policy.mjs` | Who signs routine specs. |
 | `keys.store` | yes | `scripts/lib/himmel-secrets` | Where your keys live: the keyring or 1Password ([secrets.md](internals/secrets.md#a-password-vault-as-the-home-of-your-keys)). |
 | `features` | yes | `scripts/lib/policy.mjs` | Operator feature switches. |
 | `t3` | yes | `scripts/hooks/guard-t3-thread-tools.sh` | T3 Code instance settings. |
@@ -634,6 +625,7 @@ install it starts leaves out the commit rules and names the command for you.
 | `tracker.teamMode` | no | `scripts/himmelctl/bin.js` | Team mode for the tracker board. |
 | `status.operatorView` | no | `scripts/himmelctl/bin.js` | Operator view of the Status page. |
 | `jira.testProject` | no | `scripts/himmelctl/bin.js` | Jira project the live tests may write to. |
+| `clips` | no | `scripts/himmelctl/lib/clip-config.js` | Which clips are saved and the form of a note, kept in the vault. |
 
 ### 4.1 `.env` — the file-based config
 
@@ -768,12 +760,8 @@ sites are changed here.
 
 Config-ui and himmelctl configuration/redaction readers intentionally inspect
 all entries **without exporting them**: filtering the redactor would expose
-otherwise unknown secret values in child output. The doctor's dotenv-allowlist check
-warns on recognized blanket loaders or empty shell allowlists and lists unused
-key **names** at INFO severity, never values. Its source-pattern inventory is
-an advisory, not an interpreter: a new loader syntax needs a matching audit
-rule. An unused name can be intentional; `TEST_ANTHROPIC_API_KEY` is reserved
-for the future API lane and is not exported by these loaders.
+otherwise unknown secret values in child output. `TEST_ANTHROPIC_API_KEY` is
+reserved for the future API lane and is not exported by these loaders.
 
 **Identity, handover, Jira & Git host**
 
@@ -797,8 +785,8 @@ answer, `scripts/lib/project-mode.sh` (JS twin `project-mode.mjs`); every
 reader asks it rather than testing `JIRA_PROJECT_KEY` or the origin host
 itself. Precedence per key: the env var, then the repo's git config, then
 detection. `bash scripts/setup.sh` asks for both and writes the git config (an
-existing value is the default; Enter keeps it). `himmel-doctor`'s project-mode row
-and the config UI's Health page show the resolved pair.
+existing value is the default; Enter keeps it). The config UI's Health page shows
+the resolved pair.
 
 | Knob | Default | Set in | Effect |
 |---|---|---|---|

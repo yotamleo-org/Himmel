@@ -946,15 +946,20 @@ class Command(Case):
 
     def test_as_a_program(self):
         w = self.w
-        cached = {name: os.stat(name).st_mtime_ns for name in self.caches()}
-        args = [sys.executable, '-I', os.path.join(HERE, 'session_pick.py'), '--use', 'numbers', '--from', '2026-11-30', '--to', '2099-12-31']
+        scripts = os.path.join(tempfile.mkdtemp(dir=w.home), 'scripts')
+        for name in ('lib/session_pick.py', 'handover/chief-kit/salus_marked.py'):
+            os.makedirs(os.path.dirname(os.path.join(scripts, name)))
+            shutil.copy(os.path.join(os.path.dirname(HERE), name), os.path.join(scripts, name))
+        for name in ('eval/worker-digest', 'eval/lib', 'guardrails'):
+            shutil.copytree(os.path.join(os.path.dirname(HERE), name), os.path.join(scripts, name), ignore=shutil.ignore_patterns('__pycache__'))
+        args = [sys.executable, '-I', os.path.join(scripts, 'lib', 'session_pick.py'), '--use', 'numbers', '--from', '2026-11-30', '--to', '2099-12-31']
         env = {'PATH': os.environ['PATH'], 'HOME': w.home}
         run = subprocess.run(args, env=env, capture_output=True, text=True)
         self.assertEqual((run.returncode, run.stderr), (0, ''))
         dated = len(pick.times(w.neighbour[1])) == 2
         self.assertIn(f'sessions taken: {int(dated)}\n', run.stdout)
         self.assertIn(f'  unclear date: {int(not dated)}\n', run.stdout)
-        self.assertEqual({name: os.stat(name).st_mtime_ns for name in self.caches()}, cached)
+        self.assertEqual(glob.glob(os.path.join(scripts, '**', '__pycache__'), recursive=True), [])
         os.rename(w.marks, w.marks + '-moved')
         run = subprocess.run(args, env=env, capture_output=True, text=True)
         self.assertEqual((run.returncode, run.stdout), (2, ''))
@@ -971,11 +976,6 @@ class Command(Case):
         dated = len(pick.times(self.w.neighbour[1])) == 2
         self.assertEqual(run.returncode, 0 if dated else 2, run.stderr)
         self.assertIn('folders left out, only their file names were read: 3\n', run.stdout)
-
-    def caches(self):
-        scripts = os.path.dirname(HERE)
-        return [name for folder in ('handover/chief-kit', 'eval/worker-digest', 'eval/lib', 'guardrails')
-                for name in glob.glob(os.path.join(scripts, folder, '__pycache__', '*.pyc'))]
 
     def test_no_path_of_one_computer_in_the_code(self):
         with open(os.path.join(HERE, 'session_pick.py'), encoding='utf-8') as f:

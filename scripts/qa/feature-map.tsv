@@ -1,5 +1,4 @@
 .github/	ci
-controlplane/	controlplane
 core/	go-core
 docs/	docs
 marketplace/	docs
