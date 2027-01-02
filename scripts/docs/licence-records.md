@@ -346,7 +346,6 @@ Regenerate and check with `node scripts/docs/generate-credits.mjs` and
 | plugin:luna-correlate | https://github.com/yotamleo-org/Himmel/tree/main/marketplace/plugins/luna-correlate | — | MIT | In-tree |
 | plugin:himmel-ops | https://github.com/yotamleo-org/Himmel/tree/main/marketplace/plugins/himmel-ops | — | MIT | In-tree |
 | plugin:himmel-guard | https://github.com/yotamleo-org/Himmel/tree/main/marketplace/plugins/himmel-guard | — | MIT | In-tree |
-| plugin:himmel-bus | https://github.com/yotamleo-org/Himmel/tree/main/marketplace/plugins/himmel-bus | — | MIT | In-tree |
 | plugin:handover | https://github.com/yotamleo-org/Himmel/tree/main/marketplace/plugins/handover | — | MIT | In-tree |
 | plugin:telegram-himmel | https://github.com/anthropics/claude-plugins-official/tree/main/external_plugins/telegram | — | — | [Fork record](../marketplace/plugins/telegram-himmel/README.md) |
 | plugin:qmd | https://github.com/tobi/qmd | — | — | [Fork pin](../scripts/lib/qmd-bin.sh) |

@@ -12,7 +12,7 @@ failed=0
 
 check() {
   local path="$1" want_blast="$2" want_trust="$3" blast trust rc
-  blast=$(node -e 'console.log(require(process.argv[1]).inScope(process.argv[2]))' "$DIR/blast-scope.cjs" "$path") || exit "$?"
+  blast=$(node -e 'console.log(require(process.argv[1]).inScope(process.argv[2]))' "$DIR/../handover/blast-scope.cjs" "$path") || exit "$?"
   if printf '%s\n' "$path" | grep -E -f <(printf '%s\n' "$trust_patterns") >/dev/null; then
     trust=true
   else
@@ -80,6 +80,20 @@ check scripts/eval/escapes.py false true
 check scripts/eval/cr-ledger/cr_ledger_eval.py false true
 check scripts/eval/judge-accuracy/judge_accuracy.py false true
 check scripts/eval/conflicts/conflicts.py.bak false false
+
+for place in cr handover; do
+  loaded=$(node -e 'const m = require(process.argv[1]); console.log(Object.keys(m).join(), m.inScope("scripts/hooks/a.sh"), m.inScope("docs/a.md"))' "$DIR/../$place/blast-scope.cjs" </dev/null)
+  touched=$(printf 'docs/a.md\0scripts/hooks/a.sh\0' | node "$DIR/../$place/blast-scope.cjs"; echo "rc=$?")
+  untouched=$(printf 'docs/a.md\0' | node "$DIR/../$place/blast-scope.cjs"; echo "rc=$?")
+  started="${touched//$'\n'/ }:${untouched//$'\n'/ }"
+  if [ "$loaded|$started" = "inScope true false|touched rc=0:untouched rc=0" ]; then
+    printf 'PASS B2 scripts/%s/blast-scope.cjs answers loaded and started\n' "$place"
+    passed=$((passed + 1))
+  else
+    printf 'FAIL B2 scripts/%s/blast-scope.cjs: %s\n' "$place" "$loaded|$started"
+    failed=$((failed + 1))
+  fi
+done
 
 printf 'B1: %s passed, %s failed\n' "$passed" "$failed"
 [ "$failed" -eq 0 ]

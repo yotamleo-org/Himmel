@@ -145,16 +145,16 @@ test("Undo brings back the own value, and does not write down one that came from
   expect(undoOf(rows, [{ ...rows[1], layer: "project.conf", choice: "/b" }], [ok[1]])).toEqual({ "a.c": null });
 });
 
-for (const [start, pick] of [["", "local"], ["TRACKER=jira\nTICKET_ID_REQUIRED=0\n", "none"]]) {
+for (const [start, pick, layer, tracker, must] of [["", "local", "default", null, null], ["TRACKER=jira\nTICKET_ID_REQUIRED=0\n", "none", "project.conf", "jira", "off"]]) {
   test(`Undo of the ticket system ${pick} also brings back whether a commit must name a ticket`, async () => {
     const h = boot();
     mkdirSync(join(h.game, ".himmel"));
     writeFileSync(join(h.game, ".himmel", "project.conf"), start);
-    const before = (await h.ask()).j.rows;
+    const before = [{ path: "commit.tracker", choice: tracker, layer }, { path: "commit.ticketIdRequired", choice: must, layer }];
     const saved = (await h.save({ set: { "commit.tracker": pick } })).j;
     expect(saved.results).toEqual([{ path: "commit.tracker", ok: true }]);
     const back = (await h.save({ set: undoOf(before, saved.rows, saved.results) })).j;
     expect(back.results.every((r: any) => r.ok)).toBe(true);
-    for (const path of ["commit.tracker", "commit.ticketIdRequired"]) expect(row(back, path).choice).toBe(row({ rows: before }, path).choice);
+    for (const was of before) expect(row(back, was.path)).toMatchObject(was);
   });
 }
