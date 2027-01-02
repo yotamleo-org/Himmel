@@ -14,6 +14,9 @@ case "$1" in
     create)
         if [ "$2" = --help ]; then cat "$f/help"; exit; fi
         [ "$2" = --name ] || exit 2
+        if [ -f "$f/none-free" ]; then echo '{"error":{"code":"no_capacity"}}'; exit 75; fi
+        n=0
+        while [ -f "$f/both" ] && [ "$(grep -c '^usage ' "$f/second")" -lt "$(cat "$f/both")" ] && [ "$n" -lt 30 ]; do sleep 0.1; n=$((n + 1)); done
         if [ -f "$f/unclear" ]; then echo '{}'; exit 0; fi
         if [ -f "$f/limited" ]; then
             jq -cn --arg name "$3" '[{name: $name}]' >"$f/left"

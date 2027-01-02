@@ -4021,6 +4021,27 @@ SH
     check "a Mac that takes a minute to start: the run succeeds" rc_is 0
     rm "$F/late"
     cp "$CASE/clock.kept" "$CASE/clock"
+    : >"$CASE/pool/mac-starts.jsonl"
+    touch "$F/none-free"
+    run --mac -- true
+    rm "$F/none-free"
+    check "no Mac is free: refused" said "instabox refused: no Mac is free there now"
+    touch "$F/unclear" "$F/kept"
+    run --mac -- true
+    rm "$F/unclear"
+    check "a Mac with an unclear start: no run" rc_is 125
+    run --mac --timeout 1020 -- true
+    check "a Mac with an unclear start counts with all its minutes, one that was not free with none" said "13 of 30 Mac minutes"
+    : >"$CASE/pool/mac-starts.jsonl"
+    cp "$F/second" "$CASE/second.one"
+    : >"$F/second"
+    echo 2 >"$F/both"
+    (LOG=held- run --mac --timeout 1020 -- true; exit "$rc") &
+    run --mac --timeout 1020 -- true
+    wait $!
+    check "two Macs at the same moment, minutes for one: one is rented" test "$(mac_starts)" = 1
+    rm "$F/both" "$F/kept"
+    cp "$CASE/second.one" "$F/second"
     places boat
     rent_macs
     run --mac -- true

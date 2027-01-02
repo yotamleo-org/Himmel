@@ -1591,12 +1591,12 @@ instabox_entry() {
 }
 
 offer_instabox() {
-    local config org snapshot ticket rc begin=instabox_start home rented
+    local config org snapshot ticket rc kind="" home rented
     log "starting instabox"
     instabox_entry && { [ "$MAC" = 0 ] || instabox_mac_set; } && instabox_eligible "$@" || return 1
     if [ "$MAC" = 1 ]; then
         snapshot=$(jq -r .snapshot <<<"$rented")
-        begin=instabox_start_mac
+        kind=_mac
     elif [ -z "$snapshot" ]; then
         snapshot=$TEST_IMAGE
         instabox_has_image "$org" "$snapshot" ||
@@ -1608,12 +1608,12 @@ offer_instabox() {
     (umask 077 && mkdir -p "$POOL_ROOT") || return 1
     INSTA_PENDING=$machine
     USED="instabox $machine $ticket"
-    with_lock "$POOL_ROOT/instabox.lock" "$begin" "$machine" "$org" "$snapshot" "$config"
+    with_lock "$POOL_ROOT/instabox.lock" instabox_start"$kind" "$machine" "$org" "$snapshot" "$config"
     rc=$?
     case "$rc" in
         0) read -r INSTA_ID <"$SCRATCH/id" || exit 125 ;;
         1) ;;
-        *) INSTA_PENDING=""; die 125 "instabox start unclear for $machine; no retry" ;;
+        *) INSTA_PENDING=""; [ "$MAC" = 0 ] || USED=""; die 125 "instabox start unclear for $machine; no retry" ;;
     esac
     INSTA_PENDING=""
     [ "$rc" = 0 ] || { USED=""; return 1; }

@@ -82,6 +82,10 @@ instabox_start_mac() {
         { log "instabox refused: $used of $limit Mac minutes are used in the last 24 hours, and this run may take $most"; return 1; }
     instabox_start "$machine" "$org" "" "$config" --snapshot "$snapshot" --per-minute --max-run-minutes "$most" --delete-after "$((most + 5))m"
     rc=$?
+    if [ "$rc" = 2 ] && jq -e '.error.code == "no_capacity"' "$SCRATCH/created" >/dev/null 2>&1; then
+        log "instabox refused: no Mac is free there now"
+        rc=1
+    fi
     [ "$rc" = 1 ] || jq -cn --arg machine "$machine" --argjson at "$NOW" --argjson most "$most" '{$machine, $at, $most}' >>"$starts"
     return "$rc"
 }
