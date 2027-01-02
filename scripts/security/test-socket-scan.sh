@@ -28,8 +28,6 @@ MANIFESTS='.github/ci-image/requirements-ci.txt
 .github/ci-image/requirements-shellcheck.txt
 marketplace/plugins/claude-hud/package-lock.json
 marketplace/plugins/claude-hud/package.json
-marketplace/plugins/himmel-bus/package-lock.json
-marketplace/plugins/himmel-bus/package.json
 marketplace/plugins/luna-correlate/bun.lock
 marketplace/plugins/luna-correlate/package.json
 marketplace/plugins/obsidian-triage/tools/package-lock.json
