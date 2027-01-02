@@ -76,7 +76,7 @@ By default your private chat with the bot runs in Himmel's own folder, or in the
 himmelctl config set telegram.project /full/path/to/your/project
 ```
 
-Run it in your own terminal: an agent cannot change it. The command says what follows from it and writes
+Run it in your own terminal, T3 Code's included: an agent cannot change it. The command says what follows from it and writes
 only after your yes. It counts from the next message, without a restart.
 
 The bot itself only reads. Commands this project starts by itself in Claude Code (hooks) run here too, and its environment settings count.
