@@ -54,6 +54,7 @@ INV_ALLOW_HOME_DIRS=(
     'pre-commit creates its shared cache directory on pre-commit install; theirs::\.cache/pre-commit$'
 )
 INV_ALLOW_TMP=(
+    'claude plugin install makes an empty session folder for each call when the plugin is already there; theirs::claude-[0-9]+/-[A-Za-z0-9-]+(/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}(/started)?)?$'
     'bun, node-gyp and Claude Code scratch in the system temp dir::bunx-[0-9]+-node-gyp@latest(/bun\.lock$|/package\.json$|/node_modules(/|$)|$)|\.[0-9a-f]+-C4\.node-gyp(/node-gyp)?$|claude-[0-9]+$'
     'Claude Code writes its certificate and git settings scratch when himmel install runs claude plugin commands; theirs::claude-host-[0-9]+(/command-git-[0-9a-f]+\.gitconfig|/command-ca-[0-9a-f]+(\.pem|\.d(/[^/]+)?))?$'
 )
