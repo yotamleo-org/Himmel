@@ -267,7 +267,7 @@ test("a secret the Setup page stores is masked from the next report, not after t
   k.put("HIMMELCTL_SUDO_PASSWORD", kr);
   const w = await fetch(`http://127.0.0.1:${port}/api/setup/secret`, {
     method: "POST", headers: { ...H, "content-type": "application/json", origin: `http://127.0.0.1:${port}` },
-    body: JSON.stringify({ name: "BITBUCKET_API_TOKEN", value: "e2e-canary-" + "a1b2".repeat(4), op: "set" }),
+    body: JSON.stringify({ name: "JIRA_API_TOKEN", value: "e2e-canary-" + "a1b2".repeat(4), op: "set" }),
   });
   expect(w.status).toBe(200);
   const after = JSON.stringify((await untilFeed(port)).j);

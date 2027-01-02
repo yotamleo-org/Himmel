@@ -20,7 +20,6 @@ scripts/afk/	handover
 scripts/agents-md/	docs
 scripts/antigravity/	lanes
 scripts/api-lane/	lanes
-scripts/bitbucket/	jira
 scripts/chief/	handover
 scripts/ci/	ci
 scripts/cleanup/	install

@@ -21,13 +21,13 @@ import { ActionError, buildTable, loadRegistries, resolveAction, type Resolved }
 import { shellLine } from "./public/render.js";
 import { acquireLock, groupAlive, lockLive, runChild, type Busy, type Lock } from "./lock";
 import { readFreshness, recordUiBuild } from "./freshness";
-import { readBank, readDesk, readLegs, readMode, readMonitoring, readPromptCache, readStateHealth } from "./health-sources";
+import { readBank, readDesk, readMode, readMonitoring, readPromptCache, readStateHealth } from "./health-sources";
 import { readRagEvalRows } from "./rag-eval";
 import { readQuota } from "./quota-sources";
 import { givenPaths, isProtected, loadFeed, readProjects, saveFeed, summarize, wholeFeed } from "./projects";
 import { appendAudit } from "./audit";
 import { journalStream, resolveJournal, resolveJournals } from "./agui/sse";
-import { procRootOf, readFleet, t3StoreFile, type Fleet } from "./agui/fleet";
+import { procRootOf, readChiefs, readFleet, t3StoreFile, type Chiefs, type Fleet } from "./agui/fleet";
 import { sessionFiles } from "./agui/journal-merge";
 import { readRollupWithJob } from "./rollup";
 import { readCostAsync } from "./cost";
@@ -291,7 +291,7 @@ export type ServerOpts = {
   root?: string; projectRoot?: string; now?: () => number; actionTimeoutMs?: number; reprobeBudgetMs?: number; feedWaitMs?: number; feedTimeoutMs?: number; verifyTimeoutMs?: number; remoteTimeoutMs?: number;
   noIdle?: boolean; warm?: boolean; fleetTtlMs?: number; fleetMaxAgeMs?: number;
   readOnly?: boolean; steps?: Step[];
-  legsScript?: string; legsTimeoutMs?: number; fleetScript?: string; aguiPollMs?: number; aguiIdleMs?: number; aguiMaxMs?: number; aguiDist?: string; aguiWeb?: string;
+  fleetScript?: string; aguiPollMs?: number; aguiIdleMs?: number; aguiMaxMs?: number; aguiDist?: string; aguiWeb?: string;
 };
 type Preview = Resolved & { expires: number };
 type Probe = Record<string, { installed: string; health: string }>;
@@ -835,12 +835,13 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
     if (run.body !== undefined) return feedBody(run.body);
     return json({ state: "error", reason: run.error }, 502);
   }
+  const fleetScript = opts.fleetScript ?? join(CHECKOUT, "scripts/config-ui/fleet.sh");
   let fleetRun: ReturnType<typeof readFleet> | null = null;
   const warmSecretLiterals = (): void => { void freshLiterals(); };
   function fleetOnce(): ReturnType<typeof readFleet> {
     if (fleetRun) return fleetRun;
     fleetRun = readFleet({
-      script: opts.fleetScript ?? join(CHECKOUT, "scripts/config-ui/fleet.sh"), env, home: env.HOME || homedir(), now: now(),
+      script: fleetScript, env, home: env.HOME || homedir(), now: now(),
       redact: (v) => String(redactOut(v)),
     }).finally(() => { fleetRun = null; });
     warmSecretLiterals();
@@ -937,6 +938,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
   const fleetServed = new Map<string, Served>();
   async function fleetRoute(req: Request): Promise<Response> {
     const url = new URL(req.url);
+    if (url.searchParams.get("part") === "chiefs") return json(redactOut(await chiefsOnce()));
     const { fleet, asOf } = await (fleetSnapRun ??= readSnapshot().finally(() => { fleetSnapRun = null; }));
     const key = url.search;
     let hit = fleetServed.get(key);
@@ -948,6 +950,15 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
     const res = cached(req, etag, () => body);
     res.headers.set("x-himmel-age-ms", String(now() - asOf));
     return res;
+  }
+  let chiefsHeld: { at: number; read: Promise<Chiefs> } | null = null;
+  function chiefsOnce(): Promise<Chiefs> {
+    const t = performance.now();
+    if (chiefsHeld && t - chiefsHeld.at < FLEET_MAX_AGE_MS) return chiefsHeld.read;
+    const held = { at: t, read: readChiefs({ script: fleetScript, env }) };
+    chiefsHeld = held;
+    void held.read.then((c) => { if (c.census === "unavailable" && chiefsHeld === held) chiefsHeld = null; });
+    return held.read;
   }
   const boardServed = new Map<string, Served & { stamp: string }>();
   async function boardRoute(req: Request, doc: string): Promise<Response> {
@@ -1210,14 +1221,13 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
       }
       if (path === "/api/health") {
         if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
-        const [bank, workers, monitoring, stateHealth, freshness] = await Promise.all([
+        const [bank, monitoring, stateHealth, freshness] = await Promise.all([
           Promise.resolve(readBank(env)),
-          readLegs(opts.legsScript ?? join(CHECKOUT, "scripts/config-ui/workers.sh"), env, opts.legsTimeoutMs),
           readMonitoring(env),
           readStateHealth(env.HIMMEL_REPO || stationRoot(root), env),
           readFreshness(env.HIMMEL_REPO || stationRoot(root), env),
         ]);
-        return json(redactOut({ bank, workers, monitoring, stateHealth, freshness, promptCache: readPromptCache(env), mode: readMode(root, mergedSettings(root, env)) }));
+        return json(redactOut({ bank, monitoring, stateHealth, freshness, promptCache: readPromptCache(env), mode: readMode(root, mergedSettings(root, env)) }));
       }
       if (path === "/api/bank") {
         if (req.method !== "GET") return new Response("method not allowed", { status: 405 });

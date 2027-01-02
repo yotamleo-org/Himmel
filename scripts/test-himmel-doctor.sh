@@ -1079,10 +1079,9 @@ if command -v node >/dev/null 2>&1 && command -v jq >/dev/null 2>&1; then
     t="$(mktemp -d)"; mkdir -p "$t/claude"; write_settings "$t/claude" "$WRAPPER"
 
     fixtureRepo="$t/fixture-repo"
-    mkdir -p "$fixtureRepo/scripts/install" "$fixtureRepo/scripts/jira/dist" "$fixtureRepo/scripts/bitbucket/dist" "$fixtureRepo/scripts/lib"
+    mkdir -p "$fixtureRepo/scripts/install" "$fixtureRepo/scripts/jira/dist" "$fixtureRepo/scripts/lib"
     cp "$REPO_ROOT/scripts/install/manifest.json" "$fixtureRepo/scripts/install/manifest.json"
     : > "$fixtureRepo/scripts/jira/dist/index.js"
-    : > "$fixtureRepo/scripts/bitbucket/dist/index.js"
     : > "$fixtureRepo/scripts/lib/doc-guard-map.sh"
 
     targetC16="$t/target"
@@ -2262,6 +2261,24 @@ if grepq "$out" 'OK   C77-bridge-stale' && ! grepq "$out" -F 'started by station
     pass "C77 -> time rule when the running start is not the recorded one (restarted by hand)"
 else
     fail "C77 hand restart -> $(printf '%s' "$out" | grep -A1 C77)"
+fi
+rm -f "$t/home/.himmel/state/bridge-restart.sha"
+printf 'z\n' >> "$t/repo/scripts/lib/a.sh"
+GIT_COMMITTER_DATE='@1793300000 +0000' git -C "$t/repo" -c user.name=t -c user.email=t@t commit -q -am 'fix: queued lib change (#77)'
+fake_systemctl "$t/probe" enabled 424242 0 '@1793300600'
+echo 'echo 1793301200' > "$t/landed-gh"
+out="$(LANDED_AT_GH="$t/landed-gh" c77_run)"
+if grepq "$out" 'WARN C77-bridge-stale' && grepq "$out" -F 'fix: queued lib change'; then
+    pass "C77 -> WARN (poller started after the commit was built and before it was merged)"
+else
+    fail "C77 started between build and merge -> $(printf '%s' "$out" | grep -A1 C77)"
+fi
+echo 'echo 1793300300' > "$t/landed-gh"
+out="$(LANDED_AT_GH="$t/landed-gh" c77_run)"
+if grepq "$out" 'OK   C77-bridge-stale' && ! grepq "$out" 'WARN C77-bridge-stale'; then
+    pass "C77 -> OK (poller started after the merge)"
+else
+    fail "C77 started after the merge -> $(printf '%s' "$out" | grep -A1 C77)"
 fi
 fake_systemctl "$t/probe" notfound
 out="$(HIMMEL_DOCTOR_SYSTEMCTL="$t/probe/systemctl" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --no-color --only C77 --root "$t/repo" 2>&1)"

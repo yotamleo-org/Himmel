@@ -10,7 +10,7 @@ trap 'rm -rf "$W"' EXIT
 export HOME="$W/home" HIMMEL_STATE_DIR="$W/state" HIMMEL_JOBS_DIR="$W/state/jobs" LUNA_VAULT_PATH="$W/vault"
 mkdir -p "$HOME" "$HIMMEL_JOBS_DIR" "$LUNA_VAULT_PATH/Clippings"
 NOW=1800000000
-export HIMMEL_DOCTOR_NOW=$NOW
+export HIMMEL_DOCTOR_NOW=$NOW LANDED_AT_GH="$W/landed-gh"
 fails=0
 contains() { case "$2" in *"$3"*) echo "ok - $1" ;; *) echo "FAIL - $1: [$2] does not contain [$3]"; fails=$((fails+1)) ;; esac; }
 lacks()    { case "$2" in *"$3"*) echo "FAIL - $1: [$2] contains [$3]"; fails=$((fails+1)) ;; *) echo "ok - $1" ;; esac; }
@@ -325,6 +325,15 @@ contains "6 20 minutes behind is the normal rhythm" "$(HIMMEL_DOCTOR_NOW=$((c138
 contains "6 31 minutes behind is WARN" "$(HIMMEL_DOCTOR_NOW=$c138_now c138_row)" "WARN C138-himmel-index-freshness"
 c138_git merge -q --ff-only origin/main
 contains "6 a folder that is up to date: the advice names the refresh of the index" "$(HIMMEL_DOCTOR_NOW=$c138_now c138_row)" "post-merge-cadence.sh status"
+git init -q "$W/queue" && ln -s "$ROOT/scripts" "$W/queue/scripts"
+built() { GIT_COMMITTER_DATE="@$1 +0000" git -C "$W/queue" -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m "$2"; }
+built $((NOW - 90000)) base; git -C "$W/queue" rev-parse HEAD > "$PMR_STATE/qmd_head_sha"
+built $((NOW - 4200)) "one (#77)"; built $((NOW - 120)) "two (#78)"; git -C "$W/queue" update-ref refs/remotes/origin/main HEAD
+queue() { bash "$ROOT/scripts/himmel-doctor.sh" --only C138 --no-color --root "$W/queue" 2>&1; }
+contains "6 RED control: GitHub does not answer, the commit's own time counts" "$(queue)" "FAIL C138-himmel-index-freshness: qmd index is 70m behind"
+echo "echo $((NOW - 300))" > "$W/landed-gh"
+contains "6 a commit that waited in the queue counts from its merge" "$(queue)" "OK   C138-himmel-index-freshness: qmd index is 5m behind"
+rm "$W/landed-gh"
 printf '%s\n' 0000000000000000000000000000000000000000 > "$PMR_STATE/qmd_head_sha"
 contains "6 a watermark sha this checkout cannot resolve is INFO, not a fabricated lag" "$(doctor C138)" "INFO C138-himmel-index-freshness: qmd watermark"
 rm -f "$PMR_STATE/qmd_head_sha"
