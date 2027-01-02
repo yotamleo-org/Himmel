@@ -766,7 +766,7 @@ scripts/lanes/test-profile-settings.sh	2
 scripts/lanes/test-plugin-profiles-automode.sh	1
 scripts/lanes/tests/test-cache-read-weights.sh	1
 scripts/lanes/tests/test-worker-burn.sh	1
-scripts/lanes/tests/test-stop-worker.sh	25
+scripts/lanes/tests/test-stop-worker.sh	7
 scripts/lib/test-api-credit-state.sh	11
 scripts/lib/test-bank-attribution.sh	0
 scripts/lib/test-bank-monitor.sh	11
