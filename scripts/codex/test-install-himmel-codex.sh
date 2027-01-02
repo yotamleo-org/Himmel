@@ -39,6 +39,12 @@ if [ "${1:-}" = "plugin" ] && [ "${2:-}" = "marketplace" ] && [ "${3:-}" = "add"
   log "marketplace add ${4:-}"; exit 0
 fi
 if [ "${1:-}" = "plugin" ] && [ "${2:-}" = "list" ]; then
+  if [ "${3:-} ${4:-}" != "--disable remote_plugin" ]; then
+    log "asked the online list"
+    [ ! -f "$S/online-stuck" ] || exit 1
+  elif [ -f "$S/old-codex" ]; then
+    echo "Error: Unknown feature flag: ${4:-}" >&2; exit 1
+  fi
   echo "PLUGIN                                   STATUS              VERSION  PATH"
   if [ -f "$S/plugins.txt" ]; then
     while IFS="$(printf '\t')" read -r sel status; do
@@ -666,6 +672,22 @@ out="$(PATH="$TMP/r-bin:$PATH" CODEX_BIN="$TMP/r-bin/codex" CODEX_STUB_STATE="$S
 if grepq "$out" -F 'Codex floor NOT INSTALLED'; then pass "R1 prints the floor report"; else fail "R1 printed no floor report"; fi
 S="$TMP/R2"; fix_state "$S" 2.0.0
 if out="$(frun "$S" 2>&1)" && grepq "$out" -F 'Codex floor report failed'; then pass "R2 a failing floor report never fails the install"; else fail "R2 missing report was fatal or silent: $out"; fi
+
+echo "== scenario S: the installed plugins are read without Codex's online list =="
+for kind in online-stuck old-codex; do
+  S="$TMP/S-$kind"; mk_state "$S"; : > "$S/$kind"
+  printf 'himmel\n' > "$S/marketplaces.txt"
+  for p in $DEFAULT_SET; do printf '%s@himmel\tinstalled, enabled\n' "$p"; done > "$S/plugins.txt"
+  true_copies "$TMP/codex-home"
+  run "$S" >/dev/null
+  assert_log_lacks "$S/calls.log" "plugin add" "S $kind: the plugins count as installed"
+done
+assert_log_lacks "$TMP/S-online-stuck/calls.log" "asked the online list" "S the online list is not asked"
+S="$TMP/S-no-answer"; mk_state "$S"; : > "$S/online-stuck"; : > "$S/old-codex"
+printf 'himmel\n' > "$S/marketplaces.txt"
+rc=0; out="$(run "$S" 2>&1)" || rc=$?
+if [ "$rc" = 1 ] && grepq "$out" -F 'Codex does not name its plugins'; then pass "S without any list the installer stops and says so"; else fail "S no list: rc=$rc, $out"; fi
+assert_log_lacks "$S/calls.log" "plugin add" "S without any list no plugin is added"
 
 echo ""
 if [ "$fails" -eq 0 ]; then echo "ALL PASS"; else echo "$fails FAILED" >&2; exit 1; fi

@@ -95,7 +95,7 @@ case "$1 $2" in
       numfail) case "${3:-}" in *[!0-9]*) ;; *) exit 1 ;; esac ;;
       hang) sleep 30; exit 1 ;;
     esac
-    echo '{"number":42,"headRefOid":"abc123","baseRefName":"'"${GH_STUB_BASE-main}"'","reviewDecision":"'"${GH_STUB_REVIEW_DECISION:-}"'","url":"https://github.com/'"${GH_STUB_PR_NWO:-o/r}"'/pull/42"}' ;;
+    echo '{"number":42,"title":"'"${GH_STUB_TITLE-fix: a softer jump}"'","headRefOid":"abc123","baseRefName":"'"${GH_STUB_BASE-main}"'","reviewDecision":"'"${GH_STUB_REVIEW_DECISION:-}"'","url":"https://github.com/'"${GH_STUB_PR_NWO:-o/r}"'/pull/42"}' ;;
   "api graphql")
     case "${GH_STUB_THREADS:-}" in
       fail) exit 1 ;;
@@ -202,10 +202,11 @@ payload() {
 
 cp_crgate_deps() {
   local _d
-  for _d in coderabbit-signal coderabbit-body-findings coderabbit-available review-ledger-evidence review-merge-gate nwo timeout-bin critics-config resolve-node; do
+  for _d in coderabbit-signal coderabbit-body-findings coderabbit-available review-ledger-evidence review-merge-gate nwo timeout-bin critics-config resolve-node check-pr-title ticket-id-internal project-mode; do
     cp "$SCRIPT_DIR/../lib/$_d.sh" "$1/"
   done
-  mkdir -p "$1/../cr" "$1/../handover"
+  mkdir -p "$1/../cr" "$1/../handover" "$1/../hooks"
+  cp "$SCRIPT_DIR/check-commit-msg.sh" "$1/../hooks/"
   cp "$SCRIPT_DIR/../handover/critics.json" "$1/../handover/"
   cp "$SCRIPT_DIR/../cr/ledger-amend-auth.js" "$1/../cr/"
 }
@@ -272,6 +273,24 @@ FORK_SHA="0123456789abcdef0123456789abcdef01234567"
 GH_STUB_MODE=clean t fork-bare-merge-refuses 2 Bash "gh pr merge 18 --repo yotamleo-org/qmd --squash --match-head-commit $FORK_SHA"
 if grep -q "project repo" "$TMP/err-fork-bare-merge-refuses"; then pass=$((pass+1)); echo "ok   fork-bare-merge-names-repos"; else fail=$((fail+1)); echo "FAIL fork-bare-merge-names-repos"; fi
 GH_STUB_MODE=clean t fork-chokepoint-passes 0 Bash "bash scripts/handover/merge-fork-pr.sh yotamleo-org/qmd 18 $FORK_SHA"
+}
+
+g_title() {
+title_row() { GH_STUB_MODE=clean GH_STUB_TITLE="$3" CONVENTIONAL_COMMITS="$4" t "$1" "$2" Bash "gh pr merge 42 --squash $PIN"; }
+title_row title-free-by-default-refuses 2 "a softer jump" ""
+err_has title-free-by-default-refuses "gh pr edit 42 --title"
+title_row title-free-on-refuses 2 "a softer jump" 1
+title_row title-free-pull-requests-refuses 2 "a softer jump" pull-requests
+err_has title-free-pull-requests-refuses "the title of PR #42 needs the form"
+err_lacks title-free-pull-requests-refuses "REJECTED"
+title_row title-in-form-pull-requests-allows 0 "feat(jump): a softer jump" pull-requests
+title_row title-free-off-allows 0 "a softer jump" 0
+title_row title-starting-with-a-number-off-allows 0 "#12: a softer jump" 0
+title_row title-not-read-refuses 2 "" pull-requests
+err_has title-not-read-refuses "could not be checked"
+TRACKER=github title_row title-without-ticket-allows 0 "fix: a softer jump" 1
+printf 'module.exports = {};\n' > "$TMP/commitlint.config.js"
+title_row title-of-a-project-with-its-own-rule-allows 0 "a softer jump" ""
 }
 
 g_own_fork() {
@@ -1780,7 +1799,7 @@ run_group() {
 lane() { local g; for g in "$@"; do (run_group "$g") > "$ALL_TMP/$g.out" 2>&1; done; }
 lane slow_gh &
 lane hang &
-lane pool xrepo &
+lane pool xrepo title &
 lane own_fork &
 lane read_failures lookup &
 lane detector plain_command &
