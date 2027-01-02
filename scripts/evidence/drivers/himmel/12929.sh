@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: a generated Antigravity role profile resolves the role plugin set and the hook adapter allows its declared MCP server
 # verify: feature
-# mutate: scripts/t3/lib/profile-skills.sh::mode="$(jq -r --arg p "$p"
+# mutate: scripts/t3/lib/profile-skills.sh::if ($r.resolve // "addon") == "role" then
 # not-shown: the live T3 launch on the VM, still owed (https://github.com/yotamleo-org/Himmel)
 set -u
 
