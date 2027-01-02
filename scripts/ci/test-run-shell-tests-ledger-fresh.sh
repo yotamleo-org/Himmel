@@ -53,7 +53,9 @@ scripts/ci/test-suite-concurrency.sh	166
 scripts/ci/test-suite-lock-brand-gap.sh	71
 scripts/ci/test-suite-lock-orphan-reaper.sh	17
 scripts/ci/test-suite-tiers.sh	56
-scripts/ci/test-tier-replay.sh	381
+scripts/ci/test-tier-replay.sh	90
+scripts/ci/test-tier-replay-b.sh	130
+scripts/ci/test-tier-replay-c.sh	160
 scripts/cloud/test-parity-probe.sh	9
 scripts/codex/test-dispatch-codex-exec.sh	220
 scripts/codex/test-hook-smoke-demo.sh	17
@@ -68,9 +70,7 @@ scripts/cr/test-critic-panel-fallback.sh	33
 scripts/cr/test-critic-panel.sh	263
 scripts/cr/test-dependabot-go.sh	9
 scripts/cr/test-finding-reraise.sh	50
-scripts/cr/test-impacted-suites-b.sh	120
-scripts/cr/test-impacted-suites-c.sh	110
-scripts/cr/test-impacted-suites-d.sh	130
+scripts/cr/test-impacted-suites-b.sh	295
 scripts/cr/test-impacted-suites.sh	191
 scripts/cr/test-ledger-append.sh	108
 scripts/cr/test-panel-first-pass.sh	174
@@ -186,9 +186,6 @@ scripts/hooks/test-block-destructive-commands-b.sh	61
 scripts/hooks/test-block-destructive-commands-c.sh	47
 scripts/hooks/test-block-destructive-commands-d.sh	115
 scripts/hooks/test-block-docker-privesc.sh	24
-scripts/hooks/test-block-edit-live-settings.sh	78
-scripts/hooks/test-block-edit-live-settings-b.sh	97
-scripts/hooks/test-block-edit-live-settings-c.sh	113
 scripts/hooks/test-block-git-stash.sh	13
 scripts/hooks/test-block-graphify-egress.sh	20
 scripts/hooks/test-block-himmel-config-writes.sh	132
@@ -267,9 +264,7 @@ scripts/test-adopt-provenance.sh	231
 scripts/test-adopt-sequences.sh	74
 scripts/test-check-ci-cache.sh	66
 scripts/test-check-ci-run.sh	14
-scripts/test-check-ci.sh	140
-scripts/test-check-ci-b.sh	155
-scripts/test-check-ci-c.sh	130
+scripts/test-check-ci.sh	330
 scripts/test-check-plugin-drift.sh	128
 scripts/test-claude-openrouter.sh	37
 scripts/test-clean-garden-accounting.sh	20

@@ -652,9 +652,6 @@ scripts/hooks/test-block-destructive-commands-b.sh	76
 scripts/hooks/test-block-destructive-commands-c.sh	52
 scripts/hooks/test-block-destructive-commands-d.sh	114
 scripts/hooks/test-block-docker-privesc.sh	23
-scripts/hooks/test-block-edit-live-settings.sh	78
-scripts/hooks/test-block-edit-live-settings-b.sh	97
-scripts/hooks/test-block-edit-live-settings-c.sh	113
 scripts/hooks/test-block-edit-on-main.sh	6
 scripts/hooks/test-block-fork-sync-pr.sh	3
 scripts/hooks/test-block-git-stash.sh	16
@@ -1148,7 +1145,9 @@ scripts/ci/test-check-actions-pinned.sh	1
 scripts/ci/test-ci-quick.sh	11
 scripts/ci/test-rerun-head.sh	3
 scripts/ci/test-suite-tiers.sh	56
-scripts/ci/test-tier-replay.sh	381
+scripts/ci/test-tier-replay.sh	90
+scripts/ci/test-tier-replay-b.sh	130
+scripts/ci/test-tier-replay-c.sh	160
 scripts/cr/test-class-recurrence.sh	4
 scripts/cr/test-critic-first-pass-claude.sh	107
 scripts/cr/test-escape-classes.sh	0
@@ -1173,9 +1172,7 @@ scripts/lib/test-bash-ast.sh	10
 scripts/lib/test-env-value.sh	1
 scripts/lib/test-status-marker.sh	6
 scripts/luna/test-luna-index-hygiene.sh	3
-scripts/test-check-ci.sh	140
-scripts/test-check-ci-b.sh	155
-scripts/test-check-ci-c.sh	130
+scripts/test-check-ci.sh	330
 scripts/test-worktree-orphans.sh	61
 scripts/eval/routing/test-score.sh	24
 scripts/test-himmel-doctor-mcp-sources.sh	1
@@ -1364,9 +1361,7 @@ scripts/codex/test-codex-profiles.sh	52
 scripts/cr/test-clear-review-marker-shellcheck.sh	17
 scripts/cr/test-critic-pair.sh	55
 scripts/cr/test-critic-panel-pair.sh	336
-scripts/cr/test-impacted-suites-b.sh	120
-scripts/cr/test-impacted-suites-c.sh	110
-scripts/cr/test-impacted-suites-d.sh	130
+scripts/cr/test-impacted-suites-b.sh	295
 scripts/cr/test-pr-check-offbox.sh	60
 scripts/cr/test-pr-check-offbox-b.sh	160
 scripts/cr/test-pr-check-offbox-c.sh	150

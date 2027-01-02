@@ -52,15 +52,11 @@ awk -v d="$SCRIPT_DIR" -v s="$SCRIPT_DIR/check-ci.sh" '
 
 echo "== probe-check-ci-forks: running the full instrumented suite (this takes several minutes) =="
 T0=$(date +%s)
-SUITE_RC=0
-for part in a b c; do
-    PROBE_LOG="$WORK/timing-$part" PROBE_ARGS_LOG="$WORK/args-$part" bash "$SPLICED" --part "$part" >> "$WORK/suite.out" 2>&1 || SUITE_RC=$?
-    sed "s/^/$part/" "$WORK/timing-$part" >> "$PROBE_LOG"
-    sed "s/^/$part/" "$WORK/args-$part" >> "$PROBE_ARGS_LOG"
-done
+bash "$SPLICED" > "$WORK/suite.out" 2>&1
+SUITE_RC=$?
 T1=$(date +%s)
 echo "== suite finished: rc=$SUITE_RC, wall=$((T1 - T0))s =="
-tail -n 3 "$WORK/suite.out"
+tail -3 "$WORK/suite.out"
 if [ "$SUITE_RC" -ne 0 ]; then
     echo "-- suite FAIL/TIMEOUT lines (probe is measurement-only; this does not fail the probe) --"
     grep -E '^  (FAIL|TIMEOUT):' "$WORK/suite.out" || echo "  (rc!=0 but no FAIL/TIMEOUT line matched -- inspect suite.out manually)"

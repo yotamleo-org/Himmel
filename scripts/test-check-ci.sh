@@ -3,14 +3,6 @@
 # Tests for scripts/check-ci.sh.
 set -uo pipefail
 
-PART=a
-if [ "${1:-}" = --part ]; then
-    case "${2:-}" in
-        a|b|c) PART="$2" ;;
-        *) echo "test-check-ci.sh: --part takes a, b or c" >&2; exit 1 ;;
-    esac
-fi
-
 unset ARMAUTOMERGE CR_MERGE_GATE_OK
 
 export CHECK_CI_CACHE=0
@@ -1161,6 +1153,9 @@ assert_grep_lacks() {
 }
 assert_err_lacks() { local name=$1 detail=$2; shift 2; assert_grep_lacks "$name" "$detail" "$@" <<<"$ERR"; }
 selftest_lacks() { ( pass() { echo PASS; }; fail() { echo FAIL; }; assert_grep_lacks n d "$@" <<<"needle" ) 2>/dev/null; }
+if [ "$(selftest_lacks -F -- absent)" = PASS ]; then pass "3376 assert_grep_lacks: absent pattern passes"; else fail "3376 assert_grep_lacks: absent pattern passes"; fi
+if [ "$(selftest_lacks -F -- needle)" = FAIL ]; then pass "3376 assert_grep_lacks: present pattern fails"; else fail "3376 assert_grep_lacks: present pattern fails"; fi
+if [ "$(selftest_lacks -E '[')" = FAIL ]; then pass "3376 assert_grep_lacks: a grep error (rc 2) fails, not passes"; else fail "3376 assert_grep_lacks: a grep error (rc 2) fails, not passes"; fi
 assert_verdict() {
     local n
     n=$(printf '%s\n' "$OUT" | grep -c -x "check-ci: verdict exit=$1")
@@ -1178,70 +1173,6 @@ assert_no_verdict() {
 
 echo "test-check-ci.sh"
 
-EMPTY_LEDGER_REPO=$(mktemp -d "$STUBDIR/empty-ledger.XXXXXX") || { echo "FATAL: mktemp -d failed"; exit 1; }
-git -C "$EMPTY_LEDGER_REPO" init --quiet
-git -C "$EMPTY_LEDGER_REPO" -c user.email=t@t -c user.name=t commit --allow-empty -m seed --quiet --no-verify
-: > "$EMPTY_LEDGER_REPO/.git/cr-critic-scores.jsonl"
-BROKEN_MARKER_REPO=$(mktemp -d "$STUBDIR/broken-marker.XXXXXX") || { echo "FATAL: mktemp -d failed"; exit 1; }
-git -C "$BROKEN_MARKER_REPO" init --quiet
-git -C "$BROKEN_MARKER_REPO" -c user.email=t@t -c user.name=t commit --allow-empty -m seed --quiet --no-verify
-git -C "$BROKEN_MARKER_REPO" config --local himmel.coderabbit ture
-: > "$BROKEN_MARKER_REPO/.git/cr-critic-scores.jsonl"
-if git -C "$BROKEN_MARKER_REPO" config --bool --local --get himmel.coderabbit >/dev/null 2>&1; then
-    echo "FATAL: the broken-marker fixture is not broken — this git parses 'ture' as a boolean"; exit 1
-fi
-CR_YAML_UNARMED_REPO=$(mktemp -d "$STUBDIR/cr-yaml-unarmed.XXXXXX") || { echo "FATAL: mktemp -d failed"; exit 1; }
-git -C "$CR_YAML_UNARMED_REPO" init --quiet
-printf 'reviews:\n  profile: chill\n' > "$CR_YAML_UNARMED_REPO/.coderabbit.yaml"
-git -C "$CR_YAML_UNARMED_REPO" add .coderabbit.yaml
-git -C "$CR_YAML_UNARMED_REPO" -c user.email=t@t -c user.name=t commit --quiet --no-verify -m seed
-FIXD="$SCRIPT_DIR/lib/fixtures/cr-body"
-mk_od_repo() {
-    local d
-    d=$(mktemp -d "$STUBDIR/od-ledger.XXXXXX") || { echo "FATAL: mktemp -d failed" >&2; exit 1; }
-    git -C "$d" init --quiet
-    git -C "$d" -c user.email=t@t -c user.name=t commit --allow-empty -m seed --quiet --no-verify
-    printf '%s\n' "$@" > "$d/.git/cr-critic-scores.jsonl"
-    printf '%s' "$d"
-}
-OD_BQ_BODY="$FIXD/pr-777-outside-diff-blockquote.body.txt"
-OD_RANGE_BODY="$FIXD/pr-777-outside-the-diff-range.body.txt"
-DR_HOME=$(mktemp -d "$STUBDIR/dr-home.XXXXXX") || { echo "FATAL: mktemp -d failed" >&2; exit 1; }
-mkdir -p "$DR_HOME/.config/himmel"
-printf '%s\n' 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef > "$DR_HOME/.config/himmel/go-hmac.key"
-printf '#!/bin/sh\necho feat/x\n' > "$STUBDIR/gh-branch"; chmod +x "$STUBDIR/gh-branch"
-DR_DISP="$SCRIPT_DIR/handover/chief-kit/cr-disposition.sh"
-DR_AVAIL='{"kind":"avail","ts":"2026-08-03T00:00:00Z","branch":"feat/x","head":"sha1","model":"codex","status":"ok","artifact":"diff","perspective":"off","responding_model":"gpt-5.5"}'
-dr_commit() { git -C "$1" -c user.email=t@t -c user.name=t commit --allow-empty -m "$2" --quiet --no-verify && git -C "$1" rev-parse HEAD; }
-dr_repo() {
-    DR_REPO=$(mk_od_repo "$DR_AVAIL")
-    DR_P=$(dr_commit "$DR_REPO" prior); DR_F=$(dr_commit "$DR_REPO" fix); DR_H=$(dr_commit "$DR_REPO" head)
-}
-DR_LEG=""
-dr_record() {
-    local repo="$1" h="$2" ph="$3"; shift 3
-    env -u HIMMEL_CONSOLE_JUDGE_NOVERDICT -u HIMMEL_CONSOLE_JUDGE -u HIMMEL_CONSOLE_RELAY \
-        HOME="$DR_HOME" HIMMEL_REPO="$repo" GH_CMD="$STUBDIR/gh-branch" HIMMEL_CONSOLE_LEG="${DR_LEG:-0}" \
-        bash "$DR_DISP" drift 42 "$h" "$ph" --body "$DR_BODY" "$@"
-}
-dr_check_ci() {
-    local home_save="$HOME"
-    export HOME="$DR_HOME" GH_STUB_PRIOR_SHA="$DR_P"
-    HEAD_SHA_OVERRIDE="$DR_H"; MERGE_HEAD_OVERRIDE="$DR_H"
-    run_in_repo "$1" body-a2-sha
-    export HOME="$home_save"
-}
-KP=HIMMEL
-_rule_id='[{"type":"required_status_checks","parameters":{"required_status_checks":[{"context":"codeowner-review-gate","integration_id":15368}]}}]'
-_both_checks="pass:unit-tests
-pass:codeowner-review-gate"
-check_eq() { if [ "$2" = "$3" ]; then pass "$1"; else fail "$1" "got [$3] want [$2]"; fi; }
-funnel_eq() { if [ -n "$_TIMEOUT_BIN" ]; then check_eq "$@"; else echo "  SKIP: $1 (no timeout binary)"; fi; }
-
-if [ "$PART" = a ]; then
-if [ "$(selftest_lacks -F -- absent)" = PASS ]; then pass "3376 assert_grep_lacks: absent pattern passes"; else fail "3376 assert_grep_lacks: absent pattern passes"; fi
-if [ "$(selftest_lacks -F -- needle)" = FAIL ]; then pass "3376 assert_grep_lacks: present pattern fails"; else fail "3376 assert_grep_lacks: present pattern fails"; fi
-if [ "$(selftest_lacks -E '[')" = FAIL ]; then pass "3376 assert_grep_lacks: a grep error (rc 2) fails, not passes"; else fail "3376 assert_grep_lacks: a grep error (rc 2) fails, not passes"; fi
 run no-pr
 assert_rc 2 "1 no PR rc 2"
 assert_err_has "no pull requests found" "1 no PR gh error surfaced"
@@ -1525,10 +1456,28 @@ assert_rc 0 "34d skip-ish wording on a COMPLETED review does not block"
 
 unset CR_OK_DESC_RE CR_SKIP_DESC_RE
 
+EMPTY_LEDGER_REPO=$(mktemp -d "$STUBDIR/empty-ledger.XXXXXX") || { echo "FATAL: mktemp -d failed"; exit 1; }
+git -C "$EMPTY_LEDGER_REPO" init --quiet
+git -C "$EMPTY_LEDGER_REPO" -c user.email=t@t -c user.name=t commit --allow-empty -m seed --quiet --no-verify
+: > "$EMPTY_LEDGER_REPO/.git/cr-critic-scores.jsonl"
 LEDGER_REPO=$(mktemp -d "$STUBDIR/clean-ledger.XXXXXX") || { echo "FATAL: mktemp -d failed"; exit 1; }
 git -C "$LEDGER_REPO" init --quiet
 git -C "$LEDGER_REPO" -c user.email=t@t -c user.name=t commit --allow-empty -m seed --quiet --no-verify
 printf '%s\n' '{"kind":"avail","ts":"2026-08-03T00:00:00Z","branch":"feat/x","head":"sha1","model":"codex","status":"ok","artifact":"diff","perspective":"off","responding_model":"gpt-5.5"}' > "$LEDGER_REPO/.git/cr-critic-scores.jsonl"
+
+BROKEN_MARKER_REPO=$(mktemp -d "$STUBDIR/broken-marker.XXXXXX") || { echo "FATAL: mktemp -d failed"; exit 1; }
+git -C "$BROKEN_MARKER_REPO" init --quiet
+git -C "$BROKEN_MARKER_REPO" -c user.email=t@t -c user.name=t commit --allow-empty -m seed --quiet --no-verify
+git -C "$BROKEN_MARKER_REPO" config --local himmel.coderabbit ture
+: > "$BROKEN_MARKER_REPO/.git/cr-critic-scores.jsonl"
+if git -C "$BROKEN_MARKER_REPO" config --bool --local --get himmel.coderabbit >/dev/null 2>&1; then
+    echo "FATAL: the broken-marker fixture is not broken — this git parses 'ture' as a boolean"; exit 1
+fi
+CR_YAML_UNARMED_REPO=$(mktemp -d "$STUBDIR/cr-yaml-unarmed.XXXXXX") || { echo "FATAL: mktemp -d failed"; exit 1; }
+git -C "$CR_YAML_UNARMED_REPO" init --quiet
+printf 'reviews:\n  profile: chill\n' > "$CR_YAML_UNARMED_REPO/.coderabbit.yaml"
+git -C "$CR_YAML_UNARMED_REPO" add .coderabbit.yaml
+git -C "$CR_YAML_UNARMED_REPO" -c user.email=t@t -c user.name=t commit --quiet --no-verify -m seed
 
 run_in_repo "$EMPTY_LEDGER_REPO" cr-ratelimited
 assert_rc 0 "34e rate-limited CodeRabbit status is advisory only, no panel evidence needed"
@@ -1579,6 +1528,7 @@ run register-then-green
 assert_rc 3 "33 late thread post-watch blocks"
 assert_err_has "unresolved review thread" "33 late-thread reason printed"
 
+FIXD="$SCRIPT_DIR/lib/fixtures/cr-body"
 BODY_FILE_OVERRIDE="$FIXD/pr-777-outside-diff-blockquote.body.txt"
 run_in_repo "$EMPTY_LEDGER_REPO" body-file
 assert_rc 3 "35 outside-diff body finding blocks"
@@ -1597,7 +1547,16 @@ assert_rc 2 "38 body-findings query failure cannot certify"
 assert_err_has "could not read CodeRabbit's review-body findings" "38 body-query-failure reason printed"
 
 OD_ROW='{"kind":"finding","ts":"2026-09-19T00:00:00Z","branch":"feat/x","head":"sha1","model":"coderabbit-outside","finding_id":"cr-od-39c3193c8945","severity":"sug","file":".pre-commit-config.yaml","line":459,"verdict":"deferred","artifact":"diff","perspective":"off","deferred_to":"ACME-9001","reason":"tracked separately"}'
+mk_od_repo() {
+    local d
+    d=$(mktemp -d "$STUBDIR/od-ledger.XXXXXX") || { echo "FATAL: mktemp -d failed" >&2; exit 1; }
+    git -C "$d" init --quiet
+    git -C "$d" -c user.email=t@t -c user.name=t commit --allow-empty -m seed --quiet --no-verify
+    printf '%s\n' "$@" > "$d/.git/cr-critic-scores.jsonl"
+    printf '%s' "$d"
+}
 od_variant() { printf '%s' "$OD_ROW" | jq -c "$1"; }
+OD_BQ_BODY="$FIXD/pr-777-outside-diff-blockquote.body.txt"
 
 BODY_FILE_OVERRIDE="$OD_BQ_BODY"; run_in_repo "$EMPTY_LEDGER_REPO" body-file
 assert_rc 3 "R2 undispositioned outside-diff finding stays exit 3"
@@ -1648,6 +1607,7 @@ BODY_FILE_OVERRIDE="$OD_LEGACY_BODY"; run_in_repo "$OD_REPO" body-file
 assert_rc 0 "R9b both findings dispositioned allows"
 assert_out_has "outside-diff dispositioned=2 (crit=0 imp=0 sug=2)" "R9b success line counts both"
 
+OD_RANGE_BODY="$FIXD/pr-777-outside-the-diff-range.body.txt"
 BODY_FILE_OVERRIDE="$OD_RANGE_BODY"; run_in_repo "$EMPTY_LEDGER_REPO" body-file
 assert_rc 3 "R13 Outside-the-diff header is counted and blocks (exit 3, not the drift exit 2)"
 assert_err_has "marketplace/plugins/himmel-ops/README.md:80-91" "R13 message shows the range line"
@@ -1760,6 +1720,32 @@ assert_rc 3 "39c unresolved threads still block despite an incremental-silent bo
 assert_err_has "2 unresolved review thread(s)" "39c unresolved-thread reason is unchanged"
 THREADS_OVERRIDE=
 
+DR_HOME=$(mktemp -d "$STUBDIR/dr-home.XXXXXX") || { echo "FATAL: mktemp -d failed" >&2; exit 1; }
+mkdir -p "$DR_HOME/.config/himmel"
+printf '%s\n' 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef > "$DR_HOME/.config/himmel/go-hmac.key"
+printf '#!/bin/sh\necho feat/x\n' > "$STUBDIR/gh-branch"; chmod +x "$STUBDIR/gh-branch"
+DR_DISP="$SCRIPT_DIR/handover/chief-kit/cr-disposition.sh"
+DR_AVAIL='{"kind":"avail","ts":"2026-08-03T00:00:00Z","branch":"feat/x","head":"sha1","model":"codex","status":"ok","artifact":"diff","perspective":"off","responding_model":"gpt-5.5"}'
+dr_commit() { git -C "$1" -c user.email=t@t -c user.name=t commit --allow-empty -m "$2" --quiet --no-verify && git -C "$1" rev-parse HEAD; }
+dr_repo() {
+    DR_REPO=$(mk_od_repo "$DR_AVAIL")
+    DR_P=$(dr_commit "$DR_REPO" prior); DR_F=$(dr_commit "$DR_REPO" fix); DR_H=$(dr_commit "$DR_REPO" head)
+}
+DR_LEG=""
+dr_record() {
+    local repo="$1" h="$2" ph="$3"; shift 3
+    env -u HIMMEL_CONSOLE_JUDGE_NOVERDICT -u HIMMEL_CONSOLE_JUDGE -u HIMMEL_CONSOLE_RELAY \
+        HOME="$DR_HOME" HIMMEL_REPO="$repo" GH_CMD="$STUBDIR/gh-branch" HIMMEL_CONSOLE_LEG="${DR_LEG:-0}" \
+        bash "$DR_DISP" drift 42 "$h" "$ph" --body "$DR_BODY" "$@"
+}
+dr_check_ci() {
+    local home_save="$HOME"
+    export HOME="$DR_HOME" GH_STUB_PRIOR_SHA="$DR_P"
+    HEAD_SHA_OVERRIDE="$DR_H"; MERGE_HEAD_OVERRIDE="$DR_H"
+    run_in_repo "$1" body-a2-sha
+    export HOME="$home_save"
+}
+
 dr_repo
 dr_check_ci "$DR_REPO"
 assert_rc 2 "11734a a drifted prior-head body with no chief record cannot certify"
@@ -1769,6 +1755,7 @@ assert_err_has "cr-disposition.sh drift 42 $DR_H $DR_P --body $DR_BODY --source 
 if [ "${#DR_BODY}" -eq 12 ]; then pass "11734a the recipe names a 12-hex body digest"; else fail "11734a the recipe names a 12-hex body digest" "got '$DR_BODY'"; fi
 
 dr_repo
+KP=HIMMEL
 dr_out=$(dr_record "$DR_REPO" "$DR_H" "$DR_P" --source chief --finding "fixed@$DR_F" --finding follow-up:"$KP"-11734 2>&1); dr_rc=$?
 if [ "$dr_rc" -eq 0 ]; then pass "11734b the chief records the drift disposition"; else fail "11734b the chief records the drift disposition" "rc=$dr_rc: $dr_out"; fi
 dr_check_ci "$DR_REPO"
@@ -1974,9 +1961,6 @@ else
     fail "106 watch_round arms a TERM trap on gh independent of the pid sidecar" "TERM trap on \$gh_pid not found in $SCRIPT"
 fi
 
-fi
-
-if [ "$PART" = b ]; then
 run blocking-cap-extend --max-wait 5
 assert_rc 0 "2907-a a slow-but-healthy shard resolves after the one-time extension"
 assert_err_has "WAITING 1 pending (unit-tests) — extending once" "2907-a WAITING notice names the pending count and job"
@@ -2469,10 +2453,13 @@ run cr-completed --grace 0
 assert_rc 5 "3381-n a required check still missing after the watch exits 5"
 assert_err_has "agg" "3381-n the refusal names the missing required check"
 
+_rule_id='[{"type":"required_status_checks","parameters":{"required_status_checks":[{"context":"codeowner-review-gate","integration_id":15368}]}}]'
 _rule_noid='[{"type":"required_status_checks","parameters":{"required_status_checks":[{"context":"codeowner-review-gate"}]}}]'
 _runs_wrong='{"check_runs":[{"name":"codeowner-review-gate","status":"completed","conclusion":"success","app":{"id":99},"id":1}]}'
 _runs_right='{"check_runs":[{"name":"codeowner-review-gate","status":"completed","conclusion":"success","app":{"id":15368},"id":1}]}'
 _runs_red='{"check_runs":[{"name":"codeowner-review-gate","status":"completed","conclusion":"failure","app":{"id":15368},"id":1}]}'
+_both_checks="pass:unit-tests
+pass:codeowner-review-gate"
 
 RULES_OVERRIDE="json:$_rule_id"; CHECKS_OVERRIDE="$_both_checks"; PRODUCERS_OVERRIDE="json:$_runs_wrong"
 run cr-completed --grace 0
@@ -2704,9 +2691,8 @@ assert_rc 0 "3473-g --threads-only is unaffected by a BLOCKED merge state"
 _ms_args=$(cat "$STUBDIR/args.log")
 assert_grep_lacks "3473-g --threads-only makes no mergeStateStatus read" "found a mergeStateStatus read" -F mergeStateStatus <<<"$_ms_args"
 
-fi
-
-if [ "$PART" = c ]; then
+check_eq() { if [ "$2" = "$3" ]; then pass "$1"; else fail "$1" "got [$3] want [$2]"; fi; }
+funnel_eq() { if [ -n "$_TIMEOUT_BIN" ]; then check_eq "$@"; else echo "  SKIP: $1 (no timeout binary)"; fi; }
 cat > "$STUBDIR/funnel" <<'EOF2'
 #!/usr/bin/env bash
 echo "$*" >> "$STUBDIR_JIRA_LOG"
@@ -3533,10 +3519,7 @@ run except-ctx --no-wait
 assert_rc 7 "NW-p an exhausted API budget is pending (7) under --no-wait"
 rm -rf "$STUBDIR/quota"
 
-fi
-
 echo
 echo "ran $COUNT cases; PASS=$PASS FAIL=$FAIL"
-case "$PART" in a) want=137 ;; b) want=119 ;; c) want=118 ;; esac
-if [ "$COUNT" -ne "$want" ]; then echo "CASE-COUNT MISMATCH: part $PART ran $COUNT want $want"; exit 1; fi
+if [ "$COUNT" -ne 374 ]; then echo "CASE-COUNT MISMATCH: ran $COUNT want 374"; exit 1; fi
 [ "$FAIL" -eq 0 ] || exit 1

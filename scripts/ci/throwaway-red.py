@@ -1,7 +1,7 @@
-"""Throwaway: the list and the limits as before the repair."""
-p = "scripts/ci/run-shell-tests.sh"
+"""Throwaway: the replay no longer counts a miss, and calls each selected shard catch a miss."""
+p = "scripts/ci/tier-replay.sh"
 s = open(p).read()
-for o in ("scripts/test-check-ci-b.sh  extended\n", "scripts/test-check-ci-c.sh  extended\n"):
-    assert s.count(o) == 1
-    s = s.replace(o, "")
+for o, n in (('    misses=$((misses + 1))\n  done < <(comm', '  done < <(comm'), ('[ -z "$idx" ] || ! grep', '[ -z "$idx" ] || grep')):
+    assert s.count(o) == 1, o
+    s = s.replace(o, n)
 open(p, "w").write(s)
