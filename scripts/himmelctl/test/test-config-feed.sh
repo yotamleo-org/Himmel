@@ -49,7 +49,7 @@ doctorLog="$work/doctor.calls"
 stubDoctor="$work/stub-doctor.sh"
 cat > "$stubDoctor" <<STUB
 #!/usr/bin/env bash
-echo called >> "$doctorLog"
+printf '%s\n' "\$*" >> "$doctorLog"
 printf '%s\n' '{"sev":"OK","id":"C1-guardrail","msg":"guardrail ok","remedy":"","scope":"shared"}'
 printf '%s\n' '{"sev":"WARN","id":"C3-luna","msg":"luna dirty (execute,pr)","remedy":"commit it","scope":"project","repo":"himmel"}'
 printf '%s\n' '{"sev":"FAIL","id":"C9-leak","msg":"token is $CANARY here","remedy":"rotate"}'
@@ -250,6 +250,35 @@ DOCTOR_STUB="$deadDoctor" run_report --items doctor:C1-guardrail > "$work/dead2.
 jq -e '[.rows[]|select(.id=="doctor:run")]|length==1' "$work/dead2.json" >/dev/null || fail "--items filter hid the doctor:run failure row"
 pass "e4 an --items filter keeps the doctor:run failure row"
 
+saved="$homeDir/.himmel/state/doctor-cadence/report.json"
+save_report() {
+  jq -n --argjson age "$1" '(now - $age | floor | todate) as $at | {at: $at, rows: [
+    {sev: "WARN", id: "C8-cadence", msg: "a saved finding", remedy: "do it", scope: "project", at: $at},
+    {sev: "WARN", id: "C48-tmp-usage", msg: "an old quick answer", remedy: "", scope: "project", at: $at}]}' > "$saved"
+}
+quickDoctor="$work/quick-doctor.sh"
+cat > "$quickDoctor" <<STUB
+#!/usr/bin/env bash
+printf '%s\n' "\$*" >> "$doctorLog"
+printf '%s\n' '{"sev":"OK","id":"C48-tmp-usage","msg":"a new quick answer","remedy":""}'
+STUB
+chmod +x "$quickDoctor"
+save_report 3600; rm -f "$doctorLog"
+DOCTOR_STUB="$quickDoctor" run_report > "$work/saved.json" 2> "$work/saved.err" || fail "report exited non-zero with saved answers"
+[ "$(cat "$doctorLog")" = "--json --no-color --only C13,C45,C47,C48,C77,C148" ] || fail "e7 with saved answers the doctor ran as: $(cat "$doctorLog")"
+jq -e '[.rows[]|select(.source=="doctor")|[.id,.title]] == [["doctor:C8-cadence","a saved finding"],["doctor:C48-tmp-usage","a new quick answer"]]' "$work/saved.json" >/dev/null || fail "e7 the saved and the quick answers are not joined"
+[ "$(jq -r '.rows[]|select(.id=="doctor:C8-cadence").probedAt' "$work/saved.json")" = "$(jq -r .at "$saved")" ] || fail "e7 a saved answer does not carry its own time"
+pass "e7 a report of today is shown, and only the quick checks run"
+save_report 97200; rm -f "$doctorLog"
+run_report > /dev/null 2>&1 || fail "report exited non-zero with old answers"
+[ "$(cat "$doctorLog")" = "--json --no-color" ] || fail "e8 with answers of 27 hours ago the doctor ran as: $(cat "$doctorLog")"
+pass "e8 answers older than 26 hours start one full run"
+save_report 3600; rm -f "$doctorLog"
+run_report --items doctor:C9-leak > /dev/null 2>&1 || fail "--items report exited non-zero with saved answers"
+[ "$(cat "$doctorLog")" = "--json --no-color --only C9" ] || fail "e9 a named check ran the doctor as: $(cat "$doctorLog")"
+pass "e9 a check asked for by its id runs alone"
+rm -f "$saved"
+
 envDoctor="$work/env-doctor.sh"
 cat > "$envDoctor" <<'STUB'
 #!/usr/bin/env bash
@@ -342,6 +371,11 @@ for n in JIRA_BASE_URL JIRA_EMAIL JIRA_PROJECT_KEY; do
 done
 if grep -q 'config-presence.example.invalid\|fixture@example.invalid' "$work/g-jira.json"; then fail "g Jira config value leaked into report"; fi
 pass "g Jira config-only presence agrees with CLI without emitting values"
+printf 'model' > "$work/conf-model.bin"
+printf 'WHISPER_MODEL=%s\n' "$work/conf-model.bin" >> "$homeDir/.himmel/himmel.conf"
+WHISPER_MODEL='' WHISPER_DIR="$work/no-whisper" HIMMEL_PROFILE='' HIMMEL_CONFIG_DIR='' run_report --items secret:WHISPER_MODEL > "$work/g-whisper.json" 2>/dev/null || fail "g whisper report failed"
+[ "$(sec WHISPER_MODEL "$work/g-whisper.json")" = present ] || fail "g the model named in himmel.conf not present"
+pass "g the speech model named in himmel.conf reads present"
 
 redact_js="$repo_root/scripts/himmelctl/lib/redact.js"
 probes_js="$repo_root/scripts/himmelctl/lib/probes.js"

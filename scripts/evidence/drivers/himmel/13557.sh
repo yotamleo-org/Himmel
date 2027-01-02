@@ -2,7 +2,7 @@
 # evidence: the status check for speech to text names the model the bridge uses, not a model typed into the installer's config, and a model set in the environment wins.
 # not-shown: the installer's questions, a real bridge and a real speech program (https://github.com/ggml-org/whisper.cpp), and macOS
 # verify: fix
-# mutate: scripts/himmelctl/lib/probes.js::const model = env.WHISPER_MODEL
+# mutate: scripts/himmelctl/lib/probes.js::const model = require('./behaviour-config.js').envOrConf('WHISPER_MODEL'
 set -u
 
 setup() { echo "setup: $1"; exit 2; }

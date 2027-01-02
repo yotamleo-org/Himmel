@@ -13,7 +13,7 @@ REPO_ROOT="$(git rev-parse --show-toplevel)"
 SCRIPT="${UNLANDED_WORK_SCRIPT:-$REPO_ROOT/scripts/unlanded-work.sh}"
 [ -f "$SCRIPT" ] || { echo "FAIL: $SCRIPT not found"; exit 1; }
 
-unset UNLANDED_BUDGET_SECS
+unset UNLANDED_BUDGET_SECS UNLANDED_REMEMBER
 
 failures=0
 pass() { printf '  PASS  %s\n' "$1"; }
@@ -51,6 +51,7 @@ make_gh_stub() {
             '{headRefName:$b,state:$s,number:$n,headRefOid:$o,baseRefName:$base}' >> "$d/rows.ndjson"
     done
     jq -s . "$d/rows.ndjson" > "$d/rows.json"
+    echo '[]' > "$d/news.json"
     : > "$d/calls.log"
     : > "$d/assoc.tsv"
     cat > "$d/gh" <<'STUB'
@@ -94,6 +95,9 @@ gql_validate() {
 $1
 GQLEOF
 }
+case "$q" in
+    *orderBy:*) jq -n --slurpfile rows "$d/news.json" '{data:{repository:{pullRequests:{pageInfo:{hasNextPage:false,endCursor:null},nodes:[$rows[0][] | .updatedAt = (now | todate)]}}}}'; exit ;;
+esac
 gql_validate "$names" "$oids" "$q" || exit 1
 printf '%s\n' "$q" | grep -qF 'associatedPullRequests(first:10){pageInfo{hasNextPage}' || exit 1
 case "$mode" in
@@ -816,7 +820,7 @@ mkdir -p "$t/bin"
 real_git="$(command -v git)"
 printf '#!/bin/sh\necho "$*" >> "%s"\nexec "%s" "$@"\n' "$t/git.log" "$real_git" > "$t/bin/git"; chmod +x "$t/bin/git"
 out="$(cd "$t/repo" && PATH="$t/bin:$PATH" bash "$SCRIPT" --no-forge --base main --health 2>&1)"; rc=$?
-if [ "$rc" -eq 0 ] && grep -q '^merge-base main feat/a-newer' "$t/git.log" && ! grep -qE '^(diff|apply|log) ' "$t/git.log"; then pass "--health asks merge-base only, no diff, apply or log"; else fail "health classifies -> rc=$rc $out"; fi
+if [ "$rc" -eq 0 ] && [ -s "$t/git.log" ] && ! grep -qE '^(diff|apply|log|merge-base) ' "$t/git.log"; then pass "--health asks for sound branches in one call: no merge-base, diff, apply or log"; else fail "health classifies -> rc=$rc $out"; fi
 printf '%040d\n' 1 > "$t/repo/.git/refs/heads/feat/c-gone"
 out="$(cd "$t/repo" && bash "$SCRIPT" --no-forge --base main --health 2>/dev/null)"; rc=$?
 if [ "$rc" -eq 1 ] && [ "$out" = "SWEEP-ERROR feat/c-gone its commit cannot be read — branch not classified" ]; then pass "--health names a branch whose commit is gone"; else fail "health on a gone commit -> rc=$rc $out"; fi
@@ -827,6 +831,94 @@ tree="$(git -C "$t/repo" rev-parse 'feat/d-notree^{tree}')"
 rm -f "$t/repo/.git/objects/${tree:0:2}/${tree:2}"
 out="$(cd "$t/repo" && bash "$SCRIPT" --no-forge --base main --health 2>/dev/null)"; rc=$?
 if [ "$rc" -eq 1 ] && [ "$out" = "SWEEP-ERROR feat/d-notree its tree cannot be read — branch not classified" ]; then pass "--health names a branch whose tree is gone"; else fail "health on a gone tree -> rc=$rc $out"; fi
+rm -rf "$t"
+
+echo "== UNLANDED_REMEMBER: a later run compares only what changed and gives the same answers =="
+t="$(tmpdir)" || exit 1
+make_repo "$t/repo"
+commit_dated "$t/repo" 90 shared.md one "chore: shared"
+for b in kept moved; do
+    git -C "$t/repo" checkout -q -b "feat/$b" main
+    commit_dated "$t/repo" 50 "$b.md" "$b"
+done
+git -C "$t/repo" checkout -q -b "fix/${kp}-9300-part" main; commit_dated "$t/repo" 40 part.md part
+git -C "$t/repo" checkout -q -b feat/landed main; commit_dated "$t/repo" 30 landed.md landed; commit_dated "$t/repo" 29 landed.md again
+landed="$(git -C "$t/repo" rev-parse HEAD)"
+git -C "$t/repo" branch feat/landed-earlier HEAD~1
+git -C "$t/repo" checkout -q main
+make_gh_stub "$t/stub" "feat/landed:MERGED:301:$landed"
+mkdir -p "$t/bin" "$t/home"
+real="$(command -v git)"
+cat > "$t/bin/git" <<STUB
+#!/bin/sh
+echo "\$*" >> "$t/git.log"
+[ "\$1" != diff-tree ] || { tee -a "$t/git.log" | "$real" "\$@"; exit; }
+exec "$real" "\$@"
+STUB
+chmod +x "$t/bin/git"
+plain() { (cd "$t/repo" && GH_CMD="$t/stub/gh" bash "$SCRIPT" --base main "$@" 2>&1); }
+again() { : > "$t/git.log"; : > "$t/stub/calls.log"; : > "$t/stub/args.log"; (cd "$t/repo" && HOME="$t/home" PATH="$t/bin:$PATH" UNLANDED_REMEMBER=1 GH_CMD="$t/stub/gh" bash "$SCRIPT" --base main "$@" 2>&1); }
+compared() {
+    { sed -n 's/^diff --binary main\.\.\.//p' "$t/git.log"
+      sed -n 's/^\([0-9a-f]\{40\}\) [0-9a-f]\{40\}$/\1/p' "$t/git.log" | while read -r c; do git -C "$t/repo" for-each-ref --format='%(refname:short)' --points-at "$c" refs/heads; done; } | sort | paste -sd, -
+}
+want="$(plain --tsv)"
+if [ "$(UNLANDED_BUDGET_SECS=0 again --tsv)" = 'PARTIAL 0 5' ]; then pass "remember: a spent budget says PARTIAL"; else fail "remember: spent budget"; fi
+out="$(again --tsv)"
+if [ "$out" = "$want" ] && [ "$(compared)" = "feat/kept,feat/moved,fix/${kp}-9300-part" ]; then pass "remember: the first whole run answers like a run without it"; else fail "remember first: $(compared) -> $out"; fi
+out="$(again --tsv)"
+if [ "$out" = "$want" ] && [ -z "$(compared)" ] && [ ! -s "$t/stub/args.log" ] && [ "$(grep -c . "$t/stub/calls.log")" = 1 ]; then pass "remember: the second run compares nothing and asks the forge only for news"; else fail "remember second: $(compared) calls $(grep -c . "$t/stub/calls.log") -> $out"; fi
+commit_dated "$t/repo" 5 moved.md "other text on main" "chore: move"
+out="$(again --tsv)"
+if [ "$out" = "$(plain --tsv)" ] && [ "$out" != "$want" ] && [ "$(compared)" = feat/moved ]; then pass "remember: a file changed on the base -> only its branch is compared again"; else fail "remember moved: $(compared) -> $out"; fi
+commit_dated "$t/repo" 4 unrelated.md x "fix: [${KP}-9300] part one"
+out="$(again --tsv)"
+if [ "$out" = "$(plain --tsv)" ] && [ "$(compared)" = "fix/${kp}-9300-part" ] && grepq "$(tsv_row "$out" "fix/${kp}-9300-part")" "partial: ${KP}-9300 on main"; then pass "remember: a commit for the ticket -> only its branch is compared again"; else fail "remember key: $(compared) -> $out"; fi
+git -C "$t/repo" checkout -q feat/kept; commit_dated "$t/repo" 2 kept.md "more"; git -C "$t/repo" checkout -q main
+out="$(again --tsv)"
+if [ "$out" = "$(plain --tsv)" ] && [ "$(compared)" = feat/kept ]; then pass "remember: a new commit on a branch -> only that branch is compared again"; else fail "remember tip: $(compared) -> $out"; fi
+searched() { sed -n 's/^--literal-pathspecs log --no-merges -p \([^ ]*\)\.\.main -- late\.md$/\1/p' "$t/git.log"; }
+commit_dated "$t/repo" 24 late.md one "chore: late"; fork="$(git -C "$t/repo" rev-parse main)"
+git -C "$t/repo" checkout -q -b feat/late main; commit_dated "$t/repo" 23 late.md two; git -C "$t/repo" checkout -q main
+commit_dated "$t/repo" 22 late.md three "chore: late"
+out="$(again --tsv)"; first="$(searched)"; seen="$(git -C "$t/repo" rev-parse main)"
+commit_dated "$t/repo" 21 late.md one "chore: late"; commit_dated "$t/repo" 20 late.md two "chore: late"; commit_dated "$t/repo" 19 late.md four "chore: late"
+out="$(again --tsv)"
+if [ "$first" = "$fork" ] && [ "$(searched)" = "$seen" ] && [ "$out" = "$(plain --tsv)" ] && grepq "$(tsv_row "$out" feat/late)" 'patch-id matches'; then pass "remember: a branch compared again looks only through the new commits and finds its patch there"; else fail "remember search: $first then $(searched), want $fork then $seen -> $out"; fi
+seen="$(git -C "$t/repo" rev-parse main)"; commit_dated "$t/repo" 18 late.md five "chore: late"
+out="$(again --tsv)"
+if [ "$(searched)" = "$seen" ] && [ "$out" = "$(plain --tsv)" ] && grepq "$(tsv_row "$out" feat/late)" 'patch-id matches'; then pass "remember: a patch found earlier stays found"; else fail "remember found: $(searched), want $seen -> $out"; fi
+git -C "$t/repo" checkout -q -b feat/pair main; commit_dated "$t/repo" 17 late.md six; commit_dated "$t/repo" 17 pair.md pair; git -C "$t/repo" checkout -q main
+commit_dated "$t/repo" 16 late.md seven "chore: late"; out="$(again --tsv)"
+commit_dated "$t/repo" 15 late.md eight "chore: late"; out="$(again --tsv)"
+if [ "$(compared)" = feat/late,feat/pair ] && ! grep -q 'log --no-merges -p .* pair\.md' "$t/git.log" && ! grep -qE '^merge-base main feat/pair|^diff .*feat/pair' "$t/git.log" && [ "$out" = "$(plain --tsv)" ]; then pass "remember: no search when no new commit has all files of the branch, and one program reads all differences"; else fail "remember pair: $(compared) -> $out"; fi
+jq -n --arg o "$(git -C "$t/repo" rev-parse feat/moved)" '[{headRefName:"feat/moved",number:302,state:"OPEN",headRefOid:$o,baseRefName:"main"}]' > "$t/stub/news.json"
+out="$(again --tsv)"
+if grepq "$(tsv_row "$out" feat/moved)" '^ACTIVE.*open PR #302'; then pass "remember: a pull request opened since the last run is seen"; else fail "remember news -> $out"; fi
+known="$out"
+out="$(again --health)"; rc=$?
+if [ "$rc" -eq 0 ] && [ -z "$out" ]; then pass "remember: --health on sound branches stays silent"; else fail "remember health -> rc=$rc $out"; fi
+echo fail > "$t/stub/mode"
+out="$(again --health)"
+if grepq "$out" '^SWEEP-ERROR (forge)'; then pass "remember: a forge that does not answer is still said"; else fail "remember forge outage -> $out"; fi
+out="$(again --tsv)"; : > "$t/stub/mode"; out="$(again --tsv)"
+if [ "$out" = "$known" ] && [ ! -s "$t/stub/args.log" ] && [ "$(grep -c . "$t/stub/calls.log")" = 1 ]; then pass "remember: a forge outage forgets nothing"; else fail "remember after outage: calls $(grep -c . "$t/stub/calls.log") -> $out"; fi
+git -C "$t/repo" checkout -q -b feat/undone main; commit_dated "$t/repo" 16 undone.md text; undone="$(git -C "$t/repo" rev-parse HEAD)"
+git -C "$t/repo" rm -q undone.md; git -C "$t/repo" commit -q -m "work: undone"; git -C "$t/repo" checkout -q main
+out="$(again --tsv)"; first="$(tsv_row "$out" feat/undone | cut -f1)"
+git -C "$t/repo" merge -q --ff-only "$undone"
+out="$(again --tsv)"
+if [ "$first" = LANDED-ELSEWHERE ] && [ "$(tsv_row "$out" feat/undone)" = "$(tsv_row "$(plain --tsv)" feat/undone)" ] && ! grepq "$(tsv_row "$out" feat/undone)" '^LANDED'; then pass "remember: a base that took a part of a branch -> the branch is compared again"; else fail "remember undone: $first -> $out"; fi
+git -C "$t/repo" checkout -q -b feat/behind main; commit_dated "$t/repo" 14 behind.md one; git -C "$t/repo" checkout -q --detach; commit_dated "$t/repo" 13 behind.md two
+behind="$(git -C "$t/repo" rev-parse feat/behind)"; head="$(git -C "$t/repo" rev-parse HEAD)"; git -C "$t/repo" checkout -q main
+jq -n --arg o "$head" '[{headRefName:"feat/behind",number:303,state:"MERGED",headRefOid:$o,baseRefName:"main"}]' > "$t/stub/news.json"
+counted() { grep -c "^rev-list --count $behind \^$head" "$t/git.log"; }
+out="$(again --health)"; first="$(counted)"; out="$out$(again --health)"
+if [ "$first" = 1 ] && [ "$(counted)" = 0 ] && [ -z "$out" ]; then pass "remember: a branch that lies inside its merged pull request is counted once"; else fail "remember inside: $first then $(counted) -> $out"; fi
+git -C "$t/repo" branch feat/beside feat/behind
+jq -n --arg o "$head" --arg p "$(git -C "$t/repo" rev-parse main~1)" '[{headRefName:"feat/behind",number:303,state:"MERGED",headRefOid:$o,baseRefName:"main"},{headRefName:"feat/beside",number:304,state:"MERGED",headRefOid:$p,baseRefName:"main"}]' > "$t/stub/news.json"
+out="$(again --health)"
+if [ "$out" = "LOST-COMMITS feat/beside pr#304 ahead=1" ]; then pass "remember: another branch on the same commit is judged by its own pull request"; else fail "remember beside -> $out"; fi
 rm -rf "$t"
 
 echo "== --health cannot combine with --tsv/--class =="
