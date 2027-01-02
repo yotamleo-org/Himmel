@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-# billed-exempt: subscription claude -p behind a usage-preflight PROCEED on native auth (scripts/lib/native-auth-pin.sh); a variable that could bill API credit stops the call
 """One look by a small Claude model at the text of a saved page: does it hide orders to an AI?
 
 look(text) returns (verdict, passages). The verdict is "orders", "clean" or "not-looked-at".
