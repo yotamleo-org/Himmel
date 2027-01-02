@@ -136,7 +136,7 @@ mapping, sourced from `cursor/plugins` at pinned commit
 `ee0b0d82edfc0b352f78943a4703b7866d0f98e6` (unchanged license). The inventory and
 per-file hashes in `marketplace/plugins/pstack/VENDORED.md` record the pin and
 deviations. The separate `unslop`, `no-comments` and `comment-sicko` copies
-above remain at `99743e9c`. Never
+above are at `a5edb84a`. Never
 sourced from the `michael-denyer/pstack-claude` fork. Opt-in, off in every worker
 profile.
 The [principles digest](../../docs/tool-adoption/pstack-principles-digest.md) restates
@@ -385,6 +385,6 @@ Regenerate and check with `node scripts/docs/generate-credits.mjs` and
 | Keep the credit when taking over a PR (tstack modernize, takeover) | https://github.com/t3dotgg/tstack/tree/7de017b3fc9d50c03cf3ecb98fb71e0ca65a78bd | Theo Browne | MIT | inspired by | docs/handover/worker-brief-template.md |
 | Keep the credit when taking over a PR, generated brief text (tstack modernize, takeover) | https://github.com/t3dotgg/tstack/tree/7de017b3fc9d50c03cf3ecb98fb71e0ca65a78bd | Theo Browne | MIT | inspired by | scripts/handover/chief-kit/gen-briefs.py |
 | Callout format and comment style for agent-authored PR comments (tstack leaving-pr-comments) | https://github.com/t3dotgg/tstack/tree/7de017b3fc9d50c03cf3ecb98fb71e0ca65a78bd | Theo Browne | MIT | inspired by | docs/handover/worker-sections/shell-and-tests.md |
-| AI-first vault rule hook, ported with two added lines (obsidian-second-brain validate-ai-first.sh, v0.18.1) | https://github.com/eugeniughelbur/obsidian-second-brain | Eugeniu Ghelbur | MIT | vendored | marketplace/plugins/obsidian-triage/hooks/validate-ai-first.sh |
+| AI-first vault rule hook, ported with changes (obsidian-second-brain validate-ai-first.sh, v0.18.1 and the logs folder rule of v0.24.2) | https://github.com/eugeniughelbur/obsidian-second-brain | Eugeniu Ghelbur | MIT | vendored | marketplace/plugins/obsidian-triage/hooks/validate-ai-first.sh |
 | The /read-link command's UX, from /x-read in obsidian-second-brain | https://github.com/eugeniughelbur/obsidian-second-brain | Eugeniu Ghelbur | MIT | inspired by | marketplace/plugins/obsidian-triage/commands/read-link.md |
 <!-- credits-passages:end -->

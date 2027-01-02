@@ -13,8 +13,8 @@ disable-model-invocation: true
 > **Deviations from upstream** (re-check each before re-syncing a future revision):
 > 1. Step 1: the `poteto-mode` subagent-sizing reference is replaced by himmel's
 >    rule (explicit model on every dispatch; `docs/internals/lane-calibration.md`).
-> 2. Step 2: the `/how` and `/why` hunts are replaced by plain reading of the
->    named symbol and its callers (`git grep`); neither skill ships in himmel.
+> 2. Step 2: the `/why` hunt is replaced by plain reading of the named symbol
+>    and its callers (`git grep`); that skill does not ship in himmel.
 > 3. Steps 3 and 4: `/architect` and the `principle-*` skills are not shipped;
 >    the sketch is a short inline note, and "intent only" guidance is kept as prose.
 > 4. The keep list has no himmel addition: an accepted limitation is a
