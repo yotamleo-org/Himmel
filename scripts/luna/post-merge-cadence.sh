@@ -95,7 +95,7 @@ cmd_on() {
         die 4 "cannot write $tmp"
     fi
     crontab_locked_rmw "$CRONTAB_BIN" edit_on || { rm -f "$tmp"; die 4 "the crontab was not changed, and neither was the runner"; }
-    mv -f "$tmp" "$RUNNER" || exit 4  # prim-ok: publish the staged runner after cron succeeds; atomic_write would reset its executable mode
+    mv -f "$tmp" "$RUNNER" || exit 4
     observability_register_cadence "$FLOW" "$FLOW_CADENCE_SECS" "$TASK" "$FLOW_STALL_SECS"
     cadence_prov_record "$TASK"
     echo "post-merge-cadence: on, $RUNNER"

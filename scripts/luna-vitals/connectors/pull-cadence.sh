@@ -335,7 +335,6 @@ cmd_arm() {
             rm -f "$tmp_runner"
             exit 4
         fi
-        # prim-ok: the runner must already be executable at publication; atomic_write creates a mode-600 replacement.
         if ! mv -f "$tmp_runner" "$runner"; then
             echo "ERR pull-cadence: failed to publish runner to $runner" >&2
             rm -f "$tmp_runner"

@@ -57,7 +57,6 @@ while [ "$#" -gt 0 ]; do
             if [ "$platform" = Darwin ]; then
                 input=$(python3 -I -c 'import os,sys; p=os.path.realpath(sys.argv[1]); assert os.path.exists(p); print(p)' "$2") || { printf 'sandbox-run: input does not exist: %s\n' "$2" >&2; exit 125; }
             else
-                # prim-ok: realpath -e resolves a file or a directory; canon_path cd's into its argument and fails for a file input
                 input=$(realpath -e -- "$2") || { printf 'sandbox-run: input does not exist: %s\n' "$2" >&2; exit 125; }
             fi
             case "$input" in
@@ -79,7 +78,6 @@ if [ "$#" -eq 0 ] && [ -z "$write_mask" ]; then
     exit 125
 fi
 
-# prim-ok: a 0700 mktemp dir under TMPDIR (unset: the system default) that the EXIT trap removes; this tool sources no lib and keeps its exit-125 contract
 if [ -n "${TMPDIR:-}" ]; then scratch_root=$(mktemp -d "${TMPDIR%/}/himmel-sandbox.XXXXXX"); else scratch_root=$(mktemp -d -t himmel-sandbox.XXXXXX); fi || { printf 'sandbox-run: cannot create the scratch directory under TMPDIR\n' >&2; exit 125; }
 trap 'rm -rf "$scratch_root"' EXIT
 
@@ -197,7 +195,6 @@ if [ -n "$write_mask" ]; then
     nul=$(tr -cd '\0' < "$mask_list" | wc -c) || { printf 'sandbox-run: cannot count the mask list\n' >&2; exit 125; }
     { printf 'himmel-mask-list-v1 %s %s %s %s %s\n' "$(date +%s)" "$(id -u)" "$mask_roots" "$build_fp" "$((nul / 2))"
       cat "$mask_list"; } > "$tmp_out" || { rm -f "$tmp_out"; printf 'sandbox-run: cannot write %s\n' "$tmp_out" >&2; exit 125; }
-    # prim-ok: tmp_out is already a same-directory 0600 mktemp file renamed into place, which is what atomic_write does; this sandbox tool sources no lib and keeps its exit-125 contract
     mv -f "$tmp_out" "$write_mask" || { printf 'sandbox-run: cannot move the mask list to %s\n' "$write_mask" >&2; exit 125; }
     exit 0
 fi
