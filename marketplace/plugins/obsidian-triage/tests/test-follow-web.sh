@@ -33,9 +33,9 @@ printf '[ "$1 $2 $4" = "get --root FIRECRAWL_API_KEY" ] && echo FIRECRAWL_API_KE
 cat > "$tmpdir/saved.mjs" <<EOF
 import { withSavedKey } from "$lib_url";
 const env = { PATH: process.env.PATH, HIMMEL_REPO: "$tmpdir/checkout" };
-console.log([withSavedKey(env, "/nowhere"), withSavedKey({ ...env, FIRECRAWL_API_KEY: "own" }, "/nowhere"), withSavedKey({ PATH: process.env.PATH }, "/nowhere")].map((e) => e.FIRECRAWL_API_KEY ?? "none").join("|"));
+console.log([withSavedKey(env, "/nowhere"), withSavedKey({ ...env, FIRECRAWL_API_KEY: "own" }, "/nowhere"), withSavedKey({ PATH: process.env.PATH }, "/nowhere"), withSavedKey({ ...env, FIRECRAWL_BASE_URL: "https://fc.example" }, "/nowhere")].map((e) => e.FIRECRAWL_API_KEY ?? "none").join("|"));
 EOF
-assert "a saved key is used, a key in the environment wins, no checkout means no key" "saved=key|own|none" "$(node "$tmpdir/saved.mjs" 2>/dev/null)"
+assert "a saved key is used, a key in the environment wins, no checkout means no key, another server never gets the saved one" "saved=key|own|none|none" "$(node "$tmpdir/saved.mjs" 2>/dev/null)"
 
 echo "Test 1: verifyWebClaims — web-verifiable kinds verified on corroborating hit"
 

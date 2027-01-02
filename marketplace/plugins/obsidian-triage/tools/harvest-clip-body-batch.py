@@ -1557,12 +1557,12 @@ class ScrapeChain:
 
 
 def with_saved_key(env):
-    """env plus the Firecrawl key himmel keeps (scripts/lib/himmel-secrets); a key in env wins."""
+    """env plus the Firecrawl key himmel keeps (scripts/lib/himmel-secrets); a key in env wins, and a server of your own gets only that one."""
     import subprocess
     name = "FIRECRAWL_API_KEY"
     roots = [Path(__file__).resolve().parents[4], *([Path(env["HIMMEL_REPO"])] if env.get("HIMMEL_REPO") else [])]
     root = next((r for r in roots if (r / "scripts/lib/himmel-secrets").is_file()), None)
-    if env.get(name) or root is None:
+    if env.get(name) or (env.get("FIRECRAWL_BASE_URL") or "").strip() or root is None:
         return env
     try:
         out = subprocess.run(["bash", str(root / "scripts/lib/himmel-secrets"), "get", "--root", str(root), name],
