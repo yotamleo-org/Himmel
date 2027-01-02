@@ -1,6 +1,7 @@
 package integrity
 
 import (
+	"errors"
 	"maps"
 )
 
@@ -13,7 +14,10 @@ func (c *Checker) onAnchorLine(r *Record, tip, rel, blob string) (bool, error) {
 		return true, nil
 	}
 	hit, ok, err := c.inRecorded(r, "log", "--full-history", "--find-object="+blob, "--format=%H", "-n", "1", tip, "--", ":(top)"+rel)
-	return ok && hit != "", err
+	if err == nil && !ok {
+		err = errors.New("git could not read the history of the file")
+	}
+	return err == nil && hit != "", err
 }
 
 // releaseHasBytes is the release-channel rule: the newest local release tag on

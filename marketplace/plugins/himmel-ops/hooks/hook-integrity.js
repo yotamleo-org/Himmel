@@ -552,10 +552,11 @@ function resolveMismatchInner(context) {
     const ancestor = gitInRecordedRepo(gitDir, ['merge-base', '--is-ancestor', current.anchor, tip]);
     if (!ancestor || ancestor.status !== 0) return deny('anchor rewind');
 
-    const history = gitStdout(gitInRecordedRepo(gitDir, [
+    const history = gitInRecordedRepo(gitDir, [
       'log', '--full-history', `--find-object=${pinned}`, '--format=%H', '-n', '1', tip, '--', ...exactPath(relPath),
-    ]));
-    if (!history) return deny('pinned blob is not on the anchor line');
+    ]);
+    if (!history || history.status !== 0) return deny('the history of the pinned blob could not be read');
+    if (!gitStdout(history)) return deny('pinned blob is not on the anchor line');
 
     const asked = anchorTipNow(gitDir, current.anchor_ref)
       ? '' : gitStdout(gitInRecordedRepo(gitDir, ['rev-parse', '--verify', '--quiet', current.anchor_ref]));
