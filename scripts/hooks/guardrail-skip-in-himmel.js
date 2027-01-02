@@ -27,8 +27,7 @@
 // Usage (from a user-level hook `command`):
 //   <node> guardrail-skip-in-himmel.js <abs-path-to-guardrail.sh>
 //   env GUARDRAIL_BASH=<abs-bash> selects the bash used for the real guardrail
-//   (the installer bakes the resolved git-bash; bare `bash` is a last resort so
-//   a WSL System32 stub on PATH cannot fail the guardrail closed machine-wide).
+//   (the installer bakes the resolved bash; bare `bash` is a last resort).
 'use strict';
 
 const fs = require('node:fs');

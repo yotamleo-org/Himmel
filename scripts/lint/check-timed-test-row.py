@@ -1,0 +1,162 @@
+#!/usr/bin/env python3
+"""Refuse a new test row that holds measured time against a small limit.
+
+Usage: check-timed-test-row.py --range BASE   (from the top of a checkout)
+Judged are the lines that the change adds to test-*.sh and *.test.ts, .js, .mjs, .cjs and .tsx.
+Not judged: a limit of two minutes or more, a limit around a wait (while, until), a lower limit, a here-document,
+and a test with the tier `daily` in scripts/ci/suite-tiers.tsv, which runs in the timing pipeline.
+Exit: 0 clean, 1 findings, 2 cannot evaluate.
+"""
+
+import re
+import subprocess
+import sys
+
+TIERS = "scripts/ci/suite-tiers.tsv"
+TEST = re.compile(r"(?:^|/)(?:test-[^/]*\.sh|[^/]*\.test\.(?:ts|tsx|js|mjs|cjs))$")
+CLOCK = r"(?:\$?\bSECONDS\b|\$?\bEPOCHSECONDS\b|\$\(\s*date \+%s\w*%?\w*\s*\)|\b(?:Date|performance)\.now\(\))"
+SET = re.compile(r"(?:^|[\s;({])(?:local |const |let |var )?(\w+)(?:: number)?\s*=\s*(?=(.+))")
+WAIT = re.compile(r"(?:^|[;&|{(]|\b(?:do|then|else)\b)\s*(?:while|until)\b.*?(?:;\s*do\b|$)|\bsleep \"?\$\(\(.*?\)\)")
+LOOP = re.compile(r"^\s*(?:while|until|for|select)\b(?!.*\bdone\b)")
+ONE_LINE = re.compile(r"(?:^|[;&{(]|\b(?:do|then|else)\b)\s*(?:while|until|for|select)\b.*;\s*done\b")
+RED = r"(?:(?:fail|bad|no|die|throw|process\.exit|(?:exit|return) [1-9])\b|(?:echo|printf)\b[^;]*?[\"']\s*FAIL)"
+HEREDOC = re.compile(r"(?<!<)<<(-?)\s*(['\"\\]?)([A-Za-z_]\w*)\2(?!<)")
+ROOM = 120
+
+
+def git(*args):
+    run = subprocess.run(["git", *args], capture_output=True)
+    if run.returncode:
+        print(f"check-timed-test-row: git {args[0]} failed: {run.stderr.decode('utf-8', 'replace').strip()}", file=sys.stderr)
+        sys.exit(2)
+    return run.stdout.decode("utf-8", "replace")
+
+
+def added(diff):
+    lines = set()
+    for start, count in re.findall(r"^@@ -\S+ \+(\d+)(?:,(\d+))? @@", diff, re.M):
+        lines.update(range(int(start), int(start) + int(count or 1)))
+    return lines
+
+
+def own(text):
+    """The lines of a shell script, with the text of here-documents left empty."""
+    lines, ends = [], []
+    for line in text.split("\n"):
+        if ends:
+            tabs, word = ends[0]
+            if (line.lstrip("\t") if tabs else line) == word:
+                ends.pop(0)
+            lines.append("")
+            continue
+        ends = [(tabs, word) for tabs, _, word in HEREDOC.findall(re.sub(r"\(\(.*?\)\)", "", line))]
+        lines.append(line)
+    return lines
+
+
+def one_of(names):
+    return r"(?:" + "|".join(sorted(map(re.escape, names))) + r")" if names else r"(?!)"
+
+
+def clocks(lines):
+    """Names that hold a time of day, names that hold a span of time, and names that hold a plain number."""
+    stamps, spans, numbers = set(), set(), {}
+    sets = [(m[1], m[2]) for line in lines for m in SET.finditer(line)]
+    restarted = any(name == "SECONDS" for name, _ in sets)
+    for name, value in sets:
+        if restarted and re.match(r"\"?\$\{?SECONDS\b", value):
+            spans.add(name)
+        elif re.match(rf"\"?{CLOCK}\"?\s*(?:[;,)]|$|&&|#)", value):
+            stamps.add(name)
+        elif plain := re.match(r"\"?(\d[\d_]*)\"?\s*(?:;|$|#)", value):
+            numbers[name] = int(plain[1].replace("_", ""))
+    span = rf"(?:{CLOCK}|\$?\b{one_of(stamps)}\b)\s*-\s*(?:{CLOCK}|\$?\{{?\b\w+\b)"
+    for name, value in sets:
+        if name not in stamps and re.match(rf"[\"$(\s]*{span}", value):
+            spans.add(name)
+    if restarted:
+        spans.add("SECONDS")
+    return rf"(?:{span}|\$?\{{?\b{one_of(spans)}\b\}}?)", numbers
+
+
+def waits(lines):
+    """For each line, whether it stands in the body of a loop that waits."""
+    loops = []
+    for line in lines:
+        opens = LOOP.match(line)
+        if not opens and loops and re.search(r"(?:^|;)\s*done\b", line) and not ONE_LINE.search(line):
+            loops.pop()
+        yield any(loops)
+        if opens:
+            loops.append(not re.match(r"\s*(?:for|select)\b", line))
+
+
+def size(limit, numbers):
+    """The value of a number, a name or a product of them; a name that the file does not set counts as 0."""
+    value = 1
+    for word in re.findall(r"\w+", limit):
+        digits = re.match(r"\d[\d_]*", word)
+        value *= int(digits[0].replace("_", "")) if digits else numbers.get(word, 0)
+    return value
+
+
+def findings(text, shell=True):
+    """Yield (number, line) for each row that fails when the computer is slow."""
+    lines = own(text) if shell else text.split("\n")
+    if not re.search(CLOCK, text):
+        return
+    span, numbers = clocks(lines)
+    span += r"(?:[\s)]*/ *1000000\b)?"
+    limit = r"[\"$({\s]*(\w+(?:\s*\*\s*\$?\w+)*)"
+    under = re.compile(
+        rf"{span}[\s)\"}}]*(?:-l[te]|<=?)\s*{limit}"
+        rf"|expect\(\s*(?:Math\.\w+\()?{span}[\s)]*\.toBeLessThan(?:OrEqual)?\({limit}"
+        rf"|{span}[\s)\"}}]*(?:-g[te]|>=?)\s*{limit}(?P<red>(?:(?!\|\||\belse\b).)*?(?:&&|\bthen\b|[;{{)])\s*{RED})?"
+    )
+    room = ROOM * 1000 if re.search(r"%3N|/ *1000000\b" if shell else r"%3N|\.now\(\)", text) else ROOM
+    for number, (line, waiting) in enumerate(zip(lines, waits(lines) if shell else [False] * len(lines), strict=True), 1):
+        if line.lstrip().startswith(("#", "//")):
+            continue
+        row = WAIT.sub(" ", line)
+        own_end = len(row)
+        if re.search(r"(?:\bthen|\{)\s*$", row) and number < len(lines):
+            row += " " + lines[number].strip()
+        for found in under.finditer(row):
+            if found.start() >= own_end:
+                break
+            upper = found[3] is not None
+            if upper and (waiting or not found["red"]):
+                continue
+            if size(next(g for g in found.groups() if g), numbers) < room:
+                yield number, line.strip()
+                break
+
+
+def main(argv):
+    if len(argv) != 3 or argv[1] != "--range":
+        print("usage: check-timed-test-row.py --range BASE", file=sys.stderr)
+        return 2
+    base = git("merge-base", argv[2], "HEAD").strip()
+    daily = {row.split("\t")[0] for row in git("show", f"HEAD:{TIERS}").split("\n") if row.split("\t")[1:2] == ["daily"]}
+    red = 0
+    fields = iter(git("diff", "--name-status", "-z", "-M", "--diff-filter=d", base, "HEAD").split("\0")[:-1])
+    for status in fields:
+        names = [next(fields) for _ in range(2 if status[0] in "RC" else 1)]
+        path = names[-1]
+        if path in daily or not TEST.search(path):
+            continue
+        new = added(git("diff", "-U0", "-M", base, "HEAD", "--", *names))
+        for number, line in findings(git("show", f"HEAD:{path}"), path.endswith(".sh")):
+            if number in new:
+                print(f"{path}:{number}: {line[:300]}")
+                red = 1
+    if red:
+        print("This row turns red when the computer is slow, on any change. Choose what fits:")
+        print("- Wait for the event: a file, a line of output, the end of the process. Then check what it says.")
+        print("- Something must be cut off: let it hang for ten minutes and allow five, or check which limit the program passed on.")
+        print(f"- Speed is the subject: put the row into a shell test of its own with the tier `daily` in {TIERS}.")
+    return red
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))
