@@ -42,7 +42,7 @@ done
 [[ $user =~ ^[a-z_][a-z0-9_-]{0,31}$ ]] || die "no valid operator user"
 [ "$(id -un)" = "$user" ] || die "must run as the operator user $user, not $(id -un)"
 [[ $chief =~ ^[A-Za-z0-9][A-Za-z0-9._-]{2,119}$ ]] || bad chief "a session name"
-[[ $doc =~ ^/[A-Za-z0-9._/-]{1,300}\.md$ ]] || bad doc "an absolute path to a .md handover doc"
+[[ $doc =~ ^/[A-Za-z0-9._/-]+\.md$ ]] && [ "${#doc}" -le 304 ] || bad doc "an absolute path to a .md handover doc"
 [[ $repo =~ ^/[A-Za-z0-9._/-]{1,250}$ ]] || bad repo "an absolute path"
 case "$doc" in *"/../"* | *"/./"* | *"//"*) bad doc "no .. . or // segments" ;; esac
 case "$repo/" in *"/../"* | *"/./"* | *"//"*) bad repo "no .. . or // segments" ;; esac
@@ -57,7 +57,7 @@ self_refused() { die "self-restart refused: the session $session is the chief's 
 found=$(bash "$repo/scripts/t3/chief-thread.sh" --name "$chief" --with-doc 2>/dev/null) \
     || die "nothing sent: no active T3 chief registered as $chief in chief-target.json; register the chief thread first"
 IFS=$'\t' read -r thread registered <<< "$found"
-[[ $thread =~ ^[A-Za-z0-9%:._-]{1,512}$ ]] || die "nothing sent: the registered thread id for $chief is not a plain id"
+[[ $thread =~ ^[A-Za-z0-9%:._-]+$ ]] && [ "${#thread}" -le 512 ] || die "nothing sent: the registered thread id for $chief is not a plain id"
 [ "$session" != "$thread" ] || self_refused
 
 if [ $check -eq 1 ]; then

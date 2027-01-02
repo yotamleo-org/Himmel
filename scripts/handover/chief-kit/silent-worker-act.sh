@@ -3,7 +3,7 @@
 # worker-silent line is never the only thing that happens.
 #
 # Usage: silent-worker-act.sh --doc <chief doc> --fleet <manifest> --bucket <dir> --chief <name>
-#                             [--signal <capped-waker|succession-partial>] <label> <silent-minutes>
+#                             [--signal succession-partial] <label> <silent-minutes>
 #
 # Output, one line, rc 0:
 #   SILENT-ACT <label> none|fresh|done
@@ -17,7 +17,7 @@ set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 usage() { echo "usage: silent-worker-act.sh --doc <chief doc> --fleet <manifest> --bucket <dir> --chief <name> [--signal <signal>] <label> <silent-minutes>" >&2; exit 2; }
 
-doc=""; manifest=""; bucket=""; chief=""; signal="capped-waker"
+doc=""; manifest=""; bucket=""; chief=""; signal="succession-partial"
 while [ "$#" -gt 0 ]; do
     case "$1" in
         --doc) [ "$#" -ge 2 ] || usage; doc="$2"; shift 2 ;;
@@ -47,11 +47,11 @@ bound2=$((bound1 * 2))
 . "$HERE/../../lib/flock.sh" || exit 2
 state="$bucket/silent-act.state"
 
-wdoc="$(jq -r --arg l "$label" '[.workers[]? | select(.label == $l)][0].doc // empty' "$manifest" 2>/dev/null)" || wdoc=""  # swallow-ok: an unreadable manifest names no doc, which owes a row at the relaunch
+wdoc="$(jq -r --arg l "$label" '[.workers[]? | select(.label == $l)][0].doc // empty' "$manifest" 2>/dev/null)" || wdoc=""
 mtime=-
 age=""
 if [ -n "$wdoc" ] && [ -f "$wdoc" ]; then
-    mtime="$(stat -c %Y "$wdoc" 2>/dev/null || stat -f %m "$wdoc" 2>/dev/null)" || mtime=-  # gnu-ok: Linux-only kit; swallow-ok: no write time keys the worker on the label alone
+    mtime="$(stat -c %Y "$wdoc" 2>/dev/null || stat -f %m "$wdoc" 2>/dev/null)" || mtime=-  # gnu-ok: Linux-only kit
     case "$mtime" in ''|*[!0-9]*) mtime=- ;; *) age=$(( ( $(date +%s) - mtime ) / 60 )) ;; esac
 fi
 
@@ -66,13 +66,13 @@ oneline() { printf '%s' "$1" | tr '\r\n\t<>' '    ' | tr -s ' ' | cut -c1-"${2:-
 last_words() {
     local projects="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects" files f title n text
     [ -d "$projects" ] && [ -n "$wdoc" ] && [ -f "$wdoc" ] || return 0
-    files="$(find "$projects" -mindepth 2 -maxdepth 2 -name '*.jsonl' -newer "$wdoc" -exec ls -t -- {} + 2>/dev/null)"  # swallow-ok: an unreadable projects dir yields no transcript and no last words
+    files="$(find "$projects" -mindepth 2 -maxdepth 2 -name '*.jsonl' -newer "$wdoc" -exec ls -t -- {} + 2>/dev/null)"
     while IFS= read -r f; do
         [ -n "$f" ] || continue
-        title="$(head -n 20 "$f" 2>/dev/null | jq -rR 'fromjson? | select(.type == "custom-title" or .type == "agent-name") | .customTitle // .agentName // empty' 2>/dev/null)"  # swallow-ok: an unreadable or non-JSON start names no worker, so the file is skipped  # read-sink-ok: the start of a session file, to match it to this worker's names
+        title="$(head -n 20 "$f" 2>/dev/null | jq -rR 'fromjson? | select(.type == "custom-title" or .type == "agent-name") | .customTitle // .agentName // empty' 2>/dev/null)"  # read-sink-ok: the start of a session file, to match it to this worker's names
         for n in $(printf '%s' "$cands" | tr ',' ' '); do
             case $'\n'"$title"$'\n' in *$'\n'"$n"$'\n'*) ;; *) continue ;; esac
-            text="$(tail -c 1048576 "$f" 2>/dev/null | jq -nrR '[inputs | fromjson? | select(.type == "assistant") | .message.content[]? | select(.type == "text") | .text] | last // empty' 2>/dev/null)"  # swallow-ok: an unreadable tail gives no last words and the line stays as before  # read-sink-ok: the tail of this worker's own transcript, for its last assistant text
+            text="$(tail -c 1048576 "$f" 2>/dev/null | jq -nrR '[inputs | fromjson? | select(.type == "assistant") | .message.content[]? | select(.type == "text") | .text] | last // empty' 2>/dev/null)"  # read-sink-ok: the tail of this worker's own transcript, for its last assistant text
             text="$(oneline "$text" 300 | tr '"' "'")"
             text="${text% }"
             [ -z "$text" ] || printf 'last="%s"' "$text"
@@ -99,11 +99,11 @@ fi
 
 census=""; census_ok=1
 if [ -n "${SILENT_ACT_CENSUS:-}" ]; then
-    census="$(bash "$SILENT_ACT_CENSUS" 2>/dev/null)" || census_ok=0  # swallow-ok: a failed census keeps its readable rows and is flagged unknown, which owes a row and never relaunches
+    census="$(bash "$SILENT_ACT_CENSUS" 2>/dev/null)" || census_ok=0
 else
     # shellcheck source=../../lanes/lib/claude-sessions.sh
     . "${SILENT_ACT_CENSUS_LIB:-$HERE/../../lanes/lib/claude-sessions.sh}" 2>/dev/null || census_ok=0  # read-sink-ok: the test seam beside SILENT_ACT_CENSUS, set only by the suite
-    if declare -F claude_sessions >/dev/null 2>&1; then census="$(claude_sessions 2>/dev/null)" || census_ok=0; else census_ok=0; fi  # swallow-ok: a failed or partial census keeps its readable rows and is flagged unknown
+    if declare -F claude_sessions >/dev/null 2>&1; then census="$(claude_sessions 2>/dev/null)" || census_ok=0; else census_ok=0; fi
 fi
 
 stem=""; stale_session=""; stale_pid=""; stale_hits=0; resume_live=0
@@ -125,7 +125,7 @@ owe_row() {
     local id
     id="$(bash "$HERE/owe.sh" add --bucket "$bucket" --chief "$chief" --kind step \
         --text "silent worker $label ($signal, silent=${silent}m): $1 failed: $(oneline "$2")" \
-        --metadata "$(jq -cn --arg l "$label" --arg d "$wdoc" '{source_label: $l, source_doc: $d}')" 2>/dev/null)" || id=FAILED  # swallow-ok: a ledger that cannot take the row is named FAILED in the output
+        --metadata "$(jq -cn --arg l "$label" --arg d "$wdoc" '{source_label: $l, source_doc: $d}')" 2>/dev/null)" || id=FAILED
     owed="${owed:+$owed,}$id"
 }
 

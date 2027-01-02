@@ -71,20 +71,8 @@ fleet() {
     WM="$WORK/$1/chief.fleet.json"; printf '{"schema":1,"workers":[{"doc":"%s","label":"N1"}]}\n' "$WL" > "$WM"
     rm -f "$STUB/pages"
 }
-capped_tick() { tick_line "N1:FRESH" ok; sed -i 's/ denials=none/ wakerstate=N1:capped denials=none/' "$STUB/tick.line"; }  # gnu-ok: Linux-only kit
 outbox_n() { local n; n="$(grep -c . "$BR/sessions/__chat__/outbox.jsonl" 2>/dev/null)"; echo "${n:-0}"; }
 page_kinds() { cut -d'|' -f1 "$STUB/pages" 2>/dev/null | tr '\n' ','; }
-
-fleet k1; capped_tick
-CHIEF_WAIT_PAGE_CMD="$STUB/page.sh" CHIEF_WAIT_WORKER_SILENT_MIN=30 start "$I" "$WORK/k1.out" --doc "$WD" --workers-from "$WM"
-wait_exit "$WPID"
-check "(k1) the wait ends on the worker-silent wake" "WAKE worker-silent N1 signal=capped-waker" "$(head -n1 "$WORK/k1.out" | cut -d' ' -f1-4)"
-check "(k1) one page went out" "1" "$(grep -c . "$STUB/pages" 2>/dev/null || true)"  # pipefail-ok: none set
-check "(k1) the page carries kind worker-silent" "worker-silent," "$(page_kinds)"
-check "(k1) the page text names the worker and the signal" "1" "$(grep -c '|WORKER-SILENT N1 signal=capped-waker' "$STUB/pages" 2>/dev/null || true)"  # pipefail-ok: none set
-check "(k1) the console bullet says the chief was woken" "1" "$(grep -c '^- [0-9:]* WORKER-SILENT N1 signal=capped-waker.*the chief was woken' "$WD" || true)"  # pipefail-ok: none set
-check "(k1) and no longer says the operator was alerted" "0" "$(grep -c 'the operator was alerted' "$WD" || true)"  # pipefail-ok: none set
-if [ "$rc" = running ]; then kill "$WPID" 2>/dev/null; wait "$WPID" 2>/dev/null; fi
 
 fleet k2; tick_line "N1:FRESH" ok
 : > "$STUB/sp-held"; printf '%s\n' "$WL" > "$STUB/sp-held"
@@ -99,7 +87,10 @@ wait_exit "$WPID"
 if [ "$rc" = running ]; then kill "$WPID" 2>/dev/null; wait "$WPID" 2>/dev/null; fi
 check "(k2) the partial prints one worker-silent wake line" "1" "$(grep -c '^WAKE worker-silent N1 signal=succession-partial' "$WORK/k2.out" || true)"  # pipefail-ok: none set
 check "(k2) the page carries kind worker-silent" "worker-silent," "$(page_kinds)"
-check "(k2) the console bullet is written" "1" "$(grep -c '^- [0-9:]* WORKER-SILENT N1 signal=succession-partial' "$WD" || true)"  # pipefail-ok: none set
+check "(k2) one page went out" "1" "$(grep -c . "$STUB/pages" 2>/dev/null || true)"  # pipefail-ok: none set
+check "(k2) the page text names the worker and the signal" "1" "$(grep -c '|WORKER-SILENT N1 signal=succession-partial' "$STUB/pages" 2>/dev/null || true)"  # pipefail-ok: none set
+check "(k2) the console bullet says the chief was woken" "1" "$(grep -c '^- [0-9:]* WORKER-SILENT N1 signal=succession-partial.*the chief was woken' "$WD" || true)"  # pipefail-ok: none set
+check "(k2) and does not say the operator was alerted" "0" "$(grep -c 'the operator was alerted' "$WD" || true)"  # pipefail-ok: none set
 
 if command -v bun >/dev/null 2>&1 && command -v jq >/dev/null 2>&1; then
     BR="$WORK/bridge"; HM="$WORK/home"; MIR="$WORK/mirror"; mkdir -p "$BR" "$HM" "$MIR"
@@ -110,18 +101,20 @@ if [ -n "${3-}" ]; then exec bun "$ROUTE" reply --kind "$3" "$1" "$2"; fi
 exec bun "$ROUTE" reply "$1" "$2"
 EOF
     chmod +x "$STUB/route-sender.sh"
-    fleet k4; capped_tick
+    fleet k4; tick_line "N1:FRESH" ok
+    printf '%s\n' "$WL" > "$STUB/sp-held"
     ROUTE="$ROUTE" BRIDGE_ROOT="$BR" HOME="$HM" HIMMEL_TEST_FIXTURE=1 HIMMEL_JIRA_MIRROR="$MIR" TELEGRAM_ACCESS_PATH="$WORK/access.json" \
-        MERGE_BLOCK_ALERT_CMD="$STUB/route-sender.sh" MERGE_BLOCK_ALERT_TIMEOUT_SECS=30 CHIEF_WAIT_WORKER_SILENT_MIN=30 CHIEF_WAIT_PAGE_TIMEOUT=40 \
-        start "$I" "$WORK/k4.out" --doc "$WD" --workers-from "$WM"
+        MERGE_BLOCK_ALERT_CMD="$STUB/route-sender.sh" MERGE_BLOCK_ALERT_TIMEOUT_SECS=30 CHIEF_WAIT_PAGE_TIMEOUT=40 \
+        CHIEF_WAIT_TRACKER="$STUB/sp-tracker.sh" CHIEF_WAIT_LOCK_STATUS="$STUB/sp-lock.sh" CHIEF_WAIT_SUCCESSION_SEC=1 \
+        start "$I" "$WORK/k4.out" --doc "$WD" --succession S2 --silent-min 0 --workers-from "$WM"
     n=0; while [ "$n" -lt 400 ]; do kill -0 "$WPID" 2>/dev/null || break; sleep 0.1; n=$((n + 1)); done
     kill -0 "$WPID" 2>/dev/null && kill "$WPID" 2>/dev/null
     wait "$WPID" 2>/dev/null
-    check "(k3) the wake line is printed" "1" "$(grep -c '^WAKE worker-silent N1 signal=capped-waker' "$WORK/k4.out" || true)"  # pipefail-ok: none set
-    check "(k3) the console bullet is written" "1" "$(grep -c '^- [0-9:]* WORKER-SILENT N1 signal=capped-waker' "$WD" || true)"  # pipefail-ok: none set
+    check "(k3) the wake line is printed" "1" "$(grep -c '^WAKE worker-silent N1 signal=succession-partial' "$WORK/k4.out" || true)"  # pipefail-ok: none set
+    check "(k3) the console bullet is written" "1" "$(grep -c '^- [0-9:]* WORKER-SILENT N1 signal=succession-partial' "$WD" || true)"  # pipefail-ok: none set
     check "(k3) the operator outbox gets no line" "0" "$(outbox_n)"
     check "(k3) the router logged the page as silent" "1" "$(grep -c silent "$BR/route.log" 2>/dev/null | head -n1)"
-    ROUTE="$ROUTE" BRIDGE_ROOT="$BR" HOME="$HM" HIMMEL_TEST_FIXTURE=1 HIMMEL_JIRA_MIRROR="$MIR" "$STUB/route-sender.sh" 7 "WORKER-SILENT N1 signal=capped-waker - the chief relaunches it" >/dev/null 2>&1
+    ROUTE="$ROUTE" BRIDGE_ROOT="$BR" HOME="$HM" HIMMEL_TEST_FIXTURE=1 HIMMEL_JIRA_MIRROR="$MIR" "$STUB/route-sender.sh" 7 "WORKER-SILENT N1 signal=succession-partial - the chief relaunches it" >/dev/null 2>&1
     check "(k3c) control: a page with no kind lands in the operator outbox" "1" "$(outbox_n)"
 else
     echo "SKIP: (k3) needs bun and jq"
