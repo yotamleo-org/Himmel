@@ -17,6 +17,7 @@ The numbers in brackets are 95 percent ranges. The ranges for faults found overl
 - Claude Fable 5.2 gave every finding its verdict without knowing which model wrote it. Gemini Neon then judged all 800 findings on the 48 faulty changes again, without seeing the first verdict: the two agreed on 96 % of them (kappa 0.91). By Gemini's count the rows read 39, 41, 39 and 41 found.
 - The wrong findings on the changes without a fault have one grader so far, and that grader is also the model of the last row.
 - Each model read each change once. A second run can differ by a few changes.
+- For these figures the model could run any `git diff`, `git show` and `git log`. The runner now allows only the exact commands a change needs, so a repeated row comes from a reader with a little less freedom.
 
 ## Corrected on 2 January 2027
 
