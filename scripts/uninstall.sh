@@ -387,6 +387,7 @@ _ix_stamps=$(m_index update-built-stamps) || exit 2
 _ix_reap=$(m_index tmp-reap-files) || exit 2
 _ix_phase=$(m_index phase-program) || exit 2
 _ix_phase_log=$(m_index phase-program-logs) || exit 2
+_ix_phi=$(m_index phi-roots) || exit 2
 _ix_profiles=$(m_index launch-profiles) || exit 2
 
 CHANNEL_DIR="$(strip_trailing_slash "$(m_path "$_ix_channel")")"
@@ -2987,6 +2988,57 @@ $(prov_read_units --row project-settings --kind json-elem | jq -r '.path // empt
 EOF
 }
 
+_kept_changed=""
+name_kept() {
+  echo "  kept: $1"
+  _kept_changed="$_kept_changed  - $1"$'\n'
+}
+
+line_without() {
+  UNIT="$1" awk '{ l = $0; sub(/\r$/, "", l) } !d && l == ENVIRON["UNIT"] { d = 1; next } { print } END { exit !d }' "$2"
+}
+
+strip_phi_roots() {
+  local f units u unit last made=0 tmp mode
+  f="$(m_path "$_ix_phi")"
+  [ "$ONLY_PROJECT" -eq 0 ] && [ -f "$f" ] || return 0
+  if [ "$LEDGER_OK" -ne 1 ]; then
+    name_kept "$f — no install record; delete the folders you no longer want protected by hand"
+    return 0
+  fi
+  if ! units="$(prov_read_units --path "$f" --kind line)"; then
+    fail_step "[6/8] protected folders: the install record could not be read"
+    return 0
+  fi
+  while IFS= read -r u; do
+    [ -n "$u" ] || continue
+    unit="$(jq -r '.unit' <<<"$u")"
+    last="$(jq -R -r --argjson u "$u" '(try fromjson catch null) | select(type == "object" and .kind == "line" and .path == $u.path and .unit == $u.unit and (.op == "append" or .op == "removed")) | .op' "$_prov_ledger_path" | tail -n 1)"
+    [ "$last" = append ] || continue
+    if [ -L "$f" ]; then name_kept "$f — a link; delete this line in it by hand: $unit"; continue; fi
+    if ! line_without "$unit" "$f" >/dev/null; then
+      name_kept "$f — the line himmel added was changed or is gone: $unit"
+      prov_read_outcome kept "$u" user-modified
+      continue
+    fi
+    [ "$(jq -r '.fields.file_created' <<<"$u")" != true ] || made=1
+    if [ "$DRY_RUN" -eq 1 ]; then echo "DRY: would take this line out of $f: $unit"; continue; fi
+    tmp="$f.himmel.$$.tmp"
+    mode="$(_prov_mode "$f")" || mode=0600
+    if ( umask 077; line_without "$unit" "$f" > "$tmp" ) && chmod "$mode" "$tmp" && guarded mv -f -- "$tmp" "$f"; then
+      echo "  removed from $f: $unit"
+      prov_read_outcome removed "$u" ours
+    else
+      guarded rm -f -- "$tmp"
+      fail_step "[6/8] protected folders: $f could not be changed"
+      prov_read_outcome failed "$u" step-failed
+    fi
+  done <<<"$units"
+  if [ "$made" -eq 1 ] && [ ! -s "$f" ]; then
+    guarded rm -f -- "$f" || fail_step "[6/8] protected folders: $f could not be removed"
+  fi
+}
+
 unwire_user_files() {
   local _ix _p _dry=0 _probe_rc _hud_units _hu _hud_legacy _hud_sl_still_wired _block_unit _trust_units _tu _ext_rc _ext_text _tpl_file _tpl_text
   local _hud_legacy_unit _hud_legacy_backup _hud_legacy_args
@@ -3207,6 +3259,7 @@ else
     fi
   done
   [ "$HALTED" -eq 1 ] || unwire_user_files
+  [ "$HALTED" -eq 1 ] || strip_phi_roots
   [ "$HALTED" -eq 1 ] || unwire_hermes
   if [ "$HALTED" -eq 1 ]; then
     echo "  project settings: skipped (halted after an earlier failure)"
@@ -3627,12 +3680,6 @@ remove_if_empty() {
   else
     fail_step "[8/8] leftovers: $1 could not be removed"
   fi
-}
-
-_kept_changed=""
-name_kept() {
-  echo "  kept: $1"
-  _kept_changed="$_kept_changed  - $1"$'\n'
 }
 
 profile_refs() {

@@ -188,6 +188,60 @@ if install_and_uninstall foreign_files; then
   else bad "b: not named at the end: $closing"; fi
 fi
 
+record_folder() {
+  ( . "$R/scripts/lib/provenance.sh"
+    prov_begin --writer himmelctl -- seed >/dev/null
+    prov_record append line "$phi" --unit "$1" --post-text "$1" --scope user --class state --field "file_created=$2" >/dev/null
+    prov_end ok >/dev/null ) || exit 1
+}
+folder_list() {
+  phi="$HOME/.config/claude-glm/phi-roots"
+  mkdir -p "${phi%/*}" || exit 1
+}
+uninstall_again() {
+  ( cd "$X/home/proj" && env HOME="$X/home" HIMMEL_UNINSTALL_REAL_HOME=1 bash "$R/scripts/uninstall.sh" --yes --skip-tasks </dev/null ) > "$X/un2.out" 2>&1 \
+    || bad "second uninstall: $(tail -n 8 "$X/un2.out")"
+}
+
+shared_list() {
+  folder_list
+  printf '%s\n' "$X/mine" "$X/own vault" "$X/changed/" > "$phi"
+  chmod 640 "$phi"
+  record_folder "$X/own vault" false
+  record_folder "$X/changed" false
+}
+new_case
+if install_and_uninstall shared_list; then
+  if [ "$(cat "$phi")" = "$X/mine"$'\n'"$X/changed/" ]; then ok "g: only the line setup added to the protected folders goes"
+  else bad "g: the list is now: $(cat "$phi")"; fi
+  if grep -qF -- "- $phi" <<<"$(sed -n '/^NOT touched/,$p' "$X/un.out")"; then ok "g: a line the user changed is named at the end"
+  else bad "g: the changed line is not named"; fi
+  if [ -n "$(find "$phi" -perm 640)" ]; then ok "g: the list keeps its rights"; else bad "g: the rights of the list changed"; fi
+  printf '%s\n' "$X/own vault" >> "$phi"
+  uninstall_again
+  if grep -qxF "$X/own vault" "$phi"; then ok "g: a line the user wrote after the uninstall stays"
+  else bad "g: a second uninstall took the user's line"; fi
+fi
+
+own_list() {
+  folder_list
+  printf '%s\n' "$X/vault" > "$phi"
+  record_folder "$X/vault" true
+}
+new_case
+if install_and_uninstall own_list; then gone "h: a list that himmel made goes when nothing else is in it" "$phi"; fi
+
+unrecorded_list() {
+  folder_list
+  printf '%s\n' "$X/vault" > "$phi"
+  rm -f "$HOME/.himmel/provenance.jsonl"
+}
+new_case
+if install_and_uninstall unrecorded_list; then
+  there "i: without an install record the list stays" "$phi"
+  if grep -qF "$phi — no install record" "$X/un.out"; then ok "i: and is named"; else bad "i: the list is not named"; fi
+fi
+
 linked_parent() {
   mkdir -p "$X/home/proj/elsewhere/afk"
   mv "$X/home/proj/scripts" "$X/scripts-aside"
