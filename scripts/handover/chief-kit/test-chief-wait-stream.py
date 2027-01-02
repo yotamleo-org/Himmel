@@ -1084,7 +1084,7 @@ echo 'HANDLED close-wrapped'
                                           CHIEF_WAIT_STREAM_ADOPT_SEC='.5', CHIEF_WAIT_STREAM_REAP_MAX_SEC='120')
         self.hand_over_busy(env, entered)
         child = self.state()['child']
-        self.until(lambda: time.time() > float(self.state()['handoff']) + 2, seconds=20)
+        self.until(lambda: self.path('reap').exists(), seconds=20)
         self.assertFalse(self.gone(child), 'the busy child was ended inside its step')
         self.assertFalse(self.path('stop').exists())
         gate.touch()

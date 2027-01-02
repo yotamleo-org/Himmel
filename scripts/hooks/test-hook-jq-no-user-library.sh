@@ -85,7 +85,6 @@ scripts/hooks/block-antigravity-read-fence.sh	reach:pre-bash-stash	-	-
 scripts/hooks/block-backend-tier.sh	reach:pre-bash-stash	-	-
 scripts/hooks/block-destructive-commands.sh	pre-bash-rm	-	-
 scripts/hooks/block-docker-privesc.sh	reach:pre-bash-stash	-	-
-scripts/hooks/block-edit-live-settings.sh	reach:pre-bash-stash	-	-
 scripts/hooks/block-edit-on-main.sh	reach:pre-bash-stash	-	-
 scripts/hooks/block-git-stash.sh	pre-bash-stash	-	-
 scripts/hooks/block-graphify-egress.sh	reach:pre-bash-stash	-	-
@@ -214,7 +213,6 @@ scripts/cr/impacted-suites.sh	run	scripts/hooks/check-cr-before-push.sh:355
 scripts/cr/review-round.sh	run	scripts/lib/review-merge-gate.sh:290
 scripts/handover/chief-kit/ready-check.sh	text	scripts/hooks/guard-chief-foreground.sh:238
 scripts/handover/chief-kit/rulings-in-force.sh	text	scripts/hooks/guard-decision-number.sh:101
-scripts/handover/merge-on-green.sh	text	scripts/hooks/guard-t3-thread-tools.sh:127
 scripts/lanes/worker-pr-open.sh	text	scripts/hooks/guard-t3-thread-tools.sh:116
 scripts/lanes/worker-pr-open.sh	text	scripts/lib/lane-grants.sh:458
 scripts/lib/pr-poll-own-comment.sh	run	scripts/hooks/trigger-cr-on-pr-create.sh:192

@@ -28,12 +28,13 @@ export function choose(changes, row, project, value, title) {
   return [...rest, { project, path: row.path, item: row.page.item, title, value: next, back: project === null ? row.choice : was, from: say(was), to: say(next), ...(ask ? { ask } : {}) }];
 }
 
-/** An old value of the history as a change that waits for Save. */
-export function putBack(changes, line, row) {
+/** An old value of the history as a change that waits for Save. view: the project that is shown, which is what the row speaks of; what holds now in another one is not known. */
+export function putBack(changes, line, row, view) {
   const project = line.projectName ?? null, none = project === null ? "Himmel's default" : AS_ALL;
   const value = line.fromLabel ? row?.page.options?.find((o) => o.label === line.fromLabel)?.value : null;
+  const now = row && shown(row, view, []), from = now && (project === null ? labelOf(row, now.common) : project !== view ? undefined : now.own ? labelOf(row, now.value) : AS_ALL);
   return [...changes.filter((c) => c.id !== line.id && (c.project !== project || c.path !== line.path)),
-    { id: line.id, project, path: line.path, item: line.item, title: line.item ?? line.title ?? line.path, value: value ?? null, from: line.toLabel ?? line.to ?? none, to: line.fromLabel ?? line.from ?? none }];
+    { id: line.id, project, path: line.path, item: line.item, title: line.item ?? line.title ?? line.path, value: value ?? null, from, to: line.fromLabel ?? line.from ?? none }];
 }
 
 /** What brings the rows back to how they stood before, also one that changed along with a saved one. A value that came from elsewhere is not written down again. */

@@ -61,14 +61,6 @@ const finishedOrder = (a: Row, b: Row) => newest(ended(a), ended(b)) || byName(b
 
 export const CONTEXT_ATTENTION = 85;
 export type Attention = { row: Row; why: string };
-type AttentionOwner = "operator" | "chief";
-const ATTENTION_REASONS = {
-  BLOCKED: { severity: 0, owner: "chief" },
-  FINDING: { severity: 0, owner: "chief" },
-  context: { severity: 1, owner: "chief" },
-} as const;
-const reason = (kind: keyof typeof ATTENTION_REASONS, text: string): [number, string, AttentionOwner] =>
-  [ATTENTION_REASONS[kind].severity, text, ATTENTION_REASONS[kind].owner];
 export type ProcessOrphan = { pid: number; owner: string; startedAt: number; kind?: "orphan" | "wait" | "stuck" | "t3"; thread?: string | null };
 export type T3Thread = {
   threadId: string; title: string; state: "running" | "waiting" | "blocked" | "finished" | "settled"; waitingOn: "thread" | "reply" | null;
@@ -126,7 +118,7 @@ export function boardChiefOf(rows: Row[], active: string | null, selected: strin
 export type Filters = { lanes: string[]; states: string[]; text: string };
 export const NO_FILTERS: Filters = { lanes: [], states: [], text: "" };
 export type FleetSections = {
-  attention: Record<AttentionOwner, Attention[]>; orphans: Attention[]; processOrphans: ProcessOrphan[]; waits: ProcessOrphan[];
+  attention: Attention[]; orphans: Attention[]; processOrphans: ProcessOrphan[]; waits: ProcessOrphan[];
   running: { console: Row | null; showConsole: boolean; rows: Row[] }[]; pastChiefs: { console: Row | null; showConsole: boolean; rows: Row[] }[]; cadences: Row[];
   finished: { row: Row; hops: Row[] }[]; hops: Record<string, Row[]>;
   counts: { running: number; waiting: number; attention: number; orphaned: number; finished: number; shown: number; live: number; total: number };
@@ -142,10 +134,10 @@ export function fleetSections(rows: Row[], selected: string | null = null, filte
   const finished = (r: Row) => !isLive(r);
   const mine = (r: Row) => !selected || r.name === selected || chiefOf(r, rows) === selected;
   const orphanOf = (r: Row) => (finished(r) ? null : orphanReason(r, rows));
-  const why = (r: Row): [number, string, AttentionOwner] | null => {
+  const why = (r: Row): [number, string] | null => {
     if (finished(r)) return null;
-    if (r.marker === "BLOCKED" || r.marker === "FINDING") return reason(r.marker, r.marker);
-    if (r.usage?.fill != null && r.usage.fill >= CONTEXT_ATTENTION) return reason("context", `context ${Math.round(r.usage.fill)}%`);
+    if (r.marker === "BLOCKED" || r.marker === "FINDING") return [0, r.marker];
+    if (r.usage?.fill != null && r.usage.fill >= CONTEXT_ATTENTION) return [1, `context ${Math.round(r.usage.fill)}%`];
     return null;
   };
   const text = filters.text.trim().toLowerCase();
@@ -155,7 +147,7 @@ export function fleetSections(rows: Row[], selected: string | null = null, filte
     && sessionsVisible(filters)
     && (!filters.states.length || states(r).some((s) => filters.states.includes(s)))
     && (!text || [r.name, r.ticket ?? "", shortName(r.name)].some((s) => s.toLowerCase().includes(text)));
-  const byUrgency = (a: { r: Row; w: [number, string, AttentionOwner?] }, b: { r: Row; w: [number, string, AttentionOwner?] }) =>
+  const byUrgency = (a: { r: Row; w: [number, string] }, b: { r: Row; w: [number, string] }) =>
     a.w[0] - b.w[0] || newest(recency(a.r), recency(b.r)) || byName(a.r, b.r);
 
   const running = rows.filter((r) => !finished(r) && !orphanOf(r) && mine(r)).sort(siblingOrder);
@@ -195,10 +187,7 @@ export function fleetSections(rows: Row[], selected: string | null = null, filte
   const finishedEntries = [...chains.values()].map(([row, ...rest]) => ({ row, hops: rest.reverse() }))
     .sort((a, b) => finishedOrder(a.row, b.row));
 
-  const attention: FleetSections["attention"] = { operator: [], chief: [] };
-  for (const { r, w } of rows.filter(shown).flatMap((r) => { const w = why(r); return w ? [{ r, w }] : []; }).sort(byUrgency)) {
-    attention[w[2]].push({ row: r, why: w[1] });
-  }
+  const attention = rows.filter(shown).flatMap((r) => { const w = why(r); return w ? [{ r, w }] : []; }).sort(byUrgency).map(({ r, w }) => ({ row: r, why: w[1] }));
   const orphans = rows.filter(shown).flatMap((r) => { const o = orphanOf(r); return o ? [{ r, w: [0, o] as [number, string] }] : []; })
     .sort(byUrgency).map(({ r, w }) => ({ row: r, why: w[1] }));
   const owners = new Set(rows.filter(mine).map((r) => r.name));
@@ -213,7 +202,7 @@ export function fleetSections(rows: Row[], selected: string | null = null, filte
     attention, orphans, processOrphans, waits, running: groups, pastChiefs, cadences, finished: finishedEntries, hops,
     counts: {
       running: live.filter((r) => r.state === "running").length, waiting: live.filter((r) => r.state === "waiting for GO").length,
-      attention: attention.operator.length + attention.chief.length, orphaned: orphans.length + processOrphans.length, finished: finishedEntries.length,
+      attention: attention.length, orphaned: orphans.length + processOrphans.length, finished: finishedEntries.length,
       shown: rows.filter(shown).length, live: rows.filter((r) => !finished(r) && shown(r)).length, total: rows.filter(mine).length,
     },
   };

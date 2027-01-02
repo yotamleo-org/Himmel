@@ -3,7 +3,9 @@
 
 Usage: snyk-triage.py <report.json> <list.tsv>
 Prints one line per finding, tab separated: id, rule, file, "settled" or "open", the verdict or why it is open, mark.
-The mark stands for the first and the last line of the finding's path; the list can hold it. Exit 2: cannot read them.
+The mark stands for the first and the last line of the finding's path; the list can hold it. The scanner gives a
+finding a new id when the code around it moves: then the row with the same rule, file and mark counts, if the scan no
+longer has that row's own id. One row settles one finding. Exit 2: cannot read them.
 """
 import functools
 import hashlib
@@ -63,18 +65,28 @@ def main(report, listed):
                 return 'open', f'the check its triage row leans on is gone from {where}'
         return 'settled', row[1]
 
-    said = {}
+    found = []
     for run in (data.get('code') or {}).get('runs') or []:
         for item in run.get('results') or []:
             name = (item.get('fingerprints') or {}).get('identity')
-            if not name:
-                continue
-            path = item['locations'][0]['physicalLocation']['artifactLocation']['uri']
-            now = mark(item)
-            answer = (*state(judged.get(name), item['ruleId'], path, now), now)
-            key = (name, item['ruleId'], path)
-            if key not in said or answer[0] == 'open':
-                said[key] = answer
+            if name:
+                found.append((name, item))
+    present = {name for name, _ in found}
+    left = {}
+    for row in judged.values():
+        if row[0] not in present and row[5]:
+            left.setdefault((row[2], row[3], row[5]), []).append(row)
+
+    said = {}
+    for name, item in found:
+        path = item['locations'][0]['physicalLocation']['artifactLocation']['uri']
+        now = mark(item)
+        if name not in judged and left.get((item['ruleId'], path, now)):
+            judged[name] = left[item['ruleId'], path, now].pop(0)
+        answer = (*state(judged.get(name), item['ruleId'], path, now), now)
+        key = (name, item['ruleId'], path)
+        if key not in said or answer[0] == 'open':
+            said[key] = answer
     for key, answer in said.items():
         print(*key, *answer, sep='\t')
     return 0

@@ -267,6 +267,7 @@ test("J7. Settings: a switch waits for Save, Save writes it, Undo takes it back,
   await seen(page.locator(".hist li")).toHaveCount(2);
   await page.locator(".hist li").nth(1).locator("button").click();
   await seen(page.locator(".keep-what")).toHaveText("1 change");
+  await seen(page.locator("#chg")).toContainText("Commits and pull requests→Himmel's default");
   await shot(page, "history");
 });
 
@@ -291,6 +292,31 @@ test("J7. Settings: a project gets a value of its own in its own file, and goes 
   await seen(page.locator(".whom").first()).toHaveText("As for all projects");
   await seen(page.locator(".keep")).toContainText("Saved");
   expect(own()).not.toContain("CONVENTIONAL_COMMITS");
+});
+
+test("J7. Settings: who looks at another page while Save runs still learns how it ended, and a choice waits until then", async ({ page }) => {
+  let go = () => {};
+  const held = new Promise<void>((done) => { go = done; });
+  await openList(page);
+  await page.route("**/api/settings", async (route) => { await held; await route.continue(); });
+  await power(page).uncheck();
+  await does(page, "save").click();
+  await seen(page.locator(".keep")).toContainText("Saving…");
+  await seen(page.locator(".set-main")).toHaveAttribute("inert", "");
+  await page.locator('.set-list a[href*="set=tickets"]').click();
+  await seen(page.locator("#set-name")).toHaveText("Tickets");
+  go();
+  await seen(page.locator(".keep")).toContainText("Saved");
+  await seen(page.locator(".set-main")).not.toHaveAttribute("inert", "");
+  expect(fileOf(h.home, ".himmel", "himmel.conf")).toContain("CONVENTIONAL_COMMITS=0");
+  await page.locator('.set-list a[href*="set=history"]').click();
+  await seen(page.locator("#set-name")).toHaveText("History");
+  await page.locator(".set-list summary").first().focus();
+  await page.keyboard.press("Enter");
+  const read = page.waitForResponse((r) => r.url().includes("/api/feed"));
+  await page.evaluate(() => dispatchEvent(new Event("hashchange")));
+  await read;
+  await seen(page.locator(".set-list summary").first()).toBeFocused();
 });
 
 test("J7. Settings: a server that is not ready yet is asked again, without a reload", async ({ page }) => {

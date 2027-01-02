@@ -204,8 +204,11 @@ test("a project follows all projects until it has its own value, also one that w
 
 test("an old value of the history waits as a change and goes out by its id", async () => {
   const line = { id: "0123456789ab", path: "a.d", item: "Titles", projectName: "game", from: "1", fromLabel: "On", to: "0", toLabel: "Off" };
-  const back = putBack([], line, mine);
+  const back = putBack([], line, mine, "game");
   expect(back).toMatchObject([{ id: line.id, project: "game", value: "on", from: "Off", to: "On" }]);
+  expect(putBack([], { ...line, to: "1", toLabel: "On" }, mine, "game")[0].from).toBe("Off");
+  expect(putBack([], { ...line, projectName: undefined }, mine, "game")[0].from).toBe("On");
+  expect(putBack([], line, yes, null)[0].from).toBeUndefined();
   let sent: any;
   const r = await saveChanges(async (_: string, body: any) => { sent = body; return { ok: true, j: { results: [{ project: null, path: line.id, ok: true }], rows: [] } }; }, { project: "game", rows: [mine] }, back);
   expect(sent).toMatchObject({ project: "game", changes: [], putBack: [line.id] });

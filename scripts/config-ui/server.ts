@@ -33,14 +33,13 @@ import { readRollupWithJob } from "./rollup";
 import { readCostAsync } from "./cost";
 import { chiefPresent, layersOf } from "./layers";
 import { readChecks } from "./checks";
-import { readSoaks, spawnStateCli } from "./soaks";
 import { machinesReader } from "./machines";
 import { Database } from "bun:sqlite";
 import { judgesFilesStamp, judgesT3Stamp, readFaults, readJudgePaper, readJudges, spawnJudges, type JudgesRead } from "./judges";
 import { judgesDbFile, stateDbJudgesWatermark } from "../state/verdicts.mjs";
 import { t3File } from "./t3-tool-health";
 import { UnknownVersion } from "./status-model";
-import { createStatusReader, noPaths } from "./status-reader";
+import { createStatusReader, noPaths, operatorViewOn } from "./status-reader";
 import { readStart } from "./status-start";
 import { toolHealthRunner } from "./tool-health-runner";
 import { readReviewers } from "./reviewers";
@@ -101,7 +100,6 @@ const STATIC: Record<string, [string, string]> = {
   "/agent-setup.js": ["agent-setup.js", "application/javascript; charset=utf-8"],
   "/cost.js": ["cost.js", "application/javascript; charset=utf-8"],
   "/checks.js": ["checks.js", "application/javascript; charset=utf-8"],
-  "/soaks.js": ["soaks.js", "application/javascript; charset=utf-8"],
   "/judges.js": ["judges.js", "application/javascript; charset=utf-8"],
   "/status.js": ["status.js", "application/javascript; charset=utf-8"],
   "/status-page.js": ["status-page.js", "application/javascript; charset=utf-8"],
@@ -1156,6 +1154,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
       }
       if (path === "/api/rollup") {
         if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
+        if (!operatorViewOn(statusEnv())) return json({ state: "off" });
         return json(redactOut(await readRollupWithJob(env, join(env.HIMMEL_REPORT_CADENCE_ROOT ?? root, "scripts", "eval", "rollup-cadence.sh"))));
       }
       if (path === "/api/layers") {
@@ -1169,11 +1168,6 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
       if (path === "/api/checks") {
         if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
         return json(redactOut(await readChecks(env, statusRepo, now())));
-      }
-      if (path === "/api/soaks") {
-        if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
-        const cli = env.CONFIG_UI_STATE_CLI || join(env.HIMMEL_REPO || stationRoot(root), "scripts", "state", "himmel-state.mjs");
-        return json(redactOut(await readSoaks(env, spawnStateCli(cli, env), now())));
       }
       if (path === "/api/judges" || path === "/api/judges/paper") {
         if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
@@ -1194,6 +1188,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
       }
       if (path === "/api/reviewers") {
         if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
+        if (!operatorViewOn(statusEnv())) return json({ state: "off" });
         const common = env.CR_LEDGER ? "" : gitCommonDir(root);
         return json(redactOut(await readReviewers(env, { crLedger: common ? join(common, "cr-critic-scores.jsonl") : "", now })));
       }

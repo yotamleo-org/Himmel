@@ -1193,15 +1193,18 @@
         "core.yml:test",
         "core.yml:packages",
         "core.yml:build",
+        "lockfile-release-age.yml:started-results",
         "pr.yml:lint",
         "pr.yml:pick",
         "pr.yml:go",
         "pr.yml:part",
+        "pr.yml:whole-lint",
         "pr.yml:arch-package",
         "pr.yml:program",
         "pr.yml:model-run",
         "pr.yml:models",
         "pr.yml:tests",
+        "pr.yml:started-results",
         "test-record.yml:record",
         "test-record.yml:missing"
       ]
