@@ -46,7 +46,7 @@ const pagesOf = (git) => join(git(['rev-parse', '--path-format=absolute', '--git
 
 function patchOf(git, head) {
   const base = git(['merge-base', 'origin/main', head]).trim();
-  return git(['patch-id', '--stable'], { input: git(['diff', base, head]) }).split(' ')[0];
+  return git(['patch-id', '--verbatim'], { input: git(['diff', '-U0', base, head]) }).split(' ')[0];
 }
 
 function pointsOf(git, number, head) {
@@ -68,12 +68,13 @@ function pointsOf(git, number, head) {
   });
 }
 
-const THREADS = 'query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){reviewThreads(first:100){pageInfo{hasNextPage} nodes{isResolved comments(first:1){nodes{url author{login}}}}}}}}';
+const THREADS = 'query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){headRefOid reviewThreads(first:100){pageInfo{hasNextPage} nodes{isResolved comments(first:1){nodes{url author{login}}}}}}}}';
 
 export function openPoints({ repo, slug, number, head, ask }) {
+  const { headRefOid, reviewThreads: threads } = ask(slug, number).data.repository.pullRequest;
+  if (headRefOid !== head) throw new Error(`#${number} stands at ${headRefOid}, not at ${head}`);
   const own = pointsOf(gitIn(repo), number, head).filter((p) => !p.answered)
     .map((p) => `point ${p.point} (${p.severity}) at ${p.place}, read ${p.file}`);
-  const threads = ask(slug, number).data.repository.pullRequest.reviewThreads;
   if (threads.pageInfo.hasNextPage) throw new Error('more than 100 review threads');
   const links = threads.nodes.map((t) => ({ ...t, first: t.comments.nodes[0] }))
     .filter((t) => !t.isResolved && /^coderabbitai(\[bot\])?$/.test(t.first?.author?.login ?? ''))
