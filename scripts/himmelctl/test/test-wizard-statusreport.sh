@@ -793,8 +793,8 @@ echo "$outM1" | jq -e '.summary.red == 0 and .summary.na == 3' >/dev/null \
   || fail "case m1: a clean starter (no .env, no bitbucket build, no handovers/ yet) must read 0 red / 3 n/a (got: $(echo "$outM1" | jq -c '.summary + {items: [.items[] | {id, severity}]}'))"
 echo "$outM1" | jq -e '.items[] | select(.id=="jira-env-keys") | .detail | test("opt-in.*Jira"; "i")' >/dev/null \
   || fail "case m1: jira-env-keys n/a detail must name it opt-in Jira (got: $outM1)"
-echo "$outM1" | jq -e '.items[] | select(.id=="bitbucket-cli-build") | .detail | test("opt-in.*Bitbucket"; "i")' >/dev/null \
-  || fail "case m1: bitbucket-cli-build n/a detail must name it opt-in Bitbucket (got: $outM1)"
+echo "$outM1" | jq -e '.items[] | select(.id=="bitbucket-cli-build") | .detail | test("no longer works with Bitbucket"; "i")' >/dev/null \
+  || fail "case m1: bitbucket-cli-build n/a detail must say that Bitbucket is no longer used (got: $outM1)"
 echo "$outM1" | jq -e '.items[] | select(.id=="handover-wiring") | .detail | test("not initialized yet"; "i")' >/dev/null \
   || fail "case m1: handover-wiring n/a detail must say the inline dir is not initialized yet (got: $outM1)"
 echo "ok: case m1 — clean starter: jira-env-keys, bitbucket-cli-build, handover-wiring all read n/a (0 red)"

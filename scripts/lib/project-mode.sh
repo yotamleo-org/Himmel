@@ -35,7 +35,7 @@ _project_mode_detect_forge() {
         github.com|*.github.com) printf 'github\n' ;;
         *)
             if [ -n "$origin" ] && [ "${1:-}" != quiet ]; then
-                echo "project-mode: origin ($origin) is not on github.com — forge is local-git (set FORGE or git config himmel.forge to choose)" >&2
+                echo "project-mode: origin (${host:-no host}) is not on github.com — forge is local-git (set FORGE or git config himmel.forge to choose)" >&2
             fi
             printf 'local-git\n'
             ;;
@@ -71,19 +71,22 @@ project_mode_tracker() {
 }
 
 project_mode_dropped() {
-    if [ "${FORGE:-}" = bitbucket ] || [ "$(git config --get himmel.forge 2>/dev/null)" = bitbucket ]; then
+    if [ "${FORGE:-}" = bitbucket ] || [ "$(git config --get himmel.forge)" = bitbucket ]; then
         echo "Himmel no longer works with Bitbucket and ignores this setting. To stop this line, remove FORGE=bitbucket or run git config --unset himmel.forge."
     fi
 }
 
 project_mode_forge() {
-    local quiet="" f src
+    local quiet="" f src dropped
     if [ "${1:-}" = --for-guard ]; then
         _project_mode_detect_forge quiet
         return 0
     fi
     [ "${1:-}" = --quiet ] && quiet=quiet
-    [ -n "$quiet" ] || project_mode_dropped >&2
+    if [ -z "$quiet" ]; then
+        dropped=$(project_mode_dropped)
+        [ -z "$dropped" ] || { printf '%s\n' "$dropped" >&2; quiet=quiet; }
+    fi
     f="${FORGE:-}"; src="FORGE"
     [ "$f" != bitbucket ] || f=""
     if [ -n "$f" ]; then

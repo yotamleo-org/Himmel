@@ -40,9 +40,8 @@ _forge_origin_host() {
 
 forge_detect() {
     local f explicit="" origin
-    if [ -n "${FORGE:-}" ] || [ -n "$(git config --get himmel.forge 2>/dev/null)" ]; then
-        explicit=1
-    fi
+    case "${FORGE:-}" in ''|bitbucket) ;; *) explicit=1 ;; esac
+    case "$(git config --get himmel.forge)" in ''|bitbucket) ;; *) explicit=1 ;; esac
     f=$(project_mode_forge --quiet) || return 2
     case "$f" in
         github) printf '%s\n' "$f"; return 0 ;;
@@ -55,7 +54,8 @@ forge_detect() {
     if [ -z "$origin" ]; then
         echo "forge_detect: cannot determine forge — set FORGE=github|local-git|none or add a github.com origin" >&2
     else
-        echo "forge_detect: origin ($origin) is not on github.com — set FORGE=github|local-git|none" >&2
+        origin=$(_forge_origin_host "$origin")
+        echo "forge_detect: origin (${origin:-no host}) is not on github.com — set FORGE=github|local-git|none" >&2
     fi
     return 3
 }

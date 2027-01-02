@@ -194,9 +194,11 @@ assert_eq "an unarmed repo posts nothing" "3" "$(trig_count)"
 assert_eq "pr_create stdout is still just the URL" "https://github.com/acme/widget/pull/42" \
     "$(FORGE=github GH_CMD="$TRIG_STUB" CR_APP=1 TRIG_HEAD=sha-fff forge_pr_create T B main feat/x 2>/dev/null)"
 
-echo "TEST: a project still set to Bitbucket goes on as local git"
-assert_eq "FORGE=bitbucket, bitbucket.org origin" "local-git" \
-    "$(git -C "$REPO" remote set-url origin https://bitbucket.org/ws/repo.git; cd "$REPO" && FORGE=bitbucket forge_detect 2>&1)"
+echo "TEST: a project still set to Bitbucket is found as if nothing were set, and its address is not shown"
+git -C "$REPO" remote set-url origin https://user:tok@bitbucket.org/ws/repo.git
+assert_eq "FORGE=bitbucket, bitbucket.org origin" \
+    "forge_detect: origin (bitbucket.org) is not on github.com — set FORGE=github|local-git|none rc=3" \
+    "$(cd "$REPO" && { FORGE=bitbucket forge_detect 2>&1 | tr '\n' ' '; printf 'rc=%s' "${PIPESTATUS[0]}"; })"
 
 echo "TEST: FORGE=local-git derives the change id from the branch"
 LG_REPO="$TMP_ROOT/lg-repo"

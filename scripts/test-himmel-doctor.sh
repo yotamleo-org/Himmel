@@ -308,7 +308,7 @@ _c4_got="$(c4_run 'https://bitbucket.org/t/r.git' github)"
 git -C "$_c4_repo" config --unset himmel.forge
 if [ "$_c4_got" = "INFO C4-forge" ]; then pass "C4 names a project that is still set to Bitbucket"; else fail "C4 names a project that is still set to Bitbucket -> '$_c4_got'"; fi
 _c4_got="$(c4_run 'https://github.com/o/r.git' bitbucket)"
-if [ -z "$_c4_got" ]; then pass "C4 ignores an inherited FORGE (github origin stays quiet)"; else fail "C4 ignores an inherited FORGE (github origin) -> '$_c4_got'"; fi
+if [ "$_c4_got" = "INFO C4-forge" ]; then pass "C4 names a leftover FORGE=bitbucket"; else fail "C4 names a leftover FORGE=bitbucket -> '$_c4_got'"; fi
 rm -rf "$_c4_repo"
 
 echo "== issue repo: resolve_issue_repo decides on the origin's HOST, not a URL substring =="

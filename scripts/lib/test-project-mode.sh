@@ -104,7 +104,7 @@ d=$(make_dir - himmel.forge=bitbucket) || fixture_fail "dropped host"
 check "the sentence" "Himmel no longer works with Bitbucket and ignores this setting. To stop this line, remove FORGE=bitbucket or run git config --unset himmel.forge." "$(said "$d" project_mode_forge)"
 check "quiet says nothing" "" "$(said "$d" project_mode_forge --quiet)"
 d=$(make_dir https://bitbucket.org/o/r -) || fixture_fail "no setting"
-check "no setting, only the line for any other host" "project-mode: origin (https://bitbucket.org/o/r) is not on github.com — forge is local-git (set FORGE or git config himmel.forge to choose)" "$(said "$d" project_mode_forge)"
+check "no setting, only the line for any other host" "project-mode: origin (bitbucket.org) is not on github.com — forge is local-git (set FORGE or git config himmel.forge to choose)" "$(said "$d" project_mode_forge)"
 
 echo "TEST: every origin of fixtures/forge-origins.tsv (none -> local-git inside a work tree)"
 origins=0

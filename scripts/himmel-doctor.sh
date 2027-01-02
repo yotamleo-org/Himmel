@@ -266,8 +266,8 @@ check_c4() {
     # shellcheck source=scripts/lib/forge.sh
     # shellcheck disable=SC1091
     . "$REPO_ROOT/scripts/lib/forge.sh"
-    local dropped; dropped="$(unset FORGE; project_mode_dropped)"
-    [ -z "$dropped" ] || emit INFO C4-forge "$dropped" "git config --unset himmel.forge"
+    local dropped; dropped="$(project_mode_dropped)"
+    [ -z "$dropped" ] || emit INFO C4-forge "$dropped" "remove FORGE=bitbucket, or git config --unset himmel.forge"
 }
 
 check_c5() {

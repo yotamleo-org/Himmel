@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: a project still set to Bitbucket gets one plain sentence and goes on as local git, in the shell program and the JavaScript one, and the handover merge says it once; Himmel's GitHub plugin asks gh alone, also in a project whose address is on bitbucket.org, and names no Bitbucket key; Luna keeps a bitbucket.org link as an ordinary page, calls that source GitHub, still refuses a GitHub link when it is switched off, and no text or program of the two plugins names Bitbucket
+# evidence: a project still set to Bitbucket gets one plain sentence and is then found as if nothing were set, in the shell program and the JavaScript one, and the handover merge says it once; Himmel's GitHub plugin asks gh alone, also in a project whose address is on bitbucket.org, and names no Bitbucket key; Luna keeps a bitbucket.org link as an ordinary page, calls that source GitHub, still refuses a GitHub link when it is switched off, and no text or program of the two plugins names Bitbucket
 # verify: fix
 # mutate: marketplace/plugins/obsidian-triage/tools/lib/clip-settings.mjs::["repos", ["github.com"]],
 # mutate-with: ["repos", ["github.com", "bitbucket.org"]],
@@ -56,12 +56,13 @@ in_project() { (cd "$box/project" && HOME="$box" "$@" 2>&1); }
 shell_says() { (cd "$box/project" && "$1" 2>&1); }
 out="$(shell_says project_mode_forge)"; rc=$?
 echo "the host, asked in the shell (rc=$rc): $out"
-case "$rc $out" in "0 $sentence"*local-git) ;; *) fail "the shell program does not say the sentence and go on" ;; esac
+case "$rc $out" in "0 $sentence"$'\n'local-git) ;; *) fail "the shell program does not say the sentence and go on" ;; esac
 out="$(in_project node "$root/scripts/lib/project-mode.mjs" forge)"; rc=$?
 echo "the host, asked in JavaScript (rc=$rc): $out"
-case "$rc $out" in "0 $sentence"*local-git) ;; *) fail "the JavaScript program does not say the sentence and go on" ;; esac
+case "$rc $out" in "0 $sentence"$'\n'local-git) ;; *) fail "the JavaScript program does not say the sentence and go on" ;; esac
 out="$(shell_says forge_detect)"; rc=$?
-[ "$rc $out" = "0 local-git" ] || { echo "the host layer (rc=$rc): $out"; fail "the host layer does not go on as local git"; }
+echo "the host layer (rc=$rc): $out"
+case "$rc $out" in "3 forge_detect: origin (bitbucket.org) is not on github.com"*) ;; *) fail "the host layer does not take it as an unknown host" ;; esac
 git -C "$box/project" -c user.name=ev -c user.email=ev -c commit.gpgsign=false commit -q --allow-empty -m init || fail "no commit"
 git -C "$box/project" checkout -q -b handover/demo || fail "no branch"
 out="$(in_project bash "$root/scripts/handover/pr-merge.sh" --dry-run)"; rc=$?

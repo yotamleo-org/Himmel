@@ -50,7 +50,7 @@ function detectForge(o, quiet) {
   const host = originHost(origin);
   if (host === 'github.com' || host.endsWith('.github.com')) return 'github';
   if (origin && !quiet) {
-    process.stderr.write(`project-mode: origin (${origin}) is not on github.com — forge is local-git (set FORGE or git config himmel.forge to choose)\n`);
+    process.stderr.write(`project-mode: origin (${host || 'no host'}) is not on github.com — forge is local-git (set FORGE or git config himmel.forge to choose)\n`);
   }
   return 'local-git';
 }
@@ -75,12 +75,13 @@ export function projectModeTracker(o) {
 
 export function projectModeForge(o = {}) {
   const forGuard = Boolean(o.forGuard);
-  const quiet = Boolean(o.quiet);
+  let quiet = Boolean(o.quiet);
   o = opts(o);
   if (forGuard) return detectForge(o, true);
   const configured = git(['config', '--get', 'himmel.forge'], o);
   if (!quiet && [o.env.FORGE, configured].includes('bitbucket')) {
     process.stderr.write('Himmel no longer works with Bitbucket and ignores this setting. To stop this line, remove FORGE=bitbucket or run git config --unset himmel.forge.\n');
+    quiet = true;
   }
   let f = o.env.FORGE === 'bitbucket' ? '' : o.env.FORGE || '';
   let src = 'FORGE';

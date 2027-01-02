@@ -8,7 +8,7 @@ Himmel could open, check and merge pull requests on Bitbucket Cloud, with a comm
 
 - Himmel works with GitHub, with local git and with no Git host at all.
 - The Bitbucket tool, its backend, its settings, its tests and its pages leave the repository.
-- A project at bitbucket.org is treated like a project at any other host Himmel does not know: local git.
+- A project at bitbucket.org is treated like a project at any other host Himmel does not know.
 - A project that still has `FORGE=bitbucket` or `himmel.forge=bitbucket` gets one sentence that says the setting is ignored and how to remove it. Nothing stops.
 - A Bitbucket token that is still stored goes on being hidden like every other secret.
 
