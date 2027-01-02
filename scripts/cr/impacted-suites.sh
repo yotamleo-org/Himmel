@@ -180,6 +180,7 @@
 set -uo pipefail
 case "${BASH_SOURCE[0]}" in */*) _ah_d="${BASH_SOURCE[0]%/*}" ;; *) _ah_d=. ;; esac
 . "$_ah_d/anchor-handoff.sh" || exit 2
+if type -P jq >/dev/null 2>&1; then jq() { HOME=/dev/null command jq "$@"; }; fi
 export GIT_NO_REPLACE_OBJECTS=1
 FAST_LOCAL_MAX_SECS=15
 FAST_LOCAL_FLOOR="
@@ -1247,6 +1248,16 @@ scripts/*test-*.sh scripts/lib/test-red-control-extraction-lint.sh
 scripts/hooks/* scripts/testing/test-unwired-hooks.sh
 .claude/settings.json scripts/testing/test-unwired-hooks.sh
 .codex/hooks.json scripts/testing/test-unwired-hooks.sh
+.codex/hook-chains.conf scripts/codex/test-codex-hook-parity.sh
+.codex/hook-chains.conf scripts/hooks/test-codex-adapter-e2e.sh
+.codex/hook-chains.conf scripts/hooks/test-codex-plugin-security-hooks.sh
+.codex/hook-chains.conf scripts/hooks/test-codex-sessionstart-hooks.sh
+.codex/hook-chains.conf scripts/hooks/test-codex-stop-hooks.sh
+.codex/hook-chains.conf scripts/hooks/test-mcp-policy.sh
+.codex/hook-chains.conf scripts/hooks/test-session-end-timeout-budget.sh
+.codex/hook-chains.conf scripts/hooks/test-wired-hooks-integrity-resolution.sh
+.codex/hook-chains.conf scripts/t3/test-t3-guard-conformance.sh
+.codex/hook-chains.conf scripts/testing/test-unwired-hooks.sh
 .agents/hooks.json scripts/testing/test-unwired-hooks.sh
 .agents/hooks.json scripts/antigravity/test-antigravity-hook-parity.sh
 .agents/skills.json scripts/antigravity/test-antigravity-hook-parity.sh
@@ -1615,8 +1626,8 @@ read_comments_apart=0
 grep_narrowed() {
     local pf="$1" lf="$2" out="$3" what="$4" p narrow="$work/narrow.d" src="$work/narrow.src" gflags
     shift 4
-    case "$pf" in /* | [A-Za-z]:[\\/]*) ;; *) pf="$PWD/$pf" ;; esac
-    case "$lf" in /* | [A-Za-z]:[\\/]*) ;; *) lf="$PWD/$lf" ;; esac
+    case "$pf" in /*) ;; *) pf="$PWD/$pf" ;; esac
+    case "$lf" in /*) ;; *) lf="$PWD/$lf" ;; esac
     : > "$out" || io_fail "creating the ${what} hit list"
     if [ "$read_comments_apart" -eq 1 ]; then
         : > "$out.comment" || io_fail "creating the ${what} comment hit list"

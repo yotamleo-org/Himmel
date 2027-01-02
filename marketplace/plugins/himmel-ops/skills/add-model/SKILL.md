@@ -106,8 +106,9 @@ the OpenRouter name. A script that must keep a fixed id stands in
 fails on any other. Look through that list: it holds the per-model effort rules in
 `scripts/api-lane/openai-api.mjs`, for example.
 
-`scripts/handover/critics.json` pins the review critics. Leave it unless the ticket names it:
-published review metrics were measured on those pins.
+In `scripts/handover/critics.json` the two Claude rows name `opus` and follow the list on main.
+The other rows are pinned. Leave those unless the ticket names them: published review metrics
+were measured on them.
 
 When a launcher's default body changes, update the test row that prints it (for example
 the `--print-env` rows in `scripts/test-claude-openrouter.sh`) in the same PR.

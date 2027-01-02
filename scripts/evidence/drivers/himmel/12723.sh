@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# evidence: precheck refuses the cron fence while cronie.service runs OOMPolicy=stop, the stage 2 plan installs the policy before the fence and removes the fence before the policy, gate 2-ui judges the himmel-ui peak over 24 hours, and the warden gives a Chrome scope MemoryLow=4G only when the desktop flag is set.
-# not-shown: the VM rehearsal on an Arch pool member, the live systemd units and cgroup files, a real Chrome scope, a real out-of-memory kill and the live fleet API
+# evidence: precheck refuses the cron fence while cronie.service runs OOMPolicy=stop, the stage 2 plan installs the policy before the fence and removes the fence before the policy, gate 2-ui judges the himmel-ui peak over 24 hours, and the warden gives a desktop program (here the Chrome slice) MemoryLow=4G only when the desktop flag is set.
+# not-shown: the VM rehearsal on an Arch pool member, the live systemd units and cgroup files, a real Chrome slice, a real out-of-memory kill and the live fleet API
 # tools: bun
 set -u
 
@@ -69,7 +69,7 @@ import { join } from "node:path";
 const [repo, w] = process.argv.slice(2);
 const { tick } = await import(join(repo, "scripts/station-ops/cgroup-warden.ts"));
 const app = join(w, "cg", "app.slice");
-const scope = "app-com.google.Chrome-1234.scope";
+const scope = "app-com.google.Chrome.slice";
 mkdirSync(join(app, scope), { recursive: true });
 writeFileSync(join(app, scope, "memory.low"), "0\n");
 const run = async (label: string) => {
@@ -88,9 +88,9 @@ const withFlag = await run("desktop flag set");
 writeFileSync(join(w, "result"), `${without.length} ${withFlag.join("|")}\n`);
 TS
 
-echo "== one warden pass over a stand-in Chrome scope"
+echo "== one warden pass over a stand-in Chrome slice"
 HOME="$w" bun "$w/probe.ts" "$repo" "$w" 2>&1 || bad="$bad probe-failed"
-[ "$(cat "$w/result" 2>/dev/null)" = "0 app-com.google.Chrome-1234.scope MemoryLow=4294967296" ] || bad="$bad chrome-protection"
+[ "$(cat "$w/result")" = "0 app-com.google.Chrome.slice MemoryLow=4294967296" ] || bad="$bad chrome-protection"
 
 if [ -z "$bad" ]; then
     echo "EVIDENCE-CLAIM holds"

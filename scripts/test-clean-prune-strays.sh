@@ -10,12 +10,12 @@ CLEAN_GARDEN="$SCRIPT_DIR/worktree.sh"
 
 PASS=0
 FAIL=0
-TMP_ROOT=""
+TMP_REAL=""
 
 # shellcheck disable=SC2317,SC2329  # invoked indirectly via `trap cleanup EXIT`
 cleanup() {
-    if [ -n "$TMP_ROOT" ] && [ -d "$TMP_ROOT" ]; then
-        rm -rf "$TMP_ROOT" 2>/dev/null || true
+    if [ -n "$TMP_REAL" ] && [ -d "$TMP_REAL" ]; then
+        rm -rf "$TMP_REAL" 2>/dev/null || true
     fi
 }
 trap cleanup EXIT
@@ -23,7 +23,10 @@ trap cleanup EXIT
 pass() { echo "  PASS: $1"; PASS=$((PASS+1)); }
 fail() { echo "  FAIL: $1"; if [ $# -ge 2 ]; then printf '    %s\n' "$2"; fi; FAIL=$((FAIL+1)); }
 
-TMP_ROOT=$(mktemp -d)
+TMP_REAL=$(mktemp -d)
+mkdir "$TMP_REAL/real"
+ln -s real "$TMP_REAL/link"
+TMP_ROOT="$TMP_REAL/link"
 TMP_ROOT_UNIX="$TMP_ROOT"
 
 unset T3CODE_HOME T3_USERDATA CLAUDE_CONFIG_DIR HIMMEL_INSTALLED_PLUGINS_JSON
@@ -357,7 +360,7 @@ fi
 if [ ! -d "$WT_LINK" ]; then pass "25: a node_modules link alone does not keep the worktree"; else fail "25: node_modules-link worktree NOT pruned" "$out"; fi
 if [ -f "$SHARED_MODULES/marker" ]; then pass "25: the node_modules symlink target survived the prune"; else fail "25: the node_modules symlink target was deleted" "$out"; fi
 if [ -d "$WT_LEFTWIP" ] && grepq "$(cat "$WT_LEFTWIP/README")" changed; then pass "26: leftovers + tracked edit worktree kept, edit intact"; else fail "26: worktree with a real edit was pruned or lost the edit" "$out"; fi
-if grepq "$(printf '%s\n' "$out" | grep -F "feat/leftwip")" "uncommitted changes.*$WT_LEFTWIP"; then pass "26: WARN reports the kept worktree path"; else fail "26: expected WARN naming the path of feat/leftwip" "$out"; fi
+if grepq "$(printf '%s\n' "$out" | grep -F "feat/leftwip")" "uncommitted changes.*$(cd "$WT_LEFTWIP" && pwd -P)"; then pass "26: WARN reports the kept worktree path"; else fail "26: expected WARN naming the path of feat/leftwip" "$out"; fi
 if grepq "$(git -C "$REPO" show "refs/checkpoints/wt-leftwip-autosave:README" 2>/dev/null)" changed; then pass "26: the real edit is saved under refs/checkpoints"; else fail "26: the checkpoint for feat/leftwip does not hold the edited README" "$out"; fi
 if [ -d "$WT_LEFTNEW" ] && [ -f "$WT_LEFTNEW/design-note.md" ]; then pass "27: leftovers + untracked real file worktree kept"; else fail "27: worktree with an untracked real file was pruned" "$out"; fi
 if grepq "$(printf '%s\n' "$out" | grep -F "feat/leftnew")" "design-note\.md"; then pass "27: WARN names the untracked real file"; else fail "27: expected WARN naming design-note.md for feat/leftnew" "$out"; fi
@@ -394,6 +397,7 @@ export HANDOVER_DIR="$TMP_ROOT/handover-root" HANDOVER_REGISTRY="$TMP_ROOT/hando
 mkdir -p "$HANDOVER_DIR"
 WT_IDLE="$REPO/.claude/worktrees/idle"
 git -C "$REPO" worktree add -q "$WT_IDLE" -b own/idle >/dev/null 2>&1
+WT_IDLE=$(cd "$WT_IDLE" && pwd -P)
 idle_gd=$(git -C "$WT_IDLE" rev-parse --absolute-git-dir)
 touch -t 201901010000 "$WT_IDLE/README"
 git -C "$WT_IDLE" update-index --refresh >/dev/null

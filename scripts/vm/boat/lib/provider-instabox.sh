@@ -35,9 +35,13 @@ instabox_has_image() {
 }
 
 instabox_start() {
-    local machine="$1" org="$2" snapshot="$3" why
-    instabox_room "$org" "$4" || return 1
-    INSTA_CLI_SECS=60 instabox_cli create --name "$machine" --org "$org" --snapshot "$snapshot" --delete-after "$((TIMEOUT + 900))s" \
+    local machine="$1" org="$2" snapshot="$3" config="$4" why
+    shift 4
+    [ "$#" -gt 0 ] || set -- --snapshot "$snapshot" --delete-after "$((TIMEOUT + 900))s"
+    instabox_room "$org" "$config" || return 1
+    now
+    printf '%s\n' "$NOW" >"$SCRATCH/began"
+    INSTA_CLI_SECS=60 instabox_cli create --name "$machine" --org "$org" "$@" \
         --auto-suspend 0 --no-vault --secrets none --fail-fast --no-wait --json </dev/null >"$SCRATCH/created" || {
         if jq -e '.error.code == "rate_limited"' "$SCRATCH/created" >/dev/null 2>&1 &&
             INSTA_CLI_SECS=60 instabox_cli ls --json </dev/null |
@@ -82,13 +86,25 @@ instabox_stop() {
     done
 }
 
+instabox_pack() (
+    objects=$(git -C "$WT" rev-parse --path-format=absolute --git-path objects) && mkdir -p "$SCRATCH/sent" && cd "$WT" || exit 1
+    export GIT_OBJECT_DIRECTORY="$SCRATCH/sent" GIT_ALTERNATE_OBJECT_DIRECTORIES="$objects" GIT_AUTHOR_NAME=pool GIT_AUTHOR_EMAIL=pool@localhost GIT_COMMITTER_NAME=pool GIT_COMMITTER_EMAIL=pool@localhost
+    commit=$(git commit-tree "$head^{tree}" -p "$SEND_TREE" -m sync </dev/null) &&
+        printf '%s\n^%s\n' "$commit" "$SEND_TREE" | git -c pack.useBitmaps=false pack-objects --revs --thin --stdout -q >"$SCRATCH/sent.pack" && printf '%s\n' "$commit" >"$SCRATCH/sent.commit"
+)
+
 instabox_copy() {
-    local dest="$1" url="$2" head="$3"
-    if [ -n "$SEND_TREE" ]; then
-        tar -C "$SCRATCH/send" -cf - . | instabox_cli exec "$INSTA_ID" --stdin --timeout 300 -- sh -c \
-            "mkdir '$dest' && tar -C '$dest' -xf - && cd '$dest' && git init -q &&
-                git remote add origin '$url' && git remote set-url --push origin no-push && git add -A -f &&
-                git -c user.name=pool -c user.email=pool@localhost commit -q --allow-empty -m sync" >/dev/null
+    local dest="$1" url="$2" head="$3" under="$4" tree commit said
+    if [ -n "$under" ]; then
+        tree=$(git -C "$WT" rev-parse "$head^{tree}") && read -r commit <"$SCRATCH/sent.commit" || return 1
+        said=$(instabox_cli exec "$INSTA_ID" --stdin --timeout 300 -- sh -c \
+            "mkdir '$dest' && cd '$dest' && git init -q &&
+                git remote add origin '$url' && git remote set-url --push origin no-push &&
+                { GIT_TERMINAL_PROMPT=0 timeout 240 git fetch -q --depth=1 '$url' $under </dev/null || { cat >/dev/null; echo no-github; exit 1; }; } &&
+                git index-pack --stdin --fix-thin >/dev/null && git checkout -q --detach $commit &&
+                git rev-parse 'HEAD^{tree}' | grep -qx $tree" <"$SCRATCH/sent.pack") && return
+        [ "$said" != no-github ] || log "the machine could not get the public commit $under from GitHub, so the job did not start; this is no test result"
+        return 1
     elif [ -n "$WT" ]; then
         instabox_cli exec "$INSTA_ID" --stdin --timeout 300 -- sh -s -- "$dest" "$url" "$head" >/dev/null <<'CHECKOUT'
 mkdir "$1" && cd "$1" && git init -q &&

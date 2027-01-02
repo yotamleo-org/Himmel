@@ -5,10 +5,9 @@ import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } f
 import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { startServer, projectFlags } from "../server";
+import { startServer } from "../server";
 import { isProtected, loadFeed, readProjects, saveFeed } from "../projects";
 import { stubKeychain, stubKeyring } from "./keyring-stub";
-const KP = "HIMMEL";
 
 const STUB = join(import.meta.dir, "stub-himmelctl.js");
 const TOKEN = "t".repeat(64);
@@ -162,33 +161,6 @@ test("8922: a 40-character project name is shown whole in /api/projects, its fee
   const feed = await get(port, "/api/feed?project=" + encodeURIComponent(long));
   expect(feed.status).toBe(200);
   expect((await feed.json()).rows.map((r: { id: string }) => r.id)).toContain("longbad");
-});
-
-test("5494: the --project flag is read repeated and as --project=KEY, and a launch with none narrows nothing", () => {
-  expect(projectFlags(["bun", "server.ts", "--project", "SALUS", "--port", "0", "--project=HIMMEL"])).toEqual(["SALUS", "HIMMEL"]);
-  expect(projectFlags(["bun", "server.ts", "--port", "0"])).toEqual([]);
-  expect(projectFlags(["bun", "server.ts", "--project"])).toEqual([]);
-});
-
-test("5494 launch place: from an adopter repo cwd naming its own JIRA_PROJECT_KEY, /api/roadmap still lists every mirrored project", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "board-launch-"));
-  cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
-  const home = join(dir, "home"), adopter = join(dir, "adopter");
-  mkdirSync(home); mkdirSync(adopter);
-  writeFileSync(join(adopter, ".env"), "JIRA_PROJECT_KEY=ABC\n");
-  const root = join(home, ".himmel", "state", "jira-mirror");
-  for (const key of ["HIMMEL", "ABC"]) {
-    mkdirSync(join(root, key), { recursive: true });
-    writeFileSync(join(root, key, `${key}-1.md`), ["---", `key: "${key}-1"`, `status: "To Do"`, `statusCategory: "To Do"`, `labels: []`, `fixVersions: ["v1.1.2"]`, "---", "", `# ${key}-1: t`, ""].join("\n"));
-    writeFileSync(join(root, `${key}.versions.tsv`), "v1.1.2\tfalse\t\n");
-  }
-  const s = startServer({ onIdle: () => {}, port: 0, token: TOKEN, root: adopter, projectRoot: adopter, legsScript: join(dir, "none.sh"),
-    env: { PATH: process.env.PATH, HOME: home, CONFIG_UI_HIMMELCTL: STUB, CONFIG_UI_IDLE_MS: "60000" } });
-  cleanups.push(() => s.stop());
-  const r = await (await get(s.port, "/api/roadmap")).json();
-  expect(r.projects).toEqual(["ABC", "HIMMEL"]);
-  expect(r.tickets.map((t: { id: string }) => t.id)).toEqual(["ABC-1", `${KP}-1`]);
-  expect((await (await get(s.port, "/api/sources")).json()).sources).toEqual(["jira"]);
 });
 
 test("a same-name project never reads the feed another checkout saved", () => {

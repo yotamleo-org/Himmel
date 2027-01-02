@@ -136,9 +136,8 @@ if [ "$INLINE" -eq 0 ] && [ ! -d "$HDIR" ]; then
     exit 2
 fi
 
-# shellcheck disable=SC1003  # '\\' is a literal backslash for tr, not a quote escape
 if [ "$INLINE" -eq 0 ]; then
-    HDIR="$(cd "$HDIR" && pwd | tr '\\' '/')"
+    HDIR="$(cd "$HDIR" && pwd)"
 fi
 
 if [ -z "$ENV_FILE" ]; then

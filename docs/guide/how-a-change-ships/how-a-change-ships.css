@@ -1,4 +1,4 @@
-/* How a change ships: the three-level delivery graph. Colours come from ../dev-graph/tokens.css. */
+/* How a change ships: the three-level delivery graph. Colours come from tokens.css. */
 *, *::before, *::after { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--font-ui); font-size: var(--fs-base); line-height: 1.55; overflow-wrap: anywhere; }
 .wrap { max-width: 1120px; margin: 0 auto; padding: var(--s4); container-type: inline-size; }

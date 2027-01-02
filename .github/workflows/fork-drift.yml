@@ -68,6 +68,17 @@ jobs:
           DRY_RUN_LOOKUP: live
         run: bash scripts/ci/fork-drift-issue.sh "${{ steps.guard.outputs.rc }}" drift-report.txt
 
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        if: ${{ !cancelled() }}
+        with:
+          bun-version-file: .bun-version
+      - name: One issue per published fault in a Bun package
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DRY_RUN: ${{ inputs.dry_run && '1' || '0' }}
+        run: bash scripts/ci/bun-audit-issues.sh
+
       - name: Job summary
         if: always()
         run: |

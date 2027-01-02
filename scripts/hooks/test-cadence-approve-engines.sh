@@ -243,6 +243,13 @@ assert "x-media-fetch.py: command substitution -> refused" PASS \
     "$(decide_with_hook "$HOOK" "$(j_bash_cwd "PYTHONUTF8=1 uv run --python 3.12 python \"${X_MEDIA_FETCH_ABS}\" --apply-digest \"\$(whoami).md\" --digest-file \"digest.json\"" "$VAULT_FIXTURE_MIXED")")"
 assert "x-media-fetch.py: right suffix, wrong root -> refused" PASS \
     "$(decide "$(j_bash "PYTHONUTF8=1 uv run --python 3.12 python \"C:/tmp/evil/${X_MEDIA_FETCH_ENG}\" --apply-digest clip.md --digest-file d.json")")"
+RELATED_ABS="${ROOT_MIXED}/marketplace/plugins/obsidian-triage/tools/related-notes.py"
+assert "related-notes.py: vault and clip" ALLOW \
+    "$(decide_with_hook "$HOOK" "$(j_bash_cwd "python3 \"${RELATED_ABS}\" \"${VAULT_FIXTURE_MIXED}\" \"Clippings/a clip.md\"" "$VAULT_FIXTURE_MIXED")")"
+assert "related-notes.py: a clip outside the vault -> refused" PASS \
+    "$(decide_with_hook "$HOOK" "$(j_bash_cwd "python3 \"${RELATED_ABS}\" \"${VAULT_FIXTURE_MIXED}\" \"/etc/hosts\"" "$VAULT_FIXTURE_MIXED")")"
+assert "related-notes.py: any flag -> refused" PASS \
+    "$(decide_with_hook "$HOOK" "$(j_bash_cwd "python3 \"${RELATED_ABS}\" --config x" "$VAULT_FIXTURE_MIXED")")"
 assert "ensure-deps.sh: bare bash invocation" ALLOW \
     "$(decide "$(j_bash "bash \"${ENSURE_DEPS_ABS}\"")")"
 

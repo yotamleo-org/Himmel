@@ -56,7 +56,7 @@ _vault_norm() {
 }
 
 _vault_abs() {
-  case "$1" in /* | [A-Za-z]:[/\\]*) return 0 ;; esac
+  case "$1" in /*) return 0 ;; esac
   return 1
 }
 

@@ -12,7 +12,7 @@ Install [Claude Code](https://claude.com/claude-code) first. The wizard checks t
 git clone https://github.com/yotamleo-org/Himmel ~/himmel   # env-literal-ok: canonical
 cd ~/path/to/your-project
 node ~/himmel/scripts/himmelctl/bin.js install --scope project
-# no node? run bash ~/himmel/scripts/himmelctl/bootstrap.sh instead: installs Node and starts the wizard; without a terminal, run the install line afterwards
+# no node? bash ~/himmel/scripts/himmelctl/bootstrap.sh names what is missing and the line to install it; it installs nothing
 ```
 
 Four terms:

@@ -81,7 +81,6 @@ _prov_canon_partial() {
         rest="/${p##*/}$rest"
         p="${p%/*}"
         [ -n "$p" ] || p=/
-        case "$p" in [A-Za-z]:) p="$p/"; [ -d "$p" ] || return 1 ;; esac
     done
     head=$(canon_path_native "$p") || return 1
     printf '%s%s\n' "${head%/}" "$rest"
@@ -89,16 +88,13 @@ _prov_canon_partial() {
 
 _prov_abs_path() {
     local p="$1" dir base
-    case "$p" in /*|[A-Za-z]:/*) ;; *) p="$PWD/$p" ;; esac
+    case "$p" in /*) ;; *) p="$PWD/$p" ;; esac
     while [ "${#p}" -gt 1 ] && [ "${p%/}" != "$p" ]; do
-        case "$p" in [A-Za-z]:/) break ;; esac
         p="${p%/}"
     done
-    case "$p" in [A-Za-z]:/) dir=$(_prov_canon_partial "$p") || return 1; printf '%s/' "${dir%/}"; return 0 ;; esac
     base="${p##*/}"
     dir="${p%/*}"
     [ -n "$dir" ] || dir=/
-    case "$dir" in [A-Za-z]:) dir="$dir/" ;; esac
     dir=$(_prov_canon_partial "$dir") || return 1
     if [ "$base" = "" ]; then printf '%s' "${dir:-/}"; else printf '%s/%s' "${dir%/}" "$base"; fi
 }

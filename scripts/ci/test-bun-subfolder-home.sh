@@ -235,7 +235,7 @@ check_folder_static() {
     while IFS= read -r ap; do
       [ -n "$ap" ] || continue
       anc_resolved="$(resolve_file "$root/$anc" "$ap")" || continue
-      if ! printf '%s' "$resolved_list" | grep -qxF -- "$anc_resolved"; then
+      if ! grep -qxF -- "$anc_resolved" <<< "$resolved_list"; then
         printf '%s: missing ancestor preload %s (from %s/bunfig.toml)\n' "$dir" "$ap" "$anc"
         return 1
       fi

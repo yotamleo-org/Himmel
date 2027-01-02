@@ -424,7 +424,7 @@ wt_path=$(printf '%s\n' "$out" | grep -o '/[^ ]*\.worktree' | head -1)
 run_dir="${wt_path%/*}"
 if [ "$rc" -eq 2 ] && [ "$(cat "$WT/tracked.txt")" = base ] &&
     [ "$(cat "$WT/tracked2.txt")" = dirty-second ] && [ "$(cat "$WT/tracked3.txt")" = dirty-third ] &&
-    [ -f "$run_dir/2.worktree" ] && printf '%s\n' "$out" | grep -Fq "saved backups remain in '$run_dir'"; then
+    [ -f "$run_dir/2.worktree" ] && grep -Fq "saved backups remain in '$run_dir'" <<< "$out"; then
     pass "(w) checkout failure stops before later paths change and names the saved backups"
 else
     fail "(w) rc=$rc third='$(cat "$WT/tracked3.txt")' out='$out' (expected immediate stop with backup location)"

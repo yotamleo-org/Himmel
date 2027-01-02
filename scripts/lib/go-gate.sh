@@ -17,6 +17,7 @@
 # Both functions: sourceable from hooks and scripts, `return`-only (never
 # `exit`), no `set -e` toggling. bash 3.2-safe.
 
+if type -P jq >/dev/null 2>&1; then jq() { HOME=/dev/null command jq "$@"; }; fi
 [ -n "${LC_ALL:-}${LANG:-}" ] || export LANG=C
 
 # chief_worker — rc 0 for a chief worker (HIMMEL_CONSOLE_LEG), a judge (HIMMEL_CONSOLE_JUDGE), a signer session (HIMMEL_SIGNER) or a judge desk (HIMMEL_CONSOLE_JUDGE_NOVERDICT set, not 0); LEG, JUDGE and SIGNER are falsy only as empty, 0, false, off or no, case-insensitive, whitespace-stripped.
@@ -774,7 +775,7 @@ go_header_lines() {
     [ -z "$h" ] || printf '%s\n' "$h"
 }
 
-# shellcheck disable=SC2034  # read by auto-go.sh and chief-duty-sweep.sh, which source this file
+# shellcheck disable=SC2034  # read by chief-duty-sweep.sh, which sources this file
 GO_JUDGE_PENDING_STALE_SECS=3600
 
 go_judge_pending_file() {
@@ -1691,15 +1692,17 @@ _go_pr_hold() (
     [ -n "$keys" ] || [ "$keyless" -eq 1 ] || held "PR $pr's title carries no ticket key, so its labels cannot be read"
     for key in $keys; do
         if [ -n "${JIRA_CMD:-}" ]; then
-            out=$("$JIRA_CMD" get "$key" 2>/dev/null) || held "cannot read $key from Jira"
+            jira=("$JIRA_CMD")
         else
             common=$(git -C "$anchor" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) \
                 || held "cannot read $key from Jira"
-            out=$(JIRA_PROJECT_KEY="${JIRA_PROJECT_KEY:-HIMMEL}" node "$(dirname "$common")/scripts/jira/dist/index.js" get "$key" 2>/dev/null) \
-                || held "cannot read $key from Jira"
+            jira=(env JIRA_PROJECT_KEY="${JIRA_PROJECT_KEY:-HIMMEL}" node "$(dirname "$common")/scripts/jira/dist/index.js")
         fi
-        case "$out" in "$key"$'\t'*) ;; *) held "Jira's answer for $key is not a ticket line" ;; esac
-        for label in $(printf '%s\n' "$out" | sed -n 's/^Labels: //p' | head -n 1 | tr ',' ' '); do
+        if ! out=$("${jira[@]}" get "$key" --json 2>/dev/null); then held "cannot read $key from Jira"; fi
+        if ! labels=$(printf '%s\n' "$out" | jq -nr --arg k "$key" 'input | if .key == $k and (.fields.labels | type == "array" and all(type == "string")) then .fields.labels[] else error("data") end' 2>/dev/null); then
+            held "Jira's answer for $key is not the ticket's data"
+        fi
+        for label in $labels; do
             case "$label" in
                 held|operator-gated|operator-decision|operator|operator-present) held "$key carries the label $label" ;;
             esac

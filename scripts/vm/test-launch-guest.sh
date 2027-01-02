@@ -19,8 +19,8 @@ printf 'do the thing\n' > "$tmp/repo/prompt.txt"
 cat > "$tmp/vms.json" <<'J'
 {
   "ubuntu_new": { "os": "ubuntu", "ssh_port": 2222, "user": "himmel" },
-  "winguest":          { "os": "windows", "ssh_port": 2223, "user": "himmel" },
-  "teststation": { "os": "windows", "kind": "station", "host": "teststation" },
+  "otherguest":        { "os": "fedora", "ssh_port": 2223, "user": "himmel" },
+  "teststation": { "os": "ubuntu", "kind": "station", "host": "teststation" },
   "ubuntu_new;id": { "os": "ubuntu", "ssh_port": 2225, "user": "himmel" },
   "ubuntu_station": { "os": "ubuntu", "kind": "station", "ssh_port": 2224, "user": "himmel" }
 }
@@ -45,8 +45,8 @@ rc=0; out="$(run teststation "$P")" || rc=$?
 check "station vm: exit 2" "$rc" "2"
 rc=0; out="$(run ubuntu_station "$P")" || rc=$?
 check "ubuntu station with port and user: exit 2" "$rc" "2"
-rc=0; out="$(run winguest "$P")" || rc=$?
-check "windows vm: exit 2 (ubuntu guests only)" "$rc" "2"
+rc=0; out="$(run otherguest "$P")" || rc=$?
+check "other guest: exit 2 (ubuntu guests only)" "$rc" "2"
 rc=0; out="$(run ubuntu_new "$tmp/repo/missing.txt")" || rc=$?
 check "missing prompt file: exit 2" "$rc" "2"
 rc=0; out="$(run 'ubuntu_new;id' "$P")" || rc=$?

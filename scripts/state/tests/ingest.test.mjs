@@ -187,7 +187,6 @@ function putEntry(w, o = {}) {
   wf('prs.tsv', tsv);
   wf('queue.line', docRead === 'ok' ? `${queue}\n` : '');
   wf('owner_keys', '');
-  wf('cloud_keys', '');
   wf('tick_unowned', '');
   return { dir, obs, name: dirName, lo, meta: m };
 }

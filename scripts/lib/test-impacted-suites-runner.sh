@@ -27,7 +27,7 @@ if [ "$rc" -eq 1 ] && [ ! -e "$REPO_ROOT/scripts/$retired" ]; then
 else
     fail "the retired fleet page still exists or has source/CI references (grep rc=$rc): $references"
 fi
-retired_match() { printf '%s\n' "$1" | grep -qE "$retired_ref"; }
+retired_match() { grep -qE "$retired_ref" <<< "$1"; }
 for shape in "scripts/$retired/server.ts" "import { scrub } from \"../$retired/server\";" \
     "run: bun test scripts/$retired --coverage" "benign ^scripts/(luna-vitals|$retired|observability)/" "never parses it in $retired."; do
     if retired_match "$shape"; then pass "the retired-page pattern matches the old shape: $shape"; else fail "the retired-page pattern misses the old shape: $shape"; fi

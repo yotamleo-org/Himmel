@@ -7,6 +7,7 @@
 const EXACT_FILES = [
   "scripts/lib/pair-scope.sh",
   "scripts/cr/critic-pair.cjs",
+  "scripts/cr/critic-model.sh",
   "scripts/cr/critics.json",
   "scripts/handover/set-impl-family.sh",
   "scripts/handover/critics.json",

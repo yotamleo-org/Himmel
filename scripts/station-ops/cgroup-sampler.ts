@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 import { spawn, spawnSync } from "node:child_process";
-import { chmodSync, closeSync, existsSync, fchmodSync, fstatSync, fsyncSync, mkdirSync, openSync, readFileSync, readSync, renameSync, writeFileSync, writeSync } from "node:fs";
+import { appendFileSync, chmodSync, closeSync, existsSync, fchmodSync, fstatSync, fsyncSync, mkdirSync, openSync, readFileSync, readSync, renameSync, writeFileSync, writeSync } from "node:fs";
 import { cpus, homedir, hostname } from "node:os";
 import { basename, dirname, join } from "node:path";
 
@@ -17,10 +17,10 @@ export type Event = { ts: string; cause: string; unit: string; class?: string; c
 export type Abort = { unit: string; class: string; reason: string };
 export type Cron = { state: string; restarts: number | null; oom_policy: string | null };
 export type Peak = (dir: string, cgroupId: number | null) => number | null;
-export type Proc = { pid: number; ppid: number; name: string; kind: string | null; ticks: number; active: boolean };
+export type Proc = { pid: number; ppid: number; name: string; kind: string | null; ticks: number; active: boolean; ageS?: number };
 export type Procs = Record<string, Proc[]>;
 type Owners = Record<string, { id: string; title: string }[]>;
-export type Alert = { cause: "overload" | "scans"; command?: string; unit: string; text: string };
+export type Alert = { cause: "overload" | "scans" | "machine"; command?: string; unit: string; text: string };
 export type Options = { cpus?: number; procs?: Procs; tellChief?: (text: string) => void; lagMs?: number | null; env: Env; probes?: Probes; notify?: (argv: string[]) => void; stopped?: string[]; journal?: (unit: string, since: string) => string | null; fleet?: boolean | null; peak?: Peak };
 
 const SOURCE = "sampler";
@@ -40,18 +40,23 @@ const LOCK_WAIT_S = 30;
 const TS_KEY = Buffer.from('"ts":"');
 const SIGNAL_CAUSES = ['"cgroup-oom"', '"abort"', '"overload"', '"scans"'];
 const COPIES: Record<string, number> = { scan: 4, lint: 3 };
+const DESKTOP_WAIT_SHARE = 0.05;
+const MACHINE_AGE_S = 600;
+const CLOCK_TICKS = 100;
 const SEND_TRIES = 3;
 const SEND_AGAIN_MS = 20_000;
-const T3_WINDOW = "app-com.t3tools.T3Code.slice";
 
 const home = (env: Env) => env.HOME || homedir();
 const samplesFile = (env: Env) => env.HIMMEL_CGROUP_SAMPLES || join(home(env), ".himmel", "cgroup-samples.jsonl");
 const eventsFile = (env: Env) => env.HIMMEL_CGROUP_EVENTS_LEDGER || join(home(env), ".himmel", "cgroup-events.jsonl");
+const newsFile = (env: Env) => join(home(env), ".himmel", "state", "chief-news.tsv");
 const unitFile = (env: Env) => join(env.XDG_CONFIG_HOME || join(home(env), ".config"), "systemd", "user", "himmel-cgroup-sampler.service");
+
+const wardenFile = (env: Env, name: string) => join(env.HIMMEL_CGROUP_STATE_DIR || join(home(env), ".himmel", "state"), "cgroup-warden", name);
 
 function readClasses(env: Env): Record<string, Class> {
   try {
-    return JSON.parse(readFileSync(join(home(env), ".himmel", "state", "cgroup-warden", "classes.json"), "utf8"));
+    return JSON.parse(readFileSync(wardenFile(env, "classes.json"), "utf8"));
   } catch {
     return {};
   }
@@ -59,7 +64,7 @@ function readClasses(env: Env): Record<string, Class> {
 
 function readOwners(env: Env): Owners {
   try {
-    const all = Object.entries(JSON.parse(readFileSync(join(home(env), ".himmel", "state", "cgroup-warden", "owners.json"), "utf8")));
+    const all = Object.entries(JSON.parse(readFileSync(wardenFile(env, "owners.json"), "utf8")));
     return Object.fromEntries(all.filter((e): e is [string, Owners[string]] => Array.isArray(e[1]) && e[1].every((t) => typeof t?.id === "string" && typeof t.title === "string")));
   } catch {
     return {};
@@ -106,7 +111,13 @@ export function nameOf(argv: string[]): { name: string; kind: string | null } {
     words = words.slice(next);
   }
   const prog = program(words[0]);
-  if (prog === "shellcheck") return { name: prog, kind: "lint" };
+  if (/^(VBoxHeadless|VirtualBoxVM)$/.test(prog)) {
+    const comment = words.indexOf("--comment");
+    const machine = comment < 0 ? "" : (words[comment + 1] ?? "");
+    return { name: `VirtualBox machine ${/^[\w.-]{1,40}$/.test(machine) ? machine : "without a plain name"}`, kind: "machine" };
+  }
+  const isTheProgram = words === argv;
+  if (prog === "shellcheck") return { name: prog, kind: isTheProgram ? "lint" : null };
   if (prog === "pre-commit" && words.some((w) => w === "--all-files" || /^-v*av*$/.test(w))) return { name: prog, kind: "sweep" };
   if (prog === "git") {
     const verb = words.slice(1).find((w, i, all) => !w.startsWith("-") && !GIT_VALUE.test(all[i - 1] ?? ""));
@@ -116,12 +127,13 @@ export function nameOf(argv: string[]): { name: string; kind: string | null } {
 }
 
 export function readProcs(p: Probes): Procs {
+  const uptime = Number.parseFloat(p.readText("/proc/uptime") ?? "");
   return Object.fromEntries(layout(p).scopes.map(({ unit, dir }) => [unit, (p.readText(`${dir}/cgroup.procs`) ?? "").split("\n").filter(Boolean).flatMap((pid) => {
     const argv = (p.readText(`/proc/${pid}/cmdline`) ?? "").split("\0").filter(Boolean);
     if (!argv.length) return [];
     const stat = p.readText(`/proc/${pid}/stat`) ?? "";
     const f = stat.slice(stat.lastIndexOf(") ") + 2).split(" ");
-    return [{ pid: Number(pid), ppid: Number(f[1]) || 0, ...nameOf(argv), ticks: (Number(f[11]) || 0) + (Number(f[12]) || 0), active: f[0] === "R" || f[0] === "D" }];
+    return [{ pid: Number(pid), ppid: Number(f[1]) || 0, ...nameOf(argv), ticks: (Number(f[11]) || 0) + (Number(f[12]) || 0), active: f[0] === "R" || f[0] === "D", ageS: uptime - Number(f[19]) / CLOCK_TICKS }];
   })]));
 }
 
@@ -190,13 +202,43 @@ const cpuUsec = (p: Probes, dir: string): number | null => {
   return m ? Number(m[1]) : null;
 };
 
-function desktopWaits(p: Probes, chrome: string[]): Record<string, number> {
+export const DESKTOP_APP = /^app-(?!t3code).+\.(slice|scope|service)$/;
+
+function desktopDirs(p: Probes): string[] {
   const root = userServiceRoot(p);
-  const dirs = [`${root}/session.slice`, ...[T3_WINDOW, ...chrome].map((u) => `${root}/app.slice/${u}`)];
+  const programs = (p.listDir(`${root}/app.slice`) ?? []).filter((u) => DESKTOP_APP.test(u));
+  return [`${root}/session.slice`, ...programs.map((u) => `${root}/app.slice/${u}`)];
+}
+
+function perUnit(dirs: string[], read: (dir: string) => number | null | undefined): Record<string, number> {
   return Object.fromEntries(dirs.flatMap((dir) => {
-    const total = parsePsi(p.readText(`${dir}/cpu.pressure`))?.some?.total;
-    return total === undefined ? [] : [[basename(dir), total]];
+    const n = read(dir);
+    return typeof n === "number" ? [[basename(dir), n]] : [];
   }));
+}
+
+const pidsBelow = (p: Probes, dir: string): string[] => [
+  ...(p.readText(`${dir}/cgroup.procs`) ?? "").split("\n").filter(Boolean),
+  ...(p.listDir(dir) ?? []).filter((n) => /\.(slice|scope|service)$/.test(n)).flatMap((n) => pidsBelow(p, `${dir}/${n}`)),
+];
+
+let desktopTicks = new Map<string, number>();
+
+function desktopTop(p: Probes, dirs: string[], used: Record<string, number>, prev: Row | undefined, now: number): { name: string; threads: number } | null {
+  const was = (prev?.desktop_cpu_us ?? {}) as Record<string, number>;
+  const grew = (dir: string) => (used[basename(dir)] ?? 0) - (was[basename(dir)] ?? Infinity);
+  const dir = [...dirs].sort((a, b) => grew(b) - grew(a))[0];
+  const before = desktopTicks;
+  const all = dirs.flatMap((d) => pidsBelow(p, d).map((pid) => {
+    const stat = p.readText(`/proc/${pid}/stat`) ?? "";
+    const f = stat.slice(stat.lastIndexOf(") ") + 2).split(" ");
+    return { dir: d, pid, name: stat.slice(stat.indexOf("(") + 1, stat.lastIndexOf(")")), ticks: (Number(f[11]) || 0) + (Number(f[12]) || 0) };
+  }));
+  desktopTicks = new Map(all.map((x) => [x.pid, x.ticks]));
+  if (!prev || !(grew(dir) > 0)) return null;
+  const worked = (x: { pid: string; ticks: number }) => x.ticks - (before.get(x.pid) ?? 0);
+  const most = all.filter((x) => x.dir === dir).sort((a, b) => worked(b) - worked(a))[0];
+  return { name: /^[\w.-]+$/.test(most?.name ?? "") ? most.name : "a desktop program", threads: grew(dir) / 1000 / (now - Date.parse(prev.ts)) };
 }
 
 export function collectSample(p: Probes, classes: Record<string, Class>, before: string[], peak?: Peak, prev?: Row, procs: Procs = readProcs(p)): Row & { batch_capped: boolean; counts: Record<string, number> } {
@@ -237,6 +279,9 @@ export function collectSample(p: Probes, classes: Record<string, Class>, before:
     return typeof a === "number" && b !== null && b >= a ? b - a : null;
   };
   const psi_total_delta_us = Object.fromEntries(PSI_KINDS.map((k) => [k, { some: delta(k, "some"), full: delta(k, "full") }]));
+  const load1 = Number.parseFloat(p.readText("/proc/loadavg") ?? "");
+  const desktop = desktopDirs(p);
+  const desktop_cpu_us = perUnit(desktop, (dir) => cpuUsec(p, dir));
   return {
     v: 1,
     ts: new Date(p.now()).toISOString(),
@@ -249,8 +294,10 @@ export function collectSample(p: Probes, classes: Record<string, Class>, before:
     psi_total_delta_us,
     btrfs: readBtrfs(p),
     batch_capped: groups["himmel-batch.slice"]?.capped === true,
-    load1: Number.parseFloat(p.readText("/proc/loadavg") ?? "") || null,
-    desktop_cpu_wait_us: desktopWaits(p, fixed.map((x) => x.unit).filter((u) => CHROME_UNIT.test(u))),
+    load1: Number.isNaN(load1) ? null : load1,
+    desktop_cpu_wait_us: perUnit(desktop, (dir) => parsePsi(p.readText(`${dir}/cpu.pressure`))?.some?.total),
+    desktop_cpu_us,
+    desktop_top: desktopTop(p, desktop, desktop_cpu_us, prev?.boot_id === boot_id ? prev : undefined, p.now()),
     heavy: Object.fromEntries(running(procs).map((c) => [c.name, c.total])),
     groups,
     counts,
@@ -361,10 +408,13 @@ function busiest(before: Proc[], now: Proc[]): string {
 function overload(prev: Row | undefined, cur: Row, before: Procs, now: Procs, owners: Owners, threads: number): Alert[] {
   const load = cur.load1;
   const span = prev && prev.boot_id === cur.boot_id ? (Date.parse(cur.ts) - Date.parse(prev.ts)) / 1000 : 0;
-  if (!prev || span <= 0 || span * 1000 > RUN_GAP_MS || typeof load !== "number" || load <= threads) return [];
+  if (!prev || span <= 0 || span * 1000 > RUN_GAP_MS || typeof load !== "number") return [];
+  const was = (prev.desktop_cpu_wait_us ?? {}) as Record<string, number>;
+  const waits = Object.entries((cur.desktop_cpu_wait_us ?? {}) as Record<string, number>).filter(([u]) => u in was).map(([u, t]) => Math.max(0, t - was[u]) / 1e6);
+  if (waits.length ? Math.max(...waits) < DESKTOP_WAIT_SHARE * span : load <= threads) return [];
   const used = Object.entries(cur.groups).flatMap(([unit, g]) => {
-    const was = prev.groups[unit];
-    const from = was?.cgroup_id === g.cgroup_id ? was?.cpu_usec : 0;
+    const old = prev.groups[unit];
+    const from = old?.cgroup_id === g.cgroup_id ? old?.cpu_usec : 0;
     if (!g.class || typeof g.cpu_usec !== "number" || typeof from !== "number") return [];
     const seen = [before, now].map((p) => (p[unit] ?? []).filter((x) => x.active).length);
     const active = Math.max(...seen);
@@ -373,12 +423,12 @@ function overload(prev: Row | undefined, cur: Row, before: Procs, now: Procs, ow
   }).sort((a, b) => b.wants - a.wants);
   const sum = (pick: (u: (typeof used)[number]) => number) => used.reduce((n, u) => n + pick(u), 0);
   const wanted = sum((u) => u.wants);
-  if (wanted < threads / 4 && load - wanted > threads) return [];
-  const was = (prev.desktop_cpu_wait_us ?? {}) as Record<string, number>;
-  const waits = Object.entries((cur.desktop_cpu_wait_us ?? {}) as Record<string, number>).filter(([u]) => u in was).map(([u, t]) => Math.max(0, t - was[u]) / 1e6);
+  if (wanted < threads / 4 && (load <= threads || load - wanted > threads)) return [];
   const waited = waits.length ? `The desktop waited ${Math.max(...waits).toFixed(1)} of the last ${Math.round(span)} seconds.` : "How long the desktop waited is not known.";
+  const most = cur.desktop_top as { name: string; threads: number } | null | undefined;
+  const biggest = most && most.threads > Math.max(...used.map((u) => u.threads)) ? ` The biggest program of all is ${most.name} with ${most.threads.toFixed(1)} threads, not an agent.` : "";
   const top = used.slice(0, 3).filter((u, i) => i === 0 || u.wants >= 1).map((u) => `${ownerOf(owners, u.unit)} with ${u.threads.toFixed(1)} and ${u.active}, ${busiest(before[u.unit] ?? [], now[u.unit] ?? [])}`);
-  return [{ cause: "overload", unit: used[0].unit, text: `This computer is overloaded: load ${Math.round(load)} on ${threads} threads. ${waited} Agents use ${sum((u) => u.threads).toFixed(1)} threads and have ${sum((u) => u.active)} commands running or waiting for the disk, most of all ${top.join("; ")}.` }];
+  return [{ cause: "overload", unit: used[0].unit, text: `This computer is overloaded: load ${Math.round(load)} on ${threads} threads. ${waited}${biggest} Agents use ${sum((u) => u.threads).toFixed(1)} threads and have ${sum((u) => u.active)} commands running or waiting for the disk, most of all ${top.join("; ")}.` }];
 }
 
 function copies(before: Procs, now: Procs, owners: Owners): Alert[] {
@@ -389,8 +439,15 @@ function copies(before: Procs, now: Procs, owners: Owners): Alert[] {
   }));
 }
 
+function longMachines(prev: Row | undefined, cur: Row, now: Procs, owners: Owners): Alert[] {
+  const since = prev ? (Date.parse(cur.ts) - Date.parse(prev.ts)) / 1000 : Infinity;
+  return Object.entries(now).flatMap(([unit, list]) => list.filter((x) => x.kind === "machine" && x.ageS! >= MACHINE_AGE_S && x.ageS! - since < MACHINE_AGE_S).map((x): Alert => ({
+    cause: "machine", command: x.name, unit, text: `The ${x.name} has been running on this computer for more than ${MACHINE_AGE_S / 60} minutes, started by ${ownerOf(owners, unit)}.`,
+  })));
+}
+
 export const loadAlerts = (prev: Row | undefined, cur: Row, before: Procs, now: Procs, owners: Owners, threads: number): Alert[] =>
-  [...overload(prev, cur, before, now, owners, threads), ...copies(before, now, owners)];
+  [...overload(prev, cur, before, now, owners, threads), ...copies(before, now, owners), ...longMachines(prev, cur, now, owners)];
 
 function sendChief(text: string, tries = SEND_TRIES) {
   const child = spawn("systemd-run", ["--user", "--collect", "--quiet", "--wait", "--slice=himmel.slice", "--", "bash", join(import.meta.dir, "..", "audits", "chief-alert.sh"), text], { stdio: ["ignore", "ignore", "inherit"] });
@@ -544,6 +601,17 @@ function readJournal(unit: string, since: string): string | null {
   return r.status === 0 ? r.stdout : null;
 }
 
+function keptAsNews(env: Env, ts: string, text: string): boolean {
+  if (!existsSync(newsFile(env))) return false;
+  try {
+    appendFileSync(newsFile(env), `${new Date(ts).toTimeString().slice(0, 5)}\tcomputer\t${text}\n`);
+    return true;
+  } catch (e) {
+    console.error(`cgroup-sampler: news not written: ${(e as Error).message}`);
+    return false;
+  }
+}
+
 export function tick(o: Options): Row {
   const p = o.probes ?? defaultProbes();
   const history = readSampleHistory<Row>(samplesFile(o.env), Math.max(cgroup.loadValues().class_values.gate.psi_samples, 2 * (FLEET_SILENT_MS / INTERVAL_MS) + 2, CRON_HISTORY_ROWS));
@@ -568,8 +636,9 @@ export function tick(o: Options): Row {
   for (const a of fresh) {
     append(eventsFile(o.env), { v: 1, ts: row.ts, host: hostname(), source: SOURCE, kind: "cgroup-event", unit: a.unit, class: row.groups[a.unit]?.class ?? "unknown", cause: a.cause, command: a.command, threads: owners[a.unit]?.map((t) => t.id) ?? [], reason: a.text });
   }
+  const wakes = lines.length > 0 || fresh.some((a) => a.cause === "overload");
   lines.push(...fresh.map((a) => a.text));
-  if (lines.length) (o.tellChief ?? sendChief)(lines.join(" "));
+  if (lines.length && (wakes || !keptAsNews(o.env, row.ts, lines.join(" ")))) (o.tellChief ?? sendChief)(lines.join(" "));
   append(samplesFile(o.env), row);
   return row;
 }

@@ -1,50 +1,58 @@
-# The docs sidebar, copied from frame 1 of docs-mockup-v5.html (decision 132); test-site-build.sh compares the built sidebar with it.
+# The docs sidebar of decision 3123 (docs/decisions/3123-docs-menu.md); test-site-build.sh compares the built sidebar with it.
 # A group label starts the line; each of its entries follows, indented two spaces, in order.
 # [pending] marks an entry whose page has not landed: the page's PR adds the page and its nav entry and drops the marker.
-Get started
+Start
   What himmel is
-  Quickstart
-  The adoption trail
+  First steps
   Install on your project
+  What holds for your agent
+  Update
+  Take himmel out
+  Something is wrong
+Guardrails
+  The daily loop
+  Cross-family code review
+  How a change ships
+  Every guardrail
+  When a guardrail stops you
+Many agents in T3 Code
+  Lead agent and workers
+  The chief and its workers
+  Unattended runs
+  Meet the team
+  Usage and cost
+  The local dashboard
+  Scheduled jobs
+Second brain
+  Overview
+  Compounding loop
+  End-session wiki
+  Session note schema
+  Google Health connector
+  PR-lane guard
+  Handover notes
+  Telegram bridge
+Look things up
+  Slash commands
+  The himmelctl command
+  Settings & configuration
+  Jira integration
   What changes on your machine
   Install profiles
   Updating, or undoing the install
   Moving from an older install
-Use it
-  The daily loop
-  How a change ships
-  Slash commands
-  The himmelctl command
-  Settings & configuration
-  Scheduled jobs
-  The local dashboard
-  Review by a second model
-  Telegram bridge
-  Second brain (notes vault)
-  Plugins
-Run many sessions
-  AFK (unattended) runs
-  The chief and its workers
-  Meet the team
-  Working with the team [pending]
-  Add a team member [pending]
-  Handover notes
-  Usage and cost
-Reference
-  Every guardrail and gate
-  When a guardrail stops you
   What data leaves your machine
   Running without a terminal
-  Using it from Codex
-  Jira integration
+  Plugins
+  The adoption trail
   Evals
-  Troubleshooting
   Glossary
 For contributors
   Contributing
   How himmel is built
   Security review
   Testing
+  How the agents compare
   Releases & licenses
   Credits
   Internals…

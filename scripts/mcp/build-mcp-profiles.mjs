@@ -56,11 +56,7 @@ function recordWritten(key, mine, digests) {
   fs.renameSync(tmp, writtenList);
 }
 
-function externalizeSecrets(key, spec) {
-  const env = spec.env || {};
-  const remote = spec.type === "http" || spec.type === "sse";
-  const secretNames = remote ? [] : Object.keys(env).filter((n) => SECRET_VAR.test(n));
-  const dir = path.join(secretsRoot, key);
+function reconcileWrittenSecrets(key, dir, env, secretNames) {
   const listed = writtenNames[key] || {};
   const namesOnly = Array.isArray(listed);
   const digests = new Map();
@@ -81,6 +77,24 @@ function externalizeSecrets(key, spec) {
   for (const n of changed) {
     if (!secretNames.includes(n)) reportKept(`${key}/${n}`, `  kept the existing key file for server "${key}", variable ${n} (the server entry no longer names it, and its content is not shown to be the generator's)`);
   }
+  return { mine, digests, changed };
+}
+
+function keepUnownedSecret(key, f, n, value, wasChanged) {
+  let target = null;
+  try { target = fs.statSync(f); } catch { target = null; }
+  const kept = `  kept the existing key file for server "${key}", variable ${n}`;
+  const differs = !target?.isFile() || readText(f)?.replace(/\r?\n$/, "") !== value.replace(/\r?\n$/, "");
+  if (differs || wasChanged) reportKept(`${key}/${n}`, `${kept} (not on the generator's list; delete it and re-run to replace it)`);
+  if (target?.isFile() && target.mode & 0o077) reportKept(`${key}/${n}/mode`, `${kept}, but its mode is open to group or others and the server will not start: chmod 600 it`);
+}
+
+function externalizeSecrets(key, spec) {
+  const env = spec.env || {};
+  const remote = spec.type === "http" || spec.type === "sse";
+  const secretNames = remote ? [] : Object.keys(env).filter((n) => SECRET_VAR.test(n));
+  const dir = path.join(secretsRoot, key);
+  const { mine, digests, changed } = reconcileWrittenSecrets(key, dir, env, secretNames);
   if (secretNames.length === 0) return spec;
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   fs.chmodSync(secretsRoot, 0o700);
@@ -91,15 +105,9 @@ function externalizeSecrets(key, spec) {
     const f = path.join(dir, n);
     const value = String(v);
     const present = fs.lstatSync(f, { throwIfNoEntry: false });
-    const kept = `  kept the existing key file for server "${key}", variable ${n}`;
-    const unlisted = `${kept} (not on the generator's list; delete it and re-run to replace it)`;
     if (present && (!mine.has(n) || !present.isFile())) {
       if (mine.delete(n)) recordWritten(key, mine, digests);
-      let target = null;
-      try { target = fs.statSync(f); } catch { target = null; }
-      const differs = !target?.isFile() || readText(f)?.replace(/\r?\n$/, "") !== value.replace(/\r?\n$/, "");
-      if (differs || changed.has(n)) reportKept(`${key}/${n}`, unlisted);
-      if (target?.isFile() && target.mode & 0o077) reportKept(`${key}/${n}/mode`, `${kept}, but its mode is open to group or others and the server will not start: chmod 600 it`);
+      keepUnownedSecret(key, f, n, value, changed.has(n));
       continue;
     }
     mine.add(n);
@@ -112,7 +120,7 @@ function externalizeSecrets(key, spec) {
         if (e.code !== "EEXIST") throw e;
         mine.delete(n);
         recordWritten(key, mine, digests);
-        reportKept(`${key}/${n}`, unlisted);
+        reportKept(`${key}/${n}`, `  kept the existing key file for server "${key}", variable ${n} (not on the generator's list; delete it and re-run to replace it)`);
         continue;
       }
     }

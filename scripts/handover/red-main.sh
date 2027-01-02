@@ -230,6 +230,66 @@ look_issues() {
     upd --argjson open "$open" '.issues = $open'
 }
 
+look_alerts() {
+    local rows open new n row
+    if ! { rows="$("$GH_READ_BIN" api "repos/$REPO/dependabot/alerts?state=open&per_page=100" --paginate \
+            --jq '.[] | [.number, .security_advisory.severity, .security_vulnerability.package.name, .dependency.manifest_path,
+                .security_vulnerability.first_patched_version.identifier // "none yet"] | @json')" &&
+        open="$(jq -cs 'map(.[0]) | unique' <<< "$rows")" &&
+        new="$(jq -rs --argjson was "$(get '.alerts // []')" 'unique_by(.[0])[] | select(.[0] | IN($was[]) | not)
+            | map(tostring | gsub("[^A-Za-z0-9 ._/@+-]"; "") | .[0:120])
+            | "\(.[0])\tsecurity: \(.[1]) fault in \(.[2]) (\(.[3])), fixed in \(.[4]); Dependabot alert \(.[0])"' <<< "$rows")"; }; then
+        no 1 "cannot read the security alerts"
+        return
+    fi
+    while IFS=$'\t' read -r n row; do
+        [ -z "$n" ] || upd --arg k "security-alert-$n" --arg l "$row" '.waiting += [{key: $k, line: $l}]'
+    done <<< "$new"
+    upd --argjson open "$open" '.alerts = $open'
+}
+
+robot_changes() {
+    local prs n sha title checks verdict
+    prs="$("$GH_READ_BIN" api "repos/$REPO/pulls?state=open&per_page=100" --paginate \
+        --jq '.[] | select(.user.login == "dependabot[bot]") | [.number, .head.sha, .title] | @tsv')" || return 1
+    while IFS=$'\t' read -r n sha title; do
+        [ -n "$n" ] || continue
+        checks="$("$GH_READ_BIN" api "repos/$REPO/commits/$sha/check-runs?per_page=100" --paginate \
+            --jq '.check_runs[] | select(.name != "codeowner-review-gate") | [.status, .conclusion, .name]')" || return 1
+        verdict="$(jq -rs 'if length == 0 or any(.[0] != "completed") then "running"
+            else map(select(.[1] | IN("success", "neutral", "skipped") | not) | .[2]) | unique
+                | map(gsub("[^A-Za-z0-9 ._/():,-]"; "") | .[0:60])
+                | if . == [] then "green" else "red: " + (.[:10] | join(", ")) + (if length > 10 then " and \(length - 10) more" else "" end) end end' <<< "$checks")" || return 1
+        [ "$verdict" != running ] || return 2
+        printf '#%s %s, %s\n' "$n" "$(clean "$title")" "$verdict"
+    done <<< "$prs"
+}
+
+robot_runs() {
+    "$GH_READ_BIN" api "repos/$REPO/actions/runs?event=dynamic&per_page=100" --jq '[.workflow_runs[]
+        | select(.path == "dynamic/dependabot/dependabot-updates" and .status == "completed")
+        | select((.created_at | fromdate) > now - 8 * 86400)
+        | .what = (.display_title | capture("^(?<e>[^ ]+ in [^ ,]+)[^ ]*(, [^ ]+)*(?<f>( for .*?)?)( - Update.*)?$") // {e: .display_title, f: ""} | .e + .f)]
+        | group_by(.what)[] | max_by(.id) | select(.conclusion != "success") | "Dependabot could not look for \(.what | gsub("[^A-Za-z0-9 ._/@,-]"; "") | .[0:120]): run \(.id)"'
+}
+
+look_robots() {
+    local changes runs rc now
+    changes="$(robot_changes)"; rc=$?
+    [ "$rc" != 2 ] || return 0
+    if [ "$rc" != 0 ] || ! runs="$(robot_runs)"; then
+        no 1 "cannot read the robots' changes"
+        return
+    fi
+    now="$(printf '%s\n%s\n' "$changes" "$runs" | jq -Rsc 'split("\n") | map(select(. != ""))')" || { no 1 "cannot list the robots' changes"; return; }
+    if [ "$(get --argjson now "$now" '$now - (.robots // []) | length')" != 0 ]; then
+        upd --argjson now "$now" --arg k "robots-$(cksum <<< "$now" | cut -d' ' -f1)-$(date +%s)" \
+            '.waiting = [.waiting // [] | .[] | select(.key | startswith("robots-") | not)]
+                + [{key: $k, line: ("package updates from Dependabot, one question for all green ones:\n" + ($now | map("- " + .) | join("\n")))}]'
+    fi
+    upd --argjson now "$now" '.robots = $now'
+}
+
 do_close() {
     local e="$1" field rc key n note=""
     [ "$(get --arg e "$e" 'any(.episodes[]; .id == $e)')" = true ] || die 2 "no open episode $e"
@@ -274,7 +334,11 @@ run_locked() {
     upd --arg r "$REPO" '.repo = $r'
     if [ "$cmd" = close ]; then do_close "$@"; return; fi
     "do_$cmd" "$@" || rc=$?
-    [ "$cmd" != look ] || look_issues || rc=1
+    if [ "$cmd" = look ]; then
+        look_issues || rc=1
+        look_alerts || rc=1
+        look_robots || rc=1
+    fi
     save
     tell || rc=1
     save

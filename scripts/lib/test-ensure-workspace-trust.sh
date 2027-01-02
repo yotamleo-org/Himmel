@@ -48,11 +48,11 @@ assert_eq "T1 missing-config rc" "0" "$rc"
 assert_eq "T1 missing-config sets flag" "true" "$(read_flag "$CFG" "$KEY")"
 
 CFG="$TMP/other.json"
-printf '%s\n' '{"numStartups":7,"projects":{"C:/other/repo":{"hasTrustDialogAccepted":true,"foo":1}}}' > "$CFG"
+printf '%s\n' '{"numStartups":7,"projects":{"/srv/other/repo":{"hasTrustDialogAccepted":true,"foo":1}}}' > "$CFG"
 WORKSPACE_TRUST_CONFIG="$CFG" bash "$HELPER" "$WORKDIR"; rc=$?
 assert_eq "T2 preserve-others rc" "0" "$rc"
 assert_eq "T2 new key set" "true" "$(read_flag "$CFG" "$KEY")"
-assert_eq "T2 sibling project kept" "true" "$(read_flag "$CFG" "C:/other/repo")"
+assert_eq "T2 sibling project kept" "true" "$(read_flag "$CFG" "/srv/other/repo")"
 assert_eq "T2 top-level key kept" "7" "$(F="$CFG" node -e 'process.stdout.write(String(JSON.parse(require("fs").readFileSync(process.env.F,"utf8")).numStartups))')"
 
 CFG="$TMP/already.json"

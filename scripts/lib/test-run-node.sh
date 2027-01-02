@@ -28,7 +28,7 @@ for _t in bash dirname sort tail cat mkdir date; do
 done
 if ! PATH="$UTILS_DIR" bash -c 'sort </dev/null >/dev/null 2>&1 && command -v dirname >/dev/null' 2>/dev/null; then
     UTILS_DIR="$(dirname "$(command -v sort)")"
-    if [ -x "$UTILS_DIR/node" ] || [ -x "$UTILS_DIR/node.exe" ]; then
+    if [ -x "$UTILS_DIR/node" ]; then
         echo "WARN: curated utils dir unusable AND fallback $UTILS_DIR carries node — PATH-cleared cases will fail" >&2
     fi
 fi
@@ -49,20 +49,20 @@ EOF
 
 echo "== run-node: args pass through + stdout =="
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/test-run-node-args.XXXXXX")"; make_fake_node "$tmp/bin"
-out="$(PATH="$UTILS_DIR" RESOLVE_NODE_PROBE_DIRS="$tmp/bin" NVM_SYMLINK="" RESOLVE_NODE_NVM4W_DIR="" RESOLVE_NODE_NVM_ROOT="$tmp/none" FNM_DIR="$tmp/none" bash "$RUN" "$tmp/echo-args.js" A B)"
+out="$(PATH="$UTILS_DIR" RESOLVE_NODE_PROBE_DIRS="$tmp/bin" RESOLVE_NODE_NVM_ROOT="$tmp/none" FNM_DIR="$tmp/none" bash "$RUN" "$tmp/echo-args.js" A B)"
 if [ "$out" = "args:A B" ]; then pass "args -> '$out'"; else fail "args -> '$out'"; fi
 rm -rf "$tmp"
 
 echo "== run-node: exit code propagates =="
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/test-run-node-exit.XXXXXX")"; make_fake_node "$tmp/bin"
-PATH="$UTILS_DIR" RESOLVE_NODE_PROBE_DIRS="$tmp/bin" NVM_SYMLINK="" RESOLVE_NODE_NVM4W_DIR="" RESOLVE_NODE_NVM_ROOT="$tmp/none" FNM_DIR="$tmp/none" bash "$RUN" "$tmp/exit42.js" >/dev/null 2>&1
+PATH="$UTILS_DIR" RESOLVE_NODE_PROBE_DIRS="$tmp/bin" RESOLVE_NODE_NVM_ROOT="$tmp/none" FNM_DIR="$tmp/none" bash "$RUN" "$tmp/exit42.js" >/dev/null 2>&1
 rc=$?
 if [ "$rc" -eq 42 ]; then pass "exit -> 42"; else fail "exit -> $rc (want 42)"; fi
 rm -rf "$tmp"
 
 echo "== run-node: stdin reaches the child =="
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/test-run-node-stdin.XXXXXX")"; make_fake_node "$tmp/bin"
-out="$(printf 'PAYLOAD-123' | PATH="$UTILS_DIR" RESOLVE_NODE_PROBE_DIRS="$tmp/bin" NVM_SYMLINK="" RESOLVE_NODE_NVM4W_DIR="" RESOLVE_NODE_NVM_ROOT="$tmp/none" FNM_DIR="$tmp/none" bash "$RUN" "$tmp/echo-stdin.js")"
+out="$(printf 'PAYLOAD-123' | PATH="$UTILS_DIR" RESOLVE_NODE_PROBE_DIRS="$tmp/bin" RESOLVE_NODE_NVM_ROOT="$tmp/none" FNM_DIR="$tmp/none" bash "$RUN" "$tmp/echo-stdin.js")"
 if [ "$out" = "PAYLOAD-123" ]; then pass "stdin -> '$out'"; else fail "stdin -> '$out'"; fi
 rm -rf "$tmp"
 
@@ -71,7 +71,7 @@ STOP='{"hook_event_name":"Stop"}'
 
 echo "== run-node: no node before a tool call -> exit 2, one sentence, one log line =="
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/test-run-node-nonode.XXXXXX")"; cdir="$tmp/claude"
-out="$(printf '%s' "$CALL" | PATH="$UTILS_DIR" HOME="$tmp/home" RESOLVE_NODE_PROBE_DIRS="" NVM_SYMLINK="" RESOLVE_NODE_NVM4W_DIR="" RESOLVE_NODE_NVM_ROOT="$tmp/none" FNM_DIR="$tmp/none" CLAUDE_DIR="$cdir" bash "$RUN" "$tmp/hook.js" 2>"$tmp/err.txt")"
+out="$(printf '%s' "$CALL" | PATH="$UTILS_DIR" HOME="$tmp/home" RESOLVE_NODE_PROBE_DIRS="" RESOLVE_NODE_NVM_ROOT="$tmp/none" FNM_DIR="$tmp/none" CLAUDE_DIR="$cdir" bash "$RUN" "$tmp/hook.js" 2>"$tmp/err.txt")"
 rc=$?
 err="$(cat "$tmp/err.txt")"
 logc=0; [ -f "$cdir/himmel-node.log" ] && logc="$(wc -l < "$cdir/himmel-node.log" | tr -d ' ')"
@@ -96,7 +96,7 @@ echo HOOK_FIRED
 EOF
     chmod +x "$hook_dir/marker-hook.sh"
     cmd=". \"$REPO_ROOT/scripts/lib/run-node.sh\" \"$REPO_ROOT/scripts/hooks/run-hook-with-bash.js\" \"$hook_dir/marker-hook.sh\""
-    out="$(PATH="$UTILS_DIR" RESOLVE_NODE_PROBE_DIRS="$node_dir" NVM_SYMLINK="" RESOLVE_NODE_NVM4W_DIR="" RESOLVE_NODE_NVM_ROOT="$tmp/none" FNM_DIR="$tmp/none" HOME="${HOME:-}" CLAUDE_PROJECT_DIR="$REPO_ROOT" bash -c "$cmd" 2>"$tmp/err.txt")"
+    out="$(PATH="$UTILS_DIR" RESOLVE_NODE_PROBE_DIRS="$node_dir" RESOLVE_NODE_NVM_ROOT="$tmp/none" FNM_DIR="$tmp/none" HOME="${HOME:-}" CLAUDE_PROJECT_DIR="$REPO_ROOT" bash -c "$cmd" 2>"$tmp/err.txt")"
     rc=$?
     err="$(cat "$tmp/err.txt")"
     if [ "$rc" -eq 0 ] && [ "$out" = "HOOK_FIRED" ]; then
@@ -352,7 +352,7 @@ EOF
         fi
 
         cmd="command -p sh \"$REPO_ROOT/scripts/lib/run-node.sh\" \"$REPO_ROOT/scripts/hooks/run-hook-with-bash.js\" \"$hook_dir/gh-probe-hook.sh\""
-        out="$(cd "$tmp" && env -u CLAUDE_PLUGIN_ROOT PATH="$UTILS_DIR" RESOLVE_NODE_PROBE_DIRS="$node_dir" RUN_NODE_EXTRA_PATH_DIRS="$gh_dir" NVM_SYMLINK="" RESOLVE_NODE_NVM4W_DIR="" RESOLVE_NODE_NVM_ROOT="$tmp/none" FNM_DIR="$tmp/none" HOME="${HOME:-}" CLAUDE_PROJECT_DIR="$REPO_ROOT" bash --posix -c "$cmd" 2>"$tmp/err.txt")"
+        out="$(cd "$tmp" && env -u CLAUDE_PLUGIN_ROOT PATH="$UTILS_DIR" RESOLVE_NODE_PROBE_DIRS="$node_dir" RUN_NODE_EXTRA_PATH_DIRS="$gh_dir" RESOLVE_NODE_NVM_ROOT="$tmp/none" FNM_DIR="$tmp/none" HOME="${HOME:-}" CLAUDE_PROJECT_DIR="$REPO_ROOT" bash --posix -c "$cmd" 2>"$tmp/err.txt")"
         rc=$?
         err="$(cat "$tmp/err.txt")"
         if [ "$rc" -eq 0 ] && [ "$out" = "GH_FOUND NODE_FOUND" ]; then
@@ -384,7 +384,7 @@ EOF
         chmod +x "$hook_dir/path-echo-hook.sh"
 
         cmd="if [ -n \"\$PATH\" ]; then echo PRECONDITION_BROKEN_NONEMPTY_PATH >&2; exit 3; fi; command -p sh \"$REPO_ROOT/scripts/lib/run-node.sh\" \"$REPO_ROOT/scripts/hooks/run-hook-with-bash.js\" \"$hook_dir/path-echo-hook.sh\""
-        out="$(cd "$tmp" && env -u CLAUDE_PLUGIN_ROOT RESOLVE_NODE_PROBE_DIRS="$node_dir" NVM_SYMLINK="" RESOLVE_NODE_NVM4W_DIR="" RESOLVE_NODE_NVM_ROOT="$tmp/none" FNM_DIR="$tmp/none" HOME="${HOME:-}" CLAUDE_PROJECT_DIR="$REPO_ROOT" bash --posix -c "PATH=''; export PATH; $cmd" 2>"$tmp/err.txt")"
+        out="$(cd "$tmp" && env -u CLAUDE_PLUGIN_ROOT RESOLVE_NODE_PROBE_DIRS="$node_dir" RESOLVE_NODE_NVM_ROOT="$tmp/none" FNM_DIR="$tmp/none" HOME="${HOME:-}" CLAUDE_PROJECT_DIR="$REPO_ROOT" bash --posix -c "PATH=''; export PATH; $cmd" 2>"$tmp/err.txt")"
         rc=$?
         err="$(cat "$tmp/err.txt")"
         if [ "$rc" -eq 3 ]; then
@@ -431,7 +431,7 @@ EOF
         chmod +x "$hook_dir/gh-which-hook.sh"
 
         cmd="/bin/sh \"$REPO_ROOT/scripts/lib/run-node.sh\" \"$REPO_ROOT/scripts/hooks/run-hook-with-bash.js\" \"$hook_dir/gh-which-hook.sh\""
-        out="$(cd "$tmp" && env -u CLAUDE_PLUGIN_ROOT PATH="$wrapper_dir:$UTILS_DIR" RESOLVE_NODE_PROBE_DIRS="$node_link_dir" RUN_NODE_EXTRA_PATH_DIRS="$UTILS_DIR:$fallback_dir" NVM_SYMLINK="" RESOLVE_NODE_NVM4W_DIR="" RESOLVE_NODE_NVM_ROOT="$tmp/none" FNM_DIR="$tmp/none" HOME="${HOME:-}" CLAUDE_PROJECT_DIR="$REPO_ROOT" bash --posix -c "$cmd" 2>"$tmp/err.txt")"
+        out="$(cd "$tmp" && env -u CLAUDE_PLUGIN_ROOT PATH="$wrapper_dir:$UTILS_DIR" RESOLVE_NODE_PROBE_DIRS="$node_link_dir" RUN_NODE_EXTRA_PATH_DIRS="$UTILS_DIR:$fallback_dir" RESOLVE_NODE_NVM_ROOT="$tmp/none" FNM_DIR="$tmp/none" HOME="${HOME:-}" CLAUDE_PROJECT_DIR="$REPO_ROOT" bash --posix -c "$cmd" 2>"$tmp/err.txt")"
         rc=$?
         err="$(cat "$tmp/err.txt")"
         want="WRAPPER_GH|$wrapper_dir:$UTILS_DIR:$node_link_dir:$fallback_dir"
@@ -478,7 +478,7 @@ EOF
         fi
 
         cmd="/bin/sh \"$REPO_ROOT/scripts/lib/run-node.sh\" \"$REPO_ROOT/scripts/hooks/run-hook-with-bash.js\" \"$hook_dir/gh-which-hook.sh\""
-        out="$(cd "$tmp" && env -u CLAUDE_PLUGIN_ROOT PATH="$wrapper_dir:$UTILS_DIR" RESOLVE_NODE_PROBE_DIRS="$shared_dir" RUN_NODE_EXTRA_PATH_DIRS="" NVM_SYMLINK="" RESOLVE_NODE_NVM4W_DIR="" RESOLVE_NODE_NVM_ROOT="$tmp/none" FNM_DIR="$tmp/none" HOME="${HOME:-}" CLAUDE_PROJECT_DIR="$REPO_ROOT" bash --posix -c "$cmd" 2>"$tmp/err.txt")"
+        out="$(cd "$tmp" && env -u CLAUDE_PLUGIN_ROOT PATH="$wrapper_dir:$UTILS_DIR" RESOLVE_NODE_PROBE_DIRS="$shared_dir" RUN_NODE_EXTRA_PATH_DIRS="" RESOLVE_NODE_NVM_ROOT="$tmp/none" FNM_DIR="$tmp/none" HOME="${HOME:-}" CLAUDE_PROJECT_DIR="$REPO_ROOT" bash --posix -c "$cmd" 2>"$tmp/err.txt")"
         rc=$?
         err="$(cat "$tmp/err.txt")"
         want="WRAPPER_GH|$wrapper_dir:$UTILS_DIR:$shared_dir"
@@ -514,7 +514,7 @@ EOF
         chmod +x "$hook_dir/reach-hook.sh"
 
         cmd="if [ -n \"\$PATH\" ]; then echo PRECONDITION_BROKEN_NONEMPTY_PATH >&2; exit 3; fi; /bin/sh \"$REPO_ROOT/scripts/lib/run-node.sh\" \"$REPO_ROOT/scripts/hooks/run-hook-with-bash.js\" \"$hook_dir/reach-hook.sh\""
-        out="$(cd "$tmp" && env -u CLAUDE_PLUGIN_ROOT RESOLVE_NODE_PROBE_DIRS="$node_link_dir" RUN_NODE_EXTRA_PATH_DIRS="$fallback_dir:$UTILS_DIR" NVM_SYMLINK="" RESOLVE_NODE_NVM4W_DIR="" RESOLVE_NODE_NVM_ROOT="$tmp/none" FNM_DIR="$tmp/none" HOME="${HOME:-}" CLAUDE_PROJECT_DIR="$REPO_ROOT" bash --posix -c "PATH=''; export PATH; $cmd" 2>"$tmp/err.txt")"
+        out="$(cd "$tmp" && env -u CLAUDE_PLUGIN_ROOT RESOLVE_NODE_PROBE_DIRS="$node_link_dir" RUN_NODE_EXTRA_PATH_DIRS="$fallback_dir:$UTILS_DIR" RESOLVE_NODE_NVM_ROOT="$tmp/none" FNM_DIR="$tmp/none" HOME="${HOME:-}" CLAUDE_PROJECT_DIR="$REPO_ROOT" bash --posix -c "PATH=''; export PATH; $cmd" 2>"$tmp/err.txt")"
         rc=$?
         err="$(cat "$tmp/err.txt")"
         want="FALLBACK_GH|NODE_FOUND|$node_link_dir:$fallback_dir:$UTILS_DIR"
@@ -548,7 +548,7 @@ else
 printf '%s' "$PATH"
 EOF
         chmod +x "$tmp/path-hook.sh"
-        out="$(cd "$tmp" && env -u CLAUDE_PLUGIN_ROOT -u RUN_NODE_EXTRA_PATH_DIRS PATH="$UTILS_DIR" RESOLVE_NODE_PROBE_DIRS="$node_link_dir" NVM_SYMLINK="" RESOLVE_NODE_NVM4W_DIR="" RESOLVE_NODE_NVM_ROOT="$tmp/none" FNM_DIR="$tmp/none" HOME="$fake_home" CLAUDE_PROJECT_DIR="$REPO_ROOT" /bin/sh "$copy" "$REPO_ROOT/scripts/hooks/run-hook-with-bash.js" "$tmp/path-hook.sh" 2>"$tmp/err.txt")"
+        out="$(cd "$tmp" && env -u CLAUDE_PLUGIN_ROOT -u RUN_NODE_EXTRA_PATH_DIRS PATH="$UTILS_DIR" RESOLVE_NODE_PROBE_DIRS="$node_link_dir" RESOLVE_NODE_NVM_ROOT="$tmp/none" FNM_DIR="$tmp/none" HOME="$fake_home" CLAUDE_PROJECT_DIR="$REPO_ROOT" /bin/sh "$copy" "$REPO_ROOT/scripts/hooks/run-hook-with-bash.js" "$tmp/path-hook.sh" 2>"$tmp/err.txt")"
         rc=$?
         err="$(cat "$tmp/err.txt")"
         case "$rc|:$out:" in
@@ -568,7 +568,7 @@ fc="$UTILS_ROOT/failclosed"; rm -rf "$fc"; mkdir -p "$fc/plugin/hooks" "$fc/clau
 cp "$REPO_ROOT/marketplace/plugins/himmel-ops/hooks/run-node.sh" "$fc/plugin/hooks/run-node.sh"
 no_node() {
     local payload="$1"; shift
-    out="$(printf '%s' "$payload" | PATH="$UTILS_DIR" HOME="$fc/home" RESOLVE_NODE_PROBE_DIRS="" NVM_SYMLINK="" RESOLVE_NODE_NVM4W_DIR="" RESOLVE_NODE_NVM_ROOT="$fc/none" FNM_DIR="$fc/none" CLAUDE_DIR="$fc/claude" bash "$RUN" "$@" 2>"$fc/err.txt")"
+    out="$(printf '%s' "$payload" | PATH="$UTILS_DIR" HOME="$fc/home" RESOLVE_NODE_PROBE_DIRS="" RESOLVE_NODE_NVM_ROOT="$fc/none" FNM_DIR="$fc/none" CLAUDE_DIR="$fc/claude" bash "$RUN" "$@" 2>"$fc/err.txt")"
     rc=$?; err="$(cat "$fc/err.txt")"
 }
 no_resolver() {

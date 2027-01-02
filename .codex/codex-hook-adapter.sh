@@ -12,12 +12,12 @@ emit_deny() {
   case "$ev" in PreToolUse|PermissionRequest) ;; *) ev="PreToolUse" ;; esac
   [ "${#r}" -le 8000 ] || r="${r:0:8000} [shortened]"
   if [ "$ev" = PermissionRequest ]; then
-    printf '%s' "$r" | jq -Rsc \
+    printf '%s' "$r" | HOME=/dev/null jq -Rsc \
       '{hookSpecificOutput:{hookEventName:"PermissionRequest",decision:{behavior:"deny",message:.}}}' 2>/dev/null ||
       printf '{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"deny","message":"blocked fail-closed (jq could not format the reason)"}}}\n'
     exit 0
   fi
-  printf '%s' "$r" | jq -Rsc --arg ev "$ev" \
+  printf '%s' "$r" | HOME=/dev/null jq -Rsc --arg ev "$ev" \
     '{hookSpecificOutput:{hookEventName:$ev,permissionDecision:"deny",permissionDecisionReason:.}}' 2>/dev/null ||
     printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"blocked fail-closed (jq could not format the reason)"}}\n'
   exit 0
@@ -26,7 +26,7 @@ emit_deny() {
 emit_context() {
   local r="$1" ev="$2"
   case "$ev" in PostToolUse|SessionStart|UserPromptSubmit) ;; *) ev="PostToolUse" ;; esac
-  printf '%s' "$r" | jq -Rsc --arg ev "$ev" \
+  printf '%s' "$r" | HOME=/dev/null jq -Rsc --arg ev "$ev" \
     '{hookSpecificOutput:{hookEventName:$ev,additionalContext:.}}'
   exit 0
 }
@@ -36,7 +36,7 @@ fail_precondition() {
     printf '%s; advisory hook did not run\n' "$1" >&2
     exit 1
   fi
-  if [ "$(jq -rs 'select(length == 1) | .[0].hook_event_name? // empty' 2>/dev/null)" = PermissionRequest ]; then
+  if [ "$(HOME=/dev/null jq -rs 'select(length == 1) | .[0].hook_event_name? // empty' 2>/dev/null)" = PermissionRequest ]; then
     started_for=PermissionRequest
   fi
   emit_deny "$1"
@@ -65,7 +65,7 @@ read_payload() {
           callId: $call,
           tool: (.tool_name | ident("\\A[A-Za-z0-9_.:-]{1,160}\\z"))
         };'
-  if packed="$(exec jq -csj --arg origin "$origin" "$header"'
+  if packed="$(HOME=/dev/null exec jq -csj --arg origin "$origin" "$header"'
       select(length == 1) | .[0] + {himmel_lane: "codex"}
       | ((.hook_event_name // "PreToolUse") | event_name) as $event
       | select($event != null)
@@ -81,12 +81,12 @@ read_payload() {
     return 0
   fi
 
-  if named="$(printf '%s' "$input" | jq -c '. + {himmel_lane: "codex"}' 2>/dev/null)" && [ -n "$named" ]; then
+  if named="$(printf '%s' "$input" | HOME=/dev/null jq -c '. + {himmel_lane: "codex"}' 2>/dev/null)" && [ -n "$named" ]; then
     input="$named"
   fi
-  ev="$(printf '%s' "$input" | jq -r '.hook_event_name // "PreToolUse"' 2>/dev/null || echo PreToolUse)"
-  run_header="$(printf '%s' "$input" | jq -c --arg origin "$origin" "$header log_header" 2>/dev/null)"
-  session="$(printf '%s' "$input" | jq -r '.session_id | strings | select(test("\\A[A-Za-z0-9_-]+\\z"))' 2>/dev/null)"
+  ev="$(printf '%s' "$input" | HOME=/dev/null jq -r '.hook_event_name // "PreToolUse"' 2>/dev/null || echo PreToolUse)"
+  run_header="$(printf '%s' "$input" | HOME=/dev/null jq -c --arg origin "$origin" "$header log_header" 2>/dev/null)"
+  session="$(printf '%s' "$input" | HOME=/dev/null jq -r '.session_id | strings | select(test("\\A[A-Za-z0-9_-]+\\z"))' 2>/dev/null)"
   return 0
 }
 
@@ -185,7 +185,7 @@ log_run() {
     *) dir=. ;;
   esac
   [ -d "$dir" ] || mkdir -p "$dir" || return 0
-  row="$(exec jq -c --arg members "$run_members" --arg inv "$inv" \
+  row="$(HOME=/dev/null exec jq -c --arg members "$run_members" --arg inv "$inv" \
     --argjson start "$run_start_ms" --argjson end "$clock_ms" --argjson code "$exit_code" '
       {
         ts: (($start / 1000 | floor | strftime("%Y-%m-%dT%H:%M:%S")) + "." + ((($start % 1000) + 1000) | tostring | .[1:]) + "Z"),
@@ -231,25 +231,52 @@ log_pin_refusal() {
   run_log 2
 }
 
+removed_check() {
+  case "$1" in
+    block-leg-askuserquestion.sh|\
+    bus-deliver-hook.sh|\
+    bus-deliver-sessionstart.sh|\
+    claudex-inbox-hook.sh|\
+    claudex-inbox-sessionstart.sh|\
+    console-compact-reinject.sh|\
+    console-precompact-snapshot.sh|\
+    guard-leg-context-handoff.sh|\
+    guard-leg-wakeup.sh|\
+    guard-memory-capture.sh|\
+    memory-bash-line-check.sh|\
+    memory-index-state-notice.sh|\
+    speak-reply.sh|\
+    stop-console-idle-guard.sh)
+      [ -x "$proj/scripts/hooks" ] && [ ! -e "$proj/scripts/hooks/$1" ] ;;
+    *) return 1 ;;
+  esac
+}
+
 name="${1:-}"
 [ -n "$name" ] || fail_precondition "codex-hook-adapter: missing script name — fail closed"
 [ -n "${CLAUDE_PROJECT_DIR:-}" ] || fail_precondition "codex-hook-adapter: CLAUDE_PROJECT_DIR unset — fail closed"
 proj="${CLAUDE_PROJECT_DIR//\\//}"
 
 case "$name" in
+  chain:\ *) fail_precondition "himmel: ${name#chain: }" ;;
   +*|*+|*++*|*[!A-Za-z0-9._+-]*)
     fail_precondition "codex-hook-adapter: malformed guardrail chain '$name' — fail closed" ;;
 esac
 scripts=()
+passed_over=0
 oldifs="$IFS"; IFS='+'
 for n in $name; do
   IFS="$oldifs"
+  if removed_check "$n"; then
+    passed_over=1
+    continue
+  fi
   [ -f "$proj/scripts/hooks/$n" ] || fail_precondition "codex-hook-adapter: guardrail '$n' not found at $proj/scripts/hooks/$n — fail closed"
   scripts+=("$proj/scripts/hooks/$n")
   IFS='+'
 done
 IFS="$oldifs"
-[ "${#scripts[@]}" -gt 0 ] || fail_precondition "codex-hook-adapter: guardrail chain '$name' resolved to no members — fail closed"
+[ "${#scripts[@]}" -gt 0 ] || [ "$passed_over" = 1 ] || fail_precondition "codex-hook-adapter: guardrail chain '$name' resolved to no members — fail closed"
 
 input="$(exec cat)"
 nl='
@@ -296,6 +323,7 @@ case "$ev" in
     exit 0
     ;;
 esac
+[ "${#scripts[@]}" -gt 0 ] || exit 0
 
 advisory=""
 failed=""
@@ -304,7 +332,7 @@ deny_behavior_pattern='"decision"[[:space:]]*:[[:space:]]*\{.*"behavior"[[:space
 permission_denied() {
   local behavior
   behavior="$(printf '%s\n' "$1" | sed -n '/^[[:space:]]*{/,$p' |
-    jq -rn 'inputs | .hookSpecificOutput?.decision?.behavior? // empty' 2>/dev/null)"
+    HOME=/dev/null jq -rn 'inputs | .hookSpecificOutput?.decision?.behavior? // empty' 2>/dev/null)"
   case "$nl$behavior$nl" in
     *"${nl}deny$nl"*) return 0 ;;
     *"${nl}allow$nl"*) return 1 ;;
@@ -316,7 +344,7 @@ block_denied() {
   case "$1" in *'"decision"'*) ;; *) return 1 ;; esac
   printf '%s\n' "$1" | grep -Eq '"decision"[[:space:]]*(:[[:space:]]*("block"|$)|$)|\\u00[67]'
   [ "$?" != 1 ] && { printf '%s\n' "$1" | grep -Eq '^[[:space:]]*\{.*"decision"[[:space:]]*:[[:space:]]*"block"' ||
-    printf '%s\n' "$1" | sed -n '/^[[:space:]]*{/,$p' | jq -en 'input | .decision == "block"' >/dev/null 2>&1; }
+    printf '%s\n' "$1" | sed -n '/^[[:space:]]*{/,$p' | HOME=/dev/null jq -en 'input | .decision == "block"' >/dev/null 2>&1; }
 }
 only_watches() {
   case "${script##*/}" in auto-arm-on-cap.sh|guard-worker-context-handoff.sh) return 0 ;; esac

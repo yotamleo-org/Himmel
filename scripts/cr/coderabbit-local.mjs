@@ -409,7 +409,7 @@ export function run(options = {}) {
   return found.by ? { ...out, disposition: found } : { ...out, dispositionRefused: found.refused };
 }
 
-function review({ cwd = process.cwd(), base = 'origin/main', cli = 'coderabbit', stateDir = join(homedir(), '.himmel', 'state', 'coderabbit-local'), classify = classifyCheckout, now = () => Date.now(), waitMs = LOCK_WAIT_MS } = {}) {
+function prepareCheckout(cwd, base, classify) {
   const top = git(cwd, ['rev-parse', '--show-toplevel']);
   if (top === null) return result('unavailable', 'not-a-checkout');
   const root = top.trim();
@@ -425,6 +425,18 @@ function review({ cwd = process.cwd(), base = 'origin/main', cli = 'coderabbit',
   const corpus = marked ? 'salus' : classify(root) || 'unclassified';
   const { verdict } = evaluate(loadMatrix(), corpus, 'coderabbit', 'inference');
   if (verdict !== 'allow') return result('unavailable', 'egress-refused', { corpus });
+  return { root, head, mergeBase };
+}
+
+function cachedReview(cacheFile, inputHash) {
+  const hit = readJson(cacheFile);
+  return hit?.inputHash === inputHash && hit.outcome === 'completed' ? { ...hit, cached: true } : null;
+}
+
+function review({ cwd = process.cwd(), base = 'origin/main', cli = 'coderabbit', stateDir = join(homedir(), '.himmel', 'state', 'coderabbit-local'), classify = classifyCheckout, now = () => Date.now(), waitMs = LOCK_WAIT_MS } = {}) {
+  const prepared = prepareCheckout(cwd, base, classify);
+  if (prepared.outcome) return prepared;
+  const { root, head, mergeBase } = prepared;
 
   const args = ['review', '--committed', '--base-commit', mergeBase, '--deep', '--agent', '--gate', 'major'];
   const inputHash = createHash('sha256').update(JSON.stringify([mergeBase, head, args])).digest('hex');
@@ -432,18 +444,14 @@ function review({ cwd = process.cwd(), base = 'origin/main', cli = 'coderabbit',
 
   mkdirSync(join(stateDir, 'cache'), { recursive: true, mode: 0o700 });
   const cacheFile = join(stateDir, 'cache', `${inputHash}.json`);
-  const cached = () => {
-    const hit = readJson(cacheFile);
-    return hit?.inputHash === inputHash && hit.outcome === 'completed' ? { ...hit, cached: true } : null;
-  };
-  const early = cached();
+  const early = cachedReview(cacheFile, inputHash);
   if (early) return early;
 
   const lock = join(stateDir, 'review.lock');
   if (!waitForLock(lock, waitMs)) return result('unavailable', 'busy', ids);
   try {
     reapSnapshots(root, stateDir);
-    const raced = cached();
+    const raced = cachedReview(cacheFile, inputHash);
     if (raced) return raced;
     const cooldownFile = join(stateDir, 'cooldown.json');
     const until = Number(readJson(cooldownFile)?.until ?? 0);

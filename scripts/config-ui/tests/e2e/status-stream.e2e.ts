@@ -4,7 +4,7 @@ import { test, expect, type Page, type Request } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { mkdirSync,writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { boot, type Harness } from "./fixtures";
+import { boot, noMoves, type Harness } from "./fixtures";
 import { J } from "./agui-fixtures";
 import { BUILD_RUN, seedAgents } from "../status-agents-seed";
 
@@ -16,6 +16,7 @@ test.use({ timezoneId: "UTC" });
 test.afterEach(async () => { await h?.stop(); });
 
 async function open(page: Page, ticket: string) {
+  await noMoves(page);
   h = await boot({}, { seedState: (dir) => {
     const env = (mode: string) => JSON.parse(execFileSync(process.execPath, [FIXTURE, dir, mode], { encoding: "utf8" })).env;
     const sources = JSON.parse(execFileSync(process.execPath, [FIXTURE, dir, "sources"], { encoding: "utf8" }));

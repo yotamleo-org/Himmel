@@ -15,7 +15,7 @@
 ^scripts/handover/chief-kit/(gen-briefs|next-dispatchable|brief-lint)\.
 # Merge and GO.
 ^scripts/handover/merge-on-green\.sh$
-^scripts/handover/chief-kit/(go|go-deliver|auto-go|ready-check|verdict-go|worker-token)\.
+^scripts/handover/chief-kit/(go|go-deliver|ready-check|worker-token)\.
 ^scripts/cr/(pr-check-[a-z0-9]+|review-round)\.
 ^scripts/cr/pr-check-offbox-(checkout|keeper|nonshell)\.sh$
 ^scripts/vm/google/google-pool\.sh$

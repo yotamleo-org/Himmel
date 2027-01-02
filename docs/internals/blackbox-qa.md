@@ -6,7 +6,7 @@ Tests and reviews read the change. A blackbox check runs it: the page on station
 
 | Part | Level | State | What it can do to a pull request |
 |---|---|---|---|
-| TLA+ registry and real-code replay | Q2 | **Live.** By hand for a change to a registered source, and `model-check-report.sh` for a registered model id ([below](#before-a-merge)) | A covered change without a run that counts is not merged |
+| TLA+ registry and real-code replay | Q2 | **Live.** A pull request that touches a registered source runs it ([below](#on-a-pull-request)); by hand, `model-check-report.sh` for a registered model id | A fault that real code shows turns the check `formal models` red |
 | Live-page check on a sandbox station | Q1 | **Shadow trial**: 10 hours, the first 2 or 3 eligible pull requests, every finding ruled by the chief | Nothing. It blocks no merge |
 | Proof check before the go | Q3 | **Shadow trial**, same window | Nothing. It blocks no merge |
 
@@ -95,21 +95,29 @@ The suites are code from the pull request. Where `bwrap` works, they run without
 
 The result covers the model's bounds and the suites that ran, and nothing beyond them. Each model writes a bundle that passes the verdict contract.
 
-### Before a merge
+### On a pull request
 
-A model covers a change when a changed path, old or new name, is a source it is matched to (`synced.blobs`) or one of its own files under `scripts/`, in main's registry.
+`pr.yml` asks `scripts/qa/qa-pr-models.mjs` whether the change touches a source or model file of an entry, a changed entry itself, or a source of `path_checks`. Then it runs them on a machine of its own. Any other change costs one comparison of file names.
 
-The check before the upload starts no replay. Run `scripts/qa/qa-model-replay.mjs` for a covered change by hand, where tests may run.
+| The check `formal models` | Meaning |
+|---|---|
+| green | Every touched model holds, its planted faults break, and the real code passes |
+| red | The real code breaks: a suite fails twice on the change and passes on the base, or a path check ends with 1 |
+| grey (skipped) | Nothing was touched, or something was **not checked**. Then a warning on the run names the model and the reason |
 
-Point 19 of the ready check refuses the merge of a covered change without a result for this head, merge base and main's registry in which TLC ran every covering model, and it refuses a `CONFIRMED` one. A missing or wrong Java, jar or model, a TLC error, lack of memory, an incomplete run, a time limit reached before TLC started, or an answer without a known verdict means that the model did not run. A ruled skip of a suite does not stand in for it, and only the operator can make an exception. For a changed source, point 19 also wants a green result or a ruled skip of every suite the covering models replay. The judge brief names each model with its answer, or says that the run is owed.
+Not checked: the model is not in this repository or has no replay, it was matched to older code, it shows a known fault, Java or the checker is missing, or the time ran out. The job `formal models started, answer: see formal models` is green as soon as they were started; it is no answer.
 
-The result stays in the repository's common git folder as `qa-replay/<head>.json`, with its evidence beside it, for 30 days. The judge brief names each model and its verdict from that file.
+The check is not on the list of required checks. No other program refuses a merge for a model, and the check before the upload starts none.
+
+**Path checks** are the stronger kind. A replay runs the suites that exist anyway. A path check takes the bad path that the model finds for a planted fault and drives the real code along it, step by step. An entry names `id`, `sources` (a folder ends with `/`) and `cmd`; the command ends with 0 when the code follows the model, 1 when it does not, and anything else when it could not tell. Write a new model this way.
+
+The judge brief still names a result that somebody made by hand and kept as `qa-replay/<head>.json` in the common git folder.
 
 ### The registry
 
 Every replayed suite of a model has a row for each of the model's sources in `scripts/ci/tree-invariant-suites.txt`, and stands on `TREE_SUITE_SKIP` in `.github/workflows/main-tree-checks.yml`. `scripts/lib/model-suites.test.mjs` is red while the registry and the two lists disagree.
 
-`scripts/qa/model-registry.json` holds the checks. Each names the model and config, their hashes, the source paths it describes, the replay commands, the expected result, the planted controls and the source blobs it was last matched to. The older models stay in the state repo. Models written in this repository live in `scripts/qa/models/`. The two of the state database are not in this registry: they live beside their code, in [`scripts/state/model/`](../../scripts/state/model/README.md), and no merge waits for them. Model files that are drafts, copies or charts are listed under `not_registered` with a reason, and `audit` fails on any file in neither list.
+`scripts/qa/model-registry.json` holds the checks. Each entry of `models` names the model and config, their hashes, the source paths it describes, the replay commands, the expected result, the planted controls and the source blobs it was last matched to. The older models stay in the state repo. Models written in this repository live in `scripts/qa/models/`. The two of the state database and the one of the queue lock live beside their code, in [`scripts/state/model/`](../../scripts/state/model/README.md) and `scripts/handover/queue-lock-model/`, and stand under `path_checks`. Model files that are drafts, copies or charts are listed under `not_registered` with a reason, and `audit` fails on any file in neither list.
 
 What to expect today:
 
@@ -119,7 +127,7 @@ What to expect today:
 
 ### Registering a model
 
-Do this in the pull request that adds or changes the model. The gate reads the registry of the primary checkout, so a new entry guards the pull requests after it. Run it on your own change by hand with `--registry scripts/qa/model-registry.json`.
+Do this in the pull request that adds or changes the model. The run of that pull request checks a new or changed entry too.
 
 1. Put a new `.tla` and its `.cfg` files in `scripts/qa/models/`. Models already in the state repo stay there.
 2. Add the entry:
@@ -139,7 +147,7 @@ Do this in the pull request that adds or changes the model. The gate reads the r
 
 `audit` looks for unregistered models in the state repo only, not in `scripts/qa/models/`. A draft, copy or chart there goes under `not_registered` with a reason.
 
-When you change a file a model describes, read the model against the new code, change it if the steps differ, then run `sync`. Until the entry is on main, the gate reports a changed model file as `model-mismatch`, and still runs the suites.
+When you change a file a model describes, read the model against the new code, change it if the steps differ, then run `sync`.
 
 ## The sandbox station
 

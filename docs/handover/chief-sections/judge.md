@@ -8,7 +8,7 @@ Read on demand from `chief-template.md` `## Standing rules`. Moved verbatim from
   a prior recorded afterwards measures nothing. This makes M3 (judge flip
   rate) countable by `grep`; keep the field names exactly as written here.
   `flipped` is computed, never typed: pass `--prior <GO|NO-GO>` to
-  `write-verdict.sh` (or `verdict-go.sh`) and the signed verdict file gets
+  `write-verdict.sh` and the signed verdict file gets
   `prior:` and `flipped: y|n` lines; evidence carrying either line is refused.
 - **Every judge subagent persists its verdict, trust path or not**:
   `bash scripts/handover/chief-kit/write-verdict.sh <qid> <GO|NO-GO> <head>
@@ -78,21 +78,13 @@ Read on demand from `chief-template.md` `## Standing rules`. Moved verbatim from
   since), then re-dispatches each one still owed from the prompt in that
   transcript, through the generator with a fresh nonce; an `unknown` line is
   re-asked by hand.
-  Prefer `bash scripts/handover/chief-kit/verdict-go.sh <qid> <GO|NO-GO> <head>
-  --model <id> --effort <level>
-  --pr <n> --evidence-file <path> --doc <chief doc> --contract <yes|no>`: it runs
-  `write-verdict.sh`, `go.sh`, the Results bullet and the board in one call and
-  prints the message to send the worker. `--contract` is the brief's
-  `Completes ticket:` answer; `go.sh` refuses a PR titled with a ticket key
-  without it, and `no` leaves `--jira-transition` off the merge line. The hand
-  steps are for a verdict it refuses.
 - **Residuals are depth-gated**: a ticket labelled `residual-depth-<n>`
   (n >= 1) is a judge, CR or panel residual. `write-verdict.sh --residual-of <KEY>`
   stamps `residual-depth-<depth of KEY + 1>` on each ticket the residual lines cite;
   `next-dispatchable.sh` drops depth >= 1 unless the chief doc has a
   `residual-must <KEY>` line (security, data loss or a broken operator flow only),
   and depth >= 2 files to ICE with no fixVersion. Pass `--residual-of <PR ticket key>`
-  (to `write-verdict.sh` or `verdict-go.sh`) on EVERY verdict whose residual lines
+  (to `write-verdict.sh`) on EVERY verdict whose residual lines
   cite tickets; an unlabelled parent is depth 0, so its residuals stamp depth 1.
 - **Model-check evidence is optional, never a replacement judge**:
   before judging a PR touching a source of a model in
@@ -311,8 +303,7 @@ Read on demand from `chief-template.md` `## Standing rules`. Moved verbatim from
   the judge's pending marker `judge-pending/<pr>.<head>.<qid>` in the GO scope dir, before it
   prints the object, and a rerun re-marks the head, which holds it until the rerun's own
   verdict. When the marker cannot be written it prints nothing and exits 1. A pending judge
-  holds the automatic GO at its head and at every other head of the PR (`ESCALATE auto-go 5
-  judge-pending`). At its own head only its verdict there clears it; at another head, a real judge
+  holds the GO at its head and at every other head of the PR. At its own head only its verdict there clears it; at another head, a real judge
   GO at the current head, or between the two, clears it too. One still open at 60 min is
   `DUTY judge-stale`. The prompt carries a fresh RETASK nonce with the direct-parent rule and
   a distinct `JUDGE-BRIEF: <nonce>` line: declared generator provenance, not proof the generator
