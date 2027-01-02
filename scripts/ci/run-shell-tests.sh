@@ -289,7 +289,7 @@ _suite_timeout_for() {
   case "${1#./}" in
     scripts/ci/test-run-shell-tests.sh|*/scripts/ci/test-run-shell-tests.sh)
       printf '1500' ;;
-    scripts/handover/chief-kit/test-ready-check.sh|scripts/handover/chief-kit/test-ready-check-[b-k].sh|*/scripts/handover/chief-kit/test-ready-check.sh|*/scripts/handover/chief-kit/test-ready-check-[b-k].sh)
+    scripts/handover/chief-kit/test-ready-check.sh|scripts/handover/chief-kit/test-ready-check-[bd-k].sh|*/scripts/handover/chief-kit/test-ready-check.sh|*/scripts/handover/chief-kit/test-ready-check-[bd-k].sh)
       printf '2700' ;;
     scripts/handover/chief-kit/test-chief-wait.sh|scripts/handover/chief-kit/test-chief-wait-[b-e].sh|*/scripts/handover/chief-kit/test-chief-wait.sh|*/scripts/handover/chief-kit/test-chief-wait-[b-e].sh)
       printf '1200' ;;
@@ -2569,7 +2569,7 @@ _parallel_deny_load() {
   local _pd_glob _pd_reason
   local _pd_text
   [ -f "$parallel_deny_file" ] || return 1
-  _pd_text=$(cat -- "$parallel_deny_file" 2>/dev/null) || return 1  # swallow-ok: an unreadable deny list returns 1 and the caller refuses the run
+  _pd_text=$(cat -- "$parallel_deny_file" 2>/dev/null) || return 1
   parallel_deny=""
   while read -r _pd_glob _pd_reason || [ -n "$_pd_glob" ]; do
     case "$_pd_glob" in ''|'#'*) continue ;; esac

@@ -236,7 +236,7 @@ def spelling_on(worktree):
         if os.path.samefile(os.path.join(worktree, '.git'), os.path.join(worktree, '.GIT')):
             return lambda path: unicodedata.normalize('NFC', unicodedata.normalize('NFC', path).casefold())
     except OSError:
-        pass  # swallow-ok: no .git under a second spelling means that the disk keeps case apart
+        pass
     return str
 
 
