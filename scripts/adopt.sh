@@ -626,6 +626,7 @@ copy_publish() {
   )
 }
 
+COPY_NOTED=""
 copy_recorded() {
   local f="$1" exec="${2:-}" dest="$TARGET/$1" snap="" tmp="" op=create bk=""
   local -a pre=(--pre-absent)
@@ -675,7 +676,7 @@ copy_recorded() {
   fi
   if ! { prov_record "$op" file "$dest" --scope project --class code --row adopter-scripts \
       --writer adopt.sh "${pre[@]}" --post-file "$dest" --field "made_dirs=$made" \
-      && { prov_begin --writer adopt.sh --target "$TARGET" || true; }; }; then
+      && COPY_NOTED=1; }; then
     if [ "$op" = replace ] && [ -n "$tmp" ]; then
       if copy_publish "$tmp" "$dest" "" keep; then
         echo "  not replaced $f (the backup could not be recorded; original restored)" >&2
@@ -725,6 +726,7 @@ copy_portable() {
       *.sh|scripts/lib/flock-fallback/flock) copy_recorded "$f" exec ;;
       *)    copy_recorded "$f" ;;
     esac
+    [[ -z "$COPY_NOTED" ]] || prov_begin --writer adopt.sh --target "$TARGET" || true
     echo "  $f"
   done
 }
