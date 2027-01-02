@@ -99,6 +99,9 @@ Others in a group are read along: when you ask, the bot knows what they wrote be
 Links they send to the group that saves links (`clippings`) are saved, and warnings reach the group as before. Somebody who
 asks and gets no answer is told why, once per chat.
 
+A second number in `allowFrom` of your first bot is also somebody else: that person can write to the bot, but `stop`, `work on`,
+`/chief`, `/op`, `/config` and approvals are yours alone while the setting below is off.
+
 To let others ask too: `himmelctl config set telegram.othersMayAsk true`, or `telegram.bots.work.othersMayAsk` for
 a further bot named `work`. Run it in your own terminal; it asks first and counts from the next message. The
 providers' terms mostly allow only you to use your own subscription, and a key from the provider does not settle that by

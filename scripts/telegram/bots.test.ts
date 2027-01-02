@@ -158,7 +158,7 @@ printf '{"text":"answer of %s%s"}\\n' "\${TELEGRAM_BOT:-first}" "$who" >> "$out"
 `;
 
 describe("two bots at the same time", () => {
-  let home: string, side: { first: string[]; family: string[]; note: string[]; further: number | undefined }, others: string[], off: { asked: number[]; family: number; first: number }, hostNs: boolean;
+  let home: string, side: { first: string[]; family: string[]; note: string[]; steer: string[]; further: number | undefined }, others: string[], off: { asked: number[]; family: number; first: number }, hostNs: boolean;
   beforeAll(async () => {
   home = realpathSync(mkdtempSync(join(tmpdir(), "two-bots-")));
   const sent: { key: string; chat: number; text: string }[] = [], asked: Record<string, number> = {};
@@ -175,9 +175,9 @@ describe("two bots at the same time", () => {
     return Response.json({ ok: true, result: (queue[key] ?? []).filter((u) => u.update_id >= Number(args.offset ?? 0)) });
   } });
   let id = 0;
-  const write = (key: string, from: number) => {
+  const write = (key: string, from: number, text = "how are you today") => {
     id += 1;
-    queue[key].push({ update_id: id, message: { message_id: id, date: Math.floor(Date.now() / 1000), chat: { id: from, type: "private" }, from: { id: from, first_name: "someone" }, text: "how are you today" } } as { update_id: number });
+    queue[key].push({ update_id: id, message: { message_id: id, date: Math.floor(Date.now() / 1000), chat: { id: from, type: "private" }, from: { id: from, first_name: "someone" }, text } } as { update_id: number });
   };
   const until = async (what: string, ok: () => boolean) => {
     for (const end = Date.now() + 40_000; !ok();) { if (Date.now() > end) throw new Error(`waited in vain: ${what}\n${log()}`); await Bun.sleep(100); }
@@ -191,23 +191,24 @@ describe("two bots at the same time", () => {
   const channel = join(home, ".claude", "channels", "telegram"), bin = join(home, "bin");
   for (const d of [join(channel, "bots", "family"), bin, join(home, "handovers")]) mkdirSync(d, { recursive: true });
   writeFileSync(join(channel, ".env"), "TELEGRAM_BOT_TOKEN=1:first\n");
-  writeFileSync(join(channel, "access.json"), JSON.stringify({ allowFrom: ["41"] }));
+  writeFileSync(join(channel, "access.json"), JSON.stringify({ allowFrom: ["41", "44"] }));
   writeFileSync(join(channel, "bots", "family", "access.json"), JSON.stringify({ allowFrom: ["42", "41"] }));
   writeFileSync(join(home, "telegram.js"), TELEGRAM);
   writeFileSync(join(bin, "claude"), CLAUDE);
   writeFileSync(join(bin, "bun"), `#!/bin/sh\nexec "${process.execPath}" --preload "${join(home, "telegram.js")}" "$@"\n`);
   for (const f of ["claude", "bun"]) chmodSync(join(bin, f), 0o755);
   settings(true);
-  write("1:first", 41); write("2:family", 42); write("2:family", 43); write("2:family", 41);
+  write("1:first", 41); write("1:first", 44, "work on ABC-5"); write("2:family", 42); write("2:family", 43); write("2:family", 41);
   const bridge = Bun.spawn([process.execPath, "supervisor.ts"], { cwd: import.meta.dir, stdin: "ignore", stdout: "ignore", stderr: Bun.file(join(home, "log")),
     env: { PATH: `${bin}:${dirname(process.execPath)}:${process.env.PATH}`, HOME: home, LANG: "C.UTF-8", TMPDIR: tmpdir(), HANDOVER_DIR: join(home, "handovers"), HIMMEL_POLICY_FOLLOWS_HOME: "1",
       HIMMEL_SECRETS_KEYRING: "off", TELEGRAM_BOT_TOKEN_FAMILY: "2:family", TELEGRAM_CLAUDE_MODEL: "haiku", MADE_UP_TELEGRAM: `http://127.0.0.1:${server.port}` } });
   const pidfile = join(home, ".claude", "handover", "bridge", "supervisor.pid");
   try {
     await until("both answers", () => answers("1:first").length > 0 && answers("2:family").length > 0);
+    await until("the answer to the command of somebody else", () => sent.some((m) => m.chat === 44));
     const polls = asked["2:family"];
     await until("three more looks of the further bot", () => asked["2:family"] > polls + 3);
-    side = { first: answers("1:first"), family: answers("2:family"), note: sent.filter((m) => m.key === "2:family" && m.text.startsWith("I answer only")).map((m) => `${m.chat}: ${m.text}`), further: parsePidfile(readFileSync(pidfile, "utf8"))?.bots?.length };
+    side = { first: answers("1:first"), family: answers("2:family"), note: sent.filter((m) => m.key === "2:family" && m.text.startsWith("I answer only")).map((m) => `${m.chat}: ${m.text}`), steer: sent.filter((m) => m.chat === 44).map((m) => m.text), further: parsePidfile(readFileSync(pidfile, "utf8"))?.bots?.length };
     hostNs = existsSync(join(dirname(pidfile), "host-ns"));
     settings(true, true);
     await until("the answer to somebody else, once the owner allows it", () => answers("2:family").length > 1);
@@ -229,7 +230,7 @@ describe("two bots at the same time", () => {
   }
   }, 120_000);
   test("each answers only the owner, and only the first bot has an operator", () => {
-    expect(side).toEqual({ first: ["41: answer of first to its operator"], family: ["41: answer of family"], note: ["42: I answer only the owner of this computer."], further: 1 });
+    expect(side).toEqual({ first: ["41: answer of first to its operator"], family: ["41: answer of family"], note: ["42: I answer only the owner of this computer."], steer: ["work on is operator-only"], further: 1 });
   });
   test("once the owner allows it, the further bot answers its other people too", () => {
     expect(others).toEqual(["42: answer of family"]);

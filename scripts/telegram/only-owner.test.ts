@@ -3,7 +3,8 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { deliverAllPending, handleInbound, makeRunFn, whoAsks, type DeliveredMsg } from "./poller";
+import { deliverAllPending, handleInbound, makeRunFn, rightsList, whoAsks, type DeliveredMsg } from "./poller";
+import { dispatchClip, type ClipMsg } from "./reply-chat";
 import { othersMayAsk } from "./routes";
 
 const OWNER = 41, OTHER = 42, GROUP = -7, SESSION = "group_-7";
@@ -81,6 +82,22 @@ test("a talk among others does not grow without end, and the newest lines stay",
 test("in the private chat of somebody else nothing is answered either", async () => {
   await write(OTHER, "hi", OTHER);
   expect([asked, told]).toEqual([[], [`${OTHER}: I answer only the owner of this computer.`]]);
+});
+
+test("on a bot made for somebody else, an anonymous post counts as the owner's only when the owner is on that bot", () => {
+  const list = (allowFrom: string[]) => ({ allowFrom, groups: { [GROUP]: { trustAnonymousAdmins: true } } });
+  const anonymous = (owner: number | null, allowFrom: string[]) => whoAsks(owner, list(allowFrom), () => false).isOwner(1087968824, GROUP);
+  expect([anonymous(OWNER, ["42", "41"]), anonymous(OWNER, ["42"]), anonymous(null, ["42"])]).toEqual([true, false, false]);
+});
+
+test("on a bot made for somebody else, the group that saves links keeps files and words of the owner, not of the first person of that bot", async () => {
+  const saved: string[] = [], made = { allowFrom: [String(OTHER), String(OWNER)], groups: { [GROUP]: {} } };
+  const deps = { root, access: () => rightsList(OWNER, made, () => open), locked: () => false, log: () => {}, gate: { reply: async () => {} } } as unknown as Parameters<typeof dispatchClip>[0];
+  const send = (from: number, text: string) => dispatchClip(deps, { from, chat_id: GROUP, text, ts: 0, message_id: 1, image_path: "/made/up.jpg" } as ClipMsg, null, async (_, said) => { saved.push(said); return { code: 0, out: "", title: null }; });
+  await send(OTHER, "just words");
+  await send(OTHER, "https://example.com");
+  await send(OWNER, "just words");
+  expect(saved).toEqual(["https://example.com", "just words\nattachment: /made/up.jpg"]);
 });
 
 test("the setting counts only as a plain yes, and for each bot by itself", () => {

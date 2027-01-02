@@ -308,8 +308,12 @@ export type OperatorFn = (fromId: number, chatId: number, senderChatId?: number)
 /** The owner is whose subscription pays for the answers: the first person of the first bot, also when a further bot is made for somebody else. */
 export type WhoAsks = { isOwner: OperatorFn; othersMayAsk: () => boolean };
 const EVERYBODY_ASKS: WhoAsks = { isOwner: () => false, othersMayAsk: () => true };
+/** The bot's list as every right of the operator reads it: only the owner stands in it, unless others may ask. */
+export const rightsList = (owner: number | null, access: Access, mayAsk: () => boolean = othersMayAsk): Access =>
+  mayAsk() ? access : { ...access, allowFrom: owner !== null && isAllowed(access, owner) ? [String(owner)] : [] };
 export function whoAsks(owner: number | null, access: Access, mayAsk: () => boolean = othersMayAsk): WhoAsks {
-  return { othersMayAsk: mayAsk, isOwner: (from, chat, senderChat) => (owner !== null && from === owner) || (from === GROUP_ANONYMOUS_BOT_ID && isOperatorIdentity(access, from, chat, senderChat)) };
+  const onlyOwner = rightsList(owner, access, () => false);
+  return { othersMayAsk: mayAsk, isOwner: (from, chat, senderChat) => (owner !== null && from === owner) || (from === GROUP_ANONYMOUS_BOT_ID && isOperatorIdentity(onlyOwner, from, chat, senderChat)) };
 }
 
 export type AutoFire = (msg: DeliveredMsg, route: Extract<Route, { kind: "auto" }>) => void;
@@ -1916,6 +1920,7 @@ export async function main(): Promise<void> {
   const access = await loadAccess();
   const owner = operatorChatId(bot ? await loadAccess(firstAccessPath()) : access);
   const who = whoAsks(owner, access);
+  const rights = () => rightsList(owner, access);
   const allow = makeAllow(access);
   assertSudoChatNotReplyChat(noticeChatFromConfig(), access);
   let botUsername = await getMe(token);
@@ -2012,7 +2017,7 @@ export async function main(): Promise<void> {
     void handleAutoCommand(root, msg, route, { runScript, reply: (chat, text) => replyViaOutbox(root, chat, text), audit: auditFn, restart, enabledOps })
       .catch((e) => console.error(`[poller] auto-action failed for op ${route.op}: ${e}`));
   };
-  const afkSudoDeps = { access: () => access, installed: helperInstalled, runHelper: spawnHelper, reply: (chat: number, text: string, markup?: object) => replyViaOutbox(root, chat, text, undefined, undefined, markup), log: logRedacted };
+  const afkSudoDeps = { access: rights, installed: helperInstalled, runHelper: spawnHelper, reply: (chat: number, text: string, markup?: object) => replyViaOutbox(root, chat, text, undefined, undefined, markup), log: logRedacted };
   const afkPrompts = makeAfkSudoPrompts();
   const afkSudo = makeAfkSudoGate(afkSudoDeps, afkPrompts);
   const afkTap = makeAfkSudoCallback({
@@ -2026,11 +2031,11 @@ export async function main(): Promise<void> {
     answer: (id, text) => answerCallbackQuery(token, id, text),
     replyChat: (chat) => chat < 0 && replyGroupOf(chat, access, readRoutes()) !== null,
   }, afkPrompts);
-  const configRestore = makeConfigRestoreGate({ access: () => access, enrolled: configRestoreEnrolled, run: spawnConfigRestore, reply: (chat: number, text: string) => replyViaOutbox(root, chat, text), log: logRedacted });
+  const configRestore = makeConfigRestoreGate({ access: rights, enrolled: configRestoreEnrolled, run: spawnConfigRestore, reply: (chat: number, text: string) => replyViaOutbox(root, chat, text), log: logRedacted });
   const peerReply = makeLegacyPeerReply({ root, operatorChat: () => operatorChatId(access), reply: (chat, text) => replyViaOutbox(root, chat, text) });
-  const autoGate: AutoGate = bot ? { enabledOps, authorize: () => false, fire: () => {} } : { enabledOps, authorize: (from, chat_id) => isAllowed(access, from) && allow(from, chat_id) && (from === owner || othersMayAsk()), fire: autoFire, afkSudo, configRestore, peerReply };
+  const autoGate: AutoGate = bot ? { enabledOps, authorize: () => false, fire: () => {} } : { enabledOps, authorize: (from, chat_id) => isAllowed(rights(), from) && allow(from, chat_id), fire: autoFire, afkSudo, configRestore, peerReply };
   const consoleGate: ConsoleRouteGate = { authorize: autoGate.authorize, reply: (chat, text, name, replyTo) => replyViaOutbox(root, chat, text, name, replyTo) };
-  const replyDeps: ReplyChatDeps = { root, access: () => access, routes: readRoutes, gate: consoleGate, locked: () => lockedNow(root), log: logRedacted };
+  const replyDeps: ReplyChatDeps = { root, access: rights, routes: readRoutes, gate: consoleGate, locked: () => lockedNow(root), log: logRedacted };
   const chatRoutes: ChatRoutes = {
     reply: async (msg) => {
       const group = msg.chat_id < 0 ? replyGroupOf(msg.chat_id, access, readRoutes()) : null;
@@ -2079,7 +2084,7 @@ export async function main(): Promise<void> {
     const notifiedChats = new Set<number>();
     await ingestBatch(
       root,
-      (i) => routeInbound(inboundToDelivered(i), chatRoutes, (m) => handleInbound(root, m, coalesce, autoGate, (from, chat_id, sender_chat) => !bot && isOperatorIdentity(access, from, chat_id, sender_chat), (chatId, text) => sendMessage(token, chatId, text).then(() => undefined), requireMentionFor, botUsername, consoleGate, who)),
+      (i) => routeInbound(inboundToDelivered(i), chatRoutes, (m) => handleInbound(root, m, coalesce, autoGate, (from, chat_id, sender_chat) => !bot && isOperatorIdentity(rights(), from, chat_id, sender_chat), (chatId, text) => sendMessage(token, chatId, text).then(() => undefined), requireMentionFor, botUsername, consoleGate, who)),
       (i) => {
         if (notifiedChats.has(i.chat_id)) {
           logRedacted(`[poller] drop notice suppressed (chat already notified this batch) for update ${i.update_id} chat ${redactChatId(i.chat_id)}`);
