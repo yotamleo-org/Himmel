@@ -42,11 +42,15 @@ func TestSameAnswerWithoutALibrary(t *testing.T) {
 		"scripts/hooks/lib/hook-jq.sh", "scripts/hooks/lib/guard-unwrap.sh",
 		"scripts/hooks/lib/shell-tokenize.sh", "scripts/guardrails/lib.sh",
 	}
+	home := map[string]string{"HOME": "/srv/u"}
 	calls := map[string]scripttest.Case{
 		"allowed":      {Tool: "Bash", Command: text("ls")},
 		"refused":      {Tool: "Bash", Command: text("git tag -d v1")},
 		"nested":       {Tool: "Bash", Command: text("bash -c 'git tag -d v1'")},
 		"nested twice": {Tool: "Bash", Command: text(`bash -c "bash -c 'git tag -d v1'"`)},
+		"scratch":      {Tool: "Bash", Command: text("rm -rf ~/himmel_tmp/a"), Env: home},
+		"in a shell":   {Tool: "Bash", Command: text("bash -c 'rm -rf ~/himmel_tmp/a'"), Env: home},
+		"behind one":   {Tool: "Bash", Command: text("echo ok && bash -c 'rm -rf ~/himmel_tmp/a'"), Env: home},
 		"test port":    {Tool: "Bash", Command: text("ssh -p 2235 a@b true"), Env: map[string]string{"HIMMEL_CONSOLE_LEG": "1"}},
 		"guest":        {Tool: "Bash", Command: text("bash scripts/vm/guest-exec.sh box -- 'ls'")},
 		"other tool":   {Tool: "Read", Command: text("ls")},
@@ -129,15 +133,21 @@ func TestNoAnswerWithoutTheSwitchNames(t *testing.T) {
 
 func TestNoAnswerForBuildFolders(t *testing.T) {
 	for cmd, handed := range map[string]bool{
-		"rm -rf node_modules":                true,
-		"rm -rf ./dist/* && npm run build":   true,
-		"rm -rf /p/target/debug":             true,
-		"rm -rf notes node_modules":          true,
-		"rm -rf notes":                       false,
-		"rm -rf notes && rm -rf dist":        false,
-		"cd notes && rm -rf dist":            false,
-		"rm -rf distant":                     false,
-		"echo ok && rm -rf notes && ls dist": false,
+		"rm -rf node_modules":                                true,
+		"rm -rf ./dist/* && npm run build":                   true,
+		"rm -rf /p/target/debug":                             true,
+		"rm -rf notes node_modules":                          true,
+		"rm -rf .venv":                                       true,
+		"rm -rf package-lock.json":                           true,
+		"find . -name '*.pyc' -delete":                       true,
+		"find . -name __pycache__ -type d -exec rm -rf {} +": true,
+		"find . -name '*.log' -delete":                       false,
+		"find notes -name '*.pyc' -delete":                   false,
+		"rm -rf notes":                                       false,
+		"rm -rf notes && rm -rf dist":                        false,
+		"cd notes && rm -rf dist":                            false,
+		"rm -rf distant":                                     false,
+		"echo ok && rm -rf notes && ls dist":                 false,
 	} {
 		for _, cwd := range []string{"", "/p"} {
 			call := map[string]any{"tool_name": "Bash", "tool_input": map[string]string{"command": cmd}}

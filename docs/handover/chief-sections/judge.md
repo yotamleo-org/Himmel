@@ -197,8 +197,8 @@ Read on demand from `chief-template.md` `## Standing rules`. Moved verbatim from
   rule above). Then record the no-op with one plain command at the main checkout's root (no `cd`,
   `&&`, `;`, pipe or redirect):
   `bash scripts/handover/chief-kit/write-verdict.sh <qid> GO <new head> --pr <n> --evidence-file <path> --delta-noop <judged head> --model <m> --effort <e>`.
-  There the relative path names the main checkout's own copy, which `guard-pr-check-literal.sh`
-  requires (the writer itself ignores the cwd), and it matches the project allow rule, which
+  There the relative path names the main checkout's own copy
+  (the writer itself ignores the cwd), and it matches the project allow rule, which
   resolves before the classifier. The fallback is
   `bash <primary checkout>/scripts/handover/chief-kit/write-verdict.sh` with the same arguments;
   it matches no allow rule, so in auto mode the classifier decides it. If both spellings are
@@ -276,8 +276,7 @@ Read on demand from `chief-template.md` `## Standing rules`. Moved verbatim from
   do not run `delta-class.sh` or the generator first. A moved head or a short head that does not match it, a title
   with no ticket key, a same-head NO-GO with no re-judge flag or a clean merge of main exits non-zero with ONE reason line (for
   the merge the generator's line names the `--delta-noop` write to run); fix that, never hand-build
-  the spec around it. It reads no judge-desk file and writes none, so the desk's shadow record is
-  not touched. The generator paragraph below is what it runs.
+  the spec around it. The generator paragraph below is what it runs.
 - **Dispatch an in-process judge from the generator's object, never by hand**:
   `python3 scripts/handover/chief-kit/gen-judge-brief.py <spec.json> --chief <you> --dispatch-json`
   prints ONE Agent input object (`description`, `subagent_type: "judge-ro"`, `model`, `prompt`,

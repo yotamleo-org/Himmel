@@ -70,7 +70,6 @@ export function Shell({ token, run, fleet, children }: { token: string | null; r
     <>
       <svg className="w21-icons" id="w21-icons" aria-hidden="true" ref={icons} />
       <header className="w21-top">
-        <div className="w21-sky"><svg viewBox="0 0 420 210" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="M10 210a200 200 0 0 1 400 0" opacity=".07" /><path d="M75 210a135 135 0 0 1 270 0" opacity=".11" /><path d="M140 210a70 70 0 0 1 140 0" opacity=".17" /></svg></div>
         <div className="brand"><span className="w21-sr">himmel</span>
           <svg className="w21-emblem" aria-hidden="true"><use href="#emblem" /></svg><svg className="w21-wordmark" aria-hidden="true"><use href="#wordmark" /></svg>
           <div className="w21-id">
@@ -78,7 +77,7 @@ export function Shell({ token, run, fleet, children }: { token: string | null; r
             <small id="where">{token ? `${location.host} · ${feed ? feed.target?.scope ?? "?" : "?"} scope` : location.host}</small>
           </div>
         </div>
-        {token && <nav className="pages" id="pages" aria-label="Pages" onClick={onRail} dangerouslySetInnerHTML={{ __html: railMarkup({ here: "agui", token, current, run, layers, theme, dots: { fleet: dot } }) }} />}
+        {token && <nav className="pages" id="pages" aria-label="Pages" onClick={onRail} dangerouslySetInnerHTML={{ __html: railMarkup({ here: "agui", current, run, layers, theme, dots: { fleet: dot } }) }} />}
         {token && <div className="w21-tools" id="w21-tools" ref={tools} />}
         {token && <div id="w21-pop" ref={pop} />}
         {!token && <p className="w21-hint">Open the URL printed by <code>himmelctl ui</code> to reach Config, Health, Fleet and the other pages.</p>}

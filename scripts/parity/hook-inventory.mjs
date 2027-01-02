@@ -7,6 +7,7 @@ import { existsSync, readFileSync, readdirSync, realpathSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { expandHooks, listBeside } from '../codex/hook-chains.mjs';
 import { EXPECTED_SCRIPT_ORDER } from '../hooks/wire-hook-bash.mjs';
 import { EXPECTED_HOOKS } from '../hooks/wire-plugin-hook-bash.mjs';
 
@@ -118,7 +119,8 @@ function overlooked(seen) {
 
 function chainWiring(root, harness) {
   const wiring = [];
-  for (const { event, matcher, command } of hookEntries(readJson(join(root, harness.hook_config)).hooks)) {
+  const file = join(root, harness.hook_config);
+  for (const { event, matcher, command } of hookEntries(expandHooks(readJson(file), listBeside(file)).hooks)) {
     const call = command.match(/run-hook\.sh((?: --[a-z-]+)*) ([A-Za-z0-9_.+-]+)\s*$/) ?? fail(`cannot tell which hooks a ${event} command in ${harness.hook_config} runs`);
     const refuses = REFUSING_EVENTS.has(event) && !call[1].includes('--lifecycle');
     for (const file of call[2].split('+')) {

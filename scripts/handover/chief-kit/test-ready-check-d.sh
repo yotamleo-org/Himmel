@@ -22,6 +22,8 @@ cp "$REPO_ROOT/scripts/ci/ticket-id-internal-authors.txt" "$own/scripts/ci/ticke
 mkdir -p "$own/scripts/cr"
 cp "$REPO_ROOT/scripts/cr/clear-review-marker.sh" "$REPO_ROOT/scripts/cr/anchor-handoff.sh" "$REPO_ROOT/scripts/cr/ledger-amend-auth.js" "$REPO_ROOT/scripts/cr/review-round.sh" "$own/scripts/cr/"
 cp "$REPO_ROOT/scripts/cr/claude-floor.mjs" "$own/scripts/cr/"
+mkdir -p "$own/scripts/handover"
+cp "$REPO_ROOT/scripts/handover/claude-floor.mjs" "$own/scripts/handover/"
 cp "$REPO_ROOT/scripts/lib/station-id.cjs" "$REPO_ROOT/scripts/lib/policy-home.cjs" "$own/scripts/lib/"
 cp "$REPO_ROOT/scripts/lib/chokepoint-seam-guard.sh" "$own/scripts/lib/chokepoint-seam-guard.sh"
 cp "$REPO_ROOT/scripts/lib/git-clean.sh" "$REPO_ROOT/scripts/lib/gate-repo-resolver.sh" "$own/scripts/lib/"
@@ -326,7 +328,7 @@ STUB_FILES="scripts/handover/chief-kit/cr-disposition.sh"
 rc=0; out="$(run)" || rc=$?
 contains "trust: cr-disposition.sh (go.sh signs and decides exit 9 through it) prints yes" "$out" "TRUST-PATH: yes"
 
-for hook_suite in scripts/hooks/test-block-read-secrets.sh scripts/hooks/test-guard-pr-check-literal.sh \
+for hook_suite in scripts/hooks/test-block-read-secrets.sh scripts/hooks/test-block-git-stash.sh \
     scripts/hooks/test-cadence-deny-background.sh scripts/hooks/test-auto-approve-safe-bash.sh \
     scripts/hooks/test-check-commit-msg.sh scripts/hooks/test-check-security-reviewed.sh; do
     reset_stubs

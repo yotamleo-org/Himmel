@@ -117,7 +117,7 @@ The judge brief still names a result that somebody made by hand and kept as `qa-
 
 Every replayed suite of a model has a row for each of the model's sources in `scripts/ci/tree-invariant-suites.txt`, and stands on `TREE_SUITE_SKIP` in `.github/workflows/main-tree-checks.yml`. `scripts/lib/model-suites.test.mjs` is red while the registry and the two lists disagree.
 
-`scripts/qa/model-registry.json` holds the checks. Each entry of `models` names the model and config, their hashes, the source paths it describes, the replay commands, the expected result, the planted controls and the source blobs it was last matched to. The older models stay in the state repo. Models written in this repository live in `scripts/qa/models/`. The two of the state database live beside their code, in [`scripts/state/model/`](../../scripts/state/model/README.md), and stand under `path_checks`. Model files that are drafts, copies or charts are listed under `not_registered` with a reason, and `audit` fails on any file in neither list.
+`scripts/qa/model-registry.json` holds the checks. Each entry of `models` names the model and config, their hashes, the source paths it describes, the replay commands, the expected result, the planted controls and the source blobs it was last matched to. The older models stay in the state repo. Models written in this repository live in `scripts/qa/models/`. The two of the state database and the one of the queue lock live beside their code, in [`scripts/state/model/`](../../scripts/state/model/README.md) and `scripts/handover/queue-lock-model/`, and stand under `path_checks`. Model files that are drafts, copies or charts are listed under `not_registered` with a reason, and `audit` fails on any file in neither list.
 
 What to expect today:
 

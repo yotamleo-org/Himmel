@@ -1,4 +1,4 @@
-import { createContext, Fragment, useContext, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from "react";
+import { createContext, Fragment, useContext, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { applyKey, BOARD_URL, BRIEF_IDLE, BRIEF_URL, briefNext, ciCount, failKind, incomingQueueView, normalizeBoard, openAt, ROLLUP_URL, stageSegments, STAGES, type Board, type BoardQueue,type BoardWorker, type Drawer, type Joined, type Rollup, type RollupCard, type RollupCompared, type Section, type Stage } from "./board-model";
 import { runHash } from "./fleet-model";
 import { startPoll } from "./poll";
@@ -316,7 +316,7 @@ export function DrawerView({ token, board, joined, drawer, panel, now, set, setP
         {cur.worker.pr?.url?.startsWith("https://") && <a className="bd-link" href={cur.worker.pr.url} target="_blank" rel="noreferrer">GitHub ↗</a>}
         {cur.row?.run ? <button type="button" className="bd-link" onClick={() => setPanel({ kind: "brief", worker: cur.worker.worker, row: cur.row!.name })}>brief</button>
           : cur.worker.links.brief?.startsWith("https://") && <a className="bd-link" href={cur.worker.links.brief} target="_blank" rel="noreferrer">brief ↗</a>}
-        {cur.row?.run && <a className="bd-link" href={runHash(token, cur.row.run)}>open run page →</a>}
+        {cur.row?.run && <a className="bd-link" href={runHash(cur.row.run)}>open run page →</a>}
       </p>
       <div className="bd-nav"><button type="button" className="btn" disabled={idx <= 0} onClick={() => go(workers[idx - 1])}>↑ previous worker</button>
         <button type="button" className="btn" disabled={idx < 0 || idx >= workers.length - 1} onClick={() => go(workers[idx + 1])}>next worker ↓</button></div>

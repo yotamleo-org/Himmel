@@ -24,7 +24,7 @@ test('each level is chosen for its own surface, with the rule and the matched pa
   assert.equal(select(['scripts/config-ui/public/status.css']).level, 'Q0');
   const lock = select(['scripts/handover/queue-lock.sh']);
   assert.equal(lock.level, 'Q2');
-  assert.ok(lock.rules.some((r) => r.rule === 'model:queue-lock-release'));
+  assert.ok(lock.rules.some((r) => r.rule === 'model:chief-lock'));
   assert.equal(select(['scripts/hooks/readiness-session.sh', 'scripts/config-ui/status-db.ts']).level, 'Q3');
 });
 

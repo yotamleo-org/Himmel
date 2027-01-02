@@ -23,12 +23,6 @@
 # Failure policy (#27): hook MUST NEVER exit non-zero. See epic success
 # criterion #5.
 
-# Platform guard: this hook is the Linux/macOS variant; it is a no-op under a
-# Windows shell (msys/cygwin/Windows_NT).
-case "${OSTYPE:-}${OS:-}" in
-    msys*|cygwin*|*Windows_NT*) exit 0 ;;
-esac
-
 set +e
 set -u 2>/dev/null || true
 
@@ -337,6 +331,43 @@ if [ "$OPT_IN" -eq 1 ] && ! (
     exit 0
 fi
 
+_SN_LIB="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../lib/session-note.sh"
+# shellcheck source=/dev/null
+. "$_SN_LIB"
+
+for _folder in "$SESSION_CWD" "$PROJECT_DIR"; do
+    if without_left_out_paths "$_folder" inside </dev/null; then
+        none="no session note: this session ran inside a folder marked to stay out of the notes"
+        log_msg "skipped: $none"
+        echo "end-session-wiki: $none" >&2
+        HOOK_OK=1
+        exit 0
+    fi
+done
+
+t3_job_reads_it() {
+    local starter main list="$HOME/.himmel/state/t3-session-notes/covered"
+    [ -f "$list" ] && [ -r "$list" ] && [ -n "$(find "$list" -mmin -60)" ] || return 1
+    if [ "${CLAUDE_CODE_ENTRYPOINT:-}" != t3-code ]; then
+        [ -r "$TRANSCRIPT_PATH" ] || return 1
+        starter="$(head -n 1 "$TRANSCRIPT_PATH" | jq -Rr 'fromjson? | .payload?.originator? // empty')"
+        [ "$starter" = "T3 Code" ] || return 1
+    fi
+    main="$SESSION_CWD"
+    if git -C "$SESSION_CWD" rev-parse --git-dir >/dev/null 2>&1; then
+        main="$(git -C "$SESSION_CWD" rev-parse --path-format=absolute --git-common-dir)" || return 1
+        main="${main%/.git}"
+    fi
+    [ -d "$main" ] || return 1
+    main="$(CDPATH='' cd -P -- "$main" && pwd)" || return 1
+    grep -qxF -- "$main" "$list"
+}
+if t3_job_reads_it; then
+    log_msg "skipped: the T3 Code job writes the note of this thread"
+    HOOK_OK=1
+    exit 0
+fi
+
 STOP_NOTE_RECORD=""
 STOP_SUFFIX=""
 if [ "$HOOK_EVENT" = "Stop" ] && [ -n "$SESSION_ID" ]; then
@@ -419,8 +450,11 @@ parse_session_transcript "$TRANSCRIPT_PATH"
 FILES_RAW=""
 COMMITS_RAW=""
 case "$TRANSCRIPT_FORMAT" in
-    codex|antigravity)
+    codex|antigravity|t3)
         FILES_RAW="$(git_or_empty diff --name-only HEAD)"
+        if [ "$TRANSCRIPT_FORMAT" = t3 ] && [ -n "$FIRST_TS" ]; then
+            COMMITS_RAW="$(git_or_empty log -n 20 --first-parent --since="$FIRST_TS" --format='%h %s')"
+        fi
         ;;
     *)
         while IFS= read -r _edited; do
@@ -446,7 +480,11 @@ fi
 NOW_EPOCH="$(date -u +%s)"
 NOW_ISO="$(date -u +"%Y-%m-%dT%H:%M:%SZ")"
 
-compute_duration "$FIRST_TS" "$NOW_EPOCH"
+ENDED="$NOW_EPOCH"
+if [ "$TRANSCRIPT_FORMAT" = t3 ]; then
+    ENDED="$(jq -rn --arg t "$LAST_TS" '$t | sub("\\.[0-9]+"; "") | fromdate')" || ENDED="$NOW_EPOCH"
+fi
+compute_duration "$FIRST_TS" "$ENDED"
 
 if [ -n "$FIRST_TS" ] && [ "$DURATION_SECONDS" -lt "$CFG_MIN_DUR" ] 2>/dev/null; then
     log_msg "skipped: duration ${DURATION_SECONDS}s < min ${CFG_MIN_DUR}s"
@@ -574,10 +612,6 @@ if [ -z "$VAULT_ROOT" ]; then
     HOOK_OK=1
     exit 0
 fi
-if [ ! -d "$VAULT_ROOT" ] && [ "$VAULT_ROOT" = "$HOME/Documents/luna" ] && [ -n "${USERPROFILE:-}" ]; then
-    VAULT_ROOT_WIN="$(cygpath -u "$USERPROFILE" 2>/dev/null)/Documents/luna"
-    [ -d "$VAULT_ROOT_WIN" ] && VAULT_ROOT="$VAULT_ROOT_WIN"
-fi
 # shellcheck disable=SC2088  # the "~/" here is a literal case-pattern match, not an expansion
 case "$VAULT_ROOT" in "~/"*) VAULT_ROOT="$HOME/${VAULT_ROOT#\~/}" ;; esac
 
@@ -670,12 +704,9 @@ if [ -n "$STOP_NOTE_RECORD" ] && [ "$CFG_DRY_RUN" != "true" ] &&
     fi
 fi
 
-_SN_LIB="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../lib/session-note.sh"
-# shellcheck source=/dev/null
-. "$_SN_LIB"
-
 WORKTREE_ABS="${SESSION_CWD//\\//}"
 
+SCAN_SAID="$(mktemp -t end-session-scan.XXXXXX)" || SCAN_SAID=""
 MARKDOWN="$(
     REPO_NAME="$REPO_NAME" \
     BRANCH="$BRANCH" \
@@ -691,8 +722,18 @@ MARKDOWN="$(
     TRANSCRIPT_READABLE="$TRANSCRIPT_READABLE" \
     KEPT_COMMANDS="$KEPT_COMMANDS" \
     NOTE_VAULT="$VAULT_ROOT" \
-    render_session_note
-)" || { MARKDOWN=""; log_msg "ERROR: the report of the secret scan cannot be read"; }
+    render_session_note 2>"${SCAN_SAID:-/dev/null}"
+)" || {
+    case "$?" in
+        4) NOT_SAVED="the report of the secret scan cannot be read" ;;
+        5) NOT_SAVED="the check for folders to leave out failed" ;;
+        *) NOT_SAVED="the secret scan by gitleaks failed"; command -v gitleaks >/dev/null || NOT_SAVED="gitleaks is not installed, so the secret scan did not run"
+            [ -n "$SCAN_SAID" ] && grep -q "unable to load gitleaks config" "$SCAN_SAID" && log_msg "gitleaks cannot load its rules file" ;;
+    esac
+    MARKDOWN=""
+    log_msg "ERROR: $NOT_SAVED"
+}
+[ -z "$SCAN_SAID" ] || rm -f "$SCAN_SAID"
 
 if [ "$CFG_DRY_RUN" = "true" ]; then
     RENDERED_LEN=${#MARKDOWN}
@@ -717,7 +758,7 @@ if [ -n "$MARKDOWN" ] && write_note_to_file "$ABS_PATH" "$MARKDOWN"; then
     rm -f "$DEGRADED_MARKER_PATH" 2>/dev/null || true
 else
     [ -z "$MARKDOWN" ] || log_msg "ERROR: local fs write failed: $ABS_PATH"
-    printf '!! end-session-wiki: session note was NOT saved: %s (see %s)\n' "$ABS_PATH" "$LOG_PATH" >&2
+    printf '!! end-session-wiki: session note was NOT saved: %s (see %s)\n' "${NOT_SAVED:-$ABS_PATH}" "$LOG_PATH" >&2
     _esw_release_early "$SESSION_ID"
 fi
 HOOK_OK=1

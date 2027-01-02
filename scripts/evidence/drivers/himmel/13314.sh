@@ -36,6 +36,8 @@ if ! _sb_probe || ! _sb_net_probe || _sb_marker_ok; then
   echo "   not run: bwrap cannot create a sandbox here"
 elif [ -L /home ] || [ -n "$(find /home -maxdepth 1 -type l)" ]; then
   echo "   not run: /home holds a symlink, so the sandbox keeps the old layout"
+elif [[ "$HOME/" != /home/* ]]; then
+  echo "   not run: the home folder is not under /home, so its parents keep their owner"
 else
   check=$(sed -n '/^_console_dir_component_unsafe() {/,/^}/p; /^_console_ancestor_unsafe() {/,/^}/p' "$repo/scripts/handover/chief/chief.sh")
   [ -n "$check" ] || fail "chief.sh has no owner check to run"

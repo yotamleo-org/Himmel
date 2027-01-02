@@ -1,4 +1,3 @@
-JS:scripts/cr/claude-floor.mjs:817b330749b6
 JS:scripts/hooks/guardrail-block.mjs:bdfbb5ff224a
 JS:scripts/hooks/hook-integrity.js:b6d35d58d46e
 JS:scripts/lanes/plugin-profiles.mjs:66efb5d248c9
@@ -86,7 +85,6 @@ SHELL:scripts/hooks/check-update-available.sh
 SHELL:scripts/hooks/check-uv-lock.sh
 SHELL:scripts/hooks/detect-dirty-primary.sh
 SHELL:scripts/hooks/end-session-wiki.sh
-SHELL:scripts/hooks/guard-pr-check-literal.sh
 SHELL:scripts/hooks/inject-doc-freshness.sh
 SHELL:scripts/hooks/inject-initiative.sh
 SHELL:scripts/hooks/inject-where-are-we.sh
@@ -118,9 +116,8 @@ SHELL:scripts/cr/pr-check-context.sh
 SHELL:scripts/hooks/capture-baseline.sh
 # Shell test libs: sourced by the write-fence suites; bare sourced-lib marker has no reason yet.
 SHELL:scripts/hooks/lib-test-write-fence.sh
-# Python / PowerShell, file level (extensions newly scanned). PowerShell is windows-parked.
+# Python, file level.
 FILE:scripts/handover/chief-kit/gen-briefs.py
-# JS: wrapper helpers whose spawn env is not the full set (claude-floor.mjs git(), verify-return.mjs exec,
+# JS: wrapper helpers whose spawn env is not the full set (verify-return.mjs exec,
 # hook-integrity.js spawnSync adds only GIT_NO_REPLACE_OBJECTS; the hook file is hook-integrity guarded).
-JS:scripts/cr/claude-floor.mjs:8770942d7fbd
 JS:scripts/hooks/hook-integrity.js:aa680b8503ce

@@ -21,8 +21,8 @@ function registryAt(repo, commit) {
   if (blobOf(repo, commit, REGISTRY) === null) return { models: [] };
   const dir = mkdtempSync(join(tmpdir(), 'qa-pr-models-'));
   try {
-    writeFileSync(join(dir, 'registry.json'), git(repo, ['cat-file', 'blob', `${commit}:${REGISTRY}`], { raw: true }));
-    return loadRegistry(join(dir, 'registry.json'));
+    writeFileSync(join(dir, 'models.json'), git(repo, ['cat-file', 'blob', `${commit}:${REGISTRY}`], { raw: true }));
+    return loadRegistry(join(dir, 'models.json'));
   } finally { rmSync(dir, { recursive: true, force: true }); }
 }
 

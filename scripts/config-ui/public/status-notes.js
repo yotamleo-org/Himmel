@@ -29,6 +29,8 @@ export function newAsks(asks, storage, now = Date.now()) {
   return asks.filter((a) => a.now !== false && past[a.id] !== markOf(a, now));
 }
 
+/** What a page that is not the operator's has of this list. */
+export const NOT_SHOWN = { asks: [], notReady: [], notes: [], owed: { state: "off" } };
 const unreadNeeds = () => ({ asks: [], notReady: [], notes: [], owed: { state: "failed" } });
 
 const AGAIN_MS = 2_000, TRIES = 20, READ_LIMIT_MS = 30_000;
@@ -44,6 +46,7 @@ export async function loadNeeds(token, onPartial) {
       if (!r.ok) break;
       got = await r.json();
     } catch (_) { break; }
+    if (got?.userView) return NOT_SHOWN;
     if (!validNeeds(got)) break;
     good = { asks: got.asks, notReady: got.notReady, notes: got.notes, owed: got.owed };
     if (!asking(good) || i === TRIES) break;
@@ -297,7 +300,7 @@ const linkOf = (ref) => {
 };
 const refList = (refs) => [...refs.slice(0, SHOWN).flatMap((ref, i) => (i ? [", ", linkOf(ref)] : [linkOf(ref)])), ...(refs.length > SHOWN ? [` and ${refs.length - SHOWN} more`] : [])];
 
-export function fleetHealth(needs) {
+export function fleetHealth(needs, rented = null) {
   const box = make("details"), summary = make("summary"), rows = make("ul");
   box.dataset.health = "1";
   const { notes, notReady, owed } = needs;
@@ -324,8 +327,9 @@ export function fleetHealth(needs) {
   if (why) line("unread", "warn", why, []);
   const n = rows.children.length;
   const reading = owed.reading ?? [];
-  summary.append(make("b", "", "Fleet health"), " ", make("span", "", reading.length ? reading.map((p) => PART[p]).join(" ") : n ? `${counted(n, "thing", "things")} for the chief. You need to do nothing here.` : "nothing to look at."));
+  summary.append(make("b", "", "Fleet health"), " ", make("span", "", reading.length ? reading.map((p) => PART[p]).join(" ") : n ? `${counted(n, "thing", "things")} for the chief. You need to do nothing here.` : rented?.early || "nothing to look at."));
+  if (n && rented?.early) summary.append(" ", make("span", "", rented.early));
   if (owed.state === "failed" || owed.outsideMissing) summary.append(" ", make("span", "", "The list may be incomplete."));
-  box.append(summary, rows);
+  box.append(summary, rows, ...(rented?.rows ?? []));
   return box;
 }

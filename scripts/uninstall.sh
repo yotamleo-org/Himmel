@@ -22,6 +22,7 @@ SKIP_TASKS=0
 SKIP_HOOKS=0
 SKIP_SETTINGS=0
 SOURCE_ONLY=0
+ONLY_PROJECT=0
 _ORIG_ARGV=("$@")
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -36,6 +37,7 @@ while [ $# -gt 0 ]; do
     --skip-hooks)          SKIP_HOOKS=1 ;;
     --skip-settings)       SKIP_SETTINGS=1 ;;
     --source-only)         SOURCE_ONLY=1 ;;
+    --project)             ONLY_PROJECT=1 ;;
     -h|--help)
       cat <<'EOF'
 uninstall.sh — offboard the himmel operator surface.
@@ -98,7 +100,7 @@ operator's real ~/.claude, ~/.ssh, ~/.gitconfig, ~/.codex, ~/.local).
 Usage:
   bash scripts/uninstall.sh [--dry-run] [--yes [--ask-search-tool]]
        [--purge-state] [--keep-backups] [--skip-plugins] [--skip-tasks]
-       [--skip-hooks] [--skip-settings]
+       [--skip-hooks] [--skip-settings] [--project]
 
 Provenance ledger: when scripts/lib/provenance.sh recorded
 what install/adopt actually wrote (docs/internals/install-provenance.md),
@@ -137,6 +139,10 @@ Flags:
                          (statusLine, HIMMEL_REPO, LUNA_VAULT_PATH, hooks).
                          The current project's Codex and Antigravity checks
                          still go together with the scripts they run.
+  --project              Take himmel out of the current folder's project only:
+                         its git hooks, settings, copied scripts and plugins at
+                         project scope. Every other project and the computer's
+                         own parts stay. Contradicts --purge-state (rc=2).
   --source-only          Test seam: define the functions, then
                          stop before any action — `. uninstall.sh --source-only`.
 
@@ -151,6 +157,7 @@ Env overrides (tests):
                          same var himmelctl itself honors)
   HIMMEL_OBSERVABILITY_CONFIG — default $HOME/.himmel/observability.json
                          (the [8/8] observability registry target)
+  HIMMEL_PROFILE_SETTINGS_DIR — default $HOME/.himmel/launch-profiles
   HIMMEL_UNINSTALL_REPO_ROOT — fixture repo for scripts (
                          default is this script's repo), and also for
                          HOOKS_REPO_ROOT below (the [5/8] git-hooks target)
@@ -182,6 +189,27 @@ done
 if [ "$PURGE_STATE" -eq 1 ] && [ "$KEEP_TELEGRAM_STATE" -eq 1 ]; then
   echo "ERROR: --purge-state and --keep-telegram-state contradict each other — pick one." >&2
   exit 2
+fi
+if [ "$ONLY_PROJECT" -eq 1 ] && [ "$PURGE_STATE" -eq 1 ]; then
+  echo "ERROR: --project and --purge-state contradict each other — pick one." >&2
+  exit 2
+fi
+[ "$ONLY_PROJECT" -eq 0 ] || KEEP_BACKUPS=1
+if [ "$ONLY_PROJECT" -eq 1 ]; then
+  if _top="$(env LC_ALL=C git rev-parse --show-toplevel 2>&1)"; then
+    if ! [ "$(git rev-parse --git-dir)" -ef "$(git rev-parse --git-common-dir)" ]; then
+      _top="$(git worktree list --porcelain | sed -n '1s/^worktree //p')"
+    fi
+    if ! [ "$_top" -ef "$PWD" ]; then
+      echo "ERROR: $PWD is not the main folder of this project — nothing was changed. Run it there: cd \"$_top\"" >&2
+      exit 2
+    fi
+  else
+    case "$_top" in
+      *"not a git repository"*) ;;
+      *) echo "ERROR: git cannot read $PWD — nothing was changed: $_top" >&2; exit 2 ;;
+    esac
+  fi
 fi
 if [ -z "${HOME:-}" ]; then
   echo "ERROR: refusing to run — real-home check (HOME-unset): \$HOME is unset or empty" >&2
@@ -249,7 +277,7 @@ load_manifest() {
       workspace-trust)  _want="file path 6" ;;
       marketplaces)     _want="marketplaces - 7" ;;
       himmelctl-cache)  _want="dir path 8" ;;
-      himmel-conf|himmel-conf-local|himmel-config-json) _want="file path 8" ;;
+      himmel-conf|himmel-conf-local|himmel-config-json|project-conf) _want="file path 8" ;;
       *)              _want="" ;;
     esac
     if [ -n "$_want" ]; then
@@ -297,17 +325,25 @@ m_path() {
   printf '%s\n' "$_p"
 }
 
+say_machine() { [ "$ONLY_PROJECT" -eq 1 ] || echo "$@"; }
+
 m_applies() {
   case "${M_ID[$1]}" in aur-package|hermes-guard) [ -e "$(m_path "$1")" ] || return 1 ;; esac
   return 0
 }
 m_what() {
-  local _w="${M_WHAT[$1]}"
-  _w="${_w// + the HimmelTelegramBridge logon task/}"
-  printf '%s\n' "$_w"
+  printf '%s\n' "${M_WHAT[$1]}"
 }
 
 load_manifest || exit 2
+if [ "$ONLY_PROJECT" -eq 1 ]; then
+  for _i in "${!M_ID[@]}"; do
+    case "${M_ID[$_i]}" in
+      git-hooks|git-hook-backups|git-exclude|review-settings|project-settings|project-leftovers|workspace-trust|plugins|marketplaces) ;;
+      *) M_CLASS[_i]=keep ;;
+    esac
+  done
+fi
 _ix_channel=$(m_index telegram-channel) || exit 2
 _ix_bridge=$(m_index telegram-bridge) || exit 2
 _ix_settings=$(m_index user-settings) || exit 2
@@ -320,6 +356,7 @@ _ix_plug=$(m_index plugins) || exit 2
 _ix_ghooks=$(m_index git-hooks) || exit 2
 _ix_hbak=$(m_index git-hook-backups) || exit 2
 _ix_gexcl=$(m_index git-exclude) || exit 2
+_ix_review=$(m_index review-settings) || exit 2
 _ix_mkt=$(m_index marketplaces) || exit 2
 _ix_ucm=$(m_index user-claude-md) || exit 2
 _ix_uam=$(m_index user-agents-md) || exit 2
@@ -340,6 +377,7 @@ _ix_qmdunit=$(m_index qmd-boot-unit) || exit 2
 _ix_conf=$(m_index himmel-conf) || exit 2
 _ix_conf_local=$(m_index himmel-conf-local) || exit 2
 _ix_conf_json=$(m_index himmel-config-json) || exit 2
+_ix_pconf=$(m_index project-conf) || exit 2
 _ix_ca_backups=$(m_index config-audit-backups) || exit 2
 _ix_agy=$(m_index agy-skills-cache) || exit 2
 _ix_hcache=$(m_index himmel-cache) || exit 2
@@ -350,6 +388,8 @@ _ix_stamps=$(m_index update-built-stamps) || exit 2
 _ix_reap=$(m_index tmp-reap-files) || exit 2
 _ix_phase=$(m_index phase-program) || exit 2
 _ix_phase_log=$(m_index phase-program-logs) || exit 2
+_ix_phi=$(m_index phi-roots) || exit 2
+_ix_profiles=$(m_index launch-profiles) || exit 2
 
 CHANNEL_DIR="$(strip_trailing_slash "$(m_path "$_ix_channel")")"
 BRIDGE_ROOT="$(strip_trailing_slash "$(m_path "$_ix_bridge")")"
@@ -757,7 +797,8 @@ rerun_command() {
   [ "$DRY_RUN" -eq 1 ] && cmd="$cmd --dry-run"
   [ "$PURGE_STATE" -eq 1 ] && cmd="$cmd --purge-state"
   [ "$ASK_SEARCH_TOOL" -eq 1 ] && cmd="$cmd --ask-search-tool"
-  [ "$KEEP_BACKUPS" -eq 1 ] && cmd="$cmd --keep-backups"
+  [ "$ONLY_PROJECT" -eq 1 ] && cmd="$cmd --project"
+  [ "$KEEP_BACKUPS" -eq 1 ] && [ "$ONLY_PROJECT" -eq 0 ] && cmd="$cmd --keep-backups"
   [ "$KEEP_TELEGRAM_STATE" -eq 1 ] && cmd="$cmd --keep-telegram-state"
   [ "$SKIP_PLUGINS" -eq 1 ] && cmd="$cmd --skip-plugins"
   [ "$SKIP_TASKS" -eq 1 ] && cmd="$cmd --skip-tasks"
@@ -1039,6 +1080,30 @@ remove_git_exclude() {
   guarded run rm -f -- "$tmp"
   echo "  ERROR: could not remove himmel's lines from $f" >&2
   return 1
+}
+
+remove_review_settings() {
+  local key f rc
+  command -v git >/dev/null 2>&1 || return 0
+  [ -e "$HOOKS_REPO_ROOT/.git" ] || return 0
+  f="$(git -C "$HOOKS_REPO_ROOT" rev-parse --git-path config)" || return 1
+  case "$f" in /*) ;; *) f="$HOOKS_REPO_ROOT/$f" ;; esac
+  for key in himmel.codeReview himmel.codeReviewJudge himmel.coderabbit himmel.coderabbitRequired; do
+    rc=0
+    git config --file "$f" --get-all "$key" >/dev/null || rc=$?
+    [ "$rc" -ne 1 ] || continue
+    if [ "$rc" -ne 0 ]; then
+      echo "  ERROR: could not read $f -- himmel's code review settings may still be in it" >&2
+      return 1
+    elif [ "$DRY_RUN" -eq 1 ]; then
+      echo "  DRY: would remove the setting $key from $f"
+    elif rh_helper_ok "review settings" "$f" && git config --file "$f" --unset-all "$key"; then
+      echo "  removed the setting $key from $f"
+    else
+      echo "  ERROR: could not remove the setting $key from $f" >&2
+      return 1
+    fi
+  done
 }
 
 restore_hook_backups() {
@@ -1363,7 +1428,7 @@ _LEDGER_PROTECTED=""
 if command -v jq >/dev/null 2>&1; then
   # shellcheck source=lib/provenance-read.sh
   . "$SCRIPT_DIR/lib/provenance-read.sh"
-  prov_read_load
+  if [ "$ONLY_PROJECT" -eq 1 ]; then prov_read_load "$(canon_path_native "$PWD")"; else prov_read_load; fi
   trap 'prov_read_cleanup; rm -f "${_ledger_owned:-}"' EXIT
   _prov_ledger_path="$(prov_ledger_path 2>/dev/null || true)"
   case "$PROV_READ_STATE" in
@@ -1417,6 +1482,7 @@ fi
 
 echo "==> himmel uninstall (offboard)"
 echo ""
+print_plan() {
 echo "This will:"
 if class_removes "$_ix_bproc"; then
   echo "  1. stop the telegram bun bridge (if running)"
@@ -1488,6 +1554,7 @@ else
   else
     echo "     keep displaced hook backups (manifest class ${M_CLASS[$_ix_hbak]})"
   fi
+  if class_removes "$_ix_review"; then echo "     and remove this repo's code review settings from .git/config (himmel.codeReview, himmel.coderabbit)"; fi
 fi
 if [ "$SKIP_SETTINGS" -eq 1 ]; then
   echo "  6. keep user- and current-project settings.json wiring, the working-principles blocks and the hud config (--skip-settings)"
@@ -1565,6 +1632,15 @@ if ! state_removed; then
   echo "  (operator state is KEPT by default; --purge-state also removes the KEEP rows tagged state, and may ask about the qmd search tool)"
 fi
 echo ""
+}
+if [ "$ONLY_PROJECT" -eq 1 ]; then
+  echo "This takes himmel out of one project: $PWD"
+  echo "  its git hooks (your own are put back), its settings, its plugins at project scope and the scripts himmel copied in"
+  echo "  Every other project and himmel on this computer stay as they are."
+  echo ""
+else
+  print_plan
+fi
 
 _TTY_FD8=0
 if [ -t 0 ] && [ -t 1 ]; then exec 8<&0; _TTY_FD8=1; fi
@@ -1624,10 +1700,21 @@ EOF
   [ "$_unverified" -gt 0 ] && echo "  ($_unverified removed without identity verification — legacy record)"
 }
 
+_SAVED_LIVE=$'\n'
+save_live_next() {
+  local n=2
+  _side="$1.himmel-uninstall-backup"
+  case "$_SAVED_LIVE" in *$'\n'"$1"$'\n'*)
+    while [ -e "$_side" ] || [ -L "$_side" ]; do _side="$1.$n.himmel-uninstall-backup"; n=$((n + 1)); done ;;
+  esac
+  save_live_copy "$1" "$_side" || return 1
+  _SAVED_LIVE="$_SAVED_LIVE$1"$'\n'
+}
+
 save_live_copy() {
-  local live="$1" side="$2" tmp
+  local live="$1" side="$2" half="$1.himmel-uninstall-backup.tmp" tmp
   [ -n "$live" ] && [ -f "$live" ] && [ ! -L "$side" ] || return 1
-  for tmp in "$side".tmp.*; do
+  for tmp in "$half".*; do
     case "${tmp##*.}" in *[!0-9]*) continue ;; esac
     kill -0 "${tmp##*.}" 2>/dev/null || guarded run rm -f -- "$tmp"
   done
@@ -1635,7 +1722,7 @@ save_live_copy() {
     [ ! -L "$live" ] && [ -f "$side" ] && [ ! "$side" -ef "$live" ] && cmp -s -- "$live" "$side"
     return
   fi
-  tmp="$side.tmp.$$"
+  tmp="$half.$$"
   guarded run rm -f -- "$tmp" || return 1
   cp -p -- "$live" "$tmp" 2>/dev/null && cmp -s -- "$live" "$tmp" && guarded run mv -n -- "$tmp" "$side"
   guarded run rm -f -- "$tmp"
@@ -1643,7 +1730,7 @@ save_live_copy() {
 }
 
 ledger_apply_unit() {
-  local u="$1" _step="${2:-[6/8]}" verdict action reason unit backup _ans _apply_args
+  local u="$1" _step="${2:-[6/8]}" verdict action reason unit backup _ans _apply_args _live _side
   if ! verdict=$(prov_read_verdict "$u"); then
     if prov_sha_text probe >/dev/null; then fail_step "$_step ledger verdict: could not read current state for a unit"
     else fail_step "$_step ledger verdict: the checksum program of this computer does not work (sha256sum, or shasum where that is missing), so your files cannot be compared with the install record"; fi
@@ -1700,8 +1787,7 @@ $unit"
             case "$_ans" in
               [rR]*)
                 _live=$(printf '%s' "$u" | jq -r '.path // empty')
-                _side="$_live.himmel-uninstall-backup"
-                if save_live_copy "$_live" "$_side"; then
+                if save_live_next "$_live"; then
                   echo "  saved your current $unit to $_side"
                   if prov_read_apply "$u" restore; then
                     echo "  restored $unit (from $backup)"
@@ -1726,10 +1812,9 @@ $unit"
             case "$_ans" in
               [dD]*)
                 _live=$(printf '%s' "$u" | jq -r '.path // empty')
-                _side="$_live.himmel-uninstall-backup"
-                if save_live_copy "$_live" "$_side"; then
+                if save_live_next "$_live"; then
                   echo "  saved your current $unit to $_side"
-                  if prov_read_apply "$u" remove; then
+                  if prov_read_apply "$u" remove --link; then
                     echo "  removed $unit"
                     prov_read_outcome removed "$u" "user-modified" "$backup"
                   else
@@ -1782,16 +1867,19 @@ ledger_job_markers() {
 }
 
 ledger_job_kept_markers() {
-  [ "$LEDGER_OK" -eq 1 ] || return 0
-  local _uj _verdict
+  if [ "$LEDGER_OK" -ne 1 ]; then
+    [ ! -e "$_prov_ledger_path" ] && [ ! -L "$_prov_ledger_path" ]
+    return
+  fi
+  local _uj _verdict _units
+  _units=$(prov_read_units --kind job) || return 1
+  _units=$(jq -c --arg s "$1" 'select((.fields.scheduler // "") == $s)' <<<"$_units") || return 1
   while IFS= read -r _uj; do
     [ -z "$_uj" ] && continue
-    _verdict=$(prov_read_verdict "$_uj") || continue
+    _verdict=$(prov_read_verdict "$_uj") || _verdict=""
     [ "${_verdict%% *}" = "remove" ] && continue
-    printf '%s' "$_uj" | jq -r '.unit // empty'
-  done <<EOF2
-$(prov_read_units --kind job | jq -c --arg s "$1" 'select((.fields.scheduler // "") == $s)')
-EOF2
+    printf '%s' "$_uj" | jq -r '.unit // empty' || return 1
+  done <<<"$_units"
 }
 
 ledger_job_report_kept() {
@@ -1799,7 +1887,7 @@ ledger_job_report_kept() {
   _units=$(prov_read_units --kind job)
   while IFS= read -r _unit_json; do
     [ -z "$_unit_json" ] && continue
-    _verdict=$(prov_read_verdict "$_unit_json") || continue
+    _verdict=$(prov_read_verdict "$_unit_json") || _verdict="keep identity-unreadable"
     _action="${_verdict%% *}"; _reason="${_verdict#* }"
     [ "$_action" = "remove" ] && continue
     _marker=$(printf '%s' "$_unit_json" | jq -r '.unit // empty')
@@ -1830,8 +1918,11 @@ EOF
 cron_strip_recorded() {
   local _line
   while IFS= read -r _line || [ -n "$_line" ]; do
+    if job_line_marker "$_line" HIMMEL-TmpReap >/dev/null; then
+      [ "$2" -eq 1 ] || printf '%s\n' "$_line"
+      continue
+    fi
     case "$_line" in *HIMMEL-Resume-*) continue ;; esac
-    [ "$2" -eq 1 ] && job_line_marker "$_line" HIMMEL-TmpReap >/dev/null && continue
     job_line_marker "$_line" "$1" >/dev/null && continue
     printf '%s\n' "$_line"
   done
@@ -1990,13 +2081,13 @@ stop_bridge_supervisor_directly() {
   return 0
 }
 
-echo "[1/8] Stopping telegram bridge..."
+say_machine "[1/8] Stopping telegram bridge..."
 class_removes "$_ix_bproc" && class_removes "$_ix_bagent" && ledger_teardown_bridge_agent
 if [ "$LEDGER_OK" -eq 1 ] && class_removes "$_ix_bproc"; then
   ledger_teardown_bridge_unit
 fi
 if ! class_removes "$_ix_bproc"; then
-  echo "  kept (manifest class ${M_CLASS[$_ix_bproc]}): bridge left running."
+  say_machine "  kept (manifest class ${M_CLASS[$_ix_bproc]}): bridge left running."
   if [ -f "$BRIDGE_ROOT/supervisor.pid" ] \
       && { class_removes "$_ix_channel" || class_removes "$_ix_bridge"; }; then
     echo "  ERROR: the bridge is kept running (manifest class ${M_CLASS[$_ix_bproc]}) but its state would be removed:" >&2
@@ -2032,7 +2123,7 @@ else
 fi
 echo ""
 
-echo "[2/8] Removing telegram pairing + bridge state..."
+say_machine "[2/8] Removing telegram pairing + bridge state..."
 if [ "$HALTED" -eq 1 ]; then
   echo "  SKIPPED: step 1 could not stop the bridge — halted after an earlier failure"
   STEPS_INCOMPLETE+=("[2/8] telegram pairing + bridge state: skipped — halted after an earlier failure")
@@ -2040,9 +2131,9 @@ elif ! class_removes "$_ix_channel" && ! class_removes "$_ix_bridge"; then
   if [ "$KEEP_TELEGRAM_STATE" -eq 1 ]; then
     echo "  kept (--keep-telegram-state)."
   elif state_removed; then
-    echo "  kept (manifest class keep): $CHANNEL_DIR, $BRIDGE_ROOT"
+    say_machine "  kept (manifest class keep): $CHANNEL_DIR, $BRIDGE_ROOT"
   else
-    echo "  kept (operator state; pass --purge-state to remove): $CHANNEL_DIR, $BRIDGE_ROOT"
+    say_machine "  kept (operator state; pass --purge-state to remove): $CHANNEL_DIR, $BRIDGE_ROOT"
   fi
 else
   for _ix_dir in "$_ix_channel" "$_ix_bridge"; do
@@ -2053,7 +2144,7 @@ else
       continue
     fi
     if ! class_removes "$_ix_dir"; then
-      echo "  kept (manifest class ${M_CLASS[$_ix_dir]}): $_dir"
+      say_machine "  kept (manifest class ${M_CLASS[$_ix_dir]}): $_dir"
       continue
     fi
     if suspicious_rm_path "$_dir"; then
@@ -2092,21 +2183,24 @@ else
 fi
 echo ""
 
-echo "[3/8] Removing scheduled jobs (HIMMEL-Resume-*)..."
+say_machine "[3/8] Removing scheduled jobs (HIMMEL-Resume-*)..."
 if [ "$HALTED" -eq 1 ]; then
   echo "  skipped (halted after an earlier failure)"
   STEPS_INCOMPLETE+=("[3/8] scheduled jobs: skipped — halted after an earlier failure")
 elif [ "$SKIP_TASKS" -eq 1 ]; then
   echo "  kept (--skip-tasks)."
 elif ! class_removes "$_ix_jobs"; then
-  echo "  kept (manifest class ${M_CLASS[$_ix_jobs]})."
+  say_machine "  kept (manifest class ${M_CLASS[$_ix_jobs]})."
 else
   _found=0
   _query_failed=0
   _rec_cron=$(ledger_job_markers cron)
   _rec_at=$(ledger_job_markers at)
-  _kept_cron=$(ledger_job_kept_markers cron)
   _strip_tmpreap=1
+  if ! _kept_cron=$(ledger_job_kept_markers cron); then
+    _strip_tmpreap=0
+    echo "  kept cron line HIMMEL-TmpReap, if there is one (the install record could not be read)"
+  fi
   case $'\n'"$_kept_cron"$'\n' in *$'\n'HIMMEL-TmpReap$'\n'*) _strip_tmpreap=0 ;; esac
   [ "$LEDGER_OK" -eq 1 ] && ledger_job_report_kept
   if command -v atq >/dev/null 2>&1; then
@@ -2173,14 +2267,16 @@ $_rec_cron
 EOF
       _cron_do=0
       _cron_tmpreap=0
+      _cron_resume=0
       while IFS= read -r _l; do
-        if job_line_marker "$_l" HIMMEL-TmpReap >/dev/null; then _cron_tmpreap=1; break; fi
+        if job_line_marker "$_l" HIMMEL-TmpReap >/dev/null; then _cron_tmpreap=1; continue; fi
+        case "$_l" in *HIMMEL-Resume-*) _cron_resume=1 ;; esac
       done <<EOF
 $_cron_out
 EOF
       [ "$_strip_tmpreap" -eq 1 ] || _cron_tmpreap=0
       [ "$_cron_tmpreap" -eq 1 ] && _cron_do=1
-      case "$_cron_out" in *HIMMEL-Resume-*) _cron_do=1 ;; esac
+      [ "$_cron_resume" -eq 1 ] && _cron_do=1
       [ -n "$_cron_hit" ] && _cron_do=1
       if [ "$_cron_do" -eq 1 ]; then
         _found=1
@@ -2199,7 +2295,7 @@ EOF
           _cron_now=$(crontab_rows 2>/dev/null) || _cron_changed=1
           [ "$_cron_now" = "$_cron_snap" ] || _cron_changed=1
           if [ "$_cron_changed" -eq 0 ] && printf '%s\n' "$_cron_out" | cron_strip_recorded "$_rec_cron" "$_strip_tmpreap" | crontab -; then
-            case "$_cron_out" in *HIMMEL-Resume-*) echo "  stripped HIMMEL-Resume-* lines from crontab" ;; esac
+            [ "$_cron_resume" -eq 1 ] && echo "  stripped HIMMEL-Resume-* lines from crontab"
             [ "$_cron_tmpreap" -eq 1 ] && echo "  stripped the HIMMEL-TmpReap row from crontab"
             while IFS= read -r _m; do
               [ -n "$_m" ] || continue
@@ -2256,7 +2352,7 @@ for _ix_cad in "$_ix_cadence_pipeline" "$_ix_cadence_qmd" "$_ix_cadence_graphmap
     continue
   fi
   if ! class_removes "$_ix_cad"; then
-    echo "  kept (manifest class ${M_CLASS[$_ix_cad]}): $_cad_dir"
+    say_machine "  kept (manifest class ${M_CLASS[$_ix_cad]}): $_cad_dir"
     continue
   fi
   if suspicious_rm_path "$_cad_dir"; then
@@ -2303,7 +2399,7 @@ if [ "$LEDGER_OK" -eq 1 ] && [ "$HALTED" -eq 0 ] && [ "$SKIP_PLUGINS" -eq 0 ] &&
   fi
 fi
 if [ "$HALTED" -eq 0 ] && [ "$SKIP_PLUGINS" -eq 0 ] && { class_removes "$_ix_plug" || class_removes "$_ix_mkt"; }; then
-  if [ "$DRY_RUN" -eq 1 ]; then
+  if [ "$DRY_RUN" -eq 1 ] || [ "$ONLY_PROJECT" -eq 1 ]; then
     if _scope_map=$(mktemp "${TMPDIR:-/tmp}/himmel-uninstall-scope-map.XXXXXX"); then
       trap 'prov_read_cleanup; rm -f "${_scope_map:-}" "${_ledger_owned:-}"' EXIT
       if [ -d "$HIMMEL_CACHE_DIR" ] && [ ! -L "$HIMMEL_CACHE_DIR" ] &&
@@ -2352,9 +2448,11 @@ if [ "$HALTED" -eq 1 ]; then
 elif [ "$SKIP_PLUGINS" -eq 1 ]; then
   echo "  kept (--skip-plugins)."
 elif ! class_removes "$_ix_plug"; then
-  echo "  kept (manifest class ${M_CLASS[$_ix_plug]})."
+  say_machine "  kept (manifest class ${M_CLASS[$_ix_plug]})."
 elif ! _claude_bin=$(resolve_tool claude); then
   report_unresolved "[4/8] Claude plugins" claude --skip-plugins
+elif [ "$LEDGER_OK" -ne 1 ] && [ "$ONLY_PROJECT" -eq 1 ]; then
+  echo "  kept (no ledger): plugins of this project cannot be told from those of the whole computer"
 elif [ "$LEDGER_OK" -ne 1 ]; then
   echo "  kept (no ledger): himmel's template plugins"
   ledger_owned_hand_command
@@ -2384,10 +2482,11 @@ else
   done; })
   _plug_args=(--plugins-only --scope "$PLUGIN_SCOPE" --scope-map "$_scope_map" --ledger-owned "$_ledger_owned")
   [ "$DRY_RUN" -eq 1 ] && _plug_args+=(--dry-run)
+  [ "$ONLY_PROJECT" -eq 0 ] || _plug_args+=(--no-kept-notes)
   if { _kept_plugins=$(PATH="$(dirname "$_claude_bin"):$PATH" \
       bash "$REPO_ROOT/scripts/machine-setup/uninstall-plugins.sh" "${_plug_args[@]}" --report-kept 3>&1 >&4 4>&-); } 4>&1; then
     _plug_outcome="removed"; _plug_reason="ours"
-    if [ -n "$_kept_plugins" ] && [ "$_kept_plugins" != '[]' ]; then
+    if [ "$ONLY_PROJECT" -eq 0 ] && [ -n "$_kept_plugins" ] && [ "$_kept_plugins" != '[]' ]; then
       _shared_enables=$(jq -Rnc '
         [inputs | fromjson? | objects
          | select(.writer == "install-plugins.sh" and .scope == "project" and .iid and (.path | type == "string"))
@@ -2450,7 +2549,7 @@ if [ "$HALTED" -eq 1 ]; then
 elif [ "$SKIP_HOOKS" -eq 1 ]; then
   echo "  kept (--skip-hooks)."
 elif ! class_removes "$_ix_ghooks"; then
-  echo "  kept (manifest class ${M_CLASS[$_ix_ghooks]})."
+  say_machine "  kept (manifest class ${M_CLASS[$_ix_ghooks]})."
 elif command -v git >/dev/null 2>&1 && ! _hooks_git_probe=$(env LC_ALL=C git -C "$HOOKS_REPO_ROOT" rev-parse --is-inside-work-tree 2>&1); then
   if _hooks_probe_dir="$(CDPATH='' cd -- "$HOOKS_REPO_ROOT" 2>/dev/null && pwd -P)" && [ -n "$_hooks_probe_dir" ]; then
     _hooks_found_git=0
@@ -2527,10 +2626,13 @@ else
   if [ "$HALTED" -eq 0 ] && class_removes "$_ix_gexcl" && ! remove_git_exclude; then
     fail_step "[5/8] git hooks: himmel's lines are still in .git/info/exclude"
   fi
+  if [ "$HALTED" -eq 0 ] && class_removes "$_ix_review" && ! remove_review_settings; then
+    fail_step "[5/8] git hooks: himmel's code review settings are still in .git/config"
+  fi
 fi
 echo ""
 
-echo "[6/8] Unwiring ~/.claude/settings.json (statusLine, HIMMEL_REPO, LUNA_VAULT_PATH, HANDOVER_DIR, hooks)..."
+say_machine "[6/8] Unwiring ~/.claude/settings.json (statusLine, HIMMEL_REPO, LUNA_VAULT_PATH, HANDOVER_DIR, hooks)..."
 HIMMEL_HOOK_PAT="$( . "$SCRIPT_DIR/lib/unwire-pretooluse-hooks.sh" >/dev/null 2>&1; printf '%s|%s|%s' "${_UNWIRE_PRE_PAT:-}" "${_UNWIRE_SS_PAT:-}" "${_UNWIRE_SE_PAT:-}" )"
 [ "$HIMMEL_HOOK_PAT" = "||" ] && HIMMEL_HOOK_PAT=""
 HIMMEL_SL_PAT="$( . "$SCRIPT_DIR/lib/unwire-statusline.sh" >/dev/null 2>&1; printf '%s' "${_UNWIRE_SL_PAT:-}" )"
@@ -2749,6 +2851,49 @@ unwire_local_settings() {
   unwire_settings "$local_f"
 }
 
+# shellcheck disable=SC2016
+_OWN_SOURCE_JQ='def value: (.source? // {}) | if type == "object" then (.repo // .url // .path // "") else "" end;
+  def himmels($file; $n): ($file.extraKnownMarketplaces[$n] | value) as $now | ($template[0].extraKnownMarketplaces[$n] | value) as $given
+    | if $n == "himmel" then ($now == $here + "/marketplace" or $now == $real + "/marketplace") else ($given == "" or $now == $given) end;'
+
+only_own_entries_left() {
+  local ours sources
+  sources=$(prov_read_units --kind marketplace | jq -sc '[.[] | select(.ours == true) | .unit] | unique') || return 1
+  ours=$(prov_read_units --path "$1" | jq -sc --arg group "$2" '
+    [.[] | if .kind == "marketplace" and $group == "extraKnownMarketplaces" then .unit
+           elif .kind == "json-key" and ((.unit // "") | startswith("/" + $group + "/"))
+           then .unit[($group | length) + 2:] | gsub("~1"; "/") | gsub("~0"; "~")
+           else empty end] | unique') || return 1
+  jq -e --arg group "$2" --argjson one "$ONLY_PROJECT" --argjson ours "$ours" --argjson sources "$sources" --arg here "$REPO_ROOT" --arg real "$(canon_path_native "$REPO_ROOT")" --slurpfile template "$REPO_ROOT/docs/setup/settings-template.json" "$_OWN_SOURCE_JQ"'
+    . as $file | .[$group] | type == "object"
+    and all(keys[]; . as $k | ($ours | index($k)) == null or ($one == 1 and $group == "extraKnownMarketplaces" and (himmels($file; $k) | not)))
+    and ($group != "enabledPlugins" or all(keys[]; (split("@") | last) as $s | any($sources[]; . == $s) | not))' "$1" >/dev/null 2>&1
+}
+
+drop_project_marketplaces() {
+  local u name path
+  while IFS= read -r u; do
+    [ -n "$u" ] && [ "$HALTED" -eq 0 ] || continue
+    name=$(jq -r '.unit' <<< "$u"); path=$(jq -r '.path' <<< "$u")
+    jq -e --arg n "$name" '.extraKnownMarketplaces | objects | has($n)' "$path" >/dev/null 2>&1 || continue
+    if ! jq -e --arg n "$name" --arg here "$REPO_ROOT" --arg real "$(canon_path_native "$REPO_ROOT")" --slurpfile template "$REPO_ROOT/docs/setup/settings-template.json" "$_OWN_SOURCE_JQ"' . as $file | himmels($file; $n)' "$path" >/dev/null 2>&1; then
+      echo "  kept your own plugin source $name in $path"
+      prov_read_outcome kept "$u" user-modified
+    elif ! rh_helper_ok "project marketplace entry" "$path"; then
+      fail_step "[7/8] Claude marketplaces: skipped $path, it fails the real-home check"
+    elif [ "$DRY_RUN" -eq 1 ]; then
+      echo "DRY: would remove the plugin source $name from $path"
+    elif jq --arg n "$name" 'del(.extraKnownMarketplaces[$n])' "$path" | _provread_atomic_write "$path"; then
+      echo "  removed the plugin source $name from $path"
+      prov_read_outcome removed "$u" ours
+    else
+      fail_step "[7/8] Claude marketplaces: could not remove $name from $path"
+    fi
+  done <<EOF
+$(prov_read_units --kind marketplace | jq -c 'select(.ours == true)')
+EOF
+}
+
 drop_created_local_settings() {
   local u path
   while IFS= read -r u; do
@@ -2896,6 +3041,58 @@ $(prov_read_units --row project-settings --kind json-key | jq -r '.path // empty
 EOF
 }
 
+_kept_changed=""
+name_kept() {
+  echo "  kept: $1"
+  _kept_changed="$_kept_changed  - $1"$'\n'
+}
+
+line_without() {
+  UNIT="$1" awk '{ l = $0; sub(/\r$/, "", l) } !d && l == ENVIRON["UNIT"] { d = 1; next } { print } END { exit !d }' "$2"
+}
+
+strip_phi_roots() {
+  local f units u unit last made=0 tmp mode
+  f="$(m_path "$_ix_phi")"
+  [ -z "${CLAUDE_GLM_CONFIG_DIR:-}" ] || f="$CLAUDE_GLM_CONFIG_DIR/phi-roots"
+  [ "$ONLY_PROJECT" -eq 0 ] && [ -f "$f" ] || return 0
+  if [ "$LEDGER_OK" -ne 1 ]; then
+    name_kept "$f — no install record; delete the folders you no longer want protected by hand"
+    return 0
+  fi
+  if ! units="$(prov_read_units --path "$f" --kind line)"; then
+    fail_step "[6/8] protected folders: the install record could not be read"
+    return 0
+  fi
+  while IFS= read -r u; do
+    [ -n "$u" ] || continue
+    unit="$(jq -r '.unit' <<<"$u")"
+    last="$(jq -R -r --argjson u "$u" '(try fromjson catch null) | select(type == "object" and .kind == "line" and .path == $u.path and .unit == $u.unit and (.op == "append" or .op == "removed")) | .op' "$_prov_ledger_path" | tail -n 1)"
+    [ "$last" = append ] || continue
+    if [ -L "$f" ]; then name_kept "$f — a link; delete this line in it by hand: $unit"; continue; fi
+    if ! line_without "$unit" "$f" >/dev/null; then
+      name_kept "$f — the line himmel added was changed or is gone: $unit"
+      prov_read_outcome kept "$u" user-modified
+      continue
+    fi
+    [ "$(jq -r '.fields.file_created' <<<"$u")" != true ] || made=1
+    if [ "$DRY_RUN" -eq 1 ]; then echo "DRY: would take this line out of $f: $unit"; continue; fi
+    tmp="$f.himmel.$$.tmp"
+    mode="$(_prov_mode "$f")" || mode=0600
+    if ( umask 077; line_without "$unit" "$f" > "$tmp" ) && chmod "$mode" "$tmp" && guarded mv -f -- "$tmp" "$f"; then
+      echo "  removed from $f: $unit"
+      prov_read_outcome removed "$u" ours
+    else
+      guarded rm -f -- "$tmp"
+      fail_step "[6/8] protected folders: $f could not be changed"
+      prov_read_outcome failed "$u" step-failed
+    fi
+  done <<<"$units"
+  if [ "$made" -eq 1 ] && [ ! -s "$f" ]; then
+    guarded rm -f -- "$f" || fail_step "[6/8] protected folders: $f could not be removed"
+  fi
+}
+
 unwire_user_files() {
   local _ix _p _dry=0 _probe_rc _hud_units _hu _hud_legacy _hud_sl_still_wired _block_unit _trust_units _tu _ext_rc _ext_text _tpl_file _tpl_text
   local _hud_legacy_unit _hud_legacy_backup _hud_legacy_args
@@ -2906,12 +3103,12 @@ unwire_user_files() {
     case "$_ix" in
       "$_ix_ucm"|"$_ix_uam"|"$_ix_ugm")
         if [ -L "$_p" ] || [ -L "${_p%/*}" ]; then
-          echo "  kept (symlink): $_p"
+          say_machine "  kept (symlink): $_p"
           continue
         fi ;;
     esac
     if ! class_removes "$_ix"; then
-      echo "  kept (manifest class ${M_CLASS[$_ix]}): $_p"
+      say_machine "  kept (manifest class ${M_CLASS[$_ix]}): $_p"
       continue
     fi
     if [ "$_ix" = "$_ix_hud" ]; then
@@ -3098,7 +3295,7 @@ elif [ "$SKIP_SETTINGS" -eq 1 ]; then
   echo "  kept (--skip-settings)."
 else
   if ! class_removes "$_ix_settings"; then
-    echo "  kept (manifest class ${M_CLASS[$_ix_settings]}): $_user_settings"
+    say_machine "  kept (manifest class ${M_CLASS[$_ix_settings]}): $_user_settings"
   elif [ -f "$_user_settings" ]; then
     unwire_settings "$_user_settings"
   else
@@ -3112,15 +3309,16 @@ else
   [ "$_hist_moved" != "$_user_settings" ] || _hist_moved=""
   for _hist_file in "$_user_settings" ${_hist_moved:+"$_hist_moved"}; do
     if jq -e 'has("cleanupPeriodDays")' "$_hist_file" >/dev/null 2>&1; then
-      echo "  kept: cleanupPeriodDays in $_hist_file (without it Claude Code deletes sessions after 30 days)"
+      say_machine "  kept: cleanupPeriodDays in $_hist_file (without it Claude Code deletes sessions after 30 days)"
     fi
   done
   [ "$HALTED" -eq 1 ] || unwire_user_files
+  [ "$HALTED" -eq 1 ] || strip_phi_roots
   [ "$HALTED" -eq 1 ] || unwire_hermes
   if [ "$HALTED" -eq 1 ]; then
     echo "  project settings: skipped (halted after an earlier failure)"
   elif ! class_removes "$_ix_pset"; then
-    echo "  project settings: kept (manifest class ${M_CLASS[$_ix_pset]}): $_project_settings"
+    say_machine "  project settings: kept (manifest class ${M_CLASS[$_ix_pset]}): $_project_settings"
   elif [ ! -e "$_project_settings" ] && [ ! -L "$_project_settings" ]; then
     echo "  project settings: none found"
   else
@@ -3199,7 +3397,9 @@ if [ "$HALTED" -eq 1 ]; then
 elif [ "$SKIP_PLUGINS" -eq 1 ]; then
   echo "  kept (--skip-plugins)."
 elif ! class_removes "$_ix_mkt"; then
-  echo "  kept (manifest class ${M_CLASS[$_ix_mkt]})."
+  say_machine "  kept (manifest class ${M_CLASS[$_ix_mkt]})."
+elif [ "$ONLY_PROJECT" -eq 1 ]; then
+  drop_project_marketplaces
 elif ! _claude_bin=$(resolve_tool claude); then
   report_unresolved "[7/8] Claude marketplaces" claude --skip-plugins
 elif [ "$LEDGER_OK" -ne 1 ]; then
@@ -3289,6 +3489,11 @@ if [ "$HALTED" -eq 0 ] && [ "$LEDGER_OK" -eq 1 ] && [ "$DRY_RUN" -eq 0 ] \
           prov_read_outcome kept "$_u" unrecorded-plugin
           continue
         fi
+        if [ "$_verdict" = 'keep user-modified' ] && only_own_entries_left "$_path" "${_unit#/}"; then
+          echo "  kept your own entries: $_unit in $_path"
+          prov_read_outcome kept "$_u" user-entries
+          continue
+        fi
         echo "  NOT touched: $_path $_unit (${_verdict#* })"
         fail_step "[7/8] NOT touched: $_path $_unit (${_verdict#* })"
         prov_read_outcome kept "$_u" "${_verdict#* }" ;;
@@ -3298,12 +3503,12 @@ $(prov_read_units --kind json-key | jq -c 'select(.unit == "/enabledPlugins" or 
 EOF
 fi
 
-echo "[8/8] Removing himmelctl cache + state ($HIMMEL_CACHE_DIR)..."
+say_machine "[8/8] Removing himmelctl cache + state ($HIMMEL_CACHE_DIR)..."
 if [ "$HALTED" -eq 1 ]; then
   echo "  skipped (halted after an earlier failure)"
   STEPS_INCOMPLETE+=("[8/8] himmelctl cache: skipped — halted after an earlier failure")
 elif ! class_removes "$_ix_cache"; then
-  echo "  kept (manifest class ${M_CLASS[$_ix_cache]}): $HIMMEL_CACHE_DIR"
+  say_machine "  kept (manifest class ${M_CLASS[$_ix_cache]}): $HIMMEL_CACHE_DIR"
 elif suspicious_rm_path "$HIMMEL_CACHE_DIR"; then
   echo "  ERROR: refusing to remove suspicious path: '$HIMMEL_CACHE_DIR'" >&2
   fail_step "[8/8] himmelctl cache: refused a suspicious HIMMELCTL_CACHE_DIR ('$HIMMEL_CACHE_DIR')"
@@ -3340,7 +3545,7 @@ fi
 if [ "$HALTED" -eq 1 ]; then
   STEPS_INCOMPLETE+=("[8/8] observability registry: skipped — halted after an earlier failure")
 elif ! class_removes "$_ix_obs"; then
-  echo "  kept (manifest class ${M_CLASS[$_ix_obs]}): $OBSERVABILITY_REGISTRY"
+  say_machine "  kept (manifest class ${M_CLASS[$_ix_obs]}): $OBSERVABILITY_REGISTRY"
 elif suspicious_rm_path "$(dirname -- "$OBSERVABILITY_REGISTRY")"; then
   echo "  ERROR: refusing to remove suspicious path: '$OBSERVABILITY_REGISTRY'" >&2
   fail_step "[8/8] observability registry: refused a suspicious HIMMEL_OBSERVABILITY_CONFIG ('$OBSERVABILITY_REGISTRY')"
@@ -3382,7 +3587,7 @@ remove_command_shim() {
   if [ "$HALTED" -eq 1 ]; then
     STEPS_INCOMPLETE+=("[8/8] command shim $_name: skipped — halted after an earlier failure")
   elif ! class_removes "$_row"; then
-    echo "  kept (manifest class ${M_CLASS[$_row]}): $_f"
+    say_machine "  kept (manifest class ${M_CLASS[$_row]}): $_f"
   elif [ ! -e "$_f" ] && [ ! -L "$_f" ]; then
     echo "  absent, skipping: $_f"
   elif [ -L "$_f" ]; then
@@ -3444,7 +3649,7 @@ remove_qmd_boot_unit() {
   if [ "$HALTED" -eq 1 ]; then
     STEPS_INCOMPLETE+=("[8/8] qmd boot unit: skipped — halted after an earlier failure")
   elif ! class_removes "$_ix_qmdunit"; then
-    echo "  kept (manifest class ${M_CLASS[$_ix_qmdunit]}): $_u"
+    say_machine "  kept (manifest class ${M_CLASS[$_ix_qmdunit]}): $_u"
   elif [ ! -e "$_u" ] && [ ! -L "$_u" ]; then
     echo "  absent, skipping: $_u"
   elif target_has_symlinked_component_below_home "$_u"; then
@@ -3471,7 +3676,7 @@ for _ix in "$_ix_conf" "$_ix_conf_local" "$_ix_conf_json"; do
   if [ "$HALTED" -eq 1 ]; then
     STEPS_INCOMPLETE+=("[8/8] config file ${M_ID[$_ix]}: skipped — halted after an earlier failure")
   elif ! class_removes "$_ix"; then
-    echo "  kept (manifest class ${M_CLASS[$_ix]}): $_cf"
+    say_machine "  kept (manifest class ${M_CLASS[$_ix]}): $_cf"
   elif suspicious_rm_path "$(dirname -- "$_cf")"; then
     echo "  ERROR: refusing to remove suspicious path: '$_cf'" >&2
     fail_step "[8/8] config file ${M_ID[$_ix]}: refused a suspicious path ('$_cf')"
@@ -3505,7 +3710,7 @@ done
 if [ "$HALTED" -eq 1 ]; then
   STEPS_INCOMPLETE+=("[8/8] config audit backups: skipped — halted after an earlier failure")
 elif ! class_removes "$_ix_ca_backups"; then
-  echo "  kept (manifest class ${M_CLASS[$_ix_ca_backups]}): $_cab"
+  say_machine "  kept (manifest class ${M_CLASS[$_ix_ca_backups]}): $_cab"
 elif suspicious_rm_path "$_cab"; then
   echo "  ERROR: refusing to remove suspicious path: '$_cab'" >&2
   fail_step "[8/8] config audit backups: refused a suspicious path ('$_cab')"
@@ -3532,6 +3737,68 @@ remove_if_empty() {
   fi
 }
 
+profile_refs() {
+  local t3="${T3CODE_HOME:-$HOME/.t3}/userdata/settings.json" id jobs
+  [ ! -e "$t3" ] || cat -- "$t3" || return 1
+  if command -v crontab >/dev/null 2>&1; then
+    jobs="$(crontab -l 2>&1)" || [[ $jobs == *"no crontab for"* ]] || return 1
+    printf '%s\n' "$jobs"
+  fi
+  if command -v atq >/dev/null 2>&1; then
+    atq 2>/dev/null | while read -r id _; do at -c "$id" 2>/dev/null; done
+  fi
+  return 0
+}
+
+remove_profile_files() {
+  local base="$1" refs dir name f sum
+  [ -d "$base" ] && [ ! -L "$base" ] || return 0
+  if ! refs="$(profile_refs)"; then
+    name_kept "$base — T3 Code's settings or your planned jobs could not be read, so its files may still be in use"
+    return 0
+  fi
+  remove_own_file "$base/.gc-stamp"
+  for dir in "$base"/*; do
+    name="${dir##*/}"
+    [[ $name =~ ^(mcp-)?[0-9a-f]{12}$ ]] && [ -d "$dir" ] && [ ! -L "$dir" ] || continue
+    if [[ $refs == *"/$name/"* ]]; then
+      name_kept "$dir — T3 Code or a planned job still starts an agent with it; take it out there, then run uninstall again"
+      continue
+    fi
+    for f in "$dir"/*.json "$dir"/*.json.*; do
+      [ -f "$f" ] && [ ! -L "$f" ] || continue
+      if [[ $f =~ \.json\.(tmp\.[0-9]+|[0-9]+\.new)$ ]]; then remove_own_file "$f"; continue; fi
+      [ "${f%.json}" != "$f" ] || continue
+      if ! sum="$(prov_sha_file "$f")"; then name_kept "$f — it could not be compared with what himmel wrote"
+      elif [ "${sum:0:12}" = "${name#mcp-}" ]; then remove_own_file "$f"
+      else name_kept "$f — it is not what himmel wrote there"; fi
+    done
+    remove_if_empty "$dir"
+  done
+  remove_if_empty "$base"
+}
+
+write_project_rest() { printf '%s\n' "$_project_rest" > "$2"; }
+
+strip_project_tickets() {
+  local f="$1"
+  [ -f "$f" ] && [ ! -L "$f" ] && [ ! -L "$(dirname -- "$f")" ] || return 0
+  grep -Eq '^[[:space:]]*(TRACKER|TICKET_ID_REQUIRED|TICKET_ID_PATTERN|CONVENTIONAL_COMMITS)[[:space:]]*=' "$f" || return 0
+  ! keep_for_index "$f" || return 0
+  if ! _project_rest="$(sed -E '/^[[:space:]]*(TRACKER|TICKET_ID_REQUIRED|TICKET_ID_PATTERN|CONVENTIONAL_COMMITS)[[:space:]]*=/d' "$f")"; then
+    fail_step "[8/8] project tickets: $f could not be read"
+  elif [ -z "$_project_rest" ]; then
+    remove_own_file "$f"
+    remove_if_empty "$(dirname -- "$f")"
+  elif [ "$DRY_RUN" -eq 1 ]; then
+    echo "DRY: would take the ticket choice out of $f"
+  elif guarded write_project_rest -- "$f"; then
+    echo "  ticket choice removed: $f"
+  else
+    fail_step "[8/8] project tickets: $f could not be changed"
+  fi
+}
+
 remove_own_file() {
   [ -f "$1" ] || [ -L "$1" ] || [ -p "$1" ] || return 0
   ! keep_for_index "$1" || return 0
@@ -3545,69 +3812,97 @@ remove_own_file() {
 if [ "$HALTED" -eq 1 ]; then
   STEPS_INCOMPLETE+=("[8/8] leftovers: skipped — halted after an earlier failure")
 else
-  _agy="$(strip_trailing_slash "$(m_path "$_ix_agy")")"
-  if [ -d "$_agy" ] && [ ! -L "$_agy" ]; then
-    if suspicious_rm_path "$_agy"; then
-      fail_step "[8/8] leftovers: refused a suspicious path ('$_agy')"
-    elif keep_for_index "$_agy"; then
-      :
-    elif guarded run rm -rf -- "$_agy"; then
-      [ "$DRY_RUN" -eq 1 ] || echo "  removed: $_agy"
-    else
-      fail_step "[8/8] leftovers: $_agy could not be removed"
+  if class_removes "$_ix_pconf"; then
+    strip_project_tickets "$(m_path "$_ix_pconf")"
+    if git -C "$PWD" config --local --get himmel.trackerPrefix >/dev/null 2>&1; then
+      run git -C "$PWD" config --local --unset-all himmel.trackerPrefix || fail_step "[8/8] project tickets: himmel.trackerPrefix could not be removed"
     fi
   fi
-  _hcache="$(strip_trailing_slash "$(m_path "$_ix_hcache")")"
-  remove_own_file "$_hcache/bank-monitor.state"
-  remove_own_file "$_hcache/codex-bank.json"
-  remove_if_empty "$_hcache"
-  _tlog="$(m_path "$_ix_tlog")"
-  [ -z "${XDG_STATE_HOME:-}" ] || _tlog="$XDG_STATE_HOME/himmel/bash-ast-timeouts.log"
-  remove_own_file "$_tlog"
-  remove_if_empty "${_tlog%/*}/bus"
-  remove_if_empty "${_tlog%/*}"
-  _stamps="$(m_path "$_ix_stamps")"
-  for _stamp in marketplace jira_cli config-ui; do remove_own_file "${_stamps%/*}/$_stamp-built-tree"; done
-  for _ext in "${_stamps%/*}"/external-refresh*; do [[ ${_ext##*/} =~ ^external-refresh(-[0-9]+)?\.tsv(\.[0-9]+)?$ ]] || continue; remove_own_file "$_ext"; done
-  remove_if_empty "$(m_path "$_ix_calocks")"
-  _reap="$(m_path "$_ix_reap")"
-  _htmp="$(m_path "$_ix_htmp")"
-  remove_own_file "$_reap"
-  remove_own_file "${_reap%/*}/state/tmp-reap.go"
-  remove_own_file "${_reap%/*}/state/tmp-reap.passes"
-  if [ ! -L "${_reap%/*}" ] && [ ! -L "$_reap.d" ] && [ -d "$_reap.d" ]; then
-    for _archive in "$_reap.d"/run.????????.gz; do
-      [[ ${_archive##*/} =~ ^run\.[a-zA-Z0-9]{8}\.gz$ ]] || continue
-      [ ! -L "$_archive" ] || continue
-      remove_own_file "$_archive"
+  if [ "$ONLY_PROJECT" -eq 0 ]; then
+    _agy="$(strip_trailing_slash "$(m_path "$_ix_agy")")"
+    if [ -d "$_agy" ] && [ ! -L "$_agy" ]; then
+      if suspicious_rm_path "$_agy"; then
+        fail_step "[8/8] leftovers: refused a suspicious path ('$_agy')"
+      elif keep_for_index "$_agy"; then
+        :
+      elif guarded run rm -rf -- "$_agy"; then
+        [ "$DRY_RUN" -eq 1 ] || echo "  removed: $_agy"
+      else
+        fail_step "[8/8] leftovers: $_agy could not be removed"
+      fi
+    fi
+    _hcache="$(strip_trailing_slash "$(m_path "$_ix_hcache")")"
+    remove_own_file "$_hcache/bank-monitor.state"
+    remove_own_file "$_hcache/codex-bank.json"
+    remove_if_empty "$_hcache"
+    _tlog="$(m_path "$_ix_tlog")"
+    [ -z "${XDG_STATE_HOME:-}" ] || _tlog="$XDG_STATE_HOME/himmel/bash-ast-timeouts.log"
+    remove_own_file "$_tlog"
+    remove_if_empty "${_tlog%/*}/bus"
+    remove_if_empty "${_tlog%/*}"
+    _stamps="$(m_path "$_ix_stamps")"
+    for _stamp in marketplace jira_cli config-ui; do remove_own_file "${_stamps%/*}/$_stamp-built-tree"; done
+    for _ext in "${_stamps%/*}"/external-refresh*; do [[ ${_ext##*/} =~ ^external-refresh(-[0-9]+)?\.tsv(\.[0-9]+)?$ ]] || continue; remove_own_file "$_ext"; done
+    remove_if_empty "$(m_path "$_ix_calocks")"
+    _reap="$(m_path "$_ix_reap")"
+    _htmp="$(m_path "$_ix_htmp")"
+    remove_own_file "$_reap"
+    remove_own_file "${_reap%/*}/state/tmp-reap.go"
+    remove_own_file "${_reap%/*}/state/tmp-reap.passes"
+    if [ ! -L "${_reap%/*}" ] && [ ! -L "$_reap.d" ] && [ -d "$_reap.d" ]; then
+      for _archive in "$_reap.d"/run.????????.gz; do
+        [[ ${_archive##*/} =~ ^run\.[a-zA-Z0-9]{8}\.gz$ ]] || continue
+        [ ! -L "$_archive" ] || continue
+        remove_own_file "$_archive"
+      done
+      remove_if_empty "$_reap.d"
+    fi
+    remove_own_file "${_reap%/*}/state/tmp-reap-last.json"
+    _cron_left=""
+    if command -v crontab >/dev/null 2>&1; then _cron_left="$(crontab -l 2>&1)"; fi
+    if grep -qE '# HIMMEL-TmpReap[[:space:]]*$' <<<"$_cron_left"; then
+      echo "  kept: $_htmp/locks/tmp-reap-cadence.lock — the hourly cleaner is still in your crontab and uses it"
+    else
+      remove_own_file "$_htmp/locks/tmp-reap-cadence.lock"
+    fi
+    remove_if_empty "$_htmp/locks"
+    remove_if_empty "$_htmp"
+    _phase="$(m_path "$_ix_phase")"
+    if [ ! -L "$_phase" ] && [ -d "$_phase" ]; then
+      for _own in himmel placed live off .tick; do remove_own_file "$_phase/$_own"; done
+      for _own in "$_phase"/.new.*; do
+        [[ ${_own##*/} =~ ^\.new\.[a-zA-Z0-9]{6}(\.placed|\.live)?$ ]] || continue
+        remove_own_file "$_own"
+      done
+      for _own in "$_phase"/.call.*; do
+        [[ ${_own##*/} =~ ^\.call\.([0-9]+)\.[0-9]+(\.late)?$ ]] || continue
+        ! kill -0 "${BASH_REMATCH[1]}" 2>/dev/null || continue
+        if [ -L "$_own" ] || [ ! -d "$_own" ]; then remove_own_file "$_own"; continue; fi
+        ! keep_for_index "$_own" || continue
+        if guarded run rm -rf -- "$_own"; then
+          [ "$DRY_RUN" -eq 1 ] || echo "  removed: $_own"
+        else
+          fail_step "[8/8] leftovers: $_own could not be removed"
+        fi
+      done
+      remove_if_empty "$_phase/.lock"
+      remove_if_empty "$_phase"
+    fi
+    for _own in "${_phase%/*}"/.program.??????; do
+      [[ ${_own##*/} =~ ^\.program\.[a-zA-Z0-9]{6}$ ]] && [ ! -L "$_own" ] && [ -d "$_own" ] || continue
+      remove_own_file "$_own/pin"
+      remove_own_file "$_own/himmel"
+      remove_if_empty "$_own"
     done
-    remove_if_empty "$_reap.d"
-  fi
-  remove_own_file "${_reap%/*}/state/tmp-reap-last.json"
-  remove_own_file "$_htmp/locks/tmp-reap-cadence.lock"
-  remove_if_empty "$_htmp/locks"
-  remove_if_empty "$_htmp"
-  _phase="$(m_path "$_ix_phase")"
-  if [ ! -L "$_phase" ] && [ -d "$_phase" ]; then
-    for _own in himmel placed live off .tick; do remove_own_file "$_phase/$_own"; done
-    for _own in "$_phase"/.new.*; do
-      [[ ${_own##*/} =~ ^\.new\.[a-zA-Z0-9]{6}(\.placed|\.live)?$ ]] || continue
-      remove_own_file "$_own"
-    done
-    remove_if_empty "$_phase/.lock"
-    remove_if_empty "$_phase"
-  fi
-  for _own in "${_phase%/*}"/.program.??????; do
-    [[ ${_own##*/} =~ ^\.program\.[a-zA-Z0-9]{6}$ ]] && [ ! -L "$_own" ] && [ -d "$_own" ] || continue
-    remove_own_file "$_own/pin"
-    remove_own_file "$_own/himmel"
-    remove_if_empty "$_own"
-  done
-  _phase_log="$(m_path "$_ix_phase_log")"
-  _phase_log="${_phase_log%/*}"
-  if [ ! -L "$_phase_log" ] && [ -d "$_phase_log" ]; then
-    for _own in answered fallback today; do remove_own_file "$_phase_log/$_own.log"; done
-    remove_if_empty "$_phase_log"
+    _phase_log="$(m_path "$_ix_phase_log")"
+    _phase_log="${_phase_log%/*}"
+    if [ ! -L "$_phase_log" ] && [ -d "$_phase_log" ]; then
+      for _own in answered.log fallback.log today.log composed-profiles.jsonl; do remove_own_file "$_phase_log/$_own"; done
+      remove_if_empty "$_phase_log"
+    fi
+    _profiles="$(strip_trailing_slash "$(m_path "$_ix_profiles")")"
+    remove_profile_files "$_profiles"
+    [ "$_profiles" = "$HOME/.himmel/launch-profiles" ] || remove_profile_files "$HOME/.himmel/launch-profiles"
   fi
 
   if [ "$SKIP_SETTINGS" -ne 1 ]; then
@@ -4049,7 +4344,7 @@ qmd_print_stub_kept_line() {
   fi
 }
 
-echo "[qmd] provenance-recorded qmd install:"
+say_machine "[qmd] provenance-recorded qmd install:"
 # shellcheck source=lib/qmd-bin.sh
 . "$SCRIPT_DIR/lib/qmd-bin.sh"
 _qmd_stub_unit=""
@@ -4332,6 +4627,12 @@ if [ "$DRY_RUN" -eq 0 ]; then
   fi
 fi
 
+if [ "$ONLY_PROJECT" -eq 1 ]; then
+  if [ "$DRY_RUN" -eq 1 ]; then echo "This was the preview: nothing has changed."
+  else echo "Done: himmel is out of this project."; fi
+  exit 0
+fi
+
 echo "Uninstall complete."
 echo ""
 echo "NOT touched (by design):"
@@ -4349,6 +4650,7 @@ for _mi in "${!M_ID[@]}"; do
   esac
 done
 if [ -n "$_kept_tools" ]; then printf '%s' "$_kept_tools"; fi
+if [ -n "$_kept_changed" ]; then printf '%s' "$_kept_changed"; fi
 
 if [ "$PURGE_STATE" -eq 1 ] && [ "$HALTED" -eq 0 ] && command -v jq >/dev/null 2>&1; then
   _bundle_dir="${HIMMEL_PROVENANCE_DIR:-$HOME/.himmel}/uninstall"

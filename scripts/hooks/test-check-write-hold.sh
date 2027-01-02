@@ -371,7 +371,7 @@ same "crossed trust holders, second: trust-path text" "$e2" "$(trust_text script
 
 grep -vE '^(#|$)' "$TRUST" > "$W/trust-patterns"
 for p in scripts/handover/chief-kit/holds.py scripts/hooks/check-write-hold.sh; do
-    if printf '%s\n' "$p" | grep -qE -f "$W/trust-patterns"; then pass "$p matches ci-trust-paths.txt"; else fail "$p matches ci-trust-paths.txt"; fi
+    if grep -qE -f "$W/trust-patterns" <<< "$p"; then pass "$p matches ci-trust-paths.txt"; else fail "$p matches ci-trust-paths.txt"; fi
 done
 
 KT=${TK}-1541

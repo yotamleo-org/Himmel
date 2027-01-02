@@ -6,15 +6,13 @@ import { fileURLToPath } from 'node:url';
 import {
   apply, claim, declare, freeze, leaseAcquire, leaseRelease, operatorDecision, request, rule, state,
   JudgeReplyError, LIVE_LOOKUP_MS, readMirror, readMirrorFilesUnverified, rmRun, rmRunSummary, standing, withdraw,
-  type Ctx, type Decision, type DoorJiraPort, type JiraPort, type Judge, type JudgeInput, type RuledDecision,
+  type Ctx, type Decision, type JiraPort, type Judge, type JudgeInput, type RuledDecision,
 } from './engine.js';
 import { judgeOperatorRows } from './judge-input.js';
 import { doorJudge } from './door.js';
 import { ctxFor } from '../commands/release.js';
 import { makeNdStub } from '../operations/testlib-readiness-stub.js';
-import { execFileSync, spawnSync } from 'node:child_process';
-import * as pinned from './pinned.js';
-import * as ledger from './ledger.js';
+import { spawnSync } from 'node:child_process';
 
 const afterMinerva = vi.hoisted(() => ({ fn: null as null | (() => void) }));
 const sourceFixture = vi.hoisted(() => ({ primary: null as string | null }));

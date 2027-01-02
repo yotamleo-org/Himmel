@@ -44,26 +44,6 @@ class Provider:
         raise NotImplementedError
 
 
-class JinaProvider(Provider):
-    """Request shape of JinaReaderClient (harvest-clip-body-batch.py): GET
-    r.jina.ai/<url>, keep the text after 'Markdown Content:'. Keyless."""
-    name = "jina"
-    BASE = "https://r.jina.ai/"
-
-    def __init__(self, timeout=45):
-        super().__init__()
-        self.timeout = timeout
-
-    def scrape(self, url):
-        self.calls += 1
-        req = urllib.request.Request(self.BASE + url, method="GET", headers={"Accept": "text/plain"})
-        with urllib.request.urlopen(req, timeout=self.timeout) as resp:
-            text = resp.read().decode("utf-8", errors="replace")
-        marker = "Markdown Content:"
-        idx = text.find(marker)
-        return text[idx + len(marker):].strip() if idx >= 0 else text.strip()
-
-
 def ledger_path():
     override = os.environ.get("HIMMEL_FIRECRAWL_LEDGER", "").strip()
     if override:

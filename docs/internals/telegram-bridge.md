@@ -137,7 +137,8 @@ interactive runs (no dev-channel load, no prompt to hang on).
   (restart-on-exit + backoff + a circuit-breaker on repeated immediate
   crashes). No claude session to manage.
 - **bus** (`scripts/telegram/bus.ts`) — the file substrate under
-  `~/.claude/handover/bridge/`: `inbound.jsonl`, `offset`, and
+  `~/.claude/handover/bridge/`: `inbound.jsonl`, `offset`,
+  `seen.json` (who wrote, without the words; poller only) and
   `sessions/<S>/{inbox,outbox,context,meta}`. Single-writer-per-file
   (meta = poller only; outbox = run only; inbox = poller only;
   context = run only); readers use a sibling byte-cursor (`atomicWrite`) and
@@ -215,6 +216,7 @@ Every message the harness sends to Telegram carries a kind, and `scripts/telegra
 | `cadence:ledger-drift` | monitor | `scripts/handover/chief-kit/ci-cadence.sh` | The ledger-drift scheduled worker reported a failure. |
 | `cadence:daily-suites` | monitor | `scripts/ci/daily-suites.sh` | A suite of the daily run is red or gave no result. |
 | `cadence:daily-suites-missed` | monitor | `scripts/ci/daily-suites.sh` | A day passed without a result for a suite of the daily run. |
+| `cadence:coderabbit-look` | monitor | `scripts/observability/station-state-pulse.sh` | Finished changes waited and CodeRabbit looked at none for a day, or its pass broke. |
 | `cadence:station-pulse` | monitor | `scripts/observability/station-state-pulse.sh` | The station state pulse reported a failure. |
 | `cadence:state-ledger` | monitor | `scripts/state/state-ledger.sh` | The hourly state database backup or export reported a failure. |
 | `cadence:vault-stall` | monitor | `scripts/luna/vault-stall-cadence.sh` | The vault-stall scheduled worker reported a failure. |
@@ -324,7 +326,7 @@ A re-routed line keeps its chief in the send receipt, so a reply in its group fi
 
 ### Profiles
 
-`scripts/telegram/profiles.json` ships four profiles; `telegram.chats.<key>.profile` picks one by name, and a name the file does not ship runs nothing. The DM always runs `general`. A chat with no profile (Salus, a tent group) keeps its tools, permission envelope and `telegram.bridgeLegacyChats` behaviour unchanged, and gets the same bounded memory as a profiled run (below) with the last 10 turns. Its prompt says "This chat keeps its recent turns" and never claims a profile. A ticket session (named by its ticket key) is the exception: it keeps its unbounded `context.md` until retired. `bridgeLegacyChats` only selects the permission envelope; it neither grants nor removes memory bounds.
+`scripts/telegram/profiles.json` ships four profiles; `telegram.chats.<key>.profile` picks one by name, and a name the file does not ship runs nothing. The DM always runs `general`. With `telegram.project` set, the operator's private chat (`__chat__` or `chat_<id>`, not a ticket session) starts in that folder as a routed spawn: `readBotProject` in `routes.ts` reads it at each spawn, and the envelope denies every write of the session there. The project's own hooks and `env` are carried, and the hooks run outside that limit, as for a group with its own `cwd`; a headless Claude Code asks no trust question, so the yes in `himmelctl config set` (`confirm` in `config-keys.json`) is that question. A chat with no profile (Salus, a tent group) keeps its tools, permission envelope and `telegram.bridgeLegacyChats` behaviour unchanged, and gets the same bounded memory as a profiled run (below) with the last 10 turns. Its prompt says "This chat keeps its recent turns" and never claims a profile. A ticket session (named by its ticket key) is the exception: it keeps its unbounded `context.md` until retired. `bridgeLegacyChats` only selects the permission envelope; it neither grants nor removes memory bounds.
 
 | Profile | Handler | Tools | Context per turn |
 |---|---|---|---|

@@ -27,7 +27,7 @@ dry-run first, then, once confirmed, runs the `himmelctl` command printed under 
 | Models and tools for handed-out work | the local lane overlay `lanes.local.json`, through `himmelctl config set lanes.<id>` | next time work is handed to a lane |
 | Auto-ship steps | `HIMMEL_INITIATIVE` in `~/.himmel/himmel.conf` (or `himmel.conf.local` when that file sets the key), through `himmelctl config set initiative.<step>` | the next Claude Code or Codex session |
 | Scheduled jobs | the job's crontab entry, through its `*-cadence.sh arm` or `disarm` | at the next scheduled run |
-| **Tracker** and **Every commit names a ticket** (Configure, Tracker tile) | `TRACKER` and `TICKET_ID_REQUIRED` in `~/.himmel/himmel.conf`, through `himmelctl config set commit.<key>` | your next commit |
+| Tickets and commits (Configure, Project settings tile) | `.himmel/project.conf` of the chosen project, through `himmelctl config set` or `reset` in its folder; only names and values from the settings list are taken | your next commit |
 | Folders: handover notes and the luna vault (Configure, Project scope tile) | `HANDOVER_DIR` and `LUNA_VAULT_PATH` in `~/.himmel/himmel.conf`, through `himmelctl config set handover.root` or `luna.vaultPath`; an absolute path with no `.` or `..` part, quote, `#`, `$`, backslash or control character | the next command or session that reads it |
 | Worker limit (Configure, Project scope tile) | The row is read-only. It shows the current and default limits. To change the limit, edit `~/.himmel/config.json` `.policy.HIMMEL_FLEET_CAP`; a legacy `.env` line still applies until that key is set, and a value exported in the shell that launches a worker is ignored | the next worker launch |
 | VM mode (Configure, Project scope tile) | the `vm` section of the himmel config file in `~/.himmel`: `local`, `remote` (ssh target, port, identity) or `none`; validated before the write | the next VM proof run |
@@ -40,18 +40,19 @@ note and the gate continues, it never waits; a reviewer set to `hard` holds the 
 `CR_FLOOR_FALLBACK`) appear under **Timeouts and tiers**. Each row gives the current value,
 the default and where to change it.
 
-Configure is one page with five group tiles: Secrets, Review, Tracker, Project scope and Remote setup. Remote setup is a read-only checklist of the main bot, away launches with their end date and the sudo approval bot: each row shows its live state and the command to run next, and no token or secret is ever shown. One tile is open at a time and
+Configure is one page with six group tiles: Project settings, Secrets, Review, Tracker, Project scope and Remote setup. Remote setup is a read-only checklist of the main bot, away launches with their end date and the sudo approval bot: each row shows its live state and the command to run next, and no token or secret is ever shown. One tile is open at a time and
 the open one rides the address (`#/config?tile=tracker`). Under the tile row, a Check this install strip runs the doctor
 (see below); it hides while a tile is open and shows again when the tile closes. The old Settings and Setup pages are gone: `#/setup` lands here with the Secrets
 tile open, and the install hand-off link below still works. Triage and the inventory moved to the Health page (What is broken, Every item checked).
-On the Tracker tile, **Connection · where tickets live** lets you choose the tracker.
-**Commit rules · what a commit carries** includes the **Every commit names a ticket** switch.
-Both use the same dry-run box. Enter your Jira details on the Secrets tile under **Jira · where tickets live**.
+**Project settings** holds the choices a project was set up with, such as its ticket system. Pick the project, change what you want
+and press **Save**: the page lists old and new values before the click, says per setting whether it was saved, and **Undo** takes the
+last save back. The list comes from `himmelctl config list`, so a new setting shows up there by itself.
+Enter your Jira details on the Secrets tile under **Jira · where tickets live**.
 
 The Secrets tile starts with an Account step. On a fresh install it creates the login the always-on UI asks
 for: a user name and a password of at least 8 characters, kept only as a hash. It does this once, from an
 ad-hoc `himmelctl ui` or the UI `himmelctl install` starts. The always-on service cannot create it, and a
-login that is already set changes only with `--set-login` in your own terminal. A login file the page
+login that is already set changes only with `--set-login` in your own terminal, T3 Code's included. A login file the page
 cannot read (a symlink, not mode 600, or malformed) is left as it is, and the page sends you to
 `--set-login` too.
 
@@ -69,7 +70,7 @@ On the Project scope tile, open **Folders: handover notes and the luna vault**. 
 **luna vault path** fields are prefilled from
 `~/.himmel/himmel.conf` (or marked `not set yet`). Select **preview** to see a dry run before you
 confirm. The vault path must be a folder that exists. **Source code host** shows the detected host
-(GitHub, Bitbucket, local git with no host, or none). To change it, set `FORGE` or `git config himmel.forge`
+(GitHub, local git with no host, or none). To change it, set `FORGE` or `git config himmel.forge`
 in the terminal. **Plugin set** and **Auto-ship steps** are on this tile.
 **Models and tools for handed-out work** is on the Review tile.
 
@@ -93,6 +94,8 @@ This is the full set of `POST` routes, each mapped to the code that handles it:
 |---|---|---|
 | Log in / log out (always-on service) | `/api/login`, `/api/logout` | `loginRoute` in `scripts/config-ui/server.ts` |
 | Dry-run a switch, then run it after confirm | `/api/preview`, `/api/run` | `previewRoute` and `runRoute` in `scripts/config-ui/server.ts` |
+| Save or undo the choices under **Project settings** | `/api/settings` | `settingsRoute` in `scripts/config-ui/server.ts` |
+| Show what a step of the setup would do, then start it after the click | `/api/step/preview`, `/api/step/run` | `createSteps` in `scripts/config-ui/steps.ts` |
 | Save or remove a file-stored secret | `/api/setup/secret` | `secretWrite` in `scripts/config-ui/setup.ts` |
 | Create the UI login once (Account step) | `/api/setup/account` | `accountCreate` in `scripts/config-ui/setup.ts` |
 | Select **run the checks** under **Check this install** | `/api/setup/verify` | `verifyDoctor` in `scripts/config-ui/setup.ts` |
@@ -114,7 +117,7 @@ This is the full set of `POST` routes, each mapped to the code that handles it:
 - **Link forms.** `himmelctl config` prints the Configure link, `http://127.0.0.1:47391/#t=<token>&page=config`,
   when the always-on service is installed (47391 is the service's default port; `--port N` changes it),
   and otherwise says how to start the UI; it never opens a browser. An ad-hoc `himmelctl ui` picks a free
-  port, so its link changes each launch. It opens Status, or Configure while no project is set up yet. Every link carries `#t=<token>`; without it the page is refused.
+  port, so its link changes each launch. It opens Status, or Configure while no project is set up yet. Every printed link carries `#t=<token>`; without it a browser that is not signed in is refused.
 - **Run it yourself, from a terminal outside Claude.** It refuses to start
   inside a Claude session, except the read-only start below; an agent cannot open the writable UI
   for you. The server runs in the foreground and exits on Ctrl-C or after 30 minutes idle.
@@ -125,7 +128,10 @@ This is the full set of `POST` routes, each mapped to the code that handles it:
   every other request gets 403, it builds nothing, and it binds `127.0.0.1` on a free port. A start with
   `--port`, `--agui` or `--service`, or without `--read-only`, is still refused there.
 - **The token** rides the URL fragment (`#t=<hex>`), so it is never sent in a
-  request line. Open the printed URL as is; a new launch means a new token.
+  request line. Open the printed URL as is; a new launch means a new token. Every page takes the token
+  out of the address bar at once and keeps it for the tab. The links between the pages hold none, so an address you copy
+  or picture opens nothing for anybody else. A link opened in a new tab gets the token from another open tab of these pages,
+  or from your login.
 - **Always on.** `himmelctl ui --service install` installs `himmel-ui.service`, a systemd
   user unit that serves the same pages on a fixed `127.0.0.1` port (47391, or `--port N`)
   with no idle exit, restarts on failure and rebuilds `agui-web/dist` at start when its
@@ -144,14 +150,14 @@ This is the full set of `POST` routes, each mapped to the code that handles it:
   the Status page, the bell counts those you have not marked as seen, and **View settings**
   holds the display choices of the Status page. A count reads `?` when the owed ledger cannot be
   read, never zero. The counts are read again every minute while the tab is visible.
-- **Pages**: `#/config` (Configure: five group tiles, Secrets, Review,
+- **Pages**: `#/config` (Configure: six group tiles, Project settings, Secrets, Review,
   Tracker, Project scope and Remote setup, one open at a time. Close the open tile to see **Check this install**.
   Review keeps its six read-only settings under **Timeouts and tiers**. Secrets starts with Account,
   which creates the UI login once on a fresh install. The tile shows
   which secrets are set, never their values; a file-stored secret can be saved or
   removed here; the always-on service saves one only after you log in at `/login`
   (set the login with `bun scripts/config-ui/server.ts --set-login <user>`), an ad-hoc `himmelctl ui` needs no login.
-  Tracker includes **Every commit names a ticket**. In Project scope, use **preview** to see a dry run
+  Whether a commit must name a ticket stands under Project settings. In Project scope, use **preview** to see a dry run
   before changing **Handover root** or **luna vault path**. The old
   `#/setup` route lands on `#/config`, old `#/shift`
   links redirect to `#/status?view=live`, and old `#/report` links redirect to `#/status?view=now`), `#/health` (one verdict:
@@ -194,7 +200,10 @@ This is the full set of `POST` routes, each mapped to the code that handles it:
   `targetHours`, `errors`, `diffs`, `promoted` and `flipAction`. `HIMMEL_SOAK_TARGET_HOURS`
   (default 24) sets the target a soak without its own uses, and the shadow rollout's target is never
   under 24h, since himmel-state counts clean time in whole days. The feed's `summary` carries
-  `erroredCount` and `readyToFlipCount`. The page only reads: `GET /api/soaks`), `#/judges` (Judges: for each pull request, or ticket where no pull request is known, the judge's newest
+  `erroredCount` and `readyToFlipCount`. The page only reads: `GET /api/soaks`), `#/checks` (Checks: what each check
+  of Himmel gives you, whether it is on in the project the page was started in, an example, what to do when it stops you, what it
+  does not do, how to switch it off, and how often it stopped something where that is recorded. The words come from `scripts/guardrails/checks.json`; the page only reads:
+  `GET /api/checks`), `#/judges` (Judges: for each pull request, or ticket where no pull request is known, the judge's newest
   answer in plain words, and for a judge paper its open points and whole text one tap away, read from the judge rows in himmel-state. Loading
   the page first reads judge sessions changed since the last load from the T3 Code store (sub-agent
   sessions whose title starts with `judge`): yes or no, model, time, the ticket when the title or the
@@ -212,8 +221,8 @@ This is the full set of `POST` routes, each mapped to the code that handles it:
   (it needs bun and takes about a minute); if that build fails, the
   other pages still work, and you can build this one by hand with
   `cd scripts/config-ui/agui-web && bun install && bun run build`.
-- **The Chief board on the Fleet page.** Start `himmelctl ui` with `HANDOVER_DIR` set and open
-  `/agui/#t=<token>&console=<chief doc name>`. The page then shows the
+- **The Chief board on the Fleet page.** Start `himmelctl ui` with `HANDOVER_DIR` set, open
+  the address it prints, and then `/agui/#console=<chief doc name>` in the same browser. The page then shows the
   chief's board (the `board.mjs --json` output, served read-only and redacted at the
   token-gated `GET /api/agui/board?console=<name>`, read from the board JSON file beside the doc). **Fleet** tab: verb-led
   rows for what needs you, and on each running row its goal, six stage dots (dispatch,
@@ -251,15 +260,28 @@ the text is what an issue waits for, and a pull request belongs to the issue it 
 setting a Jira copy comes first when the project's commits name its tickets, then a local list that has tickets, then GitHub. No setting of Himmel's own project is
 needed: version, status and resolution names may be your own. The state database,
 the T3 sessions and the worker records say which step an open ticket is in, and the fetched main branch names its
-merged pull requests. `gh` tells, at most once a minute, whether the checks of an open pull request pass and whether
-it conflicts; without it the page says "CI not known" instead of a zero. The line under the heading names each source
-that is missing or old, such as the list of what the version promises when its file is more than a day old. Status and
-Fleet give up on a read after 30 seconds without an answer, say so with the time of the last good answer, and ask again.
+merged pull requests. The page of a Jira ticket lists under **Stages in Jira** who moved it from which stage to which and when; it is
+asked from Jira each time the page of the ticket is opened. `gh` tells, at most once a minute, whether the checks of an open pull request pass and whether
+it conflicts; without it the page says "CI not known" instead of a zero. The line under the heading gives the age of each source,
+names the ones that are missing or old, and says when the server last answered. A list that people keep by hand, such as what the version promises, is not called old because nobody changed it. Status and
+Fleet say so 30 seconds after the last answer of a server that is silent, with the time of that answer, and ask again. After a
+pause, such as a hidden tab, the 30 seconds run from the first question.
 
-Where the state database holds work rows, the page opens on **Now**. It answers three questions in sentences: what is
-going on, what needs you, and what is stuck or dropped. Under them stand the alerts of the scheduled jobs, one
-row per cause with how often and since when, those that need you first; what ended within a day is folded
-([how alerts are told](cadences.md#when-a-cadence-fails)). Below that are the lists: work that nobody has, work that has an
+Where the state database holds work rows, the page opens on **Now**: how much is done, runs, waits or has nobody, and what
+needs you. Under that stand the alerts of the scheduled jobs, one row per cause with how often and since when, those that
+need you first; what ended within a day is folded ([how alerts are told](cadences.md#when-a-cadence-fails)).
+
+Then comes the open work **By phase**. On the left is what is stuck, by what holds it: a red check, a clash with main, a
+hold, your approval, an answer or another change, or nobody has it. On the right is what is under way, by the phase it is
+in: it is built and proven, its checks run, it is green, it waits to be merged. Every open pull request stands in exactly one group,
+the longest wait first, with the time since it got there, or since it was opened where that is not known. A hold wins over
+green checks; a red check or a clash stays in its own group and names the hold. A piece of work with an open pull request
+has no row of its own: what it waits for stands on the row of that pull request. A group without rows is left out, and what could not be read is said.
+Where changes are handed in to be merged, the green ones that nobody handed in are a group of their own. The page knows
+them from the folder `merge-green` in the state folder: one file per pull request, named by its number, with the version
+in its first line.
+
+**In order** shows the same work in the order it is to be done, with its filters, its search and the pull requests on hold. Its lists are: work that nobody has, work that has an
 owner and is not started, what makes the work itself faster, what runs, what waits, and what was merged today. Running
 work whose owner has been silent for over three hours is marked and counted as stuck, and its list is sorted by place
 first. What a row waits for, what comes next and its ticket are behind **More**. Each list says when its source was last
@@ -292,6 +314,9 @@ goal, when the order last changed and why, what is in front, what was in front i
 what is parked, and what needs you. The goal is one sentence, written with
 `node scripts/state/lines.mjs heading "<sentence>" --by <who> --why <words>`; a new one replaces it.
 
+In the ticket lists of Breakdown the column **Waiting on** has a word for each open ticket, and "Reason not known" for a held one with no recorded reason.
+Names of steps and roles come from `scripts/lib/ui-names.json`; no page or report types one itself.
+
 In Breakdown every row of the order of work says a state (in review, being built, waits, merged, part on main, part on main with the rest not found, let go or not
 known), what it waits for, and how many of its tickets are on main. A row that is not known or let go says why: the source that
 could not be read, or the reason it was let go. A merged ticket that is still open in Jira counts as on main unless something of it
@@ -302,8 +327,11 @@ of the chosen version follow under **Dropped work on no line**. A search or a ti
 Four views draw the tickets: **Breakdown**
 (promises or priorities against the steps, with filters), **Live** (what is worked on now, what waits and what is
 next), **Waves** (open tickets ordered by what blocks them) and **Workflow** (how one change ships, step by step, with each
-open pull request marked at the step where it stands; its steps come from one list that a test compares with the workflow files; a time is shown only where the state database measures one, which
-today is from upload to merged). Where the database holds work rows, Live and Waves show them in the same form as tickets: a row
+open pull request marked at the step where it stands; its steps come from one list that a test compares with the workflow files). Above its chart stand the **quality gates** between the code
+and main: what each one checks, who does it, how long it takes, how often it fails and what waits there now. A number is shown only where
+one is measured: the time from upload to merged comes from the state database, the time and the failures of the GitHub checks from the
+newest pushes to pull requests that are at least an hour old, read every half hour. Lint and secret scan, and the proof, count what the check before an upload
+(`scripts/cr/pr-check-prepublish.sh`) wrote into the state database in the last seven days; a check that got no answer counts neither way. Everything else says "no number yet". Where the database holds work rows, Live and Waves show them in the same form as tickets: a row
 joins the ticket it names, any other row is an entry of its own, and the counts are rows plus the tickets on no row.
 Waves draws what is tied to something else, with the card that holds back the most on top, and keeps three waiting cards
 beside each blocker. **Show more** opens the rest and says how much it stands for. What is tied to nothing stands below
@@ -314,6 +342,10 @@ when neither has a recent answer it shows the rest, says which of the two is sti
 number that depends on it (with a step picked that is still being read, the groups of the list and **Show more** give no
 count either), and asks again after two seconds.
 
+Most people see the Status page without the part that is only for the operator of an install: no **Needs you** and no bell, no
+promises, no owed proofs and no Fleet health. The server leaves these out of its answer, and Breakdown starts from the epics and areas.
+`himmelctl config set status.operatorView on` switches the operator's part on; not set means off.
+
 **Needs you** (`#/status?view=needs`) shows your own list where the state database holds it: every point in its order,
 with its number, under its heading, and each line to run with a **Copy** button. A line whose end is
 missing, that has hidden characters or that holds a masked secret gets none, and says why. The bar counts only the points under a heading that
@@ -323,7 +355,9 @@ else is open on the same ticket. An item that is marked for you but is not ready
 ready items you have not marked as seen; **Mark as seen** removes one from the bell only, and it comes back if its
 title, its step or its date changes or it becomes overdue. **Fleet health**, a closed line under the heading of the four views,
 holds what is the chief's to act on, such as failing checks or an open pull request that no ticket, thread or bot
-has, and the items that are not ready yet, each group with the reason. None of it is counted. When the ledger cannot
+has, and the items that are not ready yet, each group with the reason. None of it is counted. Where a rented service
+for test machines is set up, it also says what is left of its plan, how long that lasts at the average pace since the
+plan renewed, and when it renews. When the ledger cannot
 be read the page says so and keeps the last good cards.
 
 Without tickets and without a state database, **Now** is the start view. It shows your projects, your last changes with

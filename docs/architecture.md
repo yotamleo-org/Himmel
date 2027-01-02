@@ -72,8 +72,8 @@ Antigravity get the checks before a tool call, and Claude Code and Codex also
 the merge check; Codex runs them once you approve them there. The harmless
 commands that run without a question are for Claude Code only. Grok Build gets
 the same checks as Claude Code in T3 Code threads with full access. Copilot
-gets no checks before a call, but the checks at commit and push hold for every agent and for
-you. The table is in
+gets no checks before a call. The checks at commit and push hold for every agent
+and for you. The table is in
 [the install guide](setup/install.md#which-agents-are-checked-in-your-project).
 
 **What you can add.** The `himmel-guard` plugin refuses destructive commands in
@@ -167,7 +167,7 @@ flowchart TD
     CH -->|"brief"| W2["worker<br/>another ticket, at the same time"]
 
     W1 --> PR["proof<br/>the test fails before the change<br/>and passes after it"]
-    PR --> RD["reader<br/>another model family, reads the change"]
+    PR --> RD["reader<br/>another model family where there is one,<br/>reads the change"]
     PR --> JG["judge<br/>does it do what the ticket asks,<br/>and does the proof show it?"]
     RD -->|"findings"| W1
     JG -->|"findings"| W1

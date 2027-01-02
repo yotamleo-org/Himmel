@@ -15,6 +15,7 @@ WIRING="
 .claude/settings.json
 marketplace/plugins/himmel-ops/hooks/hooks.json
 .codex/hooks.json
+.codex/hook-chains.conf
 scripts/hooks/antigravity-hook-adapter.sh
 .agents/hooks.json
 docs/internals/lane-parity.md
@@ -45,7 +46,7 @@ out="$(bash "$SUT" 2>&1)"; rc=$?
 if [ "$rc" -eq 0 ]; then pass "(a) real tree passes"; else fail "(a) real tree rc=$rc: $out"; fi
 
 r="$(fresh_root b)"
-sed 's/block-docker-privesc\.sh+//' "$r/.codex/hooks.json" > "$r/x" && mv "$r/x" "$r/.codex/hooks.json"
+sed 's/ block-docker-privesc\.sh//' "$r/.codex/hook-chains.conf" > "$r/x" && mv "$r/x" "$r/.codex/hook-chains.conf"
 out="$(run "$r")"; rc=$?
 if [ "$rc" -eq 1 ] && grep -q 'block-docker-privesc' <<< "$out"; then
     pass "(b) lane missing a guard another has, no recorded reason: FAIL names the guard"
@@ -58,7 +59,7 @@ out="$(run "$r")"; rc=$?
 if [ "$rc" -eq 0 ]; then pass "(c) recorded structural reason passes"; else fail "(c) rc=$rc out=$out"; fi
 
 r="$(fresh_root d)"
-sed 's/block-docker-privesc\.sh+//' "$r/.codex/hooks.json" > "$r/x" && mv "$r/x" "$r/.codex/hooks.json"
+sed 's/ block-docker-privesc\.sh//' "$r/.codex/hook-chains.conf" > "$r/x" && mv "$r/x" "$r/.codex/hook-chains.conf"
 set_cell "$r" "guard:block-docker-privesc.sh" 2 "gap" || fail "(d1) set_cell"
 out="$(run "$r")"; rc=$?
 if [ "$rc" -eq 1 ] && grep -q "cell 'gap' is not has" <<< "$out"; then pass "(d1) bare word cell fails"; else fail "(d1) rc=$rc out=$out"; fi
@@ -67,7 +68,7 @@ out="$(run "$r")"; rc=$?
 if [ "$rc" -eq 1 ] && grep -q "'structural' with no recorded reason" <<< "$out"; then pass "(d2) empty reason fails"; else fail "(d2) rc=$rc out=$out"; fi
 
 r="$(fresh_root e)"
-sed 's/block-docker-privesc\.sh+/block-docker-privesc.sh+zz-fixture-guard.sh+/' "$r/.codex/hooks.json" > "$r/x" && mv "$r/x" "$r/.codex/hooks.json"
+sed 's/ block-docker-privesc\.sh/& zz-fixture-guard.sh/' "$r/.codex/hook-chains.conf" > "$r/x" && mv "$r/x" "$r/.codex/hook-chains.conf"
 out="$(run "$r")"; rc=$?
 if [ "$rc" -eq 1 ] && grep -q 'zz-fixture-guard' <<< "$out"; then
     pass "(e) wired guard with no row fails"
@@ -130,7 +131,7 @@ else
 fi
 
 r="$(fresh_root l)"
-jq '.hooks.PostToolUse |= map(select(([.hooks[].command] | join(" ") | contains("peer-taint-mark.sh")) | not))' "$r/.codex/hooks.json" > "$r/x" && mv "$r/x" "$r/.codex/hooks.json"
+sed '/ peer-taint-mark\.sh$/d' "$r/.codex/hook-chains.conf" > "$r/x" && mv "$r/x" "$r/.codex/hook-chains.conf"
 out="$(run "$r")"; rc=$?
 if [ "$rc" -eq 1 ] && grep -qF 'marker pair [codex]: peer-taint-gate.sh is wired but peer-taint-mark.sh is not on its PostToolUse wiring' <<< "$out"; then
     pass "(l) a codex lane with the gate and no peer marker fails on the marker pair"
