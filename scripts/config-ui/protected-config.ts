@@ -1,8 +1,9 @@
 // POST /api/config/protected: one protected setting of ~/.himmel/config.json, after the page's password.
 import { isDeepStrictEqual } from "node:util";
-import { dig, dropLeaf, inspectFull, isProtectedPath, setLeaf, update } from "../himmelctl/lib/luna-config.js";
+import { dig, dropLeaf, inspectFull, isProtectedPath, preview, sections, setLeaf, update } from "../himmelctl/lib/luna-config.js";
 
 type Row = { path: string; value: unknown; protected?: boolean };
+type Section = { path: string; explanation: string; confirm?: boolean };
 type Result = { status: number; body: Record<string, unknown> };
 const refused = (status: number, error: string, more: Record<string, unknown> = {}): Result => ({ status, body: { error, ...more } });
 
@@ -18,10 +19,16 @@ export async function writeProtected(b: Record<string, unknown>, list: () => Pro
     const changed = () => refused(409, `${path} was changed since this page showed it`, { old: row.value });
     if (!isDeepStrictEqual(row.value, b.seen)) return changed();
     let moved = false;
-    const result = update((doc: Record<string, unknown>) => {
+    const change = (doc: Record<string, unknown>) => {
       if (!isDeepStrictEqual(dig(doc, keys), before)) { moved = true; return; }
       if (b.value === null) dropLeaf(doc, keys); else setLeaf(doc, keys, b.value);
-    }, { reason: "config-ui protected setting" });
+    };
+    if (b.value !== null && b.confirmed !== true) {
+      const touched: string[] = preview(change).changed;
+      const confirm = (sections() as Section[]).filter((s) => s.confirm && touched.includes(s.path)).map(({ path: p, explanation }) => ({ path: p, explanation }));
+      if (confirm.length > 0) return refused(428, `${path} is saved only after your yes`, { confirm });
+    }
+    const result = update(change, { reason: "config-ui protected setting" });
     if (moved) return refused(409, `${path} was changed since this page showed it`, { old: (await shown())?.value ?? null });
     const warning = result.audited ? {} : { warning: "saved, but the change could not be written to the change log" };
     return { status: 200, body: { path, old: row.value, new: b.value ?? (await shown())?.value ?? null, ...warning } };
