@@ -233,18 +233,28 @@ log_pin_refusal() {
 
 removed_check() {
   case "$1" in
+    allow-thread-resolve.sh|\
+    block-bank-lift-writes.sh|\
+    block-bare-qmd-query.sh|\
+    block-chokepoint-env-prefix.sh|\
     block-leg-askuserquestion.sh|\
+    block-rogue-claude-schedule.sh|\
+    block-tail-pipe-on-gates.sh|\
     bus-deliver-hook.sh|\
     bus-deliver-sessionstart.sh|\
     claudex-inbox-hook.sh|\
     claudex-inbox-sessionstart.sh|\
     console-compact-reinject.sh|\
     console-precompact-snapshot.sh|\
+    guard-identical-denied-retry.sh|\
     guard-leg-context-handoff.sh|\
     guard-leg-wakeup.sh|\
     guard-memory-capture.sh|\
+    guard-merge-compound.sh|\
+    guard-pr-check-literal.sh|\
     memory-bash-line-check.sh|\
     memory-index-state-notice.sh|\
+    require-quiet-run.sh|\
     speak-reply.sh|\
     stop-console-idle-guard.sh)
       [ -x "$proj/scripts/hooks" ] && [ ! -e "$proj/scripts/hooks/$1" ] ;;
