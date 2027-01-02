@@ -1,0 +1,48 @@
+name: before-after
+
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, edited]
+  merge_group:
+    types: [checks_requested]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  before-after:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Is a before and after attached (reports only, never red)
+        continue-on-error: true
+        uses: yotamleo-org/before-after@7f2a667d0f296ed6ff541c2340af6e08f201ca29 # main of 2 January 2027
+        with:
+          paths: |
+            site/**
+            scripts/**/*.html
+            scripts/**/*.css
+            scripts/**/*.tsx
+            scripts/**/*.ts
+            scripts/**/*.js
+            scripts/**/*.mjs
+            scripts/**/*.cjs
+            scripts/**/*.py
+            scripts/**/*.sh
+            marketplace/**/*.ts
+            marketplace/**/*.js
+            marketplace/**/*.mjs
+            marketplace/**/*.cjs
+            marketplace/**/*.py
+            marketplace/**/*.sh
+            core/**/*.go
+            !**/test-*
+            !**/test_*
+            !**/*.test.*
+            !**/*_test.go
+            !**/tests/**
+            !**/test/**
+            !**/fixtures/**
+            !**/testdata/**
+            !scripts/evidence/drivers/**
