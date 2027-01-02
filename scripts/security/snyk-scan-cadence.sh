@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # snyk-scan-cadence.sh: weekly or nightly station run of snyk-scan.sh (run | arm | disarm | status); OFF until armed, alerts via cadence-alert.sh.
-# Usage: snyk-scan-cadence.sh run [--repo <path>] [--nightly 0-6] [--hand-on <program>]; arm [--nightly [--hand-on <program>]] [--day 0-6] [--time HH:MM] [--force] [--dry-run]; list; status; disarm [--dry-run].
-# At night snyk-medium.py has a second model read the new medium findings; list shows the ones that are on the list. --hand-on: what merges its pull request.
+# Usage: snyk-scan-cadence.sh run [--repo <path>] [--nightly 0-6 --ticket <key> [--hand-on <program>]]; arm [--nightly --ticket <key> [--hand-on <program>]] [--day 0-6] [--time HH:MM] [--force] [--dry-run]; list; status; disarm [--dry-run].
 # Exit: run 0 clean, 1 High/Critical or failed scan, 64 usage. Platform: cron (Linux).
 set -uo pipefail
 
@@ -46,12 +45,12 @@ newest_report() (
 
 cmd_list() {
     local repo report
-    repo="$(resolve_primary)" && report="$(newest_report "$repo")" || { echo "ERR snyk-scan-cadence: no scan report found" >&2; return 2; }
+    if ! repo="$(resolve_primary)" || ! report="$(newest_report "$repo")"; then echo "ERR snyk-scan-cadence: no scan report found" >&2; return 2; fi
     python3 -I "$MEDIUM" list "$repo" "$report"
 }
 
 cmd_run() {
-    local repo="" nightly="" hand_on="" report out rc args=()
+    local repo="" nightly="" ticket="" hand_on="" report out rc args=()
     while [ $# -gt 0 ]; do
         case "$1" in
             --repo)
@@ -60,12 +59,14 @@ cmd_run() {
             --nightly)
                 [[ "${2:-}" =~ ^[0-6]$ ]] || { echo "ERR snyk-scan-cadence: --nightly needs the weekday of the package part, 0-6" >&2; return 64; }
                 nightly="$2"; shift 2 ;;
+            --ticket) ticket="${2:-}"; shift 2 ;;
             --hand-on)
                 [ -x "${2:-}" ] || { echo "ERR snyk-scan-cadence: --hand-on needs a program" >&2; return 64; }
                 hand_on="$2"; shift 2 ;;
             *) echo "ERR snyk-scan-cadence: unknown arg: $1" >&2; return 64 ;;
         esac
     done
+    [ -z "$nightly" ] || [[ "$ticket" =~ ^[A-Z][A-Z0-9]*-[0-9]+$ ]] || { echo "ERR snyk-scan-cadence: --nightly needs --ticket <key>, for the changes to the list of judged findings" >&2; return 64; }
     [ -n "$repo" ] || repo="$(resolve_primary)" || { echo "ERR snyk-scan-cadence: cannot resolve the repo" >&2; return 64; }
     mkdir -p "$STATE_DIR" || return 2
     out="$STATE_DIR/last-run.log"
@@ -81,7 +82,7 @@ cmd_run() {
     if [ -n "$nightly" ]; then
         bash "$ALERT" clear snyk-scan
         report="$(newest_report "$repo")"
-        python3 -I "$MEDIUM" night "$repo" "$report" "$STATE_DIR" ${hand_on:+"$hand_on"} > "$STATE_DIR/last-medium.log" 2>&1
+        python3 -I "$MEDIUM" night "$repo" "$report" "$STATE_DIR" "$ticket" ${hand_on:+"$hand_on"} > "$STATE_DIR/last-medium.log" 2>&1
         rc=$?
         cat "$STATE_DIR/last-medium.log"
         case "$rc" in
@@ -121,7 +122,7 @@ arm_edit() {
 disarm_edit() { { printf '%s\n' "$CRON_TAB" | grep -vF "# $TASK_NAME" || true; }; }
 
 cmd_arm() {
-    local day=1 time="06:30" force=0 dry=0 nightly=0 hand_on="" when="weekly day" root runner bash_bin entry
+    local day=1 time="06:30" force=0 dry=0 nightly=0 ticket="" hand_on="" when="weekly day" root runner bash_bin entry
     while [ $# -gt 0 ]; do
         case "$1" in
             --day|--time)
@@ -129,6 +130,7 @@ cmd_arm() {
                 case "$1" in --day) day="$2" ;; --time) time="$2" ;; esac
                 shift 2 ;;
             --nightly) nightly=1; shift ;;
+            --ticket) ticket="${2:-}"; shift 2 ;;
             --hand-on)
                 [ -x "${2:-}" ] || { echo "ERR snyk-scan-cadence: --hand-on needs a program" >&2; return 1; }
                 hand_on="$2"; shift 2 ;;
@@ -137,6 +139,7 @@ cmd_arm() {
             *) echo "ERR snyk-scan-cadence: unknown arg: $1" >&2; return 1 ;;
         esac
     done
+    [ "$nightly" -eq 0 ] || [[ "$ticket" =~ ^[A-Z][A-Z0-9]*-[0-9]+$ ]] || { echo "ERR snyk-scan-cadence: --nightly needs --ticket <key>, for the changes to the list of judged findings" >&2; return 1; }
     [[ "$day" =~ ^[0-6]$ ]] || { echo "ERR snyk-scan-cadence: --day must be 0-6, got: $day" >&2; return 1; }
     [[ "$time" =~ ^([01][0-9]|2[0-3]):[0-5][0-9]$ ]] || { echo "ERR snyk-scan-cadence: --time must be HH:MM, got: $time" >&2; return 1; }
     command -v "$CRONTAB_BIN" >/dev/null 2>&1 || { echo "ERR snyk-scan-cadence: '$CRONTAB_BIN' not on PATH" >&2; return 2; }
@@ -167,7 +170,7 @@ cmd_arm() {
         printf 'log=%q\n' "$RUNNER_DIR/snyk-scan-cadence.log"
         printf '[ -f "$log" ] && mv -f "$log" "$log.prev"\n'
         printf '%q %q run --repo %q' "$bash_bin" "$root/scripts/security/snyk-scan-cadence.sh" "$root"
-        [ "$nightly" -eq 0 ] || printf ' --nightly %q' "$day"
+        [ "$nightly" -eq 0 ] || printf ' --nightly %q --ticket %q' "$day" "$ticket"
         [ -z "$hand_on" ] || printf ' --hand-on %q' "$hand_on"
         printf ' >> "$log" 2>&1\n'
     } > "$runner" || { echo "ERR snyk-scan-cadence: cannot write the runner $runner" >&2; return 4; }

@@ -99,7 +99,7 @@ luna_check_night_code_scan() {
     grep -qs -- '--nightly' "$runner" || { emit OK "$id" "the nightly code scan is not switched on here"; return; }
     f="$(_luna_jobs_dir)/snyk-scan.json"
     ok_ts=$(_luna_job_field "$f" last_success_ts)
-    since="${ok_ts:-$(stat -c %Y "$runner" 2>/dev/null || stat -f %m "$runner")}"  # gnu-ok: BSD stat -f is paired on the same line
+    since="${ok_ts:-$(date -r "$runner" +%s)}"
     age=$(($(_luna_now) - since))
     if [ "$age" -gt $((36 * 3600)) ]; then
         emit WARN "$id" "no code scan has finished for $(_luna_hours "$age") (limit 36h), so new findings are not known" "tail -n 40 ~/.claude/snyk-scan-cadence/snyk-scan-cadence.log"

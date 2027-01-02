@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """A second model reads the medium findings of the night scan that are not on the list; the harmless ones join it as one pull request a day.
 
-Usage: snyk-medium.py night <repo> <scan.json> <state folder> [<program that hands the pull request on>]
+Usage: snyk-medium.py night <repo> <scan.json> <state folder> <ticket> [<program that hands the pull request on>]
        snyk-medium.py list <repo> <scan.json>
 The program gets <pull request> <full head> <model> <model>; without one, gh merges when the checks are green.
 night: what the model calls a danger stands in <state folder>/medium.json, and the security audit rings for it like for a high one.
@@ -18,8 +18,6 @@ import tempfile
 HERE = Path(__file__).resolve().parent
 LIST = 'scripts/security/snyk-code-triage.tsv'
 MODEL = 'claude-sonnet-5-6'
-TICKET = 'HIMMEL-14980'
-BRANCH = 'chore/himmel-14980-medium-'
 AROUND = 40
 PATIENCE = 3
 
@@ -80,7 +78,7 @@ def shown(repo, head, item):
     return code
 
 
-def ask(repo, head, item, work):
+def ask(repo, head, item, work, ticket):
     """The model's verdict and reason, or None when it gave no usable answer."""
     first = item['locations'][0]['physicalLocation']
     (work / 'prompt').write_text(json.dumps({'rule': item['ruleId'], 'scanner says': item['message']['text'], 'flagged file': first['artifactLocation']['uri'],
@@ -89,7 +87,7 @@ def ask(repo, head, item, work):
     (work / 'schema').write_text(json.dumps(SCHEMA), encoding='utf-8')
     answer = work / 'answer.json'
     answer.unlink(missing_ok=True)
-    done = subprocess.run(['bash', str(HERE.parent / 'lib/claude-headless.sh'), '--role', 'snyk-medium', '--ticket', TICKET, '--worktree', str(work), '--artifact', str(answer),
+    done = subprocess.run(['bash', str(HERE.parent / 'lib/claude-headless.sh'), '--role', 'snyk-medium', '--ticket', ticket, '--worktree', str(work), '--artifact', str(answer),
                            '--permission-mode', 'dontAsk', '--prompt-file', str(work / 'prompt'), '--system-prompt-file', str(work / 'order'), '--json-schema-file', str(work / 'schema'),
                            '--no-tools', '--isolated', '--max-turns', '4', '--model', MODEL], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors='replace', check=False)
     try:
@@ -133,17 +131,18 @@ def faults(tree, base, report_file):
     return wrong
 
 
-def publish(repo, report_file, rows, today, log, hand_on):
+def publish(repo, report_file, rows, today, log, ticket, hand_on):
     """Puts the rows on top of the list, proves the commit and hands it on as a pull request. The day's branch is made new."""
     opened = json.loads(run('gh', 'pr', 'list', '--state', 'open', '--limit', '200', '--json', 'headRefName,number', cwd=repo))
-    waiting = [p['number'] for p in opened if p['headRefName'].startswith(BRANCH)]
+    start = f'chore/{ticket.lower()}-medium-'
+    waiting = [p['number'] for p in opened if p['headRefName'].startswith(start)]
     if waiting:
         tell('snyk-night', 'list-change-waits', log, f'the change of an earlier night to the list of judged findings is still open: #{waiting[0]}', 'look why it does not merge')
         return 1
     run('git', '-C', repo, 'fetch', '-q', 'origin', 'main')
     base = run('git', '-C', repo, 'rev-parse', 'origin/main').strip()
     with tempfile.TemporaryDirectory(prefix='medium-') as place:
-        tree, branch = Path(place) / 'tree', BRANCH + today
+        tree, branch = Path(place) / 'tree', start + today
         run('git', '-C', repo, 'worktree', 'add', '-q', '-B', branch, tree, base)
         try:
             still = {row[0] for row in triage(report_file, tree / LIST) if row[3] == 'open'}
@@ -153,7 +152,7 @@ def publish(repo, report_file, rows, today, log, hand_on):
             lines = (tree / LIST).read_text(encoding='utf-8').split('\n')
             top = next(n for n, line in enumerate(lines) if line.strip() and not line.startswith('#'))
             (tree / LIST).write_text('\n'.join(lines[:top] + ['\t'.join(r) for r in rows] + lines[top:]), encoding='utf-8')
-            title = f'chore(security): [{TICKET}] the night scan puts {len(rows)} harmless medium finding{"s" if len(rows) > 1 else ""} on the list'
+            title = f'chore(security): [{ticket}] the night scan puts {len(rows)} harmless medium finding{"s" if len(rows) > 1 else ""} on the list'
             run('git', '-C', tree, 'commit', '-q', '-m', f'{title}\n\nCo-Authored-By: Claude Sonnet 5.6 <noreply@anthropic.com>', '--', LIST)
             head = run('git', '-C', tree, 'rev-parse', 'HEAD').strip()
             wrong = faults(tree, base, report_file)
@@ -189,7 +188,7 @@ The program that made this change proved before sending it: it only adds lines t
             run('git', '-C', repo, 'worktree', 'remove', '--force', tree, check=False)
 
 
-def night(repo, report_file, state_dir, hand_on=None):
+def night(repo, report_file, state_dir, ticket, hand_on=None):
     report = json.loads(Path(report_file).read_text(encoding='utf-8'))
     log, today, rc = Path(state_dir) / 'last-medium.log', date.today().isoformat(), 0
     if report.get('code_status') != 'ok' or report.get('date') != today:
@@ -208,7 +207,7 @@ def night(repo, report_file, state_dir, hand_on=None):
                 continue
             was = known['seen'].get(f'{name} {mark}', {'nights': 0})
             if 'verdict' not in was:
-                answer = ask(report['repo'], report['head'], found[name], Path(place)) if mark else None
+                answer = ask(report['repo'], report['head'], found[name], Path(place), ticket) if mark else None
                 was = {'verdict': answer[0], 'reason': answer[1], 'date': today} if answer else {'nights': was['nights'] + 1}
             seen[f'{name} {mark}'] = was
             line = found[name]['locations'][0]['physicalLocation']['region']['startLine']
@@ -223,7 +222,7 @@ def night(repo, report_file, state_dir, hand_on=None):
     staged.replace(store)
     if take:
         try:
-            rc = publish(Path(repo), report_file, take, today, log, hand_on) or rc
+            rc = publish(Path(repo), report_file, take, today, log, ticket, hand_on) or rc
         except RuntimeError as error:
             tell('snyk-night', 'list-change-failed', log, f'the harmless medium findings did not get onto the list: {error}', 'read the log; the next night tries again')
             rc = 1
@@ -242,7 +241,7 @@ def show(repo, report_file):
 
 
 if __name__ == '__main__':
-    verbs = {'night': (night, (5, 6)), 'list': (show, (4,))}
+    verbs = {'night': (night, (6, 7)), 'list': (show, (4,))}
     verb, counts = verbs.get((sys.argv + [''])[1], (None, ()))
     if len(sys.argv) not in counts:
         sys.exit(__doc__)
