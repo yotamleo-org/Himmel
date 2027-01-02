@@ -132,8 +132,8 @@ test("Undo brings back the own value, and does not write down one that came from
   expect(undoOf(rows, [{ ...rows[1], layer: "project.conf", choice: "/b" }], [ok[1]])).toEqual({ "a.c": null });
 });
 
-test("Undo of another ticket system also brings back whether a commit must name a ticket", async () => {
-  for (const [start, pick] of [["", "local"], ["TRACKER=jira\nTICKET_ID_REQUIRED=0\n", "none"]]) {
+for (const [start, pick] of [["", "local"], ["TRACKER=jira\nTICKET_ID_REQUIRED=0\n", "none"]]) {
+  test(`Undo of the ticket system ${pick} also brings back whether a commit must name a ticket`, async () => {
     const h = boot();
     mkdirSync(join(h.game, ".himmel"));
     writeFileSync(join(h.game, ".himmel", "project.conf"), start);
@@ -143,5 +143,5 @@ test("Undo of another ticket system also brings back whether a commit must name 
     const back = (await h.save({ set: undoOf(before, saved.rows, saved.results) })).j;
     expect(back.results.every((r: any) => r.ok)).toBe(true);
     for (const path of ["commit.tracker", "commit.ticketIdRequired"]) expect(row(back, path).choice).toBe(row({ rows: before }, path).choice);
-  }
-});
+  });
+}
