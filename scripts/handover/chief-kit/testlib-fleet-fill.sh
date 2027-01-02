@@ -126,7 +126,6 @@ ff_slot_row() { printf '%s\t%s\t%s\t%s\t%s\t' "$1" "$FF_MAN" "$FF_B/$2-N1.md" "t
 
 ff_route_default() {
     printf '{"route_id":"r1","rule":"W2","model":"claude-sonnet-5-5","effort":"high","lane":"sonnet","provider":"anthropic"}\n' > "$FF_STUBS/ask-build.json"
-    printf '{"route_id":"r1","rule":"W5","model":"claude-opus-5-5","effort":"high","lane":"opus","provider":"anthropic"}\n' > "$FF_STUBS/ask-design.json"
     rm -f "$FF_STUBS"/ask-*.nofiles.json "$FF_STUBS/refuse-keys" "$FF_STUBS/verify-ok" "$FF_STUBS/ask-rc"
 }
 

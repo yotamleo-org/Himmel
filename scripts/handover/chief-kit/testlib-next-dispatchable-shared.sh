@@ -60,39 +60,6 @@ chmod +x "$WORK/gh-dd"
 printf '#!/usr/bin/env bash\n[ "$1" = get ] || exit 2\nprintf "%%s\\tTask\\t%%s\\tt\\n" "$2" "$LIVE_STATUS"\n' > "$WORK/jira-live"; chmod +x "$WORK/jira-live"
 export PR_BODY_DIR="$WORK/prbody"; mkdir -p "$PR_BODY_DIR"
 
-CG="$WORK/cg"; mkdir -p "$CG/core" "$CG/spec"
-mkdir -p "$WORK/cg-stub"
-cat > "$WORK/cg-stub/index.js" <<'EOF'
-const fs = require('fs');
-const a = process.argv.slice(2);
-const dir = process.env.CG;
-fs.appendFileSync(dir + '/calls.log', a.join(' ') + ' (cwd ' + process.cwd() + ')\n');
-let mode = '';
-try { mode = fs.readFileSync(dir + '/mode', 'utf8').trim(); } catch (e) { /* no mode: answer normally */ }
-const opt = (n) => { const i = a.indexOf(n); return i < 0 ? null : a[i + 1]; };
-const line = (sub, k) => { try { return fs.readFileSync(dir + '/' + sub + '/' + k, 'utf8').trim(); } catch (e) { return ''; } };
-if (a[0] === 'release' && a[1] === 'core-check') {
-  if (mode === 'exit3') { console.error('boom'); process.exit(3); }
-  if (mode === 'junk') { console.log('this is not a verdict'); process.exit(0); }
-  for (const k of a.slice(a.indexOf('--key') + 1)) console.log(line('core', k) || 'NOT-CORE ' + k);
-} else if (a[0] === 'release' && a[1] === 'spec-check') {
-  if (mode === 'spec3') { console.error('boom'); process.exit(3); }
-  let bad = 0;
-  for (const k of a.slice(a.indexOf('--mirror') + 2)) { const l = line('spec', k); if (!l.startsWith('SPEC ok')) bad = 1; console.log(l || 'NO-SPEC ' + k); }
-  process.exit(bad);
-} else { console.error('stub jira: unknown command ' + a.join(' ')); process.exit(2); }
-EOF
-export CG
-newmir cg
-for n in 901 902 903 904 905 906; do mk "HIMMEL-$n" "To Do" High '[]' '["v1.0.1"]' '[]' "cg $n" "Edit scripts/lib/cg$n.sh please."; done
-printf 'CORE %s-901 label core\n' "$KP" > "$CG/core/$KP-901"; printf 'NO-SPEC %s-901\n' "$KP" > "$CG/spec/$KP-901"
-printf 'CORE %s-902 label core\n' "$KP" > "$CG/core/$KP-902"; printf 'SPEC-STALE %s-902 core paths changed since the spec\n' "$KP" > "$CG/spec/$KP-902"
-printf 'CORE %s-903 label core\n' "$KP" > "$CG/core/$KP-903"; printf 'SPEC ok %s-903 specs/designs/x.md abc123\n' "$KP" > "$CG/spec/$KP-903"
-printf 'BYPASS %s-904 bug a Bug is not gated\n' "$KP" > "$CG/core/$KP-904"
-printf 'UNKNOWN %s-906\n' "$KP" > "$CG/core/$KP-906"
-CGM="$M"
-M="$PART_M"
-
 cat > "$WORK/holds-log.py" <<'EOF'
 import os, runpy, sys
 with open(os.environ['HOLDS_LOG'], 'a') as f:

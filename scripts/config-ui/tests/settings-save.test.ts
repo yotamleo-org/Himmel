@@ -132,6 +132,8 @@ test("one Save holds changes for all projects and for one, and each place knows 
   const back = (await h.save({ project: name, changes: [{ ...one, project: name, value: null }] })).j;
   expect(row(back, "commit.conventional")).toMatchObject({ choice: "off", common: "off", perProject: true, layer: "himmel.conf" });
   expect(back.own[name]).not.toContain("commit.conventional");
+  writeFileSync(join(h.game, ".himmel", "project.conf.local"), "CONVENTIONAL_COMMITS=1\n");
+  expect((await h.ask()).j.own[name]).toContain("commit.conventional");
 });
 
 test("a Save with one change that is not offered writes none of them", async () => {
