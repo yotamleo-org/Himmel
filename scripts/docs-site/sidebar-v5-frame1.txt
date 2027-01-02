@@ -16,8 +16,8 @@ Guardrails
   Every guardrail
   When a guardrail stops you
 Many agents in T3 Code
-  Lead agent and workers
-  The chief and its workers
+  The chief and the workers
+  A chief with a handover page
   Unattended runs
   Meet the team
   Usage and cost
