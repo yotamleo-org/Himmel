@@ -12,7 +12,7 @@ LIB_DIR="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "$LIB_DIR/../.." && pwd)"
 LIB="$LIB_DIR/override-env.sh"
 
-LEAKED="INLINE_IMPL_OK HIMMEL_CONSOLE_LEG CLAUDE_CODE_CHILD_SESSION HIMMEL_HOOK_INTEGRITY_BYPASS_OK IMPL_GUARD_OK IMPL_GUARD_DISABLE WORKER_RESTORE_GATE_OK"
+LEAKED="SUBAGENT_MODEL_OK HIMMEL_CONSOLE_LEG CLAUDE_CODE_CHILD_SESSION HIMMEL_HOOK_INTEGRITY_BYPASS_OK IMPL_GUARD_OK IMPL_GUARD_DISABLE WORKER_RESTORE_GATE_OK"
 
 echo "== Case 1: lib present, defines the API =="
 if [ -r "$LIB" ]; then
@@ -197,7 +197,7 @@ set -uo pipefail
 # Proof the runner actually ran this suite (rc 0 alone could be a skipped suite).
 : > "$(dirname "$0")/ran.marker"
 seen=""
-for v in INLINE_IMPL_OK HIMMEL_CONSOLE_LEG CLAUDE_CODE_CHILD_SESSION \
+for v in SUBAGENT_MODEL_OK HIMMEL_CONSOLE_LEG CLAUDE_CODE_CHILD_SESSION \
          HIMMEL_HOOK_INTEGRITY_BYPASS_OK IMPL_GUARD_OK IMPL_GUARD_DISABLE MCP_ZZZ_TEST_OK; do
   [ -n "${!v-}" ] && seen="$seen $v"
 done
