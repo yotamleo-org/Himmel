@@ -251,6 +251,12 @@ def triage(report):
         return set()
     return {tuple(r[:3]) for r in (line.split('\t') for line in said.splitlines()) if r[3] == 'settled'}
 
+# What the second model of snyk-medium.py called a danger counts like a high one.
+def dangers():
+    file = Path(os.environ.get('SNYK_SCAN_STATE_DIR') or Path.home() / '.himmel/state/snyk-scan') / 'medium.json'
+    seen = json.loads(file.read_text())['seen'] if file.exists() else {}
+    return {key.split(' ')[0] for key, said in seen.items() if said.get('verdict') == 'danger'}
+
 # A failed/disabled Code component is retained independently of a successful OS report.
 def snyk():
     files = sorted(Path(snyk_dir).glob('????-??-??.json')) if snyk_dir else []
@@ -261,13 +267,15 @@ def snyk():
         raise Skip('report belongs to a different repository')
     if data['code_status'] == 'ok':
         triaged = triage(files[-1])
-        code_rows, settled = [], 0
+        code_rows, settled, danger = [], 0, dangers()
         for run in data['code']['runs']:
             for item in run.get('results', []):
                 loc = item['locations'][0]['physicalLocation']
                 code = row(loc['artifactLocation']['uri'], loc.get('region', {}).get('startLine'),
                            item['ruleId'], item.get('level', 'warning'))
                 code['id'] = (item.get('fingerprints') or {}).get('identity')
+                if code['id'] in danger:
+                    code['severity'] = 'high'
                 if (code['id'], item['ruleId'], loc['artifactLocation']['uri']) in triaged:
                     settled += 1
                 else:
@@ -348,8 +356,7 @@ closed = sorted(k for k in old.keys() - current.keys() if not all_in(old[k], arr
 new = sorted(new)
 # An existing row promoted to High/Critical also deserves an alert.
 escalated = [k for k, was in before.items() if k in worse or (RANK[current[k]['severity']] >= 3 and RANK[was] < RANK[current[k]['severity']])]
-# A code finding that nobody has judged rings from medium on, the lowest level the scan reads: the medium ones piled up unseen.
-high = [k for k in new + escalated if RANK[current[k]['severity']] >= 3 or 'snyk-code' in current[k]['sources']]
+high = [k for k in new + escalated if RANK[current[k]['severity']] >= 3]
 now = datetime.now(timezone.utc).strftime('%Y-%m-%dT%H%M%S.%fZ')
 reports = state_dir / 'reports'
 reports.mkdir(exist_ok=True, mode=0o700)

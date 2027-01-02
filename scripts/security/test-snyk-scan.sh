@@ -611,6 +611,12 @@ app 'if (known(x))' 'send(y)'
 run movedline
 renumber new-1
 check "a finding with a new id and a changed line is open" "new-1 open;" "$(states "$MOVED")"
+NOW="$(python3 -I "$DIR/snyk-triage.py" "$MOVED" "$TRI" | cut -f6)"
+awk -F'\t' -v OFS='\t' -v now="$NOW" '{ $1 = "new-1"; print; $6 = now; print }' "$W/marked.tsv" > "$TRI"
+check "an id with one row for its old code and one for its new code is settled" "new-1 settled;" "$(states "$MOVED")"
+run tworows
+hasnt "two rows of one id with different marks are a valid list" "repeats an earlier row" "$W/tworows.log"
+cp "$W/marked.tsv" "$TRI"
 app 'if (known(x))' 'send(x)'
 run boundspaces
 check "a bound row whose line only moved sideways exits 0" 0 "$RC"

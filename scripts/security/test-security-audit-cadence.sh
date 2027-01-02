@@ -325,16 +325,20 @@ class Audit(unittest.TestCase):
         self.assertIn('New: 0; Closed: 0; Moved: 1', self.report())
         self.assertEqual(self.alerts(), 1)
 
-    # A new code finding rings once, a medium one too, and a package finding only from high on.
-    def test_medium_code_finding_rings_once(self):
+    # A medium finding rings nobody, until the second model calls it a danger; then it rings once, like a high one.
+    def test_medium_code_finding_rings_only_as_a_danger(self):
         self.scan(10)
         self.run_once()
         self.scan(11, ('id-1', 'src/a.js', 9, 'warning'))
         self.run_once()
-        self.assertEqual(self.alerts(), 1)
-        self.scan(12, ('id-1', 'src/a.js', 9, 'warning'))
-        self.run_once()
-        self.assertEqual(self.alerts(), 1)
+        self.assertEqual(self.alerts(), 0)
+        kept = self.root / '.himmel/state/snyk-scan/medium.json'
+        kept.parent.mkdir(parents=True)
+        kept.write_text(json.dumps({'last': '2026-10-12', 'seen': {'id-1 mark': {'verdict': 'danger'}}}))
+        for day in (12, 13):
+            self.scan(day, ('id-1', 'src/a.js', 9, 'warning'))
+            self.run_once()
+            self.assertEqual(self.alerts(), 1)
         self.export(rows=[('project', 'src/b.py', '9', 'CWE-79', 'medium', 'open')])
         self.run_once()
         self.assertIn('New: 1; Closed: 0', self.report())

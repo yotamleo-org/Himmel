@@ -352,6 +352,30 @@ FAKE_ARGV_OUT="$W/argv16c.txt" FAKE_ARTIFACT="$W/artifact16c.txt" HIMMEL_CLAUDE_
   --artifact "$W/artifact16c.txt" --permission-mode default --prompt-file "$PROMPT_FILE" \
   --system-prompt-file "$W/no-such-file.md" >/dev/null 2>&1
 check_ne "16 unreadable --system-prompt-file refuses" "0" "$?"
+printf '%s' '{"type":"object"}' > "$W/schema16.json"
+cat > "$W/fake-claude-answer.sh" <<'EOF'
+#!/usr/bin/env bash
+cat > /dev/null
+printf '<%s>\n' "$@" > "$FAKE_ARGV_OUT"
+printf '{"is_error":%s,"session_id":"fake-answer","permission_denials":[],"num_turns":2,"structured_output":%s}\n' "${FAKE_ERROR:-false}" "${FAKE_SAID:-null}"
+EOF
+chmod +x "$W/fake-claude-answer.sh"
+no_tools() {
+  FAKE_ARGV_OUT="$W/argv16d.txt" HIMMEL_CLAUDE_BIN="$W/fake-claude-answer.sh" bash "$SUT" --role test-role --model test-model --ticket ACME-3107 \
+    --worktree "$WORKTREE" --artifact "$W/said16.json" --permission-mode dontAsk --prompt-file "$PROMPT_FILE" --no-tools "$@" >/dev/null 2>&1
+}
+FAKE_SAID='{"verdict":"x"}' no_tools --json-schema-file "$W/schema16.json"
+check "16 --no-tools run with an answer succeeds" "0" "$?"
+check "16 --no-tools passes an empty list of tools" "<>" "$(grep -A1 -x -- '<--tools>' "$W/argv16d.txt" | tail -n 1)"
+check "16 --no-tools writes the answer to the artifact" '{"verdict":"x"}' "$(cat "$W/said16.json")"
+no_tools --json-schema-file "$W/schema16.json"
+check "16 --no-tools without an answer leaves no old one" "1 no" "$? $([ -e "$W/said16.json" ] && echo yes || echo no)"
+FAKE_ERROR=true FAKE_SAID='{"verdict":"x"}' no_tools --json-schema-file "$W/schema16.json"
+check_ne "16 --no-tools with an error result is no answer" "0" "$?"
+no_tools
+check_ne "16 --no-tools without a schema refuses" "0" "$?"
+no_tools --json-schema-file "$W/schema16.json" --tools Read
+check_ne "16 --no-tools beside --tools refuses" "0" "$?"
 rm -f "$LIVE_DIR"/*.json
 
 MINI="$W/mini"; mkdir -p "$MINI/scripts"
