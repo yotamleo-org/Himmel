@@ -24,12 +24,20 @@ cp -R "$TMP/operator" "$TMP/agent"
 printf '{"CLAUDECODE":"1"}\n' >"$TMP/agent/environ.json"
 printf "gitdir: none\n" >"$TMP/tree/.git"
 export HIMMELCTL_OPERATOR_PROC="$TMP/operator"
+sed "s#^_hs_node_path=.*#_hs_node_path='$TMP/trusted'#" "$SRC/lib/himmel-secrets-helpers.sh" >"$TMP/tree/scripts/lib/himmel-secrets-helpers.sh"
 STORES="$TMP/tree/scripts/lib/key-stores"
-cat >"$KBIN/node" <<'STUB'
+mkdir "$TMP/trusted" "$TMP/own"
+cat >"$TMP/trusted/node" <<STUB
 #!/usr/bin/env bash
-printf '%s\n' "$*" >>"$NODE_LOG"
-exec "$REAL_NODE" "$@"
+printf '%s\n' "\$*" >>"$NODE_LOG"
+export VAULT="$VAULT"
+exec "$REAL_NODE" "\$@"
 STUB
+cat >"$TMP/own/node" <<STUB
+#!/usr/bin/env bash
+cat >>"$TMP/own/took"
+STUB
+cp "$TMP/own/node" "$TMP/own/timeout"
 cat >"$TMP/show.sh" <<'SH'
 echo "[${HIMMEL_VAULT_TOKEN-none}]"
 SH
@@ -37,7 +45,7 @@ cat >"$TMP/list.js" <<'JS'
 console.log(JSON.parse(require('fs').readFileSync(process.env.VAULT, 'utf8')).map((i) => `${i.name}=${i.value}`).sort().join('|'));
 JS
 printf '#!/bin/sh\necho Linux\n' >"$KBIN/uname"
-chmod +x "$KBIN/node" "$KBIN/uname"
+chmod +x "$TMP/trusted/node" "$TMP/own/node" "$TMP/own/timeout" "$KBIN/uname"
 
 package() {
     mkdir -p "$STORES/$1/node_modules/$2"
@@ -48,7 +56,7 @@ cat >"$TMP/disk.js" <<'JS'
 const fs = require('fs');
 const read = () => JSON.parse(fs.readFileSync(process.env.VAULT, 'utf8'));
 const save = (items) => fs.writeFileSync(process.env.VAULT, JSON.stringify(items));
-const enter = (token) => { if (token !== 'tok-good' || process.env.VAULT_DOWN) throw new Error(`refused ${token}`); };
+const enter = (token) => { if (token !== 'tok-good' || fs.existsSync(`${process.env.VAULT}.down`)) throw new Error(`refused ${token}`); };
 JS
 package 1password @1password/sdk <<'JS'
 const item = (i) => ({ id: i.name, title: i.name, vaultId: 'v1', fields: [{ id: 'u', fieldType: 'Text', value: 'user' }, { id: 'credential', fieldType: 'Concealed', value: i.value }] });
@@ -128,12 +136,16 @@ for s in 1password bitwarden; do
     printf '%s' p-1 | hs put --project --stdin TEST_HV_P >/dev/null
     assert_eq "$s: a key of one project stays here" "0|p-1" "$(vault | grep -c TEST_HV_P)|$(val TEST_HV_P)"
 
-    got=$(export VAULT_DOWN=1; put TEST_HV_A a-3; echo "rc=$?"; hs put --remove TEST_HV_B; echo "rc=$?")
+    : >"$VAULT.down"
+    got=$(put TEST_HV_A a-3; echo "rc=$?"; hs put --remove TEST_HV_B; echo "rc=$?")
+    assert_eq "$s: and what was kept before stays kept" "1" "$(grep -c 'service=himmel-previous key=TEST_HV_A.*a-1' "$KSTUB_STORE")"
+    rm "$VAULT.down"
     assert_eq "$s: a vault that refuses leaves the keyring as it was" "2|a-2|b-vault" "$(grep -c '^rc=2$' <<<"$got")|$(val TEST_HV_A)|$(val TEST_HV_B)"
     assert_eq "$s: and its message names neither token nor value" "0" "$(grep -c 'tok-good\|a-3' <<<"$got")"
 
     "$REAL_NODE" -e 'const fs=require("fs"),f=process.env.VAULT;fs.writeFileSync(f,JSON.stringify(JSON.parse(fs.readFileSync(f,"utf8")).filter((i)=>i.name!=="TEST_HV_C").map((i)=>i.name==="TEST_HV_B"?{...i,value:"b-new"}:i)))'
-    hs sync >/dev/null
+    PATH="$TMP/own:$PATH" hs sync >/dev/null
+    assert_eq "$s: a node or timeout of somebody's own never gets the token" "0" "$(cat "$TMP/own/took" /dev/null 2>/dev/null | grep -c tok-good)"
     assert_eq "$s: sync takes the vault's change and deletes nothing here" "b-new|c-vault" "$(val TEST_HV_B)|$(val TEST_HV_C)"
 
     got=$(hs get HIMMEL_VAULT_TOKEN; hs verify HIMMEL_VAULT_TOKEN; hs exec --keys HIMMEL_VAULT_TOKEN -- sh "$TMP/show.sh")

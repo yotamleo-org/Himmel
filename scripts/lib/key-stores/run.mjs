@@ -16,6 +16,8 @@ function stop(message) {
   process.exit(1);
 }
 
+setTimeout(() => stop('no answer within a minute'), 60_000).unref();
+
 async function main() {
   if (store !== 'keyring' && !(/^[a-z0-9]+$/.test(store) && existsSync(vaultUrl))) stop('there is no such key store');
   if (verb === 'choice') return console.log(store);
