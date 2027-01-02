@@ -914,9 +914,9 @@ grepq "$CFG_OUT" -F 'No vault is set' || fail "caseU: the refusal should say tha
 run_cfg "$repo_root" list --json; CFG_OUT=$(grep "^{" <<< "$CFG_OUT")
 jq -e '[.rows[] | select(.path | startswith("clips."))] | length == 10 and all(.[].page; .blocked // all(.options[]; .blocked))' <<< "$CFG_OUT" >/dev/null \
   || fail "caseU: without a vault the switches and forms should be listed as blocked (got: $CFG_OUT)"
-run_cfg "$fxA" list clips.form.x
+run_cfg "$repo_root" list clips.form.x
 [ "$CFG_RC" -eq 0 ] && grepq "$CFG_OUT" -F 'No vault is set' || fail "caseU: list of one form should say that no vault is set (got rc=$CFG_RC): $CFG_OUT"
-run_cfg "$fxA" help
+run_cfg "$repo_root" help
 grepq "$CFG_OUT" -F 'Links and clips, for every project that uses your vault' || fail "caseU: help should not call clips a setting of the project (got: $CFG_OUT)"
 run_cfg "$fxA" set luna.vaultPath "$vaultU"
 printf '{"note": "mine", "sources": {"reddit": false}}\n' > "$vaultU/.clip-settings.json"
@@ -955,7 +955,7 @@ jq -e '.rows[0] | .path == "clips.form.x" and .from == "# {{title}}" and .to == 
 run_cfg "$fxA" set clips.form.x '# {{title}}'
 [ "$CFG_RC" -eq 0 ] || fail "caseU: a broken form for all kinds should not stop a set (got rc=$CFG_RC): $CFG_OUT"
 printf ' \n' > "$vaultU/.clip-templates/x.md"
-run_cfg "$fxA" list clips.form.x
+run_cfg "$repo_root" list clips.form.x
 grepq "$CFG_OUT" -F 'x.md is empty' || fail "caseU: an empty form should be named (got: $CFG_OUT)"
 run_cfg "$fxA" reset clips.form.x
 [ "$CFG_RC" -eq 0 ] && [ ! -e "$vaultU/.clip-templates/x.md" ] || fail "caseU: an empty form should go with a reset (got rc=$CFG_RC): $CFG_OUT"
