@@ -104,17 +104,17 @@ test("the first dollar is reached in the order the turns ended, also when an ear
   expect(readTicketUse(env)!.tickets.get("ACME-5")).toMatchObject({ tokens: 900_000, reached: at("02:00") });
 });
 
-test("a turn that ended just now does not hide the first dollar that older turns of a later page reached", () => {
+test("over several pages every turn counts once, and one that ended just now does not hide the first dollar older ones reached", () => {
   const { add, db, env } = station({ t: "ACME-5", u: "Something else", v: "ACME-5" });
   const turn = (id: string, thread: string, time: string, tokens?: number): Turn => ({ id, thread, driver: "codex", model: "gpt-6.2-sol", at: at(time), tokens });
   db.transaction(() => {
     add(turn("old", "t", "01:00", 300_000)); add(turn("just now", "t", "19:55", 300_000));
     for (let i = 0; i < 500; i++) add(turn(`other ${i}`, "u", "02:00"));
-    add(turn("later page", "v", "03:00", 900_000));
+    add(turn("later page", "v", "03:00", 900_000)); add(turn("began last", "v", "02:30", 100_000));
   })();
   for (const later of [0, 3_600_000]) {
     collectTicketUse(env, Infinity, NOW + later);
-    expect(readTicketUse(env)!.tickets.get("ACME-5")).toMatchObject({ tokens: 1_500_000, reached: at("03:00") });
+    expect(readTicketUse(env)!.tickets.get("ACME-5")).toMatchObject({ tokens: 1_600_000, reached: at("03:00") });
   }
 });
 

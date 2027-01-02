@@ -113,15 +113,17 @@ function* pagesOf(db: Database, env: Env, store: Store): Generator<[Key, T3Turn 
   const last = db.query(`${key} WHERE provider_turn_id = ?`).get(store.last.id) as Key | null;
   if (last) store.last.row = last.row;
   const next = db.query(`${key} WHERE rowid > ? ORDER BY rowid LIMIT ${PAGE}`);
-  let more = next.all(last ? last.row : store.last.row - 1) as Key[];
+  const more = next.all(last ? last.row : store.last.row - 1) as Key[];
   let page = [...(db.query(`${key} WHERE provider_turn_id IN (SELECT value FROM json_each(?))`).all(JSON.stringify(store.late)) as Key[]), ...more];
+  let upTo = more.at(-1)?.row;
   while (page.length) {
     const read = readT3Turns(env, page.map((k) => k.id));
     if (!read) throw new Error(UNREADABLE);
     const turns = new Map(read.map((t) => [t.id, t]));
     page.sort((a, b) => (a.ended ?? "~").localeCompare(b.ended ?? "~") || a.row - b.row);
     yield page.map((k) => [k, k.ended ? turns.get(k.id) : undefined]);
-    page = more = more.length ? (next.all(more.at(-1)!.row) as Key[]) : [];
+    page = upTo === undefined ? [] : (next.all(upTo) as Key[]);
+    upTo = page.at(-1)?.row;
   }
 }
 
