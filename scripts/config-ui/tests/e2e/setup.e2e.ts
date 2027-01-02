@@ -231,6 +231,7 @@ async function openList(page: Page) {
   writeFileSync(join(h.home, ".claude", "himmel", "state.json"), JSON.stringify({ targets: {}, given: { [project]: {} } }));
   await page.goto(h.url);
   await page.evaluate(() => { location.hash = "#/config?tile=project"; });
+  await page.locator('.set-list details[data-group="Tickets and commits"]:not([open]) summary').click();
   await page.locator('.set-list a[href*="set=commit-titles"]').click();
   await expect(page.locator("#set-name")).toBeFocused();
   return project;
