@@ -550,10 +550,10 @@ REAL_JQ="$(command -v jq)"
 export REAL_JQ
 cat > "$T/bin/jq" <<'STUB'
 #!/usr/bin/env bash
-if [ "${2:-}" = 'keys[]' ]; then
+case "$*" in *'map($root + "/" + . + "/SKILL.md")'*)
     echo 'fixture cannot list owners' >&2
-    exit 7
-fi
+    exit 7 ;;
+esac
 exec "$REAL_JQ" "$@"
 STUB
 chmod +x "$T/bin/jq"
@@ -637,6 +637,31 @@ out="$(T3_CP_REGISTRY="$HERE/codex-profiles.json" bash "$CP" --purposes 2>&1)"; 
 expect_eq "14 --purposes exits 0" "$rc" 0
 expect_eq "14 --purposes maps every shipped profile to its purpose" "$(jq -cS . <<<"$out")" "$(jq -cS '.profiles | map_values(.purpose)' "$HERE/codex-profiles.json")"
 expect_ok "27 the shipped auditor and lane-review are generated and read-only" jq -e '[.profiles.auditor, .profiles["lane-review"]] | all(.[]; .generated == true and .sandbox == "read-only")' "$HERE/codex-profiles.json"
+
+unset T3_CP_REGISTRY T3_CP_AGY_PROFILES
+export T3_CP_REGISTRY="$T/codex-reg.json" T3_CP_AGY_PROFILES="$AGY" T3_AP_REGISTRY="$T/agy-registry.json" T3_AP_PLUGIN_PROFILES="$T/plugin-profiles.json"
+each_same() {
+    local label="$1" p rc
+    rm -rf "$T/each"; mkdir "$T/each"
+    bash "$CP" --check --each "$T/each" >/dev/null 2>&1; expect_eq "each, $label: exits 0" "$?" 0
+    for p in design creative; do
+        bash "$CP" --check --profile "$p" >"$T/single.out" 2>"$T/single.err"; rc=$?
+        expect_eq "each, $label: $p has the exit code and answer of its own run" "$(cat "$T/each/$p.rc" "$T/each/$p.out" "$T/each/$p.err")" "$(echo "$rc"; cat "$T/single.out" "$T/single.err")"
+    done
+}
+fresh
+each_same "nothing installed"
+bash "$AGY" --apply >/dev/null 2>&1
+bash "$CP" --apply >/dev/null 2>&1; expect_eq "each: apply exits 0" "$?" 0
+each_same "installed and current"
+expect_eq "each: a current profile answers 0" "$(cat "$T/each/design.rc")" 0
+printf 'changed\n' >> "$H/gemini-frontend-design/SKILL.md"
+each_same "one skill differs"
+expect_eq "each: only the profile with that skill differs" "$(cat "$T/each/design.rc" "$T/each/creative.rc" | tr '\n' ' ')" "0 1 "
+mv "$CODEX_HOME/config.toml" "$T/real-config"; ln -s "$T/real-config" "$CODEX_HOME/config.toml"
+each_same "a config that cannot be read"
+expect_eq "each: every profile says that config.toml cannot be read" "$(grep -c 'config.toml cannot be read' "$T/each/design.out" "$T/each/creative.out" | sed 's/.*://' | tr '\n' ' ')" "1 1 "
+bash "$CP" --apply --each "$T/each" >/dev/null 2>&1; expect_eq "each goes with --check only" "$?" 2
 
 echo "pass=$PASS fail=$FAIL"
 [ "$FAIL" = 0 ]

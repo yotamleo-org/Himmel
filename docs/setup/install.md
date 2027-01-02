@@ -207,7 +207,7 @@ each agent has in this project:
 | Claude Code | The checks are on | Nothing |
 | Codex | The same checks, when Codex or a `.codex` folder is there and Node.js is installed | Open `codex` in the project once, type `/hooks` and approve them. Until then Codex runs without them |
 | Antigravity | The same checks, except the one before a merge | Nothing |
-| Grok Build | Nothing of its own. In T3 Code threads with full access it runs the checks of Claude Code: an edit on your main branch is refused, but reading a secrets file and merging are not | Nothing to approve; the git hooks still check your commits |
+| Grok Build | The same checks, in T3 Code threads with full access. They need Node.js | Nothing |
 | Copilot | No Himmel checks | Nothing to approve; the git hooks still check your commits |
 
 One thing is set up for Claude Code only: harmless commands run without a
