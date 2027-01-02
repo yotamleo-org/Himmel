@@ -31,7 +31,8 @@ nothing. `--include-evidence` and `--include-done` are **orthogonal pool switche
 opens exactly one gated pool; neither implies the other): `--include-evidence`
 extends selection into the reviewed-evidence pool (`Clippings/_evidence/`, never
 its `_rejected/` subfolder); `--include-done` extends selection into the
-graduated pool (`Clippings/_done/`). The one-time historical backfill that
+graduated pool (`Clippings/_done/`); a clip there that still carries
+`x_media_pending: true` is taken without it. The one-time historical backfill that
 recovers the already-lost visual ideas passes BOTH (`--include-done
 --include-evidence --limit 0`). `--whisper-model M` overrides the local
 faster-whisper model.
