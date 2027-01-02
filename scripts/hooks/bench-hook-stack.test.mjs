@@ -187,14 +187,14 @@ test('labelFor reduces a wrapped hook command to the script it runs', () => {
 test('formatReport emits the header, one tab-separated row per hook, and a SUMMARY', () => {
   const rows = [
     { event: 'PreToolUse', matcher: 'Bash', command: 'x/a.sh', timeout: 15, skipped: false, failures: 0, p50: 300, p95: 400, max: 500 },
-    { event: 'PostToolUse', matcher: 'Bash', command: 'x/trigger-cr-on-push.sh', timeout: 60, skipped: true, failures: 0 },
+    { event: 'PostToolUse', matcher: 'Bash', command: 'x/telegram-notification.sh', timeout: 60, skipped: true, failures: 0 },
     { event: 'Stop', matcher: '', command: 'x/c.sh', timeout: null, skipped: false, failures: 0, p50: 1, p95: 2, max: 3 },
   ];
   const lines = formatReport(rows, { settings: '/s.json', runs: 7 }).split('\n');
   assert.match(lines[0], /^hook-stack bench — settings=\/s\.json runs=7 slo_p95_ms=1000$/);
   assert.equal(lines[1], 'EVENT\tTIMEOUT\tP50\tP95\tMAX\tSTATUS\tHOOK');
   assert.equal(lines[2], 'PreToolUse\t15s\t300ms\t400ms\t500ms\tok\ta.sh');
-  assert.equal(lines[3], 'PostToolUse\t60s\t-\t-\t-\tskipped\ttrigger-cr-on-push.sh');
+  assert.equal(lines[3], 'PostToolUse\t60s\t-\t-\t-\tskipped\ttelegram-notification.sh');
   assert.equal(lines[4], 'Stop\t-\t1ms\t2ms\t3ms\twarn:no-timeout\tc.sh');
   assert.equal(lines[5], 'SUMMARY: hooks=3 measured=2 skipped=1 warn=1 no_timeout=1 failed=0 slowest_hook_p95_ms=400');
   assert.equal(lines.length, 6);
@@ -205,8 +205,6 @@ test('SKIP covers every hook that emits something outbound and irreversible', ()
     'jira-nudge-on-end.sh',
     'telegram-notification.sh',
     'telegram-session-end.sh',
-    'trigger-cr-on-pr-create.sh',
-    'trigger-cr-on-push.sh',
   ]);
 });
 

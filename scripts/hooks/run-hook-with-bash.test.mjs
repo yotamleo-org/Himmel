@@ -585,13 +585,9 @@ test('MUST_RUN_CHAIN_MEMBERS covers exactly the deny-capable security guards', (
       'block-himmel-config-writes.sh',
       'block-jira-compound-write.sh',
       'block-read-secrets.sh',
-      'block-subagent-release-operator.sh',
-      'block-unexpanded-file-path.sh',
       'block-whole-disk-search.sh',
       'block-write-into-main-checkout.sh',
       'check-cr-marker-on-pr-create.sh',
-      'guard-chief-ctl-role.sh',
-      'guard-decision-number.sh',
       'guard-judge-write-scope.sh',
       'guard-outside-issue-create.sh',
       'guard-readiness-tools.sh',
@@ -1286,9 +1282,9 @@ test('a missing or duplicated member fails the whole chain closed before anythin
   });
 });
 
-test('an old hook list that still names a deleted check goes on with the rest, and only that', () => {
+for (const name of ['guard-memory-capture.sh', 'guard-chief-ctl-role.sh']) test(`an old hook list that still names the deleted ${name} goes on with the rest, and only that`, () => {
   withChain((dir) => {
-    const gone = join(dir, 'hooks', 'guard-memory-capture.sh');
+    const gone = join(dir, 'hooks', name);
     const rest = runChain(dir, [gone, 'allow.sh']);
     assert.equal(rest.status, 0, rest.stderr);
     assert.equal(rest.stderr, '');
@@ -1310,7 +1306,7 @@ test('the deleted checks are really gone, and Node, Go and the Codex adapter hol
   const go = readFileSync(join(HERE, '../../core/internal/dispatch/dispatch.go'), 'utf8').split('var removedChecks = map[string]bool{')[1].split('\n}')[0];
   assert.deepEqual([...go.matchAll(/"([^"]+)"/g)].map((m) => m[1]), [...REMOVED_CHECKS]);
   const codex = readFileSync(join(HERE, '../../.codex/codex-hook-adapter.sh'), 'utf8').split('removed_check() {')[1].split('\n}')[0];
-  assert.deepEqual(codex.match(/[a-z-]+\.sh/g), [...REMOVED_CHECKS]);
+  assert.deepEqual(codex.match(/[a-z0-9-]+\.sh/g), [...REMOVED_CHECKS]);
 });
 
 test('--chain refuses --optional/--fail-closed-when and an empty member list', () => {
@@ -3514,9 +3510,7 @@ const ADVISORY_CHAIN_MEMBERS = new Map([
   ['approval-grant-check.sh', 'allow-only, never denies: a starved skip leaves no decision, so the classifier refuses as before'],
   ['block-fork-sync-pr.sh', 'workflow guard, fails open on its own infra errors: a starved skip lets one sync PR through'],
   ['check-write-hold.sh', 'coordination guard, fails open: a must-run overrun would fail the chain closed, a starved skip passes one write'],
-  ['block-new-comment-edit.sh', 'workflow nudge, fails open on its own errors: a starved skip lets one comment-adding edit through, and the pre-commit gate still judges the commit'],
   ['block-station-load-test.sh', 'worker-only workflow guard, fails open on its own infra errors: a starved skip lets one load command through, and a must-run deny would fail every worker call on a loaded station'],
-  ['block-unbounded-tmp-walk.sh', 'workflow guard, fails open on its own infra errors: a starved skip lets one unbounded himmel_tmp walk through, and a must-run deny would fail every call on a loaded station'],
 ]);
 
 for (const name of [
@@ -6111,12 +6105,12 @@ test('S5: with HIMMEL_REPO unset an unmarked foreign repo reads unknown: node st
 test('S6: a Codex payload (no CLAUDE_PROJECT_DIR) whose cwd is outside himmel never runs a plugin-local class-A script', () => {
   const fx = gateFixture();
   try {
-    const name = 'suggest-missing-path.sh';
+    const name = 'redirect-webfetch-walled-hosts.sh';
     const pluginRoot = gatePlugin(fx, [name]);
-    const run = gateEntryRun(fx, name, { event: 'PostToolUseFailure', cwd: fx.foreign, project: null, pluginRoot });
+    const run = gateEntryRun(fx, name, { cwd: fx.foreign, project: null, pluginRoot });
     assert.equal(run.status, 0, run.stderr);
     assert.equal(gateRan(fx, name), false, 'the plugin-local script did not run');
-    const inside = gateEntryRun(fx, name, { event: 'PostToolUseFailure', cwd: fx.sibling, project: null, pluginRoot });
+    const inside = gateEntryRun(fx, name, { cwd: fx.sibling, project: null, pluginRoot });
     assert.equal(inside.status, 0, inside.stderr);
     assert.equal(gateRan(fx, name), true, 'inside himmel the same call runs the script');
   } finally {
