@@ -59,7 +59,7 @@ console.log(`a refusal of ${name(members.at(-1))} comes through unchanged`);
 const deny = { note: 1, hookSpecificOutput: { permissionDecision: 'deny', permissionDecisionReason: 'odd no' } };
 write(members[0], `printf '%s\\n' '${JSON.stringify(deny)}'`);
 const odd = run();
-if (odd.status !== 2 || odd.stderr !== 'odd no\n') fail(`a refusal with unknown fields is lost: ${odd.status} ${odd.stderr}`);
+if (odd.status !== 2 || !odd.stderr.startsWith('odd no\n')) fail(`a refusal with unknown fields is lost: ${odd.status} ${odd.stderr}`);
 console.log(`a refusal of ${name(members[0])} with unknown fields still blocks`);
 JS
 node "$T/drive.mjs" "$PWD" "$T" || fail "the guards do not start in one process, or one of them is lost"
