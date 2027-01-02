@@ -57,7 +57,7 @@ merge() { local rc=0 out; out="$(cr_merge_gate 42 o/r 2>/dev/null)" || rc=$?; pr
 verdict() { local rc=0; cr_merge_gate 42 o/r > /dev/null 2>&1 || rc=$?; case "$rc" in 0) echo goes ;; 2) echo waits ;; *) echo "rc $rc" ;; esac; }
 each() {
   local v
-  for v in unset best-effort wait off; do HIMMEL_CONFIG_DIR="$tmp/conf-$v" verdict > "$tmp/says-$v" & done
+  for v in unset best-effort wait off; do ( HIMMEL_CONFIG_DIR="$tmp/conf-$v" verdict > "$tmp/says-$v" ) & done
   wait
   cat "$tmp/says-unset" "$tmp/says-best-effort" "$tmp/says-wait" "$tmp/says-off" | paste -sd ' ' -
 }
