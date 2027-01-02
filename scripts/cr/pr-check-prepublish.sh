@@ -66,7 +66,7 @@ verify() {
     if [ -f "$cert" ]; then
         { IFS= read -r form; read -r _ of; read -r _ head; read -r _ t b; read -r _ ran _; } < "$cert"
     fi
-    if [ "$form" != "short 2" ] || [ "$of" != "$branch" ] || [ "$head" != "$tip" ]; then
+    if [ "$form" != "short 3" ] || [ "$of" != "$branch" ] || [ "$head" != "$tip" ]; then
         echo "FAIL upload: the check has not passed for this version -> run pr-check-prepublish.sh check --title-file FILE --body-file FILE"
         exit 1
     fi
@@ -304,15 +304,16 @@ no_machine() {
     said=$(sed -n 's/^OFFBOX none: //p' "$tmp/machine" | tail -n 1)
     said=$(printf '%s\n' "${said:-$(tail -n 1 "$tmp/machine")}" | cut -c1-700)
     case "$1:$said" in
-        *"himmel copy in use"*) kind=refuse ;;
-        started:*) kind=refuse said="the rented machine gave no answer within ten minutes" ;;
-        *"ask again after the push"* | *"(rule: guard)"*) [ -n "$(git for-each-ref --contains "$tip" refs/remotes/origin)" ] || kind=push ;;
+        *"himmel copy in use"* | *"start refused: "*) kind=refuse ;;
+        *"ask again after the push"* | *"unpublished commits off "* | *"(rule: guard)"*) [ -n "$(git for-each-ref --contains "$tip" refs/remotes/origin)" ] || kind=push ;;
     esac
     [ -n "$kind" ] || case "$1:$said" in
         *"ended with exit"* | *"start unclear"* | *"copy failed"*) kind=refuse ;;
-        *wallet-empty* | *starts-used-up* | *included-starts-used* | *local-day-budget* | *remote-window-day* | *" hours left, and "*) kind=github spent=1 ;;
-        76:* | late:* | *"only busy"*) return 1 ;;
-        3:* | *"holds the fenced path"* | *"(rule: "*) kind=github ;;
+        *wallet-empty* | *starts-used-up* | *included-starts-used* | *included-hours* | *next-start-paid* | *local-day-budget* | *-window-day* | *" hours left, and "*) kind=github spent=1 ;;
+        late:*) kind=refuse said="the rented machine gave no answer within ten minutes" ;;
+        76:* | *"only busy"* | *active-cap* | *pool-full* | *-window-*) return 1 ;;
+        3:* | *"holds the fenced path"* | *"(rule: "* | *"this change may not go to Boat)"* | *"internal changes off "*) kind=github ;;
+        *"ticket can't be told"*) kind=refuse said="$said -> name its ticket in the branch" ;;
         *) kind=refuse ;;
     esac
     [ "$linted" = 1 ] || lint_open "no result from a rented machine ($said)"
@@ -325,15 +326,14 @@ no_machine() {
     esac
 }
 ask_machine() {
-    local waited=0 rc=0 started=late
+    local waited=0 rc=0
     bash "$anchor/cr/pr-check-offbox.sh" run --mode all --order boat --base "$mb" --head "$tip" --main "$newest" --jobs-file "$tmp/jobs" --at-github "$tmp/at-github" --jobs 8 --js-jobs 4 \
         --boat-secs 520 --out "$tmp/out" < /dev/null > "$tmp/machine" 2>&1 &
     machine_pid=$!
     while kill -0 "$machine_pid" 2> /dev/null; do
         if [ "$waited" -ge 600 ]; then
-            if grep -qE '^boat-pool: (starting|started|reused) ' "$tmp/machine"; then started=started; fi
             end_machine
-            answer=$started
+            answer=late
             return
         fi
         sleep 1
@@ -395,7 +395,7 @@ record_answers() {
     recorded=1
     if [ "$linted" = 0 ]; then small=none; fi
     if [ "$small_red" = 1 ]; then small=no; fi
-    if [ "$tested" = 0 ] || [ -s "$tmp/open" ]; then proof=none; fi
+    if [ "$tested" = 0 ] || [ -s "$tmp/open" ] || [ -s "$tmp/lost" ]; then proof=none; fi
     if [ "$tests_red" = 1 ]; then proof=no; fi
     set -- "small:$small:${lint_secs:-$SECONDS}${cause:+:$cause}"
     if [ "$tests_at" != none ]; then set -- "$@" "proof:$proof:$((SECONDS - before_tests))"; fi
@@ -431,7 +431,7 @@ record_answers
 if [ "$failed" = 0 ]; then
     [ -z "$push_first" ] || tests_at=branch
     [ "$(git rev-parse HEAD)" = "$tip" ] || die "the branch moved during the check"
-    mkdir -p "${cert%/*}" && printf '%s\n' 'short 2' "branch $branch" "head $tip" "inputs $title_sum $body_sum" "tests $tests_at $tested" |
+    mkdir -p "${cert%/*}" && printf '%s\n' 'short 3' "branch $branch" "head $tip" "inputs $title_sum $body_sum" "tests $tests_at $tested" |
         atomic_write "$cert" || die "cannot save the record"
     word=GREEN
     if [ -n "$github_why" ]; then

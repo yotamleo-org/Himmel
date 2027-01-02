@@ -67,6 +67,10 @@ case "$work" in
     spentbroke) echo 'OFFBOX none: no result from a test machine (boat: admission refused: wallet-empty; instabox: start unclear)' >&2; exit 75 ;;
     brokeoff) echo 'OFFBOX none: no result from a test machine (boat: the run ended with exit 125)' >&2; exit 75 ;;
     unpublic) echo 'OFFBOX none: the commit 0123 of the himmel copy in use is not public -> in /x switch to a commit that is on GitHub' >&2; exit 75 ;;
+    scanned) echo 'OFFBOX none: start refused: gitleaks hit or scan failed; instabox: unpublished change to guard or trust files; use the Mac, or ask again after the push' >&2; exit 75 ;;
+    hours) echo 'OFFBOX none: no result from a test machine (boat: admission refused: included-hours)' >&2; exit 75 ;;
+    noticket) echo "OFFBOX none: no result from a test machine (boat: this change may not go to Boat: its ticket can't be told)" >&2; exit 75 ;;
+    internal) echo 'OFFBOX none: no result from a test machine (boat: boat refused: vm.places keeps internal changes off Boat)' >&2; exit 75 ;;
     fenced) echo 'OFFBOX none: the diff holds the fenced path a/b' >&2; exit 75 ;;
     setoff) echo 'pr-check-offbox: the order boat needs the setting PREPUBLISH_LEFT_OUT, and it is off' >&2; exit 3 ;;
     busy)
@@ -175,7 +179,7 @@ make nocopy
 make nocopynorun
 make othercopy
 make text "" "no model here"
-for w in nomachine spent spentbroke brokeoff unpublic fenced setoff; do make "$w"; done
+for w in nomachine spent spentbroke brokeoff unpublic fenced setoff scanned hours noticket internal; do make "$w"; done
 make staged
 make stagedlate
 make unpushed
@@ -204,7 +208,7 @@ mkdir "$t/unlock" && printf '#!/bin/sh\nrm -f "%s"\nexec /bin/sleep "$@"\n' "$t/
 make long
 echo 'echo 2' | tee -a scripts/vm/boat/boat-run.sh >> scripts/x/bar.sh && git commit -qam "fix(x): $id the other count" -m "$model" || exit 2
 newer=$(git -C "$t/origin.git" commit-tree "main^{tree}" -p main -m newer) && git -C "$t/origin.git" update-ref refs/heads/main "$newer" || exit 2
-runs="long clean secret private lint lintlate lintkilled lintbroke lintclash lintcut lintslow lintother light tool heavy alone alonebad alonebroke alonered farclean farred fargone notests red hang dirty nocopy nocopynorun othercopy nomachine spent spentbroke brokeoff unpublic fenced setoff staged unpushed guarded pushed nochoice norun stopped partly"
+runs="long clean secret private lint lintlate lintkilled lintbroke lintclash lintcut lintslow lintother light tool heavy alone alonebad alonebroke alonered farclean farred fargone notests red hang dirty nocopy nocopynorun othercopy nomachine spent spentbroke brokeoff unpublic fenced setoff scanned hours noticket internal staged unpushed guarded pushed nochoice norun stopped partly"
 [ "$#" != 0 ] || { make busy; runs="$runs busy"; }
 for w in $runs; do run "$w" & done
 run text "$t/badtitle" "$t/badbody" &
@@ -264,6 +268,10 @@ refused brokeoff 'no result from a test machine (boat: the run ended with exit 1
 refused spentbroke 'no result from a test machine (boat: admission refused: wallet-empty; instabox: start unclear)'; say $? "also when another machine had no start left" spentbroke
 refused unpublic 'the commit 0123 of the himmel copy in use is not public -> in /x switch to a commit that is on GitHub, and run'; say $? "a copy in use on an unpublished commit refuses it and says what clears it" unpublic
 allowed spent 'no result from a test machine (boat: admission refused: wallet-empty)' && last spent 'say so in the pull request in one line'; say $? "without a start or money left GitHub runs the tests, and the pull request has to say so" spent
+refused scanned 'start refused: gitleaks hit or scan failed'; say $? "a secret that the machine's own scan finds refuses it, whatever else was said" scanned
+refused noticket "no result from a test machine (boat: this change may not go to Boat: its ticket can't be told) -> name its ticket in the branch"; say $? "a change whose ticket nobody can tell is refused and told what to name" noticket
+allowed hours 'no result from a test machine (boat: admission refused: included-hours)' && last hours 'say so in the pull request'; say $? "used-up hours count as no start left" hours
+allowed internal 'no result from a test machine (boat: boat refused: vm.places keeps internal changes off Boat)'; say $? "GitHub runs the tests of a change the settings keep off the machines" internal
 allowed fenced 'the diff holds the fenced path a/b' && ! last fenced 'say so'; say $? "GitHub runs the tests of a change no rented machine may take" fenced
 allowed setoff 'pr-check-offbox: the order boat needs the setting'; say $? "a user without rented machines still gets through" setoff
 last long 'GitHub runs these tests: 2 too long'; say $? "the last line says that long tests are left to GitHub" long
@@ -273,7 +281,7 @@ done
 ended unpushed 0 && told unpushed 'UPLOAD ALLOWED FOR THE BRANCH ALONE, TESTS NOT RUN: push it, open no pull request, and run this check again' && ! told spent 'BRANCH ALONE' && last unpushed 'ask again after the push'; say $? "a change the machine takes only after the push is told to push the branch and ask again" unpushed
 told guarded 'BRANCH ALONE' && ended pushed 0 && ! told pushed 'BRANCH ALONE' && told pushed 'UPLOAD ALLOWED, TESTS NOT RUN:'; say $? "so is one the guard policy refuses, but not when it is pushed already" pushed
 told unpushed 'NOTE tests: this change starts scripts/x/test-foo.sh'; say $? "the tests of the change are named before a machine is asked" unpushed
-[ "$#" != 0 ] || { refused silent 'the rented machine gave no answer within ten minutes'; say $? "a machine that started and never answers refuses the upload" silent; }
+[ "$#" != 0 ] || { refused silent 'the rented machine gave no answer within ten minutes'; say $? "a machine that never answers refuses the upload" silent; }
 [ "$#" != 0 ] || { ended busy 0 && told busy 'every rented machine is busy' && last busy GREEN && [ "$(wc -l < "$t/busy.tries")" -eq 2 ]; say $? "a check that finds every machine busy waits and asks again" busy; }
 [ "$#" != 0 ] || { ended starting 0 && told starting '1 green on a rented machine'; say $? "a machine that is being started may take longer than that" starting; }
 
@@ -294,7 +302,7 @@ branch_alone() { cd "$t/unpushed" && bash "$check" verify --branch fix/count --t
 branch_alone && ! branch_alone --record-only && told unpushed 'its tests have not run'; say $? "a record for the branch alone lets the push through and no pull request" unpushed
 cd "$t/clean" && bash "$check" verify --branch fix/count --tip "$tip" --record-only > /dev/null; say $? "a record with tested tests lets the pull request open"
 ! bash "$check" verify --branch fix/count --tip "$tip" --title-file "$t/title" --body-file "$t/badbody" > /dev/null; say $? "a text changed after the check is refused"
-sed '1s/2/1/' .git/cr-prepublish/fix/count > "$t/old" && cp "$t/old" .git/cr-prepublish/fix/count
+sed '1s/3/2/' .git/cr-prepublish/fix/count > "$t/old" && cp "$t/old" .git/cr-prepublish/fix/count
 ! bash "$check" verify --branch fix/count --tip "$tip" > /dev/null; say $? "a record from before the lint was needed does not hold"
 echo more >> scripts/x/more.txt && git add -A && git commit -qm "fix(x): $id more" -m "$model"
 ! push clean; say $? "the push hook refuses a newer version" clean
