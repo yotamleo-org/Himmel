@@ -9,6 +9,7 @@
 ^(scripts|marketplace/plugins/himmel-ops)/(.*/)?(([^t/]|t([^e/]|e([^s/]|s([^t/]|t[^-/]))))[^/]*|t(e(st?)?)?)\.sh$|^(scripts|marketplace/plugins/himmel-ops)/hooks/(lib/)?(([^t./]|t([^e./]|e([^s./]|s([^t./]|t[^-./]))))[^./]*|t(e(st?)?)?)\.m?js$|^scripts/guardrails/(mcp-policy|egress-matrix)\.json$	scripts/hooks/test-hook-jq-no-user-library.sh	wide
 ^marketplace/plugins/obsidian-triage/tools/requirements-[^/]*\.txt$	marketplace/plugins/obsidian-triage/tests/test-requirements-resolve.sh
 ^scripts/eval/qmd-quality/golden/.*\.jsonl$	scripts/eval/qmd-quality/test-qmd-quality.sh
+^((docs|scripts|templates|plugins)/.*|AGENTS|CLAUDE)\.md$	scripts/eval/qmd-quality/test-qmd-quality.sh	wide
 ^scripts/state/alerts\.mjs$	scripts/cleanup/test-retire-map-jobs.sh
 ^scripts/lib/provenance-read\.sh$	scripts/test-uninstall-provenance*.sh
 ^scripts/lib/go-gate\.sh$	scripts/handover/chief-kit/test-go.sh scripts/handover/chief-kit/test-go-b.sh scripts/handover/chief-kit/test-go-c.sh scripts/handover/chief-kit/test-go-d.sh scripts/handover/test-merge-on-green*.sh
