@@ -81,19 +81,23 @@ function count(db: Database, env: Env, store: string, since: string): { counts: 
   if (!top) return { counts: {}, unfinished: {} };
   const file = env.HOME ? join(env.HOME, ".himmel", "state", "ui-t3-tools") : null, old = file && readKept(file, store, db);
   const kept: Kept = old && old.since <= since ? old : { v: 1, store, since, oldest: top.row + 1, newest: top.row, newestId: top.id, open: [], counts: {} };
-  const keep = () => { if (file) writePrivateFile(file, JSON.stringify(kept)); };
+  const keep = () => {
+    if (!file) return;
+    try { writePrivateFile(file, JSON.stringify(kept)); } catch (e) { console.error(`config-ui: the counted tool calls were not kept: ${(e as Error).message}`); }
+  };
   const take = (which: string, into: Counts, place: Record<string, number | string>) => add(into, db.query(counted(which)).iterate({ $since: kept.since, ...place }) as Iterable<Counted>);
   const openRows = (which: string, place: Record<string, number | string>) => (db.query(`SELECT rowid AS row FROM ${ITEMS} WHERE ${CALL} AND status IN ${OPEN} AND ${which}`).all(place) as { row: number }[]).map((r) => r.row);
-  const piece = (from: number, to: number) => {
+  /** One view of the store for both questions, or a call that ends between them is in neither answer. */
+  const piece = db.transaction((from: number, to: number) => {
     take(`status NOT IN ${OPEN} AND ${PIECE}`, kept.counts, { $from: from, $to: to });
     kept.open.push(...openRows(PIECE, { $from: from, $to: to }));
-  };
+  });
   const LISTED = "rowid IN (SELECT value FROM json_each($rows))";
-  if (kept.open.length) {
+  if (kept.open.length) db.transaction(() => {
     const place = { $rows: JSON.stringify(kept.open) };
     take(`status NOT IN ${OPEN} AND ${LISTED}`, kept.counts, place);
     kept.open = openRows(LISTED, place);
-  }
+  })();
   while (kept.newest < top.row) {
     const to = before.get(Math.min(top.row, kept.newest + PIECE_ROWS)) as Row;
     /** A gap of deleted rows longer than a piece. */
