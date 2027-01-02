@@ -12,21 +12,19 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {side: before, suite: 'scripts/handover/chief-kit/test-go-gates.sh', name: 'test-go-gates'}
-          - {side: after, suite: 'scripts/handover/chief-kit/test-go-gates.sh', name: 'test-go-gates'}
-          - {side: after, suite: 'scripts/handover/chief-kit/test-go-gates-b.sh', name: 'test-go-gates-b'}
-          - {side: after, suite: 'scripts/handover/chief-kit/test-go-gates-c.sh', name: 'test-go-gates-c'}
-          - {side: after, suite: 'scripts/handover/chief-kit/test-go-gates-d.sh', name: 'test-go-gates-d'}
-          - {side: red, suite: 'scripts/handover/chief-kit/test-go-gates.sh', name: 'test-go-gates'}
-          - {side: red, suite: 'scripts/handover/chief-kit/test-go-gates-b.sh', name: 'test-go-gates-b'}
-          - {side: red, suite: 'scripts/handover/chief-kit/test-go-gates-c.sh', name: 'test-go-gates-c'}
-          - {side: red, suite: 'scripts/handover/chief-kit/test-go-gates-d.sh', name: 'test-go-gates-d'}
           - {side: after, suite: 'scripts/ci/test-ledger-drift.sh', name: 'test-ledger-drift'}
           - {side: after, suite: 'scripts/ci/test-pick-parts.sh', name: 'test-pick-parts'}
           - {side: after, suite: 'scripts/ci/test-pick-tests.sh', name: 'test-pick-tests'}
           - {side: after, suite: 'scripts/ci/test-run-shell-tests-ledger-fresh.sh', name: 'test-run-shell-tests-ledger-fresh'}
           - {side: after, suite: 'scripts/ci/test-suite-no-row.sh', name: 'test-suite-no-row'}
           - {side: after, suite: 'scripts/ci/test-suite-tiers.sh', name: 'test-suite-tiers'}
+          - {side: after, suite: 'scripts/ci/test-run-shell-tests.sh', name: 'test-run-shell-tests'}
+          - {side: after, suite: 'scripts/cr/test-impacted-suites.sh', name: 'test-impacted-suites'}
+          - {side: after, suite: 'scripts/cr/test-suite-file-selection.sh', name: 'test-suite-file-selection'}
+          - {side: after, suite: 'scripts/handover/chief-kit/test-gen-briefs.sh', name: 'test-gen-briefs'}
+          - {side: after, suite: 'scripts/setup/test-migrate-env.sh', name: 'test-migrate-env'}
+          - {side: after, suite: 'scripts/handover/test-merge-on-green.sh', name: 'test-merge-on-green'}
+          - {side: after, suite: 'scripts/handover/test-merge-on-green-b.sh', name: 'test-merge-on-green-b'}
           - {side: after, suite: 'scripts/cr/test-pr-check-offbox.sh', name: 'test-pr-check-offbox'}
           - {side: after, suite: 'scripts/cr/test-pr-check-offbox-b.sh', name: 'test-pr-check-offbox-b'}
           - {side: after, suite: 'scripts/cr/test-pr-check-offbox-c.sh', name: 'test-pr-check-offbox-c'}
@@ -45,7 +43,7 @@ jobs:
       SUITE: ${{ matrix.suite }}
       SIDE: ${{ matrix.side }}
       NAME: ${{ matrix.name }}
-      BEFORE: da8af7d12ef6faa0cff9b313f4c0affd5bdab8e0
+      BEFORE: 6c578e1e63a6dbf82a127fab53c3245bd5cef37c
     defaults:
       run:
         shell: bash {0}

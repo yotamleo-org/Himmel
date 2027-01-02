@@ -175,6 +175,8 @@ scripts/ci/test-suite-lock-orphan-reaper.sh	pr	trust-path
 scripts/ci/test-suite-tiers.sh	pr	trust-path
 scripts/ci/test-tmp-sweep.sh	pr	trust-path
 scripts/ci/test-tier-replay.sh	pr	trust-path
+scripts/ci/test-tier-replay-b.sh	pr	trust-path
+scripts/ci/test-tier-replay-c.sh	pr	trust-path
 scripts/ci/test-vm-runner-probe-workflow.sh	pr	trust-path
 scripts/ci/test-workflow-red-issue.sh	pr	trust-path
 scripts/ci/test-workflow-red-workflow.sh	pr	trust-path
@@ -588,9 +590,6 @@ scripts/hooks/test-block-destructive-commands-b.sh	pr	guard
 scripts/hooks/test-block-destructive-commands-c.sh	pr	guard
 scripts/hooks/test-block-destructive-commands-d.sh	pr	guard
 scripts/hooks/test-block-docker-privesc.sh	pr	guard
-scripts/hooks/test-block-edit-live-settings.sh	pr	guard
-scripts/hooks/test-block-edit-live-settings-b.sh	pr	guard
-scripts/hooks/test-block-edit-live-settings-c.sh	pr	guard
 scripts/hooks/test-block-edit-on-main.sh	pr	guard
 scripts/hooks/test-block-fork-sync-pr.sh	pr	guard
 scripts/hooks/test-block-git-stash.sh	pr	guard
@@ -812,6 +811,8 @@ scripts/lib/test-sha256-bin.sh	pr	trust-path
 scripts/lib/test-shared-branch-lock.sh	pr	trust-path
 scripts/lib/test-status-marker.sh	pr	trust-path
 scripts/lib/test-suite-semaphore.sh	pr	trust-path
+scripts/lib/test-suite-semaphore-b.sh	pr	trust-path
+scripts/lib/test-suite-semaphore-c.sh	pr	trust-path
 scripts/lib/test-telemetry.sh	pr	trust-path
 scripts/lib/test-ticket-id-internal.sh	pr	trust-path
 scripts/lib/test-ticket-status.sh	pr	trust-path
