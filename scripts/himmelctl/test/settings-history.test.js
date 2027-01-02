@@ -49,6 +49,13 @@ test('an old value comes back where it stood, for a project, for the computer an
   s.ok(['set', 'commit.conventional', 'on'], s.game);
   s.ok(['put-back', s.rows()[0].id, '--yes']);
   assert.match(s.ok(['get', 'commit.conventional'], s.game), /: 0 \(layer: project\.conf\)/);
+  const common = () => JSON.parse(s.ok(['list', 'commit.conventional', '--json'], s.game)).rows[0].common;
+  const before = common();
+  s.ok(['set', 'commit.conventional', 'on', '--layer', 'project-local'], s.game);
+  assert.equal(common(), before);
+  assert.deepEqual([s.rows()[0].layer, s.rows()[0].project], ['project-local', s.game]);
+  s.ok(['put-back', s.rows()[0].id, '--yes']);
+  assert.match(s.ok(['get', 'commit.conventional'], s.game), /: 0 \(layer: project\.conf\)/);
   s.ok(['set', 'initiative.pr', 'on']);
   s.ok(['put-back', s.rows()[0].id, '--yes']);
   assert.deepEqual(short(s.rows())[0], ['initiative', 'computer', 'pr', null]);
@@ -57,6 +64,9 @@ test('an old value comes back where it stood, for a project, for the computer an
   assert.deepEqual([line.path, line.layer, line.to], ['reports.report_day', 'config', 'utc']);
   s.ok(['put-back', line.id, '--yes']);
   assert.match(s.ok(['get', 'reports.report_day']), /layer: default/);
+  for (const field of ['', 'customfield_1']) s.ok(['set', 'jira.sectorField', field]);
+  s.ok(['put-back', s.rows()[0].id, '--yes']);
+  assert.deepEqual(short(s.rows())[0], ['jira.sectorField', 'config', 'customfield_1', '']);
   assert.equal(s.ctl(['put-back', '0123456789ab']).status, 2);
 });
 
@@ -85,6 +95,7 @@ test('putting back asks first, and a line that somebody changed in the file is n
   const r = s.ctl(['put-back', s.rows()[0].id]);
   assert.equal(r.status, 3);
   assert.match(r.stdout, /initiative goes back to pr, for this computer/);
+  assert.match(s.ok(['put-back', s.rows()[0].id, '--yes', '--dry-run']), /initiative goes back to pr/);
   assert.equal(s.rows().length, 2);
   fs.writeFileSync(s.file, fs.readFileSync(s.file, 'utf8').replace('"from":"pr"', '"from":"public"'));
   assert.equal(s.rows().length, 1);
