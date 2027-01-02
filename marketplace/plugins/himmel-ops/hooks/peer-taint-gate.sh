@@ -113,7 +113,7 @@ path_floor() {
 
 himmel_root() {
     local r
-    r=$(jq -r '.himmelRoot | if type == "string" then . else empty end' "$C/peers.json" 2>/dev/null) || r=""
+    r=$(jq -r '.himmelRoot | if type == "string" then . else empty end' "$C/peers.json" 2>/dev/null) || r="" # swallow-ok: no readable root means no shape matches, the deny side
     case "$r" in /*) ;; *) r="" ;; esac
     case "$r" in *[[:cntrl:]]*) r="" ;; esac
     printf '%s' "$r"
