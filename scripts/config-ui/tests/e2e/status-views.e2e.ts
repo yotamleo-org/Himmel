@@ -31,15 +31,16 @@ ${["theme", "app", "status", "status-flow"].map((f) => `<link rel="stylesheet" h
 let h: Harness, problems: string[] = [];
 test.afterEach(async () => { await h?.stop(); });
 
-async function open(page: Page, view: "Live" | "Waves" | "Workflow", data = model) {
+async function open(page: Page, view: "Live" | "Waves" | "Workflow", data = model, seedState?: (dir: string) => Record<string, string>) {
   problems = [];
   page.on("console", (m) => { if (m.type() === "error") problems.push(`console: ${m.text()}`); });
   page.on("pageerror", (e) => problems.push(`pageerror: ${e.message}`));
-  h = await boot();
+  h = await boot({}, { seedState });
   const { origin } = new URL(h.url);
   await page.route((url) => url.pathname === "/api/status", (route) => {
     const q = new URL(route.request().url()).searchParams, part = q.get("part");
-    return route.fulfill({ json: part === "closed" ? closed : part === "follow" ? { events: [{ at: "2026-01-15T10:09:00.000Z", step: "checks", text: "A check is red", bad: true, went: "red" }] } : part === "ticket" ? more[q.get("t") ?? ""] : part === "needs" ? { notes: model.notes, notReady: model.notReady, asks: model.asks, owed: model.owed } : data });
+    if (part === "follow") return route.fallback();
+    return route.fulfill({ json: part === "closed" ? closed : part === "ticket" ? more[q.get("t") ?? ""] : part === "needs" ? { notes: model.notes, notReady: model.notReady, asks: model.asks, owed: model.owed } : data });
   });
   if (HOST) {
     const policy = (await page.request.get(`${origin}/`)).headers()["content-security-policy"];
@@ -125,18 +126,21 @@ test("Waves lays open tickets out by their blockers from wave 0", async ({ page 
 });
 
 test("Workflow draws the short version with its bridges and the full chart, and a number opens what stands behind it", async ({ page }) => {
+  const { seedStatusDb, HEAD } = await import(join(__dirname, "../../../state/tests/status-fixture.mjs"));
+  const uploaded = new Date(Date.now() - 600_000), red = new Date(uploaded.getTime() + 300_000).toISOString();
   const openPullRequests = [
     { repo: "o/n", number: 7, draft: false, step: "go/green", ci: "green", ticket: null, scope: "unlinked" },
-    { repo: "o/n", number: 8, draft: false, step: "checks/failing", ci: "red", ticket: "PROJ-11", scope: "here" },
+    { repo: "o/n", number: 12, draft: false, step: "checks/failing", ci: "red", ticket: "PROJ-11", scope: "here" },
     { repo: "o/n", number: 9, draft: false, step: "go/queue", ci: "green", ticket: null, scope: "unlinked" },
     { repo: "o/n", number: 10, draft: false, step: "checks/failing", ci: "red", awaitingApproval: true, ticket: null, scope: "unlinked" },
   ];
   await open(page, "Workflow", {
     ...model, prBase: "https://github.com/o/n", openPullRequests,
-    reviewFindings: [{ pr: 8, repo: "o/n", ticket: "PROJ-11", cause: "proof missing" }],
+    reviewFindings: [{ pr: 12, repo: "o/n", ticket: "PROJ-11", cause: "proof missing" }],
     mainCi: { running: [], red: [{ id: "e1", runId: 500, workflow: "ci.yml", commit: "abcdef123", checks: ["unit"] }] },
     shipped: { minutes: 25, changes: 3 }, prChecks: { pushes: 40, failed: 10, minutes: 7, within: 12 },
-  });
+  }, (dir) => seedStatusDb(dir, { now: uploaded, events: [["row.open", "pull-12", { id: "pull-12", type: "pull", data: {
+    repo: "o/n", number: 12, ticket: "PROJ-2", head: HEAD, step: "Checks running", since: red, waits_for: "", hold_reason: "", checks: "failed", conflict: "no", queued: "no", merged_at: "" } }, red]] }).env);
   await expect(page.locator(".w21-gates li")).toHaveCount(7);
   await expect(page.locator('.w21-gates [data-gate="checks"]')).toContainText("10 of the last 40 pushes");
 
@@ -167,15 +171,15 @@ test("Workflow draws the short version with its bridges and the full chart, and 
   expect(await side(".w21-way-box[data-gate]")).toBeGreaterThan((await side(".w21-way-box:not([data-gate])")) * 2);
   await page.locator('.w21-way-n[data-id="red-check"]').click();
   await expect(page.locator(".w21-spop")).toBeInViewport();
-  await expect(page.locator(".w21-spop")).toContainText("PR #8");
+  await expect(page.locator(".w21-spop")).toContainText("PR #12");
   await page.getByRole("button", { name: "Close", exact: true }).click();
   await expect(page.locator(".w21-spop")).toHaveCount(0);
 
-  await page.locator(".w21-way-follow select").selectOption("o/n#8");
+  await page.locator(".w21-way-follow select").selectOption("o/n#12");
   await expect(page.locator('.w21-way-step[data-mark="stuck"]')).toHaveAttribute("data-step", "checks");
   await expect(page.locator('.w21-way-card[data-mark="stuck"]')).toContainText("stuck here");
   if (!HOST) {
-    await expect(page.locator(".w21-way-follow li")).toHaveText([/A check is red/, /A repair, then the checks again/]);
+    await expect(page.locator(".w21-way-follow li")).toHaveText([/Uploaded, the pull request is open/, /A check is red/, /A repair, then the checks again/]);
     await expect(page.locator(".w21-way-wrong[data-went]")).toHaveAttribute("data-wrong", "red");
   }
 
