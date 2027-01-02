@@ -12,20 +12,25 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {side: after, suite: 'scripts/lib/test-interaction-call.sh', name: 'test-interaction-call'}
-          - {side: after, suite: 'scripts/lib/test-interaction-call-b.sh', name: 'test-interaction-call-b'}
-          - {side: after, suite: 'scripts/lib/test-interaction-call-c.sh', name: 'test-interaction-call-c'}
-          - {side: after, suite: 'scripts/lib/test-interaction-call-d.sh', name: 'test-interaction-call-d'}
-          - {side: red, suite: 'scripts/lib/test-interaction-call.sh', name: 'test-interaction-call'}
-          - {side: red, suite: 'scripts/lib/test-interaction-call-b.sh', name: 'test-interaction-call-b'}
-          - {side: red, suite: 'scripts/lib/test-interaction-call-c.sh', name: 'test-interaction-call-c'}
-          - {side: red, suite: 'scripts/lib/test-interaction-call-d.sh', name: 'test-interaction-call-d'}
+          - {side: before, suite: 'scripts/handover/chief-kit/test-go-gates.sh', name: 'test-go-gates'}
+          - {side: after, suite: 'scripts/handover/chief-kit/test-go-gates.sh', name: 'test-go-gates'}
+          - {side: after, suite: 'scripts/handover/chief-kit/test-go-gates-b.sh', name: 'test-go-gates-b'}
+          - {side: after, suite: 'scripts/handover/chief-kit/test-go-gates-c.sh', name: 'test-go-gates-c'}
+          - {side: after, suite: 'scripts/handover/chief-kit/test-go-gates-d.sh', name: 'test-go-gates-d'}
+          - {side: red, suite: 'scripts/handover/chief-kit/test-go-gates.sh', name: 'test-go-gates'}
+          - {side: red, suite: 'scripts/handover/chief-kit/test-go-gates-b.sh', name: 'test-go-gates-b'}
+          - {side: red, suite: 'scripts/handover/chief-kit/test-go-gates-c.sh', name: 'test-go-gates-c'}
+          - {side: red, suite: 'scripts/handover/chief-kit/test-go-gates-d.sh', name: 'test-go-gates-d'}
           - {side: after, suite: 'scripts/ci/test-ledger-drift.sh', name: 'test-ledger-drift'}
           - {side: after, suite: 'scripts/ci/test-pick-parts.sh', name: 'test-pick-parts'}
           - {side: after, suite: 'scripts/ci/test-pick-tests.sh', name: 'test-pick-tests'}
           - {side: after, suite: 'scripts/ci/test-run-shell-tests-ledger-fresh.sh', name: 'test-run-shell-tests-ledger-fresh'}
           - {side: after, suite: 'scripts/ci/test-suite-no-row.sh', name: 'test-suite-no-row'}
           - {side: after, suite: 'scripts/ci/test-suite-tiers.sh', name: 'test-suite-tiers'}
+          - {side: after, suite: 'scripts/cr/test-pr-check-offbox.sh', name: 'test-pr-check-offbox'}
+          - {side: after, suite: 'scripts/cr/test-pr-check-offbox-b.sh', name: 'test-pr-check-offbox-b'}
+          - {side: after, suite: 'scripts/cr/test-pr-check-offbox-c.sh', name: 'test-pr-check-offbox-c'}
+          - {side: after, suite: 'scripts/cr/test-pr-check-offbox-d.sh', name: 'test-pr-check-offbox-d'}
     runs-on: ubuntu-24.04
     container:
       image: ${{ format('ghcr.io/{0}/himmel-ci@sha256:9afdaacda9c8c72b0f422a10a19fe1be4954ec0fcb8d007c01783fc56f082d43', github.repository_owner) }}
@@ -40,7 +45,7 @@ jobs:
       SUITE: ${{ matrix.suite }}
       SIDE: ${{ matrix.side }}
       NAME: ${{ matrix.name }}
-      BEFORE: ae2dd752e04046a0769c493553eb4b8b9d21022c
+      BEFORE: da8af7d12ef6faa0cff9b313f4c0affd5bdab8e0
     defaults:
       run:
         shell: bash {0}

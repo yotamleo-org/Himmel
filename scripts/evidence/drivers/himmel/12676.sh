@@ -11,7 +11,8 @@ w="$(mktemp -d "${TMPDIR:?}/ev-12676.XXXXXX")" || fail "no scratch directory" # 
 trap 'rm -rf "$w"' EXIT
 mkdir -p "$w/home" || fail "no scratch home"
 
-run() { env -i PATH=/usr/bin:/bin HOME="$w/home" "$@" 2>&1; }
+node_dir="$(dirname "$(command -v node)")" || fail "no node"
+run() { env -i PATH="$node_dir:/usr/bin:/bin" HOME="$w/home" "$@" 2>&1; }
 run node --version >/dev/null || fail "node does not start on the restricted PATH"
 launcher() { (cd "$src" && run node scripts/api-lane/openai-api.mjs -p hi --model gpt-6.3-astra --max-budget-usd 0.01 "$@") | head -n 1; }
 

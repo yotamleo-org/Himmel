@@ -22,7 +22,7 @@ mkdir -p "$repo/scripts/vm/ci-runner" || setup "no folders"
 (cd "$ROOT" && cp scripts/vm/ci-runner/check25-tools.sh "$repo/scripts/vm/ci-runner/") || setup "no tool pins"
 cat > "$repo/scripts/vm/boat/boat-pool.sh" <<'SH' || setup "no stand-in pool"
 echo "$*" >> "$WORK/pool"
-exit 1
+[ "$1" = scan ]
 SH
 printf 'echo 999\n' > "$repo/scripts/vm/google/google-pool.sh" || setup "no stand-in list"
 { git -C "$repo" init -q -b main && git -C "$repo" add -A && git -C "$repo" commit -qm base && git -C "$repo" update-ref refs/remotes/origin/main HEAD; } || setup "no fixture repository"

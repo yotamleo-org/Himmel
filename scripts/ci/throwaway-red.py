@@ -1,6 +1,8 @@
-"""Throwaway: the phase of the gate is never read as enforce."""
-p = "scripts/lib/interaction-call.sh"
+"""Throwaway: every refusal of go.sh ends with 1 instead of its own number."""
+import re
+
+p = "scripts/handover/chief-kit/go.sh"
 s = open(p).read()
-o = '[ "$v" = enforce ]; }; then'
-assert s.count(o) == 1
-open(p, "w").write(s.replace(o, '[ "$v" = enforced ]; }; then'))
+s, n = re.subn(r"(?m)^(\s+(?:\[.*\|\| )?)exit (10|11)\b", r"\1exit 1", s)
+assert n > 20, n
+open(p, "w").write(s)

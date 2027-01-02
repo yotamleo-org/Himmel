@@ -5,15 +5,6 @@
 # shellcheck disable=SC1090,SC1091,SC2015,SC2016,SC2031,SC2034,SC2154,SC2329
 set -uo pipefail
 
-PART=a
-if [ "${1:-}" = --part ]; then
-  case "${2:-}" in
-    a|b|c|d) PART="$2" ;;
-    *) echo "test-interaction-call.sh: --part takes a, b, c or d" >&2; exit 1 ;;
-  esac
-fi
-_part() { [ "$PART" = "$1" ]; }
-
 HERE="$(cd "$(dirname "$0")" && pwd)"
 SRC="$(cd "$HERE/../.." && pwd)"
 HELPER_SRC="$SRC/scripts/handover/chief-kit/current-base-interaction.sh"
@@ -101,7 +92,6 @@ PASS_BODY="cat \"\$STUB_EV\" >&3 2>/dev/null; INTERACTION_AUDIT=\"INTERACTION ok
 REFUSE_BODY='cat "$STUB_EV" >&3 2>/dev/null; INTERACTION_REASON=fail; INTERACTION_NEXT="merge main in and fix"; INTERACTION_AUDIT="INTERACTION refused reason=fail"; return 30'
 WOULD_BODY='cat "$STUB_EV" >&3 2>/dev/null; INTERACTION_REASON=needs-proof; INTERACTION_NEXT="run prove"; INTERACTION_AUDIT="INTERACTION shadow reason=needs-proof"; return 0'
 
-if _part a; then
 echo "== IC1 pass and eval numbering =="
 mk_anchor enforce; set_gate enforce "$PASS_BODY"
 cl
@@ -246,7 +236,6 @@ set_gate shadow "$PASS_BODY"
 PATH="$NOTIMEOUT" cl; PATH="$PATH0"
 check "IC7 shadow rc" "$RC" 0
 check "IC7 shadow result" "$IC_RESULT" would-refuse
-fi
 
 export MODE_LS="$TOP/mode.ls" MODE_CFG="$TOP/mode.cfg" MODE_FETCH="$TOP/mode.fetch" LSLOG="$TOP/ls.log" LSOUT="$TOP/ls.out" REAL_GIT
 : > "$MODE_LS"; : > "$MODE_CFG"; : > "$MODE_FETCH"; : > "$LSLOG"; : > "$LSOUT"
@@ -283,7 +272,6 @@ PATH="$SHIM:$PATH0"
 mode() { printf '%s' "$2" > "$1"; }
 
 AUD_OK="INTERACTION ok class=DISJOINT live=$L40 proof=-"
-aud() { printf 'INTERACTION_AUDIT="%s"; return 0' "$1"; }
 cset() {
   printf 'evidence-start=%s\nevidence-classify=%s\n' "$1" "$1"
   printf 'evidence-class=%s\t%s\t%s\t%s\n' "$1" "$2" "$3" "$4"
@@ -292,7 +280,6 @@ cset() {
 FL='scripts/a/test-a.sh,scripts/b/test-b.sh'
 FH=$(printf 'scripts/a/test-a.sh\nscripts/b/test-b.sh\n' | sha_in)
 
-if _part a; then
 echo "== IC9 strict envelope =="
 case9() {
   local ph label="$1" want="$2" body="$3"
@@ -303,6 +290,7 @@ case9() {
     check "IC9 $label ($ph) category" "$IC_CATEGORY" re-run
   done
 }
+aud() { printf 'INTERACTION_AUDIT="%s"; return 0' "$1"; }
 case9 child-exit-7 child-exit-7 'exit 7'
 case9 framing-empty framing 'exit 0'
 case9 no-end no-end 'printf "hello\n"; exit 0'
@@ -471,8 +459,6 @@ check "IC14 yes makes no network read" "$IC_TARGET/$(nlines "$LSLOG")" yes/0
 BASE=trunk cl call 5
 check "IC14 origin/HEAD missing with trunk refuses" "$RC/$IC_REASON" "30/blocked-retry:target-unknown"
 
-fi
-
 echo "== real-helper fixtures =="
 mode "$MODE_LS" ""
 printf '#!/bin/sh\nexit 1\n' > "$TOP/gh-fail.sh"; chmod +x "$TOP/gh-fail.sh"
@@ -551,9 +537,6 @@ fifo_holders() {
   echo "$n"
 }
 
-PGF="$TOP/pg"
-
-if _part b; then
 real_interaction
 use_real enforce
 PRN=1 HEADV="$HR" cl call 25
@@ -570,7 +553,7 @@ check "real DISJOINT f15-17" "$(gl 15) $(gl 16) $(gl 17)" "DISJOINT unrelated -"
 check "real DISJOINT live is the origin tip" "$IC_LIVE" "$(RG rev-parse origin/main)"
 
 echo "== IC8 one deadline, nesting and containment =="
-export INTERACTION_TEST_PGID_FILE="$PGF"
+PGF="$TOP/pg"; export INTERACTION_TEST_PGID_FILE="$PGF"
 cl8() { : > "$PGF"; cl call "${1:-2}"; }
 mk_anchor enforce
 set_gate enforce 'sleep 30'; cl8 2
@@ -671,10 +654,6 @@ else
   echo "ok - IC8j bash 3.2 not on this station; the library uses only bash 3.2 constructs (checked statically)"
 fi
 
-fi
-
-if _part c; then
-export INTERACTION_TEST_PGID_FILE="$PGF"
 echo "== IC8 real helper =="
 real_disjoint; use_real enforce
 mode "$MODE_LS" hang
@@ -798,9 +777,6 @@ lacks "IC8k2 stale lock removed without a warning" "$OUT" "status log not writte
 check "IC8k2 stale lock removed and the record appended" "$(grep -c . "$SLOG")" 2
 unset INTERACTION_TEST_PGID_FILE
 
-fi
-
-if _part d; then
 echo "== IC11 gate log and in-band evidence =="
 mk_anchor enforce
 refuse_body() { printf 'cat "$STUB_EV" >&3 2>/dev/null; INTERACTION_REASON=%s; INTERACTION_AUDIT="INTERACTION refused reason=%s"; return 30' "$1" "$1"; }
@@ -1123,6 +1099,5 @@ check "IC16 verdict: timeout message" "$(interaction_cmd_verdict 124 'timed out'
 check "IC16 no copy of the added patterns outside the library" "$(grep -l 'Head branch was modified\|Pull request is not mergeable' "$SRC/scripts/handover/merge-on-green.sh" "$SRC/scripts/cr/dependabot-go.sh" "$SRC/scripts/handover/pr-merge.sh" 2> /dev/null | grep -c .)" 0
 unset INTERACTION_TEST_CONFIRM_GAP GH_CNT GH_ANS
 rm -f "$SHIM/gh"
-fi
 
 [ "$fails" -eq 0 ] && echo "ALL PASS" || { echo "$fails FAILED"; exit 1; }
