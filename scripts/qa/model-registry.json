@@ -15,290 +15,6 @@
   },
   "models": [
     {
-      "id": "chief-lock",
-      "spec": "model-check/protocol-chief-lock-b3af8ed25135de3001d8a16d19713960d8e9c140.5kojtloh/inputs/Model.tla",
-      "config": "model-check/protocol-chief-lock-b3af8ed25135de3001d8a16d19713960d8e9c140.5kojtloh/inputs/Model.cfg",
-      "sha256": [
-        {
-          "path": "model-check/protocol-chief-lock-b3af8ed25135de3001d8a16d19713960d8e9c140.5kojtloh/inputs/Model.tla",
-          "sha256": "aca12e04f85d1e7d67e8505d952d36aa0e7318a50bf4011741cf57ed40fd0070"
-        },
-        {
-          "path": "model-check/protocol-chief-lock-b3af8ed25135de3001d8a16d19713960d8e9c140.5kojtloh/inputs/Model.cfg",
-          "sha256": "1d9b140d2794e10be8d5f16e8c40a49c2119ea3f333617cd8660aba9c5a33111"
-        },
-        {
-          "path": "model-check/protocol-chief-lock-control-b3af8ed25135de3001d8a16d19713960d8e9c140.s60ejol6/inputs/Model.tla",
-          "sha256": "fb340a7fc321d7a1b08d188886a3582e4630691d6fa632a07ae305c934498698"
-        },
-        {
-          "path": "model-check/protocol-chief-lock-control-b3af8ed25135de3001d8a16d19713960d8e9c140.s60ejol6/inputs/Model.cfg",
-          "sha256": "cc206327e364dd7caa9d2057d6bbdfee228abfb92031fcfeb757a7f462627005"
-        }
-      ],
-      "expect": "witness",
-      "violates": [
-        "DispatchOnlyWithAuthority"
-      ],
-      "controls": [
-        {
-          "spec": "model-check/protocol-chief-lock-control-b3af8ed25135de3001d8a16d19713960d8e9c140.s60ejol6/inputs/Model.tla",
-          "config": "model-check/protocol-chief-lock-control-b3af8ed25135de3001d8a16d19713960d8e9c140.s60ejol6/inputs/Model.cfg"
-        }
-      ],
-      "synced": {
-        "commit": "b3af8ed25135de3001d8a16d19713960d8e9c140",
-        "blobs": [
-          {
-            "path": "scripts/handover/chief/chief.sh",
-            "blob": "4fd26a0dd83694c4e91e350569a413b3f5493596"
-          },
-          {
-            "path": "scripts/handover/queue-lock.sh",
-            "blob": "cd6ef4cf60bdcc78ebf6503f1d612155f9451866"
-          },
-          {
-            "path": "scripts/handover/chief-kit/go.sh",
-            "blob": "522cbfecf47e777c30c09298fde7310725c00836"
-          },
-          {
-            "path": "scripts/lib/go-gate.sh",
-            "blob": "918ea5cd4fe9e86ae0bbe2d345ca70d4bdb414b3"
-          },
-          {
-            "path": "scripts/handover/chief-kit/next-dispatchable.sh",
-            "blob": "83df2ad3bffde3544b18387fe04128b3aacc6a3e"
-          },
-          {
-            "path": "scripts/hooks/stop-chief-idle-guard.sh",
-            "blob": "50ff3baa02342cdfb7a40076a69109645b091958"
-          }
-        ],
-        "note": "its code moved again with #8404 (dbccc4df10) and it is not matched since"
-      },
-      "replay": [
-        {
-          "cmd": [
-            "bash",
-            "scripts/handover/chief-kit/test-next-dispatchable.sh"
-          ]
-        },
-        {
-          "cmd": [
-            "bash",
-            "scripts/handover/chief-kit/test-next-dispatchable-b.sh"
-          ]
-        },
-        {
-          "cmd": [
-            "bash",
-            "scripts/handover/chief-kit/test-next-dispatchable-c.sh"
-          ]
-        },
-        {
-          "cmd": [
-            "bash",
-            "scripts/handover/chief-kit/test-next-dispatchable-d.sh"
-          ]
-        },
-        {
-          "cmd": [
-            "bash",
-            "scripts/handover/chief-kit/test-next-dispatchable-e.sh"
-          ]
-        },
-        {
-          "cmd": [
-            "bash",
-            "scripts/handover/chief-kit/test-next-dispatchable-f.sh"
-          ]
-        },
-        {
-          "cmd": [
-            "bash",
-            "scripts/lib/test-go-gate.sh"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "retask-nonce",
-      "spec": "model-check/protocol-retask-nonce-b3af8ed25135de3001d8a16d19713960d8e9c140.e2qz2yrn/inputs/Model.tla",
-      "config": "model-check/protocol-retask-nonce-b3af8ed25135de3001d8a16d19713960d8e9c140.e2qz2yrn/inputs/Model.cfg",
-      "sha256": [
-        {
-          "path": "model-check/protocol-retask-nonce-b3af8ed25135de3001d8a16d19713960d8e9c140.e2qz2yrn/inputs/Model.tla",
-          "sha256": "5c5fa1ac3ca1348ebf54cdcc803d4e3c5caa2e9fac7919a9961cfb5d709ed3ba"
-        },
-        {
-          "path": "model-check/protocol-retask-nonce-b3af8ed25135de3001d8a16d19713960d8e9c140.e2qz2yrn/inputs/Model.cfg",
-          "sha256": "eedbeed3de1493101bcfc9e66cd2674574814a49f643754ace6fee89528ac416"
-        },
-        {
-          "path": "model-check/protocol-retask-nonce-control-b3af8ed25135de3001d8a16d19713960d8e9c140.83wiuzi7/inputs/Model.tla",
-          "sha256": "6d6f313988940233cb0a0e0bb03a329a94b67a86e4ac0a63e35ebec1c7b3497d"
-        },
-        {
-          "path": "model-check/protocol-retask-nonce-control-b3af8ed25135de3001d8a16d19713960d8e9c140.83wiuzi7/inputs/Model.cfg",
-          "sha256": "b12caf086c8bcbcf87e6cc2a166a2213413826f54ea164e8363b476e6a546938"
-        }
-      ],
-      "expect": "witness",
-      "violates": [
-        "BusEdgeNotAhead"
-      ],
-      "controls": [
-        {
-          "spec": "model-check/protocol-retask-nonce-control-b3af8ed25135de3001d8a16d19713960d8e9c140.83wiuzi7/inputs/Model.tla",
-          "config": "model-check/protocol-retask-nonce-control-b3af8ed25135de3001d8a16d19713960d8e9c140.83wiuzi7/inputs/Model.cfg"
-        }
-      ],
-      "synced": {
-        "commit": "b3af8ed25135de3001d8a16d19713960d8e9c140",
-        "blobs": [
-          {
-            "path": "scripts/handover/chief-kit/relay-batch.sh",
-            "blob": "92271b2f9cc6deaf34acd8bdf3b52922dd8c4f21"
-          },
-          {
-            "path": "scripts/handover/chief-kit/append-results.sh",
-            "blob": "f82fe3581a2d58d0ee8993b98b7baa91654973e3"
-          }
-        ],
-        "note": "its code moved again with #8404 (dbccc4df10) and it is not matched since"
-      },
-      "replay": [
-        {
-          "cmd": [
-            "bash",
-            "scripts/handover/chief-kit/test-relay-batch.sh"
-          ]
-        },
-        {
-          "cmd": [
-            "bash",
-            "scripts/handover/chief-kit/test-append-results.sh"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "retask-token-lapse",
-      "spec": "model-check/protocol-retask-nonce-lapse-b3af8ed25135de3001d8a16d19713960d8e9c140.94h6e0jv/inputs/Model.tla",
-      "config": "model-check/protocol-retask-nonce-lapse-b3af8ed25135de3001d8a16d19713960d8e9c140.94h6e0jv/inputs/Model.cfg",
-      "sha256": [
-        {
-          "path": "model-check/protocol-retask-nonce-lapse-b3af8ed25135de3001d8a16d19713960d8e9c140.94h6e0jv/inputs/Model.tla",
-          "sha256": "6d6f313988940233cb0a0e0bb03a329a94b67a86e4ac0a63e35ebec1c7b3497d"
-        },
-        {
-          "path": "model-check/protocol-retask-nonce-lapse-b3af8ed25135de3001d8a16d19713960d8e9c140.94h6e0jv/inputs/Model.cfg",
-          "sha256": "db5584549e9fc296cc077bd7f286df7c8b95255554eb742ef8f52ae68f9fdb45"
-        },
-        {
-          "path": "model-check/protocol-retask-nonce-control-b3af8ed25135de3001d8a16d19713960d8e9c140.83wiuzi7/inputs/Model.tla",
-          "sha256": "6d6f313988940233cb0a0e0bb03a329a94b67a86e4ac0a63e35ebec1c7b3497d"
-        },
-        {
-          "path": "model-check/protocol-retask-nonce-control-b3af8ed25135de3001d8a16d19713960d8e9c140.83wiuzi7/inputs/Model.cfg",
-          "sha256": "b12caf086c8bcbcf87e6cc2a166a2213413826f54ea164e8363b476e6a546938"
-        }
-      ],
-      "expect": "witness",
-      "violates": [
-        "TokenOneDirection"
-      ],
-      "controls": [
-        {
-          "spec": "model-check/protocol-retask-nonce-control-b3af8ed25135de3001d8a16d19713960d8e9c140.83wiuzi7/inputs/Model.tla",
-          "config": "model-check/protocol-retask-nonce-control-b3af8ed25135de3001d8a16d19713960d8e9c140.83wiuzi7/inputs/Model.cfg"
-        }
-      ],
-      "synced": {
-        "commit": "b3af8ed25135de3001d8a16d19713960d8e9c140",
-        "blobs": [
-          {
-            "path": "scripts/handover/chief-kit/relay-batch.sh",
-            "blob": "92271b2f9cc6deaf34acd8bdf3b52922dd8c4f21"
-          },
-          {
-            "path": "scripts/handover/chief-kit/append-results.sh",
-            "blob": "f82fe3581a2d58d0ee8993b98b7baa91654973e3"
-          }
-        ],
-        "note": "its code moved again with #8404 (dbccc4df10) and it is not matched since"
-      },
-      "replay": [
-        {
-          "cmd": [
-            "bash",
-            "scripts/handover/chief-kit/test-relay-batch.sh"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "retask-chief-retire",
-      "spec": "model-check/protocol-retask-nonce-retire-b3af8ed25135de3001d8a16d19713960d8e9c140.08__c5vh/inputs/Model.tla",
-      "config": "model-check/protocol-retask-nonce-retire-b3af8ed25135de3001d8a16d19713960d8e9c140.08__c5vh/inputs/Model.cfg",
-      "sha256": [
-        {
-          "path": "model-check/protocol-retask-nonce-retire-b3af8ed25135de3001d8a16d19713960d8e9c140.08__c5vh/inputs/Model.tla",
-          "sha256": "6d6f313988940233cb0a0e0bb03a329a94b67a86e4ac0a63e35ebec1c7b3497d"
-        },
-        {
-          "path": "model-check/protocol-retask-nonce-retire-b3af8ed25135de3001d8a16d19713960d8e9c140.08__c5vh/inputs/Model.cfg",
-          "sha256": "f169083097aa05c26ae8b462cbdd0d4c42b237c18e7e6ee7ced21e7e00614922"
-        },
-        {
-          "path": "model-check/protocol-retask-nonce-control-b3af8ed25135de3001d8a16d19713960d8e9c140.83wiuzi7/inputs/Model.tla",
-          "sha256": "6d6f313988940233cb0a0e0bb03a329a94b67a86e4ac0a63e35ebec1c7b3497d"
-        },
-        {
-          "path": "model-check/protocol-retask-nonce-control-b3af8ed25135de3001d8a16d19713960d8e9c140.83wiuzi7/inputs/Model.cfg",
-          "sha256": "b12caf086c8bcbcf87e6cc2a166a2213413826f54ea164e8363b476e6a546938"
-        }
-      ],
-      "expect": "witness",
-      "violates": [
-        "RetiredChiefCannotExpand"
-      ],
-      "controls": [
-        {
-          "spec": "model-check/protocol-retask-nonce-control-b3af8ed25135de3001d8a16d19713960d8e9c140.83wiuzi7/inputs/Model.tla",
-          "config": "model-check/protocol-retask-nonce-control-b3af8ed25135de3001d8a16d19713960d8e9c140.83wiuzi7/inputs/Model.cfg"
-        }
-      ],
-      "synced": {
-        "commit": "b3af8ed25135de3001d8a16d19713960d8e9c140",
-        "blobs": [
-          {
-            "path": "scripts/handover/chief-kit/relay-batch.sh",
-            "blob": "92271b2f9cc6deaf34acd8bdf3b52922dd8c4f21"
-          },
-          {
-            "path": "scripts/handover/chief-kit/append-results.sh",
-            "blob": "f82fe3581a2d58d0ee8993b98b7baa91654973e3"
-          }
-        ],
-        "note": "its code moved again with #8404 (dbccc4df10) and it is not matched since"
-      },
-      "replay": [
-        {
-          "cmd": [
-            "bash",
-            "scripts/handover/chief-kit/test-relay-batch.sh"
-          ]
-        },
-        {
-          "cmd": [
-            "bash",
-            "scripts/handover/chief-kit/test-append-results.sh"
-          ]
-        }
-      ]
-    },
-    {
       "id": "ticket-ownership",
       "spec": "specs/models/ticket-ownership/TicketOwnership.tla",
       "config": "specs/models/ticket-ownership/new.cfg",
@@ -342,6 +58,7 @@
       ],
       "synced": {
         "commit": "4c31e0a8c8f59ebcb301042cd5d0e6419429013a",
+        "note": "Describes a part that is being taken out. Do not repair this model: it leaves the register together with the program.",
         "blobs": [
           {
             "path": "scripts/handover/chief-kit/status-drift.sh",
@@ -462,7 +179,7 @@
             "blob": "2cb27306fccd7ea86b6d2b670ddfbea0c4936f4a"
           }
         ],
-        "note": "re-matched by hand to the code at 1aff0e6820b5. One rule does not hold with three judges, on the safe side (a GO is refused); a new head is the way out. Its code moved again with #8575, #8591 and #8620 and it is not matched since"
+        "note": "Describes a part that is being taken out. Do not repair this model: it leaves the register together with the old merge program. Before that: re-matched by hand to the code at 1aff0e6820b5. One rule does not hold with three judges, on the safe side (a GO is refused); a new head is the way out. Its code moved again with #8575, #8591 and #8620 and it is not matched since"
       },
       "replay": [
         {
@@ -493,75 +210,6 @@
           "cmd": [
             "bash",
             "scripts/handover/test-merge-on-green-static-recheck.sh"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "api-credit-ledger",
-      "spec": "scripts/qa/models/SpendLedger.tla",
-      "config": "scripts/qa/models/SpendLedger.cfg",
-      "sha256": [
-        {
-          "path": "scripts/qa/models/SpendLedger.tla",
-          "sha256": "d09b29d9fa9f2a748154c66d38e87c99056a7d656c9633056b34c1f57f512de0"
-        },
-        {
-          "path": "scripts/qa/models/SpendLedger.cfg",
-          "sha256": "7a767985ce363455769a92cbb37e9069146f7a04b65c67ab4684b86d8dd657f5"
-        },
-        {
-          "path": "scripts/qa/models/SpendLedger-nolock.cfg",
-          "sha256": "e2e0782d3d515a996b39b2a8da4bcc02101ed4af3f0afd5f23a3eb4eec5cae0e"
-        },
-        {
-          "path": "scripts/qa/models/SpendLedger-anyaccount.cfg",
-          "sha256": "a2266e0696391388abd437801960c39099764b1127c631a5564169943de4f8b6"
-        }
-      ],
-      "expect": "holds",
-      "violates": [],
-      "controls": [
-        {
-          "spec": "scripts/qa/models/SpendLedger.tla",
-          "config": "scripts/qa/models/SpendLedger-nolock.cfg"
-        },
-        {
-          "spec": "scripts/qa/models/SpendLedger.tla",
-          "config": "scripts/qa/models/SpendLedger-anyaccount.cfg"
-        }
-      ],
-      "synced": {
-        "commit": "2c45d6927ce77d2d32b0836176611cad4d173594",
-        "blobs": [
-          {
-            "path": "scripts/lib/api-credit-state.mjs",
-            "blob": "d3de7d336443a74b0a332d6c9205872dc4bba984"
-          },
-          {
-            "path": "scripts/jira/src/release/allowance.ts",
-            "blob": "9807c84ea5a7caeea0f57d3b561160855806433c"
-          }
-        ],
-        "note": "Re-read the diff: one new command that reads what is left on each account and prints it. Reserve, settle and the one lock are the same. Settle can also book the late price of a timed-out job; that belongs to the sweep the model leaves out"
-      },
-      "replay": [
-        {
-          "cmd": [
-            "node",
-            "--test",
-            "--test-name-pattern",
-            "reservation|reserves|settlement|completion|proof",
-            "scripts/lib/api-credit-state.test.mjs"
-          ]
-        },
-        {
-          "cwd": "scripts/jira",
-          "npm": true,
-          "cmd": [
-            "node_modules/.bin/vitest",
-            "run",
-            "src/release/allowance.test.ts"
           ]
         }
       ]
@@ -597,6 +245,35 @@
         "bash",
         "scripts/qa/path-check.sh",
         "scripts/handover/queue-lock-model/check.mjs"
+      ]
+    },
+    {
+      "id": "merge-service",
+      "sources": [
+        "scripts/station-ops/merge-green.sh",
+        "scripts/station-ops/merge-green-model/",
+        "scripts/qa/path-check.mjs",
+        "scripts/qa/path-check.sh"
+      ],
+      "cmd": [
+        "bash",
+        "scripts/qa/path-check.sh",
+        "scripts/station-ops/merge-green-model/check.mjs"
+      ]
+    },
+    {
+      "id": "credit-ledger",
+      "sources": [
+        "scripts/lib/api-credit-state.mjs",
+        "scripts/lib/dir-lock.mjs",
+        "scripts/lib/api-credit-model/",
+        "scripts/qa/path-check.mjs",
+        "scripts/qa/path-check.sh"
+      ],
+      "cmd": [
+        "bash",
+        "scripts/qa/path-check.sh",
+        "scripts/lib/api-credit-model/check.mjs"
       ]
     }
   ],
@@ -768,6 +445,26 @@
     {
       "spec": "specs/audits/2026-12-28-quality-layer-statechart/**.tla",
       "reason": "taken out of the register on 2 January 2027: models of a plan, never of code"
+    },
+    {
+      "spec": "model-check/protocol-chief-lock-*/inputs/*.tla",
+      "reason": "taken out of the register on 2 January 2027: its lock is covered by scripts/handover/queue-lock-model/QueueLock.tla; the rest of it is no promise of the code"
+    },
+    {
+      "spec": "model-check/protocol-retask-nonce-*.e2qz2yrn/inputs/*.tla",
+      "reason": "taken out of the register on 2 January 2027: the message plugin and the message file it describes are gone"
+    },
+    {
+      "spec": "model-check/protocol-retask-nonce-lapse-*/inputs/*.tla",
+      "reason": "taken out of the register on 2 January 2027: the message plugin and the message file it describes are gone"
+    },
+    {
+      "spec": "model-check/protocol-retask-nonce-retire-*.08__c5vh/inputs/*.tla",
+      "reason": "taken out of the register on 2 January 2027: the message plugin and the message file it describes are gone"
+    },
+    {
+      "spec": "model-check/protocol-retask-nonce-control-*.83wiuzi7/inputs/*.tla",
+      "reason": "taken out of the register on 2 January 2027: the planted fault of the three retask models"
     }
   ]
 }

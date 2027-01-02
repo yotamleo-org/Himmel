@@ -26,13 +26,32 @@ export function cfgOf(here, name, { constant, good }, value) {
   return text.replace(set, `${constant} = "${value}"`);
 }
 
-async function tlc(here, name, model, value) {
+const KEYWORD = /^(CONSTANTS?|INIT|NEXT|SPECIFICATION|INVARIANTS?|PROPERTY|PROPERTIES|(ACTION_)?CONSTRAINTS?|SYMMETRY|VIEW|ALIAS|POSTCONDITION|CHECK_DEADLOCK)$/;
+
+function rulesOf(cfg) {
+  const rules = [];
+  let here = false;
+  for (const word of cfg.replace(/\(\*[\s\S]*?\*\)|\\\*.*/g, ' ').split(/\s+/).filter(Boolean)) {
+    if (KEYWORD.test(word)) here = word.startsWith('INVARIANT');
+    else if (here) rules.push(word);
+  }
+  return rules;
+}
+
+/** The actions TLC counted, with how often each was taken. */
+function taken(out) {
+  const count = {};
+  for (const [, action, n] of out.matchAll(/^<(\w+) line .*>: \d+:(\d+)$/gm)) count[action] = Math.max(count[action] ?? 0, Number(n));
+  return count;
+}
+
+async function tlc(here, name, model, value, ...more) {
   const dir = fs.mkdtempSync(path.join(TMP, 'tlc.'));
   fs.copyFileSync(path.join(here, `${name}.tla`), path.join(dir, `${name}.tla`));
   fs.writeFileSync(path.join(dir, `${name}.cfg`), cfgOf(here, name, model, value));
   const tmp = path.join(dir, 'tmp');
   fs.mkdirSync(tmp);
-  const args = [`-Djava.io.tmpdir=${tmp}`, '-XX:+UseParallelGC', '-XX:ActiveProcessorCount=2', '-Xmx768m', '-cp', process.env.TLA2TOOLS, 'tlc2.TLC', '-workers', '1', '-metadir', path.join(dir, 'states'), `${name}.tla`];
+  const args = [`-Djava.io.tmpdir=${tmp}`, '-XX:+UseParallelGC', '-XX:ActiveProcessorCount=2', '-Xmx768m', '-cp', process.env.TLA2TOOLS, 'tlc2.TLC', '-workers', '1', '-metadir', path.join(dir, 'states'), ...more, `${name}.tla`];
   return (await run(process.env.JAVA, args, dir)).out;
 }
 
@@ -66,9 +85,17 @@ const drive = (name, code, file) => run(process.execPath, [process.argv[1], 'dri
 
 function keeps({ here, models }, name) {
   return async ({ say, noAnswer }) => {
-    const out = await tlc(here, name, models[name], models[name].good);
+    const { faults, good } = models[name];
+    const rules = rulesOf(cfgOf(here, name, models[name], good));
+    const idle = rules.filter((r) => !Object.values(faults).some(([rule]) => rule === r));
+    say(rules.length > 0 && idle.length === 0, `${name}: every rule has a planted fault that breaks it`, `without one: ${idle.join(' ') || 'the model has no rule'}`);
+    const out = await tlc(here, name, models[name], good, '-coverage', '1');
     if (!ANSWERED.test(out)) return noAnswer(`${name}: TLC ended without a result`, out);
-    say(/No error has been found/.test(out), `${name}: the model of the code as it is keeps every rule (${out.match(/\d+ distinct states found/g)?.at(-1) ?? 'no count'})`, out.slice(-4000));
+    if (!say(/No error has been found/.test(out), `${name}: the model of the code as it is keeps every rule (${out.match(/\d+ distinct states found/g)?.at(-1) ?? 'no count'})`, out.slice(-4000))) return;
+    const steps = Object.entries(taken(out));
+    if (steps.length === 0) return noAnswer(`${name}: TLC did not count the steps`, out);
+    const dead = steps.filter(([, n]) => n === 0).map(([action]) => action);
+    say(dead.length === 0, `${name}: every step of the model happens`, `never: ${dead.join(' ')}`);
   };
 }
 

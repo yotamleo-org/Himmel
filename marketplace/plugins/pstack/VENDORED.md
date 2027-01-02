@@ -43,7 +43,7 @@ Paths below are relative to this directory; upstream paths are relative to
 | `skills/in-your-own-words/SKILL.md` | `pstack/skills/in-your-own-words/SKILL.md` | none |
 | `skills/create-formal-verification-skill/**` | `pstack/skills/create-formal-verification-skill/**` | none; the statechart link now resolves locally |
 | `skills/maintain-formal-verification-skill/**` | `pstack/skills/maintain-formal-verification-skill/**` | SKILL.md permits mutation probes only in a disposable copy, discarded afterward; never mutate the user's product working tree without their request |
-| `skills/statechart/SKILL.md` | `pstack/skills/statechart/SKILL.md` | replaces first-run mise installation with absolute JAVA/TLA2TOOLS prerequisites that himmel's `setup-statechart.sh` provisions (the skill never installs them); station host allowed for a small finite model bounded by `timeout`; missing prerequisites stop the check; trusted view stays in scratch; defect unconfirmed until real-code replay; all-hold evidence only for bounded code-as-written models, never a model with real race windows closed; vendored SKILL.md sha256 `69f51134a6c42312eb2f57bd6b1518917845855c8c740a6e6185d467805cd9f4` (after the himmel edit; upstream sha unchanged in vendor-hashes.json) |
+| `skills/statechart/SKILL.md` | `pstack/skills/statechart/SKILL.md` | replaces first-run mise installation with absolute JAVA/TLA2TOOLS prerequisites that himmel's `setup-statechart.sh` provisions (the skill never installs them); station host allowed for a small finite model bounded by `timeout`; missing prerequisites stop the check; trusted view stays in scratch; defect unconfirmed until real-code replay; all-hold evidence only for bounded code-as-written models, never a model with real race windows closed; names the seven color classes, as upstream does since `eb55343a`; vendored SKILL.md sha256 `6ee64cc67c2fabbc6a9303291190c6a7e1bf3aed757f2f2e85b009db4cce55a0` (after the himmel edit; upstream sha unchanged in vendor-hashes.json) |
 | `skills/statechart/references/render.md` | `pstack/skills/statechart/references/render.md` | drops the pele@1.9.0 installation; use existing docs-site Pele 1.13.0, or report rendering blocked; upstream API options, colors and CSS retained (audit U5) |
 | `skills/statechart/scripts/run.ts` | `pstack/skills/statechart/scripts/run.ts` | removes mise discovery/install and its installer-only helper (upstream moved `killGroup` to `kill.ts`, which stays verbatim); requires absolute JAVA/TLA2TOOLS paths, executable Java and the pinned tla2tools 1.7.4 jar SHA-256 before any Java process; missing/invalid prerequisites throw and name himmel's setup command, CLI exits 2; no download/install fallback |
 | `skills/statechart/scripts/statechart.ts` | `pstack/skills/statechart/scripts/statechart.ts` | bytes verbatim; executable bit set to satisfy the repository's shebang check |
@@ -83,6 +83,15 @@ plugin change. The plugin remains a local subset, with no upstream hooks,
 agents, autonomous skills, runtime npm packages or whole-plugin install. The
 upstream harness map is informational: himmel's chief, lane, model and tool
 contracts always win.
+
+## What upstream changed since the pin
+
+Read on 2 January 2027 at `6806285baa693aa11896f68bdb1b9d12d54ff779`. Nothing changed in the TLA+ half of the
+statechart tool. Left out on purpose:
+
+- `4d5593ed` adds Lean 4 proofs to `statechart`: about 90 files and a Lean toolchain that the tool installs by
+  itself. Nothing here is written in Lean. `statechart.ts`, `worker.ts` and `pipeline.test.ts` changed only for it.
+- `eb55343a` shortens the skill text. Only the names of the color classes were new; they are taken over.
 
 ## Verification and re-sync
 

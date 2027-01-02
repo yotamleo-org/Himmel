@@ -41,6 +41,9 @@ export const sourcesOf = (model) => Object.keys(model.synced.blobs);
 
 export const watchedPaths = (model) => [...sourcesOf(model), ...Object.keys(model.sha256).filter((p) => p.startsWith('scripts/'))];
 
+/** Does a source of a path check, a file or a folder that ends with a slash, hold this path. */
+export const covers = (source, path) => (source.endsWith('/') ? path.startsWith(source) : path === source);
+
 export function modelsFor(reg, paths) {
   const set = new Set(paths);
   return reg.models.map((model) => ({ model, matched: watchedPaths(model).filter((p) => set.has(p)) })).filter((x) => x.matched.length > 0);

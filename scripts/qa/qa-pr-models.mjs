@@ -7,7 +7,7 @@ import { appendFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { HERE, blobOf, cli, diffPaths, fail, git, parseFlags } from './qa-lib.mjs';
-import { loadRegistry, modelsFor, sourcesOf } from './qa-registry.mjs';
+import { covers, loadRegistry, modelsFor, sourcesOf } from './qa-registry.mjs';
 
 const REGISTRY = 'scripts/qa/model-registry.json';
 const FROM_REPLAY = { 'CLEAR-BOUNDED': 'clear', CONFIRMED: 'broken' };
@@ -16,7 +16,6 @@ const TITLE = { clear: 'holds', broken: 'BROKEN', old: 'OLD', outside: 'NOT CHEC
 const MARK = { clear: '- ', broken: '::error title=formal model::', old: '::error title=formal model::', outside: '::warning title=formal model::', unchecked: '::warning title=formal model::' };
 const OUTSIDE = 'its model is not in this repository';
 const GONE = 'this change takes its entry out of the registry';
-const covers = (source, path) => (source.endsWith('/') ? path.startsWith(source) : path === source);
 
 function registryAt(repo, commit) {
   if (blobOf(repo, commit, REGISTRY) === null) return { models: [] };

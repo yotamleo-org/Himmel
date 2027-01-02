@@ -2133,7 +2133,7 @@ replay_machine() {
 exit 1'
 }
 no_models() { [ -z "$(find "$CASE" \( -path "$CASE/hand" -o -path "$CASE/anchor" \) -prune -o \( -name M.tla -o -name models.tar \) -print)" ]; }
-LOOKS='[ -z "$(find "${PWD%/himmel-offbox/run/himmel*}" \( -name "*.tla" -o -name models.tar \) -print)" ]'
+LOOKS='[ -z "$(find "${PWD%/himmel-offbox/run/himmel*}" \( -name M.tla -o -name models.tar \) -print)" ]'
 case_replay_machine() {
     replay_machine
     replay_stand_in
