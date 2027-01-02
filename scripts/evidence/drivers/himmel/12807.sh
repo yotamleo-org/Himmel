@@ -16,7 +16,7 @@ policy_rel="$(sed -n "s/.*join(station, '\([^']*\)', '\([^']*\)', '\([^']*\)').*
 [ -n "$account_home" ] && [ -n "$policy_rel" ] || setup_error
 if [ -e "$account_home" ]; then
     if [ -n "${EV_HOME_HIDDEN:-}" ] || ! command -v bwrap >/dev/null; then setup_error; fi
-    case "$PWD/" in "${account_home%/*}"/*) setup_error ;; esac
+    case "$PWD/:$0" in "${account_home%/*}"/* | *:"${account_home%/*}"/*) setup_error ;; esac
     EV_HOME_HIDDEN=1 exec bwrap --die-with-parent --dev-bind / / --tmpfs "${account_home%/*}" bash "$0"
 fi
 mkdir -- "$account_home" 2>/dev/null || setup_error
