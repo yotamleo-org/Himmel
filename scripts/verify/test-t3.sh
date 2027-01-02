@@ -149,9 +149,29 @@ mac_restart() {
         BE=macos-tart; VM=mac; N="$1"; LOGINS="$2"; : >"$N"
         tart_guard() { :; }; sleep() { :; }
         tart_bin() { if [ "$1" = ip ]; then echo 192.0.2.7; fi; }
-        vmux() { echo try >>"$N"; [ "$(wc -l <"$N")" -ge "$LOGINS" ]; }
+        vmux() { case "$1" in *shutdown*) return 0 ;; esac; echo try >>"$N"; [ "$(wc -l <"$N")" -ge "$LOGINS" ]; }
         checkpoint t3-run-x installed' "$TMP/logins" "$1" 2>"$TMP/login.err"
 }
+mac_halt() {
+    inlib '
+        BE=macos-tart; VM=mac; O="$1"; HALTS="$2"; : >"$O"
+        /bin/sleep 300 & TART_RUN=$!
+        guest=$TART_RUN; trap "kill $guest 2>/dev/null" EXIT
+        tart_guard() { :; }; say() { echo "$*" >>"$O"; }
+        tart_bin() {
+            case "$1" in
+                ip) echo 192.0.2.7 ;;
+                stop) if kill -0 "$guest" 2>/dev/null; then echo "cut off"; else echo "stopped after the guest"; fi >>"$O" ;;
+                clone) echo clone >>"$O" ;;
+            esac
+        }
+        vmux() { case "$1:$HALTS" in *shutdown*:yes) kill "$guest" ;; esac; }
+        HIMMEL_TART_HALT_TIMEOUT=2 checkpoint t3-run-x installed' "$TMP/halt" "$1"
+}
+check "a Mac checkpoint lets the guest write everything before the machine stops" mac_halt yes
+check "the machine was stopped after the guest" grep -qx "stopped after the guest" "$TMP/halt"
+check "a Mac that does not end by itself fails the checkpoint" refuses mac_halt no
+check "and is not copied" refuses grep -qx clone "$TMP/halt"
 check "a Mac checkpoint goes on only after the machine lets us log in" mac_restart 3
 check "it asked until the login worked" test "$(wc -l <"$TMP/logins")" -eq 3
 check "a Mac that never lets us log in fails the checkpoint" refuses env HIMMEL_TART_BOOT_TIMEOUT=0 bash -c "$(declare -f inlib mac_restart); LIFE=$(printf %q "$LIFE") TMP=$(printf %q "$TMP"); mac_restart 999"
@@ -283,6 +303,11 @@ printf '%s\n' 'd	755	0	/home/h/.cache	' 'd	755	0	/home/h/.cache/uv	' 'f	644	1	/h
 check "inventory verdict: what uv keeps after the uninstall is allowed" inlib 'o="$(inv_offenders "$1")" && [ -z "$o" ]' "$INV3"
 printf '%s\n' 'd	700	0	/home/h/.cache/crontab	' 'f	600	1	/home/h/.cache/crontab/crontab.bak	' >>"$INV3/inv-uninstalled/home.meta"
 check "inventory verdict: the copy crontab keeps of its last table is allowed" inlib 'o="$(inv_offenders "$1")" && [ -z "$o" ]' "$INV3"
+printf 'f\t600\t0\t/var/spool/cron/h\t\n' >>"$INV3/inv-uninstalled/sys.meta"
+check "inventory verdict: an empty crontab is allowed" inlib 'o="$(inv_offenders "$1")" && [ -z "$o" ]' "$INV3"
+printf 'f\t600\t40\t/var/spool/cron/h\t\n' >"$INV3/inv-uninstalled/sys.meta"
+check "inventory verdict: a crontab with a job in it is an offender" inlib 'grep -q -F /var/spool/cron/h <<<"$(inv_offenders "$1")"' "$INV3"
+: >"$INV3/inv-uninstalled/sys.meta"
 printf 'f\t644\t1\t/home/h/.local/share/himmel-planted\t\n' >>"$INV3/inv-uninstalled/home.meta"
 check "inventory verdict: a file of ours beside the uv files is still an offender" inlib '[ "$(inv_offenders "$1")" = /home/h/.local/share/himmel-planted ]' "$INV3"
 mk_inv3

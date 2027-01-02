@@ -407,6 +407,16 @@ tt_down() {
     TART_RUN=""
 }
 
+tt_shut_down() {
+    local end=$((SECONDS + ${HIMMEL_TART_HALT_TIMEOUT:-120}))
+    vmux 'sync; sudo -n shutdown -h now' </dev/null >/dev/null 2>&1
+    while kill -0 "$TART_RUN" 2>/dev/null; do
+        [ "$SECONDS" -lt "$end" ] || { say "$1 did not shut down, and a stop from outside loses what it wrote last"; return 1; }
+        sleep 1
+    done
+    tt_down "$1"
+}
+
 tt_bring_up() {
     [ -n "${HIMMEL_TART_VANILLA:-}" ] || { say "HIMMEL_TART_VANILLA (the stopped vanilla Tart image) is required"; return 4; }
     # shellcheck source=../lib/timeout-bin.sh
@@ -424,7 +434,7 @@ checkpoint() {
     local name="$1-$2"
     [ "$BE" != macos-tart ] || name="$1-$$-$2"
     if [ "$BE" = macos-tart ]; then
-        tt_down "$VM"
+        tt_shut_down "$VM" || return 1
         tart_bin clone "$VM" "$name" || return 1
         TART_CLONES+=("$name")
         tt_up "$VM"
