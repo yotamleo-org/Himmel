@@ -74,9 +74,6 @@
     "frontend-slides@himmel": false,
     "design-dna@himmel": false,
     "anydesign@himmel": false,
-    "popular-web-designs@himmel": false,
-    "design-md@himmel": false,
-    "hermes-artifact-design@himmel": false,
     "anthropic-design-skills@himmel": false,
     "hallmark@himmel": false,
     "unslop-ui@himmel": false,
@@ -109,7 +106,6 @@
     "luna-correlate@himmel": false,
     "obsidian-triage@himmel": false,
     "telegram-himmel@himmel": false,
-    "himmel-bus@himmel": false,
     "himmel-guard@himmel": false,
     "humanizer@himmel": false,
     "domain-modeling@himmel": false
@@ -138,9 +134,6 @@
     },
     "telegram-himmel@himmel": {
       "neededBy": "The telegram MCP behind /telegram-clip and the Telegram connector workers. Disabling the plugin is what disables that MCP."
-    },
-    "himmel-bus@himmel": {
-      "neededBy": "No profile. The himmel-bus skill and MCP server (send/read) are installed but disabled by default, and no session starts the server."
     },
     "humanizer@himmel": {
       "neededBy": "/humanizer, the opt-in rewrite pass for AI-sounding prose. Installed but disabled by default; enable with /profile enable humanizer@himmel."
@@ -213,15 +206,6 @@
     },
     "anydesign@himmel": {
       "neededBy": "Design kit via the `design-reference` lane profile (scripts/lanes/plugin-profiles.json). Installed but disabled by default - reachable via `/profile enable anydesign@himmel`."
-    },
-    "popular-web-designs@himmel": {
-      "neededBy": "Design kit via the `design-reference` lane profile (scripts/lanes/plugin-profiles.json). Installed but disabled by default - reachable via `/profile enable popular-web-designs@himmel`."
-    },
-    "design-md@himmel": {
-      "neededBy": "Design kit via the `design-reference` lane profile (scripts/lanes/plugin-profiles.json). Installed but disabled by default - reachable via `/profile enable design-md@himmel`."
-    },
-    "hermes-artifact-design@himmel": {
-      "neededBy": "Design kit via the `design-reference` lane profile (scripts/lanes/plugin-profiles.json). Installed but disabled by default - reachable via `/profile enable hermes-artifact-design@himmel`."
     },
     "anthropic-design-skills@himmel": {
       "neededBy": "Design kit via the `design-reference` lane profile (scripts/lanes/plugin-profiles.json). Installed but disabled by default - reachable via `/profile enable anthropic-design-skills@himmel`."

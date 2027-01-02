@@ -60,15 +60,26 @@ Actions account. For everyone else the line ends in `(title not shown, from outs
 The same look reads the open pull requests of Dependabot, the runs in which it
 looks for updates, and the open security alerts.
 
-- When no Dependabot pull request is being checked any more, the chief gets one
-  list: what is green, what is red with the names of the red checks, and which
-  Dependabot run failed in the last eight days. The approval that is still
-  missing does not count as red. The list comes again only when a line in it is new.
-- The green ones are one question to the operator. A red one is repaired, or held
-  back with a reason in `scripts/upstreams/pin-holds.json`, in the same turn.
+- When no Dependabot pull request is being checked any more and one is newly green,
+  the chief gets one list: what is green, and what is red with the names of the red
+  checks. The approval that is still missing does not count as red. Without a newly
+  green one the chief gets nothing. The green ones are one question to the operator.
+- A newly red one goes once to the builder of the package updates, and so does a
+  Dependabot run that failed in the newest round of its ecosystem, for a folder that
+  `.github/dependabot.yml` still names. The builder is the thread whose id stands in
+  `~/.himmel/state/cp/updates-thread`; without that file they go to the chief. The
+  builder repairs it, or holds it back with a reason in
+  `scripts/upstreams/pin-holds.json`.
 - A new security alert is one line of its own and does not wait for the list.
   GitHub has no alerts for Bun's lock file. There the nightly `fork-drift` run opens
   one issue per fault (`scripts/ci/bun-audit-issues.sh`), which comes as a new issue.
+- The same run asks the makers of everything Himmel carries or pins for the security
+  faults they published (`scripts/ci/maker-advisories.py`) and keeps one issue with the
+  label `maker-security`. A further fault comes as a new issue that replaces the old one.
+  Take the fixed version. A fault repaired in an older version than ours raises nothing.
+  If a fault does not reach what we carry, ask the operator. With a yes its number, the
+  reason and what we carry of that maker (`--carried <owner/repo>` prints it) go into
+  `scripts/upstreams/advisory-reads.json`. When that list changes, the alert comes back.
 
 ## Triage
 

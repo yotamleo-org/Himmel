@@ -1113,7 +1113,7 @@ for c79_state in off nofile; do
         rm -f "$c79_t/claude/settings.json"
     fi
     out="$(CLAUDE_DIR="$c79_t/claude" HOME="$c79_t/home" bash "$DOC" --only C79 --no-color --root "$c79_t/repo" 2>&1)"
-    if grepq "$out" 'WARN C79-plugin-cache-drift' && grepq "$out" 'hooks, skills and commands'; then
+    if grepq "$out" 'WARN C79-plugin-cache-drift' && grepq "$out" 'hooks, skills and commands' && grepq "$out" -F 'p1@himmel 1.0.0: hooks/hooks.json' && ! grepq "$out" -F 'cannot compare'; then
         pass "C79 user settings $c79_state -> WARN"
     else
         fail "C79 user settings $c79_state -> $(printf '%s' "$out" | grep -A1 C79)"

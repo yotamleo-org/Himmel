@@ -18,7 +18,6 @@ trap 'chmod -R u+rw "$WORK" 2>/dev/null; rm -rf "$WORK"' EXIT
 export HOME="$WORK/home"
 export HANDOVER_DIR="$WORK/root"
 unset HIMMEL_CONSOLE_LEG HIMMEL_CONSOLE_RELAY
-export HIMMEL_BUS_NAME="HIMMEL-test-chief"
 mkdir -p "$HOME/.config/himmel" "$HANDOVER_DIR"
 
 KEYF="$HOME/.config/himmel/go-hmac.key"
@@ -224,7 +223,6 @@ eq "WT12: gen reads gen 1 current and nothing pending" "$(wt gen "$D")" "current
 eq "WT12: no new confirm row" "$(nev confirm)" 1
 eq "WT12: tokens lists gens 1 and 2" "$(wt tokens "$D")" "1 $t1
 2 $t2"
-eq "WT12: the set row names the chief session" "$(jq -r 'select(.event == "set") | .by' "$REC")" "HIMMEL-test-chief"
 wt set "$D" 9 >/dev/null; rc=$?
 eq "WT12c: set of a never-minted generation is refused (rc 4)" "$rc" 4
 t3="$(wt rotate "$D" --to T)"; sent "$D" T
@@ -337,7 +335,7 @@ bad_keys="$(jq -r '
      elif .event == "confirm" and .gen == 1 and .v == 1 then ["at","event","gen","keyid","prefix","stem","v"]
      elif .event == "confirm" then ["at","event","gen","keyid","stem","v"]
      elif .event == "sent" then ["at","event","gen","keyid","stem","to","v"]
-     else ["at","by","event","gen","keyid","stem","v"] end) as $want
+     else ["at","event","gen","keyid","stem","v"] end) as $want
     | select((keys | sort) != $want) | .event' "$REC" 2>&1)"
 eq "WT5: every row has exactly its event's keys" "$bad_keys" ""
 leak=""

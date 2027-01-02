@@ -10,7 +10,6 @@ export const BRIEF_URL = (worker: string) => `/api/agui/brief?worker=${encodeURI
 export type Legend = Record<string, Record<string, { color: string; label: string }>>;
 const FAILURE_KINDS = new Map([["denied", "denial"], ["error", "error"], ["traj", "traj"], ["suite", "suite"], ["blocked", "blocked"]]);
 export const failKind = (cls: string): string => FAILURE_KINDS.get(cls.split("/", 1)[0]) ?? "other";
-export const ciCount = (b: Board, c: "green" | "pending" | "no_checks" | "red"): number | null => b.ci?.[c] ?? null;
 export type TimelineBullet = { at: string | null; stage: string; marker: string; text: string };
 export type BoardWorker = {
   worker: string; ticket: string; goal: string; state: string; stage: Stage; stages: Record<Stage, string | null>;
@@ -147,7 +146,7 @@ export function needsShown(joined: Joined[], rows: Row[], filters: Filters): Joi
   const needing = joined.filter((j) => j.need);
   if (!filters.lanes.length && !filters.states.length && !filters.text.trim()) return needing;
   const s = fleetSections(rows, null, filters);
-  const on = new Set([...s.running.flatMap((g) => [...(g.showConsole && g.console ? [g.console] : []), ...g.rows]), ...[...s.attention.operator, ...s.attention.chief].map((a) => a.row), ...s.orphans.map((a) => a.row)].map((r) => r.name));
+  const on = new Set([...s.running.flatMap((g) => [...(g.showConsole && g.console ? [g.console] : []), ...g.rows]), ...s.attention.map((a) => a.row), ...s.orphans.map((a) => a.row)].map((r) => r.name));
   return needing.filter((j) => j.row && on.has(j.row.name));
 }
 
@@ -201,4 +200,4 @@ export type RollupCard = {
   id: "velocity" | "cost" | "health"; title: string; metric: string; unit: string; state: "ok" | "nodata";
   spark: { key: string; value: number }[]; week: RollupCompared | null; version: RollupCompared | null; sentence: string;
 };
-export type Rollup = { state: "ok"; cards: RollupCard[] } | { state: "absent"; reason: string };
+export type Rollup = { state: "ok"; cards: RollupCard[] } | { state: "absent"; reason: string } | { state: "off" };

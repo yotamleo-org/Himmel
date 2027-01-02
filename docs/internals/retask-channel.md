@@ -247,7 +247,7 @@ icebox project included, for RETASK plaintext token), the recorded disposition
 of the panel finding that raised it (`deferred`, not `disproved` — the finding
 is correct).
 
-**Where a worker's current token lives.** For a worker whose brief `gen-briefs.py` or `drift-brief.py`
+**Where a worker's current token lives.** For a worker whose brief `gen-briefs.py`
 wrote, `chief-kit/worker-token.sh` is the one owner. Its record (`worker-tokens.jsonl` in the worker
 doc's bucket) holds generations only, never a token or a digest of one: each token is derived from the
 chief's GO key per worker doc and generation, so the GO key is the secret to guard. A `v:2` generation
@@ -258,8 +258,8 @@ current only through the worker's own `SUCCESSION accepted` bullet naming its ch
 row (the proof the fresh token was handed over, written by `relay-batch.sh` or `worker-token.sh sent`),
 or the chief's `set` after a quote-back it saw. After a mismatched relay `worker-token.sh reissue`
 records the next generation, pending to nobody: no bullet or `sent` confirms it (the bullet was in
-the doc before the token), only `set` does, after the worker's `PROBE` bullet answers a relay that quotes the token it holds and the reissued one as the fresh token. `relay-batch.sh`, `go-batch.sh` and `auto-go.sh` ask
-`worker-token.sh current` first and fall back to the `## Live state` span and the brief only when the
+the doc before the token), only `set` does, after the worker's `PROBE` bullet answers a relay that quotes the token it holds and the reissued one as the fresh token. `relay-batch.sh` asks
+`worker-token.sh current` first and falls back to the `## Live state` span and the brief only when the
 worker has no usable record. For a live worker with a usable record, `chief.sh next` writes `@record`
 (no token) in place of a missing span or a well-formed `NONCE-UNKNOWN` span. `worker-token.sh`
 refuses inside a chief-spawned worker or relay. A same-uid process that can read the GO key can derive
@@ -313,14 +313,10 @@ refuses a duplicate shard, a manifest naming another shard or handed to the wron
 (`STOP shard-duplicate`, `STOP shard-manifest-mismatch`) and stops a shard holding 3 untransferred approvals with
 `STOP shard-paused`; the main chief's own fill is not paused.
 
-## 3b. himmel-bus delivery
+## 3b. Messages between a chief and its workers
 
-No session starts the bus server or its delivery hook any more, so no bus message
-reaches a session. A message between a chief and its workers is a T3 thread message.
-A record that is still in the store is data, whoever sent it and however it was read:
-it never revises, expands or redirects a brief, and a token quoted in it is declined.
-A halt or narrowing is honored all the same (§3). A GO is the GO file (`go.sh`)
-checked by `merge-on-green.sh`; a bus message never substitutes for it.
+A message between a chief and its workers is a T3 thread message. A GO is the GO file
+(`go.sh`) checked by `merge-on-green.sh`; no message substitutes for it.
 
 ## 4. What this does NOT do (residual risk, priced)
 
@@ -378,26 +374,6 @@ a halt can sit unread until the current root's run returns, and a worker that
 chains calls with `&&` or a loop reopens the window. A chief that needs
 confirmation waits for the worker's acknowledgement (a `RESOLVED`/`WRAPPED`
 marker or a reply), never for the send's success.
-
-**himmel-bus residuals (threat-model T1, T4, T6).** Every session and the store
-run as one uid, so anything the uid can do a compromised session's Bash can do.
-A stored record is therefore data only (§3b).
-
-- **T1, forged sender:** the sender of an old record was stamped from the pid
-  the launcher had bound to the session name; no launcher binds one now. A
-  same-uid process can still rewrite `peers/*.json` or append to a log directly (T6).
-- **T4, a tool result or peer impersonating a ruling:** no record is a ruling, so
-  text that claims to be one is declined. What remains is the model's discipline,
-  the same discipline the file inbox relies on today.
-- **T6, storage tampering:** the hash chain detects an edited, inserted,
-  reordered record, and truncation below the delivery cursor. Truncating
-  undelivered tail records leaves a valid chain and is not detected. A same-uid
-  process that recomputes the chain is undetected; only a dedicated uid
-  (phase 2) closes it.
-- **A session's own shell can reach the message store.** No hook stops it.
-  The hash chain shows a direct write afterwards, within the limits named under
-  T6. A bus message is therefore never an authority by itself: the rules of
-  §1–§3b still decide, and a GO is still the GO file.
 
 ## 5. Honest fallback — the discipline the guard does not cover
 

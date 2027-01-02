@@ -389,9 +389,7 @@ printf '%s\n' '{"role":"adopter","tier":"standard","scope":"user","vault":{"mode
 printf '%s\n' '{"schemaVersion":1,"harness":"claude","targets":{"user":{"items":{"hermes-checkout":{"enabled":true,"overrides":{}},"hermes-lanes":{"enabled":true,"overrides":{}}}}}}' > "$cacheJ/state.json"
 snapJ() { (cd "$hJ/.hermes" && find . -exec ls -ld {} + | awk '{print $1, $NF}' | sort && find . -type f -exec cksum {} + | sort); }
 beforeJ=$(snapJ)
-namesOld() { grepq "${1//hermes-artifact-design/}" -i 'hermes'; }
-namesOld 'install: hermes-artifact-design@himmel; hermes not installed' || fail "caseJ: a bare mention beside the plugin name must still be refused"
-namesOld 'install: hermes-artifact-design@himmel' && fail "caseJ: the plugin name alone must pass"
+namesOld() { grepq "$1" -i 'hermes'; }
 for _mode in --dry-run --yes; do
   set +e
   outJ=$(cd "$cloneJ" && PATH="$binJ" HOME="$hJ" HIMMELCTL_CACHE_DIR="$cacheJ" HIMMEL_PROVENANCE_DIR="$cacheJ/provenance" HIMMEL_LUNA_CONFIG_PATH="$cacheJ/luna-config.json" HIMMELCTL_INTERACTIVE=0 \

@@ -57,7 +57,7 @@ resolve_version() {
     _p="$1"
     version_manifest_path "$_p" || return 1
     [ "$(git ls-files -u -- "$_p" | awk '{print $1 " " $3}' | sort | tr '\n' ' ')" = "100644 1 100644 2 100644 3 " ] || return 1
-    rm -f "$W"/*
+    rm -f "${W:?}"/*
     git show ":1:$_p" > "$W/base" 2>/dev/null && git show ":2:$_p" > "$W/branch" 2>/dev/null \
         && git show ":3:$_p" > "$W/main" 2>/dev/null || return 1
     _vb="$(plugin_version "$W/base")" && _vbr="$(plugin_version "$W/branch")" && _vm="$(plugin_version "$W/main")" || return 1
@@ -76,7 +76,7 @@ resolve_version() {
     GIT_INDEX_FILE="$_idx" git read-tree HEAD || return 1
     GIT_INDEX_FILE="$_idx" git update-index --cacheinfo "100644,$_blob,$_p" || return 1
     _tree="$(GIT_INDEX_FILE="$_idx" git write-tree)" || return 1
-    _c="$(git -c commit.gpgsign=false commit-tree "$_tree" -p HEAD -p "$_main" -m merge-forward-check 2>/dev/null)" || return 1  # swallow-ok: a failed commit-tree leaves the path unmerged
+    _c="$(git -c commit.gpgsign=false commit-tree "$_tree" -p HEAD -p "$_main" -m merge-forward-check 2>/dev/null)" || return 1
     version_only_resolution "$_c" "$_main" HEAD "$_p" || return 1
     cp "$W/result" "$_p" || return 1
     git add -- "$_p" || return 1

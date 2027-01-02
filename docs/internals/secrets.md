@@ -88,3 +88,16 @@ Never paste a secret into a chat, a prompt, a ticket or Telegram: each of those 
 - Outside T3 Code, the operator runs `himmel-secrets put <NAME>` in their own terminal
   and types the value there (`--stdin` for a piped value). The agent then uses the
   name, and checks it with `himmel-secrets verify <NAME>`.
+
+## Letting an agent use a key without reading it
+
+The operator approves one script for named keys at their own prompt:
+`himmel-secrets approve-helper <NAME> <SCRIPT> --keys <KEY>[,<KEY>] [--ttl 12h]`. An agent
+then runs `himmel-secrets run-helper <NAME>`; the script gets only those keys, and a script
+changed after the approval is refused. `himmel-secrets list-helpers` shows the approvals and
+`himmel-secrets revoke-helper <NAME>` ends one.
+
+The approvals stand in `~/.himmel/approved-helpers.json`. `block-himmel-config-writes.sh`
+refuses an agent that writes this file, approves or revokes a helper, or points
+`himmel-secrets` at another list. It is a soft block like the rest of that check: a Bash
+command is matched as text.

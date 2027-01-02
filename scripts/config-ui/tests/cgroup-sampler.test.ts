@@ -5,7 +5,7 @@ import { join } from "node:path";
 
 import cgroup, { gate, groupDelta, print } from "../../himmelctl/lib/cgroup.js";
 import { verbArgs } from "../../telegram/chief-route";
-import { nameOf, readProcs, abortSignals, append, collectSample, fleetAnswers, main, prune, telegramArgv, tick, advanceDeadline, windowPeak } from "../../station-ops/cgroup-sampler";
+import { nameOf, readProcs, watchStarts, abortSignals, append, collectSample, fleetAnswers, main, prune, telegramArgv, tick, advanceDeadline, windowPeak } from "../../station-ops/cgroup-sampler";
 import { readSampleHistory, type Probes } from "../station-pressure";
 
 const scratchDirs: string[] = [];
@@ -1064,4 +1064,129 @@ test("PSI total deltas stay null when boot_id is unreadable on both samples", ()
   expect(prev.boot_id).toBeNull();
   const cur = collectSample(blind({ ...noBoot, "/proc/pressure/cpu": psiText(160, 20) }), {}, [], undefined, prev);
   expect(cur.psi_total_delta_us.cpu).toEqual({ some: null, full: null });
+});
+
+linux("a thousand starts a second for five minutes give one line an hour with the owner, a calmer minute starts the count again", () => {
+  const b = busy(5);
+  let started = 1_000_000;
+  const by = [{ unit: W, name: "check-many.sh", share: 0.46 }, { unit: "cronie.service", name: "pulse.sh", share: 0.1 }];
+  const minute = (perS: number) => {
+    started += perS * 60;
+    b.f.files.set("/proc/stat", `cpu 1 2\nprocesses ${started}\nprocs_running 3\n`);
+    return b.pass(1, { starts: by });
+  };
+  const line = () => lines(b.h.events).filter((e) => e.cause === "starts");
+  expect(minute(2000).starts_per_s).toBeNull();
+  for (let i = 0; i < 4; i++) expect(minute(1200).starts_per_s).toBe(1200);
+  minute(999);
+  for (let i = 0; i < 4; i++) minute(1200);
+  expect(line()).toEqual([]);
+  minute(2300);
+  expect(line().map((e) => e.threads)).toEqual([["thread-w"]]);
+  expect(line()[0].reason).toBe('This computer starts 2300 programs and threads a second, for 5 minutes now; over 1000 can make it slow while processor and memory look fine. Most of those seen: "e21-worktrees" (thread-w) with 46 %, mostly from check-many.sh; cronie.service with 10 %, mostly from pulse.sh.');
+  for (let i = 0; i < 59; i++) minute(2300);
+  expect(line().length).toBe(1);
+  minute(2300);
+  expect(line().length).toBe(2);
+});
+
+linux("a program the kernel killed is told at once: which agent, when, and that its thread has to be woken", () => {
+  const b = busy(5);
+  let now = Date.parse(T0);
+  const counted = (n: number) => b.f.files.set("/proc/vmstat", `pgfault 9\noom_kill ${n}\n`);
+  const slice = HOME_SLICE.replace("/sys/fs/cgroup", "");
+  const line = (after: number, group: string, task: string) => `${((now + after) / 1000).toFixed(6)} host kernel: oom-kill:constraint=CONSTRAINT_NONE,nodemask=(null),cpuset=session.slice,mems_allowed=0,global_oom,task_memcg=${group},task=${task},pid=77,uid=1000`;
+  const minute = (kills: number, log: string[] | null, over = {}) => {
+    counted(kills);
+    const row = b.pass(1, { kernelLog: () => log && `${log.join("\n")}\n`, ...over });
+    now = Date.parse(row.ts);
+    return lines(b.h.events).filter((e) => e.cause === "memory-kill");
+  };
+  const clock = (after: number) => new Date(now + after).toTimeString().slice(0, 8);
+  expect(minute(2, [line(1000, `${slice}/${W}`, "claude")])).toEqual([]);
+  expect(minute(2, [line(1000, `${slice}/${W}`, "claude")])).toEqual([]);
+  expect(b.told).toEqual([]);
+
+  const at = clock(41_000), gone = "t3code-claude-ab12.scope";
+  const old = line(-61_000, `${slice}/${C}`, "claude");
+  const seen = minute(7, [old, line(41_000, `${slice}/${W}`, "claude"), line(41_000, `${slice}/${gone}`, "claude"), line(41_000, `${slice}/${W}`, "bun"), line(41_000, `${slice}/t3code-acp-chief.scope`, "copilot"), line(41_000, `${ROOT}/app.slice/call the chief.service`, "x")],
+    { ownersBefore: { [gone]: [{ id: "thread-g", title: "e21-parity: same everywhere" }] } });
+  const woken = "Its turn and its background commands ended: wake it with a message to its thread.";
+  expect(seen.map((e) => [e.unit, e.threads, e.reason])).toEqual([
+    [W, ["thread-w"], `The kernel killed an agent at ${at} to get memory: "e21-worktrees" (thread-w). ${woken}`],
+    [gone, ["thread-g"], `The kernel killed an agent at ${at} to get memory: "e21-parity" (thread-g). ${woken}`],
+    [W, ["thread-w"], `The kernel killed a program of an agent at ${at} to get memory: "e21-worktrees" (thread-w). If its thread stands still, wake it with a message.`],
+    ["t3code-acp-chief.scope", [], `The kernel killed a program of an agent at ${at} to get memory: an agent without a known thread (t3code-acp-chief.scope). If its thread stands still, wake it with a message.`],
+    ["station", [], `The kernel killed a program that belongs to no agent at ${at} to get memory.`],
+  ]);
+  expect(b.told).toEqual([seen.map((e) => e.reason).join(" ")]);
+
+  const first = line(2_000, `${slice}/${W}`, "claude"), second = line(3_000, `${slice}/${C}`, "claude");
+  const threads = () => lines(b.h.events).filter((e) => e.cause === "memory-kill").slice(5).map((e) => e.threads[0]);
+  minute(8, [first, second]);
+  expect(threads()).toEqual(["thread-w"]);
+  minute(9, [first, second]);
+  expect(threads()).toEqual(["thread-w", "thread-c"]);
+
+  const late = line(2_000, `${slice}/${W}`, "claude");
+  minute(10, []);
+  expect(threads().length).toBe(2);
+  minute(10, [late]);
+  expect(threads()).toEqual(["thread-w", "thread-c", "thread-w"]);
+  expect(minute(11, null).at(-1).reason).toBe("The kernel killed 1 program to get memory in the last minutes, and its log does not say which.");
+  expect(minute(11, null).length).toBe(9);
+
+  const newer = line(3_000, `${slice}/${C}`, "claude");
+  const both = [line(1_000, `${slice}/${W}`, "claude"), newer];
+  let reads = 0;
+  expect(minute(12, [], { kernelLog: () => { counted(13); return `${both.slice(0, ++reads).join("\n")}\n`; } }).slice(9).map((e) => e.threads[0])).toEqual(["thread-w", "thread-c"]);
+  expect(minute(14, [], { kernelLog: () => { counted(14 + ++reads); return ""; } }).length).toBe(11);
+  counted(13);
+
+  writeFileSync(join(b.h.dir, ".himmel", "state", "cgroup-warden", "owners.json"), JSON.stringify({ [W]: [] }));
+  expect(minute(14, [line(1_000, `${slice}/${W}`, "claude")], { ownersBefore: { [W]: [{ id: "thread-w", title: "e21-worktrees" }] } }).at(-1).threads).toEqual(["thread-w"]);
+});
+
+test("the look at new programs counts each once, by who owns it and what started it", async () => {
+  const f = fake();
+  let now = 0;
+  const born = (pid: number, unit: string, parent: number) => {
+    proc(f, pid, parent, "x", 1);
+    f.files.set(`/proc/${pid}/cgroup`, `0::${unit}\n`);
+  };
+  const user = "/user.slice/user-1000.slice/user@1000.service", agent = (unit: string) => `${user}/app.slice/app-t3code.slice/app-t3code-agents.slice/app-t3code-agents-ab.slice/${unit}`;
+  const newest = (pid: number) => f.files.set("/proc/loadavg", `1 1 1 1/9 ${pid}\n`);
+  proc(f, 50, 1, "bash /w/scripts/check-many.sh --token hidden", 1);
+  proc(f, 51, 1, "/opt/stop all agents", 1);
+  newest(100);
+  const steps = [
+    () => { born(101, agent(W), 50); born(102, `${agent(W)}/stop all agents.scope`, 50); newest(103); },
+    () => { f.files.delete("/proc/loadavg"); },
+    () => { born(104, agent(C), 51); born(105, agent(W), 51); newest(105); },
+    () => { born(106, `${user}/app.slice/${C}`, 51); born(107, `${user}/app.slice/call the chief.service`, 51); born(108, `${user}/app.slice/review-approved.scope`, 51); born(109, "/system.slice/cronie.service", 51); newest(109); },
+    () => {},
+  ];
+  const seen = await watchStarts(probes(f, () => now), 5, async () => { steps[now++](); });
+  expect(seen).toEqual([
+    { unit: W, name: "check-many.sh", share: 3 / 8 },
+    { unit: "another program", name: "stop", share: 3 / 8 },
+    { unit: C, name: "stop", share: 1 / 8 },
+    { unit: "cronie.service", name: "stop", share: 1 / 8 },
+  ]);
+});
+
+test("a row names the desktop program with most pushed out, all its units together, and how long it takes to come back", () => {
+  const f = fake();
+  station(f);
+  const app = `${ROOT}/app.slice`;
+  const before = f.dirs.get(app)!;
+  const out = (units: Record<string, number>) => {
+    f.dirs.set(app, [...before, ...Object.keys(units)]);
+    for (const [unit, mb] of Object.entries({ ...units, "app-t3code.slice": 9000 })) group(f, `${app}/${unit}`, 20, { "memory.swap.current": String(mb * 1024 ** 2) });
+    return collectSample(probes(f, () => NOW), {}, []).desktop_out;
+  };
+  expect(out({ "app-chat.slice": 1200, "app-chat@ab12.service": 800, "app-com.example.notes-77.scope": 1500 })).toEqual({ name: "chat", mb: 2000, back_ms: 2300 });
+  expect(out({ "app-dbus\\x2d:1.1\\x2dorg.example.desktop.slice": 100 })).toMatchObject({ name: "example" });
+  expect(out({ "app-com.google.Chrome.slice": 60, "app-google\\x2dchrome@ab12.service": 40 })).toMatchObject({ name: "Chrome", mb: 100 });
+  expect(out({ "app-my\\x2dbot-12.scope": 100 })).toMatchObject({ name: "my-bot" });
 });
