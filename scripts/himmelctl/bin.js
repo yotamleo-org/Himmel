@@ -157,6 +157,8 @@ commands:
                           the tickets of the project you stand in, the same for
                           Jira, GitHub issues and the local list; 'ticket' alone
                           explains each
+  minerva start|check|show what a ticket needs first, asked before the first
+                          line of code; 'minerva' alone explains each
   t3-compact vacuum       Linux: compact the T3 database through T3's own offline
                           doctor, after a holder probe and a cold backup
   t3-compact plan         write a plan of long-settled childless threads, print its sha
@@ -224,6 +226,9 @@ commands:
                             Run in the folder of a project they count for that
                             project only (its .himmel/project.conf), elsewhere
                             for the whole computer (~/.himmel/himmel.conf)
+                          minerva.gate <on|off>: ask for "minerva start" before
+                            the first line of code; counts where the commit
+                            rules count
                           set-only: handover.root <dir> (HANDOVER_DIR, created
                             if missing), luna.vaultPath <dir> (LUNA_VAULT_PATH,
                             an existing directory), himmel.repo <dir>
@@ -5506,6 +5511,8 @@ function cmdConfigSetPath(name, value, args) {
 }
 
 const TEAM_MODE_KEY = 'HIMMEL_TRACKER_TEAM_MODE';
+const MINERVA_GATE_PATH = 'minerva.gate';
+const MINERVA_GATE_KEY = 'HIMMEL_MINERVA_GATE';
 const OPERATOR_VIEW_KEY = 'HIMMEL_STATUS_OPERATOR_VIEW';
 
 const TEST_PROJECT_KEY = 'JIRA_TEST_PROJECT';
@@ -5556,6 +5563,7 @@ function cmdConfigSet(pathParts, value, args) {
   const [ns, ...rest] = pathParts;
   if (pathParts.join('.') === 'tracker.teamMode') return writeConfigVar(TEAM_MODE_KEY, value, args, confTargets(TEAM_MODE_KEY, args)) ? 0 : 1;
   if (pathParts.join('.') === 'status.operatorView') return writeConfigVar(OPERATOR_VIEW_KEY, value, args, confTargets(OPERATOR_VIEW_KEY, args)) ? 0 : 1;
+  if (pathParts.join('.') === MINERVA_GATE_PATH) return writeConfigVar(MINERVA_GATE_KEY, value, args, confTargets(MINERVA_GATE_KEY, args)) ? 0 : 1;
   if (ns === 'initiative' && rest.length === 1) return cmdConfigSetInitiative(rest[0], value, args);
   if (ns === 'lanes' && rest.length === 1) return cmdConfigSetLane(rest[0], value, args);
   if (ns === 'hooks' && rest.length >= 1) return cmdConfigSetHook(rest, value, args);
@@ -5564,7 +5572,7 @@ function cmdConfigSet(pathParts, value, args) {
 }
 
 const COMMIT_KEYS = ['TRACKER', 'TICKET_ID_REQUIRED', 'CONVENTIONAL_COMMITS'];
-const CONF_GET_KEYS = { ...CONFIG_PATH_KEYS, 'jira.testProject': 'JIRA_TEST_PROJECT', 'commit.tracker': 'TRACKER', 'commit.ticketIdRequired': 'TICKET_ID_REQUIRED', 'commit.conventional': 'CONVENTIONAL_COMMITS' };
+const CONF_GET_KEYS = { ...CONFIG_PATH_KEYS, 'jira.testProject': 'JIRA_TEST_PROJECT', 'commit.tracker': 'TRACKER', 'commit.ticketIdRequired': 'TICKET_ID_REQUIRED', 'commit.conventional': 'CONVENTIONAL_COMMITS', [MINERVA_GATE_PATH]: MINERVA_GATE_KEY };
 const RESET_KEYS = { ...CONF_GET_KEYS, 'tracker.teamMode': 'HIMMEL_TRACKER_TEAM_MODE', 'status.operatorView': 'HIMMEL_STATUS_OPERATOR_VIEW', initiative: 'HIMMEL_INITIATIVE' };
 const CONF_KEYS = new Map(require('./lib/config-keys.json').keys.filter((k) => k.class === 'config' && !k.envOnly).map((k) => [k.name, k]));
 const PLAIN_KEYS = new Map([...CONF_KEYS].filter(([name]) => !Object.values(RESET_KEYS).includes(name)));
@@ -5619,7 +5627,7 @@ function isBehaviourPath(keys) {
   const dotted = keys.join('.');
   return ['initiative', 'lanes', 'commit', 'hooks'].includes(keys[0])
     || Object.prototype.hasOwnProperty.call(CONFIG_PATH_KEYS, dotted)
-    || dotted === 'tracker.teamMode' || dotted === 'status.operatorView' || dotted === 'jira.testProject';
+    || dotted === 'tracker.teamMode' || dotted === 'status.operatorView' || dotted === 'jira.testProject' || dotted === MINERVA_GATE_PATH;
 }
 
 const PATH_OF = new Map(Object.entries(RESET_KEYS).map(([name, key]) => [key, name]));
@@ -5712,6 +5720,7 @@ function printConfigRow(row) {
 
 function unsetMeans(name) {
   if (name === 'commit.conventional') return projectMode('commit-rule') ? 'off' : 'on';
+  if (name === MINERVA_GATE_PATH) return 'on';
   if (name !== 'commit.ticketIdRequired') return null;
   const chosen = Object.fromEntries(['TRACKER', 'JIRA_PROJECT_KEY', 'TICKET_ID_PATTERN'].map((key) => [key, confValue(key).value || '']));
   return projectMode('required', { ...chosen, TICKET_ID_REQUIRED: '' }) === '1' ? 'on' : 'off';
@@ -6067,7 +6076,7 @@ async function cmdConfigPutBack(id, { yes, dryRun }) {
 }
 
 function commitLayer(keys, args) {
-  return args.layer === undefined && COMMIT_KEYS.includes(confKeyOf(keys)) && commitProjectConf() ? { ...args, layer: 'project' } : args;
+  return args.layer === undefined && [...COMMIT_KEYS, MINERVA_GATE_KEY].includes(confKeyOf(keys)) && commitProjectConf() ? { ...args, layer: 'project' } : args;
 }
 
 async function cmdConfig(argv) {
@@ -6321,7 +6330,7 @@ async function cmdDeps(args) {
   return cmdDepsUpgrade(args);
 }
 
-const SCRIPT_VERBS = { ticket: 'ticket.sh', 't3-update-compare': path.join('t3', 't3-update-compare.sh') };
+const SCRIPT_VERBS = { ticket: 'ticket.sh', minerva: path.join('minerva', 'minerva.sh'), 't3-update-compare': path.join('t3', 't3-update-compare.sh') };
 
 async function main() {
   const argv = process.argv.slice(2);
