@@ -54,7 +54,7 @@ export async function verify(updateId: number, o: VerifyOptions = {}): Promise<V
 
   const access = await loadAccess(o.accessPath ?? defaultAccessPath());
   const operator = operatorChatId(access);
-  const limited = access.dmPolicy === "allowlist" && Array.isArray(access.allowFrom) && access.allowFrom.length === 1 && operator !== null;
+  const limited = (access.dmPolicy ?? "allowlist") === "allowlist" && Array.isArray(access.allowFrom) && access.allowFrom.length === 1 && operator !== null;
   if (!off.has("dm-policy") && !limited) refuse("the bridge's DMs are not limited to the operator");
   if (!off.has("operator") && (first.from !== operator || first.chat_id !== operator)) refuse(`update ${id} is not the operator's DM`);
   if (!off.has("forwarded") && first.forwarded !== false) refuse(`update ${id} is forwarded`);
@@ -70,6 +70,8 @@ export async function verify(updateId: number, o: VerifyOptions = {}): Promise<V
 }
 
 if (import.meta.main) {
+  delete process.env.BRIDGE_ROOT;
+  delete process.env.TELEGRAM_ACCESS_PATH;
   const argv = process.argv.slice(2);
   const fail = (why: string): never => { process.stderr.write(`${why}\n`); process.exit(1); };
   if (argv.length !== 2 || argv[0] !== "--update" || !/^\d+$/.test(argv[1]!)) fail("usage: operator-words.ts --update <update_id>");
