@@ -105,13 +105,18 @@ def project_around(folder, projects):
     place = os.path.realpath(folder)
     git = subprocess.run(["git", "-C", place, "rev-parse", "--path-format=absolute", "--git-common-dir", "--show-toplevel"], capture_output=True, text=True, timeout=60)
     shared, top = (git.stdout.splitlines() + ["", ""])[:2]
-    if git.returncode == 0 and os.path.basename(shared) == ".git":
-        place = os.path.normpath(os.path.join(os.path.realpath(os.path.dirname(shared)), os.path.relpath(place, os.path.realpath(top))))
+    main = os.path.realpath(os.path.dirname(shared))
+    if git.returncode == 0 and os.path.basename(shared) == ".git" and os.path.realpath(top) != main:
+        known = subprocess.run(["git", "-C", main, "worktree", "list", "--porcelain"], capture_output=True, text=True, timeout=60).stdout.splitlines()
+        if f"worktree {top}" not in known:
+            return None
+        place = os.path.normpath(os.path.join(main, os.path.relpath(place, os.path.realpath(top))))
     return max((project for project in projects if os.path.commonpath([project, place]) == project), key=len, default=None)
 
 
-def write_terminal(agent, session, folders, path, projects, vaults):
+def write_terminal(agent, path, known, projects, vaults):
     """Nothing is written for a session in a private folder, or one whose project has no vault."""
+    session, folders = terminal_sessions.session_of(agent, path, known) or (None, [""])
     if not os.path.isdir(folders[0]):
         return
     project = project_around(folders[0], projects)
@@ -125,15 +130,17 @@ def write_terminal(agent, session, folders, path, projects, vaults):
 
 
 def terminals(projects, vaults, state, since, problems):
+    if not vaults:
+        return
     began = datetime.datetime.strptime(since, "%Y-%m-%dT%H:%M:%S.%fZ").replace(tzinfo=datetime.timezone.utc).timestamp()
-    for agent, session, folders, path, now in terminal_sessions.changed_since(began, problems):
-        mark = mark_of(state, f"{agent} {session}")
+    for agent, path, known, now in terminal_sessions.changed_since(began, problems):
+        mark = mark_of(state, path)
         if text_of(mark) == now:
             continue
         try:
-            write_terminal(agent, session, folders, path, projects, vaults)
-        except (RuntimeError, OSError, ValueError, KeyError, subprocess.TimeoutExpired) as error:
-            problems.append(f"{folders[0]}: {error}")
+            write_terminal(agent, path, known, projects, vaults)
+        except (RuntimeError, OSError, ValueError, KeyError, TypeError, AttributeError, subprocess.TimeoutExpired) as error:
+            problems.append(f"{path}: {type(error).__name__}: {error}")
             continue
         with open(mark, "w", encoding="utf-8") as file:
             file.write(now)

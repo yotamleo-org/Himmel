@@ -183,6 +183,10 @@ gemini_session g-sub "$TMP/game" "Gemini as a helper." g-hand
 gemini_session g-script "$TMP/game" "Gemini in a script." "" 1
 gemini_session g-beside "$TMP/game" "Gemini beside a private folder." "" 0 "$TMP/secret"
 project game/inside "" && set_up game/inside
+mkdir -p "$TMP/planted" && echo "gitdir: $TMP/game/.git" > "$TMP/planted/.git"
+codex_session c-planted "$TMP/planted" "Codex in a folder that only claims to be a worktree." '{}'
+codex_session c-linked "$TMP/game" "Codex through a link." '{}'
+mv "$HOME/.codex/sessions/2027/01/02/rollout-c-linked.jsonl" "$TMP/linked.jsonl" && ln -s "$TMP/linked.jsonl" "$HOME/.codex/sessions/2027/01/02/rollout-c-linked.jsonl"
 codex_session c-inside "$TMP/game/inside" "Codex in a project without a vault inside one with a vault." '{}'
 grok_session k-hand "$TMP/game/part" "Grok by hand." '{"request_id":"1b2c"}'
 grok_session k-t3 "$TMP/game" "Grok from T3 Code." '{"request_id":"t3-xai-prompt-1"}'
@@ -195,15 +199,17 @@ for who in "Codex by hand." "Codex in a worktree." "Gemini by hand." "Grok by ha
     [ "$(note_with "$who" | wc -l)" -eq 1 ]; check "i: one note: $who"
 done
 for who in "Codex from T3 Code." "Codex in a script." "Codex as a helper." "Codex in a private folder." "Codex without a vault." "Codex in a folder without Himmel." \
-    "Codex from before the job." "Gemini as a helper." "Grok from T3 Code." "Grok in a script." "Gemini in a script." "Gemini beside a private folder." "Codex in a project without a vault inside one with a vault."; do
+    "Codex from before the job." "Gemini as a helper." "Grok from T3 Code." "Grok in a script." "Gemini in a script." "Gemini beside a private folder." "Codex in a project without a vault inside one with a vault." "Codex in a folder that only claims to be a worktree." "Codex through a link."; do
     [ -z "$(note_with "$who")" ]; check "i: no note: $who"
 done
-[ -f "$STATE/threads/$(python3 -I -c 'import hashlib; print(hashlib.sha256(b"codex c-else").hexdigest()[:20])')" ]; check "i: a session that gets no note is looked at once, not every five minutes"
+[ -f "$STATE/threads/$(python3 -I -c 'import hashlib, sys; sys.stdout.write(hashlib.sha256(sys.argv[1].encode()).hexdigest()[:20])' "$HOME/.codex/sessions/2027/01/02/rollout-c-else.jsonl")" ]; check "i: a session that gets no note is looked at once, not every five minutes"
 says "Codex goes on." 5 >> "$HOME/.codex/sessions/2027/01/02/rollout-c-hand.jsonl"
 echo broken > "$HOME/.codex/sessions/2027/01/02/rollout-broken.jsonl"
+echo '{"type":"session_meta","payload":null}' > "$HOME/.codex/sessions/2027/01/02/rollout-empty.jsonl"
+codex_session c-nameless "$TMP/game" "Codex without a name." '{"id":""}'
 run; [ "$(grep -rl '^session_id: c-hand$' "$V/sessions" | wc -l)" -eq 1 ] && [ -n "$(note_with "Codex goes on.")" ]; check "i: the next turn updates the same note"
-[ "$RC" -eq 1 ] && case "$OUT" in *rollout-broken.jsonl*) true ;; *) false ;; esac; check "i: a file that cannot be read is named and stops no other"
-rm "$TMP/closed" "$HOME/.codex/sessions/2027/01/02/rollout-broken.jsonl"
+[ "$RC" -eq 1 ] && case "$OUT" in *rollout-broken.jsonl*rollout-empty.jsonl* | *rollout-empty.jsonl*rollout-broken.jsonl*) [ -z "$(note_with "Codex without a name.")" ] ;; *) false ;; esac; check "i: a file that cannot be read is named and stops no other"
+rm "$TMP/closed" "$HOME/.codex/sessions/2027/01/02/rollout-"{broken,empty,c-nameless}.jsonl
 
 bash "$SUT" disarm >/dev/null && ! grep -q HIMMEL-T3Notes "$TMP/cron.tab"; check "h: switched off"
 CLAUDE_CODE_ENTRYPOINT=t3-code hook after-off '{}'; [ -n "$(note_with "own hook after-off")" ]; check "h: then the agent's own hook writes again"
