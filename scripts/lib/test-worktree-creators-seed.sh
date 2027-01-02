@@ -47,6 +47,7 @@ no-session scripts/eval/review-panel/run.sh
 no-session scripts/handover/own-review.py
 no-session scripts/himmel/build-phase-program.sh
 no-session scripts/release/changelog-pr.sh
+no-session scripts/security/snyk-medium.py
 no-session scripts/verify/t1.sh
 no-session scripts/vm/microvm/poc.sh
 text-only scripts/worktree.sh

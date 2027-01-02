@@ -836,6 +836,16 @@ check "(sz) a later row wakes again" "0" "$rc"
 check "(sz) the second wake counts two rows" "WAKE size rows=2" "$(head -n 1 "$WORK/sz2.out")"
 contains "(sz) the second wake carries the new row" "$(cat "$WORK/sz2.out")" "bulk$(printf '\t')ACME-9202"
 lacks "(sz) the second wake does not repeat the first row" "$(cat "$WORK/sz2.out")" "ACME-9201"
+chmod 000 "$HANDOVER_DIR/.locks/size-escalate.tsv"
+start "$I" "$WORK/sz3.out"
+wait_wake "$WPID"
+check "(sz) a list that cannot be read wakes" "WAKE size rows=unread" "$(head -n 1 "$WORK/sz3.out")"
+start "$I" "$WORK/sz4.out"
+wait_hb "$I" || fail "(sz) no heartbeat after the unread wake"
+sleep 2.5
+wait_exit "$WPID"
+check "(sz) the unread list wakes only once" "running" "$rc"
+chmod 600 "$HANDOVER_DIR/.locks/size-escalate.tsv"
 stop_waiter
 unset HANDOVER_DIR
 fi

@@ -86,15 +86,19 @@ echo 'PreToolUse himmel-ops-x' > "$P/scripts/himmel/phase/plugin"
 echo '{}' > "$P/scripts/himmel/phase/himmel-ops-x.json"
 echo x.sh > "$P/scripts/himmel/phase/himmel-ops-x.checks"
 sum_of() { if command -v sha256sum > /dev/null 2>&1; then sha256sum < "$1"; else shasum -a 256 < "$1"; fi | cut -d' ' -f1; }
+echo 'PreToolUse agy-x 60 Bash x.sh' > "$P/scripts/himmel/phase/antigravity"
+echo '{"agy":1}' > "$P/scripts/himmel/phase/agy-x.json"
+echo y.sh > "$P/scripts/himmel/phase/agy-x.checks"
 for turn in first second; do
     ask write "$tmp/digests" HEAD
-    check "the plugin's entry is named with the new program, $turn time" "$(grep '^export PHASE_PIN_ENTRY=' "$PIN")" "export PHASE_PIN_ENTRY='himmel-ops-x $(sum_of "$P/scripts/himmel/phase/himmel-ops-x.json") $(sum_of "$P/scripts/himmel/phase/himmel-ops-x.checks")'
+    check "the entries of the plugin and of Antigravity are named with the new program, $turn time" "$(grep '^export PHASE_PIN_ENTRY=' "$PIN")" "export PHASE_PIN_ENTRY='agy-x $(sum_of "$P/scripts/himmel/phase/agy-x.json") $(sum_of "$P/scripts/himmel/phase/agy-x.checks")'
+export PHASE_PIN_ENTRY='himmel-ops-x $(sum_of "$P/scripts/himmel/phase/himmel-ops-x.json") $(sum_of "$P/scripts/himmel/phase/himmel-ops-x.checks")'
 export PHASE_PIN_ENTRY='shell-chain $z $z'"
 done
 rm "$P/scripts/himmel/phase/himmel-ops-x.json"
 ask write "$tmp/digests" HEAD
 check "a list of the plugin that is missing: refused" "$rc" "2"
-rm "$P"/scripts/himmel/phase/plugin "$P"/scripts/himmel/phase/himmel-ops-x.checks
+rm "$P"/scripts/himmel/phase/plugin "$P"/scripts/himmel/phase/antigravity "$P"/scripts/himmel/phase/agy-x.* "$P"/scripts/himmel/phase/himmel-ops-x.checks
 printf '%s\n' "$before" > "$PIN"
 echo 'linux_amd64=short' > "$tmp/bad"
 ask write "$tmp/bad" HEAD

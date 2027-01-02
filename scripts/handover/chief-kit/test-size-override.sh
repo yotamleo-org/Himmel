@@ -39,6 +39,16 @@ out=$(run pending --since 1)
 has "a bulk row counts as the second row" "$out" "total=2"
 has "pending --since 1 prints only the second row" "$out" "bulk${TAB}ACME-9202"
 case "$out" in *ACME-9201*) fail "pending --since 1 printed the first row again" ;; *) pass "pending --since 1 does not repeat the first row" ;; esac
+chmod 000 "$LEDGER"
+out=$(run pending --since 0); rc=$?
+chmod 600 "$LEDGER"
+check "pending on a list that cannot be read exits 2" 2 "$rc"
+has "pending says that the list cannot be read" "$out" "total=unread"
+chmod 000 "${LEDGER%/*}"
+out=$(run pending --since 0); rc=$?
+chmod 700 "${LEDGER%/*}"
+check "pending on a folder that cannot be entered exits 2" 2 "$rc"
+has "pending says so for the folder too" "$out" "total=unread"
 out=$(run note other ACME-9201 N921 --files 41); rc=$?
 check "note with an unknown kind exits 2" 2 "$rc"
 
