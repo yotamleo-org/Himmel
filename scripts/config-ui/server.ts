@@ -640,7 +640,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
   };
   /** Only a certain answer counts: a folder that cannot be read, or a git that fails, makes no key a lost one. */
   const isGone = (path: string): boolean => {
-    try { if (realpathSync(path) !== path || !existsSync(join(path, ".git"))) return true; }
+    try { if (realpathSync(path) !== path) return true; lstatSync(join(path, ".git")); }
     catch (e) { return ["ENOENT", "ENOTDIR"].includes((e as NodeJS.ErrnoException).code ?? ""); }
     const common = gitCommonDir(path, setupOpts.env);
     try { return common !== "" && realpathSync(dirname(common)) !== path; } catch { return false; }
