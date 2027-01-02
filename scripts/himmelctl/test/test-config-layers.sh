@@ -65,6 +65,10 @@ run set commit.ticketIdRequired on --layer project > /dev/null
 is "one that asks for a tracker finds the tracker of the project" 1 "$(line TICKET_ID_REQUIRED=1 "$tmp/project/.himmel/project.conf")"
 has "a setting with a path of its own is found by its name too" "commit.tracker: local (layer: project.conf)" "$(run get TRACKER)"
 has "a setting only the operator sets says so" "[operator-only]" "$(run list CR_PROFILE)"
+run set HIMMEL_INITIATIVE execute,pr > /dev/null
+is "the steps of the initiative can be set together" 1 "$(line HIMMEL_INITIATIVE=execute,pr "$conf/himmel.conf")"
+run set HIMMEL_INITIATIVE execute,nonsense > /dev/null
+is "but only known ones" 2 "$?"
 run set HIMMEL_TRACKER_TEAM_MODE on --layer local > /dev/null
 is "also in the local file" 1 "$(line HIMMEL_TRACKER_TEAM_MODE=on "$conf/himmel.conf.local")"
 

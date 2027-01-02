@@ -56,8 +56,7 @@
 # a worker must not change its own repo's settings. The same Bash, file-tool and
 # apply_patch rules apply with `project.conf` (or `project.c*`, `project.*`,
 # `proj*`) as the name; a file-tool or patch path is refused when it is named,
-# or resolves to, any `.himmel/project.conf`, in any repo or worktree, and the
-# same for `.himmel/project.conf.local`, one person's own settings there.
+# or resolves to, any `.himmel/project.conf`, in any repo or worktree.
 # ALSO GUARDS station himmel.conf, himmel.conf.local and profiles/*.conf,
 # including HIMMEL_CONFIG_DIR and the resolved himmel.conf link target's sibling
 # profiles directory. File-tool and patch paths resolve symlink aliases; Bash
