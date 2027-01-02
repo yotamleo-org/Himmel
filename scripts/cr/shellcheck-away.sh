@@ -36,10 +36,15 @@ git_env_scrub
 root=$(git rev-parse --show-toplevel) && cd "$root" && read -r packed _ joined _ <<< "$(git log -1 --format='%H %P')" && [ -n "$packed" ] || exit 2
 skip=()
 for end in md json jsonl ts tsx js mjs cjs py go yml yaml toml tsv csv txt svg png jpg gif webp ico css html sql lock log sum mod webm mp4 pdf ttf woff2 tla patch diff gz map out; do skip+=(":(exclude)*.$end"); done
+shell_files() {
+    git ls-files -z -- '*.sh' '*.bash' .shellcheckrc '**/.shellcheckrc' && git grep -lzIE '^#!.*sh|^# shellcheck ' "$packed" -- . "${skip[@]}"
+}
+files=()
 if ! { mkdir -p "$folder/send/away/scripts/cr" "$folder/send/away/scripts/lib" "$HOME/.himmel/state" && printf '%s\n' "$root" > "$folder/root" &&
     cp "$anchor/scripts/cr/shellcheck-away-there.sh" "$anchor/scripts/cr/pinned-shellcheck.sh" "$folder/send/away/scripts/cr/" && cp "$anchor/scripts/lib/prim.sh" "$folder/send/away/scripts/lib/" &&
     git show "$packed:.github/ci-image/requirements-shellcheck.txt" > "$folder/send/away/requirements-shellcheck.txt" &&
-    git archive --format=tar.gz -o "$folder/send/tree.tgz" "$packed" -- . "${skip[@]}" && tar -cf "$folder/send.tar" -C "$folder/send" away tree.tgz; }; then
+    shell_files > "$folder/files" && while IFS= read -r -d '' one; do files+=("${one#"$packed":}"); done < "$folder/files" &&
+    GIT_LITERAL_PATHSPECS=1 git archive --format=tar.gz -o "$folder/send/tree.tgz" "$packed" -- "${files[@]}" && tar -cf "$folder/send.tar" -C "$folder/send" away tree.tgz; }; then
     echo "the shell files cannot be packed" >&2
     exit 1
 fi

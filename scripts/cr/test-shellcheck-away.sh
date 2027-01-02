@@ -49,7 +49,7 @@ chmod +x "$t/bin/ssh" "$t/bin/instabox" "$t/bin/timeout" && program "$t/box/.cac
 export PATH="$t/bin:$PATH"
 machine() { printf '{"machines":[{"id":"me","sshAlias":"localhost","capabilities":["shell"],"enabled":true}%s]}\n' "$1" > "$HIMMEL_MACHINES_CONFIG"; }
 other=',{"id":"off","sshAlias":"dead","capabilities":["shell"],"enabled":false},{"id":"m","sshAlias":"mac","capabilities":["shell"],"enabled":true}'
-cd "$t/work" && git init -q && echo ok > lib/a.sh && echo notes > notes.md && mkdir -p away/scripts/cr && echo "echo '[]'" > away/scripts/cr/shellcheck-away-there.sh && mkdir -p .github/ci-image && cp "$pins" .github/ci-image/ || exit 2
+cd "$t/work" && git init -q && echo ok > lib/a.sh && echo notes > notes.md && echo plain > app.cfg && printf '#!/bin/sh\n' > tool && echo 'external-sources=true' > .shellcheckrc && mkdir -p away/scripts/cr && echo "echo '[]'" > away/scripts/cr/shellcheck-away-there.sh && mkdir -p .github/ci-image && cp "$pins" .github/ci-image/ || exit 2
 commit() { git add -A && git -c user.name=t -c user.email=t@localhost commit -qm "${1:-x}"; }
 commit || exit 2
 bad=0
@@ -75,7 +75,7 @@ if ! command -v free > /dev/null || [ "$(free -g | awk 'NR == 2 { print $7 }')" 
     sleep 3; kill -0 "$waits" 2> /dev/null; say "with both places taken it waits"
     for n in $(jobs -p); do kill "$n"; done
 fi
-[ ! -e "$(head -n 1 "$t/called")/notes.md" ]; say "a page of text is not copied"
+there=$(head -n 1 "$t/called"); [ "$(cd "$there" && find . -type f | sort | paste -sd ' ' -)" = './.shellcheckrc ./away/scripts/cr/shellcheck-away-there.sh ./lib/a.sh ./tool' ]; say "only shell files and the settings of ShellCheck are copied"
 bash "$away" close "$t/a"; [ "$(copies)" = 0 ]; say "the copy is removed"
 mkdir "$FAR/.himmel-shellcheck.old" "$FAR/.himmel-shellcheck.new" && touch -t 202001010000 "$FAR/.himmel-shellcheck.old"
 bash "$away" open "$t/d" > /dev/null; [ ! -e "$FAR/.himmel-shellcheck.old" ] && [ -e "$FAR/.himmel-shellcheck.new" ]; say "a copy that a killed check left is removed after a day, a newer one stays"
