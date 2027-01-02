@@ -13,7 +13,9 @@ Complete checklist for getting a new machine to full working state.
 | **Beta** | macOS (Apple Silicon) | himmel installs and runs on a Mac with Apple Silicon: see [macOS clean install](#macos-clean-install-end-to-end). Intel Macs are not supported. The test suites are run on a Mac by hand, not on every PR. Some suites need Linux-only tools (`flock`, `/proc`, GNU `sed`) and do not pass on macOS. The README support matrix uses the same tiers. |
 | **Not supported** | Windows | Windows is not supported. |
 
-**Install channels:** release tarball (`himmel-<version>-linux.tar.gz` + `.sha256`, Linux): **supported**, download from the [releases page](https://github.com/yotamleo-org/Himmel/releases), updating in [updating.md](updating.md); `git clone` + `himmelctl install`: supported; plugin marketplace (`marketplace/plugins/*`): supported, through the Claude Code plugin marketplace (`claude plugin install/update/uninstall`), not `himmelctl`; AUR: **landed** (recipe in [`packaging/aur/`](../../packaging/aur/)); brew: not supported, reopens only if a shared macOS/Linux tap becomes worthwhile; nix / deb / rpm: not supported, reopen on user-driven demand.
+**Git host:** himmel works with GitHub, with plain local git, or with no Git host.
+
+**Install channels:** release tarball (`himmel-<version>-linux.tar.gz` + `.sha256`, Linux): **supported**, download from the [releases page](https://github.com/yotamleo-org/Himmel/releases), updating in [updating.md](updating.md); `git clone` + `himmelctl install`: supported; plugin marketplace (`marketplace/plugins/*`): supported, through the Claude Code plugin marketplace (`claude plugin install/update/uninstall`), not `himmelctl`; Arch: a recipe to build the package yourself, in [`packaging/aur/`](../../packaging/aur/), **not on the AUR yet**; brew: not supported, reopens only if a shared macOS/Linux tap becomes worthwhile; nix / deb / rpm: not supported, reopen on user-driven demand.
 
 See [`docs/internals/harness-compat.md`](../internals/harness-compat.md) for the
 same tiering applied to hook/skill/agent compatibility.
@@ -24,7 +26,7 @@ The tool floors are the table in [§1](#1-required-environment); `scripts/instal
 
 | OS/distro | Shell | node / bun | Install channels | Proof |
 |---|---|---|---|---|
-| Linux (Ubuntu/Debian/Arch/Fedora) | bash 3.2+ | node 18+ to build, 20.17+ to push · bun 1.0+ | tarball, `git clone` + `himmelctl install`, plugin marketplace, AUR | [green CI on `main`](https://github.com/yotamleo-org/Himmel/actions/workflows/ci.yml?query=branch%3Amain), a per-PR required check |
+| Linux (Ubuntu/Debian/Arch/Fedora) | bash 3.2+ | node 18+ to build, 20.17+ to push · bun 1.0+ | tarball, `git clone` + `himmelctl install`, plugin marketplace, Arch recipe | [green CI on `main`](https://github.com/yotamleo-org/Himmel/actions/workflows/ci.yml?query=branch%3Amain), a per-PR required check |
 | macOS | bash 3.2 (4+ via `brew install bash`) | same as Linux | `git clone` + `himmelctl install`, plugin marketplace (no tarball: it is a Linux file) | checked by hand on a Mac |
 
 ---
@@ -39,7 +41,7 @@ The tool floors are the table in [§1](#1-required-environment); `scripts/instal
 |---|---|---|
 | `bash` | 3.2 | macOS ships bash 3.2, and himmel's scripts run on it; the one bash-4 exception is listed [below](#scripts-requiring-bash-4) |
 | `git` | 2.31+ | Worktrees and `git rev-parse --path-format=absolute` |
-| `node` | 18+ to build · **20.17+ to push** | Jira plugin build + plugin-install workflow. The pre-push signature gate needs npm 11, whose own engine floor is `^20.17.0 \|\| >=22.9.0`, so a node-18 box can build and commit but cannot push. |
+| `node` | 18+ to build · **20.17+ to push** · **22.18+ for the status line** | Jira plugin build + plugin-install workflow, status line. On an older node the status line shows only a line that asks for 22.18. The pre-push signature gate needs npm 11, whose own engine floor is `^20.17.0 \|\| >=22.9.0`, so a node-18 box can build and commit but cannot push. |
 | `npm` | 11+ (needs node `^20.17.0 \|\| >=22.9.0`) | Lockfile audit hooks + plugin install. NOT bundled on Debian/Ubuntu, and apt's own `npm` is 9.2 — old enough that its expired registry key fails `npm audit signatures` on every push. See the Linux table. |
 | `bun` | 1.0+ | Runs the handover armed-resume resolver, the qmd search index, the Telegram bridge, and the obsidian-triage tools. Install: `curl -fsSL https://bun.sh/install \| bash` |
 | `python3` | 3.10+ | `realpath -m` fallback (macOS) + JSON helpers. PEP 668 (Ubuntu 24.04+) blocks system pip — use `uv` or `pipx` for pre-commit. |
@@ -57,7 +59,7 @@ The tool floors are the table in [§1](#1-required-environment); `scripts/instal
 | Tool | How |
 |---|---|
 | `realpath -m` (coreutils) | Default on most distros. |
-| `shellcheck`, `gitleaks` | `sudo apt-get install -y shellcheck gitleaks`. Both are real apt packages on Ubuntu — the tarball is only needed on distros that do not package gitleaks. Used by pre-commit. |
+| `shellcheck`, `gitleaks` | `sudo apt-get install -y shellcheck gitleaks`. Both are real apt packages on Ubuntu — the tarball is only needed on distros that do not package gitleaks. `gitleaks` runs at a commit, `shellcheck` before an upload. |
 | `shfmt` | `sudo apt-get install -y shfmt` (macOS `brew install shfmt`, Arch `sudo pacman -S shfmt`). Needed: `setup.sh` stops without it, and the Bash guards that parse commands with it deny what they cannot read without it, among them a command that names a stash, ref-plumbing or graphify verb. CI pins 3.15.0. |
 | `timeout` or `gtimeout` (coreutils) | Default on most Linux distros (`sudo apt-get install -y coreutils`, Arch `sudo pacman -S coreutils`); macOS `brew install coreutils`. Either name is enough. Needed: `setup.sh` stops without one. Himmel's own stand-in takes over where it can, and other checks and jobs run without a time limit or are skipped. |
 | `ffmpeg`, `rg`, `fd` | `sudo apt-get install -y ffmpeg ripgrep fd-find` (Arch `sudo pacman -S ffmpeg ripgrep fd`). `setup.sh` goes on without them and prints this command; the doctor warns (`C155`). Notes from videos need `ffmpeg`. On Ubuntu `fd` is called `fdfind`; either name is enough. |
@@ -237,11 +239,8 @@ and `himmelctl status` goes green on them.
 lists rows for opt-in capabilities that were never selected. Reds for
 `rtk` and `telegram-bridge` simply mean those
 optional pieces are not set up; none of them blocks the core loop. A clean
-starter install's optional Jira (`jira-env-keys`) and Bitbucket
-(`bitbucket-cli-build`, unless the repo's `origin` is on Bitbucket Cloud or
-`FORGE=bitbucket`, where an unbuilt CLI stays red) rows, and a not-yet-created
-inline `handovers/` dir
-(`handover-wiring`), read `n/a`, not red; the
+starter install's optional Jira row (`jira-env-keys`) and a not-yet-created
+inline `handovers/` dir (`handover-wiring`) read `n/a`, not red; the
 `himmelctl status` count line says how many `n/a` rows were wanted but not set
 up.
 
@@ -257,13 +256,13 @@ already has a `.pre-commit-config.yaml`:
   without any config file.
 
 `himmelctl status` reports `pre-commit-hooks` as red when the installed hooks are
-framework stubs with no config to run. Ticket discipline itself is default-on.
+framework stubs with no config to run.
 
 Two things to know once they are placed:
 
-- **Ticket discipline is on by default.** The commit-msg gate enforces
-  conventional-commit *shape* always, and a ticket reference unless you opt
-  out. The pattern comes from `TICKET_ID_PATTERN` if set, else
+- **Ticket discipline starts with your ticket system.** The commit-msg gate
+  enforces conventional-commit *shape* always, and a ticket reference once you
+  chose a tracker, a Jira key or an own pattern. The pattern comes from `TICKET_ID_PATTERN` if set, else
   `JIRA_PROJECT_KEY` (`PROJECT-123`), else himmel's own `#N` enumeration
   (`#123`). That enumeration *is* the ticket system for a repo without Jira,
   not a relaxed fallback, and `/handover new-epic` / `/handover new-task`
@@ -598,8 +597,7 @@ between: a mount over a folder in use hides the files of running sessions.
 
 After the restart `findmnt -T /tmp/claude-<uid>` shows the disk's file system. The folder is
 emptied at every restart, and files older than 10 days are removed, as in `/tmp`. Nothing caps
-its size, and the health check's `/tmp` line no longer counts it; `df -h /tmp/claude-<uid>` shows
-how full the disk under it is.
+its size; the health check has a line of its own for it that says how full the disk under it is.
 
 `nofail` lets the computer start when the mount fails, and `x-systemd.before` means that no
 desktop login, and so no T3 Code, starts before the mount was tried; the user's services that run
@@ -721,7 +719,7 @@ pin, checked (advisory, never a hard fail) by `/himmel-doctor`.
 | macOS | `launchctl setenv OLLAMA_NO_CLOUD 1` (current login session) — also add `export OLLAMA_NO_CLOUD=1` to your shell profile so it survives reboots |
 | Linux | Add `export OLLAMA_NO_CLOUD=1` to your shell profile, or if `ollama` runs as a systemd user service, a drop-in: `systemctl --user edit ollama.service` → `Environment=OLLAMA_NO_CLOUD=1` |
 
-For the full inventory (optional Bitbucket, Confluence and VM keys,
+For the full inventory (optional Confluence and VM keys,
 the automated review / `pr-check` critic profile (`CR_PROFILE`), handover/AFK (unattended) mode tuning,
 Telegram bridge flags, and the SESSION-ONLY guardrail-bypass list), read the
 annotated [`.env.example`](../../.env.example); it is the single source of
@@ -880,7 +878,7 @@ tool (git/jq/python3, or a JS package manager) is auto-fetched via the platform
 package manager when possible, else the wizard fails loud and points you at
 the required-environment table.
 
-With `--ask-all`, or on a computer where the installer has run before, the wizard asks about the profile (`starter`, `luna`, `operator` or `custom`; it only
+With `--ask-all`, or on a computer where the installer has run before, the wizard asks, among others, about the profile (`starter`, `luna`, `operator` or `custom`; it only
 seeds the default answer at each later question), the scope
 (`project` or `user`, asked only on a computer that already has himmel for every project), the vault, the handover mode, lanes, always-on,
 the test VM (only when a scheduled job needs it), cadences, the PHI declaration, the Telegram bridge, the secrets walk and
@@ -980,11 +978,9 @@ inventory. Non-selected optional lanes whose real probes succeed remain visible
 under `suppressed-by-profile`; they are physically available but not routable.
 No `profileAllowlist` means the pre-profile resolver behaviour is unchanged.
 
-**Node-less (clean) machine?** `himmelctl install` itself needs node. Run the
-bootstrap shim first. It installs node (+ bun on macOS via brew; apt has no
-bun package, so Linux gets node + npm and bun stays an optional post-bootstrap
-step) via the platform package manager (brew/apt) then hands off to
-`himmelctl install` (himmelctl's own preflight covers every other tool):
+**Node-less (clean) machine?** `himmelctl install` itself needs node. The
+bootstrap shim starts it when node is there. Without node it names everything
+that is missing, with the line to install it, and stops; it installs nothing:
 
 ```bash
 # your own project: change this path
@@ -999,7 +995,7 @@ bash ~/himmel/scripts/himmelctl/bootstrap.sh
 > toolchain (git, python, jq, shellcheck, gitleaks, nvm+node, uv, the Claude CLI, rtk) but no
 > longer wires himmel or luna itself: it prints a deprecation notice and delegates the
 > wiring to `himmelctl bootstrap` → `himmelctl install`. Prefer `himmelctl install` on a
-> machine that already has node, or the bootstrap shim on one that doesn't.
+> machine that already has node; on one that doesn't, the bootstrap shim names what to install.
 
 What the wizard runs under the hood no longer depends on a role (that
 fork was removed): `scripts/adopt.sh` (the portable-core flow; see
@@ -1012,22 +1008,21 @@ himmel for every project it also installs the plugins and wires the statusline,
 (user scope; see §4b); on a new computer it sets only the session history period in your user settings.
 
 > **Build artifacts are gitignored: build them after cloning.**
-> `scripts/jira/dist/index.js` and `scripts/bitbucket/dist/index.js` are TypeScript
-> build outputs, NOT tracked. A fresh clone has no `dist/`, so a direct
+> `scripts/jira/dist/index.js` is a TypeScript
+> build output, NOT tracked. A fresh clone has no `dist/`, so a direct
 > `node scripts/jira/dist/index.js list` dies with `MODULE_NOT_FOUND`. `bash scripts/setup.sh`
-> builds them (step `[3/9]`, Jira + Bitbucket CLIs). If you skip setup, build by hand:
+> builds it (step `[3/9]`). If you skip setup, build by hand:
 > ```bash
 > cd ~/himmel
 > # with bun instead of npm: bun install && bun run build
-> cd scripts/jira && npm install && npm run build && cd ../..
+> cd scripts/jira && npm ci && npm run build && cd ../..
 > # verify
 > node scripts/jira/dist/index.js list
-> # same shape for the Bitbucket CLI: cd scripts/bitbucket && npm install && npm run build
 > ```
 > (Needs Node 18+ with npm, OR bun; see [§1](#1-required-environment).)
 
 To **update** an existing checkout later, run `cd ~/himmel && bash scripts/himmel-update.sh` (inside Claude Code, once `himmel-ops` is installed, `/himmel-ops:himmel-update` runs the same engine):
-`git pull` is what delivers himmel updates; marketplace `autoUpdate` does not.
+Updating the himmel checkout is what delivers himmel updates; marketplace `autoUpdate` does not, while the marketplace is a folder of that checkout (the normal setup).
 See [`updating.md`](updating.md).
 
 ### `himmelctl status` — read-only install-state check
@@ -1462,28 +1457,17 @@ Hooks: `gitleaks` (secrets scan) + standard hooks. Luna-specific rules live in `
 
 > Vault not at `~/Documents/luna`, or want to route a repo's session notes to a different vault? Point the end-session-wiki capture at it; see [Choosing the target vault](../luna/end-session-wiki.md#choosing-the-target-vault) (and §7 below).
 
-### 5a. Optional — Obsidian Web Clipper templates
+### 5a. Optional — Obsidian Web Clipper
 
-If you'll be clipping web pages into Luna (X posts, articles, Reddit threads, newsletters, YouTube videos), install the Obsidian Web Clipper Chrome extension + drop in the 6 pre-built JSON templates that ship with Luna. **Skip if you only want to use Luna for native notes.**
+To save web pages into your vault, use Obsidian's own browser extension. **Skip if you only want to use Luna for native notes.**
 
-```bash
-# Templates ship in the Luna repo:
-ls ~/Documents/luna/_Templates/Web-Clipper/import/
-# 01-General-Article.json, 02-Research-Article.json, 03-Tweet.json,
-# 04-Reddit-Thread.json, 05-Newsletter.json, 06-YouTube-Video.json,
-# README.md
-```
+1. Install [Obsidian Web Clipper](https://obsidian.md/clipper) in your browser.
+2. Open its settings and choose the **Default** template.
+3. Set the note location to `Clippings`.
+4. Keep the property `source` and add two more: `type` with the value `article`, and `date_clipped` with the value `{{date}}`.
+5. Clip a page and check that the note lands in `Clippings/` and its header holds all three.
 
-Install:
-
-1. Install [Obsidian Web Clipper](https://obsidian.md/clipper) from the Chrome Web Store.
-2. Extension icon → **Settings** (gear) → scroll to **Templates**.
-3. **Drag and drop** all 6 `.json` files from `~/Documents/luna/_Templates/Web-Clipper/import/` onto the Templates list. Six templates appear: names, triggers, properties, body all wired up.
-4. Mark **General Article** as Default template (it has no triggers → fires when no other template matches).
-5. Confirm `path: "Clippings"` matches Luna's `Clippings/` folder (or change in extension settings).
-6. Smoke-test: clip any `x.com/...` URL → confirm Tweet template fires + note lands in `Clippings/`.
-
-The drag-and-drop is the entire install. Trigger tables + post-install tuning live in luna at `_Templates/Web-Clipper/import/README.md`; the *why* behind each section lives in luna at `30-Resources/Tech/Obsidian Web Clipper Templates.md` (both in the luna repo, not linkable from himmel).
+`/harvest-clips` and `/triage-clips` skip a clip without `type`. For a template of your own for another kind of page, the other known values are `research`, `tweet`, `reddit`, `newsletter` and `youtube`.
 
 Triage of clipped notes (action items / labels / Related Notes hygiene) is implemented as the **`obsidian-triage`** plugin shipped from himmel's marketplace; see §6 below for install. The handover is tracked in the operator's private handover repo.
 
@@ -1498,7 +1482,7 @@ Plugins live at `~/.claude/plugins/`. Different install methods per plugin: read
 | Plugin | Source | Install method | Why |
 |--------|--------|----------------|-----|
 | `handover` | himmel marketplace | `/plugin install` after adding himmel marketplace | Handover doc workflows for cross-session continuity |
-| `obsidian-triage` | himmel marketplace | `/plugin install` after adding himmel marketplace | Autonomous triage of Web Clipper output: `/triage-clips` + `/synthesize-clips`. Required only if you set up the Web Clipper templates in §5a |
+| `obsidian-triage` | himmel marketplace | `/plugin install` after adding himmel marketplace | Autonomous triage of Web Clipper output: `/triage-clips` + `/synthesize-clips`. Required only if you set up the Web Clipper in §5a |
 
 ### Two-tier plugin profile: ALWAYS / ON-DEMAND / NOT INSTALLED
 

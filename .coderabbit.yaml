@@ -93,8 +93,7 @@ reviews:
         arrays, no mapfile, no ${var,,}. Scripts run on macOS and Linux — flag
         GNU-only flags and non-portable constructs, EXCEPT in files whose header
         declares `Linux-only` (station, VM and systemd tooling), where GNU forms
-        are intended. Windows/PowerShell/Git Bash/WSL portability is out of
-        scope (Windows support is parked): do not raise it.
+        are intended. Linux and macOS are the only systems: do not raise others.
         Not GNU-only (do not flag): `find -mindepth/-maxdepth`, bare
         `mktemp -d` (macOS treats it as `-t tmp`; templates are house style,
         not a correctness bug). DO flag `\s`/`\d` inside `grep -E`/`sed -E`

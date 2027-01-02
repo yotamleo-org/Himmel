@@ -29,7 +29,6 @@ refute_contains() {
 }
 
 TMP_ROOT=$(mktemp -d)
-if command -v cygpath >/dev/null 2>&1; then TMP_ROOT=$(cygpath -m "$TMP_ROOT"); fi
 
 HROOT="$TMP_ROOT/handover"; mkdir -p "$HROOT"
 export HANDOVER_DIR="$HROOT"
@@ -215,7 +214,7 @@ refute_contains "glob did NOT expand to a filename" "sentinel-file" "$out"
 
 echo "TEST 20: atomic write leaves no .tmp artifact"
 bash "$SCRIPT" write --ticket ACME-477 --cwd "$REPO" --next-step "x" >/dev/null 2>&1
-if find "$HROOT/breadcrumbs" -name '*.tmp.*' 2>/dev/null | grep -q .; then
+if grep -q . < <(find "$HROOT/breadcrumbs" -name '*.tmp.*' 2>/dev/null); then
     fail "write left a .tmp.* artifact"
 else
     pass "no .tmp.* leftover after atomic write"

@@ -137,7 +137,7 @@ function expandHomeForCtx(p, ctx) {
   if (typeof p !== 'string' || p === '') return p;
   const home = (ctx.env && ctx.env.HOME) || os.homedir();
   if (p === '~') return home;
-  if (p.slice(0, 2) === '~/' || p.slice(0, 2) === '~\\') return path.join(home, p.slice(2));
+  if (p.slice(0, 2) === '~/') return path.join(home, p.slice(2));
   return p;
 }
 
@@ -195,9 +195,9 @@ function parseDotEnv(raw) {
 const STATUSLINE_COMMAND_RE = /^(\S+)\s+"([^"]+)"$/;
 const STATUSLINE_GUARDED_RE = /^\[ -f "([^"]+)" \] && exec (\S+) "([^"]+)" \|\| true$/;
 
-const HIMMEL_STATUSLINE_RE = /[\\/](marketplace[\\/]plugins[\\/]claude-hud[\\/]dist[\\/]index\.js|scripts[\\/](statusline[\\/]bin[\\/]statusline|where-are-we[\\/]statusline)\.sh)$/;
+const HIMMEL_STATUSLINE_RE = /\/(marketplace\/plugins\/claude-hud\/dist\/index\.js|scripts\/(statusline\/bin\/statusline|where-are-we\/statusline)\.sh)$/;
 
-const ANY_HIMMEL_STATUSLINE_RE = /(?:^|[\s"'\\/])(?:marketplace[\\/]plugins[\\/]claude-hud[\\/]dist[\\/]index\.js|scripts[\\/](?:statusline[\\/]bin[\\/]statusline|where-are-we[\\/]statusline)\.sh)(?:$|[\s"'|;&])/;
+const ANY_HIMMEL_STATUSLINE_RE = /(?:^|[\s"'\\/])(?:marketplace\/plugins\/claude-hud\/dist\/index\.js|scripts\/(?:statusline\/bin\/statusline|where-are-we\/statusline)\.sh)(?:$|[\s"'|;&])/;
 
 function isOtherHimmelStatusLine(script, ctx) {
   if (!HIMMEL_STATUSLINE_RE.test(script)) return false;
@@ -237,7 +237,7 @@ function getClaudeConfigDirForHud(ctx) {
 
 function isHudRendererScript(scriptPath) {
   return typeof scriptPath === 'string'
-    && /(^|[\\/])marketplace[\\/]plugins[\\/]claude-hud[\\/]dist[\\/]index\.js$/.test(scriptPath);
+    && /(^|\/)marketplace\/plugins\/claude-hud\/dist\/index\.js$/.test(scriptPath);
 }
 
 function isHudPlainObject(v) {
@@ -311,16 +311,9 @@ function verifyHudConfig(command, ctx) {
   return null;
 }
 
-function isWindowsShapedPath(p) {
-  return typeof p === 'string' && (/^[a-zA-Z]:/.test(p) || (p.indexOf('\\') !== -1 && p.indexOf('/') === -1));
-}
-
 function normalizeProjectPath(p) {
   if (typeof p !== 'string') return p;
-  const windowsShaped = isWindowsShapedPath(p);
-  const slashed = windowsShaped ? p.replace(/\\/g, '/') : p;
-  const resolved = path.resolve(slashed);
-  return windowsShaped ? resolved.replace(/\/+$/, '') : resolved;
+  return path.resolve(p);
 }
 
 function isUsablePath(p) {
@@ -757,7 +750,7 @@ function collectHookCommands(hooksArray) {
 }
 
 function runsHimmelHook(command, name) {
-  return command.replaceAll('\\', '/').includes(`scripts/hooks/${name}.sh`);
+  return command.includes(`scripts/hooks/${name}.sh`);
 }
 
 function projectLayerOwnsTrio(item, ctx) {
@@ -864,7 +857,7 @@ function spawnBashProbe(args, opts) {
   const bin = resolveProbeBash(options.env);
   if (!bin) {
     return {
-      error: new Error('no usable bash found — on Windows the PATH `bash` is the System32 WSL launcher, which cannot read repo paths; install Git Bash or set HIMMELCTL_BASH'),
+      error: new Error('no usable bash found — install bash or set HIMMELCTL_BASH'),
       status: null,
       signal: null,
       stdout: '',
@@ -1116,7 +1109,7 @@ function probeBashDep(ctx) {
   const env = ctx.env || process.env;
   const bash = resolveProbeBash(env);
   if (!bash) {
-    return { actual: 'absent', detail: 'no usable bash found — on Windows the PATH `bash` is the System32 WSL launcher, which cannot read repo paths; install Git Bash or set HIMMELCTL_BASH' };
+    return { actual: 'absent', detail: 'no usable bash found — install bash or set HIMMELCTL_BASH' };
   }
   const proofPath = path.resolve(ctx.repoRoot, 'scripts/guardrails/lib.sh');
   if (!fs.existsSync(proofPath)) return { actual: 'present', detail: `${bash} (presence only — ${proofPath} not in this checkout)` };
@@ -1125,7 +1118,7 @@ function probeBashDep(ctx) {
   if (r.timedOut) return { actual: 'degraded', detail: `bash probe timed out after ${probeTimeoutSecs(r)}s` };
   if (r.error) return { actual: 'absent', detail: `spawn error: ${r.error.message}` };
   if (r.status !== 0) {
-    return { actual: 'degraded', detail: `${bash} is on PATH but cannot source ${proofPath} (rc=${r.status}) — it cannot run repo scripts (a WSL bash handed a Windows-form path fails exactly this way)` };
+    return { actual: 'degraded', detail: `${bash} is on PATH but cannot source ${proofPath} (rc=${r.status}) — it cannot run repo scripts` };
   }
   return { actual: 'present', detail: bash };
 }
@@ -1291,8 +1284,7 @@ function isUsableFile(p, { execCheck } = {}) {
 }
 
 function whichExecutable(tool, env) {
-  const rawPath = ('PATH' in env) ? env.PATH : (('Path' in env) ? env.Path : '');
-  for (const dir of String(rawPath || '').split(path.delimiter)) {
+  for (const dir of String(env.PATH || '').split(path.delimiter)) {
     if (!dir) continue;
     const candidate = path.join(dir, tool);
     if (isUsableFile(candidate, { execCheck: true }).ok) return candidate;
@@ -1371,13 +1363,13 @@ function probePythonInterpreter(item, ctx) {
     HIMMEL_PROBE_PY_SCRIPT: `import sys; print(${JSON.stringify(marker)})`,
   });
   const r = spawnBashProbe(['-c', '"$HIMMEL_PROBE_PY_CMD" -c "$HIMMEL_PROBE_PY_SCRIPT"'], { env: envForSpawn, encoding: 'utf8' });
-  if (r.timedOut) return { actual: 'degraded', detail: `'${cmd}' timed out after ${probeTimeoutSecs(r)}s — interpreter stub? (Windows Store alias, WSL shim)` };
+  if (r.timedOut) return { actual: 'degraded', detail: `'${cmd}' timed out after ${probeTimeoutSecs(r)}s — interpreter stub?` };
   if (r.error) return { actual: 'degraded', detail: `spawn error: ${r.error.message}` };
   if (r.status === 127) return { actual: 'absent', detail: `'${cmd}' not found on PATH` };
   if (r.status !== 0 || (r.stdout || '').trim() !== marker) {
     return {
       actual: 'degraded',
-      detail: `'${cmd}' resolved but did not run a real interpreter (rc=${r.status}, stdout=${JSON.stringify((r.stdout || '').trim())}) — likely a Windows Store alias or a broken stub`,
+      detail: `'${cmd}' resolved but did not run a real interpreter (rc=${r.status}, stdout=${JSON.stringify((r.stdout || '').trim())}) — likely a broken stub`,
     };
   }
   return { actual: 'present', detail: `${cmd} runs (PYTHONHOME=${('PYTHONHOME' in env) ? env.PYTHONHOME : '(unset)'})` };
@@ -1784,8 +1776,7 @@ function walkForSalusMarker(startDir) {
 
 function normalizeForPhiMatch(p) {
   const { expandHome } = require('./status-report.js');
-  const normalized = path.resolve(expandHome(p)).replace(/\\/g, '/');
-  return normalized;
+  return path.resolve(expandHome(p));
 }
 
 function vaultListedInPhiRoots(vaultPath, phiRootsPath) {
@@ -1882,7 +1873,7 @@ function worstSeverity(a, b) {
 }
 
 function normalizeForPollerAnchorMatch(p) {
-  return p.replace(/\\/g, '/').toLowerCase();
+  return p.toLowerCase();
 }
 
 const QUOTED_POLLER_TOKEN_RE = /["']([^"']*poller\.ts)["']/i;
@@ -1898,7 +1889,7 @@ function extractPollerToken(line) {
 function pollerLineIsThisCheckout(line, thisCheckoutAnchor) {
   const token = extractPollerToken(line);
   if (!token) return false;
-  const sepIdx = Math.max(token.lastIndexOf('/'), token.lastIndexOf('\\'));
+  const sepIdx = token.lastIndexOf('/');
   if (sepIdx === -1) return true;
   if (!thisCheckoutAnchor) return false;
   return normalizeForPollerAnchorMatch(token) === thisCheckoutAnchor;
@@ -2017,7 +2008,7 @@ function posixCwd(pid, procRoot, env) {
 function posixCandidateIsThisCheckout(cmdline, pid, thisCheckoutAnchor, checkoutRoot, procRoot, env) {
   const token = extractPollerToken(cmdline);
   if (!token) return { counted: false };
-  const sepIdx = Math.max(token.lastIndexOf('/'), token.lastIndexOf('\\'));
+  const sepIdx = token.lastIndexOf('/');
   if (sepIdx !== -1) {
     return { counted: Boolean(thisCheckoutAnchor) && normalizeForPollerAnchorMatch(token) === thisCheckoutAnchor };
   }
@@ -2032,11 +2023,9 @@ function posixCandidateIsThisCheckout(cmdline, pid, thisCheckoutAnchor, checkout
   try { realCwd = fs.realpathSync(cwd); } catch (e) { }
   let realRoot = checkoutRoot;
   try { realRoot = fs.realpathSync(checkoutRoot); } catch (e) { }
-  const normCwd = realCwd.replace(/\\/g, '/');
-  const normRoot = realRoot.replace(/\\/g, '/');
-  if (normCwd === normRoot) return { counted: true };
-  if (normCwd.startsWith(`${normRoot}/`)) {
-    if (normCwd.slice(normRoot.length).startsWith('/.claude/worktrees/')) {
+  if (realCwd === realRoot) return { counted: true };
+  if (realCwd.startsWith(`${realRoot}/`)) {
+    if (realCwd.slice(realRoot.length).startsWith('/.claude/worktrees/')) {
       return { counted: false, excludedNote: `pid ${pid} bare-token cwd is a nested worktree checkout (${cwd})` };
     }
     return { counted: true };

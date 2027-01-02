@@ -18,7 +18,7 @@ COMMON=$(git -C "$ROOT" rev-parse --path-format=absolute --git-common-dir)
 ANCHOR="${COMMON%/.git}"
 
 gen() {
-    (cd "$ROOT" && env -u HIMMEL_REPO -u CLAUDE_CONFIG_DIR HOME="$TMP" USERPROFILE="$TMP" \
+    (cd "$ROOT" && env -u HIMMEL_REPO -u CLAUDE_CONFIG_DIR HOME="$TMP" \
         PLUGIN_PROFILES_ADAPTERS="$ROOT/scripts/guardrails/himmel-adapters.json" node "$CLI" "$1")
 }
 gen worker-impl >"$TMP/impl.json"; rc=$?

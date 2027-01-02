@@ -117,7 +117,7 @@ test("a failed read gives a failed state, never an empty answer that looks read"
 test("a good read gives all four fields, with the token in a header only", async () => {
   const good = needs({ asks: [ask("o1")] }), asked = answer(async () => Response.json(good));
   expect(await loadNeeds("token")).toEqual(good);
-  expect(asked).toEqual([{ url: "/api/status?part=needs", init: { headers: { "X-Himmel-Token": "token" }, cache: "no-store" } }]);
+  expect(asked).toEqual([{ url: "/api/status?part=needs", init: { headers: { "X-Himmel-Token": "token" }, cache: "no-store", signal: expect.any(AbortSignal) } }]);
 });
 
 test("pending questions deliver asks already received and keep them if a retry fails", async () => {
@@ -137,6 +137,16 @@ test("pending questions deliver asks already received and keep them if a retry f
 });
 
 const numbers = (html: string) => [/id="w21-bell".*?<\/button>/.exec(html)![0], /id="w21-needs".*?<\/a>/.exec(html)![0]].map((part) => /<b>([^<]*)<\/b>/.exec(part)?.[1] ?? null);
+
+test("13213: without the operator's view there is no bell and no Needs you, and no word about a list", async () => {
+  const before = globalThis.fetch;
+  globalThis.fetch = (async () => Response.json({ userView: true })) as unknown as typeof fetch;
+  try { expect(await loadNeeds("t")).toEqual({ asks: [], notReady: [], notes: [], owed: { state: "off" } }); } finally { globalThis.fetch = before; }
+  const html = barTools({ off: true });
+  expect(html).toContain("View settings");
+  expect(html).not.toMatch(/Needs you|w21-bell|Notifications/);
+  expect(barTools({ open: 0, asks: 0 })).toMatch(/Needs you/);
+});
 
 test("the bar shows a question mark for a failed read, and no number when there is nothing to count", () => {
   expect(numbers(barTools({ open: "?", asks: "?" }))).toEqual(["?", "?"]);
@@ -264,7 +274,7 @@ test("the bar counts from what it was given, and keeps the last good list over a
 });
 
 test("no number stands beside the Status tab or the Shift link", () => {
-  const html = railMarkup({ token: "ab", current: "status", layers: { chief: true, maintainer: true }, waiting: 4, needs: 4 });
+  const html = railMarkup({ current: "status", layers: { chief: true, maintainer: true }, waiting: 4, needs: 4 });
   expect(html).not.toContain("sh-badge");
 });
 
@@ -307,6 +317,12 @@ test("the operator's own list keeps its order, its headings and its numbers, and
     if (nav) Object.defineProperty(globalThis, "navigator", nav); else delete (globalThis as Record<string, unknown>).navigator;
   }
   expect(needsLine(list)).toBe("2 things you can do now, 1 for later.");
+});
+
+test("13885: with a point left out, a list with only later points does not say that there is nothing to do now", () => {
+  const asks = [point("c", "8a", { part: "Later", now: false })];
+  expect(needsLine(needs({ asks }))).toBe("Nothing to do now, 1 for later.");
+  expect(needsLine(needs({ asks, owed: { state: "ok", outsideMissing: true } }))).toBe("");
 });
 
 test("a line whose end is missing, with hidden characters or with a masked secret has no copy button and says why", () => {
@@ -391,10 +407,10 @@ test("Fleet health says why the list was not read, so the link never opens on no
   }
 });
 
-test("a missing ledger has its line in Fleet health", () => {
+test("a missing ledger is no point for the chief in Fleet health", () => {
   const box = health(needs({ owed: { state: "absent" } }));
-  expect(box.all("summary")[0].textContent).toBe("Fleet health 1 thing for the chief. You need to do nothing here.");
-  expect(lines(box)).toEqual(["There is no owed ledger on this machine.Chief acts"]);
+  expect(box.all("summary")[0].textContent).toBe("Fleet health nothing to look at.");
+  expect(lines(box)).toEqual([]);
 });
 
 const KINDS = ["failing-checks", "sources", "unowned-prs", "expired-holds", "chief-decision", "owed-proofs", "malformed"];

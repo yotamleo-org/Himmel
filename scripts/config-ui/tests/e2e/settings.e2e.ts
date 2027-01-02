@@ -1,11 +1,10 @@
-// Journey J3: the Configure page (it replaced Settings and Setup) with its four group tiles, and the Board follows the tracker source.
+// Journey J3: the Configure page (it replaced Settings and Setup) with its four group tiles.
 import { spawn, type ChildProcess } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { test, expect, type Page, type Locator } from "@playwright/test";
 import { boot, buildFeed, stopChild, type Harness, type TrackerKind } from "./fixtures";
-import { openArea } from "./nav-helper";
 import { randomBytes, scryptSync } from "node:crypto";
 import { stubKeyring } from "../keyring-stub";
 
@@ -111,7 +110,7 @@ test("J3. the Project scope categories fold, and expand on a click (proof shots 
 test("J3. the Tracker tile's Team mode switch shows off when unset, previews a dry run, and writes tracker.teamMode", async ({ page }) => {
   await open(page, "jira", "tracker");
   const on = page.locator('button[data-action="config.tracker"][data-value="on"]');
-  await expect(page.locator("#tile-tracker")).toContainText("Board · who edits this Jira project", SETUP_WAIT);
+  await expect(page.locator("#tile-tracker")).toContainText("Team mode · who edits this Jira project", SETUP_WAIT);
   await expect(page.locator('button[data-action="config.tracker"][data-value="off"]')).toHaveAttribute("aria-pressed", "true");
   const shots = process.env.E2E_SHOTS;
   await on.click();
@@ -150,20 +149,6 @@ test("J3. a switch on Configure still previews its dry-run first and runs nothin
   expect(h.argv().every((l) => l.endsWith("--dry-run")), h.argv().join("\n")).toBe(true);
 });
 
-for (const [tracker, shown] of [["none", true], ["local", false], ["jira", true]] as [TrackerKind, boolean][]) {
-  test(`J3. with the ${tracker} tracker the rail ${shown ? "shows" : "hides"} Board`, async ({ page }) => {
-    await open(page, tracker);
-    const rail = page.locator("nav.pages a");
-    await expect.poll(async () => (await rail.allTextContents()).includes("Board")).toBe(shown);
-    const labels = await rail.allTextContents();
-    expect(labels.includes("Roadmap") || labels.includes("Kanban")).toBe(false);
-    const board = rail.filter({ hasText: /^Board/ });
-    await expect(board).toBeVisible({ visible: false });
-    await openArea(page, "status");
-    await expect(board).toBeVisible({ visible: shown });
-  });
-}
-
 test("J3. at 390 px no tile makes the page scroll sideways", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 800 });
   await open(page);
@@ -196,7 +181,7 @@ test("J4. on a 3840 px screen the panel stays a readable width and every secret 
 const REMOTE_PARTS = [
   { part: 1, name: "Main bot", state: "ok", detail: "the bridge answers", command: null, guide: "docs/setup/remote-setup.md#part-1" },
   { part: 2, name: "Second part", state: "partial", detail: "half done", command: "bash second.sh status", guide: "docs/setup/remote-setup.md" },
-  { part: 3, name: "Sudo bot", state: "off", detail: "not set up (optional)", command: "sudo bash scripts/lib/afk-sudo/install.sh", guide: "docs/internals/afk-sudo.md" },
+  { part: 3, name: "Sudo bot", state: "off", detail: "not set up (optional)", command: "sudo bash scripts/lib/afk-sudo/install.sh", guide: "docs/setup/remote-setup.md#part-3" },
   { part: 4, name: "Fourth part", state: "not set", detail: "do part 1 first", command: null, guide: "" },
   { part: 5, name: "Fifth part", state: "skipped", detail: "arrives in a later update", command: null, guide: "" },
   { part: 6, name: "Sixth part", state: "error", detail: "the check failed", command: "bash scripts/remote-setup/remote-setup.sh status", guide: "" },

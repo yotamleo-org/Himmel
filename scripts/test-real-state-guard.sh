@@ -703,9 +703,18 @@ ch_env bash "$CH" notify "from a test"
 eq "C1 a test's cache-health notice appends nothing to a real bridge inbox" "$(wc -c <"$CH_INBOX" | tr -d ' ')" 0
 ch_env "$CLAUDE_STUB" bash "$CH" notify "from a session"
 has "C2 a real tick's cache-health notice appends" "$CH_INBOX" "[cache-health] from a session"
-SC="$root/scripts/cleanup/steering-cull-cadence.sh"
-SC_INBOX="$BR/consoles/chiefs.md"
-: >"$SC_INBOX"
+SC_SENT="$TMP/sc-sent"
+: >"$SC_SENT"
+mkdir -p "$TMP/sc-tree/scripts/cleanup" "$TMP/sc-tree/scripts/t3" "$FAKE_REAL/cp"
+ln -s "$root/scripts/lib" "$root/scripts/luna" "$root/scripts/lanes" "$root/scripts/cadence-cron.sh" "$TMP/sc-tree/scripts/"
+cp "$root/scripts/cleanup/steering-cull-cadence.sh" "$TMP/sc-tree/scripts/cleanup/"
+cp "$root/scripts/t3/chief-thread.sh" "$TMP/sc-tree/scripts/t3/"
+cat >"$TMP/sc-tree/scripts/t3/t3-send.sh" <<'EOF'
+#!/usr/bin/env bash
+cat >>"$SC_SENT"
+EOF
+printf '{"chiefs":{"chiefs":{"mode":"t3","state":"active","threadId":"thread-s"}}}\n' >"$FAKE_REAL/cp/chief-target.json"
+SC="$TMP/sc-tree/scripts/cleanup/steering-cull-cadence.sh"
 mkdir -p "$TMP/sc-repo"
 printf 'rule\n' >"$TMP/sc-repo/CLAUDE.md"
 cat >"$TMP/sc-claude" <<'EOF'
@@ -715,11 +724,11 @@ EOF
 printf '#!/usr/bin/env bash\necho PROCEED\n' >"$TMP/sc-pre"
 chmod +x "$TMP/sc-claude" "$TMP/sc-pre"
 sc_env() { env STEERING_CULL_CLAUDE="$TMP/sc-claude" STEERING_CULL_PREFLIGHT_CMD="$TMP/sc-pre" STEERING_CULL_BACKEND=claude-cli \
-  STEERING_CULL_STATE_DIR="$TMP/sc-state" STEERING_CULL_DATE=2026-01-01 BRIDGE_ROOT="$BR" PATH="$NODEPATH" "$@" >/dev/null 2>&1; }
+  STEERING_CULL_STATE_DIR="$TMP/sc-state" STEERING_CULL_DATE=2026-01-01 CP_STATE_DIR="$FAKE_REAL/cp" SC_SENT="$SC_SENT" PATH="$NODEPATH" "$@" >/dev/null 2>&1; }
 sc_env bash "$SC" run --repo "$TMP/sc-repo" --proposal-dir "$TMP/sc-prop" --chief chiefs
-eq "C3 a test's steering-cull proposal appends nothing to a real bridge inbox" "$(wc -c <"$SC_INBOX" | tr -d ' ')" 0
+eq "C3 a test's steering-cull proposal sends nothing to a real chief" "$(wc -c <"$SC_SENT" | tr -d ' ')" 0
 sc_env "$CLAUDE_STUB" bash "$SC" run --repo "$TMP/sc-repo" --proposal-dir "$TMP/sc-prop" --chief chiefs
-has "C4 a real tick's steering-cull proposal appends" "$SC_INBOX" "[steering-cull] proposal"
+has "C4 a real tick's steering-cull proposal is sent" "$SC_SENT" "steering-cull: proposal"
 
 echo "== doc mirror door"
 DOC="$FAKE_REAL/handovers/doc-d1.md"
@@ -945,44 +954,6 @@ rc=0; env HOME="$TMP/me-hermetic-home2" bash "$ME" --env "$TMP/me.env" --vault "
 eq "ME4 a test's --vault link into a real vault exits 77" "$rc" 77
 if [ -e "$FAKE_REAL/me-vault" ]; then fail "ME4 a test created the real vault dir"; else pass "ME4 a test created no vault dir"; fi
 
-SE="$root/scripts/cloud/setup-env.sh"
-SE_ROOT="$FAKE_REAL/cloud-root"
-mkdir -p "$TMP/cloudbin" "$TMP/stubq"
-cp "$BIN/qmd" "$TMP/stubq/qmd"
-mk_se_root() {
-  mkdir -p "$1/scripts/lib" "$1/scripts/jira/dist"
-  : >"$1/scripts/jira/dist/index.js"
-  # shellcheck disable=SC2016 # the recorder's own $* and $REC, expanded when it runs
-  printf '#!/usr/bin/env bash\nprintf "qmdb %%s\\n" "$*" >>"$REC"\n' >"$1/scripts/lib/qmd-bounded.sh"
-  chmod +x "$1/scripts/lib/qmd-bounded.sh"
-}
-mk_se_root "$SE_ROOT"
-for t in shellcheck pre-commit gitleaks; do printf '#!/usr/bin/env bash\nexit 0\n' >"$TMP/cloudbin/$t"; done
-chmod +x "$TMP/cloudbin"/*
-SE_ENV=(env PATH="$TMP/cloudbin:$PATH" HIMMEL_CLOUD_ROOT="$SE_ROOT")
-reset
-rc=0; "${SE_ENV[@]}" bash "$SE" >"$TMP/se.out" 2>&1 || rc=$?
-eq "SE1 a test's setup-env on the station exits 77" "$rc" 77
-eq "SE1 the qmd index was never touched" "$(calls qmdb)" 0
-reset
-rc=0; "${SE_ENV[@]}" "$CLAUDE_STUB" bash "$SE" >"$TMP/se.out" 2>&1 || rc=$?
-eq "SE2 a real session's setup-env exits 0" "$rc" 0
-has "SE2 a real session's setup-env indexes qmd" "$REC" "qmdb collection add"
-reset
-"${SE_ENV[@]}" bash "$SE" --dry-run >"$TMP/se.out" 2>&1
-eq "SE3 a test's --dry-run changes nothing and is not refused" "$(calls 'qmdb collection add')" 0
-has "SE3 the dry run prints its plan" "$TMP/se.out" "step=qmd-index"
-mk_se_root "$TMP/cloud-root-t"
-reset
-rc=0; env PATH="$TMP/cloudbin:$PATH" HIMMEL_CLOUD_ROOT="$TMP/cloud-root-t" bash "$SE" >"$TMP/se.out" 2>&1 || rc=$?
-eq "SE4 a real qmd with a temp root is refused" "$rc" 77
-eq "SE4 the qmd index was never touched" "$(calls qmdb)" 0
-reset
-rc=0; env PATH="$TMP/stubq:$TMP/cloudbin:$PATH" HIMMEL_CLOUD_ROOT="$SE_ROOT" bash "$SE" >"$TMP/se.out" 2>&1 || rc=$?
-eq "SE5 a stub qmd with a real root is refused" "$rc" 77
-rc=0; env PATH="$TMP/stubq:$TMP/cloudbin:$PATH" HIMMEL_CLOUD_ROOT="$TMP/cloud-root-t" bash "$SE" >"$TMP/se.out" 2>&1 || rc=$?
-eq "SE6 a stub qmd with a temp root is not refused" "$([ "$rc" = 77 ] && echo refused || echo ok)" ok
-
 rc=0; env HOME="$FAKE_REAL/lu-home" bash "$LU" apply --vault "$TMP/lu-hermetic" >"$TMP/lu.out" 2>&1 || rc=$?
 eq "LU7 a temp vault with real backups is refused on apply" "$rc" 77
 rc=0; env HOME="$FAKE_REAL/lu-home" bash "$LU" restore --vault "$TMP/lu-hermetic" >"$TMP/lu.out" 2>&1 || rc=$?
@@ -1012,7 +983,7 @@ shadow() {
   done
   rm -f "$d/$2"; cp "$root/$2" "$d/$2"
 }
-FO_SCRIPTS=(scripts/luna/vault-stall-cadence.sh scripts/luna-upgrade-all.sh scripts/setup/migrate-env-config.sh scripts/cloud/setup-env.sh)
+FO_SCRIPTS=(scripts/luna/vault-stall-cadence.sh scripts/luna-upgrade-all.sh scripts/setup/migrate-env-config.sh)
 for mode in missing crash; do
   M="$TMP/fo-$mode"
   mk_mirror "$M" "$mode"
@@ -1038,7 +1009,6 @@ for mode in missing crash; do
       */vault-stall-cadence.sh) env VAULT_STALL_STATE_DIR="$FAKE_REAL/fo-state" bash "$M/$s" run --vault "$FAKE_REAL/vs-vault" >"$TMP/fo.out" 2>&1 || rc=$? ;;
       */luna-upgrade-all.sh) bash "$M/$s" apply --vault "$FAKE_REAL/lu-vault" >"$TMP/fo.out" 2>&1 || rc=$? ;;
       */migrate-env-config.sh) env HOME="$FAKE_REAL/fo-home" bash "$M/$s" --env "$TMP/me.env" >"$TMP/fo.out" 2>&1 || rc=$? ;;
-      */setup-env.sh) env PATH="$TMP/cloudbin:$PATH" HIMMEL_CLOUD_ROOT="$SE_ROOT" bash "$M/$s" >"$TMP/fo.out" 2>&1 || rc=$? ;;
     esac
     if [ "$rc" = 77 ]; then fail "FO the guard $mode refused ${s##*/}"; else pass "FO the guard $mode does not refuse ${s##*/}"; fi
   done

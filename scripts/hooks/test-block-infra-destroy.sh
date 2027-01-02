@@ -24,9 +24,9 @@ PASS=0
 FAILED=0
 
 run_hook() {
-    local cmd="$1" json tool="${HOOK_TOOL:-Bash}"
+    local cmd="$1" json
     shift
-    json=$(jq -cn --arg c "$cmd" --arg t "$tool" '{tool_name:$t,tool_input:{command:$c}}')
+    json=$(jq -cn --arg c "$cmd" '{tool_name:"Bash",tool_input:{command:$c}}')
     if [ ! -f "$HOOK" ]; then echo 0; return; fi
     if [ $# -gt 0 ]; then
         printf '%s' "$json" | env "$@" bash "$HOOK" >/dev/null 2>&1
@@ -65,13 +65,13 @@ run_fixture() {
 
 run_fixture "$FIX/deny.tsv" 2
 run_fixture "$FIX/allow.tsv" 0
-HOOK_TOOL=PowerShell run_fixture "$FIX/deny-powershell.tsv" 2
 
 first_deny=$(head -n1 "$FIX/deny.tsv" | cut -f2)
 nl=$'\n'
 assert_rc "substitution in an unquoted heredoc denies" 2 "$(run_hook "cat <<EOF${nl}\$(terraform destroy)${nl}EOF")"
 assert_rc "wrapped substitution in a heredoc denies" 2 "$(run_hook "cat <<EOF${nl}x \$(sudo terraform destroy) y${nl}EOF")"
 assert_rc "backtick in an unquoted heredoc denies" 2 "$(run_hook "cat <<-EOF${nl}\`kubectl delete pod web-1\`${nl}EOF")"
+assert_rc "env -S split at a vertical tab denies" 2 "$(run_hook $'env -S "terraform\vdestroy"')"
 assert_rc "quoted heredoc is data" 0 "$(run_hook "cat <<'EOF'${nl}\$(terraform destroy)${nl}EOF")"
 assert_rc "verb as heredoc data beside a benign substitution" 0 "$(run_hook "cat <<EOF${nl}\$(date) terraform destroy${nl}EOF")"
 assert_rc "bypass INFRADESTROYOK=1" 0 "$(run_hook "$first_deny" INFRADESTROYOK=1)"
@@ -151,9 +151,9 @@ quoted=$(awk 'BEGIN { for (i = 0; i < 1500; i++) printf "\"a%d b\" ", i }')
 assert_rc "long quoted input allowed" 0 "$(run_hook "cat $quoted" "${bound[@]}")"
 assert_rc "long input denies a verb at the tail" 2 "$(run_hook "echo $long; terraform destroy" "${bound[@]}")"
 assert_rc "command word with too many words after it denies" 2 "$(run_hook "echo $huge" "${bound[@]}")"
-assert_rc "verb past the span window denies (flat scan)" 2 "$(HOOK_TOOL=PowerShell run_hook "kubectl $opts delete pod web-1" "${bound[@]}")"
+assert_rc "verb past the span window denies (flat scan)" 2 "$(run_hook "kubectl $opts delete pod web-1 '" "${bound[@]}")"
 edge=$(awk 'BEGIN { for (i = 0; i < 254; i++) printf "x%d ", i; printf "x254" }')
-assert_rc "exactly 256 words after a command word allowed (flat scan)" 0 "$(HOOK_TOOL=PowerShell run_hook "kubectl get $edge" "${bound[@]}")"
+assert_rc "exactly 256 words after a command word allowed (flat scan)" 0 "$(run_hook "kubectl get $edge '" "${bound[@]}")"
 heredoc=$(awk 'BEGIN { print "cat > out.md <<\047EOF\047"; for (i = 0; i < 2000; i++) print "Der Plan sagt \"erst lesen\", dann (kurz) pruefen; es ist \047gut\047 so."; print "EOF" }')
 assert_rc "heredoc of ${#heredoc} characters allowed" 0 "$(run_hook "$heredoc" "${bound[@]}")"
 elapsed=$((SECONDS - t0))

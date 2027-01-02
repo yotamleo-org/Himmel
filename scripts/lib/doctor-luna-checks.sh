@@ -47,7 +47,7 @@ _luna_clip_installed() {
 }
 
 luna_check_heartbeats() {
-    local here=0 now job f rc status err ok_ts age arm="bash $REPO_ROOT/scripts/luna/pipeline-cadence.sh arm"
+    local here=0 now job f rc status err ok_ts age why arm="bash $REPO_ROOT/scripts/luna/pipeline-cadence.sh arm"
     _luna_pipeline_installed || here=$?
     [ "$here" != 1 ] || { emit INFO C134-luna-job-heartbeats "not switched on here: no pipeline job is installed on this computer, so there is no real run on record" "$arm   # only if this computer should run the nightly jobs"; return; }
     command -v jq >/dev/null 2>&1 || { emit INFO C134-luna-job-heartbeats "jq missing — job status files not read"; return; }
@@ -80,12 +80,14 @@ luna_check_heartbeats() {
                 "tail -n 40 ~/.claude/pipeline-cadence/$job.log   # then rerun ~/.claude/pipeline-cadence/$job.sh"
             continue
         fi
-        case "$ok_ts" in ''|*[!0-9]*) emit WARN C134-luna-job-heartbeats "$job has no successful run on record (last status ${status:-?})" "tail -n 40 ~/.claude/pipeline-cadence/$job.log"; continue ;; esac
+        why=""
+        [ "$status:$err" != skipped:bank-at-threshold ] || why="; the last run was skipped because the model allowance was used up, the next run with allowance left does the work"
+        case "$ok_ts" in ''|*[!0-9]*) emit WARN C134-luna-job-heartbeats "$job has no successful run on record (last status ${status:-?})$why" "tail -n 40 ~/.claude/pipeline-cadence/$job.log"; continue ;; esac
         age=$((now - ok_ts))
         if [ "$age" -gt $((36 * 3600)) ]; then
-            emit FAIL C134-luna-job-heartbeats "$job last succeeded $(_luna_hours "$age") ago (limit 36h)" "tail -n 40 ~/.claude/pipeline-cadence/$job.log"
+            emit FAIL C134-luna-job-heartbeats "$job last succeeded $(_luna_hours "$age") ago (limit 36h)$why" "tail -n 40 ~/.claude/pipeline-cadence/$job.log"
         elif [ "$age" -gt $((26 * 3600)) ]; then
-            emit WARN C134-luna-job-heartbeats "$job last succeeded $(_luna_hours "$age") ago (limit 26h)" "tail -n 40 ~/.claude/pipeline-cadence/$job.log"
+            emit WARN C134-luna-job-heartbeats "$job last succeeded $(_luna_hours "$age") ago (limit 26h)$why" "tail -n 40 ~/.claude/pipeline-cadence/$job.log"
         else
             emit OK C134-luna-job-heartbeats "$job last succeeded $(_luna_hours "$age") ago"
         fi

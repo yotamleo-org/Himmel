@@ -20,15 +20,15 @@ work=$(mktemp -d)
 cleanup() { rm -rf "$work"; }
 trap cleanup EXIT
 
-STATE_LIB_PATH="$(winpath "$state_lib")"
-MANIFEST_PATH="$(winpath "$manifest_path")"
+STATE_LIB_PATH="$state_lib"
+MANIFEST_PATH="$manifest_path"
 export STATE_LIB_PATH MANIFEST_PATH
 
 target_dir="$work/target"; mkdir -p "$target_dir"
 home_dir="$work/home"; mkdir -p "$home_dir"
 cache_dir="$work/cache"
 
-out=$(cd "$target_dir" && HOME="$home_dir" USERPROFILE="$(winpath "$home_dir")" HIMMELCTL_CACHE_DIR="$(winpath "$cache_dir")" "$node_bin" -e "
+out=$(cd "$target_dir" && HOME="$home_dir" HIMMELCTL_CACHE_DIR="$cache_dir" "$node_bin" -e "
 const state = require(process.env.STATE_LIB_PATH);
 const manifest = JSON.parse(require('fs').readFileSync(process.env.MANIFEST_PATH, 'utf8'));
 
@@ -84,7 +84,7 @@ echo "$out" | jq -e '.after.targets | to_entries[0].value.profile == "luna"' >/d
 
 statePath="$cache_dir/state.json"
 [ -f "$statePath" ] || fail "case d: state.json was not written at $statePath"
-loaded=$(cd "$target_dir" && HOME="$home_dir" USERPROFILE="$(winpath "$home_dir")" HIMMELCTL_CACHE_DIR="$(winpath "$cache_dir")" "$node_bin" -e "
+loaded=$(cd "$target_dir" && HOME="$home_dir" HIMMELCTL_CACHE_DIR="$cache_dir" "$node_bin" -e "
 const state = require(process.env.STATE_LIB_PATH);
 console.log(JSON.stringify(state.load()));
 ")
@@ -94,7 +94,7 @@ echo "$loaded" | jq -e '.targets | to_entries[0].value.items["pre-commit-hooks"]
   || fail "case d: the preserved override should round-trip through save()/load() (got: $loaded)"
 echo "ok: case d — reconcile mutates state in place and round-trips through save()/load()"
 
-outE=$(cd "$target_dir" && HOME="$home_dir" USERPROFILE="$(winpath "$home_dir")" HIMMELCTL_CACHE_DIR="$(winpath "$cache_dir")" "$node_bin" -e "
+outE=$(cd "$target_dir" && HOME="$home_dir" HIMMELCTL_CACHE_DIR="$cache_dir" "$node_bin" -e "
 const state = require(process.env.STATE_LIB_PATH);
 const manifest = JSON.parse(require('fs').readFileSync(process.env.MANIFEST_PATH, 'utf8'));
 const answers = {
@@ -151,7 +151,7 @@ echo "$outE" | jq -e '.r3lastEnsured == null' >/dev/null \
   || fail "case e: a non-string stored lastEnsured (e.g. a number) must normalize to null, not pass through (got: $outE)"
 echo "ok: case e — lastEnsured normalizes missing/undefined/non-string to null (present in serialized JSON) while preserving any real stored string value"
 
-outF=$(cd "$target_dir" && HOME="$home_dir" USERPROFILE="$(winpath "$home_dir")" HIMMELCTL_CACHE_DIR="$(winpath "$cache_dir")" "$node_bin" -e "
+outF=$(cd "$target_dir" && HOME="$home_dir" HIMMELCTL_CACHE_DIR="$cache_dir" "$node_bin" -e "
 const state = require(process.env.STATE_LIB_PATH);
 const manifest = JSON.parse(require('fs').readFileSync(process.env.MANIFEST_PATH, 'utf8'));
 const answers = {

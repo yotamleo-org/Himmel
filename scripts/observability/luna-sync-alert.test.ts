@@ -205,8 +205,7 @@ test("buildAlertText: singular commit/file wording; zero unpushed omits the comm
 });
 
 test("statePath: default under HOME/.himmel; HIMMEL_LUNA_SYNC_ALERT_STATE override wins", () => {
-  const norm = (p: string): string => p.replace(/\\/g, "/");
-  expect(norm(statePath({ HOME: "/tmp/fake-home" }))).toBe("/tmp/fake-home/.himmel/luna-sync-alert-state.json");
+  expect(statePath({ HOME: "/fake-home" })).toBe("/fake-home/.himmel/luna-sync-alert-state.json");
   expect(statePath({ HOME: "/tmp/fake-home", HIMMEL_LUNA_SYNC_ALERT_STATE: "/tmp/state.json" })).toBe("/tmp/state.json");
 });
 
@@ -222,8 +221,7 @@ test("readState/writeState round-trip through a real tmp file; missing/corrupt f
 });
 
 test("sweeperStatusPath: default under HOME/.himmel/luna-sync; HIMMEL_LUNA_SWEEPER_STATUS override wins", () => {
-  const norm = (p: string): string => p.replace(/\\/g, "/");
-  expect(norm(sweeperStatusPath({ HOME: "/tmp/fake-home" }))).toBe("/tmp/fake-home/.himmel/luna-sync/status.json");
+  expect(sweeperStatusPath({ HOME: "/fake-home" })).toBe("/fake-home/.himmel/luna-sync/status.json");
   expect(sweeperStatusPath({ HOME: "/tmp/fake-home", HIMMEL_LUNA_SWEEPER_STATUS: "/tmp/status.json" })).toBe("/tmp/status.json");
 });
 

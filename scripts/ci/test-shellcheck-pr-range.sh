@@ -108,7 +108,7 @@ verdict() {
   fi
   local f
   for f in "$@"; do
-    printf '%s\n' "$out" | grep -Fxq -- "$f" || { bad "$name: $want list lacks $f"; return; }
+    grep -Fxq -- "$f" <<< "$out" || { bad "$name: $want list lacks $f"; return; }
   done
   ok "$name -> $want"
 }
@@ -331,7 +331,7 @@ verdict dyn_nodir FILES scripts/zzy.sh
 absent() {
   local out
   out=$(bash "$SPR" --dry-run "$BASE" 2>/dev/null) || { bad "$1: dry-run failed"; return; }
-  if printf '%s\n' "$out" | grep -Fxq -- "$2"; then bad "$1: list wrongly carries $2"; else ok "$1: list omits $2"; fi
+  if grep -Fxq -- "$2" <<< "$out"; then bad "$1: list wrongly carries $2"; else ok "$1: list omits $2"; fi
 }
 
 reset; w docs/zzrunbook.md 'reload PATH:
@@ -461,8 +461,8 @@ unset GITHUB_EVENT_NAME
 
 cfg=$ROOT/.pre-commit-config.yaml
 sc_hook=$(awk '/^  - repo:/ { on = /shellcheck-py/ } on' "$cfg")
-grep -Fxq 'default_stages: [pre-commit]' "$cfg" && grep -q 'id: shellcheck$' <<< "$sc_hook" && ! grep -q 'stages:' <<< "$sc_hook" \
-  && ok "push_has_no_shellcheck_hook: the pre-commit shellcheck hook runs at commit only, never over a push range" || bad "push_has_no_shellcheck_hook: a push would lint every file in its range, main's merged files included"
+grep -Fxq 'default_stages: [pre-commit]' "$cfg" && grep -q 'id: shellcheck$' <<< "$sc_hook" && grep -Fxq '        stages: [manual]' <<< "$sc_hook" \
+  && ok "no_shellcheck_at_commit_or_push: the shellcheck hook runs only when it is asked for" || bad "no_shellcheck_at_commit_or_push: a commit or a push would start ShellCheck on this computer"
 
 mkdir -p "$T/gshim"
 RGIT=$(command -v git)
@@ -476,16 +476,16 @@ greps=$(grep -c ' grep ' "$T/git.log")
 [ "$greps" -le 2 ] && ok "one_pass: $greps git grep call(s) for a 4-deep closure" || bad "one_pass: $greps git grep calls, want at most 2"
 
 out=$(bash "$SPR" --dry-run "$CBASE" 2>&1 >/dev/null)
-printf '%s' "$out" | grep -q 'selection took' && ok "timings: selection time is printed" || bad "timings: no selection time in: $out"
+grep -q 'selection took' <<< "$out" && ok "timings: selection time is printed" || bad "timings: no selection time in: $out"
 
 mkdir -p "$T/bin"
 cat > "$T/bin/pre-commit" <<'STUB'
 #!/usr/bin/env bash
 # stub: pre-commit run shellcheck [--show-diff-on-failure] [--all-files | --files f...]
-if [ "$*" = "run shellcheck --all-files --show-diff-on-failure" ]; then
+if [ "$*" = "run shellcheck --all-files --show-diff-on-failure --hook-stage manual" ]; then
   echo "STUB serial"; exit 0
 fi
-shift 3
+shift 5
 [ "${1:-}" = "--files" ] && shift
 printf '%s\n' "$*" >> "$STUB_LOG"
 echo "STUB shard: $#"
@@ -513,7 +513,7 @@ reset; w .shellcheckrc 'external-sources=true
 sweep; rc=$?
 [ "$rc" -eq 0 ] && ok "sweep_ok: rc 0 when every shard passes" || bad "sweep_ok: want rc 0, got $rc"
 grep -q 'STUB shard' "$T/sweep.out" && ok "sweep_ok: shard output is preserved" || bad "sweep_ok: no shard output: $(head -3 "$T/sweep.out" | tr '\n' '|')"
-grep -E 'gh-ci-cache.sh' "$T/stub.log" | grep -q 'check-ci-watch.sh' \
+grep -q 'check-ci-watch.sh' < <(grep -E 'gh-ci-cache.sh' "$T/stub.log") \
   && ok "sweep_ok: a lib and its consumer share one shard" || bad "sweep_ok: lib and consumer split: $(tr '\n' '|' < "$T/stub.log")"
 : > "$T/empty.list"; printf '\n\n' > "$T/blank.list"
 for lst in "$T/empty.list" "$T/blank.list" "$T/nolist.txt"; do
@@ -586,7 +586,7 @@ echo "$X"
 sweep4; rc=$?
 [ "$rc" -eq 0 ] && ok "closure_edge: rc 0" || bad "closure_edge: want rc 0, got $rc"
 grep -q 'parallel full sweep over [2-9]' "$T/sweep.out" && ok "closure_edge: the sweep ran with two or more bins" || bad "closure_edge: not a multi-bin sweep: $(head -3 "$T/sweep.out" | tr '\n' '|')"
-grep 'scripts/zzr/a\.sh' "$T/stub.log" | grep -q 'scripts/zzr/lib/b\.sh' \
+grep -q 'scripts/zzr/lib/b\.sh' < <(grep 'scripts/zzr/a\.sh' "$T/stub.log") \
   && ok "closure_edge: a.sh is linted with the lib it sources through \$ROOT/" || bad "closure_edge: a.sh and b.sh split across bins: $(tr '\n' '|' < "$T/stub.log" | cut -c1-300)"
 
 { mkdir -p "$T/n8" && printf '#!/bin/sh\necho 8\n' > "$T/n8/nproc" && chmod +x "$T/n8/nproc"; } || bad "sweep_cap: the nproc shim could not be set up"
@@ -610,7 +610,7 @@ echo "$X"
 '; commit_case closure_shebang_ext; : > "$T/stub.log"
 sweep4; rc=$?
 [ "$rc" -eq 0 ] && ok "closure_shebang_ext: rc 0" || bad "closure_shebang_ext: want rc 0, got $rc"
-grep 'scripts/zzl/run\.lock' "$T/stub.log" | grep -q 'scripts/zzl/lib/c\.sh' \
+grep -q 'scripts/zzl/lib/c\.sh' < <(grep 'scripts/zzl/run\.lock' "$T/stub.log") \
   && ok "closure_shebang_ext: run.lock is linted with the lib it sources" || bad "closure_shebang_ext: run.lock and c.sh split across bins: $(tr '\n' '|' < "$T/stub.log" | cut -c1-300)"
 
 reset; w .shellcheckrc 'external-sources=true
@@ -623,7 +623,7 @@ echo "$X"
 '; commit_case closure_dotfile_ext; : > "$T/stub.log"
 sweep4; rc=$?
 [ "$rc" -eq 0 ] && ok "closure_dotfile_ext: rc 0" || bad "closure_dotfile_ext: want rc 0, got $rc"
-grep 'scripts/zzd/\.json' "$T/stub.log" | grep -q 'scripts/zzd/lib/d\.sh' \
+grep -q 'scripts/zzd/lib/d\.sh' < <(grep 'scripts/zzd/\.json' "$T/stub.log") \
   && ok "closure_dotfile_ext: the dotfile is linted with the lib it sources" || bad "closure_dotfile_ext: .json and d.sh split across bins: $(tr '\n' '|' < "$T/stub.log" | cut -c1-300)"
 
 reset; w .shellcheckrc 'external-sources=true
@@ -635,7 +635,7 @@ echo "$X"
 '; commit_case closure_namepart; : > "$T/stub.log"
 sweep4; rc=$?
 [ "$rc" -eq 0 ] && ok "closure_namepart: rc 0" || bad "closure_namepart: want rc 0, got $rc"
-grep 'scripts/zzp/PKGBUILD\.md' "$T/stub.log" | grep -q 'scripts/zzp/lib/p\.sh' \
+grep -q 'scripts/zzp/lib/p\.sh' < <(grep 'scripts/zzp/PKGBUILD\.md' "$T/stub.log") \
   && ok "closure_namepart: the PKGBUILD.md is linted with the lib it sources" || bad "closure_namepart: PKGBUILD.md and p.sh split across bins: $(tr '\n' '|' < "$T/stub.log" | cut -c1-300)"
 
 w scripts/zzn/notes.md 'notes
@@ -658,7 +658,7 @@ SHELLCHECK_RANGE_KEEP_PLAN="$P" SHELLCHECK_RANGE_PY=/nonexistent/python sweep4; 
 grep -Fxq 'scripts/zzn/notes.md' "$P"/bin.* 2> /dev/null \
   && ok "classify_failsafe: notes.md is treated as shell and binned" || bad "classify_failsafe: notes.md is in no bin, the fallback did not run"
 if grep -Fxq 'scripts/zzn/notes.md' "$P"/fill.* 2> /dev/null; then bad "classify_failsafe: notes.md is still a fill member"; else ok "classify_failsafe: notes.md is not a fill member"; fi
-grep 'scripts/zzp/PKGBUILD\.md' "$T/stub.log" | grep -q 'scripts/zzp/lib/p\.sh' \
+grep -q 'scripts/zzp/lib/p\.sh' < <(grep 'scripts/zzp/PKGBUILD\.md' "$T/stub.log") \
   && ok "classify_failsafe: the PKGBUILD.md keeps its lib without a classifier" || bad "classify_failsafe: PKGBUILD.md and p.sh split across bins: $(tr '\n' '|' < "$T/stub.log" | cut -c1-300)"
 tr ' ' '\n' < "$T/stub.log" | grep -v '^$' | sort -u > "$T/shards.txt"
 git ls-files | sort > "$T/tracked.txt"
@@ -667,8 +667,8 @@ cmp -s "$T/shards.txt" "$T/tracked.txt" \
 
 cat > "$T/bin/pre-commit" <<'STUB'
 #!/usr/bin/env bash
-if [ "$*" = "run shellcheck --all-files --show-diff-on-failure" ]; then echo "STUB serial"; exit 0; fi
-shift 3
+if [ "$*" = "run shellcheck --all-files --show-diff-on-failure --hook-stage manual" ]; then echo "STUB serial"; exit 0; fi
+shift 5
 [ "${1:-}" = "--files" ] && shift
 printf '%s\n' "$*" >> "$STUB_LOG"
 case "$*" in *zzrlib/shared.sh*)
@@ -695,7 +695,7 @@ sweep4; rc=$?
   && ok "closure_shared: the finding's wiki line is printed once" || bad "closure_shared: wiki line not deduplicated: $(grep -c 'wiki/SC2034' "$T/sweep.out") copies"
 cat > "$T/bin/pre-commit" <<'STUB'
 #!/usr/bin/env bash
-if [ "$*" = "run shellcheck --all-files --show-diff-on-failure" ]; then echo "STUB serial"; exit 0; fi
+if [ "$*" = "run shellcheck --all-files --show-diff-on-failure --hook-stage manual" ]; then echo "STUB serial"; exit 0; fi
 kill -9 "$(ps -o ppid= -p $PPID)"
 STUB
 chmod +x "$T/bin/pre-commit"
@@ -704,7 +704,7 @@ sweep; rc=$?
 
 cat > "$T/bin/pre-commit" <<'STUB'
 #!/usr/bin/env bash
-if [ "$*" = "run shellcheck --all-files --show-diff-on-failure" ]; then echo "STUB serial"; exit 0; fi
+if [ "$*" = "run shellcheck --all-files --show-diff-on-failure --hook-stage manual" ]; then echo "STUB serial"; exit 0; fi
 echo "STUB shard"
 exit 0
 STUB
@@ -735,8 +735,8 @@ rm -f "$T/shim/cat"
 
 cat > "$T/bin/pre-commit" <<'STUB'
 #!/usr/bin/env bash
-if [ "$*" = "run shellcheck --all-files --show-diff-on-failure" ]; then echo "STUB serial"; exit 0; fi
-shift 3
+if [ "$*" = "run shellcheck --all-files --show-diff-on-failure --hook-stage manual" ]; then echo "STUB serial"; exit 0; fi
+shift 5
 [ "${1:-}" = "--files" ] && shift
 printf '%s\n' "$*" >> "$STUB_LOG"
 case "$*" in *bad*) exit 1 ;; esac
@@ -906,8 +906,8 @@ BASE=$SBASE verdict_exact unquoted_comment scripts/zzs/hc.sh scripts/zzs/other/h
 
 cat > "$T/bin/pre-commit" <<'STUB'
 #!/usr/bin/env bash
-if [ "$*" = "run shellcheck --all-files --show-diff-on-failure" ]; then echo "STUB serial"; exit 0; fi
-shift 3
+if [ "$*" = "run shellcheck --all-files --show-diff-on-failure --hook-stage manual" ]; then echo "STUB serial"; exit 0; fi
+shift 5
 [ "${1:-}" = "--files" ] && shift
 printf '%s\n' "$*" >> "$STUB_LOG"
 echo "STUB shard: $#"
@@ -1029,8 +1029,13 @@ want_linted cache_indented_config "${ALLSH[@]}"
 grep -q 'no shellcheck-py hook block' "$T/sweep.err" && ok "cache_indented_config: an unreadable hook block turns the cache off" || bad "cache_indented_config: no report: $(head -3 "$T/sweep.err" | tr '\n' '|')"
 
 cache_fixture; csweep
-cp "$SPR" "$T/spr-copy.sh"; printf 'true\n' >> "$T/spr-copy.sh"
-CSPR="$T/spr-copy.sh" csweep
+mkdir -p "$T/spr-copy/ci"; ln -s "$ROOT/scripts/lib" "$T/spr-copy/lib"
+cp "$SPR" "$T/spr-copy/ci/spr.sh"; printf 'true\n' >> "$T/spr-copy/ci/spr.sh"
+CSPR="$T/spr-copy/ci/spr.sh" csweep
+want_skipped cache_script_edit_elsewhere "${ALLSH[@]}"
+sed 's/^sweep_lint() {$/&\n  : edited/' "$SPR" > "$T/spr-copy/ci/spr.sh"
+cmp -s "$SPR" "$T/spr-copy/ci/spr.sh" && bad "cache_script_edit: sweep_lint was not edited"
+CSPR="$T/spr-copy/ci/spr.sh" csweep
 want_linted cache_script_edit "${ALLSH[@]}"
 
 cache_fixture; w scripts/zzc/f.sh '#!/usr/bin/env bash
@@ -1098,7 +1103,7 @@ L=2
 '; commit_case scope_edit_lib
 dry() { bash "$SPR" --dry-run "$@" 2> /dev/null; }
 out=$(dry "$CB")
-printf '%s\n' "$out" | grep -Fxq scripts/zzc/lib/l.sh && printf '%s\n' "$out" | grep -Fxq scripts/zzc/c.sh \
+grep -Fxq scripts/zzc/lib/l.sh <<< "$out" && grep -Fxq scripts/zzc/c.sh <<< "$out" \
   && ok "scope_closure: the closure scope lints the changed lib and its consumer" || bad "scope_closure: want l.sh and c.sh, got: $(printf '%s' "$out" | tr '\n' '|')"
 
 cache_fixture; CB=$(git rev-parse HEAD)
@@ -1159,6 +1164,22 @@ c_four=$(SHELLCHECK_RANGE_JOBS=4 STUB_LOG="$T/stub.log" PATH="$T/n4:$T/bin:$PATH
 [ "$c_default" -eq 2 ] && [ "$c_four" -gt 2 ] && [ "$p_default" = 1 ] && [ "$p_one" = 1 ] && [ "$p_junk" = 1 ] && [ "$p_ci" = 2 ] \
   && ok "jobs_cap: two bins run one at a time locally and together under CI; SHELLCHECK_RANGE_JOBS raises the bin cap" || bad "jobs_cap: bins default=$c_default four=$c_four peak default=$p_default one=$p_one junk=$p_junk ci=$p_ci"
 export SHELLCHECK_RANGE_JOBS=2
+
+HL="$T/hl"
+mkdir -p "$HL"
+HIMMEL_SUITE_SEMAPHORE_DIR="$HL" HIMMEL_HEAVY_LINT_SLOTS=1 bash -c '. "$1"; suite_sem_heavy_acquire heavy-lint hint && : > "$2/up"; while [ ! -e "$2/stop" ]; do sleep 0.1; done' _ "$ROOT/scripts/lib/suite-semaphore.sh" "$HL" >/dev/null 2>&1 &
+for _ in $(seq 100); do [ ! -e "$HL/up" ] || break; sleep 0.1; done
+hl_out=$(STUB_LOG="$T/stub-hl.log" PATH="$T/n4:$T/bin:$PATH" HIMMEL_SUITE_SEMAPHORE_DIR="$HL" HIMMEL_HEAVY_LINT_SLOTS=1 HIMMEL_HEAVY_LINT_WAIT=1 bash "$SPR" --sweep "$T/clist" 2>&1)
+hl_rc=$?
+: > "$HL/stop"
+wait
+[ -e "$HL/up" ] && [ "$hl_rc" -eq 75 ] && [ ! -e "$T/stub-hl.log" ] && grep -q 'NOT RUN, no heavy-lint slot' <<< "$hl_out" && grep -qF -- "retry: bash scripts/ci/shellcheck-pr-range.sh --sweep $T/clist" <<< "$hl_out" \
+  && ok "no_slot: a lint without a slot runs nothing and says so" || bad "no_slot: rc=$hl_rc (want 75), output: $hl_out"
+
+mkdir "$T/alone"; cp "$SPR" "$T/alone/spr.sh"
+hl_out=$(STUB_LOG="$T/stub-hl.log" PATH="$T/n4:$T/bin:$PATH" bash "$T/alone/spr.sh" --sweep "$T/clist" 2>&1)
+hl_rc=$?
+[ "$hl_rc" -eq 75 ] && [ ! -e "$T/stub-hl.log" ] && ok "no_slot: nor does a copy without the slot helper" || bad "no_slot: alone rc=$hl_rc (want 75), output: $hl_out"
 
 [ "$fails" -eq 0 ] && { echo "all passed"; exit 0; }
 echo "$fails failed" >&2

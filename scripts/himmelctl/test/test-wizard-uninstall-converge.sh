@@ -41,7 +41,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-HIMMELCTL_BIN_DIR="$(winpath "$work/isolated-bin")"
+HIMMELCTL_BIN_DIR="$work/isolated-bin"
 export HIMMELCTL_BIN_DIR
 
 build_path() {
@@ -118,8 +118,8 @@ cA=$(build_path "$stubA" bash git jq python3 npm node)
 hA="$work/hA"; mkdir -p "$hA"
 fixtureA="$work/caseA-fixture"; build_fixture "$fixtureA"
 set +e
-out=$(PATH="$cA" HOME="$hA" USERPROFILE="$(winpath "$hA")" HIMMELCTL_CACHE_DIR="$(winpath "$hA.himmelctl-cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$hA.himmelctl-cache/luna-config.json")" HIMMELCTL_INTERACTIVE=0 \
-      HIMMELCTL_REPO_ROOT="$(winpath "$fixtureA")" \
+out=$(PATH="$cA" HOME="$hA" HIMMELCTL_CACHE_DIR="$hA.himmelctl-cache" HIMMEL_LUNA_CONFIG_PATH="$hA.himmelctl-cache/luna-config.json" HIMMELCTL_INTERACTIVE=0 \
+      HIMMELCTL_REPO_ROOT="$fixtureA" \
       "$node_bin" "$wizard" uninstall --dry-run \
       </dev/null 2>&1); rc=$?
 set -e
@@ -154,8 +154,8 @@ cB=$(build_path "$stubB" bash git jq python3 npm node)
 hB="$work/hB"; mkdir -p "$hB"
 fixtureB="$work/caseB-fixture"; build_fixture "$fixtureB"
 set +e
-out=$(PATH="$cB" HOME="$hB" USERPROFILE="$(winpath "$hB")" HIMMELCTL_CACHE_DIR="$(winpath "$hB.himmelctl-cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$hB.himmelctl-cache/luna-config.json")" HIMMELCTL_INTERACTIVE=1 \
-      HIMMELCTL_REPO_ROOT="$(winpath "$fixtureB")" \
+out=$(PATH="$cB" HOME="$hB" HIMMELCTL_CACHE_DIR="$hB.himmelctl-cache" HIMMEL_LUNA_CONFIG_PATH="$hB.himmelctl-cache/luna-config.json" HIMMELCTL_INTERACTIVE=1 \
+      HIMMELCTL_REPO_ROOT="$fixtureB" \
       "$node_bin" "$wizard" uninstall --yes \
       </dev/null 2>&1); rc=$?
 set -e
@@ -180,8 +180,8 @@ cat > "$hC/.claude/settings.json" <<'JSON'
 JSON
 fixtureC="$work/caseC-fixture"; build_fixture "$fixtureC"
 set +e
-out=$(PATH="$cC" HOME="$hC" USERPROFILE="$(winpath "$hC")" HIMMELCTL_CACHE_DIR="$(winpath "$hC.himmelctl-cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$hC.himmelctl-cache/luna-config.json")" HIMMELCTL_INTERACTIVE=1 \
-      HIMMELCTL_REPO_ROOT="$(winpath "$fixtureC")" \
+out=$(PATH="$cC" HOME="$hC" HIMMELCTL_CACHE_DIR="$hC.himmelctl-cache" HIMMEL_LUNA_CONFIG_PATH="$hC.himmelctl-cache/luna-config.json" HIMMELCTL_INTERACTIVE=1 \
+      HIMMELCTL_REPO_ROOT="$fixtureC" \
       "$node_bin" "$wizard" uninstall --yes \
       </dev/null 2>&1); rc=$?
 set -e
@@ -206,8 +206,8 @@ cat > "$hE/.claude/settings.json" <<'JSON'
 JSON
 fixtureE="$work/caseE-fixture"; build_fixture_failing "$fixtureE"
 set +e
-out=$(PATH="$cE" HOME="$hE" USERPROFILE="$(winpath "$hE")" HIMMELCTL_CACHE_DIR="$(winpath "$hE.himmelctl-cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$hE.himmelctl-cache/luna-config.json")" HIMMELCTL_INTERACTIVE=1 \
-      HIMMELCTL_REPO_ROOT="$(winpath "$fixtureE")" \
+out=$(PATH="$cE" HOME="$hE" HIMMELCTL_CACHE_DIR="$hE.himmelctl-cache" HIMMEL_LUNA_CONFIG_PATH="$hE.himmelctl-cache/luna-config.json" HIMMELCTL_INTERACTIVE=1 \
+      HIMMELCTL_REPO_ROOT="$fixtureE" \
       "$node_bin" "$wizard" uninstall --yes \
       </dev/null 2>&1); rc=$?
 set -e
@@ -227,8 +227,8 @@ cat > "$fixtureF/.claude/settings.json" <<'JSON'
 { "statusLine": { "command": "echo hi" } }
 JSON
 set +e
-out=$(PATH="$cF" HOME="$hF" USERPROFILE="$(winpath "$hF")" HIMMELCTL_CACHE_DIR="$(winpath "$hF.himmelctl-cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$hF.himmelctl-cache/luna-config.json")" HIMMELCTL_INTERACTIVE=1 \
-      HIMMELCTL_REPO_ROOT="$(winpath "$fixtureF")" \
+out=$(PATH="$cF" HOME="$hF" HIMMELCTL_CACHE_DIR="$hF.himmelctl-cache" HIMMEL_LUNA_CONFIG_PATH="$hF.himmelctl-cache/luna-config.json" HIMMELCTL_INTERACTIVE=1 \
+      HIMMELCTL_REPO_ROOT="$fixtureF" \
       "$node_bin" "$wizard" uninstall --yes \
       </dev/null 2>&1); rc=$?
 set -e
@@ -252,8 +252,8 @@ stubG="$work/caseG"; mkdir -p "$stubG"
 cG=$(build_path "$stubG" bash git jq python3 npm node)
 hG="$work/hG"; mkdir -p "$hG"
 set +e
-out=$(PATH="$cG" HOME="$hG" USERPROFILE="$(winpath "$hG")" HIMMELCTL_CACHE_DIR="$(winpath "$hG.himmelctl-cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$hG.himmelctl-cache/luna-config.json")" HIMMELCTL_INTERACTIVE=1 \
-      HIMMELCTL_REPO_ROOT="$(winpath "$gWt")" \
+out=$(PATH="$cG" HOME="$hG" HIMMELCTL_CACHE_DIR="$hG.himmelctl-cache" HIMMEL_LUNA_CONFIG_PATH="$hG.himmelctl-cache/luna-config.json" HIMMELCTL_INTERACTIVE=1 \
+      HIMMELCTL_REPO_ROOT="$gWt" \
       "$node_bin" "$wizard" uninstall --yes \
       </dev/null 2>&1); rc=$?
 set -e
@@ -274,8 +274,8 @@ cat > "$hH/.claude/settings.json" <<'JSON'
 { "statusLine": { "command": "echo hi" } }
 JSON
 set +e
-out=$(PATH="$cH" HOME="$hH" USERPROFILE="$(winpath "$hH")" HIMMELCTL_CACHE_DIR="$(winpath "$hH.himmelctl-cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$hH.himmelctl-cache/luna-config.json")" HIMMELCTL_INTERACTIVE=1 \
-      HIMMELCTL_REPO_ROOT="$(winpath "$hWt")" \
+out=$(PATH="$cH" HOME="$hH" HIMMELCTL_CACHE_DIR="$hH.himmelctl-cache" HIMMEL_LUNA_CONFIG_PATH="$hH.himmelctl-cache/luna-config.json" HIMMELCTL_INTERACTIVE=1 \
+      HIMMELCTL_REPO_ROOT="$hWt" \
       "$node_bin" "$wizard" uninstall --yes \
       </dev/null 2>&1); rc=$?
 set -e

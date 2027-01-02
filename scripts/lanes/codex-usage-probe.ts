@@ -30,7 +30,7 @@ function reapProbeTree(child: ChildProcess): void {
 }
 
 async function main(): Promise<void> {
-  const child = spawn(cmd, args, { ...SPAWN_OWN_GROUP, stdio: ["pipe", "pipe", "ignore"], windowsHide: true });
+  const child = spawn(cmd, args, { ...SPAWN_OWN_GROUP, stdio: ["pipe", "pipe", "ignore"] });
   child.stdin!.on("error", () => {});
 
   for (const sig of ["SIGINT", "SIGTERM"] as const) {

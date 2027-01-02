@@ -7,13 +7,9 @@ WORK=$(mktemp -d "${TMPDIR:-/tmp}/bridge-persistence-test.XXXXXX") || exit 1
 WORK=$(cd "$WORK" && pwd -P) || exit 1
 trap 'rm -rf "$WORK"' EXIT
 
-to_node_path() {
-  if command -v cygpath >/dev/null 2>&1; then cygpath -m "$1"; else printf '%s' "$1"; fi
-}
-
 REPO_ROOT=$(cd "$(dirname "$0")/../../.." && pwd)
 LIB="$REPO_ROOT/scripts/himmelctl/lib/bridge-persistence.js"
-LIB_NODE=$(to_node_path "$LIB")
+LIB_NODE="$LIB"
 [ -f "$LIB" ] || { echo "FAIL: $LIB not found" >&2; exit 1; }
 
 REQUIRE_ERR=$(node -e "require('$LIB_NODE')" 2>&1) || {
@@ -204,7 +200,7 @@ process.env.BRIDGE_PERSISTENCE_STUB_STATE = STUB_STATE;
   // ~/.local/bin, so the poller cannot find `claude`. The bridge puts the tool
   // dirs on PATH inside restart-bridge.sh rather than as an Environment=PATH=
   // line here, so that EVERY launcher gets it (the unit, a hand-run
-  // `restart-bridge.sh start`, the Windows scheduled-task twin) instead of
+  // `restart-bridge.sh start`) instead of
   // only this one. That makes the unit's ExecStart routing through
   // restart-bridge.sh load-bearing: if it is ever changed to invoke bun or
   // supervisor.ts directly, the poller can fail to find its tools while the
@@ -368,9 +364,7 @@ process.env.BRIDGE_PERSISTENCE_STUB_STATE = STUB_STATE;
 
   // a failed `disable --now` must never report ok:true, and
   // the unit file must NOT be removed while the unit may still be running.
-  // No SKIP needed on EITHER platform: the stub is forced to exit non-zero
-  // on Linux (disable-fail marker) and genuinely fails to spawn at all on
-  // Windows (status=null). Both trip the exact same refusal branch.
+  // The stub is forced to exit non-zero (disable-fail marker).
   fs.writeFileSync(path.join(STUB_STATE, 'disable-fail'), '');
   const ruFail = m.uninstallSystemdUnit({});
   check('uninstall (disable fails): ok=false, never a false-green', false, ruFail.ok);
@@ -435,15 +429,9 @@ process.env.BRIDGE_PERSISTENCE_STUB_STATE = STUB_STATE;
   // would have caught this: file absent, is-enabled/is-active would BOTH
   // read non-zero too, but systemd still knows it.
   //
-  // The "did NOT take the no-op shortcut" assertion runs UNCONDITIONALLY on
-  // both platforms. The production fix treats an inconclusive probe (a
-  // spawn error, this host's own Windows shape) the same as "systemd still
-  // knows it", so the shortcut can only ever fire on a CONFIRMED
-  // LoadState=not-found; on Windows that confirmation itself is
-  // unreachable, so the shortcut correctly never fires there either,
-  // without needing the stub to have actually run. Verifying the disable
-  // call was a REAL spawn (via the stub log) is separately gated. SKIP
-  // there, same as every other spawn-dependent case in this file.
+  // An inconclusive probe (a spawn error) counts as "systemd still knows it",
+  // so the shortcut only fires on a confirmed LoadState=not-found. The disable
+  // call itself is checked through the stub log, separately.
   fs.writeFileSync(path.join(STUB_STATE, 'loadstate-loaded'), '');
   const disableCountBefore = stubLogCount('disable --now');
   const ruKnown = m.uninstallSystemdUnit({});
@@ -466,13 +454,7 @@ process.env.BRIDGE_PERSISTENCE_STUB_STATE = STUB_STATE;
   // confirmed negative rather than a bare absent file; then it replaced
   // that confirmed-negative source with LoadState (is-enabled/is-active
   // couldn't distinguish "never heard of it" from "knows it, it's off"):
-  // the no-op only fires on a genuinely-executed LoadState=not-found. On
-  // this host's Windows placeholder stub that probe never spawns (same
-  // class as every other spawn-dependent case here. A real Windows
-  // adopter never reaches this code at all, since `haveSystemctl()` itself
-  // is false there), so the confirmed-idempotency assertion is gated on
-  // the same stub-log evidence as everything else and SKIPs there instead
-  // of faking a pass.
+  // the no-op only fires on a genuinely-executed LoadState=not-found.
   const ruAbsent = m.uninstallSystemdUnit({});
   if (stubLogHas('--property=LoadState')) {
     check('uninstall (already absent): ok=true, idempotent no-op', true, ruAbsent.ok);
@@ -560,12 +542,12 @@ EOF_JS
 
 BRIDGE_TEST_LIB="$LIB_NODE" \
 BRIDGE_TEST_REPO_FIXTURE="/fixture/himmel-repo" \
-BRIDGE_TEST_UNIT_DIR="$(to_node_path "$UNIT_DIR")" \
-BRIDGE_TEST_EMPTY_DIR="$(to_node_path "$EMPTY_DIR")" \
-BRIDGE_TEST_STUB_DIR="$(to_node_path "$STUB_DIR")" \
-BRIDGE_TEST_STUB_LOG="$(to_node_path "$STUB_LOG")" \
-BRIDGE_TEST_STUB_STATE="$(to_node_path "$STUB_STATE")" \
-HIMMELCTL_SYSTEMD_USER_UNIT_DIR="$(to_node_path "$UNIT_DIR")" \
-HIMMEL_PROVENANCE_DIR="$(to_node_path "$WORK/prov")" \
-node "$(to_node_path "$WORK/check.js")"
+BRIDGE_TEST_UNIT_DIR="$UNIT_DIR" \
+BRIDGE_TEST_EMPTY_DIR="$EMPTY_DIR" \
+BRIDGE_TEST_STUB_DIR="$STUB_DIR" \
+BRIDGE_TEST_STUB_LOG="$STUB_LOG" \
+BRIDGE_TEST_STUB_STATE="$STUB_STATE" \
+HIMMELCTL_SYSTEMD_USER_UNIT_DIR="$UNIT_DIR" \
+HIMMEL_PROVENANCE_DIR="$WORK/prov" \
+node "$WORK/check.js"
 exit $?

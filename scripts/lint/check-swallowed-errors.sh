@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Platform guard: POSIX bash 3.2+ / Git Bash on Windows.
+# Platform guard: POSIX bash 3.2+.
 # check-swallowed-errors.sh — refuse NEW swallowed errors in gate and hook scripts.
 # Exit: 0 clean, 1 findings, 2 usage or cannot evaluate.
 

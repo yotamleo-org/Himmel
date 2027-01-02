@@ -83,6 +83,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "lib"))
 import clip_queue  # noqa: E402
+import clip_settings  # noqa: E402
 
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -1204,7 +1205,8 @@ def whisper_transcribe(wav: Path, model: str, meta=None):
     """Run the sibling transcribe.py under `uv run --python 3.12` with
     faster-whisper; return the stripped stdout transcript, or None on failure.
     When `meta` is a dict, the last segment end (seconds, from the helper's
-    X_TRANSCRIBE_META_FILE side channel) lands in meta["end_s"] if available."""
+    X_TRANSCRIBE_META_FILE side channel) lands in meta["end_s"] if available,
+    and meta["no_speech"] says whether the run succeeded and heard nobody speak."""
     helper = Path(__file__).with_name("transcribe.py")
     uv = shutil.which("uv")
     if not uv:
@@ -1226,6 +1228,7 @@ def whisper_transcribe(wav: Path, model: str, meta=None):
         _emit_stderr_tail("whisper", p.stderr)
         return None
     if meta is not None:
+        meta["no_speech"] = not p.stdout.strip()
         try:
             meta["end_s"] = float(meta_path.read_text().strip())
         except (OSError, ValueError):
@@ -1267,14 +1270,14 @@ def _has_audio_stream(video: Path) -> bool:
     return True
 
 
-def soundless_video_frame(video: Path):
+def soundless_video_frame(video: Path, no_speech: bool = False):
     """Screenshot fallback for a soundless GIF-like video (the common X
     tweet_video - e.g. an animated UI element): extract the first frame NEXT TO
     the video in the download cache (never the vault; render_slides copies it in)
     and return the frame Path. Returns None when the video has an audio stream
     (genuine transcription failure - caller keeps partial semantics) or the
-    extraction fails."""
-    if _has_audio_stream(video):
+    extraction fails. no_speech: the sound was heard out and nobody speaks."""
+    if not no_speech and _has_audio_stream(video):
         return None
     ffmpeg = shutil.which("ffmpeg")
     if not ffmpeg:
@@ -1296,13 +1299,15 @@ def soundless_video_frame(video: Path):
 
 def transcribe_videos(videos, model):
     """videos: list of (item_index, Path) in tweet media order. Returns
-    (results, failed) where results is [{"index": item_index, "text": t}] for
-    each video that transcodes + transcribes and failed is the list of
+    (results, no_speech, failed) where results is [{"index": item_index, "text": t}]
+    for each video that transcodes + transcribes, no_speech is the list of
+    item_index values in which nobody speaks, and failed is the list of
     item_index values whose transcode/transcribe dropped out. item_index is the
     item's 1-based position in the FULL media set, so a mixed-tweet video block
     is labeled by its item index; a lone video is index 1. Videos NEVER enter the
     vault; only the transcript TEXT is written."""
     out = []
+    no_speech = []
     failed = []
     for idx, video in videos:
         with tempfile.TemporaryDirectory() as td:
@@ -1317,9 +1322,11 @@ def transcribe_videos(videos, model):
                             "source": "whisper-" + (meta.get("model") or model
                                                     or FALLBACK_WHISPER_LABEL),
                             "end_s": meta.get("end_s")})
+            elif meta.get("no_speech"):
+                no_speech.append(idx)
             else:
                 failed.append(idx)
-    return out, failed
+    return out, no_speech, failed
 
 def recompress_slide(src: Path, dst: Path) -> bool:
     """Recompress one image to a <=LONG_EDGE_MAX-px long-edge JPEG at ~q80. The
@@ -1611,7 +1618,7 @@ def is_probe_candidate(fm: dict, fm_raw: str, body: str):
                     and str(fm.get("x_media_pending", "")).strip().lower() == "true")
     if fm.get("media_probe_at") and not left_pending:
         return None
-    return x
+    return None if clip_settings.x_api_chosen() else x
 
 
 def write_probe(path: Path, text: str, fm_raw: str, body: str, has_crlf: bool,
@@ -1699,6 +1706,7 @@ def _probe_current(fm: dict) -> bool:
 
 def reprobe_no_video(args) -> int:
     todo = []
+    sources = clip_settings.load_sources(args.vault)
     for p in find_clips(args.vault, args.include_evidence, args.include_done):
         try:
             text, _crlf = read_clip(p)
@@ -1707,10 +1715,12 @@ def reprobe_no_video(args) -> int:
         fm, fm_raw, _body, present = parse_frontmatter(text)
         if not present or fm.get("media_probe_result") != "no-video":
             continue
+        if clip_settings.off_reason(sources, fm):
+            continue
         if args.backfill_articles and (not _is_article(fm) or _probe_current(fm)):
             continue
         x = is_x_source(fm.get("source", ""))
-        if x and not already_media_enriched(fm_raw):
+        if x and not already_media_enriched(fm_raw) and not clip_settings.x_api_chosen():
             todo.append((p, x))
     capped = todo[: args.limit] if args.limit > 0 else todo
     if args.dry_run or not args.live:
@@ -1990,11 +2000,11 @@ def enrich_batch(args, selected, matched_total, remaining, run):
                     held += 1
                     continue
                 sound_tried.append(p.resolve())
-            transcripts, videos_failed = (
+            transcripts, no_speech, videos_failed = (
                 transcribe_videos(videos, args.whisper_model) if videos
-                else ([], []))
+                else ([], [], []))
             if subs:
-                transcripts, videos_failed, expected_videos = [subs], [], 1
+                transcripts, no_speech, videos_failed, expected_videos = [subs], [], [], 1
             elif len(transcripts) == 1:
                 t0 = transcripts[0]
                 t0["duration"] = dur_hint
@@ -2002,12 +2012,12 @@ def enrich_batch(args, selected, matched_total, remaining, run):
                     t0["coverage"] = min(100, int(round(t0["end_s"] / dur_hint * 100)))
             for t in transcripts:
                 t["prov"] = prov_line(t)
-            if videos_failed:
+            if videos_failed or no_speech:
                 vmap = dict(videos)
                 screenshots = {}
                 still_failed = []
-                for idx in videos_failed:
-                    frame = soundless_video_frame(vmap[idx])
+                for idx in sorted(videos_failed + no_speech):
+                    frame = soundless_video_frame(vmap[idx], idx in no_speech)
                     if frame is None:
                         still_failed.append(idx)
                     else:
@@ -2390,6 +2400,15 @@ def main():
     if args.apply and not args.backfill_articles:
         print("x-media-fetch: --apply needs --backfill-articles", file=sys.stderr)
         sys.exit(1)
+    try:
+        sources = clip_settings.load_sources(args.vault)
+    except ValueError as e:
+        print(f"x-media-fetch: {e}", file=sys.stderr)
+        sys.exit(1)
+    off = clip_settings.off_reason(sources, {"source": "https://x.com/", "clipped_via": "any"})
+    if off:
+        print(f"x-media-fetch: {off}: nothing to do")
+        sys.exit(0)
     global RUN_DEADLINE
     recover_rc = 0
     shared_budget = False
@@ -2417,6 +2436,8 @@ def main():
             continue
         fm, fm_raw, body, present = parse_frontmatter(text)
         if not present or (args.backfill_articles and not _is_article(fm)):
+            continue
+        if clip_settings.off_reason(sources, fm):
             continue
         if args.limit > 0 and _held(fm):
             continue

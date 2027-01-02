@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { makeTmpDir } from '../../lib/test-tmpdir.mjs';
 import { BASH_BIN } from './lib/resolve-bash.mjs';
 import { decide as decideWith, collect, readProviderHealth, activeCooldowns, resilienceGaps, laneOfInstance, loadTable, withSites, lintInputs, lintTable, TABLE_PATH, stripFrontmatter, parseRouteLine, aliasOfModel as aliasOf, parseFrontmatter as frontmatter, resolveModel } from '../route.mjs';
-import { classifyTicket, loadTrust } from '../cloud-route.mjs';
+import { loadTrust } from '../../lib/trust-paths.mjs';
 import { effectiveJudgeClass } from '../../lib/judge-calibration.mjs';
 
 const bankHome = makeTmpDir('verify-banks-');
@@ -89,7 +89,7 @@ test('row order is P1, W4, W3, W1, W2 and requirements add up', () => {
 });
 
 test('a pending field returns the caller choice under today gates', () => {
-  const onSonnet = decide(FIXTURE, snap(), { kind: 'pendkind', caller_model: 'claude-sonnet-5-5', caller_effort: 'high' });
+  const onSonnet = decide(FIXTURE, snap(), { kind: 'pendkind', caller_model: 'claude-sonnet-5-6', caller_effort: 'high' });
   assert.deepEqual([onSonnet.alias, onSonnet.effort], ['sonnet', 'high']);
   const noCaller = decide(FIXTURE, snap(), { kind: 'pendkind' });
   assert.deepEqual([noCaller.alias, noCaller.effort], ['sonnet', 'medium'], 'no caller returns today');
@@ -157,7 +157,7 @@ test('lane-less mode names no lane and still names the class model', () => {
   const r = decide(FIXTURE, { trust: 'no', class: '', session_trust: 'no', lanes: null, openings: {} }, { kind: 'research' });
   assert.equal(r.lane, null);
   assert.equal(r.alias, 'sonnet');
-  assert.equal(r.model, 'claude-sonnet-5-5');
+  assert.equal(r.model, 'claude-sonnet-5-6');
 });
 
 test('the api transport names the api lane, then refuses; it never reaches a native lane', () => {
@@ -211,15 +211,14 @@ for (const value of [undefined, '', '0', 'false', 'true', 'yes', ' 1 ', '1']) {
   });
 }
 
-test('the router trust answer equals classifyTicket for the same planned files', () => {
+test('the router trust answer follows the trust path list for the planned files', () => {
   const trust = loadTrust();
   const tracked = execFileSync('git', ['-C', REPO, 'ls-files'], { encoding: 'utf8' }).split('\n').filter(Boolean).filter((f) => !f.startsWith('scripts/hooks/'));
   const hit = tracked.filter((f) => trust.some((re) => re.test(f))).slice(0, 8);
   const miss = tracked.filter((f) => !trust.some((re) => re.test(f)) && f.startsWith('scripts/lanes/')).slice(0, 8);
   assert.ok(hit.length > 0 && miss.length > 0);
   for (const files of [...hit.map((f) => [f]), ...miss.map((f) => [f]), [hit[0], miss[0]]]) {
-    const cls = classifyTicket({ key: 'X-1', title: 't', description: '', status: 'To Do', files }, { trust });
-    const expected = /^touches trust path/.test(cls.reason) ? 'yes' : 'no';
+    const expected = files.includes(hit[0]) || hit.includes(files[0]) ? 'yes' : 'no';
     assert.equal(collect({ kind: 'build', files }, { lanes: false, deps: deps() }).trust, expected, files.join(','));
   }
 });
@@ -408,7 +407,7 @@ function grantFixture() {
   const grants = join(dir, 'route-grants.log');
   const ledger = join(dir, 'route-ledger.jsonl');
   const env = {
-    ...process.env, HOME: dir, USERPROFILE: dir, HIMMEL_TEST_FIXTURE: '1',
+    ...process.env, HOME: dir, HIMMEL_TEST_FIXTURE: '1',
     HIMMEL_ROUTE_GRANTS: grants, HIMMEL_ROUTE_LEDGER: ledger,
     PATH: `${shimBin(dir, `printf '${FULL_STATUS}'`)}:${process.env.PATH}`,
   };
@@ -457,7 +456,7 @@ test('a grant file read error has no effect on a step preview', () => {
 test('a brief can key the route before its parent directory exists', () => {
   const { dir, grants, ask, run } = grantFixture();
   const alias = join(dir, 'alias');
-  symlinkSync(dir, alias, 'junction');
+  symlinkSync(dir, alias);
   const parent = join(dir, 'new');
   const path = join(parent, 'brief.md');
   assert.equal(run(['ask', '--no-lanes', '--kind', 'design', '--brief', path]).status, 0);
@@ -478,7 +477,7 @@ test('operator grant steps W5 one rung and binds both spellings of a brief to on
   assert.equal(asked.status, 0, asked.stdout);
   assert.deepEqual(out(asked).step, { from: 'deep:medium', to: 'deep:high', authority: 'operator', pointer: 'worker' });
   writeFileSync(path, 'Route-step: +1 operator:worker\n');
-  symlinkSync(dir, alias, 'junction');
+  symlinkSync(dir, alias);
   const checked = run(['verify', '--brief', join(alias, 'brief.md'), '--kind', 'design', '--ticket', 'PROJ-77', '--leg', 'N2']);
   assert.equal(checked.status, 0, checked.stdout);
   const rows = readFileSync(ledger, 'utf8').trim().split('\n').map((line) => JSON.parse(line));
@@ -1289,10 +1288,11 @@ const rowsOf = (dir) => (existsSync(ledgerOf(dir)) ? readFileSync(ledgerOf(dir),
 
 function repoCopy(fenceBody) {
   const dir = makeTmpDir('route-copy-');
+  cpSync(join(REPO, 'scripts', 'models', 'supported-models.json'), join(dir, 'scripts', 'models', 'supported-models.json'));
   cpSync(join(REPO, 'scripts', 'lanes'), join(dir, 'scripts', 'lanes'), { recursive: true, filter: (s) => !/\/(bench|srt-poc|tests)$/.test(s) });
   mkdirSync(join(dir, 'scripts', 'guardrails'), { recursive: true });
   mkdirSync(join(dir, 'scripts', 'lib'), { recursive: true });
-  for (const f of ['supported-models.cjs', 'judge-calibration.mjs', 'policy-home.cjs', 'policy.sh', 'chokepoint-seam-guard.sh']) cpSync(join(REPO, 'scripts', 'lib', f), join(dir, 'scripts', 'lib', f));
+  for (const f of ['supported-models.cjs', 'judge-calibration.mjs', 'policy-home.cjs', 'policy.sh', 'chokepoint-seam-guard.sh', 'trust-paths.mjs']) cpSync(join(REPO, 'scripts', 'lib', f), join(dir, 'scripts', 'lib', f));
   for (const f of ['egress-matrix-eval.mjs', 'egress-matrix.json', 'agent-model-policy.json']) cpSync(join(REPO, 'scripts', 'guardrails', f), join(dir, 'scripts', 'guardrails', f));
   cpSync(join(REPO, 'scripts', 'hooks'), join(dir, 'scripts', 'hooks'), { recursive: true, filter: (s) => !/test-|\.sh$|\.json$/.test(s.split('/').at(-1)) });
   if (fenceBody !== undefined) {
@@ -1901,7 +1901,7 @@ test('the chief chain runs native, then antigravity-t3, codex-t3, grok-t3, as ea
   assert.equal(lead([]).model, 'claude-opus-5-6');
   assert.equal(lead(['anthropic']).model, 'gemini-4-carbon');
   const codex = lead(['anthropic', 'google-antigravity']);
-  assert.deepEqual([codex.lane, codex.model], ['codex-t3', 'gpt-6.3-astra']);
+  assert.deepEqual([codex.lane, codex.model], ['codex-t3', 'gpt-6.2-sol']);
   const grok = lead(['anthropic', 'google-antigravity', 'openai-codex']);
   assert.deepEqual([grok.lane, grok.model], ['grok-t3', 'grok-4.7']);
 });
@@ -2457,26 +2457,22 @@ test('the vault enrichment script has a pending row that keeps its Haiku model a
 test('the enrichment script default Claude model is the one the pending row keeps', () => {
   const src = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'luna', 'enrich-chat-notes.py'), 'utf8');
   assert.match(src, /DEFAULT_PROVIDER = "claude"/);
-  assert.ok(src.includes(`"model": "${REAL.alias.haiku}"`), 'the script default is no longer the routed Haiku');
+  assert.match(src, /"model": "haiku"/, 'the script default is no longer the routed Haiku');
 });
 
-test('Sonnet 5.5 is on no work chain of the native Claude lanes, and its verdicts still have a class', () => {
-  const ask = { lane: 'sonnet', model: 'claude-sonnet-5-5', modelClass: 'standard', effort: 'medium', named: true };
-  for (const [chain, kind] of [['impl', 'build'], ['think', 'spec'], ['chief', 'chief']]) {
-    assert.ok(resolveModel(REGISTRY, { ...ask, chain, kind }).refusal, kind);
-  }
-  for (const chain of ['helper', 'api', 'one-shot']) assert.ok(!resolveModel(REGISTRY, { ...ask, chain, kind: chain }).refusal, chain);
-  for (const provider of ['anthropic', 'claude']) assert.equal(effectiveJudgeClass(provider, ask.model, 'high', REGISTRY), 'standard');
-});
-
-test('the Claude lane serves no Opus 5.5, on any chain or as a judge, and serves Opus 5.6', () => {
-  for (const [chain, kind] of [['impl', 'build'], ['think', 'spec'], ['chief', 'chief'], ['helper', 'helper'], ['api', 'api'], ['one-shot', 'one-shot']]) {
-    const ask = { lane: 'opus', modelClass: 'deep', chain, kind, effort: 'medium', named: true };
-    assert.ok(resolveModel(REGISTRY, { ...ask, model: 'claude-opus-5-5' }).refusal, `Opus 5.5 on ${chain}`);
-    assert.ok(!resolveModel(REGISTRY, { ...ask, model: 'claude-opus-5-6' }).refusal, `Opus 5.6 on ${chain}`);
-  }
-  for (const provider of ['anthropic', 'claude']) {
-    assert.equal(effectiveJudgeClass(provider, 'claude-opus-5-5', 'high', REGISTRY), null);
-    assert.equal(effectiveJudgeClass(provider, 'claude-opus-5-6', 'high', REGISTRY), 'deep');
-  }
-});
+for (const [lane, modelClass, older, latest] of [
+  ['sonnet', 'standard', 'claude-sonnet-5-5', 'claude-sonnet-5-6'],
+  ['opus', 'deep', 'claude-opus-5-5', 'claude-opus-5-6'],
+]) {
+  test(`the Claude lane serves no ${older}, on any chain or as a judge, and serves ${latest}`, () => {
+    for (const [chain, kind] of [['impl', 'build'], ['think', 'spec'], ['chief', 'chief'], ['helper', 'helper'], ['api', 'api'], ['one-shot', 'one-shot']]) {
+      const ask = { lane, modelClass, chain, kind, effort: 'medium', named: true };
+      assert.ok(resolveModel(REGISTRY, { ...ask, model: older }).refusal, `${older} on ${chain}`);
+      assert.ok(!resolveModel(REGISTRY, { ...ask, model: latest }).refusal, `${latest} on ${chain}`);
+    }
+    for (const provider of ['anthropic', 'claude']) {
+      assert.equal(effectiveJudgeClass(provider, older, 'high', REGISTRY), null);
+      assert.equal(effectiveJudgeClass(provider, latest, 'high', REGISTRY), modelClass);
+    }
+  });
+}

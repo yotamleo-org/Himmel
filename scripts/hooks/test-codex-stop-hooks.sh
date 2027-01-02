@@ -4,8 +4,7 @@
 #
 # Background. himmel has three SessionEnd hooks: refresh-where-are-we-on-end +
 # jira-nudge-on-end (himmel-ops plugin hooks.json, exec-if-exists via
-# $CLAUDE_PROJECT_DIR) and end-session-wiki (user-scope settings-template via
-# run-pwsh.sh + the .sh twin). Under Codex none of them ran: .codex/hooks.json had
+# $CLAUDE_PROJECT_DIR) and end-session-wiki (user-scope settings-template). Under Codex none of them ran: .codex/hooks.json had
 # no Stop key, and the plugin wrapper's $CLAUDE_PROJECT_DIR is unset under Codex
 # (the same no-op class already fixed for SessionStart). Fix: wire all three
 # into .codex/hooks.json Stop via run-hook.sh --sandbox.
@@ -47,12 +46,6 @@
 # stripped and HOME is pointed at a temp dir (so no HOME-rooted lookup -- vault
 # resolution, jira breadcrumb store -- ever touches real machine state). No network,
 # no real Telegram (relay stubbed). bash 3.2-safe.
-#
-# Coverage note: end-session-wiki.sh self-guards out on msys*/cygwin*/Windows_NT
-# (run-hook.sh is Unix-only), so on a Windows
-# Git-Bash runner its section-2 smoke is a trivial exit-0 -- its Stop routing is
-# exercised end-to-end only on POSIX. The adapter Stop branch itself is fully
-# covered cross-platform by sections 3 (nudge) + 4 (stub).
 set -uo pipefail
 
 HOOKS_DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -69,6 +62,7 @@ if ! command -v jq >/dev/null 2>&1; then
 fi
 command -v git >/dev/null 2>&1 || { echo "git not on PATH - required for this test" >&2; exit 1; }
 [ -f "$HOOKS_JSON" ] || { echo ".codex/hooks.json not found: $HOOKS_JSON" >&2; exit 1; }
+HOOKS_FULL="$(node "$REPO_ROOT/scripts/codex/hook-chains.mjs" "$HOOKS_JSON")" || { echo "the checks of .codex/hooks.json cannot be read" >&2; exit 1; }
 [ -f "$ADAPTER" ]    || { echo "adapter not found: $ADAPTER" >&2; exit 1; }
 [ "$(git -C "$REPO_ROOT" rev-parse --show-toplevel 2>/dev/null)" -ef "$REPO_ROOT" ] \
   || { echo "precondition: $REPO_ROOT is not the top of a git checkout" >&2; exit 1; }
@@ -79,7 +73,7 @@ trap 'rm -rf "$TMP_ROOT" 2>/dev/null || true' EXIT
 wired_cmd() {
   jq -r --arg h "$1" \
     '(.hooks.Stop[]?, .hooks.SessionEnd[]?) | .hooks[]?.command // empty | select(contains($h))' \
-    "$HOOKS_JSON" 2>/dev/null | head -1
+    <<< "$HOOKS_FULL" 2>/dev/null | head -1
 }
 
 stop_payload() {
@@ -104,7 +98,7 @@ ENV_CLEAN=(-u CLAUDE_PROJECT_DIR -u HIMMEL_INITIATIVE -u HIMMEL_WHERE_ARE_WE -u 
 
 STOP_HOOKS="refresh-where-are-we-on-end.sh jira-nudge-on-end.sh end-session-wiki.sh telegram-session-end.sh"
 
-if [ -z "$(jq -r '.hooks.Stop[]?.hooks[]?.command // empty | select(contains("telegram-session-end.sh"))' "$HOOKS_JSON" 2>/dev/null)" ]; then
+if [ -z "$(jq -r '.hooks.Stop[]?.hooks[]?.command // empty | select(contains("telegram-session-end.sh"))' <<< "$HOOKS_FULL" 2>/dev/null)" ]; then
   ok "telegram-session-end.sh is NOT on Codex Stop (would relay once per turn)"
 else
   bad "telegram-session-end.sh is wired to Codex Stop - Stop fires per turn"

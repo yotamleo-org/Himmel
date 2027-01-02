@@ -10,7 +10,7 @@
 # with the scaffolding COMMITTED so the working tree starts clean.
 #
 # Fully offline and non-mutating: no real claude CLI (HIMMEL_UPDATE_CLAUDE_BIN
-# stub), no real marketplace, and a fake HOME with USERPROFILE cleared.
+# stub), no real marketplace, and a fake HOME.
 #
 # Covers:
 #   1. --only rejects a missing / unknown item with rc 2 and names the items.
@@ -38,10 +38,10 @@ trap 'rm -rf "$TMP"' EXIT
 npm_view_stub "$TMP/npm-view" || exit 1
 unset HIMMEL_VM_MODE_CONFIG HIMMEL_UPDATE_VM_ACK
 
-NO_PWSH_BIN="$TMP/no-pwsh-bin"
-mkdir -p "$NO_PWSH_BIN"
+BASE_BIN="$TMP/base-bin"
+mkdir -p "$BASE_BIN"
 REAL_UNAME="$(command -v uname)"
-cat > "$NO_PWSH_BIN/uname" <<SH
+cat > "$BASE_BIN/uname" <<SH
 #!/bin/sh
 if [ "\${1:-}" = "-s" ]; then
     printf '%s\n' "\${HIMMEL_TEST_UNAME_S:-Linux}"
@@ -49,17 +49,17 @@ else
     exec "$REAL_UNAME" "\$@"
 fi
 SH
-chmod +x "$NO_PWSH_BIN/uname"
+chmod +x "$BASE_BIN/uname"
 UNAME_BIN="$TMP/uname-bin"
 mkdir -p "$UNAME_BIN"
-cp "$NO_PWSH_BIN/uname" "$UNAME_BIN/uname"
+cp "$BASE_BIN/uname" "$UNAME_BIN/uname"
 _old_ifs="$IFS"; IFS=:
 for _bindir in $PATH; do
     [ -d "$_bindir" ] || continue
     for _exe in "$_bindir"/*; do
         [ -x "$_exe" ] || continue
         _name="${_exe##*/}"
-        [ -e "$NO_PWSH_BIN/$_name" ] || ln -s "$_exe" "$NO_PWSH_BIN/$_name"
+        [ -e "$BASE_BIN/$_name" ] || ln -s "$_exe" "$BASE_BIN/$_name"
     done
 done
 IFS="$_old_ifs"
@@ -144,7 +144,7 @@ run_update() {
     mkdir -p "$fh"
     unset CLAUDE_CONFIG_DIR
     PATH="$UNAME_BIN:$PATH" \
-    USERPROFILE='' HOME="$fh" \
+    HOME="$fh" \
     HIMMEL_UPDATE_CLAUDE_BIN="$stub" \
     HIMMEL_UPDATE_AUTOSTASH='' \
     DRIFT_KNOWN_MARKETPLACES="${FIXTURE_MKTS:-$TMP/no-such-mkts.json}" \
@@ -262,7 +262,7 @@ UPGRADE
 git -C "$LUNA_CLONE" add -A
 git -C "$LUNA_CLONE" commit --quiet -m "hook-installer-failing upgrade fixture"
 PC_FREE_BIN="$TMP/pc-free-bin"; mkdir -p "$PC_FREE_BIN"
-for _exe in "$NO_PWSH_BIN"/*; do
+for _exe in "$BASE_BIN"/*; do
     _n="${_exe##*/}"
     case "$_n" in pre-commit|uv|uvx|pipx) continue ;; esac
     ln -s "$_exe" "$PC_FREE_BIN/$_n"
@@ -309,7 +309,7 @@ git -C "$CLONE1" checkout --quiet -- file.txt
 echo ""
 echo "Test 3b: --only pull + HIMMEL_UPDATE_AUTOSTASH=1 autostashes and proceeds"
 printf 'dirty\n' >> "$CLONE1/file.txt"
-OUT="$(USERPROFILE='' HOME="$FH1" HIMMEL_UPDATE_CLAUDE_BIN="$STUB1" \
+OUT="$(HOME="$FH1" HIMMEL_UPDATE_CLAUDE_BIN="$STUB1" \
       HIMMEL_UPDATE_AUTOSTASH=1 CLAUDE_USER_SETTINGS="$FH1/.claude/settings.json" \
       bash "$CLONE1/scripts/himmel-update.sh" --only pull 2>&1)"; RC=$?
 assert_eq "--only pull + autostash exits 0" "0" "$RC"

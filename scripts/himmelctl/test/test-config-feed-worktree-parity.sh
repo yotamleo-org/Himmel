@@ -47,10 +47,10 @@ fakeBin="$work/fakebin"; mkdir -p "$fakeBin"
 printf '#!/usr/bin/env bash\nexit 1\n' > "$fakeBin/crontab"; chmod +x "$fakeBin/crontab"
 
 run_report() {
-  ( cd "$work" && HOME="$homeDir" USERPROFILE="$(winpath "$homeDir")" \
-      HIMMELCTL_CACHE_DIR="$(winpath "$cacheDir")" HIMMELCTL_REPO_ROOT="$(winpath "$1")" \
-      HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cacheDir")-luna-config.json" \
-      HIMMEL_REPORT_DOCTOR="$(winpath "$stubDoctor")" HIMMEL_REPORT_CADENCE_ROOT="$(winpath "$primary")" \
+  ( cd "$work" && HOME="$homeDir" \
+      HIMMELCTL_CACHE_DIR="$cacheDir" HIMMELCTL_REPO_ROOT="$1" \
+      HIMMEL_LUNA_CONFIG_PATH="$cacheDir-luna-config.json" \
+      HIMMEL_REPORT_DOCTOR="$stubDoctor" HIMMEL_REPORT_CADENCE_ROOT="$primary" \
       PATH="$fakeBin:$PATH" "$node_bin" "$wizard" report --json )
 }
 

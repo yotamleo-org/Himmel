@@ -286,7 +286,7 @@ if (remoteRoles > 0) {
       accessSync(f, constants.R_OK);
       for (let l of readFileSync(f, "utf8").split("\n")) {
         l = l.replace(/\r$/, "").trim();
-        if (l && !l.startsWith("#")) roots.push(l.replace(/[\\/]+$/, "") || sep);
+        if (l && !l.startsWith("#")) roots.push(l.replace(/\/+$/, "") || sep);
       }
     } catch { pathRefusals.push(`cannot read the PHI root list ${f}`); }
   }

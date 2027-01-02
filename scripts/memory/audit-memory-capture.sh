@@ -159,8 +159,7 @@ fi
 if [ -n "${LUNA_VAULT_PATH:-}" ]; then
     SUB="$LUNA_VAULT_PATH"
 else
-    _h="${HOME:-}"; [ -n "$_h" ] || _h="${USERPROFILE:-}"
-    [ -n "$_h" ] && SUB="$_h/Documents/luna"
+    [ -n "${HOME:-}" ] && SUB="$HOME/Documents/luna"
 fi
 substrate_ok=0
 { [ -n "$SUB" ] && [ -d "$SUB" ]; } && substrate_ok=1

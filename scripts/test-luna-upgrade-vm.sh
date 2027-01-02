@@ -1,19 +1,18 @@
 #!/usr/bin/env bash
-# test-luna-upgrade-vm.sh: host-driven Linux/Windows VM test of the luna upgrade roundtrip (--help).
+# test-luna-upgrade-vm.sh: host-driven Linux VM test of the luna upgrade roundtrip (--help).
 # Exit: 0 all passed, 1 an assertion or copy failed, 2 invalid VM configuration, 3 VM unreachable or skipped.
 set -uo pipefail
 
 case "${1:-}" in
   -h|--help)
     cat <<'EOF'
-test-luna-upgrade-vm.sh: on a Linux or Windows VM, run the luna template's upgrade
+test-luna-upgrade-vm.sh: on a Linux VM, run the luna template's upgrade
 suite, then a real scaffold, rollback and upgrade roundtrip. No LLM call.
 
 Usage: bash scripts/test-luna-upgrade-vm.sh [user@host] [port] [identity]
   defaults: the vm.mode VM (scripts/lib/vm-mode.sh): localhost 2222 and
   $HOME/.ssh/id_ed25519, unless ~/.himmel/config.json sets vm.mode remote.
   vm.mode none exits 3 (SKIP) before any ssh.
-  Windows: bash scripts/test-luna-upgrade-vm.sh <winuser>@localhost 2223 <key>
 
 Exit: 0 for help or all assertions passed, 1 for a failed assertion or copy, 2 for an invalid VM
 configuration, 3 for an unreachable or skipped VM; ssh's own code (255) if the connection breaks during the test run.
@@ -49,13 +48,6 @@ if ! PROBE_ERR="$(ssh_vm 'echo connected' 2>&1 >/dev/null)"; then
   exit 3
 fi
 
-GUEST_OS="$(ssh_vm 'echo %OS%' 2>/dev/null || true)"
-case "$GUEST_OS" in
-  Windows_NT*) GUEST_WIN=1 ;;
-  *)           GUEST_WIN=0 ;;
-esac
-echo "[detect] guest OS probe='$GUEST_OS' -> GUEST_WIN=$GUEST_WIN"
-
 # shellcheck source=lib/vm-guest-excludes.sh
 . "$REPO/scripts/lib/vm-guest-excludes.sh" \
   || { echo "==> REFUSING: cannot load scripts/lib/vm-guest-excludes.sh; nothing was copied" >&2; exit 1; }
@@ -75,26 +67,19 @@ stage_tar() {
   fi
 }
 stage_failed() { echo "==> STAGE FAILED ($1): the copy to the guest did not complete; refusing to run on a partial tree" >&2; exit 1; }
-win_bash() { ssh_vm "bash -lc \"$1\""; }
 
 echo "[stage] copying $TEMPLATE to $REMOTE_DIR ..."
-if [ "$GUEST_WIN" -eq 1 ]; then
-  win_bash "rm -rf $REMOTE_DIR && mkdir -p $REMOTE_DIR"
-  stage_tar win_bash || stage_failed tar
-  vm_guest_assert_clean win_bash "$REMOTE_DIR" full || exit 1
+ssh_vm "rm -rf $REMOTE_DIR && mkdir -p $REMOTE_DIR"
+if command -v rsync >/dev/null 2>&1 && ssh_vm 'command -v rsync >/dev/null 2>&1'; then
+  rsync -az -e "ssh $SSH_OPTS" --exclude '.git' --exclude 'node_modules' \
+    "${RSYNC_SECRET_EXCL[@]}" "$TEMPLATE" "$HOSTSPEC:$REMOTE_DIR/" || stage_failed rsync
 else
-  ssh_vm "rm -rf $REMOTE_DIR && mkdir -p $REMOTE_DIR"
-  if command -v rsync >/dev/null 2>&1 && ssh_vm 'command -v rsync >/dev/null 2>&1'; then
-    rsync -az -e "ssh $SSH_OPTS" --exclude '.git' --exclude 'node_modules' \
-      "${RSYNC_SECRET_EXCL[@]}" "$TEMPLATE" "$HOSTSPEC:$REMOTE_DIR/" || stage_failed rsync
-  else
-    stage_tar ssh_vm || stage_failed tar
-  fi
-  vm_guest_assert_clean ssh_vm "$REMOTE_DIR" full || exit 1
+  stage_tar ssh_vm || stage_failed tar
 fi
+vm_guest_assert_clean ssh_vm "$REMOTE_DIR" full || exit 1
 
 {
-printf 'REMOTE_DIR=%s\nWIN=%s\n' "$REMOTE_DIR" "$GUEST_WIN"
+printf 'REMOTE_DIR=%s\n' "$REMOTE_DIR"
 cat <<'REMOTE'
 set -uo pipefail
 TMPL="$REMOTE_DIR/luna-second-brain"
@@ -112,12 +97,11 @@ if [ ! -f "$UPGRADE" ]; then
   echo "FAIL  template not staged ($UPGRADE missing)"; echo "RESULT: 1 failure(s)"; exit 1
 fi
 
-# Resolve a WORKING python the way the engine does (on Windows `python3` is the
-# Microsoft Store stub: on PATH but emits no stdout). The engine's real deps are
+# Resolve a WORKING python the way the engine does (one that answers). The engine's real deps are
 # a working python + git + sha256sum -- NOT node (it is never invoked; the prior
 # node gate was vestigial).
 _have_py() {
-  for c in python3 python py; do
+  for c in python3 python; do
     command -v "$c" >/dev/null 2>&1 && [ "$("$c" -c 'print(1)' 2>/dev/null)" = "1" ] && { printf '%s\n' "$c"; return 0; }
   done
   return 1
@@ -126,8 +110,8 @@ PYBIN="$(_have_py || true)"
 HAVE_PY=0; [ -n "$PYBIN" ] && HAVE_PY=1
 
 # On a bootstrap-floor Linux VM python3 may be absent; install best-effort via
-# the scoped NOPASSWD drop-in. Windows has python; skip apt there.
-if [ "$HAVE_PY" -ne 1 ] && [ "${WIN:-0}" != 1 ]; then
+# the scoped NOPASSWD drop-in.
+if [ "$HAVE_PY" -ne 1 ]; then
   echo "  [setup] no working python -- installing via sudo apt-get (NOPASSWD) ..."
   sudo -n apt-get install -y python3 >/tmp/luna-upgrade-py.log 2>&1 \
     || echo "  [setup] apt-get install python3 failed (see /tmp/luna-upgrade-py.log)"
@@ -135,7 +119,7 @@ if [ "$HAVE_PY" -ne 1 ] && [ "${WIN:-0}" != 1 ]; then
 fi
 
 # GAP scan for the engine's actual hard deps.
-[ "$HAVE_PY" -eq 1 ] || echo "GAP:  no working python on VM -- the upgrade engine needs python3/python/py" >&2
+[ "$HAVE_PY" -eq 1 ] || echo "GAP:  no working python on VM -- the upgrade engine needs python3/python" >&2
 for t in git sha256sum; do
   command -v "$t" >/dev/null 2>&1 || echo "GAP:  '$t' missing on VM -- the upgrade engine needs it" >&2
 done

@@ -83,7 +83,7 @@ for _t in bash env sed grep awk tr sort head tail cut wc cat ls rm cp mv ln mkdi
           basename dirname readlink mktemp stat uname date id find xargs jq node; do
     link_hermetic_tool "$_t" "$HBIN"
 done
-for _excluded in claude pre-commit bun crontab schtasks systemctl; do
+for _excluded in claude pre-commit bun crontab systemctl; do
     if PATH="$HBIN" command -v "$_excluded" >/dev/null 2>&1; then
         echo "FAIL hermetic \$HBIN unexpectedly resolves $_excluded"
         FAILED=$((FAILED + 1))

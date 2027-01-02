@@ -223,6 +223,10 @@ contains "mr1 the merge timer is enabled" "$(cat "$CALLS")" "systemctl --user en
 out="$(mr disarm --unit merge-runner)"; rc=$?
 check "mr2 disarm --unit merge-runner rc" "$rc" 0
 check "mr2 it removes only the merge units" "$(find "$MU" -type f | sed 's|.*/||' | sort | tr '\n' ' ')" "himmel-station-periodic.service himmel-station-periodic.timer "
+mr arm --unit chief-news >/dev/null
+contains "mr2b arm --unit chief-news runs the news round from this checkout" "$(cat "$MU/himmel-chief-news.service")" "ExecStart=/usr/bin/env python3 -I $ROOT_REAL/scripts/station-ops/chief-news.py run"
+contains "mr2b the news timer is enabled" "$(cat "$CALLS")" "systemctl --user enable --now himmel-chief-news.timer"
+mr disarm --unit chief-news >/dev/null
 out="$(mr arm --unit other)"; rc=$?
 check "mr3 an unknown unit exits 1" "$rc" 1
 contains "mr3 it names the unit" "$out" "unknown unit: other"

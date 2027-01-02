@@ -12,7 +12,7 @@ cd "${EVIDENCE_REPO:-.}" || fail "no checkout"
 . scripts/lib/prim.sh || fail "no prim.sh"
 TMP="$(tmpdir)" || fail "no scratch dir"
 trap 'rm -rf "$TMP"' EXIT
-export HOME="$TMP/home" USERPROFILE=''
+export HOME="$TMP/home"
 mkdir -p "$HOME" "$TMP/bin"
 cat > "$TMP/bin/npm" <<EOF || fail "cannot write the npm stand-in"
 #!/bin/sh

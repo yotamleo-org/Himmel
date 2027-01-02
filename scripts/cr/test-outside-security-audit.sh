@@ -19,8 +19,8 @@ sha() { sha256_hex "$1"; } # read-sink-ok: hashes the suite's own fixture files
 A="$tmp/anchor"; LOG="$tmp/log"
 mkdir -p "$A/scripts/cr" "$A/scripts/handover/perspectives" "$A/scripts/lib" "$A/scripts/ci" "$A/scripts/handover/chief-kit" "$LOG" "$tmp/bin"
 [ -f "$HERE/outside-security-audit.sh" ] && cp "$HERE/outside-security-audit.sh" "$A/scripts/cr/"
-for f in ledger-append.sh anchor-handoff.sh ledger-amend-auth.js critics.json; do cp "$HERE/$f" "$A/scripts/cr/$f"; done
-cp "$HERE/../handover/known-findings.json" "$A/scripts/handover/"
+for f in ledger-append.sh anchor-handoff.sh ledger-amend-auth.js; do cp "$HERE/$f" "$A/scripts/cr/$f"; done
+cp "$HERE/../handover/known-findings.json" "$HERE/../handover/critics.json" "$A/scripts/handover/"
 for f in station-id.cjs policy-home.cjs outside-contributors.sh timeout-bin.sh git-clean.sh coderabbit-signal.sh prim.sh maintainer-except-contexts.sh; do cp "$HERE/../lib/$f" "$A/scripts/lib/$f"; done
 EXCEPT_FIX="$A/scripts/ci/fixtures/maintainer-except-contexts.txt"
 mkdir -p "$A/scripts/ci/fixtures" && cp "$HERE/../ci/fixtures/maintainer-except-contexts.txt" "$EXCEPT_FIX"
@@ -489,11 +489,11 @@ eq "$(cat "$LOG/critic.env" 2>/dev/null | sed 's/ CRITIC_FIRST_PASS_CAP_BYTES=[0
     "T3.20 the critic env: the target seam, no known findings, no registry or ledger redirect"
 eq "$rc/$(audits)" "0/1" "T3.20 the row lands in the ledger the audit reads"
 if [ -e "$tmp/elsewhere.jsonl" ]; then fail "T3.20 a score row went to the exported CR_LEDGER"; else pass "T3.20 nothing was written to the exported CR_LEDGER"; fi
-cp "$A/scripts/cr/critics.json" "$tmp/critics.keep"
-jq '.panel |= map(select(.model != "gpt-6.2-sol"))' "$tmp/critics.keep" > "$A/scripts/cr/critics.json"
+cp "$A/scripts/handover/critics.json" "$tmp/critics.keep"
+jq '.panel |= map(select(.model != "gpt-6.2-sol"))' "$tmp/critics.keep" > "$A/scripts/handover/critics.json"
 reset; audit; expect_none "T3.20 a registry with no gpt-6.2-sol row" 7
 eq "$(called)" no "T3.20 no critic call without a registry row"
-cp "$tmp/critics.keep" "$A/scripts/cr/critics.json"
+cp "$tmp/critics.keep" "$A/scripts/handover/critics.json"
 
 reset; audit STUB_TP_RC=2; expect_none "T3.19 trust_path_check rc 2" 7
 reset; audit STUB_TP_OUT='hit scripts/lib/x.sh'

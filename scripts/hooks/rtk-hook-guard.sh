@@ -35,6 +35,7 @@
 # only when it carries a permissionDecision (see above).
 # git-env-ok: the hook runs no git; it only matches the word in command text.
 set -uo pipefail
+if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh"; } 2>/dev/null; then echo "rtk-hook-guard.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 
 payload=$(cat 2>/dev/null || true)
 [ -n "$payload" ] || exit 0
@@ -81,7 +82,7 @@ case "$out" in
             | sed 's/^"cwd"[[:space:]]*:[[:space:]]*"//; s/"$//') || wt_cwd=""
     fi
     case "$wt_cwd" in
-    */.claude/worktrees/*|*\\.claude\\worktrees\\*|*\\\\.claude\\\\worktrees\\\\*)
+    */.claude/worktrees/*)
         if grep -Eq '(^|[^[:alnum:]_])git($|[^[:alnum:]_])' <<< "$out" 2>/dev/null; then
             if [ "${HIMMEL_CONSOLE_LEG:-}" = "1" ] && command -v jq >/dev/null 2>&1; then
                 commit_cmd=$(printf '%s' "$out" | jq -r '.hookSpecificOutput.updatedInput.command // empty')

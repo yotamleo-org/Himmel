@@ -271,6 +271,45 @@ else
     fail "stale-claim race -> ${stale_race_n:-0} collector starts, leftovers: $(find "$stale_race" -maxdepth 1 -name '.refresh-started-at.claim*' | tr '\n' ' ')"
 fi
 
+late_race="$TMP/late-race"; seed_ledger "$late_race"; mkdir "$late_race/.refresh-started-at.claim"; age_dir "$late_race/.refresh-started-at.claim"
+: > "$late_race/.refresh-started-at"; age_dir "$late_race/.refresh-started-at"
+late_shim="$TMP/late-shim"; mkdir -p "$late_shim"
+cat > "$late_shim/order.cjs" <<'EOF'
+const fs = require("fs"), me = process.env.RACER, stat = fs.statSync;
+const mark = (name) => fs.writeFileSync(__dirname + "/" + name, "");
+const wait = (name) => { for (let i = 0; i < 100 && !fs.existsSync(__dirname + "/" + name); i++) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100); };
+let claims = 0;
+fs.statSync = (path, ...rest) => {
+    const seen = stat(path, ...rest);
+    if (path.endsWith(".claim") && claims++ === 0) {
+        if (me === "late") { mark("late-saw-old-claim"); wait("first-has-claim"); } else wait("late-saw-old-claim");
+    }
+    if (me === "first" && path.endsWith(".refresh-started-at")) { mark("first-has-claim"); wait("late-is-done"); }
+    return seen;
+};
+if (me === "late") process.on("exit", () => mark("late-is-done"));
+EOF
+cat > "$late_shim/node" <<EOF
+#!/bin/bash
+if [ "\${1:-}" = "-e" ] && [[ "\${2:-}" == *'.claim'* ]]; then exec "$real_node_for_race" -r "$late_shim/order.cjs" "\$@"; fi
+exec "$real_node_for_race" "\$@"
+EOF
+chmod +x "$late_shim/node"
+for racer in first late; do
+    PATH="$late_shim:$PATH" RACER="$racer" HIMMEL_REPO="$HERMETIC_ROOT" WHERE_ARE_WE_STATE_DIR="$late_race" \
+        HIMMEL_WHERE_ARE_WE=1 WHERE_ARE_WE_BRANCH_OVERRIDE=main \
+        HIMMEL_WHERE_ARE_WE_COLLECT_CMD="echo $racer >> '$late_race/attempts'" \
+        bash "$HOOK" </dev/null >/dev/null 2>&1 &
+done
+wait
+sleep 1.5
+if [ -e "$late_shim/first-has-claim" ] && [ -e "$late_shim/late-is-done" ] && [ "$(cat "$late_race/attempts" 2>/dev/null)" = first ] \
+    && [ -z "$(find "$late_race" -maxdepth 1 -name '.refresh-started-at.claim*' | head -n 1)" ]; then
+    pass "a startup that saw the old claim does not take the new one: one collector start, no claim left behind"
+else
+    fail "late stale-claim takeover -> starts: $(tr '\n' ' ' < "$late_race/attempts" 2>/dev/null), steps: $(find "$late_shim" -maxdepth 1 -name '*-*' | tr '\n' ' ')"
+fi
+
 live_state="$TMP/live-claim"; seed_ledger "$live_state"; mkdir "$live_state/.refresh-started-at.claim"
 HIMMEL_REPO="$HERMETIC_ROOT" WHERE_ARE_WE_STATE_DIR="$live_state" HIMMEL_WHERE_ARE_WE=1 WHERE_ARE_WE_BRANCH_OVERRIDE=main \
     HIMMEL_WHERE_ARE_WE_COLLECT_CMD="echo L >> '$live_state/attempts'" bash "$HOOK" </dev/null >/dev/null 2>&1

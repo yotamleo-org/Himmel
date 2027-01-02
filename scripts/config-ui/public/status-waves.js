@@ -2,7 +2,7 @@
 import { filters, match } from "./status-breakdown.js";
 import { KINDS, byPlace, kindOf, says, weigh, whose, withItems } from "./status-items.js";
 import { btn, columns, flowHead, fmt, idLink, isOpen, kept, make, many, prLink, stageOf, swatch, tip } from "./status-live.js";
-import { chev, unreadMark } from "./status.js";
+import { chev, ticketHref, trackerWord, unreadMark } from "./status.js";
 
 export { cardsOf } from "./status-items.js";
 
@@ -78,9 +78,10 @@ function boardTicketLink(key, label, cls, go) {
 }
 
 function jiraOutLink(model, key) {
-  if (!model.jiraBase) return null;
-  const a = make("a", "w21-mono w21-ot-jira", "Jira ↗");
-  a.setAttribute("href", `${model.jiraBase}/browse/${encodeURIComponent(key)}`);
+  const href = ticketHref(model, key);
+  if (!href) return null;
+  const a = make("a", "w21-mono w21-ot-jira", `${trackerWord(model)} ↗`);
+  a.setAttribute("href", href);
   a.setAttribute("target", "_blank");
   a.setAttribute("rel", "noopener noreferrer");
   return a;
@@ -128,7 +129,7 @@ function offTrackBlock(model, ui, go, here, by) {
     badge.dataset.reason = item.reason;
     const title = tip(btn("w21-ot-title", item.title, () => go({ t: item.key })), item.title);
     const links = make("span", "w21-ot-links");
-    links.append(boardTicketLink(item.key, `${item.key} · Board`, "w21-mono w21-ot-board", go));
+    links.append(boardTicketLink(item.key, `${item.key} · Status`, "w21-mono w21-ot-board", go));
     const jira = jiraOutLink(model, item.key);
     if (jira) links.append(jira);
     if (item.jira) links.append(make("span", "w21-ot-jira-state", item.jira));

@@ -18,7 +18,6 @@ export interface Declaration {
   release: string;
   versions: string[];
   current: string;
-  mode: 'observe' | 'live';
   decision: string;
   ts: string;
 }

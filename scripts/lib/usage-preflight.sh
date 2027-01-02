@@ -4,7 +4,7 @@
 #
 # Prints ONE verdict token to stdout; diagnostics to stderr; a row to the
 # ledger; ALWAYS exits 0. Callers branch on the TOKEN, never the exit code
-# — a non-zero exit is indistinguishable from a crash to the schtasks/cron
+# — a non-zero exit is indistinguishable from a crash to the cron
 # wrapper, and the fail-open verdicts must not look like failures. Tokens:
 # PROCEED, SKIPPED-BANK, SKIPPED-FLEET, BANK-STALE, BANK-UNKNOWN.
 #
@@ -26,6 +26,7 @@
 # it never launches anything, so cap-driven concurrency has nothing to do
 # with it.
 set -u
+if type -P jq >/dev/null 2>&1; then jq() { HOME=/dev/null command jq "$@"; }; fi
 case "${BASH_SOURCE[0]}" in */*) _csg_dir="${BASH_SOURCE[0]%/*}" ;; *) _csg_dir=. ;; esac
 _csg_lib="$_csg_dir/chokepoint-seam-guard.sh"
 # shellcheck source=scripts/lib/chokepoint-seam-guard.sh

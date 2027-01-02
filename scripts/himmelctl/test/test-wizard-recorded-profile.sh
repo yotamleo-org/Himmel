@@ -84,7 +84,7 @@ cat > "$cacheDir/install-profile.json" <<JSON
 {
   "schemaVersion": 2, "profile": "operator", "devOverlay": false, "scope": "user",
   "pluginSet": "lean",
-  "vault": { "mode": "default-template", "path": "$(winpath "$work/vault1")" },
+  "vault": { "mode": "default-template", "path": "$work/vault1" },
   "handover": { "mode": "inline" },
   "lanes": [], "lanesMeaningful": true
 }
@@ -115,13 +115,13 @@ mv "$claudeHimmelDir/state.json" "$cacheDir/state.json"
 ( cd "$fixtureRepo" && : > luna-a.marker && : > luna-b.marker && : > override.marker && : > stale.marker )
 
 runEnsure() {
-  ( cd "$fixtureRepo" && HIMMELCTL_REPO_ROOT="$(winpath "$fixtureRepo")" HIMMELCTL_CACHE_DIR="$(winpath "$cacheDir")" \
-      USERPROFILE="$(winpath "$homeDir")" HOME="$homeDir" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$lunaConfigPath")" \
+  ( cd "$fixtureRepo" && HIMMELCTL_REPO_ROOT="$fixtureRepo" HIMMELCTL_CACHE_DIR="$cacheDir" \
+      HOME="$homeDir" HIMMEL_LUNA_CONFIG_PATH="$lunaConfigPath" \
       "$node_bin" "$wizard" ensure "$@" </dev/null )
 }
 runStatus() {
-  ( cd "$fixtureRepo" && HIMMELCTL_REPO_ROOT="$(winpath "$fixtureRepo")" HIMMELCTL_CACHE_DIR="$(winpath "$cacheDir")" \
-      USERPROFILE="$(winpath "$homeDir")" HOME="$homeDir" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$lunaConfigPath")" \
+  ( cd "$fixtureRepo" && HIMMELCTL_REPO_ROOT="$fixtureRepo" HIMMELCTL_CACHE_DIR="$cacheDir" \
+      HOME="$homeDir" HIMMEL_LUNA_CONFIG_PATH="$lunaConfigPath" \
       "$node_bin" "$wizard" status "$@" </dev/null )
 }
 
@@ -250,8 +250,8 @@ JSON
 ( cd "$fixtureRepo2" && : > luna-x.marker && : > luna-y.marker && : > luna-z.marker )
 
 runEnsure2() {
-  ( cd "$fixtureRepo2" && HIMMELCTL_REPO_ROOT="$(winpath "$fixtureRepo2")" HIMMELCTL_CACHE_DIR="$(winpath "$cacheDir2")" \
-      USERPROFILE="$(winpath "$homeDir")" HOME="$homeDir" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$lunaConfigPath")" \
+  ( cd "$fixtureRepo2" && HIMMELCTL_REPO_ROOT="$fixtureRepo2" HIMMELCTL_CACHE_DIR="$cacheDir2" \
+      HOME="$homeDir" HIMMEL_LUNA_CONFIG_PATH="$lunaConfigPath" \
       "$node_bin" "$wizard" ensure "$@" </dev/null )
 }
 
@@ -359,8 +359,8 @@ JSON
 ( cd "$fixtureRepo2b" && : > wedge-a.marker && : > wedge-b.marker && : > wedge-c.marker )
 
 runEnsure2b() {
-  ( cd "$fixtureRepo2b" && HIMMELCTL_REPO_ROOT="$(winpath "$fixtureRepo2b")" HIMMELCTL_CACHE_DIR="$(winpath "$cacheDir2b")" \
-      USERPROFILE="$(winpath "$homeDir")" HOME="$homeDir" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$lunaConfigPath")" \
+  ( cd "$fixtureRepo2b" && HIMMELCTL_REPO_ROOT="$fixtureRepo2b" HIMMELCTL_CACHE_DIR="$cacheDir2b" \
+      HOME="$homeDir" HIMMEL_LUNA_CONFIG_PATH="$lunaConfigPath" \
       "$node_bin" "$wizard" ensure "$@" </dev/null )
 }
 
@@ -426,13 +426,13 @@ JSON
 }
 
 runStatus3() {
-  ( cd "$fixtureRepo3" && HIMMELCTL_REPO_ROOT="$(winpath "$fixtureRepo3")" HIMMELCTL_CACHE_DIR="$(winpath "$1")" \
-      USERPROFILE="$(winpath "$homeDir")" HOME="$homeDir" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$lunaConfigPath")" \
+  ( cd "$fixtureRepo3" && HIMMELCTL_REPO_ROOT="$fixtureRepo3" HIMMELCTL_CACHE_DIR="$1" \
+      HOME="$homeDir" HIMMEL_LUNA_CONFIG_PATH="$lunaConfigPath" \
       "$node_bin" "$wizard" status --json </dev/null )
 }
 runEnsure3() {
-  ( cd "$fixtureRepo3" && HIMMELCTL_REPO_ROOT="$(winpath "$fixtureRepo3")" HIMMELCTL_CACHE_DIR="$(winpath "$1")" \
-      USERPROFILE="$(winpath "$homeDir")" HOME="$homeDir" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$lunaConfigPath")" \
+  ( cd "$fixtureRepo3" && HIMMELCTL_REPO_ROOT="$fixtureRepo3" HIMMELCTL_CACHE_DIR="$1" \
+      HOME="$homeDir" HIMMEL_LUNA_CONFIG_PATH="$lunaConfigPath" \
       "$node_bin" "$wizard" ensure --yes </dev/null )
 }
 
@@ -441,7 +441,7 @@ cat > "$cacheDir3g/install-profile.json" <<JSON
 {
   "schemaVersion": 2, "profile": "operator", "devOverlay": false, "scope": "user",
   "pluginSet": "lean",
-  "vault": { "mode": "existing", "path": "$(winpath "$work/vault3g")" },
+  "vault": { "mode": "existing", "path": "$work/vault3g" },
   "handover": { "mode": "inline" },
   "lanes": [], "lanesMeaningful": true
 }
@@ -467,7 +467,7 @@ cat > "$cacheDir3h/install-profile.json" <<JSON
 {
   "schemaVersion": 2, "profile": "starter", "devOverlay": false, "scope": "user",
   "pluginSet": "lean",
-  "vault": { "mode": "existing", "path": "$(winpath "$work/vault3h")" },
+  "vault": { "mode": "existing", "path": "$work/vault3h" },
   "handover": { "mode": "inline" },
   "lanes": [], "lanesMeaningful": true
 }
@@ -485,7 +485,7 @@ cacheDir3i="$work/cache3i"; mkdir -p "$cacheDir3i"
 cat > "$cacheDir3i/install-profile.json" <<JSON
 {
   "role": "adopter", "scope": "user",
-  "vault": { "mode": "existing", "path": "$(winpath "$work/vault3i")" },
+  "vault": { "mode": "existing", "path": "$work/vault3i" },
   "handover": { "mode": "inline" },
   "pluginSet": "lean", "lanes": [], "lanesMeaningful": true
 }
@@ -555,8 +555,8 @@ JSON
 ( cd "$fixtureRepoJ" && : > wedge-item.marker )
 
 runEnsureJ() {
-  ( cd "$fixtureRepoJ" && HIMMELCTL_REPO_ROOT="$(winpath "$fixtureRepoJ")" HIMMELCTL_CACHE_DIR="$(winpath "$cacheDirJ")" \
-      USERPROFILE="$(winpath "$homeDir")" HOME="$homeDir" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$lunaConfigPath")" \
+  ( cd "$fixtureRepoJ" && HIMMELCTL_REPO_ROOT="$fixtureRepoJ" HIMMELCTL_CACHE_DIR="$cacheDirJ" \
+      HOME="$homeDir" HIMMEL_LUNA_CONFIG_PATH="$lunaConfigPath" \
       "$node_bin" "$wizard" ensure "$@" </dev/null )
 }
 

@@ -99,7 +99,7 @@ export function buildTable(ctx: Ctx): Table {
     }],
     ["config.tracker", {
       targets: ["team-mode"], argv: (_t, v) => h("config", "set", "tracker.teamMode", v as string), consent: "plain",
-      cwd: ctx.root, timeoutMs: HIMMELCTL_TIMEOUT_MS, effect: "the next Board read and the next doctor run", bank: none,
+      cwd: ctx.root, timeoutMs: HIMMELCTL_TIMEOUT_MS, effect: "the next read of your tickets and the next doctor run", bank: none,
       needsValue: true, values: () => VALUES, rowIds: () => [],
     }],
     ["config.paths", {

@@ -56,7 +56,7 @@ git -C "$clone" commit -q -m scaffold || fail "no scaffold commit"
 git -C "$clone" push -q origin HEAD:main
 git -C "$clone" branch -q --set-upstream-to=origin/main
 printf '{}\n' > "$home/.claude/plugins/installed_plugins.json"
-out="$(USERPROFILE='' HOME="$home" XDG_STATE_HOME="$home/.local/state" XDG_CONFIG_HOME="$home/.config" HIMMEL_UPDATE_CLAUDE_BIN="$work/no-claude" CODEX_BIN="$work/no-codex" CODEX_HOME="$home/.codex" \
+out="$(HOME="$home" XDG_STATE_HOME="$home/.local/state" XDG_CONFIG_HOME="$home/.config" HIMMEL_UPDATE_CLAUDE_BIN="$work/no-claude" CODEX_BIN="$work/no-codex" CODEX_HOME="$home/.codex" \
     HERMES_HOME="$work/no-hermes" CLAUDE_CONFIG_DIR="$home/.claude" HIMMEL_UPDATE_VERBOSE=1 \
     CLAUDE_USER_SETTINGS="$home/.claude/settings.json" bash "$clone/scripts/himmel-update.sh" 2>&1)"
 last="$(printf '%s\n' "$out" | tail -n 1)"
@@ -77,7 +77,7 @@ calls="$work/calls"
 mkdir -p "$settings" "$work/none" "$primary/scripts"
 printf '{"policy":{"DOCTORCAD_WORKTREE_PRUNE":"off"}}\n' >"$settings/config.json"
 git init -q "$primary"
-cp -r "$repo/scripts/lib" "$primary/scripts/lib"
+cp -R "$repo/scripts/lib" "$primary/scripts/lib"
 cp "$repo/scripts/doctor-cadence.sh" "$repo/scripts/doctor-counts.sh" "$primary/scripts/"
 # shellcheck disable=SC2016  # the stubs expand these when they run
 printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$1" >>"$CALLS"\n[ "$1" != pr-cache ] || echo row\n' >"$primary/scripts/worktree.sh"

@@ -58,7 +58,7 @@ cp "$handover_path_lib" "$fixtureRepo/scripts/lib/handover-path.sh"
 mkdir -p "$fixtureRepo/marketplace/plugins/claude-hud/dist"
 statuslineStub="$fixtureRepo/marketplace/plugins/claude-hud/dist/index.js"
 printf '// fixture stub\n' > "$statuslineStub"
-fixtureRepo_w="$(winpath "$fixtureRepo")"
+fixtureRepo_w="$fixtureRepo"
 
 targetGolden="$work/target"
 mkdir -p "$targetGolden/.claude"
@@ -69,7 +69,7 @@ homeDir="$work/home"; mkdir -p "$homeDir/.claude"
 export CLAUDE_CONFIG_DIR="$homeDir/.claude"
 printf '{"display":{"customLineCommand":"true"}}' > "$homeDir/.claude/claude-hud.json"
 cacheDir="$work/cache"; mkdir -p "$cacheDir"
-cacheDir_w="$(winpath "$cacheDir")"
+cacheDir_w="$cacheDir"
 
 write_cache "$cacheDir/install-profile.json" adopter project none "" inline "" lean
 
@@ -107,16 +107,16 @@ run_status() {
   local extra="$1" handoverDir="$2" pathVal="$basePath"
   [ -n "$extra" ] && pathVal="$extra:$basePath"
   if [ -n "$handoverDir" ]; then
-    ( cd "$targetGolden" && HANDOVER_DIR="$(winpath "$handoverDir")" HIMMELCTL_REPO_ROOT="$fixtureRepo_w" HIMMELCTL_CACHE_DIR="$cacheDir_w" HIMMEL_LUNA_CONFIG_PATH="$cacheDir_w-luna-config.json" HOME="$homeDir" USERPROFILE="$(winpath "$homeDir")" PATH="$pathVal" \
+    ( cd "$targetGolden" && HANDOVER_DIR="$handoverDir" HIMMELCTL_REPO_ROOT="$fixtureRepo_w" HIMMELCTL_CACHE_DIR="$cacheDir_w" HIMMEL_LUNA_CONFIG_PATH="$cacheDir_w-luna-config.json" HOME="$homeDir" PATH="$pathVal" \
         "$node_bin" "$wizard" status --json --items "$SIX_IDS_CSV" )
   else
-    ( cd "$targetGolden" && unset HANDOVER_DIR && HIMMELCTL_REPO_ROOT="$fixtureRepo_w" HIMMELCTL_CACHE_DIR="$cacheDir_w" HIMMEL_LUNA_CONFIG_PATH="$cacheDir_w-luna-config.json" HOME="$homeDir" USERPROFILE="$(winpath "$homeDir")" PATH="$pathVal" \
+    ( cd "$targetGolden" && unset HANDOVER_DIR && HIMMELCTL_REPO_ROOT="$fixtureRepo_w" HIMMELCTL_CACHE_DIR="$cacheDir_w" HIMMEL_LUNA_CONFIG_PATH="$cacheDir_w-luna-config.json" HOME="$homeDir" PATH="$pathVal" \
         "$node_bin" "$wizard" status --json --items "$SIX_IDS_CSV" )
   fi
 }
 
 run_status_full() {
-  ( cd "$targetGolden" && unset HANDOVER_DIR && HIMMEL_DOCTOR_QMD_CURL="$work/no-such-curl" HIMMELCTL_REPO_ROOT="$fixtureRepo_w" HIMMELCTL_CACHE_DIR="$cacheDir_w" HIMMEL_LUNA_CONFIG_PATH="$cacheDir_w-luna-config.json" HOME="$homeDir" USERPROFILE="$(winpath "$homeDir")" PATH="${1:+$1:}$basePath" \
+  ( cd "$targetGolden" && unset HANDOVER_DIR && HIMMEL_DOCTOR_QMD_CURL="$work/no-such-curl" HIMMELCTL_REPO_ROOT="$fixtureRepo_w" HIMMELCTL_CACHE_DIR="$cacheDir_w" HIMMEL_LUNA_CONFIG_PATH="$cacheDir_w-luna-config.json" HOME="$homeDir" PATH="${1:+$1:}$basePath" \
       "$node_bin" "$wizard" status --json )
 }
 
@@ -132,11 +132,11 @@ assert_items_severity() {
 }
 
 state_lib="$repo_root/scripts/himmelctl/lib/state.js"
-STATE_LIB_PATH="$(winpath "$state_lib")"
+STATE_LIB_PATH="$state_lib"
 export STATE_LIB_PATH
-MANIFEST_PATH_W="$(winpath "$fixtureRepo/scripts/install/manifest.json")"
+MANIFEST_PATH_W="$fixtureRepo/scripts/install/manifest.json"
 export MANIFEST_PATH_W
-( cd "$targetGolden" && HOME="$homeDir" USERPROFILE="$(winpath "$homeDir")" HIMMELCTL_CACHE_DIR="$cacheDir_w" \
+( cd "$targetGolden" && HOME="$homeDir" HIMMELCTL_CACHE_DIR="$cacheDir_w" \
     "$node_bin" -e "
 const stateLib = require(process.env.STATE_LIB_PATH);
 const manifest = JSON.parse(require('fs').readFileSync(process.env.MANIFEST_PATH_W, 'utf8'));
@@ -213,7 +213,7 @@ assert_items_severity "$out2" "flip qmd-index" \
   "jira-cli-dist-build:red" "handover-wiring:red"
 echo "ok: flip 2/6 — qmd-index leaves the red set (qmd-binary necessarily follows: documented has_qmd precondition); the other four stay red"
 
-printf '{"statusLine":{"command":"node \\"%s\\""},"hooks":{"PreToolUse":[]}}' "$(winpath "$statuslineStub")" > "$targetGolden/.claude/settings.json"
+printf '{"statusLine":{"command":"node \\"%s\\""},"hooks":{"PreToolUse":[]}}' "$statuslineStub" > "$targetGolden/.claude/settings.json"
 out3=$(run_status "" "")
 assert_items_severity "$out3" "flip wiring-statusline" \
   "wiring-statusline:green" "wiring-pretooluse:red" "qmd-binary:red" "qmd-index:red" \

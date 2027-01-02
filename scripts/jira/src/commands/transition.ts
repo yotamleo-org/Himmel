@@ -151,6 +151,76 @@ export interface TransitionResult {
   cleared?: string;
 }
 
+async function stampOrFoldOnDone(key: string, req: typeof request): Promise<string | undefined> {
+  const fixVersions = (
+    await req<{ fields: { fixVersions?: Array<{ name?: string }> } }>('GET', `/issue/${key}?fields=fixVersions`)
+  ).fields.fixVersions;
+  if (fixVersions && fixVersions.length > 0) {
+    let versions: ProjectVersion[] | undefined;
+    try {
+      versions = await fetchVersions(projectFromKey(key));
+    } catch (e) {
+      console.error(`WARN ${key} keeps ${fixVersions.map((v) => v.name ?? '').join(', ')}: the version list could not be read (${(e as Error).message}); no fold`);
+    }
+    if (versions) await foldIntoCurrent(key, fixVersions.map((v) => v.name ?? ''), versions);
+    return undefined;
+  }
+  const versions = await fetchVersions(projectFromKey(key));
+  const version = earliestUnreleased(versions);
+  if (!version) return undefined;
+  const placement = await placeInto(key, version, versions, 'earliest unreleased; --no-version opts out');
+  if (placement.write) {
+    await setFixVersion(key, 'add', version, 'transition-stamp');
+    console.log(`${key} fixVersion +${version} (${placement.note})`);
+    return undefined;
+  }
+  return placement.why;
+}
+
+async function postTransition(
+  key: string,
+  transitionId: string,
+  proofNote: string | undefined,
+  options: { beforePost?: () => Promise<void>; recover?: boolean },
+  req: typeof request,
+): Promise<Error | undefined> {
+  if (proofNote) await req('POST', `/issue/${key}/comment`, { body: markdownToAdf(proofNote) });
+  try {
+    await options.beforePost?.();
+    await req('POST', `/issue/${key}/transitions`, { transition: { id: transitionId } });
+    return undefined;
+  } catch (e) {
+    if (!options.recover || !isAmbiguous(e)) throw e;
+    return e as Error;
+  }
+}
+
+async function verifyTransitionReadBack(
+  key: string,
+  target: string,
+  lost: Error | undefined,
+  req: typeof request,
+): Promise<{ category?: string; labels: string[] }> {
+  let actual: string | undefined;
+  let category: string | undefined;
+  let labels: string[] = [];
+  try {
+    const f = (await req<{ fields?: { status?: { name?: string; statusCategory?: { key?: string } }; labels?: string[] } }>('GET', `/issue/${key}?fields=status,labels`)).fields;
+    actual = f?.status?.name;
+    category = f?.status?.statusCategory?.key;
+    labels = Array.isArray(f?.labels) ? f.labels : [];
+  } catch (e) {
+    throw new Error(`Transition ${key}: the POST was sent but the status read-back failed (${(e as Error).message}); the outcome is unconfirmed.${lost ? ` The POST itself failed first: ${lost.message}.` : ''}`);
+  }
+  if (actual?.toLowerCase() !== target.toLowerCase()) {
+    throw new Error(
+      `Transition ${key}: status was not changed — requested '${target}' but the issue ` +
+        `still reads '${actual || 'none'}' after the POST.${lost ? ` The POST failed: ${lost.message}.` : ''}`,
+    );
+  }
+  return { category, labels };
+}
+
 /**
  * The one transition operation, shared by `jira transition`, `jira move` (its
  * source close) and the MCP bridge (which runs this CLI verb). A Done close of a
@@ -176,62 +246,10 @@ export async function transitionIssue(
   await runsCheck(key, isDone(match), already || Boolean(options.guarded), req);
   for (const line of unfulfilledGuard(key, match, already, options)) console.log(line);
   if (options.dryRun) return { name: match.name, dryRun: true };
-  let unstamped: string | undefined;
-  if (options.version && isDone(match)) {
-    const fixVersions = (
-      await req<{ fields: { fixVersions?: Array<{ name?: string }> } }>('GET', `/issue/${key}?fields=fixVersions`)
-    ).fields.fixVersions;
-    if (fixVersions && fixVersions.length > 0) {
-      let versions: ProjectVersion[] | undefined;
-      try {
-        versions = await fetchVersions(projectFromKey(key));
-      } catch (e) {
-        console.error(`WARN ${key} keeps ${fixVersions.map((v) => v.name ?? '').join(', ')}: the version list could not be read (${(e as Error).message}); no fold`);
-      }
-      if (versions) await foldIntoCurrent(key, fixVersions.map((v) => v.name ?? ''), versions);
-    } else {
-      const versions = await fetchVersions(projectFromKey(key));
-      const version = earliestUnreleased(versions);
-      if (version) {
-        const placement = await placeInto(key, version, versions, 'earliest unreleased; --no-version opts out');
-        if (placement.write) {
-          await setFixVersion(key, 'add', version, 'transition-stamp');
-          console.log(`${key} fixVersion +${version} (${placement.note})`);
-        } else {
-          unstamped = placement.why;
-        }
-      }
-    }
-  }
-  let lost: Error | undefined;
-  if (!already) {
-    if (proofNote) await req('POST', `/issue/${key}/comment`, { body: markdownToAdf(proofNote) });
-    try {
-      await options.beforePost?.();
-      await req('POST', `/issue/${key}/transitions`, { transition: { id: match.id } });
-    } catch (e) {
-      if (!options.recover || !isAmbiguous(e)) throw e;
-      lost = e as Error;
-    }
-  }
+  const unstamped = options.version && isDone(match) ? await stampOrFoldOnDone(key, req) : undefined;
+  const lost = already ? undefined : await postTransition(key, match.id, proofNote, options, req);
   const target = destination(match);
-  let actual: string | undefined;
-  let category: string | undefined;
-  let labels: string[] = [];
-  try {
-    const f = (await req<{ fields?: { status?: { name?: string; statusCategory?: { key?: string } }; labels?: string[] } }>('GET', `/issue/${key}?fields=status,labels`)).fields;
-    actual = f?.status?.name;
-    category = f?.status?.statusCategory?.key;
-    labels = Array.isArray(f?.labels) ? f.labels : [];
-  } catch (e) {
-    throw new Error(`Transition ${key}: the POST was sent but the status read-back failed (${(e as Error).message}); the outcome is unconfirmed.${lost ? ` The POST itself failed first: ${lost.message}.` : ''}`);
-  }
-  if (actual?.toLowerCase() !== target.toLowerCase()) {
-    throw new Error(
-      `Transition ${key}: status was not changed — requested '${target}' but the issue ` +
-        `still reads '${actual || 'none'}' after the POST.${lost ? ` The POST failed: ${lost.message}.` : ''}`,
-    );
-  }
+  const { category, labels } = await verifyTransitionReadBack(key, target, lost, req);
   writeJiraBreadcrumb(key);
   if (options.backlogLabel !== 'retain') {
     await stripBacklog(key, labels, req).catch((e: Error) => {

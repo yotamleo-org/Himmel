@@ -128,7 +128,7 @@ test('VC3d a cursor of another Jira project gives no point', () => {
   assert.deepEqual(s.points(), [['2026-12-01T10:10:00.000Z', 5, 2, 3, 'jira-mirror']]);
 });
 
-test('VC3e a sync that ends while a pipe holds the issue read does not vouch for what was read', { skip: process.platform === 'win32' }, () => {
+test('VC3e a sync that ends while a pipe holds the issue read does not vouch for what was read', () => {
   const s = sandbox();
   s.synced('2026-12-01T09:30:00.000Z');
   const cursor = path.join(s.mirror, '.cursor.json'), fresh = path.join(s.root, 'fresh.json');

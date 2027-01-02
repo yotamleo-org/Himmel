@@ -399,14 +399,14 @@ _clause_head_idx() {
     printf '%s' "$i"
 }
 
-_ps_inline_value() {
+_inline_value() {
     local t="$1" len i c
     len=${#t}
     i=1
     while [ "$i" -lt "$len" ]; do
         c="${t:$i:1}"
         case "$c" in
-            :|=) printf '%s' "${t:$((i+1))}"; return 0 ;;
+            =) printf '%s' "${t:$((i+1))}"; return 0 ;;
         esac
         i=$((i+1))
     done
@@ -493,8 +493,6 @@ _interpreter_is_read_only() {
                     *'>'*|*'<'*) ;;
                     *) [ "$script" = 2 ] || script=1 ;;
                 esac ;;
-            pwsh)
-                case "$t_lc" in -command|-c|-encodedcommand) return 1 ;; esac ;;
         esac
         i=$((i+1))
     done
@@ -617,7 +615,7 @@ _verb_is_read_only() {
     local n=${#tok[@]} i t_lc
 
     case "$verb" in
-        cat|bat|tac|nl|less|more|head|tail|grep|egrep|fgrep|rg|ripgrep|ag|ls|dir|tree|wc|diff|cmp|comm|stat|file|md5sum|sha1sum|sha256sum|shasum|cksum|cut|od|xxd|hexdump|column|jq|echo|printf|true|:|test|\[|get-content|gc|type|get-childitem|gci|select-string|sls|measure-object|write-output|write-host|format-*)
+        cat|bat|tac|nl|less|more|head|tail|grep|egrep|fgrep|rg|ripgrep|ag|ls|dir|tree|wc|diff|cmp|comm|stat|file|md5sum|sha1sum|sha256sum|shasum|cksum|cut|od|xxd|hexdump|column|jq|echo|printf|true|:|test|\[|type)
             return 0 ;;
         sort)
             for t_lc in "${tok[@]:1}"; do
@@ -673,20 +671,15 @@ _verb_is_read_only() {
 _operand_targets() {
     local start="$1" cwd="$2"; shift 2
     local -a tok=("$@")
-    local n=${#tok[@]} i="$start" t t_lc val
+    local n=${#tok[@]} i="$start" t val
     while [ "$i" -lt "$n" ]; do
         if [ -z "${REDIR_SKIP[$i]:-}" ]; then
             t="${tok[$i]}"
-            t_lc="$(_lc "$t")"
-            case "$t_lc" in
-                -value)             i=$((i+2)); continue ;;
-                -value:*|-value=*)  i=$((i+1)); continue ;;
-            esac
             case "$t" in
-                -t[!:=]*)
+                -t[!=]*)
                     _check_target "${t#-t}" "$cwd" ;;
                 -*)
-                    val="$(_ps_inline_value "$t")"
+                    val="$(_inline_value "$t")"
                     [ -n "$val" ] && _check_target "$val" "$cwd" ;;
                 *)
                     _check_target "$t" "$cwd" ;;
@@ -732,7 +725,7 @@ process_clause_for_write() {
     local verb_lc; verb_lc="$(_lc "$(_strip_wrap "${vtok[0]}")")"
 
     case "$verb_lc" in
-        node|bun|deno|python|python3|bash|sh|pwsh)
+        node|bun|deno|python|python3|bash|sh)
             _interpreter_is_read_only "$verb_lc" "${vtok[@]}" && return 0
             _clause_has_enforcement_signal "$clause_raw" && _deny_inline_eval "$clause_raw"
             return 0
@@ -940,7 +933,7 @@ case "$tool_name" in
         done <<< "$targets"
         exit 0
         ;;
-    Bash|PowerShell)
+    Bash)
         load_policy
         cmd="$(printf '%s' "$input" | jq -r '.tool_input.command // empty' 2>/dev/null)"
         [ -n "$cmd" ] || exit 0

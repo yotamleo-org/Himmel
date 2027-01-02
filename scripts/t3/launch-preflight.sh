@@ -136,7 +136,7 @@ check_lint() {
     reason="$(lint_reason "$brief" "$out")"
     case "$out" in
         *HIMMEL_HOOK_INTEGRITY_BYPASS_OK*|*"pinned guards"*|*"cannot read hook command"*) refuse G "GUARD-LIB $reason" ;;
-        *) refuse C "CORE-SPEC $reason" ;;
+        *) refuse C "BRIEF-LINT $reason" ;;
     esac
 }
 
@@ -290,7 +290,7 @@ Usage:
 
 check prints PREFLIGHT OK, or one `PREFLIGHT <CODE> <reason>` line per refusal on stderr:
   GUARD-LIB  the brief writes a file the pinned guards use (allowed with --profile maintainer-hooks)
-  CORE-SPEC  a core ticket without a signed spec, or another brief-lint failure
+  BRIEF-LINT another brief-lint failure
   WRITES     a build brief has no filled Writes line
   PREREQ     a path, commit or ticket the brief requires is not on origin/main; a ticket has landed when
              Jira has it Done, or a PR merged into main has [KEY] in its title, says

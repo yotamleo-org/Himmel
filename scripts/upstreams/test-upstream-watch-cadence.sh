@@ -117,12 +117,10 @@ registry_has_task() {
   [ -f "$reg" ] && jq -e '.expected_tasks // [] | index("HIMMEL-UpstreamWatch")' "$reg" >/dev/null 2>&1
 }
 
-echo "== test: dropped Windows scheduler is refused before probing tools =="
-for platform in windows msys cygwin win32 MINGW64_NT; do
-  out=$(UPSTREAMWATCH_PLATFORM="$platform" bash "$CADENCE" status 2>&1); rc=$?
-  if [ "$rc" -eq 2 ]; then pass "$platform status is rc=2"; else fail "$platform status rc=$rc: $out"; fi
-  assert_has "$out" "unsupported platform" "$platform is rejected at the platform gate"
-done
+echo "== test: an unknown system is refused before probing tools =="
+out=$(UPSTREAMWATCH_PLATFORM=beos bash "$CADENCE" status 2>&1); rc=$?
+if [ "$rc" -eq 2 ]; then pass "beos status is rc=2"; else fail "beos status rc=$rc: $out"; fi
+assert_has "$out" "unsupported platform" "beos is rejected at the platform gate"
 
 echo "== test: bad --time rejected =="
 out=$(UPSTREAMWATCH_PLATFORM=windows bash "$CADENCE" arm --time nonsense 2>&1); rc=$?

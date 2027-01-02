@@ -37,7 +37,7 @@ HOST = "127.0.0.1"
 PORT = 2222
 USER = os.environ.get("ubuntu_vm_user") or sys.exit("ubuntu_vm_user not in .env")
 PASS = os.environ.get("ubuntu_vm_pass") or sys.exit("ubuntu_vm_pass not in .env")
-PUBKEY_PATH = os.path.expanduser("~/.ssh/id_ed25519.pub").replace("\\", "/")
+PUBKEY_PATH = os.path.expanduser("~/.ssh/id_ed25519.pub")
 
 
 def connect(use_key=False):

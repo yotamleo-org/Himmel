@@ -295,7 +295,7 @@ if (keptFilePath) {
     console.log("synthesis-batch: withheld (plan incomplete)");
   } else {
     writeFileSync(keptFilePath, rows.map((r) => r + "\n").join(""), { encoding: "utf-8" });
-    console.log(`synthesis-batch: [paid, held for the operator, not run by this tool] claude --model claude-sonnet-5-6 ${shq(`Run /synthesize-clips ${vaultPath} once, over exactly the clips listed in ${keptFilePath}`)}`);
+    console.log(`synthesis-batch: [paid, held for the operator, not run by this tool] claude --model sonnet ${shq(`Run /synthesize-clips ${vaultPath} once, over exactly the clips listed in ${keptFilePath}`)}`);
   }
 }
 console.log(`mode: ${args.apply ? "apply" : "dry-run"}`);

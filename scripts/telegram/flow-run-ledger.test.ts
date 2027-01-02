@@ -27,7 +27,7 @@ afterEach(() => { rmSync(tmp, { recursive: true, force: true }); });
 
 const BASH_RUNS = Bun.spawnSync([BASH_BIN, "-c", "exit 0"], { stdout: "pipe", stderr: "pipe" }).exitCode === 0;
 if (!BASH_RUNS) {
-  console.warn(`[flow-run-ledger.test] SKIP all bash-shell-out cases: BASH_BIN=${BASH_BIN} cannot even run "-c exit 0" — not a Git-Bash-compatible shell on this machine.`);
+  console.warn(`[flow-run-ledger.test] SKIP all bash-shell-out cases: BASH_BIN=${BASH_BIN} cannot even run "-c exit 0".`);
 }
 
 const START: FlowRunStart = {
@@ -70,7 +70,7 @@ test("ledgerPath honors HIMMEL_FLOW_RUNS_LEDGER override", () => {
 });
 
 test("ledgerPath default is <HOME>/.himmel/flow-runs.jsonl", () => {
-  expect(ledgerPath({ HOME: "C:/Users/test", USERPROFILE: "C:/Users/other" })).toBe(join("C:/Users/test", ".himmel", "flow-runs.jsonl"));
+  expect(ledgerPath({ HOME: "/home/test" })).toBe(join("/home/test", ".himmel", "flow-runs.jsonl"));
 });
 
 test.skipIf(!BASH_RUNS)("byte-identical bash<->TS start serialization, including escaping and nulls", () => {

@@ -201,7 +201,7 @@ export function buildChildEnv(creds, base = process.env) {
 function runCli({ cli, argv, env, cwd, timeoutMs }) {
   return new Promise((done) => {
     execFile(process.execPath, [cli, ...argv], {
-      env, cwd, timeout: timeoutMs, killSignal: 'SIGKILL', maxBuffer: 1 << 20, windowsHide: true,
+      env, cwd, timeout: timeoutMs, killSignal: 'SIGKILL', maxBuffer: 1 << 20,
     }, (err, stdout, stderr) => {
       const timedOut = Boolean(err && err.killed && err.signal === 'SIGKILL');
       done({ code: err ? (typeof err.code === 'number' ? err.code : 1) : 0, stdout: String(stdout ?? ''), stderr: String(stderr ?? ''), timedOut });
@@ -396,7 +396,7 @@ function runSession(verb, startup, deps) {
   const tool = deps.sessionTool ?? SESSION_TOOL;
   const env = { PATH: (deps.env ?? process.env).PATH ?? '/usr/bin:/bin', HOME: (deps.env ?? process.env).HOME ?? '', CLAUDE_PROJECT_DIR: SESSION_PROJECT_DIR };
   return new Promise((done) => {
-    execFile('bash', [tool, verb, startup.dir], { env, timeout: deps.timeoutMs ?? 8000, killSignal: 'SIGKILL', maxBuffer: 1 << 16, windowsHide: true }, (err) => {
+    execFile('bash', [tool, verb, startup.dir], { env, timeout: deps.timeoutMs ?? 8000, killSignal: 'SIGKILL', maxBuffer: 1 << 16 }, (err) => {
       done(err ? (typeof err.code === 'number' ? err.code : 255) : 0);
     });
   });
@@ -443,7 +443,7 @@ function runGit(repo, args, maxBuffer) {
   return new Promise((done) => {
     execFile('git', ['-C', repo, '--no-pager', ...args], { // git-env-ok: the child env below is a finite allowlist; no GIT_* name is inherited and the GIT_* it sets only isolate config
       env: { PATH: process.env.PATH ?? '/usr/bin:/bin', GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null', GIT_TERMINAL_PROMPT: '0', GIT_OPTIONAL_LOCKS: '0', GIT_NO_LAZY_FETCH: '1', LC_ALL: 'C' },
-      encoding: 'buffer', timeout: GIT_TIMEOUT_MS, killSignal: 'SIGKILL', maxBuffer, windowsHide: true,
+      encoding: 'buffer', timeout: GIT_TIMEOUT_MS, killSignal: 'SIGKILL', maxBuffer,
     }, (err, stdout) => done(err ? { ok: false, overflow: err.code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER' } : { ok: true, out: stdout }));
   });
 }

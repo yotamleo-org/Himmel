@@ -16,7 +16,7 @@ reg() { jq -e "$2" "$HIMMEL_OBSERVABILITY_CONFIG" >/dev/null 2>&1 && pass "$1" |
 
 W="$(mktemp -d -t post-merge-cad.XXXXXX)" || exit 1
 trap 'rm -rf "$W"' EXIT
-export HOME="$W/home" USERPROFILE="$W/home"
+export HOME="$W/home"
 export HIMMEL_OBSERVABILITY_CONFIG="$W/observability.json" HIMMEL_CRONTAB_LOCK="$W/crontab.lock"
 export QMD_CADENCE_CRONTAB="$W/bin/crontab" QMD_CADENCE_BAT_DIR="$W/runners dir"
 mkdir -p "$HOME/.himmel" "$W/bin"

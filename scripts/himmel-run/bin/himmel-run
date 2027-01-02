@@ -18,7 +18,7 @@ done
 DIR="$(cd "$(dirname "$SCRIPT")/.." && pwd)"
 ENTRY="$DIR/dist/index.js"
 if [ ! -f "$ENTRY" ]; then
-  printf '%s\n' "himmel-run: $ENTRY not found. run: (cd $DIR && npm install && npm run build)" >&2
+  printf '%s\n' "himmel-run: $ENTRY not found. run: (cd $DIR && npm ci && npm run build)" >&2
   exit 127
 fi
 exec node "$ENTRY" "$@"

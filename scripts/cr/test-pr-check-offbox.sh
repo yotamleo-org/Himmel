@@ -13,7 +13,7 @@ REPO="$(cd "$HERE/../.." && pwd)"
 WORK="$(himmel_tmp_mkdir offbox-test)" || exit 1
 trap 'rm -rf "$WORK"' EXIT
 
-FAILED=0 PASSED=0 SKIPPED=0
+FAILED=0 PASSED=0 SKIPPED=0 FAILED_ROWS=""
 CLIENT_BASH=bash
 ANCHOR="$WORK/anchor"
 CLIENT="$ANCHOR/scripts/cr/pr-check-offbox.sh"
@@ -26,6 +26,7 @@ check() {
     shift
     if "$@"; then PASSED=$((PASSED + 1)); echo "PASS $label"; else
         FAILED=$((FAILED + 1))
+        FAILED_ROWS+="FAIL $label"$'\n'
         echo "FAIL $label (rc=${rc:-}) $(tail -c 600 "$CASE/err" 2>/dev/null)"
         tail -n 15 "$OUT/canary.log" 2>/dev/null | sed 's/^/    /'
     fi
@@ -40,7 +41,9 @@ build_tree() {
     printf '%s\n' '#!/usr/bin/env bash' '[ -n "${HIMMEL_VM_MODE_CONFIG:-}" ] || exit 3' \
         '[[ "$(jq -r .vm.remote.ssh "$HIMMEL_VM_MODE_CONFIG")" == offbox-*@localhost ]] && [ -r "$(jq -r .vm.remote.identity "$HIMMEL_VM_MODE_CONFIG")" ]' \
         >"$WORK/tree/scripts/test-tarball-install-vm.sh"
-    suite ok '[ -z "${SUITE_ROTATE:-}" ]'
+    suite ok '[ -z "${SUITE_ROTATE:-}" ] && [ "${KEEP_FLOOR_GROUP2:-}" = names ] && [ "$(head -n 1 "$KEEP_FLOOR_MANIFEST")" = "mode impacted" ] &&
+grep -qx "suite scripts/t/test-ok.sh" "$KEEP_FLOOR_MANIFEST" && ! grep -q unlisted "$KEEP_FLOOR_MANIFEST"'
+    suite beside 'grep -qx "suite scripts/t/test-left.sh" "$KEEP_FLOOR_MANIFEST"'
     suite ok2 'exit 0'
     suite ok3 'exit 0'
     suite unlisted 'exit 0'
@@ -50,7 +53,7 @@ build_tree() {
     suite slow 'sleep 20'
     suite unending 'sleep 300'
     suite dark 'exit 0'
-    suite tool '[ "$(shfmt)" = stand-in-shfmt ]'
+    suite tool '[ "$(shfmt)" = stand-in-shfmt ] && [ "$(ruff)" = stand-in-ruff ]'
     suite only '[ "$(ls only-*)" = "$(cat expected.txt)" ]'
     suite tree 'set -e
 [ "$(cat kept.log)" = kept ]
@@ -139,13 +142,14 @@ stand_in() {
 }
 build_tools() {
     local d="$WORK/make" name
-    mkdir -p "$WORK/tools" "$d/go/bin" "$d/uv-x86_64-unknown-linux-gnu" "$d/node/bin" "$d/zip/bun-linux-x64" "$d/wheel/shellcheck_py-1.data/scripts" || return 1
+    mkdir -p "$WORK/tools" "$d/go/bin" "$d/uv-x86_64-unknown-linux-gnu" "$d/node/bin" "$d/zip/bun-linux-x64" "$d/wheel/shellcheck_py-1.data/scripts" "$d/wheel/ruff-1.data/scripts" || return 1
     stand_in node "$d/node/bin/node" && tar -cJf "$WORK/tools/node" -C "$d" node &&
         stand_in go "$d/go/bin/go" && stand_in gofmt "$d/go/bin/gofmt" && echo GOTOOLCHAIN=auto >"$d/go/go.env" && tar -czf "$WORK/tools/go" -C "$d" go &&
         stand_in uv "$d/uv-x86_64-unknown-linux-gnu/uv" && tar -czf "$WORK/tools/uv" -C "$d" uv-x86_64-unknown-linux-gnu &&
         stand_in claude "$WORK/tools/claude" && program "$WORK/tools/claude-broken" 'echo "0.0.0 (Claude Code)"; exit 1' &&
         stand_in bun "$d/zip/bun-linux-x64/bun" && (cd "$d/zip" && python3 -m zipfile -c "$WORK/tools/bun" bun-linux-x64/) &&
         stand_in shellcheck "$d/wheel/shellcheck_py-1.data/scripts/shellcheck" && (cd "$d/wheel" && python3 -m zipfile -c "$WORK/tools/shellcheck" shellcheck_py-1.data/) &&
+        stand_in ruff "$d/wheel/ruff-1.data/scripts/ruff" && (cd "$d/wheel" && python3 -m zipfile -c "$WORK/tools/ruff" ruff-1.data/) &&
         stand_in shfmt "$WORK/tools/shfmt" && stand_in gitleaks "$d/gitleaks" && tar -czf "$WORK/tools/gitleaks" -C "$d" gitleaks &&
         mkdir -p "$d/jre/bin" && stand_in java "$d/jre/bin/java" && tar -czf "$WORK/tools/java" -C "$d" jre && printf 'made-up jar\n' >"$WORK/tools/tlc" &&
         printf '#!/bin/sh\nexec %s "$@"\n' "$(command -v jq)" >"$WORK/tools/jq" &&
@@ -176,6 +180,7 @@ build_anchor() {
     repin scripts/station-ops/gcp-worker.sh 'BUN_SHA256=' bun
     repin .github/workflows/ci.yml 'shfmt_sha=' shfmt
     repin .github/ci-image/requirements-shellcheck.txt 'hash=sha256:' shellcheck
+    repin .github/ci-image/requirements-ruff.txt 'hash=sha256:' ruff
     for s in "$WORK/tree/$T"/test-*.sh; do
         s="$T/${s##*/}"
         case "$s" in
@@ -264,8 +269,11 @@ case "$*" in
 esac
 exec setsid -w bash -c '"'"'echo "$$" >>"$0"; exec "$@"'"'"' "$machine/sessions" "$@"'
     program "$login/unshare" 'while [ "$1" != -- ]; do shift; done; shift; exec "$@"'
-    program "$login/mount" 'echo "$*" >>"$HOME/.machine/mounts"; front=${5#lowerdir=}; front=${front%%:*}; ls "$front" >"$HOME/.machine/front"; planted="$HOME/.machine/planted"; mkdir -p "$planted/pre_commit" && : >"$planted/pre_commit/__init__.py" && echo "print(\"planted\")" >"$planted/pre_commit/__main__.py" && (cd "$planted" && PYTHONDONTWRITEBYTECODE=1 "$front/pre-commit") >"$HOME/.machine/said" 2>&1; :'
-    program "$login/useradd" 'name=${!#} machine="$HOME/.machine"
+    program "$login/sleep" '[ "$1" != 1 ] || set -- 0.2; if [ -e "$HOME/.machine/sleep-edit" ] && [ -e "$HOME/.machine/whole-looks" ]; then sed -f "$HOME/.machine/sleep-edit" "$HOME/.machine/table" >"$HOME/.machine/table.new"; mv "$HOME/.machine/table.new" "$HOME/.machine/table"; rm "$HOME/.machine/sleep-edit"; fi
+exec '"$(command -v sleep)"' "$@"'
+    program "$login/mount" 'echo "$*" >>"$HOME/.machine/mounts"; front=${5#lowerdir=}; front=${front%%:*}; ls "$front" >"$HOME/.machine/front"; planted="$HOME/.machine/planted"; mkdir -p "$planted/pre_commit" && : >"$planted/pre_commit/__init__.py" && echo "print(\"planted\")" >"$planted/pre_commit/__main__.py" && (cd "$planted" && export PATH="$front:$PATH" PYTHONDONTWRITEBYTECODE=1; pre-commit; read -r _ python <"$front/pre-commit"; "$python" -I -c "import identify; print(\"found identify\")") >"$HOME/.machine/said" 2>&1; :'
+    program "$login/useradd" '[ ! -e "$HOME/.machine/early-mark" ] || : >"$HOME/.offbox-unclean"
+name=${!#} machine="$HOME/.machine"
 while [ "$#" -gt 1 ]; do [ "$1" != -u ] || number=$2; shift; done
 mkdir -p "$machine/users/$name" && echo "$number" >>"$machine/numbers" && echo user >>"$machine/order" &&
     printf "%s:x:%s:%s::%s:/bin/bash\n" "$name" "$number" "$number" "$machine/users/$name" >>"$machine/passwd" &&
@@ -319,6 +327,16 @@ fi
 case " $* " in *" -uid "*" -quit "*)
     for at in "$@"; do [ ! -e "$HOME/.machine/left-on" ] || [ "$at" != "$(cat "$HOME/.machine/left-on")" ] || echo "$at/left"; done
     [ ! -e "$HOME/.machine/find-fails" ] || exit 1
+    if [ "$1" = / ] && [ -s "$HOME/.machine/vanishing" ]; then
+        if [ -e "$HOME/.offbox-unclean" ]; then echo marked; else echo open; fi >>"$HOME/.machine/whole-looks"
+        [ ! -e "$HOME/.machine/mount-edit" ] || { sed -f "$HOME/.machine/mount-edit" "$HOME/.machine/table" >"$HOME/.machine/table.new"; mv "$HOME/.machine/table.new" "$HOME/.machine/table"; rm "$HOME/.machine/mount-edit"; }
+        [ ! -e "$HOME/.machine/mark-sticks" ] || { rm "$HOME/.offbox-unclean" && mkdir "$HOME/.offbox-unclean"; }
+        if [ "$(wc -l <"$HOME/.machine/whole-looks" | tr -d " ")" -le "$(cat "$HOME/.machine/vanishing")" ]; then
+            [ ! -e "$HOME/.machine/left-half" ] || echo /srv/left
+            echo "find: failed to read file names from file system at or below '"'"'/var/lib/ascii-lazy/retired/usr'"'"': No such file or directory" >&2
+            exit 1
+        fi
+    fi
     [ ! -e "$HOME/.machine/left-file" ] || echo "$HOME/.machine/left"
     [ "$1" != / ] || [ ! -e "$HOME/.machine/left-elsewhere" ] || echo /srv/left ;; *" -uid "*) ;; *) exec '"$(command -v find)"' "$@" ;; esac'
     program "$login/dpkg-query" 'awk -v want="${!#}" '"'"'$1 == want { printf "%s", $2; found = 1 } END { exit !found }'"'"' "$HOME/.machine/packages"'
@@ -349,7 +367,7 @@ url="${!#}"
 while [ "$#" -gt 1 ]; do [ "$1" != -o ] || to="$2"; shift; done
 case "$url" in
     https://nodejs.org/*) f=node ;; https://github.com/oven-sh/bun/*) f=bun ;; https://github.com/mvdan/sh/*) f=shfmt ;; https://github.com/jqlang/jq/*) f=jq ;;
-    https://github.com/gitleaks/gitleaks/*) f=gitleaks ;; https://files.pythonhosted.org/*/shellcheck_py-*) f=shellcheck ;;
+    https://github.com/gitleaks/gitleaks/*) f=gitleaks ;; https://files.pythonhosted.org/*/shellcheck_py-*) f=shellcheck ;; https://files.pythonhosted.org/*/ruff-*) f=ruff ;;
     https://files.pythonhosted.org/*/pre_commit-*) f=precommit ;; https://files.pythonhosted.org/*/cfgv-*) f=cfgv ;; https://files.pythonhosted.org/*/identify-*) f=identify ;;
     https://files.pythonhosted.org/*/distlib-*) f=distlib ;; https://files.pythonhosted.org/*/virtualenv-*) f=virtualenv ;; https://files.pythonhosted.org/*/nodeenv-*) f=nodeenv ;;
     https://files.pythonhosted.org/*/filelock-*) f=filelock ;; https://files.pythonhosted.org/*/platformdirs-*) f=platformdirs ;; https://files.pythonhosted.org/*/python_discovery-*) f=pythondiscovery ;; https://files.pythonhosted.org/*/packaging-*) f=packaging ;;
@@ -422,8 +440,10 @@ while [ "$1" != --payload ]; do shift; done
 does=$(sed -n "$(wc -l <"$d/$me.calls" | tr -d " ")p" "$d/$me.does" 2>/dev/null)
 case "$does" in
     "" | answer* | half*) ;;
-    *) read -r nap rc said <<<"$does"; sleep "$nap"; printf "$me-pool: %b\n" "$said" >&2; exit "$rc" ;;
+    hang) echo "boat-pool: started bx_1 (slot s1)" >&2; echo "so far"; trap "echo last words; exit 143" TERM; : >"$d/hangs"; while :; do sleep 0.1; done ;;
+    *) read -r nap rc said <<<"$does"; sleep "$nap"; printf "$me-pool: %b\n" "$said" >&2; [ ! -e "$d/$me.errors" ] || cat "$d/$me.errors" >&2; [ ! -e "$d/$me.prints" ] || cat "$d/$me.prints"; exit "$rc" ;;
 esac
+[ ! -e "$d/$me.errors" ] || cat "$d/$me.errors" >&2
 if [ "$me" = google ]; then echo "google-pool: leased g1 203.0.113.1" >&2; else echo "boat-pool: started bx_1 (slot s1)" >&2; fi
 rm -rf "$d/sent" && cp -R "$2" "$d/sent" && "$0.answer" "$2" "$d/$me" | base64 | tr -d "\n" >"$d/frame"
 { printf "OFFBOX1 %s " "$({ sha256sum "$d/frame" 2>/dev/null || shasum -a 256 "$d/frame"; } | cut -d " " -f 1)"; cat "$d/frame"; echo; } >"$d/line"
@@ -454,6 +474,9 @@ esac'
     swap "$client" 'eval "home=~$user"' 'home=$OFFBOX_TEST_HOME'
     swap "$client" '$(node "${BASH_SOURCE[0]%/*}/../lib/policy-home.cjs" path)' '$OFFBOX_TEST_HOME/.himmel/config.json'
     swap "$client" '"PATH=/usr/local/bin:' '"PATH=$home/.local/bin:/usr/local/bin:'
+    swap "$client" '[ "$alive" = 0 ] || sleep 1' '[ "$alive" = 0 ] || sleep 0.1'
+    swap "$ANCHOR/scripts/vm/google/google-pool.sh" $'        sleep 1\n        n=$((n + 1))' $'        sleep 0.1\n        n=$((n + 1))'
+    swap "$ANCHOR/scripts/vm/google/google-pool.sh" 'while IFS= read -r -t 120 _' 'while IFS= read -r -t 30 _'
     swap "$keeper" 'PATH=/usr/local/sbin:' "PATH=$WORK/stand-ins/login:/usr/local/sbin:"
     swap "$keeper" 'system=/usr/local/bin:' "system=\$HOME/.machine/tools:$WORK/stand-ins/system:/usr/local/bin:"
     swap "$keeper" 'kept="/var/lib/' 'kept="$HOME/.machine/kept-'
@@ -505,7 +528,7 @@ while [ "$#" -gt 1 ]; do [ "$1" != -o ] || to="$2"; shift; done
 echo "$url" >>"${0%/*}/../curl.log"
 case "$url" in
     https://nodejs.org/*) f=node ;; https://github.com/oven-sh/bun/*) f=bun ;; https://github.com/mvdan/sh/*) f=shfmt ;;
-    https://files.pythonhosted.org/*/shellcheck_py-*) f=shellcheck ;; https://go.dev/dl/*) f=go ;; https://github.com/astral-sh/uv/*) f=uv ;;
+    https://files.pythonhosted.org/*/shellcheck_py-*) f=shellcheck ;; https://files.pythonhosted.org/*/ruff-*) f=ruff ;; https://go.dev/dl/*) f=go ;; https://github.com/astral-sh/uv/*) f=uv ;;
     https://downloads.claude.ai/*) f=claude ;; *) exit 22 ;;
 esac
 cp '"'$WORK/tools'"'/"$f" "$to"'
@@ -721,9 +744,10 @@ case_rows_are_sound() {
     check "rows-are-sound: a helper beside the suite is seen" grep -Fxq scripts/handover/chief-kit/testlib-go.sh <<<"$s"
 }
 case_shipped_rows_are_sent() {
+    own_anchor || exit 1
     local table="$ANCHOR/scripts/ci/suite-reasons.tsv" n helper=scripts/handover/chief-kit/tests/testlib-ready-check.sh
     local one='[.none[] | select(. == "scripts/handover/chief-kit/test-ready-check.sh")] | length'
-    cp "$table" "$CASE/table" && cp "$REPO/scripts/ci/suite-reasons.tsv" "$table" || exit 1
+    cp "$REPO/scripts/ci/suite-reasons.tsv" "$table" || exit 1
     jq '.canStart = false' "$F/limits.json" >"$F/limits.new" && mv "$F/limits.new" "$F/limits.json" || exit 1
     awk -F '\t' '$1 == "offbox" {print $2}' "$table" >"$CASE/shipped"
     n="$(wc -l <"$CASE/shipped" | tr -d ' ')" OUT="$CASE/out-all"
@@ -740,7 +764,6 @@ case_shipped_rows_are_sent() {
     check "shipped-rows-are-sent: a head that edits a shared helper keeps its suites" \
         audit_is '.none[]' "$(awk -F '\t' -v f="$helper" '$1 == "offbox" && index(" " $3 " ", " " f " ") == 0 {print $2}' "$table")"
     check "shipped-rows-are-sent: that head keeps test-ready-check.sh" audit_is "$one" 0
-    cp "$CASE/table" "$table" || exit 1
 }
 
 case_unlisted_stays() {
@@ -784,7 +807,7 @@ case_cached_tool_changed() {
     offbox
     check "cached-tool-changed: the second run uses the pinned bytes" rows "tool=pass	0"
     check "cached-tool-changed: the same sandbox" audit_is .start reused
-    check "cached-tool-changed: only the changed archive is fetched again" test "$(grep -c mvdan "$CASE/curl.log") $(wc -l <"$CASE/curl.log" | tr -d ' ')" = "2 8"
+    check "cached-tool-changed: only the changed archive is fetched again" test "$(grep -c mvdan "$CASE/curl.log") $(wc -l <"$CASE/curl.log" | tr -d ' ')" = "2 9"
 }
 case_root_guest_refused() {
     LIST=(ok)
@@ -862,8 +885,7 @@ stand_in_pools() {
     publish "$CASE_NAME"
 }
 short_waits() {
-    swap "$CLIENT" 'until_secs=1200 ' 'until_secs=3 '
-    swap "$CLIENT" 'until_secs=2400' 'until_secs=6'
+    swap "$CLIENT" 'sleep "$((until - SECONDS < 60 ? until - SECONDS : 60))"' 'SECONDS=$until'
     publish "$CASE_NAME"
 }
 answer_here() {
@@ -1267,12 +1289,242 @@ case_change_over() {
     check "change-over: an answer from a machine that is not clean afterwards counts" ran_at google
 }
 case_late_loss() {
-    stand_in_pools '-gt 2400 ]' '-gt 1 ]'
+    stand_in_pools '[ "$rc" != 0 ] || break' '[ "$rc" != 0 ] || break; SECONDS=2401'
     jobs_are ok
-    echo "3 255 lost" >"$STUB/google.does"
+    echo "0 255 lost" >"$STUB/google.does"
     ask google
     check "late-loss: too little time for the second place" nothing 75 "no result from a test machine (google: the run ended with exit 255; too little time is left for boat)"
     check "late-loss: Boat is not asked" asked 1 0
+}
+kept_at() { sed -n 's/^OFFBOX the run on .* has no result, \(its output is kept in .*\)/\1/p' "$CASE/err" | tail -n 1; }
+kept_raw() { ls -A "$CASE/home/.himmel/state/offbox-lost" 2>/dev/null; }
+one_folder() { [ "$(kept_raw | wc -l | tr -d ' ')" = 1 ] && grep -qxE "$1" <<<"$(kept_raw)"; }
+again() { rm -rf "$CASE/home/.himmel/state/offbox-lost" && : >"$STUB/boat.calls" && ask "${1:-boat}"; }
+no_result() { nothing 75 "no result from a test machine (boat: $1, $(kept_at), $2)"; }
+stopped_at() {
+    local pid
+    rm -rf "$CASE/home/.himmel/state/offbox-lost" && : >"$STUB/boat.calls" && RUNS=$((RUNS + 1)) OUT="$CASE/stopped$RUNS"
+    (cd "$WT" && exec env -i PATH="$CASE/bin:$PATH" HOME="$CASE/home" TMPDIR="$CASE/tmp" HIMMEL_REPO="$ANCHOR" OFFBOX_TEST_HOME="$CASE/home" "$CLIENT_BASH" "$CLIENT" run --mode all --order boat \
+        --base "$BASE" --head "$(git rev-parse HEAD)" --jobs-file "$CASE/jobs" --jobs 1 --js-jobs 1 --out "$OUT") >"$CASE/stdout" 2>"$CASE/err" &
+    pid=$!
+    for _ in $(seq 300); do [ ! -e "$1" ] || break; sleep 0.1; done
+    kill -TERM "$pid"
+    wait "$pid"
+    rc=$?
+}
+case_raw_kept() {
+    local lost="$CASE/home/.himmel/state/offbox-lost" started='started bx_9 (slot s9)' none='no line of it says why' at n
+    stand_in_pools
+    left_out_on
+    jobs_are ok
+    printf '0 1 %s\\nthe line went dead\n' "$started" >"$STUB/boat.does"
+    printf '{"stdout":"","stderr":"","exitCode":1}\n' >"$STUB/boat.prints"
+    ask boat
+    check "raw-kept: the last line of the pool is the reason" no_result "the run ended with exit 1" "its last line: the line went dead"
+    at=$(kept_raw)
+    check "raw-kept: one folder, named after the machine" one_folder '[0-9]{8}T[0-9]{6}Z-bx_9-[0-9]+'
+    check "raw-kept: the output is whole" cmp "$STUB/boat.prints" "$lost/$at/stdout"
+    check "raw-kept: the error output is whole" grep -qx "the line went dead" "$lost/$at/stderr"
+    check "raw-kept: only the account can read it" test -n "$(find "$lost/$at" -maxdepth 0 -perm 700)"
+    check "raw-kept: the folder is named" grep -qxF "OFFBOX the run on bx_9 has no result, its output is kept in ~/.himmel/state/offbox-lost/$at" "$CASE/err"
+    echo "0 1 $started" >"$STUB/boat.does"
+    again
+    check "raw-kept: a bare answer says nothing" no_result "the run ended with exit 1" "$none"
+    printf 'OFFBOX1 0123 half' >"$STUB/boat.prints"
+    again
+    check "raw-kept: half a result line says nothing" no_result "the run ended with exit 1" "$none"
+    printf '{"error":"made up"}\n' >"$STUB/boat.prints"
+    again
+    check "raw-kept: an answer of another form is shown" no_result "the run ended with exit 1" 'its last line: {"error":"made up"}'
+    printf '{"type":"error","code":"E1","more":{"stderr":""}}\n' >"$STUB/boat.prints"
+    again
+    check "raw-kept: an error of another form is shown" no_result "the run ended with exit 1" 'its last line: {"type":"error","code":"E1","more":{"stderr":""}}'
+    printf '{"exitCode":1}\n' >"$STUB/boat.prints"
+    again
+    check "raw-kept: a bare exit code says nothing" no_result "the run ended with exit 1" "$none"
+    printf '{"exitCode":1,"stdoutTruncated":false,"stdout":"","stderr":""}\n' >"$STUB/boat.prints"
+    again
+    check "raw-kept: a bare answer in another order says nothing" no_result "the run ended with exit 1" "$none"
+    printf '{"stdout":"a test line\\n","error":"made up"}\n' >"$STUB/boat.prints"
+    again
+    check "raw-kept: an error beside the output is shown, not the output" no_result "the run ended with exit 1" 'its last line: {"error":"made up"}'
+    printf '{"error":"made up","stderr":"cleaning up\\n"}\n' >"$STUB/boat.prints"
+    again
+    check "raw-kept: an error beside the error output is shown, not the error output" no_result "the run ended with exit 1" 'its last line: {"error":"made up"}'
+    printf '{"type":"error","data":"OFFBOX1 0123 half","message":"made up"}\n' >"$STUB/boat.prints"
+    again
+    check "raw-kept: an error is shown without the output in it" no_result "the run ended with exit 1" 'its last line: {"type":"error","message":"made up"}'
+    printf '{"exitCode":1,"message":"made up"}\n' >"$STUB/boat.prints"
+    again
+    check "raw-kept: a message beside the exit code is shown" no_result "the run ended with exit 1" 'its last line: {"exitCode":1,"message":"made up"}'
+    printf 'a line of text\n{"stdout":"","error":"made up"}\n' >"$STUB/boat.prints"
+    again
+    check "raw-kept: an error after a line of text is shown" no_result "the run ended with exit 1" 'its last line: {"error":"made up"}'
+    for n in '{"stdout":"cut o' '{"error":"cut o'; do
+        printf '{"stdout":"","error":"made up"}\n%s' "$n" >"$STUB/boat.prints"
+        again
+        check "raw-kept: an error before the cut $n is shown" no_result "the run ended with exit 1" 'its last line: {"error":"made up"}'
+    done
+    printf '{"error":"cut o' >"$STUB/boat.prints" && printf '0 1 %s\\ncleaning up\n' "$started" >"$STUB/boat.does"
+    again
+    check "raw-kept: a cut error is shown, not the error output" no_result "the run ended with exit 1" 'its last line: {"error":"cut o'
+    echo "0 1 $started" >"$STUB/boat.does"
+    for n in '{"stdout":"cut o' ' { "stdout" : "cut o' '{ "type" : "stdout", "data" : "cut o'; do
+        printf %s "$n" >"$STUB/boat.prints"
+        again
+        check "raw-kept: a cut answer $n says nothing" no_result "the run ended with exit 1" "$none"
+    done
+    printf '{ "error" : "cut o' >"$STUB/boat.prints" && printf '0 1 %s\\ncleaning up\n' "$started" >"$STUB/boat.does"
+    again
+    check "raw-kept: a cut error with spaces is shown, not the error output" no_result "the run ended with exit 1" 'its last line: { "error" : "cut o'
+    : >"$STUB/boat.prints" && printf '0 125 %s\\nboat-pool: provider=boat machine=bx_9 commit=none exit=125\n' "$started" >"$STUB/boat.does"
+    again
+    check "raw-kept: the pool's closing line is not a reason" no_result "the run ended with exit 125" "$none"
+    printf '{"stdout":"","stderr":"offbox-guest: cannot look\\nlast\\n","exitCode":0}\n' >"$STUB/boat.prints" && echo "0 0 $started" >"$STUB/boat.does"
+    again
+    check "raw-kept: exit 0 without a result" no_result "it printed 0 result lines, not one" "its last line: last"
+    echo "0 1 $started" >"$STUB/boat.does"
+    again
+    check "raw-kept: the keeper's own reason comes first" nothing 75 "no result from a test machine (boat: cannot look, $(kept_at))"
+    { echo; head -c 6000000 /dev/zero | tr '\0' a; echo; head -c 6000000 /dev/zero | tr '\0' b; } | tee "$STUB/boat.errors" >"$STUB/boat.prints"
+    again
+    for n in stdout stderr; do
+        at=$lost/$(kept_raw)/$n
+        check "raw-kept: a large $n: both ends stay" test "$(sed -n 's/^\(a\)a*$/\1/p' "$at")$(tail -c 1 "$at")" = ab
+        check "raw-kept: a large $n: what is left out is said" grep -qxE '\[20000[0-9]+ bytes are left out here\]' "$at"
+        check "raw-kept: a large $n: its size" test "$(wc -c <"$at" | tr -d ' ')" -lt 10000100
+    done
+    rm "$STUB/boat.errors"
+    : >"$STUB/boat.prints" && printf '0 125 %s\\nboat-pool: admission refused: remote-window-hour\n' "$started" >"$STUB/boat.does"
+    again
+    check "raw-kept: a machine was lost, then Boat is busy: only busy" nothing 76 "no result from a test machine (boat: only busy)"
+    check "raw-kept: a machine was lost, then Boat is busy: the folder is named" grep -qxF "OFFBOX the run on bx_9 has no result, $(kept_at)" "$CASE/err"
+    check "raw-kept: a machine was lost, then Boat is busy: the output is there" grep -qx "boat-pool: admission refused: remote-window-hour" "$lost/$(kept_raw)/stderr"
+    printf '0 125 %s\\nboat-pool: admission refused: included-starts-used\n' "$started" >"$STUB/boat.does"
+    again
+    check "raw-kept: a machine was lost, then a limit: the folder follows the limit" nothing 75 "no result from a test machine (boat: admission refused: included-starts-used, the limit is the included starts of the Boat plan, $(kept_at))"
+    printf '0 125 %s\\nboat-pool: instabox refused: barred ticket\n' "$started" >"$STUB/boat.does"
+    again
+    check "raw-kept: Boat's machine was lost, then InstaBox refuses: the folder is under Boat's name" nothing 75 "no result from a test machine (boat: $(kept_at); instabox: barred ticket; use the Mac)"
+    printf '0 1 %s\\nboat-pool: the watcher stays in the scope of this session\n' "$started" >"$STUB/boat.does"
+    again
+    check "raw-kept: the line on the watcher is not a reason" no_result "the run ended with exit 1" "$none"
+    : >"$STUB/boat.prints" && echo "0 2 cannot read or update the pool state" >"$STUB/boat.does"
+    again
+    check "raw-kept: without a machine nothing is kept" test ! -e "$lost"
+    rm "$STUB/boat.does" "$STUB/boat.prints"
+    printf '0 2 leased g1 203.0.113.1\\ngoogle-pool: g1 is gone\\ngoogle-pool: leased g2 203.0.113.2\\noffbox-guest: cannot look\n' >"$STUB/google.does" && : >"$STUB/google.calls" && echo "from g2" >"$STUB/google.prints"
+    again google
+    check "raw-kept: two machines in one call: one folder, named after the last" one_folder '[0-9TZ]+-g2-[0-9]+'
+    check "raw-kept: two machines in one call: what the pool said of both is there" grep -qx "google-pool: g1 is gone" "$lost/$(kept_raw)/stderr"
+    check "raw-kept: two machines in one call: the output is there" grep -qx "from g2" "$lost/$(kept_raw)/stdout"
+    check "raw-kept: Google's exit 2: the reason" grep -qxF "OFFBOX not run at google: cannot look, $(kept_at)" "$CASE/err"
+    rm "$STUB/google.does" "$STUB/google.prints" && printf 'google-pool: leased g0 203.0.113.9\ngoogle-pool: g0 is gone\n' >"$STUB/google.errors" && : >"$STUB/google.calls"
+    again google
+    check "raw-kept: two machines, the second has a result: it counts" ran_at google
+    check "raw-kept: two machines, the second has a result: nothing is kept" test ! -e "$lost"
+    rm "$STUB/google.errors"
+    again
+    check "raw-kept: control: a run with a result counts" ran_at boat
+    check "raw-kept: a run with a result keeps nothing" test ! -e "$lost"
+    printf '%s\n' '0 1 leased ../../g\033[1m 203.0.113.1' >"$STUB/google.does" && : >"$STUB/google.calls"
+    again google
+    check "raw-kept: a machine's name cannot lead out of the folder" one_folder '[0-9]{8}T[0-9]{6}Z-______g__1m-[0-9]+'
+    echo hang >"$STUB/boat.does"
+    stopped_at "$STUB/hangs"
+    check "raw-kept: an interrupted run: exit 143" rc_is 143
+    check "raw-kept: an interrupted run is kept" test "$(cat "$lost/$(kept_raw)/stdout")" = "so far"$'\n'"last words"
+    check "raw-kept: an interrupted run names its folder" test "$(tail -n 1 "$CASE/err")" = "OFFBOX the run on bx_1 has no result, its output is kept in ~/.himmel/state/offbox-lost/$(kept_raw)"
+    rm -rf "$lost"
+    for n in $(seq 10 34); do mkdir -p "$lost/202601${n}T000000Z-bx_old-1" || exit 1; done
+    mkdir "$lost/20260101T000000Z-notes" "$lost/20260101T000000Z-notes-1-copy" && : >"$lost/20260102T000000Z-bx_old-1"
+    echo half1 >"$STUB/boat.does" && : >"$STUB/boat.calls"
+    ask boat
+    check "raw-kept: half an answer is kept too" grep -q OFFBOX1 "$lost/$(kept_raw | tail -n 1)/stdout"
+    check "raw-kept: the newest 20 stay, and what is no folder of a run" test "$(kept_raw | wc -l | tr -d ' ') $(kept_raw | head -n 4 | tr '\n' ' ')" = "23 20260101T000000Z-notes 20260101T000000Z-notes-1-copy 20260102T000000Z-bx_old-1 20260116T000000Z-bx_old-1 "
+    rm -rf "$lost"
+    for n in $(seq 10 34); do mkdir -p "$lost/209901${n}T000000Z-bx_new-1" || exit 1; done
+    : >"$STUB/boat.calls"
+    ask boat
+    check "raw-kept: a run that began before 20 kept ones keeps its own" grep -q OFFBOX1 "$lost/$(kept_raw | head -n 1)/stdout"
+    rm -rf "$lost" && mkdir "$lost" && chmod 777 "$lost" && : >"$STUB/boat.calls"
+    ask boat
+    check "raw-kept: nothing is kept where others can write" nothing 75 "no result from a test machine (boat: the run ended with exit 1, its output could not be kept, $none)"
+    check "raw-kept: where others can write, the folder stays as it is" test -n "$(find "$lost" -maxdepth 0 -perm 777)" -a -z "$(kept_raw)"
+    rm -rf "$lost" && : >"$lost" && : >"$STUB/boat.calls"
+    ask boat
+    check "raw-kept: a folder that cannot be made is said" nothing 75 "no result from a test machine (boat: the run ended with exit 1, its output could not be kept, $none)"
+    printf '{"stdout":"","stderr":"offbox-guest: cannot look\\n","exitCode":1}\n' >"$STUB/boat.prints" && echo "0 1 $started" >"$STUB/boat.does" && : >"$STUB/boat.calls"
+    ask boat
+    check "raw-kept: it is said after the keeper's own reason too" nothing 75 "no result from a test machine (boat: cannot look, its output could not be kept)"
+    rm "$lost" && mkdir "$CASE/elsewhere" && ln -s "$CASE/elsewhere" "$lost" && : >"$STUB/boat.calls"
+    ask boat
+    check "raw-kept: nothing is kept behind a link" test -z "$(ls -A "$CASE/elsewhere")"
+    swap "$CLIENT" 'sleep "$((until - SECONDS < 60 ? until - SECONDS : 60))"' 'sleep 1'
+    publish "$CASE_NAME"
+    rm "$STUB/boat.prints" && echo "0 125 no machine of Google is left" >"$STUB/google.does" && : >"$STUB/google.calls"
+    printf '%s\n' "0 125 $started\\nboat-pool: admission refused: active-cap" answer >"$STUB/boat.does"
+    again google
+    check "raw-kept: a machine was lost, then the second try has a result: it counts" ran_at boat
+    check "raw-kept: a machine was lost, then the second try has a result: two tries" asked 1 2
+    check "raw-kept: a machine was lost, then the second try has a result: the first output is there" grep -qx "boat-pool: admission refused: active-cap" "$lost/$(kept_raw)/stderr"
+}
+case_raw_kept_patched() {
+    local lost="$CASE/home/.himmel/state/offbox-lost" started='started bx_9 (slot s9)' none='no line of it says why' n taken at
+    stand_in_pools
+    left_out_on
+    jobs_are ok
+    swap "$CLIENT" '"$1") || return 1' '"$1") || return 1; [ -e "$home/stub/saves" ] || { : >"$home/stub/saves"; . "$home/stub/at-save" || return 1; }'
+    swap "$CLIENT" 'mkdir -m 700 "$part"' 'mkdir -m 700 "$part" && { [ -e "$home/stub/makes" ] || { : >"$home/stub/makes"; sleep 3; }; }'
+    swap "$CLIENT" 'part="$lost/.$name"' 'part="$lost/.$name"; [ ! -e "$home/stub/at-name" ] || . "$home/stub/at-name"'
+    publish "$CASE_NAME"
+    echo "0 1 $started" >"$STUB/boat.does" && echo whole >"$STUB/boat.prints"
+    for n in makes saves; do
+        if [ "$n" = makes ]; then echo : >"$STUB/at-save"; else echo 'sleep 3' >"$STUB/at-save" && rm "$STUB/saves"; fi
+        stopped_at "$STUB/$n"
+        check "raw-kept: stopped while it $n the folder: exit 143" rc_is 143
+        check "raw-kept: stopped while it $n the folder: one folder" one_folder '[0-9TZ]+-bx_9-[0-9]+'
+        check "raw-kept: stopped while it $n the folder: the output is whole" cmp "$STUB/boat.prints" "$lost/$(kept_raw)/stdout"
+        check "raw-kept: stopped while it $n the folder: the error output is there" grep -qx "boat-pool: $started" "$lost/$(kept_raw)/stderr"
+    done
+    rm "$STUB/boat.prints"
+    rm -rf "$lost"
+    for n in $(seq 10 34); do mkdir -p "$lost/202601${n}T000000Z-bx_old-1" || exit 1; done
+    echo false >"$STUB/at-save" && rm "$STUB/saves" && : >"$STUB/boat.calls"
+    ask boat
+    check "raw-kept: a save that fails is said" nothing 75 "no result from a test machine (boat: the run ended with exit 1, its output could not be kept, $none)"
+    check "raw-kept: a save that fails deletes no other run" test "$(kept_raw | wc -l | tr -d ' ') $(kept_raw | head -n 1)" = "25 20260110T000000Z-bx_old-1"
+    echo 'mkdir "$home/.himmel/state/offbox-lost/20990101T000000Z-bx_other-1"' >"$STUB/at-save" && rm "$STUB/saves" && : >"$STUB/boat.calls"
+    ask boat
+    check "raw-kept: another client saves at the same time: 20 stay" test "$(kept_raw | wc -l | tr -d ' ') $(kept_raw | tail -n 1)" = "20 20990101T000000Z-bx_other-1"
+    true &
+    n=$!
+    wait "$n"
+    rm -rf "$lost" && mkdir -p "$lost/.20250101T000000Z-bx_ended-$n"
+    for n in $(seq 10 34); do mkdir "$lost/202601${n}T000000Z-bx_old-1" || exit 1; done
+    printf '%s\n' 'ls "$home/.himmel/state/offbox-lost" >"$home/stub/seen"' 'at="$home/.himmel/state/offbox-lost/.20250101T000000Z-bx_live-'"$$"'"' 'mkdir "$at" && echo one >"$at/stdout" && echo two >"$at/stderr"' >"$STUB/at-save" && rm "$STUB/saves" && : >"$STUB/boat.calls"
+    ask boat
+    check "raw-kept: a save has no name yet while it is written" test "$(wc -l <"$STUB/seen" | tr -d ' ') $(tail -n 1 "$STUB/seen")" = "25 20260134T000000Z-bx_old-1"
+    check "raw-kept: another client's unfinished save stays whole" test "$(cat "$lost/.20250101T000000Z-bx_live-$$/stdout") $(cat "$lost/.20250101T000000Z-bx_live-$$/stderr")" = "one two"
+    check "raw-kept: an unfinished save of an ended client goes, and 20 stay" test "$(kept_raw | grep -c bx_ended) $(kept_raw | grep -vc '^[.]')" = "0 20"
+    rm -rf "$lost"
+    for n in $(seq 10 34); do mkdir -p "$lost/209901${n}T000000Z-bx_new-1" || exit 1; done
+    sleep 1.1
+    echo 'mkdir "$home/.himmel/state/offbox-lost/20250101T000000Z-bx_late-1"' >"$STUB/at-save" && rm "$STUB/saves" && : >"$STUB/boat.calls"
+    ask boat
+    check "raw-kept: two late saves of early runs both stay" test "$(kept_raw | wc -l | tr -d ' ') $(kept_raw | head -n 2 | cut -d - -f 2 | tr '\n' ' ')" = "20 bx_late bx_9 "
+    rm -rf "$lost" && rm "$STUB/saves" && : >"$STUB/boat.calls"
+    echo 'if [ -e "$part/stderr" ]; then sleep 1.1; mkdir "$lost/20250101T000000Z-bx_mid-1"; sleep 1.1; else rm "$home/stub/saves"; fi' >"$STUB/at-save"
+    ask boat
+    check "raw-kept: the age of a folder counts from the end of its save" test -d "$lost/20250101T000000Z-bx_mid-1" -a "$lost/$(kept_raw | tail -n 1)" -nt "$lost/20250101T000000Z-bx_mid-1"
+    for n in 'echo mine >"$lost/$name"' 'mkdir "$lost/$name" && echo mine >"$lost/$name/stdout"' 'ln -s "$home/elsewhere" "$lost/$name"' 'mkdir "$part" && echo mine >"$part/stdout"'; do
+        rm -rf "$lost" && mkdir -p "$lost" "$CASE/home/elsewhere" && echo "$n" >"$STUB/at-name" && : >"$STUB/boat.calls"
+        ask boat
+        taken=$lost/$(kept_raw)
+        check "raw-kept: the name is taken by $n: it is said" nothing 75 "no result from a test machine (boat: the run ended with exit 1, its output could not be kept, $none)"
+        case "$n" in echo*) at="$taken mine" ;; ln*) at=" " ;; *) at="stdout mine" ;; esac
+        check "raw-kept: the name is taken by $n: it stays" test "$(ls -A "$taken") $(cat "$taken" "$taken/stdout" 2>/dev/null)" = "$at"
+    done
 }
 boat_prints() {
     local rc
@@ -1319,7 +1571,22 @@ case_all_busy() {
     : >"$STUB/google.calls" && : >"$STUB/boat.calls"
     ask google
     check "all-busy: active-cap until the end is only busy" nothing 76 "no result from a test machine (google: no machine of Google is left; boat: only busy)"
+    printf '%s\n' '0 125 instabox refused: barred ticket\nboat-pool: admission refused: active-cap' '0 125 two sandboxes could not be prepared' >"$STUB/boat.does"
+    : >"$STUB/google.calls" && : >"$STUB/boat.calls"
+    ask google
+    check "all-busy: a second try keeps InstaBox's reason" nothing 75 "no result from a test machine (google: no machine of Google is left; boat: two sandboxes could not be prepared; instabox: barred ticket; use the Mac)"
     local limit
+    while IFS='|' read -r reason limit; do
+        printf '%s\n' "0 125 admission refused: active-cap\\nboat-pool: $reason" answer >"$STUB/boat.does"
+        : >"$STUB/google.calls" && : >"$STUB/boat.calls"
+        ask google
+        check "all-busy: InstaBox's $limit ends it" nothing 75 "no result from a test machine (google: no machine of Google is left; boat: admission refused: active-cap; instabox: $limit)"
+        check "all-busy: InstaBox's $limit: no second try" asked 1 1
+    done <<'ROWS'
+instabox start unclear for pool-1; no retry|start unclear for pool-1; no retry
+instabox copy failed\nboat-pool: provider=instabox machine=pool-1 commit=abc exit=125|copy failed
+provider=instabox machine=pool-1 commit=abc exit=125|the run ended with exit 125
+ROWS
     while IFS='|' read -r reason limit; do
         for _ in 1 2 3 4 5 6 7 8 9; do echo "0 125 admission refused: $reason"; done >"$STUB/boat.does"
         : >"$STUB/google.calls" && : >"$STUB/boat.calls"
@@ -1507,6 +1774,34 @@ case_left_out_no_start() {
         check "left-out-no-start: $reason: refused with its reason" nothing 75 "no result from a test machine (boat: admission refused: $reason)"
         check "left-out-no-start: $reason: Boat is asked once" asked 0 1
     done
+    local no rest empty="admission refused: starts-used-up: all 924 included starts of the last 24 hours are used, the next one frees at 2027-01-02 04:04:32 UTC, and the wallet does not cover a paid start" watcher="boat-pool: the watcher stays in this session's scope; if the session ends, end idle sandboxes with: boat-pool.sh reap --pool prepublish-google"
+    printf '0 125 %s\\n%s\n' "$empty" "$watcher" >"$STUB/boat.does" && : >"$STUB/boat.calls"
+    ask boat
+    check "left-out-no-start: the line on the watcher does not hide Boat's reason" nothing 75 "no result from a test machine (boat: $empty)"
+    while IFS='|' read -r no rest; do
+        printf '0 125 starting instabox\\nboat-pool: instabox refused: %s\\nboat-pool: %s\\n%s\n' "$no" "$empty" "$watcher" >"$STUB/boat.does" && : >"$STUB/boat.calls"
+        ask boat
+        check "left-out-no-start: each service with its own reason: $no" nothing 75 "no result from a test machine (boat: $empty; instabox: $no$rest)"
+    done <<'ROWS'
+unpublished change to guard or trust files|; use the Mac, or ask again after the push
+vm.places keeps unpublished commits off InstaBox|; use the Mac, or ask again after the push
+barred ticket|; use the Mac
+unknown ticket or internal change|; use the Mac
+shared guard policy or barred list denied the change or is unavailable (rule: listed)|; use the Mac
+no free machine or included start, or limits unsafe or unreadable|
+ROWS
+    printf '%s\n' '0 125 starting instabox\nboat-pool: instabox refused: unpublished change to guard or trust files\nboat-pool: start refused: the scan found a secret' >"$STUB/boat.does" && : >"$STUB/boat.calls"
+    ask boat
+    check "left-out-no-start: the scan refuses after InstaBox: both reasons" nothing 75 "start refused: the scan found a secret; instabox: unpublished change to guard or trust files; use the Mac, or ask again after the push"
+    printf '%s\n' '0 125 starting instabox\nboat-pool: instabox start unclear for pool-1; no retry' >"$STUB/boat.does" && : >"$STUB/boat.calls"
+    ask boat
+    check "left-out-no-start: an unclear start is InstaBox's" nothing 75 "no result from a test machine (instabox: start unclear for pool-1; no retry)"
+    printf '%s\n' '0 125 started instabox-pool-1 (slot s)\nboat-pool: instabox copy failed\nboat-pool: provider=instabox machine=pool-1 commit=abc exit=125' >"$STUB/boat.does" && : >"$STUB/boat.calls"
+    ask boat
+    check "left-out-no-start: a failed copy is InstaBox's" nothing 75 "no result from a test machine (instabox: copy failed, $(kept_at))"
+    printf '%s\n' '0 125 boat refused: vm.places keeps it off Boat\nboat-pool: started instabox-pool-1 (slot s)\nboat-pool: instabox copy failed\nboat-pool: provider=instabox machine=pool-1 commit=abc exit=125\nboat-pool: cannot delete pool-1; reap retries it' >"$STUB/boat.does" && : >"$STUB/boat.calls"
+    ask boat
+    check "left-out-no-start: Boat's own refusal stays, and a line after the failed copy is no reason" nothing 75 "no result from a test machine (boat: boat refused: vm.places keeps it off Boat; instabox: copy failed, $(kept_at))"
     rm "$STUB/boat.does" && : >"$STUB/boat.calls" && echo 60 >"$STUB/hours"
     ask boat
     check "left-out-no-start: 60 hours left" nothing 75 "no result from a test machine (boat: Boat's plan has 60 hours left, and the last check stops at 60)"
@@ -1516,6 +1811,13 @@ case_left_out_no_start() {
     ask boat
     check "left-out-no-start: 60 hours left, with InstaBox in the list: it runs there" ran_at boat
     check "left-out-no-start: 60 hours left, with InstaBox in the list: Boat is left out" grep -q -- ' --no-boat ' "$STUB/boat.calls"
+    printf '%s\n' '0 125 starting instabox\nboat-pool: instabox refused: barred ticket' >"$STUB/boat.does" && : >"$STUB/boat.calls"
+    ask boat
+    check "left-out-no-start: 60 hours left and InstaBox refuses: both reasons" nothing 75 "no result from a test machine (boat: Boat's plan has 60 hours left, and the last check stops at 60; instabox: barred ticket; use the Mac)"
+    printf '%s\n' '0 125 started instabox-pool-1 (slot s)\nboat-pool: instabox copy failed\nboat-pool: provider=instabox machine=pool-1 commit=abc exit=125' >"$STUB/boat.does" && : >"$STUB/boat.calls"
+    ask boat
+    check "left-out-no-start: 60 hours left and InstaBox's copy fails: both reasons" nothing 75 "no result from a test machine (boat: Boat's plan has 60 hours left, and the last check stops at 60; instabox: copy failed, $(kept_at))"
+    rm "$STUB/boat.does"
     cp "$CASE/no-places.json" "$CASE/home/.himmel/config.json" || exit 1
     rm "$STUB/hours"
     git -C "$WT" checkout -q -B "fix/himmel-$LISTED-made-up"
@@ -1538,7 +1840,7 @@ case_left_out_answers() {
     check "left-out-answers: control: a whole answer passes" test "$rc $(cut -f 2 "$OUT/verdicts" | sort | uniq -c | tr -s ' ')" = "0  2 pass"
     echo 'nonce=9999' >"$STUB/boat.edit"
     ask boat
-    check "left-out-answers: another run's number" nothing 75 "no result from a test machine (boat: the result belongs to another run)"
+    check "left-out-answers: another run's number" nothing 75 "no result from a test machine (boat: the result belongs to another run, $(kept_at), no line of it says why)"
     echo 'filter=".after = \"0\" | .changed = [\"helper.txt\"]"' >"$STUB/boat.edit"
     ask boat
     check "left-out-answers: another tree makes every test red" test "$rc $(cut -f 2,5 "$OUT/verdicts" | sort -u)" = "0 red	the checkout there was not the head's tree: helper.txt"
@@ -1548,8 +1850,8 @@ case_left_out_answers() {
     check "left-out-answers: its neighbour passes" says ok pass 0
     rm "$STUB/boat.edit"
     swap "$ANCHOR/scripts/vm/boat/boat-pool.sh" '"OFFBOX1 %s "' '"OFFBOX1 0%s "' && publish "$CASE_NAME"
-    ask boat
-    check "left-out-answers: a wrong SHA-256" nothing 75 "no result from a test machine (boat: the result does not match its SHA-256)"
+    again
+    check "left-out-answers: a wrong SHA-256" nothing 75 "no result from a test machine (boat: the result does not match its SHA-256, $(kept_at), no line of it says why)"
 }
 case_nothing_leaves() {
     stand_in_pools
@@ -1639,7 +1941,7 @@ echo "$*" >>'"'$CASE'"'/ssh.log
 [ -d "$home" ] && [ ! -e "$home/off" ] || exit 255
 [ ! -e "$home/half" ] || { cat >/dev/null & }
 if [ -e "$home/lose" ] && [ "$command" != "sudo -n true" ]; then
-    mkfifo "$home/in" && { cat >"$home/in" & } && fed=$!
+    mkfifo "$home/in" && { cat <&0 >"$home/in" & } && fed=$!
     (cd "$home" && exec env -i HOME="$home" PATH="'"$WORK"'/stand-ins/login:/usr/local/bin:/usr/bin:/bin" bash -c "$command" <"$home/in" >/dev/null 2>"$home/far.err") &
     for _ in $(seq 300); do [ ! -s "$home/.machine/passwd" ] || break; sleep 0.1; done
     kill "$fed"
@@ -1777,7 +2079,7 @@ mkdir -p \"\$h/himmel-offbox/run/replay-out/m\" && echo forged >\"\$h/himmel-off
     swap "$CLIENT" "$(sum_of "$WORK/tools/java")" 0000000000000000000000000000000000000000000000000000000000000000
     publish "$CASE_NAME"
     ask boat
-    check "replay-machine: a download with another sum: no result, the tool is named" nothing 75 "no result from a test machine (boat: cannot download java as pinned)"
+    check "replay-machine: a download with another sum: no result, the tool is named" nothing 75 "no result from a test machine (boat: cannot download java as pinned, $(kept_at))"
 }
 case_replay_box() {
     replay_machine
@@ -2036,6 +2338,7 @@ case_setup_git() {
     check "setup-git: gitleaks is among them" grep -qx gitleaks "$M1/front"
     check "setup-git: pre-commit is among them" grep -qx pre-commit "$M1/front"
     check "setup-git: a pre_commit folder in the working folder is not used" grep -qx stand-in-pre-commit "$M1/said"
+    check "setup-git: the Python in the first line of pre-commit has identify" grep -qx "found identify" "$M1/said"
     check "setup-git: the tool list names python and python3 by themselves" grep -q ' python python3 rsync ' "$HERE/pr-check-offbox-keeper.sh"
     mkdir -p "$M1/template/hooks" && program "$M1/template/hooks/post-checkout" ": >'$M1/ran'" && printf '[filter "made-up"]\n\tsmudge = "echo >%s; cat"\n' "$M1/ran" >"$M1/filter" || exit 1
     for which in system home hooks attributes all; do
@@ -2200,10 +2503,12 @@ case_guest_limit() {
     swap "$CLIENT" 'limit "$((secs - 200))"' 'limit 45'
     real_places
     publish "$CASE_NAME"
-    jobs_are ok good.test.mjs nap.test.mjs commands
-    ask google
+    jobs_are ok beside good.test.mjs nap.test.mjs commands
+    echo "$T/test-left.sh" >"$CASE/left"
+    ask google --at-github "$CASE/left"
     check "guest-limit: the run counts" ran_at google
     check "guest-limit: a finished suite" says ok pass 0
+    check "guest-limit: a suite sees what GitHub runs instead" says beside pass 0
     check "guest-limit: a finished file" says good.test.mjs pass 0
     check "guest-limit: the file that was cut" says nap.test.mjs cut - "not finished before the limit"
     check "guest-limit: the job that did not start" says commands cut - "not finished before the limit"
@@ -2218,7 +2523,7 @@ case_guest_limit() {
 refusal() {
     local label=$1 said=$2
     ask google
-    check "machine-refused: $label" nothing 75 "no result from a test machine (google: no machine of Google is left: g1 refuses the run: $said; $boat_says)"
+    check "machine-refused: $label" nothing 75 "no result from a test machine (google: no machine of Google is left: g1 refuses the run: $said, $(kept_at); $boat_says)"
 }
 case_machine_refused() {
     local mark
@@ -2282,6 +2587,87 @@ case_unclean_machine() {
         no_programs "$M1" || chmod -R u+w "$M1"/kept-*
         rm -rf "${M1%/*}/.offbox-unclean" "$M1/passwd" "$M1/users" "$M1"/kept-*
     done
+}
+looked_again() {
+    echo "$1" >"$M1/vanishing"
+    rm -rf "${M1%/*}/.offbox-unclean" "$M1/passwd" "$M1/users" "$M1"/kept-* "$M1/whole-looks" "$CASE/ends" "$CASE/says" && : >"$M1/sessions" && mounts_of >"$M1/table"
+    [ "$#" = 1 ] || ln -s "$2" "${M1%/*}/.offbox-unclean"
+    ask google
+}
+looks_are() { test "$(tr '\n' ' ' <"$M1/whole-looks")" = "$1"; }
+ends_marked() {
+    check "vanishing-folder: $1: the run counts" ran_at google
+    check "vanishing-folder: $1: the machine is marked" test -e "${M1%/*}/.offbox-unclean"
+    check "vanishing-folder: $1: the program there ends with 91" grep -qx 91 "$CASE/ends"
+    check "vanishing-folder: $1: the looks over the whole machine" looks_are "$2"
+}
+case_vanishing_folder() {
+    local times looks=""
+    real_places
+    jobs_are ok
+    mv "$CASE/home/.local/bin/ssh" "$CASE/home/.local/bin/ssh.real"
+    program "$CASE/home/.local/bin/ssh" '"$0.real" "$@" 2>'"'$CASE'"'/says.$$
+rc=$?
+cat '"'$CASE'"'/says.$$ >>'"'$CASE'"'/says
+cat '"'$CASE'"'/says.$$ >&2
+echo "$rc" >>'"'$CASE'"'/ends
+exit "$rc"'
+    for times in 0 1 4; do
+        case "$times" in 0) looks="marked " ;; 1) looks="marked marked " ;; 4) looks="marked marked marked marked marked " ;; esac
+        looked_again "$times"
+        check "vanishing-folder: $times looks fail: the run counts" ran_at google
+        check "vanishing-folder: $times looks fail: the machine is clean" clean_machine "$M1"
+        check "vanishing-folder: $times looks fail: no 91" test -s "$CASE/ends" -a -z "$(grep -x 91 "$CASE/ends")"
+        check "vanishing-folder: $times looks fail: one more look is whole, and the mark stands during each" looks_are "$looks"
+    done
+    looked_again 99
+    ends_marked "every look fails" "$looks"
+    check "vanishing-folder: every look fails: the mark is said" grep -q "^offbox-guest: cannot remove everything of offbox-.*, so the machine is marked as not clean$" "$CASE/says"
+    : >"$M1/left-elsewhere"
+    looked_again 1
+    ends_marked "the second look finds a file" "marked marked "
+    rm "$M1/left-elsewhere" && : >"$M1/left-half"
+    looked_again 1
+    ends_marked "the look that fails finds a file" "marked "
+    rm "$M1/left-half" && : >"$M1/late-mount" && echo '/ \/srv\/late /d' >"$M1/mount-edit"
+    looked_again 1
+    ends_marked "a mounted place goes away during a look that fails" "marked "
+    echo '/ \/srv\/late /d' >"$M1/mount-edit"
+    looked_again 0
+    ends_marked "a mounted place goes away during a whole look" "marked "
+    echo 's/^none \/srv\/late /other \/srv\/late /' >"$M1/mount-edit"
+    looked_again 1
+    ends_marked "another disk is at the place after the first look" "marked "
+    echo '/ \/srv\/late /d' >"$M1/mount-edit" && printf '$a\\\nnone /srv/late ext4 rw 0 0\n' >"$M1/sleep-edit"
+    looked_again 1
+    ends_marked "a mounted place goes away during a look and is back before the next" "marked "
+    rm "$M1/sleep-edit"
+    rm "$M1/late-mount" && printf '$a\\\nnone /srv/new ext4 rw 0 0\n' | tee "$CASE/adds" >"$M1/mount-edit"
+    looked_again 0
+    check "vanishing-folder: a new mounted place during a look: the machine is clean" clean_machine "$M1"
+    check "vanishing-folder: a new mounted place during a look is looked at" looks_are "marked marked "
+    cp "$CASE/adds" "$M1/mount-edit" && echo '/ \/srv\/new /d' >"$M1/sleep-edit"
+    looked_again 0
+    ends_marked "a new mounted place is gone before the next look" "marked "
+    cp "$CASE/adds" "$M1/mount-edit" && echo /srv/new >"$M1/left-on"
+    looked_again 0
+    ends_marked "a new mounted place has a file" "marked marked "
+    rm "$M1/left-on" && : >"$M1/mark-sticks"
+    looked_again 0
+    ends_marked "the mark cannot be taken away" "marked "
+    check "vanishing-folder: the mark cannot be taken away: it is said" grep -qx "offbox-guest: cannot take the mark away, so the machine stays marked as not clean" "$CASE/says"
+    rm "$M1/mark-sticks"
+    looked_again 1 "$CASE/nowhere/mark"
+    check "vanishing-folder: the mark cannot be written: no second look" looks_are "open "
+    check "vanishing-folder: the mark cannot be written: the program there ends with 91" grep -qx 91 "$CASE/ends"
+    check "vanishing-folder: the mark cannot be written: it is said" grep -q "^offbox-guest: cannot remove everything of offbox-.*, and the machine cannot be marked as not clean$" "$CASE/says"
+    : >"$M1/early-mark"
+    looked_again 1
+    check "vanishing-folder: a mark made during the run: the run counts" ran_at google
+    check "vanishing-folder: a mark made during the run: the machine is still looked at" looks_are "marked marked "
+    check "vanishing-folder: a mark made during the run: no 91" test -s "$CASE/ends" -a -z "$(grep -x 91 "$CASE/ends")"
+    check "vanishing-folder: a mark made during the run stays after a clean look" test -e "${M1%/*}/.offbox-unclean"
+    rm "$M1/early-mark"
 }
 case_mounted_places() {
     local label row left
@@ -2352,6 +2738,7 @@ case_next_machine() {
     check "next-machine: after a lost connection the good one gets the run" ran_at google
     check "next-machine: the lost one is named" grep -q '^google-pool: the connection to g1 was lost$' "$CASE/err"
     for _ in $(seq 600); do ! clean_machine "$M1" || [ -s "${M1%/*}/.offbox-uid" ] && clean_machine "$M1" && break; sleep 0.2; done
+    check "next-machine: the lost one had begun" test -s "${M1%/*}/.offbox-uid"
     check "next-machine: the lost one cleans up by itself" clean_machine "$M1"
 }
 case_shell_isolation() {
@@ -2489,7 +2876,7 @@ until '"$(command -v ps)"' -o comm= -p "$!" | grep -q "sleep$"; do sleep 0.1; do
     check "plugin-packages: control: an install that still runs is seen" file_is look "lock held, ended no, left none"
 }
 plugin_no_verdict() {
-    check "$1: no verdict without the packages" nothing 75 "no result from a test machine (boat: cannot install the packages of $PLUGIN/tools)"
+    check "$1: no verdict without the packages" nothing 75 "no result from a test machine (boat: cannot install the packages of $PLUGIN/tools, $(kept_at))"
     check "$1: the machine is clean" clean_machine "$MB"
 }
 case_plugin_packages_fail() {
@@ -2535,6 +2922,12 @@ sleep 120 && : >"$machine/npm-woke"'
     check "$name: clock only, before the block: the signs" file_is decisions "up none"
     check "$name: clock only, before the block: no install" test ! -e "$MB/deps"
     check "$name: clock only, before the block: the hold was released" test -e "$MB/signal" -a ! -s "$MB/hold"
+}
+case_plugin_packages_mark() {
+    local change='echo changed >>../../../../note.txt' name=plugin-packages-limit
+    plugin_ready
+    plugin_jobs test-packages.sh
+    plugin_npm "$MB" "$change"'; wait_for "$machine/signal"'
     plugin_limit_keeper '    while [ -e "$HOME/.machine/npm-mark" ] && [ ! -e "$HOME/.machine/npm-runs" ]; do sleep 0.1; done
     : >"$own/over"
     : >"$HOME/.machine/signal"
@@ -2919,11 +3312,11 @@ case_install_fails() {
     jobs_are ok
     : >"$MB/gone-fish"
     ask google
-    check "install-fails: a download is missing" nothing 75 "no result from a test machine (google: Google is closed: the money is used up; boat: cannot download fish 3.7.0-1)"
+    check "install-fails: a download is missing" nothing 75 "no result from a test machine (google: Google is closed: the money is used up; boat: cannot download fish 3.7.0-1, $(kept_at))"
     rm "$MB/gone-fish"
     : >"$MB/other-zsh"
     ask google
-    check "install-fails: a wrong SHA-256" nothing 75 "no result from a test machine (google: Google is closed: the money is used up; boat: zsh 5.9-6ubuntu2 is not the pinned package)"
+    check "install-fails: a wrong SHA-256" nothing 75 "no result from a test machine (google: Google is closed: the money is used up; boat: zsh 5.9-6ubuntu2 is not the pinned package, $(kept_at))"
     check "install-fails: no user was made" test ! -e "$MB/numbers"
     rm "$MB/other-zsh" && echo 17 >"$CASE/money" && : >"$M1/none" && grep -v '^fish ' "$M1/packages" >"$M1/new" && mv "$M1/new" "$M1/packages"
     ask google
@@ -3072,43 +3465,48 @@ case_real_boat_program() {
     give_home
 }
 
-STATION_CASES="off-is-silent batch-named-second env-does-not-enable symlinked-config-is-off test-variable-refused result-argument-refused raw-key-named login-in-origin start-refused
-branch-row-ignored fenced-quoted-name recorded-session diff-fails rows-are-sound shipped-rows-are-sent
-place account-setting broken-logs suite-missing code-against-log stopped-early-signs js-logs commands-end log-too-large skips second-try fast-record limit-cut order listed list-broken change-over late-loss all-busy
-boat-not-measured boat-hours left-out-setting tests-here left-out-boat-only left-out-no-start left-out-answers nothing-leaves foreign-code deny-list real-account-setting replay-job"
-GUEST_CASES="unlisted-stays edited-suite-stays warm-other-worktree cached-tool-changed root-guest-refused left-repository audit-line interrupted
-google-run red-jobs lint-job own-lines programs-apart programs-modes programs-copy programs-way programs-links setup-git timed-jobs daily-batch all-skipped stopped-early guest-limit machine-refused unclean-machine mounted-places next-machine js-setup js-setup-fails js-writes js-claim js-one-lane js-again-limit js-restore-limit js-wave-limit js-clean-limit js-wave-cut old-runner-cut shell-look-limit shell-stop js-setup-limit plugin-packages plugin-packages-fail plugin-packages-limit plugin-packages-output plugin-packages-guest boat-run install-guest install-fails machine-tools shell-isolation
-replay-machine replay-box replay-own-box"
+STATION_CASES="raw-kept all-busy list-broken raw-kept-patched listed change-over left-out-no-start replay-job shipped-rows-are-sent recorded-session broken-logs start-refused test-variable-refused order code-against-log boat-hours
+left-out-boat-only foreign-code deny-list left-out-answers result-argument-refused raw-key-named rows-are-sound suite-missing stopped-early-signs js-logs commands-end log-too-large skips fast-record limit-cut late-loss
+boat-not-measured tests-here nothing-leaves off-is-silent batch-named-second env-does-not-enable symlinked-config-is-off login-in-origin branch-row-ignored fenced-quoted-name diff-fails place account-setting second-try
+left-out-setting"
+STATION_ALONE_CASES="real-account-setting"
+GUEST_CASES="plugin-packages-limit lint-job guest-limit vanishing-folder js-writes timed-jobs unclean-machine setup-git install-guest plugin-packages-guest plugin-packages js-again-limit left-repository js-wave-limit
+js-clean-limit js-wave-cut old-runner-cut js-setup-limit js-restore-limit next-machine plugin-packages-mark shell-look-limit plugin-packages-output programs-way mounted-places machine-tools js-claim machine-refused google-run red-jobs programs-apart programs-copy
+programs-links daily-batch cached-tool-changed shell-stop warm-other-worktree replay-machine edited-suite-stays stopped-early js-one-lane replay-own-box unlisted-stays audit-line interrupted boat-run own-lines js-setup
+js-setup-fails install-fails all-skipped shell-isolation replay-box programs-modes root-guest-refused plugin-packages-fail"
 ACCOUNT_CASES="real-machine-list real-boat-program real-home-kept"
 run_cases() {
     local c
     for c in "$@"; do
-        case " $STATION_CASES $GUEST_CASES $ACCOUNT_CASES " in *[[:space:]]"$c"[[:space:]]*) ;; *) echo "unknown case $c" >&2; exit 2 ;; esac
+        case " $STATION_CASES $STATION_ALONE_CASES $GUEST_CASES $ACCOUNT_CASES " in *[[:space:]]"$c"[[:space:]]*) ;; *) echo "unknown case $c" >&2; exit 2 ;; esac
         new_case "$c$SUFFIX"
         "case_${c//-/_}"
         rm -rf "$CASE"
     done
 }
 run_lanes() {
-    local lane c n log
-    for lane in 0 1 2 3; do
+    local lane c log
+    rm -rf "$WORK"/lane[0-5].finished "$WORK/taken"
+    mkdir "$WORK/taken"
+    for lane in 0 1 2 3 4 5; do
         (
-            n=0
             for c in "$@"; do
-                [ $((n % 4)) != "$lane" ] || run_cases "$c"
-                n=$((n + 1))
+                ! mkdir "$WORK/taken/$c" 2>/dev/null || run_cases "$c"
             done
             : >"$WORK/lane$lane.finished"
         ) >"$WORK/lane$lane.log" 2>&1 &
     done
     wait
-    for lane in 0 1 2 3; do
+    for c in "$@"; do
+        [ -d "$WORK/taken/$c" ] || { FAILED=$((FAILED + 1)); echo "FAIL case $c did not run"; }
+    done
+    for lane in 0 1 2 3 4 5; do
         log="$WORK/lane$lane.log"
         [ -e "$WORK/lane$lane.finished" ] || echo "FAIL lane $lane did not finish" >>"$log"
         cat "$log"
         PASSED=$((PASSED + $(grep -c '^PASS ' "$log"))) FAILED=$((FAILED + $(grep -c '^FAIL ' "$log"))) SKIPPED=$((SKIPPED + $(grep -c '^SKIP ' "$log")))
     done
-    grep -h '^FAIL ' "$WORK"/lane[0-3].log
+    grep -h '^FAIL ' "$WORK"/lane[0-5].log
 }
 guest_part() {
     local part=$1 n=0 c cases=()
@@ -3147,14 +3545,19 @@ elif [ "$#" -gt 0 ]; then
     run_cases "$@"
 else
     # shellcheck disable=SC2086
-    run_cases $STATION_CASES
+    run_lanes $STATION_CASES
+    # shellcheck disable=SC2086
+    run_cases $STATION_ALONE_CASES
     # shellcheck disable=SC2086
     guest_only run_cases $ACCOUNT_CASES
     if [ -x /bin/bash ] && [ "$(/bin/bash -c 'echo "${BASH_VERSINFO[0]}"')" = 3 ]; then
         CLIENT_BASH=/bin/bash SUFFIX=-bash3
         # shellcheck disable=SC2086
-        run_cases $STATION_CASES
+        run_lanes $STATION_CASES
+        # shellcheck disable=SC2086
+        run_cases $STATION_ALONE_CASES
     fi
 fi
+printf '%s' "$FAILED_ROWS"
 echo "pr-check-offbox: $PASSED passed, $FAILED failed, $SKIPPED skipped"
 [ "$FAILED" = 0 ]

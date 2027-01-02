@@ -13,8 +13,10 @@ const JIRA_ORDER = Object.keys(JIRA_LABEL);
 const TEXT_FIELDS = new Set(["JIRA_EMAIL", "JIRA_BASE_URL", "JIRA_PROJECT_KEY"]);
 const revealButton = (name) => `<button class="btn" type="button" data-act="reveal" data-reveal="${esc(name)}" aria-pressed="false" aria-label="Show ${esc(name)}">show</button>`;
 
+/** Yellow is only what is missing where it is needed, or not a real value. */
+const secretTone = (s, needed) => (s.status === "set" ? "ok" : needed || s.status === "placeholder" ? "warn" : "off");
 function secretRow(s, msg, cfg) {
-  const status = `<span class="st ${s.status === "set" ? "ok" : "warn"}">${esc(STATUS[s.status] || s.status)}</span>${SOURCE[s.source] ? `<span class="ro" data-source="${esc(s.source)}">${esc(SOURCE[s.source])}</span>` : ""}`;
+  const status = `<span class="st ${secretTone(s, cfg && JIRA_LABEL[s.name])}">${esc(STATUS[s.status] || s.status)}</span>${SOURCE[s.source] ? `<span class="ro" data-source="${esc(s.source)}">${esc(SOURCE[s.source])}</span>` : ""}`;
   const what = cfg && JIRA_LABEL[s.name]
     ? `<span class="id">${esc(JIRA_LABEL[s.name])}</span><span class="det">${esc(s.name)}</span>`
     : `<span class="id">${esc(s.name)}</span><span class="det">${esc(s.feature)}${s.required ? ` · ${esc(s.required)}` : ""}</span>`;
@@ -33,7 +35,7 @@ const CR_STATE = { installed: "installed", "not-installed": "not detected", unkn
 
 function coderabbit(c) {
   if (!c) return "";
-  const st = `<span class="st ${c.installed === "installed" ? "ok" : "warn"}">${esc(CR_STATE[c.installed] || c.installed)}</span>`;
+  const st = `<span class="st ${c.installed === "installed" ? "ok" : "off"}">${esc(CR_STATE[c.installed] || c.installed)}</span>`;
   return `<details class="more"${c.installed === "installed" ? "" : " open"}><summary>CodeRabbit · ${st} · ${esc(c.requirement)} add-on · gates ${c.armed ? "armed" : "not armed"} in this clone</summary>
     <p class="sub">${esc(c.what)}</p>
     <ol class="sub">${c.steps.map((t) => {
@@ -192,10 +194,10 @@ function tileValue(id, { setup, state, remote }) {
 function tileChip(id, { state, setup, remote }) {
   if (id === "remote") return remote && remote.parts && remote.parts.some((p) => p.state === "partial" || p.state === "error") ? `<span class="m diff">check</span>` : "";
   if (id === "secrets") {
-    const t = setup && !setup.error && setup.secrets.find((s) => s.name === "TELEGRAM_BOT_TOKEN");
-    if (t && t.status !== "set") return `<span class="m diff">Telegram not set</span>`;
     const m = state.apiRoles && state.apiRoles.data && state.apiRoles.data.roleMap;
-    return m && (m.state === "partial" || m.state === "invalid") ? `<span class="m diff">check</span>` : "";
+    if (m && (m.state === "partial" || m.state === "invalid")) return `<span class="m diff">check</span>`;
+    const t = setup && !setup.error && setup.secrets.find((s) => s.name === "TELEGRAM_BOT_TOKEN");
+    return t && t.status !== "set" ? `<span class="m">Telegram not connected</span>` : "";
   }
   const d = id === "review" && state.reviewGate && state.reviewGate.data;
   if (!d) return "";
@@ -400,11 +402,11 @@ function trackerPanel({ setup, state, msgs }) {
       <p class="sub">Jira's site, email, API token and project key are entered in the <a href="#/config?tile=secrets">Secrets tab</a>, like every other secret.</p></div>
     <div class="col"><h3>Commit rules · what a commit carries</h3>${ticketRow(c, true)}
       <div class="srow"><span class="id">Ticket pattern <span class="tag">read-only</span></span><span class="det">From <code>JIRA_PROJECT_KEY</code>; your own <code>TICKET_ID_PATTERN</code> in <code>~/.himmel/himmel.conf</code> wins. Typed in the terminal.</span></div>
-      <h3>Board · who edits this Jira project</h3>
-      <div class="srow"><span class="id">Team mode</span><span class="det">Off: only you and himmel edit this project, so a real drift on the Board is a himmel bug and the doctor WARNs. On: several people edit Jira, so a drift is ordinary tidy-up and the doctor only reports it.</span>
+      <h3>Team mode · who edits this Jira project</h3>
+      <div class="srow"><span class="id">Team mode</span><span class="det">Off: only you and himmel edit this project, so a ticket whose status is wrong is a himmel bug and the doctor WARNs. On: several people edit Jira, so it is ordinary tidy-up and the doctor only reports it.</span>
         <span>${ON_OFF.map(([v, l]) => choice(l, "config.tracker", "team-mode", v, c.teamMode, MK)).join(" ")}</span></div></div></div>
     ${open.length ? `<div class="dryrun">${open.map((k) => planHtml(k, plans[k])).join("")}</div>` : ""}
-    <p class="foot"><b>Saved to</b> <code>~/.himmel/himmel.conf</code> (tracker, rule, Team mode) after a dry run you confirm · takes effect on your next commit; Team mode on the next Board read and doctor run</p>`;
+    <p class="foot"><b>Saved to</b> <code>~/.himmel/himmel.conf</code> (tracker, rule, Team mode) after a dry run you confirm · takes effect on your next commit; Team mode on the next doctor run</p>`;
 }
 
 function scopePanel({ setup, feed, state, msgs }) {
@@ -425,7 +427,7 @@ function scopePanel({ setup, feed, state, msgs }) {
     <p class="foot">Each change takes effect as its row says; a switch shows a dry run before it writes.</p>`;
 }
 
-const REMOTE_CHIP = { ok: ["ok", "ready"], partial: ["warn", "partly set up"], "not set": ["warn", "not set"], off: ["off", "off"], skipped: ["off", "later"], error: ["fail", "unreadable"] };
+const REMOTE_CHIP = { ok: ["ok", "ready"], partial: ["warn", "partly set up"], "not set": ["off", "not set"], off: ["off", "off"], skipped: ["off", "later"], error: ["fail", "unreadable"] };
 const REMOTE_UNAVAILABLE = { spawn: "the status helper could not be started", timeout: "the status helper did not answer in time", exit: "the status helper could not read this station", parse: "the status helper's answer could not be read" };
 const REMOTE_STATUS_CMD = "bash scripts/remote-setup/remote-setup.sh status";
 const guideHref = (g) => { const m = /^docs\/(.+)\.md(#.*)?$/.exec(g || ""); return m ? docsHref(`/${m[1]}/${m[2] || ""}`) : ""; };

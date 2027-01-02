@@ -64,6 +64,19 @@ test("the count of rows that were left out comes with the list", () => {
   expect(workOf([kept], [], asIs, NOW)!.lost).toBe(2);
 });
 
+test("13885: a point left out of the operator's own list is counted apart and makes that list incomplete", () => {
+  const sources = Object.fromEntries(["jira", "db", "git", "t3", "workers", "promises", "owed", "github"].map((id) => [id, { state: "absent", stale: false }]));
+  const built = (lost: string) => {
+    const own = list("needs", 1);
+    own.body.lost = lost;
+    return buildStatus({ jira: null, git: null, t3: null, workers: null, promises: null, owed: null, github: null, slug: null, sources,
+      db: { enabled: true, lastIngest: null, tickets: [], prs: [], queue: [], holds: [], openSubtasks: new Map(), partial: new Set(), rows: [list("ledger", 1), own] } } as unknown as Facts, null, NOW).model;
+  };
+  const one = built("1"), none = built("0");
+  expect([one.work!.needsLost, one.work!.lost, one.owed]).toEqual([1, 0, { state: "ok", outsideMissing: true }]);
+  expect([none.work!.needsLost, none.owed]).toEqual([undefined, { state: "ok" }]);
+});
+
 test("a row that a worker took itself runs, with that worker and since that worker's last word", () => {
   const w = workOf([list("ledger", 1), row("taken", "claimed", { since: ago(30) }, "thread-9"), row("direct", "running", { since: undefined })], [], asIs, NOW)!;
   expect(w.running.map((r) => [r.id, r.state, r.who, r.since])).toEqual([["taken", "running", "thread-9", ago(0.5)], ["direct", "running", "builder-1", ago(0.5)]]);

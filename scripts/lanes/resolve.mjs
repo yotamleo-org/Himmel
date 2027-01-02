@@ -167,7 +167,7 @@ function mainCheckoutRoot(repoRoot) {
 }
 
 function pathHasFactory(env) {
-  const dirs = (env.PATH || env.Path || '').split(delimiter).filter(Boolean);
+  const dirs = (env.PATH || '').split(delimiter).filter(Boolean);
   return (cli) => dirs.some((d) => existsSync(join(d, cli)));
 }
 

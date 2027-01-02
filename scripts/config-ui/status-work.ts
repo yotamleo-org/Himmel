@@ -67,12 +67,14 @@ export function workOf(rows: DbRow[], merged: Work["merged"], plain: (s: string)
   const unstarted = kept("open"), running = kept("running"), waiting = kept("waiting");
   const faster = [...work.filter((r) => r.body.kind === "improve").sort(byPlace), ...own.filter((r) => r.body.kind === "cap")].map((r) => show(r, r.state === "running" && r.body.who ? reason(r) : undefined));
   const prState = Object.fromEntries((links.prs ?? []).flatMap((p) => (p.state === "draft" ? [[p.number, p.state]] : [])));
+  const lostOf = (name: string) => Number(rows.find((r) => r.type === "list" && r.body.text === name)?.body.lost) || 0, needsLost = lostOf("needs");
   const audit = droppedOf(rows, plain, (s) => s.replace(KEYS, ""));
   return {
     ...(audit ? { audit } : {}),
     ...(Object.keys(prState).length ? { prState } : {}),
     ...(Object.keys(failed).length ? { failed } : {}),
-    lists, lost: Number(rows.find((r) => r.type === "list" && r.body.text === "ledger")?.body.lost) || 0,
+    ...(needsLost ? { needsLost } : {}),
+    lists, lost: lostOf("ledger"),
     total: dropped.length + unstarted.length + running.length + waiting.length, offRows: links.prs && links.prs.filter((p) => !onRows.has(p.number)).map((p) => p.number),
     dropped, unstarted, running, waiting, faster, merged,
   };

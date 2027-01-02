@@ -151,6 +151,25 @@ test('installLaunchAgent_keeps_a_job_running_when_its_plist_is_missing', () => {
   assert.ok(!s.logLines().some((l) => l.startsWith('launchctl bootout ')));
 });
 
+test('installLaunchAgent_refuses_to_replace_something_that_is_not_a_file', () => {
+  const s = sandbox();
+  const plist = path.join(s.agents, `${LABEL}.plist`);
+  fs.mkdirSync(plist);
+  const failed = replaceWith(s, {});
+  assert.equal(failed.ok, false);
+  assert.match(failed.detail, /Refusing to replace a non-file/);
+  assert.equal(fs.statSync(plist).isDirectory(), true);
+  assert.ok(!s.logLines().some((l) => /^launchctl boot/.test(l)));
+});
+
+test('installLaunchAgent_reports_a_plist_it_could_not_record', () => {
+  const s = sandbox();
+  const failed = runNode(s, `require(${JSON.stringify(path.join(LIB, 'provenance.js'))}).provRecord = () => { throw new Error('ledger is full'); };
+    console.log(JSON.stringify(require(${JSON.stringify(path.join(LIB, 'bridge-persistence.js'))}).installLaunchAgent({repoRoot:${JSON.stringify(REPO_B)}})))`);
+  assert.equal(failed.ok, false);
+  assert.match(failed.detail, /could not finish recording the installation: ledger is full/);
+});
+
 test('installLaunchAgent_a_rejected_new_plist_leaves_the_running_job_loaded', () => {
   const s = sandbox();
   const plist = path.join(s.agents, `${LABEL}.plist`);

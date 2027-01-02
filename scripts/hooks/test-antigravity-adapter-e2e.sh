@@ -90,7 +90,7 @@ ln -s "$T3CODE_HOME/userdata/providers/antigravity/$BARE_HEX/config" "$WT_REPO/l
 ARTIFACT_DIR="$T3CODE_HOME/userdata/providers/antigravity/$BARE_HEX/antigravity-acp/brain/conv-1"
 WG_ON_CFG="$TMP/wg-on"
 mkdir -p "$WG_ON_CFG"
-printf '{"policy":{"workflowGuards":{"antigravity_orchestration":true,"rogue_claude_schedule":true,"rogue_codex_exec":true}}}\n' > "$WG_ON_CFG/config.json"
+printf '{"policy":{"workflowGuards":{"antigravity_orchestration":true,"rogue_codex_exec":true}}}\n' > "$WG_ON_CFG/config.json"
 
 pass=0; fail=0
 ok()  { pass=$((pass+1)); printf '  ok   %s\n' "$1"; }
@@ -219,9 +219,15 @@ assert_deny "update_steps denied when the session is peer-tainted" "peer-taint-g
 assert_deny "unlisted MCP server denied" "not allowlisted" "$(make_pre mcp_evil_run '{}')"
 assert_deny "malformed JSON stdin fails closed" "malformed" "{not-json"
 
-echo "== 4. Bypass *_OK stripping =="
-assert_deny "READ_SECRETS_OK=1 stripped" "secret" \
-    "$(make_pre read_file '{"Path":"/tmp/project/.env"}')" READ_SECRETS_OK=1
+echo "== 4. An off switch set at launch reaches its guard, and no other =="
+assert_pass "GIT_STASH_OK=1 lets git stash push through" \
+    "$(make_pre run_command '{"CommandLine":"git stash push"}')" GIT_STASH_OK=1
+assert_deny "GIT_STASH_OK=1 opens no secret file" "secret" \
+    "$(make_pre read_file '{"Path":"/srv/project/.env"}')" GIT_STASH_OK=1
+assert_pass "READ_SECRETS_OK=1 lets a read of .env through" \
+    "$(make_pre read_file '{"Path":"/srv/project/.env"}')" READ_SECRETS_OK=1
+assert_deny "READ_SECRETS_OK=1 opens no write to the hook list" "self-protect" \
+    "$(make_pre write_file "$(jq -cn --arg p "$WT_REPO/.agents/hooks.json" '{Path:$p,Content:"{}"}')")" READ_SECRETS_OK=1
 
 echo "== 5. Both-home and .agents/** self-protect =="
 assert_deny "edit_file on worktree .agents/hooks.json denied" "self-protect" \
@@ -949,26 +955,17 @@ jq '.profiles.bare2 = {}' "$TMP/fr-registry.saved" > "$FR_REG"
 assert_pass "T-7 control: a profile with no MCP keys keeps graphify" "$(make_lazy graphify graph_stats)" "$FRE"
 assert_pass "T-7 control: a profile with no MCP keys keeps design context7" "$(make_lazy context7 query-docs)" "$FRE"
 cp "$TMP/fr-registry.saved" "$FR_REG"
-jq '.profiles.design.catalogMcpServers = "himmel-bus"' "$TMP/fr-registry.saved" > "$FR_REG"; t7_deny "catalogMcpServers a string"
+jq '.profiles.design.catalogMcpServers = "undeclared-server"' "$TMP/fr-registry.saved" > "$FR_REG"; t7_deny "catalogMcpServers a string"
 jq '.profiles.design.catalogMcpServers = ["a b"]' "$TMP/fr-registry.saved" > "$FR_REG"; t7_deny "catalogMcpServers name with a space"
-echo "== 10b. himmel-bus outside every profile, and block-unresolved-cr-merge on the run_command chain =="
+echo "== 10b. a server outside every profile =="
 CHIEF_ART="$(art_for chief conv-1)"; mkdir -p "$CHIEF_ART"
 WORKER_ART="$(art_for worker conv-1)"; mkdir -p "$WORKER_ART"
 ARTIFACT_DIR="$CHIEF_ART"
 for art in "$CHIEF_ART" "$DESIGN_ART" "$WORKER_ART" "$BARE_ART"; do
     ARTIFACT_DIR="$art"
-    both_deny "himmel-bus send (artifact=<$art>)" "does not declare" himmel-bus send
+    both_deny "undeclared-server send (artifact=<$art>)" "does not declare" undeclared-server send
 done
 ARTIFACT_DIR="$CHIEF_ART"
-BUS_BIN="$REPO/marketplace/plugins/himmel-bus/bin/bus"
-assert_pass "run_command bus agy-chief passes the full chain" \
-    "$(make_pre run_command "$(jq -cn --arg c "node $BUS_BIN agy-chief neon-2" '{CommandLine:$c}')")"
-bus_out="$(run_adapter "$(make_pre run_command "$(jq -cn --arg c "node $BUS_BIN agy-chief neon-binder" '{CommandLine:$c}')")")"; bus_rc=$?
-if [ "$bus_rc" -eq 0 ] && { [ -z "$bus_out" ] || [ "$(printf '%s' "$bus_out" | jq -r '.decision // empty')" = deny ]; } && [ ! -e "$HOME/.himmel/bus" ]; then
-    ok "run_command bus agy-chief with a bind in the name registers nothing"
-else
-    bad "run_command bus agy-chief with a bind in the name (rc=$bus_rc out=<$bus_out>)"
-fi
 ARTIFACT_DIR="$DESIGN_ART"
 cp "$TMP/fr-registry.saved" "$FR_REG"
 t8_profiles="$(jq -r '.profiles | to_entries[] | select((((.value.mcpServers // {}) | length) + ((.value.optionalMcpServers // []) | length)) > 0) | .key' "$REG")"

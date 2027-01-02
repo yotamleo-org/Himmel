@@ -98,9 +98,6 @@ func (g *guard) verb(lower, clause string) bool {
 		g.link(g.tokenize(clause))
 	case is(armGitPat):
 		g.checkCommit(clause, clause)
-	case g.sourced && is(armPSWriterPat):
-		g.checkFolder(g.place.cwd)
-		g.checkFolder(g.cwd)
 	}
 	return false
 }

@@ -4,26 +4,31 @@
 set -u
 
 OPENROUTER_ANTHROPIC_BASE_URL="${OPENROUTER_ANTHROPIC_BASE_URL:-https://openrouter.ai/api}"
+HERE="$(cd "$(dirname "$0")" && pwd)"
+if ! command -v node >/dev/null 2>&1; then
+  echo "claude-openrouter: node is required to consult the egress matrix and seed the config dir — refusing to launch without it." >&2
+  exit 3
+fi
+or_default() {
+  node "$HERE/lib/supported-models.cjs" resolve --model "$1" --provider openrouter \
+    || { echo "claude-openrouter: the model list gives no OpenRouter name for the default $1 — refusing to launch." >&2; return 2; }
+}
 # https://openrouter.ai/api/v1/models — 20 Anthropic models report
-OPENROUTER_MODEL="${OPENROUTER_MODEL:-anthropic/claude-opus-5.6}"
+[ -n "${OPENROUTER_MODEL:-}" ] || OPENROUTER_MODEL="$(or_default opus)" || exit 2
 case "$OPENROUTER_MODEL" in
   anthropic/claude-*)
-    or_default_haiku=anthropic/claude-haiku-5.5
-    or_default_sonnet=anthropic/claude-sonnet-5.6
-    or_default_opus=anthropic/claude-opus-5.6 ;;
+    [ -n "${OPENROUTER_HAIKU:-}" ] || OPENROUTER_HAIKU="$(or_default haiku)" || exit 2
+    [ -n "${OPENROUTER_SONNET:-}" ] || OPENROUTER_SONNET="$(or_default sonnet)" || exit 2
+    [ -n "${OPENROUTER_OPUS:-}" ] || OPENROUTER_OPUS="$(or_default opus)" || exit 2 ;;
   *)
-    or_default_haiku="$OPENROUTER_MODEL"
-    or_default_sonnet="$OPENROUTER_MODEL"
-    or_default_opus="$OPENROUTER_MODEL" ;;
+    OPENROUTER_HAIKU="${OPENROUTER_HAIKU:-$OPENROUTER_MODEL}"
+    OPENROUTER_SONNET="${OPENROUTER_SONNET:-$OPENROUTER_MODEL}"
+    OPENROUTER_OPUS="${OPENROUTER_OPUS:-$OPENROUTER_MODEL}" ;;
 esac
-OPENROUTER_HAIKU="${OPENROUTER_HAIKU:-$or_default_haiku}"
-OPENROUTER_SONNET="${OPENROUTER_SONNET:-$or_default_sonnet}"
-OPENROUTER_OPUS="${OPENROUTER_OPUS:-$or_default_opus}"
 OPENROUTER_CONTEXT_WINDOW="${OPENROUTER_CONTEXT_WINDOW:-}"
 OPENROUTER_API_BASE="${OPENROUTER_API_BASE:-https://openrouter.ai/api/v1}"
 CONFIG_DIR="${HOME}/.claude-openrouter"
 
-HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO_ROOT="$(cd "$HERE/.." && pwd)"
 RESEED=0
 FORCE=0
@@ -57,10 +62,6 @@ if [ -z "${OPENROUTER_API_KEY-}" ]; then
   exit 2
 fi
 
-if ! command -v node >/dev/null 2>&1; then
-  echo "claude-openrouter: node is required to consult the egress matrix and seed the config dir — refusing to launch without it." >&2
-  exit 3
-fi
 
 or_validate() {
   node -e '

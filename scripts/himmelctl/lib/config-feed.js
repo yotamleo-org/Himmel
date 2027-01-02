@@ -392,7 +392,7 @@ function envFileHasKey(file, key) {
     || new RegExp(`${head}["'](?:[ \\t]*\\r?\\n)+[ \\t]*[^\\s"']`, 'm').test(raw);
 }
 function expandHome(p) {
-  return /^~[\\/]/.test(p) ? path.join(homeDir(), p.slice(2)) : p;
+  return /^~\//.test(p) ? path.join(homeDir(), p.slice(2)) : p;
 }
 function nonEmptyFile(p) {
   try { const st = fs.statSync(p); return st.isFile() && st.size > 0; } catch { return false; }

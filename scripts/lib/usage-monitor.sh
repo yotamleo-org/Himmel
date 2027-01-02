@@ -57,8 +57,8 @@ valid_pct "$codex_five" 2>/dev/null || codex_five=""
 valid_pct "$codex_seven" 2>/dev/null || codex_seven=""
 
 state=headroom
-if awk -v value="$seven" 'BEGIN { exit !(value + 0 >= 85) }' \
-   || { [ -n "$codex_seven" ] && awk -v value="$codex_seven" 'BEGIN { exit !(value + 0 >= 85) }'; }
+if awk -v value="$seven" 'BEGIN { exit !(value + 0 >= 100) }' \
+   || { [ -n "$codex_seven" ] && awk -v value="$codex_seven" 'BEGIN { exit !(value + 0 >= 100) }'; }
 then
     state=WEEKLY-CEILING
 elif awk -v value="$five" 'BEGIN { exit !(value + 0 >= 60) }' \

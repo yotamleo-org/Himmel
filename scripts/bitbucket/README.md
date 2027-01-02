@@ -12,7 +12,7 @@ shell + plugin forge backends parse.
 `dist/` is gitignored (build artifact). After cloning or editing `src/`:
 
 ```bash
-cd scripts/bitbucket && npm install && npm run build   # tsc → dist/
+cd scripts/bitbucket && npm ci && npm run build   # tsc → dist/
 npm test                                                # vitest (offline)
 ```
 

@@ -38,12 +38,12 @@ chmod +x "$work/curl"
 
 probe() {
   QD_MODE="$1" "$node_bin" -e "
-const { runProbe } = require('$(winpath "$probes_lib")');
-const manifest = JSON.parse(require('fs').readFileSync('$(winpath "$manifest_path")', 'utf8'));
+const { runProbe } = require('$probes_lib');
+const manifest = JSON.parse(require('fs').readFileSync('$manifest_path', 'utf8'));
 const item = manifest.items.find((i) => i.id === 'qmd-daemon');
 if (!item) { console.log(JSON.stringify({ actual: 'NO-ITEM' })); process.exit(0); }
-const env = { ...process.env, QD_MODE: '$1', HIMMEL_DOCTOR_QMD_CURL: '$(winpath "$work/curl")', HIMMEL_DOCTOR_QMD_URL: process.env.QD_URL || 'http://localhost:1/mcp' };
-console.log(JSON.stringify(runProbe(item, { repoRoot: '$(winpath "$repo_root")', targetPath: '$(winpath "$repo_root")', scope: 'user', env })));
+const env = { ...process.env, QD_MODE: '$1', HIMMEL_DOCTOR_QMD_CURL: '$work/curl', HIMMEL_DOCTOR_QMD_URL: process.env.QD_URL || 'http://localhost:1/mcp' };
+console.log(JSON.stringify(runProbe(item, { repoRoot: '$repo_root', targetPath: '$repo_root', scope: 'user', env })));
 "
 }
 
@@ -107,7 +107,7 @@ printf 'LISTEN 0 512 [::1]:1 [::]:* users:(("fake-listener",pid=%s,fd=3))\n' "$F
 SSSTUB
 chmod +x "$work/ss"
 sleep 31 & fake_pid=$!
-out=$(FAKE_LISTENER_PID="$fake_pid" probe_auth foreign "$work/http-token" "$(winpath "$work/ss")")
+out=$(FAKE_LISTENER_PID="$fake_pid" probe_auth foreign "$work/http-token" "$work/ss")
 kill "$fake_pid" 2>/dev/null || true
 echo "$out" | jq -e --arg p "pid $fake_pid" '.actual == "degraded" and (.detail | test("NOT qmd")) and (.detail | contains($p)) and (.detail | test("sleep|fake-listener")) and (.detail | contains("sleep 31") | not)' >/dev/null || fail "foreign listener is named by pid and executable only, no arguments (got: $out)"
 echo "ok: a non-qmd listener is named by pid and executable only, never its arguments"
@@ -129,7 +129,7 @@ echo "$out" | jq -e '.actual == "degraded"' >/dev/null || fail "a marker dated i
 echo "ok: refused inside the start grace reads starting; past the grace, no marker, or a future marker reads degraded"
 
 want=$("$node_bin" -e "
-const m = JSON.parse(require('fs').readFileSync('$(winpath "$manifest_path")', 'utf8'));
+const m = JSON.parse(require('fs').readFileSync('$manifest_path', 'utf8'));
 for (const id of ['qmd-binary', 'qmd-index', 'qmd-daemon']) {
   const it = m.items.find((i) => i.id === id);
   console.log(id, it ? JSON.stringify(it.profiles) : 'MISSING');

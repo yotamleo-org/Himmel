@@ -46,6 +46,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent / "lib"))
 import ig_throttle  # noqa: E402
 import clip_queue  # noqa: E402
+import clip_settings  # noqa: E402
 
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace", line_buffering=True)
@@ -492,7 +493,7 @@ def download_media_scrapling(ig: dict, py: str):
     if not slot.ok:
         return None, f"throttled:{slot.reason}", None
     try:
-        proc = subprocess.run([py, helper, "--url", url, "--shortcode", ig["shortcode"]],
+        proc = subprocess.run([py, helper, "--url", url, f"--shortcode={ig['shortcode']}"],
                               capture_output=True, text=True, timeout=_t(DOWNLOAD_TIMEOUT))
     except subprocess.TimeoutExpired:
         ig_throttle.record(ok=False)
@@ -674,19 +675,19 @@ def _probe_audio(video: Path):
     return True, (float(m.group(1)) if m else None)
 
 
-def soundless_video_frame(video: Path):
+def soundless_video_frame(video: Path, no_speech: bool = False):
     """Screenshot fallback for a soundless video (widened to
     an audio stream that's present but near-digital-silent):
     extract the first frame NEXT TO the video in the download cache (never
     the vault; render_slides copies it in) and return the frame Path.
     Returns None when the video carries audible audio - mean_volume above
     SILENCE_DB_THRESHOLD, a genuine transcription failure where the caller
-    keeps failed/no_speech semantics - or the extraction fails."""
-    has_stream, mean_db = _probe_audio(video)
-    is_soundless = (not has_stream) or (
-        mean_db is not None and mean_db <= SILENCE_DB_THRESHOLD)
-    if not is_soundless:
-        return None
+    keeps failed semantics - or the extraction fails. no_speech: the sound was
+    heard out and nobody speaks, so its loudness does not matter."""
+    if not no_speech:
+        has_stream, mean_db = _probe_audio(video)
+        if has_stream and (mean_db is None or mean_db > SILENCE_DB_THRESHOLD):
+            return None
     ffmpeg = shutil.which("ffmpeg")
     if not ffmpeg:
         return None
@@ -1055,7 +1056,7 @@ def enrich_batch(args, selected, matched_total, remaining):
                 still_no_speech = []
                 still_failed = []
                 for idx, reason in unresolved:
-                    frame = soundless_video_frame(vmap[idx])
+                    frame = soundless_video_frame(vmap[idx], reason == "no_speech")
                     if frame is not None:
                         screenshots[idx] = frame
                     elif reason == "no_speech":
@@ -1285,6 +1286,11 @@ def main():
         sys.exit(1)
     if args.repair_summaries:
         sys.exit(run_repair_summaries(args))
+    try:
+        sources = clip_settings.load_sources(args.vault)
+    except ValueError as e:
+        print(f"ig-media-fetch: {e}", file=sys.stderr)
+        sys.exit(1)
     clips = find_clips(args.vault, args.include_evidence)
     selected = []
     for p in clips:
@@ -1296,7 +1302,7 @@ def main():
         if not present:
             continue
         ig = is_selected(fm, fm_raw, body)
-        if ig:
+        if ig and not clip_settings.off_reason(sources, fm):
             selected.append((p, ig))
     matched_total = len(selected)
     selected = selected[: args.limit] if args.limit > 0 else selected

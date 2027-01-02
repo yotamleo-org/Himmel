@@ -50,7 +50,10 @@ scripts/handover/chief-kit/test-chief-doc-one-read.sh	long	63	over 5 seconds
 scripts/handover/chief-kit/test-fleet-fill.sh	long	31	over 5 seconds
 scripts/handover/chief-kit/test-gen-briefs.sh	long	650	over 5 seconds
 scripts/handover/chief-kit/test-gh-read.sh	long	34	over 5 seconds
-scripts/handover/chief-kit/test-go.sh	long	441	over 5 seconds
+scripts/handover/chief-kit/test-go.sh	long	78	over 5 seconds
+scripts/handover/chief-kit/test-go-b.sh	long	92	over 5 seconds
+scripts/handover/chief-kit/test-go-c.sh	long	97	over 5 seconds
+scripts/handover/chief-kit/test-go-d.sh	long	75	over 5 seconds
 scripts/handover/chief-kit/test-holds.sh	long	119	over 5 seconds
 scripts/handover/chief-kit/test-inbox-audit.sh	run	0
 scripts/handover/chief-kit/test-inbox-send.sh	run	2
@@ -109,6 +112,8 @@ scripts/lint/test-shell-lint.sh	long	58	over 5 seconds
 scripts/luna/test-clip-relevance-cadence.sh	long	7	over 5 seconds
 scripts/luna/test-clip-relevance-collect.sh	run	1
 scripts/models/test-check-wording-sites.sh	run	3
+scripts/models/test-fixed-model-names.sh	run	1
+scripts/models/test-new-default-model.sh	long	31	over 5 seconds
 scripts/models/test-prompt-targets.sh	long	9	over 5 seconds
 scripts/models/test-supported-models.sh	long	53	over 5 seconds
 scripts/models/test-wording-sites.sh	long	18	over 5 seconds

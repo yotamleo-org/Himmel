@@ -145,11 +145,11 @@ test("three areas hold every page, and each opens its first one", async ({ page 
     await page.goto("about:blank");
     await page.goto(url);
     await expect(page.locator("#pages [data-open-area]")).toHaveText(["Status", "Configuration", "Telemetry"]);
-    for (const id of ["board", "fleet"]) await expect(page.locator(`#pages a[data-page="${id}"]`)).toHaveCount(1);
+    for (const id of ["status", "fleet"]) await expect(page.locator(`#pages a[data-page="${id}"]`)).toHaveCount(1);
     const pages = await pagesByArea(page);
-    expect(pages.status).toEqual(["status", "board", "judges"]);
+    expect(pages.status).toEqual(["status"]);
     expect(pages.configuration).toEqual(["config", "agentsetup"]);
-    expect(pages.telemetry).toEqual(expect.arrayContaining(["fleet", "health"]));
+    expect(pages.telemetry).toEqual(expect.arrayContaining(["fleet", "health", "judges"]));
     const every = await page.locator("#pages a[data-page]").evaluateAll((as) => as.map((a) => a.getAttribute("data-page")));
     expect(Object.values(pages).flat().sort()).toEqual(every.filter((id) => id !== "docs").sort());
     for (const area of AREAS) {
@@ -228,7 +228,7 @@ test("an answer for the old token never reaches the bar of the new one", async (
   release();
   await expect(page.locator("html")).toHaveAttribute("data-late-read", "yes");
   await expect(bell(page)).toHaveText("1");
-  await expect(page.locator("#w21-needs")).toHaveAttribute("href", new RegExp(fresh));
+  await expect(page.locator("#w21-needs")).toHaveAttribute("href", "/#/status?view=needs");
 });
 
 test("the AG-UI page shows the logo before it has a token", async ({ page }) => {

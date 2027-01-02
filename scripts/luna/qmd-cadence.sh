@@ -248,7 +248,7 @@ validate_arm_inputs() {
     fi
     if [ -n "$QMD_JS" ]; then
         case "$QMD_JS" in
-            /*|[A-Za-z]:[/\\]*) : ;;
+            /*) : ;;
             *)
                 echo "ERR qmd-cadence: qmd script path resolved non-absolute ('$QMD_JS') — cannot be pinned into a scheduled runner." >&2
                 exit 2 ;;
@@ -295,8 +295,8 @@ qmd_invocation_desc() { qmd_bin_desc; }
 CRON_RUNNER="$BAT_DIR/qmd-reindex.sh"
 
 cron_escape() {
-    if printf '%s' "$1" | grep -qP '[[:cntrl:]]' 2>/dev/null \
-       || printf '%s' "$1" | LC_ALL=C grep -q $'[\x01-\x1f\x7f]'; then
+    if grep -qP '[[:cntrl:]]' 2>/dev/null <<< "$1" \
+       || LC_ALL=C grep -q $'[\x01-\x1f\x7f]' <<< "$1"; then
         echo "ERR qmd-cadence: cron_escape: argument contains control characters — rejected" >&2
         return 2
     fi

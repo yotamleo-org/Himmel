@@ -8,7 +8,7 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$here/_hermetic-home.sh"
 repo="$(cd "$here/../../.." && pwd)"
 wizard="$repo/scripts/himmelctl/bin.js"
-lunacfg="$(winpath "$repo/scripts/himmelctl/lib/luna-config.js")"
+lunacfg="$repo/scripts/himmelctl/lib/luna-config.js"
 fails=0
 passes=0
 check() {
@@ -52,12 +52,12 @@ new_home() { local h="$work/$1"; mkdir -p "$h/.himmel"; echo "$h"; }
 run_install() {
     local home="$1"; shift
     ( cd "$clone" && env -u HIMMEL_PROVENANCE_IID -u DRY_RUN \
-        HOME="$home" USERPROFILE="$(winpath "$home")" \
-        HIMMEL_PROVENANCE_DIR="$(winpath "$home/prov")" \
-        HIMMELCTL_CACHE_DIR="$(winpath "$home/himmelctl-cache")" \
-        HIMMEL_LUNA_CONFIG_PATH="$(winpath "$home/.himmel/config.json")" \
-        HIMMELCTL_BIN_DIR="$(winpath "$home/bin")" \
-        HIMMELCTL_INTERACTIVE=0 HIMMELCTL_REPO_ROOT="$(winpath "$clone")" \
+        HOME="$home" \
+        HIMMEL_PROVENANCE_DIR="$home/prov" \
+        HIMMELCTL_CACHE_DIR="$home/himmelctl-cache" \
+        HIMMEL_LUNA_CONFIG_PATH="$home/.himmel/config.json" \
+        HIMMELCTL_BIN_DIR="$home/bin" \
+        HIMMELCTL_INTERACTIVE=0 HIMMELCTL_REPO_ROOT="$clone" \
         "$node_bin" "$wizard" install --scope user --without-search "$@" </dev/null 2>&1 )
 }
 
@@ -65,7 +65,7 @@ validates() {
     "$node_bin" -e "
 const l=require(process.argv[1]);
 const e=l.validateConfig(JSON.parse(require('fs').readFileSync(process.argv[2],'utf8')));
-console.log(e.length===0?'valid':'invalid: '+e.join('; '));" "$lunacfg" "$(winpath "$1")"
+console.log(e.length===0?'valid':'invalid: '+e.join('; '));" "$lunacfg" "$1"
 }
 
 nbak() { find "$1/.himmel" -maxdepth 1 -name 'config.json.bak-*' 2>/dev/null | wc -l | tr -d ' '; }  # gnu-ok: BSD find supports -maxdepth
@@ -173,7 +173,7 @@ cat > "$profG" <<JSON
   "bridge": { "enabled": false }
 }
 JSON
-outG=$(run_install "$hG" --from-profile "$(winpath "$profG")"); rcG=$?
+outG=$(run_install "$hG" --from-profile "$profG"); rcG=$?
 check "g wizard==default: rc" "$rcG" "0"
 [ "$rcG" -eq 0 ] || echo "note: $outG"
 check "g wizard==default: luna.phi.declared (answered false = the default) reads as a wizard answer" \
@@ -191,7 +191,7 @@ check "f wrong type: the refusal names the file" "$(printf '%s\n' "$outF" | grep
 check "f wrong type: file untouched" "$(sha "$hF/.himmel/config.json")" "$before"
 check "f wrong type: no backup" "$(nbak "$hF")" "0"
 
-outU=$(HIMMEL_LUNA_CONFIG_PATH="$(winpath "$work/absent/config.json")" "$node_bin" -e "
+outU=$(HIMMEL_LUNA_CONFIG_PATH="$work/absent/config.json" "$node_bin" -e "
 const l=require(process.argv[1]);
 const i=l.inspect();
 console.log(JSON.stringify({existed:i.existed,filled:i.filled.length,unknown:i.unknown.length}));" "$lunacfg" 2>&1)

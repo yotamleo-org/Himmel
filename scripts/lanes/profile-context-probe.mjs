@@ -465,7 +465,7 @@ async function toolBytesMain(opts) {
       try { settings = resolveProfileByName(name, { installed, skillEntries, configDir, cwd: REPO_ROOT }); }
       catch (e) { process.stderr.write(`profile-context-probe: ${e.message}\n`); process.exitCode = 2; return; }
       if (opts.untrimmed) settings = untrimmedSettings(settings, registry.profiles[name].denyTools ?? []);
-      const settingsPath = join(settingsDir, `${name}.json`).replace(/\\/g, '/');
+      const settingsPath = join(settingsDir, `${name}.json`);
       writeFileSync(settingsPath, JSON.stringify(settings));
       const main = pickMainRequest(await captureRequests(['--settings', settingsPath]));
       const label = opts.untrimmed ? `${name} (untrimmed)` : name;
@@ -525,7 +525,7 @@ function main() {
       const enabledIds = Object.entries(settings.enabledPlugins).filter(([, on]) => on).map(([id]) => id);
       const budget = registry.profiles[name].contextBudget;
 
-      const settingsPath = join(settingsDir, `${name}.json`).replace(/\\/g, '/');
+      const settingsPath = join(settingsDir, `${name}.json`);
       writeFileSync(settingsPath, JSON.stringify(settings));
       let run, ctxRun;
       try {

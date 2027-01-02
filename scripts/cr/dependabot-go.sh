@@ -156,7 +156,7 @@ sweep_base() {
 
 sweep_other_repo() {
     local url onwo
-    [ -e "$ANCHOR/scripts/handover/chief-kit/go.sh" ] || return 0
+    [ -d "$ANCHOR/scripts/handover/chief-kit" ] || return 0
     url=$(git -C "$ANCHOR" config --local --get remote.origin.url 2>/dev/null) || url=""  # swallow-ok: an unreadable origin means not positively another repo
     url=${url%/}; url=${url%.git}
     case "$url" in
@@ -181,7 +181,7 @@ if [ "$MODE" = sweep ]; then
     # shellcheck disable=SC1091
     if [ -r "$ANCHOR/scripts/lib/interaction-call.sh" ] && . "$ANCHOR/scripts/lib/interaction-call.sh" 2>/dev/null && declare -F interaction_call >/dev/null 2>&1; then
         IC_STATE=on
-    elif [ -e "$ANCHOR/scripts/handover/chief-kit/go.sh" ]; then
+    elif [ -d "$ANCHOR/scripts/handover/chief-kit" ]; then
         IC_STATE=unavailable
     fi
     if [ "$IC_STATE" != off ]; then

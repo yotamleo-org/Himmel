@@ -21,7 +21,7 @@ JSON
 
 install() {
     printf '#!/usr/bin/env bash\necho "adopt started"\nexit %s\n' "$1" > "$w/fx/scripts/adopt.sh" || unavailable "adopt fixture"
-    (cd "$w/proj" && env -i PATH="$PATH" HOME="$w/home" USERPROFILE="$w/home" TMPDIR="$w" \
+    (cd "$w/proj" && env -i PATH="$PATH" HOME="$w/home" TMPDIR="$w" \
         HIMMELCTL_INTERACTIVE=0 HIMMELCTL_UI_HANDOFF=0 HIMMELCTL_BASH=bash HIMMELCTL_REPO_ROOT="$w/fx" \
         HIMMELCTL_CACHE_DIR="$w/cache-$1" HIMMELCTL_BIN_DIR="$w/bin" \
         HIMMEL_POLICY_FOLLOWS_HOME=1 HIMMEL_CONFIG_AUDIT_ENV_FILE="$w/no-dotenv" \

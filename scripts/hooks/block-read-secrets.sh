@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# PreToolUse hook for Bash/PowerShell/Read/Grep.
+# PreToolUse hook for Bash/Read/Grep.
 #
 # Blocks tool calls that would read or print the contents of secret files
 # (.env, .envrc, *.pem, *.key, id_rsa, id_ed25519, credentials.json,
@@ -301,7 +301,7 @@ _fp_plain_file() {
     shopt -s nocasematch
     case "$b" in
         *.env*|*id_rsa*|*id_ed25519*|*credentials*|*secrets*|*.pem*|*.key*|*.p12*|*.pfx*) hit=1 ;;
-        *.netrc*|*_netrc*|*.npmrc*|*.pgpass*|*.pypirc*|*terraform.tfstate*) hit=1 ;;
+        *.netrc*|*_netrc*|*.npmrc*|*.pgpass*|*.pypirc*|*terraform.tfstate*|*shadow*) hit=1 ;;
         *.ssh*|*.aws*|*.kube*|*.gnupg*|*config*|*hosts.yml*|*environ*) hit=1 ;;
         *auth.json*|*oauth*|*token*|*adc.json*) hit=1 ;;
         *cr-floor-key*|*peer-bridge*|*api-credit*|*gcloud*) hit=1 ;;
@@ -530,6 +530,7 @@ g4_secret_path() {
     case "$p" in
         */.aws/credentials|*/.aws/config|*/.kube/config|*/.docker/config.json) return 0 ;;
         */gh/hosts.yml|/proc/*/environ)                                         return 0 ;;
+        /etc/shadow|/etc/shadow-|/etc/gshadow|/etc/gshadow-)                    return 0 ;;
         */.ssh/*)
             case "$b" in *.pub|known_hosts|known_hosts.old|config|authorized_keys) return 1 ;; esac
             return 0 ;;
@@ -565,7 +566,7 @@ g4_secret_path() {
         case "$_TOLOWER_OUT" in */auth.json) codex_home "${c%/*}" && return 0 ;; esac
         cloud_cred_path "$_TOLOWER_OUT" && return 0
         d="$raw"
-        if [[ $d != /* && ! $_TOLOWER_OUT =~ /(\.ssh|\.aws|\.kube|\.docker|gh|config-audit|\.himmel|\.config/himmel)/|/config-audit$|^/proc/ ]]; then
+        if [[ $d != /* && ! $_TOLOWER_OUT =~ /(\.ssh|\.aws|\.kube|\.docker|gh|config-audit|\.himmel|\.config/himmel)/|/config-audit$|^/proc/|^/etc/g?shadow-?$ ]]; then
             d="$PWD/${d#./}"
         fi
         if [ "$c" != "$d" ]; then
@@ -583,7 +584,8 @@ is_reader_cmd() {
         sed|awk|gawk|mawk|nawk)                return 0 ;;
         jq|yq)                                 return 0 ;;
         xxd|od|hexdump|strings|base64|file)    return 0 ;;
-        Get-Content|gc|Select-String|sls|type) return 0 ;;
+        cut|uniq|nl|date)                      return 0 ;;
+        type) return 0 ;;
     esac
     return 1
 }
@@ -3403,21 +3405,12 @@ case "$tool" in
         fi
         ;;
 
-    Bash|PowerShell)
+    Bash)
         cmd="$_rd_cmd"
         [ -z "$cmd" ] && exit 0
-        has_special_blank() {
-            local LC_ALL=C
-            case "$1" in
-                *[$'\v\f']* | *$'\xc2'[$'\x85\xa0']* | *$'\xe1\x9a\x80'* | *$'\xe2\x80'[$'\x80'-$'\x8a\xa8\xa9\xaf']* | *$'\xe2\x81\x9f'* | *$'\xe3\x80\x80'*) return 0 ;;
-            esac
-            return 1
-        }
-        if has_special_blank "$cmd"; then
-            case "${BASH_SOURCE[0]}" in */*) _gu_lib=${BASH_SOURCE[0]%/*}/lib/guard-unwrap.sh ;; *) _gu_lib=lib/guard-unwrap.sh ;; esac
-            # shellcheck source=lib/guard-unwrap.sh
-            if ! { [ -r "$_gu_lib" ] && . "$_gu_lib"; } 2>/dev/null; then echo "block-read-secrets: cannot load $_gu_lib - failing closed" >&2; exit 2; fi
-            guard_plain_blanks "${BASH_SOURCE[0]}" "$tool" "$cmd" || exit 2
+        if [[ $cmd == *[$'\v\f']* ]] && ! printf '%s' "$cmd" | LC_ALL=C tr '\v\f' '  ' | jq -Rsc '{tool_name:"Bash",tool_input:{command:.}}' | "${BASH:-bash}" "${BASH_SOURCE[0]}" >/dev/null; then
+            echo "    (denied with its special blanks read as ordinary spaces)" >&2
+            exit 2
         fi
         if [ "$tool" = Bash ] && [[ $cmd == *rtk* ]]; then
             case "${BASH_SOURCE[0]}" in
@@ -3542,7 +3535,7 @@ EOF
             if [ "${#normalized}" -le 30000 ]; then _rs_skip="${GU_TOKENIZED:-0} $g4_interp"$'\n'$normalized; fi
             _rs_gee=$cmd
             if [ "$tool" = Bash ] && rs_unroll prove "$cmd"; then _rs_gee=$RS_UNROLLED; fi
-            RS_SKIP_CLAUSES=$_rs_skip guard_expansion_recheck "${BASH_SOURCE[0]}" "$input" "$_rs_gee" '\.env|\.pem|\.key|\.p12|\.pfx|id_rsa|id_ed25519|credentials|secrets\.ya?ml|\.netrc|\.npmrc|\.aws|\.kube|hosts\.yml|tfstate|auth token|docker/config|gcloud|print-access-token|print-identity-token|config-helper|api-credit|access_tokens|adc\.json' || exit 2
+            RS_SKIP_CLAUSES=$_rs_skip guard_expansion_recheck "${BASH_SOURCE[0]}" "$input" "$_rs_gee" '\.env|\.pem|\.key|\.p12|\.pfx|id_rsa|id_ed25519|credentials|secrets\.ya?ml|\.netrc|\.npmrc|\.aws|\.kube|hosts\.yml|tfstate|/etc/g?shadow|auth token|docker/config|gcloud|print-access-token|print-identity-token|config-helper|api-credit|access_tokens|adc\.json' || exit 2
         fi
 
         if [ "$block" = "1" ]; then

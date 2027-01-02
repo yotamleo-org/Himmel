@@ -3,7 +3,7 @@ set -u
 
 repo="$1"
 doc="$repo/docs/configuration.md"
-crit="$repo/scripts/cr/critics.json"
+crit="$repo/scripts/handover/critics.json"
 
 if ! command -v node >/dev/null 2>&1; then
     echo "EVIDENCE-CLAIM fails: node is missing"
@@ -16,10 +16,10 @@ console.log("panel=" + c.panel.map((r) => r.slug + ":" + r.mode).join(","));
 console.log("claude_floor=" + (c.claude_floor ? c.claude_floor.slug : "none"));
 console.log("claude_panel_rows=" + c.panel.filter((r) => r.slug === "claude").length);
 ' "$crit" 2>&1)"; then
-    echo "EVIDENCE-CLAIM fails: scripts/cr/critics.json is missing or does not parse: $shipped"
+    echo "EVIDENCE-CLAIM fails: scripts/handover/critics.json is missing or does not parse: $shipped"
     exit 1
 fi
-echo "1. scripts/cr/critics.json as shipped"
+echo "1. scripts/handover/critics.json as shipped"
 printf '%s\n' "$shipped" | sed 's/^/   /'
 for want in 'claude_panel_rows=0' 'claude_floor=claude' 'panel=codex:hard,coderabbit:best-effort'; do
     if ! grep -qx "$want" <<<"$shipped"; then

@@ -980,7 +980,7 @@ check "E2BIG shim control: a small argv still reaches the real node" "$?" "0"
 E2L="$tmp/e2big-ledger.jsonl"; : > "$E2L"
 E2H=$(printf '%040d' 3204)
 PATH="$E2/bin:$PATH" CR_LEDGER="$E2L" bash "$LA" finding --branch b --head "$E2H" --model m --id e-1 --severity critical --file f --line 3 --verdict agreed 2>"$tmp/e2big.err"
-check "finding write survives the Windows argv cap (rc 0)" "$?" "0"
+check "finding write survives a large argument (rc 0)" "$?" "0"
 check "finding write under the argv cap lands its row" "$(grep -c '"finding_id":"e-1"' "$E2L")" "1"
 PATH="$E2/bin:$PATH" CR_LEDGER="$E2L" bash "$LA" avail --branch b --head "$E2H" --model m --status ok 2>>"$tmp/e2big.err"
 check "avail write under the argv cap lands its row" "$(grep -c '"kind":"avail"' "$E2L")" "1"
@@ -1917,7 +1917,7 @@ else
 fi
 chmod 700 "$tmp/sc-noaccess"
 
-FL="$HERE/claude-floor.mjs"
+FL="$HERE/../handover/claude-floor.mjs"
 mkdir -p "$HOME/.config/himmel"
 printf '%s\n' 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef > "$HOME/.config/himmel/go-hmac.key"
 H40=$(printf 'a%.0s' $(seq 40)); G40=$(printf 'c%.0s' $(seq 40))
@@ -2018,6 +2018,24 @@ mac avail --branch b --head "$H40" --model qwen --status ok
 mk_artifact "$mac_dir/cr-floor/$H40.json" "$MK" "$H40"; rm -f "$mac_dir/cr-floor/"*.a "$mac_dir/cr-floor/"*.r
 exp "$H40" b "$tmp/A.bundle"
 ver "$tmp/A.bundle"; check "I9 bundle-verify success line" "$?:$(cat "$tmp/ver.out")" "0:bundle verified: station mac-mini, key $(jq -r .stamp.key_id "$tmp/A.bundle"), head ${H40:0:8}, 3 rows, artifact yes"
+
+OLD_FL="$HERE/claude-floor.mjs"
+floor_import() {
+  mkdir -p "$tmp/$1"
+  (cd "$REPO3" && CR_FLOOR_KEY_DIR="$OK_" CR_LEDGER="$tmp/$1/cr-critic-scores.jsonl" node "$2" bundle-import "$tmp/A.bundle" > "$tmp/$1.out" 2>&1; echo "rc=$?")
+  sed "s#$tmp/$1#LEDGER#g" "$tmp/$1.out"
+}
+check "I6 the old place imports a whole bundle like the new one" "$(floor_import floor-old "$OLD_FL")" "$(floor_import floor-new "$FL")"
+check "I6 its three rows are in the ledger" "$(grep -c '"kind":"avail"' "$tmp/floor-old/cr-critic-scores.jsonl")" "3"
+check "I6 the old place refuses an unknown command" "$(node "$OLD_FL" no-such-command 2>&1; echo "rc=$?")" "$(node "$FL" no-such-command 2>&1; echo "rc=2")"
+check "I6 loaded, the old place prints nothing and has the same exports" \
+  "$(PROGRAM="$OLD_FL" node --input-type=module -e 'const m = await import(process.env.PROGRAM); console.log(Object.keys(m).join(" "));' no-such-file 2>&1)" "checkBundle eachBlob inScope snapshotPath"
+snap_tree="$(printf '100644 blob %s\tkept.txt\n' "$(echo kept | git -C "$REPO3" hash-object -w --stdin)" | git -C "$REPO3" mktree)"
+for at in "$OLD_FL" "$FL"; do
+  snap_to="$tmp/snap-$(basename "$(dirname "$at")")"; mkdir "$snap_to"
+  check "I6 a set GIT_DIR does not pick the repository of a snapshot: ${at#"$HERE"/}" \
+    "$(cd "$REPO3" && GIT_DIR="$tmp/nowhere" node "$at" snapshot "$snap_tree" "$snap_to" 2>&1; echo "rc=$? $(cat "$snap_to/kept.txt" 2>&1)")" "rc=0 kept"
+done
 
 refuse() {
   local name="$1" file="$2" want="$3" before

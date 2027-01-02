@@ -14,7 +14,7 @@ bash "$impact" --run "$1" ${uncut[@]+"${uncut[@]}"} || rc=$?
 if [ "$rc" != 2 ] || bash "$impact" --runner "$1" >/dev/null 2>&1; then exit "$rc"; fi
 case "$1" in
     marketplace/plugins/claude-hud/tests/*)
-        cd marketplace/plugins/claude-hud && npm run build && node --test "${1#marketplace/plugins/claude-hud/}" ;;
+        cd marketplace/plugins/claude-hud && node --import ./tests/clean-env.js --test "${1#marketplace/plugins/claude-hud/}" ;;
     marketplace/plugins/pstack/skills/statechart/scripts/test/*)
         cd marketplace/plugins/pstack/skills/statechart/scripts &&
             node --disable-warning=ExperimentalWarning --test "${1#marketplace/plugins/pstack/skills/statechart/scripts/}" ;;

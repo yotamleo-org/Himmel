@@ -76,6 +76,13 @@ python3 "$HELPER" --from-html "$FIX/reel.html" --shortcode REELFIX1 \
 assert "login wall exit 4" 4 "$?"
 assert "login wall status" login_wall "$(jq_py "$tmp/login.json" 'd["status"]')"
 
+sed 's/CARFIX22/-ARFIX22/g' "$FIX/carousel.html" >"$tmp/dash.html"
+cat > "$tmp/dash-python" <<STUB
+#!/usr/bin/env bash
+shift
+exec python3 "$HELPER" "\$@" --from-html "$tmp/dash.html"
+STUB
+chmod +x "$tmp/dash-python"
 mkdir -p "$tmp/bin"
 cat > "$tmp/scrapling-python" <<'STUB'
 #!/usr/bin/env bash
@@ -147,12 +154,18 @@ grep -q '^media_enrichment_status: ok$' "$tmp/v6/Clippings/clip.md" && a=ok || a
 assert "clip enriched ok" ok "$a"
 grep -qF "Scrapled caption text" "$tmp/v6/Clippings/clip.md" && a=ok || a=no
 assert "scrapling caption lands in ## Crawled content" ok "$a"
-grep -q -- '--shortcode SCRP0006' "$tmp/calls" && a=ok || a=no
+grep -q -- '--shortcode=SCRP0006' "$tmp/calls" && a=ok || a=no
 assert "helper called with the shortcode" ok "$a"
 grep -q -- '^curl .*--max-redirs 0' "$tmp/calls" && a=ok || a=no
 assert "curl follows no redirect off the CDN host" ok "$a"
 grep -q '^ig_media_backend: scrapling$' "$tmp/v6/Clippings/clip.md" && a=ok || a=no
 assert "clip records ig_media_backend: scrapling" ok "$a"
+
+echo "Test 6b: a shortcode that begins with - reaches the helper"
+make_vault "$tmp/v6b" -ARFIX22
+IG_SCRAPLING_PYTHON="$tmp/dash-python" run_tool "$tmp/v6b" >"$tmp/v6b.out" 2>"$tmp/v6b.err"
+grep -q '^media_enrichment_status: ok$' "$tmp/v6b/Clippings/clip.md" && a=ok || a=no
+assert "clip enriched ok" ok "$a"
 
 echo "Test 7: login wall defers, no cookie fallback"
 : >"$tmp/calls"; export STUB_JSON="$tmp/wall.json" STUB_RC=4
@@ -160,7 +173,7 @@ cp "$tmp/gallery-dl" "$tmp/bin/gallery-dl"; echo DUMMY >"$HOME/.luna/cookies/ins
 make_vault "$tmp/v7" SCRP0007
 run_tool "$tmp/v7" >"$tmp/v7.out" 2>"$tmp/v7.err"
 assert "login-wall run exit 0" 0 "$?"
-grep -q -- '--shortcode SCRP0007' "$tmp/calls" && a=ok || a=no
+grep -q -- '--shortcode=SCRP0007' "$tmp/calls" && a=ok || a=no
 assert "scrapling tried" ok "$a"
 grep -q '^gdl$' "$tmp/calls" && a=called || a=skipped
 assert "gallery-dl never called, even with the old switch on" skipped "$a"

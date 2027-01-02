@@ -86,10 +86,10 @@ targetF="$work/targetF"; mkdir -p "$targetF"
 cacheF="$work/cacheF"; mkdir -p "$cacheF"
 homeF="$work/homeF"; mkdir -p "$homeF"
 write_cache "$cacheF/install-profile.json" adopter project none "" inline "" lean
-getOut=$( cd "$targetF" && HIMMELCTL_REPO_ROOT="$(winpath "$repo")" HIMMELCTL_CACHE_DIR="$(winpath "$cacheF")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cacheF")-luna-config.json" HOME="$homeF" USERPROFILE="$(winpath "$homeF")" \
+getOut=$( cd "$targetF" && HIMMELCTL_REPO_ROOT="$repo" HIMMELCTL_CACHE_DIR="$cacheF" HIMMEL_LUNA_CONFIG_PATH="$cacheF-luna-config.json" HOME="$homeF" \
   "$node_bin" "$wizard" scope get </dev/null )
 [ "$getOut" = "project" ] || fail "case f: scope get should print 'project' (got: $getOut)"
-statusOut=$( cd "$targetF" && HIMMELCTL_REPO_ROOT="$(winpath "$repo")" HIMMELCTL_CACHE_DIR="$(winpath "$cacheF")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cacheF")-luna-config.json" HOME="$homeF" USERPROFILE="$(winpath "$homeF")" \
+statusOut=$( cd "$targetF" && HIMMELCTL_REPO_ROOT="$repo" HIMMELCTL_CACHE_DIR="$cacheF" HIMMEL_LUNA_CONFIG_PATH="$cacheF-luna-config.json" HOME="$homeF" \
   "$node_bin" "$wizard" scope status </dev/null )
 [ "$statusOut" = "project" ] || fail "case f: scope status should print 'project' (got: $statusOut)"
 echo "ok: case f — scope get / scope status print the current scope"
@@ -98,7 +98,7 @@ target="$work/target"; mkdir -p "$target"
 cache="$work/cache"; mkdir -p "$cache"
 home="$work/home"; mkdir -p "$home"
 write_cache "$cache/install-profile.json" adopter project none "" inline "" lean
-( cd "$target" && HIMMELCTL_REPO_ROOT="$(winpath "$repo")" HIMMELCTL_CACHE_DIR="$(winpath "$cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cache")-luna-config.json" HOME="$home" USERPROFILE="$(winpath "$home")" \
+( cd "$target" && HIMMELCTL_REPO_ROOT="$repo" HIMMELCTL_CACHE_DIR="$cache" HIMMEL_LUNA_CONFIG_PATH="$cache-luna-config.json" HOME="$home" \
   "$node_bin" "$wizard" ensure --yes </dev/null ) >/dev/null
 jq -e '.statusLine.command' "$target/.claude/settings.local.json" >/dev/null \
   || fail "seed: ensure should have wired wire-item into the project settings (got: $(cat "$target/.claude/settings.local.json" 2>/dev/null))"
@@ -106,7 +106,7 @@ jq -e '.statusLine.command' "$target/.claude/settings.local.json" >/dev/null \
   || fail "seed: state.json should carry exactly one target (the project cwd) (got: $(jq -c '.targets|keys' "$cache/state.json"))"
 echo "ok: seed — project-scope install wired (wire-item green, project target persisted)"
 
-switchOut=$( cd "$target" && HIMMELCTL_REPO_ROOT="$(winpath "$repo")" HIMMELCTL_CACHE_DIR="$(winpath "$cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cache")-luna-config.json" HOME="$home" USERPROFILE="$(winpath "$home")" \
+switchOut=$( cd "$target" && HIMMELCTL_REPO_ROOT="$repo" HIMMELCTL_CACHE_DIR="$cache" HIMMEL_LUNA_CONFIG_PATH="$cache-luna-config.json" HOME="$home" \
   "$node_bin" "$wizard" scope set user --yes </dev/null )
 grepq "$switchOut" -F "scope switched 'project' -> 'user'" \
   || fail "case a: expected the switch success line (got: $switchOut)"
@@ -124,7 +124,7 @@ echo "ok: case a — project->user switch unwires the old scope and wires the ne
   || fail "case b: the user target should have wire-item enabled (got: $(jq -c '.targets["user"].items["wire-item"]' "$cache/state.json"))"
 [ "$(jq -r '.scope' "$cache/install-profile.json")" = "user" ] \
   || fail "case b: install-profile scope should be 'user' after the switch (got: $(jq -r '.scope' "$cache/install-profile.json"))"
-getAfter=$( cd "$target" && HIMMELCTL_REPO_ROOT="$(winpath "$repo")" HIMMELCTL_CACHE_DIR="$(winpath "$cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cache")-luna-config.json" HOME="$home" USERPROFILE="$(winpath "$home")" \
+getAfter=$( cd "$target" && HIMMELCTL_REPO_ROOT="$repo" HIMMELCTL_CACHE_DIR="$cache" HIMMEL_LUNA_CONFIG_PATH="$cache-luna-config.json" HOME="$home" \
   "$node_bin" "$wizard" scope get </dev/null )
 [ "$getAfter" = "user" ] || fail "case b: scope get should return 'user' after the switch (got: $getAfter)"
 echo "ok: case b — state re-keyed to the user scope (project key deleted); recorded scope flipped; scope get returns 'user'"
@@ -167,7 +167,7 @@ cacheC="$work/cacheC"; mkdir -p "$cacheC"
 homeC="$work/homeC"; mkdir -p "$homeC"
 write_cache "$cacheC/install-profile.json" adopter project none "" inline "" lean
 printf '{"statusLine":{"command":"himmel"},"enabledPlugins":{"foo":"true"}}' > "$targetC/.claude/settings.json"
-( cd "$targetC" && HIMMELCTL_CACHE_DIR="$(winpath "$cacheC")" "$node_bin" -e '
+( cd "$targetC" && HIMMELCTL_CACHE_DIR="$cacheC" "$node_bin" -e '
   const fs = require("fs"), path = require("path");
   const key = path.resolve(process.cwd());
   const state = { schemaVersion: 1, harness: "claude", targets: { [key]: { profile: "core", scope: "project", items: { "wire-item": { enabled: true }, "stuck-item": { enabled: true } }, lastEnsured: null } } };
@@ -176,7 +176,7 @@ printf '{"statusLine":{"command":"himmel"},"enabledPlugins":{"foo":"true"}}' > "
 
 snapCBefore=$(snapshot_dir "$work")
 set +e
-outC=$( cd "$targetC" && HIMMELCTL_REPO_ROOT="$(winpath "$repoC")" HIMMELCTL_CACHE_DIR="$(winpath "$cacheC")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cacheC")-luna-config.json" HOME="$homeC" USERPROFILE="$(winpath "$homeC")" \
+outC=$( cd "$targetC" && HIMMELCTL_REPO_ROOT="$repoC" HIMMELCTL_CACHE_DIR="$cacheC" HIMMEL_LUNA_CONFIG_PATH="$cacheC-luna-config.json" HOME="$homeC" \
   "$node_bin" "$wizard" scope set user --yes 2>&1 </dev/null ); rcC=$?
 set -e
 [ "$rcC" -eq 3 ] || fail "case c: fail-closed refusal should exit 3 (got rc=$rcC): $outC"
@@ -204,7 +204,7 @@ cacheC2="$work/cacheC2"; mkdir -p "$cacheC2"
 homeC2="$work/homeC2"; mkdir -p "$homeC2"
 write_cache "$cacheC2/install-profile.json" adopter project none "" inline "" lean
 printf '{"statusLine":{"command":"himmel"},"enabledPlugins":{"foo":"true"}}' > "$targetC2/.claude/settings.json"
-( cd "$targetC2" && HIMMELCTL_CACHE_DIR="$(winpath "$cacheC2")" "$node_bin" -e '
+( cd "$targetC2" && HIMMELCTL_CACHE_DIR="$cacheC2" "$node_bin" -e '
   const fs = require("fs"), path = require("path");
   const key = path.resolve(process.cwd());
   const state = { schemaVersion: 1, harness: "claude", targets: { [key]: { profile: "core", scope: "project", items: { "wire-item": { enabled: true }, "stuck-item": { enabled: true } }, lastEnsured: null } } };
@@ -213,7 +213,7 @@ printf '{"statusLine":{"command":"himmel"},"enabledPlugins":{"foo":"true"}}' > "
 
 snapC2Before=$(snapshot_dir "$work")
 set +e
-outC2=$( cd "$targetC2" && HIMMELCTL_REPO_ROOT="$(winpath "$repoC")" HIMMELCTL_CACHE_DIR="$(winpath "$cacheC2")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cacheC2")-luna-config.json" HOME="$homeC2" USERPROFILE="$(winpath "$homeC2")" \
+outC2=$( cd "$targetC2" && HIMMELCTL_REPO_ROOT="$repoC" HIMMELCTL_CACHE_DIR="$cacheC2" HIMMEL_LUNA_CONFIG_PATH="$cacheC2-luna-config.json" HOME="$homeC2" \
   "$node_bin" "$wizard" scope set user --dry-run 2>&1 </dev/null ); rcC2=$?
 set -e
 [ "$rcC2" -eq 3 ] || fail "case c2: --dry-run should still exit 3 on a fail-closed refusal (got rc=$rcC2): $outC2"
@@ -226,14 +226,14 @@ targetD="$work/targetD"; mkdir -p "$targetD"
 cacheD="$work/cacheD"; mkdir -p "$cacheD"
 homeD="$work/homeD"; mkdir -p "$homeD"
 write_cache "$cacheD/install-profile.json" adopter project none "" inline "" lean
-( cd "$targetD" && HIMMELCTL_REPO_ROOT="$(winpath "$repo")" HIMMELCTL_CACHE_DIR="$(winpath "$cacheD")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cacheD")-luna-config.json" HOME="$homeD" USERPROFILE="$(winpath "$homeD")" \
+( cd "$targetD" && HIMMELCTL_REPO_ROOT="$repo" HIMMELCTL_CACHE_DIR="$cacheD" HIMMEL_LUNA_CONFIG_PATH="$cacheD-luna-config.json" HOME="$homeD" \
   "$node_bin" "$wizard" ensure --yes </dev/null ) >/dev/null
 jq -e '.statusLine.command' "$targetD/.claude/settings.local.json" >/dev/null \
   || fail "case d seed: ensure should wire wire-item (got: $(cat "$targetD/.claude/settings.local.json" 2>/dev/null))"
 
 snapDBefore=$(snapshot_dir "$work")
 set +e
-outD=$( cd "$targetD" && HIMMELCTL_REPO_ROOT="$(winpath "$repo")" HIMMELCTL_CACHE_DIR="$(winpath "$cacheD")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cacheD")-luna-config.json" HOME="$homeD" USERPROFILE="$(winpath "$homeD")" \
+outD=$( cd "$targetD" && HIMMELCTL_REPO_ROOT="$repo" HIMMELCTL_CACHE_DIR="$cacheD" HIMMEL_LUNA_CONFIG_PATH="$cacheD-luna-config.json" HOME="$homeD" \
   "$node_bin" "$wizard" scope set user --dry-run </dev/null ); rcD=$?
 set -e
 [ "$rcD" -eq 0 ] || fail "case d: --dry-run should exit 0 (got rc=$rcD): $outD"
@@ -257,14 +257,14 @@ targetE="$work/targetE"; mkdir -p "$targetE"
 cacheE="$work/cacheE"; mkdir -p "$cacheE"
 homeE="$work/homeE"; mkdir -p "$homeE"
 write_cache "$cacheE/install-profile.json" adopter project none "" inline "" lean
-( cd "$targetE" && HIMMELCTL_REPO_ROOT="$(winpath "$repo")" HIMMELCTL_CACHE_DIR="$(winpath "$cacheE")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cacheE")-luna-config.json" HOME="$homeE" USERPROFILE="$(winpath "$homeE")" \
+( cd "$targetE" && HIMMELCTL_REPO_ROOT="$repo" HIMMELCTL_CACHE_DIR="$cacheE" HIMMEL_LUNA_CONFIG_PATH="$cacheE-luna-config.json" HOME="$homeE" \
   "$node_bin" "$wizard" ensure --yes </dev/null ) >/dev/null
 jq -e '.statusLine.command' "$targetE/.claude/settings.local.json" >/dev/null \
   || fail "case e seed: ensure should wire wire-item (got: $(cat "$targetE/.claude/settings.local.json" 2>/dev/null))"
 
 snapEBefore=$(snapshot_dir "$work")
 set +e
-outE=$( cd "$targetE" && HIMMELCTL_REPO_ROOT="$(winpath "$repo")" HIMMELCTL_CACHE_DIR="$(winpath "$cacheE")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cacheE")-luna-config.json" HOME="$homeE" USERPROFILE="$(winpath "$homeE")" \
+outE=$( cd "$targetE" && HIMMELCTL_REPO_ROOT="$repo" HIMMELCTL_CACHE_DIR="$cacheE" HIMMEL_LUNA_CONFIG_PATH="$cacheE-luna-config.json" HOME="$homeE" \
   "$node_bin" "$wizard" scope set user 2>&1 </dev/null ); rcE=$?
 set -e
 [ "$rcE" -eq 2 ] || fail "case e: non-interactive scope switch without --yes should exit 2 (got rc=$rcE): $outE"
@@ -279,14 +279,14 @@ wrongG="$work/wrongG";  mkdir -p "$wrongG"
 cacheG="$work/cacheG";  mkdir -p "$cacheG"
 homeG="$work/homeG";    mkdir -p "$homeG"
 write_cache "$cacheG/install-profile.json" adopter project none "" inline "" lean
-( cd "$targetG" && HIMMELCTL_REPO_ROOT="$(winpath "$repo")" HIMMELCTL_CACHE_DIR="$(winpath "$cacheG")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cacheG")-luna-config.json" HOME="$homeG" USERPROFILE="$(winpath "$homeG")" \
+( cd "$targetG" && HIMMELCTL_REPO_ROOT="$repo" HIMMELCTL_CACHE_DIR="$cacheG" HIMMEL_LUNA_CONFIG_PATH="$cacheG-luna-config.json" HOME="$homeG" \
   "$node_bin" "$wizard" ensure --yes </dev/null ) >/dev/null
 jq -e '.statusLine.command' "$targetG/.claude/settings.local.json" >/dev/null \
   || fail "case g seed: ensure should wire the project (got: $(cat "$targetG/.claude/settings.local.json" 2>/dev/null))"
 
 snapGBefore=$(snapshot_dir "$work")
 set +e
-outG=$( cd "$wrongG" && HIMMELCTL_REPO_ROOT="$(winpath "$repo")" HIMMELCTL_CACHE_DIR="$(winpath "$cacheG")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cacheG")-luna-config.json" HOME="$homeG" USERPROFILE="$(winpath "$homeG")" \
+outG=$( cd "$wrongG" && HIMMELCTL_REPO_ROOT="$repo" HIMMELCTL_CACHE_DIR="$cacheG" HIMMEL_LUNA_CONFIG_PATH="$cacheG-luna-config.json" HOME="$homeG" \
   "$node_bin" "$wizard" scope set user --yes 2>&1 </dev/null ); rcG=$?
 set -e
 [ "$rcG" -eq 2 ] || fail "case g: scope set from the wrong dir should exit 2 (got rc=$rcG): $outG"
@@ -331,7 +331,7 @@ for mode in writes no-write; do
   printf '{"enabledPlugins":{"demo@himmel":true}}\n' > "$homeH/.claude/settings.json"
   noWrite=""; [ "$mode" = no-write ] && noWrite=1
   set +e
-  outH=$( cd "$targetH" && STUB_NO_WRITE="$noWrite" HIMMELCTL_REPO_ROOT="$(winpath "$repoH")" HIMMELCTL_CACHE_DIR="$(winpath "$cacheH")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cacheH")-luna-config.json" HOME="$homeH" USERPROFILE="$(winpath "$homeH")" \
+  outH=$( cd "$targetH" && STUB_NO_WRITE="$noWrite" HIMMELCTL_REPO_ROOT="$repoH" HIMMELCTL_CACHE_DIR="$cacheH" HIMMEL_LUNA_CONFIG_PATH="$cacheH-luna-config.json" HOME="$homeH" \
     "$node_bin" "$wizard" scope set project --yes 2>&1 </dev/null ); rcH=$?
   set -e
   [ "$rcH" -eq 0 ] || fail "case h ($mode): user->project switch should exit 0 (got rc=$rcH): $outH"
@@ -352,7 +352,7 @@ homeI="$work/homeI"; mkdir -p "$homeI"
 write_cache "$cacheI/install-profile.json" adopter project none "" inline "" lean
 printf '{"schemaVersion":1,"harness":"claude","targets":{"user":{"items":{"wire-item":{"enabled":true,"overrides":{}}}}}}\n' > "$cacheI/state.json"
 runScopeI() {
-  ( cd "$targetI" && HIMMELCTL_REPO_ROOT="$(winpath "$repo")" HIMMELCTL_CACHE_DIR="$(winpath "$cacheI")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cacheI")-luna-config.json" HOME="$homeI" USERPROFILE="$(winpath "$homeI")" \
+  ( cd "$targetI" && HIMMELCTL_REPO_ROOT="$repo" HIMMELCTL_CACHE_DIR="$cacheI" HIMMEL_LUNA_CONFIG_PATH="$cacheI-luna-config.json" HOME="$homeI" \
     "$node_bin" "$wizard" scope set project "$@" 2>&1 </dev/null )
 }
 mkdir -p "$homeI/.claude"

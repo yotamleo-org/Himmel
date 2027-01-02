@@ -25,7 +25,7 @@ const NOW_TS = "2026-07-04T12:00:00Z";
 
 const BASH_RUNS = Bun.spawnSync([BASH_BIN, "-c", "exit 0"], { stdout: "pipe", stderr: "pipe" }).exitCode === 0;
 if (!BASH_RUNS) {
-  console.warn(`[quota-gauge.test] SKIP byte-identical bash<->TS case: BASH_BIN=${BASH_BIN} cannot even run "-c exit 0" — not a Git-Bash-compatible shell on this machine.`);
+  console.warn(`[quota-gauge.test] SKIP byte-identical bash<->TS case: BASH_BIN=${BASH_BIN} cannot even run "-c exit 0".`);
 }
 
 function rec(partial: Partial<QuotaGaugeRecord>): QuotaGaugeRecord {
@@ -52,8 +52,8 @@ test("ledgerPath honors HIMMEL_QUOTA_GAUGE_LEDGER override (T22)", () => {
   expect(ledgerPath({ HOME: "/h", HIMMEL_QUOTA_GAUGE_LEDGER: "/custom/x.jsonl" })).toBe("/custom/x.jsonl");
 });
 
-test("ledgerPath default is <HOME>/.himmel/quota-gauge.jsonl under a Windows-style HOME (T22)", () => {
-  expect(ledgerPath({ HOME: "C:/Users/test" })).toBe(join("C:/Users/test", ".himmel", "quota-gauge.jsonl"));
+test("ledgerPath default is <HOME>/.himmel/quota-gauge.jsonl (T22)", () => {
+  expect(ledgerPath({ HOME: "/srv/test" })).toBe(join("/srv/test", ".himmel", "quota-gauge.jsonl"));
 });
 
 test("appendQuotaGauge writes one \\n-terminated line; 10 keys canonical order; null rendered", () => {
@@ -232,29 +232,11 @@ test("T26 absent lane beyond lookbackN -> unknown, scan bounded at N; widening t
   expect(widened.codex.row?.used_pct).toBe(50);
 });
 
-test("T13b absent alibaba lane -> row null, status unknown (no fabricated row)", () => {
-  const p = writeLedger([serializeQuotaGauge(rec({ lane: "glm", used_pct: 62, ts: ago(10) }))]);
-  const r = quotaGaugeRead({ path: p, nowMs: NOW_MS });
-  expect(r.alibaba.row).toBeNull();
-  expect(r.alibaba.status).toBe("unknown");
-  expect(r.alibaba.fresh).toBe(false);
-});
-
-test("T10b fresh alibaba row (age 30s < 3600 budget) -> fresh:true status:known", () => {
-  const p = writeLedger([serializeQuotaGauge(rec({ lane: "alibaba", source: "alibaba-prometheus", used_pct: 12, tier: "qwen3-coder-plus", ts: ago(30) }))]);
-  const r = quotaGaugeRead({ path: p, nowMs: NOW_MS });
-  expect(r.alibaba.fresh).toBe(true);
-  expect(r.alibaba.status).toBe("known");
-  expect(r.alibaba.row?.used_pct).toBe(12);
-  expect(r.alibaba.row?.tier).toBe("qwen3-coder-plus");
-});
-
-test("T11b stale alibaba row (age 4000s > 3600 budget) -> fresh:false status:unknown", () => {
-  const p = writeLedger([serializeQuotaGauge(rec({ lane: "alibaba", used_pct: 12, ts: ago(4000) }))]);
-  const r = quotaGaugeRead({ path: p, nowMs: NOW_MS });
-  expect(r.alibaba.fresh).toBe(false);
-  expect(r.alibaba.status).toBe("unknown");
-  expect(r.alibaba.row?.used_pct).toBe(12);
+test("a row of a lane Himmel dropped is passed over", () => {
+  const dropped = { ...rec({ lane: "codex", used_pct: 12, ts: ago(30) }), lane: "alibaba" } as unknown as QuotaGaugeRecord;
+  const r = quotaGaugeRead({ path: writeLedger([serializeQuotaGauge(dropped)]), nowMs: NOW_MS });
+  expect(Object.keys(r).sort()).toEqual(["claude", "codex", "glm"]);
+  expect(r.codex.row).toBeNull();
 });
 
 test("retired peak column is null even for a legacy caller", () => {

@@ -93,11 +93,11 @@ write_cache "$cacheDir/install-profile.json" adopter project none "" inline "" l
 logDisable="$work/disable-log.txt"; : > "$logDisable"
 
 runEnsure() {
-  ( cd "$targetDir" && HIMMELCTL_REPO_ROOT="$(winpath "$fixtureRepo")" HIMMELCTL_CACHE_DIR="$(winpath "$cacheDir")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cacheDir")-luna-config.json" HOME="$homeDir" USERPROFILE="$(winpath "$homeDir")" DISABLE_LOG="$(winpath "$logDisable")" \
+  ( cd "$targetDir" && HIMMELCTL_REPO_ROOT="$fixtureRepo" HIMMELCTL_CACHE_DIR="$cacheDir" HIMMEL_LUNA_CONFIG_PATH="$cacheDir-luna-config.json" HOME="$homeDir" DISABLE_LOG="$logDisable" \
       "$node_bin" "$wizard" ensure "$@" </dev/null )
 }
 runStatus() {
-  ( cd "$targetDir" && HIMMELCTL_REPO_ROOT="$(winpath "$fixtureRepo")" HIMMELCTL_CACHE_DIR="$(winpath "$cacheDir")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cacheDir")-luna-config.json" HOME="$homeDir" USERPROFILE="$(winpath "$homeDir")" \
+  ( cd "$targetDir" && HIMMELCTL_REPO_ROOT="$fixtureRepo" HIMMELCTL_CACHE_DIR="$cacheDir" HIMMEL_LUNA_CONFIG_PATH="$cacheDir-luna-config.json" HOME="$homeDir" \
       "$node_bin" "$wizard" status "$@" </dev/null )
 }
 
@@ -130,10 +130,10 @@ fi
 [ ! -f "$targetDir/wiring.marker" ] || fail "case a: wiring.marker should be REMOVED after the per-item unwire runs"
 echo "ok: case a (part 1) — --prune opted in: the per-item item's unwire primitive ran; its marker was removed"
 
-( cd "$targetDir" && HOME="$homeDir" USERPROFILE="$(winpath "$homeDir")" HIMMELCTL_CACHE_DIR="$(winpath "$cacheDir")" \
-    STATE_LIB_PATH="$(winpath "$state_lib")" \
-    MANIFEST_PATH="$(winpath "$fixtureRepo/scripts/install/manifest.json")" \
-    ANSWERS_PATH="$(winpath "$cacheDir/install-profile.json")" \
+( cd "$targetDir" && HOME="$homeDir" HIMMELCTL_CACHE_DIR="$cacheDir" \
+    STATE_LIB_PATH="$state_lib" \
+    MANIFEST_PATH="$fixtureRepo/scripts/install/manifest.json" \
+    ANSWERS_PATH="$cacheDir/install-profile.json" \
     "$node_bin" -e "
 const state = require(process.env.STATE_LIB_PATH);
 const manifest = JSON.parse(require('fs').readFileSync(process.env.MANIFEST_PATH, 'utf8'));
@@ -199,7 +199,7 @@ write_cache "$cacheDeg/install-profile.json" adopter project none "" inline "" l
 logDeg="$work/disable-log-deg.txt"; : > "$logDeg"
 
 set +e
-outDeg=$( cd "$targetDeg" && HIMMELCTL_REPO_ROOT="$(winpath "$repoDeg")" HIMMELCTL_CACHE_DIR="$(winpath "$cacheDeg")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cacheDeg")-luna-config.json" HOME="$homeDeg" USERPROFILE="$(winpath "$homeDeg")" DISABLE_LOG="$(winpath "$logDeg")" \
+outDeg=$( cd "$targetDeg" && HIMMELCTL_REPO_ROOT="$repoDeg" HIMMELCTL_CACHE_DIR="$cacheDeg" HIMMEL_LUNA_CONFIG_PATH="$cacheDeg-luna-config.json" HOME="$homeDeg" DISABLE_LOG="$logDeg" \
     "$node_bin" "$wizard" ensure --yes --prune 2>&1 </dev/null ); rcDeg=$?
 set -e
 [ "$rcDeg" -ne 0 ] || fail "case c: ensure should exit non-zero (the degraded item's unwire doesn't actually clear it) (got rc=0): $outDeg"
@@ -215,7 +215,7 @@ homeD="$work/homeD"; mkdir -p "$homeD"
 write_cache "$cacheD/install-profile.json" adopter project none "" inline "" lean
 
 runEnsureD() {
-  ( cd "$targetD" && HIMMELCTL_REPO_ROOT="$(winpath "$fixtureRepo")" HIMMELCTL_CACHE_DIR="$(winpath "$cacheD")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cacheD")-luna-config.json" HOME="$homeD" USERPROFILE="$(winpath "$homeD")" \
+  ( cd "$targetD" && HIMMELCTL_REPO_ROOT="$fixtureRepo" HIMMELCTL_CACHE_DIR="$cacheD" HIMMEL_LUNA_CONFIG_PATH="$cacheD-luna-config.json" HOME="$homeD" \
       "$node_bin" "$wizard" ensure "$@" </dev/null )
 }
 set +e
@@ -292,7 +292,7 @@ homeE="$work/homeE"; mkdir -p "$homeE"
 write_cache "$cacheE/install-profile.json" adopter project none "" inline "" lean
 
 runEnsureE() {
-  ( cd "$targetE" && HIMMELCTL_REPO_ROOT="$(winpath "$repoE")" HIMMELCTL_CACHE_DIR="$(winpath "$cacheE")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cacheE")-luna-config.json" HOME="$homeE" USERPROFILE="$(winpath "$homeE")" ORDER_LOG="$(winpath "$orderLogE")" \
+  ( cd "$targetE" && HIMMELCTL_REPO_ROOT="$repoE" HIMMELCTL_CACHE_DIR="$cacheE" HIMMEL_LUNA_CONFIG_PATH="$cacheE-luna-config.json" HOME="$homeE" ORDER_LOG="$orderLogE" \
       "$node_bin" "$wizard" ensure "$@" </dev/null )
 }
 orderLogE="$work/order-log-e.txt"; : > "$orderLogE"
@@ -342,7 +342,7 @@ homeF="$work/homeF"; mkdir -p "$homeF"
 write_cache "$cacheF/install-profile.json" adopter project none "" inline "" lean
 
 set +e
-outF=$( cd "$targetF" && HIMMELCTL_REPO_ROOT="$(winpath "$repoF")" HIMMELCTL_CACHE_DIR="$(winpath "$cacheF")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cacheF")-luna-config.json" HOME="$homeF" USERPROFILE="$(winpath "$homeF")" \
+outF=$( cd "$targetF" && HIMMELCTL_REPO_ROOT="$repoF" HIMMELCTL_CACHE_DIR="$cacheF" HIMMEL_LUNA_CONFIG_PATH="$cacheF-luna-config.json" HOME="$homeF" \
     "$node_bin" "$wizard" ensure --dry-run --prune 2>&1 </dev/null ); rcF=$?
 set -e
 [ "$rcF" -ne 0 ] || fail "case f: --dry-run with an unrunnable unwire descriptor must NOT silently return 0 (got rc=0): $outF"
@@ -398,7 +398,7 @@ write_cache "$cacheG/install-profile.json" adopter project none "" inline "" lea
 logG="$work/disable-log-g.txt"; : > "$logG"
 
 runEnsureG() {
-  ( cd "$targetG" && HIMMELCTL_REPO_ROOT="$(winpath "$repoG")" HIMMELCTL_CACHE_DIR="$(winpath "$cacheG")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cacheG")-luna-config.json" HOME="$homeG" USERPROFILE="$(winpath "$homeG")" DISABLE_LOG_G="$(winpath "$logG")" \
+  ( cd "$targetG" && HIMMELCTL_REPO_ROOT="$repoG" HIMMELCTL_CACHE_DIR="$cacheG" HIMMEL_LUNA_CONFIG_PATH="$cacheG-luna-config.json" HOME="$homeG" DISABLE_LOG_G="$logG" \
       "$node_bin" "$wizard" ensure "$@" </dev/null )
 }
 
@@ -480,7 +480,7 @@ homeH="$work/homeH"; mkdir -p "$homeH"
 write_cache "$cacheH/install-profile.json" adopter project none "" inline "" lean
 
 runEnsureH() {
-  ( cd "$targetH" && HIMMELCTL_REPO_ROOT="$(winpath "$repoH")" HIMMELCTL_CACHE_DIR="$(winpath "$cacheH")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cacheH")-luna-config.json" HOME="$homeH" USERPROFILE="$(winpath "$homeH")" \
+  ( cd "$targetH" && HIMMELCTL_REPO_ROOT="$repoH" HIMMELCTL_CACHE_DIR="$cacheH" HIMMEL_LUNA_CONFIG_PATH="$cacheH-luna-config.json" HOME="$homeH" \
       HIMMELCTL_SUDO_PASSWORD='h-env-secret' OTHER_MARKER_H='should-survive-h' \
       "$node_bin" "$wizard" ensure "$@" </dev/null )
 }
@@ -538,17 +538,17 @@ cacheI2="$work/cacheI2"; mkdir -p "$cacheI2"
 homeI="$work/homeI"; mkdir -p "$homeI"
 write_cache "$cacheI2/install-profile.json" adopter project none "" inline "" lean
 grandchildPidFileI="$work/grandchild-unwire.pid"
-grandchildPidFileIW="$(winpath "$grandchildPidFileI")"
+grandchildPidFileIW="$grandchildPidFileI"
 
 set +e
-outI0=$(cd "$targetI" && HIMMELCTL_REPO_ROOT="$(winpath "$repoI")" HIMMELCTL_CACHE_DIR="$(winpath "$cacheI2")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cacheI2")-luna-config.json" HOME="$homeI" USERPROFILE="$(winpath "$homeI")" \
+outI0=$(cd "$targetI" && HIMMELCTL_REPO_ROOT="$repoI" HIMMELCTL_CACHE_DIR="$cacheI2" HIMMEL_LUNA_CONFIG_PATH="$cacheI2-luna-config.json" HOME="$homeI" \
     "$node_bin" "$wizard" ensure --profile luna --yes </dev/null); rcI0=$?
 set -e
 [ "$rcI0" -eq 0 ] || fail "case i setup: converging wedged-unwire-item under luna should exit 0 (got rc=$rcI0): $outI0"
 [ -f "$targetI/wedged.marker" ] || fail "case i setup: wedged.marker should exist after the initial luna converge"
 
 set +e
-outI1=$(cd "$targetI" && HIMMELCTL_REPO_ROOT="$(winpath "$repoI")" HIMMELCTL_CACHE_DIR="$(winpath "$cacheI2")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cacheI2")-luna-config.json" HOME="$homeI" USERPROFILE="$(winpath "$homeI")" \
+outI1=$(cd "$targetI" && HIMMELCTL_REPO_ROOT="$repoI" HIMMELCTL_CACHE_DIR="$cacheI2" HIMMEL_LUNA_CONFIG_PATH="$cacheI2-luna-config.json" HOME="$homeI" \
     GRANDCHILD_PID_FILE_I="$grandchildPidFileIW" INSTALL_TIMEOUT_SECS=1 \
     "$node_bin" "$wizard" ensure --profile core --yes --prune 2>&1 </dev/null); rcI1=$?
 set -e
@@ -613,7 +613,7 @@ homeJ="$work/homeJ"; mkdir -p "$homeJ"
 write_cache "$cacheJ/install-profile.json" adopter project none "" inline "" lean
 
 runEnsureJ() {
-  ( cd "$targetJ" && HIMMELCTL_REPO_ROOT="$(winpath "$repoJ")" HIMMELCTL_CACHE_DIR="$(winpath "$cacheJ")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cacheJ")-luna-config.json" HOME="$homeJ" USERPROFILE="$(winpath "$homeJ")" \
+  ( cd "$targetJ" && HIMMELCTL_REPO_ROOT="$repoJ" HIMMELCTL_CACHE_DIR="$cacheJ" HIMMEL_LUNA_CONFIG_PATH="$cacheJ-luna-config.json" HOME="$homeJ" \
       "$node_bin" "$wizard" ensure "$@" </dev/null )
 }
 set +e
@@ -639,7 +639,7 @@ write_cache "$cacheK/install-profile.json" adopter project none "" inline "" lea
 logK="$work/disable-log-k.txt"; : > "$logK"
 
 runEnsureK() {
-  ( cd "$targetK" && HIMMELCTL_REPO_ROOT="$(winpath "$repoG")" HIMMELCTL_CACHE_DIR="$(winpath "$cacheK")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cacheK")-luna-config.json" HOME="$homeK" USERPROFILE="$(winpath "$homeK")" DISABLE_LOG_G="$(winpath "$logK")" \
+  ( cd "$targetK" && HIMMELCTL_REPO_ROOT="$repoG" HIMMELCTL_CACHE_DIR="$cacheK" HIMMEL_LUNA_CONFIG_PATH="$cacheK-luna-config.json" HOME="$homeK" DISABLE_LOG_G="$logK" \
       "$node_bin" "$wizard" ensure "$@" </dev/null )
 }
 set +e
@@ -719,8 +719,8 @@ orderLogL="$work/order-log-l.txt"; : > "$orderLogL"
 installLogL="$work/install-log-l.txt"; : > "$installLogL"
 
 runEnsureL() {
-  ( cd "$targetL" && HIMMELCTL_REPO_ROOT="$(winpath "$repoL")" HIMMELCTL_CACHE_DIR="$(winpath "$cacheL")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cacheL")-luna-config.json" HOME="$homeL" USERPROFILE="$(winpath "$homeL")" \
-      ORDER_LOG_L="$(winpath "$orderLogL")" INSTALL_LOG_L="$(winpath "$installLogL")" \
+  ( cd "$targetL" && HIMMELCTL_REPO_ROOT="$repoL" HIMMELCTL_CACHE_DIR="$cacheL" HIMMEL_LUNA_CONFIG_PATH="$cacheL-luna-config.json" HOME="$homeL" \
+      ORDER_LOG_L="$orderLogL" INSTALL_LOG_L="$installLogL" \
       "$node_bin" "$wizard" ensure "$@" </dev/null )
 }
 
@@ -759,7 +759,7 @@ write_cache "$cacheM/install-profile.json" adopter project none "" inline "" lea
 logM="$work/disable-log-m.txt"; : > "$logM"
 
 runEnsureM() {
-  ( cd "$targetM" && HIMMELCTL_REPO_ROOT="$(winpath "$repoG")" HIMMELCTL_CACHE_DIR="$(winpath "$cacheM")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cacheM")-luna-config.json" HOME="$homeM" USERPROFILE="$(winpath "$homeM")" DISABLE_LOG_G="$(winpath "$logM")" \
+  ( cd "$targetM" && HIMMELCTL_REPO_ROOT="$repoG" HIMMELCTL_CACHE_DIR="$cacheM" HIMMEL_LUNA_CONFIG_PATH="$cacheM-luna-config.json" HOME="$homeM" DISABLE_LOG_G="$logM" \
       "$node_bin" "$wizard" ensure "$@" </dev/null )
 }
 set +e
@@ -841,7 +841,7 @@ write_cache "$cacheN/install-profile.json" adopter project none "" inline "" lea
 logN="$work/disable-log-n.txt"; : > "$logN"
 
 runEnsureN() {
-  ( cd "$targetN" && HIMMELCTL_REPO_ROOT="$(winpath "$repoN")" HIMMELCTL_CACHE_DIR="$(winpath "$cacheN")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cacheN")-luna-config.json" HOME="$homeN" USERPROFILE="$(winpath "$homeN")" DISABLE_LOG_N="$(winpath "$logN")" \
+  ( cd "$targetN" && HIMMELCTL_REPO_ROOT="$repoN" HIMMELCTL_CACHE_DIR="$cacheN" HIMMEL_LUNA_CONFIG_PATH="$cacheN-luna-config.json" HOME="$homeN" DISABLE_LOG_N="$logN" \
       "$node_bin" "$wizard" ensure "$@" </dev/null )
 }
 
@@ -923,7 +923,7 @@ write_cache "$cacheO/install-profile.json" adopter project none "" inline "" lea
 logO="$work/disable-log-o.txt"; : > "$logO"
 
 runEnsureO() {
-  ( cd "$targetO" && HIMMELCTL_REPO_ROOT="$(winpath "$repoO")" HIMMELCTL_CACHE_DIR="$(winpath "$cacheO")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cacheO")-luna-config.json" HOME="$homeO" USERPROFILE="$(winpath "$homeO")" DISABLE_LOG_O="$(winpath "$logO")" \
+  ( cd "$targetO" && HIMMELCTL_REPO_ROOT="$repoO" HIMMELCTL_CACHE_DIR="$cacheO" HIMMEL_LUNA_CONFIG_PATH="$cacheO-luna-config.json" HOME="$homeO" DISABLE_LOG_O="$logO" \
       "$node_bin" "$wizard" ensure "$@" </dev/null )
 }
 
@@ -973,7 +973,7 @@ homeP="$work/homeP"; mkdir -p "$homeP"
 write_cache "$cacheP/install-profile.json" adopter project none "" inline "" lean
 
 runEnsureP() {
-  ( cd "$targetP" && HIMMELCTL_REPO_ROOT="$(winpath "$repoP")" HIMMELCTL_CACHE_DIR="$(winpath "$cacheP")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cacheP")-luna-config.json" HOME="$homeP" USERPROFILE="$(winpath "$homeP")" \
+  ( cd "$targetP" && HIMMELCTL_REPO_ROOT="$repoP" HIMMELCTL_CACHE_DIR="$cacheP" HIMMEL_LUNA_CONFIG_PATH="$cacheP-luna-config.json" HOME="$homeP" \
       "$node_bin" "$wizard" ensure --yes --prune 2>&1 </dev/null )
 }
 
@@ -1042,7 +1042,7 @@ unwireLogQ="$work/unwire-log-q.txt"; : > "$unwireLogQ"
 write_cache "$cacheQ/install-profile.json" adopter project none "" inline "" lean
 
 runEnsureQ() {
-  ( cd "$targetQ" && HIMMELCTL_REPO_ROOT="$(winpath "$repoQ")" HIMMELCTL_CACHE_DIR="$(winpath "$cacheQ")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cacheQ")-luna-config.json" HOME="$homeQ" USERPROFILE="$(winpath "$homeQ")" UNWIRE_LOG="$(winpath "$unwireLogQ")" \
+  ( cd "$targetQ" && HIMMELCTL_REPO_ROOT="$repoQ" HIMMELCTL_CACHE_DIR="$cacheQ" HIMMEL_LUNA_CONFIG_PATH="$cacheQ-luna-config.json" HOME="$homeQ" UNWIRE_LOG="$unwireLogQ" \
       "$node_bin" "$wizard" ensure "$@" )
 }
 
@@ -1055,7 +1055,7 @@ set -e
 echo "ok: case q (setup) — prune-item converged under profile core; conv-item stays uninstalled"
 
 set +e
-outQ=$(cd "$targetQ" && HIMMELCTL_REPO_ROOT="$(winpath "$repoQ")" HIMMELCTL_CACHE_DIR="$(winpath "$cacheQ")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cacheQ")-luna-config.json" HOME="$homeQ" USERPROFILE="$(winpath "$homeQ")" UNWIRE_LOG="$(winpath "$unwireLogQ")" HIMMELCTL_INTERACTIVE=1 \
+outQ=$(cd "$targetQ" && HIMMELCTL_REPO_ROOT="$repoQ" HIMMELCTL_CACHE_DIR="$cacheQ" HIMMEL_LUNA_CONFIG_PATH="$cacheQ-luna-config.json" HOME="$homeQ" UNWIRE_LOG="$unwireLogQ" HIMMELCTL_INTERACTIVE=1 \
     "$node_bin" "$wizard" ensure --profile luna --prune <<<"n" 2>&1); rcQ=$?
 set -e
 [ "$rcQ" -eq 0 ] || fail "case q: an interactive decline of the converge prompt should exit 0 (got rc=$rcQ): $outQ"
@@ -1091,7 +1091,7 @@ cacheR="$work/cacheR"; mkdir -p "$cacheR"
 homeR="$work/homeR"; mkdir -p "$homeR"
 write_cache "$cacheR/install-profile.json" adopter project none "" inline "" lean
 
-outR=$( cd "$targetR" && HIMMELCTL_REPO_ROOT="$(winpath "$repoR")" HIMMELCTL_CACHE_DIR="$(winpath "$cacheR")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cacheR")-luna-config.json" HOME="$homeR" USERPROFILE="$(winpath "$homeR")" \
+outR=$( cd "$targetR" && HIMMELCTL_REPO_ROOT="$repoR" HIMMELCTL_CACHE_DIR="$cacheR" HIMMEL_LUNA_CONFIG_PATH="$cacheR-luna-config.json" HOME="$homeR" \
     "$node_bin" "$wizard" ensure --yes 2>&1 </dev/null )
 grepq "$outR" -F 'disabling would run' || fail "case r: expected the disable evidence line (got: $outR)"
 grepq "$outR" -E "'[^']*target with space[^']*settings\.local\.json'" \
@@ -1154,7 +1154,7 @@ write_cache "$cacheS/install-profile.json" adopter project none "" inline "" lea
 logS="$work/disable-log-s.txt"; : > "$logS"
 
 runEnsureS() {
-  ( cd "$targetS" && HIMMELCTL_REPO_ROOT="$(winpath "$repoS")" HIMMELCTL_CACHE_DIR="$(winpath "$cacheS")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cacheS")-luna-config.json" HOME="$homeS" USERPROFILE="$(winpath "$homeS")" DISABLE_LOG_S="$(winpath "$logS")" \
+  ( cd "$targetS" && HIMMELCTL_REPO_ROOT="$repoS" HIMMELCTL_CACHE_DIR="$cacheS" HIMMEL_LUNA_CONFIG_PATH="$cacheS-luna-config.json" HOME="$homeS" DISABLE_LOG_S="$logS" \
       "$node_bin" "$wizard" ensure "$@" </dev/null )
 }
 
@@ -1231,7 +1231,7 @@ homeSn="$work/homeSn"; mkdir -p "$homeSn"
 write_cache "$cacheSn/install-profile.json" adopter project none "" inline "" lean
 logSn="$work/disable-log-sn.txt"; : > "$logSn"
 runEnsureSn() {
-  ( cd "$targetSn" && HIMMELCTL_REPO_ROOT="$(winpath "$repoS")" HIMMELCTL_CACHE_DIR="$(winpath "$cacheSn")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cacheSn")-luna-config.json" HOME="$homeSn" USERPROFILE="$(winpath "$homeSn")" DISABLE_LOG_S="$(winpath "$logSn")" \
+  ( cd "$targetSn" && HIMMELCTL_REPO_ROOT="$repoS" HIMMELCTL_CACHE_DIR="$cacheSn" HIMMEL_LUNA_CONFIG_PATH="$cacheSn-luna-config.json" HOME="$homeSn" DISABLE_LOG_S="$logSn" \
       "$node_bin" "$mutatedWizard" ensure "$@" </dev/null )
 }
 set +e
@@ -1326,7 +1326,7 @@ JSON
 logT="$work/disable-log-t.txt"; : > "$logT"
 
 runEnsureT() {
-  ( cd "$repoT" && HIMMELCTL_REPO_ROOT="$(winpath "$repoT")" HIMMELCTL_CACHE_DIR="$(winpath "$cacheT")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cacheT")-luna-config.json" HOME="$homeT" USERPROFILE="$(winpath "$homeT")" DISABLE_LOG_T="$(winpath "$logT")" \
+  ( cd "$repoT" && HIMMELCTL_REPO_ROOT="$repoT" HIMMELCTL_CACHE_DIR="$cacheT" HIMMEL_LUNA_CONFIG_PATH="$cacheT-luna-config.json" HOME="$homeT" DISABLE_LOG_T="$logT" \
       "$node_bin" "$wizard" ensure "$@" </dev/null )
 }
 
@@ -1366,7 +1366,7 @@ JSON
 logTn="$work/disable-log-tn.txt"; : > "$logTn"
 
 runEnsureTn() {
-  ( cd "$repoTn" && HIMMELCTL_REPO_ROOT="$(winpath "$repoTn")" HIMMELCTL_CACHE_DIR="$(winpath "$cacheTn")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cacheTn")-luna-config.json" HOME="$homeTn" USERPROFILE="$(winpath "$homeTn")" DISABLE_LOG_T="$(winpath "$logTn")" \
+  ( cd "$repoTn" && HIMMELCTL_REPO_ROOT="$repoTn" HIMMELCTL_CACHE_DIR="$cacheTn" HIMMEL_LUNA_CONFIG_PATH="$cacheTn-luna-config.json" HOME="$homeTn" DISABLE_LOG_T="$logTn" \
       "$node_bin" "$wizard" ensure "$@" </dev/null )
 }
 
@@ -1416,7 +1416,7 @@ homeU="$work/home-u"; mkdir -p "$homeU/.claude"
 printf '{"statusLine":{"command":"user-level"}}\n' > "$homeU/.claude/settings.json"
 write_cache "$cacheU/install-profile.json" adopter project none "" inline "" lean
 runEnsureU() {
-  ( cd "$targetU" && HIMMELCTL_REPO_ROOT="$(winpath "$repoU")" HIMMELCTL_CACHE_DIR="$(winpath "$cacheU")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cacheU")-luna-config.json" HOME="$homeU" USERPROFILE="$(winpath "$homeU")" \
+  ( cd "$targetU" && HIMMELCTL_REPO_ROOT="$repoU" HIMMELCTL_CACHE_DIR="$cacheU" HIMMEL_LUNA_CONFIG_PATH="$cacheU-luna-config.json" HOME="$homeU" \
       "$node_bin" "$wizard" ensure "$@" </dev/null )
 }
 set +e
@@ -1439,7 +1439,7 @@ cacheV="$work/cache-v"; mkdir -p "$cacheV"
 homeV="$work/home-v"; mkdir -p "$homeV/.claude"
 write_cache "$cacheV/install-profile.json" adopter project none "" inline "" lean
 runEnsureV() {
-  ( cd "$targetV" && HIMMELCTL_REPO_ROOT="$(winpath "$repoU")" HIMMELCTL_CACHE_DIR="$(winpath "$cacheV")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cacheV")-luna-config.json" HOME="$homeV" USERPROFILE="$(winpath "$homeV")" \
+  ( cd "$targetV" && HIMMELCTL_REPO_ROOT="$repoU" HIMMELCTL_CACHE_DIR="$cacheV" HIMMEL_LUNA_CONFIG_PATH="$cacheV-luna-config.json" HOME="$homeV" \
       "$node_bin" "$wizard" ensure "$@" )
 }
 if outV1=$(runEnsureV --profile luna --yes </dev/null 2>&1); then rcV1=0; else rcV1=$?; fi
@@ -1480,7 +1480,7 @@ homeK="$work/home-k"; mkdir -p "$homeK/.claude"
 write_cache "$cacheK/install-profile.json" adopter user none "" inline "" lean
 printf '{"enabledPlugins":{"kept@himmel":true,"gone@himmel":true},"extraKnownMarketplaces":{"himmel":{}}}\n' > "$homeK/.claude/settings.json"
 set +e
-outK=$( cd "$targetK" && HIMMELCTL_REPO_ROOT="$(winpath "$repoK")" HIMMELCTL_CACHE_DIR="$(winpath "$cacheK")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cacheK")-luna-config.json" HOME="$homeK" USERPROFILE="$(winpath "$homeK")" \
+outK=$( cd "$targetK" && HIMMELCTL_REPO_ROOT="$repoK" HIMMELCTL_CACHE_DIR="$cacheK" HIMMEL_LUNA_CONFIG_PATH="$cacheK-luna-config.json" HOME="$homeK" \
   "$node_bin" "$wizard" ensure --profile core --yes --prune 2>&1 </dev/null ); rcK=$?
 set -e
 [ "$rcK" -eq 0 ] || fail "case k: prune beside a still-desired plugin should exit 0 (got rc=$rcK): $outK"
@@ -1496,7 +1496,7 @@ git init -q "$homeW"
 git -C "$homeW" -c core.hooksPath=/dev/null -c commit.gpgsign=false -c user.name=t -c user.email=t@example.invalid add .claude/settings.json
 git -C "$homeW" -c core.hooksPath=/dev/null -c commit.gpgsign=false -c user.name=t -c user.email=t@example.invalid commit -q -m seed
 runEnsureW() {
-  ( cd "$targetK" && HIMMELCTL_REPO_ROOT="$(winpath "$repoK")" HIMMELCTL_CACHE_DIR="$(winpath "$cacheW")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cacheW")-luna-config.json" HOME="$homeW" USERPROFILE="$(winpath "$homeW")" \
+  ( cd "$targetK" && HIMMELCTL_REPO_ROOT="$repoK" HIMMELCTL_CACHE_DIR="$cacheW" HIMMEL_LUNA_CONFIG_PATH="$cacheW-luna-config.json" HOME="$homeW" \
     "$node_bin" "$wizard" ensure --profile core --yes --prune "$@" 2>&1 </dev/null )
 }
 beforeW=$(snapshot_file "$homeW/.claude/settings.json")

@@ -245,10 +245,7 @@ def build_meta_data(hostname, instance_id):
 def _open_private(path):
     flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0)
     fd = os.open(str(path), flags, 0o600)
-    if hasattr(os, "fchmod"):
-        os.fchmod(fd, 0o600)
-    else:
-        os.chmod(str(path), 0o600)
+    os.fchmod(fd, 0o600)
     return fd
 
 

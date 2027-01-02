@@ -20,7 +20,7 @@ Each precision figure counts recorded dispositions only, the PR author's ruling.
 
 ## Current setup
 
-The reviewers `scripts/cr/critics.json` runs on every PR today. To change the set (a cheaper tier, a required non-Claude reviewer, a reviewer added or dropped on one machine), see [Review by a second model](../configuration.md#review-by-a-second-model).
+The reviewers `scripts/handover/critics.json` runs on every PR today. To change the set (a cheaper tier, a required non-Claude reviewer, a reviewer added or dropped on one machine), see [Review by a second model](../configuration.md#review-by-a-second-model).
 
 | Reviewer | What it must do | Precision (recorded dispositions) | Wilson range | Range by PR | Sample |
 |---|---|---|---|---|---|

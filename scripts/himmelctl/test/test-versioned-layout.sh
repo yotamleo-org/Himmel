@@ -86,10 +86,10 @@ new_layout() {
 
 run_ctl() {
   local td="$1"; shift
-  (cd "$td/home" && HOME="$td/home" USERPROFILE="$(winpath "$td/home")" \
+  (cd "$td/home" && HOME="$td/home" \
     PATH="$stubbin:$PATH" \
     HIMMELCTL_BASH="$bash_bin" HIMMELCTL_INTERACTIVE=0 \
-    HIMMELCTL_CACHE_DIR="$(winpath "$td/cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$td/cache/luna-config.json")" \
+    HIMMELCTL_CACHE_DIR="$td/cache" HIMMEL_LUNA_CONFIG_PATH="$td/cache/luna-config.json" \
     HIMMELCTL_BIN_DIR="$td/bin" \
     HIMMEL_PROVENANCE_DIR="$td/prov" \
     INSTALL_CALL_LOG="$td/install-calls.log" \
@@ -133,8 +133,8 @@ grepq "$out" -F "versioned tarball update of $td/share" || fail "caseB: dry-run 
 grepq "$out" -F 'himmel-update.sh' && fail "caseB: dry-run on a versioned install still routes to himmel-update.sh: $out"
 [ -s "$td/curl.log" ] && fail "caseB: dry-run touched the network: $(cat "$td/curl.log")"
 [ "$(readlink "$td/share/current")" = 0.3.0 ] || fail "caseB: dry-run moved current"
-clone_out=$(HOME="$td/home" USERPROFILE="$(winpath "$td/home")" HIMMELCTL_BASH="$bash_bin" \
-  HIMMELCTL_CACHE_DIR="$(winpath "$td/cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$td/cache/luna-config.json")" \
+clone_out=$(HOME="$td/home" HIMMELCTL_BASH="$bash_bin" \
+  HIMMELCTL_CACHE_DIR="$td/cache" HIMMEL_LUNA_CONFIG_PATH="$td/cache/luna-config.json" \
   HIMMELCTL_BIN_DIR="$td/bin" HIMMEL_PROVENANCE_DIR="$td/prov" \
   "$node_bin" "$repo_root/scripts/himmelctl/bin.js" update --dry-run 2>&1)
 grepq "$clone_out" -Fx "derived: $bash_bin $repo_root/scripts/himmel-update.sh" \
@@ -220,8 +220,10 @@ cp -a "$tree_src" "$flat"
 out=$(HOME="$td/home" "$bash_bin" "$flat/scripts/himmel-update.sh" 2>&1); rc=$?
 [ "$rc" -eq 1 ] || fail "caseI: himmel-update.sh on a flat tree exited $rc: $out"
 grepq "$out" -F 'himmelctl update' && fail "caseI: a flat (non-versioned) tree was sent to himmelctl update: $out"
-grepq "$out" -F 'package manager' || fail "caseI: a flat tree lost the package-manager route: $out"
-echo "ok: caseI himmel-update.sh routes the layout to himmelctl update, a flat tree to its package manager"
+for want in packaging/aur/PKGBUILD 'makepkg -si' 'release tarball'; do
+    grepq "$out" -F "$want" || fail "caseI: a flat tree lost its own update route ($want): $out"
+done
+echo "ok: caseI himmel-update.sh routes the layout to himmelctl update, a flat tree to the way it was installed"
 
 td="$work/caseJ"
 mkdir -p "$td/base/1.0.0"

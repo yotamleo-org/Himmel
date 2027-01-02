@@ -40,7 +40,7 @@ check_hermetic() {
 
   (
     cd "$REPO_ROOT" || exit 99
-    HOME="$sandbox" USERPROFILE="$sandbox" CLAUDE_CONFIG_DIR="$cfg" \
+    HOME="$sandbox" CLAUDE_CONFIG_DIR="$cfg" \
       HIMMEL_RECONCILE_PLUGINS=1 "$@" >"$outfile" 2>&1
   )
   rc=$?
@@ -243,7 +243,7 @@ bindir="$sbx/bin"; make_sh_claude_stub "$bindir"
 default_settings="$sbx/.claude/settings.json"
 seed_settings_unregistered "$default_settings"
 env -u CLAUDE_CONFIG_DIR -u HIMMEL_RECONCILE_PLUGINS \
-  HOME="$sbx" USERPROFILE="$sbx" PATH="$bindir:$PATH" \
+  HOME="$sbx" PATH="$bindir:$PATH" \
   bash "$INSTALL_SH" --template "$TWIN_TEMPLATE" --scope user >/dev/null 2>&1
 rc=$?
 patched_ok=0
@@ -260,7 +260,7 @@ cfg_settings="$cfg_dir/settings.json"
 seed_settings "$home_settings"
 seed_settings_unregistered "$cfg_settings"
 env -u HIMMEL_RECONCILE_PLUGINS \
-  HOME="$sbx/home" USERPROFILE="$sbx/home" CLAUDE_CONFIG_DIR="$cfg_dir" PATH="$bindir:$PATH" \
+  HOME="$sbx/home" CLAUDE_CONFIG_DIR="$cfg_dir" PATH="$bindir:$PATH" \
   bash "$INSTALL_SH" --template "$TWIN_TEMPLATE" --scope user >/dev/null 2>&1
 rc=$?
 patched_ok=0

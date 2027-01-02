@@ -70,10 +70,11 @@ test("drawer history: a move pushes the place it left, Back pops it", () => {
 });
 
 test("deep links: tab=trends and k=s.<worker>.<stage> round-trip through the fragment", () => {
-  const h = viewHash("tok", "chief-x", "trends", { worker: `${KP}-5-N1-x-2026-10-16`, stage: "ready" });
+  const h = viewHash("chief-x", "trends", { worker: `${KP}-5-N1-x-2026-10-16`, stage: "ready" });
   expect(parseView(h)).toEqual({ tab: "trends", k: { worker: `${KP}-5-N1-x-2026-10-16`, stage: "ready" } });
-  expect(parseView("#t=tok")).toEqual({ tab: "fleet", k: null });
-  expect(parseView("#t=tok&k=s.a.nonsense")).toEqual({ tab: "fleet", k: null });
+  expect(viewHash(null, "fleet", null)).toBe("");
+  expect(parseView("")).toEqual({ tab: "fleet", k: null });
+  expect(parseView("#k=s.a.nonsense")).toEqual({ tab: "fleet", k: null });
   expect(new URLSearchParams(h.slice(1)).get("console")).toBe("chief-x");
 });
 
@@ -96,11 +97,12 @@ test("joinBoard: of several live hops sharing a worker label the newest start wi
 
 test("needsShown: the needs-you list honours the rail's filters; with none every needing worker stays", () => {
   const need = (l: string) => ({ worker: l, verb: "go", action: "GO", detail: "", command: null, since: null });
-  const rows = [{ ...row(`${KP}-1-N1-a`), lane: "cloud" } as Row, row(`${KP}-2-N2-b`)];
+  const rows = [row(`${KP}-1-N1-a`), row(`${KP}-2-N2-b`)];
   const j = joinBoard(rows, board([worker("N1"), worker("N2"), worker("N3")], [need("N1"), need("N2"), need("N3")]));
   const none = { lanes: [], states: [], text: "" };
   expect(needsShown(j, rows, none).map((x) => x.worker.worker)).toEqual(["N1", "N2", "N3"]);
-  expect(needsShown(j, rows, { ...none, lanes: ["native"] }).map((x) => x.worker.worker)).toEqual(["N2"]);
+  expect(needsShown(j, rows, { ...none, lanes: ["native"] }).map((x) => x.worker.worker)).toEqual(["N1", "N2"]);
+  expect(needsShown(j, rows, { ...none, lanes: ["t3"] })).toEqual([]);
 });
 
 const sec = (id: string, o: Record<string, unknown> = {}) => ({ id, title: `T ${id}`, body: `body ${id}`, tone: "info", order: 0, ...o });

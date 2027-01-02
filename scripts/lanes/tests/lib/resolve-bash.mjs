@@ -1,5 +1,4 @@
 // scripts/lanes/tests/lib/resolve-bash.mjs — test helper
-// On Windows a bare `bash` can be the WSL launcher, which cannot read C:/ paths, so this picks a real Git Bash.
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';

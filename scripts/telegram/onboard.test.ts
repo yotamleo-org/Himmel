@@ -73,31 +73,31 @@ function withEnv(vars: Record<string, string | undefined>, fn: () => void): void
 }
 
 test("lockPathForToken: derives <dir>/bridge-<sha256(token)[:16]>.lock under BRIDGE_LOCK_DIR", () => {
-  withEnv({ BRIDGE_LOCK_DIR: "C:/fake/lockdir", BRIDGE_ROOT: undefined }, () => {
+  withEnv({ BRIDGE_LOCK_DIR: "/fake/lockdir", BRIDGE_ROOT: undefined }, () => {
     const p = lockPathForToken("SECRET_TOKEN_ABC");
-    expect(p.replace(/\\/g, "/")).toBe("C:/fake/lockdir/bridge-" + require("node:crypto").createHash("sha256").update("SECRET_TOKEN_ABC", "utf8").digest("hex").slice(0, 16) + ".lock");
+    expect(p).toBe("/fake/lockdir/bridge-" + require("node:crypto").createHash("sha256").update("SECRET_TOKEN_ABC", "utf8").digest("hex").slice(0, 16) + ".lock");
   });
 });
 
 test("lockPathForToken: falls back to BRIDGE_ROOT when BRIDGE_LOCK_DIR is unset", () => {
-  withEnv({ BRIDGE_LOCK_DIR: undefined, BRIDGE_ROOT: "C:/fake/bridgeroot" }, () => {
-    const p = lockPathForToken("TOK").replace(/\\/g, "/");
-    expect(p.startsWith("C:/fake/bridgeroot/bridge-")).toBe(true);
+  withEnv({ BRIDGE_LOCK_DIR: undefined, BRIDGE_ROOT: "/fake/bridgeroot" }, () => {
+    const p = lockPathForToken("TOK");
+    expect(p.startsWith("/fake/bridgeroot/bridge-")).toBe(true);
     expect(p.endsWith(".lock")).toBe(true);
   });
 });
 
 test("lockPathForToken: empty-string BRIDGE_LOCK_DIR is treated as unset (falls through to BRIDGE_ROOT)", () => {
-  withEnv({ BRIDGE_LOCK_DIR: "", BRIDGE_ROOT: "C:/fake/bridgeroot" }, () => {
-    const p = lockPathForToken("TOK2").replace(/\\/g, "/");
-    expect(p.startsWith("C:/fake/bridgeroot/bridge-")).toBe(true);
+  withEnv({ BRIDGE_LOCK_DIR: "", BRIDGE_ROOT: "/fake/bridgeroot" }, () => {
+    const p = lockPathForToken("TOK2");
+    expect(p.startsWith("/fake/bridgeroot/bridge-")).toBe(true);
   });
 });
 
 test("lockPathForToken: empty-string BRIDGE_LOCK_DIR and BRIDGE_ROOT both fall through to the $HOME default", () => {
   withEnv({ BRIDGE_LOCK_DIR: "", BRIDGE_ROOT: "" }, () => {
-    const p = lockPathForToken("TOK3").replace(/\\/g, "/");
-    const expectedRoot = join(require("node:os").homedir(), ".claude", "handover", "bridge").replace(/\\/g, "/");
+    const p = lockPathForToken("TOK3");
+    const expectedRoot = join(require("node:os").homedir(), ".claude", "handover", "bridge");
     expect(p.startsWith(expectedRoot + "/bridge-")).toBe(true);
   });
 });
@@ -130,8 +130,8 @@ test("V4: checkBridgeArmed refuses on a held launcher lockfile", () => {
     pidfileRec: () => null,
     isAlive: () => false,
     bridgeProcessRunning: () => false,
-    lockPath: "C:/fake/bridge-abc.lock",
-    fileExists: (p) => p === "C:/fake/bridge-abc.lock",
+    lockPath: "/fake/bridge-abc.lock",
+    fileExists: (p) => p === "/fake/bridge-abc.lock",
   });
   expect(reason).toContain("lock");
 });
@@ -347,7 +347,7 @@ test("lock-path cross-check: restart-bridge.sh --print-lock-path agrees with loc
   try {
     const printed = spawnPrintLockPath(scriptPath, { ...process.env, TELEGRAM_BOT_TOKEN: token, BRIDGE_LOCK_DIR: lockDir });
     withEnv({ BRIDGE_LOCK_DIR: lockDir, BRIDGE_ROOT: undefined }, () => {
-      expect(printed.replace(/\\/g, "/")).toBe(lockPathForToken(token).replace(/\\/g, "/"));
+      expect(printed).toBe(lockPathForToken(token));
     });
   } finally {
     rmSync(lockDir, { recursive: true, force: true });
@@ -365,7 +365,7 @@ test("lock-path cross-check: an empty BRIDGE_LOCK_DIR agrees with the shell's ${
   try {
     const printed = spawnPrintLockPath(scriptPath, { ...process.env, TELEGRAM_BOT_TOKEN: token, BRIDGE_LOCK_DIR: "", BRIDGE_ROOT: bridgeRootDir });
     withEnv({ BRIDGE_LOCK_DIR: "", BRIDGE_ROOT: bridgeRootDir }, () => {
-      expect(printed.replace(/\\/g, "/")).toBe(lockPathForToken(token).replace(/\\/g, "/"));
+      expect(printed).toBe(lockPathForToken(token));
     });
   } finally {
     rmSync(bridgeRootDir, { recursive: true, force: true });

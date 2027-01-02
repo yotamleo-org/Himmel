@@ -89,21 +89,6 @@ else
 fi
 
 mk_state
-STUB_WIN="$TMP/stub-win"
-mkdir -p "$STUB_WIN"
-cat > "$STUB_WIN/schtasks" <<'STUB_EOF'
-#!/usr/bin/env bash
-echo "schtasks was invoked: $*" >> "${STUB_WIN_SENTINEL:?}"
-exit 0
-STUB_EOF
-chmod +x "$STUB_WIN/schtasks"
-out=$(STUB_WIN_SENTINEL="$TMP/schtasks-sentinel" TELEGRAM_CHANNEL_DIR="$CHANNEL" BRIDGE_ROOT="$BRIDGE" PATH="$STUB_WIN:$HBIN" \
-    bash "$CLI" --purge-state --dry-run --skip-plugins --skip-hooks </dev/null 2>&1); rc=$?
-assert_rc "dry-run with a schtasks on PATH exits 0" 0 "$rc"
-assert_not_has "schtasks is not previewed for deletion" "DRY: schtasks" "$out"
-assert_not_has "schtasks on PATH is never invoked" "schtasks was invoked" "$(cat "$TMP/schtasks-sentinel" 2>/dev/null)"
-
-mk_state
 STUB_NIX="$TMP/stub-nix"
 mkdir -p "$STUB_NIX"
 cat > "$STUB_NIX/atq" <<'STUB_EOF'

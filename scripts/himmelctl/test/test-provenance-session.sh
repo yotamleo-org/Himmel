@@ -35,14 +35,17 @@ make_clone() {
     cp "$repo/scripts/lanes/lanes.json" "$d/scripts/lanes/lanes.json"
 }
 
+mkdir -p "$work/claudebin"
+printf '#!/bin/sh\necho "2.1.400 (Claude Code)"\n' > "$work/claudebin/claude"; chmod +x "$work/claudebin/claude"
+
 run_install() {
     local clone="$1" home="$2"; shift 2
     ( cd "$clone" && env -u HIMMEL_PROVENANCE_IID -u DRY_RUN -u HIMMEL_PROVENANCE_DIR \
-        HOME="$home" USERPROFILE="$(winpath "$home")" \
-        HIMMELCTL_CACHE_DIR="$(winpath "$home/himmelctl-cache")" \
-        HIMMEL_LUNA_CONFIG_PATH="$(winpath "$home/himmelctl-cache/luna-config.json")" \
-        HIMMELCTL_BIN_DIR="$(winpath "$home/bin")" \
-        HIMMELCTL_INTERACTIVE=0 HIMMELCTL_REPO_ROOT="$(winpath "$clone")" \
+        HOME="$home" PATH="$work/claudebin:$PATH" \
+        HIMMELCTL_CACHE_DIR="$home/himmelctl-cache" \
+        HIMMEL_LUNA_CONFIG_PATH="$home/himmelctl-cache/luna-config.json" \
+        HIMMELCTL_BIN_DIR="$home/bin" \
+        HIMMELCTL_INTERACTIVE=0 HIMMELCTL_REPO_ROOT="$clone" \
         "$node_bin" "$wizard" install "$@" </dev/null 2>&1 )
 }
 
@@ -56,7 +59,7 @@ ledA="$homeA/.himmel/provenance.jsonl"
 check "A ledger exists" "$([ -f "$ledA" ] && echo yes || echo no)" "yes"
 check "A first row is install-begin" "$(jq -rs '.[0].op // "none"' "$ledA" 2>/dev/null)" "install-begin"
 homeA_real="$(cd "$homeA" && pwd -P)"
-check "A begin.home is the scratch HOME" "$(jq -rs '.[0].home // "none"' "$ledA" 2>/dev/null)" "$(winpath "$homeA_real")"
+check "A begin.home is the scratch HOME" "$(jq -rs '.[0].home // "none"' "$ledA" 2>/dev/null)" "$homeA_real"
 check "A begin.writer" "$(jq -rs '.[0].writer // "none"' "$ledA" 2>/dev/null)" "himmelctl"
 check "A last row is install-end ok" "$(jq -rs '.[-1] | (.op // "none") + " " + (.status // "none")' "$ledA" 2>/dev/null)" "install-end ok"
 check "A exactly one session" "$(jq -rs '[.[] | select(.op=="install-begin")] | length' "$ledA" 2>/dev/null)" "1"
@@ -93,9 +96,9 @@ check "C dry-run wrote no ledger dir" "$([ -e "$homeC/.himmel" ] && echo yes || 
 check "C dry-run prints a DRY: shim record line" "$(printf '%s\n' "$outC" | grep -c '^DRY: record create shim ')" "1"
 
 provD="$work/d-prov"; cfgD="$work/d-cfg/config.json"
-lunacfg="$(winpath "$repo/scripts/himmelctl/lib/luna-config.js")"
+lunacfg="$repo/scripts/himmelctl/lib/luna-config.js"
 run_save() {
-    HIMMEL_PROVENANCE_DIR="$(winpath "$provD")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cfgD")" \
+    HIMMEL_PROVENANCE_DIR="$provD" HIMMEL_LUNA_CONFIG_PATH="$cfgD" \
         "$node_bin" -e "const l=require(process.argv[1]);const d=l.defaultConfig();if(process.argv[2]==='1')d.luna.vaultPath='/tmp/other-vault';l.save(d);" "$lunacfg" "$1" 2>&1
 }
 outD1=$(run_save 0); rcD1=$?
@@ -126,7 +129,7 @@ check "D corrupt-config save records no rows" "$(jq -rs 'length' "$ledD" 2>/dev/
 cloneE="$work/e-clone"; make_clone "$cloneE" 0
 mkdir -p "$cloneE/scripts/lib"; cp "$repo/scripts/lib/ensure-workspace-trust.sh" "$cloneE/scripts/lib/"
 homeE="$work/e-home"; mkdir -p "$homeE"
-dirE="$(winpath "$(cd "$cloneE" && pwd -P)")"
+dirE="$(cd "$cloneE" && pwd -P)"
 jq -n --arg d "$dirE" '{projects: {($d): {allowedTools: []}}}' > "$homeE/.claude.json"
 outE=$(run_install "$cloneE" "$homeE" --scope user); rcE=$?
 check "E install rc" "$rcE" "0"

@@ -53,6 +53,17 @@ It skips:
   docs, templates, vendored bundles, the detector files)
 - comment-only lines and a line carrying `env-literal-ok: <reason>`
 - `/home/runner`, the CI runner user
+- a line the makers of a carried folder wrote: the folder's `VENDORED.md` names
+  `upstream_repo` and `pinned_commit`, and the makers' file has exactly that line
+  at that commit. The check reads a history-only copy of their repository, and the
+  commit must lie on their default branch, so a fork's commit does not count. A line
+  we add or change in such a folder is still refused, and so is every line when
+  GitHub does not answer, when the makers do not have the file, or when the same
+  change also names another `upstream_repo`. `VENDORED.manifest` plays no part: it
+  is re-recorded with our own edits, so it cannot say who wrote a line.
+  It goes by line, not by file: a copied line of theirs passes too, because it holds
+  their words and no value of ours. `--tree` has no earlier commit to compare
+  `upstream_repo` with; the range scan in the pull request has done that.
 
 Wired in three places:
 

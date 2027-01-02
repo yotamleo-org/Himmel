@@ -37,14 +37,16 @@ The flag (and its `harvest_flag_detail:` sibling) is never written or cleared by
 **Phase 4 — Related Notes inference (NEVER blocks, always advisory).**
 - A "non-empty wikilink" matches the regex `\[\[[^\]]+\]\]` AND the inner text after `trim()` is non-empty AND not pure whitespace.
 - If the clip's `## Related Notes` section already has ≥2 non-empty wikilinks, leave it. The user filled it per the source-article habit rule.
-- Otherwise, find candidates by querying the Phase 0 index:
+- Otherwise run `python3 "<plugin>/tools/related-notes.py" "<vault>" "<clip>"` as its own Bash call, after Phase 3 wrote the tags. `<clip>` is the path below the vault, like `Clippings/name.md`. It searches the whole vault with the clip's title and tags and prints up to three wikilinks, best first. Use the lines it prints as the candidates, unchanged; leave out one that clearly has nothing to do with the clip.
+- Only when it prints `SEARCH-UNAVAILABLE` and `LINK_GRAPH_SKIP` is not set, find candidates by querying the Phase 0 index:
   - Notes that mention any of the clip's inferred tags
   - Notes whose title appears verbatim in the clip body
   - Notes that match the clip's `author:` field (if there's a `[[<author>]]` person note)
 - Pick the top 2-3 candidates by relevance (most matches first).
 - **Transformation rule**: REMOVE all empty `- [[]]` and `- [[ ]]` lines from the section first, then append the suggestions. The section MUST end with exactly the suggestions (or the no-candidates comment) — no leftover placeholders.
 - Annotate each suggestion: append `<!-- suggested by triage TODAY -->` (where `TODAY` = `$(date +%Y-%m-%d)`, per the Date substitution rule above) after each suggested wikilink.
-- If zero candidates found OR `LINK_GRAPH_SKIP=1`: write `<!-- triage: no Related Notes candidates found; vault link graph too sparse for this topic -->` instead. Surface but do NOT block — empty Related Notes is a downstream clip-ingest hygiene concern.
+- If it prints `SEARCH-UNAVAILABLE` and the fallback is off: write `<!-- triage: no Related Notes, the notes search was not available -->` instead, and name the printed reason once in the final summary.
+- If it prints `NONE`, or the fallback finds nothing: write `<!-- triage: no Related Notes candidates found -->` instead. Surface but do NOT block — empty Related Notes is a downstream clip-ingest hygiene concern.
 
 **Phase 5 — Action item extraction (idempotent via dedup-by-backreference).**
 

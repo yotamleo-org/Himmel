@@ -75,36 +75,11 @@ STUB
 export REAL_QL="$REAL/scripts/handover/queue-lock.sh"
 chmod +x "$STUB_DIR"/*
 
-export BRIEF_LINT_MIRROR="$T/mirror" BRIEF_LINT_JIRA_CLI="$T/jira/index.js" GATE_SIGNED="$T/signed"
-mkdir -p "$BRIEF_LINT_MIRROR" "$T/jira" "$GATE_SIGNED"
-ticket() { printf -- '---\nkey: "%s"\nstatus: "To Do"\ntype: "%s"\nlabels: [%s]\n---\n# %s: t\n' "$1" "$2" "${3:-}" "$1" > "$BRIEF_LINT_MIRROR/$1.md"; }
-for k in DEMO-1 DEMO-12; do ticket "$k" Task; done
-ticket DEMO-400 Task; ticket DEMO-401 Task; ticket DEMO-402 Task '"core"'; ticket DEMO-403 Task
-printf '/state/specs/spec.md O-R1-401\n' > "$GATE_SIGNED/DEMO-401"
+export BRIEF_LINT_MIRROR="$T/mirror" BRIEF_LINT_JIRA_CLI="$T/jira/index.js"
+mkdir -p "$BRIEF_LINT_MIRROR" "$T/jira"
+for k in DEMO-1 DEMO-12 DEMO-400 DEMO-401 DEMO-403; do printf '# %s: t\n' "$k" > "$BRIEF_LINT_MIRROR/$k.md"; done
 cat > "$T/jira/index.js" <<'STUB'
-const fs = require('fs');
-const a = process.argv.slice(2);
-const opt = (n) => { const i = a.indexOf(n); return i < 0 ? null : a[i + 1]; };
-const t = (k) => { try { return fs.readFileSync(opt('--mirror') + '/' + k + '.md', 'utf8'); } catch (e) { return null; } };
-if (a[0] === 'release' && a[1] === 'core-check') {
-  const paths = (opt('--paths') || '').split(',').filter(Boolean);
-  const hit = paths.find((p) => /^scripts\/(handover|hooks)\//.test(p));
-  for (const k of a.slice(a.indexOf('--key') + 1)) {
-    const x = t(k);
-    if (!x) console.log('UNKNOWN ' + k);
-    else if (hit) console.log('CORE ' + k + ' ' + hit);
-    else if (/labels: \["core"\]/.test(x)) console.log(a.includes('--docs-only') ? 'BYPASS ' + k + ' design core by label only, docs-only leg' : 'CORE ' + k + ' label core');
-    else console.log('NOT-CORE ' + k);
-  }
-} else if (a[0] === 'release' && a[1] === 'spec-check') {
-  let miss = 0;
-  for (const k of a.slice(a.indexOf('--mirror') + 2)) {
-    let r = '';
-    try { r = fs.readFileSync(process.env.GATE_SIGNED + '/' + k, 'utf8').trim(); } catch (e) { miss = 1; }
-    console.log(r ? 'SPEC ok ' + k + ' ' + r : 'NO-SPEC ' + k);
-  }
-  process.exit(miss);
-} else { console.error('stub jira: unknown command ' + a.join(' ')); process.exit(2); }
+console.error('stub jira: no launch asks Jira: ' + process.argv.slice(2).join(' ')); process.exit(2);
 STUB
 
 mkco() {
@@ -179,7 +154,7 @@ shape='# DEMO-12 - a T3 thread bound to the chief - worker N7 (t3)
 
 > **Completes ticket:** no
 
-> **Launch gate:** passed TIME (brief-lint.sh --core-only: core-check, spec-check, guard-lib)
+> **Launch gate:** passed TIME (brief-lint.sh --core-only: guard-lib)
 
 ## Results (newest at the bottom)'
 check '2. the whole doc keeps the shape merge-block-alert.sh routes by ticket key (no resume_cwd)' "$shape" "$(sed 's/passed [0-9TZ:-]* /passed TIME /' "$doc")"
@@ -736,22 +711,17 @@ mkco g1
 gate() { bash "$BIND" prepare --manifest "$M" --ticket "$1" --label "$2" --slug g --writes "${@:3}" >"$T/out" 2>"$T/err"; echo $?; }
 gdoc() { printf '%s' "$B/$1-$2-t3-g-$today.md"; }
 nrows() { [ -e "$M" ] && jq -r '.workers | length' "$M" || echo 0; }
-check '14. replay: a build on unsigned core key DEMO-400 is refused rc 3' 3 "$(gate DEMO-400 N1 scripts/handover/chief-kit/go.sh)"
-check '14. the refusal names the key and the missing signed spec' yes "$(grep -q 'DEMO-400 is core .*no signed minerva spec' "$T/err" && echo yes)"
-check '14. a refused prepare leaves no doc and no row' "absent 0" "$([ -e "$(gdoc DEMO-400 N1)" ] && echo present || echo absent) $(nrows)"
-check '14. a key missing from the mirror is refused rc 3, naming it' "3 yes" "$(gate DEMO-77 N2 scripts/a.sh) $(grep -q 'DEMO-77 is not in the Jira mirror' "$T/err" && echo yes)"
 mkdir -p "$CO/scripts"; ln -sfn "$REAL/scripts/hooks" "$CO/scripts/hooks"
 check '14. a hook-bypass build is refused rc 3 with the bypass set in the launching shell' 3 \
     "$(HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1 T3_SEND_PROJECT="$REAL" gate DEMO-403 N3 scripts/hooks/block-read-secrets.sh)"
 check '14. the refusal names the missing T3 bypass grant record' yes "$(grep -q 'no T3 hook-bypass grant record' "$T/err" && echo yes)"
+check '14. a refused prepare leaves no doc and no row' "absent 0" "$([ -e "$(gdoc DEMO-403 N3)" ] && echo present || echo absent) $(nrows)"
 check '14. and the pinned file it would edit' yes "$(grep -q 'scripts/hooks/block-read-secrets.sh' "$T/err" && echo yes)"
-check '14. control: a signed core key launches rc 0' 0 "$(gate DEMO-401 N4 scripts/handover/chief-kit/go.sh)"
+check '14. a key missing from the mirror is refused rc 3, naming it' "3 yes" "$(gate DEMO-77 N2 scripts/a.sh) $(grep -q 'DEMO-77 is not in the Jira mirror' "$T/err" && echo yes)"
+check '14. a build on a core script launches rc 0 with no signed plan' 0 "$(gate DEMO-401 N4 scripts/handover/chief-kit/go.sh)"
 sd="$(gdoc DEMO-401 N4)"
-check '14. the signed launch records the gate decision in its doc' yes "$(grep -q '^> \*\*Launch gate:\*\* passed ' "$sd" && echo yes)"
+check '14. the launch records the gate decision in its doc' yes "$(grep -q '^> \*\*Launch gate:\*\* passed ' "$sd" && echo yes)"
 check '14. the doc carries no front matter' '# DEMO-401 - a T3 thread bound to the chief - worker N4 (t3)' "$(head -n 1 "$sd")"
-check '14. control: a design leg on a core-by-label key launches rc 0' 0 "$(gate DEMO-402 N5 "$HANDOVER_DIR/u/p/specs/x.md")"
-check '14. its doc records the design bypass' yes "$(grep -q '^> \*\*Core gate:\*\* DEMO-402 bypass=design ' "$(gdoc DEMO-402 N5)" && echo yes)"
-check '14. and the bypass is logged beside the doc' yes "$(grep -q '"key": "DEMO-402"' "$B/core-gate.jsonl" && echo yes)"
 nd="$B/DEMO-400-N6-t3-hand-$today.md"; printf '# DEMO-400 - hand made\n\n## Results (newest at the bottom)\n' > "$nd"
 fmx add "$M" --lane t3 --lockless "$nd"
 bash "$BIND" attach --manifest "$M" --doc "$nd" --thread hand1 >"$T/out" 2>"$T/err"; rc=$?
@@ -759,14 +729,14 @@ check '14. attach refuses a listed row whose doc has no gate record, rc 3' 3 "$r
 check '14. the refusal names the missing launch gate record' yes "$(grep -q 'no launch gate record' "$T/err" && echo yes)"
 check '14. and binds nothing' pending "$(jq -r --arg d "$nd" '.workers[] | select(.doc == $d) | .t3_thread // "pending"' "$M")"
 fd="$B/DEMO-400-N7-t3-forged-$today.md"
-printf '# DEMO-400 - forged\n\n> **Writes:** scripts/handover/chief-kit/go.sh\n\n> **Launch gate:** passed\n\n## Results (newest at the bottom)\n' > "$fd"
+printf '# DEMO-400 - forged\n\n> **Writes:** scripts/hooks/block-read-secrets.sh\n\n> **Launch gate:** passed\n\n## Results (newest at the bottom)\n' > "$fd"
 fmx add "$M" --lane t3 --lockless "$fd"
-bash "$BIND" attach --manifest "$M" --doc "$fd" --thread forged1 >"$T/out" 2>"$T/err"; rc=$?
-check '14. attach re-runs the gate: a forged gate line on an unsigned core key is refused rc 3' 3 "$rc"
-check '14. the refusal names the key, never the forged line' yes "$(grep -q 'DEMO-400 is core .*no signed minerva spec' "$T/err" && echo yes)"
+T3_SEND_PROJECT="$REAL" bash "$BIND" attach --manifest "$M" --doc "$fd" --thread forged1 >"$T/out" 2>"$T/err"; rc=$?
+check '14. attach re-runs the gate: a forged gate line on a pinned guard file is refused rc 3' 3 "$rc"
+check '14. the refusal names the guard file' yes "$(grep -q 'scripts/hooks/block-read-secrets.sh' "$T/err" && echo yes)"
 check '14. and binds nothing' pending "$(jq -r --arg d "$fd" '.workers[] | select(.doc == $d) | .t3_thread // "pending"' "$M")"
 bash "$BIND" attach --manifest "$M" --doc "$sd" --thread signed1 >/dev/null 2>&1; rc=$?
-check '14. attach binds the gated signed row' "0 signed1" "$rc $(jq -r --arg d "$sd" '.workers[] | select(.doc == $d) | .t3_thread' "$M")"
+check '14. attach binds the gated row' "0 signed1" "$rc $(jq -r --arg d "$sd" '.workers[] | select(.doc == $d) | .t3_thread' "$M")"
 wd="$B/DEMO-403-N8-t3-nowrites-$today.md"
 printf '# DEMO-403 - no writes\n\n> **Launch gate:** passed\n\n## Results (newest at the bottom)\n' > "$wd"
 fmx add "$M" --lane t3 --lockless "$wd"

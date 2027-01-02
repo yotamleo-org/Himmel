@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# PreToolUse hook (Edit|Write|MultiEdit|NotebookEdit|Bash|PowerShell|
+# PreToolUse hook (Edit|Write|MultiEdit|NotebookEdit|Bash|
 # apply_patch, Codex's create/edit envelope, see lesson-write-
 # fence.sh's own header for the extraction detail) - thin
 # wrapper for the lesson-loop enforcement-path write-fence.
@@ -49,7 +49,7 @@ fi
 
 tool=$(printf '%s' "$input" | jq -r '.tool_name // empty' 2>/dev/null || true)
 case "$tool" in
-    Edit|Write|MultiEdit|NotebookEdit|Bash|PowerShell|apply_patch) ;;
+    Edit|Write|MultiEdit|NotebookEdit|Bash|apply_patch) ;;
     *) exit 0 ;;
 esac
 

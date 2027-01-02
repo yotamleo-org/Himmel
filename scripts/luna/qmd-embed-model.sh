@@ -248,16 +248,28 @@ swap_lock_stale() {
     esac
 }
 
+claim_dir() {
+    local rc=0
+    mkdir "$1" 2>/dev/null || return 1
+    ( set -C; { printf '%s\n' "$3" || exit 3; } > "$1/$2" ) 2>/dev/null || rc=$?
+    [ "$rc" -ne 0 ] || return 0
+    [ "$rc" -ne 3 ] || rm -f "$1/$2"
+    rmdir "$1" 2>/dev/null
+    return 1
+}
+
 serialized_stale_clear() {
     local d="$1"
     if [ -n "$(find "$d.reclaim" -maxdepth 0 -mmin +1 2>/dev/null)" ]; then
-        rmdir "$d.reclaim" 2>/dev/null
+        find "$d.reclaim/pid" -mmin +1 -delete 2>/dev/null || true
+        rmdir "$d.reclaim" 2>/dev/null || true
     fi
-    mkdir "$d.reclaim" 2>/dev/null || return 0
+    claim_dir "$d.reclaim" pid "$$" || return 0
     if swap_lock_stale "$d"; then
         rm -rf "$d"
     fi
-    rmdir "$d.reclaim" 2>/dev/null
+    rm -f "$d.reclaim/pid"
+    rmdir "$d.reclaim" 2>/dev/null || true
     return 0
 }
 
@@ -272,16 +284,16 @@ swap_lock_acquire() {
     local d
     d="$(swap_lock_dir)"
     mkdir -p "$(dirname "$d")" || die 5 "cannot create $(dirname "$d")"
-    if ! mkdir "$d" 2>/dev/null; then
+    if ! claim_dir "$d" pid "$$"; then
         if swap_lock_stale "$d"; then
             warn "clearing a stale swap lock (holder $(cat "$d/pid" 2>/dev/null || echo unknown) is gone)"
             serialized_stale_clear "$d"
         fi
-        mkdir "$d" 2>/dev/null \
+        claim_dir "$d" pid "$$" \
+            || { [ -d "$d" ] || die 5 "could not take $d, and nobody holds it now: check that the disk has room, then try again"; false; } \
             || die 2 "another qmd-embed-model swap holds $d (pid $(cat "$d/pid" 2>/dev/null || echo unknown)); wait for it, or remove the directory if that pid is gone"
     fi
     printf '%s\n' swap >"$d/role"
-    printf '%s\n' "$$" >"$d/pid"
     trap swap_lock_release EXIT
     say "swap in progress: do not start qmd by hand until the swap finishes"
 }

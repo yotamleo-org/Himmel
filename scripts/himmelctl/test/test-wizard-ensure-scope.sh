@@ -59,8 +59,8 @@ fresh_target() {
 
 run_ensure() {
   local t="$1" sf="$2"; shift 2
-  ( cd "$t" && ENSURE_LOG="$work/log" STUB_FAIL="$sf" HIMMELCTL_REPO_ROOT="$(winpath "$fixture_repo")" HIMMELCTL_CACHE_DIR="$(winpath "$cache")" \
-      HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cache")-luna-config.json" HOME="$home" USERPROFILE="$(winpath "$home")" \
+  ( cd "$t" && ENSURE_LOG="$work/log" STUB_FAIL="$sf" HIMMELCTL_REPO_ROOT="$fixture_repo" HIMMELCTL_CACHE_DIR="$cache" \
+      HIMMEL_LUNA_CONFIG_PATH="$cache-luna-config.json" HOME="$home" \
       "$node_bin" "$wizard" ensure "$@" </dev/null 2>&1 )
 }
 

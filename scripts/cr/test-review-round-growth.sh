@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # test-review-round-growth.sh: suite for review-round.sh's diff-growth breaker.
 # selector: names review-round.sh cr-reset.sh grant-round.sh write-verdict.sh
-# Platform guard: requires POSIX Bash 3.2+; on Windows, run under Git Bash.
+# Platform guard: requires POSIX Bash 3.2+.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"

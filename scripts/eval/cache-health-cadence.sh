@@ -121,7 +121,6 @@ cmd_arm() {
     done
     [[ "$minute" =~ ^([0-9]|[1-5][0-9])$ ]] || { echo "ERR cache-health: --minute must be 0-59, got: $minute" >&2; return 1; }
     [[ "$every" =~ ^(1|2|3|4|6|8|12)$ ]] || { echo "ERR cache-health: --every-hours must divide 24 (1 2 3 4 6 8 12), got: $every" >&2; return 1; }
-    case "$(uname -s 2>/dev/null)" in MINGW*|MSYS*|CYGWIN*) echo "ERR cache-health: cron only; Windows is parked" >&2; return 2 ;; esac
     command -v "$CRONTAB_BIN" >/dev/null 2>&1 || { echo "ERR cache-health: '$CRONTAB_BIN' not on PATH" >&2; return 2; }
     root="$(resolve_primary)" || { echo "ERR cache-health: cannot resolve the primary checkout" >&2; return 2; }
     bash_bin="$(command -v bash)"

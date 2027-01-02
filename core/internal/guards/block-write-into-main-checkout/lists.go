@@ -32,18 +32,17 @@ const (
 	guestExecRE     = `^bash[ ]+([A-Za-z0-9_./-]*scripts/vm/guest-exec\.sh)[ ]+[A-Za-z0-9_-]+([ ]+(--sudo|--timeout[ ]+[0-9]+))*[ ]+--[ ]+(.+)$`
 	guestExecArgsRE = `^([A-Za-z0-9_./:,+@%=-]|'[^']*'|[ ])+$`
 
-	armSedRE      = `^[[:space:]]*sed(\.exe)?[[:space:]]+`
-	armEvalRE     = `^[[:space:]]*eval([[:space:]]|$)`
-	armShellRE    = `^[[:space:]]*([^[:space:]]*/)?(bash|sh|zsh|dash|ksh)(\.exe)?([[:space:]]+[^[:space:]]+)*[[:space:]]+-[a-z]*c[a-z]*([[:space:]]|$)`
-	armInstallRE  = `^[[:space:]]*(install|rsync)(\.exe)?[[:space:]]+`
-	armDdRE       = `^[[:space:]]*dd(\.exe)?([[:space:]]|$)`
-	armCpRE       = `^[[:space:]]*(cp|mv)(\.exe)?[[:space:]]+`
-	armRmRE       = `^[[:space:]]*(rm|touch|truncate)(\.exe)?[[:space:]]+`
-	armTarRE      = `^[[:space:]]*([^[:space:]]*/)?(tar|gtar|bsdtar)(\.exe)?[[:space:]]+`
-	armTeeRE      = `^[[:space:]]*([^[:space:]]*/)?tee(\.exe)?[[:space:]]+`
-	armLnRE       = `^[[:space:]]*ln(\.exe)?[[:space:]]+`
-	armGitRE      = `^[[:space:]]*git(\.exe)?([[:space:]]+-[^[:space:]]+([[:space:]]+[^[:space:]]+)?)*[[:space:]]+commit([[:space:]]|$)`
-	armPSWriterRE = `^[[:space:]]*(set-content|out-file|add-content)([[:space:]]|$)`
+	armSedRE     = `^[[:space:]]*sed(\.exe)?[[:space:]]+`
+	armEvalRE    = `^[[:space:]]*eval([[:space:]]|$)`
+	armShellRE   = `^[[:space:]]*([^[:space:]]*/)?(bash|sh|zsh|dash|ksh)(\.exe)?([[:space:]]+[^[:space:]]+)*[[:space:]]+-[a-z]*c[a-z]*([[:space:]]|$)`
+	armInstallRE = `^[[:space:]]*(install|rsync)(\.exe)?[[:space:]]+`
+	armDdRE      = `^[[:space:]]*dd(\.exe)?([[:space:]]|$)`
+	armCpRE      = `^[[:space:]]*(cp|mv)(\.exe)?[[:space:]]+`
+	armRmRE      = `^[[:space:]]*(rm|touch|truncate)(\.exe)?[[:space:]]+`
+	armTarRE     = `^[[:space:]]*([^[:space:]]*/)?(tar|gtar|bsdtar)(\.exe)?[[:space:]]+`
+	armTeeRE     = `^[[:space:]]*([^[:space:]]*/)?tee(\.exe)?[[:space:]]+`
+	armLnRE      = `^[[:space:]]*ln(\.exe)?[[:space:]]+`
+	armGitRE     = `^[[:space:]]*git(\.exe)?([[:space:]]+-[^[:space:]]+([[:space:]]+[^[:space:]]+)?)*[[:space:]]+commit([[:space:]]|$)`
 
 	keptCwdWords = `echo printf cat tee touch rm mkdir rmdir cp mv ln install sed awk grep head tail sort uniq wc cut tr paste diff cmp comm find xargs tar gzip gunzip zip unzip make python3 node git ls stat test [ true false read sleep chmod basename dirname date jq sha256sum md5sum od hexdump base64 seq expr for done fi esac } )`
 
@@ -160,7 +159,7 @@ const (
 
 	featureText = `
     Feature work belongs in a worktree per CLAUDE.md, not a write into the
-    PRIMARY checkout from a Bash/PowerShell-mediated command —
+    PRIMARY checkout from a Bash-mediated command —
     the destination-based twin of block-edit-on-main.sh, covering the
     redirect/tee/sed -i/cp/mv/rm/touch/ln/git-commit surface that guard,
     wired only on Edit|Write|MultiEdit|NotebookEdit, cannot see.

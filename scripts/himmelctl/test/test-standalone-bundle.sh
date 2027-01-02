@@ -58,7 +58,7 @@ done
 chmod +x "$stubbin/crontab" "$stubbin/at" "$stubbin/atq" "$stubbin/atrm" || fail "the scheduler stand-ins are not in place"
 
 run_install() {
-  HOME="$td/home" USERPROFILE="$td/home" \
+  HOME="$td/home" \
     PATH="$stubbin:$PATH" \
     HIMMELCTL_BASH="$bash_bin" HIMMELCTL_INTERACTIVE=0 \
     HIMMELCTL_CACHE_DIR="$td/cache" HIMMEL_LUNA_CONFIG_PATH="$td/cache-luna-config.json" \
@@ -98,7 +98,7 @@ echo "ok: caseA writes exactly one tree ledger row for this session"
 rm -rf "$td/himmel"
 
 run_fallback() {
-  (cd "$td/home" && HOME="$td/home" USERPROFILE="$td/home" HIMMEL_PROVENANCE_DIR="$td/prov" \
+  (cd "$td/home" && HOME="$td/home" HIMMEL_PROVENANCE_DIR="$td/prov" \
     PATH="$stubbin:$PATH" node "$td/bin/himmelctl.js" "$@" 2>&1)
 }
 set +e
@@ -118,7 +118,7 @@ out=$(HIMMEL_PROVENANCE_DIR="$provC" \
   "$node_bin" -e "const b=require('$repo_root/scripts/himmelctl/lib/standalone-bundle.js'); process.stdout.write(String(b.writeStandaloneBundle('$repo_root')));")
 [ "$out" = 'false' ] || fail "caseC: writeStandaloneBundle should refuse a symlinked bundle dir, got: $out"
 [ -L "$provC/uninstall" ] || fail "caseC: symlink was replaced instead of left alone"
-readlink "$provC/uninstall" | grep -Fq 'caseC-elsewhere' || fail "caseC: symlink target changed"
+grep -Fq 'caseC-elsewhere' < <(readlink "$provC/uninstall") || fail "caseC: symlink target changed"
 echo "ok: caseC a symlinked bundle dir is refused and left untouched"
 
 provD="$work/caseD-prov"

@@ -19,8 +19,8 @@ printf 'do the thing\n' > "$tmp/repo/prompt.txt"
 cat > "$tmp/vms.json" <<'J'
 {
   "ubuntu_new": { "os": "ubuntu", "ssh_port": 2222, "user": "himmel" },
-  "winguest":          { "os": "windows", "ssh_port": 2223, "user": "himmel" },
-  "teststation": { "os": "windows", "kind": "station", "host": "teststation" },
+  "otherguest":        { "os": "fedora", "ssh_port": 2223, "user": "himmel" },
+  "teststation": { "os": "ubuntu", "kind": "station", "host": "teststation" },
   "ubuntu_new;id": { "os": "ubuntu", "ssh_port": 2225, "user": "himmel" },
   "ubuntu_station": { "os": "ubuntu", "kind": "station", "ssh_port": 2224, "user": "himmel" }
 }
@@ -45,8 +45,8 @@ rc=0; out="$(run teststation "$P")" || rc=$?
 check "station vm: exit 2" "$rc" "2"
 rc=0; out="$(run ubuntu_station "$P")" || rc=$?
 check "ubuntu station with port and user: exit 2" "$rc" "2"
-rc=0; out="$(run winguest "$P")" || rc=$?
-check "windows vm: exit 2 (ubuntu guests only)" "$rc" "2"
+rc=0; out="$(run otherguest "$P")" || rc=$?
+check "other guest: exit 2 (ubuntu guests only)" "$rc" "2"
 rc=0; out="$(run ubuntu_new "$tmp/repo/missing.txt")" || rc=$?
 check "missing prompt file: exit 2" "$rc" "2"
 rc=0; out="$(run 'ubuntu_new;id' "$P")" || rc=$?
@@ -209,9 +209,12 @@ check "C6 SIGTERM to the launcher: exit is the signalled child's" "$rc" "143"
 kill "$spid" 2>/dev/null
 
 printf '#!/bin/sh\necho $$ > "$SLEEP_PID"\nexec sleep 8\n' > "$tmp/bin/ssh"
+cat > "$tmp/late-kill.sh" << 'EOF'
+kill() { builtin kill "$@" || return; [ "$1" != -TERM ] || sleep 1; }
+EOF
 for sig in INT QUIT; do
     rm -f "$LEDGER" "$SLEEP_PID"
-    (cd "$tmp/repo" && exec perl -e '$SIG{INT} = "DEFAULT"; $SIG{QUIT} = "DEFAULT"; exec @ARGV' env PATH="$tmp/bin:$PATH" LAUNCH_GUEST_VMS_JSON="$tmp/vms.json" LAUNCH_GUEST_PREFLIGHT="$tmp/pre-ok.sh" LAUNCH_GUEST_COST_LEDGER="$LEDGER" LAUNCH_GUEST_TICKET=ACME-1 bash "$SCRIPT" ubuntu_new "$P" > /dev/null 2>&1) &
+    (cd "$tmp/repo" && exec perl -e '$SIG{INT} = "DEFAULT"; $SIG{QUIT} = "DEFAULT"; exec @ARGV' env BASH_ENV="$tmp/late-kill.sh" PATH="$tmp/bin:$PATH" LAUNCH_GUEST_VMS_JSON="$tmp/vms.json" LAUNCH_GUEST_PREFLIGHT="$tmp/pre-ok.sh" LAUNCH_GUEST_COST_LEDGER="$LEDGER" LAUNCH_GUEST_TICKET=ACME-1 bash "$SCRIPT" ubuntu_new "$P" > /dev/null 2>&1) &
     lpid=$!
     for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do [ -s "$SLEEP_PID" ] && break; sleep 0.25; done
     spid="$(cat "$SLEEP_PID" 2>/dev/null)"

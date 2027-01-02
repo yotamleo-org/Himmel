@@ -148,7 +148,7 @@ describe('sector areas', () => {
     expect(written).toContain('Mine');
   });
 
-  it.skipIf(process.platform === 'win32').each([0o600, 0o640])('keeps the rights %i of the settings file', (mode) => {
+  it.each([0o600, 0o640])('keeps the rights %i of the settings file', (mode) => {
     writeFileSync(cfg, '{}');
     chmodSync(cfg, mode);
     addArea('Billing');

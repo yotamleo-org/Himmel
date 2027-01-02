@@ -96,12 +96,21 @@ func runDiff(manifest string) int {
 		fmt.Fprintf(os.Stderr, "check-go-hygiene: %v\n", err)
 		return 2
 	}
-	bad := 0
+	bad, over := 0, 0
 	for _, c := range changes {
 		tip, err := checkFile(c.label, c.tip)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "check-go-hygiene: cannot parse %v\n", err)
 			return 2
+		}
+		grown, err := tooComplex(c)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "check-go-hygiene: cannot parse %v\n", err)
+			return 2
+		}
+		for _, g := range grown {
+			over++
+			fmt.Println(g)
 		}
 		var base []Finding
 		for _, b := range c.bases {
@@ -120,6 +129,8 @@ func runDiff(manifest string) int {
 	}
 	if bad > 0 {
 		fmt.Fprintf(os.Stderr, "check-go-hygiene: %d changed file(s) add a stray comment; policy: docs/internals/code-comments.md\n", bad)
+	}
+	if bad+over > 0 {
 		return 1
 	}
 	fmt.Printf("check-go-hygiene: %d changed file(s) add nothing\n", len(changes))

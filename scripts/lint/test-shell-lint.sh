@@ -1322,18 +1322,18 @@ OUT19G="$(bash "$LINT" "$CONT19G" 2>&1)"
 assert_contains     "19g [quote-break] fires across a line continuation" "[quote-break]" "$OUT19G"
 assert_not_contains "19g [parse] stays silent (the file parses)"        "[parse]"       "$OUT19G"
 
-PS19H="$TMP_ROOT/example.ps1"
+TXT19H="$TMP_ROOT/example.txt"
 # shellcheck disable=SC2016
 {
     printf 'param($x)\n'
     printf 'if ($x -eq 1) {\n'
     printf '    Write-Host "hi"\n'
     printf '}\n'
-} > "$PS19H"
+} > "$TXT19H"
 
-OUT19H="$(bash "$CHECKER19" "$PS19H" 2>&1)"; EC19H=$?
-if [ "$EC19H" -eq 0 ]; then pass "19h .ps1 direct call exits 0"; else fail "19h expected exit 0, got $EC19H" "$OUT19H"; fi
-if [ -z "$OUT19H" ]; then pass "19h .ps1 direct call prints nothing"; else fail "19h expected no output" "$OUT19H"; fi
+OUT19H="$(bash "$CHECKER19" "$TXT19H" 2>&1)"; EC19H=$?
+if [ "$EC19H" -eq 0 ]; then pass "19h .txt direct call exits 0"; else fail "19h expected exit 0, got $EC19H" "$OUT19H"; fi
+if [ -z "$OUT19H" ]; then pass "19h .txt direct call prints nothing"; else fail "19h expected no output" "$OUT19H"; fi
 
 FALSEPOS19I="$TMP_ROOT/concat-sed.sh"
 # shellcheck disable=SC2016
@@ -1827,7 +1827,7 @@ if [ "$HAVE_SHELLCHECK" = 1 ]; then
     printf '#!/bin/sh\ntest -f nested/reader.sh && test -f .shellcheckrc && test ! -e nested/include\n' > "$TMP_ROOT/sc-thin-bin/shellcheck"
     chmod +x "$TMP_ROOT/sc-thin-bin/shellcheck"
     printf 'external-sources=false\n# external-sources=true\n' > "$GATE/.shellcheckrc"
-    if (cd "$GATE" && git add .shellcheckrc && HOME="$TMP_ROOT/sc-empty-home" PATH="$TMP_ROOT/sc-thin-bin:$PATH" env -u SHELLCHECK_OPTS -u XDG_CONFIG_HOME -u APPDATA bash "$LINT" --staged) > "$TMP_ROOT/thin.out" 2>&1; then
+    if (cd "$GATE" && git add .shellcheckrc && HOME="$TMP_ROOT/sc-empty-home" PATH="$TMP_ROOT/sc-thin-bin:$PATH" env -u SHELLCHECK_OPTS -u XDG_CONFIG_HOME bash "$LINT" --staged) > "$TMP_ROOT/thin.out" 2>&1; then
         pass "disabled and commented source settings keep the snapshot scoped"
     else
         fail "disabled source settings expanded the snapshot" "$(cat "$TMP_ROOT/thin.out")"
@@ -2038,6 +2038,25 @@ EOF
     sources_lint --with-sources
     assert_contains "21z a library without .sh and shebang counts too" "/plain.sh:" "$SRC_OUT"
     assert_contains "21z a library between the two with another ending and no shebang counts too" "/bridged.sh:" "$SRC_OUT"
+    mkdir "$TMP_ROOT/few-bin"
+    cat > "$TMP_ROOT/few-bin/shellcheck" <<'EOF'
+#!/usr/bin/env bash
+mkdir "$SC_CALLS.busy" 2> /dev/null || echo together >> "$SC_CALLS"
+while [ "$1" != -- ]; do shift; done
+shift
+printf '%s\n' "$#" >> "$SC_CALLS"
+sleep 0.2
+rmdir "$SC_CALLS.busy" 2> /dev/null || true
+EOF
+    chmod +x "$TMP_ROOT/few-bin/shellcheck"
+    for reader in 1 2 3 4 5 6; do cp "$SRC/plain.sh" "$SRC/later$reader.sh"; done
+    sources_commit "more files that load it"
+    for reader in 1 2 3 4 5 6; do cp "$SRC/plain.sh" "$SRC/more$reader.sh"; done
+    echo ':' >> "$SRC/lib/quiet"
+    sources_commit "six files and the library"
+    CI="" SHELL_LINT_JOBS="" SC_CALLS="$TMP_ROOT/few-calls" PATH="$TMP_ROOT/few-bin:$PATH" sources_lint --with-sources
+    if [ "$SRC_RC" -eq 0 ] && [ "$(wc -l < "$TMP_ROOT/few-calls")" -ge 4 ] && ! grep -q together "$TMP_ROOT/few-calls"; then pass "21z outside CI one ShellCheck runs at a time"; else fail "21z ShellChecks ran side by side, or not at all (exit $SRC_RC)" "$(sort "$TMP_ROOT/few-calls" | uniq -c)"; fi
+    if [ "$(grep -c '^[1-4]$' "$TMP_ROOT/few-calls")" -eq "$(wc -l < "$TMP_ROOT/few-calls")" ]; then pass "21z changed files go out in small groups too"; else fail "21z a ShellCheck got a long list" "$(sort "$TMP_ROOT/few-calls" | uniq -c)"; fi
 fi
 OUT21X="$(bash "$LINT" --with-sources "$CLEAN" 2>&1)"; EC21X=$?
 if [ "$EC21X" -eq 2 ]; then pass "21x --with-sources without a range exits 2"; else fail "21x expected exit 2, got $EC21X" "$OUT21X"; fi
@@ -2167,6 +2186,7 @@ repos:
         types: [shell]
         exclude: '^z-excluded/'
         alias: sc-alias
+        stages: [manual]
 EOF
         git add .pre-commit-config.yaml && git commit -qm base && git checkout -qb topic || exit 2
         for ((idx=1; idx<=128; idx++)); do
@@ -2191,14 +2211,14 @@ EOF
     fi
     (
         cd "$REUSE_DIR" || exit 2
-        printf '        stages: [manual]\n' >> .pre-commit-config.yaml
-        git add .pre-commit-config.yaml && git commit -qm manual-stage && git checkout -qb manual-topic || exit 2
+        sed 's/\[manual\]/[pre-commit]/' .pre-commit-config.yaml > ../reuse-config && cp ../reuse-config .pre-commit-config.yaml || exit 2
+        git commit -qam commit-stage && git checkout -qb stage-topic || exit 2
         printf '#!/usr/bin/env bash\nunused_var=1\n' > a-1.sh
-        git add a-1.sh && git commit -qm finding && git checkout -q main && git merge -q --no-ff manual-topic || exit 2
+        git add a-1.sh && git commit -qm finding && git checkout -q main && git merge -q --no-ff stage-topic || exit 2
     ) || exit 2
     OUT_STAGE_REUSE="$(cd "$REUSE_DIR" && HOME="$TMP_ROOT/reuse-home" PRE_COMMIT_HOME="$TMP_ROOT/reuse-pre-commit" SKIP='' SHELL_LINT_REUSE_SHELLCHECK=1 bash "$LINT" --changed HEAD^1..HEAD 2>&1)"; EC_STAGE_REUSE=$?
     if [ "$EC_STAGE_REUSE" -eq 1 ] && grepq "$OUT_STAGE_REUSE" -F 'SC2034'; then
-        pass "CI reuse falls back for hooks outside the pre-commit stage"
+        pass "CI reuse falls back for a hook that the sweep on GitHub does not run"
     else
         fail "CI reuse trusted a hook configured for another stage" "$OUT_STAGE_REUSE"
     fi
@@ -2207,6 +2227,22 @@ else
 fi
 
 _test_kill_after
+
+printf '\nCase 23b: what the hook at a commit stopped before is stopped here\n'
+BX="$TMP_ROOT/bash-ext"
+mkdir -p "$BX"
+(
+    cd "$BX" || exit 2
+    git init -q -b main && git config user.email t@t && git config user.name t && git commit -q --allow-empty -m base || exit 2
+    printf '# shellcheck shell=bash\nset -e\n' > lib.bash
+    git add lib.bash
+) || exit 2
+OUT_BX="$(cd "$BX" && SHELL_LINT_SKIP_SHELLCHECK=1 bash "$LINT" --staged 2>&1)"
+assert_contains "a staged .bash file without a first line that names the shell is read" "lib.bash:" "$OUT_BX"
+git -C "$BX" commit -qm lib || exit 2
+OUT_BX="$(cd "$BX" && SHELL_LINT_SKIP_SHELLCHECK=1 bash "$LINT" --changed HEAD^1..HEAD 2>&1)"
+assert_contains "a changed .bash file without a first line that names the shell is read" "lib.bash:" "$OUT_BX"
+if grepq "$(cut -f2 "$SCRIPT_DIR/shell-lint-baseline.tsv")" -x shellcheck; then fail "the baseline allows a ShellCheck finding"; else pass "the baseline allows no ShellCheck finding"; fi
 
 printf '\nCase 24: baseline growth needs a reason\n'
 
@@ -2472,7 +2508,7 @@ $1 ~ /(^|\/)test-[^\/]+$/ { print }
 AWK
 cat > "$TMP_ROOT/good.sh" <<'SH'
 awk -F: '{ print }' file
-case "$p" in /*|[A-Za-z]:[/\\]*) ;; esac
+case "$p" in /*|*[/\\]*) ;; esac
 SH
 N26="$(awk_bracket_slash "$TMP_ROOT/bad.awk" "$TMP_ROOT/bad.sh" | wc -l)"
 if [ "$N26" -eq 8 ]; then pass "26 the bracket-slash scan flags all eight bad literals"; else fail "26 expected 8 hits, got $N26"; fi

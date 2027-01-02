@@ -9,11 +9,15 @@ import { namesProofTarget, readProofMeta } from '../proof-meta.js';
 import { fetchAllComments, formatComments, selectComments } from './comments.js';
 import type { JiraCommentEntry } from './comments.js';
 
+type Account = { displayName?: string } | null;
+
 type IssueWithLabels = JiraIssue & {
+  changelog?: { total?: number; histories?: Array<{ author?: Account; items: Array<{ field: string }> }> };
   fields: JiraIssue['fields'] & {
     labels?: string[];
     fixVersions?: Array<{ name: string }>;
     priority?: { name: string } | null;
+    creator?: Account;
     subtasks?: Array<{ key: string; fields?: { summary?: string; status?: { name?: string }; labels?: string[] } }>;
     comment?: { comments?: JiraCommentEntry[]; total?: number; unavailable?: string };
   };
@@ -21,7 +25,7 @@ type IssueWithLabels = JiraIssue & {
 
 const RECENT_COMMENTS = 10;
 
-type CommentMode = { comments: boolean; allComments: boolean };
+type CommentMode = { comments: boolean; allComments: boolean; writers: boolean };
 
 const LINE_BREAK = /\r\n|[\n\r\v\f\x1c-\x1e\x85\u2028\u2029]/;
 
@@ -34,6 +38,19 @@ function commentLines(issue: IssueWithLabels, mode: CommentMode): string[] {
   const shown = selectComments(all, mode.allComments ? undefined : String(RECENT_COMMENTS));
   const head = shown.length < total ? `Comments: last ${shown.length} of ${total}, oldest first (--all-comments for all)` : `Comments: ${total}, oldest first`;
   return [head, ...formatComments(shown).split(LINE_BREAK).map((l) => `  ${l}`)];
+}
+
+/** Everybody who wrote or changed the description. Jira returns the changes newest first, and only the newest ones of a long history. */
+function writersLine(issue: IssueWithLabels): string {
+  const name = (a?: Account): string => (a?.displayName ?? 'unknown').split(LINE_BREAK).join(' ');
+  const histories = issue.changelog?.histories ?? [];
+  const changed = histories.filter((h) => h.items.some((i) => i.field === 'description')).map((h) => name(h.author));
+  const complete = issue.changelog !== undefined && histories.length >= (issue.changelog.total ?? 0);
+  return [
+    `Description by: ${name(issue.fields.creator)}`,
+    ...(changed.length > 0 ? [`changed by ${[...new Set(changed)].join(', ')}`] : []),
+    ...(complete ? [] : ['older changes not read']),
+  ].join('; ');
 }
 
 function labelsLine(issue: IssueWithLabels): string | undefined {
@@ -100,7 +117,7 @@ async function fetchIssue(key: string, mode: CommentMode): Promise<Fetched> {
   try {
     const issue = await request<IssueWithLabels>(
       'GET',
-      `/issue/${key}?fields=summary,status,issuetype,parent,assignee,description,labels,fixVersions,versions,priority,subtasks${mode.comments ? ',comment' : ''}${sectorField() ? `,${sectorField()}` : ''}`,
+      `/issue/${key}?fields=summary,status,issuetype,parent,assignee,description,labels,fixVersions,versions,priority,subtasks${mode.comments ? ',comment' : ''}${mode.writers ? ',creator' : ''}${sectorField() ? `,${sectorField()}` : ''}${mode.writers ? '&expand=changelog' : ''}`,
     );
     if (mode.comments) await completeComments(issue, key, mode);
     if ((issue.fields.subtasks?.length ?? 0) > 0) {
@@ -140,7 +157,8 @@ function renderIssue(issue: IssueWithLabels, key: string, mode: CommentMode): st
       `jira: get ${key} returned no description field (field perms? try --json to confirm)\n`,
     );
   }
-  const lines = [formatIssueWithDescription(issue)];
+  const [header, ...body] = formatIssueWithDescription(issue).split('\n');
+  const lines = [[header, ...(body.length > 0 ? [writersLine(issue), ...body] : [])].join('\n')];
   const ll = labelsLine(issue);
   if (ll) lines.push(ll);
   if (issue.fields.priority) lines.push(`Priority: ${issue.fields.priority.name}`);
@@ -173,6 +191,7 @@ export function registerGet(program: Command): void {
       const mode: CommentMode = {
         comments: options.comments && !options.json && !options.short,
         allComments: options.allComments === true,
+        writers: !options.json && !options.short,
       };
       if (keys.length > 1) {
         if (options.json || options.short) {

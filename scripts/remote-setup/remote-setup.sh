@@ -312,7 +312,7 @@ cmd_monitor() {
 rs_part_table() {
     cat <<'EOF'
 1|Main bot|bridge-health bridge-persistence distinct-tokens|bash scripts/remote-setup/remote-setup.sh bot|docs/setup/remote-setup.md#part-1
-3|Sudo bot|local|sudo bash scripts/lib/afk-sudo/install.sh --user "$USER"|docs/internals/afk-sudo.md
+3|Sudo bot|local|sudo bash scripts/lib/afk-sudo/install.sh --user "$USER"|docs/setup/remote-setup.md#part-3
 EOF
 }
 

@@ -13,9 +13,8 @@ import (
 )
 
 const (
-	name       = "block-edit-live-settings: "
-	bash       = "Bash"
-	powerShell = "PowerShell"
+	name = "block-edit-live-settings: "
+	bash = "Bash"
 )
 
 type guard struct {
@@ -80,7 +79,7 @@ func Check(input guards.Input, scripts string) (d guards.Decision, err error) {
 		docs, _ := hookjson.Stream(payload)
 		g.tool = pick(docs, []string{"tool_name"})
 		g.cwd = pick(docs, []string{"tool_input", "cwd"}, []string{"cwd"})
-		if g.tool == bash || g.tool == powerShell {
+		if g.tool == bash {
 			g.cmd = pick(docs, []string{"tool_input", "command"})
 			g.startIn()
 			g.judge()

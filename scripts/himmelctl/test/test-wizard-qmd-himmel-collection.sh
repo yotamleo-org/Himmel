@@ -47,7 +47,7 @@ JSON
 
 run_wizard() {
   local p="$1" st="$2"; shift 2
-  ( cd "$work/target" && PATH="$p" QMD_STATE="$(winpath "$st")" HIMMELCTL_REPO_ROOT="$(winpath "$repo_root")" HIMMELCTL_CACHE_DIR="$(winpath "$work/cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$work/cache")-luna-config.json" HOME="$work/home" USERPROFILE="$(winpath "$work/home")" BUN_INSTALL="$work/home/.bun" \
+  ( cd "$work/target" && PATH="$p" QMD_STATE="$st" HIMMELCTL_REPO_ROOT="$repo_root" HIMMELCTL_CACHE_DIR="$work/cache" HIMMEL_LUNA_CONFIG_PATH="$work/cache-luna-config.json" HOME="$work/home" BUN_INSTALL="$work/home/.bun" \
       "$node_bin" "$wizard" "$@" </dev/null 2>&1 )
 }
 
@@ -79,7 +79,7 @@ const m = JSON.parse(require('fs').readFileSync(manifestFile, 'utf8'));
 const item = m.items.find((i) => i.id === 'qmd-himmel-collection');
 const [e] = eng.planInstall([item], { repoRoot, scope: 'project', profile: 'luna', targetPath: target, env: process.env, vaultPath: vault });
 console.log(JSON.stringify([e.cmd, ...e.args]));
-" "$(winpath "$repo_root/scripts/himmelctl/lib/install-engine.js")" "$(winpath "$manifest_path")" "$(winpath "$repo_root")" "$(winpath "$work/target")" "$(winpath "$work")")
+" "$repo_root/scripts/himmelctl/lib/install-engine.js" "$manifest_path" "$repo_root" "$work/target" "$work")
 [ -n "$cmdline" ] || fail "c: planInstall produced no command"
 argv=(); while IFS= read -r a; do argv+=("$a"); done < <(echo "$cmdline" | jq -r '.[]')
 ( PATH="$withQmdPath" QMD_STATE="$stateC" HOME="$work/home" BUN_INSTALL="$work/home/.bun" "${argv[@]}" >/dev/null 2>&1 ) || fail "c: the register-only command failed against an already-registered himmel"

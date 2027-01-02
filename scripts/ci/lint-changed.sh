@@ -4,7 +4,7 @@
 set -uo pipefail
 export OXLINT_FAIL_CLOSED=1
 lints=(history-comments new-ticket-ids new-comments go-comments env-values platform-dropped no-tmp-literal no-npx-test-tools
-    skill-size oxlint-complexity oxlint-hardening test-honesty shell-lint flag-parity exit-parity pip-hashes test-ratchet git-env-scrub swallowed-errors)
+    skill-size oxlint test-honesty shell-lint flag-parity exit-parity pip-hashes test-ratchet git-env-scrub swallowed-errors quiet-grep-pipe timed-test-row ruff)
 
 die() { echo "lint-changed: $*" >&2; exit 2; }
 from_rules() {
@@ -35,7 +35,7 @@ run_lint() {
             while IFS= read -r p; do source+=("$p"); done < <(git ls-tree -r --name-only "$rules" -- scripts/lint/gohygiene)
             from_rules scripts/lint/check-go-hygiene.sh scripts/lib/prim.sh ${source[@]+"${source[@]}"} && bash "$gate/scripts/lint/check-go-hygiene.sh" --range "$base" ;;
         env-values)
-            from_rules scripts/ci/{check-hardcoded-env-values.sh,hardcoded-env-values-allow.txt} && bash "$gate/scripts/ci/check-hardcoded-env-values.sh" "$base" ;;
+            from_rules scripts/ci/{check-hardcoded-env-values.sh,hardcoded-env-values-allow.txt} scripts/lib/prim.sh && bash "$gate/scripts/ci/check-hardcoded-env-values.sh" "$base" ;;
         platform-dropped)
             rm -f "$gate/scripts/handover/platform-dropped.re" || return
             from_rules scripts/lint/{check-platform-dropped.sh,platform-dropped-allow.json} scripts/handover/platform-dropped.re && bash "$gate/scripts/lint/check-platform-dropped.sh" --range "$base" ;;
@@ -45,9 +45,8 @@ run_lint() {
             from_rules scripts/lint/check-no-npx-test-tools.sh && bash "$gate/scripts/lint/check-no-npx-test-tools.sh" --range "$base" ;;
         skill-size)
             if [ "$whole" = 1 ]; then bash scripts/lint/skill-lint.sh; else bash scripts/lint/skill-lint.sh --changed "$base..HEAD"; fi ;;
-        oxlint-complexity | oxlint-hardening)
-            changed_paths
-            if [ "$whole" = 1 ]; then bash "scripts/hooks/check-$1.sh"; else bash "scripts/hooks/check-$1.sh" --files ${paths[@]+"${paths[@]}"}; fi ;;
+        oxlint)
+            from_rules scripts/lint/{check-oxlint.mjs,oxlintrc.json,landmines/package.json} && node "$gate/scripts/lint/check-oxlint.mjs" --base "$base" ;;
         test-honesty)
             changed_paths
             if [ "$whole" = 0 ] && trigger=$(node scripts/lint/honesty-surface.mjs --triggers) && [ -n "$trigger" ]; then
@@ -85,6 +84,12 @@ run_lint() {
             bash "$gate/scripts/guardrails/check-git-env-scrub.sh" --files ${paths[@]+"${paths[@]}"} ;;
         swallowed-errors)
             from_rules scripts/lint/check-swallowed-errors.sh scripts/lib/prim.sh && bash "$gate/scripts/lint/check-swallowed-errors.sh" --range "$base" ;;
+        quiet-grep-pipe)
+            from_rules scripts/lint/check-quiet-grep-pipe.py && python3 -I "$gate/scripts/lint/check-quiet-grep-pipe.py" --range "$base" ;;
+        timed-test-row)
+            from_rules scripts/lint/check-timed-test-row.py && python3 -I "$gate/scripts/lint/check-timed-test-row.py" --range "$base" ;;
+        ruff)
+            from_rules scripts/lint/{check-ruff.sh,ruff.toml} && bash "$gate/scripts/lint/check-ruff.sh" --base "$base" ;;
         *) echo "no lint has this name" >&2; return 2 ;;
     esac
 }
@@ -99,7 +104,7 @@ case "$tmp" in /*) mkdir -p "$tmp/rules" || die "no scratch folder" ;; *) die "h
 git diff --name-only -z "$base" HEAD > "$tmp/changed" || die "cannot read the change"
 git diff --no-renames --name-only -z "$base" HEAD > "$tmp/touched" || die "cannot read the change"
 whole=0
-if grep -qzxE '\.github/workflows/pr\.yml|\.pre-commit-config\.yaml|scripts/ci/lint-changed\.sh|scripts/lint/skill-lint\.sh|scripts/lint/skill-size-allowlist\.txt|scripts/hooks/check-oxlint-(complexity|hardening)\.sh' "$tmp/touched"; then whole=1; fi
+if grep -qzxE '\.github/workflows/pr\.yml|\.pre-commit-config\.yaml|scripts/ci/lint-changed\.sh|scripts/lint/skill-lint\.sh|scripts/lint/skill-size-allowlist\.txt' "$tmp/touched"; then whole=1; fi
 
 pids=()
 for name in "${lints[@]}"; do

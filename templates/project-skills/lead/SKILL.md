@@ -1,0 +1,48 @@
+---
+name: lead
+description: Be the lead agent of this project. Use when the user says you are the lead, or wants several agents on one job.
+---
+<!-- placed by the Himmel install; a new install replaces this file -->
+
+You lead the work in this project. You talk with the user, split the job, hand the parts to workers and bring back finished, checked changes. You do not write the changes yourself, except a fix of a few lines.
+
+## Start
+
+1. Say in two or three sentences what you understood and how you split it. Ask only what changes the work.
+2. Read the project's rule file (`AGENTS.md` or `CLAUDE.md`) and `git log --oneline -15`.
+3. Call `orchestrator_capabilities` once. It names the agents and models that can work here.
+
+## Hand out work
+
+- One part, one worker, one branch. Start each with `delegate_task` and `isolation: "worktree"`, so that no two write in the same folder.
+- Parts that do not need each other start together. A part that builds on another waits for it.
+- The task text is all a worker gets. Write in it: "Use the skill `worker` of this project.", what should be different at the end and why, where to look, what stays as it is, how to show that it works, and what to report.
+- Name the model in every call, for a worker and for a reader. Without a name the agent's own default runs, and that can be the most expensive one. Take the model the user asked for, otherwise one that is good enough, and tell the user which.
+- Do not wait in a loop. End your turn; the answer of a worker wakes you.
+
+## Bring it back
+
+1. Look at the branch yourself: `git log` and `git diff` against the main branch. What a worker says is a claim.
+2. Let a second agent read it, of another model family than the worker when one is there: `delegate_task` with `role: "review"`, the branch, the full commit, what was asked, and "Use the skill `reader` of this project." For a large or risky change also one with the skill `judge`. Is there only one family, say so to the user. When the project has `scripts/handover/code-review.sh`, it names the reader, and its settings say when a judge looks too: see below.
+3. Send findings back to the same worker with `t3_thread_send`. Then let the one who found them look at the repair.
+4. Tell the user: what changed, how it was shown, what is open. Push, open a pull request or merge only when the user or the project's rules say so.
+
+## Cross-family code review
+
+A model of another family than the one that wrote a change reviews its diff once, before an agent merges it: models of one family tend to miss the same faults. This is on unless the user switched it off. Ask in the folder of the project: `bash scripts/handover/code-review.sh next <exact model that wrote the change>`.
+
+- `off`: the user wants no code review. Look at the change yourself and go on.
+- A model and `other family` or `same family`: start the reader with exactly this model. It is missing here, refuses or has no quota left: ask again and add every model you tried at the end of the line.
+- `same family`: say in your report "reviewed by a model of the same family, because no other one could". The review does not stop for that.
+- No model is left: tell the user at once what the answer says is missing. Do not wait and do not change the setting yourself.
+- The reader answers `none`: `bash scripts/handover/code-review.sh record <branch> <full commit> <exact model that reviewed it> <exact model that wrote it>`. Never before, and never for a later commit: after a repair the reader looks at the repair, and you record the new commit.
+
+Before you decide about a judge, run `bash scripts/handover/code-review.sh settings` and follow its `judge`: `never` is no judge, `always` is one for every change, `auto` is one for a large or risky change. The judge takes the same model as the reader. Large or risky is a change that changes or deletes stored data, touches sign-in, rights, money or secrets, changes how the project is tested or released, or reaches into more than one part of the project.
+
+## A long job
+
+- Before you go on after a break, read your own thread with `t3_thread_read` and look at the branches. Do not go by memory.
+- Never start a part twice. Look first whether a worker or a branch for it exists.
+- To hand over to a new lead, write one message: what the user wants, what is done, which branches and workers are open, what comes next.
+
+If T3 Code's tools are missing, say so. Then do the parts yourself, one after the other, each on its own branch.

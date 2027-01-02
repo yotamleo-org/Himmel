@@ -25,7 +25,7 @@ trap cleanup EXIT
 
 questions_cwd="$work/suite-cwd"; mkdir -p "$questions_cwd"; cd "$questions_cwd"
 
-HIMMELCTL_BIN_DIR="$(winpath "$work/isolated-bin")"
+HIMMELCTL_BIN_DIR="$work/isolated-bin"
 export HIMMELCTL_BIN_DIR
 
 build_path() {
@@ -40,6 +40,8 @@ build_path() {
   done
   printf '#!/usr/bin/env bash\necho "2.1.357 (Claude Code)"\n' > "$_stub/claude"
   chmod +x "$_stub/claude"
+  local _n
+  for _n in t3 gitleaks shfmt; do printf '#!/bin/sh\nexit 0\n' > "$_stub/$_n"; chmod +x "$_stub/$_n"; done
   local _scrubbed="$PATH"
   if [ "${#_absent[@]}" -gt 0 ]; then
     _scrubbed=$(scrub_path "$PATH" "${_absent[@]}")
@@ -55,7 +57,7 @@ stub1="$work/case1"; mkdir -p "$stub1"
 c1path=$(build_path "$stub1" bash jq python3 npm -- )
 h1="$work/h1"; mkdir -p "$h1"
 set +e
-out=$(PATH="$c1path" HOME="$h1" USERPROFILE="$(winpath "$h1")" HIMMELCTL_CACHE_DIR="$(winpath "$h1.himmelctl-cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$h1.himmelctl-cache/luna-config.json")" HIMMELCTL_INTERACTIVE=1 \
+out=$(PATH="$c1path" HOME="$h1" HIMMELCTL_CACHE_DIR="$h1.himmelctl-cache" HIMMEL_LUNA_CONFIG_PATH="$h1.himmelctl-cache/luna-config.json" HIMMELCTL_INTERACTIVE=1 \
       "$node_bin" "$wizard" install 2>&1 <<INPUT
 starter
 project
@@ -69,8 +71,8 @@ rc=$?
 set -e
 [ "$rc" -eq 0 ] || fail "case1: starter-profile run should succeed (got rc=$rc)"
 qs=$(count_questions "$out")
-[ "$qs" -eq 9 ] \
-  || fail "case1: starter profile + vault=none should ask 6 main questions (pluginSet is no longer asked) + cadences + disarm-consent + himmel-guard = 9 (got $qs): $out"
+[ "$qs" -eq 10 ] \
+  || fail "case1: starter profile + vault=none should ask 6 main questions (pluginSet is no longer asked) + cadences + disarm-consent + commit rules + himmel-guard = 10 (got $qs): $out"
 grepq "$out" '"schemaVersion": 2' \
   || fail "case1: cache/summary should carry schemaVersion 2 (got: $out)"
 grepq "$out" '"profile": "starter"' \
@@ -99,7 +101,7 @@ stub1n="$work/case1n"; mkdir -p "$stub1n"
 c1npath=$(build_path "$stub1n" bash jq python3 npm -- )
 h1n="$work/h1n"; mkdir -p "$h1n"
 set +e
-out=$(PATH="$c1npath" HOME="$h1n" USERPROFILE="$(winpath "$h1n")" HIMMELCTL_CACHE_DIR="$(winpath "$h1n.himmelctl-cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$h1n.himmelctl-cache/luna-config.json")" HIMMELCTL_INTERACTIVE=1 \
+out=$(PATH="$c1npath" HOME="$h1n" HIMMELCTL_CACHE_DIR="$h1n.himmelctl-cache" HIMMEL_LUNA_CONFIG_PATH="$h1n.himmelctl-cache/luna-config.json" HIMMELCTL_INTERACTIVE=1 \
       HIMMEL_USER_SCOPE_INSTALL=0 "$node_bin" "$wizard" install 2>&1 <<INPUT
 starter
 none
@@ -119,7 +121,7 @@ stub2="$work/case2"; mkdir -p "$stub2"
 c2path=$(build_path "$stub2" bash jq python3 npm -- )
 h2="$work/h2"; mkdir -p "$h2"
 set +e
-outLuna=$(PATH="$c2path" HOME="$h2" USERPROFILE="$(winpath "$h2")" HIMMELCTL_CACHE_DIR="$(winpath "$h2.himmelctl-cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$h2.himmelctl-cache/luna-config.json")" HIMMELCTL_INTERACTIVE=1 \
+outLuna=$(PATH="$c2path" HOME="$h2" HIMMELCTL_CACHE_DIR="$h2.himmelctl-cache" HIMMEL_LUNA_CONFIG_PATH="$h2.himmelctl-cache/luna-config.json" HIMMELCTL_INTERACTIVE=1 \
       "$node_bin" "$wizard" install --dry-run 2>&1 <<< "luna"); rcLuna=$?
 set -e
 [ "$rcLuna" -eq 0 ] || fail "case2(luna): should succeed (got rc=$rcLuna): $outLuna"
@@ -134,7 +136,7 @@ stub2b="$work/case2b"; mkdir -p "$stub2b"
 c2bpath=$(build_path "$stub2b" bash jq python3 npm -- )
 h2b="$work/h2b"; mkdir -p "$h2b"
 set +e
-outOp=$(PATH="$c2bpath" HOME="$h2b" USERPROFILE="$(winpath "$h2b")" HIMMELCTL_CACHE_DIR="$(winpath "$h2b.himmelctl-cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$h2b.himmelctl-cache/luna-config.json")" HIMMELCTL_INTERACTIVE=1 \
+outOp=$(PATH="$c2bpath" HOME="$h2b" HIMMELCTL_CACHE_DIR="$h2b.himmelctl-cache" HIMMEL_LUNA_CONFIG_PATH="$h2b.himmelctl-cache/luna-config.json" HIMMELCTL_INTERACTIVE=1 \
       "$node_bin" "$wizard" install --dry-run --contribute 2>&1 <<< "operator"); rcOp=$?
 set -e
 [ "$rcOp" -eq 0 ] || fail "case2(operator): should succeed (got rc=$rcOp): $outOp"
@@ -148,7 +150,7 @@ grepq "$outOp" -F '? cadences — recurring scheduled jobs to arm now [pipeline,
   || fail "case2(operator): should seed cadences default=pipeline,qmd, offering the requires:'none' rows too (got: $outOp)"
 grepq "$outOp" -F '? configure the telegram bridge (voice/text ingestion)? [off|on] (default: on)' \
   || fail "case2(operator): should seed bridge default=on (got: $outOp)"
-adopter_profile_lib_w="$(winpath "$repo_root/scripts/himmelctl/lib/adopter-profile.js")"
+adopter_profile_lib_w="$repo_root/scripts/himmelctl/lib/adopter-profile.js"
 bridge_persist_artifact=$("$node_bin" -e "process.stdout.write(require('$adopter_profile_lib_w').bridgePersistenceArtifact() || '')")
 _needles=('? vault path' '? handover path' '? lanes' \
           'always-on machine' '? cadences —' \
@@ -174,7 +176,7 @@ stub2c="$work/case2c"; mkdir -p "$stub2c"
 c2cpath=$(build_path "$stub2c" bash jq python3 npm -- )
 h2c="$work/h2c"; mkdir -p "$h2c"
 set +e
-outCustom=$(PATH="$c2cpath" HOME="$h2c" USERPROFILE="$(winpath "$h2c")" HIMMELCTL_CACHE_DIR="$(winpath "$h2c.himmelctl-cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$h2c.himmelctl-cache/luna-config.json")" HIMMELCTL_INTERACTIVE=1 \
+outCustom=$(PATH="$c2cpath" HOME="$h2c" HIMMELCTL_CACHE_DIR="$h2c.himmelctl-cache" HIMMEL_LUNA_CONFIG_PATH="$h2c.himmelctl-cache/luna-config.json" HIMMELCTL_INTERACTIVE=1 \
       "$node_bin" "$wizard" install --dry-run 2>&1 <<< "custom"); rcCustom=$?
 set -e
 [ "$rcCustom" -eq 0 ] || fail "case2(custom): should succeed (got rc=$rcCustom): $outCustom"
@@ -188,7 +190,7 @@ stub3="$work/case3"; mkdir -p "$stub3"
 c3path=$(build_path "$stub3" bash jq python3 npm -- )
 h3="$work/h3"; mkdir -p "$h3"
 set +e
-out=$(PATH="$c3path" HOME="$h3" USERPROFILE="$(winpath "$h3")" HIMMELCTL_CACHE_DIR="$(winpath "$h3.himmelctl-cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$h3.himmelctl-cache/luna-config.json")" HIMMELCTL_INTERACTIVE=1 \
+out=$(PATH="$c3path" HOME="$h3" HIMMELCTL_CACHE_DIR="$h3.himmelctl-cache" HIMMEL_LUNA_CONFIG_PATH="$h3.himmelctl-cache/luna-config.json" HIMMELCTL_INTERACTIVE=1 \
       "$node_bin" "$wizard" install 2>&1 <<INPUT
 bogus
 starter
@@ -209,7 +211,7 @@ stub4="$work/case4"; mkdir -p "$stub4"
 c4path=$(build_path "$stub4" bash jq python3 npm -- )
 h4="$work/h4"; mkdir -p "$h4"
 set +e
-out=$(PATH="$c4path" HOME="$h4" USERPROFILE="$(winpath "$h4")" HIMMELCTL_CACHE_DIR="$(winpath "$h4.himmelctl-cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$h4.himmelctl-cache/luna-config.json")" HIMMELCTL_INTERACTIVE=0 \
+out=$(PATH="$c4path" HOME="$h4" HIMMELCTL_CACHE_DIR="$h4.himmelctl-cache" HIMMEL_LUNA_CONFIG_PATH="$h4.himmelctl-cache/luna-config.json" HIMMELCTL_INTERACTIVE=0 \
       "$node_bin" "$wizard" install </dev/null 2>&1); rc=$?
 set -e
 [ "$rc" -ne 0 ] || fail "case4: non-interactive no-profile should exit non-zero (got $rc)"
@@ -223,13 +225,13 @@ stub5="$work/case5"; mkdir -p "$stub5"
 c5path=$(build_path "$stub5" bash git jq python3 npm -- )
 h5="$work/h5"; mkdir -p "$h5"
 cache5_posix="$work/case5-cache"; mkdir -p "$cache5_posix"
-cache5_node=$(winpath "$cache5_posix")
+cache5_node="$cache5_posix"
 fixture5="$work/case5-fixture"; mkdir -p "$fixture5/scripts"
 printf '#!/usr/bin/env bash\necho adopt-started\n' > "$fixture5/scripts/adopt.sh"
 chmod +x "$fixture5/scripts/adopt.sh"
 printf '%s\n' '[["[?] lanes ", "none"],["Proceed[?]", "y"]]' > "$work/case5-rules.json"
-env -i PATH="$c5path" HOME="$h5" USERPROFILE="$(winpath "$h5")" TMPDIR="$work" \
-    HIMMEL_USER_SCOPE_INSTALL=1 HIMMELCTL_INTERACTIVE=1 HIMMELCTL_UI_HANDOFF=0 HIMMELCTL_BASH=bash HIMMELCTL_REPO_ROOT="$(winpath "$fixture5")" \
+env -i PATH="$c5path" HOME="$h5" TMPDIR="$work" \
+    HIMMEL_USER_SCOPE_INSTALL=1 HIMMELCTL_INTERACTIVE=1 HIMMELCTL_UI_HANDOFF=0 HIMMELCTL_BASH=bash HIMMELCTL_REPO_ROOT="$fixture5" \
     HIMMELCTL_CACHE_DIR="$cache5_node" HIMMEL_LUNA_CONFIG_PATH="$cache5_node-luna-config.json" \
     HIMMELCTL_BIN_DIR="$HIMMELCTL_BIN_DIR" HIMMEL_POLICY_FOLLOWS_HOME=1 HIMMEL_SECRETS_KEYRING=off \
     HIMMEL_PROVENANCE_DIR="$work/prov5" HIMMEL_CONFIG_AUDIT_ENV_FILE="$work/no-dotenv5" \
@@ -256,9 +258,9 @@ grepq "$cache_body" '"alwaysOn": false' \
 grepq "$cache_body" '"channel": "pre"' \
   || fail "case5: a new adopter's cache should default channel=pre (got: $cache_body)"
 set +e
-out_b=$(PATH="$c5path" HOME="$h5" USERPROFILE="$(winpath "$h5")" HIMMELCTL_CACHE_DIR="$(winpath "$h5.himmelctl-cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$h5.himmelctl-cache/luna-config.json")" HIMMELCTL_INTERACTIVE=0 \
-        HIMMELCTL_REPO_ROOT="$(winpath "$fixture5")" \
-        "$node_bin" "$wizard" install --from-profile "$(winpath "$cachefile")" \
+out_b=$(PATH="$c5path" HOME="$h5" HIMMELCTL_CACHE_DIR="$h5.himmelctl-cache" HIMMEL_LUNA_CONFIG_PATH="$h5.himmelctl-cache/luna-config.json" HIMMELCTL_INTERACTIVE=0 \
+        HIMMELCTL_REPO_ROOT="$fixture5" \
+        "$node_bin" "$wizard" install --from-profile "$cachefile" \
         </dev/null 2>&1); rc_b=$?
 set -e
 [ "$rc_b" -eq 0 ] || fail "case5: --from-profile should succeed (got rc=$rc_b): $out_b"
@@ -283,9 +285,9 @@ cat > "$profile5b" <<JSON
 {"schemaVersion":2,"profile":"starter","devOverlay":false,"scope":"project","vault":{"mode":"none","path":""},"handover":{"mode":"inline","path":""},"pluginSet":"lean","lanes":[],"lanesMeaningful":true,"alwaysOn":false,"channel":"stable"}
 JSON
 set +e
-out_5b=$(PATH="$c5bpath" HOME="$h5b" USERPROFILE="$(winpath "$h5b")" HIMMELCTL_CACHE_DIR="$(winpath "$h5b.himmelctl-cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$h5b.himmelctl-cache/luna-config.json")" HIMMELCTL_INTERACTIVE=0 \
-        HIMMELCTL_REPO_ROOT="$(winpath "$fixture5b")" \
-        "$node_bin" "$wizard" install --from-profile "$(winpath "$profile5b")" \
+out_5b=$(PATH="$c5bpath" HOME="$h5b" HIMMELCTL_CACHE_DIR="$h5b.himmelctl-cache" HIMMEL_LUNA_CONFIG_PATH="$h5b.himmelctl-cache/luna-config.json" HIMMELCTL_INTERACTIVE=0 \
+        HIMMELCTL_REPO_ROOT="$fixture5b" \
+        "$node_bin" "$wizard" install --from-profile "$profile5b" \
         </dev/null 2>&1); rc_5b=$?
 set -e
 [ "$rc_5b" -eq 0 ] || fail "case5b: --from-profile with an explicit channel should succeed (got rc=$rc_5b): $out_5b"
@@ -311,9 +313,9 @@ cat > "$profile5c" <<JSON
 {"schemaVersion":2,"profile":"starter","devOverlay":false,"scope":"project","vault":{"mode":"none","path":""},"handover":{"mode":"inline","path":""},"pluginSet":"lean","lanes":[],"lanesMeaningful":true,"alwaysOn":false}
 JSON
 set +e
-out_5c=$(PATH="$c5cpath" HOME="$h5c" USERPROFILE="$(winpath "$h5c")" HIMMELCTL_CACHE_DIR="$(winpath "$cachedir5c")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cachedir5c/luna-config.json")" HIMMELCTL_INTERACTIVE=0 \
-        HIMMELCTL_REPO_ROOT="$(winpath "$fixture5c")" \
-        "$node_bin" "$wizard" install --from-profile "$(winpath "$profile5c")" \
+out_5c=$(PATH="$c5cpath" HOME="$h5c" HIMMELCTL_CACHE_DIR="$cachedir5c" HIMMEL_LUNA_CONFIG_PATH="$cachedir5c/luna-config.json" HIMMELCTL_INTERACTIVE=0 \
+        HIMMELCTL_REPO_ROOT="$fixture5c" \
+        "$node_bin" "$wizard" install --from-profile "$profile5c" \
         </dev/null 2>&1); rc_5c=$?
 set -e
 [ "$rc_5c" -eq 0 ] || fail "case5c: --from-profile on an existing station should succeed (got rc=$rc_5c): $out_5c"
@@ -339,9 +341,9 @@ cat > "$profile5d" <<JSON
 {"schemaVersion":2,"profile":"starter","devOverlay":false,"scope":"project","vault":{"mode":"none","path":""},"handover":{"mode":"inline","path":""},"pluginSet":"lean","lanes":[],"lanesMeaningful":true,"alwaysOn":false}
 JSON
 set +e
-out_5d=$(PATH="$c5dpath" HOME="$h5d" USERPROFILE="$(winpath "$h5d")" HIMMELCTL_CACHE_DIR="$(winpath "$cachedir5d")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cachedir5d/luna-config.json")" HIMMELCTL_INTERACTIVE=0 \
-        HIMMELCTL_REPO_ROOT="$(winpath "$fixture5d")" \
-        "$node_bin" "$wizard" install --from-profile "$(winpath "$profile5d")" \
+out_5d=$(PATH="$c5dpath" HOME="$h5d" HIMMELCTL_CACHE_DIR="$cachedir5d" HIMMEL_LUNA_CONFIG_PATH="$cachedir5d/luna-config.json" HIMMELCTL_INTERACTIVE=0 \
+        HIMMELCTL_REPO_ROOT="$fixture5d" \
+        "$node_bin" "$wizard" install --from-profile "$profile5d" \
         </dev/null 2>&1); rc_5d=$?
 set -e
 [ "$rc_5d" -eq 0 ] || fail "case5d: --from-profile on an existing stable-channel station should succeed (got rc=$rc_5d): $out_5d"
@@ -359,8 +361,8 @@ cat > "$bad" <<JSON
 {"schemaVersion":2,"devOverlay":false,"tier":"standard","scope":"project","vault":{"mode":"none","path":""},"handover":{"mode":"inline","path":""},"pluginSet":"lean","lanes":[],"alwaysOn":false}
 JSON
 set +e
-out=$(PATH="$c6path" HOME="$h6" USERPROFILE="$(winpath "$h6")" HIMMELCTL_CACHE_DIR="$(winpath "$h6.himmelctl-cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$h6.himmelctl-cache/luna-config.json")" HIMMELCTL_INTERACTIVE=0 \
-      "$node_bin" "$wizard" install --from-profile "$(winpath "$bad")" \
+out=$(PATH="$c6path" HOME="$h6" HIMMELCTL_CACHE_DIR="$h6.himmelctl-cache" HIMMEL_LUNA_CONFIG_PATH="$h6.himmelctl-cache/luna-config.json" HIMMELCTL_INTERACTIVE=0 \
+      "$node_bin" "$wizard" install --from-profile "$bad" \
       </dev/null 2>&1); rc=$?
 set -e
 [ "$rc" -ne 0 ] || fail "case6: missing-profile v2 cache should exit non-zero (got $rc)"
@@ -375,8 +377,8 @@ cat > "$badVer" <<JSON
 {"schemaVersion":3,"profile":"custom","devOverlay":false,"tier":"standard","scope":"project","vault":{"mode":"none","path":""},"handover":{"mode":"inline","path":""},"pluginSet":"lean","lanes":[],"alwaysOn":false}
 JSON
 set +e
-outVer=$(PATH="$c6path" HOME="$h6" USERPROFILE="$(winpath "$h6")" HIMMELCTL_CACHE_DIR="$(winpath "$h6.himmelctl-cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$h6.himmelctl-cache/luna-config.json")" HIMMELCTL_INTERACTIVE=0 \
-      "$node_bin" "$wizard" install --from-profile "$(winpath "$badVer")" \
+outVer=$(PATH="$c6path" HOME="$h6" HIMMELCTL_CACHE_DIR="$h6.himmelctl-cache" HIMMEL_LUNA_CONFIG_PATH="$h6.himmelctl-cache/luna-config.json" HIMMELCTL_INTERACTIVE=0 \
+      "$node_bin" "$wizard" install --from-profile "$badVer" \
       </dev/null 2>&1); rcVer=$?
 set -e
 [ "$rcVer" -ne 0 ] || fail "case6b: unknown schemaVersion should exit non-zero (got $rcVer)"
@@ -389,8 +391,8 @@ cat > "$fullV2" <<JSON
 {"schemaVersion":2,"profile":"custom","devOverlay":false,"tier":"standard","scope":"project","vault":{"mode":"none","path":""},"handover":{"mode":"inline","path":""},"pluginSet":"full","lanes":[],"alwaysOn":false}
 JSON
 set +e
-outFullV2=$(PATH="$c6path" HOME="$h6" USERPROFILE="$(winpath "$h6")" HIMMELCTL_CACHE_DIR="$(winpath "$h6.himmelctl-cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$h6.himmelctl-cache/luna-config.json")" HIMMELCTL_INTERACTIVE=0 \
-      "$node_bin" "$wizard" install --from-profile "$(winpath "$fullV2")" \
+outFullV2=$(PATH="$c6path" HOME="$h6" HIMMELCTL_CACHE_DIR="$h6.himmelctl-cache" HIMMEL_LUNA_CONFIG_PATH="$h6.himmelctl-cache/luna-config.json" HIMMELCTL_INTERACTIVE=0 \
+      "$node_bin" "$wizard" install --from-profile "$fullV2" \
       </dev/null 2>&1); rcFullV2=$?
 set -e
 [ "$rcFullV2" -eq 2 ] || fail "case6c: v2 profile with pluginSet=full should exit 2 (got $rcFullV2): $outFullV2"
@@ -407,9 +409,9 @@ cat > "$vaultCadence" <<JSON
 {"schemaVersion":2,"profile":"custom","devOverlay":false,"tier":"standard","scope":"project","vault":{"mode":"none","path":""},"handover":{"mode":"inline","path":""},"pluginSet":"lean","lanes":[],"lanesMeaningful":true,"alwaysOn":false,"cadences":{"pipeline":"armed"}}
 JSON
 set +e
-outVaultCadence=$(PATH="$c6path" HOME="$h6" USERPROFILE="$(winpath "$h6")" HIMMELCTL_CACHE_DIR="$(winpath "$h6.himmelctl-cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$h6.himmelctl-cache/luna-config.json")" HIMMELCTL_INTERACTIVE=0 \
-      HIMMELCTL_REPO_ROOT="$(winpath "$fixture6d")" \
-      "$node_bin" "$wizard" install --from-profile "$(winpath "$vaultCadence")" \
+outVaultCadence=$(PATH="$c6path" HOME="$h6" HIMMELCTL_CACHE_DIR="$h6.himmelctl-cache" HIMMEL_LUNA_CONFIG_PATH="$h6.himmelctl-cache/luna-config.json" HIMMELCTL_INTERACTIVE=0 \
+      HIMMELCTL_REPO_ROOT="$fixture6d" \
+      "$node_bin" "$wizard" install --from-profile "$vaultCadence" \
       </dev/null 2>&1); rcVaultCadence=$?
 set -e
 [ "$rcVaultCadence" -eq 2 ] || fail "case6d: vault=none + cadences.pipeline=armed should exit 2 (got $rcVaultCadence): $outVaultCadence"
@@ -424,9 +426,9 @@ cat > "$emptyCadences" <<JSON
 {"schemaVersion":2,"profile":"custom","devOverlay":false,"tier":"standard","scope":"project","vault":{"mode":"none","path":""},"handover":{"mode":"inline","path":""},"pluginSet":"lean","lanes":[],"lanesMeaningful":true,"alwaysOn":false,"cadences":{}}
 JSON
 set +e
-outEmptyCadences=$(PATH="$c6path" HOME="$h6" USERPROFILE="$(winpath "$h6")" HIMMELCTL_CACHE_DIR="$(winpath "$h6.himmelctl-cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$h6.himmelctl-cache/luna-config.json")" HIMMELCTL_INTERACTIVE=0 \
-      HIMMELCTL_REPO_ROOT="$(winpath "$fixture6d")" \
-      "$node_bin" "$wizard" install --from-profile "$(winpath "$emptyCadences")" \
+outEmptyCadences=$(PATH="$c6path" HOME="$h6" HIMMELCTL_CACHE_DIR="$h6.himmelctl-cache" HIMMEL_LUNA_CONFIG_PATH="$h6.himmelctl-cache/luna-config.json" HIMMELCTL_INTERACTIVE=0 \
+      HIMMELCTL_REPO_ROOT="$fixture6d" \
+      "$node_bin" "$wizard" install --from-profile "$emptyCadences" \
       </dev/null 2>&1); rcEmptyCadences=$?
 set -e
 [ "$rcEmptyCadences" -eq 2 ] || fail "case6e: an empty cadences:{} should exit 2 (got $rcEmptyCadences): $outEmptyCadences"
@@ -438,7 +440,7 @@ stub7="$work/case7"; mkdir -p "$stub7"
 c7path=$(build_path "$stub7" bash jq python3 npm -- )
 h7="$work/h7"; mkdir -p "$h7"
 set +e
-out=$(PATH="$c7path" HOME="$h7" USERPROFILE="$(winpath "$h7")" HIMMELCTL_CACHE_DIR="$(winpath "$h7.himmelctl-cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$h7.himmelctl-cache/luna-config.json")" HIMMELCTL_INTERACTIVE=1 \
+out=$(PATH="$c7path" HOME="$h7" HIMMELCTL_CACHE_DIR="$h7.himmelctl-cache" HIMMEL_LUNA_CONFIG_PATH="$h7.himmelctl-cache/luna-config.json" HIMMELCTL_INTERACTIVE=1 \
       "$node_bin" "$wizard" install --contribute 2>&1 <<INPUT
 starter
 project
@@ -452,8 +454,8 @@ rc=$?
 set -e
 [ "$rc" -eq 0 ] || fail "case7: --contribute run should succeed (got rc=$rc): $out"
 qs=$(count_questions "$out")
-[ "$qs" -eq 9 ] \
-  || fail "case7: --contribute must not change the question count (baseline 9, pluginSet no longer asked, got $qs): $out"
+[ "$qs" -eq 10 ] \
+  || fail "case7: --contribute must not change the question count (baseline 10, pluginSet no longer asked, got $qs): $out"
 grepq "$out" '"devOverlay": true' \
   || fail "case7: --contribute should record devOverlay=true (got: $out)"
 grepq "$out" -iE '\? .*contribut' \
@@ -464,7 +466,7 @@ stub8="$work/case8"; mkdir -p "$stub8"
 c8path=$(build_path "$stub8" bash jq python3 npm -- )
 h8="$work/h8"; mkdir -p "$h8"
 set +e
-out=$(PATH="$c8path" HOME="$h8" USERPROFILE="$(winpath "$h8")" HIMMELCTL_CACHE_DIR="$(winpath "$h8.himmelctl-cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$h8.himmelctl-cache/luna-config.json")" HIMMELCTL_INTERACTIVE=1 \
+out=$(PATH="$c8path" HOME="$h8" HIMMELCTL_CACHE_DIR="$h8.himmelctl-cache" HIMMEL_LUNA_CONFIG_PATH="$h8.himmelctl-cache/luna-config.json" HIMMELCTL_INTERACTIVE=1 \
       "$node_bin" "$wizard" install --dry-run --default-scope user 2>&1 <<INPUT
 starter
 
@@ -479,7 +481,7 @@ grepq "$out" -F '? scope [project|user] (default: user)' \
   || fail "case8: scope question should display user as its default (got: $out)"
 grepq "$out" '"scope": "user"' \
   || fail "case8: accepting the scope default should record user (got: $out)"
-grepq "$out" -E 'derived:.*adopt\.sh --profile core --scope user --with-qmd --with-bun$' \
+grepq "$out" -E 'derived:.*adopt\.sh --profile core --scope user$' \
   || fail "case8: accepted hint should derive the normal user-scope plan (got: $out)"
 echo "ok: case8 --default-scope user -> confirmable scope default=user + normal derived plan"
 
@@ -487,7 +489,7 @@ stub9="$work/case9"; mkdir -p "$stub9"
 c9path=$(build_path "$stub9" bash jq python3 npm -- )
 h9="$work/h9"; mkdir -p "$h9"
 set +e
-out=$(PATH="$c9path" HOME="$h9" USERPROFILE="$(winpath "$h9")" HIMMELCTL_CACHE_DIR="$(winpath "$h9.himmelctl-cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$h9.himmelctl-cache/luna-config.json")" HIMMELCTL_INTERACTIVE=1 \
+out=$(PATH="$c9path" HOME="$h9" HIMMELCTL_CACHE_DIR="$h9.himmelctl-cache" HIMMEL_LUNA_CONFIG_PATH="$h9.himmelctl-cache/luna-config.json" HIMMELCTL_INTERACTIVE=1 \
       "$node_bin" "$wizard" install 2>&1 <<INPUT
 1
 1
@@ -539,7 +541,7 @@ stub12="$work/case12"; mkdir -p "$stub12"
 c12path=$(build_path "$stub12" bash jq python3 npm -- )
 h12="$work/h12"; mkdir -p "$h12"
 set +e
-out12=$(PATH="$c12path" HOME="$h12" USERPROFILE="$(winpath "$h12")" HIMMELCTL_CACHE_DIR="$(winpath "$h12.himmelctl-cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$h12.himmelctl-cache/luna-config.json")" HIMMELCTL_INTERACTIVE=1 \
+out12=$(PATH="$c12path" HOME="$h12" HIMMELCTL_CACHE_DIR="$h12.himmelctl-cache" HIMMEL_LUNA_CONFIG_PATH="$h12.himmelctl-cache/luna-config.json" HIMMELCTL_INTERACTIVE=1 \
       "$node_bin" "$wizard" install --dry-run 2>&1 <<< "$(printf 'custom\n\ndefault-template\n\n\nnone\n\n\nnone\n\n\n\non\n\n')"); rc12=$?
 set -e
 [ "$rc12" -eq 0 ] || fail "case12: bridge=on run should succeed (got rc=$rc12): $out12"

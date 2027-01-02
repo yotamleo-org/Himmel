@@ -22,7 +22,8 @@ reading() { printf '"%s":{"organization_id":"org-%s","cycle_id":"c","grant_usd":
 { printf '{"version":1,"accounts":{'; reading A 0; printf ','; reading B 20.00; printf '}}\n'; } > "$HIMMEL_API_CREDIT_SNAPSHOT"
 
 for mode in compact verbose; do
-    if [ "$mode" = verbose ]; then out="$(bash "$SUT" --verbose 2>/dev/null)"; else out="$(bash "$SUT" 2>/dev/null)"; fi
+    if [ "$mode" = verbose ]; then out="$(bash "$SUT" --verbose 2>/dev/null)"; rc=$?; else out="$(bash "$SUT" 2>/dev/null)"; rc=$?; fi
+    if [ "$rc" = 0 ]; then pass "tick $mode: exits 0"; else fail "tick $mode: exited $rc"; fi
     if grep -Eq '^api-credit B: 20\.00 of 50\.00 usd spendable, expires [0-9-]+ \(9d\), burn 1\.42/d, projected unused 7\.[0-9]{2} BURN-BEFORE-EXPIRY$' <<<"$out"; then pass "tick $mode: the account with 40 percent unspent is flagged"; else fail "tick $mode: no flagged B line in '$out'"; fi
     if grep -Eq '^api-credit A: 0\.00 of 50\.00 .*projected unused 0\.00$' <<<"$out"; then pass "tick $mode: the spent account has a line and no alert"; else fail "tick $mode: no clean A line in '$out'"; fi
 done

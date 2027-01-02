@@ -1,9 +1,5 @@
-import { createHash, randomBytes } from 'node:crypto';
-import { mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
-import { homedir } from 'node:os';
-import path from 'node:path';
-import { createDebug } from './debug.js';
-import { GitTimeoutError, runGit } from './git-runner.js';
+import { createDebug } from './debug.ts';
+import type { Ask, Probe } from './channel.ts';
 
 const debug = createDebug('git');
 
@@ -51,219 +47,25 @@ export interface GitRepoIdentity {
 export interface GitStatusOptions {
   lineDiffs?: boolean;
   repo?: GitRepoIdentity | null;
-  /** How long a cached status is served when HEAD and the index are unchanged. 0 turns the cache off. */
-  refreshMs?: number;
 }
 
-const REFRESH_MS = 5000;
-const CACHE_VERSION = 1;
-const CACHE_PREFIX = 'claude-hud-git-';
-const CACHE_KEEP_MS = 7 * 24 * 60 * 60 * 1000;
-const UNCACHEABLE_ENV = ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR', 'GIT_CEILING_DIRECTORIES'];
+type GitAnswer = { stdout: string } | { error: 'timeout' | 'failed' } | null | undefined;
 
-type CachedStatus = Omit<GitStatus, 'branchUrl'>;
+const run = async (ask: Ask, probe: Probe): Promise<GitAnswer> => (await ask([probe]))[probe] as GitAnswer;
+const stdoutOf = (answer: GitAnswer): string | null => (answer && 'stdout' in answer ? answer.stdout : null);
 
-interface GitLocation {
-  root: string;
-  gitDir: string;
-  commonDir: string;
-}
-
-function readPlainFile(file: string): string {
-  if (!statSync(file).isFile()) throw new Error(`${file} is not a regular file`);
-  return readFileSync(file, 'utf8');
-}
-
-function locateGit(cwd: string): GitLocation | null {
-  let dir = realpathSync(cwd);
-  for (;;) {
-    const dotGit = path.join(dir, '.git');
-    let entry: ReturnType<typeof statSync> | null = null;
-    try {
-      entry = statSync(dotGit);
-    } catch {
-    }
-    if (entry?.isDirectory()) return { root: dir, gitDir: dotGit, commonDir: dotGit };
-    if (entry?.isFile()) {
-      const target = /^gitdir: (.+)$/m.exec(readPlainFile(dotGit))?.[1];
-      if (!target) return null;
-      const gitDir = path.resolve(dir, target.trim());
-      let commonDir = gitDir;
-      try {
-        commonDir = path.resolve(gitDir, readPlainFile(path.join(gitDir, 'commondir')).trim());
-      } catch {
-      }
-      return { root: dir, gitDir, commonDir };
-    }
-    const parent = path.dirname(dir);
-    if (parent === dir) return null;
-    dir = parent;
-  }
-}
-
-function fileStamp(file: string): string {
-  try {
-    const { mtimeNs, size } = statSync(file, { bigint: true });
-    return `${mtimeNs}:${size}`;
-  } catch {
-    return 'none';
-  }
-}
-
-function stateKey(location: GitLocation, lineDiffs: boolean): string {
-  const head = readPlainFile(path.join(location.gitDir, 'HEAD')).trim();
-  const ref = /^ref: (.+)$/.exec(head)?.[1];
-  let commit = '';
-  if (ref) {
-    for (const dir of [location.commonDir, location.gitDir]) {
-      try {
-        commit = readPlainFile(path.join(dir, ref)).trim();
-        break;
-      } catch {
-      }
-    }
-  }
-  return [CACHE_VERSION, lineDiffs ? 'diffs' : 'plain', head, commit, fileStamp(path.join(location.gitDir, 'index')), fileStamp(path.join(location.commonDir, 'packed-refs'))].join('\n');
-}
-
-function isCachedStatus(value: unknown): value is CachedStatus {
-  if (typeof value !== 'object' || value === null) return false;
-  const status = value as Record<string, unknown>;
-  const stats = status.fileStats as Record<string, unknown> | undefined;
-  return typeof status.branch === 'string'
-    && typeof status.isDirty === 'boolean'
-    && typeof status.ahead === 'number'
-    && typeof status.behind === 'number'
-    && (stats === undefined || (typeof stats === 'object' && stats !== null && Array.isArray(stats.trackedFiles)))
-    && (status.lineDiff === undefined || (typeof status.lineDiff === 'object' && status.lineDiff !== null));
-}
-
-function cacheDirectory(): string {
-  const base = process.env.XDG_CACHE_HOME;
-  return path.join(base && path.isAbsolute(base) ? base : path.join(homedir(), '.cache'), 'himmel');
-}
-
-function pruneCache(dir: string): void {
-  for (const name of readdirSync(dir)) {
-    if (!name.startsWith(CACHE_PREFIX)) continue;
-    try {
-      const file = path.join(dir, name);
-      if (Date.now() - statSync(file).mtimeMs > CACHE_KEEP_MS) unlinkSync(file);
-    } catch {
-    }
-  }
-}
-
-interface StatusCache {
-  read(): CachedStatus | null;
-  write(status: GitStatus): void;
-}
-
-function openStatusCache(cwd: string, options: GitStatusOptions): StatusCache | null {
-  const refreshMs = options.refreshMs ?? REFRESH_MS;
-  if (refreshMs <= 0 || UNCACHEABLE_ENV.some((name) => process.env[name])) return null;
-  let file: string;
-  let key: string;
-  try {
-    const location = locateGit(cwd);
-    if (!location) return null;
-    key = stateKey(location, options.lineDiffs === true);
-    file = path.join(cacheDirectory(), `${CACHE_PREFIX}${createHash('sha256').update(location.root).digest('hex').slice(0, 32)}.json`);
-  } catch (err) {
-    debug('git status cache unavailable:', err instanceof Error ? err.message : err);
-    return null;
-  }
-  return {
-    read() {
-      try {
-        const entry = JSON.parse(readFileSync(file, 'utf8'));
-        const age = Date.now() - entry.at;
-        return entry.v === CACHE_VERSION && entry.key === key && age >= 0 && age < refreshMs && isCachedStatus(entry.status)
-          ? entry.status
-          : null;
-      } catch {
-        return null;
-      }
-    },
-    write(status) {
-      const { branchUrl: _branchUrl, ...cached } = status;
-      const temp = `${file}.${process.pid}.${randomBytes(4).toString('hex')}.tmp`;
-      try {
-        mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
-        writeFileSync(temp, JSON.stringify({ v: CACHE_VERSION, key, at: Date.now(), status: cached }), { mode: 0o600 });
-        renameSync(temp, file);
-        pruneCache(path.dirname(file));
-      } catch (err) {
-        debug('git status cache write failed:', err instanceof Error ? err.message : err);
-        try {
-          rmSync(temp, { force: true });
-        } catch {
-        }
-      }
-    },
-  };
-}
-
-const QUIET = ['-c', 'core.quotePath=false', '--no-optional-locks'];
-
-/**
- * A repository's own config is as untrusted as its files, and git runs commands it names:
- * core.fsmonitor on every status, and filter drivers whenever it hashes a changed file. Both
- * are turned off for drivers that don't come from the user's global or system config, so
- * git-lfs keeps working. A driver name git can't take back in `-c` makes git refuse to run.
- * Callers also pass --ignore-submodules=dirty, since git inside a submodule reads its config.
- */
-async function untrustedConfigOverrides(cwd: string): Promise<string[]> {
-  const overrides = ['-c', 'core.fsmonitor=false'];
-  let listed: string;
-  try {
-    listed = await runGit(cwd, ['config', '--show-scope', '-z', '--get-regexp', '^filter\\.'], 1000);
-  } catch {
-    return overrides; // exits 1 when no filter is configured
-  }
-  const drivers = new Set<string>();
-  const fields = listed.split('\0');
-  for (let i = 0; i + 1 < fields.length; i += 2) {
-    const [scope, entry] = [fields[i], fields[i + 1]];
-    if (scope === 'global' || scope === 'system') continue;
-    const key = entry.split('\n', 1)[0];
-    const name = key.slice('filter.'.length, key.lastIndexOf('.'));
-    if (name) drivers.add(name);
-  }
-  for (const name of drivers) {
-    overrides.push('-c', `filter.${name}.clean=`, '-c', `filter.${name}.process=`, '-c', `filter.${name}.required=false`);
-  }
-  return overrides;
-}
-
-export async function getGitStatus(cwd?: string, options: GitStatusOptions = {}): Promise<GitStatus | null> {
-  if (!cwd) return null;
-
-  const cache = openStatusCache(cwd, options);
-  const hit = cache?.read();
-  if (hit) {
-    const { branch, isDirty, ahead, behind, ...rest } = hit;
-    return { branch, isDirty, ahead, behind, ...rest, branchUrl: githubRefUrl(options.repo, branch) };
-  }
-  return queryGitStatus(cwd, options, cache?.write);
-}
-
-async function queryGitStatus(
-  cwd: string,
-  options: GitStatusOptions,
-  store: ((status: GitStatus) => void) | undefined,
-): Promise<GitStatus | null> {
-  const safe = [...QUIET, ...await untrustedConfigOverrides(cwd)];
-  let output: string;
-  try {
-    output = await runGit(cwd, [...safe, 'status', '--porcelain=v2', '--branch', '-z', '--ignore-submodules=dirty'], 1000);
-  } catch (err) {
-    debug('git status failed:', err instanceof Error ? err.message : err);
-    return err instanceof GitTimeoutError ? getBranchOnly(cwd, options.repo) : null;
+/** The repo's status, from the git runs collector.mjs makes with the repo's own config defused. */
+export async function getGitStatus(ask: Ask, options: GitStatusOptions = {}): Promise<GitStatus | null> {
+  const answer = await run(ask, 'git.status');
+  const output = stdoutOf(answer);
+  if (output === null) {
+    const error = answer && 'error' in answer ? answer.error : null;
+    debug('git status failed:', error ?? 'no cwd');
+    return error === 'timeout' ? getBranchOnly(ask, options.repo) : null;
   }
 
   const parsed = parseStatus(output);
-  const branch = parsed.head ?? await describeDetachedHead(cwd, parsed.oid);
+  const branch = parsed.head ?? await describeDetachedHead(ask, parsed.oid);
   if (!branch) return null;
 
   const status: GitStatus = {
@@ -273,55 +75,39 @@ async function queryGitStatus(
     behind: parsed.behind,
     branchUrl: githubRefUrl(options.repo, branch),
   };
-  if (!parsed.dirty) {
-    store?.(status);
-    return status;
-  }
+  if (!parsed.dirty) return status;
 
   status.fileStats = parsed.fileStats;
-  let complete = true;
   if (options.lineDiffs) {
-    try {
-      // diff-index, not diff: porcelain diff refreshes stale stat data into .git/index whatever
-      // --no-optional-locks says, and a timeout mid-write leaves .git/index.lock behind.
-      // -M keeps the rename detection diff turns on by default.
-      const diffs = parseNumstat(await runGit(cwd, [...safe, 'diff-index', '-M', '--numstat', '-z', '--ignore-submodules=dirty', 'HEAD'], 2000));
-      status.lineDiff = { added: 0, deleted: 0 };
-      for (const diff of diffs.values()) {
-        status.lineDiff.added += diff.added;
-        status.lineDiff.deleted += diff.deleted;
-      }
-      for (const file of parsed.fileStats.trackedFiles) {
-        const diff = diffs.get(file.fullPath);
-        if (diff) file.lineDiff = diff;
-      }
-    } catch (err) {
-      debug('git diff-index --numstat failed:', err instanceof Error ? err.message : err);
-      complete = false;
+    const numstat = stdoutOf(await run(ask, 'git.numstat'));
+    if (numstat === null) {
+      debug('git diff-index --numstat failed');
+      return status;
+    }
+    const diffs = parseNumstat(numstat);
+    status.lineDiff = { added: 0, deleted: 0 };
+    for (const diff of diffs.values()) {
+      status.lineDiff.added += diff.added;
+      status.lineDiff.deleted += diff.deleted;
+    }
+    for (const file of parsed.fileStats.trackedFiles) {
+      const diff = diffs.get(file.fullPath);
+      if (diff) file.lineDiff = diff;
     }
   }
-  if (complete) store?.(status);
   return status;
 }
 
 // A status that timed out in a large repo still leaves the branch worth showing.
-async function getBranchOnly(cwd: string, repo: GitRepoIdentity | null | undefined): Promise<GitStatus | null> {
-  try {
-    const branch = (await runGit(cwd, ['rev-parse', '--abbrev-ref', 'HEAD'], 1000)).trim();
-    if (!branch || branch === 'HEAD') return null;
-    return { branch, isDirty: false, ahead: 0, behind: 0, branchUrl: githubRefUrl(repo, branch) };
-  } catch {
-    return null;
-  }
+async function getBranchOnly(ask: Ask, repo: GitRepoIdentity | null | undefined): Promise<GitStatus | null> {
+  const branch = stdoutOf(await run(ask, 'git.branch'))?.trim();
+  if (!branch || branch === 'HEAD') return null;
+  return { branch, isDirty: false, ahead: 0, behind: 0, branchUrl: githubRefUrl(repo, branch) };
 }
 
-async function describeDetachedHead(cwd: string, oid: string | null): Promise<string | null> {
-  try {
-    const tag = (await runGit(cwd, ['describe', '--tags', '--exact-match', 'HEAD'], 1000)).trim();
-    if (tag) return tag;
-  } catch {
-    // Untagged commit.
-  }
+async function describeDetachedHead(ask: Ask, oid: string | null): Promise<string | null> {
+  const tag = stdoutOf(await run(ask, 'git.describe'))?.trim();
+  if (tag) return tag;
   return oid && /^[0-9a-f]{7,}$/.test(oid) ? `detached:${oid.slice(0, 7)}` : null;
 }
 
@@ -396,10 +182,11 @@ function pathAfterFields(record: string, fields: number): string {
 }
 
 // Index (x) and worktree (y) status letters. Renames, copies, and UU conflicts count as modified.
+// `git add -N` puts an addition, rename, or copy in the worktree column: `.A`, `.R`, `.C`.
 function classify(x: string, y: string): TrackedFile['type'] | null {
-  if (x === 'A' || (x === 'U' && y === 'A')) return 'added';
+  if (x === 'A' || ((x === 'U' || x === '.') && y === 'A')) return 'added';
   if (x === 'D' || y === 'D') return 'deleted';
-  if (x === 'M' || y === 'M' || x === 'R' || x === 'C' || x === 'U') return 'modified';
+  if ('MRCU'.includes(x) || 'MRC'.includes(y)) return 'modified';
   return null;
 }
 

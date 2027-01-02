@@ -60,9 +60,9 @@ test("parseArgs: a newline in --write-set is refused", () => {
 });
 
 test("parseArgs: a normal path with spaces and slashes in --write-set is still accepted", () => {
-  const r = parseArgs(["--lane", "glm", "--model", "m", "--effort", "e", "--task-file", "/t", "--write-set", "C:\\work\\dir with spaces\\file.ts", "--write-set", "scripts/telegram/foo.ts", "--out", "/t/o"]);
+  const r = parseArgs(["--lane", "glm", "--model", "m", "--effort", "e", "--task-file", "/t", "--write-set", "/srv/work/dir with spaces/file.ts", "--write-set", "scripts/telegram/foo.ts", "--out", "/t/o"]);
   expect(r.ok).toBe(true);
-  expect((r as any).args.writeSet).toEqual(["C:\\work\\dir with spaces\\file.ts", "scripts/telegram/foo.ts"]);
+  expect((r as any).args.writeSet).toEqual(["/srv/work/dir with spaces/file.ts", "scripts/telegram/foo.ts"]);
 });
 
 test("isHelpFlag: detects --help and -h anywhere in argv", () => {

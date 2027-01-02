@@ -29,7 +29,7 @@
 # jira-nudge-on-end.sh: it does no OS-specific path work).
 #
 # Full-body detach pattern. Even the
-# gate-off fast path costs real process-spawn time on Windows Git Bash, which
+# gate-off fast path costs real process-spawn time, which
 # loses the race against Claude Code's SessionEnd teardown — so the ENTIRE
 # body (payload parse, dotenv load, transcript scan, relay) runs in a detached
 # child; the parent returns ~instantly.
@@ -51,6 +51,11 @@ if [ "${1:-}" != "__himmel_detached" ]; then
     PAYLOAD=""
     if [ -t 0 ]; then :; else PAYLOAD="$(cat 2>/dev/null || true)"; fi
     [ -n "$PAYLOAD" ] || exit 0
+    _tlib="$(dirname "${BASH_SOURCE[0]}")/../lib/himmel-tmp.sh"
+    if [ -z "${TMPDIR:-}" ] && [ -r "$_tlib" ]; then
+        # shellcheck source=/dev/null
+        TMPDIR="$(. "$_tlib" && _root="$(himmel_tmp_root)" && umask 077 && mkdir -p "$_root" && printf '%s\n' "$_root")" || TMPDIR=""
+    fi
     _tmp="$(mktemp "${TMPDIR:-/tmp}/telegram-session-end-payload.XXXXXX" 2>/dev/null)" || exit 0
     printf '%s' "$PAYLOAD" > "$_tmp" 2>/dev/null || { rm -f "$_tmp"; exit 0; }
     _dlib="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../lib/detach.sh"

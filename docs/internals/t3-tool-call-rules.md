@@ -150,9 +150,9 @@ recorded as `unlisted-tool`.
 
 **Bypass.** `T3_THREAD_TOOLS_OK=1` lifts the refusal, as it does every rule of the guard, and prints the allow to
 stderr. It also lifts a merge that the shell route's GO and trust-path gates would refuse. It reaches a hook three
-ways: the T3 app's own launching shell (every thread of that T3 run on Claude, Codex, Grok and Grok Build), a provider
+ways: the T3 app's own launching shell (every thread of that T3 run, on every agent), a provider
 instance whose environment carries it (picked by the operator in the T3 UI, never by an agent), and a terminal
-session launched with it. The Antigravity adapter scrubs every `*_OK` variable, so there nothing lifts it.
+session launched with it.
 
 **What the rule does not see.** A call to the T3 MCP endpoint made with a credential the agent can read is not a
 tool call, so no tool-name rule judges it. Two sources exist today: the ACP terminal fallback, where T3 puts the

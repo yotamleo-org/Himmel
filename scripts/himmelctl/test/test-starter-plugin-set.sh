@@ -28,7 +28,6 @@ work=$(canon_path_native "$work_raw") || die "canon $work_raw"
 
 export HOME="$work/home"
 mkdir -p "$HOME/.claude" || die "mkdir $HOME"
-export USERPROFILE="$HOME"
 export CLAUDE_CONFIG_DIR="$HOME/.claude"
 export HIMMELCTL_CACHE_DIR="$HOME/.claude/himmel"
 export HIMMEL_LUNA_CONFIG_PATH="$work/luna-config.json"

@@ -45,7 +45,7 @@ step() {
         grep -Fxq 'ok - update, bad digest: HEAD did not move' <<<"$out" || fail "updater did not demonstrate refusal"
     fi
     [ "$rc" -eq 0 ] || fail "$suite failed"
-    printf '%s\n' "$out" | grep -Eq '^passes=[1-9][0-9]* fails=0$' || fail "$suite ran no passing case"
+    grep -Eq '^passes=[1-9][0-9]* fails=0$' <<<"$out" || fail "$suite ran no passing case"
 }
 
 step 1 test-runtime-install.sh

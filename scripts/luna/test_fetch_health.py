@@ -73,12 +73,12 @@ _HOME = Path(_KSTUB_DIR) / "home"
 _KEYCHAIN = _HOME / "Library" / "Keychains" / "login.keychain-db"
 _KEYCHAIN.parent.mkdir(parents=True)
 _KEYCHAIN.touch()
-_CREDENTIAL_FREE_ENV = ("PATH", "PATHEXT", "SYSTEMROOT", "COMSPEC", "TMPDIR", "TEMP", "TMP", "LANG", "LC_ALL",
+_CREDENTIAL_FREE_ENV = ("PATH", "TMPDIR", "TEMP", "TMP", "LANG", "LC_ALL",
                         "PYTHONDONTWRITEBYTECODE")
 _KEPT = {k: os.environ[k] for k in _CREDENTIAL_FREE_ENV if k in os.environ}
 os.environ.clear()
 os.environ.update({**_KEPT, "PATH": _KSTUB_DIR + os.pathsep + _KEPT["PATH"],
-                   "HOME": str(_HOME), "USERPROFILE": str(_HOME),
+                   "HOME": str(_HOME),
                    "XDG_CONFIG_HOME": str(_HOME / ".config"), "HIMMEL_CONFIG_DIR": str(_HOME / ".himmel"),
                    "KSTUB_STORE": _KSTUB_STORE, "KSTUB_LOG": _KSTUB_LOG,
                    "DBUS_SESSION_BUS_ADDRESS": "unix:path=" + _KSTUB_DIR + "/stub-bus"})

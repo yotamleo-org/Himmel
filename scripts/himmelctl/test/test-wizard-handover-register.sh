@@ -16,7 +16,7 @@ grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
 work=$(mktemp -d) || exit 1
 trap 'rm -rf "$work"' EXIT
 derive_cwd="$work/suite-cwd"; mkdir -p "$derive_cwd"; cd "$derive_cwd"
-HIMMELCTL_BIN_DIR="$(winpath "$work/isolated-bin")"
+HIMMELCTL_BIN_DIR="$work/isolated-bin"
 export HIMMELCTL_BIN_DIR
 
 build_fixture() {
@@ -47,9 +47,9 @@ run_wizard() {
   local _path
   _path=$(build_hermetic_path "$_stub" bash git jq python3 npm node)
   set +e
-  out=$(PATH="$_path" HOME="$_h" USERPROFILE="$(winpath "$_h")" HIMMELCTL_CACHE_DIR="$(winpath "$_h.himmelctl-cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$_h.himmelctl-cache/luna-config.json")" HIMMELCTL_INTERACTIVE=0 \
-        HIMMELCTL_REPO_ROOT="$(winpath "$work/$_c-fx")" HANDOVER_REGISTRY="$(winpath "$work/$_c-reg.json")" USER_SLUG=tester \
-        "$node_bin" "$wizard" install --from-profile "$(winpath "$_p")" "$@" </dev/null 2>&1); rc=$?
+  out=$(PATH="$_path" HOME="$_h" HIMMELCTL_CACHE_DIR="$_h.himmelctl-cache" HIMMEL_LUNA_CONFIG_PATH="$_h.himmelctl-cache/luna-config.json" HIMMELCTL_INTERACTIVE=0 \
+        HIMMELCTL_REPO_ROOT="$work/$_c-fx" HANDOVER_REGISTRY="$work/$_c-reg.json" USER_SLUG=tester \
+        "$node_bin" "$wizard" install --from-profile "$_p" "$@" </dev/null 2>&1); rc=$?
   set -e
 }
 type build_hermetic_path >/dev/null 2>&1 || build_hermetic_path() {
@@ -59,7 +59,7 @@ type build_hermetic_path >/dev/null 2>&1 || build_hermetic_path() {
 }
 
 build_fixture "$work/A-fx"; mkdir -p "$work/A-state"
-write_profile "$work/A.json" "$(winpath "$work/A-state")" ',"register":"yes"'
+write_profile "$work/A.json" "$work/A-state" ',"register":"yes"'
 run_wizard A "$work/A.json"
 [ "$rc" -eq 0 ] || fail "A: rc=$rc: $out"
 [ -f "$work/A-reg.json" ] || fail "A: registry.json not written (out: $out)"
@@ -73,7 +73,7 @@ grepq "$out" -E 'handover state registered' || fail "A: expected the one registr
 echo "ok: A register=yes registers through register-state.sh and bootstraps state"
 
 build_fixture "$work/B-fx"; mkdir -p "$work/B-state"
-write_profile "$work/B.json" "$(winpath "$work/B-state")"
+write_profile "$work/B.json" "$work/B-state"
 run_wizard B "$work/B.json"
 [ "$rc" -eq 0 ] || fail "B: rc=$rc: $out"
 [ ! -e "$work/B-reg.json" ] || fail "B: registry created without a recorded answer"
@@ -81,7 +81,7 @@ run_wizard B "$work/B.json"
 echo "ok: B no recorded answer -> no registry entry, no state dir"
 
 build_fixture "$work/C-fx"; mkdir -p "$work/C-state"
-write_profile "$work/C.json" "$(winpath "$work/C-state")" ',"register":"no"'
+write_profile "$work/C.json" "$work/C-state" ',"register":"no"'
 run_wizard C "$work/C.json"
 [ "$rc" -eq 0 ] || fail "C: rc=$rc: $out"
 [ ! -e "$work/C-reg.json" ] || fail "C: registry created for register=no"
@@ -94,7 +94,7 @@ n=$("$node_bin" -e 'process.stdout.write(String(Object.keys(JSON.parse(require("
 echo "ok: D re-run is idempotent"
 
 build_fixture "$work/E-fx"; mkdir -p "$work/E-state"
-write_profile "$work/E.json" "$(winpath "$work/E-state")" ',"register":"yes"'
+write_profile "$work/E.json" "$work/E-state" ',"register":"yes"'
 run_wizard E "$work/E.json" --dry-run
 [ "$rc" -eq 0 ] || fail "E: rc=$rc: $out"
 grepq "$out" -E 'DRY: .*register' || fail "E: expected a DRY register line (out: $out)"
@@ -102,7 +102,7 @@ grepq "$out" -E 'DRY: .*register' || fail "E: expected a DRY register line (out:
 echo "ok: E --dry-run previews and writes nothing"
 
 build_fixture "$work/F-fx"; mkdir -p "$work/F-state"
-write_profile "$work/F.json" "$(winpath "$work/F-state")" ',"register":"maybe"'
+write_profile "$work/F.json" "$work/F-state" ',"register":"maybe"'
 run_wizard F "$work/F.json"
 [ "$rc" -ne 0 ] || fail "F: register=maybe must be rejected"
 grepq "$out" -F 'handover.register' || fail "F: error should name handover.register (out: $out)"

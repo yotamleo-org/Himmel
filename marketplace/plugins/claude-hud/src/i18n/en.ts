@@ -1,4 +1,4 @@
-import type { Messages } from "./types.js";
+import type { Messages } from "./types.ts";
 
 export const en: Messages = {
   // Labels
@@ -14,10 +14,13 @@ export const en: Messages = {
   "label.today": "Today",
   "label.week": "Week",
   "label.tokens": "Tokens",
+  "label.lastTurn": "Last turn",
   "label.sessionStarted": "Started",
   "label.lastReply": "Last reply",
   "label.advisor": "Advisor",
   "label.compactions": "Compactions",
+  "label.agents": "Agents",
+  "label.workflows": "Workflows",
 
   // Status
   "status.limitReached": "Limit reached",

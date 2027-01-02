@@ -13,7 +13,7 @@ repo="$PWD"
 . scripts/lib/prim.sh || fail "no prim.sh"
 TMP="$(tmpdir)" || fail "no scratch dir"
 trap 'rm -rf "$TMP"' EXIT
-export HOME="$TMP/home" USERPROFILE='' HERMES_HOME="$TMP/hermes"
+export HOME="$TMP/home" HERMES_HOME="$TMP/hermes"
 proof_cfg="$TMP/state"
 export CLAUDE_CONFIG_DIR="$proof_cfg" HIMMELCTL_CACHE_DIR="$TMP/cache"
 export HIMMEL_UPDATE_LOG_DIR="$TMP/logs" CODEX_BIN="$TMP/none" CLAUDE_BIN="$TMP/none"
