@@ -129,8 +129,7 @@ says "the dropped Go module is named" "core/go.mod: no gomod entry for /core"
 echo "== left out =="
 live holdgone || { echo "live copy failed"; exit 1; }
 m=$LIVE
-subst '/"key": "tokenizers"/d' "$m/scripts/upstreams/pin-holds.json"
-subst 's/"key": "pyee", \(.*\)},$/"key": "pyee", \1}/' "$m/scripts/upstreams/pin-holds.json"
+jq 'del(.holds[] | select(.key == "tokenizers"))' "$REPO_ROOT/scripts/upstreams/pin-holds.json" > "$m/scripts/upstreams/pin-holds.json"
 expect "an exclusion whose hold has ended is refused" 1 "$m"
 says "the ended hold is named" "tokenizers is left out, but"
 
