@@ -5510,6 +5510,8 @@ for step in "${UPD_TAIL[@]}"; do
     upd_run_step "$step"
 done
 
+rm -f "${HIMMEL_DOCTOR_STATE_DIR:-${HOME:-}/.himmel/state/doctor-cadence}/report.json"
+
 _note_services
 print_status_table
 
