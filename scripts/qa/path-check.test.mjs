@@ -27,7 +27,7 @@ await pathCheck({ here: ${JSON.stringify(join(dir, 'model'))}, code: ${JSON.stri
 `);
   const java = join(dir, 'java');
   writeFileSync(java, `#!/bin/sh
-if grep -q none Door.cfg; then echo 'No error has been found'; echo '${steps}'; exit; fi
+if grep -q none Door.cfg; then echo 'No error has been found'; case "$*" in *'-coverage 1'*) echo '${steps}' ;; esac; exit; fi
 printf 'Error: Invariant StaysShut is violated.\\nState 1: <Init>\\n/\\\\ open = FALSE\\n\\nState 2: <Push line 1>\\n/\\\\ open = TRUE\\n\\n'
 `);
   chmodSync(java, 0o755);
@@ -58,7 +58,7 @@ test('a line that the code no longer has makes the model old', (t) => {
 });
 
 test('a rule that no planted fault breaks is named', (t) => {
-  const r = check(t, { rules: 'StaysShut\n  NeverTested' });
+  const r = check(t, { rules: 'StaysShut \\* a comment\nINVARIANT NeverTested' });
   assert.equal(r.status, 1, r.stdout + r.stderr);
   assert.match(r.stdout, /^without one: NeverTested$/m);
 });

@@ -35,6 +35,7 @@ async function drive(code, steps) {
     }
     return sum;
   };
+  const started = [];
   const start = (name, on, ...args) => {
     const dir = fs.mkdtempSync(path.join(root, `${name}.`));
     const env = { PATH: process.env.PATH, HOME: root, HIMMEL_API_ACCOUNT: on, HIMMEL_API_CREDIT_CONFIG: path.join(root, 'config.json'), HIMMEL_API_CREDIT_SNAPSHOT: path.join(root, 'none.json'), HIMMEL_API_SNAPSHOT_OPTIONAL: '1', HIMMEL_API_LOCK_WAIT_MS: '0', STOP_DIR: dir, STOP_BEFORE: ledger };
@@ -43,33 +44,38 @@ async function drive(code, steps) {
     p.stdout.on('data', (d) => { out += d; });
     const end = new Promise((done) => { p.on('close', () => done(JSON.parse(out))); });
     const stop = (async () => { while (!fs.existsSync(path.join(dir, 'at')) && p.exitCode === null) await sleep(20); return p.exitCode === null ? 'stop' : end; })();
-    return { stop, go() { fs.writeFileSync(path.join(dir, 'go'), ''); return end; } };
+    const run = { stop, go() { fs.writeFileSync(path.join(dir, 'go'), ''); return end; } };
+    started.push(run);
+    return run;
   };
 
   const runs = {};
-  for (let i = 1; i < steps.length; i++) {
-    const { action, vars } = steps[i];
-    const before = steps[i - 1].vars;
-    const p = Object.keys(vars.pc).find((k) => vars.pc[k] !== before.pc[k] || vars.status[k] !== before.status[k]);
-    let said;
-    if (action === 'Read') {
-      runs[p] = start(p, vars.want[p], 'reserve', '--id', `job-${p}`, '--usd', '2');
-      said = await runs[p].stop;
-    } else if (action === 'Admit') {
-      said = await runs[p].go();
-      assert.equal(said.verdict, 'PROCEED', JSON.stringify(said));
-    } else if (action === 'Settle') {
-      const run = start(p, vars.account[p], 'settle', '--id', `job-${p}`, '--usd', vars.status[p] === 'settled' ? '1' : '0', '--completion', 'verified');
-      said = await run.stop;
-      if (said === 'stop') said = await run.go();
+  try {
+    for (let i = 1; i < steps.length; i++) {
+      const { action, vars } = steps[i];
+      const before = steps[i - 1].vars;
+      const p = Object.keys(vars.pc).find((k) => vars.pc[k] !== before.pc[k] || vars.status[k] !== before.status[k]);
+      let said;
+      if (action === 'Read') {
+        runs[p] = start(p, vars.want[p], 'reserve', '--id', `job-${p}`, '--usd', '2');
+        said = await runs[p].stop;
+      } else if (action === 'Admit') {
+        said = await runs[p].go();
+        assert.equal(said.verdict, 'PROCEED', JSON.stringify(said));
+      } else if (action === 'Settle') {
+        const run = start(p, vars.account[p], 'settle', '--id', `job-${p}`, '--usd', vars.status[p] === 'settled' ? '1' : '0', '--completion', 'verified');
+        said = await run.stop;
+        if (said === 'stop') said = await run.go();
+      }
+      if (said && said !== 'stop' && said.verdict !== 'PROCEED') {
+        console.log(`step ${i} (${action} ${p}): ${JSON.stringify(said)}`);
+        assert.ok(STOPPED[action]?.includes(said.reason), `the program stopped for another reason: ${said.reason}`);
+        return true;
+      }
+      assert.deepEqual(booked(), vars.booked, `step ${i} (${action} ${p}): the ledger is not what the model shows`);
     }
-    if (said && said !== 'stop' && said.verdict !== 'PROCEED') {
-      console.log(`step ${i} (${action} ${p}): ${JSON.stringify(said)}`);
-      assert.ok(STOPPED[action]?.includes(said.reason), `the program stopped for another reason: ${said.reason}`);
-      for (const run of Object.values(runs)) await run.go();
-      return true;
-    }
-    assert.deepEqual(booked(), vars.booked, `step ${i} (${action} ${p}): the ledger is not what the model shows`);
+    return false;
+  } finally {
+    for (const run of started) await run.go();
   }
-  return false;
 }

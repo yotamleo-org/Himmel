@@ -26,7 +26,17 @@ export function cfgOf(here, name, { constant, good }, value) {
   return text.replace(set, `${constant} = "${value}"`);
 }
 
-const rulesOf = (cfg) => (cfg.match(/^INVARIANTS?\s+([\s\S]*?)(?=^[A-Z_]+\b(?:\s|$)|(?![\s\S]))/m)?.[1] ?? '').split(/\s+/).filter(Boolean);
+const KEYWORD = /^(CONSTANTS?|INIT|NEXT|SPECIFICATION|INVARIANTS?|PROPERTY|PROPERTIES|(ACTION_)?CONSTRAINTS?|SYMMETRY|VIEW|ALIAS|POSTCONDITION|CHECK_DEADLOCK)$/;
+
+function rulesOf(cfg) {
+  const rules = [];
+  let here = false;
+  for (const word of cfg.replace(/\(\*[\s\S]*?\*\)|\\\*.*/g, ' ').split(/\s+/).filter(Boolean)) {
+    if (KEYWORD.test(word)) here = word.startsWith('INVARIANT');
+    else if (here) rules.push(word);
+  }
+  return rules;
+}
 
 /** The actions TLC counted, with how often each was taken. */
 function taken(out) {
@@ -81,7 +91,7 @@ function keeps({ here, models }, name) {
     say(rules.length > 0 && idle.length === 0, `${name}: every rule has a planted fault that breaks it`, `without one: ${idle.join(' ') || 'the model has no rule'}`);
     const out = await tlc(here, name, models[name], good, '-coverage', '1');
     if (!ANSWERED.test(out)) return noAnswer(`${name}: TLC ended without a result`, out);
-    say(/No error has been found/.test(out), `${name}: the model of the code as it is keeps every rule (${out.match(/\d+ distinct states found/g)?.at(-1) ?? 'no count'})`, out.slice(-4000));
+    if (!say(/No error has been found/.test(out), `${name}: the model of the code as it is keeps every rule (${out.match(/\d+ distinct states found/g)?.at(-1) ?? 'no count'})`, out.slice(-4000))) return;
     const steps = Object.entries(taken(out));
     if (steps.length === 0) return noAnswer(`${name}: TLC did not count the steps`, out);
     const dead = steps.filter(([, n]) => n === 0).map(([action]) => action);

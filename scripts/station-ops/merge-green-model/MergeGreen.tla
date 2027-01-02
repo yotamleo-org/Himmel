@@ -10,7 +10,7 @@
 (*   Push      the builder; GitHub names the new version from then on      *)
 (*   Start     one(): reads the version from the note, then the holds      *)
 (*   Ask       one(): gh pr view, the version GitHub has now               *)
-(*   GiveBack  away(), for back(): moves the note it has read              *)
+(*   GiveBack  away(): moves the note it has read, to back or to done      *)
 (*   Merge     one(): gh pr merge --match-head-commit                      *)
 (*                                                                         *)
 (* Fault names one rule that is taken out; "none" is the plan:             *)
@@ -69,7 +69,7 @@ Start ==
 
 Ask ==
   /\ pc = "ask"
-  /\ pc' = IF github = seen THEN "merge" ELSE "back"
+  /\ pc' = IF merged = 0 /\ github = seen THEN "merge" ELSE "back"
   /\ UNCHANGED <<note, github, hold, seen, moved, merged, late>>
 
 GiveBack ==
@@ -82,11 +82,11 @@ GiveBack ==
 
 Merge ==
   /\ pc = "merge"
-  /\ IF hold /\ Fault # "onelook"
+  /\ IF (hold /\ Fault # "onelook") \/ github # seen
      THEN pc' = "back" /\ UNCHANGED <<merged, late>>
      ELSE /\ pc' = "idle"
-          /\ merged' = IF github = seen THEN seen ELSE merged
-          /\ late' = (hold /\ github = seen)
+          /\ merged' = seen
+          /\ late' = hold
   /\ UNCHANGED <<note, github, hold, seen, moved>>
 
 Next == Push \/ Add \/ Hold \/ Start \/ Ask \/ GiveBack \/ Merge

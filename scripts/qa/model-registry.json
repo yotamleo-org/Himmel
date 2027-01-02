@@ -58,7 +58,7 @@
       ],
       "synced": {
         "commit": "4c31e0a8c8f59ebcb301042cd5d0e6419429013a",
-        "note": "Describes a part that is being taken out (HIMMEL-15056). Do not repair this model: it leaves the register together with the program.",
+        "note": "Describes a part that is being taken out. Do not repair this model: it leaves the register together with the program.",
         "blobs": [
           {
             "path": "scripts/handover/chief-kit/status-drift.sh",
@@ -149,7 +149,6 @@
       ],
       "synced": {
         "commit": "1aff0e6820b5e30cf220a31cfc7d3905133ae49a",
-        "note": "Describes a part that is being taken out (HIMMEL-14752). Do not repair this model: it leaves the register together with the old merge program.",
         "blobs": [
           {
             "path": "scripts/handover/chief-kit/go.sh",
@@ -180,7 +179,7 @@
             "blob": "2cb27306fccd7ea86b6d2b670ddfbea0c4936f4a"
           }
         ],
-        "note": "re-matched by hand to the code at 1aff0e6820b5. One rule does not hold with three judges, on the safe side (a GO is refused); a new head is the way out. Its code moved again with #8575, #8591 and #8620 and it is not matched since"
+        "note": "Describes a part that is being taken out. Do not repair this model: it leaves the register together with the old merge program. Before that: re-matched by hand to the code at 1aff0e6820b5. One rule does not hold with three judges, on the safe side (a GO is refused); a new head is the way out. Its code moved again with #8575, #8591 and #8620 and it is not matched since"
       },
       "replay": [
         {

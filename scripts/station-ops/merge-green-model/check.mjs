@@ -56,7 +56,8 @@ case "$*" in
   *ci-trust-paths.txt*) echo '^hooks/' ;;
   *compare/*) printf '1\\napp.txt\\n' ;;
   *mergeQueue*) echo none ;;
-  "pr merge "*) echo "$*" >> "$W/merged" ;;
+  "pr merge "*) [ "\${*##*--match-head-commit }" = "$(head -n 1 "$W/note.$(cat "$W/github")")" ] || { echo "Head branch was modified"; exit 1; }
+    echo "$*" >> "$W/merged" ;;
   *) exit 91 ;;
 esac
 `, 0o755);
