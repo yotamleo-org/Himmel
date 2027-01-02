@@ -1904,6 +1904,12 @@ AR_CACHE0="$AR/cache0"; mkdir -p "$AR_CACHE0"; : > "$AR_CACHE0/.env"
 ar_wrap "$LUNA" "HIMMELCTL_CACHE_DIR=$AR_CACHE0" "LUNA_VAULT=$LUNA" "LUNA_VAULT_PATH=$LUNA"
 ar_row "S3 E6 the wrapper clears the caller's vault: nothing configured, nothing found" "" 0
 ar_wrap "$AREPO_UNLISTED" "HIMMELCTL_CACHE_DIR=$AR_CACHE"; ar_row "S3 E6 the wrapper prints nothing for a plain folder" "" 0
+AR_OWN="$AR/own"; mkdir -p "$AR_OWN/.himmel" "$AR_OWN/other"; git init -q "$AR_OWN"
+printf 'LUNA_VAULT_PATH=%s\n' "$AR_OWN/other" > "$AR_OWN/.himmel/project.conf.local"
+AR_BACK="$PWD"; cd "$AR_OWN" || exit 1
+ar_wrap "$LUNA" "HIMMELCTL_CACHE_DIR=$AR_CACHE"; ar_row "S3 E6 a project's own file does not move the vault for the wrapper" luna-personal 0
+ar_wrap "$AR_OWN/other" "HIMMELCTL_CACHE_DIR=$AR_CACHE"; ar_row "S3 E6 a folder named in a project's own file is no vault for the wrapper" "" 0
+cd "$AR_BACK" || exit 1
 ar_wrap "$AREPO_UNLISTED" "HIMMELCTL_CACHE_DIR=$AR_CACHE" "CLAUDE_GLM_CONFIG_DIR=$PHI_BADROOTS"
 if [ "$CL_RC" -ne 0 ]; then pass "S3 E6 the wrapper exits non-zero on an unreadable PHI list"; else fail "S3 E6 wrapper unreadable PHI list: rc=$CL_RC out='$CL_OUT'"; fi
 
