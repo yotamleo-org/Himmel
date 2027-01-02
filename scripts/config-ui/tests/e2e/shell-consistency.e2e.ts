@@ -273,12 +273,12 @@ test("the bar stands on the lines of the page, and a second row is there only fo
     await page.goto("about:blank");
     await page.goto(`${home}&page=status`);
     await expect(page.locator("#w21-status")).toHaveAttribute("data-ready", "true");
-    expect(await left("#w21-status h1"), `${width}: the page begins at the edge`).toBe(edge);
-    expect(await left(".w21-area"), `${width}: the areas begin at the second column`).toBe(second);
+    await expect.poll(() => left("#w21-status h1"), `${width}: the page begins at the edge`).toBe(edge);
+    await expect.poll(() => left(".w21-area"), `${width}: the areas begin at the second column`).toBe(second);
     await expect(page.locator(".w21-links"), `${width}: Status has one page`).toBeHidden();
     await openPage(page, "health");
     await expect(page.locator(".w21-links"), `${width}: Telemetry has more`).toBeVisible();
-    expect(await left("main h1:visible"), `${width}: Health begins at the edge too`).toBe(edge);
+    await expect.poll(() => left("main h1:visible"), `${width}: Health begins at the edge too`).toBe(edge);
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
   }
 });
