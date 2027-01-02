@@ -1003,7 +1003,7 @@ has "prs: the files of the PR after the unreadable one overlap" "$dd_out" "# ove
 has "prs: a renamed file's previous name overlaps" "$dd_out" "# overlap HIMMEL-932 scripts/lib/dd-old-name.sh with open PR 5003"
 has "prs: the files read asks for previous_filename" "$(cat "$DD_DIR/gh.args")" "previous_filename"
 lacks "prs: no PR is unknown when every files read succeeds" "$dd_out" "open PR files unknown"
-printf '%s\n' "$dd_out" | grep -Eq '^LOCAL.HIMMEL-962.*files=scripts/lib/$' && pass "files: a directory named without its slash keeps the slash" || fail "files: a directory named without its slash lost the slash"
+grep -Eq '^LOCAL.HIMMEL-962.*files=scripts/lib/$' < <(printf '%s\n' "$dd_out") && pass "files: a directory named without its slash keeps the slash" || fail "files: a directory named without its slash lost the slash"
 export DDU="$WORK/ddu"; mkdir -p "$DDU"
 cp "$DD_DIR/live.txt" "$DD_DIR/prs.tsv" "$DD_DIR/files-5001" "$DD_DIR/files-5003" "$DDU/"
 : > "$DDU/fail-5002"

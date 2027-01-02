@@ -49,7 +49,7 @@ check_row() {
     if [ -n "$f" ] && [ -n "$a" ]; then
         if ! git cat-file -e "HEAD:$f" 2>/dev/null; then
             refuse "$w: file '$f' does not exist at HEAD of $(pwd)"
-        elif ! git show "HEAD:$f" 2>/dev/null | grep -qF -- "$a"; then
+        elif ! grep -qF -- "$a" < <(git show "HEAD:$f" 2>/dev/null); then
             refuse "$w: anchor '$a' is not in $f at HEAD"
         fi
     fi
@@ -179,7 +179,7 @@ import)
             split_tab "$line"
             f=${FIELDS[0]} a=${FIELDS[1]} c=${FIELDS[2]} t=${FIELDS[3]} k=${FIELDS[4]} s=${FIELDS[5]} n=${FIELDS[6]}
             key="$f"$'\t'"$a"$'\t'"$(printf '%s' "$c" | sha256)"
-            if printf '%s\n' "$keys" | grep -qxF -- "$key"; then skipped=$((skipped + 1)); continue; fi
+            if grep -qxF -- "$key" < <(printf '%s\n' "$keys"); then skipped=$((skipped + 1)); continue; fi
             keys="$keys"$'\n'"$key"
             printf 'C-%04d\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$num" "$f" "$a" "$c" "$t" "$k" "$s" "$TODAY" "$P" "$n" >> "$tmp" || { rm -f "$tmp"; return "$RC_WRITE_FAILED"; }
             num=$((num + 1)) added=$((added + 1))

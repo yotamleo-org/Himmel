@@ -900,10 +900,9 @@ if [ "$CAUSE_SET" -eq 1 ]; then
             # shellcheck disable=SC2016  # the backticks are the verdict line's literal text
             if [ "$CAUSE" != authority ] && [ "$(printf '%s' "$classes" | tr -d '[:blank:]')" != other ]; then
                 cause_why="the class set is not exactly other"
-            elif tr -d '\r' < "$EVIDENCE" | grep -q '^finding:'; then
+            elif grep -q '^finding:' < <(tr -d '\r' < "$EVIDENCE"); then
                 cause_why="the evidence carries a finding: line"
-            elif [ -f "$TARGET" ] && tr -d '\r' < "$TARGET" | awk '/^## Verdict[[:space:]]*$/ { p = 1; next } p && NF { print; exit }' \
-                    | grep -qE '^\*\*NO-GO\*\* for head `'"$HEAD"'`\.?$'; then
+            elif [ -f "$TARGET" ] && grep -qE '^\*\*NO-GO\*\* for head `'"$HEAD"'`\.?$' < <(tr -d '\r' < "$TARGET" | awk '/^## Verdict[[:space:]]*$/ { p = 1; next } p && NF { print; exit }'); then
                 old_cause=$(go_nogo_cause "$SCOPE" "$QID" "$NAME" < "$TARGET")
                 case "$old_cause" in
                     ci|outside-code|thin-question) ;;
@@ -963,7 +962,7 @@ if [ -n "$SUPERSEDES" ]; then
         [ "$sup_q" != "$QID" ] || sup_refuse "'$sup_e' names this record's own qid $QID: a qid never flips its own NO-GO"
         sup_f="$sup_vd/$sup_q/$sup_n.md"
         sup_recs=$(go_nogo_records "$sup_vd/$sup_q" "$PR") || sup_refuse "cannot read the NO-GOs of $sup_q: $sup_recs"
-        printf '%s\n' "$sup_recs" | grep -qxF -- "$sup_f $HEAD" || sup_refuse "$sup_f is not a NO-GO of $sup_q for head $HEAD on PR $PR"
+        grep -qxF -- "$sup_f $HEAD" < <(printf '%s\n' "$sup_recs") || sup_refuse "$sup_f is not a NO-GO of $sup_q for head $HEAD on PR $PR"
         go_verdict_snapshot "$sup_f" || sup_refuse "$sup_f cannot be read whole"
         sup_snap=$GO_VERDICT_SNAP
         [ "$(printf '%s' "$sup_snap" | go_record_sha256)" = "$sup_s" ] \
@@ -995,9 +994,9 @@ if [ -n "$SUPERSEDES" ]; then
             [ -n "$sup_l" ] || continue
             [ "${sup_l##* }" = "$HEAD" ] || continue
             sup_n=${sup_l% *}; sup_n=${sup_n##*/}; sup_n=${sup_n%.md}
-            printf '%s' "$sup_named" | grep -qxF -- "$sup_q $sup_n" || sup_refuse "${sup_l% *} is another NO-GO of $sup_q for head $HEAD that the GO does not name"
+            grep -qxF -- "$sup_q $sup_n" < <(printf '%s' "$sup_named") || sup_refuse "${sup_l% *} is another NO-GO of $sup_q for head $HEAD that the GO does not name"
         done <<< "$sup_recs"
-        tr -c 'A-Za-z0-9._-' '\n' < "$EVIDENCE" | grep -qxF -- "$sup_q" || sup_refuse "the evidence does not name $sup_q; say why its NO-GO no longer holds at this head"
+        grep -qxF -- "$sup_q" < <(tr -c 'A-Za-z0-9._-' '\n' < "$EVIDENCE") || sup_refuse "the evidence does not name $sup_q; say why its NO-GO no longer holds at this head"
     done <<< "$sup_uq"
 fi
 
