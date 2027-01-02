@@ -168,9 +168,9 @@ else
     fail "B6c: a refused live worker was signalled" "$out"
 fi
 
-true &
+sleep 300 &
 B7_PID=$!
-wait "$B7_PID" 2>/dev/null
+kill "$B7_PID" 2>/dev/null; wait "$B7_PID" 2>/dev/null
 mk_session openrouter lane-baddead-1 running "$B7_PID" lane/baddead "$TMP_ROOT/not-a-repo" >/dev/null
 out=$(run_stop lane-baddead-1); rc=$?
 B7_META="$BRIDGE_ROOT/claudex-sessions/lane-baddead-1/meta.json"

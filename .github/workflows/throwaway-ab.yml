@@ -12,8 +12,16 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {side: after, suite: 'scripts/ci/test-ledger-drift.sh', name: 'test-ledger-drift'}
-          - {side: after, suite: 'scripts/ci/test-run-shell-tests-ledger-fresh.sh', name: 'test-run-shell-tests-ledger-fresh'}
+          - {side: after, suite: 'scripts/cr/next-machine.sh', name: 'next-machine'}
+          - {side: after, suite: 'scripts/cr/lint-job.sh', name: 'lint-job'}
+          - {side: after, suite: 'scripts/cr/vanishing-folder.sh', name: 'vanishing-folder'}
+          - {side: after, suite: 'scripts/cr/plugin-packages-limit.sh', name: 'plugin-packages-limit'}
+          - {side: after, suite: 'scripts/cr/unclean-machine.sh', name: 'unclean-machine'}
+          - {side: after, suite: 'scripts/cr/js-writes.sh', name: 'js-writes'}
+          - {side: after, suite: 'scripts/cr/timed-jobs.sh', name: 'timed-jobs'}
+          - {side: after, suite: 'scripts/cr/raw-kept.sh', name: 'raw-kept'}
+          - {side: after, suite: 'scripts/cr/all-busy.sh', name: 'all-busy'}
+          - {side: after, suite: 'scripts/cr/guest-limit.sh', name: 'guest-limit'}
     runs-on: ubuntu-24.04
     container:
       image: ${{ format('ghcr.io/{0}/himmel-ci@sha256:9afdaacda9c8c72b0f422a10a19fe1be4954ec0fcb8d007c01783fc56f082d43', github.repository_owner) }}
@@ -28,7 +36,7 @@ jobs:
       SUITE: ${{ matrix.suite }}
       SIDE: ${{ matrix.side }}
       NAME: ${{ matrix.name }}
-      BEFORE: 5471a7ef55a6b499dc8286779e4cbe5c3415f4e3
+      BEFORE: 646f62abcd4a68cecf0cac682c6a13d4e4f1da43
     defaults:
       run:
         shell: bash {0}

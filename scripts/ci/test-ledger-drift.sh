@@ -424,13 +424,12 @@ else
 fi
 
 echo "== LD19: the Case 22w table keeps its rows when the new list would break its bound =="
-ld19_suite=$(awk -F'\t' '$2 + 0 > most { most = $2 + 0; suite = $1 } END { print suite }' "$RN/table.tsv")
-rn_logs "$RN/w" "$ld19_suite" 10 10 10
+rn_logs "$RN/w" "$LD7_PANEL_SUITE" 10 10 10
 rn_logs "$RN/w" scripts/x/test-low.sh 300 300 300
 out=$(renew "$RN/w.tsv" "$RN/w" "$RN/table.tsv"); rc=$?
-if [ "$rc" -eq 0 ] && [ "$(row_of "$RN/w.tsv" "$ld19_suite")" = "$(row_of "$RN/table.tsv" "$ld19_suite")" ] \
+if [ "$rc" -eq 0 ] && [ "$(row_of "$RN/w.tsv" "$LD7_PANEL_SUITE")" = "$(row_of "$RN/table.tsv" "$LD7_PANEL_SUITE")" ] \
    && [ "$(row_of "$RN/w.tsv" scripts/x/test-low.sh)" = 300 ] \
-   && grepq "$out" -x "ledger-drift: renew kept-case22w $ld19_suite row=$(row_of "$RN/table.tsv" "$ld19_suite") median=10"; then
+   && grepq "$out" -x "ledger-drift: renew kept-case22w $LD7_PANEL_SUITE row=$(row_of "$RN/table.tsv" "$LD7_PANEL_SUITE") median=10"; then
   pass "LD19: the table suite keeps its row and is named with both numbers; a suite outside the table still changes"
 else
   fail "LD19: rc=$rc out: $out"
