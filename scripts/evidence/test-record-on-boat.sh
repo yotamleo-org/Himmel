@@ -199,7 +199,7 @@ head3() { printf '%s' "$OUT" | tail -3 | tr '\n' '|'; }
 
 reset; run
 if [ "$RC" -eq 0 ] && [ "$(steps)" = "scan acquire push setup run ask fetch drain " ] && [ -f "$SUITE/rec/boat.json" ] && [ -f "$SUITE/rec/after/side.json" ]; then pass "14032 S1 all right: run, ask, fetch, compare, delete"; else bad "14032 S1 (rc=$RC; steps: $(steps); got: $(head3))"; fi
-grep -qE -- "--mode pr .*--boat-number" "$SUITE/command" && grep -q -- '--side mutant' "$SUITE/command" && head -n 1 "$SUITE/command" | grep -qE "^: himmel-record [0-9a-f]{32} $BASE40 $HEAD40 $BASE40 [0-9a-f]{64}\$" \
+grep -qE -- "--mode pr .*--boat-number" "$SUITE/command" && grep -q -- '--side mutant' "$SUITE/command" && grep -qE "^: himmel-record [0-9a-f]{32} $BASE40 $HEAD40 $BASE40 [0-9a-f]{64}\$" < <(head -n 1 "$SUITE/command") \
     && pass "14032 S1 the one command opens with the number, the commits and the data sum" || bad "14032 S1 command"
 grep -qF 'releases/download/v9.9.9/gitleaks_9.9.9_linux_x64.tar.gz' "$SUITE/setup" && grep -qF "$GL_SHA " "$SUITE/setup" && grep -q 'sha256sum -c' "$SUITE/setup" \
     && pass "14032 S1 the sandbox gets the pinned secret scanner, checked by its sum" || bad "14032 S1 secret scanner"
