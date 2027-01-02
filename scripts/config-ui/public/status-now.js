@@ -299,9 +299,9 @@ function skipMergedOrderRow(row, parsed) {
   return (row.state === "merged" || parsed.state === "merged") && !(row.state === "merged" && row.wait) && !row.landed && row.state !== REST_NOT_FOUND;
 }
 
-function orderReason(row, parsed, stateLabel) {
+function orderReason(row, parsed, stateLabel, userView) {
   if (stateLabel === "not known" && row.why) return `Not known: ${row.why}`;
-  if (stateLabel === "let go" && !(parsed.state === "let go" && parsed.text)) {
+  if (stateLabel === "let go" && !userView && !(parsed.state === "let go" && parsed.text)) {
     return `Let go: ${row.state === "let go" && row.why ? row.why : "no reason is written down"}`;
   }
   if (stateLabel === "part on main" && row.state === "part on main" && row.why) return `Part on main: ${row.why}`;
@@ -340,7 +340,7 @@ function buildOrderItem(idx, row, ctx, rankCounter) {
   const linkedAudits = isParked ? [] : ctx.consumeOrderAudits(row, matched);
   const { bucket, stateLabel } = orderBucket(row, parsed, matched, fasterTwin, ctx.topNowSet.has(normTitle(row.title)));
   const section = bucket === "parked" ? "parked" : placeGroup;
-  const reason = orderReason(row, parsed, stateLabel);
+  const reason = orderReason(row, parsed, stateLabel, ctx.userView);
   const orderRank = section === "front" || section === "behind" ? ++rankCounter[section] : 0;
   const keys = [...new Set([...(row.keys ?? []), ...matched.map((w) => w.key).filter(Boolean), ...linkedAudits.map((a) => a.ticket).filter(Boolean)])];
   if (bucket !== "parked") for (const k of keys) ctx.coveredTickets.add(k);
@@ -600,7 +600,7 @@ function buildContext(m) {
   };
   const ctx = {
     ownWork, fasterOnly, auditUnits, consumedWork, consumedFaster, consumedAudit, coveredTickets, inVersion, orderInVersion, workInVersion,
-    movedSet: new Set(m.top?.moved ?? []),
+    movedSet: new Set(m.top?.moved ?? []), userView: !!m.userView,
     topNowSet: new Set((m.top?.front ?? []).filter((f) => f.now).map((f) => normTitle(f.title))),
     hasLiveSession: (keys) => keys.some((k) => (ticketByKey.get(k)?.sessions ?? []).some((s) => s.kind !== "chief")),
     heldFor: (prs) => prs.map((p) => heldByKey.get(prKeyOf(p.repo, p.number))).filter(Boolean),
@@ -867,7 +867,7 @@ function holdsCard(m, held, now) {
 
 function actionCards(m, held, withHolds, go, now) {
   const row = make("div", "w21-now-cards");
-  row.append(needsYouCard(m, go, now));
+  if (!m.userView) row.append(needsYouCard(m, go, now));
   if (withHolds) row.append(holdsCard(m, held, now));
   return row;
 }

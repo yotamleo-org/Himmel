@@ -228,7 +228,7 @@ test("an answer for the old token never reaches the bar of the new one", async (
   release();
   await expect(page.locator("html")).toHaveAttribute("data-late-read", "yes");
   await expect(bell(page)).toHaveText("1");
-  await expect(page.locator("#w21-needs")).toHaveAttribute("href", new RegExp(fresh));
+  await expect(page.locator("#w21-needs")).toHaveAttribute("href", "/#/status?view=needs");
 });
 
 test("the AG-UI page shows the logo before it has a token", async ({ page }) => {
