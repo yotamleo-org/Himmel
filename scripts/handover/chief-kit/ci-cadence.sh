@@ -68,7 +68,7 @@ refresh() {
         fi
         [[ "$row" =~ ^[a-z_]+$'\t'[a-z_-]+$'\t'[0-9T:Z.+-]+$'\t'[0-9]+$ ]] || { head -n 1 "$tmp" > "$tmp.stamp" && mv -f "$tmp.stamp" "$STATE_FILE"; rm -f "$tmp"; _CI_CADENCE_TMP=""; return 2; }  # prim-ok: the temp file sits beside the cache, so the rename is atomic
         IFS=$'\t' read -r status concl created id <<< "$row"
-        epoch="$(date -d "$created" +%s 2>/dev/null)" || epoch=0  # gnu-ok: Linux-only kit; swallow-ok: an unparsable time reads as age unknown
+        epoch="$(date -d "$created" +%s 2>/dev/null)" || epoch=0  # gnu-ok: Linux-only kit
         printf '%s\t%s\t%s\t%s\t%s\n' "$wf" "$status" "$concl" "$epoch" "$id" >> "$tmp"
     done
     mv -f "$tmp" "$STATE_FILE" || return 1  # prim-ok: the temp file sits beside the cache, so the rename is atomic
@@ -79,7 +79,7 @@ cmd_last() {
     local interval="${CI_CADENCE_INTERVAL_SEC:-1800}" stamp age
     case "$interval" in ''|*[!0-9]*) interval=1800 ;; esac
     stamp=""
-    [ -f "$STATE_FILE" ] && stamp="$(head -n 1 "$STATE_FILE" 2>/dev/null)"  # swallow-ok: an unreadable cache reads as stale
+    [ -f "$STATE_FILE" ] && stamp="$(head -n 1 "$STATE_FILE" 2>/dev/null)"
     case "$stamp" in ''|*[!0-9]*) stamp="" ;; esac
     if [ -z "$stamp" ] || [ $(( $(now) - stamp )) -ge "$interval" ]; then
         refresh || return $?
@@ -163,12 +163,12 @@ cmd_review() {
     local dir md day mtime age counts rows new big filed flags=""
     dir="${HIMMEL_FAILURE_REVIEW_DIR:-${TICK_STATE_DIR:-${HOME:-/tmp}/.himmel/state}/failure-review}"
     # shellcheck disable=SC2012  # names are failure-review-YYYY-MM-DD.md only
-    md="$(ls -1 "$dir"/failure-review-????-??-??.md 2>/dev/null | sort | tail -n 1)"  # swallow-ok: no review file reads as none
+    md="$(ls -1 "$dir"/failure-review-????-??-??.md 2>/dev/null | sort | tail -n 1)"
     [ -n "$md" ] || { printf 'none\n'; return 0; }
     day="${md##*failure-review-}"; day="${day%.md}"
-    mtime="$(stat -c %Y "$md" 2>/dev/null)" || mtime=0  # gnu-ok: Linux-only kit; swallow-ok: an unreadable mtime reads as age unknown
+    mtime="$(stat -c %Y "$md" 2>/dev/null)" || mtime=0  # gnu-ok: Linux-only kit
     age=$(( $(now) - mtime )); [ "$age" -ge 0 ] || age=0
-    counts="$(jq -r '[(.totals.rows // 0), ([.classes[] | select(.recurring == false and (.class | startswith("traj/") | not))] | length), ([.classes[] | select(.recurring == false and .rows >= 5 and (.class | startswith("traj/") | not))] | length), ([.routing[] | select(.decision == "filed") | .ticket] | map(select(. != null and . != "")) | join("+") | if . == "" then "-" else . end)] | @tsv' "${md%.md}.json" 2>/dev/null)" || counts=""  # swallow-ok: a missing sidecar reads ? for the counts
+    counts="$(jq -r '[(.totals.rows // 0), ([.classes[] | select(.recurring == false and (.class | startswith("traj/") | not))] | length), ([.classes[] | select(.recurring == false and .rows >= 5 and (.class | startswith("traj/") | not))] | length), ([.routing[] | select(.decision == "filed") | .ticket] | map(select(. != null and . != "")) | join("+") | if . == "" then "-" else . end)] | @tsv' "${md%.md}.json" 2>/dev/null)" || counts=""
     if [ -n "$counts" ]; then
         IFS=$'\t' read -r rows new big filed <<< "$counts"
     else
@@ -210,7 +210,7 @@ resolve_primary() {
     local common
     common="$(git -C "$SCRIPT_DIR" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || return 1
     [ -n "$common" ] || return 1
-    (cd "$(dirname "$common")" 2>/dev/null && pwd)  # swallow-ok: caller checks for an empty result
+    (cd "$(dirname "$common")" 2>/dev/null && pwd)
 }
 
 cmd_run() {
@@ -303,8 +303,8 @@ cmd_status() {
         echo "ARMED      $TASK_NAME ($(printf '%s' "$entry" | awk '{print $1, $2, $3, $4, $5}'))$dup"
         log="$RUNNER_DIR/ledger-drift-cadence.log"
         if [ -f "$log" ]; then
-            mtime=$(date -r "$log" '+%Y-%m-%d %H:%M' 2>/dev/null || echo '?')  # swallow-ok: an unreadable mtime prints ?
-            last=$(tail -n 1 "$log" 2>/dev/null | tr -d '\r')  # read-sink-ok: this cadence runner's own log # swallow-ok: a missing last line prints nothing
+            mtime=$(date -r "$log" '+%Y-%m-%d %H:%M' 2>/dev/null || echo '?')
+            last=$(tail -n 1 "$log" 2>/dev/null | tr -d '\r')  # read-sink-ok: this cadence runner's own log
             echo "  run log    $log (last write: $mtime)"
             [ -z "$last" ] || echo "             last line: $last"
         else echo "  run log    $log (absent — task has not fired yet)"; fi

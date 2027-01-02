@@ -51,7 +51,7 @@ command -v jq >/dev/null 2>&1 || { echo "known-bugs-sync: jq not found" >&2; exi
 if [ -n "${KBS_JIRA:-}" ]; then
     JIRA=("$KBS_JIRA")
 else
-    PRIMARY=$(git -C "$HERE" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) && PRIMARY="${PRIMARY%/.git}" || PRIMARY="" # swallow-ok: no checkout leaves the CLI path empty and the first read fails by name
+    PRIMARY=$(git -C "$HERE" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) && PRIMARY="${PRIMARY%/.git}" || PRIMARY=""
     JIRA=(node "$PRIMARY/scripts/jira/dist/index.js")
 fi
 export JIRA_PROJECT_KEY="${JIRA_PROJECT_KEY:-HIMMEL}"

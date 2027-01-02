@@ -78,7 +78,7 @@ hook-adhoc-parse ${PROJECT}-5061
 gnu-only-utility ${PROJECT}-5062
 bash32-portability ${PROJECT}-5062
 chief-kit-lock-helper ${PROJECT}-5063"
-[ -n "$LEDGER" ] || LEDGER="${CR_LEDGER:-$(git rev-parse --git-common-dir 2>/dev/null)/cr-critic-scores.jsonl}" # swallow-ok: an unresolvable git dir leaves a path the next line refuses as unreadable
+[ -n "$LEDGER" ] || LEDGER="${CR_LEDGER:-$(git rev-parse --git-common-dir 2>/dev/null)/cr-critic-scores.jsonl}"
 [ -r "$LEDGER" ] || die "ledger not readable: $LEDGER"
 
 W="$(tmpdir)" || exit 2
@@ -91,7 +91,7 @@ jira_run() {
         $JIRA_CMD "$@" </dev/null
         return $?
     fi
-    common=$(git -C "$HERE" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || { # swallow-ok: the failure branch reports it and returns 1
+    common=$(git -C "$HERE" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || {
         echo "cannot locate the Jira CLI (set JIRA_CMD)" >&2
         return 1
     }
