@@ -22,19 +22,7 @@ classifier, a permission prompt hung then aborted, or a merge was blocked. It
 points at the full symptom→action playbook in the repo
 (`docs/internals/stuck-playbook.md`) and surfaces the matching recovery section.
 
-Symptom index:
-
-- **Bash command hangs on a permission prompt then aborts** — the native
-  matcher bails on `$var` / `$(…)` / backticks / compound operators. Prefer
-  literal single commands.
-- **A Jira write fell through to the classifier and was denied** — a command
-  *shape* problem, not a permission problem. Prefer the literal
-  `node …/jira …` invocation; multi-line bodies via `--comment-file` /
-  `--desc-file`.
-- **A pre-push gate failed on a missing attestation trailer** — put the trailer
-  (`Platforms tested:` / `Security reviewed:`) in the **first** commit; never a
-  reactive `git commit --amend` (HARD-blocked in auto-mode). If already pushed,
-  add it to the PR body.
+The symptoms stand in [the skill](skills/stuck-playbook/SKILL.md), one line of answer each.
 
 **The one rule that overrides every workaround:** never reshape a command to
 dodge a guardrail. The guardrails are structural on purpose (the rule is

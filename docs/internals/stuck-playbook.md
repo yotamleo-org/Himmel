@@ -42,7 +42,7 @@ Each of these has an allow rule in `.claude/settings.json`, and the rule compare
 - `bash scripts/handover/chief-kit/vm-runner.sh on|off|status`, and `on --vms 1` or `on --vms 2`
 - `bash scripts/lanes/worker-pr-open.sh …` and `bash scripts/lanes/worker-burn.sh …`
 - `bash scripts/git/restore-to-head.sh …`
-- `bash scripts/quiet-run.sh suite -- bash <suite>`
+- `bash scripts/quiet-run.sh suite -- bash <folder>/test-<name>.sh`, for the folders listed there
 
 Quotes around the path, a variable in front, `cd … &&`, a pipe, or an absolute path
 where the rule has a relative one: each makes it another text, and the rule no longer
