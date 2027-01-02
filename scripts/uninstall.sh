@@ -3858,7 +3858,9 @@ else
       for _own in answered.log fallback.log today.log composed-profiles.jsonl; do remove_own_file "$_phase_log/$_own"; done
       remove_if_empty "$_phase_log"
     fi
-    remove_profile_files "$(strip_trailing_slash "$(m_path "$_ix_profiles")")"
+    _profiles="$(strip_trailing_slash "$(m_path "$_ix_profiles")")"
+    remove_profile_files "$_profiles"
+    [ "$_profiles" = "$HOME/.himmel/launch-profiles" ] || remove_profile_files "$HOME/.himmel/launch-profiles"
   fi
 
   if [ "$SKIP_SETTINGS" -ne 1 ]; then
