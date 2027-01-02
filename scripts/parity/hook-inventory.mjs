@@ -41,7 +41,7 @@ function readJson(path) {
   try {
     return JSON.parse(readFileSync(path, 'utf8'));
   } catch (error) {
-    return fail(`cannot read ${path}: ${error.message}`);
+    throw new Error(`cannot read ${path}: ${error.message}`);
   }
 }
 
