@@ -171,7 +171,7 @@ if grep -qE '^[[:space:]]*HANDOVER_DIR=' "$ENV_FILE"; then
     done
     tmp=$(mktemp "$target.XXXXXX") || { echo "ERR set-handover-dir: mktemp failed for $target" >&2; exit 1; }
     trap 'rm -f "$tmp"' EXIT
-    perm=$(stat -c '%a' "$target" 2>/dev/null || stat -f '%Lp' "$target" 2>/dev/null || echo '')
+    perm=$(stat -c '%a' "$target" 2>/dev/null || stat -f '%Lp' "$target" 2>/dev/null || echo '') # swallow-ok: an unreadable mode skips the chmod, the temp keeps its 0600
     if [ -n "$perm" ]; then chmod "$perm" "$tmp" 2>/dev/null || true; fi
     awk -v repl="$new_line" '
         !done && /^[[:space:]]*HANDOVER_DIR=/ { print repl; done=1; next }

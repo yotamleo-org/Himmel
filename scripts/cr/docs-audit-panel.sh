@@ -252,7 +252,7 @@ PINABORT
             give_back 7
         fi
         if [ "$panel_rc" -eq 1 ] && command -v rtk >/dev/null 2>&1; then
-            retry_diff=$(rtk proxy git diff "$diff_range" 2>/dev/null) || retry_diff=""
+            retry_diff=$(rtk proxy git diff "$diff_range" 2>/dev/null) || retry_diff="" # swallow-ok: an empty retry diff skips the retry
             if [ -n "$retry_diff" ]; then
                 retry_tmp=$(mktemp "${TMPDIR:-/tmp}/cr-docs-audit-panel-avail.XXXXXX") || no_panel_tmp
                 docs_audit_panel_findings=$(printf '%s' "$retry_diff" | CR_USAGE_LOG=1 CR_REVIEW_ROUND="$review_round" bash "$HIMMEL_ROOT/scripts/cr/critic-panel.sh" --head "$docs_audit_head" --branch "$branch" --base "$db" --base-sha "$db_sha" ${ctx_tmp:+--context-file "$ctx_tmp"} 2>"$retry_tmp")

@@ -3251,7 +3251,7 @@ check_c127_pin_check() {
 check_c128_agent_faults() {
     local rf="$REPO_ROOT/scripts/handover/report-fault.sh" out line k n summary="" total=0 hooks=0
     [ -f "$rf" ] || return 0
-    out="$(${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" 10} bash "$rf" --count 2>/dev/null)" || out=""
+    out="$(${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" 10} bash "$rf" --count 2>/dev/null)" || out=""  # swallow-ok: an unreadable count reads as INFO below
     while IFS= read -r line; do
         k="${line%%=*}"; n="${line#*=}"
         case "$n" in ''|*[!0-9]*) continue ;; esac
@@ -5877,7 +5877,7 @@ check_c146_cronie_compat() {
         emit OK C146-cronie-compat "no systemd on this host, so no cronie.service to check"
         return 0
     else
-        show="$(${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 1 10} "$systemctl_bin" show cronie.service -p LoadState -p MemoryDenyWriteExecute -p PrivateTmp -p ProtectProc 2>/dev/null </dev/null)" || show=""
+        show="$(${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 1 10} "$systemctl_bin" show cronie.service -p LoadState -p MemoryDenyWriteExecute -p PrivateTmp -p ProtectProc 2>/dev/null </dev/null)" || show=""  # swallow-ok: an unreadable unit reads as INFO below
     fi
     load="$(sed -n 's/^LoadState=//p' <<< "$show")"
     mdwe="$(sed -n 's/^MemoryDenyWriteExecute=//p' <<< "$show")"

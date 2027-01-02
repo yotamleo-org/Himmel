@@ -105,7 +105,7 @@ for c in "${cfgs[@]}"; do
         [ -f "$sf" ] || continue
         pid="$(basename "$sf" .json)"
         case "$pid" in '' | *[!0-9]*) continue ;; esac
-        sid="$(jq -r '.sessionId // empty' "$sf" 2>/dev/null)" || continue
+        sid="$(jq -r '.sessionId // empty' "$sf" 2>/dev/null)" || continue  # swallow-ok: a session file that is not JSON proves nothing
         [ -n "$sid" ] || continue
         if pid_proven_by_id "$pid" "$sid" "$c" 2>/dev/null; then
             proven="$proven$sid $pid

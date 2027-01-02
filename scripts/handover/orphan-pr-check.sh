@@ -151,7 +151,7 @@ stale_report() {
     tab="$(printf '\t')"; nl="
 "
     [ -r "$doc" ] || unavailable "the chief doc could not be read"
-    text="$(cat "$doc" 2>/dev/null)" || unavailable "the chief doc could not be read"
+    text="$(cat "$doc" 2>/dev/null)" || unavailable "the chief doc could not be read"  # swallow-ok: an unreadable doc exits as unavailable, never as a clean queue
     q_line="$(LC_ALL=C awk '$0 == "## Live state" { s = 1; next } s && /^## / { exit } s && index($0, "queue:") == 1 { print; exit }' <<< "$text")"
     pools="$(LC_ALL=C awk '/^## / { live = ($0 == "## Live state") } live && index($0, "pool-disposition:") == 1' <<< "$text")"
     input="$({ [ -z "$q_line" ] || printf '%s\n' "$q_line"; [ -z "$pools" ] || printf '%s\n' "$pools"; } | cksum | awk '{ print $1 "-" $2 }')"
@@ -262,7 +262,7 @@ EOF_HELD
     exit 0
 fi
 
-rows="$(printf '%s\n' "$prs_json" | jq -r '.[] | select((.isCrossRepository? // false) == true | not) | select((((.author? | .login?) // "") | tostring | test("dependabot"; "i") | not) and (.headRefName | startswith("dependabot/") | not)) | "\(.number)\t\(.headRefName)"' 2>/dev/null)" || unavailable "the open-PR list could not be filtered"
+rows="$(printf '%s\n' "$prs_json" | jq -r '.[] | select((.isCrossRepository? // false) == true | not) | select((((.author? | .login?) // "") | tostring | test("dependabot"; "i") | not) and (.headRefName | startswith("dependabot/") | not)) | "\(.number)\t\(.headRefName)"' 2>/dev/null)" || unavailable "the open-PR list could not be filtered"  # swallow-ok: a filter failure exits as unavailable, never as an all-clear
 [ -n "$rows" ] || exit 0
 
 ticket_key() { printf '%s\n' "$1" | grep -oiE '[a-z][a-z0-9]*-[0-9]+' | head -n 1 | tr '[:lower:]' '[:upper:]'; }

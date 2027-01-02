@@ -1530,7 +1530,7 @@ cap_lines() {
 report_handoff_placeholders() {
     local left
     # shellcheck disable=SC2016  # the backticks are literal markdown code spans
-    left="$(grep -n '`<[^`]*>`' "$1" 2>/dev/null)" || return 0
+    left="$(grep -n '`<[^`]*>`' "$1" 2>/dev/null)" || return 0  # swallow-ok: no match (or no file) means no placeholder to report
     err "warning: HANDOFF still has template placeholders ($1):"
     printf '%s\n' "$left" | sed 's/^/  /' >&2
 }

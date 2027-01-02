@@ -190,7 +190,7 @@ cmd_cause() {
         printf '%s %s cause: the daily job has written no result file for 36 hours, or never; see ~/.claude/daily-suites-cadence/cron.log\n' "$wf" "$kind"
         return 0
     fi
-    view="$(gh_run run view "$id" --json url,jobs --jq '[.url, (first(.jobs[]? | select(.conclusion == "failure" or .conclusion == "timed_out")) // {} | [.name // "", (first(.steps[]? | select(.conclusion == "failure" or .conclusion == "timed_out") | .name) // "")] | join(" / "))] | @tsv' 2>/dev/null)" || view=""
+    view="$(gh_run run view "$id" --json url,jobs --jq '[.url, (first(.jobs[]? | select(.conclusion == "failure" or .conclusion == "timed_out")) // {} | [.name // "", (first(.steps[]? | select(.conclusion == "failure" or .conclusion == "timed_out") | .name) // "")] | join(" / "))] | @tsv' 2>/dev/null)" || view=""  # swallow-ok: an unreadable run view still wakes, with the cause said unreadable
     IFS=$'\t' read -r url why <<< "$view"
     [ -n "$url" ] || url="run $id (url unreadable)"
     case "$kind" in
