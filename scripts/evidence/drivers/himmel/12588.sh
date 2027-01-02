@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: no page or template tells a worker that a program brings its chief's rulings in from a file, the two hooks and the library that did so are gone from every list, and the wake follower still reports a new line
+# evidence: no page or template tells a worker that a program brings its chief's rulings in from a file, the two hooks and the library that did so are gone from every list
 # verify: fix
 # not-shown: the chief's side, whose own programs have their own tests
 # not-shown: core/internal/guards/ported.sha256 and core/internal/dispatch/look.go, which have their own tests in the Go suite

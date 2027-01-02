@@ -398,7 +398,7 @@
 #                               (the worker, the signal and the action; same sender and budget as
 #                               DENIAL-PAGE), then runs silent-worker-act.sh once for that same (worker, signal,
 #                               doc write time): a nudge past bound one, the relaunch from the RESUME doc past
-#                               twice it, an owed row for a failed step, in a succession as in any other wait.
+#                               twice it, an owed row for a failed step.
 #                               Its `SILENT-ACT <worker> ...` result line follows the WAKE line
 #                               (CHIEF_WAIT_SILENT_ACT replaces the helper). When that line says live-silent
 #                               the WAKE line itself ends ` last="<its last words>" next: <command>`: the worker's
