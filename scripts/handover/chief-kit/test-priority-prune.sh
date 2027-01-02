@@ -97,7 +97,7 @@ cat > "$WORK/reg.json" <<'JSON'
  {"id":"c3","goal":"Two tickets in the same layer","members":["@@KP@@-9006","@@KP@@-9005"]},
  {"id":"c4","goal":"Every member is already Done","members":["@@KP@@-9007"]}]}
 JSON
-sed -i.kpbak "s/@@KP@@/$KP/g" "$WORK/reg.json"; rm -f "$WORK/reg.json".kpbak  # prim-ok: test fixture placeholder fill
+sed -i.kpbak "s/@@KP@@/$KP/g" "$WORK/reg.json"; rm -f "$WORK/reg.json".kpbak
 cat > "$WORK/cs.json" <<JSON
 {"schema":"himmel.chains/1","registry":{"path":"$WORK/reg.json"},
  "chains":[{"id":"c1"},{"id":"c2"},{"id":"c3"},{"id":"c4"}],

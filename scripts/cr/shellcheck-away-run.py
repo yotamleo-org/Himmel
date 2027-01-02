@@ -9,6 +9,7 @@ import sys
 import time
 
 TREE = {}
+BIG = 200_000
 WORD = re.compile(r"[\w./+@-]+")
 LOAD = re.compile(r"source=|(?:^|[\s;&|({!])(?:\.|source)\s")
 CACHE = os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"), "himmel")
@@ -35,7 +36,7 @@ def stored(run, options, path):
     for name in sorted(files):
         with open(name, "rb") as stream:
             digest.update(f"\n{name!a} {hashlib.sha256(stream.read()).hexdigest()}".encode())
-    return os.path.join(CACHE, "shellcheck-clean", digest.hexdigest())
+    return os.path.join(CACHE, "shellcheck-answers", digest.hexdigest())
 
 
 def room():
@@ -66,11 +67,21 @@ def place(places, until):
     sys.exit(75)
 
 
+def answer(at):
+    try:
+        with open(at) as stream:
+            rows = json.load(stream)
+    except FileNotFoundError:
+        return None
+    os.utime(at)
+    return rows
+
+
 def main():
     places, seconds, run, *given = sys.argv[1:]
     until = time.monotonic() + int(seconds)
     options, files = given[:given.index("--") + 1], given[given.index("--") + 1:]
-    os.makedirs(os.path.join(CACHE, "shellcheck-clean"), exist_ok=True)
+    os.makedirs(os.path.join(CACHE, "shellcheck-answers"), exist_ok=True)
     found = []
     for folder, _, names in os.walk("."):
         for name in names:
@@ -78,21 +89,27 @@ def main():
             if os.path.isfile(path):
                 TREE.setdefault((WORD.findall(name.lower()) or [name])[-1], []).append(path)
     for path in files:
-        clean = stored(run, options, path)
-        if os.path.exists(clean):
-            os.utime(clean)
+        kept = stored(run, options, path)
+        rows = answer(kept)
+        if rows is not None:
+            found += rows
             continue
-        slot = place(int(places), until)
+        slot = place(1 if os.path.getsize(path) >= BIG else int(places), until)
+        rows = answer(kept)
+        if rows is not None:
+            os.close(slot)
+            found += rows
+            continue
         said = subprocess.run([run, *options, path], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, pass_fds=[slot])
-        os.close(slot)
         if said.returncode not in (0, 1):
             return max(said.returncode, 2)
         rows = json.loads(said.stdout or "null")
         if not isinstance(rows, list) or bool(rows) != (said.returncode == 1):
             return 2
-        if not rows:
-            with open(clean, "w"):
-                pass
+        with open(f"{kept}.{os.getpid()}", "w") as stream:
+            json.dump(rows, stream)
+        os.replace(stream.name, kept)
+        os.close(slot)
         found += rows
     print(json.dumps(found))
     return 1 if found else 0

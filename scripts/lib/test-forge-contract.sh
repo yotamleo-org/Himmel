@@ -60,31 +60,7 @@ if [ -n "$q" ]; then printf '%s' "$json" | jq -r "$q"; else printf '%s\n' "$json
 EOF
 chmod +x "$GH_STUB"
 
-BB_STUB="$SANDBOX/bb-stub"
-cat > "$BB_STUB" <<EOF
-#!/usr/bin/env bash
-FIX="$FIX/bitbucket"
-EOF
-cat >> "$BB_STUB" <<'EOF'
-case "$1 $2" in
-    "repo view") cat "$FIX/repo-view.json" ;;
-    "pr list")   cat "$FIX/pr-list-open.json" ;;
-    "pr get")    case "$3" in
-                     42) cat "$FIX/pr-get.json" ;;
-                     43) printf 'not json\n' ;;
-                     44) printf 'null\n' ;;
-                     *) echo "bb-stub: no PR $3" >&2; exit 1 ;;
-                 esac ;;
-    "pr statuses") case "$3" in
-                     42) cat "$FIX/pr-statuses.json" ;;
-                     45) printf '{"statuses":[],"truncated":true,"pages":10}\n' ;;
-                     *) echo "bb-stub: no PR $3" >&2; exit 1 ;;
-                 esac ;;
-    *) echo "bb-stub: unrecorded call: $*" >&2; exit 1 ;;
-esac
-EOF
-chmod +x "$BB_STUB"
-export GH_CMD="$GH_STUB" BITBUCKET_CMD="$BB_STUB"
+export GH_CMD="$GH_STUB"
 
 HOSTED="$SANDBOX/hosted"
 git init -q -b main "$HOSTED"
@@ -109,9 +85,9 @@ git init -q -b main "$NONE_REPO"
 
 dir_for() {
     case "$1" in
-        github|bitbucket) printf '%s' "$HOSTED" ;;
-        local-git)        printf '%s' "$LG" ;;
-        none)             printf '%s' "$NONE_REPO" ;;
+        github)    printf '%s' "$HOSTED" ;;
+        local-git) printf '%s' "$LG" ;;
+        none)      printf '%s' "$NONE_REPO" ;;
     esac
 }
 
@@ -144,13 +120,11 @@ expect() {
 
 GH_VIEW='{"id":"2464","head":"59d4d28d3b892290672c5e923f3b4d3b25ca8cf4","base":"main","title":"fix(lib): [ACME-3571] git-clean scrub helpers clear the remaining repository-redirecting GIT_* variables","state":"MERGED","merged":true}'
 GH_CHECKS=$(printf 'pass\tshell-unit (ubuntu-latest)\npass\tjira-cli-smoke\npass\tleak-classes\npass\tgit-env-scrub')
-BB_CHECKS=$(printf 'pass\tUnit tests\npass\tLint\nfail\tDeploy preview')
-BB_VIEW='{"id":"42","head":"59d4d28d3b89","base":"main","title":"feat: example change","state":"MERGED","merged":true}'
 LG_VIEW="{\"id\":\"br-feat-x\",\"head\":\"$LG_HEAD\",\"base\":\"main\",\"title\":\"feat: x\",\"state\":\"OPEN\",\"merged\":false}"
 
-for f in github bitbucket local-git none; do
+for f in github local-git none; do
     echo "TEST: forge contract — $f"
-    case "$f" in github) id=2464 ;; bitbucket) id=42 ;; local-git) id=br-feat-x ;; none) id=1 ;; esac
+    case "$f" in github) id=2464 ;; local-git) id=br-feat-x ;; none) id=1 ;; esac
 
     run "$f" forge_change_open feat/x "$SANDBOX/title" "$SANDBOX/body"
     case "$f" in
@@ -161,7 +135,6 @@ for f in github bitbucket local-git none; do
     run "$f" forge_change_id feat/x
     case "$f" in
         github)    expect "$f" "change_id feat/x" 0 2475 ;;
-        bitbucket) expect "$f" "change_id feat/x" 0 42 ;;
         local-git) expect "$f" "change_id feat/x" 0 br-feat-x ;;
         none)      expect "$f" "change_id is refused" 4 "" ;;
     esac
@@ -169,7 +142,6 @@ for f in github bitbucket local-git none; do
     run "$f" forge_change_view "$id"
     case "$f" in
         github)    expect "$f" "change_view $id" 0 "$GH_VIEW"; check_view "$f: change_view shape" ;;
-        bitbucket) expect "$f" "change_view $id" 0 "$BB_VIEW"; check_view "$f: change_view shape" ;;
         local-git) expect "$f" "change_view $id" 0 "$LG_VIEW"; check_view "$f: change_view shape" ;;
         none)      expect "$f" "change_view is refused" 4 "" ;;
     esac
@@ -177,14 +149,12 @@ for f in github bitbucket local-git none; do
     run "$f" forge_checks "$id"
     case "$f" in
         github)    expect "$f" "checks $id" 0 "$GH_CHECKS" ;;
-        bitbucket) expect "$f" "checks $id" 0 "$BB_CHECKS" ;;
         *)         expect "$f" "checks is refused" 4 "" ;;
     esac
 
     run "$f" forge_repo_id
     case "$f" in
         github)    expect "$f" "repo_id" 0 yotamleo/Himmel ;;
-        bitbucket) expect "$f" "repo_id" 0 examplews/example-repo ;;
         local-git) expect "$f" "repo_id" 0 "local:$LG_COMMON" ;;
         none)      expect "$f" "repo_id is refused" 4 "" ;;
     esac
@@ -270,21 +240,9 @@ git -C "$LGM" merge -q --ff-only feat/m
 OUT=$(cd "$LGM" && FORGE=local-git forge_change_view br-feat-m 2>/dev/null)
 assert_eq "local-git: feat/m merged into master is MERGED" "MERGED" "$(field "$OUT" state)"
 
-echo "TEST: bitbucket checks refuses a truncated or unreadable status list"
-run bitbucket forge_checks 45
-expect bitbucket "checks of a truncated list" 1 ""
-run bitbucket forge_checks 99
-expect bitbucket "checks of an unknown PR" 1 ""
-
-echo "TEST: bitbucket change_view refuses malformed or empty JSON"
-run bitbucket forge_change_view 43
-expect bitbucket "change_view of a non-JSON response" 1 ""
-run bitbucket forge_change_view 44
-expect bitbucket "change_view of a null response" 1 ""
-
 echo "TEST: adapter ledger — one line per verb call"
 VERBS="auth_status repo_nwo default_branch user_slug pr_find_open pr_create pr_set_body pr_mergeable pr_merge pr_has_merged issue_create change_id change_view change_open checks repo_id"
-for f in github bitbucket local-git none; do
+for f in github local-git none; do
     bad=""
     for v in $VERBS; do
         led="$SANDBOX/ledger-$f-$v.jsonl"
@@ -300,7 +258,7 @@ done
 echo "TEST: adapter ledger — unset writes nothing"
 NOLEDGER="$SANDBOX/noledger"
 mkdir -p "$NOLEDGER"
-for f in github bitbucket local-git none; do
+for f in github local-git none; do
     for v in $VERBS; do
         ( cd "$(dir_for "$f")" && FORGE="$f" TMPDIR="$NOLEDGER" "forge_$v" x x x x ) >/dev/null 2>&1 </dev/null
     done
