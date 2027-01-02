@@ -152,9 +152,19 @@ rm -rf "$(wt_dir fix/verb-dedupe)/.claude"
 run env FORGE=github GH_CMD="$GH_STUB" bash "$REPO/scripts/worktree.sh" prune --only fix/verb-dedupe --only-allow-unmerged --dry-run
 if [ "$rc" -eq 0 ] && [ -d "$(wt_dir fix/verb-dedupe)" ] && [ ! -s "$DEDUPE_LOG" ]; then _pass "worktree.sh prune --dry-run does not run the plugin dedupe"
 else _fail "worktree.sh prune --dry-run does not run the plugin dedupe" "rc=$rc log=[$(cat "$DEDUPE_LOG")] $(cat "$OUT" "$ERR")"; fi
-run env -u HIMMEL_INSTALLED_PLUGINS_JSON FORGE=github GH_CMD="$GH_STUB" bash "$REPO/scripts/worktree.sh" prune --only fix/verb-dedupe --only-allow-unmerged
+ln -s "$TMPBASE" "$TMPBASE/link"
+run env -u HIMMEL_INSTALLED_PLUGINS_JSON TMPDIR="$TMPBASE/link" FORGE=github GH_CMD="$GH_STUB" bash "$REPO/scripts/worktree.sh" prune --only fix/verb-dedupe --only-allow-unmerged
 if [ "$rc" -eq 0 ] && [ ! -d "$(wt_dir fix/verb-dedupe)" ] && [ ! -s "$DEDUPE_LOG" ]; then _pass "worktree.sh prune in a scratch repo skips the real-home plugin dedupe"
 else _fail "worktree.sh prune in a scratch repo skips the real-home plugin dedupe" "rc=$rc log=[$(cat "$DEDUPE_LOG")] $(cat "$OUT" "$ERR")"; fi
+run bash "$WT" new fix/verb-dedupe-link --no-prune --no-fetch --no-install
+rm -rf "$(wt_dir fix/verb-dedupe-link)/.claude"
+ln -s "$TMPBASE" "$TMPBASE/himmel_tmp"
+REPO="$TMPBASE/himmel_tmp/repo"
+run env -u HIMMEL_INSTALLED_PLUGINS_JSON TMPDIR="$HOME" FORGE=github GH_CMD="$GH_STUB" bash "$REPO/scripts/worktree.sh" prune --only fix/verb-dedupe-link --only-allow-unmerged
+REPO="$TMPBASE/repo"
+if [ "$rc" -eq 0 ] && [ ! -d "$(wt_dir fix/verb-dedupe-link)" ] && [ ! -s "$DEDUPE_LOG" ]; then _pass "worktree.sh prune in a himmel_tmp folder that is a link skips the real-home plugin dedupe"
+else _fail "worktree.sh prune in a himmel_tmp folder that is a link skips the real-home plugin dedupe" "rc=$rc log=[$(cat "$DEDUPE_LOG")] $(cat "$OUT" "$ERR")"; fi
+: > "$DEDUPE_LOG"
 run bash "$WT" new fix/verb-dedupe2 --no-prune --no-fetch --no-install
 rm -rf "$(wt_dir fix/verb-dedupe2)/.claude"
 run env FORGE=github GH_CMD="$GH_STUB" HIMMEL_INSTALLED_PLUGINS_JSON="$TMPBASE/installed_plugins.json" bash "$REPO/scripts/worktree.sh" prune --only fix/verb-dedupe2 --only-allow-unmerged
