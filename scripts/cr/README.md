@@ -42,7 +42,12 @@ It names everything that is red in one go:
 2. the form of the commit messages;
 3. the secret scan and the scan for private text, over the files, the messages, the title
    and the text;
-4. the light lints of the changed lines (`scripts/ci/lint-changed.sh`), on the change joined with the newest main. A missing tool is red too, and named.
+4. a missing before and after, when GitHub's own check will ask for one. Attach it, name the folder of `before-after run`
+   with `--recording <folder>`, or write the line `Before/after: not needed, because <reason>`;
+5. the light lints of the changed lines (`scripts/ci/lint-changed.sh`), on the change joined with the newest main. A missing tool is red too, and named.
+
+Before the reviews, run `bash scripts/ci/before-reviews.sh --title-file <title> --body-file <body>`. It writes the generated pages again
+in a commit of its own and then runs only these five (`pr-check-prepublish.sh small`): no rented machine, and no permission to upload.
 
 These run on your computer and take seconds; when `PREPUBLISH_LINT_AT` names a machine of your own, the light lints run there
 (`pr-check-lint-away.sh`), and here when it gives no answer. Only when they are green ShellCheck follows, in the

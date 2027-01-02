@@ -40,15 +40,15 @@ default path:
 
 ### What this stops that branch protection cannot
 
-GitHub and Bitbucket branch protection only kick in after code leaves your
+GitHub branch protection only kicks in after code leaves your
 machine. himmel also protects your local checkout and the merge step itself:
 
 - **Stops risky commands before they run.** Local hooks catch attempts to read
   secrets (`.env`, SSH or API keys), run destructive shell commands (`rm -rf`,
   `git reset --hard`, `git clean -f`; these with the optional `himmel-guard` plugin), or edit `main` directly right at the tool
   call — before credentials enter model context or files are lost.
-- **Stops agents from merging broken or unreviewed PRs.** On GitHub (and
-  Bitbucket Cloud), himmel refuses a Claude Code merge while your CI is red or
+- **Stops agents from merging broken or unreviewed PRs.** On GitHub,
+  himmel refuses a Claude Code merge while your CI is red or
   pending, while any review comment is still unanswered against the code, or
   when the review did not cover the latest commit (in an adopted repo, the
   reviewer merge gate activates after your first recorded review). In
@@ -75,7 +75,7 @@ fails or a reviewer flags a blocking issue, the change loops back to the agent
 to fix before it can ship:
 
 <p align="center">
-  <img src="docs/assets/flows.svg" alt="Animated himmel delivery graph: a chief dispatches a scoped ticket to an isolated worker worktree guarded by runtime hooks; local git gates, your existing GitHub CI, and independent /pr-check review verify the change; blocking findings or red CI loop back to the worktree; on GitHub or Bitbucket the merge gate requires every reported CI check or status to pass (a head with none is allowed), ruled findings, and exact HEAD match, and in fleet runs the chief signs GO before merge and cleanup." width="960">
+  <img src="docs/assets/flows.svg" alt="Animated himmel delivery graph: a chief dispatches a scoped ticket to an isolated worker worktree guarded by runtime hooks; local git gates, your existing GitHub CI, and independent /pr-check review verify the change; blocking findings or red CI loop back to the worktree; on GitHub the merge gate requires every reported CI check or status to pass (a head with none is allowed), ruled findings, and exact HEAD match, and in fleet runs the chief signs GO before merge and cleanup." width="960">
 </p>
 
 <!-- The diagram is rendered by scripts/docs/render-flows.py: edit the script, not the image. -->
@@ -266,7 +266,7 @@ what `uninstall` does with it.
 | Handovers | Setup & resume | Full write & ship | Stored & indexed in vault |
 | Second brain (`qmd` search, auto-capture) | Optional | Doc search | Cross-project Obsidian vault |
 
-*\*The CI and reviewer merge gate runs on GitHub and on Bitbucket Cloud for merges invoked from Claude Code sessions (on Bitbucket it reads the PR's build statuses, its review threads and the hard reviewer's rows for the head, and blocks when it cannot read them); manual merges via `gh` or a web UI are not intercepted.*
+*\*The CI and reviewer merge gate runs on GitHub for merges invoked from Claude Code sessions; manual merges via `gh` or a web UI are not intercepted.*
 
 ### Support matrix
 
@@ -277,7 +277,7 @@ himmel runs on Linux and macOS. Windows is not supported.
 | **Linux** | Supported — required check on every PR ([CI runs on `main`](https://github.com/yotamleo-org/Himmel/actions/workflows/ci.yml?query=branch%3Amain)); release tarball & project install/uninstall tested end to end. |
 | **macOS** | **Beta** — himmel installs and runs on Macs with Apple Silicon ([steps](docs/getting-started.md#1-install-the-tools)). Intel Macs are not supported. The scripts run on the bash that ships with macOS. |
 | **Coding agents** | Built for Claude Code; inside a himmel checkout the guardrails also run under Codex CLI ([`docs/internals/harness-compat.md`](docs/internals/harness-compat.md)). |
-| **Git hosts** | GitHub and Bitbucket Cloud (worktree, PR & merge loop, with the CI and reviewer merge gate; Bitbucket reads the build statuses Pipelines posts, not the runs themselves), detected automatically from `origin`. |
+| **Git hosts** | GitHub (worktree, PR & merge loop, with the CI and reviewer merge gate), detected automatically from `origin`. |
 | **Install channels** | `git clone` + `himmelctl install` (Linux/macOS), checksummed Linux [release tarballs](https://github.com/yotamleo-org/Himmel/releases), Claude Code plugin marketplace (`marketplace/plugins/`), and Arch PKGBUILD recipe in [`packaging/aur/`](packaging/aur/) (not yet on AUR). |
 
 ---
