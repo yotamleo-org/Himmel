@@ -693,11 +693,15 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
     return got && { body: wholeFeed(got.body), at: Date.parse(got.at) };
   };
   const recent = (at: number): boolean => now() - at < FEED_CACHE_MS && at - now() < FEED_CACHE_MS;
+  /** Where the lock cannot be written, the run goes on without one: a page that shows no report helps nobody. */
+  const doctorTurn = (): Pick<Lock, "release"> | Busy => {
+    try { return acquireLock(join(stateDir, "doctor.lock")); } catch { return { release: () => {} }; }
+  };
   /** One doctor run per computer at a time: who finds another one running waits and takes its report. */
   async function doctorReport(run: FeedRun, onProgress: (p: Progress) => void): Promise<string> {
-    const limit = opts.feedTimeoutMs ?? FEED_TIMEOUT_MS, lockFile = join(stateDir, "doctor.lock");
+    const limit = opts.feedTimeoutMs ?? FEED_TIMEOUT_MS;
     for (const end = Date.now() + limit; ;) {
-      const lock = acquireLock(lockFile);
+      const lock = doctorTurn();
       try {
         const shared = sharedReport();
         if (shared && recent(shared.at)) return shared.body;
