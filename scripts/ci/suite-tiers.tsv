@@ -637,6 +637,7 @@ scripts/hooks/test-check-oxlint-hardening.sh	pr	guard
 scripts/hooks/test-check-pip-hashes.sh	pr	guard
 scripts/hooks/test-check-pr-lane-isolation.sh	pr	guard
 scripts/hooks/test-check-push-target.sh	pr	guard
+scripts/hooks/test-check-recorded-sessions.sh	pr	guard
 scripts/hooks/test-check-settings-portability.sh	pr	guard
 scripts/hooks/test-check-tooling-catalog-drift.sh	pr	static-gate
 scripts/hooks/test-check-update-available.sh	pr	guard

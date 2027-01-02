@@ -39,23 +39,23 @@ plugin_cache_drift() (
     else
         cp "$work/tree" "$work/shipped" || exit 1
     fi
+    here="$(cd "$tree" && { pwd -W 2>/dev/null || pwd -P; })" && there="$(cd "$cache" && { pwd -W 2>/dev/null || pwd -P; })" || exit 1
+    while IFS= read -r f; do
+        if [ -f "$cache/$f" ]; then printf '%s\n' "$here/$f"; printf '%s\n' "$there/$f" >&3; fi
+    done < "$work/shipped" > "$work/tree.both" 3> "$work/cache.both" || exit 1
+    git hash-object --no-filters --stdin-paths < "$work/tree.both" > "$work/tree.sum" 2>/dev/null || exit 1
+    git hash-object --no-filters --stdin-paths < "$work/cache.both" > "$work/cache.sum" 2>/dev/null || exit 1
     : > "$work/out" || exit 1
     while IFS= read -r f; do
         if [ ! -f "$cache/$f" ]; then
             printf 'M %s\n' "$f" >> "$work/out" || exit 1
             continue
         fi
-        cmp -s "$tree/$f" "$cache/$f"
-        case $? in
-            0)
-                if [ -x "$tree/$f" ] && [ ! -x "$cache/$f" ]; then
-                    printf 'D %s\n' "$f" >> "$work/out" || exit 1
-                fi
-                ;;
-            1) printf 'D %s\n' "$f" >> "$work/out" || exit 1 ;;
-            *) exit 1 ;;
-        esac
-    done < "$work/shipped"
+        IFS= read -r a <&3 && IFS= read -r b <&4 || exit 1
+        if [ "$a" != "$b" ] || { [ -x "$tree/$f" ] && [ ! -x "$cache/$f" ]; }; then
+            printf 'D %s\n' "$f" >> "$work/out" || exit 1
+        fi
+    done < "$work/shipped" 3< "$work/tree.sum" 4< "$work/cache.sum"
     comm -13 "$work/shipped" "$work/cache" > "$work/extra" || exit 1
     while IFS= read -r f; do
         if [ "$in_git" -eq 1 ]; then

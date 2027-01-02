@@ -1,10 +1,10 @@
-import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { resolveSecrets } from '../../lib/resolve-secrets.mjs';
 import { checkJiraDestination as checkDestination } from '../src/jira-destination.mjs';
-import { envFilePath, profileFilePath, readEnvFile, stationJiraBaseUrl, underTest } from './env-file.js';
+import { envFilePath, profileFilePath, readEnvFile, sameJiraBase, stationJiraBaseUrl, underTest } from './env-file.js';
+import { keptKey, projectJira, siteOf, type ProjectJira } from './project-jira.js';
 import { isJiraRead, jiraIsLoopback, liveTestGuard, liveTestUploadGuard, testJiraPostRefused } from './live-test-guard.js';
 import { addOnly, mechanismOf, preRead, recordVersionWrite, requestedSet, setOf, versionWriteScope, type Getter, type WriteRequest } from './release/version-writes.js';
 import { withLockAsync } from './release/ledger.js';
@@ -19,32 +19,81 @@ const CONFIG_KEYS = new Set(['JIRA_BASE_URL', 'JIRA_EMAIL', 'JIRA_PROJECT_KEY', 
 
 const PROFILE_KEYS = new Set(['JIRA_EMAIL', 'JIRA_PROJECT_KEY']);
 
-const RESOLVED_KEYS = ['JIRA_EMAIL', 'JIRA_API_TOKEN'];
+const RESOLVED_KEYS = ['JIRA_EMAIL', 'JIRA_API_TOKEN', 'CONFLUENCE_EMAIL', 'CONFLUENCE_API_TOKEN'];
 
-function resolveFromKeyring(root: string): void {
-  const missing = RESOLVED_KEYS.filter((k) => !process.env[k]);
+const TOKENS = ['JIRA_API_TOKEN', 'CONFLUENCE_API_TOKEN'];
+
+let projectOwnsJira = false;
+/** Why no key may be sent; empty when one may. */
+let keyRefused = '';
+
+/** Address, email and key all come from the project, and a key goes only to the host it was saved for. */
+function takeProjectJira(own: ProjectJira): void {
+  const env = process.env;
+  const site = siteOf(own.url);
+  const stray = TOKENS.filter((k) => env[k]);
+  const held = resolveSecrets(own.top, TOKENS, { ...Object.fromEntries(TOKENS.map((n) => [n, ''])), CREDENTIALS_DIRECTORY: '' }, ['--project']);
+  const jira = keptKey(held.JIRA_API_TOKEN);
+  for (const k of TOKENS) {
+    const kept = keptKey(held[k]);
+    env[k] = site !== '' && kept.site === site ? kept.key : '';
+  }
+  env.JIRA_BASE_URL = own.url;
+  env.JIRA_EMAIL = own.email;
+  env.CONFLUENCE_EMAIL = env.CONFLUENCE_API_TOKEN ? own.email : '';
+  env.JIRA_PROJECT_KEY ||= own.key;
+  const missing = [
+    ...(own.url ? [] : ['its address (JIRA_BASE_URL)']),
+    ...(own.email ? [] : ['its email (JIRA_EMAIL)']),
+    ...(jira.key ? [] : ['its key (JIRA_API_TOKEN; or the keyring is locked)']),
+  ];
+  if (stray.length > 0) {
+    keyRefused = `This project names a Jira of its own, and nobody knows whether ${stray.join(' and ')} of the environment belongs to it. ` +
+      'Take it out of the environment, or set JIRA_BASE_URL, JIRA_EMAIL and JIRA_API_TOKEN there together. Nothing was sent.';
+  } else if (missing.length > 0) {
+    keyRefused = `This project names a Jira of its own, and ${missing.join(' and ')} is missing. ` +
+      'The one for the whole computer is not taken instead. Save it for this project on the keys and settings pages of Himmel. Nothing was sent.';
+  } else if (!env.JIRA_API_TOKEN) {
+    keyRefused = `The key of this project was saved for ${jira.site || 'no address'}, and the project names ${site || own.url} now. ` +
+      'If that is right, save a key for the new address on the keys page of Himmel. Nothing was sent.';
+  }
+}
+
+function resolveFromKeyring(root: string, names: string[]): void {
+  const missing = names.filter((k) => !process.env[k]);
   if (missing.length === 0) return;
   for (const [k, v] of Object.entries(resolveSecrets(root, missing))) process.env[k] ||= v;
 }
 
 export function loadEnvFile(envPath: string): void {
   const confDir = process.env.HIMMEL_CONFIG_DIR || join(process.env.HOME || homedir(), '.himmel');
+  const own = projectJira();
+  const given = process.env;
+  projectOwnsJira = !!(own && (own.url || own.email)) && !(given.JIRA_BASE_URL && given.JIRA_EMAIL && given.JIRA_API_TOKEN);
+  keyRefused = '';
+  if (own && projectOwnsJira) {
+    takeProjectJira(own);
+    for (const file of ['himmel.conf.local', 'himmel.conf']) readEnvFile(join(confDir, file), new Set(['JIRA_ALLOW_HOST', 'FLEET_ASSIGNEES']));
+    readEnvFile(join(own.top, '.env'), new Set(['JIRA_PROJECT_KEY']));
+    return;
+  }
   const station = stationJiraBaseUrl(confDir, { profileFromEnv: true, envPath });
+  const notSaved = !!given.JIRA_BASE_URL && !(station && sameJiraBase(given.JIRA_BASE_URL, station));
+  const elsewhere = notSaved && !!station;
+  if (elsewhere && !given.JIRA_API_TOKEN) {
+    keyRefused = `JIRA_BASE_URL of the environment names ${siteOf(given.JIRA_BASE_URL ?? '') || 'no address'}, and the saved key belongs to ${siteOf(station ?? '')}. ` +
+      'Set JIRA_EMAIL and JIRA_API_TOKEN for it in the environment too, or take JIRA_BASE_URL out. Nothing was sent.';
+  }
   if (station) process.env.JIRA_BASE_URL ||= station;
+  if (own?.key) process.env.JIRA_PROJECT_KEY ||= own.key;
   readEnvFile(join(confDir, 'himmel.conf.local'), CONFIG_KEYS);
   const profile = profileFilePath(confDir, process.env.HIMMEL_PROFILE);
   if (profile) readEnvFile(profile, PROFILE_KEYS);
   readEnvFile(join(confDir, 'himmel.conf'), CONFIG_KEYS);
-  let projectRoot: string | undefined;
-  try {
-    projectRoot = execFileSync('git', ['rev-parse', '--show-toplevel'], {
-      encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'],
-    }).trim();
-  } catch {
-  }
-  if (projectRoot) readEnvFile(join(projectRoot, '.env'), new Set(['JIRA_PROJECT_KEY']));
-  resolveFromKeyring(dirname(envPath));
-  readEnvFile(envPath, DOTENV_KEYS);
+  if (own) readEnvFile(join(own.top, '.env'), new Set(['JIRA_PROJECT_KEY']));
+  const forJira = (k: string): boolean => !k.startsWith('CONFLUENCE_');
+  resolveFromKeyring(dirname(envPath), notSaved ? RESOLVED_KEYS.filter(forJira) : RESOLVED_KEYS);
+  readEnvFile(envPath, elsewhere ? new Set([...DOTENV_KEYS].filter(forJira)) : DOTENV_KEYS);
 }
 
 export function normalizeEnv(): void {
@@ -91,6 +140,7 @@ export const baseUrl = (): string => {
   const url = process.env.JIRA_BASE_URL;
   if (!url) {
     throw new Error(
+      keyRefused ||
       'JIRA_BASE_URL is not set. Add it to ~/.himmel/himmel.conf (or shell environment; .env is a one-release fallback) ' +
         'and re-run. See .env.example + docs/setup/new-machine.md.',
     );
@@ -101,6 +151,9 @@ export const baseUrl = (): string => {
 export const projectKey = (): string => {
   ensureEnvLoaded();
   const key = process.env.JIRA_PROJECT_KEY;
+  if (!key && projectOwnsJira) {
+    throw new Error('JIRA_PROJECT_KEY is not set for the Jira of this project. Set it there: `himmelctl config set JIRA_PROJECT_KEY <letters> --layer project`.');
+  }
   if (!key) {
     throw new Error(
       'JIRA_PROJECT_KEY is not set. Add it to ~/.himmel/himmel.conf (or shell environment) ' +
@@ -120,8 +173,16 @@ export const boardId = (): string | undefined => {
   return process.env.JIRA_BOARD_ID || undefined;
 };
 
+/** The settings and the state of the key when this project has a Jira of its own, else null. */
+export function ownJira(): { url: string; email: string; key: string; root: string; tokenSet: boolean; refused: string } | null {
+  ensureEnvLoaded();
+  const own = projectOwnsJira ? projectJira() : null;
+  return own && { url: own.url, email: own.email, key: own.key, root: own.root, tokenSet: !!process.env.JIRA_API_TOKEN, refused: keyRefused };
+}
+
 export function authHeader(): string {
   ensureEnvLoaded();
+  if (keyRefused) throw new Error(keyRefused);
   const email = process.env.JIRA_EMAIL ?? '';
   const token = process.env.JIRA_API_TOKEN ?? '';
   for (const [name, value] of [['JIRA_EMAIL', email], ['JIRA_API_TOKEN', token]]) {
@@ -138,9 +199,9 @@ export function authHeader(): string {
 
 export function confluenceAuthHeader(): string {
   ensureEnvLoaded();
-  const email = process.env.CONFLUENCE_EMAIL;
+  const email = process.env.CONFLUENCE_EMAIL || process.env.JIRA_EMAIL;
   const token = process.env.CONFLUENCE_API_TOKEN;
-  if (email && token) {
+  if (email && token && !keyRefused) {
     return `Basic ${Buffer.from(`${email}:${token}`).toString('base64')}`;
   }
   return authHeader();

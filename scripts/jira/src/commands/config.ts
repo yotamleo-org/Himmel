@@ -3,7 +3,7 @@ import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Command } from 'commander';
-import { baseUrl } from '../client.js';
+import { baseUrl, ownJira } from '../client.js';
 import { envFilePath, readEnvFile, stationJiraBaseUrl } from '../env-file.js';
 import { areasState } from './sector-areas.js';
 import { sectorField } from './sector.js';
@@ -66,6 +66,20 @@ function credential(name: string, confFiles: string[], envPath: string): string[
  * set and the source kind, so no secret can be printed.
  */
 export function configReport(confDir: string, envPath: string): ConfigReport {
+  const own = ownJira();
+  if (own) {
+    return {
+      out: [
+        'This project has a Jira of its own.',
+        `site URL: ${own.url || '(not set)'}`,
+        `project key: ${process.env.JIRA_PROJECT_KEY || '(not set)'}`,
+        `JIRA_EMAIL: ${own.email ? 'set' : 'not set'}`,
+        `JIRA_API_TOKEN: ${own.tokenSet ? 'set, in the keyring for this project and address' : 'not set'}`,
+        `  source: ${join(own.root, '.himmel')} (project.conf.local, then project.conf)`,
+        ...(own.refused ? [own.refused] : []),
+      ].join('\n') + '\n', err: '', code: own.refused ? 2 : 0,
+    };
+  }
   const conf = [join(confDir, 'himmel.conf.local'), join(confDir, 'himmel.conf')];
   const url = process.env.JIRA_BASE_URL || stationJiraBaseUrl(confDir, { profileFromEnv: true, envPath });
   if (!url) {

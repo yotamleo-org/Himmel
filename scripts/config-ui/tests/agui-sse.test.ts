@@ -594,7 +594,7 @@ test("a Keychain value printed as hex is masked decoded, line by line and as hex
   mkdirSync(chains, { recursive: true });
   writeFileSync(join(chains, "login.keychain-db"), "");
   writeFileSync(join(bin, "uname"), "#!/bin/sh\necho Darwin\n", { mode: 0o755 });
-  writeFileSync(join(bin, "security"), `#!/bin/sh\ncase "$*" in\n  show-keychain-info*) exit 0 ;;\n  "find-generic-password -s himmel -a FIRECRAWL_API_KEY -w "*) echo ${hex} ;;\n  "find-generic-password -s himmel -a JIRA_API_TOKEN -w "*) echo ${real} ;;\n  *) exit 44 ;;\nesac\n`, { mode: 0o755 });
+  writeFileSync(join(bin, "security"), `#!/bin/sh\ncase "$*" in\n  show-keychain-info*|dump-keychain*) exit 0 ;;\n  "find-generic-password -s himmel -a FIRECRAWL_API_KEY -w "*) echo ${hex} ;;\n  "find-generic-password -s himmel -a JIRA_API_TOKEN -w "*) echo ${real} ;;\n  *) exit 44 ;;\nesac\n`, { mode: 0o755 });
   const body = readFileSync(join(FIX, "happy-path.jsonl"), "utf8").replace("List the files in the repo root.", `List ${lines[1]} then ${hex} then ${real} files.`)
     .replace('"command":"ls"', `"command":${JSON.stringify("echo " + kr)}`);
   journal(h, "-proj", RUN, body);
