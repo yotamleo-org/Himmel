@@ -52,7 +52,7 @@ import { trackerKind } from "./status-tracker";
 import { jiraBin, readHistory } from "./ticket-history";
 import { readVm, writeVm } from "./vm-config";
 import { writeProtected } from "./protected-config";
-import { forgetTest, keyList, keyTest } from "./keys";
+import { forgetTest, keyList, keyTest, vaultConnect } from "./keys";
 import { readGate, writeGate } from "./review-gate";
 import { readRoles, saveRoles } from "./api-roles-settings";
 import { readConfLayers } from "./conf-layers";
@@ -268,7 +268,7 @@ function aguiFile(dist: string, path: string, web = AGUI_WEB): Response {
 type Env = Record<string, string | undefined>;
 export type ServerOpts = {
   port?: number; token?: string; tokenFromFile?: boolean; hostname?: string; env?: Env; onIdle?: () => void;
-  root?: string; projectRoot?: string; now?: () => number; actionTimeoutMs?: number; reprobeBudgetMs?: number; feedWaitMs?: number; feedTimeoutMs?: number; verifyTimeoutMs?: number; remoteTimeoutMs?: number; keyFetch?: typeof fetch;
+  root?: string; projectRoot?: string; now?: () => number; actionTimeoutMs?: number; reprobeBudgetMs?: number; feedWaitMs?: number; feedTimeoutMs?: number; verifyTimeoutMs?: number; remoteTimeoutMs?: number; keyFetch?: typeof fetch; keyTool?: string;
   noIdle?: boolean; fleetTtlMs?: number; fleetMaxAgeMs?: number;
   readOnly?: boolean;
   legsScript?: string; legsTimeoutMs?: number; fleetScript?: string; aguiPollMs?: number; aguiIdleMs?: number; aguiMaxMs?: number; aguiDist?: string; aguiWeb?: string;
@@ -368,7 +368,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
   const lockPath = join(stateDir, "write.lock");
   const auditPath = join(stateDir, "actions.jsonl");
   const rebuildLockPath = join(stateDir, "rebuild.lock");
-  const keyOpts = { ...setupOpts, results: join(stateDir, "key-tests.json"), fetch: opts.keyFetch ?? fetch, now };
+  const keyOpts = { ...setupOpts, results: join(stateDir, "key-tests.json"), fetch: opts.keyFetch ?? fetch, now, keyTool: opts.keyTool ?? join(import.meta.dir, "../lib/himmel-secrets") };
   const locked = async (write: () => Response | Promise<Response>): Promise<Response> => {
     const lock = writeLock();
     if ("busy" in lock) return json({ error: lock.busy }, 409);
@@ -1165,7 +1165,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
       if (path === "/api/review-gate" && req.method === "GET") { const g = readGate(env); return json(redactOut(g.body), g.status); }
       if (path === "/api/fleet-cap" && req.method === "GET") { const c = readCap(capEnvFile(), env); return json(redactOut(c.body), c.status); }
       if (path === "/api/api-roles" && req.method === "GET") { const r = await readRoles(env); return json(redactOut(r.body), r.status); }
-      if (path !== "/api/preview" && path !== "/api/run" && path !== "/api/vm" && path !== "/api/config/protected" && path !== "/api/config/key" && path !== "/api/keys/test" && path !== "/api/review-gate" && path !== "/api/api-roles" && path !== "/api/fleet-cap" && path !== "/api/setup/secret" && path !== "/api/setup/account" && path !== "/api/setup/telegram-group" && path !== "/api/setup/verify") return new Response("not found", { status: 404 });
+      if (path !== "/api/preview" && path !== "/api/run" && path !== "/api/vm" && path !== "/api/config/protected" && path !== "/api/config/key" && path !== "/api/keys/test" && path !== "/api/keys/connect" && path !== "/api/review-gate" && path !== "/api/api-roles" && path !== "/api/fleet-cap" && path !== "/api/setup/secret" && path !== "/api/setup/account" && path !== "/api/setup/telegram-group" && path !== "/api/setup/verify") return new Response("not found", { status: 404 });
       if (req.method !== "POST") return new Response("method not allowed", { status: 405 });
       if (req.headers.get("origin") !== origin) return new Response("bad origin", { status: 403 });
       if ((req.headers.get("content-type") || "").split(";")[0].trim().toLowerCase() !== "application/json") return new Response("json only", { status: 415 });
@@ -1179,13 +1179,14 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
       if (path === "/api/api-roles") return locked(async () => saved(await saveRoles(b as Record<string, unknown>, env)));
       if (path === "/api/fleet-cap") return locked(() => saved(writeCap(capEnvFile(), env, b as Record<string, unknown>)));
       if (path === "/api/vm") return locked(() => saved(writeVm(b as Record<string, unknown>, { session })));
-      if (path === "/api/config/protected" || path === "/api/config/key") {
+      if (path === "/api/config/protected" || path === "/api/config/key" || path === "/api/keys/connect") {
         const no = auth.confirm((b as Record<string, unknown>).password);
         if (no) {
           const r = json({ error: no.error }, no.status === 404 ? 412 : no.status);
           if (no.status === 429) r.headers.set("retry-after", String(no.retryAfterS));
           return r;
         }
+        if (path === "/api/keys/connect") return locked(async () => saved(await vaultConnect(b as Record<string, unknown>, keyOpts)));
         if (path === "/api/config/key") return setupWriteRoute(() => {
           const r = keyWrite(b as Record<string, unknown>, setupOpts);
           if (r.status === 200) forgetTest(keyOpts, String(r.body.name));

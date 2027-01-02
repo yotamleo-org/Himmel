@@ -1,18 +1,22 @@
 // The one list of all keys: GET /api/keys says which key is there, where it is kept and whether it works, POST /api/keys/test asks its service. No answer, error or file here holds a value or a part of one.
+import { randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import * as store from "../himmelctl/lib/secret-store.js";
 import { inspectFull } from "../himmelctl/lib/luna-config.js";
 import { bridgeKeysAsync, keyLayers, resolveSecretsAsync } from "../lib/resolve-secrets.mjs";
+import { check as operatorCheck } from "../himmelctl/lib/operator-gate.js";
 import { readRoles } from "./api-roles-settings";
+import { runChild } from "./lock";
 import { confOf, ctxOf, type SetupOpts } from "./setup";
 
 type Use = { kind: string; id: string; label: string };
-type Ask = { url: string; headers?: Record<string, string>; no?: number[] } | { why: string };
+type Ask = { url: string; headers?: Record<string, string>; no?: number[] } | Found;
 type Side = { conf: Record<string, string | undefined>; held: Record<string, string> };
 type Key = { name: string; service: string; label: string; usedBy: Use[]; getFrom: string; how: string; with?: string[]; ask?: (key: string, side: Side) => Ask; where?: string };
-type Tested = { works: "yes" | "no" | "unknown"; tested: string | null; why: string };
-export type KeyOpts = SetupOpts & { results: string; fetch: typeof fetch; now: () => number };
+type Found = keyof typeof SAYS | number;
+type Tested = { found: Found; tested: string };
+export type KeyOpts = SetupOpts & { results: string; fetch: typeof fetch; now: () => number; keyTool: string };
 type Answer = { status: number; body: Record<string, unknown> };
 
 const ATLASSIAN = "https://id.atlassian.com/manage-profile/security/api-tokens";
@@ -20,15 +24,32 @@ const ATLASSIAN_HOW = "Sign in, press Create API token, give it a name, copy it 
 const CREATE_HOW = "Sign in, create a new key, copy it once.";
 const NOTES: Use = { kind: "model", id: "chat-notes", label: "Notes from your chats" };
 
+const SAYS = {
+  ok: ["yes", ""],
+  refused: ["no", "% does not accept this key."],
+  shape: ["no", "What is saved does not look like a key."],
+  unread: ["unknown", "The key could not be read. Unlock the keyring, then test again."],
+  unreached: ["unknown", "% could not be reached."],
+  silent: ["unknown", "% does not let this key ask who it belongs to, so the test cannot tell."],
+  email: ["unknown", "The email address that belongs to this key is missing. Save it first."],
+  site: ["unknown", "The address of your Atlassian site is missing. Save it first."],
+  foreign: ["unknown", "This test works only for a site at atlassian.net."],
+  server: ["unknown", "You set a Firecrawl server of your own. This test asks only Firecrawl's server, so it is not run."],
+} as const;
+function say(found: Found, service: string) {
+  const [works, why] = typeof found === "number" ? ["unknown", `% gave no clear answer (${found}).`] : SAYS[found];
+  return { works, why: why.replace("%", service) };
+}
+
 const bearer = (url: string) => (key: string): Ask => ({ url, headers: { authorization: `Bearer ${key}` } });
 const basic = (url: string, email: string | undefined, key: string): Ask =>
-  email ? { url, headers: { authorization: `Basic ${Buffer.from(`${email}:${key}`).toString("base64")}` } } : { why: "The email address that belongs to this key is missing. Save it first." };
+  email ? { url, headers: { authorization: `Basic ${Buffer.from(`${email}:${key}`).toString("base64")}` } } : "email";
 const bot = (key: string): Ask => ({ url: `https://api.telegram.org/bot${key}/getMe`, no: [401, 404] });
 const site = (path: string, own?: string) => (key: string, { conf, held }: Side): Ask => {
   let url: URL | null = null;
   try { url = new URL(path, conf.JIRA_BASE_URL); } catch { }
-  if (!url) return { why: "The address of your Atlassian site is missing. Save it first." };
-  if (url.protocol !== "https:" || !url.hostname.endsWith(".atlassian.net")) return { why: "This test works only for a site at atlassian.net." };
+  if (!url) return "site";
+  if (url.protocol !== "https:" || !url.hostname.endsWith(".atlassian.net")) return "foreign";
   return basic(url.href, (own && held[own]) || conf.JIRA_EMAIL, key);
 };
 
@@ -49,31 +70,36 @@ const IN_BRIDGE = ["TELEGRAM_BOT_TOKEN", "TELEGRAM_MONITOR_BOT_TOKEN"];
 const inBridge = (k: { name: string }) => IN_BRIDGE.includes(k.name);
 
 function results(file: string): Record<string, Tested> {
-  try { const doc = JSON.parse(readFileSync(file, "utf8")); return doc && typeof doc === "object" && !Array.isArray(doc) ? doc : {}; } catch { return {}; }
+  let doc: Record<string, Tested>;
+  try { doc = JSON.parse(readFileSync(file, "utf8")); } catch { return {}; }
+  const sound = (t?: Tested) => !!t && (Number.isInteger(t.found) || Object.hasOwn(SAYS, t.found)) && !Number.isNaN(Date.parse(t.tested));
+  return Object.fromEntries(KEYS.filter((k) => sound(doc?.[k.name])).map((k) => [k.name, { found: doc[k.name].found, tested: new Date(doc[k.name].tested).toISOString() }]));
 }
 function keep(file: string, name: string, result: Tested | null): void {
   const doc = results(file);
   if (result) doc[name] = result; else delete doc[name];
   mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
-  writeFileSync(`${file}.new`, `${JSON.stringify(doc)}\n`, { mode: 0o600 });
-  renameSync(`${file}.new`, file);
+  const next = `${file}.${randomUUID()}`;
+  writeFileSync(next, `${JSON.stringify(doc)}\n`, { mode: 0o600, flag: "wx" });
+  renameSync(next, file);
 }
 /** After a save the old result says nothing about the new key. */
 export const forgetTest = (o: { results: string }, name: string): void => { if (results(o.results)[name]) keep(o.results, name, null); };
 
+const chosenStore = (): string => (inspectFull().raw as { keys?: { store?: string } })?.keys?.store ?? "keyring";
 const PLACES: Record<string, string> = { env: "environment", credentials: "environment", "live-env": "environment", dotenv: "file", store: "file" };
 
 export async function keyList(o: KeyOpts): Promise<Record<string, unknown>> {
-  const ctx = ctxOf(o), chosen = (inspectFull().raw as { keys?: { store?: string } })?.keys?.store ?? "keyring";
+  const ctx = ctxOf(o), chosen = chosenStore();
   const [{ state, layers }, roles] = await Promise.all([keyLayers(o.himmelRoot, KEYS.filter((k) => !inBridge(k)).map((k) => k.name), o.env), readRoles(o.env)]);
   const before = results(o.results);
   const keys = KEYS.map(({ name, service, label, usedBy, getFrom, how, ask, where }) => {
     const layer = inBridge({ name }) ? store.detect(name, ctx).source : layers[name];
     const kept = !layer || layer === "unset" ? null : PLACES[layer] ?? chosen;
     const there = kept ? true : state === "locked" ? null : false;
-    const t = (there && before[name]) || { works: "unknown", tested: null, why: "" };
+    const t = there ? before[name] : undefined;
     return {
-      name, service, label, usedBy, there, kept, works: t.works, tested: t.tested, why: t.why, canTest: !!ask && there === true && kept !== "file", canSave: !where,
+      name, service, label, usedBy, there, kept, ...(t ? say(t.found, service) : { works: "unknown", why: "" }), tested: t?.tested ?? null, canTest: !!ask && there === true && kept !== "file", canSave: !where,
       where: where ?? (kept === "environment" ? "The program that started this page has set it, and that one wins over a saved key." : ""), getFrom, how,
     };
   });
@@ -84,21 +110,21 @@ export async function keyList(o: KeyOpts): Promise<Record<string, unknown>> {
   return { store: chosen, storeState: state === "unlocked" ? "open" : state === "locked" ? "locked" : "absent", keys: [...keys, ...accounts] };
 }
 
-async function askService(k: Key, o: KeyOpts): Promise<Omit<Tested, "tested">> {
-  const unknown = (why: string) => ({ works: "unknown" as const, why });
+async function askService(k: Key, o: KeyOpts): Promise<Found> {
+  if (k.name === "FIRECRAWL_API_KEY" && (await keyLayers(o.himmelRoot, ["FIRECRAWL_BASE_URL"], o.env)).layers.FIRECRAWL_BASE_URL !== "unset") return "server";
   const held = await (inBridge(k) ? bridgeKeysAsync([k.name], o.env) : resolveSecretsAsync(o.himmelRoot, [k.name, ...(k.with ?? [])], o.env)) as Record<string, string>;
   const key = held[k.name];
-  if (!key) return unknown("The key could not be read. Unlock the keyring, then test again.");
-  if (!store.validate(k.name, key).ok) return { works: "no", why: "What is saved does not look like a key." };
+  if (!key) return "unread";
+  if (!store.validate(k.name, key).ok) return "shape";
   const ask = k.ask!(key, { conf: confOf(o), held });
-  if ("why" in ask) return unknown(ask.why);
+  if (typeof ask !== "object") return ask;
   let r: Response;
   try { r = await o.fetch(ask.url, { headers: ask.headers, redirect: "manual", signal: AbortSignal.timeout(10_000) }); }
-  catch { return unknown(`${k.service} could not be reached.`); }
+  catch { return "unreached"; }
   const signedIn = r.headers.get("x-seraph-loginreason") ?? "OK";
-  if ((ask.no ?? [401]).includes(r.status) || (r.ok && signedIn !== "OK")) return { works: "no", why: `${k.service} does not accept this key.` };
-  if (r.ok) return { works: "yes", why: "" };
-  return unknown(r.status === 403 ? `${k.service} does not let this key ask who it belongs to, so the test cannot tell.` : `${k.service} gave no clear answer (${r.status}).`);
+  if ((ask.no ?? [401]).includes(r.status) || (r.ok && signedIn !== "OK")) return "refused";
+  if (r.ok) return "ok";
+  return r.status === 403 ? "silent" : r.status;
 }
 
 const asked = new Map<string, number>();
@@ -108,7 +134,23 @@ export async function keyTest(b: Record<string, unknown>, o: KeyOpts): Promise<A
   const at = o.now(), slot = `${o.results} ${k.name}`, wait = (asked.get(slot) ?? -Infinity) + 60_000 - at;
   if (wait > 0) return { status: 429, body: { error: `this key was tested just now; test it again in ${Math.ceil(wait / 1000)} s` } };
   asked.set(slot, at);
-  const result: Tested = { ...(await askService(k, o)), tested: new Date(at).toISOString() };
+  const result: Tested = { found: await askService(k, o), tested: new Date(at).toISOString() };
   keep(o.results, k.name, result);
-  return { status: 200, body: { name: k.name, ...result } };
+  return { status: 200, body: { name: k.name, ...say(result.found, k.service), tested: result.tested } };
+}
+
+export const TO_VAULT = /These keys of this computer are not in the vault yet and are copied there:(.*)/;
+export const FROM_VAULT = /These keys have another value in the vault, which is taken; the one here is kept for 7 days:(.*)/;
+/** POST /api/keys/connect, after the page's password: `himmel-secrets connect`, whose question comes back as 428 with the names. */
+export async function vaultConnect(b: Record<string, unknown>, o: KeyOpts): Promise<Answer> {
+  const gate = operatorCheck({ requireTty: false });
+  if (!gate.ok) return { status: 403, body: { error: `connecting a vault is operator-only: ${gate.reasons.join("; ")}` } };
+  const chosen = chosenStore(), yes = b.confirmed === true;
+  const r = await runChild(["bash", o.keyTool, "connect", ...(yes ? ["--yes"] : [])], { cwd: o.himmelRoot, env: o.env, timeoutMs: 180_000 });
+  const names = (of: RegExp) => (of.exec(r.stdout)?.[1] ?? "").split(" ").filter(Boolean);
+  const copy = names(TO_VAULT), replace = names(FROM_VAULT);
+  if (r.rc === 0) return { status: 200, body: { store: chosen, copied: copy, taken: [...r.stdout.matchAll(/^took (\w+) from the vault$/gm)].map((m) => m[1]) } };
+  if (!yes && copy.length + replace.length > 0) return { status: 428, body: { error: "keys are copied or replaced only after your yes", confirm: { copy, replace } } };
+  const said = r.stderr.trim().split("\n").pop()!.replace(/^himmel-secrets: /, "");
+  return { status: 409, body: { error: r.timedOut ? `${chosen} did not answer in time` : said || "the vault could not be connected" } };
 }

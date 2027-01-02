@@ -82,6 +82,7 @@ const WRITE_ROUTES: [string, unknown][] = [
   ["/api/config/protected", { path: "policy.limits.fleetCap", value: 2, seen: 3, password: "p" }],
   ["/api/config/key", { name: "JIRA_API_TOKEN", value: "v", password: "p" }],
   ["/api/keys/test", { name: "JIRA_API_TOKEN" }],
+  ["/api/keys/connect", { password: "p", confirmed: true }],
   ["/api/setup/secret", { name: "X", value: "v" }],
   ["/api/setup/account", { user: "u", password: "p" }],
   ["/api/setup/verify", {}],

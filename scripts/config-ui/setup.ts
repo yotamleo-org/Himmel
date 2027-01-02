@@ -12,7 +12,7 @@ import * as store from "../himmelctl/lib/secret-store.js";
 import { check as operatorCheck } from "../himmelctl/lib/operator-gate.js";
 import { readConfLayers } from "./conf-layers";
 import { telegramGroups } from "./telegram-groups";
-import { keyringState } from "../lib/resolve-secrets.mjs";
+import { keyringState, keyringUnlocked, putSecret, removeSecret } from "../lib/resolve-secrets.mjs";
 import { projectModeForge, projectModeIdRequired } from "../lib/project-mode.mjs";
 import manifest from "../himmelctl/lib/secrets-manifest.json";
 import { REDACTED } from "../himmelctl/lib/redact.js";
@@ -235,11 +235,22 @@ export function secretWrite(b: Record<string, unknown>, o: SetupOpts & { service
   return { status: 200, body: { name: e.name, status: store.detect(e.name, ctx).status }, audit: { action, target: e.name, ok: true } };
 }
 
+const VAULT_TOKEN = "HIMMEL_VAULT_TOKEN";
+function vaultTokenWrite(value: unknown, o: SetupOpts): SecretResult {
+  if (value !== null && (typeof value !== "string" || !/^\S+$/.test(value))) return fail(400, "the vault's token is one word without spaces");
+  const no = (error: string): SecretResult => ({ status: 409, body: { error }, audit: { action: value === null ? "secret.remove" : "secret.set", target: VAULT_TOKEN, ok: false } });
+  if (!keyringUnlocked(o.himmelRoot, o.env)) return no("the vault's token is kept only in the keyring, and the keyring is not open; unlock it, then try again");
+  const done = value === null ? removeSecret(o.himmelRoot, VAULT_TOKEN, o.env) : putSecret(o.himmelRoot, VAULT_TOKEN, value as string, o.env);
+  if (!done) return no("the keyring did not take the change; nothing was changed");
+  return { status: 200, body: { name: VAULT_TOKEN, stored: value !== null, store: value === null ? null : "keyring", done: value === null ? "removed" : "saved" }, audit: { action: value === null ? "secret.remove" : "secret.set", target: VAULT_TOKEN, ok: true } };
+}
+
 /** POST /api/config/key, after the page's password: one key saved (value) or removed (null). The answer says whether a key is stored and where, never its value. */
 export function keyWrite(b: Record<string, unknown>, o: SetupOpts): SecretResult {
   if (typeof b.name !== "string" || b.value === undefined) return fail(400, "name and value are needed");
   const gate = operatorCheck({ requireTty: false });
   if (!gate.ok) return fail(403, `a key is operator-only: ${gate.reasons.join("; ")}`);
+  if (b.name === VAULT_TOKEN) return vaultTokenWrite(b.value, o);
   const change = b.value === null ? { name: b.name, op: "remove" } : { name: b.name, op: "set", value: b.value };
   const had = secretState(b.name, ctxOf(o)).stored;
   const r = secretWrite(change, { ...o, serviceMode: false }, savable);
