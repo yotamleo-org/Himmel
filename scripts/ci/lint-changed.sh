@@ -4,7 +4,7 @@
 set -uo pipefail
 export OXLINT_FAIL_CLOSED=1
 lints=(history-comments new-ticket-ids new-comments go-comments env-values platform-dropped no-tmp-literal no-npx-test-tools
-    skill-size oxlint test-honesty shell-lint flag-parity exit-parity pip-hashes test-ratchet git-env-scrub swallowed-errors ruff)
+    skill-size oxlint test-honesty shell-lint flag-parity exit-parity pip-hashes test-ratchet git-env-scrub swallowed-errors quiet-grep-pipe ruff)
 
 die() { echo "lint-changed: $*" >&2; exit 2; }
 from_rules() {
@@ -84,6 +84,8 @@ run_lint() {
             bash "$gate/scripts/guardrails/check-git-env-scrub.sh" --files ${paths[@]+"${paths[@]}"} ;;
         swallowed-errors)
             from_rules scripts/lint/check-swallowed-errors.sh scripts/lib/prim.sh && bash "$gate/scripts/lint/check-swallowed-errors.sh" --range "$base" ;;
+        quiet-grep-pipe)
+            from_rules scripts/lint/check-quiet-grep-pipe.py && python3 -I "$gate/scripts/lint/check-quiet-grep-pipe.py" --range "$base" ;;
         ruff)
             from_rules scripts/lint/{check-ruff.sh,ruff.toml} && bash "$gate/scripts/lint/check-ruff.sh" --base "$base" ;;
         *) echo "no lint has this name" >&2; return 2 ;;

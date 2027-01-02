@@ -226,7 +226,7 @@ button.band-name{width:100%;padding:0;background:none;border:0;text-align:left;c
 .fleet-finished .fleet-who{flex-wrap:wrap;white-space:normal}
 .fleet-finished .fleet-name{font-size:12.5px}
 .fleet-finished .fleet-hops{border:0;padding:0}
-.fleet-finished .fleet-meta a,.fleet-cloud{color:var(--accent)}
+.fleet-finished .fleet-meta a{color:var(--accent)}
 .fleet-more-btn{margin-top:8px;font:var(--fs-xs) var(--font-ui);color:var(--accent);background:var(--surface);border:1px solid var(--rule-strong);border-radius:4px;padding:4px 10px;cursor:pointer}
 .fleet-head{color:var(--fg);text-decoration:none;min-width:0;overflow:hidden;text-overflow:ellipsis}
 a.fleet-head .fleet-name{text-decoration:underline;text-decoration-color:var(--line)}

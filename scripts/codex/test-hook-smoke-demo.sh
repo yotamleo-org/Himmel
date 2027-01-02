@@ -224,11 +224,11 @@ assert_rc 2 "--from a non-git dir exits 2" "nongit-from"
 
 BANNER_RE="$(sed -n "s/^BANNER_RE='\(.*\)'\$/\1/p" "$SMOKE")"
 if [ -n "$BANNER_RE" ]; then pass "BANNER_RE extracted from the script"; else fail "BANNER_RE not found in $SMOKE"; fi
-banner_hit() { printf '%s\n' "$1" | grep -i -qE "$BANNER_RE"; }
+banner_hit() { grep -i -qE "$BANNER_RE" <<< "$1"; }
 for s in \
     'codex-hook-adapter.sh hook (failed)' \
     'block-edit-on-main.sh hook timed out after 5s' \
-    'run-hook.cmd hook exited with code 1' \
+    'run-hook.sh hook exited with code 1' \
     'PreToolUse:Bash hook error: [node run-hook-with-bash.js]: refused' \
     'PreToolUse:Bash [node x.js] failed with non-blocking status code 3' \
     'Hook Failed: block-read-secrets.sh' \
