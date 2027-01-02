@@ -66,8 +66,11 @@ same_commit() {
     echo "the worktree moved on, its files do not go to a rented machine" >&2
     return 1
 }
-if [ -n "$worktree" ] && rented=$(bash "$HIMMEL_REPO/scripts/vm/boat/boat-pool.sh" lint-machine --billed --worktree "$worktree") && same_commit && copy_to instabox "$rented" 8; then :
-else named_machine || exit "$?"; fi
+rented_machine() {
+    [ -n "$worktree" ] || return 1
+    bash "$HIMMEL_REPO/scripts/vm/boat/boat-pool.sh" lint-machine --billed --worktree "$worktree" > "$folder/rented" && same_commit && copy_to instabox "$(cat "$folder/rented")" 8
+}
+rented_machine || named_machine || exit "$?"
 cat > "$folder/shellcheck" <<SHIM
 #!/usr/bin/env bash
 set -uo pipefail
