@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Promise: the pages that explain the daily work name no check that nothing starts, and describe no step of the older review and approval flow as today's.
-# selector: names docs/architecture.md docs/system-design.md docs/glossary.md scripts/testing/unwired-hooks-allowlist.txt docs/daily-loop.md docs/why-himmel.md docs/jarvis-subsystems.md docs/team.md docs/guide/second-model-review.md docs/guide/loops-and-graphs.html docs/guide/how-a-change-ships.html docs/configuration.md docs/handover/afk-mode.md
+# selector: names docs/architecture.md docs/system-design.md docs/glossary.md scripts/testing/unwired-hooks-allowlist.txt docs/daily-loop.md docs/team.md docs/guide/second-model-review.md docs/guide/loops-and-graphs.html docs/guide/how-a-change-ships.html docs/configuration.md docs/handover/afk-mode.md
 # Usage: bash scripts/docs/test-overview-pages-true.sh [<docs folder>]
 set -uo pipefail
 
@@ -44,7 +44,7 @@ else
   bad "the list of checks that nothing starts can be read" "$(wc -l < "$TMP/idle") names from $ALLOW"
 fi
 
-for page in architecture system-design glossary daily-loop why-himmel jarvis-subsystems guide/second-model-review team; do
+for page in architecture system-design glossary daily-loop guide/second-model-review team; do
   if [ ! -s "$DOCS/$page.md" ]; then bad "$page: page is there" "$DOCS/$page.md"; continue; fi
   found="$(named "$DOCS/$page.md" | tr '\n' ' ')"
   if [ -z "$found" ]; then ok "$page: no check is named that nothing starts"; else bad "$page: no check is named that nothing starts" "$found"; fi
@@ -52,7 +52,7 @@ for page in architecture system-design glossary daily-loop why-himmel jarvis-sub
   if [ -z "$found" ]; then ok "$page: no step of the older approval flow"; else bad "$page: no step of the older approval flow" "$found"; fi
 done
 
-for page in daily-loop.md why-himmel.md jarvis-subsystems.md team.md guide/second-model-review.md guide/loops-and-graphs.html handover/afk-mode.md; do
+for page in daily-loop.md team.md guide/second-model-review.md guide/loops-and-graphs.html handover/afk-mode.md; do
   if [ ! -s "$DOCS/$page" ]; then bad "$page: page is there" "$DOCS/$page"; continue; fi
   found="$(old_review "$DOCS/$page")"
   if [ -z "$found" ]; then ok "$page: no word of the older review panel"; else bad "$page: no word of the older review panel" "$found"; fi

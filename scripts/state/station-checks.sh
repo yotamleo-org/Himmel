@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# station-checks.sh — red main, stuck pull requests, forgotten machines and failed timer jobs, reported to the live chief; reads only, Linux only.
+# station-checks.sh — red main, stuck pull requests, forgotten machines and failed timer jobs, reported to the live chief, a stuck pull request first to the thread that made it; reads only, Linux only.
 # usage: station-checks.sh run [--repo DIR]
 # shellcheck disable=SC2016,SC2329
 set -uo pipefail
@@ -17,7 +17,9 @@ STALL="${STATION_CHECK_STALL:-$ROOT/scripts/handover/chief-kit/pr-stall.sh}"
 VMLEASE="${STATION_CHECK_VMLEASE:-$ROOT/scripts/vm/vm-lease.sh}"
 SEND="${STATION_CHECK_SEND:-$ROOT/scripts/t3/t3-send.sh}"
 CHIEFS="${STATION_CHECK_CHIEFS:-${HOME:?}/.himmel/state/cp/chief-target.json}"
+T3_DB="${STATION_CHECK_T3_DB:-${T3CODE_HOME:-${HOME:?}/.t3}/userdata/statev2.sqlite}"
 UNREADABLE_AFTER=3
+STUCK_FOR=3600
 MAX_SENDS=5
 GCP_MIN=45
 TAB="$(printf '\t')"
@@ -40,7 +42,7 @@ finding() {
         sent=3
     fi
     count=$((count + 1))
-    [ "$sent" != 2 ] || sent=1
+    case "$sent" in 2) sent=1 ;; 5) sent=4 ;; esac
     printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$id" "$sig" "$count" "$sent" "$first" "$sticky" "$3" "$(clean "$4")" >>"$NEW" || { BAD=1; return 1; }
 }
 
@@ -65,6 +67,17 @@ chief_thread() {
     jq -re --arg n "$slug" '[.chiefs[] | select(.mode == "t3" and .state == "active" and .primary == true and (.nwo | ascii_downcase) == ($n | ascii_downcase)) | .threadId] | first // empty' "$CHIEFS" 2>/dev/null
 }
 
+builder_thread() {
+    local slug
+    slug="$(origin_slug)"
+    [[ "$slug" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ && "$1" =~ ^[0-9]+$ ]] || return 1
+    sqlite3 -readonly -cmd '.timeout 5000' "$T3_DB" "SELECT t.thread_id FROM orchestration_v2_projection_threads t, json_each(t.payload_json, '\$.pullRequests') l
+        WHERE t.deleted_at IS NULL AND t.archived_at IS NULL AND t.thread_id <> '$(chief_thread | tr -d "'")'
+          AND json_extract(l.value, '\$.number') = $1 AND lower(json_extract(l.value, '\$.repository')) = lower('$slug')
+          AND COALESCE(json_extract(t.payload_json, '\$.settledOverride'), CASE WHEN json_extract(t.payload_json, '\$.settledAt') IS NULL THEN 'open' ELSE 'settled' END) <> 'settled'
+        ORDER BY json_extract(l.value, '\$.source') = 'created' DESC, json_extract(l.value, '\$.linkedAt') LIMIT 1" 2>/dev/null </dev/null | grep .
+}
+
 not_delivered() {
     printf '%s\n' "$1" >"$STATE_DIR/send.why"
     echo "station-checks: not delivered ($1); kept for the next run: $2"
@@ -72,17 +85,60 @@ not_delivered() {
 }
 
 deliver() {
-    local text="$1" key="$2" thread rc=0
+    local text="$1" key="$2" thread="${3:-}" rc=0
     if [ -z "${STATION_CHECK_SEND:-}" ] && ! bash "$ROOT/scripts/lib/test-run-guard" check --quiet --real station-checks-send >/dev/null 2>&1; then
         not_delivered "the test guard refused a real send" "$text"; return
     fi
-    thread="$(chief_thread)" || { not_delivered "no running chief is registered" "$text"; return; }
+    [ -n "$thread" ] || thread="$(chief_thread)" || { not_delivered "no running chief is registered" "$text"; return; }
     printf 'Station check: %s\n' "$text" | timeout -k 5 "$(limit 60)" bash "$SEND" --idempotency-key "$key" --refuse-settled "$thread" - >/dev/null 2>&1 9>&- || rc=$?
     [ "$rc" = 0 ] || not_delivered "t3-send exit $rc" "$text"
 }
 
+send_each() {
+    local id sig count sent first sticky need text over sends=0
+    while IFS="$TAB" read -r id sig count sent first sticky need text; do
+        if [ "$sent" = 2 ] && [ "$sends" -lt "$MAX_SENDS" ]; then
+            sends=$((sends + 1))
+            over="${text%%. *}"
+            ! deliver "This is over, the check no longer finds it: ${over%.}." "station-check:$name:$id:$sig:$first:over" || continue
+        elif { [ "$sent" = 0 ] || [ "$sent" = 3 ]; } &&[ "$count" -ge "$need" ] && [ "$sends" -lt "$MAX_SENDS" ]; then
+            sends=$((sends + 1))
+            ! deliver "$text" "station-check:$name:$id:$sig:$first" || sent=1
+        fi
+        printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$id" "$sig" "$count" "$sent" "$first" "$sticky" "$need" "$text" >>"$WORK" || return 1
+    done <"$NEW" # read-sink-ok: the script's own new-state file, a fixed name in its state directory
+}
+
+send_stalls() {
+    local id sig count sent first sticky need text over thread why told all="" keys="" sends=0 now
+    now="$(date +%s)"
+    : >"$WORK.chief" || return 1
+    while IFS="$TAB" read -r id sig count sent first sticky need text; do
+        why=""
+        over="${text%%. *}"
+        case "$sent" in
+            2) continue ;;
+            5) why="This is over, the check no longer finds it: ${over%.}." ;;
+            0 | 3)
+                if [ "$id" = unreadable ]; then why="$text"
+                elif ! thread="$(builder_thread "${id#pr-}")"; then why="$text No open thread has it."
+                elif [ "$sends" -lt "$MAX_SENDS" ]; then
+                    sends=$((sends + 1))
+                    ! deliver "$text" "station-check:$name:$id:$sig:$first" "$thread" || sent=1
+                fi ;;
+        esac
+        if [ -z "$why" ] && [ "$sent" != 4 ] && [ $((now - first)) -ge "$STUCK_FOR" ]; then why="$text Still stuck on the same version after 60 minutes."; fi
+        [ -z "$why" ] || { all="$all"$'\n'"- $why"; keys="$keys $id:$sig:$first:$sent"; }
+        printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$id" "$sig" "$count" "$sent" "$first" "$sticky" "$need" "$text" >>"$WORK" || return 1
+        [ -z "$why" ] || printf '%s\n' "$id" >>"$WORK.chief" || return 1
+    done <"$NEW" # read-sink-ok: the script's own new-state file, a fixed name in its state directory
+    told=0
+    [ -z "$all" ] || ! deliver "Stuck pull requests:$all" "station-check:$name:chief:$(tag_of "$keys")" || told=1
+    awk -F'\t' -v OFS='\t' -v told="$told" 'FILENAME == ARGV[1] { chief[$1] = 1; next } told && ($1 in chief) { if ($4 == 5) next; $4 = 4 } !told && ($1 in chief) && $4 == 1 { $4 = 6 } { print }' "$WORK.chief" "$WORK" >"$NEW" && mv -f "$NEW" "$WORK" && rm -f "$WORK.chief"
+}
+
 run_check() {
-    local name="$1" what="$2" reader="$3" fails=0 sends=0 id sig count sent first sticky need text over
+    local name="$1" what="$2" reader="$3" send="${4:-send_each}" fails=0
     OLD="$STATE_DIR/$name.tsv"; NEW="$STATE_DIR/$name.tsv.new"; WORK="$STATE_DIR/$name.out"
     BAD=0; TRIED=""
     if ! { [ -f "$OLD" ] || : >"$OLD"; } || ! : >"$NEW"; then unsaved "$what"; return 1; fi
@@ -92,7 +148,7 @@ run_check() {
         fails=0
         [ "$BAD" = 0 ] || { unsaved "$what"; return 1; }
         awk -F'\t' -v name="$name" 'FILENAME == ARGV[1] { have[$1] = 1; next } $4 == 0 && $3 >= $7 && $6 != 1 && !($1 in have) { print "station-checks: found, NOT sent, cause gone " name " " $1 " " $8 }' "$NEW" "$OLD" || { unsaved "$what"; return 1; }
-        awk -F'\t' -v OFS='\t' 'FILENAME == ARGV[1] { seen[$1] = 1; next } $1 in seen { next } $6 == 1 && $4 == 0 { print; next } $6 != 1 && $4 > 0 { $4 = 2; print }' "$NEW" "$OLD" >"$WORK" || { unsaved "$what"; return 1; }
+        awk -F'\t' -v OFS='\t' 'FILENAME == ARGV[1] { seen[$1] = 1; next } $1 in seen { next } $6 == 1 && $4 == 0 { print; next } $6 != 1 && $4 > 0 { $4 = $4 == 4 || $4 == 5 ? 5 : 2; print }' "$NEW" "$OLD" >"$WORK" || { unsaved "$what"; return 1; }
     else
         fails=$((fails + 1))
         TRIED=""
@@ -111,17 +167,7 @@ run_check() {
             printf '%s\n' "$TRIED" | atomic_write "$STATE_DIR/why.tried"; } || RC=1
     fi
     : >"$WORK" || { unsaved "$what"; return 1; }
-    while IFS="$TAB" read -r id sig count sent first sticky need text; do
-        if [ "$sent" = 2 ] && [ "$sends" -lt "$MAX_SENDS" ]; then
-            sends=$((sends + 1))
-            over="${text%%. *}"
-            ! deliver "This is over, the check no longer finds it: ${over%.}." "station-check:$name:$id:$sig:$first:over" || continue
-        elif { [ "$sent" = 0 ] || [ "$sent" = 3 ]; } &&[ "$count" -ge "$need" ] && [ "$sends" -lt "$MAX_SENDS" ]; then
-            sends=$((sends + 1))
-            ! deliver "$text" "station-check:$name:$id:$sig:$first" || sent=1
-        fi
-        printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$id" "$sig" "$count" "$sent" "$first" "$sticky" "$need" "$text" >>"$WORK" || { unsaved "$what"; return 1; }
-    done <"$NEW" # read-sink-ok: the script's own new-state file, a fixed name in its state directory
+    "$send" || { unsaved "$what"; return 1; }
     atomic_write "$OLD" <"$WORK" || RC=1 # read-sink-ok: the script's own scratch file, a fixed name in its state directory
     rm -f "$NEW" "$WORK"
 }
@@ -222,7 +268,7 @@ read_stall() {
             *) what="in a way this check does not know. Look at the pull request" ;;
         esac
         [ "$label" = - ] && label="" || label=" Worker: $(shown "$label" "with an unusual name")."
-        finding "pr-$num" "$classes:$head" 1 "Pull request $num is stuck: $what.$label"
+        finding "pr-$num" "${head:-${classes%%,*}}" 1 "Pull request $num is stuck: $what.$label"
     done <"$out" # read-sink-ok: the pr-stall output this function wrote to a fixed name in its state directory
     return 0
 }
@@ -349,14 +395,14 @@ if [ -f "$STATE_DIR/red-main.tsv" ] && grep -q '^run-[0-9]' "$STATE_DIR/red-main
         mv -f "$STATE_DIR/red-main.tsv.id" "$STATE_DIR/red-main.tsv"; } || { rm -f "$STATE_DIR/red-main.tsv.id"; RC=1; }
 fi
 run_check red-main "red main check" read_red_main
-run_check stalled-prs "stuck pull request check" read_stall
+run_check stalled-prs "stuck pull request check" read_stall send_stalls
 run_check vbox "VirtualBox machine check" read_vbox
 run_check gcp "Google machine check" read_gcp
 run_check gcp-runners "Google CI runner check" read_gcp_runners
 run_check failed-jobs "timer job check" read_failed_jobs
 run_check red-why "red main postmortem" read_red_why
 
-owed="$(awk -F'\t' '$4 == 2 || (($4 == 0 || $4 == 3) && $3 >= $7) { n++ } END { print n + 0 }' "$STATE_DIR"/*.tsv)" || { owed=unknown; RC=1; }
+owed="$(awk -F'\t' '$4 == 2 || $4 == 5 || $4 == 6 || (($4 == 0 || $4 == 3) && $3 >= $7) { n++ } END { print n + 0 }' "$STATE_DIR"/*.tsv)" || { owed=unknown; RC=1; }
 why=""
 [ ! -s "$STATE_DIR/send.why" ] || why="$(cat "$STATE_DIR/send.why")"
 if [ "$owed" != 0 ]; then

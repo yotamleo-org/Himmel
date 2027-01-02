@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: The printed advice for dropping a landed worktree first names the ignored files in it and removes it through clean.sh, never with the bare git command (https://git-scm.com).
 # verify: fix
-# mutate: scripts/unlanded-work.sh::git -C %q status --short --ignored
+# mutate: scripts/doctor/unlanded.mjs::status --short --ignored --untracked-files=all
 # not-shown: the other three texts that carry the same advice, which their own check covers, and the removal itself (https://git-scm.com)
 set -u
 

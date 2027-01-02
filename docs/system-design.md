@@ -63,9 +63,6 @@ checks; what each agent gets is in
   existing repo in one step; the observability stack, the Telegram bridge and the
   vault tooling are separate, optional bring-ups.
 
-The case for these goals, with the failure modes behind each, is argued in
-[`why-himmel.md`](why-himmel.md).
-
 ---
 
 ## 2. The parts
@@ -282,7 +279,6 @@ Every check with its off switch is in
 
 | If you want | Read |
 |---|---|
-| The case for the harness and the failure modes behind it | [`why-himmel.md`](why-himmel.md) |
 | To get it running | [`getting-started.md`](getting-started.md) |
 | One full loop with every hook explained where it fires | [`daily-loop.md`](daily-loop.md) |
 | The structural diagrams | [`architecture.md`](architecture.md) |
