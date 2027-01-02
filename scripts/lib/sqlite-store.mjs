@@ -170,7 +170,8 @@ export function openStore(path, { schema: name, mode = 'read', dirs } = {}) {
   for (const side of [`${path}-wal`, `${path}-shm`]) checkFile(side);
   if (fresh && mode !== 'create') throw new StoreError('unavailable', `${path} does not exist`);
   if (fresh) createFile(path);
-  const db = new DatabaseSync(path, { readOnly: mode === 'read' });
+  const appleSqlite = process.platform === 'darwin' && Boolean(process.versions.bun);
+  const db = new DatabaseSync(path, { readOnly: mode === 'read' && !appleSqlite });
   try {
     db.exec(`PRAGMA busy_timeout = ${schema.busyMs}`);
     db.exec('PRAGMA foreign_keys = ON');
