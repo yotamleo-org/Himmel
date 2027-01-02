@@ -229,7 +229,7 @@ hourly station job runs it. `--ticket KEY-1` prints one ticket.
   ticket in a sentence. Before the first one, the ticket in the thread's title. A turn that
   worked on several tickets is split by the number of its commands for each. What names none
   stays `no ticket`. Only keys of known projects count (the Jira copies on this computer and
-  `JIRA_PROJECT_KEY`).
+  the setting `JIRA_PROJECT_KEY`).
 - **Dollars** are list prices, not a bill. A turn whose model has no price counts in
   `unpriced`, one whose provider reports no use in `silent`, never as 0 dollars.
 - **Hours with work** are the five-minute blocks in which a command of the ticket started.

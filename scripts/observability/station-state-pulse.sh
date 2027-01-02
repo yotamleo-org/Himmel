@@ -28,6 +28,8 @@ PATH_RE='^/[A-Za-z0-9._/@+-]+$'
 . "$HERE/../lib/flock.sh" || exit 2
 # shellcheck source=../lib/crontab-locked-rmw.sh
 . "$HERE/../lib/crontab-locked-rmw.sh" || exit 2
+# shellcheck source=../lib/resolve-bun.sh
+. "$HERE/../lib/resolve-bun.sh" || exit 2
 # shellcheck source=../lib/canon-path.sh
 . "$HERE/../lib/canon-path.sh" || exit 2
 # shellcheck source=../cadence-cron.sh
@@ -381,15 +383,13 @@ step_usage() {
 }
 
 step_ticket_use() {
-    local repo="$1" use bun key
+    local repo="$1" use bun
     use=("${PULSE_TICKET_USE:-}")
     if [ -z "${use[0]}" ]; then
-        bun="$(. "$repo/scripts/lib/resolve-bun.sh" 2>/dev/null && resolve_bun)" || bun=""
-        if [ -z "$bun" ]; then step_skip ticket_use "no-bun"; return 0; fi
+        if ! bun="$(resolve_bun)"; then step_skip ticket_use "no-bun"; return 0; fi
         use=("$bun" run "$repo/scripts/config-ui/ticket-use.ts")
     fi
-    key="$(. "$repo/scripts/lib/jira-project.sh" >/dev/null 2>&1 && jira_project_key 2>/dev/null)" || key=""
-    step_run ticket_use 90 env JIRA_PROJECT_KEY="$key" HIMMEL_USAGE_STORE="${HIMMEL_USAGE_STORE:-$STATE_DIR/usage}" nice -n 10 "${use[@]}" --budget-seconds 45
+    step_run ticket_use 60 env HIMMEL_USAGE_STORE="${HIMMEL_USAGE_STORE:-$STATE_DIR/usage}" nice -n 10 "${use[@]}" --budget-seconds 30
 }
 
 step_chief_load() {

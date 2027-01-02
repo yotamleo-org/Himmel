@@ -203,6 +203,27 @@ function localDay(zone: string | undefined): (at: string) => string | null {
   };
 }
 
+/** One turn's tokens; what its helpers used is added, split between new and cached input like the turn's own. */
+function tokensOf(usage: string | null) {
+  let u: Record<string, unknown> | null = null;
+  try { u = usage ? JSON.parse(usage) : null; } catch { u = null; }
+  const partial = u?.usageStatus === "partial";
+  let avail = u?.usageStatus === "complete";
+  const helper = (u?.otherUsage ?? null) as { inputTokens?: unknown; outputTokens?: unknown } | null;
+  if (partial && [u!.inputTokens, u!.outputTokens, u!.cachedInputTokens, u!.cacheCreationTokens, helper?.inputTokens, helper?.outputTokens].some((n) => count(n) > 0)) avail = true;
+  const input = avail ? count(u!.inputTokens) : 0, cached = avail ? count(u!.cachedInputTokens) : 0, written = avail ? count(u!.cacheCreationTokens) : 0;
+  let fresh = Math.max(0, input - cached - written), read = cached, wrote = written, out = avail ? count(u!.outputTokens) : 0;
+  const other = avail ? helper : null;
+  const otherIn = Math.floor(count(other?.inputTokens)), otherOut = Math.floor(count(other?.outputTokens));
+  const own = fresh + cached + written;
+  if (otherIn) {
+    const moreRead = own ? Math.round((otherIn * cached) / own) : 0, moreWrote = own ? Math.min(Math.round((otherIn * written) / own), otherIn - moreRead) : 0;
+    read += moreRead; wrote += moreWrote; fresh += otherIn - moreRead - moreWrote;
+  }
+  out += otherOut;
+  return { avail, partial: avail && partial, helpers: otherIn + otherOut > 0, ownInput: own, in: fresh, out, cache_read: read, cache_write: wrote };
+}
+
 export function readT3Turns(env: Env, since = ""): T3Turn[] | null {
   const file = t3File(env);
   if (!file || !existsSync(file)) return null;
@@ -232,25 +253,9 @@ export function readT3Turns(env: Env, since = ""): T3Turn[] | null {
     for (const r of rows) {
       const day = dayOf(String(r.at));
       if (!day || !DAY_RE.test(day) || typeof r.driver !== "string" || !r.driver) continue;
-      let u: Record<string, unknown> | null = null;
-      try { u = r.usage ? JSON.parse(r.usage) : null; } catch { u = null; }
-      const partial = u?.usageStatus === "partial";
-      let avail = u?.usageStatus === "complete";
-      const helper = (u?.otherUsage ?? null) as { inputTokens?: unknown; outputTokens?: unknown } | null;
-      if (partial && [u!.inputTokens, u!.outputTokens, u!.cachedInputTokens, u!.cacheCreationTokens, helper?.inputTokens, helper?.outputTokens].some((n) => count(n) > 0)) avail = true;
-      const input = avail ? count(u!.inputTokens) : 0, cached = avail ? count(u!.cachedInputTokens) : 0, written = avail ? count(u!.cacheCreationTokens) : 0;
-      let fresh = Math.max(0, input - cached - written), read = cached, wrote = written, out = avail ? count(u!.outputTokens) : 0;
-      const other = avail ? helper : null;
-      const otherIn = Math.floor(count(other?.inputTokens)), otherOut = Math.floor(count(other?.outputTokens));
-      const own = fresh + cached + written;
-      if (otherIn) {
-        const moreRead = own ? Math.round((otherIn * cached) / own) : 0, moreWrote = own ? Math.min(Math.round((otherIn * written) / own), otherIn - moreRead) : 0;
-        read += moreRead; wrote += moreWrote; fresh += otherIn - moreRead - moreWrote;
-      }
-      out += otherOut;
       turns.push({
-        id: r.id, run: r.run, ended: String(r.at), day, thread: r.thread, title: r.title ?? "", session: typeof r.session === "string" && r.session ? r.session : null, driver: r.driver, model: typeof r.model === "string" && r.model ? r.model : null, avail,
-        partial: avail && partial, helpers: otherIn + otherOut > 0, ownInput: own, in: fresh, out, cache_read: read, cache_write: wrote, ttl1h: (r.ttl ?? 0) >= 3_600_000,
+        id: r.id, run: r.run, ended: String(r.at), day, thread: r.thread, title: r.title ?? "", session: typeof r.session === "string" && r.session ? r.session : null, driver: r.driver, model: typeof r.model === "string" && r.model ? r.model : null,
+        ...tokensOf(r.usage), ttl1h: (r.ttl ?? 0) >= 3_600_000,
       });
     }
     return turns;

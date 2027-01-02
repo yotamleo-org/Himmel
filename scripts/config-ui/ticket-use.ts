@@ -7,6 +7,7 @@ import { openReadOnly } from "../state/open-readonly.mjs";
 import { loadPrices } from "../lanes/model-price.mjs";
 import { readT3Turns, storeFile, t3Dollars, t3File, type T3Turn } from "./cost";
 import { mirroredProjects } from "./projects";
+import { settingsEnv } from "./tracker-sources";
 
 type Env = Record<string, string | undefined>;
 export const NO_TICKET = "no ticket";
@@ -133,12 +134,12 @@ export function readTicketUse(env: Env): { rows: UseRow[]; tickets: Map<string, 
 
 if (import.meta.main) {
   const arg = (flag: string) => { const i = process.argv.indexOf(flag); return i < 0 ? undefined : process.argv[i + 1]; };
-  const ticket = arg("--ticket");
+  const env = settingsEnv(join(import.meta.dir, "..", ".."), process.env), ticket = arg("--ticket");
   if (ticket) {
-    const t = readTicketUse(process.env)?.tickets.get(ticket);
+    const t = readTicketUse(env)?.tickets.get(ticket);
     console.log(t ? `${ticket}: ${t.usd.toFixed(2)} dollars at list prices (not a bill), ${t.hours.toFixed(1)} hours with work, ${t.unpriced} turns without a price, ${t.silent} turns without use reported` : `${ticket}: nothing recorded`);
   } else {
-    const r = collectTicketUse(process.env, Number(arg("--budget-seconds") ?? Infinity) * 1000);
-    console.log(r.state === "nostore" ? "no T3 Code store on this computer" : `${r.state}, closed up to ${r.until}, ${readTicketUse(process.env)?.tickets.size ?? 0} tickets`);
+    const r = collectTicketUse(env, Number(arg("--budget-seconds") ?? Infinity) * 1000);
+    console.log(r.state === "nostore" ? "no T3 Code store on this computer" : `${r.state}, closed up to ${r.until}, ${readTicketUse(env)?.tickets.size ?? 0} tickets`);
   }
 }
