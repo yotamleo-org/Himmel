@@ -6,7 +6,8 @@ session transcripts (`~/.claude/projects/**/*.jsonl`) with no model call.
 alerts. Scheduling and removing the cadence: [`docs/cadences.md`](../cadences.md).
 
 `hit = cache_read / (cache_read + cache_creation + input)`, rows deduped by
-message id. Roles: `console`, `worker`, `subagent`, `bridge`, `other` (same
+message id, and the rows a forked session copied from its parent
+(`forkedFrom`) left out, so each request counts once. Roles: `console`, `worker`, `subagent`, `bridge`, `other` (same
 classifier as the research baseline; history rows and alert keys written before
 the rename say `leg` and are not read as `worker`). Two windows: RECENT (default last 24 h)
 and BASELINE (the 7 days before it), cut by turn timestamp.
