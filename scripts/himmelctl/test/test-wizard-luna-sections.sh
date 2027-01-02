@@ -348,17 +348,21 @@ Object.defineProperty(process, 'platform', { value: 'linux', configurable: true 
 const lin = ap.buildSummary(answers, [], { dryRun: true });
 Object.defineProperty(process, 'platform', { value: 'darwin', configurable: true });
 const mac = ap.buildSummary(answers, [], { dryRun: true });
-console.log(JSON.stringify({ lin, mac }));
+Object.defineProperty(process, 'platform', { value: 'freebsd', configurable: true });
+const other = ap.buildSummary(answers, [], { dryRun: true });
+console.log(JSON.stringify({ lin, mac, other }));
 ")
 echo "$outV11e" | jq -e '.lin.planned | any(.[]; contains("telegram-bridge.service") and contains("systemd") and contains("linger"))' >/dev/null \
   || fail "V11e [codex-2]: linux dry-run should name the telegram-bridge.service systemd unit + linger (got: $outV11e)"
 echo "$outV11e" | jq -e '.lin.planned | any(.[]; contains("scheduled task"))' >/dev/null \
   && fail "V11e [codex-2]: linux dry-run must NOT claim a scheduled task -- that is not the linux artifact (got: $outV11e)"
-echo "$outV11e" | jq -e '.mac.manual | any(.[]; (.what | contains("not supported on this platform")) and (.what | contains("darwin")))' >/dev/null \
+echo "$outV11e" | jq -e '.mac.planned | any(.[]; contains("would install (a LaunchAgent (com.himmel.telegram-bridge))"))' >/dev/null \
+  || fail "V11e: the macOS dry-run should name the LaunchAgent (got: $outV11e)"
+echo "$outV11e" | jq -e '.other.manual | any(.[]; (.what | contains("not supported on this platform")) and (.what | contains("freebsd")))' >/dev/null \
   || fail "V11e [codex-2]: an unsupported platform's dry-run should say so plainly rather than claim an install (got: $outV11e)"
-echo "$outV11e" | jq -e '.mac.planned | any(.[]; contains("would install (systemd") or contains("would install (HimmelTelegramBridge"))' >/dev/null \
+echo "$outV11e" | jq -e '.other.planned | any(.[]; contains("would install ("))' >/dev/null \
   && fail "V11e [codex-2]: an unsupported platform must NEVER claim it would install persistence (got: $outV11e)"
-echo "ok: V11e [codex-2] the --dry-run bridge-persistence text platform-branches (linux systemd+linger / other unsupported), never claims the wrong artifact"
+echo "ok: V11e [codex-2] the --dry-run bridge-persistence text platform-branches (linux systemd+linger / macOS LaunchAgent / other unsupported), never claims the wrong artifact"
 
 outV11f=$("$node_bin" -e "
 const ap = require('$adopter_profile_lib_w');
@@ -424,18 +428,23 @@ Object.defineProperty(process, 'platform', { value: 'linux', configurable: true 
 const linArtifact = ap.bridgePersistenceArtifact();
 Object.defineProperty(process, 'platform', { value: 'darwin', configurable: true });
 const macArtifact = ap.bridgePersistenceArtifact();
+Object.defineProperty(process, 'platform', { value: 'freebsd', configurable: true });
+const otherArtifact = ap.bridgePersistenceArtifact();
 console.log(JSON.stringify({
   lin: linArtifact === null ? null : promptText(linArtifact),
-  mac: macArtifact,
+  mac: macArtifact === null ? null : promptText(macArtifact),
+  other: otherArtifact,
 }));
 ")
 echo "$outV11h" | jq -e '.lin | contains("systemd") and contains("telegram-bridge.service") and contains("linger")' >/dev/null \
   || fail "V11h: the linux consent prompt should name the systemd --user unit AND linger (got: $outV11h)"
 echo "$outV11h" | jq -e '.lin | contains("scheduled task")' >/dev/null \
   && fail "V11h: the linux consent prompt must NOT claim a scheduled task -- that is not the linux artifact (got: $outV11h)"
-echo "$outV11h" | jq -e '.mac == null' >/dev/null \
+echo "$outV11h" | jq -e '.mac // "" | contains("LaunchAgent") and contains("com.himmel.telegram-bridge")' >/dev/null \
+  || fail "V11h: the macOS consent prompt should name the LaunchAgent (got: $outV11h)"
+echo "$outV11h" | jq -e '.other == null' >/dev/null \
   || fail "V11h: an unsupported platform must resolve to null (no artifact) -- bin.js skips the consent prompt entirely on null rather than promise an install that will never happen (got: $outV11h)"
-echo "ok: V11h the bridge-persistence consent prompt names the systemd unit + linger on linux, and promises no install (prompt skipped) on an unsupported platform"
+echo "ok: V11h the bridge-persistence consent prompt names the systemd unit + linger on linux and the LaunchAgent on macOS, and promises no install (prompt skipped) on an unsupported platform"
 
 stubV1="$work/stubV1"; mkdir -p "$stubV1"
 pathV1=$(build_path "$stubV1" bash jq python3 npm -- python)
