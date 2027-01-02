@@ -815,10 +815,11 @@ merge.
 
 Commits and pull request titles have the form `type: what changed`. This is
 [Conventional Commits](https://www.conventionalcommits.org), the common standard:
-the history stays clear and release notes can be made from it. It is on for a new
-project. Switch it off with `himmelctl config set commit.conventional off` in the
-folder of the project. A project with its own commit rule (commitlint, gitlint or
-commitizen) keeps that rule: Himmel then does not check the form, unless you turn
+the history stays clear and release notes can be made from it. It is on by
+default, which means: when nobody chose. A choice for the whole computer counts for
+new projects too, and a project can choose otherwise. Switch it off with
+`himmelctl config set commit.conventional off` in the folder of the project. A project with its own commit rule (commitlint or
+gitlint) keeps that rule: Himmel then does not check the form, unless you turn
 it on.
 
 **`tracker=none` and CI.** With no tracker the resolver prints

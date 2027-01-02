@@ -147,7 +147,7 @@ The accepted value depends on the path:
 | `hooks.plugin.<name>` | `on` / `off` | Opt-in hook plugins; set-only, runs `claude plugin enable` or `disable` |
 | `commit.tracker` | `jira` / `github` / `local` / `none` | The ticket system. In the folder of a project it counts for that project only (`.himmel/project.conf` there), elsewhere for the whole computer; `github` only in a project whose address is on GitHub |
 | `commit.ticketIdRequired` | `on` / `off` | Whether a commit needs a ticket reference; saved in the same place |
-| `commit.conventional` | `on` / `off` | Whether commits and pull request titles follow Conventional Commits; saved in the same place |
+| `commit.conventional` | `on` / `off` | Whether commits and pull request titles follow Conventional Commits. On by default means: when nobody chose; a choice for the whole computer counts for new projects too; saved in the same place |
 | `handover.root` | an absolute directory | `HANDOVER_DIR`, created if missing |
 | `luna.vaultPath` | an existing absolute directory | `LUNA_VAULT_PATH` |
 | `himmel.repo` | an existing absolute directory | `HIMMEL_REPO` |
