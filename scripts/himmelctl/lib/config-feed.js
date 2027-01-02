@@ -184,11 +184,9 @@ function itemRows(ctx) {
 }
 
 const DOCTOR_HEALTH = { FAIL: 'fail', WARN: 'warn', INFO: 'info', OK: 'ok' };
-// The checks whose answer matters within the hour: is a guard off, is the search down, is this computer stuck.
 const DOCTOR_QUICK = ['C13', 'C45', 'C47', 'C48', 'C77', 'C148'];
-const DOCTOR_DAY_MS = 26 * 3600 * 1000; // a day, and time for the daily run to end
+const DOCTOR_DAY_MS = 26 * 3600 * 1000;
 
-// The rows the doctor saved (scripts/doctor-counts.sh), or null where a full run is due.
 function savedDoctor() {
   const dir = process.env.HIMMEL_DOCTOR_STATE_DIR || path.join(homeDir(), '.himmel', 'state', 'doctor-cadence');
   const saved = readJson(path.join(dir, 'report.json'));
@@ -197,7 +195,6 @@ function savedDoctor() {
 
 const checkOf = (id) => id.split('-')[0];
 
-// The checks the caller named as doctor:C8-cadence, or null where it named none.
 function askedChecks(itemIds) {
   const asked = (itemIds || []).filter((i) => /^doctor:C\d+/.test(i)).map((i) => checkOf(i.slice('doctor:'.length)));
   return asked.length > 0 ? [...new Set(asked)] : null;

@@ -570,8 +570,8 @@ per new conflict or no-ci token and keeps its saved set on ?.
 doctor=<id>[,<id>...] is the WARN and FAIL check ids of `himmel-doctor.sh --json`,
 sorted, as the last run saved them (TICK_DOCTOR_REPORT, default
 ~/.himmel/state/doctor-cadence/report.json); the tick starts no run of its own. Absent when the doctor
-is clean, TICK_DOCTOR_TTL_MIN is 0 or there is no report; ? when it cannot be read or its last full run
-is more than 26 hours old. chief-wait.sh wakes once per id new to its marker and keeps its saved set on ?.
+is clean or TICK_DOCTOR_TTL_MIN is 0; ? when there is no report (an update removes it), it cannot be read
+or its last full run is more than 26 hours old. chief-wait.sh wakes once per id new to its marker and keeps its saved set on ?.
 
 `ACTION unsigned-design <KEY> (<document>): ...` is one line per design a WARN row of the doctor's
 C119 check names (a design marked READY-TO-SIGN with no sign record); `ACTION unsigned-build <KEY> (...)` is
@@ -4672,10 +4672,10 @@ if [ "$prs" != none ] && { [ -n "${TICK_STALL_PROBE:-}" ] || [ "$pr_repo" = "$RE
     case "$stall_val" in ""|*[!0-9a-z:,?-]*) ;; *) stall_tail=" stall=$stall_val" ;; esac
 fi
 doctor_tail=""
-doctor_report="${TICK_DOCTOR_REPORT:-${HIMMEL_DOCTOR_STATE_DIR:-${HOME:-/tmp}/.himmel/state/doctor-cadence}/report.json}"
+doctor_report="${TICK_DOCTOR_REPORT:-${HIMMEL_DOCTOR_STATE_DIR:-${HOME:-}/.himmel/state/doctor-cadence}/report.json}"
 case "${TICK_DOCTOR_TTL_MIN:-30}" in ""|*[!0-9]*) doctor_ttl=30 ;; *) doctor_ttl=$((10#${TICK_DOCTOR_TTL_MIN:-30})) ;; esac
-if [ "$doctor_ttl" -gt 0 ] && [ -f "$doctor_report" ] && command -v jq >/dev/null 2>&1; then
-    doctor_val="$(jq -r 'if now - (.at | fromdate) > 26 * 3600 then "?" else [.rows[] | select(.sev == "WARN" or .sev == "FAIL") | .id] | unique | join(",") end' "$doctor_report")" || doctor_val="?"
+if [ "$doctor_ttl" -gt 0 ] && command -v jq >/dev/null 2>&1; then
+    doctor_val="$(jq -r 'if now - (.at | fromdate) > 26 * 3600 then "?" else [.rows[] | select(.sev == "WARN" or .sev == "FAIL") | .id] | unique | join(",") end' "$doctor_report" 2>/dev/null)" || doctor_val="?"
     case "$doctor_val" in ""|*[!0-9A-Za-z_,?.-]*) ;; *) doctor_tail=" doctor=$doctor_val" ;; esac
 fi
 unsigned_lines=""

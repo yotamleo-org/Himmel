@@ -238,7 +238,7 @@ Retained wake rows/blocks still govern replay and `GAP` reconciliation.
     not wake you by itself (`HOUSEKEEPING_DIGEST_SECS=0` restores `WAKE doctor`). An
     unchanged or shrinking set queues nothing, an id that leaves and comes back is new
     again, and an id that left `<inbox>.wait.doctor` before the block prints is not shown.
-    `doctor=?` (no full run for 26 hours, or unreadable answers) keeps the saved set. A WARN
+    `doctor=?` (no full run for 26 hours or since the last update, or unreadable answers) keeps the saved set. A WARN
     usually means a real issue, so work each new id the turn it reaches you: **fix
     it, ticket it, or record a ruling** that it is acceptable. Never leave it
     unread because the next wake will not repeat it. A FAIL waits for your next wake

@@ -599,7 +599,7 @@ same 'answers of 27 hours ago read doctor=?' "$(t15031 | doctor_of)" '?'
 echo '{"at":' > "$dr15031/report.json"
 same 'answers that cannot be read read doctor=?' "$(t15031 | doctor_of)" '?'
 rm -f "$dr15031/report.json"
-same 'no saved answers leave doctor= off the line' "$(t15031 | doctor_of)" ''
+same 'no saved answers, as after an update, read doctor=?' "$(t15031 | doctor_of)" '?'
 
 us11812="$W/unsigned11812"
 mkdir -p "$us11812"

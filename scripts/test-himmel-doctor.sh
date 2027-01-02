@@ -31,7 +31,7 @@ echo "== report.json: every answer of a full run, and a run of single checks ren
 if [ ! -e "$t/sub/report.json" ]; then pass "a subset run (SKIP seams set) saves no answers"; else fail "a subset run saved answers"; fi
 saved_ids() { jq -r '.rows[] | "\(.sev) \(.id)"' "$1" | sort; }
 if [ -n "$want" ] && [ "$(saved_ids "$t/full/report.json")" = "$(printf '%s\n' "$out" | sed -n -E 's/^(OK|INFO|WARN|FAIL) +([^ :]+):.*/\1 \2/p' | sort)" ]; then pass "a full run saves every answer it prints"; else fail "the saved answers are not the printed ones"; fi
-jq '.at = "2020-01-01T00:00:00Z" | .rows |= map(.at = "2020-01-01T00:00:00Z" | .msg = "old")' "$t/full/report.json" > "$t/r" && mv "$t/r" "$t/full/report.json"
+jq '.at = "2020-01-01T00:00:00Z" | .rows |= map(.at = "2020-01-01T00:00:00Z" | .msg = "old" | .remedy = "x" * 9000)' "$t/full/report.json" > "$t/r" && mv "$t/r" "$t/full/report.json"
 before_ids="$(saved_ids "$t/full/report.json")"
 one_check() { RESOLVE_NODE_PROBE_DIRS="$FAKENODE" CLAUDE_DIR="$t/claude" HOME="$t/home" HIMMEL_DOCTOR_STATE_DIR="$1" DOCTOR_OBSERVABILITY_SKIP=0 DOCTOR_ORPHAN_SCAN_SKIP=0 bash "$DOC" --only C47 --no-color >/dev/null 2>&1; }
 one_check "$t/full"
