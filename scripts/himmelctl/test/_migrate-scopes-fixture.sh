@@ -43,7 +43,7 @@ six='wiring-pretooluse wiring-statusline claude-plugins-pluginSet himmel-ops-plu
 
 anchor="$work/himmel"
 mkdir -p "$anchor" || fail "cannot create the anchor"
-(cd "$repo_root" && tar --exclude=node_modules -cf - scripts docs/setup .claude/settings.json) \
+(cd "$repo_root" && git ls-files -z -- scripts docs/setup .claude/settings.json | tar --null -T - -cf -) \
   | (cd "$anchor" && tar -xf -) || fail "cannot copy the anchor tree"
 mkdir -p "$anchor/marketplace" || fail "cannot create the anchor marketplace"
 jq --arg six "$six pre-commit-hooks" '($six | split(" ")) as $keep
