@@ -337,9 +337,6 @@ Regenerate and check with `node scripts/docs/generate-credits.mjs` and
 | plugin:frontend-slides | — | — | MIT | — |
 | plugin:design-dna | — | — | MIT | — |
 | plugin:anydesign | — | — | MIT | — |
-| plugin:popular-web-designs | — | — | MIT | — |
-| plugin:design-md | — | — | MIT | — |
-| plugin:hermes-artifact-design | — | — | MIT | — |
 | plugin:anthropic-design-skills | — | — | Mixed: Apache-2.0 design skills; source-available docx/pdf/pptx/xlsx (per-skill LICENSE.txt) | — |
 | plugin:hallmark | — | — | MIT | — |
 | plugin:cook | https://github.com/Leonxlnx/cook | Leonxlnx | MIT | — |
@@ -353,21 +350,7 @@ Regenerate and check with `node scripts/docs/generate-credits.mjs` and
 | skill:writing-for-agents | https://github.com/mattpocock/skills | Matt Pocock | MIT | 49dd158d1076134a641b33efb035946536778336 |
 | fork:yotamleo-org/qmd | — | Tobi Lütke | MIT | — |
 | fork:yotamleo-org/graphify | — | Graphify-Labs | Apache-2.0 | — |
-| fork:yotamleo-org/obsidian-skills | — | Steph Ango | MIT | — |
-| fork:yotamleo-org/twitter-cli | — | public-clis | Apache-2.0 | — |
-| fork:yotamleo-org/claude-obsidian | — | AgriciDaniel | MIT | — |
-| fork:yotamleo-org/codex-plugin-cc | — | OpenAI | Apache-2.0 | — |
-| fork:yotamleo-org/effective-html | — | plannotator | MIT | — |
-| fork:yotamleo-org/claude-hud | — | Jarrod Watts | MIT | — |
-| fork:yotamleo-org/claude-statusline | — | Kamran Ahmed | MIT | — |
-| fork:yotamleo-org/claude-squad | — | smtg-ai | AGPL-3.0 | — |
-| fork:yotamleo-org/hermes-agent | — | NousResearch | MIT | — |
-| fork:yotamleo-org/caveman | — | JuliusBrussee | Apache-2.0 | — |
-| fork:yotamleo-org/codex | — | OpenAI | Apache-2.0 | — |
 | fork:yotamleo-org/core | — | Home Assistant contributors | Apache-2.0 | — |
-| fork:yotamleo-org/home-assistant.io | — | Home Assistant contributors | CC-BY-NC-SA-4.0 | — |
-| fork:yotamleo-org/claude-video | — | bradautomates | MIT | — |
-| fork:yotamleo-org/obsidian-second-brain | — | eugeniughelbur | MIT | — |
 <!-- credits-metadata:end -->
 
 <!-- credits-passages:start -->
@@ -390,4 +373,7 @@ Regenerate and check with `node scripts/docs/generate-credits.mjs` and
 | Callout format and comment style for agent-authored PR comments (tstack leaving-pr-comments) | https://github.com/t3dotgg/tstack/tree/7de017b3fc9d50c03cf3ecb98fb71e0ca65a78bd | Theo Browne | MIT | inspired by | docs/handover/worker-sections/shell-and-tests.md |
 | AI-first vault rule hook, ported with two added lines (obsidian-second-brain validate-ai-first.sh, v0.18.1) | https://github.com/eugeniughelbur/obsidian-second-brain | Eugeniu Ghelbur | MIT | vendored | marketplace/plugins/obsidian-triage/hooks/validate-ai-first.sh |
 | The /read-link command's UX, from /x-read in obsidian-second-brain | https://github.com/eugeniughelbur/obsidian-second-brain | Eugeniu Ghelbur | MIT | inspired by | marketplace/plugins/obsidian-triage/commands/read-link.md |
+| Status line renderer (claude-hud), with himmel's additions | https://github.com/jarrodwatts/claude-hud | Jarrod Watts | MIT | vendored | marketplace/plugins/claude-hud/VENDORED.md |
+| Spare status line (claude-statusline), with himmel's additions | https://github.com/nilbuild/claude-statusline | Kamran Ahmed | MIT | vendored | scripts/statusline/VENDORED.md |
+
 <!-- credits-passages:end -->

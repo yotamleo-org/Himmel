@@ -32,9 +32,8 @@ Read on demand from the chief doc's `## On demand`, once the hand-over threshold
    `--no-relay-on-live`) is the waiter's batch, else run
    `relay-batch.sh <this doc> --successor <it>` once: it prints a
    `SENDMESSAGE` line (successor, worker's token) for each native Live-state
-   worker, `NOT-IN-LIVE-STATE` for one not in it: relay each **yourself**. A
-   claudex worker gets an inbox relay from the run itself.
-   `FAILED-INBOX` and `UNRESOLVED` too; on `relay-failed`, any undelivered.
+   worker, `NOT-IN-LIVE-STATE` for one not in it: relay each **yourself**.
+   `UNRESOLVED` and `UNRESOLVED-LANE` (lane unknown) too, a claudex, openrouter or deepseek worker needs none; on `relay-failed`, any other undelivered.
    Quote only the token its row prints. Never re-run it (it resends). It carries
    no fresh token: native and claudex workers are not rotated; `--fresh` hands one. Then send the successor
    `RELAYED <n> of <m>` naming any still unrelayed: your last relay (the

@@ -38,7 +38,6 @@ writes still asks, the question is right: leave the answer to the operator.
 Each of these has an allow rule in `.claude/settings.json`, and the rule compares text:
 
 - `bash scripts/handover/queue-lock.sh …`, also right after a merge
-- `bash scripts/handover/chief-kit/inbox-send.sh …`
 - `bash scripts/handover/chief-kit/vm-runner.sh on|off|status`, and `on --vms 1` or `on --vms 2`
 - `bash scripts/lanes/worker-pr-open.sh …` and `bash scripts/lanes/worker-burn.sh …`
 - `bash scripts/git/restore-to-head.sh …`
@@ -77,7 +76,7 @@ if it ran. A very long text inside a command can be refused too, because the che
 out of time. In both cases nothing ran.
 
 **What to do:** write the text to a file with the Write tool and pass the path:
-`inbox-send.sh <session> --file <path>`, `gh pr create --body-file <path>`,
+`gh pr create --body-file <path>`,
 `python3 -I <file>`. Use absolute paths; a relative path after `cd … &&` may be read from
 the wrong checkout.
 
@@ -150,8 +149,7 @@ in a pull request of its own.
 
 If yours is that repair you may say so; it only changes the label in the log. Put
 `Fixes-main-red: run=<red run id>` into a commit of the branch, or `suite=<name>` with the
-name of a failed job that has no spaces. The chief can write it instead:
-`bash scripts/handover/chief-kit/go.sh --fix-main-red <red run id> <pr> <full head>`. How a
+name of a failed job that has no spaces. How a
 red main is read: [ci-merge-flow.md](ci-merge-flow.md).
 
 ---

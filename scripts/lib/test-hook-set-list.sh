@@ -22,7 +22,7 @@ check "guardrails_equal_list" "$(jq -c . <<<"$got")" "$trio"
 
 check "chain_specs_equal_list" \
   "$(bash "$wire" --print-chain '$CLAUDE_PROJECT_DIR' | jq -c '[.[] | {name, matcher: .stanza.matcher}]')" \
-  "$(jq -c '[.[] | {name, matcher}]' <<<"$list")"
+  "$(jq -c '[.[] | {name, matcher: (.matcher + (if .name == "block-edit-on-main" then "|StrReplace|Delete|EditNotebook" else "" end))}]' <<<"$list")"
 
 check "trio_specs_equal_list" \
   "$(bash "$wire" --print-trio /h | jq -c '[.[] | {basename: (.name + ".sh"), matcher: .stanza.matcher}]')" "$trio"
@@ -44,6 +44,13 @@ check "unwire_codex_pat_matches_all" "$(jq --arg p "$codex_pat" 'length > 0 and 
 check "unwire_codex_pat_spares_others" "$(jq -n --arg p "$codex_pat" '"bash .codex/run-hook.sh --sandbox my-own.sh" | test($p)')" "false"
 check "codex_pats_spare_a_changed_entry" "$(jq --arg p "$codex_pat" '[.[] | ("my-log " + .cmd, (.cmd | sub("; done"; "; echo mine; done")), ("echo mine\n" + .cmd), (.cmd + "\necho mine")) as $c | ($c | test($p)), (.pat as $w | $c | test($w))] | any' <<<"$codex")" "false"
 
+antigravity=$(bash -c '. "$1"; wire_antigravity_spec' _ "$wire")
+check "antigravity_spec_equal_list" \
+  "$(jq -c '[.PreToolUse[].hooks[].command | scan("\u0027([^\u0027=]+)=([^\u0027=]+[.]sh)\u0027") | {basename: .[1], matcher: .[0]}]' <<<"$antigravity")" "$trio"
+check "antigravity_key_is_the_unwired_key" \
+  "$(bash -c '. "$1"; printf "%s" "$WIRE_ANTIGRAVITY_KEY"' _ "$wire")" \
+  "$(bash -c '. "$1"; printf "%s" "$_UNWIRE_ANTIGRAVITY_KEY"' _ "$here/unwire-pretooluse-hooks.sh")"
+
 check "history_full_clone" "$(git -C "$root" rev-parse --is-shallow-repository 2>/dev/null)" "false"
 known=$(jq -r '.[] | .name, .aliases[]' <<<"$list" | sort -u)
 {
@@ -51,7 +58,7 @@ known=$(jq -r '.[] | .name, .aliases[]' <<<"$list" | sort -u)
     | grep -E '"matcher"|spec\("|test\("scripts/hooks/\(' \
     | grep -oE 'scripts/hooks/[A-Za-z0-9._-]+[.]sh|spec\("[A-Za-z0-9._-]+"|scripts/hooks/\([^)]*\)'
   git -C "$root" log -p --format= -- scripts/adopt.sh \
-    | grep -E 'PreToolUse' | grep -oE 'scripts/hooks/[A-Za-z0-9._-]+[.]sh|[a-z0-9]+(-[a-z0-9]+)+[.]sh'
+    | grep -E 'PreToolUse' | sed 's#scripts/hooks/lib/[A-Za-z0-9._-]*##g' | grep -oE 'scripts/hooks/[A-Za-z0-9._-]+[.]sh|[a-z0-9]+(-[a-z0-9]+)+[.]sh'
 } > "$td/hist"
 seen=$(sed -E 's#^scripts/hooks/##; s#^spec\("##; s#"$##; s#[.]sh$##; s#^\(##; s#\)$##' "$td/hist" | tr '|' '\n' | grep -v '^$' | sort -u)
 check "history_scan_nonempty" "$([ -n "$seen" ] && echo yes || echo no)" "yes"

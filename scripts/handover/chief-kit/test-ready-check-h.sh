@@ -163,17 +163,18 @@ case "$WORK" in
     late) row; echo "READY-CHECK PASS"; exit 0 ;;
     away) away & sleep 1; row; sleep 40 ;;
     cut) away & sleep 40 ;;
-    stall) row; sleep 40 ;;
-    hold) sleep 40 ;;
+    stall) row; sleep 300; : > "$WR_END" ;;
+    hold) : > "$WR_ON"; sleep 300; : > "$WR_END" ;;
     quick) echo "READY-CHECK PASS" ;;
 esac
 TAIL
-export WR_PID="$tmp/wr.pid"
+export WR_PID="$tmp/wr.pid" WR_ON="$tmp/wr.on" WR_END="$tmp/wr.end"
+wr_ended() { if [ -e "$WR_END" ]; then echo "at its own end"; else echo early; fi; }
 wr_run() { env WORK="$1" TMPDIR="$tmp" HIMMEL_QUOTA_DIR="$tmp/quota" GHQ_REPO="$NWO" "${@:2}" bash "$wr" "$PR" "$SHA" 2>&1; }
 wr_child() {
     local p n=0
     p=$(cat "$WR_PID" 2>/dev/null) || { echo "never started"; return 0; }
-    while [ "$n" -lt 20 ] && kill -0 "$p" 2>/dev/null; do sleep 0.1; n=$((n + 1)); done
+    while [ "$n" -lt 200 ] && kill -0 "$p" 2>/dev/null; do sleep 0.1; n=$((n + 1)); done
     if kill -0 "$p" 2>/dev/null; then kill "$p"; echo alive; else echo gone; fi
     rm -f "$WR_PID"
 }
@@ -184,18 +185,18 @@ check "11402 F3 a timed-out read also ends a child in its own process group" "$r
 rc=0; out="$(wr_run cut READY_CHECK_DEADLINE=5)" || rc=$?
 check "11402 F3 the limit also ends a child in its own process group" "$rc $(wr_child)" "2 gone"
 contains "11402 F3 and it names the limit" "$out" "no verdict within the 5 s deadline (READY_CHECK_DEADLINE)"
-st_t0=$SECONDS
 rc=0; out="$(wr_run stall READY_CHECK_DEADLINE=0)" || rc=$?
-check "11402 F3 with no limit a timed-out read still ends the run" "$rc $([ $((SECONDS - st_t0)) -lt 25 ] && echo soon || echo late)" "2 soon"
+check "11402 F3 with no limit a timed-out read still ends the run" "$rc $(wr_ended)" "2 early"
 WORK=hold TMPDIR="$tmp" HIMMEL_QUOTA_DIR="$tmp/quota" bash "$wr" "$PR" "$SHA" >/dev/null 2>&1 &
 wr_pid=$!
-sleep 2
+for _ in $(seq 1 60); do [ ! -e "$WR_ON" ] || break; sleep 0.5; done
+check "11402 F3 the run to cancel is at work" "$([ -e "$WR_ON" ] && echo yes || echo no)" "yes"
 kill "$wr_pid"; wait "$wr_pid" 2>/dev/null
-sleep 2
+for _ in $(seq 1 60); do pgrep -f "$wr" >/dev/null || break; sleep 0.5; done
 check "11402 F3 a cancelled run leaves no process behind" "$(pgrep -f "$wr" | wc -l | tr -d ' ')" "0"
-st_t0=$SECONDS
-rc=0; out="$(wr_run hold _CHIEF_RELAY_UNTIL="$(($(date +%s) + 46))")" || rc=$?
-check "11402 F2 in the waiter's relay the check ends 40 s before the relay" "$rc $([ $((SECONDS - st_t0)) -lt 25 ] && echo soon || echo late)" "2 soon"
+: > "$tmp/timeout.log"
+rc=0; out="$(wr_run hold PATH="$tmp/dl-bin:$PATH" _CHIEF_RELAY_UNTIL="$(($(date +%s) + 46))")" || rc=$?
+check "11402 F2 in the waiter's relay the check ends 40 s before the relay" "$rc $(wr_ended) $(grep -c -E '^-k 5 [1-6] bash .*ready-check\.sh ' "$tmp/timeout.log" | tr -d ' ')" "2 early 1"
 contains "11402 F2 and says that nothing was judged" "$out" "left in the chief waiter's relay; no GitHub read had timed out; the local work was slow or hung, or a GitHub read was still waiting. Nothing was judged"
 rc=0; out="$(wr_run quick _CHIEF_RELAY_UNTIL="$(($(date +%s) + 20))")" || rc=$?
 check "11402 F2 a relay with no time left judges nothing" "$rc $(grep -c 'Nothing was judged' <<< "$out")" "2 1"

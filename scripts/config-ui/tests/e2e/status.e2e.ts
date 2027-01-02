@@ -510,8 +510,8 @@ test("tables never break a word mid-letter in Breakdown, Live and Workflow at 14
     }
     await view(page, "workflow");
     if (VIEWS_READY) {
-      await expect(page.locator(".w21-workflow .w21-rol").first()).toBeVisible();
-      expect(await brokenWords(page.locator(".w21-workflow .w21-rol"))).toEqual([]);
+      await expect(page.locator(".w21-workflow .w21-way-card").first()).toBeVisible();
+      expect(await brokenWords(page.locator(".w21-workflow .w21-way-card"))).toEqual([]);
     }
   }
   expect(problems).toEqual([]);
@@ -670,6 +670,26 @@ test("Fleet health says how long both plans for rented machines last, and a brok
     if (left) await expect(page.locator("details[data-health] > summary")).toContainText(/Boat runs out \d+ days before it renews\.$/);
     else await expect(page.locator("details[data-health] > summary")).not.toContainText("Boat");
   }
+  expect(problems).toEqual([]);
+});
+
+test("Fleet health lists what starts the small programs, the largest cause first, with its bar", async ({ page }) => {
+  problems = [];
+  page.on("pageerror", (e) => problems.push(`pageerror: ${e.message}`));
+  h = await boot({}, { seedState: (dir) => {
+    const himmel = join(dir, "home", ".himmel"), cause = (name: string, n: number, script: string) => ({ cause: name, starts_per_s: n, share: 0, most: { [script]: n }, by: {} });
+    mkdirSync(himmel, { recursive: true, mode: 0o700 });
+    writeFileSync(join(himmel, "starts-by-cause.jsonl"), JSON.stringify({ time: new Date(Date.now() - 60_000).toISOString(), starts_per_s: 400, causes: [cause("doctor", 100, "doctor.sh"), cause("lints", 300, "lint.sh")] }) + "\n");
+    return JSON.parse(execFileSync(process.execPath, [FIXTURE, dir, "populated"], { encoding: "utf8" })).env;
+  } });
+  await page.goto(`${h.url}&page=status`);
+  await expect(status(page)).toHaveAttribute("data-ready", "true");
+  await openHealth(page);
+  const lines = page.locator('details[data-health] li[data-desk="cause"]');
+  await expect(page.locator('details[data-health] li[data-desk="causes"]')).toHaveText("400 a second on average in the last hourThe goal is under 300.");
+  await expect(lines).toHaveText(["lints · 300 a second · 75%Mostly lint.sh.", "doctor · 100 a second · 25%Mostly doctor.sh."]);
+  const part = (i: number) => lines.nth(i).locator(".w21-gbar").evaluate((bar) => Math.round((100 * bar.firstElementChild!.getBoundingClientRect().width) / bar.getBoundingClientRect().width));
+  expect([await part(0), await part(1)]).toEqual([75, 25]);
   expect(problems).toEqual([]);
 });
 

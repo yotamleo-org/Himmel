@@ -12,7 +12,12 @@ case "$1" in
     usage | workspace) cat "$f/$1" ;;
     snapshot) cat "$f/snapshots" 2>/dev/null || echo '[]' ;;
     create)
+        if [ "$2" = --help ]; then cat "$f/help"; exit; fi
         [ "$2" = --name ] || exit 2
+        if [ -f "$f/none-free" ]; then echo '{"error":{"code":"no_capacity"}}'; exit 75; fi
+        n=0
+        while [ -f "$f/both" ] && [ "$(grep -c '^usage ' "$f/second")" -lt "$(cat "$f/both")" ] && [ "$n" -lt 30 ]; do sleep 0.1; n=$((n + 1)); done
+        if [ -f "$f/unclear-once" ]; then mv "$f/unclear-once" "$f/slow"; echo '{}'; exit 0; fi
         if [ -f "$f/unclear" ]; then echo '{}'; exit 0; fi
         if [ -f "$f/limited" ]; then
             jq -cn --arg name "$3" '[{name: $name}]' >"$f/left"
@@ -36,7 +41,7 @@ case "$1" in
         else runs; jq -cn --arg name "$3" '{id:"i_demo",name:$name,state:"running"}'; fi
         [ ! -f "$f/failed" ] || exit 1 ;;
     wait)
-        if [ -f "$f/refused" ]; then echo '{"error":{"code":"cli_error","message":"it is stopped and not queued"}}'; exit 1; fi
+        if [ -f "$f/refused" ] || { [ -f "$f/late" ] && [ "$(grep -c '^wait ' "$f/second")" -le "$(cat "$f/late")" ]; }; then echo '{"error":{"code":"cli_error","message":"it is stopped and not queued"}}'; exit 1; fi
         if [ -f "$f/crowd" ] && [ ! -f "$f/asked-$2" ]; then touch "$f/asked-$2"; echo '{"error":{"code":"cli_error","message":"it is stopped and not queued"}}'; exit 1; fi
         runs
         state=running
@@ -45,6 +50,7 @@ case "$1" in
     exec)
         [ ! -f "$f/no-copy" ] || exit 1
         case " $* " in
+            *" -- pwd "*) echo /mac-home ;;
             *" --background "*) echo '{"jobId":"one"}' ;;
             *" -- sh -s "*)
                 script=$(cat)
@@ -76,11 +82,14 @@ case "$1" in
         esac ;;
     delete-after) [ -f "$f/there" ] && [ "$*" = "delete-after $(cat "$f/there") 12m --yes" ] ;;
     rm)
+        if [ -f "$f/slow" ]; then rm "$f/slow"; runs; fi
+        if [ -f "$f/kept" ]; then echo '{"error":{"code":"internal"}}'; exit 1; fi
         if [ -f "$f/busy" ]; then
             [ "$(grep -c '^rm ' "$f/second")" -lt "$(cat "$f/busy")" ] || rm "$f/busy"
             echo '{"error":{"code":"operation_conflict","message":"machine has an active create operation"}}'
             exit 1
         fi
         [[ "$2" = i_demo || "$2" = i_pool-* || "$2" = pool-* || "$2" = shellcheck-* ]] && [ "$3" = --yes ] ;;
+    secrets) cat "$f/secrets" ;;
     *) exit 2 ;;
 esac

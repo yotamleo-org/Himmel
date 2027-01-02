@@ -76,7 +76,7 @@ resolve_version() {
     GIT_INDEX_FILE="$_idx" git read-tree HEAD || return 1
     GIT_INDEX_FILE="$_idx" git update-index --cacheinfo "100644,$_blob,$_p" || return 1
     _tree="$(GIT_INDEX_FILE="$_idx" git write-tree)" || return 1
-    _c="$(git -c commit.gpgsign=false commit-tree "$_tree" -p HEAD -p "$_main" -m merge-forward-check 2>/dev/null)" || return 1  # swallow-ok: a failed commit-tree leaves the path unmerged
+    _c="$(git -c commit.gpgsign=false commit-tree "$_tree" -p HEAD -p "$_main" -m merge-forward-check 2>/dev/null)" || return 1
     version_only_resolution "$_c" "$_main" HEAD "$_p" || return 1
     cp "$W/result" "$_p" || return 1
     git add -- "$_p" || return 1

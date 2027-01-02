@@ -31,11 +31,8 @@ consent. Narrow the ask instead (run each suite on its own, with no runner
 flags), or do the step from the chief, for example push the worker's verified
 head yourself and then tell it to continue.
 
-**Address `inbox-send.sh` by the worker's real session name**, the `-n` it was
-launched with (see its launch log). That name may lack the doc's date suffix.
-A ruling sent to the wrong name raises no error. Pass `--doc <worker doc>` too: no program
-brings the file into a session, the worker reads its document, and only a narrowing or a halt
-counts there ([`claudex-inbox.md`](claudex-inbox.md)).
+**An openrouter or deepseek worker gets no ruling after its start**: stop it and
+start one with a new brief ([`claudex-inbox.md`](claudex-inbox.md)).
 
 **A PR parked at the round-3 review cap gets one more review round from the chief,
 never from the worker**. Run

@@ -18,6 +18,13 @@ WIRE_HOOK_CMD_JQ='
     | "if [ -f \"" + $p + "\" ]; then bash \"" + $p
       + "\"; else echo \"himmel: hook script missing (" + $p
       + ") -- re-run the install (himmelctl install) or unwire it (himmelctl uninstall)\" >&2; exit 0; fi";
+  def started($check):
+    "$CLAUDE_PROJECT_DIR/scripts/hooks/lib/project-check.sh" as $starter
+    | "if [ -f \"" + $starter + "\" ]; then bash \"" + $starter + "\" " + $check
+      + "; else echo \"himmel: " + $starter + " is missing, so the call was refused. Run the himmel install for this project again.\" >&2; exit 2; fi";
+  def projectcmd($rel):
+    hookcmd("$CLAUDE_PROJECT_DIR"; $rel)
+    | sub("then bash (?<check>\"[^\"]+\");"; "then " + started(.check) + ";");
 '
 
 WIRE_HOOK_SET_JSON='[
@@ -27,17 +34,29 @@ WIRE_HOOK_SET_JSON='[
   {"name":"block-unresolved-cr-merge","matcher":"Bash","script":"scripts/hooks/block-unresolved-cr-merge.sh","aliases":[]}
 ]'
 WIRE_MERGE_GATE_NAME=block-unresolved-cr-merge
+WIRE_STARTER_FILES_JSON='[
+  "scripts/hooks/lib/project-check.sh",
+  "scripts/hooks/lib/hook-jq.sh",
+  "scripts/hooks/lib/project-check.js",
+  "scripts/hooks/lib/harness-tool-translate.js",
+  "scripts/hooks/lib/harness-tool-map.json",
+  "scripts/lib/resolve-node.sh"
+]'
 
 # shellcheck disable=SC2016  # a jq program: $set/$gate/$pfx/$e/$cmd are jq bindings
 WIRE_CHAIN_SPECS_JQ='
   def ownpat($e): "scripts/hooks/(" + (([$e.name] + $e.aliases) | join("|")) + ")[.]sh";
   def gatecmd($s):
-    "if [ -r \"$CLAUDE_PROJECT_DIR/" + $s + "\" ]; then bash \"$CLAUDE_PROJECT_DIR/" + $s
-    + "\"; else echo \"himmel: merge gate missing -- re-run adopt.sh\" >&2; exit 2; fi";
-  [ $set[] as $e
-    | (if $e.name == $gate then gatecmd($e.script) else hookcmd($pfx; $e.name + ".sh") end) as $cmd
-    | { name: $e.name, pat: ownpat($e), cmd: $cmd,
-        stanza: { matcher: $e.matcher,
+    "if [ -r \"$CLAUDE_PROJECT_DIR/" + $s + "\" ]; then " + started("\"$CLAUDE_PROJECT_DIR/" + $s + "\"")
+    + "; else echo \"himmel: merge gate missing -- re-run adopt.sh\" >&2; exit 2; fi";
+  ($pfx == "$CLAUDE_PROJECT_DIR") as $project
+  | [ $set[] as $e
+    | (if $e.name == $gate then gatecmd($e.script)
+       elif $project then projectcmd($e.name + ".sh")
+       else hookcmd($pfx; $e.name + ".sh") end) as $cmd
+    | (if $project and $e.name == "block-edit-on-main" then "StrReplace|Delete|EditNotebook" else "" end) as $more
+    | { name: $e.name, pat: ownpat($e), cmd: $cmd, more: $more,
+        stanza: { matcher: ($e.matcher + (if $more == "" then "" else "|" + $more end)),
                   hooks: [ { type: "command", command: $cmd }
                            + (if $e.name == $gate then { timeout: 120 } else {} end) ] } } ]
 '
@@ -73,6 +92,24 @@ WIRE_CODEX_SPECS_JQ='
         stanza: { matcher: codexmatcher($e.matcher), hooks: [ { type: "command", command: $cmd, timeout: (if $e.name == $gate then 120 else 60 end) } ] } } ]
 '
 
+WIRE_ANTIGRAVITY_KEY=himmel-project-checks
+# shellcheck disable=SC2016  # a jq program: $spec/$cmd/$head/$own are jq bindings
+WIRE_ANTIGRAVITY_OURS_JQ='
+  def ours($spec): ($spec.PreToolUse[0].hooks[0].command) as $cmd
+    | ($cmd | sub("( \u0027[^\u0027]*\u0027)+\\z"; "")) as $head
+    | (.PreToolUse?[0]?.hooks?[0]?.command? // "") as $own
+    | ($own | type == "string" and startswith($head) and (.[($head | length):] | test("\\A( \u0027[^\u0027]*\u0027)+\\z")))
+      and ((try (.PreToolUse[0].hooks[0].command = $cmd) catch null) == $spec);
+'
+# shellcheck disable=SC2016  # a jq program: $set/$gate are jq bindings, the rest is text for sh
+WIRE_ANTIGRAVITY_SPEC_JQ='
+  "sh -c \u0027{ g=\"$(git rev-parse --path-format=absolute --git-common-dir)\"; for r in \"$(git rev-parse --show-toplevel)\" \"$g/..\"; do [ -n \"$g\" ] && [ -f \"$r/scripts/harnesses/antigravity-checks.sh\" ] && [ \"$(git -C \"$r\" rev-parse --path-format=absolute --git-common-dir)\" = \"$g\" ] && break; r=; done; } 2>/dev/null; "
+  + "bash \"$r/scripts/harnesses/antigravity-checks.sh\" \"$@\" || printf \"%s\\n\" \"{\\\"decision\\\":\\\"deny\\\",\\\"reason\\\":\\\"himmel: the checks of this project could not run here, so the call was refused. Run the himmel install for this project again.\\\"}\"\u0027"
+  + " antigravity-checks.sh"
+  + ([ $set[] | select(.name != $gate) | " \u0027\(.matcher)=\(.script | sub("^.*/"; ""))\u0027" ] | add)
+  | { PreToolUse: [ { matcher: "*", hooks: [ { type: "command", command: ., timeout: 60 } ] } ] }
+'
+
 wire_chain_specs() {
   # shellcheck disable=SC1003
   local pfx="${1//'\'//}"
@@ -91,8 +128,20 @@ wire_codex_specs() {
     --slurpfile codex "$(dirname "${BASH_SOURCE[0]}")/../harnesses/codex.json" "$WIRE_CODEX_SPECS_JQ"
 }
 
+wire_antigravity_spec() {
+  jq -nc --argjson set "$WIRE_HOOK_SET_JSON" --arg gate "$WIRE_MERGE_GATE_NAME" "$WIRE_ANTIGRAVITY_SPEC_JQ"
+}
+
 # shellcheck disable=SC2016  # a jq program: $spec/$st/$h/$r/$acc/$m/$specs are jq bindings, not shell expansions
 WIRE_PRETOOLUSE_MERGE_JQ='
+  def current($spec):
+    def ours: (.command // "") | test($spec.pat);
+    ((.matcher // "") | split("|")) as $has
+    | (($spec.more // "" | split("|")) - $has) as $missing
+    | if $missing != [] and any($has[]; . == "Edit" or . == "Write") and any(.hooks[]; ours)
+    then (select(any(.hooks[]; ours | not)) | .hooks |= map(select(ours | not))),
+      (.hooks |= map(select(ours)) | .matcher += "|" + ($missing | join("|")))
+    else . end;
   def wire($spec):
     (reduce .[] as $st ({seen: [], out: []};
        ($st.matcher) as $m
@@ -105,7 +154,7 @@ WIRE_PRETOOLUSE_MERGE_JQ='
             else {seen: .seen, hooks: (.hooks + [$h])}
             end)) as $r
        | {seen: $r.seen,
-          out: (.out + (if ($r.hooks | length) > 0 then [$st | .hooks = $r.hooks] else [] end))}
+          out: (.out + (if ($r.hooks | length) > 0 then [$st | .hooks = $r.hooks | current($spec)] else [] end))}
      )) as $acc
     | if ($acc.seen | length) > 0 then $acc.out else ($acc.out + [$spec.stanza]) end;
   .hooks = (.hooks // {})
@@ -234,6 +283,39 @@ wire_codex_hooks() {
   _wire_pretooluse_specs "$settings" "$specs" "$dry_run" "DRY: merge the Codex checks into $settings"
 }
 
+wire_antigravity_hooks() {
+  local settings="$1" dry_run="${2:-0}" spec base="" old op=insert
+  local -a pre=(--pre-absent)
+  spec=$(wire_antigravity_spec) || return 1
+  settings_link_refused "$settings" && return 1
+  if [[ -e "$settings" ]]; then base=$(cat "$settings") || return 1; fi
+  base=$(jq -cs '.[0] // {}' <<<"$base") || return 1
+  # shellcheck disable=SC2016  # a jq program: $k is a jq binding
+  old=$(jq -c --arg k "$WIRE_ANTIGRAVITY_KEY" '.[$k] // empty' <<<"$base") || return 1
+  # shellcheck disable=SC2016  # a jq program: $spec is a jq binding
+  if [[ -n "$old" ]] && jq -e --argjson spec "$spec" '. == $spec' <<<"$old" >/dev/null; then
+    echo "  the Antigravity checks are already in $settings"
+    return 0
+  fi
+  if [[ -n "$old" ]] && ! jq -e --argjson spec "$spec" "$WIRE_ANTIGRAVITY_OURS_JQ"' ours($spec)' <<<"$old" >/dev/null; then
+    echo "wire-pretooluse-hooks: $settings has an entry of your own named $WIRE_ANTIGRAVITY_KEY -- give it another name, then install again" >&2
+    return 1
+  fi
+  if [[ "$dry_run" -eq 1 ]]; then
+    echo "DRY: merge the Antigravity checks into $settings"
+    return 0
+  fi
+  if [[ -n "$old" ]]; then op=replace; pre=(--pre-json "$old" --backup); fi
+  mkdir -p "$(dirname "$settings")" || return 1
+  # shellcheck disable=SC2016  # a jq program: $k/$spec are jq bindings
+  jq --arg k "$WIRE_ANTIGRAVITY_KEY" --argjson spec "$spec" '.[$k] = $spec' <<<"$base" \
+    | atomic_settings_write "$settings" || return 1
+  prov_record "$op" json-key "$settings" --unit "/$WIRE_ANTIGRAVITY_KEY" --scope project --class code \
+    --row project-settings --writer wire-pretooluse-hooks.sh "${pre[@]}" --post-json "$spec" \
+    || echo "wire-pretooluse-hooks: warning: provenance record failed (the Antigravity checks are wired)" >&2
+  echo "  wired the Antigravity checks -> $settings"
+}
+
 _wire_pretooluse_specs() {
   local settings="$1" specs="$2" dry_run="$3" dry_msg="$4"
   if [[ "$dry_run" -eq 1 ]]; then
@@ -255,6 +337,7 @@ _wire_pretooluse_specs() {
     # shellcheck disable=SC2016  # a jq program: $pre/$specs/$spec/$st/$old are jq bindings
     rows=$(jq -c --argjson pre "$base" --argjson specs "$specs" '
       def carries($spec): (.hooks // []) | any(.[]; ((.command // "") | test($spec.pat)));
+      def older($spec): all(.hooks[]; (.command // "") | test($spec.pat) and contains("\"$CLAUDE_PROJECT_DIR/scripts/hooks/"));
       ($pre.hooks.PreToolUse // []) as $pre_arr
       | ($pre.hooks.PreToolUse == null) as $cc
       | (.hooks.PreToolUse // []) as $post_arr
@@ -262,7 +345,8 @@ _wire_pretooluse_specs() {
           | $post_arr[] | select(carries($spec)) as $st
           | ($pre_arr | map(select(carries($spec) and (.matcher == $st.matcher))) | .[0]) as $old
           | { pre: $old, post: $st, cc: $cc,
-              op: (if $old == null then "insert" elif $old == $st then "noop" else "replace" end) } ]
+              op: (if $old == null then "insert" elif $old == $st then "noop"
+                   elif ($old | older($spec)) then "insert" else "replace" end) } ]
       | unique_by(.post) | .[]
     ' "$settings") \
       && _wire_hooks_record_container "$settings" "$base" \
@@ -380,6 +464,8 @@ wire_sessionend_hook() {
 if [ "${BASH_SOURCE[0]}" = "${0}" ]; then
   if [ "${1:-}" = "--print-hook-set" ]; then
     printf '%s\n' "$WIRE_HOOK_SET_JSON" | jq -c .
+  elif [ "${1:-}" = "--print-starter-files" ]; then
+    printf '%s\n' "$WIRE_STARTER_FILES_JSON" | jq -c .
   elif [ "${1:-}" = "--print-chain" ]; then
     [ "$#" -eq 2 ] || { echo "usage: wire-pretooluse-hooks.sh --print-chain <prefix>" >&2; exit 2; }
     wire_chain_specs "$2" | jq -c .
