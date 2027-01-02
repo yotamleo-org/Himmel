@@ -185,8 +185,7 @@ each use is written to `main-ref-overrides.log` in the git folder.
 ## Symptom: every edit in a folder is refused with "cannot determine branch for"
 
 A stray `.git` in a folder above the file, often `/tmp/.git`, makes
-`scripts/hooks/block-edit-on-main.sh` take that folder for a repository. `/himmel-doctor`
-finds the one in the temp folder (check C36).
+`scripts/hooks/block-edit-on-main.sh` take that folder for a repository.
 
 **What to do:** look for it from the file upwards:
 

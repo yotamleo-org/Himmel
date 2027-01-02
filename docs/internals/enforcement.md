@@ -3757,8 +3757,6 @@ config can send a granted command elsewhere). Each ledger row names the ticket
 for its structural fix. A granted
 push, PR or fetch can publish whatever the lane can read, including in a URL.
 
-**Doctor** (`C102-lane-grants`): `check_c102_lane_grants` in `scripts/himmel-doctor.sh` prints what `lane_grants_report` (`scripts/lib/lane-grants.sh`) finds.
-
 ### `guard-worker-wakeup.sh` — chief-spawned worker ScheduleWakeup deny
 
 `scripts/hooks/guard-worker-wakeup.sh` header states the rule, the fail-open and the bypass. Claude lane only: `ScheduleWakeup` is a Claude Code tool, so `.codex/hooks.json` carries no twin.

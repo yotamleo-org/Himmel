@@ -11,7 +11,7 @@ const setupFixture = { account: null, secrets: [], commit: { tracker: null, tick
 const finding = (sev: string, id: string, msg: string) => ({ sev, id, msg, remedy: `fix ${id}` });
 const findings = [
   finding("FAIL", "C65-git-hooks", "git gate hooks are not installed"),
-  finding("WARN", "C55-project-mode", "tracker/forge unresolved"),
+  finding("WARN", "C46-plugin-enabled-missing", "an enabled plugin is not installed"),
   finding("FAIL", "C74-himmel-conf", "himmel.conf is not a readable file"),
   finding("WARN", "C7-shipped", "a worktree is behind main"),
   finding("WARN", "C40-qmd-vec", "the search index has a backlog"),
@@ -84,8 +84,8 @@ test("the setup list is one exported table with a reason per check, and C7 and C
 const doctor = readFileSync(new URL("../../himmel-doctor.sh", import.meta.url), "utf8");
 const registry = new Set([...doctor.matchAll(/^(?:run_check|run_heavy|if ! doctor_wants) (C\d+)\b/gm)].map((m) => m[1]));
 const NOT_SETUP = new Set(
-  `C3 C4 C5 C7 C8 C9 C12 C14 C19 C23 C24 C25 C26 C27 C29 C30 C33 C34 C35 C36 C37 C38 C40 C41 C42 C44 C45 C47 C48 C49 C50 C51 C54
-  C56 C57 C58 C59 C61 C64 C69 C71 C72 C76 C77 C79 C80 C82 C83 C84 C87 C89 C90 C91 C95 C97 C98 C100 C101 C102 C104 C105 C106 C107 C117 C118 C121 C122 C123 C124 C126 C127 C128 C129 C130 C131 C132 C133 C134 C135 C136 C137 C138 C139 C140 C141 C143 C144 C146 C147 C148 C149 C150 C151 C152 C153 C154 C156 C157`.split(/\s+/),
+  `C3 C4 C5 C7 C8 C9 C12 C14 C19 C23 C24 C26 C29 C30 C33 C34 C35 C38 C40 C41 C42 C44 C45 C47 C48 C49 C50
+  C56 C59 C61 C64 C69 C72 C76 C77 C79 C80 C82 C83 C84 C87 C89 C90 C91 C95 C97 C100 C101 C104 C105 C106 C107 C117 C118 C121 C122 C123 C124 C126 C127 C128 C129 C130 C131 C132 C133 C134 C135 C136 C137 C138 C139 C140 C141 C143 C144 C146 C147 C148 C149 C150 C151 C152 C153 C154 C156 C157`.split(/\s+/),
 );
 
 test("the test reads the doctor's check numbers", () => {

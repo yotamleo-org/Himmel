@@ -110,9 +110,7 @@ while IFS='|' read -r id sev msg; do
         pass "$id quiet on the clean HOME"
     fi
 done <<'EOF'
-C36-stray-tmp-git|WARN|
 C41-mcp-argv-key|WARN|--api-key
-C43-rtk-hook|WARN|
 C72-design-mcp-auth|WARN|login missing
 C90-effort-pin|WARN|CLAUDE_CODE_EFFORT_LEVEL
 C91-api-policy-refusals|WARN|refused in the last 48 h
