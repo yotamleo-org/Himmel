@@ -708,7 +708,7 @@ fleet_legacy_api_reserved=0
 _fleet_admitted=0
 _fleet_admit_iters=0
 # shellcheck source=scripts/lib/proc-tree.sh
-. "$(dirname "$0")/proc-tree.sh" 2>/dev/null || :
+. "$(dirname "$0")/proc-tree.sh" 2>/dev/null || :  # swallow-ok: a tree without proc-tree.sh (an adopter copy) keeps the stale-age path
 _fleet_admit_floor="${FLEET_ADMIT_RETRY_ITERS:-100}"
 case "$_fleet_admit_floor" in ''|*[!0-9]*|??????????*) _fleet_admit_floor=100 ;; esac
 _fleet_admit_floor=$((10#$_fleet_admit_floor))
