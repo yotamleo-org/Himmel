@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Promise: every clip writer queues its note for the fast index and preserves existing note edits under concurrent writes
 set -u -o pipefail
+export HARVEST_PAGE_LOOK=off
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 TOOLS="$(cd "$SCRIPT_DIR/../tools" && pwd)"
@@ -136,7 +137,7 @@ vault hv
 note="$V/Clippings/h.md"
 { printf -- '---\ntitle: h\nsource: https://example.com/h\ntype: article\n---\n\n# h\n\n## Key Points\n\n'
   for _ in 1 2 3 4 5 6 7 8; do printf 'A full paragraph of clipped article text with plenty of ordinary words in it.\n\n'; done; } > "$note"
-python3 "$TOOLS/harvest-clip-body-batch.py" "$V" --no-second-opinion >/dev/null 2>&1
+python3 "$TOOLS/harvest-clip-body-batch.py" "$V" >/dev/null 2>&1
 assert "harvested" yes "$([ -n "$(field "$note" harvested_at)" ] && echo yes || echo no)"
 assert "queued" yes "$(queued "$note")"
 assert "state enriched" enriched "$(field "$note" enrichment_state)"

@@ -187,6 +187,7 @@ mkdir -p "$thread_vault/Clippings"
 cat >"$thread_vault/Clippings/thread-clip.md" <<'EOF'
 ---
 source: https://x.com/jack/status/20
+harvest_look: orders
 processed: true
 ---
 # tweet from x.com/jack/status/20
@@ -225,6 +226,7 @@ t12a_partial=no; grep -q "enrichment_status: partial" "$t12a_written" 2>/dev/nul
 assert "Test12A: detected-but-uncaptured thread is enrichment_status partial, not ok" "yes" "$t12a_partial"
 t12a_err=no; grep -q "last_error: thread_not_captured" "$t12a_written" 2>/dev/null && t12a_err=yes
 assert "Test12A: thread partial names last_error thread_not_captured" "yes" "$t12a_err"
+assert "Test12A: a page found to hide orders stays so when text is added" "harvest_look: orders" "$(grep '^harvest_look:' "$t12a_written")"
 if [ "$t12a_has_flag" != "yes" ]; then
     echo "  (debug rc=$t12a_rc out=$(cat "$tmpdir/t12a.out" 2>/dev/null))"
     echo "  (written file: $(head -20 "$t12a_written" 2>/dev/null))"
@@ -235,6 +237,7 @@ mkdir -p "$plain_vault/Clippings"
 cat >"$plain_vault/Clippings/plain-clip.md" <<'EOF'
 ---
 source: https://x.com/jack/status/21
+harvest_look: clean
 processed: true
 ---
 # tweet from x.com/jack/status/21
@@ -266,6 +269,7 @@ EOF
 FXT_FIXTURE="$tmpdir/fixture-plain.json" FXT_THREAD_FIXTURE="$tmpdir/fixture-thread-none.json" node "$SCRIPT" --vault "$plain_vault" --limit 1 >"$tmpdir/t12b.out" 2>&1
 t12b_rc=$?
 t12b_written="$plain_vault/Clippings/plain-clip.md"
+assert "Test12B: text added to a clean page sends it back to be looked at" "harvest_look: not-looked-at" "$(grep '^harvest_look:' "$t12b_written")"
 if grep -q "needs_thread:" "$t12b_written" 2>/dev/null; then
     t12b_has_flag=yes
 else
