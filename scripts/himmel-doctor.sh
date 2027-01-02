@@ -36,6 +36,7 @@ TELEGRAM_OLD_KEYS="TELEGRAM_GROUP_CHAT_ID TELEGRAM_ALERTS_CHAT_ID TELEGRAM_STATU
 . "$REPO_ROOT/scripts/lib/doctor-luna-checks.sh"
 check_c134_luna_heartbeats() { luna_check_heartbeats; }
 check_c135_luna_clip_relevance() { luna_check_clip_relevance; }
+check_c159_night_code_scan() { luna_check_night_code_scan; }
 check_c136_luna_enrichment_sla() { luna_check_enrichment_sla; }
 check_c137_luna_qmd_freshness() { luna_check_qmd_freshness; }
 check_c138_himmel_index_freshness() { luna_check_index_freshness; }
@@ -6600,6 +6601,7 @@ run_check C155 check_c155_programs
 run_check C156 check_c156_history_retention
 run_check C157 check_c157_go_answers
 run_heavy C158 check_c158_project_main C158-project-main
+run_check C159 check_c159_night_code_scan
 heavy_join
 echo
 printf 'Summary: %s%d FAIL%s  %s%d WARN%s  %s%d INFO%s\n' "$C_RED" "$n_fail" "$C_0" "$C_YEL" "$n_warn" "$C_0" "$C_DIM" "$n_info" "$C_0"
