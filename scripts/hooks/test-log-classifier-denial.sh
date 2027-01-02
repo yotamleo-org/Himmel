@@ -352,7 +352,7 @@ c=$((b0 + b1 * 256 + b2 * 65536 + b3 * 16777216)); sum=""
 b62=0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz
 for ((i = 0; i < 6; i++)); do sum="${b62:c%62:1}$sum"; c=$((c / 62)); done
 printf 'X=%s\n' "ghp_$body$sum" >"$WORKDIR/live.txt"
-if detect "$WORKDIR/live.txt" | grep -q 'TOKEN-IN-OUTPUT' && [ -s "$WORKDIR/sent.mark" ]; then pass "a run-time built token still alerts"; else fail "a run-time built token still alerts"; fi
+if said="$(detect "$WORKDIR/live.txt")" && grep -q 'TOKEN-IN-OUTPUT' <<< "$said" && [ -s "$WORKDIR/sent.mark" ]; then pass "a run-time built token still alerts"; else fail "a run-time built token still alerts"; fi
 
 echo "----"
 if [ "$FAILED" -eq 0 ]; then

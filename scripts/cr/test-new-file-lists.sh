@@ -164,8 +164,8 @@ has "cannot run $telegram — list differs from the index in $telegram"
 echo 'ok - a staged report from another checkout refuses lists that differ from its index'
 
 git reset -q --hard || exit 1
-mkdir -p scripts/lanes scripts/ci || exit 1
-for file in scripts/new-file-lists.mjs scripts/lanes/cloud-route.mjs scripts/lanes/git-clean.mjs \
+mkdir -p scripts/lib scripts/ci || exit 1
+for file in scripts/new-file-lists.mjs scripts/lib/trust-paths.mjs \
     scripts/ci/ci-trust-paths.txt scripts/ci/core-paths.txt; do
     cp "$root/$file" "$file" || exit 1
 done
