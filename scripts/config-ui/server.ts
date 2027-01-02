@@ -42,6 +42,7 @@ import { UnknownVersion } from "./status-model";
 import { keptStatus } from "./status-kept";
 import { createStatusReader, noPaths, operatorViewOn } from "./status-reader";
 import { readStart } from "./status-start";
+import type { StatusModel } from "./status-types";
 import { toolHealthRunner } from "./tool-health-runner";
 import { readReviewers } from "./reviewers";
 import { answeredInventory } from "./tool-inventory";
@@ -937,6 +938,22 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
   const jiraBase = (): string | null => {
     try { const u = new URL(statusEnv().JIRA_BASE_URL ?? ""); return /^https?:$/.test(u.protocol) ? (u.origin + u.pathname).replace(/\/+$/, "") : null; } catch { return null; }
   };
+  /** The last known state for a page without content, when the fresh one is slow; else the fresh one. */
+  async function statusOf(req: Request, about: string, version?: string): Promise<Response | StatusModel> {
+    const old = req.headers.has("x-himmel-last-known") ? lastStatus.read(about, version) : null;
+    if (!old) return status.read(version);
+    if (old.took < SLOW_STATUS_MS) {
+      const reading = status.read(version);
+      if (await Promise.race([reading.then(() => true, () => true), new Promise<boolean>((r) => { setTimeout(() => r(false), LAST_KNOWN_AFTER_MS); })])) return reading;
+    }
+    return new Response(old.body, { headers: { "content-type": "application/json", "cache-control": "no-store", "x-himmel-last-known": old.at, "x-himmel-sources-at": JSON.stringify(old.times) } });
+  }
+  /** Only a whole answer about the running version is kept. */
+  function keepStatus(of: string, model: StatusModel, times: Record<string, string>, body: string): void {
+    const version = model.version?.name ?? "";
+    if (version !== (status.running() ?? "") || model.sources.github.state === "reading" || model.owed?.reading) return;
+    lastStatus.write({ of, version, at: model.generatedAt, times, took: status.took(), body });
+  }
   async function statusRoute(req: Request): Promise<Response> {
     const url = new URL(req.url), part = url.searchParams.get("part"), version = url.searchParams.get("version") ?? undefined;
     try {
@@ -956,12 +973,9 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
       if (part === "closed") { const body = maskLiterals(JSON.stringify(await status.closed(version))); return cached(req, weakEtag(url, body), () => body); }
       if (part !== null) return json({ error: "no such part" }, 400);
       const about = JSON.stringify([projectsNow().current, trackerRoot, operatorViewOn(statusEnv()), jiraBase()]);
-      const old = req.headers.has("x-himmel-last-known") ? lastStatus.read(about, version) : null;
-      const reading = old && old.took >= SLOW_STATUS_MS ? null : status.read(version);
-      if (old && !(reading && await Promise.race([reading.then(() => true, () => true), new Promise<boolean>((r) => { setTimeout(() => r(false), LAST_KNOWN_AFTER_MS); })]))) {
-        return new Response(old.body, { headers: { "content-type": "application/json", "cache-control": "no-store", "x-himmel-last-known": old.at, "x-himmel-sources-at": JSON.stringify(old.times) } });
-      }
-      const model = await reading!, base = jiraBase(), held = [redaction(), projectsNow().current, base].join("\0");
+      const model = await statusOf(req, about, version);
+      if (model instanceof Response) return model;
+      const base = jiraBase(), held = [redaction(), projectsNow().current, base].join("\0");
       let hit = statusServed.get(url.search);
       if (!hit || hit.from !== model || hit.redaction !== held) {
         const { generatedAt, ...rest } = model;
@@ -974,8 +988,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
         hit = remember(statusServed, url.search, { from: model, redaction: held, body, etag: weakEtag(url, steady + base + last.at) });
       }
       const { etag, body } = hit, times = Object.fromEntries(Object.entries(model.sources).flatMap(([id, s]) => (s.at ? [[id, s.at]] : [])));
-      const shownVersion = model.version?.name ?? "";
-      if (shownVersion === (status.running() ?? "") && model.sources.github.state !== "reading" && !model.owed?.reading) lastStatus.write({ of: about, version: shownVersion, at: model.generatedAt, times, took: status.took(), body });
+      keepStatus(about, model, times, body);
       const res = cached(req, etag, () => body);
       res.headers.set("x-himmel-sources-at", JSON.stringify(times));
       return res;

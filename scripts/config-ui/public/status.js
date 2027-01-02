@@ -229,6 +229,11 @@ export const dbWords = (model, shown) => {
   const s = model.sources.db;
   return s.state === "ok" ? "" : `${SOURCE.db} ${s.state === "error" ? "" : "is "}${STATE[s.state]}${why(s)}.${shown && s.state === "error" ? " This is the last good read." : ""}`;
 };
+/** Why what stands there is not the newest answer: a read failed, or the newest is still on its way. */
+function notNewest(at, now, failed) {
+  if (failed) return make("span", "w21-stop", `${failed} This is the last good read.${at.heard ? ` The last good answer came ${span(now - Date.parse(at.heard))} ago.` : ""}`);
+  return at.kept ? make("span", "w21-warn", `This is the last known state, ${span(now - Date.parse(at.kept))} old. The newest is being read.`) : "";
+}
 /** How old every source is, which one is missing, and when the server last answered. `at` holds the newest times the server sent. */
 export function sourceLine(model, at, now, failed) {
   const p = make("p", "w21-src"), word = { live: "are", github: "are", ...(model.tracker === "github" ? { jira: "are" } : {}), owed: "are", workers: "are", t3: "are" };
@@ -238,8 +243,8 @@ export function sourceLine(model, at, now, failed) {
     e.dataset.state = model.sources[id]?.state ?? "error";
     p.append(e);
   };
-  if (failed) p.append(make("span", "w21-stop", `${failed} This is the last good read.${at.heard ? ` The last good answer came ${span(now - Date.parse(at.heard))} ago.` : ""}`));
-  if (!failed && at.kept) p.append(make("span", "w21-warn", `This is the last known state, ${span(now - Date.parse(at.kept))} old. The newest is being read.`));
+  const note = notNewest(at, now, failed);
+  if (note) p.append(note);
   const ages = new Map();
   for (const id of Object.keys(SOURCE)) {
     if (!model.sources[id] || (model.sources[id].state === "absent" && fresh(model))) continue;

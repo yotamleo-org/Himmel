@@ -480,13 +480,18 @@ export function statusPage(page) {
     else draw();
     page.onNeeds?.(needsOf());
   }
+  /** A page without content asks once for the last known state. */
+  const askedWith = (known) => (known && etag ? { "If-None-Match": etag } : !answer && !lastKnown ? { "X-Himmel-Last-Known": "1" } : {});
+  const firstFresh = () => !answer || !!at.kept;
+  /** The last known state is whole, so it stays until the fresh one is. */
+  const notWhole = (next) => answer && at.kept && reading(next);
   /** The 30 seconds run from the last answer. After a pause, such as a hidden tab, the read has all of them. */
   async function read(v, gen) {
     let r, next = null;
     const known = answer && versionOf(answer) === v, gap = Date.now() - Date.parse(at.heard ?? "");
     const silent = gap < PAUSE_MS ? setTimeout(() => { if (gen === reads && host) lost(SILENT); }, READ_LIMIT_MS - gap) : 0;
     try {
-      r = await ask(queryOf(v), known && etag ? { "If-None-Match": etag } : !answer && !lastKnown ? { "X-Himmel-Last-Known": "1" } : {});
+      r = await ask(queryOf(v), askedWith(known));
       if (r.ok) next = await r.json();
     } catch (_) { r = null; }
     clearTimeout(silent);
@@ -500,12 +505,11 @@ export function statusPage(page) {
     }
     const was = failed;
     if (!r || (!r.ok && r.status !== 304)) return lost(r ? refused(r.status) : SILENT);
-    const before = !!(answer && at.kept);
-    /** The last known state is whole, so it stays until the fresh one is. */
-    if (before && reading(next)) return;
+    if (notWhole(next)) return;
+    const first = firstFresh(), keptAt = r.headers.get("X-Himmel-Last-Known");
     times(r);
     failed = unknown = "";
-    if (r.headers.get("X-Himmel-Last-Known")) return showLast(next, r.headers.get("X-Himmel-Last-Known"));
+    if (keptAt) return showLast(next, keptAt);
     if (r.status === 304) {
       if (has(ui.t)) readTicket(ui.t);
       if (closed?.tag !== answer.closedTag) {
@@ -516,7 +520,7 @@ export function statusPage(page) {
       } else if (was) draw();
       else redrawAges();
     } else {
-      const name = versionOf(next), first = !answer || before;
+      const name = versionOf(next);
       const stale = closed?.v !== name || closed.tag !== next.closedTag;
       if (closed?.v !== name) closed = null;
       etag = r.headers.get("ETag") ?? "";

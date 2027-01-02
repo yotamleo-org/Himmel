@@ -160,7 +160,7 @@ function route() {
   if (old || id !== currentPage.id) history.replaceState(null, "", location.pathname + location.search + "#/" + currentPage.id + (state.tile ? "?tile=" + state.tile : ""));
   if (unmountPage) { unmountPage(); unmountPage = null; }
   renderPages();
-  if (currentPage.id !== "status") loadFleet();
+  fleetFor(currentPage.id);
   if (currentPage.onVisit) currentPage.onVisit();
   if (feed || currentPage.needsFeed === false) paint();
   else { $("#main").innerHTML = probeStatus(); $("#nav").innerHTML = ""; }
@@ -261,7 +261,8 @@ async function loadOther() {
   } catch (_) { if (g === otherGen) { otherFeed = "none"; if (currentPage.id === "health") paint(); } }
 }
 
-/** Reads every agent's log after a start of the server, so the Status page shows its content first. */
+/** The first read after a start of the server goes through every agent's log, so the Status page shows its content first. */
+function fleetFor(id) { if (id !== "status") loadFleet(); }
 async function loadFleet() {
   fleetAsked = true;
   try {

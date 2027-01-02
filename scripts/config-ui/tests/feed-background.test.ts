@@ -93,7 +93,7 @@ test("two servers that are asked at once start one doctor run, and both show its
   const one = boot({ STUB_FEED_SLEEP: "1500" }), two = beside(one);
   const [a, b] = await Promise.all([untilFeed(one.port), untilFeed(two)]);
   expect([a.r.status, b.r.status, a.j.stubRun, b.j.stubRun, one.runs()]).toEqual([200, 200, 1, 1, 1]);
-}, 20_000);
+});
 
 test("a server that starts later shows the saved report at once and starts no run while it is recent", async () => {
   const one = boot({});

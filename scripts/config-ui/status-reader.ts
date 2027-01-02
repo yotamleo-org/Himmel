@@ -362,6 +362,9 @@ export function stuckNotes(file: string, now: number): StatusModel["notes"] {
 
 export const operatorViewOn = (env: Env): boolean => env.HIMMEL_STATUS_OPERATOR_VIEW?.trim().toLowerCase() === "on";
 
+/** The version a page without one in its address shows. */
+const runningOf = (j: Facts["jira"]): string | null => (j ? j.current ?? NO_VERSION : null);
+
 export function createStatusReader(o: ReaderOpts): StatusReader {
   let shared: { what: string; key: string; at: number; until: number; out: Promise<ReturnType<typeof buildStatus>> } | null = null;
   let running: string | null = null, took = 0;
@@ -565,7 +568,7 @@ export function createStatusReader(o: ReaderOpts): StatusReader {
     const w = await workers.read(() => readWorkers(env));
     await turn();
     const waits = operator ? await reuse("waits", async () => readWaits(env)) : undefined;
-    running = j ? j.current ?? NO_VERSION : null;
+    running = runningOf(j);
     const version = j ? asked ?? running : null;
     let promised = promises.get(version ?? "");
     if (!promised) promised = new Source<Facts["promises"] & {}>(null, o);
