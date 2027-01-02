@@ -49,6 +49,7 @@ test("no database here gives no events and no error", () => {
 
 test("a late answer of an earlier pick never replaces the newer one, and an answer that breaks off says that it could not be read", async () => {
   const real = globalThis.fetch, answers: ((r: unknown) => void)[] = [];
+  const settled = () => new Promise((done) => setImmediate(done));
   let drawn = 0;
   globalThis.fetch = (() => new Promise((done) => { answers.push(done); })) as unknown as typeof fetch;
   try {
@@ -57,13 +58,13 @@ test("a late answer of an earlier pick never replaces the newer one, and an answ
     read("");
     read("o/n#1");
     answers[1](body("new"));
-    await Bun.sleep(1);
+    await settled();
     answers[0](body("old"));
-    await Bun.sleep(1);
+    await settled();
     expect([read("o/n#1"), drawn]).toEqual([{ events: [{ text: "new" }] }, 1]);
     read("o/n#2");
     answers[2]({ ok: true, json: async () => { throw new Error("cut off"); } });
-    await Bun.sleep(1);
+    await settled();
     expect(read("o/n#2")).toEqual({ events: null });
   } finally { globalThis.fetch = real; }
 });
