@@ -450,6 +450,13 @@ if grep -q 'PARKED-BANK' "$ROOT/docs/handover/worker-preface.md"; then bad "the 
 else ok "the worker preface teaches PARKED-USAGE"; fi
 if grep '^| \*\*Status marker\*\*' "$ROOT/docs/glossary.md" | grep -q 'PARKED-BANK'; then bad "the glossary Status marker row lists PARKED-BANK"
 else ok "the glossary Status marker row lists PARKED-USAGE"; fi
+cleared_with_their_makers=(':!docs/assets/flows.svg' ':!docs/assets/safety-layers.svg' ':!docs/adoption-trail.html'
+  ':!docs/tooling-catalog.md' ':!docs/commands-catalog.md')
+host_hits=$(git -C "$ROOT" grep -n -I -i bitbucket -- docs site llms.txt \
+  ':!docs/decisions' ':!docs/migration' ':!docs/release' "${cleared_with_their_makers[@]}" 2>&1)
+if [ $? -gt 1 ]; then printf '%s\n' "$host_hits"; bad "the Git host scan could not run"
+elif [ -n "$host_hits" ]; then printf '%s\n' "$host_hits"; bad "a docs page names Bitbucket, which himmel no longer works with (listed above)"
+else ok "no docs page names Bitbucket"; fi
 update_hits=$(cd "$ROOT" && grep -n -i -H 'ponytail' \
   marketplace/plugins/himmel-ops/commands/himmel-update.md marketplace/plugins/himmel-ops/commands/himmel-update-all.md 2>&1)
 if [ -n "$update_hits" ]; then printf '%s\n' "$update_hits"; bad "the himmel-update command pages name the retired ponytail marker or a page is missing (listed above)"
