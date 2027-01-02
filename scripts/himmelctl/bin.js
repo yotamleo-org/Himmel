@@ -3275,6 +3275,13 @@ function claudeVersionOk() {
   return r.status === 0;
 }
 
+function t3CodeThere() {
+  if (which('t3')) return true;
+  if (process.env.T3CODE_HOME) return fs.existsSync(process.env.T3CODE_HOME);
+  return fs.existsSync(path.join(os.homedir(), '.t3')) || ['/Applications', path.join(os.homedir(), 'Applications')]
+    .filter((dir) => fs.existsSync(dir)).some((dir) => fs.readdirSync(dir).some((name) => /^T3 Code.*\.app$/.test(name)));
+}
+
 async function cmdInstall(args) {
   if (args.withSearch && args.withoutSearch) {
     console.error('himmelctl: --with-search and --without-search exclude each other');
@@ -3286,7 +3293,7 @@ async function cmdInstall(args) {
   try { installedBefore = installedBefore || stateLib.listTargets({ forDir: process.cwd() }).length > 0; } catch (_e) { }
   if (!installedBefore) {
     const absent = [
-      [which('t3') || fs.existsSync(process.env.T3CODE_HOME || path.join(os.homedir(), '.t3')), 'T3 Code (https://t3.codes)'],
+      [t3CodeThere(), 'T3 Code (https://t3.codes)'],
       [which('git'), 'git (https://git-scm.com/downloads)'],
       [['claude', 'codex', 'agy', 'gemini', 'grok'].some((bin) => which(bin)), 'an agent: Claude Code (https://claude.com/claude-code), Codex (https://developers.openai.com/codex/cli), Gemini (https://antigravity.google/product/antigravity-cli) or Grok (https://docs.x.ai/build/overview)'],
     ].filter(([there]) => !there).map(([, name]) => name);
@@ -3630,7 +3637,7 @@ function ensureBusStateDirs() {
   const xdg = process.env.XDG_STATE_HOME;
   const stateHome = xdg && path.isAbsolute(xdg) ? xdg : path.join(os.homedir(), '.local', 'state');
   try { fs.mkdirSync(path.dirname(stateHome), { recursive: true }); } catch (_e) { return; }
-  for (const dir of [stateHome, path.join(stateHome, 'himmel'), path.join(stateHome, 'himmel', 'bus')]) {
+  for (const dir of [stateHome, path.join(stateHome, 'himmel')]) {
     if (fs.existsSync(dir)) continue;
     try {
       fs.mkdirSync(dir, { mode: 0o700 });
@@ -6220,4 +6227,4 @@ if (require.main === module) {
     });
 }
 
-module.exports = { installUiHandoff, augmentPathForRun, gitGateHooksState, userSlugState, applyWorkspaceTrust, offeredCadenceRows, askCadences, askVm, applyVmAnswer, sameFsEntry, writeCache };
+module.exports = { installUiHandoff, augmentPathForRun, gitGateHooksState, userSlugState, applyWorkspaceTrust, offeredCadenceRows, askCadences, askVm, applyVmAnswer, sameFsEntry, writeCache, INITIATIVE_WORKERS, RESET_KEYS, PLAIN_KEYS, hookPluginNames, knownLaneIds, featureNames };

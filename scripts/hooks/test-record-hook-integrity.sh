@@ -17,8 +17,7 @@
 # Row 7/8 (staging + atomic-publish mechanics)
 # exercise code paths whose failure mode is platform-specific (row 8 does
 # not actually fail against the old recorder ON LINUX, since POSIX rename()
-# is not gated by the target file's own permission bits — only Windows needs
-# the pre-chmod; kept anyway as a regression guard for the new step).
+# is not gated by the target file's own permission bits; kept anyway as a regression guard for the new step).
 #
 # Rows 15-21 came out of the review panel on this branch and each one fails
 # against the FIRST cut of the v2 recorder, not just against the legacy recorder:
@@ -362,7 +361,7 @@ LOCK11="$REC11.lock"
 mkdir "$LOCK11"
 {
   printf 'pid=%s\n' "999999"
-  printf 'pid_namespace=win32\n'
+  printf 'pid_namespace=other\n'
   printf 'start_time=\n'
 } > "$LOCK11/owner"
 before11="$(cat "$REC11")"
@@ -370,7 +369,7 @@ HIL_LOCK_WAIT_MS=50 HIL_LOCK_POLL_MS=10 run_recorder "$P11" "$OUT11" "sess-11"
 rc11=$?
 after11="$(cat "$REC11")"
 if [ "$rc11" -eq 0 ] && [ "$after11" = "$before11" ] && [ -d "$LOCK11" ]; then
-  ok "row11: lock held by a foreign namespace (win32) -> not reclaimed, record untouched"
+  ok "row11: lock held by a foreign namespace -> not reclaimed, record untouched"
 else
   bad "row11: rc=$rc11 before='$before11' after='$after11' lockdir=$([ -d "$LOCK11" ] && echo present || echo gone)"
 fi
@@ -722,21 +721,21 @@ else
 fi
 
 P25="$(new_fixture row25 main)"
-mkdir -p "$P25/marketplace/plugins/himmel-bus/lib" "$P25/marketplace/plugins/himmel-bus/server"
-printf 'export const a = 1;\n' > "$P25/marketplace/plugins/himmel-bus/lib/deliver.mjs"
-printf 'notes\n' > "$P25/marketplace/plugins/himmel-bus/lib/README.md"
-printf 'export const b = 1;\n' > "$P25/marketplace/plugins/himmel-bus/server/index.mjs"
+mkdir -p "$P25/marketplace/plugins/himmel-ops/hooks" "$P25/marketplace/plugins/himmel-ops/server"
+printf 'export const a = 1;\n' > "$P25/marketplace/plugins/himmel-ops/hooks/deliver.mjs"
+printf 'notes\n' > "$P25/marketplace/plugins/himmel-ops/hooks/README.md"
+printf 'export const b = 1;\n' > "$P25/marketplace/plugins/himmel-ops/server/index.mjs"
 git -C "$P25" -c user.email=t@t -c user.name=t add -A
 git -C "$P25" -c user.email=t@t -c user.name=t commit -q -m bus
 OUT25="$T/row25/out"
 run_recorder "$P25" "$OUT25" "sess-25"
 REC25="$OUT25/sess-25.json"
 if [ -f "$REC25" ] \
-  && [ "$(jq -r '.pins["marketplace/plugins/himmel-bus/lib/deliver.mjs"] // empty' "$REC25")" \
-     = "$(git -C "$P25" rev-parse HEAD:marketplace/plugins/himmel-bus/lib/deliver.mjs)" ] \
-  && [ -z "$(jq -r '.pins["marketplace/plugins/himmel-bus/lib/README.md"] // empty' "$REC25")" ] \
-  && [ -z "$(jq -r '.pins["marketplace/plugins/himmel-bus/server/index.mjs"] // empty' "$REC25")" ]; then
-  ok "row25: himmel-bus lib .mjs files pinned to their blob sha; other files there and server/ are not"
+  && [ "$(jq -r '.pins["marketplace/plugins/himmel-ops/hooks/deliver.mjs"] // empty' "$REC25")" \
+     = "$(git -C "$P25" rev-parse HEAD:marketplace/plugins/himmel-ops/hooks/deliver.mjs)" ] \
+  && [ -z "$(jq -r '.pins["marketplace/plugins/himmel-ops/hooks/README.md"] // empty' "$REC25")" ] \
+  && [ -z "$(jq -r '.pins["marketplace/plugins/himmel-ops/server/index.mjs"] // empty' "$REC25")" ]; then
+  ok "row25: plugin hook .mjs files pinned to their blob sha; other files there and server/ are not"
 else
   bad "row25: pins=$(jq -c '.pins' "$REC25" 2>/dev/null || echo '<no record>')"
 fi
@@ -1021,7 +1020,7 @@ if /bin/bash -c '[ "${BASH_VERSINFO[0]}" -lt 4 ]' 2>/dev/null; then
     | CLAUDE_PROJECT_DIR="$P25" HIMMEL_HOOK_INTEGRITY_DIR="$OUT26" /bin/bash "$RECORDER" 2>"$T/row26.err"
   rc26=$?
   if [ "$rc26" -eq 0 ] \
-    && [ -n "$(jq -r '.pins["marketplace/plugins/himmel-bus/lib/deliver.mjs"] // empty' "$OUT26/sess-26.json" 2>/dev/null)" ]; then
+    && [ -n "$(jq -r '.pins["marketplace/plugins/himmel-ops/hooks/deliver.mjs"] // empty' "$OUT26/sess-26.json" 2>/dev/null)" ]; then
     ok "row26b: recorder under /bin/bash $(/bin/bash -c 'echo $BASH_VERSION') writes the pins"
   else
     bad "row26b: rc=$rc26 err=$(head -3 "$T/row26.err") record=$(cat "$OUT26/sess-26.json" 2>/dev/null || echo '<no record>')"
