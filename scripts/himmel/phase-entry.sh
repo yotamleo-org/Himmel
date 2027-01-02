@@ -182,6 +182,7 @@ fi
 
 run_today() {
     trap - HUP INT TERM
+    [ ! -e "$work/himmel" ] || rm -f "$work/himmel"
     today_runs < "$work/in"
     # shellcheck disable=SC2317  # reached only when the kept file can't be opened
     give_up "the kept call could not be read, run it again"
@@ -192,10 +193,6 @@ fall_back() {
     [ ! -f "$work/in" ] || src=$work/in
     start 1 log_fault "$1" "$2" 3< "$src"
     run_today
-}
-
-program_stat() {
-    stat -L -c '%s %i %y %z' "$bin" 2>/dev/null || stat -L -f '%z %i %Fm %Fc' "$bin"
 }
 
 pin_program() {
@@ -235,6 +232,8 @@ sha_of() {
     printf '%s' "${got%% *}"
 }
 
+own_copy() { cp "$bin" "$work/himmel" 2>/dev/null && [ "$(sha_of "$work/himmel")" = "$1" ]; }
+
 check_sums() {
     local index=$1 check='' blob=''
     sums=''
@@ -263,7 +262,7 @@ renew_sum() (
 )
 
 noted() {
-    local head='' session='' dir pin note first='' kept='' body='' now system
+    local head='' session='' dir pin note first='' kept='' body='' system
     chain || return 1
     IFS= read -r -n 4096 head 2>/dev/null < "$work/in" || [ -n "$head" ] || return 1
     [[ $head =~ ^\{\"session_id\":\"([A-Za-z0-9_-]{1,128})\" ]] || return 1
@@ -275,13 +274,13 @@ noted() {
     ! IFS= read -r -d '' body 2>/dev/null < "$pin" || return 1
     { IFS= read -r first; IFS= read -r -d '' kept; } 2>/dev/null < "$note"
     [ -n "$body" ] && [ "$kept" = "$body" ] || return 1
-    now=$(program_stat) || return 1
-    system=$(command -p uname -sm) && [ -n "$system" ] && [ "${first#* * }" = "$system $now" ]
+    system=$(command -p uname -sm) && [ -n "$system" ] && [ "${first#* * }" = "$system" ] || return 1
+    want=${first#* } want=${want%% *}
 }
 
 pinned_ok() {
-    local session dir pin blob now want got note index said held kept='' system
-    ! noted || return 0
+    local session dir pin blob want note index held kept='' system
+    ! noted || { own_copy "$want" || return 10; return 0; }
     [ "${BASH_VERSINFO[0]}" -lt 4 ] || [ -e "$tick" ] || mkfifo -m 600 "$tick" 2>/dev/null
     session=$(jq -r '.session_id // empty' < "$work/in")
     case "$session" in ''|*[!A-Za-z0-9_-]*) return 7 ;; esac
@@ -299,19 +298,10 @@ pinned_ok() {
     index=${want#* } want=${want% *}
     ! single || one_check || return 11
     [ -z "$listed" ] || { check_sums "$index" && [ "$listed" = "$want $index ${sums#* }" ]; } || return 12
-    now=$(program_stat) || return 10
+    own_copy "$want" || return 10
     note=$dir/$session.phase-pin
-    said="$blob $want $system"
-    held=''
-    [ ! -e "$note" ] || IFS= read -r held 2>/dev/null < "$note"
-    case "$held" in
-        "$said "*) [ "$held" = "$said $now" ] || return 10 ;;
-        *)
-            got=$(sha_of "$bin")
-            [ "$got" = "$want" ] || return 10
-            [ "$(program_stat)" = "$now" ] || return 10 ;;
-    esac
-    printf '%s\n%s' "$said $now" "$kept" > "$work/note" && mv -f "$work/note" "$note" || return 10 # prim-ok: the entry runs on machines with no shared lib loaded
+    [ -e "$note" ] || find "${work%/*}" -maxdepth 1 -name '.call.*' -mmin +60 -exec rm -rf {} + 2>/dev/null
+    printf '%s\n%s' "$blob $want $system" "$kept" > "$work/note" && mv -f "$work/note" "$note" || return 10 # prim-ok: the entry runs on machines with no shared lib loaded
 }
 
 placed_ok() {
@@ -384,9 +374,10 @@ node_path() (
 )
 
 ask() {
-    local status reason
+    local status reason prog=$bin
+    ! pinned || prog=$work/himmel
     trap : TERM
-    HIMMEL_ENTRY_WHY=$work/report.why PATH=$check_path "$bin" hook --harness claude --event "$event" --index "$entry.json" --report "$work/report" ${left_ms:+--left-ms "$left_ms"} < "$work/in" > "$work/out" 2> "$work/err"
+    HIMMEL_ENTRY_WHY=$work/report.why PATH=$check_path "$prog" hook --harness claude --event "$event" --index "$entry.json" --report "$work/report" ${left_ms:+--left-ms "$left_ms"} < "$work/in" > "$work/out" 2> "$work/err"
     status=$?
     printf '%s' "$status" > "$work/status"
     case "$status" in

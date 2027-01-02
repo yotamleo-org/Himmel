@@ -333,12 +333,30 @@ ran=$(printf '%s' "$PAYLOAD" | bash -p "$WRAP" PreToolUse group-b 30 'echo today
 check "another entry of the session without its line: today's command" "$ran" "today"
 install_fake
 mkdir -p "$tmp/swap"
-# shellcheck disable=SC2016  # expanded by the stand-in when it runs
-printf '#!/bin/sh\nsleep 0.1\nchmod 700 "%s"\nexec %s "$@"\n' "$BIN" "$(command -v sha256sum)" > "$tmp/swap/sha256sum"
-chmod 755 "$tmp/swap/sha256sum"
-PATH="$tmp/swap:$PATH" run allow PreToolUse
-pinned_out "program touched while its digest is taken" pin-changed
-check "program touched while its digest is taken: no note of it" "$([ -e "$NOTE" ] && echo yes || echo no)" "no"
+for tool in stat sha256sum shasum; do
+    [ -n "$(command -v "$tool")" ] || continue
+    cat > "$tmp/swap/$tool" <<SHIM
+#!/bin/sh
+"$(command -v "$tool")" "\$@"; rc=\$?
+echo >> "$tmp/swap-$tool"
+case " \$SWAP " in *" $tool.\$(wc -l < "$tmp/swap-$tool" | tr -d ' ') "*) [ ! -e "$tmp/other" ] || mv -f "$tmp/other" "$BIN" ;; esac
+exit \$rc
+SHIM
+    chmod 755 "$tmp/swap/$tool"
+done
+swapped() {
+    rm -f "$tmp/swap-stat" "$tmp/swap-sha256sum" "$tmp/swap-shasum" "$tmp/other-ran"
+    { sed 1q "$BIN"; echo ": > '$tmp/other-ran'"; sed 1d "$BIN"; } > "$tmp/other"; chmod 755 "$tmp/other"
+    SWAP=$2 PATH="$tmp/swap:$PATH" run allow PreToolUse
+    today_not_run "$1"
+    check "$1: the first program answered, the other never ran" "$([ -e "$ARGS" ] && echo first) $([ -e "$tmp/other-ran" ] && echo other)" "first "
+}
+swapped "first call, another program put there after the sum" "sha256sum.1 shasum.1"
+install_fake
+swapped "first call, another program put there after the second look" stat.2
+install_fake
+run allow PreToolUse
+swapped "later call, another program put there after the comparison" "stat.1 sha256sum.1 shasum.1"
 install_fake
 mkdir -p "$tmp/elsewhere"
 mv "$RECORDS/s-1.json" "$tmp/elsewhere/"
@@ -349,7 +367,7 @@ install_fake
 run allow PreToolUse
 today_not_run "first call of the pinned program"
 check "the note names the digest it stands for" "$(head -n 1 "$NOTE" | cut -d' ' -f2)" "$(sha_of "$BIN")"
-{ head -n 1 "$NOTE" | sed "s/$(sha_of "$BIN")/$ZEROS/; s/ $(uname -sm) / Linux i686 /"; sed 1d "$NOTE"; } > "$NOTE.other"
+{ head -n 1 "$NOTE" | sed "s/$(sha_of "$BIN")/$ZEROS/; s/ $(uname -sm)\$/ Linux i686/"; sed 1d "$NOTE"; } > "$NOTE.other"
 cat "$NOTE.other" > "$NOTE"
 run allow PreToolUse
 today_not_run "a note for another system and digest"
@@ -359,7 +377,10 @@ today_not_run "a later call of the same program"
 sleep 0.1
 chmod 700 "$BIN"
 run allow PreToolUse
-pinned_out "program touched after the session's first call" pin-changed
+today_not_run "program touched after the session's first call, the same bytes"
+printf '# other\n' >> "$BIN"
+run allow PreToolUse
+pinned_out "other program bytes after the session's first call" pin-changed
 ran=$(printf '%s' "$PAYLOAD" | bash -p "$WRAP" PreToolUse shell-chain 30 'echo today' 2>/dev/null)
 sleep 0.5
 check "a changed program: today's command runs on every such call" "$ran" "today"
@@ -750,6 +771,42 @@ check "wrapper told to stop on a blocking event: exit 2" "$rc" "2"
 stopped PostToolUse
 check "wrapper told to stop elsewhere: exit 0" "$rc" "0"
 
+copies() { find "$HOME/.himmel/phase" -path '*/.call.*/himmel' | wc -l | tr -d ' '; }
+no_copy() {
+    local i=0
+    while [ "$(copies)" != 0 ] && [ "$i" -lt 50 ]; do sleep 0.1; i=$((i + 1)); done
+    check "$1: no copy of the program is left" "$(copies)" "0"
+}
+no_copy "told to stop"
+install_fake
+run allow PreToolUse
+no_copy "after an answer"
+run refuse PreToolUse
+no_copy "after a refusal"
+# shellcheck disable=SC2016  # expanded by the shell that runs today's command
+ran=$(printf '%s' "$PAYLOAD" | FAKE=status bash -p "$WRAP" PreToolUse shell-chain 30 'find "$HOME/.himmel/phase" -path "*/.call.*/himmel" | wc -l | tr -d " "' 2>/dev/null)
+check "after a fault: the copy is gone before today's command starts" "$ran" "0"
+mkdir -p "$tmp/no-copy" "$tmp/no-start"
+printf '#!/bin/sh\nexit 1\n' > "$tmp/no-copy/cp"
+cat > "$tmp/no-start/cp" <<SHIM
+#!/bin/sh
+"$(command -v cp)" "\$@" && for to in "\$@"; do :; done && chmod 600 "\$to"
+SHIM
+chmod 755 "$tmp/no-copy/cp" "$tmp/no-start/cp"
+PATH="$tmp/no-copy:$PATH" run allow PreToolUse
+pinned_out "the program cannot be copied" pin-changed
+PATH="$tmp/no-start:$PATH" run allow PreToolUse
+pinned_out "the copy cannot be started" status
+install_fake
+mkdir -p "$HOME/.himmel/phase/.call.1.1" "$HOME/.himmel/phase/.call.2.2"
+: > "$HOME/.himmel/phase/.call.1.1/himmel"
+: > "$HOME/.himmel/phase/.call.1.1.late"
+touch -t 202601010000 "$HOME/.himmel/phase/.call.1.1" "$HOME/.himmel/phase/.call.1.1.late"
+run allow PreToolUse
+today_not_run "a folder of a killed call stands there"
+check "a folder of a killed call goes at a session's first call, a new one stays" "$(cd "$HOME/.himmel/phase" && ls -d .call.1.* .call.2.2 2>/dev/null)" ".call.2.2"
+rm -rf "$HOME/.himmel/phase/.call.2.2"
+
 out=$(bash -p "$WRAP" PreToolUse shell-chain 9 <<< "$PAYLOAD" 2>/dev/null); check "no command given, blocking event: exit 2" "$?" "2"
 out=$(bash -p "$WRAP" PostToolUse shell-chain 9 <<< "$PAYLOAD" 2>/dev/null); check "no command given elsewhere: exit 0" "$?" "0"
 
@@ -864,11 +921,11 @@ used() { if grep -qx "$1" "$tmp/tools" 2>/dev/null; then echo yes; else echo no;
 later
 today_not_run "a later call of the proven program"
 if bash -c '[ "${BASH_VERSINFO[0]}" -ge 4 ]'; then
-    check "a later call of the proven program: no git, jq, sha, awk or sleep" "$(cat "$tmp/tools" 2>/dev/null)" ""
+    check "a later call of the proven program: one sum, no git, jq, awk or sleep" "$(sed 's/^sha.*sum$/sum/' "$tmp/tools" 2>/dev/null)" "sum"
 fi
 if bash -c '[ "${BASH_VERSINFO[0]}" -ge 4 ]' && [ "$(uname -s)" = Linux ]; then
     mkdir -p "$tmp/counted"
-    for tool in git jq sha256sum awk sleep cat stat cmp mkdir rm mv date; do
+    for tool in git jq sha256sum awk sleep cat stat cmp mkdir rm mv date cp find; do
         printf '#!/bin/sh\necho %s >> "%s"\nexec "%s" "$@"\n' "$tool" "$tmp/count" "$(command -v "$tool")" > "$tmp/counted/$tool"
         chmod 755 "$tmp/counted/$tool"
     done
