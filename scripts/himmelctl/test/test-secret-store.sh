@@ -135,6 +135,7 @@ row('a4 Jira URL writes replace the effective station layer and removal clears i
   const value = 'https://updated.atlassian.net';
   eq(store.write('JIRA_BASE_URL', value, ctx).path, profile, 'effective profile target');
   ok(fs.readFileSync(profile, 'utf8').includes('JIRA_BASE_URL=' + value), 'profile changed');
+  ok(fs.readFileSync(path.join(conf, 'state/settings-history.jsonl'), 'utf8').includes('"name":"JIRA_BASE_URL","layer":"other"'), 'the history beside the config in use has the line');
   ok(!fs.readFileSync(legacy, 'utf8').includes(value), 'new URL stays out of .env');
   const local = path.join(conf, 'himmel.conf.local');
   fs.writeFileSync(local, 'JIRA_BASE_URL=https://local.atlassian.net\n');

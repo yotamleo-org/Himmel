@@ -583,6 +583,28 @@ case_off_is_silent() {
     rm "$CASE/home/.himmel/config.json"
     setting_off "off-is-silent (no file)"
 }
+case_relay_starts_nothing() {
+    local pool="$CASE/relay"
+    mkdir "$pool" && printf 'boat-pool: first\nother: no\nboat-pool: in two ' >"$pool/stderr" || return 1
+    (
+        export tmp="$pool" pool_pid=none rounds=0
+        eval "$(sed -n '/^plain()/p; /^relay() {/,/^}/p' "$CLIENT")"
+        for name in wc sed grep tr cut awk head tail cat; do eval "$name() { echo $name >>\"$pool/starts\"; command $name \"\$@\"; }"; done
+        eval 'sleep() {
+            rounds=$((rounds + 1))
+            echo >>"$pool/rounds"
+            case "$rounds" in
+                4) printf "parts\n" >>"$pool/stderr" ;;
+                8) printf "google-pool: last\nboat-pool: not complete" >>"$pool/stderr" ;;
+            esac
+        }
+        kill() { [ "$*" = "-0 none" ] && [ "$rounds" -lt 8 ]; }'
+        relay
+    ) 2>"$pool/told"
+    check "relay-starts-nothing: control: it waited eight rounds" test "$(wc -l <"$pool/rounds")" -eq 8
+    check "relay-starts-nothing: each complete line of a pool once, one written in two parts and one written as the pool ended too" test "$(cat "$pool/told")" = $'boat-pool: first\nboat-pool: in two parts\ngoogle-pool: last'
+    check "relay-starts-nothing: two programs for each line told, none for a round without news" test "$(wc -l <"$pool/starts")" -eq 6
+}
 case_batch_named_second() {
     local -a args
     echo "$T/test-ok.sh" >"$CASE/list"
@@ -3488,7 +3510,7 @@ case_real_boat_program() {
     give_home
 }
 
-STATION_CASES="raw-kept all-busy list-broken raw-kept-patched listed change-over left-out-no-start replay-job shipped-rows-are-sent recorded-session broken-logs start-refused test-variable-refused order code-against-log boat-hours
+STATION_CASES="relay-starts-nothing raw-kept all-busy list-broken raw-kept-patched listed change-over left-out-no-start replay-job shipped-rows-are-sent recorded-session broken-logs start-refused test-variable-refused order code-against-log boat-hours
 left-out-boat-only foreign-code deny-list left-out-answers result-argument-refused raw-key-named rows-are-sound suite-missing plain-script-sign stopped-early-signs js-logs commands-end log-too-large skips fast-record limit-cut late-loss
 boat-not-measured tests-here nothing-leaves off-is-silent batch-named-second env-does-not-enable symlinked-config-is-off login-in-origin branch-row-ignored fenced-quoted-name diff-fails place account-setting second-try
 left-out-setting"
