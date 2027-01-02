@@ -65,12 +65,16 @@ export function resolveSecrets(root, names, env, flags = []) {
   return parseServed(run(getArgs(root, [...flags, ...names]), undefined, env).stdout, names);
 }
 
+async function servedAsync(args, names, env, onFail) {
+  const { status, stdout } = await runAsync(args, env);
+  if (status !== 0 && status !== 1) onFail?.(status);
+  return parseServed(stdout, names, '\0');
+}
+
 /** resolveSecrets off the event loop: a wedged Secret Service holds the promise, never the process. Never rejects; a timeout or failure gives what was served so far and calls onFail (exit 1 only says no name is held; exit 3, asked for here, that a value could not be read, exit 4 that the key store is locked or its check failed). */
 export async function resolveSecretsAsync(root, names, env, onFail, flags = []) {
   if (names.length === 0) return {};
-  const { status, stdout } = await runAsync(getArgs(root, ['--tell-unanswered', '--null', ...flags, ...names]), env);
-  if (status !== 0 && status !== 1) onFail?.(status);
-  return parseServed(stdout, names, '\0');
+  return servedAsync(getArgs(root, ['--tell-unanswered', '--null', ...flags, ...names]), names, env, onFail);
 }
 
 /** One key of the Telegram bridge from the keyring, '' when it holds none or TELEGRAM_ENV names a file. */
@@ -78,10 +82,8 @@ export function bridgeKey(name, env) {
   return parseServed(run(['get', '--bridge', '--no-dotenv', name], undefined, env).stdout, [name])[name] ?? '';
 }
 
-export async function bridgeKeysAsync(names, env, onFail) {
-  const { status, stdout } = await runAsync(['get', '--bridge', '--no-dotenv', '--tell-unanswered', '--null', ...names], env);
-  if (status !== 0 && status !== 1) onFail?.(status);
-  return parseServed(stdout, names, '\0');
+export function bridgeKeysAsync(names, env, onFail) {
+  return servedAsync(['get', '--bridge', '--no-dotenv', '--tell-unanswered', '--null', ...names], names, env, onFail);
 }
 
 /** True when `himmel-secrets status` reports `keyring: unlocked`. */
