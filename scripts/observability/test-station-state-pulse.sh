@@ -979,7 +979,8 @@ stays() { check "$1: the folder stays" "$(at "$G/clone")" "$before"; contains "$
 follow_new; before="$(at "$G/clone")"; up two b
 echo '{"version":1,"station":{"follow":"off"}}' > "$CFG"; follow_run; stays "61 station.follow off" "station.follow is off"
 echo '{"version":1,"station":{"follow":"no"}}' > "$CFG"; follow_run; stays "61 an invalid value" "station.follow is not on or off"
-rm -f "$CFG"; echo changed > "$G/clone/a"; follow_run; stays "61 a changed file" "the folder has changes that are not committed"
+rm -f "$CFG"; : > "$PULSE_STATE_DIR/station-follow.off"; follow_run; stays "61 the stop file" "stopped by the file $PULSE_STATE_DIR/station-follow.off"
+rm -f "$PULSE_STATE_DIR/station-follow.off"; echo changed > "$G/clone/a"; follow_run; stays "61 a changed file" "the folder has changes that are not committed"
 check "61 and the change is still there" "$(cat "$G/clone/a")" changed
 g checkout -q -- a; HIMMEL_UPDATE_CHANNEL=stable follow_run; stays "61 a release channel" "this computer follows the stable releases"
 printf '#!/bin/sh\necho "1.0.0 (Claude Code)"\n' > "$W/old-claude"; chmod +x "$W/old-claude"

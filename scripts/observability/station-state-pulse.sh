@@ -147,6 +147,7 @@ heal_setting() { station_setting heal; }
 
 follow_reason() {
     local repo="$1" head="$2" harness=claude v rc=0
+    [ ! -e "$STATE_DIR/station-follow.off" ] || { echo "stopped by the file $STATE_DIR/station-follow.off"; return 0; }
     v="$(station_setting follow)"
     case "$v" in on) ;; off) echo "station.follow is off"; return 0 ;; *) echo "$v"; return 0 ;; esac
     v="$(_resolve_update_channel 2>&1)" || { echo "the update channel cannot be read"; return 0; }
