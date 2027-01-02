@@ -15,29 +15,6 @@
     { "name": "HIMMEL_UPDATE_AUTOSTASH", "class": "config", "explanation": "Automatic named stash during an update.", "effect": "Allows the updater to preserve local edits before updating; leave unset to retain its default." },
     { "name": "CR_PROFILE", "class": "config", "explanation": "Comma-separated code-review panel selection.", "effect": "Chooses the critics offered by /pr-check, not the review gate floor." },
     { "name": "CR_CLAUDE_AGENTS", "class": "config", "explanation": "Claude reviewer agents for the review panel.", "effect": "Selects which Claude critics take part in review." },
-    { "name": "TICKET_ID_REQUIRED", "class": "config", "explanation": "Require a ticket ID in commit messages.", "effect": "1 requires an ID; 0 permits commits without one, subject to the selected tracker.",
-      "page": {
-        "path": "commit.ticketIdRequired",
-        "section": "Tickets and commits",
-        "title": "Must a commit name a ticket?",
-        "line": "on (1): a commit must name a ticket. off (0): it may leave it out.",
-        "options": [
-          {
-            "value": "on",
-            "label": "Yes",
-            "help": "A commit that names no ticket is refused."
-          },
-          {
-            "value": "off",
-            "label": "No",
-            "help": "A commit may leave it out."
-          }
-        ],
-        "default": "on",
-        "effect": "your next commit"
-      } },
-    { "name": "TICKET_ID_PATTERN", "class": "config", "explanation": "Regular expression matching a ticket ID.", "effect": "The commit-message gate uses this pattern instead of its tracker default." },
-    { "name": "TICKET_ID_EXEMPT_AUTHORS", "class": "config", "explanation": "Authors exempt from the ticket-ID check.", "effect": "Listed authors may commit without a ticket ID." },
     { "name": "TRACKER", "class": "config", "explanation": "Ticket tracker: jira, github, local or none.", "effect": "Chooses ticket lookup and commit-message rules.",
       "page": {
         "path": "commit.tracker",
@@ -70,6 +47,29 @@
         ],
         "effect": "your next commit"
       } },
+    { "name": "TICKET_ID_REQUIRED", "class": "config", "explanation": "Require a ticket ID in commit messages.", "effect": "1 requires an ID; 0 permits commits without one, subject to the selected tracker.",
+      "page": {
+        "path": "commit.ticketIdRequired",
+        "section": "Tickets and commits",
+        "title": "Must a commit name a ticket?",
+        "line": "on (1): a commit must name a ticket. off (0): it may leave it out.",
+        "options": [
+          {
+            "value": "on",
+            "label": "Yes",
+            "help": "A commit that names no ticket is refused."
+          },
+          {
+            "value": "off",
+            "label": "No",
+            "help": "A commit may leave it out."
+          }
+        ],
+        "default": "on",
+        "effect": "your next commit"
+      } },
+    { "name": "TICKET_ID_PATTERN", "class": "config", "explanation": "Regular expression matching a ticket ID.", "effect": "The commit-message gate uses this pattern instead of its tracker default." },
+    { "name": "TICKET_ID_EXEMPT_AUTHORS", "class": "config", "explanation": "Authors exempt from the ticket-ID check.", "effect": "Listed authors may commit without a ticket ID." },
     { "name": "CONVENTIONAL_COMMITS", "class": "config", "explanation": "Conventional Commits for commits and pull request titles.", "effect": "1 asks for the form type: what changed; 0 turns it off; not set means on, unless the project has its own commit rule.",
       "page": {
         "path": "commit.conventional",

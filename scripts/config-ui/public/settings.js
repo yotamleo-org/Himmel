@@ -47,7 +47,7 @@ function saveBox(ui, changes) {
 function question(row, ui) {
   const p = row.page, id = `set-${esc(p.path.replace(/\W/g, "-"))}`;
   const value = Object.hasOwn(ui.draft, p.path) ? ui.draft[p.path] : holds(row);
-  const head = `<h2 id="${id}">${esc(p.title)}</h2>${p.help ? `<p>${esc(p.help)}</p>` : ""}`;
+  const head = `<h3 id="${id}">${esc(p.title)}</h3>${p.help ? `<p>${esc(p.help)}</p>` : ""}`;
   if (row.protected) return `<section class="q">${head}<p>${esc(labelOf(row, value))}. It is changed only in your own terminal.</p></section>`;
   if (!p.options) return `<section class="q">${head}<div class="fld"><input type="text" data-setting="${esc(p.path)}" value="${esc(value ?? "")}" aria-labelledby="${id}" spellcheck="false" autocomplete="off"></div></section>`;
   const options = p.options.map((o) => `<label class="opt${o.blocked ? " no-go" : ""}"><input type="radio" name="${esc(p.path)}" data-setting="${esc(p.path)}" value="${esc(o.value)}"${o.value === value ? " checked" : ""}${o.blocked ? " disabled" : ""}>
@@ -55,15 +55,27 @@ function question(row, ui) {
   return `<section class="q">${head}<div role="radiogroup" aria-labelledby="${id}"${p.options.length === 2 ? ' class="yn"' : ""}>${options}</div></section>`;
 }
 
-export const newUi = () => ({ project: null, draft: {}, results: null, error: null, undo: null, saving: false, open: false });
+export const idOf = (section) => section.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+const first = (rows, section) => rows.find((r) => r.page.section === section);
+const chosen = (row) => (row.page.options || []).find((o) => o.value === holds(row));
+const signOf = (rows, section) => logo(chosen(first(rows, section))?.logo);
+const nowOf = (rows, section) => labelOf(first(rows, section), holds(first(rows, section)));
+const markOf = (changes, section) => (changes.some((c) => c.row.page.section === section) ? '<span class="st" data-s="unsaved">Not saved</span>' : "");
+
+export const newUi = () => ({ project: null, section: null, draft: {}, results: null, error: null, undo: null, saving: false, open: false });
 
 export function renderSettings(model, ui) {
   if (!model) return '<p class="sub" role="status">loading your settings…</p>';
   if (model.error) return `<div class="nodata" role="alert">${esc(model.error)}</div>`;
   const picker = `<label class="proj">Project <select class="w21-pick" data-settings-project>${model.projects.map((p) => `<option${p === model.project ? " selected" : ""}>${esc(p)}</option>`).join("")}</select></label>`;
+  const changes = changesOf(model.rows, ui.draft);
   const sections = [...new Set(model.rows.map((r) => r.page.section))];
-  const body = sections.map((s) => `<div class="w21-head"><h1>${esc(s)}</h1></div>${model.rows.filter((r) => r.page.section === s).map((r) => question(r, ui)).join("")}`).join("");
-  return `<div class="w21-setup"><div class="w21-status">${picker}<div class="two2"><div>${body}${saveBox(ui, changesOf(model.rows, ui.draft))}</div></div></div></div>`;
+  const open = sections.find((name) => idOf(name) === ui.section) ?? sections[0];
+  const list = sections.map((name) => `<li><a href="#/config?tile=project&amp;set=${idOf(name)}"${name === open ? ' aria-current="true"' : ""}>${signOf(model.rows, name)}<b>${esc(name)}</b>${markOf(changes, name)}<small>${esc(nowOf(model.rows, name))}</small></a></li>`).join("");
+  return `<div class="w21-setup"><div class="w21-status">${picker}<div class="set" data-view="${ui.section ? "detail" : "list"}">
+    <nav class="set-list" aria-label="Settings"><div><ul>${list}</ul></div></nav>
+    <section class="set-detail" aria-labelledby="set-name"><a class="set-back" href="#/config?tile=project">‹ All settings</a><h2 id="set-name" tabindex="-1">${esc(open)}${markOf(changes, open)}</h2>
+      ${model.rows.filter((r) => r.page.section === open).map((r) => question(r, ui)).join("")}${saveBox(ui, changes)}</section></div></div></div>`;
 }
 
 /** Saves settings of one project: {path: value}, null goes back to unset. `yes` names the paths whose question was answered. */

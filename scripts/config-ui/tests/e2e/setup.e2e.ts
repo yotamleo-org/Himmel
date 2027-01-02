@@ -229,6 +229,11 @@ test("J7. Project settings: a choice is listed before the click, Save writes it,
   const conf = () => readFileSync(join(h.home, ".himmel", "himmel.conf"), "utf8");
   expect(conf()).toContain("CONVENTIONAL_COMMITS=0");
   if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/project-settings-saved.png`, fullPage: true });
+  await page.setViewportSize({ width: 390, height: 800 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await page.locator(".set-list a").first().click();
+  await expect(page.locator(".set-back")).toBeVisible();
+  if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/project-settings-phone.png`, fullPage: true });
   await box.locator('button[data-act="settings-undo"]').click();
   await expect(off).not.toBeChecked();
   expect(conf()).not.toContain("CONVENTIONAL_COMMITS");

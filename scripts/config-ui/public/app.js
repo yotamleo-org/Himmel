@@ -98,6 +98,7 @@ const costView = { open: [] };
 let checksModel = null, checksErr = false, checksGen = 0;
 const checksOpen = new Set();
 let soaksModel = null, soaksErr = false, soaksGen = 0;
+let settings = null, settingsUi = newUi(), settingsGen = 0;
 let judgesModel = null, judgesGen = 0, judgesEtag = "", judgesReading = false;
 const JUDGES_REFRESH_MS = 10_000;
 const JUDGES_STEP = 10;
@@ -146,6 +147,7 @@ function route() {
   currentPage = PAGES.find((p) => p.id === id) || PAGES[0];
   const asked = old ? OLD_ROUTES[m[1]] : new URLSearchParams(m[3] || "").get("tile");
   state.tile = currentPage.id === "config" && TILE_IDS.includes(asked) ? asked : null;
+  settingsUi.section = new URLSearchParams(m[3] || "").get("set");
   if (currentPage.id === "toolhealth") {
     const q = new URLSearchParams(m[3] || ""), was = thUi.tool;
     thUi.tab = TH_TABS.includes(m[2]) ? m[2] : "overview";
@@ -275,6 +277,7 @@ async function loadFleet() {
 function paint() {
   const buildOpen = $("#top details")?.open;
   const focusBuild = document.activeElement === $("#top summary");
+  const focusSet = !!document.activeElement?.closest?.(".set-list");
   const keep = document.activeElement && document.activeElement.id === "q" ? document.activeElement.selectionStart : null;
   const focusK = document.activeElement && document.activeElement.matches && document.activeElement.matches(".row-head") ? document.activeElement.dataset.k : null;
   const focusB = document.activeElement && document.activeElement.matches && document.activeElement.matches(".bhead") ? document.activeElement.dataset.b : null;
@@ -295,6 +298,7 @@ function paint() {
   const buildDetails = $("#top details");
   if (buildOpen && buildDetails) buildDetails.open = true;
   if (focusBuild) $("#top summary")?.focus();
+  if (focusSet) $(".set-list a[aria-current]")?.focus();
   renderPages();
   $("#where").textContent = `${location.host} · ${feed && feed.target ? feed.target.scope : "?"} scope`;
   if (focusK !== null) { for (const h of document.querySelectorAll(".row-head")) if (h.dataset.k === focusK) { h.focus(); break; } }
@@ -558,7 +562,6 @@ async function loadSetup() {
   if (currentPage.id === "config") paint();
   if (stale && currentPage.id === "config") toast(`${data.error}: showing the last read, change a setting or reopen the page to retry`);
 }
-let settings = null, settingsUi = newUi(), settingsGen = 0;
 async function loadSettings() {
   const gen = ++settingsGen;
   let data;
@@ -851,7 +854,7 @@ document.addEventListener("change", (e) => {
     return;
   }
   if (e.target.matches("[data-settings-project]")) {
-    settingsUi = { ...newUi(), project: e.target.value };
+    settingsUi = { ...newUi(), project: e.target.value, section: settingsUi.section };
     return void loadSettings();
   }
   if (e.target.dataset.setting) {
@@ -999,7 +1002,7 @@ document.addEventListener("click", (e) => {
   }
   if (b.dataset.act === "settings-save") return void writeSettings(Object.fromEntries(changesOf(settings.rows, settingsUi.draft).map((c) => [c.row.path, c.value])));
   if (b.dataset.act === "settings-undo") return void writeSettings(settingsUi.undo, true);
-  if (b.dataset.act === "settings-discard") { settingsUi = { ...newUi(), project: settingsUi.project }; return paint(); }
+  if (b.dataset.act === "settings-discard") { settingsUi = { ...newUi(), project: settingsUi.project, section: settingsUi.section }; return paint(); }
   if (b.dataset.act === "remote-refresh") { remote = null; paint(); return void loadRemote(); }
   if (b.dataset.act === "refresh-health") { loadHealth(); loadFleet(); return void loadFeed(true); }
   if (b.dataset.act === "open-config") return void (location.hash = "#/health?row=" + encodeURIComponent(b.dataset.id));
