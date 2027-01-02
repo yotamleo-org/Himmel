@@ -350,21 +350,7 @@ Regenerate and check with `node scripts/docs/generate-credits.mjs` and
 | skill:writing-for-agents | https://github.com/mattpocock/skills | Matt Pocock | MIT | 49dd158d1076134a641b33efb035946536778336 |
 | fork:yotamleo-org/qmd | — | Tobi Lütke | MIT | — |
 | fork:yotamleo-org/graphify | — | Graphify-Labs | Apache-2.0 | — |
-| fork:yotamleo-org/obsidian-skills | — | Steph Ango | MIT | — |
-| fork:yotamleo-org/twitter-cli | — | public-clis | Apache-2.0 | — |
-| fork:yotamleo-org/claude-obsidian | — | AgriciDaniel | MIT | — |
-| fork:yotamleo-org/codex-plugin-cc | — | OpenAI | Apache-2.0 | — |
-| fork:yotamleo-org/effective-html | — | plannotator | MIT | — |
-| fork:yotamleo-org/claude-hud | — | Jarrod Watts | MIT | — |
-| fork:yotamleo-org/claude-statusline | — | Kamran Ahmed | MIT | — |
-| fork:yotamleo-org/claude-squad | — | smtg-ai | AGPL-3.0 | — |
-| fork:yotamleo-org/hermes-agent | — | NousResearch | MIT | — |
-| fork:yotamleo-org/caveman | — | JuliusBrussee | Apache-2.0 | — |
-| fork:yotamleo-org/codex | — | OpenAI | Apache-2.0 | — |
 | fork:yotamleo-org/core | — | Home Assistant contributors | Apache-2.0 | — |
-| fork:yotamleo-org/home-assistant.io | — | Home Assistant contributors | CC-BY-NC-SA-4.0 | — |
-| fork:yotamleo-org/claude-video | — | bradautomates | MIT | — |
-| fork:yotamleo-org/obsidian-second-brain | — | eugeniughelbur | MIT | — |
 <!-- credits-metadata:end -->
 
 <!-- credits-passages:start -->
