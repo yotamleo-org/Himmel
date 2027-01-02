@@ -14,6 +14,7 @@ HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
 STATE = Path.home() / ".himmel/state/station-checks/nightly"
 DAY = 86400
+RETRY = 3600
 WORKERS = ("dropped-work.py", "own-limits.py", "fleet-report.py")
 
 
@@ -52,6 +53,8 @@ def scan(worker, old, now):
         if proc.returncode == int(count > 0) and data.get("complete") is True:
             state = "unset" if data.get("setup") is False else "found" if count else "ok"
             row.update(complete=now, state=state, previous=old.get("last_count"), last_count=count)
+        elif data.get("missing") == ["busy"]:
+            row["state"] = "busy"
     except (OSError, sp.TimeoutExpired, ValueError, TypeError, KeyError):
         pass
     return row
@@ -97,6 +100,8 @@ def notice(name, path, row, now):
     state = row.get("state")
     if not stale and state in ("ok", "unset"):
         return ["clear", "audit-" + name]
+    if not stale and state == "busy":
+        return None
     reason = "read incomplete"
     if stale:
         reason = "no complete run in two days"
@@ -133,11 +138,14 @@ def main(run):
                     continue
                 row = read(path)
                 now = int(time.time())
-                if run and row.get("attempt", 0) // DAY != now // DAY:
+                new_day = run and row.get("attempt", 0) // DAY != now // DAY
+                if new_day or (row.get("state") == "busy" and now - row["attempt"] >= RETRY):
                     missed = row.get("missed", 0)
                     if row.get("unsent"):
                         missed += 1
                         keep(name, row)
+                    if not new_day:
+                        save(path, {**row, "attempt": now})
                     row = scan(worker, row, now)
                     if missed:
                         row["missed"] = missed
@@ -145,7 +153,8 @@ def main(run):
                         name, f'warnings nobody received from {row["missed"]} daily checks', now,
                         STATE / (name + ".missed-*.json"), "review the kept reports")):
                     del row["missed"]
-                row["unsent"] = not deliver(name, notice(name, path, row, now))
+                note = notice(name, path, row, now)
+                row["unsent"] = note is not None and not deliver(name, note)
                 save(path, row)
                 if row["unsent"] or "missed" in row:
                     print(name + ": chief delivery pending", file=sys.stderr)

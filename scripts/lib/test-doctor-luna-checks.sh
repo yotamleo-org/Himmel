@@ -179,6 +179,19 @@ enrichment_state: degraded_terminal
 terminal_reason: thread_unreadable"
 contains "4 an unreadable thread does not hide media that still waits" "$(doctor C136)" "thread queue 1, media queue 2"
 rm -f "$LUNA_VAULT_PATH/Clippings/k.md"
+clip r 7000 "x_media_pending: true
+media_enrichment_status: deferred"
+clip s 7000 "x_media_pending: true
+media_enrichment_status: failed"
+out="$(doctor C136)"
+case "$out" in *FAIL*) fail_old=yes ;; *) fail_old=no ;; esac
+contains "4 clips that wait for another try at their media do not count as stuck" "$fail_old" "no"
+contains "4 and the queue line without them stays as it was" "$out" "2 notes still enriching"
+clip r 7000 "x_media_pending: true
+needs_thread: true
+media_enrichment_status: deferred"
+contains "4 a failed media try does not hide a thread that is never fetched" "$(doctor C136)" "FAIL C136-luna-enrichment-sla"
+rm -f "$LUNA_VAULT_PATH/Clippings/r.md" "$LUNA_VAULT_PATH/Clippings/s.md"
 enriching() { doctor C136 | sed -n 's/.* \([0-9][0-9]*\) notes still enriching.*/\1/p'; }
 before_evidence="$(enriching)"
 clip v 30 "evidence_pending: true
