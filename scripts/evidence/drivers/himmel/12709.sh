@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: provider-instances.sh --only codex_design writes that one instance while an unrelated Codex profile's check errors, and a profile whose declared skill (cook) is gone fails the profile E2E gate and himmel doctor naming that skill.
 # not-shown: a live T3 Code server or the real Codex and Antigravity profile checks, which are stubbed here.
-# mutate: scripts/t3/profile-e2e.sh::if [ "$rc" = 0 ]; then pass "antigravity_$p"; else fail "antigravity_$p" "rc=$rc $(first_line "$out")"; fi
+# mutate: scripts/t3/profile-e2e.sh::if [ "$rc" = 0 ]; then pass "antigravity_$p"; else fail "antigravity_$p" "rc=$rc $(first_line "$(cat "$err")")"; fi
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
@@ -50,8 +50,9 @@ cat >"$work/agy2.sh" <<'STUB'
 #!/usr/bin/env bash
 verb="$1"
 if [ "$verb" = "--list" ]; then printf '%s\n' design creative; fi
-if [ "$verb" = "--resolve" ] && [ "$3" = creative ]; then
-  echo "antigravity-profiles: profile 'creative': skillAllow names with no skill on disk: cook" >&2; exit 2
+if [ "$verb" = "--resolve" ] && [ "$2" = "--each" ]; then
+  echo 0 >"$3/design.rc"
+  echo "antigravity-profiles: profile 'creative': skillAllow names with no skill on disk: cook" >"$3/creative.err"; echo 2 >"$3/creative.rc"
 fi
 STUB
 cat >"$work/codex2.sh" <<'STUB'

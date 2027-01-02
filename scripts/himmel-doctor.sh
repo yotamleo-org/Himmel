@@ -5426,20 +5426,35 @@ _c101_owned() {
     return 1
 }
 
+profile_answer() {
+    PROFILE_RC="$3" PROFILE_OUT="" PROFILE_ERR=""
+    if [ -f "$1/$2.rc" ]; then
+        read -r PROFILE_RC < "$1/$2.rc"
+        IFS= read -r PROFILE_OUT < "$1/$2.out"
+        IFS= read -r PROFILE_ERR < "$1/$2.err"
+    else
+        IFS= read -r PROFILE_ERR < "$1/err"
+        [ "$PROFILE_RC" != 0 ] || PROFILE_RC="none (no answer was written)"
+    fi
+}
+
 check_c104_agy_profiles() {
     local prog="${HIMMEL_DOCTOR_AGY_PROFILES:-$REPO_ROOT/scripts/t3/antigravity-profiles.sh}"
-    local err names rc p out first reason
+    local each err names rc whole p out first reason
     [ -f "$prog" ] || return 0
-    err="$(mktemp "${TMPDIR:-/tmp}/c104.XXXXXX" 2>/dev/null)" || { emit WARN C104-agy-profiles "mktemp failed -- the Antigravity profiles were not read"; return 0; }
+    # shellcheck source=lib/prim.sh
+    . "$SELF_DIR/lib/prim.sh"
+    each="$(tmpdir)" || { emit WARN C104-agy-profiles "no scratch folder -- the Antigravity profiles were not read"; return 0; }
+    err="$each/err"
     names="$(bash "$prog" --list 2>"$err")"; rc=$?
     if [ "$rc" -ne 0 ]; then
         emit WARN C104-agy-profiles "antigravity-profiles.sh --list failed rc=$rc: $(head -n 1 "$err")" "run it to see why: bash $prog --list"
-        rm -f "$err"
+        rm -rf "${each:?}"
         return 0
     fi
+    bash "$prog" --check --each "$each" >/dev/null 2>"$err"; whole=$?
     for p in $names; do
-        out="$(bash "$prog" --check --profile "$p" 2>"$err")"; rc=$?
-        first="${out%%$'\n'*}"
+        profile_answer "$each" "$p" "$whole"; rc="$PROFILE_RC"; first="$PROFILE_OUT"
         case "$rc" in
             0) emit OK C104-agy-profiles "antigravity_$p: profile home current" ;;
             1)
@@ -5450,17 +5465,18 @@ check_c104_agy_profiles() {
                     emit WARN C104-agy-profiles "$first" "bash scripts/t3/antigravity-profiles.sh --apply --profile $p (operator) or /himmel-ops:himmel-update"
                 fi
                 ;;
-            *) emit WARN C104-agy-profiles "antigravity_$p: --check exited rc=$rc: $(head -n 1 "$err")" "run: bash $prog --check --profile $p" ;;
+            *) emit WARN C104-agy-profiles "antigravity_$p: --check exited rc=$rc: $PROFILE_ERR" "run: bash $prog --check --profile $p" ;;
         esac
     done
-    rm -f "$err"
+    rm -rf "${each:?}"
 }
 
 check_c107_codex_profiles() {
     local prog="${HIMMEL_DOCTOR_CODEX_PROFILES:-$REPO_ROOT/scripts/codex/codex-profiles.sh}"
     local root="${HIMMEL_CODEX_PROFILE_ROOT:-$HOME/.himmel/codex-profiles}"
     local base="${CODEX_HOME:-$HOME/.codex}" settings="${T3CODE_HOME:-$HOME/.t3}/userdata/settings.json"
-    local names entries rc p out first shared=no
+    local names entries states rc whole p each first shared=no
+    local -a asked=()
     [ -f "$prog" ] || return 0
     if [ -e "$base/skills/himmel-roles" ] || [ -L "$base/skills/himmel-roles" ] ||
         { [ -f "$base/config.toml" ] && [ ! -L "$base/config.toml" ] &&
@@ -5483,25 +5499,36 @@ check_c107_codex_profiles() {
         emit WARN C107-codex-profiles "codex-profiles.sh --list failed rc=$rc: ${names%%$'\n'*}" "run it to see why: bash $prog --list"
         return 0
     fi
+    states="$(jq -r 'to_entries[] | "\(.key)=\(.value)"' <<< "$entries")"
+    # shellcheck source=lib/prim.sh
+    . "$SELF_DIR/lib/prim.sh"
+    each="$(tmpdir)" || { emit WARN C107-codex-profiles "no scratch folder -- the Codex profiles were not read"; return 0; }
     for p in $names; do
-        case "$(jq -r --arg id "codex_$p" '.[$id]' <<< "$entries")" in
-            true) emit INFO C107-codex-profiles "codex_$p uses the old form with its own Codex home"; continue ;;
-            false) ;;
+        case $'\n'"$states"$'\n' in
+            *$'\n'"codex_$p=true"$'\n'*) emit INFO C107-codex-profiles "codex_$p uses the old form with its own Codex home"; continue ;;
+            *$'\n'"codex_$p=false"$'\n'*) ;;
             *)
                 if [ -d "$root/$p" ]; then
                     emit INFO C107-codex-profiles "codex_$p has an old profile home at $root/$p"
                 fi
                 [ "$shared" = yes ] || continue ;;
         esac
-        out="$(bash "$prog" --check --profile "$p" 2>&1)"; rc=$?
-        first="$(awk '/^NOT OK codex_/ { print; exit }' <<<"$out")"
-        first="${first:-${out%%$'\n'*}}"
+        asked+=(--profile "$p")
+    done
+    whole=0
+    [ "${#asked[@]}" -eq 0 ] || { bash "$prog" --check --each "$each" "${asked[@]}" >/dev/null 2>"$each/err"; whole=$?; }
+    for p in ${asked[@]+"${asked[@]}"}; do
+        [ "$p" != --profile ] || continue
+        profile_answer "$each" "$p" "$whole"; rc="$PROFILE_RC"
+        first="$PROFILE_OUT"
+        case "$first" in "NOT OK "*) ;; *) first="${PROFILE_ERR:-$first}" ;; esac
         case "$rc" in
             0) emit OK C107-codex-profiles "codex_$p: shared role skills current" ;;
             1) emit WARN C107-codex-profiles "$first" "bash scripts/codex/codex-profiles.sh --apply (operator) or /himmel-ops:himmel-update" ;;
             *) emit WARN C107-codex-profiles "codex_$p: --check exited rc=$rc: $first" "run: bash $prog --check --profile $p" ;;
         esac
     done
+    rm -rf "${each:?}"
 }
 
 check_c154_t3_entries() {
@@ -6277,17 +6304,20 @@ run_heavy() {
 }
 
 heavy_join() {
-    local pid id label rows rc row n
+    local pid id label rows rc n sev key msg remedy parsed us rs=$'\036' nl=$'\n'
+    us="$(printf '\037')"
     while IFS='|' read -r pid id label rows; do
         [ -n "$pid" ] || continue
         wait "$pid"; rc=$?
         n=0
-        while IFS= read -r row; do
-            [ -n "$row" ] || continue
+        parsed="$(jq -rR 'fromjson? | [.sev, .id, .msg, .remedy] | map(tostring | gsub("\n"; "\u001e")) | join("\u001f")' "$rows")" || HEAVY_INCOMPLETE=1
+        while IFS="$us" read -r sev key msg remedy; do
+            [ -n "$sev" ] || continue
             n=$((n+1))
-            case "$row" in *"not judged healthy: looked at "*|*"SWEEP-ERROR (sweep) partial"*) HEAVY_INCOMPLETE=1 ;; esac
-            emit "$(jq -r '.sev' <<< "$row")" "$(jq -r '.id' <<< "$row")" "$(jq -r '.msg' <<< "$row")" "$(jq -r '.remedy' <<< "$row")"
-        done < "$rows"
+            case "$msg$remedy" in *"not judged healthy: looked at "*|*"SWEEP-ERROR (sweep) partial"*) HEAVY_INCOMPLETE=1 ;; esac
+            msg="${msg//$rs/$nl}" remedy="${remedy//$rs/$nl}"
+            emit "$sev" "$key" "$msg" "$remedy"
+        done <<< "$parsed"
         if [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; then
             HEAVY_INCOMPLETE=1; emit WARN "$label" "TIMEOUT: check $id hung past its ${HEAVY_T}s bound -- skipped, not judged healthy" \
                 "bash scripts/himmel-doctor.sh --only $id   # run it alone; HIMMEL_DOCTOR_HEAVY_TIMEOUT=<secs> raises the bound"
