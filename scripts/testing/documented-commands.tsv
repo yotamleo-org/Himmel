@@ -1,7 +1,7 @@
 # documented-commands.tsv -- see test-documented-commands.sh for the columns.
 F02	docs/internals/enforcement.md	wt	ask	node scripts/hooks/bench-hook-stack.mjs --runs 7 #1860110119	node scripts/hooks/bench-hook-stack.mjs --runs 7⏎node scripts/hooks/bench-hook-stack.mjs --runs 7 --settings marketplace/plugins/himmel-ops/hooks/hooks.json
 F03	docs/internals/enforcement.md	wt	skip:synopsis-with-placeholders	bash scripts/handover/install-cr-gate.sh --target <path> [--remove] [--status] [--force] #2649190467	bash scripts/handover/install-cr-gate.sh --target path [--remove] [--status] [--force]
-F04	docs/internals/enforcement.md	wt	ask	git config --local himmel.coderabbit true #1235853253	git config --local himmel.coderabbit true
+F04	docs/internals/enforcement.md	wt	ask	himmelctl config set review.coderabbit best-effort --layer project #2587919834	himmelctl config set review.coderabbit best-effort --layer project
 F05	docs/internals/enforcement.md	wt	ask	node scripts/hooks/stop-queue.mjs status # what is queued and what has run #404352395	node scripts/hooks/stop-queue.mjs status     # what is queued and what has run⏎node scripts/hooks/stop-queue.mjs work       # drain now, in the foreground
 F06	docs/internals/enforcement.md	wt	ask	bash scripts/lib/red-control-lint.sh # defaults to scripts/ #1773053037	bash scripts/lib/red-control-lint.sh              # defaults to scripts/⏎bash scripts/lib/red-control-lint.sh scripts/cr   # or any file / directory
 F07	scripts/cr/pr-check-ref/10-step0.md	wt	ask	git rev-parse --path-format=absolute --git-common-dir; printenv HIMMEL_REPO; git rev-parse --show-prefix #2674208126	git rev-parse --path-format=absolute --git-common-dir; printenv HIMMEL_REPO; git rev-parse --show-prefix

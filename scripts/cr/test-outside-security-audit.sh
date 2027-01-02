@@ -89,6 +89,7 @@ case "${1:-} ${2:-}" in
         t=$(git rev-parse --show-toplevel) || exit 1
         printf '{"owner":{"login":"%s"},"name":"%s","defaultBranchRef":{"name":"main"}}\n' "${STUB_REPO_OWNER-acme}" "${STUB_REPO_NAME-$(basename "$t")}" ;;
     "api repos/acme/primary/commits/"*/statuses*) [ -z "${STUB_CR_FAIL:-}" ] || exit 1; printf '%s\n' "$STUB_CR_STATUSES" ;;
+    "api repos/acme/primary/commits/"*/check-runs*) printf '%s\n' '{"check_runs":[]}' ;;
     *) echo "unexpected gh $*" >&2; exit 1 ;;
 esac
 STUB

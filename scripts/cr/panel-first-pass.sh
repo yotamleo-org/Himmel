@@ -290,6 +290,7 @@ echo "captured diff base: $db ($db_sha)"
 # shellcheck source=../lib/load-dotenv.sh
 # shellcheck disable=SC1091
 . "$HIMMEL_ROOT/scripts/lib/load-dotenv.sh"
+. "$HIMMEL_ROOT/scripts/lib/coderabbit-available.sh" || { echo "panel-first-pass: cannot load scripts/lib/coderabbit-available.sh" >&2; exit 2; }
 load_dotenv --root "$(_load_dotenv_primary_for "$HIMMEL_ROOT")" CR_PROFILE || true
 export CR_PROFILE
 
@@ -386,7 +387,7 @@ elif [ "$sf_mode" = declared ] && [ "$sf_family" = claude ]; then
         fi
     fi
     known_findings_preflight
-    if [ -n "$PR" ] && [ "$(git config --local --bool --get himmel.coderabbit 2>/dev/null)" = true ]; then   # swallow-ok: an unset key means CodeRabbit is not armed
+    if [ -n "$PR" ] && cr_app_configured "$PWD"; then
         cr_rec_rc=0
         cr_rec_out=$(CR_LEDGER="$pf_ledger" bash "$HIMMEL_ROOT/scripts/cr/cr-thread-recorder.sh" --open --pr "$PR" 2>&1) || cr_rec_rc=$?
         [ "$cr_rec_rc" -eq 0 ] || echo "NOTE: CodeRabbit threads not recorded (recorder exit $cr_rec_rc: $(printf '%s' "$cr_rec_out" | tail -n 1))" >&2
@@ -403,7 +404,7 @@ else
         fi
     fi
     known_findings_preflight
-    if [ -n "$PR" ] && [ "$(git config --local --bool --get himmel.coderabbit 2>/dev/null)" = true ]; then
+    if [ -n "$PR" ] && cr_app_configured "$PWD"; then
         cr_rec_rc=0
         cr_rec_out=$(CR_LEDGER="$pf_ledger" bash "$HIMMEL_ROOT/scripts/cr/cr-thread-recorder.sh" --open --pr "$PR" 2>&1) || cr_rec_rc=$?
         [ "$cr_rec_rc" -eq 0 ] || echo "NOTE: CodeRabbit threads not recorded (recorder exit $cr_rec_rc: $(printf '%s' "$cr_rec_out" | tail -n 1))" >&2

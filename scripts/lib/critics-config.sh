@@ -113,11 +113,22 @@ critics_config_resolve() {
         local_path=$(_ccfg_local_path "$crdir")
         [ -f "$local_path" ] || local_path=""
     fi
-    local cr_required=""
+    local cr_required="" cr_mode="" cr_word=""
     if git rev-parse --git-dir >/dev/null 2>&1; then
-        cr_required="$(git config --local --bool --get himmel.coderabbitRequired)" || [ "$?" -eq 1 ] || return 2
+        # shellcheck source=scripts/lib/coderabbit-available.sh
+        # shellcheck disable=SC1091
+        [ ! -f "$_ccfg_dir/coderabbit-available.sh" ] || cr_word="$(. "$_ccfg_dir/coderabbit-available.sh" && cr_chosen "$PWD")"
+        case "$cr_word" in
+            wait) cr_mode=hard ;;
+            best-effort) cr_mode=best-effort ;;
+            off) cr_word="" ;;
+            *)
+                cr_word=""
+                cr_required="$(git config --local --bool --get himmel.coderabbitRequired)" || [ "$?" -eq 1 ] || return 2
+                [ "$cr_required" != true ] || cr_mode=hard ;;
+        esac
     fi
-    CCFG_CR_REQUIRED="$cr_required" CCFG_BASE="$base" CCFG_BASE_FROM_MAIN="$from_main" CCFG_BASE_TEXT="$base_text" \
+    CCFG_CR_MODE="$cr_mode" CCFG_CR_WORD="$cr_word" CCFG_BASE="$base" CCFG_BASE_FROM_MAIN="$from_main" CCFG_BASE_TEXT="$base_text" \
     CCFG_LOCAL="$local_path" CCFG_OWN_LIST="${CRITICS_JSON:-}${CRITICS_BASE_JSON:-}" CCFG_PROFILE="${CR_PROFILE:-}" "$node" -e '
 const fs = require("fs"), e = process.env;
 const fail = (file, why) => { process.stderr.write(file + ": " + why + "\n"); process.exit(2); };
@@ -193,7 +204,8 @@ return out.filter(Boolean).map((r) => {
 });
 }
 const panel = mergeRows("panel");
-if (e.CCFG_CR_REQUIRED === "true") for (const r of panel) if (r.slug === "coderabbit") r.mode = r.configured_mode = "hard";
+if (e.CCFG_CR_WORD && !panel.some((r) => r.slug === "coderabbit")) panel.push({ slug: "coderabbit", provider: "github-app", required: false, shipped: false });
+if (e.CCFG_CR_MODE) for (const r of panel) if (r.slug === "coderabbit") r.mode = r.configured_mode = e.CCFG_CR_MODE;
 const standby = mergeRows("standby");
 let review = null, reviewFile = e.CCFG_BASE;
 if (local && Object.prototype.hasOwnProperty.call(local, "review")) { review = local.review; reviewFile = e.CCFG_LOCAL; }

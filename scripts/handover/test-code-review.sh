@@ -24,15 +24,14 @@ all() { bash scripts/handover/code-review.sh settings 2>&1; }
 put() { bash scripts/handover/code-review.sh set "$@" 2>/dev/null; echo "rc $?"; }
 
 is "never set: on" "$(setting)" "cross-family"
-is "never set: all of them" "$(all)" '{"review":"cross-family","from":"default","judge":"auto","coderabbit":"off","own":null}'
-is "the page sets the review" "$(put review cross-family-only)" '{"review":"cross-family-only","from":"project","judge":"auto","coderabbit":"off","own":null}
+is "never set: all of them" "$(all)" '{"review":"cross-family","from":"default","judge":"auto","coderabbit":"best-effort","own":null}'
+is "the page sets the review" "$(put review cross-family-only)" '{"review":"cross-family-only","from":"project","judge":"auto","coderabbit":"best-effort","own":null}
 rc 0'
-is "the page sets the judge" "$(put judge always)" '{"review":"cross-family-only","from":"project","judge":"always","coderabbit":"off","own":null}
+is "the page sets the judge" "$(put judge always)" '{"review":"cross-family-only","from":"project","judge":"always","coderabbit":"best-effort","own":null}
 rc 0'
-is "the page lets the merge wait for CodeRabbit" "$(put coderabbit required)" '{"review":"cross-family-only","from":"project","judge":"always","coderabbit":"required","own":null}
-rc 0'
-is "and takes that back" "$(put coderabbit best-effort)" '{"review":"cross-family-only","from":"project","judge":"always","coderabbit":"best-effort","own":null}
-rc 0'
+echo CODERABBIT=wait > home/.himmel/himmel.conf
+is "the CodeRabbit choice of the computer is shown" "$(all)" '{"review":"cross-family-only","from":"project","judge":"always","coderabbit":"wait","own":null}'
+rm home/.himmel/himmel.conf
 is "a value nobody knows is not written" "$(put judge maybe; all)" 'rc 2
 {"review":"cross-family-only","from":"project","judge":"always","coderabbit":"best-effort","own":null}'
 git config --local --remove-section himmel
@@ -80,7 +79,7 @@ is "only another family and none there: said at once" "$(ask claude-opus-5-6 gpt
 coderabbit() { bash -c '. scripts/lib/critics-config.sh && critics_config_resolve' | jq -r '.panel[] | select(.slug == "coderabbit") | .mode'; }
 is "CodeRabbit does not hold a merge by being away" "$(coderabbit)" "best-effort"
 git config --local himmel.coderabbitRequired true
-is "the user wants the merge to wait for CodeRabbit" "$(coderabbit)" "hard"
+is "the user says wait" "$(coderabbit)" "hard"
 
 head="$(git rev-parse HEAD)"
 record() { bash scripts/handover/code-review.sh record "$@" > /dev/null 2>&1; echo "rc $?"; }

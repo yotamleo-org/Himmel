@@ -332,32 +332,27 @@ _crg_alert() {
 }
 
 _crg_coderabbit() {
-    local owner="$1" name="$2" num="$3" head="$4" st rl threads page cursor="" sent pages=0 cargs
-    _CRG_CR_STATE=""; _CRG_CR_DETAIL=""; _CRG_CR_RAW=""; _CRG_CR_HOLD=""; _CRG_CR_DEG=""
-    local st_rc=0
-    st=$(cr_signal_state "$owner" "$name" "$head" </dev/null) || st_rc=$?
-    if [ "$st_rc" -eq 0 ]; then
-        _CRG_CR_RAW="$st"
-        case "$st" in
-            success) _CRG_CR_STATE=pass ;;
-            pending) _CRG_CR_STATE=in-progress ;;
-            *)
-                rl=""
-                case "$st" in
-                    skipped|absent|paged) rl=$(cr_signal_rate_limit "$owner" "$name" "$num" "$head" </dev/null) || rl="" ;;
-                esac
-                if [ "$rl" = rate_limited ]; then
-                    _CRG_CR_RAW=rate_limited; _CRG_CR_STATE=unavailable; _CRG_CR_DETAIL=rate_limited
-                elif [ "$st" = absent ]; then
-                    _CRG_CR_STATE=not-yet-run
-                else
-                    _CRG_CR_STATE=unavailable; _CRG_CR_DETAIL="$st"
-                fi ;;
-        esac
-    elif [ "$st_rc" -eq 75 ]; then
+    local owner="$1" name="$2" num="$3" head="$4" threads page cursor="" sent pages=0 cargs answer st_rc=0 st until asked why
+    _CRG_CR_STATE=""; _CRG_CR_DETAIL=""; _CRG_CR_HOLD=""; _CRG_CR_DEG=""; _CRG_CR_ASKED=""; _CRG_CR_UNTIL=""
+    if [ "$_CRG_CR_MODE" = unset ] && ! cr_here "$owner" "$name" "$head" </dev/null; then
+        answer="absent|||nothing from CodeRabbit"
+    else
+        answer=$(cr_answer "$owner" "$name" "$num" "$head" </dev/null) || st_rc=$?
+    fi
+    if [ "$st_rc" -eq 75 ]; then
         _CRG_CR_PAUSED=1; _CRG_CR_STATE=degraded; _CRG_CR_DETAIL="GitHub reads are paused to save quota"
     else
-        _CRG_CR_STATE=degraded; _CRG_CR_DETAIL="status query failed"; _CRG_CR_DEG="CodeRabbit status query failed"
+        IFS='|' read -r st until asked why <<<"$answer"
+        _CRG_CR_ASKED="$asked"; _CRG_CR_UNTIL="$until"; _CRG_CR_DETAIL="$why"
+        case "$st" in
+            absent) _CRG_CR_STATE=absent ;;
+            reviewed) _CRG_CR_STATE=pass; _CRG_CR_DETAIL="" ;;
+            working) _CRG_CR_STATE=in-progress ;;
+            limit|down|failed) _CRG_CR_STATE=unavailable ;;
+            not-installed) _CRG_CR_STATE=no-answer ;;
+            skipped) _CRG_CR_STATE=no-answer; [ -z "$asked" ] || _CRG_CR_STATE=unavailable ;;
+            *) _CRG_CR_STATE=degraded; _CRG_CR_DETAIL="${why:-its answer could not be read from GitHub}"; _CRG_CR_DEG="CodeRabbit status query failed" ;;
+        esac
     fi
 
     while [ "$pages" -lt 50 ]; do
@@ -400,6 +395,7 @@ _crg_coderabbit() {
             [ "$_CRG_CR_STATE" = pass ] && { _CRG_CR_STATE=degraded; _CRG_CR_DETAIL="threads parse failed"; }
             return 0
         fi
+        [ "$_CRG_CR_MODE" != unset ] || page=$(grep -v '^Resolved CodeRabbit threads' <<<"$page")
         cursor=${page%%$'\n'*}
         if [ "$page" != "$cursor" ]; then
             _CRG_CR_STATE=findings-open; _CRG_CR_DETAIL="review threads"
@@ -414,6 +410,34 @@ _crg_coderabbit() {
     _CRG_CR_STATE=findings-open; _CRG_CR_DETAIL="incomplete threads"
     _CRG_CR_HOLD="PR #$num has more review threads than the gate could read. Check the remaining pages and re-run."
     return 0
+}
+
+_crg_rabbit_line() {
+    local num="$1" head="$2" says ask="" go=" To merge without it: himmelctl config set review.coderabbit best-effort --layer project"
+    says="CodeRabbit has not reviewed commit $head of PR #$num: $_CRG_CR_DETAIL."
+    [ -z "$_CRG_CR_ASKED" ] || ask=" To ask it again: comment '@coderabbitai full review' on the PR."
+    case "$_CRG_CR_MODE:$_CRG_CR_STATE" in
+        broken:*|*:pass|*:absent|unset:degraded|best-effort:degraded) ;;
+        *:findings-open)
+            hold="${hold}HOLD: $_CRG_CR_HOLD"$'\n' ;;
+        *:no-answer)
+            note="${note}NOTE: $says No answer will come, so the merge goes on without it."$'\n' ;;
+        wait:in-progress)
+            hold="${hold}HOLD: $says Reviews take 22 minutes at most; try again then.$go"$'\n' ;;
+        wait:degraded)
+            hold="${hold}HOLD: $says The setting review.coderabbit is wait, so the merge waits; try again.$go"$'\n' ;;
+        wait:*)
+            if [ -z "$_CRG_CR_UNTIL" ]; then
+                hold="${hold}HOLD: $says The merge waits, with no known end (review.coderabbit is wait).$ask$go"$'\n'
+            elif [[ "$_CRG_CR_UNTIL" > "$(date -u +%Y-%m-%dT%H:%MZ)" ]]; then
+                hold="${hold}HOLD: $says The merge waits until then (review.coderabbit is wait).$go"$'\n'
+            else
+                hold="${hold}HOLD: $says That time is over (review.coderabbit is wait).$ask$go"$'\n'
+            fi
+            _crg_alert coderabbit "$head" "$says The merge waits." ;;
+        *)
+            note="${note}NOTE: $says The merge goes on without it.$ask"$'\n' ;;
+    esac
 }
 
 _crg_judge_source() {
@@ -713,12 +737,19 @@ _crg_own_review() {
 _crg_eval() {
     local cfg="$1" owner="$2" name="$3" num="$4" head="$5"
     local rows slug mode req prov state detail line crit="" states="" crit_deg=""
+    local _CRG_CR_MODE _CRG_CR_STATE="" _CRG_CR_DETAIL="" _CRG_CR_HOLD="" _CRG_CR_DEG="" _CRG_CR_ASKED="" _CRG_CR_UNTIL=""
+    _CRG_CR_MODE=$(cr_hold_mode "$PWD")
     local standin=0 empty_panel=0 table="" hard_left=0 floor_hard=0 sf_uncut=0 armed=1 clone_armed="" cr_row=0 hold="" note="" summary="" deg="" disp files jg_src="" jg_checked="" db_src="" db_checked="" _CRG_CR_PAUSED=0
     rows=$(printf '%s' "$cfg" | jq -r '.panel[] | [.slug, .mode, (.required | tostring), (.provider // "-")] | @tsv' 2>/dev/null) \
         || { echo "cr-reviewer-gate: degraded (cannot read the resolved config)" >&2; return 3; }
     while IFS=$'\t' read -r slug mode req prov; do
         [ -n "$slug" ] || continue
-        if [ "$prov" = github-app ]; then cr_row=1; else crit="$crit $slug"; fi
+        if [ "$prov" = github-app ]; then
+            cr_row=1
+            [ "$_CRG_CR_MODE:$mode" != best-effort:hard ] || _CRG_CR_MODE="wait"
+        else
+            crit="$crit $slug"
+        fi
     done <<<"$rows"
     local stby="" fam_pass=0 fam_hold="" floor_open=""
     if [ -n "${_CRG_FAM:-}" ]; then
@@ -759,7 +790,7 @@ _crg_eval() {
             own_slugs=""
         fi
     fi
-    [ "$cr_row" -eq 1 ] && { cr_app_configured "$PWD" || armed=0; }
+    [ "$cr_row" -eq 1 ] && [ "$_CRG_CR_MODE" = off ] && armed=0
     if [ -n "${_CRG_PAIR_BRANCH:-}" ]; then
         _crg_pair "$head" "$(printf '%s\n' "$states" | awk -F'\t' '$1 == "@carry" { print $2; exit }')"
         note="$_CRG_PAIR_NOTE"; hold="$_CRG_PAIR_HOLD"
@@ -819,7 +850,7 @@ _crg_eval() {
     while IFS=$'\t' read -r slug mode req prov; do
         [ -n "$slug" ] || continue
         if [ "$prov" = github-app ]; then
-            if [ "$armed" -eq 1 ]; then state=to-read; detail=""
+            if [ "$armed" -eq 1 ] && { [ "$_CRG_CR_MODE" != unset ] || [ "$req" != true ]; }; then state=to-read; detail=""
             else state=absent; detail="CodeRabbit app not armed"; fi
         elif [ -n "$crit_deg" ]; then
             state=degraded; detail="$crit_deg"
@@ -904,14 +935,19 @@ _crg_eval() {
     fi
 
     case "$table" in *$'\t'to-read$'\t'*) _crg_coderabbit "$owner" "$name" "$num" "$head" ;; esac
-    [ -n "${_CRG_CR_DEG:-}" ] && deg="${deg:+$deg; }$_CRG_CR_DEG"
+    case "$_CRG_CR_MODE" in
+        unset) _CRG_CR_PAUSED=0; _CRG_CR_DEG="" ;;
+        broken) case "$table" in *$'\t'github-app$'\t'*) hold="${hold}HOLD: CodeRabbit: the setting review.coderabbit has a value Himmel does not know, so it cannot tell what you want. Set it: himmelctl config set review.coderabbit best-effort --layer project (or wait, or off)."$'\n' ;; esac ;;
+    esac
+    [ -n "$_CRG_CR_DEG" ] && deg="${deg:+$deg; }$_CRG_CR_DEG"
     [ -z "$fam_hold" ] || hold="$hold$fam_hold"$'\n'
 
     while IFS=$'\t' read -r slug mode prov state detail; do
         [ -n "$slug" ] || continue
         if [ "$state" = to-read ]; then
-            state="$_CRG_CR_STATE"; detail="$_CRG_CR_DETAIL"
-            [ "$state" = degraded ] && [ "$mode" = hard ] && state=unreadable
+            _crg_rabbit_line "$num" "$head"
+            summary="${summary:+$summary · }$slug $_CRG_CR_MODE $_CRG_CR_STATE"
+            continue
         fi
         disp="$state${detail:+($detail)}"
         case "$state" in
@@ -927,9 +963,7 @@ _crg_eval() {
             unreadable)
                 hold="${hold}HOLD: $slug ($mode) cannot be read at head $head of PR #$num: $detail — this clone is armed, so a reviewer that cannot be read holds; repair the read (the CR ledger, or the GitHub query) and re-run, or bypass with CR_MERGE_GATE_OK=1."$'\n' ;;
             findings-open)
-                if [ "$prov" = github-app ]; then
-                    hold="${hold}HOLD: $_CRG_CR_HOLD"$'\n'
-                elif [ "$mode" = advisory ]; then
+                if [ "$mode" = advisory ]; then
                     note="${note}NOTE: $slug (advisory) has open finding(s) at head $head of PR #$num: $detail — precision has not reached advisory_precision_floor; findings remain recorded in the CR ledger, not gating."$'\n'
                 else
                     hold="${hold}HOLD: $slug has open finding(s) at head $head of PR #$num: $detail — fix them, or record a disposition in the CR ledger (disproved, or deferred to a ticket with a reason)."$'\n'
@@ -940,11 +974,7 @@ _crg_eval() {
                     [ "$state" = unavailable ] && _crg_alert "$slug" "$head" "$slug (hard) is $disp at head $head of PR #$num — it cannot review, so the PR holds until it can or its mode changes."
                 else
                     disp="relaxed(${detail:-$state})"
-                    if [ "$prov" = github-app ]; then
-                        note="${note}NOTE: CodeRabbit $_CRG_CR_RAW on head $head of PR #$num — best effort, not gating; the thread + body-findings gates still apply."$'\n'
-                    else
-                        note="${note}NOTE: $slug $state${detail:+($detail)} on head $head of PR #$num — best effort, not gating."$'\n'
-                    fi
+                    note="${note}NOTE: $slug $state${detail:+($detail)} on head $head of PR #$num — best effort, not gating."$'\n'
                 fi ;;
         esac
         summary="${summary:+$summary · }$slug $mode $disp"
@@ -1079,17 +1109,20 @@ cr_merge_gate() {
     esac
     if [ -n "$crg_out" ]; then
         printf '%s\n' "$crg_out"
-        printf '%s\n' "$crg_out" | grep -E '^NOTE: (.* \(advisory\)|no finished /pr-check)' >&2 || true
+        printf '%s\n' "$crg_out" | grep -E '^NOTE: (.* \(advisory\)|no finished /pr-check|CodeRabbit)' >&2 || true
     fi
 
-    local body_line body_rc outside nitpick prior_outside substantive body_degraded=0 body_nitpick=0 tok
-    if cr_app_configured "$PWD" \
-        && printf '%s' "$cfg" | jq -e 'any(.panel[]; .provider == "github-app")' >/dev/null 2>&1; then
-        body_line=$(cr_body_findings "$owner" "$name" "$num" "$head")
-        body_rc=$?
-    else
-        body_rc=skip
-    fi
+    local body_mode body_line body_rc outside nitpick prior_outside substantive body_degraded=0 body_nitpick=0 tok
+    body_mode=$(cr_hold_mode "$PWD")
+    case "$body_mode" in off|broken) body_rc=skip ;; *)
+        if printf '%s' "$cfg" | jq -e 'any(.panel[]; .provider == "github-app")' >/dev/null 2>&1; then
+            body_line=$(cr_body_findings "$owner" "$name" "$num" "$head")
+            body_rc=$?
+            case "$body_mode:$body_rc" in unset:0|unset:2) ;; unset:*) body_rc=skip ;; esac
+        else
+            body_rc=skip
+        fi ;;
+    esac
     case "$body_rc" in
         skip) ;;
         0)

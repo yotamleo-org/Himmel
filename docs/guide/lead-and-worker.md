@@ -74,12 +74,19 @@ reviewing agent. You configure it per project with `git config --local`:
 | | `off` | no code review |
 | `himmel.codeReviewJudge` | `auto` (default) | for a large or risky change a second agent also checks the change against the request |
 | | `always`, `never` | for every change, or for none |
-| `himmel.coderabbit` | `true` | open CodeRabbit findings block the merge; a missing CodeRabbit review does not |
-| `himmel.coderabbitRequired` | `true` | with the line above: the merge waits for CodeRabbit |
 
 ```bash
 git config --local himmel.codeReview cross-family-only
 ```
+
+CodeRabbit, the review app on GitHub, has its own setting, for all your projects or for one
+(`--layer project`), which only you set: `himmelctl config set review.coderabbit <value>`.
+
+| Value | What happens |
+|---|---|
+| `best-effort` (default) | an open CodeRabbit comment holds the merge; with none, or with its limit used up, the merge goes on |
+| `wait` | the same, but the merge also waits for its answer |
+| `off` | CodeRabbit is not read |
 
 **A reviewer of your own.** Any other model works through a file of yours: an agent file of
 Claude Code (`.md`), one of Codex (`.toml`) or a skill (`SKILL.md`).

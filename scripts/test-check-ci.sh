@@ -592,7 +592,7 @@ if [ "$cmd" = "api" ]; then
         exit 0
     fi
     case "$*" in
-        *"comments(first:1){nodes{author{__typename"*) echo "${GH_STUB_THREADS:-0} false null ${GH_STUB_THREADS:-0}"; exit 0 ;;
+        *"comments(first:1){nodes{author{__typename"*) echo "${GH_STUB_THREADS:-0} false null ${BOT_THREADS:-${GH_STUB_THREADS:-0}}"; exit 0 ;;
     esac
     echo "${GH_STUB_THREADS:-0} false null"; exit 0
 fi
@@ -1488,15 +1488,15 @@ assert_err_has "no gating check reads as failed" "26 structured-confirm message"
 
 run cr-absent
 assert_rc 0 "27 absent CodeRabbit status is advisory only, not a block"
-assert_err_has "check-ci: NOTE — CodeRabbit absent on head" "27 absent prints the advisory NOTE"
+assert_err_has "check-ci: NOTE — CodeRabbit has not reviewed head sha1 of PR #42 (unreadable)" "27 absent prints the advisory NOTE"
 
 run cr-pending
 assert_rc 0 "28 pending CodeRabbit status is advisory only, not a block"
-assert_err_has "check-ci: NOTE — CodeRabbit pending on head" "28 pending prints the advisory NOTE"
+assert_err_has "check-ci: NOTE — CodeRabbit has not reviewed head sha1 of PR #42 (down)" "28 pending prints the advisory NOTE"
 
 run cr-failure
 assert_rc 0 "29 failed CodeRabbit status is advisory only, not a block"
-assert_err_has "check-ci: NOTE — CodeRabbit failure on head" "29 failure prints the advisory NOTE"
+assert_err_has "check-ci: NOTE — CodeRabbit has not reviewed head sha1 of PR #42 (failed)" "29 failure prints the advisory NOTE"
 
 run cr-spoofed
 assert_rc 0 "30 spoofed creator.id reads as absent, which is advisory only"
@@ -1507,15 +1507,15 @@ assert_rc 0 "31 CR_PROFILE=none allows an absent CodeRabbit"
 
 run cr-query-error
 assert_rc 0 "32 CodeRabbit status query error is a NOTE, rc 0"
-assert_err_has "NOTE — CodeRabbit unreadable" "32 unreadable-status NOTE"
+assert_err_has "NOTE — CodeRabbit has not reviewed head sha1 of PR #42 (unreadable)" "32 unreadable-status NOTE"
 
 run cr-paged
 assert_rc 0 "34 full status page without CodeRabbit is a NOTE, rc 0"
-assert_err_has "NOTE — CodeRabbit paged" "34 paged NOTE"
+assert_err_has "NOTE — CodeRabbit has not reviewed head sha1 of PR #42 (unreadable)" "34 paged NOTE"
 
 run cr-skipped
 assert_rc 0 "34b skipped CodeRabbit review is advisory only, not a block"
-assert_err_has "check-ci: NOTE — CodeRabbit skipped on head" "34b skip prints the advisory NOTE"
+assert_err_has "check-ci: NOTE — CodeRabbit has not reviewed head sha1 of PR #42 (skipped)" "34b skip prints the advisory NOTE"
 
 run cr-completed
 assert_rc 0 "34c a genuinely completed review still certifies"
@@ -1532,39 +1532,36 @@ printf '%s\n' '{"kind":"avail","ts":"2026-08-03T00:00:00Z","branch":"feat/x","he
 
 run_in_repo "$EMPTY_LEDGER_REPO" cr-ratelimited
 assert_rc 0 "34e rate-limited CodeRabbit status is advisory only, no panel evidence needed"
-assert_err_has "check-ci: NOTE — CodeRabbit rate-limited on head" "34e rate-limited status is named rate-limited"
-assert_err_has "NO review at this head" "34e the rate-limited NOTE says no review was posted"
-# shellcheck disable=SC2016  # the backticks are literal text in the NOTE
-assert_err_has 'Re-request once when capacity returns: comment `@coderabbitai review`' "34e the rate-limited NOTE tells the user to re-request after capacity returns"
-assert_err_lacks "34e rate-limited is no longer printed as skipped" "skipped NOTE present" -F -- "CodeRabbit skipped on head"
-assert_err_lacks "34e rate-limited is never read as reviewed" "reviewed NOTE present" -F -- "CodeRabbit success"
+assert_err_has "check-ci: NOTE — CodeRabbit has not reviewed head sha1 of PR #42 (limit)" "34e rate-limited status is named rate-limited"
+assert_err_has "its review limit is used up" "34e the NOTE names the reason"
+assert_err_lacks "34e rate-limited is no longer printed as skipped" "skipped NOTE present" -F -- "PR #42 (skipped)"
 run cr-desc-error
 assert_rc 0 "34e2 an unreadable description keeps the skipped reading and stays advisory"
-assert_err_has "check-ci: NOTE — CodeRabbit skipped on head" "34e2 unreadable description reads as skipped"
-assert_err_lacks "34e2 unreadable description is not named rate-limited" "rate-limited NOTE present" -F -- "CodeRabbit rate-limited on head"
+assert_err_has "check-ci: NOTE — CodeRabbit has not reviewed head sha1 of PR #42 (skipped)" "34e2 unreadable description reads as skipped"
+assert_err_lacks "34e2 unreadable description is not named rate-limited" "rate-limited NOTE present" -F -- "PR #42 (limit)"
 run cr-failure-ratelimited
 assert_rc 0 "34e3 a failure with rate-limit wording is advisory only"
-assert_err_has "check-ci: NOTE — CodeRabbit failure on head" "34e3 a failure state keeps its own name"
-assert_err_lacks "34e3 only a skipped success is named rate-limited" "rate-limited NOTE present" -F -- "CodeRabbit rate-limited on head"
+assert_err_has "check-ci: NOTE — CodeRabbit has not reviewed head sha1 of PR #42 (failed)" "34e3 a failure state keeps its own name"
+assert_err_lacks "34e3 only a skipped success is named rate-limited" "rate-limited NOTE present" -F -- "PR #42 (limit)"
 
 run cr-unknownword
 assert_rc 0 "34f an UNENUMERATED success wording is advisory only, not a block"
 
 run cr-nodesc
 assert_rc 0 "34j missing-description success is advisory only"
-assert_err_has "check-ci: NOTE — CodeRabbit skipped on head" "34j missing description reads as skipped"
+assert_err_has "check-ci: NOTE — CodeRabbit has not reviewed head sha1 of PR #42 (skipped)" "34j missing description reads as skipped"
 run cr-nulldesc
 assert_rc 0 "34k null-description success is advisory only"
-assert_err_has "check-ci: NOTE — CodeRabbit skipped on head" "34k null description reads as skipped"
+assert_err_has "check-ci: NOTE — CodeRabbit has not reviewed head sha1 of PR #42 (skipped)" "34k null description reads as skipped"
 run cr-emptydesc
 assert_rc 0 "34l empty-description success is advisory only"
-assert_err_has "check-ci: NOTE — CodeRabbit skipped on head" "34l empty description reads as skipped"
+assert_err_has "check-ci: NOTE — CodeRabbit has not reviewed head sha1 of PR #42 (skipped)" "34l empty description reads as skipped"
 run cr-completed
 assert_rc 0 "34m 'Review completed' success is green (control)"
-assert_err_lacks "34m affirmative wording prints no skipped NOTE" "skipped NOTE present" -F -- "CodeRabbit skipped on head"
+assert_err_lacks "34m affirmative wording prints no skipped NOTE" "skipped NOTE present" -F -- "PR #42 (skipped)"
 CR_OK_DESC_RE='^(|review completed|no review changes requested)$' run cr-emptydesc
 assert_rc 0 "34n the outage override releases an empty description"
-assert_err_lacks "34n released empty description prints no skipped NOTE" "skipped NOTE present" -F -- "CodeRabbit skipped on head"
+assert_err_lacks "34n released empty description prints no skipped NOTE" "skipped NOTE present" -F -- "PR #42 (skipped)"
 
 run cr-completed --escalate
 assert_rc 64 "3360e --escalate is a removed flag, exit 64 usage"
@@ -2101,12 +2098,12 @@ fi
 MPR_OVERRIDE=dependabot
 run cr-absent
 assert_rc 0 "2278-a dependabot PR passes with no CodeRabbit review"
-assert_err_has "NOTE — CodeRabbit absent" "2278-a absent status is the plain NOTE (classifier deleted)"
+assert_err_has "NOTE — CodeRabbit has not reviewed head sha1 of PR #42 (unreadable)" "2278-a absent status is the plain NOTE (classifier deleted)"
 
 MPR_OVERRIDE=graph
 run cr-absent
 assert_rc 0 "2278-b graphify-artifact PR passes with no CodeRabbit review"
-assert_err_has "NOTE — CodeRabbit absent" "2278-b absent status is the plain NOTE (classifier deleted)"
+assert_err_has "NOTE — CodeRabbit has not reviewed head sha1 of PR #42 (unreadable)" "2278-b absent status is the plain NOTE (classifier deleted)"
 
 MPR_OVERRIDE=graph-plus-code
 run cr-absent
@@ -2179,10 +2176,10 @@ assert_rc 3 "2278-k CHANGES_REQUESTED still blocks a machine-generated PR"
 CR_APP_OVERRIDE=""
 run_in_repo "$BROKEN_MARKER_REPO" cr-absent
 assert_rc 0 "2380-a a broken himmel.coderabbit marker warns but never blocks"
-assert_err_has "himmel.coderabbit marker holds a value git cannot parse" \
+assert_err_has "the setting review.coderabbit has a value Himmel does not know" \
     "2380-a the warning names the actual cause"
-assert_err_has "git config --local --unset himmel.coderabbit" \
-    "2380-a the warning carries the fix for a repo that has no CodeRabbit"
+assert_err_has "himmelctl config set review.coderabbit best-effort" \
+    "2380-a the warning carries the fix"
 
 CR_APP_OVERRIDE=""
 run_in_repo "$EMPTY_LEDGER_REPO" cr-absent
@@ -2193,22 +2190,52 @@ CR_APP_OVERRIDE=""
 CR_PROFILE_OVERRIDE=none
 run_in_repo "$BROKEN_MARKER_REPO" cr-absent
 assert_rc 0 "2380-c CR_PROFILE=none over a broken marker is still green"
-assert_err_lacks "2380-c an explicit opt-out suppresses the broken-marker warning" "warned anyway: $ERR" -F "himmel.coderabbit marker holds a value"
+assert_err_lacks "2380-c an explicit opt-out suppresses the broken-marker warning" "warned anyway: $ERR" -F "review.coderabbit has a value"
 
 CR_APP_OVERRIDE=""
 run_in_repo "$CR_YAML_UNARMED_REPO" cr-absent
-assert_rc 2 "2769-a a declared-CodeRabbit repo left unarmed fails loud (CR-UNARMED)"
-assert_err_has "CR-UNARMED" "2769-a the summary line names CR-UNARMED"
-assert_err_has "git config --local himmel.coderabbit true" "2769-a the line carries the fix"
-
-CR_APP_OVERRIDE=0
-run_in_repo "$CR_YAML_UNARMED_REPO" cr-absent
-assert_rc 0 "2769-b CR_APP=0 bypasses CR-UNARMED even with .coderabbit.yaml present"
-
+assert_rc 0 "2769-a a repo with .coderabbit.yaml and no setting is not held: nothing waits unless the user chose it"
+assert_err_lacks "14921 nothing set and no sign of CodeRabbit: no word about it" "a CodeRabbit line is present" -E -- "CodeRabbit has not reviewed|command not found"
 CR_APP_OVERRIDE=""
-run_in_repo "$EMPTY_LEDGER_REPO" cr-absent
-assert_rc 0 "2769-c an adopter with no .coderabbit.yaml stays default-disarmed (no CR-UNARMED)"
-assert_err_lacks "2769-c no .coderabbit.yaml -> no CR-UNARMED line" "printed anyway: $ERR" -F "CR-UNARMED"
+run_in_repo "$CR_YAML_UNARMED_REPO" cr-ratelimited
+assert_rc 0 "14921 nothing set and its limit used up: goes on"
+assert_err_has "CodeRabbit has not reviewed head sha1 of PR #42 (limit)" "14921 nothing set: the reason is named as with best-effort"
+CR_APP_OVERRIDE=""; THREADS_OVERRIDE=2
+run_in_repo "$CR_YAML_UNARMED_REPO" cr-absent
+assert_rc 3 "14921 nothing set: CodeRabbit's open threads block"
+CR_APP_OVERRIDE=""
+run_in_repo "$CR_YAML_UNARMED_REPO" body-outside
+assert_rc 3 "14921 nothing set: a finding in its review text blocks"
+CR_APP_OVERRIDE=""
+run_in_repo "$CR_YAML_UNARMED_REPO" body-outside --threads-only
+assert_rc 3 "14921 nothing set: also with --threads-only"
+CR_APP_OVERRIDE=""
+run_in_repo "$CR_YAML_UNARMED_REPO" body-error
+assert_rc 2 "14921 nothing set: a review text that cannot be read is not clean"
+CR_APP_OVERRIDE=""
+HEAD_OVERRIDE=moving
+run_in_repo "$CR_YAML_UNARMED_REPO" register-then-green --threads-only
+assert_rc 2 "14921 nothing set: --threads-only sees a head that moved"
+git -C "$CR_YAML_UNARMED_REPO" config --local himmel.coderabbit false
+CR_APP_OVERRIDE=""; THREADS_OVERRIDE=2
+run_in_repo "$CR_YAML_UNARMED_REPO" cr-completed
+assert_rc 3 "14921 the older false in the git settings does not open its threads"
+git -C "$CR_YAML_UNARMED_REPO" config --local --unset himmel.coderabbit
+
+mkdir -p "$CR_YAML_UNARMED_REPO/.himmel"
+for v in best-effort wait off; do
+    echo "CODERABBIT=$v" > "$CR_YAML_UNARMED_REPO/.himmel/project.conf"
+    want=3; [ "$v" != off ] || want=0
+    CR_APP_OVERRIDE=""; THREADS_OVERRIDE=2
+    run_in_repo "$CR_YAML_UNARMED_REPO" cr-completed
+    assert_rc "$want" "14921 review.coderabbit $v: CodeRabbit's open threads"
+    CR_APP_OVERRIDE=""; THREADS_OVERRIDE=2
+    BOT_THREADS=0 run_in_repo "$CR_YAML_UNARMED_REPO" cr-completed
+    assert_rc 3 "14921 review.coderabbit $v: a person's open threads still block"
+    CR_APP_OVERRIDE=""
+    run_in_repo "$CR_YAML_UNARMED_REPO" body-outside
+    assert_rc "$want" "14921 review.coderabbit $v: a finding in its review text"
+done
 
 cat > "$STUBDIR/coderabbit" <<'CRBINEOF'
 #!/usr/bin/env bash
@@ -3537,6 +3564,6 @@ fi
 
 echo
 echo "ran $COUNT cases; PASS=$PASS FAIL=$FAIL"
-case "$PART" in a) want=137 ;; b) want=119 ;; c) want=118 ;; esac
+case "$PART" in a) want=137 ;; b) want=133 ;; c) want=118 ;; esac
 if [ "$COUNT" -ne "$want" ]; then echo "CASE-COUNT MISMATCH: part $PART ran $COUNT want $want"; exit 1; fi
 [ "$FAIL" -eq 0 ] || exit 1

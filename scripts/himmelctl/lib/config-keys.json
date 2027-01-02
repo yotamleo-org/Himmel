@@ -15,6 +15,7 @@
     { "name": "HIMMEL_UPDATE_AUTOSTASH", "class": "config", "explanation": "Automatic named stash during an update.", "effect": "Allows the updater to preserve local edits before updating; leave unset to retain its default." },
     { "name": "CR_PROFILE", "class": "config", "project": true, "explanation": "Comma-separated code-review panel selection.", "effect": "Chooses the critics offered by /pr-check, not the review gate floor." },
     { "name": "CR_CLAUDE_AGENTS", "class": "config", "project": true, "explanation": "Claude reviewer agents for the review panel.", "effect": "Selects which Claude critics take part in review." },
+    { "name": "CODERABBIT", "class": "config", "project": true, "explanation": "How CodeRabbit, the review app on GitHub, counts before a merge. best-effort (the default): an open comment from it holds the merge; with no comment, or with its review limit used up, the merge goes on. wait: the merge also waits while it is reviewing, or until its limit is free again. off: it is not read. Only you can set it, not an agent.", "effect": "Decides whether a merge that an agent starts waits for CodeRabbit." },
     { "name": "TRACKER", "class": "config", "project": true, "explanation": "Where the tickets are: jira, github (the GitHub issues of this project), local (a local list) or none.", "effect": "Chooses ticket lookup and commit-message rules.",
       "page": {
         "path": "commit.tracker",
@@ -196,6 +197,7 @@
     { "path": "initiative", "protected": false, "owner": "scripts/himmelctl/bin.js", "kind": "behaviour", "explanation": "Workflow steps performed proactively." },
     { "path": "lanes", "protected": false, "owner": "scripts/himmelctl/bin.js", "kind": "behaviour", "explanation": "Lane switches." },
     { "path": "commit", "protected": false, "owner": "scripts/himmelctl/bin.js", "kind": "behaviour", "explanation": "Commit message rules." },
+    { "path": "review.coderabbit", "protected": true, "owner": "scripts/himmelctl/bin.js", "kind": "behaviour", "explanation": "How CodeRabbit counts before a merge." },
     { "path": "hooks.plugin", "protected": false, "owner": "scripts/himmelctl/bin.js", "kind": "behaviour", "explanation": "Plugin hook switches." },
     { "path": "handover.root", "protected": false, "owner": "scripts/himmelctl/bin.js", "kind": "behaviour", "explanation": "Directory holding handover state." },
     { "path": "luna.vaultPath", "protected": false, "owner": "scripts/himmelctl/bin.js", "kind": "behaviour", "explanation": "Absolute path of the luna vault." },

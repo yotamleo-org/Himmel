@@ -92,8 +92,8 @@ Act on the exit code:
 
 - `0` — checks green, all review threads resolved, and no CHANGES_REQUESTED
   review. The success line prints the certified head SHA (`… @ <sha>`). When
-  CodeRabbit is armed, any status other than success prints as an advisory
-  `check-ci: NOTE — CodeRabbit <state> …` line — it does not change this exit
+  CodeRabbit is read (`review.coderabbit`) and has not reviewed the commit, a
+  `check-ci: NOTE — CodeRabbit …` line names the reason; it does not change this exit
   code. In an interactive session with merge-on-green agreed: merge pinned to
   that exact commit — `gh pr merge <N> --squash --match-head-commit <sha>`, never
   `--admin` — so a push landing after certification aborts the merge instead of
@@ -154,17 +154,12 @@ Act on the exit code:
 `CR_PROFILE=none` / `CR_APP=0` skip reading CodeRabbit's status + body
 findings together (see `scripts/lib/coderabbit-available.sh`).
 
-**A repo that never armed hears nothing about CodeRabbit** — that silence is
-deliberate (nothing was configured, so nothing is missing, and an
-adopter who does not use CodeRabbit should not be told about a product they do
-not have). One exception carves out the single state where silence would be a
-lie: `git config --local himmel.coderabbit` set to a value git cannot parse as
-a boolean. `git config --bool` errors on it, the error is swallowed, and the
-repo reads as unarmed — so a clone that genuinely has CodeRabbit silently loses
-the signal gate and every subsequent green certifies a review nobody checked
-for. That state, and only that state, prints a WARNING naming the fix. It does
-not block: exit 0 is unchanged, because a typo in a config value must not wedge
-a merge (`scripts/lib/coderabbit-available.sh`'s `cr_app_state`).
+**How CodeRabbit counts is one setting:** `review.coderabbit` in
+`himmelctl config` is `best-effort` (also when nothing is set), `wait` or
+`off`. Its open threads block here, except with `off`. What happens when it
+gives no answer is the merge check's part
+(`scripts/lib/review-merge-gate.sh`); here that is a NOTE with the reason. A
+value Himmel does not know prints a WARNING here and holds in the merge check.
 
 `merge-on-green.sh` records the same answer as a `cr=armed|not-configured|disabled|broken`
 field on its audit line. An unattended `ARMAUTOMERGE` chain has no operator

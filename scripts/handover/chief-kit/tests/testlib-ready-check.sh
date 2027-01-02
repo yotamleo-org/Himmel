@@ -326,6 +326,7 @@ success|shell-unit (ubuntu-latest)}" \
         printf '%s\n' "${STUB_FILES:-README.md}" | stub_short
         [ -z "${STUB_FILES_PARTIAL:-}" ] || exit 1  # a --paginate that died after its first page
         ;;
+    "api repos/${STUB_NWO:-acme/repo}/commits/${STUB_HEAD:-no-head}/check-runs?check_name=CodeRabbit"*) printf '{"check_runs":[]}\n' ;;
     "api repos/${STUB_NWO:-acme/repo}/commits/${STUB_HEAD:-no-head}/statuses"*)
         # check 15: the CodeRabbit commit status of THIS repo and head only; STUB_CR_DESC unset = unreadable
         [ -z "${STUB_CR_SLEEP:-}" ] || { echo begun >> "$STUB_CR_SLEEP"; sleep 40; echo ended >> "$STUB_CR_SLEEP"; }

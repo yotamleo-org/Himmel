@@ -259,10 +259,10 @@ for CI with `scripts/check-ci.sh <pr>`, which blocks until the checks settle.
 
 The review itself is step 6 and is over before the pull request opens. On the
 pull request **CodeRabbit**, a GitHub App, can add its own look: it posts review
-threads. A thread it posts must be resolved before the merge: fix it in a
-commit, or reply with why it is fixed elsewhere, moved to a ticket, or wrong,
-and resolve the thread. When CodeRabbit is absent, skipped or rate-limited, you
-do not wait for it.
+threads. Settle each one: fix it in a commit, or reply with why it is fixed
+elsewhere, moved to a ticket, or wrong, and resolve the thread. An open thread
+holds the merge. A missing answer holds it only when you set `review.coderabbit`
+to `wait` ([the choices](setup/new-machine.md#coderabbit-optional-per-clone)).
 
 In your own project the merge gate reads each reviewer's **mode** as well:
 `hard`, `best-effort` or `advisory`. What each one holds, and how you change it

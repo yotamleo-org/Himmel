@@ -130,7 +130,7 @@ reset() {
   _CRF_SW_REPO=""
   rm -f "$TMP/repo/.git"/cr-first-release.*.lock
   echo on > "$S/var"
-  jq -nc --arg h "$HEAD1" '{state:"open",head:{sha:$h,repo:{fork:false}},labels:[]}' > "$S/pull.json"
+  jq -nc --arg h "$HEAD1" --arg d "$T0" '{created_at:$d,state:"open",head:{sha:$h,repo:{fork:false}},labels:[]}' > "$S/pull.json"
   jq -nc --arg h "$HEAD1" --arg d "$T0" '{sha:$h,commit:{committer:{date:$d}}}' > "$S/commit.json"
   echo '[]' > "$S/events.json"
   checks success

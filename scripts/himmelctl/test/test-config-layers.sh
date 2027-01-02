@@ -76,6 +76,12 @@ is "but only known ones" 2 "$?"
 run set HIMMEL_TRACKER_TEAM_MODE on --layer local > /dev/null
 is "also in the local file" 1 "$(line HIMMEL_TRACKER_TEAM_MODE=on "$conf/himmel.conf.local")"
 
+run set review.coderabbit wait > /dev/null
+is "CodeRabbit can be set for the whole computer" 1 "$(line CODERABBIT=wait "$conf/himmel.conf")"
+run set review.coderabbit best-effort --layer project > /dev/null
+has "and for one project, where that value counts" "review.coderabbit: best-effort (layer: project.conf)" "$(run get review.coderabbit)"
+has "a value it does not know is refused with the ones it does" "must be 'best-effort', 'wait' or 'off' (got 'hold')" "$(run set review.coderabbit hold)"
+
 out=$(run set USER_SLUG me --layer project); rc=$?
 is "a setting of the computer is refused for a project" 2 "$rc"
 own="$tmp/project/.himmel/project.conf.local"
@@ -132,6 +138,12 @@ HIMMELCTL_OPERATOR_PROC="$agent" run set commit.tracker none > /dev/null
 is "nor when the place is left out in the folder of a project" 3 "$?"
 HIMMELCTL_OPERATOR_PROC="$agent" run set commit.conventional off > /dev/null
 is "nor switch off the commit form there" 3 "$?"
+HIMMELCTL_OPERATOR_PROC="$agent" run set review.coderabbit off --layer project > /dev/null
+is "nor switch off CodeRabbit where the project chose it" 3 "$?"
+HIMMELCTL_OPERATOR_PROC="$agent" run set review.coderabbit off > /dev/null
+is "nor for the whole computer" 3 "$?"
+HIMMELCTL_OPERATOR_PROC="$agent" run reset review.coderabbit > /dev/null
+is "nor clear that choice" 3 "$?"
 HIMMELCTL_OPERATOR_PROC="$agent" run reset commit.tracker > /dev/null
 is "nor clear the project's ticket system" 3 "$?"
 HIMMELCTL_OPERATOR_PROC="$agent" run reset TICKET_ID_PATTERN > /dev/null

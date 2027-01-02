@@ -37,7 +37,7 @@ request that had none.
 
 **At the merge, in your project:**
 
-- An open CodeRabbit thread holds a merge that Claude or Codex starts, until it is resolved. <!-- source: scripts/hooks/block-unresolved-cr-merge.sh, scripts/lib/review-merge-gate.sh -->
+- An open CodeRabbit thread holds a merge that Claude or Codex starts, until it is dealt with. To switch that off, set `review.coderabbit` to `off` ([the choices](../setup/new-machine.md#coderabbit-optional-per-clone)). <!-- source: scripts/hooks/block-unresolved-cr-merge.sh, scripts/lib/review-merge-gate.sh -->
 - `/pr-check` ends with a record in your clone: which model was the reader, which was the judge, and the commit for which both answered `none`. The merge gate reads that record. <!-- source: scripts/lib/review-merge-gate.sh, scripts/handover/record-review.sh, .claude/commands/pr-check.md -->
 - With no such record for the newest commit, the gate says so and lets the merge go on. It holds the merge only where your own settings ask for a review ([reviewer modes](../configuration.md#reviewer-modes)). Then you run `/pr-check`, or you merge at your Git host yourself. <!-- source: scripts/lib/review-merge-gate.sh, scripts/lib/critics-config.sh -->
 

@@ -297,7 +297,7 @@
           <li class="step manual"><span class="dot" aria-hidden="true">5</span><div><div><b>Review</b> <span class="sub">/pr-check</span><span class="who">you</span></div><p>A reader looks for faults in the change, then a judge checks that it does what the ticket asks. Both only read, and both come from another model family than the author where there is one.</p></div></li>
           <li class="step auto"><span class="dot" aria-hidden="true">6</span><div><div><b>Fix and re-review</b> <span class="sub">until clean</span><span class="who">on its own</span></div><p>Repeats until the reader and the judge both have no finding left on the same commit.</p></div></li>
           <li class="step manual"><span class="dot" aria-hidden="true">7</span><div><div><b>Pull request</b> <span class="sub">opened</span><span class="who">you</span></div><p>Waits for you.</p></div></li>
-          <li class="step gated"><span class="dot" aria-hidden="true">8</span><div><div><b>CodeRabbit</b> <span class="sub">on the pull request</span><span class="who">gate</span></div><p>Reviews the pull request once it opens and posts threads and a commit status. Every thread it posts must be resolved before the merge: fix it, or reply with why and resolve it.</p></div></li>
+          <li class="step gated"><span class="dot" aria-hidden="true">8</span><div><div><b>CodeRabbit</b> <span class="sub">on the pull request</span><span class="who">gate</span></div><p>Reviews the pull request once it opens. Every open comment must be settled before the merge: fix it, or reply with why and resolve it. With no comment, the merge goes on.</p></div></li>
           <li class="step gated"><span class="dot" aria-hidden="true">9</span><div><div><b>Review gate</b> <span class="sub">at the head</span><span class="who">gate</span></div><p>Every open finding and every open review thread must be settled first. /pr-check leaves a record of its reader and its judge, and the gate reads it for the newest commit. Without that record the gate says so and lets the merge go on, unless your own settings ask for a review.</p></div></li>
           <li class="step manual"><span class="dot" aria-hidden="true">10</span><div><div><b>Merge</b> <span class="sub">private repo</span><span class="who">you</span></div><p>Not enabled: the run stops at the pull request. With ARMAUTOMERGE off, merge-on-green refuses, so a merge is a plain squash merge.</p></div></li>
           <li class="step manual"><span class="dot" aria-hidden="true">11</span><div><div><b>Close ticket</b> <span class="sub">tracker</span><span class="who">you</span></div><p>A merge does not close the ticket by itself: if the pull request finishes it, you move it to Done.</p></div></li>
@@ -328,9 +328,9 @@
           <dt class="mono">HIMMEL_WORKTREE_NUDGE</dt><dd>A gentle reminder to start a worktree before editing. Editing on main is refused either way.</dd>
           <dt class="mono">codex mode</dt><dd>The codex row in critics.json. In your project the record that /pr-check leaves passes the shipped row, whichever models answered, also where codex is absent. A codex row you write yourself needs an answer from a GPT model.</dd>
           <dt class="mono">claude mode</dt><dd>A Claude row. None ships; the installer adds one as hard when it finds no codex on the machine. Change any mode for one machine in critics.local.json.</dd>
-          <dt class="mono">coderabbit mode</dt><dd>The CodeRabbit app’s row. As shipped it is best-effort: an open thread holds the merge, but a missing or rate-limited review is relaxed to a NOTE. Absent means the app is not armed here.</dd>
+          <dt class="mono">review.coderabbit</dt><dd>How the CodeRabbit app counts before a merge. best-effort, as shipped: an open comment holds the merge, and no answer does not. wait: no answer holds it too. off: Himmel does not look.</dd>
           <dt class="mono">review</dt><dd>Set "review": "no_code_review" in critics.json to say on purpose that no reviewer gates this repo, so CI alone decides. Without it, a set with no hard reviewer left is a config error and the gate refuses.</dd>
-          <dt class="mono">CodeRabbit right now</dt><dd>Not a setting: try what a rate limit does. A best-effort CodeRabbit is relaxed and the head moves on; a hard one holds the merge.</dd>
+          <dt class="mono">CodeRabbit right now</dt><dd>Not a setting: try what a used-up limit does. Himmel treats it the same when CodeRabbit cannot be reached. Only wait holds the merge then.</dd>
           <dt class="mono">HIMMEL_AFK</dt><dd>Switches sessions to the afk initiative profile, read from HIMMEL_INITIATIVE_AFK instead of HIMMEL_INITIATIVE.</dd>
           <dt class="mono">HIMMEL_INITIATIVE_AFK</dt><dd>The afk step list. "all" adds implementing and merging to the daytime set. It has no effect unless HIMMEL_AFK is on.</dd>
           <dt class="mono">ARMAUTOMERGE</dt><dd>Gate policy. Arms merge-on-green, the one merge path that waits for green CI and confirmed branch protection. Off, merge-on-green refuses.</dd>
@@ -396,9 +396,9 @@
               <span class="where conf">critics.local.json</span>
             </div>
             <div class="setting">
-              <div class="setting-row"><label for="s-mcr">coderabbit mode</label>
-                <select id="s-mcr" data-set="mRabbit"><option value="hard">hard</option><option value="best-effort">best-effort</option><option value="absent">absent</option></select></div>
-              <span class="where conf">critics.local.json</span>
+              <div class="setting-row"><label for="s-mcr">review.coderabbit</label>
+                <select id="s-mcr" data-set="mRabbit"><option value="best-effort">best-effort</option><option value="wait">wait</option><option value="off">off</option></select></div>
+              <span class="where conf">himmel.conf</span>
             </div>
             <div class="setting">
               <div class="setting-row"><label for="s-rev">review</label>
@@ -509,25 +509,24 @@
     if (s.review === 'no_code_review') {
       return { st: 'relaxed', note: 'review: no_code_review says no reviewer gates this repo. The gate prints a NOTE and CI alone decides.' };
     }
-    var hard = [['codex', s.mCodex === 'absent' ? 'hard' : s.mCodex], ['claude', s.mClaude], ['coderabbit', s.mRabbit]]
+    var hard = [['codex', s.mCodex === 'absent' ? 'hard' : s.mCodex], ['claude', s.mClaude], ['coderabbit', s.mRabbit === 'wait' ? 'hard' : 'best-effort']]
       .filter(function (r) { return r[1] === 'hard'; }).map(function (r) { return r[0]; });
     if (!hard.length) {
       return { st: 'blocked', note: 'No hard reviewer is left and the config does not say review: no_code_review. That is a config error: the gate refuses until a reviewer is hard again or the value is set.' };
     }
-    var limited = s.mRabbit !== 'absent' && s.rabbit === 'rate-limited';
-    if (limited && s.mRabbit === 'hard') {
-      return { st: 'blocked', note: 'CodeRabbit is a hard reviewer and cannot review this head, so the merge holds until it does.' };
+    if (s.mRabbit === 'wait' && s.rabbit === 'rate-limited') {
+      return { st: 'blocked', note: 'CodeRabbit gives no answer for the newest commit, and the setting wait holds the merge until it does.' };
     }
-    return { st: 'gated', note: 'Every open finding and every open review thread must be settled first. /pr-check leaves a record of its reader and its judge, and the gate reads it for the newest commit. Without that record the gate says so and lets the merge go on, unless your own settings ask for a review.' + (s.mRabbit === 'hard' ? ' CodeRabbit is set to hard, so it must pass at the newest commit too.' : '') + (limited ? ' A rate-limited best-effort CodeRabbit is relaxed: a NOTE, not a hold.' : '') };
+    return { st: 'gated', note: 'Every open finding and every open review thread must be settled first. /pr-check leaves a record of its reader and its judge, and the gate reads it for the newest commit. Without that record the gate says so and lets the merge go on, unless your own settings ask for a review.' };
   }
 
   function rabbitNode() {
     var nd = { k: 'coderabbit', l: 'CodeRabbit', sub: 'on the pull request' };
     if (s.review === 'no_code_review') { nd.st = 'relaxed'; nd.n = 'No reviewer gates this repo, so CodeRabbit holds nothing here.'; }
-    else if (s.mRabbit === 'absent') { nd.st = 'off'; nd.n = 'Not in the set: the CodeRabbit app is not armed here, so its gate is a no-op.'; }
-    else if (s.rabbit === 'rate-limited' && s.mRabbit === 'hard') { nd.st = 'blocked'; nd.n = 'Hard and rate limited: the head holds, with one ALERT per head, until CodeRabbit reviews it. Restore the lane, or set it to best-effort in critics.local.json for the duration.'; }
-    else if (s.rabbit === 'rate-limited') { nd.st = 'relaxed'; nd.n = 'Rate limited and best-effort, so it is relaxed: a NOTE, and the head moves on once the hard reviewers pass. If it posts later, its threads still have to be resolved before the merge.'; }
-    else { nd.st = 'gated'; nd.n = 'Reviews the pull request once it opens and posts threads and a commit status. Every thread it posts must be resolved before the merge: fix it, or reply with why and resolve it.' + (s.mRabbit === 'hard' ? ' As a hard reviewer it must also pass at the head.' : ''); }
+    else if (s.mRabbit === 'off') { nd.st = 'off'; nd.n = 'Switched off: Himmel does not look at CodeRabbit.'; }
+    else if (s.rabbit === 'rate-limited' && s.mRabbit === 'best-effort') { nd.st = 'relaxed'; nd.n = 'The limit is used up, so the merge goes on without an answer, and the gate says so. A finding it posts later still holds the merge.'; }
+    else if (s.rabbit === 'rate-limited') { nd.st = 'blocked'; nd.n = 'The limit is used up, so the merge holds until CodeRabbit answers. Set best-effort to go on without an answer.'; }
+    else { nd.st = 'gated'; nd.n = 'Reviews the pull request once it opens. Every open comment must be settled before the merge: fix it, or reply with why and resolve it. With no comment, the merge goes on.'; }
     return nd;
   }
 
@@ -592,9 +591,9 @@
     vm: { t: 'vm.mode', d: 'Where steps that need proof on a test VM run: the local VM, a remote one over ssh, or none. With none, arming a VM-gated job needs your explicit pick as an acknowledgement.' },
     mCodex: { t: 'codex mode', d: 'The codex row in critics.json. In your project the record that /pr-check leaves passes the shipped row, whichever models answered, also where codex is absent. A codex row you write yourself needs an answer from a GPT model.' },
     mClaude: { t: 'claude mode', d: 'A Claude row. None ships; the installer adds one as hard when it finds no codex on the machine. Change any mode for one machine in critics.local.json.' },
-    mRabbit: { t: 'coderabbit mode', d: 'The CodeRabbit app’s row. As shipped it is best-effort: an open thread holds the merge, but a missing or rate-limited review is relaxed to a NOTE. Absent means the app is not armed here.' },
+    mRabbit: { t: 'review.coderabbit', d: 'How the CodeRabbit app counts before a merge. best-effort, as shipped: an open comment holds the merge, and no answer does not. wait: no answer holds it too. off: Himmel does not look.' },
     review: { t: 'review', d: 'Set "review": "no_code_review" in critics.json to say on purpose that no reviewer gates this repo, so CI alone decides. Without it, a set with no hard reviewer left is a config error and the gate refuses.' },
-    rabbit: { t: 'CodeRabbit right now', d: 'Not a setting: try what a rate limit does. A best-effort CodeRabbit is relaxed and the head moves on; a hard one holds the merge.' }
+    rabbit: { t: 'CodeRabbit right now', d: 'Not a setting: try what a used-up limit does. Himmel treats it the same when CodeRabbit cannot be reached. Only wait holds the merge then.' }
   };
 
   var current = 'overnight';

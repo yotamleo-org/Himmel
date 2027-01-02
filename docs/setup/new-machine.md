@@ -725,34 +725,47 @@ annotated [`.env.example`](../../.env.example); it is the single source of
 truth (the complete operator flag map) and every entry there
 carries its own inline guidance.
 
-### CodeRabbit App gates (optional, per clone)
+### CodeRabbit (optional, per clone)
 
-The gates are off by default. If your repository does not use CodeRabbit and
-tracks no `.coderabbit.yaml` or `.coderabbit.yml`, do nothing. If it still tracks
-one (a fork, or a removed App), opt out with
-`git config --local himmel.coderabbit false`, or delete the file. If it uses the
-CodeRabbit GitHub App, arm each clone once. This is a repo-local git config key,
-not an env var, and a value in `~/.gitconfig` is ignored:
+CodeRabbit is best effort: if it has an open comment on your pull request, that comment is dealt with before the
+merge; if it has none, the merge does not wait. One setting changes that, for all your projects or for one:
 
 ```bash
-git config --local himmel.coderabbit true
+himmelctl config set review.coderabbit wait                   # all projects on this computer
+himmelctl config set review.coderabbit wait --layer project   # only the project you are in
 ```
 
-Use a git boolean (`true`, `1`, `yes` or `on`). `cr_app_state` in
-`scripts/lib/coderabbit-available.sh` puts the clone in one of four states:
+The value of the project wins. `himmelctl config list review` shows which one counts.
 
-| State | How you get there | Effect |
+| Value | An open comment | CodeRabbit gives no answer, or is still reviewing |
 |---|---|---|
-| `armed` | the key is true, or `CR_APP=1` | `scripts/check-ci.sh` reads CodeRabbit's status and findings; a finding it posted and nobody handled blocks |
-| `not-configured` | the key is unset | gates off and silent. If `HEAD` tracks `.coderabbit.yaml` or `.coderabbit.yml`, `check-ci.sh` prints `CR-UNARMED` and exits `2` |
-| `disabled` | the key is false, `CR_APP=0`, or `CR_PROFILE=none` | gates off and silent |
-| `broken` | the key holds a value git cannot read as a boolean | gates off; `check-ci.sh` prints a warning and does not block |
+| `best-effort` (also when nothing is set) | holds the merge | the merge goes on without it and says so |
+| `wait` | holds the merge | the merge is held until it has reviewed; the message names the time when its limit is free again, if CodeRabbit gives one |
+| `off` | is not read | is not read |
 
-`CR_PROFILE=none` wins over `CR_APP`, and `CR_APP` wins over the key.
-`scripts/handover/merge-on-green.sh` records the state as `cr=<state>` in its
-audit log.
+A comment is dealt with when it is repaired, or answered with a reason, and its thread is resolved. The check runs on
+every merge that an agent starts; a merge you press on GitHub yourself does not go through it.
 
----
+Himmel finds out by itself why there is no answer, and the merge check names the reason:
+
+| Reason | With `wait` |
+|---|---|
+| its review limit is used up | held; once the limit is free again, the message names the comment that asks for the review |
+| it does not answer: no sign of it 5 minutes after the push, or a review that runs for more than 25 minutes | held |
+| its review ended with an error | held |
+| it skipped the change, but can be asked: reviews are paused or off, the pull request is a draft | held, with the comment that asks it |
+| its status says that it skipped the change for good: too many files, or no files for it to review | goes on |
+| the app is not installed on this repository | goes on |
+
+The two times come from measured reviews of Himmel's own pull requests: the first sign took at most 3 minutes, the
+longest review 22.
+
+The older settings in `git config --local` still count until you set the new one: `himmel.coderabbit true` is
+`best-effort`, together with `himmel.coderabbitRequired true` it is `wait`, and `false` is `off`. A value Himmel does not know holds the merge until it is repaired. `CR_PROFILE=none` and
+`CR_APP=0` read as `off` for one shell. Only the new `off`, which an agent cannot set, lets open threads of CodeRabbit
+pass the check of a pull request (`check-ci.sh`); with the older ways to switch it off they still block there.
+
+To see what CodeRabbit says about a pull request now: `bash scripts/handover/code-review.sh coderabbit-state <number>`.
 
 ---
 
