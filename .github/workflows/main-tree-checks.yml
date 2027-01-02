@@ -42,6 +42,10 @@ jobs:
             scripts/handover/chief-kit/test-next-dispatchable-f.sh
             scripts/cr/test-impacted-suites.sh
             scripts/handover/chief-kit/test-gen-briefs.sh
+            scripts/handover/chief-kit/test-gen-briefs-b.sh
+            scripts/handover/chief-kit/test-gen-briefs-c.sh
+            scripts/handover/chief-kit/test-gen-briefs-d.sh
+            scripts/handover/chief-kit/test-gen-briefs-e.sh
             scripts/handover/chief-kit/test-append-results.sh
             scripts/handover/chief-kit/test-fleet-fill.sh
             scripts/handover/chief-kit/test-go.sh

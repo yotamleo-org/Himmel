@@ -65,6 +65,12 @@ git -C "$work/c4-other" push -q origin HEAD:main || fail "c4: push failed"
 refused "c4: a default branch whose hook script is a symlink refuses" "the committed tree lacks scripts/hooks/block-read-secrets.sh"
 
 fresh
+make_project "$work/c5"
+git -C "$work/c5" rm -q --cached scripts/hooks/lib/project-check.sh || fail "c5: cannot leave the starter out"
+git -C "$work/c5" commit -q -m "without the starter" && git -C "$work/c5" push -q origin HEAD:main && git -C "$work/c5" fetch -q origin || fail "c5: publish failed"
+refused "c5: a default branch without the file that starts the checks refuses" "the committed tree lacks scripts/hooks/lib/project-check.sh"
+
+fresh
 make_repo "$work/d1"
 git -C "$work/d1" branch before-adopt || fail "d: cannot branch"
 write_shared "$work/d1"

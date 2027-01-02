@@ -211,7 +211,6 @@ if [ "$INSTALL_FROM" = tarball ] || [ "$INSTALL_FROM" = aur ]; then
         fail "step host-git-init failed"
     fi
     VERSION="0.0.0-rt${SHA:0:12}"
-    # prim-ok: tmp-reap.sh FAMILIES reaps rt-tarball-out.* (the tarball path's cleanup leaves it).
     TARBALL_OUT=$(mktemp -d "${TMPDIR:-/tmp}/rt-tarball-out.XXXXXX") || fail "mktemp failed"
     echo "[step] build-tarball"
     BUILD_ARGS=()

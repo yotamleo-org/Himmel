@@ -310,7 +310,7 @@ if [ -z "$fill_order" ]; then
     # shellcheck source=scripts/lib/load-dotenv.sh
     # shellcheck disable=SC1091
     if . "$REPO/scripts/lib/load-dotenv.sh" 2>/dev/null; then load_dotenv USER_SLUG 2>/dev/null || true; fi
-    nd_fo_default="$(GH_CMD=false BITBUCKET_CMD=false bash "$HERE/priority.sh" path 2>/dev/null)" || nd_fo_default=""  # swallow-ok: no path prints `# fill-order absent none`
+    nd_fo_default="$(GH_CMD=false bash "$HERE/priority.sh" path 2>/dev/null)" || nd_fo_default=""  # swallow-ok: no path prints `# fill-order absent none`
     [ -n "$nd_fo_default" ] || nd_fo_none=1
 fi
 export ND_FO_DEFAULT="$nd_fo_default" ND_FO_NONE="$nd_fo_none"
