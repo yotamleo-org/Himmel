@@ -2343,7 +2343,7 @@ active_push() {
     if [ "$rc" = "$1" ] && [[ "$out" == *"$3"* ]] && [ ! -e "$REPO/.git/cr-pending/topic" ] &&
         [ ! -e "$REPO/.git/forbidden" ] && [ $((SECONDS-start)) -lt 10 ]; then pass "active push ${4:-$3}"; else fail "active push ${4:-$3} rc=$rc" "$out"; fi
 }
-stamp() { printf '%s\n' 'short 1' 'branch topic' "head $tip" "inputs $tip $tip" 'tests boat 1' > "$certificate"; }
+stamp() { printf '%s\n' 'short 2' 'branch topic' "head $tip" "inputs $tip $tip" 'tests boat 1' > "$certificate"; }
 stamp
 active_push 0 "$Z40" "certified topic"
 active_push 0 "$tip" "certified topic"

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # pair-scope.sh: prints one scope line for a head (single off, single base=<B>, pair blast|trust base=<B> <path>, pair refused base=<B>|none <why>).
 set -uo pipefail
+if ! { [ -r "${BASH_SOURCE[0]%/*}/../hooks/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/../hooks/lib/hook-jq.sh"; } 2>/dev/null; then echo "pair-scope: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 _ps_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 usage() { echo "usage: pair-scope.sh --root <checkout> --branch <b> --head <40-hex sha> --default <name>" >&2; exit 2; }

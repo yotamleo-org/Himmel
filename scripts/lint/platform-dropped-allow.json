@@ -248,13 +248,6 @@
       "    echo \"  - no .exe/.EXE in a hook command\""
     ]
   },
-  "scripts/hooks/end-session-wiki.sh": {
-    "reason": "uname branch that refuses Windows (\"Windows is parked\"/not supported)",
-    "lines": [
-      "# Windows shell (msys/cygwin/Windows_NT).",
-      "    msys*|cygwin*|*Windows_NT*) exit 0 ;;"
-    ]
-  },
   "scripts/hooks/guard-pr-check-literal.sh": {
     "reason": "guard detector: matches a Windows spelling (.exe / pwsh / PowerShell tool) so the guard stays closed",
     "lines": [
