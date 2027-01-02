@@ -125,8 +125,8 @@ printf '#!/usr/bin/env bash\nhimmel_flag alpha\n' > "$t/scripts/handover/merge-o
 expect_rc "a read in merge-on-green.sh fails" "$t" 1 "forbidden: alpha read in scripts/handover/merge-on-green.sh"
 
 t="$(tree gate-go)"
-printf '#!/usr/bin/env bash\nhimmel_flag alpha\n' > "$t/scripts/handover/chief-kit/go.sh"
-expect_rc "a read in go.sh fails" "$t" 1 "forbidden: alpha read in scripts/handover/chief-kit/go.sh"
+printf '#!/usr/bin/env bash\nhimmel_flag alpha\n' > "$t/scripts/handover/chief-kit/ready-check.sh"
+expect_rc "a read in a chief kit program fails" "$t" 1 "forbidden: alpha read in scripts/handover/chief-kit/ready-check.sh"
 
 t="$(tree gate-mfc)"
 printf '#!/usr/bin/env bash\nhimmel_flag alpha\n' > "$t/scripts/handover/merge-forward-check.sh"

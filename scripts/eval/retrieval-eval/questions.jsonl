@@ -7,7 +7,6 @@
 {"id":"q08","kind":"where","src":"graphify","q":"where is the stale index rule defined","gold":["CLAUDE.md","AGENTS.md","scripts/luna/qmd-staleness.sh"],"gold1":["docs/internals/context-architecture.md"],"reason":["not evidence"]}
 {"id":"q09","kind":"how","src":"qmd","q":"how does chief succession relay work","gold":["docs/handover/worker-sections/succession.md"],"gold1":["docs/handover/chief-sections/successor-start.md","docs/handover/worker-preface.md"],"reason":["relay"]}
 {"id":"q10","kind":"what","src":"graphify","q":"which hook scripts are in MUST_RUN_CHAIN_MEMBERS","gold":["scripts/hooks/run-hook-with-bash.js","marketplace/plugins/himmel-ops/hooks/run-hook-with-bash.js","docs/internals/enforcement.md"],"reason":[]}
-{"id":"q11","kind":"how","src":"graphify","q":"chief-kit go.sh GO file","gold":["scripts/handover/chief-kit/go.sh"],"reason":[]}
 {"id":"q12","kind":"how","src":"qmd","q":"how is the qmd fork pinned and installed on the station","gold":["scripts/lib/qmd-bin.sh","docs/setup/updating.md"],"gold1":["docs/setup/new-machine.md"],"reason":["fork"]}
 {"id":"q13","kind":"where","src":"qmd","q":"how to mark a deliberate simplification in code with its upgrade path","gold":["docs/internals/code-comments.md"],"gold1":["CLAUDE.md"],"reason":["ponytail"]}
 {"id":"q14","kind":"why","src":"qmd","q":"why do cache reads cost less and how long does the prompt cache live","gold":["docs/internals/prompt-cache.md"],"gold1":["docs/handover/worker-sections/cache-keepalive.md","docs/internals/cache-health.md"],"reason":["0.1","5 minutes"]}

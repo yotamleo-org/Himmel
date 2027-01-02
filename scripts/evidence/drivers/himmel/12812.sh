@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# evidence: After three signed judge NO-GOs on one file the next judge call stops with JUDGE-REPEAT-ALERT before any spend and runs again with a continuation note, a GO whose repeat-ruling: is copied from the question is refused, and go.sh --trust-reviewed carries a judged GO over a clean merge of main that changed none of the branch's files, but not over a commit of the branch's own nor over a merge that changed one of them.
+# evidence: After three signed judge NO-GOs on one file the next judge call stops with JUDGE-REPEAT-ALERT before any spend and runs again with a continuation note, and a GO whose repeat-ruling: is copied from the question is refused.
 # verify: feature
-# mutate: scripts/handover/chief-kit/go.sh::go_merge_only "$GITDIR" "$judged" "$SHA" || continue
+# mutate: scripts/api-lane/judge-call.sh::echo "judge-call: JUDGE-REPEAT-ALERT
 # billed-exempt: Check 25 evidence driver runs judge-call.sh with the API lane off, so no call leaves the machine
 set -uo pipefail
 # not-shown: A live judge choosing its own ruling (https://docs.anthropic.com/en/docs/claude-code/headless is not called), the prompt rubric text, the thin-question re-ask and in-process judges that pass no --question-file.
@@ -72,45 +72,5 @@ echo "   GO with the question's own ruling: exit $rc"
 run "$writer" g2 GO "${go[@]}" --evidence-file "$evd/own.md" >/dev/null 2>&1; rc=$?
 echo "   GO with the judge's ruling: exit $rc"
 [ "$rc" -eq 0 ] || fail "a judge-worded repeat-ruling: was refused"
-
-carry="$(
-    export HIMMEL_TMP_ROOT="$base/tmp"
-    KP=HIMMEL
-    # shellcheck disable=SC1091
-    . "$src/scripts/handover/chief-kit/testlib-go.sh" >/dev/null 2>&1 || exit 2
-    fx="$GO_TMP/mf"
-    g() { git -C "$fx" -c user.email=t -c user.name=t -c commit.gpgsign=false "$@"; }
-    put() { mkdir -p "$fx/${1%/*}" && printf '%s\n' "$2" >> "$fx/$1" && g add -A && g commit -qm "$2"; }
-    ends() { printf '%s\n' "$1" 2 3 4 5 6 "$2" > "$fx/src/shared.txt" && g add -A && g commit -qm "$3"; }
-    git init -q -b main "$fx" && put scripts/ci/ci-trust-paths.txt '^scripts/ci/' || exit 2
-    mkdir -p "$fx/src" && ends one seven base || exit 2
-    ready_pass_origin "$fx" "$(g rev-parse HEAD)" || exit 2
-    g checkout -q -b pr && ends one ours j-shared && put src/a.txt j || exit 2
-    j="$(g rev-parse HEAD)"
-    g checkout -q main && put docs/main.md m1 || exit 2
-    g push -q origin main:refs/heads/main && g update-ref refs/remotes/origin/main "$(g rev-parse main)" || exit 2
-    g checkout -q -B merged "$j" && g merge -q --no-ff -m merge main || exit 2
-    merged="$(g rev-parse HEAD)"
-    g checkout -q -B own "$merged" && put docs/own.md own || exit 2
-    own="$(g rev-parse HEAD)"
-    ready_pass_ledger "$fx" "$j" "$merged" "$own" || exit 2
-    sign() {
-        root="$GO_TMP/mfroot-${1:0:8}"
-        VPR=91 verdict "$root" qa "**GO** for head \`$j\`." "$KP-1-judge-qa" || exit 2
-        rc=0
-        (cd "$fx" && HIMMEL_REPO="$fx" READY_STUB_HEAD="$1" HANDOVER_DIR="$root" bash "$SCRIPT" --contract yes --trust-reviewed qa 91 "$1") >/dev/null 2>&1 || rc=$?
-        printf '%s:%s ' "$rc" "$(find "$root" -name 'delta-noop-*' | grep -c .)"
-    }
-    sign "$merged"
-    sign "$own"
-    g checkout -q main && ends theirs seven m2 || exit 2
-    g push -q origin main:refs/heads/main && g update-ref refs/remotes/origin/main "$(g rev-parse main)" || exit 2
-    g checkout -q -B both "$j" && g merge -q --no-ff -m merge main >/dev/null || exit 2
-    both="$(g rev-parse HEAD)"
-    ready_pass_ledger "$fx" "$both" || exit 2
-    sign "$both"
-)" || setup_error "merge-forward fixture"
-echo "   go.sh --trust-reviewed, exit:no-op records, after a clean merge of main, then an own commit, then a merge that changed a file of the branch: $carry"
-[ "$carry" = "0:1 5:0 5:0 " ] || fail "the GO was not carried over the clean merge alone"
 
 echo "EVIDENCE-CLAIM holds"

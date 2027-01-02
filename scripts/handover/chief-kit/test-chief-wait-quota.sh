@@ -156,9 +156,8 @@ check "(i4) a healthy READY wakes once" "0" "$rc"
 check "(i4) with the checked line" "WAKE ready 77 $SHA" "$(head -n 1 "$WORK/i4-1.out" | cut -d' ' -f1-4)"
 check "(i4) and records the head" "77 $SHA" "$(cat "$I.wait.readywoke" 2>/dev/null)"
 mode gql-out
-( cd "$GATE_REPO" && bash "$HERE/go.sh" 77 "$SHA" ) > "$WORK/i4-go.out" 2>&1; grc=$?
-check "(i4) go.sh at quota out exits 11" "11" "$grc"
-check "(i4) and writes no GO" "no" "$([ -e "$WORK/root/.locks/go/77.$SHA" ] && echo yes || echo no)"
+( cd "$GATE_REPO" && bash "$HERE/ready-check.sh" --contract yes 77 "$SHA" ) > "$WORK/i4-gate.out" 2>&1; grc=$?
+check "(i4) ready-check.sh at quota out exits 2" "2" "$grc"
 check "(i4) and leaves the marker" "77.$SHA" "$(markers)"
 backdate_digest "$I"
 sample "$I" "$M" "$WORK/i4-2.out"
@@ -183,7 +182,7 @@ check "(i4) judge.md's disposition= reader reads one value" "1" "$(printf '%s\n'
 fleet own-b N2 "LIVE — working"; IB="$I"; MB="$M"
 fleet own-a N1 "READY 77 $SHA GREEN"
 printf '77 %s\n' "$SHA" > "$I.wait.readywoke"
-rm -rf "$Q/blocked"; marker "77.$SHA" "$(( $(now) - 3000 ))" go.sh
+rm -rf "$Q/blocked"; marker "77.$SHA" "$(( $(now) - 3000 ))" ready-check.sh
 mode healthy
 sample "$IB" "$MB" "$WORK/own-b.out" HOUSEKEEPING_DIGEST_SECS=0
 check "(own) the non-owner does not take it at return" "running" "$rc"
@@ -191,7 +190,7 @@ check "(own) the marker stands for the owner" "77.$SHA" "$(markers)"
 check "(own) the first good reading stamps back_epoch" "yes" "$(grep -qE '^back_epoch=[0-9]+$' "$Q/blocked/77.$SHA" 2>/dev/null && echo yes)"
 sample "$I" "$M" "$WORK/own-a.out"
 check "(own) the owner gets the WAKE ready" "WAKE ready 77 $SHA" "$(head -n 1 "$WORK/own-a.out" | cut -d' ' -f1-4)"
-check "(own) naming the gate" "after-quota=go.sh" "$(head -n 1 "$WORK/own-a.out" | grep -oE 'after-quota=[^ ]+$')"
+check "(own) naming the gate" "after-quota=ready-check.sh" "$(head -n 1 "$WORK/own-a.out" | grep -oE 'after-quota=[^ ]+$')"
 check "(own) the marker is gone" "" "$(markers)"
 
 fleet unk N1 "READY 77 $SHA GREEN"
@@ -212,7 +211,7 @@ lock_waited() {
     return 1
 }
 fleet lock N2 "LIVE — working"
-rm -rf "$Q/blocked"; marker "66.$SHA2" "$(( $(now) - 5000 ))" go.sh graphql rate-limit "$(( $(now) - 1000 ))"
+rm -rf "$Q/blocked"; marker "66.$SHA2" "$(( $(now) - 5000 ))" ready-check.sh graphql rate-limit "$(( $(now) - 1000 ))"
 lock_hold
 rm -f "$I.wait"
 ( cd "$GATE_REPO" && exec env HOUSEKEEPING_DIGEST_SECS=0 bash "$WAIT" "$I" --workers-from "$M" ) > "$WORK/lock.out" 2>&1 &
@@ -222,25 +221,25 @@ check "(lock) while a writer holds the lock the marker is not claimed" "66.$SHA2
 kill "$lpid" 2>/dev/null; wait "$lpid" 2>/dev/null
 n=0; while [ "$n" -lt 300 ] && kill -0 "$WPID" 2>/dev/null; do sleep 0.1; n=$((n + 1)); done
 kill "$WPID" 2>/dev/null; wait "$WPID" 2>/dev/null
-check "(lock) once it is free the claim goes through, once" "WAKE quota-back 66 $SHA2 caller=go.sh" "$(head -n 1 "$WORK/lock.out")"
-rm -rf "$Q/blocked"; marker "66.$SHA2" "$(( $(now) - 5000 ))" go.sh graphql rate-limit "$(( $(now) - 1000 ))"
+check "(lock) once it is free the claim goes through, once" "WAKE quota-back 66 $SHA2 caller=ready-check.sh" "$(head -n 1 "$WORK/lock.out")"
+rm -rf "$Q/blocked"; marker "66.$SHA2" "$(( $(now) - 5000 ))" ready-check.sh graphql rate-limit "$(( $(now) - 1000 ))"
 lock_hold
 rm -f "$I.wait"
 ( cd "$GATE_REPO" && exec env HOUSEKEEPING_DIGEST_SECS=0 bash "$WAIT" "$I" --workers-from "$M" ) > "$WORK/lockchg.out" 2>&1 &
 WPID=$!
 check "(lock) the waiter reaches the held lock on the old text" "yes" "$(lock_waited "$WPID" && echo yes)"
-marker "66.$SHA2" "$(( $(now) - 5000 ))" go.sh graphql rate-limit
+marker "66.$SHA2" "$(( $(now) - 5000 ))" ready-check.sh graphql rate-limit
 kill "$lpid" 2>/dev/null; wait "$lpid" 2>/dev/null
 n=0; while [ "$n" -lt 300 ] && kill -0 "$WPID" 2>/dev/null && ! grep -q 'state=waiting' "$I.wait" 2>/dev/null; do sleep 0.1; n=$((n + 1)); done
 kill "$WPID" 2>/dev/null; wait "$WPID" 2>/dev/null
 check "(lock) a marker rewritten under the lock is not claimed on the old decision" "" "$(grep '^WAKE' "$WORK/lockchg.out")"
 check "(lock) and it stands, as the gate wrote it" "66.$SHA2:" "$(markers):$(grep '^back_epoch=' "$Q/blocked/66.$SHA2" 2>/dev/null)"
 
-rm -rf "$Q/blocked"; marker "66.$SHA2" "$(( $(now) - 5000 ))" go.sh graphql rate-limit "$(( $(now) - 800 ))"
+rm -rf "$Q/blocked"; marker "66.$SHA2" "$(( $(now) - 5000 ))" ready-check.sh graphql rate-limit "$(( $(now) - 800 ))"
 sample "$IB" "$MB" "$WORK/nonown-1.out" HOUSEKEEPING_DIGEST_SECS=0
 check "(nonown) 800 s after back_epoch: no wake" "running" "$rc"
 check "(nonown) the marker stands" "66.$SHA2" "$(markers)"
-marker "66.$SHA2" "$(( $(now) - 5000 ))" go.sh graphql rate-limit "$(( $(now) - 1000 ))"
+marker "66.$SHA2" "$(( $(now) - 5000 ))" ready-check.sh graphql rate-limit "$(( $(now) - 1000 ))"
 fleet nonown-c N3 "LIVE — working"
 rm -f "$IB.wait" "$I.wait"
 ( cd "$GATE_REPO" && exec env HOUSEKEEPING_DIGEST_SECS=0 bash "$WAIT" "$IB" --workers-from "$MB" ) > "$WORK/nonown-2.out" 2>&1 &
@@ -257,7 +256,7 @@ while [ "$n" -lt 600 ]; do
     sleep 0.1; n=$((n + 1))
 done
 kill "$w1" "$w2" 2>/dev/null; wait "$w1" "$w2" 2>/dev/null
-check "(nonown) two waiters past 900 s: exactly one quota-back wake" "1" "$(cat "$WORK/nonown-2.out" "$WORK/nonown-3.out" | grep -c "^WAKE quota-back 66 $SHA2 caller=go.sh\$")"
+check "(nonown) two waiters past 900 s: exactly one quota-back wake" "1" "$(cat "$WORK/nonown-2.out" "$WORK/nonown-3.out" | grep -c "^WAKE quota-back 66 $SHA2 caller=ready-check.sh\$")"
 check "(nonown) the marker is gone" "" "$(markers)"
 
 fleet old N3 "LIVE — working"

@@ -736,9 +736,9 @@ case_rows_are_sound() {
         ! _sb_direct_reason "$s" >/dev/null || bad="$bad $s:direct"
     done <<<"$table"
     check "rows-are-sound: $n rows, bad:${bad:- none}" test "$n" -gt 0 -a -z "$bad"
-    s="$(sourced_files scripts/handover/chief-kit/test-go-gates.sh)"
+    s="$(sourced_files scripts/handover/chief-kit/test-read-version.sh)"
     check "rows-are-sound: a library sourced through bash -c is seen" grep -Fxq scripts/lib/go-gate.sh <<<"$s"
-    check "rows-are-sound: a helper beside the suite is seen" grep -Fxq scripts/handover/chief-kit/testlib-go.sh <<<"$s"
+    check "rows-are-sound: a helper beside the suite is seen" grep -Fxq scripts/handover/chief-kit/testlib-ready-pass.sh <<<"$s"
 }
 case_shipped_rows_are_sent() {
     local table="$ANCHOR/scripts/ci/suite-reasons.tsv" n helper=scripts/handover/chief-kit/tests/testlib-ready-check.sh

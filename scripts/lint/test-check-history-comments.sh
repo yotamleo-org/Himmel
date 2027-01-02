@@ -282,7 +282,7 @@ if [ "$RC" -eq 1 ] && has "scripts/new/a.sh:6" && ! has "scripts/new/a.sh:2"; th
 echo "== 18. the ship-gate and CI writers print no ticket id =="
 REPO_ROOT="$(cd "$SELF_DIR/../.." && pwd)"
 for f in scripts/check-ci.sh scripts/ci/run-shell-tests.sh scripts/lib/go-gate.sh \
-         scripts/handover/merge-on-green.sh scripts/handover/chief-kit/go.sh \
+         scripts/handover/merge-on-green.sh \
          scripts/handover/write-verdict.sh; do
     RAW="$(grep -n -E "(echo|printf|die|warn).*${H}-[0-9]+" "$REPO_ROOT/$f")"; GRC=$?
     OUT="$(printf '%s\n' "$RAW" | grep -v '^$')"

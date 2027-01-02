@@ -77,7 +77,7 @@ chmod +x "$STUB/t3-canary"
 export T3_SEND_BIN="$STUB/t3-canary" CHIEF_DUTY_SWEEP_T3_LIST="$STUB/t3-list"
 
 world() {
-    rm -rf "$WORK/w"; mkdir -p "$WORK/w/bucket/verdicts" "$WORK/w/go/.locks/go" "$WORK/w/state" "$WORK/w/mirror"
+    rm -rf "$WORK/w"; mkdir -p "$WORK/w/bucket/verdicts" "$WORK/w/state" "$WORK/w/mirror"
     : > "$STUB/gh-calls"; : > "$STUB/delta-calls"; rm -f "$STUB/gh.rc" "$STUB/delta.out" "$STUB/t3-list.rc" "$STUB/t3-list.sleep" "$STUB/t3-list.out" "$STUB/t3-list-calls"
     B="$WORK/w/bucket"
     CHIEF="$B/2026-11-25XX-chief.md"
@@ -120,9 +120,6 @@ world; set_tail "- 10:05 READY 101 $H1 GREEN"
 sweep
 has "go-owed: listed" "DUTY go-owed 101@$H7_1 :: " "$OUT"
 has "go-owed: carries a next command" " :: next: " "$OUT"
-touch "$WORK/w/go/.locks/go/101.$H1"
-sweep
-hasnt "go-owed: a GO file clears it" "go-owed" "$OUT"
 set_answer() {
     awk -v a="$1" '/^## Results/ && !d { printf "> **Completes ticket:** %s\n\n", a; d = 1 } { print }' "$DOC1" > "$DOC1.new" && mv "$DOC1.new" "$DOC1"
 }
@@ -132,7 +129,7 @@ for ans in yes no; do
     world; set_tail "- 10:05 READY 101 $H1 GREEN"; set_answer "$ans"
     sweep
     has "go-owed: the readiness command carries the answer $ans" "/ready-check.sh --contract $ans 101 $H1, then" "$(go_owed)"
-    has "go-owed: the go-ahead command carries the answer $ans" "/go.sh --contract $ans 101 $H1 (" "$(go_owed)"
+    has "go-owed: the merge comes after the reviews" ", then the reader, the judge and on a trust path the guard reader, then the merge (" "$(go_owed)"
     if [ "$ans" = yes ]; then
         has "go-owed: a yes is compared with the PR text first" "$COMPARE" "$(go_owed)"
     else
@@ -141,7 +138,7 @@ for ans in yes no; do
 done
 world; set_tail "- 10:05 READY 101 $H1 GREEN"; set_answer yes; set_answer no
 sweep
-has "go-owed: with both answers in the doc, no wins as at the merge" "/go.sh --contract no 101 $H1 (" "$(go_owed)"
+has "go-owed: with both answers in the doc, no wins as at the merge" "/ready-check.sh --contract no 101 $H1, then" "$(go_owed)"
 world; set_tail "- 09:00 LIVE — quoting
 > **Completes ticket:** yes
 - 10:05 READY 101 $H1 GREEN"
@@ -160,12 +157,6 @@ hasnt "go-owed: a later BLOCKED supersedes the READY" "go-owed" "$OUT"
 world; set_tail "- 10:05 READY 101 $H2 GREEN"
 sweep
 hasnt "go-owed: a READY at a head the PR no longer has is not listed" "go-owed" "$OUT"
-
-world; set_tail "- 10:05 READY 101 $H1 GREEN"
-touch_at "$((NOW - 660))" "$WORK/w/go/.locks/go/101.$H1"
-sweep
-hasnt "a GO file, also an old one, gives the chief no merge to run" "merge-on-green.sh" "$OUT"
-hasnt "and no go-owed" "go-owed" "$OUT"
 
 world; set_tail "- 10:05 FINDING — which path do you want?"
 sweep
@@ -281,11 +272,6 @@ world
 printf '# '"$KP"'-9100 — worker N1\n\n## Notes\n- BLOCKED — an example quoted from the brief\n\n## Results (newest at the bottom)\n- 10:00 LIVE — working\n' > "$DOC1"
 sweep
 hasnt "a marker above the Results section is not read" "answer-owed" "$OUT"
-world; mkdir -p "$B/a b"; DOC1="$B/a b/doc.md"; set_tail "- 10:05 READY 101 $H1 GREEN"; set_lane t3
-printf 'contract=no\n' > "$WORK/w/go/.locks/go/101.$H1"
-touch_at "$((NOW - 660))" "$WORK/w/go/.locks/go/101.$H1"
-sweep
-has "a path with a space is quoted in the printed merge command" "--worker-doc $B/a\\ b/doc.md " "$OUT"
 world; masked_runs success cancelled 1
 printf 'reserve %s 101 %s 12\n' "$NOW" "$H1" > "$WORK/w/state/chief-duty-sweep-reruns"
 sweep
@@ -675,11 +661,7 @@ hasnt "stalled-pr: the threshold is configurable" "stalled-pr" "$OUT"
 world; set_tail "- 10:05 READY 101 $H1 GREEN"
 verdict j101b 101 "$H1" GO
 stall_pair 61
-has "stalled-pr: a judged READY with no GO file waits on a GO" "waiting on a GO owed" "$OUT"
-touch "$WORK/w/go/.locks/go/101.$H1"
-stall_pair 61
-has "stalled-pr: a GO file at the head names the merge" "waiting on the merge (GO given" "$OUT"
-hasnt "stalled-pr: and no longer a GO owed" "a GO owed" "$OUT"
+has "stalled-pr: a judged READY waits on the merge" "waiting on the merge owed" "$OUT"
 world; set_tail "- 10:05 BLOCKED — a permission prompt"
 stall_pair 61
 has "stalled-pr: an open BLOCKED names a ruling owed" "waiting on a ruling owed" "$OUT"
@@ -858,14 +840,6 @@ world; printf '[{"number":7,"headRefName":"feat/'"$kp"'-9100-thing","headRefOid"
 set_tail "- 10:05 READY 7 $H1"
 sweep
 hasnt "ds-r5: a one-digit READY id is dropped" "go-owed" "$OUT"
-world; set_tail "- 10:05 READY 101 $H1 GREEN"; mkdir -p "$WORK/w/hd/.locks/go"
-touch_at "$((NOW - 660))" "$WORK/w/hd/.locks/go/101.$H1"
-OUT=$(USER_SLUG=u HANDOVER_DIR="$WORK/w/hd" CHIEF_DUTY_SWEEP_NOW="$NOW" CHIEF_DUTY_SWEEP_PRS="$WORK/w/prs.json" CHIEF_DUTY_SWEEP_RUNS="$WORK/w/runs.json" \
-    CHIEF_DUTY_SWEEP_MIRROR="$WORK/w/mirror" CHIEF_DUTY_SWEEP_DISPOSITIONS="$WORK/w/dispositions.txt" CHIEF_DUTY_SWEEP_GH="$STUB/seam-gh" \
-    CHIEF_DUTY_SWEEP_DELTA="$STUB/delta" TICK_STATE_DIR="$WORK/w/state" CANCEL_RUNS_PACE_STATE="$WORK/w/pace" HIMMEL_GUARD_REFUSALS_LOG="$WORK/w/refusals.jsonl" \
-    bash "$SWEEP" --doc "$CHIEF" --workers-from "$WORK/w/fleet.json" --bucket "$B" 2>"$WORK/w/err")
-hasnt "ds-r6: the GO root resolves through the library, so its GO file clears the line" "go-owed" "$OUT"
-
 world; set_tail "- 10:05 READY 101 $H1 GREEN"
 verdict j101a 101 "$H2" GO
 verdict dsk6139a 101 "$H1" GO

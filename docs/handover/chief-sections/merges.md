@@ -37,26 +37,7 @@ nothing for a chief-spawned worker: it exits 17 for both, and 21 for a pull requ
 that touches a trust path. After the merge send the worker `MERGED #<pr> → <sha>` by
 SendMessage quoting its token; the worker `cd`s out, sends `WRAPPED` and releases its lock.
 
-**Native workers: `go.sh` delivers the GO.** A himmel merge GO (plain or
-`--trust-reviewed`) is sent to the PR's worker as a himmel-bus record,
-`GO <pr> <head> - merge with: bash <merge script> --jira-transition --go <GO file>`
-quoting the worker's token (your `workers:` span when usable, else its brief's RETASK line),
-through `chief-kit/go-deliver.sh`.
-Run `go.sh --doc <this chief doc>` (without it, the doc
-named by your `HIMMEL_BUS_NAME` is read). Before the GO path, `go.sh` prints one line:
-`SENT <pr> <head8> to <label> bus=#<n>` (nothing more to do), or `NOT-SENT <pr> <head8> reason=<slug>`:
-- `no-chief-doc`, `no-manifest`, `no-manifest-worker`: the doc, its `.fleet.json` or a manifest
-  row whose doc's newest `READY` or `MERGED` bullet names the PR is missing. Fix that and
-  re-run `go.sh`, or send the GO by hand.
-- `lane-<lane>`: a non-native or unknown-lane worker; you merge for it (above).
-- `no-token <label>`: no usable token in your span or the brief; send the GO by hand.
-- `no-session <label> (<n> live matches)` or `bus-failed <why>`: `go.sh` then prints a
-  `SENDMESSAGE to=<worker> :: <message>` line; send it as printed.
-- `no-library`: `go-deliver.sh` did not load; the GO stands, send it by hand.
-
-A brief marked `Merge: chief` is GOed by hand through `go.sh`, which delivers it.
-Re-running `go.sh` sends again. A chief worker's
-`merge-on-green.sh` exits 17, with or without a GO. If the classifier denies a
+A chief worker's `merge-on-green.sh` exits 17. If the classifier denies a
 reviewed merge, the worker sends `BLOCKED`; do not run the denied merge for it
 (that launders the denial) and do not loosen any rule.
 
@@ -70,7 +51,7 @@ classifies (`cap-only`, `assertion`, `cap-overlap`, `cap-unverified`,
 section "Main red after a green merge"). A main CI state that cannot be read
 (an unreadable run list, a full 50-run window with no completed run, or a re-run
 whose previous attempt cannot be read) is advice too, audited `main-red=unknown`.
-A red main never stops all merges: keep giving GOs, have one agent find the
+A red main never stops all merges: keep merging, have one agent find the
 cause, and read the `MAIN-RED advisory:` lines of the merges that land. The fix PR's
 `Fixes-main-red:` line is an audit label only (`via=<declaration>`), not required. After an advisory
 merge, or one on the declared-fix path, the script
@@ -82,15 +63,15 @@ you lift a HOLD, and do not dispatch a second one.
 **Merge order for a dependency chain.** Plan the open PRs on every merge event:
 `python3 scripts/handover/chief-kit/chain-graph.py --open --json > <graph>`, then
 `bash scripts/handover/chief-kit/chain-plan.sh --graph <graph> --ready <pr>,<pr>`
-(`--ready`: the PRs green and GO-able now). It prints `ORDER`, `HOLD <pr> for <pr>`
+(`--ready`: the PRs green and ready to merge now). It prints `ORDER`, `HOLD <pr> for <pr>`
 and `MERGE-FORWARD <pr> after <pr>` lines (kinds: the chain graph design § 2).
-- **S1 and independent:** no order; each PR merges as it goes green and gets its GO.
+- **S1 and independent:** no order; each PR merges as it goes green.
 - **H1 / H2 (`HOLD`):** the successor waits for its predecessor's merge.
 - **S2 (`MERGE-FORWARD`):** the first mergeable PR of the pair merges first, never
   held for ordering; if both are mergeable, the one with more H1/H2 dependants. The
   later PR merges `origin/main` forward once, re-runs `impacted-suites.sh` over the
   merged diff, regenerates generated files and pushes once. A trust-path PR still
-  needs a fresh judge and GO at the new head.
+  needs a fresh judge at the new head.
 - **The S2 forward, after the predecessor merges:** send the worker the predecessor's
   PR number once every S2 predecessor of its PR has merged (the check proves that one's
   merge only). It runs
@@ -103,41 +84,28 @@ and `MERGE-FORWARD <pr> after <pr>` lines (kinds: the chain graph design § 2).
   (`chain-plan-core.sh --evidence`). It needs a green PR run (a red goes through the
   inherited-red rules). It reads no flag and takes no plan file: `--chain-plan` is
   refused.
-- **Before every GO on a planned dependency chain:** run
+- **Before every merge on a planned dependency chain:** run
   `bash scripts/handover/chief-kit/chain-plan.sh --go-check <pr> --graph <graph>`
-  and GO only on `GO-CHECK OK <pr> head=<sha> graph=sha256:<hash> at=<UTC>`. It
+  and go on only with `GO-CHECK OK <pr> head=<sha> graph=sha256:<hash> at=<UTC>`. It
   REFUSEs when the graph's Jira links are not `ok`, its head for the PR is not the
   PR's current head, the PR or an S1 peer is no longer open, the graph is over 30
   minutes old, the PR's ticket has an unmerged hard predecessor (Jira read live),
   or the pair push check (`chain-push-check.sh --pr <pr> --peer <m>`) does not pass
-  for an S1 peer. It is procedural: `go.sh` runs the predecessor part of it only (below).
-- **Every merge GO reads the ticket's predecessors.** After `ready-check.sh` and `cr-disposition.sh` pass,
-  `go.sh` (plain or `--trust-reviewed`) runs `chain-plan-core.sh --pred-check <pr>`: every `[KEY]` of the PR
-  title is checked for a predecessor ("X blocks KEY", read live from Jira) whose status is not a done name
-  (done, closed, resolved, in public, won't do, won't fix, any case) or cannot be read. A refusal prints one
+  for an S1 peer. It is procedural: no program asks for it.
+- **Read the ticket's predecessors before a merge.** `chain-plan-core.sh --pred-check <pr>` checks every `[KEY]` of the PR
+  title for a predecessor ("X blocks KEY", read live from Jira) whose status is not a done name
+  (done, closed, resolved, in public, won't do, won't fix, any case) or cannot be read. It prints one
   `REFUSE-PAIR <KEY> <blocker> open|unreadable` line per pair (`<KEY> - unreadable` when a key's links cannot
-  be read), records one `go-refused` row per pair (`scripts/eval/deps/deps.py event`) and exits **12**; no GO is
-  written. A ticket that is another key of the same title does not count. A `--repo` GO and a
-  `--fix-main-red` FIX-GO are not checked. If a link is wrong, fix the link, or type
-  `go.sh --pred-override "<reason>" <pr> <head>`: it writes one `override` row per pair first and the GO after,
-  and exits 12 when a row cannot be written. The override with `--no-deliver` is a usage error.
+  be read). A ticket that is another key of the same title does not count. If a link is wrong, fix the link.
 - A hard-edge cycle exits 1: the planner prints no order; break the cycle by hand.
 
 **Trust-path PRs.** A PR whose diff touches a pattern in
 `scripts/ci/ci-trust-paths.txt` (CI workflows, `scripts/ci/`, the suite
-selector and shared libs, the merge gate and GO writer — the list is read
+selector and shared libs, the merge gate — the list is read
 from the default branch, never the PR head, so a PR cannot shrink it) does
-not merge through `merge-on-green.sh`: it exits 21. Such a
-PR needs an independent adversarial review first; only on the judge's GO for
-that exact head run `bash scripts/handover/chief-kit/go.sh --contract yes|no --trust-reviewed <qid>
-<pr> <head>`, where `<qid>` is the judge question's id (`[A-Za-z0-9][A-Za-z0-9._-]*`).
-`go.sh` refuses with exit 5 unless `<root>/<user>/<bucket>/verdicts/<qid>/`
-holds a verdict whose first line under `## Verdict` is exactly
-``**GO** for head `<head>`.``, with no NO-GO for that head and no unparsed
-verdict beside it. Brief the judge to write that line. The id is
-signed into the GO's mac, so it
-cannot be added or edited after the fact, and a push after it needs a fresh
-trust-reviewed GO.
+not merge through `merge-on-green.sh`: it exits 21, and the `gh pr merge` hook refuses it too. Such a
+PR needs an independent adversarial review at its exact head; brief the judge to write
+``**GO** for head `<head>`.`` as the first line under `## Verdict`. A push after it needs a fresh review.
 
 **Judge beside CI.** A worker sends `JUDGE-REQUEST <pr> <head>` when its head
 enters the final CI run, after the local `/pr-check` round is clean. Dispatch
@@ -145,11 +113,10 @@ the trust or docs judge on that head then, in parallel with CI, rather than at
 `READY`; `READY <pr> <head> GREEN` follows CI green. Work that Codex built or
 helped to build (a `codex/*` branch, a `lane=codex` worker launch record naming the PR's head
 branch in this repo, or a Codex author in the signed lineage) always needs a judge's GO at the exact
-head, from a T3 thread that wrote none of it, and no judge's NO-GO: ready-check item 22 holds the GO until then.
+head, from a T3 thread that wrote none of it, and no judge's NO-GO: ready-check item 22 fails until then.
 A separate lane verdict (`write-verdict.sh … --lane`) is not asked for. Any push after the judge
-needs a fresh judge and a fresh GO: the trust-reviewed GO is still checked at
-the exact head, so nothing is weakened. A READY whose head has no judge
-dispatched (no request came, or it was lost): dispatch the judge now, before any GO;
+needs a fresh judge. A READY whose head has no judge
+dispatched (no request came, or it was lost): dispatch the judge now;
 a `FAIL 22` at READY means dispatch a judge now.
 
 **Anchor behind `origin`.** A trust-path PR needs the anchor checkout to hold

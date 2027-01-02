@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: a single mocked Claude review binds to the matching open PR, passes item 22 and earns trust-reviewed GO. Drift, tampering, ineligible judges and branch vetoes fail closed.
+# evidence: a single mocked Claude review binds to the matching open PR, passes item 22 and passes the shared trust check. Drift, tampering, ineligible judges and branch vetoes fail closed.
 # not-shown: live providers, GitHub, delivery, unrelated readiness items, predecessor and disposition checks
 # billed-exempt: Check 25 evidence driver exercises stubbed judge-call.sh locally with no live API spend
 set -uo pipefail
@@ -28,7 +28,7 @@ kit=scripts/handover/chief-kit
 cp -R scripts/{lib,lanes,models,cr,guardrails,hooks,chokepoints.json,judge-dir.sh} "$w/réview/himmel/scripts/"
 cp scripts/handover/set-impl-family.sh "$w/réview/himmel/scripts/handover/"
 cp scripts/api-lane/{judge-call.sh,judge-result.mjs} "$w/réview/himmel/scripts/api-lane/"
-cp "$kit"/{go.sh,write-verdict.sh,residual-lines.sh} "$w/réview/himmel/$kit/"
+cp "$kit"/{write-verdict.sh,residual-lines.sh} "$w/réview/himmel/$kit/"
 cp scripts/handover/{write-verdict.sh,residual-lines.sh} "$w/réview/himmel/scripts/handover/"
 cat > "$w/réview/himmel/$kit/ready-check.sh" <<'STUB'
 SELF_DIR=$(dirname "$0")
@@ -96,7 +96,7 @@ judge() {
 bind_trust() { bash "$kit/../write-verdict.sh" good GO "$h" --bind --pr 7; }
 bind_lane() { bash "$kit/../write-verdict.sh" lane-pr7 GO "$h" --lane --bind --source-qid good --pr 7; }
 ready() { bash "$kit/ready-check.sh"; }
-trust() { bash "$kit/go.sh" --trust-reviewed good --no-deliver 7 "$h"; }
+trust() { bash -c '. scripts/lib/go-gate.sh && go_trust_verdict "$1" good "$2" "$PWD" 7 ""' _ "$HANDOVER_DIR" "$h"; }
 art=$(judge good "$r") || { [ ! -f "$art" ] || cat "$art"; fail "branch review refused"; }
 jq -e '.status=="RECORDED" and .pr==null and .base=="main" and .branch=="feat/review" and .lane_status=="RECORDED"' "$art" >/dev/null || fail "missing branch or lane evidence"
 src=$(jq -r .verdict_path "$art")
@@ -149,10 +149,10 @@ ready | grep -F '[PASS] 22.' | grep -F 'judge good ruled GO' || fail "item 22 wi
 bind_lane >/dev/null || fail "lane bind"
 echo "bound lane to PR 7"
 ready | grep -F '[PASS] 22.' | grep -F 'lane verdict GO' || fail "item 22"
-trust >/dev/null || fail "trust-reviewed GO"
-echo "trust-reviewed GO written"
+trust >/dev/null || fail "the shared trust check"
+echo "the shared trust check takes the verdict"
 git remote set-url origin https://mirror.example.org/example/himmel.git
-refuse 5 'artifact origin does not match' trust
+refuse 2 'artifact origin does not match' trust
 refuse 1 'artifact origin does not match' ready
 git remote set-url origin https://example.org/example/himmel.git
 [ "$(grep -c '^You are a judge' "$w/prompts")" = 1 ] || fail "extra judge call"
@@ -164,7 +164,7 @@ refuse 1 'lane GO is missing or was changed' ready
 mv "$w/bound" "${src%/*}/bind-pr7-$h.md"
 cp "$w/lane" "$lane"
 echo edit >> "$logs/judge-question-good.txt"
-refuse 5 'question is missing or was changed' trust
+refuse 2 'question is missing or was changed' trust
 cp "$w/q" "$logs/judge-question-good.txt"
 refuse 2 'an open PR exists' judge blocked "$r"
 echo '[]' > "$w/list"
@@ -205,7 +205,6 @@ TRUST=NO-GO STUB_LANE=NO-GO judge veto "$r2" >/dev/null || fail "branch veto"
 echo '[{"state":"OPEN","isCrossRepository":false}]' > "$w/list"
 refuse 6 'holds a NO-GO for head' bind_trust
 refuse 6 'holds a NO-GO for head' bind_lane
-refuse 10 'holds a NO-GO for head' trust
 refuse 1 'NO-GO for head' ready
 history=$(bash scripts/judge-dir.sh --branch feat/history) || fail "lane scratch"
 umask 077

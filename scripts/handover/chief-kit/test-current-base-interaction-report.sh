@@ -739,7 +739,7 @@ cb24_fx() {
   fx_new
   mkdir -p "$SEED/scripts/lib" "$SEED/scripts/handover/chief-kit"
   for f in git-clean himmel-tmp timeout-bin handover-path interaction-gate interaction-call gh-read; do cp "$SRC/scripts/lib/$f.sh" "$SEED/scripts/lib/"; done
-  : > "$SEED/scripts/handover/chief-kit/go.sh"
+  : > "$SEED/scripts/handover/chief-kit/chief-wait.sh"
   fx_seal
   fx_co pr1
   case "$1" in

@@ -7,7 +7,7 @@
 #   3. commit/pass        -> commit records wip + committed; pass moves the writer; every other verb leaves it alone
 #   4. F5     after pass  -> the old writer is refused, the new one starts the next item cut from the previous wip
 #   5. F13    prune       -> the real worktree.sh prune keeps the locked item worktree (an unlocked twin is pruned)
-#   6. F2     status      -> rows from ledger, git and gh alone; SERIES-DRIFT; GO-FILE; PR state
+#   6. F2     status      -> rows from ledger, git and gh alone; SERIES-DRIFT; PR state
 #   7. F10    abandon     -> marks the item abandoned; status prints PARENT-ABANDONED for the next item
 #   8. item scope         -> start prints scope / do_not / commit_text from the ledger item; none = no block
 #   9. integration        -> a ledger made by real gen-briefs, advanced by start + commit, holds the item's file in
@@ -38,7 +38,7 @@ unset HIMMEL_CONSOLE_LEG HIMMEL_CONSOLE_RELAY
 export XDG_CONFIG_HOME="$HOME/.config" GIT_CONFIG_NOSYSTEM=1 FORGE=github
 unset GIT_CONFIG_GLOBAL GIT_CONFIG_SYSTEM GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_OBJECT_DIRECTORY \
     GIT_ALTERNATE_OBJECT_DIRECTORIES SERIES_LEDGER_LOCK_TIMEOUT HIMMEL_FLAG_STACKED_SERIES
-export HANDOVER_DIR="$tmp/handovers"; mkdir -p "$HANDOVER_DIR/.locks/go"
+export HANDOVER_DIR="$tmp/handovers"; mkdir -p "$HANDOVER_DIR"
 export HIMMEL_CORE_CHECK_BATCH=off
 export HIMMEL_FLAG_PR_SIZE_GATE=0
 
@@ -204,22 +204,9 @@ git -C "$W2" reset -q --hard "$K1WIP"
 L5="$tmp/ledgers/s5.json"; mk "$L5" "$A" K1 K2 || exit 1
 PUBHEAD="$(printf 'published\n' | git -C "$REPO" hash-object --stdin)"
 sl set --ledger "$L5" --key K1 state=published publish_branch=series/s5/K1-pub published_head="$PUBHEAD" wip="$MAIN" cut_from="$MAIN" >/dev/null
-printf 'series/s5/K1-pub\t4242\tMERGED\t%s\n' "$PUBHEAD" > "$GH_PRS"
+printf 'series/s5/K1-pub\t4242\tMERGED\n' > "$GH_PRS"
 sn status --ledger "$L5"
 contains "6: a published item's row carries the PR from gh" "$out" "ITEM K1 state=published wip=${MAIN:0:12} ahead=0 pr=#4242 MERGED"
-lacks "6: no GO-FILE without a GO file" "$out" "GO-FILE"
-printf 'go\n' > "$HANDOVER_DIR/.locks/go/4242.$PUBHEAD"
-sn status --ledger "$L5"
-contains "6: GO-FILE <pr> <path> when the GO file exists" "$out" "GO-FILE 4242 $HANDOVER_DIR/.locks/go/4242.$PUBHEAD"
-FXR="$tmp/fxrepo"; CFG="$tmp/cfgroot"
-rm -rf "$FXR" "$CFG"
-mkdir -p "$FXR/scripts/handover" "$FXR/handovers" "$CFG/.locks/go"
-git -C "$FXR" init -q -b main
-cp -R "$HERE/../../lib" "$FXR/scripts/lib"; cp -R "$HERE" "$FXR/scripts/handover/chief-kit"; cp "$HERE/../series-ledger.py" "$FXR/scripts/handover/series-ledger.py"
-printf 'HANDOVER_DIR=%s\n' "$CFG" > "$FXR/.env"
-printf 'go\n' > "$CFG/.locks/go/4242.$PUBHEAD"
-out="$( cd "$REPO" && env -u HANDOVER_DIR -u HIMMEL_CONFIG_DIR bash "$FXR/scripts/handover/chief-kit/series-next.sh" status --ledger "$L5" 2>&1 )"
-contains "6: no HANDOVER_DIR: GO-FILE names the configured root's GO file" "$out" "GO-FILE 4242 $CFG/.locks/go/4242.$PUBHEAD"
 GH_PR_FAIL=1 sn status --ledger "$L5"
 contains "6: a gh failure shows pr=unknown, never a guess" "$out" "ITEM K1 state=published wip=${MAIN:0:12} ahead=0 pr=unknown"
 : > "$GH_PRS"

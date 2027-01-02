@@ -16,7 +16,7 @@ contains() { case "$2" in *"$3"*) echo "ok - $1" ;; *) echo "FAIL - $1: [$2] doe
 lacks()    { case "$2" in *"$3"*) echo "FAIL - $1: [$2] contains [$3]"; fails=$((fails+1)) ;; *) echo "ok - $1" ;; esac; }
 
 mkdir -p "$W/kit"
-for s in ready-check.sh worker-event.sh action-zero.sh go.sh inbox-send.sh write-verdict.sh; do
+for s in ready-check.sh worker-event.sh action-zero.sh inbox-send.sh write-verdict.sh; do
     cat > "$W/kit/$s" <<'STUB'
 #!/usr/bin/env bash
 echo "ran $(basename "$0") $*" >> "$OPS_CALLS"
@@ -34,7 +34,7 @@ run() { out="$(bash "$SCRIPT" "$@" 2>"$W/err")"; rc=$?; }
 
 run; check "1 no args rc" "$rc" 2
 
-for s in go.sh inbox-send.sh write-verdict.sh /etc/passwd ../go.sh; do
+for s in inbox-send.sh write-verdict.sh /etc/passwd ../write-verdict.sh; do
     : > "$OPS_CALLS"; run "$s" 1
     check "2 $s rc" "$rc" 2
     contains "2 $s line" "$out" "REFUSED"

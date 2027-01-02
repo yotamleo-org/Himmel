@@ -157,7 +157,7 @@ go_head_nogo() {
     local LC_ALL=C qids q sset t oldest="" named="" rf cf frc tmpd hl
     qids=$(go_pr_qids "$1" "$2" "$4") || { printf '%s\n' "$qids"; return 2; }
     [ -n "$qids" ] || { go_nogo_after "$1" "$2" "$3" "$4"; return; }
-    tmpd=$(mktemp -d -t go-head-nogo.XXXXXX) || { printf 'cannot make a scratch directory to read the verdicts of PR %s\n' "$2"; return 2; }  # prim-ok: a sourced lib for go.sh and merge-on-green.sh, neither of which loads prim.sh
+    tmpd=$(mktemp -d -t go-head-nogo.XXXXXX) || { printf 'cannot make a scratch directory to read the verdicts of PR %s\n' "$2"; return 2; }  # prim-ok: a sourced lib; its callers do not all load prim.sh
     while IFS= read -r q; do
         [ -n "$q" ] || continue
         if ! mkdir "$tmpd/$q"; then rm -rf "$tmpd"; printf 'cannot stage the verdicts of %s\n' "$q"; return 2; fi
@@ -397,7 +397,7 @@ go_trust_verdict() {
         [ -n "$brec" ] || { printf 'no branch was given, so no branch verdict can be matched.\n'; return 2; }
         shift 2
     fi
-    local root="$1" qid="$2" sha="$3" anchor="${4:-}" pr="${5:-}" nwo="${6:-}" checkout="${7:-}" base="${9:-}" f line word head go=0 carry=0 scope vpr vrepo name snap header
+    local root="$1" qid="$2" sha="$3" anchor="${4:-}" pr="${5:-}" nwo="${6:-}" checkout="${7:-}" f line word head go=0 carry=0 scope vpr vrepo name snap header
     local route_result
     case "$qid" in
         [A-Za-z0-9]*) ;;
@@ -499,7 +499,7 @@ go_trust_verdict() {
             printf 'a derivative carry requires an authoritative checkout.\n'
             return 2
         fi
-        go_noop_carry "$root/$scope/verdicts" "$qid" "$pr" "$checkout" "$sha" "$root" "$anchor" "$nwo" "" "${8:-}" "$base" || return 3
+        go_noop_carry "$root/$scope/verdicts" "$qid" "$pr" "$checkout" "$sha" "$root" "$anchor" "$nwo" "" "${8:-}" || return 3
         return 0
     fi
     printf 'no verdict under %s/%s/verdicts/%s/ rules **GO** for head `%s` — the judge writes that verdict before a trust-reviewed GO.\n' "$root" "$scope" "$qid" "$sha"
@@ -652,17 +652,6 @@ _go_scrub() {
     return 2
 }
 
-_go_real_go_at() {
-    _go_newest_real_go "$1" "$2" "$3" "$4" || { printf '%s\n' "$GO_NRG_OUT"; return 2; }
-    [ -n "$GO_NRG_OUT" ] || return 1
-    case $'\n'"${GO_NRG_SNAP//$'\r'/}" in
-        *$'\n''delta: no-op'*|*$'\n''bound-from: '*|*$'\n''delta-scope: '*|*$'\n''delta-from: '*)
-            printf 'cannot tell whether the GO of %s for head %s is a judged one\n' "${1##*/}" "${2:0:8}"
-            return 2 ;;
-    esac
-    return 0
-}
-
 _go_no_scope() {
     local r f l s own=0 bad=0; r=$(go_noop_chain "$1" "$2" "$3") || bad=1; r=${r##*$'\n'}
     for f in "$1/$2"/*.md; do
@@ -681,7 +670,7 @@ _go_copy() { local q; if ! { t=$(mktemp -d -t go-copy.XXXXXX 2>/dev/null) && tra
 _go_same() { diff -r "$1" "$2" >/dev/null 2>&1 || { printf 'the verdicts of %s changed while they were read\n' "${1##*/}"; return 2; }; }
 go_covering_go() (
     _go_scrub || return 2
-    local LC_ALL=C v="$1/$2/verdicts" q z qids heads rc
+    local LC_ALL=C v="$1/$2/verdicts" q z qids heads
     qids=$(go_pr_qids "$v" "$3" "$6") || { printf '%s\n' "$qids"; return 2; }
     local t live=$v; _go_copy "$v" "$2" "$qids" || return 2; set -- "$t" "${@:2}"; v="$1/$2/verdicts"
     local protected_word
@@ -695,13 +684,8 @@ go_covering_go() (
             [ "$z" != "$5" ] || continue
             git_clean -C "$4" merge-base --is-ancestor "$5" "$z" 2>/dev/null || continue
             [ "$z" = "$6" ] || git_clean -C "$4" merge-base --is-ancestor "$z" "$6" 2>/dev/null || continue
-            go_trust_verdict "$1" "$q" "$z" "$7" "$3" "${9:-}" "$4" "$protected_word" >/dev/null || continue
+            go_trust_verdict "$1" "$q" "$z" "$7" "$3" "${8:-}" "$4" "$protected_word" >/dev/null || continue
             _go_no_scope "$v" "$q" "$z" || continue
-            if [ "$8" = real ]; then
-                rc=0; _go_real_go_at "$v/$q" "$z" "$2" "$3" || rc=$?
-                [ "$rc" -ne 2 ] || return 2
-                [ "$rc" -eq 0 ] || continue
-            fi
             _go_same "$live/$q" "$v/$q"; return
         done <<< "$heads"
     done <<< "$qids"
@@ -710,18 +694,13 @@ go_covering_go() (
 
 go_head_go() (
     _go_scrub || return 2
-    local LC_ALL=C v="$1/$2/verdicts" q qids rc
+    local LC_ALL=C v="$1/$2/verdicts" q qids
     qids=$(go_pr_qids "$v" "$3" "$5") || { printf '%s\n' "$qids"; return 2; }
     local t live=$v; _go_copy "$v" "$2" "$qids" || return 2; set -- "$t" "${@:2}"; v="$1/$2/verdicts"
     while IFS= read -r q; do
         [ -n "$q" ] || continue
-        go_trust_verdict "$1" "$q" "$5" "$6" "$3" "${8:-}" "$4" >/dev/null || continue
+        go_trust_verdict "$1" "$q" "$5" "$6" "$3" "${7:-}" "$4" >/dev/null || continue
         _go_no_scope "$v" "$q" "$5" || continue
-        if [ "$7" = real ]; then
-            rc=0; _go_real_go_at "$v/$q" "$5" "$2" "$3" || rc=$?
-            [ "$rc" -ne 2 ] || return 2
-            [ "$rc" -eq 0 ] || continue
-        fi
         _go_same "$live/$q" "$v/$q"; return
     done <<< "$qids"
     return 1
@@ -750,11 +729,11 @@ go_earlier_nogo() (
                 *) printf 'cannot tell whether the NO-GO of %s for head %s comes after %s (git exit %s in %s)\n' "$q" "${x:0:8}" "${5:0:8}" "$rc" "$4"; return 2 ;;
             esac
             if [ "$hrc" -eq 9 ]; then
-                hrc=0; why=$(go_head_go "$1" "$2" "$3" "$4" "$5" "$6" any "${7:-}") || hrc=$?
+                hrc=0; why=$(go_head_go "$1" "$2" "$3" "$4" "$5" "$6" "${7:-}") || hrc=$?
                 [ "$hrc" -ne 2 ] || { printf '%s\n' "$why"; return 2; }
             fi
             [ "$hrc" -ne 0 ] || continue
-            rc=0; why=$(go_covering_go "$1" "$2" "$3" "$4" "$x" "$5" "$6" any "${7:-}") || rc=$?
+            rc=0; why=$(go_covering_go "$1" "$2" "$3" "$4" "$x" "$5" "$6" "${7:-}") || rc=$?
             case "$rc" in
                 0) ;;
                 1) printf 'verdict %s holds a NO-GO for the earlier head %s of PR %s, and no judge GO at a later head covers it\n' "$q" "${x:0:8}" "$3"; return 1 ;;
@@ -1387,10 +1366,6 @@ go_noop_carry() (
             *" $rf=$cm "*) ;;
             *) printf 'the carry record at %s names another main commit than the merge holds (%s)\n' "${rf:0:8}" "${cm:0:8}"; return 1 ;;
         esac
-        if [ -n "${11:-}" ] && ! { [[ "${11}" =~ ^[0-9a-f]{40}$ ]] && git_clean -C "$4" merge-base --is-ancestor "$cm" "${11}" 2>/dev/null; }; then
-            printf 'the main commit %s is not in the base GitHub names for this pull request (or that base could not be read, or git fetch origin is owed), so a judge must rule on %s itself\n' "${cm:0:8}" "${rf:0:8}"
-            return 1
-        fi
     done <<< "$chain"
     [ -z "$sup" ] || printf '%s' "$sup"
 )
@@ -1793,7 +1768,7 @@ go_adapter_entry() {
     fi
     nwo=${ref%% *} dbranch=${ref#* }
     if [ "$(printf '%s' "$target" | LC_ALL=C tr '[:upper:]' '[:lower:]')" = "$(printf '%s' "$nwo" | LC_ALL=C tr '[:upper:]' '[:lower:]')" ]; then
-        printf '%s is the harness repo itself, not a fork - its PRs go through go.sh and merge-on-green.sh.\n' "$target"
+        printf '%s is the harness repo itself, not a fork - GitHub merges its PRs.\n' "$target"
         return 2
     fi
     raw=$("$gh_bin" api "repos/$nwo/contents/scripts/guardrails/himmel-adapters.json?ref=$dbranch" \

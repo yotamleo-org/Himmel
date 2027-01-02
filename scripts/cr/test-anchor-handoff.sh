@@ -178,7 +178,7 @@ git -C "$anchor" add -A
 printf 'echo local-lib\n' > "$depmismatch/scripts/guardrails/lib.sh"
 check "$(run "$depmismatch" "$anchor" scripts/cr/clear-review-marker.sh | tr '\n' ' ')" "rc=2 " "T23 tampered scripts/guardrails/lib.sh refused before hand-off"
 
-# shellcheck disable=SC2016  # the literal line the real go.sh/merge-on-green.sh carry, not an expansion
+# shellcheck disable=SC2016  # the literal line the real merge-on-green.sh carries, not an expansion
 D3T_SOURCE_LINE="$SOURCE_CASE
 . \"\$_ah_d/../../cr/anchor-handoff.sh\" || exit 2"
 d3t_anchor="$tmp/d3t_anchor"; d3t_wt="$tmp/d3t_wt"
@@ -192,7 +192,7 @@ printf '#!/usr/bin/env bash\nset -uo pipefail\n%s\necho "RAN:%s"\n' "$D3T_SOURCE
 printf '#!/usr/bin/env bash\nset -uo pipefail\n%s\necho "RAN:%s"\n' "$D3T_SOURCE_LINE" "d3t" > "$d3t_wt/scripts/handover/chief-kit/go-stub.sh"
 git -C "$d3t_anchor" add -A
 git -C "$d3t_wt" add -A
-check "$(run "$d3t_wt" "$d3t_anchor" scripts/handover/chief-kit/go-stub.sh | tr '\n' ' ')" "rc=2 " "T24 depth-3 entry refuses a tampered scripts/cr/anchor-handoff.sh (the real go.sh/merge-on-green.sh shape)"
+check "$(run "$d3t_wt" "$d3t_anchor" scripts/handover/chief-kit/go-stub.sh | tr '\n' ' ')" "rc=2 " "T24 depth-3 entry refuses a tampered scripts/cr/anchor-handoff.sh (the real merge-on-green.sh shape)"
 
 REPO_ROOT="$(cd "$DIR/../.." && pwd)"
 ev="$tmp/t25"; sent="$tmp/t25-sourced"

@@ -605,7 +605,7 @@ jg_sha() {
     jg_env bash -c '. "$1/scripts/lib/go-gate.sh" && go_record_sha256' _ "$tmp" < "$jg_bucket/$1/$2.md"
 }
 
-jg_go_sh_rc() {
+jg_lib_rc() {
     local scope
     scope=$(jg_scope) || return 2
     # shellcheck disable=SC2016
@@ -622,9 +622,9 @@ jg_sup_case() {
 jg_expect() {
     local want="$1" label="$2" gsrc=0
     jg_hand
-    jg_go_sh_rc || gsrc=$?
+    jg_lib_rc || gsrc=$?
     if [ "$jg_rc" -eq "$want" ]; then pass; else fail "$label: judge-go wants rc $want (rc=$jg_rc out=$jg_out err=$(cat "$jg_home/hand.err"))"; fi
-    if { [ "$want" -eq 0 ] && [ "$gsrc" -eq 0 ]; } || { [ "$want" -ne 0 ] && [ "$gsrc" -eq 1 ]; }; then pass; else fail "$label: go.sh's go_nogo_after answers rc $gsrc, judge-go rc $jg_rc"; fi
+    if { [ "$want" -eq 0 ] && [ "$gsrc" -eq 0 ]; } || { [ "$want" -ne 0 ] && [ "$gsrc" -eq 1 ]; }; then pass; else fail "$label: the library's go_nogo_after answers rc $gsrc, judge-go rc $jg_rc"; fi
 }
 
 jg_case

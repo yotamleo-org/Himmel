@@ -228,7 +228,6 @@ scripts/handover/chief-kit/test-chief-wait-duty.sh	gnu-flag	2	The Linux sweep fi
 scripts/handover/chief-kit/test-chief-wait-pool.sh	gnu-flag	1	The timeout diagnostic reads Linux signal masks after the waiter survives TERM at scripts/handover/chief-kit/test-chief-wait-pool.sh:138. The ps process table at :142 still runs when the procfs read fails.
 scripts/handover/chief-kit/test-chief-wait-t3-relay.sh	gnu-flag	2	The relay fixture checks standard input and inherited lock descriptors via Linux procfs. The suite skips other hosts at scripts/handover/chief-kit/test-chief-wait-t3-relay.sh:4.
 scripts/handover/chief-kit/test-close-wrapped-worker.sh	gnu-flag	1	The fixture takes the boot ID from the Linux kernel's own file, so that it shares no source with the code it checks. The check at scripts/handover/chief-kit/test-close-wrapped-worker.sh:374 reads the file only where it exists; other hosts ask fleet_runtime.boot_id().
-scripts/handover/chief-kit/test-go.sh	mktemp	1
 scripts/handover/chief-kit/test-inbox-send.sh	gnu-flag	1
 scripts/handover/chief-kit/test-next-dispatchable.sh	gnu-flag	1
 scripts/handover/chief-kit/test-tick-fields-late-holds.sh	gnu-flag	1	The caller attribution proof needs Linux process status and skips that check when procfs is unreadable at scripts/handover/chief-kit/test-tick-fields-late-holds.sh:365.
@@ -809,7 +808,6 @@ scripts/handover/artifact-sync.sh	mkdir-claim	1	pre-existing directory creation 
 scripts/handover/chief-kit/chief-duty-sweep.sh	mkdir-claim	2	pre-existing directory creation flagged when adding the lock-claim check
 scripts/handover/chief-kit/close-sweep.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
 scripts/handover/chief-kit/current-base-interaction.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
-scripts/handover/chief-kit/go.sh	mkdir-claim	2	pre-existing directory creation flagged when adding the lock-claim check
 scripts/handover/chief-kit/judge-ladder.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
 scripts/handover/chief-kit/plan-index-launch.sh	mkdir-claim	1	pre-existing directory creation flagged when adding the lock-claim check
 scripts/handover/chief-kit/pr-stall.sh	mkdir-claim	2	pre-existing directory creation flagged when adding the lock-claim check

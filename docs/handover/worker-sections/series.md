@@ -43,9 +43,8 @@ bash scripts/handover/chief-kit/series-next.sh abandon --ledger <p> --doc <doc> 
   `publish_branch`; the ledger keeps no PR copy). It adds `SERIES-DRIFT <key> wip` when
   an unpublished item's worktree HEAD is not the recorded `wip`, `SERIES-DRIFT <key> worktree`
   when that worktree is missing, `SERIES-DRIFT <key> published_head` when a published
-  item's worktree HEAD is not the recorded `published_head`, `PARENT-ABANDONED <key>` for the item
-  after an abandoned one, and `GO-FILE <pr> <path>` when a published item's PR already
-  has a GO file under `.locks/go/`.
+  item's worktree HEAD is not the recorded `published_head`, and `PARENT-ABANDONED <key>` for the item
+  after an abandoned one.
 - `start` takes the `planned` item `<KEY>`, creates its worktree on
   `series/<sid>/<KEY>` cut from the previous item's `wip` (the first item: from
   `origin/main`; an abandoned item with no `wip` is skipped over), locks the worktree so `worktree.sh prune` keeps it, and records the

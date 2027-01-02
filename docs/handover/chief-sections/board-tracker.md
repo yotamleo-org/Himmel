@@ -19,7 +19,7 @@ Read on demand from `chief-template.md` step 12. `<kit>` is the kit path in step
     tick.sh for its fast mode (`TICK_FAST=1`, which skips the worktree sweep, queue latency, the rm queue,
     leaks, versionless-done and vmismatch, and changes no board-fp input). It holds:
     - `needs_you`: each item has a verb (`go`, `unblock`, `decide` or `act`); a
-      `go` item carries the `go.sh` command.
+      `go` item carries the `ready-check.sh` command.
     - The worker list, under the key `board.mjs` writes for it: each worker's
       stage, state, PR, ticket and brief links, and a timeline of its marker
       bullets.

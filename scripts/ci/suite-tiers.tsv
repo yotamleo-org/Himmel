@@ -381,7 +381,6 @@ scripts/handover/chief-kit/test-fleet.sh	local	behaviour suite, 0 catches in the
 scripts/handover/chief-kit/test-gen-briefs.sh	pr	catch:2887
 scripts/handover/chief-kit/test-gen-judge-brief.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/handover/chief-kit/test-gh-read.sh	pr	trust-path
-scripts/handover/chief-kit/test-go.sh	pr	trust-path
 scripts/handover/chief-kit/test-grant-round.sh	pr	trust-path
 scripts/handover/chief-kit/test-handoff-facts.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/handover/chief-kit/test-handover-token-grammar.sh	local	new since the audit, behaviour suite

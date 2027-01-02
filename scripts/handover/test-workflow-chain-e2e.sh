@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # shellcheck shell=bash extended-analysis=false
-# Promise: one scratch PR walks the real ship chain (commit, signed judge verdict, ready-check.sh, go.sh, merge-on-green.sh) and merges only when every stage agrees, while each stop-gate refuses with its own exit code and merges nothing.
+# Promise: one scratch PR walks the real ship chain (commit, signed judge verdict, ready-check.sh, merge-on-green.sh) and merges only when every stage agrees, while each stop-gate refuses with its own exit code and merges nothing.
 # selector: tree-scan
 # shellcheck disable=SC2015,SC2016,SC2034  # A && B || C is intentional in check(); MOG_LIB_ONLY is read by the sourced harness; fixture scripts hold literal text
 set -uo pipefail
@@ -38,8 +38,6 @@ row_fail() { ROWS=$((ROWS + 1)); FAIL=$((FAIL + 1)); echo "FAIL - $1"; }
 check()    { if [ "$2" = "$3" ]; then row_ok "$1"; else row_fail "$1: [$2] != [$3]"; fi; }
 contains() { case "$2" in *"$3"*) row_ok "$1" ;; *) row_fail "$1: output does not contain [$3]" ;; esac; }
 absent()   { case "$2" in *"$3"*) row_fail "$1: output contains [$3]" ;; *) row_ok "$1" ;; esac; }
-refused()  { if [ "$2" = 5 ] || [ "$2" = 10 ]; then row_ok "$1"; else row_fail "$1: exit $2, expected 5 or 10"; fi; }
-no_file()  { if [ ! -e "$2" ]; then row_ok "$1"; else row_fail "$1: $2 exists"; fi; }
 no_merge() { if [ "$(grep -c '^pr merge ' "$LAST_GH_LOG")" -eq 0 ]; then row_ok "$1"; else row_fail "$1: a merge call was made"; fi; }
 harness_row() { if [ "$FAIL" = "$1" ]; then row_ok "$2"; else row_fail "$2 (harness row above)"; fi; }
 
@@ -114,7 +112,6 @@ mkdir -p "$HOME/.config/himmel"
 printf '%s\n' 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef > "$HOME/.config/himmel/go-hmac.key"
 CHAIN_GH="$SC/bin"
 LEDGER="$("${G[@]}" -C "$WT" rev-parse --path-format=absolute --git-common-dir)/cr-critic-scores.jsonl"
-GO_FILE="$HANDOVER_DIR/.locks/go/77.$SHA"
 
 rc_run() {
     local p="$1" out rc=0
@@ -124,7 +121,6 @@ rc_run() {
     printf -v "${p}_RC" '%s' "$rc"
 }
 ready() { (cd "$WT" && PATH="$CHAIN_GH:$PATH" bash "$CK/ready-check.sh" --contract yes "$1" "$2"); }
-go()    { (cd "$WT" && PATH="$CHAIN_GH:$PATH" bash "$CK/go.sh" --no-deliver --contract yes "$@"); }
 JOBS=()
 bg() {
     local n="$1"
@@ -173,13 +169,10 @@ check "judge: write-verdict.sh writes a NO-GO" "$V_NOGO_RC" "0"
 
 echo "-- independent refusals and the ready-check pass run side by side [${SECONDS}s]"
 SELF_BODY=$'## Ticket coverage\n- ask: deferred -> '"$KP"$'-1\n\nRED then GREEN: the new row failed before the change\n'
-TRUST_PATH=scripts/lib/env-alias.sh
 READY_STUB_HEAD="$SHA" bg H_RC ready 77 "$SHA"
 READY_STUB_HEAD="$NEWSHA" bg A_RC ready 77 "$NEWSHA"
-READY_STUB_MSS=DIRTY bg F_GO go 77 "$SHA"
-READY_STUB_TRUST_FILE="$TRUST_PATH" bg B_PLAIN go 77 "$SHA"
-READY_STUB_TRUST_FILE="$TRUST_PATH" bg B_NONE go --trust-reviewed chain-judge 77 "$SHA"
-READY_STUB_TRUST_FILE="$TRUST_PATH" bg B_NOGO go --trust-reviewed chain-nogo 77 "$SHA"
+READY_STUB_HEAD="$NEWSHA" bg C_RC ready 77 "$SHA"
+READY_STUB_MSS=DIRTY bg F_RC ready 77 "$SHA"
 cp -R "$HIMMEL_JIRA_MIRROR" "$SC/mirror-journey"
 printf 'E2E: browser nosuch\n' >> "$SC/mirror-journey/$KP-1.md"
 HIMMEL_JIRA_MIRROR="$SC/mirror-journey" READY_STUB_HEAD="$SHA" bg J_RC ready 77 "$SHA"
@@ -212,33 +205,21 @@ contains "happy: ready-check.sh prints READY-CHECK PASS" "$H_RC_OUT" "READY-CHEC
 absent "happy: no check printed FAIL" "$H_RC_OUT" "FAIL"
 
 echo "-- stop-gate f: the merge state is not clean"
-check "f: go.sh refuses a head that is not clean (exit 4)" "$F_GO_RC" "4"
-contains "f: the refusal is the merge-state check" "$F_GO_OUT" "[FAIL] 1."
-contains "f: the refusal names the merge state" "$F_GO_OUT" "mergeStateStatus=DIRTY"
-check "f: exactly one check failed" "$(grep -c '^\[FAIL\] ' <<< "$F_GO_OUT")" "1"
+check "f: ready-check.sh refuses a head that is not clean (exit 1)" "$F_RC_RC" "1"
+contains "f: the refusal is the merge-state check" "$F_RC_OUT" "[FAIL] 1."
+contains "f: the refusal names the merge state" "$F_RC_OUT" "mergeStateStatus=DIRTY"
+check "f: exactly one check failed" "$(grep -c '^\[FAIL\] ' <<< "$F_RC_OUT")" "1"
 
-echo "-- stop-gate b: the judge verdict [${SECONDS}s]"
-check "b: a plain GO on a trust-path PR is refused (exit 8)" "$B_PLAIN_RC" "8"
-[ "$B_PLAIN_RC" = 8 ] || printf '%s\n' "$B_PLAIN_OUT" | grep -E 'FAIL|refus' | cut -c1-300
-check "b: --trust-reviewed with no verdict file is refused (exit 5)" "$B_NONE_RC" "5"
-refused "b: a NO-GO verdict does not satisfy --trust-reviewed" "$B_NOGO_RC"
+echo "-- stop-gate c: the PR head moved after the verdict"
+check "c: ready-check.sh refuses a head that is no longer the PR head (exit 1)" "$C_RC_RC" "1"
+contains "c: the refusal is the head check" "$C_RC_OUT" "[FAIL] 1."
 
-no_file "no refusal wrote a GO file for the certified head" "$GO_FILE"
 check "d: ready-check.sh fails a proof that names an unregistered browser journey" "$J_RC_RC" "1"
 contains "d: the refusal names the journey check" "$J_RC_OUT" "[FAIL] 25e."
 contains "d: the refusal names the unregistered journey" "$J_RC_OUT" "unknown browser journey nosuch"
 check "target: ready-check.sh refuses --target given twice (exit 2)" "$T_RC_RC" "2"
 contains "target: the refusal says why" "$T_RC_OUT" "--target is given once"
 find "$HANDOVER_DIR/u" -type d -name chain-nogo -exec rm -rf {} +
-
-echo "-- a first judge below the strong class [${SECONDS}s]"
-rc_run V_SON wv chain-sonnet GO "$EVD/go.md" claude-sonnet-5-6
-check "b: the first judge wrote a signed verdict" "$V_SON_RC" "0"
-READY_STUB_TRUST_FILE="$TRUST_PATH" rc_run S_GO go --trust-reviewed chain-sonnet 77 "$SHA"
-check "b: go.sh refuses a first judge below the strong class (exit 10)" "$S_GO_RC" "10"
-[ "$S_GO_RC" = 10 ] || printf '%s\n' "$V_SON_OUT" "$S_GO_OUT" | grep -E 'FAIL|refus|go:' | cut -c1-300
-find "$HANDOVER_DIR/u" -type d -name chain-sonnet -exec rm -rf {} +
-no_file "b: refusing the first judge leaves no GO file" "$GO_FILE"
 
 echo "-- judge verdict: write-verdict.sh signs a GO [${SECONDS}s]"
 rc_run V_GO wv chain-judge GO "$EVD/go.md"
@@ -262,36 +243,13 @@ cp "$VFILE" "$SC/verdict.keep"
 sed 's/chain-e2e/chain-forged/' "$SC/verdict.keep" > "$VFILE"
 if verdict_rc; then V_SEEN=accepted; else V_SEEN=refused; fi
 check "b: go-gate refuses a record edited after signing" "$V_SEEN" "refused"
-READY_STUB_TRUST_FILE="$TRUST_PATH" rc_run T_GO go --trust-reviewed chain-judge 77 "$SHA"
-refused "b: go.sh refuses --trust-reviewed over the edited record" "$T_GO_RC"
-no_file "b: the edited record wrote no GO file" "$GO_FILE"
 cp "$SC/verdict.keep" "$VFILE"
-
-echo "-- the stale-head refusal, then the GO [${SECONDS}s]"
-READY_STUB_TRUST_FILE="$TRUST_PATH" READY_STUB_HEAD="$NEWSHA" bg C_GO go --trust-reviewed chain-judge 77 "$SHA"
-collect
-no_file "c: the stale-head refusal wrote no GO file for the certified head" "$GO_FILE"
-READY_STUB_TRUST_FILE="$TRUST_PATH" bg H_GO go --trust-reviewed chain-judge 77 "$SHA"
-collect
-
-echo "-- stop-gate c: the PR head moved after the verdict"
-check "c: go.sh refuses a head that is no longer the PR head (exit 4)" "$C_GO_RC" "4"
-contains "c: the refusal is the head check" "$C_GO_OUT" "[FAIL] 1."
-[ "$C_GO_RC" = 4 ] || printf '%s\n' "$C_GO_OUT" | cut -c1-300
-
-echo "-- happy path: go.sh"
-check "happy: go.sh --trust-reviewed writes the GO (exit 0)" "$H_GO_RC" "0"
-[ "$H_GO_RC" = 0 ] || printf '%s\n' "$H_GO_OUT" | head -12 | cut -c1-300
-check "happy: go.sh prints the GO path last" "${H_GO_OUT##*$'\n'}" "$GO_FILE"
-contains "happy: the GO file binds the head" "$(cat "$GO_FILE" 2>/dev/null)" "head=$SHA"
-contains "happy: the GO file names the judge" "$(cat "$GO_FILE" 2>/dev/null)" "trust-reviewed=chain-judge"
-check "happy: the GO file carries one 64-hex mac" "$(grep -cE '^mac=[0-9a-f]{64}$' "$GO_FILE" 2>/dev/null)" "1"
 
 echo "-- merge stage: merge-on-green.sh in a worker's session [${SECONDS}s]"
 F0=$FAIL
 # shellcheck disable=SC2031  # HANDOVER_DIR is exported once at top level; the subshell hits are in the sourced harness
 MOG_ANCHOR_GIT=1 MOG_WRAP=_as_claude HIMMEL_CONSOLE_LEG=1 HANDOVER_DIR="$HANDOVER_DIR" STUB_SHA="$SHA" run_mog 17 "e: a worker does not merge"
-harness_row "$F0" "e: merge-on-green.sh refuses a worker, also with an approval on disk (exit 17)"
+harness_row "$F0" "e: merge-on-green.sh refuses a worker (exit 17)"
 no_merge "e: the worker made no merge call"
 contains "e: the refusal is audited" "$(cat "$LAST_AUDIT" 2>/dev/null)" "REFUSED reason=policy-refused phase=chief-worker" # read-sink-ok: the suite's own scratch audit log
 

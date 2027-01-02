@@ -68,8 +68,8 @@ wait_gone() {
 stop_waiter() { kill "$1" 2>/dev/null; wait_gone "$1"; wait "$1" 2>/dev/null; }
 
 new_case() {
-    D="$WORK/$1"; I="$D/consoles/c.md"; GO="$D/go"; M="$D/fleet.json"
-    mkdir -p "$D/consoles" "$D/bucket" "$GO/.locks/go"
+    D="$WORK/$1"; I="$D/consoles/c.md"; M="$D/fleet.json"
+    mkdir -p "$D/consoles" "$D/bucket"
     : > "$I"; printf '# chief\n' > "$D/bucket/chief.md"
     printf '{"workers":[]}\n' > "$M"
     tick_line "N9:LIVE"
@@ -95,7 +95,7 @@ run() {
     RUNS=$(( ${RUNS:-0} + 1 ))
     local o="$D/run$RUNS.out"
     rm -f "$I.wait"
-    env CHIEF_WAIT_NOW="$((T0 + m * 60))" CHIEF_OWED_GO_ROOT="$GO" "$@" \
+    env CHIEF_WAIT_NOW="$((T0 + m * 60))" "$@" \
         bash "$WAIT" "$I" --doc "$D/bucket/chief.md" --workers-from "$M" > "$o" 2> "$o.err" &
     local pid=$!
     RC=none
@@ -117,7 +117,6 @@ has_line() { case "$2" in *"$1"*) return 0 ;; *) return 1 ;; esac; }
 checkhas() { if has_line "$2" "$3"; then pass "$1"; else fail "$1 (no '$2' in: $3)"; fi; }
 checkno() { if has_line "$2" "$3"; then fail "$1 (found '$2' in: $3)"; else pass "$1"; fi; }
 owe_hold() { bash "$OWE" add --bucket "$D/bucket" --chief c --kind ruling --text "waits" --metadata "{\"source_label\":\"$1\",\"source_id\":\"$2\"}"; }
-go_file() { : > "$GO/.locks/go/$1.$2"; }
 copy_state() { cp "$1.wait.renudge" "$I.wait.renudge"; cp "$1.wait.renudge.log" "$I.wait.renudge.log"; }
 
 READY1="- 10:00 READY 5666 $H1 GREEN"
@@ -170,11 +169,6 @@ for k in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21; do
     want="$want$k "
 done
 check "rn4 21 nudges, never capped" "$want" "$got"
-
-new_case rn5; manifest N1; doc N1 "$READY1"; copy_state "$WORK/rn1/rn1-state"
-go_file 5666 "$H1"
-run 90; check "rn5 GO file: none" "" "$RN"
-check "rn5 no N1 row" "" "$(state_row N1)"
 
 new_case rn6; manifest N1 N2 N3
 doc N1 "- 10:00 BLOCKED — needs a ruling"; doc N2 "$READY1"; doc N3 "$READY3"
@@ -272,7 +266,7 @@ new_case rn17b; manifest N1; doc N1 "$READY1"
 run 0
 nowf="$D/now"; printf '%s\n' $((T0 + 1200)) > "$nowf"
 rm -f "$I.wait"
-env CHIEF_WAIT_NOW_FILE="$nowf" CHIEF_OWED_GO_ROOT="$GO" CHIEF_WAIT_INTERVAL=3600 \
+env CHIEF_WAIT_NOW_FILE="$nowf" CHIEF_WAIT_INTERVAL=3600 \
     bash "$WAIT" "$I" --doc "$D/bucket/chief.md" --workers-from "$M" > "$D/b.out" 2> "$D/b.err" &
 bp=$!
 n=0; while [ "$n" -lt 300 ] && ! grep -q 'state=waiting' "$I.wait" 2>/dev/null; do sleep 0.1; n=$((n + 1)); done
@@ -462,7 +456,7 @@ for v in nomanifest emptyrows nothingowed; do
     for m in 0 30; do
         if [ "$v" = nomanifest ]; then
             rm -f "$I.wait"
-            env CHIEF_WAIT_NOW="$((T0 + m * 60))" CHIEF_OWED_GO_ROOT="$GO" bash "$WAIT" "$I" --doc "$D/bucket/chief.md" > "$D/o" 2>/dev/null &
+            env CHIEF_WAIT_NOW="$((T0 + m * 60))" bash "$WAIT" "$I" --doc "$D/bucket/chief.md" > "$D/o" 2>/dev/null &
             p=$!
             n=0; while [ "$n" -lt 300 ] && kill -0 "$p" 2>/dev/null && ! grep -q 'state=waiting' "$I.wait" 2>/dev/null; do sleep 0.1; n=$((n + 1)); done
             stop_waiter "$p"; RN="$(grep '^WAKE worker-renudge' "$D/o" || true)"
@@ -479,25 +473,10 @@ before="$(STATE)"
 run -10; check "rn40 earlier clock: none" "" "$RN"
 check "rn40 state unchanged" "$before" "$(STATE)"
 
-new_case rn41; manifest N1; doc N1 "$READY1"; mkdir -p "$D/hd/.locks/go"
-run_real() {
-    local m="$1" n=0
-    rm -f "$I.wait"
-    ( unset CHIEF_OWED_GO_ROOT; CHIEF_WAIT_NOW="$((T0 + m * 60))" HANDOVER_DIR="$D/hd" exec bash "$WAIT" "$I" --doc "$D/bucket/chief.md" --workers-from "$M" ) > "$D/real.out" 2> "$D/real.err" &
-    local p=$!
-    while [ "$n" -lt 300 ] && kill -0 "$p" 2>/dev/null && ! grep -q 'state=waiting' "$I.wait" 2>/dev/null; do sleep 0.1; n=$((n + 1)); done
-    stop_waiter "$p"; RN="$(grep '^WAKE worker-renudge' "$D/real.out" || true)"
-}
-run_real 0
-run_real 30; check "rn41 n=1" "$(wake_go N1 30 1 "$ID1" 5666 "$H1")" "$RN"
-: > "$D/hd/.locks/go/5666.$H1"
-run_real 60; check "rn41 GO file: none" "" "$RN"
-check "rn41 row dropped" "" "$(state_row N1)"
-
 new_case rn42; manifest N1; doc N1 "$READY1"
 run 0; before="$(STATE)"; blog="$(LOG)"
 rm -f "$I.wait"
-env CHIEF_WAIT_STREAM_SERVICE=1 CHIEF_WAIT_NOW="$((T0 + 1800))" CHIEF_OWED_GO_ROOT="$GO" \
+env CHIEF_WAIT_STREAM_SERVICE=1 CHIEF_WAIT_NOW="$((T0 + 1800))" \
     bash "$WAIT" "$I" --doc "$D/bucket/chief.md" --workers-from "$M" > "$D/s.out" 2> "$D/s.err" &
 sp=$!
 n=0; while [ "$n" -lt 300 ] && kill -0 "$sp" 2>/dev/null && ! grep -q 'state=waiting' "$I.wait" 2>/dev/null; do sleep 0.1; n=$((n + 1)); done
@@ -516,12 +495,6 @@ check "rn43 no renudge line" "" "$RN"
 check "rn43 state unchanged" "$before" "$(STATE)"
 rm -f "$I.handover"
 run 31; check "rn43 control +31m n=1" "$(wake_go N1 31 1 "$ID1" 5666 "$H1")" "$RN"
-
-new_case rn44; manifest N1; doc N1 "$READY1"
-GO=""
-run 0; run 30
-check "rn44 nudged" "$(wake_go N1 30 1 "$ID1" 5666 "$H1")" "$RN"
-check "rn44 one note" "1" "$(printf '%s\n' "$ERR" | grep -c 'renudge: no GO root')"
 
 # shellcheck disable=SC1090,SC2030,SC2031,SC2329
 lib_rows() {

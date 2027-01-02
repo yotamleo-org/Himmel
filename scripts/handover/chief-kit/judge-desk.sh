@@ -13,7 +13,7 @@ usage: judge-desk.sh wait --since <iso> --chief <name> [--max-wait <s>] [--tick 
            REQUEST <pr> <head> <first|trust|finding> <snapshot>, NOOP <pr> <head> none, STOP or HOLD <why>
        judge-desk.sh claim <spec.json>             the input for the judge agent
        judge-desk.sh record <run> --agent <id>     RECORDED <run> <outcome> or BLOCKED <why>
-       judge-desk.sh draft-go <run>                GO-DRAFT <line>, HOLD-DRAFT or WAIT-DRAFT
+       judge-desk.sh draft-go <run>                GO-DRAFT, HOLD-DRAFT or WAIT-DRAFT
 
 Every call needs --bucket <dir>. --max-wait defaults to 3000 seconds, --tick to 60.
   --since <iso>          when the desk started (default: the first claim)
@@ -27,13 +27,12 @@ HELP
         exit 0 ;;
 esac
 JUDGE_DESK_HERE="$(cd "$(dirname "$0")" && pwd)" exec python3 -I - "$@" <<'PY'
-import fcntl, glob, hashlib, json, os, re, shlex, shutil, subprocess, sys, time
+import fcntl, hashlib, json, os, re, shlex, shutil, subprocess, sys, time
 from datetime import datetime, timedelta, timezone
 
 HERE = os.environ['JUDGE_DESK_HERE']
 HEX40 = re.compile(r'[0-9a-f]{40}')
 LEASE_SECONDS = 1200
-GRACE_SECONDS = 120
 FILL_LIMIT = 120000
 MAX_OPEN_CLAIMS = 3
 MARKER_TEXT = 'HIMMEL_CONSOLE_JUDGE_NOVERDICT is set (a judge desk writes no verdict)'

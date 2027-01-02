@@ -22,7 +22,7 @@ one invariant is enforced at more than one layer. Per-hook behaviour lives in
 Each headword is the plain name people read in the docs and UI. The repo's own
 name, the one that ids, env vars, file names, flags and command names use, is
 the alias in brackets. Keep repo identifiers in code spans (`/chief`,
-`HIMMEL_CONSOLE_LEG`, `go.sh`). Repo identifiers are being
+`HIMMEL_CONSOLE_LEG`, `tick.sh`). Repo identifiers are being
 renamed to the plain names. That migration is a known breaking
 change: the old names stop working when their rename PR lands, with no alias
 (the four slices that merged before the migration became a breaking change kept aliases, since removed).
@@ -72,7 +72,6 @@ the plain name, and say the old name once, the first time, in brackets.
 | **finding status** | verdict (of a CR finding) | A judge verdict stays "judge verdict". |
 | **variant sweep** | class sweep | Replaces "sibling sweep", an earlier interim name. Named for CodeQL's "variant analysis". The `SWEEP` ledger keyword is unchanged. |
 | **review round** / **diff-only round** | round / delta round | Docs only. The printed `pr-check:` line is unchanged. |
-| **GO file (merge approval)** | GO file | Not part of the flow in Himmel's own repository any more, see [Older words](#older-review-and-approval-words). The other GO is written "judge verdict GO". |
 | **off switch** | bypass flag | Never "bypass" alone: `bypassPermissions` is a different thing. |
 | **sanctioned script** | chokepoint | Docs only. |
 | **warn-only** | advisory | |
@@ -308,7 +307,7 @@ collision are not listed: they now use the new wording.
 | **batch** | Not a fleet term any more: a group of workers started together is a parallel wave ("batch" was an earlier interim name). | `batch mode` in a scheduled script, a ledger batch row, a panel batch spec. | A fleet doc means a parallel wave. A script flag or a ledger means the other. |
 | **armed** | Arming (scheduled launch): launching a session on a schedule. | Opt-in auto-merge (`ARMAUTOMERGE`). That use of "armed" is kept on purpose. Starting a Monitor loop is no longer called arming, and the tick now runs in `chief-wait.sh`. | A session or a schedule means arming. A PR merge means the other. |
 | **orchestrator** / **coordinator** | Not session roles. | The external pattern catalog's names for the parent session. | A pattern description means the catalog, `orchestration-patterns.md`. |
-| **GO** | The chief's GO file that authorises one merge ([older word](#older-review-and-approval-words)). | A judge verdict `GO` or `NO-GO`, written by `write-verdict.sh`. | In prose write "judge verdict GO" for the verdict and "GO file" for the merge authorisation. The verdict format is in `handover/verdict-template.md`. |
+| **GO** | The chief's old signed approval of one merge ([older word](#older-review-and-approval-words)). | A judge verdict `GO` or `NO-GO`, written by `write-verdict.sh`. | In prose write "judge verdict GO" for the verdict. The verdict format is in `handover/verdict-template.md`. |
 | **supervisor** | The industry word for the chief ("supervisor session" is an accepted prose alias; the command is `/chief`). Never a bare "supervisor" in himmel prose. | `scripts/telegram/supervisor.ts`, the process that keeps the Telegram poller alive. Also a generic "external timeout or supervisor" in the shell docs. | A session means the chief. A bun process or a restart loop means the other. |
 | **handoff** | A session passing its work to another: a handover doc, a RESUME doc, a HANDOFF file. | A scope handoff, a launch handoff, and the anchor handoff (`anchor-handoff.sh`). | The fleet docs mean the document. A launcher or a gate script means the other. |
 
@@ -381,8 +380,8 @@ reads a recorded review where there is one.
 | **Verdict (CR)** | The answer recorded for one review finding: fixed, disproved or deferred to a ticket. |
 | **Variant sweep** [class sweep] | The list of every place with the same fault, recorded with a finding. |
 | **Round**, **delta round** | One counted run of the old review panel, and the one shorter run allowed after the third. |
-| **Ready-check** | The chief's numbered checks before it signed a GO. |
-| **GO / GO file** | The chief's signed approval for one pull request at one commit. Today the merge gate in a project asks for it in two cases: a worker that a chief started wants to merge, or the change touches a [trust path](#mechanisms). |
+| **Ready-check** | The chief's numbered checks before a merge. |
+| **GO / GO file** | The chief's signed approval for one pull request at one commit. No program writes or reads one now. |
 | **Attestation trailer** | The lines `Platforms tested:` and `Security reviewed:` in a commit. No check asks for them on a pull request today. |
 | **Preface** | The rules that older start scripts added to every worker's instructions ([`handover/worker-preface.md`](handover/worker-preface.md)). Today a worker follows `AGENTS.md` and its brief. |
 

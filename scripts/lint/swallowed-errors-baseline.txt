@@ -61,7 +61,6 @@ scripts/handover/chief-kit/bucket-gitleaks.sh	cmdsub-devnull	2
 scripts/handover/chief-kit/chief-wait.sh	cmdsub-devnull	12
 scripts/handover/chief-kit/compacted-check.sh	cmdsub-devnull	1
 scripts/handover/chief-kit/denial-ack-lib.sh	cmdsub-devnull	1
-scripts/handover/chief-kit/go.sh	cmdsub-devnull	5
 scripts/handover/chief-kit/grant-round.sh	cmdsub-devnull	6
 scripts/handover/chief-kit/grant-round.sh	true-after-read	2
 scripts/handover/chief-kit/handoff-facts.sh	cmdsub-devnull	8

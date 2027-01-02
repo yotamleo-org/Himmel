@@ -128,10 +128,9 @@ Read on demand from `chief-template.md` `## Standing rules`. Moved verbatim from
   exists; `--repo` is only for an adopted repo's PR. When a gate says a verdict
   is missing, check first which bucket it reads. A judge that ruled on the whole
   pull request leaves `delta-from:` and `delta-scope:` lines out of hand-written
-  verdict evidence: `go.sh --trust-reviewed` refuses a record that has them (exit
-  5), so one written so by mistake is rewritten under the same qid. A judge that
-  read only a part must write them, and `go.sh` then refuses that record as merge
-  trust.
+  verdict evidence: the trust check (`go_trust_verdict`) refuses a record that has
+  them, so one written so by mistake is rewritten under the same qid. A judge that
+  read only a part must write them, and the trust check then refuses that record.
 - **A judge reads the PR at its head sha, never FETCH_HEAD**: parallel
   judges share one checkout and each `git fetch` overwrites `FETCH_HEAD`. Tell the
   judge to check `gh pr view <N> --json headRefOid` equals the dispatched head,
@@ -199,14 +198,12 @@ Read on demand from `chief-template.md` `## Standing rules`. Moved verbatim from
   (exit 2) unless it prints `none` and the merge is proved, and signs `delta: no-op`, `delta-judged: <sha>`,
   `delta-class: none` and `delta-main: <main commit>` into `verdicts/<qid>/delta-noop-<head>.md`. The judged head must carry the
   qid's signed GO; a no-op is never itself a judged head, so each later push is classified against
-  the last real judge and the delta stays cumulative. `go.sh --trust-reviewed` re-runs the
-  classifier and the merge proof whenever a head's only GO is a no-op and refuses (exit 10) unless both
-  hold. The `gh pr merge` hook also refuses when the merged main commit is not in the base GitHub names for the pull request, or when that base cannot be read or is not held here (`git fetch origin`); `go.sh` and `write-verdict.sh` do not ask. A record with no `delta-main:` line is from
+  the last real judge and the delta stays cumulative. The trust check (`go_trust_verdict`) re-runs the
+  classifier and the merge proof whenever a head's only GO is a no-op and refuses unless both
+  hold. A record with no `delta-main:` line is from
   before this rule and no longer carries. A no-op never stands in for the critics: `review-round.sh judge-go`
   refuses it. "is not a clean merge of main" on a head that is one means `origin/main` here is old: run
-  `git fetch origin`. When only conflict-free merges of `origin/main` separate a head from the judged one,
-  main changed none of the branch's files and the judged GO is from a strong-class judge,
-  `go.sh --trust-reviewed` writes the no-op itself. The judged record's `repeat-ruling:`, pushback and
+  `git fetch origin`. The judged record's `repeat-ruling:`, pushback and
   deferral lines do not count at that head.
   **A delta judge may run on Sonnet**: the re-judge of a LATER push whose
   `delta-class.sh` prints `finding` opens its prompt, as the first line, with
@@ -310,16 +307,16 @@ Read on demand from `chief-template.md` `## Standing rules`. Moved verbatim from
   ran. `guard-agent-model.sh` only warns (additionalContext) on a judge call without it, and the
   digest counts marked and unmarked judge calls. Without `--dispatch-json` the generator writes
   the headed-session RESUME brief as before (its last stdout field is `model=<id>`).
-- **A judge with no verdict also stops a GO by hand** (`go.sh` exit 13). For a dead judge, send the
-  same spec out again with the command `go.sh` prints: a new qid leaves the old marker open. A broken or
-  misnamed marker is the chief's to remove, after reading it, by the full path the refusal prints.
+- **Wait for a judge with no verdict before you let a change go.** For a dead judge, send the
+  same spec out again with the command the duty line prints: a new qid leaves the old marker open. A broken or
+  misnamed marker is the chief's to remove, after reading it.
 - **Never leave the model out of a judge call**: after an `agent-model-deny`, re-dispatch with
   the explicit model the deny names (`opus` for a judge, `sonnet` only with a
   `ROUTE: judge re-judge finding <head>` first line). `guard-subagent-model.sh` denies a dispatch with no model, so omitting it is not a
   remedy.
-- **A deferred Critical or Important finding needs a disposition before GO**:
-  past the round cap such a finding is never dropped. `go.sh` runs
-  `cr-disposition.sh check <pr> <head>` and refuses (exit 9) while any
+- **A deferred Critical or Important finding needs a disposition before the merge**:
+  past the round cap such a finding is never dropped.
+  `cr-disposition.sh check <pr> <head>` refuses while any
   Critical/Important on the PR's branch is deferred with no valid disposition at that head.
   Each one is (a) **fix-here**: fixed in this PR, so the finding's own ledger verdict must
   read fixed or disproved; or (b) **follow-up:<KEY>**: merge now with the follow-up

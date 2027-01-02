@@ -120,7 +120,7 @@ const SANCTIONED = [
   'bash scripts/context-fill.sh',
   'bash scripts/handover/queue-lock.sh acquire /abs/doc.md',
   'bash scripts/handover/wrap-subtree-check.sh',
-  'bash scripts/handover/chief-kit/go.sh 1090 abc',
+  'bash scripts/handover/chief-kit/ready-check.sh 1090 abc',
   'bash scripts/lanes/worker-burn.sh ACME-1-N1-x',
   'bash scripts/lanes/worker-pr-open.sh /t/title /t/body',
   'bash scripts/handover/chief-kit/restart-telegram-bridge.sh',
@@ -219,12 +219,12 @@ test('the project list carries every gateAllow quiet-run suite rule, so a chief 
   }
 });
 
-const CHIEF_KIT_SCRIPT = /chief-kit\/(go|ready-check)\.sh/;
+const CHIEF_KIT_SCRIPT = /chief-kit\/ready-check\.sh/;
 const NOT_PRINTED_FORM = /^(cd|timeout|nohup|env|[A-Za-z_][A-Za-z0-9_]*=)\b|^bash\s+["'`]?[/~$<]/;
 function printedFormProblems(command) {
   const problems = [];
   if (NOT_PRINTED_FORM.test(command)) problems.push('leading cd, timeout, VAR= or absolute path');
-  if (!/^bash scripts\/handover\/chief-kit\/(go|ready-check)\.sh( |$)/.test(command)) problems.push('not the relative bash scripts/handover/chief-kit/<script> form');
+  if (!/^bash scripts\/handover\/chief-kit\/ready-check\.sh( |$)/.test(command)) problems.push('not the relative bash scripts/handover/chief-kit/<script> form');
   if (matching(ALLOW, command).length !== 1) problems.push(`matches ${matching(ALLOW, command).length} project allow rules, not 1`);
   return problems;
 }
@@ -255,7 +255,7 @@ const printingShellFiles = () => {
   assert.ok(files.includes('scripts/handover/chief-kit/ready-check.sh'), `anti-vacuity: ready-check.sh missing from ${files.length} listed scripts`);
   return files;
 };
-test('every printed GO and ready-check command matches one chief allow pattern', () => {
+test('every printed ready-check command matches one chief allow pattern', () => {
   const spans = docSpans();
   assert.ok(spans.length >= 2, `anti-vacuity: expected the docs spans, got ${spans.length}`);
   const bad = [];
@@ -268,15 +268,15 @@ test('every printed GO and ready-check command matches one chief allow pattern',
 
 test('the printed-form check refuses a leading cd, timeout, VAR= or absolute path', () => {
   for (const command of [
-    'cd /x && bash scripts/handover/chief-kit/go.sh 1 a',
+    'cd /x && bash scripts/handover/chief-kit/ready-check.sh 1 a',
     'timeout 90 bash scripts/handover/chief-kit/ready-check.sh 1 a',
-    'X=1 bash scripts/handover/chief-kit/go.sh 1 a',
-    'bash /abs/scripts/handover/chief-kit/go.sh 1 a',
-    'bash <anchor>/scripts/handover/chief-kit/go.sh 1 a',
+    'X=1 bash scripts/handover/chief-kit/ready-check.sh 1 a',
+    'bash /abs/scripts/handover/chief-kit/ready-check.sh 1 a',
+    'bash <anchor>/scripts/handover/chief-kit/ready-check.sh 1 a',
   ]) assert.notDeepEqual(printedFormProblems(command), [], command);
-  assert.deepEqual(printedFormProblems('bash scripts/handover/chief-kit/go.sh --contract no 1 a'), []);
+  assert.deepEqual(printedFormProblems('bash scripts/handover/chief-kit/ready-check.sh --contract no 1 a'), []);
   const tick = String.fromCharCode(96);
-  const hits = spansIn(['see ', tick, 'timeout 90 bash scripts/handover/chief-kit/go.sh 1 a', tick, ' and ', tick, 'cd /x && bash scripts/handover/chief-kit/ready-check.sh 1 a', tick].join(''));
+  const hits = spansIn(['see ', tick, 'timeout 90 bash scripts/handover/chief-kit/ready-check.sh 1 a', tick, ' and ', tick, 'cd /x && bash scripts/handover/chief-kit/ready-check.sh 1 a', tick].join(''));
   assert.equal(hits.length, 2);
   for (const { command } of hits) assert.notDeepEqual(printedFormProblems(command), [], command);
 });
@@ -298,19 +298,6 @@ const WORKER_FACING_DOCS = ['docs/handover/worker-brief-template.md', 'docs/hand
 const MERGE_ANCHOR = '/home/u/himmel';
 const CHIEF_RENDERED_ALLOW = resolveProfile(REG, 'chief', { installed: [] }).permissions?.allow ?? [];
 const WORKER_RENDERED_ALLOW = [...ALLOW, ...resolveProfile(REG, 'worker-impl', { installed: [], anchor: MERGE_ANCHOR }).permissions.allow];
-function mergePrintfCommands() {
-  const out = [];
-  for (const f of printingShellFiles()) {
-    readFileSync(join(REPO_ROOT, f), 'utf8').split('\n').forEach((line, i) => {
-      const fmt = /printf '(GO [^']*bash %q[^']*)'/.exec(line);
-      const script = MERGE_SCRIPT.exec(line);
-      if (!fmt || !script) return;
-      const typed = fmt[1].replace('%q', `<anchor>/scripts/handover/${script[1]}.sh`).replace(/%q/g, 'X').replace(/%s/g, '').replace(/ +/g, ' ');
-      out.push({ where: `${f}:${i + 1}`, command: /bash .*$/.exec(typed)[0].trim(), worker: true });
-    });
-  }
-  return out;
-}
 function mergePrintedProblems({ command, worker }) {
   const problems = [];
   if (/^(cd|timeout|nohup|env|[A-Za-z_][A-Za-z0-9_]*=)\b/.test(command)) problems.push('leading cd, timeout or VAR= prefix');
@@ -322,13 +309,11 @@ function mergePrintedProblems({ command, worker }) {
 
 test('every printed merge-on-green and merge-fork-pr command matches one allow pattern of the profile it is printed for', () => {
   const spans = docSpans(MERGE_SCRIPT, MERGE_SCAN_ROOTS, MERGE_SPAN_EXCLUDES).map((s) => ({ ...s, worker: WORKER_FACING_DOCS.includes(s.where.split(':')[0]) }));
-  const printfs = mergePrintfCommands();
   assert.ok(spans.some((s) => !s.worker), 'anti-vacuity: chief-facing doc spans');
   assert.deepEqual(spans.filter((s) => s.worker), [], 'a worker-facing page prints a merge command, and a worker never merges');
   assert.ok(spans.length >= 2, `anti-vacuity: expected the doc spans, got ${spans.length}`);
-  assert.equal(printfs.length, 2, 'anti-vacuity: the worker GO message go-deliver.sh words for go.sh, with and without --go');
   const bad = [];
-  for (const hit of [...spans, ...printfs]) {
+  for (const hit of spans) {
     const problems = mergePrintedProblems(hit);
     if (problems.length) bad.push(`${hit.where}: ${hit.command}\n    ${problems.join('; ')}`);
   }

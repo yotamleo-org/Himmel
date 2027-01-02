@@ -2103,7 +2103,6 @@ test('resolveProfile hides the skills the chief never invokes as user-invocable-
 
 const CAPABILITIES = ['go', 'merge', 'ship', 'fleet', 'release', 'infra', 'housekeeping'];
 const CHIEF_RULES = {
-  'Bash(bash scripts/handover/chief-kit/go.sh:*)': 'go',
   'Bash(bash scripts/handover/chief-kit/ready-check.sh:*)': 'go',
   'Bash(bash scripts/handover/merge-on-green.sh:*)': 'merge',
   'Bash(bash scripts/handover/merge-fork-pr.sh:*)': 'merge',
@@ -2128,7 +2127,7 @@ test('an untagged gate rule fails validation', () => {
 });
 
 test('the chief profile renders chiefAllow', () => {
-  assert.deepEqual(REG.chiefAllow, Object.keys(CHIEF_RULES), 'the chief holds exactly its go and merge rules');
+  assert.deepEqual(REG.chiefAllow, Object.keys(CHIEF_RULES), 'the chief holds exactly its readiness and merge rules');
   for (const [rule, capability] of Object.entries(CHIEF_RULES)) assert.equal(REG.ruleCapabilities[rule], capability, rule);
   for (const name of ['chief']) {
     assert.deepEqual(resolveProfile(REG, name, { installed: [] }).permissions.allow, REG.chiefAllow, name);
@@ -2145,8 +2144,8 @@ test('the chief profile renders chiefAllow', () => {
 for (const [shape, rule] of [
   ['a directory glob', 'Bash(bash scripts/handover/chief-kit/*)'],
   ['a different chief-kit script', 'Bash(bash scripts/handover/chief-kit/relay-batch.sh:*)'],
-  ['an absolute go path', 'Bash(bash /home/u/himmel/scripts/handover/chief-kit/go.sh:*)'],
-  ['the anchor variable form', 'Bash(bash "$HIMMEL_REPO/scripts/handover/chief-kit/go.sh":*)'],
+  ['an absolute path', 'Bash(bash /home/u/himmel/scripts/handover/chief-kit/ready-check.sh:*)'],
+  ['the anchor variable form', 'Bash(bash "$HIMMEL_REPO/scripts/handover/chief-kit/ready-check.sh":*)'],
   ['a timeout wrapper', 'Bash(timeout 90 bash scripts/handover/chief-kit/ready-check.sh:*)'],
   ['a gh merge', 'Bash(gh pr merge:*)'],
   ['a traversal', 'Bash(bash scripts/handover/chief-kit/../merge-on-green.sh:*)'],

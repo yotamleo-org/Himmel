@@ -455,7 +455,6 @@ scripts/handover/chief-kit/test-focus-refresh-chains.sh	54
 scripts/handover/chief-kit/test-gen-briefs.sh	606
 scripts/handover/chief-kit/test-gen-judge-brief.sh	65
 scripts/handover/chief-kit/test-gh-read.sh	38
-scripts/handover/chief-kit/test-go.sh	372
 scripts/handover/chief-kit/test-grant-round.sh	41
 scripts/handover/chief-kit/test-handoff-facts.sh	1
 scripts/handover/chief-kit/test-himmel-gate.sh	1
@@ -1325,7 +1324,6 @@ scripts/handover/chief-kit/test-chief-wait-duty.sh	259
 scripts/handover/chief-kit/test-chief-wait-renudge.sh	247
 scripts/handover/chief-kit/test-current-base-interaction-report.sh	117
 scripts/handover/chief-kit/test-current-base-interaction.sh	343
-scripts/handover/chief-kit/test-go-gates.sh	462
 scripts/handover/chief-kit/test-judge-desk.sh	117
 scripts/handover/chief-kit/test-tick-pool-close.sh	71
 scripts/handover/chief-kit/test-tick-state-db.sh	346
@@ -1375,7 +1373,6 @@ scripts/handover/chief-kit/test-chief-wait-t3-ctx.sh	61
 scripts/handover/chief-kit/test-chief-wait-t3-fail-wave.sh	60
 scripts/handover/chief-kit/test-chief-wait-t3-waiting.sh	112
 scripts/handover/chief-kit/test-fleet-fill.sh	19
-scripts/handover/chief-kit/test-go-deliver.sh	169
 scripts/handover/chief-kit/test-judge-request-prep.sh	31
 scripts/handover/chief-kit/test-next-dispatchable-close-track.sh	12
 scripts/handover/chief-kit/test-not-ready.sh	27
@@ -1578,8 +1575,6 @@ scripts/handover/chief-kit/test-drain-owe-spool.sh	2
 scripts/handover/chief-kit/test-file-chief-miss.sh	0
 scripts/handover/chief-kit/test-fill-pool.sh	9
 scripts/handover/chief-kit/test-fresh-ci.sh	18
-scripts/handover/chief-kit/test-go-carry.sh	35
-scripts/handover/chief-kit/test-go-refusals.sh	243
 scripts/handover/chief-kit/test-judge-queue.sh	3
 scripts/handover/chief-kit/test-line-board.sh	260
 scripts/handover/chief-kit/test-line-pass.sh	6
@@ -1619,7 +1614,6 @@ scripts/handover/test-t3-judge-brief-template.sh	0
 scripts/handover/test-t3-lane-chief-template.sh	0
 scripts/handover/test-take-back.sh	21
 scripts/handover/test-template-handover-tail.sh	1
-scripts/handover/test-unrecorded-merges.sh	19
 scripts/handover/test-worker-start.sh	2
 scripts/handover/test-worker-subagent-teaching-docs.sh	0
 scripts/harnesses/test-harness-registry.sh	1

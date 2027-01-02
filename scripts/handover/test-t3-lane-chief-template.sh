@@ -48,7 +48,7 @@ for needle in \
   "reversing an operator ruling" \
   "marked for the operator to sign" \
   "merge-on-green.sh" \
-  "chief-kit/go.sh" \
+  "chief-kit/ready-check.sh" \
   "pull_request_list" \
   "as the worker's lane chief" \
   "{{STATE_DIR}}" \

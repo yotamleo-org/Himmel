@@ -69,7 +69,7 @@ set_gate() {
 mk_anchor() {
   NA=$((NA + 1)); A="$TOP/anchor.$NA"
   rm -rf "$A" "$HANDOVER_DIR/.locks" "$HIMMEL_TMP_ROOT"; mkdir -p "$A/scripts/lib" "$A/scripts/handover/chief-kit" "$HIMMEL_TMP_ROOT" "$HANDOVER_DIR"
-  : > "$A/scripts/handover/chief-kit/go.sh"
+  : > "$A/scripts/handover/chief-kit/chief-wait.sh"
   git init -q "$A"; git -C "$A" remote add origin https://github.com/acme/repo.git
   for f in interaction-call himmel-tmp handover-path timeout-bin flock; do cp "$SRC/scripts/lib/$f.sh" "$A/scripts/lib/"; done
   cp -r "$SRC/scripts/lib/flock-fallback" "$A/scripts/lib/"
@@ -188,7 +188,7 @@ interaction_target_state other/repo 0 ""; check "IC5 row order: other repo beats
 git -C "$A" remote set-url origin file:///nowhere
 interaction_target_state other/repo 0 ""; check "IC5 row order: unreadable origin on another repo is still unknown" "$IC_TARGET" unknown
 git -C "$A" remote set-url origin https://github.com/acme/repo.git
-rm -f "$A/scripts/handover/chief-kit/go.sh"; : > "$A/scripts/handover/chief-kit/other.sh"
+rm -f "$A/scripts/handover/chief-kit/chief-wait.sh"; : > "$A/scripts/handover/chief-kit/other.sh"
 interaction_target_state acme/repo 7 main; check "IC5 a harness anchor that lost one program is still one" "$IC_TARGET" yes
 rm -r "$A/scripts/handover/chief-kit"
 interaction_target_state acme/repo 7 main; check "IC5 non-harness anchor" "$IC_TARGET" no
@@ -471,7 +471,7 @@ real_skel() {
            cr/impacted-suites.sh cr/anchor-handoff.sh handover/suite-coverage.sh handover/chief-kit/current-base-interaction.sh; do
     cp "$SRC/scripts/$f" "$d/scripts/$f" 2> /dev/null
   done
-  : > "$d/scripts/handover/chief-kit/go.sh"
+  : > "$d/scripts/handover/chief-kit/chief-wait.sh"
   printf 'scripts/lint/test-scan.sh\t^scripts/cfg/.*\\.json$\n' > "$d/scripts/ci/tree-invariant-suites.txt"
   printf '# suite\treason\n' > "$d/scripts/ci/interaction-x3-exclusions.txt"
   printf '# suite\tseconds\nscripts/x/test-slow.sh\t45\n' > "$d/scripts/ci/suite-durations.tsv"

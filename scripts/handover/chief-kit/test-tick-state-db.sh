@@ -66,7 +66,7 @@ edit_pinned_copy_like_tick() {
         -e '2219s/^    \(grep .* tail -n 1\) .*/    last="$(\1)" || return 1/' -e "2219a\\    [[ \$last == *'\"type\":\"continued-in\"'* ]]" \
         -e '2344s/FINDING) \(worker_[^|]*[^ |]\) | \(grep .* owes.\) .*/FINDING) hold_bullet="$(\1)" \&\& \2 <<< "$hold_bullet" \&\& hold_age=1 ;;/' \
         -e '2357,2359s/printf [^|]* | \(grep .*["'\'']\)/\1 <<< "$newest_bullet"/' -e '2358,2359s/  # pipefail-ok: .*//' \
-        -e '2804,2811d' -e '3075,3080d' -e '3784s/leg_owner_keys/owner_keys/' -e '5175d' -e '5255d' "$1"
+        -e '2369s/ && \[ -n "[$]root" \] \\$/; then/' -e '2370d' -e '2804,2811d' -e '3075,3080d' -e '3784s/leg_owner_keys/owner_keys/' -e '5175d' -e '5255d' "$1"
 }
 BASE_SUT="$BASE/scripts/handover/chief-kit/tick.sh"
 if [ "$HAVE_BASE" = 1 ]; then

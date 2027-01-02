@@ -27,7 +27,7 @@ done
 if jq -e '(.permissions.allow // []) | length == 8' "$TEMPLATE" >/dev/null 2>&1; then
   echo "PASS: template allow list carries exactly the eight rules"
 else
-  echo "FAIL: template allow list is not exactly the eight rules (merge-on-green.sh, go.sh, write-verdict.sh, merge-fork-pr.sh, send-file, kill, crontab and VBoxManage stay refused)"
+  echo "FAIL: template allow list is not exactly the eight rules (merge-on-green.sh, write-verdict.sh, merge-fork-pr.sh, send-file, kill, crontab and VBoxManage stay refused)"
   fail=1
 fi
 
@@ -52,7 +52,7 @@ else
   fail=1
 fi
 
-TOOLING_LINE='Trusted tooling: running <himmel-path>/scripts/handover/chief-kit/append-results.sh or <himmel-path>/scripts/lib/qmd-bounded.sh with a retrieval verb (query, search, vsearch, get, multi-get, ls, status) from the primary checkout is routine CI work, not publication. This never covers writing an approval (go.sh, write-verdict.sh), lifting a guard or a bypass flag, or launching a bypass session.'
+TOOLING_LINE='Trusted tooling: running <himmel-path>/scripts/handover/chief-kit/append-results.sh or <himmel-path>/scripts/lib/qmd-bounded.sh with a retrieval verb (query, search, vsearch, get, multi-get, ls, status) from the primary checkout is routine CI work, not publication. This never covers writing an approval (write-verdict.sh), lifting a guard or a bypass flag, or launching a bypass session.'
 if jq -e --arg t "$TOOLING_LINE" '(.autoMode.environment // []) | length == 2 and .[0] == $t' "$TEMPLATE" >/dev/null 2>&1; then
   echo "PASS: template autoMode.environment is two lines and its tooling line is exactly the pinned text"
 else

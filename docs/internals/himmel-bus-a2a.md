@@ -16,7 +16,7 @@ inbound parser.
 
 A bus record's `c` flag marks a ruling-bearing message (GO, HALT, RETASK
 text). Authority in himmel comes from out-of-band facts: the RETASK nonce
-issued at dispatch, the GO file (merge approval), the sender's pid-proven identity
+issued at dispatch, the sender's pid-proven identity
 (`docs/internals/retask-channel.md` §1). A2A has no field for any of these,
 and an A2A peer is, at best, an unauthenticated remote.
 

@@ -901,7 +901,7 @@ neither marker is unmarked and rides the Claude chain unless manually
 flagged into the cheap lane by the operator/validating session (recorded as the
 lane verdict, `write-verdict.sh … --lane`). Absence is never inferred as cheap-lane: an unmarked
 branch is indistinguishable from ordinary Claude work. For a marked himmel PR,
-item 22 requires a judge's GO or a signed lane verdict for the exact head before the chief's GO.
+item 22 requires a judge's GO or a signed lane verdict for the exact head.
 
 <a id="cursor--copilot-deep-dive"></a>
 

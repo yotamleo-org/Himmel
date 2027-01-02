@@ -170,7 +170,7 @@ done
 run_gh_read "$W/root" pr view 12
 lacks "B2 the token is not in argv" "$READTOK" "$(sed 's/^tok=[^ ]* //' "$GHLOG")"
 lacks "B2b the token is not in the stderr" "$READTOK" "$(cat "$W/err")"
-for f in scripts/check-ci.sh scripts/handover/chief-kit/go.sh scripts/handover/chief-kit/ready-check.sh scripts/handover/chief-kit/tick.sh \
+for f in scripts/check-ci.sh scripts/handover/chief-kit/ready-check.sh scripts/handover/chief-kit/tick.sh \
         scripts/handover/merge-fork-pr.sh \
         scripts/handover/merge-forward-check.sh scripts/handover/merge-on-green.sh scripts/handover/pr-merge.sh \
         scripts/handover/chief-kit/board.mjs scripts/handover/chief-kit/cancel-runs.sh \
@@ -195,8 +195,6 @@ check "B5a check-ci stopped at its first read (exit 2, cannot resolve the PR)" "
 check "B5 check-ci's reads used the read token" "" "$(grep -v "^tok=$READTOK " "$GHLOG")"
 check "B5b check-ci made at least one read (B5 is not vacuous)" "yes" "$([ "$(grep -c . "$GHLOG")" -gt 0 ] && echo yes || head -c 500 "$W/ci.out")"
 check "B5c check-ci's two --watch calls exec gh directly" "2" "$(grep -c 'exec gh pr checks .*--watch' "$REPO/scripts/check-ci.sh")"
-check "B6 go.sh reads via the helper" "6" "$(grep -c '"\$GH_READ" \(pr\|repo\) view' "$REPO/scripts/handover/chief-kit/go.sh")"
-check "B6b go.sh keeps a caller's GH override for the fork readiness read" "1" "$(grep -c 'GH="\${GH:-\$GH_READ}" go_fork_ready' "$REPO/scripts/handover/chief-kit/go.sh")"
 
 check "B7 check-ci mutes the fallback warning on its three 2>&1 captures" "3" "$(grep -c 'GH_READ_QUIET=1 \(gh_read api\|pr_view\)' "$REPO/scripts/check-ci.sh")"
 GH_STUB_READFAIL=1 GH_READ_ENV_ROOT="$W/root" GH_READ_QUIET=1 bash "$HELPER" api repos/o/r/rules >"$W/out" 2>&1

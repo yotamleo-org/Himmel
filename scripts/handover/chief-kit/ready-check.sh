@@ -191,7 +191,7 @@
 #
 # Owner/repo are derived from `gh repo view --json owner,name`, never hard-
 # coded (so this runs the same in any clone/fork). It writes no CR ledger rows,
-# no GO files and no PR comments. Its writes are: `git fetch` into the repo it runs in
+# no PR comments. Its writes are: `git fetch` into the repo it runs in
 # (pr_fetch updates refs/remotes/origin/main and, when the head is not there, fetches
 # refs/pull/<pr>/head, so it runs in a checkout where that is fine) and temp dirs
 # (removed on exit).

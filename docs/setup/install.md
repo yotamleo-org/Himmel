@@ -277,19 +277,9 @@ merge, including the one that brings it back: restore your last full list from
 git history, so your own lines come back too, add any core line it lacks, and
 land that commit outside Claude, in your Git host's web UI or with a raw `gh pr merge`.
 
-Inside a Claude session, a PR touching a listed path needs a trust-reviewed GO.
-Only a himmel chief signs one for your repo, and only once your repo has exactly
-one row in `scripts/guardrails/himmel-adopted.json`, that row sets
-`"merge_allowed": true` (a row with `false` signs nothing), and an independent
-judge has recorded its verdict on that head with
-`write-verdict.sh --repo <owner/name>`; the chief then runs
-`go.sh --repo <owner/name> --trust-reviewed <judge-qid> <pr> <head>`. The file
-ships empty and is read through the GitHub API from the default branch of the
-himmel repo that the signing chief's himmel download names as its `origin`
-remote (your own download only when you are that chief), so a row counts only
-once it is merged there; an edit in a local copy does not count. In solo mode, or
-until then, such a PR does not merge from a session: you merge it in your Git
-host's web UI or with a raw `gh pr merge`, which bypass `merge-on-green.sh`.
+Inside a Claude session, a PR touching a listed path does not merge: read the
+change, then merge it in your Git host's web UI or with a raw `gh pr merge` in
+your own terminal, which bypass `merge-on-green.sh`.
 
 These checks run only inside Claude sessions (the hooks) and in himmel's merge
 script (`merge-on-green.sh`) wherever it is run.

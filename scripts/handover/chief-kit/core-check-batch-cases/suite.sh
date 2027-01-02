@@ -104,7 +104,7 @@ const shape = /^(scripts|docs|marketplace|plugins|templates|tools)\/[\w.+@-]+(\/
 const files = readFileSync(tracked, 'utf8').split('\n').filter((p) => shape.test(p) && !core.some((r) => r.test(p))).sort();
 const verdict = [
   ['ACME-30001', 'scripts/handover/merge-on-green.sh'],
-  ['ACME-30002', 'scripts/handover/chief-kit/go.sh'],
+  ['ACME-30002', 'scripts/handover/chief-kit/worker-token.sh'],
   ['ACME-30003', 'scripts/cr/review-round.sh'],
   ['ACME-30004', 'scripts/odd+name@v1.sh'],
   ['ACME-30005', 'scripts/handover/chief-kit/brief-lint.sh'],

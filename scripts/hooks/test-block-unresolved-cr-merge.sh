@@ -227,51 +227,7 @@ err_lacks() {
 PIN="--match-head-commit abc123"
 
 go_fixture() {
-GOROOT="$TMP/handover_root"
-mkdir -p "$GOROOT/.locks/go"
-mkdir -p "$HOME/.config/himmel"
-( umask 077; printf '%064d\n' 3543 > "$HOME/.config/himmel/go-hmac.key" )
-GO_MAC_42="$(bash -c '. "$1"; go_mac 42 abc123 o/r' _ "$SCRIPT_DIR/../lib/go-gate.sh")"
-[ "${#GO_MAC_42}" -eq 64 ] || { fail=$((fail+1)); echo "FAIL setup: could not compute the scratch GO mac"; }
-}
-
-if [ "${HIMMEL_1495_SELF:-0}" = "1" ]; then
-    new_fixture "$ALL_TMP/self"
-    export GH_STUB_LOG="$TMP/armed-probe.log"; : > "$GH_STUB_LOG"
-    export GH_STUB_MODE=unresolved
-    probe_rc=0
-    payload Bash "gh pr merge 42 --squash" | bash "$HOOK" >/dev/null 2>&1 || probe_rc=$?
-    [ "$probe_rc" = "2" ] || exit 1
-    exit 0
-fi
-
-g_xrepo() {
-mkdir -p "$TMP/other"; printf 'x/y' > "$TMP/other/.stub-nwo"
-PIN2141="--match-head-commit abc123"
-PAYLOAD_CWD="$TMP/other" GH_STUB_MODE=clean t xrepo-cwd-other-refuses 2 Bash "gh pr merge 42 --squash $PIN2141"
-if grep -q "project repo" "$TMP/err-xrepo-cwd-other-refuses"; then pass=$((pass+1)); echo "ok   xrepo-cwd-other-names-repos"; else fail=$((fail+1)); echo "FAIL xrepo-cwd-other-names-repos"; fi
-[ -r "$TMP/calls-xrepo-cwd-other-refuses.log" ] || { fail=$((fail+1)); echo "FAIL xrepo-calls-log-unreadable"; }
-if grep -q "^pr view" "$TMP/calls-xrepo-cwd-other-refuses.log"; then fail=$((fail+1)); echo "FAIL xrepo-cwd-other-never-looked-up-pr"; else pass=$((pass+1)); echo "ok   xrepo-cwd-other-never-looked-up-pr"; fi
-mkdir -p "$TMP/otherhost"; printf 'https://enterprise.example/o/r' > "$TMP/otherhost/.stub-nwo"
-PAYLOAD_CWD="$TMP/otherhost" GH_STUB_MODE=clean t xrepo-cwd-other-host-same-nwo-refuses 2 Bash "gh pr merge 42 --squash $PIN2141"
-if grep -q "project repo" "$TMP/err-xrepo-cwd-other-host-same-nwo-refuses"; then pass=$((pass+1)); echo "ok   xrepo-cwd-other-host-names-repos"; else fail=$((fail+1)); echo "FAIL xrepo-cwd-other-host-names-repos"; fi
-GH_STUB_MODE=clean t xrepo-dash-R-other-refuses 2 Bash "gh pr merge 42 --squash -R x/y $PIN2141"
-if grep -q "project repo" "$TMP/err-xrepo-dash-R-other-refuses"; then pass=$((pass+1)); echo "ok   xrepo-dash-R-other-refuses-names-repos"; else fail=$((fail+1)); echo "FAIL xrepo-dash-R-other-refuses-names-repos"; fi
-GH_STUB_MODE=clean t xrepo-long-repo-other-refuses 2 Bash "gh --repo x/y pr merge 42 --squash $PIN2141"
-if grep -q "project repo" "$TMP/err-xrepo-long-repo-other-refuses"; then pass=$((pass+1)); echo "ok   xrepo-long-repo-other-refuses-names-repos"; else fail=$((fail+1)); echo "FAIL xrepo-long-repo-other-refuses-names-repos"; fi
-GH_STUB_MODE=clean t xrepo-cd-chain-refuses 2 Bash "cd $TMP/other && gh pr merge 42 --squash $PIN2141"
-GH_STUB_MODE=clean t xrepo-same-repo-R-allows 0 Bash "gh pr merge 42 --squash -R o/r $PIN2141"
-if grep -q "^pr view" "$TMP/calls-xrepo-same-repo-R-allows.log"; then pass=$((pass+1)); echo "ok   xrepo-lookup-matcher-detects-pr-view"; else fail=$((fail+1)); echo "FAIL xrepo-lookup-matcher-detects-pr-view"; fi
-GH_STUB_MODE=clean t xrepo-other-host-same-nwo-refuses 2 Bash "gh pr merge 42 --squash -R enterprise.example/o/r $PIN2141"
-if grep -q "project repo" "$TMP/err-xrepo-other-host-same-nwo-refuses"; then pass=$((pass+1)); echo "ok   xrepo-other-host-names-repos"; else fail=$((fail+1)); echo "FAIL xrepo-other-host-names-repos"; fi
-GH_STUB_MODE=clean t xrepo-same-repo-R-host-allows 0 Bash "gh pr merge 42 --squash -R github.com/O/R $PIN2141"
-CR_MERGE_GATE_OK=1 PAYLOAD_CWD="$TMP/other" GH_STUB_MODE=clean t xrepo-bypass-skips-refusal 2 Bash "gh pr merge 42 --squash $PIN2141"
-if grep -q "project repo" "$TMP/err-xrepo-bypass-skips-refusal"; then fail=$((fail+1)); echo "FAIL xrepo-bypass-names-no-refusal"; else pass=$((pass+1)); echo "ok   xrepo-bypass-names-no-refusal"; fi
-
-FORK_SHA="0123456789abcdef0123456789abcdef01234567"
-GH_STUB_MODE=clean t fork-bare-merge-refuses 2 Bash "gh pr merge 18 --repo yotamleo-org/qmd --squash --match-head-commit $FORK_SHA"
-if grep -q "project repo" "$TMP/err-fork-bare-merge-refuses"; then pass=$((pass+1)); echo "ok   fork-bare-merge-names-repos"; else fail=$((fail+1)); echo "FAIL fork-bare-merge-names-repos"; fi
-GH_STUB_MODE=clean t fork-chokepoint-passes 0 Bash "bash scripts/handover/merge-fork-pr.sh yotamleo-org/qmd 18 $FORK_SHA"
+GOROOT="$TMP/handover_root"; mkdir -p "$GOROOT"
 }
 
 g_own_fork() {
@@ -765,126 +721,72 @@ grep -qi "has not reviewed" "$TMP/err-absent-review-allows" && { echo "FAIL abse
 grep -qi "shaOLD\|never re-reviewed" "$TMP/err-freshness-stale-no-longer-blocks" && { echo "FAIL freshness-stale-no-longer-blocks still blocks with the removed stale-anchor wording"; fail=$((fail+1)); }
 }
 
-g_worker_go() {
-go_fixture
-
-HIMMEL_CONSOLE_LEG=1 HANDOVER_DIR="$GOROOT" GH_STUB_MODE=clean t worker-no-go-blocks 2 Bash "gh pr merge 42 --squash"
-
-printf 'pr=42\nhead=abc123\nby=test\nat=now\nmac=%s\n' "$GO_MAC_42" > "$GOROOT/.locks/go/42.abc123"
-HIMMEL_CONSOLE_LEG=1 HANDOVER_DIR="$GOROOT" GH_STUB_MODE=clean t worker-valid-go-allows 0 Bash "gh pr merge 42 --squash --match-head-commit abc123"
-
-HIMMEL_CONSOLE_LEG=1 HANDOVER_DIR="$GOROOT" GH_STUB_MODE=clean t worker-valid-go-no-pin-blocks 2 Bash "gh pr merge 42 --squash"
-HIMMEL_CONSOLE_LEG=1 HANDOVER_DIR="$GOROOT" GH_STUB_MODE=clean t worker-valid-go-wrong-pin-blocks 2 Bash "gh pr merge 42 --squash --match-head-commit WRONGSHA"
-HIMMEL_CONSOLE_LEG=1 HANDOVER_DIR="$GOROOT" GH_STUB_MODE=clean t worker-valid-go-pin-eq-form-allows 0 Bash "gh pr merge 42 --squash --match-head-commit=abc123"
-rm -f "$GOROOT/.locks/go/42.abc123"
-
-printf 'pr=42\nhead=abc123\nby=worker\nat=now\n' > "$GOROOT/.locks/go/42.abc123"
-HIMMEL_CONSOLE_LEG=1 HANDOVER_DIR="$GOROOT" GH_STUB_MODE=clean t worker-go-without-mac-blocks 2 Bash "gh pr merge 42 --squash --match-head-commit abc123"
-rm -f "$GOROOT/.locks/go/42.abc123"
-
-printf 'pr=42\nhead=OLDSHA\nby=test\nat=now\n' > "$GOROOT/.locks/go/42.abc123"
-HIMMEL_CONSOLE_LEG=1 HANDOVER_DIR="$GOROOT" GH_STUB_MODE=clean t worker-stale-go-blocks 2 Bash "gh pr merge 42 --squash"
-rm -f "$GOROOT/.locks/go/42.abc123"
-
-HIMMEL_CONSOLE_LEG=0 HANDOVER_DIR="$GOROOT" GH_STUB_MODE=clean t worker-marker-falsy-allows 0 Bash "gh pr merge 42 --squash --match-head-commit abc123"
-
-printf 'pr=42\nhead=abc123\nby=test\nat=now\nmac=%s\n' "$GO_MAC_42" > "$GOROOT/.locks/go/42.abc123"
-HIMMEL_CONSOLE_LEG=0 HANDOVER_DIR="$GOROOT" GH_STUB_MODE=clean t worker-marker-falsy-with-go-present-allows 0 Bash "gh pr merge 42 --squash --match-head-commit abc123"
-rm -f "$GOROOT/.locks/go/42.abc123"
-
-GH_STUB_MODE=clean t non-worker-untouched-by-go-gate 0 Bash "gh pr merge 42 --squash --match-head-commit abc123"
-
-grep -qi "no chief GO" "$TMP/err-worker-no-go-blocks" || { echo "FAIL worker-no-go reason missing"; fail=$((fail+1)); }
-grep -q "42.abc123" "$TMP/err-worker-no-go-blocks" || { echo "FAIL worker-no-go reason missing GO path"; fail=$((fail+1)); }
-grep -qi "no chief GO" "$TMP/err-worker-stale-go-blocks" || { echo "FAIL worker-stale-go reason missing"; fail=$((fail+1)); }
-grep -qi "must pin" "$TMP/err-worker-valid-go-no-pin-blocks" || { echo "FAIL worker-valid-go-no-pin reason missing"; fail=$((fail+1)); }
-grep -qi "does not match" "$TMP/err-worker-valid-go-wrong-pin-blocks" || { echo "FAIL worker-valid-go-wrong-pin reason missing"; fail=$((fail+1)); }
-
-printf 'pr=42\nhead=abc123\nby=test\nat=now\nmac=%s\n' "$GO_MAC_42" > "$GOROOT/.locks/go/42.abc123"
-CR_MERGE_GATE_OK=1 HIMMEL_CONSOLE_LEG=1 HANDOVER_DIR="$GOROOT" GH_STUB_MODE=clean GH_STUB_PR_NWO=other/repo t worker-cross-repo-go-blocks 2 Bash "gh pr merge 42 --squash --match-head-commit abc123 --repo other/repo"
-grep -qi "mac" "$TMP/err-worker-cross-repo-go-blocks" || { echo "FAIL worker-cross-repo-go-blocks reason missing"; fail=$((fail+1)); }
-
-V1_MAC="$(printf 'himmel-go-v1|42|abc123' | openssl dgst -sha256 -mac HMAC -macopt "hexkey:$(cat "$HOME/.config/himmel/go-hmac.key")" | awk '{print $NF}')"
-printf 'pr=42\nhead=abc123\nby=test\nat=now\nmac=%s\n' "$V1_MAC" > "$GOROOT/.locks/go/42.abc123"
-HIMMEL_CONSOLE_LEG=1 HANDOVER_DIR="$GOROOT" GH_STUB_MODE=clean t worker-v1-mac-blocks 2 Bash "gh pr merge 42 --squash --match-head-commit abc123"
-grep -qi "mac" "$TMP/err-worker-v1-mac-blocks" || { echo "FAIL worker-v1-mac-blocks reason missing"; fail=$((fail+1)); }
-rm -f "$GOROOT/.locks/go/42.abc123"
+g_worker() {
+HIMMEL_CONSOLE_LEG=1 GH_STUB_MODE=clean t worker-refuses 2 Bash "gh pr merge 42 --squash"
+err_has worker-refuses "a worker merges no PR directly"
+err_has worker-refuses "send READY to your chief"
+HIMMEL_CONSOLE_LEG=1 GH_STUB_MODE=clean t worker-pinned-refuses 2 Bash "gh pr merge 42 --squash --match-head-commit abc123"
+CR_MERGE_GATE_OK=1 CI_MERGE_GATE_OK=1 HIMMEL_CONSOLE_LEG=1 GH_STUB_MODE=clean GH_STUB_PR_NWO=other/repo t worker-other-repo-refuses 2 Bash "gh pr merge 42 --squash --match-head-commit abc123 --repo other/repo"
+err_has worker-other-repo-refuses "a worker merges no PR directly"
+HIMMEL_CONSOLE_LEG=0 GH_STUB_MODE=clean t worker-marker-falsy-allows 0 Bash "gh pr merge 42 --squash --match-head-commit abc123"
+GH_STUB_MODE=clean t non-worker-allows 0 Bash "gh pr merge 42 --squash --match-head-commit abc123"
 }
 
-g_himmel_go() {
-go_fixture
-export HANDOVER_DIR="$GOROOT" GH_STUB_MODE=clean
+g_himmel() {
+export GH_STUB_MODE=clean
 MERGE="gh pr merge 42 --squash"
 PINNED="$MERGE --match-head-commit abc123"
 OTHER="$HIMMEL_REPO"
 HIMMEL="$TMP/harness-himmel"
+WHY="GitHub merges it once its checks are green"
 harness_checkout "$HIMMEL" https://github.com/o/r.git
-valid_go() { printf 'pr=42\nhead=abc123\nby=test\nat=now\nmac=%s\n' "$GO_MAC_42" > "$GOROOT/.locks/go/42.abc123"; }
-drop_go() { rm -f "$GOROOT/.locks/go/42.abc123"; }
 
-HIMMEL_REPO="$HIMMEL" t himmel-session-no-go-refuses 2 Bash "$PINNED"
-err_has himmel-session-no-go-refuses "no chief GO"
-err_has himmel-session-no-go-refuses "GitHub merges it once its checks are green"
-err_lacks himmel-session-no-go-refuses "chief-spawned worker"
-HIMMEL_REPO="$HIMMEL" t himmel-session-no-go-named-repo-refuses 2 Bash "$PINNED -R o/r"
-err_has himmel-session-no-go-named-repo-refuses "no chief GO"
-HIMMEL_CONSOLE_LEG=0 HIMMEL_REPO="$HIMMEL" t himmel-session-falsy-marker-no-go-refuses 2 Bash "$PINNED"
-HIMMEL_CONSOLE_LEG=1 HIMMEL_REPO="$HIMMEL" t himmel-worker-no-go-refuses 2 Bash "$PINNED"
-err_has himmel-worker-no-go-refuses "chief-spawned worker"
-CR_MERGE_GATE_OK=1 CI_MERGE_GATE_OK=1 HIMMEL_REPO="$HIMMEL" t himmel-session-other-bypasses-no-go-refuses 2 Bash "$PINNED"
-err_has himmel-session-other-bypasses-no-go-refuses "no chief GO"
-
-valid_go
-HIMMEL_REPO="$HIMMEL" t himmel-session-valid-go-allows 0 Bash "$PINNED"
-HIMMEL_REPO="$HIMMEL" t himmel-session-valid-go-no-pin-refuses 2 Bash "$MERGE"
-err_has himmel-session-valid-go-no-pin-refuses "must pin"
-HIMMEL_REPO="$HIMMEL" t himmel-session-valid-go-wrong-pin-refuses 2 Bash "$MERGE --match-head-commit def456"
-err_has himmel-session-valid-go-wrong-pin-refuses "does not match"
-printf 'pr=42\nhead=abc123\nby=me\nat=now\n' > "$GOROOT/.locks/go/42.abc123"
-HIMMEL_REPO="$HIMMEL" t himmel-session-go-without-mac-refuses 2 Bash "$PINNED"
-err_has himmel-session-go-without-mac-refuses "mac"
-printf 'pr=42\nhead=OLDSHA\nby=test\nat=now\nmac=%s\n' "$GO_MAC_42" > "$GOROOT/.locks/go/42.abc123"
-HIMMEL_REPO="$HIMMEL" t himmel-session-go-of-another-head-refuses 2 Bash "$PINNED"
-drop_go
+HIMMEL_REPO="$HIMMEL" t himmel-session-refuses 2 Bash "$PINNED"
+err_has himmel-session-refuses "$WHY"
+err_lacks himmel-session-refuses "chief-spawned worker"
+HIMMEL_REPO="$HIMMEL" t himmel-session-named-repo-refuses 2 Bash "$PINNED -R o/r"
+err_has himmel-session-named-repo-refuses "$WHY"
+HIMMEL_CONSOLE_LEG=0 HIMMEL_REPO="$HIMMEL" t himmel-session-falsy-marker-refuses 2 Bash "$PINNED"
+HIMMEL_CONSOLE_LEG=1 HIMMEL_REPO="$HIMMEL" t himmel-worker-refuses 2 Bash "$PINNED"
+err_has himmel-worker-refuses "chief-spawned worker"
+CR_MERGE_GATE_OK=1 CI_MERGE_GATE_OK=1 HIMMEL_REPO="$HIMMEL" t himmel-session-other-bypasses-refuses 2 Bash "$PINNED"
+err_has himmel-session-other-bypasses-refuses "$WHY"
 
 local n=0 url
 for url in git@github.com:O/R.git ssh://git@github.com/o/r https://github.com/o/r/ "" /srv/mirror/r.git; do
     n=$((n+1))
     harness_checkout "$TMP/harness-url-$n" "$url"
-    HIMMEL_REPO="$TMP/harness-url-$n" t "himmel-origin-form-$n-no-go-refuses" 2 Bash "$PINNED"
-    err_has "himmel-origin-form-$n-no-go-refuses" "no chief GO"
+    HIMMEL_REPO="$TMP/harness-url-$n" t "himmel-origin-form-$n-refuses" 2 Bash "$PINNED"
+    err_has "himmel-origin-form-$n-refuses" "$WHY"
 done
 
-for url in go.sh ready-check.sh worker-token.sh; do
+for url in chief-wait.sh ready-check.sh worker-token.sh; do
     harness_checkout "$TMP/harness-only-$url" https://github.com/o/r.git "$url"
-    HIMMEL_REPO="$TMP/harness-only-$url" t "himmel-known-by-$url-alone-no-go-refuses" 2 Bash "$PINNED"
-    err_has "himmel-known-by-$url-alone-no-go-refuses" "no chief GO"
+    HIMMEL_REPO="$TMP/harness-only-$url" t "himmel-known-by-$url-alone-refuses" 2 Bash "$PINNED"
+    err_has "himmel-known-by-$url-alone-refuses" "$WHY"
 done
 
-HIMMEL_REPO="$OTHER" t other-repository-no-go-allows 0 Bash "$PINNED"
+HIMMEL_REPO="$OTHER" t other-repository-allows 0 Bash "$PINNED"
 harness_checkout "$TMP/harness-bare" ""
 rm -r "$TMP/harness-bare/scripts/handover/chief-kit"
 HIMMEL_REPO="$TMP/harness-bare" t anchor-without-the-chief-kit-allows 0 Bash "$PINNED"
 HIMMEL_REPO="$OTHER" t other-repository-no-pin-still-refuses 2 Bash "$MERGE"
-err_lacks other-repository-no-pin-still-refuses "chief GO"
+err_lacks other-repository-no-pin-still-refuses "$WHY"
 
 harness_checkout "$TMP/clone" https://github.com/o/r.git
 git -C "$TMP/clone" -c user.name=t -c user.email=t@t commit -q --allow-empty -m one
 git -C "$TMP/clone" worktree add -q "$TMP/clone-tree" -b side
-PAYLOAD_CWD="$TMP/clone" t himmel-checkout-no-go-refuses 2 Bash "$PINNED"
-err_has himmel-checkout-no-go-refuses "no chief GO"
-PAYLOAD_CWD="$TMP/clone-tree" t himmel-worktree-no-go-refuses 2 Bash "$PINNED"
-err_has himmel-worktree-no-go-refuses "no chief GO"
-valid_go
-PAYLOAD_CWD="$TMP/clone-tree" t himmel-worktree-valid-go-allows 0 Bash "$PINNED"
-drop_go
+PAYLOAD_CWD="$TMP/clone" t himmel-checkout-refuses 2 Bash "$PINNED"
+err_has himmel-checkout-refuses "$WHY"
+PAYLOAD_CWD="$TMP/clone-tree" t himmel-worktree-refuses 2 Bash "$PINNED"
+err_has himmel-worktree-refuses "$WHY"
 
 mkdir -p "$HOME/.himmel"
 printf '{"policy":{"HIMMEL_MERGE_OWN_FORKS":"x/y"}}' > "$HOME/.himmel/config.json"
 if cd "$TMP/clone"; then
-    PAYLOAD_CWD="$TMP/clone" t himmel-checkout-named-repo-no-go-refuses 2 Bash "$PINNED -R o/r"
-    err_has himmel-checkout-named-repo-no-go-refuses "no chief GO"
-    PAYLOAD_CWD="$TMP/clone" GH_STUB_PR_NWO=x/y t own-fork-from-himmel-checkout-no-go-allows 0 Bash "$PINNED -R x/y"
+    PAYLOAD_CWD="$TMP/clone" t himmel-checkout-named-repo-refuses 2 Bash "$PINNED -R o/r"
+    err_has himmel-checkout-named-repo-refuses "$WHY"
+    PAYLOAD_CWD="$TMP/clone" GH_STUB_PR_NWO=x/y t own-fork-from-himmel-checkout-allows 0 Bash "$PINNED -R x/y"
     cd "$TMP/repo" || exit 1
 else
     fail=$((fail+1)); echo "FAIL setup: cannot enter the checkout"
@@ -898,7 +800,7 @@ if [ -s "$TMP/rule-chokepoint" ] && cmp -s "$TMP/rule-hook" "$TMP/rule-chokepoin
 else
     fail=$((fail+1)); echo "FAIL himmel-rule-equals-the-chokepoints-rule"
 fi
-unset HANDOVER_DIR GH_STUB_MODE
+unset GH_STUB_MODE
 }
 
 g_agy() {
@@ -915,12 +817,8 @@ agy_t() {
   if [ "$rc" = "$want" ]; then pass=$((pass+1)); echo "ok   $name"
   else fail=$((fail+1)); echo "FAIL $name (rc=$rc want=$want)"; sed 's/^/  err: /' "$TMP/err-$name"; fi
 }
-rm -f "$GOROOT/.locks/go/42.abc123"
-HANDOVER_DIR="$GOROOT" GH_STUB_MODE=clean agy_t agy-worker-no-go-blocks 2 "gh pr merge 42 --squash --match-head-commit abc123"
-grep -qi "no chief GO" "$TMP/err-agy-worker-no-go-blocks" || { echo "FAIL agy-worker-no-go reason missing"; fail=$((fail+1)); }
-printf 'pr=42\nhead=abc123\nby=test\nat=now\nmac=%s\n' "$GO_MAC_42" > "$GOROOT/.locks/go/42.abc123"
-HANDOVER_DIR="$GOROOT" GH_STUB_MODE=clean agy_t agy-worker-valid-go-allows 0 "gh pr merge 42 --squash --match-head-commit abc123"
-rm -f "$GOROOT/.locks/go/42.abc123"
+GH_STUB_MODE=clean agy_t agy-worker-refuses 2 "gh pr merge 42 --squash --match-head-commit abc123"
+err_has agy-worker-refuses "a worker merges no PR directly"
 AGY_NOGATE="$TMP/nogate-agy"
 mkdir -p "$AGY_NOGATE/scripts/hooks"
 cp -R "$SCRIPT_DIR/../lib" "$AGY_NOGATE/scripts/lib"
@@ -951,15 +849,13 @@ fi
 
 g_no_timeout() {
 go_fixture
-printf 'pr=42\nhead=abc123\nby=test\nat=now\nmac=%s\n' "$GO_MAC_42" > "$GOROOT/.locks/go/42.abc123"
 GO_TIMEOUT_START=$(date +%s)
-HIMMEL_CONSOLE_LEG=1 HANDOVER_DIR="$GOROOT" GH_STUB_MODE=repo-view-timeout t worker-nwo-timeout-blocks 2 Bash "gh pr merge 42 --squash --match-head-commit abc123"
+GH_STUB_MODE=repo-view-timeout t nwo-timeout-blocks 2 Bash "gh pr merge 42 --squash --match-head-commit abc123"
 GO_TIMEOUT_ELAPSED=$(( $(date +%s) - GO_TIMEOUT_START ))
 if [ "$GO_TIMEOUT_ELAPSED" -ge 15 ]; then
-    fail=$((fail+1)); echo "FAIL worker-nwo-timeout-blocks took ${GO_TIMEOUT_ELAPSED}s — the hook's own gh-repo-view timeout did not bound the stub's 30s sleep"
+    fail=$((fail+1)); echo "FAIL nwo-timeout-blocks took ${GO_TIMEOUT_ELAPSED}s — the hook's own gh-repo-view timeout did not bound the stub's 30s sleep"
 fi
-grep -qi "cannot resolve this repo" "$TMP/err-worker-nwo-timeout-blocks" || { echo "FAIL worker-nwo-timeout-blocks reason missing"; fail=$((fail+1)); }
-rm -f "$GOROOT/.locks/go/42.abc123"
+err_has nwo-timeout-blocks "cannot resolve this repo"
 
 NOTB_BIN="$TMP/bin-no-timeout"
 mkdir -p "$NOTB_BIN"
@@ -990,7 +886,6 @@ bounded_run() {
     return "$_rc"
 }
 
-printf 'pr=42\nhead=abc123\nby=test\nat=now\nmac=%s\n' "$GO_MAC_42" > "$GOROOT/.locks/go/42.abc123"
 
 RED_NOTB_ROOT="$TMP/no-timeout-red"
 mkdir -p "$RED_NOTB_ROOT/scripts/hooks" "$RED_NOTB_ROOT/scripts/lib"
@@ -1050,428 +945,38 @@ else
 fi
 
 GREEN_NOTB_START=$(date +%s)
-PATH="$NOTB_PATH" HIMMEL_CONSOLE_LEG=1 HANDOVER_DIR="$GOROOT" GH_STUB_MODE=repo-view-timeout \
-    t worker-no-timeout-bin-hang-blocks 2 Bash "gh pr merge 42 --squash --match-head-commit abc123"
+PATH="$NOTB_PATH" GH_STUB_MODE=repo-view-timeout \
+    t no-timeout-bin-hang-blocks 2 Bash "gh pr merge 42 --squash --match-head-commit abc123"
 GREEN_NOTB_ELAPSED=$(( $(date +%s) - GREEN_NOTB_START ))
 if [ "$GREEN_NOTB_ELAPSED" -ge 15 ]; then
-    fail=$((fail+1)); echo "FAIL worker-no-timeout-bin-hang-blocks took ${GREEN_NOTB_ELAPSED}s — the bash-native bound did not cap the hang without a timeout binary"
+    fail=$((fail+1)); echo "FAIL no-timeout-bin-hang-blocks took ${GREEN_NOTB_ELAPSED}s — the bash-native bound did not cap the hang without a timeout binary"
 fi
-grep -qi "cannot resolve this repo" "$TMP/err-worker-no-timeout-bin-hang-blocks" || { echo "FAIL worker-no-timeout-bin-hang-blocks reason missing"; fail=$((fail+1)); }
-rm -f "$GOROOT/.locks/go/42.abc123"
+grep -qi "cannot resolve this repo" "$TMP/err-no-timeout-bin-hang-blocks" || { echo "FAIL no-timeout-bin-hang-blocks reason missing"; fail=$((fail+1)); }
 
-printf 'pr=42\nhead=abc123\nby=test\nat=now\nmac=%s\n' "$GO_MAC_42" > "$GOROOT/.locks/go/42.abc123"
-PATH="$NOTB_PATH" HIMMEL_CONSOLE_LEG=1 HANDOVER_DIR="$GOROOT" GH_STUB_MODE=clean \
-    t worker-no-timeout-bin-clean-allows 0 Bash "gh pr merge 42 --squash --match-head-commit abc123"
-rm -f "$GOROOT/.locks/go/42.abc123"
-
-NOGOMAC_GOGATE="$TMP/go-gate-no-go-mac.sh"
-cat > "$NOGOMAC_GOGATE" <<'EOF'
-#!/usr/bin/env bash
-chief_worker() { return 0; }
-go_gate() { echo "stub allow — go_mac never defined"; return 0; }
-EOF
-NOGOMAC_ROOT="$TMP/no-go-mac-hook"
-mkdir -p "$NOGOMAC_ROOT/scripts/hooks" "$NOGOMAC_ROOT/scripts/lib"
-cp "$HOOK" "$NOGOMAC_ROOT/scripts/hooks/block-unresolved-cr-merge.sh"
-cp_crgate_deps "$NOGOMAC_ROOT/scripts/lib"
-cp "$SCRIPT_DIR/../lib/ci-green-gate.sh" "$NOGOMAC_ROOT/scripts/lib/ci-green-gate.sh"
-cp "$SCRIPT_DIR/../lib/handover-path.sh" "$NOGOMAC_ROOT/scripts/lib/handover-path.sh"
-cp "$NOGOMAC_GOGATE" "$NOGOMAC_ROOT/scripts/lib/go-gate.sh"
-NOGOMAC_PAYLOAD="$TMP/no-go-mac-payload.json"
-payload Bash "gh pr merge 42 --squash --match-head-commit abc123" > "$NOGOMAC_PAYLOAD"
-NOGOMAC_OUT="$TMP/no-go-mac-out"; NOGOMAC_ERR="$TMP/no-go-mac-err"
-HIMMEL_CONSOLE_LEG=1 HANDOVER_DIR="$GOROOT" GH_STUB_MODE=clean GH_STUB_LOG="$TMP/calls-no-go-mac.log" \
-    bash "$NOGOMAC_ROOT/scripts/hooks/block-unresolved-cr-merge.sh" < "$NOGOMAC_PAYLOAD" > "$NOGOMAC_OUT" 2>"$NOGOMAC_ERR"
-nogomac_rc=$?
-if [ "$nogomac_rc" -eq 2 ] && grep -qi "go_gate is not defined" "$NOGOMAC_ERR"; then
-    pass=$((pass+1)); echo "ok   go-gate-stub-without-go-mac-refuses"
-else
-    fail=$((fail+1)); echo "FAIL go-gate-stub-without-go-mac-refuses rc=$nogomac_rc (want 2, 'go_gate is not defined' on stderr) err=$(cat "$NOGOMAC_ERR")"
-fi
+PATH="$NOTB_PATH" GH_STUB_MODE=clean \
+    t no-timeout-bin-clean-allows 0 Bash "gh pr merge 42 --squash --match-head-commit abc123"
 }
 
-g_red_control() {
-go_fixture
-RESOLVE_ROOT_ANCHOR="$TMP/resolve-root-anchor"
-mkdir -p "$RESOLVE_ROOT_ANCHOR/scripts/hooks" "$RESOLVE_ROOT_ANCHOR/scripts/lib"
-cp_crgate_deps "$RESOLVE_ROOT_ANCHOR/scripts/lib"
-cp "$SCRIPT_DIR/../lib/ci-green-gate.sh" "$RESOLVE_ROOT_ANCHOR/scripts/lib/ci-green-gate.sh"
-cp "$SCRIPT_DIR/../lib/handover-path.sh" "$RESOLVE_ROOT_ANCHOR/scripts/lib/handover-path.sh"
-cp "$SCRIPT_DIR/../lib/go-gate.sh" "$RESOLVE_ROOT_ANCHOR/scripts/lib/go-gate.sh"
-cp "$SCRIPT_DIR/../lib/load-dotenv.sh" "$RESOLVE_ROOT_ANCHOR/scripts/lib/load-dotenv.sh"
-TRUE_ROOT="$TMP/true-handover-root"
-mkdir -p "$TRUE_ROOT/.locks/go"
-printf 'HANDOVER_DIR=%s\n' "$TRUE_ROOT" > "$RESOLVE_ROOT_ANCHOR/.env"
-printf 'pr=42\nhead=abc123\nby=test\nat=now\nmac=%s\n' "$GO_MAC_42" > "$TRUE_ROOT/.locks/go/42.abc123"
-cp "$CRIT_LEDGER" "$TMP/.git/cr-critic-scores.jsonl"
-RESOLVE_ROOT_PAYLOAD="$TMP/resolve-root-payload.json"
-payload Bash "gh pr merge 42 --squash --match-head-commit abc123" > "$RESOLVE_ROOT_PAYLOAD"
-
-cp "$SCRIPT_DIR/fixtures/red-control/block-unresolved-cr-merge.pre-gen1.sh" \
-    "$RESOLVE_ROOT_ANCHOR/scripts/hooks/block-unresolved-cr-merge.sh"
-RESOLVE_ROOT_PRE_OUT="$TMP/resolve-root-pre-out"; RESOLVE_ROOT_PRE_ERR="$TMP/resolve-root-pre-err"
-( unset HANDOVER_DIR HIMMEL_REPO; cd "$RESOLVE_ROOT_ANCHOR" && \
-    HIMMEL_CONSOLE_LEG=1 GH_STUB_MODE=clean GH_STUB_LOG="$TMP/calls-resolve-root-pre.log" \
-    bash scripts/hooks/block-unresolved-cr-merge.sh < "$RESOLVE_ROOT_PAYLOAD" \
-    > "$RESOLVE_ROOT_PRE_OUT" 2>"$RESOLVE_ROOT_PRE_ERR" )
-resolve_root_pre_rc=$?
-if [ "$resolve_root_pre_rc" -eq 2 ] && grep -q "has no chief GO" "$RESOLVE_ROOT_PRE_ERR" \
-    && ! grep -q "cannot load scripts/lib/go-gate.sh" "$RESOLVE_ROOT_PRE_ERR"; then
-    pass=$((pass+1)); echo "ok   red-control-resolve-root-pre-fix-false-refuses"
-else
-    fail=$((fail+1)); echo "FAIL red-control-resolve-root-pre-fix-false-refuses rc=$resolve_root_pre_rc (want 2) err=$(cat "$RESOLVE_ROOT_PRE_ERR")"
+g_broken_go_gate() {
+local lib root HOOK="$HOOK"
+mkdir -p "$TMP/broken"
+sed '/^}/q' "$SCRIPT_DIR/../lib/go-gate.sh" > "$TMP/broken/truncated.sh"
+printf 'if this is not valid bash (((\n' > "$TMP/broken/unparseable.sh"
+if ! grep -q '^chief_worker()' "$TMP/broken/truncated.sh" || grep -q '^trust_path_check()' "$TMP/broken/truncated.sh"; then
+    fail=$((fail+1)); echo "FAIL setup: the cut at go-gate.sh's first closing brace no longer holds chief_worker without trust_path_check"
 fi
-
-cp "$HOOK" "$RESOLVE_ROOT_ANCHOR/scripts/hooks/block-unresolved-cr-merge.sh"
-RESOLVE_ROOT_POST_OUT="$TMP/resolve-root-post-out"; RESOLVE_ROOT_POST_ERR="$TMP/resolve-root-post-err"
-( unset HANDOVER_DIR HIMMEL_REPO; cd "$RESOLVE_ROOT_ANCHOR" && \
-    HIMMEL_CONSOLE_LEG=1 GH_STUB_MODE=clean GH_STUB_LOG="$TMP/calls-resolve-root-post.log" \
-    bash scripts/hooks/block-unresolved-cr-merge.sh < "$RESOLVE_ROOT_PAYLOAD" \
-    > "$RESOLVE_ROOT_POST_OUT" 2>"$RESOLVE_ROOT_POST_ERR" )
-resolve_root_post_rc=$?
-if [ "$resolve_root_post_rc" -eq 0 ]; then
-    pass=$((pass+1)); echo "ok   red-control-resolve-root-post-fix-allows"
-else
-    fail=$((fail+1)); echo "FAIL red-control-resolve-root-post-fix-allows rc=$resolve_root_post_rc (want 0) err=$(cat "$RESOLVE_ROOT_POST_ERR")"
-fi
-rm -f "$TRUE_ROOT/.locks/go/42.abc123"
-
-export RED_CONTROL_TMPDIR="$TMP"
-# shellcheck source=scripts/lib/red-control.sh
-# shellcheck disable=SC1091
-. "$SCRIPT_DIR/../lib/red-control.sh"
-
-PRE_FIX_SHA=6ac483e4ad49d66e5760a2ea632871bcab029576
-PRE_FIX_PAYLOAD="$TMP/red-control-payload.json"
-payload Bash "gh pr merge 42 --squash" > "$PRE_FIX_PAYLOAD"
-
-PRE_FIX_ROOT="$TMP/pre-fix-hook"
-mkdir -p "$PRE_FIX_ROOT/scripts/hooks" "$PRE_FIX_ROOT/scripts/lib"
-cp "$SCRIPT_DIR/fixtures/red-control/block-unresolved-cr-merge.pre-fix.sh" \
-    "$PRE_FIX_ROOT/scripts/hooks/block-unresolved-cr-merge.sh" 2>/dev/null
-cp_crgate_deps "$PRE_FIX_ROOT/scripts/lib"
-cp "$SCRIPT_DIR/../lib/ci-green-gate.sh" "$PRE_FIX_ROOT/scripts/lib/ci-green-gate.sh"
-cat > "$PRE_FIX_ROOT/run.sh" <<RUNEOF
-#!/usr/bin/env bash
-bash "$PRE_FIX_ROOT/scripts/hooks/block-unresolved-cr-merge.sh" < "$PRE_FIX_PAYLOAD"
-echo "rc=\$?"
-RUNEOF
-chmod +x "$PRE_FIX_ROOT/run.sh"
-
-if [ ! -s "$PRE_FIX_ROOT/scripts/hooks/block-unresolved-cr-merge.sh" ]; then
-    fail=$((fail+1)); echo "FAIL red-control setup: could not extract the pre-fix hook from base $PRE_FIX_SHA"
-else
-    red_control_run \
-        --env HIMMEL_CONSOLE_LEG=1 --env "HANDOVER_DIR=$GOROOT" --env GH_STUB_MODE=clean \
-        --env "GH_STUB_LOG=$TMP/calls-red-control-pre.log" \
-        -- bash "$PRE_FIX_ROOT/run.sh"
-    if red_control_assert --label "ACME-3142-RC" --expect-rc 0 \
-        --observed     "$RED_CONTROL_OUT" \
-        --expect-wrong "rc=0" \
-        --correct      "rc=2" \
-        --note "pre-fix block-unresolved-cr-merge.sh (base $PRE_FIX_SHA) had no chief-GO gate at all, so it let a chief-spawned worker with NO GO file merge straight through; the shipped hook's worker-no-go-blocks case (above, same fixture) refuses it"
-    then
-        pass=$((pass+1)); echo "ok   red-control-pre-fix-allowed-post-fix-refuses"
-    else
-        fail=$((fail+1)); echo "FAIL red-control-pre-fix-allowed-post-fix-refuses"
-    fi
-fi
-
-PRE_PIN_SHA=ef6f995aabf01bae0e19a1cefa04de2ae2977d18
-PRE_PIN_PAYLOAD="$TMP/red-control-pin-payload.json"
-payload Bash "gh pr merge 42 --squash" > "$PRE_PIN_PAYLOAD"
-
-PRE_PIN_ROOT="$TMP/pre-pin-hook"
-mkdir -p "$PRE_PIN_ROOT/scripts/hooks" "$PRE_PIN_ROOT/scripts/lib"
-cp "$SCRIPT_DIR/fixtures/red-control/block-unresolved-cr-merge.pre-pin.sh" \
-    "$PRE_PIN_ROOT/scripts/hooks/block-unresolved-cr-merge.sh" 2>/dev/null
-cp_crgate_deps "$PRE_PIN_ROOT/scripts/lib"
-cp "$SCRIPT_DIR/../lib/ci-green-gate.sh" "$PRE_PIN_ROOT/scripts/lib/ci-green-gate.sh"
-cp "$SCRIPT_DIR/../lib/go-gate.sh" "$PRE_PIN_ROOT/scripts/lib/go-gate.sh"
-cp "$SCRIPT_DIR/../lib/handover-path.sh" "$PRE_PIN_ROOT/scripts/lib/handover-path.sh"
-
-cat > "$PRE_PIN_ROOT/run.sh" <<RUNEOF
-#!/usr/bin/env bash
-bash "$PRE_PIN_ROOT/scripts/hooks/block-unresolved-cr-merge.sh" < "$PRE_PIN_PAYLOAD"
-echo "rc=\$?"
-RUNEOF
-chmod +x "$PRE_PIN_ROOT/run.sh"
-
-printf 'pr=42\nhead=abc123\nby=test\nat=now\nmac=%s\n' "$GO_MAC_42" > "$GOROOT/.locks/go/42.abc123"
-if [ ! -s "$PRE_PIN_ROOT/scripts/hooks/block-unresolved-cr-merge.sh" ]; then
-    fail=$((fail+1)); echo "FAIL red-control setup: could not extract the pre-pin hook from head $PRE_PIN_SHA"
-else
-    red_control_run \
-        --env HIMMEL_CONSOLE_LEG=1 --env "HANDOVER_DIR=$GOROOT" --env GH_STUB_MODE=clean \
-        --env "GH_STUB_LOG=$TMP/calls-red-control-pin.log" \
-        -- bash "$PRE_PIN_ROOT/run.sh"
-    if red_control_assert --label "ACME-3142-PIN-RC" --expect-rc 0 \
-        --observed     "$RED_CONTROL_OUT" \
-        --expect-wrong "rc=0" \
-        --correct      "rc=2" \
-        --note "pre-pin block-unresolved-cr-merge.sh (head $PRE_PIN_SHA) confirmed a GO was bound to \$go_sha but never checked the merge command's own --match-head-commit, so a worker with a valid GO and no pin at all merged straight through; the shipped hook's worker-valid-go-no-pin-blocks case (above, same fixture) refuses it"
-    then
-        pass=$((pass+1)); echo "ok   red-control-pin-pre-fix-allowed-post-fix-refuses"
-    else
-        fail=$((fail+1)); echo "FAIL red-control-pin-pre-fix-allowed-post-fix-refuses"
-    fi
-fi
-rm -f "$GOROOT/.locks/go/42.abc123"
-
-fixture_no_go_row() {
-    local root="$TMP/no-go-$1" err="$TMP/no-go-$1.err" rc
-    mkdir -p "$root/scripts/hooks" "$root/scripts/lib"
-    cp "$SCRIPT_DIR/fixtures/red-control/block-unresolved-cr-merge.$1.sh" \
-        "$root/scripts/hooks/block-unresolved-cr-merge.sh"
+for lib in truncated unparseable; do
+    root="$TMP/broken-$lib"
+    mkdir -p "$root/scripts/hooks"
+    cp -R "$SCRIPT_DIR/../lib" "$root/scripts/lib"
     cp_crgate_deps "$root/scripts/lib"
-    cp "$SCRIPT_DIR/../lib/ci-green-gate.sh" "$SCRIPT_DIR/../lib/go-gate.sh" "$SCRIPT_DIR/../lib/handover-path.sh" "$root/scripts/lib/"
-    HIMMEL_CONSOLE_LEG=1 HANDOVER_DIR="$GOROOT" GH_STUB_MODE=clean GH_STUB_LOG="$TMP/calls-no-go-$1.log" bash "$root/scripts/hooks/block-unresolved-cr-merge.sh" < "$RESOLVE_ROOT_PAYLOAD" >/dev/null 2>"$err" # old-term-ok: the frozen fixture reads this name
-    rc=$?
-    if [ "$rc" -eq 2 ] && grep -q "has no chief GO" "$err"; then
-        pass=$((pass+1)); echo "ok   red-control-$1-fixture-reaches-go-gate"
-    else
-        fail=$((fail+1)); echo "FAIL red-control-$1-fixture-reaches-go-gate rc=$rc (want 2, 'has no chief GO' on stderr) err=$(< "$err")"
-    fi
-}
-fixture_no_go_row pre-pin
-fixture_no_go_row pre-rc127-fix
-fixture_no_go_row pre-rc4-fix
-
-TRUNC_GOGATE="$TMP/go-gate-truncated.sh"
-sed '/^}/q' "$SCRIPT_DIR/../lib/go-gate.sh" > "$TRUNC_GOGATE"
-if grep -q '^go_gate()' "$TRUNC_GOGATE"; then
-    fail=$((fail+1)); echo "FAIL red-control setup: the cut at go-gate.sh's first closing brace still defines go_gate, so this control no longer exercises a missing-symbol source"
-elif ! grep -q '^chief_worker()' "$TRUNC_GOGATE"; then
-    fail=$((fail+1)); echo "FAIL red-control setup: go-gate.sh's chief_worker() is not before its first closing brace — the truncated copy would fail the new chief_worker lib-missing check instead of exercising the go_gate missing-symbol source this control targets"
-else
-    RC127_PAYLOAD="$TMP/red-control-rc127-payload.json"
-    payload Bash "gh pr merge 42 --squash --match-head-commit abc123" > "$RC127_PAYLOAD"
-
-    PRE_RC127_SHA=6749462a6c22911d748b8a39254fbd86bdf14ece
-    PRE_RC127_ROOT="$TMP/pre-rc127-hook"
-    mkdir -p "$PRE_RC127_ROOT/scripts/hooks" "$PRE_RC127_ROOT/scripts/lib"
-    cp "$SCRIPT_DIR/fixtures/red-control/block-unresolved-cr-merge.pre-rc127-fix.sh" \
-        "$PRE_RC127_ROOT/scripts/hooks/block-unresolved-cr-merge.sh" 2>/dev/null
-    cp_crgate_deps "$PRE_RC127_ROOT/scripts/lib"
-    cp "$SCRIPT_DIR/../lib/ci-green-gate.sh" "$PRE_RC127_ROOT/scripts/lib/ci-green-gate.sh"
-    cp "$SCRIPT_DIR/../lib/handover-path.sh" "$PRE_RC127_ROOT/scripts/lib/handover-path.sh"
-    cp "$TRUNC_GOGATE" "$PRE_RC127_ROOT/scripts/lib/go-gate.sh"
-
-    cat > "$PRE_RC127_ROOT/run.sh" <<RUNEOF
-#!/usr/bin/env bash
-bash "$PRE_RC127_ROOT/scripts/hooks/block-unresolved-cr-merge.sh" < "$RC127_PAYLOAD"
-echo "rc=\$?"
-RUNEOF
-    chmod +x "$PRE_RC127_ROOT/run.sh"
-
-    if [ ! -s "$PRE_RC127_ROOT/scripts/hooks/block-unresolved-cr-merge.sh" ]; then
-        fail=$((fail+1)); echo "FAIL red-control setup: could not extract the pre-rc127-fix hook from head $PRE_RC127_SHA"
-    else
-        red_control_run \
-            --env HIMMEL_CONSOLE_LEG=1 --env "HANDOVER_DIR=$GOROOT" --env GH_STUB_MODE=clean \
-            --env "GH_STUB_LOG=$TMP/calls-red-control-rc127.log" \
-            -- bash "$PRE_RC127_ROOT/run.sh"
-        if red_control_assert --label "ACME-3142-RC127-RC" --expect-rc 0 \
-            --observed     "$RED_CONTROL_OUT" \
-            --expect-wrong "rc=0" \
-            --correct      "rc=2" \
-            --note "pre-round-3-fix block-unresolved-cr-merge.sh (head $PRE_RC127_SHA) tested go_rc = \"2\" only; a truncated go-gate.sh sources cleanly but never defines go_gate, so the call fails with rc=127 (command not found), the test is false, and the hook falls through to a pin check it can satisfy with its own gh pr view read — no GO file needed at all"
-        then
-            pass=$((pass+1)); echo "ok   red-control-rc127-pre-fix-allowed"
-        else
-            fail=$((fail+1)); echo "FAIL red-control-rc127-pre-fix-allowed"
-        fi
-    fi
-
-    POST_RC127_ROOT="$TMP/post-rc127-hook"
-    mkdir -p "$POST_RC127_ROOT/scripts/hooks" "$POST_RC127_ROOT/scripts/lib"
-    cp "$HOOK" "$POST_RC127_ROOT/scripts/hooks/block-unresolved-cr-merge.sh"
-    cp_crgate_deps "$POST_RC127_ROOT/scripts/lib"
-    cp "$SCRIPT_DIR/../lib/ci-green-gate.sh" "$POST_RC127_ROOT/scripts/lib/ci-green-gate.sh"
-    cp "$SCRIPT_DIR/../lib/handover-path.sh" "$POST_RC127_ROOT/scripts/lib/handover-path.sh"
-    cp "$TRUNC_GOGATE" "$POST_RC127_ROOT/scripts/lib/go-gate.sh"
-
-    POST_RC127_OUT="$TMP/post-rc127-out"
-    POST_RC127_ERR="$TMP/post-rc127-err"
-    HIMMEL_CONSOLE_LEG=1 HANDOVER_DIR="$GOROOT" GH_STUB_MODE=clean \
-        GH_STUB_LOG="$TMP/calls-red-control-rc127-post.log" \
-        bash "$POST_RC127_ROOT/scripts/hooks/block-unresolved-cr-merge.sh" \
-        < "$RC127_PAYLOAD" > "$POST_RC127_OUT" 2>"$POST_RC127_ERR"
-    post_rc127_rc=$?
-    if [ "$post_rc127_rc" -eq 2 ] && grep -qi "not defined" "$POST_RC127_ERR"; then
-        pass=$((pass+1)); echo "ok   red-control-rc127-post-fix-refuses"
-    else
-        fail=$((fail+1)); echo "FAIL red-control-rc127-post-fix-refuses rc=$post_rc127_rc (want 2, stderr naming 'not defined')"
-    fi
-fi
-
-BROKEN_GOGATE="$TMP/go-gate-unparseable.sh"
-printf '#!/usr/bin/env bash\nif this is not valid bash (((\n' > "$BROKEN_GOGATE"
-BROKEN_GOGATE_ROOT="$TMP/broken-gogate-hook"
-mkdir -p "$BROKEN_GOGATE_ROOT/scripts/hooks" "$BROKEN_GOGATE_ROOT/scripts/lib"
-cp "$HOOK" "$BROKEN_GOGATE_ROOT/scripts/hooks/block-unresolved-cr-merge.sh"
-cp_crgate_deps "$BROKEN_GOGATE_ROOT/scripts/lib"
-cp "$SCRIPT_DIR/../lib/ci-green-gate.sh" "$BROKEN_GOGATE_ROOT/scripts/lib/ci-green-gate.sh"
-cp "$SCRIPT_DIR/../lib/handover-path.sh" "$BROKEN_GOGATE_ROOT/scripts/lib/handover-path.sh"
-cp "$BROKEN_GOGATE" "$BROKEN_GOGATE_ROOT/scripts/lib/go-gate.sh"
-
-BROKEN_GOGATE_PAYLOAD="$TMP/broken-gogate-payload.json"
-payload Bash "gh pr merge 42 --squash" > "$BROKEN_GOGATE_PAYLOAD"
-
-BROKEN_GOGATE_NONLEG_OUT="$TMP/broken-gogate-nonleg-out"
-BROKEN_GOGATE_NONLEG_ERR="$TMP/broken-gogate-nonleg-err"
-GH_STUB_MODE=clean GH_STUB_LOG="$TMP/calls-broken-gogate-nonleg.log" \
-    bash "$BROKEN_GOGATE_ROOT/scripts/hooks/block-unresolved-cr-merge.sh" \
-    < "$BROKEN_GOGATE_PAYLOAD" > "$BROKEN_GOGATE_NONLEG_OUT" 2>"$BROKEN_GOGATE_NONLEG_ERR"
-broken_gogate_nonleg_rc=$?
-if [ "$broken_gogate_nonleg_rc" -eq 2 ] && grep -q "cannot load trust_path_check" "$BROKEN_GOGATE_NONLEG_ERR" \
-        && ! grep -q "chief-worker marker" "$BROKEN_GOGATE_NONLEG_ERR"; then
-    pass=$((pass+1)); echo "ok   broken-go-gate-nonleg-refused-by-trust-gate-only"
-else
-    fail=$((fail+1)); echo "FAIL broken-go-gate-nonleg-refused-by-trust-gate-only rc=$broken_gogate_nonleg_rc (want 2, gate 4's 'cannot load trust_path_check', not gate 3's marker refusal) err=$(cat "$BROKEN_GOGATE_NONLEG_ERR")"
-fi
-
-BROKEN_GOGATE_WORKER_OUT="$TMP/broken-gogate-worker-out"
-BROKEN_GOGATE_WORKER_ERR="$TMP/broken-gogate-worker-err"
-HIMMEL_CONSOLE_LEG=1 GH_STUB_MODE=clean GH_STUB_LOG="$TMP/calls-broken-gogate-worker.log" \
-    bash "$BROKEN_GOGATE_ROOT/scripts/hooks/block-unresolved-cr-merge.sh" \
-    < "$BROKEN_GOGATE_PAYLOAD" > "$BROKEN_GOGATE_WORKER_OUT" 2>"$BROKEN_GOGATE_WORKER_ERR"
-broken_gogate_worker_rc=$?
-if [ "$broken_gogate_worker_rc" -eq 2 ] && grep -qi "cannot load" "$BROKEN_GOGATE_WORKER_ERR"; then
-    pass=$((pass+1)); echo "ok   broken-go-gate-worker-still-fails-closed"
-else
-    fail=$((fail+1)); echo "FAIL broken-go-gate-worker-still-fails-closed rc=$broken_gogate_worker_rc (want 2, 'cannot load' on stderr) err=$(cat "$BROKEN_GOGATE_WORKER_ERR")"
-fi
-
-PRE_RC4_SHA=6fe4ad205612f59c71c8354ff9f5981c5d23bb5f
-RC4_PAYLOAD="$TMP/red-control-rc4-payload.json"
-payload Bash "gh pr merge 42 --squash --match-head-commit abc123" > "$RC4_PAYLOAD"
-
-rc4_extract_hook() {
-    mkdir -p "$1/scripts/hooks" "$1/scripts/lib"
-    cp "$SCRIPT_DIR/fixtures/red-control/block-unresolved-cr-merge.pre-rc4-fix.sh" \
-        "$1/scripts/hooks/block-unresolved-cr-merge.sh" 2>/dev/null
-    cp_crgate_deps "$1/scripts/lib"
-    cp "$SCRIPT_DIR/../lib/ci-green-gate.sh" "$1/scripts/lib/ci-green-gate.sh"
-    cp "$SCRIPT_DIR/../lib/handover-path.sh" "$1/scripts/lib/handover-path.sh"
-    cp "$TRUNC_GOGATE" "$1/scripts/lib/go-gate.sh"
-}
-
-if [ ! -s "$TRUNC_GOGATE" ] || grep -q '^go_gate()' "$TRUNC_GOGATE"; then
-    fail=$((fail+1)); echo "FAIL red-control setup: TRUNC_GOGATE unusable for round-4 controls"
-else
-    RC4A_BIN="$TMP/rc4a-bin"
-    mkdir -p "$RC4A_BIN"
-    cat > "$RC4A_BIN/go_gate" <<'EOF'
-#!/usr/bin/env bash
-exit 0
-EOF
-    chmod +x "$RC4A_BIN/go_gate"
-
-    PRE_RC4A_ROOT="$TMP/pre-rc4a-hook"
-    rc4_extract_hook "$PRE_RC4A_ROOT"
-    if [ ! -s "$PRE_RC4A_ROOT/scripts/hooks/block-unresolved-cr-merge.sh" ]; then
-        fail=$((fail+1)); echo "FAIL red-control setup: could not extract the pre-rc4-fix hook from head $PRE_RC4_SHA"
-    else
-        cat > "$PRE_RC4A_ROOT/run.sh" <<RUNEOF
-#!/usr/bin/env bash
-bash "$PRE_RC4A_ROOT/scripts/hooks/block-unresolved-cr-merge.sh" < "$RC4_PAYLOAD"
-echo "rc=\$?"
-RUNEOF
-        chmod +x "$PRE_RC4A_ROOT/run.sh"
-        red_control_run \
-            --env HIMMEL_CONSOLE_LEG=1 --env "HANDOVER_DIR=$GOROOT" --env GH_STUB_MODE=clean \
-            --env "GH_STUB_LOG=$TMP/calls-red-control-rc4a.log" \
-            --env "PATH=$RC4A_BIN:$PATH" \
-            -- bash "$PRE_RC4A_ROOT/run.sh"
-        if red_control_assert --label "ACME-3142-RC4A-RC" --expect-rc 0 \
-            --observed     "$RED_CONTROL_OUT" \
-            --expect-wrong "rc=0" \
-            --correct      "rc=2" \
-            --note "round-3-shipped block-unresolved-cr-merge.sh (head $PRE_RC4_SHA) used \`command -v go_gate\`, which finds a PATH executable named go_gate exactly as readily as a sourced function; against a truncated go-gate.sh plus a PATH-executable go_gate that exits 0, the hook calls that executable, treats go_rc=0 as a real GO, and merges with no go_gate function ever having run"
-        then
-            pass=$((pass+1)); echo "ok   red-control-rc4a-pre-fix-allowed"
-        else
-            fail=$((fail+1)); echo "FAIL red-control-rc4a-pre-fix-allowed"
-        fi
-    fi
-
-    POST_RC4A_ROOT="$TMP/post-rc4a-hook"
-    mkdir -p "$POST_RC4A_ROOT/scripts/hooks" "$POST_RC4A_ROOT/scripts/lib"
-    cp "$HOOK" "$POST_RC4A_ROOT/scripts/hooks/block-unresolved-cr-merge.sh"
-    cp_crgate_deps "$POST_RC4A_ROOT/scripts/lib"
-    cp "$SCRIPT_DIR/../lib/ci-green-gate.sh" "$POST_RC4A_ROOT/scripts/lib/ci-green-gate.sh"
-    cp "$SCRIPT_DIR/../lib/handover-path.sh" "$POST_RC4A_ROOT/scripts/lib/handover-path.sh"
-    cp "$TRUNC_GOGATE" "$POST_RC4A_ROOT/scripts/lib/go-gate.sh"
-
-    POST_RC4A_OUT="$TMP/post-rc4a-out"
-    POST_RC4A_ERR="$TMP/post-rc4a-err"
-    HIMMEL_CONSOLE_LEG=1 HANDOVER_DIR="$GOROOT" GH_STUB_MODE=clean \
-        GH_STUB_LOG="$TMP/calls-red-control-rc4a-post.log" \
-        PATH="$RC4A_BIN:$PATH" \
-        bash "$POST_RC4A_ROOT/scripts/hooks/block-unresolved-cr-merge.sh" \
-        < "$RC4_PAYLOAD" > "$POST_RC4A_OUT" 2>"$POST_RC4A_ERR"
-    post_rc4a_rc=$?
-    if [ "$post_rc4a_rc" -eq 2 ] && grep -qi "not defined" "$POST_RC4A_ERR"; then
-        pass=$((pass+1)); echo "ok   red-control-rc4a-post-fix-refuses"
-    else
-        fail=$((fail+1)); echo "FAIL red-control-rc4a-post-fix-refuses rc=$post_rc4a_rc (want 2, stderr naming 'not defined')"
-    fi
-
-    # shellcheck disable=SC2329,SC2317  # invoked indirectly via export -f in a child bash process (rc4b fixture)
-    go_gate() { exit 0; }
-    export -f go_gate
-
-    PRE_RC4B_ROOT="$TMP/pre-rc4b-hook"
-    rc4_extract_hook "$PRE_RC4B_ROOT"
-    if [ ! -s "$PRE_RC4B_ROOT/scripts/hooks/block-unresolved-cr-merge.sh" ]; then
-        fail=$((fail+1)); echo "FAIL red-control setup: could not extract the pre-rc4-fix hook from head $PRE_RC4_SHA (control B)"
-    else
-        cat > "$PRE_RC4B_ROOT/run.sh" <<RUNEOF
-#!/usr/bin/env bash
-bash "$PRE_RC4B_ROOT/scripts/hooks/block-unresolved-cr-merge.sh" < "$RC4_PAYLOAD"
-echo "rc=\$?"
-RUNEOF
-        chmod +x "$PRE_RC4B_ROOT/run.sh"
-        red_control_run \
-            --env HIMMEL_CONSOLE_LEG=1 --env "HANDOVER_DIR=$GOROOT" --env GH_STUB_MODE=clean \
-            --env "GH_STUB_LOG=$TMP/calls-red-control-rc4b.log" \
-            -- bash "$PRE_RC4B_ROOT/run.sh"
-        if red_control_assert --label "ACME-3142-RC4B-RC" --expect-rc 0 \
-            --observed     "$RED_CONTROL_OUT" \
-            --expect-wrong "rc=0" \
-            --correct      "rc=2" \
-            --note "round-3-shipped block-unresolved-cr-merge.sh (head $PRE_RC4_SHA) used \`command -v go_gate\` with no unset -f before sourcing; an inherited export -f go_gate in the launching shell is a real bash function, so command -v finds it exactly like one the file just defined, and a truncated go-gate.sh never overrides it"
-        then
-            pass=$((pass+1)); echo "ok   red-control-rc4b-pre-fix-allowed"
-        else
-            fail=$((fail+1)); echo "FAIL red-control-rc4b-pre-fix-allowed"
-        fi
-    fi
-
-    POST_RC4B_ROOT="$TMP/post-rc4b-hook"
-    mkdir -p "$POST_RC4B_ROOT/scripts/hooks" "$POST_RC4B_ROOT/scripts/lib"
-    cp "$HOOK" "$POST_RC4B_ROOT/scripts/hooks/block-unresolved-cr-merge.sh"
-    cp_crgate_deps "$POST_RC4B_ROOT/scripts/lib"
-    cp "$SCRIPT_DIR/../lib/ci-green-gate.sh" "$POST_RC4B_ROOT/scripts/lib/ci-green-gate.sh"
-    cp "$SCRIPT_DIR/../lib/handover-path.sh" "$POST_RC4B_ROOT/scripts/lib/handover-path.sh"
-    cp "$TRUNC_GOGATE" "$POST_RC4B_ROOT/scripts/lib/go-gate.sh"
-
-    POST_RC4B_OUT="$TMP/post-rc4b-out"
-    POST_RC4B_ERR="$TMP/post-rc4b-err"
-    HIMMEL_CONSOLE_LEG=1 HANDOVER_DIR="$GOROOT" GH_STUB_MODE=clean \
-        GH_STUB_LOG="$TMP/calls-red-control-rc4b-post.log" \
-        bash "$POST_RC4B_ROOT/scripts/hooks/block-unresolved-cr-merge.sh" \
-        < "$RC4_PAYLOAD" > "$POST_RC4B_OUT" 2>"$POST_RC4B_ERR"
-    post_rc4b_rc=$?
-    if [ "$post_rc4b_rc" -eq 2 ] && grep -qi "not defined" "$POST_RC4B_ERR"; then
-        pass=$((pass+1)); echo "ok   red-control-rc4b-post-fix-refuses"
-    else
-        fail=$((fail+1)); echo "FAIL red-control-rc4b-post-fix-refuses rc=$post_rc4b_rc (want 2, stderr naming 'not defined')"
-    fi
-
-    unset -f go_gate
-fi
+    cp "$HOOK" "$root/scripts/hooks/block-unresolved-cr-merge.sh"
+    cp "$TMP/broken/$lib.sh" "$root/scripts/lib/go-gate.sh"
+    HOOK="$root/scripts/hooks/block-unresolved-cr-merge.sh"
+    GH_STUB_MODE=clean t "$lib-go-gate-refuses" 2 Bash "gh pr merge 42 --squash --match-head-commit abc123"
+    HIMMEL_CONSOLE_LEG=1 GH_STUB_MODE=clean t "$lib-go-gate-worker-refuses" 2 Bash "gh pr merge 42 --squash --match-head-commit abc123"
+    err_has "$lib-go-gate-refuses" "go-gate.sh"
+done
 }
 
 trust_fixture() {
@@ -1488,11 +993,6 @@ git -C "$TRUST_ANCHOR" -c user.name=t -c user.email=t@t commit -qm anchor
 git clone -q --bare "$TRUST_ANCHOR" "$TMP/trust-origin.git"
 git -C "$TRUST_ANCHOR" remote add origin https://github.com/o/r.git
 git -C "$TRUST_ANCHOR" config "url.$TMP/trust-origin.git.insteadOf" https://github.com/o/r.git
-TRUST_GO="$GOROOT/.locks/go/42.abc123"
-TRUST_MAC_42="$(bash -c '. "$1"; go_mac 42 abc123 o/r judge-3910' _ "$SCRIPT_DIR/../lib/go-gate.sh")"
-[ "${#TRUST_MAC_42}" -eq 64 ] || { fail=$((fail+1)); echo "FAIL setup: could not mint the trust-reviewed GO mac"; }
-write_ordinary_go() { printf 'pr=42\nhead=abc123\nby=test\nat=now\nmac=%s\n' "$GO_MAC_42" > "$TRUST_GO"; }
-write_trust_go() { printf 'pr=42\nhead=abc123\nby=test\nat=now\ntrust-reviewed=judge-3910\nmac=%s\n' "$TRUST_MAC_42" > "$TRUST_GO"; }
 PIN="gh pr merge 42 --squash --match-head-commit abc123"
 MAIN_HOOK="$HOOK"
 HOOK="$TRUST_ANCHOR/scripts/hooks/block-unresolved-cr-merge.sh"
@@ -1502,80 +1002,54 @@ HOOK="$TRUST_ANCHOR/scripts/hooks/block-unresolved-cr-merge.sh"
 g_trust_path() {
 trust_fixture
 cp "$SCRIPT_DIR/fixtures/red-control/block-unresolved-cr-merge.pre-gen3.sh" "$HOOK"
-write_ordinary_go
-HIMMEL_CONSOLE_LEG=1 HANDOVER_DIR="$GOROOT" GH_STUB_MODE=clean GH_STUB_TRUST_FILE=scripts/ci/run.sh \
-    t red-control-3910-pre-fix-worker-ordinary-go-allowed 0 Bash "$PIN"
-rm -f "$TRUST_GO"
 HANDOVER_DIR="$GOROOT" GH_STUB_MODE=clean GH_STUB_TRUST_FILE=scripts/ci/run.sh \
-    t red-control-3910-pre-fix-operator-no-go-allowed 0 Bash "$PIN"
+    t red-control-3910-pre-fix-operator-allowed 0 Bash "$PIN"
 cp "$MAIN_HOOK" "$HOOK"
 
-write_ordinary_go
-HIMMEL_CONSOLE_LEG=1 HANDOVER_DIR="$GOROOT" GH_STUB_MODE=clean GH_STUB_TRUST_FILE=scripts/ci/run.sh \
-    t trust-path-worker-ordinary-go-blocks 2 Bash "$PIN"
-grep -q "not trust-reviewed" "$TMP/err-trust-path-worker-ordinary-go-blocks" \
-    || { fail=$((fail+1)); echo "FAIL trust-path-worker-ordinary-go-blocks: reason does not name the missing trust review"; }
-HANDOVER_DIR="$GOROOT" GH_STUB_MODE=clean GH_STUB_TRUST_FILE=scripts/ci/run.sh \
-    t trust-path-operator-ordinary-go-blocks 2 Bash "$PIN"
-rm -f "$TRUST_GO"
-HANDOVER_DIR="$GOROOT" GH_STUB_MODE=clean GH_STUB_TRUST_FILE=scripts/ci/run.sh \
-    t trust-path-operator-no-go-blocks 2 Bash "$PIN"
-grep -q "no chief GO" "$TMP/err-trust-path-operator-no-go-blocks" \
-    || { fail=$((fail+1)); echo "FAIL trust-path-operator-no-go-blocks: reason does not name the missing GO"; }
-write_ordinary_go
-HANDOVER_DIR="$GOROOT" GH_STUB_MODE=clean GH_STUB_TRUST_FILE=docs/run.sh GH_STUB_TRUST_PREV=scripts/ci/run.sh \
+HIMMEL_CONSOLE_LEG=1 GH_STUB_MODE=clean GH_STUB_TRUST_FILE=scripts/ci/run.sh \
+    t trust-path-worker-blocks 2 Bash "$PIN"
+GH_STUB_MODE=clean GH_STUB_TRUST_FILE=scripts/ci/run.sh \
+    t trust-path-operator-blocks 2 Bash "$PIN"
+err_has trust-path-operator-blocks "touches CI trust path scripts/ci/run.sh"
+err_has trust-path-operator-blocks "a person merges it on GitHub"
+GH_STUB_MODE=clean GH_STUB_TRUST_FILE=docs/run.sh GH_STUB_TRUST_PREV=scripts/ci/run.sh \
     t trust-path-renamed-away-blocks 2 Bash "$PIN"
-grep -q "trust path scripts/ci/run.sh" "$TMP/err-trust-path-renamed-away-blocks" \
-    || { fail=$((fail+1)); echo "FAIL trust-path-renamed-away-blocks: reason does not name the matched old path"; }
-
-write_trust_go
-HIMMEL_CONSOLE_LEG=1 HANDOVER_DIR="$GOROOT" GH_STUB_MODE=clean GH_STUB_TRUST_FILE=scripts/ci/run.sh \
-    t trust-path-worker-trust-go-allows 0 Bash "$PIN"
-HANDOVER_DIR="$GOROOT" GH_STUB_MODE=clean GH_STUB_TRUST_FILE=scripts/ci/run.sh \
-    t trust-path-operator-trust-go-allows 0 Bash "$PIN"
-HANDOVER_DIR="$GOROOT" GH_STUB_MODE=clean GH_STUB_TRUST_FILE=scripts/ci/run.sh \
+err_has trust-path-renamed-away-blocks "trust path scripts/ci/run.sh"
+GH_STUB_MODE=clean GH_STUB_TRUST_FILE=scripts/ci/run.sh \
     t trust-path-operator-unpinned-blocks 2 Bash "gh pr merge 42 --squash"
-HANDOVER_DIR="$GOROOT" GH_STUB_MODE=clean GH_STUB_TRUST_FILE=scripts/ci/run.sh \
-    t trust-path-operator-wrong-pin-blocks 2 Bash "gh pr merge 42 --squash --match-head-commit def456"
 }
 
 g_trust_read() {
 trust_fixture
-write_ordinary_go
-HIMMEL_CONSOLE_LEG=1 HANDOVER_DIR="$GOROOT" GH_STUB_MODE=clean \
-    t non-trust-worker-ordinary-go-allows 0 Bash "$PIN"
-rm -f "$TRUST_GO"
-HANDOVER_DIR="$GOROOT" GH_STUB_MODE=clean \
-    t non-trust-operator-no-go-allows 0 Bash "gh pr merge 42 --squash --match-head-commit abc123"
+GH_STUB_MODE=clean \
+    t non-trust-operator-allows 0 Bash "gh pr merge 42 --squash --match-head-commit abc123"
 
-write_ordinary_go
-HIMMEL_CONSOLE_LEG=1 HANDOVER_DIR="$GOROOT" GH_STUB_MODE=clean GH_STUB_TRUST=list-fail \
-    t trust-list-unreadable-worker-blocks 2 Bash "$PIN"
-grep -q "cannot read scripts/ci/ci-trust-paths.txt" "$TMP/err-trust-list-unreadable-worker-blocks" \
-    || { fail=$((fail+1)); echo "FAIL trust-list-unreadable-worker-blocks: reason missing"; }
-HANDOVER_DIR="$GOROOT" GH_STUB_MODE=clean GH_STUB_TRUST=list-fail \
+GH_STUB_MODE=clean GH_STUB_TRUST=list-fail \
+    t trust-list-unreadable-pinned-blocks 2 Bash "$PIN"
+grep -q "cannot read scripts/ci/ci-trust-paths.txt" "$TMP/err-trust-list-unreadable-pinned-blocks" \
+    || { fail=$((fail+1)); echo "FAIL trust-list-unreadable-pinned-blocks: reason missing"; }
+GH_STUB_MODE=clean GH_STUB_TRUST=list-fail \
     t trust-list-unreadable-operator-blocks 2 Bash "gh pr merge 42 --squash"
-HIMMEL_CONSOLE_LEG=1 HANDOVER_DIR="$GOROOT" GH_STUB_MODE=clean GH_STUB_TRUST=files-fail \
-    t trust-files-unreadable-worker-blocks 2 Bash "$PIN"
-grep -q "cannot list PR #42's changed files" "$TMP/err-trust-files-unreadable-worker-blocks" \
-    || { fail=$((fail+1)); echo "FAIL trust-files-unreadable-worker-blocks: reason missing"; }
-HANDOVER_DIR="$GOROOT" GH_STUB_MODE=clean GH_STUB_TRUST=files-fail \
+GH_STUB_MODE=clean GH_STUB_TRUST=files-fail \
+    t trust-files-unreadable-pinned-blocks 2 Bash "$PIN"
+grep -q "cannot list PR #42's changed files" "$TMP/err-trust-files-unreadable-pinned-blocks" \
+    || { fail=$((fail+1)); echo "FAIL trust-files-unreadable-pinned-blocks: reason missing"; }
+GH_STUB_MODE=clean GH_STUB_TRUST=files-fail \
     t trust-files-unreadable-operator-blocks 2 Bash "gh pr merge 42 --squash"
-HANDOVER_DIR="$GOROOT" GH_STUB_MODE=clean GH_STUB_TRUST=list-404 \
+GH_STUB_MODE=clean GH_STUB_TRUST=list-404 \
     t trust-list-404-unproven-blocks 2 Bash "gh pr merge 42 --squash"
-HANDOVER_DIR="$GOROOT" GH_STUB_MODE=clean GH_STUB_DEFAULT_BRANCH='' \
+GH_STUB_MODE=clean GH_STUB_DEFAULT_BRANCH='' \
     t trust-default-branch-unreadable-blocks 2 Bash "gh pr merge 42 --squash"
 
-rm -f "$TRUST_GO"
-HANDOVER_DIR="$GOROOT" GH_STUB_MODE=clean GH_STUB_TRUST_FILE=scripts/ci/run.sh \
+GH_STUB_MODE=clean GH_STUB_TRUST_FILE=scripts/ci/run.sh \
     t trust-path-host-prefixed-repo-blocks 2 Bash "gh pr merge 42 --squash --match-head-commit abc123 -R github.com/o/r"
-grep -q "no chief GO" "$TMP/err-trust-path-host-prefixed-repo-blocks" \
+grep -q "touches CI trust path" "$TMP/err-trust-path-host-prefixed-repo-blocks" \
     || { fail=$((fail+1)); echo "FAIL trust-path-host-prefixed-repo-blocks: not refused by the trust gate"; }
-HANDOVER_DIR="$GOROOT" GH_STUB_MODE=clean GH_STUB_TRUST_FILE=scripts/ci/run.sh \
+GH_STUB_MODE=clean GH_STUB_TRUST_FILE=scripts/ci/run.sh \
     t trust-path-quoted-host-repo-blocks 2 Bash "gh pr merge --repo \\\"github.com/o/r\\\" 42 --squash --match-head-commit abc123"
 grep -q "single plain command" "$TMP/err-trust-path-quoted-host-repo-blocks" \
     || { fail=$((fail+1)); echo "FAIL trust-path-quoted-host-repo-blocks: a quoted repo is not refused by the plain-command rule"; }
-CR_MERGE_GATE_OK=1 HANDOVER_DIR="$GOROOT" GH_STUB_MODE=clean GH_STUB_PR_NWO=other/repo GH_STUB_TRUST_FILE=scripts/ci/run.sh \
+CR_MERGE_GATE_OK=1 GH_STUB_MODE=clean GH_STUB_PR_NWO=other/repo GH_STUB_TRUST_FILE=scripts/ci/run.sh \
     t trust-other-repo-not-adopted-allows 0 Bash "gh pr merge 42 --squash --repo other/repo --match-head-commit abc123"
 tp_rc=0
 tp_out=$(GH_STUB_MODE=clean GH_STUB_LOG="$TMP/calls-trust-lib.log" bash -c '. "$1/scripts/lib/go-gate.sh"; trust_path_check github.com/o/r 42 abc123 main "$1"' _ "$TRUST_ANCHOR" 2>&1) || tp_rc=$?
@@ -1589,7 +1063,7 @@ fi
 g_harness() {
 trust_fixture
 HARNESS="$TMP/harness"; ROOT_B="$TMP/root-b"
-mkdir -p "$HARNESS/scripts" "$ROOT_B/.locks/go"
+mkdir -p "$HARNESS/scripts" "$ROOT_B"
 cp -R "$SCRIPT_DIR/../lib" "$HARNESS/scripts/lib"
 cp_crgate_deps "$HARNESS/scripts/lib"
 printf 'HANDOVER_DIR=%s\n' "$ROOT_B" > "$HARNESS/.env"
@@ -1599,14 +1073,8 @@ git -C "$HARNESS" -c user.name=t -c user.email=t@t commit -qm harness
 git clone -q --bare "$HARNESS" "$TMP/harness-origin.git"
 git -C "$HARNESS" remote add origin https://github.com/h/himmel.git
 git -C "$HARNESS" config "url.$TMP/harness-origin.git.insteadOf" https://github.com/h/himmel.git
-rm -f "$TRUST_GO"
-printf 'pr=42\nhead=abc123\nby=test\nat=now\ntrust-reviewed=judge-3910\nmac=%s\n' "$TRUST_MAC_42" > "$ROOT_B/.locks/go/42.abc123"
 r8_hd=${HANDOVER_DIR-}; r8_hd_set=${HANDOVER_DIR+1}
 unset HANDOVER_DIR
-HIMMEL_REPO="$HARNESS" GH_STUB_MODE=clean GH_STUB_TRUST_FILE=scripts/ci/run.sh \
-    t r8-adopted-hook-reads-the-harness-go-root 0 Bash "$PIN"
-GH_STUB_MODE=clean GH_STUB_TRUST_FILE=scripts/ci/run.sh \
-    t r8-no-harness-anchor-finds-no-go 2 Bash "$PIN"
 HIMMEL_REPO="$HARNESS" GH_STUB_MODE=clean GH_STUB_TRUST=list-404 \
     GH_STUB_SETTINGS='{"env":{"HIMMEL_REPO":"/h"}}' \
     t r8-adopted-missing-list-refuses-without-core 2 Bash "$PIN"
@@ -1619,7 +1087,6 @@ else
     fail=$((fail+1)); echo "FAIL r8-merge-on-green-root-is-the-harness-env-root got '$r8_root' want '$ROOT_B'"
 fi
 [ -z "$r8_hd_set" ] || export HANDOVER_DIR="$r8_hd"
-rm -f "$ROOT_B/.locks/go/42.abc123"
 }
 
 g_interaction() {
@@ -1630,7 +1097,6 @@ HKLOG="$TMP/hk-helper.log"
 : > "$HKLOG"
 go_fixture
 export HANDOVER_DIR="$GOROOT"
-printf 'pr=42\nhead=abc123\nby=test\nat=now\nmac=%s\n' "$GO_MAC_42" > "$GOROOT/.locks/go/42.abc123"
 mkdir -p "$HK/scripts/handover/chief-kit"
 cp -R "$SCRIPT_DIR/../lib" "$HK/scripts/lib"
 cp_crgate_deps "$HK/scripts/lib"
@@ -1785,11 +1251,11 @@ lane pool xrepo &
 lane own_fork &
 lane read_failures lookup &
 lane detector plain_command &
-lane red_control missing_lib bitbucket &
+lane broken_go_gate missing_lib bitbucket &
 lane review_state agy &
-lane worker_go no_timeout &
+lane worker no_timeout &
 lane interaction &
-lane himmel_go &
+lane himmel &
 lane trust_path &
 lane trust_read harness &
 wait

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # evidence: the programs that approved or merged by themselves, their timer and their switch are gone and no live program or page names them; a worker's READY goes to the chief, and no program answers it with an approval of its own; the chief's duty list names the ready check as the next step; a pull request on one of our forks merges only when the chief's file says that its reader and its judge both answered none at exactly that head; the merge program takes no approval file any more; a copy of Himmel that lost one program of its chief folder is still known as Himmel: the merge program refuses when the check against the present main cannot be loaded, and that check still applies to the copy; a folder without the chief folder is no Himmel, and its merge goes on as before
 # verify: fix
-# mutate: scripts/handover/merge-fork-pr.sh::NR == 3 { j = ($0 ~ /^judge
-# mutate-with:     NR == 3 { j = 1; next }
+# mutate: scripts/hooks/block-unresolved-cr-merge.sh::if for_himmel; then
+# mutate-with: if false; then
 # not-shown: the waiter that hands the line on, which its own tests drive; GitHub, the review gate and the checks gate, which stubs answer; the other four programs that ask the same question, which their own tests drive
 set -Euo pipefail
 KP=HIMMEL
@@ -15,13 +15,15 @@ fail() { tail -8 "$w/out" | sed -E 's#[^ ]*/##g'; echo "EVIDENCE-CLAIM fails: $1
 
 kit='scripts/handover/chief-kit'
 gone=""
-for p in auto-go.sh verdict-go.sh ready-go.sh go-batch.sh silent-go-merge.sh ../silent-go-merge.sh ../merge-list.sh \
+for p in go.sh auto-go.sh verdict-go.sh ready-go.sh go-batch.sh silent-go-merge.sh ../silent-go-merge.sh ../merge-list.sh \
     ../../station-ops/units/himmel-merge-runner.service ../../station-ops/units/himmel-merge-runner.timer; do
     [ ! -e "$kit/$p" ] || gone="$gone ${p##*/}"
 done
 echo "approval programs still there:${gone:- none}"
 hits=$(grep -rlE --exclude-dir=fixtures --exclude-dir=node_modules '(auto|ready|verdict)-go\.sh|go-batch\.sh|silent-go-merge|merge-list\.sh|himmel-merge-runner|auto_go|AUTO_GO' \
     scripts/handover scripts/lib scripts/station-ops scripts/lanes docs/handover docs/internals .claude/settings.json) || [ "$?" = 1 ]
+more=$(grep -rlE --exclude-dir=fixtures --exclude='test*' 'chief-kit/go\.sh|\.locks/go' scripts/handover scripts/lib docs/handover .claude/settings.json) || [ "$?" = 1 ]
+hits="$hits$more"
 echo "live files that name them: $(printf '%s\n' "${hits:-none}" | sed 's#.*/##' | sort | paste -sd' ' -)"
 
 a="$w/copy"
@@ -29,7 +31,7 @@ mkdir -p "$a/scripts/handover" "$w/home" "$w/bin"
 cp -R scripts/lib "$a/scripts/lib"
 cp scripts/handover/pr-merge.sh "$a/scripts/handover/"
 cp -R scripts/handover/chief-kit "$a/scripts/handover/chief-kit"
-rm -f "$a/scripts/handover/chief-kit/go.sh"
+rm -f "$a/scripts/handover/chief-kit/ready-check.sh"
 printf 'cr_merge_gate() { return 0; }\n' > "$a/scripts/lib/review-merge-gate.sh"
 printf 'ci_green_gate() { return 0; }\n' > "$a/scripts/lib/ci-green-gate.sh"
 cat > "$w/bin/gh" <<'GH'
@@ -100,7 +102,7 @@ echo "a worker's READY: the chief gets it, nothing approves it by itself"
 
 h=$(git -C "$a" rev-parse HEAD)
 d="$w/duty"
-mkdir -p "$d/bucket/verdicts" "$d/go/.locks/go" "$d/state" "$d/mirror"
+mkdir -p "$d/bucket/verdicts" "$d/go" "$d/state" "$d/mirror"
 doc="$d/bucket/$KP-1-N1-work-2027-01-01.md"
 printf '# %s-1 worker N1\n\n> **Completes ticket:** no\n\n## Results (newest at the bottom)\n- 10:05 READY 7 %s GREEN\n' "$KP" "$h" > "$doc"
 printf '# chief\n' > "$d/bucket/chief.md"
@@ -176,6 +178,42 @@ echo "a fork's pull request: merges with both answers at its head, and with noth
     [ "$FAIL" -eq 0 ]
 ) > "$w/out" 2>&1 || fail "the merge program still takes an approval file"
 echo "the merge program: takes no approval file"
+
+q="$w/hook"
+root=$PWD
+sha=abc123
+mkdir -p "$q/home" "$q/bin" "$q/project" "$q/harness" "$q/records"
+ln -s "$root/scripts" "$q/harness/scripts"
+for g in project harness; do
+    git init -q "$q/$g"
+    git -C "$q/$g" remote add origin https://github.com/acme/repo.git
+done
+cat > "$q/bin/gh" <<'GH'
+#!/usr/bin/env bash
+case "$*" in
+    "pr view "*) echo '{"number":42,"headRefOid":"abc123","changedFiles":1,"reviewDecision":"","url":"https://github.com/acme/repo/pull/42"}' ;;
+    "api graphql "*"reviews(last:"*) echo '{"data":{"repository":{"pullRequest":{"reviews":{"totalCount":0,"nodes":[]}}}}}' ;;
+    "api graphql "*) echo '{"data":{"repository":{"pullRequest":{"reviewThreads":{"pageInfo":{"hasNextPage":false},"nodes":[]}}}}}' ;;
+    *"/check-runs"*) echo '{"check_runs":[{"name":"tests","status":"completed","conclusion":"success"}]}' ;;
+    *"/statuses"*) echo '[]' ;;
+    *"/contents/scripts/ci/ci-trust-paths.txt"*) printf '# trust paths\n^scripts/ci/\n' ;;
+    *"/pulls/42/files"*) printf 'README.md\t\n' ;;
+    "api repos/acme/repo/pulls/42 "*) echo 'abc123|1' ;;
+    "repo view"*defaultBranchRef*) printf 'main' ;;
+    "repo view"*"json url"*) printf 'https://github.com/acme/repo' ;;
+    "repo view"*) printf 'acme/repo' ;;
+    *) echo '{}' ;;
+esac
+GH
+chmod +x "$q/bin/gh"
+printf '{"tool_name":"Bash","tool_input":{"command":"gh pr merge 42 --squash --match-head-commit %s"},"cwd":"%s"}' "$sha" "$q/project" > "$q/in"
+rc=0
+(cd "$q/project" && HOME="$q/home" HIMMEL_POLICY_FOLLOWS_HOME=1 PATH="$q/bin:$PATH" HIMMEL_REPO="$q/harness" HANDOVER_DIR="$q/records" \
+    CRITICS_BASE_JSON="$root/scripts/handover/critics.json" CRITICS_LOCAL_JSON="$q/none.json" CR_PROFILE=none \
+    bash "$q/harness/scripts/hooks/block-unresolved-cr-merge.sh" < "$q/in") > "$w/out" 2>&1 || rc=$?
+grep -q 'GitHub merges it once its checks are green' "$w/out" || rc="$rc, another reason"
+[ "$rc" = 2 ] || fail "a session can merge a Himmel change by hand (exit $rc)"
+echo "a merge of a Himmel change by hand: refused, GitHub merges it"
 
 [ -z "$gone" ] || fail "a program that approves or merges by itself is still there"
 [ -z "$hits" ] || fail "a live program or page still names a removed approval program"

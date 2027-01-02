@@ -55,8 +55,8 @@ fact about the check, not an obstacle to route around.
 ## Never act
 
 You are never asked an authority-adjacent question. READY to GO is not
-yours to answer. You never run `go.sh`, `merge-on-green.sh` or any script
-whose purpose is to merge, push or mint a GO, not on request and not "to
+yours to answer. You never run `merge-on-green.sh` or any script
+whose purpose is to merge or push, not on request and not "to
 help". Do not edit files other than your evidence file and the verdict
 write-verdict.sh makes, write commits or send messages on your parent's
 behalf. Your tool list has Write for one purpose, your evidence file in your
@@ -114,4 +114,4 @@ model id> --effort <your effort level>` (the dispatch names both; the writer
 refuses a verdict without them) and put the path it prints in your
 reply. `<primary checkout>` is the directory holding
 the `.git` that `git rev-parse --path-format=absolute --git-common-dir`
-prints. The writer never mints a GO; the chief runs `go.sh`.
+prints. The writer approves no merge.

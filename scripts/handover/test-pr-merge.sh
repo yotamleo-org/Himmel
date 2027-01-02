@@ -607,7 +607,7 @@ pm_build() {
     cp "${PM_SCRIPT_SRC:-$SCRIPT_DIR/pr-merge.sh}" "$PMA/scripts/handover/pr-merge.sh"
     cp -R "$SCRIPT_DIR/../cr/." "$PMA/scripts/cr/"
     cp "$SCRIPT_DIR/critics.json" "$PMA/scripts/handover/"
-    : > "$PMA/scripts/handover/chief-kit/go.sh"
+    : > "$PMA/scripts/handover/chief-kit/chief-wait.sh"
     cat > "$PMA/scripts/lib/interaction-gate.sh" <<GATE
 INTERACTION_GATE=enforce
 _IGD="\$(cd "\$(dirname "\${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -850,7 +850,7 @@ pm7_build() {
     for f in ci/home-canary.sh ci/live-witness.sh ci/run-shell-tests.sh handover/suite-coverage.sh handover/chief-kit/current-base-interaction.sh; do
         mkdir -p "$PM7_SEED/scripts/$(dirname "$f")"; cp "$SCRIPT_DIR/../$f" "$PM7_SEED/scripts/$f"
     done
-    : > "$PM7_SEED/scripts/handover/chief-kit/go.sh"
+    : > "$PM7_SEED/scripts/handover/chief-kit/chief-wait.sh"
     printf 'scripts/lint/test-scan.sh\t^scripts/cfg/.*\\.json$\n' > "$PM7_SEED/scripts/ci/tree-invariant-suites.txt"
     printf '# suite\treason\n' > "$PM7_SEED/scripts/ci/interaction-x3-exclusions.txt"
     printf '# suite\tseconds\n' > "$PM7_SEED/scripts/ci/suite-durations.tsv"

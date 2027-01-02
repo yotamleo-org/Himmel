@@ -137,7 +137,7 @@ quiet() {
     lacks "$R $2: no chief-duty wake" "$OUT" 'WAKE chief-duty'
 }
 
-B='DUTY go-owed 12@abcdef0 :: READY holds at the PR head with no GO file (lane native) :: next: x'
+B='DUTY go-owed 12@abcdef0 :: READY holds at the PR head and it is not merged (lane native) :: next: x'
 C='DUTY ci-masked 14@1234567 :: CI run 9 failed at this head after an earlier green run :: next: x'
 Q='DUTY? prs unread'
 c_why() { printf 'DUTY ci-masked 14@1234567 :: %s :: next: x' "$1"; }

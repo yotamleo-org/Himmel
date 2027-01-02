@@ -49,11 +49,7 @@ full shape.
 > chief** (per the lexicon in [`../glossary.md`](../glossary.md): the
 > chief alone holds the chief doc's queue lock and the fleet's GO/RETASK
 > authority and mints every nonce; a judge holds nothing and is advisory). A
-> judge session holds only its own judge-doc lock, same as any worker — `go.sh`
-> refuses under the `HIMMEL_CONSOLE_LEG` marker regardless of who runs it, so
-> a judge does not run `go.sh` either. A relay-env child refuses to run
-> `go.sh` under `HIMMEL_CONSOLE_RELAY=1` by construction, so never attempt it
-> or ask a peer to run it on your behalf.
+> judge session holds only its own judge-doc lock, same as any worker.
 <!-- -->
 > **Do not:** run `inbox-send.sh --token`; write a worker doc, the inbox dir, or
 > the sent-record directory directly; assign `HIMMEL_CONSOLE_RELAY`,

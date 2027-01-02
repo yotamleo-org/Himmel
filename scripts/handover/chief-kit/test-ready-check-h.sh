@@ -613,7 +613,7 @@ git init -q --bare "$tmp/rc19-origin.git"
 git init -q "$RC19_BASE"
 mkdir -p "$RC19_BASE/scripts/lib" "$RC19_BASE/scripts/handover/chief-kit"
 cp "$HERE/../../lib/interaction-call.sh" "$HERE/../../lib/timeout-bin.sh" "$HERE/../../lib/himmel-tmp.sh" "$HERE/../../lib/handover-path.sh" "$RC19_BASE/scripts/lib/"
-: > "$RC19_BASE/scripts/handover/chief-kit/go.sh"
+: > "$RC19_BASE/scripts/handover/chief-kit/chief-wait.sh"
 cat > "$RC19_BASE/scripts/handover/chief-kit/current-base-interaction.sh" <<'IHELPER'
 #!/usr/bin/env bash
 [ -z "${STUB_RC19_LOG:-}" ] || printf '%s\n' "$*" >> "$STUB_RC19_LOG"

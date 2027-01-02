@@ -476,14 +476,13 @@ Retained wake rows/blocks still govern replay and `GAP` reconciliation.
     **Your manifest:** `<your manifest>` — <note>.
 
     **The waiter wraps workers; do not run `worker-event` / `close-wrapped-worker` by
-    hand; run any other bounded script as `timeout 90` in the foreground.** The gate
-    scripts (`go.sh`, `ready-check.sh`) take no prefix, and
-    `ready-check.sh` runs in the background. Started
+    hand; run any other bounded script as `timeout 90` in the foreground.** `ready-check.sh`
+    takes no prefix and runs in the background. Started
     with both `--doc` and `--workers-from`, the waiter is the script relay (R0): a
     worker whose `tails=` turns `WRAPPED` or whose `acts=` turns `MERGED` is
     wrapped by `timeout -k 5 240 worker-event.sh --doc --fleet` on a line built from
     that worker's bullet, with no wake. The relay hands its end down: a merge check
-    stops 40 s before it, `go.sh` 30 s before it. The 240 s bound allows a slow close and
+    stops 40 s before it. The 240 s bound allows a slow close and
     refresh without exceeding heartbeat consumers' limits; tracker/focus work
     that exceeds it escalates. WRAPPED workers with a PR take the wrap path too.
     A Telegram line waits for at most one relay attempt (including a retryable
@@ -595,7 +594,7 @@ Retained wake rows/blocks still govern replay and `GAP` reconciliation.
     never under 1), so the stale pass fits inside it: 400 on the first sample, 100 on a repool probe. A
     smaller non-zero value in the waiter's environment wins. The second backlog pass is given none.
 
-    **A gate refused at quota out wakes you once when quota is back.** `go.sh`,
+    **A gate refused at quota out wakes you once when quota is back.**
     `ready-check`, `cr-disposition` and `check-ci` leave a marker when GitHub refuses
     or stalls a read (`blocked/<key>.<ref>` under the quota dir). The waiter reads
     them each sample and says nothing while quota is out (the tick's `quota=` shows
@@ -603,13 +602,12 @@ Retained wake rows/blocks still govern replay and `GAP` reconciliation.
     (the PR's head is in its `readywoke`, or a manifest worker's READY or doc names it)
     takes it at once and any other 900 s later. If that worker's newest bullet is
     still READY at the head, you get the normal `WAKE ready … after-quota=<gate>`
-    with fresh checks: rerun `go.sh`. Otherwise one look-only line rides the
+    with fresh checks. Otherwise one look-only line rides the
     housekeeping digest: `quota-back <pr|branch-<name>> <head|unknown>
     caller=<gate>`, plus `quota=unknown` when 2 h passed with no good reading.
     Resume the BLOCKED worker or rerun the gate it names. The out file
     (`<inbox>.wait.ready-<pr>`) holds the READY bullet (any note the worker wrote in it: a trust path, suite rows) and the three outputs, tokens scrubbed. Do not
-    re-run ready-check or poll CI: read the diff, rule, and GO through `go.sh`
-    as before, which runs its own gates. It wakes once per (PR,
+    re-run ready-check or poll CI: read the diff and rule. It wakes once per (PR,
     head) (`<inbox>.wait.readywoke`): the same head written again wakes nothing,
     a new head wakes again. A READY that is not the newest bullet, or does not
     carry a 40-hex head, still wakes as `WAKE tick changed=tails,acts`. Workers
@@ -635,7 +633,7 @@ Retained wake rows/blocks still govern replay and `GAP` reconciliation.
     `WAKE worker-renudge` line means a worker has waited `waited=` minutes and this is the
     `n`-th reminder; there is no cap, and one wake per 30-minute slot of your inbox carries
     every due worker. Read its doc and answer as on the first wake:
-    - **`go-owed`:** run `chief-duty-sweep.sh` first, and run `go.sh` only if the head is
+    - **`go-owed`:** run `chief-duty-sweep.sh` first, and answer only if the head is
       the PR's current one and judged. For an `id=br-…` or a short `head=`, ask the worker
       for a full `READY <pr> <head40> GREEN`. For `t3=ask`, answer through `t3-send.sh`,
       then record the keyed hold below and close it at the thread's next marker.
@@ -792,11 +790,11 @@ recorded included. An ask on settings or `.github/`
 
 **Chief duties: what the chief still owes.** The waiter wakes the chief on a change, and re-surfaces a standing `go-owed` or `answer-owed` every 30 minutes as `WAKE worker-renudge`; the other kinds still wake once. `bash <kit>/chief-duty-sweep.sh --doc <chief doc> --workers-from <manifest>` reads the fleet manifest, the worker docs' Results tails, the open PRs, the CI runs cache, the verdicts, the dispatcher's dispositions with the Jira mirror, and `owed.jsonl`, and prints one `DUTY <kind> <id> :: <why> :: next: <command>` line per owed action, or nothing when none is. The waiter runs it on each sample; run it by hand only to see it now. Apart from its two acts (a CI rerun and a judge spec write, below) it only reads; the one `gh pr list` it makes is cached 5 min, and the dispatcher's dispositions are refreshed in the background. A copy older than 1800 s, a copy carrying `open PRs unknown` or `core-check failed`, or no copy yet prints `DUTY? pool unread` and lists no `dispatch-owed` item. The kinds:
 
-- `go-owed`: a standing READY (no FINDING, HALTED, BLOCKED, PARKED-*, WRAPPED or MERGED after it) at the PR's current head with no GO file. Its `next:` prints `ready-check.sh` and `go.sh` with the `--contract` answer from the worker doc's `Completes ticket:` line above `## Results`, and for a yes it asks for a comparison with the PR text first; with no such line, finding the answer is the next step. A PR with a `judge-owed`, `judge-running` or `judge-stale` item lists only that item, which comes first.
+- `go-owed`: a standing READY (no FINDING, HALTED, BLOCKED, PARKED-*, WRAPPED or MERGED after it) at the PR's current head, and the PR is not merged. Its `next:` prints `ready-check.sh` with the `--contract` answer from the worker doc's `Completes ticket:` line above `## Results`, and for a yes it asks for a comparison with the PR text first; with no such line, finding the answer is the next step. A PR with a `judge-owed`, `judge-running` or `judge-stale` item lists only that item, which comes first.
 - `answer-owed`: a BLOCKED, or a FINDING, with no RESOLVED, READY, HALTED, WRAPPED or MERGED after it; later LIVE bullets do not hide it.
 - `ci-masked`: an open, non-draft, same-repo PR to `main` whose newest `CI` run at its head is cancelled or failed while an older `CI` run there succeeded.
 - `judge-owed`: a standing READY at a head with no verdict, on a PR that has a verdict at another head, where `delta-class.sh` prints `trust` or `finding` (`none` lists nothing).
-- `judge-stale`: a standing READY at the PR's head with no GO file, while a judge-pending marker for that PR and head (written by `gen-judge-brief.py --dispatch-json`) has had no verdict for 60 min or more; `go.sh` refuses that head until the verdict lands. Its `next:` saves the verdict under the marker's id if the judge ruled, else sends the same spec out again. A younger open marker lists `judge-running` instead, which never wakes.
+- `judge-stale`: a standing READY at the PR's head, while a judge-pending marker for that PR and head (written by `gen-judge-brief.py --dispatch-json`) has had no verdict for 60 min or more. Its `next:` saves the verdict under the marker's id if the judge ruled, else sends the same spec out again. A younger open marker lists `judge-running` instead, which never wakes.
 - `dispatch-owed`: an operator-directed To Do ticket the dispatcher lists `LOCAL`, `CLOUD`, `DESIGN` or `SERIES`.
 - `owed-stale`: an `owed.jsonl` row open for `OWED_STALE_SECS` (default 14400) or more.
 - `proof-wake <KEY> <ids>`: woken proof rows whose wake fired (staged rows left out). Printed only: the chief starts a read-only proof worker in T3 for them.

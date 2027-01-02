@@ -225,7 +225,7 @@ This is the full set of `POST` routes, each mapped to the code that handles it:
   line and a colour legend; a milestone is a Jira fixVersion, chief cost sits beside
   fleet cost, and Tool health carries the chief-succession row. A card opens its table in
   the side drawer. Clicking a stage dot opens that worker's drill-in in the drawer (run header,
-  stage strip, transcript, the needs-you finding with its exact `go.sh` command). Keys: left
+  stage strip, transcript, the needs-you finding with its exact command). Keys: left
   and right move between stages, up and down between workers, Backspace goes back, Esc closes.
   Deep link: `&k=s.<worker>.<stage>`. `GET /api/agui/brief?worker=<doc name>` returns that
   worker's handover doc as redacted text. Both routes look a doc up by name under

@@ -2,7 +2,7 @@
 
 Every `yotamleo-org/*` fork is a himmel adapter: it is listed in
 `scripts/guardrails/himmel-adapters.json`, and a change to it follows the himmel
-flow (ticket ID on every commit and PR, judge, signed GO, chief merge). The
+flow (ticket ID on every commit and PR, reader, judge, chief merge). The
 registry is read from the default branch of the harness repo, so a worktree edit
 cannot widen it. Shape and coverage are checked by
 `scripts/guardrails/test-himmel-adapters.sh`.
@@ -86,7 +86,7 @@ Syncing a fork with its upstream is upkeep, never a PR:
   whose head is an upstream branch, or a branch of ours that is mostly upstream
   commits. It runs on the Claude and Codex Bash chains, and
   `scripts/lanes/worker-pr-open.sh` runs it on the PR it opens itself.
-- The judge, the signed GO and CodeRabbit cover only our carried changes. A PR
+- The reader, the judge and CodeRabbit cover only our carried changes. A PR
   to a fork carries only our own authored delta, and the critic panel diffs a
   fork PR from its merge-base with the upstream default branch, so
   upstream-authored commits are never reviewed. The panel reads that branch

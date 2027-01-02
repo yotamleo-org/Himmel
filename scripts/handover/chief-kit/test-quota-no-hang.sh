@@ -3,7 +3,7 @@
 # scripts/handover/chief-kit/test-quota-no-hang.sh - T1 of the shared PR watcher plan, the RED suite for the quota gate.
 #
 #   test-quota-no-hang.sh [--caller <name>] [--mode <stub mode>] [--keep] [--strict] [--full] [--slow <sec>]
-#     --caller  run one caller's rows (go.sh, ready-check.sh, cr-disposition.sh, tick.sh,
+#     --caller  run one caller's rows (ready-check.sh, cr-disposition.sh, tick.sh,
 #               next-dispatchable.sh, check-ci.sh, chief-wait.sh, pr-sweep.sh; scans =
 #               status-sweep.sh and focus-refresh.sh)
 #     --mode    run one stub mode only (debugging a row); --keep leaves the scratch tree
@@ -90,11 +90,8 @@ case "$mode" in
     main-only) [ "$tok" = main ] && refused=1 ;;
     main-reads-out) [ "$tok" = main ] && [ "$probe" = 0 ] && refused=1 ;;
     read-only) [ "$tok" = read ] && refused=1 ;;
-    text-out) case "$*" in "pr view "*" --json title,body"*) refused=1 ;; esac ;;
-    hold-out) case "$*" in "pr view "*" -R "*" --json title --jq .title") refused=1 ;; esac ;;
     hung) exec sleep 600 ;;
     hung-after-probe) [ "$probe" = 1 ] || exec sleep 600 ;;
-    main-hung) [ "$tok" = main ] && exec sleep 600 ;;
     gql-late)
         if [ "$bucket" = graphql ] && [ "$probe" = 0 ]; then
             echo x >> "${STUB_LOG:-/dev/null}.gql"
@@ -299,7 +296,7 @@ base_env() {
         "PATH=$STUBBIN:${READY_BIN:-$cdir/none}:$FINALBIN:$PATH" "GH_BUDGET_JITTER_MAX=0" \
         "STUB_FINAL_GH=$FINALBIN/gh" "STUB_NEXT_GH=${READY_BIN:+$READY_BIN/gh}"
     if [ "$scaled" = 1 ]; then
-        printf '%s\n' "GH_READ_TIMEOUT=2" "GHQ_PROBE_TIMEOUT=1" "READY_CHECK_DEADLINE=6" "GO_DEADLINE=12" \
+        printf '%s\n' "GH_READ_TIMEOUT=2" "GHQ_PROBE_TIMEOUT=1" "READY_CHECK_DEADLINE=6" \
             "TICK_DEADLINE_SEC=6" "CHIEF_WAIT_TICK_TIMEOUT=20" "NEXT_DISPATCH_DEADLINE=10" \
             "CR_DISPOSITION_GH_TIMEOUT=3" "CHIEF_WAIT_READY_CI_TIMEOUT=5" "CHIEF_WAIT_DISPOSITION_TIMEOUT=8" \
             "NEXT_DISPATCH_GH_TIMEOUT=3" "CHIEF_WAIT_DISPATCH_TIMEOUT=8"
@@ -310,7 +307,7 @@ RATE_MODES="gql-out rest-out both-out gql-200 main-only read-only reset-past res
 HUNG_MODES="hung hung-after-probe"
 XM=""
 
-mode_class() { case "$1" in hung | hung-after-probe | main-hung) echo stall ;; *) echo rate ;; esac; }
+mode_class() { case "$1" in hung | hung-after-probe) echo stall ;; *) echo rate ;; esac; }
 
 run_mode() {
     local caller="$1" mode="$2" bound="$3" want="$4"
@@ -320,7 +317,6 @@ run_mode() {
     [ "$class" = rate ] && bound="${RATE_BOUND:-$bound}"
     [ "$class" = rate ] && scaled=0
     [ "$class" = stall ] && [ "$FULL" = 1 ] && scaled=0 && bound=$(full_bound "$caller" "$mode")
-    [ "$class" = stall ] && [ "$FULL" != 1 ] && [ "${UNSCALED_MODE:-}" = "$mode" ] && scaled=0
     ROW_DIR="$cdir/rows/$mode"; mkdir -p "$ROW_DIR"
     rm -f "$cdir/quota/quota.tsv"
     local envs=()
@@ -357,7 +353,6 @@ modes_for() { if [ -n "$MODE_ONLY" ]; then printf '%s\n' "$MODE_ONLY"; else prin
 
 affect_cr_disposition() { case "$1" in rest-out | read-only | main-only) echo no ;; *) echo yes ;; esac; }
 affect_ready_check() { case "$1" in read-only) echo no ;; main-only) echo maybe ;; *) echo yes ;; esac; }
-affect_go() { case "$1" in read-only | main-only | main-hung) echo no ;; *) echo yes ;; esac; }
 
 drive_cr_disposition() {
     CUR=cr-disposition.sh
@@ -386,61 +381,6 @@ drive_ready_check() {
         EXTRA_ENV="HIMMEL_REPO=$GATE_REPO"
         run_mode ready-check.sh "$m" 8 2 bash "$script" --contract yes 77 "$SHA"
     done
-    EXTRA_ENV=""
-}
-
-drive_go() {
-    CUR=go.sh
-    local script="$HERE/go.sh" m
-    [ -f "$script" ] || { emit "SKIP absent go.sh"; return 0; }
-    setup_caller_dir go
-    gate_fixture || { emit "FAIL go.sh setup gate_fixture"; return 0; }
-    mkdir -p "$cdir/root"
-    cd "$GATE_REPO" || return 0
-    AFFECT_FN=affect_go RATE_BOUND=20 XM="gql-late text-out hold-out main-hung"
-    for m in $(modes_for); do
-        rm -rf "$cdir/root/.locks"
-        EXTRA_ENV="HANDOVER_DIR=$cdir/root"$'\n'"HIMMEL_REPO=$GATE_REPO"
-        local rbound=14
-        if [ "$m" = main-hung ] && [ "$FULL" != 1 ]; then
-            EXTRA_ENV="$EXTRA_ENV"$'\n'"STUB_DELAY=0.5"$'\n'"GHQ_PROBE_TIMEOUT=1"$'\n'"USER_SLUG=quota-test"
-            rbound=90
-            rm -rf "$cdir/quota/quota.tsv" "$cdir/quota/blocked"
-            UNSCALED_MODE=main-hung
-        fi
-        run_mode go.sh "$m" "$rbound" 11 bash "$script" --contract yes 77 "$SHA"
-        UNSCALED_MODE=""
-        if [ "$m" = main-hung ] && [ "$FULL" != 1 ]; then
-            if ! grep -q ' read ' "$ROW_DIR/stub.log" 2> /dev/null; then
-                emit "FAIL go.sh main-hung main-reads the stub logged nothing"
-            elif [ ! -s "$ROW_DIR/stub.log.mainread" ]; then
-                emit "PASS go.sh main-hung main-reads"
-            else
-                emit "FAIL go.sh main-hung main-reads a call went to the hung main token: $(head -n 1 "$ROW_DIR/stub.log.mainread")"
-            fi
-        fi
-        if [ "$(affect_go "$m")" = no ]; then
-            emit "PASS go.sh $m no-go-written n/a"
-        elif [ -e "$cdir/root/.locks/go/77.$SHA" ]; then
-            emit "FAIL go.sh $m no-go-written a GO file exists after a refused read"
-        else
-            emit "PASS go.sh $m no-go-written"
-        fi
-    done
-    if [ -z "$MODE_ONLY" ] || [ "$MODE_ONLY" = main-hung ]; then
-        local cenv=() cl
-        ROW_DIR="$cdir/rows/main-hung-cut"; mkdir -p "$ROW_DIR"
-        rm -rf "$cdir/root/.locks"
-        while IFS= read -r cl; do cenv+=("$cl"); done < <(base_env "$cdir" main-hung 1
-            printf '%s\n' "HANDOVER_DIR=$cdir/root" "HIMMEL_REPO=$GATE_REPO" "GO_DEADLINE=1")
-        exec_row 14 env -u HIMMEL_CONSOLE_LEG -u HIMMEL_CONSOLE_RELAY -u CHIEF_SESSION_NAME \
-            -u himmel_github_token_vm2 -u GITHUB_TOKEN -u GH_ENTERPRISE_TOKEN -u GITHUB_ENTERPRISE_TOKEN "${cenv[@]}" bash "$script" 77 "$SHA"
-        if [ "$ROW_RC" = 11 ] && [ "$ROW_SECS" -le "$ROW_BOUND" ]; then
-            emit "PASS go.sh main-hung-cut deadline-fires rc=11 ${ROW_SECS}s<=${ROW_BOUND}s"
-        else
-            emit "FAIL go.sh main-hung-cut deadline-fires rc=$ROW_RC ${ROW_SECS}s want rc=11 within ${ROW_BOUND}s"
-        fi
-    fi
     EXTRA_ENV=""
 }
 
@@ -743,13 +683,12 @@ drive_pr_sweep() {
     emit "SKIP absent pr-sweep.sh (rows land with T9)"
 }
 
-CALLERS="cr-disposition ready-check go tick next-dispatchable check-ci chief-wait scans pr-sweep"
+CALLERS="cr-disposition ready-check tick next-dispatchable check-ci chief-wait scans pr-sweep"
 driver_of() {
     case "$1" in
         scans) echo drive_scans ;;
         cr-disposition) echo drive_cr_disposition ;;
         ready-check) echo drive_ready_check ;;
-        go) echo drive_go ;;
         tick) echo drive_tick ;;
         next-dispatchable) echo drive_next_dispatchable ;;
         check-ci) echo drive_check_ci ;;
@@ -834,8 +773,8 @@ if [ -n "$ONLY" ]; then
 fi
 if [ -n "$MODE_ONLY" ]; then
     known_mode=0
-    for m in $RATE_MODES $HUNG_MODES gql-late text-out hold-out main-hung; do [ "$m" = "$MODE_ONLY" ] && known_mode=1; done
-    [ "$known_mode" = 1 ] || { echo "test-quota-no-hang: unknown --mode '$MODE_ONLY' (one of: $RATE_MODES $HUNG_MODES gql-late text-out hold-out main-hung)" >&2; exit 2; }
+    for m in $RATE_MODES $HUNG_MODES gql-late; do [ "$m" = "$MODE_ONLY" ] && known_mode=1; done
+    [ "$known_mode" = 1 ] || { echo "test-quota-no-hang: unknown --mode '$MODE_ONLY' (one of: $RATE_MODES $HUNG_MODES gql-late)" >&2; exit 2; }
 fi
 
 full_bound() {
@@ -849,8 +788,6 @@ full_bound() {
         check-ci.sh:*) echo 255 ;;
         ready-check.sh:hung) echo 125 ;;
         ready-check.sh:*) echo 155 ;;
-        go.sh:hung) echo 130 ;;
-        go.sh:*) echo 275 ;;
         cr-disposition.sh:*) echo 65 ;;
         *) echo 300 ;;
     esac
@@ -905,7 +842,7 @@ guard_dir refresh-stale 1000; guard_lib "$gd" ghq_refresh
 guard_expect refresh-into-stale-dir 0 "$gd"
 guard_dir clean-fresh 0
 guard_expect clean-dir-passes 1 "$gd"
-guard_dir foreign-fresh 0; guard_lib "$gd" ghq_mark_blocked 4242 deadbeefdeadbeef go.sh graphql rate-limit
+guard_dir foreign-fresh 0; guard_lib "$gd" ghq_mark_blocked 4242 deadbeefdeadbeef ready-check.sh graphql rate-limit
 if [ -n "$(find "$gd/blocked" -maxdepth 1 -type f -name '4242.*' 2>/dev/null)" ]; then emit "PASS suite guard-control-foreign-marker-written"; else emit "FAIL suite guard-control-foreign-marker-written no foreign marker was created, so the negative control proves nothing"; fi
 guard_expect foreign-marker-passes 1 "$gd"
 quota_leaked "$REAL_QUOTA"; guard_rc=$?

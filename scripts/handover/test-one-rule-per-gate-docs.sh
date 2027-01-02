@@ -77,12 +77,12 @@ lacks 'D7 validation-gates: no "operator retains the physical merge"' "$gates" '
 lacks 'D7 validation-gates: no "merge (operator)" checkpoint' "$gates" 'merge (operator)'
 lacks 'D7 validation-gates: no "operator merge" chain step' "$gates" '→ operator merge'
 claude_row="$(grep -F '| Code diff (Claude lane) |' "$GATES")"
-has 'D7 validation-gates: the Claude-lane row merges on the chief GO' "$claude_row" 'chief GO at the reviewed head'
+has 'D7 validation-gates: the Claude-lane row asks the ready-check' "$claude_row" 'ready-check at the reviewed head'
 has 'D7 validation-gates: the Claude-lane row merges with merge-on-green.sh' "$claude_row" 'merge-on-green.sh'
 owner="$(printf '%s\n' "$gates" | awk '/^\*\*Verdict owner:\*\*/ { f = 1 } f && /^$/ { exit } f { print }')"
-has 'D7 validation-gates: the verdict owner paragraph names go.sh' "$owner" 'go.sh'
+has 'D7 validation-gates: the verdict owner paragraph names the ready-check' "$owner" 'ready-check.sh'
 graph="$(section "$GATES" '^## The gate graph')"
-has 'S3 validation-gates: the gate graph lists the gates' "$graph" '| G7 GO |'
+has 'S3 validation-gates: the gate graph lists the gates' "$graph" '| G7 merge |'
 has 'S3 validation-gates: the gate graph states the start rule' "$graph" 'a local failure stops the push'
 shellci="$(section "$GATES" '^## 7[.] Shell-unit CI')"
 lacks 'S3 validation-gates §7: heavy minutes are not spent before review' "$shellci" 'spent before review'

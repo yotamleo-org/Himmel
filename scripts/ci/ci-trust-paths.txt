@@ -3,7 +3,7 @@
 # One extended regex (grep -E) per line, matched against every path a PR
 # changes — both the new filename and, for a rename, the previous one. A PR
 # touching ANY match cannot merge through scripts/handover/merge-on-green.sh
-# without a trust-reviewed chief GO (chief-kit/go.sh --trust-reviewed).
+# (it exits 21): a guard reader looks at it and GitHub merges it.
 #
 # merge-on-green reads THIS FILE FROM THE REPO'S DEFAULT BRANCH via the GitHub
 # API (never the PR head, the worktree or a local ref), so a PR that edits it
@@ -52,11 +52,10 @@
 ^scripts/hooks/lib/
 ^scripts/harnesses/(harness\.schema\.json$|([^t./]|t[^e./]|te[^s./]|tes[^t./]|test[^-_./])[^./]*\.(json|jq|sh|mjs)$)
 
-# The merge gate, its GO writer and every helper it runs or sources.
+# The merge gate and every helper it runs or sources.
 ^scripts/handover/merge-on-green\.sh$
 ^scripts/handover/take-back\.sh$
 ^scripts/handover/merge-fork-pr\.sh$
-^scripts/handover/(console|chief)-kit/go\.sh$
 ^scripts/handover/chief-kit/go-deliver\.sh$
 ^scripts/lanes/lib/claude-sessions\.sh$
 ^scripts/telegram/chief-census\.sh$
@@ -67,6 +66,7 @@
 ^scripts/handover/(chief-kit/)?silent-go-merge\.sh$
 ^scripts/handover/chief-kit/test-silent-go-merge\.sh$
 ^scripts/handover/(console|chief)-kit/(verdict-go|ready-go|go-batch)\.
+^scripts/handover/(console|chief)-kit/go\.sh$
 # The merge-forward gate and the flag-free planner and graph it runs (the flag-reading planner wrapper stays off).
 ^scripts/handover/merge-forward-check\.sh$
 ^scripts/handover/chief-kit/chain-plan-core\.sh$
@@ -77,7 +77,7 @@
 # The single-writer barrier: the register's CLI, and the write hook that answers from it.
 ^scripts/handover/chief-kit/holds\.py$
 ^scripts/hooks/check-write-hold\.sh$
-# The fork and adopted-repo allowlists a go.sh --repo GO is signed against.
+# The fork and adopted-repo allowlists a merge into another repository is checked against.
 ^scripts/guardrails/himmel-(adapters|adopted)\.json$
 ^scripts/check-ci\.sh$
 ^scripts/check-plugin-drift\.sh$

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # evidence: for a READY worker off the native lane chief-duty-sweep.sh prints the readiness and the go-ahead command with the answer of the worker document, asks for a comparison with the PR text before a yes, and with no answer there it names finding it as the next step
 # verify: fix
-# mutate: scripts/handover/chief-kit/chief-duty-sweep.sh::    elif ct=$(doc_contract "$ldoc")
-# not-shown: ready-check.sh and go.sh accepting the printed line, which need a real pull request (https://docs.github.com/en/rest/pulls/pulls)
+# mutate: scripts/handover/chief-kit/chief-duty-sweep.sh::    qkit=$(q "$kit") ct=$(doc_contract "$ldoc")
+# not-shown: ready-check.sh accepting the printed line, which need a real pull request (https://docs.github.com/en/rest/pulls/pulls)
 set -u
 export HIMMEL_SECRETS_KEYRING=off
 
@@ -11,7 +11,7 @@ fail() { echo "EVIDENCE-CLAIM fails:$1"; exit 1; }
 cd "${EVIDENCE_REPO:-.}" || fail " no checkout"
 w="$(mktemp -d "${TMPDIR:?}/ev-11610.XXXXXX")" || { echo "setup: no scratch directory"; exit 2; } # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$w"' EXIT
-mkdir -p "$w/bucket" "$w/state" "$w/go/.locks/go" "$w/mirror"
+mkdir -p "$w/bucket" "$w/state" "$w/go" "$w/mirror"
 KP=HIMMEL
 chief="$w/bucket/chief.md"
 doc="$w/bucket/$KP-9100-N1.md"
@@ -46,8 +46,8 @@ step() {
         case "$line" in *"$want"*) ;; *) echo "  missing: $want"; bad="$bad missing" ;; esac
     done
 }
-step '> **Completes ticket:** yes' "next: first compare with the PR text" "ready-check.sh --contract yes 101 $head," "go.sh --contract yes 101 $head "
-step '> **Completes ticket:** no' "ready-check.sh --contract no 101 $head," "go.sh --contract no 101 $head "
+step '> **Completes ticket:** yes' "next: first compare with the PR text" "ready-check.sh --contract yes 101 $head," "then the merge"
+step '> **Completes ticket:** no' "ready-check.sh --contract no 101 $head," "then the merge"
 step '' "next: find the answer: does PR 101 finish its ticket?"
 
 [ -z "$bad" ] || fail "$bad"

@@ -59,7 +59,6 @@
       "Bash(bash scripts/git/delete-approved-branch.sh:*)",
       "Bash(bash scripts/handover/resolve-active-item.sh:*)",
       "Bash(bash scripts/handover/chief/chief.sh:*)",
-      "Bash(bash scripts/handover/chief-kit/go.sh:*)",
       "Bash(bash scripts/handover/chief-kit/write-verdict.sh:*)",
       "Bash(bash scripts/handover/chief-kit/chief-wait.sh:*)",
       "Bash(bash scripts/handover/chief-kit/ready-check.sh:*)",

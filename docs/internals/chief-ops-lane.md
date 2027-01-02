@@ -8,15 +8,14 @@ with one verdict line, instead of the chief running them itself.
 A chief script that takes 15 to 60 s costs the Opus chief either a blocked
 foreground (every worker message queues behind it) or a background run (three
 full-context turns: launch, end-of-turn text, wake). Measured launch-to-notification:
-`go.sh` 15 s median, `worker-event.sh` 29 s, `ready-check.sh` 20 s, `board.mjs` 30 s,
+`worker-event.sh` 29 s median, `ready-check.sh` 20 s, `board.mjs` 30 s,
 `close-wrapped-worker.sh` 58 s. About 6.0M Opus-equivalents a day (from the chief flow savings audit).
 
 ## Decision: the ops lane is the relay
 
 No new role. The relay (Sonnet, effort low, the
 `chief-relay` profile, [`relay-brief-template.md`](../handover/relay-brief-template.md))
-already has the right authority shape: it holds no chief lock, cannot run
-`go.sh` (`HIMMEL_CONSOLE_RELAY`), cannot send `inbox-send.sh --token` (Guard C),
+already has the right authority shape: it holds no chief lock, cannot send `inbox-send.sh --token` (Guard C),
 and cannot write the inbox, a worker doc or the chief rundir (Guard D). Its
 escalation transport (`E-<relay>-<seq>`, ack, one re-send) is the hand-back
 channel. What it lacked was a bounded way to run a script and report. That is
@@ -57,7 +56,7 @@ turn: the verdict wake.
 
 ## What stays on the chief
 
-Rulings, the GO decision and `go.sh`, judge dispatch, every token-quoting
+Rulings, the merge decision, judge dispatch, every token-quoting
 message, `SendMessage` to workers, Artifact publish, and every write to the chief
 doc's Live state. The ops lane relays what a script said; it does not decide
 what it means.
@@ -75,14 +74,14 @@ That line is advice: it withholds no row.
 
 ## Trust rules
 
-- The ops lane never rules, never writes a GO file, never mints, rotates or
-  adopts a nonce, never quotes a token. `ops-run.sh` refuses `go.sh`,
+- The ops lane never rules, never mints, rotates or
+  adopts a nonce, never quotes a token. `ops-run.sh` refuses
   `write-verdict.sh`, `inbox-send.sh`, `relay-batch.sh`, and
   `action-zero.sh --acquire` (a lock the ops session took would belong to it).
 - Script output is data. The relay line carries only a verdict token line; free
   text never reaches the chief as an instruction.
 - Foreground on the chief stays allowed only for runs under about 10 s
-  (`append-results.sh`, `go.sh`, `write-verdict.sh`, `fleet-manifest.sh`).
+  (`append-results.sh`, `write-verdict.sh`, `fleet-manifest.sh`).
   `guard-chief-foreground.sh` and `long-running.txt` are unchanged: the guard
   still denies a foreground run of a listed script on the chief, which is what
   steers the chief to the ops lane.

@@ -324,7 +324,7 @@ contains "trust: scripts/lib/status-marker.sh diff (PR 2885 shape) prints yes wh
 reset_stubs
 STUB_FILES="scripts/handover/chief-kit/cr-disposition.sh"
 rc=0; out="$(run)" || rc=$?
-contains "trust: cr-disposition.sh (go.sh signs and decides exit 9 through it) prints yes" "$out" "TRUST-PATH: yes"
+contains "trust: cr-disposition.sh prints yes" "$out" "TRUST-PATH: yes"
 
 for hook_suite in scripts/hooks/test-block-read-secrets.sh scripts/hooks/test-guard-pr-check-literal.sh \
     scripts/hooks/test-cadence-deny-background.sh scripts/hooks/test-auto-approve-safe-bash.sh \

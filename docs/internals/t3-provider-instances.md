@@ -180,10 +180,10 @@ Every himmel profile instance is a worker unless its profile is exempt. A worker
   ids that run no himmel profile get no mark.
 - **Exempt profiles:** `auditor`, `chief`, `chief-relay`, `console-judge`, `operator`, `readiness`, `release-manager`,
   `signer`, `t3-relay`, `telegram`, `user`, `maintainer-hooks`, `maintainer-billed`, and `antigravity_chief`. The list is `MARK_EXEMPT` in the
-  script and a test pins it. Only the operator adds a name: an exempt thread can sign a GO and merge without one.
+  script and a test pins it. Only the operator adds a name: an exempt thread can write a verdict and merge.
   `auditor` is on it because judges run there and the verdict writer refuses a worker.
-- **Codex.** On a marked Codex thread `go.sh`, `merge-on-green.sh`, `merge-fork-pr.sh` and `worker-token.sh` refuse with exit 96, also
-  with a valid GO. This is intended. A chief on Codex uses the built-in `codex` instance, which has no mark.
+- **Codex.** On a marked Codex thread `merge-on-green.sh`, `merge-fork-pr.sh` and `worker-token.sh` refuse with exit 96.
+  This is intended. A chief on Codex uses the built-in `codex` instance, which has no mark.
 - A running thread keeps its old environment until its provider session restarts.
 - An `environment` that is not a list gets no mark, and a warning names the instance.
 
@@ -234,7 +234,7 @@ the Claude entries go ahead.
   byte-identical. The operator uses it to provision `antigravity_chief` before the merge without marking the
   bare `antigravity` instance.
 - **Effect of the worker marker.** An instance with `HIMMEL_CONSOLE_LEG=1` is a chief-spawned worker to every
-  himmel check: it needs its chief's GO to merge and writes no verdict or disposition. The adapter-chain hooks
+  himmel check: it merges nothing and writes no verdict or disposition. The adapter-chain hooks
   that key on the marker newly apply to it, including on the bare instance the operator uses interactively:
   `read-clamp.sh` on `read_file` and the raw VM ssh deny of `block-destructive-commands.sh`.
 - The printed `.t3.instance_narrow` list never contains a `_chief` id.

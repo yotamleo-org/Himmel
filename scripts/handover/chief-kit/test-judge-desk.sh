@@ -60,7 +60,7 @@ C="" B="" PROJ="" DW="" PD=""
 newcase() {
     CASES=$((CASES + 1)); C="$WORK/c$CASES"
     B="$C/root/yotamleo/himmel"; PROJ="$C/projects"; DW="$C/deskwt"
-    mkdir -p "$B/judge-desk/requests" "$DW" "$C/root/.locks/go"
+    mkdir -p "$B/judge-desk/requests" "$DW"
     PD="$PROJ/$(printf '%s' "$(cd "$DW" && pwd -P)" | sed 's/[^A-Za-z0-9]/-/g')"
     mkdir -p "$PD/$S1/subagents" "$PD/$S0/subagents"
     printf '%s\n%s\n' "$S0" "$S1" > "$B/judge-desk/sessions"
@@ -392,7 +392,6 @@ rec() {
     printf '# VERDICT x - judge\n\nwriter-session: %s\nwritten-at: 2026-11-28T11:00:00Z\n\n## Verdict\n\n**%s** for head `%s`.\n\npr: 6139\n\nSECRET-EVIDENCE-LINE\nmac: 00\n' "$2" "$3" "$HEXG" > "$1"
     mt "$1" $((NOW - 100))
 }
-goff() { printf 'pr=6139\nhead=%s\nby=chief\nat=x\n' "$HEXG" > "$1"; mt "$1" "$2"; }
 stopcase() {
     out="$(D wait --max-wait 0 2>"$C/err")"; rc=$?
     eq "row 14: $1: rc 3" "$rc" 3
@@ -413,18 +412,6 @@ lacks "row 14: the output contract: no pr line" "$out" "pr:"
 eq "row 14: the output contract: stdout is exactly the BLOCKED line" "$out" "BLOCKED $B/verdicts/j6139a/judge.md"
 newcase; rec "$B/verdicts/j6139a/judge.md" "$S0" GO
 stopcase "a record stamped with a listed desk session" "$B/verdicts/j6139a/judge.md"
-newcase; goff "$C/root/.locks/go/6139.$HEXG" $((NOW - 300))
-stopcase "an unrecorded GO past the grace" "$C/root/.locks/go/6139.$HEXG"
-newcase; goff "$C/root/.locks/go/6139.$HEXG" $((NOW - 300)); rec "$B/verdicts/go-pr-6139/chief-go-$HEXG.md" chief-sess GO
-nostop "a GO file with its chief-go record under B"
-newcase; goff "$C/root/.locks/go/6139.$HEXG" $((NOW - 300)); rec "$C/root/yotamleo/adopted/verdicts/go-pr-6139/chief-go-$HEXG.md" chief-sess GO
-nostop "a GO file whose record sits in another bucket of the user"
-newcase; goff "$C/root/.locks/go/fix-main-red.6139.$HEXG.123" $((NOW - 300))
-nostop "a fix-main-red GO file"
-newcase; goff "$C/root/.locks/go/6139.$HEXG" $((NOW - 60))
-nostop "a GO file younger than 120 seconds"
-newcase; goff "$C/root/.locks/go/6139.$HEXG" $((NOW - 90000))
-nostop "a GO file older than the desk start"
 newcase; rec "$B/verdicts/j6139a/judge.md" chief-sess GO
 nostop "a chief verdict record in the window"
 newcase; rec "$B/verdicts/j6139a/judge.md" unknown NO-GO; mt "$B/verdicts/j6139a/judge.md" $((NOW - 90000))
@@ -436,7 +423,6 @@ printf '## Results\n\n- 14:30 READY 6139 %s GREEN\n' "$HX" > "$DOCD/ready-other.
 ends() {
     printf '{"schema":1,"kind":"end","run":"%s","outcome":"%s","agent":"%s","reply":"/x","reply_sha256":"x","verdict_at":"2026-11-28T11:30:00+00:00","write_attempted":false,"write_refused":null,"prompt_matches":true,"cost_eq":1,"late":false}\n' "$1" "$2" "$AGENT" >> "$(RUNS)"
 }
-GOCOUNT0="$(find "$WORK" -path '*/.locks/go/*' -type f | wc -l | tr -d ' ')"
 dg_case() {
     newcase
     req 6139 "$H" native "$1"
@@ -448,15 +434,11 @@ dg_case() {
 }
 dg_case "$DOCD/ready-later-live.md" GO
 has "row 15: GO plus the newest READY head is GO-DRAFT" "$out" "GO-DRAFT"
-has "row 15: the draft carries the go.sh --trust-reviewed line as text" "$out" "go.sh --trust-reviewed dsk6139a 6139 $H"
 eq "row 15: the same READY followed by a later LIVE bullet still gives GO-DRAFT (draft row)" "$(rowf "$(RUNS)" draft "$RUN" draft)" GO-DRAFT
-eq "row 15: the draft row's go_line" "$(rowf "$(RUNS)" draft "$RUN" go_line | grep -c 'go.sh --trust-reviewed dsk6139a 6139')" 1
 dg_case "$DOCD/ready-other.md" GO
 eq "row 15: a READY for another head is WAIT-DRAFT" "$out" "WAIT-DRAFT"
-eq "row 15: WAIT-DRAFT has no go_line" "$(rowf "$(RUNS)" draft "$RUN" go_line)" null
 dg_case "$DOCD/ready-later-live.md" NO-GO
 eq "row 15: NO-GO is HOLD-DRAFT" "$out" "HOLD-DRAFT"
-eq "row 15: no go.sh call: no file under any fixture .locks/go/" "$(find "$WORK" -path '*/.locks/go/*' -type f | wc -l | tr -d ' ')" "$GOCOUNT0"
 
 delta_case() {
     newcase
@@ -567,9 +549,6 @@ eq "review: the marker text in a successful result is no refusal (rc 3)" "$rc" 3
 newcase
 out="$(cd "$R" && bash "$SUT" wait --bucket "$B" --chief chief-fx --max-wait 0 2>&1)"; rc=$?
 eq "review: wait without --since is a usage error (rc 2)" "$rc" 2
-
-newcase; goff "$C/root/.locks/go/6139.$HEXG" $((NOW - 300)); mkdir -p "$B/verdicts/go-pr-6139/chief-go-$HEXG.md"
-stopcase "a chief-go path that is a directory is no record" "$C/root/.locks/go/6139.$HEXG"
 
 if [ "$(id -u)" != 0 ]; then
     newcase; mkdir -p "$B/verdicts"; chmod 000 "$B/verdicts"
