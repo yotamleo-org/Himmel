@@ -4609,6 +4609,13 @@ keeps the full guard-corpus replay (`proofs-nightly.yml`).
   or no check-run exists at the sha.
 - **Tag cuts** need a run at the exact tip, green,
   before `cut-tag.sh`.
+- **A release asks once more.** The first step of `release.yml` (`scripts/release/full-run-green.sh`)
+  goes on only when the newest full run of main at the tagged commit is finished and green, however
+  the tag was set. When the job stopped there, nothing was published:
+  - The run was red for a reason that is not the code, or is still going: start its failed part again
+    or wait, then `gh run rerun <release run> --failed`.
+  - The commit has no run, or its run is red because of the code: delete the tag, get a green run
+    on main (repair it first) and cut the tag there with `cut-tag.sh`.
 
 ### CI-green merge gate
 

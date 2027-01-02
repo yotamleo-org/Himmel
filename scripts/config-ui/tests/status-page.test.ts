@@ -632,6 +632,25 @@ test("the top of the first view never reads as good news when something was not 
   expect(drawTop().part("you").textContent).not.toContain("last written");
 });
 
+test("the list of done work says when it is still being read and when nothing matches", () => {
+  const doneList = (closed: object[] | null, nq = "") => drawTop({}, [], { closed }, {}, { nf: "done", nq }).list().textContent;
+  const one = { ...fixture.model.tickets[0], key: "PROJ-80", title: "Done item", step: "done/merged", merged: [200] };
+  expect(doneList(null)).toContain("Reading done tickets…");
+  expect(doneList([one])).toContain("Done item");
+  expect(doneList([one], "something else")).toContain("No done ticket matches.");
+});
+
+test("the bar of the top drawing names each state that has work, and only those", () => {
+  const bar = drawTop({}, [], { closed: null, counts: { ...model.counts, done: 3 } }, {}, { nf: "done" }).part("viz").find((e) => e.className === "w21-now-bar")[0];
+  const parts = bar.find((e) => !!e.dataset.seg), done = parts.find((e) => e.dataset.seg === "done")!;
+  expect(done.attrs["aria-label"]).toMatch(/^Done: 3 \(/);
+  expect(bar.find((e) => e.className === "w21-now-bar-empty")).toEqual([]);
+  const noWork = { dropped: [], running: [], waiting: [], faster: [] };
+  const empty = drawTop({ front: [], parked: [] }, [], { closed: [], tickets: [] }, noWork).part("viz");
+  expect(empty.find((e) => e.className === "w21-now-bar-empty")).toHaveLength(1);
+  expect(empty.find((e) => !!e.dataset.seg)).toEqual([]);
+});
+
 test("text from outside is text in the top of the first view", () => {
   const { el, list } = drawTop({ front: [{ title: HOSTILE, note: HOSTILE }], moved: [HOSTILE], parked: [HOSTILE] }, [{ id: "a", text: HOSTILE, now: true }]);
   expect([list().tags("p")[0].textContent, el.tags("img")]).toEqual([HOSTILE, []]);
