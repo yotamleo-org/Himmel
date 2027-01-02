@@ -676,7 +676,7 @@ _SN_LIB="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../lib/session-note.sh"
 
 WORKTREE_ABS="${SESSION_CWD//\\//}"
 
-SCAN_SAID="$(mktemp "${TMPDIR:-/tmp}/end-session-scan.XXXXXX")" || SCAN_SAID=""
+SCAN_SAID="$(mktemp -t end-session-scan.XXXXXX)" || SCAN_SAID=""
 MARKDOWN="$(
     REPO_NAME="$REPO_NAME" \
     BRANCH="$BRANCH" \
