@@ -374,7 +374,7 @@ export FAILURE_ROUTER_NOTIFY_CMD="$PIN/stub/route-notify"
 export FAILURE_REVIEW_FRICTION_CMD=""
 export HIMMEL_EVAL_CHANGES_LEDGER="$PIN/never-changes.jsonl"
 export HIMMEL_FAILURE_ROUTES_LOG="$PIN/never-log.jsonl" HIMMEL_FAILURE_ROUTES_STATE="$PIN/never-state.json" HIMMEL_FAILURE_INBOX="$PIN/never-inbox.md" HIMMEL_FAILURE_REVIEW_DIR="$PIN/never-review"
-export FAILURE_ROUTE_SWEEP_CMD="$PIN/stub/tripwire" FAILURE_ROUTE_INBOX_SEND="$PIN/stub/tripwire" FAILURE_ROUTE_JIRA="$PIN/stub/tripwire"
+export FAILURE_ROUTE_JIRA="$PIN/stub/tripwire"
 export CADENCE_ALERT_FILE="$PIN/cadence-alerts.log" CADENCE_ALERT_DEDUPE_DIR="$PIN/alert-sent" CADENCE_ALERT_SEND_CMD="$PIN/stub/tripwire" CADENCE_ALERT_SEND_FAILED_MARK="$PIN/alert-send-failed"
 cat >"$PIN/stub/jira" <<'EOF'
 #!/usr/bin/env bash

@@ -15,7 +15,7 @@ Read on demand from the chief doc's `## ACTION ZERO`, when a verdict line is not
    transcript is not being saved**, `scripts/context-fill.sh --percent` reads
    `UNKNOWN`, so say so in bullet 1.
 6. **Host load:** `uptime`; a vanished watcher proves nothing — poll CI by hand.
-7. **The kit:** the path the doc's step 2 line names (tick, arm, `inbox-send.sh`).
+7. **The kit:** the path the doc's step 2 line names (tick, arm).
 
 A verdict line reads `ok`, or `<n> not ok` with each item (at most 10, then `+<n> more`; the whole list is in the `.action-zero.txt` file):
 
