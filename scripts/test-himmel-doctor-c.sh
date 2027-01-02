@@ -2330,6 +2330,11 @@ mkdir -p "$c100_t/archive/2026-01"
 mv "$c100_doc" "$c100_t/archive/2026-01/real-doc.md"
 out="$(c100_run)"
 if grepq "$out" 'WARN C100-fleet' && grepq "$out" -F "never ended, and its document was already moved to $c100_t/archive/2026-01/real-doc.md" && grepq "$out" -F -- '--attempt-id a5 --reason' && ! grepq "$out" -F 'cannot be read' && ! grepq "$out" -F 'OK   C100'; then pass "C100 launched doc moved to a monthly archive -> WARN never ended, with release advice"; else fail "C100 archived doc -> $(printf '%s' "$out" | head -4)"; fi
+c100_row() { printf '{"managed":true,"unknown":[],"legacy_unknown":[],"launched":[{"attempt_id":"a6","name":"W6","doc":"%s","manifest":"%s"}]}' "$c100_doc" "$1" > "$c100_t/answer.json"; out="$(c100_run)"; }
+echo '{}' > "$c100_t/own.fleet.json"; c100_row "$c100_t/own.fleet.json"
+if grepq "$out" -F "attempt end $c100_t/own.fleet.json --attempt-id a6 --reason"; then pass "C100 the advice names the manifest of the attempt itself"; else fail "C100 own manifest -> $(printf '%s' "$out" | head -4)"; fi
+rm -f "$c100_t/own.fleet.json"; c100_row "$c100_t/own.fleet.json"
+if grepq "$out" -F "attempt end $c100_t/root/u/r/chief.fleet.json --attempt-id a6 --reason"; then pass "C100 with that manifest archived the advice names one of the family that is there"; else fail "C100 archived manifest -> $(printf '%s' "$out" | head -4)"; fi
 mv "$c100_t/archive/2026-01/real-doc.md" "$c100_t/archive/2026-01/other.md"
 out="$(c100_run)"
 if grepq "$out" -F 'WARN C100-fleet' && grepq "$out" -F "$c100_doc" && ! grepq "$out" -F 'OK   C100'; then pass "C100 an unrelated archived doc leaves the missing doc warning intact"; else fail "C100 missing doc -> $(printf '%s' "$out" | head -4)"; fi
