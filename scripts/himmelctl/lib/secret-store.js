@@ -5,7 +5,6 @@ const os = require('os');
 const path = require('path');
 const manifest = require('./secrets-manifest.json');
 const behaviourConfig = require('./behaviour-config.js');
-const settingsHistory = require('./settings-history.js');
 const configNames = new Set(require('./config-keys.json').keys.filter((k) => k.class === 'config' && !k.envOnly).map((k) => k.name));
 
 const PLACEHOLDER = /^(?:<.*>|your[_-].*|changeme|change[_-]me|xxx+|todo|replace[_-]?me)$/i;
@@ -253,11 +252,6 @@ const backendOf = (ctx) => backends[ctx.backend || 'file'] || refuse('unknown ba
 
 function detect(name, ctx) { return backendOf(ctx).detect(name, ctx); }
 
-function recorded(name, to, ctx, result) {
-  if (!confSetting(name) && result.removed !== false) settingsHistory.record([{ name, layer: 'key', to, secret: true }], settingsHistory.stationDir(ctx));
-  return result;
-}
-
 function write(name, value, ctx) {
   if (!KEY_RE.test(name)) refuse('secret name is not a valid env key');
   const e = entryOf(name);
@@ -265,7 +259,7 @@ function write(name, value, ctx) {
   if (e.collect !== 'file') refuse('card entry: the wizard shows its status but never collects it');
   const v = validate(name, value);
   if (!v.ok) refuse('value failed rule "' + v.rule + '"');
-  return recorded(name, 'replaced', ctx, backendOf(ctx).write(name, value, ctx));
+  return backendOf(ctx).write(name, value, ctx);
 }
 
 function remove(name, ctx) {
@@ -273,7 +267,7 @@ function remove(name, ctx) {
   const e = entryOf(name);
   if (!e) refuse('unknown secret');
   if (e.collect !== 'file') refuse('card entry: the wizard shows its status but never collects it');
-  return recorded(name, null, ctx, backendOf(ctx).write(name, null, ctx));
+  return backendOf(ctx).write(name, null, ctx);
 }
 
 function probePlan(name, values) {

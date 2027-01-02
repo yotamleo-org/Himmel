@@ -12,7 +12,7 @@ export type Change = { path: string; value: string | null; argv: string[] };
 /** project null: the whole computer. `inView`: old values go back from the folder of the project that is shown. */
 export type Place = { project: string | null; changes: Change[]; inView?: boolean };
 export type Saved = { project: string | null; path: string; ok: boolean; error?: string };
-export type HistoryRow = { id: string; time: string; path: string; layer: string; project?: string; source: "page" | "command"; from?: unknown; to?: unknown; secret?: "replaced" | "removed"; tooLong?: boolean; canPutBack: boolean };
+export type HistoryRow = { id: string; time: string; path: string; layer: string; project?: string; source: "page" | "command"; from?: unknown; to?: unknown; secret?: "saved" | "replaced" | "removed"; tooLong?: boolean; canPutBack: boolean };
 
 const PAGES: Page[] = (configKeys.keys as { page?: Page }[]).flatMap((k) => (k.page ? [k.page] : []));
 const PER_PROJECT = (configKeys.keys as { name: string; project?: boolean; page?: Page }[]).flatMap((k) => (k.project && k.page ? [{ name: k.name, path: k.page.path }] : []));
@@ -33,7 +33,7 @@ function refusal(page: Page, value: unknown, yes: boolean): string | null {
 function putBacks(ids: unknown, himmelctl: string): Change[] {
   if (ids === undefined) return [];
   if (!Array.isArray(ids) || !ids.every((id) => typeof id === "string" && /^[0-9a-f]{12}$/.test(id))) throw new SettingsError("the history has no such line");
-  return [...new Set(ids as string[])].map((id) => ({ path: id, value: null, argv: ["node", himmelctl, "config", "put-back", id] }));
+  return [...new Set(ids as string[])].map((id) => ({ path: id, value: null, argv: ["node", himmelctl, "config", "put-back", id, "--yes"] }));
 }
 
 /** The commands for the asked changes, in the order of the settings list. Nothing is run when one of them is not offered. */
