@@ -215,6 +215,9 @@ cr_answer() {
     if [ "$state" != limit ] && [ "$(cr_signal_rate_limit "$owner" "$name" "$pr" "$sha")" = rate_limited ]; then state=limit; fi
     if [ "$state" = limit ] || [ "$state" = skipped ]; then comments=$(_crs_bot_comments "$owner" "$name" "$pr") || comments='[]'; fi
     case "$state" in
+        paged)
+            printf 'unreadable|||the commit has more than 100 status rows, and none of the newest 100 is from it\n'
+            return 0 ;;
         limit)
             at=$(_crs_limit_until "$comments")
             printf 'limit|%s|yes|its review limit is used up%s\n' "$at" "${at:+, by its own words until about ${at/T/ }}"
@@ -222,8 +225,8 @@ cr_answer() {
         skipped)
             body=$(printf '%s' "$comments" | jq -r 'first | .body // ""')
             case "$body" in
-                *'Too many files'*|*'exceed the limit of'*) printf 'skipped|||it skipped this change: too many files\n' ;;
-                *'skipped due to path filters'*|*'No files to review'*) printf 'skipped|||it skipped this change: no files for it to review\n' ;;
+                *'Too many files'*|*'exceed the limit of'*) printf 'skipped||yes|it skipped this change: too many files\n' ;;
+                *'skipped due to path filters'*|*'No files to review'*) printf 'skipped||yes|it skipped this change: no files for it to review\n' ;;
                 *'Draft detected'*) printf 'skipped||yes|it skipped this change: the pull request is a draft\n' ;;
                 *) printf 'skipped||yes|it skipped this change%s\n' "${desc:+ ($desc)}" ;;
             esac

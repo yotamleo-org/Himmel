@@ -753,7 +753,7 @@ Himmel finds out by itself why there is no answer, and the merge check names the
 | it does not answer: no sign of it 5 minutes after the push, or a review that runs for more than 25 minutes | held |
 | its review ended with an error | held |
 | it skipped the change, but can be asked: reviews are paused or off, the pull request is a draft | held, with the comment that asks it |
-| it skipped the change for good: too many files, or no files for it to review | goes on |
+| its status says that it skipped the change for good: too many files, or no files for it to review | goes on |
 | the app is not installed on this repository | goes on |
 
 The two times come from measured reviews of Himmel's own pull requests: the first sign took at most 3 minutes, the
@@ -761,7 +761,8 @@ longest review 22.
 
 The older settings in `git config --local` still count until you set the new one: `himmel.coderabbit true` is
 `best-effort`, together with `himmel.coderabbitRequired true` it is `wait`, and `false` is `off`. A value Himmel does not know holds the merge until it is repaired. `CR_PROFILE=none` and
-`CR_APP=0` read as `off` for one shell.
+`CR_APP=0` read as `off` for one shell. Only the new `off`, which an agent cannot set, lets open threads of CodeRabbit
+pass the check of a pull request (`check-ci.sh`); with the older ways to switch it off they still block there.
 
 To see what CodeRabbit says about a pull request now: `bash scripts/handover/code-review.sh coderabbit-state <number>`.
 

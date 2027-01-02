@@ -77,7 +77,7 @@ if [ "$cmd" = "api" ]; then
                 touch "$D/threadfailed"; exhaust 60
                 echo "HTTP 403: API rate limit exceeded" >&2; exit 1
             fi
-            echo "0 false null 0"; exit 0 ;;
+            echo "0 false null"; exit 0 ;;
         # The required-set reads (--jq is ignored by this stub, so emit
         # the post-jq shape: no required contexts).
         *rules/branches*|*protection/required_status_checks*) log 0 "$@"; exit 0 ;;

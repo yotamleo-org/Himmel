@@ -1854,7 +1854,7 @@ assert_rc 0 "53 adopter without CodeRabbit: absent status is not a blocker"
 
 CR_APP_OVERRIDE=0
 THREADS_OVERRIDE=2
-BOT_THREADS=0 run register-then-green
+run register-then-green
 assert_rc 3 "54 without CodeRabbit, unresolved HUMAN threads still block"
 
 CR_APP_OVERRIDE=0
@@ -1864,13 +1864,8 @@ assert_rc 2 "55 without CodeRabbit, an unreadable thread state still blocks (fai
 
 CR_APP_OVERRIDE=0
 THREADS_OVERRIDE=2
-BOT_THREADS=0 run red --threads-only
+run red --threads-only
 assert_rc 3 "56 without CodeRabbit, --threads-only still blocks on unresolved threads"
-
-CR_APP_OVERRIDE=0
-THREADS_OVERRIDE=2
-run register-then-green
-assert_rc 0 "56b CodeRabbit off: CodeRabbit's own threads do not block"
 
 CR_APP_OVERRIDE=0
 run cr-absent
@@ -2208,6 +2203,17 @@ assert_err_has "CodeRabbit has not reviewed head sha1 of PR #42 (limit)" "14921 
 CR_APP_OVERRIDE=""; THREADS_OVERRIDE=2
 run_in_repo "$CR_YAML_UNARMED_REPO" cr-absent
 assert_rc 3 "14921 nothing set: CodeRabbit's open threads block"
+CR_APP_OVERRIDE=""
+run_in_repo "$CR_YAML_UNARMED_REPO" body-outside
+assert_rc 3 "14921 nothing set: a finding in its review text blocks"
+CR_APP_OVERRIDE=""
+run_in_repo "$CR_YAML_UNARMED_REPO" body-outside --threads-only
+assert_rc 3 "14921 nothing set: also with --threads-only"
+git -C "$CR_YAML_UNARMED_REPO" config --local himmel.coderabbit false
+CR_APP_OVERRIDE=""; THREADS_OVERRIDE=2
+run_in_repo "$CR_YAML_UNARMED_REPO" cr-completed
+assert_rc 3 "14921 the older false in the git settings does not open its threads"
+git -C "$CR_YAML_UNARMED_REPO" config --local --unset himmel.coderabbit
 
 mkdir -p "$CR_YAML_UNARMED_REPO/.himmel"
 for v in best-effort wait off; do
@@ -3551,6 +3557,6 @@ fi
 
 echo
 echo "ran $COUNT cases; PASS=$PASS FAIL=$FAIL"
-case "$PART" in a) want=138 ;; b) want=128 ;; c) want=118 ;; esac
+case "$PART" in a) want=137 ;; b) want=131 ;; c) want=118 ;; esac
 if [ "$COUNT" -ne "$want" ]; then echo "CASE-COUNT MISMATCH: part $PART ran $COUNT want $want"; exit 1; fi
 [ "$FAIL" -eq 0 ] || exit 1

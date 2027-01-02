@@ -6,8 +6,8 @@ cd "$root" || exit 1
 . "$root/scripts/lib/fixture-tempdir.sh" || exit 1
 tmp=$(fixture_mktemp_dir) || exit 1
 trap 'rm -rf "$tmp"' EXIT
-export PATH="$tmp:$PATH" HOME="$tmp" HIMMEL_QUOTA_DIR="$tmp/quota" GH_BUDGET_PREFLIGHT=0
-unset CR_APP CR_PROFILE CODERABBIT AUTHOR PAGED DECISION CHECK_CI_MAX_WAIT CHECK_CI_SETTLE CHECK_CI_CODERABBIT_ADVISORY
+export PATH="$tmp:$PATH" HOME="$tmp" HIMMEL_QUOTA_DIR="$tmp/quota" CR_APP=0 GH_BUDGET_PREFLIGHT=0
+unset AUTHOR PAGED DECISION CHECK_CI_MAX_WAIT CHECK_CI_SETTLE CHECK_CI_CODERABBIT_ADVISORY
 
 cat > "$tmp/gh" <<'STUB'
 #!/usr/bin/env bash
@@ -28,7 +28,6 @@ case "$1 $2" in
 esac
 STUB
 chmod +x "$tmp/gh" || exit 1
-mkdir "$tmp/project" && fixture_enter_git_init_dir "$tmp/project" && git init -q || exit 1
 fails=0
 expect() {
     local want=$1 label=$2 msg=$3 rc=0
@@ -53,7 +52,6 @@ AUTHOR='{"__typename":"Bot","databaseId":999}' expect 3 'unrelated bot' '1 unres
 AUTHOR=null expect 3 'unknown author' '1 unresolved review thread' --coderabbit-advisory
 DECISION=CHANGES_REQUESTED expect 3 'requested changes' 'a review requests changes' --coderabbit-advisory
 
-cd "$root" || exit 1
 patterns=$(grep -Ev '^(#|$)' "$root/scripts/ci/ci-trust-paths.txt") || exit 1
 entries=$(git grep -h 'scripts/ci/' -- '.github/workflows/*.yml' '.github/workflows/*.yaml' |
     sed '/^[[:space:]]*#/d' | grep -oE 'scripts/ci/[[:alnum:]_./-]*[[:alnum:]_-]' | sort -u) || exit 1

@@ -86,7 +86,7 @@ env: CR_PROFILE=none skips reading CodeRabbit's status + body findings entirely 
 note: one setting says how CodeRabbit counts: himmelctl config set review.coderabbit best-effort|wait|off
       best-effort (the default) and wait: "armed" above once set; an open finding blocks. What happens when it gives
       no answer is the merge check's part (scripts/lib/review-merge-gate.sh); here it is a note with the reason.
-      Not set: its open threads block, and nothing else of it is read here. off: it is not read. CR_APP=1|0 overrides; CR_PROFILE=none outranks both.
+      Not set: its open threads and a finding in its review text block. off: it is not read, and its threads are notes. CR_APP=1|0 overrides; CR_PROFILE=none outranks both; with either of them its threads still block.
       --coderabbit-advisory or CHECK_CI_CODERABBIT_ADVISORY=1 makes its threads notes for one run.
       A value Himmel does not know gets a WARNING here and exits 0; the merge check holds until it is set.
       MACHINE-GENERATED PRs tolerate an ABSENT App review, and only that: a dependabot-authored
@@ -391,7 +391,7 @@ CR_ARMED=0
 CR_STATE=$(cr_app_state "$PWD")
 [ "$CR_STATE" = armed ] && CR_ARMED=1
 CR_MODE=$(cr_hold_mode "$PWD")
-[ "$CR_MODE" != off ] || CODERABBIT_ADVISORY=1
+if [ "$CR_MODE" = off ] && [ "$(cr_chosen "$PWD")" = off ]; then CODERABBIT_ADVISORY=1; fi
 
 # shellcheck source=scripts/lib/merge-block-alert.sh
 # shellcheck disable=SC1091  # sourced at runtime; checked standalone by pre-commit
@@ -405,9 +405,7 @@ if [ "$CR_ARMED" -eq 1 ] || [ "$CR_MODE" = unset ]; then
     # shellcheck source=scripts/lib/coderabbit-signal.sh
     # shellcheck disable=SC1091  # sourced at runtime; checked standalone by pre-commit
     . "$(cd "$(dirname "$0")" && pwd)/lib/coderabbit-signal.sh"
-fi
-if [ "$CR_ARMED" -eq 1 ]; then
-    if ! command -v jq >/dev/null 2>&1; then
+    if [ "$CR_ARMED" -eq 1 ] && ! command -v jq >/dev/null 2>&1; then
         echo "check-ci: jq not found on PATH (required to read CodeRabbit's status)" >&2
         exit 2
     fi
@@ -1317,7 +1315,12 @@ _cr_body_read() {
 }
 
 cr_body_gate() {
-    [ "$CR_ARMED" -eq 1 ] || return 0
+    if [ "$CR_ARMED" -ne 1 ]; then
+        [ "$CR_MODE" = unset ] || return 0
+        local found found_rc=0
+        found=$(cr_body_findings "$owner" "$repo" "$num" "$head0" 2>/dev/null) || found_rc=$?
+        case "$found_rc:$found" in 2:*|0:*outside=[1-9]*) ;; *) return 0 ;; esac
+    fi
 
     _cr_body_read
 
@@ -1781,6 +1784,9 @@ if [ "$THREADS_ONLY" -eq 1 ]; then
             echo "check-ci: PR head moved during the run (${head0} → ${head1:-unreadable}) — checks certified a different commit; re-run" >&2
             exit 2
         fi
+    elif [ -n "$initial_head" ]; then
+        head0="$initial_head"
+        cr_body_gate
     fi
     _not_gating_report
     echo "check-ci: $thread_summary (PR #$num)$(_cbg_note)"

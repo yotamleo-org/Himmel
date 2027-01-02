@@ -78,7 +78,7 @@ if [ "$cmd" = "api" ]; then
         *" -i "*)
             rl_state
             printf 'HTTP/2.0 200 OK\r\nX-Ratelimit-Limit: 5000\r\nX-Ratelimit-Remaining: %s\r\nX-Ratelimit-Reset: %s\r\n\r\n{"data":{}}\n' "$gql" "$RESET"; exit 0 ;;
-        *graphql*) echo "0 false null 0"; exit 0 ;;
+        *graphql*) echo "0 false null"; exit 0 ;;
         *rules/branches*) [ -f "$D/required" ] && printf '%s\t\n' "$(cat "$D/required")"; exit 0 ;;
         *protection/required_status_checks*) exit 0 ;;
         *) echo '[]'; exit 0 ;;
