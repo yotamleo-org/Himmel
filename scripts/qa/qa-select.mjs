@@ -5,7 +5,7 @@ usage: qa-select.mjs (--base <rev> --head <rev> | --files <path>...) [--repo <di
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import { HERE, REPO, cleanEnv, cli, diffPaths, fail, parseFlags, readJson } from './qa-lib.mjs';
-import { loadRegistry, modelsFor } from './qa-registry.mjs';
+import { covers, loadRegistry, modelsFor } from './qa-registry.mjs';
 
 const ORDER = ['Q0', 'Q1', 'Q2', 'Q3'];
 
@@ -36,6 +36,9 @@ export function select(paths, { registry = loadRegistry(), triggers = readJson(j
   }
   for (const { model, matched } of modelsFor(registry, all)) {
     add('Q2', `model:${model.id}`, matched, `covered by the registered TLA+ model ${model.id}`);
+  }
+  for (const c of registry.path_checks ?? []) {
+    add('Q2', `path-check:${c.id}`, all.filter((p) => c.sources.some((s) => covers(s, p))), `the path check ${c.id} drives it along the bad paths of its TLA+ model`);
   }
   for (const target of new Set(floor.map((f) => f.target))) {
     const prefixes = floor.filter((f) => f.target === target && !f.prefix.startsWith('@')).map((f) => f.prefix);

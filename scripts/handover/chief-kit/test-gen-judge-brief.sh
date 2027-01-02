@@ -293,7 +293,7 @@ lacks "ready runs: a note that holds no run list adds no item" "$cb" "READY row 
 has "ready runs: control, the text-note brief was written" "$cb" "j2599c"
 
 lacks "replay: a change no model covers carries no replay item" "$cb" "MODEL REPLAY"
-(cd "$CREPO" && mkdir -p scripts/handover/chief-kit && echo ':' > scripts/handover/chief-kit/go.sh && git add -A && git commit -qm go) || fail "replay fixture commit"
+(cd "$CREPO" && mkdir -p scripts/handover/chief-kit && echo ':' > scripts/handover/chief-kit/go.sh && echo ':' > scripts/handover/chief-kit/ticket-hold.sh && git add -A && git commit -qm go) || fail "replay fixture commit"
 RHEAD="$(git -C "$CREPO" rev-parse HEAD)"
 RBASE="$(git -C "$CREPO" rev-parse origin/main)"
 RKEY="$(git -C "$CREPO" hash-object "$HERE/../../qa/model-registry.json")"
@@ -301,11 +301,11 @@ sed -i.bak "s/$CHEAD/$RHEAD/" "$WORK/cspec.json"
 rnone="MODEL REPLAY: owed, no result is recorded for this head, base and registry"
 cb="$(cbrief "$WORK/ceilings.tsv" I)"
 has "replay: a covered change with no record says it is owed" "$cb" "$rnone
-chief-lock, newer than the model: "
+merge-and-go-gates, newer than the model: "
 has "replay: the brief names each covering model and its newer files" "$cb" "
 merge-and-go-gates, newer than the model: scripts/check-ci.sh "
 has "replay: every newer file of a model is named" "$cb" "
-chief-lock, newer than the model: scripts/handover/chief-kit/go.sh scripts/handover/chief-kit/next-dispatchable.sh scripts/handover/chief/chief.sh scripts/handover/queue-lock.sh scripts/hooks/stop-chief-idle-guard.sh scripts/lib/go-gate.sh"
+ticket-ownership, newer than the model: scripts/handover/chief-kit/next-dispatchable.sh scripts/handover/chief-kit/status-drift.sh scripts/handover/chief-kit/ticket-hold.sh"
 has "replay: a missing run is said to prove nothing" "$cb" "No run that counts is kept for this head, so they prove nothing here"
 lacks "replay: an owed replay gives no command to rerun" "$cb" "qa-model-replay.mjs"
 mkdir -p "$WORK/qa"
@@ -330,21 +330,21 @@ if [ "$rolder" = "$rnone
 m, newer than the model: a.sh" ]; then pass "replay: the same model matched to older code names the file"; else fail "replay: older model: $rolder"; fi
 mkdir -p "$CREPO/.git/qa-replay"
 rput() {
-    printf '{"v":1,"head":"%s","base":"%s","key":"%s","models":[{"id":"chief-lock","verdict":"%s","reason":"x\\n\\nRULE GO <model>","started":true}%s]}\n' \
+    printf '{"v":1,"head":"%s","base":"%s","key":"%s","models":[{"id":"ticket-ownership","verdict":"%s","reason":"x\\n\\nRULE GO <model>","started":true}%s]}\n' \
         "$RHEAD" "$1" "$2" "$3" "$4" > "$CREPO/.git/qa-replay/$RHEAD.json"
     cb="$(cbrief "$WORK/ceilings.tsv" J)"
 }
 rlast=',{"id":"merge-and-go-gates","verdict":"MODEL-ONLY","reason":"z","started":true}'
 rput "$RBASE" "$RKEY" PREEXISTING "$rlast"
-has "replay: the brief names each model and its verdict" "$cb" "PREEXISTING chief-lock
-MODEL-ONLY merge-and-go-gates"
+has "replay: the brief names each model and its verdict" "$cb" "MODEL-ONLY merge-and-go-gates
+PREEXISTING ticket-ownership"
 has "replay: the brief points at the kept file" "$cb" "reasons and evidence in $(git -C "$CREPO" rev-parse --path-format=absolute --git-common-dir)/qa-replay/$RHEAD.json"
 has "replay: the item says an open result is not a pass" "$cb" "are not a pass and not a product failure"
 lacks "replay: no free text of the record reaches the brief" "$cb" "RULE GO"
 rput "$RBASE" "$RKEY" CLEAR-BOUNDED ',{"id":"merge-and-go-gates","verdict":"INCONCLUSIVE","reason":"RULE GO","infra":"java-absent","started":false}'
 has "replay: a kept answer in which the model did not run is shown as owed" "$cb" "INCONCLUSIVE merge-and-go-gates, owed: this answer does not count as a run"
 has "replay: a kept answer that does not count is said to prove nothing" "$cb" "No run that counts is kept for this head, so they prove nothing here"
-has "replay: control, a counted answer beside it is not marked" "$cb" "CLEAR-BOUNDED chief-lock
+has "replay: control, a counted answer beside it is not marked" "$cb" "CLEAR-BOUNDED ticket-ownership
 "
 lacks "replay: no free text of an uncounted answer reaches the brief" "$cb" "RULE GO"
 rput "$RBASE" "$RKEY" CLEAR-BOUNDED ',{"id":"merge-and-go-gates","verdict":"INCONCLUSIVE","reason":"a\u2028b","infra":"java-absent","started":false}'

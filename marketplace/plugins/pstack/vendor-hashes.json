@@ -106,7 +106,7 @@
     },
     "skills/statechart/SKILL.md": {
       "upstream": "ca7b3e43b1ddc4fb2425a33960f9390357323a869e1d921b6e2aff4f3004d55e",
-      "vendored": "69f51134a6c42312eb2f57bd6b1518917845855c8c740a6e6185d467805cd9f4",
+      "vendored": "6ee64cc67c2fabbc6a9303291190c6a7e1bf3aed757f2f2e85b009db4cce55a0",
       "upstreamExecutable": false,
       "executable": false
     },

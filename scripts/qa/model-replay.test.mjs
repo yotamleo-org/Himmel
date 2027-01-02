@@ -10,7 +10,7 @@ import { put, repoWith, scratch, station } from './qa-fixtures.mjs';
 import { HERE, blobOf, cleanEnv, git, runBounded } from './qa-lib.mjs';
 import * as runner from './qa-model-replay.mjs';
 import { validateBundle } from './qa-verdict.mjs';
-import { auditBucket, loadRegistry, modelsFor, saveRegistry, sourcesOf } from './qa-registry.mjs';
+import { auditBucket, loadRegistry, saveRegistry, sourcesOf } from './qa-registry.mjs';
 import * as side from './qa-replay-side.mjs';
 import { checkModel, classifyTlc } from './qa-tlc.mjs';
 import { serveProxy } from './qa-install-proxy.mjs';
@@ -122,8 +122,8 @@ test('classification keeps assertion failures apart from broken runs', () => {
 
 test('the shipped registry covers the named sources, and each source and replay suite exists', () => {
   const reg = loadRegistry();
-  for (const p of ['scripts/handover/queue-lock.sh', 'scripts/jira/src/release/allowance.ts', 'scripts/lib/api-credit-state.mjs']) {
-    assert.ok(modelsFor(reg, [p]).length > 0, `no model covers ${p}`);
+  for (const p of ['scripts/handover/queue-lock.sh', 'scripts/station-ops/merge-green.sh', 'scripts/lib/api-credit-state.mjs']) {
+    assert.ok(reg.path_checks.some((c) => c.sources.includes(p)), `no path check covers ${p}`);
   }
   const repo = join(HERE, '..', '..');
   for (const m of reg.models) {

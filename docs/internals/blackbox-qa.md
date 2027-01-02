@@ -112,13 +112,23 @@ The check is not on the list of required checks, but the merge service gives bac
 
 **Path checks** are the stronger kind. A replay runs the suites that exist anyway. A path check takes the bad path that the model finds for a planted fault and drives the real code along it, step by step. An entry names `id`, `sources` (a folder ends with `/`) and `cmd`; the command ends with 0 when the code follows the model, 1 when it does not, 4 when the code has moved away from the model, and anything else when it could not tell. Write a new model this way.
 
+What a model needs, so that green means something:
+
+- **A rule in plain words, and a planted fault that breaks it.** The check is red for a rule without one: nobody has seen that rule fail.
+- **Steps that happen.** The check is red for a step that no order of events reaches, because a model that stands still keeps every rule.
+- **One step in the model is one step nobody can interrupt in the code.** The head of the model names the function behind each step.
+- **The same fault in the real program.** The bad path must be stopped by the code as it is and let through by a copy with the fault.
+- **Its limits in its head:** what it leaves out, and the small numbers it counts to.
+
+No model here has a rule that something happens in the end, such as "every lock comes free". A stuck program is not found this way.
+
 The judge brief still names a result that somebody made by hand and kept as `qa-replay/<head>.json` in the common git folder.
 
 ### The registry
 
 Every replayed suite of a model has a row for each of the model's sources in `scripts/ci/tree-invariant-suites.txt`, and stands on `TREE_SUITE_SKIP` in `.github/workflows/main-tree-checks.yml`. `scripts/lib/model-suites.test.mjs` is red while the registry and the two lists disagree.
 
-`scripts/qa/model-registry.json` holds the checks. Each entry of `models` names the model and config, their hashes, the source paths it describes, the replay commands, the expected result, the planted controls and the source blobs it was last matched to. The older models stay in the state repo. Models written in this repository live in `scripts/qa/models/`. The two of the state database, the one of the queue lock and the one of the merge service live beside their code, in [`scripts/state/model/`](../../scripts/state/model/README.md), `scripts/handover/queue-lock-model/` and `scripts/station-ops/merge-green-model/`, and stand under `path_checks`. Model files that are drafts, copies or charts are listed under `not_registered` with a reason, and `audit` fails on any file in neither list.
+`scripts/qa/model-registry.json` holds the checks. Each entry of `models` names the model and config, their hashes, the source paths it describes, the replay commands, the expected result, the planted controls and the source blobs it was last matched to. The older models stay in the state repo. The models written in this repository live beside their code and stand under `path_checks`: the two of the state database in [`scripts/state/model/`](../../scripts/state/model/README.md), the queue lock in `scripts/handover/queue-lock-model/`, the merge service in `scripts/station-ops/merge-green-model/` and the credit ledger in `scripts/lib/api-credit-model/`. Model files that are drafts, copies or charts are listed under `not_registered` with a reason, and `audit` fails on any file in neither list.
 
 What to expect today:
 
@@ -130,7 +140,7 @@ What to expect today:
 
 Do this in the pull request that adds or changes the model. The run of that pull request checks a new or changed entry too.
 
-1. Put a new `.tla` and its `.cfg` files in `scripts/qa/models/`. Models already in the state repo stay there.
+1. Put a new `.tla` and its `.cfg` files beside the code, in this repository. First ask whether a path check fits: it is the stronger kind and needs none of the fields below, only the entry under `path_checks`.
 2. Add the entry:
 
 | Field | What to write |
@@ -146,7 +156,7 @@ Do this in the pull request that adds or changes the model. The run of that pull
 
 3. Commit, then run `sync --model <id> --note <what was re-read>`. It runs the model, the controls and the suites, and records the source versions only when all pass. Commit the registry it rewrote. A `witness` model cannot pass `sync`: write its `synced` values by hand and say so in `note`.
 
-`audit` looks for unregistered models in the state repo only, not in `scripts/qa/models/`. A draft, copy or chart there goes under `not_registered` with a reason.
+`audit` looks for unregistered models in the state repo only. A draft, copy or chart there goes under `not_registered` with a reason.
 
 When you change a file a model describes, read the model against the new code, change it if the steps differ, then run `sync`.
 
