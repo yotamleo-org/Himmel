@@ -11,11 +11,11 @@ t=$(tmpdir) || exit 2
 trap 'rm -rf "$t"' EXIT
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR SKIP_CR
 export GIT_CONFIG_GLOBAL="$t/gitconfig" GIT_CONFIG_NOSYSTEM=1 HOME="$t/home" GIT_TERMINAL_PROMPT=0
-mkdir -p "$HOME" "$t/himmel/scripts/cr"
+mkdir -p "$HOME" "$t/himmel/scripts/cr" "$t/himmel/scripts/state"
 ln -s "$root/.github" "$t/himmel/" || exit 2
 git config --global user.name tester && git config --global user.email tester@example.com && git config --global init.defaultBranch main || exit 2
 
-for f in "$root"/scripts/*; do case "${f##*/}" in cr) ;; *) ln -s "$f" "$t/himmel/scripts/" ;; esac; done
+for f in "$root"/scripts/*; do case "${f##*/}" in cr | state) ;; *) ln -s "$f" "$t/himmel/scripts/" ;; esac; done
 cat > "$t/himmel/scripts/cr/pinned-shellcheck.sh" <<'FAKE'
 #!/usr/bin/env bash
 if [ "${PWD##*/}" = alonebad ]; then echo 'no pip here' >&2; exit 1; fi
@@ -32,6 +32,12 @@ case "$CASE" in
 esac
 mkdir -p "$2" && echo 2 > "$2/places" && echo "$3" > "$t/$CASE.worktree" && echo mac
 FAKE
+for f in "$root"/scripts/state/*; do [ "${f##*/}" = gates.mjs ] || ln -s "$f" "$t/himmel/scripts/state/"; done
+cat > "$t/himmel/scripts/state/gates.mjs" <<'FAKE'
+import fs from 'node:fs';
+fs.writeFileSync(`${process.cwd()}.gates`, process.argv.slice(2).join(' ').replace(/:\d+(?= |$)/g, ''));
+process.exit(1);
+FAKE
 cat > "$t/himmel/scripts/cr/pr-check-offbox.sh" <<'FAKE'
 #!/usr/bin/env bash
 state=$(cd "$(dirname "$0")/../../.." && pwd)
@@ -42,6 +48,8 @@ while [ "$#" -gt 0 ]; do case "$1" in --out) out=$2 ;; --jobs-file) jobs=$2 ;; -
 case "$work" in
     nomachine | alone*) echo 'OFFBOX none: no machine' >&2; exit 75 ;;
     busy) exec sleep 300 ;;
+    norun) exit 2 ;;
+    stopped) kill -TERM "$PPID"; exec /bin/sleep 300 ;;
     starting) echo 'boat-pool: starting fake' >&2; /bin/sleep 3 ;;
     silent)
         trap '' TERM
@@ -70,6 +78,7 @@ while IFS=$'\t' read -r kind name; do
     elif [ "$work" = hang ]; then nocopy "$name"; printf '%s\tred\t124\t1\t\n' "$name"
     elif [ "$work" = nocopy ] || [ "$work" = nocopynorun ]; then nocopy "$name"; printf '%s\tred\t1\t1\t\n' "$name"
     elif [ "$work" = othercopy ]; then nocopy scripts/x/test-other.sh; printf '%s\tred\t1\t1\t\n' "$name"
+    elif [ "$work" = partly ] && [ "$name" != scripts/x/test-foo.sh ]; then printf '%s\tred\t125\t1\tno log\n' "$name"
     elif [ "$work" = dirty ]; then printf '%s\tred\t125\t1\tthe checkout there was not the head'"'"'s tree: x\n' "$name"
     elif [ "$work" = red ]; then
         printf '%s\tred\t1\t1\t\n' "$name"
@@ -142,13 +151,19 @@ make nocopynorun
 make othercopy
 make text "" "no model here"
 make nomachine
+make nochoice
+git rm -q scripts/ci/suite-durations.tsv && git commit -qm "test(x): $id no list" -m "$model" || exit 2
+make norun
+make stopped
+make partly
+cp scripts/x/test-foo.sh scripts/x/test-two.sh && git add -A && git commit -qm "test(x): $id one more" -m "$model" || exit 2
 make silent
 make starting
 mkdir "$t/quick" && printf '#!/bin/sh\nexec /bin/sleep 0.01\n' > "$t/quick/sleep" && chmod +x "$t/quick/sleep" || exit 2
 make long
 echo 'echo 2' | tee -a scripts/vm/boat/boat-run.sh >> scripts/x/bar.sh && git commit -qam "fix(x): $id the other count" -m "$model" || exit 2
 newer=$(git -C "$t/origin.git" commit-tree "main^{tree}" -p main -m newer) && git -C "$t/origin.git" update-ref refs/heads/main "$newer" || exit 2
-runs="long clean secret private lint lintlate lintkilled lintbroke lintclash lintcut lintslow lintother light tool heavy alone alonebad alonebroke alonered notests red hang dirty nocopy nocopynorun othercopy nomachine"
+runs="long clean secret private lint lintlate lintkilled lintbroke lintclash lintcut lintslow lintother light tool heavy alone alonebad alonebroke alonered notests red hang dirty nocopy nocopynorun othercopy nomachine nochoice norun stopped partly"
 [ "$#" != 0 ] || { make busy; runs="$runs busy"; }
 for w in $runs; do run "$w" & done
 run text "$t/badtitle" "$t/badbody" &
@@ -193,6 +208,12 @@ ended nomachine 0 && told nomachine 'GitHub runs them on the pull request' && to
 [ "$#" != 0 ] || { ended silent 0 && told silent 'the rented machine gave no answer within ten minutes' && told silent 'TESTS NOT RUN'; say $? "a machine that never answers does not hold the upload" silent; }
 [ "$#" != 0 ] || { ended busy 0 && told busy 'no machine was free within a minute' && told busy 'TESTS NOT RUN'; say $? "the check waits a minute at most for a machine" busy; }
 [ "$#" != 0 ] || { ended starting 0 && told starting '1 green on a rented machine'; say $? "a machine that is being started may take longer than that" starting; }
+
+left() { [ "$(cat "$t/$1.gates")" = "fix/count $(git -C "$t/$1" rev-parse HEAD) $t/origin.git $2" ]; }
+left clean 'small:yes proof:yes' && left secret 'small:no' && left text 'small:no' && left lint 'small:no proof:yes' && left red 'small:yes proof:no' && left lintslow 'small:none proof:yes' && left light 'small:no' && left tool 'small:none' && left nomachine 'small:yes proof:none' && left notests 'small:yes'
+say $? "the small checks and the proof each leave their answer, and a failed write does not stop the check"
+ended nochoice 1 && left alonebad 'small:none proof:none' && left nochoice 'small:yes proof:none' && ended norun 1 && left norun 'small:yes proof:none' && ended stopped 143 && left stopped 'small:yes proof:none' && ended partly 0 && told partly 'no result there for scripts/x/test-two.sh' && left partly 'small:yes proof:none'
+say $? "a check that could not run, was stopped or got only a part of its answers counts neither as yes nor as no"
 
 push() { cd "$t/$1" && printf 'refs/heads/fix/count %s refs/heads/fix/count %s\n' "$(git rev-parse HEAD)" 0000000000000000000000000000000000000000 |
     bash "$root/scripts/hooks/check-cr-before-push.sh" origin "$t/origin.git" > "$t/$1.out" 2>&1; }
