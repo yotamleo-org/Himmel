@@ -1312,7 +1312,7 @@ $SB/Gone Dir
 $SB/lost/deep dir
 $SB/proj/open/listed-here" "${SESSION:-$SB/proj}" "$@"
 }
-ln -s "$SB/proj" "$SB/link"
+ln -s "$SB/proj" "$SB/link" && ln -s "$SB" "$SB/round about"
 while IFS= read -r line; do
     if [ "$(printf '%s\n' "$line" | filtered)" = "(folder left out)" ]; then
         pass "left out: $line"
@@ -1364,6 +1364,7 @@ wrote _~/at home/x.md_
 {"path":"~\\/at home"}
 wrote ../Gone Dir/x.md
 wrote ../lost/./deep dir/x.md
+wrote ../round about/Gone Dir/x.md
 wrote $SB/link/open/listed-here/x.md
 wrote lessons/x.md
 EOF
@@ -1416,6 +1417,11 @@ cat "/📁 mine"
 cat "a-/-b"
 cat notes_.txt
 EOF
+if [ "$(printf 'written by the hook (epic 7 / task 26)\n' | KNOWN=0 filtered)" = "written by the hook (epic 7 / task 26)" ]; then
+    pass "with unreadable lists a stroke between two words is no path"
+else
+    fail "with unreadable lists a stroke between two words is taken for a path"
+fi
 mkdir -p "$SB/wt/main/.git" "$SB/wt/tree/sub" && : > "$SB/wt/main/.salus" && ln -s "$SB/wt/tree/sub" "$SB/proj/shortcut"
 for main in "$SB/wt/main" ../main; do
     printf 'gitdir: %s/.git/worktrees/x\n' "$main" > "$SB/wt/tree/.git"

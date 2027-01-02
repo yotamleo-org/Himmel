@@ -26,7 +26,7 @@ HOME = os.path.expanduser('~')
 BEFORE = r'(?<![^\W_])(?<![^\W_][-_])'
 AFTER = r'(?![^\W_]|[-_.][^\W_])'
 NOTHING = re.compile(r'(?!)')
-LIKE_A_PATH = re.compile(r'/|\w\.\w{1,8}' + AFTER)
+LIKE_A_PATH = re.compile(r'(?<! )/|/(?! )|\w\.\w{1,8}' + AFTER)
 MOST_STEPS = 200
 SAME = {ord(a): b for group, b in (('\u2044\u2215', '/'), ('\u2010\u2011\u2012\u2013\u2014', '-'), ('\u2018\u2019', "'"),
                                    ('\u00ad\u200b\u200c\u200d\u200e\u200f\u2060\ufeff', '')) for a in group}
@@ -178,7 +178,7 @@ class Folders:
                         real.setdefault(name, []).append(entry.name)
         except OSError:
             pass
-        for name in self.on_the_way.get(folder, ()):
+        for name in {*self.on_the_way.get(folder, ()), *self.on_the_way.get(self.real(folder), ())}:
             if name not in real.get(plain(name), []):
                 real.setdefault(plain(name), []).append(name)
         return re.compile(one_of(real) + AFTER), real
