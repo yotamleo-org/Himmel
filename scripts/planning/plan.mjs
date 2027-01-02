@@ -22,7 +22,6 @@ function readRecord() {
 }
 
 function save(record) {
-  mkdirSync(dir, { recursive: true });
   writeFileSync(`${file}.${process.pid}`, `${JSON.stringify(record, null, 1)}\n`);
   renameSync(`${file}.${process.pid}`, file);
   appendFileSync(join(dir, 'log.jsonl'), `${JSON.stringify({ at: new Date().toISOString(), verb, ticket, level: record.level, why: record.why, reader: record.reader ?? null })}\n`);
@@ -82,6 +81,7 @@ function start() {
     console.error(`Do not build yet. Missing:\n${missing.map((m) => `- ${m}`).join('\n')}\nWrite the plan as a file with these headings, at most a page, and run this again with --page.`);
     return NEEDS_PLAN;
   }
+  mkdirSync(dir, { recursive: true });
   if (found.level > 1 || o.level) writeFileSync(out, `Planning level ${found.level}: ${found.why}.\n${page ? `\n${page.trim()}\n\n## Read once by ${o.reader}\n\n${reading}\n` : ''}`);
   save({ ticket, level: found.level, programSaid: found.programSaid, why: found.why, lines: Number(o.lines), twoWriters, loss, isNew, reader: o.reader });
   console.log('Go on and build.');

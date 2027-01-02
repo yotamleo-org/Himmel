@@ -48,7 +48,7 @@ esac
 
 common=$(git rev-parse --git-common-dir) || exit 1
 common=$(cd "$common" && pwd) || exit 1
-note=$(mktemp) || exit 1
+note="$common/himmel-plan/note.$$"
 trap 'rm -f "$note"' EXIT
 node "$HERE/plan.mjs" "$verb" "$common/himmel-plan" "$ticket" "$note" "$@" || exit $?
 [ "$verb" = start ] || exit 0
