@@ -39,9 +39,9 @@ def read_rules(config, collection):
         with open(config, encoding="utf-8") as fh:
             lines = fh.read().split("\n")
     except OSError as err:
-        raise Refused(f"cannot read {config}: {err.strerror}")
-    except ValueError:
-        raise Refused(f"{config}: not UTF-8 text")
+        raise Refused(f"cannot read {config}: {err.strerror}") from err
+    except ValueError as exc:
+        raise Refused(f"{config}: not UTF-8 text") from exc
     in_collections = False
     current = None
     seen = set()
