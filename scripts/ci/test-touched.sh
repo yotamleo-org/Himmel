@@ -33,10 +33,11 @@ after 'a page touches none of them' '' add docs/page.md
 after 'a new Go file deep in core' 'core=true' add core/b/c/new.go
 after 'a deleted Go file' 'core=true' rm core/a/old.go
 after 'a Go file moved out of core' 'core=true' mv core/a/old.go docs/old.go
+after 'a shell check that the Go tests read' 'core=true' add scripts/hooks/guard.sh
 after 'a file listed by its full name, for two of them' 'core=true controlplane=true' add scripts/ci/go-suite-manifest.py
 after 'the config page' 'config-ui-e2e=true' add scripts/config-ui/public/app.js
 after 'the Arch package' 'arch=true' add packaging/aur/PKGBUILD
-after 'the digests of the built program' 'program=true' sh -c 'echo "export PHASE_PIN_PROGRAM=2" > scripts/hooks/lib/phase-pin.sh'
+after 'the digests of the built program' 'core=true program=true' sh -c 'echo "export PHASE_PIN_PROGRAM=2" > scripts/hooks/lib/phase-pin.sh'
 
 refused() { local rc=0; (cd "$T" && bash scripts/ci/touched.sh "${@:2}") > /dev/null 2>&1 || rc=$?; is "$1" 2 "$rc"; }
 refused 'an unknown base is no answer' nix core
