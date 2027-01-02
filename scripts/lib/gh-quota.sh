@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # gh-quota.sh — one quota gate for every GitHub caller, one floor per bucket.
 
-_GHQ_HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+case "${BASH_SOURCE[0]}" in */*) _GHQ_HERE="${BASH_SOURCE[0]%/*}" ;; *) _GHQ_HERE=. ;; esac
+case "$_GHQ_HERE" in /*) ;; *) _GHQ_HERE="$PWD/$_GHQ_HERE" ;; esac
 # shellcheck source=scripts/lib/timeout-bin.sh
-. "$_GHQ_HERE/timeout-bin.sh" 2>/dev/null
+{ declare -F _timeout_bin_resolve >/dev/null 2>&1 && [ -n "${_TIMEOUT_BIN:-}" ]; } || . "$_GHQ_HERE/timeout-bin.sh" 2>/dev/null
 # shellcheck source=scripts/lib/prim.sh
 declare -F atomic_write >/dev/null 2>&1 || . "$_GHQ_HERE/prim.sh"
 
@@ -11,14 +12,28 @@ declare -F atomic_write >/dev/null 2>&1 || . "$_GHQ_HERE/prim.sh"
 GHQ_REMAINING=""; GHQ_LIMIT=""; GHQ_RESET=""; GHQ_OBSERVED=""; GHQ_STATE=""
 # shellcheck disable=SC2034  # GHB_* are the caller-facing results of the probe and the wait
 GHB_REMAINING=""; GHB_RESET=""; GHB_LIMIT=""; GHB_STATE=""; GHB_WAITED=0
+GHQ_V=""
+_GHQ_TAB=$'\t' _GHQ_CUT=$'\037'
+
+_ghq_now() {
+    if [ "${BASH_VERSINFO[0]}" -ge 5 ]; then GHQ_V="$EPOCHSECONDS"; else GHQ_V=$(date +%s); fi
+}
+
+_ghq_row_of() {
+    local tabs="${1//[!$_GHQ_TAB]/}"
+    [ "${#tabs}" -eq $(($2 - 1)) ] || return 1
+    GHQ_V="${1//$_GHQ_TAB/$_GHQ_CUT}"
+}
 
 _ghq_dir() { printf '%s' "${HIMMEL_QUOTA_DIR:-$HOME/.himmel/state/quota}"; }
 
-ghq_floor() {
+ghq_floor() { _ghq_floor "$@"; printf '%s' "$GHQ_V"; }
+
+_ghq_floor() {
     local v="${GHQ_SCAN_FLOOR:-500}"
     [ "${1:-}" != graphql ] || v="${GH_BUDGET_FLOOR:-$v}"
     case "$v" in ''|*[!0-9]*) v=500 ;; esac
-    printf '%s' "$v"
+    GHQ_V="$v"
 }
 
 _ghb_bounded() {
@@ -65,11 +80,23 @@ ghq_fingerprint() {
     { sha256sum 2>/dev/null || shasum -a 256 2>/dev/null; } | cut -c1-16
 }
 
-ghq_main_fingerprint() {
+_ghq_sha() {
+    if command -v sha256sum >/dev/null 2>&1; then sha256sum 2>/dev/null; else shasum -a 256 2>/dev/null; fi
+}
+
+_ghq_fp() {
+    GHQ_V=$(printf '%s' "$1" | _ghq_sha)
+    GHQ_V="${GHQ_V:0:16}"
+}
+
+ghq_main_fingerprint() { _ghq_main_fp; printf '%s\n' "$GHQ_V"; }
+
+_ghq_main_fp() {
     local t="${GH_TOKEN:-${GITHUB_TOKEN:-}}" f="${GH_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/gh}/hosts.yml"
     export -n t
-    if [ -n "$t" ]; then printf '%s' "$t" | ghq_fingerprint; return 0; fi
-    { echo stored; stat -Lc '%i %s %y' "$f" 2>/dev/null || stat -Lf '%i %z %Fm' "$f" 2>/dev/null; } | ghq_fingerprint  # gnu-ok: GNU stat first, BSD stat -f fallback
+    if [ -n "$t" ]; then _ghq_fp "$t"; return 0; fi
+    GHQ_V=$({ echo stored; stat -Lc '%i %s %y' "$f" 2>/dev/null || stat -Lf '%i %z %Fm' "$f" 2>/dev/null; } | _ghq_sha)  # gnu-ok: GNU stat first, BSD stat -f fallback
+    GHQ_V="${GHQ_V:0:16}"
 }
 
 _ghq_account_in() {
@@ -77,7 +104,15 @@ _ghq_account_in() {
 }
 
 ghq_slot_replaced() {
-    awk -F'\t' -v n="$1" -v p="$2" 'NF == 4 && $1 == n && n != "main" { old = $2 } END { exit !(old != "" && old != p) }' "$(_ghq_dir)/accounts.tsv" 2>/dev/null
+    local f="${HIMMEL_QUOTA_DIR:-$HOME/.himmel/state/quota}/accounts.tsv" line n p old="" rest
+    [ "$1" != main ] && [ -r "$f" ] || return 1
+    while IFS= read -r line || [ -n "$line" ]; do
+        _ghq_row_of "$line" 4 || continue
+        # shellcheck disable=SC2034
+        IFS="$_GHQ_CUT" read -r n p rest <<< "$GHQ_V"
+        [ "$n" != "$1" ] || old="$p"
+    done 2>/dev/null < "$f"
+    [ -n "$old" ] && [ "$old" != "$2" ]
 }
 
 _ghq_drop_rows() {
@@ -97,29 +132,44 @@ ghq_account_put() {
     return 0
 }
 
-ghq_account_known() {
-    awk -F'\t' -v p="$1" -v now="$(date +%s)" \
-        'NF == 4 && $2 == p && ($3 != "-" || now - $4 < 600) { a = $3 } END { if (a != "") print a }' "$(_ghq_dir)/accounts.tsv" 2>/dev/null
+ghq_account_known() { _ghq_known "$1"; [ -z "$GHQ_V" ] || printf '%s\n' "$GHQ_V"; }
+
+_ghq_known() {
+    local f="${HIMMEL_QUOTA_DIR:-$HOME/.himmel/state/quota}/accounts.tsv" line n p a at now acct=""
+    _ghq_now; now="$GHQ_V"
+    if [ -r "$f" ]; then
+        while IFS= read -r line || [ -n "$line" ]; do
+            _ghq_row_of "$line" 4 || continue
+            # shellcheck disable=SC2034
+            IFS="$_GHQ_CUT" read -r n p a at <<< "$GHQ_V"
+            [ "$p" = "$1" ] || continue
+            case "$at" in ''|*[!0-9]*) at=0 ;; esac
+            if [ "$a" != - ] || [ $((now - 10#$at)) -lt 600 ]; then acct="$a"; fi
+        done 2>/dev/null < "$f"
+    fi
+    GHQ_V="$acct"
 }
 
-ghq_account() {
+ghq_account() { _ghq_account "$@"; printf '%s\n' "$GHQ_V"; }
+
+_ghq_account() {
     local name="$1" fp="$2" tok="${3:-}" dir acct t="${GH_READ_TIMEOUT:-5}"
     export -n tok
-    dir=$(_ghq_dir)
-    [ -n "$fp" ] || { echo -; return 0; }
-    acct=$(ghq_account_known "$fp")
+    [ -n "$fp" ] || { GHQ_V=-; return 0; }
+    _ghq_known "$fp"; acct="$GHQ_V"
     if [ -n "$acct" ]; then
         if ghq_slot_replaced "$name" "$fp"; then ghq_account_put "$name" "$fp" "$acct"; fi
-        echo "$acct"
+        GHQ_V="$acct"
         return 0
     fi
-    { mkdir -p "$dir" && [ -w "$dir" ]; } 2>/dev/null || { printf '%s\n' -new; return 0; }
+    dir=$(_ghq_dir)
+    { mkdir -p "$dir" && [ -w "$dir" ]; } 2>/dev/null || { GHQ_V=-new; return 0; }
     case "$t" in ''|*[!0-9]*|0) t=5 ;; esac
     [ "$t" -le 5 ] || t=5
     acct=$(_ghb_bounded "$t" "$tok" api -i user 2>/dev/null </dev/null) || acct=""
     acct=$(_ghq_account_in "$acct")
     ghq_account_put "$name" "$fp" "${acct:--}"
-    printf '%s\n' "${acct:--new}"
+    GHQ_V="${acct:--new}"
 }
 
 _ghb_probe() {
@@ -179,7 +229,7 @@ ghq_probe_graphql() {
 ghq_reset_sane() {
     local now
     case "${1:-}" in ''|*[!0-9]*) return 1 ;; esac
-    now=$(date +%s)
+    _ghq_now; now="$GHQ_V"
     [ $(($1 - now)) -le 3700 ]
 }
 
@@ -187,19 +237,21 @@ ghq_is_rate_limited() {
     printf '%s' "${1:-}" | grep -i -E 'rate limit|rate_limit|abuse detection|secondary rate' >/dev/null 2>&1
 }
 
-ghq_bucket_of() {
+ghq_bucket_of() { _ghq_bucket "$@"; echo "$GHQ_V"; }
+
+_ghq_bucket() {
     local a a1="" a2="" graphql=0
     for a in "$@"; do
         [ "$a" = graphql ] && graphql=1
         case "$a" in -*) continue ;; esac
         if [ -z "$a1" ]; then a1="$a"; elif [ -z "$a2" ]; then a2="$a"; fi
     done
+    GHQ_V=core
     case "$a1" in
-        api) [ "$graphql" = 1 ] && { echo graphql; return 0; } ;;
-        pr) [ "$a2" = diff ] || { echo graphql; return 0; } ;;
-        issue|repo|project|label) echo graphql; return 0 ;;
+        api) [ "$graphql" = 0 ] || GHQ_V=graphql ;;
+        pr) [ "$a2" = diff ] || GHQ_V=graphql ;;
+        issue|repo|project|label) GHQ_V=graphql ;;
     esac
-    echo core
 }
 
 ghq_routes() {
@@ -279,14 +331,16 @@ ghq_refresh() {
 }
 
 ghq_read() {
-    local line row_tok row_bucket
+    local f="${HIMMEL_QUOTA_DIR:-$HOME/.himmel/state/quota}/quota.tsv" line row_tok row_bucket
     GHQ_REMAINING=""; GHQ_LIMIT=""; GHQ_RESET=""; GHQ_OBSERVED=""; GHQ_STATE=""
-    line=$(awk -F'\t' -v t="${1:-}" -v b="${2:-}" 'NF == 7 && $1 == t && $2 == b { print; exit }' "$(_ghq_dir)/quota.tsv" 2>/dev/null)
-    [ -n "$line" ] || return 1
-    # shellcheck disable=SC2034
-    IFS="$(printf '\t')" read -r row_tok row_bucket GHQ_REMAINING GHQ_LIMIT GHQ_RESET GHQ_OBSERVED GHQ_STATE <<EOF
-$line
-EOF
+    [ -r "$f" ] || return 1
+    while IFS= read -r line || [ -n "$line" ]; do
+        case "$line" in "${1:-}$_GHQ_TAB${2:-}$_GHQ_TAB"*) ;; *) continue ;; esac
+        _ghq_row_of "$line" 7 || continue
+        # shellcheck disable=SC2034
+        IFS="$_GHQ_CUT" read -r row_tok row_bucket GHQ_REMAINING GHQ_LIMIT GHQ_RESET GHQ_OBSERVED GHQ_STATE <<< "$GHQ_V"
+        break
+    done 2>/dev/null < "$f"
     case "$GHQ_OBSERVED" in ''|*[!0-9]*) GHQ_STATE=""; return 1 ;; esac
     case "$GHQ_STATE" in ok|refused|timed-out|unreadable) ;; *) GHQ_STATE=""; return 1 ;; esac
     case "$GHQ_REMAINING" in ''|-|*[!0-9]*) GHQ_REMAINING="" ;; esac

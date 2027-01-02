@@ -92,6 +92,11 @@
 # start prints a spurious "Plugin updated" notice for that plugin.
 set -uo pipefail
 
+case "${1:-}" in
+  ""|--bump-required|--manifest-only|--only|--harness-plugins|--model-wording) ;;
+  *) echo "check-plugin-drift: unknown option $1; use none, or one of --only <name>, --bump-required, --manifest-only, --harness-plugins, --model-wording" >&2; exit 64 ;;
+esac
+
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 MJSON="${DRIFT_MJSON:-$ROOT/marketplace/.claude-plugin/marketplace.json}"
 UPSTREAMS="${DRIFT_UPSTREAMS:-$ROOT/scripts/plugin-upstreams.json}"

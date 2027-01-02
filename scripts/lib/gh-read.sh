@@ -2,7 +2,8 @@
 # gh-read.sh — READ-ONLY gh calls on the read-only token.
 
 unset _GHR_TOK _GHR_TOK2
-_GHR_HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+case "${BASH_SOURCE[0]}" in */*) _GHR_HERE="${BASH_SOURCE[0]%/*}" ;; *) _GHR_HERE=. ;; esac
+case "$_GHR_HERE" in /*) ;; *) _GHR_HERE="$PWD/$_GHR_HERE" ;; esac
 # shellcheck source=scripts/lib/timeout-bin.sh
 . "$_GHR_HERE/timeout-bin.sh" 2>/dev/null
 _GHR_TOK=""
@@ -145,10 +146,10 @@ _ghr_plan() {
     [ -s "${HIMMEL_QUOTA_DIR:-$HOME/.himmel/state/quota}/quota.tsv" ] || return 0
     (
         . "$_GHR_HERE/gh-quota.sh" 2>/dev/null || exit 0
-        bucket=$(ghq_bucket_of "$@")
-        floor=$(ghq_floor core)
+        _ghq_bucket "$@"; bucket="$GHQ_V"
+        _ghq_floor core; floor="$GHQ_V"
         [ "$bucket" = core ] || floor=1
-        pnow=$(date +%s)
+        _ghq_now; pnow="$GHQ_V"
         for name in main read read2; do
             ghq_read "$name" "$bucket" || continue
             left="$GHQ_REMAINING"
@@ -170,11 +171,16 @@ _ghr_plan() {
 }
 
 _ghr_order() {
-    printf '%s\n' "$1" | awk -F'\t' '
-        BEGIN { a = b = -1 }
-        $1 == "left-read" { a = $2 + 0 }
-        $1 == "left-read2" { b = $2 + 0 }
-        END { if (b > a) print "read2 read"; else print "read read2" }'
+    local line a=-1 b=-1
+    while IFS= read -r line; do
+        case "$line" in
+            left-read$'\t'*) a="${line#*$'\t'}" ;;
+            left-read2$'\t'*) b="${line#*$'\t'}" ;;
+        esac
+    done <<EOF
+$1
+EOF
+    if [ "$b" -gt "$a" ]; then order="read2 read"; else order="read read2"; fi
 }
 
 _ghr_own_env() {
@@ -203,21 +209,27 @@ _ghr_pause() {
 }
 
 _ghr_class() {
-    local tok="$2"
+    local both
+    both=$(_ghr_main_and_class "$@")
+    printf '%s\n' "${both#* }"
+}
+
+_ghr_main_and_class() {
+    local tok="$2" m="${3:-}"
     export -n tok
     (
         set +a
-        . "$_GHR_HERE/gh-quota.sh" 2>/dev/null || { echo unknown; exit 0; }
+        . "$_GHR_HERE/gh-quota.sh" 2>/dev/null || { echo " unknown"; exit 0; }
         unset -f gh
         _ghr_own_env "$tok" "$_GHR_TOK" "$_GHR_TOK2"
-        m=$(ghq_account main "$(ghq_main_fingerprint)")
-        case "$m" in -*) echo "no-main$m"; exit 0 ;; esac
-        a=$(ghq_account "$1" "$(printf '%s' "$tok" | ghq_fingerprint)" "$tok")
-        case "$a" in
-            -new) echo unknown-new ;;
-            -) echo unknown ;;
-            "$m") echo main ;;
-            *) echo other ;;
+        if [ -z "$m" ]; then _ghq_main_fp; _ghq_account main "$GHQ_V"; m="$GHQ_V"; fi
+        case "$m" in -*) echo " no-main$m"; exit 0 ;; esac
+        _ghq_fp "$tok"; _ghq_account "$1" "$GHQ_V" "$tok"
+        case "$GHQ_V" in
+            -new) echo "$m unknown-new" ;;
+            -) echo "$m unknown" ;;
+            "$m") echo "$m main" ;;
+            *) echo "$m other" ;;
         esac
     )
 }
@@ -276,7 +288,12 @@ _ghr_summary() {
 }
 
 _ghr_tmp() {
-    if [ -n "$1" ]; then mktemp "$1/gh-read.XXXXXX"; else mktemp -t gh-read.XXXXXX; fi
+    if [ -n "$1" ]; then _GHR_FILE=$(mktemp "$1/gh-read.XXXXXX"); else _GHR_FILE=$(mktemp -t gh-read.XXXXXX); fi
+}
+
+_ghr_show() {
+    [ ! -s "$1" ] || cat "$1"  # read-sink-ok: our own mktemp buffer
+    [ ! -s "$2" ] || cat "$2" >&2  # read-sink-ok: our own mktemp buffer
 }
 
 gh_read() {
@@ -284,7 +301,10 @@ gh_read() {
         gh "$@"
         return $?
     fi
-    if [ "$_GHR_PROGRAM" = 1 ]; then
+    local parked order
+    parked=$(_ghr_plan "$@")
+    _ghr_order "$parked"
+    if [ "$_GHR_PROGRAM" = 1 ] && [ "$order" = "read read2" ] && [ -z "${GH_TOKEN:-${GITHUB_TOKEN:-}}" ]; then
         _ghr_load_first
         [ -n "$_GHR_TOK" ] || _ghr_load
     else
@@ -305,21 +325,22 @@ gh_read() {
     fi
     if [ -z "$_GHR_TOK" ]; then
         _ghr_warn "$_GHR_WHY"
-        errf=$(_ghr_tmp "$_ghr_dir") || { _ghr_used main "$@"; _ghr_run "$@"; return $?; }
+        _ghr_tmp "$_ghr_dir" || { _ghr_used main "$@"; _ghr_run "$@"; return $?; }
+        errf="$_GHR_FILE"
         _ghr_used main "$@"
         _ghr_run "$@" 2>"$errf"
         rc=$?
-        cat "$errf" >&2  # read-sink-ok: our own mktemp buffer
+        _ghr_show "" "$errf"
         _ghr_note main "$rc" "$errf" "$@"
         rm -f "$errf"
         return "$rc"
     fi
-    errf=$(_ghr_tmp "$_ghr_dir") || { _ghr_used main "$@"; _ghr_run "$@"; return $?; }
-    outf=$(_ghr_tmp "$_ghr_dir") || { rm -f "$errf"; _ghr_used main "$@"; _ghr_run "$@"; return $?; }
-    local parked name stok rlseen="" last="" why="" skipped="" pass order later="" own="" class spent="" blind=""
+    _ghr_tmp "$_ghr_dir" || { _ghr_used main "$@"; _ghr_run "$@"; return $?; }
+    errf="$_GHR_FILE"
+    _ghr_tmp "$_ghr_dir" || { rm -f "$errf"; _ghr_used main "$@"; _ghr_run "$@"; return $?; }
+    outf="$_GHR_FILE"
+    local name stok rlseen="" last="" why="" skipped="" pass later="" own="" class main_acct="" spent="" blind=""
     [ -z "${GH_TOKEN:-${GITHUB_TOKEN:-}}" ] || _ghr_load
-    parked=$(_ghr_plan "$@")
-    order=$(_ghr_order "$parked")
     for pass in 1 2; do
         if [ "$pass" -eq 2 ]; then
             [ -n "$later" ] || break
@@ -335,7 +356,8 @@ gh_read() {
             esac
             case "$parked" in *$'\n'"$name"$'\t'*) why=rl; [ -n "$skipped" ] || skipped="$name"; [ "${GH_READ_NO_MAIN_FALLBACK:-}" != 1 ] || rlseen=1; continue ;; esac
             if [ "$pass" -eq 1 ]; then
-                class=$(_ghr_class "$name" "$stok")
+                class=$(_ghr_main_and_class "$name" "$stok" "$main_acct")
+                main_acct="${class%% *}" class="${class#* }"
                 case "$class" in no-main*) blind=1 ;; esac
                 if [ "${class%-new}" != "$class" ] && [ "$_GHR_NOTED" -eq 0 ]; then
                     _GHR_NOTED=1
@@ -361,18 +383,16 @@ gh_read() {
                 if [ "$why" = rl ]; then case "$own " in *" $name "*) spent=1 ;; esac; fi
                 continue
             fi
-            cat "$outf"; rm -f "$outf"  # read-sink-ok: our own mktemp buffer
-            cat "$errf" >&2  # read-sink-ok: our own mktemp buffer
+            _ghr_show "$outf" "$errf"
             _ghr_note "$name" "$rc" "$errf" "$@"
-            rm -f "$errf"
+            rm -f "$outf" "$errf"
             return "$rc"
         done
     done
     if [ -n "$rlseen" ] && [ -n "$last" ]; then
-        cat "$outf"; rm -f "$outf"  # read-sink-ok: our own mktemp buffer
-        cat "$errf" >&2  # read-sink-ok: our own mktemp buffer
+        _ghr_show "$outf" "$errf"
         _ghr_note "$last" "$rc" "$errf" "$@"
-        rm -f "$errf"
+        rm -f "$outf" "$errf"
         return "$rc"
     fi
     rm -f "$outf"
@@ -396,7 +416,7 @@ gh_read() {
     fi
     _ghr_run "$@" 2>"$errf"
     rc=$?
-    cat "$errf" >&2  # read-sink-ok: our own mktemp buffer
+    _ghr_show "" "$errf"
     _ghr_note main "$rc" "$errf" "$@"
     rm -f "$errf"
     return "$rc"
