@@ -1204,7 +1204,8 @@ signalled it. The runner and the scheduler are two scripts.
 - `scripts/luna/qmd-luna-tier1.sh` — the daytime refresh of the `luna` collection
   between two daily reindexes, with no claude session. `tier1` runs
   `qmd update -c luna` only when a clip was queued or changed; `tier2` runs a
-  bounded, niced `qmd embed -c luna`. Both pass the qmd egress gate first and skip
+  bounded, niced `qmd embed -c luna`, until qmd says nothing is left, then not
+  again before the next refresh. Both pass the qmd egress gate first and skip
   while the daily reindex holds its lock. `arm [--every-minutes N]` writes two
   crontab entries, `HIMMEL-LunaQmd-Tier1` (default every 2 minutes, at most 15,
   because doctor C137 warns at 15 minutes of lag) and `HIMMEL-LunaQmd-Tier2`
@@ -1537,7 +1538,6 @@ helper scripts it calls. It runs on pull requests, on manual dispatch and on
 scheduled sweeps.
 
 - `scripts/ci/check-no-secrets.sh` — asserts no `${{ secrets.* }}` interpolation in `.github/workflows/`. Enforces the secret-free rail: all CI jobs run with zero credentials.
-- `scripts/ci/version-writers-step.sh` — the `ci-quick` step behind the Fix Version writer list: a pull request that changes anything under `scripts/` or `ci.yml` runs `scripts/jira/src/release/version-writes.test.ts`, so an unlisted writer is stopped even when the `jira` node suite is not selected.
 - `scripts/ci/codeowner-review-gate.mjs` + `.github/workflows/codeowner-review-gate.yml` — the `codeowner-review-gate` status check: code-owner review is mandatory for OUTSIDE PRs only. PASS when the author has write/maintain/admin permission (bots never count), else every code owner `.github/CODEOWNERS` assigns to the changed paths must have a latest review that is APPROVED on the current head. The workflow (`pull_request` + `pull_request_review`, read-only token, no checkout, no third-party action) fetches the script and CODEOWNERS from the BASE commit, so a PR cannot rewrite its own gate or owners; a missing script fails closed on every base (no bootstrap exemption). Every unverifiable input FAILS (exit 1 policy, 2 error). Suite: `scripts/ci/test-codeowner-review-gate.sh` (offline fixtures, stub-`gh` live mode, static workflow assertions with negative controls).
 - `scripts/ci/run-shell-tests.sh` — discovers and runs all hermetic `test-*.sh` suites under a scan-root. Maintains a `SKIP_LIST` ledger of suites that need a live VM or network — neither of which exists on a bare runner. Flags: `--list` (plan without running), `--skip-extra <relpath>` (ad-hoc skip). Exit 1 on any failure, **exit 2 = refused** (see the lock below), **exit 6 = refused scan-root mismatch** (the caller sits in a different git work tree than the script's, or the scan root lies inside one; own code so it is not mistaken for a held lock). Harness guards added later:
   - **Machine-wide lock.** Concurrent runs test the same tree and starve each other, so the second one refuses with exit 2 and names the holder (or, with `SUITE_LOCK_WAIT` set, queues for it visibly — see below). Re-entrant for nested invocations, and **keyed by scan root** — a scoped subtree run does not queue behind a full-tree one. The key is the scan root *as given*, not its absolute path, so runs launched from different worktrees still serialise against each other. Abandoned locks are reclaimed under an exclusive `.claim`; a lock path that is a symlink, or a directory holding anything but the lock's own `owner` file, is refused rather than touched.

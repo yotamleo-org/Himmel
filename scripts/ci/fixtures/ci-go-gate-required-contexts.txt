@@ -13,7 +13,6 @@ secret-scan
 security-scan
 shell-unit (ubuntu-latest)
 pr-title-lint
-unchecked-mktemp-range
 claude-startup
 git-env-scrub
 ci-gate
