@@ -1017,6 +1017,7 @@ parity_bash "config set with the whole flag from an extended file name" block "s
 parity_bash "config set with a redirect on the flag" block "himmelctl config set commit.tracker none --layer</dev/null project"
 bash_case "config set of a list, for a setting no project has" allow "himmelctl config set reports.shift_cuts '[\"06:00\",\"18:00\"]' --json"
 bash_case "config set of an object, for a setting no project has" allow "himmelctl config set overlays.lanes '{\"codex-exec\":{}}' --json"
+bash_case "config set of the whole luna part" allow "himmelctl config set luna '{\"phi\":false}' --json"
 bash_case "config set with its output in a file" allow "himmelctl config set commit.tracker none > $T/said.txt"
 project_paths=$(HOME="$T/config-set-home" node "$repo_root/scripts/himmelctl/bin.js" config list --json | jq -r '.rows[] | select(.operatorOnly != true and ((.layers // []) | any(startswith("project")))) | .path')
 case "$project_paths" in *commit.tracker*) ok "the settings a project can have are known" ;; *) bad "the settings a project can have are known" ;; esac
