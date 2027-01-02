@@ -956,7 +956,7 @@ at() { git -C "$1" rev-parse "${2:-HEAD}"; }
 follow_new() {
     rm -rf "$G"; mkdir -p "$G"
     git init -q -b main "$G/up" && git -C "$G/up" config user.name t && git -C "$G/up" config user.email t@example.com
-    mkdir "$G/up/scripts"; ln -s "$REPO_ROOT/scripts/lib" "$G/up/scripts/lib"
+    mkdir -p "$G/up/scripts/hooks"; ln -s "$REPO_ROOT/scripts/lib" "$G/up/scripts/lib"; cp "$REPO_ROOT/scripts/hooks/run-hook-with-bash.js" "$G/up/scripts/hooks/"
     up one a; git clone -q "$G/up" "$G/clone"
     fresh; rm -f "$CFG"; at "$G/up" > "$PULSE_STATE_DIR/state-pulse-head"
 }
