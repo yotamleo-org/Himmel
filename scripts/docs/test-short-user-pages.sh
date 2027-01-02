@@ -34,7 +34,7 @@ missing_commands() {
     if [ "$program" = himmelctl ]; then
       program="$CTL"
       read -r word rest <<<"$rest"
-      [ -z "$word" ] || grep -qE "^      case '$word':" "$CTL" || echo "himmelctl $word"
+      [ -z "$word" ] || grep -qE "^      case '$word':|^  if \(argv\[(0|ci)\] === '$word'\)|^const SCRIPT_VERBS = .*[{ ]$word: " "$CTL" || echo "himmelctl $word"
     fi
     for word in $rest; do
       case "$word" in --*) grep -qE "^[^#]*(^|[ '|])${word}['|)]" "$program" || echo "${program##*/} $word" ;; esac

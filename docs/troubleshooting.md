@@ -30,7 +30,7 @@ go on.
 | `block-edit-on-main: refusing to edit` | The agent tried to edit a file in the primary checkout of your project. Switching the branch there does not help. | Create a worktree, as in the first row, and let the agent work there. |
 | `block-read-secrets: refusing` | The agent tried to read a file that may contain credentials, such as `.env`, or the check could not rule that out. | For a file with credentials, nothing: give the agent the non-secret facts it needs. For another command, let the agent follow the message, for example split the command. |
 | `himmel: the checks of this project could not run here, so the call was refused.` | Himmel's checks could not start in this project, so its agent runs no command. | Run the himmel install in the project again. With Codex, then open `codex` in the project, type `/hooks` and approve the checks. |
-| `block-unresolved-cr-merge: PR #<n> touches CI trust path <file> and needs a trust-reviewed GO:` | The pull request changes one of himmel's own checks in your project or `.claude/settings.json`, which starts them. An agent does not merge that by itself. An update of himmel's copies is such a pull request. | Read the change, and merge it yourself on GitHub. |
+| `touches CI trust path <file> and needs a trust-reviewed GO:` | The pull request changes one of himmel's own checks in your project or `.claude/settings.json`, which starts them. An agent does not merge that by itself. An update of himmel's copies is such a pull request. | Read the change, and merge it yourself on GitHub. |
 
 The two `block-` checks work with Claude Code, Gemini and Codex. Codex runs them only after you
 have opened `codex` in the project, typed `/hooks` and approved them. Grok has only

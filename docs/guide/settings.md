@@ -7,10 +7,10 @@ with several projects.
 ## Open the settings
 
 ```bash
-himmelctl config
+himmelctl ui
 ```
 
-It prints a link. Open it, and choose **Configure**, then **Project settings**.
+It prints a link and runs until you close it. Open the link, and choose **Configure**, then **Project settings**.
 At the top you choose whom a change is for: **All projects**, or one project.
 
 - **Save** writes the change.
@@ -44,10 +44,11 @@ himmelctl ticket list
 ```
 
 You should see the tickets of the project, each with its number, its state and
-its title. Your agents use the same
-command to read a ticket, comment on it and close it.
+its title. Your agents use the same command to read a ticket, comment on it and
+close it.
 
-- GitHub needs the `gh` program, signed in with `gh auth login`.
+- GitHub needs a project that is on GitHub, and the `gh` program, signed in
+  with `gh auth login`.
 - Jira needs your address, your project key and a token:
   [how to set up Jira](../setup/install.md#minimal-config).
 - Once you chose a ticket system, every commit has to name a ticket. To keep
