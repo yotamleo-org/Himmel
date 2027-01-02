@@ -103,10 +103,10 @@ scripts/handover/chief-kit/test-brief-lint.sh	280
 scripts/handover/chief-kit/test-chief-kit-e2e.sh	35
 scripts/handover/chief-kit/test-chief-wait-b.sh	392
 scripts/handover/chief-kit/test-chief-wait-pool.sh	379
-scripts/handover/chief-kit/test-chief-wait-r0.sh	36
-scripts/handover/chief-kit/test-chief-wait-r0-b.sh	68
-scripts/handover/chief-kit/test-chief-wait-r0-c.sh	100
-scripts/handover/chief-kit/test-chief-wait-r0-d.sh	116
+scripts/handover/chief-kit/test-chief-wait-r0.sh	37
+scripts/handover/chief-kit/test-chief-wait-r0-b.sh	58
+scripts/handover/chief-kit/test-chief-wait-r0-c.sh	50
+scripts/handover/chief-kit/test-chief-wait-r0-d.sh	162
 scripts/handover/chief-kit/test-chief-wait.sh	353
 scripts/handover/chief-kit/test-close-wrapped-worker.sh	100
 scripts/handover/chief-kit/test-cr-disposition.sh	214
