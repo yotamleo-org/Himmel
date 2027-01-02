@@ -70,7 +70,13 @@ if run_waiter "$WORK/b1.out" 30; then fail "5 h of INTAKE armed: $(head -n 1 "$W
 reset; tick UNDERFILLED:3 INTAKE=48; seed_intake_hours_ago 7; lease_held_fresh
 if run_waiter "$WORK/c1.out" 30; then fail "a pass already running armed another: $(head -n 1 "$WORK/c1.out")"; else pass 'a held rm lease arms nothing'; fi
 reset; tick UNDERFILLED:3 INTAKE=48; seed_intake_hours_ago 7; printf 'not json\n' > "$STUB/state.json"
-if run_waiter "$WORK/c2.out" 30; then fail "an unreadable lease armed: $(head -n 1 "$WORK/c2.out")"; else pass 'an unreadable lease arms nothing'; fi
+run_waiter "$WORK/c2.out" 60
+contains 'an unreadable lease is said' "$(head -n 1 "$WORK/c2.out")" 'WAKE rm-intake INTAKE=48: whether release v1.1.3 is held could not be read'
+if grep -q 'release rm-run' "$WORK/c2.out"; then fail 'an unreadable lease asked for an intake run'; else pass 'an unreadable lease asks for no intake run'; fi
+if run_waiter "$WORK/c3.out" 30; then fail "an unreadable lease woke twice: $(head -n 1 "$WORK/c3.out")"; else pass 'an unreadable lease is said once'; fi
+printf '%s\n' '# chief' 'release: v1.1.4' > "$chief"
+run_waiter "$WORK/c4.out" 60
+contains 'another release that cannot be read is said again' "$(head -n 1 "$WORK/c4.out")" 'whether release v1.1.4 is held could not be read'
 
 reset; tick ok INTAKE=48; seed_intake_hours_ago 7
 if run_waiter "$WORK/d1.out" 30; then fail "a full fleet armed: $(head -n 1 "$WORK/d1.out")"; else pass 'capacity=ok arms nothing even past 6 h'; fi

@@ -275,7 +275,6 @@ scripts/codex/test-install-himmel-codex.sh	27
 scripts/codex/test-reap-mcp-fleet.sh	0
 scripts/codex/test-sanitize-plugin-hooks.sh	0
 scripts/codex/test-startup-health.sh	2
-scripts/config-ui/tests/test-workers.sh	1
 scripts/chief/test-base-status.sh	15
 scripts/chief/test-sweep-cr-threads.sh	0
 scripts/copilot/test-dispatch-copilot.sh	0

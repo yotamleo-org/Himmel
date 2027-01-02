@@ -21,3 +21,6 @@
 
 # The PreToolUse hooks adopt.sh wires.
 ^scripts/hooks/(auto-approve-safe-bash|block-edit-on-main|block-read-secrets)[.]sh$
+
+# The agent descriptions: block-read-secrets.sh takes the login files it protects from them.
+^scripts/harnesses/([^/]+[.](json|jq)|antigravity-checks[.]sh)$
