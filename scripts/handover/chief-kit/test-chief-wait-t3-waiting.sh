@@ -57,7 +57,6 @@ export WAIT_SWEEP_CMD="$STUB/no-op.sh" WAIT_FOCUS_CMD="$STUB/no-op.sh"
 export CHIEF_WAIT_PAGE_CMD="$STUB/no-op.sh" CHIEF_WAIT_PAGE_TIMEOUT=2
 export HIMMEL_DENIAL_ACK_DIR="$WORK/acks" HIMMEL_CONFIG_DIR="$WORK/no-conf"
 export CHIEF_WAIT_T3_WAITING="$STUB/tw.sh" CHIEF_WAIT_T3_WAITING_TIMEOUT=2 CHIEF_WAIT_T3_WAITING_MIN_IDLE=0
-unset HIMMEL_FLAG_AUTO_GO
 
 KEY=HIMMEL
 TS=2026-11-28T10:00:00Z
@@ -67,7 +66,6 @@ tick_line() {
 }
 tick_line "N1:LIVE"
 printf 'PROCEED\n' > "$STUB/bank"
-printf 'auto_go\toff\tfeature\tA-1\tA-2\t2099-01-01\tfixture\n' > "$WORK/flags.tsv"; export HIMMEL_FLAGS_TSV="$WORK/flags.tsv"
 
 wait_hb() {
     local n=0
