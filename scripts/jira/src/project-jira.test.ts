@@ -75,16 +75,16 @@ it('the key of a project goes to its address with its email, and the key of the 
   expect(ours.got).toEqual([]);
 });
 
-it('with one of the three missing, or a key for another address, nothing is sent', async () => {
-  names(theirs.host);
-  expect(await jira(theirs.host)).toContain('its key (JIRA_API_TOKEN');
-  expect(await jira(theirs.host, { JIRA_API_TOKEN: 'shell-key' })).toContain('JIRA_API_TOKEN of the environment');
-  keep('before.example.invalid');
-  expect(await jira(theirs.host)).toContain(`saved for before.example.invalid, and the project names ${theirs.host} now`);
-  writeFileSync(join(shop, '.himmel', 'project.conf'), 'JIRA_EMAIL=shop@example.invalid\n');
-  expect(await jira(theirs.host)).toContain('its address (JIRA_BASE_URL)');
-  rmSync(join(shop, '.himmel', 'project.conf'));
-  expect(await jira(theirs.host, { JIRA_BASE_URL: `http://${theirs.host}` })).toContain('JIRA_BASE_URL of the environment');
+const project = (text: string): void => writeFileSync(join(shop, '.himmel', 'project.conf'), text);
+it.each<[string, string, () => Record<string, string> | void]>([
+  ['no key for the project', 'its key (JIRA_API_TOKEN', () => names(theirs.host)],
+  ['only a key of the environment', 'JIRA_API_TOKEN of the environment', () => { names(theirs.host); return { JIRA_API_TOKEN: 'shell-key' }; }],
+  ['a key for another address', 'saved for before.example.invalid, and the project names 127.0.0.1', () => { names(theirs.host); keep('before.example.invalid'); }],
+  ['no address', 'its address (JIRA_BASE_URL)', () => { keep(theirs.host); project('JIRA_EMAIL=shop@example.invalid\n'); }],
+  ['another address in the environment', 'JIRA_BASE_URL of the environment', () => ({ JIRA_BASE_URL: `http://${theirs.host}` })],
+])('with %s, nothing is sent', async (_what, sentence, set) => {
+  const more = set() ?? {};
+  expect(await jira(theirs.host, more)).toContain(sentence);
   expect([...theirs.got, ...ours.got]).toEqual([]);
 });
 
