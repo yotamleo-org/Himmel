@@ -32,7 +32,7 @@ function average(lines: Line[]): Map<string, { perS: number; most: Map<string, n
     const was = of.get(c.cause) ?? { perS: 0, most: new Map<string, number>() };
     was.perS += c.starts_per_s / lines.length;
     for (const [name, n] of Object.entries(c.most ?? {})) {
-      const script = name.replace(/^\S+: /, "");
+      const script = name.replace(/^\S*: /, "");
       was.most.set(script, (was.most.get(script) ?? 0) + n);
     }
     of.set(c.cause, was);

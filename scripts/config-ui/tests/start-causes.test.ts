@@ -52,7 +52,7 @@ test("at the goal the total is marked, and without a record of yesterday nothing
 });
 
 test("a small cause has no bar, and its scripts stand without the unit they ran in", () => {
-  const got = read(line(4, [["doctor", 995], ["everything else", 3, { "cronie.service: feed.sh": 2, "app.scope: feed.sh": 1, "app.scope: bin.mjs": 2, "its plain commands": 1 }]]));
+  const got = read(line(4, [["doctor", 995], ["everything else", 3, { "cronie.service: feed.sh": 2, "app.scope: feed.sh": 1, ": bin.mjs": 2, "its plain commands": 1 }]]));
   expect(words(got)[2]).toEqual(["", "everything else · 3 a second · less than 1%", "Mostly feed.sh, bin.mjs, its plain commands."]);
   expect(shown(got)[1].all("i")).toHaveLength(1);
 });
