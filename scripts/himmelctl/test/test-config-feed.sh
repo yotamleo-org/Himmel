@@ -49,7 +49,7 @@ doctorLog="$work/doctor.calls"
 stubDoctor="$work/stub-doctor.sh"
 cat > "$stubDoctor" <<STUB
 #!/usr/bin/env bash
-echo called >> "$doctorLog"
+printf '%s\n' "\$*" >> "$doctorLog"
 printf '%s\n' '{"sev":"OK","id":"C1-guardrail","msg":"guardrail ok","remedy":"","scope":"shared"}'
 printf '%s\n' '{"sev":"WARN","id":"C3-luna","msg":"luna dirty (execute,pr)","remedy":"commit it","scope":"project","repo":"himmel"}'
 printf '%s\n' '{"sev":"FAIL","id":"C9-leak","msg":"token is $CANARY here","remedy":"rotate"}'
@@ -250,6 +250,35 @@ DOCTOR_STUB="$deadDoctor" run_report --items doctor:C1-guardrail > "$work/dead2.
 jq -e '[.rows[]|select(.id=="doctor:run")]|length==1' "$work/dead2.json" >/dev/null || fail "--items filter hid the doctor:run failure row"
 pass "e4 an --items filter keeps the doctor:run failure row"
 
+saved="$homeDir/.himmel/state/doctor-cadence/report.json"
+save_report() {
+  jq -n --argjson age "$1" '(now - $age | floor | todate) as $at | {at: $at, rows: [
+    {sev: "WARN", id: "C8-cadence", msg: "a saved finding", remedy: "do it", scope: "project", at: $at},
+    {sev: "WARN", id: "C48-tmp-usage", msg: "an old quick answer", remedy: "", scope: "project", at: $at}]}' > "$saved"
+}
+quickDoctor="$work/quick-doctor.sh"
+cat > "$quickDoctor" <<STUB
+#!/usr/bin/env bash
+printf '%s\n' "\$*" >> "$doctorLog"
+printf '%s\n' '{"sev":"OK","id":"C48-tmp-usage","msg":"a new quick answer","remedy":""}'
+STUB
+chmod +x "$quickDoctor"
+save_report 3600; rm -f "$doctorLog"
+DOCTOR_STUB="$quickDoctor" run_report > "$work/saved.json" 2> "$work/saved.err" || fail "report exited non-zero with saved answers"
+[ "$(cat "$doctorLog")" = "--json --no-color --only C13,C45,C47,C48,C77,C148" ] || fail "e7 with saved answers the doctor ran as: $(cat "$doctorLog")"
+jq -e '[.rows[]|select(.source=="doctor")|[.id,.title]] == [["doctor:C8-cadence","a saved finding"],["doctor:C48-tmp-usage","a new quick answer"]]' "$work/saved.json" >/dev/null || fail "e7 the saved and the quick answers are not joined"
+[ "$(jq -r '.rows[]|select(.id=="doctor:C8-cadence").probedAt' "$work/saved.json")" = "$(jq -r .at "$saved")" ] || fail "e7 a saved answer does not carry its own time"
+pass "e7 a report of today is shown, and only the quick checks run"
+save_report 97200; rm -f "$doctorLog"
+run_report > /dev/null 2>&1 || fail "report exited non-zero with old answers"
+[ "$(cat "$doctorLog")" = "--json --no-color" ] || fail "e8 with answers of 27 hours ago the doctor ran as: $(cat "$doctorLog")"
+pass "e8 answers older than 26 hours start one full run"
+save_report 3600; rm -f "$doctorLog"
+run_report --items doctor:C9-leak > /dev/null 2>&1 || fail "--items report exited non-zero with saved answers"
+[ "$(cat "$doctorLog")" = "--json --no-color --only C9" ] || fail "e9 a named check ran the doctor as: $(cat "$doctorLog")"
+pass "e9 a check asked for by its id runs alone"
+rm -f "$saved"
+
 envDoctor="$work/env-doctor.sh"
 cat > "$envDoctor" <<'STUB'
 #!/usr/bin/env bash
@@ -395,6 +424,18 @@ cp "$fixtureRepo/scripts/install/manifest.json" "$unreadRepo/scripts/install/"; 
 [ "$(jq -r '.redaction.env' "$work/unread.json")" = unreadable ] || fail "h3 unreadable .env not reported in the envelope (got $(jq -c '.redaction' "$work/unread.json"))"
 [ "$(jq -r '.redaction.env' "$out")" = ok ] || fail "h3 readable .env not reported ok"
 pass "h3 an unreadable .env is stated in the envelope"
+mkdir -p "$work/unread-home"
+( cd "$target" && unset JIRA_BASE_URL JIRA_EMAIL JIRA_PROJECT_KEY JIRA_API_TOKEN HIMMEL_PROFILE HIMMEL_CONFIG_DIR && HOME="$work/unread-home" \
+    HIMMELCTL_CACHE_DIR="$cacheDir" HIMMELCTL_REPO_ROOT="$unreadRepo" \
+    HIMMEL_LUNA_CONFIG_PATH="$cacheDir-luna-config.json" \
+    HIMMEL_REPORT_DOCTOR="$stubDoctor" HIMMEL_REPORT_CADENCE_ROOT="$scriptRoot" \
+    PATH="$fakeBin:$PATH" "$node_bin" "$wizard" report --json ) > "$work/unread-nojira.json" 2> "$work/unread-nojira.err" \
+  || fail "h3 no report with an unreadable .env and no Jira settings: $(cat "$work/unread-nojira.err")"
+for n in JIRA_BASE_URL JIRA_EMAIL JIRA_PROJECT_KEY JIRA_API_TOKEN; do
+  jq -e --arg id "secret:$n" --arg f "$unreadRepo/.env" '.rows[]|select(.id==$id)|.installed.detail == "not known: cannot read \($f)" and (.fix.remedy|contains($f))' "$work/unread-nojira.json" >/dev/null \
+    || fail "h3 $n does not say which file could not be read: $(jq -c --arg id "secret:$n" '.rows[]|select(.id==$id)' "$work/unread-nojira.json")"
+done
+pass "h3 a report without Jira settings works beside an unreadable .env and names the file"
 ( cd "$target" && HIMMEL_REPORT_NO_REDACT=1 HOME="$homeDir" \
       HIMMELCTL_CACHE_DIR="$cacheDir" HIMMELCTL_REPO_ROOT="$fixtureRepo" \
       HIMMEL_LUNA_CONFIG_PATH="$cacheDir-luna-config.json" \

@@ -184,18 +184,40 @@ function itemRows(ctx) {
 }
 
 const DOCTOR_HEALTH = { FAIL: 'fail', WARN: 'warn', INFO: 'info', OK: 'ok' };
+const DOCTOR_QUICK = ['C13', 'C45', 'C47', 'C48', 'C77', 'C148'];
+const DOCTOR_DAY_MS = 26 * 3600 * 1000;
+
+function savedDoctor() {
+  const dir = process.env.HIMMEL_DOCTOR_STATE_DIR || path.join(homeDir(), '.himmel', 'state', 'doctor-cadence');
+  const saved = readJson(path.join(dir, 'report.json'));
+  return saved && Array.isArray(saved.rows) && Math.abs(Date.now() - Date.parse(saved.at)) < DOCTOR_DAY_MS ? saved.rows : null;
+}
+
+const checkOf = (id) => id.split('-')[0];
+
+function askedChecks(itemIds) {
+  const asked = (itemIds || []).filter((i) => /^doctor:C\d+/.test(i)).map((i) => checkOf(i.slice('doctor:'.length)));
+  return asked.length > 0 ? [...new Set(asked)] : null;
+}
 
 function doctorRows(ctx) {
   const { probedAt } = ctx;
   const doc = doctorPath();
-  const r = spawnSync(resolveBash({ env: process.env }), [doc, '--json', '--no-color'], { encoding: 'utf8', timeout: REPROBE_BUDGET_MS, maxBuffer: 32 * 1024 * 1024 });
+  const asked = askedChecks(ctx.itemIds);
+  const saved = asked ? null : savedDoctor();
+  const only = asked || (saved && DOCTOR_QUICK);
+  const r = spawnSync(resolveBash({ env: process.env }), [doc, '--json', '--no-color', ...(only ? ['--only', only.join(',')] : [])], { encoding: 'utf8', timeout: REPROBE_BUDGET_MS, maxBuffer: 32 * 1024 * 1024 });
   const fires = { state: 'unverified', evidence: null, at: null };
-  const rows = [];
+  const answers = [];
   for (const line of String(r.stdout || '').split('\n')) {
     if (!line.trim()) continue;
     let o;
     try { o = JSON.parse(line); } catch { continue; }
-    if (!o || typeof o.id !== 'string') continue;
+    if (o && typeof o.id === 'string') answers.push(o);
+  }
+  const kept = (saved || []).filter((o) => answers.length === 0 || !DOCTOR_QUICK.includes(checkOf(o.id)));
+  const rows = [];
+  for (const o of [...kept, ...answers]) {
     rows.push(mkRow({
       id: `doctor:${o.id}`,
       source: 'doctor',
@@ -208,10 +230,10 @@ function doctorRows(ctx) {
       fires,
       health: DOCTOR_HEALTH[o.sev] || 'info',
       fix: { remedy: o.remedy || '', owner: 'user' },
-      probedAt,
+      probedAt: o.at || probedAt,
     }));
   }
-  if (rows.length === 0 || r.error || r.signal) {
+  if (answers.length === 0 || r.error || r.signal) {
     rows.push(mkRow({
       id: 'doctor:run',
       source: 'doctor',
@@ -400,17 +422,29 @@ function keyringHas(name) {
   try { return Boolean(require('../../lib/resolve-secrets.mjs').resolveSecrets(repoRoot(), [name])[name]); } catch { return false; }
 }
 
+function bridgeEnvFile() {
+  return process.env.TELEGRAM_ENV ? expandHome(process.env.TELEGRAM_ENV) : path.join(homeDir(), '.claude', 'channels', 'telegram', '.env');
+}
+
+function unreadableSecretFile(name) {
+  const kind = (PRESENCE_SOURCES[name] || {}).kind;
+  const file = { config: path.join(repoRoot(), '.env'), 'repo-env': path.join(repoRoot(), '.env'), 'bridge-env': bridgeEnvFile() }[kind];
+  if (!file) return '';
+  try { fs.readFileSync(file); } catch (e) { return e.code === 'ENOENT' ? '' : file; }
+  return '';
+}
+
 function secretPresent(name) {
   const src = PRESENCE_SOURCES[name];
   if (!src) return false;
   const env = process.env;
-  if (src.kind === 'config') return Boolean(env[name] || behaviourConfigLib.readConfigVar(name, path.join(repoRoot(), '.env')).value);
+  if (src.kind === 'config') {
+    if (env[name]) return true;
+    try { return Boolean(behaviourConfigLib.readConfigVar(name, path.join(repoRoot(), '.env')).value); } catch { return false; }
+  }
   if (src.kind === 'repo-env') return envFileHasKey(path.join(repoRoot(), '.env'), name) || keyringHas(name);
   if (src.kind === 'process-env') return Boolean(env[name]);
-  if (src.kind === 'bridge-env') {
-    const file = env.TELEGRAM_ENV ? expandHome(env.TELEGRAM_ENV) : path.join(homeDir(), '.claude', 'channels', 'telegram', '.env');
-    return envFileHasKey(file, name) || Boolean(require('./bot-roles.js').bridgeKeyring(name, env));
-  }
+  if (src.kind === 'bridge-env') return envFileHasKey(bridgeEnvFile(), name) || Boolean(require('./bot-roles.js').bridgeKeyring(name, env));
   if (src.kind === 'file') {
     const set = behaviourConfigLib.envOrConf(src.override);
     let p;
@@ -427,13 +461,14 @@ function secretRows(ctx) {
   const active = adopterProfileLib.resolveActiveFeatures(ctx.answers);
   return [...((man && man.secrets) || []), ...require('./secret-store.js').CONFIG_SETTINGS].map((s) => {
     const present = secretPresent(s.name);
+    const unread = present ? '' : unreadableSecretFile(s.name);
     const inScope = active === null || active.has(s.feature);
     return mkRow({
       id: `secret:${s.name}`, source: 'secret', group: featureGroup(s.feature || ''), title: s.name,
       declared: { where: s.store === 'himmel-conf' ? `scripts/himmelctl/lib/secret-store.js#CONFIG_SETTINGS.${s.name}` : `scripts/himmelctl/lib/secrets-manifest.json#${s.name}`, desired: s.required, profile: s.feature || '' },
-      installed: { state: present ? 'present' : 'absent', detail: present ? 'set' : 'not set' },
+      installed: { state: present ? 'present' : 'absent', detail: present ? 'set' : unread ? `not known: cannot read ${unread}` : 'not set' },
       health: present ? 'ok' : s.required === 'required' && inScope ? 'fail' : 'off',
-      fix: { remedy: present ? '' : (s.obtain || ''), owner: 'user' },
+      fix: { remedy: present ? '' : unread ? `make ${unread} a file you can read` : (s.obtain || ''), owner: 'user' },
       probedAt: ctx.probedAt,
       control: { class: 'display-only', reason: 'secrets are presence-only' },
       sensitive: true,

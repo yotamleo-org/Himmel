@@ -2,8 +2,6 @@
 // write path for a secret value. The value is held in a local for the write only: it is never logged, audited,
 // returned, or put in an error.
 import { execFile, execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 import { LOGIN_EXISTS, readLogin, writeLogin } from "./login";
@@ -166,29 +164,26 @@ export type VerifyOpts = { env: Env; doctor: string; cwd: string; timeoutMs: num
 type Sev = "OK" | "INFO" | "WARN" | "FAIL";
 
 export async function verifyDoctor(o: VerifyOpts): Promise<Record<string, unknown>> {
-  const stateDir = mkdtempSync(join(tmpdir(), "himmel-verify-"));
-  try {
-    const r = await runChild(["bash", o.doctor, "--json", "--no-color"], { cwd: o.cwd, env: { ...o.env, HIMMEL_DOCTOR_STATE_DIR: stateDir }, timeoutMs: o.timeoutMs });
-    if (r.timedOut) return { state: "timeout", error: `the doctor did not finish within ${Math.round(o.timeoutMs / 1000)} s; run it in your terminal: bash scripts/himmel-doctor.sh` };
-    const count = { OK: 0, INFO: 0, WARN: 0, FAIL: 0 };
-    const findings: { sev: Sev; id: string; msg: string; remedy: string }[] = [];
-    let unread = 0;
-    for (const line of r.stdout.split("\n")) {
-      if (!line.trim()) continue;
-      let row: any;
-      try { row = JSON.parse(line); } catch { unread++; continue; }
-      if (!row || typeof row.id !== "string" || !(row.sev in count)) { unread++; continue; }
-      count[row.sev as Sev]++;
-      if (row.sev === "WARN" || row.sev === "FAIL") findings.push({ sev: row.sev, id: row.id, msg: String(row.msg ?? ""), remedy: String(row.remedy ?? "") });
-    }
-    const sum = /^Summary: (\d+) FAIL\s+(\d+) WARN\s+(\d+) INFO/m.exec(r.stderr);
-    const finished = unread === 0 && !!sum && [count.FAIL, count.WARN, count.INFO].every((n, i) => n === Number(sum[i + 1])) && r.rc === (count.FAIL > 0 ? 1 : 0);
-    const needs = /^himmel-doctor: --json (needs .+)$/m.exec(r.stderr);
-    if (needs) return o.redact({ state: "error", error: `the doctor ${needs[1]}` });
-    if (!finished) return { state: "error", error: `the doctor did not finish its report (exit ${r.rc}); run it in your terminal: bash scripts/himmel-doctor.sh` };
-    findings.sort((a, b) => Number(b.sev === "FAIL") - Number(a.sev === "FAIL"));
-    return o.redact({ state: "done", ok: count.OK, info: count.INFO, warn: count.WARN, fail: count.FAIL, findings });
-  } finally { rmSync(stateDir, { recursive: true, force: true }); }
+  const r = await runChild(["bash", o.doctor, "--json", "--no-color"], { cwd: o.cwd, env: { ...o.env }, timeoutMs: o.timeoutMs });
+  if (r.timedOut) return { state: "timeout", error: `the doctor did not finish within ${Math.round(o.timeoutMs / 1000)} s; run it in your terminal: bash scripts/himmel-doctor.sh` };
+  const count = { OK: 0, INFO: 0, WARN: 0, FAIL: 0 };
+  const findings: { sev: Sev; id: string; msg: string; remedy: string }[] = [];
+  let unread = 0;
+  for (const line of r.stdout.split("\n")) {
+    if (!line.trim()) continue;
+    let row: any;
+    try { row = JSON.parse(line); } catch { unread++; continue; }
+    if (!row || typeof row.id !== "string" || !(row.sev in count)) { unread++; continue; }
+    count[row.sev as Sev]++;
+    if (row.sev === "WARN" || row.sev === "FAIL") findings.push({ sev: row.sev, id: row.id, msg: String(row.msg ?? ""), remedy: String(row.remedy ?? "") });
+  }
+  const sum = /^Summary: (\d+) FAIL\s+(\d+) WARN\s+(\d+) INFO/m.exec(r.stderr);
+  const finished = unread === 0 && !!sum && [count.FAIL, count.WARN, count.INFO].every((n, i) => n === Number(sum[i + 1])) && r.rc === (count.FAIL > 0 ? 1 : 0);
+  const needs = /^himmel-doctor: --json (needs .+)$/m.exec(r.stderr);
+  if (needs) return o.redact({ state: "error", error: `the doctor ${needs[1]}` });
+  if (!finished) return { state: "error", error: `the doctor did not finish its report (exit ${r.rc}); run it in your terminal: bash scripts/himmel-doctor.sh` };
+  findings.sort((a, b) => Number(b.sev === "FAIL") - Number(a.sev === "FAIL"));
+  return o.redact({ state: "done", ok: count.OK, info: count.INFO, warn: count.WARN, fail: count.FAIL, findings });
 }
 
 const fail = (status: number, error: string): SecretResult => ({ status, body: { error }, audit: null });
