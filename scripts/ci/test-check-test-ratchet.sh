@@ -205,6 +205,15 @@ commit
 run_check; expect_warn "26 a data heredoc is not a mock" no
 
 new_repo
+printf 'a\0\377\376\n\303#!/bin/sh \377\376\n' > scripts/x/picture.bin
+commit
+for utf8 in C.UTF-8 en_US.UTF-8; do
+  OUT="$(LC_ALL=$utf8 bash "$CHECK" --range HEAD~1 2>&1)"; RC=$?
+  expect "27 a binary file with bytes that are no letters passes in $utf8" 0
+  case "$OUT" in *multibyte*) bad "27b it is read in silence in $utf8: $OUT" ;; *) ok "27b it is read in silence in $utf8" ;; esac
+done
+
+new_repo
 OUT="$(bash "$CHECK" --range no-such-ref 2>&1)"; RC=$?
 expect "16 an unresolvable base is a usage/git error" 2
 
