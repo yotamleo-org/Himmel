@@ -69,7 +69,7 @@ const canRead = (m) => m.sources?.git?.state === "ok" && !!m.sources.git.at;
 const readToday = (m, now) => canRead(m) && new Date(m.sources.git.at).toDateString() === new Date(now).toDateString();
 const hasList = (work, id) => Number.isFinite(Date.parse(work?.lists?.[id] ?? ""));
 /** The list was taken out because nobody keeps it, so that it is not there is no fault. */
-const noLedger = (work) => work?.lists?.ledger === "none";
+export const noLedger = (work) => work?.lists?.ledger === "none";
 const defaultRepoOf = (m) => (m.prBase ? m.prBase.split("/").slice(-2).join("/") : "");
 
 function askWords(m) {

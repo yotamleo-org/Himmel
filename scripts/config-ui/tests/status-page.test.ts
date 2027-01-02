@@ -564,6 +564,8 @@ test("a list of open work that nobody keeps is neither missed nor called old", (
   const m = withWork({ lists: { ledger: "none" }, dropped: [], running: [], waiting: [], faster: [], merged: [] }), el = nowView(m, { all: "", nb: "order" }, () => {}, NOW) as unknown as El;
   expect(el.marked("now", "viz")[0].textContent).not.toMatch(/The list of open work|Open work not read/);
   expect(nowWords(m, NOW).now).not.toContain("The list of open work");
+  const pieces = [{ id: "x#a", audit: "x", key: "a", text: "Share a month", worth: 3, state: "nobody", who: "", waits: "", next: "", note: "" }];
+  expect((droppedBlock({ ...m.work, audit: { missing: 0, pieces } }, { all: "" }, () => {}, NOW) as unknown as El).textContent).not.toContain("The list of open work");
 });
 
 test("a list that is missing, not read or old never reads as good news", () => {

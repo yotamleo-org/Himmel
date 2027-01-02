@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // import-work.mjs <dir>: copies the work lists that <dir>/work-import.json names into rows of the state database, one way, again and again.
-// {"ledger": "<jsonl>", "needs": "<md>", "order": "<md>", "audits": ["<audit folder>/<tsv>"]}, each optional; no such file, nothing to do. A row somebody else has changed is left alone.
+// {"ledger": "<jsonl>" or false, "needs": "<md>", "order": "<md>", "audits": ["<audit folder>/<tsv>"]}, each optional; no such file, nothing to do. A row somebody else has changed is left alone.
 // Row types: work, need (for the operator), piece (of an audit), list (a source and when it was written). Exit 1: a row was refused or a file could not be read.
 import fs from 'node:fs';
 import path from 'node:path';

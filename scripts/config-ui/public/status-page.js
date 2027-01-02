@@ -5,7 +5,7 @@ import { keepStream, ticketPage, ticketTop } from "./status-ticket.js";
 import { NOT_SHOWN, VIEW_EVENT, fleetHealth, loadNeeds, needsLine, needsPage, viewSettings } from "./status-notes.js";
 import { columns, deskMessages, kept, live, liveData } from "./status-live.js";
 import { READY, partitionWork, weigh, withItems } from "./status-items.js";
-import { nowView, orderChanged, totalLine, writtenLine } from "./status-now.js";
+import { noLedger, nowView, orderChanged, totalLine, writtenLine } from "./status-now.js";
 import { dropsFor, listsDropped } from "./status-dropped.js";
 import { alertBlock, chiefAlerts } from "./status-alerts.js";
 import { machineFigures } from "./status-machines.js";
@@ -301,7 +301,7 @@ export function statusPage(page) {
       return [pageHead({ ui: seen, go, trail: crumbs, ...(m.top?.heading ? { over: "Where we're heading", title: m.top.heading } : { title: "Where things stand" }), sub, tail: [ages] }), now];
     }
     if (ui.view === "workflow") return [pageHead({ ui: seen, go, trail: [crumbs[0], ["Workflow", null]], title: "How a change ships today", sub: m.openPullRequests ? [prAge(m)] : [], tail: [ages, ...health()] }), workflow(m, seen, go)];
-    if (m.work && ["live", "waves"].includes(ui.view)) {
+    if (m.work && !noLedger(m.work) && ["live", "waves"].includes(ui.view)) {
       const line = writtenLine(m.work, "ledger", Date.now());
       ages.append(make("span", line.className.includes("w21-warn") ? "w21-warn" : "", line.textContent));
     }
