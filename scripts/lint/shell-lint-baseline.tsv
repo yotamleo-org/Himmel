@@ -649,7 +649,7 @@ scripts/setup/test-setup-preflight.sh	mktemp	1
 scripts/skill-index/build-skill-index.sh	bash32	1
 scripts/skill-index/build-skill-index.sh	mktemp	1
 scripts/state/observe.sh	gnu-flag	6	The state hook runs on Linux only. It ends when the kernel uptime cannot be read at scripts/state/observe.sh:365 or the boot ID at scripts/state/observe.sh:366, before it resolves a path with GNU realpath.
-scripts/state/state-feed-cadence.sh	gnu-flag	2	The Linux uptime probe falls back to an empty value and the memory probe to unknown when procfs cannot be read. See scripts/state/state-feed-cadence.sh:139 and scripts/state/state-feed-cadence.sh:325.
+scripts/state/state-feed-cadence.sh	gnu-flag	2	The Linux uptime probe falls back to an empty value and the memory probe to unknown when procfs cannot be read. See scripts/state/state-feed-cadence.sh:140 and scripts/state/state-feed-cadence.sh:327.
 scripts/state/test-state-observe-foreground.sh	gnu-flag	8	The detached ingest proof compares Linux process groups and cgroups using uptime markers. It skips non-Linux hosts at scripts/state/test-state-observe-foreground.sh:5.
 scripts/t3/harness-links.sh	gnu-flag	8	The link helpers use Linux directory descriptors when available at scripts/t3/harness-links.sh:453 and :553. Without procfs, apply requires Python at :57 and dispatches to the Python helpers at :534 and :711.
 scripts/t3/prepare-t3-resume.sh	gnu-flag	1	The Antigravity export uses a Linux in-memory file descriptor. The capability check at scripts/t3/prepare-t3-resume.sh:217 requires Linux, memfd and the procfs descriptor directory.
