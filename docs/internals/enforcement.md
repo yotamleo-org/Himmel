@@ -1616,10 +1616,8 @@ critic round (decisions 804 to 806).
 
   `<missing>` names what is absent, for example `no spec-review record for <K>`
   or `<path> is missing (<O-id>)`. When core-check has the mirror but no spec
-  reader, it prints `no spec reader` and never `BYPASS`, so the gate fails
-  closed.
-- **What refuses it.** `gen-briefs.py` writes no brief, and
-  `next-dispatchable.sh` lists the key as a `DESIGN` row. The start of a
+  reader, it prints `no spec reader` and never `BYPASS`.
+- **Nothing refuses it any more.** The work list, the brief, the start of a
   worker, the pull request and `ready-check.sh` no longer ask. Check 23 of
   `ready-check.sh` wants a ticket key in the title and nothing more.
 - **Recording a reviewed spec.** The chief runs
@@ -1630,9 +1628,7 @@ critic round (decisions 804 to 806).
   has findings, fold the plan first, then run the spec critic on the final
   spec bytes.
 
-Spec: `scripts/jira/src/release/core.test.ts`; the callers' rows are in
-`test-gen-briefs.sh`, `test-brief-lint.sh` and `test-next-dispatchable.sh`, which feed them
-`scripts/jira/src/release/fixtures/bypass-needs-spec.line`.
+Spec: `scripts/jira/src/release/core.test.ts`.
 
 ### `block-jira-compound-write.sh` — jira write-shape bounce
 
@@ -6040,7 +6036,10 @@ half-write the record — a dead lock owner's directory is reclaimed by
 **renaming** it to `<lock>.dead.<pid>.<random>` before removal, never by an
 in-place `rm -rf`, so exactly one contender wins the steal; a stray
 `*.lock.dead.*` directory next to the lock is that graveyard path, safe to
-ignore or clean up. An **unmerged, feature-ahead** hook change — the
+ignore or clean up. An **empty** lock directory is what a process leaves that
+died before it wrote `owner`; once it is older than 5 seconds the next caller
+takes it away with `rmdir`, which cannot remove a directory somebody has signed.
+An **unmerged, feature-ahead** hook change — the
 on-disk bytes differ from HEAD, but that blob is not the one that would be
 found by walking `anchor_ref`'s history — still denies. That is the intended
 degrade: only a change that genuinely reached the trusted branch re-pins;
