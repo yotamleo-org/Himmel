@@ -27,7 +27,10 @@ if . "$REPO/scripts/lib/load-dotenv.sh" 2>/dev/null; then load_dotenv HANDOVER_D
 . "$REPO/scripts/lib/handover-path.sh" 2>/dev/null || exit 0
 # shellcheck source=../lib/timeout-bin.sh
 . "$REPO/scripts/lib/timeout-bin.sh"
-root="$(handover_root 2>/dev/null)" || exit 0  # swallow-ok: no handover root, no chief to mirror for
+if ! root="$(handover_root 2>/dev/null)"; then
+    echo "ask-mirror: no handover root, nothing posted" >&2
+    exit 0
+fi
 [ -n "$root" ] || exit 0
 own="${T3CODE_THREAD_ID:-}"
 [ -n "$own" ] || [ -d "$root/.locks/queue" ] || exit 0
@@ -41,7 +44,10 @@ token_dir="${XDG_RUNTIME_DIR:-/tmp}/himmel-queue-lock"
 chief_doc=""
 [ -n "$own" ] || for lockdir in "$root"/.locks/queue/*-console.lock "$root"/.locks/queue/*-chief.lock; do
     [ -f "$lockdir/owner.json" ] || continue
-    doc="$(jq -r '.handover // empty' "$lockdir/owner.json" 2>/dev/null)" || continue  # swallow-ok: an unreadable lock is not ours
+    if ! doc="$(jq -r 'if type == "object" and ((.handover // "") | type == "string") then .handover // empty else error end' "$lockdir/owner.json" 2>/dev/null)"; then
+        echo "ask-mirror: cannot read $lockdir/owner.json" >&2
+        continue
+    fi
     [ -n "$doc" ] || continue
     digest="$(digest_of "$session_id|$doc")"
     [ -n "$digest" ] || exit 0

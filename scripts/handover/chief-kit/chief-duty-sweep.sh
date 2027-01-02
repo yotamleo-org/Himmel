@@ -478,9 +478,14 @@ if [ "$prs_ok" = 1 ] && [ "$runs_ok" = 1 ]; then
         fi
         hold=""
         pace="${CANCEL_RUNS_PACE_STATE:-$(git -C "$proj_repo" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)/cancel-runs-pace}"
-        if [ -z "$hold" ] && [ -r "$pace" ]; then
-            newest=$(awk '/^[0-9]+$/ && $1 > m { m = $1 } END { print m + 0 }' "$pace" 2>/dev/null)  # swallow-ok: an unreadable pace file holds nothing back
-            if [ "${newest:-0}" -gt 0 ] && [ $(( now - newest )) -lt 3600 ]; then hold="drain $(( (now - newest) / 60 ))m ago"; fi
+        if [ -z "$hold" ] && { [ -e "$pace" ] || [ -L "$pace" ]; }; then
+            if [ ! -f "$pace" ]; then
+                hold="pace file unread"
+            elif ! newest=$(awk '/^[0-9]+$/ && $1 > m { m = $1 } END { print m + 0 }' "$pace" 2>/dev/null); then
+                hold="pace file unread"
+            elif [ "${newest:-0}" -gt 0 ] && [ $(( now - newest )) -lt 3600 ]; then
+                hold="drain $(( (now - newest) / 60 ))m ago"
+            fi
         fi
         [ -n "$hold" ] || [ "${CHIEF_DUTY_AUTORUN:-1}" != 0 ] || hold="autorun off"
         [ -n "$hold" ] || [ -n "$pr_pin" ] || hold="no repo slug"
@@ -582,7 +587,10 @@ while IFS=$'\t' read -r unst_id unst_wt; do
     unst_br=$(git -C "$unst_wt" symbolic-ref --quiet --short HEAD 2>/dev/null) || continue
     unst_def=$( . "$REPO/scripts/guardrails/lib.sh" 2>/dev/null && default_branch "$unst_wt" 2>/dev/null ) || continue
     [ "$unst_br" != "$unst_def" ] || continue
-    unst_state=$(CR_LEDGER="$unst_gd/cr-critic-scores.jsonl" node "$REPO/scripts/lib/model-family.cjs" source-state "$unst_br" 2>/dev/null </dev/null) || continue  # swallow-ok: an unreadable ledger adds no item
+    if ! unst_state=$(CR_LEDGER="$unst_gd/cr-critic-scores.jsonl" node "$REPO/scripts/lib/model-family.cjs" source-state "$unst_br" 2>/dev/null </dev/null); then
+        unread "cr-ledger"
+        continue
+    fi
     jq -e --arg s "t3:$unst_id" 'has($s)' <<<"$unst_state" >/dev/null 2>&1 && continue
     add "$(printf 'DUTY unstamped %s :: %s has no lineage :: next: bash scripts/t3/impl-family-sweep.sh' "$unst_id" "$unst_br")"
 done <<< "$unst_rows"
@@ -607,8 +615,13 @@ if [ -n "$sc_handoff" ]; then
     fi
 fi
 
-shard_doc=$(cat "$doc" 2>/dev/null)  # swallow-ok: an unreadable doc was already named unread above
-shard_rows=$(python3 -I "$HERE/shard_state.py" rows --doc /dev/stdin <<<"$shard_doc" 2>/dev/null) || shard_rows=""  # swallow-ok: an unreadable doc was already named unread above
+shard_rows=""
+if ! shard_doc=$(cat "$doc" 2>/dev/null); then
+    unread "shard-state"
+elif ! shard_rows=$(python3 -I "$HERE/shard_state.py" rows --doc /dev/stdin <<<"$shard_doc" 2>/dev/null); then
+    shard_rows=""
+    unread "shard-state"
+fi
 shard_ids=$(cut -f1 <<<"$shard_rows")
 if [ -n "$shard_rows" ]; then
     shard_reg=$(python3 -I -B -c 'import importlib.util, sys

@@ -482,6 +482,15 @@ rm -f "${POINTER%/*}/retired-chiefs.json"
 run chief-sid 'Needs you: T7 terminal chief.'
 check "T7 a terminal chief posts as before" "$(ncalls) $(grep -c 'terminal chief' "$ADDS")" "1 0"
 
+echo "R31: an unreadable handover root or lock owner reports the cause on stderr and exits 0"
+: > "$CALLS"
+r31_root_err="$(HANDOVER_DIR="$TMP/no-such-handover" bash "$SCRIPT" 2>&1 >/dev/null <<< "$(payload chief-sid 'Needs you: R31 missing root.')")"; r31_root_rc=$?
+check "R31 missing handover root exits 0, posts nothing and warns on stderr" "$r31_root_rc:$(ncalls):$(grep -c '^ask-mirror: no handover root, nothing posted$' <<< "$r31_root_err")" "0:0:1"
+printf 'not json\n' > "$HANDOVER_DIR/.locks/queue/FIX-nextleg-chief.lock/owner.json"
+: > "$CALLS"
+r31_lock_err="$(bash "$SCRIPT" 2>&1 >/dev/null <<< "$(payload chief-sid 'Needs you: R31 bad lock.')")"; r31_lock_rc=$?
+check "R31 unreadable lock owner exits 0, posts nothing and warns on stderr" "$r31_lock_rc:$(ncalls):$(grep -c '^ask-mirror: cannot read .*/owner\.json$' <<< "$r31_lock_err")" "0:0:1"
+
 for f in "$TMP"/xdg/himmel-queue-lock/* "$TMP"/handover/.locks/queue/*/owner.json; do rm -f "$f"; done
 mkdir -p "$TMP/fwd/chief-kit"
 cp "$KIT/ask-mirror.sh" "$TMP/fwd/chief-kit/"
