@@ -1941,7 +1941,7 @@ echo "$*" >>'"'$CASE'"'/ssh.log
 [ -d "$home" ] && [ ! -e "$home/off" ] || exit 255
 [ ! -e "$home/half" ] || { cat >/dev/null & }
 if [ -e "$home/lose" ] && [ "$command" != "sudo -n true" ]; then
-    mkfifo "$home/in" && { cat >"$home/in" & } && fed=$!
+    mkfifo "$home/in" && { cat <&0 >"$home/in" & } && fed=$!
     (cd "$home" && exec env -i HOME="$home" PATH="'"$WORK"'/stand-ins/login:/usr/local/bin:/usr/bin:/bin" bash -c "$command" <"$home/in" >/dev/null 2>"$home/far.err") &
     for _ in $(seq 300); do [ ! -s "$home/.machine/passwd" ] || break; sleep 0.1; done
     kill "$fed"
@@ -2737,6 +2737,7 @@ case_next_machine() {
     check "next-machine: after a lost connection the good one gets the run" ran_at google
     check "next-machine: the lost one is named" grep -q '^google-pool: the connection to g1 was lost$' "$CASE/err"
     for _ in $(seq 600); do ! clean_machine "$M1" || [ -s "${M1%/*}/.offbox-uid" ] && clean_machine "$M1" && break; sleep 0.2; done
+    check "next-machine: the lost one had begun" test -s "${M1%/*}/.offbox-uid"
     check "next-machine: the lost one cleans up by itself" clean_machine "$M1"
 }
 case_shell_isolation() {
@@ -2920,6 +2921,12 @@ sleep 120 && : >"$machine/npm-woke"'
     check "$name: clock only, before the block: the signs" file_is decisions "up none"
     check "$name: clock only, before the block: no install" test ! -e "$MB/deps"
     check "$name: clock only, before the block: the hold was released" test -e "$MB/signal" -a ! -s "$MB/hold"
+}
+case_plugin_packages_mark() {
+    local change='echo changed >>../../../../note.txt' name=plugin-packages-limit
+    plugin_ready
+    plugin_jobs test-packages.sh
+    plugin_npm "$MB" "$change"'; wait_for "$machine/signal"'
     plugin_limit_keeper '    while [ -e "$HOME/.machine/npm-mark" ] && [ ! -e "$HOME/.machine/npm-runs" ]; do sleep 0.1; done
     : >"$own/over"
     : >"$HOME/.machine/signal"
@@ -3462,8 +3469,8 @@ left-out-boat-only foreign-code deny-list left-out-answers result-argument-refus
 boat-not-measured tests-here nothing-leaves off-is-silent batch-named-second env-does-not-enable symlinked-config-is-off login-in-origin branch-row-ignored fenced-quoted-name diff-fails place account-setting second-try
 left-out-setting"
 STATION_ALONE_CASES="real-account-setting"
-GUEST_CASES="plugin-packages-limit lint-job guest-limit js-writes timed-jobs next-machine vanishing-folder unclean-machine setup-git install-guest plugin-packages-guest plugin-packages js-again-limit left-repository js-wave-limit
-js-clean-limit js-wave-cut old-runner-cut js-setup-limit js-restore-limit shell-look-limit plugin-packages-output programs-way mounted-places machine-tools js-claim machine-refused google-run red-jobs programs-apart programs-copy
+GUEST_CASES="plugin-packages-limit lint-job guest-limit vanishing-folder js-writes timed-jobs unclean-machine setup-git install-guest plugin-packages-guest plugin-packages js-again-limit left-repository js-wave-limit
+js-clean-limit js-wave-cut old-runner-cut js-setup-limit js-restore-limit next-machine plugin-packages-mark shell-look-limit plugin-packages-output programs-way mounted-places machine-tools js-claim machine-refused google-run red-jobs programs-apart programs-copy
 programs-links daily-batch cached-tool-changed shell-stop warm-other-worktree replay-machine edited-suite-stays stopped-early js-one-lane replay-own-box unlisted-stays audit-line interrupted boat-run own-lines js-setup
 js-setup-fails install-fails all-skipped shell-isolation replay-box programs-modes root-guest-refused plugin-packages-fail"
 ACCOUNT_CASES="real-machine-list real-boat-program real-home-kept"
