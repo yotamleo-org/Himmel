@@ -1568,9 +1568,20 @@ test('i-have-adhd is dropped everywhere: no base, catalog, profile, resolved set
   assert.ok(!existsSync(join(root, 'scripts', 'machine-setup', 'enable-i-have-adhd-always.sh')), 'the always-on flag script is gone');
 });
 
-test('lane-impl, lane-review and lane-content keep the floor and lean-skills; the chief carries its own reply-style brief', () => {
+test('a lane worker and a reviewer load only the notes search of all tool servers, and a reviewer no lean-skills', () => {
+  for (const name of ['lane-impl', 'lane-review']) assert.deepEqual(mcpServersForProfile(REG, name), ['qmd'], name);
+  const on = Object.entries(resolveProfile(REG, 'lane-review', { installed: [] }).enabledPlugins).filter(([, v]) => v).map(([id]) => id);
+  assert.deepEqual(on.sort(), [...REG.floor].sort());
+});
+
+test("a profile with its own server list does not load the account's skills, also as a part; the others keep them", () => {
+  for (const name of ['worker-impl', 'lane-review', 'chief', 'auditor', 'worker-impl,design']) assert.equal(resolveProfile(REG, name).syncClaudeAiSkills, false, name);
+  for (const name of ['user', 'design', 'creative', 'design,design-motion']) assert.ok(!Object.hasOwn(resolveProfile(REG, name), 'syncClaudeAiSkills'), name);
+});
+
+test('lane-impl and lane-content keep the floor and lean-skills; the chief carries its own reply-style brief', () => {
   const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
-  for (const name of ['lane-impl', 'lane-review', 'lane-content']) {
+  for (const name of ['lane-impl', 'lane-content']) {
     const p = resolveProfile(REG, name, { installed: [] }).enabledPlugins;
     for (const id of [...REG.floor, 'lean-skills@himmel']) assert.equal(p[id], true, `${name}: ${id}`);
   }

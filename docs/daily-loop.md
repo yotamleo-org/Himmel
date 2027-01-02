@@ -42,18 +42,21 @@ script or git call, so you can run any of them yourself too.
    worktree path; the script does not move a running session, so restart
    `claude` inside that path.
 2. **Edit and commit** in the worktree. The `commit-msg` hook wants a
-   conventional subject, `type: message`, and a ticket reference: `#<number>`
-   unless `JIRA_PROJECT_KEY` is set. `TICKET_ID_REQUIRED=0` or `TICKET_ID_PATTERN`
-   changes that ([how](setup/install.md#adapting-himmel-to-a-repo-that-is-not-himmel)).
+   conventional subject, `type: message`, and, once you chose a ticket system, a
+   ticket reference: your Jira key with a number, or `#<number>` for the local
+   list. `TICKET_ID_REQUIRED=0` or `TICKET_ID_PATTERN` changes that ([how](setup/install.md#adapting-himmel-to-a-repo-that-is-not-himmel)).
 3. **Push** with `git push -u origin <branch>`. The `pre-push` hook refuses a
    push to the default branch and a force-push.
 4. **Open the PR** with `gh pr create`, or in your Git host's web UI (GitHub
    or Bitbucket).
 5. **Wait for CI** with `bash scripts/check-ci.sh <pr>`. Exit 0 means every
    check is green and no review thread is unresolved.
-6. **Merge** with `gh pr merge --squash`. The installed merge gate refuses
-   while CI is red or pending, while a review comment is open, and when the PR
-   changes one of the files that guard your project
+6. **Merge** with `gh pr merge <pr> --squash --match-head-commit <full commit>`,
+   where the commit is the newest one on the pull request:
+   `gh pr view <pr> --json headRefOid --jq .headRefOid` prints it. The installed
+   merge gate refuses a merge that does not name it. It also refuses while CI is red
+   or pending, while a review comment is open, and when the PR changes one of the
+   files that guard your project
    ([every check it makes](guide/how-a-change-ships.html)). The first adoption PR is merged by you outside Claude
    ([install.md](setup/install.md#what-you-are-opting-into)).
 7. **Prune** with `bash scripts/clean.sh`, which removes worktrees whose PR merged.
@@ -182,7 +185,7 @@ for a feature change.
 
 ## 4. Commit
 
-Use a conventional commit message with a ticket reference (see
+Use a conventional commit message, with a ticket reference if you chose a ticket system (see
 [contributing](contributing.md)):
 
 ```
@@ -218,7 +221,8 @@ this proof the change does not move on to the reader and judge (`AGENTS.md`).
 Before pushing, start two read-only sub-agents of your own, side by side
 (`AGENTS.md`):
 
-- A **reader** of another model family reads the diff (`.claude/agents/reader.md`).
+- A **reader**, of another model family where there is one, reads the diff
+  (`.claude/agents/reader.md`).
 - A **judge** checks whether the change does what the ticket asks and whether
   the proof shows it (`.claude/agents/judge.md`).
 
@@ -281,8 +285,10 @@ review thread is resolved. A change from outside or from a robot account also
 waits for the operator's approval. Nobody signs anything, and a chief's workers
 use the same road.
 
-In your own project Claude runs `gh pr merge --squash` and the merge gate looks
-at the pull request first. It refuses while CI is not green or a review comment
+In your own project Claude runs
+`gh pr merge <pr> --squash --match-head-commit <full commit>` and the merge gate
+looks at the pull request first. It refuses a merge that does not name the newest
+commit of the pull request. It refuses while CI is not green or a review comment
 is open, and it refuses a change to the files that guard your project: that one
 you merge yourself, at your Git host or in your own terminal. A missing `/pr-check`
 of the last commit is only a note, unless your own settings
