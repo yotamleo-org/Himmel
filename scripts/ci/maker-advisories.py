@@ -102,7 +102,7 @@ def carried(root):
         for maker in makers:
             rest = text[maker.end():]
             commit = COMMIT.search(rest)
-            version = re.match(r"@(\d[\w.]*)", rest) or re.search(r"(?m)^version=(\S+)", text)
+            version = re.match(r"@(\d[\w.+-]*)", rest) or re.search(r"(?m)^version=(\S+)", text)
             pin = version[1] if version else commit[0] if commit else ""
             add(str(Path(path).parent), maker[1], pin)
     return found, silent

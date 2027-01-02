@@ -92,6 +92,13 @@ for pair in 'v2026.9.24|<= 0.23.3' 'v0.14.5|<= 0.14.x' 'v0.15.0-beta.1|< 0.15.0'
   ask
   yes "version '${pair%%|*}' against '${pair#*|}' asks for a reader" '[ "$rc" = 0 ] && grep -q "^FAULT.*GHSA-f7gq-pcm8-rxr4.*please read$" "$W/out" && [ "$(writes create)" = 1 ]'
 done
+carry "$NEW"
+echo '{}' > "$R/scripts/plugin-upstreams.json"
+echo 'vendored_from=jarrodwatts/claude-hud@0.15.0-beta.1' > "$HUD/VENDORED.md"
+fault GHSA-f7gq-pcm8-rxr4 '< 0.15.0' | answer
+ask
+yes "a beta in the note of a carried folder asks for a reader" '[ "$rc" = 0 ] && grep -q "^FAULT.*0.15.0-beta.1.*please read$" "$W/out"'
+carry "$NEW"
 version v0.23.1
 fault GHSA-f7gq-pcm8-rxr4 '< 99' draft | answer
 ask
