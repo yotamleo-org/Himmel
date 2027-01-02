@@ -298,14 +298,14 @@ gh_read() {
             "$( . "$_GHR_HERE/gh-quota.sh" 2>/dev/null && ghq_bucket_of "$@")" >> "$GH_READ_REFUSED_FILE" 2>/dev/null
         return 124
     fi
-    local work="${TMPDIR:-}"
-    if [ -z "$work" ] && [ -r "$_GHR_HERE/himmel-tmp.sh" ]; then
+    local _ghr_dir="${TMPDIR:-}"
+    if [ -z "$_ghr_dir" ] && [ -r "$_GHR_HERE/himmel-tmp.sh" ]; then
         # shellcheck source=scripts/lib/himmel-tmp.sh
-        work="$(. "$_GHR_HERE/himmel-tmp.sh" && root="$(himmel_tmp_root)" && umask 077 && mkdir -p "$root" && probe="$(mktemp "$root/gh-read.XXXXXX")" && { second="$(mktemp "$root/gh-read.XXXXXX")"; rc=$?; rm -f "$probe" ${second:+"$second"}; [ "$rc" -eq 0 ]; } && printf '%s\n' "$root")" || work=""
+        _ghr_dir="$(. "$_GHR_HERE/himmel-tmp.sh" && root="$(himmel_tmp_root)" && umask 077 && mkdir -p "$root" && probe="$(mktemp "$root/gh-read.XXXXXX")" && { second="$(mktemp "$root/gh-read.XXXXXX")"; rc=$?; rm -f "$probe" ${second:+"$second"}; [ "$rc" -eq 0 ]; } && printf '%s\n' "$root")" || _ghr_dir=""
     fi
     if [ -z "$_GHR_TOK" ]; then
         _ghr_warn "$_GHR_WHY"
-        errf=$(_ghr_tmp "$work") || { _ghr_used main "$@"; _ghr_run "$@"; return $?; }
+        errf=$(_ghr_tmp "$_ghr_dir") || { _ghr_used main "$@"; _ghr_run "$@"; return $?; }
         _ghr_used main "$@"
         _ghr_run "$@" 2>"$errf"
         rc=$?
@@ -314,8 +314,8 @@ gh_read() {
         rm -f "$errf"
         return "$rc"
     fi
-    errf=$(_ghr_tmp "$work") || { _ghr_used main "$@"; _ghr_run "$@"; return $?; }
-    outf=$(_ghr_tmp "$work") || { rm -f "$errf"; _ghr_used main "$@"; _ghr_run "$@"; return $?; }
+    errf=$(_ghr_tmp "$_ghr_dir") || { _ghr_used main "$@"; _ghr_run "$@"; return $?; }
+    outf=$(_ghr_tmp "$_ghr_dir") || { rm -f "$errf"; _ghr_used main "$@"; _ghr_run "$@"; return $?; }
     local parked name stok rlseen="" last="" why="" skipped="" pass order later="" own="" class spent="" blind=""
     [ -z "${GH_TOKEN:-${GITHUB_TOKEN:-}}" ] || _ghr_load
     parked=$(_ghr_plan "$@")
