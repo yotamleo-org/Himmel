@@ -327,6 +327,18 @@ regular file whose path, as given, ends in that `mcp/<server>/<tool>.json` under
 `antigravity-acp/` are denied. A path that goes through `mcp/` into a symlink is denied wherever the
 link points.
 
+## What a thread is told at its start
+
+`provider-instances.sh` puts `HIMMEL_REPO`, the path of the main folder it runs from, into the
+environment of every `antigravity_*` entry, and sets another value back to that path. In a Himmel
+folder the hook adapter runs the three start notes a Claude session gets (`check-update-available.sh`,
+`inject-initiative.sh`, `qmd-staleness-notice.sh`) and hands what they print to the thread as one
+`systemMessage` step; when they print nothing, the thread gets nothing. A refusal that names Claude's
+Write, Edit or Read tool gets a line with Antigravity's names for them.
+
+A thread may read the Markdown pages of the skills built into its own home and the `instructions.md`
+of its own MCP servers, besides their tool schemas.
+
 ## What a thread may call
 
 The hook adapter (`scripts/hooks/antigravity-hook-adapter.sh`) reads the registry on every MCP call,

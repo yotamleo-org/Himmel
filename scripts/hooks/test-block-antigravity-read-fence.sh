@@ -191,8 +191,24 @@ ln -s "$PROV/hash1/config" "$OWN_MCP/to_config"
 ln -s "$FOREIGN_MCP/playwright" "$OWN_MCP/to_foreign"
 
 assert_allow "allows own mcp/<server>/<tool>.json" "$(mk_read "$OWN_MCP/playwright/browser_navigate.json")"
-assert_deny "denies own mcp/<server>/instructions.md (*.json only)" "provider home" \
-    "$(mk_read "$OWN_MCP/playwright/instructions.md")"
+assert_allow "allows own mcp/<server>/instructions.md" "$(mk_read "$OWN_MCP/playwright/instructions.md")"
+OWN_ACP="${OWN_MCP%/mcp}"
+mkdir -p "$OWN_ACP/builtin/skills/guide/docs" "$OWN_ACP/builtin/plugins/p" "${FOREIGN_MCP%/mcp}/builtin/skills/guide"
+for f in builtin/skills/guide/SKILL.md builtin/skills/guide/docs/hooks.md builtin/skills/guide/run.sh builtin/skills/top.md builtin/plugins/p/README.md; do
+    printf 'page\n' > "$OWN_ACP/$f"
+done
+printf 'page\n' > "${FOREIGN_MCP%/mcp}/builtin/skills/guide/SKILL.md"
+ln -s "$PROV/hash1/antigravity-oauth-token" "$OWN_ACP/builtin/skills/guide/token.md"
+ln -s "$PROV/hash1/config/hooks.json" "$OWN_ACP/builtin/skills/guide/hooks.md"
+ln -s "$PROV/hash1/config" "$OWN_ACP/builtin/skills/conf"
+assert_allow "allows an own built-in skill page" "$(mk_read "$OWN_ACP/builtin/skills/guide/SKILL.md")"
+assert_allow "allows a page an own built-in skill names" "$(mk_read "$OWN_ACP/builtin/skills/guide/docs/hooks.md")"
+for f in builtin/skills/guide/run.sh builtin/skills/top.md builtin/plugins/p/README.md builtin/skills/guide/hooks.md builtin/skills/conf/hooks.json builtin/skills builtin/skills/guide/../../../mcp/playwright/notes.txt; do
+    assert_deny "denies own $f" "provider home" "$(mk_read "$OWN_ACP/$f")"
+done
+assert_deny "denies a sign-in file behind an own built-in page" "oauth-token" "$(mk_read "$OWN_ACP/builtin/skills/guide/token.md")"
+assert_deny "denies another home's built-in page" "provider home" "$(mk_read "${FOREIGN_MCP%/mcp}/builtin/skills/guide/SKILL.md")"
+assert_deny "run_command cat on an own built-in page denied" "provider home" "$(mk_bash "cat $OWN_ACP/builtin/skills/guide/SKILL.md" "$GRAPHIFY_HIMMEL_ROOT")"
 assert_allow "allows own mcp schema as read_file" \
     "$(jq -cn --arg p "$OWN_MCP/playwright/browser_navigate.json" --arg c "$GRAPHIFY_HIMMEL_ROOT" '{toolCall:{name:"read_file",args:{Path:$p}},cwd:$c}')"
 

@@ -210,6 +210,11 @@ run_chain_with_payload() {
         [ -n "$out" ] && printf '%s\n' "$out" >&2
         return 0
     fi
+    if [ "$mode" = "note" ]; then
+        out="$(printf '%s' "$payload" | run_node_launcher --chain --lifecycle "${paths[@]}")"
+        [ -z "$out" ] || jq -cn --arg n "$out" '{injectSteps: [{systemMessage: {systemMessage: $n}}]}'
+        return 0
+    fi
 
     captured="$( { printf '%s' "$payload" | run_node_launcher --chain "${paths[@]}" 2>&1; printf 'EXIT:%s' "${PIPESTATUS[1]}"; } )"
     code="${captured##*EXIT:}"
@@ -230,6 +235,10 @@ run_chain_with_payload() {
 
     if [ "$is_deny" -eq 1 ]; then
         [ -n "$out" ] || out="antigravity-hook-adapter: guardrail chain failed closed (rc=$code)"
+        case "$out" in
+            *"Write tool"* | *"Edit tool"* | *"Read tool"* | *"Retry: Read"*)
+                out="$out"$'\n'"Your names for these tools: Write is write_file, Edit is edit_file, Read is read_file." ;;
+        esac
         emit_deny "$out"
     fi
 
@@ -782,8 +791,11 @@ case "$HOOK_EVENT" in
         run_chain_with_payload lifecycle "$SS_PAYLOAD" \
             record-hook-integrity.sh \
             record-primary-baseline.sh \
-            peer-taint-resume.sh \
-            check-update-available.sh
+            peer-taint-resume.sh
+        run_chain_with_payload note "$SS_PAYLOAD" \
+            check-update-available.sh \
+            inject-initiative.sh \
+            qmd-staleness-notice.sh
         exit 0
         ;;
     PostToolUse)

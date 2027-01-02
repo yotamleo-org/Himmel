@@ -112,8 +112,8 @@ Behavior:
     antigravity-profiles.sh --check exits 0 with "OK antigravity_<p>" (rc 1
     "NOT OK" skips; other failures exit 2); existing Antigravity entries are
     not replaced wholesale, though generated displayName labels, missing
-    worker HIMMEL_CONSOLE_LEG=1 or TMPDIR env entries, and retirement cleanup
-    still apply.
+    worker HIMMEL_CONSOLE_LEG=1 or TMPDIR env entries, HIMMEL_REPO (always the
+    main folder this program runs from) and retirement cleanup still apply.
   - Codex profile instances (codex_<p>) are added—or have their launchArgs
     updated while preserving operator launch policy—when codex-profiles.sh
     --check --profile <p> exits 0 with "OK codex_<p>". An entry with a custom
@@ -540,7 +540,7 @@ for p in $CODEX_LIST; do
     fi
 done
 if printf '%s' "$AGY_ADD" | jq -e 'has("antigravity_chief")' >/dev/null 2>&1 \
-    && jq -e '.providerInstances.antigravity_chief as $e | $e != null and ((($e.environment // []) | map(select(.name != "TMPDIR") | {name, value}) | sort_by(.name)) != [{"name":"ARMAUTOMERGE","value":"1"},{"name":"HIMMEL_CONSOLE","value":"1"}])' "$FILE" >/dev/null 2>&1; then
+    && jq -e '.providerInstances.antigravity_chief as $e | $e != null and ((($e.environment // []) | map(select(.name != "TMPDIR" and .name != "HIMMEL_REPO") | {name, value}) | sort_by(.name)) != [{"name":"ARMAUTOMERGE","value":"1"},{"name":"HIMMEL_CONSOLE","value":"1"}])' "$FILE" >/dev/null 2>&1; then
     echo "provider-instances: antigravity_chief exists and gets no chief pair (its environment is not that pair)" >&2
 fi
 
@@ -577,7 +577,7 @@ BYPASS_JQ="$MARK_JQ"'def agy_env_bad($id):
     elif ([.[].name] | length) != ([.[].name] | unique | length) then "environment"
     elif (all(.[]; .name != "TMPDIR" or (.value as $v | any(($root, $past[]); . as $r | $r != "" and any(($id, ($id | rtrimstr("_relay"))); $v == ($r + "/session.t3-" + .))))) | not) then "environment"
     elif $id == "antigravity_chief" and length == 1 and .[0].name == "TMPDIR" then empty
-    elif (map(select(.name != "TMPDIR") | {name, value}) | sort_by(.name)) == (if $id == "antigravity_chief" then [{"name": "ARMAUTOMERGE", "value": "1"}, {"name": "HIMMEL_CONSOLE", "value": "1"}] else [{"name": "HIMMEL_CONSOLE_LEG", "value": "1"}] end) then empty
+    elif (map(select(.name != "TMPDIR" and .name != "HIMMEL_REPO") | {name, value}) | sort_by(.name)) == (if $id == "antigravity_chief" then [{"name": "ARMAUTOMERGE", "value": "1"}, {"name": "HIMMEL_CONSOLE", "value": "1"}] else [{"name": "HIMMEL_CONSOLE_LEG", "value": "1"}] end) then empty
     else "environment" end;
   [ .providerInstances // {} | to_entries[] | .key as $id | .value as $v | ($v.config // {}) as $c
   | ( ( ($v.env, $v.environment, $c.env, $c.environment) | select(. != null)
@@ -788,6 +788,12 @@ printf '%s' "$NEW" | jq -r --argjson exempt "$MARK_EXEMPT" "$MARK_JQ"'
   (.providerInstances // {}) | to_entries[] | select((.value | type) == "object" and (.value.environment | type) != "array" and (.key as $id | .value | is_worker($id))) | .key' \
     | while IFS= read -r id; do echo "provider-instances: warning: $id carries no worker mark: its environment is not a list" >&2; done
 
+NEW="$(printf '%s' "$NEW" | jq --arg repo "$P" '
+  reduce ((.providerInstances // {}) | to_entries[]
+      | select((.key | startswith("antigravity_")) and (.value | type) == "object" and .value.driver == "antigravity" and (.value.environment | type) == "array") | .key) as $id (.;
+    .providerInstances[$id].environment |= if any(.[]; type == "object" and .name == "HIMMEL_REPO" and .value == $repo) then .
+      else map(select(type != "object" or .name != "HIMMEL_REPO")) + [{name: "HIMMEL_REPO", value: $repo}] end)')" || die 2 "main folder merge failed"
+
 CAPS="$HERE/../lib/subagent-caps.sh"
 BACKSTOPS="$(sed -En 's/^ *"(CLAUDE_CODE_SUBAGENT_(MODEL|EFFORT)=[^"]*)"$/\1/p' "$CAPS" 2>/dev/null \
     | jq -Rsc 'split("\n") | map(select(. != "") | split("=") | {name: .[0], value: (.[1:] | join("="))})')" \
@@ -866,6 +872,7 @@ DROP_JQ='def config_written($h; $p):
   def env_written($h; $id; $base):
     . == null or (type == "array" and all(.[]; . as $e | type == "object" and ((keys - ["name", "sensitive", "value"]) == []) and .sensitive != true
       and (if .name == "HIMMEL_CONSOLE_LEG" then .value == (if $h == "antigravity" then "1" else "t3" end)
+        elif .name == "HIMMEL_REPO" then $h == "antigravity"
         elif .name == "TMPDIR" then any(($root, $past[]); . as $r | $r != "" and any(($id, $base); $e.value == ($r + "/session.t3-" + .)))
         elif $h != "claudeAgent" then false
         else any($caps[]; .name == $e.name and .value == $e.value) end)));

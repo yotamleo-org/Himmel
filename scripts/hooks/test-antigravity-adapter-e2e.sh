@@ -1809,7 +1809,7 @@ mkdir -p "$TMP/primary-stub/scripts"
 for e in "$REPO"/scripts/*; do [ "${e##*/}" = hooks ] || ln -s "$e" "$TMP/primary-stub/scripts/${e##*/}"; done
 cp -R "$REPO/scripts/hooks" "$TMP/primary-stub/scripts/hooks"
 mkdir -p "$TMP/primary-stub/.git"
-for h in detect-dirty-primary.sh check-update-available.sh; do
+for h in detect-dirty-primary.sh check-update-available.sh inject-initiative.sh qmd-staleness-notice.sh; do
     printf '#!/usr/bin/env bash\nprintf "%%s\\n" %s >> "%s"\nexit 0\n' "$h" "$TMP/dirty-primary.log" > "$TMP/primary-stub/scripts/hooks/$h"
 done
 STUB_ENV=(HIMMEL_ANTIGRAVITY_PROJECT_DIR="$TMP/primary-stub" HIMMEL_HOOK_INTEGRITY_DIR="$TMP/integrity-stub")
@@ -1822,11 +1822,30 @@ else
 fi
 run_adapter "$(jq -c --arg c "$WT_REPO" '.cwd = $c | .workspacePaths = [$c] | .toolCall.id = "call-11b-himmel"' "$FIX/post-run-command.json")" "${STUB_ENV[@]}" >/dev/null
 run_adapter "$(jq -c --arg c "$WT_REPO" '.cwd = $c | .workspacePaths = [$c]' "$FIX/session-start.json")" "${STUB_ENV[@]}" >/dev/null
-if [ "$(sort -u "$TMP/dirty-primary.log" | tr '\n' ' ')" = "check-update-available.sh " ]; then
-    ok "in Himmel: SessionStart still looks for an update"
+if [ "$(tr '\n' ' ' < "$TMP/dirty-primary.log")" = "check-update-available.sh inject-initiative.sh qmd-staleness-notice.sh " ]; then
+    ok "in Himmel: SessionStart runs the three start notes a Claude session gets"
 else
-    bad "in Himmel: SessionStart still looks for an update (ran: $(tr '\n' ' ' < "$TMP/dirty-primary.log"))"
+    bad "in Himmel: SessionStart runs the three start notes a Claude session gets (ran: $(tr '\n' ' ' < "$TMP/dirty-primary.log"))"
 fi
+START="$(jq -c --arg c "$WT_REPO" '.cwd = $c | .workspacePaths = [$c]' "$FIX/session-start.json")"
+note_out="$(run_adapter "$START" "${STUB_ENV[@]}")"
+if [ -z "$note_out" ]; then ok "start notes: with nothing to say, the answer is empty"; else bad "start notes: with nothing to say (out=<$note_out>)"; fi
+printf '#!/usr/bin/env bash\necho "one \\"quoted\\" note"\necho to-the-log >&2\n' > "$TMP/primary-stub/scripts/hooks/inject-initiative.sh"
+printf '#!/usr/bin/env bash\necho second\nexit 1\n' > "$TMP/primary-stub/scripts/hooks/qmd-staleness-notice.sh"
+note_out="$(run_adapter "$START" "${STUB_ENV[@]}" HIMMEL_HOOK_INTEGRITY_DIR="$TMP/integrity-notes")"
+if [ "$(jq -c . <<<"$note_out")" = '{"injectSteps":[{"systemMessage":{"systemMessage":"one \"quoted\" note\nsecond"}}]}' ]; then
+    ok "start notes: they reach the session as one start message"
+else
+    bad "start notes: they reach the session as one start message (out=<$note_out>)"
+fi
+note_out="$(run_adapter "$(jq -c --arg c "$SCRATCH" '.cwd = $c | .workspacePaths = [$c]' "$FIX/session-start.json")" "${STUB_ENV[@]}" HIMMEL_HOOK_INTEGRITY_DIR="$TMP/integrity-notes2")"
+if [ -z "$note_out" ]; then ok "start notes: none outside Himmel"; else bad "start notes: none outside Himmel (out=<$note_out>)"; fi
+WORDS_ENV=("${STUB_ENV[@]}" HIMMEL_HOOK_INTEGRITY_DIR="$TMP/integrity-words")
+printf '#!/usr/bin/env bash\necho "write the text with the Write tool" >&2\nexit 2\n' > "$TMP/primary-stub/scripts/hooks/peer-taint-gate.sh"
+assert_deny "a refusal that names Claude's tools says what they are called here" "Write is write_file" "$(make_pre run_command '{"CommandLine":"true"}' "$SCRATCH")" "${WORDS_ENV[@]}"
+printf '#!/usr/bin/env bash\necho "not allowed" >&2\nexit 2\n' > "$TMP/primary-stub/scripts/hooks/peer-taint-gate.sh"
+words_out="$(run_adapter "$(make_pre run_command '{"CommandLine":"true"}' "$SCRATCH")" "${STUB_ENV[@]}" HIMMEL_HOOK_INTEGRITY_DIR="$TMP/integrity-words2")"
+if [ "$(jq -r .decision <<<"$words_out")" = deny ] && ! grep -q write_file <<<"$words_out"; then ok "another refusal stays as it is"; else bad "another refusal stays as it is (out=<$words_out>)"; fi
 
 echo "== 12. The run_command chain in Himmel =="
 ARTIFACT_DIR="$T3CODE_HOME/userdata/providers/antigravity/$BARE_HEX/antigravity-acp/brain/conv-1"

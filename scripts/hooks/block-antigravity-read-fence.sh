@@ -208,8 +208,8 @@ deny_own_mcp_symlink() {
     return 0
 }
 
-is_own_mcp_schema_read() {
-    local raw="$1" real="$2" rel=""
+is_own_doc_read() {
+    local raw="$1" real="$2" rel="" own="${OWN_MCP_REAL%/mcp}"
     case "$TOOL_NAME" in
         Read|read_file) ;;
         *) return 1 ;;
@@ -217,19 +217,20 @@ is_own_mcp_schema_read() {
     [ -n "$raw" ] && [ -n "$OWN_MCP_REAL" ] || return 1
     case "$raw/" in */../*) return 1 ;; esac
     case "$real" in
-        "$OWN_MCP_REAL"/*) rel="${real#"$OWN_MCP_REAL"/}" ;;
+        "$own"/*) rel="${real#"$own"/}" ;;
         *) return 1 ;;
     esac
     case "$rel" in
-        */*/*) return 1 ;;
-        ?*/?*.json) ;;
+        builtin/skills/?*/?*.md) ;;
+        mcp/*/*/*) return 1 ;;
+        mcp/?*/?*.json | mcp/?*/instructions.md) ;;
         *) return 1 ;;
     esac
     case "$raw" in
-        */mcp/"$rel") ;;
+        */"$rel") ;;
         *) return 1 ;;
     esac
-    [ "$(canon_path "${raw%/mcp/"$rel"}")/mcp" = "$OWN_MCP_REAL" ] && [ -f "$real" ]
+    [ "$(canon_path "${raw%/"$rel"}")" = "$own" ] && [ -f "$real" ]
 }
 
 check_forbidden_homes() {
@@ -256,7 +257,7 @@ check_forbidden_homes() {
             ;;
     esac
 
-    is_own_mcp_schema_read "$raw" "$real" && return 0
+    is_own_doc_read "$raw" "$real" && return 0
 
     local art_lc="" t3h t3_lc
     [ -n "$ARTIFACT_REAL" ] && art_lc="$(lower_str "$ARTIFACT_REAL")"

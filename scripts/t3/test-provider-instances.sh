@@ -941,8 +941,8 @@ CHIEF_ENV_SET="ARMAUTOMERGE=1,HIMMEL_CONSOLE=1"
 LEG_ENV_SET="HIMMEL_CONSOLE_LEG=1"
 T3_MARK="HIMMEL_CONSOLE_LEG=t3"
 marks_of() { jq -r --arg id "$2" '[.providerInstances[$id].environment // [] | .[] | select(.name == "HIMMEL_CONSOLE_LEG" or .name == "HIMMEL_WORKER") | "\(.name)=\(.value)"] | sort | join(",")' "$1"; }
-env_set() { jq -r --arg id "$2" '[.providerInstances[$id].environment // [] | .[] | select(.name != "TMPDIR") | "\(.name)=\(.value)"] | sort | join(",")' "$1"; }
-no_tmp() { jq -S -c --arg id "$2" '.providerInstances[$id] | if has("environment") then .environment |= map(select(.name != "TMPDIR")) | if .environment == [] then del(.environment) else . end else . end' "$1"; }
+env_set() { jq -r --arg id "$2" '[.providerInstances[$id].environment // [] | .[] | select(.name != "TMPDIR" and .name != "HIMMEL_REPO") | "\(.name)=\(.value)"] | sort | join(",")' "$1"; }
+no_tmp() { jq -S -c --arg id "$2" '.providerInstances[$id] | if has("environment") then .environment |= map(select(.name != "TMPDIR" and .name != "HIMMEL_REPO")) | if .environment == [] then del(.environment) else . end else . end' "$1"; }
 # shellcheck disable=SC2086  # the word split is the point
 agy_run_with() { local extra="$1"; shift; env T3_PI_PROFILES=alpha PI_STUB=2 "$@" bash "$GEN" --apply $extra --settings-file "$AS" 2>&1; }
 ALL_AGY='{"providerInstances":{"antigravity":{"driver":"antigravity","displayName":"Antigravity","enabled":true},"antigravity_design":{"driver":"antigravity","displayName":"Antigravity (design)","enabled":true},"antigravity_worker":{"driver":"antigravity","displayName":"Antigravity (worker)","enabled":true},"claudeAgent_worker-impl":{"driver":"claudeAgent","enabled":true},"mine":{"driver":"codex","enabled":true}}}'
@@ -1001,6 +1001,18 @@ agy_refused() {
     expect_eq "agy-env-refused: $name: rc 3" "$rc" 3
     expect_ok "agy-env-refused: $name: file byte-identical" cmp -s "$AS" "$T/refused.orig"
 }
+repo_of() { jq -c --arg id "$2" '[.providerInstances[$id].environment // [] | .[] | select(.name == "HIMMEL_REPO") | .value]' "$1"; }
+MAIN_FOLDER="[\"$(cd "$(dirname "$GEN")/../.." && pwd -P)\"]"
+fresh_as '{"providerInstances":{"antigravity":{"driver":"antigravity","enabled":true},"antigravity_design":{"driver":"antigravity","enabled":true},"antigravity_worker":{"driver":"antigravity","enabled":true,"environment":[{"name":"HIMMEL_CONSOLE_LEG","value":"1"},{"name":"HIMMEL_REPO","value":"/old/place"}]}}}'
+out="$(agy_run STUB_PROFILE=chief STUB_RC=0)"; rc=$?
+expect_eq "main folder: rc 0" "$rc" 0
+expect_eq "main folder: a new entry gets it" "$(repo_of "$AS" antigravity_chief)" "$MAIN_FOLDER"
+expect_eq "main folder: an entry without it gets it" "$(repo_of "$AS" antigravity_design)" "$MAIN_FOLDER"
+expect_eq "main folder: another path is replaced" "$(repo_of "$AS" antigravity_worker)" "$MAIN_FOLDER"
+expect_eq "main folder: an entry that is not Himmel's gets none" "$(repo_of "$AS" antigravity)" "[]"
+cp "$AS" "$T/folder.after1"
+agy_run STUB_PROFILE=chief STUB_RC=0 >/dev/null
+expect_ok "main folder: a second run changes nothing" cmp -s "$AS" "$T/folder.after1"
 CHIEF_PAIR='{"name":"HIMMEL_CONSOLE","value":"1"},{"name":"ARMAUTOMERGE","value":"1"}'
 LEG_PAIR='{"name":"HIMMEL_CONSOLE_LEG","value":"1"}'
 agy_refused "another environment on antigravity_worker" '{"providerInstances":{"antigravity_worker":{"driver":"antigravity","environment":[{"name":"FOO","value":"1"}]}}}'
