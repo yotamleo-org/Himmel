@@ -7,6 +7,7 @@ import { homedir, userInfo } from 'node:os';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isMain } from '../lib/is-main.mjs';
+import { bridgeKey } from '../lib/resolve-secrets.mjs';
 import { createRequire } from 'node:module';
 
 const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
@@ -416,6 +417,7 @@ function captureBridge() {
     const m = content.match(/^TELEGRAM_BOT_TOKEN\s*=(.*)$/m);
     enabled = m ? normalizeDotenvValue(m[1]).length > 0 : false;
   }
+  enabled ||= bridgeKey('TELEGRAM_BOT_TOKEN', process.env) !== '';
   const whisperDir = process.env.WHISPER_DIR || join(homedir(), '.himmel', 'whisper');
   const modelFile = process.env.WHISPER_MODEL || join(whisperDir, 'ggml-small.bin');
   const modelPresent = existsSync(modelFile);

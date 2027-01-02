@@ -26,8 +26,23 @@ is the front door.
 To set up the token, the pairing and the bridge with one command and no ids to type, follow
 [setup/remote-setup.md](setup/remote-setup.md#part-1). The manual files are:
 
-- `~/.claude/channels/telegram/.env` with `TELEGRAM_BOT_TOKEN=<your bot token>`
+- the bot's token, in the keyring of your computer. Run this in your own terminal and paste the token:
+  `bash scripts/lib/himmel-secrets put --bridge TELEGRAM_BOT_TOKEN`. On a computer without a
+  keyring, write `TELEGRAM_BOT_TOKEN=<your bot token>` into `~/.claude/channels/telegram/.env`
 - `~/.claude/channels/telegram/access.json` with `{"allowFrom":["<your-telegram-user-id>"]}`
+
+### Move the token into the keyring
+
+If your token is still in `~/.claude/channels/telegram/.env`, run this in your own terminal:
+
+```bash
+bash scripts/lib/himmel-secrets import-env --bridge
+```
+
+It stores the bot's token and the monitoring bot's token in the keyring and checks that each one
+comes back. Then it asks before it takes the two lines out of the file. The keyring wins over the
+file. If `TELEGRAM_ENV` names a file, the bridge reads that file only. When the keyring is locked
+and the file has no token, the bridge waits until you unlock the keyring.
 
 ## Start / stop
 

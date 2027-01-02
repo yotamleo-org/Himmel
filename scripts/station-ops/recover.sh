@@ -116,10 +116,10 @@ fi
 status="reboot recovery on $(hostname -s): services$svc_report; bridge $bridge; chief $chief"
 echo "recover: $status"
 
-env_file=${TELEGRAM_ENV:-$HOME/.claude/channels/telegram/.env}
 chat=$(python3 -I -c 'import json, sys
 print(int(json.load(open(sys.argv[1])).get("operator_id") or 0) or "")' "$RR/etc/himmel/afk-sudo.json" 2>/dev/null)
-token=$(sed -n 's/^TELEGRAM_BOT_TOKEN[[:space:]]*=[[:space:]]*//p' "$env_file" 2>/dev/null | tr -d '"'"'"' \r' | grep -m1 .)
+token=$(bash "$m_repo/scripts/lib/himmel-secrets" get --bridge TELEGRAM_BOT_TOKEN 2>/dev/null)
+token=${token#*=}
 if [ "$rc" -ne 0 ]; then kind=recover-failed; else kind=recover-ok; fi
 sent=0
 bridge_timeout=${HIMMEL_RECOVER_BRIDGE_TIMEOUT:-30}

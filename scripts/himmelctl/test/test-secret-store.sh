@@ -468,6 +468,7 @@ fs.writeFileSync(path.join(kbin, 'secret-tool'), [
   'while [ "$#" -ge 2 ]; do q="$q $1=$2"; shift 2; done',
   'q="${q# }"',
   'case "$verb" in',
+  '  clear) awk -F"\\t" -v q="$q" \'$1 != q\' "$KSTUB_STORE" >"$KSTUB_STORE.n"; mv "$KSTUB_STORE.n" "$KSTUB_STORE"; exit 0 ;;',
   '  store) [ -z "${KSTUB_STORE_FAIL:-}" ] || exit 1',
   '    IFS= read -r val || true',
   '    printf "%s\\t%s\\n" "$q" "$val" >>"$KSTUB_STORE"; exit 0 ;;',
@@ -585,13 +586,39 @@ const onVm = spawnSync('bash', ['-c', '[ -e /.dockerenv ] || [ -e /run/.containe
   ok(msg.includes('the keyring refused the store; nothing was written; run `himmel-secrets put JIRA_API_TOKEN` in a terminal to see why'), 'the sentence: ' + msg);
 });
 
-row('S0-R8 removing a token the keyring still serves is refused, saying it cannot delete it, and .env is untouched', () => {
-  const ctx = mk(); const v = fake();
-  fs.writeFileSync(envOf(ctx), 'JIRA_API_TOKEN=' + v + '\n');
-  let msg = '';
-  withKeyring({ items: item('JIRA_API_TOKEN', fake()) }, () => { try { store.remove('JIRA_API_TOKEN', ctx); } catch (e) { msg = e.message; } });
-  ok(/keyring/.test(msg) && /cannot delete it/.test(msg), 'the refusal names the keyring and says himmel-secrets cannot delete it: ' + msg);
-  ok(fs.readFileSync(envOf(ctx), 'utf8').includes('JIRA_API_TOKEN=' + v), 'the .env line is still there');
+row('S0-R8 removing a token takes it out of the keyring and out of .env', () => {
+  const ctx = mk();
+  fs.writeFileSync(envOf(ctx), 'JIRA_API_TOKEN=' + fake() + '\n');
+  withKeyring({ items: item('JIRA_API_TOKEN', fake()) }, () => { const r = store.remove('JIRA_API_TOKEN', ctx); ok(r.ok && r.removed, 'removed'); eq(held('JIRA_API_TOKEN').length, 0); });
+  ok(!fs.readFileSync(envOf(ctx), 'utf8').includes('JIRA_API_TOKEN'), 'the .env line is gone');
+});
+
+const bridgeFile = (ctx) => path.join(ctx.home, '.claude/channels/telegram/.env');
+const bridgeCtx = (v) => {
+  const ctx = mk(); ctx.gitCheckIgnore = () => true;
+  if (darwin) ctx.home = dhome;
+  fs.mkdirSync(path.dirname(bridgeFile(ctx)), { recursive: true });
+  fs.writeFileSync(bridgeFile(ctx), 'TELEGRAM_BOT_TOKEN=' + v + '\nTELEGRAM_AUTO_ACTIONS=x\n');
+  return ctx;
+};
+const bot = (n) => '12345678' + n + ':' + 'A'.repeat(35);
+row('a new bot token goes into the keyring under its own name, and the old line leaves the file', () => {
+  const ctx = bridgeCtx(bot(1));
+  withKeyring({}, () => {
+    eq(store.detect('TELEGRAM_BOT_TOKEN', ctx).source, 'store');
+    ok(store.write('TELEGRAM_BOT_TOKEN', bot(2), ctx).ok, 'write ok');
+    ok(held('TELEGRAM_BRIDGE_BOT_TOKEN')[0].endsWith('\t' + bot(2)), 'the keyring holds the new one');
+    eq(held('TELEGRAM_BOT_TOKEN').length, 0);
+    eq(fs.readFileSync(bridgeFile(ctx), 'utf8'), 'TELEGRAM_AUTO_ACTIONS=x\n');
+    eq(store.detect('TELEGRAM_BOT_TOKEN', ctx).source, 'keyring');
+    ok(store.remove('TELEGRAM_BOT_TOKEN', ctx).removed, 'removed');
+    eq(store.detect('TELEGRAM_BOT_TOKEN', ctx).status, 'not-set');
+  });
+});
+row('locked: a new bot token goes into the file', () => {
+  const ctx = bridgeCtx(bot(1));
+  withKeyring({ locked: true }, () => { store.write('TELEGRAM_BOT_TOKEN', bot(2), ctx); eq(held('TELEGRAM_BRIDGE_BOT_TOKEN').length, 0); });
+  ok(fs.readFileSync(bridgeFile(ctx), 'utf8').includes('TELEGRAM_BOT_TOKEN=' + bot(2)), 'the file holds it');
 });
 
 row('S0-R8 removing a token the keyring does not hold still removes the .env line', () => {

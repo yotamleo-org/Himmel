@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { readNewLines, readMeta, writeMeta, ensureSession, appendLine, sessionDir } from "./bus";
 import { NO_MODEL, type BridgeSpawn, type PermissionMode } from "./run";
+import { stubKeyring } from "../config-ui/tests/keyring-stub";
 import { mayReceive, ingestUpdates, repairThenIngest, loadOffset, handleInbound, handleAutoCommand, replyViaOutbox, sendFileViaOutbox, runAndSettle, reconcile, flushOutboxes, isRetryDue, peekPending, commitPending, makeRunFn, makeAllow, makeDispatcher, makeFetchVoice, sweepStuckRunning, signalTyping, guarded, deliverAllPending, sweepAttachments, resolveRetentionMs, noticeText, parseBridgeEnv, loadBridgeEnv, bridgeEnvOrigin, makeRestart, makeBurstCoalescer, intervalEnvMs, windowEnvMs, handleBatch, ingestBatch, getUpdatesBackoffMs, shouldAlertOutage, OUTAGE_ALERT_AFTER_MS, parseModelTag, hasReadOnlyFloor, mentionsBot, loadPluginProfilesModule, removePluginProfilesTempDirs, inboundToDelivered, flushMonitor, startFlushTimers, startMonitoringCheck, monitorDownAfterMs, makeMonitorSend, checkMonitoring, makeMark, makeDrain, SEEN_REACTION, SEEN_NOTE, UNSUPPORTED_NOTE, type FetchImageFn } from "./poller";
 import { readFile, writeFile, mkdir, utimes } from "node:fs/promises";
 import { GROUP_ANONYMOUS_BOT_ID, cwdForChat, isAllowed, isOperatorIdentity, requireMentionForChat, vaultForChat } from "./gate";
@@ -2236,6 +2237,25 @@ test("loadBridgeEnv: an EMPTY process TELEGRAM_AUTO_ACTIONS disables file-enable
     if (prevOps === undefined) delete process.env.TELEGRAM_AUTO_ACTIONS; else process.env.TELEGRAM_AUTO_ACTIONS = prevOps;
   }
 });
+
+test("loadBridgeEnv takes the bot's key from the keyring, needs no file, and waits while the keyring is locked", async () => {
+  const k = stubKeyring(mk("bridgekeys-"));
+  const home = k.env.HOME ?? mk("bridgehome-");
+  const env: Record<string, string | undefined> = { ...k.env, HOME: home, TELEGRAM_ENV: undefined, HIMMEL_SECRETS_KEYRING: undefined };
+  const saved = Object.fromEntries(Object.keys(env).map((n) => [n, process.env[n]]));
+  const apply = (o: Record<string, string | undefined>) => { for (const [n, v] of Object.entries(o)) { if (v === undefined) delete process.env[n]; else process.env[n] = v; } };
+  k.put("TELEGRAM_BRIDGE_BOT_TOKEN", "1:keyring");
+  apply(env);
+  try {
+    const loaded = await loadBridgeEnv();
+    expect(loaded.TELEGRAM_BOT_TOKEN).toBe("1:keyring");
+    expect(bridgeEnvOrigin(loaded, "TELEGRAM_BOT_TOKEN")).toBe("the keyring");
+    k.lock();
+    await expect(loadBridgeEnv()).rejects.toThrow("keyring is locked");
+    setTimeout(k.unlock, 300);
+    expect((await loadBridgeEnv({ wait: true, retryMs: 200 })).TELEGRAM_BOT_TOKEN).toBe("1:keyring");
+  } finally { apply(saved); }
+}, 60_000);
 
 test("loadBridgeEnv: NO process TELEGRAM_BOT_TOKEN can override the bridge file's", async () => {
   const dir = mk("bridgecfg-");

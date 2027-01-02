@@ -876,6 +876,43 @@ ke_line TEST_HS_OLD
 got=$(dw sh -c 'printf "%s" "fake-ke-new" | HIMMEL_CONFIG_DIR='"$KE $HS"' put --stdin TEST_HS_NEW 2>&1')
 assert_eq "E10 macOS put removes it" "1|0" "$(ke_said "$got" TEST_HS_OLD)|$(grep -c '^himmel-previous	TEST_HS_OLD	' "$SSTUB_STORE")"
 
+kreset
+BRF="$DHOME/.claude/channels/telegram/.env"
+mkdir -p "${BRF%/*}"
+br_file() { printf 'TELEGRAM_BOT_TOKEN=1:file\nTELEGRAM_MONITOR_BOT_TOKEN="2:file"\nTELEGRAM_MONITOR_CHAT_ID=-7\n' >"$BRF"; }
+br() { (cd "$REPO" && export HOME="$DHOME" HIMMEL_CONFIG_DIR="$TMP/br-conf" && unset TELEGRAM_ENV && "$@" 2>&1; echo "rc=$?") | tr '\n' '|'; }
+br_item() { awk -F'\t' -v k="service=himmel key=$1 scope=user" '$1 == k { print $2 }' "$KSTUB_STORE"; }
+br_file
+assert_eq "BR1 with nothing in the keyring the bridge's file answers" "TELEGRAM_BOT_TOKEN=1:file|TELEGRAM_MONITOR_BOT_TOKEN=2:file|rc=0|" "$(br "$HS" get --bridge TELEGRAM_BOT_TOKEN TELEGRAM_MONITOR_BOT_TOKEN)"
+assert_eq "BR1 --no-dotenv leaves the file out" "rc=1|" "$(br "$HS" get --bridge --no-dotenv TELEGRAM_BOT_TOKEN)"
+printf 'service=himmel key=TELEGRAM_BOT_TOKEN scope=user\t9:other-bot\n' >"$KSTUB_STORE"
+assert_eq "BR2 the other bot's key and the environment are never the bridge's" "TELEGRAM_BOT_TOKEN=1:file|rc=0|" \
+    "$(br env TELEGRAM_BOT_TOKEN=8:env TELEGRAM_BRIDGE_BOT_TOKEN=8:env "$HS" get --bridge TELEGRAM_BOT_TOKEN)"
+got=$(br sh -c "printf 1:kept | '$HS' put --bridge --stdin TELEGRAM_BOT_TOKEN")
+assert_eq "BR3 put --bridge stores under the bridge's own name" "1:kept|9:other-bot" "$(br_item TELEGRAM_BRIDGE_BOT_TOKEN)|$(br_item TELEGRAM_BOT_TOKEN)"
+assert_eq "BR3 the keyring wins over the file" "TELEGRAM_BOT_TOKEN=1:kept|rc=0|" "$(br "$HS" get --bridge TELEGRAM_BOT_TOKEN)"
+printf 'TELEGRAM_BOT_TOKEN=3:named\n' >"$TMP/br-named"
+assert_eq "BR4 a file named by TELEGRAM_ENV wins over the keyring" "TELEGRAM_BOT_TOKEN=3:named|rc=0|" "$(br env TELEGRAM_ENV="$TMP/br-named" "$HS" get --bridge TELEGRAM_BOT_TOKEN)"
+assert_eq "BR5 locked and no file: the caller can tell it from no key" "rc=4|" \
+    "$(br env KSTUB_LOCKED=true "$HS" get --bridge --no-dotenv --tell-unanswered TELEGRAM_BOT_TOKEN | sed 's/^himmel-secrets:[^|]*|//')"
+got=$(br "$HS" import-env --bridge)
+assert_eq "BR6 a different value in the keyring is kept and named" "1|1:kept|2:file" \
+    "$(printf '%s' "$got" | grep -c 'held TELEGRAM_BOT_TOKEN')|$(br_item TELEGRAM_BRIDGE_BOT_TOKEN)|$(br_item TELEGRAM_MONITOR_BOT_TOKEN)"
+got=$(br "$HS" put --bridge --remove TELEGRAM_BOT_TOKEN)
+assert_eq "BR7 put --remove takes it out" "|rc=0" "$(br_item TELEGRAM_BRIDGE_BOT_TOKEN)|$(printf '%s' "$got" | tr '|' '\n' | grep '^rc=')"
+got=$(br "$HS" restore TELEGRAM_BRIDGE_BOT_TOKEN)
+assert_eq "BR7 restore brings it back" "1:kept" "$(br_item TELEGRAM_BRIDGE_BOT_TOKEN)"
+kreset
+got=$(br "$HS" import-env --bridge </dev/null)
+assert_eq "BR8 the move stores both and shows no value" "1:file|2:file|0" "$(br_item TELEGRAM_BRIDGE_BOT_TOKEN)|$(br_item TELEGRAM_MONITOR_BOT_TOKEN)|$(printf '%s' "$got" | grep -c ':file')"
+assert_eq "BR8 without a yes the file stays as it is" "3" "$(grep -c . "$BRF")"
+br_tty() { printf '%s\n' "$1" | br python3 -c 'import os, pty, sys
+sys.exit(os.waitstatus_to_exitcode(pty.spawn(sys.argv[1:])))' "$HS" import-env --bridge >/dev/null; }
+br_tty n
+assert_eq "BR9 a no leaves the file as it is" "3" "$(grep -c . "$BRF")"
+br_tty y
+assert_eq "BR9 a yes takes only the two lines out" "TELEGRAM_MONITOR_CHAT_ID=-7" "$(cat "$BRF")"
+
 echo
 if [ "$FAILED" -eq 0 ]; then
     echo "All himmel-secrets tests passed."

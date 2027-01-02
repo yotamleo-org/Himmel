@@ -73,6 +73,17 @@ export async function resolveSecretsAsync(root, names, env, onFail) {
   return parseServed(stdout, names, '\0');
 }
 
+/** One key of the Telegram bridge from the keyring, '' when it holds none or TELEGRAM_ENV names a file. */
+export function bridgeKey(name, env) {
+  return parseServed(run(['get', '--bridge', '--no-dotenv', name], undefined, env).stdout, [name])[name] ?? '';
+}
+
+export async function bridgeKeysAsync(names, env, onFail) {
+  const { status, stdout } = await runAsync(['get', '--bridge', '--no-dotenv', '--tell-unanswered', '--null', ...names], env);
+  if (status !== 0 && status !== 1) onFail?.(status);
+  return parseServed(stdout, names, '\0');
+}
+
 /** True when `himmel-secrets status` reports `keyring: unlocked`. */
 export function keyringUnlocked(root, env) {
   const { stdout } = run(['status', '--root', root], undefined, env);
@@ -85,6 +96,10 @@ export async function keyringState(root, env) {
 }
 
 /** Store one value in the keyring through `put --stdin`; true on success. Call only when unlocked. */
-export function putSecret(root, name, value, env) {
-  return run(['put', '--root', root, '--stdin', name], value, env).status === 0;
+export function putSecret(root, name, value, env, flags = []) {
+  return run(['put', '--root', root, ...flags, '--stdin', name], value, env).status === 0;
+}
+
+export function removeSecret(root, name, env, flags = []) {
+  return run(['put', '--root', root, ...flags, '--remove', name], undefined, env).status === 0;
 }

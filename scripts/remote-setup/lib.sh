@@ -361,17 +361,9 @@ rs_json_edit() {
 }
 
 rs_stored_token() {
-    node -e '
-const fs = require("fs");
-const roles = require(process.argv[1]);
-const file = roles.mainEnvFile({ home: process.env.HOME, env: process.env });
-let raw = "";
-try { raw = fs.readFileSync(file, "utf8"); } catch (_e) { process.exit(0); }
-for (const line of raw.split(/\r?\n/)) {
-  const m = /^\s*(?:export\s+)?TELEGRAM_BOT_TOKEN\s*=\s*(.*?)\s*$/.exec(line);
-  if (m) { process.stdout.write(m[1].replace(/^(["\x27])(.*)\1$/, (_all, _quote, inner) => inner)); break; }
-}
-' "$RS_ROOT/scripts/himmelctl/lib/bot-roles.js"
+    local held
+    held=$(bash "$RS_ROOT/scripts/lib/himmel-secrets" get --bridge TELEGRAM_BOT_TOKEN 2>/dev/null)
+    printf '%s' "${held#*=}"
 }
 
 rs_store_token() {

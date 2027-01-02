@@ -31,7 +31,7 @@ Options:
   -h, --help         show this help and exit 0
 
 Environment:
-  TELEGRAM_BOT_TOKEN   bot token (default: parsed from $HOME/.claude/channels/telegram/.env)
+  TELEGRAM_BOT_TOKEN   bot token (default: the keyring, then $HOME/.claude/channels/telegram/.env)
   BRIDGE_ROOT          pidfile/marker root (default: $HOME/.claude/handover/bridge)
   BRIDGE_LOCK_DIR      lock directory (default: $BRIDGE_ROOT)
   HIMMEL_REPO          default repo path when --repo is omitted
@@ -88,16 +88,9 @@ resolve_token() {
     printf '%s' "$TELEGRAM_BOT_TOKEN"
     return 0
   fi
-  local env_file="$HOME/.claude/channels/telegram/.env" line val
-  [ -f "$env_file" ] || return 1
-  line=$(grep -E '^TELEGRAM_BOT_TOKEN=' "$env_file" | tail -n1) || true
-  [ -n "$line" ] || return 1
-  val="${line#TELEGRAM_BOT_TOKEN=}"
-  val="${val%\"}"; val="${val#\"}"
-  val="${val%\'}"; val="${val#\'}"
-  [ -n "$val" ] || return 1
-  printf '%s' "$val"
-  return 0
+  local held
+  held=$(bash "$(dirname "${BASH_SOURCE[0]}")/../lib/himmel-secrets" get --bridge TELEGRAM_BOT_TOKEN) || return 1
+  printf '%s' "${held#*=}"
 }
 
 hash_token() {
@@ -122,7 +115,7 @@ lock_path_for_token() {
 
 if [ "$PRINT_LOCK_PATH" -eq 1 ]; then
   token=$(resolve_token) || {
-    echo "[restart-bridge] --print-lock-path: no TELEGRAM_BOT_TOKEN available (set TELEGRAM_BOT_TOKEN or populate \$HOME/.claude/channels/telegram/.env)" >&2
+    echo "[restart-bridge] --print-lock-path: no TELEGRAM_BOT_TOKEN available (save it on the settings page, or unlock the keyring if it is there)" >&2
     exit 1
   }
   lock_path_for_token "$token"
@@ -456,7 +449,7 @@ ACQUIRED_LOCK=""
 acquire_lock() {
   local token lock lockdir
   token=$(resolve_token) || {
-    echo "[restart-bridge] FATAL: no TELEGRAM_BOT_TOKEN available (set TELEGRAM_BOT_TOKEN or populate \$HOME/.claude/channels/telegram/.env)" >&2
+    echo "[restart-bridge] FATAL: no TELEGRAM_BOT_TOKEN available (save it on the settings page, or unlock the keyring if it is there)" >&2
     exit 1
   }
   lock=$(lock_path_for_token "$token") || exit 1

@@ -411,7 +411,7 @@ function secretPresent(name) {
   if (src.kind === 'process-env') return Boolean(env[name]);
   if (src.kind === 'bridge-env') {
     const file = env.TELEGRAM_ENV ? expandHome(env.TELEGRAM_ENV) : path.join(homeDir(), '.claude', 'channels', 'telegram', '.env');
-    return envFileHasKey(file, name);
+    return envFileHasKey(file, name) || Boolean(require('./bot-roles.js').bridgeKeyring(name, env));
   }
   if (src.kind === 'file') {
     let p;

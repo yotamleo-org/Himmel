@@ -531,7 +531,8 @@ bridge-persistence install step is re-run. Recipe:
 
 **Required config:**
 
-- `~/.claude/channels/telegram/.env` with `TELEGRAM_BOT_TOKEN=...`
+- the bot's token: the keyring item `TELEGRAM_BRIDGE_BOT_TOKEN`, else
+  `~/.claude/channels/telegram/.env` with `TELEGRAM_BOT_TOKEN=...`; `TELEGRAM_ENV` names a file that replaces both
 - `~/.claude/channels/telegram/access.json` with `{"allowFrom":["<your-id>"]}`
   — hand-authored; the allowlist is a prompt-injection surface (anyone it
   admits can drive bounded runs), so it is never written automatically. `bun
