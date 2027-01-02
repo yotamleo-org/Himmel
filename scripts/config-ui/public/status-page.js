@@ -13,7 +13,8 @@ import { deskFigures } from "./status-desk.js";
 import { STALE_LINK } from "./nav.js";
 import { startView } from "./status-start.js";
 import { waves } from "./status-waves.js";
-import { workflow } from "./status-workflow.js";
+import { INTRO, workflow } from "./status-workflow.js";
+import { followReader } from "./status-follow.js";
 
 /** Live and Waves say how old the list of open work is, unless nobody keeps it. */
 function listAge(work, view) {
@@ -26,7 +27,7 @@ const VIEWS = { now: nowView, breakdown, live, waves, workflow };
 const SILENT = "The server does not answer.";
 const TICK_MS = 10_000, AGAIN_MS = 2_000, READ_LIMIT_MS = 30_000, PAUSE_MS = 15_000, START_MS = 60_000;
 const today = () => Math.floor(Date.now() / 86_400_000);
-const KEPT = ["v", "view", "t", "sub", "by", "health", "all", "place", "who", "nb", "nf", "np", "nq", "ds", "dq", "dw", "da", ...Object.keys(CLEAR)];
+const KEPT = ["v", "view", "t", "sub", "by", "health", "all", "place", "who", "nb", "nf", "np", "nq", "ds", "dq", "dw", "da", "wm", "wf", "wx", ...Object.keys(CLEAR)];
 const LEVEL = ["v", "view", "by", "promise", "group"];
 
 const readAddress = () => {
@@ -307,12 +308,13 @@ export function statusPage(page) {
       const sub = [...(m.top?.changed ? [make("span", "", orderChanged(m.top.changed, Date.now()))] : []), ...(choice ? [choice] : [])];
       return [pageHead({ ui: seen, go, trail: crumbs, ...(m.top?.heading ? { over: "Where we're heading", title: m.top.heading } : { title: "Where things stand" }), sub, tail: [ages] }), now];
     }
-    if (ui.view === "workflow") return [pageHead({ ui: seen, go, trail: [crumbs[0], ["Workflow", null]], title: "How a change ships today", sub: m.openPullRequests ? [prAge(m)] : [], tail: [ages, ...health()] }), workflow(m, seen, go)];
+    if (ui.view === "workflow") return [pageHead({ ui: seen, go, trail: [crumbs[0], ["Workflow", null]], title: "How a change ships", sub: [make("span", "", INTRO), ...(m.openPullRequests ? [prAge(m)] : [])], tail: [ages, ...health()] }), workflow({ ...m, follow: readFollowed(ui.wf) }, seen, go)];
     ages.append(...listAge(m.work, ui.view));
     const { count, sub, other } = countLine(m, seen), title = ui.view === "breakdown" && depth(ui) ? crumbs.at(-1)[0] : crumbs[0][0], choice = versionPick(m, go);
     const expanded = [...(ui.showPrs && m.openPullRequests ? [prList(m)] : []), ...(other ? [other] : [])];
     return [pageHead({ ui: seen, go, trail: crumbs, title, sub: [...sub, ...prCount(m), ...notStarted(m), ...(choice ? [choice] : [])], tail: [...expanded, progress(m, count, go), ages, ...health()] }), ...(m.alerts && !m.work ? [alertBlock(m.alerts, seen, go, Date.now(), !m.userView)] : []), make("div", "w21-hint w21-changed", `Last change ${new Date(m.changedAt ?? m.generatedAt).toTimeString().slice(0, 5)}`),...(m.order && ui.view === "breakdown" && !depth(ui) ? [orderBox(m.order, dropsFor(m.order.rows, m.work?.audit?.pieces ?? [], m.version?.name ?? null, listsDropped(m, ui)))] : []), VIEWS[ui.view](m, seen, go)];
   }
+  const readFollowed = followReader(() => page.token, () => { if (ui.view === "workflow") draw(); });
   const machines = machineFigures(() => page.token, () => draw()), desk = deskFigures(() => page.token, () => draw());
   const needsOf = (own = false) => {
     if (answer?.userView) return NOT_SHOWN;
