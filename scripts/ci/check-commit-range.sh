@@ -61,7 +61,7 @@ if ticket_id_author_is_external "${TICKET_ID_TRUSTED_AUTHOR:-}"; then
 fi
 
 # shellcheck source=scripts/lib/load-dotenv.sh
-. "$SCRIPT_DIR/../lib/load-dotenv.sh" && load_dotenv TICKET_ID_REQUIRED TICKET_ID_PATTERN TICKET_ID_EXEMPT_AUTHORS JIRA_PROJECT_KEY TRACKER
+. "$SCRIPT_DIR/../lib/load-dotenv.sh" && load_dotenv TICKET_ID_REQUIRED TICKET_ID_PATTERN TICKET_ID_EXEMPT_AUTHORS JIRA_PROJECT_KEY TRACKER CONVENTIONAL_COMMITS
 # shellcheck source=scripts/lib/project-mode.sh
 . "$SCRIPT_DIR/../lib/project-mode.sh" && mode=$(project_mode_env) || mode=""
 

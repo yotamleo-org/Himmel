@@ -54,8 +54,8 @@ make_vault() {
     "$TEMPLATE_ROOT/.env.example" "$TEMPLATE_ROOT/.vault-template.json" "$v/"
   cp "$TEMPLATE_ROOT/README.md" "$TEMPLATE_ROOT/_CLAUDE.md" \
     "$TEMPLATE_ROOT/index.md" "$TEMPLATE_ROOT/log.md" "$TEMPLATE_ROOT/Welcome.md" "$v/"
-  cp -r "$TEMPLATE_ROOT/scripts" "$v/scripts"
-  cp -r "$TEMPLATE_ROOT/.obsidian" "$TEMPLATE_ROOT/docs" "$v/"
+  cp -R "$TEMPLATE_ROOT/scripts" "$v/scripts"
+  cp -R "$TEMPLATE_ROOT/.obsidian" "$TEMPLATE_ROOT/docs" "$v/"
   cp "$TEMPLATE_ROOT/CLAUDE.md" "$TEMPLATE_ROOT/AGENTS.md" "$v/"
   mkdir -p "$v"/00-Inbox "$v"/10-Projects "$v"/20-Areas "$v"/30-Resources \
     "$v"/40-Archive "$v"/50-Journal "$v"/60-Maps "$v"/_Templates
