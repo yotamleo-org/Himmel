@@ -532,18 +532,18 @@
         }
       ],
       "synced": {
-        "commit": "d67da56d385b615ed13b9edaa106180413bfbd46",
+        "commit": "2c45d6927ce77d2d32b0836176611cad4d173594",
         "blobs": [
           {
             "path": "scripts/lib/api-credit-state.mjs",
-            "blob": "c5a95a60c49c53f401e000f7ff70ba2d4590286f"
+            "blob": "d3de7d336443a74b0a332d6c9205872dc4bba984"
           },
           {
             "path": "scripts/jira/src/release/allowance.ts",
             "blob": "9807c84ea5a7caeea0f57d3b561160855806433c"
           }
         ],
-        "note": "Re-read the code: reserve and settle still read, check and save under the one lock. Settle can also book the late price of a timed-out job; that belongs to the sweep the model leaves out"
+        "note": "Re-read the diff: one new command that reads what is left on each account and prints it. Reserve, settle and the one lock are the same. Settle can also book the late price of a timed-out job; that belongs to the sweep the model leaves out"
       },
       "replay": [
         {
