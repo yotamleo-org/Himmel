@@ -44,7 +44,7 @@ guard_take() {
     mkdir -p "$T2_STATE" || return 1
     exec {GFD}>>"$T2_STATE/$1.guard" || return 1
     # prim-ok: a bounded wait on an fd held across a VM boot; with_lock has no deadline
-    flock -w "$T2_BOOT_WAIT" "$GFD"
+    himmel_flock -w "$T2_BOOT_WAIT" "$GFD"
 }
 
 guard_drop() { [ -z "$GFD" ] || exec {GFD}>&-; GFD=""; }
@@ -176,7 +176,7 @@ t2_useradd() {
     for i in "" -2 -3 -4 -5 -6 -7 -8 -9; do
         u="$base$i"
         # prim-ok: guest-side lock inside an ssh command, where prim.sh is not available
-        if vmux "sudo -n flock /run/t2-user.lock sh -c '! id $u >/dev/null 2>&1 && useradd -m -s /bin/bash $u'" >/dev/null 2>&1; then
+        if vmux "sudo -n /usr/bin/flock /run/t2-user.lock sh -c '! id $u >/dev/null 2>&1 && useradd -m -s /bin/bash $u'" >/dev/null 2>&1; then
             JOB_USER="$u"
             return 0
         fi
@@ -187,7 +187,7 @@ t2_useradd() {
 
 t2_userdel() {
     # prim-ok: guest-side lock inside an ssh command, where prim.sh is not available
-    vmux "sudo -n pkill -KILL -u $1; sudo -n flock /run/t2-user.lock userdel -r $1 >/dev/null 2>&1; ! id $1 >/dev/null 2>&1 && ! sudo -n test -e /home/$1"
+    vmux "sudo -n pkill -KILL -u $1; sudo -n /usr/bin/flock /run/t2-user.lock userdel -r $1 >/dev/null 2>&1; ! id $1 >/dev/null 2>&1 && ! sudo -n test -e /home/$1"
 }
 
 secret_path() {
@@ -224,7 +224,7 @@ t2_stage_base() {
     t2_base_clean "$repo" "$mb" || return 1
     exec {bfd}>>"$T2_STATE/$VM.base.lock" || return 1
     # prim-ok: bounded wait while a sibling job uploads the same base
-    flock -w "$T2_BOOT_WAIT" "$bfd" || return 1
+    himmel_flock -w "$T2_BOOT_WAIT" "$bfd" || return 1
     if ! vmux "test -e $dir.ok"; then
         vmux "sudo -n install -d -m 755 -o $GUEST_USER $T2_GUEST_BASE && rm -rf $dir && mkdir -p $dir" \
             && git -C "$repo" archive --format=tar "$mb" | vmux "tar -x -C $dir" \
@@ -396,7 +396,6 @@ t2_main() {
     else
         [ -n "$cmd" ] || { say "$T2_USAGE"; return 2; }
     fi
-    case "$OSTYPE" in linux*) ;; *) say "a run on the VM needs Linux"; return 2 ;; esac
     t2_pool_init || return 2
     repo="$(git -C "$repo" rev-parse --show-toplevel 2>/dev/null)" || { say "--repo is not a git work tree"; return 2; }
     head="$(git -C "$repo" rev-parse HEAD)" || return 2
