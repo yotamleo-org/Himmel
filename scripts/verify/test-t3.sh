@@ -281,6 +281,8 @@ mk_inv3
 printf '%s\n' 'd	755	0	/home/h/.cache	' 'd	755	0	/home/h/.cache/uv	' 'f	644	1	/home/h/.cache/uv/CACHEDIR.TAG	' 'd	755	0	/home/h/.local/share	' \
     'd	755	0	/home/h/.local/share/uv	' 'f	644	1	/home/h/.local/share/uv/tools/pre-commit/uv-receipt.toml	' 'l	777	9	/home/h/.local/bin/pre-commit	/home/h/.local/share/uv/tools/pre-commit/bin/pre-commit' >>"$INV3/inv-uninstalled/home.meta"
 check "inventory verdict: what uv keeps after the uninstall is allowed" inlib 'o="$(inv_offenders "$1")" && [ -z "$o" ]' "$INV3"
+printf '%s\n' 'd	700	0	/home/h/.cache/crontab	' 'f	600	1	/home/h/.cache/crontab/crontab.bak	' >>"$INV3/inv-uninstalled/home.meta"
+check "inventory verdict: the copy crontab keeps of its last table is allowed" inlib 'o="$(inv_offenders "$1")" && [ -z "$o" ]' "$INV3"
 printf 'f\t644\t1\t/home/h/.local/share/himmel-planted\t\n' >>"$INV3/inv-uninstalled/home.meta"
 check "inventory verdict: a file of ours beside the uv files is still an offender" inlib '[ "$(inv_offenders "$1")" = /home/h/.local/share/himmel-planted ]' "$INV3"
 mk_inv3

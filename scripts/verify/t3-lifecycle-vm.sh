@@ -42,6 +42,7 @@ INV_ALLOW_HOME=(
     'runtime state under ~/.himmel that uninstall keeps, named file by file::\.himmel$|\.himmel/session-runs\.jsonl$|\.himmel/state(/cadence-alert-send-failed|/cadence-alert-sent|/cadence-alert-sent\.locks(/[A-Za-z0-9_-]+)?|/cadence-alerts\.log)?$|\.himmel/state/config-audit(/audit\.jsonl)?$|\.himmel/state/doctor-cadence(/counts|/last\.tsv)?$|\.himmel/stop-queue(/attempts|/entries|/queue\.jsonl|/running|/t[m]p)?$'
     'pre-commit writes its shared cache index on pre-commit install; other repositories use the same cache, so it stays::\.cache/pre-commit/(\.lock|README|db\.db)$'
     'uv keeps its download cache and the tools installed with it, pre-commit among them; other programs use them too (manifest rows uv-cache and uv-tools, class keep)::\.cache/uv(/|$)|\.local/share/uv(/|$)|\.local/bin/pre-commit$'
+    'crontab keeps a copy of the last table when the update sets its job; cronie writes it, not himmel::\.cache/crontab(/crontab\.bak)?$'
     'codex CLI writes its own state when the doctor runs it (version check and hook-trust probe); config.toml, hooks.json and skills of ours would still fail::\.codex/(\.tmp(/|$)|tmp(/|$)|skills/\.system(/|$)|installation_id$|(goals|logs|memories|queue|state)_[0-9]+\.sqlite(-shm|-wal)?$)'
     'gh writes its device id when the doctor asks it about workflow runs; it is the gh id of this user, so it stays::\.local/state/gh/device-id$'
 )

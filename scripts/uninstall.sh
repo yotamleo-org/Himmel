@@ -83,6 +83,7 @@ Removes ONLY the fixed target set listed in scripts/install/uninstall-manifest.t
   $HOME/.himmel/observability.json (or $HIMMEL_OBSERVABILITY_CONFIG) [code]
   $HOME/.himmel/{himmel.conf,himmel.conf.local,config.json}          [state]
   $HOME/.himmel/state/settings-history.jsonl                         [state]
+  $HOME/.himmel/logs/himmel-update-*.log                             [state]
   plus the other manifest-listed cadence dirs, shims, caches, leftovers,
   himmel-matching qmd boot unit, qmd fork (if confirmed), provenance
   ledger/backups, and standalone uninstaller.
@@ -390,6 +391,7 @@ _ix_stamps=$(m_index update-built-stamps) || exit 2
 _ix_reap=$(m_index tmp-reap-files) || exit 2
 _ix_phase=$(m_index phase-program) || exit 2
 _ix_phase_log=$(m_index phase-program-logs) || exit 2
+_ix_update_log=$(m_index update-logs) || exit 2
 _ix_phi=$(m_index phi-roots) || exit 2
 _ix_profiles=$(m_index launch-profiles) || exit 2
 
@@ -3932,6 +3934,15 @@ else
     if [ ! -L "$_phase_log" ] && [ -d "$_phase_log" ]; then
       for _own in answered.log fallback.log today.log composed-profiles.jsonl; do remove_own_file "$_phase_log/$_own"; done
       remove_if_empty "$_phase_log"
+    fi
+    _update_log="$(m_path "$_ix_update_log")"
+    _update_log="${_update_log%/*}"
+    if class_removes "$_ix_update_log" && [ ! -L "$_update_log" ] && [ -d "$_update_log" ]; then
+      for _own in "$_update_log"/himmel-update-*.log; do
+        [[ ${_own##*/} =~ ^himmel-update-(latest|[0-9]{8}-[0-9]{6}(-[0-9]+)?)\.log$ ]] || continue
+        remove_own_file "$_own"
+      done
+      remove_if_empty "$_update_log"
     fi
     _profiles="$(strip_trailing_slash "$(m_path "$_ix_profiles")")"
     remove_profile_files "$_profiles"

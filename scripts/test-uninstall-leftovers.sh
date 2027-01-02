@@ -24,7 +24,7 @@ install_and_uninstall() {
     || { bad "install: $(tail -n 3 "$X/adopt.out")"; return 1; }
   "$@"
   un_rc=0
-  ( cd "$X/home/proj" && env HOME="$X/home" HIMMEL_UNINSTALL_REAL_HOME=1 PATH="${STUB_BIN:+$STUB_BIN:}$PATH" bash "$R/scripts/uninstall.sh" --yes --skip-tasks </dev/null ) > "$X/un.out" 2>&1 \
+  ( cd "$X/home/proj" && env HOME="$X/home" HIMMEL_UNINSTALL_REAL_HOME=1 PATH="${STUB_BIN:+$STUB_BIN:}$PATH" bash "$R/scripts/uninstall.sh" --yes --skip-tasks ${UN_FLAG:+"$UN_FLAG"} </dev/null ) > "$X/un.out" 2>&1 \
     || un_rc=$?
   [ -n "${STUB_BIN:-}" ] || [ "$un_rc" -eq 0 ] || bad "uninstall rc: $(tail -n 8 "$X/un.out")"
 }
@@ -315,6 +315,33 @@ new_case
 if install_and_uninstall torn_record; then
   gone "f: a torn last line in the record does not keep the folders" "$X/home/proj/scripts/afk"
 fi
+
+update_logs() {
+  mkdir -p "$HOME/.himmel/logs"
+  : > "$HOME/.himmel/logs/himmel-update-20270102-081500.log"
+  : > "$HOME/.himmel/logs/himmel-update-20270102-081500-4242.log"
+  : > "$HOME/.himmel/logs/himmel-update-latest.log"
+}
+update_logs_and_mine() {
+  update_logs
+  : > "$HOME/.himmel/logs/himmel-update-my-notes.log"
+}
+new_case
+if install_and_uninstall update_logs; then
+  there "g: the update's log stays without --purge-state" "$HOME/.himmel/logs/himmel-update-20270102-081500.log"
+  there "g: its latest copy stays without --purge-state" "$HOME/.himmel/logs/himmel-update-latest.log"
+fi
+UN_FLAG=--purge-state
+new_case
+if install_and_uninstall update_logs; then
+  gone "g: --purge-state removes the update's logs and their folder" "$HOME/.himmel/logs"
+fi
+new_case
+if install_and_uninstall update_logs_and_mine; then
+  gone "g: --purge-state removes the update's log beside the user's file" "$HOME/.himmel/logs/himmel-update-20270102-081500-4242.log"
+  there "g: the user's file beside it stays" "$HOME/.himmel/logs/himmel-update-my-notes.log"
+fi
+UN_FLAG=""
 
 stuck_folder() {
   own_leftovers

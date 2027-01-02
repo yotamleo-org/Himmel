@@ -126,6 +126,7 @@ let setup save your commit rules and other answers.
 | Your per-machine overrides of those settings | `~/.himmel/himmel.conf.local` | user | you | Kept; `--purge-state` removes it | `himmel-conf-local` |
 | The answers setup saves, such as the vault path and VM mode, and the shared gate policy | `~/.himmel/config.json` | user | you | Kept; `--purge-state` removes it, and a gate whose policy is gone then refuses | `himmel-config-json` |
 | The history of the settings you changed, with old and new values; a key or password is never in it | `~/.himmel/state/settings-history.jsonl` and its older half with `.1` | user | you | Kept; `--purge-state` removes it | `settings-history` |
+| The log files of `himmel update` | `~/.himmel/logs/himmel-update-*.log` | user | himmel | Kept; `--purge-state` removes them, and the folder when nothing else is in it | `update-logs` |
 | The backups taken before each config write (each holds a copy of your `.env`, except where `HOME` is not your account's home, or the backup folder is in the temp folder, and the `.env` lies outside `HOME`: a line says so, and `HIMMEL_CONFIG_AUDIT_ENV_FILE=<path>` includes it) and each time the watcher reads your config healthy (those hold the config files, never `.env`) | `~/.himmel/state/config-audit/backups/` | user | himmel | Removed; the log beside it, which holds key names only, stays | `config-audit-backups` |
 
 If you also say yes to the `.salus` marker and the vault folder already
