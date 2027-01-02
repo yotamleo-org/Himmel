@@ -189,8 +189,16 @@ commands:
                           hooks) are toggled without hand-editing files; scripts use:
                             config list [<prefix>] [--json]
                             config get <path>
-                            config set <path> <value> [--json] [--dry-run]
-                            config reset <path> [--yes] [--dry-run]
+                            config set <path> <value> [--json] [--layer <l>] [--dry-run]
+                            config reset <path> [--yes] [--layer <l>] [--dry-run]
+                          every setting of himmel.conf is a path by its own
+                            name, such as CR_PROFILE; config list shows
+                            them and says what each one does
+                          --layer says where such a setting stands: computer
+                            (himmel.conf), local (himmel.conf.local, never
+                            shared) or project (.himmel/project.conf, shared
+                            with the project; a few settings only). Without it:
+                            where your own value stands now, else computer
                           config.json paths (policy.*, features.*, overlays.*,
                             reports.*, ...) are listed by config list; a
                             protected one is set only from your own terminal.
@@ -2002,7 +2010,7 @@ function runSpawn(cmd, opts = {}) {
   return typeof r.status === 'number' ? r.status : 1;
 }
 
-function writeHandoverDir(p) {
+function writeHandoverDir(p, args = {}) {
   const target = path.resolve(expandHome(p));
   try {
     fs.mkdirSync(target, { recursive: true });
@@ -2012,7 +2020,7 @@ function writeHandoverDir(p) {
   }
   let confFile;
   try {
-    confFile = behaviourConfigLib.writeTarget('HANDOVER_DIR');
+    [confFile] = confTargets('HANDOVER_DIR', args);
   } catch (e) {
     console.error(`himmelctl: failed to write HANDOVER_DIR to ${behaviourConfigLib.confPath()}: ${e.message}`);
     return false;
@@ -5059,6 +5067,10 @@ function writeConfigVar(key, value, args, targets) {
   return true;
 }
 
+function confTargets(key, args) {
+  return [args.layer ? behaviourConfigLib.layerFile(args.layer) : behaviourConfigLib.writeTarget(key)];
+}
+
 function cmdConfigSetInitiative(worker, onOff, args) {
   if (INITIATIVE_WORKERS.indexOf(worker) === -1) {
     console.error(`himmelctl: unknown initiative step '${worker}' (known: ${INITIATIVE_WORKERS.join(', ')})`);
@@ -5066,7 +5078,7 @@ function cmdConfigSetInitiative(worker, onOff, args) {
   }
   const current = readConfigVar('HIMMEL_INITIATIVE').value;
   const next = toggleToken(current, worker, onOff === 'on');
-  if (next !== '') return writeConfigVar('HIMMEL_INITIATIVE', next, args, [behaviourConfigLib.writeTarget('HIMMEL_INITIATIVE')]) ? 0 : 1;
+  if (next !== '' || args.layer) return writeConfigVar('HIMMEL_INITIATIVE', next || INITIATIVE_OFF, args, confTargets('HIMMEL_INITIATIVE', args)) ? 0 : 1;
   const layers = behaviourConfigLib.layersSetting('HIMMEL_INITIATIVE', envFilePath());
   const profile = behaviourConfigLib.profileLayer('HIMMEL_INITIATIVE');
   if (profile && layers.includes(profile)) {
@@ -5327,7 +5339,7 @@ function cmdConfigSetCommit(rest, value, args) {
   const kv = {};
   try {
     for (const k of ['TRACKER', 'TICKET_ID_REQUIRED', 'TICKET_ID_PATTERN']) {
-      const v = readConfigVar(k).value;
+      const v = (args.layer ? confValue(k) : readConfigVar(k)).value;
       if (v) kv[k] = v;
     }
   } catch (e) { if (e.code !== 'ENOENT') { console.error(`himmelctl: config set: could not read ${e.path || commitRulesPath()}: ${e.message}`); return 1; } }
@@ -5348,11 +5360,15 @@ function cmdConfigSetCommit(rest, value, args) {
       return 2;
     }
     if (cr.tracker === 'none') {
-      if (value === 'off') return writeConfigVar('TICKET_ID_REQUIRED', '0', args, [behaviourConfigLib.writeTarget('TICKET_ID_REQUIRED')]) ? 0 : 1;
+      if (value === 'off') return writeConfigVar('TICKET_ID_REQUIRED', '0', args, confTargets('TICKET_ID_REQUIRED', args)) ? 0 : 1;
       console.error("himmelctl: config set: commit.ticketIdRequired needs a tracker; set commit.tracker to 'jira' or 'local' first");
       return 2;
     }
     cr.ticketIdRequired = value === 'on';
+  }
+  if (args.layer) {
+    const [name, next] = key === 'tracker' ? ['TRACKER', value] : ['TICKET_ID_REQUIRED', value === 'on' ? '1' : '0'];
+    return writeConfigVar(name, next, args, confTargets(name, args)) ? 0 : 1;
   }
   if (args.dryRun) { previewCommitRules({ commitRules: cr }); return 0; }
   return applyCommitRulesStep({ commitRules: cr }).rc;
@@ -5373,8 +5389,8 @@ function cmdConfigSetPath(name, value, args) {
       return 2;
     }
   }
-  if (key === 'HANDOVER_DIR' && !args.dryRun) return writeHandoverDir(value) ? 0 : 1;
-  return writeConfigVar(key, value, args, [behaviourConfigLib.writeTarget(key)]) ? 0 : 1;
+  if (key === 'HANDOVER_DIR' && !args.dryRun) return writeHandoverDir(value, args) ? 0 : 1;
+  return writeConfigVar(key, value, args, confTargets(key, args)) ? 0 : 1;
 }
 
 const TEAM_MODE_KEY = 'HIMMEL_TRACKER_TEAM_MODE';
@@ -5406,7 +5422,7 @@ function cmdConfigSetTestProject(value, args) {
     console.error(`himmelctl: config set: jira.testProject ${value} refused: ${asked.problem || 'the live-test verb did not accept it'}`);
     return 2;
   }
-  if (!writeConfigVar(TEST_PROJECT_KEY, value, args, [behaviourConfigLib.writeTarget(TEST_PROJECT_KEY)])) return 1;
+  if (!writeConfigVar(TEST_PROJECT_KEY, value, args, confTargets(TEST_PROJECT_KEY, args))) return 1;
   if (args.dryRun) return 0;
   const now = jiraLiveTest();
   if (now.error) { console.error(now.error); return 1; }
@@ -5426,8 +5442,8 @@ function cmdConfigSet(pathParts, value, args) {
     return 2;
   }
   const [ns, ...rest] = pathParts;
-  if (pathParts.join('.') === 'tracker.teamMode') return writeConfigVar(TEAM_MODE_KEY, value, args, [behaviourConfigLib.writeTarget(TEAM_MODE_KEY)]) ? 0 : 1;
-  if (pathParts.join('.') === 'status.operatorView') return writeConfigVar(OPERATOR_VIEW_KEY, value, args, [behaviourConfigLib.writeTarget(OPERATOR_VIEW_KEY)]) ? 0 : 1;
+  if (pathParts.join('.') === 'tracker.teamMode') return writeConfigVar(TEAM_MODE_KEY, value, args, confTargets(TEAM_MODE_KEY, args)) ? 0 : 1;
+  if (pathParts.join('.') === 'status.operatorView') return writeConfigVar(OPERATOR_VIEW_KEY, value, args, confTargets(OPERATOR_VIEW_KEY, args)) ? 0 : 1;
   if (ns === 'initiative' && rest.length === 1) return cmdConfigSetInitiative(rest[0], value, args);
   if (ns === 'lanes' && rest.length === 1) return cmdConfigSetLane(rest[0], value, args);
   if (ns === 'hooks' && rest.length >= 1) return cmdConfigSetHook(rest, value, args);
@@ -5437,6 +5453,46 @@ function cmdConfigSet(pathParts, value, args) {
 
 const CONF_GET_KEYS = { ...CONFIG_PATH_KEYS, 'jira.testProject': 'JIRA_TEST_PROJECT', 'commit.tracker': 'TRACKER', 'commit.ticketIdRequired': 'TICKET_ID_REQUIRED' };
 const RESET_KEYS = { ...CONF_GET_KEYS, 'tracker.teamMode': 'HIMMEL_TRACKER_TEAM_MODE', 'status.operatorView': 'HIMMEL_STATUS_OPERATOR_VIEW', initiative: 'HIMMEL_INITIATIVE' };
+const CONF_KEYS = new Map(require('./lib/config-keys.json').keys.filter((k) => k.class === 'config' && !k.envOnly).map((k) => [k.name, k]));
+const PLAIN_KEYS = new Map([...CONF_KEYS].filter(([name]) => !Object.values(RESET_KEYS).includes(name)));
+const confFacts = (key) => ({ key, explanation: CONF_KEYS.get(key).explanation, layers: behaviourConfigLib.layersOf(key) });
+
+function confKeyOf(keys) {
+  const dotted = keys.join('.');
+  if (PLAIN_KEYS.has(dotted)) return dotted;
+  return RESET_KEYS[keys[0] === 'initiative' ? 'initiative' : dotted];
+}
+
+function refuseConfWrite(verb, keys, args) {
+  const dotted = keys.join('.');
+  const key = confKeyOf(keys);
+  const plain = PLAIN_KEYS.has(dotted);
+  if (args.layer) {
+    const allowed = key ? behaviourConfigLib.layersOf(key) : [];
+    if (!allowed.includes(args.layer)) {
+      console.error(`himmelctl: config ${verb}: ${dotted} ${key ? `can stand in: ${allowed.join(', ')}` : 'has one place only; leave --layer out'}`);
+      return 2;
+    }
+    if (!behaviourConfigLib.layerFile(args.layer)) {
+      console.error(`himmelctl: config ${verb}: --layer project needs a git project; run it in the project's folder`);
+      return 2;
+    }
+  }
+  if (args.dryRun || !(plain || args.layer === 'project')) return 0;
+  const gate = require('./lib/operator-gate.js').check();
+  if (gate.ok) return 0;
+  console.error(`himmelctl: config ${verb}: ${dotted}${plain ? '' : ' for a project'} is operator-only: ${gate.reasons.join('; ')}`);
+  return 3;
+}
+
+function cmdConfigSetPlain(key, value, args) {
+  if (!behaviourConfigLib.valueFits(key, value)) {
+    console.error(`himmelctl: config set: ${key} needs one line of text that himmel.conf can hold: no quotes around it, no blank at an end, no ' #' in it; to clear it use 'himmelctl config reset ${key}'`);
+    return 2;
+  }
+  return writeConfigVar(key, value, args, confTargets(key, args)) ? 0 : 1;
+}
+
 const REGISTRY_PREFIXES = { guard: 'policy.guards', limit: 'policy.limits', feature: 'features' };
 
 function isBehaviourPath(keys) {
@@ -5446,8 +5502,10 @@ function isBehaviourPath(keys) {
     || dotted === 'tracker.teamMode' || dotted === 'status.operatorView' || dotted === 'jira.testProject';
 }
 
+const PATH_OF = new Map(Object.entries(RESET_KEYS).map(([name, key]) => [key, name]));
+
 function configKeys(text) {
-  const keys = text.split('.');
+  const keys = (PATH_OF.get(text) || text).split('.');
   return keys[0] === 'critics' ? ['overlays', 'critics', ...keys.slice(1)] : keys;
 }
 
@@ -5502,9 +5560,9 @@ async function registryTarget(keys) {
 
 async function cmdConfigGetPath(keys) {
   const dotted = keys.join('.');
-  if (Object.prototype.hasOwnProperty.call(CONF_GET_KEYS, dotted)) {
+  if (Object.prototype.hasOwnProperty.call(CONF_GET_KEYS, dotted) || PLAIN_KEYS.has(dotted)) {
     warnMovedHome();
-    const got = confValue(CONF_GET_KEYS[dotted]);
+    const got = confValue(confKeyOf(keys));
     console.log(`${dotted}: ${shown(got.value)} (layer: ${got.layer})`);
     return 0;
   }
@@ -5583,11 +5641,15 @@ async function cmdConfigList(prefix, args) {
       for (const name of names.filter(match)) {
         const key = RESET_KEYS[name];
         const got = key ? confValue(key) : { value: null, layer: 'external' };
-        add(name, got.value, got.layer);
+        add(name, got.value, got.layer, key && confFacts(key));
       }
       continue;
     }
     if (match(section.path)) fromDoc(section.path);
+  }
+  for (const name of [...PLAIN_KEYS.keys()].filter(match)) {
+    const got = confValue(name);
+    add(name, got.value, got.layer, { protected: false, operatorOnly: true, ...confFacts(name) });
   }
   if (rows.length === 0 && want) {
     if (!lunaConfigLib.pathSpec(keys)) {
@@ -5604,7 +5666,8 @@ async function cmdConfigList(prefix, args) {
   }
   for (const row of rows) {
     const guard = row.tier ? ` tier=${row.tier} mustRun=${row.mustRun}` : '';
-    console.log(`${row.path}: ${shown(row.value === null ? undefined : row.value)} (layer: ${row.layer})${guard}${row.protected ? ' [operator-only]' : ''}`);
+    console.log(`${row.path}: ${shown(row.value === null ? undefined : row.value)} (layer: ${row.layer})${guard}${row.protected || row.operatorOnly ? ' [operator-only]' : ''}`);
+    if (row.explanation) console.log(`    ${row.explanation}`);
   }
   if (hardGuards) console.log(`hard guards: ${hardGuards} (always enforce; not listed)`);
   for (const entry of invalid) console.log(`invalid: ${entry.path}: ${entry.reason}`);
@@ -5691,6 +5754,17 @@ function writeConfigDoc(verb, dotted, mutator, args, done) {
 
 function cmdConfigSetAny(keys, text, args) {
   const dotted = keys.join('.');
+  const refused = refuseConfWrite('set', keys, args);
+  if (refused) return refused;
+  if (PLAIN_KEYS.has(dotted)) return cmdConfigSetPlain(dotted, text, args);
+  if (dotted === 'initiative') {
+    const strange = text === INITIATIVE_OFF ? [] : text.split(',').filter((step) => !INITIATIVE_WORKERS.includes(step));
+    if (strange.length) {
+      console.error(`himmelctl: config set: HIMMEL_INITIATIVE takes '${INITIATIVE_OFF}' or steps with commas between them (got '${text}'; known: ${INITIATIVE_WORKERS.join(', ')})`);
+      return 2;
+    }
+    return writeConfigVar('HIMMEL_INITIATIVE', text, args, confTargets('HIMMEL_INITIATIVE', args)) ? 0 : 1;
+  }
   if (isBehaviourPath(keys)) {
     if (args.json) {
       console.error(`himmelctl: config set: --json does not apply to ${dotted}`);
@@ -5713,9 +5787,13 @@ function cmdConfigSetAny(keys, text, args) {
 
 function cmdConfigReset(keys, args) {
   const dotted = keys.join('.');
-  if (Object.prototype.hasOwnProperty.call(RESET_KEYS, dotted)) {
-    const key = RESET_KEYS[dotted];
-    const targets = behaviourConfigLib.layersSetting(key, envFilePath());
+  const refused = refuseConfWrite('reset', keys, args);
+  if (refused) return refused;
+  if (Object.prototype.hasOwnProperty.call(RESET_KEYS, dotted) || PLAIN_KEYS.has(dotted)) {
+    const key = confKeyOf(keys);
+    const targets = args.layer
+      ? confTargets(key, args).filter((file) => behaviourConfigLib.sets(file, key))
+      : behaviourConfigLib.layersSetting(key, envFilePath());
     if (targets.length === 0) console.log(`${dotted} is not set`);
     for (const target of targets) {
       if (args.dryRun) {
@@ -5771,10 +5849,13 @@ function cmdConfigHandoff() {
 async function cmdConfig(argv) {
   const args = { dryRun: false, json: false, yes: false };
   const positional = [];
-  const flags = { list: ['--json'], set: ['--json'], reset: ['--yes'] };
+  const flags = { list: ['--json'], set: ['--json', '--layer'], reset: ['--yes', '--layer'] };
   const seen = [];
-  for (const a of argv) {
+  const words = [...argv];
+  while (words.length) {
+    const a = words.shift();
     if (a === '--dry-run') { args.dryRun = true; continue; }
+    if (a === '--layer') args.layer = words.shift() || '';
     if (a.indexOf('--') === 0) { seen.push(a); continue; }
     positional.push(a);
   }
@@ -5782,6 +5863,10 @@ async function cmdConfig(argv) {
   const stray = seen.find((a) => !(flags[action] || []).includes(a));
   if (stray !== undefined) {
     console.error(`himmelctl: config: unknown argument: ${stray}`);
+    return 2;
+  }
+  if (args.layer !== undefined && !behaviourConfigLib.LAYERS.includes(args.layer)) {
+    console.error(`himmelctl: config: --layer must be one of: ${behaviourConfigLib.LAYERS.join(', ')}`);
     return 2;
   }
   args.json = seen.includes('--json');

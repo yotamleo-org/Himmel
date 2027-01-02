@@ -551,10 +551,26 @@ loop; run a long wait with `run_in_background`.
 ### config.json sections
 
 `himmelctl config list` shows every setting with its value and where the value
-comes from; `config get`, `config set` and `config reset` work on one path. A
+comes from, and what each setting of `himmel.conf` does; `config get`, `config set` and `config reset` work on one path. A
 path marked protected is changed only from your own terminal: a command run by
 an agent session is refused, and so is one typed behind a `!` prefix. Anything
 not under an unprotected path below is protected.
+
+Every setting of `himmel.conf` is a path too, by its own name:
+`himmelctl config set CR_PROFILE paid`. A few also have a path in the table
+below, such as `commit.tracker` for `TRACKER`. `--layer` says where the value stands:
+
+- `computer`: `~/.himmel/himmel.conf`, for everything on this computer.
+- `local`: `~/.himmel/himmel.conf.local`, for this computer only and never
+  shared. It wins over `computer`.
+- `project`: `.himmel/project.conf` of the project you are in, for everybody who
+  works on it. It wins over both, and only settings that belong to a project
+  allow it.
+
+Without `--layer` the value goes where your own value stands now, else to
+`computer`, and `config reset` clears it on this computer. `config list --json`
+names the places each setting allows, and marks with `operatorOnly` the ones an
+agent session cannot set. It cannot change the file of a project either.
 
 | Path | Protected | Owner | What it holds |
 |---|---|---|---|
