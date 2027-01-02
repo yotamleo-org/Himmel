@@ -4,6 +4,15 @@
 # shellcheck disable=SC2154,SC2034 # the fixture, sourced below, assigns and reads the shared state
 set -uo pipefail
 
+PART=a
+if [ "${1:-}" = --part ]; then
+  case "${2:-}" in
+    a|b|c) PART="$2" ;;
+    *) echo "test-adopt-commit-repeat.sh: --part takes a, b or c" >&2; exit 1 ;;
+  esac
+fi
+_part() { [ "$PART" = "$1" ]; }
+
 # shellcheck source=lib/adopt-test-fixture.sh
 # shellcheck disable=SC1091
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/adopt-test-fixture.sh"
@@ -12,6 +21,7 @@ set -uo pipefail
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/adopt-commit-fixture.sh"
 unset HIMMEL_CONFIG_DIR
 
+if _part a; then
 te="$work/trial-empty-message"; new_trial "$te" empty-message
 mkdir -p "$te/.git/hooks"; cat > "$te/.git/hooks/prepare-commit-msg" <<'HOOK'
 #!/bin/sh
@@ -41,6 +51,8 @@ done
 grepq "$(git -C "$work/trial-refused-second" log --oneline)" "add himmel" || fail "fixture: the first update was refused too"
 grep -qx my-late-notes.txt "$work/trial-refused-second/.worktreeinclude" || fail "the user's edit is gone after a refused update"
 echo "ok: when Git itself refuses the install commit, the installer says so and blames nobody else"
+fi
+if _part b; then
 tf="$work/trial-wire-fails"; new_trial "$tf" wire-fails; mkdir -p "$tf/.claude"
 echo '{"env":{"OLD":"1"}}' > "$tf/.claude/settings.json"; git -C "$tf" add .claude; git -C "$tf" commit -q -m "chore: settings"
 cat > "$work/late-wire-fails/cat" <<STUB
@@ -106,6 +118,8 @@ out_tn2=$(HOME="$base_home" bash "$adopt" --profile core --scope project --targe
 if grepq "$(git -C "$tn2" log --oneline)" "add himmel"; then fail "the repeat committed although a file was edited while the installer wrote its note: $out_tn2"; fi
 grepq "$out_tn2" "sweep them in): .*.worktreeinclude" || fail "the repeat does not name .worktreeinclude (late note): $out_tn2"
 echo "ok: a file saved while the installer writes its note is named by the repeat and stays out of the install commit"
+fi
+if _part c; then
 for note in new old; do
   tm3="$work/trial-mode-$note"; new_trial "$tm3" mode-$note
   HOME="$base_home" bash "$adopt" --profile core --scope project --target "$tm3" >/dev/null 2>&1 || fail "fixture: the first install failed (mode, $note note)"
@@ -121,6 +135,8 @@ for note in new old; do
   grepq "$(git -C "$tm3" log --oneline)" "add himmel" || fail "the install is not committed once the mode is back: $out_tm3"
 done
 echo "ok: a file made executable between two runs is named and stays out of the install commit, also with the note of an older version"
+fi
+if _part a; then
 tc="$work/trial-copy-fails"; new_trial "$tc" copy-fails
 cat > "$work/late-copy-fails/cat" <<STUB
 #!/usr/bin/env bash
@@ -142,3 +158,4 @@ HOME="$base_home" bash "$adopt" --profile core --scope project --target "$te2" -
 [ -d "$te2/.git/himmel-install-pending" ] || fail "fixture: the hook did not run"
 [ ! -e "$te2/.git/index.lock" ] || fail "the installer left its lock on the index when it could not write its note"
 echo "ok: an empty commit message commits nothing, and the lock is released also when the installer cannot write its note"
+fi
