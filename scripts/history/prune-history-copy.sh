@@ -94,7 +94,7 @@ resolve_link() {
 ROOT="$(himmel_tmp_root 2>/dev/null)" || ROOT="${TMPDIR:-}"
 [ -n "$ROOT" ] || die "no scratch root"
 mkdir -p "$ROOT" || die "cannot create scratch root"
-SCRATCH="$(mktemp -d "$ROOT/prune-history.XXXXXX")" || die "cannot create scratch folder" # prim-ok: scratch root comes from himmel_tmp_root, not RAM
+SCRATCH="$(mktemp -d "$ROOT/prune-history.XXXXXX")" || die "cannot create scratch folder"
 HAVE_LOCK=0
 trap 'rm -rf "$SCRATCH"; [ "$HAVE_LOCK" -eq 0 ] || rm -rf "$LOCK"' EXIT
 
@@ -107,14 +107,14 @@ if [ "$APPLY" -eq 1 ]; then
     lock_rc=$?
     [ "$lock_rc" -ne 4 ] || die "another prune run holds $LOCK"
     [ "$lock_rc" -eq 0 ] || die "cannot lock the archive $DEST"
-    if [ -e "$LOCK" ] || ! mkdir "$LOCK" 2>/dev/null; then # prim-ok: retain the PID record for live and stale locks from older runs
+    if [ -e "$LOCK" ] || ! mkdir "$LOCK" 2>/dev/null; then
         holder="$(cat "$LOCK/pid" 2>/dev/null)"
         [ -n "$holder" ] || { sleep 1; holder="$(cat "$LOCK/pid" 2>/dev/null)"; }
         if [ -n "$holder" ] && kill -0 "$holder" 2>/dev/null; then
             die "another prune run (pid $holder) holds $LOCK"
         fi
         rm -rf "$LOCK"
-        mkdir "$LOCK" 2>/dev/null || die "cannot create the owner directory $LOCK" # prim-ok: the archive directory mutex is already held
+        mkdir "$LOCK" 2>/dev/null || die "cannot create the owner directory $LOCK"
     fi
     HAVE_LOCK=1
     printf '%s\n' "$$" > "$LOCK/pid" || die "cannot write the lock owner"
@@ -218,7 +218,7 @@ done < "$SCRATCH/batch.tsv"
 
 echo "removed $removed this run ($(human "$rm_bytes")), $failed failed, $refused refused"
 left=$((REMAINING + failed))
-STATE_TMP="$(mktemp "$DEST/.prune-state.XXXXXX")" && { printf 'updated_at\tdays\tmax_files\tremoved_this_run\tremaining\n'; printf '%s\t%s\t%s\t%s\t%s\n' "$NOW" "$DAYS" "${MAX:-0}" "$removed" "$left"; } > "$STATE_TMP" && mv -f -- "$STATE_TMP" "$STATE" || echo "WARNING: cannot save $STATE" # prim-ok: the temp file sits beside the state file so mv stays one atomic rename
+STATE_TMP="$(mktemp "$DEST/.prune-state.XXXXXX")" && { printf 'updated_at\tdays\tmax_files\tremoved_this_run\tremaining\n'; printf '%s\t%s\t%s\t%s\t%s\n' "$NOW" "$DAYS" "${MAX:-0}" "$removed" "$left"; } > "$STATE_TMP" && mv -f -- "$STATE_TMP" "$STATE" || echo "WARNING: cannot save $STATE"
 if [ "$REMAINING" -gt 0 ]; then
     if [ "$failed" -gt 0 ] || [ "$refused" -gt 0 ]; then
         echo "NOT CLEAN: $REMAINING more eligible, but $failed failed and $refused refused above; fix those first (exit 1)"

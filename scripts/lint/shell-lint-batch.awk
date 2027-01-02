@@ -2291,6 +2291,8 @@ FNR == 1 {
     if ($0 ~ ENVIRON["REGEX_CLASS_CMD"] && $0 ~ ENVIRON["PCRE_CLASS"]) finding("regex-class", FNR, $0)
     if ($0 ~ ENVIRON["BASH32"] || quoted_slash_subst($0)) finding("bash32", FNR, $0)
     if ($0 ~ ENVIRON["ECHO_FLAG"]) finding("echo-e", FNR, $0)
+    if (!hd_skip_cur && $0 ~ /(^|[^[:alnum:]_.\/-])cd[[:space:]]+(-[LPe]+[[:space:]]+|--[[:space:]]+)*"?([$][(]|`)[[:space:]]*([A-Za-z_]+=[^[:space:]]*[[:space:]]+)*([^[:space:]()`"]*\/)?(mktemp|tmpdir|himmel_tmp_root)([^[:alnum:]_-]|$)/)
+        finding("cd-temp", FNR, $0 " <- when no folder can be made, cd \"\" stays in the current one before bash 5.3, and the cleanup then removes that: take the folder first, t=$(mktemp -d ...) && t=$(cd \"$t\" && pwd -P) || exit 1")
     if (lang_first && /^\[ -n "[$][{]LC_ALL:-[}][$][{]LANG:-[}]" \] [|][|] export LANG=C[[:space:]]*(#.*)?$/) lang_at_start = 1
     if (/[^[:space:]]/) lang_first = 0
     if (!lang_at_start && !hd_skip_cur && index($0, "$(") && /(LC_[A-Z]+|LANG)=/) {

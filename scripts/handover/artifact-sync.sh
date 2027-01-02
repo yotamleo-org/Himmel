@@ -56,7 +56,6 @@ _af_file_hash() {
 
 _af_lock() {
     local _lockdir="${1}.lock" _tries=0
-    # prim-ok: with_lock waits without a deadline; record must give up after ~10s so a stalled holder cannot hang publishing
     while ! mkdir "$_lockdir" 2>/dev/null; do
         _tries=$((_tries + 1))
         [ "$_tries" -lt 100 ] || _af_die "record: could not acquire lock $_lockdir after 10s -- a stale lock from a crashed run? remove it manually if so"

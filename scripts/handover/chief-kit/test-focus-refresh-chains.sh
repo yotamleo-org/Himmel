@@ -77,7 +77,7 @@ echo "dispo $*" >> "$FX/log"
 printf '# disposition @@KP@@-9101 listed LOCAL\n# disposition @@KP@@-9102 collision scripts/x.sh held by open PR 5\n'
 [ ! -e "$FX/dispo.queue" ] || cat "$FX/dispo.queue"
 EOS
-sed -i.kpbak "s/@@KP@@/$KP/g" "$tmp/bin/dispo"; rm -f "$tmp/bin/dispo".kpbak  # prim-ok: test fixture placeholder fill
+sed -i.kpbak "s/@@KP@@/$KP/g" "$tmp/bin/dispo"; rm -f "$tmp/bin/dispo".kpbak
 chmod +x "$tmp"/bin/*
 export PATH="$tmp/bin:$PATH"
 export FR_JIRA="$tmp/bin/jira" FR_SWEEP="$tmp/bin/sweep" FR_TRACKER="$tmp/bin/tracker" FR_DRIFT="$tmp/bin/drift" FR_KNOWN_SYNC="$tmp/bin/ksync"
