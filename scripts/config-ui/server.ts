@@ -23,6 +23,7 @@ import { acquireLock, groupAlive, lockLive, runChild, type Busy, type Lock } fro
 import { readFreshness, recordUiBuild } from "./freshness";
 import { readBank, readDesk, readLegs, readMode, readMonitoring, readPromptCache, readStateHealth } from "./health-sources";
 import { readRagEvalRows } from "./rag-eval";
+import { createMask } from "./mask";
 import { readQuota } from "./quota-sources";
 import { givenPaths, isProtected, loadFeed, readProjects, saveFeed, summarize, wholeFeed } from "./projects";
 import { appendAudit } from "./audit";
@@ -319,9 +320,15 @@ export function stationRoot(checkout: string): string {
   const common = gitCommonDir(checkout);
   return common && basename(common) === ".git" ? dirname(common) : checkout;
 }
+const commonDirs = new Map<string, string>();
+/** Git is asked once for each checkout: where a checkout belongs does not change while it stands. */
 function gitCommonDir(checkout: string): string {
+  const known = commonDirs.get(checkout);
+  if (known && existsSync(known)) return known;
   try {
-    return execFileSync("git", ["-C", checkout, "rev-parse", "--path-format=absolute", "--git-common-dir"], { encoding: "utf8", timeout: 5000, stdio: ["ignore", "pipe", "ignore"], env: withoutGitEnv(process.env) }).trim();
+    const found = execFileSync("git", ["-C", checkout, "rev-parse", "--path-format=absolute", "--git-common-dir"], { encoding: "utf8", timeout: 5000, stdio: ["ignore", "pipe", "ignore"], env: withoutGitEnv(process.env) }).trim();
+    commonDirs.set(checkout, found);
+    return found;
   } catch { return ""; }
 }
 function withoutGitEnv<T extends Record<string, string | undefined>>(env: T) {
@@ -779,9 +786,9 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
     try { return JSON.stringify(redactDeep(JSON.parse(body), { literals })); } catch { return String(redactDeep(body, { literals })); }
   };
   const feedBody = (body: string) => new Response(maskFeed(body), { headers: { "content-type": "application/json", "cache-control": "no-store" } });
+  const maskedText = createMask(() => seen.size, (v) => redact(v, { literals: secretLiterals(), idKey: true }) as string);
   const maskLiterals = (body: string, stream = false): string => {
-    const o = { literals: secretLiterals(), idKey: true }, done = new Map<string, string>();
-    const text = (v: string) => done.get(v) ?? done.set(v, redact(v, o) as string).get(v)!;
+    const o = { literals: secretLiterals(), idKey: true }, text = stream ? (v: string) => redact(v, o) as string : maskedText;
     const deep = (v: unknown): unknown => typeof v === "string" ? text(v) : Array.isArray(v) ? v.map(deep) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, deep(x)])) : v;
     const one = (s: string): string => { try { return JSON.stringify(deep(JSON.parse(s))); } catch { return redact(s, o); } };
     return stream && /^(data: |: )/.test(body) ? body.split("\n").map((l) => l.startsWith("data: ") ? `data: ${one(l.slice(6))}` : l).join("\n") : one(body);
