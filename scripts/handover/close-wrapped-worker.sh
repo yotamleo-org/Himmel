@@ -930,7 +930,7 @@ queue_record() {
         rm -f "$tmp"
         return 1
     fi
-    mv "$tmp" "$rec_file" 2>/dev/null && return 0 # prim-ok: tmp is pending/.tmp/ on the same filesystem, outside the sweep's pending/*.json glob, so the mv is the atomic publish
+    mv "$tmp" "$rec_file" 2>/dev/null && return 0
     rm -f "$tmp"
     return 1
 }

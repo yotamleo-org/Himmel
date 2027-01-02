@@ -7,8 +7,7 @@ node <repo-root>/scripts/jira/dist/index.js list --jql "project = HIMMEL AND sum
 ```
 
 Reuse an open ticket for this exact bump if one exists; otherwise file one
-(absolute path from the primary checkout, `--desc-file` for the body — a
-heredoc/`$( )` shape gets refused by `block-jira-compound-write.sh`):
+(absolute path from the primary checkout, `--desc-file` for the body):
 
 ```bash
 node <repo-root>/scripts/jira/dist/index.js create --type Task --title "Bump <name> pin <old> -> <new> (fork-drift)" --sector "Deployment" --labels standalone --proposed-version <current version> --desc-file <path>

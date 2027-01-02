@@ -336,7 +336,9 @@
         "playwright"
       ],
       "optionalMcpServers": [],
-      "mcpServers": {}
+      "mcpServers": {},
+      "t3Entry": false,
+      "replacedBy": "worker"
     },
     "lane-impl": {
       "generated": true,
@@ -416,7 +418,7 @@
       "optionalMcpServers": [],
       "mcpServers": {},
       "t3Entry": false,
-      "replacedBy": "worker-bus"
+      "replacedBy": "worker"
     },
     "worker-docs": {
       "generated": true,
@@ -456,7 +458,7 @@
       "optionalMcpServers": [],
       "mcpServers": {},
       "t3Entry": false,
-      "replacedBy": "worker-bus"
+      "replacedBy": "worker"
     },
     "worker-bus": {
       "generated": true,
@@ -494,7 +496,9 @@
       ],
       "catalogMcpServers": [],
       "optionalMcpServers": [],
-      "mcpServers": {}
+      "mcpServers": {},
+      "t3Entry": false,
+      "replacedBy": "worker"
     },
     "worker-vm": {
       "generated": true,
@@ -534,7 +538,7 @@
       "optionalMcpServers": [],
       "mcpServers": {},
       "t3Entry": false,
-      "replacedBy": "worker-bus"
+      "replacedBy": "worker"
     },
     "worker-e2e": {
       "generated": true,
@@ -574,7 +578,9 @@
         "playwright"
       ],
       "optionalMcpServers": [],
-      "mcpServers": {}
+      "mcpServers": {},
+      "t3Entry": false,
+      "replacedBy": "worker"
     },
     "worker-gcp": {
       "generated": true,
@@ -614,7 +620,7 @@
       "optionalMcpServers": [],
       "mcpServers": {},
       "t3Entry": false,
-      "replacedBy": "worker-bus"
+      "replacedBy": "worker"
     },
     "lane-content": {
       "generated": true,

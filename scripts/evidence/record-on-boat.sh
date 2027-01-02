@@ -215,7 +215,7 @@ base=$base head=$head driver=scripts/evidence/drivers/${driver%-*}/${driver##*-}
 $go_setup"
 if [ "$place" = boat ]; then
     push() { boat push "$id" "$out/stage" --to "$BOX/in"; }
-    run_on() { boat exec "$id" --json --timeout 600 -- bash -c "$1"; }
+    run_on() { boat exec "$id" --json --timeout "${2:-600}" -- bash -c "$1"; }
     info() { boat info "$id" --json; }
     history() { boat history "$id" --mode sync,detached --limit 100 --json; }
     id_key=commandId
@@ -237,8 +237,8 @@ run_on "$setup" </dev/null >"$out/setup.json" 2>"$out/setup.err" && [ "$(jq -r .
 }
 jq -r '.stdout // empty' "$out/setup.json" 2>/dev/null | grep '^go version ' >&2
 
-run_on "$script" </dev/null >"$out/exec.json" 2>"$out/exec.err" || say "the recording command did not end well; asking $service"
-said="$(jq -r 'select(.exitCode != 0) | .stderr // empty' "$out/exec.json" 2>/dev/null | tr -d '\000-\010\013-\037\177')"
+run_on "$script" 1200 </dev/null >"$out/exec.json" 2>"$out/exec.err" || say "the recording command did not end well; asking $service"
+said="$(jq -rs 'select(last.exitCode != 0) | map(if .type == "stderr" then .data else .stderr // "" end) | add // ""' "$out/exec.json" 2>/dev/null | tr -d '\000-\010\013-\037\177')"
 reason="$(sed -n 's/^EVIDENCE-REFUSED \([a-z].*\)$/\1/p' <<<"$said" | sed -n 1p)"
 if [ -n "$reason" ]; then
     grep '^record: claim line read: ' <<<"$said" >&2
@@ -246,7 +246,11 @@ if [ -n "$reason" ]; then
 fi
 
 info </dev/null >"$out/info.json" || refuse "boat-unproven no-sandbox-record"
-history </dev/null >"$out/history.json" || refuse "boat-unproven no-command-record"
+for _ in {1..12}; do
+    history </dev/null >"$out/history.json" || refuse "boat-unproven no-command-record"
+    jq -e --arg c "$command_text" 'any(.commands[]; .command == $c and .status == "running")' "$out/history.json" >/dev/null || break
+    sleep 5
+done
 command_id="$(jq -r --arg c "$command_text" --arg k "$id_key" '[.commands[] | select(.command == $c)][0][$k] // empty' "$out/history.json")" && [[ $command_id =~ ^[A-Za-z0-9_-]+$ ]] || refuse "boat-unproven no-command-record"
 output "$command_id" </dev/null >"$out/output.json" || refuse "boat-unproven no-output"
 jq -n --slurpfile s "$out/info.json" --slurpfile h "$out/history.json" --slurpfile o "$out/output.json" '{sandbox: $s[0], history: $h[0], output: $o[0]}' >"$out/boat.json.unchecked" || refuse "boat-unproven no-output"

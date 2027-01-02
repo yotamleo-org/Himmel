@@ -9,7 +9,6 @@ before it runs.
 | `block-destructive-commands` | `rm -rf`, force pushes, hard resets and similar. Build and cache folders of a git project may go, see below |
 | `block-docker-privesc` | containers that give root-equivalent access to the host |
 | `block-infra-destroy` | infrastructure teardown such as `terraform destroy` |
-| `block-busy-loop` | sleepless busy loops and CPU load tools (`stress`, `taskset`, `numactl`) |
 | `block-token-shaped-web-query` | a web search or fetch that holds an access token |
 
 `block-destructive-commands` lets a plain `rm -rf` through for a short list of
@@ -112,7 +111,7 @@ these commands outright in every project, add them to `permissions.deny` in
 
 `hooks/block-destructive-commands.sh` and its libraries are snapshot copies of
 files in the harness's `scripts/hooks/` and `scripts/guardrails/`; they can lag
-those files. `hooks/fences/` holds the other four guards and their libraries:
+those files. `hooks/fences/` holds the other three guards and their libraries:
 their code matches the sources line for line, without the comments (the docker
 guard alone runs without `set -e`), and the test below fails when one drifts.
 `hooks/translate-tool-call.sh` exists only in this plugin: it runs a guard on a

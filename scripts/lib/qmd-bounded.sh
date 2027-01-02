@@ -29,7 +29,6 @@ qmd_bounded() {
   (
     set +e
     grace="${QMD_KILL_GRACE_SECS:-5}"
-    # prim-ok: this sourced lib runs under a hermetic PATH and errexit callers and sources nothing; the qmd-bounded. prefix names the leak
     fdir="$(mktemp -d "${TMPDIR:-/tmp}/qmd-bounded.XXXXXX")" || exit 2
     fired="$fdir/fired"
     { exec 3<&0; } 2>/dev/null || exec 3</dev/null

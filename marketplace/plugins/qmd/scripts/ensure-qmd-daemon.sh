@@ -515,7 +515,6 @@ index_serves() {
 
 claim_dir() {
   local rc=0
-  # prim-ok: the plugin installs without scripts/lib; the one mkdir of every lock here, whose winner is settled below it
   mkdir "$1" 2>/dev/null || return 1
   ( set -C; { printf '%s\n' "$3" || exit 3; } > "$1/$2" ) 2>/dev/null || rc=$?
   [ "$rc" -ne 0 ] || return 0

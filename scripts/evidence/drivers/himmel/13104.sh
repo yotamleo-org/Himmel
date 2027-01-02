@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: A T3 settings file written by provider-instances.sh marks its Claude and Codex worker instances, so with exactly their environment the worker check of the merge gates, the GO writer, the write fence and the station load guard refuse; with the environment of a chief or an auditor instance they do not.
+# evidence: A T3 settings file written by provider-instances.sh marks its Claude and Codex worker instances, so with exactly their environment the worker check of the merge gates, the GO writer and the station load guard refuse; with the environment of a chief or an auditor instance they do not.
 # verify: fix
 # mutate: scripts/t3/provider-instances.sh::if any(.[]; type == "object" and .name == "HIMMEL_CONSOLE_LEG") then
 # shellcheck disable=SC2016
@@ -51,9 +51,6 @@ refused() {
         *) run bash scripts/handover/chief-kit/go.sh --contract yes 77 "$sha"; rc=$?; want="96 HIMMEL_CONSOLE_LEG" ;;
     esac
     { [ "$rc" = "${want%% *}" ] && grep -q "${want#* }" "$base/out"; } || { no="$no GO-writer"; echo "go.sh for $id: rc=$rc $(tail -n 1 "$base/out")" >> "$base/why"; }
-    printf '{"tool_name":"Bash","cwd":"%s","tool_input":{"command":"git update-ref refs/remotes/origin/main HEAD"}}' "$PWD" > "$base/in"
-    run bash scripts/hooks/block-worker-write-fence.sh < "$base/in"; rc=$?
-    [ "$rc" = 2 ] || no="$no write-fence"
     printf '{"tool_name":"Bash","cwd":"%s","tool_input":{"command":"seq 9 | xargs -P 8 -n1 echo"}}' "$PWD" > "$base/in"
     run bash scripts/hooks/block-station-load-test.sh < "$base/in"; rc=$?
     [ "$rc" = 2 ] || no="$no load-guard"
@@ -64,7 +61,7 @@ for id in claudeAgent_worker-impl codex_worker-impl claudeAgent_chief claudeAgen
     echo "instance $id: checks that do not treat it as a worker: ${no:-none}"
     case "$id" in
         *worker-impl) [ -z "$no" ] || { cat "$base/why" 2>/dev/null; fail "$id is not treated as a worker by: $no"; } ;;
-        *) [ "$no" = "worker-check GO-writer write-fence load-guard" ] || fail "$id is treated as a worker by some check" ;;
+        *) [ "$no" = "worker-check GO-writer load-guard" ] || fail "$id is treated as a worker by some check" ;;
     esac
 done
 echo "EVIDENCE-CLAIM holds"

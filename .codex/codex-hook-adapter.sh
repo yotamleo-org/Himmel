@@ -234,11 +234,15 @@ log_pin_refusal() {
 removed_check() {
   case "$1" in
     allow-thread-resolve.sh|\
+    auto-arm-on-subagent-cap.sh|\
     block-bank-lift-writes.sh|\
     block-bare-qmd-query.sh|\
+    block-busy-loop.sh|\
     block-chokepoint-env-prefix.sh|\
     block-edit-live-settings.sh|\
+    block-jira-compound-write.sh|\
     block-leg-askuserquestion.sh|\
+    block-merged-pr-commit.sh|\
     block-new-comment-edit.sh|\
     block-rogue-claude-schedule.sh|\
     block-subagent-release-operator.sh|\
@@ -246,6 +250,8 @@ removed_check() {
     block-tail-pipe-on-gates.sh|\
     block-unbounded-tmp-walk.sh|\
     block-unexpanded-file-path.sh|\
+    block-worker-askuserquestion.sh|\
+    block-worker-write-fence.sh|\
     bus-deliver-hook.sh|\
     bus-deliver-sessionstart.sh|\
     chief-precompact-snapshot.sh|\
@@ -255,16 +261,21 @@ removed_check() {
     console-precompact-snapshot.sh|\
     guard-bus-store.sh|\
     guard-chief-ctl-role.sh|\
+    guard-chief-foreground.sh|\
     guard-decision-number.sh|\
     guard-identical-denied-retry.sh|\
+    guard-judge-write-scope.sh|\
+    guard-judge-writes.sh|\
     guard-leg-context-handoff.sh|\
     guard-leg-wakeup.sh|\
     guard-memory-capture.sh|\
     guard-merge-compound.sh|\
     guard-pr-check-literal.sh|\
+    guard-retask-channel.sh|\
     guard-worker-milestone-message.sh|\
     memory-bash-line-check.sh|\
     memory-index-state-notice.sh|\
+    orchestrator-inline-guard.sh|\
     require-quiet-run.sh|\
     speak-reply.sh|\
     steer-t3-tool-calls.sh|\
