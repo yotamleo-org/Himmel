@@ -184,18 +184,40 @@ function itemRows(ctx) {
 }
 
 const DOCTOR_HEALTH = { FAIL: 'fail', WARN: 'warn', INFO: 'info', OK: 'ok' };
+const DOCTOR_QUICK = ['C13', 'C45', 'C47', 'C48', 'C77', 'C148'];
+const DOCTOR_DAY_MS = 26 * 3600 * 1000;
+
+function savedDoctor() {
+  const dir = process.env.HIMMEL_DOCTOR_STATE_DIR || path.join(homeDir(), '.himmel', 'state', 'doctor-cadence');
+  const saved = readJson(path.join(dir, 'report.json'));
+  return saved && Array.isArray(saved.rows) && Math.abs(Date.now() - Date.parse(saved.at)) < DOCTOR_DAY_MS ? saved.rows : null;
+}
+
+const checkOf = (id) => id.split('-')[0];
+
+function askedChecks(itemIds) {
+  const asked = (itemIds || []).filter((i) => /^doctor:C\d+/.test(i)).map((i) => checkOf(i.slice('doctor:'.length)));
+  return asked.length > 0 ? [...new Set(asked)] : null;
+}
 
 function doctorRows(ctx) {
   const { probedAt } = ctx;
   const doc = doctorPath();
-  const r = spawnSync(resolveBash({ env: process.env }), [doc, '--json', '--no-color'], { encoding: 'utf8', timeout: REPROBE_BUDGET_MS, maxBuffer: 32 * 1024 * 1024 });
+  const asked = askedChecks(ctx.itemIds);
+  const saved = asked ? null : savedDoctor();
+  const only = asked || (saved && DOCTOR_QUICK);
+  const r = spawnSync(resolveBash({ env: process.env }), [doc, '--json', '--no-color', ...(only ? ['--only', only.join(',')] : [])], { encoding: 'utf8', timeout: REPROBE_BUDGET_MS, maxBuffer: 32 * 1024 * 1024 });
   const fires = { state: 'unverified', evidence: null, at: null };
-  const rows = [];
+  const answers = [];
   for (const line of String(r.stdout || '').split('\n')) {
     if (!line.trim()) continue;
     let o;
     try { o = JSON.parse(line); } catch { continue; }
-    if (!o || typeof o.id !== 'string') continue;
+    if (o && typeof o.id === 'string') answers.push(o);
+  }
+  const kept = (saved || []).filter((o) => answers.length === 0 || !DOCTOR_QUICK.includes(checkOf(o.id)));
+  const rows = [];
+  for (const o of [...kept, ...answers]) {
     rows.push(mkRow({
       id: `doctor:${o.id}`,
       source: 'doctor',
@@ -208,10 +230,10 @@ function doctorRows(ctx) {
       fires,
       health: DOCTOR_HEALTH[o.sev] || 'info',
       fix: { remedy: o.remedy || '', owner: 'user' },
-      probedAt,
+      probedAt: o.at || probedAt,
     }));
   }
-  if (rows.length === 0 || r.error || r.signal) {
+  if (answers.length === 0 || r.error || r.signal) {
     rows.push(mkRow({
       id: 'doctor:run',
       source: 'doctor',
