@@ -4,7 +4,7 @@
 # Blocks edits whose target FILE lives in the PRIMARY checkout of a git repo,
 # forcing all feature work into a worktree per CLAUDE.md ("All feature work in
 # git worktrees. Never commit directly to main."). Two block cases:
-#   - the repo is on main/master (the original case), OR
+#   - the repo is on main/master or a branch named under protectedBranches, OR
 #   - the repo is on a feature branch but is the PRIMARY checkout, NOT a linked
 #     worktree (closes the gap where feature work happened on a
 #     branch checked out in the primary tree instead of an isolated worktree).
@@ -202,8 +202,10 @@ EOF
     exit 2
 fi
 
+_branch_set "$repo_real" || true
+case "$_BRANCH_OUT" in main|master) on="main/master" ;; *) on="'$_BRANCH_OUT', a protected branch" ;; esac
 cat >&2 <<EOF
-⛔ block-edit-on-main: refusing to edit \`$file_path\` — its repo is on main/master.
+⛔ block-edit-on-main: refusing to edit \`$file_path\` — its repo is on $on.
 (file: $file_real — repo: $repo_real)
 
 Feature work must go in a worktree per CLAUDE.md. To start one:

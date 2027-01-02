@@ -76,7 +76,7 @@ function switchOff(c: Listed, runs: Start[]): string {
   if (s.kind === "env") return `Start the agent with ${s.keys.map((k) => `${k}=1`).join(" ")}. It is off until you close that session.`;
   if (s.kind === "plugin") return `Switch off the plugin ${(plugins.length ? plugins : [s.key]).join(" and ")} in the settings of the agent. The other checks of that plugin go with it.`;
   if (s.key === "packs") return `Take "${s.value}" out of the packs in .himmel/config.json or .himmel/packs.conf of your project.`;
-  if (s.key === "protectedBranches") return "Name the branches to protect under protectedBranches in .himmel/config.json of your project. A branch you do not name is not protected.";
+  if (s.key === "protectedBranches") return "It stays on for main and master. Name further branches to protect under protectedBranches in .himmel/config.json of your project.";
   return `Set ${s.key} to "off" in .himmel/config.json of your home folder.`;
 }
 
