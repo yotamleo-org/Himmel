@@ -121,7 +121,7 @@ def start(branch, commit, request, writer):
         stop("no reviewer of your own is set")
     if git("rev-parse", "--verify", "-q", f"refs/heads/{branch}", ok=(0, 1)) != commit:
         stop(f"{commit} is not the last full commit of the branch {branch}")
-    if not MODEL.fullmatch(writer):
+    if not MODEL.fullmatch(re.sub(r"\[[A-Za-z0-9]+\]$", "", writer)):
         stop(f"{writer} is no exact model name of the one who wrote the change")
     path = find(name)
     text, model = read_file(path, config("himmel.reviewerModel"))

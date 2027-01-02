@@ -122,6 +122,9 @@ say t4 gpt-9-y "none
 $head" other
 is "a later answer of the same agent to another request does not count" "$(own answer "$number" t4)" "a.txt:1: wrong
 rc 1"
+has "the writer's name may say its size" "$(own start work "$head" "$tmp/request" 'claude-a-1[1m]')" "gpt-9-y other family"
+own drop "$(ls .git/himmel-review)" > /dev/null
+has "a nickname of the writer is refused" "$(own start work "$head" "$tmp/request" opus)" "opus is no exact model name"
 begin
 has "a second review of the same branch waits for the first" "$(own start work "$head" "$tmp/request" claude-a-1)" "review $number of this branch has no answer yet"
 is "and the first keeps its folder" "$(ls .git/himmel-review)" "$number"
