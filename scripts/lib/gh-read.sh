@@ -138,7 +138,7 @@ _ghr_run() {
 }
 
 _ghr_rl() {
-    ( . "$_GHR_HERE/gh-quota.sh" 2>/dev/null && ghq_is_rate_limited "$(cat "$1" 2>/dev/null)" )  # read-sink-ok: our own mktemp buffer
+    ( . "$_GHR_HERE/gh-quota.sh" 2>/dev/null && ghq_is_rate_limited "$(cat "$1" 2>/dev/null)" )
 }
 
 _ghr_plan() {
@@ -309,7 +309,7 @@ gh_read() {
         _ghr_used main "$@"
         _ghr_run "$@" 2>"$errf"
         rc=$?
-        cat "$errf" >&2  # read-sink-ok: our own mktemp buffer
+        cat "$errf" >&2
         _ghr_note main "$rc" "$errf" "$@"
         rm -f "$errf"
         return "$rc"
@@ -361,16 +361,16 @@ gh_read() {
                 if [ "$why" = rl ]; then case "$own " in *" $name "*) spent=1 ;; esac; fi
                 continue
             fi
-            cat "$outf"; rm -f "$outf"  # read-sink-ok: our own mktemp buffer
-            cat "$errf" >&2  # read-sink-ok: our own mktemp buffer
+            cat "$outf"; rm -f "$outf"
+            cat "$errf" >&2
             _ghr_note "$name" "$rc" "$errf" "$@"
             rm -f "$errf"
             return "$rc"
         done
     done
     if [ -n "$rlseen" ] && [ -n "$last" ]; then
-        cat "$outf"; rm -f "$outf"  # read-sink-ok: our own mktemp buffer
-        cat "$errf" >&2  # read-sink-ok: our own mktemp buffer
+        cat "$outf"; rm -f "$outf"
+        cat "$errf" >&2
         _ghr_note "$last" "$rc" "$errf" "$@"
         rm -f "$errf"
         return "$rc"
@@ -396,7 +396,7 @@ gh_read() {
     fi
     _ghr_run "$@" 2>"$errf"
     rc=$?
-    cat "$errf" >&2  # read-sink-ok: our own mktemp buffer
+    cat "$errf" >&2
     _ghr_note main "$rc" "$errf" "$@"
     rm -f "$errf"
     return "$rc"

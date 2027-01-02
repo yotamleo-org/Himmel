@@ -1080,7 +1080,7 @@ if [ -n "$dm_commit" ]; then
     : > "$work/dm.specs" || io_fail "creating the candidate pathspecs"
     while IFS= read -r dm_c; do
         [ -z "$dm_c" ] || printf ':(literal)%s\0' "$dm_c" >> "$work/dm.specs" || io_fail "writing a candidate pathspec"
-    done < "$dm_cand"  # read-sink-ok: the --candidates path list of this mode, read as literal pathspecs; a path that matches is printed as a hit, nothing else is
+    done < "$dm_cand"
     if [ -s "$work/dm.specs" ]; then
         while IFS= read -r dm_t; do
             [ -n "$dm_t" ] || continue
@@ -1099,7 +1099,7 @@ if [ -n "$dm_commit" ]; then
             xargs -0 -n 400 bash -c 'git grep -l -z -E -f "$0" "$1" -- "${@:2}"; r=$?; [ "$r" -le 1 ] || exit 255' "$pats" "$head_sha" < "$work/dm.specs" > "$work/dm.hits" || dm_rc=$?
             [ "$dm_rc" -eq 0 ] || io_fail "the direct-match grep"
             LC_ALL=C tr '\0' '\n' < "$work/dm.hits" | sed "s|^${head_sha}:||" | awk -v t="$dm_t" 'NF && $0 != t { printf "%s\t%s\n", $0, t }'
-        done < "$dm_targets"  # read-sink-ok: the --targets path list of this mode, used as grep needles and echoed as the target column of each hit
+        done < "$dm_targets"
     fi
     exit 0
 fi
@@ -1177,7 +1177,7 @@ read_blobs() {
         printf '%s:%s\n' "$head_sha" "$p" >> "$dir.req" || io_fail "listing the files to read"
         n=$((n + 1))
         blob_args[n]=$n
-    done < "$list"  # read-sink-ok: a hit list this script wrote in its own scratch folder; each line is only sent to git as <head>:<path>
+    done < "$list"
     [ "$n" -gt 0 ] || return 0
     rm -rf "$dir"
     mkdir "$dir" || io_fail "creating the scratch tree of files to read"
@@ -2064,7 +2064,7 @@ if [ -n "$paths_file" ]; then
         else
             printf '%s\t\n' "$query" || io_fail "writing an empty batch result"
         fi
-    done < "$paths_file" # read-sink-ok: explicit operator-selected query input; regular/readable/non-symlink checked, parsed only as literal paths
+    done < "$paths_file"
     exit 0
 fi
 

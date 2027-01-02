@@ -406,7 +406,7 @@ bash "$HERE/reply-readback.sh" gate || exit 3
 _go_quota_report() {
     local tok="" bucket="" why=""
     [ -n "${1:-}" ] && [ -s "$1" ] || return 1
-    read -r tok bucket why < "$1" 2>/dev/null || true  # read-sink-ok: our own mktemp refused file, never caller text
+    read -r tok bucket why < "$1" 2>/dev/null || true
     [ -n "$why" ] || return 1
     # shellcheck disable=SC2031  # tok, bucket and why are read above in this function, not in a subshell
     (

@@ -109,7 +109,7 @@ python3"
   fi
   while IFS= read -r py; do
     [ -n "$py" ] || continue
-    "$py" -I -c "$prog" < "$1" 2> /dev/null && return 0 # read-sink-ok: $1 is the sweep's own plan list in its mktemp dir, never a caller path
+    "$py" -I -c "$prog" < "$1" 2> /dev/null && return 0
   done <<EOF
 $cands
 EOF
@@ -436,7 +436,6 @@ is_shell() {
       return 1
     fi
   fi
-  # read-sink-ok: $src is a path from the PR's own git diff or tracked tree (or its base copy), read for its first line only and never echoed
   IFS= read -r first 2> /dev/null < "$src"
   case "$first" in '#!'*sh* | '#!'*cbsd*) return 0 ;; esac
   return 1

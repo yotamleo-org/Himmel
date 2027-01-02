@@ -244,7 +244,7 @@ scan_shapes() {
 readable_script() {
     local p=$1
     [ -f "$p" ] && [ -r "$p" ] || return 1
-    [ "$(wc -c <"$p" 2>/dev/null | tr -d ' ')" -le 1048576 ] 2>/dev/null || return 1  # read-sink-ok: a script the command itself runs, only sized and matched for load shapes, never sent anywhere
+    [ "$(wc -c <"$p" 2>/dev/null | tr -d ' ')" -le 1048576 ] 2>/dev/null || return 1
     grep -Iq . "$p" 2>/dev/null || return 1
     unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_PREFIX GIT_IMPLICIT_WORK_TREE GIT_GRAFT_FILE GIT_REPLACE_REF_BASE GIT_SHALLOW_FILE GIT_CONFIG GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT
     if command -v git >/dev/null 2>&1 &&

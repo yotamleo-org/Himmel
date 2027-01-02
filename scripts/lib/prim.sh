@@ -69,7 +69,6 @@ with_lock() (
         esac
         if ! kill -0 "$prim_owner" 2>/dev/null; then
             prim_current=''
-            # read-sink-ok: explicit lock-file API reads the caller-selected PID record in a caller-controlled directory.
             IFS= read -r prim_current 2>/dev/null < "$prim_lock" || continue
             [ "$prim_current" = "$prim_owner" ] || continue
             printf 'with_lock: dead or inaccessible owner in %s; explicit recovery required\n' "$prim_lock" >&2

@@ -214,7 +214,7 @@ ledger_grep() {
     shift
     for p in "$@"; do
         if [ "${READY_CHECK_LEDGER_PREFILTER:-1}" = 0 ] || ! [[ $p =~ ^([A-Za-z0-9._/@+=-]+|pr:[0-9]+)$ ]]; then
-            cat -- "$f" # read-sink-ok: the CR ledger path the caller resolved
+            cat -- "$f"
             return 0
         fi
         if [[ $p == pr:* ]]; then
@@ -225,7 +225,7 @@ ledger_grep() {
         q=${q//+/\\+}
         pargs+=(-e "$q" -e "${q//\//\\\\/}")
     done
-    [ "${#pargs[@]}" -gt 0 ] || { cat -- "$f"; return 0; } # read-sink-ok: the CR ledger path the caller resolved
+    [ "${#pargs[@]}" -gt 0 ] || { cat -- "$f"; return 0; }
     LC_ALL=C grep -aiE "${pargs[@]}" -- "$f" || [ "$?" -eq 1 ]
 }
 
@@ -277,7 +277,7 @@ _rcd_report() {
             [ -z "$2" ] || [ -z "$3" ] || ghq_mark_blocked "$2" "$3" ready-check.sh "$bucket" "$why"
         ) || true
         first=0
-    done < "$1"  # read-sink-ok: our own mktemp refused file, never caller text
+    done < "$1"
     [ "$first" -eq 0 ]
 }
 
@@ -398,7 +398,7 @@ if [ -z "${_READY_CHECK_ARMED:-}" ]; then
                 _rcd_cut_line
                 exit 2
             fi
-            cat "$rcd_buf"; cat "$rcd_err" >&2  # read-sink-ok: our own mktemp buffers
+            cat "$rcd_buf"; cat "$rcd_err" >&2
             rm -f "$rcd_ref" "$rcd_buf" "$rcd_err"
             exit "$rcd_rc"
         fi
@@ -600,7 +600,7 @@ opt_reads_start() {
     [ -z "$rc_opt_reads" ] || : > "$rc_opt_reads"
 }
 opt_reads_count() {
-    [ ! -s "$rc_opt_reads" ] || [ -z "${_RCD_REFUSED:-}" ] || cat "$rc_opt_reads" >> "$_RCD_REFUSED"  # read-sink-ok: our own mktemp buffer
+    [ ! -s "$rc_opt_reads" ] || [ -z "${_RCD_REFUSED:-}" ] || cat "$rc_opt_reads" >> "$_RCD_REFUSED"
 }
 crf_hold_note() {
     local lib; lib="$(cd "$SELF_DIR/../../lib" && pwd)/cr-first-release.sh"
@@ -867,7 +867,7 @@ blocked_by() {
     esac
     rs_err=$(mktemp "${TMPDIR:-/tmp}/ready-check-blocked.XXXXXX" 2>/dev/null) || { echo "       blocked by: unknown (no scratch file)"; return 0; }  # prim-ok: removed on every path below
     # shellcheck disable=SC2016  # the body expands in the child shell
-    if ! rset=$(env -u GH_READ_REFUSED_FILE "$tb" -k 5 30 bash -c '. "$1" >/dev/null 2>&1 || exit 3; ts_required_set "$2"' _ "$SELF_DIR/../../lib/ticket-status.sh" "$base" 2>"$rs_err"); then  # read-sink-ok: $1 is the own lib path built from this script dir
+    if ! rset=$(env -u GH_READ_REFUSED_FILE "$tb" -k 5 30 bash -c '. "$1" >/dev/null 2>&1 || exit 3; ts_required_set "$2"' _ "$SELF_DIR/../../lib/ticket-status.sh" "$base" 2>"$rs_err"); then
         why=$(head -n 1 "$rs_err" | tr -cd '[:print:]' | cut -c1-120)
         lines="       blocked by: unknown (the required checks of $base are unreadable${why:+: $why})"
     fi
@@ -1460,7 +1460,7 @@ c25e_run() {
     : > "$d/proof" || { c25e_fail "scratch unavailable"; return 1; }
     for key in $ev_keys; do
         [ "$ev_unread_proof" != "$key" ] && [ -f "$d/$key.proof" ] || { c25e_fail "unread proof $key"; return 1; }
-        { cat "$d/$key.proof" && printf '\n'; } >> "$d/proof" || { c25e_fail "unread proof $key"; return 1; } # read-sink-ok: our own mktemp snapshot
+        { cat "$d/$key.proof" && printf '\n'; } >> "$d/proof" || { c25e_fail "unread proof $key"; return 1; }
     done
     pr_fetch || { c25e_fail "unread head ($pr_mb_err)"; return 1; }
     pr_name_status || { c25e_fail "unread changes"; return 1; }
@@ -2317,7 +2317,7 @@ check_outside_pr() {
         # shellcheck disable=SC2016  # the body expands in the child shell
         o_cr=$(env -u GH_READ_REFUSED_FILE -u CR_OK_DESC_RE -u CR_SKIP_DESC_RE -u CR_BOT_USER_ID -u CR_STATUS_CONTEXT GH_CMD="$GH" \
             "$_TIMEOUT_BIN" -k 5 20 bash -c '. "$1" 2>/dev/null || exit 3; cr_signal_state "$2" "$3" "$4"' \
-            _ "$o_lib/coderabbit-signal.sh" "$owner" "$repo" "$SHA" 2>/dev/null </dev/null) || o_cr="unreadable"  # read-sink-ok: $1 is this checkout's own lib path
+            _ "$o_lib/coderabbit-signal.sh" "$owner" "$repo" "$SHA" 2>/dev/null </dev/null) || o_cr="unreadable"
         case "$o_cr" in
             success) echo "[PASS] 16h. CodeRabbit reviewed $o_h7 (success)" ;;
             failure|error) o16_fail h "CodeRabbit at $o_h7 is $o_cr, want success: fix the finding it posted, or comment \`@coderabbitai review\` on the PR and wait for the status at $o_h7" ;;

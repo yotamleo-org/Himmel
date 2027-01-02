@@ -109,7 +109,7 @@ else
 fi
 [ "$BRANCH_RC" -eq 0 ] || BRANCH=""
 CRD_REFUSED_TOK=""
-[ ! -s "${GH_READ_REFUSED_FILE:-}" ] || read -r CRD_REFUSED_TOK _ < "$GH_READ_REFUSED_FILE" || true  # read-sink-ok: our own mktemp buffer
+[ ! -s "${GH_READ_REFUSED_FILE:-}" ] || read -r CRD_REFUSED_TOK _ < "$GH_READ_REFUSED_FILE" || true
 if [ -z "$BRANCH" ]; then
     crd_report() {
         (
@@ -127,7 +127,7 @@ if [ -z "$BRANCH" ]; then
         echo "cr-disposition: reading PR #$PR's head branch timed out after ${CRD_T}s; nothing was judged" >&2
         exit 2
     fi
-    if ( . "$HERE/../../lib/gh-quota.sh" 2>/dev/null && ghq_is_rate_limited "$(cat "$GH_ERRF" 2>/dev/null)" ); then  # read-sink-ok: our own mktemp buffer
+    if ( . "$HERE/../../lib/gh-quota.sh" 2>/dev/null && ghq_is_rate_limited "$(cat "$GH_ERRF" 2>/dev/null)" ); then
         [ "$GH_ERRF" = /dev/null ] || rm -f "$GH_ERRF" "$GH_ERRF.refused"
         crd_report rate-limit
         echo "cr-disposition: GitHub rate limit hit reading PR #$PR's head branch; retry after the quota returns" >&2

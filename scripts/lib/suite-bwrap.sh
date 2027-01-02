@@ -115,7 +115,7 @@ _sb_net_host_reason() { if _sb_rented; then printf 'rented machine'; else _sb_gl
 
 _sb_has_overlay_header() {
   [ -f "$1" ] || return 1
-  head -n 30 -- "$1" 2>/dev/null | grep -Eq '^# suite-sandbox: git-overlay[[:space:]]*$'  # read-sink-ok: the suite file the caller runs, matched for one header line and never echoed
+  head -n 30 -- "$1" 2>/dev/null | grep -Eq '^# suite-sandbox: git-overlay[[:space:]]*$'
 }
 
 suite_bwrap_decide() {

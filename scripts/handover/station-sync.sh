@@ -173,7 +173,7 @@ elif [ -n "$PR" ]; then
              mkdir -p "$(dirname "$STATE")" 2>/dev/null && echo "BEHIND:unverified${WATCH_MARK:+,$WATCH_MARK}${owed_before:+,$owed_before}${cui_waiting:+,config_ui-waiting}" > "$STATE" 2>/dev/null
              echo "STATION=failed:gh-pr-view"; exit 0; }
 elif [ "$FILES" = "-" ]; then paths="$(cat)"
-else paths="$(cat "$FILES")" || usage  # read-sink-ok: caller-supplied changed-paths list matched only against fixed case globs to pick update steps, never printed or used as a prompt
+else paths="$(cat "$FILES")" || usage
 fi
 
 want=""; bridge=""; cui=""; pr_base=""; pr_oid=""

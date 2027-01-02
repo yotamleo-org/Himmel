@@ -39,7 +39,7 @@ project_excepts() {
 read_local() {
   local c=""
   if [ -f "$1" ]; then
-    c=$(cat "$1") || die "cannot read $1" # read-sink-ok: a project's settings.local.json
+    c=$(cat "$1") || die "cannot read $1"
   fi
   [ -n "$(printf '%s' "$c" | tr -d '[:space:]')" ] || c='{}'
   printf '%s' "$c" | jq -ce 'select(type == "object")' 2>/dev/null || die "$1 is not a JSON object -- left as it is"

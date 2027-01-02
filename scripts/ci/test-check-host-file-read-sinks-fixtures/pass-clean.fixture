@@ -1,3 +1,0 @@
-# fixture, not executable
-echo hi
-echo "arg is $1"

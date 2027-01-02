@@ -1,5 +1,0 @@
-# fixture, not executable
-echo hi
-out=$1
-out=$(mktemp) env true
-cat "$out"

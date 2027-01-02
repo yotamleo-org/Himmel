@@ -61,7 +61,6 @@ set_sides() {
 work=$(mktemp -d "${TMPDIR:-/tmp}/delta-class.XXXXXX") || trust "cannot make a scratch directory" # prim-ok: a read-only classifier's scratch dir, removed by the EXIT trap
 trap 'rm -rf "$work"' EXIT
 
-# read-sink-ok: the path is a verdict file the chief names; the classifier only parses it and prints one word
 verdict_line() { tr -d '\r' < "$1" | awk '/^## Verdict[[:space:]]*$/ { p = 1; next } p && NF { print; exit }'; }
 # shellcheck disable=SC2016  # the backticks are literal verdict-line text, not a command substitution
 verdict_word() { verdict_line "$1" | sed -nE 's/^\*\*(GO|NO-GO)\*\* for head `[0-9a-f]{40}`\.?$/\1/p'; }
@@ -97,7 +96,7 @@ if [ -n "$QID" ]; then
             grep -qx 'delta: no-op' "$f" || continue
             [ "$(verdict_head "$f")" = "$J" ] || continue
             [ "$(verdict_word "$f")" = GO ] || trust "delta-noop record $f is not a GO"
-            d=$(tr -d '\r' < "$f" | sed -nE 's/^delta-judged: ([0-9a-f]{40})$/\1/p') # read-sink-ok: the path is a verdict file in the qid's dir; the classifier only parses it
+            d=$(tr -d '\r' < "$f" | sed -nE 's/^delta-judged: ([0-9a-f]{40})$/\1/p')
             [ -n "$d" ] && [ "$(printf '%s\n' "$d" | wc -l)" -eq 1 ] || trust "delta-noop record $f names no single delta-judged head"
             [ -z "$JR" ] || [ "$JR" = "$d" ] || trust "delta-noop records for $J name different judged heads"
             JR=$d

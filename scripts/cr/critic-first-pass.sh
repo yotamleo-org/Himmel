@@ -238,7 +238,6 @@ _cfp_launch_provider() {
         _cfp_reg="$( . "$SCRIPT_DIR/../lib/critics-config.sh" 2>/dev/null && critics_config_resolve "$SCRIPT_DIR" 2>/dev/null )" || _cfp_reg=""
         _cfp_base_only=0
         if [ -z "$_cfp_reg" ]; then
-            # read-sink-ok: CRITICS_BASE_JSON is the test seam for the base registry; only a row's slug and provider are read from it
             _cfp_reg="$(cat "${CRITICS_BASE_JSON:-$SCRIPT_DIR/../handover/critics.json}" 2>/dev/null || true)"  # swallow-ok: an unreadable registry leaves the provider unset
             _cfp_base_only=1
         fi
@@ -287,10 +286,8 @@ _cfp_effort_lookup() {
     command -v node >/dev/null 2>&1 || { printf 'missing\tnode is not installed, so the registry row cannot be read\n'; return 0; }
     _el_reg="$( . "$SCRIPT_DIR/../lib/critics-config.sh" 2>/dev/null && critics_config_resolve "$SCRIPT_DIR" 2>/dev/null )" || _el_reg=""
     if [ -z "$_el_reg" ]; then
-        # read-sink-ok: CRITICS_BASE_JSON is the test seam for the base registry; only a row's effort is read from it
         _el_reg="$(cat "${CRITICS_BASE_JSON:-$SCRIPT_DIR/../handover/critics.json}" 2>/dev/null || true)"
     fi
-    # read-sink-ok: the registry this script ships in; only a row's effort is read from it
     _el_ship="$(cat "${CFP_SHIPPED_REGISTRY:-$SCRIPT_DIR/../handover/critics.json}" 2>/dev/null || true)"
     EL_REG="$_el_reg" EL_SHIP="$_el_ship" EL_SLUG="$_cfp_slug_arg" EL_MODEL="$model" node -e '
       const levels = ["none","minimal","low","medium","high","xhigh","max","ultra"];
@@ -330,7 +327,6 @@ _cfp_claude_effort() {
     if [ -z "$_cce_e" ] && command -v node >/dev/null 2>&1; then
         _cce_reg="$( . "$SCRIPT_DIR/../lib/critics-config.sh" 2>/dev/null && critics_config_resolve "$SCRIPT_DIR" 2>/dev/null )" || _cce_reg=""
         if [ -z "$_cce_reg" ]; then
-            # read-sink-ok: CRITICS_BASE_JSON is the test seam for the base registry; only the claude row's effort is read from it
             _cce_reg="$(cat "${CRITICS_BASE_JSON:-$SCRIPT_DIR/../handover/critics.json}")" || { _cce_reg=""; echo "critic-first-pass.sh: the list of reviewers could not be read, the effort falls back to medium" >&2; }
         fi
         _cce_e="$(printf '%s' "$_cce_reg" | node -e '
@@ -1012,7 +1008,6 @@ _cfp_gemini_budget() {
     command -v node >/dev/null 2>&1 || return 0
     _gb_reg="$( . "$SCRIPT_DIR/../lib/critics-config.sh" 2>/dev/null && critics_config_resolve "$SCRIPT_DIR" 2>/dev/null )" || _gb_reg=""
     if [ -z "$_gb_reg" ]; then
-        # read-sink-ok: CRITICS_BASE_JSON is the test seam for the base registry; only a row's max_budget_usd is read from it
         _gb_reg="$(cat "${CRITICS_BASE_JSON:-$SCRIPT_DIR/../handover/critics.json}" 2>/dev/null || true)"  # swallow-ok: an unreadable registry leaves no budget, which refuses the call
     fi
     printf '%s' "$_gb_reg" | GB_SLUG="$slug" node -e '
