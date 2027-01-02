@@ -258,7 +258,8 @@ gr="$WORK/records"
 mkdir -p "$gr/gates" "$gr/bin" "$gr/state"
 echo '{}' >"$gr/state/config.json"
 printf '#!/bin/sh\necho x >>"%s/jq.calls"\nexec "%s" "$@"\n' "$gr" "$(command -v jq)" >"$gr/bin/jq"
-chmod +x "$gr/bin/jq"
+printf '#!/bin/sh\necho x >>"%s/date.calls"\nexec "%s" "$@"\n' "$gr" "$(command -v date)" >"$gr/bin/date"
+chmod +x "$gr/bin/jq" "$gr/bin/date"
 yes_record() {
     jq -cn --arg g "$2" --arg p "$3" --arg d "$4" '{gate: $g, decision: "yes", account_id: "acct_1", plan: $p, date: $d, recorded_by: "operator",
         price_dollars: 7, plan_key: "plan_big", asked_at: "2026-12-01T00:00:00Z", quote_ref: "note", extra_starts: "fail", auto_topup: "off", wallet_dollars: 0}' >"$gr/gates/$1.json"
@@ -276,6 +277,10 @@ for n in 1 2 3 4 5 6 7 8 9 10 11 12 13 14; do yes_record "old-$n" oc4 trial "202
 gates boat_start_gates_missing paid100
 check "gate-records: all yeses stand, so no gate is missing" answered "1:"
 check "gate-records: nineteen records need at most twenty jq starts for a start" at_most 20
+rm -f "$gr/date.calls"
+gates boat_gate_records oc4
+check "gate-records: control: fifteen records of one gate are read" test "$rc:$(grep -c '"epoch":' "$WORK/out")" = 0:15
+check "gate-records: one start reads the dates of them all" test "$(grep -c . "$gr/date.calls")" -eq 1
 yes_record newer go-live paid100 2026-12-18T10:00:00+02:00
 both; check "gate-records: the latest record counts, with its own time zone" jq -e '.date == "2026-12-18T09:00:00Z" and .epoch == 1797584400' "$WORK/out"
 yes_record newer go-live paid100 2026-12-18T10:00:00+01:00

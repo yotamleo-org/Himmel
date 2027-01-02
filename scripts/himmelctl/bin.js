@@ -3532,6 +3532,15 @@ async function cmdInstall(args) {
   return rc;
 }
 
+async function cmdInstallAndLook(args) {
+  const rc = await cmdInstall(args);
+  if (rc === 0 && !args.dryRun && !args.declined && JSON.parse(fs.readFileSync(cachePath(), 'utf8')).scope !== 'user') {
+    const main = require('./lib/main-branch.js').look(process.cwd());
+    if (main && main.notice) console.log(`himmelctl: ${main.notice}`);
+  }
+  return rc;
+}
+
 function partitionOffboard(manifest) {
   const unwireItems = [];
   const adviseItems = [];
@@ -6420,7 +6429,7 @@ async function main() {
     return 0;
   }
   if (args.subcommand === 'install') {
-    return await provSession(() => cmdInstall(args));
+    return await provSession(() => cmdInstallAndLook(args));
   }
   if (args.subcommand === 'uninstall') {
     return await cmdUninstall(args);
