@@ -93,7 +93,7 @@ if [ "${#unknown[@]}" -gt 0 ]; then
     exit 3
 fi
 
-read -r -d '' PY <<'PYEOF' || true  # swallow-ok: read -d '' exits 1 at the end of the heredoc
+read -r -d '' PY <<'PYEOF' || true
 import datetime, importlib.util, json, os, re, sys
 
 DEDUP_S = 120
