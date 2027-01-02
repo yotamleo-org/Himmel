@@ -141,6 +141,7 @@ export async function keyTest(b: Record<string, unknown>, o: KeyOpts): Promise<A
 
 export const TO_VAULT = /These keys of this computer are not in the vault yet and are copied there:(.*)/;
 export const FROM_VAULT = /These keys have another value in the vault, which is taken; the one here is kept for 7 days:(.*)/;
+export const ONLY_VAULT = /These keys of the vault are not on this computer yet and are copied here:(.*)/;
 /** POST /api/keys/connect, after the page's password: `himmel-secrets connect`, whose question comes back as 428 with the names. */
 export async function vaultConnect(b: Record<string, unknown>, o: KeyOpts): Promise<Answer> {
   const gate = operatorCheck({ requireTty: false });
@@ -148,9 +149,9 @@ export async function vaultConnect(b: Record<string, unknown>, o: KeyOpts): Prom
   const chosen = chosenStore(), yes = b.confirmed === true;
   const r = await runChild(["bash", o.keyTool, "connect", ...(yes ? ["--yes"] : [])], { cwd: o.himmelRoot, env: o.env, timeoutMs: 180_000 });
   const names = (of: RegExp) => (of.exec(r.stdout)?.[1] ?? "").split(" ").filter(Boolean);
-  const copy = names(TO_VAULT), replace = names(FROM_VAULT);
+  const copy = names(TO_VAULT), replace = names(FROM_VAULT), fetch = names(ONLY_VAULT);
   if (r.rc === 0) return { status: 200, body: { store: chosen, copied: copy, taken: [...r.stdout.matchAll(/^took (\w+) from the vault$/gm)].map((m) => m[1]) } };
-  if (!yes && copy.length + replace.length > 0) return { status: 428, body: { error: "keys are copied or replaced only after your yes", confirm: { copy, replace } } };
+  if (!yes && copy.length + replace.length + fetch.length > 0) return { status: 428, body: { error: "keys are copied or replaced only after your yes", confirm: { copy, replace, fetch } } };
   const said = r.stderr.trim().split("\n").pop()!.replace(/^himmel-secrets: /, "");
   return { status: 409, body: { error: r.timedOut ? `${chosen} did not answer in time` : said || "the vault could not be connected" } };
 }

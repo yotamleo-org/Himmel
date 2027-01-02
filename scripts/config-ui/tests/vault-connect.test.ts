@@ -3,7 +3,7 @@ import { test, expect, beforeEach, afterEach, setDefaultTimeout } from "bun:test
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { FROM_VAULT, TO_VAULT } from "../keys";
+import { FROM_VAULT, ONLY_VAULT, TO_VAULT } from "../keys";
 import { startServer } from "../server";
 import { OPERATOR_CLEAN, sessionStub } from "./session-stub";
 
@@ -27,11 +27,13 @@ beforeEach(async () => {
   const tool = join(dir, "key-tool");
   writeFileSync(tool, `#!/usr/bin/env bash
 echo "$*" >>"${ran}"
-[ ! -e "${dir}/refuse" ] || { echo "himmel-secrets: 1password: refused ***" >&2; exit 2; }
+[ ! -e "${dir}/refuse" ] || { echo "himmel-secrets: 1password says: refused ***" >&2; exit 2; }
 echo 'These keys of this computer are not in the vault yet and are copied there: A_KEY B_KEY'
 echo 'These keys have another value in the vault, which is taken; the one here is kept for 7 days: C_KEY'
+echo 'These keys of the vault are not on this computer yet and are copied here: D_KEY'
 [ "\${2:-}" = --yes ] || { echo 'himmel-secrets: no key was moved' >&2; exit 2; }
 echo 'took C_KEY from the vault'
+echo 'took D_KEY from the vault'
 `);
   chmodSync(tool, 0o755);
   b = await boot(tool);
@@ -59,12 +61,12 @@ const ring = () => readFileSync(join(dir, "keyring.tsv"), "utf8");
 
 test("the question comes back with the names, and only a yes moves keys", async () => {
   const ask = await b.post("/api/keys/connect", { password: b.password });
-  expect({ status: ask.status, confirm: ask.body.confirm }).toEqual({ status: 428, confirm: { copy: ["A_KEY", "B_KEY"], replace: ["C_KEY"] } });
+  expect({ status: ask.status, confirm: ask.body.confirm }).toEqual({ status: 428, confirm: { copy: ["A_KEY", "B_KEY"], replace: ["C_KEY"], fetch: ["D_KEY"] } });
   const done = await b.post("/api/keys/connect", { password: b.password, confirmed: true });
-  expect({ status: done.status, body: done.body }).toEqual({ status: 200, body: { store: "1password", copied: ["A_KEY", "B_KEY"], taken: ["C_KEY"] } });
+  expect({ status: done.status, body: done.body }).toEqual({ status: 200, body: { store: "1password", copied: ["A_KEY", "B_KEY"], taken: ["C_KEY", "D_KEY"] } });
   expect(readFileSync(ran, "utf8")).toBe("connect\nconnect --yes\n");
   const tool = readFileSync(join(import.meta.dir, "../../lib/himmel-secrets"), "utf8");
-  for (const sentence of [TO_VAULT, FROM_VAULT]) expect(tool).toMatch(sentence);
+  for (const sentence of [TO_VAULT, FROM_VAULT, ONLY_VAULT]) expect(tool).toMatch(sentence);
 });
 
 test("without the password, or on a server that an agent started, nothing runs", async () => {
@@ -82,7 +84,7 @@ test("without the password, or on a server that an agent started, nothing runs",
 test("a vault that refuses is said in its own words", async () => {
   writeFileSync(join(dir, "refuse"), "");
   const r = await b.post("/api/keys/connect", { password: b.password, confirmed: true });
-  expect({ status: r.status, error: r.body.error }).toEqual({ status: 409, error: "1password: refused ***" });
+  expect({ status: r.status, error: r.body.error }).toEqual({ status: 409, error: "1password says: refused ***" });
 });
 
 test("the vault's token goes into the keyring, and with a locked keyring nowhere", async () => {
