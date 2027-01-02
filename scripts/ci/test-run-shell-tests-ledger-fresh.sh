@@ -68,7 +68,9 @@ scripts/cr/test-critic-panel-fallback.sh	33
 scripts/cr/test-critic-panel.sh	263
 scripts/cr/test-dependabot-go.sh	9
 scripts/cr/test-finding-reraise.sh	50
-scripts/cr/test-impacted-suites-b.sh	295
+scripts/cr/test-impacted-suites-b.sh	120
+scripts/cr/test-impacted-suites-c.sh	110
+scripts/cr/test-impacted-suites-d.sh	130
 scripts/cr/test-impacted-suites.sh	191
 scripts/cr/test-ledger-append.sh	108
 scripts/cr/test-panel-first-pass.sh	174

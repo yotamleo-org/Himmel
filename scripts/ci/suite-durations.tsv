@@ -1372,7 +1372,9 @@ scripts/codex/test-codex-profiles.sh	52
 scripts/cr/test-clear-review-marker-shellcheck.sh	17
 scripts/cr/test-critic-pair.sh	55
 scripts/cr/test-critic-panel-pair.sh	336
-scripts/cr/test-impacted-suites-b.sh	295
+scripts/cr/test-impacted-suites-b.sh	120
+scripts/cr/test-impacted-suites-c.sh	110
+scripts/cr/test-impacted-suites-d.sh	130
 scripts/cr/test-pr-check-offbox.sh	60
 scripts/cr/test-pr-check-offbox-b.sh	160
 scripts/cr/test-pr-check-offbox-c.sh	150
