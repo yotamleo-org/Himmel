@@ -613,6 +613,14 @@ while [ "$#" -gt 0 ]; do
     esac
 done
 
+if [ "$NAME_GIVEN" -eq 1 ]; then
+    # The guards know a chief by this ending; the user need not.
+    case "$(slugify "$NAME")" in
+        ''|chief|*-chief) ;;
+        *) NAME="$NAME-chief" ;;
+    esac
+fi
+
 [ "$DRY_RUN" -ne 1 ] || export SUBAGENT_CAPS_LAZY=1
 # shellcheck source=../../lib/subagent-caps.sh
 . "$HERE/../../lib/subagent-caps.sh"
@@ -882,12 +890,8 @@ fi
 case "$name" in
     chief|*-chief) ;;
     *)
-        if [ "$NAME_GIVEN" -eq 1 ]; then
-            name="$name-chief"
-        else
-            err "the page's name '$name' is not a chief's: it must be 'chief' or end in '-chief'; pass --name for a chief of another name"
-            exit 1
-        fi ;;
+        err "the page's name '$name' is not a chief's: it must be 'chief' or end in '-chief'"
+        exit 1 ;;
 esac
 date="$(date +%F)"
 successor_date="$date"
