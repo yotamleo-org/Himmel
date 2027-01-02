@@ -130,9 +130,12 @@ install "$p2" --from-profile "$work/profile2.json" || { cat "$work/out" >&2; fai
 [ "$(cd "$theirs" && find . -type f ! -path './Agent notes/*' -exec "$_SHA256_CMD" {} + | LC_ALL=C sort)" = "$all" ] || fail "e: a file of the vault changed"
 ok "e: a folder Himmel of the user's own is never used; another name works"
 
-in_project "$p2" vault connect "$vault" --with-search || { cat "$work/out" >&2; fail "f: vault connect failed"; }
+in_project "$p2" vault connect "$vault" --read Diary --with-search || { cat "$work/out" >&2; fail "f: vault connect failed"; }
 [ "$(connected "$p2")" = "$vault/Himmel/projects/p2" ] || fail "f: connected to $(connected "$p2")"
-grep -q "^collection add $vault --name my-notes-" "$work/qmd.log" || fail "f: the vault was not given to the search: $(cat "$work/qmd.log")"
+grep -q "^collection add $vault/Diary --name diary-" "$work/qmd.log" || fail "f: the picked folder was not given to the search: $(cat "$work/qmd.log")"
+grep -q "^collection add $vault/Himmel/projects/p2/sessions --name sessions-" "$work/qmd.log" || fail "f: the session notes were not given to the search"
+grep -qE "^collection add $vault --name" "$work/qmd.log" && fail "f: the whole vault was given to the search"
+for step in update embed; do grep -q "^$step -c diary-" "$work/qmd.log" || fail "f: the search did not $step the folder"; done
 new_repo "$work/p3"
 in_project "$work/p3" vault connect "$vault" && fail "f: a project without himmel was connected"
 [ ! -e "$work/p3/.claude" ] || fail "f: the refused connect wrote into the project"
@@ -144,6 +147,8 @@ jq -e '[.hooks.SessionEnd[]?, (.hooks.SessionStart[]?.hooks[]? | select(.command
 [ "$(connected "$p1")" = "$vault/Himmel/projects/p1" ] || fail "g: the other project lost its vault"
 { [ -f "$note" ] && [ "$(sums "$vault")" = "$before" ]; } || fail "g: the vault changed"
 ok "g: disconnect changes this project only and leaves the vault as it is"
+
+grep -q "^collection remove diary-" "$work/qmd.log" || fail "g: the folder is still in the search"
 
 hint() {
   local cmd
@@ -161,6 +166,13 @@ said "- Earlier sessions of this project: $vault/Himmel/projects/p1/sessions" "h
 said "I use pnpm" "h: the user's own page is not read, or the second connect wrote over it"
 [ "$(grep -c 'Notes of the user' "$work/out")" -eq 1 ] || fail "h: a folder is named twice"
 [ "$(sums "$vault")" = "$before" ] || fail "h: a file of the vault changed"
+in_project "$p1" vault connect "$vault" --read Diary --with-search || { cat "$work/out" >&2; fail "h: connect with the search failed"; }
+hint "$p1" h
+: > "$work/qmd.log"
+ask=$(sed -n 's/^- To find a note by its meaning: \(.*\)"<question>"$/\1/p' "$work/out")
+[ -n "$ask" ] || fail "h: the agent is not told how to search"
+eval "$ask 'when is the dentist'" || fail "h: the search failed"
+grep -qE '^query -c sessions-[0-9a-f]+ -c diary-[0-9a-f]+ when is the dentist$' "$work/qmd.log" || fail "h: the search is not kept to this project's folders: $(cat "$work/qmd.log")"
 ok "h: a session starts with the picked folder, the earlier sessions and the user's own page"
 
 twin="$work/elsewhere/p1"; mkdir -p "${twin%/*}"; new_repo "$twin"

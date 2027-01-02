@@ -181,8 +181,8 @@ commands:
                           remote they stay in ~/Notes/Himmel, unless --team.
                           --read: a folder agents may read, as often as needed;
                           --pull: get the team's newest notes when a session
-                          starts; --no-sessions: only look up; --with-search also
-                          lets agents search the whole vault
+                          starts; --no-sessions: only look up; --with-search:
+                          agents search these folders by meaning, on this computer
   vault disconnect        takes the connection out of this project; the vault
                           stays as it is, with the notes written so far
   ensure                  converge this target toward its desired manifest state:
@@ -3095,7 +3095,7 @@ function vaultPreview({ plan: p, search }) {
   lines.push(`Nothing else in ${p.vault} is changed.`);
   if (p.read.length > 0) lines.push(`Agents in this project may read there: ${p.read.join(', ')}.`);
   if (p.pull) lines.push(`When a session starts, git pull gets the newest notes, only if that needs no merge.`);
-  if (search) lines.push('The local search reads the whole vault.');
+  if (search) lines.push('The local search reads these folders and the session notes, and nothing else. The first time it loads its models, about 3 GB.');
   return `notes vault: ${lines.join(' ')}`;
 }
 
@@ -3106,9 +3106,9 @@ function connectOwnVault({ plan, source, name, search }, project) {
     return 1;
   }
   console.log(`himmelctl: connected ${r.folder}. To undo it, in this project: himmelctl vault disconnect`);
-  if (search && !vaultsLib.addToSearch(plan.vault)) {
-    const again = ['himmelctl', 'vault', 'connect', shellQuote(source), ...(name ? ['--name', shellQuote(name)] : []), '--with-search'];
-    console.error(`himmelctl: the local search does not hold ${plan.vault} yet. Try again in this project: ${again.join(' ')}`);
+  if (search && !vaultsLib.addToSearch(plan, r)) {
+    const again = ['himmelctl', 'vault', 'connect', shellQuote(source), ...plan.read.flatMap((f) => ['--read', shellQuote(f)]), ...(plan.team ? ['--team'] : []), ...(plan.pull ? ['--pull'] : []), ...(plan.sessions ? [] : ['--no-sessions']), ...(name ? ['--name', shellQuote(name)] : []), '--with-search'];
+    console.error(`himmelctl: the local search does not hold these notes yet. Try again in this project: ${again.join(' ')}`);
     return 1;
   }
   return 0;

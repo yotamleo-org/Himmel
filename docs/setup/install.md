@@ -47,8 +47,8 @@ Show me what it leaves. Move it to ~/himmel-leftovers only after I agree, and de
 
 2. Ask me about my projects. Each is a git repository with at least one commit.
 a) Which projects get Himmel?
-b) Only if I have Claude Code, for each one: should a short note of every Claude Code session go into a notes vault I already have? Show me the vaults Obsidian knows, with name and folder: they stand in ~/Library/Application Support/obsidian/obsidian.json on a Mac and in ~/.config/obsidian/obsidian.json on Linux. I can also name another folder, or none. Two projects can have two vaults. Before I answer, tell me: Himmel adds one folder named Himmel to the vault, the session notes go in there, and my own notes stay as they are. If the vault already has a folder of that name that is mine, ask me for another name.
-c) Only if I picked a vault in b), once: do I want a local search that can find things in my notes? It downloads about 3 GB and keeps a small server running on this computer. It only reads the vault. If I say yes, add --with-search to the install command in step 5, and to the command there that connects the vault. If I pick no vault, leave the search out and tell me that --with-search adds it later.
+b) Only if I have Claude Code, for each one: should a short note of every Claude Code session go into a notes vault I already have? Show me the vaults Obsidian knows, with name and folder: they stand in ~/Library/Application Support/obsidian/obsidian.json on a Mac and in ~/.config/obsidian/obsidian.json on Linux. I can also name another folder, or none. Two projects can have two vaults. Before I answer, tell me: Himmel adds one folder named Himmel to the vault, the session notes go in there, and my own notes stay as they are. If the vault already has a folder of that name that is mine, ask me for another name. Then ask which folders of the vault my agents may look into; none is fine.
+c) Only if I picked a vault in b), once: do I want a local search that can find things in my notes? It downloads about 3 GB and keeps a small server running on this computer. It only reads the folders I picked and the session notes. If I say yes, add --with-search to the install command in step 5, and to the command there that connects the vault. If I pick no vault, leave the search out and tell me that --with-search adds it later.
 Show me the answers as a table and let me confirm them.
 
 3. Get the tools that are missing: node, jq, python3, gitleaks, shfmt. On a Mac, with Homebrew (if it is missing, show me how to install it from https://brew.sh first):
@@ -69,7 +69,7 @@ After my yes, install. The first time can take a quarter of an hour: run it in t
     node ~/himmel/scripts/himmelctl/bin.js install --scope project
 Only if this project has a vault:
     node ~/himmel/scripts/himmelctl/bin.js vault connect "<your-vault>"
-Commit it. Use the real name of the main branch, and look at the file list first: nothing private in it.
+Add --read "<folder>" to that line for each folder my agents may look into. Commit it. Use the real name of the main branch, and look at the file list first: nothing private in it.
     git switch -c chore/install-himmel
     git add -A
     git commit -m "chore: install himmel #1"
@@ -310,8 +310,9 @@ node ~/himmel/scripts/himmelctl/bin.js vault connect "<your-vault>"
 
 Himmel adds one folder to the vault, `Himmel`, and the session notes go in there. It moves, renames, changes
 and deletes nothing else. If you already have a folder of that name, nothing is written until you choose
-another one with `--name <folder>`. With `--with-search`, your agents can also search the whole vault; that needs the
-local search from `install --with-search`.
+another one with `--name <folder>`. With `--read <folder>` you name the folders in it that your
+agents may look into. With `--with-search`, they search these folders and the session notes by meaning; that
+needs the local search from `install --with-search`.
 
 To undo it, run `himmelctl vault disconnect` in the project. The vault stays as it is, with the notes
 written so far. An uninstall leaves it alone too.

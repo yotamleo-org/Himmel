@@ -146,6 +146,7 @@ function connect(project, p) {
     if (late.error || picked.error) return { error: late.error || picked.error };
   }
   let folder = p.vault;
+  let file = null;
   if (p.state !== 'template') {
     own(p.home);
     makeOnce(path.join(p.home, 'For all projects.md'), PERSONAL);
@@ -155,8 +156,8 @@ function connect(project, p) {
       own(p.folder);
       folder = projectFolder(p.folder, project);
     }
-    const file = path.join(mine, MARKER);
-    git('config', '--file', file, '--remove-section', 'from');
+    file = path.join(mine, MARKER);
+    if (!dropFromSearch(file)) return { error: 'the local search could not be changed' };
     for (const [key, value] of [['from.home', p.home], ['from.vault', p.vault], ['from.pull', String(p.pull)], ...p.read.map((r) => ['from.read', r])]) {
       if (git('config', '--file', file, '--add', key, value).status !== 0) return { error: `${file} could not be written` };
     }
@@ -165,7 +166,7 @@ function connect(project, p) {
   const wired = script('wire-luna-vault.sh', [settings, folder])
     && script('wire-pretooluse-hooks.sh', ['--sessionstart', settings, root, NOTES_HOOK])
     && (p.sessions ? script('wire-pretooluse-hooks.sh', ['--sessionend', settings, root]) : script('unwire-pretooluse-hooks.sh', ['--sessionend', settings]));
-  return wired ? { folder } : { error: `the project ${project} could not be connected` };
+  return wired ? { folder, settings: file } : { error: `the project ${project} could not be connected` };
 }
 
 function connectedFolder(project) {
@@ -179,6 +180,8 @@ const script = (name, args) => spawnSync(resolveBash(), [path.join(lib, name), .
 function disconnect(project) {
   const folder = connectedFolder(project);
   if (!folder) return { folder: null };
+  const from = settingsOf(folder);
+  if (from && !dropFromSearch(from)) return { error: 'the folders could not be taken out of the local search' };
   const settings = projectSettings(project);
   if (!script('unwire-pretooluse-hooks.sh', ['--sessionend', settings]) || !script('unwire-pretooluse-hooks.sh', ['--notes', settings]) || !script('unwire-luna-vault.sh', [settings])) {
     return { error: `the project ${project} could not be disconnected` };
@@ -191,9 +194,30 @@ function searchName(vault) {
   return `${slug}-${crypto.createHash('sha256').update(vault).digest('hex').slice(0, 6)}`;
 }
 
-function addToSearch(vault) {
-  return spawnSync(resolveBash(), ['-c', '. "$1" && qmd_register_collection "$2" "$3"', 'vault-search', path.join(lib, 'qmd-bin.sh'), vault, searchName(vault)],
-    { stdio: 'inherit' }).status === 0;
+const searched = (settings) => git('config', '--file', settings, '--get-all', 'from.search').stdout.split('\n').filter(Boolean);
+
+function addToSearch(plan, r) {
+  const sessions = path.join(r.folder, 'sessions');
+  if (plan.sessions) fs.mkdirSync(sessions, { recursive: true });
+  const folders = [...(plan.sessions ? [sessions] : []), ...plan.read.map((f) => path.join(plan.vault, f))];
+  return folders.length > 0 && folders.every((f) => script('notes-search.sh', ['add', r.settings, searchName(f), f])) && script('notes-search.sh', ['refresh', r.settings]);
+}
+
+function dropFromSearch(settings) {
+  const mine = searched(settings);
+  git('config', '--file', settings, '--remove-section', 'from');
+  const projects = path.dirname(path.dirname(settings));
+  const others = new Set(fs.readdirSync(projects).flatMap((d) => searched(path.join(projects, d, MARKER))));
+  return mine.filter((n) => !others.has(n)).every((n) => script('notes-search.sh', ['drop', settings, n]));
+}
+
+function settingsOf(folder) {
+  const marker = path.join(folder, MARKER);
+  if (setting(marker, 'from.home')) return marker;
+  const id = setting(marker, 'notes.project');
+  const homes = isDir(notesBase()) ? fs.readdirSync(notesBase()).map((d) => path.join(notesBase(), d, 'projects')).filter(isDir) : [];
+  return homes.flatMap((h) => fs.readdirSync(h).map((d) => path.join(h, d, MARKER)))
+    .find((f) => id && setting(f, 'notes.project') === id && folder.startsWith(setting(f, 'from.vault') + path.sep)) || null;
 }
 
 module.exports = { isStampedLunaVault, knownVaults, plan, connect, disconnect, connectedFolder, searchName, addToSearch };
