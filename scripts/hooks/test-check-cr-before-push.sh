@@ -46,9 +46,6 @@ pass() { echo "  PASS: $1"; PASS=$((PASS+1)); }
 fail() { echo "  FAIL: $1"; if [ $# -ge 2 ]; then printf '    %s\n' "$2"; fi; FAIL=$((FAIL+1)); }
 
 TMP_ROOT=$(fixture_mktemp_dir) || exit 1
-if command -v cygpath >/dev/null 2>&1; then
-    TMP_ROOT=$(cygpath -m "$TMP_ROOT")
-fi
 SLUG="dpz$$"
 REPO="$TMP_ROOT/repo"
 mkdir -p "$REPO" || exit 1
@@ -2342,7 +2339,7 @@ active_push() {
     if [ "$rc" = "$1" ] && [[ "$out" == *"$3"* ]] && [ ! -e "$REPO/.git/cr-pending/topic" ] &&
         [ ! -e "$REPO/.git/forbidden" ] && [ $((SECONDS-start)) -lt 10 ]; then pass "active push ${4:-$3}"; else fail "active push ${4:-$3} rc=$rc" "$out"; fi
 }
-stamp() { printf '%s\n' 'short 1' 'branch topic' "head $tip" "inputs $tip $tip" 'tests boat 1' > "$certificate"; }
+stamp() { printf '%s\n' 'short 2' 'branch topic' "head $tip" "inputs $tip $tip" 'tests boat 1' > "$certificate"; }
 stamp
 active_push 0 "$Z40" "certified topic"
 active_push 0 "$tip" "certified topic"

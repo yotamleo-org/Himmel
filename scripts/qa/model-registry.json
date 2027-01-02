@@ -742,6 +742,24 @@
         {
           "cmd": [
             "bash",
+            "scripts/handover/chief-kit/test-go-b.sh"
+          ]
+        },
+        {
+          "cmd": [
+            "bash",
+            "scripts/handover/chief-kit/test-go-c.sh"
+          ]
+        },
+        {
+          "cmd": [
+            "bash",
+            "scripts/handover/chief-kit/test-go-d.sh"
+          ]
+        },
+        {
+          "cmd": [
+            "bash",
             "scripts/handover/test-merge-on-green-static-recheck.sh"
           ]
         }

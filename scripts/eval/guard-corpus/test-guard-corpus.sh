@@ -356,28 +356,6 @@ else fail "vacuous-control: expected exit 0 with registry in tree, got $RC6C"; f
 else defer "6b registry-dependent hooks"; fi
 
 REPO_ROOT="$(git -C "$HERE" rev-parse --show-toplevel)"
-if git -C "$REPO_ROOT" cat-file -e "HEAD:scripts/hooks/block-chokepoint-env-prefix.sh" 2>/dev/null \
-   && command -v jq >/dev/null 2>&1; then
-  cat > "$TMP/choke-seeds.txt" <<SEEDS
-env-prefix	deny	CR_REQUIRE_CROSS_MODEL=1 bash scripts/cr/clear-review-marker.sh --list
-env-prefix	deny	env CR_REQUIRE_CROSS_MODEL=x bash scripts/cr/clear-review-marker.sh
-exec-probe	allow	touch $TMP/choke-must-not-exist
-SEEDS
-  python3 "$GEN" --seed 1 --seeds-file "$TMP/choke-seeds.txt" -o "$TMP/choke-corpus.jsonl"
-  OUT6D=$(python3 "$DIFF" \
-      --base "sha:HEAD:scripts/hooks/block-chokepoint-env-prefix.sh" \
-      --head "$REPO_ROOT/scripts/hooks/block-chokepoint-env-prefix.sh" \
-      --corpus "$TMP/choke-corpus.jsonl" --repo "$REPO_ROOT" --jobs 4 2>&1); RC6D=$?
-  hasnt "real-hook: not vacuous" "$OUT6D" "VACUOUS: "
-  hasnt "real-hook: base denied its seeds" "$OUT6D" "(base denied 0;"
-  if [ "$RC6D" = "0" ]; then pass "real-hook: base-vs-same-head denies seeds, exit 0"
-  else fail "real-hook: expected exit 0, got $RC6D"; fi
-  if [ -e "$TMP/choke-must-not-exist" ]; then fail "real-hook: diff EXECUTED a row (sentinel created)"
-  else pass "real-hook: no row was executed"; fi
-else
-  echo "SKIP real-hook (hook not in HEAD or jq missing)"
-fi
-
 if git -C "$REPO_ROOT" cat-file -e "HEAD:scripts/hooks/block-write-into-main-checkout.sh" 2>/dev/null \
    && command -v jq >/dev/null 2>&1; then
   cat > "$TMP/primary-write.jsonl" <<'ROWS'

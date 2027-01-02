@@ -112,7 +112,7 @@ test('resolver fails closed when no candidate is usable', () => {
   assert.equal(resolved, null);
 });
 
-test('non-Windows resolver preserves PATH order before system fallbacks', () => {
+test('the resolver preserves PATH order before system fallbacks', () => {
   const resolved = resolveBash({
     platform: 'darwin',
     env: { PATH: '/opt/homebrew/bin:/usr/local/bin' },
@@ -428,7 +428,7 @@ test('a hung chain member is killed and the chain continues past it', () => {
   }), 'a hung member must not starve later guards');
 });
 
-test('a member killed for its bound takes its whole process group with it', { skip: process.platform === 'win32' }, () => {
+test('a member killed for its bound takes its whole process group with it', () => {
   withChain((dir) => {
     const pidFile = join(dir, 'grandchild.pid');
     writeFileSync(
@@ -457,7 +457,7 @@ test('a member killed for its bound takes its whole process group with it', { sk
 });
 
 const timeoutBin = ['timeout', 'gtimeout'].find((b) => spawnSync(b, ['--version']).status === 0);
-test('a member killed for its bound takes a jq it runs under timeout --foreground with it', { skip: process.platform === 'win32' || !timeoutBin }, () => {
+test('a member killed for its bound takes a jq it runs under timeout --foreground with it', { skip: !timeoutBin }, () => {
   withChain((dir) => {
     const pidFile = join(dir, 'model.pid');
     writeFileSync(
@@ -574,9 +574,6 @@ test('MUST_RUN_CHAIN_MEMBERS covers exactly the deny-capable security guards', (
     [...MUST_RUN_CHAIN_MEMBERS].sort(),
     [
       'block-agy-salus-egress.sh',
-      'block-bank-lift-writes.sh',
-      'block-bare-qmd-query.sh',
-      'block-chokepoint-env-prefix.sh',
       'block-destructive-commands.sh',
       'block-edit-live-settings.sh',
       'block-docker-privesc.sh',
@@ -589,9 +586,7 @@ test('MUST_RUN_CHAIN_MEMBERS covers exactly the deny-capable security guards', (
       'block-himmel-config-writes.sh',
       'block-jira-compound-write.sh',
       'block-read-secrets.sh',
-      'block-rogue-claude-schedule.sh',
       'block-subagent-release-operator.sh',
-      'block-tail-pipe-on-gates.sh',
       'block-unexpanded-file-path.sh',
       'block-whole-disk-search.sh',
       'block-write-into-main-checkout.sh',
@@ -600,7 +595,6 @@ test('MUST_RUN_CHAIN_MEMBERS covers exactly the deny-capable security guards', (
       'guard-decision-number.sh',
       'guard-judge-write-scope.sh',
       'guard-outside-issue-create.sh',
-      'guard-pr-check-literal.sh',
       'guard-readiness-tools.sh',
       'guard-relay-writes.sh',
     ].sort(),
@@ -654,14 +648,14 @@ test('a must-run member starved by the shared chain budget gets its own window a
     writeFileSync(join(dir, 'hog.sh'), `#!/usr/bin/env bash\n: > "$(dirname "$0")/ran-hog.sh"\nsleep 3\n`);
     chmodSync(join(dir, 'hog.sh'), 0o755);
     writeFileSync(
-      join(dir, 'block-chokepoint-env-prefix.sh'),
+      join(dir, 'block-jira-compound-write.sh'),
       `#!/usr/bin/env bash\n: > "$(dirname "$0")/ran-tail.sh"\nsleep 0.9\nprintf '%s' '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"allow","permissionDecisionReason":"fast"}}'\n`,
     );
-    chmodSync(join(dir, 'block-chokepoint-env-prefix.sh'), 0o755);
+    chmodSync(join(dir, 'block-jira-compound-write.sh'), 0o755);
 
     const result = spawnSync(
       process.execPath,
-      [LAUNCHER, '--chain', join(dir, 'hog.sh'), join(dir, 'block-chokepoint-env-prefix.sh')],
+      [LAUNCHER, '--chain', join(dir, 'hog.sh'), join(dir, 'block-jira-compound-write.sh')],
       {
         encoding: 'utf8',
         input: PAYLOAD,
@@ -690,14 +684,14 @@ test('a starved-then-still-timed-out must-run member names the upstream budget c
     writeFileSync(join(dir, 'hog.sh'), `#!/usr/bin/env bash\n: > "$(dirname "$0")/ran-hog.sh"\nsleep 3\n`);
     chmodSync(join(dir, 'hog.sh'), 0o755);
     writeFileSync(
-      join(dir, 'block-chokepoint-env-prefix.sh'),
+      join(dir, 'block-jira-compound-write.sh'),
       `#!/usr/bin/env bash\n: > "$(dirname "$0")/ran-tail.sh"\nsleep 1.3\nprintf 'allow'\n`,
     );
-    chmodSync(join(dir, 'block-chokepoint-env-prefix.sh'), 0o755);
+    chmodSync(join(dir, 'block-jira-compound-write.sh'), 0o755);
 
     const result = spawnSync(
       process.execPath,
-      [LAUNCHER, '--chain', join(dir, 'hog.sh'), join(dir, 'block-chokepoint-env-prefix.sh')],
+      [LAUNCHER, '--chain', join(dir, 'hog.sh'), join(dir, 'block-jira-compound-write.sh')],
       {
         encoding: 'utf8',
         input: PAYLOAD,
@@ -709,7 +703,7 @@ test('a starved-then-still-timed-out must-run member names the upstream budget c
       },
     );
     assert.equal(result.status, 2, result.stderr);
-    const denyLine = result.stderr.split('\n').find((l) => l.includes('DENY block-chokepoint-env-prefix.sh'));
+    const denyLine = result.stderr.split('\n').find((l) => l.includes('DENY block-jira-compound-write.sh'));
     assert.ok(denyLine, `expected a DENY line for the tail:\n${result.stderr}`);
     assert.match(denyLine, /hog\.sh/, 'the DENY line must name the member that ate the shared budget');
   } finally {
@@ -777,9 +771,9 @@ test('a chain of many slow-but-deciding must-run members DENIES strictly before 
   try {
     const names = [
       'block-destructive-commands.sh',
-      'block-rogue-claude-schedule.sh',
-      'block-chokepoint-env-prefix.sh',
-      'block-tail-pipe-on-gates.sh',
+      'block-git-stash.sh',
+      'block-jira-compound-write.sh',
+      'guard-relay-writes.sh',
       'check-cr-marker-on-pr-create.sh',
       'block-edit-live-settings.sh',
       'block-write-into-main-checkout.sh',
@@ -855,12 +849,12 @@ test('a starved denial names the member that actually spent the shared budget, n
       `#!/usr/bin/env bash\n: > "$(dirname "$0")/ran-mid.sh"\nsleep 1.2\nprintf '%s' '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"allow","permissionDecisionReason":"slow"}}'\n`,
     );
     chmodSync(join(dir, 'block-destructive-commands.sh'), 0o755);
-    writeFileSync(join(dir, 'block-tail-pipe-on-gates.sh'), `#!/usr/bin/env bash\n: > "$(dirname "$0")/ran-tail.sh"\nsleep 100\n`);
-    chmodSync(join(dir, 'block-tail-pipe-on-gates.sh'), 0o755);
+    writeFileSync(join(dir, 'guard-relay-writes.sh'), `#!/usr/bin/env bash\n: > "$(dirname "$0")/ran-tail.sh"\nsleep 100\n`);
+    chmodSync(join(dir, 'guard-relay-writes.sh'), 0o755);
 
     const result = spawnSync(
       process.execPath,
-      [LAUNCHER, '--chain', join(dir, 'hog.sh'), join(dir, 'block-destructive-commands.sh'), join(dir, 'block-tail-pipe-on-gates.sh')],
+      [LAUNCHER, '--chain', join(dir, 'hog.sh'), join(dir, 'block-destructive-commands.sh'), join(dir, 'guard-relay-writes.sh')],
       {
         encoding: 'utf8',
         input: PAYLOAD,
@@ -875,7 +869,7 @@ test('a starved denial names the member that actually spent the shared budget, n
     );
     assert.equal(result.status, 2, result.stderr);
     assert.equal(existsSync(join(dir, 'ran-mid.sh')), true, 'the middle must-run member must actually get to run in its own window');
-    const denyLine = result.stderr.split('\n').find((l) => l.includes('DENY block-tail-pipe-on-gates.sh'));
+    const denyLine = result.stderr.split('\n').find((l) => l.includes('DENY guard-relay-writes.sh'));
     assert.ok(denyLine, `expected a DENY line for the tail:\n${result.stderr}`);
     assert.match(denyLine, /hog\.sh/, 'the DENY line must name hog.sh, the member that actually spent the shared budget');
     assert.equal(
@@ -1245,7 +1239,7 @@ function launchWithClosedOutput(dir, launcher, args, extra = {}) {
   });
 }
 
-test('a refusal stays a refusal when nobody reads the output', { skip: process.platform === 'win32' }, async () => {
+test('a refusal stays a refusal when nobody reads the output', async () => {
   const dir = chainFixture();
   const launcher = join(HERE, '..', 'lib', 'run-node.sh');
   const withoutNode = join(dir, 'run-node.sh');
@@ -2841,7 +2835,7 @@ test('an internal `sub/..` below a swapped hooks directory still checks the hook
   }
 });
 
-test('a backslash in a POSIX link target is a filename character, not a separator', { skip: process.platform === 'win32' }, () => {
+test('a backslash in a POSIX link target is a filename character, not a separator', () => {
   const fx = dotdotFixture();
   try {
     const hooks = join(fx.dir, 'scripts', 'hooks');
@@ -2908,7 +2902,7 @@ test('`hop/..` after a directory link claims the target-side path, not the lexic
 const nonUtf8 = (dir, before, after) => Buffer.concat([Buffer.from(`${dir}/${before}`), Buffer.from([0xff]), Buffer.from(after)]);
 
 for (const [label, relative] of [['absolute', false], ['relative', true]]) {
-  test(`a hooks directory swapped for a ${label} non-UTF-8 link target fails closed`, { skip: process.platform === 'win32' }, () => {
+  test(`a hooks directory swapped for a ${label} non-UTF-8 link target fails closed`, () => {
     const fx = dotdotFixture();
     try {
       const hooks = join(fx.dir, 'scripts', 'hooks');
@@ -2926,7 +2920,7 @@ for (const [label, relative] of [['absolute', false], ['relative', true]]) {
   });
 }
 
-test('a pinned leaf swapped for a link with a non-UTF-8 target fails closed', { skip: process.platform === 'win32' }, () => {
+test('a pinned leaf swapped for a link with a non-UTF-8 target fails closed', () => {
   const fx = dotdotFixture();
   try {
     fx.fs.mkdirSync(join(fx.dir, 'u'));
@@ -3001,7 +2995,7 @@ function ancestorNonUtf8Fixture() {
   return { fs, base, leaf, scriptRel, scriptPath, env, cleanup };
 }
 
-test('a non-UTF-8 symlink ABOVE the project still verifies what is below it', { skip: process.platform === 'win32' }, () => {
+test('a non-UTF-8 symlink ABOVE the project still verifies what is below it', () => {
   const fx = ancestorNonUtf8Fixture();
   try {
     withEnv(fx.env, () => {
@@ -3045,7 +3039,6 @@ function nestedNonUtf8Fixture() {
 
 test(
   'a non-UTF-8 link AT/BELOW the project nested beneath an accepted ancestor non-UTF-8 link still fails closed',
-  { skip: process.platform === 'win32' },
   () => {
     const fx = nestedNonUtf8Fixture();
     try {
@@ -3087,7 +3080,6 @@ function linkEscapesProjectViaTargetFixture() {
 
 test(
   'an in-project non-UTF-8 link whose target escapes the project still fails closed',
-  { skip: process.platform === 'win32' },
   () => {
     const fx = linkEscapesProjectViaTargetFixture();
     try {
@@ -3125,7 +3117,6 @@ function projectRootIsNonUtf8LinkFixture() {
 
 test(
   'a non-UTF-8 link AT the project root itself still fails closed',
-  { skip: process.platform === 'win32' },
   () => {
     const fx = projectRootIsNonUtf8LinkFixture();
     try {
@@ -3327,7 +3318,6 @@ test('C2: a rewritten worktree .git pointer cannot move the audit line into a de
 });
 
 test('C3: a primary-session hook symlinked to a tampered worktree hook is not vouched for', () => {
-  if (process.platform === 'win32') return;
   const fx = makeBypassFixture();
   try {
     const fs = require('node:fs');
@@ -3344,7 +3334,6 @@ test('C3: a primary-session hook symlinked to a tampered worktree hook is not vo
 });
 
 test('I1: a symlinked audit sink is refused, so /dev/null-style sinks cannot swallow the line', () => {
-  if (process.platform === 'win32') return;
   const fx = makeBypassFixture();
   const scratch = join(fx.root, 'scratch.log');
   try {
@@ -3377,7 +3366,7 @@ test('bypass from a sibling worktree cwd is refused when CLAUDE_PROJECT_DIR is t
   }
 });
 
-test('bypass is honoured in a linked worktree whose path git C-quotes in `worktree list` (a newline)', { skip: process.platform === 'win32' }, () => {
+test('bypass is honoured in a linked worktree whose path git C-quotes in `worktree list` (a newline)', () => {
   const fx = makeBypassFixture();
   try {
     const odd = join(fx.root, 'wt\nq');
@@ -3467,11 +3456,7 @@ const SETTINGS_PATH = join(REPO_ROOT, '.claude', 'settings.json');
 const ADVISORY_CHAIN_MEMBERS = new Map([
   ['auto-approve-safe-bash.sh', 'fail-open nudge by design (J1310O F1)'],
   ['read-clamp.sh', 'fail-open nudge by design (J1310O F1)'],
-  ['require-quiet-run.sh', 'fail-open nudge by design (J1310O F1)'],
-  ['guard-identical-denied-retry.sh', 'fail-open by design: it may only deny the precisely counted third identical command'],
-  ['guard-merge-compound.sh', 'workflow nudge, fails open: a starved skip lets one merge spelling reach the classifier as before'],
   ['guard-bus-store.sh', 'speed bump, not a fence: a starved skip is acceptable'],
-  ['allow-thread-resolve.sh', 'allow-only, never denies: a starved skip leaves no decision, which is the default'],
   ['approval-grant-check.sh', 'allow-only, never denies: a starved skip leaves no decision, so the classifier refuses as before'],
   ['block-fork-sync-pr.sh', 'workflow guard, fails open on its own infra errors: a starved skip lets one sync PR through'],
   ['check-write-hold.sh', 'coordination guard, fails open: a must-run overrun would fail the chain closed, a starved skip passes one write'],
@@ -4234,7 +4219,7 @@ test('a kept check in its own entry, ended early, with another code or without a
   }
 });
 
-test('a kept check in its own entry that gives no answer leaves no process behind', { skip: process.platform === 'win32' }, () => {
+test('a kept check in its own entry that gives no answer leaves no process behind', () => {
   const dir = makeTmpDir('hook-bash-lone-kept-');
   try {
     for (const name of LONE_KEPT) {

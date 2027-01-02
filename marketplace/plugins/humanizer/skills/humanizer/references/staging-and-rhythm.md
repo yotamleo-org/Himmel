@@ -18,190 +18,135 @@
 
 ## A. Staging instead of stating
 
-These are the strongest and most frequent tells in current model prose. Act on one sighting.
+Check these five patterns first. When a stock phrase hides a useful point, give that point the space it needs. For patterns marked *weak alone*, look for other problems in the passage before intervening. Any of these choices can be deliberate.
 
 ### 1. Not X but Y
 
-**Watch for:** not X but Y; not just, not only, or not merely X, but Y; it's not X, it's Y; the reversed form X rather than Y; the same contrast split across sentences ("This does not mean X. It means Y."); a clipped negative tail ("..., no guessing"). The formula appears in every language; treat the equivalent construction the same way.
+Watch for "not just X, but Y", "less X, more Y", "rather than simply", a clipped "no guessing", or a denial in one sentence followed by a correction in the next.
 
-**Problem:** The negative half names something no one claimed, so the positive half sounds larger. It adds weight without adding a claim. State the point directly. Keep a contrast only when the negative half corrects a belief the reader actually holds, or when both halves carry information.
+Remove the negative half when it invents a position nobody took. Keep a real correction or a contrast where both halves tell the reader something.
 
-**Before:**
-> It's not just about the beat riding under the vocals; it's part of the aggression and atmosphere. It's not merely a song, it's a statement.
+**Before**
+> It's not just a faster build tool. It's a workflow upgrade that saves hours every week.
 
-**After:**
-> The heavy beat makes the song sound more aggressive.
+**After**
+> The new build tool runs faster and saves hours every week.
 
-**Before (split across sentences):**
-> This does not mean every choice is equal. It means there is no external system that confirms which choice is right.
-
-**After:**
-> The choices differ, but no outside system will tell you which one is right.
-
-**Before (clipped tail):**
-> The options come from the selected item, no guessing.
-
-**After:**
-> The options come from the selected item, so the user does not have to guess.
+**Keep**
+> We didn't lose the backups. We lost the encryption keys.
 
 ### 2. One-line closers and dramatic fragments
 
-**Watch for:** a one-sentence paragraph that restates the paragraph before it; "That is the real win."; "That distinction matters."; "Read that again."; "Let that sink in."; the same closer after several sections; a sentence after an example, scene, or number that names what it showed ("This shows the importance of...", "The message was clear:", "It was a lesson in patience."); a row of fragments ("No aesthetic prior. No nostalgia."); one word in ALL CAPS or with periods between words (every. single. day.); a closing "Overall" or "Ultimately" sentence that restates a verdict the paragraph already gave.
+Cut a verdict that repeats the paragraph. Common endings include "That is the real win", "Let that sink in", "This matters because...", and a closing "Overall" or "Ultimately" summary.
 
-**Problem:** The line asks the reader to pause on a claim instead of adding to it. One short sentence can carry emphasis when it carries a new fact. Cut a closer that repeats, including one that explains an example the reader just saw. Keep it when it adds a fact or consequence the example does not show. Merge a row of fragments into a sentence with a specific claim.
+Look for the same event drawn out into a string of tiny sentences followed by a one-line payoff. If the fragments only count repetitions, put the count back with the action. Preserve a writer's established rhythm when the context or sample calls for it.
 
-**Before:**
-> Then AlphaEvolve arrived. It had no preference for symmetry. No aesthetic prior. No nostalgia for human taste. The old rules were gone.
+After an example, scene, or number, check whether the next sentence just names the lesson. If you cut a generic lesson, stop there. Don't write another moral to fill its place. Keep a consequence the reader couldn't infer. Keep a deliberate interruption or a change of mind.
 
-**After:**
-> AlphaEvolve had no preference for symmetry or for designs that look human-made, so the old rules stopped applying.
+**Before**
+> I called my sister to tell her I got the job. She screamed so loudly I had to hold the phone away from my ear. That's the power of family support.
 
-**Before (repeated closer):**
-> Caching cuts repeat work.
->
-> That is the real win.
->
-> Retries hide brief outages.
->
-> That is the real win.
+**After**
+> When I called to tell my sister I got the job, she screamed so loudly I had to hold the phone away from my ear.
 
-**After:**
-> Caching cuts repeat work.
->
-> Retries hide brief outages.
+**Before**
+> We cut cold starts in half. No hacks. No workarounds. That's the real win.
+
+**After**
+> We cut cold starts in half without adding workarounds.
 
 ### 3. Sayings that sound deep
 
-**Watch for:** the real question is, at its core, in reality, what really matters, fundamentally, the deeper issue, the heart of the matter, X is the Y of Z, X becomes a trap, X is not a tool but a mirror, the language of, the currency of, the architecture of
+Watch for "at its core", "what really matters", "the deeper issue", "the currency of", and "the architecture of". If a metaphor makes an unfamiliar idea easier to understand, keep it. If it makes an ordinary claim sound profound, say what happened.
 
-**Problem:** An ordinary point is dressed as a hidden truth or an aphorism, and the dressing adds no detail. Replace the saying with the specific claim.
+**Before**
+> Trust is the currency of remote work. At its core, it's about keeping commitments across time zones.
 
-**Before:**
-> The real question is whether teams can adapt. At its core, what really matters is organizational readiness.
-
-**After:**
-> The question is whether teams can adapt. That mostly depends on whether the organization is ready to change its habits.
-
-**Before (aphorism):**
-> Symmetry is the language of trust. Efficiency becomes a trap when teams forget the human layer.
-
-**After:**
-> Symmetric layouts often feel more predictable to users. Teams can over-optimize workflows and miss how people use them.
+**After**
+> Remote teams depend on people keeping commitments across time zones.
 
 ### 4. Staged run-up before the point
 
-**Watch for:** Let's dive in, let's explore, let's break this down, here's what you need to know, now let's look at, without further ado, heads up, quick note, Honestly?, Look, Here's the thing, The thing is, Let's be honest, Real talk, and casual versions such as "one thing that bit me, so pay attention"; "the part" in place of a named thing: the hard part is, the new part is that, the part that matters is, the part worth X
+Cut a routine announcement of the next sentence, such as "I'm thrilled to announce", "Let's dive in", "Here's the thing", "Honestly?", or "the part worth sharing". Name the thing a vague "the part" points to.
 
-**Problem:** The writer announces the point or stages a moment of candor instead of making the point. Remove the run-up, not just its tone. "Honestly" or "look" inside a casual sentence is ordinary; the tell is the standalone opener before a routine claim. "The part" does the same work: "the hard part is X" stages X, and "the part worth sharing" points at something the text never names. Name the thing, or state X directly. Leave a literal part alone, such as one part of a multipart upload.
+Preserve a real comparison ("the slowest step"), a literal part of a whole, and a warning the reader needs. "Look" and "honestly" can be ordinary speech.
 
-**Before:**
-> Let's dive into how caching works in Next.js. Here's what you need to know.
+**Before**
+> Here's what you need to know. Sharing a build folder saves space. The part nobody tells you about? One checkout can run another checkout's code.
 
-**After:**
-> Next.js caches data at multiple layers, including request memoization, the data cache, and the router cache.
-
-**Before (staged candor):**
-> Is it worth the price? Honestly? It depends on how often you'll use it.
-
-**After:**
-> Whether it's worth the price depends on how often you'll use it.
-
-**Before ("the part"):**
-> Sharing one build folder nearly works. This post is about the part that doesn't. The slow part is the dependencies.
-
-**After:**
-> Sharing one build folder saves space, but one checkout can end up running another checkout's code. Most of the build time goes to the dependencies.
+**After**
+> Sharing a build folder saves space, but one checkout can run another checkout's code.
 
 ### 5. Arguing with no one
 
-**Watch for:** This isn't (mainly) about, I'm not saying, To be clear, Don't get me wrong, This is not to say, Some might say... but, A tempting approach would be, One might be tempted to, An obvious approach would be, You might think... but, It would be easy to just
+Look for an objection or discarded alternative nobody raised. "I'm not saying", "don't get me wrong", "some might say", and "a tempting approach would be" often introduce one. Keep a tradeoff the reader faces or a real objection the writer answers.
 
-**Problem:** The text answers an objection or rejects an option that appears nowhere else, usually a leftover from an earlier draft. Remove the defense; if it holds a real claim, state the claim. Keep an objection the text attributes or answers in full, and keep an option a reader would actually weigh. Several unrelated rejections in a row are a stronger sign than one.
+**Before**
+> I'm not saying documentation doesn't matter. You could categorize the problem another way, but the issue is whether the agent can use the instruction when it acts.
 
-**Before:**
-> This isn't mainly about prompt length, and I'm not arguing that documentation doesn't matter. You could categorize the problem another way, but the issue is whether the agent can use the instruction when it acts.
-
-**After:**
+**After**
 > The issue is whether the agent can use the instruction when it acts.
 
-**Before (fake alternative):**
-> Session tokens are rotated every 24 hours. A tempting approach would be to rotate them by restarting the auth service on a cron job, but that would drop every active session. Rotation happens in place, and clients refresh transparently.
-
-**After:**
-> Session tokens rotate in place every 24 hours, and clients refresh transparently.
+**Keep in a design note**
+> Restarting the service would drop every active session, so we rotate the tokens in place.
 
 ## B. Rhythm by rule
 
-Shapes and punctuation applied everywhere, whether or not the meaning asks for them.
-
 ### 6. Forced triads
 
-**Problem:** Ideas arrive in threes to sound complete, whether the meaning has three parts or not. The tell can be one sentence ("innovation, inspiration, and insights"), three parallel examples, or three short facts followed by a lesson. Check that each item adds a distinct idea. Merge examples, develop the strongest one, or vary the structure when they do not. Keep three real items when the meaning needs three.
+Test each item for a distinct idea. Keep three real items, including their order and relative importance. Cut the filler that makes a list sound complete. Watch for the same habit across paragraphs, each with an example, an imagined benefit, and a lesson.
 
-**Before:**
-> The event features keynote sessions, panel discussions, and networking opportunities. Attendees can expect innovation, inspiration, and industry insights.
+**Before**
+> The workshop offers connection, collaboration, and community. Each person brings a draft to exchange with a partner for feedback.
 
-**After:**
-> The event includes talks and panels, with time for informal networking between sessions.
-
-**Before (paragraph scale):**
-> A career can look promising and fail. A relationship can feel important and end. A skill can take years and remain useless. These decisions rarely explain themselves.
-
-**After:**
-> A career can look promising and still fail, and the same goes for a relationship or a skill that took years to learn. These decisions rarely explain themselves.
+**After**
+> Bring a draft to the workshop. You'll swap with a partner and give each other feedback.
 
 ### 7. Repeated sentence openings
 
-**Problem:** Several sentences in a row start with the same subject, often *she* or *he*. Merge the sentences, change the subject, or begin with the action. Do not ban the repeated word; a remaining sentence may still start with "She." Writers also repeat an opening on purpose for rhythm, as in "She came. She saw. She conquered."
+When consecutive sentences repeat the subject mechanically, combine them or begin with the action. Check whole paragraphs for the same sequence of moves. A repeated opening can carry a deliberate rhythm. "She came. She saw. She conquered." works as written.
 
-**Before:**
-> She noted the door. She noted the lock on it. She filed both away.
+**Before**
+> We checked the logs. We checked the config. We restarted the worker.
 
-**After:**
-> She noted the door and its lock, then filed both away.
+**After**
+> We checked the logs and config, then restarted the worker.
 
 ### 8. Dashes as the universal connector
 
-**Rule:** The final rewrite must not contain em dashes (—) or en dashes (–) unless the writer's sample uses them; then match the sample's rate. Replace each dash with a period, comma, colon, or parentheses, or rewrite the sentence. This includes spaced dashes and double hyphens (` -- `) used as dashes. Leave dashes and hyphens inside code blocks, inline code, commands, paths, and URLs alone.
+When dashes repeatedly join clauses, make the relationship clear with words or punctuation. Preserve a deliberate pause and leave quotations untouched. Apply the same judgment to spaced dashes and double hyphens used as dashes. *Weak alone.*
 
-**Problem:** A dash lets the writer skip choosing how two clauses relate, so a model reaches for it everywhere. Many editors and journalists also use dashes, so one dash is *weak alone*; a text full of them is not.
+Keep hyphens and dashes in code, commands, paths, URLs, numeric ranges, and established notation such as 20–25 °C, 7–2, and pp. 12–18.
 
-**Before:**
-> The new policy — announced without warning — affects thousands of workers. The changes -- long overdue according to critics -- will take effect immediately.
+**Before**
+> The rollout — delayed twice already — starts Monday — assuming QA signs off.
 
-**After:**
-> The new policy, announced without warning, affects thousands of workers. The changes, long overdue according to critics, will take effect immediately.
+**After**
+> The rollout, already delayed twice, starts Monday if QA signs off.
+
+**Keep**
+> I was going to say yes — then I saw the deposit.
 
 ### 9. Stacked qualifiers
 
-**Watch for:** to be fair, it's also possible, could potentially, might arguably, in some cases it may, this is an inference
+Collapse redundant hedges like "could potentially" and "might arguably". Preserve the actual degree of uncertainty, scope, safety notices, legal conditions, and corrections. Ordinary hedges such as "perhaps" and "tends to" are often precise. *Weak alone.*
 
-**Problem:** Repeated editing stacks qualifiers until every claim sounds uncertain, usually to soften an earlier overstatement rather than to report real doubt. Keep a qualifier only when the source supports it and the meaning needs it. Keep scope statements, legal and safety notices, and real corrections. Ordinary hedges such as *perhaps* or *tends to* are human habits, not tells. *Weak alone.*
+**Before**
+> It could potentially be argued that the survey might suggest returns are rising. We can't tell whether the policy caused it.
 
-**Before:**
-> It could potentially possibly be argued that the policy might have some effect on outcomes.
-
-**After:**
-> The policy may affect outcomes.
+**After**
+> The survey suggests returns may be rising. We can't tell whether the policy caused it.
 
 ### 10. Hyphenated pairs everywhere
 
-**Watch for:** high-quality, well-known, well-documented, long-term, real-time, client-facing after the noun they describe
-
-**Problem:** Compound modifiers keep their hyphen in every position. Keep the hyphen before a noun (`a high-quality report`) and drop it after the noun (`the report is high quality`). Words the dictionary always hyphenates, such as third-party and cross-functional, keep it everywhere. *Weak alone.*
-
-**Before:**
-> The report is high-quality, the process is well-documented, and the plan is long-term.
-
-**After:**
-> The report is high quality, the process is well documented, and the plan is long term.
+Follow the writer's style guide. A phrase like "a well-documented process" often becomes "the process is well documented". Preserve compounds that need their hyphens. Hyphenation alone calls for no rewrite. *Weak alone.*
 
 ### 11. Passive voice and missing subjects
 
-**Problem:** The text hides who acts or drops the subject. Use active voice when it makes the actor and action clearer. *Weak alone.*
+Name the actor when doing so clarifies responsibility. Keep the passive when the actor is unknown or irrelevant. Compact labels like "No configuration needed" can work well in an interface. *Weak alone.*
 
-**Before:**
-> No configuration file needed. The results are preserved automatically.
+**Before**
+> An error was made on our end and you were charged twice. A refund was issued today.
 
-**After:**
-> You do not need a configuration file. The system preserves the results automatically.
+**After**
+> Sorry, we charged you twice. We refunded the extra charge today.

@@ -243,6 +243,7 @@ PORTABLE_FILES=(
   scripts/lib/interaction-call.sh
   scripts/cr/anchor-handoff.sh
   scripts/cr/ledger-amend-auth.js
+  scripts/cr/ledger-append.sh
   scripts/lib/station-id.cjs
   scripts/lib/model-family.cjs
   scripts/cr/cr-scores.sh
@@ -254,6 +255,9 @@ PORTABLE_FILES=(
   scripts/handover/known-findings.sh
   scripts/handover/known-findings.json
   scripts/cr/standards-cadence.sh
+  scripts/handover/code-review.sh
+  scripts/handover/record-review.sh
+  scripts/handover/reader-models.tsv
   .claude/commands/cr-scores.md
   .claude/commands/cr-tune.md
   .claude/commands/cr-learnings-refresh.md
@@ -626,6 +630,7 @@ copy_publish() {
   )
 }
 
+COPY_NOTED=""
 copy_recorded() {
   local f="$1" exec="${2:-}" dest="$TARGET/$1" snap="" tmp="" op=create bk=""
   local -a pre=(--pre-absent)
@@ -673,8 +678,9 @@ copy_recorded() {
   if [ -n "$tmp" ] && cmp -s "$tmp" "$dest" && [ "$(_prov_mode "$tmp")" = "$(_prov_mode "$dest")" ]; then
     op=noop; pre=(--pre-file "$snap")
   fi
-  if ! prov_record "$op" file "$dest" --scope project --class code --row adopter-scripts \
-      --writer adopt.sh "${pre[@]}" --post-file "$dest" --field "made_dirs=$made"; then
+  if ! { prov_record "$op" file "$dest" --scope project --class code --row adopter-scripts \
+      --writer adopt.sh "${pre[@]}" --post-file "$dest" --field "made_dirs=$made" \
+      && COPY_NOTED=1; }; then
     if [ "$op" = replace ] && [ -n "$tmp" ]; then
       if copy_publish "$tmp" "$dest" "" keep; then
         echo "  not replaced $f (the backup could not be recorded; original restored)" >&2
@@ -724,6 +730,7 @@ copy_portable() {
       *.sh|scripts/lib/flock-fallback/flock) copy_recorded "$f" exec ;;
       *)    copy_recorded "$f" ;;
     esac
+    [[ -z "$COPY_NOTED" ]] || prov_begin --writer adopt.sh --target "$TARGET" || true
     echo "  $f"
   done
 }
@@ -2163,6 +2170,10 @@ keep_history() {
     || echo "  WARNING: the session history period was not set; without it Claude Code deletes sessions after 30 days." >&2
 }
 
+end_record() {
+  if [[ $1 -eq 0 ]]; then prov_end ok; else prov_end failed; fi || true
+}
+
 do_core() {
   chain_floor_install_gate adopt.sh "$DRY_RUN" || exit 1
   print_machine_footprint
@@ -2172,7 +2183,7 @@ do_core() {
     plan_codex
     snapshot_user_edits
     remember_written
-    trap 'INSTALL_RC=$?; release_index_lock; [[ $INSTALL_RC -eq 0 ]] || mark_install_pending' EXIT
+    trap 'INSTALL_RC=$?; release_index_lock; [[ $INSTALL_RC -eq 0 ]] || mark_install_pending; end_record "$INSTALL_RC"' EXIT
     local -a private=(.claude/settings.local.json .claude/worktrees/ .env .single-writer)
     [[ "$CODEX_STATE" != ready ]] || private+=(.claude/logs/)
     ensure_git_exclude "${private[@]}" || exit 1

@@ -30,8 +30,10 @@ export type DbFacts = {
   headSince?: Map<string, string>;
   headSeen?: Map<string, string>;
   verdicts?: { repo: string | null; pr: number | null; branch: string | null; head: string | null; qid?: string | null; name?: string | null; role?: string | null; verdict: "GO" | "NO-GO"; cause: string | null; at: string | null }[];
+  gates?: GateAnswer[];
   record?: DbRecord;
 };
+export type GateAnswer = { gate: string; repo: string; failed: boolean; seconds: number };
 export type DbEvent = { at: string; kind: string; doc: string | null; subject: string; actor: string; body: Record<string, unknown> };
 /** The events of one ticket or pull request, the newest first. */
 export type DbRecord = { about: string; events: DbEvent[]; cut: boolean };
@@ -118,6 +120,13 @@ function openVerdicts(db: Db): NonNullable<DbFacts["verdicts"]> {
     }));
 }
 
+function gateAnswers(db: Db): GateAnswer[] {
+  if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'rows'").all().length) return [];
+  return db.prepare(`SELECT json_extract(body,'$.gate') AS gate, json_extract(body,'$.repo') AS repo, json_extract(body,'$.seconds') AS seconds, state FROM rows
+    WHERE type = 'gate' AND state IN ('yes','no') AND julianday(changed) > julianday('now','-7 days')`).all()
+    .map((r) => ({ gate: r.gate, repo: r.repo, failed: r.state === "no", seconds: r.seconds }));
+}
+
 const seenAt = (seen: string, obsLo: unknown) =>
   typeof obsLo === "number" && Number.isFinite(obsLo) && !(Date.parse(seen) >= obsLo) ? new Date(obsLo).toISOString() : seen;
 
@@ -148,6 +157,7 @@ export function factsOf(db: Db, root?: string, onFile?: (file: string) => void, 
       headSince: new Map(seenRows.map((e) => [e.subject, e.since])),
       headSeen: new Map(seenRows.map((e) => [e.subject, seenAt(e.seen, e.obs_lo)])),
       verdicts: openVerdicts(db),
+      gates: gateAnswers(db),
       ...(about ? { record: recordOf(all, about) } : {}),
     };
   } finally {
