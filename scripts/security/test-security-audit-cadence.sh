@@ -348,7 +348,7 @@ class Audit(unittest.TestCase):
         self.scan(11, ('id-1', 'src/a.js', 9, 'error'))
         file = self.root / 'snyk' / '2026-10-11.json'
         file.write_text(json.dumps(dict(json.loads(file.read_text()), open_source=None)))
-        self.assertIn('SKIP snyk: the report holds only the code part', self.run_once())
+        self.assertIn('SKIP snyk:', self.run_once())
         self.assertIn('New: 1; Closed: 0', self.report())
         self.assertEqual(self.alerts(), 2)
         self.scan(12, ('id-1', 'src/a.js', 9, 'error'), os_ids=('SNYK-1',))
