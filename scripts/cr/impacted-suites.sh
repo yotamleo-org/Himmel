@@ -508,6 +508,9 @@ run_suite() {
             esac
             eval "$cmd"
             return $? ;;
+        *.mjs|*.js)
+            node "$path"
+            return $? ;;
         *)
             bash "$path"
             return $? ;;
