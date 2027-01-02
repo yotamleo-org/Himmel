@@ -3,6 +3,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { spawnSync } = require('child_process');
 const probesLib = require('./probes.js');
 const configAudit = () => require('../../lib/config-audit.cjs');
 
@@ -18,6 +19,24 @@ const BLANKS = /^[ \t\r\n\v\f]+|[ \t\r\n\v\f]+$/g;
 const CONF_CLASS_KEYS = new Set(
   require('./config-keys.json').keys.filter((k) => k.class === 'config' && !k.envOnly).map((k) => k.name),
 );
+const PROJECT_KEYS = new Set(require('./config-keys.json').keys.filter((k) => k.project).map((k) => k.name));
+const LAYERS = ['computer', 'local', 'project'];
+
+function projectConfPath(cwd = process.cwd()) {
+  const r = spawnSync('git', ['rev-parse', '--git-common-dir'], { cwd, encoding: 'utf8' });
+  const common = r.status === 0 ? r.stdout.replace(/\n$/, '') : '';
+  return common ? path.join(path.resolve(cwd, common), '..', '.himmel', 'project.conf') : null;
+}
+
+const layersOf = (key) => LAYERS.filter((layer) => layer !== 'project' || PROJECT_KEYS.has(key));
+
+function layerFile(layer, options) {
+  if (layer === 'project') return projectConfPath();
+  return layer === 'local' ? confLocalPath(options) : confPath(options);
+}
+
+const valueFits = (key, value) => value !== '' && !/[\0-\x08\x0b-\x1f\x7f]/.test(value) && parseConf(`${key}=${value}`)[key] === value;
+const sets = (file, key) => Boolean((readConf(file) || {})[key]);
 
 function stripComment(v) {
   let quote = '';
@@ -144,6 +163,8 @@ function writeTarget(key) {
 function explain(key, legacyEnvFile, options) {
   const local = confLocalPath(options);
   const conf = confPath(options);
+  const project = PROJECT_KEYS.has(key) ? projectConfPath() : null;
+  if (project && sets(project, key)) return { value: readConf(project)[key], layer: 'project.conf', file: project };
   for (const { file, read } of layers(options, key, legacyEnvFile)) {
     const parsed = read();
     if (!parsed || !parsed[key]) continue;
@@ -218,4 +239,4 @@ function confPathOk(v) {
   return CONF_PATH_RE.test(v) && path.posix.normalize(v) === v;
 }
 
-module.exports = { confPath, confLocalPath, configFiles, readConfigVar, envOrConf, layersSetting, profileLayer, writeTarget, upsertConfEntries, confPathOk, explain };
+module.exports = { confPath, confLocalPath, configFiles, readConfigVar, envOrConf, layersSetting, profileLayer, writeTarget, upsertConfEntries, confPathOk, explain, sets, LAYERS, layersOf, layerFile, valueFits };

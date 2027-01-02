@@ -130,7 +130,8 @@ never the project file. Outside a git repo there is no project file.
   and `apply_patch` on any `.himmel/project.conf`, in any repo or worktree, and
   a Bash command that names one, except a plain read. A session therefore
   cannot change its own repo's settings; the maintainers change the file by
-  hand, and through review like any other tracked file.
+  hand or with `himmelctl config set <path> <value> --layer project`, which
+  refuses an agent session, and through review like any other tracked file.
 
 ### Station profiles
 
