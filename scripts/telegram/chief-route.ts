@@ -3476,21 +3476,9 @@ export async function readbackGate(): Promise<void> {
   if (await p.exited !== 0) throw new Error(`the read-back gate refused signing${err ? `: ${err}` : ""}`);
 }
 
-export async function queueFile(root: string, chat: number, path: string, caption?: string, byRequest?: string, sign = false): Promise<string> {
-  if (chat < 0) throw new Error("send-file does not send to a group chat");
-  const abs = resolve(path);
-  const tooBig = (size: number) => new Error(`file is ${(size / 1048576).toFixed(1)} MB, over the Telegram 50 MB upload limit: ${path}`);
-  const st = await stat(abs).catch(() => null);
-  if (!st) throw new Error(`file not found: ${path}`);
-  if (!st.isFile()) throw new Error(`not a regular file: ${path}`);
-  if (st.size > MAX_SEND_BYTES) throw tooBig(st.size);
-  if (sign && byRequest !== undefined) throw new Error("--sign and --by-request cannot be combined: a signing send is checked, a by-request send skips the check");
-  const early = byRequest === undefined ? null : notPassedBlock(abs, byRequest);
-  const read = early || sign ? null : await checkReadPage(abs);
-  const signed = early ? null : sign ? await checkSignaturePage(abs) : read!.signed;
-  const mark = early ? { block: early, caption: EARLY_CAPTION } : read?.draft ? { block: DRAFT_BLOCK, caption: DRAFT_CAPTION } : null;
-  const verdictCaption = mark ? mark.caption : signed?.verdicts.map(v => `${v.verdict} r${v.round}`).join(" | ");
-  if (verdictCaption) caption = caption ? `${verdictCaption} - ${caption}` : verdictCaption;
+const tooBig = (path: string, size: number) => new Error(`file is ${(size / 1048576).toFixed(1)} MB, over the Telegram 50 MB upload limit: ${path}`);
+
+async function writeSendPage(root: string, path: string, abs: string, signed: Awaited<ReturnType<typeof checkSignaturePage>>, mark: { block: string } | null): Promise<string> {
   const isMd = /\.(md|markdown)$/i.test(abs);
   if (signed?.lead && !isMd && !/\.html?$/i.test(abs)) throw new Error(`${basename(abs)} cannot carry its open findings (only .md and .html can); the page is not sent`);
   const sealedPage = signed && !isMd ? (signed.lead ? withLead(signed.bytes, signed.lead, basename(abs)) : signed.bytes) : mark && !isMd ? withLead(await readFile(abs), mark.block, basename(abs)) : null;
@@ -3501,7 +3489,25 @@ export async function queueFile(root: string, chat: number, path: string, captio
   else if (sealedPage) await Bun.write(send, sealedPage);
   else await copyFile(abs, send);
   const size = (await stat(send)).size;
-  if (size > MAX_SEND_BYTES) { await rm(dir, { recursive: true, force: true }); throw tooBig(size); }
+  if (size > MAX_SEND_BYTES) { await rm(dir, { recursive: true, force: true }); throw tooBig(path, size); }
+  return send;
+}
+
+export async function queueFile(root: string, chat: number, path: string, caption?: string, byRequest?: string, sign = false): Promise<string> {
+  if (chat < 0) throw new Error("send-file does not send to a group chat");
+  const abs = resolve(path);
+  const st = await stat(abs).catch(() => null);
+  if (!st) throw new Error(`file not found: ${path}`);
+  if (!st.isFile()) throw new Error(`not a regular file: ${path}`);
+  if (st.size > MAX_SEND_BYTES) throw tooBig(path, st.size);
+  if (sign && byRequest !== undefined) throw new Error("--sign and --by-request cannot be combined: a signing send is checked, a by-request send skips the check");
+  const early = byRequest === undefined ? null : notPassedBlock(abs, byRequest);
+  const read = early || sign ? null : await checkReadPage(abs);
+  const signed = early ? null : sign ? await checkSignaturePage(abs) : read!.signed;
+  const mark = early ? { block: early, caption: EARLY_CAPTION } : read?.draft ? { block: DRAFT_BLOCK, caption: DRAFT_CAPTION } : null;
+  const verdictCaption = mark ? mark.caption : signed?.verdicts.map(v => `${v.verdict} r${v.round}`).join(" | ");
+  if (verdictCaption) caption = caption ? `${verdictCaption} - ${caption}` : verdictCaption;
+  const send = await writeSendPage(root, path, abs, signed, mark);
   const { sendFileViaOutbox } = await import("./poller");
   await sendFileViaOutbox(root, chat, send, caption);
   return send;
