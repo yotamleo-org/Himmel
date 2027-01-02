@@ -159,8 +159,9 @@ make lintkilled
 for w in lintbroke lintclash lintcut lintslow lintother light tool heavy alone alonebad alonebroke alonered farclean farred fargone; do make "$w"; done
 git clone -q "$t/origin.git" "$t/notests" && cd "$t/notests" && git checkout -q -b fix/count && echo more > notes.md && git add -A && git commit -qm "docs(x): $id more notes" -m "$model" || exit 2
 for w in shown unasked recorded; do make "$w"; done
-for w in shown unasked recorded; do cd "$t/$w" && mkdir shown && echo 'echo 1' > "shown/$([ "$w" != unasked ] || echo test-)a.sh" && git add -A && git commit -qm "fix(x): $id shown" -m "$model" || exit 2; done
+for w in shown unasked recorded; do cd "$t/$w" && mkdir -p shown/.hooks && echo 'echo 1' > "shown/.hooks/$([ "$w" != unasked ] || echo test-)a.sh" && git add -A && git commit -qm "fix(x): $id shown" -m "$model" || exit 2; done
 mkdir "$t/recording" && printf '{"head":"%s"}\n' "$(git -C "$t/recorded" rev-parse HEAD)" > "$t/recording/record.json"
+mkdir -p "$t/recorded/.git/cr-prepublish/fix" && echo earlier > "$t/recorded/.git/cr-prepublish/fix/count" || exit 2
 { cat "$t/body" && printf '\nBefore/after: not needed, because nothing on a page changes.\n'; } > "$t/reasonbody"
 make red
 make hang
@@ -204,7 +205,8 @@ wait
 grep -q owed "$t/clean/.git/cr-pending/fix/count"; say $? "a green check leaves an old mark that a review is owed"
 ended clean 0 && told clean GREEN && told clean 'PASS lint' && told clean '1 green on a rented machine'; say $? "a clean change passes" clean
 ended unasked 0 && told unasked 'SMALL CHECKS GREEN' && [ ! -e "$t/unasked.asked" ] && [ ! -e "$t/unasked.away" ] && [ ! -e "$t/unasked.gates" ] && [ ! -e "$t/unasked/.git/cr-prepublish/fix/count" ]; say $? "the small checks rent no machine and give no permission to upload" unasked
-ended shown 1 && told shown 'FAIL before-after: shown/a.sh changes'; say $? "a missing before and after is said before the reviews" shown
+[ "$(cat "$t/recorded/.git/cr-prepublish/fix/count")" = earlier ]; say $? "the small checks leave an earlier permission alone" recorded
+ended shown 1 && told shown 'FAIL before-after: shown/.hooks/a.sh changes'; say $? "a missing before and after is said before the reviews" shown
 ended unasked 0 && ended recorded 0 && told recorded 'PASS before-after'; say $? "it is not asked for a test, and a recording of this version is enough" recorded
 run shown "" "$t/reasonbody" small; ended shown 0; say $? "a line with the reason is enough too" shown
 told clean 'NOTE lint: ShellCheck waits for a free place, 30 s so far'; say $? "a ShellCheck that waits says so while it waits" clean

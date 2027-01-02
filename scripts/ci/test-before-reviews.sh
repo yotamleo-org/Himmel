@@ -18,7 +18,7 @@ make() {
     mkdir -p "$t/$1/scripts/ci" && cd "$t/$1" && git init -q && echo old | tee page > words && cp "$root/scripts/ci/before-reviews.sh" scripts/ci/ || exit 2
     cat > scripts/ci/renew-generated.sh <<'FAKE' || exit 2
 #!/usr/bin/env bash
-if grep bad words > /dev/null; then echo half > page; echo 'the words are not usable'; exit 1; fi
+if grep bad words > /dev/null; then echo half | tee page > second; echo 'the words are not usable'; exit 1; fi
 cp words page
 if grep new words > /dev/null; then cp words second; fi
 git status --porcelain
@@ -41,6 +41,6 @@ told fresh "asked small --title-file $t/title --body-file $t/body" && ended fres
 told stale 'NOTE generated: new commit' && told stale 'asked small' && [ "$(git -C "$t/stale" show HEAD:page HEAD:second)" = $'new\nnew' ] && [ -z "$(git -C "$t/stale" status --porcelain)" ] &&
     [ "$(git -C "$t/stale" rev-parse HEAD^)" = "$(cat "$t/stale.before")" ]; say $? "an old page and a new one are written in a commit of their own" stale
 git -C "$t/stale" log -1 --format=%B | grep -F "$id" > /dev/null && git -C "$t/stale" log -1 --format=%B | grep -F "$model" > /dev/null; say $? "that commit names the ticket and the model" stale
-ended broken 1 && told broken 'the words are not usable' && ! told broken 'asked small' && same broken; say $? "a page that cannot be written stops here, and the half page is put back" broken
+ended broken 1 && told broken 'the words are not usable' && ! told broken 'asked small' && same broken; say $? "a page that cannot be written stops here, and no half page stays, old or new" broken
 ended dirty 2 && told dirty 'commit or remove these first' && [ "$(cat "$t/dirty/words")" = more ]; say $? "work that is not committed is left alone" dirty
 exit "$bad"

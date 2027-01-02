@@ -2,7 +2,7 @@
 // Usage: check-before-after.mjs <before-after.yml> <list of changed files> <text of the pull request> <head> [<folder of before-after run>]
 // Exit: 0 GitHub's before-after check will be green once a named recording is attached, 1 it will be red (the reason is printed), 2 usage or unreadable input.
 import { existsSync, readFileSync } from 'node:fs';
-import { join, matchesGlob } from 'node:path';
+import { join } from 'node:path';
 
 const [workflow, changed, text, head, recording] = process.argv.slice(2);
 if (!head) {
@@ -15,7 +15,9 @@ if (!block) {
   process.exit(2);
 }
 const rules = block[2].split('\n').map((l) => l.trim()).filter(Boolean).reverse();
-const asked = (file) => rules.find((r) => matchesGlob(file, r.replace(/^!/, '')))?.startsWith('!') === false;
+const PARTS = { '**/': '(?:.*/)?', '**': '.*', '*': '[^/]*', '?': '[^/]' };
+const glob = (pattern) => new RegExp(`^${pattern.replace(/\*\*\/|\*\*|\*|\?|[.+^${}()|[\]\\]/g, (part) => PARTS[part] ?? `\\${part}`)}$`);
+const asked = (file) => rules.find((r) => glob(r.replace(/^!/, '')).test(file))?.startsWith('!') === false;
 const touched = readFileSync(changed, 'utf8').split('\n').filter(Boolean).find(asked);
 
 const body = readFileSync(text, 'utf8');

@@ -15,7 +15,7 @@ state=$(git status --porcelain) || die "this is no checkout"
 
 if ! said=$(bash scripts/ci/renew-generated.sh 2>&1); then
     printf 'FAIL generated: a generated page or list cannot be written:\n%s\n' "$said"
-    git restore .
+    git add -A && git restore --staged --worktree .
     exit 1
 fi
 state=$(git status --porcelain) || die "the renewed pages cannot be read"

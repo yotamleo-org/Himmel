@@ -394,7 +394,7 @@ for try in 1 2 3; do
 done
 newest=$(git rev-parse --verify "$base^{commit}") && mb=$(git merge-base "$newest" "$tip") || die "no merge base"
 git diff -z --name-only --no-renames --diff-filter=d "$mb" "$tip" > "$tmp/heads" || die "cannot read the change"
-rm -f "$cert" || die "cannot take back the old record"
+[ "$verb" = small ] || rm -f "$cert" || die "cannot take back the old record"
 texts
 before_after
 scan_range
