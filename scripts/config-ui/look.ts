@@ -53,6 +53,9 @@ export async function picture(port: number, view: string, out: string): Promise<
   const browser = spawn(chrome, ["--headless=new", "--remote-debugging-port=0", "--hide-scrollbars", `--user-data-dir=${profile}`, "about:blank"], { stdio: ["ignore", "ignore", "pipe"] });
   const gone = new Promise<void>((done) => { browser.once("close", () => done()); browser.once("error", () => done()); });
   const limit = setTimeout(() => browser.kill("SIGKILL"), 90_000);
+  /** Who stops the command ends the key and the browser; what is below then fails and cleans up. */
+  const stop = () => { look.end(); browser.kill(); };
+  process.on("SIGINT", stop).on("SIGTERM", stop);
   try {
     const address = await new Promise<string>((ok, fail) => {
       let said = "";
@@ -73,7 +76,9 @@ export async function picture(port: number, view: string, out: string): Promise<
       new Promise<any>((ok) => { waits.set(++id, ok); sock.send(JSON.stringify({ id, method, params, sessionId })); }),
       gone.then(() => { throw new Error("the browser ended before the picture was there"); }),
     ]);
-    const { targetId } = await send("Target.createTarget", { url: "about:blank" });
+    /** A context of its own keeps its storage in memory, so the key is never in the browser's folder on the disk. */
+    const { browserContextId } = await send("Target.createBrowserContext");
+    const { targetId } = await send("Target.createTarget", { url: "about:blank", browserContextId });
     sessionId = (await send("Target.attachToTarget", { targetId, flatten: true })).sessionId;
     await send("Page.enable");
     await send("Network.enable");
@@ -83,7 +88,7 @@ export async function picture(port: number, view: string, out: string): Promise<
     if (errorText) throw new Error(`the page does not answer: ${errorText}`);
     const from = Date.now();
     quietSince = from;
-    while (Date.now() - from < 60_000 && (asked.size || Date.now() - quietSince < 1_500)) await Bun.sleep(100);
+    while (!browser.killed && Date.now() - from < 60_000 && (asked.size || Date.now() - quietSince < 1_500)) await Bun.sleep(100);
     const missing = asked.size;
     const { result } = await send("Runtime.evaluate", { expression: `fetch("/api/mode", { headers: { "X-Himmel-Token": sessionStorage.getItem("himmel.fleet-token") } }).then((r) => r.status)`, awaitPromise: true });
     if (result?.value !== 200) throw new Error("the running page does not know this sign-in: it is older than the command, or the switch is off");
@@ -96,13 +101,14 @@ export async function picture(port: number, view: string, out: string): Promise<
     browser.kill();
     await gone;
     rmSync(profile, { recursive: true, force: true });
+    process.off("SIGINT", stop).off("SIGTERM", stop);
   }
 }
 
 if (import.meta.main) {
   const [port, view, out] = process.argv.slice(2);
   try {
-    if (!lookOn()) throw new Error("the look-only sign-in is off. The operator switches it on in their own terminal: himmelctl config set features.ui_look on --yes");
+    if (!lookOn()) throw new Error("the look-only sign-in is off. The operator switches it on in their own terminal: himmelctl config set features.ui_look on");
     if (!VIEW.test(view ?? "") || !out?.endsWith(".png")) throw new Error("give the view as in the address after #/, such as 'status?view=workflow', and a .png file");
     await picture(Number(port), view, resolve(out));
     console.log(resolve(out));

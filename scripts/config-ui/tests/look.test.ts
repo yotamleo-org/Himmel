@@ -83,6 +83,8 @@ test("nobody gets in while it is off, after its time, with an ended or a made-up
   b.clock.ahead = 0;
   writeFileSync(file, String(Date.now() + 10 * LOOK_MS));
   expect(await status(look.key)).toBe(401);
+  writeFileSync(file, String(Date.now() + LOOK_MS / 2));
+  expect(await status(look.key)).toBe(200);
   look.end();
   expect(await status(look.key)).toBe(401);
 });
