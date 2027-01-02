@@ -860,6 +860,45 @@ else
     fail "real policy live smoke: rc=$rc out=$out"
 fi
 
+ln -s "$REPO" "$WS/way"
+ln -s ../scripts/hooks "$REPO/docs/inside"
+ln -s ../scripts/hooks/y.sh "$REPO/docs/one"
+ln -s one "$REPO/docs/two"
+ln -s ../scripts/lanes "$REPO/docs/deep"
+ln -s internals "$REPO/docs/pages"
+ln -s ../README.md "$REPO/docs/readme"
+ln -s loop "$REPO/docs/loop"
+mkdir "$REPO/docs/hooks"
+linked_rows() {
+    local top where
+    for top in "$REPO" "$WS/way"; do
+        where="${top#"$WS/"}"
+        run_hook deny "34 $1 $where: Write, plain path" "$(write_json "$top/scripts/hooks/y.sh" "$top")" 1
+        run_hook deny "34 $1 $where: Write, new file, relative" "$(write_json "scripts/hooks/new.sh" "$top")" 1
+        run_hook deny "34 $1 $where: Edit" "$(printf '{"tool_name":"Edit","tool_input":{"file_path":"%s"},"cwd":"%s"}' "$top/.claude/settings.json" "$top")" 1
+        run_hook deny "34 $1 $where: MultiEdit" "$(printf '{"tool_name":"MultiEdit","tool_input":{"file_path":"%s"},"cwd":"%s"}' "$top/scripts/backends.json" "$top")" 1
+        run_hook deny "34 $1 $where: NotebookEdit" "$(printf '{"tool_name":"NotebookEdit","tool_input":{"notebook_path":"%s"},"cwd":"%s"}' "$top/scripts/guardrails/x.sh" "$top")" 1
+        run_hook deny "34 $1 $where: apply_patch" "$(apply_patch_json $'*** Begin Patch\n*** Add File: scripts/guardrails/new.sh\n+hi\n*** End Patch' "$top")" 1
+        run_hook deny "34 $1 $where: rm" "$(bash_json "rm scripts/guardrails/lib.sh" "$top")" 1
+        run_hook deny "34 $1 $where: redirect" "$(bash_json "echo x > scripts/hooks/a.sh" "$top")" 1
+        run_hook deny "34 $1 $where: a linked folder" "$(write_json "docs/inside/new.sh" "$top")" 1
+        run_hook deny "34 $1 $where: a linked file" "$(write_json "docs/one" "$top")" 1
+        run_hook deny "34 $1 $where: a link to a linked file" "$(bash_json "echo x > docs/two" "$top")" 1
+        run_hook deny "34 $1 $where: back out of a linked folder" "$(write_json "$top/docs/deep/../hooks/y.sh" "$top")" 1
+        run_hook deny "34 $1 $where: a link that leads nowhere" "$(write_json "docs/loop" "$top")" 1
+        run_hook allow "34 $1 $where: a page" "$(write_json "README.md" "$top")" 1
+        run_hook allow "34 $1 $where: a linked page" "$(bash_json "echo x > docs/readme" "$top")" 1
+        run_hook allow "34 $1 $where: a new page in a linked folder" "$(write_json "$top/docs/pages/new.md" "$top")" 1
+        run_hook allow "34 $1 $where: a patch of a page" "$(apply_patch_json $'*** Begin Patch\n*** Add File: docs/new.md\n+hi\n*** End Patch' "$top")" 1
+    done
+}
+echo "== 34: one file, one answer, also through links =="
+linked_rows bash
+run_check_batch "$WS/way" \
+    "34: check mode, protected, relative" deny "scripts/hooks/y.sh" \
+    "34: check mode, protected, whole path" deny "$WS/way/scripts/hooks/y.sh" \
+    "34: check mode, a page" allow "README.md"
+
 echo "== 33: the same cleaned paths under bash 3.2 =="
 BASH32_BIN=""
 for c in "${BASH32:-}" /bin/bash "$HOME/.local/opt/bash-3.2.57/bash"; do
@@ -885,6 +924,7 @@ else
         "$(bash_json "echo x > >(tee scripts//hooks/a.sh)" "$REPO")" 1
     run_hook allow "33 control: bash 3.2 inline write, double slash outside the policy" \
         "$(bash_json "python3 -c \"open('docs//x.md','w')\"" "$REPO")" 1
+    linked_rows "bash 3.2"
     BASH_BIN="$BASH_BIN_DEFAULT"
 fi
 
