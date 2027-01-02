@@ -271,10 +271,8 @@ if [ "$_user_scope" -eq 1 ]; then
   if ! bash "$REPO_ROOT/scripts/lib/wire-himmel-repo.sh" "$_user_settings" "$REPO_ROOT"; then
     echo "  WARNING: wire-himmel-repo failed; setup continues." >&2
   fi
-  bash "$REPO_ROOT/scripts/lib/wire-pretooluse-hooks.sh" "$_user_settings" "$REPO_ROOT" \
+  bash "$REPO_ROOT/scripts/lib/wire-pretooluse-hooks.sh" --user "$_user_settings" "$REPO_ROOT" \
     || echo "  WARNING: wire-pretooluse-hooks failed; setup continues." >&2
-  bash "$REPO_ROOT/scripts/lib/wire-pretooluse-hooks.sh" --sessionstart "$_user_settings" "$REPO_ROOT" "inject-initiative.sh" \
-    || echo "  WARNING: wire SessionStart inject-initiative failed; setup continues." >&2
   if ! bash "$REPO_ROOT/scripts/lib/detect-hook-dup.sh" "$_user_settings" "$REPO_ROOT/.claude/settings.json" "$REPO_ROOT"; then
     :
   fi

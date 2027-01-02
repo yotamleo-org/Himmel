@@ -220,7 +220,7 @@ aa=$(jq -r '.hooks.PreToolUse[].hooks[].command | select(test("auto-approve-safe
 [ "$(printf '%s\n' "$aa" | wc -l)" -eq 1 ] || fail "hookpath: expected exactly ONE auto-approve entry (got: $aa)"
 # shellcheck disable=SC1003  # '\' is a literal-backslash glob pattern, not a quote escape
 case "$aa" in *'\'*) fail "hookpath: auto-approve command still contains a backslash: $aa" ;; esac
-case "$aa" in 'if [ -f "'*'/scripts/hooks/auto-approve-safe-bash.sh" ]; then bash "'*'/scripts/hooks/auto-approve-safe-bash.sh"; else echo "himmel: hook script missing ('*'/scripts/hooks/auto-approve-safe-bash.sh) -- re-run the install (himmelctl install) or unwire it (himmelctl uninstall)" >&2; exit 0; fi') : ;; *) fail "hookpath: auto-approve not forward-slash+quoted: $aa" ;; esac
+case "$aa" in 'if [ -x "'*'guardrail-skip-in-himmel.js" "'*'/scripts/hooks/auto-approve-safe-bash.sh"; elif [ -f "'*'/scripts/hooks/auto-approve-safe-bash.sh" ]; then bash "'*'/scripts/hooks/auto-approve-safe-bash.sh"; else echo "himmel: hook script missing ('*'/scripts/hooks/auto-approve-safe-bash.sh) -- re-run the install (himmelctl install) or unwire it (himmelctl uninstall)" >&2; exit 0; fi') : ;; *) fail "hookpath: auto-approve not forward-slash+quoted: $aa" ;; esac
 jq -e '.hooks.PreToolUse[].hooks[].command | select(test("rtk-hook-guard"))' "$s9" >/dev/null || fail "hookpath: rtk-hook-guard not preserved"
 echo "ok: hooks forward-slash+quoted; broken entry replaced; rtk kept"
 
