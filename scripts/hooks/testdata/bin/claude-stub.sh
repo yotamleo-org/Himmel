@@ -11,7 +11,6 @@
 #             sections, never the frontmatter.
 #   fail    — exit 7 without writing (simulates a failed/non-zero claude run).
 #   noop    — exit 0 without writing (simulates claude doing nothing).
-#   slow    — sleep 1s, THEN behave as success (detach-survival timing contract).
 #   corrupt — overwrite the note with a truncated fragment (frontmatter + most
 #             sections gone), simulating a half-applied edit from a killed run
 #             (refresh loss-proofing contract).
@@ -42,12 +41,6 @@ if [ -n "${CRYSTALLIZE_ARGV_DUMP:-}" ]; then
         done
     } > "$CRYSTALLIZE_ARGV_DUMP" 2>/dev/null
 fi
-
-# `slow` sleeps BEFORE touching the marker so the detach-survival test (T2.5) can
-# kill the launching process group during the sleep: the marker then proves the
-# child OUTLIVED the kill. Every other mode signals immediately (marker = "was
-# invoked", used by the spawn-fires + cap tests).
-[ "$MODE" = "slow" ] && sleep 1
 
 [ -n "${CRYSTALLIZE_MARKER:-}" ] && printf '%s\n' "invoked" >> "$CRYSTALLIZE_MARKER" 2>/dev/null
 if [ -n "${CRYSTALLIZE_ENV_DUMP:-}" ]; then

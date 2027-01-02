@@ -42,7 +42,7 @@ check() {
     local label="$1"
     shift
     CASES=$((CASES + 1))
-    if "$@"; then echo "PASS $label"; else echo "FAIL $label (rc=${rc:-}) $(head -c 400 "$CASE/err" 2>/dev/null)"; FAILED=$((FAILED + 1)); fi
+    if "$@"; then echo "PASS $label"; else echo "FAIL $label (rc=${rc:-}) $(tail -c 400 "$CASE/err" 2>/dev/null)"; FAILED=$((FAILED + 1)); fi
 }
 rc_is() { [ "$rc" -eq "$1" ]; }
 said() { grep -qF -- "$1" "$CASE/err"; }
@@ -2804,7 +2804,9 @@ SH
 
     paid100_case b10-exchange
     pool acquire --billed --count 6
+    check "b10: six machines to begin with" rc_is 0
     pool acquire --billed --type default
+    check "b10: and a seventh of another kind" rc_is 0
     edit_state ".sandboxes |= map(if .type == \"small\" then .busy = {pid: $$, since: $T0, until: ($T0 + 5000)} else . end)"
     fake '.activeSandboxes = 7 | .planIncluded.vmHoursRemaining = 23'
     run --type small -- true
