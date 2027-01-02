@@ -1352,10 +1352,10 @@ scripts/cr/test-clear-review-marker-shellcheck.sh	17
 scripts/cr/test-critic-pair.sh	55
 scripts/cr/test-critic-panel-pair.sh	336
 scripts/cr/test-impacted-suites-b.sh	295
-scripts/cr/test-pr-check-offbox.sh	340
-scripts/cr/test-pr-check-offbox-b.sh	321
-scripts/cr/test-pr-check-offbox-c.sh	385
-scripts/cr/test-pr-check-offbox-d.sh	451
+scripts/cr/test-pr-check-offbox.sh	60
+scripts/cr/test-pr-check-offbox-b.sh	150
+scripts/cr/test-pr-check-offbox-c.sh	130
+scripts/cr/test-pr-check-offbox-d.sh	120
 scripts/cr/test-prefilter-rerank.sh	53
 scripts/cr/test-review-round-grant.sh	14
 scripts/cr/test-review-round-growth.sh	30
@@ -1670,7 +1670,6 @@ scripts/history/test-prune-history-copy.sh	4
 scripts/history/test-transcript-archive-cadence.sh	17
 scripts/history/test-transcript-archive.sh	6
 scripts/hooks/lib/test-path-forms.sh	0
-scripts/hooks/test-block-bare-qmd-query.sh	0
 scripts/hooks/test-block-destructive-build-folders.sh	13
 scripts/hooks/test-block-whole-disk-search.sh	5
 scripts/hooks/test-chain-exit-contract.sh	0
@@ -1710,7 +1709,6 @@ scripts/lib/test-himmel-secrets-helpers.sh	17
 scripts/lib/test-himmel-secrets-op.sh	1
 scripts/lib/test-interaction-gate.sh	1
 scripts/lib/test-js-tests-end.sh	4
-scripts/lib/test-judge-heredoc.sh	0
 scripts/lib/test-kill-tree.sh	3
 scripts/lib/test-look-timeout.sh	12
 scripts/lib/test-luna-upgrade-skill-vm.sh	1

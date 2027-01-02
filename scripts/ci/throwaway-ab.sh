@@ -6,7 +6,7 @@ mkdir -p "$w/home"
 if [ "$SIDE" = before ]; then
   git checkout -q "$BEFORE" || exit 1
 fi
-if [ "$SIDE" = red ]; then git checkout -q "$BEFORE" -- scripts/adopt.sh || exit 1; fi
+if [ "$SIDE" = red ]; then python3 -I scripts/ci/throwaway-red.py; fi
 rm -f .github/workflows/throwaway-ab.yml
 start=$SECONDS
 case "$SUITE" in
