@@ -57,45 +57,51 @@ async function elicit() {
   return text(`elicit=${action}`);
 }
 
-async function handle(m) {
-  if (m.method === 'initialize') {
-    clientCaps = m.params?.capabilities ?? {};
-    log('initialize', { client: m.params?.clientInfo, protocol: m.params?.protocolVersion, caps: clientCaps });
-    return send({ id: m.id, result: {
-      protocolVersion: m.params?.protocolVersion ?? '2025-11-25',
-      capabilities: { tools: {}, tasks: { list: {}, cancel: {}, requests: { tools: { call: {} } } }, extensions: { [TASKS_EXT]: {} } },
-      serverInfo: { name: 'probe', version: '0.0.1' },
-    } });
+function handleInitialize(m) {
+  clientCaps = m.params?.capabilities ?? {};
+  log('initialize', { client: m.params?.clientInfo, protocol: m.params?.protocolVersion, caps: clientCaps });
+  return send({ id: m.id, result: {
+    protocolVersion: m.params?.protocolVersion ?? '2025-11-25',
+    capabilities: { tools: {}, tasks: { list: {}, cancel: {}, requests: { tools: { call: {} } } }, extensions: { [TASKS_EXT]: {} } },
+    serverInfo: { name: 'probe', version: '0.0.1' },
+  } });
+}
+
+function sendProbeTask(id, params, augmented, ext) {
+  if (augmented) return send({ id, result: { task: createTask(params.task.ttl, false) } });
+  if (ext) {
+    const t = createTask(undefined, true);
+    return send({ id, result: { resultType: 'task', taskId: t.taskId, status: t.status, createdAt: t.createdAt, lastUpdatedAt: t.lastUpdatedAt, ttlMs: t.ttl, pollIntervalMs: t.pollInterval } });
   }
+  return send({ id, result: text('task=no') });
+}
+
+function handleTaskMethod(m) {
+  log(m.method.replace('/', '_'), { taskId: m.params?.taskId });
+  const task = tasks.get(m.params?.taskId);
+  if (!task) return send({ id: m.id, error: { code: -32602, message: 'Failed to retrieve task: Task not found' } });
+  if (task.ext && m.method === 'tasks/get') {
+    const base = { resultType: 'complete', taskId: task.taskId, status: task.status, createdAt: task.createdAt, lastUpdatedAt: task.lastUpdatedAt, ttlMs: task.ttl, pollIntervalMs: task.pollInterval };
+    return send({ id: m.id, result: task.status === 'completed' ? { ...base, result: text('task=yes') } : base });
+  }
+  if (m.method === 'tasks/result') return send({ id: m.id, result: { ...text('task=yes'), _meta: { 'io.modelcontextprotocol/related-task': { taskId: task.taskId } } } });
+  if (m.method === 'tasks/cancel') { task.status = 'cancelled'; task.lastUpdatedAt = new Date().toISOString(); }
+  return send({ id: m.id, result: task });
+}
+
+async function handle(m) {
+  if (m.method === 'initialize') return handleInitialize(m);
   if (m.method === 'tools/list') return send({ id: m.id, result: { tools: TOOLS } });
   if (m.method === 'tools/call') {
     const name = m.params?.name;
     const augmented = m.params?.task !== undefined;
     const ext = hasTasksExt(clientCaps) || hasTasksExt(m.params?._meta?.['io.modelcontextprotocol/clientCapabilities']);
     log('call', { tool: name, task: augmented || ext, shape: augmented ? 'core' : ext ? 'extension' : 'none' });
-    if (name === 'probe_task') {
-      if (augmented) return send({ id: m.id, result: { task: createTask(m.params.task.ttl, false) } });
-      if (ext) {
-        const t = createTask(undefined, true);
-        return send({ id: m.id, result: { resultType: 'task', taskId: t.taskId, status: t.status, createdAt: t.createdAt, lastUpdatedAt: t.lastUpdatedAt, ttlMs: t.ttl, pollIntervalMs: t.pollInterval } });
-      }
-      return send({ id: m.id, result: text('task=no') });
-    }
+    if (name === 'probe_task') return sendProbeTask(m.id, m.params, augmented, ext);
     if (name === 'probe_elicit') return send({ id: m.id, result: await elicit() });
     return send({ id: m.id, error: { code: -32602, message: `unknown tool ${name}` } });
   }
-  if (m.method === 'tasks/get' || m.method === 'tasks/result' || m.method === 'tasks/cancel') {
-    log(m.method.replace('/', '_'), { taskId: m.params?.taskId });
-    const task = tasks.get(m.params?.taskId);
-    if (!task) return send({ id: m.id, error: { code: -32602, message: 'Failed to retrieve task: Task not found' } });
-    if (task.ext && m.method === 'tasks/get') {
-      const base = { resultType: 'complete', taskId: task.taskId, status: task.status, createdAt: task.createdAt, lastUpdatedAt: task.lastUpdatedAt, ttlMs: task.ttl, pollIntervalMs: task.pollInterval };
-      return send({ id: m.id, result: task.status === 'completed' ? { ...base, result: text('task=yes') } : base });
-    }
-    if (m.method === 'tasks/result') return send({ id: m.id, result: { ...text('task=yes'), _meta: { 'io.modelcontextprotocol/related-task': { taskId: task.taskId } } } });
-    if (m.method === 'tasks/cancel') { task.status = 'cancelled'; task.lastUpdatedAt = new Date().toISOString(); }
-    return send({ id: m.id, result: task });
-  }
+  if (m.method === 'tasks/get' || m.method === 'tasks/result' || m.method === 'tasks/cancel') return handleTaskMethod(m);
   if (m.method === 'tasks/list') return send({ id: m.id, result: { tasks: [...tasks.values()] } });
   return send({ id: m.id, error: { code: -32601, message: 'method not found' } });
 }
