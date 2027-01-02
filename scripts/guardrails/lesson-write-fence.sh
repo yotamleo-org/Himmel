@@ -171,6 +171,29 @@ load_policy() {
     _cache_entry_value_lc
 }
 
+_real_place() {
+    local p="$1" rest="" target hops=0
+    while :; do
+        while [[ $p == ?*/ ]]; do p="${p%/}"; done
+        if [ -L "$p" ]; then
+            hops=$((hops+1))
+            [ "$hops" -le 40 ] || return 1
+            target="$(readlink "$p" && printf x)" || return 1
+            target="${target%$'\n'x}"
+            case "$target" in /*) p="$target" ;; *) p="${p%/*}/$target" ;; esac
+        elif [ -d "$p" ]; then
+            p="$(cd -P -- "$p" && pwd -P)" || return 1
+            break
+        else
+            case "$p" in */*) ;; *) break ;; esac
+            rest="/${p##*/}$rest"
+            p="${p%/*}"
+            [ -n "$p" ] || p=/
+        fi
+    done
+    _normalize "$p$rest"
+}
+
 classify_target() {
     local raw="$1" cwd="${2:-$PWD}" full plain real
     if _cross_drive_relative "$raw" "$cwd"; then
@@ -181,7 +204,7 @@ classify_target() {
     full="$(_abs "$raw" "$cwd")"
     plain="$(_normalize "$full")"
     _classify_place "$plain" && return 0
-    if ! real="$(set -P; guard_canon_path "$full")"; then
+    if ! real="$(_real_place "$full")"; then
         _MATCH_CLASS="unresolved"
         _MATCH_WHY="the links in this path cannot be followed to a file"
         return 0

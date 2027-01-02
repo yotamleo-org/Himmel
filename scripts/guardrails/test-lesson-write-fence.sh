@@ -869,27 +869,28 @@ ln -s internals "$REPO/docs/pages"
 ln -s ../README.md "$REPO/docs/readme"
 ln -s loop "$REPO/docs/loop"
 mkdir "$REPO/docs/hooks"
+ln -s deep/../hooks/y.sh "$REPO/docs/odd"
+linked_call() {
+    case "$1" in
+        Write) write_json "$2" "$3" ;;
+        Edit|MultiEdit) printf '{"tool_name":"%s","tool_input":{"file_path":"%s"},"cwd":"%s"}' "$1" "$2" "$3" ;;
+        NotebookEdit) printf '{"tool_name":"NotebookEdit","tool_input":{"notebook_path":"%s"},"cwd":"%s"}' "$2" "$3" ;;
+        apply_patch) apply_patch_json "*** Begin Patch"$'\n'"*** Update File: $2"$'\n'"*** End Patch" "$3" ;;
+        rm) bash_json "rm $2" "$3" ;;
+        redirect) bash_json "echo x > $2" "$3" ;;
+    esac
+}
 linked_rows() {
-    local top where
+    local top tool form
     for top in "$REPO" "$WS/way"; do
-        where="${top#"$WS/"}"
-        run_hook deny "34 $1 $where: Write, plain path" "$(write_json "$top/scripts/hooks/y.sh" "$top")" 1
-        run_hook deny "34 $1 $where: Write, new file, relative" "$(write_json "scripts/hooks/new.sh" "$top")" 1
-        run_hook deny "34 $1 $where: Edit" "$(printf '{"tool_name":"Edit","tool_input":{"file_path":"%s"},"cwd":"%s"}' "$top/.claude/settings.json" "$top")" 1
-        run_hook deny "34 $1 $where: MultiEdit" "$(printf '{"tool_name":"MultiEdit","tool_input":{"file_path":"%s"},"cwd":"%s"}' "$top/scripts/backends.json" "$top")" 1
-        run_hook deny "34 $1 $where: NotebookEdit" "$(printf '{"tool_name":"NotebookEdit","tool_input":{"notebook_path":"%s"},"cwd":"%s"}' "$top/scripts/guardrails/x.sh" "$top")" 1
-        run_hook deny "34 $1 $where: apply_patch" "$(apply_patch_json $'*** Begin Patch\n*** Add File: scripts/guardrails/new.sh\n+hi\n*** End Patch' "$top")" 1
-        run_hook deny "34 $1 $where: rm" "$(bash_json "rm scripts/guardrails/lib.sh" "$top")" 1
-        run_hook deny "34 $1 $where: redirect" "$(bash_json "echo x > scripts/hooks/a.sh" "$top")" 1
-        run_hook deny "34 $1 $where: a linked folder" "$(write_json "docs/inside/new.sh" "$top")" 1
-        run_hook deny "34 $1 $where: a linked file" "$(write_json "docs/one" "$top")" 1
-        run_hook deny "34 $1 $where: a link to a linked file" "$(bash_json "echo x > docs/two" "$top")" 1
-        run_hook deny "34 $1 $where: back out of a linked folder" "$(write_json "$top/docs/deep/../hooks/y.sh" "$top")" 1
-        run_hook deny "34 $1 $where: a link that leads nowhere" "$(write_json "docs/loop" "$top")" 1
-        run_hook allow "34 $1 $where: a page" "$(write_json "README.md" "$top")" 1
-        run_hook allow "34 $1 $where: a linked page" "$(bash_json "echo x > docs/readme" "$top")" 1
-        run_hook allow "34 $1 $where: a new page in a linked folder" "$(write_json "$top/docs/pages/new.md" "$top")" 1
-        run_hook allow "34 $1 $where: a patch of a page" "$(apply_patch_json $'*** Begin Patch\n*** Add File: docs/new.md\n+hi\n*** End Patch' "$top")" 1
+        for tool in Write Edit MultiEdit NotebookEdit apply_patch rm redirect; do
+            for form in scripts/hooks/y.sh scripts/hooks/new.sh "$top/scripts/hooks/y.sh" docs/inside/new.sh docs/one docs/two docs/odd docs/deep/../hooks/y.sh docs/loop docs/loop/x; do
+                run_hook deny "34 $1 ${top##*/}: $tool ${form#"$WS/"}" "$(linked_call "$tool" "$form" "$top")" 1
+            done
+            for form in README.md docs/readme docs/pages/new.md "$top/docs/pages/x.md"; do
+                run_hook allow "34 $1 ${top##*/}: $tool ${form#"$WS/"}" "$(linked_call "$tool" "$form" "$top")" 1
+            done
+        done
     done
 }
 echo "== 34: one file, one answer, also through links =="
