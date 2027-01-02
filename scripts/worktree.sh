@@ -2171,7 +2171,8 @@ load_ancestor_cwds() {
     local pid=$$ dir
     [ -d /proc/self ] || return 0
     while [ -n "$pid" ] && [ "$pid" -gt 1 ] 2>/dev/null; do
-        dir=$(readlink "/proc/$pid/cwd" 2>/dev/null) && ANCESTOR_CWDS+=("$dir")
+        dir=$(readlink "/proc/$pid/cwd" 2>/dev/null) || dir=""
+        ANCESTOR_CWDS+=("$dir")
         pid=$(awk '{ sub(/^.*\) /, ""); print $2 }' "/proc/$pid/stat" 2>/dev/null) || pid=""
     done
 }
