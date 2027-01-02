@@ -83,7 +83,7 @@ BROKEN_AGE=86400
 MAX_BYTES=5242880
 NOW="$(date +%s)"
 MONTH="$(date +%Y-%m)"
-FAMILIES="mog-run.* mog-home.* himmel-git-empty-template.* himmel-fixture.* himmel-prov.* capguard-* poller-* cr-floor-probe-* clean-sandbox.* rt-tarball-out.* chief-route-* release-engine-* quiet-run-* jira-test-* release-cli-* arm-resume-cache.* himmel-inject-initiative-* gh-read.* cgroup-gate-* cgroup-check-* cgroup-print-* cgroup-precheck-* reply-chat-* warden-* bridge-persist-* prim.* t4-recheck-* cgroup-sampler-* cgroup-order-* cgroup-host-* cgroup-reset-* telegram-bus-* legacy-conf-* session-status-* ts-d5d.* status-drift-state.*"
+FAMILIES="mog-run.* mog-home.* himmel-git-empty-template.* himmel-fixture.* himmel-prov.* capguard-* poller-* cr-floor-probe-* clean-sandbox.* rt-tarball-out.* chief-route-* release-engine-* quiet-run-* jira-test-* release-cli-* arm-resume-cache.* himmel-inject-initiative-* gh-read.* cgroup-gate-* cgroup-check-* cgroup-print-* cgroup-precheck-* reply-chat-* warden-* bridge-persist-* prim.* t4-recheck-* cgroup-sampler-* cgroup-order-* cgroup-host-* cgroup-reset-* telegram-bus-* legacy-conf-* session-status-* ts-d5d.* status-drift-state.* jira-nudge-payload.* telegram-session-end-payload.* plugin-profiles-cachebust-*"
 DISK_AGE_MIN=120
 DISK_SESSION_IDLE_MIN=1440
 if [ "$SCOPED" = 1 ]; then FAMILIES=""; SESSION_AGE=0; fi
@@ -783,7 +783,7 @@ disk_sweep() {
                     disk_entry "$k"
                 done
                 ;;
-            run.*|quiet-run-*.log) disk_entry "$e" ;;
+            run.*|quiet-run-*.log|gh-read.*|jira-nudge-payload.*|telegram-session-end-payload.*) disk_entry "$e" ;;
             impacted-suites.*) disk_family_entry "$e" "$DISK_SESSION_IDLE_MIN" ;;
             fast-local|tree-logs)
                 [ -d "$e" ] && [ ! -L "$e" ] || continue
@@ -798,7 +798,7 @@ disk_sweep() {
                 if shim_dead "$e"; then disk_family_entry "$e"
                 else KEPT=$((KEPT+1)); printf 'KEEP temp-root %s (its codex link works, or it holds something else)\n' "$e"; fi
                 ;;
-            chief-route.*|chief-route-*|poller.*|poller-*|codex-shim.*|trace-lint.*|HIMMEL-*) disk_family_entry "$e" ;;
+            himmel-inject-initiative-*|chief-route.*|chief-route-*|poller.*|poller-*|codex-shim.*|trace-lint.*|HIMMEL-*) disk_family_entry "$e" ;;
             *)
                 made_by_mktemp "$e" || continue
                 if worktree_from_outside "$e"; then KEPT=$((KEPT+1)); printf 'KEEP temp-root %s (a linked worktree of a repository outside it, or that cannot be read)\n' "$e"; continue; fi
@@ -806,7 +806,8 @@ disk_sweep() {
                 ;;
         esac
     done < <(find -H "$DISK_ROOT" -mindepth 1 -maxdepth 1 -user "$(id -u)" \( -name 'run.*' -o -name 'quiet-run-*.log' -o -name 'session.*' \
-             -o -name 'chief-route.*' -o -name 'chief-route-*' -o -name 'poller.*' -o -name 'poller-*' \
+             -o -type f \( -name 'gh-read.*' -o -name 'jira-nudge-payload.*' -o -name 'telegram-session-end-payload.*' \) \
+             -o -type d -name 'himmel-inject-initiative-*' -o -name 'chief-route.*' -o -name 'chief-route-*' -o -name 'poller.*' -o -name 'poller-*' \
              -o -name 'codex-shim.*' -o -name 'codex-shim-*' -o -name 'trace-lint.*' -o -name 'HIMMEL-*' \
              -o -name 'impacted-suites.*' -o -name 'fast-local' -o -name 'tree-logs' \
              -o -type d \( -perm 700 -o -perm 2700 \) \( -false ${DISK_FAMS[@]+"${DISK_FAMS[@]}"} \) \) -print0 2>/dev/null)

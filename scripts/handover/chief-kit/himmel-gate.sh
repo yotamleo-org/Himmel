@@ -7,8 +7,7 @@
 # WHY: the rule the guards enforce is "a gate script runs unmodified and its rc
 # reaches the caller". That is a property of how the script is executed, so
 # this file owns it instead of a text match over every command that mentions a
-# gate path: guard-pr-check-literal.sh exempts this exact anchored spelling and
-# denies only a direct run of a registered script outside it.
+# gate path.
 #
 # What it checks before the exec, in order (any failure exits 2, nothing runs):
 #   - <name> is registered below; an unknown name refuses.
