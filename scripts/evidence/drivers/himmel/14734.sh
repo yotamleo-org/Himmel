@@ -11,8 +11,10 @@ fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 . scripts/lib/prim.sh || fail "scripts/lib/prim.sh is missing"
 D="$(tmpdir)" || fail "no scratch folder"
 trap 'rm -rf "$D"' EXIT
-export HOME="$D" DRIFT_NOW=2026-11-24T12:00Z
-prog=scripts/handover/chief-kit/drift-brief.py
+export HOME="$D"
+export DRIFT_NOW="2026-11-24T12:00Z"
+kit='scripts/handover/chief-kit'
+prog="$kit/drift-brief.py"
 
 cat > "$D/body.md" <<'MD'
 ### Needs update (1)
@@ -37,7 +39,7 @@ echo "one row to update, one hold that ended, one hold that stands: count = $n"
 
 said="$(python3 -I "$prog" brief --body-file "$D/body.md" --holds "$D/holds.json" --out "$D/out" --worktree "$D/w" --chief c --worker w --date 2026-11-24 2>&1)"
 rc=$?
-echo "the removed order writer: exit $rc, ${said##*$'\n'}"
+echo "the removed order writer: exit $rc"
 case "$rc:$said" in
     2:*"invalid choice"*) ;;
     *) fail "the order writer is still there" ;;
