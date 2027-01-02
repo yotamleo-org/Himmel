@@ -870,7 +870,9 @@ himmelctl minerva show 12             # level, answers and the check, as JSON
 
 `minerva start` writes the level, the check, the plan and the answer of the other model on the
 ticket and sets it to `In Progress`. Without it `himmelctl ticket status 12 "In Progress"`
-says what is missing. Tests and docs do not count as program code. It is on by
+says what is missing. Tests and docs do not count as program code. When your project has
+the checks for it, the start also names what the upload will ask for, by the files you
+name: a before and after, a release note, a second look at a guard file. It is on by
 default. Switch it off on the Configuration page, or with
 `himmelctl config set minerva.gate off`: in the folder of a project for that project
 only, elsewhere for the whole computer.

@@ -42,6 +42,7 @@ eq "a question left out is an error" 2 "$(minerva start "$a" --lines 20 --two-wr
 eq "a fault that nobody made happen is an error" 2 "$(minerva start "$a" --lines 20 --two-writers no --undo yes --sure seen --new no --check 'walk over the gap' src/player.js)"
 eq "small: goes on" 0 "$(minerva start "$a" "${small[@]}")"
 has "small: says so" 'Level 1' "$(cat "$T/out")"
+eq "a project without such checks is told nothing about its upload" 0 "$(grep -c 'Before the upload' "$T/out")"
 has "small: the check written down first is on the ticket" 'walk over the gap' "$(comments "$a")"
 has "and a program can read it" '"today":"the player falls"' "$(ctl minerva show "$a")"
 eq "small: the ticket is in progress" 'In Progress' "$(status "$a")"
@@ -103,6 +104,17 @@ has "the reason is on the ticket" 'the lines are a moved table' "$(comments "$c"
 eq "a large ticket of tests and docs only: goes on" 0 "$(minerva start "$(new 'More tests')" --lines 400 --two-writers no --undo yes --sure read --new no "${said[@]}" tests/a.test.js docs/a.md)"
 eq "a ticket that is not there: fails" 1 "$(minerva start LOCAL-99 "${small[@]}")"
 eq "and it is not taken for begun" 3 "$(rc_of ctl ticket status LOCAL-99 'In Progress')"
+
+mkdir -p .github/workflows scripts/ci
+printf 'jobs:\n  x:\n    steps:\n      - with:\n          paths: |\n            src/**\n            !**/test-*\n' > .github/workflows/before-after.yml
+printf '# guards\n^src/door[.]js$\n' > scripts/ci/ci-trust-paths.txt
+g=$(new 'The door opens twice')
+eq "a small change that its upload will ask for more: goes on" 0 "$(minerva start "$g" "${small[@]}" src/door.js)"
+has "it says at the start that a before and after is needed" '- a before and after (src/player.js changes): record how it is now' "$(cat "$T/out")"
+has "and who has to read a guard file" '- a guard reader (src/door.js is a guard or trust file)' "$(cat "$T/out")"
+minerva start "$(new 'A test')" --lines 9 --two-writers no --undo yes --sure seen --new no "${said[@]}" src/test-door.js > /dev/null
+eq "a test alone is asked for nothing" 0 "$(grep -c 'Before the upload' "$T/out")"
+rm -r .github scripts
 
 level() { node "$ROOT/scripts/minerva/level.mjs" <<< "$1" | node -e 'process.stdout.write(String(JSON.parse(require("fs").readFileSync(0,"utf8")).level))'; }
 eq "ten files of one folder are one place" 2 "$(level "{\"files\":[$(for i in 1 2 3 4 5 6 7 8 9; do printf '["src/%s.js",30],' "$i"; done)[\"src/10.js\",30]]}")"
