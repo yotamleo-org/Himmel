@@ -827,14 +827,6 @@
       "sample": "Signed under your standing approval, no action needed (1): a spec. Ask the chief for any page."
     },
     {
-      "kind": "spec-signer",
-      "class": "escalate",
-      "group": "needs-you",
-      "sender": "scripts/handover/spec-signer-alert.sh",
-      "pin": "_mba_send \"$chat\" \"$text\" spec-signer",
-      "sample": "\"the chief may sign these\" - spec signer: the station default now signed by the chief, decision 12. Do: check this is the signer you chose"
-    },
-    {
       "kind": "bridge-dispatch-failed",
       "class": "escalate",
       "group": "errors",
