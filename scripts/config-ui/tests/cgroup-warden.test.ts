@@ -446,15 +446,13 @@ describe("cgroup warden", () => {
     const first = join(b.dir, "first-since");
     writeFileSync(join(b.dir, "journalctl"), `#!/bin/sh
 [ -e '${first}' ] || echo "$3" > '${first}'
-if [ "$3" = "$(cat '${first}')" ]; then echo '${row(wall - 1_000)}'; yes filler | head -c 9000000; else echo '${row(wall + 4_000)}'; fi
+if [ "$3" = "$(cat '${first}')" ]; then echo '${row(wall - 1_000)}'; head -c 9000000 /dev/zero | tr '\\0' x; else echo '${row(wall + 4_000)}'; fi
 `, { mode: 0o755 });
     const o: Options = { ...b.o, state: {}, journal: undefined };
     try {
       process.env.PATH = `${b.dir}:${realPath}`;
       Date.now = () => wall;
-      await tick(o);
-      wall += 5_000;
-      await tick(o);
+      for (let i = 0; i < 3; i++) { await tick(o); wall += 5_000; }
     } finally {
       Date.now = realNow;
       process.env.PATH = realPath;
