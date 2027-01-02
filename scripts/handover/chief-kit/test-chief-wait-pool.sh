@@ -658,7 +658,7 @@ cat > "$WPD/dispatch-log.sh" <<EOF
 printf '%s\n' "\$*" >> "$WPLOG"
 exec bash "$HERE/next-dispatchable.sh" "\$@"
 EOF
-wp_rows() { printf '%s\n' "$1" | grep -cE "^(LOCAL|LOCAL\\?|DESIGN|SERIES|RESUME|NEXT-TIER|STACKABLE)${TAB}" || true; }
+wp_rows() { printf '%s\n' "$1" | grep -cE "^(LOCAL|LOCAL\\?|SERIES|RESUME|NEXT-TIER|STACKABLE)${TAB}" || true; }
 WPOWN="$WPD/HIMMEL-nextleg-2026-11-18A-wp.fleet.json"
 WPSIB="$WPD/HIMMEL-nextleg-2026-11-17A-wp.fleet.json"
 printf '{"schema":1,"workers":[{"label":"held","doc":"%s"}]}\n' "$WORK/$KP-1-held-worker.md" > "$WPOWN"

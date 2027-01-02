@@ -948,6 +948,15 @@ no_merge_call() {
 }
 [ -z "${MOG_LIB_ONLY:-}" ] || return 0
 
+PART=a
+if [ "${1:-}" = --part ]; then
+    case "${2:-}" in
+        a|c) PART="$2" ;;
+        *) echo "test-merge-on-green.sh: --part takes a or c" >&2; exit 1 ;;
+    esac
+fi
+_part() { [ "$PART" = "$1" ]; }
+
 echo "== merge-on-green.sh tests =="
 
 if [ "${HIMMEL_1495_SELF:-0}" = "1" ]; then
@@ -969,6 +978,7 @@ if [ "${HIMMEL_6079_SELF:-0}" = "1" ]; then
     [ "$FAIL" = "$_probe_fail_before" ] && exit 0 || exit 1
 fi
 
+if _part a; then
 unset ARMAUTOMERGE
 run_mog 10 "no ARMAUTOMERGE → exit 10"
 export ARMAUTOMERGE=1
@@ -1024,19 +1034,15 @@ EOF
     fi
 fi
 
-echo "MARK 1027"
 STUB_PRIVATE="" run_mog 12 "undeterminable privacy → exit 12 fail-closed"
 
-echo "MARK 1029"
 STUB_NWO="acme/other-private" STUB_CWD_NWO="acme/this-repo" run_mog 12 "cross-repo PR → exit 12"
 assert_gh_lacks "cross-repo: no merge attempted" "pr merge"
 
-echo "MARK 1032"
 STUB_CWD_FAIL=1 run_mog 12 "unresolvable cwd repo → exit 12 fail-closed"
 
 have_jq_2869=0; command -v jq >/dev/null 2>&1 && have_jq_2869=1
 
-echo "MARK 1036"
 STUB_NWO="yotamleo-org/Himmel" STUB_CWD_NWO="yotamleo-org/Himmel" STUB_PRIVATE=false STUB_SHA="pubok01" \
     run_mog 0 "configured public origin under branch protection → merged"
 assert_merge_has "2869-1: merge pins the certified sha" "--match-head-commit pubok01"
@@ -1058,67 +1064,56 @@ else
     echo "  SKIP: jq not installed — realistic protected-branch-JSON allow case ([codex-1])"
 fi
 
-echo "MARK 1057"
 STUB_NWO="yotamleo-org/Himmel" STUB_CWD_NWO="yotamleo-org/Himmel" STUB_PRIVATE=false STUB_PROTECTION_FAIL=1 \
     run_mog 12 "public origin, protection unreadable → exit 12"
 assert_gh_lacks "2869-2: no merge attempted" "pr merge"
 assert_audit_has "2869-2: audits not-protected" "reason=not-protected"
 
-echo "MARK 1062"
 STUB_NWO="yotamleo-org/Himmel" STUB_CWD_NWO="yotamleo-org/Himmel" STUB_PRIVATE=false STUB_PROTECTION="" \
     run_mog 12 "public origin, empty protection body → exit 12"
 assert_gh_lacks "2869-2b: no merge attempted" "pr merge"
 assert_audit_has "2869-2b: audits not-protected" "reason=not-protected"
 
-echo "MARK 1067"
 STUB_NWO="yotamleo-org/Himmel" STUB_CWD_NWO="yotamleo-org/Himmel" STUB_PRIVATE=false STUB_PROTECTION="true|0|0" \
     run_mog 12 "public origin, no required checks → exit 12"
 assert_gh_lacks "2869-3: no merge attempted" "pr merge"
 assert_audit_has "2869-3: audits not-protected" "reason=not-protected"
 
-echo "MARK 1072"
 STUB_NWO="yotamleo-org/Himmel" STUB_CWD_NWO="yotamleo-org/Himmel" STUB_PRIVATE=false STUB_PROTECTION="false|10|0" \
     run_mog 12 "public origin, enforce_admins off → exit 12"
 assert_gh_lacks "2869-3b: no merge attempted" "pr merge"
 assert_audit_has "2869-3b: audits not-protected" "reason=not-protected"
 
-echo "MARK 1077"
 STUB_NWO="yotamleo-org/Himmel" STUB_CWD_NWO="yotamleo-org/Himmel" STUB_PRIVATE=false STUB_PROTECTION="true|0|10" STUB_SHA="checksok01" \
     run_mog 0 "public origin, protection via 'checks' list → merged"
 assert_merge_has "2869-3c: merge pins the certified sha" "--match-head-commit checksok01"
 
-echo "MARK 1081"
 STUB_NWO="someone/Himmel" STUB_CWD_NWO="someone/Himmel" STUB_PRIVATE=false \
     run_mog 12 "other public repo → exit 12"
 assert_gh_lacks "2869-4: no merge attempted" "pr merge"
 assert_audit_has "2869-4: audits not-private" "reason=not-private"
 assert_gh_lacks "2869-4: refuses on identity before reading protection" "/protection"
 
-echo "MARK 1087"
 STUB_NWO="someone/Himmel" STUB_CWD_NWO="someone/Himmel" STUB_PRIVATE=false HIMMEL_PUBLIC_ORIGIN_NWO="someone/Himmel" \
     run_mog 12 "ambient HIMMEL_PUBLIC_ORIGIN_NWO does not widen the gate → exit 12"
 assert_gh_lacks "2869-4b: no merge attempted" "pr merge"
 assert_audit_has "2869-4b: audits not-private" "reason=not-private"
 
-echo "MARK 1092"
 STUB_NWO="yotamleo/Himmel" STUB_CWD_NWO="yotamleo/Himmel" STUB_PRIVATE=false \
     run_mog 12 "old public origin slug → exit 12"
 assert_gh_lacks "6502: no merge attempted" "pr merge"
 assert_audit_has "6502: audits not-private" "reason=not-private"
 
-echo "MARK 1097"
 STUB_PRIVATE=true STUB_NWO="acme/private-repo" STUB_CWD_NWO="acme/private-repo" STUB_SHA="privok01" \
     run_mog 0 "private repo unaffected → merged"
 assert_gh_lacks "2869-5: private repo never reads protection" "/protection"
 
-echo "MARK 1101"
 STUB_NWO="yotamleo-org/Himmel" STUB_CWD_NWO="yotamleo-org/Himmel" STUB_PRIVATE=false STUB_SHA="protrace01" \
     STUB_PROTECTION="true|10|0" STUB_PROTECTION_PREMERGE_FAIL=1 \
     run_mog 12 "protection removed during the CI wait → exit 12"
 assert_gh_lacks "2869-6: no merge attempted" "pr merge"
 assert_audit_has "2869-6: audits not-protected-premerge" "reason=not-protected-premerge"
 
-echo "MARK 1107"
 STUB_NWO="yotamleo-org/Himmel" STUB_CWD_NWO="yotamleo-org/Himmel" STUB_PRIVATE=false STUB_SHA="protrace02" \
     STUB_PROTECTION="true|10|0" STUB_PROTECTION_PREMERGE="true|0|0" \
     run_mog 12 "required checks removed during the CI wait → exit 12"
@@ -1299,16 +1294,13 @@ else
     echo "  SKIP: jq not installed — ruleset protection cases"
 fi
 
-echo "MARK 1287"
 STUB_SHA="" run_mog 13 "empty head SHA → exit 13"
 
 NO_CHECK_CI=1 run_mog 19 "missing check-ci at the anchor → exit 19"
 
-echo "MARK 1291"
 STUB_CI_RC=3 run_mog 14 "check-ci exit 3 → exit 14"
 assert_gh_lacks "non-green: no merge attempted" "pr merge"
 
-echo "MARK 1294"
 STUB_SHA="feedface99" STUB_NWO="acme/private-repo" run_mog 0 "all gates pass → merged"
 assert_merge_has "merge uses --squash"              "--squash"
 assert_merge_has "merge pins the certified head SHA" "--match-head-commit feedface99"
@@ -1321,40 +1313,31 @@ assert_audit_has "audit records MERGING intent"   "MERGING"
 assert_audit_has "audit records MERGED + sha"     "MERGED"
 assert_audit_has "audit records the certified sha" "sha=feedface99"
 
-echo "MARK 1306"
 STUB_MERGE_STATE=BLOCKED STUB_REVIEW_DECISION=REVIEW_REQUIRED run_mog 18 "green checks but required review → exit 18 pre-merge"
 assert_audit_has "pre-merge policy: deterministic refusal" "REFUSED reason=policy-refused phase=premerge"
 if [ "$(grep -c '^pr merge ' "$LAST_GH_LOG")" -eq 0 ]; then pass; else fail "pre-merge policy: expected zero merge calls"; fi
 assert_audit_lacks "pre-merge policy: no merge intent" "MERGING"
 assert_gh_has "pre-merge policy: query pins resolved PR identity" "pr view 77 --repo owner/repo --json mergeStateStatus,reviewDecision"
 
-echo "MARK 1312"
 STUB_MERGE_STATE=BLOCKED STUB_REVIEW_DECISION=REVIEW_REQUIRED run_mog 18 "dry-run reports required review" -- --dry-run
 assert_gh_lacks "dry-run policy: no merge attempted" "pr merge"
 
-echo "MARK 1315"
 STUB_MERGE_STATE=CLEAN STUB_REVIEW_DECISION=REVIEW_REQUIRED run_mog 0 "CLEAN policy → merge call"
 assert_merge_has "CLEAN policy: merge attempted" "pr merge 77 --repo owner/repo"
-echo "MARK 1317"
 STUB_MERGE_STATE=BLOCKED STUB_REVIEW_DECISION=APPROVED run_mog 0 "BLOCKED but approved → merge call"
 assert_merge_has "approved policy: merge attempted" "pr merge 77 --repo owner/repo"
 
-echo "MARK 1320"
 STUB_POLICY_FAIL=1 run_mog 13 "unreadable pre-merge policy → exit 13"
 assert_gh_lacks "unreadable policy: no merge attempted" "pr merge"
-echo "MARK 1322"
 STUB_MERGE_STATE="" run_mog 13 "missing pre-merge state → exit 13"
 assert_gh_lacks "missing policy: no merge attempted" "pr merge"
-echo "MARK 1324"
 STUB_CI_RC=3 STUB_MERGE_STATE=BLOCKED STUB_REVIEW_DECISION=REVIEW_REQUIRED run_mog 14 "red checks take precedence over policy refusal"
 assert_gh_lacks "red checks: policy query not reached" "--json mergeStateStatus,reviewDecision"
 
-echo "MARK 1327"
 STUB_SHA="basecheck01" STUB_BASE="main" STUB_DEFAULT_BRANCH="main" \
     run_mog 0 "PR on default branch → merged"
 assert_merge_has "base-branch-ok merge pins the certified sha" "--match-head-commit basecheck01"
 
-echo "MARK 1331"
 STUB_BASE="some/other-branch" STUB_DEFAULT_BRANCH="main" \
     run_mog 12 "PR on non-default base branch → exit 12"
 assert_gh_lacks "wrong-base: no merge attempted" "pr merge"
@@ -1362,12 +1345,10 @@ assert_audit_has "wrong-base audits the refusal reason" "reason=wrong-base-branc
 assert_audit_has "wrong-base audit records the pr base" "pr_base=some/other-branch"
 assert_audit_has "wrong-base audit records the authorized branch" "authorized_branch=main"
 
-echo "MARK 1338"
 STUB_DEFAULT_BRANCH="" run_mog 12 "undeterminable default branch → exit 12 fail-closed"
 assert_gh_lacks "undeterminable-default: no merge attempted" "pr merge"
 assert_audit_has "undeterminable-default audits the reason" "reason=base-branch-undeterminable"
 
-echo "MARK 1342"
 STUB_SHA="retarget01" STUB_BASE="main" STUB_DEFAULT_BRANCH="main" \
     STUB_BASE_PREMERGE="some/other-branch" \
     run_mog 12 "base retargeted after the gate → exit 12"
@@ -1376,13 +1357,11 @@ assert_audit_has "retargeted-base audits the reason" "reason=base-branch-changed
 assert_audit_has "retargeted-base audit records the base certified at the gate" "pr_base_at_gate=main"
 assert_audit_has "retargeted-base audit records the new base" "pr_base_now=some/other-branch"
 
-echo "MARK 1350"
 STUB_SHA="pubrace01" STUB_PRIVATE=true STUB_PRIVATE_PREMERGE=false \
     run_mog 12 "repo made public during the CI wait → exit 12"
 assert_gh_lacks "public-race: no merge attempted" "pr merge"
 assert_audit_has "public-race audits the pre-merge privacy reason" "reason=not-private-premerge"
 
-echo "MARK 1355"
 STUB_SHA="emptybase01" STUB_BASE_PREMERGE="" \
     run_mog 12 "empty pre-merge base → exit 12 fail-closed"
 assert_gh_lacks "empty-premerge-base: no merge attempted" "pr merge"
@@ -1406,7 +1385,6 @@ else
     echo "  SKIP: jq not installed — null-defaultBranchRef-pre-merge case (CodeRabbit)"
 fi
 
-echo "MARK 1378"
 STUB_PR_TITLE="[ACME-1] fix the thing" \
     run_mog 20 "type-less title at pre-merge → exit 20"
 assert_gh_lacks "title-gate: no merge attempted" "pr merge"
@@ -1414,17 +1392,14 @@ assert_audit_has "title-gate audits the refusal reason" "reason=title-gate-faile
 assert_audit_has "title-gate audit records the bad title" "title=[ACME-1] fix the thing"
 assert_err_has "title-gate stderr names the conventional-commit rule" "conventional-commit"
 
-echo "MARK 1385"
 STUB_PR_TITLE="" run_mog 20 "undeterminable title at pre-merge → exit 20 fail-closed"
 assert_gh_lacks "undeterminable-title: no merge attempted" "pr merge"
 assert_audit_has "undeterminable-title audits the reason" "reason=title-undeterminable"
 
-echo "MARK 1389"
 STUB_SHA="titleok01" STUB_PR_TITLE="fix(x): [ACME-42] thing" \
     run_mog 0 "conventional ticketed title → merged"
 assert_merge_has "title-gate-ok merge pins the certified sha" "--match-head-commit titleok01"
 
-echo "MARK 1393"
 STUB_SHA="titleok02" STUB_PR_TITLE="build(deps): bump foo from 1 to 2" STUB_PR_AUTHOR="dependabot[bot]" \
     run_mog 0 "ticketless dependabot title at pre-merge → merged"
 assert_merge_has "title-gate-dependabot merge pins the certified sha" "--match-head-commit titleok02"
@@ -1451,25 +1426,21 @@ else
     fi
 fi
 
-echo "MARK 1419"
 run_mog 0 "dry-run passes gates, no merge" -- --dry-run
 assert_gh_lacks  "dry-run does not merge"   "pr merge"
 assert_audit_has "dry-run audits DRYRUN"    "DRYRUN"
 
-echo "MARK 1423"
 STUB_MERGE_FAIL=1 STUB_POST_STATE=OPEN run_mog 15 "merge failure + PR OPEN → exit 15 indeterminate"
 assert_state_requery "failed merge re-queries PR state"
 assert_audit_has "unproven merge outcome is INDETERMINATE" "INDETERMINATE reason=merge-pending-unconfirmed"
 assert_audit_lacks "unproven merge outcome is not claimed as a refusal" "REFUSED"
 
-echo "MARK 1428"
 STUB_MERGE_POLICY_REFUSED=1 STUB_POST_STATE=OPEN run_mog 18 "base branch policy prohibits the merge → exit 18"
 assert_merge_has "policy rejection: merge was attempted" "pr merge 77 --repo owner/repo"
 assert_audit_has "policy rejection: deterministic refusal" "REFUSED reason=policy-refused"
 assert_audit_lacks "policy rejection: never pending-unconfirmed" "INDETERMINATE"
 assert_err_has "policy rejection: surfaces GitHub's refusal" "base branch policy prohibits the merge"
 
-echo "MARK 1434"
 STUB_MERGE_BASE_MODIFIED=1 STUB_POST_STATE=OPEN run_mog 15 "'Base branch was modified' + PR OPEN → exit 15, not a policy block"
 assert_audit_has "base-modified: recorded as INDETERMINATE" "INDETERMINATE reason=merge-pending-unconfirmed"
 assert_audit_lacks "base-modified: never a policy refusal" "REFUSED"
@@ -1491,14 +1462,12 @@ dc_run 0 "dc: a check that fails leaves the merge as it was" --jira-transition
 dc_once "gh exit 0"
 if grepq "$LAST_ERR" -F dc-noise; then fail "dc: the check's output reached the merge output"; else pass; fi
 dc_write 'exit 1'
-echo "MARK 1455"
 STUB_SHA="cafe01" STUB_MERGE_FAIL=1 STUB_POST_STATE=MERGED dc_run 0 "dc: the path where gh failed but the PR merged starts the check" --jira-transition
 dc_once "gh exit non-zero, merged"
 dc_write "echo \$\$ > '$dc_pid'; exec sleep 20"
 mkfifo "$MOG_SUITE_TMP/dc-pipe"
 cat "$MOG_SUITE_TMP/dc-pipe" > "$MOG_SUITE_TMP/dc-out" &
 dc_reader=$!
-echo "MARK 1461"
 MOG_STDOUT="$MOG_SUITE_TMP/dc-pipe" dc_run 0 "dc: a check that hangs does not hold the merge" --jira-transition
 dc_once "hanging"
 for _ in 1 2 3 4 5 6 7 8 9 10; do kill -0 "$dc_reader" 2>/dev/null || break; sleep 0.2; done
@@ -1508,7 +1477,6 @@ kill "$(cat "$dc_pid")" 2>/dev/null
 dc_write 'exit 0'
 dc_run 0 "dc: a bare merge closes no ticket"
 if dc_wait; then fail "dc: the check ran for a ticket the merge did not close"; else pass; fi
-echo "MARK 1470"
 STUB_NWO="yotamleo-org/Himmel" STUB_CWD_NWO="yotamleo-org/Himmel" STUB_PRIVATE=false \
 HOME="$MOG_SUITE_TMP/dc-home" MOG_DONE_CHECK="" STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
     run_mog 0 "dc: a missing check script does not change the merge" -- --jira-transition
@@ -1517,7 +1485,6 @@ dc_write 'exit 0'
 HOME="$MOG_SUITE_TMP/dc-home" MOG_DONE_CHECK="$dc_stub" STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
     run_mog 0 "dc: a merge in another repository still merges" -- --jira-transition
 if dc_wait; then fail "dc: the check ran for a merge in another repository"; else pass; fi
-echo "MARK 1478"
 STUB_SHA="cafe01" STUB_MERGE_FAIL=1 STUB_POST_STATE=MERGED run_mog 0 "gh rc!=0 + PR MERGED → exit 0"
 assert_state_requery "gh-rc!=0 path re-queries PR state (pinned)"
 assert_audit_has "gh-rc!=0 path records MERGED" "MERGED"
@@ -1526,19 +1493,16 @@ assert_audit_lacks "gh-rc!=0 audit carries no cleanup-failed record" "cleanup-fa
 assert_audit_has "gh-rc!=0 path records a prune outcome" "prune="
 assert_audit_lacks "gh-rc!=0 merge is not recorded as refused" "REFUSED"
 
-echo "MARK 1486"
 STUB_SHA="pollmerge01" STUB_MERGE_FAIL=1 STUB_POST_OPEN_TIMES=1 STUB_POST_STATE=MERGED \
     run_mog 0 "gh rc!=0 + OPEN then MERGED on a later poll → exit 0"
 assert_audit_has "late-landing merge is credited" "MERGED repo="
 assert_audit_has "late-landing merge names the gh exit" "gh-exit=1"
 assert_audit_lacks "late-landing merge is not reported as indeterminate" "INDETERMINATE"
 
-echo "MARK 1492"
 STUB_MERGE_FAIL=1 STUB_POST_STATE_FAIL=1 run_mog 15 "merge failure + state query failure → indeterminate exit 15"
 assert_audit_has "state-query failure records indeterminate outcome" "INDETERMINATE reason=merge-state-query-failed"
 assert_audit_lacks "indeterminate outcome is not recorded as refused" "REFUSED"
 
-echo "MARK 1496"
 STUB_SHA="cafe01" STUB_MERGE_FAIL=1 STUB_POST_STATE=MERGED STUB_POST_HEAD="deadbeef" \
     run_mog 15 "merge failure + PR MERGED at a different head → exit 15, not credited"
 assert_audit_has "head-mismatch records the mismatch reason" "REFUSED reason=merge-state-head-mismatch"
@@ -1546,7 +1510,6 @@ assert_audit_has "head-mismatch audit names the certified sha" "sha=cafe01"
 assert_audit_has "head-mismatch audit names the merged head" "merged_head=deadbeef"
 assert_audit_lacks "head-mismatch is not recorded as MERGED" "MERGED repo="
 
-echo "MARK 1503"
 STUB_MERGE_FAIL=1 STUB_POST_STATE=MERGED STUB_POST_BASE="side-branch" \
     run_mog 15 "merge failure + PR MERGED at the certified sha but a different base → exit 15, not credited"
 assert_audit_has "base-mismatch records the mismatch reason" "REFUSED reason=merge-state-base-mismatch"
@@ -1554,16 +1517,13 @@ assert_audit_has "base-mismatch audit names the authorized base" "authorized_bas
 assert_audit_has "base-mismatch audit names the merged base" "merged_base=side-branch"
 assert_audit_lacks "base-mismatch is not recorded as MERGED" "MERGED repo="
 
-echo "MARK 1510"
 STUB_AUDIT_UNWRITABLE=1 run_mog 16 "unwritable audit sink → exit 16"
 assert_gh_lacks "unwritable-audit: no merge attempted" "pr merge"
 
-echo "MARK 1513"
 STUB_POST_STATE=CLOSED run_mog 15 "merge accepted but PR not MERGED → exit 15"
 assert_audit_has "unconfirmed merge audits the refusal" "reason=merge-unconfirmed"
 assert_state_requery "success path confirms PR state"
 
-echo "MARK 1517"
 STUB_SHA="cafe01" STUB_POST_STATE=MERGED STUB_POST_HEAD="deadbeef" \
     run_mog 15 "merge accepted + PR MERGED at a different head → exit 15, not credited"
 assert_audit_has "success-path head-mismatch records the mismatch reason" "REFUSED reason=merge-state-head-mismatch"
@@ -1571,7 +1531,6 @@ assert_audit_has "success-path head-mismatch audit names the certified sha" "sha
 assert_audit_has "success-path head-mismatch audit names the merged head" "merged_head=deadbeef"
 assert_audit_lacks "success-path head-mismatch is not recorded as MERGED" "MERGED repo="
 
-echo "MARK 1524"
 STUB_POST_STATE=MERGED STUB_POST_BASE="side-branch" \
     run_mog 15 "merge accepted + PR MERGED at the certified sha but a different base → exit 15, not credited"
 assert_audit_has "success-path base-mismatch records the mismatch reason" "REFUSED reason=merge-state-base-mismatch"
@@ -1580,7 +1539,6 @@ assert_audit_has "success-path base-mismatch audit names the merged base" "merge
 assert_audit_lacks "success-path base-mismatch is not recorded as MERGED" "MERGED repo="
 
 prune_branch_gone() { ! git -C "$1" rev-parse --quiet --verify refs/heads/feat/mog-prune >/dev/null 2>&1; }
-echo "MARK 1532"
 mk_prune_fixture_quoted() {
     local root branch="feat/mog-prune-q" repo wt
     root=$(mktemp -d) || { echo "FAIL: mk_prune_fixture_quoted: mktemp -d produced no run sandbox" >&2; return 1; }
@@ -1618,32 +1576,25 @@ wt_list_has() {
     return 1
 }
 
-echo "MARK 1569"
 STUB_META_5FIELD=1 run_mog 13 "5-field meta (no headRefName) → exit 13"
 assert_gh_lacks "malformed meta: no merge attempted" "pr merge"
 assert_audit_has "malformed meta is audited" "REFUSED reason=malformed-meta"
 
-echo "MARK 1573"
 STUB_META_OLD6=1 run_mog 13 "12571-m: the old six-field meta line → exit 13"
 assert_gh_lacks "12571-m: no merge attempted" "pr merge"
 assert_audit_has "12571-m: audited malformed-meta" "REFUSED reason=malformed-meta"
 assert_err_has "12571-m: the message says seven fields" "seven"
-echo "MARK 1577"
 STUB_BASE='main|false' STUB_CROSS_REPO=true run_mog 13 "12571-m2: a | in the base branch shifts the fields (cross-repo read as same-repo) → exit 13"
 assert_gh_lacks "12571-m2: no merge attempted" "pr merge"
 assert_audit_has "12571-m2: audited malformed-meta" "REFUSED reason=malformed-meta"
-echo "MARK 1580"
 STUB_CROSS_REPO=null run_mog 13 "12571-m3: isCrossRepository null → exit 13"
 assert_audit_has "12571-m3: audited malformed-meta" "REFUSED reason=malformed-meta"
-echo "MARK 1582"
 STUB_CROSS_REPO=False run_mog 13 "12571-m4: isCrossRepository False → exit 13"
 assert_audit_has "12571-m4: audited malformed-meta" "REFUSED reason=malformed-meta"
-echo "MARK 1584"
 STUB_CROSS_REPO='' run_mog 13 "12571-m5: isCrossRepository empty → exit 13"
 assert_audit_has "12571-m5: audited malformed-meta" "REFUSED reason=malformed-meta"
 
 read -r P_REPO P_WT P_SHA <<< "$(mk_prune_fixture)"
-echo "MARK 1588"
 MOG_CWD="$P_REPO" STUB_SHA="$P_SHA" STUB_HEAD_BRANCH="feat/mog-prune" \
     run_mog 0 "merged + clean worktree → pruned, exit 0"
 if [ -d "$P_WT" ]; then fail "11h: merged worktree was not removed"; else pass; fi
@@ -1661,9 +1612,7 @@ check_eq() { if [ "$2" = "$3" ]; then pass; else fail "$1 (got '$2', want '$3')"
 check_eq "11h-p: no row names the removed worktree" "$(jq -r --arg a "$P_WT" '[.plugins[][] | select(.projectPath == $a)] | length' "$PLUG_JSON")" "0"
 check_eq "11h-p: the user row and the primary checkout's row stay" "$(jq -r --arg l "$P_REPO" '[.plugins[][] | select(.scope == "user" or .projectPath == $l)] | length' "$PLUG_JSON")" "2"
 
-echo "MARK 1605"
 mk_prune_fixture_quoted; P_REPO="$QP_REPO"; P_WT="$QP_WT"; P_SHA="$QP_SHA"
-echo "MARK 1606"
 MOG_CWD="$P_REPO" STUB_SHA="$P_SHA" STUB_HEAD_BRANCH="feat/mog-prune-q" \
     run_mog 0 "11h-q: quoted-path worktree, merged + clean → pruned, exit 0"
 if [ -d "$P_WT" ]; then fail "11h-q: merged quoted-path worktree was not removed"; else pass; fi
@@ -1676,7 +1625,6 @@ assert_audit_has "11h-q: audit records the prune outcome" "prune=removed branch=
 
 read -r P_REPO P_WT P_SHA <<< "$(mk_prune_fixture)"
 printf 'uncommitted\n' >> "$P_WT/work.txt"
-echo "MARK 1618"
 MOG_CWD="$P_REPO" STUB_SHA="$P_SHA" STUB_HEAD_BRANCH="feat/mog-prune" \
     run_mog 0 "merged + dirty worktree → kept, exit 0"
 if [ -d "$P_WT" ]; then pass; else fail "11i: dirty worktree was destroyed"; fi
@@ -1698,7 +1646,6 @@ read -r P_REPO P_WT P_SHA <<< "$(mk_prune_fixture)"
 mkdir -p "$P_REPO/.git/info"
 printf 'own-notes/\n' >> "$P_REPO/.git/info/exclude"
 mkdir -p "$P_WT/own-notes"; printf 'n\n' > "$P_WT/own-notes/n"
-echo "MARK 1639"
 MOG_CWD="$P_REPO" STUB_SHA="$P_SHA" STUB_HEAD_BRANCH="feat/mog-prune" \
     run_mog 0 "13521: merged + ignored user files → kept, exit 0"
 if [ -f "$P_WT/own-notes/n" ]; then pass; else fail "13521: ignored user files were removed"; fi
@@ -1710,7 +1657,6 @@ read -r P_REPO P_WT P_SHA <<< "$(mk_prune_fixture)"
 mkdir -p "$P_REPO/.git/info"
 printf '.superpowers/\n' >> "$P_REPO/.git/info/exclude"
 mkdir -p "$P_WT/.superpowers"; printf 'n\n' > "$P_WT/.superpowers/plan.md"
-echo "MARK 1650"
 MOG_CWD="$P_REPO" STUB_SHA="$P_SHA" STUB_HEAD_BRANCH="feat/mog-prune" \
     run_mog 0 "13521: merged + an ignored .superpowers folder → kept, exit 0"
 if [ -f "$P_WT/.superpowers/plan.md" ]; then pass; else fail "13521: .superpowers was removed"; fi
@@ -1719,13 +1665,11 @@ assert_audit_has "13521: audit records that keep" "prune=keep-rule-kept"
 read -r P_REPO P_WT P_SHA <<< "$(mk_prune_fixture)"
 git -C "$P_REPO" config status.showUntrackedFiles no
 printf 'n\n' > "$P_WT/untracked-work"
-echo "MARK 1658"
 MOG_CWD="$P_REPO" STUB_SHA="$P_SHA" STUB_HEAD_BRANCH="feat/mog-prune" \
     run_mog 0 "13521: merged + untracked work hidden by a git setting → kept, exit 0"
 if [ -f "$P_WT/untracked-work" ]; then pass; else fail "13521: hidden untracked work was removed"; fi
 
 read -r P_REPO P_WT P_SHA <<< "$(mk_prune_fixture)"
-echo "MARK 1663"
 MOG_T3="$(mktemp -d "${TMPDIR:?}/mog-t3.XXXXXX")" || exit 1
 python3 -I - "$MOG_T3/statev2.sqlite" "$P_WT" <<'PY'
 import json, sqlite3, sys
@@ -1740,12 +1684,10 @@ if [ -d "$P_WT" ]; then pass; else fail "13521: a thread's worktree was removed"
 assert_err_has "13521: the thread is named" "owned by T3 thread t-mog"
 
 read -r P_REPO P_WT P_SHA <<< "$(mk_prune_fixture)"
-echo "MARK 1677"
 MOG_T3WT="$(dirname "$P_WT")/.t3/worktrees/proj"
 mkdir -p "$MOG_T3WT"
 git -C "$P_REPO" worktree move "$P_WT" "$MOG_T3WT/wt" || fail "13521: setup: worktree move"
 P_WT="$MOG_T3WT/wt"
-echo "MARK 1681"
 MOG_CWD="$P_REPO" STUB_SHA="$P_SHA" STUB_HEAD_BRANCH="feat/mog-prune" \
     run_mog 0 "13521: merged + a tree in T3's folder with no table → kept, exit 0"
 if [ -d "$P_WT" ]; then pass; else fail "13521: a tree in T3's folder was removed without a table"; fi
@@ -1757,14 +1699,12 @@ mkdir -p "$P_REPO/.git/info"
 printf '.codex/\n' >> "$P_REPO/.git/info/exclude"
 git -C "$P_WT" check-ignore -q .codex/config.toml || fail "13521: setup: git does not ignore .codex/ in the fixture"
 mkdir -p "$P_WT/.codex"; printf 'mine\n' > "$P_WT/.codex/config.toml"
-echo "MARK 1692"
 MOG_CWD="$P_REPO" STUB_SHA="$P_SHA" STUB_HEAD_BRANCH="feat/mog-prune" \
     run_mog 0 "13521: merged + an ignored .codex/config.toml → kept, exit 0"
 if [ -f "$P_WT/.codex/config.toml" ]; then pass; else fail "13521: an ignored .codex/config.toml was removed"; fi
 assert_err_has "13521: the .codex folder is named" "first: .codex/"
 
 read -r P_REPO P_WT P_SHA <<< "$(mk_prune_fixture)"
-echo "MARK 1698"
 MOG_CWD="$P_WT" STUB_SHA="$P_SHA" STUB_HEAD_BRANCH="feat/mog-prune" \
     run_mog 0 "merged from inside the worktree → deferred, exit 0"
 if [ -d "$P_WT" ]; then pass; else fail "11j: the caller's own cwd was removed"; fi
@@ -1775,7 +1715,6 @@ assert_err_has "11j2: hint names the one worktree and who removes it" "Its maker
 if grep -qF 'worktree remove' <<< "$LAST_ERR"; then fail "11j2: hint still names a removal by hand (err: $LAST_ERR)"; else pass; fi
 if [ "$(grep -cF 'KEPT worktree' <<< "$LAST_ERR")" = "1" ]; then pass; else fail "11j2: expected exactly one keep hint (err: $LAST_ERR)"; fi
 read -r P_REPO P_WT P_SHA <<< "$(mk_prune_fixture)"
-echo "MARK 1708"
 MOG_CWD="$P_REPO" STUB_SHA="$P_SHA" STUB_HEAD_BRANCH="feat/mog-prune" \
     run_mog 0 "11j3: merged from the primary checkout → pruned, exit 0"
 assert_audit_has "11j3: audit records the prune" "prune=removed"
@@ -1786,7 +1725,6 @@ printf 'pushed from elsewhere\n' >> "$P_WT/work.txt"
 git -C "$P_WT" commit -q -am "pushed from elsewhere"
 P_AHEAD_SHA=$(git -C "$P_WT" rev-parse HEAD)
 git -C "$P_WT" reset -q --hard "$P_SHA"
-echo "MARK 1718"
 MOG_CWD="$P_REPO" STUB_SHA="$P_AHEAD_SHA" STUB_HEAD_BRANCH="feat/mog-prune" \
     run_mog 0 "merged but tip differs → kept, exit 0"
 if [ -d "$P_WT" ]; then pass; else fail "11k: worktree with post-merge commits was removed"; fi
@@ -1795,7 +1733,6 @@ assert_audit_has "11k: audit records the tip mismatch" "prune=tip-differs-kept"
 read -r P_REPO P_WT P_SHA <<< "$(mk_prune_fixture)"
 printf 'after the GO head\n' >> "$P_WT/work.txt"
 git -C "$P_WT" commit -q -am "unpushed after the GO head"
-echo "MARK 1726"
 MOG_CWD="$P_WT" STUB_SHA="$P_SHA" STUB_HEAD_BRANCH="feat/mog-prune" \
     run_mog 25 "11k1: worktree HEAD ahead of the PR head → exit 25"
 assert_gh_lacks "11k1: no merge attempted" "pr merge"
@@ -1803,13 +1740,11 @@ assert_audit_has "11k1: refusal audited" "REFUSED reason=local-commits-not-in-pr
 if grepq "$LAST_ERR" -F 'push them' && grepq "$LAST_ERR" -F 'follow-up'; then pass; else fail "11k1: refusal does not name both remedies (err: $LAST_ERR)"; fi
 
 read -r P_REPO P_WT P_SHA <<< "$(mk_prune_fixture)"
-echo "MARK 1733"
 MOG_CWD="$P_WT" STUB_SHA="$P_SHA" STUB_HEAD_BRANCH="feat/mog-prune" \
     run_mog 0 "11k1b: worktree HEAD == PR head → merges, exit 0"
 assert_gh_has "11k1b: merge fired" "pr merge"
 
 read -r P_REPO P_WT P_SHA <<< "$(mk_prune_fixture)"
-echo "MARK 1738"
 MOG_CWD="$P_WT" STUB_SHA="0123456789abcdef0123456789abcdef01234567" STUB_HEAD_BRANCH="feat/mog-prune" \
     run_mog 25 "11k1c: PR head not in the local object store → exit 25"
 assert_gh_lacks "11k1c: no merge attempted" "pr merge"
@@ -1818,20 +1753,17 @@ assert_audit_has "11k1c: refusal audited" "REFUSED reason=local-commits-unreadab
 read -r P_REPO P_WT P_SHA <<< "$(mk_prune_fixture)"
 git -C "$P_WT" tag feat/mog-prune
 git -C "$P_WT" commit -q --allow-empty -m "unpushed beside a same-named tag"
-echo "MARK 1746"
 MOG_CWD="$P_WT" STUB_SHA="$P_SHA" STUB_HEAD_BRANCH="feat/mog-prune" \
     run_mog 25 "11k1d: same-named tag does not hide the branch → exit 25"
 assert_gh_lacks "11k1d: no merge attempted" "pr merge"
 
 read -r P_REPO P_WT P_SHA <<< "$(mk_prune_fixture)"
-echo "MARK 1751"
 MOG_CWD="$P_WT" STUB_SHA="$P_SHA" STUB_HEAD_BRANCH="feat/mog-prune" STUB_CI_COMMIT=1 \
     run_mog 25 "11k1e: commit made during the CI watch → exit 25"
 assert_gh_lacks "11k1e: no merge attempted" "pr merge"
 
 read -r P_REPO P_WT P_SHA <<< "$(mk_prune_fixture)"
 git -C "$P_WT" commit -q --allow-empty -m "unpushed after the PR head"
-echo "MARK 1757"
 MOG_CWD="$P_REPO" STUB_SHA="$P_SHA" STUB_HEAD_BRANCH="feat/mog-prune" \
     run_mog 25 "11k1f: run from the primary with a PR number, PR worktree ahead → exit 25" -- 77
 assert_gh_lacks "11k1f: no merge attempted" "pr merge"
@@ -2234,7 +2166,6 @@ if prune_branch_gone "$P_REPO"; then fail "11k3: branch deleted despite a gutted
 
 read -r P_REPO P_WT P_SHA <<< "$(mk_prune_fixture)"
 mk_marker "$P_REPO" "feat/mog-prune"
-echo "MARK 2159"
 MOG_CWD="$P_REPO" STUB_SHA="$P_SHA" STUB_HEAD_BRANCH="feat/mog-prune" \
     run_mog 0 "marker present → cleared via clear-review-marker.sh, exit 0"
 assert_clear_has "11L: the chokepoint was invoked for the merged branch" "feat/mog-prune"
@@ -2253,10 +2184,8 @@ else
     fail "11L-wt: the clearer must run in the branch's worktree ($wt_real), ran in: $(cat "$LAST_CLEAR_LOG.cwd" 2>/dev/null || echo none)"
 fi
 
-echo "MARK 2177"
 mk_prune_fixture_quoted; P_REPO="$QP_REPO"; P_WT="$QP_WT"; P_SHA="$QP_SHA"
 mk_marker "$P_REPO" "feat/mog-prune-q"
-echo "MARK 2179"
 MOG_CWD="$P_REPO" STUB_SHA="$P_SHA" STUB_HEAD_BRANCH="feat/mog-prune-q" \
     run_mog 0 "11L-q: quoted worktree path -> marker still cleared via clear-review-marker.sh"
 assert_clear_has "11L-q: the chokepoint was invoked for the merged branch" "feat/mog-prune-q"
@@ -2264,14 +2193,12 @@ assert_audit_has "11L-q: audit records the marker outcome" "marker=cleared"
 
 read -r P_REPO P_WT P_SHA <<< "$(mk_prune_fixture)"
 mk_marker "$P_REPO" "feat/mog-prune"
-echo "MARK 2186"
 MOG_CWD="$P_REPO" STUB_SHA="$P_SHA" STUB_HEAD_BRANCH="feat/mog-prune" STUB_CLEAR_RC=14 \
     run_mog 0 "marker clear refused → merge still exit 0"
 assert_audit_has "11m: audit records the clear failure" "marker=clear-rc=14"
 assert_audit_has "11m: the merge is still recorded as MERGED" "MERGED repo="
 
 read -r P_REPO P_WT P_SHA <<< "$(mk_prune_fixture)"
-echo "MARK 2192"
 MOG_CWD="$P_REPO" STUB_SHA="$P_SHA" STUB_HEAD_BRANCH="feat/mog-prune" \
     run_mog 0 "no marker → nothing to clear, exit 0"
 assert_clear_not_invoked "11n: no marker means no chokepoint call"
@@ -2279,7 +2206,6 @@ assert_audit_has "11n: audit records the absent marker" "marker=absent"
 
 read -r P_REPO P_WT P_SHA <<< "$(mk_prune_fixture)"
 mk_marker "$P_REPO" "feat/mog-prune"
-echo "MARK 2199"
 MOG_CWD="$P_REPO" STUB_SHA="$P_SHA" STUB_HEAD_BRANCH="feat/mog-prune" \
     run_mog 0 "dry-run does not clear the marker" -- --dry-run
 assert_clear_not_invoked "11o: dry-run leaves the chokepoint uninvoked"
@@ -2288,7 +2214,6 @@ if [ -f "$P_REPO/.git/cr-pending/feat/mog-prune" ]; then pass; else fail "11o: d
 read -r P_REPO P_WT P_SHA <<< "$(mk_prune_fixture)"
 git -C "$P_REPO" worktree remove --force "$P_WT" >/dev/null 2>&1
 mk_marker "$P_REPO" "feat/mog-prune"
-echo "MARK 2207"
 MOG_CWD="$P_REPO" STUB_SHA="$P_SHA" STUB_HEAD_BRANCH="feat/mog-prune" \
     run_mog 0 "marker present, branch in no worktree: merge still exit 0"
 assert_clear_not_invoked "11o-nowt: no worktree means no chokepoint call"
@@ -2299,7 +2224,6 @@ case "$LAST_ERR" in
 esac
 
 read -r P_REPO P_WT P_SHA <<< "$(mk_prune_fixture)"
-echo "MARK 2217"
 MOG_CWD="$P_REPO" STUB_SHA="$P_SHA" STUB_HEAD_BRANCH="feat/mog-prune" STUB_NUM=77 \
     run_mog 0 "11p: no after-report SUMMARY yet -> pending marker written"
 if [ -f "$P_REPO/.git/after-report-pending/feat/mog-prune" ]; then
@@ -2312,7 +2236,6 @@ assert_audit_has "11p: audit records the pending after-report" "after-report=pen
 read -r P_REPO P_WT P_SHA <<< "$(mk_prune_fixture)"
 mkdir -p "$P_REPO/.git/after-report-pending/feat"
 printf 'stale\n' > "$P_REPO/.git/after-report-pending/feat/mog-prune"
-echo "MARK 2229"
 MOG_CWD="$P_REPO" STUB_SHA="$P_SHA" STUB_HEAD_BRANCH="feat/mog-prune" STUB_NUM=77 \
     STUB_AFTER_REPORT_SUMMARIES=1 run_mog 0 "11q: after-report already posted -> no pending marker"
 if [ -f "$P_REPO/.git/after-report-pending/feat/mog-prune" ]; then
@@ -2323,7 +2246,6 @@ fi
 assert_audit_has "11q: audit records the posted after-report" "after-report=posted"
 
 read -r P_REPO P_WT P_SHA <<< "$(mk_prune_fixture)"
-echo "MARK 2239"
 MOG_CWD="$P_REPO" STUB_SHA="$P_SHA" STUB_HEAD_BRANCH="feat/mog-prune" STUB_NUM=77 STUB_GH_HINT=1 \
     run_mog 0 "11q2: a gh notice on stderr after the PR read -> merged, exit 0"
 assert_audit_has "11q2: the head branch was pruned" "prune=removed branch=deleted"
@@ -2338,22 +2260,18 @@ assert_audit_has "11q2: audit records the pending after-report" "after-report=pe
 assert_audit_lacks "11q2: the marker write did not fail" "pending-unrecorded"
 assert_audit_lacks "11q2: no gh notice text in the audit" "hint:"
 
-echo "MARK 2253"
 STUB_STATE_FAIL=hint-only STUB_GH_HINT=1 run_mog 13 "11q3: gh exits 1 with only a hint on stderr -> exit 13, not a no-op"
 assert_audit_has "11q3: the failed read is a refusal" "REFUSED reason=pr-query-failed"
 assert_gh_lacks "11q3: no merge attempted" "pr merge"
 assert_err_has "11q3: the refusal carries gh's stderr" "gh event listen"
 
-echo "MARK 2258"
 STUB_NO_PR=1 STUB_GH_HINT=1 run_mog 0 "11q4: no PR plus a gh notice -> exit 0 nothing-to-merge"
 assert_audit_has "11q4: audited as a no-op" "NOOP reason=no-open-pr"
 assert_gh_lacks "11q4: no merge attempted" "pr merge"
 
-echo "MARK 2262"
 MOG_ANCHOR_GIT=1 STUB_NUM=77 run_mog 0 "11r: a confirmed merge records the PR's CR threads"
 assert_recorder_has "11r: the recorder gets the PR number and --repo" "77 --repo "
 assert_audit_has "11r: audit records the recorder result" "cr-threads=ok"
-echo "MARK 2265"
 GH_CMD=evil-gh CR_LEDGER=/nonexistent/ledger.jsonl CR_RECORDER_SLEEP_CMD=evil-sleep CR_RECORDER_MAX_WAIT=999 \
     CR_RECORDER_GH_TOKENS=evil-token CR_RECORDER_FLOOR=1 CR_RECORDER_LIST_CAP=1 CR_RECORDER_REPO=evil/repo \
     MOG_ANCHOR_GIT=1 STUB_NUM=77 run_mog 0 "11s: the recorder runs with the gate's own env, not the caller's"
@@ -2362,7 +2280,6 @@ if grep -qE '^GH_CMD=unset LEDGER=.+/\.git/cr-critic-scores\.jsonl WAIT=0 SLEEP=
 else
     fail "11s: recorder env was not scrubbed (got: $(cat "$LAST_TMP/recorder.env" 2>/dev/null))"
 fi
-echo "MARK 2273"
 MOG_ANCHOR_GIT=1 STUB_NUM=77 STUB_RECORDER_RC=3 run_mog 0 "11t: a failing recorder never fails the merge"
 assert_audit_has "11t: audit records the failed recorder" "cr-threads=failed"
 assert_audit_has "11t: the merge is still recorded as MERGED" "MERGED repo="
@@ -2388,14 +2305,11 @@ else
     assert_recorder_not_called "11y: no timeout binary, no recorder call"
     rm -rf "$mog_nt_farm"
 fi
-echo "MARK 2298"
 MOG_NO_RECORDER=1 MOG_ANCHOR_GIT=1 STUB_NUM=77 run_mog 0 "11v: a missing recorder never fails the merge"
 assert_audit_has "11v: audit records the missing recorder" "cr-threads=no-recorder"
-echo "MARK 2300"
 STUB_NUM=77 run_mog 0 "11w: an anchor with no git ledger runs no recorder"
 assert_audit_has "11w: audit records the missing ledger" "cr-threads=no-ledger"
 assert_recorder_not_called "11w: no ledger, no recorder call"
-echo "MARK 2303"
 run_mog 0 "11x: a dry run records no threads" -- --dry-run
 assert_recorder_not_called "11x: dry-run never calls the recorder"
 
@@ -2406,30 +2320,24 @@ fw_add() {
         --metadata "{\"ticket\":\"$1\",\"head\":\"399a44b1\",\"waits_for\":\"merged:$2\",\"taker\":\"$3\"}" >/dev/null || fail "13815: setup row $1"
 }
 fw_reader() { mkdir -p "$1/scripts/state" && cp "$SCRIPT_DIR/../state/"*.mjs "$1/scripts/state/"; }
-echo "MARK 2313"
 fw_run() { MOG_ANCHOR_SETUP=fw_reader HANDOVER_DIR="$fw_root" MOG_STDOUT="$fw_root/$1" STUB_PR_TITLE="$2" run_mog 0 "$3"; }
 fw_add ACME-7 ACME-1 mcp:launch:1f
 fw_add ACME-8 ACME-9 ""
 fw_add ACME-6 ACME-1 ""
-echo "MARK 2317"
 fw_run out 'fix(x): [ACME-1] stub title' "13815: a merge names the rows that wait for it"
 if grep -qF 'free now: ACME-7 @399a44b1, taker mcp:launch:1f (row o1, waited for ACME-1' "$fw_root/out"; then pass; else fail "13815: the waiting row was not named: $(cat "$fw_root/out")"; fi
 if grep -qF 'free now: ACME-6 @399a44b1, taker none (row o3' "$fw_root/out"; then pass; else fail "13815: a row without a taker did not say so"; fi
 if grep -qF 'ACME-8' "$fw_root/out"; then fail "13815: a row waiting for another ticket was named"; else pass; fi
-echo "MARK 2321"
 fw_run revert 'Revert "fix(x): [ACME-1] stub title"' "13815: a revert merges"
 if grep -qF 'free now' "$fw_root/revert"; then fail "13815: a revert named rows as free"; else pass; fi
 mkdir -p "$fw_root/zed/other"
 echo 'not json' > "$fw_root/zed/other/owed.jsonl"
-echo "MARK 2325"
 fw_run broken 'fix(x): [ACME-1] stub title' "13815: a broken second ledger does not change the merge"
 if grep -qF 'zed/other/owed.jsonl could not be printed' <<<"$LAST_ERR" && grep -qF 'free now: ACME-7' "$fw_root/broken"; then pass; else fail "13815: the broken ledger was not said or hid the good one: $(cat "$fw_root/broken")"; fi
 mkdir -p "$fw_root/abc/bad"
 echo 'not json' > "$fw_root/abc/bad/owed.jsonl"
-echo "MARK 2329"
 fw_run first 'fix(x): [ACME-1] stub title' "13815: a broken ledger read before the good one"
 if grep -qF 'abc/bad/owed.jsonl could not be printed' <<<"$LAST_ERR" && grep -qF 'free now: ACME-7' "$fw_root/first"; then pass; else fail "13815: a broken ledger hid the one read after it: $(cat "$fw_root/first")"; fi
-echo "MARK 2331"
 STUB_MERGE_FAIL=1 STUB_POST_STATE=MERGED fw_run failed 'fix(x): [ACME-1] stub title' "13815: gh fails but the pull request is merged"
 if grep -qF 'free now: ACME-7' "$fw_root/failed"; then pass; else fail "13815: the merge gh reported as failed named no row: $(cat "$fw_root/failed")"; fi
 fw_state=$(cd "$fw_root" && pwd -P)
@@ -2640,8 +2548,10 @@ else
     echo "SKIP 11za: this host has neither timeout nor gtimeout, so the bounded recorder is not run"
 fi
 rm -rf "$cf_root"
+fi
 
-echo "MARK 2542"
+if _part c; then
+export ARMAUTOMERGE=1
 ARMAUTOMERGE=yes run_mog 0 "ARMAUTOMERGE=yes also enables"
 
 mkdir -p "$HOME/.himmel"
@@ -2650,19 +2560,14 @@ unset ARMAUTOMERGE
 _mog_policy true;  run_mog 0 "policy ARMAUTOMERGE=true, env unset → merges"
 _mog_policy false; run_mog 10 "policy ARMAUTOMERGE=false, env unset → exit 10"
 rm -f "$HOME/.himmel/config.json"
-echo "MARK 2550"
 run_mog 10 "no policy, env unset → exit 10"
 export ARMAUTOMERGE=1
 _mog_policy true
-echo "MARK 2553"
 ARMAUTOMERGE=0 run_mog 10 "env ARMAUTOMERGE=0 overrides policy true → exit 10"
-echo "MARK 2554"
 ARMAUTOMERGE=false run_mog 10 "env ARMAUTOMERGE=false overrides policy true → exit 10"
 _mog_policy false
-echo "MARK 2556"
 ARMAUTOMERGE=1 run_mog 0 "env ARMAUTOMERGE=1 overrides policy false → merges"
 _mog_policy true
-echo "MARK 2558"
 ARMAUTOMERGE='' run_mog 10 "env ARMAUTOMERGE set but empty with policy true → exit 10"
 unset ARMAUTOMERGE
 _mog_policy '"maybe"'; run_mog 10 "policy ARMAUTOMERGE=maybe, env unset → exit 10"
@@ -2670,7 +2575,6 @@ _mog_policy '"2"';     run_mog 10 "policy ARMAUTOMERGE=2, env unset → exit 10"
 _mog_policy '"Yes"';   run_mog 0 "policy ARMAUTOMERGE=Yes, env unset → merges"
 _mog_policy '"tr ue"'; run_mog 10 "policy ARMAUTOMERGE=tr ue (embedded space), env unset → exit 10"
 export ARMAUTOMERGE=1
-echo "MARK 2565"
 ARMAUTOMERGE=enabled run_mog 10 "env ARMAUTOMERGE=enabled is not on the allowlist → exit 10"
 rm -f "$HOME/.himmel/config.json"
 
@@ -2842,21 +2746,17 @@ else
 fi
 
 
-echo "MARK 2736"
 run_mog 0 "2380-1: adopter merge records cr=not-configured"
 assert_audit_has "2380-1: MERGED line carries the CR state" "gate=check-ci:0"
 assert_audit_has "2380-1: and names it as not-configured" "cr=not-configured"
 
-echo "MARK 2740"
 MOG_CR_APP=1 run_mog 0 "2380-2: an armed repo records cr=armed"
 assert_audit_has "2380-2: MERGED line says armed" "cr=armed"
 
-echo "MARK 2743"
 MOG_CR_APP=0 run_mog 0 "2380-3: a disabled repo records cr=disabled"
 assert_audit_has "2380-3: disabled state recorded" "cr=disabled"
 assert_audit_has "2380-3: the merge fields ahead of it are unchanged" "prune="
 
-echo "MARK 2747"
 run_mog 0 "2380-4: dry-run records the CR state" -- --dry-run
 assert_audit_has "2380-4: DRYRUN line carries cr=" "DRYRUN"
 assert_audit_has "2380-4: with the state named" "cr=not-configured"
@@ -2886,38 +2786,31 @@ GO_FILES="$MOG_SUITE_TMP/go-files"; mkdir -p "$GO_FILES/.locks/go"
 printf 'pr=77\nhead=abc123def456\ncontract=yes\nmac=0\n' > "$GO_FILES/.locks/go/77.abc123def456"
 HIMMEL_CONSOLE_LEG=1 HANDOVER_DIR="$GO_FILES" run_mog 17 "2919-b: an approval file left from before opens nothing → exit 17"
 worker_stopped "2919-b"
-echo "MARK 2776"
 run_mog 10 "2919-b2: the --go flag is gone → exit 10" -- 77 --go "$GO_FILES/.locks/go/77.abc123def456"
 no_merge_call "2919-b2: no merge call"
 # shellcheck disable=SC2016  # the single quotes hold the chain command for a child shell
 [ "$(_as_agy bash -c '. "$1"; agy_lane_role; :' _ "$SCRIPT_DIR/../lib/go-gate.sh" 2>/dev/null)" = worker ] || { echo "FAIL: calibration: the worker chain does not print worker"; exit 1; }
-echo "MARK 2780"
 MOG_WRAP=_as_agy run_mog 17 "agy-a: an Antigravity worker → exit 17"
 worker_stopped "agy-a"
-echo "MARK 2782"
 MOG_ANCHOR_GIT=1 MOG_ANCHOR_SETUP=mog_nogate_setup \
     run_mog 17 "agy-c: a scratch anchor without go-gate.sh → exit 17 before any merge"
 assert_audit_has "agy-c: audited as an unknown caller" "phase=worker-lib"
 no_merge_call "agy-c: no merge call"
 mog_stale_export
-echo "MARK 2787"
 MOG_ANCHOR_GIT=1 MOG_ANCHOR_SETUP=mog_nogate_setup \
     run_mog 17 "agy-d: a stale exported agy_lane_role plus a missing go-gate.sh → exit 17"
 no_merge_call "agy-d: no merge call"
 unset -f agy_lane_role
 
-echo "MARK 2792"
 MOG_ANCHOR_GIT=1 run_mog 0 "2919-d: no worker marker → merged"
 assert_audit_lacks "2919-d: no worker refusal" "phase=chief-worker"
 HIMMEL_CONSOLE_LEG=0 run_mog 0 "2919-d2: HIMMEL_CONSOLE_LEG=0 → merged"
 
 TP_CI='[{"filename":".github/workflows/ci.yml"}]'
-echo "MARK 2797"
 tp_run() {
     MOG_ANCHOR_GIT=1 STUB_PR_FILES_JSON="${STUB_PR_FILES_JSON-$TP_CI}" run_mog "$@"
 }
 
-echo "MARK 2801"
 tp_run 21 "3895-a: trust-path PR → exit 21"
 assert_audit_has "3895-a: audited as a trust-path refusal" "REFUSED reason=trust-path"
 assert_err_has "3895-a: stderr names the matched path" ".github/workflows/ci.yml"
@@ -2926,15 +2819,12 @@ assert_gh_has "3895-a: the list is read from the default branch" "contents/scrip
 assert_clear_not_invoked "3895-a: nothing mutated before the refusal"
 no_merge_call "3895-a: no merge call"
 
-echo "MARK 2809"
 tp_run 21 "3895-a2: dry-run trust-path PR → exit 21" -- --dry-run
 assert_audit_lacks "3895-a2: no DRYRUN would-merge line" "DRYRUN"
 
-echo "MARK 2812"
 STUB_PR_FILES_JSON='[{"filename":"scripts/ci/ci-trust-paths.txt"}]' \
     tp_run 21 "3895-d: a PR shrinking ci-trust-paths.txt → exit 21"
 assert_gh_has "3895-d: base-sourced read" "ci-trust-paths.txt?ref=main"
-echo "MARK 2815"
 STUB_PR_FILES_JSON='[{"filename":"docs/x.yml","previous_filename":".github/workflows/ci.yml"}]' \
     tp_run 21 "3895-d2: a rename out of .github/ → exit 21"
 for f in maintainer-except-contexts.txt cr-first-check-classes.tsv; do
@@ -2942,55 +2832,41 @@ for f in maintainer-except-contexts.txt cr-first-check-classes.tsv; do
         tp_run 21 "13005: a PR editing the policy fixture $f → exit 21"
 done
 
-echo "MARK 2822"
 STUB_PR_FILES_JSON='[{"filename":"README.md"},{"filename":"docs/a.md"}]' \
     tp_run 0 "3895-e: non-trust PR → merged"
 assert_audit_lacks "3895-e: no trust refusal" "trust-path"
 
-echo "MARK 2826"
 STUB_PR_CHANGED_FILES=3001 \
     tp_run 21 "3895-f: listed files short of changed_files (3000-file cap) → exit 21"
-echo "MARK 2828"
 STUB_PR_HEAD_SECOND=fedcba9876543210fedcba9876543210fedcba98 \
     tp_run 21 "3895-f2: head moved while listing files → exit 21"
-echo "MARK 2830"
 STUB_PR_HEAD=fedcba9876543210fedcba9876543210fedcba98 STUB_PR_FILES_JSON='[{"filename":"README.md"}]' \
     tp_run 21 "3895-f3: PR head is not the certified sha → exit 21"
-echo "MARK 2832"
 STUB_PR_FILES_FAIL=1 STUB_PR_FILES_JSON='[{"filename":"README.md"}]' \
     tp_run 21 "3895-f4: file list unreadable → exit 21"
-echo "MARK 2834"
 STUB_TRUST_LIST_FAIL=1 STUB_PR_FILES_JSON='[{"filename":"README.md"}]' \
     tp_run 21 "3895-f5: trust list unreadable → exit 21"
-echo "MARK 2836"
 STUB_TRUST_LIST=$'# only comments\n\n' STUB_PR_FILES_JSON='[{"filename":"README.md"}]' \
     tp_run 21 "3895-f6: empty trust list → exit 21"
-echo "MARK 2838"
 STUB_TRUST_LIST=$'^scripts/[\n' STUB_PR_FILES_JSON='[{"filename":"README.md"}]' \
     tp_run 21 "3895-f7: invalid trust regex → exit 21"
-echo "MARK 2840"
 STUB_TRUST_LIST_404=1 STUB_PR_FILES_JSON='[{"filename":"README.md"}]' \
     tp_run 21 "3895-f8: no trust list on the harness's own repo → exit 21"
-echo "MARK 2842"
 STUB_TRUST_LIST=$(sed 's/$/\r/' "$SCRIPT_DIR/../ci/ci-trust-paths.txt") \
     tp_run 21 "3895-f10: CRLF trust list, trust-path PR → exit 21"
 no_merge_call "3895-f10: no merge call"
-echo "MARK 2845"
 STUB_TRUST_LIST=$(sed 's/^\(.\)/  \1/; s/$/ 	 /' "$SCRIPT_DIR/../ci/ci-trust-paths.txt") \
     tp_run 21 "3895-f11: blank-padded trust list, trust-path PR → exit 21"
 no_merge_call "3895-f11: no merge call"
-echo "MARK 2848"
 MOG_ANCHOR_BEHIND=1 tp_run 21 "7474-a: anchor behind origin, trust-path PR → exit 21"
 assert_err_has "7474-a: stderr names the way on" "have it reviewed and merge it on GitHub"
 no_merge_call "7474-a: no merge call"
-echo "MARK 2851"
 MOG_ANCHOR_BEHIND=1 STUB_PR_FILES_JSON='[{"filename":"README.md"}]' \
     tp_run 0 "7474-b: anchor behind origin, non-trust PR → merged"
 
 LK_REPO="$MOG_SUITE_TMP/lk-repo"; git init -q "$LK_REPO"
 LK_FILE="$LK_REPO/.git/merge-on-green.owner-repo.77.lock"
 ST_CP="$HOME/.himmel/state/cp"; mkdir -p "$ST_CP"
-echo "MARK 2857"
 lk_run() { MOG_CWD="$LK_REPO" run_mog "$@"; }
 lk_free() { ( . "$SCRIPT_DIR/../lib/flock.sh"; exec 9>>"$1"; himmel_flock -n 9 ); }
 lk_merges() { if [ "$(grep -c '^pr merge ' "$LAST_GH_LOG")" -eq "$1" ]; then pass; else fail "$2"; fi; }
@@ -2998,11 +2874,9 @@ lk_merges() { if [ "$(grep -c '^pr merge ' "$LAST_GH_LOG")" -eq "$1" ]; then pas
 # shellcheck disable=SC1091
 . "$SCRIPT_DIR/../lib/flock.sh"
 exec 6>>"$LK_FILE"; himmel_flock -n 6 || fail "lk1: setup: cannot take the lock"
-echo "MARK 2864"
 lk_run 28 "lk1: another process holds the PR's lock → exit 28"
 no_merge_call "lk1: no merge call"
 assert_audit_has "lk1: audited" "SKIPPED reason=press-held"
-echo "MARK 2867"
 lk_run 0 "lk5: a dry run while the lock is held runs its gates and exits as before" -- --dry-run
 assert_audit_has "lk5: DRYRUN recorded" "DRYRUN would-merge"
 exec 6>&-
@@ -3016,7 +2890,6 @@ EOF
 lk2_station="$MOG_SUITE_TMP/lk2-station.sh"
 printf '#!/usr/bin/env bash\necho $$ >"%s"\nexec sleep 20\n' "$MOG_SUITE_TMP/lk2-station.pid" > "$lk2_station"; chmod +x "$lk2_station"
 lk2_setup() { printf '#!/usr/bin/env bash\nexit 1\n' > "$1/bin/systemd-run" && chmod +x "$1/bin/systemd-run"; }
-echo "MARK 2880"
 MOG_STATION="$lk2_station" MOG_ANCHOR_SETUP=lk2_setup STUB_NWO=yotamleo-org/Himmel STUB_MERGE_HOOK="$lk2_hook" \
     lk_run 0 "lk2: two real presses of one PR: the first merges"
 if [ "$(cat "$LAST_TMP/second.rc" 2>/dev/null)" = 28 ]; then pass; else fail "lk2: the second press did not exit 28 ($(cat "$LAST_TMP/second.rc" 2>/dev/null): $(cat "$LAST_TMP/second.out" 2>/dev/null))"; fi
@@ -3028,17 +2901,14 @@ if [ -n "$lk2_pid" ] && kill -0 "$lk2_pid" 2>/dev/null; then pass; else fail "lk
 if lk_free "$LK_REPO/.git/merge-on-green.yotamleo-org-Himmel.77.lock"; then pass; else fail "lk2: the lock is still held after the first press exited"; fi
 [ -z "$lk2_pid" ] || kill "$lk2_pid" 2>/dev/null
 
-echo "MARK 2891"
 STUB_STATE_SECOND=MERGED lk_run 0 "lk3: the PR is MERGED by the time the lock is taken → nothing to merge"
 assert_audit_has "lk3: the not-open exit" "NOOP reason=pr-not-open state=MERGED"
 no_merge_call "lk3: no merge call"
 assert_clear_not_invoked "lk3: no post-merge step"
 
-echo "MARK 2896"
 STUB_AUTOMERGE_JSON='{"enabledAt":"2026-12-22T00:00:00Z"}' lk_run 28 "lk4: GitHub auto-merge is armed → exit 28"
 no_merge_call "lk4: no merge call"
 assert_audit_has "lk4: audited" "SKIPPED reason=auto-merge-armed"
-echo "MARK 2899"
 STUB_AUTOMERGE_FAIL=1 lk_run 28 "st4: the auto-merge state cannot be read → exit 28"
 no_merge_call "st4: no merge call"
 st5_gate="$MOG_SUITE_TMP/go-gate-nostop.sh"
@@ -3047,32 +2917,26 @@ GO_GATE_SRC="$st5_gate" lk_run 28 "st5: go_stop_file is not loaded → exit 28"
 no_merge_call "st5: no merge call"
 
 : > "$ST_CP/off.merge"
-echo "MARK 2907"
 lk_run 28 "st1: off.merge → exit 28"
 no_merge_call "st1: no merge call"
 assert_err_has "st1: names the file" "$ST_CP/off.merge"
 assert_audit_has "st1: audited by the file's name" "SKIPPED reason=off.merge"
-echo "MARK 2911"
 lk_run 0 "st1: a dry run with off.merge exits as before" -- --dry-run
 assert_audit_has "st1: the dry run still answers" "DRYRUN would-merge"
 assert_err_has "st1: the dry run names the file" "$ST_CP/off.merge"
 rm -f "$ST_CP/off.merge"
 st_late="$MOG_SUITE_TMP/st-late"; mkdir -p "$st_late"; : > "$st_late/off.merge"
-echo "MARK 2916"
 STUB_LAND_FROM="$st_late" STUB_LAND_TO="$ST_CP" lk_run 28 "st1: off.merge appearing before the merge call → exit 28"
 no_merge_call "st1: late: no merge call"
 rm -f "$ST_CP/off.merge"
 
 : > "$ST_CP/off.pr-77"
-echo "MARK 2921"
 lk_run 28 "st2: a hand press on a PR with off.pr-77 → exit 28"
 no_merge_call "st2: no merge call"
 assert_err_has "st2: names the file" "$ST_CP/off.pr-77"
 rm -f "$ST_CP/off.pr-77"; : > "$ST_CP/off.pr-78"
-echo "MARK 2925"
 lk_run 0 "st2: another PR's stop file does not stop it"
 rm -f "$ST_CP/off.pr-78"
-echo "MARK 2927"
 lk_run 0 "st2: with the file gone → merged"
 
 for st_name in merge pr-77; do
@@ -3091,16 +2955,12 @@ MERGE_STATIC_RECHECK=1 STUB_NWO=other/repo STUB_TRUST_LIST_404=1 \
 assert_audit_has "3895-g: not-adopted is audited" "trust=not-adopted"
 assert_audit_has "3895-g: the static re-check is skipped for another repo" "STATIC-RECHECK skipped reason=other-repo"
 assert_gh_has "3895-g: the repo's settings are read" "api repos/other/repo/contents/.claude/settings.json?ref=main"
-echo "MARK 2945"
 MOG_ANCHOR_URL=git@gh-alias:owner/repo.git STUB_NWO=other/repo STUB_TRUST_LIST_404=1 \
     tp_run 21 "3895-h: no trust list, anchor origin is an SSH alias → exit 21"
-echo "MARK 2947"
 MOG_ANCHOR_URL=https://notgithub.com/owner/repo.git STUB_NWO=other/repo STUB_TRUST_LIST_404=1 \
     tp_run 21 "3895-h2: no trust list, anchor origin host only ends in github.com → exit 21"
-echo "MARK 2949"
 MOG_ANCHOR_URL=https://evil.example/github.com/owner/repo.git STUB_NWO=other/repo STUB_TRUST_LIST_404=1 \
     tp_run 21 "3895-h3: no trust list, github.com only in the origin path → exit 21"
-echo "MARK 2951"
 MOG_ANCHOR_URL=git@github.com:owner/repo.git STUB_NWO=other/repo STUB_TRUST_LIST_404=1 \
     tp_run 0 "3895-h4: no trust list, scp-form github.com origin names another repo → merged"
 
@@ -3114,7 +2974,6 @@ ob_body=$'## Ticket coverage\n- a: done\n- '"$ob_proof"$'\n- '"$ob_operator"$'\n
 ob_key=ACME-374
 ob_id() { printf '%s\n' "$ob_key" 91 "$1" "$2" "$3" | sha256sum | cut -d' ' -f1; }
 ob_spool() { printf '%s' "$ob_tmp/$1/ts/owe-spool.jsonl"; }
-echo "MARK 2964"
 ob_merge() {
     local case="$1"; shift
     mkdir -p "$ob_tmp/$case/handover"
@@ -3140,21 +2999,18 @@ ob_owe_miss() {
     else fail "$2 (status rows: $(cat "$ob_tmp/$1/ts/status-events.jsonl" 2>/dev/null))"; fi
 }
 
-echo "MARK 2989"
 STUB_PR_BODY="$ob_body" ob_merge a 0 "10194b: an owed partial merge with no chief doc spools its two lines"
 ob_spooled a "10194b: the spool holds both owed lines with key, PR, who, due, text, identity and metadata"
 assert_audit_has "10194b: the MERGED line says the two lines were spooled" "owe=spooled:2"
 if [ -z "$(find "$ob_tmp/a" "$LAST_TMP" -name owed.jsonl 2>/dev/null)" ]; then pass
 else fail "10194b: the merge wrote an owed ledger: $(find "$ob_tmp/a" "$LAST_TMP" -name owed.jsonl)"; fi
 
-echo "MARK 2995"
 STUB_PR_BODY=$'Remaining: slice 2\n## Ticket coverage\n- a: done\n- '"$ob_proof"$'\n- '"$ob_operator"$'\n' \
     ob_merge b 0 "10194b: a body with one Remaining: line and two owed lines merges"
 ob_spooled b "10194b: a body with one Remaining: line and two owed lines spools both"
 assert_audit_has "10194b: the mixed body's MERGED line says spooled:2" "owe=spooled:2"
 
 mkdir -p "$(ob_spool c)"
-echo "MARK 3001"
 STUB_PR_BODY="$ob_body" ob_merge c 26 "10194b: an unwritable spool: the merge refuses before it merges (exit 26)"
 assert_audit_has "10194b: an unwritable spool is refused as unspoolable" "REFUSED reason=partial-owed-unspoolable"
 assert_gh_lacks "10194b: an unwritable spool never reaches pr merge" "pr merge"
@@ -3185,24 +3041,20 @@ fi
 : > "$ob_tmp/d/release"
 wait "$ob_holder" 2>/dev/null
 
-echo "MARK 3031"
 STUB_MERGE_FAIL=1 STUB_PR_BODY="$ob_body" ob_merge e 0 "10194b: a merge gh reported as failed but found MERGED"
 if grepq "$(grep -F 'MERGED ' "$LAST_AUDIT" 2>/dev/null | grep -F 'gh-exit=')" -F 'owe=spooled:2'; then pass
 else fail "10194b: the confirmed merge with a non-zero gh exit carries owe= on its MERGED line"; fi
 ob_spooled e "10194b: the non-zero gh exit merge still spools both lines"
 
-echo "MARK 3036"
 STUB_PR_BODY=$'## Ticket coverage\n- a: done\n- '"$ob_proof"$'\n' ob_merge f 0 "10194b control: a contract-yes merge" -- --jira-transition
 assert_audit_has "10194b control: a contract-yes merge is owe=none" "owe=none"
 if [ -e "$(ob_spool f)" ]; then fail "10194b control: a contract-yes merge wrote the spool ($(cat "$(ob_spool f)"))"; else pass; fi
-echo "MARK 3039"
 STUB_PR_BODY=$'Remaining: slice 2\n' ob_merge g 0 "10194b control: a partial merge with only a Remaining: line"
 assert_audit_has "10194b control: a Remaining:-only merge is owe=none" "owe=none"
 if [ -e "$(ob_spool g)" ]; then fail "10194b control: a Remaining:-only merge wrote the spool ($(cat "$(ob_spool g)"))"; else pass; fi
 
 ob_sep=$'\037'
 ob_spool_empty() { if [ -s "$(ob_spool "$1")" ]; then fail "$2 (spool: $(cat "$(ob_spool "$1")"))"; else pass; fi; }
-echo "MARK 3045"
 ob_premerge() {
     mkdir -p "$ob_tmp/$1/ts"
     jq -nc --arg c "$2" --arg n "${3:-}" '{ts:"t",event:"merge",key:"ACME-374",pr:"91",head:"abc123def456",repo:"owner/repo",contract:$c,result:"pending",stage:"pre-merge"} + (if $n == "" then {} else {owed_n:$n} end)' \
@@ -3240,7 +3092,6 @@ EOF
 ob_last_err() { printf '%s\n' "$LAST_ERR" | tail -n 1; }
 
 ob_u1=$'## Ticket coverage\n- a: done\n- run the '"$ob_sep"' probe: owed '"$ob_arrow"' proof by '"$ob_d2"$'\n'
-echo "MARK 3082"
 STUB_PR_BODY="$ob_u1" ob_merge u1 26 "10361 U1: an owed line holding a unit separator is refused before the merge"
 assert_audit_has "10361 U1: the refusal says the line is unrecordable" "REFUSED reason=partial-owed-unrecordable"
 assert_err_has "10361 U1: the ask is named on stderr" "run the "
@@ -3277,7 +3128,6 @@ TS_LIB_SRC="$ob_lib_nostate" STUB_PR_BODY="$ob_body" ob_merge p3 26 "10361 P3: a
 assert_gh_lacks "10361 P3: no pr merge call" "pr merge"
 
 mkdir -p "$ob_tmp/p6/ts/status-events.jsonl"
-echo "MARK 3118"
 STUB_PR_BODY="$ob_body" ob_merge p6 26 "10361 P6: a status log that is a directory refuses an owed partial merge"
 assert_err_has "10361 P6: the refusal names the status log" "status log"
 assert_gh_lacks "10361 P6: no pr merge call" "pr merge"
@@ -3291,16 +3141,13 @@ ob_lib_nostatus=$(ob_lib nostatus 'unset -f status_event')
 TS_LIB_SRC="$ob_lib_nostatus" STUB_PR_BODY="$ob_body" ob_merge p10 26 "10361 P10: an anchor with ts_state_dir but no status_event refuses an owed partial merge"
 assert_gh_lacks "10361 P10: no pr merge call" "pr merge"
 
-echo "MARK 3131"
 ob_premerge p11 no 2
 TS_LIB_SRC="$ob_lib_silent" STUB_PR_BODY="$ob_body" ob_merge p11 26 "10361 P11: an earlier pre-merge row of the same merge does not satisfy the row-landed check"
 assert_gh_lacks "10361 P11: no pr merge call" "pr merge"
 
 mkdir -p "$ob_tmp/p8/ts/owe-spool.jsonl"
-echo "MARK 3136"
 STUB_PR_BODY="$ob_body" ob_merge p8 26 "10361 P8: --dry-run of an owed partial merge with a directory spool refuses" -- --dry-run
 if [ "$(find "$ob_tmp/p8/ts" -mindepth 1 | wc -l)" -eq 1 ]; then pass; else fail "10361 P8: --dry-run created a file under the state dir: $(find "$ob_tmp/p8/ts")"; fi
-echo "MARK 3138"
 STUB_PR_BODY="$ob_body" ob_merge p9 0 "10361 P9 control: --dry-run of an owed partial merge with a writable spool exits 0" -- --dry-run
 if [ -z "$(find "$ob_tmp/p9/ts" -mindepth 1)" ]; then pass; else fail "10361 P9: --dry-run created a file under the state dir: $(find "$ob_tmp/p9/ts")"; fi
 
@@ -3312,7 +3159,6 @@ ob_lib_norefused=$(ob_lib norefused 'unset -f ts_owed_refused')
 TS_LIB_SRC="$ob_lib_norefused" STUB_PR_BODY="$ob_body" ob_merge c2 26 "10361 C2: an anchor without ts_owed_refused refuses an owed partial merge"
 assert_err_has "10361 C2: the refusal names ts_owed_refused" "ts_owed_refused"
 
-echo "MARK 3149"
 MOG_ANCHOR_SETUP=ob_wrap_tool STUB_PR_BODY="$ob_body" ob_merge w1 29 "10361 W1: the probe passes and the spool write fails after the merge: exit 29"
 assert_audit_has "10361 W1: the MERGED line says the write failed" "owe=miss:2:write"
 ob_owe_miss w1 "10361 W1: the failed write leaves one owe-miss status row"
@@ -3322,127 +3168,92 @@ case "$(ob_last_err)" in
 esac
 assert_gh_has "10361 W1: the PR did merge" "pr merge"
 
-echo "MARK 3158"
 ob_premerge r1 no 2
-echo "MARK 3159"
 STUB_STATE=MERGED STUB_PR_BODY="$ob_body" ob_merge r1 0 "10361 R1: a re-run of the merged PR writes the owed lines"
 ob_spooled r1 "10361 R1: the spool holds both owed rows"
 assert_audit_has "10361 R1: the reconcile is audited" "OWE-RECONCILED"
 assert_audit_has "10361 R1: the reconcile wrote two rows" "owe=spooled:2"
 
-echo "MARK 3164"
 ob_premerge r2 no 2
-echo "MARK 3165"
 STUB_STATE=MERGED STUB_PR_BODY="$ob_body" ob_merge r2 0 "10361 R2: the first re-run"
 ob_sum=$(cksum < "$(ob_spool r2)")
-echo "MARK 3167"
 STUB_STATE=MERGED STUB_PR_BODY="$ob_body" ob_merge r2 0 "10361 R2: the second re-run finds the rows present"
 assert_audit_has "10361 R2: the second re-run is owe=present" "owe=present"
 if [ "$(cksum < "$(ob_spool r2)")" = "$ob_sum" ]; then pass; else fail "10361 R2: the second re-run changed the spool"; fi
 
-echo "MARK 3171"
 ob_premerge r3 no 2
-echo "MARK 3172"
 MOG_ANCHOR_SETUP=ob_wrap_tool STUB_STATE=MERGED STUB_PR_BODY="$ob_body" ob_merge r3 29 "10361 R3: a re-run whose spool write still fails exits 29"
-echo "MARK 3173"
 ob_premerge r4 no 2
-echo "MARK 3174"
 STUB_BODY_RC=1 STUB_STATE=MERGED STUB_PR_BODY="$ob_body" ob_merge r4 29 "10361 R4: a re-run that cannot read the body exits 29"
 case "$(ob_last_err)" in
     "merge-on-green: cannot read PR #91's body to check its owed lines; re-run (exit 29).") pass ;;
     *) fail "10361 R4: the last stderr line is the exact body-read message: $(ob_last_err)" ;;
 esac
 
-echo "MARK 3180"
 ob_premerge r5 yes
-echo "MARK 3181"
 STUB_STATE=MERGED STUB_PR_BODY="$ob_body" ob_merge r5 0 "10361 R5 control: a re-run of a contract=yes merge writes nothing"
 ob_spool_empty r5 "10361 R5 control: nothing was spooled"
-echo "MARK 3183"
 STUB_STATE=MERGED STUB_PR_BODY="$ob_body" ob_merge r6 0 "10361 R6 control: a re-run with no pre-merge row writes nothing"
 ob_spool_empty r6 "10361 R6 control: nothing was spooled"
 
-echo "MARK 3186"
 ob_premerge r7 no 2
-echo "MARK 3187"
 STUB_STATE=MERGED STUB_PR_BODY="$ob_body" ob_merge r7 0 "10361 R7: a re-run typed with --jira-transition still reconciles by the recorded contract" -- --jira-transition
 ob_spooled r7 "10361 R7: the spool holds both owed rows"
 
-echo "MARK 3190"
 ob_premerge r8 no 2
-echo "MARK 3191"
 STUB_STATE=MERGED STUB_PR_BODY="$ob_body" ob_merge r8 0 "10361 R8 control: --dry-run of a re-run writes nothing" -- --dry-run
 ob_spool_empty r8 "10361 R8 control: nothing was spooled"
 assert_audit_lacks "10361 R8 control: no reconcile audit line" "OWE-RECONCILED"
 
-echo "MARK 3195"
 ob_premerge r10 no 3
-echo "MARK 3196"
 STUB_STATE=MERGED STUB_PR_BODY="$ob_body"$'- the '"$ob_sep"' second probe: owed '"$ob_arrow"' proof by '"$ob_d2"$'\n' ob_merge r10 29 "10361 R10: a re-run whose body now holds an unrecordable line spools the others and exits 29"
 assert_err_has "10361 R10: the refused line is named" "second probe"
 if [ "$(wc -l < "$(ob_spool r10)")" -eq 2 ] && ! grep -q "$ob_sep" "$(ob_spool r10)" && ! grep -q 'second' "$(ob_spool r10)"; then pass
 else fail "10361 R10: the spool holds the two good rows and none with a unit separator (spool: $(cat "$(ob_spool r10)" 2>/dev/null))"; fi
 
-echo "MARK 3201"
 ob_premerge r11 no 2
 ob_served_title() { GH_LOG=/dev/null "$1/bin/gh" pr view 91 --repo owner/repo --json title -q .title > "$ob_tmp/served-title"; }
-echo "MARK 3203"
 MOG_ANCHOR_SETUP=ob_served_title STUB_PR_TITLE="feat(jira): [OTHER-9] a retitled PR" STUB_STATE=MERGED STUB_PR_BODY="$ob_body" ob_merge r11 0 "10361 R11: a re-run of a retitled PR spools under the recorded key"
 if grep -q 'OTHER-9' "$ob_tmp/served-title"; then pass
 else fail "10361 R11: the stub served the other key's title (served: $(cat "$ob_tmp/served-title"))"; fi
 ob_spooled r11 "10361 R11: both rows carry the key of the pre-merge row"
 
 mkdir -p "$ob_tmp/r12/ts/status-events.jsonl"
-echo "MARK 3209"
 STUB_STATE=MERGED STUB_PR_BODY="$ob_body" ob_merge r12 29 "10361 R12: a re-run whose status log cannot be read exits 29"
 assert_err_has "10361 R12: the message says the status log cannot be read" "cannot read the status log"
 
-echo "MARK 3212"
 ob_premerge r13 no 0
-echo "MARK 3213"
 STUB_BODY_RC=1 STUB_STATE=MERGED STUB_PR_BODY="$ob_body" ob_merge r13 0 "10361 R13: a re-run of a merge that recorded owed_n=0 reads no body"
 ob_spool_empty r13 "10361 R13: nothing was spooled"
-echo "MARK 3215"
 ob_premerge r13b no 0
-echo "MARK 3216"
 STUB_STATE=MERGED STUB_PR_BODY="$ob_body" ob_merge r13b 0 "10361 R13: a re-run of a merge that recorded owed_n=0 exits 0 with a readable body too"
 ob_spool_empty r13b "10361 R13: a readable body with owed lines spools nothing"
 
-echo "MARK 3219"
 ob_premerge r14 no 2
-echo "MARK 3220"
 MOG_ANCHOR_SETUP=ob_noisy_tool STUB_STATE=MERGED STUB_PR_BODY="$ob_body" ob_merge r14 0 "10361 R14: a spool tool that also writes to stderr leaves the reconcile count exact"
 assert_audit_has "10361 R14: the count read only from stdout is exact" "owe=spooled:2"
 ob_spooled r14 "10361 R14: both rows are in the spool"
 
-echo "MARK 3224"
 ob_premerge r15 no 3
-echo "MARK 3225"
 STUB_STATE=MERGED STUB_PR_BODY="$ob_body" ob_merge r15 29 "10361 R15: a re-run whose body shows fewer owed lines than the merge counted writes the rest and exits 29"
 assert_audit_has "10361 R15: the shortfall is audited" "OWE-RECONCILE-SHORT"
 assert_err_has "10361 R15: the shortfall is named on stderr" "body now shows 2 owed line(s), but 3 were counted"
 ob_spooled r15 "10361 R15: the lines still in the body are spooled"
-echo "MARK 3229"
 STUB_STATE=MERGED STUB_PR_BODY="$ob_body" ob_merge r15 29 "10361 R20: the same shortfall on a second re-run still exits 29, the rows being present does not close it"
 assert_audit_has "10361 R20: the shortfall is still audited" "OWE-RECONCILE-SHORT"
 assert_err_has "10361 R20: the message says the spool cannot be proven complete" "cannot prove every original line is in the spool"
 
-echo "MARK 3233"
 ob_premerge r22 no 2
 ob_edited="the live proof: owed $ob_arrow proof by $ob_d3"
-echo "MARK 3235"
 STUB_STATE=MERGED STUB_PR_BODY=$'## Ticket coverage\n- a: done\n- '"$ob_proof"$'\n' ob_merge r22 29 "10361 R22: a re-run whose body lost one of two owed lines writes the other and exits 29"
-echo "MARK 3236"
 STUB_STATE=MERGED STUB_PR_BODY=$'## Ticket coverage\n- a: done\n- '"$ob_edited"$'\n' ob_merge r22 29 "10361 R22: editing the remaining line's due date gives two spool rows and still exits 29, the removed line was never written"
 assert_audit_has "10361 R22: the shortfall is still audited" "OWE-RECONCILE-SHORT"
 if jq -e -s --arg a "$ob_proof" --arg b "$ob_edited" 'map(.text) == [$a, $b]' "$(ob_spool r22)" >/dev/null 2>&1; then pass
 else fail "10361 R22: the spool holds the line and its edited copy, not the removed line (spool: $(cat "$(ob_spool r22)" 2>/dev/null))"; fi
 
-echo "MARK 3241"
 ob_premerge r23 no 2
 ob_lib_gone=$(ob_lib gone 'unset -f ts_state_dir')
 TS_LIB_SRC="$ob_lib_gone" STUB_STATE=MERGED STUB_PR_BODY="$ob_body" ob_merge r23 29 "10361 R23: a re-run on an anchor without ts_state_dir exits 29, not a silent success"
-echo "MARK 3244"
 ob_premerge r24 no 2
 TS_LIB_SRC="$ob_lib_norefused" STUB_STATE=MERGED STUB_PR_BODY="$ob_body" ob_merge r24 29 "10361 R24: a re-run on an anchor without ts_owed_refused exits 29"
 ob_spool_empty r24 "10361 R24: no unchecked line was spooled"
@@ -3451,7 +3262,6 @@ ob_lib_relstate=$(ob_lib relstate 'ts_state_dir() { printf "%s" no-such-relative
 TS_LIB_SRC="$ob_lib_relstate" STUB_STATE=MERGED STUB_PR_BODY="$ob_body" ob_merge r21 0 "10361 R21: a re-run whose state dir is a relative path that does not exist yet finds nothing to reconcile"
 
 ob_lib_noparse=$(ob_lib noparse 'ts_owed_lines() { return 1; }')
-echo "MARK 3252"
 ob_premerge r18 no 3
 TS_LIB_SRC="$ob_lib_noparse" STUB_STATE=MERGED STUB_PR_BODY="$ob_body" ob_merge r18 29 "10361 R18: a re-run whose owed-line parser fails after a counted merge writes an unread row and exits 29"
 assert_audit_has "10361 R18: the unread row is written" "owe=unread"
@@ -3498,10 +3308,8 @@ ob_ids="$(ob_id proof "$ob_d2" "$ob_proof"),$(ob_id operator "$ob_d3" "$ob_opera
 ob_unread_id=$(printf 'unread\n%s\n91\n' "$ob_key" | sha256sum | cut -d' ' -f1)
 ob_lib_noreader=$(ob_lib noreader 'unset -f ts_owed_lines')
 
-echo "MARK 3298"
 MOG_ANCHOR_SETUP=ob_wrap_tool STUB_PR_BODY="$ob_body" ob_merge n1 29 "10361 N1: the spool write fails after the merge"
 ob_recorded n1 2 "$ob_ids" "10361 N1: the pre-merge row holds the identity of each owed line in body order"
-echo "MARK 3300"
 STUB_STATE=MERGED STUB_PR_BODY="$ob_swapped" ob_merge n1 29 "10361 N1: a re-run whose body swapped one owed line for another exits 29"
 ob_texts n1 "10361 N1: the new line is in the spool" "$ob_new" "$ob_operator"
 assert_err_has "10361 N1: the message names one missing line" "1 of the 2 owed line(s)"
@@ -3521,22 +3329,16 @@ for ob_case in noparse noreader; do
     ob_kinds "n3-$ob_case" owed,owed "10361 N3: no unread row is added ($ob_case)"
 done
 
-echo "MARK 3319"
 STUB_PR_BODY="$ob_body" ob_merge n4 0 "10361 N4: the merge spools its lines"
-echo "MARK 3320"
 STUB_STATE=MERGED STUB_PR_BODY="$ob_cov- $ob_proof"$'\n' ob_merge n4 0 "10361 N4: a body with fewer lines exits 0 while every recorded line is in the spool"
-echo "MARK 3321"
 STUB_STATE=MERGED STUB_PR_BODY="$ob_cov" ob_merge n4 0 "10361 N4: a body with no owed line exits 0 while every recorded line is in the spool"
 ob_kinds n4 owed,owed "10361 N4: the spool is unchanged"
 
 TS_LIB_SRC="$ob_lib_noparse" MOG_ANCHOR_SETUP=ob_wrap_tool STUB_PR_BODY="$ob_body" ob_merge n5 29 "10361 N5: the write of the unread row fails after the merge"
 ob_recorded n5 unread "$ob_unread_id" "10361 N5: the pre-merge row holds the identity of the unread row"
-echo "MARK 3326"
 MOG_ANCHOR_SETUP=ob_wrap_tool STUB_STATE=MERGED STUB_PR_BODY="$ob_cov" ob_merge n5 29 "10361 N5: a re-run that still cannot write the unread row exits 29"
-echo "MARK 3327"
 STUB_STATE=MERGED STUB_PR_BODY="$ob_cov" ob_merge n5 0 "10361 N5: a re-run whose body shows no owed line writes the unread row and exits 0"
 ob_kinds n5 unread "10361 N5: the unread row is in the spool"
-echo "MARK 3329"
 STUB_STATE=MERGED STUB_PR_BODY="$ob_body" ob_merge n5 0 "10361 N5: a later re-run that reads lines exits 0"
 ob_kinds n5 unread,owed,owed "10361 N5: the lines it can read are written beside the unread row"
 
@@ -3571,14 +3373,11 @@ TS_LIB_SRC="$ob_lib_noparse" STUB_STATE=MERGED STUB_PR_BODY="$ob_body" ob_merge 
 ob_row n8b '{}'
 TS_LIB_SRC="$ob_lib_noparse" STUB_STATE=MERGED STUB_PR_BODY="$ob_body" ob_merge n8b 29 "10361 N8: an older row without a count and unreadable lines exits 29"
 ob_row n8c '{remainder:"owed"}'
-echo "MARK 3363"
 STUB_STATE=MERGED STUB_PR_BODY="$ob_cov" ob_merge n8c 29 "10361 N8: an older row that says owed and a body with no owed line exits 29"
 ob_row n8d '{remainder:"owed"}'
-echo "MARK 3365"
 STUB_STATE=MERGED STUB_PR_BODY="$ob_body" ob_merge n8d 0 "10361 N8 control: an older row that says owed and a body with its lines exits 0"
 ob_spooled n8d "10361 N8 control: both rows are in the spool"
 ob_row n8e '{remainder:"remaining"}'
-echo "MARK 3368"
 STUB_STATE=MERGED STUB_PR_BODY="$ob_cov" ob_merge n8e 0 "10361 N8 control: an older row that says remaining and a body with no owed line exits 0"
 
 ob_n=0
@@ -3591,11 +3390,9 @@ for ob_case in '{repo:"old-owner/old-name",owed_n:"2"}' '{repo:"old-owner/old-na
     ob_spool_empty "n9-$ob_n" "10361 N9: nothing was spooled"
 done
 ob_row n9c '{repo:"old-owner/old-name",owed_n:"0"}'
-echo "MARK 3380"
 STUB_STATE=MERGED STUB_PR_BODY="$ob_body" ob_merge n9c 0 "10361 N9 control: a row of another repository that counted no owed line exits 0"
 ob_row n9d '{owed_n:"2"}'
 ob_row n9d '{repo:"old-owner/old-name",owed_n:"2"}'
-echo "MARK 3383"
 STUB_STATE=MERGED STUB_PR_BODY="$ob_body" ob_merge n9d 0 "10361 N9 control: a row for this repository decides beside one of another"
 ob_spooled n9d "10361 N9 control: both rows are in the spool"
 
@@ -3610,24 +3407,19 @@ done
 OB_TS="$ob_tmp/n11/none/ts" STUB_STATE=MERGED STUB_PR_BODY="$ob_body" ob_merge n11 0 "10361 N15 control: a state folder that does not exist yet exits 0"
 if [ -e "$ob_tmp/n11/none" ]; then fail "10361 N15 control: the re-run created the state folder"; else pass; fi
 
-echo "MARK 3397"
 MOG_ANCHOR_SETUP=ob_wrap_tool STUB_PR_BODY="$ob_body" ob_merge n12 29 "10361 N12: the spool write fails after the merge"
-echo "MARK 3398"
 STUB_STATE=MERGED STUB_PR_BODY="$ob_body" ob_merge n12 0 "10361 N12 control: a re-run of the unchanged body exits 0"
 ob_spooled n12 "10361 N12 control: both rows are in the spool"
 
 TS_LIB_SRC="$ob_lib_noparse" STUB_PR_BODY="$ob_body" ob_merge n13 0 "10361 N13: a merge that cannot read its lines writes the unread row"
 TS_LIB_SRC="$ob_lib_noparse" STUB_STATE=MERGED STUB_PR_BODY="$ob_body" ob_merge n13 0 "10361 N13 control: a re-run finds the unread row and exits 0"
-echo "MARK 3403"
 STUB_STATE=MERGED STUB_PR_BODY="$ob_cov" ob_merge n13 0 "10361 N13 control: a re-run whose body shows no owed line exits 0"
 ob_kinds n13 unread "10361 N13 control: there is one unread row"
 
 ob_twice="$ob_cov- $ob_proof"$'\n- '"$ob_proof"$'\n'
-echo "MARK 3407"
 STUB_PR_BODY="$ob_twice" ob_merge n16 0 "10361 N16: a merge with the same owed line twice"
 head -n 1 "$(ob_spool n16)" > "$ob_tmp/n16/one"
 cp "$ob_tmp/n16/one" "$(ob_spool n16)"
-echo "MARK 3410"
 STUB_STATE=MERGED STUB_PR_BODY="$ob_twice" ob_merge n16 0 "10361 N16 control: one row is enough for two equal lines"
 ob_kinds n16 owed "10361 N16 control: no second row is written"
 
@@ -3636,18 +3428,13 @@ for ob_case in n17a n17b; do
     printf 'proof\t%s\tthe live proof\t%s\n' "$ob_d2" "$ob_proof" \
         | python3 -I "$SCRIPT_DIR/chief-kit/owed-events.py" spool --spool "$(ob_spool "$ob_case")" --key ACME-374 --pr 91 --repo other/repo
 done
-echo "MARK 3418"
 STUB_STATE=MERGED STUB_PR_BODY="$ob_cov- $ob_proof"$'\n' ob_merge n17a 0 "10361 N17 control: a line held only for another repository is written for this one"
 if jq -e -s 'map(.repo) == ["other/repo", "owner/repo"]' "$(ob_spool n17a)" >/dev/null 2>&1; then pass
 else fail "10361 N17 control: the spool holds one row per repository (spool: $(cat "$(ob_spool n17a)"))"; fi
-echo "MARK 3421"
 MOG_ANCHOR_SETUP=ob_wrap_tool STUB_STATE=MERGED STUB_PR_BODY="$ob_cov- $ob_proof"$'\n' ob_merge n17b 29 "10361 N17 control: when that write fails, the row of the other repository does not count"
 
-echo "MARK 3423"
 STUB_PR_BODY="$ob_body" ob_merge n18 0 "10361 N18: the merge spools its lines"
-echo "MARK 3424"
 MOG_ANCHOR_SETUP=ob_wrap_tool STUB_STATE=MERGED STUB_PR_BODY="$ob_edit_body" ob_merge n18 29 "10361 N20 control: an edited line whose write fails exits 29"
-echo "MARK 3425"
 STUB_STATE=MERGED STUB_PR_BODY="$ob_edit_body" ob_merge n18 0 "10361 N18 control: an edited line is written as a new step and exits 0"
 ob_texts n18 "10361 N18 control: the spool holds the original lines and the edited one" "$ob_proof" "$ob_operator" "$ob_edited"
 
@@ -3656,91 +3443,71 @@ TS_LIB_SRC="$ob_lib_noparse" STUB_STATE=MERGED STUB_PR_BODY="$ob_body" ob_merge 
 ob_kinds n19 unread "10361 N19 control: there is one unread row"
 
 ob_row n21 '{repo:"old-owner/old-name",contract:"yes"}'
-echo "MARK 3433"
 STUB_STATE=MERGED STUB_PR_BODY="$ob_body" ob_merge n21 0 "10361 N21 control: a completing merge under another repository exits 0"
 
-echo "MARK 3435"
 STUB_MERGE_FAIL=1 STUB_POST_STATE=CLOSED STUB_PR_BODY="$ob_body" ob_merge n22 15 "10361 N22: an attempt that did not merge"
 if jq -e -s 'map(select(.event == "merge" and .result == "not-merged")) | length == 1' "$ob_tmp/n22/ts/status-events.jsonl" >/dev/null 2>&1; then pass
 else fail "10361 N22: the attempt wrote its not-merged row (status rows: $(cat "$ob_tmp/n22/ts/status-events.jsonl" 2>/dev/null))"; fi
-echo "MARK 3438"
 STUB_STATE=MERGED STUB_PR_BODY="$ob_swapped" ob_merge n22 0 "10361 N22: owed lines replaced after a failed attempt and merged by hand exit 0"
 ob_spool_empty n22 "10361 N22: nothing was spooled"
 
-echo "MARK 3441"
 STUB_MERGE_FAIL=1 STUB_POST_STATE=OPEN STUB_PR_BODY="$ob_body" ob_merge n23 15 "10361 N23: an attempt whose end is unknown"
-echo "MARK 3442"
 STUB_STATE=MERGED STUB_PR_BODY="$ob_swapped" ob_merge n23 29 "10361 N23 control: an attempt without a not-merged row still counts"
 assert_err_has "10361 N23 control: the message names one missing line" "1 of the 2 owed line(s)"
 
-echo "MARK 3445"
 STUB_MERGE_FAIL=1 STUB_POST_STATE=CLOSED STUB_PR_BODY="$ob_body" ob_merge n24 15 "10361 N24: an attempt that did not merge"
-echo "MARK 3446"
 MOG_ANCHOR_SETUP=ob_wrap_tool STUB_PR_BODY="$ob_body" ob_merge n24 29 "10361 N24: the next attempt merges and its spool write fails"
-echo "MARK 3447"
 STUB_STATE=MERGED STUB_PR_BODY="$ob_swapped" ob_merge n24 29 "10361 N24 control: a row written after the not-merged row counts"
 assert_err_has "10361 N24 control: the message names one missing line" "1 of the 2 owed line(s)"
 
 ob_row n25 '{repo:"old-owner/old-name",owed_n:"2"}'
-echo "MARK 3451"
 STUB_REPO_FULL=old-owner/old-name STUB_STATE=MERGED STUB_PR_BODY="$ob_body" ob_merge n25 0 "10361 N25: a recorded repository that keeps its own name is another repository"
 assert_gh_has "10361 N25: GitHub is asked for the recorded name" "api repos/old-owner/old-name"
 ob_spool_empty n25 "10361 N25: nothing was spooled"
 
 ob_row n26 '{repo:"old-owner/old-name",owed_n:"2"}'
-echo "MARK 3456"
 STUB_STATE=MERGED STUB_PR_BODY="$ob_body" ob_merge n26 29 "10361 N26: a recorded name GitHub does not answer for exits 29"
 assert_err_has "10361 N26: the message says the name could not be checked" "could not be checked"
 assert_err_has "10361 N26: the message names the recorded repository" "old-owner/old-name"
 ob_spool_empty n26 "10361 N26: nothing was spooled"
 
 ob_row n27 "{owed_n:\"0\",owed_ids:\"${ob_ids%%,*}\"}"
-echo "MARK 3462"
 STUB_STATE=MERGED STUB_PR_BODY="$ob_body" ob_merge n27 29 "10361 N27: a row that counted no owed line but holds identities exits 29"
 assert_err_has "10361 N27: the message says the row holds identities" "counts no owed line but holds identities"
 
 if jq -e -s 'map(select(.event == "merge" and .result == "not-merged")) | length == 1 and .[0].repo == "owner/repo"' "$ob_tmp/n22/ts/status-events.jsonl" >/dev/null 2>&1; then pass
 else fail "10361 N28: a not-merged row names its repository (status rows: $(cat "$ob_tmp/n22/ts/status-events.jsonl" 2>/dev/null))"; fi
-echo "MARK 3467"
 MOG_ANCHOR_SETUP=ob_wrap_tool STUB_PR_BODY="$ob_body" ob_merge n28 29 "10361 N28: the merge's spool write fails"
 ob_row n28 '{repo:"old-owner/old-name",owed_n:"2"}'
 ob_row n28 '{repo:"old-owner/old-name",result:"not-merged",stage:"merge-failed"}'
-echo "MARK 3470"
 STUB_STATE=MERGED STUB_PR_BODY="$ob_swapped" ob_merge n28 29 "10361 N28: a failed attempt in another repository leaves this repository's row"
 assert_err_has "10361 N28: the message names one missing line" "1 of the 2 owed line(s)"
-echo "MARK 3472"
 STUB_PR_BODY="$ob_body" ob_merge n28a 0 "10361 N28: a merge that spools its lines"
 ob_row n28a '{repo:"old-owner/old-name",owed_n:"2"}'
 ob_row n28a '{repo:"old-owner/old-name",result:"not-merged",stage:"merge-failed"}'
-echo "MARK 3475"
 STUB_STATE=MERGED STUB_PR_BODY="$ob_body" ob_merge n28a 0 "10361 N28 control: beside that attempt a re-run with nothing missing exits 0"
 ob_spooled n28a "10361 N28 control: both rows are in the spool once"
 ob_row n28b '{owed_n:"2"}'
 ob_row n28b '{repo:"",result:"not-merged",stage:"merge-failed"}'
-echo "MARK 3479"
 STUB_STATE=MERGED STUB_PR_BODY="$ob_body" ob_merge n28b 0 "10361 N28 control: a not-merged row without a repository still counts for all"
 ob_spool_empty n28b "10361 N28 control: nothing was spooled"
 
 ob_row n29 '{repo:"old-owner/old-name",owed_n:"2"}'
-echo "MARK 3483"
 STUB_REPO_FULL=old-owner/old-name STUB_PR_HEAD=fed654cba321 STUB_STATE=MERGED STUB_PR_BODY="$ob_body" ob_merge n29 29 "10361 N29: a recorded name whose pull request has another head exits 29"
 assert_gh_has "10361 N29: GitHub is asked for that pull request" "api repos/old-owner/old-name/pulls/91"
 assert_err_has "10361 N29: the message says the name could not be checked" "could not be checked"
 ob_spool_empty n29 "10361 N29: nothing was spooled"
 ob_row n29a '{repo:"old-owner/old-name",owed_n:"2"}'
-echo "MARK 3488"
 STUB_REPO_FULL=old-owner/old-name STUB_PR_HEAD_FAIL=1 STUB_STATE=MERGED STUB_PR_BODY="$ob_body" ob_merge n29a 29 "10361 N29: no answer about that pull request exits 29"
 assert_err_has "10361 N29: the message says so without an answer too" "could not be checked"
 rm -rf "$ob_tmp"
 
-echo "MARK 3492"
 STUB_JIRA_BUILD=1 STUB_JIRA_FIXVERSIONS='{"name":"v1.1.4"}' STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
     run_mog 0 "S2: the merge stamp folds a Done ticket from v1.1.4" -- --jira-transition
 assert_jira_log_has "S2: the stamp replaces the later version with the current one" "edit ACME-374 --fix-version v1.1.3"
 assert_jira_log_has "S2: the stamp names merge-stamp" "edit-writer: merge-stamp"
 assert_audit_has "S2: the fold is recorded" "fixversion=v1.1.3"
 
-echo "MARK 3498"
 STUB_JIRA_BUILD=1 STUB_JIRA_FIXVERSIONS='{"name":"v1.1.4"}' STUB_JIRA_FIX_FAIL=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
 STUB_JIRA_FOR_PROJECT='[{"release":"R9","current":"v1.1.3","versions":["v1.1.3","v1.1.4"]}]' \
     run_mog 0 "S2: a stamp the leave check refuses ends fixversion=failed and files the fold to the declared release" -- --jira-transition
@@ -3749,13 +3516,11 @@ assert_jira_log_has "S2: the fold reads the declared release" "release for-proje
 assert_jira_log_has "S2: the INTAKE goes to the declared release, --to its declared current" "release request R9 --verb INTAKE --key ACME-374 --to v1.1.3"
 assert_jira_log_has "S2: the PR is in the evidence" '--evidence {"pr":'
 
-echo "MARK 3506"
 STUB_JIRA_BUILD=1 STUB_JIRA_FIXVERSIONS='{"name":"v1.1.4"}' STUB_JIRA_FIX_FAIL=1 STUB_JIRA_FOR_PROJECT='[]' STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
     run_mog 0 "S2: no declared release names the project: no fold request" -- --jira-transition
 assert_audit_has "S2: no declaration reads fold-request=none" "fixversion=failed fold-request=none"
 assert_jira_log_lacks "S2: no declaration files no request" "release request"
 
-echo "MARK 3511"
 STUB_JIRA_BUILD=1 STUB_JIRA_FIXVERSIONS='{"name":"v1.1.4"}' STUB_JIRA_FIX_FAIL=1 STUB_JIRA_FOR_PROJECT_FAIL=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
     run_mog 0 "S2: an unreadable declaration files no fold request and still merges" -- --jira-transition
 assert_audit_has "S2: an unreadable declaration reads fold-request=failed" "fixversion=failed fold-request=failed"
@@ -3799,6 +3564,7 @@ else
 fi
 vk_unset=$(PATH="$vk_dir/bin:$PATH" VK_TABLE="$vk_dir/table" MOG_SUITE_PID="" MOG_VICTIM_START=720 bash "$MOG_VICTIM_SH")
 if [ -z "$vk_unset" ]; then pass; else fail "kill-stub bound: with no suite pid the walk must pick nothing, got '$vk_unset'"; fi
+fi
 
 echo
 echo "merge-on-green: $PASS passed, $FAIL failed"

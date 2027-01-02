@@ -1,0 +1,10 @@
+[Unit]
+Description=himmel merge service, 4 minutes after the last round ended
+
+[Timer]
+OnBootSec=1min
+OnUnitInactiveSec=4min
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target

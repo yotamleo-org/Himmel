@@ -6,17 +6,47 @@ MOG_LIB_ONLY=1
 # shellcheck source=scripts/handover/test-merge-on-green.sh
 . "$(dirname "${BASH_SOURCE[0]}")/test-merge-on-green.sh"
 
+PART=b
+if [ "${1:-}" = --part ]; then
+    case "${2:-}" in
+        b|d) PART="$2" ;;
+        *) echo "test-merge-on-green-b.sh: --part takes b or d" >&2; exit 1 ;;
+    esac
+fi
+_part() { [ "$PART" = "$1" ]; }
+
 echo "== merge-on-green.sh tests (part 2) =="
 export ARMAUTOMERGE=1
 export USER_SLUG=u
-echo "MARK 12"
+
+alert_lines() { grep -c . "$LAST_ALERT_LOG" 2>/dev/null || true; }
+assert_alerts() {
+    local want="$1" name="$2" got; got=$(alert_lines)
+    if [ "$got" = "$want" ]; then pass; else fail "$name — expected $want alert DM(s), got ${got:-0}"; fi
+}
+restart_rows_where() {
+    local f="$LAST_TMP/ts/status-events.jsonl"
+    if [ -f "$f" ]; then jq -s -c "[.[] | select($1)]" "$f" 2>/dev/null || echo 'unreadable'; else echo '[]'; fi
+}
+restart_row_json() { restart_rows_where '.event == "merge-restart"'; }
+assert_restart_row() {
+    local want="$1" name="$2" got
+    got=$(restart_row_json | jq -r 'if length == 1 then .[0].result else "rows=\(length)" end' 2>/dev/null || echo "unreadable")
+    if [ "$got" = "$want" ]; then pass; else fail "$name — expected one merge-restart row with result=$want, got $got"; fi
+}
+assert_gh_count() {
+    local want="$1" pattern="$2" name="$3" got
+    got=$(grep -c -- "$pattern" "$LAST_GH_LOG" 2>/dev/null || true)
+    if [ "${got:-0}" = "$want" ]; then pass; else fail "$name — expected $want gh log line(s) matching '$pattern', got ${got:-0}"; fi
+}
+
+if _part b; then
 STUB_JIRA_BUILD=1 STUB_PR_TITLE="chore: tidy things up ACME-99" \
     run_mog 0 "jira: no ticket tag skips transition"
 assert_audit_has "jira: no-tag case records the skip reason" "jira-transition=skip=no-ticket-tag"
 assert_jira_log_lacks "jira: no-tag case makes no jira comment call" "comment"
 assert_jira_log_lacks "jira: no-tag case makes no jira transition call" "transition"
 
-echo "MARK 18"
 STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
     run_mog 0 "jira: default (no --jira-transition) leaves the ticket status unchanged"
 assert_audit_has "jira: default case records the partial skip" "jira-transition=skip=partial key=ACME-374 status-unchanged"
@@ -24,35 +54,28 @@ assert_audit_lacks "jira: default case no longer reports would-transition" "woul
 assert_jira_log_lacks "jira: partial merge makes no transition call" "index.js transition"
 assert_jira_log_lacks "jira: partial merge never transitions to Done" "transition ACME-374 Done"
 assert_jira_log_has "jira: partial merge comments a Remaining line" "comment-body: Remaining:"
-echo "MARK 25"
 STUB_JIRA_BUILD=1 STUB_JIRA_FIXVERSIONS='{"name":"v1.1.4"}' STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
     run_mog 0 "8823: partial merge of a ticket in a later version"
 assert_jira_log_lacks "8823: partial merge writes no stamp" "edit-writer:"
 assert_jira_log_lacks "8823: partial merge makes no edit call" "index.js edit"
 assert_err_has "jira: bare merge prints the PARTIAL line" "PARTIAL ACME-374: next slice not dispatched"
-echo "MARK 30"
 STUB_JIRA_BUILD=1 STUB_JIRA_FIXVERSIONS='{"name":"v1.1.4"}' STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
     run_mog 0 "jira: a bare merge of a ticket held in a later version files an INTAKE request"
 assert_jira_log_has "7641: the INTAKE goes to the current version from the held one" "release request v1.1.3 --verb INTAKE --key ACME-374 --from v1.1.4 --to v1.1.3"
 assert_audit_has "7641: the request rides the audit line" "intake=Q-v1.1.3-0099"
 assert_jira_log_lacks "7641: the merge still never edits the ticket's versions" "edit ACME-374"
-echo "MARK 35"
 STUB_JIRA_BUILD=1 STUB_JIRA_FIXVERSIONS='{"name":"v1.1.3"}' STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
     run_mog 0 "jira: a bare merge of a ticket already in the current version files nothing"
 assert_jira_log_lacks "7641: a current ticket files no request" "release request"
-echo "MARK 38"
 STUB_JIRA_BUILD=1 STUB_JIRA_FIXVERSIONS='{"name":"v1.1.4"},{"name":"v1.1.3"}' STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
     run_mog 0 "jira: a bare merge of a ticket holding the current version as well files nothing"
 assert_jira_log_lacks "7641: a ticket that also holds the current version files no request" "release request"
-echo "MARK 41"
 STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
     run_mog 0 "jira: a bare merge of an unversioned ticket files nothing"
 assert_jira_log_lacks "7641: an unversioned ticket files no request" "release request"
-echo "MARK 44"
 STUB_JIRA_BUILD=1 STUB_JIRA_FIXVERSIONS='{"name":"v1.1.0"}' STUB_JIRA_VERSIONS='v1.1.3\tfalse\t2026-10-22\tfalse\nv1.1.0\tfalse\t2026-10-01\ttrue\n' STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
     run_mog 0 "jira: a bare merge of a ticket held in an older archived version files nothing"
 assert_jira_log_lacks "7641: an archived held version is not a later one" "release request"
-echo "MARK 47"
 STUB_JIRA_BUILD=1 STUB_JIRA_FIXVERSIONS='{"name":"v1.1.4"}' STUB_JIRA_REQUEST_FAIL=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
     run_mog 0 "jira: an INTAKE request that cannot be filed still lets the merge succeed"
 assert_audit_has "7641: an unfiled INTAKE request is on the audit line" "intake=failed"
@@ -68,7 +91,6 @@ HIMMEL_CONSOLE_DOC="$mog_doc2" STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACM
 assert_err_lacks "jira: an opted-in merge prints no PARTIAL line" "PARTIAL"
 if grep -q 'PARTIAL' "$mog_doc2"; then fail "jira: an opted-in merge appends no PARTIAL bullet"; else pass; fi
 
-echo "MARK 62"
 STUB_JIRA_BUILD=1 STUB_JIRA_STATUS="In Progress" STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" STUB_PR_BODY="Remaining: slice 2" \
     run_mog 0 "6094: bare merge on an In Progress ticket"
 assert_jira_log_lacks "6094: In Progress ticket gets no transition call" "index.js transition"
@@ -79,7 +101,6 @@ assert_audit_has "6094: audit says the status is unchanged" "jira-transition=ski
 worker_no="$LAST_TMP/worker-no.md"; worker_yes="$LAST_TMP/worker-yes.md"
 printf '# worker\n\n> **Completes ticket:** no\n\n## Results\n' > "$worker_no"
 printf '# worker\n\n> **Completes ticket:** yes\n\n## Results\n' > "$worker_yes"
-echo "MARK 72"
 STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
     STUB_PR_BODY=$'slice 1\nRemaining: slice 2\n' \
     run_mog 0 "5843: brief says no, --jira-transition given" -- --jira-transition --worker-doc "$worker_no"
@@ -87,54 +108,42 @@ assert_err_has "5843: the ignored flag is announced" "merge-on-green: brief says
 assert_jira_log_lacks "5843: brief no never transitions to Done" "transition ACME-374 Done"
 assert_jira_log_lacks "5843: brief no leaves the ticket status alone" "index.js transition"
 assert_jira_log_has "5843: brief no comments the Remaining line" "comment-body: Remaining: slice 2"
-echo "MARK 79"
 STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" HIMMEL_WORKER_SESSION_DOC="$worker_no" \
     run_mog 0 "5843: brief no via HIMMEL_WORKER_SESSION_DOC" -- --jira-transition
 assert_jira_log_lacks "5843: HIMMEL_WORKER_SESSION_DOC binds the same way" "transition ACME-374 Done"
-echo "MARK 82"
 STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" HIMMEL_WORKER_SESSION_DOC="$worker_no" \
     run_mog 0 "5843: --worker-doc beats HIMMEL_WORKER_SESSION_DOC" -- --jira-transition --worker-doc "$worker_yes"
 assert_jira_log_has "5843: the flag value wins over the env var" "transition ACME-374 Done"
-echo "MARK 85"
 STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
     run_mog 0 "5843: brief yes, flag missing" -- --worker-doc "$worker_yes"
 assert_err_has "5843: the missing flag is warned" "brief expects the ticket to close"
 assert_jira_log_lacks "5843: brief yes never transitions on its own" "transition ACME-374 Done"
 assert_jira_log_lacks "5843: brief yes without the flag stays partial, status untouched" "index.js transition"
-echo "MARK 90"
 STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
     run_mog 0 "5843: brief yes, flag given" -- --jira-transition --worker-doc "$worker_yes"
 assert_jira_log_has "5843: brief yes with the flag transitions" "transition ACME-374 Done"
 assert_err_lacks "5843: brief yes with the flag warns nothing" "brief says completes-ticket"
 printf '# worker\n\nno such line\n' > "$LAST_TMP/worker-none.md"
-echo "MARK 95"
 STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
     run_mog 0 "5843: worker doc without the line" -- --jira-transition --worker-doc "$LAST_TMP/worker-none.md"
 assert_jira_log_has "5843: no line leaves --jira-transition working" "transition ACME-374 Done"
-echo "MARK 98"
 STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
     run_mog 0 "5843: unreadable worker doc is a warning" -- --jira-transition --worker-doc "$LAST_TMP/absent.md"
 assert_err_has "5843: unreadable worker doc is named" "cannot read worker doc"
 assert_jira_log_has "5843: unreadable worker doc leaves --jira-transition working" "transition ACME-374 Done"
 printf '# worker\n\n> **Completes ticket:** no\n\n## Results\n- 10:00 LIVE — x\n> **Completes ticket:** yes\n' > "$LAST_TMP/worker-no-then-yes.md"
-echo "MARK 103"
 STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
     run_mog 0 "5843: header no, yes appended below Results" -- --jira-transition --worker-doc "$LAST_TMP/worker-no-then-yes.md"
 assert_jira_log_lacks "5843: an appended yes does not override the header no" "transition ACME-374 Done"
 assert_err_has "5843: the header no still announces the ignored flag" "brief says completes-ticket: no; --jira-transition ignored"
 printf '# worker\n\n> **Completes ticket:** yes\n> **Completes ticket:** no\n\n## Results\n' > "$LAST_TMP/worker-yes-then-no.md"
-echo "MARK 108"
 STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
     run_mog 0 "5843: any no above Results wins" -- --jira-transition --worker-doc "$LAST_TMP/worker-yes-then-no.md"
 assert_jira_log_lacks "5843: a no anywhere in the chief region wins" "transition ACME-374 Done"
-echo "MARK 111"
 run_mog 10 "5843: --worker-doc with an empty value" -- --worker-doc ""
-echo "MARK 112"
 run_mog 10 "5843: --worker-doc swallowing --dry-run" -- --worker-doc --dry-run
 assert_err_has "5843: the bad --worker-doc value is named" "--worker-doc needs a path"
 
-
-echo "MARK 116"
 STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
     STUB_PR_BODY=$'## Summary\nslice 1\nRemaining: slice 2 (the closed-unmerged handler)\n' \
     run_mog 0 "jira: partial merge quotes the PR body Remaining line"
@@ -142,16 +151,13 @@ assert_jira_log_has "jira: Remaining text is quoted in the comment" "comment-bod
 assert_jira_log_lacks "jira: partial merge on a Remaining body makes no transition" "index.js transition"
 assert_audit_has "jira: partial merge audit records the unchanged status and comment" "jira-transition=skip=partial key=ACME-374 status-unchanged comment=ok"
 
-echo "MARK 123"
 STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" STUB_PR_BODY="just a summary" \
     run_mog 0 "8673: partial merge with no remainder in the body merges with a note"
 assert_err_has "8673: the note names the open ticket" "note: ACME-374 stays open"
 assert_jira_log_lacks "8673: and the ticket is not closed" "index.js transition"
-echo "MARK 127"
 STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" STUB_PR_BODY=$'## Summary\nslice one\n\n## Ticket coverage\n- slice one: done\n- rest: deferred \xe2\x86\x92 ACME-9\n' \
     run_mog 0 "8673: a coverage line deferred wholly to another ticket merges with a note"
 assert_err_has "8673: the handed-off note names the other ticket" "every remaining ask is on ACME-9"
-echo "MARK 130"
 STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" STUB_PR_BODY=$'## Ticket coverage\n- slice one: done\n' \
     run_mog 0 "8673: a completing merge needs no remainder" -- --jira-transition
 
@@ -184,46 +190,37 @@ else
     assert_gh_lacks "10194: the no-units refusal merged nothing" "pr merge"
     rm -rf "$mog_rdr"
 fi
-echo "MARK 162"
 STUB_BODY_RC=3 STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" STUB_PR_BODY="Remaining: slice 2" \
     run_mog 26 "8673: a body read where gh exits 3 is refused"
 assert_audit_has "8673: the failed read is audited as unreadable" "REFUSED reason=partial-remainder-unreadable"
 assert_gh_lacks "8673: the failed read merged nothing" "pr merge"
-echo "MARK 166"
 STUB_BODY_RC=1 STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" STUB_PR_BODY="Remaining: slice 2" \
     run_mog 26 "8673: a body read where gh exits 1 is refused"
 assert_gh_lacks "8673: the exit-1 read merged nothing" "pr merge"
-echo "MARK 169"
 STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" STUB_PR_BODY=$'## Ticket coverage\n- slice one: done\n' \
     run_mog 0 "8673: a coverage of done lines merges with a note"
 assert_err_has "8673: the done-only note names the open ticket" "note: ACME-374 stays open"
 printf '# worker\n\n> **Completes ticket:** no\n\n## Results\n' > "$LAST_TMP/worker-no-8673.md"
-echo "MARK 173"
 STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" STUB_PR_BODY="just a summary" \
     run_mog 0 "8673: a brief that says no is a partial merge even with --jira-transition" -- --jira-transition --worker-doc "$LAST_TMP/worker-no-8673.md"
 assert_jira_log_lacks "8673: the brief's no keeps the ticket open" "index.js transition"
 s3_body=$'## Ticket coverage\n- a: done\n- b: deferred \xe2\x86\x92 ACME-2\n'
-echo "MARK 177"
 STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" STUB_PR_BODY="Remaining: x" run_mog 0 "9561 S3 setup: a scratch run to own the brief path"
 s3_doc="$LAST_TMP/worker-no-s3.md"
 printf '# worker\n\n> **Completes ticket:** no\n\n## Results\n' > "$s3_doc"
-echo "MARK 180"
 STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" STUB_PR_BODY="$s3_body" \
     run_mog 0 "9561 S3: brief no with a handed-off remainder merges with a note" -- --worker-doc "$s3_doc"
 assert_err_has "9561 S3: the note names the other key" "ACME-2"
 assert_err_has "9561 S3: the note names the flag that would complete the ticket" "--jira-transition"
 assert_jira_log_lacks "9561 S3: the ticket is not closed" "index.js transition"
-echo "MARK 185"
 STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" STUB_PR_BODY=$'Remaining: x\n\n## Ticket coverage\n- a: done\n- b: deferred \xe2\x86\x92 ACME-2\n' \
     run_mog 0 "9561 S3 control: a Remaining: line beside a deferred line still merges" -- --worker-doc "$s3_doc"
-echo "MARK 187"
 STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" STUB_PR_BODY="$s3_body" \
     run_mog 0 "9561 S3 control: --jira-transition with no brief no line merges a handed-off body" -- --jira-transition
 s4_day() { python3 -I -c 'import datetime, sys; print(datetime.datetime.now(datetime.timezone.utc).date() + datetime.timedelta(days=int(sys.argv[1])))' "$1"; }
 s4_d2=$(s4_day 2); s4_d3=$(s4_day 3); s4_d4=$(s4_day 4)
 s4_arrow=$'\xe2\x86\x92'
 s4_body=$'## Ticket coverage\n- a: done\n- live proof: owed '"$s4_arrow"' operator by '"$s4_d2"$'\n'
-echo "MARK 193"
 STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" STUB_PR_BODY="$s4_body" \
     run_mog 0 "9561 S4a: a coverage line owed to the operator by a date is a recorded remainder, the merge lands"
 assert_gh_has "9561 S4a: the owed merge called pr merge" "pr merge"
@@ -233,23 +230,19 @@ assert_status_row "9561 S4a: the pre-merge row carries the owed fields too" \
     '.event == "merge" and .stage == "pre-merge" and .remainder == "owed" and .owed == "operator" and .owed_due == "'"$s4_d2"'"'
 assert_status_row "9561 S4a: the pre-jira row carries the owed fields too" \
     '.event == "merge" and .stage == "pre-jira" and .remainder == "owed" and .owed == "operator" and .owed_due == "'"$s4_d2"'"'
-echo "MARK 202"
 STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" STUB_PR_BODY="Remaining: x" run_mog 0 "9561 S4a: a Remaining: merge writes its rows"
 if jq -e -s '[.[] | select(.event == "merge" and .contract == "no")] | length >= 3 and all(.remainder == "remaining" and (has("owed") | not) and (has("owed_due") | not))' \
     "$LAST_TMP/ts/status-events.jsonl" >/dev/null 2>&1; then pass
 else fail "9561 S4a: every contract=no row of a Remaining: merge carries remainder=remaining and no owed fields (rows: $(cat "$LAST_TMP/ts/status-events.jsonl" 2>/dev/null))"; fi
-echo "MARK 206"
 STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" STUB_PR_BODY="$s4_body" run_mog 0 "9561 S4a: an owed merge writes its rows"
 if jq -e -s '[.[] | select(.event == "merge" and .contract == "no")] | length >= 3 and all(.remainder == "owed" and .owed == "operator" and .owed_due == "'"$s4_d2"'")' \
     "$LAST_TMP/ts/status-events.jsonl" >/dev/null 2>&1; then pass
 else fail "9561 S4a: every contract=no row of an owed merge carries remainder=owed owed=operator owed_due (rows: $(cat "$LAST_TMP/ts/status-events.jsonl" 2>/dev/null))"; fi
-echo "MARK 210"
 STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" STUB_PR_BODY=$'## Ticket coverage\n- slice one: done\n' \
     run_mog 0 "9561 S4a: a completing merge writes its rows" -- --jira-transition
 if jq -e -s '[.[] | select(.event == "merge" and .contract == "yes")] | length >= 3 and all(has("remainder") == false and has("owed") == false and has("owed_due") == false)' \
     "$LAST_TMP/ts/status-events.jsonl" >/dev/null 2>&1; then pass
 else fail "9561 S4a: a contract=yes row carries none of remainder, owed and owed_due (rows: $(cat "$LAST_TMP/ts/status-events.jsonl" 2>/dev/null))"; fi
-echo "MARK 215"
 STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
     STUB_PR_BODY=$'## Ticket coverage\n- a: done\n- the INTAKE age (tick.sh, held by another worker): owed '"$s4_arrow"' chief by '"$s4_d2"$'\n' \
     run_mog 26 "10194: an owed-to-chief line naming a repo file is refused"
@@ -257,28 +250,22 @@ assert_err_has "10194: the refusal names the path" "tick.sh"
 assert_err_has "10194: the refusal says to write it as Remaining:" "Remaining:"
 assert_audit_has "10194: the refusal is audited" "REFUSED reason=partial-owed-names-path"
 assert_gh_lacks "10194: the refused merge never called pr merge" "pr merge"
-echo "MARK 222"
 STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
     STUB_PR_BODY=$'## Ticket coverage\n- a: done\n- part B under scripts/handover/chief-kit/ held for the chief: owed '"$s4_arrow"' chief by '"$s4_d2"$'\n' \
     run_mog 26 "10194: an owed-to-chief line naming a repo directory is refused"
-echo "MARK 225"
 STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
     STUB_PR_BODY=$'## Ticket coverage\n- a: done\n- run sudo bash scripts/lib/afk-sudo/install.sh on the station: owed '"$s4_arrow"' operator by '"$s4_d2"$'\n' \
     run_mog 0 "10194 control: an owed-to-operator line naming a repo path merges"
-echo "MARK 228"
 STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
     STUB_PR_BODY=$'## Ticket coverage\n- a: done\n- set enabled in /etc/himmel/afk-sudo.json and ~/.codex/config.toml on the VM: owed '"$s4_arrow"' chief by '"$s4_d2"$'\n' \
     run_mog 26 "10220: absolute paths alone do not make a step chief-only"
 assert_err_has "10220: the refusal gives proof routing advice" "owed → proof"
-echo "MARK 232"
 STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
     STUB_PR_BODY=$'## Ticket coverage\n- run the live proof on the station: owed -> chief by '"$s4_d2"$'\n' \
     run_mog 26 "10220: an executable station proof is not chief-only"
-echo "MARK 235"
 STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
     STUB_PR_BODY=$'## Ticket coverage\n- sign the spec: owed -> chief by '"$s4_d2"$'\n' \
     run_mog 0 "10220: a chief signature remains allowed"
-echo "MARK 238"
 STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" STUB_PR_BODY=$'Remaining: the INTAKE age in tick.sh\n' \
     run_mog 0 "10194 control: a Remaining: line naming a repo path merges"
 s10194_dir=$(mktemp -d "${TMPDIR:-/tmp}/mog-10194.XXXXXX")
@@ -335,62 +322,50 @@ s4_ans=$(s4_read "$(printf '## Ticket coverage\n- a: done\n### More\n- b: owed %
 case "$s4_ans" in remaining$'\t'*) pass ;; *) fail "9561 S4a: an owed line under a ### heading is never owed, so it cannot dodge ready-check's window (reader said: $s4_ans)" ;; esac
 s4_ans=$(s4_read "$(printf '## Ticket coverage\n- a: done\nowed %s chief by 2099-01-01\n' "$s4_arrow")")
 case "$s4_ans" in remaining$'\t'*) pass ;; *) fail "9561 S4a: an owed line that is not a list line is never owed (reader said: $s4_ans)" ;; esac
-echo "MARK 294"
 STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
     STUB_PR_BODY="$(printf '## Ticket coverage\n- a: owed %s operator by %s\r- c: done\n' "$s4_arrow" "$s4_d2")" \
     run_mog 0 "9561 S4a: a lone CR in the body reads as ready-check reads it (joined), so the owed line is not owed"
 assert_status_row "9561 S4a: a lone CR joined the owed line to the next, so the row says remaining" \
     '.event == "merge" and .stage == "pre-merge" and .remainder == "remaining" and (has("owed") | not)'
-echo "MARK 299"
 STUB_PR_BODY="just a summary" run_mog 0 "8673: a title with no ticket key asks for no remainder"
 assert_gh_has "8673: the keyless title merged" "pr merge"
-echo "MARK 301"
 STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" STUB_PR_BODY=$'slice 1\nRemaining: slice 2\n\n## Ticket coverage\n- rest: deferred -> ACME-9\n' \
     run_mog 0 "8673: a Remaining line beside a deferred line is one remainder"
 assert_jira_log_has "8673: the breadcrumb posts both" "comment-body: Remaining: slice 2; rest: deferred -> ACME-9"
 
-echo "MARK 305"
 STUB_JIRA_BUILD=1 STUB_JIRA_STATUS=Done STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
     run_mog 0 "jira: partial merge leaves an already-Done ticket alone"
 assert_jira_log_lacks "jira: Done ticket gets no transition" "transition"
-echo "MARK 308"
 STUB_JIRA_BUILD=1 STUB_JIRA_ISSUE_TYPE=Epic STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
     run_mog 0 "jira: partial merge never moves an Epic"
 assert_jira_log_lacks "jira: Epic partial merge gets no transition" "transition"
 
-echo "MARK 312"
 STUB_JIRA_BUILD=1 STUB_JIRA_COMMENT_FAIL=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
     run_mog 0 "jira: partial merge with a failed comment"
 assert_jira_log_lacks "jira: failed comment means no To Do transition" "transition"
 
-echo "MARK 316"
 STUB_JIRA_BUILD=1 STUB_STATE=CLOSED STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
     run_mog 0 "jira: closed-unmerged PR fires the closed event"
 assert_jira_log_lacks "jira: closed PR makes no transition itself" "index.js transition"
 assert_jira_log_has "jira: closed PR comments why" "comment-body: PR #77"
 assert_funnel_has "jira: closed PR fires the funnel's closed event" "ACME-374 --event closed --pr 77"
-echo "MARK 321"
 STUB_JIRA_BUILD=1 STUB_STATE=CLOSED STUB_JIRA_ISSUE_TYPE=Epic STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
     run_mog 0 "jira: closed-unmerged PR on an Epic"
 assert_funnel_not_called "jira: an Epic's closed PR fires no event"
 assert_jira_log_lacks "jira: an Epic's closed PR gets no comment" "comment-body:"
 
-echo "MARK 326"
 STUB_JIRA_BUILD=1 STUB_JIRA_STATUS="To Do" STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" STUB_PR_BODY="Remaining: slice 2" \
     run_mog 0 "jira: partial merge on a To Do ticket still comments"
 assert_jira_log_has "jira: To Do ticket still gets the Remaining comment" "comment-body: Remaining: slice 2"
 assert_jira_log_lacks "jira: To Do ticket needs no transition" "index.js transition"
-echo "MARK 330"
 STUB_JIRA_BUILD=1 STUB_JIRA_STATUS="" STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" STUB_PR_BODY="Remaining: slice 2" \
     run_mog 0 "jira: partial merge with an unreadable status touches nothing"
 assert_jira_log_lacks "jira: unreadable status gets no comment" "comment-body:"
 assert_jira_log_lacks "jira: unreadable status gets no transition" "index.js transition"
-echo "MARK 334"
 STUB_JIRA_BUILD=1 STUB_STATE=MERGED STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
     run_mog 0 "jira: an already-MERGED PR is not treated as closed-unmerged"
 assert_jira_log_lacks "jira: MERGED NOOP makes no transition" "transition"
 
-echo "MARK 338"
 STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
     run_mog 0 "jira: --jira-transition runs comment then transition" -- --jira-transition
 assert_audit_has "jira: opted-in case records success" "jira-transition=ok key=ACME-374 status=Done"
@@ -407,7 +382,6 @@ fi
 HIMMEL_CONSOLE_DOC=/nonexistent/chief.md STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
     run_mog 0 "focus: a failing mark-dirty never fails the merge" -- --jira-transition
 assert_audit_has "focus: the transition is still recorded ok" "jira-transition=ok key=ACME-374 status=Done"
-echo "MARK 354"
 MOG_FOCUS_DOC="$MOG_SUITE_TMP/focus-chief/chief.md"
 mkdir -p "${MOG_FOCUS_DOC%/*}"; printf '# chief\nfocus-version: v1.1.3\n' > "$MOG_FOCUS_DOC"
 printf 'status=ok\ngen=1\ndirty=\n' > "${MOG_FOCUS_DOC%/*}/focus-state"
@@ -425,93 +399,75 @@ if grep -q '^dirty=[0-9]' "${MOG_FOCUS_DOC%/*}/focus-state" && grep -q '^status=
 else fail "focus: the transition marks the FOCUS page dirty ($(tr '\n' '|' < "${MOG_FOCUS_DOC%/*}/focus-state"))"; fi
 if grep -q 'index.js edit ACME-374 --fix-version' "$LAST_JIRA_LOG" && ! grep -q '^fold: dirty$' "$LAST_JIRA_LOG"; then pass
 else fail "focus: the mark follows the fixVersion fold ($(grep -E 'fold: dirty|index\.js edit ACME-374 ' "$LAST_JIRA_LOG" | tr '\n' '|'))"; fi
-echo "MARK 371"
 STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
     run_mog 0 "focus: a merge with no chief doc" -- --jira-transition
 if [ -n "$(find "$LAST_TMP" -name 'focus-state*' 2>/dev/null)" ]; then fail "focus: with no chief doc nothing is marked"; else pass; fi
 
-echo "MARK 375"
 STUB_JIRA_BUILD=1 STUB_JIRA_TRANSITION_FAIL=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
     run_mog 0 "jira: opted-in failed transition does not fail the merge, and is surfaced" -- --jira-transition
 assert_audit_has "jira: failed-transition case records the failure" "jira-transition=failed key=ACME-374 status=Done"
 assert_status_row "jira: a failed Done write logs a completes=yes miss" \
     '.event == "merge" and .key == "ACME-374" and .contract == "yes" and .result == "miss" and .stage == "transition"'
 
-echo "MARK 381"
 STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
     run_mog 0 "status: opted-in merge" -- --jira-transition
 assert_status_row "status: a Done write logs moved with completes=yes" \
     '.event == "merge" and .key == "ACME-374" and .pr == "77" and .head == "abc123def456" and .contract == "yes" and .result == "moved"'
 assert_funnel_not_called "status: a completes=yes merge fires no funnel event"
-echo "MARK 386"
 STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
     run_mog 0 "status: partial merge"
 assert_status_row "status: a partial merge logs noop with completes=no" \
     '.event == "merge" and .key == "ACME-374" and .contract == "no" and .result == "noop"'
 assert_funnel_has "status: a partial merge fires the funnel's merge event" "ACME-374 --event merge --pr 77 --head abc123def456"
 assert_funnel_has "status: the funnel reads the merged PR's repository" "--repo owner/repo"
-echo "MARK 392"
 STUB_JIRA_BUILD=1 STUB_JIRA_COMMENT_FAIL=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
     run_mog 0 "status: partial merge with a failed comment"
 assert_status_row "status: a partial merge whose comment failed is a miss" \
     '.event == "merge" and .contract == "no" and .result == "miss" and .stage == "comment"'
-echo "MARK 396"
 STUB_JIRA_BUILD=1 STUB_PR_TITLE="chore: tidy things up ACME-99" \
     run_mog 0 "status: no ticket tag"
 assert_status_row "status: an early return is classified" '.event == "merge" and .result == "skip" and .stage == "no-ticket-tag"'
 assert_funnel_not_called "status: no key, no funnel event"
-echo "MARK 400"
 STUB_JIRA_BUILD=1 STUB_JIRA_ISSUE_TYPE=Epic STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
     run_mog 0 "status: Epic" -- --jira-transition
 assert_status_row "status: an Epic is a classified skip" '.event == "merge" and .result == "skip" and .stage == "never-touch-type"'
-echo "MARK 403"
 STUB_JIRA_BUILD=1 STUB_JIRA_KILL_RUN=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
     run_mog 137 "status: a partial merge killed in the Jira step"
 assert_status_row "status: a partial merge killed in the Jira step still leaves its completes=no row" \
     '.event == "merge" and .key == "ACME-374" and .pr == "77" and .head == "abc123def456" and .contract == "no" and .result == "pending"'
-echo "MARK 407"
 STUB_JIRA_BUILD=1 STUB_JIRA_KILL_RUN=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
     run_mog 137 "status: an opted-in merge killed in the Jira step" -- --jira-transition
 assert_status_row "status: an opted-in merge killed in the Jira step still leaves its completes=yes row" \
     '.event == "merge" and .key == "ACME-374" and .contract == "yes" and .result == "pending"'
-echo "MARK 411"
 STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
     run_mog 0 "status: a finished merge keeps both rows, the Jira outcome last" -- --jira-transition
 assert_status_row "status: a finished merge leaves the pre-Jira row too" \
     '.event == "merge" and .contract == "yes" and .result == "pending" and .stage == "pre-jira"'
 w0_title="feat(jira): [ACME-374] reconciler"
-echo "MARK 416"
 STUB_JIRA_BUILD=1 STUB_MERGE_SNAPSHOT=1 STUB_PR_TITLE="$w0_title" run_mog 0 "W0: the row exists when the merge call runs"
 if jq -e -s 'map(select(.event == "merge" and .key == "ACME-374" and .pr == "77" and .head == "abc123def456" and .repo == "owner/repo" and .contract == "no" and .result == "pending" and .stage == "pre-merge")) | length == 1' \
     "$LAST_GH_LOG.rows-at-merge" >/dev/null 2>&1; then pass
 else fail "W0: the pending pre-merge row is in the log before gh pr merge runs (rows then: $(cat "$LAST_GH_LOG.rows-at-merge" 2>/dev/null))"; fi
-echo "MARK 420"
 STUB_JIRA_BUILD=1 STUB_MERGE_SNAPSHOT=1 STUB_PR_TITLE="$w0_title" run_mog 0 "W0: an opted-in merge" -- --jira-transition
 if jq -e -s 'map(select(.event == "merge" and .contract == "yes" and .result == "pending" and .stage == "pre-merge")) | length == 1' \
     "$LAST_GH_LOG.rows-at-merge" >/dev/null 2>&1; then pass
 else fail "W0: the pre-merge row of an opted-in merge says contract=yes (rows then: $(cat "$LAST_GH_LOG.rows-at-merge" 2>/dev/null))"; fi
-echo "MARK 424"
 STUB_JIRA_BUILD=1 STUB_MERGE_KILL=before STUB_PR_TITLE="$w0_title" run_mog 137 "W0: killed before the merge lands"
 assert_status_row "W0: a run killed before the merge leaves its pre-merge row" \
     '.event == "merge" and .key == "ACME-374" and .pr == "77" and .contract == "no" and .result == "pending" and .stage == "pre-merge"'
-echo "MARK 427"
 STUB_JIRA_BUILD=1 STUB_MERGE_KILL=after STUB_PR_TITLE="$w0_title" run_mog 137 "W0: killed right after the merge landed"
 assert_status_row "W0: a run killed right after the merge still leaves its pending row" \
     '.event == "merge" and .key == "ACME-374" and .pr == "77" and .head == "abc123def456" and .result == "pending" and .stage == "pre-merge"'
-echo "MARK 430"
 STUB_MERGE_POLICY_REFUSED=1 STUB_PR_TITLE="$w0_title" run_mog 18 "W0: GitHub refused the merge"
 assert_status_row "W0: a refused merge is marked not-merged for the same pr and head, with no contract" \
     '.event == "merge" and .key == "ACME-374" and .pr == "77" and .head == "abc123def456" and .result == "not-merged" and (has("contract") | not)'
-echo "MARK 433"
 STUB_MERGE_FAIL=1 STUB_POST_STATE=CLOSED STUB_PR_TITLE="$w0_title" run_mog 15 "W0: the merge failed and the PR is closed"
 assert_status_row "W0: a failed merge of a PR that did not merge is marked not-merged" \
     '.event == "merge" and .pr == "77" and .head == "abc123def456" and .result == "not-merged"'
-echo "MARK 436"
 STUB_MERGE_FAIL=1 STUB_POST_STATE=OPEN STUB_PR_TITLE="$w0_title" run_mog 15 "W0: the merge outcome is unproven"
 if jq -e -s 'map(select(.result == "not-merged")) | length == 0' "$LAST_TMP/ts/status-events.jsonl" >/dev/null 2>&1; then pass
 else fail "W0: an unproven (still OPEN) merge is not marked not-merged (rows: $(cat "$LAST_TMP/ts/status-events.jsonl" 2>/dev/null))"; fi
 w0_file="$(mktemp "${TMPDIR:-/tmp}/mog-w0-notdir.XXXXXX")" || { echo "FAIL: mktemp" >&2; exit 1; }
-echo "MARK 440"
 MOG_TS_DIR="$w0_file" STUB_JIRA_BUILD=1 STUB_PR_TITLE="$w0_title" run_mog 0 "W0: an unwritable status log does not block the merge"
 assert_gh_has "W0: the merge still ran with an unwritable status log" "pr merge 77"
 rm -f "$w0_file"
@@ -544,33 +500,28 @@ EOF
     rm -rf "$mog_ts" "$ts_probe"
 fi
 
-echo "MARK 472"
 STUB_JIRA_BUILD=1 STUB_JIRA_ISSUE_TYPE=Epic STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
     run_mog 0 "jira: Epic ticket is never transitioned" -- --jira-transition
 assert_audit_has "jira: Epic case records the never-touch skip" "jira-transition=skip=never-touch-type key=ACME-374 type=Epic"
 assert_jira_log_lacks "jira: Epic case makes no jira comment call" "comment"
 assert_jira_log_lacks "jira: Epic case makes no jira transition call" "transition"
 
-echo "MARK 478"
 STUB_JIRA_BUILD=1 STUB_JIRA_ISSUE_TYPE=Story STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
     run_mog 0 "jira: Story ticket is transitioned on --jira-transition" -- --jira-transition
 assert_audit_has "jira: Story case records success" "jira-transition=ok key=ACME-374 status=Done"
 assert_jira_log_has "jira: Story case comments" "comment ACME-374"
 assert_jira_log_has "jira: Story case transitions" "transition ACME-374 Done"
 
-echo "MARK 484"
 STUB_JIRA_BUILD=1 STUB_JIRA_ISSUE_TYPE=Story STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
     run_mog 0 "jira: Story without --jira-transition leaves the status unchanged"
 assert_audit_has "jira: Story bare merge records the partial skip" "jira-transition=skip=partial key=ACME-374 status-unchanged"
 assert_jira_log_lacks "jira: Story bare merge never transitions to Done" "transition ACME-374 Done"
 
-echo "MARK 489"
 STUB_JIRA_BUILD=1 STUB_JIRA_COMMENT_FAIL=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
     run_mog 0 "jira: opted-in failed comment skips the transition" -- --jira-transition
 assert_audit_has "jira: failed-comment case records the skip" "jira-transition=skip=comment-failed key=ACME-374"
 assert_jira_log_lacks "jira: failed-comment case makes no jira transition call" "index.js transition"
 
-echo "MARK 494"
 STUB_JIRA_BUILD=1 STUB_JIRA_FIXVERSIONS='{"name":"v1.1.4"}' STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
     run_mog 0 "jira: closed ticket in a later unreleased version is folded to the current one" -- --jira-transition
 assert_jira_log_has "jira: fold sets fixVersion to the current unreleased version" "edit ACME-374 --fix-version v1.1.3"
@@ -580,45 +531,37 @@ assert_jira_log_lacks "8823: no merge-stamp edit goes out unnamed" "edit-writer:
 
 assert_jira_log_has "jira: the versions lookup names the ticket's project" "versions --project ACME"
 
-echo "MARK 503"
 STUB_JIRA_BUILD=1 STUB_JIRA_FIXVERSIONS='{"name":"v1.1.4"},{"name":"v1.1.2"}' STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
     run_mog 0 "jira: fold keeps a released version the ticket already holds" -- --jira-transition
 assert_jira_log_has "jira: fold re-adds the released version" "edit ACME-374 --add-fix-version v1.1.2"
 
-echo "MARK 507"
 STUB_JIRA_BUILD=1 STUB_JIRA_ADD_FIX_FAIL=1 STUB_JIRA_FIXVERSIONS='{"name":"v1.1.4"},{"name":"v1.1.2"}' STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
     run_mog 0 "jira: a failed re-add of a held version names it on the audit line" -- --jira-transition
 assert_audit_has "jira: failed re-add keeps the lost version recoverable" "fixversion=failed keep=v1.1.2"
 
-echo "MARK 511"
 STUB_JIRA_BUILD=1 STUB_JIRA_ADD_FIX_FAIL_ONCE=1 STUB_JIRA_FIXVERSIONS='{"name":"v1.1.4"},{"name":"v1.1.2"}' STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
     run_mog 0 "jira: a re-add that fails once is retried" -- --jira-transition
 assert_audit_has "jira: the retried re-add leaves the fold ok" "jira-transition=ok key=ACME-374 status=Done fixversion=v1.1.3"
 if [ "$(grep -c '^edit-writer: merge-stamp$' "$LAST_JIRA_LOG")" = 3 ]; then pass; else fail "8823: retry after a failed add still carries merge-stamp (jira log: $(cat "$LAST_JIRA_LOG" 2>/dev/null))"; fi  # read-sink-ok: LAST_JIRA_LOG is this suite's own stub log inside its sandbox
 assert_jira_log_lacks "8823: no retry edit goes out unnamed" "edit-writer: unset"
 
-echo "MARK 517"
 STUB_JIRA_BUILD=1 STUB_JIRA_VERSIONS='v1.1.3\tfalse\t\nv1.1.4\tfalse\t\n' STUB_JIRA_FIXVERSIONS='{"name":"v1.1.4"}' STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
     run_mog 0 "jira: with no dated version the first unreleased one is current" -- --jira-transition
 assert_jira_log_has "jira: undated fold uses the first unreleased version" "edit ACME-374 --fix-version v1.1.3"
 
-echo "MARK 521"
 STUB_JIRA_BUILD=1 STUB_JIRA_FIXVERSIONS='{"name":"v1.1.3"}' STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
     run_mog 0 "jira: closed ticket already in the current version is not edited" -- --jira-transition
 assert_jira_log_lacks "jira: no fixVersion edit when already current" "edit "
 
-echo "MARK 525"
 STUB_JIRA_BUILD=1 STUB_JIRA_FIXVERSIONS='{"name":"v1.1.2"}' STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
     run_mog 0 "jira: closed ticket in a released version is not edited" -- --jira-transition
 assert_jira_log_lacks "jira: no fixVersion edit for a released version" "edit "
 
-echo "MARK 529"
 STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
     run_mog 0 "jira: closed unversioned ticket is stamped with the current version" -- --jira-transition
 assert_jira_log_has "jira: unversioned stamp sets the current unreleased version" "edit ACME-374 --fix-version v1.1.3"
 assert_audit_has "jira: unversioned stamp is recorded on the audit line" "jira-transition=ok key=ACME-374 status=Done fixversion=v1.1.3"
 
-echo "MARK 534"
 STUB_JIRA_BUILD=1 STUB_JIRA_FIX_FAIL=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
     run_mog 0 "jira: a failed unversioned stamp is a WARN, the merge still succeeds" -- --jira-transition
 assert_audit_has "jira: failed unversioned stamp is recorded" "jira-transition=ok key=ACME-374 status=Done fixversion=failed"
@@ -626,13 +569,11 @@ assert_err_has "jira: a failed stamp prints a WARN" "WARN ACME-374 closed unplac
 assert_jira_log_has "jira: a failed stamp files a Done-fold INTAKE into the current version" "release request v1.1.3 --verb INTAKE --key ACME-374 --to v1.1.3"
 assert_audit_has "jira: the Done-fold request rides the audit line" "fixversion=failed fold-request=Q-v1.1.3-0099"
 
-echo "MARK 541"
 STUB_JIRA_BUILD=1 STUB_JIRA_FIX_FAIL=1 STUB_JIRA_REQUEST_FAIL=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
     run_mog 0 "jira: a Done-fold request that cannot be filed still lets the merge succeed" -- --jira-transition
 assert_err_has "jira: an unfiled Done-fold request is said on stderr" "Done-fold request into v1.1.3 was NOT filed"
 assert_audit_has "jira: an unfiled Done-fold request is on the audit line" "fold-request=failed"
 
-echo "MARK 546"
 STUB_JIRA_BUILD=1 STUB_JIRA_TRANSITION_STAMPS=v1.1.3 STUB_JIRA_FIX_FAIL=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
     run_mog 0 "jira: a ticket the transition stamped is not folded again" -- --jira-transition
 assert_audit_has "jira: a transition-stamped ticket records a clean move" "jira-transition=ok key=ACME-374 status=Done"
@@ -640,44 +581,31 @@ assert_audit_lacks "jira: a transition-stamped ticket is not recorded as unplace
 assert_jira_log_lacks "jira: a transition-stamped ticket gets no fixVersion edit" "edit ACME-374"
 assert_jira_log_lacks "jira: a transition-stamped ticket files no Done-fold request" "release request"
 
-echo "MARK 553"
 STUB_JIRA_BUILD=1 STUB_JIRA_TRANSITION_RC3=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
     run_mog 0 "jira: a transition that closes the ticket unstamped (exit 3) is a moved status" -- --jira-transition
 assert_audit_has "jira: exit 3 records the move and the failed placement" "jira-transition=ok key=ACME-374 status=Done fixversion=failed fold-request=Q-v1.1.3-0099"
 assert_jira_log_lacks "jira: exit 3 makes no fixVersion edit past the deferral" "edit ACME-374"
 
-echo "MARK 558"
 STUB_JIRA_BUILD=1 STUB_JIRA_VERSIONS='v1.1.3\tfalse\t\nv1.1.4\tfalse\t\n' STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
     run_mog 0 "jira: unversioned stamp with no dated version uses the first unreleased one" -- --jira-transition
 assert_jira_log_has "jira: undated unversioned stamp uses the first unreleased version" "edit ACME-374 --fix-version v1.1.3"
 
-echo "MARK 562"
 STUB_JIRA_BUILD=1 STUB_JIRA_NO_FIXVERSIONS=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
     run_mog 0 "jira: a get reply without a fixVersions field is not stamped" -- --jira-transition
 assert_jira_log_lacks "jira: no fixVersion edit when the field is missing from the reply" "edit "
 
-echo "MARK 566"
 STUB_JIRA_BUILD=1 STUB_JIRA_VERSIONS='v1.1.1\tfalse\t2026-10-01\ttrue\nv1.1.3\tfalse\t2026-10-22\tfalse\nv1.1.4\tfalse\t\tfalse\n' STUB_JIRA_FIXVERSIONS='{"name":"v1.1.4"}' STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
     run_mog 0 "jira: an archived earlier unreleased version is not the fold target" -- --jira-transition
 assert_jira_log_has "jira: fold skips the archived version and picks the live one" "edit ACME-374 --fix-version v1.1.3"
 
-echo "MARK 570"
 STUB_JIRA_BUILD=1 STUB_JIRA_VERSIONS='v1.1.2\ttrue\t2026-10-11\n' STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
     run_mog 0 "jira: an unversioned ticket with no unreleased version is not edited" -- --jira-transition
 assert_jira_log_lacks "jira: no fixVersion edit when no unreleased version exists" "edit "
 
-echo "MARK 574"
 STUB_JIRA_BUILD=1 STUB_JIRA_FIXVERSIONS='{"name":"v1.1.4"}' STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
     run_mog 0 "jira: bare merge (no --jira-transition) never edits fixVersion"
 assert_jira_log_lacks "jira: bare merge makes no fixVersion edit" "edit "
 
-alert_lines() { grep -c . "$LAST_ALERT_LOG" 2>/dev/null || true; }
-assert_alerts() {
-    local want="$1" name="$2" got; got=$(alert_lines)
-    if [ "$got" = "$want" ]; then pass; else fail "$name — expected $want alert DM(s), got ${got:-0}"; fi
-}
-
-echo "MARK 584"
 STUB_CI_RC=5 run_mog 18 "3381-a: check-ci exit 5 → exit 18"
 assert_audit_has "3381-a: audit names the rule" "REFUSED reason=github-blocked phase=check-ci rule=required-check"
 assert_gh_lacks  "3381-a: no merge attempted" "pr merge"
@@ -696,7 +624,6 @@ exit 5
 M1CI
     chmod +x "$1/scripts/check-ci.sh"
 }
-echo "MARK 602"
 MOG_ANCHOR_SETUP=mog_m1_setup run_mog 18 "10925-M1: a transient check-ci exit 5 → exit 18"
 assert_audit_has "10925-M1: the gate is still check-ci:5" "gate=check-ci:5"
 assert_alerts 0  "10925-M1: no operator DM for a transient read"
@@ -728,17 +655,14 @@ else
     echo "  SKIP: 10925-M3 needs GNU timeout"
 fi
 
-echo "MARK 633"
 STUB_CI_RC=1 run_mog 14 "3381-b: check-ci exit 1 stays exit 14"
 assert_alerts 0 "3381-b: red CI sends no DM from merge-on-green"
 
-echo "MARK 636"
 STUB_MERGE_STATE=BLOCKED STUB_REVIEW_DECISION=REVIEW_REQUIRED run_mog 18 "3381-c: BLOCKED + REVIEW_REQUIRED → exit 18"
 assert_alerts 1 "3381-c: exactly one operator DM"
 assert_audit_has "3381-c: audit names the rule" "rule=required-review"
 assert_err_has "3381-c: alert names the review rule" "a required review is outstanding"
 
-echo "MARK 641"
 STUB_MERGE_REQUIRED_CHECK=1 STUB_POST_STATE=OPEN run_mog 18 "3381-d: gh refuses on a required check → exit 18"
 assert_alerts 1 "3381-d: exactly one operator DM"
 assert_audit_has "3381-d: audit names the rule" "rule=github-refusal"
@@ -746,11 +670,9 @@ assert_audit_lacks "3381-d: never pending-unconfirmed" "INDETERMINATE"
 if [ "$(grep -c '^pr merge ' "$LAST_GH_LOG")" -eq 1 ]; then pass; else fail "3381-d: gh pr merge must be called exactly once (no retry)"; fi
 assert_gh_lacks "3381-d: no confirmation poll after the refusal" "state,headRefOid,baseRefName"
 
-echo "MARK 648"
 STUB_ALERT_PRESEED=1 STUB_CI_RC=5 run_mog 18 "3381-e: repeat block on the same head → exit 18"
 assert_alerts 0 "3381-e: no second DM for the same (repo, PR, head)"
 
-echo "MARK 651"
 STUB_ALERT_FAIL=1 STUB_CI_RC=5 run_mog 18 "3381-f: DM delivery failure keeps exit 18"
 assert_err_has "3381-f: says the delivery failed" "DM delivery failed"
 
@@ -758,24 +680,9 @@ restart_title='fix(x): [ACME-1] restart'
 restart_other_title='fix(x): [ACME-1] another title'
 restart_other_sha=0123456789abcdef0123456789abcdef01234567
 restart_run() { STUB_PR_TITLE="$restart_title" run_mog "$@"; }
-restart_rows_where() {
-    local f="$LAST_TMP/ts/status-events.jsonl"
-    if [ -f "$f" ]; then jq -s -c "[.[] | select($1)]" "$f" 2>/dev/null || echo 'unreadable'; else echo '[]'; fi
-}
-restart_row_json() { restart_rows_where '.event == "merge-restart"'; }
-assert_restart_row() {
-    local want="$1" name="$2" got
-    got=$(restart_row_json | jq -r 'if length == 1 then .[0].result else "rows=\(length)" end' 2>/dev/null || echo "unreadable")
-    if [ "$got" = "$want" ]; then pass; else fail "$name — expected one merge-restart row with result=$want, got $got"; fi
-}
 assert_no_restart_row() {
     local got; got=$(restart_row_json | jq -r 'length' 2>/dev/null || echo "unreadable")
     if [ "$got" = 0 ]; then pass; else fail "$1 — expected no merge-restart row, got $got"; fi
-}
-assert_gh_count() {
-    local want="$1" pattern="$2" name="$3" got
-    got=$(grep -c -- "$pattern" "$LAST_GH_LOG" 2>/dev/null || true)
-    if [ "${got:-0}" = "$want" ]; then pass; else fail "$name — expected $want gh log line(s) matching '$pattern', got ${got:-0}"; fi
 }
 restart_sleeps() { grep -cx -- "$1" "$restart_root/sleeps.log" 2>/dev/null || true; }
 assert_restart_sleeps() {
@@ -799,7 +706,6 @@ printf 'return 1\n' > "$restart_root/lib-fails.sh"
 restart_arrow=$'\xe2\x86\x92'
 
 : > "$restart_root/sleeps.log"
-echo "MARK 699"
 STUB_MERGE_POLICY_REFUSED_TIMES=1 STUB_REQ_CHECKS_PENDING_TIMES=2 restart_run 0 "11523-restart-retry: a restart that settles green merges on one retry"
 assert_alerts 0 "11523-restart-retry: no DM"
 assert_gh_count 2 '^pr merge ' "11523-restart-retry: two merge calls"
@@ -809,18 +715,15 @@ assert_audit_has "11523-restart-retry: the retry names the check" "MERGE-RETRY r
 assert_audit_lacks "11523-restart-retry: no refusal line" "rule=github-refusal"
 assert_restart_row retried "11523-restart-retry"
 
-echo "MARK 708"
 STUB_MERGE_POLICY_REFUSED_TIMES=1 STUB_REQ_CHECKS_NEW=1 restart_run 0 "11523-restart-new: a restart already finished when probed merges on one retry"
 assert_alerts 0 "11523-restart-new: no DM"
 assert_gh_count 2 '^pr merge ' "11523-restart-new: two merge calls"
 assert_restart_row retried "11523-restart-new"
 
-echo "MARK 713"
 STUB_MERGE_POLICY_REFUSED_TIMES=1 STUB_REQ_CHECKS_BEFORE_GATE=2 restart_run 0 "11523-restart-skew: a completion inside the 5 s skew counts as a restart"
 assert_gh_count 2 '^pr merge ' "11523-restart-skew: two merge calls"
 assert_restart_row retried "11523-restart-skew"
 
-echo "MARK 717"
 STUB_MERGE_POLICY_REFUSED_TIMES=1 STUB_REQ_CHECKS_PENDING_TIMES=99 restart_run 14 "11523-restart-still-pending: a restart still pending after the wait exits 14"
 assert_alerts 0 "11523-restart-still-pending: no DM"
 assert_gh_count 1 '^pr merge ' "11523-restart-still-pending: one merge call"
@@ -829,13 +732,11 @@ assert_gh_count 26 '^pr checks ' "11523-restart-still-pending: the first probe, 
 assert_restart_row pending "11523-restart-still-pending"
 
 : > "$restart_root/sleeps.log"
-echo "MARK 725"
 MOG_SLEEP_CMD="$restart_root/sleeper.sh" STUB_MERGE_POLICY_REFUSED_TIMES=1 STUB_REQ_CHECKS_PENDING_TIMES=2 restart_run 0 "11523-restart-sleeps: the wait sleeps 5 s per poll and 10 s once"
 restart_seq=$(paste -sd, "$restart_root/sleeps.log")
 if [ "$restart_seq" = "5,5,10" ]; then pass; else fail "11523-restart-sleeps: expected exactly the sleeps 5,5,10, got ${restart_seq:-none}"; fi
 
 : > "$restart_root/sleeps.log"
-echo "MARK 730"
 MOG_SLEEP_CMD="$restart_root/sleeper.sh" MERGE_ON_GREEN_RESTART_DEADLINE_SECS=0 STUB_MERGE_POLICY_REFUSED_TIMES=1 STUB_REQ_CHECKS_PENDING_TIMES=99 \
     restart_run 14 "11523-restart-deadline: a deadline of 0 ends the wait at the first check"
 assert_gh_count 1 '^pr checks ' "11523-restart-deadline: only the first probe is read"
@@ -843,7 +744,6 @@ assert_restart_sleeps 0 5 "11523-restart-deadline: no poll sleep"
 assert_restart_row pending "11523-restart-deadline"
 
 : > "$restart_root/sleeps.log"
-echo "MARK 737"
 MOG_SLEEP_CMD="$restart_root/sleeper.sh" MERGE_ON_GREEN_RESTART_DEADLINE_SECS=3 STUB_MERGE_POLICY_REFUSED_TIMES=1 STUB_REQ_CHECKS_PENDING_TIMES=99 \
     restart_run 14 "11523-restart-deadline-sleep: a sleep that would reach the deadline is not slept"
 assert_gh_count 1 '^pr checks ' "11523-restart-deadline-sleep: one probe read"
@@ -851,7 +751,6 @@ assert_restart_sleeps 0 5 "11523-restart-deadline-sleep: the 5 s sleep is not ta
 assert_restart_row pending "11523-restart-deadline-sleep"
 
 : > "$restart_root/sleeps.log"
-echo "MARK 744"
 MOG_SLEEP_CMD="$restart_root/sleeper.sh" MERGE_ON_GREEN_RESTART_DEADLINE_SECS=0 STUB_MERGE_POLICY_REFUSED_TIMES=1 STUB_REQ_CHECKS_NEW=1 \
     restart_run 14 "11523-restart-deadline-settled: a wait settled at the deadline does not retry"
 assert_gh_count 1 '^pr merge ' "11523-restart-deadline-settled: one merge call"
@@ -860,7 +759,6 @@ assert_err_has "11523-restart-deadline-settled: says the deadline was reached" "
 assert_alerts 0 "11523-restart-deadline-settled: no DM"
 assert_restart_row deadline "11523-restart-deadline-settled"
 
-echo "MARK 752"
 STUB_MERGE_POLICY_REFUSED_TIMES=1 STUB_REQ_CHECKS_PENDING_TIMES=2 restart_run 0 "11523-restart-read-timeout: every wait read is cut at 20 s"
 restart_t_all=$(grep -c '^GH_READ_TIMEOUT=' "$LAST_GH_LOG" || true)
 restart_t_20=$(grep -c '^GH_READ_TIMEOUT=20 ' "$LAST_GH_LOG" || true)
@@ -869,7 +767,6 @@ restart_t_view=$(grep -c ' pr-view-restart$' "$LAST_GH_LOG" || true)
 if [ "${restart_t_checks:-0}" -ge 1 ] && [ "${restart_t_view:-0}" -ge 1 ] && [ "${restart_t_all:-0}" = "${restart_t_20:-x}" ]; then pass
 else fail "11523-restart-read-timeout: expected every pr checks and pr view read at 20 (reads=${restart_t_all:-0} at20=${restart_t_20:-0} checks=${restart_t_checks:-0} view=${restart_t_view:-0})"; fi
 
-echo "MARK 760"
 STUB_MERGE_POLICY_REFUSED_TIMES=1 STUB_REQ_CHECKS_PENDING_TIMES=1 STUB_RESTART_HEAD="$restart_other_sha" restart_run 14 "11523-restart-head-moved: a moved head never gets a second merge call"
 assert_gh_count 1 '^pr merge ' "11523-restart-head-moved: one merge call"
 assert_gh_lacks "11523-restart-head-moved: no merge names the other sha" "$restart_other_sha"
@@ -877,34 +774,28 @@ assert_alerts 0 "11523-restart-head-moved: no DM"
 assert_audit_has "11523-restart-head-moved: audited" "REFUSED reason=pr-changed-during-restart-wait"
 assert_restart_row pr-changed "11523-restart-head-moved"
 
-echo "MARK 767"
 STUB_MERGE_POLICY_REFUSED_TIMES=1 STUB_REQ_CHECKS_PENDING_TIMES=1 STUB_RESTART_TITLE="$restart_other_title" restart_run 14 "11523-restart-title-changed: a changed title never gets a second merge call"
 assert_gh_count 1 '^pr merge ' "11523-restart-title-changed: one merge call"
 assert_restart_row pr-changed "11523-restart-title-changed"
 
-echo "MARK 771"
 STUB_MERGE_POLICY_REFUSED_TIMES=1 STUB_REQ_CHECKS_PENDING_TIMES=1 STUB_RESTART_STATE=CLOSED restart_run 14 "11523-restart-closed: a closed PR never gets a second merge call"
 assert_gh_count 1 '^pr merge ' "11523-restart-closed: one merge call"
 assert_restart_row pr-changed "11523-restart-closed"
 
-echo "MARK 775"
 STUB_MERGE_POLICY_REFUSED_TIMES=1 STUB_REQ_CHECKS_PENDING_TIMES=1 STUB_RESTART_BASE=other restart_run 14 "11523-restart-base-changed: a changed base never gets a second merge call"
 assert_gh_count 1 '^pr merge ' "11523-restart-base-changed: one merge call"
 assert_restart_row pr-changed "11523-restart-base-changed"
 
-echo "MARK 779"
 STUB_MERGE_POLICY_REFUSED_TIMES=1 STUB_REQ_CHECKS_PENDING_TIMES=1 STUB_RESTART_STATE=MERGED restart_run 0 "11523-restart-merged-meanwhile: a PR merged by hand takes the recovery poll"
 assert_gh_count 1 '^pr merge ' "11523-restart-merged-meanwhile: one merge call"
 assert_alerts 0 "11523-restart-merged-meanwhile: no DM"
 assert_restart_row merged-meanwhile "11523-restart-merged-meanwhile"
 
-echo "MARK 784"
 STUB_MERGE_POLICY_REFUSED_TIMES=1 STUB_REQ_CHECKS_PENDING_TIMES=1 STUB_PRIVATE_RESTART=false restart_run 12 "11523-restart-repo-public: a repo made public never gets a second merge call"
 assert_gh_count 1 '^pr merge ' "11523-restart-repo-public: one merge call"
 assert_alerts 0 "11523-restart-repo-public: no DM"
 assert_restart_row repo-changed "11523-restart-repo-public"
 
-echo "MARK 789"
 STUB_MERGE_POLICY_REFUSED_TIMES=1 STUB_REQ_CHECKS_PENDING_TIMES=2 STUB_RESTART_BODY='Remaining: a different slice' restart_run 0 "11523-restart-body-edit: a body edited during the wait still merges on one retry"
 assert_alerts 0 "11523-restart-body-edit: no DM"
 assert_gh_count 2 '^pr merge ' "11523-restart-body-edit: two merge calls"
@@ -913,7 +804,6 @@ restart_pre=$(restart_rows_where '.event == "merge" and .stage == "pre-merge"' |
 if [ "$restart_pre" = 1 ]; then pass; else fail "11523-restart-body-edit: expected exactly one pre-merge row, got $restart_pre"; fi
 
 restart_owed_due=$(s4_day 7)
-echo "MARK 797"
 STUB_MERGE_POLICY_REFUSED_TIMES=1 STUB_REQ_CHECKS_PENDING_TIMES=2 STUB_RESTART_BODY=$'## Ticket coverage\n- a: done\n- b: owed '"$restart_arrow"' proof by '"$restart_owed_due"$'\n' \
     restart_run 0 "11523-restart-body-remainder-changed: a body whose remainder kind changed writes a second pre-merge row"
 assert_gh_count 2 '^pr merge ' "11523-restart-body-remainder-changed: two merge calls"
@@ -924,13 +814,11 @@ else fail "11523-restart-body-remainder-changed: the second pre-merge row lacks 
 
 restart_bad=$'## Ticket coverage\n- a: done\n- the age (tick.sh, held): owed '"$restart_arrow"' chief by '"$restart_owed_due"$'\n'
 restart_one=$'## Ticket coverage\n- a: done\n- b: owed '"$restart_arrow"' proof by '"$restart_owed_due"$'\n'
-echo "MARK 807"
 STUB_PR_BODY="$restart_one" STUB_MERGE_POLICY_REFUSED_TIMES=1 STUB_REQ_CHECKS_PENDING_TIMES=2 STUB_RESTART_BODY="$restart_one"'- c: owed '"$restart_arrow"' proof by '"$restart_owed_due"$'\n' \
     restart_run 0 "10361-restart-owed-lines-added: an owed line added during the wait writes a second pre-merge row"
 if jq -e -s '[.[] | select(.event == "merge" and .stage == "pre-merge") | .owed_n] == ["1", "2"]' "$LAST_TMP/ts/status-events.jsonl" >/dev/null 2>&1; then pass
 else fail "10361-restart-owed-lines-added: the pre-merge rows do not count 1 then 2 owed lines"; fi
 
-echo "MARK 812"
 STUB_MERGE_POLICY_REFUSED_TIMES=1 STUB_REQ_CHECKS_PENDING_TIMES=2 STUB_RESTART_BODY="$restart_bad" restart_run 26 "11523-restart-body-wrong-step: a body that now names a wrong step is refused by the body gate"
 assert_gh_count 1 '^pr merge ' "11523-restart-body-wrong-step: one merge call"
 assert_alerts 0 "11523-restart-body-wrong-step: no DM"
@@ -938,37 +826,30 @@ assert_audit_has "11523-restart-body-wrong-step: audited" "REFUSED reason=partia
 assert_restart_row regate-refused "11523-restart-body-wrong-step"
 assert_status_row "11523-restart-body-wrong-step: a not-merged row names the stage" '.event == "merge" and .result == "not-merged" and .stage == "restart-gate-3d"'
 
-echo "MARK 819"
 STUB_MERGE_POLICY_REFUSED_TIMES=1 STUB_REQ_CHECKS_NEW=1 STUB_RESTART_HEAD="$restart_other_sha" restart_run 14 "11523-restart-head-moved-no-poll: the check before the retry sees a moved head"
 assert_gh_count 1 '^pr merge ' "11523-restart-head-moved-no-poll: one merge call"
 assert_restart_row pr-changed "11523-restart-head-moved-no-poll"
 
-echo "MARK 823"
 STUB_MERGE_POLICY_REFUSED_TIMES=1 STUB_REQ_CHECKS_NEW=1 STUB_RESTART_TITLE_AFTER_FILES=2 STUB_RESTART_TITLE_LATE="$restart_other_title" restart_run 14 "11523-restart-title-after-pre-retry: a title changed during the pre-retry steps never gets a second merge call"
 assert_gh_count 1 '^pr merge ' "11523-restart-title-after-pre-retry: one merge call"
 assert_restart_row pr-changed "11523-restart-title-after-pre-retry"
 
-echo "MARK 827"
 STUB_MERGE_POLICY_REFUSED_TIMES=1 STUB_REQ_CHECKS_NEW=1 STUB_PRIVATE_RESTART=false restart_run 12 "11523-restart-repo-public-no-poll: the check before the retry sees a public repo"
 assert_gh_count 1 '^pr merge ' "11523-restart-repo-public-no-poll: one merge call"
 assert_restart_row repo-changed "11523-restart-repo-public-no-poll"
 
-echo "MARK 831"
 STUB_MERGE_POLICY_REFUSED_TIMES=1 STUB_REQ_CHECKS_PENDING_TIMES=1 STUB_RESTART_FAIL=1 restart_run 14 "11523-restart-pr-unreadable: an unreadable PR read never gets a second merge call"
 assert_gh_count 1 '^pr merge ' "11523-restart-pr-unreadable: one merge call"
 assert_restart_row pr-changed "11523-restart-pr-unreadable"
 
-echo "MARK 835"
 STUB_MERGE_POLICY_REFUSED_TIMES=1 STUB_REQ_CHECKS_PENDING_TIMES=1 STUB_REPO_RESTART_FAIL=1 restart_run 12 "11523-restart-repo-unreadable: an unreadable repo read never gets a second merge call"
 assert_gh_count 1 '^pr merge ' "11523-restart-repo-unreadable: one merge call"
 assert_restart_row repo-changed "11523-restart-repo-unreadable"
 
-echo "MARK 839"
 STUB_MERGE_POLICY_REFUSED_TIMES=1 STUB_REQ_CHECKS_PENDING_TIMES=1 STUB_REPO_RESTART_FAIL=2 restart_run 12 "11523-restart-repo-fails-with-output: a failed repo read that still prints matching metadata never gets a second merge call"
 assert_gh_count 1 '^pr merge ' "11523-restart-repo-fails-with-output: one merge call"
 assert_restart_row repo-changed "11523-restart-repo-fails-with-output"
 
-echo "MARK 843"
 STUB_MERGE_POLICY_REFUSED_TIMES=1 STUB_REQ_CHECKS_PENDING_TIMES=1 STUB_REQ_CHECKS_RED=1 restart_run 14 "11523-restart-settles-red: a restart that settles red alerts once and exits 14"
 assert_gh_count 1 '^pr merge ' "11523-restart-settles-red: one merge call"
 assert_alerts 1 "11523-restart-settles-red: one DM"
@@ -977,13 +858,11 @@ assert_audit_has "11523-restart-settles-red: audited" "rule=required-check-faile
 assert_audit_lacks "11523-restart-settles-red: no refusal line" "rule=github-refusal"
 assert_restart_row red "11523-restart-settles-red"
 
-echo "MARK 851"
 MOG_ANCHOR_GIT=1 MOG_ANCHOR_SETUP=restart_head_setup STUB_MERGE_POLICY_REFUSED_TIMES=1 STUB_REQ_CHECKS_PENDING_TIMES=1 STUB_REQ_CHECKS_RED=1 \
     restart_run 14 "11523-restart-red-from-worktree: a red restart alerts from a checkout whose HEAD is the PR head"
 assert_alerts 1 "11523-restart-red-from-worktree: one DM"
 assert_restart_row red "11523-restart-red-from-worktree"
 
-echo "MARK 856"
 STUB_MERGE_POLICY_REFUSED_TIMES=1 STUB_REQ_CHECKS_MIXED=1 restart_run 14 "11523-restart-red-and-pending: a red beside a pending check ends the wait at once"
 assert_alerts 1 "11523-restart-red-and-pending: one DM"
 assert_gh_count 1 '^pr checks ' "11523-restart-red-and-pending: one probe read"
@@ -997,7 +876,6 @@ assert_err_has "11523-restart-red-no-alert-lib: the MERGE-BLOCKED line is printe
 assert_err_lacks "11523-restart-red-no-alert-lib: no missing command" "command not found"
 assert_restart_row red "11523-restart-red-no-alert-lib"
 
-echo "MARK 869"
 STUB_MERGE_POLICY_REFUSED=1 restart_run 18 "11523-settled-refusal: a refusal with every check settled keeps exit 18 and its DM"
 assert_gh_count 1 '^pr merge ' "11523-settled-refusal: one merge call"
 assert_alerts 1 "11523-settled-refusal: one DM"
@@ -1006,54 +884,45 @@ assert_audit_has "11523-settled-refusal: the probe saw no restart" "RESTART-PROB
 assert_audit_lacks "11523-settled-refusal: no retry" "MERGE-RETRY"
 assert_restart_row none "11523-settled-refusal"
 
-echo "MARK 877"
 STUB_MERGE_POLICY_REFUSED=1 STUB_REQ_CHECKS_BEFORE_GATE=10 restart_run 18 "11523-settled-after-ci: a check that finished 10 s before the gate is no restart"
 assert_gh_count 1 '^pr merge ' "11523-settled-after-ci: one merge call"
 assert_audit_has "11523-settled-after-ci: the probe saw no restart" "RESTART-PROBE result=none"
 assert_restart_row none "11523-settled-after-ci"
 
-echo "MARK 882"
 STUB_MERGE_POLICY_REFUSED=1 STUB_REQ_CHECKS_ZERO_TIME=1 restart_run 18 "11523-settled-zero-time: a status context with the zero completion time is a valid, settled read"
 assert_audit_has "11523-settled-zero-time: the probe saw no restart" "RESTART-PROBE result=none"
 assert_restart_row none "11523-settled-zero-time"
 
-echo "MARK 886"
 STUB_MERGE_POLICY_REFUSED=1 STUB_REQ_CHECKS_ZERO_TIME=1 STUB_REQ_CHECKS_ZERO_VALUE=0001-01-01Tgarbage restart_run 18 "11523-probe-bad-zero-time: a timestamp that only starts like the zero time is unreadable"
 assert_audit_has "11523-probe-bad-zero-time: audited" "RESTART-PROBE result=unreadable"
 assert_restart_row unreadable "11523-probe-bad-zero-time"
 
-echo "MARK 890"
 STUB_MERGE_POLICY_REFUSED_TIMES=2 STUB_REQ_CHECKS_PENDING_TIMES=1 restart_run 18 "11523-retry-refused: a refused retry exits 18 with one DM"
 assert_gh_count 2 '^pr merge ' "11523-retry-refused: two merge calls"
 assert_alerts 1 "11523-retry-refused: one DM"
 assert_audit_has "11523-retry-refused: the refusal line names the second attempt" "attempt=2"
 assert_restart_row retry-refused "11523-retry-refused"
 
-echo "MARK 896"
 STUB_MERGE_POLICY_REFUSED=1 STUB_REQ_CHECKS_FAIL_AFTER=0 restart_run 18 "11523-probe-unreadable: an unreadable first probe takes today's path"
 assert_gh_count 1 '^pr merge ' "11523-probe-unreadable: one merge call"
 assert_alerts 1 "11523-probe-unreadable: one DM"
 assert_audit_has "11523-probe-unreadable: audited" "RESTART-PROBE result=unreadable"
 assert_restart_row unreadable "11523-probe-unreadable"
 
-echo "MARK 902"
 STUB_MERGE_POLICY_REFUSED_TIMES=1 STUB_REQ_CHECKS_PENDING_TIMES=5 STUB_REQ_CHECKS_FAIL_AFTER=2 restart_run 18 "11523-probe-unreadable-in-wait: a probe that fails during the wait exits 18 with one DM"
 assert_gh_count 1 '^pr merge ' "11523-probe-unreadable-in-wait: one merge call"
 assert_alerts 1 "11523-probe-unreadable-in-wait: one DM"
 assert_restart_row probe-unreadable "11523-probe-unreadable-in-wait"
 
-echo "MARK 907"
 STUB_MERGE_POLICY_REFUSED=1 STUB_REQ_CHECKS_MALFORMED=1 restart_run 18 "11523-probe-malformed: a probe line with two fields is unreadable"
 assert_gh_count 1 '^pr merge ' "11523-probe-malformed: one merge call"
 assert_audit_has "11523-probe-malformed: audited" "RESTART-PROBE result=unreadable"
 assert_restart_row unreadable "11523-probe-malformed"
 
-echo "MARK 912"
 STUB_MERGE_BASE_MODIFIED=1 STUB_POST_STATE=OPEN restart_run 15 "11523-no-probe-off-refusal: a base-modified failure makes no probe"
 assert_gh_lacks "11523-no-probe-off-refusal: no pr checks read (base modified)" "pr checks"
 assert_audit_lacks "11523-no-probe-off-refusal: no RESTART-PROBE line (base modified)" "RESTART-PROBE"
 assert_no_restart_row "11523-no-probe-off-refusal: base modified"
-echo "MARK 916"
 STUB_MERGE_FAIL=1 STUB_POST_STATE=OPEN restart_run 15 "11523-no-probe-off-refusal: a generic merge failure makes no probe"
 assert_gh_lacks "11523-no-probe-off-refusal: no pr checks read (generic failure)" "pr checks"
 assert_audit_lacks "11523-no-probe-off-refusal: no RESTART-PROBE line (generic failure)" "RESTART-PROBE"
@@ -1063,7 +932,6 @@ assert_gh_lacks "11523-no-probe-off-refusal: no pr checks read (plain merge)" "p
 assert_audit_lacks "11523-no-probe-off-refusal: no RESTART-PROBE line (plain merge)" "RESTART-PROBE"
 assert_no_restart_row "11523-no-probe-off-refusal: plain merge"
 
-echo "MARK 925"
 STUB_PR_BODY="$restart_bad" restart_run 26 "11523-gate-3d-first-run: a partial merge that names a wrong step is refused before any merge call"
 assert_audit_has "11523-gate-3d-first-run: audited as today" "REFUSED reason=partial-owed-names-path"
 assert_gh_lacks "11523-gate-3d-first-run: no merge call" "pr merge"
@@ -1073,7 +941,6 @@ restart_nm=$(restart_rows_where '.result == "not-merged"' | jq -r 'length')
 if [ "${restart_nm:-unreadable}" = 0 ]; then pass; else fail "11523-gate-3d-first-run: expected no not-merged row, got $restart_nm"; fi
 rm -rf "$restart_root"
 
-echo "MARK 934"
 MOG_NO_HIMMEL_REPO=1 STUB_CI_RC=0 run_mog 19 "3475-b: HIMMEL_REPO empty refuses (exit 19), never falls back to the sibling"
 assert_err_has "3475-b: names the missing anchor" "HIMMEL_REPO"
 if [ -e "$LAST_TMP/scripts/check-ci.ran" ]; then
@@ -1081,7 +948,6 @@ if [ -e "$LAST_TMP/scripts/check-ci.ran" ]; then
 else
     pass
 fi
-echo "MARK 941"
 MOG_UNSET_HIMMEL_REPO=1 STUB_CI_RC=0 run_mog 19 "3483: HIMMEL_REPO unset (env -u) refuses (exit 19), never falls back to the sibling"
 assert_err_has "3483: names the missing anchor" "HIMMEL_REPO"
 if [ -e "$LAST_TMP/scripts/check-ci.ran" ]; then
@@ -1092,49 +958,40 @@ fi
 # shellcheck disable=SC2016 # expands in the child, by design
 if HIMMEL_REPO=x env -u HIMMEL_REPO bash -c '[ -z "${HIMMEL_REPO+set}" ]'; then pass; else fail "3483 control: env -u HIMMEL_REPO left the variable set"; fi
 
-echo "MARK 951"
 STUB_CI_RC=0 run_mog 0 "3475-a: worktree is its own anchor (byte-identical) behaves as before"
 if [ -e "$LAST_TMP/scripts/check-ci.ran" ]; then pass; else fail "3475-a: the anchor's (== worktree's) check-ci.sh never ran"; fi
 
 if [ "$(cat "$LAST_TMP/scripts/check-ci.postgo" 2>/dev/null)" = 1 ]; then pass; else fail "4071: merge-on-green did not mark its check-ci call post-GO (MERGE_WATCH_POST_GO=1)"; fi
+fi
 
+if _part d; then
 mog4136_calls() { cat "$LAST_TMP/scripts/check-ci.count" 2>/dev/null || echo 0; }
 
 mog12948_args() { paste -sd, - < "$LAST_TMP/scripts/check-ci.args"; }
 unset MERGE_ON_GREEN_CI_LOOK CHECK_CI_SETTLE
-echo "MARK 960"
 STUB_CI_RC=0 run_mog 0 "12948-a: a green look merges"
 if [ "$(mog12948_args)" = "--no-wait --settle 15" ]; then pass; else fail "12948-a: one look with its settle, no CI wait; calls were: $(mog12948_args)"; fi
-echo "MARK 962"
 STUB_CI_RCS="7 0" run_mog 0 "12948-b: a pending look goes into the CI wait and merges"
 if [ "$(mog12948_args)" = "--no-wait --settle 15," ]; then pass; else fail "12948-b: the wait follows the look, calls were: $(mog12948_args)"; fi
-echo "MARK 964"
 STUB_CI_RED_AT=10 STUB_CI_RC=0 run_mog 14 "12948-j: a check turning red 10 s after the first read is still caught"
 assert_gh_lacks "12948-j: a late red never merges" "pr merge"
 CHECK_CI_SETTLE=30 STUB_CI_RC=0 run_mog 0 "12948-k: a longer CHECK_CI_SETTLE reaches the look"
 if [ "$(mog12948_args)" = "--no-wait --settle 40" ]; then pass; else fail "12948-k: the settle is CHECK_CI_SETTLE plus 10, calls were: $(mog12948_args)"; fi
-echo "MARK 968"
 STUB_CI_RCS="5 0" run_mog 18 "12948-l: a required check missing at the look refuses at once"
 if [ "$(mog4136_calls)" = 1 ]; then pass; else fail "12948-l: exit 5 is never waited on, check-ci ran $(mog4136_calls)"; fi
 assert_gh_lacks "12948-l: exit 5 never merges" "pr merge"
-echo "MARK 971"
 STUB_CI_RCS="7" run_mog 14 "12948-m: still pending after the look and the capped wait refuses"
 if [ "$(mog4136_calls)" = 4 ]; then pass; else fail "12948-m: one look and three rounds, check-ci ran $(mog4136_calls)"; fi
 assert_gh_lacks "12948-m: still pending never merges" "pr merge"
-echo "MARK 974"
 STUB_CI_RCS="2 0" STUB_ROUND_STATE=CLOSED run_mog 14 "12948-n: a pull request no longer open after an unreadable look refuses"
 if [ "$(mog4136_calls)" = 1 ]; then pass; else fail "12948-n: no wait on a closed pull request, check-ci ran $(mog4136_calls)"; fi
 assert_gh_lacks "12948-n: a closed pull request never merges" "pr merge"
-echo "MARK 977"
 STUB_CI_RCS="64 0" run_mog 0 "12948-o: a look check-ci refuses as a usage error goes into the CI wait, which decides"
 if [ "$(mog4136_calls)" = 2 ]; then pass; else fail "12948-o: exit 64 goes into the wait, check-ci ran $(mog4136_calls)"; fi
-echo "MARK 979"
 STUB_CI_RCS="2 0" run_mog 0 "12948-g: an unreadable look goes into the CI wait, which decides"
 if [ "$(mog4136_calls)" = 2 ]; then pass; else fail "12948-g: exit 2 goes into the wait, check-ci ran $(mog4136_calls)"; fi
-echo "MARK 981"
 STUB_CI_RCS="2 2" run_mog 14 "12948-h: still unreadable after the wait refuses (exit 14)"
 assert_gh_lacks "12948-h: still unreadable never merges" "pr merge"
-echo "MARK 983"
 STUB_CI_RCS="2 0" STUB_ROUND_HEAD=feedface0000 run_mog 14 "12948-i: a head that moved between the looks refuses, never re-watched"
 if [ "$(mog4136_calls)" = 1 ]; then pass; else fail "12948-i: no wait after the head moved, check-ci ran $(mog4136_calls)"; fi
 assert_audit_has "12948-i: the refusal is the gate's exit 2" "REFUSED reason=gate-not-green gate=check-ci:2"
@@ -1144,30 +1001,25 @@ for mog12948_rc in 1 3; do
     if [ "$(mog4136_calls)" = 1 ]; then pass; else fail "12948-c: exit $mog12948_rc is never waited on, check-ci ran $(mog4136_calls)"; fi
     assert_gh_lacks "12948-c: exit $mog12948_rc never merges" "pr merge"
 done
-echo "MARK 992"
 STUB_CI_RCS="6 0" run_mog 0 "12948-e: a blocked merge state at the look gets the CI wait's grace, then merges"
 if [ "$(mog4136_calls)" = 2 ]; then pass; else fail "12948-e: exit 6 goes into the wait, check-ci ran $(mog4136_calls)"; fi
-echo "MARK 994"
 STUB_CI_RCS="6 6" run_mog 18 "12948-f: still blocked after the wait refuses (exit 18)"
 assert_gh_lacks "12948-f: still blocked never merges" "pr merge"
 MERGE_ON_GREEN_CI_LOOK=0 STUB_CI_RC=0 run_mog 0 "12948-d: the switch brings the CI wait back"
 if [ "$(mog4136_calls)" = 1 ] && [ "$(mog12948_args)" = "" ]; then pass; else fail "12948-d: one call and no look under the switch, ran $(mog4136_calls): $(mog12948_args)"; fi
 
 export MERGE_ON_GREEN_CI_LOOK=0
-echo "MARK 1000"
 STUB_CI_RCS="7 0" run_mog 0 "4136-a: one DEADLINE-PENDING round, then green, merges"
 if [ "$(mog4136_calls)" = 2 ]; then pass; else fail "4136-a: check-ci should run twice, ran $(mog4136_calls)"; fi
 if [ "$(grep -c '^1$' "$LAST_TMP/scripts/check-ci.distinct" 2>/dev/null)" = 2 ]; then pass; else fail "4136-a: every check-ci call must carry CHECK_CI_DISTINCT_DEADLINE=1"; fi
 assert_gh_has "4136-a: the head is re-read, pinned to this PR, before the re-watch" "pr view 77 --repo owner/repo --json state,headRefOid --jq"
 assert_gh_has "4136-a: the merge happened" "pr merge"
 
-echo "MARK 1006"
 STUB_CI_RCS="7 7 7 7" run_mog 14 "4136-b: still pending after the cap refuses (exit 14)"
 if [ "$(mog4136_calls)" = 3 ]; then pass; else fail "4136-b: the cap is 3 check-ci rounds, ran $(mog4136_calls)"; fi
 assert_audit_has "4136-b: audit names the deadline-pending refusal" "REFUSED reason=gate-not-green gate=check-ci:7 rounds=3"
 assert_gh_lacks "4136-b: no merge attempted" "pr merge"
 
-echo "MARK 1011"
 STUB_CI_RCS="7 1" run_mog 14 "4136-c: pending then RED refuses (exit 14), never merges"
 if [ "$(mog4136_calls)" = 2 ]; then pass; else fail "4136-c: a red ends the loop at once, ran $(mog4136_calls)"; fi
 assert_gh_lacks "4136-c: no merge attempted" "pr merge"
@@ -1178,15 +1030,12 @@ for mog4136_rc in 1 2 3; do
     assert_gh_lacks "4136-d: exit $mog4136_rc never merges" "pr merge"
 done
 
-echo "MARK 1021"
 STUB_CI_RCS="7 0" STUB_ROUND_HEAD=feedface0000 run_mog 14 "4136-e: head moved during the wait refuses (exit 14)"
 if [ "$(mog4136_calls)" = 1 ]; then pass; else fail "4136-e: no re-watch after the head moved, ran $(mog4136_calls)"; fi
 assert_audit_has "4136-e: audit names the moved head" "REFUSED reason=head-moved-during-ci-wait"
 assert_gh_lacks "4136-e: no merge attempted" "pr merge"
-echo "MARK 1025"
 STUB_CI_RCS="7 0" STUB_ROUND_STATE=CLOSED run_mog 14 "4136-f: PR closed during the wait refuses (exit 14)"
 assert_gh_lacks "4136-f: no merge attempted" "pr merge"
-echo "MARK 1027"
 STUB_CI_RCS="7 0" STUB_ROUND_FAIL=1 run_mog 14 "4136-g: an unreadable re-read refuses (fail closed, exit 14)"
 if [ "$(mog4136_calls)" = 1 ]; then pass; else fail "4136-g: no re-watch on an unreadable head, ran $(mog4136_calls)"; fi
 assert_gh_lacks "4136-g: no merge attempted" "pr merge"
@@ -1312,10 +1161,8 @@ cat > "$mog3475c_mutant_hpath" <<EOF
 # lets it run.
 handover_root() { printf '%s\n' "$mog3475c_fake_go_root"; }
 EOF
-echo "MARK 1152"
 STUB_CI_RC=0 mog_build_fixture "$mog3475c_worktree" || { echo "FAIL: mog_build_fixture setup" >&2; exit 1; }
 cp "$mog3475c_mutant_hpath" "$mog3475c_worktree/scripts/lib/handover-path.sh"
-echo "MARK 1154"
 STUB_CI_RC=0 mog_build_fixture "$mog3475c_anchor" || { echo "FAIL: mog_build_fixture setup" >&2; exit 1; }
 mog3475c_gh="$mog3475c_worktree/gh.log"; : > "$mog3475c_gh"
 mog3475c_clear="$mog3475c_worktree/clear.log"; : > "$mog3475c_clear"
@@ -1391,7 +1238,6 @@ else
     fail "3485 setup: no anchor sandbox for cr/clear-review-marker.sh"
 fi
 
-echo "MARK 1229"
 STUB_CI_RC=6 run_mog 18 "3485: check-ci exit 6 → exit 18"
 assert_audit_has "3485: exit-6 audit names the rule" "REFUSED reason=github-blocked phase=check-ci rule=merge-state gate=check-ci:6"
 assert_gh_lacks  "3485: exit 6 attempts no merge" "pr merge"
@@ -1447,11 +1293,8 @@ if grepq "$mog3437_unset_out" -F -e "rc=2"; then pass; else fail "3437: relative
 
 rm -rf "$mog3437_anchor" "$mog3437_wt"
 
-echo "MARK 1284"
 MOG_RUN_RED='[{"conclusion":"failure","createdAt":"2026-10-09T17:13:47Z","databaseId":37964772913,"event":"push","headSha":"f343c0e266336aee395f2612d8f62ca3b927528f","status":"completed"},{"conclusion":"cancelled","createdAt":"2026-10-09T17:07:20Z","databaseId":37964009625,"event":"push","headSha":"7a635cad090d9d51297e61a48add1d7f7a98fb34","status":"completed"},{"conclusion":"cancelled","createdAt":"2026-10-09T17:06:12Z","databaseId":37963871864,"event":"push","headSha":"ed3a561c2321412eff3f9779eab384219ad5a61a","status":"completed"}]'
-echo "MARK 1285"
 MOG_RUN_RED_NEWER_CANCELLED='[{"conclusion":"","createdAt":"2026-10-09T17:50:00Z","databaseId":37968999999,"event":"schedule","headSha":"3cb0693f11e8ffa3cff18f1d6b06b1078bc305da","status":"in_progress"},{"conclusion":"cancelled","createdAt":"2026-10-09T17:41:38Z","databaseId":37968070108,"event":"push","headSha":"3cb0693f11e8ffa3cff18f1d6b06b1078bc305da","status":"completed"},{"conclusion":"failure","createdAt":"2026-10-09T17:13:47Z","databaseId":37964772913,"event":"push","headSha":"f343c0e266336aee395f2612d8f62ca3b927528f","status":"completed"},{"conclusion":"cancelled","createdAt":"2026-10-09T17:07:20Z","databaseId":37964009625,"event":"push","headSha":"7a635cad090d9d51297e61a48add1d7f7a98fb34","status":"completed"}]'
-echo "MARK 1286"
 MOG_RUN_LOG="$(mktemp "${TMPDIR:-/tmp}/mog-runlog.XXXXXX")" || { echo "FAIL: 5115 setup: mktemp" >&2; exit 1; }
 printf '%s\t%s\t%s\n' \
     'shell-unit-shard (ubuntu-latest, 8)' 'UNKNOWN STEP' '2026-10-09T17:44:06.7905525Z Run apt-get install at' \
@@ -1459,7 +1302,6 @@ printf '%s\t%s\t%s\n' \
     'shell-unit (ubuntu-latest)' 'UNKNOWN STEP' '2026-10-09T18:24:30.5567074Z ##[error]shell-unit shards did not all pass (matrix rollup: failure)' > "$MOG_RUN_LOG"
 mog5115_commits() { printf '{"commits":[{"messageHeadline":"fix: x","messageBody":"%s"}]}' "$1"; }
 
-echo "MARK 1293"
 STUB_RUN_LIST_JSON="$MOG_RUN_RED" run_mog 0 "5115-a: main's latest completed run is red → merged as advisory"
 assert_audit_has "5115-a: audited as an advisory merge" "via=advisory"
 assert_err_has "5115-a: stderr names the red run" "37964772913"
@@ -1467,72 +1309,59 @@ assert_err_has "5115-a: stderr names the range base (only cancelled runs behind,
 assert_err_has "5115-a: stderr names the commit range (head)" "f343c0e2"
 assert_merge_has "5115-a: the merge ran" "--squash"
 
-echo "MARK 1300"
 run_mog 0 "5115-b: green main (cancelled newer, success behind) → merged"
 assert_gh_has "5115-b: main's runs were read" "run list"
 assert_audit_lacks "5115-b: green-main merge is not an advisory" "via=advisory"
 
-echo "MARK 1304"
 STUB_RUN_LIST_JSON="$MOG_RUN_RED_NEWER_CANCELLED" run_mog 0 "5115-c: cancelled/in-progress latest falls back to the red completed run → merged as advisory"
 assert_err_has "5115-c: the fallback run is the red one" "37964772913"
 
-echo "MARK 1307"
 STUB_RUN_LIST_JSON="$MOG_RUN_RED" STUB_PR_COMMITS_JSON="$(mog5115_commits 'Fixes-main-red: run=37964772913')" \
     run_mog 0 "5115-d: valid run= declaration → merged"
 assert_audit_has "5115-d: audited as the declared fix" "main-red-declared"
 
-echo "MARK 1311"
 STUB_RUN_LIST_JSON="$MOG_RUN_RED" STUB_PR_COMMITS_JSON="$(mog5115_commits 'Fixes-main-red: run=12345')" \
     run_mog 0 "5115-e: forged run id → merged as advisory"
 assert_audit_has "5115-e: audited as an advisory merge" "via=advisory"
 assert_audit_lacks "5115-e: and never as a declared fix" "main-red-declared"
 
-echo "MARK 1316"
 STUB_RUN_LIST_JSON="$MOG_RUN_RED" STUB_RUN_LOG_FILE="$MOG_RUN_LOG" \
     STUB_PR_COMMITS_JSON="$(mog5115_commits 'Fixes-main-red: suite=shell-unit-shard')" \
     run_mog 0 "5115-f: suite= named in the red run's failed log → merged"
 assert_gh_has "5115-f: the failed log was read for the red run" "run view 37964772913"
 
-echo "MARK 1321"
 STUB_RUN_LIST_JSON="$MOG_RUN_RED" STUB_RUN_LOG_FILE="$MOG_RUN_LOG" \
     STUB_PR_COMMITS_JSON="$(mog5115_commits 'Fixes-main-red: suite=test-unrelated.sh')" \
     run_mog 0 "5115-g: unrelated suite= → merged as advisory"
 assert_audit_has "5115-g: a rejected declaration is audited as an advisory" "via=advisory"
 assert_audit_lacks "5115-g: and never as a declared fix" "main-red-declared"
 
-echo "MARK 1327"
 STUB_RUN_LIST_JSON="$MOG_RUN_RED" STUB_RUN_VIEW_FAIL=1 \
     STUB_PR_COMMITS_JSON="$(mog5115_commits 'Fixes-main-red: suite=shell-unit-shard')" \
     run_mog 0 "5115-h: unreadable failed log → merged as advisory"
 assert_audit_has "5115-h: a rejected declaration is audited as an advisory" "via=advisory"
 assert_audit_lacks "5115-h: and never as a declared fix" "main-red-declared"
 
-echo "MARK 1333"
 STUB_RUN_LIST_JSON="$MOG_RUN_RED" STUB_RUN_LOG_FILE="$MOG_RUN_LOG" \
     STUB_PR_COMMITS_JSON="$(mog5115_commits 'Fixes-main-red: suite=unit')" \
     run_mog 0 "5115-l: fragment suite= is not a failed job → merged as advisory"
 assert_audit_has "5115-l: a rejected declaration is audited as an advisory" "via=advisory"
 assert_audit_lacks "5115-l: and never as a declared fix" "main-red-declared"
 
-echo "MARK 1339"
 STUB_RUN_LIST_JSON="$MOG_RUN_RED" \
     STUB_PR_COMMITS_JSON='{"commits":[{"messageHeadline":"Fixes-main-red: run=37964772913","messageBody":""}]}' \
     run_mog 0 "5115-m: declaration on the commit subject → merged"
 
-echo "MARK 1343"
 STUB_RUN_LIST_JSON='[{"databaseId":300,"status":"completed","conclusion":"failure","event":"schedule","headSha":"aaaaaaaaaaaa1111111111111111111111111111"},{"databaseId":200,"status":"completed","conclusion":"cancelled","event":"push","headSha":"bbbbbbbbbbbb2222222222222222222222222222"},{"databaseId":100,"status":"completed","conclusion":"success","event":"schedule","headSha":"cccccccccccc3333333333333333333333333333"}]' \
     run_mog 0 "5115-n: range base skips a cancelled run → merged as advisory"
 assert_err_has "5115-n: range runs from the previous completed sweep" "cccccccccccc..aaaaaaaaaaaa"
 
-echo "MARK 1347"
 MOG_RUN_LOG2="$(mktemp "${TMPDIR:-/tmp}/mog-runlog2.XXXXXX")" || { echo "FAIL: 5115 setup: mktemp" >&2; exit 1; }
 printf '%s\t%s\t%s\n' \
     'shell-unit-shard (ubuntu-latest, 3)' 'UNKNOWN STEP' '2026-10-09T17:54:35.0819579Z ##[error]scripts/handover/test-foo.sh failed (2 assertions)' > "$MOG_RUN_LOG2"
-echo "MARK 1350"
 STUB_RUN_LIST_JSON="$MOG_RUN_RED" STUB_RUN_LOG_FILE="$MOG_RUN_LOG2" \
     STUB_PR_COMMITS_JSON="$(mog5115_commits 'Fixes-main-red: suite=test-foo.sh')" \
     run_mog 0 "5115-o: whole .sh name on an error line → merged"
-echo "MARK 1353"
 STUB_RUN_LIST_JSON="$MOG_RUN_RED" STUB_RUN_LOG_FILE="$MOG_RUN_LOG2" \
     STUB_PR_COMMITS_JSON="$(mog5115_commits 'Fixes-main-red: suite=foo.sh')" \
     run_mog 0 "5115-p: tail fragment of a .sh name → merged as advisory"
@@ -1540,11 +1369,9 @@ assert_audit_has "5115-p: a rejected declaration is audited as an advisory" "via
 assert_audit_lacks "5115-p: and never as a declared fix" "main-red-declared"
 rm -f "$MOG_RUN_LOG2"
 
-echo "MARK 1360"
 MOG_RUN_LOG3="$(mktemp "${TMPDIR:-/tmp}/mog-runlog3.XXXXXX")" || { echo "FAIL: 5115 setup: mktemp" >&2; exit 1; }
 printf '%s\t%s\t%s\n' \
     'shell-unit-shard extra' 'UNKNOWN STEP' '2026-10-09T17:54:35.0819579Z ##[error]Process completed with exit code 1.' > "$MOG_RUN_LOG3"
-echo "MARK 1363"
 STUB_RUN_LIST_JSON="$MOG_RUN_RED" STUB_RUN_LOG_FILE="$MOG_RUN_LOG3" \
     STUB_PR_COMMITS_JSON="$(mog5115_commits 'Fixes-main-red: suite=shell-unit-shard')" \
     run_mog 0 "5115-q: prefix followed by a non-matrix suffix → merged as advisory"
@@ -1552,7 +1379,6 @@ assert_audit_has "5115-q: a rejected declaration is audited as an advisory" "via
 assert_audit_lacks "5115-q: and never as a declared fix" "main-red-declared"
 rm -f "$MOG_RUN_LOG3"
 
-echo "MARK 1370"
 STUB_RUN_LIST_JSON='[]' run_mog 0 "5115-i: no completed run at all → merged, audited"
 assert_audit_has "5115-i: audited as a decided no-completed-run" "main-red=no-completed-run"
 
@@ -1561,23 +1387,19 @@ for mog5115_i in $(seq 1 50); do
     mog5115_cap="${mog5115_cap}{\"conclusion\":\"cancelled\",\"createdAt\":\"2026-10-09T17:00:00Z\",\"databaseId\":$((38000000000 + mog5115_i)),\"event\":\"push\",\"headSha\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"status\":\"completed\"},"
 done
 mog5115_cap="${mog5115_cap%,}]"
-echo "MARK 1378"
 STUB_RUN_LIST_JSON="$mog5115_cap" run_mog 0 "5115-r: 50 cancelled runs, none completed → merged, unknown state is advice"
 assert_audit_has "5115-r: audited as unknown" "main-red=unknown"
 assert_audit_has "5115-r: the audit names the phase" "phase=run-list seen=50"
 assert_audit_lacks "5115-r: not also audited as no-completed-run" "main-red=no-completed-run"
 assert_merge_has "5115-r: the merge ran" "--squash"
 
-echo "MARK 1384"
 STUB_RUN_LIST_JSON='[{"databaseId":400,"status":"completed","conclusion":"success","event":"pull_request","headSha":"dddddddddddd4444444444444444444444444444"},{"databaseId":300,"status":"completed","conclusion":"failure","event":"schedule","headSha":"aaaaaaaaaaaa1111111111111111111111111111"},{"databaseId":100,"status":"completed","conclusion":"success","event":"schedule","headSha":"cccccccccccc3333333333333333333333333333"}]' \
     run_mog 0 "5115-s: green fork pull_request run does not hide a red schedule run → merged as advisory"
 assert_err_has "5115-s: the red run is the schedule run" "300"
-echo "MARK 1387"
 STUB_RUN_LIST_JSON='[{"databaseId":400,"status":"completed","conclusion":"failure","event":"pull_request_target","headSha":"dddddddddddd4444444444444444444444444444"},{"databaseId":300,"status":"completed","conclusion":"success","event":"schedule","headSha":"aaaaaaaaaaaa1111111111111111111111111111"}]' \
     run_mog 0 "5115-s2: red fork pull_request_target run does not block a green main → merged"
 assert_audit_lacks "5115-s2: green-main merge is not an advisory" "via=advisory"
 
-echo "MARK 1391"
 STUB_RUN_LIST_FAIL=1 run_mog 0 "5115-j: run list read fails → merged with advice"
 assert_audit_has "5115-j: audited as unknown" "main-red=unknown"
 assert_audit_lacks "5115-j: not a refusal" "REFUSED reason=main-red"
@@ -1585,13 +1407,11 @@ assert_audit_lacks "5115-j: not audited as no-completed-run" "main-red=no-comple
 assert_err_has "5115-j: prints the advice" "MAIN-RED advisory:"
 assert_merge_has "5115-j: the merge ran" "--squash"
 
-echo "MARK 1398"
 STUB_RUN_LIST_JSON="$MOG_RUN_RED" run_mog 0 "5115-k: dry-run on red main → advisory reported" -- --dry-run
 no_merge_call "5115-k: a dry run makes no merge call"
 assert_gh_lacks "5115-k: a dry run queues no re-check" "workflow run ci.yml"
 assert_err_has "5115-k: the dry run prints the advisory" "MAIN-RED advisory:"
 
-echo "MARK 1403"
 STUB_RUN_LIST_JSON="$MOG_RUN_RED" run_mog 0 "8675-a: red main, PR's own CI green → merged as advisory"
 assert_audit_has "8675-a: audited as an advisory merge" "via=advisory"
 assert_audit_has "8675-a: audit names the red run id" "run=37964772913"
@@ -1601,33 +1421,26 @@ assert_err_has "8675-a: prints the MAIN-RED advisory" "MAIN-RED advisory:"
 assert_err_has "8675-a: the advisory names the red run" "37964772913"
 assert_merge_has "8675-a: the merge ran" "--squash"
 assert_gh_has "8675-a: main is re-checked after the merge" "workflow run ci.yml"
-echo "MARK 1412"
 STUB_CI_RC=1 STUB_RUN_LIST_JSON="$MOG_RUN_RED" run_mog 14 "8675-b: red PR on a red main → exit 14"
 no_merge_call "8675-b: no merge call"
 assert_audit_lacks "8675-b: never reaches the main-red advisory" "via=advisory"
-echo "MARK 1415"
 STUB_RUN_LIST_JSON="$MOG_RUN_RED" STUB_COMMITS_FAIL=1 run_mog 0 "8675-c: red main, commit list unreadable → merged as advisory"
 assert_audit_has "8675-c: audited as an advisory merge" "via=advisory"
 assert_audit_has "8675-c: the audit says the commits were not read" "commits=unreadable"
 assert_merge_has "8675-c: the merge ran" "--squash"
 rm -f "$MOG_RUN_LOG"
 
-echo "MARK 1421"
 STUB_RUN_LIST_JSON="$MOG_RUN_RED" run_mog 0 "5135-a: red main, undeclared → merged as advisory"
 assert_err_has "5135-a: prints the MAIN-RED advisory" "MAIN-RED advisory:"
-echo "MARK 1423"
 MOG_RUN_LOG4="$(mktemp "${TMPDIR:-/tmp}/mog-runlog4.XXXXXX")" || { echo "FAIL: 5135 setup: mktemp" >&2; exit 1; }
 printf '%s\t%s\t%s\n' \
     'lint (ubuntu-latest)' 'UNKNOWN STEP' '2026-10-09T17:54:35.0819579Z ##[error]scripts/ci/check-foo.sh exited 1' > "$MOG_RUN_LOG4"
-echo "MARK 1426"
 STUB_RUN_LIST_JSON="$MOG_RUN_RED" STUB_RUN_LOG_FILE="$MOG_RUN_LOG4" \
     STUB_PR_COMMITS_JSON="$(mog5115_commits 'Fixes-main-red: suite=check-foo.sh')" \
     run_mog 0 "5135-b: a non-test- .sh named on an error line → merged"
 rm -f "$MOG_RUN_LOG4"
 
-echo "MARK 1431"
 MOG_RUN_RERUN='[{"attempt":2,"conclusion":"","createdAt":"2026-10-25T19:37:01Z","databaseId":40226871918,"event":"workflow_dispatch","headSha":"be152579752f51ff26575c459654b1245d0f5abd","status":"in_progress"},{"attempt":1,"conclusion":"success","createdAt":"2026-10-25T15:45:05Z","databaseId":40208416958,"event":"schedule","headSha":"3f196bdadad920756c87caec0838ece0205b863c","status":"completed"}]'
-echo "MARK 1432"
 STUB_RUN_LIST_JSON="$MOG_RUN_RERUN" STUB_RUN_ATTEMPT_CONCLUSION=failure \
     run_mog 0 "7656-a: red run being re-run, older green behind it → merged as advisory"
 assert_audit_has "7656-a: audited as an advisory merge" "via=advisory"
@@ -1635,26 +1448,21 @@ assert_err_has "7656-a: stderr names the re-run run" "40226871918"
 assert_err_has "7656-a: stderr says it is being re-run" "re-run"
 assert_gh_has "7656-a: the previous attempt was read" "run view 40226871918"
 assert_merge_has "7656-a: the merge ran" "--squash"
-echo "MARK 1439"
 STUB_RUN_LIST_JSON="$MOG_RUN_RERUN" STUB_RUN_ATTEMPT_CONCLUSION=success \
     run_mog 0 "7656-b: re-run of a green attempt → merged"
 assert_audit_lacks "7656-b: green-main merge is not an advisory" "via=advisory"
-echo "MARK 1442"
 STUB_RUN_LIST_JSON='[{"attempt":1,"conclusion":"","createdAt":"2026-10-25T19:37:01Z","databaseId":40226871918,"event":"workflow_dispatch","headSha":"be152579752f51ff26575c459654b1245d0f5abd","status":"in_progress"},{"attempt":1,"conclusion":"success","createdAt":"2026-10-25T15:45:05Z","databaseId":40208416958,"event":"schedule","headSha":"3f196bdadad920756c87caec0838ece0205b863c","status":"completed"}]' \
     run_mog 0 "7656-c: a fresh first-attempt run in progress falls back to the older green run → merged"
 assert_gh_lacks "7656-c: no attempt lookup for a first attempt" "run view"
-echo "MARK 1445"
 STUB_RUN_LIST_JSON="$MOG_RUN_RERUN" STUB_RUN_ATTEMPT_FAIL=1 \
     run_mog 0 "7656-d: unreadable previous attempt → merged with advice"
 assert_err_has "7656-d: stderr says main is pending" "main-pending"
 assert_audit_has "7656-d: audited as unknown" "main-red=unknown"
 assert_merge_has "7656-d: the merge ran" "--squash"
-echo "MARK 1450"
 STUB_RUN_LIST_JSON="$MOG_RUN_RERUN" STUB_RUN_ATTEMPT_CONCLUSION=failure \
     STUB_PR_COMMITS_JSON="$(mog5115_commits 'Fixes-main-red: run=40226871918')" \
     run_mog 0 "7656-e: valid run= declaration for the re-run run → merged"
 assert_audit_has "7656-e: audited as the declared fix" "main-red-declared"
-echo "MARK 1454"
 STUB_RUN_LIST_JSON="$MOG_RUN_RERUN" STUB_RUN_ATTEMPT_CONCLUSION=cancelled \
     run_mog 0 "7656-f: re-run of a cancelled attempt falls back to the older green run → merged"
 assert_audit_lacks "7656-f: green-main merge is not an advisory" "via=advisory"
@@ -1716,7 +1524,6 @@ MOG7658_JOBS_CANCELLED='{"jobs":[{"name":"shell-unit-shard (ubuntu-latest, 2)","
 { cat "$MOG7658_LOG_CAP"; printf '%s\t%s\t%s\n' 'shell-unit-shard (ubuntu-latest, 8)' 'Run bash scripts/ci/home-canary.sh --shard 8/8 .' '2026-10-25T20:19:12.9906759Z home-canary: FAIL runner exited rc=1'; } > "$MOG7658_LOG_DEAD"
 grep -v 'home-canary: FAIL runner exited rc=1' "$MOG7658_LOG_CAP" > "$MOG7658_LOG_NOEXIT"
 mog7658_log "$MOG7658_LOG_ODD" "$MOG7658_CAP1" "  scripts/with space/test-x.sh (rc=1)"
-echo "MARK 1515"
 MOG_CAP_ROOT="$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
 cap_setup() {
     local a="$1"
@@ -1742,7 +1549,6 @@ cap_run() {
     MOG_ANCHOR_GIT=1 MOG_ANCHOR_SETUP=cap_setup STUB_RUN_LIST_JSON="$MOG7658_RUN" \
         STUB_PR_FILES_JSON='[{"filename":"docs/note.md"}]' run_mog "$@"
 }
-echo "MARK 1540"
 STUB_RUN_LOG_FILE="$MOG7658_LOG_CAP" cap_run 0 "7658-a: cap-timeout-only red, PR reaches neither suite → merged"
 assert_err_has "7658-a: prints the class and both suites" "main-red: cap-only ($MOG7658_S1, $MOG7658_S2)"
 assert_err_has "7658-a: prints the reason it passes" "passes"
@@ -1751,88 +1557,68 @@ assert_audit_has "7658-a: audited as a cap-only pass" "main-red-cap-only"
 assert_audit_has "7658-a: audited with the cap-only route" "via=cap-only"
 assert_merge_has "7658-a: the merge ran" "--squash"
 if [ -z "$(git -C "$LAST_TMP" for-each-ref refs/himmel-mog-mr)" ]; then pass; else fail "7658-a: the private refs were deleted again"; fi
-echo "MARK 1548"
 STUB_RUN_LOG_FILE="$MOG7658_LOG_ASSERT" cap_run 0 "7658-b: a cap timeout plus an assertion failure → merged as advisory"
 assert_err_has "7658-b: prints the class and the suites" "main-red: assertion ($MOG7658_S1, $MOG7658_S2)"
 assert_audit_has "7658-b: audited as an advisory merge" "via=advisory"
 assert_audit_has "7658-b: the audit line names the class and the failed suites" "class=assertion suites=$MOG7658_S1,$MOG7658_S2"
 assert_err_has "7658-b: the advisory names the failed suites" "MAIN-RED advisory:"
 assert_merge_has "7658-b: the merge ran" "--squash"
-echo "MARK 1554"
 STUB_RUN_LOG_FILE="$MOG7658_LOG_CAPFAIL" cap_run 0 "7658-c: a cap timeout that did not have its assertions passing → merged as advisory"
 assert_err_has "7658-c: prints the class" "main-red: assertion ("
 assert_merge_has "7658-c: the merge ran" "--squash"
-echo "MARK 1557"
 MOG_CAP_TOUCH=tool STUB_RUN_LOG_FILE="$MOG7658_LOG_CAP" cap_run 0 "7658-d: cap-timeout-only red in a suite the PR reaches → merged as advisory"
 assert_err_has "7658-d: prints the class and only the reached suite" "main-red: cap-overlap ($MOG7658_S1)"
 if [ -z "$(git -C "$LAST_TMP" for-each-ref refs/himmel-mog-mr)" ]; then pass; else fail "7658-d: the private refs were deleted again"; fi
 assert_audit_has "7658-d: audited as an advisory merge" "via=advisory"
 assert_merge_has "7658-d: the merge ran" "--squash"
-echo "MARK 1562"
 MOG_CAP_NOPULL=1 STUB_RUN_LOG_FILE="$MOG7658_LOG_CAP" cap_run 0 "7658-e: cap-only red but the PR head is unfetchable → merged as advisory"
 assert_err_has "7658-e: prints the class" "main-red: cap-unverified ($MOG7658_S1, $MOG7658_S2)"
 assert_merge_has "7658-e: the merge ran" "--squash"
-echo "MARK 1565"
 STUB_RUN_VIEW_FAIL=1 cap_run 0 "7658-f: unreadable failed log → merged as advisory"
 assert_err_has "7658-f: prints the class" "main-red: unclassified ()"
 assert_merge_has "7658-f: the merge ran" "--squash"
-echo "MARK 1568"
 STUB_RUN_LOG_FILE="$MOG7658_LOG_APT" cap_run 0 "7658-g: a red whose log names no failed suite → merged as advisory"
 assert_err_has "7658-g: prints the class" "main-red: unclassified ()"
 assert_merge_has "7658-g: the merge ran" "--squash"
-echo "MARK 1571"
 STUB_RUN_LOG_FILE="$MOG7658_LOG_CAP" STUB_PR_COMMITS_JSON="$(mog5115_commits 'Fixes-main-red: run=40226871918')" \
     cap_run 0 "7658-h: the declared fix for the run → merged by the declaration"
 assert_audit_has "7658-h: audited as the declared fix" "via=run=40226871918"
 assert_audit_lacks "7658-h: not audited as a cap-only pass" "main-red-cap-only"
-echo "MARK 1575"
 STUB_RUN_LOG_FILE="$MOG7658_LOG_HC" cap_run 0 "7658-i: cap rows plus a home-canary honeytoken FAIL → merged as advisory"
 assert_err_has "7658-i: prints the class" "main-red: unclassified ($MOG7658_S1, $MOG7658_S2)"
 assert_merge_has "7658-i: the merge ran" "--squash"
-echo "MARK 1578"
 STUB_RUN_LOG_FILE="$MOG7658_LOG_LINT" cap_run 0 "7658-j: cap rows plus a failed job that is not a shell-unit job → merged as advisory"
 assert_err_has "7658-j: prints the class" "main-red: unclassified ($MOG7658_S1, $MOG7658_S2)"
 assert_merge_has "7658-j: the merge ran" "--squash"
-echo "MARK 1581"
 STUB_RUN_LOG_FILE="$MOG7658_LOG_DEAD" cap_run 0 "7658-k: cap rows plus a shard that exited 1 with no Failed-suites block → merged as advisory"
 assert_err_has "7658-k: prints the class" "main-red: unclassified ($MOG7658_S1, $MOG7658_S2)"
 assert_merge_has "7658-k: the merge ran" "--squash"
-echo "MARK 1584"
 STUB_RUN_LOG_FILE="$MOG7658_LOG_NOEXIT" cap_run 0 "7658-l: cap rows but the shard never printed the runner's own exit line → merged as advisory"
 assert_err_has "7658-l: prints the class" "main-red: unclassified ($MOG7658_S1, $MOG7658_S2)"
 assert_merge_has "7658-l: the merge ran" "--squash"
-echo "MARK 1587"
 STUB_RUN_LOG_FILE="$MOG7658_LOG_ODD" cap_run 0 "7658-m: a Failed-suites row the classifier cannot parse → merged as advisory"
 assert_err_has "7658-m: prints the class" "main-red: unclassified ($MOG7658_S1)"
 assert_merge_has "7658-m: the merge ran" "--squash"
-echo "MARK 1590"
 STUB_RUN_LOG_FILE="$MOG7658_LOG_ROLL" cap_run 0 "7658-n: cap rows plus a rollup job that failed in another step → merged as advisory"
 assert_err_has "7658-n: prints the class" "main-red: unclassified ($MOG7658_S1, $MOG7658_S2)"
 assert_merge_has "7658-n: the merge ran" "--squash"
-echo "MARK 1593"
 STUB_RUN_LOG_FILE="$MOG7658_LOG_STEP2" cap_run 0 "7658-p: cap rows plus a second failed step in the same shard job → merged as advisory"
 assert_err_has "7658-p: prints the class" "main-red: unclassified ($MOG7658_S1, $MOG7658_S2)"
 assert_merge_has "7658-p: the merge ran" "--squash"
-echo "MARK 1596"
 STUB_RUN_JOBS_JSON="$MOG7658_JOBS_QUEUED" STUB_RUN_LOG_FILE="$MOG7658_LOG_CAP" cap_run 0 "7658-q: cap rows plus a shard that stayed queued, no log lines → merged as advisory"
 assert_err_has "7658-q: prints the class" "main-red: unclassified ($MOG7658_S1, $MOG7658_S2)"
 assert_merge_has "7658-q: the merge ran" "--squash"
-echo "MARK 1599"
 STUB_RUN_JOBS_JSON="$MOG7658_JOBS_CANCELLED" STUB_RUN_LOG_FILE="$MOG7658_LOG_CAP" cap_run 0 "7658-r: cap rows plus a cancelled shard, no log lines → merged as advisory"
 assert_err_has "7658-r: prints the class" "main-red: unclassified ($MOG7658_S1, $MOG7658_S2)"
 assert_merge_has "7658-r: the merge ran" "--squash"
-echo "MARK 1602"
 STUB_RUN_JOBS_FAIL=1 STUB_RUN_LOG_FILE="$MOG7658_LOG_CAP" cap_run 0 "7658-s: cap rows but the run's job list cannot be read → merged as advisory"
 assert_err_has "7658-s: prints the class" "main-red: unclassified ()"
 assert_merge_has "7658-s: the merge ran" "--squash"
-echo "MARK 1605"
 STUB_RUN_JOBS_JSON="$MOG7658_JOBS_OK" STUB_RUN_LOG_FILE="$MOG7658_LOG_CAP" cap_run 0 "7658-t: cap rows, every failed job shows in the log, the rest passed or skipped → merged"
 assert_err_has "7658-t: prints the pass reason" "main-red: cap-only ($MOG7658_S1, $MOG7658_S2)"
-echo "MARK 1607"
 STUB_RUN_LOG_FILE="$MOG7658_LOG_BUDGET" cap_run 0 "7658-u: cap rows plus the runner's run-budget stop → merged as advisory"
 assert_err_has "7658-u: prints the class" "main-red: unclassified ($MOG7658_S1, $MOG7658_S2)"
 assert_merge_has "7658-u: the merge ran" "--squash"
-echo "MARK 1610"
 STUB_RUN_LOG_FILE="$MOG7658_LOG_STOPPED" cap_run 0 "7658-v: cap rows plus the runner's SUITE_STOP_ON_FAIL stop → merged as advisory"
 assert_err_has "7658-v: prints the class" "main-red: unclassified ($MOG7658_S1, $MOG7658_S2)"
 assert_merge_has "7658-v: the merge ran" "--squash"
@@ -1866,27 +1652,21 @@ assert_gh_has "7323-a: dispatches ci.yml" "workflow run ci.yml"
 assert_gh_has "7323-a: on the base branch" "--ref main"
 mog7323_after_merge "7323-a: the dispatch follows the merge"
 assert_audit_has "7323-a: audits the dispatch with the new run's id" "MAIN-RECHECK dispatched run=40230000002"
-echo "MARK 1643"
 run_mog 0 "7323-c: ordinary merge, green main → merged"
 if [ "$(mog7323_calls)" = 0 ]; then pass; else fail "7323-c: no dispatch (got $(mog7323_calls))"; fi
 assert_audit_lacks "7323-c: no recheck audited" "MAIN-RECHECK"
-echo "MARK 1646"
 STUB_WORKFLOW_RUN_FAIL=1 mog7323_fix 0 "7323-d: dispatch fails → merge still exits 0"
 assert_err_has "7323-d: warns about the dispatch" "WARN: MAIN-RECHECK dispatch failed"
 assert_audit_has "7323-d: audits the failed dispatch" "MAIN-RECHECK dispatch-failed"
 assert_merge_has "7323-d: the merge ran" "--squash"
 if [ "$(mog7323_calls)" = 1 ]; then pass; else fail "7323-d: one attempt, no retry (got $(mog7323_calls))"; fi
-echo "MARK 1651"
 STUB_DISPATCH_AFTER_JSON="$MOG7323_BEFORE" mog7323_fix 0 "7323-e: dispatched run not listed → merge still exits 0"
 assert_audit_has "7323-e: audits the dispatch without an id" "MAIN-RECHECK dispatched run=unknown"
-echo "MARK 1653"
 STUB_MERGE_FAIL=1 STUB_POST_STATE=MERGED mog7323_fix 0 "7323-f: gh rc!=0 but PR MERGED → merged"
 if [ "$(mog7323_calls)" = 1 ]; then pass; else fail "7323-f: exactly one dispatch (got $(mog7323_calls))"; fi
 assert_audit_has "7323-f: audits the dispatch" "MAIN-RECHECK dispatched run=40230000002"
-echo "MARK 1656"
 STUB_MERGE_FAIL=1 STUB_POST_STATE=OPEN mog7323_fix 15 "7323-g: merge fails, PR still OPEN → exit 15"
 if [ "$(mog7323_calls)" = 0 ]; then pass; else fail "7323-g: no dispatch (got $(mog7323_calls))"; fi
-echo "MARK 1658"
 STUB_RUN_LOG_FILE="$MOG7658_LOG_CAP" cap_run 0 "7323-h: cap-only pass → merged"
 if [ "$(mog7323_calls)" = 0 ]; then pass; else fail "7323-h: no dispatch (got $(mog7323_calls))"; fi
 assert_audit_lacks "7323-h: no recheck audited" "MAIN-RECHECK"
@@ -1959,24 +1739,20 @@ BP_FILES='[{"filename":"marketplace/plugins/himmel-ops/a.txt"},{"filename":"mark
 bp_run() {
     MOG_ANCHOR_GIT=1 MOG_ANCHOR_SETUP=bp_setup STUB_PR_FILES_JSON="${STUB_PR_FILES_JSON-$BP_FILES}" run_mog "$@"
 }
-echo "MARK 1730"
 MOG_BUMP_PR="$BP_V1" \
     bp_run 0 "8368-a: a plugin edit with a version bump above the base tip → merged"
 assert_audit_has "8368-a: audited as a plugin-bump pass" "PLUGIN-BUMP ok"
-echo "MARK 1733"
 MOG_BUMP_STUBCHK=legacy \
     bp_run 0 "8368-b: legacy success line from an older base-tip checker → merged"
 bp_run 23 "7310-b: a plugin edit with no version bump → exit 23"
 assert_err_has "7310-b: stderr names the plugin and the missing bump" "himmel-ops changed but its plugin.json version"
 no_merge_call "7310-b: no merge call"
-echo "MARK 1738"
 MOG_BUMP_REL=1 MOG_BUMP_SIB="$BP_V1" MOG_BUMP_PR="$BP_V1" \
     bp_run 23 "5188-a: sibling cut landed the same version → exit 23"
 assert_audit_has "5188-a: audited as a plugin-bump refusal" "REFUSED reason=plugin-bump"
 assert_err_has "5188-a: stderr names the plugin" "himmel-ops"
 assert_clear_not_invoked "5188-a: nothing mutated before the refusal"
 no_merge_call "5188-a: no merge call"
-echo "MARK 1744"
 MOG_BUMP_REL=1 MOG_BUMP_SIB="$BP_V1" MOG_BUMP_PR="$BP_V2" \
     bp_run 0 "5188-b: cut goes past the sibling → merged"
 bp_late_dir=$(mktemp -d -t mog-bp-late.XXXXXX) || { echo "FAIL: mktemp -d failed" >&2; exit 1; }
@@ -1985,7 +1761,6 @@ cat > "$bp_late_dir/hook.sh" <<'BPLATE'
 cd "$1" || exit 1
 git -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false -c core.hooksPath=/dev/null push -q origin late:main
 BPLATE
-echo "MARK 1752"
 STUB_PR_TITLE='fix(x): [ACME-1] restart' STUB_ON_CHECKS_CMD="$bp_late_dir/hook.sh" STUB_MERGE_POLICY_REFUSED_TIMES=1 STUB_REQ_CHECKS_PENDING_TIMES=1 \
     MOG_BUMP_LATE=1 MOG_BUMP_REL=1 MOG_BUMP_PR="$BP_V1" \
     bp_run 23 "11523-restart-bump-recheck: a sibling plugin cut landing during the restart wait refuses the retry → exit 23"
@@ -1998,91 +1773,72 @@ assert_gh_count 1 '^pr merge ' "11523-restart-bump-recheck: one merge call"
 assert_restart_row plugin-bump-refused "11523-restart-bump-recheck"
 assert_status_row "11523-restart-bump-recheck: the pending merge intent is retired" '.event == "merge" and .result == "not-merged" and .stage == "restart-plugin-bump"'
 rm -rf "$bp_late_dir"
-echo "MARK 1764"
 MOG_BUMP_EVIL=1 MOG_BUMP_REL=1 MOG_BUMP_SIB="$BP_V1" MOG_BUMP_PR="$BP_V1" \
     bp_run 23 "5188-c: a PR-side permissive checker does not decide → exit 23"
-echo "MARK 1766"
 MOG_BUMP_NOPULL=1 bp_run 23 "5188-d: PR head unfetchable → exit 23"
-echo "MARK 1767"
 MOG_BUMP_MOVED=1 MOG_BUMP_REL=1 MOG_BUMP_SIB="$BP_V1" MOG_BUMP_PR="$BP_V2" \
     bp_run 23 "5188-e: fetched PR head differs from the certified head → exit 23"
 assert_audit_has "5188-e: audited as a plugin-bump refusal" "REFUSED reason=plugin-bump"
 assert_audit_has "5188-e: audited as a head-moved refusal" "phase=head-moved"
 bp_no_refs() { if [ -z "$(git -C "$LAST_TMP" for-each-ref refs/himmel-mog-bump/)" ]; then pass; else fail "$1 (a refs/himmel-mog-bump/ ref was left)"; fi; }
-echo "MARK 1772"
 MOG_BUMP_STALE=1 MOG_BUMP_BRANCH=match MOG_BUMP_PR="$BP_V1" \
     bp_run 0 "12571-a: stale pull ref, branch at the certified head → merged"
 assert_audit_has "12571-a: PLUGIN-BUMP ok carries the branch source" "PLUGIN-BUMP ok"
 assert_audit_has "12571-a: the audit names the stale sha" "head_ref=branch pull=$MOG_SETUP_BASE"
 assert_merge_has "12571-a: the merge pins the certified head" "--match-head-commit $MOG_SETUP_SHA"
 bp_no_refs "12571-a: no bump ref left"
-echo "MARK 1778"
 MOG_BUMP_STALE=1 MOG_BUMP_BRANCH=other MOG_BUMP_PR="$BP_V1" \
     bp_run 23 "12571-b: stale pull ref, branch elsewhere → exit 23"
 assert_audit_has "12571-b: audited as a branch mismatch" "fallback=branch-mismatch"
 bp_no_refs "12571-b: no bump ref left"
 no_merge_call "12571-b: no merge call"
-echo "MARK 1783"
 MOG_ANCHOR_URL=https://github.com/other/repo.git MOG_BUMP_STALE=1 MOG_BUMP_BRANCH=match MOG_BUMP_PR="$BP_V1" \
     bp_run 23 "12571-c: stale pull ref, the anchor origin is another repo → exit 23"
 assert_audit_has "12571-c: audited as another repo" "fallback=other-repo"
 no_merge_call "12571-c: no merge call"
-echo "MARK 1787"
 MOG_BUMP_NOPULL=1 MOG_BUMP_BRANCH=match MOG_BUMP_PR="$BP_V1" \
     bp_run 23 "12571-d: no pull ref, a matching branch → still exit 23"
 assert_audit_has "12571-d: audited as a fetch failure" "phase=fetch"
 assert_audit_lacks "12571-d: no fallback is attempted" "head_ref="
 no_merge_call "12571-d: no merge call"
-echo "MARK 1792"
 MOG_BUMP_STALE=1 MOG_BUMP_BRANCH=match \
     bp_run 23 "12571-e: the recheck judges the certified head's unbumped plugin edit"
 assert_audit_has "12571-e: the checker refused the PR head" "phase=check"
 no_merge_call "12571-e: no merge call"
-echo "MARK 1796"
 STUB_PR_FILES_JSON='[{"filename":"README.md"}]' MOG_BUMP_SIB="$BP_V1" MOG_BUMP_PR="$BP_V1" \
     bp_run 0 "5188-f: no plugin file in the PR → merged, gate skipped"
 BP_BIG=$(jq -nc '[range(3000) | {filename: ("docs/f\(.).md")}]')
-echo "MARK 1799"
 STUB_PR_FILES_JSON="$BP_BIG" MOG_BUMP_SIB="$BP_V1" MOG_BUMP_PR="$BP_V1" \
     bp_run 21 "5188-g: a possibly truncated 3000-file list is refused at the trust-path gate → exit 21"
 assert_err_has "5188-g: stderr names the 3000-row cap" "3000-row cap"
 BP_REN=$(jq -nc '[range(1500) | {filename: ("docs/n\(.).md"), previous_filename: ("docs/o\(.).md")}]')
-echo "MARK 1803"
 STUB_PR_FILES_JSON="$BP_REN" MOG_BUMP_SIB="$BP_V1" MOG_BUMP_PR="$BP_V1" \
     bp_run 23 "5188-g2: 1500 renames list 3000 names and still run the recheck → exit 23"
 BP_LONG=$(jq -nc '[{filename: "marketplace/plugins/himmel-ops/a.txt"}] + [range(2500) | {filename: ("docs/f\(.).md")}]')
-echo "MARK 1806"
 STUB_PR_FILES_JSON="$BP_LONG" MOG_BUMP_SIB="$BP_V1" MOG_BUMP_PR="$BP_V1" \
     bp_run 23 "(11344-c5) 5188-h: plugin file first in a 2501-file list is still found → exit 23"
-echo "MARK 1808"
 MOG_BUMP_SIBCUT=0 MOG_BUMP_SIB="$BP_V1" MOG_BUMP_PR="$BP_V1" \
     bp_run 0 "(11344-c1) equal version the PR raised itself → merged"
 assert_audit_has "(11344-c1) audited as a plugin-bump pass" "PLUGIN-BUMP ok"
 assert_audit_has "(11344-c1) the audit names the equal plugin" "equal=himmel-ops@$BP_V1"
-echo "MARK 1812"
 MOG_BUMP_SIBCUT=0 MOG_BUMP_SIB="$BP_V1" MOG_BUMP_EVIL=1 MOG_BUMP_PR="$BP_BASE_VER" \
     bp_run 23 "(11344-c4) unbumped PR with its own permissive checker → exit 23"
-echo "MARK 1814"
 MOG_BUMP_EMPTY=scripts/check-plugin-drift.sh MOG_BUMP_SIB="$BP_V1" MOG_BUMP_PR="$BP_V1" \
     bp_run 23 "5203-a: empty check-plugin-drift.sh at the base tip → exit 23"
 assert_audit_has "5203-a: audited as a checker-blob refusal" "phase=checker-blob"
 assert_err_has "5203-a: stderr says the blob is empty" "empty"
 no_merge_call "5203-a: no merge call"
-echo "MARK 1819"
 MOG_BUMP_EMPTY=scripts/lib/vm-mode.sh MOG_BUMP_SIB="$BP_V1" MOG_BUMP_PR="$BP_V2" \
     bp_run 23 "5203-b: empty vm-mode.sh at the base tip → exit 23"
 assert_audit_has "5203-b: audited as a checker-blob refusal" "phase=checker-blob"
-echo "MARK 1822"
 MOG_BUMP_MISSING=scripts/check-plugin-drift.sh MOG_BUMP_SIB="$BP_V1" MOG_BUMP_PR="$BP_V2" \
     bp_run 23 "5203-c: check-plugin-drift.sh missing at the base tip → exit 23"
 assert_audit_has "5203-c: audited as a checker-blob refusal" "phase=checker-blob"
-echo "MARK 1825"
 MOG_BUMP_STUBCHK=silent MOG_BUMP_SIB="$BP_V1" MOG_BUMP_PR="$BP_V1" \
     bp_run 23 "5208-a: silent exit-0 checker at the base tip → exit 23"
 assert_audit_has "5208-a: audited as a checker-blob refusal" "phase=checker-blob"
 assert_audit_has "5208-a: audited as no success line" "no-success-line=1"
 no_merge_call "5208-a: no merge call"
-echo "MARK 1830"
 MOG_BUMP_STUBCHK=noise MOG_BUMP_SIB="$BP_V1" MOG_BUMP_PR="$BP_V1" \
     bp_run 23 "5208-b: exit-0 checker with unrelated output → exit 23"
 assert_audit_has "5208-b: audited as a checker-blob refusal" "phase=checker-blob"
@@ -2094,47 +1850,39 @@ solo_clone_setup() {
         && : > "$1/scripts/handover/chief-kit/chief-wait.sh"
 }
 
-echo "MARK 1841"
 MOG_ANCHOR_GIT=1 MOG_ANCHOR_SETUP=solo_cfg_setup STUB_SHA="solo7001a" \
     run_mog 0 "7001-a: solo mode, green PR → merged"
 assert_merge_has "7001-a: merge pins the certified head" "--match-head-commit solo7001a"
 assert_audit_has "7001-a: the merge is audited as solo" "mode=solo"
 assert_audit_has "7001-a: MERGED recorded" "MERGED repo="
 
-echo "MARK 1847"
 MOG_ANCHOR_GIT=1 MOG_ANCHOR_SETUP=solo_cfg_setup STUB_SHA="solo7001b" STUB_CI_RC=3 \
     run_mog 14 "7001-b: solo mode, check-ci not green → exit 14"
 assert_gh_lacks "7001-b: no merge attempted" "pr merge"
 
-echo "MARK 1851"
 MOG_WRAP=_as_claude HIMMEL_CONSOLE_LEG=1 MOG_ANCHOR_GIT=1 MOG_ANCHOR_SETUP=solo_cfg_setup STUB_SHA="solo7001c" \
     run_mog 17 "7001-c: solo config under a chief worker → exit 17"
 assert_audit_has "7001-c: audited as the worker refusal" "phase=chief-worker"
 no_merge_call "7001-c: no merge call"
 
 solo_nogate_setup() { solo_cfg_setup "$1"; rm -f "$1/scripts/lib/go-gate.sh"; }
-echo "MARK 1857"
 MOG_WRAP=_as_agy MOG_ANCHOR_GIT=1 MOG_ANCHOR_SETUP=solo_cfg_setup STUB_SHA="solo7001j" \
     run_mog 17 "agy-solo-a: solo config under an Antigravity worker, no marker → exit 17"
 assert_audit_has "agy-solo-a: audited as the worker refusal" "phase=chief-worker"
 no_merge_call "agy-solo-a: no merge call"
-echo "MARK 1861"
 MOG_ANCHOR_GIT=1 MOG_ANCHOR_SETUP=solo_nogate_setup STUB_SHA="solo7001k" \
     run_mog 17 "agy-solo-b: solo config, scratch anchor without go-gate.sh → exit 17"
 no_merge_call "agy-solo-b: no merge call"
 mog_stale_export
-echo "MARK 1865"
 MOG_ANCHOR_GIT=1 MOG_ANCHOR_SETUP=solo_nogate_setup STUB_SHA="solo7001l" \
     run_mog 17 "agy-solo-c: solo config, stale exported agy_lane_role plus a missing go-gate.sh → exit 17"
 no_merge_call "agy-solo-c: no merge call"
 unset -f agy_lane_role
 
-echo "MARK 1870"
 MOG_WRAP=_as_claude HIMMEL_CONSOLE_LEG=0 MOG_ANCHOR_GIT=1 MOG_ANCHOR_SETUP=solo_cfg_setup STUB_SHA="solo7001i" \
     run_mog 0 "7001-c2: solo config, HIMMEL_CONSOLE_LEG=0 → merged"
 assert_audit_has "7001-c2: audited as solo" "mode=solo"
 
-echo "MARK 1874"
 MOG_ANCHOR_GIT=1 MOG_ANCHOR_SETUP=solo_clone_setup STUB_SHA="solo7001d" \
     run_mog 17 "7001-d: solo config in the himmel clone → exit 17"
 assert_audit_has "7001-d: audited as a himmel change" "phase=himmel-change"
@@ -2156,12 +1904,10 @@ SOLO_CFG='' MOG_ANCHOR_GIT=1 MOG_ANCHOR_SETUP=solo_cfg_setup STUB_SHA="solo7001h
 assert_audit_has "7001-e2: audited as a solo refusal" "phase=solo-invalid-mode"
 no_merge_call "7001-e2: no merge call"
 
-echo "MARK 1895"
 MOG_ANCHOR_GIT=1 STUB_SHA="solo7001f" \
     run_mog 0 "7001-f: no solo config → merged as before"
 assert_audit_lacks "7001-f: not audited as solo" "mode=solo"
 
-echo "MARK 1899"
 MOG_WRAP=_as_claude HIMMEL_CONSOLE_LEG=1 MOG_ANCHOR_GIT=1 STUB_SHA="solo7001g" \
     run_mog 17 "7001-g: chief worker, no solo config → exit 17"
 assert_audit_has "7001-g: the same worker refusal" "phase=chief-worker"
@@ -2176,25 +1922,21 @@ himmel_clone_setup() {
 SOLO_HANDOVER=$(mktemp -d "${TMPDIR:-/tmp}/mog-solo-ho.XXXXXX") || { echo "FAIL: mktemp -d failed" >&2; exit 1; }
 SOLO_HIMMEL_URL=https://github.com/himmel-org/himmel.git
 
-echo "MARK 1913"
 MOG_CWD="$SOLO_ADOPTED" HANDOVER_DIR="$SOLO_HANDOVER" MOG_ANCHOR_GIT=1 MOG_ANCHOR_URL="$SOLO_HIMMEL_URL" MOG_ANCHOR_SETUP=solo_clone_setup STUB_SHA="solo7390r6" \
     run_mog 0 "7390-R6: solo in an adopted repo, himmel-clone anchor → merged"
 assert_audit_has "7390-R6: the merge is audited as solo" "mode=solo"
 assert_audit_lacks "7390-R6: not refused as a himmel change" "phase=himmel-change"
 
-echo "MARK 1918"
 MOG_CWD="$SOLO_ADOPTED" HANDOVER_DIR="$SOLO_HANDOVER" MOG_ANCHOR_GIT=1 MOG_ANCHOR_URL="$SOLO_HIMMEL_URL" MOG_ANCHOR_SETUP=himmel_clone_setup STUB_SHA="solo7390r6b" \
     run_mog 0 "7390-R6b: solo set only in the adopted repo → merged"
 assert_audit_has "7390-R6b: the merge is audited as solo" "mode=solo"
 
-echo "MARK 1922"
 MOG_CWD="$SOLO_ADOPTED" HANDOVER_DIR="$SOLO_HANDOVER" MOG_ANCHOR_GIT=1 MOG_ANCHOR_URL="$SOLO_HIMMEL_URL" MOG_ANCHOR_SETUP=solo_clone_setup STUB_SHA="solo7390r7" \
     STUB_PR_FILES_JSON='[{"filename":".github/workflows/ci.yml"}]' \
     run_mog 21 "7390-R7: solo trust-path PR → exit 21"
 assert_audit_has "7390-R7: audited as a trust-path refusal" "REFUSED reason=trust-path"
 no_merge_call "7390-R7: no merge call"
 
-echo "MARK 1928"
 MOG_CWD="$SOLO_ADOPTED" HANDOVER_DIR="$SOLO_HANDOVER" MOG_ANCHOR_GIT=1 MOG_ANCHOR_SETUP=himmel_clone_setup STUB_SHA="solo7390c" \
     run_mog 17 "7390-c: solo cwd, himmel-clone anchor whose origin is the PR's repo → exit 17"
 assert_audit_has "7390-c: audited as a himmel change" "phase=himmel-change"
@@ -2225,11 +1967,9 @@ hg_stopped() {
     assert_audit_lacks "$1: no merge intent recorded" "MERGING"
     no_merge_call "$1: no merge call"
 }
-echo "MARK 1958"
 MOG_ANCHOR_GIT=1 MOG_ANCHOR_SETUP=himmel_clone_setup \
     run_mog 17 "M1: the himmel checkout, no worker → exit 17"
 hg_stopped "M1"
-echo "MARK 1961"
 MOG_CWD="$HG_PLAIN" MOG_ANCHOR_GIT=1 MOG_ANCHOR_SETUP=himmel_clone_setup \
     run_mog 17 "M1b: run from another checkout, the PR is of the himmel anchor's own repository → exit 17"
 hg_stopped "M1b"
@@ -2237,7 +1977,6 @@ hg_stopped "M1b"
 GIT_CONFIG_GLOBAL="$SOLO_GLOBAL_CFG" MOG_CWD="$HG_PLAIN" MOG_ANCHOR_GIT=1 MOG_ANCHOR_SETUP=himmel_clone_noorigin_setup \
     run_mog 17 "M3: the anchor's origin cannot be read → exit 17"
 hg_stopped "M3"
-echo "MARK 1968"
 MOG_CWD="$HG_PLAIN" MOG_ANCHOR_GIT=1 MOG_ANCHOR_URL="$SOLO_HIMMEL_URL" MOG_ANCHOR_SETUP=himmel_clone_setup STUB_SHA="hg4" \
     run_mog 0 "M4: a PR of another repository, no worker → merged as before"
 assert_merge_has "M4: merge pins the certified head" "--match-head-commit hg4"
@@ -2400,18 +2139,15 @@ assert_bk_rows "9001-g2: the row is still written" 1
 assert_bk_inbox "9001-g2: no inbox line" 0
 rm -rf "$bk_probe"
 
-echo "MARK 2130"
 STUB_JIRA_BUILD=1 STUB_BUCKET_VERDICT="$bk_out_line" STUB_PR_TITLE="chore: tidy things up ACME-99" \
     run_mog 0 "9001-h: a title with no bracketed key"
 assert_audit_has "9001-h: the field is not-asked" " bucket=not-asked"
 assert_jira_log_lacks "9001-h: no bucket-check call" "bucket-check"
 mkdir -p "$bk_root/nocli" && git init -q "$bk_root/nocli"
-echo "MARK 2135"
 MOG_CWD="$bk_root/nocli" STUB_BUCKET_VERDICT="$bk_out_line" STUB_PR_TITLE="$bk_title" run_mog 0 "9001-i: no built Jira CLI"
 assert_audit_has "9001-i: the field is not-asked" " bucket=not-asked"
 assert_audit_has "9001-i: the Jira step skipped for the missing build" "skip=no-jira-cli-build"
 
-echo "MARK 2139"
 STUB_JIRA_BUILD=1 STUB_JIRA_TRANSITION_STAMPS=v1.1.3 STUB_BUCKET_VERDICT="OUTSIDE ACME-374 none current=v1.1.3 open=1" STUB_PR_TITLE="$bk_title" \
     run_mog 0 "9001-j: bucket-check comes before the close" -- --jira-transition
 assert_audit_has "9001-j: a versionless ticket reads OUTSIDE" " bucket=OUTSIDE"
@@ -2420,25 +2156,20 @@ bk_close_ln=$(grep -n 'dist/index.js transition ' "$LAST_JIRA_LOG" | head -1 | c
 if [ -n "$bk_check_ln" ] && [ -n "$bk_close_ln" ] && [ "$bk_check_ln" -lt "$bk_close_ln" ]; then pass
 else fail "9001-j: bucket-check (line '${bk_check_ln:-none}') comes before the transition (line '${bk_close_ln:-none}')"; fi
 
-echo "MARK 2147"
 STUB_JIRA_BUILD=1 STUB_BUCKET_VERDICT="$bk_out_line" STUB_MERGE_POLICY_REFUSED=1 STUB_PR_TITLE="$bk_title" run_mog 18 "9001-k1: GitHub refused the merge"
 assert_jira_log_lacks "9001-k1: no bucket-check on a refused merge" "bucket-check"
 assert_audit_lacks "9001-k1: no bucket field on a refused merge" " bucket="
-echo "MARK 2150"
 STUB_JIRA_BUILD=1 STUB_BUCKET_VERDICT="$bk_out_line" STUB_PR_TITLE="[ACME-1] fix the thing" run_mog 20 "9001-k2: the title gate refused"
 assert_jira_log_lacks "9001-k2: no bucket-check on a title refusal" "bucket-check"
 assert_audit_lacks "9001-k2: no bucket field on a title refusal" " bucket="
 
-echo "MARK 2154"
 STUB_JIRA_BUILD=1 STUB_BUCKET_VERDICT="$bk_out_line" STUB_MERGE_FAIL=1 STUB_POST_STATE=MERGED STUB_PR_TITLE="$bk_title" run_mog 0 "9001-l1: gh failed, then MERGED"
 assert_audit_has "9001-l1: that path carries the field" " bucket=OUTSIDE"
 assert_audit_has "9001-l1: it is the gh-exit path" "gh-exit="
-echo "MARK 2157"
 STUB_JIRA_BUILD=1 STUB_BUCKET_VERDICT="IN ACME-374 current=v1.1.3 via=mirror" STUB_PR_TITLE="$bk_title" run_mog 0 "9001-l2: the normal path"
 assert_audit_has "9001-l2: the normal path carries the field" " bucket=IN"
 assert_audit_lacks "9001-l2: it is not the gh-exit path" "gh-exit="
 
-echo "MARK 2161"
 STUB_JIRA_BUILD=1 STUB_BUCKET_VERDICT="IN ACME-374 current=v1.1.3 via=mirror" STUB_PR_TITLE="$bk_title" run_mog 0 "9001-m: the mirror is read from the key's project"
 assert_jira_log_has "9001-m: the mirror is the key's project" "release bucket-check --mirror $HOME/.himmel/state/jira-mirror/ACME ACME-374"
 bk_farm=$(mktemp -d "${TMPDIR:-/tmp}/mog-bk-nt.XXXXXX") || bk_farm=""
@@ -2557,6 +2288,7 @@ rm -f "$S5_ROOT/dotenv-marker"
 S5_SEL="$S5_ROOT/full" _GHR_LOAD_DOTENV="$S5_ROOT/evil-load-dotenv.sh" s5_mog 0 "8691-f: _GHR_LOAD_DOTENV set: merged"
 if [ -e "$S5_ROOT/dotenv-marker" ]; then fail "8691-f: the named file was sourced"; else pass; fi
 s5_some "8691-f: the helper ran (a read logs tok=read)" '^tok=read argv=run list'
+fi
 
 echo
 echo "merge-on-green: $PASS passed, $FAIL failed"
