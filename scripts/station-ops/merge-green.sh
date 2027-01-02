@@ -233,7 +233,7 @@ worse_sums() {
     sums="$(g show "$1:$PORTED")" || return 1
     while read -r sum blob file; do
         [ "$(g rev-parse -q --verify "$1:$file")" = "$blob" ] && [ "$(g show "$1:$file" | sha256sum | cut -d' ' -f1)" = "$sum" ] \
-            || printf '%s\n' "$file"
+            || printf '%s\n' "$file $sum"
     done < <(awk 'NF == 3' <<< "$sums")
 }
 

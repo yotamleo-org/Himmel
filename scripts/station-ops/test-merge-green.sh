@@ -248,6 +248,8 @@ g checkout -qB pr26 main; echo old > "$W/hooks/b.sh"; echo newer > "$W/hooks/c.s
 add 26 "$V" m1 m2 m3; refused "one sum repaired and another one broken" "worse than main's: hooks/c.sh" 26
 g checkout -qB pr27 main; g rm -q core/internal/guards/ported.sha256; g commit -qm pr27; g push -qf origin "HEAD:refs/pull/27/head"; V="$(g rev-parse HEAD)"; g checkout -q main
 add 27 "$V" m1 m2 m3; refused "no list of sums" "ported.sha256 cannot be read" 27
+g checkout -q main; sum_of hooks/b.sh >> "$W/core/internal/guards/ported.sha256"; g commit -qam "b.sh: one sum is right, the other one wrong"; g push -q origin main
+change 28 hooks/b.sh broken; add 28 "$V" m1 m2 m3; refused "a file with one wrong sum on main, now both" "worse than main's: hooks/b.sh" 28
 change 24 app.txt four; echo five > "$W/app.txt"; g commit -qam later; g push -q origin main
 add 24 "$V" m1 m2; refused "a clash" "clashes with main" 24
 
