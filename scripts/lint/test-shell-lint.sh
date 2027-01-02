@@ -943,7 +943,7 @@ PRIM_BAD="$TMP_ROOT/prim_bad.sh"
 cat > "$PRIM_BAD" <<'PRIMEOF'
 #!/usr/bin/env bash
 set -uo pipefail
-t=$(mktemp -d "${TMPDIR:-/tmp}/x.XXXXXX")
+t=$(mktemp -d --suffix=.d "$TMPDIR/x.XXXXXX")
 mkdir "$LOCKDIR" || exit 1
 flock -x 9
 mv -f "$tmpfile" "$dest"
@@ -967,7 +967,7 @@ printf 'x\n' | atomic_write "$t/out"
 here=$(canon_path "$0")
 mkdir -p "$t/locks"
 # prim-ok: the scratch dir is the fixture under test
-d=$(mktemp -d "${TMPDIR:-/tmp}/y.XXXXXX")
+d=$(mktemp -d --suffix=.d "$TMPDIR/y.XXXXXX")
 PRIMEOF
 OUT15Q="$(bash "$LINT" "$PRIM_OK" 2>&1)"
 if grepq "$OUT15Q" -F '[prim-'; then fail "15p lib calls and a prim-ok line must be clean" "$OUT15Q"; else pass "15p lib calls, mkdir -p and prim-ok are clean"; fi
@@ -990,13 +990,29 @@ printf '%s\tprim-tmpdir\t1\n%s\tprim-lock\t2\n%s\tprim-atomic\t2\n%s\tprim-canon
 OUT15T="$(bash "$LINT" --baseline "$PRIM_BASE" "$PRIM_BAD" 2>&1)"
 if grepq "$OUT15T" -F '[prim-'; then fail "15p baselined findings must be accepted" "$OUT15T"; else pass "15p baselined findings are accepted"; fi
 cat >> "$PRIM_BAD" <<'PRIMEOF'
-d2=$(mktemp -d "${TMPDIR:-/tmp}/z.XXXXXX")
+d2=$(mktemp -d --suffix=.d "$TMPDIR/z.XXXXXX")
 PRIMEOF
 OUT15U="$(bash "$LINT" --baseline "$PRIM_BASE" "$PRIM_BAD" 2>&1)"
 if grepq "$OUT15U" -F '[prim-tmpdir]'; then pass "15p one new ad-hoc tmpdir over the baseline is refused"; else fail "15p a new finding over the baseline must be refused" "$OUT15U"; fi
 # shellcheck disable=SC2016  # the forms are fixture text, not expansions
 for _f in \
-    'prim-tmpdir|t=$(mktemp -d "${TMPDIR:-/tmp}/x.XXXXXX")' \
+    'prim-tmpdir|t=$(mktemp -d --suffix=.d "$TMPDIR/x.XXXXXX")' \
+    'prim-tmpdir|t=$(mktemp -d --tmpdir x.XXXXXX)' \
+    'prim-tmpdir|t=$(mktemp -d -p "$TMPDIR" x.XXXXXX)' \
+    'prim-tmpdir|t=$(mktemp -d -u "$TMPDIR/x.XXXXXX")' \
+    'prim-tmpdir|t=$(mktemp -d "$TMPDIR/x.XXXXXX.d")' \
+    'prim-tmpdir|t=$(mktemp -d "$TMPDIR/x.XXXXXX"".d")' \
+    'prim-tmpdir|t=$(mktemp -d "$TMPDIR"/x.XXXXXX"$ext")' \
+    'prim-tmpdir|t=$(mktemp -d "$TMPDIR/x.XXXXXX" 2>/dev/null --suffix=.d)' \
+    'prim-tmpdir|t=$(mktemp -d $TMPDIR/x.XXXXXX`date +%s`)' \
+    'prim-tmpdir|t=$(mktemp -d --tmpdir="$TMPDIR"/x.XXXXXX)' \
+    'prim-tmpdir|t=$(mktemp -d -p"$TMPDIR"/x.XXXXXX)' \
+    'prim-tmpdir|t=$(mktemp -d "$TMPDIR/x.XX")' \
+    'prim-tmpdir|t=$(mktemp -d "$TMPDIR/x")' \
+    'prim-tmpdir|t=$(mktemp -d -t x)' \
+    'prim-tmpdir|t=$(mktemp -d -t "$TMPDIR/x.XXXXXX")' \
+    'prim-tmpdir|t=$(mktemp -d "$TMPDIR/x.XXXXXX" "$TMPDIR/y.XXXXXX")' \
+    'prim-tmpdir|t=$(mktemp -d "$TMPDIR/x.XXXXXX"); u=$(mktemp -d -t y)' \
     'prim-lock|mkdir "$LOCKDIR" || exit 1' \
     'prim-lock|flock -x 9' \
     'prim-atomic|mv -f "$tmpfile" "$dest"' \
@@ -1009,6 +1025,20 @@ for _f in \
     OUT15O="$(bash "$LINT" "$PRIM_ONE" 2>&1)"
     if grepq "$OUT15O" -F "[$_t] line 3:"; then pass "15p alone, '$_form' is flagged as $_t"; else fail "15p alone, '$_form' must be flagged as $_t" "$OUT15O"; fi
 done
+PRIM_PLAIN="$TMP_ROOT/prim_plain.sh"
+cat > "$PRIM_PLAIN" <<'PRIMEOF'
+#!/usr/bin/env bash
+set -uo pipefail
+t=$(mktemp -d "${TMPDIR:?}/x.XXXXXX") || exit 1
+t="$(mktemp -d "$(dirname "$dir")/.seed.XXXXXX")" || exit 1
+t=$(mktemp -d -t x.XXXXXX 2>/dev/null) || exit 1
+t=$(mktemp -dq "$TMPDIR"/x.XXXXXXXX) || exit 1
+t=`mktemp -d '/var/x.XXXXXX'`; u=$(mktemp -d "$t/y.XXXXXX") || exit 1
+mktemp -d "$TMPDIR/x.XXXXXX"
+f=$(mktemp -t x.XXXXXX 2>/dev/null) || exit 1
+PRIMEOF
+OUT15X="$(bash "$LINT" "$PRIM_PLAIN" 2>&1)"
+if grepq "$OUT15X" -F '[prim-'; then fail "15p a plain temporary folder with a name pattern is no finding" "$OUT15X"; else pass "15p a plain temporary folder with a name pattern is no finding"; fi
 PRIM_PROBE_F="$TMP_ROOT/prim_probe.sh"
 cat > "$PRIM_PROBE_F" <<'PRIMEOF'
 #!/usr/bin/env bash
@@ -2186,6 +2216,7 @@ repos:
         types: [shell]
         exclude: '^z-excluded/'
         alias: sc-alias
+        stages: [manual]
 EOF
         git add .pre-commit-config.yaml && git commit -qm base && git checkout -qb topic || exit 2
         for ((idx=1; idx<=128; idx++)); do
@@ -2210,14 +2241,14 @@ EOF
     fi
     (
         cd "$REUSE_DIR" || exit 2
-        printf '        stages: [manual]\n' >> .pre-commit-config.yaml
-        git add .pre-commit-config.yaml && git commit -qm manual-stage && git checkout -qb manual-topic || exit 2
+        sed 's/\[manual\]/[pre-commit]/' .pre-commit-config.yaml > ../reuse-config && cp ../reuse-config .pre-commit-config.yaml || exit 2
+        git commit -qam commit-stage && git checkout -qb stage-topic || exit 2
         printf '#!/usr/bin/env bash\nunused_var=1\n' > a-1.sh
-        git add a-1.sh && git commit -qm finding && git checkout -q main && git merge -q --no-ff manual-topic || exit 2
+        git add a-1.sh && git commit -qm finding && git checkout -q main && git merge -q --no-ff stage-topic || exit 2
     ) || exit 2
     OUT_STAGE_REUSE="$(cd "$REUSE_DIR" && HOME="$TMP_ROOT/reuse-home" PRE_COMMIT_HOME="$TMP_ROOT/reuse-pre-commit" SKIP='' SHELL_LINT_REUSE_SHELLCHECK=1 bash "$LINT" --changed HEAD^1..HEAD 2>&1)"; EC_STAGE_REUSE=$?
     if [ "$EC_STAGE_REUSE" -eq 1 ] && grepq "$OUT_STAGE_REUSE" -F 'SC2034'; then
-        pass "CI reuse falls back for hooks outside the pre-commit stage"
+        pass "CI reuse falls back for a hook that the sweep on GitHub does not run"
     else
         fail "CI reuse trusted a hook configured for another stage" "$OUT_STAGE_REUSE"
     fi
@@ -2226,6 +2257,22 @@ else
 fi
 
 _test_kill_after
+
+printf '\nCase 23b: what the hook at a commit stopped before is stopped here\n'
+BX="$TMP_ROOT/bash-ext"
+mkdir -p "$BX"
+(
+    cd "$BX" || exit 2
+    git init -q -b main && git config user.email t@t && git config user.name t && git commit -q --allow-empty -m base || exit 2
+    printf '# shellcheck shell=bash\nset -e\n' > lib.bash
+    git add lib.bash
+) || exit 2
+OUT_BX="$(cd "$BX" && SHELL_LINT_SKIP_SHELLCHECK=1 bash "$LINT" --staged 2>&1)"
+assert_contains "a staged .bash file without a first line that names the shell is read" "lib.bash:" "$OUT_BX"
+git -C "$BX" commit -qm lib || exit 2
+OUT_BX="$(cd "$BX" && SHELL_LINT_SKIP_SHELLCHECK=1 bash "$LINT" --changed HEAD^1..HEAD 2>&1)"
+assert_contains "a changed .bash file without a first line that names the shell is read" "lib.bash:" "$OUT_BX"
+if grepq "$(cut -f2 "$SCRIPT_DIR/shell-lint-baseline.tsv")" -x shellcheck; then fail "the baseline allows a ShellCheck finding"; else pass "the baseline allows no ShellCheck finding"; fi
 
 printf '\nCase 24: baseline growth needs a reason\n'
 

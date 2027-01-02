@@ -45,7 +45,7 @@ The tool floors are the table in [§1](#1-required-environment); `scripts/instal
 | `npm` | 11+ (needs node `^20.17.0 \|\| >=22.9.0`) | Lockfile audit hooks + plugin install. NOT bundled on Debian/Ubuntu, and apt's own `npm` is 9.2 — old enough that its expired registry key fails `npm audit signatures` on every push. See the Linux table. |
 | `bun` | 1.0+ | Runs the handover armed-resume resolver, the qmd search index, the Telegram bridge, and the obsidian-triage tools. Install: `curl -fsSL https://bun.sh/install \| bash` |
 | `python3` | 3.10+ | `realpath -m` fallback (macOS) + JSON helpers. PEP 668 (Ubuntu 24.04+) blocks system pip — use `uv` or `pipx` for pre-commit. |
-| `python3` (scrapling venv) | 3.11.5+ | The optional `~/.himmel/scrapling-venv` (`requirements-scrapling.txt`, the `local-headless` scrape backend) needs a higher floor than the 3.10+ above: its hashed lock does not install on 3.10 (`cssselect` 1.6.0 needs 3.11+, `soupsieve` 4.0 needs 3.11.5). Build that venv with a 3.11.5+ python (e.g. `python3.12 -m venv --clear ~/.himmel/scrapling-venv`; `--clear` matters over an old 3.10 venv, whose `bin/python` would otherwise keep pointing at 3.10); on a 3.10 box the backend falls through to jina. |
+| `python3` (scrapling venv) | 3.11.5+ | The optional `~/.himmel/scrapling-venv` (`requirements-scrapling.txt`, the `local-headless` scrape backend) needs a higher floor than the 3.10+ above: its hashed lock does not install on 3.10 (`cssselect` 1.6.0 needs 3.11+, `soupsieve` 4.0 needs 3.11.5). Build that venv with a 3.11.5+ python (e.g. `python3.12 -m venv --clear ~/.himmel/scrapling-venv`; `--clear` matters over an old 3.10 venv, whose `bin/python` would otherwise keep pointing at 3.10); on a 3.10 box the harvest cannot read a thin article and says so in its run line. |
 | `jq` | 1.6+ | Hook input parsing (all Claude PreToolUse hooks) |
 | `gh` | 2.x | Issue + PR + CR workflows |
 | `mktemp` | BSD or GNU (both fine) | Safe temp files |
@@ -59,7 +59,7 @@ The tool floors are the table in [§1](#1-required-environment); `scripts/instal
 | Tool | How |
 |---|---|
 | `realpath -m` (coreutils) | Default on most distros. |
-| `shellcheck`, `gitleaks` | `sudo apt-get install -y shellcheck gitleaks`. Both are real apt packages on Ubuntu — the tarball is only needed on distros that do not package gitleaks. Used by pre-commit. |
+| `shellcheck`, `gitleaks` | `sudo apt-get install -y shellcheck gitleaks`. Both are real apt packages on Ubuntu — the tarball is only needed on distros that do not package gitleaks. `gitleaks` runs at a commit, `shellcheck` before an upload. |
 | `shfmt` | `sudo apt-get install -y shfmt` (macOS `brew install shfmt`, Arch `sudo pacman -S shfmt`). Needed: `setup.sh` stops without it, and the Bash guards that parse commands with it deny what they cannot read without it, among them a command that names a stash, ref-plumbing or graphify verb. CI pins 3.15.0. |
 | `timeout` or `gtimeout` (coreutils) | Default on most Linux distros (`sudo apt-get install -y coreutils`, Arch `sudo pacman -S coreutils`); macOS `brew install coreutils`. Either name is enough. Needed: `setup.sh` stops without one. Himmel's own stand-in takes over where it can, and other checks and jobs run without a time limit or are skipped. |
 | `ffmpeg`, `rg`, `fd` | `sudo apt-get install -y ffmpeg ripgrep fd-find` (Arch `sudo pacman -S ffmpeg ripgrep fd`). `setup.sh` goes on without them and prints this command; the doctor warns (`C155`). Notes from videos need `ffmpeg`. On Ubuntu `fd` is called `fdfind`; either name is enough. |
