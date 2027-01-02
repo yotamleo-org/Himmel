@@ -32,6 +32,10 @@ Usage: unlanded-work.sh [--tsv] [--age-hours N] [--no-forge] [--class CLASS] [--
 
 UNLANDED_BUDGET_SECS=N stops the scan after N seconds: --tsv then ends with
 the row PARTIAL LOOKED TOTAL, --health with a SWEEP-ERROR that says "partial".
+UNLANDED_REMEMBER=1 keeps answers in ~/.himmel/state/unlanded-work: a later run
+asks the forge only for what is new, and compares a branch again only when the
+base changed a file of that branch or got a commit for its ticket. A scan that
+ran out of its budget goes on from there in the next run.
 
 Read-only and advisory: always exits 0 unless the command line itself is bad
 (exit 2) or --health found an alarm (exit 1). Never touches a worktree, never
@@ -103,6 +107,21 @@ lookup_file="$work_dir/lookup"
 trap 'rm -rf "$work_dir"' EXIT
 GIT_INDEX_FILE="$idx" git read-tree "$BASE" >/dev/null 2>&1 || true
 
+now="$(date +%s)"
+BUDGET="${UNLANDED_BUDGET_SECS:-}"
+case "$BUDGET" in *[!0-9]*) BUDGET="" ;; esac
+over_budget() { [ -n "$BUDGET" ] && [ "$SECONDS" -ge "$((10#$BUDGET))" ]; }
+partial=""; looked=0; total=0
+US=$'\037'
+
+BASE_OID="$(git rev-parse "$BASE^{commit}")"
+STORE=""
+if [ "${UNLANDED_REMEMBER:-}" = 1 ] && [ -n "${HOME:-}" ] && mkdir -p "$HOME/.himmel/state/unlanded-work" 2>/dev/null; then
+    STORE="$HOME/.himmel/state/unlanded-work/$(printf '%s %s' "$(cd "$(git rev-parse --git-common-dir)" && pwd -P)" "$BASE" | cksum | cut -d' ' -f1)"
+    [ "$HEALTH" = 0 ] || STORE="$STORE.health"
+fi
+STORE_MARK="$(cksum < "${BASH_SOURCE[0]}" | tr ' ' -)"
+
 reverse_applies() {
     printf '%s\n' "$1" | GIT_INDEX_FILE="$idx" git apply --cached --check -R - >/dev/null 2>&1
 }
@@ -125,7 +144,7 @@ patch_id_landed() {
     done < <(git -c core.quotePath=false diff --name-only -z "${mb}..${branch}" 2>/dev/null)
     [ "${#files[@]}" -gt 0 ] || return 1
 
-    local main_pids="$work_dir/main_pids"
+    local main_pids="$work_dir/main_pids.$shard"
     : > "$main_pids"
     git --literal-pathspecs log --no-merges -p "${mb}..${BASE}" -- "${files[@]}" 2>/dev/null | git patch-id --verbatim 2>/dev/null > "$main_pids" || true
 
@@ -150,13 +169,9 @@ while IFS= read -r _line; do
 done < <(git worktree list --porcelain 2>/dev/null)
 _wt_flush
 
-worktree_for_branch() {
-    local b="$1" i
-    for i in "${!WT_BRANCHES[@]}"; do
-        [ "${WT_BRANCHES[$i]}" = "$b" ] && { printf '%s' "${WT_PATHS[$i]}"; return 0; }
-    done
-    printf ''
-}
+for i in "${!WT_BRANCHES[@]}"; do
+    [ -z "${WT_BRANCHES[$i]}" ] || printf '%s%s%s\n' "${WT_BRANCHES[$i]}" "$US" "${WT_PATHS[$i]}"
+done > "$work_dir/worktrees"
 
 BASE_BARE="$BASE"
 REMOTE_NAME="origin"
@@ -200,20 +215,78 @@ forge_run_batch() {
            or any(.data.repository[]?; type == "object" and (.pageInfo.hasNextPage == true or .associatedPullRequests.pageInfo.hasNextPage == true))
         then error("incomplete")
         else [.data.repository[] | objects | (.nodes // .associatedPullRequests.nodes // [])[]
-              | {headRefName, number, state, headRefOid, baseRefName}] end' >> "$cache_file" 2>/dev/null
+              | {headRefName, number, state, headRefOid, baseRefName}] end' > "$cache_file.$lo" 2>/dev/null || return 1
+    : > "$cache_file.$lo.ok"
+}
+
+forge_news() {
+    local since="$1" after="" page out more
+    for page in 1 2 3 4 5 6 7 8 9 10; do
+        out="$(${tcmd:+"$tcmd" "$FORGE_TIMEOUT"} "$GH_BIN" api graphql -F 'owner=:owner' -F 'name=:repo' ${after:+-f "after=$after"} \
+            -f "query=query(\$owner:String!,\$name:String!,\$after:String){repository(owner:\$owner,name:\$name){pullRequests(first:100,after:\$after,orderBy:{field:UPDATED_AT,direction:DESC}){pageInfo{hasNextPage endCursor} nodes{updatedAt $FORGE_PR_FIELDS}}}}" 2>/dev/null)" || return 1
+        printf '%s' "$out" | jq -ec --argjson since "$since" '
+            if .errors or ((.data.repository.pullRequests.nodes | type) != "array") then error("incomplete") else .data.repository.pullRequests end
+            | [.nodes[] | select((.updatedAt | fromdate) >= $since) | {headRefName, number, state, headRefOid, baseRefName}]' >> "$work_dir/news" 2>/dev/null || return 1
+        more="$(printf '%s' "$out" | jq -r --argjson since "$since" '.data.repository.pullRequests
+            | if .pageInfo.hasNextPage and ((.nodes | last | .updatedAt | fromdate) >= $since) then .pageInfo.endCursor else "" end')" || return 1
+        [ -n "$more" ] || return 0
+        after="$more"
+    done
+    return 1
+}
+
+forge_recall() {
+    local since
+    : > "$work_dir/news"; : > "$work_dir/asked"; : > "$work_dir/known"
+    [ -n "$STORE" ] && [ -f "$STORE.prs" ] || return 0
+    [ "$(head -n 1 "$STORE.prs")" = "$STORE_MARK" ] || return 0
+    since="$(sed -n '2p' "$STORE.prs")"
+    case "$since" in ''|*[!0-9]*) return 0 ;; esac
+    if ! forge_news "$since"; then : > "$work_dir/news"; return 0; fi
+    sed -n '3p' "$STORE.prs" > "$work_dir/known"
+    sed '1,3d' "$STORE.prs" > "$work_dir/asked"
+}
+
+forge_keep() {
+    [ -n "$STORE" ] || return 0
+    { printf '%s\n%s\n%s\n' "$STORE_MARK" "$((now - 600))" "$FORGE_CACHE"; cat "$work_dir/asked"; } | atomic_write "$STORE.prs" || true
 }
 
 forge_load() {
-    local n="${#PAIR_N[@]}" lo=0 hi bs="${FORGE_BATCH:-100}"
+    local n lo=0 hi bs="${FORGE_BATCH:-100}" i rc=0 started
     case "$bs" in ''|*[!0-9]*) bs=100 ;; *) bs=$((10#$bs)); [ "$bs" -gt 0 ] || bs=100 ;; esac
-    : > "$cache_file"
+    i=0
+    while [ "$i" -lt "${#PAIR_N[@]}" ]; do printf '%s\t%s\n' "${PAIR_N[i]}" "${PAIR_T[i]}"; i=$((i + 1)); done > "$pairs_file"
+    forge_recall
+    awk 'NR == FNR { now[$0]; next } $0 in now' "$pairs_file" "$work_dir/asked" > "$work_dir/asked.now" && mv "$work_dir/asked.now" "$work_dir/asked"
+    PAIR_N=(); PAIR_T=()
+    while IFS=$'\t' read -r name tip; do
+        PAIR_N+=("$name"); PAIR_T+=("$tip")
+    done < <(awk -v asked="$work_dir/asked" 'BEGIN { while ((getline l < asked) > 0) have[l] } !($0 in have)' "$pairs_file")
+    n="${#PAIR_N[@]}"
     while [ "$lo" -lt "$n" ]; do
-        hi=$((lo + bs - 1)); [ "$hi" -lt "$n" ] || hi=$((n - 1))
-        forge_run_batch "$lo" "$hi" || return 1
-        lo=$((hi + 1))
+        if [ -n "$STORE" ] && over_budget; then partial=1; break; fi
+        started=""
+        for i in 1 2 3 4; do
+            [ "$lo" -lt "$n" ] || break
+            hi=$((lo + bs - 1)); [ "$hi" -lt "$n" ] || hi=$((n - 1))
+            forge_run_batch "$lo" "$hi" &
+            started="$started $lo:$hi"
+            lo=$((hi + 1))
+        done
+        wait
+        for i in $started; do
+            if [ ! -f "$cache_file.${i%:*}.ok" ]; then rc=1; continue; fi
+            cat "$cache_file.${i%:*}" >> "$cache_file"
+            hi="${i#*:}"; i="${i%:*}"
+            while [ "$i" -le "$hi" ]; do printf '%s\t%s\n' "${PAIR_N[i]}" "${PAIR_T[i]}"; i=$((i + 1)); done >> "$work_dir/asked"
+        done
+        [ "$rc" = 0 ] || break
     done
-    FORGE_CACHE="$(jq -s -c 'add // [] | unique_by(.number)' "$cache_file" 2>/dev/null)" || return 1
-    printf '%s' "$FORGE_CACHE" | jq -e 'type=="array"' >/dev/null 2>&1
+    FORGE_CACHE="$(cat "$work_dir/news" "$cache_file" "$work_dir/known" | jq -s -c 'add // [] | unique_by(.number)' 2>/dev/null)" || return 1
+    printf '%s' "$FORGE_CACHE" | jq -e 'type=="array"' >/dev/null 2>&1 || return 1
+    forge_keep
+    return "$rc"
 }
 
 FORGE_OK=0
@@ -232,12 +305,6 @@ if [ "$FORGE_ON" = 1 ] && command -v jq >/dev/null 2>&1; then
     forge_collect_pairs
     if forge_load; then
         FORGE_OK=1
-        n_pairs="${#PAIR_N[@]}"
-        k=0
-        while [ "$k" -lt "$n_pairs" ]; do
-            printf '%s\t%s\n' "${PAIR_N[k]}" "${PAIR_T[k]}"
-            k=$((k + 1))
-        done > "$pairs_file"
         printf '%s' "$FORGE_CACHE" | jq -r --arg base "$BASE_BARE" --rawfile pairs "$pairs_file" '
             . as $c
             | ($pairs | split("\n") | map(select(length > 0) | split("\t")) | map({b: .[0], t: .[1]})) as $p
@@ -264,39 +331,40 @@ if [ "$FORGE_OK" = 1 ]; then
     fi
 fi
 
-MH_OID=(); MH_NUM=()
+MH_OID=()
 while read -r _o _n; do
     [ -n "$_o" ] || continue
-    MH_OID+=("$_o"); MH_NUM+=("$_n")
+    MH_OID+=("$_o")
 done <<EOF
 $MERGED_HEADS
 EOF
 
-tip_in_heads() {
-    local k
-    [ "$(for ((k = $2; k <= $3; k++)); do printf '^%s\n' "${MH_OID[k]}"; done | git rev-list --count --stdin "$1" 2>/dev/null)" = 0 ]
-}
-
-forge_tip_lookup() {
-    local lo=0 hi=$(( ${#MH_OID[@]} - 1 )) mid
-    [ "$hi" -ge 0 ] || return 0
-    tip_in_heads "$1" "$lo" "$hi" || return 0
-    while [ "$lo" -lt "$hi" ]; do
-        mid=$(( (lo + hi) / 2 ))
-        if tip_in_heads "$1" "$lo" "$mid"; then hi=$mid; else lo=$((mid + 1)); fi
-    done
-    printf 'TIPMERGED\t%s\n' "${MH_NUM[lo]}"
-}
-
-forge_lookup() {
-    local row
-    [ "$FORGE_OK" = 1 ] || return 0
-    row="$(awk -F'\t' -v b="$1" '($1 "")==(b "") && $3=="OPEN" {print "OPEN\t" $4; exit}' "$lookup_file")"
-    [ -n "$row" ] || row="$(awk -F'\t' -v b="$1" -v t="$2" '($1 "")==(b "") && $2==t && $3=="MERGED" {print "MERGED\t" $4; exit}' "$lookup_file")"
-    if [ -n "$row" ]; then printf '%s\n' "$row"; return 0; fi
-    row="$(forge_tip_lookup "$2")"
-    if [ -n "$row" ]; then printf '%s\n' "$row"; return 0; fi
-    awk -F'\t' -v b="$1" -v t="$2" '($1 "")==(b "") && $2==t && $3=="CLOSED" {print "CLOSED\t" $4; exit}' "$lookup_file"
+forge_rows() {
+    awk -F'\t' '
+        $3 == "OPEN" && !($1 in open) { open[$1]; print $1 "\t" $2 "\tOPEN\t" $4 }
+        $3 == "MERGED" { merged[$1 FS $2]; if (!($1 in open)) print $1 "\t" $2 "\tMERGED\t" $4 }' "$lookup_file" > "$work_dir/forge"
+    if [ "${#MH_OID[@]}" -gt 0 ] \
+        && { printf '%s\n' "${MH_OID[@]}"; printf '^%s\n' "$BASE_OID"; } | git rev-list --parents --stdin > "$work_dir/parents" 2>/dev/null; then
+        printf '%s\n' "$MERGED_HEADS" > "$work_dir/heads"
+        awk -v parents="$work_dir/parents" -v heads="$work_dir/heads" -v known="$work_dir/forge" '
+            BEGIN {
+                while ((getline l < parents) > 0) { c = l; sub(/ .*/, "", c); up[c] = substr(l, length(c) + 2) }
+                while ((getline l < heads) > 0) {
+                    split(l, h, " "); todo[top = 1] = h[1]
+                    while (top > 0) {
+                        c = todo[top--]
+                        if (!(c in up) || (c in pr)) continue
+                        pr[c] = h[2]; n = split(up[c], a, " ")
+                        for (i = 1; i <= n; i++) todo[++top] = a[i]
+                    }
+                }
+                while ((getline l < known) > 0) { split(l, f, "\t"); have[f[1]] }
+            }
+            { split($0, f, "\t"); if (!(f[1] in have) && (f[2] in pr)) print $0 "\tTIPMERGED\t" pr[f[2]] }' "$pairs_file" > "$work_dir/inside"
+        cat "$work_dir/inside" >> "$work_dir/forge"
+    fi
+    awk -F'\t' 'NR == FNR { have[$1]; next } $3 == "CLOSED" && !($1 in have)' "$work_dir/forge" "$lookup_file" > "$work_dir/closed"
+    cat "$work_dir/closed" >> "$work_dir/forge"
 }
 
 diff_failure_cause() {
@@ -305,16 +373,9 @@ diff_failure_cause() {
         printf 'no merge base with %s — unrelated history' "$BASE"
         return 0
     fi
-    first="$(head -1 "$err_file" 2>/dev/null)"
+    first="$(head -1 "$err_file.$shard" 2>/dev/null)"
     printf 'git diff failed (rc=%s)%s' "$2" "${first:+: $first}"
 }
-
-now="$(date +%s)"
-
-BUDGET="${UNLANDED_BUDGET_SECS:-}"
-case "$BUDGET" in *[!0-9]*) BUDGET="" ;; esac
-over_budget() { [ -n "$BUDGET" ] && [ "$SECONDS" -ge "$((10#$BUDGET))" ]; }
-partial=""; looked=0; total=0
 
 sorted_branches() {
     local order=--sort=refname list
@@ -328,6 +389,16 @@ sorted_branches() {
 }
 branches="$(sorted_branches)"
 total="$(printf '%s\n' "$branches" | grep -c . || true)"
+facts="$work_dir/facts"
+git for-each-ref --no-merged "$BASE" --format="%(refname:short)$US%(objectname)$US%(committerdate:unix)$US%(ahead-behind:$BASE)" refs/heads/ > "$facts" 2>/dev/null \
+    || git for-each-ref --format="%(refname:short)$US%(objectname)$US$US" refs/heads/ > "$facts" 2>/dev/null || : > "$facts"
+
+if [ -n "$partial" ]; then
+    if [ "$HEALTH" = 1 ]; then printf 'SWEEP-ERROR (sweep) partial: looked at 0 of %s\n' "$total"; exit 1; fi
+    [ "$TSV" = 1 ] || echo "unlanded-work: the forge lookup ran out of its time budget; the next run goes on from there"
+    printf 'PARTIAL 0 %s\n' "$total"
+    exit 0
+fi
 
 if [ "$HEALTH" = 1 ]; then
     refs="$(git for-each-ref --format='%(objectname) %(refname:short)' refs/heads/)"
@@ -340,49 +411,117 @@ if [ "$HEALTH" = 1 ]; then
             esac
         done < <(paste -d' ' <(cut -d' ' -f2 <<< "$refs") <(cut -d' ' -f1 <<< "$refs" | sed 'p;s/$/^{tree}/' | git cat-file --batch-check='%(objecttype)' 2>/dev/null | paste -d' ' - -))
     fi
-    while IFS= read -r branch; do
+    base_count="$(git rev-list --count "$BASE" 2>/dev/null)" || base_count=""
+    awk -F"$US" -v n="$base_count" 'n != "" { split($4, c, " "); if (c[2] != "" && c[2] != n) print $1 }' "$facts" > "$work_dir/sound"
+    while IFS=$'\t' read -r sound branch; do
         [ -n "$branch" ] || continue
         if over_budget; then partial=1; break; fi
         looked=$((looked + 1))
+        [ "$sound" = 0 ] || continue
         if ! git rev-list --count "${BASE}..${branch}" >/dev/null 2>&1; then
             printf 'SWEEP-ERROR %s git rev-list failed against %s — branch not classified\n' "$branch" "$BASE" >> "$health_file"
         elif ! git merge-base "$BASE" "$branch" >/dev/null 2>&1; then
             printf 'SWEEP-ERROR %s no merge base with %s — unrelated history\n' "$branch" "$BASE" >> "$health_file"
         fi
-    done <<< "$branches"
+    done < <(awk -v sound="$work_dir/sound" 'BEGIN { while ((getline l < sound) > 0) ok[l] } { print (($0 in ok) ? 1 : 0) "\t" $0 }' <<< "$branches")
     branches=""
 fi
 
-while IFS= read -r branch; do
-    [ -n "$branch" ] || continue
-    if over_budget; then partial=1; break; fi
-    looked=$((looked + 1))
+base_log() { git log -m --no-renames --name-only --format='%x01%h%n%B%x02' "$1" 2>/dev/null; }
 
-    if ! ahead="$(git rev-list --count "${BASE}..${branch}" 2>/dev/null)"; then
-        printf 'SWEEP-ERROR %s git rev-list failed against %s — branch not classified\n' "$branch" "$BASE" >> "$health_file"
+recall_verdicts() {
+    : > "$work_dir/verdicts"; : > "$work_dir/files"
+    [ -n "$STORE" ] && [ -f "$STORE.verdicts" ] || return 0
+    local mark old
+    read -r mark old < <(head -n 1 "$STORE.verdicts")
+    [ "$mark" = "$STORE_MARK" ] && git merge-base --is-ancestor "$old" "$BASE_OID" 2>/dev/null || return 0
+    base_log "$old..$BASE_OID" > "$work_dir/moved" || return 0
+    awk -F"$US" -v moved="$work_dir/moved" -v verdicts="$work_dir/verdicts" -v files="$work_dir/files" '
+        BEGIN {
+            while ((getline l < moved) > 0) {
+                if (l ~ /^\001/) { body = 1; continue }
+                if (body) {
+                    for (m = l; match(m, /\[[A-Z]+-[0-9]+\]/); m = substr(m, RSTART + RLENGTH)) key[substr(m, RSTART + 1, RLENGTH - 2)]
+                    if (l ~ /\002$/) body = 0
+                } else if (l != "") touched[l]
+            }
+        }
+        $1 == "F" { if ($4 in touched) gone[$2 FS $3]; line[++n] = $0; next }
+        $1 == "V" { if ($6 != "" && ($6 in key)) gone[$2 FS $3]; line[++n] = $0 }
+        END { for (i = 1; i <= n; i++) { split(line[i], a, FS); if (!((a[2] FS a[3]) in gone)) print line[i] > (a[1] == "F" ? files : verdicts) } }' "$STORE.verdicts"
+}
+
+keep_verdicts() {
+    [ -n "$STORE" ] || return 0
+    cat "$work_dir"/new-verdicts.* >> "$work_dir/verdicts" 2>/dev/null
+    cat "$work_dir"/new-files.* >> "$work_dir/files" 2>/dev/null
+    {
+        printf '%s %s\n' "$STORE_MARK" "$BASE_OID"
+        awk -F"$US" 'NR == FNR { here[$1 FS $2]; next } ($2 FS $3) in here' "$facts" "$work_dir/files"
+        awk -F"$US" 'NR == FNR { here[$1 FS $2]; next } ($2 FS $3) in here' "$facts" "$work_dir/verdicts"
+    } | atomic_write "$STORE.verdicts" || true
+}
+
+work_list() {
+    awk -F"$US" -v OFS="$US" -v facts="$facts" -v forge="$work_dir/forge" -v verdicts="$work_dir/verdicts" -v trees="$work_dir/worktrees" '
+        BEGIN {
+            while ((getline < facts) > 0) { tip[$1] = $2; ct[$1] = $3; split($4, c, " "); ahead[$1] = c[1] }
+            while ((getline < verdicts) > 0) verdict[$2 FS $3] = $4 FS $5
+            while ((getline < trees) > 0) if (!($1 in tree)) tree[$1] = $2
+            while ((getline l < forge) > 0) { split(l, f, "\t"); pr[f[1]] = f[2] FS f[3] "\t" f[4] }
+        }
+        $0 != "" {
+            key = ""
+            if (match(tolower($0), /(himmel|luna|salus)-[0-9]+/)) key = toupper(substr($0, RSTART, RLENGTH))
+            split(pr[$0], f, FS)
+            print ++n, $0, tip[$0], ct[$0], ahead[$0], key, (f[1] == tip[$0] || f[2] ~ /^OPEN/ ? f[2] : ""), tree[$0], (($0 FS tip[$0]) in verdict ? verdict[$0 FS tip[$0]] : FS)
+        }' <<< "$branches"
+}
+
+: > "$work_dir/forge"; : > "$work_dir/keys"; : > "$work_dir/key-files"; : > "$work_dir/verdicts"; : > "$work_dir/files"
+if [ -n "$branches" ]; then
+    [ "$FORGE_OK" != 1 ] || forge_rows
+    recall_verdicts
+    work_list | awk -F"$US" '$7 != "" || $9 != "" { print; next } { rest[++n] = $0 } END { for (i = 1; i <= n; i++) print rest[i] }' > "$work_dir/work"
+    if awk -F"$US" '$6 != "" && $7 !~ /^(OPEN|MERGED|TIPMERGED)/ && $9 == "" { found = 1; exit } END { exit !found }' "$work_dir/work"; then
+        git log "$BASE" --name-only --format='%x01%h%n%B%x02' 2>/dev/null | awk -v keys="$work_dir/keys" -v files="$work_dir/key-files" '
+            /^\001/ { sha = substr($0, 2); split("", has); body = 1; next }
+            body {
+                for (m = $0; match(m, /\[[A-Z]+-[0-9]+\]/); m = substr(m, RSTART + RLENGTH)) {
+                    k = substr(m, RSTART + 1, RLENGTH - 2); has[k]
+                    if (!(k in seen)) { seen[k]; print k "\t" sha > keys }
+                }
+                if (/\002$/) body = 0
+                next
+            }
+            $0 != "" { for (k in has) print k "\t" $0 > files }'
+    fi
+fi
+
+scan_shard() {
+local shard="$1"
+while IFS="$US" read -r seq branch tip committed ahead key forge_row wt old_class old_evidence; do
+    [ "$((seq % SHARDS))" = "$shard" ] || continue
+    if over_budget; then : > "$work_dir/partial"; break; fi
+    printf '.\n' >> "$work_dir/looked.$shard"
+
+    if [ -z "$ahead" ] && ! ahead="$(git rev-list --count "${BASE}..${branch}" 2>/dev/null)"; then
+        printf 'SWEEP-ERROR %s git rev-list failed against %s — branch not classified\n' "$branch" "$BASE" >> "$health_file.$shard"
         continue
     fi
     case "$ahead" in ''|*[!0-9]*) ahead=0 ;; esac
     [ "$ahead" -gt 0 ] || continue
 
-    tip="$(git rev-parse "refs/heads/$branch" 2>/dev/null)" || tip=""
-
-    committed="$(git show -s --format=%ct "$branch" 2>/dev/null)" || committed=""
+    [ -n "$tip" ] || tip="$(git rev-parse "refs/heads/$branch" 2>/dev/null)" || tip=""
+    [ -n "$committed" ] || committed="$(git show -s --format=%ct "$branch" 2>/dev/null)" || committed=""
     age_hours=0
     case "$committed" in
         ''|*[!0-9]*) ;;
         *) age_hours=$(( (now - committed) / 3600 )); [ "$age_hours" -ge 0 ] || age_hours=0 ;;
     esac
 
-    key="$(printf '%s' "$branch" | grep -oiE '(himmel|luna|salus)-[0-9]+' | head -1 | tr '[:lower:]' '[:upper:]')"
-    key_sha=""
-    if [ -n "$key" ]; then
-        key_sha="$(git log "$BASE" --grep="\[$key\]" -E --format=%h -1 2>/dev/null)"
-    fi
-
     class=""; evidence=""; aged=0; closed_pr=""; delta_rc=0
 
-    forge_row="$(forge_lookup "$branch" "$tip")"
     case "$forge_row" in
         OPEN*)   class="ACTIVE";           evidence="open PR #${forge_row#OPEN$'\t'}" ;;
         MERGED*) class="LANDED-ELSEWHERE"; evidence="merged PR #${forge_row#MERGED$'\t'}" ;;
@@ -394,13 +533,20 @@ while IFS= read -r branch; do
         class="FIXTURE"; evidence="lane-quality fixture branch, never meant to land"
     fi
 
+    if [ -z "$class" ] && [ -n "$old_class" ]; then
+        class="$old_class"; evidence="$old_evidence"
+        [ "$class" != UNLANDED-LIVE ] || [ "$age_hours" -le "$AGE_THRESHOLD" ] || aged=1
+    fi
+
     if [ -z "$class" ]; then
-        delta="$(git diff --binary "${BASE}...${branch}" 2>"$err_file")" || delta_rc=$?
+        key_sha=""
+        [ -z "$key" ] || key_sha="$(awk -F'\t' -v k="$key" '$1 == k { print $2; exit }' "$work_dir/keys")"
+        delta="$(git diff --binary "${BASE}...${branch}" 2>"$err_file.$shard")" || delta_rc=$?
         if [ "$delta_rc" -ne 0 ]; then
             class="UNLANDED-LIVE"
             cause="$(diff_failure_cause "$branch" "$delta_rc")"
             evidence="$cause; could not compute a delta"
-            printf 'SWEEP-ERROR %s %s\n' "$branch" "$cause" >> "$health_file"
+            printf 'SWEEP-ERROR %s %s\n' "$branch" "$cause" >> "$health_file.$shard"
         elif { [ -z "$delta" ] || reverse_applies "$delta"; } && content_on_main "$tip"; then
             class="LANDED-ELSEWHERE"
             evidence="content already on main"
@@ -414,7 +560,7 @@ while IFS= read -r branch; do
             if [ -n "$key_sha" ]; then
                 missing_files="$(comm -23 \
                     <(git diff --name-only "${BASE}...${branch}" 2>/dev/null | sort -u) \
-                    <(git log "$BASE" --grep="\[$key\]" -E --name-only --format= 2>/dev/null | sort -u) \
+                    <(awk -F'\t' -v k="$key" '$1 == k { print $2 }' "$work_dir/key-files" | sort -u) \
                     | head -3 | paste -sd, -)"
                 if [ -n "$missing_files" ]; then
                     class="UNLANDED-LIVE"
@@ -430,6 +576,10 @@ while IFS= read -r branch; do
             fi
             if patch_id_landed "$branch"; then class="STALE"; aged=0; evidence="$PATCH_ID_EVIDENCE"; fi
         fi
+        if [ -n "$STORE" ] && [ "$delta_rc" -eq 0 ]; then
+            git diff --no-renames --name-only "${BASE}...${branch}" 2>/dev/null | awk -v OFS="$US" -v b="$branch" -v t="$tip" '{ print "F", b, t, $0 }' >> "$work_dir/new-files.$shard"
+            printf '%s\n' "V$US$branch$US$tip$US$class$US$evidence$US$key" >> "$work_dir/new-verdicts.$shard"
+        fi
     fi
 
     if [ -n "$closed_pr" ] && [ "$delta_rc" -eq 0 ] && { [ "$class" = "UNLANDED-LIVE" ] || [ "$class" = "STALE" ]; }; then
@@ -437,9 +587,20 @@ while IFS= read -r branch; do
         evidence="head of closed PR #${closed_pr}, never merged"
     fi
 
-    wt="$(worktree_for_branch "$branch")"
-    printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$class" "$branch" "$ahead" "$age_hours" "$aged" "$evidence" "$wt" >> "$rows_file"
-done <<< "$branches"
+    printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$seq" "$class" "$branch" "$ahead" "$age_hours" "$aged" "$evidence" "$wt" >> "$rows_file.$shard"
+done < "$work_dir/work"
+}
+
+if [ -n "$branches" ]; then
+    SHARDS=4
+    for shard in 0 1 2 3; do scan_shard "$shard" & done
+    wait
+    [ ! -e "$work_dir/partial" ] || partial=1
+    looked="$(cat "$work_dir"/looked.* 2>/dev/null | grep -c . || true)"
+    cat "$rows_file".* 2>/dev/null | sort -n | cut -f2- > "$rows_file.all" && mv "$rows_file.all" "$rows_file"
+    cat "$health_file".* >> "$health_file" 2>/dev/null
+    keep_verdicts
+fi
 
 lost_scan() {
     local label="$1" tip="$2" info="$3" pr n oid k d
@@ -486,15 +647,15 @@ lost_candidates() {
 }
 
 prefetch_merged_heads() {
-    local remote="$1" names oid missing=()
-    names="$(git for-each-ref --format='%(refname:lstrip=2)' refs/heads/; git for-each-ref --format='%(refname:lstrip=3)' "refs/remotes/$remote/")"
-    while read -r oid; do
+    local remote="$1" oid kind missing=()
+    { git for-each-ref --format='%(refname:lstrip=2)' refs/heads/; git for-each-ref --format='%(refname:lstrip=3)' "refs/remotes/$remote/"; } > "$work_dir/names"
+    while read -r oid kind; do
         case "$oid" in ''|*[!0-9a-f]*) continue ;; esac
-        git cat-file -e "${oid}^{commit}" 2>/dev/null || missing+=("$oid")
-    done < <(printf '%s' "$FORGE_CACHE" | jq -r --arg base "$BASE_BARE" --arg names "$names" '
-        ($names | split("\n")) as $n
+        [ "$kind" = commit ] || missing+=("$oid")
+    done < <(printf '%s' "$FORGE_CACHE" | jq -r --arg base "$BASE_BARE" --rawfile names "$work_dir/names" '
+        ($names | split("\n") | map({key: ., value: true}) | from_entries) as $n
         | .[] | select(.state=="MERGED" and .baseRefName==$base and (.headRefOid // "") != "")
-        | select(.headRefName as $h | any($n[]; . == $h)) | .headRefOid' 2>/dev/null | sort -u)
+        | select($n[.headRefName // ""]) | .headRefOid' 2>/dev/null | sort -u | git cat-file --batch-check='%(objectname) %(objecttype)' 2>/dev/null)
     [ "${#missing[@]}" -gt 0 ] || return 0
     if [ -n "$tcmd" ]; then
         GIT_TERMINAL_PROMPT=0 "$tcmd" "${UNLANDED_FETCH_TIMEOUT:-30}" git fetch --quiet --no-tags --no-write-fetch-head "$remote" "${missing[@]}" >/dev/null 2>&1
