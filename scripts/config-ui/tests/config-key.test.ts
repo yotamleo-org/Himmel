@@ -29,8 +29,8 @@ afterEach(() => {
 
 function boot(o: { noLogin?: boolean } = {}) {
   const login = o.noLogin ? { env: stubKeyring(dir).env, cookie: async () => "", password: "" } : sessionStub(dir);
-  const state = join(dir, "state");
-  const s = startServer({ onIdle: () => {}, port: 0, token: TOKEN, env: { CONFIG_UI_IDLE_MS: "60000", CONFIG_UI_STATE_DIR: state, HIMMEL_CONFIG_DIR: join(home, ".himmel"), ...login.env, HOME: home, HIMMEL_SECRETS_KEYRING: "" } });
+  const state = join(home, ".himmel", "state", "config-ui");
+  const s = startServer({ onIdle: () => {}, port: 0, token: TOKEN, env: { CONFIG_UI_IDLE_MS: "60000", HIMMEL_CONFIG_DIR: join(home, ".himmel"), ...login.env, HOME: home, HIMMEL_SECRETS_KEYRING: "" } });
   stop = () => s.stop();
   const base = `http://127.0.0.1:${s.port}`;
   const save = async (body: Record<string, unknown>, headers: Record<string, string> = {}) => {
