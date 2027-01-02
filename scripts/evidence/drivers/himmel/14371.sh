@@ -65,7 +65,7 @@ printf '#!/usr/bin/env bash\necho ok-suite\n' >"$wt/test-ok.sh"
 run() {
     env -i PATH="$case_dir/bin:$PATH" HOME="$home" HIMMEL_BOAT_TEST=1 HIMMEL_BOAT_BIN="$case_dir/bin/boat" HIMMEL_BOAT_STATE="$case_dir/state" \
         HIMMEL_BOAT_EVIDENCE="$case_dir/evidence" HIMMEL_BOAT_POOL_STATE="$case_dir/pool" HIMMEL_BOAT_CLOCK="$case_dir/clock" \
-        bash scripts/vm/boat/boat-pool.sh run --billed --worktree "$wt" -- bash test-ok.sh >"$case_dir/out" 2>"$case_dir/err"
+        bash scripts/vm/boat/boat-pool.sh run --billed --again --worktree "$wt" -- bash test-ok.sh >"$case_dir/out" 2>"$case_dir/err"
     rc=$?
     made="$(grep -c '^create ' "$fake/second" 2>/dev/null)"
     removed="$(grep -c '^rm ' "$fake/second" 2>/dev/null)"
