@@ -64,10 +64,10 @@ now_utc() {
 
 ensure_template_version() {
   local file="$1"
-  if head -3 "$file" | grep -q '^template_version: 2$'; then
+  if grep -q '^template_version: 2$' < <(head -3 "$file"); then
     return 0
   fi
-  if head -3 "$file" | grep -q '^template_version: 1$'; then
+  if grep -q '^template_version: 1$' < <(head -3 "$file"); then
     if [ "$DRY_RUN" -eq 0 ]; then
       local tmp
       tmp="$(mktemp)"
@@ -77,7 +77,7 @@ ensure_template_version() {
     fi
     return 0
   fi
-  if ! head -1 "$file" | grep -q '^---$'; then
+  if ! grep -q '^---$' < <(head -1 "$file"); then
     if [ "$DRY_RUN" -eq 0 ]; then
       local tmp
       tmp="$(mktemp)"

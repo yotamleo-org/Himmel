@@ -15,10 +15,86 @@
     { "name": "HIMMEL_UPDATE_AUTOSTASH", "class": "config", "explanation": "Automatic named stash during an update.", "effect": "Allows the updater to preserve local edits before updating; leave unset to retain its default." },
     { "name": "CR_PROFILE", "class": "config", "project": true, "explanation": "Comma-separated code-review panel selection.", "effect": "Chooses the critics offered by /pr-check, not the review gate floor." },
     { "name": "CR_CLAUDE_AGENTS", "class": "config", "project": true, "explanation": "Claude reviewer agents for the review panel.", "effect": "Selects which Claude critics take part in review." },
-    { "name": "TICKET_ID_REQUIRED", "class": "config", "project": true, "explanation": "Require a ticket ID in commit messages.", "effect": "1 requires an ID; 0 permits commits without one, subject to the selected tracker." },
+    { "name": "TRACKER", "class": "config", "project": true, "explanation": "Where the tickets are: jira, github (the GitHub issues of this project), local (a local list) or none.", "effect": "Chooses ticket lookup and commit-message rules.",
+      "page": {
+        "path": "commit.tracker",
+        "section": "Tickets and commits",
+        "item": "Tickets",
+        "title": "Where are the tickets of this project?",
+        "options": [
+          {
+            "value": "jira",
+            "label": "Jira",
+            "logo": "Jira",
+            "help": "The tickets of your Jira project. Commits name one like GAME-12."
+          },
+          {
+            "value": "github",
+            "label": "GitHub issues",
+            "logo": "GitHub",
+            "help": "The issues of this project on GitHub. Commits name one like #12."
+          },
+          {
+            "value": "local",
+            "label": "A local list",
+            "help": "Himmel makes the numbers itself, short and only for this project, like GAME-12. No number is used twice."
+          },
+          {
+            "value": "none",
+            "label": "No tickets",
+            "help": "A commit needs no ticket number."
+          }
+        ],
+        "effect": "your next commit"
+      } },
+    { "name": "TICKET_ID_REQUIRED", "class": "config", "project": true, "explanation": "on (1): a commit must name a ticket. off (0): it may leave it out. Unset means on once a ticket system is chosen.", "effect": "1 requires an ID; 0 permits commits without one, subject to the selected tracker.",
+      "page": {
+        "path": "commit.ticketIdRequired",
+        "section": "Tickets and commits",
+        "item": "Tickets",
+        "title": "Must a commit name a ticket?",
+        "options": [
+          {
+            "value": "on",
+            "label": "Yes",
+            "help": "A commit that names no ticket is refused."
+          },
+          {
+            "value": "off",
+            "label": "No",
+            "help": "A commit may leave it out."
+          }
+        ],
+        "effect": "your next commit"
+      } },
     { "name": "TICKET_ID_PATTERN", "class": "config", "project": true, "explanation": "Regular expression matching a ticket ID.", "effect": "The commit-message gate uses this pattern instead of its tracker default." },
     { "name": "TICKET_ID_EXEMPT_AUTHORS", "class": "config", "project": true, "explanation": "Authors exempt from the ticket-ID check.", "effect": "Listed authors may commit without a ticket ID." },
-    { "name": "TRACKER", "class": "config", "project": true, "explanation": "Ticket tracker: jira, local or none.", "effect": "Chooses ticket lookup and commit-message rules." },
+    { "name": "CONVENTIONAL_COMMITS", "class": "config", "project": true, "explanation": "on (1): commit and pull request titles start with words like fix: or feat: (Conventional Commits). pull-requests: only the titles of pull requests do. off (0): any title is fine. On by default means: when nobody chose, and the project has no commit rule of its own. A choice for the whole computer counts for new projects too.", "effect": "1 asks for the form type: what changed; pull-requests asks for it in the title of a pull request only, checked before an agent merges it; 0 turns it off; not set means on, unless the project has its own commit rule.",
+      "page": {
+        "path": "commit.conventional",
+        "section": "Tickets and commits",
+        "item": "Commit titles",
+        "title": "Conventional Commits",
+        "help": "Commits and pull request titles start with what kind of change it is, like “fix:” or “feat:”. It is the common standard: the history stays clear, and release notes can be made from it.",
+        "options": [
+          {
+            "value": "on",
+            "label": "On",
+            "help": "Himmel checks every commit and pull request title."
+          },
+          {
+            "value": "pull-requests",
+            "label": "Only pull requests",
+            "help": "A commit may have any title. The title of a pull request is checked before an agent merges it."
+          },
+          {
+            "value": "off",
+            "label": "Off",
+            "help": "Any title is fine."
+          }
+        ],
+        "effect": "your next commit"
+      } },
     { "name": "HIMMEL_TRACKER_TEAM_MODE", "class": "config", "explanation": "Team mode for the tracker board: on or off (default off).", "effect": "Off: any real status-drift row is a doctor warning. On: fresh, readable real status-drift rows are shown as information; unknown, stale, or unreadable drift data remains a doctor warning." },
     { "name": "HIMMEL_STATUS_OPERATOR_VIEW", "class": "config", "explanation": "Operator view of the Status page: on or off (default off).", "effect": "Marks this install as the operator's own, for the Status page view; not set means off." },
     { "name": "JIRA_EMAIL", "class": "config", "explanation": "Atlassian account email paired with your Jira token.", "effect": "Jira requests authenticate as this account; the token stays in the secret store." },
@@ -89,6 +165,7 @@
     { "path": "egress.openrouter_salus_blocked", "protected": true, "owner": "scripts/lib/salus-model-blocklist.mjs", "kind": "schema", "explanation": "Model vendors, or full vendor/model names, that never see salus content through OpenRouter. Empty by default." },
     { "path": "graphify", "protected": true, "owner": "scripts/himmelctl/lib/graph-choices.js", "kind": "schema", "explanation": "Consents and repos the graphify egress fence reads." },
     { "path": "telegram", "protected": true, "owner": "scripts/telegram/routes.ts", "kind": "record", "explanation": "Telegram chats and routing." },
+    { "path": "telegram.bots", "protected": true, "owner": "scripts/telegram/bots.ts", "kind": "record", "confirm": true, "explanation": "Further Telegram bots beside your first one. Each has a name, a key and a list of people of its own. Whoever may write to a bot can have it read the files on this computer, so switch on only bots whose people you trust." },
     { "path": "telegram.project", "protected": true, "owner": "scripts/telegram/routes.ts", "kind": "schema", "confirm": true, "explanation": "The one project your private chat with the Telegram bot reads, as a full path. The bot itself only reads. Commands this project starts by itself in Claude Code (hooks) run here too, and its environment settings count, without a further question. Pick only a project you trust." },
     { "path": "api_lane", "protected": true, "owner": "scripts/api-lane/station-fallback.mjs", "kind": "schema", "explanation": "Station owner's API spend grants." },
     { "path": "models", "protected": true, "owner": "scripts/lib/supported-models.cjs", "kind": "schema", "explanation": "Preferred model per family." },

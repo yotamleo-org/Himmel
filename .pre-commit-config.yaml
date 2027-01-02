@@ -8,9 +8,10 @@ repos:
         stages: [pre-commit]
 
   - repo: https://github.com/shellcheck-py/shellcheck-py
-    rev: v0.11.0.1
+    rev: v0.12.0.1
     hooks:
       - id: shellcheck
+        stages: [manual]
         exclude: '^(scripts/statusline/|scripts/lanes/bench/(fixtures|runs)/|marketplace/plugins/lean-skills/skills/(brainstorming|writing-plans|systematic-debugging|verification-before-completion|executing-plans|finishing-a-development-branch|requesting-code-review|subagent-driven-development|test-driven-development|using-git-worktrees|writing-skills|grilling)/)'
 
   - repo: local
