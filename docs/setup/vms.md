@@ -298,13 +298,17 @@ Ubuntu's own `npm` package conflicts with it, so do not add it to the package li
 
 `boat-pool.sh run --mac` rents a Mac at InstaBox for one run and deletes it afterwards.
 The checks of what may leave your computer are the same as for a Linux machine. It needs
-InstaBox's Pro plan, an `instabox` program that knows `--per-minute`, and two more fields
-on the InstaBox entry; without them no Mac is rented.
+InstaBox's Pro plan, InstaBox in `vm.places`, an `instabox` program that knows
+`--per-minute`, and a setting of its own; without it no Mac is rented:
+
+```bash
+himmelctl config set vm.rentedMac '{"snapshot": "my-mac", "minutesPerDay": 50}' --json
+```
 
 | Field | Value |
 | --- | --- |
-| `macSnapshot` | Your own Mac image: clean, with the tools your tests need and no private data |
-| `macMinutesPerDay` | The most Mac minutes this computer may rent in 24 hours. A running Mac counts with all the minutes it may take |
+| `snapshot` | Your own Mac image: clean, with the tools your tests need and no private data |
+| `minutesPerDay` | The most Mac minutes this computer may rent in 24 hours. A running Mac counts with all the minutes it may take |
 
 InstaBox bills by the second, 0.02 dollars a minute for the small size (looked up on
 2 January 2027), so 50 minutes a day are about 1 dollar. A run may take 10 minutes unless

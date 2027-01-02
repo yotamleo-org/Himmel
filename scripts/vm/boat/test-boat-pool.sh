@@ -3980,10 +3980,9 @@ SH
     echo 'flags: --per-minute' >"$F/help"
     run --mac -- true
     check "a Mac without its settings: refused" rc_is 125
-    check "a Mac without its settings: the settings are named" said "without macSnapshot and macMinutesPerDay"
-    cp "$CASE/entry" "$CASE/entry.kept"
-    jq '. + {macSnapshot: "my-mac", macMinutesPerDay: 30}' "$CASE/entry.kept" >"$CASE/entry"
-    places instabox
+    check "a Mac without its settings: the settings are named" said "without snapshot and minutesPerDay in vm.rentedMac"
+    rent_macs() { jq '.vm.rentedMac = {snapshot: "my-mac", minutesPerDay: 30}' "$CASE/home/.himmel/config.json" >"$CASE/mac.json" && cp "$CASE/mac.json" "$CASE/home/.himmel/config.json"; }
+    rent_macs
     echo 'flags: --snapshot' >"$F/help"
     run --mac -- true
     check "a Mac, an older instabox program: refused" rc_is 125
@@ -4011,9 +4010,9 @@ SH
     run --mac -- true
     check "a Mac of the day before does not count" rc_is 0
     places boat
+    rent_macs
     run --mac -- true
     check "a Mac, InstaBox not listed: refused" said "no Mac is rented: vm.places does not name InstaBox"
-    mv "$CASE/entry.kept" "$CASE/entry"
     places instabox
     cp "$CASE/second.mac" "$F/second"
     rm -f "$F/received"

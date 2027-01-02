@@ -16,8 +16,6 @@ def name: type == "string" and test("\\A[A-Za-z0-9][A-Za-z0-9_-]*\\z");
 def count: type == "number" and . >= 1 and . == floor;
 def valid($k; $kind):
     if $k == "atOnce" or $k == "startsPerDay" then count
-    elif $kind == "instabox" and $k == "macMinutesPerDay" then count
-    elif $kind == "instabox" and $k == "macSnapshot" then name
     elif $kind == "instabox" and $k == "maxCredit" then type == "number" and . > 0
     elif ($kind == "boat" or $kind == "instabox") and $k == "never" then type == "array" and all(.[]; . == "unpublished" or . == "internal")
     elif $kind == "ssh" and $k == "ssh" then word

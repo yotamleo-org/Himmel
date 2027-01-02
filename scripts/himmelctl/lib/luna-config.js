@@ -134,8 +134,6 @@ const PLACE_FIELDS = {
   instabox: {
     never: placeNever,
     maxCredit: (v) => typeof v === 'number' && Number.isFinite(v) && v > 0,
-    macMinutesPerDay: placeCount,
-    macSnapshot: placeName,
     org: placeName,
     snapshot: placeName,
     policyDir: (v) => placeText(v) && v.startsWith('/'),
@@ -164,6 +162,16 @@ function validatePlaces(places) {
     }
   });
   return errors;
+}
+
+function validateRentedMac(mac, errors) {
+  if (mac === undefined) return;
+  if (!isPlainObject(mac)) {
+    errors.push('vm.rentedMac: must be an object');
+    return;
+  }
+  if (!placeName(mac.snapshot)) errors.push(`vm.rentedMac.snapshot: must be a plain name (got ${JSON.stringify(mac.snapshot)})`);
+  if (!placeCount(mac.minutesPerDay)) errors.push(`vm.rentedMac.minutesPerDay: must be a positive integer (got ${JSON.stringify(mac.minutesPerDay)})`);
 }
 
 function validateVmPool(pool, errors) {
@@ -221,6 +229,7 @@ function validateVm(vm) {
   const errors = validatePlaces(vm.places);
   validateVmPool(vm.pool, errors);
   validateVmRegistry(vm.registry, errors);
+  validateRentedMac(vm.rentedMac, errors);
   if (mode === 'remote') validateVmRemote(vm.remote, errors);
   return errors;
 }
@@ -242,7 +251,7 @@ const SCHEMA = {
   type: 'object',
   fields: {
     version: { type: 'exact', value: CURRENT_VERSION },
-    vm: { type: 'vm', optional: true, fields: { mode: { type: 'enum' }, pool: { type: 'object', fields: { source: { type: 'string' }, snapshot: { type: 'string' }, prefix: { type: 'string' }, max: { type: 'int' } } }, registry: RECORD, places: { type: 'free' }, remote: { type: 'object', fields: { ssh: { type: 'string' }, port: { type: 'int' }, identity: { type: 'string' } } } } },
+    vm: { type: 'vm', optional: true, fields: { mode: { type: 'enum' }, pool: { type: 'object', fields: { source: { type: 'string' }, snapshot: { type: 'string' }, prefix: { type: 'string' }, max: { type: 'int' } } }, registry: RECORD, places: { type: 'free' }, rentedMac: { type: 'object', fields: { snapshot: { type: 'string' }, minutesPerDay: { type: 'int' } } }, remote: { type: 'object', fields: { ssh: { type: 'string' }, port: { type: 'int' }, identity: { type: 'string' } } } } },
     luna: {
       type: 'object',
       fields: {

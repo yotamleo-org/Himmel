@@ -1591,11 +1591,11 @@ instabox_entry() {
 }
 
 offer_instabox() {
-    local config org snapshot ticket rc begin=instabox_start home
+    local config org snapshot ticket rc begin=instabox_start home rented
     log "starting instabox"
     instabox_entry && { [ "$MAC" = 0 ] || instabox_mac_set; } && instabox_eligible "$@" || return 1
     if [ "$MAC" = 1 ]; then
-        snapshot=$(jq -r '.macSnapshot // empty' <<<"$config")
+        snapshot=$(jq -r .snapshot <<<"$rented")
         begin=instabox_start_mac
     elif [ -z "$snapshot" ]; then
         snapshot=$TEST_IMAGE

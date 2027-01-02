@@ -61,15 +61,16 @@ instabox_start() {
 }
 
 instabox_mac_set() {
-    jq -e '.macSnapshot and .macMinutesPerDay' <<<"$config" >/dev/null ||
-        { log "instabox refused: no Mac is rented without macSnapshot and macMinutesPerDay on the instabox entry of vm.places"; return 1; }
+    rented=$(jq -ce '.vm.rentedMac | select((.snapshot | type == "string" and test("^[A-Za-z0-9][A-Za-z0-9_-]*$"))
+        and (.minutesPerDay | type == "number" and . >= 1 and . == floor))' "$HOME/.himmel/config.json") ||
+        { log "instabox refused: no Mac is rented without snapshot and minutesPerDay in vm.rentedMac of your settings"; return 1; }
     [[ "$(instabox_cli create --help </dev/null)" == *--per-minute* ]] ||
         { log "instabox refused: the installed instabox program cannot rent a Mac by the minute; run: instabox update"; return 1; }
 }
 
 instabox_start_mac() {
     local machine="$1" org="$2" snapshot="$3" config="$4" most=$(((TIMEOUT + 239) / 60)) starts="$POOL_ROOT/mac-starts.jsonl" used limit rc
-    limit=$(jq .macMinutesPerDay <<<"$config") || return 1
+    limit=$(jq .minutesPerDay <<<"$rented") || return 1
     now
     if ! touch "$starts" "$POOL_ROOT/uses.jsonl" || ! used=$(jq -n --argjson now "$NOW" --slurpfile starts "$starts" --slurpfile uses "$POOL_ROOT/uses.jsonl" '
             ($uses | map({key: .machine, value: .minutes}) | from_entries) as $ended
