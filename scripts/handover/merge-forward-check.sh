@@ -333,7 +333,7 @@ if ! git merge-base --is-ancestor "$verdict" "$rlsha" 2>/dev/null; then
   exit 1
 fi
 
-blocked=""; blocked_jobs=""; rollup_reds=""
+blocked=""; blocked_jobs=""; rollup_reds=""; local_list=""
 while IFS= read -r job; do
   b="$(J="$job" awk -F'\t' '($1 "")==(ENVIRON["J"] "") && ($2=="failure"||$2=="timed_out"||$2=="startup_failure") {print $2; f=1; exit} ($1 "")==(ENVIRON["J"] "") && !s {s=$2} END {if (!f && s) print s}' "$base")"
   l="$(J="$job" awk -F'\t' '($1 "")==(ENVIRON["J"] "") && $2!="success" {print $2; f=1; exit} ($1 "")==(ENVIRON["J"] "") {s=1} END {if (!f && s) print "success"}' "$latest")"
@@ -359,6 +359,7 @@ while IFS= read -r job; do
   fi
   if [ "$local_ok" -eq 1 ]; then
     local_jobs="${local_jobs:+$local_jobs, }$job"
+    local_list="$local_list"$'\n'"$job"
     continue
   fi
   if [ -z "$pcases" ]; then
@@ -383,7 +384,9 @@ while IFS= read -r job; do
   l="$(J="$job" awk -F'\t' '($1 "")==(ENVIRON["J"] "") && $2!="success" {print $2; f=1; exit} ($1 "")==(ENVIRON["J"] "") {s=1} END {if (!f && s) print "success"}' "$latest")"
   fam_red="$(J="$fam" awk -F'\t' '($1 "")==(ENVIRON["J"] "") && ($2=="failure"||$2=="timed_out"||$2=="startup_failure") {print "x"; exit}' "$pr")"
   case "$b" in failure|timed_out|startup_failure) ;; *)
-    blocked="${blocked:+$blocked, }$job (base: ${b:-absent} — not inherited, the PR's own red)"; continue ;;
+    if ! grep -Fxq -- "$fam" <<< "$local_list"; then
+      blocked="${blocked:+$blocked, }$job (base: ${b:-absent} — not inherited, the PR's own red)"; continue
+    fi ;;
   esac
   if [ "$l" != "success" ]; then
     blocked="${blocked:+$blocked, }$job (latest main: ${l:-absent} — not proven fixed)"; continue
