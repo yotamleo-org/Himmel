@@ -3,7 +3,7 @@
 import { test, expect, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { randomBytes, randomInt } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { boot, type Harness } from "./fixtures";
@@ -292,7 +292,6 @@ test("J7. Settings: a form typed into its field waits for Save, is written into 
   await shot(page, "form");
   await does(page, "save").click();
   await seen(page.locator(".keep")).toContainText("Saved");
-  console.log("DEBUG", await page.locator(".keep").innerText(), readdirSync(vault, { recursive: true }), fileOf(h.home, ".himmel", "himmel.conf"), await page.evaluate(() => fetch("/api/settings/history").then((r) => r.text())), await field.inputValue());
   expect(form()).toBe("# {{title}}\n{{link}}\n");
   await field.fill("");
   await does(page, "box").click();
