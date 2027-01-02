@@ -560,6 +560,12 @@ test("the first view answers three questions in sentences", () => {
   expect((nowView(blind, { all: "", nb: "order" }, () => {}, NOW) as unknown as El).marked("block", "merged")[0].tags("h2")[0].textContent).toBe("Merged today –");
 });
 
+test("a list of open work that nobody keeps is neither missed nor called old", () => {
+  const m = withWork({ lists: { ledger: "none" }, dropped: [], running: [], waiting: [], faster: [], merged: [] }), el = nowView(m, { all: "", nb: "order" }, () => {}, NOW) as unknown as El;
+  expect(el.marked("now", "viz")[0].textContent).not.toMatch(/The list of open work|Open work not read/);
+  expect(nowWords(m, NOW).now).not.toContain("The list of open work");
+});
+
 test("a list that is missing, not read or old never reads as good news", () => {
   const none = { dropped: [], running: [], waiting: [], faster: [], merged: [] }, fine = { ledger: ago(0.2) }, noLedger = "The list of open work cannot be read here.";
   const later = [{ id: "b", text: "Read it", now: false }], good = /Nothing waits|Nothing\. Every|0 pieces|Nothing was merged|Nothing yet/;

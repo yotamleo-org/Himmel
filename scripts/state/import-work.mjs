@@ -186,6 +186,10 @@ export function wanted(dir, orderSource) {
     if (!files || typeof files !== 'object') throw new Error('it holds no lists');
   } catch (e) { return { rows, read, failed: Object.keys(PARTS).map((name) => `${name}: work-import.json: ${e.message}`), partial, skipped, unlisted: false, damaged: true }; }
   for (const [name, [rowsOf, prefix]] of Object.entries(PARTS)) {
+    if (name === 'ledger' && files[name] === false) {
+      rows.push({ src: 'list:ledger', type: 'list', state: 'open', data: { text: name, written: 'none', lost: '0' } });
+      read.push(prefix);
+    }
     if (!files[name] || (name === 'order' && orderSource && orderSource !== 'file')) continue;
     try {
       const { got, listRow, words } = readPartList(dir, files[name], name, rowsOf, orderSource);
@@ -203,6 +207,7 @@ export function wanted(dir, orderSource) {
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 function gone(src, want) {
+  if (src.startsWith('ledger:') && ![...want].some((s) => s.startsWith('ledger:'))) return { why: 'work-import.json says that nobody keeps this list' };
   const audit = /^piece:([^#]*)#/.exec(src)?.[1];
   if (audit !== undefined && want.has(`list:audit:${audit}`)) return { why: 'the audit no longer has this key' };
   return audit !== undefined || src.startsWith('list:audit:') ? { why: 'work-import.json no longer names this audit' } : {};
