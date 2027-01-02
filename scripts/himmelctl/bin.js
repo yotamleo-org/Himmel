@@ -6051,7 +6051,7 @@ function cmdConfigHistory(args) {
   return 0;
 }
 
-async function cmdConfigPutBack(id, yes) {
+async function cmdConfigPutBack(id, { yes, dryRun }) {
   const line = settingsHistoryLib.read().find((l) => l.id === id);
   const name = line && (PATH_OF.get(line.name) || line.name);
   const problem = line ? putBackProblem(line, name) : "the history has no line with this id; see 'himmelctl config history'";
@@ -6060,6 +6060,7 @@ async function cmdConfigPutBack(id, yes) {
     return 2;
   }
   console.log(`${name} goes back to ${line.wasDefault ? 'its default' : shown(line.from ?? undefined)}, ${line.layer === 'project' ? `for the project ${line.project}` : 'for this computer'}`);
+  if (dryRun) return 0;
   if (!yes && !/^y(es)?$/i.test((await askLineSafe('Write it? [y/N] ')).trim())) {
     console.error('himmelctl: config put-back: not confirmed, nothing written');
     return 3;
@@ -6106,7 +6107,7 @@ async function cmdConfig(argv) {
   if (positional.length === 0) return cmdConfigHandoff();
   if (action === 'help') return cmdConfigHelp();
   if (action === 'history' && positional.length === 1) return cmdConfigHistory(args);
-  if (action === 'put-back' && positional.length === 2) return cmdConfigPutBack(positional[1], args.yes);
+  if (action === 'put-back' && positional.length === 2) return cmdConfigPutBack(positional[1], args);
   if (action === 'list') {
     if (positional.length > 2) {
       console.error('himmelctl: config list takes at most one <prefix>');

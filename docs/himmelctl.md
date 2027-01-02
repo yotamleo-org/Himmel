@@ -137,7 +137,7 @@ himmelctl config help
 himmelctl config list [<prefix>] [--json]
 himmelctl config reset <path> [--yes]
 himmelctl config history [--json]
-himmelctl config put-back <id> [--yes]
+himmelctl config put-back <id> [--yes] [--dry-run]
 ```
 
 The accepted value depends on the path:
