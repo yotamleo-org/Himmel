@@ -401,7 +401,7 @@ for kv in hb=ok ceiling=ok ext-prs=none tick=UNKNOWN orphans=none nonces=skip pl
     not_contains "compact line omits unconsumed default $kv" " $out " " $kv "
 done
 
-printf '10\n' > "$W/handover/inbox/.cursor/N61"
+printf '10\n' > "$W/handover/inbox/N61.md.cursor"
 printf 'partial' > "$W/handover/inbox/N66.md"
 : > "$W/handover/inbox/N67.md"
 not_contains 'all consumed or partial inboxes omit inbox= entirely' "$(bash "$SUT")" ' inbox='
@@ -411,12 +411,11 @@ printf '4\n' > "$W/handover/inbox/N66.md.cursor"
 not_contains 'native follower cursor hides a consumed inbox' "$(bash "$SUT")" ' inbox='
 printf 'broken\n' > "$W/handover/inbox/N66.md.cursor"
 contains 'a corrupt native cursor means the line is unread' "$(bash "$SUT")" ' inbox=N66:4/0 '
-printf '0\n' > "$W/handover/inbox/.cursor/N66"
 printf '4\n' > "$W/handover/inbox/N66.md.cursor"
-contains 'hook delivery cursor wins over a follower wake cursor' "$(bash "$SUT")" ' inbox=N66:4/0 '
-printf '04\n' > "$W/handover/inbox/.cursor/N66"
-not_contains 'a leading-zero hook cursor is compared in decimal' "$(bash "$SUT")" ' inbox='
-printf '4\n' > "$W/handover/inbox/.cursor/N61"
+mkdir -p "$W/handover/inbox/.cursor"
+printf '0\n' > "$W/handover/inbox/.cursor/N66"
+not_contains 'a cursor the removed inbox hook left no longer shows a read line as unread' "$(bash "$SUT")" ' inbox='
+printf '4\n' > "$W/handover/inbox/N61.md.cursor"
 rm -f "$W/handover/inbox/N66.md" "$W/handover/inbox/N66.md.cursor" "$W/handover/inbox/.cursor/N66" "$W/handover/inbox/N67.md"
 
 weekly_only="$(STUB_USAGE_ROW='claudex funded measured weekly used=6% free=94% resets=2026-10-20T05:00:09.000Z' HIMMEL_CLASSIFIER_DENIALS_LOG="$W/denials-default-missing.jsonl" bash "$SUT")"

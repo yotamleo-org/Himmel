@@ -93,21 +93,20 @@ for k in JIRA_API_TOKEN TELEGRAM_BOT_TOKEN GCP_SERVICE_ACCOUNT_KEY SNYK_TOKEN VE
     out=$(run 'unset "$k"; load_dotenv "$k"; rc=$?; printf "[%s|rc=%s]" "${!k-}" "$rc"')
     assert_eq_fp "$k is never read from config" "[|rc=0]" "$out"
 done
-for k in TELEGRAM_CHAT_ID TELEGRAM_GROUP_CHAT_ID; do
+for k in TELEGRAM_CHAT_ID TELEGRAM_GROUP_CHAT_ID WHISPER_MODEL; do
     reset
     assert_eq_fp "$k is config" "config" "$(run '_himmel_key_class "$k"')"
     printf '%s=dummy-config\n' "$k" > "$HOME/.himmel/himmel.conf"
     out=$(run 'unset "$k"; load_dotenv "$k"; rc=$?; printf "[%s|rc=%s]" "${!k-}" "$rc"')
     assert_eq_fp "$k loads from himmel.conf" "[dummy-config|rc=0]" "$out"
 done
-for k in FIRECRAWL_BASE_URL WHISPER_MODEL; do
-    reset
-    assert_eq_fp "$k is config" "config" "$(run '_himmel_key_class "$k"')"
-    printf '%s=dummy-planted\n' "$k" > "$HOME/.himmel/himmel.conf"
-    printf '%s=dummy-planted\n' "$k" > "$HOME/.himmel/himmel.conf.local"
-    out=$(run 'unset "$k"; load_dotenv "$k"; rc=$?; printf "[%s|rc=%s]" "${!k-}" "$rc"')
-    assert_eq_fp "$k is never served from himmel.conf" "[|rc=0]" "$out"
-done
+k=FIRECRAWL_BASE_URL
+reset
+assert_eq_fp "$k is config" "config" "$(run '_himmel_key_class "$k"')"
+printf '%s=dummy-planted\n' "$k" > "$HOME/.himmel/himmel.conf"
+printf '%s=dummy-planted\n' "$k" > "$HOME/.himmel/himmel.conf.local"
+out=$(run 'unset "$k"; load_dotenv "$k"; rc=$?; printf "[%s|rc=%s]" "${!k-}" "$rc"')
+assert_eq_fp "$k is never served from himmel.conf" "[|rc=0]" "$out"
 
 reset
 printf '{"policy":{"CR_REQUIRE_CROSS_MODEL":"1","CR_FLOOR_FALLBACK":"off"}}\n' > "$HOME/.himmel/config.json"
