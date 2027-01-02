@@ -293,6 +293,31 @@ test("J7. Settings: a project gets a value of its own in its own file, and goes 
   expect(own()).not.toContain("CONVENTIONAL_COMMITS");
 });
 
+test("J7. Settings: who looks at another page while Save runs still learns how it ended, and a choice waits until then", async ({ page }) => {
+  let go = () => {};
+  const held = new Promise<void>((done) => { go = done; });
+  await openList(page);
+  await page.route("**/api/settings", async (route) => { await held; await route.continue(); });
+  await power(page).uncheck();
+  await does(page, "save").click();
+  await seen(page.locator(".keep")).toContainText("Saving…");
+  await seen(page.locator(".set-main")).toHaveAttribute("inert", "");
+  await page.locator('.set-list a[href*="set=tickets"]').click();
+  await seen(page.locator("#set-name")).toHaveText("Tickets");
+  go();
+  await seen(page.locator(".keep")).toContainText("Saved");
+  await seen(page.locator(".set-main")).not.toHaveAttribute("inert", "");
+  expect(fileOf(h.home, ".himmel", "himmel.conf")).toContain("CONVENTIONAL_COMMITS=0");
+  await page.locator('.set-list a[href*="set=history"]').click();
+  await seen(page.locator("#set-name")).toHaveText("History");
+  await page.locator(".set-list summary").first().focus();
+  await page.keyboard.press("Enter");
+  const read = page.waitForResponse((r) => r.url().includes("/api/feed"));
+  await page.evaluate(() => dispatchEvent(new Event("hashchange")));
+  await read;
+  await seen(page.locator(".set-list summary").first()).toBeFocused();
+});
+
 test("J7. Settings: a server that is not ready yet is asked again, without a reload", async ({ page }) => {
   let asked = 0;
   await page.route("**/api/settings?*", (route) => (asked++ ? route.continue() : route.fulfill({ status: 503, json: { error: "not ready yet: the keyring has not answered." } })));
