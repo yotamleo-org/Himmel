@@ -38,6 +38,7 @@ cat > "$X/bin/gitleaks" <<'S'
 [ "$1 $2" != "git --help" ] || exit "$(cat "$0.old" 2>/dev/null || echo 0)"
 [ ! -f "$0.old" ] || [ "$1" = detect ] || exit 9
 for a in "$@"; do case "$a" in --log-opts=*) range="${a#--log-opts=}" ;; esac; done
+[ -n "$range" ] || exit 0
 ! git log -p "$range" | grep 'PLANTED VALUE'
 S
 chmod 755 "$X/bin/himmelctl" "$X/bin/gitleaks"
@@ -58,9 +59,9 @@ change_on_top_of_good() {
 
 says "without a choice there are no commands" 0 '{}' settings
 cat > "$X/settings.json" <<'J'
-{"setup": "touch installed", "lint": "sh lint.sh \"two words\"", "tests": "test -f not-there", "change_tests": "sh some.sh {files}"}
+{"setup": "echo yes > installed", "lint": "bash lint.sh \"two words\"", "tests": "test -f not-there", "change_tests": "bash some.sh {files}"}
 J
-echo '{"lint": "sh lint.sh # all"}' > "$X/odd.json"
+echo '{"lint": "bash lint.sh # all"}' > "$X/odd.json"
 says "a command that the settings cannot hold is refused at once" 2 'cannot be kept as a setting' try "$X/odd.json"
 says "what is red on the main branch is named" 0 'tests: RED' try "$X/settings.json"
 says "outside a terminal nothing is kept" 3 'only the user keeps these commands' accept "$X/settings.json"
@@ -70,9 +71,9 @@ if accept_in_terminal n; then bad "a no ends like a yes"; fi
 if [ -e "$P/.git/himmel-gate/try.log" ]; then bad "the commands ran before the yes"; else ok "after a no none of the commands ran"; fi
 says "after a no there is no command" 0 '{}' settings
 accept_in_terminal y || bad "a yes keeps the commands: $(tail -n 5 "$X/out")"
-says "the commands are kept word for word, without the red one" 0 '{"setup": "touch installed", "lint": "sh lint.sh \"two words\"", "change_tests": "sh some.sh {files}"}' settings
+says "the commands are kept word for word, without the red one" 0 '{"setup": "echo yes > installed", "lint": "bash lint.sh \"two words\"", "change_tests": "bash some.sh {files}"}' settings
 if [ "$(git -C "$P" worktree list | wc -l | tr -d ' ')" = 1 ]; then ok "the try leaves no worktree behind"; else bad "left: $(git -C "$P" worktree list)"; fi
-if ! { git -C "$P" add -A && git -C "$P" commit -q -m settings; }; then fail "fixture settings commit"; fi
+if ! { git -C "$P" checkout -q -b settings && git -C "$P" add -A && git -C "$P" commit -q -m settings && git -C "$P" checkout -q main && git -C "$P" merge -q --ff-only settings; }; then fail "fixture settings commit"; fi
 
 says "the main branch itself is no change" 2 'on the main branch already' run
 if ! { git -C "$P" checkout -q -b good && echo new > "$P/a new {base} file.txt" && echo new > "$P/ first.txt" && git -C "$P" add -A && git -C "$P" commit -q -m "a file with spaces in its name"; }; then fail "fixture change good"; fi
@@ -87,7 +88,7 @@ says "the green note does not count for the next commit" 1 'did not go through t
 says "a red lint is red" 1 'RED: lint' run
 says "its note says so too" 1 'is red: lint' check
 if ( cd "$P" && HIMMEL_GATE_LINT=true python3 scripts/quality/gate.py run ) > "$X/out" 2>&1; then bad "a variable of the session replaces the lint"; else ok "a variable of the session replaces no command"; fi
-echo 'sh() { return 0; }' > "$X/startup.sh"
+echo 'bash() { return 0; }' > "$X/startup.sh"
 if ( cd "$P" && BASH_ENV="$X/startup.sh" python3 scripts/quality/gate.py run ) > "$X/out" 2>&1; then bad "a start-up file of the session makes red commands green"; else ok "a start-up file of the session changes no result"; fi
 git -C "$P" checkout -q good || fail "fixture back to the good change"
 mkdir -p "$X/elsewhere" && echo 'HIMMEL_GATE_TESTS=true' > "$X/elsewhere/himmel.conf"
