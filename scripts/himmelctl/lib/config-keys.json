@@ -95,6 +95,27 @@
         ],
         "effect": "your next commit"
       } },
+    { "name": "HIMMEL_PLAN_GATE", "class": "config", "project": true, "explanation": "Planning before building: on or off (default on).", "effect": "On: an agent asks for the planning level of a ticket before it may be set to In Progress, and a large or risky one needs a short plan first. Off: nothing is asked.",
+      "page": {
+        "path": "planning.gate",
+        "section": "Tickets and commits",
+        "item": "Planning",
+        "title": "Plan before building?",
+        "help": "Before the first line of code Himmel looks at how large and how risky a ticket is. A small one starts at once. A large or risky one needs a short plan that another model has read.",
+        "options": [
+          {
+            "value": "on",
+            "label": "Yes",
+            "help": "A large or risky ticket does not start without its plan."
+          },
+          {
+            "value": "off",
+            "label": "No",
+            "help": "Every ticket starts at once."
+          }
+        ],
+        "effect": "the next ticket that starts"
+      } },
     { "name": "HIMMEL_TRACKER_TEAM_MODE", "class": "config", "explanation": "Team mode for the tracker board: on or off (default off).", "effect": "Off: any real status-drift row is a doctor warning. On: fresh, readable real status-drift rows are shown as information; unknown, stale, or unreadable drift data remains a doctor warning." },
     { "name": "HIMMEL_STATUS_OPERATOR_VIEW", "class": "config", "explanation": "Operator view of the Status page: on or off (default off).", "effect": "Marks this install as the operator's own, for the Status page view; not set means off." },
     { "name": "JIRA_EMAIL", "class": "config", "explanation": "Atlassian account email paired with your Jira token.", "effect": "Jira requests authenticate as this account; the token stays in the secret store." },
@@ -180,6 +201,7 @@
     { "path": "handover.root", "protected": false, "owner": "scripts/himmelctl/bin.js", "kind": "behaviour", "explanation": "Directory holding handover state." },
     { "path": "luna.vaultPath", "protected": false, "owner": "scripts/himmelctl/bin.js", "kind": "behaviour", "explanation": "Absolute path of the luna vault." },
     { "path": "himmel.repo", "protected": false, "owner": "scripts/himmelctl/bin.js", "kind": "behaviour", "explanation": "Absolute path of the himmel checkout." },
+    { "path": "planning.gate", "protected": false, "owner": "scripts/himmelctl/bin.js", "kind": "behaviour", "explanation": "Planning before building." },
     { "path": "tracker.teamMode", "protected": false, "owner": "scripts/himmelctl/bin.js", "kind": "behaviour", "explanation": "Team mode for the tracker board." },
     { "path": "status.operatorView", "protected": false, "owner": "scripts/himmelctl/bin.js", "kind": "behaviour", "explanation": "Operator view of the Status page." },
     { "path": "jira.testProject", "protected": false, "owner": "scripts/himmelctl/bin.js", "kind": "behaviour", "explanation": "Jira project the live tests may write to." }

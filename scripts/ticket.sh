@@ -38,6 +38,7 @@ case "${1:-}:$#" in
     new:2|new:3) run tracker_id_new Task "${@:2}" ;;
     get:2) run tracker_get "$2" ;;
     status:3)
+        [ "$3" != "In Progress" ] || bash "$HERE/planning/plan.sh" started "$2" || exit $?
         if [ "$kind:$3" = "github:In Progress" ]; then
             n="${2#\#}"
             printf 'Name the issue in each commit and in the title of the pull request, like (#%s).\nWrite "Fixes #%s" in the text of the pull request: GitHub links the two and closes the issue at the merge.\n' "$n" "$n" >&2

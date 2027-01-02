@@ -629,6 +629,7 @@ install it starts leaves out the commit rules and names the command for you.
 | `handover.root` | no | `scripts/himmelctl/bin.js` | Directory holding handover state. |
 | `luna.vaultPath` | no | `scripts/himmelctl/bin.js` | Absolute path of the luna vault. |
 | `himmel.repo` | no | `scripts/himmelctl/bin.js` | Absolute path of the himmel checkout. |
+| `planning.gate` | no | `scripts/himmelctl/bin.js` | Planning before building. |
 | `tracker.teamMode` | no | `scripts/himmelctl/bin.js` | Team mode for the tracker board. |
 | `status.operatorView` | no | `scripts/himmelctl/bin.js` | Operator view of the Status page. |
 | `jira.testProject` | no | `scripts/himmelctl/bin.js` | Jira project the live tests may write to. |
@@ -743,6 +744,7 @@ sites are changed here.
 | Handover tools, graphify fence, overnight report, config-ui fleet/workers, statusline, lane-cost rows | `HANDOVER_DIR`; hop and worker-timeline additionally `USER_SLUG`; chief additionally `JIRA_PROJECT_KEY` |
 | GO gate, user-slug setup probe | `USER_SLUG` (GO gate separately reads `HANDOVER_DIR`) |
 | Chief ready-check | `TICKET_ID_PATTERN`, `JIRA_PROJECT_KEY` |
+| Planning level (`scripts/planning/plan.sh`) | `HIMMEL_PLAN_GATE`, `TRACKER`, `JIRA_PROJECT_KEY` |
 | Commit-message hook | `TICKET_ID_REQUIRED`, `TICKET_ID_PATTERN`, `TICKET_ID_EXEMPT_AUTHORS`, `JIRA_PROJECT_KEY`, `TRACKER`, `CONVENTIONAL_COMMITS` |
 | Session injection hooks | Initiative: `HIMMEL_INITIATIVE`, `HIMMEL_AFK`, `HIMMEL_INITIATIVE_AFK`; freshness: `HIMMEL_DOC_FRESHNESS`; position: `HIMMEL_WHERE_ARE_WE`, `HIMMEL_WHERE_ARE_WE_STALE_HOURS`; worktree nudge: `HIMMEL_WORKTREE_NUDGE` |
 | Bank preflight | `HIMMEL_FLEET_CAP` (default 4): gate policy, set by hand in `~/.himmel/config.json` `.policy.HIMMEL_FLEET_CAP`. An exported or launcher-line value is ignored; a legacy `.env` line still applies, with a `DEPRECATED` notice. The config UI shows it read-only |
@@ -834,6 +836,31 @@ Every commit and the title of the pull request name the issue, like
 `fix: the player no longer falls through the floor (#12)`. The text of the pull
 request says `Fixes #12`: GitHub then links the two and closes the issue at the
 merge.
+
+#### Planning before building
+
+Before the first line of code an agent tells Himmel which files it will change,
+about how many new lines, and answers three questions: do two programs write the
+same record, can data or money be lost, is it something that does not exist yet?
+Himmel answers with a level:
+
+| Level | When | What happens |
+|---|---|---|
+| 1 | small, and nothing risky in it | the agent goes on at once |
+| 2 | 200 new lines or more, or 50 in installing, setting up and updating, or a yes to one of the first two questions | a plan of at most a page, read once by another model |
+| 3 | 200 new lines or more, and also spread over ten files in three folders, 300 lines of a page that users see, or a possible loss | the same, and the plan says what a small try showed when it is something new |
+
+```bash
+himmelctl plan                     # what to answer
+himmelctl plan start 12 --lines 40 --two-writers no --loss no --new no src/player.js
+himmelctl plan check 12            # has the change become larger than planned?
+```
+
+`plan start` writes the level, the plan and the answer of the other model on the
+ticket and sets it to `In Progress`. Without it `himmelctl ticket status 12 "In Progress"`
+says what is missing. Tests and docs do not count as program code. It is on by
+default. Switch it off on the Configuration page, or with
+`himmelctl config set planning.gate off` in the folder of the project.
 
 #### Conventional Commits
 
