@@ -117,7 +117,7 @@ BEGIN {
     cls[k] = "jira-project-key"; re[k++] = "jira-mirror/himmel([^a-z0-9_]|$)|project[[:space:]]*=[[:space:]]*[\"\047]?himmel([^a-z0-9_]|$)"
     nclass = k
     outside = "^(llms\\.txt|README\\.md|site/.*)$"
-    own = "https://((github|raw\\.githubusercontent)\\.com/yotamleo-org|yotamleo-org\\.github\\.io)/Himmel([^A-Za-z0-9._-]|\\.git|$)"
+    own = "https://((github|raw\\.githubusercontent)\\.com/yotamleo-org|yotamleo-org\\.github\\.io)/Himmel(\\.git)?([^A-Za-z0-9._-]|$)"
 }
 /^diff --git / { inhdr = 1; next }
 inhdr && /^\+\+\+ / {
