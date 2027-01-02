@@ -19,7 +19,7 @@ import { ActionError, buildTable, loadRegistries, resolveAction, type Resolved }
 import { shellLine } from "./public/render.js";
 import { acquireLock, groupAlive, lockLive, runChild, type Busy, type Lock } from "./lock";
 import { readFreshness } from "./freshness";
-import { readBank, readLegs, readMode, readMonitoring, readPromptCache, readStateHealth } from "./health-sources";
+import { readBank, readDesk, readLegs, readMode, readMonitoring, readPromptCache, readStateHealth } from "./health-sources";
 import { readRagEvalRows } from "./rag-eval";
 import { readQuota } from "./quota-sources";
 import { givenPaths, isProtected, loadFeed, readProjects, saveFeed, summarize } from "./projects";
@@ -109,6 +109,7 @@ const STATIC: Record<string, [string, string]> = {
   "/status-start.js": ["status-start.js", "application/javascript; charset=utf-8"],
   "/status-notes.js": ["status-notes.js", "application/javascript; charset=utf-8"],
   "/status-machines.js": ["status-machines.js", "application/javascript; charset=utf-8"],
+  "/status-desk.js": ["status-desk.js", "application/javascript; charset=utf-8"],
   "/status-live.js": ["status-live.js", "application/javascript; charset=utf-8"],
   "/status-waves.js": ["status-waves.js", "application/javascript; charset=utf-8"],
   "/status-workflow.js": ["status-workflow.js", "application/javascript; charset=utf-8"],
@@ -359,7 +360,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
   const projectRoot = opts.projectRoot ?? process.cwd();
   const trackerRoot = opts.projectRoot ?? opts.root ?? process.cwd();
   const senv = () => settingsEnv(stationRoot(trackerRoot), env);
-  const machines = machinesReader(env, root, now);
+  const FLEET_HEALTH: Record<string, () => unknown> = { "/api/machines": machinesReader(env, root, now), "/api/desk": () => readDesk(env, now()) };
   const setupOpts = { env, home: env.HOME || homedir(), himmelRoot: root, projectRoot };
   const himmelctl = himmelctlBin(env);
   const stateDir = join(env.HOME || homedir(), ".himmel", "state", "config-ui");
@@ -1079,9 +1080,9 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
         if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
         return json(layersOf(env));
       }
-      if (path === "/api/machines") {
+      if (path in FLEET_HEALTH) {
         if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
-        return json(redactOut(await machines()));
+        return json(redactOut(await FLEET_HEALTH[path]()));
       }
       if (path === "/api/checks") {
         if (req.method !== "GET") return new Response("method not allowed", { status: 405 });

@@ -51,6 +51,18 @@ export function readBank(env: Env): Section {
 
 export const readPressure = (env: Env): Section => readStationPressure(env);
 
+const DESK_OLD_MS = 5 * 60_000;
+type Desk = { ts: string; startsPerS: number | null; starts: { name: string }[] | null; pushedOut: { name: string; mb: number; back_ms: number } | null };
+
+export function readDesk(env: Env, now: number, pressure = readPressure(env)) {
+  const desk = pressure.desk as Desk | null | undefined;
+  if (!desk || !(now - Date.parse(desk.ts) < DESK_OLD_MS)) return { desk: null };
+  const psi = pressure.psi as Record<string, { some?: { avg60: number } } | null>;
+  const waited = (kind: string) => psi[kind]?.some?.avg60 ?? null;
+  const from = [...new Set((desk.starts ?? []).map((s) => s.name))].slice(0, 3);
+  return { desk: { processor: waited("cpu"), memory: waited("memory"), startsPerS: desk.startsPerS, from, pushedOut: desk.pushedOut } };
+}
+
 export function readMode(cwd: string, env: Env): Section {
   const o = { cwd, env };
   try {

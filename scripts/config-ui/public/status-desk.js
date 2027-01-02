@@ -1,0 +1,50 @@
+// What the person at this computer feels: what programs wait for, how many start, and what comes back slowly.
+import { make } from "./status.js";
+
+const AGAIN_MS = 60_000, READ_LIMIT_MS = 10_000, STARTS_MANY = 1000, SLOW_MS = 1000;
+const whole = (n) => Math.round(n).toLocaleString("en-US");
+
+function row(id, warn, text, small) {
+  const li = make("li", "w21-note"), words = make("div");
+  li.dataset.desk = id;
+  if (warn) li.dataset.tone = "warn";
+  words.append(make("span", "", text));
+  if (small) words.append(make("small", "", small));
+  li.append(words);
+  return li;
+}
+
+/** The heading with its lines. Null without a fresh sample. */
+export function deskLines({ desk }) {
+  if (!desk) return null;
+  const { processor, memory, startsPerS, from, pushedOut } = desk, rows = [];
+  if (processor !== null && memory !== null) rows.push(row("waits", false, `Programs waited ${whole(processor)}% of the last minute for the processor, ${whole(memory)}% for memory`));
+  if (startsPerS !== null) rows.push(row("starts", startsPerS >= STARTS_MANY, `Programs started per second: ${whole(startsPerS)}`, `Many from ${whole(STARTS_MANY)} on.${from.length ? ` Most come from ${from.join(", ")}.` : ""}`));
+  if (pushedOut?.mb) rows.push(row("back", pushedOut.back_ms >= SLOW_MS, `Slowest to come back: ${pushedOut.name}, about ${(pushedOut.back_ms / 1000).toFixed(1)} seconds`, `${whole(pushedOut.mb)} MB of it are pushed out of memory.`));
+  if (!rows.length) return null;
+  const list = make("ul");
+  list.append(...rows);
+  return [make("h3", "", "This computer"), list];
+}
+
+/** Reads the figures at most once a minute and calls changed only when they differ. */
+export function deskFigures(token, changed) {
+  let next = 0, asked = null, text = "", figures = null;
+  return {
+    lines: () => figures && deskLines(figures),
+    async read() {
+      if (asked === token() && Date.now() < next) return;
+      asked = token();
+      next = Date.now() + AGAIN_MS;
+      let got = "";
+      try {
+        const r = await fetch("/api/desk", { headers: { "X-Himmel-Token": asked }, cache: "no-store", signal: AbortSignal.timeout(READ_LIMIT_MS) });
+        if (r.ok) got = await r.text();
+      } catch (_) { got = ""; }
+      if (got === text) return;
+      figures = got ? JSON.parse(got) : null;
+      text = got;
+      changed();
+    },
+  };
+}
