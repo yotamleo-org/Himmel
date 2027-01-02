@@ -67,19 +67,25 @@ export function readEstimates(env: Env): { estimates: Map<string, Estimate>; res
   return { estimates, results };
 }
 
-export function writeEstimates(env: Env, works: Work[], now = Date.now()): number {
+/** tooFew counts the running tickets that got no estimate because fewer than 20 were finished before them. Work on a ticket that was closed before its first dollar is no running ticket. */
+export function writeEstimates(env: Env, works: Work[], now = Date.now()): { lines: number; tooFew: number } {
   const { estimates, results } = readEstimates(env), rows: (Estimate | Result)[] = [];
+  let tooFew = 0;
   for (const w of works) {
-    if (!w.reached) continue;
-    const found = estimates.has(w.ticket) ? null : estimateAt(w.reached, works);
+    const known = estimates.has(w.ticket);
+    if (!w.reached || (!known && w.closing && w.closing.at < w.reached)) continue;
+    const found = known ? null : estimateAt(w.reached, works);
     if (found) rows.push({ kind: "estimate", ticket: w.ticket, at: w.reached, written: new Date(now).toISOString(), ...found });
-    if (!found && !estimates.has(w.ticket)) continue;
+    if (!found && !known) {
+      if (!w.closing) tooFew += 1;
+      continue;
+    }
     const last = results.get(w.ticket), real = { usd: tidy(w.usd), hours: tidy(w.hours), unpriced: w.unpriced };
     if (w.closing && (last?.at !== w.closing.at || last.outcome !== w.closing.outcome)) rows.push({ kind: "result", ticket: w.ticket, ...w.closing, ...real });
     if (!w.closing && last && last.outcome !== "reopened") rows.push({ kind: "result", ticket: w.ticket, at: new Date(now).toISOString(), outcome: "reopened", ...real });
   }
   if (rows.length) appendFileSync(estimateFile(env), rows.map((r) => `${JSON.stringify(r)}\n`).join(""));
-  return rows.length;
+  return { lines: rows.length, tooFew };
 }
 
 /** Work with a turn that has no price is left out of the dollars: its real sum is not known. */
@@ -112,7 +118,7 @@ if (import.meta.main) {
   const r = collectTicketUse(env, at < 0 ? Infinity : Number(process.argv[at + 1]) * 1000);
   if (r.state !== "ok") console.log(r.state === "nostore" ? "no T3 Code store on this computer" : `filling, closed up to ${r.until}; estimates follow when it is full`);
   else {
-    const n = writeEstimates(env, readWorks(env, root)), h = hitRate(env);
-    console.log(`${n} new lines; last ${h.days} days, ${said("dollars", h.usd)}; ${said("hours", h.hours)}; ${h.dropped} dropped`);
+    const { lines, tooFew } = writeEstimates(env, readWorks(env, root)), h = hitRate(env);
+    console.log(`${lines} new lines${tooFew ? `; ${tooFew} running tickets have no estimate, because fewer than ${LEAST} tickets were finished before them` : ""}; last ${h.days} days, ${said("dollars", h.usd)}; ${said("hours", h.hours)}; ${h.dropped} dropped`);
   }
 }

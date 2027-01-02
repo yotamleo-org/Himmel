@@ -95,6 +95,15 @@ test("the moment of a ticket's first dollar is kept, and a store from before tha
   expect(readTicketUse(env)!.tickets.get("ACME-5")).toMatchObject({ tokens: 1_500_000, reached: at("02:00") });
 });
 
+test("tickets that count as one piece add up their dollars, their hours without overlap, and keep the earliest first dollar", () => {
+  const { add, env } = station({ a: "ACME-1", b: "ACME-2" });
+  for (const [id, thread, time] of [["1", "a", "02:00"], ["2", "b", "01:00"], ["3", "b", "02:00"]]) add({ id, thread, driver: "codex", model: "gpt-6.2-sol", at: at(time), tokens: 600_000, acts: [run("ls")] });
+  collectTicketUse(env, Infinity, NOW);
+  const { tickets } = readTicketUse(env, () => "ACME-1")!;
+  expect([...tickets.keys()]).toEqual(["ACME-1"]);
+  expect(tickets.get("ACME-1")).toMatchObject({ tokens: 1_800_000, hours: 2 / 12, reached: at("01:00") });
+});
+
 test("a first fill that runs out of time goes on where it stopped", () => {
   const { add, env } = station({ t: "ACME-5" });
   for (let i = 1; i <= 3; i++) add({ id: `${i}`, thread: "t", driver: "codex", model: "gpt-6.2-sol", at: at(`0${i}:00`), tokens: 1000 });

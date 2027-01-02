@@ -246,7 +246,8 @@ is collected. It says what a running ticket will probably use, and how often tha
 - **Estimate.** One line per ticket, for the moment it had used its first dollar: the middle and a
   range for dollars (list prices, not a bill) and for hours with work. It rests on the last
   30 tickets that were finished before that moment, from the 6th to the 94th of 100; under 20 finished tickets there is none.
-  A line is never changed. `at` is the moment it speaks for, `written` the
+  Work on a ticket that was closed before its first dollar gets none either. The program says how
+  many running tickets have none. A line is never changed. `at` is the moment it speaks for, `written` the
   moment it was stored; for work from before the first run the two are far apart, but the rule
   and the tickets it may use are the same.
 - **Result.** One line at the closing, with the real dollars and hours, or `dropped`. A
@@ -255,11 +256,11 @@ is collected. It says what a running ticket will probably use, and how often tha
 - **How often right.** `hitRate` counts the results of the last 30 days: inside the first range, below it and
   above it. Dropped tickets are only a number. Work with a turn that has no price is left
   out of the dollars.
-- **Why this rule.** Run backwards over 35 days of one station (28 November 2026 to 2 January
-  2027), the dollars of 1,602 of 1,919 finished tickets were inside the range (83 of 100) and
-  the hours of 1,520 of 1,927 (79 of 100). The type and the sector of the ticket did not make it
-  better. Counting running tickets as "at least so much" made it worse. On a day when many
-  tickets become much bigger than the last 30, it is right less often: 68 of 100 on 24 December.
+- **Why this rule.** Run backwards over the tickets that one station closed from 3 December 2026 to
+  2 January 2027, the dollars of 1,576 of 1,875 were inside the range (84 of 100) and the hours of
+  1,492 of 1,883 (79 of 100). The type and the sector of the ticket did not make it better.
+  Counting running tickets as "at least so much" made it worse. On a day when many tickets become
+  much bigger than the last 30, it is right less often: 67 of 100 for those begun on 30 December.
 - **Limits.** The closing comes from the Jira copy on this computer; another tracker gets no estimates yet. The range
   is wide, because tickets differ that much.
 

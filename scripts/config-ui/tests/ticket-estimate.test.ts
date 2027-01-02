@@ -46,6 +46,13 @@ test("an estimate is written once and stays as it was, and the real value follow
   expect(readFileSync(estimateFile(env), "utf8").length).toBe(size);
 });
 
+test("work on a ticket that was already closed is no estimate, and a running one without enough finished tickets is counted as that", () => {
+  const env = home(), old = past(20);
+  expect(writeEstimates(env, [...old, work(90, 12, at(5), done(4))], NOW)).toEqual({ lines: 0, tooFew: 0 });
+  expect(writeEstimates(env, [...old.slice(1), work(91, 12, at(5), null)], NOW)).toEqual({ lines: 0, tooFew: 1 });
+  expect(writeEstimates(env, [...old, work(91, 12, at(5), null)], NOW)).toEqual({ lines: 1, tooFew: 0 });
+});
+
 test("the hit rate says right, below and above; dropped, reopened and unpriced work is not mixed in", () => {
   const env = home(), old = past(20);
   const all = (reopened: boolean) => [...old,
