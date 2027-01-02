@@ -9,7 +9,9 @@ case "${1:-}" in
     -h|--help)
         cat <<'EOF'
 check-no-tmp-literal.sh - refuses an added line under scripts/ that names /tmp,
-/var/tmp or /dev/shm. Markdown files are not judged.
+/var/tmp or /dev/shm in a place that could write there. Markdown files are not judged,
+nor is a comment line, a case pattern, a message in quotes, or a quoted text in a test that
+is no folder, no redirect and no argument of a command that creates.
 
 Usage:
   check-no-tmp-literal.sh --range <base> [--tip <ref>]
@@ -83,6 +85,7 @@ git -c core.quotePath=false diff "${revs[@]}" "$renames" --src-prefix=a/ --dst-p
 
 awk -F'\t' -v allowfile="$allow" -v pathre="$PATH_RE" -v list="$list" '
     BEGIN {
+        testre = "(^|/)(test[-_][^/]*|[^/]*[.](test|spec)[.][^/]*)$"
         while ((r = getline row < allowfile) > 0) {
             if (row ~ /^[ \t]*(#|$)/) continue
             split(row, f, "\t")
@@ -90,6 +93,16 @@ awk -F'\t' -v allowfile="$allow" -v pathre="$PATH_RE" -v list="$list" '
         }
         close(allowfile)
         if (r < 0) unreadable = 1
+    }
+    function harmless(p, t,   tmp, said) {
+        if (t ~ /^[ \t]*(#([^!]|$)|\/\/|\/?\*)/) return 1
+        tmp = "(/tmp|/var/tmp|/dev/shm)([^A-Za-z0-9_-]|$)"
+        if (t ~ ("^[ \t]*[(]?[^ \t=\"\x27$()]*" tmp "[^=\"\x27$()]*[)]")) return 1
+        if (t ~ ("(>|=|:-)[ \t]*[\"\x27]?" tmp) || t ~ ("(TMP|TEMP|HOME|[Dd]ir|DIR|[Rr]oot|ROOT)[A-Za-z_]*[\"\x27]?[ \t]*[:,][ \t]*[\"\x27]?" tmp)) return 0
+        if (t ~ /(mktemp|mkdtemp|mkdir|touch|tee|cp|mv|ln|install|cd|pushd|write[A-Za-z]*|append[A-Za-z]*|join|resolve|open)[A-Za-z]*[ \t(]/) return 0
+        said = t; gsub(/"[^"]*"|\x27[^\x27]*\x27/, "", said)
+        if (said ~ tmp || t ~ /[$][(]|`/ && p !~ testre) return 0
+        return p ~ testre || t ~ /^[ \t]*(echo|fail|pass|die|warn|log)[ \t]+["\x27][^"\x27]* /
     }
     function allowed(p, t,   i) {
         for (i = 1; i <= nrow; i++) if (p ~ prx[i] && (lrx[i] == "" || t ~ lrx[i])) return 1
@@ -106,7 +119,7 @@ awk -F'\t' -v allowfile="$allow" -v pathre="$PATH_RE" -v list="$list" '
             if (path != "" && path !~ /\.md$/) {
                 t = substr($0, 2)
                 flat = t; gsub(/\/\/+/, "/", flat)
-                if (flat ~ pathre && !allowed(path, t)) { s = t; sub(/^[ \t]+/, "", s); printf (list == "" ? "%s:%d: literal tmp path: %s\n" : "%s\t%d\t%s\n"), path, ln, s; bad = 1 }
+                if (flat ~ pathre && !harmless(path, flat) && !allowed(path, t)) { s = t; sub(/^[ \t]+/, "", s); printf (list == "" ? "%s:%d: literal tmp path: %s\n" : "%s\t%d\t%s\n"), path, ln, s; bad = 1 }
             }
             ln++
             next
