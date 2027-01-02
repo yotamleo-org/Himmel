@@ -36,7 +36,7 @@ grep -E '^(  PASS  |flow-commit-push: )' "$w/out"
 echo "3. the push-to-main check broken"
 hook="$own/scripts/hooks/check-push-target.sh"
 cp "$hook" "$w/save" || fail "no push-to-main check"
-TEXT='is_main_ref "$PRE_COMMIT_REMOTE_BRANCH" && block_main' awk 'index($0, ENVIRON["TEXT"]) { n++; print ""; next } { print } END { exit n == 1 ? 0 : 1 }' "$w/save" >"$hook" ||
+TEXT='is_protected_ref "$PRE_COMMIT_REMOTE_BRANCH" && block_main' awk 'index($0, ENVIRON["TEXT"]) { n++; print ""; next } { print } END { exit n == 1 ? 0 : 1 }' "$w/save" >"$hook" ||
     fail "the line to break is not there exactly once"
 commit_own broken || fail "fixture commit of the broken check"
 rc=0
