@@ -848,20 +848,17 @@ git -C "$t/repo" branch feat/landed-earlier HEAD~1
 git -C "$t/repo" checkout -q main
 make_gh_stub "$t/stub" "feat/landed:MERGED:301:$landed"
 mkdir -p "$t/bin" "$t/home"
-real="$(command -v git)"
-cat > "$t/bin/git" <<STUB
+real_git="$(command -v git)"
+cat > "$t/bin/git" <<E
 #!/bin/sh
 echo "\$*" >> "$t/git.log"
-[ "\$1" != diff-tree ] || { tee -a "$t/git.log" | "$real" "\$@"; exit; }
-exec "$real" "\$@"
-STUB
+if [ "\$1" = merge-tree ]; then tee -a "$t/merges.log" | "$real_git" "\$@"; exit; fi
+exec "$real_git" "\$@"
+E
 chmod +x "$t/bin/git"
 plain() { (cd "$t/repo" && GH_CMD="$t/stub/gh" bash "$SCRIPT" --base main "$@" 2>&1); }
-again() { : > "$t/git.log"; : > "$t/stub/calls.log"; : > "$t/stub/args.log"; (cd "$t/repo" && HOME="$t/home" PATH="$t/bin:$PATH" UNLANDED_REMEMBER=1 GH_CMD="$t/stub/gh" bash "$SCRIPT" --base main "$@" 2>&1); }
-compared() {
-    { sed -n 's/^diff --binary main\.\.\.//p' "$t/git.log"
-      sed -n 's/^\([0-9a-f]\{40\}\) [0-9a-f]\{40\}$/\1/p' "$t/git.log" | while read -r c; do git -C "$t/repo" for-each-ref --format='%(refname:short)' --points-at "$c" refs/heads; done; } | sort | paste -sd, -
-}
+again() { : > "$t/git.log"; : > "$t/merges.log"; : > "$t/stub/calls.log"; : > "$t/stub/args.log"; (cd "$t/repo" && HOME="$t/home" PATH="$t/bin:$PATH" UNLANDED_REMEMBER=1 GH_CMD="$t/stub/gh" bash "$SCRIPT" --base main "$@" 2>&1); }
+compared() { git -C "$t/repo" for-each-ref --format='%(objectname) %(refname:lstrip=2)' refs/heads/ | awk 'FNR == NR { tip[$NF]; next } $1 in tip { print $2 }' "$t/merges.log" - | sort | paste -sd, -; }
 want="$(plain --tsv)"
 if [ "$(UNLANDED_BUDGET_SECS=0 again --tsv)" = 'PARTIAL 0 5' ]; then pass "remember: a spent budget says PARTIAL"; else fail "remember: spent budget"; fi
 out="$(again --tsv)"
@@ -877,21 +874,21 @@ if [ "$out" = "$(plain --tsv)" ] && [ "$(compared)" = "fix/${kp}-9300-part" ] &&
 git -C "$t/repo" checkout -q feat/kept; commit_dated "$t/repo" 2 kept.md "more"; git -C "$t/repo" checkout -q main
 out="$(again --tsv)"
 if [ "$out" = "$(plain --tsv)" ] && [ "$(compared)" = feat/kept ]; then pass "remember: a new commit on a branch -> only that branch is compared again"; else fail "remember tip: $(compared) -> $out"; fi
-searched() { sed -n 's/^--literal-pathspecs log --no-merges -p \([^ ]*\)\.\.main -- late\.md$/\1/p' "$t/git.log"; }
-commit_dated "$t/repo" 24 late.md one "chore: late"; fork="$(git -C "$t/repo" rev-parse main)"
+searched() { sed -n 's/^.* log --topo-order .* \([0-9a-f]*\)\.\.[0-9a-f]*$/\1/p' "$t/git.log"; }
+before="$(git -C "$t/repo" rev-parse main)"; commit_dated "$t/repo" 24 late.md one "chore: late"
 git -C "$t/repo" checkout -q -b feat/late main; commit_dated "$t/repo" 23 late.md two; git -C "$t/repo" checkout -q main
 commit_dated "$t/repo" 22 late.md three "chore: late"
 out="$(again --tsv)"; first="$(searched)"; seen="$(git -C "$t/repo" rev-parse main)"
 commit_dated "$t/repo" 21 late.md one "chore: late"; commit_dated "$t/repo" 20 late.md two "chore: late"; commit_dated "$t/repo" 19 late.md four "chore: late"
 out="$(again --tsv)"
-if [ "$first" = "$fork" ] && [ "$(searched)" = "$seen" ] && [ "$out" = "$(plain --tsv)" ] && grepq "$(tsv_row "$out" feat/late)" 'patch-id matches'; then pass "remember: a branch compared again looks only through the new commits and finds its patch there"; else fail "remember search: $first then $(searched), want $fork then $seen -> $out"; fi
+if [ "$first" = "$before" ] && [ "$(searched)" = "$seen" ] && [ "$out" = "$(plain --tsv)" ] && grepq "$(tsv_row "$out" feat/late)" 'patch-id matches'; then pass "remember: only the new commits of the base are read, and a branch compared again finds its patch there"; else fail "remember search: $first then $(searched), want $before then $seen -> $out"; fi
 seen="$(git -C "$t/repo" rev-parse main)"; commit_dated "$t/repo" 18 late.md five "chore: late"
 out="$(again --tsv)"
 if [ "$(searched)" = "$seen" ] && [ "$out" = "$(plain --tsv)" ] && grepq "$(tsv_row "$out" feat/late)" 'patch-id matches'; then pass "remember: a patch found earlier stays found"; else fail "remember found: $(searched), want $seen -> $out"; fi
 git -C "$t/repo" checkout -q -b feat/pair main; commit_dated "$t/repo" 17 late.md six; commit_dated "$t/repo" 17 pair.md pair; git -C "$t/repo" checkout -q main
 commit_dated "$t/repo" 16 late.md seven "chore: late"; out="$(again --tsv)"
 commit_dated "$t/repo" 15 late.md eight "chore: late"; out="$(again --tsv)"
-if [ "$(compared)" = feat/late,feat/pair ] && ! grep -q 'log --no-merges -p .* pair\.md' "$t/git.log" && ! grep -qE '^merge-base main feat/pair|^diff .*feat/pair' "$t/git.log" && [ "$out" = "$(plain --tsv)" ]; then pass "remember: no search when no new commit has all files of the branch, and one program reads all differences"; else fail "remember pair: $(compared) -> $out"; fi
+if [ "$(compared)" = feat/late,feat/pair ] && [ "$out" = "$(plain --tsv)" ]; then pass "remember: two branches with one file in common are both compared again"; else fail "remember pair: $(compared) -> $out"; fi
 jq -n --arg o "$(git -C "$t/repo" rev-parse feat/moved)" '[{headRefName:"feat/moved",number:302,state:"OPEN",headRefOid:$o,baseRefName:"main"}]' > "$t/stub/news.json"
 out="$(again --tsv)"
 if grepq "$(tsv_row "$out" feat/moved)" '^ACTIVE.*open PR #302'; then pass "remember: a pull request opened since the last run is seen"; else fail "remember news -> $out"; fi
@@ -909,16 +906,58 @@ out="$(again --tsv)"; first="$(tsv_row "$out" feat/undone | cut -f1)"
 git -C "$t/repo" merge -q --ff-only "$undone"
 out="$(again --tsv)"
 if [ "$first" = LANDED-ELSEWHERE ] && [ "$(tsv_row "$out" feat/undone)" = "$(tsv_row "$(plain --tsv)" feat/undone)" ] && ! grepq "$(tsv_row "$out" feat/undone)" '^LANDED'; then pass "remember: a base that took a part of a branch -> the branch is compared again"; else fail "remember undone: $first -> $out"; fi
+copy="$t/copy/scripts"; mkdir -p "$copy"; cp "$SCRIPT" "$copy/"; cp -R "$(dirname "$SCRIPT")/lib" "$(dirname "$SCRIPT")/doctor" "$copy/"
+own="$SCRIPT"; SCRIPT="$copy/unlanded-work.sh"
+again --tsv >/dev/null; again --tsv >/dev/null; before="$(compared)"
+printf '\n' >> "$copy/doctor/history.mjs"
+out="$(again --tsv)"
+if [ -z "$before" ] && [ -n "$(compared)" ] && [ "$out" = "$(plain --tsv)" ]; then pass "remember: other code than the run before -> every branch is compared again"; else fail "remember code: $before then $(compared) -> $out"; fi
+SCRIPT="$own"
 git -C "$t/repo" checkout -q -b feat/behind main; commit_dated "$t/repo" 14 behind.md one; git -C "$t/repo" checkout -q --detach; commit_dated "$t/repo" 13 behind.md two
-behind="$(git -C "$t/repo" rev-parse feat/behind)"; head="$(git -C "$t/repo" rev-parse HEAD)"; git -C "$t/repo" checkout -q main
+head="$(git -C "$t/repo" rev-parse HEAD)"; git -C "$t/repo" checkout -q main
 jq -n --arg o "$head" '[{headRefName:"feat/behind",number:303,state:"MERGED",headRefOid:$o,baseRefName:"main"}]' > "$t/stub/news.json"
-counted() { grep -c "^rev-list --count $behind \^$head" "$t/git.log"; }
-out="$(again --health)"; first="$(counted)"; out="$out$(again --health)"
-if [ "$first" = 1 ] && [ "$(counted)" = 0 ] && [ -z "$out" ]; then pass "remember: a branch that lies inside its merged pull request is counted once"; else fail "remember inside: $first then $(counted) -> $out"; fi
+out="$(again --health)$(again --health)"
+if [ -z "$out" ]; then pass "remember: a branch that lies inside its merged pull request is no alarm"; else fail "remember inside -> $out"; fi
 git -C "$t/repo" branch feat/beside feat/behind
 jq -n --arg o "$head" --arg p "$(git -C "$t/repo" rev-parse main~1)" '[{headRefName:"feat/behind",number:303,state:"MERGED",headRefOid:$o,baseRefName:"main"},{headRefName:"feat/beside",number:304,state:"MERGED",headRefOid:$p,baseRefName:"main"}]' > "$t/stub/news.json"
 out="$(again --health)"
 if [ "$out" = "LOST-COMMITS feat/beside pr#304 ahead=1" ]; then pass "remember: another branch on the same commit is judged by its own pull request"; else fail "remember beside -> $out"; fi
+rm -rf "$t"
+
+echo "== UNLANDED_REMEMBER: work that main undoes inside a merge commit is no longer called landed =="
+t="$(tmpdir)" || exit 1
+make_repo "$t/repo"; mkdir -p "$t/home"
+git -C "$t/repo" checkout -q -b feat/undone-in-merge main; commit_dated "$t/repo" 50 x.md x
+git -C "$t/repo" checkout -q main; commit_dated "$t/repo" 40 x.md x "chore: x"
+git -C "$t/repo" checkout -q -b side main; commit_dated "$t/repo" 30 side.md side; git -C "$t/repo" checkout -q main
+keep_run() { (cd "$t/repo" && HOME="$t/home" UNLANDED_REMEMBER=1 bash "$SCRIPT" --no-forge --base main --tsv 2>&1); }
+first="$(tsv_row "$(keep_run)" feat/undone-in-merge | cut -f1)"
+git -C "$t/repo" merge -q --no-ff --no-commit side; git -C "$t/repo" rm -qf x.md; git -C "$t/repo" commit -q -m "chore: side without x"
+row="$(tsv_row "$(keep_run)" feat/undone-in-merge)"
+if [ "$first" = LANDED-ELSEWHERE ] && [ -n "$row" ] && ! grepq "$row" '^LANDED'; then pass "remember: undone in a merge commit -> compared again, not landed"; else fail "undone in a merge commit: $first -> $row"; fi
+rm -rf "$t"
+
+echo "== one branch that git cannot merge: it says so, and every other branch keeps its row =="
+t="$(tmpdir)" || exit 1
+make_repo "$t/repo"; commit_dated "$t/repo" 90 both.md $'1\n2\n3\n4\n5' "chore: both"
+for b in a-first b-broken c-after; do
+    git -C "$t/repo" checkout -q -b "feat/$b" main; commit_dated "$t/repo" 50 both.md $'1\n2\n3\n4\n'"$b"
+done
+blob="$(git -C "$t/repo" rev-parse feat/b-broken:both.md)"
+git -C "$t/repo" checkout -q main; commit_dated "$t/repo" 40 both.md $'main\n2\n3\n4\n5' "chore: both again"
+rm -f "$t/repo/.git/objects/${blob:0:2}/${blob:2}"
+out="$(cd "$t/repo" && bash "$SCRIPT" --no-forge --base main --tsv 2>&1)"
+if [ "$(cut -f1,2 <<< "$out" | sort | tr '\t\n' ' ,')" = "UNLANDED-LIVE feat/a-first,UNLANDED-LIVE feat/b-broken,UNLANDED-LIVE feat/c-after," ] && grepq "$(tsv_row "$out" feat/b-broken)" -F 'git could not compare it'; then pass "a branch with a missing file object is named, the others are judged"; else fail "missing file object -> $out"; fi
+rm -rf "$t"
+
+echo "== a GitHub program whose child hangs is stopped at the time limit =="
+t="$(tmpdir)" || exit 1
+make_repo "$t/repo"; git -C "$t/repo" checkout -q -b "feat/e-😀x" main; commit_dated "$t/repo" 5 e.md e; git -C "$t/repo" checkout -q main; commit_dated "$t/repo" 4 e.md e "chore: e"
+printf '#!/bin/sh\n(sleep 30; echo late > "%s") &\nwait\n' "$t/late" > "$t/gh"; chmod +x "$t/gh"
+out="$(cd "$t/repo" && GH_CMD="$t/gh" UNLANDED_FORGE_TIMEOUT=1 bash "$SCRIPT" --base main 2>&1)"
+if [ ! -e "$t/late" ] && grepq "$out" -F 'LANDED-ELSEWHERE=1'; then pass "a hanging GitHub child -> answered without it after the limit"; else fail "hanging GitHub child -> waited for it: $(ls "$t") $out"; fi
+name="$(sed -n 's/^    git branch -D //p' <<< "$out")"
+if [ "$(eval "printf '%s' $name")" = "feat/e-😀x" ]; then pass "the command to drop a branch survives a sign outside the alphabet"; else fail "odd name -> $name"; fi
 rm -rf "$t"
 
 echo "== --health cannot combine with --tsv/--class =="
