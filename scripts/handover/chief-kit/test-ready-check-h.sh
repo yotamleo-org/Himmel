@@ -119,12 +119,14 @@ check "deadline: a cut prints no FAIL row" "$(grep -c '\[FAIL\]\|READY-CHECK FAI
 rm -rf "$tmp/quota"
 mkdir -p "$tmp/st-bin"
 # shellcheck disable=SC2016  # the stub body must expand at run time, not here
-printf '#!/usr/bin/env bash\n[ ! -s "${GH_READ_REFUSED_FILE:-/dev/null}" ] || sleep 60\nexec "%s" "$@"\n' "$(command -v jq)" > "$tmp/st-bin/jq"
+printf '#!/usr/bin/env bash\n[ ! -s "${GH_READ_REFUSED_FILE:-/dev/null}" ] || sleep 600\nexec "%s" "$@"\n' "$(command -v jq)" > "$tmp/st-bin/jq"
 chmod +x "$tmp/st-bin/jq"
-rc=0; out="$(PATH="$tmp/st-bin:$PATH" GH_READ_TIMEOUT=2 READY_CHECK_DEADLINE=40 STUB_OR_SNAP_SLEEP=30 run 2>&1)" || rc=$?
+st_t0=$SECONDS
+rc=0; out="$(PATH="$tmp/st-bin:$PATH" GH_READ_TIMEOUT=2 READY_CHECK_DEADLINE=600 STUB_OR_SNAP_SLEEP=30 run 2>&1)" || rc=$?
+st_took=$((SECONDS - st_t0))
 check "11402: a timed-out read ends the run (exit 2)" "$rc" "2"
 contains "11402: the output names the timed-out read" "$out" "GH-STALL github read timed out"
-notcontains "11402: the run ends on the read, not on the deadline" "$out" "READY_CHECK_DEADLINE"
+check "11402: the run ends on the read, long before the deadline of 600 s (took $st_took s)" "$([ "$st_took" -lt 300 ] && echo yes || echo no)" "yes"
 contains "11402: the marker says stall" "$(cat "$tmp/quota/blocked/$PR.$SHA" 2>/dev/null)" "reason=stall"
 rm -rf "$tmp/quota"
 
