@@ -131,3 +131,18 @@ test("Undo brings back the own value, and does not write down one that came from
   expect(undoOf(rows, [{ ...rows[0], layer: "project.conf" }, { ...rows[1], choice: "/b" }], ok)).toEqual({ "a.b": null, "a.c": "/a" });
   expect(undoOf(rows, [{ ...rows[1], layer: "project.conf", choice: "/b" }], [ok[1]])).toEqual({ "a.c": null });
 });
+
+// Promise: after Undo a project stands as before the save, also in a setting that the saved one changed along with it.
+test("Undo of another ticket system also brings back whether a commit must name a ticket", async () => {
+  for (const [start, pick] of [["", "local"], ["TRACKER=jira\nTICKET_ID_REQUIRED=0\n", "none"]]) {
+    const h = boot();
+    mkdirSync(join(h.game, ".himmel"));
+    writeFileSync(join(h.game, ".himmel", "project.conf"), start);
+    const before = (await h.ask()).j.rows;
+    const saved = (await h.save({ set: { "commit.tracker": pick } })).j;
+    expect(saved.results).toEqual([{ path: "commit.tracker", ok: true }]);
+    const back = (await h.save({ set: undoOf(before, saved.rows, saved.results) })).j;
+    expect(back.results.every((r: any) => r.ok)).toBe(true);
+    for (const path of ["commit.tracker", "commit.ticketIdRequired"]) expect(row(back, path).choice).toBe(row({ rows: before }, path).choice);
+  }
+});

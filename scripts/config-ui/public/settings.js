@@ -13,13 +13,14 @@ export function changesOf(rows, draft) {
   return rows.filter((r) => Object.hasOwn(draft, r.path) && draft[r.path] !== holds(r)).map((r) => ({ row: r, value: draft[r.path] }));
 }
 
-/** What brings the saved rows back to how they stood before. A value that came from elsewhere is not written down again. */
+/** What brings the rows back to how they stood before, also one that changed along with a saved one. A value that came from elsewhere is not written down again. */
 export function undoOf(before, after, results) {
-  const undo = {};
-  for (const { path, ok } of results) {
-    if (!ok) continue;
-    const was = before.find((r) => r.path === path), now = after.find((r) => r.path === path);
-    undo[path] = was.choice !== null && now && was.layer === now.layer ? was.choice : null;
+  const undo = {}, saved = results.filter((r) => r.ok).map((r) => r.path);
+  const written = after.filter((r) => saved.includes(r.path)).map((r) => r.layer);
+  for (const was of before) {
+    const now = after.find((r) => r.path === was.path);
+    if (!now || (!saved.includes(was.path) && now.choice === was.choice && now.layer === was.layer)) continue;
+    undo[was.path] = was.choice !== null && (was.layer === now.layer || written.includes(was.layer)) ? was.choice : null;
   }
   return undo;
 }

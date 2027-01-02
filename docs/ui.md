@@ -145,14 +145,14 @@ This is the full set of `POST` routes, each mapped to the code that handles it:
   the Status page, the bell counts those you have not marked as seen, and **View settings**
   holds the display choices of the Status page. A count reads `?` when the owed ledger cannot be
   read, never zero. The counts are read again every minute while the tab is visible.
-- **Pages**: `#/config` (Configure: five group tiles, Secrets, Review,
+- **Pages**: `#/config` (Configure: six group tiles, Project settings, Secrets, Review,
   Tracker, Project scope and Remote setup, one open at a time. Close the open tile to see **Check this install**.
   Review keeps its six read-only settings under **Timeouts and tiers**. Secrets starts with Account,
   which creates the UI login once on a fresh install. The tile shows
   which secrets are set, never their values; a file-stored secret can be saved or
   removed here; the always-on service saves one only after you log in at `/login`
   (set the login with `bun scripts/config-ui/server.ts --set-login <user>`), an ad-hoc `himmelctl ui` needs no login.
-  Tracker includes **Every commit names a ticket**. In Project scope, use **preview** to see a dry run
+  Whether a commit must name a ticket stands under Project settings. In Project scope, use **preview** to see a dry run
   before changing **Handover root** or **luna vault path**. The old
   `#/setup` route lands on `#/config`, old `#/shift`
   links redirect to `#/status?view=live`, and old `#/report` links redirect to `#/status?view=now`), `#/health` (one verdict:

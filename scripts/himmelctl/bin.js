@@ -5794,16 +5794,16 @@ function cmdConfigReset(keys, args) {
   const dotted = keys.join('.');
   if (Object.prototype.hasOwnProperty.call(RESET_KEYS, dotted)) {
     const key = RESET_KEYS[dotted];
-    const own = COMMIT_KEYS.includes(key) ? readCommitVar(key) : {};
-    const targets = own.layer === 'project.conf' ? [own.file] : behaviourConfigLib.layersSetting(key, envFilePath());
-    if (targets.length === 0) console.log(`${dotted} is not set`);
+    const project = COMMIT_KEYS.includes(key) ? commitProjectConf() : null;
+    const targets = project ? [project].filter(() => readCommitVar(key).layer === 'project.conf') : behaviourConfigLib.layersSetting(key, envFilePath());
+    if (targets.length === 0) console.log(`${dotted} is not set${project ? ' in this project' : ''}`);
     for (const target of targets) {
       if (args.dryRun) {
         console.log(`DRY: remove ${key} (would write to ${target})`);
         continue;
       }
       try {
-        behaviourConfigLib.upsertConfEntries(target, [], key === 'TRACKER' && own.layer === 'project.conf' ? [key, 'TICKET_ID_PATTERN'] : [key]);
+        behaviourConfigLib.upsertConfEntries(target, [], key === 'TRACKER' && project ? [key, 'TICKET_ID_PATTERN'] : [key]);
       } catch (e) {
         console.error(`himmelctl: config reset: could not remove ${key} from ${target}: ${e.message}`);
         return 1;
