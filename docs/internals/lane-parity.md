@@ -125,7 +125,7 @@ guard x lane sub-table below.
 
 The top-level index carries ONE guardrail-firing cell per lane; this
 sub-table expands each non-native lane's proof per invariant deny-guard (the
-six PreToolUse deny-hooks plus the cross-lane write-authority dimension) into
+PreToolUse deny-hooks plus the cross-lane write-authority dimension) into
 a real proving test or `GAP`. `scripts/parity/test-guard-conformance.sh`
 parses this table by its HTML-comment anchor, not its heading text, so the
 anchor is the stable parse key.
