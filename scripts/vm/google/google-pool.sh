@@ -5,6 +5,7 @@
 # shellcheck disable=SC2015,SC2016,SC2029
 set -uo pipefail
 export LC_ALL=C
+if type -P jq >/dev/null 2>&1; then jq() { HOME=/dev/null command jq "$@"; }; fi
 MONEY_STOP=210
 
 USAGE="usage: google-pool.sh run --payload <dir> [--timeout S] [--wait-secs S] [--google-hostkey \"<type> <key>\"] -- <cmd...> | never-boat"

@@ -36,7 +36,7 @@ Rules for the whole job:
 - Change nothing inside a notes vault. Never print a password, key or token, and never open a .env file.
 - When a command needs my password, give me the line to run in my own terminal and wait.
 - When a command fails or shows something you did not expect, stop, show me the exact output and wait.
-- Himmel needs T3 Code, git and at least one agent on this computer, and installs none of them. You are the agent. If git cannot be started from the command line, or T3 Code is not there (no ~/.t3 folder and no t3 command), tell me what to install and where (https://git-scm.com/downloads, https://t3.codes), and stop.
+- Himmel needs T3 Code, git and at least one agent on this computer, and installs none of them. You are the agent. If git cannot be started from the command line, or T3 Code is not there (no ~/.t3 folder, no t3 command and, on a Mac, no T3 Code app in the Applications folder), tell me what to install and where (https://git-scm.com/downloads, https://t3.codes), and stop.
 
 1. Look for an earlier Himmel. Only look: ~/himmel, ~/.himmel, ~/.claude/himmel, and lines that name himmel in ~/.claude/settings.json, ~/.claude/CLAUDE.md and ~/.codex/config.toml.
 Found nothing: go on. Found something: show me what, and ask whether to keep it or to take it out. Keep it: stop here and help me with docs/setup/updating.md of that folder instead.
@@ -49,6 +49,7 @@ Show me what it leaves. Move it to ~/himmel-leftovers only after I agree, and de
 a) Which projects get Himmel?
 b) Only if I have Claude Code, for each one: should a short note of every Claude Code session go into a notes vault (an Obsidian folder)? Which folder, or none? Two projects can have two vaults. Do not guess one.
 c) Only if I named a notes vault in b), once: do I want a local search that can find things in my notes? It downloads about 3 GB and keeps a small server running on this computer. If I say yes, add --with-search to the install command in step 5, and after the install run ~/.local/bin/qmd collection add <the vault> --name <name> once for each vault, with a name of its own, such as notes. It only reads the vault. If I name no vault, leave the search out and tell me that --with-search adds it later.
+d) Once, for all projects: do I want the cross-family code review? Tell me this first, in these words: "Before a merge, a model from a different family than the author reviews the diff, for example Codex reviews what Claude wrote. Models of one family tend to miss the same bugs. It runs once per change; after that only the fixes are reviewed again. If you have only one family, or the other one has used up its allowance, a model of the same family reviews instead." If I have no preference, leave it on.
 Show me the answers as a table and let me confirm them.
 
 3. Get the tools that are missing: node, jq, python3, gitleaks, shfmt. On a Mac, with Homebrew (if it is missing, show me how to install it from https://brew.sh first):
@@ -67,12 +68,14 @@ Preview, and tell me in two sentences what it will change:
     node ~/himmel/scripts/himmelctl/bin.js install --scope project --dry-run
 After my yes, install. The first time can take a quarter of an hour: run it in the background and wait for its end.
     node ~/himmel/scripts/himmelctl/bin.js install --scope project
+Only if I said no to the code review in d):
+    bash ~/himmel/scripts/handover/code-review.sh set review off
 Only if this project has a vault:
     bash ~/himmel/scripts/lib/wire-luna-vault.sh "$PWD/.claude/settings.local.json" <your-vault>
 Commit it. Use the real name of the main branch, and look at the file list first: nothing private in it.
     git switch -c chore/install-himmel
     git add -A
-    git commit -m "chore: install himmel #1"
+    git commit -m "chore: install himmel"
 No remote: finish with the next two lines. With a remote: push the branch and open a pull request instead; I merge it myself in the browser.
     git switch main
     git merge --ff-only chore/install-himmel
@@ -200,7 +203,8 @@ each agent has in this project:
 |---|---|---|
 | Claude Code | The checks are on | Nothing |
 | Codex | The same checks, when Codex or a `.codex` folder is there and Node.js is installed | Open `codex` in the project once, type `/hooks` and approve them. Until then Codex runs without them |
-| Antigravity, Grok Build, Copilot | No Himmel checks | Nothing to approve; the git hooks still check your commits |
+| Grok Build | Nothing of its own. In T3 Code threads with full access it runs the checks of Claude Code: an edit on your main branch is refused, but reading a secrets file and merging are not | Nothing to approve; the git hooks still check your commits |
+| Antigravity, Copilot | No Himmel checks | Nothing to approve; the git hooks still check your commits |
 
 One thing is set up for Claude Code only: harmless commands run without a
 question to you.
@@ -229,17 +233,15 @@ fast-forward either way:
 ```bash
 git switch -c chore/install-himmel
 git add -A
-# the commit-msg gate wants a ticket reference
-git commit -m "chore: install himmel #1"
+git commit -m "chore: install himmel"
 git switch main
 git merge --ff-only chore/install-himmel
 ```
 
-Where those plain hooks run, the commit-msg gate rejects a message with no
-ticket reference. When
-`JIRA_PROJECT_KEY` is unset it accepts `#<number>` (or `LOCAL-<number>`), as
-above. On a repository with no ticket convention, switch the requirement off with
-`TICKET_ID_REQUIRED=0 git commit …` (or set it in `~/.himmel/himmel.conf`, which applies to every project on this machine). On a repository with a branch-protected
+Where those plain hooks run, the commit-msg gate checks the form of the message,
+such as `feat: add a page`. It asks for a ticket only after you chose a ticket
+system: with a Jira key it wants `<KEY>-<number>`, with the local list
+`#<number>` (or `LOCAL-<number>`). On a repository with a branch-protected
 default branch, push the branch and merge it through a PR instead of the
 fast-forward. If the project has an `origin`, the worktree helper cuts new
 worktrees from `origin/main`, so the install commit must reach it first, and
@@ -297,6 +299,17 @@ A merge made another way, in your Git host's web UI or with a raw
 `gh pr merge`, bypasses them and is not checked. To enforce the list on the
 Git host too, turn on the optional branch rules (CODEOWNERS and a required review
 for the listed paths).
+
+## Code review before a merge
+
+Cross-family code review is on after the install: before an agent merges a change, a model of another
+family than the author reviews the diff. To switch it off for this project, run this in its folder:
+
+```bash
+bash ~/himmel/scripts/handover/code-review.sh set review off
+```
+
+The other choices are in [Lead and worker](../guide/lead-and-worker.md#cross-family-code-review).
 
 ## A notes vault for this project (optional)
 
@@ -421,7 +434,7 @@ deal, and most guards have an off switch (see
 | Axis | Choice | What lands | What it requires | What it costs |
 |---|---|---|---|---|
 | **Scope** | `project` | The harness is wired in **this repo's** `.claude/settings.json` | Nothing extra | Everyone who clones the repo inherits it — commit the file deliberately |
-| **Install profile** | `starter` → `core` | 47 items: hooks, git gates, worktree commands, statusline (claude-hud, cache-expiry line on; legacy bash bar stays opt-in/rollback — [tooling-catalog.md](../tooling-catalog.md#claude-statusline-vendored)), marketplace plugins. Opt-in on top: local search (`--with-search`: qmd with small local models, a download of about 3 GB, the himmel search collection and a qmd server left running on port 8181) and the Jira CLI build (`--with-jira`) | `git`, `bash`, `node`, `jq`, `python3`, and `gitleaks` before the first commit; qmd search needs `bun`, which `--with-search` brings if it is missing | When your project has no `.pre-commit-config.yaml`, the plain git hooks the installer places refuse a commit on `main` or `master`, a commit that holds a secret and a commit message with no ticket reference, so commits move to a branch — that is the point, and it is the thing to try on one repo first |
+| **Install profile** | `starter` → `core` | 47 items: hooks, git gates, worktree commands, statusline (claude-hud, cache-expiry line on; legacy bash bar stays opt-in/rollback — [tooling-catalog.md](../tooling-catalog.md#claude-statusline-vendored)), marketplace plugins. Opt-in on top: local search (`--with-search`: qmd with small local models, a download of about 3 GB, the himmel search collection and a qmd server left running on port 8181) and the Jira CLI build (`--with-jira`) | `git`, `bash`, `node`, `jq`, `python3`, and `gitleaks` before the first commit; qmd search needs `bun`, which `--with-search` brings if it is missing | When your project has no `.pre-commit-config.yaml`, the plain git hooks the installer places refuse a commit on `main` or `master` and a commit that holds a secret, so commits move to a branch — that is the point, and it is the thing to try on one repo first |
 | | `luna` | `core` plus the second-brain surface: vault scaffold, qmd index, the clip cadences | `bun`, plus disk for the qmd index | A vault you now have to maintain; the cadences run on a schedule |
 | | `operator` / `custom` | `all` (57 items) / whatever you answer | Everything above | The maintainer's full machine — not an adopter starting point |
 | **Release channel** | unset (no recorded channel) | `git pull --ff-only` on your branch | Nothing | You track the tip, including work in progress — this is the *fallback*, not what a fresh install records |
@@ -482,11 +495,10 @@ himmel's gates encode himmel's own conventions. Five of them may not fit your
 repo unchanged. Each is *what it assumes → how to change it → how to turn it
 off*.
 
-**1. Ticket IDs in commit messages.** `check-commit-msg.sh` requires every
-commit subject to reference a ticket. It assumes a Jira-style key: with
-`JIRA_PROJECT_KEY` set, the pattern is `<KEY>-<number>`; with no key set it
-falls back to `#<number>`, which is a GitHub issue reference and probably
-already right for you. To use your own convention, set `TICKET_ID_PATTERN` to an
+**1. Ticket IDs in commit messages.** Once you chose a ticket system,
+`check-commit-msg.sh` requires every commit subject to reference a ticket. With
+`JIRA_PROJECT_KEY` set, the pattern is `<KEY>-<number>`; with `TRACKER=local` it
+is `#<number>`. With nothing chosen it asks for none. To use your own convention, set `TICKET_ID_PATTERN` to an
 extended-regex. To switch it off entirely, set `TICKET_ID_REQUIRED=0`. The
 conventional-commit shape is still enforced, only the ticket reference is
 dropped.

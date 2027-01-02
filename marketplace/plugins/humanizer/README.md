@@ -1,7 +1,7 @@
 # humanizer@himmel
 
 One opt-in skill vendored from [`blader/humanizer`](https://github.com/blader/humanizer)
-at `a32f24407364c74c812b43c15926d638bee1e072` (MIT, (c) 2025 Siqi Chen).
+at `4440bf266fc1958ed52729e830c0c9139f6dbfc3` (MIT, (c) 2025 Siqi Chen).
 Inventory and deviation: [`VENDORED.md`](VENDORED.md).
 
 | Skill | Use |

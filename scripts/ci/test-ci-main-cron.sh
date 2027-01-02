@@ -16,8 +16,8 @@ night="$(strip "$NIGHT_YML")"
 
 on_block="$(awk '/^on:/ {f=1; next} f && /^[^ ]/ {f=0} f' <<< "$stripped")"
 triggers="$(sed -n 's/^  \([a-z_]*\):.*/\1/p' <<< "$on_block" | sort | tr '\n' ' ')"
-if [ "$triggers" = "workflow_dispatch " ]; then ok "ci.yml starts by workflow_dispatch only"
-else bad "ci.yml triggers are '$triggers', expected workflow_dispatch"; fi
+if [ "$triggers" = "merge_group workflow_dispatch " ]; then ok "ci.yml starts by workflow_dispatch and for a merge queue only"
+else bad "ci.yml triggers are '$triggers', expected merge_group and workflow_dispatch"; fi
 full_on="$(strip "$FULL_YML" | awk '/^on:/ {f=1; next} f && /^[^ ]/ {f=0} f')"
 if [ "$(sed -n 's/^  \([a-z_]*\):.*/\1/p' <<< "$full_on" | sort | tr '\n' ' ')" = "push schedule " ] && grep -q '^    branches: \[main\]$' <<< "$full_on"; then
   ok "main-full.yml starts on a push to main and by schedule"

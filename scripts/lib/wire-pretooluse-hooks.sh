@@ -3,6 +3,7 @@
 # settings.json idempotently (HIMMEL install/uninstall symmetry). The
 # PreToolUse hooks are wired, each as its own matcher stanza.
 set -euo pipefail
+if ! { [ -r "${BASH_SOURCE[0]%/*}/../hooks/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/../hooks/lib/hook-jq.sh"; } 2>/dev/null; then echo "wire-pretooluse-hooks.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 
 # shellcheck disable=SC2016  # a jq program: $p/$pfx/$rel are jq bindings, not shell expansions
 WIRE_HOOK_CMD_JQ='

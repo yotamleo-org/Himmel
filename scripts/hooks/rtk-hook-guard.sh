@@ -35,6 +35,7 @@
 # only when it carries a permissionDecision (see above).
 # git-env-ok: the hook runs no git; it only matches the word in command text.
 set -uo pipefail
+if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh"; } 2>/dev/null; then echo "rtk-hook-guard.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 
 payload=$(cat 2>/dev/null || true)
 [ -n "$payload" ] || exit 0

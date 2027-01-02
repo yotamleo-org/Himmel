@@ -86,7 +86,6 @@ SHELL:scripts/hooks/check-update-available.sh
 SHELL:scripts/hooks/check-uv-lock.sh
 SHELL:scripts/hooks/detect-dirty-primary.sh
 SHELL:scripts/hooks/end-session-wiki.sh
-SHELL:scripts/hooks/guard-pr-check-literal.sh
 SHELL:scripts/hooks/inject-doc-freshness.sh
 SHELL:scripts/hooks/inject-initiative.sh
 SHELL:scripts/hooks/inject-where-are-we.sh

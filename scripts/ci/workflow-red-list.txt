@@ -29,6 +29,7 @@ snyk-weekly
 jira-live
 install-daily
 Core
+Core release
 Control plane
 config-ui e2e
 test-record
