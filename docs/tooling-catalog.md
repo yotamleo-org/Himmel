@@ -1435,8 +1435,10 @@ no resident poller and no tokens. Pure bash + `gh` +
   keeps `last.tsv` / `alerted.tsv` / `counts` under
   `~/.himmel/state/doctor-cadence/` (`himmel-doctor.sh` itself
   judges the primary checkout from any cwd and a full run there writes
-  `last.tsv` + `counts` together; `--root <path>` judges another checkout and
-  writes nothing). A FAIL, or a WARN id absent from `alerted.tsv` (the set this
+  `last.tsv` + `counts` together, and every answer to `report.json`, which the
+  page and the chief's tick read instead of running the doctor again; a run with
+  `--only` renews its rows there, an update removes the file; `--root <path>`
+  judges another checkout and writes nothing). A FAIL, or a WARN id absent from `alerted.tsv` (the set this
   script last alerted on; an ad-hoc doctor run never moves it), goes to Telegram through `scripts/luna/cadence-alert.sh`; the
   first-ever run is a baseline (FAILs only); a doctor that prints no Summary
   line alerts too. `hud-custom-lines.sh` shows `himmel-doctor  N FAIL  M WARN` from

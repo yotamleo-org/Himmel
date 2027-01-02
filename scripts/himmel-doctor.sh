@@ -136,7 +136,8 @@ else C_RED=""; C_YEL=""; C_GRN=""; C_DIM=""; C_0=""; fi
 n_fail=0; n_warn=0; n_info=0
 BODY="$(mktemp)"
 KEYS="$(mktemp "${TMPDIR:-/tmp}/himmel-doctor-keys.XXXXXX")" || { echo "himmel-doctor: mktemp failed" >&2; exit 2; }
-trap 'rm -f "$BODY" "$KEYS"' EXIT
+ROWS="$(mktemp "${TMPDIR:-/tmp}/himmel-doctor-rows.XXXXXX")" || { echo "himmel-doctor: mktemp failed" >&2; exit 2; }
+trap 'rm -f "$BODY" "$KEYS" "$ROWS"' EXIT
 printf '## himmel-doctor findings (%s)\n\n' "$(uname -s 2>/dev/null || echo ?)" >> "$BODY"
 
 ledger_registry_path() {
@@ -176,6 +177,7 @@ emit() {
         [ -n "$remedy" ] && printf '       %s→ %s%s\n' "$C_DIM" "$remedy" "$C_0"
     fi
     case "$sev" in FAIL|WARN) printf '%s %s\n' "$sev" "$id" >> "$KEYS" ;; esac
+    printf '%s\037%s\037%s\037%s\037%s\036' "$sev" "$id" "$msg" "$remedy" "$scope" >> "$ROWS"
     if [ "$sev" != OK ]; then printf -- '- **%s** %s: %s\n  - → %s\n' "$sev" "$id" "$msg" "$remedy" >> "$BODY"; fi
 }
 
@@ -6388,7 +6390,7 @@ if [ -f "$REPO_ROOT/scripts/lib/timeout-bin.sh" ]; then
     # shellcheck disable=SC1091
     { . "$REPO_ROOT/scripts/lib/timeout-bin.sh"; } 2>/dev/null || _TIMEOUT_BIN=""
 fi
-trap 'rm -f "$BODY" "$KEYS"; [ -z "$HEAVY_DIR" ] || rm -rf "$HEAVY_DIR"' EXIT
+trap 'rm -f "$BODY" "$KEYS" "$ROWS"; [ -z "$HEAVY_DIR" ] || rm -rf "$HEAVY_DIR"' EXIT
 
 run_check() { doctor_wants "$1" || return 0; "$2"; }
 
@@ -6406,7 +6408,7 @@ run_heavy() {
     rows="$HEAVY_DIR/$id.rows"
     local -a budget=()
     case "$id" in C23|C42) budget=(env "UNLANDED_BUDGET_SECS=$((HEAVY_T * 2 / 3))") ;; esac
-    ${budget[@]+"${budget[@]}"} "$_TIMEOUT_BIN" -k 2 "$HEAVY_T" bash "$SELF_DIR/$(basename "${BASH_SOURCE[0]:-$0}")" \
+    HIMMEL_DOCTOR_PART=1 ${budget[@]+"${budget[@]}"} "$_TIMEOUT_BIN" -k 2 "$HEAVY_T" bash "$SELF_DIR/$(basename "${BASH_SOURCE[0]:-$0}")" \
         --only "$id" --json --no-color --root "$REPO_ROOT" >"$rows" 2>/dev/null </dev/null &
     HEAVY_JOBS="$HEAVY_JOBS$!|$id|$label|$rows"$'\n'
 }
@@ -6655,10 +6657,14 @@ heavy_join
 echo
 printf 'Summary: %s%d FAIL%s  %s%d WARN%s  %s%d INFO%s\n' "$C_RED" "$n_fail" "$C_0" "$C_YEL" "$n_warn" "$C_0" "$C_DIM" "$n_info" "$C_0"
 
-if [ "$REPO_ROOT" = "$STATION_ROOT" ] && [ "${DOCTOR_OBSERVABILITY_SKIP:-0}" != 1 ] && [ "${DOCTOR_ORPHAN_SCAN_SKIP:-0}" != 1 ] && [ -z "$ONLY" ] && [ "$HEAVY_INCOMPLETE" = 0 ]; then
+if [ "$REPO_ROOT" = "$STATION_ROOT" ] && [ "${DOCTOR_OBSERVABILITY_SKIP:-0}" != 1 ] && [ "${DOCTOR_ORPHAN_SCAN_SKIP:-0}" != 1 ] && [ -z "${HIMMEL_DOCTOR_PART:-}" ]; then
     # shellcheck source=doctor-counts.sh
     . "$SELF_DIR/doctor-counts.sh"
-    doctor_state_publish "${HIMMEL_DOCTOR_STATE_DIR:-${HOME:-}/.himmel/state/doctor-cadence}" "$KEYS" "$n_fail" "$n_warn" || true
+    state_dir="${HIMMEL_DOCTOR_STATE_DIR:-${HOME:-}/.himmel/state/doctor-cadence}"
+    doctor_report_save "$state_dir" "$ROWS" "$ONLY" || echo "himmel-doctor: the answers could not be saved in $state_dir" >&2
+    if [ -z "$ONLY" ] && [ "$HEAVY_INCOMPLETE" = 0 ]; then
+        doctor_state_publish "$state_dir" "$KEYS" "$n_fail" "$n_warn" || true
+    fi
 fi
 
 if [ "$DO_FILE" = 1 ] && [ $((n_fail+n_warn+n_info)) -gt 0 ]; then

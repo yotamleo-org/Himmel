@@ -568,19 +568,16 @@ TICK_STALL_TTL_MIN minutes (default 5, 0 = off) in TICK_STALL_CACHE. chief-wait.
 per new conflict or no-ci token and keeps its saved set on ?.
 
 doctor=<id>[,<id>...] is the WARN and FAIL check ids of `himmel-doctor.sh --json`,
-sorted. Absent when the doctor is clean, TICK_DOCTOR_TTL_MIN is 0 or the doctor script
-(TICK_DOCTOR_CMD, default $REPO/scripts/himmel-doctor.sh) is missing. The doctor is slow, so the
-ids are cached TICK_DOCTOR_TTL_MIN minutes (default 30) in TICK_DOCTOR_CACHE, a failed run too: it
-reads the last cached ids, else ?. A cold run outlasts the 120 s a tick gets, so it runs detached:
-a tick waits up to TICK_DOCTOR_WAIT_SEC (default 3) for it, else answers from the cache and the
-next tick folds the finished run in. chief-wait.sh wakes once per id new to its marker and keeps its
-saved set on ?.
+sorted, as the last run saved them (TICK_DOCTOR_REPORT, default
+~/.himmel/state/doctor-cadence/report.json); the tick starts no run of its own. Absent when the doctor
+is clean, TICK_DOCTOR_TTL_MIN is 0 or there is no report; ? when it cannot be read or its last full run
+is more than 26 hours old. chief-wait.sh wakes once per id new to its marker and keeps its saved set on ?.
 
 `ACTION unsigned-design <KEY> (<document>): ...` is one line per design a WARN row of the doctor's
 C119 check names (a design marked READY-TO-SIGN with no sign record); `ACTION unsigned-build <KEY> (...)` is
 the same for C120 (an open core ticket in phase:build with no sign record). Route each to the live
 signing chief, else the main chief. The tick runs `himmel-doctor.sh --only C119,C120 --json` (the
-script TICK_UNSIGNED_CMD, default the doctor above) each wake, bounded by tick_bound 20 s, and
+script TICK_UNSIGNED_CMD, default $REPO/scripts/himmel-doctor.sh) each wake, bounded by tick_bound 20 s, and
 only while TICK_DOCTOR_TTL_MIN is above 0; a doctor overflow item `+N more` prints as one line, `ACTION unsigned-design: +N more (...)`;
 a doctor that errors, times out or is missing prints nothing. OK and INFO rows print nothing.
 
@@ -4675,55 +4672,14 @@ if [ "$prs" != none ] && { [ -n "${TICK_STALL_PROBE:-}" ] || [ "$pr_repo" = "$RE
     case "$stall_val" in ""|*[!0-9a-z:,?-]*) ;; *) stall_tail=" stall=$stall_val" ;; esac
 fi
 doctor_tail=""
-doctor_cmd="${TICK_DOCTOR_CMD:-$REPO/scripts/himmel-doctor.sh}"
-doctor_cache="${TICK_DOCTOR_CACHE:-${TICK_STATE_DIR:-${HOME:-/tmp}/.himmel/state}/tick-doctor.cache}"
+doctor_report="${TICK_DOCTOR_REPORT:-${HIMMEL_DOCTOR_STATE_DIR:-${HOME:-/tmp}/.himmel/state/doctor-cadence}/report.json}"
 case "${TICK_DOCTOR_TTL_MIN:-30}" in ""|*[!0-9]*) doctor_ttl=30 ;; *) doctor_ttl=$((10#${TICK_DOCTOR_TTL_MIN:-30})) ;; esac
-if [ "$doctor_ttl" -gt 0 ] && [ -f "$doctor_cmd" ] && command -v jq >/dev/null 2>&1; then
-    doctor_val="?"
-    # swallow-ok: an unreadable cache reads as unknown
-    [ -f "$doctor_cache" ] && doctor_val="$(cat "$doctor_cache" 2>/dev/null)"
-    doctor_fresh=""
-    # swallow-ok: an unreadable cache reads as stale and the doctor runs
-    [ -f "$doctor_cache" ] && [ -n "$(find "$doctor_cache" -mmin "-$doctor_ttl" 2>/dev/null)" ] && doctor_fresh=1
-    doctor_harvest() {
-        local doctor_claim="$doctor_cache.rc.$$"
-        mv "$doctor_cache.rc" "$doctor_claim" 2>/dev/null || return 0
-        doctor_rc="$(cat "$doctor_claim" 2>/dev/null)"  # swallow-ok: an unreadable rc reads as a failed run
-        rm -f "$doctor_claim"
-        doctor_rows="$(sed -n '/^{/p' "$doctor_cache.out" 2>/dev/null)"  # swallow-ok: a missing output reads as no rows
-        case "$doctor_rc" in
-            0|1) if [ -n "$doctor_rows" ] && doctor_ids="$(printf '%s\n' "$doctor_rows" | jq -r 'select(type == "object" and (.sev == "WARN" or .sev == "FAIL")) | .id' 2>/dev/null)"; then  # swallow-ok: unparsable rows keep the last cached value
-                     doctor_val="$(printf '%s\n' "$doctor_ids" | sed '/^$/d' | LC_ALL=C sort -u | paste -sd, -)"
-                 fi ;;
-        esac
-        { mkdir -p "${doctor_cache%/*}" && printf '%s' "$doctor_val" > "$doctor_cache.$$" && mv "$doctor_cache.$$" "$doctor_cache"; } 2>/dev/null || true
-        rm -f "$doctor_cache.out"
-        doctor_fresh=1
-    }
-    if [ -z "$doctor_fresh" ]; then
-        doctor_harvest
-    fi
-    if [ -z "$doctor_fresh" ]; then
-        mkdir -p "${doctor_cache%/*}" 2>/dev/null
-        [ -z "$(find "$doctor_cache.run" -maxdepth 0 -mmin +15 2>/dev/null)" ] || rmdir "$doctor_cache.run" 2>/dev/null  # swallow-ok: a run directory that cannot be cleared only keeps the old value
-        if mkdir "$doctor_cache.run" 2>/dev/null; then
-            rm -f "$doctor_cache.rc"
-            # gnu-ok: console kit is Linux-only (setsid, timeout -k)
-            # shellcheck disable=SC2016  # $1 and $2 expand in the inner shell, not here
-            tick_detach setsid bash -c 'timeout -k 5 600 bash "$1" --json --no-color </dev/null >"$2.out" 2>/dev/null; echo $? >"$2.rc"; rmdir "$2.run"' _ "$doctor_cmd" "$doctor_cache" >/dev/null
-        fi
-        case "${TICK_DOCTOR_WAIT_SEC:-3}" in ""|*[!0-9]*) doctor_wait=3 ;; *) doctor_wait=$((10#${TICK_DOCTOR_WAIT_SEC:-3})) ;; esac
-        doctor_polls=0
-        while [ ! -f "$doctor_cache.rc" ] && [ -d "$doctor_cache.run" ] && [ "$doctor_polls" -lt $((doctor_wait * 5)) ]; do
-            sleep 0.2  # gnu-ok: fractional sleep on the Linux-only console kit
-            doctor_polls=$((doctor_polls + 1))
-        done
-        doctor_harvest
-    fi
+if [ "$doctor_ttl" -gt 0 ] && [ -f "$doctor_report" ] && command -v jq >/dev/null 2>&1; then
+    doctor_val="$(jq -r 'if now - (.at | fromdate) > 26 * 3600 then "?" else [.rows[] | select(.sev == "WARN" or .sev == "FAIL") | .id] | unique | join(",") end' "$doctor_report")" || doctor_val="?"
     case "$doctor_val" in ""|*[!0-9A-Za-z_,?.-]*) ;; *) doctor_tail=" doctor=$doctor_val" ;; esac
 fi
 unsigned_lines=""
-unsigned_cmd="${TICK_UNSIGNED_CMD:-$doctor_cmd}"
+unsigned_cmd="${TICK_UNSIGNED_CMD:-$REPO/scripts/himmel-doctor.sh}"
 if [ "$doctor_ttl" -gt 0 ] && [ -f "$unsigned_cmd" ] && command -v jq >/dev/null 2>&1; then
     # swallow-ok: a doctor that errors, times out or prints no rows reads as nothing to say
     unsigned_rows="$(timeout -k 2 "$(tick_bound 20)" bash "$unsigned_cmd" --only C119,C120 --json --no-color </dev/null 2>/dev/null | sed -n '/^{/p')" || unsigned_rows=""  # gnu-ok: console kit is Linux-only

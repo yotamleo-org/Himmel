@@ -5506,6 +5506,9 @@ for step in "${UPD_TAIL[@]}"; do
     upd_run_step "$step"
 done
 
+# The doctor's saved answers are from before this update; without them the next look at them runs it once.
+rm -f "${HIMMEL_DOCTOR_STATE_DIR:-${HOME:-}/.himmel/state/doctor-cadence}/report.json"
+
 _note_services
 print_status_table
 

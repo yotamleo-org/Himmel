@@ -582,49 +582,24 @@ ST_COUNT="$st6049/count" TICK_STALL_PROBE="$st6049/probe" TICK_STALL_CACHE="$st6
 ST_COUNT="$st6049/count" TICK_STALL_PROBE="$st6049/probe" TICK_STALL_CACHE="$st6049/cache" TICK_STALL_TTL_MIN=60 bash "$SUT" >/dev/null 2>&1
 same 'two ticks inside the TTL run the probe once' "$(wc -l < "$st6049/count" | tr -d ' ')" '1'
 
-dr7849="$W/doctor7849"
-mkdir -p "$dr7849"
-# shellcheck disable=SC2016  # the stub's own $vars expand when it runs, not here
-printf '%s\n' '#!/bin/sh' 'echo run >> "$DR_COUNT"' '[ -n "$DR_SLEEP" ] && sleep "$DR_SLEEP"' 'if [ -n "$DR_FAIL" ]; then echo "doctor crashed" >&2; exit 3; fi' \
-    'echo "himmel-doctor — Linux — checkout: /x"; echo' \
-    'if [ -n "$DR_CLEAN" ]; then echo "{\"sev\":\"OK\",\"id\":\"C1\",\"msg\":\"fine\",\"remedy\":\"\"}"; echo; echo "Summary: 0 FAIL  0 WARN  0 INFO"; exit 0; fi' \
-    'echo "{\"sev\":\"OK\",\"id\":\"C1-guardrail\",\"msg\":\"fine\",\"remedy\":\"\"}"' \
-    'echo "{\"sev\":\"WARN\",\"id\":\"C77-bridge-stale\",\"msg\":\"stale\",\"remedy\":\"restart\"}"' \
-    'echo "{\"sev\":\"INFO\",\"id\":\"C45-qmd-daemon\",\"msg\":\"note\",\"remedy\":\"\"}"' \
-    'echo "{\"sev\":\"FAIL\",\"id\":\"C16-hooks\",\"msg\":\"missing\",\"remedy\":\"setup\"}"' \
-    'echo; echo "Summary: 1 FAIL  1 WARN  1 INFO"; exit 1' > "$dr7849/doctor"
-chmod +x "$dr7849/doctor"
-t7849() { rm -f "$dr7849/cache"; DR_COUNT="$dr7849/count" TICK_DOCTOR_CMD="$dr7849/doctor" TICK_DOCTOR_CACHE="$dr7849/cache" TICK_DOCTOR_TTL_MIN="${TTL7849:-30}" bash "$SUT" "$@" 2>/dev/null; }
+dr15031="$W/doctor15031"
+mkdir -p "$dr15031"
+dr_save() { jq -n --argjson age "$1" --argjson rows "$2" '{at: (now - $age | floor | todate), rows: $rows}' > "$dr15031/report.json"; }
+t15031() { TICK_DOCTOR_REPORT="$dr15031/report.json" bash "$SUT" "$@" 2>/dev/null; }
 doctor_of() { sed -nE 's/.* doctor=([^ ]*).*/\1/p'; }
-same 'doctor= lists the WARN and FAIL ids, sorted, and leaves OK and INFO out' "$(t7849 | doctor_of)" 'C16-hooks,C77-bridge-stale'
-contains 'verbose labels the doctor field' "$(t7849 --verbose)" 'doctor: C16-hooks,C77-bridge-stale'
-same 'a clean doctor leaves doctor= off the line' "$(DR_CLEAN=1 t7849 | doctor_of)" ''
-same 'a failing doctor with nothing cached reads doctor=?' "$(DR_FAIL=1 t7849 | doctor_of)" '?'
-same 'TTL 0 turns the doctor probe off' "$(TTL7849=0 t7849 | doctor_of)" ''
-rm -f "$dr7849/count" "$dr7849/cache"
-DR_COUNT="$dr7849/count" TICK_DOCTOR_CMD="$dr7849/doctor" TICK_DOCTOR_CACHE="$dr7849/cache" bash "$SUT" >/dev/null 2>&1
-same 'the second tick inside the TTL serves the cached ids' "$(DR_FAIL=1 DR_COUNT="$dr7849/count" TICK_DOCTOR_CMD="$dr7849/doctor" TICK_DOCTOR_CACHE="$dr7849/cache" bash "$SUT" 2>/dev/null | doctor_of)" 'C16-hooks,C77-bridge-stale'
-same 'two ticks inside the TTL run the doctor once' "$(wc -l < "$dr7849/count" | tr -d ' ')" '1'
-portable_touch_ago 180 "$dr7849/cache"
-same 'a failing doctor after the TTL emits the last cached ids' "$(DR_FAIL=1 DR_COUNT="$dr7849/count" TICK_DOCTOR_CMD="$dr7849/doctor" TICK_DOCTOR_CACHE="$dr7849/cache" bash "$SUT" 2>/dev/null | doctor_of)" 'C16-hooks,C77-bridge-stale'
-same 'a missing doctor script leaves doctor= off the line' "$(TICK_DOCTOR_CMD="$dr7849/no-such-doctor" TICK_DOCTOR_CACHE="$dr7849/none" bash "$SUT" 2>/dev/null | doctor_of)" ''
-rm -f "$dr7849/count" "$dr7849/slow".*
-DR_SLEEP=3 DR_COUNT="$dr7849/count" TICK_DOCTOR_WAIT_SEC=1 TICK_DOCTOR_CMD="$dr7849/doctor" TICK_DOCTOR_CACHE="$dr7849/slow" bash "$SUT" > "$dr7849/slow-line" 2>/dev/null
-same 'a doctor slower than the wait budget reads doctor=? on that tick' "$(doctor_of < "$dr7849/slow-line")" '?'
-sleep 5
-same 'the next tick folds in the finished slow run' "$(DR_COUNT="$dr7849/count" TICK_DOCTOR_WAIT_SEC=1 TICK_DOCTOR_CMD="$dr7849/doctor" TICK_DOCTOR_CACHE="$dr7849/slow" bash "$SUT" 2>/dev/null | doctor_of)" 'C16-hooks,C77-bridge-stale'
-same 'the slow run was started once, not once per tick' "$(wc -l < "$dr7849/count" | tr -d ' ')" '1'
-rm -f "$dr7849/dflt" "$dr7849/dflt".*
-DR_SLEEP=5 DR_COUNT="$dr7849/dflt-count" TICK_DOCTOR_CMD="$dr7849/doctor" TICK_DOCTOR_CACHE="$dr7849/dflt" bash "$SUT" > "$dr7849/dflt-line" 2>/dev/null
-same 'the default wait does not hold the tick for a 5 s doctor' "$(doctor_of < "$dr7849/dflt-line")" '?'
-rm -rf "$dr7849/count" "$dr7849/held".*
-mkdir "$dr7849/held.cache.run"
-DR_COUNT="$dr7849/count" TICK_DOCTOR_WAIT_SEC=1 TICK_DOCTOR_CMD="$dr7849/doctor" TICK_DOCTOR_CACHE="$dr7849/held.cache" bash "$SUT" > "$dr7849/held-line" 2>/dev/null
-same 'a live run directory keeps a second tick from starting a run' "$(cat "$dr7849/count" 2>/dev/null | wc -l | tr -d ' ')" '0'
-same 'a tick waiting on a run another tick holds reads doctor=?' "$(doctor_of < "$dr7849/held-line")" '?'
-portable_touch_ago 20 "$dr7849/held.cache.run"
-DR_COUNT="$dr7849/count" TICK_DOCTOR_CMD="$dr7849/doctor" TICK_DOCTOR_CACHE="$dr7849/held.cache" bash "$SUT" > "$dr7849/lost-line" 2>/dev/null
-same 'a run directory older than 15 minutes is a lost run and a new one starts' "$(doctor_of < "$dr7849/lost-line")" 'C16-hooks,C77-bridge-stale'
+dr_rows='[{"sev":"OK","id":"C1-guardrail"},{"sev":"WARN","id":"C77-bridge-stale"},{"sev":"INFO","id":"C45-qmd-daemon"},{"sev":"FAIL","id":"C16-hooks"},{"sev":"WARN","id":"C77-bridge-stale"}]'
+dr_save 3600 "$dr_rows"
+same 'doctor= lists the saved WARN and FAIL ids once, sorted, and leaves OK and INFO out' "$(t15031 | doctor_of)" 'C16-hooks,C77-bridge-stale'
+contains 'verbose labels the doctor field' "$(t15031 --verbose)" 'doctor: C16-hooks,C77-bridge-stale'
+same 'TTL 0 turns the doctor field off' "$(TICK_DOCTOR_TTL_MIN=0 t15031 | doctor_of)" ''
+dr_save 3600 '[{"sev":"OK","id":"C1"}]'
+same 'a clean doctor leaves doctor= off the line' "$(t15031 | doctor_of)" ''
+dr_save 97200 "$dr_rows"
+same 'answers of 27 hours ago read doctor=?' "$(t15031 | doctor_of)" '?'
+echo '{"at":' > "$dr15031/report.json"
+same 'answers that cannot be read read doctor=?' "$(t15031 | doctor_of)" '?'
+rm -f "$dr15031/report.json"
+same 'no saved answers leave doctor= off the line' "$(t15031 | doctor_of)" ''
 
 us11812="$W/unsigned11812"
 mkdir -p "$us11812"
@@ -684,22 +659,6 @@ stub_niced_10_below_suite9342() {
     case "$got" in '' | *[!0-9-]*) return 1 ;; esac
     [ "$got" -ge "$want" ]
 }
-dr9342="$W/dr9342"; mkdir -p "$dr9342"
-printf '%s\n' '#!/usr/bin/env bash' "$nice9342" "[ -z \"\${SPIN:-}\" ] || { $spin9342; }" \
-    'echo "{\"sev\":\"WARN\",\"id\":\"C9-spin\",\"msg\":\"m\",\"remedy\":\"r\"}"; exit 0' > "$dr9342/doctor"
-chmod +x "$dr9342/doctor"
-dr_run9342() { rm -f "$dr9342/cache".*; rm -rf "$dr9342/cache.run"; cpu9342 "$dr9342/line" env SPIN="$1" TICK_DOCTOR_WAIT_SEC=30 TICK_DOCTOR_CMD="$dr9342/doctor" TICK_DOCTOR_CACHE="$dr9342/cache" bash "$SUT"; }
-rm -f "$dr9342/cache"
-dr_base9342="$(dr_run9342 '')"
-same 'the control tick harvests the doctor run' "$(doctor_of < "$dr9342/line")" 'C9-spin'
-rm -f "$dr9342/cache"
-rm -f "$dr9342/nice"
-dr_spin9342="$(NICE_OUT="$dr9342/nice" dr_run9342 1)"
-same 'the spinning doctor run is harvested in the tick' "$(doctor_of < "$dr9342/line")" 'C9-spin'
-if stub_niced_10_below_suite9342 "$dr9342/nice"; then pass 'the detached doctor run is niced below the tick'; else fail "the detached doctor run was not niced below the tick (nice '$(cat "$dr9342/nice" 2>/dev/null)')"; fi
-same 'the doctor launch prints no pid line on the tick stdout' "$(grep -c '^[0-9][0-9]*$' "$dr9342/line")" '0'
-if [ $((dr_spin9342 - dr_base9342)) -lt 1000 ]; then pass 'a harvested doctor run adds none of its CPU to the tick'; else fail "a harvested doctor run added $((dr_spin9342 - dr_base9342)) ms of CPU to the tick (spin ${dr_spin9342} ms, control ${dr_base9342} ms)"; fi
-
 cg9342="$W/cg9342"; mkdir -p "$cg9342"
 printf '%s\n' '#!/usr/bin/env bash' "$nice9342" "[ -z \"\${SPIN:-}\" ] || { $spin9342; }" 'echo ciguard=ok' > "$cg9342/probe"
 chmod +x "$cg9342/probe"
