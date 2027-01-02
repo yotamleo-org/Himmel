@@ -3713,8 +3713,12 @@ joins main is no new version. Critical, major and minor points stand in a file
 under `<git-common-dir>/cr-coderabbit-points/`; one message with only our own
 words names it to the T3 thread that opened the pull request. When no open thread
 owns it, that message is one line in the chief's inbox, which wakes nobody; without that inbox file it
-looks at nothing and the alert says so. The look is no check,
-holds nothing back, and is neither reader nor judge. When changes waited and no look ended for a day, the Status page shows
+looks at nothing and the alert says so. The look is no check
+and is neither reader nor judge: nobody waits for one that did not happen. A point it did find is dealt
+with before the merge. `node scripts/cr/coderabbit-green.mjs open <number> <full commit>` names every
+point of this version that is neither repaired nor answered, and every open CodeRabbit thread on GitHub
+(exit 1; 0 when there is none, 2 when it cannot be read). `… answer <number> <full commit> <point> "<reason>"`
+answers one; the answer also counts after a join of main, and a changed version counts as repaired. When changes waited and no look ended for a day, the Status page shows
 the alert `coderabbit-look`; the next good pass ends it. Without the command, or
 in another repository, the step does nothing.
 
