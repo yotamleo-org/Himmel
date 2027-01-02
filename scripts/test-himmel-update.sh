@@ -409,7 +409,7 @@ make_repo_channel
 git -C "$CHECKOUT_DIR" push --quiet -u origin "HEAD:$CHECKOUT_ORIG_BRANCH" 2>/dev/null
 cp "$(dirname "$SCRIPT")/lib/plugin-cache-drift.sh" "$CHECKOUT_DIR/scripts/lib/"
 mkdir -p "$CHECKOUT_DIR/scripts/codex"
-cp "$(dirname "$SCRIPT")/codex/hook-trust-probe.mjs" "$CHECKOUT_DIR/scripts/codex/"
+cp "$(dirname "$SCRIPT")/codex/hook-trust-probe.mjs" "$(dirname "$SCRIPT")/codex/hook-chains.mjs" "$CHECKOUT_DIR/scripts/codex/"
 codex_stub_make "$TMP/t27-codex"
 t27_cmd='bash run-hook.sh --sandbox block-git-stash.sh'
 codex_stub_home "$TMP/t27-ok" "$(codex_stub_hook project - trusted pre_tool_use:0:0 "$t27_cmd")"
