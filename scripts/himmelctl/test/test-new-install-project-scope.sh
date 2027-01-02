@@ -194,7 +194,8 @@ for APPLE in "" "$work/gone"; do
   for hooks in "" --only-hooks; do
     label="adopt.sh $hooks on a Mac without Apple's tools"
     rc=0; out=$(PATH="$mac_path:$work/tools:$bare" HOME="$work/bare-home" CLAUDE_CONFIG_DIR="" without_apple bash "$repo_root/scripts/adopt.sh" --profile core --scope project --target "$work/adopter" ${hooks:+"$hooks"} 2>&1 </dev/null) || rc=$?
-    if [ "$rc" -ne 1 ] || ! grep -qF 'missing required tools: git' <<<"$out" || ! grep -qF 'xcode-select --install' <<<"$out"; then fail "$label: want the stop, got $rc: $out"; fi
+    want='git python3'; [ -z "$hooks" ] || want=git
+    if [ "$rc" -ne 1 ] || ! grep -qx "ERROR: missing required tools: $want" <<<"$out" || ! grep -qF 'xcode-select --install' <<<"$out"; then fail "$label: want the stop, got $rc: $out"; fi
     not_called "$label"
   done
 done
