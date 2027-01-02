@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2016,SC2034
-# Promise: the station checks send each finding once to the running chief's thread, say when it is over, send again only when it changes or returns, treat an unreadable check as a finding, retry a failed delivery, and never let one check stop another.
+# Promise: the station checks send each finding once to the running chief's thread (a stuck pull request first to the thread that made it, and to the chief in one message when that thread is gone or 60 minutes change nothing), say when it is over, send again only when it changes or returns, treat an unreadable check as a finding, retry a failed delivery, and never let one check stop another.
 set -u
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -25,7 +25,8 @@ unset STUB_GH_RC STUB_GH_HANG STUB_ALERT_RC STUB_ALERT_HANG STUB_PM_SILENT STUB_
 cat >"$STUB/send" <<EOF
 [ -z "\${STUB_ALERT_HANG:-}" ] || exec sleep 30
 [ "\${STUB_ALERT_RC:-0}" = 0 ] || exit "\$STUB_ALERT_RC"
-text="\$(cat)"
+text="\$(tr '\n' ' ')"
+text="\${text% }"
 printf '%s\t%s\t%s\n' "\$2" "\$4" "\${text#Station check: }" >>"$TMP/sent"
 EOF
 git -C "$TMP" init -q
@@ -85,8 +86,16 @@ cat >"$STUB/systemctl" <<EOF
 cat "$TMP/jobs" 2>/dev/null || :
 EOF
 chmod +x "$STUB"/*
+mkdir -p "$TMP/t3/userdata"
+sqlite3 "$TMP/t3/userdata/statev2.sqlite" 'CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT, payload_json TEXT, deleted_at TEXT, archived_at TEXT)' || exit 1
+made() { sqlite3 "$TMP/t3/userdata/statev2.sqlite" "INSERT INTO orchestration_v2_projection_threads VALUES ('$1', '{\"pullRequests\":[{\"repository\":\"O/r\",\"number\":$2,\"source\":\"$3\",\"linkedAt\":\"$4\"}],\"settledAt\":$5}', NULL, NULL)" || exit 1; }
+for n in 1 2 3 4 5 6 7 8 9; do made "builder-$n" "$n" created 2027-01-02 null; done
+made helper 7 agent 2027-01-01 null
+made thread-now 7 created 2027-01-01 null
+made settled-20 20 created 2027-01-02 '"2027-01-02"'
+made thread-now 21 agent 2027-01-02 null
 
-export STATION_CHECK_STATE_DIR="$TMP/state" STATION_CHECK_GH="$STUB/gh" STATION_CHECK_POSTMORTEM="$STUB/postmortem" \
+export T3CODE_HOME="$TMP/t3" STATION_CHECK_STATE_DIR="$TMP/state" STATION_CHECK_GH="$STUB/gh" STATION_CHECK_POSTMORTEM="$STUB/postmortem" \
     STATION_CHECK_STALL="$STUB/stall" STATION_CHECK_VMLEASE="$STUB/vmlease" STATION_CHECK_SYSTEMCTL="$STUB/systemctl" GCLOUD="$STUB/gcloud" \
     STATION_CHECK_SEND="$STUB/send" STATION_CHECK_CHIEFS="$TMP/chiefs.json" GCP_WORKER_PROJECT=example-project GCP_RUNNERS_PROJECT=example-runners GCP_RUNNERS_SA=ci@example.invalid
 
@@ -170,18 +179,19 @@ check "the finding is delivered once a chief is registered" '[ "$(sent)" = 1 ] &
 reset; printf 'STALL 7 conflict - mergeStateStatus=DIRTY head=abc123456 action=merge\n' >"$TMP/stalls"
 run; run
 check "a stuck pull request is reported once" '[ "$(sent)" = 1 ] && last | grep -q "Pull request 7 is stuck: it conflicts with main"'
+check "it goes to the thread that made it, not to a helper or the chief" '[ "$(cut -f2 "$TMP/sent")" = builder-7 ]'
 check "pr-stall runs without --notify" '! grep -q -- "--notify" "$TMP/stall.calls"'
 printf 'STALL 7 conflict - mergeStateStatus=DIRTY head=def000000 action=merge\n' >"$TMP/stalls"; run
 check "a changed pull request is reported" '[ "$(sent)" = 2 ]'
 printf 'STALL 9 ci-slow - 2 check(s) in flight, oldest 50m queue=1\n' >"$TMP/stalls"; run
 printf 'STALL 9 ci-slow - 2 check(s) in flight, oldest 65m queue=4\n' >"$TMP/stalls"; run; rc=$?
-check "a growing age is not a change" '[ "$rc" = 0 ] && [ "$(sent)" = 4 ]'
+check "a growing age is not a change" '[ "$rc" = 0 ] && [ "$(sent)" = 3 ]'
 : >"$TMP/stalls"; run; printf 'STALL 9 ci-slow - 2 check(s) in flight, oldest 50m queue=1\n' >"$TMP/stalls"; sleep 1; run
-check "a finding that was gone and came back is reported with a new key" '[ "$(sent)" = 6 ] && [ "$(cut -f1 "$TMP/sent" | sort -u | wc -l)" = 6 ]'
+check "a finding that was gone and came back is reported with a new key" '[ "$(sent)" = 4 ] && [ "$(cut -f1 "$TMP/sent" | sort -u | wc -l)" = 4 ]'
 STUB_STALL_RC=1 run; STUB_STALL_RC=1 run; STUB_STALL_RC=1 run
 check "an unreadable pull request list is a finding" 'last | grep -q "stuck pull request check could not be read 3 times"'
 before="$(sent)"; run; rc=$?
-check "a failed reading did not forget the old finding" '[ "$rc" = 0 ] && [ "$(sent)" = $((before + 1)) ] && last | grep -q "^This is over.*could not be read"'
+check "a failed reading did not forget the old finding" '[ "$rc" = 0 ] && [ "$(sent)" = $((before + 1)) ] && last | grep -q "This is over.*could not be read"'
 reset; printf 'STALL 8 failing - 1 check(s) failed: lint head=abc123456 action=read the failed job log\n' >"$TMP/stalls"; run
 check "a pull request with a failed check is named as such" 'grep -q "Pull request 8 is stuck: a check failed on its last push" "$TMP/sent"'
 reset; printf 'STALL 8 unknown - GitHub did not hand out all its checks head=abc123456 action=none\nSTALL 9 unknown - GitHub did not hand out all its checks head=abc123456 action=none also=idle\n' >"$TMP/stalls"; run
@@ -194,7 +204,25 @@ check "and do not change it when a second class comes along" '[ "$(sent)" = 1 ]'
 printf 'STALL 8 failing - 1 check(s) failed: lint head=abc123456 action=read the failed job log\n' >"$TMP/stalls"; run
 check "and the same failure is not sent again after them" '[ "$(sent)" = 1 ]'
 : >"$TMP/stalls"; run
-check "and the finding ends once GitHub shows it is gone" '[ "$(sent)" = 2 ] && last | grep -q "^This is over.*Pull request 8 "'
+check "and the finding ends once GitHub shows it is gone, without a word to its thread" '[ "$(sent)" = 1 ] && [ ! -s "$TMP/state/stalled-prs.tsv" ]'
+hour_later() { awk -F'\t' -v OFS='\t' '{ $5 -= 3600; print }' "$TMP/state/stalled-prs.tsv" >"$TMP/older" && mv "$TMP/older" "$TMP/state/stalled-prs.tsv"; }
+chief_got() { awk -F'\t' '$2 == "thread-now"' "$TMP/sent" | wc -l | tr -d ' '; }
+reset; printf 'STALL 20 conflict - head=abc action=merge\nSTALL 21 failing - head=abc\nSTALL 22 failing - head=abc\nSTALL 8 failing - head=abc\n' >"$TMP/stalls"; run; run
+check "a settled thread, the chief itself or none: the chief hears of all in one message, once" '[ "$(sent)" = 2 ] && [ "$(chief_got)" = 1 ] && grep "^[^	]*	thread-now" "$TMP/sent" | grep "Pull request 20 .*Pull request 21 .*Pull request 22 " | grep -vq "Pull request 8 "'
+reset; printf 'STALL 8 failing - head=abc\nSTALL 9 conflict - head=abc\n' >"$TMP/stalls"; run
+check "two stuck pull requests go to their two threads" '[ "$(cut -f2 "$TMP/sent" | sort | tr "\n" " ")" = "builder-8 builder-9 " ]'
+printf 'STALL 8 conflict - head=abc also=idle\nSTALL 9 conflict - head=abc\n' >"$TMP/stalls"; run
+check "another trouble on the same version is no second message" '[ "$(sent)" = 2 ]'
+hour_later; run; run
+check "still stuck on the same version after 60 minutes: one message to the chief for all" '[ "$(sent)" = 3 ] && [ "$(chief_got)" = 1 ] && last | grep -q "Pull request 8 .*Still stuck on the same version after 60 minutes.*Pull request 9 "'
+printf 'STALL 8 failing - head=def\n' >"$TMP/stalls"; run
+check "a new version goes to its thread, and what ended is told to the chief who knew it" '[ "$(sent)" = 5 ] && [ "$(chief_got)" = 2 ] && grep -q "	builder-8	.*Pull request 8 is stuck" <(tail -n 2 "$TMP/sent") && last | grep -q "This is over.*Pull request 9 "'
+run
+check "and the clock starts anew for it" '[ "$(sent)" = 5 ]'
+reset; printf 'STALL 8 failing - head=abc\n' >"$TMP/stalls"; STUB_ALERT_RC=6 run; hour_later; run; run
+check "a thread that could not be reached for 60 minutes: the thread and the chief hear of it" '[ "$(sent)" = 2 ] && [ "$(chief_got)" = 1 ]'
+reset; printf 'STALL 8 failing - head=abc\n' >"$TMP/stalls"; T3CODE_HOME="$TMP/no-t3" run
+check "the list of threads cannot be read: the chief hears of it" '[ "$(chief_got)" = 1 ]'
 reset; for n in 1 2 3 4 5 6 7; do echo "STALL $n idle - no update for 5h"; done >"$TMP/stalls"
 run
 check "one run sends at most five findings of a check" '[ "$(sent)" = 5 ]'
@@ -279,11 +307,11 @@ printf 'STALL 7 conflict - mergeStateStatus=DIRTY head=def000000 action=merge\n'
 check "a changed finding that was never sent is sent, not logged as gone" '[ "$rc" = 0 ] && [ "$(lost)" = 0 ] && [ "$(sent)" = 1 ]'
 reset; printf 'STALL 7 idle - no update for 5h\n' >"$TMP/stalls"; run
 : >"$TMP/stalls"; run; rc=$?
-check "a delivered finding that cleared leaves no such line" '[ "$rc" = 0 ] && [ "$(sent)" = 2 ] && [ "$(lost)" = 0 ]'
-reset; printf 'STALL 7 idle - head=abc\n' >"$TMP/stalls"; run
-printf 'STALL 7 idle - head=def\n' >"$TMP/stalls"; STUB_ALERT_RC=1 run
-: >"$TMP/stalls"; run
-check "a change that could not be sent still ends with an over message, without the advice" '[ "$(sent)" = 2 ] && [ "$(last)" = "This is over, the check no longer finds it: Pull request 7 is stuck: nothing has happened on it for hours." ]'
+check "a delivered finding that cleared leaves no such line" '[ "$rc" = 0 ] && [ "$(sent)" = 1 ] && [ "$(lost)" = 0 ]'
+reset; echo 'himmel-bvl-1:nolease:12m' >"$TMP/orphans"; run
+echo 'himmel-bvl-1:dead:12m' >"$TMP/orphans"; STUB_ALERT_RC=1 run
+: >"$TMP/orphans"; run
+check "a change that could not be sent still ends with an over message, without the advice" '[ "$(sent)" = 2 ] && last | grep -q "^This is over, the check no longer finds it: .*himmel-bvl-1" && ! last | grep -q "[.] "'
 reset; printf 'STALL 7 idle - no update for 5h\n' >"$TMP/stalls"; STUB_ALERT_RC=1 run
 STUB_STALL_RC=1 STUB_ALERT_RC=1 run; rc=$?
 check "a failed reading leaves no such line" '[ "$rc" = 0 ] && [ "$(lost)" = 0 ]'
