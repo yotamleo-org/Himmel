@@ -37,7 +37,7 @@ cat > "$SEDSCRIPT" <<'SEDEOF'
 /^    : > "\$STUBDIR\/claims"$/a\
     _probe_t0=$(date +%s%N)
 /^    RC=\$?$/a\
-    _probe_t1=$(date +%s%N); _probe_ms=$(( (_probe_t1 - _probe_t0) / 1000000 )); _probe_forks=$(grep -c . "$STUBDIR/args.log" 2>/dev/null); _probe_forks=${_probe_forks:-0}; printf '%s\t%s\t%s\t%s\n' "$COUNT" "$mode" "$_probe_forks" "$_probe_ms" >> "$PROBE_LOG"; sed "s/^/$COUNT\t$mode\t/" "$STUBDIR/args.log" >> "$PROBE_ARGS_LOG"
+    _probe_t1=$(date +%s%N); _probe_ms=$(( (_probe_t1 - _probe_t0) / 1000000 )); _probe_forks=$(grep -c . "$STUBDIR/args.log" 2>/dev/null); _probe_forks=${_probe_forks:-0}; printf '%s\t%s\t%s\t%s\n' "$PROBE_PART$COUNT" "$mode" "$_probe_forks" "$_probe_ms" >> "$PROBE_LOG"; sed "s/^/$PROBE_PART$COUNT\t$mode\t/" "$STUBDIR/args.log" >> "$PROBE_ARGS_LOG"
 SEDEOF
 
 SPLICED="$WORK/spliced.sh"
@@ -52,11 +52,13 @@ awk -v d="$SCRIPT_DIR" -v s="$SCRIPT_DIR/check-ci.sh" '
 
 echo "== probe-check-ci-forks: running the full instrumented suite (this takes several minutes) =="
 T0=$(date +%s)
-bash "$SPLICED" > "$WORK/suite.out" 2>&1
-SUITE_RC=$?
+SUITE_RC=0
+for part in a b c; do
+    PROBE_PART="$part" bash "$SPLICED" --part "$part" >> "$WORK/suite.out" 2>&1 || SUITE_RC=$?
+done
 T1=$(date +%s)
 echo "== suite finished: rc=$SUITE_RC, wall=$((T1 - T0))s =="
-tail -3 "$WORK/suite.out"
+tail -n 3 "$WORK/suite.out"
 if [ "$SUITE_RC" -ne 0 ]; then
     echo "-- suite FAIL/TIMEOUT lines (probe is measurement-only; this does not fail the probe) --"
     grep -E '^  (FAIL|TIMEOUT):' "$WORK/suite.out" || echo "  (rc!=0 but no FAIL/TIMEOUT line matched -- inspect suite.out manually)"

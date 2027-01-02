@@ -57,7 +57,7 @@ WRAPPER_EOF
         return 2
     fi
     out="${out%%[[:space:]]*}"
-    if ! printf '%s' "$out" | grep -qE '^[0-9]+$' 2>/dev/null; then
+    if ! grep -qE '^[0-9]+$' 2>/dev/null < <(printf '%s' "$out"); then
         return 2
     fi
 

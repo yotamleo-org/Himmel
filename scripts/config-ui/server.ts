@@ -8,7 +8,7 @@ import { createHash } from "node:crypto";
 import { promisify } from "node:util";
 import { gzip } from "node:zlib";
 import { lstat, stat } from "node:fs/promises";
-import { basename, dirname, extname, join, resolve, sep } from "node:path";
+import { basename, dirname, extname, join, resolve } from "node:path";
 import { scrubProviderKeys } from "./scrub-provider-keys";
 import { redact, redactDeep, envValues } from "../himmelctl/lib/redact.js";
 import { parseDotEnv } from "../himmelctl/lib/probes.js";
@@ -47,6 +47,7 @@ import { readReviewers } from "./reviewers";
 import { answeredInventory } from "./tool-inventory";
 import { scanAgentSetup } from "./agent-setup-scan";
 import { findDoc, readBoardFile, readSectionsFile, scrub, validName } from "./agui/board";
+import { fileInside } from "./inside";
 import { sectionsPathOf } from "../handover/chief-kit/board-section.mjs";
 import { readOrCreateToken, readPrivateFile } from "./token-file";
 import { jiraCopy, mergedSettings, settingsEnv } from "./tracker-sources";
@@ -248,7 +249,7 @@ function staleBanner(html: string, dist: string, web: string): string {
   return html.replace(/^(\s*<!doctype[^>]*>)?/i, (d) => d + banner);
 }
 
-function aguiFile(dist: string, path: string, web = AGUI_WEB): Response {
+async function aguiFile(dist: string, path: string, web = AGUI_WEB): Promise<Response> {
   let root: string;
   try { root = realpathSync(dist); statSync(join(root, "index.html")); }
   catch {
@@ -258,17 +259,13 @@ function aguiFile(dist: string, path: string, web = AGUI_WEB): Response {
   }
   let rel: string;
   try { rel = decodeURIComponent(path.slice("/agui/".length)) || "index.html"; } catch { return new Response("not found", { status: 404 }); }
-  let real: string;
-  try { real = realpathSync(join(root, rel)); } catch { return new Response("not found", { status: 404 }); }
-  const type = AGUI_TYPES[extname(real)];
-  if (!real.startsWith(root + sep) || !type) return new Response("not found", { status: 404 });
+  const real = await fileInside(root, rel.split("/"));
+  const type = real && AGUI_TYPES[extname(real)];
+  if (!real || !type) return new Response("not found", { status: 404 });
   try {
-    if (statSync(real).isFile()) {
-      const body = real === join(root, "index.html") ? staleBanner(readFileSync(real, "utf8"), root, web) : readFileSync(real);
-      return new Response(body, { headers: { "content-type": type, "cache-control": "no-store" } });
-    }
-  } catch { }
-  return new Response("not found", { status: 404 });
+    const body = real === join(root, "index.html") ? staleBanner(readFileSync(real, "utf8"), root, web) : readFileSync(real);
+    return new Response(body, { headers: { "content-type": type, "cache-control": "no-store" } });
+  } catch { return new Response("not found", { status: 404 }); }
 }
 
 type Env = Record<string, string | undefined>;
@@ -1222,7 +1219,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
       if (path === "/api/fleet-cap") return locked(() => saved(writeCap(capEnvFile(), env, b as Record<string, unknown>)));
       if (path === "/api/vm") return locked(() => saved(writeVm(b as Record<string, unknown>, { session })));
       if (path === "/api/setup/secret") return setupWriteRoute(() => secretWrite(b as Record<string, unknown>, { ...setupOpts, serviceMode: !!opts.noIdle, session }));
-      if (path === "/api/setup/telegram-group") return setupWriteRoute(() => telegramGroupWrite(b as Record<string, unknown>, { env, home: setupOpts.home, session }));
+      if (path === "/api/setup/telegram-group") return setupWriteRoute(() => telegramGroupWrite(b as Record<string, unknown>, { env, home: setupOpts.home }, session));
       if (path === "/api/setup/account") return setupWriteRoute(() => accountCreate(b as Record<string, unknown>, accountOpts));
       if (path === "/api/setup/verify") return verifyRoute();
       if (path === "/api/preview") return previewRoute(b as Record<string, unknown>);
