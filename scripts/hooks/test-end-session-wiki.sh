@@ -1301,7 +1301,7 @@ fi
 rm -rf "$SB"
 
 SB="$(make_repo_sandbox)"
-for folder in health 'R&D' 'patient(2024)' 'Smith,John' 'Befunde-Ärzte' "Mum's letters" open/deep/inner worktree lessons crystallized; do
+for folder in health 'R&D' 'patient(2024)' 'Smith,John' 'Befunde-Ärzte' "Mum's letters" open/deep/inner worktree lessons crystallized '📁 mine'; do
     mkdir -p "$SB/proj/$folder" && : > "$SB/proj/$folder/.salus"
 done
 mkdir -p "$SB/proj/open/health-check" "$SB/far/away/Listed One"
@@ -1352,7 +1352,8 @@ wrote $SB/proj/health/x.md
 wrote $SB/far/away/Listed One/x.md
 wrote away/listed one
 wrote hea$(printf '\342\200\213')lth/x.md
-{"text":"fine \\ud83d\\ude00\\u0000\\nhealth/x.md"}
+wrote 📁 mine/x.md
+{"text":"wrote \\ud83d\\udcc1 mine/x.md"}
 {"text":"done\\n~/at home/x.md"}
 wrote ~/at%20home
 wrote lessons/x.md

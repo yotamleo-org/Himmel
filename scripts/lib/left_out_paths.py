@@ -33,7 +33,6 @@ SAME = {ord(a): b for group, b in (('\u2044\u2215', '/'), ('\u2010\u2011\u2012\u
 
 def plain(text):
     """One spelling for what looks the same: letters, dashes, quotes, spaces, large and small."""
-    text = re.sub('[\0\ud800-\udfff]', '\ufffd', text)
     if not text.isascii():
         text = unicodedata.normalize('NFKC', text.translate(SAME))
     return re.sub(r'\s+', ' ', text).casefold()
