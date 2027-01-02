@@ -97,7 +97,7 @@ case_checks() {
     says "checks: the closing text says what Claude Code has" '^Claude Code: checks are on\.$'
     says "checks: the closing text names what is checked" '^Checked before an agent acts: reading a secrets file, editing files while the project is on its main branch, and merging a pull request with open review comments\.$'
     says "checks: the closing text names what only Claude Code has" '^Only with Claude Code: harmless commands run without a question to you\.$'
-    says "checks: the closing text names the agents without checks" '^Gemini \(Antigravity\), Grok Build, Copilot: the installer sets up no Himmel checks for them; the git hooks still check every commit\.$'
+    says "checks: the closing text names the agents without checks" '^Grok Build, Copilot: the installer sets up no Himmel checks for them; the git hooks still check every commit\.$'
 
     ask Bash 'cat .env' "$P"
     denied "checks: a shell command that reads a secrets file is denied"
@@ -256,7 +256,8 @@ case_others() {
     new_case
     rm "$X/bin/claude" && stub "$a" || exit 1
     if install_it; then
-      says "others: only $a: the closing text names it" '^Gemini \(Antigravity\), Grok Build, Copilot: the installer sets up no Himmel checks for them; the git hooks still check every commit\.$'
+      says "others: only $a: Antigravity has the checks" '^Antigravity: checks are in place, except the one before a merge\.$'
+      says "others: only $a: the closing text names the agents without checks" '^Grok Build, Copilot: the installer sets up no Himmel checks for them; the git hooks still check every commit\.$'
       says "others: only $a: Claude Code is not called ready" '^Claude Code: checks are in place, but Claude Code was not found on this computer\.$'
       says "others: only $a: Codex has none" '^Codex: this install set up no checks, because Codex was not found\.'
     fi
