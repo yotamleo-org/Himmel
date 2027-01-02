@@ -304,6 +304,13 @@ for form in wrapped plain; do for place in "$wide/.claude/settings.local.json" "
     want 1 "$(runs "$wide" Bash "$(payload_for "$d")" "$d" "$place:$like" "$guard_spec")" "14929 $form install in ${place##*/}, the project only names $d: $d still runs once"
     rm "$wide/.claude/settings.json" "$place"
 done; done
+: > "$tmp/node" && chmod 644 "$tmp/node"
+for program in /bin/true node "$tmp/node" "$tmp/node
+/bin/bash"; do
+    bash "$wire" --print-trio "$like" --node "$program" | jq '{hooks: {PreToolUse: map(.stanza)}}' > "$wide_user"
+    want 1 "$(runs "$wide" Bash "$(payload_for "$d")" "$d" "$guard_spec")" "14929 a wrapped install whose program is no node that can start ($(printf '%q' "${program##*/}")): the plugin runs $d"
+done
+rm "$wide_user"
 hook_for() { jq -n --arg c "$1" '{hooks:{PreToolUse:[{matcher:"Bash",hooks:[{type:"command",command:$c}]}]}}' > "${2:-$adopted}/.claude/settings.json"; }
 own_says() {
     local cmd

@@ -86,13 +86,15 @@ wired_for_user() {
         [ -f "$file" ] && [ -r "$file" ] || continue
         found=1
         while IFS= read -r path; do
-            [ -f "$path" ] && [ -r "$path" ] || { found=1; break; }
+            found=1
+            [ -f "${path:1}" ] && [ -r "${path:1}" ] || break
+            [ "${path:0:1}" = r ] || [ -x "${path:1}" ] || break
             found=0
         done < <(jq -r --arg t "$tool" --arg name "${1//./[.]}" --argjson named "$named" '[.hooks.PreToolUse[]?
             | select((.matcher // "") as $m | $m == "" or $m == "*" or ($t | test("^(" + $m + ")$")))
             | .hooks[]? | select(has("if") | not) | select(.async != true) | .command | strings
-            | (capture("\\AGUARDRAIL_BASH=\"(?<bash>[^\"$`\\\\]+)\" \"(?<node>[^\"$`\\\\]+)\" \"(?<skip>[^\"$`\\\\]+/scripts/hooks/guardrail-skip-in-himmel[.]js)\" \"(?<check>[^\"$`\\\\]+/scripts/hooks/" + $name + ")\"\\z") | select($named | not) | [.bash, .node, .skip, .check]),
-              (capture("\\Aif \\[ -f \"(?<check>[^\"$`\\\\]+/scripts/hooks/" + $name + ")\" \\]; then bash \"\\k<check>\"; else echo \"himmel: hook script missing [^\"$`\\\\]*\" >&2; exit 0; fi\\z") | [.check])]
+            | (capture("\\AGUARDRAIL_BASH=\"(?<bash>([A-Za-z]:)?/([^\"$`\\\\\r\n]*/)?bash([.]exe)?)\" \"(?<node>([A-Za-z]:)?/([^\"$`\\\\\r\n]*/)?node(js)?([.]exe)?)\" \"(?<skip>([A-Za-z]:)?/[^\"$`\\\\\r\n]*/scripts/hooks/guardrail-skip-in-himmel[.]js)\" \"(?<check>([A-Za-z]:)?/[^\"$`\\\\\r\n]*/scripts/hooks/" + $name + ")\"\\z") | select($named | not) | ["x" + .bash, "x" + .node, "r" + .skip, "r" + .check]),
+              (capture("\\Aif \\[ -f \"(?<check>([A-Za-z]:)?/[^\"$`\\\\\r\n]*/scripts/hooks/" + $name + ")\" \\]; then bash \"\\k<check>\"; else echo \"himmel: hook script missing [^\"$`\\\\]*\" >&2; exit 0; fi\\z") | ["r" + .check])]
             | last // empty | .[]' "$file" 2>/dev/null)
         [ "$found" = 1 ] || return 0
     done
