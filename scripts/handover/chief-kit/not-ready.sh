@@ -106,7 +106,7 @@ MARKERS = {
     'label': ('dispatcher', 'label ', ("'label ' + ','.join(",)),
     'type': ('dispatcher', 'type ', ("'type ' + i['type']",)),
     'platform': ('dispatcher', 'platform (', ("'platform (dropped-platform title)'",)),
-    'writes-outside': ('dispatcher', 'writes outside the repository: ', ("drop(i, 'writes outside the repository: ' + outside)",)),
+    'writes-outside': ('dispatcher', 'writes outside the repository: ', ("['writes outside the repository: ' + f for f in i['files']",)),
     'residual-depth': ('dispatcher', 'residual-depth ', ("'residual-depth %d (",)),
     'live-status': ('dispatcher', 'live status ', ("drop(i, 'live status ' + st)",)),
     'owed-step': ('dispatcher', 'owned next step: ', ("'owned next step: ' + i['owed_wait']['actor']",)),
