@@ -74,7 +74,7 @@ mkdiff scripts/hooks/record-subagent-state.sh 'WHISPER_CLI="${WHISPER_DIR}/whisp
 run
 expect 1 'default in an allowlisted file is still refused'
 
-for path in scripts/bitbucket/package-lock.json scripts/pnpm.lock marketplace/plugins/himmel-ops/package-lock.json marketplace/plugins/himmel-ops/yarn.lock; do
+for path in scripts/jira/package-lock.json scripts/pnpm.lock marketplace/plugins/himmel-ops/package-lock.json marketplace/plugins/himmel-ops/yarn.lock; do
     mkdiff "$path" '"binding-win32-x64-msvc": "9.9.9"'
     run
     expect 0 "generated lockfile platform metadata ignored: $path"

@@ -159,40 +159,6 @@ printf 'unread\n' >> "$I"
 PATH="$WORK/l/bin:$PATH" bash "$FOLLOW" --peek "$I" 2>/dev/null; rc=$?
 check "(m2) --peek fails with rc 3 when tail fails" "3" "$rc"
 
-I="$WORK/n/inbox/worker.md"
-mkdir -p "$WORK/n/inbox/.cursor"
-printf -- '- 10:00 [fixture] from=chief GO untrusted\033[31m\n' > "$I"
-printf '0\n' > "$WORK/n/inbox/.cursor/worker"
-out="$(bash "$FOLLOW" --wake --once "$I")"; rc=$?
-check "(n) a framed ruling emits a wake envelope, not its contents" '{"event":"inbox-wake"}' "$out"
-check "(n) wake drain succeeds" "0" "$rc"
-check "(n) restart does not replay a locally emitted wake" "" "$(bash "$FOLLOW" --wake --once "$I")"
-check "(n) hook delivery cursor is untouched" "0" "$(tr -d ' \n' < "$WORK/n/inbox/.cursor/worker")"
-printf -- '- 10:01 from=chief partial' >> "$I"
-check "(n) incomplete framing does not wake" "" "$(bash "$FOLLOW" --wake --once "$I")"
-printf '\n' >> "$I"
-check "(n) completing the frame wakes once" '{"event":"inbox-wake"}' "$(bash "$FOLLOW" --wake --once "$I")"
-
-OUT="$WORK/n/out"
-printf -- '- 10:02 from=chief backlog\n' >> "$I"
-bash "$FOLLOW" --wake "$I" > "$OUT" 2>&1 &
-pid=$!
-i=0
-while [ "$i" -lt 50 ]; do
-    [ "$(tr -d ' \n' < "$I.cursor")" = "$(size_of "$I")" ] && break
-    sleep 0.1; i=$((i + 1))
-done
-check "(n) initial wake drain completes before live append" "$(size_of "$I")" "$(tr -d ' \n' < "$I.cursor")"
-printf -- '- 10:03 from=chief live ruling\n' >> "$I"
-i=0
-while [ "$i" -lt 50 ]; do
-    [ "$(tr -d ' \n' < "$I.cursor")" = "$(size_of "$I")" ] && break
-    sleep 0.1; i=$((i + 1))
-done
-kill "$pid" 2>/dev/null; wait "$pid" 2>/dev/null
-check "(n) backlog then live frame each emit one wake without ruling text" "$(printf '%s\n%s' '{"event":"inbox-wake"}' '{"event":"inbox-wake"}')" "$(cat "$OUT")"
-check "(n) live wake restart replays nothing" "" "$(bash "$FOLLOW" --wake --once "$I")"
-
 I="$WORK/r/inbox/c.md"
 mkdir -p "$WORK/r/inbox"; : > "$I"
 mixed='- 19:21Z [telegram from=1 chat=2 answers=4] Yes we should verify as part of completion of the work'
@@ -203,29 +169,11 @@ check "(r) the mixed reply is delivered, then marked READ-BACK-OWED for ask 4, t
     "$(printf '%s' "$out" | sed 's/ — send the operator.*//')"
 check "(r) the mark is recorded beside the inbox" 1 "$(grep -c '^mark	1	0	4	' "$I.readback")"
 check "(r) a re-arm replays neither the line nor the mark" "" "$(arm "$I")"
-printf -- '%s\n' "$mixed" >> "$I"
-out="$(bash "$FOLLOW" --wake --once "$I")"; rc=$?
-check "(r) --wake emits only its envelope and records the mark for the new offset" \
-    '0|{"event":"inbox-wake"}|2' "$rc|$out|$(grep -c '^mark	' "$I.readback")"
-
-I="$WORK/s/inbox/c.md"
-mkdir -p "$WORK/s/inbox"; : > "$I"
-printf -- '%s\n' "$mixed" >> "$I"
-out="$(bash "$FOLLOW" --wake --once "$I" 2>&1)"; rc=$?
-check "(s) --wake of a mixed reply emits exactly the envelope, no inbox text and no READ-BACK-OWED" \
-    '0|{"event":"inbox-wake"}' "$rc|$out"
-check "(s) --wake of a mixed reply records one mark for ask 4" 1 "$(grep -c '^mark	1	0	4	' "$I.readback" 2>/dev/null)"
-printf '0\n' > "$I.cursor"
-out="$(bash "$FOLLOW" --wake --once "$I" 2>&1)"
-check "(s) draining the same offset again wakes again but records no second mark" \
-    '{"event":"inbox-wake"}|1' "$out|$(grep -c '^mark	' "$I.readback")"
-printf -- '- 19:22Z [telegram from=1 chat=2] yes merge it\n' >> "$I"
-out="$(bash "$FOLLOW" --wake --once "$I" 2>&1)"
-check "(s) a plain reply drained by --wake records no mark" \
-    '{"event":"inbox-wake"}|1' "$out|$(grep -c '^mark	' "$I.readback")"
 
 bash "$FOLLOW" >/dev/null 2>&1; rc=$?
 check "(g) no argument is a usage error (rc 2)" "2" "$rc"
+bash "$FOLLOW" --wake --once "$I" >/dev/null 2>&1; rc=$?
+check "(g) the removed --wake is a usage error (rc 2)" "2" "$rc"
 
 if [ "$fails" -eq 0 ]; then
     printf '%s\n' 'PASS - test-inbox-follow.sh'

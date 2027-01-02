@@ -48,7 +48,9 @@ tile open, and the install hand-off link below still works. Triage and the inven
 follows what you choose. At the head of the list you pick whom a change is for: **All projects**, or one project that gets its own
 value. **Same as all projects again** takes that own value away. Nothing is written until you press **Save**; the button beside it
 lists every change with its old and new value, and each can be discarded. Leaving with changes asks first. **History** shows what was
-saved, in the browser or by a command, and **Put back** brings an old value back as a new change. **All other settings** leads back to
+saved, in the browser or by a command, and **Put back** brings an old value back as a new change. The **search** above the list (key `/`) looks through all
+these pages at once: names, texts, values and the names in `himmel.conf`. It forgives small typing mistakes; the `.*` button makes it take a
+regular expression. **All other settings** leads back to
 the tiles. The list comes from `himmelctl config list`, so a new setting shows up there by itself.
 Enter your Jira details on the Secrets tile under **Jira · where tickets live**.
 
@@ -84,9 +86,8 @@ one row per setup warning or failure, its remedy, and an Open in Health link to 
 the list are counted on the strip too ("Not setup, so only on the Health page: 1 fail, 2 warn"), so a clean setup never
 sits beside a failure you cannot see. The Health page lists every check, so a worktree or search-index warning shows
 there and not in the rows here. The Git host check and the registry check only ever report information. The strip does not show
-information rows, so they are not on the list. It takes a minute or two and stops at 200 seconds. The run publishes nothing
-(no statusline counts), and any secret value in a row is redacted before the page sees it. The result lives in the
-page only, so press run again any time to re-check. It is `POST /api/setup/verify`, handled by `verifyDoctor` in `scripts/config-ui/setup.ts`.
+information rows, so they are not on the list. It takes a minute or two and stops at 200 seconds. Its answers are kept as the
+last full run, so the Health page and the statusline show them too, and any secret value in a row is redacted before the page sees it. Press run again any time to re-check. It is `POST /api/setup/verify`, handled by `verifyDoctor` in `scripts/config-ui/setup.ts`.
 
 In Project scope, open **Saved answers** to see **Your install answers**. These rows are read-only.
 
@@ -150,7 +151,7 @@ This is the full set of `POST` routes, each mapped to the code that handles it:
   reaches the page within about 5 s; with no such file the route answers HTTP 503 (no board file for this chief).
 - **Top bar**: the same on every page and on the AG-UI run view. A click on an area opens its first
   page; the second row lists only the pages of the open area. Docs and the light theme switch are
-  always there. On the right, **Needs you** counts the items that are ready for you and opens them on
+  on every page. On the right, **Needs you** counts the items that are ready for you and opens them on
   the Status page, the bell counts those you have not marked as seen, and **View settings**
   holds the display choices of the Status page. A count reads `?` when the owed ledger cannot be
   read, never zero. The counts are read again every minute while the tab is visible.
@@ -262,8 +263,8 @@ Fleet say so 30 seconds after the last answer of a server that is silent, with t
 pause, such as a hidden tab, the 30 seconds run from the first question.
 
 Where the state database holds work rows, the page opens on **Now**: how much is done, runs, waits or has nobody, and what
-needs you. Under that stand the alerts of the scheduled jobs, one row per cause with how often and since when, those that
-need you first; what ended within a day is folded ([how alerts are told](cadences.md#when-a-cadence-fails)).
+needs you. Under that stand the alerts of the scheduled jobs that need you, one row per cause with how often and since when;
+what ended within a day is folded. The alerts the chief has stand in Fleet health; a page without Fleet health lists them here too ([how alerts are told](cadences.md#when-a-cadence-fails)).
 
 Then comes the open work **By phase**. On the left is what is stuck, by what holds it: a red check, a clash with main, a
 hold, your approval, an answer or another change, or nobody has it. On the right is what is under way, by the phase it is

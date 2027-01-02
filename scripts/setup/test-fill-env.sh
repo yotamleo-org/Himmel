@@ -151,15 +151,15 @@ check "store: Jira URL -> himmel.conf" "$(HOME="$fh" _fe_store JIRA_BASE_URL "$f
 HOME="$fh" _fe_save JIRA_BASE_URL "$fe" https://fixture.example.invalid
 check "save: Jira URL lands in config" "$(dotenv_get "$fh/.himmel/himmel.conf" JIRA_BASE_URL)" "https://fixture.example.invalid"
 check "save: Jira URL does not reach .env" "$(dotenv_get "$fe" JIRA_BASE_URL)" ""
+check "store: the speech model -> himmel.conf" "$(HOME="$fh" _fe_store WHISPER_MODEL "$fe")" "$fh/.himmel/himmel.conf"
 check "current: Jira URL reads config" "$(HOME="$fh" _fe_current JIRA_BASE_URL "$fe")" "https://fixture.example.invalid"
 
-for k in FIRECRAWL_BASE_URL WHISPER_MODEL; do
-  check "store: env-only $k -> env file" "$(HOME="$fh" _fe_store "$k" "$fe")" "$fe"
-  HOME="$fh" _fe_save "$k" "$fe" "val-$k"
-  check "save: env-only $k lands in the env file" "$(dotenv_get "$fe" "$k")" "val-$k"
-  check "save: env-only $k never reaches himmel.conf" "$(grep -c "$k" "$fh/.himmel/himmel.conf")" "0"
-  check "current: env-only $k reads the env file" "$(HOME="$fh" _fe_current "$k" "$fe")" "val-$k"
-done
+k=FIRECRAWL_BASE_URL
+check "store: env-only $k -> env file" "$(HOME="$fh" _fe_store "$k" "$fe")" "$fe"
+HOME="$fh" _fe_save "$k" "$fe" "val-$k"
+check "save: env-only $k lands in the env file" "$(dotenv_get "$fe" "$k")" "val-$k"
+check "save: env-only $k never reaches himmel.conf" "$(grep -c "$k" "$fh/.himmel/himmel.conf")" "0"
+check "current: env-only $k reads the env file" "$(HOME="$fh" _fe_current "$k" "$fe")" "val-$k"
 
 rm -rf "$td"
 [ "$fails" -eq 0 ] && echo "ALL PASS" || { echo "$fails FAILED"; exit 1; }

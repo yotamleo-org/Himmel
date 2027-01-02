@@ -136,6 +136,28 @@ run_test "non-manifest file under a plugin does NOT require llms.txt (rc=0)" '
   expect_rc 0 bash "$SCRIPT"
 '
 
+change_install_page() {
+  setup_repo_with_origin && cd "$R" || return 1
+  mkdir -p docs/setup; : > llms.txt; : > docs/setup/install.md
+  git add .; git commit -qm seed; git push -q origin main
+  git checkout -qb feat/x; echo x >> docs/setup/install.md; git add .
+}
+
+run_test "pre-push blocks a changed install page without llms.txt (rc=1)" '
+  change_install_page || exit 1; git commit -qm "docs: install";
+  expect_rc 1 env DOC_GUARD_NO_FETCH=1 bash "$SCRIPT" --pre-push
+'
+
+run_test "pre-push passes it when a commit says llms.txt is still true (rc=0)" '
+  change_install_page || exit 1; git commit -qm "docs: install" -m "llms.txt: still true";
+  expect_rc 0 env DOC_GUARD_NO_FETCH=1 bash "$SCRIPT" --pre-push
+'
+
+run_test "pre-push passes a changed install page WITH llms.txt (rc=0)" '
+  change_install_page || exit 1; echo y >> llms.txt; git add .; git commit -qm "docs: install";
+  expect_rc 0 env DOC_GUARD_NO_FETCH=1 bash "$SCRIPT" --pre-push
+'
+
 run_test "advise-row add does NOT block (rc=0): new file matching only advise row reaches block loop but exits clean" '
   setup_repo && cd "$R" || exit 1;
   mkdir -p scripts/hooks;

@@ -19,17 +19,17 @@ if ! have_flag --root "$@" || ! have_flag --bucket "$@"; then
     if ! { [ -r "$LIB/handover-path.sh" ] && . "$LIB/handover-path.sh"; } 2>/dev/null; then
         echo "open-resume-notes: cannot read $LIB/handover-path.sh" >&2; exit 2
     fi
-    def_root="$(handover_root 2>/dev/null)" || def_root=""  # swallow-ok: no root leaves the default empty and the body refuses it
+    def_root="$(handover_root 2>/dev/null)" || def_root=""
 fi
 if ! have_flag --bucket "$@" && [ -n "$def_root" ]; then
     if ! { [ -r "$LIB/user-slug.sh" ] && . "$LIB/user-slug.sh"; } 2>/dev/null; then
         echo "open-resume-notes: cannot read $LIB/user-slug.sh" >&2; exit 2
     fi
-    slug="$(cd "$HERE/../../.." && user_slug 2>/dev/null)" || slug=""  # swallow-ok: no slug leaves the bucket empty and the body refuses it
+    slug="$(cd "$HERE/../../.." && user_slug 2>/dev/null)" || slug=""
     [ -z "$slug" ] || def_bucket="$def_root/$slug/himmel"
 fi
 if ! have_flag --mirror "$@"; then
-    def_mirror="$(JIRA_PROJECT_KEY="${JIRA_PROJECT_KEY:-HIMMEL}" bash -c '. "$1" && jira_mirror_dir' _ "$LIB/jira-project.sh" 2>/dev/null)" || def_mirror=""  # swallow-ok: no mirror path leaves the default empty and the body reads it as an unreadable mirror
+    def_mirror="$(JIRA_PROJECT_KEY="${JIRA_PROJECT_KEY:-HIMMEL}" bash -c '. "$1" && jira_mirror_dir' _ "$LIB/jira-project.sh" 2>/dev/null)" || def_mirror=""
 fi
 def_events="${TICKET_STATUS_STATE_DIR:-${HOME:-}/.himmel/state}/status-events.jsonl"
 
