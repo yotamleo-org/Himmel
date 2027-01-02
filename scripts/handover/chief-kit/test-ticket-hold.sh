@@ -299,6 +299,27 @@ check "park 29: a running --thread with an unreadable worker record is exit 1" "
 check "park 29: no label is written" "$(cat "$FX/labels.$K" 2>/dev/null)" ""
 check "park 29: nothing is sent" "$(cat "$FX/t3.log" 2>/dev/null)" ""
 
+held_worker LIVE live 11
+mkdir -p "$tmp/home/.t3/bin" "$tmp/home/.t3/userdata"
+printf '{"providerInstances":{}}\n' > "$tmp/home/.t3/userdata/settings.json"
+cat >"$tmp/home/.t3/bin/t3" <<'EOS'
+#!/usr/bin/env bash
+t='{"threadId":"th-9001","title":"worker","status":"idle","settled":false,"latestRunId":"run-1"}'
+case "$1 $2" in
+    "thread list") printf '[%s]\n' "$t" ;;
+    "thread show") printf '{"thread":%s,"messages":[]}\n' "$t" ;;
+    "thread send") echo "$3" > "$FX/t3.log"; cat > "$FX/t3.stdin" ;;
+esac
+EOS
+chmod +x "$tmp/home/.t3/bin/t3"
+(
+    unset TICKET_HOLD_T3_SEND T3_SEND_BIN T3_SEND_DB T3_SEND_PROJECT T3_SEND_LEDGER T3_SEND_LOCKDIR T3_ACP_MCP_NODE T3_ACP_MCP_ENTRYPOINT T3CODE_HOME
+    export HOME="$tmp/home" XDG_STATE_HOME="$tmp/home/state"
+    hold $K --reason r --owner op --park-worker
+); rc=$?
+check "park 30: without a stand-in for the sender the worker is parked too" "$rc" 0
+check "park 30: T3 Code gets the stop notice for the worker's thread" "$(cat "$FX/t3.log" 2>/dev/null):$(grep -c "HOLD on $K by op: stop work" "$FX/t3.stdin" 2>/dev/null)" "th-9001:1"
+
 reset
 hold $K --reason r --owner op --kind date --until 2026-12-30
 check "hold comment 1: a date hold's comment says it is released automatically" "$(grep -c 'until: 2026-12-30 (released automatically' "$FX/comment.last")" 1
