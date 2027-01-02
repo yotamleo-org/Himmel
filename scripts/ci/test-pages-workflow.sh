@@ -59,7 +59,7 @@ check_file() {
     grep -qE '^[[:space:]]+[a-z-]+:[[:space:]]*write[[:space:]]*$' <<< "$build" && echo "build-job-writes"
     grep -qE '^      pages:[[:space:]]*write' <<< "$deploy" || echo "no-pages-write"
     grep -qE '^      id-token:[[:space:]]*write' <<< "$deploy" || echo "no-id-token"
-    grep -vE '^      (pages|id-token):[[:space:]]*write' <<< "$deploy" | grep -qE '^      [a-z-]+:[[:space:]]*write[[:space:]]*$' && echo "extra-write-permission" # pipefail-ok: small input
+    grep -qE '^      [a-z-]+:[[:space:]]*write[[:space:]]*$' < <(grep -vE '^      (pages|id-token):[[:space:]]*write' <<< "$deploy") && echo "extra-write-permission"
     grep -qE '^[[:space:]]*permissions:[[:space:]]*write-all' <<< "$s" && echo "extra-write-permission"
     grep -qE '^[[:space:]]*permissions:[[:space:]]*write-all' <<< "$build" && echo "build-job-writes"
 

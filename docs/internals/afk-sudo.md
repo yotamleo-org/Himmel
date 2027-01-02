@@ -717,6 +717,10 @@ See the verb parsers and the `mode` reply in `scripts/lib/afk-sudo/afk_sudo.py`.
 
 See the header of `scripts/lib/afk-run`.
 
+A request needs a reason: without `--why`, or with a blank one, `afk-run` exits 2, sends nothing and
+says so. `afk-prompt-to-request.sh` fills `--why` with the first line of the Bash call's own
+description, redacted; when the call has none it asks the session to write the reason.
+
 ### A classifier refusal files its own request
 
 The model does not call `afk-run` for a command the classifier refused: the classifier reads

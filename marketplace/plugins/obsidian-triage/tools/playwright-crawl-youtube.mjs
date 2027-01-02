@@ -40,6 +40,7 @@ import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { trackClipWrite } from "./lib/clip-queue.mjs";
+import { loadSources, noteOff } from "./lib/clip-settings.mjs";
 
 const TODAY = new Date().toISOString().slice(0, 10);
 const NOW_ISO = new Date().toISOString();
@@ -282,7 +283,7 @@ function renderCrawledSection(data) {
   return lines.join("\n");
 }
 
-function checkClipEligibility(rel, text) {
+function checkClipEligibility(rel, text, vault) {
   const { fm, fmRaw, body, present } = parseFrontmatter(text);
   if (!present) return { skip: { glyph: "o", message: `${rel} -- skipped (frontmatter): no closing ---` } };
   if (fm.harvest_skill !== "clip-body") return { skip: { glyph: "o", message: `${rel} -- skipped (not clip-body harvest)` } };
@@ -292,6 +293,8 @@ function checkClipEligibility(rel, text) {
   if (!isYouTubeSource(sourceVal)) return { skip: { glyph: "o", message: `${rel} -- skipped (not youtube source)` } };
   const url = canonicalYouTubeUrl(fm.harvest_url_canonical || sourceVal) || canonicalYouTubeUrl(sourceVal);
   if (!url) return { skip: { glyph: "x", message: `${rel} -- failed (canonicalize): ${sourceVal}` } };
+  const off = noteOff(vault, fm);
+  if (off) return { skip: { glyph: "o", message: `${rel} -- skipped (left alone): ${off}` } };
   return { fmRaw, body, url };
 }
 
@@ -333,7 +336,7 @@ async function processClip(crawler, clipPath, vault, dryRun) {
     return { glyph: "x", message: `${rel} -- failed (read): ${e.message}` };
   }
   const baselineSha = sha256(text);
-  const elig = checkClipEligibility(rel, text);
+  const elig = checkClipEligibility(rel, text, vault);
   if (elig.skip) return elig.skip;
   const { fmRaw, body, url } = elig;
 
@@ -402,6 +405,12 @@ async function main() {
   const args = parseArgs(process.argv);
   if (!existsSync(args.vault)) {
     console.error(`crawl-youtube: vault not found: ${args.vault}`);
+    process.exit(1);
+  }
+  try {
+    loadSources(args.vault);
+  } catch (e) {
+    console.error(`crawl-youtube: ${e.message}`);
     process.exit(1);
   }
   const py = scraplingPython();

@@ -181,7 +181,7 @@ test("a read budget leaves out the oldest transcripts and says how many; the pag
   const full = guardFalsePositives(denies, transcripts);
   expect(full).toMatchObject({ joined: 1, guards: [{ reached_anyway: 1, reshaped: 1, reaction_tokens: 3, reaction_cache_read_tokens: 10 }] });
   expect(full).not.toHaveProperty("transcripts_skipped");
-  const page = (fp: object) => renderToolHealth({ data: { state: "ok", tools: [{ tool: "Bash", calls: 1, failures: 0, errors: 0, denials: 0, classes: [], trend: [], sessions: [], tool_call_ids: [] }], hooks: [], daily: [], filters: {}, selected: {}, guard_fp: { state: "ok", ...fp } } }, "", { tab: "overview" });
+  const page = (fp: object) => renderToolHealth({ data: { state: "ok", tools: [{ tool: "Bash", calls: 1, failures: 0, errors: 0, denials: 0, classes: [], trend: [], sessions: [], tool_call_ids: [] }], hooks: [], daily: [], filters: {}, selected: {}, guard_fp: { state: "ok", ...fp } } }, { tab: "overview" });
   expect(page(cut)).toContain("1 older session transcripts were left out");
   expect(page(full)).not.toContain("left out of this read");
 });
@@ -196,7 +196,7 @@ test("the page stops loading and names the failure on a 504, a 503 and a server 
     await loader.load("");
     expect(loader.state).toMatchObject({ loading: false, data: null });
     expect(loadErrorText(loader.state.error)).toContain(words);
-    const html = renderToolHealth(loader.state, "");
+    const html = renderToolHealth(loader.state);
     expect(html).toContain("Tool health could not load. Retry.");
     expect(html).toContain(words);
     expect(html).not.toContain("Loading recorded observations");

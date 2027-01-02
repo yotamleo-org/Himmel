@@ -59,6 +59,7 @@ var removedChecks = map[string]bool{
 	"claudex-inbox-sessionstart.sh":      true,
 	"console-compact-reinject.sh":        true,
 	"console-precompact-snapshot.sh":     true,
+	"guard-bus-store.sh":                 true,
 	"guard-chief-ctl-role.sh":            true,
 	"guard-decision-number.sh":           true,
 	"guard-identical-denied-retry.sh":    true,

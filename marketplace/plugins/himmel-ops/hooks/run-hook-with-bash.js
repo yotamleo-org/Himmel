@@ -411,6 +411,7 @@ const REMOVED_CHECKS = new Set([
   'claudex-inbox-sessionstart.sh',
   'console-compact-reinject.sh',
   'console-precompact-snapshot.sh',
+  'guard-bus-store.sh',
   'guard-chief-ctl-role.sh',
   'guard-decision-number.sh',
   'guard-identical-denied-retry.sh',

@@ -47,7 +47,6 @@ check 2 "$ROOT/scripts/hooks/block-graphify-egress.sh" 'graphify update notes.md
 check 2 "$ROOT/scripts/hooks/block-read-secrets.sh" 'cd empty && cat .en*'
 check 2 "$ROOT/scripts/hooks/block-read-secrets.sh" "grep -n '.env' f{1,2}"
 check 2 "$ROOT/scripts/hooks/block-write-into-main-checkout.sh" 'echo x > out.txt'
-check 2 "$ROOT/scripts/hooks/guard-bus-store.sh" 'grep -l "bus register failed" notes.txt'
 check 0 "$ROOT/scripts/hooks/cadence-approve-engines.sh" 'gh api user'
 
 if ! { mkdir -p "$T/tree/scripts" &&
