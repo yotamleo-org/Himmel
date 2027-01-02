@@ -56,6 +56,8 @@
 ^\.gitleaks\.toml$	scripts/ci/test-check-packed-files.sh
 ^scripts/lint/shell-lint-baseline\.tsv$	scripts/luna/test-post-merge-refresh.sh	wide
 ^scripts/(lib/js-tests-end\.sh|ci/node-suite-reporter\.mjs)$	package:marketplace/plugins/himmel-bus package:scripts/himmel-run
+^scripts/hooks/test-block-edit-live-settings\.sh$	scripts/hooks/test-block-edit-live-settings-b.sh scripts/hooks/test-block-edit-live-settings-c.sh
+^scripts/hooks/test-block-read-secrets\.sh$	scripts/hooks/test-block-read-secrets-b.sh scripts/hooks/test-block-read-secrets-c.sh
 ^scripts/hooks/test-block-destructive-commands-[a-d]\.sh$	scripts/ci/test-corpus-sandbox.sh	wide
 ^scripts/hooks/run-hook-with-bash\.js$	go:core
 ^scripts/lint/staticcheck/	go:core go:controlplane

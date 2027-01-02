@@ -590,6 +590,8 @@ scripts/hooks/test-block-destructive-commands-c.sh	pr	guard
 scripts/hooks/test-block-destructive-commands-d.sh	pr	guard
 scripts/hooks/test-block-docker-privesc.sh	pr	guard
 scripts/hooks/test-block-edit-live-settings.sh	pr	guard
+scripts/hooks/test-block-edit-live-settings-b.sh	pr	guard
+scripts/hooks/test-block-edit-live-settings-c.sh	pr	guard
 scripts/hooks/test-block-edit-on-main.sh	pr	guard
 scripts/hooks/test-block-fork-sync-pr.sh	pr	guard
 scripts/hooks/test-block-git-stash.sh	pr	guard
@@ -598,6 +600,8 @@ scripts/hooks/test-block-himmel-config-writes.sh	pr	guard
 scripts/hooks/test-block-infra-destroy.sh	pr	guard
 scripts/hooks/test-block-pr-check-args.sh	pr	guard
 scripts/hooks/test-block-read-secrets.sh	pr	guard
+scripts/hooks/test-block-read-secrets-b.sh	pr	guard
+scripts/hooks/test-block-read-secrets-c.sh	pr	guard
 scripts/hooks/test-block-rogue-codex-exec.sh	pr	guard
 scripts/hooks/test-block-unresolved-cr-merge.sh	pr	guard
 scripts/hooks/test-block-vault-sweep.sh	pr	guard
