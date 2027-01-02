@@ -14,6 +14,7 @@ import re
 import socket
 import subprocess
 import sys
+import types
 import tempfile
 import time
 import urllib.request
@@ -263,7 +264,7 @@ for folder in (HOME / ".luna" / "cookies", OLD_SETTING):
 LOGIN_ARGS = {"cookies", "user_data_dir", "storage_state", "real_chrome", "cdp_url", "extra_headers"}
 for env in ({}, {"HARVEST_COOKIE_DIR": str(OLD_SETTING), "HIMMEL_MEDIA_COOKIES": "on"}):
     for url in ("https://www.example.com/a", "https://www.instagram.com/p/x/", "https://x.com/a/status/1",
-                "https://www.youtube.com/watch?v=x", "https://www.reddit.com/r/a/comments/1/t/"):
+                "https://www.youtube.com/watch?v=x", "https://www.reddit.com/r/a/"):
         rec = FetchRecorder()
         install_local(rec)
         md = mod.LocalHeadlessClient.from_env(env, 5).scrape(url)
@@ -591,6 +592,61 @@ def make_clip(text):
     p = Path(tempfile.mkdtemp(dir=str(SCRATCH))) / "clip.md"
     p.write_text(text, encoding="utf-8", newline="\n")
     return p
+
+
+REDDIT_PAGE = (Path(__file__).parent / "fixtures" / "reddit-scrapling" / "post.html").read_text("utf-8")
+
+
+class PlainFetcher:
+    calls, answer, lands = [], REDDIT_PAGE, "https://www.reddit.com/r/trains/comments/abc1/which_train/?share_id=x"
+
+    @classmethod
+    def get(cls, url, **kw):
+        cls.calls.append((url, kw))
+        return types.SimpleNamespace(status=200, url=cls.lands, body=cls.answer.encode())
+
+
+real_scrapling = {k: sys.modules.get(k) for k in ("scrapling", "scrapling.fetchers")}
+sys.modules["scrapling"] = types.ModuleType("scrapling")
+sys.modules["scrapling.fetchers"] = types.SimpleNamespace(Fetcher=PlainFetcher)
+browser = FetchRecorder()
+install_local(browser)
+md = mod.LocalHeadlessClient().scrape("https://www.reddit.com/r/trains/comments/abc1/which_train")
+check("reddit: a post is read with its comments by the plain fetch, not by the browser",
+      "## Author's comments" in md and "## Best comments" in md and not browser.calls)
+check("reddit: the plain fetch gets no cookie, account or profile",
+      PlainFetcher.calls == [("https://www.reddit.com/comments/abc1/", {"timeout": 30, "stealthy_headers": True})])
+PlainFetcher.calls = []
+SHARE = "---\ntype: reddit\nsource: https://reddit.com/r/Trains/s/Ab1Cd2?utm_source=share\n---\nshort.\n"
+p = make_clip(SHARE)
+glyph, _, _ = mod.process_clip(p, False, mod.ScrapeChain([mod.LocalHeadlessClient()], 5), mod.UrlRules())
+check("reddit: a share link of the phone app is fetched as it was spelled and gives the post",
+      glyph == "v" and "## Best comments" in p.read_text("utf-8")
+      and [c[0] for c in PlainFetcher.calls] == ["https://www.reddit.com/r/Trains/s/Ab1Cd2"] and not browser.calls)
+PlainFetcher.calls = []
+deny = "www.reddit.com/r/trains/**"
+mod.process_clip(make_clip(SHARE), False, mod.ScrapeChain([mod.LocalHeadlessClient()], 5),
+                 mod.UrlRules(deny=[(deny, mod._glob_to_regex(mod._norm_target(deny, True)[0]))]))
+check("reddit: a deny rule for the group holds for its share links", PlainFetcher.calls == [])
+PlainFetcher.lands = "https://www.reddit.com/r/trains/"
+p = make_clip(SHARE)
+glyph, msg, _ = mod.process_clip(p, False, mod.ScrapeChain([mod.LocalHeadlessClient()], 5), mod.UrlRules())
+check("reddit: a dead share link, led to the group's front page, saves no stranger's post",
+      glyph == "~" and "does not lead to a post" in msg and "Which train?" not in p.read_text("utf-8"))
+PlainFetcher.lands = "https://www.reddit.com/r/trains/comments/abc1/which_train/"
+PlainFetcher.answer = "<html><body>nothing here</body></html>"
+try:
+    mod.LocalHeadlessClient().scrape("https://www.reddit.com/r/trains/comments/abc1/which_train")
+    said = ""
+except RuntimeError as e:
+    said = str(e)
+check("reddit: a page without a post is an error, never an empty note", "no post" in said)
+for k, v in real_scrapling.items():
+    if v is None:
+        del sys.modules[k]
+    else:
+        sys.modules[k] = v
+uninstall_local()
 
 
 class FakeChain:

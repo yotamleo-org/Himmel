@@ -7,7 +7,7 @@
 #                  /drift-fix bump): .bun-version (bun-ci), ast-grep, ...
 #   pin-scan.py    reports (a chore(deps) PR bumps): pre-commit revs (Dependabot's
 #                  pre-commit ecosystem would ignore pin-holds.json), the gitleaks
-#                  ver= + sha, OXLINT_VERSION=.
+#                  ver= + sha.
 #   Dependabot     also the hashed pip requirements in .github/ci-image (pip entry).
 # Every ecosystem carries cooldown.default-days: 3 — a release is not
 # proposed until it has been public for 3 days, so a hijacked release that is pulled
@@ -71,7 +71,6 @@ updates:
       default-days: 3
     open-pull-requests-limit: 5
     ignore:
-      - dependency-name: "oxlint"
       - dependency-name: "@interfere/landmines"
         update-types: ["version-update:semver-major", "version-update:semver-minor"]
     groups:
