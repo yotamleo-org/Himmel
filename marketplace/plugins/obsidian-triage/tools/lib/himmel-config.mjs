@@ -27,3 +27,12 @@ export function firecrawlBaseUrl(env) {
   if (typeof url !== "string" || !url.startsWith("https://")) throw new Error("egress.firecrawl_base_url in config.json must be an https address");
   return url;
 }
+
+/** True when a server of your own is set, or that cannot be read: it never gets a key himmel keeps. */
+export function ownFirecrawlServer(env) {
+  try {
+    return firecrawlBaseUrl(env) !== undefined;
+  } catch {
+    return true;
+  }
+}
