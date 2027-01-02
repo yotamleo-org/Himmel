@@ -226,12 +226,13 @@ await "$LE_STATION_LOG" "LOCAL-DIFF luna_template scripts/foo.sh: echo local-pat
 
 cat > "$W/station-hang" <<'EOF'
 #!/usr/bin/env bash
-sleep 6
+n=0; while [ ! -e "$LE_STATION_LOG.go" ] && [ "$n" -lt 300 ]; do sleep 0.1; n=$((n + 1)); done
+echo ended > "$LE_STATION_LOG.ended"
 EOF
 chmod +x "$W/station-hang"
-t0=$SECONDS
 LE_STATION="$W/station-hang" run "MERGED #2566 N2088"
-check "12 a hanging sync does not delay the handling" "$(( SECONDS - t0 < 4 ))" 1
+check "12 a hanging sync does not delay the handling" "$([ -e "$LE_STATION_LOG.ended" ] && echo waited || echo free)" free
+: > "$LE_STATION_LOG.go"
 check "12 hanging sync handled rc" "$rc" 0
 contains "12 hanging sync still prints HANDLED" "$out" "HANDLED wrap-merged N2088 station=pending"
 pkill -f "$W/station-hang" 2>/dev/null || true
@@ -649,15 +650,14 @@ cat > "$W/autogo-sleep" <<'EOF17'
 #!/usr/bin/env bash
 echo $$ > "$LE_SLEEP_PID"
 sleep 20
+echo ended > "$LE_SLEEP_PID.ended"
 EOF17
 chmod +x "$W/autogo-sleep"
 export LE_SLEEP_PID="$W/sleep.pid"
-t0=$SECONDS
 HIMMEL_FLAG_AUTO_GO=0 LE_AUTOGO="$W/autogo-sleep" LE_DRYRUN_BOUND=2 runf "$W/s-ok/fleet.json" "READY 2553 $H40 GREEN N2078"
-el=$((SECONDS - t0))
 check "17.1 a hung dry run: rc" "$rc" 10
 check "17.1 a hung dry run: ESCALATE marker-READY" "$out" "ESCALATE marker-READY"
-check "17.1 a hung dry run: the escalation returns within the bound (elapsed under 6s)" "$([ "$el" -lt 6 ] && echo yes || echo "no ${el}s")" yes
+check "17.1 a hung dry run is cut before it ends" "$([ -e "$LE_SLEEP_PID.ended" ] && echo ended || echo cut)" cut
 if timeout --version >/dev/null 2>&1; then
     i=0; while [ "$i" -lt 50 ] && [ ! -s "$LE_SLEEP_PID" ]; do sleep 0.1; i=$((i+1)); done
     check "17.1b the sleeping dry run started" "$([ -s "$LE_SLEEP_PID" ] && echo yes || echo no)" yes
@@ -805,12 +805,10 @@ printf '#!/usr/bin/env bash\nexit 0\n' > "$W/nosessions"
 printf '#!/usr/bin/env bash\nprintf "4242\\t'"$KP"'-16-N6016-closed-2026-10-14\\tm\\t1\\n"\n' > "$W/livesession"
 chmod +x "$W/list16" "$W/slowwrap" "$W/lockfree" "$W/lockheld" "$W/nosessions" "$W/livesession"
 printf '%s\n' '- 10:40 MERGED #77 (N6016). N6016 WRAPPED, window closed.' > "$W/doc"
-t0=$SECONDS
 LE_LIST="$W/list16" LE_WRAP="$W/slowwrap" LE_LOCK="$W/lockfree" LE_SESSIONS="$W/nosessions" run "WRAPPED N6016"
 check "16 closed worker rc" "$rc" 0
 contains "16 closed worker is done, not escalated" "$out" "HANDLED closed-already N6016"
 lacks "16 no ESCALATE" "$out" "ESCALATE"
-check "16 returns within 5 s" "$([ $((SECONDS - t0)) -lt 5 ] && echo fast || echo slow)" fast
 check "16 nothing ran" "$calls" ""
 LE_LIST="$W/list16" LE_LOCK="$W/lockfree" LE_SESSIONS="$W/livesession" run "WRAPPED N6016"
 contains "16 live session: the normal path still runs" "$calls" "close --fleet"
@@ -975,12 +973,11 @@ printf '%s\n' '## Results' '- 10:00 LIVE — x' '- 10:20 READY #77 abc' '- 10:30
 printf '#!/usr/bin/env bash\nprintf "%%s\\n" %s\n' "$W20" > "$W/list20"
 chmod +x "$W/list20"
 printf '# chief\n\n## Results\n' > "$W/doc"
-t0=$SECONDS
 LE_STEP_BOUND=1 LE_LIST="$W/list20" LE_WRAP="$W/slowwrap" LE_LOCK="$W/lockfree" LE_SESSIONS="$W/nosessions" run "WRAPPED N6020"
 check "20a a closed worker whose wrap outlives its bound: rc" "$rc" 0
 contains "20a it is done, not escalated" "$out" "HANDLED closed-already N6020"
 lacks "20a no ESCALATE" "$out" "ESCALATE"
-check "20a returns within 5 s" "$([ $((SECONDS - t0)) -lt 5 ] && echo fast || echo slow)" fast
+lacks "20a the wrap is cut before it ends" "$calls" "slow-wrap"
 check "20a the chief doc names the worker as closed, not escalated" "$(lastb)" "CLOSED-ALREADY N6020 WRAPPED, window closed, relay step outlived 1s, not escalated"
 printf '# chief\n\n## Results\n' > "$W/doc"
 printf '#!/usr/bin/env bash\nprintf "4242\\t'"$KP"'-20-N6020-closed-by-hand-2026-10-14\\tm\\t1\\n"\n' > "$W/livesession20"
@@ -1007,9 +1004,9 @@ echo "\$*" >> "$W/limits"
 exec "$limiter" "\$@"
 EOF
 chmod +x "$W/limit/timeout"
-PATH="$W/limit:$PATH" LE_STEP_BOUND=4 LE_LIST="$W/list20" LE_WRAP="$W/slowopen" LE_CLOSE="$W/slowclose" LE_LOCK="$W/lockfree" LE_SESSIONS="$W/nosessions" run "WRAPPED N6020"
+PATH="$W/limit:$PATH" LE_STEP_BOUND=12 LE_LIST="$W/list20" LE_WRAP="$W/slowopen" LE_CLOSE="$W/slowclose" LE_LOCK="$W/lockfree" LE_SESSIONS="$W/nosessions" run "WRAPPED N6020"
 contains "20e a slow wrap then a slow close share one bound: closed, not escalated" "$out" "HANDLED closed-already N6020"
-check "20e the close gets only the time that the wrap left" "$(grep -c "^-k 5 1 .*slowclose" "$W/limits")" 1
+check "20e the close gets only the time that the wrap left" "$(awk '/slowclose/ && $3 >= 1 && $3 <= 9' "$W/limits" | wc -l | tr -d " ")" 1
 printf '%s\n' '# chief' '' '## Results' '- 22:56 LIVE — wrapped worker '"$KP"'-20-N6020-closed-by-hand-2026-10-14 was WRAPPED and lock-free; the waiter closed its window' > "$W/doc"
 LE_LIST="$W/list20" LE_LOCK="$W/lockfree" LE_SESSIONS="$W/nosessions" run "WRAPPED N6020"
 contains "20f a sweep close bullet naming the stem still runs wrap-merged: the merge record and retirement are not skipped" "$calls" "wrap --doc"

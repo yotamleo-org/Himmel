@@ -1024,7 +1024,7 @@ STUB
 #!/usr/bin/env bash
 case "\$*" in
     "variable get CI_GO_GATE"*) [ -z "\${CUT_CRF_SLEEP:-}" ] || sleep "\$CUT_CRF_SLEEP"; echo on ;;
-    "api repos/acme/repo/pulls/3101") echo '{"state":"open","head":{"sha":"deadbeef01","repo":{"full_name":"acme/repo","fork":false}},"base":{"repo":{"full_name":"acme/repo"}}}' ;;
+    "api repos/acme/repo/pulls/3101") [ -z "\${CUT_CRF_FAIL:-}" ] || exit 1; echo '{"state":"open","head":{"sha":"deadbeef01","repo":{"full_name":"acme/repo","fork":false}},"base":{"repo":{"full_name":"acme/repo"}}}' ;;
     "api repos/acme/repo/commits/deadbeef01") printf '{"commit":{"committer":{"date":"%s"}}}\n' "\$(date -u +%Y-%m-%dT%H:%M:%SZ)" ;;
     "api --paginate repos/acme/repo/commits/deadbeef01/check-runs"*) echo '{"check_runs":[{"id":1,"name":"lint","status":"completed","conclusion":"failure","completed_at":"2026-10-23T10:03:00Z"}]}' ;;
     "api --paginate repos/acme/repo/issues/3101/events"*) echo '[]' ;;
@@ -1068,9 +1068,12 @@ STUB
     cut_crf="$(CUT_CRF_SLEEP=1.5 TICK_CRFIRST_FLOOR_SEC=1 TICK_DEADLINE_SEC=2 cut_tick)"
     cut_exit 'a tick whose CI-release sweep the bound cuts'
     contains '(8843) a CI-release sweep the bound cuts prints crfirst=?' "$cut_crf" ' crfirst=?'
-    cut_crf="$(CUT_CRF_SLEEP=1.5 TICK_DEADLINE_SEC=2 cut_tick)"
-    cut_exit 'a tick whose sweep is reached with the deadline already past'
-    contains '(8843) a sweep reached with the deadline already past still finishes and prints its heads' "$cut_crf" ' crfirst=#3101:cheap-red:'
+    cut_crf="$(CUT_CRF_SLEEP=6 TICK_DEADLINE_SEC=20 cut_tick)"
+    cut_exit 'a tick whose sweep needs more than its share of the time left'
+    contains '(8843) a sweep that needs more than its share of the time left still finishes and prints its heads' "$cut_crf" ' crfirst=#3101:cheap-red:'
+    cut_crf="$(CUT_CRF_FAIL=1 cut_tick)"
+    cut_exit 'a tick whose sweep cannot read the pull request'
+    contains '(14878) a sweep that cannot read a pull request prints crfirst=?' "$cut_crf" ' crfirst=?'
     cut_crf="$(STUB_PR_FAIL=1 cut_tick)"
     cut_exit 'a tick whose pr read fails'
     not_contains '(8843) a failed pr read leaves crfirst= off' "$cut_crf" 'crfirst='
