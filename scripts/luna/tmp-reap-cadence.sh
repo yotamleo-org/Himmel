@@ -179,7 +179,7 @@ cmd_arm() {
   jq_dir="$(dir_of jq)" || { echo "ERR tmp-reap-cadence: jq is not on PATH at arm time; the reaper needs it" >&2; exit 2; }
   prefix="$(priority_prefix)"
   case "$bash_bin$jq_dir$REAPER$LOG$prefix$HERE$LOCK" in *%*) echo "ERR tmp-reap-cadence: a path holds a % that cron would read as a newline" >&2; exit 2 ;; esac
-  [ "${TMP_REAP_CADENCE_UNAME:-$(uname -s 2>/dev/null)}" != Darwin ] || sys_dirs=$sys_dirs:/usr/sbin:/sbin
+  [ "${TMP_REAP_CADENCE_UNAME:-$(uname -s)}" != Darwin ] || sys_dirs=$sys_dirs:/usr/sbin:/sbin
   cadence="$(printf '%q %q' "$bash_bin" "$HERE/tmp-reap-cadence.sh")"
   if [ "$LOG" != "$DEFAULT_LOG" ]; then
     log_env="TMP_REAP_CADENCE_LOG=$(printf '%q' "$LOG") "
