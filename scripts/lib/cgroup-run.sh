@@ -136,7 +136,7 @@ cr_append_event() (
   if command -v flock >/dev/null 2>&1; then
     exec 9>> "$CR_EVENTS.lock" || exit 1
     chmod 600 "$CR_EVENTS.lock" 2>/dev/null || :
-    flock -x -w 30 9 || exit 1 # prim-ok: with_lock's noclobber fallback spins on the empty lock file flock leaves
+    flock -x -w 30 9 || exit 1
   fi
   cr_append_line "$1" 9>&-
 )

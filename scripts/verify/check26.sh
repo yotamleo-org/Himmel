@@ -61,7 +61,7 @@ write_row() {
         '{ts:$ts,pr:$pr,head:$head,mode:$mode,verdict:$verdict,class:$class,reason:$reason,wall_ms:$wall,unmatched:$unmatched,pkg_dirs:$pkg}' 2>/dev/null) || return 0
     lg="${ledger:-$gitdir/verify/check26.jsonl}"
     command -v flock >/dev/null 2>&1 || return 0
-    ( flock -w 30 9 && printf '%s\n' "$row" >&9 ) 9>>"$lg" 2>/dev/null  # prim-ok: the helper sources no prim.sh and the lock covers one append
+    ( flock -w 30 9 && printf '%s\n' "$row" >&9 ) 9>>"$lg" 2>/dev/null
 }
 
 finish() {
@@ -171,7 +171,7 @@ n_commits=$(git rev-list --no-merges "$base..$head" 2>/dev/null | wc -l | tr -d 
 if [ "$n_commits" = 1 ]; then
     rv=$(git log -1 --format=%B "$head" 2>/dev/null | sed -n 's/^This reverts commit \([0-9a-f]\{40\}\).*/\1/p' | head -n 1)
     if [ -n "$rv" ] && git merge-base --is-ancestor "$rv" refs/remotes/origin/main 2>/dev/null; then
-        rv_dir=$(mktemp -d "${TMPDIR:?}/check26-rv.XXXXXX" 2>/dev/null) || rv_dir=""  # prim-ok: the helper sources no prim.sh  # swallow-ok: no scratch skips the exemption and the PR is judged on its merits
+        rv_dir=$(mktemp -d "${TMPDIR:?}/check26-rv.XXXXXX" 2>/dev/null) || rv_dir=""  # swallow-ok: no scratch skips the exemption and the PR is judged on its merits
         rv_tree=""
         if [ -n "$rv_dir" ]; then
             rv_tree=$(GIT_INDEX_FILE="$rv_dir/idx" git read-tree "$base" 2>/dev/null && git diff --binary --no-textconv --src-prefix=a/ --dst-prefix=b/ "$rv^" "$rv" 2>/dev/null | GIT_INDEX_FILE="$rv_dir/idx" git apply -R --cached 2>/dev/null && GIT_INDEX_FILE="$rv_dir/idx" git write-tree 2>/dev/null) || rv_tree=""  # swallow-ok: a failed reverse apply means no exemption
@@ -184,7 +184,7 @@ fi
 [ "$(uname -s)" = Linux ] || finish unread "" "platform"
 command -v flock >/dev/null 2>&1 || finish unread "" "no-flock"
 
-scratch=$(mktemp -d "${TMPDIR:?}/check26.XXXXXX" 2>/dev/null) || finish unread "" "scratch-unavailable"  # prim-ok: the helper sources no prim.sh  # swallow-ok: no scratch reads as unread scratch-unavailable
+scratch=$(mktemp -d "${TMPDIR:?}/check26.XXXXXX" 2>/dev/null) || finish unread "" "scratch-unavailable"  # swallow-ok: no scratch reads as unread scratch-unavailable
 printf '%s\n' "$title" > "$scratch/title"
 verify="$anchor/scripts/evidence/verify.py"
 [ -f "$verify" ] || finish unread "" "toolchain-missing"

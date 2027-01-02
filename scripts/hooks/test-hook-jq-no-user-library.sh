@@ -55,15 +55,14 @@ WATCHDOG_DEFAULT=20
 WATCHDOG=$WATCHDOG_DEFAULT
 IFS= read -r -d '' SITES_TABLE <<'SITES_END' || true
 marketplace/plugins/himmel-ops/hooks/block-agent-native-egress.sh	pre-agent-native	-	-
-marketplace/plugins/himmel-ops/hooks/block-busy-loop.sh	reach:pre-bash-stash	-	-
 marketplace/plugins/himmel-ops/hooks/block-token-shaped-web-query.sh	pre-websearch-token	-	-
 marketplace/plugins/himmel-ops/hooks/block-vault-sweep.sh	pending	-	-
-marketplace/plugins/himmel-ops/hooks/guard-judge-writes.sh	pending	-	-
 marketplace/plugins/himmel-ops/hooks/guard-rm-writes.sh	pending	-	-
 marketplace/plugins/himmel-ops/hooks/lib/himmel-scope.sh	pending	-	-
 marketplace/plugins/himmel-ops/hooks/peer-taint-gate.sh	pre-bash	peer	-
 marketplace/plugins/himmel-ops/hooks/peer-taint-mark.sh	post-bash-bad-id	peer	-
 marketplace/plugins/himmel-ops/hooks/peer-taint-resume.sh	session-resume-bad-id	peer	-
+marketplace/plugins/himmel-ops/hooks/phase-entry.sh	pending	-	-
 marketplace/plugins/himmel-ops/hooks/phi-read-mark.sh	post-bash-bad-id	-	-
 marketplace/plugins/himmel-ops/hooks/redirect-webfetch-walled-hosts.sh	reach:pre-webfetch	-	-
 scripts/cr/impacted-suites.sh	pending	-	-
@@ -87,9 +86,7 @@ scripts/hooks/block-git-stash.sh	pre-bash-stash	-	-
 scripts/hooks/block-graphify-egress.sh	reach:pre-bash-stash	-	-
 scripts/hooks/block-himmel-config-writes.sh	pending	-	-
 scripts/hooks/block-infra-destroy.sh	reach:pre-bash-stash	-	-
-scripts/hooks/block-jira-compound-write.sh	reach:pre-bash-stash	-	-
 scripts/hooks/block-lesson-enforcement-writes.sh	pending	-	-
-scripts/hooks/block-merged-pr-commit.sh	reach:pre-bash-stash	-	-
 scripts/hooks/block-read-secrets.sh	reach:pre-bash-stash	-	-
 scripts/hooks/block-rogue-codex-exec.sh	reach:pre-bash-stash	-	-
 scripts/hooks/block-station-load-test.sh	pending	-	-
@@ -97,8 +94,6 @@ scripts/hooks/block-subagent-park.sh	reach:subagent-start	-	-
 scripts/hooks/block-terminal-write-fence.sh	post-bash-create	-	-
 scripts/hooks/block-unresolved-cr-merge.sh	reach:pre-websearch-token	-	-
 scripts/hooks/block-whole-disk-search.sh	reach:pre-bash-stash	-	-
-scripts/hooks/block-worker-askuserquestion.sh	pending	-	-
-scripts/hooks/block-worker-write-fence.sh	pending	-	-
 scripts/hooks/block-write-into-main-checkout.sh	session-start	-	-
 scripts/hooks/cadence-approve-engines.sh	reach:post-bash-create	-	-
 scripts/hooks/cadence-deny-background.sh	reach:pre-bash-stash	-	-
@@ -115,15 +110,11 @@ scripts/hooks/detect-token-in-output.sh	pending	-	-
 scripts/hooks/end-session-wiki.sh	reach:pre-bash-stash	-	-
 scripts/hooks/guard-agent-model.sh	reach:pre-bash-stash	-	-
 scripts/hooks/guard-chief-dispatch.sh	pending	-	-
-scripts/hooks/guard-chief-foreground.sh	pending	-	-
 scripts/hooks/guard-chief-kill.sh	pending	-	-
 scripts/hooks/guard-implementor-dispatch.sh	spy-only:pre-agent:allow-path-only	-	-
-scripts/hooks/guard-judge-write-scope.sh	subagent-stop	-	-
-scripts/hooks/guard-judge-writes.sh	pending	-	-
 scripts/hooks/guard-outside-issue-create.sh	reach:pre-bash-stash	-	-
 scripts/hooks/guard-readiness-tools.sh	pending	-	-
 scripts/hooks/guard-relay-writes.sh	static:needs-live-state	-	-
-scripts/hooks/guard-retask-channel.sh	static:nondeterministic	-	-
 scripts/hooks/guard-rm-writes.sh	pending	-	-
 scripts/hooks/guard-subagent-model.sh	pre-agent	-	-
 scripts/hooks/guard-t3-route.sh	spy-only:pre-agent:allow-path-only	-	-
@@ -139,11 +130,11 @@ scripts/hooks/lib-test-block-destructive.sh	pending	-	-
 scripts/hooks/lib-test-write-fence.sh	pending	-	-
 scripts/hooks/lib/bash-ast-replay-bwimc.sh	pending	-	-
 scripts/hooks/lib/guard-unwrap.sh	pending	-	-
+scripts/hooks/lib/project-check.sh	pending	-	-
 scripts/hooks/lib/t3-tool-call.sh	pending	-	-
 scripts/hooks/log-classifier-denial.sh	spy-only:permission-denied:allow-path-only	-	-
 scripts/hooks/mcp-policy.sh	spy-only:pre-bash:allow-path-only	-	-
 scripts/hooks/notify-chief-on-prompt.sh	static:needs-live-state	-	-
-scripts/hooks/orchestrator-inline-guard.sh	static:needs-live-state	-	-
 scripts/hooks/peer-taint-gate.sh	pending	-	-
 scripts/hooks/peer-taint-mark.sh	pending	-	-
 scripts/hooks/peer-taint-resume.sh	pending	-	-
@@ -198,7 +189,6 @@ scripts/lib/afk-sudo-request	run	scripts/hooks/approval-grant-request.sh:194
 scripts/guardrails/lesson-write-fence.sh	run	scripts/hooks/block-lesson-enforcement-writes.sh:68
 scripts/cr/impacted-suites.sh	run	scripts/hooks/check-cr-before-push.sh:355
 scripts/cr/review-round.sh	run	scripts/lib/review-merge-gate.sh:290
-scripts/handover/chief-kit/ready-check.sh	text	scripts/hooks/guard-chief-foreground.sh:238
 scripts/lanes/worker-pr-open.sh	text	scripts/hooks/guard-t3-thread-tools.sh:116
 scripts/lanes/worker-pr-open.sh	text	scripts/lib/lane-grants.sh:458
 scripts/lib/outside-issue-search.sh	run	scripts/hooks/guard-outside-issue-create.sh:329

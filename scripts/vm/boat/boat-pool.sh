@@ -1061,7 +1061,7 @@ remote() {
     shift
     now
     until=$((NOW + TIMEOUT + 60))
-    CLI_LONG_SECS=$((TIMEOUT + 60)) boat_cli exec "$id" --json --cwd "$DEST" --timeout "$TIMEOUT" -- "$@" </dev/null >"$frames"
+    CLI_LONG_SECS=$((TIMEOUT + 60)) boat_cli exec "$id" --json --cwd "$DEST" --timeout "$TIMEOUT" -- sh -c 'mkdir -p ../scratch && TMPDIR="$(cd ../scratch && pwd)" && export TMPDIR && exec "$@" || exit 125' sh "$@" </dev/null >"$frames"
     rc=$?
     pid="$(head -n 1 "$frames" | jq -Rr 'fromjson? | objects | select(.type == "attached") | .processId | numbers')"
     while end="$(run_end "$frames")" && [ -z "$end" ] && [ -n "$pid" ]; do
@@ -1659,7 +1659,7 @@ offer_instabox() {
     case "$rc" in
         0) read -r INSTA_ID <"$SCRATCH/id" || exit 125 ;;
         1) ;;
-        *) INSTA_PENDING=""; [ "$MAC" = 0 ] || USED=""; die 125 "instabox start unclear for $machine; no retry" ;;
+        *) [ "$rc" = 2 ] || INSTA_PENDING=""; [ "$MAC" = 0 ] || USED=""; die 125 "instabox start unclear for $machine; no retry" ;;
     esac
     INSTA_PENDING=""
     [ "$rc" = 0 ] || { USED=""; return 1; }
@@ -1694,7 +1694,7 @@ cmd_lint_machine() {
     INSTA_PENDING="shellcheck-$(od -An -tx1 -N10 /dev/urandom | tr -d ' \n')"
     with_lock "$POOL_ROOT/lint-machine.lock" lint_machine "$INSTA_PENDING" "$org" "$config"
     rc=$?
-    [ "$rc" -gt 2 ] || INSTA_PENDING=""
+    [ "$rc" -gt 1 ] || INSTA_PENDING=""
     [ "$rc" = 0 ] || die 125 "no InstaBox machine for ShellCheck"
 }
 

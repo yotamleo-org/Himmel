@@ -40,7 +40,7 @@ relay() {
     local l
     while IFS= read -r l; do
         case "$l" in
-            '* upload completely sent off'*|'* We are completely uploaded'*) himmel_flock -u "$BOAT_UNLOCK_FD" ;; # prim-ok: releases the caller's boat_lock
+            '* upload completely sent off'*|'* We are completely uploaded'*) himmel_flock -u "$BOAT_UNLOCK_FD" ;;
             'curl: '*) printf '%s\n' "$l" >&2 ;;
         esac
     done

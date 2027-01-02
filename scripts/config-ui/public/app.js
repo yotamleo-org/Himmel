@@ -9,7 +9,7 @@ import { statusPage } from "/status-page.js";
 import { bellPanel, loadNeeds, newAsks, settingsPanel } from "/status-notes.js";
 import { renderAgentSetup } from "/agent-setup.js";
 import { apiRolesDraft, renderConfigure as render } from "/setup.js";
-import { changesOf, newUi, saveSettings, undoOf } from "/settings.js";
+import { settingsPage } from "/settings-page.js";
 import { STALE_LINK, applyTheme, barControls, boardAddress, fleetDot, healthDot, landingPage, navLinks, openArea, parseLanding, railMarkup, scrollLinks, shareKey, storedTheme, themeStorage, toggleTheme } from "/nav.js";
 
 const $ = (s) => document.querySelector(s);
@@ -59,7 +59,7 @@ async function adoptToken() {
   } catch (_) { return false; }
 }
 if (landing) history.replaceState(null, "", location.pathname + location.search + "#/" + landing.page + (landing.tile ? "?tile=" + landing.tile : landing.q ? "?" + landing.q : ""));
-let fleet = { data: null, error: null };
+let fleet = { data: null, error: null }, fleetAsked = false;
 
 let health = null;
 let projects = null;
@@ -96,14 +96,15 @@ let agentSetup = null, agentSetupErr = false, agentSetupGen = 0;
 const costView = { open: [] };
 let checksModel = null, checksErr = false, checksGen = 0;
 const checksOpen = new Set();
-let settings = null, settingsUi = newUi(), settingsGen = 0, inSetList = false;
+const onSettings = () => currentPage.id === "config" && state.tile === "project";
+const settings = settingsPage({ get: getJson, post, paint: () => paint(), open: onSettings, login: loginHref });
 let judgesModel = null, judgesGen = 0, judgesEtag = "", judgesReading = false;
 const JUDGES_REFRESH_MS = 10_000;
 const JUDGES_STEP = 10;
 const judgesView = { err: false, open: new Set(), texts: new Map(), shown: { no: 5, yes: 5 }, focused: null };
 let statusPageOf = null, linksOf = null;
 const PAGES = [
-  { id: "config", label: "Configure", needsFeed: false, refreshFeed: true, render: (f) => { inSetList = !!document.activeElement?.closest?.(".set-list"); return withLoginButton(render(f, { tile: state.tile, setup, state, msgs: setupMsgs, verify, remote, settings, settingsUi })); }, afterPaint: () => { if (inSetList) $(".set-list a[aria-current]")?.focus(); }, onVisit: () => { if (state.tile === "remote") loadRemote(); if (state.tile === "project") loadSettings(); if (!state.vm || !state.vm.data) loadVm(); if (!state.reviewGate || !state.reviewGate.data) loadReviewGate(); if (!state.apiRoles || !state.apiRoles.data) loadApiRoles(); if (!state.fleetCap || !state.fleetCap.data) loadFleetCap(); loadSetup(); } },
+  { id: "config", label: "Configure", needsFeed: false, refreshFeed: true, keeps: onSettings, render: (f) => (onSettings() ? settings.html() : withLoginButton(render(f, { tile: state.tile, setup, state, msgs: setupMsgs, verify, remote, tracker: settings.tracker() }))), afterPaint: () => { if (onSettings()) settings.drawn(); }, onVisit: () => { if (state.tile === "remote") loadRemote(); if (state.tile === "project") settings.load(); if (!state.vm || !state.vm.data) loadVm(); if (!state.reviewGate || !state.reviewGate.data) loadReviewGate(); if (!state.apiRoles || !state.apiRoles.data) loadApiRoles(); if (!state.fleetCap || !state.fleetCap.data) loadFleetCap(); loadSetup(); } },
   { id: "health", label: "Health", needsFeed: false, refreshFeed: true, render: (f) => pageBar() + healthPage(f), onVisit: () => { if (!health) loadHealth(); loadProjects(); } },
   { id: "toolhealth", label: "Tool health", needsFeed: false, render: () => toolHealthPage(), onVisit: () => loadToolHealth(), afterPaint: () => thFocusBack() },
   { id: "agentsetup", label: "Agent setup", needsFeed: false, render: () => (agentSetupErr && !agentSetup ? renderAgentSetup({ state: "error", rows: [], sources: [] }) : (agentSetupErr ? `<p class="sub">The scan could not be read just now; this is the last good read.</p>` : "") + renderAgentSetup(agentSetup)), onVisit: () => loadAgentSetup() },
@@ -120,6 +121,14 @@ const OLD_ROUTES = { setup: "secrets", configure: null };
 const MOVED = { __proto__: null, shift: "#/status?view=live", report: "#/status?view=now", soaks: "#/health" };
 const TILE_IDS = ["project", "secrets", "review", "tracker", "scope", "remote"];
 
+function routeToolHealth(tab, q) {
+  const was = thUi.tool;
+  thUi.tab = TH_TABS.includes(tab) ? tab : "overview";
+  thUi.filters = Object.fromEntries(["days", "team", "lane", "profile"].map((k) => [k, q.get(k) || ""]).filter(([k, v]) => v && (k !== "days" || v === "7" || v === "30")));
+  thUi.tool = q.get("tool");
+  thUi.guard = q.get("guard");
+  thReturn = was && !thUi.tool ? was : null;
+}
 function route() {
   let hash = location.hash;
   const board = /^#\/(?:board|roadmap|kanban)(?:\/([^/?#]+))?\/?(?:\?([^#]*))?$/.exec(hash);
@@ -143,15 +152,8 @@ function route() {
   const query = new URLSearchParams(m[3] || "");
   const asked = old ? OLD_ROUTES[m[1]] : query.get("tile");
   state.tile = currentPage.id === "config" && TILE_IDS.includes(asked) ? asked : null;
-  settingsUi.section = query.get("set");
-  if (currentPage.id === "toolhealth") {
-    const q = new URLSearchParams(m[3] || ""), was = thUi.tool;
-    thUi.tab = TH_TABS.includes(m[2]) ? m[2] : "overview";
-    thUi.filters = Object.fromEntries(["days", "team", "lane", "profile"].map((k) => [k, q.get(k) || ""]).filter(([k, v]) => v && (k !== "days" || v === "7" || v === "30")));
-    thUi.tool = q.get("tool");
-    thUi.guard = q.get("guard");
-    thReturn = was && !thUi.tool ? was : null;
-  }
+  if (state.tile === "project") settings.route(query);
+  if (currentPage.id === "toolhealth") routeToolHealth(m[2], query);
   if (currentPage.id === "health") {
     const was = healthView.project;
     healthView = parseView(m[3]);
@@ -160,7 +162,7 @@ function route() {
   if (old || id !== currentPage.id) history.replaceState(null, "", location.pathname + location.search + "#/" + currentPage.id + (state.tile ? "?tile=" + state.tile : ""));
   if (unmountPage) { unmountPage(); unmountPage = null; }
   renderPages();
-  loadFleet();
+  fleetFor(currentPage.id);
   if (currentPage.onVisit) currentPage.onVisit();
   if (feed || currentPage.needsFeed === false) paint();
   else { $("#main").innerHTML = probeStatus(); $("#nav").innerHTML = ""; }
@@ -261,7 +263,10 @@ async function loadOther() {
   } catch (_) { if (g === otherGen) { otherFeed = "none"; if (currentPage.id === "health") paint(); } }
 }
 
+/** The first read after a start of the server goes through every agent's log, so the Status page shows its content first. */
+function fleetFor(id) { if (id !== "status") loadFleet(); }
 async function loadFleet() {
+  fleetAsked = true;
   try {
     const r = await fetch("/api/agui/fleet", { headers: { "X-Himmel-Token": token }, cache: "no-store" });
     fleet = r.ok ? { data: await r.json(), error: null } : { data: null, error: r.status === 401 ? (token ? STALE_LINK : "the token was refused") : `the server answered ${r.status}` };
@@ -270,6 +275,11 @@ async function loadFleet() {
   if (currentPage.id === "health" && (feed || otherFeed)) paint();
 }
 
+function drawMain() {
+  const html = currentPage.render(feed);
+  if (!currentPage.keeps?.() || html !== currentPage.drawn || !$("#main .w21-setup")) $("#main").innerHTML = html;
+  currentPage.drawn = html;
+}
 function paint() {
   const buildOpen = $("#top details")?.open;
   const focusBuild = document.activeElement === $("#top summary");
@@ -284,7 +294,7 @@ function paint() {
   const setupOpen = [...document.querySelectorAll("#main details[data-setup][open]")].map((d) => d.dataset.setup);
   const typing = [...document.querySelectorAll("input[data-secret],input[data-path],input[data-account]")].map((i) => ({ sel: ["secret", "path", "account"].map((a) => (i.dataset[a] !== undefined ? `input[data-${a}="${i.dataset[a]}"]` : "")).find(Boolean), value: i.value, edited: i.value !== i.defaultValue, had: i === document.activeElement, from: i.selectionStart, to: i.selectionEnd }));
   if (unmountPage) { unmountPage(); unmountPage = null; }
-  try { $("#main").innerHTML = currentPage.render(feed); } finally { if (currentPage.id === "judges") judgesView.focused = null; }
+  try { drawMain(); } finally { if (currentPage.id === "judges") judgesView.focused = null; }
   if (currentPage.afterPaint) unmountPage = currentPage.afterPaint();
   for (const d of document.querySelectorAll("#main details[data-setup]")) if (setupOpen.includes(d.dataset.setup)) d.open = true;
   for (const t of typing) { const i = document.querySelector(t.sel); if (i) { if (t.edited) i.value = t.value; if (t.had) { i.focus(); i.setSelectionRange(t.from, t.to); } } }
@@ -316,7 +326,7 @@ function toast(t) {
 let readOnly = false;
 const WRITE_CONTROLS = [
   '[data-act="plan"]', '[data-act="run"]', '[data-act="consent"]', '[data-act="vm-save"]', '[data-act="review-gate-save"]', '[data-act="role-toggle"]', '[data-act="roles-save"]',
-  '[data-act="settings-save"]', '[data-act="settings-undo"]', '[data-setting]',
+  '.w21-setup .keep .btn', '.w21-setup .hist .btn', '[data-setting]', '[data-power]',
   '[data-act="setup-remove"]', '[data-act="setup-verify"]', '[data-act="rebuild-stale"]',
   '[data-vm]', '[data-fc]', '[data-rg]',
   'form[data-setup-form] :is(input,button)', 'form[data-path-form] :is(input,button)', 'form[data-account-form] :is(input,button)', 'form[data-tg-form] :is(input,button)',
@@ -364,6 +374,13 @@ async function logout() {
 }
 function withLoginButton(html) { return [NEEDS_LOGIN, NEEDS_LOGIN_REMOVE].reduce((h, m) => h.split(`role="status">${m}</span>`).join(`role="status">${m} <a class="btn primary" href="${loginHref()}" target="_blank" rel="noopener">Log in</a></span>`), html); }
 
+async function getJson(path) {
+  try {
+    const r = await fetch(path, { headers: { "X-Himmel-Token": token }, cache: "no-store" });
+    if (r.ok) $("#not-ready")?.remove();
+    return { ok: r.ok, status: r.status, j: await r.json().catch(() => ({ error: `${path} failed (${r.status})` })) };
+  } catch (_) { return { ok: false, j: { error: "server unreachable" } }; }
+}
 async function post(path, body) {
   if (readOnly) return { ok: false, status: 403, j: { error: "read-only: this config UI was started with --read-only" } };
   let r;
@@ -557,37 +574,6 @@ async function loadSetup() {
   if (currentPage.id === "config") paint();
   if (stale && currentPage.id === "config") toast(`${data.error}: showing the last read, change a setting or reopen the page to retry`);
 }
-async function loadSettings() {
-  const gen = ++settingsGen;
-  let data, again = false;
-  try {
-    const r = await fetch("/api/settings" + (settingsUi.project ? "?project=" + encodeURIComponent(settingsUi.project) : ""), { headers: { "X-Himmel-Token": token }, cache: "no-store" });
-    data = await r.json().catch(() => ({ error: `the settings could not be read (${r.status})` }));
-    again = r.status === 503;
-    if (r.ok) $("#not-ready")?.remove();
-  } catch (_) { data = { error: "server unreachable" }; }
-  if (gen !== settingsGen) return;
-  settings = data;
-  if (currentPage.id === "config") paint();
-  if (again) setTimeout(() => { if (gen === settingsGen && currentPage.id === "config") loadSettings(); }, 2_000);
-}
-async function writeSettings(set, undoing) {
-  const before = settings.rows, rows = before.filter((r) => Object.hasOwn(set, r.path));
-  Object.assign(settingsUi, { saving: true, error: null, results: null, undo: null }); paint();
-  const yes = rows.filter((r) => (r.page.options || []).some((o) => o.ask && o.value === set[r.path])).map((r) => r.path);
-  const r = await saveSettings(post, settings.project, set, yes);
-  settingsUi.saving = false;
-  if (r.error) settingsUi.error = r.error;
-  else {
-    const done = r.results.filter((x) => x.ok).map((x) => x.path);
-    for (const p of done) delete settingsUi.draft[p];
-    settings.rows = r.rows;
-    const effects = [...new Set(rows.filter((x) => done.includes(x.path) && x.page.effect).map((x) => x.page.effect))];
-    Object.assign(settingsUi, { results: r.results, titles: Object.fromEntries(rows.map((x) => [x.path, x.page.title.replace(/\?$/, "")])),
-      effect: effects.length ? `It counts from ${effects.join(" and ")} on.` : "", undo: undoing || !done.length ? null : undoOf(before, r.rows, r.results) });
-  }
-  paint();
-}
 async function loadRemote() {
   const gen = ++remoteGen;
   let data;
@@ -665,7 +651,7 @@ async function loadCost() {
   if (currentPage.id === "cost") paint();
 }
 function statusView() {
-  statusPageOf ??= statusPage({ get token() { return token; }, onNeeds: (n) => bar.set(n) });
+  statusPageOf ??= statusPage({ get token() { return token; }, onNeeds: (n) => { bar.set(n); if (!fleetAsked) loadFleet(); } });
   return statusPageOf;
 }
 function statusMount() { return statusView().mount(); }
@@ -840,17 +826,6 @@ document.addEventListener("change", (e) => {
     location.hash = v === "*" ?"#/health?view=all" : projects && v === projects.current ? "#/health" : "#/health?project=" + encodeURIComponent(v);
     return;
   }
-  if (e.target.matches("[data-settings-project]")) {
-    settingsUi = { ...newUi(), project: e.target.value, section: settingsUi.section };
-    return void loadSettings();
-  }
-  if (e.target.dataset.setting) {
-    settingsUi.open = !!document.querySelector(".save details[open]");
-    Object.assign(settingsUi, { results: null, error: null, undo: null }).draft[e.target.dataset.setting] = e.target.value;
-    const again = e.target.type === "radio" ? `input[name="${e.target.name}"]:checked` : `input[data-setting="${e.target.dataset.setting}"]`;
-    paint();
-    return void document.querySelector(again)?.focus();
-  }
   const rgf = e.target.dataset.rg, rgd = state.reviewGate && state.reviewGate.draft;
   if (rgf && rgd) {
     const x = rgd.find((y) => y.slug === e.target.dataset.slug);
@@ -948,11 +923,8 @@ for (const type of ["click", "auxclick"]) document.addEventListener(type, (e) =>
 
 const ACTS = {
   logout, "setup-verify": runVerify,
-  "settings-save": () => writeSettings(Object.fromEntries(changesOf(settings.rows, settingsUi.draft).map((c) => [c.row.path, c.value]))),
-  "settings-undo": () => writeSettings(settingsUi.undo, true),
-  "settings-discard": () => { settingsUi = { ...newUi(), project: settingsUi.project, section: settingsUi.section }; paint(); },
 };
-const TILE_LOADS = { remote: loadRemote, project: loadSettings };
+const TILE_LOADS = { remote: loadRemote, project: () => { settings.route(new URLSearchParams()); settings.load(); } };
 document.addEventListener("click", (e) => {
   const b = e.target.closest("[data-act],[data-f]");
   if (!b) return;
@@ -1070,9 +1042,8 @@ document.addEventListener("keydown", (e) => {
     if (r.status === 401 && token) { const el = $("#stale-link-banner"); el.textContent = `${STALE_LINK}.`; el.hidden = false; }
     if (r.status === 401) { setStatus(token ? `${STALE_LINK}.` : "Not authorised: open the URL printed by `himmelctl ui` (it carries the session token), or log in at /login."); return; }
     if (!r.ok) {
-      let why = "";
-      try { why = (await r.json()).reason || ""; } catch (_) { }
-      setStatus(`Feed failed (${r.status})${why ? ": " + why : ""}. It is not run again for five minutes; reload after that.`);
+      const { state, reason } = await r.json().catch(() => ({ reason: "its answer could not be read" }));
+      setStatus(`Feed failed (${r.status})${reason ? ": " + reason : ""}.${state === "read-only" ? "" : " It is not run again for five minutes; reload after that."}`);
       return;
     }
     feed = await r.json();

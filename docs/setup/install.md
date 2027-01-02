@@ -2,17 +2,18 @@
 
 Audience: newcomer.
 
-**The task:** protect one git project with himmel, so that a Claude Code
-session's edit tools refuse to change files in your project's own checkout, on
-any branch, and the work moves to a worktree instead. A shell command that
+**The task:** protect one git project with himmel, so that your agent's
+edit tools refuse to change files in your project's own checkout, on
+any branch, and the work moves to a worktree instead.
+[Which agents are checked](#which-agents-are-checked-in-your-project) says what
+each agent gets. A shell command that
 writes a file is a separate door; [Verify](#verify) says what stays open.
 Five steps get you there: preview, install, persist, verify, undo. Read the
 choices, the adapting notes and the recovery path once the first install
 works.
 
-himmel is a control plane for coding agents, running on
-[Claude Code](https://claude.com/claude-code) today: hooks,
-git gates and guardrails that enforce a PR-gated workflow at the tool-call layer
+himmel is a control plane for coding agents, for Claude Code, Codex, Gemini and
+Grok in T3 Code: hooks, git gates and guardrails that enforce a PR-gated workflow at the tool-call layer
 instead of asking the model to remember prose, plus handover files that carry
 context across sessions.
 
@@ -206,7 +207,7 @@ each agent has in this project:
 | Claude Code | The checks are on | Nothing |
 | Codex | The same checks, when Codex or a `.codex` folder is there and Node.js is installed | Open `codex` in the project once, type `/hooks` and approve them. Until then Codex runs without them |
 | Antigravity | The same checks, except the one before a merge | Nothing |
-| Grok Build | Nothing of its own. In T3 Code threads with full access it runs the checks of Claude Code: an edit on your main branch is refused, but reading a secrets file and merging are not | Nothing to approve; the git hooks still check your commits |
+| Grok Build | The same checks, in T3 Code threads with full access. They need Node.js | Nothing |
 | Copilot | No Himmel checks | Nothing to approve; the git hooks still check your commits |
 
 One thing is set up for Claude Code only: harmless commands run without a
@@ -280,24 +281,14 @@ your list lacks is refused (`list core-missing <pattern>`); copy the missing lin
 back from the core file. A list deleted from the default branch refuses every
 merge, including the one that brings it back: restore your last full list from
 git history, so your own lines come back too, add any core line it lacks, and
-land that commit outside Claude, in your Git host's web UI or with a raw `gh pr merge`.
+land that commit outside your agent, in your Git host's web UI or with a raw `gh pr merge`.
 
-Inside a Claude session, a PR touching a listed path needs a trust-reviewed GO.
-Only a himmel chief signs one for your repo, and only once your repo has exactly
-one row in `scripts/guardrails/himmel-adopted.json`, that row sets
-`"merge_allowed": true` (a row with `false` signs nothing), and an independent
-judge has recorded its verdict on that head with
-`write-verdict.sh --repo <owner/name>`; the chief then runs
-`go.sh --repo <owner/name> --trust-reviewed <judge-qid> <pr> <head>`. The file
-ships empty and is read through the GitHub API from the default branch of the
-himmel repo that the signing chief's himmel download names as its `origin`
-remote (your own download only when you are that chief), so a row counts only
-once it is merged there; an edit in a local copy does not count. In solo mode, or
-until then, such a PR does not merge from a session: you merge it in your Git
-host's web UI or with a raw `gh pr merge`, which bypass `merge-on-green.sh`.
+An agent that has the merge check cannot merge a PR that touches a listed path. You
+read such a change and merge it yourself, in your Git host's web UI or with
+`gh pr merge` in your own terminal.
 
-These checks run only inside Claude sessions (the hooks) and in himmel's merge
-script (`merge-on-green.sh`) wherever it is run.
+These checks run only in the sessions of Claude Code, and of Codex once you
+approved them, and in himmel's merge script (`merge-on-green.sh`) wherever it is run.
 A merge made another way, in your Git host's web UI or with a raw
 `gh pr merge`, bypasses them and is not checked. To enforce the list on the
 Git host too, turn on the optional branch rules (CODEOWNERS and a required review
@@ -564,7 +555,7 @@ that comes with a plugin has no entry there: use its switch if it has one, or tu
   `.claude/`. The
   [plugin README](../../marketplace/plugins/himmel-guard/README.md#optional-how-to-turn-it-on)
   lists the guards and how to keep it on across a reconcile. If you relied on
-  `himmel-ops` for the busy-loop or web-token guard outside himmel, enable
+  `himmel-ops` for the web-token guard outside himmel, enable
   `himmel-guard` to keep it.
 
 **5. Optional subsystems: skip these on a first install.** None of them is part of

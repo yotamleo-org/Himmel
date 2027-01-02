@@ -31,7 +31,13 @@ type IndexMember struct {
 	// When limits the row, in an entry, to the calls it names; the look for an
 	// approval is made all the same.
 	When *When `json:"when,omitempty"`
+	// GoOnly never starts the check's bash file: a call the Go check gives no
+	// answer for ends the program with ErrHandedBack.
+	GoOnly bool `json:"go_only,omitempty"`
 }
+
+// ErrHandedBack says that a check with GoOnly left the call to its bash file.
+var ErrHandedBack = errors.New("left to its bash file")
 
 func (m IndexMember) window() time.Duration {
 	if m.TimeoutMS > 0 {

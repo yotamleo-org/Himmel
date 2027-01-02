@@ -3,7 +3,7 @@
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
-T="$(cd "$(mktemp -d "${TMPDIR:?}/review-record.XXXXXX")" && pwd -P)" || exit 1
+T="$(mktemp -d "${TMPDIR:?}/review-record.XXXXXX")" && T="$(cd "$T" && pwd -P)" || exit 1
 trap 'rm -rf "$T"' EXIT
 fails=0
 is() { if [ "$2" = "$3" ]; then echo "ok - $1"; else echo "FAIL - $1: [$2] is not [$3]"; fails=$((fails + 1)); fi; }

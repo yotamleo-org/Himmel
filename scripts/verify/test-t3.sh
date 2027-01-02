@@ -28,11 +28,9 @@ inslot() { HOME="$TMP/home" HIMMEL_VM_AR_LOCK_DIR="" VMS="$TMP/vm" OLD="$TMP/old
 check "the clone-slot lock file comes from vm-clone.sh" test "$(inslot 'slot_lock_file himmel-vm-ar-1.lock')" = "$TMP/home/.himmel/state/vm-locks/himmel-vm-ar-1.lock"
 if command -v flock >/dev/null 2>&1 && bash -c '[ "${BASH_VERSINFO[0]}" -ge 4 ]'; then
     for take in 'lx_slot_lock himmel-ar-1' 'lx_slot_lock_shared himmel-ar-1 -s'; do
-        # prim-ok: probes both lock files the script under test holds
         check "${take%% *} holds the slot in both places and frees both" inslot "$take"' || exit 1
             ! flock -n "$NEW/himmel-vm-ar-1.lock" true && ! flock -n "$OLD/himmel-vm-ar-1.lock" true || exit 1
             slot_close; flock -n "$NEW/himmel-vm-ar-1.lock" true && flock -n "$OLD/himmel-vm-ar-1.lock" true'
-        # prim-ok: stands in for an older copy that holds the old place
         check "${take%% *} is refused beside an old copy and gives the new half back" inslot 'exec {o}>"$OLD/himmel-vm-ar-1.lock"; flock -n "$o" || exit 1
             ! '"$take"' 2>/dev/null && [ -e "$NEW/himmel-vm-ar-1.lock" ] && flock -n "$NEW/himmel-vm-ar-1.lock" true'
     done
