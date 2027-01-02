@@ -4,8 +4,7 @@ import { esc } from "./render.js";
 
 /** What counts as one thing on a page. */
 const ITEMS = ".ask, .opt, .field, .select > button, .facts dt, .hist li";
-// Words that mean the same: what the pages say, then what one may type.
-const ALSO = [
+const SAME_MEANING = [
   ["key keys password sign", "login log signin account token secret credential api auth"],
   ["review reviewer reviews reviewers", "reviewer critic judge second opinion"],
   ["ticket tickets issues", "issue issues task tasks tracker board"],
@@ -67,7 +66,7 @@ const LIKE = [
 ];
 /** How well one word fits one thing: {points, hits}, hits being the words to mark. */
 function fit(word, words) {
-  const also = ALSO.flatMap(([is, ask]) => (ask.split(" ").some((a) => a === word || (word.length > 3 && a.startsWith(word))) ? is.split(" ") : []));
+  const also = SAME_MEANING.flatMap(([is, ask]) => (ask.split(" ").some((a) => a === word || (word.length > 3 && a.startsWith(word))) ? is.split(" ") : []));
   let points = 0, hits = [];
   for (const [where, worth] of Object.entries(WORTH)) for (const w of words[where]) {
     const n = LIKE.findIndex(([, is]) => is(word, w, also)), now = n < 0 ? 0 : worth * LIKE[n][0];
