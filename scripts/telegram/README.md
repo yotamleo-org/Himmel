@@ -783,8 +783,10 @@ still get through.
 
 ## Group messages
 
-Every plain message in an allowed group/channel is enqueued. When the session is
-idle it starts a run at the default model, or at the one the operator tags
+Every plain message of the owner in an allowed group is enqueued; those of others and
+channel posts are only read along unless `telegram.othersMayAsk` is on ([who gets
+answers](../../docs/telegram-bridge.md#who-gets-answers)). When the session is idle an
+enqueued message starts a run at the default model, or at the one the operator tags
 (`model:<name>`). A message that arrives while the session is running waits in
 the queue and is delivered at the default model, even when it carries a tag. A
 group run is framed as untrusted (see above). Old `TELEGRAM_TRIAGE*` settings
@@ -794,8 +796,9 @@ are ignored, and `requireMention` is how to keep a group quiet.
 many sources through one allowlisted chat, forward/post their content INTO a
 single allowed channel. Forwards arrive as ordinary channel posts, so the
 source groups need no allowlisting and the bot doesn't need to join them.
-Channel posts are anonymous (gating is chat-only), anyone with post rights
-drives the bridge, so keep the channel's post rights tight.
+Channel posts are anonymous (gating is chat-only), so they count as somebody else's
+and get no answer by default. With `telegram.othersMayAsk` on, anyone with post
+rights drives the bridge, so keep the channel's post rights tight.
 
 ## Voice transcription (one-time machine setup)
 
