@@ -79,6 +79,13 @@ jobs:
           DRY_RUN: ${{ inputs.dry_run && '1' || '0' }}
         run: bash scripts/ci/bun-audit-issues.sh
 
+      - name: One issue for the faults that makers published in what we carry
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DRY_RUN: ${{ inputs.dry_run && '1' || '0' }}
+        run: python3 scripts/ci/maker-advisories.py
+
       - name: Job summary
         if: always()
         run: |

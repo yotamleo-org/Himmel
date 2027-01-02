@@ -1,0 +1,4 @@
+{
+  "_comment": "Published advisories that somebody read and that do not reach what we carry: the advisory number and the reason. scripts/ci/maker-advisories.py raises no alert for them.",
+  "reads": []
+}
