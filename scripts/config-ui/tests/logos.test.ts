@@ -1,3 +1,4 @@
+// Promise: a product's sign that loads something from outside or is read aloud goes red here.
 import { expect, test } from "bun:test";
 import { logo } from "../public/logos.js";
 

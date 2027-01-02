@@ -1,3 +1,4 @@
+// Promise: a save from the page that writes the wrong project, an unlisted name or nothing at all goes red here.
 // Project settings: the page reads the real `himmelctl config list` of a project and saves through `config set` there.
 import { test, expect, afterEach } from "bun:test";
 import { execFileSync } from "node:child_process";

@@ -5590,7 +5590,6 @@ function printConfigRow(row) {
   if (PAGE_SETTINGS.has(row.path)) console.log(`    ${PAGE_SETTINGS.get(row.path).line}`);
 }
 
-// What a settings page shows for one row: the words, the option chosen now, and the options that cannot be chosen here.
 function pageOf(name, value) {
   const page = PAGE_SETTINGS.get(name);
   if (!page) return {};
