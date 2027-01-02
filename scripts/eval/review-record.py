@@ -11,7 +11,7 @@ it names is compared between the commit that was read and the next one that was 
 by another one of the same builder on the same branch.
   repaired      the place was changed, or its file is gone, and nobody who read the newer commit says the same of it
   not repaired  a newer commit was read and the place is as it was, or the same is said of it again
-  no place      a list line that names no file and line: a finding or only a note, so it is counted apart
+  no place      a list line that does not begin with a file and line: a finding or only a note, so it is counted apart
   unknown       no newer commit was read, or a commit is not here; never a guess
 Repaired means that the builder changed the place, not that the finding was right: `sample` and `grade` check that.
 The record (~/.himmel/state/review-record.jsonl) holds private text and stays on this computer.
@@ -39,7 +39,7 @@ START = "2026-12-30"
 NEAR = 3
 TITLE = re.compile(r"\b(guard.?reader|reader|judge)\b", re.I)
 PLACE = re.compile(r"(?<![\w/])\[?`?([\w.@+-]+(?:/[\w.@+-]+)*\.[\w-]+|[\w.@+-]+(?:/[\w.@+-]+)+):(\d+)")
-NONE = re.compile(r"^\W*(?:[0-9a-f]{40} )?(?:\W*(?:guard.?reader|reader|judge)\W*)*none\b", re.I)
+NONE = re.compile(r"^\W*(?:[0-9a-f]{40} )?(?:\W*(?:guard.?reader|reader|judge)\W*)*none\b(?! of\b)", re.I)
 HASH = re.compile(r"\b[0-9a-f]{7,40}\b")
 CLOSING = re.compile(r"^\W*[0-9a-f]{40}\W+(?:guard.?reader|reader|judge)\W+(none|\d+)\b", re.I)
 ITEM = re.compile(r"^\s*(?:[-*]|\d+[.)])\s")
@@ -109,7 +109,7 @@ def findings(text):
             empty = True
             continue
         place = PLACE.search(line)
-        if place and place.start() < 60:
+        if place and len(re.findall(r"[a-z]{2,}", line[:place.start()])) < 2:
             found.append({"file": place[1], "line": int(place[2]), "text": line.strip()})
         elif ITEM.match(line):
             found.append({"file": None, "line": None, "text": line.strip()})
@@ -210,7 +210,7 @@ def came_of(finding, old, new, files, again):
     path = finding["file"]
     if not path:
         return "no place"
-    if not old or not new:
+    if not old or not new or ".." in path.split("/"):
         return "unknown"
     if any(same(a, finding) for a in again if a["file"]):
         return "not repaired"
