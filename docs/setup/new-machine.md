@@ -13,6 +13,8 @@ Complete checklist for getting a new machine to full working state.
 | **Beta** | macOS (Apple Silicon) | himmel installs and runs on a Mac with Apple Silicon: see [macOS clean install](#macos-clean-install-end-to-end). Intel Macs are not supported. The test suites are run on a Mac by hand, not on every PR. Some suites need Linux-only tools (`flock`, `/proc`, GNU `sed`) and do not pass on macOS. The README support matrix uses the same tiers. |
 | **Not supported** | Windows | Windows is not supported. |
 
+**Git host:** himmel works with GitHub, with plain local git, or with no Git host.
+
 **Install channels:** release tarball (`himmel-<version>-linux.tar.gz` + `.sha256`, Linux): **supported**, download from the [releases page](https://github.com/yotamleo-org/Himmel/releases), updating in [updating.md](updating.md); `git clone` + `himmelctl install`: supported; plugin marketplace (`marketplace/plugins/*`): supported, through the Claude Code plugin marketplace (`claude plugin install/update/uninstall`), not `himmelctl`; Arch: a recipe to build the package yourself, in [`packaging/aur/`](../../packaging/aur/), **not on the AUR yet**; brew: not supported, reopens only if a shared macOS/Linux tap becomes worthwhile; nix / deb / rpm: not supported, reopen on user-driven demand.
 
 See [`docs/internals/harness-compat.md`](../internals/harness-compat.md) for the
@@ -237,11 +239,8 @@ and `himmelctl status` goes green on them.
 lists rows for opt-in capabilities that were never selected. Reds for
 `rtk` and `telegram-bridge` simply mean those
 optional pieces are not set up; none of them blocks the core loop. A clean
-starter install's optional Jira (`jira-env-keys`) and Bitbucket
-(`bitbucket-cli-build`, unless the repo's `origin` is on Bitbucket Cloud or
-`FORGE=bitbucket`, where an unbuilt CLI stays red) rows, and a not-yet-created
-inline `handovers/` dir
-(`handover-wiring`), read `n/a`, not red; the
+starter install's optional Jira row (`jira-env-keys`) and a not-yet-created
+inline `handovers/` dir (`handover-wiring`) read `n/a`, not red; the
 `himmelctl status` count line says how many `n/a` rows were wanted but not set
 up.
 
@@ -720,7 +719,7 @@ pin, checked (advisory, never a hard fail) by `/himmel-doctor`.
 | macOS | `launchctl setenv OLLAMA_NO_CLOUD 1` (current login session) — also add `export OLLAMA_NO_CLOUD=1` to your shell profile so it survives reboots |
 | Linux | Add `export OLLAMA_NO_CLOUD=1` to your shell profile, or if `ollama` runs as a systemd user service, a drop-in: `systemctl --user edit ollama.service` → `Environment=OLLAMA_NO_CLOUD=1` |
 
-For the full inventory (optional Bitbucket, Confluence and VM keys,
+For the full inventory (optional Confluence and VM keys,
 the automated review / `pr-check` critic profile (`CR_PROFILE`), handover/AFK (unattended) mode tuning,
 Telegram bridge flags, and the SESSION-ONLY guardrail-bypass list), read the
 annotated [`.env.example`](../../.env.example); it is the single source of
@@ -1009,17 +1008,16 @@ himmel for every project it also installs the plugins and wires the statusline,
 (user scope; see §4b); on a new computer it sets only the session history period in your user settings.
 
 > **Build artifacts are gitignored: build them after cloning.**
-> `scripts/jira/dist/index.js` and `scripts/bitbucket/dist/index.js` are TypeScript
-> build outputs, NOT tracked. A fresh clone has no `dist/`, so a direct
+> `scripts/jira/dist/index.js` is a TypeScript
+> build output, NOT tracked. A fresh clone has no `dist/`, so a direct
 > `node scripts/jira/dist/index.js list` dies with `MODULE_NOT_FOUND`. `bash scripts/setup.sh`
-> builds them (step `[3/9]`, Jira + Bitbucket CLIs). If you skip setup, build by hand:
+> builds it (step `[3/9]`). If you skip setup, build by hand:
 > ```bash
 > cd ~/himmel
 > # with bun instead of npm: bun install && bun run build
 > cd scripts/jira && npm ci && npm run build && cd ../..
 > # verify
 > node scripts/jira/dist/index.js list
-> # same shape for the Bitbucket CLI: cd scripts/bitbucket && npm ci && npm run build
 > ```
 > (Needs Node 18+ with npm, OR bun; see [§1](#1-required-environment).)
 
@@ -1459,28 +1457,17 @@ Hooks: `gitleaks` (secrets scan) + standard hooks. Luna-specific rules live in `
 
 > Vault not at `~/Documents/luna`, or want to route a repo's session notes to a different vault? Point the end-session-wiki capture at it; see [Choosing the target vault](../luna/end-session-wiki.md#choosing-the-target-vault) (and §7 below).
 
-### 5a. Optional — Obsidian Web Clipper templates
+### 5a. Optional — Obsidian Web Clipper
 
-If you'll be clipping web pages into Luna (X posts, articles, Reddit threads, newsletters, YouTube videos), install the Obsidian Web Clipper Chrome extension + drop in the 6 pre-built JSON templates that ship with Luna. **Skip if you only want to use Luna for native notes.**
+To save web pages into your vault, use Obsidian's own browser extension. **Skip if you only want to use Luna for native notes.**
 
-```bash
-# Templates ship in the Luna repo:
-ls ~/Documents/luna/_Templates/Web-Clipper/import/
-# 01-General-Article.json, 02-Research-Article.json, 03-Tweet.json,
-# 04-Reddit-Thread.json, 05-Newsletter.json, 06-YouTube-Video.json,
-# README.md
-```
+1. Install [Obsidian Web Clipper](https://obsidian.md/clipper) in your browser.
+2. Open its settings and choose the **Default** template.
+3. Set the note location to `Clippings`.
+4. Keep the property `source` and add two more: `type` with the value `article`, and `date_clipped` with the value `{{date}}`.
+5. Clip a page and check that the note lands in `Clippings/` and its header holds all three.
 
-Install:
-
-1. Install [Obsidian Web Clipper](https://obsidian.md/clipper) from the Chrome Web Store.
-2. Extension icon → **Settings** (gear) → scroll to **Templates**.
-3. **Drag and drop** all 6 `.json` files from `~/Documents/luna/_Templates/Web-Clipper/import/` onto the Templates list. Six templates appear: names, triggers, properties, body all wired up.
-4. Mark **General Article** as Default template (it has no triggers → fires when no other template matches).
-5. Confirm `path: "Clippings"` matches Luna's `Clippings/` folder (or change in extension settings).
-6. Smoke-test: clip any `x.com/...` URL → confirm Tweet template fires + note lands in `Clippings/`.
-
-The drag-and-drop is the entire install. Trigger tables + post-install tuning live in luna at `_Templates/Web-Clipper/import/README.md`; the *why* behind each section lives in luna at `30-Resources/Tech/Obsidian Web Clipper Templates.md` (both in the luna repo, not linkable from himmel).
+`/harvest-clips` and `/triage-clips` skip a clip without `type`. For a template of your own for another kind of page, the other known values are `research`, `tweet`, `reddit`, `newsletter` and `youtube`.
 
 Triage of clipped notes (action items / labels / Related Notes hygiene) is implemented as the **`obsidian-triage`** plugin shipped from himmel's marketplace; see §6 below for install. The handover is tracked in the operator's private handover repo.
 
@@ -1495,7 +1482,7 @@ Plugins live at `~/.claude/plugins/`. Different install methods per plugin: read
 | Plugin | Source | Install method | Why |
 |--------|--------|----------------|-----|
 | `handover` | himmel marketplace | `/plugin install` after adding himmel marketplace | Handover doc workflows for cross-session continuity |
-| `obsidian-triage` | himmel marketplace | `/plugin install` after adding himmel marketplace | Autonomous triage of Web Clipper output: `/triage-clips` + `/synthesize-clips`. Required only if you set up the Web Clipper templates in §5a |
+| `obsidian-triage` | himmel marketplace | `/plugin install` after adding himmel marketplace | Autonomous triage of Web Clipper output: `/triage-clips` + `/synthesize-clips`. Required only if you set up the Web Clipper in §5a |
 
 ### Two-tier plugin profile: ALWAYS / ON-DEMAND / NOT INSTALLED
 
