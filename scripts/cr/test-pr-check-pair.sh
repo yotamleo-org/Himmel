@@ -75,7 +75,10 @@ for f in "$ROOT/.claude/agents/reader.md" "$ROOT/templates/project-skills/reader
     assert_has_icase "$f" "${f#"$ROOT"/}: takes every changed line once more" 'every changed line once more.*without being asked for is a plain finding'
     assert_has_icase "$f" "${f#"$ROOT"/}: names everything, then sorts it" 'sorting comes after, and leaves nothing out'
     assert_has_icase "$f" "${f#"$ROOT"/}: only left over lines are no reason to stop" 'write `none` first'
+    assert_has_icase "$f" "${f#"$ROOT"/}: a place the change forgot stops it, also in another file" 'had to follow this change and did not is a plain line, also in a file the change does not touch'
+    assert_has_icase "$f" "${f#"$ROOT"/}: a test that proves nothing and a loosened limit stop it" 'takes out or loosens that nobody asked for, and a test of this change that would pass without it'
 done
+assert_has_icase "$ROOT/.claude/agents/reader.md" "reader: the other spellings of a guard stop the change" 'other spellings of a guard an agent would type, from above, stay plain'
 
 if diff -u "$CLAUDE_DRIVER" <(sed '/^name: pr-check$/d' "$CODEX_SKILL"); then
     pass "Codex and Claude give the same instructions"

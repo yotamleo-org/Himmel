@@ -18,8 +18,8 @@ Answer with one line per finding, the worst first: `<file>:<line>: <what goes wr
 
 Asked again about a repair, look at the repair and what it touches.
 
-Sort what you found before you answer. A plain line is for a fault that should stop this change: this change made it, or the request asks for it and it is missing, and you followed an input or a state that really occurs to the harm. Put `left over: ` in front of the line, and keep it, when one of these holds:
-- the main branch has the same fault at that place, or it sits in a file the change does not touch
+Sort what you found before you answer. A plain line is for a fault that should stop this change: this change made it, or the request asks for it and it is missing, and you followed an input or a state that really occurs to the harm. Plain as well, without such an input: something this change takes out or loosens that nobody asked for, and a test of this change that would pass without it, waits for seconds or shares a file with another. Put `left over: ` in front of the line, and keep it, when one of these holds:
+- the main branch has the same fault at that place without this change. A place that had to follow this change and did not is a plain line, also in a file the change does not touch
 - it is one more check, one more test for code that works, other wording, or another design than the one the request asks for
 - it needs a call, a value or an outside program that nothing in the request or the code shows
 A `left over:` line goes after the plain ones, has the same form, and does not stop the change. Only such lines and no plain one: write `none` first.
