@@ -26,6 +26,8 @@ type Env = Record<string, string | undefined>;
 export type ReaderOpts = { env: Env; senv: () => Env; repo: string; project?: string; now: () => number; redact: (s: string) => string };
 export type StatusReader = {
   read(version?: string): Promise<StatusModel>; closed(version?: string): Promise<{ tag: string; tickets: Closed[] }>;
+  /** The version a page without one in its address shows; null before the first read. */
+  running(): string | null;
   ticket(key: string): Promise<TicketMore | null>; needs(): Promise<OperatorPart | { userView: true }>;
 };
 
@@ -360,6 +362,7 @@ export const operatorViewOn = (env: Env): boolean => env.HIMMEL_STATUS_OPERATOR_
 
 export function createStatusReader(o: ReaderOpts): StatusReader {
   let shared: { what: string; key: string; at: number; until: number; out: Promise<ReturnType<typeof buildStatus>> } | null = null;
+  let running: string | null = null;
   const jira = new Source<Facts["jira"] & {}>(HOUR, o), db = new Source<Facts["db"] & {}>(HOUR, o), git = new Source<GitRead>(24 * HOUR, o);
   const t3 = new Source<Facts["t3"] & {}>(null, o), workers = new Source<Facts["workers"] & {}>(null, o), owed = new Source<OwedRead>(null, o), github = new Source<Facts["github"] & {}>(HOUR, o);
   const promises = new Map<string, Source<Facts["promises"] & {}>>();
@@ -560,7 +563,8 @@ export function createStatusReader(o: ReaderOpts): StatusReader {
     const w = await workers.read(() => readWorkers(env));
     await turn();
     const waits = operator ? await reuse("waits", async () => readWaits(env)) : undefined;
-    const version = j ? asked ?? j.current ?? NO_VERSION : null;
+    running = j ? j.current ?? NO_VERSION : null;
+    const version = j ? asked ?? running : null;
     let promised = promises.get(version ?? "");
     if (!promised) promised = new Source<Facts["promises"] & {}>(null, o);
     const p = await promised.read(() => (operator ? readPromised(env, version ?? "") : notShown));
@@ -590,7 +594,7 @@ export function createStatusReader(o: ReaderOpts): StatusReader {
     const { slug, named, copy } = settings(), operator = forOperator(), what = JSON.stringify([asked ?? null, slug, named, copy, operator]), key = what + stamps(), from = o.now();
     if (shared && shared.what === what && Math.abs(o.now() - shared.at) < KEEP_MS && (shared.key === key || from < shared.until)) return shared.out;
     const drop = () => { if (shared === run) shared = null; };
-    /** until: who asks while it is being built, or within the same time again when that took a second or more, gets this one. */
+    /** until: who asks while it is being built, or within ten times as long again when that took a second or more, gets this one. */
     const run = { what, key, at: o.now(), until: Infinity, out: facts(asked).then(({ f, version, reading }) => {
       if (reading) drop();
       const result = buildStatus(f, version, o.now());
@@ -598,11 +602,12 @@ export function createStatusReader(o: ReaderOpts): StatusReader {
       result.model.notes.unshift(...auditNotes(join(o.env.HOME || homedir(), ".himmel/state/station-checks/nightly"), o.now()));
       return operator ? result : { ...result, model: userAnswer(result.model) as StatusModel };
     }) };
-    run.out.then(() => { const now = o.now(); run.until = now - from < 1_000 ? now : 2 * now - from; }, drop);
+    run.out.then(() => { const now = o.now(); run.until = now - from < 1_000 ? now : now + 10 * (now - from); }, drop);
     return (shared = run).out;
   };
   return {
     read: async (version) => (await build(version)).model,
+    running: () => running,
     closed: async (version) => (await build(version)).closed,
     ticket: async (key) => {
       const { f } = await facts(undefined, key), more = ticketMore(f, key);

@@ -39,6 +39,7 @@ import { judgesFilesStamp, judgesT3Stamp, readFaults, readJudgePaper, readJudges
 import { judgesDbFile, stateDbJudgesWatermark } from "../state/verdicts.mjs";
 import { t3File } from "./t3-tool-health";
 import { UnknownVersion } from "./status-model";
+import { keptStatus } from "./status-kept";
 import { createStatusReader, noPaths, operatorViewOn } from "./status-reader";
 import { readStart } from "./status-start";
 import { toolHealthRunner } from "./tool-health-runner";
@@ -74,6 +75,8 @@ const LITERALS_TTL_MS = 5_000;
 const SETTINGS_TIMEOUT_MS = 60_000;
 const POSTS = new Set(["/api/settings", "/api/step/preview", "/api/step/run", "/api/preview", "/api/run", "/api/vm", "/api/review-gate", "/api/api-roles", "/api/fleet-cap", "/api/setup/secret", "/api/setup/account", "/api/setup/telegram-group", "/api/setup/verify"]);
 const LITERALS_WAIT_MS = 1_500;
+/** So long a page without content waits for the fresh Status before it gets the last known one. */
+const LAST_KNOWN_AFTER_MS = 300;
 const SECRET_NAMES = [...secretsManifest.secrets, ...secretsManifest.stationSecrets].map((s: { name: string }) => s.name);
 const PROBE_LINE = "himmel-probe ";
 const PROBE_SOURCE = /^[\w ,.:@-]{1,80}$/;
@@ -897,6 +900,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
   const status = createStatusReader({ env, senv: statusEnv, repo: statusRepo, project: trackerRoot, now, redact: (s) => String(redactOut(s)) });
   const changed = new Map<string, { content: string; at: string }>();
   const statusServed = new Map<string, Served>();
+  const lastStatus = keptStatus(env.HOME, now, secretLiterals);
   const jiraBase = (): string | null => {
     try { const u = new URL(statusEnv().JIRA_BASE_URL ?? ""); return /^https?:$/.test(u.protocol) ? (u.origin + u.pathname).replace(/\/+$/, "") : null; } catch { return null; }
   };
@@ -918,7 +922,12 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
       }
       if (part === "closed") { const body = maskLiterals(JSON.stringify(await status.closed(version))); return cached(req, weakEtag(url, body), () => body); }
       if (part !== null) return json({ error: "no such part" }, 400);
-      const model = await status.read(version), base = jiraBase(), held = [redaction(), projectsNow().current, base].join("\0");
+      const about = JSON.stringify([projectsNow().current, trackerRoot, operatorViewOn(statusEnv()), jiraBase()]), reading = status.read(version);
+      const old = req.headers.has("x-himmel-last-known") ? lastStatus.read(about, version) : null;
+      if (old && !(await Promise.race([reading.then(() => true, () => true), new Promise<boolean>((r) => { setTimeout(() => r(false), LAST_KNOWN_AFTER_MS); })]))) {
+        return new Response(old.body, { headers: { "content-type": "application/json", "cache-control": "no-store", "x-himmel-last-known": old.at, "x-himmel-sources-at": JSON.stringify(old.times) } });
+      }
+      const model = await reading, base = jiraBase(), held = [redaction(), projectsNow().current, base].join("\0");
       let hit = statusServed.get(url.search);
       if (!hit || hit.from !== model || hit.redaction !== held) {
         const { generatedAt, ...rest } = model;
@@ -931,6 +940,8 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
         hit = remember(statusServed, url.search, { from: model, redaction: held, body, etag: weakEtag(url, steady + base + last.at) });
       }
       const { etag, body } = hit, times = Object.fromEntries(Object.entries(model.sources).flatMap(([id, s]) => (s.at ? [[id, s.at]] : [])));
+      const shownVersion = model.version?.name ?? "";
+      if (shownVersion === (status.running() ?? "") && model.sources.github.state !== "reading" && !model.owed?.reading) lastStatus.write({ of: about, version: shownVersion, at: model.generatedAt, times, body });
       const res = cached(req, etag, () => body);
       res.headers.set("x-himmel-sources-at", JSON.stringify(times));
       return res;

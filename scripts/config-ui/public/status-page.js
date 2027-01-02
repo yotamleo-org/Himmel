@@ -81,7 +81,7 @@ function recall(host, was, moved) {
  */
 export function statusPage(page) {
   let ui = { ...CLEAR, v: "", view: "", t: "", sub: "", by: "promise", health: "", all: "", place: "", nf: "", np: "", nq: "" };
-  let host = null, answer = null, etag = "", closed = null, at = {}, failed = "", unknown = "", chain = null, more = {}, moves = {}, movesFor = "", shownModel = null, start = null, startAt = 0;
+  let host = null, answer = null, etag = "", closed = null, at = {}, lastKnown = false, failed = "", unknown = "", chain = null, more = {}, moves = {}, movesFor = "", shownModel = null, start = null, startAt = 0;
   let running = null, reads = 0, left = null, again = null, drawnOn = null;
   const asked = { chain: false, more: new Set() };
 
@@ -486,7 +486,7 @@ export function statusPage(page) {
     const known = answer && versionOf(answer) === v, gap = Date.now() - Date.parse(at.heard ?? "");
     const silent = gap < PAUSE_MS ? setTimeout(() => { if (gen === reads && host) lost(SILENT); }, READ_LIMIT_MS - gap) : 0;
     try {
-      r = await ask(queryOf(v), known && etag ? { "If-None-Match": etag } : {});
+      r = await ask(queryOf(v), known && etag ? { "If-None-Match": etag } : !answer && !lastKnown ? { "X-Himmel-Last-Known": "1" } : {});
       if (r.ok) next = await r.json();
     } catch (_) { r = null; }
     clearTimeout(silent);
@@ -500,8 +500,10 @@ export function statusPage(page) {
     }
     const was = failed;
     if (!r || (!r.ok && r.status !== 304)) return lost(r ? refused(r.status) : SILENT);
+    const before = !!at.kept;
     times(r);
     failed = unknown = "";
+    if (r.headers.get("X-Himmel-Last-Known")) return showLast(next, r.headers.get("X-Himmel-Last-Known"));
     if (r.status === 304) {
       if (has(ui.t)) readTicket(ui.t);
       if (closed?.tag !== answer.closedTag) {
@@ -512,7 +514,7 @@ export function statusPage(page) {
       } else if (was) draw();
       else redrawAges();
     } else {
-      const name = versionOf(next), first = !answer;
+      const name = versionOf(next), first = !answer || before;
       const stale = closed?.v !== name || closed.tag !== next.closedTag;
       if (closed?.v !== name) closed = null;
       etag = r.headers.get("ETag") ?? "";
@@ -527,6 +529,21 @@ export function statusPage(page) {
       settle(name, v);
     }
     report();
+  }
+  /** What the server knew last, with its age, while it reads again. One that this page cannot draw is not shown. */
+  function showLast(model, when) {
+    lastKnown = true;
+    at.kept = at.heard = when;
+    answer = model;
+    try {
+      compose();
+      adopt();
+      draw();
+    } catch (_) {
+      answer = null;
+      compose();
+      draw();
+    }
   }
   function report() {
     readStart();
@@ -560,6 +577,7 @@ export function statusPage(page) {
       if (running !== mine) return;
       running = null;
       clearTimeout(again);
+      if (at.kept && !failed) return void load();
       if (host && !failed && reading()) again = setTimeout(() => { if (document.visibilityState === "visible") load(); }, AGAIN_MS); // t13b-ok: one shot, cleared with the page
     }) };
     running = mine;

@@ -239,6 +239,7 @@ export function sourceLine(model, at, now, failed) {
     p.append(e);
   };
   if (failed) p.append(make("span", "w21-stop", `${failed} This is the last good read.${at.heard ? ` The last good answer came ${span(now - Date.parse(at.heard))} ago.` : ""}`));
+  if (!failed && at.kept) p.append(make("span", "w21-warn", `This is the last known state, ${span(now - Date.parse(at.kept))} old. The newest is being read.`));
   const ages = new Map();
   for (const id of Object.keys(SOURCE)) {
     if (!model.sources[id] || (model.sources[id].state === "absent" && fresh(model))) continue;
