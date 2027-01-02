@@ -110,7 +110,7 @@ run() {
     [ "$n" -lt 300 ] || fail "$D: no first pass within 30s"
     [ "$RC" != none ] || stop_waiter "$pid"
     OUT="$(cat "$o")"; ERR="$(cat "$o.err")"
-    case "$RC" in none|0) ;; *) printf 'the waiter ended with %s: %s\n' "$RC" "$ERR" ;; esac
+    case "$RC" in none|0|137) ;; *) printf 'the waiter ended with %s: %s\n' "$RC" "$ERR" ;; esac
     RN="$(printf '%s\n' "$OUT" | grep '^WAKE worker-renudge' || true)"
 }
 STATE() { cat "$I.wait.renudge" 2>/dev/null; }
@@ -428,7 +428,7 @@ done
 new_case rn45; manifest N1; doc N1 "$READY1"
 run 0
 rm -f "$I.wait.renudge"; mkdir -p "$I.wait.renudge/x"
-run 30; check "rn45 no wake" "" "$RN"
+run 30 CHIEF_WAIT_INTERVAL=600; check "rn45 no wake" "" "$RN"
 check "rn45 no log" "" "$(LOG)"
 check "rn45 one stderr line" "1" "$(printf '%s\n' "$ERR" | grep -c 'renudge: state write failed')"
 rm -rf "$I.wait.renudge"
