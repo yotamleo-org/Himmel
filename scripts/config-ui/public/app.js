@@ -324,7 +324,7 @@ function toast(t) {
 let readOnly = false;
 const WRITE_CONTROLS = [
   '[data-act="plan"]', '[data-act="run"]', '[data-act="consent"]', '[data-act="vm-save"]', '[data-act="review-gate-save"]', '[data-act="role-toggle"]', '[data-act="roles-save"]',
-  '[data-luna="save"]', '[data-act="settings-save"]', '[data-act="settings-undo"]', '[data-setting]',
+  '[data-luna="save"]', '[name^="luna-"]', '[data-power]', '[data-act="settings-save"]', '[data-act="settings-undo"]', '[data-setting]',
   '[data-act="setup-remove"]', '[data-act="setup-verify"]', '[data-act="rebuild-stale"]',
   '[data-vm]', '[data-fc]', '[data-rg]',
   'form[data-setup-form] :is(input,button)', 'form[data-path-form] :is(input,button)', 'form[data-account-form] :is(input,button)', 'form[data-tg-form] :is(input,button)',
@@ -976,7 +976,7 @@ for (const type of ["click", "auxclick"]) document.addEventListener(type, (e) =>
 });
 
 document.addEventListener("click", (e) => {
-  const b = e.target.closest("[data-act],[data-f]");
+  const b = e.target.closest("[data-act],[data-f],[data-luna],[data-luna-at],[data-luna-dir],[data-power]");
   if (!b) return;
   if (b.dataset.act === "refresh-toolhealth") return void loadToolHealth(true);
   if (b.dataset.act && b.dataset.act.startsWith("th-")) return void toolHealthClick(b);
