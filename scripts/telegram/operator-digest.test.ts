@@ -190,6 +190,7 @@ test("a question that is not answered comes again after 1, 2, 4 and then every 7
   f.step("o1", "Choose a date");
   f.run();
   await f.flush();
+  f.run();
   for (const days of [1, 2, 4, 7, 7, 7, 7]) {
     const before = f.seen.length;
     later(f, days - 0.1);
@@ -224,11 +225,13 @@ test("a question that left the list and came back is repeated again", async () =
   f.step("o1", "Choose a date");
   f.run();
   await f.flush();
+  f.run();
   later(f, 1);
   f.run();
   await f.flush();
   const ticket = (category: string) => writeFileSync(join(f.home, "ACME-1.md"), `---\nkey: "ACME-1"\nstatus: "${category}"\nstatusCategory: "${category}"\n---\n`);
   ticket("Done");
+  f.run();
   f.run();
   ticket("To Do");
   f.run();
@@ -246,6 +249,7 @@ test("a question delivered before the repeats existed waits a day from the first
   f.step("o1", "Choose a date");
   f.run();
   await f.flush();
+  f.run();
   const dir = join(f.d, "consoles"), file = join(dir, readdirSync(dir).find((n) => /^operator-digest-\w+\.json$/.test(n))!);
   const { delivered } = JSON.parse(readFileSync(file, "utf8"));
   writeFileSync(file, JSON.stringify({ delivered }));
