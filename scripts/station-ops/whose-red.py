@@ -199,9 +199,9 @@ def answer(run, runs, main):
 
 
 def checks(pr):
-    """The change as GitHub has it now, and how each of its checks ended."""
+    """The change as GitHub has it now, and how each of its checks ended. Two workflows can use the same name."""
     now = json.loads(call("gh", "pr", "view", str(pr), "--json", "state,headRefOid,baseRefName,mergeable,statusCheckRollup"))
-    return now, {c.get("name") or c.get("context"): c.get("conclusion") or c.get("state") for c in now["statusCheckRollup"]}
+    return now, [(c.get("name") or c.get("context"), c.get("conclusion") or c.get("state")) for c in now["statusCheckRollup"]]
 
 
 def other_reds(pr, a):
@@ -212,7 +212,7 @@ def other_reds(pr, a):
         return ["its other checks, which could not be read"]
     if now["headRefOid"] != a["head"]:
         return []
-    return sorted(f"check {n}" for n, end in ends.items() if end not in GOOD | OPEN and n not in SUMMARY | set(a["jobs"]))
+    return sorted({f"check {n}" for n, end in ends if end not in GOOD | OPEN and n not in SUMMARY | set(a["jobs"])})
 
 
 def suspects(b):
@@ -307,7 +307,7 @@ def look():
 def join_one(pr, head, names, a):
     """The handed-in change, joined with main by GitHub and handed in again once Git shows that the join holds nothing else."""
     now, ends = checks(pr)
-    red = {n for n, end in ends.items() if end not in GOOD}
+    red = {n for n, end in ends if end not in GOOD}
     if (now["state"], now["headRefOid"], now["baseRefName"], now["mergeable"]) != ("OPEN", head, "main", "MERGEABLE"):
         return "is not as it was handed in, left alone"
     if other := red - set(a["jobs"]) - SUMMARY:

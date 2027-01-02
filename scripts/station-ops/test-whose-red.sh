@@ -52,7 +52,7 @@ for n in 1 2 3 4 5; do merge "$n"; done
 : > "$GH_DIR/ci.yml"
 echo "${sha[1]}" > "$GH_DIR/on-main"
 printf '%040d...%040d --jq .merge_base_commit.sha\n' 63 64 64 63 > "$GH_DIR/stacked"
-view() { jq -n --arg h "$2" --arg other "$1" '{state: "OPEN", headRefOid: $h, baseRefName: "main", mergeable: "MERGEABLE", statusCheckRollup: [{name: "tests 1_2", conclusion: "FAILURE"}, {name: "tests", conclusion: "FAILURE"}, {name: "docs", conclusion: $other}]}' > "$GH_DIR/view"; }
+view() { jq -n --arg h "$2" --arg other "$1" '{state: "OPEN", headRefOid: $h, baseRefName: "main", mergeable: "MERGEABLE", statusCheckRollup: [{name: "tests 1_2", conclusion: "FAILURE"}, {name: "tests", conclusion: "FAILURE"}, {name: "docs", conclusion: $other}, {name: "docs", conclusion: "SUCCESS"}]}' > "$GH_DIR/view"; }
 run() {
     local id="$1" change="$2" base="${sha[$3]}" conclusion="$4" log="$5" flow=pr.yml head
     head="$(printf '%040d' "$change")"
@@ -95,7 +95,7 @@ has "the open break is named" "$out" "main is broken: $A"
 has "each suspect that Git can take out is named" "$out" "can be taken back without a conflict: #3, #4,"
 view FAILURE "$made_up"
 look
-has "a red check of another workflow: its own" "$(says 52)" "yours to repair: check docs"
+has "a red check of another workflow, beside a green one of the same name: its own" "$(says 52)" "yours to repair: check docs"
 view SUCCESS "$made_up"
 
 run 16 56 5 success "$(green $A)"
