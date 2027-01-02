@@ -173,11 +173,13 @@ def run():
     if not base or base == commit:
         stop("this commit is on the main branch already; there is no change to look at")
     chosen = settings()
+    part, tests = tests_of(chosen, base, where)
+    if not tests and chosen.get("change_tests"):
+        stop(f"this change only deletes files, and the tests for a change take files; set {KEYS['tests']} to the command for all tests", 1)
     notes().mkdir(exist_ok=True)
     log = notes() / f"{commit}.log"
     log.write_bytes(b"")
     steps = [scan(base, where, log)]
-    part, tests = tests_of(chosen, base, where)
     for name, command in (("lint", chosen.get("lint")), (part, tests)):
         if command:
             steps.append(step(name, command, where, log))

@@ -42,6 +42,8 @@ python3 scripts/quality/gate.py check    # what was noted for this commit
 - Red names what failed and the file with the whole output.
 - A result counts for one commit. After a repair the gate runs again.
 - It counts only for the commands it ran with. Change them, and it runs again.
+- A change that only deletes files has nothing to put in for `{files}`. Then all tests run; without a command for
+  them the gate says so and calls nothing green.
 - The gate reports. It does not stop a push or a merge by itself.
 
 The secret scan needs `gitleaks` on your computer. It uses your project's `.gitleaks.toml` when there is one.

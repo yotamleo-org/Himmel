@@ -84,6 +84,9 @@ change_on_top_of_good tests 'BAD TEST'
 says "a red test is red" 1 'RED: change_tests' run
 change_on_top_of_good value 'PLANTED VALUE'
 says "a secret is red" 1 'RED: secrets' run
+if ! { git -C "$P" checkout -q -b only-deletes main && git -C "$P" rm -q app.txt && git -C "$P" commit -q -m only-deletes; }; then fail "fixture change that deletes"; fi
+says "a change that only deletes, without a command for all tests, is not called green" 1 'only deletes files' run
+git -C "$P" checkout -q value || fail "fixture back to the last change"
 echo loose >> "$P/app.txt"
 says "what is not committed is not looked at" 2 'not committed' run
 git -C "$P" commit -qam loose || fail "fixture last commit"
