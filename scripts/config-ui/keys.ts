@@ -97,7 +97,7 @@ export function forgetTest(o: { results: string }, name: string): void {
 function chosenStore(): string {
   let named: unknown;
   try { named = (inspectFull().raw as { keys?: { store?: unknown } } | null)?.keys?.store; } catch { }
-  return named === "1password" || named === "bitwarden" ? named : "keyring";
+  return named === "1password" ? named : "keyring";
 }
 
 const PLACES: Record<string, string> = { env: "environment", credentials: "environment", "live-env": "environment", dotenv: "file", store: "file", op: "1password" };

@@ -327,7 +327,7 @@ const SCHEMA = {
       choices: { type: 'graphChoices' },
     })),
     telegram: section(RECORD),
-    keys: section(optionalObject({ store: { type: 'enum', values: ['keyring', '1password', 'bitwarden'] }, organization: STRING, region: { type: 'enum', values: ['com', 'eu'] } })),
+    keys: section(optionalObject({ store: { type: 'enum', values: ['keyring', '1password'] } })),
     api_lane: section(optionalObject({ judge_subscription_fallback_ok: BOOLEAN })),
     models: section(optionalObject({ gpt: STRING })),
     lane_grants: section({ type: 'map', values: STRINGS }),

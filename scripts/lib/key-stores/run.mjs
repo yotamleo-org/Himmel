@@ -32,7 +32,7 @@ async function main() {
   hidden = [token, value].filter(Boolean);
   if (!token) stop('its token is not saved yet; run himmel-secrets connect');
   const { open } = await import(vaultUrl);
-  const vault = await open(token, { region: 'com', ...settings, vault: 'Himmel' });
+  const vault = await open(token, { ...settings, vault: 'Himmel' });
   if (verb === 'put') await vault.put(name, value);
   else if (verb === 'remove') await vault.remove(name);
   else for (const [n, v] of await vault.all()) {

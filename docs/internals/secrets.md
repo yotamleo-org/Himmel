@@ -15,21 +15,19 @@ each secret whose value in the environment differs from the one in the keyring, 
 
 ## A password vault as the home of your keys
 
-`keys.store` in `~/.himmel/config.json` names one store for all keys: `keyring` (the default),
-`1password` or `bitwarden`. With a vault, the vault is the home and this computer's keyring holds
+`keys.store` in `~/.himmel/config.json` names one store for all keys: `keyring` (the default)
+or `1password`. With a vault, the vault is the home and this computer's keyring holds
 a copy. Programs read only the copy, so nothing waits for a network or meets a request limit.
 
-1. In the vault make a place named `Himmel` and an access of its own that reaches only that place:
-   in 1Password a vault and a service account, in Bitwarden (Secrets Manager) a project and a
-   machine account, both with read and write.
-2. Choose it: `himmelctl config set keys.store 1password`. Bitwarden also needs
-   `keys.organization`, and `keys.region eu` when the account is on the European server.
+1. In 1Password make a vault named `Himmel` and a service account that reaches only that vault,
+   with read and write.
+2. Choose it: `himmelctl config set keys.store 1password`.
 3. `himmel-secrets connect` installs the maker's own package for that vault, asks for the token of
    the access, names the keys that are not in the vault yet, those with another value there and those
    that only the vault has, and asks for a yes. Then the missing ones are copied, each way, and where
    the values differ the vault's is taken; the other one is kept for 7 days.
 
-Both vaults are new: they were checked with the makers' packages, not yet with a real account.
+This is new: it was checked with the maker's package, not yet with a real account.
 
 From then on `put`, `restore` and removing a key change the vault first and then the copy; when the
 vault refuses, nothing changes. `himmel-secrets sync` takes what was changed in the vault. A key

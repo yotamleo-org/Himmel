@@ -39,7 +39,6 @@ updates:
       - "/scripts/hooks"
       - "/scripts/hooks/license-scanner"
       - "/scripts/lib/key-stores/1password"
-      - "/scripts/lib/key-stores/bitwarden"
       - "/marketplace/plugins/himmel-ops/hooks"
       - "/marketplace/plugins/obsidian-triage/tools"
       - "/plugins/himmel-gh"
