@@ -64,7 +64,7 @@ export function checkTimeMs(event, name, limit) {
   return shareSeconds(event, name, limit) * 1000 - 500;
 }
 
-export function build(source, registry, list, later = []) {
+export function build(source, registry, list, later = [], speaksOnce = new Set()) {
   const text = unwrap(source);
   const settings = JSON.parse(text);
   const indexes = {};
@@ -103,7 +103,7 @@ export function build(source, registry, list, later = []) {
           format: 1,
           groups: [{
             id, event, ...(entry.matcher ? { matcher: entry.matcher } : {}), harnesses: ['claude'],
-            members: members.map((m) => ({ script: `scripts/hooks/${m.guard.script}`, guard: m.guard.id, order: m.order, timeout_ms: checkTimeMs(event, name, hook.timeout), ...(m.guard.script === APPROVAL_CHECK ? { look_for_approval: true } : {}) })),
+            members: members.map((m) => ({ script: `scripts/hooks/${m.guard.script}`, guard: m.guard.id, order: m.order, timeout_ms: checkTimeMs(event, name, hook.timeout), ...(m.guard.script === APPROVAL_CHECK ? { look_for_approval: true } : {}), ...(speaksOnce.has(basename(m.guard.script, '.sh')) ? { go_only: true } : {}) })),
           }],
         };
         const wrapped = wanted.has(`${event} ${name}`);
@@ -124,6 +124,41 @@ export function build(source, registry, list, later = []) {
   return { table: out + text.slice(cursor), indexes };
 }
 
+const ASKED = /^command -p sh "\$\{CLAUDE_PLUGIN_ROOT\}\/hooks\/ask-program\.sh" (\w+) ([\w-]+) ([1-9]\d*) '([^']+)'$/;
+
+export const pluginToday = (command) => command.match(ASKED)?.[4] ?? command;
+
+export function buildPlugin(table, registry, list, speaksOnce = new Set()) {
+  const indexes = {};
+  for (const [event, entries] of Object.entries(JSON.parse(table).hooks)) {
+    let n = 0;
+    for (const entry of entries) {
+      for (const hook of entry.hooks) {
+        const id = `himmel-ops:${event}:${n}`;
+        n += 1;
+        const [, asked, name, limit] = (hook.command ?? '').match(ASKED) ?? [];
+        if (!name) continue;
+        if (asked !== event || indexes[name] || !list.some(([e, l]) => e === event && l === name)) throw new Error(`go-phase: ${id} asks for ${asked} ${name}, which is not its line in the plugin's list`);
+        const group = registry.groups.find((g) => g.id === id);
+        const members = effective(registry, { harness: 'claude', event, table: 'himmel-ops' }).filter((r) => r.group === id)
+          .map((r) => ({ guard: registry.guards.find((g) => g.id === r.guard), order: r.order }));
+        const missing = members.filter((m) => !hook.command.includes(`/hooks/${m.guard.script}"`));
+        if (!group || group.matcher !== (entry.matcher ?? null) || !members.length || missing.length) throw new Error(`go-phase: ${id} differs from the registry`);
+        indexes[name] = {
+          format: 1,
+          groups: [{
+            id, event, ...(entry.matcher ? { matcher: entry.matcher } : {}), harnesses: ['claude'],
+            members: members.map((m) => ({ script: `scripts/hooks/${m.guard.script}`, guard: m.guard.id, order: m.order, timeout_ms: checkTimeMs(event, name, Number(limit)), ...(hook.command.includes(`\${CLAUDE_PLUGIN_ROOT}/hooks/${m.guard.script}"`) || speaksOnce.has(basename(m.guard.script, '.sh')) ? { go_only: true } : {}) })),
+          }],
+        };
+      }
+    }
+  }
+  const absent = list.filter(([, name]) => !indexes[name]);
+  if (absent.length) throw new Error(`go-phase: listed for the plugin but not in its table: ${absent.map((l) => l.join(' ')).join(', ')}`);
+  return indexes;
+}
+
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const here = dirname(fileURLToPath(import.meta.url));
   const args = {
@@ -131,13 +166,15 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
     registry: REGISTRY,
     list: join(here, 'phase', 'list'),
     later: join(here, 'phase', 'later'),
+    plugin: join(here, '..', '..', 'marketplace', 'plugins', 'himmel-ops', 'hooks', 'hooks.json'),
     indexDir: join(here, 'phase'),
+    pluginDir: null,
     hooks: null,
     table: null,
   };
-  const keys = { '--settings': 'settings', '--registry': 'registry', '--list': 'list', '--later': 'later','--index-dir': 'indexDir', '--hooks-out': 'hooks', '--table-out': 'table', '--pin-out': 'pin', '--program-sha256': 'program', '--wrapper': 'wrapper', '--live': 'live', '--live-out': 'liveOut', '--single-from': 'singleFrom' };
+  const keys = { '--settings': 'settings', '--registry': 'registry', '--list': 'list', '--later': 'later','--index-dir': 'indexDir', '--hooks-out': 'hooks', '--table-out': 'table', '--pin-out': 'pin', '--program-sha256': 'program', '--wrapper': 'wrapper', '--plugin': 'plugin', '--plugin-dir': 'pluginDir', '--live': 'live', '--live-out': 'liveOut', '--single-from': 'singleFrom' };
   const usage = () => {
-    process.stderr.write('usage: go-phase.mjs [--settings <table.json>] [--registry <guards.json>] [--list <file>] [--index-dir <dir>] [--hooks-out <file>] [--table-out <file>] [--with-chain] [--program-sha256 <64 hex> [--pin-out <file> [--wrapper <file>] [--single-from <40 hex program head>] [--program-line <system>_<machine>=<64 hex>]...] [--live-out <file> [--live <file>]]]\n');
+    process.stderr.write('usage: go-phase.mjs [--settings <table.json>] [--registry <guards.json>] [--list <file>] [--plugin <hooks.json> [--plugin-dir <dir>]] [--index-dir <dir>] [--hooks-out <file>] [--table-out <file>] [--with-chain] [--program-sha256 <64 hex> [--pin-out <file> [--wrapper <file>] [--single-from <40 hex program head>] [--program-line <system>_<machine>=<64 hex>]...] [--live-out <file> [--live <file>]]]\n');
     process.exit(64);
   };
   const withChain = process.argv.includes('--with-chain');
@@ -158,8 +195,8 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   args.wrapper ??= join(here, 'phase-entry.sh');
   args.live ??= join(here, 'phase', 'live');
   args.hooks ??= join(here, 'fixtures', 'go-phase', withChain ? 'hooks.chain.expected.json' : 'hooks.expected.json');
+  const once = new Set(parseList(readFileSync(join(here, 'phase', 'speaks-once'), 'utf8')).map(([name]) => name));
   if (args.liveOut) {
-    const once = new Set(parseList(readFileSync(join(here, 'phase', 'speaks-once'), 'utf8')).map(([name]) => name));
     const named = parseList(readFileSync(args.live, 'utf8')).map(([, name]) => name).filter((name) => once.has(name));
     if (named.length) {
       process.stderr.write(`go-phase: a check that says or delivers something once may not be on the placed list: ${named.join(', ')}\n`);
@@ -167,11 +204,16 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
     }
   }
   const list = parseList(readFileSync(args.list, 'utf8')).concat(withChain ? parseList(readFileSync(join(here, 'phase', 'chain'), 'utf8')) : []);
-  const out = build(readFileSync(args.settings, 'utf8'), loadRegistry(args.registry), list, parseList(readFileSync(args.later, 'utf8')));
+  const out = build(readFileSync(args.settings, 'utf8'), loadRegistry(args.registry), list, parseList(readFileSync(args.later, 'utf8')), once);
+  const plugin = withChain ? buildPlugin(readFileSync(args.plugin, 'utf8'), loadRegistry(args.registry), parseList(readFileSync(join(here, 'phase', 'plugin'), 'utf8')), once) : {};
+  Object.assign(out.indexes, plugin);
   mkdirSync(args.indexDir, { recursive: true });
+  if (args.pluginDir) mkdirSync(args.pluginDir, { recursive: true });
   for (const [name, index] of Object.entries(out.indexes)) {
-    writeFileSync(join(args.indexDir, `${name}.json`), `${JSON.stringify(index, null, 2)}\n`);
-    writeFileSync(join(args.indexDir, `${name}.checks`), index.groups[0].members.map((m) => `${basename(m.script)}\n`).join(''));
+    for (const dir of [args.indexDir, ...(args.pluginDir && Object.hasOwn(plugin, name) ? [args.pluginDir] : [])]) {
+      writeFileSync(join(dir, `${name}.json`), `${JSON.stringify(index, null, 2)}\n`);
+      writeFileSync(join(dir, `${name}.checks`), index.groups[0].members.map((m) => `${basename(m.script)}\n`).join(''));
+    }
   }
   writeFileSync(args.hooks, `${JSON.stringify({ hooks: JSON.parse(out.table).hooks }, null, 2)}\n`);
   if (args.table) writeFileSync(args.table, out.table);
@@ -185,7 +227,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
       `${event} ${name} ${args.program} ${sha(join(args.indexDir, `${entryKey(event, name)}.json`))} ${blob(join(here, '..', 'hooks', `${name}.sh`))}\n`).join(''));
   }
   if (args.pin) {
-    const entries = Object.entries(out.indexes).filter(([name, index]) => BEFORE_CALL.has(index.groups[0].event) && (args.singleFrom || name === 'shell-chain')).map(([name]) => name).sort()
+    const entries = Object.entries(out.indexes).filter(([name, index]) => Object.hasOwn(plugin, name) || (BEFORE_CALL.has(index.groups[0].event) && (args.singleFrom || name === 'shell-chain'))).map(([name]) => name).sort()
       .map((name) => `export PHASE_PIN_ENTRY='${name} ${sha(join(args.indexDir, `${name}.json`))} ${sha(join(args.indexDir, `${name}.checks`))}'\n`);
     const computers = perComputer.map((m) => `export PHASE_PIN_PROGRAM_${m[1]}=${m[2]}\n`).sort().join('');
     writeFileSync(args.pin, `# shellcheck shell=bash\nexport PHASE_PIN_PROGRAM=${args.program}\n${computers}export PHASE_PIN_WRAPPER=${sha(args.wrapper)}\n${entries.join('')}`);
