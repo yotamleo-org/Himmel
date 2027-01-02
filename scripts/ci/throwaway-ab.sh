@@ -21,9 +21,17 @@ case "$SUITE" in
   *.mjs) node --test "$SUITE" > "$w/out" 2>&1; rc=$?; tail -n 12 "$w/out"; exit "$rc" ;;
   *.ts) bun test "./$SUITE" > "$w/out" 2>&1; rc=$?; tail -n 8 "$w/out"; exit "$rc" ;;
 esac
-case "$SUITE" in scripts/evidence/drivers/*) export TMPDIR="$RUNNER_TEMP" ;; esac
-HOME="$w/home" bash "$SUITE" > "$w/out" 2>&1
-rc=$?
+cat > "$w/stamp.py" <<'PY'
+import sys, time
+t = time.time()
+with open(sys.argv[1], "w") as o, open(sys.argv[2], "w") as a:
+    for l in sys.stdin:
+        o.write(l)
+        a.write("AT|%.1f|%s" % (time.time() - t, l))
+PY
+HOME="$w/home" bash "$SUITE" 2>&1 | python3 -I "$w/stamp.py" "$w/out" "$w/at"
+rc=${PIPESTATUS[0]}
+cat "$w/at"
 took=$((SECONDS - start))
 grep -E '^ *(ok|PASS|FAIL|not ok|SKIP)' "$w/out" > "$w/cases"
 echo "AB|$SIDE|$NAME|rc $rc|seconds $took|good $(grep -cE '^ *(ok|PASS)' "$w/cases")|bad $(grep -cE '^ *(FAIL|not ok)' "$w/cases")"

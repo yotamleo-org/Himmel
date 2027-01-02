@@ -486,10 +486,7 @@ scripts/handover/chief-kit/test-priority-prune.sh	2
 scripts/handover/chief-kit/test-queue-prune.sh	3
 scripts/handover/chief-kit/test-read-version.sh	60
 scripts/handover/chief-kit/test-ready-check-b.sh	213
-scripts/handover/chief-kit/test-ready-check-c.sh	150
-scripts/handover/chief-kit/test-ready-check-c-b.sh	150
-scripts/handover/chief-kit/test-ready-check-c-c.sh	150
-scripts/handover/chief-kit/test-ready-check-c-d.sh	130
+scripts/handover/chief-kit/test-ready-check-c.sh	585
 scripts/handover/chief-kit/test-ready-check-d.sh	150
 scripts/handover/chief-kit/test-ready-check-e.sh	481
 scripts/handover/chief-kit/test-ready-check-h.sh	400
@@ -655,9 +652,6 @@ scripts/hooks/test-block-destructive-commands-b.sh	76
 scripts/hooks/test-block-destructive-commands-c.sh	52
 scripts/hooks/test-block-destructive-commands-d.sh	114
 scripts/hooks/test-block-docker-privesc.sh	23
-scripts/hooks/test-block-edit-live-settings.sh	78
-scripts/hooks/test-block-edit-live-settings-b.sh	97
-scripts/hooks/test-block-edit-live-settings-c.sh	113
 scripts/hooks/test-block-edit-on-main.sh	6
 scripts/hooks/test-block-fork-sync-pr.sh	3
 scripts/hooks/test-block-git-stash.sh	16
