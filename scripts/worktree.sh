@@ -1050,7 +1050,10 @@ tip_preserved() {
     [ -n "$remote_sha" ] && [ "$remote_sha" = "$tip" ]
 }
 
-SCRATCH_ROOT="$(himmel_tmp_root 2>/dev/null)" && SCRATCH_ROOT="$(cd "$SCRATCH_ROOT" 2>/dev/null && pwd -P)" || SCRATCH_ROOT=""
+SCRATCH_ROOT=""
+if command -v himmel_tmp_root >/dev/null && SCRATCH_ROOT="$(himmel_tmp_root)" && [ -d "$SCRATCH_ROOT" ]; then
+    SCRATCH_ROOT="$(cd "$SCRATCH_ROOT" && pwd -P)" || SCRATCH_ROOT=""
+fi
 scratch_ready() {
     local wt="$1" br="$2" tip="$3" real idle
     [ -n "$MERGED_IDLE_HOURS" ] && [ -n "$SCRATCH_ROOT" ] && [ -n "$tip" ] || return 1
@@ -1059,7 +1062,7 @@ scratch_ready() {
     idle=$(wt_idle_secs "$wt")
     [ "$idle" -ge 86400 ] && [ "$idle" -ge $((MERGED_IDLE_HOURS * 3600)) ] || return 1
     [ "$(commits_not_on_main "$tip")" != "0" ] || return 0
-    [ -n "$br" ] && [ "$(git -C "$PRIMARY_WORKTREE" rev-parse --verify -q "refs/remotes/origin/$br" 2>/dev/null)" = "$tip" ]
+    [ -n "$br" ] && [ "$(git -C "$PRIMARY_WORKTREE" rev-parse --verify -q "refs/remotes/origin/$br")" = "$tip" ]
 }
 
 counted_tree() {
@@ -1538,7 +1541,7 @@ wt_idle_secs() {
         m=$(stat -c %Y "$f" 2>/dev/null || stat -f %m "$f" 2>/dev/null) || continue
         case "$m" in ''|*[!0-9]*) continue ;; esac
         if [ "$f" = "$gd/logs/HEAD" ]; then
-            entry=$(tail -n 1 "$f" 2>/dev/null | awk -F'\t' '{ n = split($1, a, " "); print a[n - 1] }') || entry=""
+            entry=$(tail -n 1 "$f" | awk -F'\t' '{ n = split($1, a, " "); print a[n - 1] }') || entry=""
             case "$entry" in ''|*[!0-9]*) ;; *) [ "$entry" -ge "$m" ] || m="$entry" ;; esac
         fi
         [ "$m" -le "$newest" ] || newest="$m"
