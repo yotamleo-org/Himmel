@@ -166,6 +166,30 @@ func TestNoAnswerForBuildFolders(t *testing.T) {
 	}
 }
 
+func TestNoAnswerForTextBlocks(t *testing.T) {
+	for cmd, handed := range map[string]bool{
+		"cat > a/n.md <<'E'\ngit tag -d v1\nE":             true,
+		"cd a && cat >> n.md <<-'E'\n\tgit tag -d v1\n\tE": true,
+		"python3 - <<'E'\ngit tag -d v1\nE":                true,
+		"cat > r.sh <<'E'\ngit tag -d v1\nE\nbash r.sh":    true,
+		"cat <<'E'\ngit tag -d v1\nE":                      false,
+		"bash <<'E'\ngit tag -d v1\nE":                     false,
+		"cat <<'E' | sh\ngit tag -d v1\nE":                 false,
+		"cat > n.md <<E\n$(git tag -d v1)\nE":              false,
+		"cat > .git/config <<'E'\nx\nE\ngit tag -d v1":     false,
+		"cat > n.md <<'E'\ngit tag -d v1":                  false,
+	} {
+		payload, err := json.Marshal(map[string]any{"tool_name": "Bash", "tool_input": map[string]string{"command": cmd}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		d, err := Check(guards.Input{Payload: payload, Env: []string{"PATH=" + os.Getenv("PATH")}, Script: suite(t).Script})
+		if errors.Is(err, guards.ErrNoAnswer) != handed || d.Refuse == handed {
+			t.Errorf("%q: %+v, %v; handed to the script = %v wanted", cmd, d, err, handed)
+		}
+	}
+}
+
 func TestNoAnswerForOtherWhiteSpace(t *testing.T) {
 	spaces := []rune{'\v', '\f', 0x85, 0xa0, 0x1680, 0x2000, 0x2006, 0x2007, 0x2008, 0x200a, 0x2028, 0x202f, 0x205f, 0x3000}
 	for _, r := range spaces {
