@@ -40,9 +40,9 @@ The tables list what else comes on top. "All three" means Claude, Codex and Anti
 | `design-imagegen` | Generated pictures and video | Image and video skills, and general design skills. Generating needs your own account with the image service | Claude |
 | `design-diagram` | Diagrams | Skills for diagrams and visual plans | Claude |
 | `design-slides` | Slide decks | Slide skills | Claude |
-| `design-a11y` | Accessibility and polish | Platform design guides | Claude, Antigravity |
-| `design-reference` | Looking for a style | Collections of design examples | Claude, Antigravity |
-| `design-trial` | An experiment | One design skill on trial | Claude, Antigravity |
+| `design-a11y` | Accessibility and polish | Platform design guides | Claude |
+| `design-reference` | Looking for a style | Collections of design examples | Claude |
+| `design-trial` | An experiment | One design skill on trial | Claude |
 
 The `design-…` add-ons don't include all the skills of `design`. If you want several at once, take `creative`.
 
@@ -75,8 +75,9 @@ The `worker-…` profiles for Claude have no tools for asking you questions or f
 nobody sits in front of them.
 
 Some profiles have no entry of their own in T3 Code, because another entry does their work: Claude's
-`worker-eval`, `worker-gcp`, `worker-bus` and `worker-docs` use `worker-impl`. On Antigravity `worker` does the work of
-`lane-impl`, `lane-content`, `code-ui` and all the other `worker-…` profiles, without a browser of its own. Others have no entry because nobody
+`worker-eval`, `worker-gcp`, `worker-bus` and `worker-docs` use `worker-impl`. On Antigravity `worker` replaces
+`lane-impl`, `lane-content`, `code-ui` and all the other `worker-…` profiles, for work that needs no browser tool:
+it has none, so use Claude's `code-ui` for that. Others have no entry because nobody
 started them from the list: Claude's `bare`, `code`, `lane-content`, `chief-relay` and its `design-…` add-ons,
 Antigravity's three `design-…` add-ons, the add-on profiles generated for Codex, and `operator`.
 In a terminal every Claude profile works as before.
