@@ -37,7 +37,7 @@ case "$1" in
         else runs; jq -cn --arg name "$3" '{id:"i_demo",name:$name,state:"running"}'; fi
         [ ! -f "$f/failed" ] || exit 1 ;;
     wait)
-        if [ -f "$f/refused" ]; then echo '{"error":{"code":"cli_error","message":"it is stopped and not queued"}}'; exit 1; fi
+        if [ -f "$f/refused" ] || { [ -f "$f/late" ] && [ "$(grep -c '^wait ' "$f/second")" -le "$(cat "$f/late")" ]; }; then echo '{"error":{"code":"cli_error","message":"it is stopped and not queued"}}'; exit 1; fi
         if [ -f "$f/crowd" ] && [ ! -f "$f/asked-$2" ]; then touch "$f/asked-$2"; echo '{"error":{"code":"cli_error","message":"it is stopped and not queued"}}'; exit 1; fi
         runs
         state=running

@@ -80,7 +80,7 @@ instabox_start_mac() {
     fi
     [ $((used + most)) -le "$limit" ] ||
         { log "instabox refused: $used of $limit Mac minutes are used in the last 24 hours, and this run may take $most"; return 1; }
-    instabox_start "$machine" "$org" "" "$config" --snapshot "$snapshot" --per-minute --max-run-minutes "$most" --delete-after "${most}m"
+    instabox_start "$machine" "$org" "" "$config" --snapshot "$snapshot" --per-minute --max-run-minutes "$most" --delete-after "$((most + 5))m"
     rc=$?
     [ "$rc" = 1 ] || jq -cn --arg machine "$machine" --argjson at "$NOW" --argjson most "$most" '{$machine, $at, $most}' >>"$starts"
     return "$rc"
@@ -89,7 +89,7 @@ instabox_start_mac() {
 instabox_runs() {
     local answer last
     now
-    last=$((NOW + 30))
+    last=$((NOW + (MAC ? 300 : 30)))
     until answer=$(INSTA_CLI_SECS=300 instabox_cli wait "$INSTA_ID" --json </dev/null); do
         now
         [ "$NOW" -lt "$last" ] || return 1

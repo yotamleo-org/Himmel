@@ -3991,7 +3991,7 @@ SH
     echo 'flags: --per-minute' >"$F/help"
     run --mac -- true
     check "a Mac: the run succeeds" rc_is 0
-    check "a Mac: from its own image, by the minute, with a fixed end" grep -qE '^create --name pool-[^ ]+ --org demo --snapshot my-mac --per-minute --max-run-minutes 13 --delete-after 13m ' "$F/second"
+    check "a Mac: from its own image, by the minute, with a fixed end" grep -qE '^create --name pool-[^ ]+ --org demo --snapshot my-mac --per-minute --max-run-minutes 13 --delete-after 18m ' "$F/second"
     check "a Mac: the work folder is in the home folder it names" grep -q -- '--cwd /mac-home/pool-' "$F/second"
     check "a Mac: deleted" test "$(tail -n 1 "$F/second" | cut -d ' ' -f 1)" = rm
     echo 3 >"$F/exit"
@@ -4015,6 +4015,12 @@ SH
     check "a Mac that could not be deleted: the run succeeds" rc_is 0
     run --mac --timeout 1020 -- true
     check "a Mac that could not be deleted counts with all its minutes" said "13 of 30 Mac minutes are used in the last 24 hours, and this run may take 20"
+    cp "$CASE/clock" "$CASE/clock.kept"
+    echo $(($(grep -c '^wait ' "$F/second") + 60)) >"$F/late"
+    run --mac -- true
+    check "a Mac that takes a minute to start: the run succeeds" rc_is 0
+    rm "$F/late"
+    cp "$CASE/clock.kept" "$CASE/clock"
     places boat
     rent_macs
     run --mac -- true
