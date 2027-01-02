@@ -2284,8 +2284,7 @@ do_core() {
     fi
     echo "  worktree commands: bash $TARGET/scripts/worktree.sh feat/slug"
   else
-    wire_pretooluse_hooks "$HOME/.claude/settings.json" "$HIMMEL_ROOT" "$DRY_RUN"
-    wire_sessionstart_hook "$HOME/.claude/settings.json" "$HIMMEL_ROOT" "inject-initiative.sh" "$DRY_RUN"
+    wire_user_hooks "$HOME/.claude/settings.json" "$HIMMEL_ROOT" "$DRY_RUN"
     echo "  worktree commands run from the himmel clone: bash $HIMMEL_ROOT/scripts/worktree.sh feat/slug"
   fi
   if [[ "$SCOPE" == "user" && "$WITH_USER_RULES" == 1 ]]; then

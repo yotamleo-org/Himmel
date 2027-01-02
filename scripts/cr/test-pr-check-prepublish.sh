@@ -125,6 +125,8 @@ case "$CASE:${4:-all}" in
 esac
 echo PASS
 FAKE
+    cp "$root/scripts/ci/check-before-after.mjs" scripts/ci/ && mkdir -p .github/workflows &&
+    printf 'jobs:\n  x:\n    steps:\n      - with:\n          paths: |\n            shown/**/*.sh\n            !**/test-*\n' > .github/workflows/before-after.yml &&
     echo old > scripts/cr/pr-check-prepublish.sh && git add -f -A && git commit -qm "chore(x): $id start" &&
     git clone -q --bare . "$t/origin.git" || { echo "cannot make the fixture"; exit 2; }
 
@@ -140,7 +142,7 @@ make() {
     git add -A && git commit -qm "fix(x): $id the count is right" -m "${3-$model}" || exit 2
 }
 export t SHELL_LINT_SKIP_SHELLCHECK=1
-run() { cd "$t/$1" && CASE=$1 bash "$check" check --title-file "${2:-$t/title}" --body-file "${3:-$t/body}" > "$t/$1.out" 2>&1; echo "$?" > "$t/$1.rc"; }
+run() { cd "$t/$1" && CASE=$1 bash "$check" "${4:-check}" --title-file "${2:-$t/title}" --body-file "${3:-$t/body}" > "$t/$1.out" 2>&1; echo "$?" > "$t/$1.rc"; }
 bad=0
 say() { if [ "$1" = 0 ]; then echo "PASS $2"; else echo "FAIL $2"; [ -z "${3:-}" ] || sed 's/^/    /' "$t/$3.out"; bad=1; fi; }
 ended() { [ "$(cat "$t/$1.rc")" = "$2" ]; }
@@ -156,6 +158,11 @@ make lintlate
 make lintkilled
 for w in lintbroke lintclash lintcut lintslow lintother light tool heavy alone alonebad alonebroke alonered farclean farred fargone; do make "$w"; done
 git clone -q "$t/origin.git" "$t/notests" && cd "$t/notests" && git checkout -q -b fix/count && echo more > notes.md && git add -A && git commit -qm "docs(x): $id more notes" -m "$model" || exit 2
+for w in shown unasked recorded; do make "$w"; done
+for w in shown unasked recorded; do cd "$t/$w" && mkdir -p shown/.hooks && echo 'echo 1' > "shown/.hooks/$([ "$w" != unasked ] || echo test-)a.sh" && git add -A && git commit -qm "fix(x): $id shown" -m "$model" || exit 2; done
+mkdir "$t/recording" && printf '{"head":"%s"}\n' "$(git -C "$t/recorded" rev-parse HEAD)" > "$t/recording/record.json"
+mkdir -p "$t/recorded/.git/cr-prepublish/fix" && echo earlier > "$t/recorded/.git/cr-prepublish/fix/count" || exit 2
+{ cat "$t/body" && printf '\nBefore/after: not needed, because nothing on a page changes.\n'; } > "$t/reasonbody"
 make red
 make hang
 make dirty
@@ -190,6 +197,8 @@ runs="long clean secret private lint lintlate lintkilled lintbroke lintclash lin
 [ "$#" != 0 ] || make busy
 for w in $runs; do run "$w" & done
 run text "$t/badtitle" "$t/badbody" &
+for w in shown unasked; do run "$w" "" "" small & done
+(cd "$t/recorded" && CASE=recorded bash "$check" small --title-file "$t/title" --body-file "$t/body" --recording "$t/recording" > "$t/recorded.out" 2>&1; echo "$?" > "$t/recorded.rc") &
 PATH="$t/unlock:$PATH" run locked &
 PATH="$t/quick:$PATH" run held &
 if [ "$#" = 0 ]; then
@@ -200,6 +209,11 @@ wait
 
 grep -q owed "$t/clean/.git/cr-pending/fix/count"; say $? "a green check leaves an old mark that a review is owed"
 ended clean 0 && told clean GREEN && told clean 'PASS lint' && told clean '1 green on a rented machine'; say $? "a clean change passes" clean
+ended unasked 0 && told unasked 'SMALL CHECKS GREEN' && [ ! -e "$t/unasked.asked" ] && [ ! -e "$t/unasked.away" ] && [ ! -e "$t/unasked.gates" ] && [ ! -e "$t/unasked/.git/cr-prepublish/fix/count" ]; say $? "the small checks rent no machine and give no permission to upload" unasked
+grep -qx earlier "$t/recorded/.git/cr-prepublish/fix/count"; say $? "the small checks leave an earlier permission alone" recorded
+ended shown 1 && told shown 'FAIL before-after: shown/.hooks/a.sh changes'; say $? "a missing before and after is said before the reviews" shown
+ended unasked 0 && ended recorded 0 && told recorded 'PASS before-after'; say $? "it is not asked for a test, and a recording of this version is enough" recorded
+run shown "" "$t/reasonbody" small; ended shown 0; say $? "a line with the reason is enough too" shown
 told clean 'NOTE lint: ShellCheck waits for a free place, 30 s so far'; say $? "a ShellCheck that waits says so while it waits" clean
 ended long 0 && told long '1 green on a rented machine' && told long 'scripts/x/test-bar.sh (long)' && told long 'scripts/vm/boat/test-boat-run.sh (long)' && told long 'SOME TESTS NOT RUN' && ! told long GREEN; say $? "a long test that is left out is said in the last line" long
 [ -f "$t/clean.at-github" ] && [ ! -s "$t/clean.at-github" ] && printf '%s\n' scripts/vm/boat/test-boat-run.sh scripts/x/test-bar.sh | cmp -s - <(sort "$t/long.at-github"); say $? "the rented machine is told which tests GitHub runs instead" long
