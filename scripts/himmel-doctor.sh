@@ -36,6 +36,7 @@ TELEGRAM_OLD_KEYS="TELEGRAM_GROUP_CHAT_ID TELEGRAM_ALERTS_CHAT_ID TELEGRAM_STATU
 . "$REPO_ROOT/scripts/lib/doctor-luna-checks.sh"
 check_c134_luna_heartbeats() { luna_check_heartbeats; }
 check_c135_luna_clip_relevance() { luna_check_clip_relevance; }
+check_c159_night_code_scan() { luna_check_night_code_scan; }
 check_c136_luna_enrichment_sla() { luna_check_enrichment_sla; }
 check_c137_luna_qmd_freshness() { luna_check_qmd_freshness; }
 check_c138_himmel_index_freshness() { luna_check_index_freshness; }
@@ -2405,16 +2406,18 @@ for item in data['legacy_unknown']:
     print('\t'.join(['LEGACY', clean(item.get('doc')), clean(item.get('label')), clean(item.get('attempt_id'))]))
 for item in data['launched']:
     doc = item.get('doc')
+    own = item.get('manifest')
+    own = clean(own if isinstance(own, str) and '\x00' not in own and os.path.isfile(own) else sys.argv[1])
     moved = archived_copy(doc)
     if moved:
-        print('\t'.join(['MOVED', clean(item.get('attempt_id')), clean(item.get('name')), clean(moved)]))
+        print('\t'.join(['MOVED', clean(item.get('attempt_id')), clean(item.get('name')), clean(moved), own]))
     elif not isinstance(doc, str) or '\x00' in doc or not readable(doc):
-        print('\t'.join(['UNREAD', clean(item.get('attempt_id')), clean(item.get('name')), clean(doc)]))
+        print('\t'.join(['UNREAD', clean(item.get('attempt_id')), clean(item.get('name')), clean(doc), own]))
 PY
 )"
-        picked="$(python3 -I -c "$answer_reader" <<< "$out" 2>&1)" || picked="$(c100_python_error "$picked")"
+        picked="$(python3 -I -c "$answer_reader" "$manifest" <<< "$out" 2>&1)" || picked="$(c100_python_error "$picked")"
         legacy_n=0; legacy_docs=""
-        held="the attempt still holds a family slot; the end refuses while the worker lives (owner, session or a process carrying the attempt id); release it by its id with: bash $(printf '%q' "$SELF_DIR/handover/fleet-manifest.sh") attempt end $(printf '%q' "$manifest") --attempt-id"
+        held="the attempt still holds a family slot; the end refuses while the worker lives (owner, session or a process carrying the attempt id); release it by its id with: bash $(printf '%q' "$SELF_DIR/handover/fleet-manifest.sh") attempt end"
         while IFS=$'\t' read -r a b c d h; do
             case "$a" in
                 '') ;;
@@ -2423,9 +2426,9 @@ PY
                              "read the hint; a settle is typed by the chief, never by hand-editing $anchor"; found=1 ;;
                 LEGACY) legacy_n=$((legacy_n + 1)); [ "$legacy_n" -gt 3 ] || legacy_docs="$legacy_docs${legacy_docs:+, }$b ($c)"; found=1 ;;
                 UNREAD) emit WARN C100-fleet "launched fleet attempt $b ($c) names a doc that cannot be read: $d" \
-                            "$held $(printf '%q' "$b") --reason <word>"; found=1 ;;
+                            "$held $(printf '%q' "$h") --attempt-id $(printf '%q' "$b") --reason <word>"; found=1 ;;
                 MOVED) emit WARN C100-fleet "launched fleet attempt $b ($c) never ended, and its document was already moved to $d" \
-                           "$held $(printf '%q' "$b") --reason <word>"; found=1 ;;
+                           "$held $(printf '%q' "$h") --attempt-id $(printf '%q' "$b") --reason <word>"; found=1 ;;
             esac
         done <<< "$picked"
         if [ "$legacy_n" -gt 0 ]; then
@@ -6598,6 +6601,7 @@ run_check C155 check_c155_programs
 run_check C156 check_c156_history_retention
 run_check C157 check_c157_go_answers
 run_heavy C158 check_c158_project_main C158-project-main
+run_check C159 check_c159_night_code_scan
 heavy_join
 echo
 printf 'Summary: %s%d FAIL%s  %s%d WARN%s  %s%d INFO%s\n' "$C_RED" "$n_fail" "$C_0" "$C_YEL" "$n_warn" "$C_0" "$C_DIM" "$n_info" "$C_0"

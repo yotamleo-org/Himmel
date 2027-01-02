@@ -957,7 +957,7 @@ def settle_attempt(args, attempts, rows, doc, history):
 
 def end_attempt(args, attempts, rows, history):
     """End one launched attempt named by its attempt id alone, so a doc path that cannot be typed (a NUL byte) cannot strand it.
-    It refuses while the worker lives: the attempt must belong to the given manifest, its owner and committer must be proven dead,
+    It refuses while the worker lives: the attempt must belong to the given manifest (or to one that was archived, then any manifest of the same family names the record), its owner and committer must be proven dead,
     no session may exist and no process may carry the attempt id (ended_blockers, minus the queue lock, which needs the doc).
     It touches no other attempt. It writes one refused receipt (cause ended-by-id, the reason),
     releases the attempt's own reservation and target slot and removes its manifest row, matched by attempt id, never by doc."""
@@ -971,7 +971,8 @@ def end_attempt(args, attempts, rows, history):
         raise Refused('end refused: unknown attempt')
     if record['phase'] != 'launched':
         raise Refused('end refused: attempt is %s, only a launched attempt is ended by id' % record['phase'])
-    if Path(record.get('manifest', '')).resolve() != Path(args.manifest).resolve():
+    own = Path(record.get('manifest', ''))
+    if own.resolve() != Path(args.manifest).resolve() and own.is_file():
         raise Refused('end refused: attempt belongs to another manifest')
     blockers = ended_blockers(record, time.monotonic() + 5, check_lock=False)
     if blockers:

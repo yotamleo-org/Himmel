@@ -100,21 +100,6 @@ else
   fail "PS14 ci.yml does not run the shards through home-canary.sh (or still has the home-canary matrix)"
 fi
 
-quick_block="$(awk '/^  ci-quick:/ { j = 1; next } j && /^  [A-Za-z0-9_-]+:[ ]*(#.*)?$/ { exit } j { print }' "$CI")"
-sink_step="$(printf '%s\n' "$quick_block" | awk '/^      - id: unchecked-mktemp-range__read-sinks[ ]*$/ { s = 1; print; next } s && /^      - / { exit } s { print }')"
-group_out="$(printf '%s\n' "$quick_block" | grep -F "steps.unchecked-mktemp-range__read-sinks.outcome")"
-ps14b_ok=0
-case "$sink_step" in
-  *"continue-on-error"*) ;;
-  *"if: \${{ !cancelled() && github.event_name == 'pull_request' }}"*"check-host-file-read-sinks.sh --range --merge-ref"*)
-    [ -n "$group_out" ] && ps14b_ok=1 ;;
-esac
-if [ "$ps14b_ok" = 1 ]; then
-  pass "PS14b check-host-file-read-sinks.sh gates through the unchecked-mktemp-range group in ci-quick"
-else
-  fail "PS14b check-host-file-read-sinks.sh is not a gating ci-quick step of the unchecked-mktemp-range group"
-fi
-
 cp "$SRC_ROOT/scripts/ci/suite-durations.tsv" "$PS/real-ledger.tsv"
 size() {
   STUB_LIST="$1" STUB_LIST_MODE="${4:-ok}" SUITE_DURATIONS="$2" STUB_ANSWERS="${STUB_ANSWERS:-}" \

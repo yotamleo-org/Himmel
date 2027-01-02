@@ -7,6 +7,7 @@ REQUIRED_FILE="${REQUIRED_CONTEXTS_FILE:-$ROOT/scripts/ci/fixtures/ci-go-gate-re
 
 python3 -I - "$CI_YML" "$REQUIRED_FILE" <<'PY'
 import json, os, re, subprocess, sys
+import yaml
 
 ci_yml, required_file = sys.argv[1], sys.argv[2]
 fails = 0
@@ -202,6 +203,71 @@ if there and sorted(there) == sorted(named):
     ok("C10 the page says for each job of a pull request or of main where the queue runs it, or why not")
 else:
     bad("C10 docs/internals/ci-merge-flow.md: not named %s; named but gone or twice %s" % (sorted(set(there) - set(named)), sorted(set(n for n in named if n not in there or named.count(n) > 1))))
+
+
+def starts(docs, f, seen=()):
+    on = docs[f].get(True, docs[f].get("on"))
+    events = {on} if isinstance(on, str) else set(on or ())
+    if "workflow_call" in events:
+        events.remove("workflow_call")
+        for g in docs:
+            if g not in seen and any(j.get("uses") == "./.github/workflows/" + f for j in docs[g]["jobs"].values()):
+                events |= starts(docs, g, seen + (f,))
+    return events
+
+
+def joined(expr):
+    parts, depth = [""], 0
+    for token in re.findall(r"'[^']*'|&&|\|\||.", re.sub(r"^\$\{\{|\}\}$", "", str(expr).strip()), re.S):
+        depth += (token == "(") - (token == ")")
+        if depth == 0 and token == "||":
+            return []
+        if depth == 0 and token == "&&":
+            parts.append("")
+        else:
+            parts[-1] += token
+    return [p.strip() for p in parts]
+
+
+def never(texts):
+    docs, dead = {f: yaml.safe_load(t) for f, t in texts.items()}, []
+    for f in sorted(docs):
+        events = starts(docs, f)
+        for name, job in docs[f]["jobs"].items():
+            for where in [job] + job.get("steps", []):
+                for part in joined(where.get("if", "")):
+                    m = re.fullmatch(r"github\.event_name == '(\w+)'", part)
+                    if m and m.group(1) not in events:
+                        dead.append("%s %s%s" % (f, name, "" if where is job else ": %s" % (where.get("id") or where.get("name") or where.get("run") or where.get("uses"))))
+    return dead
+
+
+texts = {f: read(os.path.join(workflows, f)) for f in os.listdir(workflows) if f.endswith((".yml", ".yaml"))}
+texts["ci.yml"] = ci
+dead = never(texts)
+if dead:
+    bad("C11 can never start, its event does not start the workflow: " + "; ".join(dead))
+else:
+    ok("C11 no job or step waits for an event that never starts its workflow")
+
+planted = {"called.yml": "on: workflow_call\njobs:\n  a:\n    steps:\n      - {id: by-caller, if: github.event_name == 'push'}\n      - {id: by-nobody, if: github.event_name == 'schedule'}\n",
+           "calls.yml": """on: {push: {}, workflow_dispatch: {}}
+jobs:
+  job-dead: {if: "github.event_name == 'merge_group'"}
+  job-calls: {uses: ./.github/workflows/called.yml}
+  steps:
+    steps:
+      - {id: dead, if: "${{ !cancelled() && github.event_name == 'pull_request' }}"}
+      - {id: either, if: "github.event_name == 'pull_request' || always()"}
+      - {id: inner-either, if: "always() && (github.event_name == 'pull_request' || failure())"}
+      - {id: negated, if: "!(github.event_name == 'pull_request') && github.event_name != 'schedule'"}
+      - {id: alive, if: "${{ github.event_name == 'push' && success() }}"}
+"""}
+found_dead = never(planted)
+if found_dead == ["called.yml a: by-nobody", "calls.yml job-dead", "calls.yml steps: dead"]:
+    ok("C11 control: a planted dead job and step are named, one with ||, a negated one and one whose event exists are not")
+else:
+    bad("C11 control: named %r" % found_dead)
 
 sys.exit(1 if fails else 0)
 PY
