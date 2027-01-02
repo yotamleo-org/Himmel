@@ -2,7 +2,7 @@
 # feature: install
 # evidence: the doctor lets an open ticket own a maintainer-inherit (env) refusal, looks up merged worktree branches in one request, and warns with how far it got when an unlanded-work scan runs out of its time budget
 # verify: fix
-# mutate: scripts/unlanded-work.sh::over_budget() {
+# mutate: scripts/doctor/branches.mjs::if (/^\d+$/.test(text)) seconds = Number(text);
 # not-shown: GitHub itself (a stand-in answers gh api graphql, https://docs.github.com/en/graphql/reference/objects#repository), more than 100 branches, the probe deadline, a real slow repository (the budget is set to 0 here, see https://git-scm.com/docs/git-for-each-ref), the --health scan and the budget the doctor sets in a full run (the suites cover them)
 set -uo pipefail
 

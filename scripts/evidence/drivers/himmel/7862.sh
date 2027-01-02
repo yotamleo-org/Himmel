@@ -2,7 +2,7 @@
 # feature: housekeeping
 # evidence: unlanded-work.sh names a squash-merged branch as probably landed (STALE with patch-id and AGED 0, never offered for deletion) even after later edits on main, while unlanded work stays UNLANDED-LIVE
 # verify: fix
-# mutate: scripts/unlanded-work.sh::git --literal-pathspecs log --no-merges -p "${seen:-$mb}..${BASE}" -- "${files[@]}"
+# mutate: scripts/doctor/branches.mjs::if (landed) return { kind: "STALE"
 # not-shown: live GitHub GraphQL queries (https://cli.github.com/manual/gh_api); runs with --no-forge against a scratch git repository
 set -u
 

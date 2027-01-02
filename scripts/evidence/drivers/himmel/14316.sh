@@ -97,23 +97,20 @@ update
 echo "Only the changed watcher restarted. A second update left it running."
 
 d="$w/doctor"
-tree="$d/repo/marketplace/plugins/p1" cache="$d/cache" real_git="$(command -v git)"
-mkdir -p "$tree/.claude-plugin" "$d/repo/marketplace/.claude-plugin" "$d/claude/plugins" "$d/home" "$d/proj" "$d/bin" || fail "cannot build the doctor's fixtures"
+tree="$d/repo/marketplace/plugins/p1" cache="$d/cache"
+mkdir -p "$tree/.claude-plugin" "$d/repo/marketplace/.claude-plugin" "$d/claude/plugins" "$d/home" "$d/proj" || fail "cannot build the doctor's fixtures"
 printf '{"name":"himmel","plugins":[{"name":"p1","source":"./plugins/p1"}]}\n' > "$d/repo/marketplace/.claude-plugin/marketplace.json"
 printf '{"name":"p1","version":"1.0.0"}\n' > "$tree/.claude-plugin/plugin.json"
 cp -R "$tree" "$cache" || fail "cannot copy the plugin"
 ln -s "$src/scripts" "$d/repo/scripts" || fail "cannot link the scripts"
 git init --quiet "$d/repo" || fail "cannot make the doctor's checkout"
-cat > "$d/bin/git" <<STUB
-#!/bin/sh
-[ "\$1" != hash-object ] || echo x >> "$d/sums"
-exec "$real_git" "\$@"
-STUB
-chmod +x "$d/bin/git"
 jq -n --arg c "$cache" --arg p "$d/proj" '{version: 2, plugins: {"p1@himmel": [range(20) | {scope: "project", projectPath: $p, installPath: $c, version: "1.0.0"}]}}' > "$d/claude/plugins/installed_plugins.json"
-CLAUDE_DIR="$d/claude" HOME="$d/home" PATH="$d/bin:$PATH" bash "$src/scripts/himmel-doctor.sh" --only C79 --no-color --root "$d/repo" > "$w/step.log" 2>&1 || step_failed "the doctor's check failed"
+look() { CLAUDE_DIR="$d/claude" HOME="$d/home" bash "$src/scripts/himmel-doctor.sh" --only C79 --no-color --root "$d/repo" > "$w/step.log" 2>&1 || step_failed "the doctor's check failed"; }
+look
 grep -Fq "20 installed @himmel plugin cache(s) match" "$w/step.log" || step_failed "the doctor did not count 20 installs"
-n="$(wc -l < "$d/sums" | tr -d ' ')"
-[ "$n" = 2 ] || fail "20 installs of one folder had their files read $n times, wanted 2: once the checkout's, once the installed ones"
-echo "The doctor counted 20 installs and compared the shared folder once."
+echo changed > "$cache/more.md"
+look
+n="$(grep -o 'p1@himmel 1.0.0: ' "$w/step.log" | wc -l | tr -d ' ')"
+[ "$n" = 1 ] || fail "20 installs of one changed folder were named $n times, wanted 1"
+echo "The doctor counted 20 installs and named the shared folder once when it differed."
 echo "EVIDENCE-CLAIM holds"
