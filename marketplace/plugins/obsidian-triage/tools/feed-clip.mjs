@@ -454,8 +454,11 @@ async function main() {
     process.stdout.write(`⊘ feed-clip: no feed list at ${listPath}: nothing to do (the vault template ships a starter ${FEEDS_FILE})\n`);
     process.exit(0);
   }
-  const { feeds, problems } = parseFeedList(listText, listPath);
+  const { feeds: listed, problems } = parseFeedList(listText, listPath);
+  const feeds = listed.filter((feed) => !isOff(feed.url));
   for (const p of problems) process.stdout.write(`✗ feed-clip: ${p}\n`);
+
+  for (const feed of listed) if (isOff(feed.url)) process.stdout.write(`⊘ feed-clip: ${feed.label || feed.url}: ${isOff(feed.url)}\n`);
 
   const { seen, needsNewline } = loadSeen(seenPath);
   let prefix = needsNewline ? "\n" : "";

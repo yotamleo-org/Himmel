@@ -1706,6 +1706,7 @@ def _probe_current(fm: dict) -> bool:
 
 def reprobe_no_video(args) -> int:
     todo = []
+    sources = clip_settings.load_sources(args.vault)
     for p in find_clips(args.vault, args.include_evidence, args.include_done):
         try:
             text, _crlf = read_clip(p)
@@ -1713,6 +1714,8 @@ def reprobe_no_video(args) -> int:
             continue
         fm, fm_raw, _body, present = parse_frontmatter(text)
         if not present or fm.get("media_probe_result") != "no-video":
+            continue
+        if clip_settings.off_reason(sources, fm):
             continue
         if args.backfill_articles and (not _is_article(fm) or _probe_current(fm)):
             continue

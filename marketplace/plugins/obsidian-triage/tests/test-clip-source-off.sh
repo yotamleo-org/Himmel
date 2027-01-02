@@ -98,9 +98,18 @@ assert "no project is looked up" "0 yes" "$(fetched) $(has '"off": "GitHub and B
 
 echo "blogs"
 vault blogs '{"sources": {"all": false}}'
-printf '{"feeds": [{"url": "http://127.0.0.1:9/feed"}]}\n' > "$tmp/feeds.json"
-out="$(node "$TOOLS/feed-clip.mjs" --vault "$V" --feeds "$tmp/feeds.json" 2>&1)"; rc=$?
+printf 'https://github.com/a/b/releases.atom Releases\n' > "$tmp/feeds.txt"
+out="$(node "$TOOLS/feed-clip.mjs" --vault "$V" --feeds "$tmp/feeds.txt" 2>&1)"; rc=$?
 assert "no blog is read while clips are off" "0 yes" "$rc $(has "clips are switched off" "$out")"
+vault releases '{"sources": {"repos": false}}'
+out="$(node "$TOOLS/feed-clip.mjs" --vault "$V" --feeds "$tmp/feeds.txt" 2>&1)"; rc=$?
+assert "a feed on a site that is off is not read" "0 yes yes" "$rc $(has "Releases: GitHub and Bitbucket are switched off" "$out") $(has "0 of 0 feeds read" "$out")"
+
+echo "a second look for a video"
+vault again '{"sources": {"browser": false}}'
+note post https://x.com/a/status/444 tweet $'media_probe_at: 2026-12-01\nmedia_probe_result: no-video\n'
+out="$(python3 -IB "$TOOLS/x-media-fetch.py" "$V" --reprobe-no-video 2>&1)"
+assert "a clip of a source that is off gets none" yes "$(has "0 clip(s) stamped no-video" "$out")"
 
 echo "no settings"
 vault plain
