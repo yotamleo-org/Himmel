@@ -40,11 +40,26 @@ lower_str() {
     printf '%s' "$1" | LC_ALL=C tr '[:upper:]' '[:lower:]'
 }
 
+LOW=""
+lower_to_low() {
+    if [ "${BASH_VERSINFO[0]}" -ge 4 ]; then
+        local LC_ALL=C
+        LOW="${1,,}"
+        while [ "${LOW%$'\n'}" != "$LOW" ]; do LOW="${LOW%$'\n'}"; done
+    else
+        LOW="$(lower_str "$1")"
+    fi
+}
+
+gnu_canon() {
+    # prim-ok: fail-closed adapter canonicalizer must not source external libs
+    realpath -m "$@" 2>/dev/null
+}
+
 canon_path() {
     local p="$1" out=""
     [ -n "$p" ] || return 1
-    # prim-ok: fail-closed adapter canonicalizer must not source external libs
-    if out=$(realpath -m -- "$p" 2>/dev/null) && [ -n "$out" ]; then # swallow-ok: GNU realpath -m probe falls back to python3 below
+    if out=$(gnu_canon -- "$p") && [ -n "$out" ]; then # swallow-ok: falls back to python3 below
         printf '%s' "${out%/}"
         return 0
     fi
@@ -110,29 +125,39 @@ if ! command -v jq >/dev/null 2>&1; then
     esac
 fi
 
-if ! printf '%s' "$INPUT" | jq -e 'type == "object"' >/dev/null 2>&1; then
+# shellcheck disable=SC2016
+FIELDS="$(printf '%s' "$INPUT" | jq -r '
+    def str: if type == "string" then (explode | map(select(. != 0)) | implode | sub("\\n+\\z"; "")) else "" end;
+    def any: if . == null or . == false then "" elif type == "string" then str else tojson end;
+    if type != "object" then error("shape") else . end
+    | (.toolCall | if type == "object" then . else {} end) as $tc
+    | (($tc.name | type == "string" and length > 0)
+       and ([.cwd, .artifactDirectoryPath] | all(. == null or type == "string"))) as $ok
+    | @sh "P_EVENT=\(.hookEventName | any) P_SID=\(.conversationId | str) P_TID=\($tc.id | str) P_TR=\(.transcriptPath | str) P_ART=\(.artifactDirectoryPath | str) P_CWD=\(.cwd | str)",
+      @sh "P_STEP=\(.stepIdx | if type == "number" and . >= 0 and . == floor then tostring else "" end) P_TOOL=\($tc.name | any) P_META=\(if $ok then 1 else 0 end)",
+      @sh "AGENT_CWD=\(.cwd | if type == "string" then . else "" end) ARTIFACT_DIR=\(.artifactDirectoryPath | if type == "string" then . else "" end) RAW_TOOL=\($tc.name | if type == "string" then . else "" end)"
+' 2>/dev/null)" || FIELDS=""
+if [ -z "$FIELDS" ]; then
     case "$EVENT_ARG" in
         SessionStart|PostToolUse|Stop) exit 0 ;;
         *) emit_deny "antigravity-hook-adapter: malformed hook stdin JSON — fail closed" ;;
     esac
 fi
 
-HOOK_EVENT="$EVENT_ARG"
-if [ -z "$HOOK_EVENT" ]; then
-    HOOK_EVENT="$(printf '%s' "$INPUT" | jq -r '.hookEventName // empty')" || emit_deny "antigravity-hook-adapter: failed to parse hookEventName — fail closed"
-fi
+P_EVENT="" P_SID="" P_TID="" P_TR="" P_ART="" P_CWD="" P_STEP="" P_TOOL="" P_META=0
+AGENT_CWD="" ARTIFACT_DIR="" RAW_TOOL=""
+eval "$FIELDS"
+
+HOOK_EVENT="${EVENT_ARG:-$P_EVENT}"
 [ -n "$HOOK_EVENT" ] || emit_deny "antigravity-hook-adapter: missing hookEventName — fail closed"
 
+_dd_dir="${HOME:-}/.himmel/state/agy-call-dedupe"
 if [ "$HOOK_EVENT" = "PostToolUse" ]; then
-    _dd_sid="$(printf '%s' "$INPUT" | jq -r '.conversationId // "" | if type == "string" then . else "" end')" || _dd_sid=""
-    _dd_tid="$(printf '%s' "$INPUT" | jq -r '.toolCall.id // "" | if type == "string" then . else "" end')" || _dd_tid=""
-    case "$_dd_sid.$_dd_tid" in
+    case "$P_SID.$P_TID" in
         .* | *. | *[!A-Za-z0-9._-]*) ;;
         *)
-            _dd_dir="${HOME:-}/.himmel/state/agy-call-dedupe"
             if { [ -d "$_dd_dir" ] || { mkdir -p "$_dd_dir" && chmod 700 "$_dd_dir"; }; } 2>/dev/null; then
-                find "$_dd_dir" -mindepth 1 -maxdepth 1 -mmin +1440 -exec rmdir {} + 2>/dev/null
-                mkdir "$_dd_dir/$_dd_sid.$_dd_tid" 2>/dev/null || { [ -d "$_dd_dir/$_dd_sid.$_dd_tid" ] && { printf '{}\n'; exit 0; }; }
+                mkdir "$_dd_dir/$P_SID.$P_TID" 2>/dev/null || { [ -d "$_dd_dir/$P_SID.$P_TID" ] && { printf '{}\n'; exit 0; }; }
             fi
             ;;
     esac
@@ -265,18 +290,15 @@ def collect($s; $nok; $k):
 '
 
 resolve_deferred_taint() {
-    local s="${HOME:-}/.himmel/peer-bridge" sid="" tr="" f="" step="" payload="" captured="" art="" nok=false
+    local s="${HOME:-}/.himmel/peer-bridge" sid="$P_SID" tr="$P_TR" f="" step="" payload="" captured="" art="$P_ART" nok=false
     [ -d "$s/taint" ] || return 0
-    sid="$(printf '%s' "$INPUT" | jq -r '.conversationId // "" | if type == "string" then . else "" end')" || return 0
     case "$sid" in '' | *[!A-Za-z0-9-]*) return 0 ;; esac
     [ "${#sid}" -le 64 ] || return 0
-    tr="$(printf '%s' "$INPUT" | jq -r '.transcriptPath // "" | if type == "string" then . else "" end')" || return 0
     [ -f "$tr" ] && [ -r "$tr" ] || return 0 # fail-open-ok: an unreadable transcript leaves the pending mark in place, so the session stays held
     for f in "$s/taint/$sid".pending.agy-*; do
         [ -e "$f" ] || continue
         step="${f##*.pending.agy-}"
         case "$step" in '' | *[!0-9]*) continue ;; esac
-        art="$(printf '%s' "$INPUT" | jq -r '.artifactDirectoryPath // "" | if type == "string" then . else "" end')" || art=""
         nok=false
         case "$(cat -- "$f" 2>/dev/null)" in update_steps | exit_plan_mode | ask_question | send_message) nok=true ;; esac # swallow-ok: an unreadable mark reads as no tool, which keeps the null-content hold
         # shellcheck disable=SC2016
@@ -296,12 +318,10 @@ resolve_deferred_taint() {
 
 sweep_new_rows() {
     local LC_ALL=C
-    local s="${HOME:-}/.himmel/peer-bridge" sid="" tr="" st="" cur="" off=0 size=0 len=0 chunk="" complete="" used=0 payload="" captured="" saved=0
+    local s="${HOME:-}/.himmel/peer-bridge" sid="$P_SID" tr="$P_TR" st="" cur="" off=0 size=0 len=0 chunk="" complete="" used=0 payload="" captured="" saved=0
     [ -d "$s" ] && [ -f "${HOME:-}/.config/himmel/peer-bridge/hmac.key" ] || return 0
-    sid="$(printf '%s' "$INPUT" | jq -r '.conversationId // "" | if type == "string" then . else "" end')" || return 0
     case "$sid" in '' | *[!A-Za-z0-9-]*) return 0 ;; esac
     [ "${#sid}" -le 64 ] || return 0
-    tr="$(printf '%s' "$INPUT" | jq -r '.transcriptPath // "" | if type == "string" then . else "" end')" || return 0
     [ -n "$tr" ] || return 0
     [ -e "$tr" ] || return 0 # fail-open-ok: a transcript not yet written holds no rows, and the step's own mark covers its record
     if ! { [ -f "$tr" ] && [ -r "$tr" ]; }; then
@@ -372,16 +392,12 @@ sweep_new_rows() {
 }
 
 run_post_markers() {
-    local tool="$1" mapped="" why="" payload="" built="" found="" compact="" sid="" tr="" step="" art="" nok=false
+    local tool="$1" mapped="" why="" payload="" built="" found="" compact="" sid="$P_SID" tr="$P_TR" step="$P_STEP" art="$P_ART" nok=false
     mapped="$tool"
     case "$tool" in update_steps | exit_plan_mode | ask_question | send_message) nok=true ;; esac
     [ "$tool" != "run_command" ] || mapped=Bash
     [ "$tool" != "read_file" ] || mapped=Read
     compact="$(printf '%s' "$INPUT" | jq -c .)" || return 0
-    sid="$(printf '%s' "$compact" | jq -r '.conversationId // "" | if type == "string" then . else "" end')" || sid=""
-    tr="$(printf '%s' "$compact" | jq -r '.transcriptPath // "" | if type == "string" then . else "" end')" || tr=""
-    step="$(printf '%s' "$compact" | jq -r '.stepIdx | if type == "number" and . >= 0 and . == floor then tostring else "" end')" || step="" # swallow-ok: an unread step writes the hard taint, the fail-closed side
-    art="$(printf '%s' "$compact" | jq -r '.artifactDirectoryPath // "" | if type == "string" then . else "" end')" || art=""
     # shellcheck disable=SC2016
     built="$({ printf '%s\n' "$compact"; if [ -n "$step" ] && [ -f "$tr" ] && [ -r "$tr" ]; then step_lines "$tr" "$step" "$art" "$nok"; fi; } | jq -Rc --arg mt "$mapped" --arg k "$STEP_NONCE" --argjson nok "$nok" "$STEP_JQ"'
         fromjson as $in
@@ -391,7 +407,7 @@ run_post_markers() {
         | (if $mt == "Bash" then {command: ($a.CommandLine // "")}
            elif $mt == "Read" then {file_path: ($a.Path // "")}
            else $a end) as $ti
-        | {found: $c.found, payload: {
+        | $c.found, {
             hook_event_name: "PostToolUse",
             session_id: ($in.conversationId // ""),
             tool_use_id: ($in.toolCall.id // ""),
@@ -400,9 +416,9 @@ run_post_markers() {
             tool_response: {stdout: ($c.text // ""), error: ($in.error // "")},
             cwd: ($in.cwd // ""),
             transcript_path: ($in.transcriptPath // "")
-          }}')" || { printf 'antigravity-hook-adapter: failed to translate the PostToolUse payload\n' >&2; return 0; }
-    found="$(printf '%s' "$built" | jq -r '.found')" || found=false
-    payload="$(printf '%s' "$built" | jq -c '.payload')" || { printf 'antigravity-hook-adapter: failed to read the PostToolUse payload\n' >&2; return 0; }
+          }')" || { printf 'antigravity-hook-adapter: failed to translate the PostToolUse payload\n' >&2; return 0; }
+    found="${built%%$'\n'*}"
+    payload="${built#*$'\n'}"
     if [ "$found" != "true" ]; then
         why="no finished transcript record for this step in '$tr' (file missing or unreadable, no record, or the record is still running with no task log or output file to read)"
     fi
@@ -717,8 +733,7 @@ project_agent_refs_only() {
 }
 
 lifecycle_scope() {
-    AGENT_CWD="$(printf '%s' "$INPUT" | jq -r '.cwd // "" | if type == "string" then . else "" end')" || AGENT_CWD="" # swallow-ok: an unread cwd is empty, which keeps the Himmel checks
-    ARTIFACT_DIR="$(printf '%s' "$INPUT" | jq -r '.artifactDirectoryPath // "" | if type == "string" then . else "" end')" || ARTIFACT_DIR=""
+    AGENT_CWD="$P_CWD" ARTIFACT_DIR="$P_ART"
     place_artifact
     detect_workspace
 }
@@ -746,6 +761,7 @@ case "$HOOK_EVENT" in
         exit 0
         ;;
     SessionStart)
+        find "$_dd_dir" -mindepth 1 -maxdepth 1 -mmin +1440 -exec rmdir {} + 2>/dev/null
         # shellcheck disable=SC2016
         SS_PAYLOAD="$(printf '%s' "$INPUT" | jq -cn '
             input as $in | {
@@ -771,9 +787,8 @@ case "$HOOK_EVENT" in
         exit 0
         ;;
     PostToolUse)
-        POST_TOOL="$(printf '%s' "$INPUT" | jq -r '.toolCall.name // empty')" || POST_TOOL="" # swallow-ok: advisory PostToolUse hook exits 0 on missing tool name
         resolve_deferred_taint
-        [ -z "$POST_TOOL" ] || run_post_markers "$POST_TOOL"
+        [ -z "$P_TOOL" ] || run_post_markers "$P_TOOL"
         printf '{}\n'
         exit 0
         ;;
@@ -786,17 +801,7 @@ case "$HOOK_EVENT" in
         ;;
 esac
 
-# shellcheck disable=SC2016
-META="$(printf '%s' "$INPUT" | jq -r '
-    def s: if . == null then "" elif type == "string" then . else error("type") end;
-    (.toolCall // error("missing toolCall")) as $tc
-    | ($tc.name | select(type == "string" and length > 0)) as $name
-    | [(.cwd | s), (.artifactDirectoryPath | s), $name] as $v
-    | @sh "AGENT_CWD=\($v[0]) ARTIFACT_DIR=\($v[1]) RAW_TOOL=\($v[2])"
-' 2>/dev/null)" || emit_deny "antigravity-hook-adapter: missing or malformed toolCall metadata — fail closed"
-
-AGENT_CWD="" ARTIFACT_DIR="" RAW_TOOL=""
-eval "$META"
+[ "$P_META" = 1 ] || emit_deny "antigravity-hook-adapter: missing or malformed toolCall metadata — fail closed"
 
 place_artifact
 export HIMMEL_ANTIGRAVITY_ARTIFACT_DIR="$ARTIFACT_REAL"
@@ -829,13 +834,13 @@ scope_guard_paths() {
             done
         done
     done <<<"$dirs"
-    SCOPE_GUARD_FILES="$nl$(lower_str "$SCOPE_GUARD_FILES")$nl"
-    SCOPE_GUARD_DIRS="$nl$(lower_str "$SCOPE_GUARD_DIRS")$nl"
+    lower_to_low "$SCOPE_GUARD_FILES"; SCOPE_GUARD_FILES="$nl$LOW$nl"
+    lower_to_low "$SCOPE_GUARD_DIRS"; SCOPE_GUARD_DIRS="$nl$LOW$nl"
 }
 
 check_self_protect_scope() {
     local full="$1" real="$2" real_lc="$3" full_lc="$3" nl=$'\n' cand=""
-    [ "$full" = "$real" ] || full_lc="$(lower_str "${full%/}")"
+    [ "$full" = "$real" ] || { lower_to_low "${full%/}"; full_lc="$LOW"; }
     for cand in "$real_lc" "$full_lc"; do
         case "${cand##*/}" in
             .salus|.salus-profile)
@@ -866,8 +871,12 @@ check_self_protect_path() {
             full="$AGENT_CWD/$raw"
             ;;
     esac
-    real="$(canon_path "$full")" || emit_deny "antigravity-hook-adapter: cannot canonicalize path '$raw' — fail closed"
-    real_lc="$(lower_str "$real")"
+    if [ $# -ge 2 ]; then
+        real="$2"
+    else
+        real="$(canon_path "$full")" || emit_deny "antigravity-hook-adapter: cannot canonicalize path '$raw' — fail closed"
+    fi
+    lower_to_low "$real"; real_lc="$LOW"
     check_self_protect_scope "$full" "$real" "$real_lc"
 
     case "$real_lc" in
@@ -880,17 +889,17 @@ check_self_protect_path() {
 
     if [ -n "$HOME_REAL" ]; then
         local home_lc
-        home_lc="$(lower_str "$HOME_REAL")"
+        lower_to_low "$HOME_REAL"; home_lc="$LOW"
         if is_under_dir "$real_lc" "$home_lc/.gemini/config" || [ "$real_lc" = "$home_lc/.gemini/settings.json" ]; then
             emit_deny "antigravity-hook-adapter: self-protect denies modifying ~/.gemini/config ($real)"
         fi
     fi
 
     local t3h t3_lc art_lc=""
-    [ -n "$ARTIFACT_REAL" ] && art_lc="$(lower_str "$ARTIFACT_REAL")"
+    [ -n "$ARTIFACT_REAL" ] && { lower_to_low "$ARTIFACT_REAL"; art_lc="$LOW"; }
     for t3h in "$T3_HOME_1" "$T3_HOME_2"; do
         [ -n "$t3h" ] || continue
-        t3_lc="$(lower_str "$t3h")/userdata/providers/antigravity"
+        lower_to_low "$t3h"; t3_lc="$LOW/userdata/providers/antigravity"
         if is_under_dir "$real_lc" "$t3_lc"; then
             if [ -n "$art_lc" ] && is_under_dir "$real_lc" "$art_lc"; then
                 return 0
@@ -900,6 +909,45 @@ check_self_protect_path() {
         fi
     done
     return 0
+}
+
+CANON_MANY_PY='
+import os, pathlib, sys
+for path in sys.argv[1:]:
+    sys.stdout.buffer.write(os.fsencode(pathlib.Path(path).resolve(strict=False).as_posix()) + b"\0")
+'
+canon_part() {
+    if gnu_canon -z -- "$@"; then printf 'whole\0'; return 0; fi
+    if gnu_canon -- / >/dev/null; then return 1; fi
+    printf 'again\0'
+    python3 -I -c "$CANON_MANY_PY" "$@" 2>/dev/null && printf 'whole\0'
+}
+
+CANON_REALS=()
+canon_many() {
+    local one="" i=0
+    local -a part=() got=()
+    CANON_REALS=()
+    while [ "$i" -lt "$#" ]; do
+        part=("${@:$((i + 1)):2000}")
+        i=$((i + 2000))
+        got=()
+        while IFS= read -r -d '' one; do
+            case "$one" in
+                again) got=() ;;
+                *)
+                    while [ "${one%$'\n'}" != "$one" ]; do one="${one%$'\n'}"; done
+                    got+=("$one")
+                    ;;
+            esac
+        done < <(canon_part "${part[@]}")
+        [ "${#got[@]}" -eq $((${#part[@]} + 1)) ] && [ "${got[${#part[@]}]}" = whole ] || return 1
+        unset "got[${#part[@]}]"
+        for one in "${got[@]}"; do
+            [ -n "$one" ] || return 1
+            CANON_REALS+=("${one%/}")
+        done
+    done
 }
 
 check_self_protect_cmd() {
@@ -939,7 +987,8 @@ check_self_protect_cmd() {
         emit_deny "antigravity-hook-adapter: self-protect denies run_command referencing $protected_ref (use read_file to inspect)"
     fi
 
-    local toks tk
+    local toks tk full seen=$'\n' i=0
+    local -a words=() fulls=()
     toks="${raw_c//[;&|<>=()]/ }"
     toks="${toks//\`/ }"
     set -f
@@ -951,9 +1000,26 @@ check_self_protect_cmd() {
             \~/*|/*) ;;
             *) [ -n "$AGENT_CWD" ] || continue ;;
         esac
-        check_self_protect_path "$tk"
+        case "$seen" in *$'\n'"$tk"$'\n'*) continue ;; esac
+        seen="$seen$tk"$'\n'
+        case "$tk" in
+            /*) full="$tk" ;;
+            \~/*) full="${HOME:-}/${tk#\~/}" ;;
+            *) full="$AGENT_CWD/$tk" ;;
+        esac
+        words+=("$tk")
+        fulls+=("$full")
     done
     set +f
+    [ "${#words[@]}" -gt 0 ] || return 0
+    if canon_many "${fulls[@]}"; then
+        for tk in "${words[@]}"; do
+            check_self_protect_path "$tk" "${CANON_REALS[$i]}"
+            i=$((i + 1))
+        done
+    else
+        for tk in "${words[@]}"; do check_self_protect_path "$tk"; done
+    fi
     return 0
 }
 
