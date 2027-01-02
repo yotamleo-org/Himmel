@@ -374,7 +374,7 @@ for t in json.load(sys.stdin):
     payload = {"settledOverride": "settled" if t.get("settled") else None,
                "settledAt": t.get("settledAt"),
                "modelSelection": {"instanceId": "i", "model": "m"},
-               "pullRequests": t.get("prs", []), "activeProviderThreadId": None, "worktreePath": t.get("wt"),
+               "pullRequests": t.get("prs", []), "activeProviderThreadId": "pt-" + tid if t.get("providerOn") else None, "worktreePath": t.get("wt"),
                "lineage": {"parentThreadId": t.get("sub"), "relationshipToParent": "subagent" if t.get("sub") else None}}
     c.execute("INSERT INTO orchestration_v2_projection_threads VALUES (?,?,?,?,?,?,?,?)",
               (tid, t.get("project", "p"), t["title"], when, when, when if t.get("archived") else None,
@@ -385,11 +385,11 @@ for t in json.load(sys.stdin):
     for n, item in enumerate(t.get("items", [])):
         c.execute("INSERT INTO orchestration_v2_projection_turn_items VALUES (?,?,?,?,?,?)",
                   ("item-%s-%d" % (tid, n), tid, "run-%s-%d" % (tid, item.get("run", 0)), item["type"], item["status"], json.dumps(item)))
-    if t.get("providerTasks"):
+    if t.get("providerTasks") or t.get("providerOn"):
         sid = "ps-" + tid
         c.execute("INSERT INTO orchestration_v2_projection_provider_sessions VALUES (?,?)", (sid, t.get("providerSession", "running")))
         c.execute("INSERT INTO orchestration_v2_projection_provider_threads VALUES (?,?,?,?)",
-                  ("pt-" + tid, tid, sid, json.dumps({"pendingBackgroundTasks": t["providerTasks"]})))
+                  ("pt-" + tid, tid, sid, json.dumps({"pendingBackgroundTasks": t.get("providerTasks", []), "providerInstanceId": t.get("providerOn")})))
 c.commit()
 PY
 python3 -I "$T/fixture.py" "$T/db/statev2.sqlite" "$T/proj" <<'JSON'
@@ -440,7 +440,7 @@ mkdir -p "$T/dbsw"
 python3 -I "$T/fixture.py" "$T/dbsw/statev2.sqlite" "$T/proj" <<'JSON'
 [
   {"id": "sw", "title": "Switched while it runs", "runs": ["completed", "running"], "ranOn": "a"},
-  {"id": "sw-done", "title": "Switched after the run", "runs": ["completed"], "ranOn": "b"},
+  {"id": "sw-done", "title": "Switched after the run", "runs": ["completed"], "ranOn": "b", "providerOn": "b", "providerSession": "ready"},
   {"id": "sw-set", "title": "Settled while it runs", "settled": true, "runs": ["running"], "ranOn": "c"}
 ]
 JSON
