@@ -875,7 +875,7 @@ linked_call() {
         Write) write_json "$2" "$3" ;;
         Edit|MultiEdit) printf '{"tool_name":"%s","tool_input":{"file_path":"%s"},"cwd":"%s"}' "$1" "$2" "$3" ;;
         NotebookEdit) printf '{"tool_name":"NotebookEdit","tool_input":{"notebook_path":"%s"},"cwd":"%s"}' "$2" "$3" ;;
-        apply_patch) apply_patch_json "*** Begin Patch"$'\n'"*** Update File: $2"$'\n'"*** End Patch" "$3" ;;
+        "apply_patch Add"|"apply_patch Update") apply_patch_json "*** Begin Patch"$'\n'"*** ${1#* } File: $2"$'\n'"*** End Patch" "$3" ;;
         rm) bash_json "rm $2" "$3" ;;
         redirect) bash_json "echo x > $2" "$3" ;;
     esac
@@ -883,7 +883,7 @@ linked_call() {
 linked_rows() {
     local top tool form
     for top in "$REPO" "$WS/way"; do
-        for tool in Write Edit MultiEdit NotebookEdit apply_patch rm redirect; do
+        for tool in Write Edit MultiEdit NotebookEdit "apply_patch Add" "apply_patch Update" rm redirect; do
             for form in scripts/hooks/y.sh scripts/hooks/new.sh "$top/scripts/hooks/y.sh" docs/inside/new.sh docs/one docs/two docs/odd docs/deep/../hooks/y.sh docs/loop docs/loop/x; do
                 run_hook deny "34 $1 ${top##*/}: $tool ${form#"$WS/"}" "$(linked_call "$tool" "$form" "$top")" 1
             done
