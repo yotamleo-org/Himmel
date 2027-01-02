@@ -73,7 +73,6 @@ export HIMMEL_SECRETS_KEYRING=off
 export HIMMEL_DOCTOR_QMD_INDEX="$FAKEROOT/no-such-index.sqlite"
 export QMD_FORK_DIR="$FAKEROOT/no-such-qmd-fork"
 unset QMD_FORK_REF
-export HIMMEL_FIRECRAWL_PARKED="$FAKEROOT/no-such-parked.jsonl"
 export HIMMEL_DOCTOR_GRAPHIFY_VENV="$FAKEROOT/no-such-graphify-venv"
 export HIMMEL_DOCTOR_VM_PROBE="$FAKEROOT/no-such-vm-probe"
 export CODEX_USAGE_CACHE="$FAKEROOT/no-such-codex-bank.json"
