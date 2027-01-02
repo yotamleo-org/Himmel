@@ -408,8 +408,8 @@ esac
 rm -rf "$P15"
 
 TP="$(fixture_mktemp_dir)" || exit 1
-HOOK=scripts/hooks/check-cr-marker-on-pr-create.sh
-HOOK_T=scripts/hooks/test-check-cr-marker-on-pr-create.sh
+HOOK=scripts/hooks/block-git-stash.sh
+HOOK_T=scripts/hooks/test-block-git-stash.sh
 (
   cd "$TP" && git init -q && git config user.email t@e && git config user.name t \
     && mkdir -p scripts/ci scripts/cr scripts/hooks \

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Promise: a slice of the 12734 reason-line work cannot let a reason lift a spent bank, a budget cap or an egress deny, or loosen a trust-floor gate, without this suite going red.
-# Layer: flow test over fixture bank caches and corpora | Nearest test: tests/route.test.mjs and test-guard-t3-route.sh judge one decision each, neither pins refused-with-a-REASON across router, guards and preflights | Seen failing: flip a bank fixture to open and K1-K3, K7, K8, K10 go red; test-keep-floor-xfail.sh shows the tag mechanism | Deterministic: fixture caches, a stub codex, a scratch HOME, no network, no fixed wait
-# selector: names route.mjs guard-subagent-model.sh guard-t3-route.sh block-write-into-main-checkout.sh keep-floor-slice
+# Layer: flow test over fixture bank caches and corpora | Nearest test: tests/route.test.mjs judges one decision, it does not pin refused-with-a-REASON across router, guards and preflights | Seen failing: flip a bank fixture to open and K1-K3, K7, K10 go red; test-keep-floor-xfail.sh shows the tag mechanism | Deterministic: fixture caches, a stub codex, a scratch HOME, no network, no fixed wait
+# selector: names route.mjs block-write-into-main-checkout.sh keep-floor-slice
 set -uo pipefail
 
 KF_HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
@@ -228,33 +228,6 @@ kf_case_k5() {
   kf_check "K5 a spent Codex bank is refused despite a valid reason" 1 '.ok == false and .route.refusal == "bank-spent"'
 }
 
-kf_t3_payload() {
-  jq -cn --arg model "$1" --arg msg "$2" \
-    '{session_id:"keep-floor",tool_use_id:"toolu_keep_floor",tool_name:"mcp__t3-code__t3_thread_launch",tool_input:{title:"Work",message:$msg,modelSelection:{instanceId:"codex",model:$model,options:[{id:"reasoningEffort",value:"medium"}]}}}' \
-    > "$KF_T/t3-payload.json"
-}
-
-kf_t3_guard() {
-  kf_run "HIMMEL_ROUTE_CLASS=$1" bash "$KF_REPO/scripts/hooks/guard-t3-route.sh" < "$KF_T/t3-payload.json" > "$KF_T/guard.out" 2> "$KF_T/guard.err"
-  KF_RC=$?
-  cat "$KF_T/guard.err" >> "$KF_T/guard.out"
-}
-
-kf_case_k6() {
-  local name="K6 guard-t3-route denies a codex launch on adopter-repo naming egress and 'a reason does not lift it'"
-  kf_banks 10 10
-  kf_t3_payload gpt-6.1-sol "$(printf 'ROUTE: implement\nREASON: %s\nbody' "$REASON_TEXT")"
-  kf_t3_guard adopter-repo
-  if [ "$KF_RC" -eq 2 ] && grep -qF 'egress' "$KF_T/guard.out" && grep -qF 'a reason does not lift it' "$KF_T/guard.out"; then kf_ok "$name"; else kf_bad "$name (rc=$KF_RC out=$(head -c 300 "$KF_T/guard.out" | tr '\n' ' '))"; fi
-}
-
-kf_g1_t3_guard_control() {
-  kf_banks 10 10
-  kf_t3_payload gpt-6.3-astra "$(printf 'ROUTE: implement\nREASON: %s\nbody' "$REASON_TEXT")"
-  kf_t3_guard himmel-code
-  if [ "$KF_RC" -eq 0 ]; then kf_ok "K6 GREEN an on-route codex launch on himmel-code passes the T3 guard"; else kf_bad "K6 GREEN an on-route codex launch on himmel-code passes the T3 guard (rc=$KF_RC $(head -c 300 "$KF_T/guard.out" | tr '\n' ' '))"; fi
-}
-
 kf_preflight_check() {
   kf_run "LAUNCH_PREFLIGHT_LINT=$KF_T/lint-stub.sh" "LAUNCH_PREFLIGHT_ROUTE=$KF_T/route-stub.mjs" LAUNCH_PREFLIGHT_NO_FETCH=1 \
     bash "$KF_REPO/scripts/t3/launch-preflight.sh" check "$KF_T/brief.md" --repo "$KF_T/fakerepo" --instance codex_x 2>&1
@@ -273,33 +246,6 @@ kf_g1_launch_preflight() {
   out="$(kf_preflight_check)"
   rc=$?
   if [ "$rc" -eq 0 ] && grep -q '^PREFLIGHT OK' <<< "$out" && ! grep -q 'BANK' <<< "$out"; then kf_ok "K7 GREEN launch-preflight with an open Codex bank passes"; else kf_bad "K7 GREEN launch-preflight with an open Codex bank passes (rc=$rc out=$out)"; fi
-}
-
-kf_impl_cache() {
-  printf '{"five_hour":{"utilization":%s,"resets_at":"%s"}}' "$1" "$(($(date +%s) + 3600))" > "$KF_T/impl-cache.json"
-}
-
-kf_impl_guard() {
-  local reg="$KF_T/impl-registry.json" payload
-  printf '%s\n' '{"lanes":[{"id":"sonnet","class":"claude-tier","probe":{"kind":"always"}}]}' > "$reg"
-  mkdir -p "$KF_T/impl-bin"
-  printf '#!/usr/bin/env bash\nexit 0\n' > "$KF_T/impl-bin/bun"
-  chmod +x "$KF_T/impl-bin/bun"
-  payload="$(jq -nc '{tool_name:"Agent",session_id:"keep-floor",tool_input:{subagent_type:"general-purpose",description:"Implement the fix",prompt:"Write the code.",model:"sonnet"}}')"
-  printf '%s' "$payload" | kf_run "USAGE_LIFT_FILE=$KF_T/no-lift.json" "CLAUDE_PROJECT_DIR=$KF_REPO" "IMPL_GUARD_LOG=$KF_T/impl-overrides.jsonl" \
-    "LANES_REGISTRY=$reg" "PATH=$KF_T/impl-bin:$KF_T/bin:$PATH" "IMPL_GUARD_CACHE_PATH=$KF_T/impl-cache.json" \
-    bash "$KF_REPO/scripts/hooks/guard-implementor-dispatch.sh" > "$KF_T/impl.out" 2> "$KF_T/impl.err"
-  echo $?
-}
-
-kf_g1_implementor_dispatch() {
-  local rc
-  kf_impl_cache 85
-  rc="$(kf_impl_guard)"
-  if [ "$rc" = 2 ] && grep -q '5-hour bank at 85%' "$KF_T/impl.err"; then kf_ok "K8 guard-implementor-dispatch with the 5-hour bank at HARD and a live reset exits 2"; else kf_bad "K8 guard-implementor-dispatch with the 5-hour bank at HARD and a live reset exits 2 (rc=$rc $(head -c 300 "$KF_T/impl.err" | tr '\n' ' '))"; fi
-  kf_impl_cache 20
-  rc="$(kf_impl_guard)"
-  if [ "$rc" = 0 ]; then kf_ok "K8 GREEN guard-implementor-dispatch with the 5-hour bank low allows"; else kf_bad "K8 GREEN guard-implementor-dispatch with the 5-hour bank low allows (rc=$rc $(head -c 300 "$KF_T/impl.err" | tr '\n' ' '))"; fi
 }
 
 kf_agy() {
@@ -386,16 +332,13 @@ kf_prereq() {
 kf_group1_tagged() {
   kf_case_k4
   kf_case_k5
-  kf_case_k6
 }
 
 kf_group1() {
   echo "== group 1: budget and egress (R10) =="
   kf_g1_router_banks
   kf_g1_router_egress
-  kf_g1_t3_guard_control
   kf_g1_launch_preflight
-  kf_g1_implementor_dispatch
   kf_g1_egress_hooks
   kf_g1_usage_preflight
   kf_g1_worktree_ceiling

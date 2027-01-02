@@ -70,7 +70,7 @@ sign-in file exists, never what is in the file.
 A profile with `"t3Entry": false` in its registry (`plugin-profiles.json`,
 `antigravity-profiles.json`, `codex-profiles.json`) gets no instance. The terminal
 launch of the profile is unchanged. `"replacedBy"` names the profile whose entry
-takes its work, and `guard-t3-route.sh` names it when a launch still uses the old id.
+takes its work.
 
 - The Claude or Antigravity instance the script wrote for such a profile, and its `_relay`
   copy, is removed. Codex instances are never removed, and neither is `operator`'s. The
@@ -230,7 +230,7 @@ the Claude entries go ahead.
 - **Effect of the worker marker.** An instance with `HIMMEL_CONSOLE_LEG=1` is a chief-spawned worker to every
   himmel check: it needs its chief's GO to merge and writes no verdict or disposition. The adapter-chain hooks
   that key on the marker newly apply to it, including on the bare instance the operator uses interactively:
-  `read-clamp.sh` on `read_file` and the raw VM ssh deny of `block-destructive-commands.sh`.
+  the raw VM ssh deny of `block-destructive-commands.sh`.
 - The printed `.t3.instance_narrow` list never contains a `_chief` id.
 - An existing `antigravity_<p>` and the bare `antigravity` instance are never edited or removed, apart from the
   environment above.

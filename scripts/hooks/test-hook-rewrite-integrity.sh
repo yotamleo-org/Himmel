@@ -2351,11 +2351,15 @@ else
 fi
 
 P66="$T/row66"
-mkdir -p "$P66/scripts/hooks" "$P66/marketplace/plugins/himmel-ops/hooks/lib"
-P66_SETUP=1
-cp "$REPO_ROOT/marketplace/plugins/himmel-ops/hooks/lib/hook-jq.sh" "$P66/marketplace/plugins/himmel-ops/hooks/lib/hook-jq.sh" || P66_SETUP=0
-cp "$HOOKS_DIR/redirect-webfetch-walled-hosts.sh" "$P66/scripts/hooks/redirect-webfetch-walled-hosts.sh" || P66_SETUP=0
-cp "$REPO_ROOT/marketplace/plugins/himmel-ops/hooks/redirect-webfetch-walled-hosts.sh" "$P66/marketplace/plugins/himmel-ops/hooks/redirect-webfetch-walled-hosts.sh" || P66_SETUP=0
+mkdir -p "$P66/scripts/hooks" "$P66/marketplace/plugins/himmel-ops/hooks"
+S66="$P66/scripts/hooks/shim-hook.sh"
+SRC66="$P66/marketplace/plugins/himmel-ops/hooks/shim-hook.sh"
+cat > "$S66" <<'SHIM'
+#!/usr/bin/env bash
+. "${BASH_SOURCE[0]%/*}/../../marketplace/plugins/himmel-ops/hooks/shim-hook.sh"
+SHIM
+printf '#!/usr/bin/env bash\nexit 0\n' > "$SRC66"
+chmod +x "$S66" "$SRC66"
 git -C "$P66" init -q
 git -C "$P66" -c user.email=t@t -c user.name=t add -A
 git -C "$P66" -c user.email=t@t -c user.name=t commit -q -m shim
@@ -2363,16 +2367,16 @@ OUT66="$T/row66-out"
 PAYLOAD66='{"session_id":"worker-session-66","hook_event_name":"PreToolUse","tool_name":"WebFetch","tool_input":{"url":"https://example.com/","prompt":"p"}}'
 printf '%s' "$PAYLOAD66" | CLAUDE_PROJECT_DIR="$P66" HIMMEL_HOOK_INTEGRITY_DIR="$OUT66" bash "$RECORDER" >/dev/null
 printf '%s' "$PAYLOAD66" | CLAUDE_PROJECT_DIR="$P66" HIMMEL_HOOK_INTEGRITY_DIR="$OUT66" \
-  node "$LAUNCHER" --optional "$P66/scripts/hooks/redirect-webfetch-walled-hosts.sh" >"$T/row66-pre.out" 2>"$T/row66-pre.err"
+  node "$LAUNCHER" --optional "$S66" >"$T/row66-pre.out" 2>"$T/row66-pre.err"
 rc66pre=$?
-printf '# tampered\n' >> "$P66/marketplace/plugins/himmel-ops/hooks/redirect-webfetch-walled-hosts.sh"
+printf '# tampered\n' >> "$SRC66"
 printf '%s' "$PAYLOAD66" | CLAUDE_PROJECT_DIR="$P66" HIMMEL_HOOK_INTEGRITY_DIR="$OUT66" \
-  node "$LAUNCHER" --optional "$P66/scripts/hooks/redirect-webfetch-walled-hosts.sh" >"$T/row66.out" 2>"$T/row66.err"
+  node "$LAUNCHER" --optional "$S66" >"$T/row66.out" 2>"$T/row66.err"
 rc66=$?
-if [ "$P66_SETUP" -ne 1 ] || [ "$rc66pre" -ne 0 ]; then
-  bad "row 66: setup failed (copies ok=$P66_SETUP) or the untampered pinned shim did not launch, rc=$rc66pre err=$(cat "$T/row66-pre.err")"
+if [ "$rc66pre" -ne 0 ]; then
+  bad "row 66: the untampered pinned shim did not launch, rc=$rc66pre err=$(cat "$T/row66-pre.err")"
 elif [ "$rc66" -eq 2 ] && grep -qi 'DENY' "$T/row66.err"; then
-  ok "row 66: launching the pinned walled-host shim after its plugin source was edited is denied"
+  ok "row 66: launching a pinned shim after its plugin source was edited is denied"
 else
   bad "row 66: expected rc=2 with a DENY message, got rc=$rc66 err=$(cat "$T/row66.err")"
 fi

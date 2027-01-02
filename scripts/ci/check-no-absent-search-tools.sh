@@ -9,7 +9,6 @@ root="$(cd "$(dirname "$0")/../.." && pwd)"
 . "$root/scripts/lib/prim.sh" || exit 2
 
 HOOK_SAYS='(use|using|try|trying|with|via)[[:space:]]+(the[[:space:]]+)?(Grep|Glob)[[:space:]]+tool'
-NOTE_HOOK=inject-search-tools-note.sh
 
 hits=0
 
@@ -36,31 +35,9 @@ scan_hook() {
     done <<<"$found"
 }
 
-probe_note() {
-    printf '{"session_id":"%s","transcript_path":"%s"}' "$2" "$3/$2" | TMPDIR="$3" bash "$1" 2>/dev/null
-}
-
-scan_note() {
-    local file=$1 dir first again full
-    [ -r "$file" ] || { echo "check-no-absent-search-tools: cannot read: $file" >&2; exit 2; }
-    dir=$(tmpdir) || exit 2
-    printf '{"type":"api-request-shape","shape":{"tools":[{"name":"Bash"}]}}\n' >"$dir/bare"
-    printf '{"type":"api-request-shape","shape":{"tools":[{"name":"Bash"},{"name":"Grep"}]}}\n' >"$dir/full"
-    first=$(probe_note "$file" bare "$dir")
-    again=$(probe_note "$file" bare "$dir")
-    full=$(probe_note "$file" full "$dir")
-    rm -rf "$dir"
-    case $first in
-        *'"additionalContext"'*) [ -z "$again$full" ] && return 0 ;;
-    esac
-    echo "HIT $file: not one note for a session with no Grep or Glob tool and silence otherwise"
-    hits=$((hits + 1))
-}
-
 if [ "$#" -gt 0 ]; then
     for f in "$@"; do
         case "$f" in
-            *"/$NOTE_HOOK") scan_note "$f" ;;
             *.md) scan_agent "$f" ;;
             *) scan_hook "$f" ;;
         esac
@@ -83,7 +60,6 @@ else
         echo "check-no-absent-search-tools: found $agents agent files and $hooksn hook scripts; cannot evaluate" >&2
         exit 2
     fi
-    scan_note "scripts/hooks/$NOTE_HOOK"
 fi
 
 if [ "$hits" -gt 0 ]; then

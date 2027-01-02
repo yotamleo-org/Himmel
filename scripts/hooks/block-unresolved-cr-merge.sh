@@ -30,7 +30,6 @@
 # from an adopted repo (HIMMEL_REPO names another checkout), else this copy's
 # own repo. So an adopter's hook reads the GO root, the core trust list and the
 # origin the harness's go.sh and merge-on-green.sh use.
-# Sibling of check-cr-marker-on-pr-create.sh.
 #
 # Exit: 0 allow, 2 block (stderr shown to model). On a real merge a missing
 # jq/gh or a failed PR, CI or review-thread read fails CLOSED.

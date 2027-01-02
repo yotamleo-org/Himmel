@@ -322,8 +322,7 @@ process table or `$HOME` state is touched).
 
 ## Skill loading caveat
 
-Enabling `himmel-ops` makes its **hooks** fire under Codex (e.g.
-`inject-minerva-critic` via `${CLAUDE_PLUGIN_ROOT}` — fail-open, exit-0-only).
+Enabling `himmel-ops` makes its **hooks** fire under Codex (through `${CLAUDE_PLUGIN_ROOT}`).
 Whether an enabled plugin's **skills** auto-load under Codex vs only via
 project-local `.agents/skills/<name>/` stubs is delivery-dependent; the
 **verified** skill-discovery path is `.agents/skills/`, generated as the agents-skills

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SessionStart hook. Records the PRIMARY checkout's tracked
 # `git status --porcelain` output at session start, keyed by this session's
-# session_id, so detect-dirty-primary.sh (its PostToolUse companion) can
+# session_id, so a reader can
 # later notice a write that landed there through a route
 # block-edit-on-main.sh never sees — a Bash-mediated write (`cat >`, `sed -i`,
 # a python heredoc) rather than an Edit/Write/MultiEdit/NotebookEdit tool
@@ -19,7 +19,7 @@
 # with the same shape guard BEFORE it ever reaches a filesystem path.
 #
 # DIFFERENCE FROM record-hook-integrity.sh's pin file: this baseline is
-# rewritten DURING the session by detect-dirty-primary.sh every time it
+# meant to be rewritten DURING the session by a reader every time it
 # reports a new dirty path (so the same path is reported once, not on every
 # subsequent Bash call) — it is intentionally NOT chmod 0400. The integrity
 # pin is a write-once-per-session record; this baseline is a live cursor. The

@@ -586,7 +586,6 @@ test('MUST_RUN_CHAIN_MEMBERS covers exactly the deny-capable security guards', (
       'block-read-secrets.sh',
       'block-whole-disk-search.sh',
       'block-write-into-main-checkout.sh',
-      'check-cr-marker-on-pr-create.sh',
       'guard-outside-issue-create.sh',
       'guard-readiness-tools.sh',
       'guard-relay-writes.sh',
@@ -767,7 +766,6 @@ test('a chain of many slow-but-deciding must-run members DENIES strictly before 
       'block-git-stash.sh',
       'guard-outside-issue-create.sh',
       'guard-relay-writes.sh',
-      'check-cr-marker-on-pr-create.sh',
       'block-write-into-main-checkout.sh',
     ];
     for (const name of names) {
@@ -1280,14 +1278,14 @@ test('a missing or duplicated member fails the whole chain closed before anythin
   });
 });
 
-for (const name of ['guard-memory-capture.sh', 'guard-chief-ctl-role.sh', 'block-jira-compound-write.sh']) test(`an old hook list that still names the deleted ${name} goes on with the rest, and only that`, () => {
+for (const name of ['guard-memory-capture.sh', 'guard-chief-ctl-role.sh', 'block-jira-compound-write.sh', 'check-cr-marker-on-pr-create.sh']) test(`an old hook list that still names the deleted ${name} goes on with the rest, and only that`, () => {
   withChain((dir) => {
     const gone = join(dir, 'hooks', name);
     const rest = runChain(dir, [gone, 'allow.sh']);
     assert.equal(rest.status, 0, rest.stderr);
     assert.equal(rest.stderr, '');
     assert.match(rest.stdout, /"permissionDecision":"allow"/);
-    for (const args of [['--chain', gone], [gone], ['--optional', '--fail-closed-when', 'HIMMEL_WORKER=1', gone]]) {
+    for (const args of [['--chain', gone], ['--chain', '--entry-timeout-s=120', '--each', gone], [gone], ['--optional', '--fail-closed-when', 'HIMMEL_WORKER=1', gone]]) {
       const run = (input) => spawnSync(process.execPath, [LAUNCHER, ...args], { encoding: 'utf8', input, env: { ...process.env, HIMMEL_WORKER: '1' } });
       const alone = run(PAYLOAD);
       assert.deepEqual([alone.status, alone.stdout, alone.stderr], [0, '', ''], args.join(' '));
@@ -3504,7 +3502,6 @@ const SETTINGS_PATH = join(REPO_ROOT, '.claude', 'settings.json');
 
 const ADVISORY_CHAIN_MEMBERS = new Map([
   ['auto-approve-safe-bash.sh', 'fail-open nudge by design (J1310O F1)'],
-  ['read-clamp.sh', 'fail-open nudge by design (J1310O F1)'],
   ['approval-grant-check.sh', 'allow-only, never denies: a starved skip leaves no decision, so the classifier refuses as before'],
   ['block-fork-sync-pr.sh', 'workflow guard, fails open on its own infra errors: a starved skip lets one sync PR through'],
   ['check-write-hold.sh', 'coordination guard, fails open: a must-run overrun would fail the chain closed, a starved skip passes one write'],
@@ -6102,7 +6099,7 @@ test('S5: with HIMMEL_REPO unset an unmarked foreign repo reads unknown: node st
 test('S6: a Codex payload (no CLAUDE_PROJECT_DIR) whose cwd is outside himmel never runs a plugin-local class-A script', () => {
   const fx = gateFixture();
   try {
-    const name = 'redirect-webfetch-walled-hosts.sh';
+    const name = 'block-token-shaped-web-query.sh';
     const pluginRoot = gatePlugin(fx, [name]);
     const run = gateEntryRun(fx, name, { cwd: fx.foreign, project: null, pluginRoot });
     assert.equal(run.status, 0, run.stderr);

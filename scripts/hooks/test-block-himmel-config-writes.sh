@@ -1217,19 +1217,19 @@ A() { bash_case "$1 -> block" block "$2"; }
 B() { bash_case "$1 -> allow" allow "$2"; }
 # shellcheck disable=SC2016,SC2088
 {
-A "a set a guard" 'himmelctl config set policy.guards.read-clamp off'
+A "a set a guard" 'himmelctl config set policy.guards.block-git-stash off'
 A "b reset through bin.js" 'node scripts/himmelctl/bin.js config reset features.x'
 A "c migrate" 'himmelctl config migrate'
 A "e a name that is no setting" 'himmelctl config set critics.coderabbit.mode advisory'
-A "f a quoted path" 'himmelctl config set "policy.guards.read-clamp" off'
+A "f a quoted path" 'himmelctl config set "policy.guards.block-git-stash" off'
 A "g a flag before the path" "himmelctl config set --json policy.limits '{}'"
 A "h an ancestor" "himmelctl config set telegram '{}'"
 A "i an unreadable path" 'himmelctl config set $P off'
 A "q an unlisted path" 'himmelctl config set foo.bar 1'
-A "r quotes inside the path" 'himmelctl config set "po"licy.guards.read-clamp off'
+A "r quotes inside the path" 'himmelctl config set "po"licy.guards.block-git-stash off'
 A "r a backslash inside the path" 'himmelctl config set pol\icy.x 1'
 A "r' a line continuation" 'himmelctl \
-config set policy.guards.read-clamp off'
+config set policy.guards.block-git-stash off'
 A "r' a continuation inside the verb" 'himmelctl config s\
 et policy.x off'
 A "r' a subshell" '(himmelctl config set policy.x on)'
@@ -1238,9 +1238,9 @@ A "r'' a capitalised path" 'himmelctl config set POLICY.guards.x off'
 A "s a variable verb" 'himmelctl config $V policy.x off'
 A "s a glob verb" 'himmelctl config s* policy.x off'
 A "t an unknown verb on a protected path" 'himmelctl config frob policy.x off'
-A "u the second segment after ;" 'himmelctl config list ; himmelctl config set policy.guards.read-clamp off'
-A "u the second segment after &&" 'himmelctl config list && himmelctl config set policy.guards.read-clamp off'
-A "v a bare bin.js" 'cd scripts/himmelctl && node bin.js config set policy.guards.read-clamp off'
+A "u the second segment after ;" 'himmelctl config list ; himmelctl config set policy.guards.block-git-stash off'
+A "u the second segment after &&" 'himmelctl config list && himmelctl config set policy.guards.block-git-stash off'
+A "v a bare bin.js" 'cd scripts/himmelctl && node bin.js config set policy.guards.block-git-stash off'
 A "x the himmel launcher" 'himmel config set policy.x on'
 A "x a launcher path" '~/.local/bin/himmelctl config set policy.x on'
 A "x inside bash -c" "bash -c 'himmelctl config set policy.x on'"
@@ -1263,7 +1263,7 @@ B "d migrate dry run" 'himmelctl config migrate --dry-run'
 B "j a quoted value" 'himmelctl config set luna.vaultPath "/home/u/a b"'
 B "k a regex value" "himmelctl config set reports.filter '^(a|b)\$'"
 B "w a value naming policy" 'himmelctl config set reports.prefix policy.x'
-B "l get" 'himmelctl config get policy.guards.read-clamp'
+B "l get" 'himmelctl config get policy.guards.block-git-stash'
 B "m list" 'himmelctl config list'
 B "m list with a redirect" 'himmelctl config list 2>&1'
 B "aa lanes" 'himmelctl config set lanes.x on'

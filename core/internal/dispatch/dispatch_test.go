@@ -317,6 +317,7 @@ func TestFailDirection(t *testing.T) {
 		{"a check that himmel deleted is passed over", []string{"guard-memory-capture.sh"}, false, ""},
 		{"a deleted check that had to run is passed over", []string{"guard-chief-ctl-role.sh"}, false, ""},
 		{"a second deleted check that had to run is passed over", []string{"block-jira-compound-write.sh"}, false, ""},
+		{"a third deleted check that had to run is passed over", []string{"check-cr-marker-on-pr-create.sh"}, false, ""},
 		{"hard crash denies", []string{"hard-crash.sh"}, true, "exited rc=7"},
 		{"must-run workflow crash in enforce denies", []string{"wf-crash-must.sh"}, true, "a must-run guard that cannot run denies"},
 	}

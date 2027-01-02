@@ -74,7 +74,7 @@ and a `fork` shares the parent's (below).
 | | Warm fork (`subagent_type: "fork"`) | Fresh child (any other type) |
 |---|---|---|
 | Inherits | the parent's conversation, prompt cache and model | no conversation; it still loads `CLAUDE.md`, plugins and its own window |
-| Model and effort | omit both (`guard-subagent-model.sh` exempts fork) | name the model; raise effort before tier |
+| Model and effort | omit both | name the model; raise effort before tier |
 
 A skill's `context: fork` frontmatter is **not** a warm fork. Claude Code starts a
 new subagent of the skill's `agent:` type (default `general-purpose`) with the
@@ -83,12 +83,12 @@ history (code.claude.com/docs/en/skills, "Run skills in a subagent"). For these
 rules it is a fresh child.
 
 **The reason line.** A helper call off its route, and a judge or closure agent
-off its recommended model, pass only with a line of their own `REASON: <why>`
+off its recommended model, carries a line of its own `REASON: <why>`
 holding a real reason (not empty, not a placeholder such as `test` or `n/a`;
 decision 2074). A brief's `> **Reason:**`, `> **Tier:**` or
 `> **Effort exception:**` line still counts; `ESCALATION:` and `DELTA-JUDGE:`
 lines are retired and do not.
-[enforced: guard-subagent-model, guard-agent-model]
+No check reads these lines.
 
 **A subagent earns its place by isolation, parallelism or a fresh view** —
 nothing else pays for its context, tokens and lossy hand-off. Signal to
@@ -134,20 +134,9 @@ per corpus, so the sentence is not "dispatch Grok to salus today".
 **A T3 thread launch carries its route (decision 1618).** The first line of a
 T3 thread's first message is `ROUTE: <kind>` in the helper forms of
 `scripts/lanes/route.mjs`, and the launch names a model; a Claude model (haiku,
-sonnet, opus or fable) also names its effort. `guard-t3-route.sh` reads every
-thread that `t3_thread_launch`, `create_threads` or `delegate_task` starts and
-refuses a launch from a leaf helper session, a launch with no ROUTE line, no model,
-an Antigravity orchestrator pair, a kind the routing table does not have, an active
-Claude/Codex/Gemini model with no effort option, or a model or effort that fails
-the role-capability bar in `route.mjs verify --helper` (including `chief*` kinds,
-GPT-6.1 Terra UI bounds, and Gemini Helium scoped bounds); a `delegate_task`
-whose role does not match the stated kind is refused too. An unranked external
-harness (grok, cursor) still checks that the stated kind exists in the routing table.
-When any thread of a call is refused the whole call is. The check fails open when
-it cannot run, records one row per thread in the route ledger, and is allowed with
-`ROUTE_GUARD_OK=1` in the launching shell. It runs across Claude Code, Codex and
-Antigravity (`lane-parity.md`).
-[enforced: guard-t3-route]
+sonnet, opus or fable) also names its effort. `node scripts/lanes/route.mjs verify --helper`
+says whether a model and effort fit the kind (including `chief*` kinds, GPT-6.1 Terra
+UI bounds, and Gemini Helium scoped bounds). No check reads a launch.
 
 **Work may go to Antigravity or Codex while Claude still has quota (decision 2333; it replaces rule 7 of decision 1618).**
 This holds for a T3 thread of any kind except `judge`, on the provider's model of the

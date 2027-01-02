@@ -88,12 +88,6 @@ critic-cleaned artifact.
 **Distribution:** ships in this plugin (skill + command + helper), so it installs
 system-wide and works in any repo, with no `superpowers` fork.
 
-**Skill-tool hook.** When `lean-skills:brainstorming` or `lean-skills:writing-plans`
-runs without `/minerva`, a `PreToolUse` hook adds a directive to run the matching
-spec or plan critic. It also routes `lean-skills:grilling` into Stage 1a. The
-hook is advisory and fail-open. Disable it with `MINERVA_HOOK_DISABLE=1` in the
-shell that launched Claude Code. See the [hook reference](../../../docs/internals/enforcement.md#inject-minerva-criticsh--plugin-pretooluseskill-critic-injector).
-
 ## memory-compound — distil auto-memory into searchable substrate (`/memory-compound`)
 
 `/memory-compound` (skill `himmel-ops:memory-compound`) compacts Claude Code's

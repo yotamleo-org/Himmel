@@ -374,7 +374,7 @@ test('ask reads the estimate record, the written files and the step flags', () =
   writeFileSync(record, JSON.stringify(est(['XS', 'S'])));
   const small = cli(['ask', '--no-lanes', '--kind', 'build', '--estimate', record, '--files', 'scripts/lanes/a.mjs,scripts/lanes/b.mjs']);
   assert.equal(out(small).rule, 'F-W1');
-  const trust = cli(['ask', '--no-lanes', '--kind', 'build', '--estimate', record, '--files', 'scripts/hooks/guard-subagent-model.sh']);
+  const trust = cli(['ask', '--no-lanes', '--kind', 'build', '--estimate', record, '--files', 'scripts/hooks/block-git-stash.sh']);
   assert.equal(out(trust).rule, 'F-W4');
   const tier = cli(['ask', '--no-lanes', '--kind', 'build', '--caller-model', 'opus', '--authority', 'tier-line:design: a multi-step design']);
   assert.equal(out(tier).alias, 'sonnet');
@@ -546,7 +546,7 @@ test('verify --brief reads the written files, the estimate record, the Tier line
   writeFileSync(record, JSON.stringify(est(['XS', 'S'])));
   const small = brief(dir, [`> **Effort-record:** ${record}`, '> **Writes:** scripts/lanes/a.mjs']);
   assert.equal(verify(dir, small, ['--kind', 'build', '--model', 'sonnet', '--effort', 'medium', '--lane', 'sonnet']).status, 0);
-  const trusted = brief(dir, [`> **Effort-record:** ${record}`, '> **Writes:** scripts/hooks/guard-subagent-model.sh']);
+  const trusted = brief(dir, [`> **Effort-record:** ${record}`, '> **Writes:** scripts/hooks/block-git-stash.sh']);
   const t = verify(dir, trusted, ['--kind', 'build', '--model', 'sonnet', '--effort', 'high', '--lane', 'sonnet']);
   assert.equal(out(t).route.rule, 'F-W4');
   const opus = brief(dir, ['> **Tier:** opus — design: a multi-step design', '> **Writes:** scripts/lanes/a.mjs']);
@@ -1096,7 +1096,7 @@ test('table --lint exits 0 on the real table and non-zero naming each gap on a b
 test('verify --brief with a Route-step starts from the table default, not the launch model, so a W4 evidence step to Opus verifies', () => {
   const dir = makeTmpDir('route-r1-step-');
   const prev = legDoc(dir, 'PROJ-77-N1-first-2026-11-28.md', true);
-  const stepped = brief(dir, ['> **Writes:** scripts/hooks/guard-subagent-model.sh', `Route-step: +1 evidence:${prev}`]);
+  const stepped = brief(dir, ['> **Writes:** scripts/hooks/block-git-stash.sh', `Route-step: +1 evidence:${prev}`]);
   const r = verify(dir, stepped, ['--kind', 'build', '--ticket', 'PROJ-77', '--leg', 'N2', '--model', 'opus', '--effort', 'medium', '--lane', 'opus']);
   assert.equal(r.status, 0, r.stdout + r.stderr);
   assert.deepEqual([out(r).route.rule, out(r).route.alias, out(r).route.effort], ['F-W4', 'sonnet', 'high']);
@@ -1498,7 +1498,7 @@ test('verify --helper runs the fence only for a leaf answer; a missing fence and
 });
 
 test('facts prints trust yes for a file on the real trust-path list and no for a doc, with the class of the repo', () => {
-  const trusted = rcli(['facts', '--files', 'scripts/hooks/guard-agent-model.sh', '--repo', REPO], NO_VAULT);
+  const trusted = rcli(['facts', '--files', 'scripts/hooks/block-git-stash.sh', '--repo', REPO], NO_VAULT);
   assert.equal(trusted.status, 0, trusted.stdout + trusted.stderr);
   assert.deepEqual(JSON.parse(trusted.stdout), { trust: 'yes', class: 'himmel-code' });
   const doc = rcli(['facts', '--files', 'docs/glossary.md', '--repo', REPO], NO_VAULT);
@@ -1638,7 +1638,7 @@ test('multi-lane verify --helper enforces class_efforts floors, Terra/Helium kin
   assert.equal(v('ROUTE: implement', 'gemini-helium', 'medium', ['--instance', 'antigravity']).status, 0);
   assert.equal(v('ROUTE: build', 'gemini-helium', 'high', ['--instance', 'antigravity']).status, 1);
   assert.equal(v('ROUTE: extract', 'gemini-helium', 'medium', ['--instance', 'antigravity']).status, 0);
-  assert.equal(v('ROUTE: extract', 'gemini-helium', 'medium', ['--instance', 'antigravity', '--files', 'scripts/hooks/guard-t3-route.sh']).status, 1);
+  assert.equal(v('ROUTE: extract', 'gemini-helium', 'medium', ['--instance', 'antigravity', '--files', 'scripts/hooks/block-git-stash.sh']).status, 1);
   assert.equal(v('ROUTE: design', 'claude-opus-5-6', 'high', ['--instance', 'antigravity', '--role', 't3']).status, 1);
   assert.equal(v('ROUTE: implement', 'gemini-4-hydrogen', 'medium', ['--instance', 'antigravity']).status, 1);
   assert.equal(v('ROUTE: build', 'gemini-4-hydrogen', 'high', ['--instance', 'antigravity']).status, 1);

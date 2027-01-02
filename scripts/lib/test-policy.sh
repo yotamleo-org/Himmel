@@ -191,10 +191,10 @@ assert.equal(explain('limit', 'fleetCap').layer, 'project.conf');
 assert.deepEqual(JSON.parse(cli('explain', 'limit', 'fleetCap').stdout), { value: 2, layer: 'project.conf' });
 console.log('PASS explain agrees with the evaluator');
 
-writeFileSync(cfg, JSON.stringify({ policy: { guards: { 'read-clamp': 'warn' } } }));
+writeFileSync(cfg, JSON.stringify({ policy: { guards: { 'block-git-stash': 'warn' } } }));
 writeFileSync(project, '');
-assert.deepEqual(explain('guard', 'read-clamp'), { value: 'enforce', layer: 'error' });
-const narrowed = cli('validate', 'guard', 'read-clamp', '"warn"');
+assert.deepEqual(explain('guard', 'block-git-stash'), { value: 'enforce', layer: 'error' });
+const narrowed = cli('validate', 'guard', 'block-git-stash', '"warn"');
 assert.equal(narrowed.status, 1);
 assert.match(narrowed.stdout, /allowedModes \[enforce\]/);
 console.log('PASS a check that only enforces refuses warn, and a stored warn enforces');

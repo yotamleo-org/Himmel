@@ -100,7 +100,7 @@ export async function checkCriticSnapshot(input: unknown): Promise<{ exit: numbe
 const SKILL = "marketplace/plugins/himmel-ops/skills/minerva/SKILL.md";
 const WHOLE_FILES = new Set([
   "marketplace/plugins/himmel-ops/skills/minerva/panel-charter.md", "marketplace/plugins/himmel-ops/skills/minerva/plan-charter.md",
-  "scripts/hooks/guard-agent-model.sh", "scripts/guardrails/agent-model-policy.json", "scripts/handover/chief-kit/gen-judge-brief.py",
+  "scripts/guardrails/agent-model-policy.json", "scripts/handover/chief-kit/gen-judge-brief.py",
 ]);
 const AGENTS_DIR = ".claude/agents/";
 const PATHSPECS = [SKILL, ...WHOLE_FILES, AGENTS_DIR];

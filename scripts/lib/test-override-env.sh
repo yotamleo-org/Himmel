@@ -12,7 +12,7 @@ LIB_DIR="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "$LIB_DIR/../.." && pwd)"
 LIB="$LIB_DIR/override-env.sh"
 
-LEAKED="SUBAGENT_MODEL_OK HIMMEL_CONSOLE_LEG CLAUDE_CODE_CHILD_SESSION HIMMEL_HOOK_INTEGRITY_BYPASS_OK IMPL_GUARD_OK IMPL_GUARD_DISABLE WORKER_RESTORE_GATE_OK"
+LEAKED="CHIEF_KILL_OK HIMMEL_CONSOLE_LEG CLAUDE_CODE_CHILD_SESSION HIMMEL_HOOK_INTEGRITY_BYPASS_OK CR_MERGE_GATE_OK CHIEF_DISPATCH_DISABLE WORKER_RESTORE_GATE_OK"
 
 echo "== Case 1: lib present, defines the API =="
 if [ -r "$LIB" ]; then
@@ -78,24 +78,6 @@ EOF
   else
     fail "undeclared override(s) read by a hook/guardrail -- add to scripts/lib/override-env.sh: $(printf '%s' "$undeclared" | tr '\n' ' ')"
   fi
-fi
-
-echo "== Case 4b: the route check's ROUTE_GUARD_OK is declared, and removing it from the list fails the row =="
-route_hook="$REPO/scripts/hooks/guard-subagent-model.sh"
-reads_declared=$(override_env_undeclared "$route_hook")
-if [ -z "$reads_declared" ] && grep -q 'ROUTE_GUARD_OK' "$route_hook"; then
-  pass "the helper hook reads ROUTE_GUARD_OK and every read is declared"
-else
-  fail "the helper hook's override reads are not all declared: '$reads_declared'"
-fi
-saved_list="$HIMMEL_OVERRIDE_ENV_OK_VARS"
-HIMMEL_OVERRIDE_ENV_OK_VARS="${HIMMEL_OVERRIDE_ENV_OK_VARS//ROUTE_GUARD_OK/}"
-reads_dropped=$(override_env_undeclared "$route_hook")
-HIMMEL_OVERRIDE_ENV_OK_VARS="$saved_list"
-if [ "$reads_dropped" = "ROUTE_GUARD_OK" ]; then
-  pass "removing ROUTE_GUARD_OK from the list makes the hook's read undeclared"
-else
-  fail "removing ROUTE_GUARD_OK from the list was not caught: '$reads_dropped'"
 fi
 
 echo "== Case 4c: the worker scrub list names the six route and effort names =="
@@ -197,8 +179,8 @@ set -uo pipefail
 # Proof the runner actually ran this suite (rc 0 alone could be a skipped suite).
 : > "$(dirname "$0")/ran.marker"
 seen=""
-for v in SUBAGENT_MODEL_OK HIMMEL_CONSOLE_LEG CLAUDE_CODE_CHILD_SESSION \
-         HIMMEL_HOOK_INTEGRITY_BYPASS_OK IMPL_GUARD_OK IMPL_GUARD_DISABLE MCP_ZZZ_TEST_OK; do
+for v in CHIEF_KILL_OK HIMMEL_CONSOLE_LEG CLAUDE_CODE_CHILD_SESSION \
+         HIMMEL_HOOK_INTEGRITY_BYPASS_OK CR_MERGE_GATE_OK CHIEF_DISPATCH_DISABLE MCP_ZZZ_TEST_OK; do
   [ -n "${!v-}" ] && seen="$seen $v"
 done
 [ -z "$seen" ] || { echo "LEAKED:$seen"; exit 1; }

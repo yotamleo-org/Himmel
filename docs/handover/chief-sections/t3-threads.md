@@ -58,10 +58,9 @@ A Minerva spec or plan, and a build, go to `claudeAgent_worker-impl`, `antigravi
 or plain `codex`. `bash scripts/t3/provider-instances.sh` puts each profile's purpose in the instance's display name, and
 [`profiles-catalog.md`](../../profiles-catalog.md) lists them all.
 
-`guard-t3-route.sh` enforces this for Claude launches: `claude_instances` in
+For Claude launches, `claude_instances` in
 `scripts/lanes/routing-table.json` lists the instances each `ROUTE:` kind may run on. A launch of
-one of those kinds names its instance; the bare or unnamed `claudeAgent` is refused, and a `REASON:`
-line does not lift that. Another named profile off the list passes with a `REASON:` line.
+one of those kinds names its instance, never the bare `claudeAgent`. No check enforces this.
 
 An old thread on a retired entry (`"t3Entry": false` in the profile's registry) is moved
 to the replacement entry before it is woken: T3's refusal says "disabled for project" and

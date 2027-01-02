@@ -240,17 +240,11 @@ function bareCommand(script) {
 }
 
 const INSTALL_EVENT = Object.freeze({
-  'inject-search-tools-note.sh': 'PostToolUse',
-  'record-read-clamp.sh': 'PostToolUse',
-  'read-clamp-failure.sh': 'PostToolUseFailure',
   'permission-allow-gate-shapes.sh': 'PermissionRequest',
   'afk-prompt-to-request.sh': 'PermissionRequest',
 });
 
 const INSTALL_MATCHER = Object.freeze({
-  'inject-search-tools-note.sh': 'Bash',
-  'record-read-clamp.sh': 'Read',
-  'read-clamp-failure.sh': 'Read',
   'remarks-hook.sh': 'startup|resume|compact',
 });
 

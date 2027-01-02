@@ -465,7 +465,7 @@ below.)
 The PreToolUse matchers of `.claude/settings.json` (the inventory; a shared
 guardrail appears under several `--chain` matchers) wire the guardrail
 scripts that fire BEFORE Claude executes tool calls. Among them:
-`auto-approve-safe-bash.sh`, `check-cr-marker-on-pr-create.sh`,
+`auto-approve-safe-bash.sh`,
 `block-read-secrets.sh`, `block-destructive-commands.sh`,
 `block-git-stash.sh`,
 `block-edit-on-main.sh`,
@@ -478,14 +478,12 @@ hang; `auto-arm-on-cap` is a fail-open watchdog that blocks one tool call (exit 
 Further guards, the PreToolUse entries of the himmel-ops plugin's
 `hooks.json` (its inventory), among them `block-docker-privesc.sh`,
 `block-unresolved-cr-merge.sh`,
-`block-rogue-codex-exec.sh`, `guard-implementor-dispatch.sh`,
+`block-rogue-codex-exec.sh`,
 `guard-chief-dispatch.sh`,
 `block-graphify-egress.sh`, and
 `block-lesson-enforcement-writes.sh`, are shipped
 via the **himmel-ops plugin `hooks.json`** rather than `.claude/settings.json`
-(so they can be agent-installed without a settings self-mod veto — same
-delivery path as `inject-minerva-critic.sh`, the plugin's Skill-matcher
-critic INJECTOR rather than a guard, see its own section below); they
+(so they can be agent-installed without a settings self-mod veto); they
 are live only after `/himmel-ops:himmel-update` (marketplace re-sync) + a fresh session.
 `block-docker-privesc.sh` fails CLOSED
 (security boundaries); `block-rogue-codex-exec.sh` (raw `codex exec` outside
@@ -496,8 +494,7 @@ suspicious-token commands when jq is missing or parsing fails; `block-unresolved
 evaluate but fails OPEN on every CR/CI-gate API/dependency error (by
 design) — except the bounded initial PR lookup on a real merge, which fails
 CLOSED;
-`guard-implementor-dispatch.sh` is a COST guard and fails OPEN (see its own
-section below); `guard-chief-dispatch.sh` is a WORKFLOW fence and fails
+`guard-chief-dispatch.sh` is a WORKFLOW fence and fails
 OPEN (see its own section below); `block-lesson-enforcement-writes.sh` fails CLOSED only once its own
 loop seam (`HIMMEL_LESSON_LOOP=1`) is active (see its own section below);
 `block-graphify-egress.sh` delegates its verdict to the shared corpus ×
@@ -842,9 +839,8 @@ deliberately not markers — replaying a `gh api` GET is harmless, and
 GraphQL variables are passed; `review-merge-gate.sh`'s reviewThreads query
 false-positived on it) — and neither is
 bare `gh pr create`, because this repo's hooks **guard** that command rather than
-run it, so the string lives in guard prose and heredoc advisories (both
-`check-cr-marker-on-pr-create.sh` and `inject-initiative.sh` false-positived on
-it). It is a tripwire for the shapes that exist, not a proof of no egress; extend
+run it, so the string lives in guard prose and heredoc advisories
+(`inject-initiative.sh` false-positived on it). It is a tripwire for the shapes that exist, not a proof of no egress; extend
 the list when a new client shows up.
 
 Read the `STATUS` column: `warn:failed` means a run spawn-failed, took a signal
@@ -1064,55 +1060,6 @@ Out-of-Place Publication and so parked the worker. Guards:
 It fails toward a prompt, never toward approval. Spec:
 `scripts/hooks/test-auto-approve-safe-bash.sh`.
 
-### `check-cr-marker-on-pr-create.sh` — review-owed marker-pending pre-PR-create guard
-
-Fires on Bash. Blocks `gh pr create` — including one hidden inside `$(…)` or
-backticks, matched only at command position (start of string, or right after
-a `;`, `&`, `|`, backtick, or `$(` / `(`) — while a review-owed marker file
-exists for the branch. This is a plain regex scan over the extracted command
-string, not a real shell parse: it correctly skips a plain string literal or
-comment (`echo "gh pr create docs"`, `# TODO: gh pr create`), but a quoted
-argument that itself contains one of those separator characters immediately
-before the literal text — e.g. `grep -E 'x|gh pr create' file` — CAN still be
-false-blocked, since the regex has no notion of quoting. The
-marker (`<git-common-dir>/cr-pending/<branch>`) is written by
-`check-cr-before-push.sh` on push and cleared through
-`scripts/cr/clear-review-marker.sh` when `/pr-check` runs clean. For an existing PR,
-that sanctioned script accepts only `check-ci.sh` exit 0. CodeRabbit's own signal is
-not part of that verdict: a stale, absent, skipped or
-rate-limited App review prints a NOTE, and the gate is CI green + zero
-unresolved threads. The stale-anchor exit 4 and the "panel carry"
-that cleared it from an exact-head critic-panel row (`carry=freshness-panel`
-in `<git-common-dir>/clear-cr-marker.log`) are retired with it, as the interim
-`CHECK_CI_FRESHNESS_CARRY_HIGH_RISK` knob was before them.
-**Repo resolution is cwd-first.** The hook resolves the repo whose
-marker it checks in this order: the payload's `.tool_input.cwd`, else `.cwd`,
-accepted only when the path exists and is inside a git work tree; else
-`$CLAUDE_PROJECT_DIR` under the same two checks; else `warn` + exit 0. Before
-2035 it read `$CLAUDE_PROJECT_DIR` unconditionally, which was wrong in two
-directions at once — a `gh pr create` in a foreign clone was **un-gated**, and a
-himmel branch of the same name **false-blocked** it. Branch resolution is
-unchanged: `--head`/`-H` wins (a `gh pr create` invoked from a worktree targets
-a branch other than the resolved repo's own current branch), else
-the resolved repo's current branch. **Behaviour change for himmel's own
-branches:** a PR created from a worktree *without* `--head` now resolves that
-worktree's branch, so a real pending marker there now blocks where it
-previously sailed through as an accepted missed block. That is a correct
-tightening — the marker exists, so the block is true.
-
-If the command carries `--repo <owner>/<name>` naming a different repo than the
-resolved repo's `origin`, the hook emits one stderr advisory naming both nwos
-and still checks the resolved repo's marker. The source branch and its review
-evidence live in that local repo even when the PR targets an upstream repo.
-An absent or unparseable `origin` likewise only affects the advisory, never the
-marker decision. A marker whose recorded SHA no longer
-matches HEAD blocks as "stale marker — re-review needed" rather than silently
-passing. Fails OPEN on any parse/lookup failure (missing jq/git, no branch
-resolved, unreadable marker) — a missed block is cheaper than bricking
-`gh pr create` on this hook's own bug. One deliberate exception:
-once a marker is present for the resolved branch, an unreadable HEAD fails
-CLOSED — a hook that cannot read HEAD must not let a pending-CR PR through.
-
 ### `guard-outside-issue-create.sh` — an outside issue create needs a recorded duplicate search and reproduction witness
 
 Fires on Bash, in the Claude chain (a must-run member) and the Codex chain. Purpose: an issue is
@@ -1262,8 +1209,6 @@ of two situations it is in, because they differ completely:
   `git -C <target> config --local core.hooksPath .git/hooks`, or adding a
   chain stanza to the shared hook. `install-cr-gate.sh` never edits git config
   or a machine-wide hook on anyone's behalf.
-
-**Fork-to-upstream PRs remain gated.** `check-cr-marker-on-pr-create.sh` only advises when `gh pr create --repo` names a repo other than the resolved origin; the local source branch's marker still decides (pending blocks, none allows).
 
 Known limitations:
 - **The compound-`cd` shape** — `cd /foreign && gh pr create` in one Bash call
@@ -1566,9 +1511,7 @@ Dependencies: `jq` plus GNU `realpath -m` or `python3` (see `scripts/hooks/block
 No hook list starts this program any more; it stays in the repository. What
 follows describes what it does when it is started as a PreToolUse hook on `Bash`.
 
-The PREVENTION half of the primary-checkout write pair —
-`detect-dirty-primary.sh` (documented in the PostToolUse section below) is
-the DETECTION half. `block-edit-on-main.sh` above only fires on
+`block-edit-on-main.sh` above only fires on
 `Edit|Write|MultiEdit|NotebookEdit`, so a Bash-mediated write (`cat >`,
 `sed -i`, a python heredoc) reaches the primary checkout unfenced; this hook
 closes that gap by denying a Bash command whose TARGET path resolves into a
@@ -2342,10 +2285,9 @@ and narrowing parts), messages to old threads, chief titles,
   under `bad-tool-call`. Denies, never allows, on anything it cannot read.
   The wrapper is read by `scripts/hooks/lib/t3-tool-call.sh`, which the guards
   source only on a wrapped call. The same rule holds in Claude, Codex and
-  Antigravity (S2 raw and S3 lazy `call_mcp_tool`). Three guards read the wrapped
-  name: `guard-t3-thread-tools.sh`, `guard-t3-route.sh` and `mcp-policy.sh`. An unreadable wrapper
-  or a missing lib denies in thread-tools and the route guard (`ROUTE_GUARD_OK`
-  does not lift that deny); `mcp-policy.sh` defers to
+  Antigravity (S2 raw and S3 lazy `call_mcp_tool`). Two guards read the wrapped
+  name: `guard-t3-thread-tools.sh` and `mcp-policy.sh`. An unreadable wrapper
+  or a missing lib denies in thread-tools; `mcp-policy.sh` defers to
   thread-tools. Direct and non-T3 calls never load the lib. A launch sent through
   the wrapper may carry only `name`, `arguments` and a string `toolSummary`
   (Antigravity's note on every call); any other wrapper-level key denies. Put
@@ -2582,61 +2524,6 @@ included, keep the bypass. The set acts only on a failed check: a session that
 forges integrity state (repoints the local `origin/main`, writes its pin record,
 deletes its record) is not stopped, nor is a runner self-edit, nor the raw T3 API.
 That is the same-uid residual the maintainer self-edit already had.
-
-### `guard-t3-route.sh` — two workers share a worktree only with files apart
-
-When a T3 thread is started in an existing worktree (`t3_thread_launch` with
-`workspaceStrategy.type` `existing_worktree`, also through `tool_call`), the guard
-runs `scripts/lib/t3-start-check.py worktree`. If another worker is at work there,
-the start goes on only when both name their files and the files are apart.
-
-A worker is at work while a run of it or of one of its helpers there is preparing,
-starting, running, waiting or queued (not held), or while a background task, command, tool or
-helper of it is running. A watch on a pull request does not count. A settled worker
-with such work in progress is at work too. Archived threads always count as finished:
-whoever archives a worker to free the worktree archives its running helpers too.
-
-A worker starts its own helpers in its worktree freely. The start is compared with
-the other workers at work there, and uncommitted changes are not asked about.
-
-**Name the files.** Both workers put a line in their first message:
-
-```text
-> **Writes:** scripts/a.sh docs/internals/
-```
-
-It holds only files and folders, separated by spaces or commas, a new folder at the
-top with a final `/`, a new file at the top without a dot written as `./name`. A path
-outside the worktree is compared like any other. A folder covers what is in it. A glob stands for
-the folder before it: `scripts/*.sh` covers `scripts/`, `*.md` the whole worktree. Any
-other word refuses the start and is named, also a word in brackets. A worker that
-changes nothing writes `> **Writes:** none named`. A second line counts only when it
-starts with `> `.
-
-The lines of a worker's helpers there that are at work count as well. A helper without
-a line adds nothing. For uncommitted changes of an idle worker, the lines of its
-helpers count that are neither settled nor archived.
-
-If the message has no such line, the line of the one brief it names counts. The
-message names the brief by an absolute path under the handover root that ends in
-`.md`, and only a brief with a `Writes` line counts. Two such briefs count as none.
-
-**Take over uncommitted changes.** If nobody is at work but the worktree holds
-uncommitted changes, only the idle worker with the latest update is asked about: it
-counts as at work. Commit the changes, or take them over with the line that the
-refusal prints, which has the thread id of that worker:
-
-```text
-> **Replaces:** <thread id>
-```
-
-If only settled or archived workers are left, the start goes on. If the worktree holds
-uncommitted changes, an `additionalContext` line names the thread of the worker who last
-used it.
-
-Neither a `REASON:` line nor `ROUTE_GUARD_OK` lifts a refusal. The route ledger
-records it with the reason `worktree-in-use`. When the check has a fault, the start
-goes on, one line on stderr says what failed and the ledger gets an `unchecked` row.
 
 ### `block-docker-privesc.sh` — root-equivalent container guard
 
@@ -3400,87 +3287,6 @@ own precondition check), so it needed no change.
 Paired artifact: `scripts/guardrails/test-lesson-write-fence.sh` (111
 checks).
 
-### `guard-implementor-dispatch.sh` — lane-routing dispatcher guard (composed with the usage budget guard)
-
-Fires on `Agent`. Structural enforcement of the second-drift lane-routing
-rule: worker 31 routed four implementation workers through ordinary Agent-tool
-Claude subagents while an external lane's entry points were available, consuming
-the scarce Claude subscription usage budget and bypassing the flow-run ledger.
-
-**Policy decision: HARD BLOCK, not warn-only.** This matches
-`block-backend-tier.sh`: after two recorded prose drifts, another warning is
-not enforcement. The guard refuses only when it can positively establish BOTH
-that the dispatch is implementation-shaped and that a suitable external lane
-is currently available. The refusal is one line and names the concrete command
-(the lane's dispatcher invocation) because the original failure was not knowing the dispatcher
-entry point; a bare "use a lane" refusal would reproduce the stall.
-
-**Classification:** the hook reads both Agent `description` and `prompt`.
-Direct implementation words (`implement|fix|land`), worktree paths, ticket IDs,
-and commit/attestation instructions are signals. Explicit read-only
-research/exploration/investigation/review/planning remains allowed, including a
-ticket or "how to fix" mention, unless the brief transitions to action (for
-example "investigate and then implement") or includes worktree/commit/trailer
-instructions. Read-only agent types and the lane-wrapper
-agents are exempt. This conservative posture is intentional: over-blocking an
-orchestrator is worse than missing a cost-routing nudge.
-
-**Availability:** the hook invokes the existing
-`scripts/lanes/resolve.mjs --json` resolver, so `lanes.json`, machine probes,
-local profile suppression, and `LANES_REGISTRY` test overrides remain the
-single source of truth for registry availability. A registry-available lane
-must also be RUNNABLE before the guard refuses toward it: `bun` must be on
-`PATH` and the lane's `scripts/telegram/spawn-<lane>.ts` dispatcher must exist
-on disk. An unrunnable lane is skipped with a warning; the registry lists no
-external lane this guard routes to today. No suitable lane, an unrunnable
-lane, missing bun/jq/node/resolver, a missing dispatcher script, malformed
-hook input, resolver failure, or invalid resolver output all fail OPEN and
-allow the Agent dispatch — the orchestrator is never stranded on a command
-that cannot execute.
-
-**Retained usage budget policy:** when no lane is available (registry-
-absent or unrunnable), the guard falls through to the pre-existing usage budget-aware
-cost guard instead of allowing unconditionally. `IMPL_GUARD_HARD` (default 80)
-and `IMPL_GUARD_WEEKLY_HARD` (default 100) refuse at their respective usage budget ceilings.
-A weekly budget override validated by `scripts/lib/usage-lift.sh` leaves weekly HARD at 100;
-a standing override raises five-hour HARD to `CADENCE_USAGE_MAX_PCT` (default
-100). Explicit `IMPL_GUARD_*` overrides win; invalid overrides retain their
-original defaults. Invalid/unreadable lifts warn and retain defaults; absent
-lifts retain the existing policy and refusal message. WARN is unchanged.
-The guard refuses an eligible implementor-shaped dispatch outright; `IMPL_GUARD_WARN`
-(default 65) attaches a visible warn-only notice instead of blocking. Both require a
-fresh `IMPL_GUARD_CACHE_PATH` usage cache (default max age 300s) and a
-provably live `five_hour.resets_at` window — a missing/unparseable
-`resets_at` downgrades a HARD hit to the WARN notice, and an expired window
-allows outright.
-
-**Audited bypass:** `IMPL_GUARD_OK=1` (deliberate carve-out) or
-`IMPL_GUARD_DISABLE=1` (kill switch), set in the LAUNCHING shell and
-session-sticky. Every use warns and appends a JSONL audit row to
-`~/.claude/lane-routing-guard/overrides.jsonl` (`IMPL_GUARD_LOG` is the test
-seam). A per-call env prefix does not reach the hook process.
-
-**Delivery:** shipped via the **himmel-ops plugin `hooks.json`** (matcher
-`Agent`, same exec-if-exists `$CLAUDE_PROJECT_DIR` pattern as
-`block-docker-privesc`); live only after `/himmel-ops:himmel-update` (marketplace
-re-sync) + a fresh session.
-
-**Reviewed-round guard, extended here:** this hook is also the
-Agent-dispatch chokepoint for the AFK-loop reviewed-round guard
-(`countReviewedRounds`/`checkRoundGuard` in `scripts/telegram/round-guard.ts`),
-via a CLI entry point on that same script (`bun round-guard.ts check --cwd
-<dir> [--branch <name>] --task-file <path>`) — never a shell
-reimplementation, so exactly one predicate backs this hook. Thresholds are unchanged:
-`ROUND_WARN_THRESHOLD` (2) allows with a substantive `INVARIANT:` section;
-`ROUND_ESCALATE_THRESHOLD` (3) refuses the cheap lane unconditionally (no
-`--rounds-override` is wired here, so there is no unblock at 3+ rounds at this
-chokepoint). Runs after every exemption above it (read-only/research,
-orchestrator-harness). A dispatch with no `cwd` is 0 rounds and allowed
-(no identity to check); once a `cwd` is given, a runtime failure of the
-predicate itself (bun/script missing, unclean exit) fails **CLOSED** —
-`IMPL_GUARD_DISABLE=1` is the only bypass, there is no INVARIANT-shaped
-escape for this failure mode.
-
 ### `guard-chief-dispatch.sh` — chief/worker dispatch fence
 
 <!-- mem:c8ba25c12e69 -->
@@ -3507,8 +3313,7 @@ while `.claude/agents/brief-drafter.md` pins exactly `tools: Read, Write, Edit,
 Bash` or `tools: Read, Write, Edit, Bash, WebFetch, WebSearch`, and each such dispatch is appended to the `CHIEF_DISPATCH_LOG` audit log
 as `brief-drafter-dispatch`, best-effort: a failed write never blocks the
 dispatch. These three subagent types are the
-ONLY carve-outs. `guard-implementor-dispatch.sh` exempts `Explore` and
-`judge-ro` the same way, on the same tools check.
+ONLY carve-outs.
 There is deliberately no prompt-text read-only declaration carve-out: three
 review rounds each added one and each leaked it a different way (a partial-scope
 aside, an output-shaped phrase, a mode declaration governing a subordinate
@@ -3534,7 +3339,7 @@ session-sticky. Every use warns and appends a JSONL audit row to
 test seam).
 
 **Delivery:** shipped via the **himmel-ops plugin `hooks.json`** (matcher
-`Agent`, second entry alongside `guard-implementor-dispatch.sh`); live only
+`Agent`); live only
 after `/himmel-ops:himmel-update` (marketplace re-sync) + a fresh session.
 
 ### `guard-chief-kill.sh` — a chief never ends a session it cannot see
@@ -3618,9 +3423,9 @@ lane only when the call's arguments are within `CommandLine`,
 only) and `toolSummary`; any other argument (a per-call directory or `IsDaemon:
 true` would be one) leaves the lane unnamed, so no grant applies. No environment
 variable names a lane, and a Claude payload never carries the key. The
-Antigravity chain also runs `check-cr-marker-on-pr-create.sh` and
-`block-fork-sync-pr.sh`, so a granted `gh pr create` meets the same review marker
-and fork-sync checks as on Codex. In a salus (patient-data) scope
+Antigravity chain also runs
+`block-fork-sync-pr.sh`, so a granted `gh pr create` meets the same
+fork-sync check as on Codex. In a salus (patient-data) scope
 `block-agy-salus-egress.sh` refuses a push and a `gh pr create`, however many
 blanks or tabs separate the words, whatever the grant says. Naming the
 lane also makes `net-read` grantable on Antigravity: default off, the operator's
@@ -3718,67 +3523,6 @@ push, PR or fetch can publish whatever the lane can read, including in a URL.
 
 `scripts/hooks/guard-worker-wakeup.sh` header states the rule, the fail-open and the bypass. Claude lane only: `ScheduleWakeup` is a Claude Code tool, so `.codex/hooks.json` carries no twin.
 
-### `redirect-webfetch-walled-hosts.sh` — WebFetch redirect for walled hosts
-
-The hook header states the rule, the fail-open and the bypass `HIMMEL_WEBFETCH_WALLED_OK=1`. Codex has no WebFetch tool, so there is no `.codex/hooks.json` twin.
-
-**One source, two lanes.** The rule lives only in
-`marketplace/plugins/himmel-ops/hooks/redirect-webfetch-walled-hosts.sh`, wired
-in the himmel-ops `hooks.json` as
-`${CLAUDE_PLUGIN_ROOT}/hooks/redirect-webfetch-walled-hosts.sh`, so an adopter
-repo gets it too. The file has two modes, by whether the himmel fetcher is
-reachable under `WALLED_TOOLING_DIR` (default: the checkout of the user-scope
-`himmel` marketplace, read from `installLocation` in
-`<config dir>/plugins/known_marketplaces.json`, since an installed plugin sits in
-the plugin cache and not in the checkout; files under `$CLAUDE_PROJECT_DIR` are
-never read, so a project file cannot reroute or empty the guard).
-`WALLED_TOOLING_DIR` itself is read from the environment, as the shim needs: the
-himmel project-lane shim sets it to its own checkout's `scripts/web`, and a
-project `settings.json` `env` block can still set it, as it can already set
-`HIMMEL_WEBFETCH_WALLED_OK=1`. The default is never derived from the project dir:
-
-- **himmel** (`fetch-url.sh` and `walled-hosts.conf` both there): the host list
-  is the one line of `scripts/web/walled-hosts.conf` and the deny carries the
-  paste-ready, shell-quoted `bash <scripts/web/fetch-url.sh> '<url>'`; the
-  Scrapling stealth fetcher returns the page where WebFetch gets HTTP 402. A
-  blank first line is the exception: the hook keeps the embedded list and gives
-  the adopter deny below, with no paste-ready command, so the guard never goes
-  silent on an empty conf.
-- **adopter** (no such files): the host list is the `WALLED_HOSTS` string in the
-  hook, which the suite pins equal to the conf line, and the deny names no
-  himmel script. It says to use a browser-capable tool or ask the operator to
-  paste the text, and names the bypass.
-
-`scripts/hooks/redirect-webfetch-walled-hosts.sh` stays wired in the himmel
-project lane as a shim: it points `WALLED_TOOLING_DIR` at `scripts/web` and runs
-the plugin source with its log row on, so a himmel session whose plugin lane does
-not fire (plugin disabled, or cached at a version without the hook) still logs the
-deny. When both lanes fire on one deny they claim it by its `tool_use_id`, and the
-first to claim it writes the row. The shim sources the plugin
-file instead of running it with `bash <file>`; the launcher verifies both against
-the integrity pins.
-`marketplace/plugins/himmel-ops/hooks` is a pinned dir (`PIN_DIRS` in both
-`hook-integrity.js` copies and the loop in `record-hook-integrity.sh`), so an
-edited plugin source is denied at the launcher, whether the plugin file or the
-shim is launched, and `ci-trust-paths.txt` lists the plugin source and its suite.
-
-Each deny appends one row (`ts`, `session_id`, `decision`, `host`) to
-`WEBFETCH_WALLED_LOG` (default `~/.claude/webfetch-walled/denials.jsonl`; with
-`HOME` unset, `${TMPDIR:-/tmp}/himmel-webfetch-walled-<uid>/denials.jsonl`, used
-only when that dir is owned by the caller and is not a symlink). The claim is an
-exclusive file named by the `tool_use_id` under `.claims` beside the log, swept
-after an hour; an id that is not a plain id string (1 to 128 characters of
-`A-Za-z0-9_-`, checked without a regex that could error) is treated as absent, so
-each lane writes and the deny never depends on the id. A refused fallback dir
-leaves no row and no incompleteness mark. A claim that
-cannot be made, or an append that fails, never suppresses the other lane's row.
-A cached plugin from the versions that wrote a row without a claim (0.4.143 to
-0.4.147) next to the new shim can write two rows for one deny until it updates.
-`WEBFETCH_WALLED_LOG=/dev/null` turns the row off, for callers that only probe
-the guard. No reader of this log exists in
-the tree. The URL is not logged, since it can carry a token.
-
-
 ### `guard-worker-context-handoff.sh` — chief-spawned worker restore gate
 
 Fires on every tool (`*`), keyed on `HIMMEL_CONSOLE_LEG=1` plus a non-empty
@@ -3798,102 +3542,6 @@ pass. It fails open, with a line in `<HIMMEL_WORKER_RESTORE_DIR>/gate.log`,
 only on a transcript it cannot open or no `jq`. Bypass:
 `WORKER_RESTORE_GATE_OK=1` in the launching shell. Reference:
 `docs/internals/worker-context-guard.md`, "The restore after a compaction".
-
-### `guard-agent-model.sh` — Fable model-override deny on Agent
-
-Fires on `Agent`. Denies a `tool_input.model` matching a pattern in
-`scripts/guardrails/agent-model-policy.json` (`blocked_model_patterns`; today
-`fable` / `claude-fable-*`, matched case-insensitively), and a
-`judge` dispatch (`subagent_type` `judge`, `judge-ro` or another `judge-*` id,
-plugin-namespaced or not) whose `model` is not Opus — its frontmatter tier — unless the prompt
-carries a line of its own `ESCALATION: <reason>` (the CLAUDE.md
-"Fable is the escalation target for ONE hard call" lane; a mid-sentence mention
-does not count). The reason must be real: empty, shorter than `min_reason_chars`
-(10) or a listed `placeholder_reasons` entry (`test`, `n/a`, `tbd`, …, compared
-after lowercasing and collapsing punctuation) is treated as no reason and still
-denies. A marker that rescues a would-be deny is echoed on stderr as
-`agent-model-escalation: … allowed by ESCALATION reason: <reason>` (exit 0) so
-overrides are auditable. **The block list is data, not code:** unblocking a
-future Fable is a one-line reviewed edit to the policy file (remove or narrow
-the pattern), not a hook rewrite; the suite proves a listed pattern denies and
-the same pattern removed allows. A missing or malformed policy file, or an
-invalid regex in it, fails open (the suite asserts the shipped file parses).
-Fable was retired as the judge
-default (Opus 5.5 high measured ~2.7x cheaper per verdict, $8.23 vs $21.94,
-in the judge-tier research); an
-in-process `Agent` call passing `model: fable` silently overrides the agent's
-frontmatter, so this is the structural twin. The deny names the retirement of Fable as judge default, the
-marker and the measured reason. No `model` (that is
-`guard-subagent-model.sh`'s deny, below, not this hook's), any
-other model, another tool, or an unparseable payload → exit 0 with **no output**
-(workflow nudge, not a security fence: fails open, like `guard-worker-wakeup.sh`).
-The suite asserts `judge.md` and `judge-ro.md` still say `model: opus`, so a tier change
-there fails it. Not covered: a `Workflow` script's `agent()` dispatches — no
-per-dispatch hook seam is known (they run inside the one `Workflow` tool call).
-Claude lane only — `.codex/hooks.json` has no PreToolUse `Agent`
-matcher, so there is no twin.
-A `judge` or `judge-ro` dispatch whose description reads as a spec or plan critic round or a closure check (it says `critic`, `closure check(s)`, `closure round(s)`, `closure critic(s)`, `closure r<n>`, `spec closure` or `plan closure`, and does not say `judge`) is denied on any model, a missing one included, and steered to `general-purpose` on `sonnet` at high effort with an `EFFORT:` line (operator decision 1606; in the 7 days to 2026-11-28, 680 such runs on Opus cost 1,013 USD, 52 % of judge-agent spend). A description that says `judge`, such as the generator's `Judge <qid> on <KEY>`, is exempt from the description test (the prompt test below still applies). Its prompt counts as well, whatever the description says: a line that starts, in its first column, with a minerva charter's first sentence (`Red-team this design spec.`, `Red-team this implementation plan.`) or with the closure pack's `CLOSURE-CHECK <KEY> <kind> r<n> <sha12>` marker line makes the dispatch a critic; a quoted diff line (`+` or context-space prefix) or a mid-line mention does not. The description terms are word-bounded, so `critical` and `closure checklist` do not match. The bypass is a usable `ESCALATION: <reason>` line, echoed on stderr.
-
-### `guard-subagent-model.sh` — an Agent dispatch must name a model
-
-Fires on `Agent` (plugin-delivered, `marketplace/plugins/himmel-ops/hooks/hooks.json`).
-Denies (exit 2, structured `permissionDecision: deny`) any dispatch whose
-`tool_input.model` is absent, `null`, empty or whitespace-only, for **every**
-`subagent_type` except `fork` (a fork inherits the parent model and ignores
-`model`). A typed agent (`Explore`, `Plan`, `judge-ro`, a plugin agent)
-is no longer exempt: an unnamed model silently bills the parent tier. This
-hook owns "a model must be named"; `guard-agent-model.sh` owns "the named model
-must not be blocked" — neither repeats the other's check. The old
-`HIMMEL_REQUIRE_SUBAGENT_MODEL=1` opt-in is gone (deny is the default). It
-also denies a Haiku child on a type that keeps the Agent tool:
-a `model` naming Haiku (`haiku`, `claude-haiku-5-5`, any case) with
-`subagent_type` `general-purpose`, `claude` or none, or a type whose agent
-definition (a `*.md` anywhere under `$CLAUDE_PROJECT_DIR/.claude/agents/`, then
-`$HOME/.claude/agents/`, subfolders included, whose frontmatter `name:`, or its file name when it has
-no `name:`, is that type) leaves Agent
-available, since that child
-could spawn and its Explore would run on the main session's model. The
-`tools:` and `disallowedTools:` values are read across their indented
-continuation lines (flow, block-scalar and list forms; comments skipped). A
-type with no readable definition (built-ins, plugin agents) passes. The deny names
-`haiku-worker` (`.claude/agents/haiku-worker.md`, Agent disallowed); a typed
-agent with no Agent tool (`edit-runner`, `Explore`) passes. Bypass for both:
-`SUBAGENT_MODEL_OK=1` in the launching shell. Fails open on a missing `jq`,
-unparseable or empty stdin, a non-`Agent` tool, a non-object `tool_input` or a
-wrong-typed `model` / `subagent_type`. Not covered: a `Workflow` script's
-`agent()` dispatches (same seam gap as above).
-
-### `read-clamp.sh` — read-clamp PreToolUse hook
-
-Fires on `Read`/`Grep` and `Bash`, keyed on `HIMMEL_CONSOLE_LEG=1` (never a chief or an interactive session).
-Measured over 12 merged-PR workers, repeated Reads of the same file
-(≈4.5%) and whole-file reads (≈2.2%) were the #2/#3 cost levers on a PR's
-token bill; the instructional layer already existed (the
-worker system prompt's read-range sentence, #692) — this is the structural escalation on
-second drift.
-
-`scripts/hooks/read-clamp.sh` states the three denies; `HIMMEL_READ_CLAMP_LINES` defaults to 2000, the Read tool's page size, and a deny names the pages in the caller's own words, `offset=<n> limit=<m>` or Antigravity's `StartLine=<n> EndLine=<m>`, so any lane retries in one step. For Antigravity the lines of the asked part count, so a part over the limit is denied too.
-
-**Read lifecycle** (state `himmel-read-clamp/v2`): the header of `scripts/hooks/lib/read-clamp-state.sh` states it; `record-read-clamp.sh` and `read-clamp-failure.sh` are wired by `scripts/hooks/wire-hook-bash.mjs`.
-
-**Oversize recovery.** Native token limits stay native: this adds no size
-limit. On the native `File content (N tokens) exceeds maximum allowed tokens
-(M)` failure, `read-clamp-failure.sh` names a smaller line-aligned native
-`Read` from the attempted offset (attempted lines × M / N × 0.9, or half the
-lines when the error gives no count) as additionalContext, never a permission
-decision. A single line that cannot fit gets a Bash byte preview as the last
-resort, still behind `block-read-secrets.sh`, labelled as bytes and as no Read
-for Edit/Write's read-before-write check.
-
-Workflow nudge, not a security fence: fails open on a missing `jq`, unparsed
-stdin, or an uncreatable runtime dir (state stays unwritten, the call is
-allowed, the size clamp included) — this hook saves tokens, it does not
-protect anything. Escape hatch: `HIMMEL_READ_CLAMP_OK=1` in the launching
-shell allows one session past the clamp and its two lifecycle hooks, logged
-to stderr each time it fires. `HIMMEL_READ_CLAMP_LINES` raises the whole-file limit
-instead; the repeat-read half of the clamp is untouched. Joins the existing
-`block-read-secrets.sh` chain on both the `Read|Grep` and `Bash` PreToolUse
-matchers — right after it, so a denied secret read never gets clamp-recorded.
 
 ### `block-backend-tier.sh` — service-agnostic backend-routing guard
 
@@ -4098,30 +3746,6 @@ Spec: `scripts/hooks/test-auto-arm-on-cap.sh` (paired smoke suite).
    twice per tool call — harmless (the throttle marker is shared, so
    the second invocation is a single stat() no-op).
 
-### `inject-minerva-critic.sh` — plugin PreToolUse(Skill) critic injector
-
-A plugin-delivered PreToolUse injector, not a guard: like the plugin's other
-hooks it is not in `.claude/settings.json`; it ships in the **himmel-ops plugin**
-(`marketplace/plugins/himmel-ops/hooks/hooks.json`, `matcher: "Skill"`), so any
-himmel-ops install gets it — himmel sessions and external installs alike — with
-no repo wiring.
-
-Closes the no-`/minerva` bypass. When `lean-skills:brainstorming` or
-`lean-skills:writing-plans` is invoked by ANY path (auto-trigger, direct
-`/skill`, sub-skill handoff) without going through `/minerva`, it injects a
-scoped `additionalContext` directive so the model still runs the matching
-minerva adversarial critic loop (spec-critic / plan-critic; `himmel-ops:minerva`
-Stage 2 / Stage 4 charters). The invoked skill name is read at `tool_input.skill`
-(field path confirmed by a spike); per the CC hooks reference a
-PreToolUse `additionalContext` is wrapped in a system reminder and inserted next
-to the tool result, where the model reads it on the next request.
-
-ADVISORY context, not a permission change — it cannot widen what any hook
-allows. **FAIL-OPEN** (unlike the block-* hooks): it only ever exits 0 with
-either the injection envelope or empty stdout, so it never blocks a Skill call
-on its own error (a PreToolUse exit 2 would block the tool). Kill switch:
-`MINERVA_HOOK_DISABLE=1` in the launching shell (bypass convention as above).
-
 ## Claude SessionStart Hooks
 
 Wired in the `SessionStart` array of `.claude/settings.json`; fires once when a
@@ -4275,8 +3899,8 @@ alone) just narrows the advice; the structural rails still apply, so it
 degrades gracefully rather than doing anything unsafe.
 
 The injected text is **warn-only context, not a permission change** — it cannot
-widen what the hooks allow. The rails still HARD-block: `check-cr-marker-on-pr-
-create` gates `gh pr create` until a clean `/pr-check`; attestation trailers
+widen what the hooks allow. No check holds
+`gh pr create` until a clean `/pr-check`. Attestation trailers
 must be in the FIRST commit; reactive `git commit --amend` and self-editing
 `.claude/settings.json` to widen rules are still vetoed; **merge stays an
 operator action** (the directive explicitly excludes merge).
@@ -4292,17 +3916,12 @@ Plugin-delivered via the himmel-ops `hooks.json`, placed right after
 `git --no-optional-locks status --porcelain -uno` output at session start,
 keyed by session_id, to
 `${HIMMEL_PRIMARY_BASELINE_DIR:-$HOME/.claude/himmel/primary-baseline}/<session_id>.primary-baseline`.
-This is the DETECTION half's baseline: `detect-dirty-primary.sh` (the
-PostToolUse companion below) diffs each Bash call's current status against
-it, so a file already dirty when the session started is never reported.
+No check reads this record now.
 
 Modelled closely on `record-hook-integrity.sh`'s conventions (best-effort,
 every early exit is `exit 0` writing nothing, same `CLAUDE_PROJECT_DIR`/
 `jq`/`git` checks, same session_id shape guard) but writes to a SEPARATE
-directory and is intentionally NOT chmod 0400 — unlike the integrity pin,
-this baseline is a live cursor that `detect-dirty-primary.sh` rewrites
-during the session every time it reports a new dirty path, so the same path
-is reported once rather than on every subsequent Bash call. It never writes
+directory and is intentionally NOT chmod 0400. It never writes
 into `HIMMEL_HOOK_INTEGRITY_DIR` — that directory belongs exclusively to
 `record-hook-integrity.sh`'s own ticket.
 
@@ -4313,49 +3932,6 @@ primary's own state, not the worktree's. Write via temp file + `mv` so a
 reader never observes a partial file.
 
 Spec: `scripts/hooks/test-record-primary-baseline.sh`.
-
-### `detect-dirty-primary.sh` — primary-checkout dirty-write detector
-
-No hook list starts this program any more; it stays in the repository. What
-follows describes what it does when it is started as a PostToolUse hook on `Bash`.
-
-The DETECTION half of the primary-checkout write pair
-— `block-write-into-main-checkout.sh` (documented in the PreToolUse section
-above; no hook list starts it any more) is the PREVENTION half. Exists because `block-edit-on-main.sh` is only
-wired on `Edit|Write|MultiEdit|NotebookEdit`: a Bash-mediated write (`cat >`,
-`sed -i`, a python heredoc) bypasses it entirely. The motivating incident: a
-dispatched subagent wrote four files into the primary checkout via Bash while
-it was on `main`, and nothing noticed for 18 minutes.
-
-**DELIBERATELY UNGATED by any worker marker.** An earlier draft gated this on
-`HIMMEL_WORKER=1`; that was withdrawn and must not come back — `HIMMEL_WORKER`
-is exported only by the telegram lanes, `scripts/lib/claude-headless.sh` never
-sets it, and an Agent-tool subagent inherits the parent's environment
-unmarked. The incident worker carried no marker, so a marker-gated detector
-would never have fired on the very shape it exists to catch.
-
-On every Bash call: if no baseline file exists for this session, exits 0
-silently (fail-open — the recorder is warn-only and may legitimately have
-written nothing). Otherwise resolves the PRIMARY the same way the recorder
-does and re-runs `git --no-optional-locks -C <primary> status --porcelain
--uno` (~single-digit ms on a normal checkout — affordable on every Bash
-call). **A failed invocation is never interpreted as clean** — it logs once
-per session (a marker file beside the baseline, not stderr noise on every
-call) and exits 0.
-
-Diffs the current porcelain output against the baseline by exact LINE, not
-by path: only lines present now and absent from the baseline are reported,
-so a status-code change on an already-dirty file (` M` → `MM`) still counts
-as new. Nothing new → exit 0 silently. Something new → **rewrites the
-baseline to the current output**, THEN reports via `exit 2` with the message
-on stderr — this repo's PostToolUse warn-only convention (the tool already
-ran; see `check-hook-file-parse.sh`). The rewrite is what makes a newly
-dirty path reported ONCE rather than on every subsequent Bash call for the
-rest of the session, while a later, different change is still caught
-against the rewritten baseline. The message names the PRIMARY path, the
-specific new dirty path(s), and what to do (the write belonged in a
-worktree; check whether a dispatched worker was handed an absolute primary
-path).
 
 ### `detect-token-in-output.sh` — GitHub or Google token in a tool call or result
 
@@ -4736,20 +4312,6 @@ Paired hermetic suite: `scripts/hooks/test-jira-nudge-on-end.sh`.
 The PostToolUse array of `.claude/settings.json` is the inventory of hooks that fire AFTER a tool call completes, each with its matcher. `session-run-hook.ts` and
 `shadow-ledger.mjs` are the passive observability taps described below, not
 enforcement hooks.
-
-### `inject-search-tools-note.sh` — search fallback note (matcher `Bash`)
-
-Claude Code can omit the Grep and Glob tools while its own prompt still
-recommends them, and it refuses a call to a missing tool before any PreToolUse
-hook runs. After a Bash call, this hook reads the session's (or subagent's) tool
-list from the first 1 MiB of its transcript. If the list has Bash and neither
-tool, it says so once, as `additionalContext`; a marker under `TMPDIR` (else
-`~/himmel_tmp`) keeps later calls from reading the transcript. It prints nothing when either tool is
-present or the list cannot be read, and nothing is added to sessions at start.
-So a session that calls Grep before its first successful Bash call is not
-warned in time, and the note does not return after a compaction.
-The project's settings do not start it.
-`scripts/ci/check-no-absent-search-tools.sh` fails if the behaviour goes away.
 
 ### Passive observability taps — `session-run-hook.ts` + `shadow-ledger.mjs`
 

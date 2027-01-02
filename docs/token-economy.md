@@ -38,14 +38,7 @@ can still draw on extra usage if your plan has it turned on.
   `HIMMEL_FLEET_CAP` sessions are already running; other scheduled runs check
   only usage. When it cannot read fresh figures it lets the run go ahead and
   says so.
-- **Before it hands out implementation work.** A session that dispatches an
-  implementation-shaped task to a `general-purpose`, `claude`, `Plan`,
-  `brief-drafter`, `edit-runner`, `closure-writer` or `closure-critic` subagent
-  on sonnet, opus or fable, or with no model named, is refused at 80 % of the
-  5-hour window or 100 % of the weekly one (`IMPL_GUARD_HARD`,
-  `IMPL_GUARD_WEEKLY_HARD`). Other subagent types and haiku are not refused.
-  When it cannot see when the window resets, it only warns.
-- **A usage lift you set** raises both ceilings above: the weekly window to
+- **A usage lift you set** raises the ceiling above: the weekly window to
   100 % (a weekly ceiling you lowered yourself stays), and, for a standing lift,
   the 5-hour window to `CADENCE_USAGE_MAX_PCT` if you set it, else 100 %. At a
   launch a standing lift you set wins over that setting too, on both windows, and
@@ -319,9 +312,7 @@ enforces it.
 
 `scripts/ci/check-taught-search-forms.sh` keeps every taught file on a working form. Likewise
 `scripts/ci/check-no-absent-search-tools.sh` fails when an agent `tools:` line
-or a hook refusal names the Grep or Glob tool, which sessions here do not load,
-and when the conditional `inject-search-tools-note.sh` note stops being conditional. That note costs a tool-equipped
-session no context bytes.
+or a hook refusal names the Grep or Glob tool, which sessions here do not load.
 
 **Behavioural half: not yet run.** Fewer bytes is only half the claim; the
 other half is that a fresh session still refuses to commit on main and still routes

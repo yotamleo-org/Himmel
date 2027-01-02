@@ -137,7 +137,7 @@ A Codex thread that is started without a model does not ask Himmel. It takes the
 
 ### Codex spent limit
 
-The route guard and the lane status call the Codex weekly budget spent when the used percent reaches the limit, so `100` lets you use all of it. The first source that holds a number in its range wins: `LANE_FUNDED_MAX_PCT`, then its older alias `CLAUDEX_USAGE_REFUSE_PCT` (both from the process environment, 0 to 100, where `0` keeps Codex spent), then the station setting (1 to 100), then `100`. Set the station setting from your own terminal with `himmelctl config set policy.FUNDED_MAX_PCT_CODEX 100`, and remove it with `himmelctl config reset policy.FUNDED_MAX_PCT_CODEX`. Claude does not read it: its limit is `LANE_FUNDED_MAX_PCT`, else `100`.
+The lane status calls the Codex weekly budget spent when the used percent reaches the limit, so `100` lets you use all of it. The first source that holds a number in its range wins: `LANE_FUNDED_MAX_PCT`, then its older alias `CLAUDEX_USAGE_REFUSE_PCT` (both from the process environment, 0 to 100, where `0` keeps Codex spent), then the station setting (1 to 100), then `100`. Set the station setting from your own terminal with `himmelctl config set policy.FUNDED_MAX_PCT_CODEX 100`, and remove it with `himmelctl config reset policy.FUNDED_MAX_PCT_CODEX`. Claude does not read it: its limit is `LANE_FUNDED_MAX_PCT`, else `100`.
 
 ### Install answers
 
@@ -429,7 +429,7 @@ own (`peer-taint-gate`, `block-agent-native-egress`). Full per-hook behavior:
 | `rogue_codex_exec` | the refusal of a raw `codex exec`, where the Codex shim (`scripts/codex/codex-exec-shim.sh`) is on the `PATH` |
 | `worktree_ceiling` | the worktree ceiling |
 
-All of them default to OFF. Four more keys (`chief_dispatch`, `implementor_lane_steering`, `subagent_park`, `worker_wakeup`) belong to checks that no hook list starts, so they change nothing today. Any other key is ON. A guard that cannot load `scripts/lib/workflow-guards.sh` enforces. A config file that cannot be parsed leaves every key at its default. `bash scripts/lib/workflow-guards.sh status` prints the effective state.
+All of them default to OFF. Three more keys (`chief_dispatch`, `subagent_park`, `worker_wakeup`) belong to checks that no hook list starts, so they change nothing today. Any other key is ON. A guard that cannot load `scripts/lib/workflow-guards.sh` enforces. A config file that cannot be parsed leaves every key at its default. `bash scripts/lib/workflow-guards.sh status` prints the effective state.
 
 The switches never touch the security fences: patient-data egress, the peer-taint gate, secret reads, merge approval, and the Codex shim's refusal of flags that widen the sandbox, config, profile, hooks or workspace. A session without the shim has no such refusal.
 

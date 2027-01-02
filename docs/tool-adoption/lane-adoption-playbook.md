@@ -234,8 +234,7 @@ default routing — readiness is measured, never asserted.
   Readiness is computed from **trailing consecutive PASS rows** in the
   verify-return ledger (`scripts/lanes/verify-return.mjs`) —
   a single FAILED row resets the streak to zero. A lane below its gate reads
-  `down`, and the dispatch guard (`scripts/hooks/guard-implementor-dispatch.sh`)
-  treats `down` as **skip-toward-another-lane**, never as a hard refusal.
+  `down`: pick **another lane**.
 
 **GLM evidence:** `lanes.json`'s `$readiness-note` records the live operator
 ruling (2026-08-07): **glm gated at 10 consecutive passes** (the lane has since been removed; down since the

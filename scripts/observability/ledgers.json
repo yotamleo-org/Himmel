@@ -892,7 +892,6 @@
       "writer": "scripts/lanes/route.mjs",
       "readers": [
         "scripts/lanes/route.mjs",
-        "scripts/hooks/guard-subagent-model.sh",
         "scripts/config-ui/cost.ts",
         "scripts/handover/chief-kit/tick.sh"
       ],

@@ -96,7 +96,7 @@ red() {
 }
 red 'a wired guard without an entry' "d.checks=d.checks.filter(c=>c.id!=='secrets-not-read')" 'every wired guard has an entry: block-read-secrets.sh'
 red 'an entry for a check that nothing starts' "d.checks[0].members.push('require-quiet-run.sh')" 'every member is started by a hook list: require-quiet-run.sh'
-red 'an entry that names a file which nothing starts' "d.checks.push({...d.checks[0],id:'ghost',members:[],sources:[{kind:'git-hook',path:'scripts/hooks/read-clamp.sh',hook:'artifact-leakage'}],messages:[],switch:null})" 'every entry is started by something: ghost'
+red 'an entry that names a file which nothing starts' "d.checks.push({...d.checks[0],id:'ghost',members:[],sources:[{kind:'git-hook',path:'scripts/hooks/guard-t3-thread-tools.sh',hook:'artifact-leakage'}],messages:[],switch:null})" 'every entry is started by something: ghost'
 red 'a check that stops without its words' "d.checks[0].messages=[]" 'a check that stops says with which words: secrets-not-read'
 red 'a rule of a project pack without an entry' "d.checks=d.checks.filter(c=>c.id!=='no-half-finished-merge')" 'every rule of the project packs has an entry: conflict markers in'
 red 'a job on a pull request without an entry' "d.checks=d.checks.filter(c=>c.id!=='outside-change-is-seen')" 'the jobs are those that run on a pull request (a new one is a check with texts, or a line in notChecks.jobs): codeowner-review-gate.yml:gate'

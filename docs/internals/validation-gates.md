@@ -84,9 +84,8 @@ line `lane-rubric: R1-R4`. It is not merge trust: no merge-trust reader (go.sh
 (NOT the CR ledger, which carries critic findings, not lane verdicts).
 
 **Enforcement honesty:** the review-owed marker hook
-(`scripts/hooks/check-cr-before-push.sh` +
-`scripts/hooks/check-cr-marker-on-pr-create.sh`) structurally enforces the
-panel/automated review half. For a himmel PR, ready-check item 22 requires a judge's
+(`scripts/hooks/check-cr-before-push.sh`) records the
+panel/automated review half as owed; nothing stops `gh pr create` on it. For a himmel PR, ready-check item 22 requires a judge's
 signed GO at the exact head from a session that is no author, with no lane NO-GO there; or the
 lane verdict at the exact head, or at an earlier one with only clean
 merges of main since (a signed GO with `lane-rubric: R1-R4`,
