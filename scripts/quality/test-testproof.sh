@@ -15,6 +15,7 @@ BAD=0
 pass() { echo "PASS $1"; }
 fail() { echo "FAIL $1"; BAD=1; }
 says() { if grep -Fq -- "$2" "$t/out"; then pass "$1"; else fail "$1: no line \"$2\" in: $(cat "$t/out")"; fi; }
+starts() { if awk -v s="$2" 'index($0, s) == 1 { found = 1 } END { exit !found }' "$t/out"; then pass "$1"; else fail "$1: no line starts with \"$2\" in: $(cat "$t/out")"; fi; }
 silent() { if grep -Fq -- "$2" "$t/out"; then fail "$1: \"$2\" in: $(cat "$t/out")"; else pass "$1"; fi; }
 commit() { git add -A && git -c user.name=t -c user.email=t@invalid -c commit.gpgsign=false commit -q -m "$1" || exit 1; }
 proof() {
@@ -70,7 +71,7 @@ S
 commit change
 
 proof run --base HEAD~1 --head HEAD --test 'bash {files}' --seconds 100 --jobs 3 --json "$t/all.json"
-says "a test of the repaired line is shown, with what it said before" "shown: test-add.sh: red before, green after; before it said: expected 4"
+starts "a test of the repaired line is shown, with what it said before" "shown: test-add.sh: red before, green after; before it said: expected 4"
 says "a test that cannot fail is not shown" "not shown: test-empty.sh: it also passes on the code from before"
 says "red only because a new file is missing is not shown" "not shown: test-fresh.sh: it is red before only when the files that the change adds are missing"
 says "a test that is red on the new code is not shown" "not shown: test-red.sh: it is red on the new code"
@@ -90,7 +91,7 @@ says "lines names the check without a run" "test-keep.sh:3: check"
 silent "lines starts no test" "shown:"
 
 proof run --base HEAD~1 --head HEAD --test 'bash test-add.sh' --setup 'test -f add.sh' --seconds 100
-says "a command without {files} answers for all tests" "shown: test-empty.sh: red before, green after"
+starts "a command without {files} answers for all tests" "shown: test-empty.sh: red before, green after"
 proof run --base HEAD~1 --head HEAD --test 'bash {files}' --setup 'echo no network; exit 1' --seconds 100
 says "a set-up that fails shows nothing, with its words" "not shown: test-add.sh: the command could not run it: the set-up failed: no network"
 
@@ -196,7 +197,7 @@ commit skips
 skipped() {
     sed -i.old "$2" "$1" && rm "$1.old"
     if git diff --quiet; then fail "the fixture did not change: $2"; fi
-    git rm -q notes.md
+    git rm -q notes.md || exit 1
     commit skip
     refuse HEAD~1
     refused "refused, also when a text goes with it: $2"
