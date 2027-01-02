@@ -28,7 +28,7 @@ function part(file, fromEnd, most) {
 }
 
 function queueLock() {
-  if (!env.XDG_RUNTIME_DIR) return !env.T3CODE_THREAD_ID;
+  if (!env.XDG_RUNTIME_DIR) return true;
   try { return readdirSync(join(env.XDG_RUNTIME_DIR, "himmel-queue-lock")).length > 0; } catch { return false; }
 }
 
@@ -81,7 +81,12 @@ const due = process.argv.slice(2).filter((script) => unreadable || (hasWork[base
 const ran = await Promise.all(due.map(run));
 const said = ran.map((r) => r.out).filter(Boolean);
 if (said.length > 1) {
-  const reasons = said.map((s) => { try { return JSON.parse(s).reason; } catch { return s; } });
-  console.log(JSON.stringify({ decision: "block", reason: reasons.join(" ALSO: ") }));
+  const answers = said.map((s) => { try { return JSON.parse(s); } catch { return { systemMessage: s }; } });
+  const reasons = answers.filter((a) => a.decision === "block").map((a) => a.reason);
+  const notices = answers.map((a) => a.systemMessage).filter(Boolean);
+  console.log(JSON.stringify({
+    ...(reasons.length && { decision: "block", reason: reasons.join(" ALSO: ") }),
+    ...(notices.length && { systemMessage: notices.join("\n") }),
+  }));
 } else if (said.length) console.log(said[0]);
 process.exitCode = ran.some((r) => r.code === 2) ? 2 : Math.max(0, ...ran.map((r) => r.code));

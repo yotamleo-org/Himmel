@@ -54,4 +54,13 @@ jq -cn --arg m $'[T3 Code: this message came through T3 Code\'s tools, not from 
 call "All is well."
 turn_end main
 if [ "$(jq -r .decision "$t/out" 2>/dev/null)" = block ]; then ok "a turn that owes a Telegram answer is held"; else no "a turn that owes a Telegram answer is held"; fi
+
+call $'Needs you: approve the restart.'
+mkdir "$t/run/himmel-queue-lock" && touch "$t/run/himmel-queue-lock/token"
+for name in stop-chief-idle-guard.sh stop-chief-ask-mirror.sh; do ln -sf "$root/scripts/hooks/$name" "$t/linked/scripts/hooks/$name" || exit 2; done
+turn_end linked
+if [ "$(jq -s 'map(select(.decision == "block")) | length' "$t/out" 2>/dev/null)" = 0 ] && grep -q 'stop-chief-idle-guard.sh was NOT run' "$t/out" && grep -q 'stop-chief-ask-mirror.sh was NOT run' "$t/out"; then
+    ok "two notices are both shown and hold nothing"; else no "two notices are both shown and hold nothing"; fi
+env -u XDG_RUNTIME_DIR CLAUDE_PROJECT_DIR="$t/linked" bash -c 'printf "{}" | node "$1/hooks/session-entry.mjs" "$1/hooks/stop-chief-idle-guard.sh"' _ "$t/linked/scripts" > "$t/out" 2> "$t/err"
+if [ -s "$t/out" ] || [ -s "$t/err" ]; then ok "without a runtime folder the idle guard always starts"; else no "without a runtime folder the idle guard always starts"; fi
 exit "$bad"

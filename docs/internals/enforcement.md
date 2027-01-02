@@ -4609,7 +4609,7 @@ with the three scripts below as arguments. That program reads the hook's input o
 without starting anything, which of them has work:
 
 - `stop-chief-idle-guard.sh`: a file in `$XDG_RUNTIME_DIR/himmel-queue-lock/`. Without that variable
-  (on a Mac) it always starts, except in a T3 thread, which holds no such lock.
+  (on a Mac) it always starts.
 - `stop-chief-ask-mirror.sh`: a `Needs you:` line in the reply, in a T3 thread or beside such a file.
 - `stop-chief-telegram-reply.sh`: in the main checkout (or with `HIMMEL_CONSOLE_DOC`), a Telegram
   line in the last 8 MiB of the transcript or in an output file it names, or a question in
@@ -4618,7 +4618,7 @@ without starting anything, which of them has work:
 Only those start, side by side, through `run-node.sh` and `run-hook-with-bash.js`, which check
 them as before. Each script still decides itself; the look only skips a start that would end
 without a word. A script it has no rule for always starts, and input it cannot read starts all. Two refusals become one, joined by
-`ALSO:`. A turn with nothing to do starts 2 programs, the shell and node. Spec:
+`ALSO:`; notices pass through and never hold the turn. A turn with nothing to do starts 2 programs, the shell and node. Spec:
 `scripts/hooks/test-session-entry.sh`.
 
 ### `stop-chief-idle-guard.sh` — a chief may not go structurally dead
