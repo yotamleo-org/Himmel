@@ -242,6 +242,7 @@
 .w21-fv .w21-gh{margin:8px 0 0;font-size:20px;line-height:1.25;font-weight:600}
 .w21-fv .w21-gsub{margin:0;color:var(--muted);font-size:14px;line-height:1.45;max-width:80ch}
 .w21-fv .w21-gcols,.w21-fv .w21-gates li{display:grid;grid-template-columns:22px minmax(0,1.9fr) minmax(0,1.25fr) minmax(0,.95fr) minmax(0,1.3fr) minmax(0,1.15fr);gap:0 20px}
+.w21-fv .w21-gspan{justify-self:start;align-self:start;margin-top:10px}
 .w21-fv .w21-gcols{margin-top:8px;color:var(--muted);font-size:13px}
 .w21-fv .w21-gates{margin:0;padding:0;list-style:none;border-top:1px solid var(--rule)}
 .w21-fv .w21-gates li{position:relative;padding:14px 0 16px;border-bottom:1px solid var(--rule);font-size:14px;line-height:1.4}

@@ -69,21 +69,12 @@ fork's himmel branch plus the one `install` line, run once per clone.
 The authoritative list of every registered fork and its tier (`CORE`, `LIGHT`, or `PARK`) lives in
 `scripts/guardrails/himmel-adapters.json` (standard: `docs/internals/fork-adapters.md`). Always audit
 coverage from that registry; the table below summarizes representative upstream hook and lint setups
-(dormant and archived forks such as `claude-obsidian`, `claude-squad`, `claude-statusline`,
-`claude-video`, `graphify`, `obsidian-second-brain`, `obsidian-skills`, and `twitter-cli` need no
-active hook setup):
+(`graphify` needs no active hook setup):
 
 | Fork | Default | Language | Own hooks | Own lint | CI |
 |---|---|---|---|---|---|
 | qmd | main | TypeScript | none | oxlint | yes |
 | core (home-assistant) | dev | Python | `.pre-commit-config.yaml` | prettier | yes |
-| claude-hud | main | JavaScript | none | `.editorconfig` | yes |
-| home-assistant.io | current | HTML | none | `.editorconfig` | yes |
-| hermes-agent | main | Python | none | eslint, prettier | yes |
-| codex-plugin-cc | main | JS / Python | none | none | yes |
-| caveman | main | Go | none | `.editorconfig` | yes |
-| codex | main | Rust | none | prettier | yes |
-| effective-html | main | HTML / none | none | none | none |
 
 ## Adopting a fork
 
