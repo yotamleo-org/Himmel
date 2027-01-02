@@ -408,7 +408,7 @@
 <span class="d">  …edit, commit, push…</span>
 <span class="in">&gt; /himmel-ops:pr-check</span>
 <span class="d"># later, to steer many sessions from one:</span>
-<span class="in">&gt; /himmel-ops:chief new</span></pre></div>
+<span class="in">&gt; Chief, I want: three small fixes, each on its own branch</span></pre></div>
         <div class="means">
           <div><h3>What you see</h3><ul><li>Hooks fire on every tool call from here on: editing on main is refused, commits are checked, a review is required before a pull request.</li></ul></div>
           <div><h3>What it does</h3><ul><li>worktree.sh gives you an isolated branch, /himmel-ops:pr-check reviews the diff.</li></ul></div>
@@ -678,7 +678,7 @@
     // source: docs/getting-started.md §3; docs/daily-loop.md; docs/handover/running-a-chief.md
     { id: 'first', short: 'Your first session', sub: 'the loop starts', kind: 'info',
       intro: 'The harness only acts inside a Claude Code session. Commit the install, cut a worktree, open a session in it and run one change through the loop.',
-      term: function () { return [['in', '$ bash scripts/worktree.sh feat/my-first-change'], ['in', '$ cd .claude/worktrees/feat+my-first-change && claude'], ['d', '  …edit, commit, push…'], ['in', '> /himmel-ops:pr-check'], ['d', '# later, to steer many sessions from one:'], ['in', '> /himmel-ops:chief new']]; },
+      term: function () { return [['in', '$ bash scripts/worktree.sh feat/my-first-change'], ['in', '$ cd .claude/worktrees/feat+my-first-change && claude'], ['d', '  …edit, commit, push…'], ['in', '> /himmel-ops:pr-check'], ['d', '# later, to steer many sessions from one:'], ['in', '> Chief, I want: three small fixes, each on its own branch']]; },
       means: function () { return { see: ['Hooks fire on every tool call from here on: editing on main is refused, commits are checked, a review is required before a pull request.'], does: ['worktree.sh gives you an isolated branch, /himmel-ops:pr-check reviews the diff.' + (p.handover === 'external' ? ' Your handovers land in the external state repo.' : '')] }; } }
   ];
 
