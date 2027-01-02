@@ -2,11 +2,8 @@
 # guard-empty-expansion.sh — re-read a command with its variable expansions
 # removed.
 # shellcheck disable=SC2016 # sed program text: the `$` is a regex literal
-# An escaped backslash and a removed \$name stand as the marks 003 and 002 until
-# the awk pass is done; a $ before such a mark must not open a ${ of its own.
 _GEE_SED=$'s/\\\\\\\\/\003/g; s/\\\\\\$([A-Za-z_][A-Za-z0-9_]*|[0-9@*#?!])(:[A-Za-z]|\\[[^]]*\\])*/\002/g; s/\\$([A-Za-z_][A-Za-z0-9_]*|[0-9@*#?!])(:[A-Za-z]|\\[[^]]*\\])*//g'
 _GEE_MARKS=$'s/[$]\002+/$\\\\/g; s/\002//g; s/\003/\\\\\\\\/g'
-# A redirect whose whole target was removed gets an empty word as its target.
 _GEE_TARGET=$'s/([<>][ \t]*)([;)\001]|$)/\\1""\\2/g; s/([<>][ \t]+)([|]|&&)/\\1""\\2/g'
 # shellcheck disable=SC2016 # awk program text
 _GEE_AWK='{

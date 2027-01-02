@@ -46,8 +46,6 @@ is_live_token() {
     done
     [ "$sum" != "${body:30:6}" ] || return 0
     [ "$n" -ne 36 ] || [ "${2:-0}" = 1 ] || return 1
-    # Signs follow the 36, so a wrong checksum proves nothing by itself. Four
-    # equal signs in a row stand in about 1 of 7,300 random bodies of 36.
     [ "$n" -ne 36 ] || [ "$filler$four" = 00 ] || return 1
     [ "${#seen}" -ge 8 ]
 }

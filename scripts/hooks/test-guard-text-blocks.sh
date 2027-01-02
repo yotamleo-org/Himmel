@@ -1,12 +1,10 @@
 #!/usr/bin/env bash
-# Text that a command only writes down is no command; text that it may run is
+# Promise: text that a command only writes down is no command; text that it may run is
 # still read. Both guards get each row as a whole call.
-#
-# Usage: bash scripts/hooks/test-guard-text-blocks.sh
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
-SCRATCH=$(mktemp -d "${TMPDIR:-/tmp}/guard-text-blocks.XXXXXX") || exit 1
+SCRATCH=$(mktemp -d) || exit 1
 trap 'rm -rf "$SCRATCH"' EXIT
 unset DESTRUCTIVE_OK READ_SECRETS_OK
 FAILED=0
@@ -26,7 +24,6 @@ row() {
     fi
 }
 
-# LINE stands for a line that the guard of the row refuses.
 both() {
     local want=$1 label=$2 cmd=$3
     row "$want" block-destructive-commands "$label" "${cmd//LINE/git tag -d v1}"

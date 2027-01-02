@@ -1822,18 +1822,22 @@ else [.. | select(type == "object" and .Type? == "ForClause")] as $fs
              or (rs_shaped($n) | not) then null
           elif ($fs[0].Loop.Items | length) > $cap then "over"
           else rs_unroll end end end'
-rs_unroll() {
-    local mode=$1 cap=$RS_UNROLL_CAP max=4096 tb tmo tree out back
-    RS_UNROLLED='' RS_UNROLL_WHY=''
-    [ "$mode" = prove ] || { cap=$RS_UNROLL_DENY_CAP max=32768; }
-    case "$2" in *for*) ;; *) return 1 ;; esac
-    command -v shfmt >/dev/null 2>&1 && command -v jq >/dev/null 2>&1 || return 1
+rs_tmo() {
+    local tb
     case "${BASH_SOURCE[0]}" in
         */*) tb=${BASH_SOURCE[0]%/*}/../lib/timeout-bin.sh ;;
         *) tb=../lib/timeout-bin.sh ;;
     esac
     # shellcheck source=../lib/timeout-bin.sh
     tmo=$( { [ -r "$tb" ] && . "$tb"; } 2>/dev/null && printf '%s' "$_TIMEOUT_BIN") # swallow-ok: no bound means no loop render, so the command is judged as written
+}
+rs_unroll() {
+    local mode=$1 cap=$RS_UNROLL_CAP max=4096 tmo tree out back
+    RS_UNROLLED='' RS_UNROLL_WHY=''
+    [ "$mode" = prove ] || { cap=$RS_UNROLL_DENY_CAP max=32768; }
+    case "$2" in *for*) ;; *) return 1 ;; esac
+    command -v shfmt >/dev/null 2>&1 && command -v jq >/dev/null 2>&1 || return 1
+    rs_tmo
     [ -n "$tmo" ] || return 1
     tree=$(printf '%s' "$2" | "$tmo" 5 shfmt -ln bash --to-json 2>/dev/null) || return 1 # swallow-ok: a command shfmt cannot read is judged as written
     out=$(printf '%s' "$tree" | HOME=/dev/null "$tmo" 5 jq -c --arg mode "$mode" --argjson cap "$cap" --argjson progs "$RS_UNROLL_PROGS" "$RS_UNROLL_JQ" 2>/dev/null) || # swallow-ok: the failure sets RS_UNROLL_WHY, which denies
@@ -1853,25 +1857,19 @@ rs_unroll() {
     fi
 }
 
-# A name that gets one written-out path before its first use holds that path.
 rs_fill() {
-    local tb tmo tree out back filled home=${HOME:-}
+    local tmo tree out back filled home=${HOME:-}
     RS_FILLED=$1
     [[ $1 == *=*\$* && ${#1} -le 32768 ]] && command -v shfmt >/dev/null 2>&1 || return 0
-    case "${BASH_SOURCE[0]}" in
-        */*) tb=${BASH_SOURCE[0]%/*}/../lib/timeout-bin.sh ;;
-        *) tb=../lib/timeout-bin.sh ;;
-    esac
-    # shellcheck source=../lib/timeout-bin.sh
-    tmo=$( { [ -r "$tb" ] && . "$tb"; } 2>/dev/null && printf '%s' "$_TIMEOUT_BIN") # swallow-ok: no bound means the command is judged as written
+    rs_tmo
     [ -n "$tmo" ] || return 0
-    tree=$(printf '%s' "$1" | "$tmo" 5 shfmt -ln bash --to-json 2>/dev/null) &&
-        out=$(printf '%s' "$tree" | HOME=/dev/null "$tmo" 5 jq -c --arg home "$home" --arg mode fill --argjson cap 0 --argjson progs '[]' "$RS_UNROLL_JQ" 2>/dev/null) &&
-        filled=$(printf '%s' "$out" | "$tmo" 5 shfmt -ln bash --from-json 2>/dev/null) &&
-        back=$(printf '%s' "$filled" | "$tmo" 5 shfmt -ln bash --to-json 2>/dev/null) &&
-        printf '%s\n%s\n' "$out" "$back" | HOME=/dev/null "$tmo" 5 jq -se --arg mode same --argjson cap 0 --argjson progs '[]' "$RS_UNROLL_JQ" >/dev/null 2>&1 || # swallow-ok: a command that cannot be filled in is judged as written
-        return 0
-    RS_FILLED=$filled
+    tree=$(printf '%s' "$1" | "$tmo" 5 shfmt -ln bash --to-json 2>&1) &&
+        out=$(printf '%s' "$tree" | HOME=/dev/null "$tmo" 5 jq -c --arg home "$home" --arg mode fill --argjson cap 0 --argjson progs '[]' "$RS_UNROLL_JQ" 2>&1) &&
+        filled=$(printf '%s' "$out" | "$tmo" 5 shfmt -ln bash --from-json 2>&1) &&
+        back=$(printf '%s' "$filled" | "$tmo" 5 shfmt -ln bash --to-json 2>&1) &&
+        back=$(printf '%s\n%s\n' "$out" "$back" | HOME=/dev/null "$tmo" 5 jq -s --arg mode same --argjson cap 0 --argjson progs '[]' "$RS_UNROLL_JQ" 2>&1) &&
+        [ "$back" = true ] && RS_FILLED=$filled
+    return 0
 }
 
 rs_ast_proves_safe() {

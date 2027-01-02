@@ -449,10 +449,6 @@ guard_drop_rtk() {
     GU_NO_RTK=$s
 }
 
-# A heredoc body with a quoted end word is plain text when this command only
-# writes it to a file it never starts, or (mode all) feeds it to a Python program
-# that can start nothing. guard_drop_text leaves such bodies out of GU_NO_TEXT;
-# everything it cannot tell apart stays in. Mode file keeps the Python programs.
 _GU_TEXT_AWK='function q(re) { gsub("@", "\047", re); return re }
 function runs_unknown(t,    at, last, opt) {
   gsub(/(ba|z)?sh[ \t]+-n[ \t]+[^-+ \t\n][^ \t\n;&|]*/, "", t)

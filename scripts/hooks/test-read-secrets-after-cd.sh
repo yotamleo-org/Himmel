@@ -1,12 +1,10 @@
 #!/usr/bin/env bash
-# A file pattern read after a cd: proven harmless with the folder's written-out
+# Promise: a file pattern read after a cd: proven harmless with the folder's written-out
 # value, still refused where a secret file could match or the folder is unknown.
-#
-# Usage: bash scripts/hooks/test-read-secrets-after-cd.sh
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
-SCRATCH=$(mktemp -d "${TMPDIR:-/tmp}/read-secrets-after-cd.XXXXXX") || exit 1
+SCRATCH=$(mktemp -d) || exit 1
 trap 'rm -rf "$SCRATCH"' EXIT
 unset READ_SECRETS_OK CDPATH
 export HOME="$SCRATCH/home"
