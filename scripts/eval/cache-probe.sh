@@ -54,12 +54,9 @@ Usage:
 
 Every mode ends with `verdict: <word> <counts>` and a `read-ratio:` line
 (cache_read / (input + cache_read + cache_creation) over the turns used).
-Rows are deduplicated by message.id (a message streams as several rows that
-repeat one usage object) and sorted by timestamp. A forked session's file also
-holds its parent's rows, each marked forkedFrom: they only say what came before
-the fork's own first request and are never counted, so a request that
-forks copied counts once. Needs bash 3.2+ and jq.
-
+Rows are deduplicated by message.id and sorted by timestamp. Rows that a forked
+session copied from its parent (forkedFrom) are never counted, they only say
+what came before its own first request. Needs bash 3.2+ and jq.
 USAGE
   exit 64
 }
