@@ -84,7 +84,6 @@ fail() {
     broke "$1" "$2"
     if [ "$1" = tests ]; then tests_red=1; return; fi
     small_red=1
-    # One cause for each run, the gravest, so that the causes add up to the failures.
     case "$cause $1" in
         *" secret-scan" | *" leak-scan" | secret\ *) cause=secret ;;
         *" lint" | lint\ *) cause=lint ;;

@@ -413,8 +413,8 @@ function findingsOf(f: Facts, prs: Pr[], tickets: Ticket[], plain: (s: string) =
 }
 
 const HOUR_MS = 3_600_000;
-function gateRunsOf(answers: GateAnswer[], slug: string | null, now: number, reading: boolean): StatusModel["gateRuns"] {
-  const own = answers.filter((a) => slug && (a.repo === null || a.repo.toLowerCase() === slug.toLowerCase())), names = new Set(own.map((a) => a.gate));
+function gateRunsOf({ db, turns, slug }: Facts, now: number): StatusModel["gateRuns"] {
+  const reading = turns === null, own = [...(db?.gates ?? []), ...(turns ?? [])].filter((a) => slug && (a.repo === null || a.repo.toLowerCase() === slug.toLowerCase())), names = new Set(own.map((a) => a.gate));
   const span = (length: number) => {
     const out: Record<string, GateRuns> = {};
     for (const gate of names) {
@@ -686,7 +686,7 @@ export function buildStatus(f: Facts, version: string | null, now: number): { mo
     reviewFindings: findingsOf(f, openPullRequests ?? prs, tickets, plain),
     mainCi: f.mainCi === undefined ? { running: [], red: [] } : f.mainCi,
     prChecks: f.prChecks ?? null,
-    gateRuns: gateRunsOf([...(f.db?.gates ?? []), ...(f.turns ?? [])], f.slug, now, f.turns === null),
+    gateRuns: gateRunsOf(f, now),
     ...(f.jira ? { otherLive } : {}),
     shipped: shippedOf(f, now),
     way: db || f.github ? wayOf(db, prs, (key) => issues.get(key)?.title ?? null, { slug: f.slug, github: f.github, ghFresh: f.sources.github.state === "ok", ghAt: f.sources.github.at, merged: mergedPrs, plain }) : null,
