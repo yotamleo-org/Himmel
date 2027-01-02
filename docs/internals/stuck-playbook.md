@@ -150,8 +150,7 @@ in a pull request of its own.
 
 If yours is that repair you may say so; it only changes the label in the log. Put
 `Fixes-main-red: run=<red run id>` into a commit of the branch, or `suite=<name>` with the
-name of a failed job that has no spaces. The chief can write it instead:
-`bash scripts/handover/chief-kit/go.sh --fix-main-red <red run id> <pr> <full head>`. How a
+name of a failed job that has no spaces. How a
 red main is read: [ci-merge-flow.md](ci-merge-flow.md).
 
 ---

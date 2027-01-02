@@ -9,7 +9,7 @@ they almost always mean the first one.
 
 | Surface | What it is | Start it | Needs |
 |---|---|---|---|
-| Config UI | One local web app. Its top bar has three areas: Status, Configuration (Configure, Agent setup) and Telemetry (Fleet, Tool health, Cost, Health, Judges); Fleet, Tool health and Cost show only when their data is on this machine. Plus the AG-UI run view | `node scripts/himmelctl/bin.js ui` | `bun`, a terminal outside Claude |
+| Config UI | One local web app. Its top bar has three areas: Status, Configuration (Configure, Checks, Agent setup) and Telemetry (Fleet, Tool health, Cost, Health, Judges); Fleet, Tool health and Cost show only when their data is on this machine. Plus the AG-UI run view | `node scripts/himmelctl/bin.js ui` | `bun`, a terminal outside Claude |
 | Chief board | The Fleet page: the fleet, each worker's phase, what needs the chief. `board.mjs` writes only its json, `<chief doc>.board.json` | `node scripts/himmelctl/bin.js ui`, then the Fleet page | a running himmel chief |
 | Roadmap tracker | One generated HTML page: release panels and a kanban by version | `python3 scripts/handover/chief-kit/tracker.py --plan-dir <dir> --out <file>` | `python3`, the Jira mirror |
 
@@ -163,12 +163,12 @@ This is the full set of `POST` routes, each mapped to the code that handles it:
   Whether a commit must name a ticket stands under Project settings. In Project scope, use **preview** to see a dry run
   before changing **Handover root** or **luna vault path**. The old
   `#/setup` route lands on `#/config`, old `#/shift`
-  links redirect to `#/status?view=live`, and old `#/report` links redirect to `#/status?view=now`), `#/health` (one verdict:
+  links redirect to `#/status?view=live`, old `#/report` links to `#/status?view=now`, and old `#/soaks` links to `#/health`), `#/health` (one verdict:
   All clear / Needs a look / Act now, under four tiles, Checks, Usage, Scheduled jobs and Search; a tile
   opens its panel, one at a time, and Checks opens by itself only when something is wrong. The Checks panel holds
   What is broken and Every item checked as two tabs, the checks grouped by bundle; each failing row and each firing
   alert has one answer to who fixes it, and a chief row says **chief is on it** only while a chief session is live
-  (**for the chief · none running** when none is). There is no Project mode card on Health. A Trends section with
+  (**for the chief · none running** when none is). There is no Project mode card on Health. With the operator's view on, a Trends section with
   Velocity, Cost and Health cards from the weekly roll-up follows, see below; the page's project picker
   switches to another registered project or to **All my projects**, where the Shared problems (the machine, not a
   project) show once above each project worst first; a legacy Inventory stays below until its tests move), `#/toolhealth` (Tool health
@@ -194,16 +194,7 @@ This is the full set of `POST` routes, each mapped to the code that handles it:
   counts, so the Claude line shows tokens only, marked "in the phase table", and its dollars are not
   added a second time. A second line gives the full T3 total, which includes those Claude dollars, so
   don't add it to the phase table. With no T3 Code store the card is absent. The page only reads:
-  `GET /api/cost`; with no usage records it says "no data yet"), `#/soaks` (Soaks & Rollouts: every
-  soak and shadow-to-primary rollout with its target, how long it has been clean, its errors and
-  differences, its state (`running`, `errored`, `ready-to-flip` or `promoted`) and the exact next step.
-  It starts with the himmel-state shadow rollout, read through the state CLI's `status` and
-  `shadow-status` verbs, never the database, and adds the soaks listed in `~/.himmel/state/soaks.json`
-  (`HIMMEL_SOAKS_FILE` points elsewhere), each with an `id`, an optional `name`, `startedAt`,
-  `targetHours`, `errors`, `diffs`, `promoted` and `flipAction`. `HIMMEL_SOAK_TARGET_HOURS`
-  (default 24) sets the target a soak without its own uses, and the shadow rollout's target is never
-  under 24h, since himmel-state counts clean time in whole days. The feed's `summary` carries
-  `erroredCount` and `readyToFlipCount`. The page only reads: `GET /api/soaks`), `#/checks` (Checks: what each check
+  `GET /api/cost`; with no usage records it says "no data yet"), `#/checks` (Checks: what each check
   of Himmel gives you, whether it is on in the project the page was started in, an example, what to do when it stops you, what it
   does not do, how to switch it off, and how often it stopped something where that is recorded. The words come from `scripts/guardrails/checks.json`; the page only reads:
   `GET /api/checks`), `#/judges` (Judges: for each pull request, or ticket where no pull request is known, the judge's newest
@@ -227,20 +218,19 @@ This is the full set of `POST` routes, each mapped to the code that handles it:
 - **The Chief board on the Fleet page.** Start `himmelctl ui` with `HANDOVER_DIR` set, open
   the address it prints, and then `/agui/#console=<chief doc name>` in the same browser. The page then shows the
   chief's board (the `board.mjs --json` output, served read-only and redacted at the
-  token-gated `GET /api/agui/board?console=<name>`, read from the board JSON file beside the doc). **Fleet** tab: verb-led
-  rows for what needs you, and on each running row its goal, six stage dots (dispatch,
-  live, PR, ready, go, merged) and a state chip. **Trends** tab (`&tab=trends`): four cards
-  (Fleet velocity, Fleet health, Tool health, Roadmap reality), each with a recommendation
-  line and a colour legend; a milestone is a Jira fixVersion, chief cost sits beside
-  fleet cost, and Tool health carries the chief-succession row. A card opens its table in
-  the side drawer. Clicking a stage dot opens that worker's drill-in in the drawer (run header,
-  stage strip, transcript, the needs-you finding with its exact `go.sh` command). Keys: left
+  token-gated `GET /api/agui/board?console=<name>`, read from the board JSON file beside the doc). **Fleet** tab: the chief's
+  notes, verb-led rows for what needs the chief, the goal on each running row, and the incoming tickets with their place
+  in the queue. **Trends** tab (`&tab=trends`): this chief's merged workers of today with the time each stage took, and
+  where workers got stuck (failure classes, exploration before the first edit); each opens its table in
+  the side drawer. What merged today, the open pull requests by check, what needs you and the step of each running
+  ticket are on the Status page. Clicking a goal opens that worker's drill-in in the drawer (run header, six stages:
+  dispatch, live, PR, ready, go, merged, with their times, transcript, the finding for the chief with its exact `go.sh` command). Keys: left
   and right move between stages, up and down between workers, Backspace goes back, Esc closes.
   Deep link: `&k=s.<worker>.<stage>`. `GET /api/agui/brief?worker=<doc name>` returns that
   worker's handover doc as redacted text. Both routes look a doc up by name under
   `HANDOVER_DIR`, never by a path from the request.
-- **Weekly roll-up trends.** The Health page's Trends section and the top of the Fleet page's
-  Trends tab show three cards: Velocity (merges), Cost (cost per ticket) and Health (red-main
+- **Weekly roll-up trends.** With the operator's view on (`status.operatorView`, see the Status page below), the
+  Health page's Trends section and the top of the Fleet page's Trends tab show three cards: Velocity (merges), Cost (cost per ticket) and Health (red-main
   incidents). Each has a sparkline by finished week, the change against the previous week and
   the previous version, and one plain sentence such as "Faster than last week and costlier
   than last version". The server serves the roll-up read-only at `GET /api/rollup` from
@@ -248,7 +238,7 @@ This is the full set of `POST` routes, each mapped to the code that handles it:
   `python3 scripts/eval/weekly-rollup.py write`; the browser recomputes nothing, and without
   the file the section says "no data yet".
 
-- **How good are our reviewers?** The Health page shows the reviewer page the weekly judge-accuracy
+- **How good are our reviewers?** With the operator's view on, the Reviewers tab of Tool health shows the reviewer page the weekly judge-accuracy
   cadence renders: how often the codex critic, CodeRabbit and the judges are right, with ranges, the
   five open evals questions and each change with its before and after. The server serves it read-only at
   `GET /api/reviewers`: by default it builds the report with `scripts/eval/review-page.py` from the eval and
@@ -346,7 +336,8 @@ number that depends on it (with a step picked that is still being read, the grou
 count either), and asks again after two seconds.
 
 Most people see the Status page without the part that is only for the operator of an install: no **Needs you** and no bell, no
-promises, no owed proofs and no Fleet health. The server leaves these out of its answer, and Breakdown starts from the epics and areas.
+promises, no owed proofs and no Fleet health. Health has no weekly
+trends and Tool health no **Reviewers** tab then. The server leaves these out of its answer, and Breakdown starts from the epics and areas.
 `himmelctl config set status.operatorView on` switches the operator's part on; not set means off.
 
 **Needs you** (`#/status?view=needs`) shows your own list where the state database holds it: every point in its order,

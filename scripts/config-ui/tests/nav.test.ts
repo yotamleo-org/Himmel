@@ -46,7 +46,7 @@ const APP_IMPORT_STUBS: Record<string, unknown> = {
   renderHealth: () => "", verdict: () => ({ cls: "off", word: "No data" }), parseView: () => ({ mode: "project", project: null, tab: "broken", row: null }), projectVerdict: () => ({ word: "All clear" }), chiefLiveFor: () => undefined,
   renderToolHealth: () => "", toolHealthLoader: () => ({}), toolHealthHref: () => "",
   boardAddress: (q, v) => nav.boardAddress(q, v),
-  renderCost: () => "", renderChecks: () => "", renderSoaks: () => "", renderJudges: () => "", statusPage: () => ({ render: () => "", mount: () => () => {}, load: async () => {} }), newAsks: () => [], loadNeeds: async () => null, bellPanel: () => null, settingsPanel: () => null, sizeBars: () => {}, barControls: () => ({ set() {}, read() {}, stop() {} }), openArea: () => {}, shareKey: () => {}, scrollLinks: () => {}, renderAgentSetup: () => "",
+  renderCost: () => "", renderChecks: () => "", renderJudges: () => "", statusPage: () => ({ render: () => "", mount: () => () => {}, load: async () => {} }), newAsks: () => [], loadNeeds: async () => null, bellPanel: () => null, settingsPanel: () => null, sizeBars: () => {}, barControls: () => ({ set() {}, read() {}, stop() {} }), openArea: () => {}, shareKey: () => {}, scrollLinks: () => {}, renderAgentSetup: () => "",
   apiRolesDraft: () => null, render: () => "",
   settingsPage: () => ({ html: () => "", drawn() {}, load: async () => {}, route() {}, tracker: () => null }),
   fleetDot: () => ({ cls: "off", title: "" }), healthDot: () => ({ cls: "off", title: "" }), navLinks: () => [], parseLanding: () => null, railMarkup: () => "",
@@ -126,6 +126,12 @@ test("the retired Morning report page is off the rail and its routes redirect to
   }
   expect((await landedOn("#/report", "?pins=PROJ-1")).urls).toEqual(["/?pins=PROJ-1#/status?view=now"]);
   expect(parseLanding(`#t=${TOKEN}&page=report`)).toEqual({ token: TOKEN, page: "status", q: "view=now" });
+});
+
+test("an old address of Soaks & Rollouts opens Health, and the page is gone", async () => {
+  expect(PAGES.map((p) => p.id)).not.toContain("soaks");
+  for (const hash of ["#/soaks", "#/soaks?all=1"]) expect((await landedOn(hash)).urls).toEqual(["/#/health"]);
+  expect(parseLanding(`#t=${TOKEN}&page=soaks`)).toEqual({ token: TOKEN, page: "health" });
 });
 
 test("from the AG-UI pages the Configure link carries the token in the fragment", () => {
@@ -225,8 +231,8 @@ test("railItems(p) is the page ids plus the docs link for every page", () => {
 
 const AREA_PAGES = {
   status: ["status"],
-  configuration: ["config", "agentsetup"],
-  telemetry: ["fleet", "toolhealth", "cost", "health", "checks", "judges"],
+  configuration: ["config", "checks", "agentsetup"],
+  telemetry: ["fleet", "toolhealth", "cost", "health", "judges"],
 };
 const linksOf = (html: string) => [...html.matchAll(/<a [^>]*data-page="([^"]+)"[^>]*>/g)].map((m) => ({ id: m[1], hidden: / hidden\b/.test(m[0]) }));
 const shownOf = (html: string) => linksOf(html).filter((l) => !l.hidden).map((l) => l.id);
@@ -245,8 +251,8 @@ test("three areas hold every page, only the links of the open one show, none whe
     }
   }
   const run = n.railMarkup({ here: "agui", current: "run", run: RUN, layers: LAYERS });
-  expect(shownOf(run)).toEqual(["fleet", "run", "toolhealth", "cost", "health", "checks", "judges", "docs"]);
-  for (const other of ["soaks", null]) expect(areasOf(n.railMarkup({ current: other, layers: LAYERS })).find((a) => a.open)?.id).toBe("telemetry");
+  expect(shownOf(run)).toEqual(["fleet", "run", "toolhealth", "cost", "health", "judges", "docs"]);
+  for (const other of ["run", null]) expect(areasOf(n.railMarkup({ current: other, layers: LAYERS })).find((a) => a.open)?.id).toBe("telemetry");
 });
 
 test("a closed area shows the worst dot of its pages, and the open one leaves it to the links", () => {

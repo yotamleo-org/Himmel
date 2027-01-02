@@ -406,6 +406,11 @@ scripts/handover/chief-kit/test-worker-jira-status.sh	pr	trust-path
 scripts/handover/chief-kit/test-live-state.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/handover/chief-kit/test-live-subagents.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/handover/chief-kit/test-next-dispatchable.sh	local	behaviour suite, 0 catches in the 400-PR audit window
+scripts/handover/chief-kit/test-next-dispatchable-b.sh	local	behaviour suite, 0 catches in the 400-PR audit window
+scripts/handover/chief-kit/test-next-dispatchable-c.sh	local	behaviour suite, 0 catches in the 400-PR audit window
+scripts/handover/chief-kit/test-next-dispatchable-d.sh	local	behaviour suite, 0 catches in the 400-PR audit window
+scripts/handover/chief-kit/test-next-dispatchable-e.sh	local	behaviour suite, 0 catches in the 400-PR audit window
+scripts/handover/chief-kit/test-next-dispatchable-f.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/handover/chief-kit/test-ops-run.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/handover/chief-kit/test-orphan-loops.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/handover/chief-kit/test-orphan-pr-check.sh	local	behaviour suite for the open-PR gate; no audit window yet
@@ -588,9 +593,6 @@ scripts/hooks/test-block-destructive-commands-b.sh	pr	guard
 scripts/hooks/test-block-destructive-commands-c.sh	pr	guard
 scripts/hooks/test-block-destructive-commands-d.sh	pr	guard
 scripts/hooks/test-block-docker-privesc.sh	pr	guard
-scripts/hooks/test-block-edit-live-settings.sh	pr	guard
-scripts/hooks/test-block-edit-live-settings-b.sh	pr	guard
-scripts/hooks/test-block-edit-live-settings-c.sh	pr	guard
 scripts/hooks/test-block-edit-on-main.sh	pr	guard
 scripts/hooks/test-block-fork-sync-pr.sh	pr	guard
 scripts/hooks/test-block-git-stash.sh	pr	guard

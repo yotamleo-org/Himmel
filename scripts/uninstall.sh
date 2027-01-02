@@ -2395,6 +2395,7 @@ if [ "$LEDGER_OK" -eq 1 ] && [ "$HALTED" -eq 0 ] && [ "$SKIP_PLUGINS" -eq 0 ] &&
   if _ledger_owned=$(mktemp "${TMPDIR:-/tmp}/himmel-uninstall-ledger-owned.XXXXXX"); then
     trap 'prov_read_cleanup; rm -f "${_ledger_owned:-}"' EXIT
     prov_read_owned "$_ledger_owned"
+    prov_read_units --kind marketplace | jq -r 'select(.unit == "himmel" and .ours == false) | "marketplace-before\t" + .unit' | sort -u >> "$_ledger_owned"
   else
     _ledger_owned=""
     fail_step "[4/8] Claude plugins: could not create the ledger-owned handoff file"
@@ -4603,12 +4604,16 @@ if [ "$DRY_RUN" -eq 0 ]; then
     step_skipped "${M_STEP[$_mi]}" && continue
     _mp="$(strip_trailing_slash "$(m_path "$_mi")")"
     case $'\n'"$_INDEX_KEPT" in *$'\n'"$_mp"$'\n'*) continue ;; esac
-    if [ -e "$_mp" ] || [ -L "$_mp" ]; then
-      echo "  ERROR: $_mp is still present after uninstall" >&2
-      STEPS_INCOMPLETE+=("read-back: ${M_ID[$_mi]} $_mp still present")
-    else
-      echo "  verified: absent $_mp"
-    fi
+    _older=""
+    [ "${M_ID[$_mi]}" != settings-history ] || _older="$_mp.1"
+    for _rb in "$_mp" ${_older:+"$_older"}; do
+      if [ -e "$_rb" ] || [ -L "$_rb" ]; then
+        echo "  ERROR: $_rb is still present after uninstall" >&2
+        STEPS_INCOMPLETE+=("read-back: ${M_ID[$_mi]} $_rb still present")
+      else
+        echo "  verified: absent $_rb"
+      fi
+    done
   done
   if [ "${#STEPS_INCOMPLETE[@]}" -gt 0 ]; then
     echo "Uninstall INCOMPLETE — read-back found residue:" >&2
