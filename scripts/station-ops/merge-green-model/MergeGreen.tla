@@ -22,9 +22,9 @@
 (* start with a hold. The second look at the holds and the merge are one   *)
 (* too, although one question lies between: a hold set in that moment is   *)
 (* too late, as one set after the merge is.                                *)
-(* Left out: checks, trust paths and lines (they read one version and      *)
-(* change nothing), two rounds at once (the timer allows one), a stack,    *)
-(* GitHub's own merge queue.                                               *)
+(* Left out: checks, trust paths, lines and CodeRabbit's points (they read *)
+(* one version and change nothing), two rounds at once (the timer allows   *)
+(* one), a stack, GitHub's own merge queue.                                *)
 (***************************************************************************)
 EXTENDS Naturals
 

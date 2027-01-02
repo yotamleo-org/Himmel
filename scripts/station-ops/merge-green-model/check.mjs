@@ -39,11 +39,12 @@ async function drive(code, steps) {
   const W = fs.mkdtempSync(path.join(TMP, 'merge.'));
   const Q = path.join(W, 'home/.himmel/state/merge-green');
   const repo = path.join(W, 'repo/scripts/station-ops');
-  for (const d of [Q, path.join(W, 'bin'), repo]) fs.mkdirSync(d, { recursive: true });
+  for (const d of [Q, path.join(W, 'bin'), repo, path.join(W, 'repo/scripts/cr')]) fs.mkdirSync(d, { recursive: true });
   const write = (file, text, mode) => fs.writeFileSync(path.join(W, file), text, { mode });
   const read = (file) => (fs.existsSync(path.join(W, file)) ? fs.readFileSync(path.join(W, file), 'utf8') : '');
   for (const v of [1, 2]) write(`note.${v}`, `${VERSION[v]}\nreader a: none\njudge b: none\n`);
   write('github', '1\n');
+  write('repo/scripts/cr/coderabbit-green.mjs', '');
   fs.writeFileSync(path.join(Q, 'holds'), '');
   fs.copyFileSync(path.join(W, 'note.1'), path.join(Q, '7'));
   fs.copyFileSync(path.join(code, PROGRAM), path.join(repo, 'merge-green.sh'));
