@@ -23,8 +23,8 @@ git commit -qm base --allow-empty || setup_error
 git checkout -qb topic || setup_error
 git commit -qm reviewed --allow-empty || setup_error
 reviewed=$(git rev-parse HEAD) || setup_error
-mkdir -p scripts/cr scripts/lib scripts/guardrails tests || setup_error
-for f in cr/clear-review-marker.sh cr/anchor-handoff.sh cr/review-round.sh cr/ledger-amend-auth.js cr/blast-scope.cjs \
+mkdir -p scripts/cr scripts/handover scripts/lib scripts/guardrails tests || setup_error
+for f in cr/clear-review-marker.sh cr/anchor-handoff.sh cr/review-round.sh cr/ledger-amend-auth.js handover/blast-scope.cjs \
     lib/pr-head-reviewed.sh lib/chokepoint-seam-guard.sh lib/shared-branch-lock.sh lib/prim.sh lib/review-default-base.sh \
     lib/timeout-bin.sh guardrails/lib.sh; do
     cp "$tree/scripts/$f" "scripts/$f" || setup_error
