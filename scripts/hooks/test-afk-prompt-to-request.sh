@@ -24,7 +24,7 @@ T="$(cd "$T" && pwd -P)" || exit 1
 trap 'rm -rf "$T"' EXIT
 mkdir -p "$T/repo/scripts/hooks" "$T/repo/scripts/lib" "$T/bin" || exit 1
 cp "$HOOK" "$T/repo/scripts/hooks/afk-prompt-to-request.sh" 2>/dev/null
-cp "$HERE/../lib/git-clean.sh" "$T/repo/scripts/lib/git-clean.sh" || exit 1
+cp "$HERE/../lib/git-clean.sh" "$HERE/../lib/redact.sh" "$T/repo/scripts/lib/" || exit 1
 H="$T/repo/scripts/hooks/afk-prompt-to-request.sh"
 RUN="$T/repo/scripts/lib/afk-run"
 cat > "$T/repo/scripts/hooks/permission-allow-gate-shapes.sh" <<'EOF'
@@ -52,8 +52,8 @@ ON='result=mode mode=afk enabled=true run_enabled=true'
 setmode() { if [ -n "$1" ]; then printf '%s\n' "$1" > "$T/mode"; else rm -f "$T/mode"; fi; }
 
 run() {
-    jq -cn --arg tool "$1" --arg cmd "$2" --arg cwd "${3:-$T/wt}" \
-        '{hook_event_name:"PermissionRequest",session_id:"S-1",cwd:$cwd,tool_name:$tool,tool_input:{command:$cmd}}' \
+    jq -cn --arg tool "$1" --arg cmd "$2" --arg cwd "${3:-$T/wt}" --arg desc "${DESC:-}" \
+        '{hook_event_name:"PermissionRequest",session_id:"S-1",cwd:$cwd,tool_name:$tool,tool_input:({command:$cmd} + (if $desc == "" then {} else {description:$desc} end))}' \
         | AFK_PROMPT_HELPER_PROBE="${PROBE:-$T/helper}" PATH="$T/bin:$PATH" bash "$H" 2>/dev/null
 }
 msg() { printf '%s' "$1" | jq -r '.hookSpecificOutput.decision.message // empty' 2>/dev/null; }
@@ -78,25 +78,33 @@ passes() {
 echo "== run kind on: a Bash prompt is denied with the exact afk-run line =="
 setmode "$ON"
 denies_with "a plain command is named as its own argv" \
-    "$RUN --session S-1 --ticket ACME-8067 --blocked-by prompt --cwd $T/wt -- systemctl restart nginx" \
+    "$RUN --session S-1 --ticket ACME-8067 --blocked-by prompt --cwd $T/wt --why '' -- systemctl restart nginx" \
     Bash "systemctl restart nginx"
 denies_with "a command with shell syntax runs as bash -c, quoted" \
-    "$RUN --session S-1 --ticket ACME-8067 --blocked-by prompt --cwd $T/wt -- bash -c $(printf '%q' 'ls /root | head -1')" \
+    "$RUN --session S-1 --ticket ACME-8067 --blocked-by prompt --cwd $T/wt --why '' -- bash -c $(printf '%q' 'ls /root | head -1')" \
     Bash "ls /root | head -1"
 denies_with "no ticket in the branch names ticket none" \
-    "$RUN --session S-1 --ticket none --blocked-by prompt --cwd $T/nobranch -- id" \
+    "$RUN --session S-1 --ticket none --blocked-by prompt --cwd $T/nobranch --why '' -- id" \
     Bash "id" "$T/nobranch"
 denies_with "a leading assignment runs as bash -c" \
-    "$RUN --session S-1 --ticket ACME-8067 --blocked-by prompt --cwd $T/wt -- bash -c $(printf '%q' 'FOO=bar env')" \
+    "$RUN --session S-1 --ticket ACME-8067 --blocked-by prompt --cwd $T/wt --why '' -- bash -c $(printf '%q' 'FOO=bar env')" \
     Bash "FOO=bar env"
 denies_with "a shell builtin runs as bash -c" \
-    "$RUN --session S-1 --ticket ACME-8067 --blocked-by prompt --cwd $T/wt -- bash -c $(printf '%q' 'cd /work')" \
+    "$RUN --session S-1 --ticket ACME-8067 --blocked-by prompt --cwd $T/wt --why '' -- bash -c $(printf '%q' 'cd /work')" \
     Bash "cd /work"
 out="$(run Bash "id")"
 case "$(msg "$out")" in *AFK_PROMPT_TO_REQUEST_OFF=1*) ok "the deny names its bypass" ;; *) bad "the deny names its bypass (got: $out)" ;; esac
 line="$(msg "$(run Bash "ls /root | head -1")" | sed -n 1p | sed 's/^operator is AFK: file `//; s/`$//')"
-argv="$(eval "set -- $line; shift 10; printf '%s|' \"\$@\"")"
+argv="$(eval "set -- $line; shift 12; printf '%s|' \"\$@\"")"
 [ "$argv" = "bash|-c|ls /root | head -1|" ] && ok "the quoted line parses back to the exact command" || bad "the quoted line parses back to the exact command (got: $argv)"
+
+case "$(msg "$out")" in *"Write in --why"*) ok "a call without a description asks for the reason" ;; *) bad "a call without a description asks for the reason (got: $out)" ;; esac
+DESC="Restart the demo's web server" denies_with "the description goes along as the reason" \
+    "$RUN --session S-1 --ticket ACME-8067 --blocked-by prompt --cwd $T/wt --why $(printf '%q' "Restart the demo's web server") -- id" \
+    Bash "id"
+case "$(msg "$(DESC="Restart it" run Bash "id")")" in *"Write in --why"*) bad "a call with a description does not ask again" ;; *) ok "a call with a description does not ask again" ;; esac
+token="ghp_$(printf 'Q7XRk3m4p5q6W8e9T2y1U0iOpAsDfGhJkLz')"
+case "$(DESC="Push with $token" run Bash "id")" in *"$token"*) bad "a token in the description is taken out" ;; *REDACTED*) ok "a token in the description is taken out" ;; *) bad "a token in the description is taken out (no reason at all)" ;; esac
 
 echo "== everything else passes through =="
 passes "a command the gate-shapes hook allows is left to it" Bash "bash scripts/cr/review-round.sh"
@@ -122,7 +130,7 @@ grep -qx -- '-n /usr/local/libexec/himmel/afk-sudo mode -- systemctl restart ngi
     && ok "the allowlist check names the exact argv" || bad "the allowlist check names the exact argv (calls: $(cat "$T/calls"))"
 printf 'true\n' > "$T/admits"
 denies_with "an admitted command is denied with the afk-run line" \
-    "$RUN --session S-1 --ticket ACME-8067 --blocked-by prompt --cwd $T/wt -- systemctl restart nginx" \
+    "$RUN --session S-1 --ticket ACME-8067 --blocked-by prompt --cwd $T/wt --why '' -- systemctl restart nginx" \
     Bash "systemctl restart nginx"
 rm -f "$T/admits"
 passes "a helper that cannot answer the allowlist check prints nothing" Bash "systemctl restart nginx"

@@ -8,7 +8,7 @@ POLL_S=${AFK_RUN_POLL_S:-3}
 BUSY_S=${AFK_RUN_BUSY_EVERY_S:-15}
 
 usage() {
-    echo "usage: afk-run --session S --ticket T --blocked-by classifier|hook:<guard>|prompt|operator-step [--as root] [--cwd DIR] [--stdin-file F] [--why W] [--no-wait] -- ARGV..." >&2
+    echo "usage: afk-run --session S --ticket T --blocked-by classifier|hook:<guard>|prompt|operator-step [--as root] [--cwd DIR] [--stdin-file F] --why W [--no-wait] -- ARGV..." >&2
     echo "       afk-run wait <id>" >&2
     exit 2
 }
@@ -104,11 +104,11 @@ while [ $# -gt 0 ]; do
     esac
 done
 [ -n "$session" ] && [ -n "$ticket" ] && [ -n "$blocked" ] && [ $# -gt 0 ] || usage
+[[ $why =~ [^[:space:]] ]] || { echo "afk-run: refused, nothing was sent: say why with --why" >&2; exit 2; }
 [ -r "$stdin_file" ] || { echo "afk-run: cannot read --stdin-file $stdin_file" >&2; exit 2; }
 
-req=(run-request --session "$session" --ticket "$ticket" --blocked-by "$blocked" --cwd "$cwd")
+req=(run-request --session "$session" --ticket "$ticket" --blocked-by "$blocked" --cwd "$cwd" --why="$why")
 [ -z "$runas" ] || req+=(--as "$runas")
-[ -z "$why" ] || req+=(--why "$why")
 
 end=$((SECONDS + WAIT_S))
 while :; do
