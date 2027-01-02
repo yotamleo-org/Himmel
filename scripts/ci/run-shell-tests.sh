@@ -3325,7 +3325,7 @@ _suite_account() {
 ${suite_key#"$manifest_root"/}
 "*)
           _cap_alert=0
-          printf 'CAP-FAIL %s (ran %ss, cap %ss, rc=%s) — a pull-request run fails on a suite that its list names or its diff changes or impacts, when it hits its cap twice\n' \
+          printf 'CAP-FAIL %s (ran %ss, cap %ss, rc=%s) — a run of a pull request or a merge queue fails on a suite that its list names or its diff changes or impacts, when it hits its cap twice\n' \
             "$suite" "$dur" "$suite_timeout" "$rc"
           ;;
       esac

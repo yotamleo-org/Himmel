@@ -260,7 +260,7 @@ A pull request starts `pr.yml`: the three required scans, the lints of the chang
 run and retry each end on its time cap or on a timed-out row (rc 124), with no
 FAIL row of its own in either run, is a `CAP-ALERT`: `run-shell-tests.sh` prints
 the line, counts the suite `ran 0` in the shard manifest and does not fail the
-run. On a pull request GitHub's run fails on a suite that `--only-list` names,
+run. On a pull request and for an entry of a merge queue GitHub's run fails on a suite that `--only-list` names,
 and a run with `SUITE_IMPACTED_FROM_BASE` set on one the diff changes or
 impacts; a `CAP-FAIL` line names it. CI uploads the `CAP-ALERT` lines as a `cap-alerts-*`
 artifact and writes a job-summary line for each shard that raised one.
