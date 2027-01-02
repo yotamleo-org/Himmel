@@ -15,5 +15,5 @@ rc=0; is_himmel_dev_repo || rc=$?
 [ "$rc" -eq 1 ] && exit 0
 [ "${LANES_GUARD_OK:-0}" = "1" ] && { echo "→ lanes-inventory-guard: LANES_GUARD_OK=1 — skipping" >&2; exit 0; }
 
-git diff --cached --name-only | grep -x 'CLAUDE.md' >/dev/null || exit 0
+grep -xq 'CLAUDE.md' < <(git diff --cached --name-only) || exit 0
 git show ":CLAUDE.md" | node "$HERE/../lanes/check.mjs"
