@@ -386,7 +386,6 @@ _himmel_project_conf_own() {
     printf '%s' "$_po_file.local"
 }
 
-# A project that names a Jira of its own: never its address beside a key of the computer. Edits _ld_pending.
 _himmel_own_jira() {
     local _oj_key _oj_shared _oj_file _oj_line _oj_own=0 _oj_rest=()
     for _oj_key in "${_ld_pending[@]}"; do
@@ -395,7 +394,7 @@ _himmel_own_jira() {
     [ "$_oj_own" = 1 ] || return 0
     _oj_own=0
     _oj_shared=$(_himmel_project_conf)
-    for _oj_file in "$(_himmel_project_conf_own "$_oj_shared" 2>/dev/null)" "$_oj_shared"; do
+    for _oj_file in "$(_himmel_project_conf_own "$_oj_shared")" "$_oj_shared"; do
         [ -n "$_oj_file" ] && [ -f "$_oj_file" ] || continue
         while IFS= read -r _oj_line; do
             [ -z "$(_load_dotenv_trim "${_oj_line#*=}")" ] || _oj_own=1

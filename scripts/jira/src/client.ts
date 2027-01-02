@@ -90,10 +90,9 @@ export function loadEnvFile(envPath: string): void {
   if (profile) readEnvFile(profile, PROFILE_KEYS);
   readEnvFile(join(confDir, 'himmel.conf'), CONFIG_KEYS);
   if (own) readEnvFile(join(own.top, '.env'), new Set(['JIRA_PROJECT_KEY']));
-  // The saved Confluence key belongs to the saved address, not to another one of the environment.
-  const mine = (k: string): boolean => !elsewhere || !k.startsWith('CONFLUENCE_');
-  resolveFromKeyring(dirname(envPath), RESOLVED_KEYS.filter(mine));
-  readEnvFile(envPath, new Set([...DOTENV_KEYS].filter(mine)));
+  const ofSavedSite = (k: string): boolean => !elsewhere || !k.startsWith('CONFLUENCE_');
+  resolveFromKeyring(dirname(envPath), RESOLVED_KEYS.filter(ofSavedSite));
+  readEnvFile(envPath, new Set([...DOTENV_KEYS].filter(ofSavedSite)));
 }
 
 export function normalizeEnv(): void {
