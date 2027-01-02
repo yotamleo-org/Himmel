@@ -57,8 +57,7 @@ if [ "$(jq -r .decision "$t/out" 2>/dev/null)" = block ]; then ok "a turn that o
 
 echo "echo '{\"decision\":\"block\",\"reason\":\"one\"}'" > "$t/main/scripts/hooks/says-block.sh"
 echo 'exit 1' > "$t/main/scripts/hooks/fails.sh"
-node "$t/main/scripts/hooks/session-entry.mjs" "$t/main/scripts/hooks/says-block.sh" "$t/main/scripts/hooks/fails.sh" < "$t/call" > "$t/out" 2> "$t/err"
-if [ "$?" = 0 ] && [ "$(jq -r .reason "$t/out")" = one ]; then ok "a check that fails does not undo the hold of another"; else no "a check that fails does not undo the hold of another"; fi
+if node "$t/main/scripts/hooks/session-entry.mjs" "$t/main/scripts/hooks/says-block.sh" "$t/main/scripts/hooks/fails.sh" < "$t/call" > "$t/out" 2> "$t/err" && [ "$(jq -r .reason "$t/out")" = one ]; then ok "a check that fails does not undo the hold of another"; else no "a check that fails does not undo the hold of another"; fi
 
 call $'Needs you: approve the restart.'
 mkdir "$t/run/himmel-queue-lock" && touch "$t/run/himmel-queue-lock/token"
