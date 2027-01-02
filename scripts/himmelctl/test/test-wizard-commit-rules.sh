@@ -334,6 +334,19 @@ grepq "$out" 'ticket ID pattern' && fail "case8: GitHub has one form, so no patt
 grepq "$out" "would write TRACKER=github, TICKET_ID_REQUIRED=1 to .*/game/\.himmel/project\.conf" || fail "case8: the choice must go to the project: $out"
 echo "ok: case8 GitHub issues is offered only for a project on GitHub and is saved in that project"
 
+agent="$work/agent"; cp -R "$HIMMELCTL_OPERATOR_PROC" "$agent"
+printf '{"CLAUDECODE":"1"}\n' > "$agent/environ.json"
+mkdir -p "$work/h9"
+out=$(cd "$gq" && HIMMELCTL_OPERATOR_PROC="$agent" run_apply "$work/h9" '{"tracker":"local","ticketIdRequired":true}'); rc=$?
+[ "$rc" -eq 3 ] || fail "case9: an agent's install must not set the commit rules of a project (rc=$rc): $out"
+grepq "$out" 'operator-only.*env marker CLAUDECODE' || fail "case9: the refusal must name its reason: $out"
+grepq "$out" 'himmelctl config set commit.tracker local' || fail "case9: the refusal must name the command for the user: $out"
+[ ! -e "$gq/.himmel/project.conf" ] || fail "case9: the file of the project was written: $(cat "$gq/.himmel/project.conf")"
+[ -z "$(git -C "$gq" config --get himmel.trackerPrefix)" ] || fail "case9: the short name of the tickets was written"
+out=$(cd "$gq" && run_apply "$work/h9" '{"tracker":"local","ticketIdRequired":true}') || fail "case9: the same install by the user failed: $out"
+grepq "$(cat "$gq/.himmel/project.conf")" '^TRACKER=local$' || fail "case9: the user's choice must be written: $out"
+echo "ok: case9 an install started by an agent leaves the commit rules of a project to the user"
+
 echo "pending: J7 commit-msg gate row (gate honours the written keys in an adopter project)"
 
 echo "PASS: test-wizard-commit-rules.sh"

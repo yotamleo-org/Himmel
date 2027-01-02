@@ -574,7 +574,8 @@ Without `--layer` the value goes where your own value stands now, else to
 commit rules (`commit.*`) are the exception: in the folder of a project they are
 set and cleared for that project. `config list --json`
 names the places each setting allows, and marks with `operatorOnly` the ones an
-agent session cannot set. It cannot change the file of a project either.
+agent session cannot set. It cannot change the file of a project either: an
+install it starts leaves out the commit rules and names the command for you.
 
 | Path | Protected | Owner | What it holds |
 |---|---|---|---|
