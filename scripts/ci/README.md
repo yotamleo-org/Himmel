@@ -50,9 +50,14 @@ or its `test/` or `tests/` folder. This local rule also applies to files at the 
 
 `pr.yml` calls it with `PICK_WIDE=<seconds>`. Then it also starts
 
-- the tests that read or copy a changed file without naming its path: by a relative path, through a library or a
+- the tests that read or copy a changed file without naming its path: by a relative path, behind a variable (`"$DOCS/page.md"`), through a library or a
   copied folder, around a program that loads it, or around one that reads a moved file (`linked-tests.py`);
 - the `long` scans of `final-check-scans.txt` that take no longer than those seconds; the `run` rows run in the `lint` job.
+
+`linked-tests.py --unclear ""` lists the places where a test builds a path from its own folder in a way this cannot follow.
+`test-pick-tests.sh` is red when there is one. It covers shell tests. It does not see an ending that several files
+share, a variable that a function or program fills without naming the test's own folder, or a test that takes all files of a
+folder with more than 30 of them.
 
 A linked test over 5 minutes starts only when it reads, copies or names the changed file itself; otherwise the log of
 the pick says that it runs only in the full run. The check before an

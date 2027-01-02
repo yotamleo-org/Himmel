@@ -2,15 +2,21 @@
 """Prints the shell tests that read or copy a changed file without naming it by its path from the root.
 
 Usage: linked-tests.py <base or ""> <tree or ""> < changed paths   (in the repository; without <tree>: the index)
+       linked-tests.py --unclear <tree or "">   the places where a test names a file behind a variable that
+                                                this program cannot follow, so a change to it would not start the test
 One line per test: the test, the reason, and its seconds when it is left to the full run. That is a test
 longer than LONGEST that does not name the changed file. A test counts when it, a library it loads or a
 test it starts
 
 - loads the file, names it by a path relative to its own folder, or copies it; a library also by a path from the root,
+- names it behind a variable that holds a folder of the repository ("$DOCS/page.md"), or names such a folder and the file;
+  the folder may also be written out from the root ("scripts/lib", then "tool.py"),
+  or takes all files of one kind there ("$DOCS/*.md"), when they are not more than FEW,
 - copies the folder of the file; a folder that MANY tests copy counts only for a file that a program
   the test names loads, directly or through others,
 - names a program that reads a file which the range from <base> deletes or moves.
 """
+import fnmatch
 import posixpath
 import re
 import subprocess
@@ -18,6 +24,7 @@ import sys
 from collections import Counter, defaultdict
 
 MANY = 20
+FEW = 30
 LONGEST = 300
 TEST = re.compile(r"(^|/)test[-_][^/]*\.sh$")
 ASIDE = re.compile(r"(^|/)(fixtures|evidence)/")
@@ -27,6 +34,20 @@ ROOTED = re.compile(r'^\$\{?\w+\}?"?/')
 FROM_ROOT = re.compile(r'^(?!\s*#).*?\$\{?\w+\}?"?/[\w.-]+/', re.M)
 IN_ROOT = re.compile(r'\$\{?\w+\}?"?/([\w.-]+(?:/[\w.-]+)+)')
 LOADS = re.compile(r"shellcheck +source=|(^|[\s;&|{(])(\.|source)\s+\S*\.sh")
+LOADS_BESIDE = re.compile(r"(^|[\s;&|{(])(\.|source)\s+\"?\$\(dirname \S+\)\S*\.sh")
+ASSIGNED = re.compile(r"^[ \t]*(?:local |export |readonly )?([A-Za-z_]\w*)=([^\s;][^;\n]*)", re.M)
+DEFAULT = re.compile(r'^"?\$\{\w+:?-(.*?)\}"?(?:\s|;|$)')
+OWN_FOLDER = re.compile(r'dirname[^)]*(?:\$0|BASH_SOURCE|\$\{0)[^)]*\)+"?((?:/[\w.-]+)*)')
+FOLDER_OF = re.compile(r'dirname (?:-- )?"?\$\{?(\w+)\}?((?:/[\w.@-]+)*)"?\)"?((?:/[\w.-]+)*)')
+OTHER_FOLDER = re.compile(r'^"?(?:\$\(cd (?:-P |-- |-P -- )?"?)?\$\{?(\w+)\}?"?((?:/[\w.@-]+)*)"?'
+                          r'(?:(?: >/dev/null(?: 2>&1)?)? && pwd(?: -P)?\)"?)?(?:\s*(?:\|\||&&|;|#).*)?$')
+AFTER = re.compile(r'pwd(?: -P)?\)"?((?:/[\w.@-]+)+)')
+PLAIN = re.compile(r"""^["']?([\w.@-]+(?:/[\w.@-]+)+)["']?(?:\s|;|$)""")
+BEHIND = re.compile(r'\$\{?([A-Za-z_]\w*)\}?"?((?:"?/"?[\w.@*?-]+)+)')
+WRITTEN_OUT = re.compile(r"(?<![\w./@-])[\w.@-]+(?:/[\w.@-]+)+")
+FILE_NAME = re.compile(r"[\w.@-]+")
+SCRATCH = re.compile(r"mktemp|tmp_mkdir|tmpdir")
+VARIABLE = re.compile(r"\$\{?([A-Za-z_]\w*)")
 COPIES = re.compile(r"(^|[\s;&|{(])cp\s")
 COPIES_FOLDER = re.compile(r"(^|[\s;&|{(])cp\s+-[a-zA-Z]*[rRa]")
 
@@ -43,6 +64,7 @@ def lines(*args, **more):
 
 
 base, tree = sys.argv[1:]
+unclear = base == "--unclear"
 blobs = {}
 for line in lines("ls-tree", "-r", "--full-tree", tree) if tree else lines("ls-files", "-s", "--full-name", "--", ":/"):
     meta, path = line.split("\t", 1)
@@ -66,7 +88,7 @@ for path in shell:
 same_name = defaultdict(list)
 for path in blobs:
     same_name[posixpath.basename(path)].append(path)
-loads, starts, reads, copies = (defaultdict(set) for _ in range(4))
+loads, beside, starts, reads, copies = (defaultdict(set) for _ in range(5))
 for path, content in text.items():
     here = posixpath.dirname(path)
     for line in content.split("\n"):
@@ -87,6 +109,8 @@ for path, content in text.items():
                         copies[path].add(target)
                 elif load and target.endswith(".sh"):
                     loads[path].add(target)
+                elif target.endswith(".sh") and LOADS_BESIDE.search(line):
+                    beside[path].add(target)
                 elif TEST.search(target):
                     if TEST.search(path) and re.search(r"(^|[\s;&|(])(exec|bash)\s[^#]*" + re.escape(posixpath.basename(target)), line):
                         starts[path].add(target)
@@ -114,6 +138,102 @@ def closure(first, *edges):
     return seen
 
 
+def joined(folder, rest):
+    path = posixpath.normpath(posixpath.join(folder, rest.lstrip("/")))
+    return "" if path == "." else path
+
+
+def assignments(path):
+    """Each variable a script sets: its name, the variable it is built from, the part below that whose folder is meant, and what follows."""
+    for name, value in ASSIGNED.findall(text[path]):
+        default = DEFAULT.match(value)
+        value = default.group(1) if default else value
+        after = AFTER.search(value)
+        value, rest = (value[:after.start(1)] + value[after.end(1):], after.group(1)) if after else (value, "")
+        own, folder_of, behind, plain = (form.search(value) for form in (OWN_FOLDER, FOLDER_OF, OTHER_FOLDER, PLAIN))
+        if "show-toplevel" in value:
+            yield name, None, None, ""
+        elif own:
+            yield name, None, None, joined(posixpath.dirname(path), own.group(1) + rest)
+        elif folder_of:
+            yield name, folder_of.group(1), folder_of.group(2), folder_of.group(3) + rest
+        elif behind:
+            yield name, behind.group(1), None, behind.group(2) + rest
+        elif plain and (plain.group(1) in folders or plain.group(1) in blobs):
+            yield name, None, None, plain.group(1)
+        elif unclear:
+            yield name, value, None, None
+
+
+assigned = {}
+
+
+def variables(path):
+    """The paths in the repository that each variable of a script holds, and the variables built from them in a way not followed."""
+    known, lost = defaultdict(set), set()
+    for part in sorted(closure([path], loads, beside) - {path}) + [path]:
+        if part not in assigned:
+            assigned[part] = list(assignments(part)) if part in text else []
+        for name, source, below, rest in assigned[part]:
+            if rest is not None and source in lost:
+                lost.add(name)
+            elif rest is not None:
+                for start in list(known.get(source, ())) if source else [""]:
+                    found = joined(start if below is None else posixpath.dirname(joined(start, below)), rest)
+                    if not found.startswith(".."):
+                        known[name].add(found)
+            elif SCRATCH.search(source):
+                continue
+            elif "$0" in source or "BASH_SOURCE" in source or any(known.get(v) or v in lost for v in VARIABLE.findall(source)):
+                lost.add(name)
+    return known, {name for name in lost if not known.get(name)}
+
+
+changed = set() if unclear else {p for p in sys.stdin.read().splitlines() if p and not ANY_TEST.search(p) and not ASIDE.search(p)}
+readers = {}
+if base and not unclear:
+    gone = [p for p in lines("diff", "--name-only", "--no-renames", "--diff-filter=D", base, *([tree] if tree else ["--cached"]))
+            if not ANY_TEST.search(p) and not ASIDE.search(p) and not p.endswith(".md")]
+    before = Counter(posixpath.basename(p) for p in lines("ls-tree", "-r", "--full-tree", "--name-only", base)) if gone else {}
+    for path in gone:
+        name = posixpath.basename(path)
+        exact = re.compile(r"(?<![\w.-])" + re.escape(name if before[name] == 1 else path) + r"(?![\w.-])")
+        for program in text:
+            if not TEST.search(program) and exact.search(text[program]):
+                readers[program] = path
+
+ends = defaultdict(set)
+for path in blobs if unclear else ():
+    for at in range(1, path.count("/") + 1):
+        ends[path.split("/", at)[-1]].add(path)
+names_in = defaultdict(set)
+for path in blobs.keys() | changed:
+    names_in[posixpath.dirname(path)].add(posixpath.basename(path))
+doubts, wanted = [], {posixpath.basename(path) for path in changed | set(readers)}
+for path, content in text.items():
+    behind = {(name, rest.replace('"', "")) for name, rest in BEHIND.findall(content)}
+    if not unclear and not any("*" in rest for _, rest in behind) and not any(name in content for name in wanted):
+        continue
+    known, lost = variables(path)
+    places = {joined(p, rest) for name, rest in behind for p in known.get(name, ())}
+    for folder, pattern in {posixpath.split(place) for place in places if "*" in place}:
+        several = fnmatch.filter(names_in.get(folder, ()), pattern)
+        places |= {joined(folder, name) for name in several if len(several) <= FEW}
+    named_folders = places.union(*known.values(), WRITTEN_OUT.findall(content)) & folders
+    words = set(FILE_NAME.findall(content)) if named_folders else ()
+    for folder in named_folders:
+        places |= {folder + "/" + name for name in names_in[folder].intersection(words)}
+    reads[path] |= {p for p in places if p != path and (p in blobs or p in changed)}
+    for name, rest in sorted(behind) if unclear and TEST.search(path) else ():
+        end = ends[rest[1:]] if "." in rest and rest.split("/")[1] not in folders else ()
+        if name in lost and len(end) == 1 and not ASIDE.search(min(end)) and min(end) not in reads[path] and min(end) not in content:
+            doubts.append((path, "$" + name + rest, min(end)))
+if unclear:
+    for doubt in doubts:
+        print(*doubt, sep="\t")
+    sys.exit()
+
+
 def programs_named(path):
     for name in set(re.findall(r"[\w.-]+\.sh", text.get(path, ""))):
         known = [p for p in same_name[name] if p in text and not TEST.search(p)]
@@ -124,9 +244,9 @@ def programs_named(path):
 LISTED = "scripts/ci/non-test-files.txt"
 no_test = {row.split("\t")[0] for row in git("cat-file", "blob", blobs[LISTED]).decode().splitlines()} if LISTED in blobs else set()
 tests = [p for p in shell if TEST.search(p) and p not in no_test]
-parts = {t: closure([t], loads, starts) for t in tests}
+parts = {t: closure([t], loads, beside, starts) for t in tests}
 copied = {t: {folder for p in parts[t] for folder in copies[p]} for t in tests}
-popular = Counter(folder for t in tests for folder in copied[t])
+popular = Counter(folder for t in tests for folder in {f for p in closure([t], loads, starts) for f in copies[p]})
 named = {}
 
 
@@ -135,19 +255,6 @@ def programs(test):
         named[test] = {p for part in parts[test] for p in programs_named(part)}
     return named[test]
 
-
-changed = {p for p in sys.stdin.read().splitlines() if p and not ANY_TEST.search(p) and not ASIDE.search(p)}
-readers = {}
-if base:
-    gone = [p for p in lines("diff", "--name-only", "--no-renames", "--diff-filter=D", base, *([tree] if tree else ["--cached"]))
-            if not ANY_TEST.search(p) and not ASIDE.search(p) and not p.endswith(".md")]
-    before = Counter(posixpath.basename(p) for p in lines("ls-tree", "-r", "--full-tree", "--name-only", base)) if gone else {}
-    for path in gone:
-        name = posixpath.basename(path)
-        exact = re.compile(r"(?<![\w.-])" + re.escape(name if before[name] == 1 else path) + r"(?![\w.-])")
-        for program in text:
-            if not TEST.search(program) and exact.search(text[program]):
-                readers[program] = path
 
 why, by_name = {}, set()
 for test in tests:
