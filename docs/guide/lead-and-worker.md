@@ -28,17 +28,20 @@ should do and which tools it needs for exactly this task. It starts from five sh
 texts, which you can read and change: `builder`, `reader`, `judge`, `helper` and
 `designer`.
 
-A worker is a thread of its own below the chief, and you can write to it. For a short
-job the chief uses a helper inside its own thread, which you can only read.
+A worker is a thread of its own in the list of T3 Code, and you can write to it. For a
+short job the chief uses a helper inside its own thread, which you can only read.
 
 How firmly the tools are limited depends on the agent of the worker:
 
 | Worker | What is missing for it | What is only asked of it |
 |---|---|---|
 | Claude | every tool the chief did not name. A reader has no shell and no way to change a file | |
-| Codex | the web search, unless the task needs it, and agents of its own | that a reader changes nothing |
+| Codex, in a project it trusts | the web search, unless the task needs it, and agents of its own | that a reader changes nothing |
 | Gemini, Grok | nothing | everything |
 | a helper in the chief's own thread | nothing, it has the chief's tools | everything |
+
+Codex reads the settings of a folder only when you trust the project. Open
+`codex` in it once and say yes; until then nothing is missing for a Codex worker.
 
 A limit helps an agent to stay on its task. It is no lock: a worker with a shell could
 change the file that sets its tools. What stops an agent from harm are the checks of

@@ -38,7 +38,7 @@ Give only the tools the task needs:
 | looks something up | `Read, Grep, Glob, WebSearch, WebFetch` |
 | needs a skill or a tool server | the above and `Skill` or the name of the tool, `mcp__<server>__<tool>` |
 
-With Claude this is a real limit: every other tool is missing. With Codex only the web search and agents of its own are switched off, and with `other` nothing is. There "change nothing" is a request in your text. So look yourself, with `git status` and `git log`, whether a reader left something behind.
+With Claude this is a real limit: every other tool is missing. With Codex only the web search and agents of its own are switched off, and only in a project it trusts; and with `other` nothing is. There "change nothing" is a request in your text. So look yourself, with `git status` and `git log`, whether a reader left something behind.
 
 **For a short job: a helper of your own** (the Agent tool, or `delegate_task`). It costs no folder, but it has your tools, and the user can read it and not write to it.
 
