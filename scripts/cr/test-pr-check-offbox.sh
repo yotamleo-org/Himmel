@@ -477,7 +477,7 @@ esac'
     swap "$client" 'eval "home=~$user"' 'home=$OFFBOX_TEST_HOME'
     swap "$client" '$(node "${BASH_SOURCE[0]%/*}/../lib/policy-home.cjs" path)' '$OFFBOX_TEST_HOME/.himmel/config.json'
     swap "$client" '"PATH=/usr/local/bin:' '"PATH=$home/.local/bin:/usr/local/bin:'
-    swap "$client" '[ "$alive" = 0 ] || sleep 1' '[ "$alive" = 0 ] || sleep 0.1'
+    swap "$client" 'rest() { read -r -t 1 <>"$tmp/tick" || :; }' 'rest() { sleep 0.1; }'
     swap "$ANCHOR/scripts/vm/google/google-pool.sh" $'        sleep 1\n        n=$((n + 1))' $'        sleep 0.1\n        n=$((n + 1))'
     swap "$ANCHOR/scripts/vm/google/google-pool.sh" 'while IFS= read -r -t 120 _' 'while IFS= read -r -t 30 _'
     swap "$keeper" 'PATH=/usr/local/sbin:' "PATH=$WORK/stand-ins/login:/usr/local/sbin:"
@@ -590,7 +590,8 @@ case_relay_starts_nothing() {
         export tmp="$pool" pool_pid=none rounds=0
         eval "$(sed -n '/^plain()/p; /^relay() {/,/^}/p' "$CLIENT")"
         for name in wc sed grep tr cut awk head tail cat; do eval "$name() { echo $name >>\"$pool/starts\"; command $name \"\$@\"; }"; done
-        eval 'sleep() {
+        eval 'sleep() { echo sleep >>"$pool/starts"; rest; }
+        rest() {
             rounds=$((rounds + 1))
             echo >>"$pool/rounds"
             case "$rounds" in
@@ -1913,8 +1914,24 @@ case_nothing_leaves() {
     git -C "$ANCHOR" reset -q --hard HEAD~1
     echo '# changed' >>"$ANCHOR/scripts/ci/suite-reasons.tsv"
     ask google
-    check "nothing-leaves: changed files in use" nothing 75 "the himmel copy in use has changed files, first  M scripts/ci/suite-reasons.tsv"
+    check "nothing-leaves: changed files in use" nothing 75 "the himmel copy in use has changed or staged files:  M scripts/ci/suite-reasons.tsv -> in $ANCHOR run git restore --staged . (it deletes no file), then git stash if a file is still changed"
     git -C "$ANCHOR" checkout -q -- .
+    for n in 1 2 3 4 5 6 7; do echo loose >"$ANCHOR/loose-$n"; done
+    git -C "$ANCHOR" add loose-1 loose-2 loose-3 loose-4 loose-5 loose-6 loose-7
+    ask google
+    check "nothing-leaves: staged files in use are named" nothing 75 "the himmel copy in use has changed or staged files: A  loose-1, A  loose-2, A  loose-3, A  loose-4, A  loose-5 and 2 more -> in $ANCHOR run git restore --staged . (it deletes no file), then git stash if a file is still changed"
+    git -C "$ANCHOR" restore --staged .
+    long=$(printf 'x%.0s' $(seq 240))
+    for n in 1 2; do echo long >"$ANCHOR/long-$n$long"; done
+    mkdir "$ANCHOR/a$long" && echo long >"$ANCHOR/a$long/b$long"
+    git -C "$ANCHOR" add "a$long"
+    ask google
+    check "nothing-leaves: a name that does not fit is counted" nothing 75 "the himmel copy in use has changed or staged files: 1 with long names -> in $ANCHOR run git restore --staged . (it deletes no file), then git stash if a file is still changed"
+    git -C "$ANCHOR" restore --staged .
+    git -C "$ANCHOR" add "long-1$long" "long-2$long"
+    ask google
+    check "nothing-leaves: long names are whole or counted" nothing 75 "the himmel copy in use has changed or staged files: A  long-1$long and 1 more -> in $ANCHOR run git restore --staged . (it deletes no file), then git stash if a file is still changed"
+    git -C "$ANCHOR" restore --staged .
     printf 'shell\n' >"$CASE/jobs"
     ask google
     check "nothing-leaves: a malformed list of jobs" nothing 75 "the jobs are malformed"
@@ -1923,6 +1940,13 @@ case_nothing_leaves() {
     ask google
     check "nothing-leaves: a fenced path has a code of its own" test "$rc" = 4
     check "nothing-leaves: no call" asked 0 0
+}
+case_loose_files() {
+    stand_in_pools
+    jobs_are ok
+    echo loose >"$ANCHOR/loose"
+    ask google
+    check "loose-files: a loose file in the copy in use stops nothing" test "$rc" = 0
 }
 case_foreign_code() {
     local n
@@ -3529,7 +3553,7 @@ case_real_boat_program() {
 }
 
 STATION_CASES="relay-starts-nothing raw-kept all-busy list-broken raw-kept-patched listed change-over left-out-no-start replay-job shipped-rows-are-sent recorded-session broken-logs start-refused test-variable-refused order code-against-log boat-hours
-left-out-boat-only foreign-code deny-list left-out-answers result-argument-refused raw-key-named rows-are-sound suite-missing plain-script-sign stopped-early-signs js-logs commands-end log-too-large skips fast-record limit-cut late-loss
+left-out-boat-only loose-files foreign-code deny-list left-out-answers result-argument-refused raw-key-named rows-are-sound suite-missing plain-script-sign stopped-early-signs js-logs commands-end log-too-large skips fast-record limit-cut late-loss
 boat-not-measured tests-here nothing-leaves off-is-silent batch-named-second env-does-not-enable symlinked-config-is-off login-in-origin branch-row-ignored fenced-quoted-name diff-fails place account-setting second-try
 left-out-setting lint-at-setting"
 STATION_ALONE_CASES="real-account-setting"

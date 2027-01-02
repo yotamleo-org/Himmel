@@ -60,10 +60,9 @@ test('a fault in the described code is broken and names the failed assertion', (
   assert.match(r.out, /^::error .*thing: BROKEN: .*FAIL thing is not good/m);
 });
 
-test('no Java, a model of older code and a model that shows a known fault are not checked, each with its reason', (t) => {
+test('no Java and a model that shows a known fault are not checked, each with its reason', (t) => {
   const cases = [
     [{ java: '/nonexistent/java' }, /does not run/],
-    [{ model: { synced: { commit: '0'.repeat(40), blobs: [{ path: 'thing.sh', blob: 'f'.repeat(40) }] } } }, /matched to older code/],
     [{ model: { controls: [] } }, /no planted control/],
   ];
   for (const [options, why] of cases) {
@@ -77,6 +76,29 @@ test('no Java, a model of older code and a model that shows a known fault are no
     assert.equal(fails.last, 'said=unchecked', fails.out);
     assert.match(fails.out, /NOT CHECKED: the model checker gave no full result; .*FAIL thing is not good/);
   }
+});
+
+const OLDER = { synced: { commit: '0'.repeat(40), blobs: [{ path: 'thing.sh', blob: 'f'.repeat(40) }] } };
+
+test('a model left behind by the change is old: the run names the files and the command, and a fault in the code still wins', (t) => {
+  const old = change(t, SAME, { model: OLDER })('run');
+  assert.equal(old.last, 'said=old', old.out);
+  assert.match(old.out, /^::error .*thing: OLD: its code has moved: thing\.sh\. .*qa-model-replay\.mjs sync --model thing/m);
+  const broken = change(t, BAD, { model: OLDER })('run');
+  assert.equal(broken.last, 'said=broken', broken.out);
+  for (const options of [{ java: '/nonexistent/java' }, { control: 'holds' }]) {
+    const noResult = change(t, BAD, { ...options, model: OLDER })('run');
+    assert.equal(noResult.last, 'said=old', noResult.out);
+  }
+});
+
+test('a model kept elsewhere is named, and does not hide the answer of the ones that ran', (t) => {
+  const sum = 'a'.repeat(64);
+  const outside = { spec: 'model/M.tla', config: 'model/M.cfg', controls: [], sha256: ['model/M.tla', 'model/M.cfg'].map((path) => ({ path, sha256: sum })) };
+  const check = [{ id: 'path', sources: ['deep/'], cmd: ['bash', '-c', 'exit 0'] }];
+  const r = change(t, { ...SAME, 'deep/a.mjs': 'x' }, { model: outside, checks: check })('run');
+  assert.equal(r.last, 'said=clear', r.out);
+  assert.match(r.out, /^::warning .*thing: NOT CHECKED: its model is not in this repository/m);
 });
 
 test('a model without a replay, or one kept outside the repository, starts no machine and is named', (t) => {
@@ -95,9 +117,9 @@ test('an edited entry of the registry is run although no described file changed'
   assert.equal(go('run').last, 'said=clear');
 });
 
-test('a check that follows the path: 0 is clear, 1 is broken, 2, 3 or a signal is not checked, and broken wins', (t) => {
+test('a check that follows the path: 0 is clear, 1 is broken, 4 is old, 2, 3 or a signal is not checked, and broken wins', (t) => {
   const check = (end) => [{ id: 'path', sources: ['deep/'], cmd: ['bash', '-c', `echo 'FAIL - the real code lets it through'; ${end}`] }];
-  for (const [end, said] of [['exit 0', 'clear'], ['exit 1', 'broken'], ['exit 2', 'unchecked'], ['exit 3', 'unchecked'], ['kill -9 $$', 'unchecked']]) {
+  for (const [end, said] of [['exit 0', 'clear'], ['exit 1', 'broken'], ['exit 4', 'old'], ['exit 2', 'unchecked'], ['exit 3', 'unchecked'], ['kill -9 $$', 'unchecked']]) {
     const go = change(t, { 'deep/a.mjs': 'x' }, { checks: check(end) });
     assert.equal(go('pick').last, 'models=true');
     const r = go('run');
@@ -118,6 +140,9 @@ test('a change that takes a model or a check out of the registry does not get aw
   const elsewhere = { commit: '0'.repeat(40), blobs: [{ path: 'else.sh', blob: 'f'.repeat(40) }] };
   const cut = change(t, { ...SAME, 'deep/a.mjs': 'x' }, { checks: [check], entries: (reg) => ({ models: [{ ...reg.models[0], synced: elsewhere }] }) })('run');
   assert.match(cut.out, /^::warning .*thing: NOT CHECKED: this change takes a file it touches off its list/m);
+  const away = change(t, edit, { checks: [check], entries: (reg) => ({ models: [{ ...reg.models[0], spec: 'else/M.tla', sha256: [...reg.models[0].sha256, { path: 'else/M.tla', sha256: 'a'.repeat(64) }] }] }) })('run');
+  assert.equal(away.last, 'said=unchecked', away.out);
+  assert.match(away.out, /^::warning .*thing: NOT CHECKED: this change moves its model out of the repository/m);
 });
 
 function javaThat(t, lines) {
@@ -166,7 +191,7 @@ test('the pull request run asks for the models, and only clear makes the job "fo
   assert.match(job('model-run'), /\n    if: \$\{\{ needs\.pick\.outputs\.models == 'true' && github\.event_name != 'merge_group' \}\}\n/);
   assert.match(job('model-run'), /id: run\n +run: node scripts\/qa\/qa-pr-models\.mjs run --base HEAD\^1 --head HEAD --require-box\n/);
   assert.match(job('model-run'), /said: \$\{\{ steps\.run\.outputs\.said \}\}/);
-  assert.match(job('models'), /\n    if: \$\{\{ needs\.model-run\.outputs\.said == 'clear' \|\| needs\.model-run\.outputs\.said == 'broken' \}\}\n/);
+  assert.match(job('models'), /\n    if: \$\{\{ needs\.model-run\.outputs\.said == 'clear' \|\| needs\.model-run\.outputs\.said == 'broken' \|\| needs\.model-run\.outputs\.said == 'old' \}\}\n/);
   const gate = job('models').match(/\n {10}(\[ .*)\n/)[1];
-  for (const [said, status] of [['clear', 0], ['broken', 1]]) assert.equal(spawnSync('bash', ['-ec', gate], { env: { ...process.env, SAID: said } }).status, status);
+  for (const [said, status] of [['clear', 0], ['broken', 1], ['old', 1]]) assert.equal(spawnSync('bash', ['-ec', gate], { env: { ...process.env, SAID: said } }).status, status);
 });

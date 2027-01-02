@@ -28,11 +28,12 @@ EOF
 fi
 
 repo=$t/repo
-mkdir -p "$repo/scripts/handover" "$repo/scripts/ci" "$repo/scripts/x" "$repo/scripts/guardrails" "$repo/docs" "$repo/marketplace/plugins/x/skills/y" "$repo/.github/workflows"
+mkdir -p "$repo/scripts/handover" "$repo/scripts/ci" "$repo/scripts/x" "$repo/scripts/guardrails" "$repo/scripts/docs" "$repo/docs" "$repo/marketplace/plugins/x/skills/y" "$repo/.github/workflows"
 cp -R "$root/scripts/lint" "$root/scripts/lib" "$root/scripts/hooks" "$repo/scripts/"
 cp "$root/.pre-commit-config.yaml" "$repo/" && cp "$root/scripts/handover/platform-dropped.re" "$repo/scripts/handover/"
 cp "$root/scripts/ci/lint-changed.sh" "$root/scripts/ci/check-test-ratchet.sh" "$root/scripts/ci/check-hardcoded-env-values.sh" "$root/scripts/ci/hardcoded-env-values-allow.txt" "$root/scripts/ci/suite-tiers.tsv" "$repo/scripts/ci/"
 cp "$root/scripts/guardrails/check-git-env-scrub.sh" "$repo/scripts/guardrails/"
+cp "$root/scripts/docs/pages-for-change.py" "$repo/scripts/docs/"
 cat > "$repo/scripts/lint/check-test-honesty.sh" <<'EOF'
 #!/usr/bin/env bash
 echo "asked: $*"
@@ -66,6 +67,9 @@ git status
 EOF
 git add -A && git commit -qm clean || exit 2
 lints main && [ "$(grep -c '^PASS ' "$t/out")" = 20 ]; say $? "a clean change passes the 20 lints"
+
+git checkout -q -b pages main && cp scripts/x/a.sh scripts/uninstall.sh && git add -A && git commit -qm pages || exit 2
+lints main && grep -qF 'docs/setup/uninstall.md: describes scripts/uninstall.sh' "$t/out"; say $? "a change gets the names of the user pages to read, and stays green"
 
 git checkout -q -b faults main || exit 2
 key=HIMMEL
