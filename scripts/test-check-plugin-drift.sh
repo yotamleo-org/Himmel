@@ -104,16 +104,20 @@ assert qmd['fork']['upstream_repo'] == 'https://github.com/tobi/qmd.git'
 assert qmd['fork']['pin_file'] == 'scripts/lib/qmd-bin.sh'
 assert 'version_pin' not in qmd
 
-# Every copy of others' work names a commit or version that the watch compares,
+# Every record of a copy names the commit of an entry that watches its path,
 # or a name that the registry leaves out with a reason.
-pins = {e.get('pinned_commit') or e.get('synced_base') for e in entries.values()} | {u.get('ref') for u in ups.values() if isinstance(u, dict)}
+files = lambda *args: subprocess.run(['git', '-C', str(root), *args], capture_output=True, text=True, check=True).stdout.split()
+copies = files('ls-files', '*VENDORED.md') + files('grep', '-l', 'Vendored, pinned to a commit', '--', '.claude', ':!*VENDORED.md')
+assert len(copies) >= 11, copies
+refs = {u['ref'] for u in ups.values() if isinstance(u, dict) and u.get('ref')}
 left_out = [row['name'] for row in reg['coverage_audit']['skips']]
-copies = [f for f in subprocess.run(['git', '-C', str(root), 'grep', '-lE', 'Vendored, pinned to a commit|^# .*[Vv]endor', '--', '.claude', '*VENDORED.md'],
-                                    capture_output=True, text=True, check=True).stdout.split()]
-assert len(copies) >= 9, copies
 for copy in copies:
     text = (root / copy).read_text(encoding='utf-8')
-    assert any(p in text for p in pins if p and len(p) == 40) or any(n in text for n in left_out), copy + ' names no pin of the watch'
+    watched = any(e.get('pinned_commit') and e['pinned_commit'] in text and (not e.get('paths') or any(p in text for p in e['paths'])) for e in entries.values())
+    assert watched or any(r in text for r in refs) or any(n in text for n in left_out), copy + ' names no commit and path of the watch'
+pstack = [p for e in entries.values() if e.get('tracked_repo') == 'cursor/plugins' for p in e['paths']]
+for name in json.loads((root / 'marketplace/plugins/pstack/vendor-hashes.json').read_text(encoding='utf-8'))['files']:
+    assert any(('pstack/' + name + '/').startswith(p + '/') for p in pstack), 'pstack/' + name + ' is carried and not watched'
 # Forks himmel does not use are excluded from the drift inventory.
 excluded = {f['fork_repo'] for f in reg.get('forks', []) if f.get('exclude') is True}
 for fork in ('yotamleo-org/core', 'yotamleo-org/home-assistant.io', 'yotamleo-org/graphify', 'yotamleo-org/hermes-agent'):

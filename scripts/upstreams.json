@@ -218,6 +218,8 @@
       "tracked_repo": "cursor/plugins",
       "pinned_commit": "0b46ec399d55f2829e88822998f53b84944837d3",
       "paths": [
+        "pstack/LICENSE",
+        "pstack/docs/harness/claude-code.md",
         "pstack/skills/arena",
         "pstack/skills/benchmark-checklist",
         "pstack/skills/blast-radius",
