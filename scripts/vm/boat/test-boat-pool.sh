@@ -110,7 +110,7 @@ pool() {
         HIMMEL_BOAT_CLOCK="$CASE/clock" ${EXTRA_ENV:+"$EXTRA_ENV"} "$SHELL_UNDER_TEST" "$POOL_SH" ${verb:+"$verb"} ${fixed[@]+"${fixed[@]}"} "$@" >"$CASE/${LOG:-}out" 2>"$CASE/${LOG:-}err"
     rc=$?
 }
-run() { pool run --billed --worktree "$WT" "$@"; }
+run() { pool run --billed --again --worktree "$WT" "$@"; }
 payload() { pool run --billed --payload "$CASE/payload" "$@"; }
 payload_case() {
     new_case "$1"
@@ -1618,7 +1618,7 @@ payloads() {
     echo two >"$CASE/payload/two.txt"
     payload -- sh -c 'cat two.txt; ls -A'
     check "payload-runs: a second payload reuses the sandbox" said "reused bx_fake1 (0 starts)"
-    check "payload-runs: it finds only its own files" test "$(cat "$CASE/out")" = "$(printf 'two\ntwo.txt')"
+    check "payload-runs: it finds only its own files" test "$(jq -r .stdout "$CASE/out")" = "$(printf 'two\ntwo.txt')"
 
     run -- true
     check "payload-own-sandbox: a worktree run after a payload run starts its own" said "started bx_fake2"
@@ -3114,6 +3114,134 @@ paid20_rows() {
     check "c2: a small machine counts half" rc_is 0
 }
 
+cut_rows() {
+    long_run() { printf '%s\n' "echo one; echo two; echo warn >&2; echo x >>'$CASE/started'; exit 7"; }
+    echo "== a run whose connection breaks is read again =="
+    starts() { wc -l <"$CASE/started" | tr -d ' '; }
+    new_case cut-twice
+    : >"$F/frames"
+    echo 2 >"$F/cuts"
+    run -- bash -c "$(long_run)"
+    check "cut twice: the run's own code" rc_is 7
+    check "cut twice: the whole output once" test "$(cat "$CASE/out")" = $'one\ntwo'
+    check "cut twice: its error output" said warn
+    check "cut twice: started once" test "$(starts)" = 1
+    check "cut twice: one machine" calls_are new 1
+    check "cut twice: the machine is free again" state_is '[.sandboxes[].busy] | tostring' '[null]'
+
+    new_case ends-141
+    : >"$F/frames"
+    run -- bash -c 'echo one; exit 141'
+    check "a command that ends with 141: its code" rc_is 141
+    check "a command that ends with 141: nothing is read again" not_said "connection"
+
+    new_case time-is-up
+    wrap_boat <<SH
+#!/usr/bin/env bash
+if [[ "\$1 \$*" == "exec "*" too-slow" ]]; then echo '{"exitCode":143,"timedOut":true,"stdout":"part","stderr":""}'; exit 143; fi
+if [[ "\$1 \$*" == "exec "*" too-slow-by-far" ]]; then
+    echo '{"processId":5,"stderrOffset":0,"stdoutOffset":0,"type":"attached"}'
+    echo '{"data":"part","nextOffset":4,"type":"stdout"}'
+    echo '{"exitCode":143,"signal":"SIGTERM","status":"exited","stderrOffset":0,"stdoutOffset":4,"type":"exit"}'
+    exit 124
+fi
+exec "$CASE/bin/boat.real" "\$@"
+SH
+    run --timeout 60 -- too-slow
+    check "a command stopped at its time limit: exit 124" rc_is 124
+    check "a command stopped at its time limit: its output so far" printed part
+    run --timeout 601 -- too-slow-by-far
+    check "a command stopped at a limit over ten minutes: exit 124" rc_is 124
+    check "a command stopped at a limit over ten minutes: its output so far" printed part
+
+    new_case no-code
+    wrap_boat <<SH
+#!/usr/bin/env bash
+if [[ "\$1 \$*" == "exec "*" killed-there" ]]; then echo '{"exitCode":null,"signal":"SIGKILL","status":"exited","type":"exit"}'; exit 0; fi
+exec "$CASE/bin/boat.real" "\$@"
+SH
+    run -- killed-there
+    check "a run that ended without an exit code is not green" rc_is 125
+
+    new_case cut-payload
+    mkdir "$CASE/payload" && echo one >"$CASE/payload/one.txt"
+    : >"$F/frames"
+    echo 1 >"$F/cuts"
+    payload -- sh -c 'cat one.txt'
+    check "a cut upload run: exit 0" rc_is 0
+    check "a cut upload run: every line can be read, the output stands there once" test "$(jq -rj 'select(.type == "stdout") | .data' "$CASE/out")" = one
+
+    new_case cut-lost
+    : >"$F/frames"
+    echo 1 >"$F/cuts"
+    : >"$F/lost"
+    run -- bash -c "$(long_run)"
+    check "a run that is gone: no result" rc_is 125
+    check "a run that is gone: it is said" said "gave no result"
+    check "a run that is gone: not started again" test "$(starts)" = 1
+    check "a run that is gone: its machine is deleted" gone bx_fake1
+
+    new_case cut-for-good
+    : >"$F/frames"
+    echo 1000000 >"$F/cuts"
+    run --timeout 601 -- bash -c "$(long_run)"
+    check "never read again in its time: no result" rc_is 125
+    check "never read again in its time: its machine is deleted" gone bx_fake1
+}
+green_rows() {
+    local execs=0
+    echo "== a green run answers for the same files =="
+    new_case green-again
+    git -C "$WT" clean -fdq
+    ask() { pool run --billed --worktree "$WT" "$@"; }
+    answers() {
+        check "$1: answered from the first run" said "already green: commit "
+        check "$1: nothing is run" calls_are exec "$execs"
+        check "$1: the same output" test "$(cat "$CASE/out")" = alpha
+        check "$1: exit 0" rc_is 0
+    }
+    runs() {
+        check "$1: a machine runs it" test "$(calls exec)" -gt "$execs"
+        check "$1: no old answer" not_said "already green"
+        execs="$(calls exec)"
+    }
+    commit() { git -C "$WT" -c user.name=t -c user.email=t@localhost commit -q "$@"; }
+    ask -- cat a.txt; runs "the first run"
+    ask -- cat a.txt; answers "the same call again"
+    ask -- cat b.txt; runs "another command"
+    ask --again -- cat a.txt; runs "--again"
+    commit --allow-empty -m words
+    ask -- cat a.txt; answers "a commit with the same files"
+    echo more >>"$WT/b.txt"
+    ask -- cat a.txt; runs "an uncommitted line"
+    commit -am line
+    ask -- cat a.txt; runs "a changed file"
+    ask -- sh -c "! test -e '$CASE/broken'"; runs "a test that can turn red"
+    : >"$CASE/broken"
+    ask --again -- sh -c "! test -e '$CASE/broken'"; runs "it turns red"
+    check "it turns red: its code" rc_is 1
+    ask -- sh -c "! test -e '$CASE/broken'"; runs "after the red run the old green one is gone"
+    touch -t 202601010000 "$CASE"/pool/green/*
+    ask -- cat a.txt; runs "a green run older than a week"
+    ask -- bash scripts/t/test-red.sh; runs "a red run"
+    check "a red run: its code" rc_is 7
+    ask -- bash scripts/t/test-red.sh; runs "a red run again"
+    check "a red run again: its code" rc_is 7
+    pool run --billed --payload "$WT/scripts/t" -- true; runs "an upload"
+    pool run --billed --payload "$WT/scripts/t" -- true; runs "the same upload again"
+
+    new_case green-cut
+    execs=0
+    wrap_boat <<SH
+#!/usr/bin/env bash
+[[ "\$1 \$*" == "exec "*" cat a.txt" ]] || exec "$CASE/bin/boat.real" "\$@"
+"$CASE/bin/boat.real" "\$@" | jq -c '.stdoutTruncated = true'
+SH
+    ask -- cat a.txt; runs "output that Boat cut"
+    check "output that Boat cut: it is said" said "the output is not whole: Boat cut it"
+    check "output that Boat cut: what came is printed" printed alpha
+    ask -- cat a.txt; runs "output that Boat cut is never kept"
+}
 warm_rows() {
     local busy
     echo "== warm machines are used while starts are short =="
@@ -3125,6 +3253,15 @@ warm_rows() {
     run -- true
     check "a stopped machine that may not be woken: the run succeeds" rc_is 0
     check "a stopped machine that may not be woken: the warm one is used" said "reused bx_fake2 (0 starts)"
+
+    new_case warm-before-asleep
+    pool acquire --billed --count 2
+    remote_state stopped
+    edit_state '.sandboxes |= map(if .id == "bx_fake1" then .last_used += 1 else . end)'
+    run -- true
+    check "one asleep, one awake, starts left: the awake one is used" said "reused bx_fake2 (0 starts)"
+    check "one asleep, one awake, starts left: nothing is woken" calls_are resume 0
+    check "one asleep, one awake, starts left: no start is booked" state_is '.starts | length' 2
 
     new_case warm-busy
     pool acquire --billed
@@ -3989,7 +4126,11 @@ SH
     check "a Mac, an older instabox program: what to do" said "run: instabox update"
     check "a Mac refused: nothing was started" test "$(mac_starts)" = 0
     echo 'flags: --per-minute' >"$F/help"
-    run --mac -- true
+    run -- true
+    pool run --billed --worktree "$WT" -- true
+    check "the same call on Linux: answered from its green run" said "already green"
+    pool run --billed --mac --worktree "$WT" -- true
+    check "a Mac: a green run on Linux does not answer for it" not_said "already green"
     check "a Mac: the run succeeds" rc_is 0
     check "a Mac: from its own image, by the minute, with a fixed end" grep -qE '^create --name pool-[^ ]+ --org demo --snapshot my-mac --per-minute --max-run-minutes 13 --delete-after 18m ' "$F/second"
     check "a Mac: the work folder is in the home folder it names" grep -q -- '--cwd /mac-home/pool-' "$F/second"
@@ -4297,6 +4438,9 @@ SH
     check "model key: InstaBox takes the run although Boat comes first and is free" said "provider=instabox"
     check "model key: the machine gets that secret alone" grep -qE '^create .*--no-vault --secrets OPENROUTER_TEST_API_KEY ' "$F/second"
     check "model key: Boat is never called" no_calls
+    pool run --billed --model-key --pool key --worktree "$WT" -- true
+    check "model key: a live model is asked again, no old green run answers" not_said "already green"
+    check "model key again: the run succeeds" rc_is 0
     for bad in '.items = []' '.items += .items' '.items[0].delivery = "env"' '.items[0].hosts = ["openrouter.ai","example.com"]'; do
         jq "$bad" <<<"$secret" >"$F/secrets"
         : >"$F/second"
@@ -4611,6 +4755,8 @@ FAKE
 if [ -z "$groups" ]; then
     paid20_rows
     warm_rows
+    cut_rows
+    green_rows
 elif [ "$groups" = compat ]; then
     second_service
     one_answer

@@ -16,7 +16,7 @@ THREAD_TOOL="mcp__t3-code__t3_thread_send"
 R="$T/repo"
 mkdir -p "$R/scripts/t3" "$R/docs/decisions" "$R/docs/release" "$R/docs/migration" "$R/pkg/fixtures" "$R/scripts/eval/x/results" \
     "$R/scripts/eval/prose-ablation/marks" "$R/scripts/evidence/drivers/himmel" "$R/scripts/ci" "$R/scripts/lint"
-sed 's/^ACTIVE_ROWS=""$/ACTIVE_ROWS="M2 M5a"/' "$SUITE" > "$R/scripts/t3/test-message-channels.sh"
+sed 's/^ACTIVE_ROWS=".*"$/ACTIVE_ROWS="M2 M5a"/' "$SUITE" > "$R/scripts/t3/test-message-channels.sh"
 echo "use $TOKEN here" > "$R/live.sh"
 for f in CHANGELOG.md docs/decisions/d1.md docs/release/v1-notes.md docs/migration/renamed-identifiers.md pkg/fixtures/a.txt \
     scripts/eval/x/results/r.txt scripts/eval/prose-ablation/marks/m.txt scripts/evidence/drivers/himmel/1.sh \
@@ -42,12 +42,16 @@ if [ "$rc" = 0 ] && [ "$list" = "field.txt live.sh " ]; then ok "--list names th
 
 cp "$SUITE" "$R/shipped.sh"
 out="$(cd "$R" && bash shipped.sh 2>&1)"; rc=$?
-if [ "$rc" = 0 ]; then ok "the shipped suite has no active rows and passes"; else bad "shipped suite rc=$rc ($out)"; fi
+if [ "$rc" = 0 ]; then ok "the shipped suite passes where no removed program is named"; else bad "shipped suite rc=$rc ($out)"; fi
+
+echo "bash inbox-send.sh x" > "$R/old.sh"; git -C "$R" add old.sh
+out="$(cd "$R" && bash shipped.sh 2>&1)"; rc=$?
+if [ "$rc" = 1 ] && grep -qx 'HIT M11 old.sh:1' <<<"$out"; then ok "the shipped suite names a caller of a removed program"; else bad "shipped suite with a caller rc=$rc ($out)"; fi
 
 (cd "$R" && bash scripts/t3/test-message-channels.sh --list M99 >/dev/null 2>&1); rc=$?
 if [ "$rc" = 2 ]; then ok "--list of an unknown row exits 2"; else bad "unknown row rc=$rc"; fi
 
-sed -e "s/^row M2 .*/row M2 '('/" -e 's/^ACTIVE_ROWS=""$/ACTIVE_ROWS="M2"/' "$SUITE" > "$R/broken.sh"
+sed -e "s/^row M2 .*/row M2 '('/" -e 's/^ACTIVE_ROWS=".*"$/ACTIVE_ROWS="M2"/' "$SUITE" > "$R/broken.sh"
 for mode in "" --count --list; do
     out="$(cd "$R" && bash broken.sh ${mode:+"$mode"} 2>/dev/null)"; rc=$?
     if [ "$rc" = 2 ]; then ok "a failed search is no zero count (${mode:-check})"; else bad "failed search ${mode:-check} rc=$rc ($out)"; fi
