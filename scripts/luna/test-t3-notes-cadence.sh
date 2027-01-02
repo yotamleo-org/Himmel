@@ -22,6 +22,7 @@ unset CLAUDE_CODE_ENTRYPOINT CLAUDE_PROJECT_DIR LUNA_VAULT_PATH CLAUDE_END_SESSI
 : > "$GIT_CONFIG_GLOBAL"
 STATE="$HOME/.himmel/state/t3-session-notes"
 V="$TMP/vault"
+ALL="t-antigravity t-claudeAgent t-codex t-grok t-opencode t-side "
 mkdir -p "$HOME" "$TMP/bin" "$TMP/t3" "$V/.obsidian"
 
 cat > "$TMP/bin/crontab" <<EOF
@@ -60,6 +61,7 @@ thread() {
 }
 set_up() { node "$ROOT/scripts/himmelctl/lib/state.js" add-target "$TMP/$1" >/dev/null || fail "setup: $1 is not on the list"; }
 note_with() { grep -rlF -- "$1" "$V/sessions" 2>/dev/null; }
+threads() { find "$V/sessions" -type f | while IFS= read -r file; do sed -n 's/^session_id: //p' "$file"; done | sort | tr '\n' ' '; }
 run() { : > "$TMP/asked"; OUT="$(bash "$SUT" run 2>&1)"; RC=$?; }
 
 project game "$V"; project plain ""; project secret "$V"; project outer "$V"
@@ -94,14 +96,14 @@ done
 note="$(note_with "The door is built.")"
 grep -qF 'feat: a door' "$note" && grep -qF 'new.txt' "$note" && grep -qF 'side' "$note"; check "b: a thread in a worktree names its branch, commit and file"
 grep -q '^session_id: t-side$' "$note" && grep -Eq '^duration_minutes: [1-9]' "$note"; check "b: the note holds the thread and how long it took"
-[ "$(find "$V/sessions" -name '*.md' | wc -l)" -eq 6 ]; check "b: no other note: none from before, at work, private, without a vault or of a project around"
+[ "$(threads)" = "$ALL" ] || { threads; false; }; check "b: no other note: none from before, at work, private, without a vault or of a project around"
 grep -q 't-hidden --messages 0 ' "$TMP/asked" && ! grep -q 't-hidden --messages 1' "$TMP/asked"; check "c: the text of a thread in a private folder is not read"
 ! grep -qF "$TMP/secret" "$TMP/asked" && ! grep -qF "$TMP/plain" "$TMP/asked"; check "c: a private project and one without a vault are not asked about"
 
 run; [ "$(grep -c ' show \|^thread show' "$TMP/asked")" -eq 0 ]; check "d: a second run reads no thread again"
 thread game t-grok run-2 completed grok "The second grok turn is done."
 run; [ "$(note_with "The second grok turn is done." | wc -l)" -eq 1 ] && [ -z "$(note_with "The grok work is done.")" ] \
-    && [ "$(find "$V/sessions" -name '*.md' | wc -l)" -eq 6 ]; check "d: the next turn updates the same note"
+    && [ "$(threads)" = "$ALL" ]; check "d: the next turn updates the same note"
 
 mkdir -p "$TMP/noscan" && printf '#!/bin/sh\ncat >/dev/null\nexit 3\n' > "$TMP/noscan/gitleaks" && chmod +x "$TMP/noscan/gitleaks"
 thread game t-codex run-2 completed codex "Written after the scan works."
