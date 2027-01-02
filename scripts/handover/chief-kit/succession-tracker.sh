@@ -30,7 +30,7 @@
 #   - [HH:MM ][LIVE — ]SUCCESSION accepted: [`]<incoming>[`] replaces [`]<outgoing>[`]
 # and it must be a `- ` bullet, so a prose line or a mirrored relay quoting it confirms nothing.
 # It is read from `## Results` to the end of the doc: append-results.sh writes at EOF, which on
-# a claudex worker is inside the `## Chief Rulings` section inbox-send.sh opened. The latest
+# a claudex worker is inside the `## Chief Rulings` section of its doc. The latest
 # bullet that starts the handshake decides, so a newer ambiguous one outranks an older clean one.
 #
 # When every worker is quoted-back it prints `COMPLETE n/n` and the exact append-results.sh
