@@ -138,7 +138,11 @@ export function collectTicketUse(env: Env, budgetMs = Infinity, now = Date.now()
   const db = openReadOnly(Database, t3File(env)) as Database;
   try {
     if (!readT3Turns(env, [])) throw new Error(UNREADABLE);
-    const items = itemsByRun(db);
+    const items = itemsByRun(db), recent: T3Turn[] = [];
+    const add = (to: Sums, t: T3Turn) => {
+      const start = named[t.thread] ?? name(t.title, true) ?? NO_TICKET;
+      named[t.thread] = addTurn(to, t, t3Dollars(t, prices), t.run ? (items.all(t.run) as Item[]) : [], start, name, spent);
+    };
     for (const page of pagesOf(db, env, store)) {
       for (const [k, t] of page) {
         if (k.row >= store.last.row) store.last = { id: k.id, row: k.row };
@@ -146,11 +150,9 @@ export function collectTicketUse(env: Env, budgetMs = Infinity, now = Date.now()
         inTime &&= performance.now() <= stop;
         if (!inTime) continue;
         if ((k.ended ?? k.began ?? first) < first || (k.ended && !t)) late.delete(k.id);
+        else if (t && t.ended > closeUntil) recent.push(t);
         else if (t) {
-          const closing = t.ended <= closeUntil;
-          const start = named[t.thread] ?? name(t.title, true) ?? NO_TICKET;
-          named[t.thread] = addTurn(closing ? store.closed : open, t, t3Dollars(t, prices), t.run ? (items.all(t.run) as Item[]) : [], start, name, spent);
-          if (!closing) continue;
+          add(store.closed, t);
           late.delete(k.id);
           store.named[t.thread] = named[t.thread];
           if (t.ended > store.until) store.until = t.ended;
@@ -158,6 +160,7 @@ export function collectTicketUse(env: Env, budgetMs = Infinity, now = Date.now()
       }
       if (!inTime) break;
     }
+    for (const t of recent.sort((a, b) => a.ended.localeCompare(b.ended))) add(open, t);
     store.open = open;
     store.late = [...late];
     save(env, store);
