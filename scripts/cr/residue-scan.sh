@@ -46,7 +46,7 @@ function is_test(p) {
 }
 function skip_path(p) {
     return (p ~ /(^|\/)testdata\// || p ~ /(^|\/)residue-scan\.sh$/ || p ~ /(^|\/)test-residue-scan\.sh$/ \
-        || p ~ /^\.claude\/skills\/test-audit\// || p ~ /(^|\/)specs\// || p ~ /(^|\/)handovers\//)
+        || p ~ /(^|\/)specs\// || p ~ /(^|\/)handovers\//)
 }
 function has_marker(s) {
     return (s ~ /(gone|removed|no longer|dropped|retired|legacy|stale|not name|renamed)/)
