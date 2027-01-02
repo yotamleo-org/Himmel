@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: a red scheduled run of every workflow but CI and budget-watch, which the list names as not listed, gets a ci-red issue from workflow-red-issue.sh.
+# evidence: a red scheduled run of every workflow but those workflow-red-list.txt names as not listed gets a ci-red issue from workflow-red-issue.sh.
 # not-shown: GitHub itself, stood in for by a gh stub; the workflow_run trigger, which the workflow suite compares with the list; a planted fault, which is not possible because the change is a list and a workflow.
 # verify: fix
 set -u
@@ -20,13 +20,21 @@ esac
 SH
 chmod +x "$w/bin/gh" || fail "cannot start the gh stub"
 
+not_listed() {
+    local l
+    while IFS= read -r l; do
+        case "$l" in "# not-listed: $1 -- "*) return 0 ;; esac
+    done < scripts/ci/workflow-red-list.txt
+    return 1
+}
+
 silent="" n=0
 for f in .github/workflows/*.yml .github/workflows/*.yaml; do
     [ -f "$f" ] || continue
     grep -Eq '^[[:space:]]*-[[:space:]]*cron:' "$f" || continue
     name=$(sed -n 's/^name:[[:space:]]*//p' "$f" | head -n 1)
     name=${name#\"} name=${name%\"}
-    [ "$name" != CI ] && [ "$name" != budget-watch ] || continue
+    ! not_listed "$name" || continue
     n=$((n + 1))
     rm -f "$w/opened"
     said=$(PATH="$w/bin:$PATH" NAME="$name" OPENED="$w/opened" GITHUB_REPOSITORY=o/r bash scripts/ci/workflow-red-issue.sh 900 2>&1)
