@@ -219,7 +219,7 @@ Step-by-step, with the enforcing file:
 |---|---|---|
 | Branch | `/worktree <type>/<slug>` | branch must be `type/slug`; refuses branches with a merged PR (`scripts/_new-worktree.sh`) |
 | Edit | any Edit/Write | `scripts/hooks/block-edit-on-main.sh`, only where the installer added it — must be in a worktree, never `main` |
-| Commit | `git commit` | pre-commit hooks in `.pre-commit-config.yaml`: `gitleaks`, `artifact-leakage`, `leak-classes` |
+| Commit | `git commit` | pre-commit hooks in `.pre-commit-config.yaml`: `gitleaks`, `artifact-leakage`, `leak-classes`, `recorded-sessions` |
 | Proof | proof + end-to-end check | run the proof and touched tests once where tests may run, and show the change works end to end (`AGENTS.md`) |
 | Review | reader + judge sub-agents side by side | read-only cross-model reader (`.claude/agents/reader.md`) and judge (`.claude/agents/judge.md`) before pushing (`AGENTS.md`) |
 | Push & open PR | `git push` and `gh pr create` | `.github/workflows/pr.yml` (secret/leak/security scans, `scripts/ci/lint-changed.sh`, generated catalog checks, affected test suites) and branch protection on `main` |
@@ -370,6 +370,7 @@ the local hooks; CI still runs the pull-request checks.
 | `shellcheck` | before the upload, and CI | HARD | fix the script |
 | `artifact-leakage` — blocks stray generated files (`scripts/hooks/check-artifact-leakage.sh`) | pre-commit | HARD | remove or unstage the artifact |
 | `leak-classes` — home-path, MAC, private LAN IP, hostname, Telegram token (`scripts/guardrails/leak-classes.sh`) | pre-commit and PR CI | HARD | fix the finding; inline `# leak-allow: <class> <reason>` on the same line, or a path prefix in `.leak-classes-ignore` |
+| `recorded-sessions` — the record of an agent's session (`scripts/hooks/check-recorded-sessions.py`) | pre-commit, pre-push and PR CI | HARD | take the file out of the commit; a made-up session of a test gets a line in `scripts/hooks/recorded-sessions-allowed.tsv` |
 | Changed-file lints (`scripts/ci/lint-changed.sh`): `history-comments`, `new-ticket-ids`, `new-comments`, `go-comments`, `env-values`, `platform-dropped`, `no-tmp-literal`, `no-npx-test-tools`, `skill-size`, `oxlint`, `test-honesty`, `shell-lint`, `flag-parity`, `exit-parity`, `pip-hashes`, `test-ratchet`, `git-env-scrub`, `ruff` (Python) | PR CI | HARD | fix the finding; `flag-parity`, `exit-parity` and `shell-lint` read shrink-only baseline files under `scripts/lint/` |
 | Generated catalog and invariant checks (`gen-commands-catalog.mjs`, `gen-secrets-doc.mjs`, `gen-tooling-catalog.sh`, `gen-profiles-catalog.sh`, `check-test-honesty.sh`) and affected test suites | PR CI | HARD | regenerate the page or fix the failing check |
 | Test-record check (`scripts/qa/qa-test-record.mjs`) | QA / release check | HARD when run | add or update the feature record for the test |
