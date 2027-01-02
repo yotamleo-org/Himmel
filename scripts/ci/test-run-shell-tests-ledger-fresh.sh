@@ -53,7 +53,9 @@ scripts/ci/test-suite-concurrency.sh	166
 scripts/ci/test-suite-lock-brand-gap.sh	71
 scripts/ci/test-suite-lock-orphan-reaper.sh	17
 scripts/ci/test-suite-tiers.sh	56
-scripts/ci/test-tier-replay.sh	381
+scripts/ci/test-tier-replay.sh	60
+scripts/ci/test-tier-replay-b.sh	95
+scripts/ci/test-tier-replay-c.sh	135
 scripts/cloud/test-parity-probe.sh	9
 scripts/codex/test-dispatch-codex-exec.sh	220
 scripts/codex/test-hook-smoke-demo.sh	17
@@ -119,7 +121,12 @@ scripts/handover/chief-kit/test-handover-token-grammar.sh	29
 scripts/handover/chief-kit/test-holds.sh	112
 scripts/handover/chief-kit/test-judge-ladder.sh	13
 scripts/handover/chief-kit/test-live-state.sh	27
-scripts/handover/chief-kit/test-next-dispatchable.sh	814
+scripts/handover/chief-kit/test-next-dispatchable.sh	135
+scripts/handover/chief-kit/test-next-dispatchable-b.sh	135
+scripts/handover/chief-kit/test-next-dispatchable-c.sh	165
+scripts/handover/chief-kit/test-next-dispatchable-d.sh	140
+scripts/handover/chief-kit/test-next-dispatchable-e.sh	120
+scripts/handover/chief-kit/test-next-dispatchable-f.sh	165
 scripts/handover/chief-kit/test-orphan-pr-check.sh	27
 scripts/handover/chief-kit/test-ready-check-i.sh	361
 scripts/handover/chief-kit/test-ready-check-j.sh	271
@@ -184,9 +191,6 @@ scripts/hooks/test-block-destructive-commands-b.sh	61
 scripts/hooks/test-block-destructive-commands-c.sh	47
 scripts/hooks/test-block-destructive-commands-d.sh	115
 scripts/hooks/test-block-docker-privesc.sh	24
-scripts/hooks/test-block-edit-live-settings.sh	78
-scripts/hooks/test-block-edit-live-settings-b.sh	97
-scripts/hooks/test-block-edit-live-settings-c.sh	113
 scripts/hooks/test-block-git-stash.sh	13
 scripts/hooks/test-block-graphify-egress.sh	20
 scripts/hooks/test-block-himmel-config-writes.sh	132
@@ -235,7 +239,9 @@ scripts/lib/test-qmd-bin.sh	19
 scripts/lib/test-qmd-bounded.sh	21
 scripts/lib/test-red-control-lint.sh	12
 scripts/lib/test-sandbox-run.sh	21
-scripts/lib/test-suite-semaphore.sh	335
+scripts/lib/test-suite-semaphore.sh	117
+scripts/lib/test-suite-semaphore-b.sh	124
+scripts/lib/test-suite-semaphore-c.sh	94
 scripts/lib/test-timeout-bin.sh	14
 scripts/lib/test-wire-pretooluse-hooks.sh	11
 scripts/lib/test-wire-statusline.sh	29

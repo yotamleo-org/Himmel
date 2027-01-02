@@ -28,7 +28,7 @@ _hrp_walk() {
         if [ -L "$cand" ]; then
             hops=$((hops + 1))
             [ "$hops" -le 40 ] || return 1
-            tgt="$(readlink -- "$cand" 2>/dev/null)" || return 1 # swallow-ok: a failed readlink returns rc 1 and the caller denies
+            tgt="$(readlink -- "$cand" 2>/dev/null)" || return 1
             [ -n "$tgt" ] || return 1
             case "$tgt" in
                 /*) cur="/" ;;

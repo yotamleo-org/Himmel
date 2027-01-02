@@ -30,7 +30,9 @@ Options:
                        [\t<project path>] and plugin rows for previews).
   --ledger-owned FILE  Use provenance ledger rows instead of the template:
                        TAB-separated `plugin\t<id>\t<cli_scope>[\t<path>]` or
-                       `marketplace\t<name>\t<cli_scope>`; blank and #-lines
+                       `marketplace\t<name>\t<cli_scope>` or
+                       `marketplace-before\t<name>` (there before himmel: its
+                       plugins are named, it stays); blank and #-lines
                        ignored; empty file means himmel owns nothing; unknown
                        row kind or unreadable file exits 2 (missing scope on a
                        known row kind is accepted). Removes each item only at
@@ -163,6 +165,7 @@ persist_scope_map() {
 
 LEDGER_MKT_SCOPES=""
 OWNED_PROJECTS=""
+NOTED_MARKETPLACES=""
 if [[ -n "$LEDGER_OWNED" ]]; then
   [[ -r "$LEDGER_OWNED" ]] || { echo "ERROR: cannot read --ledger-owned file: $LEDGER_OWNED" >&2; exit 2; }
   _LEDGER_PLUGIN_IDS=""
@@ -191,8 +194,11 @@ if [[ -n "$LEDGER_OWNED" ]]; then
         esac
         LEDGER_MKT_SCOPES="${LEDGER_MKT_SCOPES}${_lname}"$'\t'"${_lscope}"$'\n'
         ;;
+      marketplace-before)
+        NOTED_MARKETPLACES="${NOTED_MARKETPLACES}${_lname}"$'\n'
+        ;;
       *)
-        echo "ERROR: --ledger-owned $LEDGER_OWNED:$_ledger_line_no: unknown row kind \"$_lk\" (want plugin or marketplace)" >&2
+        echo "ERROR: --ledger-owned $LEDGER_OWNED:$_ledger_line_no: unknown row kind \"$_lk\" (want plugin, marketplace or marketplace-before)" >&2
         exit 2
         ;;
     esac
@@ -368,9 +374,9 @@ EOF_SPECS
     # shellcheck disable=SC2016  # ownership_jq takes a jq filter, not shell expansion.
     FOREIGN_ROWS="$(printf '%s\n' "$INSTALLED_JSON" | ownership_jq '
       [.[] | (.id | split("@") | last) as $m
-      | select(($owned | split("\n") | index($m)) != null)
+      | select(($owned + "\n" + $noted | split("\n") | index($m)) != null)
       | select(owned_row | not)
-      | {id, scope, projectPath, marketplace: $m}]' -c)"
+      | {id, scope, projectPath, marketplace: $m}]' -c --arg noted "$NOTED_MARKETPLACES")"
     if [[ $REPORT_KEPT -eq 1 ]]; then
       printf '%s\n' "$FOREIGN_ROWS" >&3
     fi

@@ -315,6 +315,7 @@ func TestFailDirection(t *testing.T) {
 		{"workflow guard missing refuses", []string{"wf-missing.sh"}, true, "chain member not found"},
 		{"unknown member is hard", []string{"not-in-registry.sh"}, true, "chain member not found"},
 		{"a check that himmel deleted is passed over", []string{"guard-memory-capture.sh"}, false, ""},
+		{"a deleted check that had to run is passed over", []string{"guard-chief-ctl-role.sh"}, false, ""},
 		{"hard crash denies", []string{"hard-crash.sh"}, true, "exited rc=7"},
 		{"must-run workflow crash in enforce denies", []string{"wf-crash-must.sh"}, true, "a must-run guard that cannot run denies"},
 	}

@@ -774,6 +774,16 @@ test("the page paints under the server CSP: widths ride data attributes, never a
   expect(app).toContain('setProperty("--cols"');
 });
 
+test("the Reviewers tab shows only where the server offers that page, and its old address opens the first tab", async () => {
+  const data = readP(seedP());
+  const tab = />Reviewers<\/a>/;
+  expect(await page(data, {}, { reviewers: { state: "ok", writtenAt: "2026-10-26T03:00:00Z", text: "# Reviewers" } })).toMatch(tab);
+  expect(await page(data, {}, { reviewers: { state: "off" } })).not.toMatch(tab);
+  const old = await page(data, { tab: "reviewers" }, { reviewers: { state: "off" } });
+  expect(old).not.toMatch(tab);
+  expect(old).toMatch(/aria-selected="true"[^>]*>Tools &amp; guards<\/a>/);
+});
+
 test("a failed rescan or reviewers refresh keeps the last answer and says it is stale", async () => {
   const data = readP(seedP());
   expect(await page(data, { tab: "station" }, { inventory: { ...INVENTORY, stale: "down" } })).toContain("Rescan failed (down); showing the scan from");

@@ -11,6 +11,8 @@ ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 . "$ROOT/scripts/lib/git-clean.sh" && git_env_scrub || exit 2
 # shellcheck source=../lib/crontab-locked-rmw.sh
 . "$ROOT/scripts/lib/crontab-locked-rmw.sh" || exit 2
+# shellcheck source=../lib/flock.sh
+. "$ROOT/scripts/lib/flock.sh" || exit 2
 
 REPO="${NIGHTLY_REPO:-$ROOT}"
 ALERT="${NIGHTLY_ALERT:-$ROOT/scripts/luna/cadence-alert.sh}"
@@ -195,7 +197,7 @@ cmd_run() {
     mkdir -p "$STATE_DIR/logs" || exit 3
     exec 8>"$STATE_DIR/lock" || exit 3
     # prim-ok: a try-lock held for the whole run; with_lock would queue a second run behind the first
-    flock -n 8 || { say "another run is in progress"; exit 75; }
+    himmel_flock -n 8 || { say "another run is in progress"; exit 75; }
     [ "$night" = 0 ] || check_missed || [ $? = 3 ] || undelivered=1
 
     if [ -n "$ref" ]; then
