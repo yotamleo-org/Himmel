@@ -299,28 +299,31 @@ test("14990 a last known answer with a value that is secret now is not given out
   one.release();
   const word = (await one.settled()).tickets[0].title;
   slowGit();
-  const ask = one.restart({ JIRA_API_TOKEN: word });
+  const ask = one.restart({ SHOP_PASSWORD: word });
   expect(await ask("", LAST, AbortSignal.timeout(800)).then((r) => [r.status, r.headers.get("x-himmel-last-known")], () => "waits")).toBe("waits");
 });
 
-test("14990 the page shows the last known state with its age, reads again at once, and then says no more of it", async () => {
+test("14990 the page shows the last known state with its age, reads again at once, and keeps it until the fresh one is whole", async () => {
   const host = tab("#/status?view=breakdown"), sent: boolean[] = [], old = new Date(Date.now() - 3 * 3_600_000).toISOString();
-  let answer = () => {};
+  let answer: (model: object) => void = () => {};
   g.fetch = async (url: string, init: RequestInit) => {
     if (!/^\/api\/status(\?version=[^&]*)?$/.test(url)) return new Response("", { status: 404 });
     sent.push(new Headers(init.headers).has("x-himmel-last-known"));
     if (sent.length === 1) return Response.json(fixture.model, { headers: { "x-himmel-last-known": old, "x-himmel-sources-at": "{}" } });
-    await new Promise<void>((r) => { answer = r; });
-    return Response.json(fixture.model, { headers: { "x-himmel-sources-at": "{}" } });
+    const model = await new Promise<object>((r) => { answer = r; });
+    return Response.json(model, { headers: { "x-himmel-sources-at": "{}" } });
   };
   const status = statusPage({ token: TOKEN, onNeeds: () => {} });
   undo.push(status.mount());
-  const until = async (ok: () => boolean) => { for (const end = performance.now() + 2000; !ok() && performance.now() < end;) await Bun.sleep(5); expect(ok()).toBe(true); };
+  const until = async (ok: () => boolean) => { for (const end = performance.now() + 4000; !ok() && performance.now() < end;) await Bun.sleep(5); expect(ok()).toBe(true); };
   await until(() => sent.length === 2);
   expect(host.textContent).toContain("This is the last known state, 3 hours old. The newest is being read.");
   expect(host.cls("w21-prog").length).toBe(1);
   expect(sent).toEqual([true, false]);
-  answer();
+  answer({ ...fixture.model, owed: { state: "ok", reading: ["github"] } });
+  await until(() => sent.length === 3);
+  expect(host.textContent).toContain("This is the last known state");
+  answer(fixture.model);
   await until(() => !host.textContent.includes("last known state"));
   expect(host.cls("w21-prog").length).toBe(1);
 });

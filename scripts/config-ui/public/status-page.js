@@ -95,7 +95,7 @@ export function statusPage(page) {
     if (answer && !ui.view) ui.view = !answer.work && (answer.tickets.length || answer.versions.some((v) => v.total)) ? "breakdown" : "now";
   };
   /** GitHub or the open questions are still on their way, so the page asks again. */
-  const reading = () => answer?.owed?.reading ?? (answer?.userView && answer.sources.github.state === "reading");
+  const reading = (m = answer) => m?.owed?.reading ?? (m?.userView && m.sources.github.state === "reading");
   const adopt = () => {
     const now = readAddress();
     if (now) ui = { ...ui, ...now };
@@ -501,6 +501,8 @@ export function statusPage(page) {
     const was = failed;
     if (!r || (!r.ok && r.status !== 304)) return lost(r ? refused(r.status) : SILENT);
     const before = !!at.kept;
+    /** The last known state is whole, so it stays until the fresh one is. */
+    if (before && reading(next)) return;
     times(r);
     failed = unknown = "";
     if (r.headers.get("X-Himmel-Last-Known")) return showLast(next, r.headers.get("X-Himmel-Last-Known"));
@@ -532,7 +534,7 @@ export function statusPage(page) {
   }
   /** What the server knew last, with its age, while it reads again. One that this page cannot draw is not shown. */
   function showLast(model, when) {
-    lastKnown = true;
+    lastKnown = "new";
     at.kept = at.heard = when;
     answer = model;
     try {
@@ -577,8 +579,9 @@ export function statusPage(page) {
       if (running !== mine) return;
       running = null;
       clearTimeout(again);
-      if (at.kept && !failed) return void load();
-      if (host && !failed && reading()) again = setTimeout(() => { if (document.visibilityState === "visible") load(); }, AGAIN_MS); // t13b-ok: one shot, cleared with the page
+      const first = lastKnown === "new";
+      if (first) lastKnown = true;
+      if (host && !failed && (at.kept || reading())) again = setTimeout(() => { if (document.visibilityState === "visible") load(); }, first ? 0 : AGAIN_MS); // t13b-ok: one shot, cleared with the page
     }) };
     running = mine;
     return mine.promise;
