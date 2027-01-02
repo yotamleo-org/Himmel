@@ -26,7 +26,8 @@
 (*                                                                         *)
 (* Assumes enforce_budget = true and equal caps.                           *)
 (* Left out: the snapshot of the provider, the sweep of reservations that  *)
-(* timed out, rollover, a discrepancy, and a lock whose holder died.       *)
+(* timed out, rollover, a discrepancy, a lock whose holder died, and       *)
+(* proof-anchor (it sets the row count a proof starts from).               *)
 (***************************************************************************)
 EXTENDS Naturals
 

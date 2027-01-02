@@ -58,6 +58,7 @@
       ],
       "synced": {
         "commit": "4c31e0a8c8f59ebcb301042cd5d0e6419429013a",
+        "note": "Describes a part that is being taken out (HIMMEL-15056). Do not repair this model: it leaves the register together with the program.",
         "blobs": [
           {
             "path": "scripts/handover/chief-kit/status-drift.sh",
@@ -148,6 +149,7 @@
       ],
       "synced": {
         "commit": "1aff0e6820b5e30cf220a31cfc7d3905133ae49a",
+        "note": "Describes a part that is being taken out (HIMMEL-14752). Do not repair this model: it leaves the register together with the old merge program.",
         "blobs": [
           {
             "path": "scripts/handover/chief-kit/go.sh",
