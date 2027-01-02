@@ -343,6 +343,7 @@ ask_machine() {
     machine_pid=""
     answer=$rc
 }
+no_result() { printf '%s\n' "$1" >> "$tmp/open" && printf '%s\n' "$2" >> "$tmp/open-why"; }
 run_tests() {
     local name verdict code why="" answer="" asked=""
     : > "$tmp/jobs" && : > "$tmp/rest" && : > "$tmp/open" && : > "$tmp/lost" && : > "$tmp/nocopy" && choose_tests || { tests_at=github; broke tests "the tests of this change cannot be chosen"; return; }
@@ -372,19 +373,20 @@ run_tests() {
             pass:*) tested=$((tested + 1)) ;;
             red:125)
                 case "$why" in
-                    "it was skipped there"*) printf '%s\n' "$name" >> "$tmp/open" ;;
+                    "it was skipped there"*) no_result "$name" "skipped there" ;;
                     "no log" | "not readable" | twice | "another head" | "the runner ended"* | "the log "* | "the skip list"* | "the list of finished"* | "no line of the log"*)
                         printf '%s\n' "$name" >> "$tmp/lost" ;;
                     *) fail tests "$name is red (${why:-exit 125}):"; show_red "$name" ;;
                 esac ;;
             red:*)
-                if [ "$code" != 124 ] && no_git_copy "$name" && github_runs "$name"; then printf '%s\n' "$name" | tee -a "$tmp/open" >> "$tmp/nocopy"
+                if [ "$code" != 124 ] && no_git_copy "$name" && github_runs "$name"; then printf '%s\n' "$name" >> "$tmp/nocopy"; no_result "$name" "without a writable git copy there"
                 else fail tests "$name is red (exit $code${why:+, $why}):"; show_red "$name"; fi ;;
-            *) printf '%s\n' "$name" >> "$tmp/open" ;;
+            skip:*) no_result "$name" "skipped there" ;;
+            *) no_result "$name" "${why:-without a result there}" ;;
         esac
     done < "$tmp/out/verdicts"
     [ ! -s "$tmp/nocopy" ] || printf 'NOTE tests: NOT RUN, the rented machine cannot give a writable git copy: %s\n' "$(paste -sd ' ' "$tmp/nocopy")"
-    [ ! -s "$tmp/open" ] || left_to_github "no result there for $(paste -sd ' ' "$tmp/open")" "$(awk 'END { print NR }' "$tmp/open") the rented machine skipped, cannot run or cut off at its time limit"
+    [ ! -s "$tmp/open" ] || left_to_github "no result there for $(paste -sd ' ' "$tmp/open")" "$(sort "$tmp/open-why" | uniq -c | awk '{ n = $1; $1 = ""; printf "%s%s%s", (NR > 1 ? ", " : ""), n, $0 }')"
     [ ! -s "$tmp/lost" ] || tests_wait "the run broke off for $(paste -sd ' ' "$tmp/lost") -> run this check again"
     [ "$failed" != 0 ] || [ "$tested" = 0 ] || pass "tests ($tested green on a rented machine)"
 }

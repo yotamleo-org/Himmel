@@ -107,6 +107,7 @@ while IFS=$'\t' read -r kind name; do
     elif [ "$work" = nocopy ] || [ "$work" = nocopynorun ]; then nocopy "$name"; printf '%s\tred\t1\t1\t\n' "$name"
     elif [ "$work" = othercopy ]; then nocopy scripts/x/test-other.sh; printf '%s\tred\t1\t1\t\n' "$name"
     elif [ "$work" = partly ] && [ "$name" != scripts/x/test-foo.sh ]; then printf '%s\tred\t125\t1\tno log\n' "$name"
+    elif [ "$work" = cutoff ]; then printf '%s\tcut\t-\t-\tnot finished before the limit\n' "$name"
     elif [ "$work" = dirty ]; then printf '%s\tred\t125\t1\tthe checkout there was not the head'"'"'s tree: x\n' "$name"
     elif [ "$work" = red ]; then
         printf '%s\tred\t1\t1\t\n' "$name"
@@ -179,7 +180,7 @@ make nocopy
 make nocopynorun
 make othercopy
 make text "" "no model here"
-for w in nomachine spent spentbroke brokeoff unpublic fenced setoff scanned hours noticket internal; do make "$w"; done
+for w in nomachine spent spentbroke brokeoff unpublic fenced setoff scanned hours noticket internal cutoff; do make "$w"; done
 make staged
 make stagedlate
 make unpushed
@@ -208,7 +209,7 @@ mkdir "$t/unlock" && printf '#!/bin/sh\nrm -f "%s"\nexec /bin/sleep "$@"\n' "$t/
 make long
 echo 'echo 2' | tee -a scripts/vm/boat/boat-run.sh >> scripts/x/bar.sh && git commit -qam "fix(x): $id the other count" -m "$model" || exit 2
 newer=$(git -C "$t/origin.git" commit-tree "main^{tree}" -p main -m newer) && git -C "$t/origin.git" update-ref refs/heads/main "$newer" || exit 2
-runs="long clean secret private lint lintlate lintkilled lintbroke lintclash lintcut lintslow lintother light tool heavy alone alonebad alonebroke alonered farclean farred fargone notests red hang dirty nocopy nocopynorun othercopy nomachine spent spentbroke brokeoff unpublic fenced setoff scanned hours noticket internal staged unpushed guarded pushed nochoice norun stopped partly"
+runs="long clean secret private lint lintlate lintkilled lintbroke lintclash lintcut lintslow lintother light tool heavy alone alonebad alonebroke alonered farclean farred fargone notests red hang dirty nocopy nocopynorun othercopy nomachine spent spentbroke brokeoff unpublic fenced setoff scanned hours noticket internal cutoff staged unpushed guarded pushed nochoice norun stopped partly"
 [ "$#" != 0 ] || { make busy; runs="$runs busy"; }
 for w in $runs; do run "$w" & done
 run text "$t/badtitle" "$t/badbody" &
@@ -254,7 +255,7 @@ ended notests 0 && told notests 'none for a rented machine' && told notests 'PAS
 ended red 1 && told red 'scripts/x/test-foo.sh is red (exit 1)' && told red 'expected 2, got 3' && ! told red 'of another test'; say $? "a red test is refused and its own output shown, not another test's" red
 ended hang 1 && told hang 'is red (exit 124)'; say $? "a test that hangs is refused" hang
 ended dirty 1 && told dirty 'is red (the checkout'; say $? "a test that writes into the checkout is refused" dirty
-ended nocopy 0 && told nocopy 'NOT RUN, the rented machine cannot give a writable git copy: scripts/x/test-foo.sh' && told nocopy 'UPLOAD ALLOWED, TESTS NOT RUN' && ! told nocopy GREEN && ! told nocopy 'green on' && tail -n 1 "$t/nocopy.out" | grep -F 'cut off at its time limit' > /dev/null
+ended nocopy 0 && told nocopy 'NOT RUN, the rented machine cannot give a writable git copy: scripts/x/test-foo.sh' && told nocopy 'UPLOAD ALLOWED, TESTS NOT RUN' && ! told nocopy GREEN && ! told nocopy 'green on' && tail -n 1 "$t/nocopy.out" | grep -F 'GitHub runs these tests: 1 without a writable git copy there' > /dev/null
 say $? "a test that needs a git copy the machine cannot give is named as not run and left to GitHub" nocopy
 ended nocopynorun 1 && told nocopynorun 'scripts/x/test-foo.sh is red (exit 1)'; say $? "such a test stays red when GitHub does not run it either" nocopynorun
 ended othercopy 1 && told othercopy 'scripts/x/test-foo.sh is red (exit 1)'; say $? "a red test stays red when only another test lacked the git copy" othercopy
@@ -272,6 +273,7 @@ refused scanned 'start refused: gitleaks hit or scan failed'; say $? "a secret t
 refused noticket "no result from a test machine (boat: this change may not go to Boat: its ticket can't be told) -> name its ticket in the branch"; say $? "a change whose ticket nobody can tell is refused and told what to name" noticket
 allowed hours 'no result from a test machine (boat: admission refused: included-hours)' && last hours 'say so in the pull request'; say $? "used-up hours count as no start left" hours
 allowed internal 'no result from a test machine (boat: boat refused: vm.places keeps internal changes off Boat)'; say $? "GitHub runs the tests of a change the settings keep off the machines" internal
+allowed cutoff '1 not finished before the limit'; say $? "a test that the machine's time limit cut off is left to GitHub with that reason" cutoff
 allowed fenced 'the diff holds the fenced path a/b' && ! last fenced 'say so'; say $? "GitHub runs the tests of a change no rented machine may take" fenced
 allowed setoff 'pr-check-offbox: the order boat needs the setting'; say $? "a user without rented machines still gets through" setoff
 last long 'GitHub runs these tests: 2 too long'; say $? "the last line says that long tests are left to GitHub" long
